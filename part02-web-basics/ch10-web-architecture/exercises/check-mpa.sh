@@ -93,7 +93,7 @@ s="$(status "$BASE/tasks/1/delete")"
 if [ "$(status "$BASE/tasks/1")" = "200" ] && [ "$s" = "405" ]; then
   ok "5. GET /tasks/1/delete は 405 で、タスクは消えない"
 else
-  ng "5. GET /tasks/1/delete は 405 で、タスクは消えない" "GET /tasks/1/delete のステータス: $s、その後の GET /tasks/1: $(status "$BASE/tasks/1")"
+  ng "5. GET /tasks/1/delete は 405 で、タスクは消えない" "GET /tasks/1/delete のステータス: ${s}、その後の GET /tasks/1: $(status "$BASE/tasks/1")"
 fi
 
 start_server
@@ -145,9 +145,9 @@ check_missing() {
     ok "$label"
   else
     if alive; then
-      ng "$label" "実際のステータス: $s"
+      ng "$label" "実際のステータス: ${s}"
     else
-      ng "$label" "実際のステータス: $s。その後、サーバが止まった（ログ: $(grep 'Error' "$LOG" | tail -1)）"
+      ng "$label" "実際のステータス: ${s}。その後、サーバが止まった（ログ: $(grep 'Error' "$LOG" | tail -1)）"
     fi
   fi
 }
