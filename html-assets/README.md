@@ -5,7 +5,8 @@
 | ファイル | 中身 |
 | --- | --- |
 | `course.css` | 色（ライト・ダーク）、上の帯とタブ、目次、表・囲み・コード・ターミナル・図・練習問題・解答の見た目、「並べて見る」、用語の点線と説明 |
-| `course.js` | コードの色付けとコピー、ターミナルの再生、ステップで進む図、用語の説明と用語集、「やった」「できた」の印、タブ・目次・「並べて見る」 |
+| `course.js` | コードの色付けとコピー、ターミナルの再生、ステップで進む図、「手を動かす」の囲み、予想してから結果を出す表、用語の説明と用語集、「やった」「できた」の印、タブ・目次・「並べて見る」 |
+| `js-lab.js` | JavaScript をブラウザの中で動かす部品（第3部から）。Node.js と同じ形の表示（`inspect`）、ブラウザの中の REPL、コードを書き換えて動かす「▶ 動かす」 |
 
 ## 章の側に置くもの
 
@@ -33,8 +34,11 @@ partNN-xxx/chNN-xxx/html/
 Course.init({ key: 'chNN', sims: SIMS, glossary: GLOSSARY });
 ```
 
+`js-lab.js` を使う章は、`course.js` の後に `<script src="../../../html-assets/js-lab.js"></script>` を足し、`Course.init` の後に `JsLab.setup()` を呼びます。
+
 - `key` は、印（やった・できた）を保存する名前に使います（`nodejs-course-chNN-done`）。
 - `sims` は `{ 名前: { label, panes, steps } }`。`<div class="sim" data-sim="名前">` に再生できるターミナルを作ります。`steps` の書き方は `course.js` の `setupSim` の上のコメント。
+- `labels` は、タブの名前を変えるとき（成果物など）に `{ exercises: ['長い名前', '短い名前'], samples: [...] }` で渡します。短い名前は狭い画面で使います。
 - `glossary` は `[{ id, term, en, match, short, more, ref, refLabel, mark }]`。本文に出てくる順に並べます。`match` の文字が本文・問題・サンプルに出てくる所に点線を付け、触れると `short`（1文）と `more`（補足）を出します。点線は「節（h2）・問題・解答・サンプルごとに最初の1回」だけです。その章の主題で見出しにもなっている用語は `mark: false` にして、用語集にだけ載せます。「用語集」のタブは自動で足されます。
 
 ## index.html の決まった形
@@ -50,7 +54,23 @@ Course.init({ key: 'chNN', sims: SIMS, glossary: GLOSSARY });
 | 練習問題の `.ex[id]` の中の `h3[data-toc]`・`.meta`（「本文 4.2, 4.3 ／ …」）・`details.ans` | 問題のカード、関係する本文の節へのリンク、隠した解答 |
 | `input[data-done="id"]` | 「やった」「できた」の印 |
 | `pre.code.js`・`pre.code.sh`・`pre.code.sh-file`（`data-cap` で見出し） | 色付けとコピーのボタン |
-| `.fig.stepper`（`.steps`・`.caption`・`ol.caps[hidden]`、`data-s`・`data-only`） | ステップで進む図 |
+| `.fig.stepper`（`.steps`・`.caption`・`ol.caps[hidden]`、`data-s`・`data-only`） | ステップで進む図。`data-only="0 2"` のように 0 を入れると、「全体」のときも見える |
+| `.try`（`<span class="hands">手を動かす</span>` と `input[data-done]`） | 本文の「手を動かす」の囲みと、「やった」の印 |
+| `.predict` の表（`button.reveal` の隣に `code.answer[hidden]`、表ごとに `button.reveal-all`） | 式と結果の表。結果を隠しておき、予想してから出す |
+| `.btn[aria-pressed]`・`.chip[aria-pressed]` | 選んでいるボタン（黒くなる） |
+| `.verdict` | 実験室の結果。空のあいだは見えない |
+
+## js-lab.js: JavaScript をページの中で動かす
+
+ブラウザの JavaScript エンジンで本当に動かします。Chrome・Edge は Node.js と同じ V8 なので、エラーの文も同じになります（Safari では言い回しが違います）。表示は Node.js の `util.inspect` の決まり（breakLength 80、compact 3、depth 2、長い配列の段組み、`[Object: null prototype]`、`[Function: f]`、`Map`・`Set` など）をまねています。新しく使うときは、Node.js の本当の出力と比べて確かめてください。
+
+| 部品 | 書き方 | 動き |
+| --- | --- | --- |
+| REPL | `<div class="repl-lab" data-presets="1行目の式\n2行目の式"></div>` | 入力欄と出力を作る。`data-presets` の式は、押すと打てるボタンになる。式は一番外で（間接の `eval`）動かし、先頭の `const`・`let` は `var` にして、次の行でも使えるようにする。前もって使える値を置くときは、章の JS で `(0, eval)('var tasks = …')` か `globalThis.名前 = …` |
+| ▶ 動かす | `<div class="runner" data-name="x.mjs"><textarea>コード</textarea></div>` | 「▶ 動かす」「元に戻す」と出力を作る。コードは `'use strict'` の async 関数として動かし、`console.log` などを左に経過時間を付けて出す。受け取られなかった例外・unhandled rejection も表示する |
+| 前に足すコード | `.runner` の中に `<script type="text/plain" class="prelude">…</script>` | コードの前に足して動かす（表示しない）。ブラウザに無いもの（`setImmediate`、小さな `EventEmitter` など）を用意する。中身は HTML としてエスケープしない |
+| `import` の行 | コードの中の `import { … } from 'node:…';` | ブラウザでは書けないので、動かす前に外す。使うものは前に足すコードで用意する |
+| 関数 | `JsLab.inspect(値)`・`JsLab.logFormat([引数...])` | 章の実験室で、値を Node.js と同じ形で表示する |
 
 ## 並べて見る
 
@@ -60,3 +80,4 @@ Course.init({ key: 'chNN', sims: SIMS, glossary: GLOSSARY });
 
 - 共通の部品を直したら、HTML 版のあるすべての章を開いて確かめます（コンソールにエラーが無いこと、スマートフォンの幅で横にはみ出さないこと）。
 - 章だけの図の見た目と動きは、ここではなく章の `chNN.css`・`chNN.js` に書きます。
+- 実験室で、模範解答や Node.js の仕組み（`path`、`parseArgs` など）をページの中で動かすときは、Node.js の本当の結果と、たくさんの入力で比べて確かめます。比べられない「模型」は、図の説明に「模型」と書きます。

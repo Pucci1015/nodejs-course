@@ -116,7 +116,7 @@ $ node --test env-report.test.mjs
 - 同じフォルダに一時ファイルを作って `data` を書き、`fs.rename` で `file` に置き換える（`samples/atomic-write-demo.mjs`）
 - 一時ファイルの名前は、同時に書いてもぶつからないようにする
 - 書いている途中で失敗したら、一時ファイルを消してから、元のエラーで rejected になる。`file` は元のまま
-- `fsync` が `true` なら、`rename` の前に、一時ファイルの内容をディスクまで書き出す（`FileHandle` の `sync()`）
+- `fsync` が `true` なら、`rename` の前に、一時ファイルの内容をディスクまで書き出す（`fs.open` が返す、開いたファイルを表す `FileHandle` の `sync()`）
 - フォルダが無ければ、作らずに `ENOENT` で rejected
 
 **`updateJson(file, updater, { defaultValue = {} })`**
@@ -209,7 +209,7 @@ $ node --test log-stream.test.mjs
 
 ### 問題9 フォルダの大きさを数える（du の小さな版）
 
-`~/dev` の中で、どのプロジェクトの `node_modules` が大きいのかを知りたくなることがあります。フォルダの中のファイルの大きさを合計する `dirSize(root, { concurrency })` と、大きさを読みやすくする `formatBytes(bytes)` を、[dir-size.mjs](dir-size.mjs) に作ってください。
+`du` は、フォルダが使っている大きさを表示する Mac のコマンドです（disk usage の略）。`~/dev` の中で、どのプロジェクトの `node_modules` が大きいのかを知りたくなることがあります。フォルダの中のファイルの大きさを合計する `dirSize(root, { concurrency })` と、大きさを読みやすくする `formatBytes(bytes)` を、[dir-size.mjs](dir-size.mjs) に作ってください。
 
 - 返す値: `bytes`（ファイルの大きさの合計）、`files`、`dirs`（`root` 自身を含む）、`symlinks`、`errors`（読めなかったものの `{ path, code }`）
 - シンボリックリンクは**たどらない**（数だけ数える）。輪になったリンクがあっても終わる
@@ -225,7 +225,7 @@ $ node --test dir-size.test.mjs
 $ node dir-size.mjs ~/dev
 ```
 
-「読めないフォルダ」のテストは、root ユーザーで実行すると（権限を無視して読めてしまうので）飛ばされます。普通に Mac で実行すれば、6個とも実行されます。
+「読めないフォルダ」のテストは、root ユーザー（管理者。どのファイルでも読める）で実行すると（権限を無視して読めてしまうので）飛ばされます。普通に Mac で実行すれば、6個とも実行されます。
 
 ヒント: `fs.readdir(dir, { withFileTypes: true })` の `isSymbolicLink()`・`isDirectory()`、`fs.lstat`。同時に動かす数の制限は、第12章の `mapLimit` の考え方を、「1回の呼び出し」ごとに使える形にします。
 

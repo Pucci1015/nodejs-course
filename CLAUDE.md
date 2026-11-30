@@ -70,6 +70,8 @@ nodejs/                        ← 教材のルート（このファイルがあ
 - **用語集**: 章に出てくる用語を `GLOSSARY` に本文の順で書く（`short` は1文、`more` は補足、`ref` は説明している節）。本文・問題・サンプルの、節・問題・解答ごとの最初の1回に点線が付き、触れると説明が出る。その章の主題の用語（TCP・DNS など）は `mark: false`。
 - 解答とサンプルのコードは、`solutions/`・`samples/`・`exercises/` のファイルと同じ中身を入れる。中身を直すときは Markdown・コード・HTML の両方を直す。
 - 再生する出力は、本文と解答の出力例と同じものにする。実験室などの部品の結果は、本物の Node.js の出力と同じになることを確かめる（第5章は Chromium で確かめた）。
+- **第3部（第11〜16章と成果物 `project-memo-cli`）も HTML 版にした**（学習者の依頼、2026-11-30）。JavaScript をページの中で本当に動かす共通の部品 `html-assets/js-lab.js`（Node.js の `util.inspect` と同じ形の表示、ブラウザの中の REPL `.repl-lab`、コードを書き換えて動かす `.runner`。使い方は `html-assets/README.md`）を足した。章ごとの実験室は、模範解答のコード（`semver.mjs`・`front-matter.mjs`）や、Node.js の部品を書き写したもの（`path.posix`・`util.parseArgs`）をページに入れて動かし、Node.js の本当の結果とたくさんの入力で比べて同じになることを確かめた。Node.js と比べられないもの（スレッドプール・ライブバインディング・背圧・`process` のシグナル）は「模型」と書いた。成果物のタブの名前は `Course.init` の `labels` で変える。
+- HTML 版は、章の Markdown・`samples/`・`exercises/`・`solutions/` から HTML を作るスクリプト（Claude のプロジェクトのファイル `html-gen/`。教材のリポジトリには入れていない）で作り、図と実験室だけを手で書いた。Markdown を直したときは、`index.html` の同じ所も直す（スクリプトがあれば作り直す）。
 
 ## 3. 本文（章の README.md）の書き方
 
