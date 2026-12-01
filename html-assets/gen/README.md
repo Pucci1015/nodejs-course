@@ -25,12 +25,13 @@ Markdown・コード・`hand/` のどれかを直したら、その章を作り�
 | ファイル | 中身 |
 | --- | --- |
 | `conf.json` | `{"key": "ch23", "src": "part05-express/ch23-express-intro", "name": "第23章"}`。ブラウザの中で JavaScript を動かす部品（`.runner`・`.repl-lab`）を使うなら `"scripts": ["js-lab.js"]`。zod や Hono を使うコードを動かすなら `"vendor/zod.js"`・`"vendor/hono.js"` も足す（`../vendor/README.md`）。解答のコードをページに入れるなら `"embed"`（下） |
-| `glossary.txt` | 用語集。1行に1語で `id \| 用語 \| 英語 \| 探す文字;探す文字 \| 節 \| 短い説明 \| 補足`。節は `s2-1`（2.1節）か `s3`（3節）か `#exercises=練習問題`。その章の主題の用語は id の前に `!`（本文に点線を付けない） |
+| `glossary.txt` | 用語集。1行に1語で `id \| 用語 \| 英語 \| 探す文字;探す文字 \| 節 \| 短い説明 \| 補足`。節は `s2-1`（2.1節）か `s3`（3節）か `#exercises=練習問題`。番号の無い節（成果物の見出しなど）は、上から数えた id で `x1=見出しの文字` と書く（`=` の後ろは表示する名前）。その章の主題の用語は id の前に `!`（本文に点線を付けない） |
 | `figs.html` | 本文・練習問題に差し込む図と実験室。`<!--@ after block: "本文の文字" -->`・`<!--@ before heading: s8 -->`・`<!--@ after in=exercises block: "…" -->` の後に HTML を書く。条件は、Markdown のブロックの元の文字に含まれる文字か、見出しの id |
 | `lab.tpl.js`（または `lab.js`） | 図と実験室の動き。`$`・`$$`・`esc` が使える。`/*@名前@*/` の所に `embed` のファイルが入る |
 | `runners.txt` | 「▶ 動かす」だけの章は、`figs.tpl.html` と `conf.json` を手で書かずに、`python3 mkrunners.py <key>` で作れる（書き方は `mkrunners.py` の先頭）。1行に1つの runner。`@samples/app/src \| 見出し \| 題 \| 説明 \| a.ts B.tsx main.tsx` と書くと、いくつものファイルをタブで切り替える runner になる（最後が入り口。`.tsx` があれば画面も出す） |
 | `figs.tpl.html` | `figs.html` と同じ形で、`/*@名前@*/` の所に `embed` のファイルが入るもの（runner の `<textarea>` の中身など） |
 | `items.md` | `html/README.md` の「足したもの」の箇条書き |
+| 1つずつ進める図 | `.fig.stepper` の中に `.lanes > .lane > .lane-h` と `span.ev[data-s="1"]`（`c`・`s`・`p`・`good`・`bad` の色）、`.caption`、`ol.caps[hidden] > li`（手順ごとの説明）を書くと、`course.js` が「前へ・次へ」を付ける。ページの中で動かせない仕組み（データベース・ネットワーク・CI）はこれで見せる |
 | `<key>.css` | その章の図だけの見た目（要るときだけ）。共通の部品（`.wire`・`.lab-log`・`.lanes`・`.ev`・`.lab-grid`・`.kv` など）は `../course.css` にある |
 
 3. `python3 build.py <key>` で作り、下の「確かめる」をすべて通す。
@@ -43,6 +44,7 @@ Markdown・コード・`hand/` のどれかを直したら、その章を作り�
 | `flatten` | `embed` の中で `true` にすると、`./` の import をたどって1つのファイルにまとめる（同じ名前を2つのファイルで使うと壊れるので、ふだんは使わず、いくつものファイルの runner にする） |
 | `labels`・`project_pre`・`what`・`work` | 成果物のページのタブの名前、完成例のタブの最初の文、`html/README.md` の「何を作るか」「どこで作るか」 |
 | `show_dirs` | ふだんは見せないフォルダ（`node_modules` など）を、サンプルのタブに出す |
+| `sample_dirs` | `[["solutions/app", "見出し"], …]`。サンプルのタブに、ふつうは出さないフォルダ（または1つのファイル）を足す。本文から `solutions/app/…` へのリンクがあるときに使う（第13部） |
 | `readme_hand` | `true` なら `hand/<key>/README.md` をそのまま `html/README.md` にする（第3部） |
 
 ## gen.py がすること
