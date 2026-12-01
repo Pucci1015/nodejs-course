@@ -1,0 +1,379 @@
+/* 第11章の HTML 版だけで使うもの: ターミナルの再生の中身（SIMS）、用語集（GLOSSARY）、この章の図と実験室。
+   共通の動き（コードの色付け・再生・ステップの図・用語の説明・タブ・並べて見る）は ../../../html-assets/course.js、
+   ブラウザの中の REPL と、Node.js に似せた値の表示は ../../../html-assets/js-lab.js */
+(() => {
+'use strict';
+const { $, $$, esc } = Course;
+
+/* ------------------------------------------------------------ ターミナルの再生の中身 */
+// 本文・解答のコードブロックから作ったもの（gen.py が埋め込む）
+/*@AUTO_SIMS@*/
+const SIMS = { ...AUTO_SIMS };
+
+/* ------------------------------------------------------------ 用語集（本文の順） */
+const GLOSSARY = [
+  { id: 'repl', term: 'REPL', en: 'Read-Eval-Print Loop', match: ['REPL'], ref: '#s1-1', refLabel: '1.1節',
+    short: '打った式をその場で実行して、結果を表示する対話モード。<code>node</code> だけを打つと起動する。',
+    more: '「読む（Read）→ 実行する（Eval）→ 表示する（Print）」を繰り返す（Loop）ので、この名前です。Python の <code>python3</code> の対話モードと同じです。' },
+  { id: 'esm', term: 'ES Modules', en: 'ECMAScript Modules', match: ['ES Modules'], ref: '#s1-1', refLabel: '1.1節',
+    short: '<code>import</code>・<code>export</code> でファイルを部品としてつなぐ、JavaScript の標準の仕組み。<code>.mjs</code> のファイルはこれとして読まれる。',
+    more: '第14章でくわしく学びます。' },
+  { id: 'strict', term: 'strict モード', en: 'strict mode', match: ['strict モード'], ref: '#s1-1', refLabel: '1.1節',
+    short: '間違いやすい書き方をエラーにする、JavaScript の厳しいモード。<code>.mjs</code> とクラスの中は自動でこれになる。',
+    more: 'たとえば、宣言していない変数への代入がエラーになり、ふつうの関数として呼んだときの <code>this</code> が <code>undefined</code> になります（4節）。REPL は strict モードではありません。' },
+  { id: 'primitive', term: 'プリミティブ', en: 'primitive', match: ['プリミティブ'], ref: '#s1-2', refLabel: '1.2節',
+    short: 'それ以上分けられない値。数値・文字列・真偽値・<code>undefined</code>・<code>null</code>・BigInt・シンボルの7種類。',
+    more: 'プリミティブは書き換えられません。<code>s.toUpperCase()</code> は、元の文字列を変えずに新しい文字列を返します。' },
+  { id: 'symbol', term: 'シンボル', en: 'Symbol', match: ['シンボル'], ref: '#s1-2', refLabel: '1.2節',
+    short: '<code>Symbol(\'id\')</code> で作る値。作るたびに、ほかのどの値とも等しくない値になる。',
+    more: 'ほかのコードのプロパティと名前がぶつからないキーに使います。<code>Symbol.iterator</code> のように、言語が決めた特別なキーもあります（練習問題9）。' },
+  { id: 'float', term: '浮動小数点数', en: 'floating-point number', match: ['浮動小数点数'], ref: '#s1-3', refLabel: '1.3節',
+    short: '数を「有効数字 × 2 の何乗」の形で持つ表し方。大きい数も小さい数も表せるが、多くの小数は近い値でしか持てない。',
+    more: '<code>0.1</code> は2進数では割り切れないので、少しずれた値で持っています。そのため <code>0.1 + 0.2</code> は <code>0.30000000000000004</code> になります。Python の <code>float</code> も同じです。' },
+  { id: 'bigint', term: 'BigInt', en: 'BigInt', match: ['BigInt'], ref: '#s1-3', refLabel: '1.3節',
+    short: '桁数に上限の無い整数の型。<code>42n</code> のように <code>n</code> を付けて書く。',
+    more: '<code>number</code> と混ぜて計算できない（<code>1n + 1</code> は TypeError）ので、どちらかにそろえます。' },
+  { id: 'nan', term: 'NaN', en: 'Not a Number', match: ['NaN'], ref: '#s1-3', refLabel: '1.3節',
+    short: '「数ではない」ことを表す、number の特別な値。<code>Number(\'12px\')</code> などで出てくる。',
+    more: '自分自身とも等しくない（<code>NaN === NaN</code> は false）ので、<code>Number.isNaN(x)</code> で調べます。' },
+  { id: 'truthy', term: 'truthy と falsy', en: 'truthy / falsy', match: ['truthy', 'falsy'], ref: '#s1-5', refLabel: '1.5節',
+    short: '<code>if</code> などで真偽値に変換したとき、真になる値（truthy）と偽になる値（falsy）。falsy は8つだけ。',
+    more: 'falsy: <code>false</code>、<code>0</code>、<code>-0</code>、<code>0n</code>、<code>\'\'</code>、<code>null</code>、<code>undefined</code>、<code>NaN</code>。空の配列 <code>[]</code> と空のオブジェクト <code>{}</code> は truthy です。' },
+  { id: 'code-unit', term: '符号単位', en: 'code unit', match: ['符号単位'], ref: '#s1-6', refLabel: '1.6節',
+    short: 'UTF-16 で文字を表すときの、16 ビット（2 バイト）の1区切り。<code>length</code> はこの数を数える。' },
+  { id: 'surrogate', term: 'サロゲートペア', en: 'surrogate pair', match: ['サロゲートペア'], ref: '#s1-6', refLabel: '1.6節',
+    short: '1つの符号単位に収まらない文字（絵文字や一部の漢字）を、2つの符号単位の組で表したもの。',
+    more: '<code>slice</code> などで間を切ると、片方だけが残って文字化けします。' },
+  { id: 'grapheme', term: '書記素', en: 'grapheme', match: ['書記素'], ref: '#s1-6', refLabel: '1.6節',
+    short: '人が「1文字」と感じる単位。家族の絵文字のように、いくつもの文字を組み合わせて1つに見えるものもある。' },
+  { id: 'segmenter', term: 'Intl.Segmenter', en: 'Intl.Segmenter', match: ['Intl.Segmenter'], ref: '#s1-6', refLabel: '1.6節',
+    short: '文字列を、見た目の文字・単語・文の区切りで分ける、組み込みのクラス。',
+    more: '<code>[...new Intl.Segmenter(\'ja\', { granularity: \'grapheme\' }).segment(s)].length</code> で、見た目の文字数を数えられます。' },
+  { id: 'scope', term: 'スコープ', en: 'scope', match: ['スコープ'], ref: '#s2-1', refLabel: '2.1節',
+    short: '変数が見える範囲。<code>const</code>・<code>let</code> は、宣言した <code>{ }</code> の中だけで見える。' },
+  { id: 'tdz', term: 'TDZ', en: 'Temporal Dead Zone', match: ['TDZ'], ref: '#s2-2', refLabel: '2.2節',
+    short: '<code>let</code>・<code>const</code> の変数が、宣言の行を実行するまで使えない区間。使うと ReferenceError になる。' },
+  { id: 'hoisting', term: '巻き上げ', en: 'hoisting', match: ['巻き上げ'], ref: '#s2-2', refLabel: '2.2節',
+    short: '関数宣言が、ファイルやブロックの先頭に移されたように扱われること。宣言より前の行から呼べる。' },
+  { id: 'closure', term: 'クロージャ', en: 'closure', match: ['クロージャ'], mark: false, ref: '#s3-2', refLabel: '3.2節',
+    short: '作られた場所のスコープの変数を覚えている関数。外から直接触れない状態を持たせられる。' },
+  { id: 'this', term: 'this', en: 'this', match: [], mark: false, ref: '#s4-1', refLabel: '4.1節',
+    short: '関数の中で「この呼び出しの持ち主」を指すもの。定義した場所ではなく、呼んだときの形で決まる。' },
+  { id: 'bind', term: 'call・apply・bind', en: 'Function.prototype.call / apply / bind', match: ['bind'], ref: '#s4-1', refLabel: '4.1節',
+    short: 'すべての関数が持つメソッド。<code>call</code>・<code>apply</code> は this を指定してその場で呼び、<code>bind</code> は this を固定した新しい関数を返す。' },
+  { id: 'prototype', term: 'プロトタイプ', en: 'prototype', match: ['プロトタイプ'], mark: false, ref: '#s5-1', refLabel: '5.1節',
+    short: 'オブジェクトがつながっている別のオブジェクト。自分に無いプロパティは、プロトタイプから探される。' },
+  { id: 'instance', term: 'インスタンス', en: 'instance', match: ['インスタンス'], ref: '#s5-2', refLabel: '5.2節',
+    short: 'クラスから <code>new</code> で作ったオブジェクト。<code>new Account(\'alice\')</code> の結果は、Account のインスタンス。' },
+  { id: 'getter', term: 'ゲッター', en: 'getter', match: ['ゲッター'], ref: '#s5-2', refLabel: '5.2節',
+    short: '<code>get name() {}</code> の形のメソッド。<code>obj.name</code> と、<code>()</code> を付けずに読める。Python の <code>@property</code>。' },
+  { id: 'private', term: '#private のフィールド', en: 'private class fields', match: ['#private'], ref: '#s5-2', refLabel: '5.2節',
+    short: '<code>#</code> で始まるクラスのフィールド。クラスの外からは読み書きできない（書くと構文のエラー）。' },
+  { id: 'destructuring', term: '分割代入', en: 'destructuring assignment', match: ['分割代入'], mark: false, ref: '#s6-1', refLabel: '6.1節',
+    short: '配列やオブジェクトから、値を取り出して変数に入れる書き方。<code>const { title } = task</code> など。' },
+  { id: 'spread', term: 'スプレッド', en: 'spread syntax', match: ['スプレッド'], mark: false, ref: '#s6-2', refLabel: '6.2節',
+    short: '<code>...</code> で、配列やオブジェクトの中身を広げる書き方。<code>{ ...first, done: true }</code> など。' },
+  { id: 'nullish', term: '??（Null 合体演算子）', en: 'nullish coalescing operator', match: ['??'], mark: false, ref: '#s6-3', refLabel: '6.3節',
+    short: '左が <code>null</code> か <code>undefined</code> のときだけ、右の値を使う演算子。<code>0</code> や <code>\'\'</code> はそのまま残る。' },
+  { id: 'compare-fn', term: '比較関数', en: 'compare function', match: ['比較関数'], ref: '#s7-2', refLabel: '7.2節',
+    short: '<code>sort</code>・<code>toSorted</code> に渡す <code>(a, b) =&gt; 数</code> の関数。負なら a が前、正なら b が前。' },
+  { id: 'map-set', term: 'Map と Set', en: 'Map / Set', match: ['Map', 'Set'], ref: '#s7-3', refLabel: '7.3節',
+    short: '<code>Map</code> はキーと値の組（どんな値もキーにできる）、<code>Set</code> は重複の無い値の集まり。Python の <code>dict</code> と <code>set</code>。' },
+  { id: 'reference', term: '参照', en: 'reference', match: ['参照'], ref: '#s8-1', refLabel: '8.1節',
+    short: 'オブジェクトそのものではなく「どのオブジェクトか」を指すもの。代入や引数で渡しても、コピーは作られない。' },
+  { id: 'shallow', term: '浅いコピー', en: 'shallow copy', match: ['浅いコピー', '浅い'], ref: '#s8-2', refLabel: '8.2節',
+    short: '1段目だけをコピーすること。中のオブジェクトや配列は、元と共有したまま。' },
+  { id: 'deep', term: '深いコピー', en: 'deep copy', match: ['深いコピー'], ref: '#s8-2', refLabel: '8.2節',
+    short: '中のオブジェクトや配列まで、すべてコピーすること。<code>structuredClone</code> など。' },
+  { id: 'dataclone', term: 'DataCloneError', en: 'DataCloneError', match: ['DataCloneError'], ref: '#s8-2', refLabel: '8.2節',
+    short: '<code>structuredClone</code> に、コピーできない値（関数など）を渡したときのエラーの名前。' },
+  { id: 'immutable', term: 'イミュータブル', en: 'immutable', match: ['イミュータブル'], ref: '#s8-2', refLabel: '8.2節',
+    short: '「変更しない」こと。元のデータを書き換えず、一部を変えた新しいデータを作る更新の仕方。',
+    more: 'React の state（第8部）は、この形で更新しないと画面が変わりません。' },
+  { id: 'stack', term: 'スタックトレース', en: 'stack trace', match: ['スタックトレース'], ref: '#s9-1', refLabel: '9.1節',
+    short: 'エラーが起きたとき、どの関数のどの行から呼ばれていたかの記録。<code>err.stack</code> で読める。' },
+  { id: 'cause', term: 'cause', en: 'error cause', match: [], mark: false, ref: '#s9-2', refLabel: '9.2節',
+    short: 'エラーに「元のエラー」をつなげておく項目。<code>new Error(msg, { cause: err })</code>。Python の <code>raise ... from err</code>。' },
+  { id: 'eslint', term: 'ESLint', en: 'ESLint', match: ['ESLint'], ref: '#s1-4', refLabel: '1.4節',
+    short: 'JavaScript のコードを読んで、間違いやすい書き方を見つける道具（第1部 第4章）。' },
+  { id: 'node-test', term: 'node --test', en: 'Node.js test runner', match: ['node --test'], ref: '#exercises', refLabel: '練習問題',
+    short: 'Node.js に組み込まれたテストの仕組み。ファイルの中の <code>test(...)</code> を1つずつ実行して、結果を表示する。',
+    more: '第2部 第7章で使いました。第11部でくわしく学びます。' },
+];
+
+Course.init({ key: 'ch11', sims: SIMS, glossary: GLOSSARY });
+
+/* ------------------------------------------------------------ ブラウザの中の REPL */
+// 7.1節の REPL のために、本文と同じ tasks を一番外に入れておく
+(0, eval)(`var tasks = [
+  { id: 1, title: '牛乳を買う', done: false, tags: ['買い物'], minutes: 10 },
+  { id: 2, title: '第11章を読む', done: true, tags: ['勉強'], minutes: 90 },
+  { id: 3, title: '練習問題を解く', done: false, tags: ['勉強', 'Node.js'], minutes: 120 },
+  { id: 4, title: 'パンを買う', done: true, tags: ['買い物'], minutes: 5 },
+];`);
+JsLab.setup();
+
+/* ------------------------------------------------------------ 1.6 文字列の長さ */
+(() => {
+  const input = $('#u16-in');
+  if (!input) return;
+  const cell = (text, cls = '', title = '') => `<span class="u16-c ${cls}"${title ? ` title="${esc(title)}"` : ''}>${esc(text)}</span>`;
+  function draw() {
+    const s = input.value;
+    const units = [];
+    for (let i = 0; i < s.length; i++) {
+      const c = s.charCodeAt(i);
+      units.push(cell(c.toString(16).padStart(4, '0'), c >= 0xd800 && c <= 0xdfff ? 'pair' : '', `s[${i}]`));
+    }
+    const cps = [...s];
+    const bytes = new TextEncoder().encode(s);
+    $('#u16-units').innerHTML = units.join('') || '<span class="muted">（空）</span>';
+    $('#u16-cps').innerHTML = cps.map((ch) => cell(ch, 'ch', `U+${ch.codePointAt(0).toString(16).toUpperCase().padStart(4, '0')}`)).join('') || '<span class="muted">（空）</span>';
+    $('#u16-bytes').innerHTML = cps.map((ch) => {
+      const n = new TextEncoder().encode(ch).length;
+      return `<span class="u16-b" style="--n:${n}">${esc(ch)}<small>${n}</small></span>`;
+    }).join('');
+    $('#u16-n1').textContent = `→ ${s.length}`;
+    $('#u16-n2').textContent = `→ ${cps.length}`;
+    $('#u16-n3').textContent = `→ ${bytes.length}`;
+    let g = null;
+    try { g = [...new Intl.Segmenter('ja', { granularity: 'grapheme' }).segment(s)].length; } catch { /* 古いブラウザ */ }
+    const pairs = units.filter((u) => u.includes('pair')).length / 2;
+    $('#u16-out').innerHTML = `<b>length ${s.length} ／ [...s] ${cps.length} ／ バイト数 ${bytes.length}${g !== null ? ` ／ 見た目の文字 ${g}` : ''}</b>` +
+      (pairs ? `サロゲートペアが ${pairs} 組あるので、<code>length</code> は <code>[...s].length</code> より ${pairs} 多くなります。` : 'サロゲートペアが無いので、<code>length</code> と <code>[...s].length</code> は同じです。') +
+      (g !== null && g !== cps.length ? ` 組み合わせて1つに見える文字があるので、見た目の文字数（<code>Intl.Segmenter</code>）は ${g} です。` : '') +
+      ' UTF-8 では、ASCII は1バイト、ひらがな・漢字の多くは3バイト、絵文字は4バイトです。';
+  }
+  input.addEventListener('input', draw);
+  for (const b of $$('[data-u16]')) b.addEventListener('click', () => { input.value = b.dataset.u16; draw(); });
+  draw();
+})();
+
+/* ------------------------------------------------------------ 3.2 クロージャ */
+(() => {
+  const grid = $('#cl-grid');
+  if (!grid) return;
+  // 本文 3.2 と同じ makeCounter
+  function makeCounter() {
+    let count = 0; // makeCounter が終わっても、返した関数が使い続ける
+    return {
+      increment: () => {
+        count = count + 1;
+        return count;
+      },
+      get: () => count,
+    };
+  }
+  const names = ['a', 'b', 'c', 'd'];
+  const counters = [];
+  const log = $('#cl-log');
+  const say = (code, result) => {
+    const d = document.createElement('div');
+    d.innerHTML = `<code>${esc(code)}</code> → <code>${esc(JsLab.inspect(result))}</code>`;
+    log.prepend(d);
+    while (log.children.length > 5) log.lastChild.remove();
+  };
+  function draw(flash) {
+    grid.innerHTML = counters.map(({ name, c }) => `
+      <div class="cl-card${flash === name ? ' flash' : ''}">
+        <div class="cl-name"><code>${name}</code> → { increment, get }</div>
+        <div class="cl-env"><span>${name} の makeCounter の中</span><b>count = ${c.get()}</b></div>
+        <div class="row">
+          <button class="chip" data-act="inc" data-name="${name}">${name}.increment()</button>
+          <button class="chip" data-act="get" data-name="${name}">${name}.get()</button>
+          <button class="chip" data-act="peek" data-name="${name}">${name}.count</button>
+        </div>
+      </div>`).join('');
+  }
+  $('[data-cl="new"]').addEventListener('click', () => {
+    if (counters.length >= names.length) { say('// ここでは4つまで', undefined); return; }
+    const name = names[counters.length];
+    counters.push({ name, c: makeCounter() });
+    say(`const ${name} = makeCounter()`, undefined);
+    draw(name);
+  });
+  grid.addEventListener('click', (e) => {
+    const b = e.target.closest('button[data-act]');
+    if (!b) return;
+    const { c, name } = counters.find((x) => x.name === b.dataset.name);
+    if (b.dataset.act === 'inc') say(`${name}.increment()`, c.increment());
+    if (b.dataset.act === 'get') say(`${name}.get()`, c.get());
+    if (b.dataset.act === 'peek') say(`${name}.count`, c.count);
+    draw(name);
+  });
+  // 最初に a と b を作っておく（本文と同じ）
+  for (const name of ['a', 'b']) counters.push({ name, c: makeCounter() });
+  say('const a = makeCounter(); const b = makeCounter()', undefined);
+  draw();
+})();
+
+/* ------------------------------------------------------------ 4.1 this */
+(() => {
+  const out = $('#this-out');
+  if (!out) return;
+  // strict モードの版はこのファイル（'use strict'）の中で、strict でない版は new Function で作る
+  function makeStrict() {
+    const seen = { v: 'まだ' };
+    const timer = { seconds: 1, tick() { seen.v = this; return `タイマー: ${this.seconds}秒`; } };
+    const other = { seconds: 99 };
+    function callLater(fn) { return fn(); }
+    return { seen, timer, other, callLater };
+  }
+  const makeSloppy = new Function(`
+    var seen = { v: 'まだ' };
+    var timer = { seconds: 1, tick() { seen.v = this; return 'タイマー: ' + this.seconds + '秒'; } };
+    var other = { seconds: 99 };
+    function callLater(fn) { return fn(); }
+    return { seen: seen, timer: timer, other: other, callLater: callLater };`);
+  const FORMS = [
+    ['timer.tick()', (e) => e.timer.tick(), 'メソッドとして呼んだ（<code>obj.method()</code>）ので、this は <code>.</code> の左の <code>timer</code>。'],
+    ['const f = timer.tick; f()', (e) => { const f = e.timer.tick; return f(); }, '取り出した関数を、ただの関数として呼んだ。<code>.</code> の左が無いので、this は決まらない。'],
+    ['f.call(other)', (e) => { const f = e.timer.tick; return f.call(e.other); }, '<code>call</code> は、1つ目の引数を this にして呼ぶ。<code>timer</code> の関数でも、this は <code>other</code>。'],
+    ['f.bind(timer)()', (e) => { const f = e.timer.tick; return f.bind(e.timer)(); }, '<code>bind</code> で this を <code>timer</code> に固定した関数を作って呼んだ。'],
+    ['callLater(timer.tick)', (e) => e.callLater(e.timer.tick), '渡したのは「関数だけ」。<code>callLater</code> の中では <code>fn()</code> と、ただの関数として呼ばれる。'],
+    ['callLater(() => timer.tick())', (e) => e.callLater(() => e.timer.tick()), 'アロー関数の中で <code>timer.tick()</code> とメソッドとして呼ぶので、this は <code>timer</code>。'],
+    ['callLater(timer.tick.bind(timer))', (e) => e.callLater(e.timer.tick.bind(e.timer)), '<code>bind</code> した関数なら、どこでどう呼ばれても this は <code>timer</code>。'],
+  ];
+  let mode = 'strict', cur = 0;
+  const forms = $('#this-forms');
+  FORMS.forEach(([label], i) => {
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = 'chip'; b.textContent = label;
+    b.addEventListener('click', () => { cur = i; run(); });
+    forms.append(b);
+  });
+  function who(v, env) {
+    if (v === env.timer) return 'timer';
+    if (v === env.other) return 'other';
+    if (v === undefined) return 'undefined';
+    if (v === globalThis) return 'globalThis（一番外のオブジェクト）';
+    return String(v);
+  }
+  function run() {
+    const env = mode === 'strict' ? makeStrict() : makeSloppy();
+    const [label, fn, why] = FORMS[cur];
+    let result;
+    try { result = `<code>${esc(JsLab.inspect(fn(env)))}</code>`; } catch (err) { result = `<span class="bad">${esc(`${err.name}: ${err.message}`)}</span>`; }
+    const thisV = who(env.seen.v, env);
+    $$('button', forms).forEach((b, i) => b.setAttribute('aria-pressed', String(i === cur)));
+    const lost = thisV.startsWith('undefined') || thisV.startsWith('globalThis');
+    out.innerHTML = `<b><code>${esc(label)}</code> の this は <span class="${lost ? 'bad' : 'good'}">${esc(thisV)}</span></b>` +
+      `結果: ${result}<br>${why}` +
+      (lost && mode === 'strict' ? ' strict モードでは this は <code>undefined</code> になり、<code>this.seconds</code> を読もうとして TypeError になります。' : '') +
+      (lost && mode === 'sloppy' ? ' strict モードでないと、this は一番外のオブジェクト（globalThis）になります。そこに <code>seconds</code> は無いので、エラーにならずに <code>undefined秒</code> になります（気づきにくい）。' : '');
+  }
+  for (const b of $$('[data-mode]')) {
+    b.addEventListener('click', () => {
+      mode = b.dataset.mode;
+      $$('[data-mode]').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+      run();
+    });
+  }
+  cur = 1;
+  run();
+})();
+
+/* ------------------------------------------------------------ 5.1 プロトタイプ */
+(() => {
+  const chainEl = $('#proto-chain');
+  if (!chainEl) return;
+  const animal = { speak() { return `${this.name}が鳴いた`; } };
+  const dog = Object.create(animal);
+  dog.name = 'ポチ';
+  const levels = [
+    { label: 'dog', obj: dog, keys: ['name'] },
+    { label: 'animal（dog のプロトタイプ）', obj: animal, keys: ['speak'] },
+    { label: 'Object.prototype（animal のプロトタイプ）', obj: Object.prototype, keys: ['toString', 'hasOwnProperty', 'valueOf', '…'] },
+  ];
+  let timer = 0;
+  function draw(found = -1, upto = -1, prop = '') {
+    chainEl.innerHTML = levels.map((lv, i) => `
+      <div class="pc-box${i <= upto ? ' looked' : ''}${i === found ? ' found' : ''}">
+        <div class="pc-label">${esc(lv.label)}</div>
+        <div class="pc-keys">${lv.keys.map((k) => `<code class="${k === prop ? 'hit' : ''}">${esc(k)}</code>`).join(' ')}</div>
+      </div><div class="pc-arrow" aria-hidden="true">↓ プロトタイプ</div>`).join('') +
+      `<div class="pc-box pc-null${upto >= levels.length && found < 0 ? ' looked' : ''}"><div class="pc-label">null（ここで終わり）</div></div>`;
+  }
+  async function look(prop) {
+    const id = ++timer;
+    const out = $('#proto-out');
+    out.textContent = '';
+    let found = -1;
+    for (let i = 0; i <= levels.length; i++) {
+      if (id !== timer) return;
+      if (i < levels.length && Object.hasOwn(levels[i].obj, prop)) { found = i; draw(i, i, prop); break; }
+      draw(-1, i, prop);
+      await Course.wait(Course.reduceMotion ? 0 : 450);
+    }
+    const value = dog[prop];
+    out.innerHTML = found >= 0
+      ? `<b><code>dog.${esc(prop)}</code> は ${found === 0 ? 'dog 自身' : esc(levels[found].label.replace(/（.*/, ''))} で見つかった</b>値は <code>${esc(JsLab.inspect(value))}</code>。<code>Object.hasOwn(dog, '${esc(prop)}')</code> は <code>${Object.hasOwn(dog, prop)}</code>。`
+      : `<b><code>dog.${esc(prop)}</code> はどこにも無い</b>null までたどって見つからないので、値は <code>undefined</code>（エラーにはならない）。`;
+  }
+  for (const b of $$('[data-prop]')) b.addEventListener('click', () => look(b.dataset.prop));
+  draw();
+})();
+
+/* ------------------------------------------------------------ 8.2 参照とコピー */
+(() => {
+  const mem = $('#copy-mem');
+  if (!mem) return;
+  let way = 'spread', task, copy, done = [];
+  const WAYS = {
+    assign: (t) => t,
+    spread: (t) => ({ ...t }),
+    clone: (t) => structuredClone(t),
+  };
+  function reset() {
+    task = { title: '牛乳', tags: ['買い物'] };
+    copy = WAYS[way](task);
+    done = [];
+  }
+  function draw() {
+    const ids = new Map();
+    const order = [];
+    const visit = (v) => {
+      if (v === null || typeof v !== 'object' || ids.has(v)) return;
+      ids.set(v, ids.size + 1); order.push(v);
+      for (const x of Object.values(v)) visit(x);
+    };
+    visit(task); visit(copy);
+    const val = (v) => (v !== null && typeof v === 'object' ? `<span class="ref">→ #${ids.get(v)}</span>` : `<code>${esc(JsLab.inspect(v))}</code>`);
+    const vars = `<div class="mem-vars">${[['task', task], ['copy', copy]].map(([n, v]) => `<div class="mem-var"><code>${n}</code> ${val(v)}</div>`).join('')}</div>`;
+    const boxes = order.map((o) => {
+      const both = reach(task, o) && reach(copy, o);
+      const body = Array.isArray(o)
+        ? `[ ${o.map((x) => val(x)).join(', ')} ]`
+        : Object.entries(o).map(([k, x]) => `<div>${esc(k)}: ${val(x)}</div>`).join('');
+      return `<div class="mem-box${both ? ' both' : ''}"><div class="mem-id">#${ids.get(o)}${Array.isArray(o) ? '（配列）' : '（オブジェクト）'}${both ? '<span class="tag">task と copy の両方から届く</span>' : ''}</div>${body}</div>`;
+    }).join('');
+    mem.innerHTML = vars + `<div class="mem-boxes">${boxes}</div>`;
+    const tt = JsLab.inspect(task);
+    $('#copy-out').innerHTML = `<b>task は <code>${esc(tt)}</code></b>` +
+      (done.length ? `した操作: ${done.map((d) => `<code>${esc(d)}</code>`).join('、')}。` : '下のボタンで copy を書き換えると、task が変わるかどうかを見られます。') +
+      (way === 'assign' ? ' 代入は、同じオブジェクトを指す名前をもう1つ作るだけです。' : way === 'spread' ? ' スプレッドは1段目だけのコピーです。<code>tags</code> の配列は共有しています。' : ' structuredClone は中の配列までコピーするので、何も共有しません。');
+  }
+  function reach(from, target, seen = new Set()) {
+    if (from === target) return true;
+    if (from === null || typeof from !== 'object' || seen.has(from)) return false;
+    seen.add(from);
+    return Object.values(from).some((x) => reach(x, target, seen));
+  }
+  for (const b of $$('[data-way]')) {
+    b.addEventListener('click', () => {
+      way = b.dataset.way;
+      $$('[data-way]').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+      reset(); draw();
+    });
+  }
+  for (const b of $$('[data-op]')) {
+    b.addEventListener('click', () => {
+      if (b.dataset.op === 'reset') reset();
+      if (b.dataset.op === 'title') { copy.title = '豆乳'; done.push("copy.title = '豆乳'"); }
+      if (b.dataset.op === 'push') { copy.tags.push('急ぎ'); done.push("copy.tags.push('急ぎ')"); }
+      draw();
+    });
+  }
+  reset(); draw();
+})();
+})();

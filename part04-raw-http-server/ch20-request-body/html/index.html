@@ -1,0 +1,2190 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<!-- この HTML は ch20-request-body の README.md・exercises・solutions・samples から作ったものです。
+     中身を直すときは、まず Markdown とコードを直し、HTML にも同じ変更を入れてください（html/README.md）。
+     共通の見た目と動きは ../../../html-assets/、この章だけのものは ch20.css・ch20.js にあります。 -->
+<title>第20章 フォームと JSON を受け取る</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+JP:wght@400;500;700&family=JetBrains+Mono:wght@400;600&display=swap">
+
+<link rel="stylesheet" href="../../../html-assets/course.css">
+<link rel="stylesheet" href="ch20.css">
+</head>
+<body>
+<header class="top">
+  <div class="top-inner">
+    <div class="crumb">第4部 フレームワークなしで Web サーバを作る ／ ch20-request-body</div>
+    <div class="title-row">
+      <h1>第20章 フォームと JSON を受け取る</h1>
+      <div class="progress" title="「やった」「できた」に付けた印の数（このブラウザにだけ保存されます）">
+        <span class="bar"><i id="prog-bar"></i></span><span id="prog-text">0 / 0</span>
+      </div>
+    </div>
+    <nav class="tabs" aria-label="ページの切り替え">
+      <a href="#text" data-tab="text">本文</a>
+      <a href="#exercises" data-tab="exercises">練習問題と解答</a>
+      <a href="#samples" data-tab="samples">サンプルのコード</a>
+    </nav>
+  </div>
+</header>
+
+<div class="wrap">
+  <div class="toc-col">
+    <button class="btn toc-toggle" id="toc-toggle" aria-expanded="false" aria-controls="toc">目次を開く</button>
+    <nav class="toc" id="toc" aria-label="目次"><ol id="toc-list"></ol></nav>
+  </div>
+  <main>
+<section class="view" id="view-text" data-view="text">
+<article>
+<h2 id="intro" data-toc="はじめに">はじめに</h2>
+<p class="lead">ここまでのサーバは、客から受け取るのは URL とヘッダだけでした。この章では、POST などで送られてくる<strong>ボディ</strong>を受け取ります。HTML のフォーム、JSON、ファイルのアップロードの3つです。
+Node.js の <code>node:http</code> は、ボディを「バイトの流れ」として渡してくるだけで、読み終わるのを待つのも、文字に戻すのも、フォームや JSON として読むのも、自分で書きます。書いてみると、「どこまで受け取るか（上限）」と「受け取ったものをどこまで信じるか」の2つが、いちばん大事だと分かります。</p>
+<div class="tbl"><table><tr><th>項目</th><th>内容</th></tr><tr><td>所要時間の目安</td><td>5〜6時間</td></tr><tr><td>前提</td><td>第17章（<code>createApp</code>、<code>HttpError</code>）、第18章（Router）、第2部 第6章9節・11.2節（ボディ、chunked）、第10章（PRG、REST の慣習）、第3部 第15章（Buffer と文字コード、Stream）</td></tr><tr><td>この章のゴール</td><td>ボディを上限付きで読み、413 を正しく返せる / Content-Type で読み方を決め、415 を返せる / フォーム（urlencoded）と JSON の読み方の落とし穴を説明できる / 受け取った値を選んで使い、プロトタイプ汚染を防げる / 400・413・415・422 を使い分けられる / アップロードされたファイルを、中身で確かめて安全に保存できる</td></tr></table></div>
+<div class="tbl"><table><tr><th>フォルダ</th><th>中身</th></tr><tr><td><a href="#samples">samples/</a></td><td>本文で書くプログラムの完成形（<code>read-body.mjs</code>・<code>form-server.mjs</code>・<code>json-server.mjs</code>・<code>pick-keys.mjs</code>）と、チャンクの境目、フォーム、JSON、上限、アップロード、プロトタイプ汚染を確かめるプログラム</td></tr><tr><td><a href="#exercises">exercises/</a></td><td>練習問題</td></tr><tr><td><a href="#exercises">solutions/</a></td><td>模範解答（<code>body.mjs</code> の <code>readJson</code>・<code>readForm</code> は、成果物の掲示板でも使います）</td></tr></table></div>
+<div class="note">
+<span class="note-title">このページの使い方</span>
+<ul>
+<li>このページは、章の <code>README.md</code>・練習問題・模範解答・サンプルを1つにまとめ、<strong>動く図</strong>、<strong>試せる部品</strong>、<strong>実行結果の再生</strong>を足したものです。黒い枠の「ターミナル」は、<b>▶ 動かす</b>を押すと、コマンドを打って結果が出る様子を再生します。本物ではないので、<strong>実際の Mac のターミナルでも必ず打ってください</strong>。</li>
+<li>「手を動かす」と練習問題には印（<b>やった</b> / <b>できた</b>）を付けられます。印はこのブラウザにだけ保存されます。</li>
+<li>「式と結果」の表は、<b>予想してから押す</b>で結果が出ます。先に自分で予想するか、REPL に打ってから押してください。</li>
+<li>点線が付いた語に触れると、短い説明が出ます。上のタブの「用語集」で一覧を見られます。</li>
+<li>広い画面では、タブの右の<b>本文と並べて見る</b>で、左に本文、右に練習問題を並べられます。</li>
+</ul>
+</div>
+<div class="note tip"><span class="note-title">読み方</span><ul><li>この章のコマンドは、<code>~/dev/part04/ch20-request-body/</code> で実行します（第17章で第4部のフォルダを <code>~/dev/part04</code> にコピーしてあります）。
+<pre class="code sh">$ cd ~/dev/part04/ch20-request-body</pre></li><li>「<strong>手を動かす</strong>」の所は、新しいファイルに書いて動かしてください。ファイルの完成形は <code>samples/</code> にあります。「中身は読まなくてよい」と書いたサンプルは、動かして結果を見るだけで十分です。</li><li>「手を動かす」のサーバは 9206 番を使います。次のサーバを動かす前に <code>Ctrl+C</code> で止めてください。</li><li><code>curl -d &#x27;データ&#x27;</code> は、データをボディにして POST で送るオプションです。何も指定しなければ、<code>Content-Type: application/x-www-form-urlencoded</code>（フォームの形）が付きます。<code>-H &#x27;Content-Type: application/json&#x27;</code> を足すと、JSON として送れます。</li><li>サンプルと練習問題の一部は、第17・18章の模範解答を <code>import</code> して使います。外部のパッケージは使わないので、<code>npm install</code> は不要です。</li></ul></div>
+<h3 id="later">この章で学ぶことを、後でどこで使うか</h3>
+<div class="tbl"><table><tr><th>この章で学ぶこと</th><th>後で使う場面</th></tr><tr><td>ボディを Buffer のまま集めて、上限を決めて読む（2・4節）</td><td>第5部の <code>express.json({ limit })</code>。中で同じことをしている</td></tr><tr><td>フォームを <code>URLSearchParams</code> で読む、303 で案内する（5節）</td><td>第4部の成果物（掲示板の投稿）、第5部</td></tr><tr><td>400・413・415・422 の使い分け（6節）</td><td>第5部の REST API の設計</td></tr><tr><td>決めたキーだけを取り出す、プロトタイプ汚染（7節）</td><td>第5部の zod、第10部（安全）</td></tr><tr><td>アップロードされたファイルを信じない（8節）</td><td>第5部の multer</td></tr></table></div>
+<h2 id="s1" data-toc="1. Flask がしてくれていたこと">1. Flask がしてくれていたこと</h2>
+<p>Flask では、POST で届いたものを、次のように読みました。</p>
+<pre class="code sh-file" data-cap="python">name = request.form[&#x27;name&#x27;]        # HTML のフォーム
+data = request.get_json()          # JSON
+f = request.files[&#x27;image&#x27;]         # アップロードされたファイル
+f.save(os.path.join(UPLOAD_DIR, secure_filename(f.filename)))</pre>
+<p><code>request</code> は、Flask が用意してくれる「今のリクエスト」の情報です。<code>request.form</code> を読んだとき、Flask（中の Werkzeug）は、次のことをしてくれていました。</p>
+<ol><li>ボディのバイトを、最後まで受け取る</li><li><code>Content-Type</code> ヘッダを見て、フォームなら <code>name=...&amp;...</code> の形を、ファイル付きのフォームなら multipart の形を読み解き、<code>%xx</code> や <code>+</code> を文字に戻す</li><li>設定（<code>MAX_CONTENT_LENGTH</code>）があれば、それより大きいボディを <strong>413</strong> で断る</li><li>JSON として読めなければ <strong>400</strong> にする</li></ol>
+<p><code>secure_filename</code> は、客が付けたファイル名から <code>../</code> などの危ない部分を取り除く関数でした。これも Flask が用意してくれていたものです。</p>
+<p>Node.js では、1〜4 をすべて自分で書きます。</p>
+<h2 id="s2" data-toc="2. ボディは、チャンクに分かれて届く">2. ボディは、チャンクに分かれて届く</h2>
+<p>第17章3節で見たとおり、ハンドラが呼ばれた時点では、ボディはまだ届いていません。<code>req</code> は Readable ストリームで、ボディは<strong>チャンク</strong>（Buffer）に分かれて、少しずつ届きます。</p>
+<pre class="code js">// samples/simple-body.mjs
+export async function readBodySimple(req) {
+  const chunks = [];
+  for await (const chunk of req) chunks.push(chunk);
+  return Buffer.concat(chunks).toString(&#x27;utf8&#x27;); // 全部つないでから、文字に戻す
+}</pre>
+<p><strong>文字に戻すのは、全部つないでから</strong>です。チャンクの境目は、文字の境目とは関係なく、日本語の1文字（3バイト）の途中で切れることがあります（第3部 第15章6節）。</p>
+<p>次のサンプルで、わざと境目を作って確かめます（中身は読まなくてよい）。</p>
+<div class="sim" data-sim="te-s2-1"></div>
+<p><code>body += chunk</code> と書くと、<code>chunk</code> がそのたびに文字に戻されるので、この「チャンクごとに戻す」になります。小さなボディは1つのチャンクで届くことが多いので、試しているうちは気付きません。大きなボディや、遅い回線で初めて文字化けします。</p>
+<p><code>readBodySimple</code> には、もう1つ大きな問題があります。<strong>上限がありません。</strong></p>
+<h2 id="s3" data-toc="3. Content-Type で読み方を決める">3. Content-Type で読み方を決める</h2>
+<p>ボディが何の形かは、<code>Content-Type</code> ヘッダで分かります。</p>
+<div class="tbl"><table><tr><th>Content-Type</th><th>中身</th><th>送ってくるもの</th><th>読み方</th></tr><tr><td><code>application/x-www-form-urlencoded</code></td><td><code>name=%E3%82%8A&amp;tags=js&amp;tags=node</code></td><td>HTML のフォーム（ふつう）</td><td><code>URLSearchParams</code></td></tr><tr><td><code>multipart/form-data; boundary=...</code></td><td>区切りの文字で、項目とファイルを並べたもの</td><td>ファイル付きの HTML のフォーム</td><td><code>Request.formData()</code>（8節）</td></tr><tr><td><code>application/json</code></td><td><code>{&quot;name&quot;:&quot;alice&quot;}</code></td><td><code>fetch</code>、API を使うプログラム</td><td><code>JSON.parse</code></td></tr><tr><td><code>text/plain</code></td><td>ただの文字</td><td></td><td><code>TextDecoder</code></td></tr></table></div>
+<p>決めた形でないものが届いたら、<strong>415 Unsupported Media Type</strong> を返します。<code>Content-Type: application/json</code> だと思って <code>JSON.parse</code> していたら、実は <code>text/plain</code> だった、ということを防げます。後の第10部で扱う CSRF の対策の一部にもなります（ほかのサイトのフォームからは、<code>application/json</code> を送れないため）。</p>
+<p><code>Content-Type</code> には、<code>application/json; charset=utf-8</code> のようにパラメータが付きます。<code>;</code> の前だけを、小文字にして比べます。文字コード（<code>charset</code>）は、この教材では UTF-8 だけを受け付けます。</p>
+<h2 id="s4" data-toc="4. どこまで受け取るか: 上限と 413">4. どこまで受け取るか: 上限と 413</h2>
+<h3 id="s4-1">4.1 なぜ上限が要るのか</h3>
+<p>上限が無いと、誰かが 10GB のボディを送ってきたとき、サーバはそれを全部メモリに入れようとして、落ちます。1つのリクエストで、ほかのすべての人のリクエストが止まります。Flask の <code>MAX_CONTENT_LENGTH</code> も、このための設定です。</p>
+<p>上限を超えたら、<strong>413 Content Too Large</strong>（古い名前は Payload Too Large）を返します。</p>
+<h3 id="s4-2">4.2 2回確かめる</h3>
+<ol><li><strong><code>Content-Length</code> を見て、読む前に断る。</strong> 客が「これだけ送ります」と言ってきた大きさが上限を超えていれば、1バイトも読まずに断れる</li><li><strong>読みながら数えて、超えたらやめる。</strong> <code>Content-Length</code> が無い（chunked で送ってくる）こともあるし、嘘かもしれない</li></ol>
+<div class="try" id="try-s4-2"><p><span class="hands">手を動かす</span>ボディを全部読んで返すサーバ <code>read-body.mjs</code> を作ります。2節の「Buffer のまま集める」と、上の 1 を入れます（完成形は <a href="#f-samples-read-body-mjs">samples/read-body.mjs</a>）。</p><label class="check"><input type="checkbox" data-done="s4-2">やった</label></div>
+<pre class="code js">import http from &#x27;node:http&#x27;;
+
+const PORT = 9206;
+const LIMIT = 1000; // 受け取るボディは 1000 バイトまで
+
+function sendText(res, status, text, headers = {}) {
+  res.writeHead(status, { &#x27;Content-Type&#x27;: &#x27;text/plain; charset=utf-8&#x27;, &#x27;Content-Length&#x27;: Buffer.byteLength(text), ...headers });
+  res.end(text);
+}
+
+const server = http.createServer(async (req, res) =&gt; {
+  // 1. 読む前に、客が言ってきた大きさ（Content-Length）で断る
+  if (Number(req.headers[&#x27;content-length&#x27;]) &gt; LIMIT) {
+    return sendText(res, 413, `ボディは ${LIMIT} バイトまでです\n`, { Connection: &#x27;close&#x27; });
+  }
+  // 2. チャンクを Buffer のまま集めて、最後に1回だけ文字に戻す
+  const chunks = [];
+  for await (const chunk of req) {
+    console.log(`チャンク: ${chunk.length} バイト`);
+    chunks.push(chunk);
+  }
+  const body = Buffer.concat(chunks);
+  sendText(res, 200, `${body.length} バイト受け取りました: ${body.toString(&#x27;utf8&#x27;)}\n`);
+});
+
+server.listen(PORT, &#x27;127.0.0.1&#x27;, () =&gt; console.log(`http://127.0.0.1:${PORT}/ で待っています（Ctrl+C で止める）`));</pre>
+<div class="sim" data-sim="te-s4-2-1"></div>
+<ul><li><code>seq 1 500</code> は、1 から 500 までの数を1行ずつ出すコマンドです。<code>&quot;$( )&quot;</code> で、その出力を <code>-d</code> に渡しています（1000 バイトより大きくなります）。</li><li>「こんにちは」は5文字ですが、15 バイトです。サーバのターミナルには <code>チャンク: 15 バイト</code> と出ます。</li><li>2（読みながら数える）は、このサーバにはまだありません。練習問題5の <code>readBody</code> で作ります。</li></ul>
+<div class="note"><p>curl などは、大きなボディを送る前に <code>Expect: 100-continue</code> を付けて「送ってもいい？」と聞いてきます。Node.js は、何もしなければ自動で <code>100 Continue</code> を返してから、ハンドラを呼びます（Node 26 で確かめた）。<code>checkContinue</code> イベントを使うと、ヘッダを見て、送らせる前に断ることもできます。</p></div>
+<div class="fig stepper" id="limit-fig">
+  <div class="fig-title"><span>上限 1000 バイトで、2回確かめる</span><span class="steps"></span></div>
+  <div class="lanes">
+    <div class="lane client"><div class="lane-h">客 A（Content-Length: 5000）</div>
+      <span class="ev c">ヘッダ: Content-Length: 5000</span>
+      <span class="ev bad" data-s="1">413 が返る（ボディは1バイトも読まれない）</span>
+    </div>
+    <div class="lane client"><div class="lane-h">客 B（chunked。長さを言わない）</div>
+      <span class="ev c" data-s="2">チャンク 400 バイト（合計 400）</span>
+      <span class="ev c" data-s="3">チャンク 400 バイト（合計 800）</span>
+      <span class="ev c" data-s="4">チャンク 400 バイト（合計 1200）</span>
+      <span class="ev bad" data-s="4">413 が返る。読むのをやめる</span>
+      <span class="ev p" data-s="5">接続が閉じられる（Connection: close）</span>
+    </div>
+    <div class="lane server"><div class="lane-h">サーバ（readBody）</div>
+      <span class="ev s" data-only="0 1">1. Content-Length が上限を超えている → 読まずに断る</span>
+      <span class="ev s" data-only="0 2 3 4">2. 読みながら数える</span>
+      <span class="ev s" data-only="0 5">断った後の残りは読まない。接続を閉じる（4.3節）</span>
+    </div>
+  </div>
+  <div class="caption"></div>
+  <ol class="caps" hidden>
+    <li>上限を 1000 バイトにしたサーバに、2人の客がボディを送ります。番号のボタンで進めます。</li>
+    <li>① 客 A は「5000 バイト送ります」と <code>Content-Length</code> で言ってきました。上限を超えているので、読む前に 413 で断れます。</li>
+    <li>② 客 B は chunked で、長さを先に言いません（言ってきた長さが嘘のこともあります）。読みながら、届いたバイト数を足していきます。</li>
+    <li>③ 合計 800 バイト。まだ上限の中です。</li>
+    <li>④ 合計 1200 バイトで上限を超えたので、そこで読むのをやめて 413 を返します。全部をメモリに読んでから数えると、大きなボディでサーバが困ります。</li>
+    <li>⑤ 客 B は、まだ残りを送ろうとしています。同じ接続に次のリクエストとして混ざらないように、<code>Connection: close</code> を付けて接続を閉じます。</li>
+  </ol>
+</div>
+<h3 id="s4-3">4.3 断った後の接続を閉じる</h3>
+<p>上限を超えたとき、残りのボディを受け取らずに 413 を返すと、客はまだ送り続けています。Node.js は、keep-alive の接続で次のリクエストを読めるように、<strong>残りのボディを読んで捨てよう</strong>とします。</p>
+<p>次のサンプルで確かめます（中身は読まなくてよい）。<code>head -c 5000000 /dev/zero</code> は、0 のバイトを 5,000,000 個出します。<code>curl --data-binary @ファイル</code> は、ファイルの中身をそのままボディにして送ります。</p>
+<pre class="code sh">$ node samples/limit-demo.mjs
+$ head -c 5000000 /dev/zero &gt; /tmp/big.bin
+$ curl -s -o /dev/null -w &#x27;%{http_code}\n&#x27; -H &#x27;Expect:&#x27; --data-binary @/tmp/big.bin http://127.0.0.1:9203/keep
+$ curl -s -o /dev/null -w &#x27;%{http_code}\n&#x27; -H &#x27;Expect:&#x27; --data-binary @/tmp/big.bin http://127.0.0.1:9203/close</pre>
+<p>サーバのターミナル（数は環境によって変わります）:</p>
+<pre class="code sh">POST /keep Content-Length=5000000
+  接続を閉じるまでに受け取ったバイト数: 655516
+POST /close Content-Length=5000000
+  接続を閉じるまでに受け取ったバイト数: 98461</pre>
+<p><code>/close</code> は 413 に <code>Connection: close</code> を付けたもので、受け取った量がずっと少なく済みました。<strong>413 には <code>Connection: close</code> を付けて、残りを受け取らずに接続を閉じます。</strong></p>
+<h3 id="s4-4">4.4 <code>for await</code> の途中で <code>throw</code> しない</h3>
+<p>数えながら読むとき、2節の <code>for await</code> の中で上限を超えたら <code>throw</code> する、と書きたくなります。ところが、<code>for await</code> を途中で抜けると、ストリーム（<code>req</code>）が壊され、<strong>接続ごと閉じられてしまい、413 を返せません</strong>（Node 26 で確かめた。<code>req.socket</code> が <code>null</code> になる）。客には「返事なしで切られた」としか見えません。</p>
+<p>練習問題5の解答では、<code>&#x27;data&#x27;</code> イベントで読み、上限を超えたら <code>req.pause()</code> で読むのをやめるだけにして、413 を返してから接続を閉じています。</p>
+<div class="note"><p>ゆっくり少しずつ送ってくる客には、第17章8節の <code>requestTimeout</code>（リクエスト全体を受け取るまでの上限）が効きます。</p></div>
+<h2 id="s5" data-toc="5. HTML のフォーム">5. HTML のフォーム</h2>
+<h3 id="s5-1">5.1 ブラウザが送るもの</h3>
+<pre class="code sh-file" data-cap="html">&lt;form method=&quot;post&quot; action=&quot;/submit&quot;&gt;
+  &lt;input name=&quot;name&quot;&gt;
+  &lt;textarea name=&quot;message&quot;&gt;&lt;/textarea&gt;
+  &lt;input type=&quot;checkbox&quot; name=&quot;tags&quot; value=&quot;js&quot; checked&gt;
+  &lt;input type=&quot;checkbox&quot; name=&quot;tags&quot; value=&quot;node&quot; checked&gt;
+  &lt;input type=&quot;checkbox&quot; name=&quot;agree&quot;&gt;
+  &lt;button&gt;送る&lt;/button&gt;
+&lt;/form&gt;</pre>
+<pre class="code sh">$ node samples/form-demo.mjs   # ブラウザで http://127.0.0.1:9201/（中身は読まなくてよい）</pre>
+<p>名前に「ねこ」と書いて送ると、ブラウザは次のボディを送りました（<code>application/x-www-form-urlencoded</code>。Chromium を Playwright で動かして確かめた）。</p>
+<pre class="code sh">name=%E3%81%AD%E3%81%93&amp;message=1%E8%A1%8C%E7%9B%AE%0D%0A2%E8%A1%8C%E7%9B%AE+a%2Bb%26c%3Dd&amp;tags=js&amp;tags=node</pre>
+<ul><li>空白は <code>+</code>、<code>+</code> そのものは <code>%2B</code>、<code>&amp;</code> は <code>%26</code>、<code>=</code> は <code>%3D</code>、改行は <code>%0D%0A</code>（CR LF）になる。日本語は UTF-8 のバイトを <code>%xx</code> にしたもの</li><li><strong>同じ名前が何回も来る</strong>（<code>tags</code>）。<code>get</code> は最初の1つだけ、<code>getAll</code> で全部</li><li><strong>チェックしなかったチェックボックスは、名前ごと送られない</strong>（<code>agree</code> が無い）。チェックすると <code>agree=on</code></li><li>空の入力欄は <code>name=</code> のように、名前と空の値で送られる</li></ul>
+<p><code>URLSearchParams</code> は、この決まりのとおりに戻してくれます。自分で <code>split(&#x27;&amp;&#x27;)</code> と <code>decodeURIComponent</code> で読むと、<code>+</code> が空白に戻らない、値の中の <code>=</code> で切れる、同じ名前が消える、といった間違いが起きます（練習問題8）。</p>
+<div class="try" id="try-s5-1"><p><span class="hands">手を動かす</span>フォームを受け取るサーバ <code>form-server.mjs</code> を作ります（完成形は <a href="#f-samples-form-server-mjs">samples/form-server.mjs</a>）。</p><label class="check"><input type="checkbox" data-done="s5-1">やった</label></div>
+<pre class="code js">import http from &#x27;node:http&#x27;;
+
+const PORT = 9206;
+
+const FORM = `&lt;!doctype html&gt;
+&lt;meta charset=&quot;utf-8&quot;&gt;
+&lt;title&gt;フォームの練習&lt;/title&gt;
+&lt;form method=&quot;post&quot; action=&quot;/submit&quot;&gt;
+  &lt;p&gt;名前 &lt;input name=&quot;name&quot;&gt;&lt;/p&gt;
+  &lt;p&gt;&lt;label&gt;&lt;input type=&quot;checkbox&quot; name=&quot;tags&quot; value=&quot;js&quot;&gt; js&lt;/label&gt;
+     &lt;label&gt;&lt;input type=&quot;checkbox&quot; name=&quot;tags&quot; value=&quot;node&quot;&gt; node&lt;/label&gt;&lt;/p&gt;
+  &lt;p&gt;&lt;button&gt;送る&lt;/button&gt;&lt;/p&gt;
+&lt;/form&gt;
+`;
+
+function send(res, status, type, text) {
+  res.writeHead(status, { &#x27;Content-Type&#x27;: `${type}; charset=utf-8`, &#x27;Content-Length&#x27;: Buffer.byteLength(text) });
+  res.end(text);
+}
+
+const server = http.createServer(async (req, res) =&gt; {
+  if (req.method === &#x27;GET&#x27; &amp;&amp; req.url === &#x27;/&#x27;) {
+    return send(res, 200, &#x27;text/html&#x27;, FORM);
+  }
+  if (req.method === &#x27;POST&#x27; &amp;&amp; req.url === &#x27;/submit&#x27;) {
+    const type = (req.headers[&#x27;content-type&#x27;] ?? &#x27;&#x27;).split(&#x27;;&#x27;)[0].trim().toLowerCase();
+    if (type !== &#x27;application/x-www-form-urlencoded&#x27;) {
+      return send(res, 415, &#x27;text/plain&#x27;, &#x27;フォームの形で送ってください\n&#x27;);
+    }
+    const chunks = [];
+    for await (const chunk of req) chunks.push(chunk);
+    const text = Buffer.concat(chunks).toString(&#x27;utf8&#x27;);
+    console.log(&#x27;届いたボディ:&#x27;, text);
+
+    const form = new URLSearchParams(text); // + を空白に、%xx を文字に戻してくれる
+    const name = form.get(&#x27;name&#x27;) ?? &#x27;&#x27;;
+    const tags = form.getAll(&#x27;tags&#x27;);
+    return send(res, 200, &#x27;text/plain&#x27;, `名前: ${name}\nタグ: ${tags.join(&#x27;, &#x27;) || &#x27;（なし）&#x27;}\n`);
+  }
+  send(res, 404, &#x27;text/plain&#x27;, &#x27;見つかりません\n&#x27;);
+});
+
+server.listen(PORT, &#x27;127.0.0.1&#x27;, () =&gt; console.log(`http://127.0.0.1:${PORT}/ で待っています（Ctrl+C で止める）`));</pre>
+<div class="sim" data-sim="te-s5-1-1"></div>
+<ul><li>ブラウザで <a href="http://127.0.0.1:9206/" target="_blank" rel="noopener">http://127.0.0.1:9206/</a> を開いて、フォームから送っても試せます。サーバのターミナルに、届いたボディ（<code>name=...&amp;tags=...</code>）が出ます。</li><li><code>URLSearchParams</code> が <code>+</code> を空白に、<code>%2B</code> を <code>+</code> に戻しました。</li><li><code>Content-Type</code> の <code>;</code> より前だけを、小文字にして比べています（3節）。</li></ul>
+<div class="fig" id="form-lab">
+  <div class="fig-title">試す: ブラウザが送るフォームのボディ</div>
+  <p class="fig-note">下のフォームを変えると、ブラウザが <code>application/x-www-form-urlencoded</code> で送るボディと、練習問題2の解答の <code>readContactForm</code> で読んだ結果を並べます（送信はしません。ボディは、Chromium で本当に送ったときと同じになることを確かめました）。チェックを外したチェックボックスは、名前ごと送られないことを確かめてください。</p>
+  <form class="lab-grid" action="#" onsubmit="return false">
+    <div class="kv">
+      <label for="f-name">name</label><input class="input" id="f-name" name="name" value="  alice  ">
+      <label for="f-msg">message</label><textarea class="input" id="f-msg" name="message" rows="2">こんにちは&#10;a=b&amp;c</textarea>
+      <span>tags</span><span><label><input type="checkbox" name="tags" value="js" checked> js</label> <label><input type="checkbox" name="tags" value="node" checked> node</label> <label><input type="checkbox" name="tags" value="http"> http</label></span>
+      <span>agree</span><label><input type="checkbox" name="agree" value="yes"> 同意する</label>
+    </div>
+    <div>
+      <div class="lab-h">送られるボディ</div><pre class="wire" id="form-body" aria-live="polite"></pre>
+      <div class="lab-h">readContactForm(ボディ)</div><pre class="wire" id="form-parsed"></pre>
+    </div>
+  </form>
+</div>
+<h3 id="s5-2">5.2 受け取った後は 303</h3>
+<p>フォームを受け取って保存したら、結果のページを直接返さずに、<strong>303 See Other</strong> で別のページへ案内します（PRG: Post/Redirect/Get。第2部 第10章）。結果のページで再読み込みしても、フォームがもう一度送られません。</p>
+<p>入力に間違いがあったときは、リダイレクトせずに、<strong>入力した値を残したまま</strong>フォームをもう一度表示し、何が間違っていたかを書きます。このときのステータスは <strong>422 Unprocessable Content</strong> にします（6.3節）。値を HTML に入れるときは、必ずエスケープします（第21章）。</p>
+<h2 id="s6" data-toc="6. JSON">6. JSON</h2>
+<h3 id="s6-1">6.1 読めないものは 400</h3>
+<p>次のサンプルで確かめます（中身は読まなくてよい）。</p>
+<div class="sim" data-sim="te-s6-1-1"></div>
+<p><code>JSON.parse</code> は、読めないと <code>SyntaxError</code> を投げます。捕まえなければ、<code>createApp</code> が 500 にします。客の送ったものが悪いので、正しくは <strong>400 Bad Request</strong> です。どこで失敗したかの細かいメッセージ（<code>Unexpected end of JSON input</code> など）は、サーバのログに書き、客には短く返します。</p>
+<h3 id="s6-2">6.2 JSON.parse の決まり</h3>
+<div class="sim" data-sim="te-s6-2-1"></div>
+<ul><li><strong>大きな整数は、正確に読めない。</strong> JavaScript の number は、<code>2**53</code>（9007199254740992）を超える整数を正確に表せません。<code>9007199254740993</code> は <code>9007199254740992</code> になりました。大きな ID は、文字列で送ってもらいます</li><li><strong>同じキーが2回あると、後ろが残る</strong>（<code>&quot;a&quot;:2</code>）</li><li>いちばん外側は、オブジェクトとは限らない。<code>&quot;文字&quot;</code>・<code>123</code>・<code>null</code>・<code>[]</code> も正しい JSON です。オブジェクトを期待するなら、確かめます</li></ul>
+<h3 id="s6-3">6.3 400 と 422</h3>
+<div class="tbl"><table><tr><th>ステータス</th><th>いつ</th><th>例</th></tr><tr><td>400 Bad Request</td><td>形として読めない</td><td>壊れた JSON、壊れた <code>%xx</code></td></tr><tr><td>413 Content Too Large</td><td>大きすぎる</td><td>上限を超えたボディ</td></tr><tr><td>415 Unsupported Media Type</td><td>決めた種類でない</td><td>JSON の API に <code>text/plain</code></td></tr><tr><td>422 Unprocessable Content</td><td>読めたが、中身が決まりに合わない</td><td>名前が空、メールの形が違う、数が範囲の外</td></tr></table></div>
+<p>400 と 422 の区別は、第2部 第10章5節で見た REST の慣習です。どちらにするか迷ったら、「<code>JSON.parse</code> などで読めたかどうか」で分けると決めておくと、ぶれません。422 のときは、どの項目がどう間違っていたかを、まとめて返します。</p>
+<div class="try" id="try-s6-3"><p><span class="hands">手を動かす</span>JSON を受け取り、415・400・422・201 を返し分けるサーバ <code>json-server.mjs</code> を作ります（完成形は <a href="#f-samples-json-server-mjs">samples/json-server.mjs</a>）。</p><label class="check"><input type="checkbox" data-done="s6-3">やった</label></div>
+<pre class="code js">import http from &#x27;node:http&#x27;;
+
+const PORT = 9206;
+
+function sendJson(res, status, value) {
+  const body = JSON.stringify(value);
+  res.writeHead(status, { &#x27;Content-Type&#x27;: &#x27;application/json; charset=utf-8&#x27;, &#x27;Content-Length&#x27;: Buffer.byteLength(body) });
+  res.end(body);
+}
+
+const server = http.createServer(async (req, res) =&gt; {
+  if (req.method !== &#x27;POST&#x27; || req.url !== &#x27;/api/users&#x27;) {
+    return sendJson(res, 404, { error: &#x27;見つかりません&#x27; });
+  }
+  const type = (req.headers[&#x27;content-type&#x27;] ?? &#x27;&#x27;).split(&#x27;;&#x27;)[0].trim().toLowerCase();
+  if (type !== &#x27;application/json&#x27;) {
+    return sendJson(res, 415, { error: &#x27;JSON で送ってください&#x27; }); // 決めた種類でない
+  }
+  const chunks = [];
+  for await (const chunk of req) chunks.push(chunk);
+
+  let data;
+  try {
+    data = JSON.parse(Buffer.concat(chunks).toString(&#x27;utf8&#x27;));
+  } catch {
+    return sendJson(res, 400, { error: &#x27;JSON として読めません&#x27; }); // 形として読めない
+  }
+  if (typeof data !== &#x27;object&#x27; || data === null || Array.isArray(data)) {
+    return sendJson(res, 422, { error: &#x27;オブジェクトで送ってください&#x27; });
+  }
+  if (typeof data.name !== &#x27;string&#x27; || data.name.trim() === &#x27;&#x27;) {
+    return sendJson(res, 422, { error: &#x27;name を書いてください&#x27; }); // 読めたが、中身が決まりに合わない
+  }
+  sendJson(res, 201, { name: data.name.trim() }); // 使うキーだけを取り出して返す
+});
+
+server.listen(PORT, &#x27;127.0.0.1&#x27;, () =&gt; console.log(`http://127.0.0.1:${PORT}/api/users で待っています（Ctrl+C で止める）`));</pre>
+<div class="sim" data-sim="te-s6-3-1"></div>
+<ul><li><code>curl -i</code> を付けて、それぞれのステータス（400・422・415）も確かめてください。</li><li><code>typeof data !== &#x27;object&#x27; || data === null || Array.isArray(data)</code> は、「ふつうのオブジェクトでない」の確かめ方です。<code>typeof null</code> も <code>typeof []</code> も <code>&#x27;object&#x27;</code> になるので、3つとも必要です。</li><li>返事には <code>isAdmin</code> が入っていません。使うキー（<code>name</code>）だけを取り出したからです（次の7節）。</li></ul>
+<h2 id="s7" data-toc="7. 受け取った値を、そのまま使わない">7. 受け取った値を、そのまま使わない</h2>
+<h3 id="s7-1">7.1 決めたキーだけを取り出す</h3>
+<pre class="code js">const msg = { id: nextId++, ...data }; // 受け取った JSON を、そのまま広げる</pre>
+<p>これだと、客が <code>{&quot;name&quot;:&quot;x&quot;,&quot;id&quot;:999,&quot;isAdmin&quot;:true}</code> と送ってくると、<code>id</code> も <code>isAdmin</code> も、客の決めた値になります（マスアサインメント）。<strong>使うキーを決めて、それだけを取り出します</strong>（練習問題6の <code>pick</code>）。</p>
+<div class="try" id="try-s7-1"><p><span class="hands">手を動かす</span><code>pick-keys.mjs</code> を作り、2つのやり方を比べます。サーバは起動しません（完成形は <a href="#f-samples-pick-keys-mjs">samples/pick-keys.mjs</a>）。</p><label class="check"><input type="checkbox" data-done="s7-1">やった</label></div>
+<pre class="code js">const received = JSON.parse(&#x27;{&quot;name&quot;:&quot;alice&quot;,&quot;text&quot;:&quot;こんにちは&quot;,&quot;id&quot;:999,&quot;isAdmin&quot;:true}&#x27;);
+
+// そのまま広げると、客が決めた id や isAdmin まで入ってしまう
+const bad = { id: 1, isAdmin: false, ...received };
+console.log(&#x27;そのまま広げる :&#x27;, bad);
+
+// 使うキーを決めて、それだけを取り出す
+const good = { id: 1, isAdmin: false, name: received.name, text: received.text };
+console.log(&#x27;決めたキーだけ :&#x27;, good);</pre>
+<div class="sim" data-sim="te-s7-1-1"></div>
+<p><code>...received</code> は後ろに書いたので、客の送った <code>id</code> と <code>isAdmin</code> で上書きされました。</p>
+<h3 id="s7-2">7.2 <code>__proto__</code> とプロトタイプ汚染</h3>
+<p>次のサンプルで確かめます（中身は読まなくてよい）。</p>
+<div class="sim" data-sim="te-s7-2-1"></div>
+<p><code>JSON.parse</code> は、<code>&quot;__proto__&quot;</code> を、ふつうのキーとして入れます。ここまでは安全です。ところが、そのオブジェクトを <code>Object.assign</code> や、よくある「深いマージ」の関数で別のオブジェクトに混ぜると、<code>target[&quot;__proto__&quot;] = ...</code> という代入が、<strong>プロトタイプを差し替える</strong>特別な意味を持ってしまいます（第3部 第11章のプロトタイプ）。深いマージでは、すべてのオブジェクトの元である <code>Object.prototype</code> まで書き換わり、<strong>プロセスの中のすべてのオブジェクト</strong>が <code>isAdmin: true</code> を持っているように見えます。</p>
+<p>これを<strong>プロトタイプ汚染</strong>と言い、実際に多くの npm のパッケージで見つかってきた問題です。守り方は次のとおりです。</p>
+<ul><li>受け取ったデータに <code>__proto__</code>・<code>constructor</code>・<code>prototype</code> というキーがあれば、断るか無視する</li><li>自分のキーだけを見る（<code>Object.keys</code>、<code>Object.hasOwn</code>）</li><li>混ぜた結果は新しいオブジェクトに作り、必要なら <code>Object.create(null)</code> や <code>Map</code> を使う</li></ul>
+<p>練習問題6で、安全な <code>safeMerge</code> と <code>pick</code> を作ります。第5部では、zod などで「決めた形のオブジェクトだけを作り直す」ことで、同じことをします。</p>
+<div class="fig" id="json-lab">
+  <div class="fig-title">試す: JSON のボディを、400・422・そのまま使わない、の順に確かめる</div>
+  <p class="fig-note">ボディの JSON を書き換えると、<code>JSON.parse</code>、練習問題3の <code>validateMessage</code>、練習問題6の <code>safeMerge</code>（保存済みの <code>{"name":"alice","text":"最初の投稿","settings":{"theme":"light"}}</code> に混ぜる）と <code>pick</code> の結果を並べます。どれも解答のコードをそのまま動かしています。</p>
+  <textarea class="input" id="json-in" rows="3" style="width:100%" aria-label="ボディの JSON" spellcheck="false">{"name":"bob","text":"こんにちは","isAdmin":true}</textarea>
+  <div class="row">
+    <button class="chip" type="button" data-j='{"name":"bob","text":"こんにちは","isAdmin":true}'>余計なキー</button>
+    <button class="chip" type="button" data-j='{"name":"bob","text":"こんにちは",}'>最後の ,</button>
+    <button class="chip" type="button" data-j="{'name':'bob'}">' で囲む</button>
+    <button class="chip" type="button" data-j='{"name":"","text":"x"}'>名前が空</button>
+    <button class="chip" type="button" data-j='["bob","こんにちは"]'>配列</button>
+    <button class="chip" type="button" data-j='{"settings":{"theme":null}}'>null で消す</button>
+    <button class="chip" type="button" data-j='{"__proto__":{"isAdmin":true}}'>__proto__</button>
+  </div>
+  <ol class="lab-log" id="json-log" aria-live="polite"></ol>
+</div>
+<h2 id="s8" data-toc="8. ファイルのアップロード">8. ファイルのアップロード</h2>
+<h3 id="s8-1">8.1 multipart/form-data</h3>
+<p>ファイルを送るフォームは、<code>method=&quot;post&quot;</code> に加えて <code>enctype=&quot;multipart/form-data&quot;</code> を付けます。ボディは、区切りの文字（boundary）で項目を並べた形になります。</p>
+<pre class="code sh">Content-Type: multipart/form-data; boundary=----formdata-undici-040283401465
+
+------formdata-undici-040283401465
+Content-Disposition: form-data; name=&quot;title&quot;
+
+テスト
+------formdata-undici-040283401465
+Content-Disposition: form-data; name=&quot;file&quot;; filename=&quot;a.txt&quot;
+Content-Type: text/plain
+
+hello
+
+------formdata-undici-040283401465--</pre>
+<p>（改行は CR LF です。）この形を正しく読むのは意外と難しいのですが、Node.js には、ブラウザと同じ <code>Request</code> と <code>FormData</code> が組み込まれていて、<code>Request</code> の <code>formData()</code> で読めます（<a href="#f-samples-form-data-mjs">samples/form-data.mjs</a>）。</p>
+<pre class="code js">const request = new Request(&#x27;http://localhost/&#x27;, {
+  method: &#x27;POST&#x27;,
+  headers: { &#x27;content-type&#x27;: req.headers[&#x27;content-type&#x27;] },
+  body: Buffer.concat(chunks, size), // 上限付きで読んだボディ
+});
+const fd = await request.formData();
+fd.get(&#x27;title&#x27;); // &#x27;テスト&#x27;
+fd.get(&#x27;file&#x27;);  // File { name: &#x27;a.txt&#x27;, type: &#x27;text/plain&#x27;, size: 6 }</pre>
+<pre class="code sh">$ node samples/multipart-demo.mjs   # ブラウザで http://127.0.0.1:9204/ から、小さな画像を送る（中身は読まなくてよい）</pre>
+<p><code>formData()</code> は、ファイルも含めて全部メモリに入れます。上限を小さくして使うか、大きなファイルを扱うなら、少しずつ読んでディスクに書くパッケージ（busboy など。第5部で multer として使います）を使います。</p>
+<h3 id="s8-2">8.2 ファイルの名前と種類を信じない</h3>
+<p><code>File</code> の <code>name</code>（ファイル名）と <code>type</code>（種類）は、<strong>客が言っていること</strong>で、何でも書けます。</p>
+<div class="tbl"><table><tr><th>信じると</th><th>何が起きるか</th><th>どうするか</th></tr><tr><td><code>name</code> をそのまま保存のパスに使う</td><td><code>../../app.mjs</code> のような名前で、アプリのファイルを上書きされる（第19章のパストラバーサルの逆）</td><td>保存する名前は、こちらで作る（<code>crypto.randomUUID()</code>）。元の名前は、表示のためだけに残す</td></tr><tr><td><code>type</code> が <code>image/png</code> なら画像だと思う</td><td>中身が HTML や JavaScript でも保存され、配信したときにページとして動く</td><td>中身の先頭のバイト（マジックナンバー）で種類を調べる</td></tr><tr><td>拡張子で種類を決める</td><td><code>cat.png.html</code> や、中身と合わない拡張子</td><td>中身で決めた種類から、拡張子もこちらで付ける</td></tr></table></div>
+<p>画像として受け付けるのは PNG・JPEG・GIF・WebP のように、中に JavaScript を書けないものにします。<strong>SVG は画像ですが、中に <code>&lt;script&gt;</code> を書けます。</strong> 利用者のアップロードした SVG を、自分のサイトの URL でそのまま配信すると、そのサイトの上で JavaScript が動いてしまいます。受け付けないか、別のドメインから配信します（第10部）。</p>
+<p>練習問題7で、この守り方で画像を保存する <code>saveImage</code> を作ります。</p>
+<div class="fig" id="magic-lab">
+  <div class="fig-title">試す: 先頭のバイトで、本当の種類を調べる</div>
+  <p class="fig-note">練習問題7の解答の <code>detectImageType</code> をそのまま動かします。例のほか、自分の Mac のファイルを選んでも試せます（ファイルはどこにも送らず、このページの中で先頭の 64 バイトだけを読みます）。</p>
+  <div class="row">
+    <button class="chip" type="button" data-m="png" data-name="logo.png">PNG</button>
+    <button class="chip" type="button" data-m="jpeg" data-name="photo.jpg">JPEG</button>
+    <button class="chip" type="button" data-m="gif" data-name="anim.gif">GIF</button>
+    <button class="chip" type="button" data-m="svg" data-name="icon.svg">SVG</button>
+    <button class="chip" type="button" data-m="text" data-name="fake.png">名前だけ .png</button>
+    <label class="fig-note">ファイルを選ぶ <input type="file" id="magic-file"></label>
+  </div>
+  <div class="verdict" id="magic-out" aria-live="polite"></div>
+</div>
+<h2 id="s9" data-toc="9. Flask との対応">9. Flask との対応</h2>
+<div class="tbl"><table><tr><th>やりたいこと</th><th>Flask</th><th>この章</th></tr><tr><td>ボディをバイトで</td><td><code>request.get_data()</code></td><td><code>readBody(req, { limit })</code>（練習問題5）</td></tr><tr><td>フォーム</td><td><code>request.form[&#x27;name&#x27;]</code>、<code>request.form.getlist(&#x27;tags&#x27;)</code></td><td><code>(await readForm(req)).get(&#x27;name&#x27;)</code>、<code>getAll(&#x27;tags&#x27;)</code></td></tr><tr><td>JSON</td><td><code>request.get_json()</code></td><td><code>await readJson(req)</code></td></tr><tr><td>ファイル</td><td><code>request.files[&#x27;image&#x27;]</code></td><td><code>(await readFormData(req)).get(&#x27;image&#x27;)</code>（<code>File</code>）</td></tr><tr><td>安全なファイル名</td><td><code>secure_filename(f.filename)</code></td><td>名前を使わず、<code>randomUUID()</code> で作る</td></tr><tr><td>大きさの上限</td><td><code>MAX_CONTENT_LENGTH</code></td><td><code>limit</code> のオプション。413 と <code>Connection: close</code></td></tr><tr><td>入力の確かめ</td><td>自分で書く、または WTForms など</td><td>自分で書く（練習問題8）。第5部で zod</td></tr></table></div>
+<h2 id="summary" data-toc="まとめ">まとめ</h2>
+<ul><li>ボディはチャンクに分かれて届く。全部つないでから文字に戻す。</li><li>上限は必ず決める。<code>Content-Length</code> で先に断り、読みながらも数える。413 には <code>Connection: close</code> を付ける。<code>for await</code> の途中で <code>throw</code> すると 413 を返せない。</li><li><code>Content-Type</code> で読み方を決める。違えば 415。</li><li>フォームは <code>URLSearchParams</code> で読む。<code>+</code> は空白、同じ名前は <code>getAll</code>、チェックしないチェックボックスは送られない。受け取ったら 303。</li><li>読めなければ 400、読めたが中身が違えば 422。大きな整数と、同じキーに気をつける。</li><li>受け取った値は、決めたキーだけを取り出す。<code>__proto__</code> などのキーで、プロトタイプ汚染が起きる。</li><li>アップロードされたファイルの名前と種類は信じない。名前はこちらで作り、種類は中身で調べる。SVG は受け付けない。</li></ul>
+<h2 id="practice" data-toc="練習問題へ">練習問題</h2>
+<p><a href="#exercises">exercises/README.md</a> に8問あります（基本4問・応用2問・発展2問）。解答は <a href="#exercises">solutions/README.md</a> です。</p>
+<h2 id="refs" data-toc="参考資料">参考資料</h2>
+<ul><li>MDN「POST」（フォームの送り方）: <a href="https://developer.mozilla.org/ja/docs/Web/HTTP/Methods/POST" target="_blank" rel="noopener">https://developer.mozilla.org/ja/docs/Web/HTTP/Methods/POST</a></li><li>MDN「URLSearchParams」: <a href="https://developer.mozilla.org/ja/docs/Web/API/URLSearchParams" target="_blank" rel="noopener">https://developer.mozilla.org/ja/docs/Web/API/URLSearchParams</a></li><li>MDN「Request: formData()」: <a href="https://developer.mozilla.org/ja/docs/Web/API/Request/formData" target="_blank" rel="noopener">https://developer.mozilla.org/ja/docs/Web/API/Request/formData</a></li><li>MDN「413 Content Too Large」: <a href="https://developer.mozilla.org/ja/docs/Web/HTTP/Status/413" target="_blank" rel="noopener">https://developer.mozilla.org/ja/docs/Web/HTTP/Status/413</a></li><li>MDN「422 Unprocessable Content」: <a href="https://developer.mozilla.org/ja/docs/Web/HTTP/Status/422" target="_blank" rel="noopener">https://developer.mozilla.org/ja/docs/Web/HTTP/Status/422</a></li><li>WHATWG「HTML: Form submission」（urlencoded の決まり）: <a href="https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#form-submission-2" target="_blank" rel="noopener">https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#form-submission-2</a></li><li>RFC 7578「multipart/form-data」: <a href="https://www.rfc-editor.org/rfc/rfc7578" target="_blank" rel="noopener">https://www.rfc-editor.org/rfc/rfc7578</a></li><li>RFC 7396「JSON Merge Patch」: <a href="https://www.rfc-editor.org/rfc/rfc7396" target="_blank" rel="noopener">https://www.rfc-editor.org/rfc/rfc7396</a></li><li>OWASP「File Upload Cheat Sheet」: <a href="https://cheatsheetseries.owasp.org/cheatsheets/File_Upload_Cheat_Sheet.html" target="_blank" rel="noopener">https://cheatsheetseries.owasp.org/cheatsheets/File_Upload_Cheat_Sheet.html</a></li><li>OWASP「Mass Assignment Cheat Sheet」: <a href="https://cheatsheetseries.owasp.org/cheatsheets/Mass_Assignment_Cheat_Sheet.html" target="_blank" rel="noopener">https://cheatsheetseries.owasp.org/cheatsheets/Mass_Assignment_Cheat_Sheet.html</a></li><li>Node.js「HTTP: Event &#x27;checkContinue&#x27;」: <a href="https://nodejs.org/api/http.html#event-checkcontinue" target="_blank" rel="noopener">https://nodejs.org/api/http.html#event-checkcontinue</a></li><li>Flask「The Request Object」「Uploading Files」: <a href="https://flask.palletsprojects.com/en/stable/patterns/fileuploads/" target="_blank" rel="noopener">https://flask.palletsprojects.com/en/stable/patterns/fileuploads/</a></li></ul>
+<div class="pager"><a href="../../ch19-static-files/html/index.html">← 前: 第19章 静的ファイル配信</a><a href="../../ch21-html-templates/html/index.html">次: 第21章 HTML を生成する →</a></div>
+</article>
+</section>
+<section class="view" id="view-exercises" data-view="exercises" hidden>
+<article>
+<h2 id="ex-top" data-toc="問題の一覧">第20章 練習問題</h2>
+<p>本文（<a href="#text">../README.md</a>）の「手を動かす」を終えてから取り組んでください。模範解答は <a href="#exercises">../solutions/README.md</a> にあります。
+この練習問題は <code>~/dev/part04/ch20-request-body/exercises/</code> で行います。最初に <code>cd exercises</code> で移動してください（<code>cd ~/dev/part04/ch20-request-body/exercises</code> と打っても構いません）。</p>
+<div class="tbl"><table class="ex-table"><tr><th>問題</th><th>種類</th><th>テーマ</th><th>本文の節</th></tr><tr><td><a href="#ex1">1</a></td><td><span class="badge b-basic">基本</span></td><td>Content-Type の種類を取り出す</td><td>3</td></tr><tr><td><a href="#ex2">2</a></td><td><span class="badge b-basic">基本</span></td><td>フォームのボディを決めた形にする</td><td>5</td></tr><tr><td><a href="#ex3">3</a></td><td><span class="badge b-basic">基本</span></td><td>受け取った JSON を確かめ、決めたキーだけ取り出す</td><td>6, 7</td></tr><tr><td><a href="#ex4">4</a></td><td><span class="badge b-basic">基本</span></td><td>フォームと JSON の読み方の結果を予想する（調べる問題）</td><td>5, 6, 7</td></tr><tr><td><a href="#ex5">5</a></td><td><span class="badge b-app">応用</span></td><td>ボディを上限付きで読む <code>readBody</code>・<code>readJson</code>・<code>readForm</code></td><td>2〜6</td></tr><tr><td><a href="#ex6">6</a></td><td><span class="badge b-app">応用</span></td><td>受け取った JSON を安全に混ぜる <code>safeMerge</code>、選ぶ <code>pick</code></td><td>7</td></tr><tr><td><a href="#ex7">7</a></td><td><span class="badge b-adv">発展</span></td><td>アップロードされた画像を安全に保存する <code>saveImage</code></td><td>8</td></tr><tr><td><a href="#ex8">8</a></td><td><span class="badge b-adv">発展</span></td><td>お問い合わせフォームと JSON の API のバグを直す</td><td>2〜7</td></tr></table></div>
+<p><strong>発展</strong>（7・8）は、少し長めの問題です。できなくても次の章に進んでかまいません。</p>
+<ul><li>問題1〜3・5〜7: <code>○○.mjs</code> の「ここを書く」を埋め、<code>node --test ○○.test.mjs</code> ですべてのテストが通れば完成です。問題7のテストは、OS の一時フォルダに保存して、最後に消します。</li><li>問題8は <code>bash check-contact.sh</code> で確かめます。模範解答は、問題5・6の解答を使います。</li></ul>
+<h3 id="ex-check" data-toc="模範解答の確かめ方">模範解答の確かめ方</h3>
+<p>模範解答は、<code>~/dev/part04/ch20-request-body/exercises</code> で次のように確かめられます。<code>MODULE=ファイル</code> を前に付けると、テストが読み込むファイルを、自分のものから模範解答に切り替えられます。</p>
+<pre class="code sh">$ MODULE=../solutions/media-type.mjs node --test media-type.test.mjs
+$ MODULE=../solutions/form-fields.mjs node --test form-fields.test.mjs
+$ MODULE=../solutions/validate-message.mjs node --test validate-message.test.mjs
+$ MODULE=../solutions/body.mjs node --test body.test.mjs
+$ MODULE=../solutions/merge.mjs node --test merge.test.mjs
+$ MODULE=../solutions/upload.mjs node --test upload.test.mjs
+$ bash check-contact.sh ../solutions/contact.mjs</pre>
+<div class="toolbar"><button class="btn" id="open-all">解答をすべて開く</button><button class="btn" id="close-all">解答をすべて閉じる</button></div>
+<div class="ex" id="ex1">
+<h3 data-toc="1 Content-Type の種類を取り出す"><span class="badge b-basic">基本</span>問題1 Content-Type の種類を取り出す<label class="check"><input type="checkbox" data-done="ex1">できた</label></h3>
+<div class="meta">本文 3 ／ 使うファイル: <a href="#f-exercises-media-type-mjs">media-type.mjs</a>、<a href="#f-exercises-media-type-test-mjs">media-type.test.mjs</a></div>
+<p><a href="#f-exercises-media-type-mjs">media-type.mjs</a> に、3つの関数を作ってください（本文3節）。</p>
+<ul><li><strong><code>mediaTypeOf(header)</code></strong>: <code>Content-Type</code> ヘッダの値から、<code>;</code> より前を、前後の空白を取って小文字にして返す。ヘッダが無い（<code>undefined</code>）ときは <code>&#x27;&#x27;</code>
+<ul><li><code>&#x27;application/json; charset=utf-8&#x27;</code> → <code>&#x27;application/json&#x27;</code></li><li><code>&#x27; Application/JSON ;charset=UTF-8&#x27;</code> → <code>&#x27;application/json&#x27;</code></li></ul></li><li><strong><code>isJson(header)</code></strong>: 種類が <code>application/json</code> なら <code>true</code></li><li><strong><code>isForm(header)</code></strong>: 種類が <code>application/x-www-form-urlencoded</code> なら <code>true</code></li></ul>
+<div class="sim" data-sim="ex-ex1-1"></div>
+<details class="hint"><summary>ヒント</summary><div class="inner"><ul><li>本文5節の <code>form-server.mjs</code> の <code>(req.headers[&#x27;content-type&#x27;] ?? &#x27;&#x27;).split(&#x27;;&#x27;)[0].trim().toLowerCase()</code> を関数にしたものです。</li><li><code>typeof header !== &#x27;string&#x27;</code> なら、先に <code>&#x27;&#x27;</code> を返すと安全です。</li><li><code>isJson</code> と <code>isForm</code> は、<code>mediaTypeOf</code> を使えば1行で書けます。</li></ul></div></details>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<pre class="code js">export function mediaTypeOf(header) {
+  if (typeof header !== &#x27;string&#x27;) return &#x27;&#x27;;
+  return header.split(&#x27;;&#x27;)[0].trim().toLowerCase();
+}
+
+export function isJson(header) {
+  return mediaTypeOf(header) === &#x27;application/json&#x27;;
+}
+
+export function isForm(header) {
+  return mediaTypeOf(header) === &#x27;application/x-www-form-urlencoded&#x27;;
+}</pre>
+<ul><li><code>header.includes(&#x27;json&#x27;)</code> のように「含むか」で比べると、<code>application/jsonx</code> や <code>text/plain; note=json</code> まで JSON と見なしてしまいます。<code>;</code> より前を取り出して、まるごと比べます。</li><li>種類の名前は、大文字・小文字を区別しない決まりです。だから小文字にしてから比べます。</li><li>問題5の <code>mediaType</code> も同じ考え方です。</li></ul>
+<div class="ans-file" id="f-solutions-media-type-mjs"><pre class="code js" data-cap="solutions/media-type.mjs">// 練習問題1 の模範解答
+export function mediaTypeOf(header) {
+  if (typeof header !== &#x27;string&#x27;) return &#x27;&#x27;;
+  return header.split(&#x27;;&#x27;)[0].trim().toLowerCase();
+}
+
+export function isJson(header) {
+  return mediaTypeOf(header) === &#x27;application/json&#x27;;
+}
+
+export function isForm(header) {
+  return mediaTypeOf(header) === &#x27;application/x-www-form-urlencoded&#x27;;
+}</pre></div>
+</div></details>
+</div>
+<div class="ex" id="ex2">
+<h3 data-toc="2 フォームのボディを決めた形にする"><span class="badge b-basic">基本</span>問題2 フォームのボディを決めた形にする<label class="check"><input type="checkbox" data-done="ex2">できた</label></h3>
+<div class="meta">本文 5 ／ 使うファイル: <a href="#f-exercises-form-fields-mjs">form-fields.mjs</a>、<a href="#f-exercises-form-fields-test-mjs">form-fields.test.mjs</a></div>
+<p>お問い合わせのフォーム（名前、本文、タグのチェックボックス、「同意する」のチェックボックス）から届いたボディの文字列を、決まった形のオブジェクトにする関数 <code>readContactForm(bodyText)</code> を <a href="#f-exercises-form-fields-mjs">form-fields.mjs</a> に作ってください。</p>
+<pre class="code js">readContactForm(&#x27;name=alice&amp;message=hello&amp;tags=js&amp;tags=node&amp;agree=on&#x27;);
+// → { name: &#x27;alice&#x27;, message: &#x27;hello&#x27;, tags: [&#x27;js&#x27;, &#x27;node&#x27;], agree: true }
+readContactForm(&#x27;&#x27;);
+// → { name: &#x27;&#x27;, message: &#x27;&#x27;, tags: [], agree: false }</pre>
+<ul><li><code>name</code>・<code>message</code>: 最初の1つの値を、前後の空白を取って。無ければ <code>&#x27;&#x27;</code></li><li><code>tags</code>: 全部の値の配列。無ければ <code>[]</code></li><li><code>agree</code>: <code>agree</code> という名前があれば（値が何でも）<code>true</code>。無ければ <code>false</code></li><li><code>+</code> は空白、<code>%xx</code> は文字に戻す</li></ul>
+<div class="sim" data-sim="ex-ex2-1"></div>
+<details class="hint"><summary>ヒント</summary><div class="inner"><ul><li><code>new URLSearchParams(bodyText)</code> で読みます。<code>get</code>（最初の1つ、無ければ <code>null</code>）、<code>getAll</code>（全部の配列）、<code>has</code>（あるか）を使い分けます（本文5.1節）。</li><li><code>null</code> のときに <code>&#x27;&#x27;</code> にするには <code>?? &#x27;&#x27;</code> が使えます。</li></ul></div></details>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<pre class="code js">export function readContactForm(bodyText) {
+  const form = new URLSearchParams(bodyText);
+  return {
+    name: (form.get(&#x27;name&#x27;) ?? &#x27;&#x27;).trim(),
+    message: (form.get(&#x27;message&#x27;) ?? &#x27;&#x27;).trim(),
+    tags: form.getAll(&#x27;tags&#x27;),
+    agree: form.has(&#x27;agree&#x27;),
+  };
+}</pre>
+<ul><li><code>form.get(&#x27;agree&#x27;) === &#x27;on&#x27;</code> で確かめる書き方もありますが、チェックボックスの <code>value</code> を変えると動かなくなります。「名前があるか」で決めると、<code>value</code> に左右されません。</li><li>フォームの値は、ここで形をそろえておくと、後の確かめ（空でないか、長すぎないか）が書きやすくなります。</li></ul>
+<div class="ans-file" id="f-solutions-form-fields-mjs"><pre class="code js" data-cap="solutions/form-fields.mjs">// 練習問題2 の模範解答
+export function readContactForm(bodyText) {
+  const form = new URLSearchParams(bodyText);
+  return {
+    name: (form.get(&#x27;name&#x27;) ?? &#x27;&#x27;).trim(),
+    message: (form.get(&#x27;message&#x27;) ?? &#x27;&#x27;).trim(),
+    tags: form.getAll(&#x27;tags&#x27;),
+    agree: form.has(&#x27;agree&#x27;), // チェックしなかったチェックボックスは、名前ごと送られない
+  };
+}</pre></div>
+</div></details>
+</div>
+<div class="ex" id="ex3">
+<h3 data-toc="3 受け取った JSON を確かめ、決めたキーだけ取り出す"><span class="badge b-basic">基本</span>問題3 受け取った JSON を確かめ、決めたキーだけ取り出す<label class="check"><input type="checkbox" data-done="ex3">できた</label></h3>
+<div class="meta">本文 6, 7 ／ 使うファイル: <a href="#f-exercises-validate-message-mjs">validate-message.mjs</a>、<a href="#f-exercises-validate-message-test-mjs">validate-message.test.mjs</a></div>
+<p>伝言の API に届いた JSON（<code>JSON.parse</code> した後の値）を確かめる関数 <code>validateMessage(data)</code> を <a href="#f-exercises-validate-message-mjs">validate-message.mjs</a> に作ってください。</p>
+<ul><li><code>data</code> がオブジェクトでない（<code>null</code>・配列・文字列・数など）ときは <code>{ ok: false, errors: [&#x27;オブジェクトで送ってください&#x27;] }</code></li><li><code>name</code> は、前後の空白を取って 1〜20 文字。違えば <code>&#x27;name は 1〜20 文字で書いてください&#x27;</code></li><li><code>text</code> は、前後の空白を取って 1〜200 文字。違えば <code>&#x27;text は 1〜200 文字で書いてください&#x27;</code></li><li>文字列でない <code>name</code>・<code>text</code> は、無いのと同じ（間違い）</li><li>間違いは、<code>name</code>・<code>text</code> の順に全部まとめて <code>{ ok: false, errors: [...] }</code> で返す</li><li>正しければ <code>{ ok: true, value: { name, text } }</code>。<code>value</code> には、前後の空白を取った <code>name</code> と <code>text</code> <strong>だけ</strong>を入れる（<code>id</code> や <code>isAdmin</code> などが送られてきても入れない）</li></ul>
+<div class="sim" data-sim="ex-ex3-1"></div>
+<details class="hint"><summary>ヒント</summary><div class="inner"><ul><li>「オブジェクトか」は <code>typeof data === &#x27;object&#x27; &amp;&amp; data !== null &amp;&amp; !Array.isArray(data)</code> で確かめます。<code>typeof null</code> も <code>typeof []</code> も <code>&#x27;object&#x27;</code> だからです（第11章）。</li><li>本文7節の <code>pick-keys.mjs</code> のとおり、<code>{ ...data }</code> で広げずに、<code>{ name, text }</code> と新しく作ります。</li><li>サーバでは、この <code>ok: false</code> を <strong>422</strong> で返します（本文6.3節）。<code>JSON.parse</code> で失敗したときの 400 とは分けます。</li></ul></div></details>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<pre class="code js">export function validateMessage(data) {
+  if (typeof data !== &#x27;object&#x27; || data === null || Array.isArray(data)) {
+    return { ok: false, errors: [&#x27;オブジェクトで送ってください&#x27;] };
+  }
+
+  const errors = [];
+  const name = typeof data.name === &#x27;string&#x27; ? data.name.trim() : &#x27;&#x27;;
+  const text = typeof data.text === &#x27;string&#x27; ? data.text.trim() : &#x27;&#x27;;
+  if (name.length &lt; 1 || name.length &gt; 20) errors.push(&#x27;name は 1〜20 文字で書いてください&#x27;);
+  if (text.length &lt; 1 || text.length &gt; 200) errors.push(&#x27;text は 1〜200 文字で書いてください&#x27;);
+
+  if (errors.length &gt; 0) return { ok: false, errors };
+  return { ok: true, value: { name, text } };
+}</pre>
+<ul><li><code>data.name.trim()</code> と、確かめずに呼ぶと、<code>name</code> が数のときに <code>TypeError</code> になり、サーバでは 500 になります。客の送ったものが悪いので、422 にするべきところです。</li><li><code>value</code> を <code>{ ...data, name, text }</code> にすると、<code>isAdmin</code> なども入ってしまいます（マスアサインメント。本文7.1節）。</li><li><code>length</code> は、絵文字のような文字を2と数えることがあります。この問題では気にしなくてかまいません。</li></ul>
+<div class="ans-file" id="f-solutions-validate-message-mjs"><pre class="code js" data-cap="solutions/validate-message.mjs">// 練習問題3 の模範解答
+export function validateMessage(data) {
+  if (typeof data !== &#x27;object&#x27; || data === null || Array.isArray(data)) {
+    return { ok: false, errors: [&#x27;オブジェクトで送ってください&#x27;] };
+  }
+
+  const errors = [];
+  const name = typeof data.name === &#x27;string&#x27; ? data.name.trim() : &#x27;&#x27;;
+  const text = typeof data.text === &#x27;string&#x27; ? data.text.trim() : &#x27;&#x27;;
+  if (name.length &lt; 1 || name.length &gt; 20) errors.push(&#x27;name は 1〜20 文字で書いてください&#x27;);
+  if (text.length &lt; 1 || text.length &gt; 200) errors.push(&#x27;text は 1〜200 文字で書いてください&#x27;);
+
+  if (errors.length &gt; 0) return { ok: false, errors };
+  return { ok: true, value: { name, text } }; // 決めたキーだけで、新しいオブジェクトを作る
+}</pre></div>
+</div></details>
+</div>
+<div class="ex" id="ex4">
+<h3 data-toc="4 フォームと JSON の読み方の結果を予想する"><span class="badge b-basic">基本</span>問題4 フォームと JSON の読み方の結果を予想する（調べる問題）<label class="check"><input type="checkbox" data-done="ex4">できた</label></h3>
+<div class="meta">本文 5, 6, 7 ／ 使うファイル: <a href="#f-exercises-predict-body-mjs">predict-body.mjs</a></div>
+<p><a href="#f-exercises-predict-body-mjs">predict-body.mjs</a> に 15 個の式があります。<strong>実行する前に</strong>結果を予想して書き出してから、<code>node predict-body.mjs</code> で確かめてください。</p>
+<p>特に、次の3つは理由を説明してください。</p>
+<ul><li>4番: <code>q=1=1</code> を自分で <code>split(&#x27;=&#x27;)</code> して読むと、値はどうなるか</li><li>6番: <code>Object.fromEntries</code> でフォームをオブジェクトにすると、何が消えるか</li><li>13番と14番: <code>__proto__</code> は、<code>JSON.parse</code> の結果に入っているのか、いないのか。それなのに、7.2節では何が起きたのか</li></ul>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<pre class="code sh"> 1: &quot;a b&quot;
+ 2: &quot;a+b&quot;
+ 3: &quot;1=1&quot;
+ 4: &quot;1=1&quot;
+ 5: &quot;a&quot;
+ 6: {&quot;tags&quot;:&quot;b&quot;}
+ 7: &quot;on&quot;
+ 8: &quot;&quot;
+ 9: {&quot;a&quot;:2}
+10: 9007199254740992
+11: &quot;文字&quot;
+12: null
+13: undefined
+14: [&quot;__proto__&quot;]
+15: SyntaxError: Unexpected end of JSON input</pre>
+<ul><li><strong>4番</strong>: <code>URLSearchParams</code> は、最初の <code>=</code> で名前と値を分けるので、値は <code>1=1</code> です。自分で <code>&#x27;q=1=1&#x27;.split(&#x27;=&#x27;)</code> とすると <code>[&#x27;q&#x27;, &#x27;1&#x27;, &#x27;1&#x27;]</code> になり、<code>[1]</code> だけを取ると値は <code>1</code> になってしまいます（ブラウザは値の中の <code>=</code> を <code>%3D</code> にして送りますが、curl や自分で書いたプログラムは、そうするとは限りません）</li><li><strong>6番</strong>: <code>Object.fromEntries</code> は、同じキーが来ると後ろで上書きするので、<code>tags</code> は最後の <code>&quot;b&quot;</code> だけになります。チェックボックスや複数選択の項目が消えます</li><li><strong>13番と14番</strong>: <code>JSON.parse</code> は <code>__proto__</code> を<strong>自分のキー</strong>として入れます（14番）。プロトタイプは変わらないので、<code>.x</code> は <code>undefined</code> です（13番）。危ないのは、このオブジェクトを <code>Object.assign</code> や深いマージに渡したときで、そこで <code>結果[&quot;__proto__&quot;] = 値</code> という代入が起き、代入がプロトタイプを差し替えます</li></ul>
+
+</div></details>
+</div>
+<div class="ex" id="ex5">
+<h3 data-toc="5 ボディを上限付きで読む"><span class="badge b-app">応用</span>問題5 ボディを上限付きで読む<label class="check"><input type="checkbox" data-done="ex5">できた</label></h3>
+<div class="meta">本文 2〜6 ／ 使うファイル: <a href="#f-exercises-body-mjs">body.mjs</a>、<a href="#f-exercises-body-test-mjs">body.test.mjs</a></div>
+<p><a href="#f-exercises-body-mjs">body.mjs</a> に、5つの関数を作ってください。どれも <code>limit</code>（バイト数。既定 1MB）のオプションを受け取ります。</p>
+<p><strong><code>readBody(req, { limit })</code></strong>: ボディを全部読んで <code>Buffer</code> で返す。</p>
+<ul><li><code>Content-Length</code> が <code>limit</code> を超えていたら、<strong>読まずに</strong> <code>HttpError(413)</code> を投げる。ヘッダに <code>Connection: close</code> を付ける（<code>{ headers: { Connection: &#x27;close&#x27; } }</code>）</li><li>読みながら数え、<code>limit</code> を超えたら、そこで読むのをやめて、同じ 413 を投げる（chunked で送られてきたとき）。<strong><code>for await</code> の途中で <code>throw</code> しない</strong>こと（本文4.4節）</li><li>客が送り終える前に切ったら、失敗する（いつまでも待たない。ヒント: <code>req</code> の <code>&#x27;close&#x27;</code> と <code>req.complete</code>）</li></ul>
+<p><strong><code>mediaType(req)</code></strong>: <code>Content-Type</code> を <code>{ type, params }</code> に分ける。<code>type</code> とパラメータの名前は小文字にする。値の <code>&quot;...&quot;</code> は外す。ヘッダが無ければ <code>{ type: &#x27;&#x27;, params: {} }</code>。</p>
+<p><strong><code>readText(req, options)</code></strong>: <code>text/plain</code> のボディを文字列で返す。</p>
+<p><strong><code>readJson(req, options)</code></strong>: <code>application/json</code>、または <code>application/○○+json</code> のボディを <code>JSON.parse</code> して返す。</p>
+<p><strong><code>readForm(req, options)</code></strong>: <code>application/x-www-form-urlencoded</code> のボディを <code>URLSearchParams</code> で返す。</p>
+<p>3つの <code>read○○</code> に共通の決まり:</p>
+<div class="tbl"><table><tr><th>こういうとき</th><th>投げるもの</th></tr><tr><td><code>Content-Type</code> が違う（無いときも）、<code>charset</code> が UTF-8 以外</td><td><code>HttpError(415)</code></td></tr><tr><td>UTF-8 として正しくないバイト列（ヒント: <code>new TextDecoder(&#x27;utf-8&#x27;, { fatal: true })</code>）</td><td><code>HttpError(400)</code></td></tr><tr><td>JSON として読めない、空</td><td><code>HttpError(400)</code></td></tr></table></div>
+<pre class="code sh">$ node --test body.test.mjs</pre>
+<p>最初は 13 個のうち 8 個が失敗します。すべて通れば完成です。</p>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<p><a href="#f-solutions-body-mjs">body.mjs</a> のポイント:</p>
+<ul><li><code>readBody</code> は Promise を自分で作り、<code>&#x27;data&#x27;</code>・<code>&#x27;end&#x27;</code>・<code>&#x27;error&#x27;</code>・<code>&#x27;close&#x27;</code> を聞く。上限を超えたら <code>req.pause()</code> で読むのをやめ、413 で失敗させる。<code>req</code> を壊さないので、<code>createApp</code> が 413 を返せます。<code>Connection: close</code> が付いているので、Node.js は返事の後に接続を閉じ、残りを受け取りません</li><li><code>&#x27;close&#x27;</code> が来たときに <code>req.complete</code> が <code>false</code> なら、客が途中で切ったということです。これを聞かないと、<code>&#x27;end&#x27;</code> も <code>&#x27;error&#x27;</code> も来ないまま、Promise がずっと終わらないことがあります</li><li><code>finish</code> で、2回目以降の結果を無視する（上限を超えた後に <code>&#x27;close&#x27;</code> が来ても、413 のまま）</li><li>文字に戻すのは <code>TextDecoder(&#x27;utf-8&#x27;, { fatal: true })</code>。<code>Buffer.toString()</code> は、正しくないバイト列を <code>�</code> に置き換えて、黙って続けてしまいます</li><li><code>mediaType</code> は、<code>;</code> で分けてから <code>=</code> で分けています。<code>boundary</code> のように、大文字と小文字に意味がある値は、小文字にしません</li></ul>
+<p><code>readJson</code> で受け付ける <code>+json</code> は、<code>application/merge-patch+json</code>（問題6の JSON Merge Patch）や <code>application/problem+json</code> のような、JSON の決まりを使った種類です。</p>
+<div class="ans-file" id="f-solutions-body-mjs"><pre class="code js" data-cap="solutions/body.mjs">// 問題5 解答例: リクエストのボディを、大きさの上限付きで読む
+import { HttpError } from &#x27;../../ch17-minimal-server/solutions/app.mjs&#x27;;
+
+const tooLarge = (limit) =&gt;
+  // 上限を超えたら、残りは受け取らずに接続を閉じる（Connection: close）。
+  // 閉じないと Node.js は、次のリクエストのために、残りのボディを読んで捨てようとする
+  new HttpError(413, `ボディが大きすぎます（上限 ${limit} バイト）`, { headers: { Connection: &#x27;close&#x27; } });
+
+/**
+ * ボディを全部読んで Buffer で返す
+ * @param {import(&#x27;node:http&#x27;).IncomingMessage} req
+ * @param {{ limit?: number }} [options] limit はバイト数
+ */
+export function readBody(req, { limit = 1024 * 1024 } = {}) {
+  // 先に申告された大きさで断れるなら、1バイトも読まずに断る
+  const declared = req.headers[&#x27;content-length&#x27;];
+  if (declared !== undefined &amp;&amp; Number(declared) &gt; limit) return Promise.reject(tooLarge(limit));
+
+  return new Promise((resolve, reject) =&gt; {
+    const chunks = [];
+    let size = 0;
+    let done = false;
+    const finish = (err, value) =&gt; {
+      if (done) return;
+      done = true;
+      req.off(&#x27;data&#x27;, onData);
+      if (err) reject(err);
+      else resolve(value);
+    };
+    // for await で読んで途中で throw すると、req ごと接続が壊され、413 を返せなくなる（Node 26 で確かめた）。
+    // そこで &#x27;data&#x27; イベントで読み、上限を超えたら、読むのをやめる（pause）だけにする
+    const onData = (chunk) =&gt; {
+      size += chunk.length;
+      if (size &gt; limit) {
+        req.pause();
+        finish(tooLarge(limit));
+        return;
+      }
+      chunks.push(chunk);
+    };
+    req.on(&#x27;data&#x27;, onData);
+    req.once(&#x27;end&#x27;, () =&gt; finish(null, Buffer.concat(chunks, size))); // 文字に戻すのは、全部そろってから
+    req.once(&#x27;error&#x27;, (err) =&gt; finish(err));
+    req.once(&#x27;close&#x27;, () =&gt; {
+      if (!req.complete) finish(new Error(&#x27;客が、ボディを送り終える前に切りました&#x27;));
+    });
+  });
+}
+
+/** Content-Type を { type, params } に分ける。type と params の名前は小文字 */
+export function mediaType(req) {
+  const header = req.headers[&#x27;content-type&#x27;];
+  if (!header) return { type: &#x27;&#x27;, params: {} };
+  const [type, ...rest] = header.split(&#x27;;&#x27;);
+  const params = {};
+  for (const p of rest) {
+    const i = p.indexOf(&#x27;=&#x27;);
+    if (i === -1) continue;
+    const name = p.slice(0, i).trim().toLowerCase();
+    let value = p.slice(i + 1).trim();
+    if (value.startsWith(&#x27;&quot;&#x27;) &amp;&amp; value.endsWith(&#x27;&quot;&#x27;)) value = value.slice(1, -1);
+    params[name] = value;
+  }
+  return { type: type.trim().toLowerCase(), params };
+}
+
+function requireType(req, accept, label) {
+  const { type, params } = mediaType(req);
+  if (!accept(type)) throw new HttpError(415, `Content-Type は ${label} にしてください`);
+  const charset = params.charset?.toLowerCase();
+  if (charset &amp;&amp; charset !== &#x27;utf-8&#x27; &amp;&amp; charset !== &#x27;utf8&#x27;) throw new HttpError(415, &#x27;文字コードは UTF-8 にしてください&#x27;);
+}
+
+const decoder = () =&gt; new TextDecoder(&#x27;utf-8&#x27;, { fatal: true }); // UTF-8 として正しくないバイト列は失敗させる
+
+function toText(buf) {
+  try {
+    return decoder().decode(buf);
+  } catch {
+    throw new HttpError(400, &#x27;UTF-8 として読めません&#x27;);
+  }
+}
+
+/** text/plain のボディを文字列で */
+export async function readText(req, options) {
+  requireType(req, (t) =&gt; t === &#x27;text/plain&#x27;, &#x27;text/plain&#x27;);
+  return toText(await readBody(req, options));
+}
+
+/** JSON のボディ。application/json と、application/xxx+json を受け付ける */
+export async function readJson(req, options) {
+  requireType(req, (t) =&gt; t === &#x27;application/json&#x27; || /^application\/[\w.+-]+\+json$/.test(t), &#x27;application/json&#x27;);
+  const text = toText(await readBody(req, options));
+  if (text.trim() === &#x27;&#x27;) throw new HttpError(400, &#x27;ボディが空です&#x27;);
+  try {
+    return JSON.parse(text);
+  } catch {
+    throw new HttpError(400, &#x27;JSON として読めません&#x27;); // 細かい理由（どこで失敗したか）は客に見せなくてよい
+  }
+}
+
+/** HTML のフォーム（application/x-www-form-urlencoded）を URLSearchParams で */
+export async function readForm(req, options) {
+  requireType(req, (t) =&gt; t === &#x27;application/x-www-form-urlencoded&#x27;, &#x27;application/x-www-form-urlencoded&#x27;);
+  return new URLSearchParams(toText(await readBody(req, options)));
+}</pre></div>
+</div></details>
+</div>
+<div class="ex" id="ex6">
+<h3 data-toc="6 受け取った JSON を安全に混ぜる・選ぶ"><span class="badge b-app">応用</span>問題6 受け取った JSON を安全に混ぜる・選ぶ<label class="check"><input type="checkbox" data-done="ex6">できた</label></h3>
+<div class="meta">本文 7 ／ 使うファイル: <a href="#f-exercises-merge-mjs">merge.mjs</a>、<a href="#f-exercises-merge-test-mjs">merge.test.mjs</a></div>
+<p>設定の一部だけを変える API（<code>PATCH /api/settings</code> に <code>{&quot;notifications&quot;:{&quot;email&quot;:false}}</code> を送る）を作るつもりで、<a href="#f-exercises-merge-mjs">merge.mjs</a> に2つの関数を作ってください。</p>
+<p><strong><code>safeMerge(target, patch, { maxDepth = 10 })</code></strong>: JSON Merge Patch（RFC 7396）の決まりで混ぜた、<strong>新しい</strong>オブジェクトを返す。<code>target</code> は書き換えない。</p>
+<ul><li><code>patch</code> の値がオブジェクトなら、中まで混ぜる</li><li>値が <code>null</code> なら、そのキーを消す</li><li>それ以外（配列も）は置き換える（コピーして入れる。結果を書き換えても <code>patch</code> が変わらないように）</li><li><code>__proto__</code>・<code>constructor</code>・<code>prototype</code> というキーがあれば（どの深さでも）、<code>HttpError(400)</code></li><li>入れ子が <code>maxDepth</code> 段より深ければ、<code>HttpError(400)</code></li><li><code>target</code> のプロトタイプの先にあるもの（自分のキーでないもの）は、拾わない</li></ul>
+<p><strong><code>pick(obj, keys)</code></strong>: <code>obj</code> の自分のキー（<code>Object.hasOwn</code>）のうち、<code>keys</code> にあるものだけを取り出した新しいオブジェクト。<code>obj</code> がオブジェクトでなければ（<code>null</code>・配列も）空のオブジェクト。</p>
+<pre class="code sh">$ node --test merge.test.mjs</pre>
+<p><a href="#f-exercises-merge-mjs">merge.mjs</a> には <code>proto-demo.mjs</code> と同じ「よくある書き方」が入っています。最初は 8 個すべてが失敗します（<code>Object.prototype</code> が汚されたことも、テストが見つけます）。すべて通れば完成です。</p>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<p><a href="#f-solutions-merge-mjs">merge.mjs</a> のポイント:</p>
+<ul><li>結果は、いつも新しい <code>{}</code> に作る。<code>target</code> のキーは <code>Object.keys</code>（自分のキーだけ）でコピーする</li><li><code>patch</code> のキーを1つずつ見て、<code>__proto__</code>・<code>constructor</code>・<code>prototype</code> なら 400</li><li>値を入れるときは <code>Object.defineProperty</code> を使っています。<code>FORBIDDEN</code> で断っているので、ふつうの代入でも問題は起きませんが、「どんな名前でも、ふつうのキーとして入れる」ことを、コードではっきりさせています</li><li>配列や値は <code>structuredClone</code> でコピーしてから入れる</li><li>深さは、オブジェクトを1段下りるごとに数える</li></ul>
+<p>最初に入っていた「よくある書き方」では、<code>patch</code> の <code>__proto__</code> を見たときに <code>target[&quot;__proto__&quot;]</code> が <code>Object.prototype</code> を返し、そこに <code>isAdmin: true</code> が書き込まれます。これで、プロセスの中のすべてのオブジェクトが <code>isAdmin</code> を持つようになります。サーバのプロセスの中で一度これが起きると、<code>if (user.isAdmin)</code> のようなコードが、すべての利用者で <code>true</code> になるかもしれません。</p>
+<p><code>pick</code> は、マスアサインメント（本文7.1節）を防ぐ部品です。受け取ったデータを「保存するもの」に変えるときは、いつも、使うキーを決めて取り出します。</p>
+<div class="ans-file" id="f-solutions-merge-mjs"><pre class="code js" data-cap="solutions/merge.mjs">// 問題6 解答例: 受け取った JSON を、安全に混ぜる・選ぶ
+import { HttpError } from &#x27;../../ch17-minimal-server/solutions/app.mjs&#x27;;
+
+// オブジェクトの仕組みに関わる名前。受け取ったデータに入っていたら断る
+const FORBIDDEN = new Set([&#x27;__proto__&#x27;, &#x27;constructor&#x27;, &#x27;prototype&#x27;]);
+
+const isPlainObject = (v) =&gt; v !== null &amp;&amp; typeof v === &#x27;object&#x27; &amp;&amp; !Array.isArray(v);
+
+/**
+ * JSON Merge Patch（RFC 7396）の決まりで、target に patch を混ぜた「新しい」オブジェクトを返す。
+ * - patch の値がオブジェクトなら、中まで混ぜる
+ * - null なら、そのキーを消す
+ * - それ以外（配列も）は、置き換える
+ */
+export function safeMerge(target, patch, { maxDepth = 10 } = {}) {
+  function merge(t, p, depth) {
+    if (!isPlainObject(p)) return structuredClone(p); // 配列や値は、そのまま置き換える（コピーして）
+    if (depth &gt; maxDepth) throw new HttpError(400, `入れ子が深すぎます（${maxDepth} 段まで）`);
+    const result = {};
+    // 元の値をコピーする（target は書き換えない）
+    if (isPlainObject(t)) {
+      for (const key of Object.keys(t)) result[key] = t[key];
+    }
+    for (const key of Object.keys(p)) {
+      if (FORBIDDEN.has(key)) throw new HttpError(400, `使えないキーです: ${key}`);
+      const value = p[key];
+      if (value === null) {
+        delete result[key];
+      } else {
+        // Object.hasOwn で、自分のキーだけを見る（プロトタイプの先のものを拾わない）
+        const current = Object.hasOwn(result, key) ? result[key] : undefined;
+        // defineProperty で入れると、どんな名前でも「ふつうのキー」として入る
+        Object.defineProperty(result, key, { value: merge(current, value, depth + 1), enumerable: true, writable: true, configurable: true });
+      }
+    }
+    return result;
+  }
+  return merge(target, patch, 1);
+}
+
+/** 決めたキーだけを取り出す。自分のキー（hasOwn）だけ。受け取ったデータに余計なものが入っていても無視する */
+export function pick(obj, keys) {
+  const result = {};
+  if (!isPlainObject(obj)) return result;
+  for (const key of keys) {
+    if (Object.hasOwn(obj, key)) result[key] = obj[key];
+  }
+  return result;
+}</pre></div>
+</div></details>
+</div>
+<div class="ex" id="ex7">
+<h3 data-toc="7 アップロードされた画像を安全に保存する"><span class="badge b-adv">発展</span>問題7 アップロードされた画像を安全に保存する<label class="check"><input type="checkbox" data-done="ex7">できた</label></h3>
+<div class="meta">本文 8 ／ 使うファイル: <a href="#f-exercises-upload-mjs">upload.mjs</a>、<a href="#f-exercises-upload-test-mjs">upload.test.mjs</a></div>
+<p><a href="#f-exercises-upload-mjs">upload.mjs</a> に、2つの関数を作ってください。</p>
+<p><strong><code>detectImageType(bytes)</code></strong>: <code>Uint8Array</code> の先頭のバイトから、画像の種類を <code>{ type, ext }</code> で返す。知らない種類なら <code>null</code>。</p>
+<div class="tbl"><table><tr><th>種類</th><th>先頭のバイト</th><th><code>type</code></th><th><code>ext</code></th></tr><tr><td>PNG</td><td><code>89 50 4E 47 0D 0A 1A 0A</code></td><td><code>image/png</code></td><td><code>.png</code></td></tr><tr><td>JPEG</td><td><code>FF D8 FF</code></td><td><code>image/jpeg</code></td><td><code>.jpg</code></td></tr><tr><td>GIF</td><td><code>GIF87a</code> または <code>GIF89a</code>（文字）</td><td><code>image/gif</code></td><td><code>.gif</code></td></tr><tr><td>WebP</td><td>0〜3 バイト目が <code>RIFF</code>、8〜11 バイト目が <code>WEBP</code></td><td><code>image/webp</code></td><td><code>.webp</code></td></tr></table></div>
+<p><strong><code>saveImage(file, dir, { maxBytes = 1MB })</code></strong>: <code>formData()</code> で受け取った <code>File</code> を <code>dir</code> に保存し、<code>{ id, path, type, size, originalName }</code> を返す。</p>
+<ul><li><code>file</code> が <code>File</code> でない（文字の項目、<code>null</code>）、空 → <code>HttpError(400)</code>。<code>maxBytes</code> を超える → <code>HttpError(413)</code></li><li>種類は<strong>中身で</strong>決める（<code>detectImageType</code>）。分からなければ <code>HttpError(415)</code>。<code>file.type</code> や名前の拡張子は使わない</li><li>保存する名前は <code>crypto.randomUUID()</code> + 中身から決めた拡張子。<code>file.name</code> はパスに使わない。同じ名前のファイルがあっても上書きしない（ヒント: <code>flag: &#x27;wx&#x27;</code>）</li><li><code>originalName</code> は表示のためだけに残す。制御文字（<code>\u0000</code>〜<code>\u001f</code>、<code>\u007f</code>）を除き、100 文字までにする</li></ul>
+<pre class="code sh">$ node --test upload.test.mjs</pre>
+<p>最初は 7 個すべてが失敗します。すべて通れば完成です。最後のテストは、<code>../samples/form-data.mjs</code> の <code>readFormData</code> で受け取った <code>File</code> を、そのまま <code>saveImage</code> に渡しています。</p>
+<p>考えてみてください: 保存した画像を、第19章の <code>serveStatic</code> で配信するとき、ほかに何を付けると安全でしょう（ヒント: 第19章3.2節）。</p>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<p><a href="#f-solutions-upload-mjs">upload.mjs</a> のポイント:</p>
+<ul><li>調べる順番は「<code>File</code> か → 空でないか → 大きすぎないか → 中身の種類 → 保存」。大きさは <code>file.size</code> で、中身を読む前に分かります</li><li><code>detectImageType</code> は、先頭の数バイトを比べるだけです。これで分かるのは「先頭が PNG の形をしている」ことまでで、ファイル全体が正しい画像かどうかは分かりません。もっと確かめるなら、画像のライブラリ（sharp など）で一度読み込み、新しい画像として書き出し直します（そのとき、写真に入っている位置情報などのメタデータも消せます）</li><li><code>flag: &#x27;wx&#x27;</code> は「無ければ作る、あれば失敗」です。<code>randomUUID</code> がぶつかることはまずありませんが、上書きしないことをはっきりさせています</li></ul>
+<p><strong><code>serveStatic</code> で配信するとき</strong>: <code>X-Content-Type-Options: nosniff</code> を付け（第19章の <code>serveStatic</code> は付けています）、Content-Type を拡張子から正しく付けます。保存するときに中身で拡張子を決めたので、拡張子と中身が合っています。さらに、アップロードされたファイルは、アプリのファイル（HTML や JavaScript）とは別のフォルダ（できれば別のドメイン）から配信します（第10部）。</p>
+<div class="ans-file" id="f-solutions-upload-mjs"><pre class="code js" data-cap="solutions/upload.mjs">// 問題7 解答例: アップロードされた画像を、安全に保存する
+import crypto from &#x27;node:crypto&#x27;;
+import fs from &#x27;node:fs/promises&#x27;;
+import path from &#x27;node:path&#x27;;
+import { HttpError } from &#x27;../../ch17-minimal-server/solutions/app.mjs&#x27;;
+
+// ファイルの先頭のバイト（マジックナンバー）で、本当の種類を調べる
+const SIGNATURES = [
+  { type: &#x27;image/png&#x27;, ext: &#x27;.png&#x27;, test: (b) =&gt; [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a].every((x, i) =&gt; b[i] === x) },
+  { type: &#x27;image/jpeg&#x27;, ext: &#x27;.jpg&#x27;, test: (b) =&gt; b[0] === 0xff &amp;&amp; b[1] === 0xd8 &amp;&amp; b[2] === 0xff },
+  { type: &#x27;image/gif&#x27;, ext: &#x27;.gif&#x27;, test: (b) =&gt; [&#x27;GIF87a&#x27;, &#x27;GIF89a&#x27;].includes(ascii(b, 0, 6)) },
+  { type: &#x27;image/webp&#x27;, ext: &#x27;.webp&#x27;, test: (b) =&gt; ascii(b, 0, 4) === &#x27;RIFF&#x27; &amp;&amp; ascii(b, 8, 12) === &#x27;WEBP&#x27; },
+];
+function ascii(bytes, start, end) {
+  return String.fromCharCode(...bytes.subarray(start, end));
+}
+
+/** 先頭のバイトから、画像の種類（{ type, ext }）を調べる。知らない種類なら null */
+export function detectImageType(bytes) {
+  const sig = SIGNATURES.find((s) =&gt; s.test(bytes));
+  return sig ? { type: sig.type, ext: sig.ext } : null;
+}
+
+/**
+ * formData() で受け取った File を、dir の中に新しい名前で保存する
+ * @param {File} file
+ * @param {string} dir
+ * @returns {Promise&lt;{ id: string, path: string, type: string, size: number, originalName: string }&gt;}
+ */
+export async function saveImage(file, dir, { maxBytes = 1024 * 1024 } = {}) {
+  if (!(file instanceof File)) throw new HttpError(400, &#x27;ファイルを選んでください&#x27;);
+  if (file.size === 0) throw new HttpError(400, &#x27;空のファイルです&#x27;);
+  if (file.size &gt; maxBytes) throw new HttpError(413, `ファイルが大きすぎます（上限 ${maxBytes} バイト）`);
+
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  // file.type（客が言っている種類）や、名前の拡張子は信じない。中身で決める
+  const kind = detectImageType(bytes);
+  if (!kind) throw new HttpError(415, &#x27;PNG・JPEG・GIF・WebP の画像を選んでください&#x27;);
+
+  // 保存する名前は、こちらで作る。客の付けた名前（../../x や .htaccess）はパスに使わない
+  const id = crypto.randomUUID();
+  const file2 = path.join(dir, id + kind.ext);
+  await fs.writeFile(file2, bytes, { flag: &#x27;wx&#x27; }); // 同じ名前があれば失敗させる（上書きしない）
+  return {
+    id,
+    path: file2,
+    type: kind.type,
+    size: bytes.length,
+    // 表示のためだけに残す。制御文字を除き、長さも切る（HTML に出すときは、さらにエスケープする）
+    originalName: [...file.name.replace(/[\u0000-\u001f\u007f]/g, &#x27;&#x27;)].slice(0, 100).join(&#x27;&#x27;),
+  };
+}</pre></div>
+</div></details>
+</div>
+<div class="ex" id="ex8">
+<h3 data-toc="8 お問い合わせフォームと JSON の API のバグを直す"><span class="badge b-adv">発展</span>問題8 お問い合わせフォームと JSON の API のバグを直す<label class="check"><input type="checkbox" data-done="ex8">できた</label></h3>
+<div class="meta">本文 2〜7 ／ 使うファイル: <a href="#f-exercises-buggy-contact-mjs">buggy-contact.mjs</a>、<a href="#f-exercises-check-contact-sh">check-contact.sh</a></div>
+<p><a href="#f-exercises-buggy-contact-mjs">buggy-contact.mjs</a> は、お問い合わせのフォーム（<code>POST /contact</code>）と、同じことをする JSON の API（<code>POST /api/messages</code>）です。確認スクリプトを動かすと、18 個のうち 17 個が失敗します。</p>
+<pre class="code sh">$ bash check-contact.sh</pre>
+<div class="tbl"><table><tr><th>メソッドとパス</th><th>すること</th></tr><tr><td><code>GET /</code></td><td>フォーム（名前・メール・内容・話題のチェックボックス）</td></tr><tr><td><code>POST /contact</code></td><td>フォームを受け取る。正しければ保存して <strong>303</strong> で <code>/thanks</code> へ。間違いがあれば <strong>422</strong> で、入力した値と間違いの説明を入れたフォームを表示する</td></tr><tr><td><code>POST /api/messages</code></td><td>JSON を受け取る。正しければ保存して <strong>201</strong> と <code>Location</code>。間違いがあれば <strong>422</strong> と <code>{ errors: [...] }</code></td></tr><tr><td><code>GET /api/messages</code></td><td>保存したものの一覧（確認スクリプトが使う）</td></tr></table></div>
+<p>入力の決まり: 名前は前後の空白を除いて 1〜50 文字、メールは <code>何か@何か</code>、内容は 1〜1000 文字、話題は <code>node</code>・<code>flask</code> の配列（無くてもよい）。ボディの上限は 10KB です。保存するのは <code>id</code>（サーバが決める）・<code>name</code>・<code>email</code>・<code>message</code>・<code>topics</code> だけです。</p>
+<details class="hint"><summary>ヒント</summary><div class="inner"><p> 確認スクリプトの 9 は、JSON の中の「い」の途中でチャンクが切れるように、2回に分けて送ります。12・13 は、<code>id</code> と <code>isAdmin</code> を付けた JSON を送ります。</p></div></details>
+<p>直し方は自由です。問題5・6の関数と、第18章の Router を使って書き直してもかまいません（模範解答はそうしています）。</p>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<div class="tbl"><table><tr><th>失敗していた確認</th><th>原因</th></tr><tr><td>1・2</td><td>保存した後、ページを直接返している（200）。PRG にする（303）</td></tr><tr><td>3</td><td>自分で <code>split(&#x27;&amp;&#x27;)</code> と <code>decodeURIComponent</code> で読んでいる。<code>+</code> が空白に戻らない</td></tr><tr><td>4</td><td><code>Object.fromEntries</code> で、同じ名前のチェックボックスが最後の1つだけになる</td></tr><tr><td>5・6</td><td><code>name</code> が無いと <code>data.name.trim()</code> が TypeError。<code>createApp</code> で包んでいないので、プロセスが終わる</td></tr><tr><td>7</td><td>入力の間違いを 200 で返している（422 にする）</td></tr><tr><td>8</td><td>もう一度表示するフォームの <code>value</code> に、入力をエスケープせずに入れている。<code>&lt;script&gt;</code> がページに入る</td></tr><tr><td>9</td><td><code>body += chunk</code> で、チャンクごとに文字に戻している</td></tr><tr><td>10</td><td>上限が無い</td></tr><tr><td>12・13</td><td><code>{ id: nextId++, topics: [], ...data }</code> で、客の送ったキーで <code>id</code> が上書きされ、<code>isAdmin</code> も保存される</td></tr><tr><td>14</td><td><code>Content-Type</code> を見ていない</td></tr><tr><td>15・16</td><td><code>JSON.parse</code> の失敗を捕まえていない。プロセスが終わる</td></tr><tr><td>17・18</td><td><code>name</code> が数だと <code>data.name.trim</code> が無く TypeError</td></tr></table></div>
+<p>8 は、自分で入力したものが自分のページで動くだけなので、大したことがないように見えます。ところが、ほかのサイトに置いたフォームから、このサーバへ <code>&lt;script&gt;</code> 入りの値を POST させることができるので、利用者のブラウザで、このサイトの JavaScript として動かせてしまいます（反射型 XSS。第21章、第10部 第55章）。</p>
+<p><a href="#f-solutions-contact-mjs">contact.mjs</a> は、フォームと JSON の API で、同じ <code>validate</code> と <code>save</code> を使っています。入り口（<code>readForm</code> と <code>readJson</code>）が違っても、確かめ方と保存の仕方を1か所にまとめておくと、片方だけ直し忘れることがありません。</p>
+<div class="ans-file" id="f-solutions-contact-mjs"><pre class="code js" data-cap="solutions/contact.mjs">// 問題8 解答例: お問い合わせフォームと JSON の API を、直したもの
+// 使い方: node contact.mjs   → ブラウザで http://127.0.0.1:9205/
+import http from &#x27;node:http&#x27;;
+import { createApp, HttpError } from &#x27;../../ch17-minimal-server/solutions/app.mjs&#x27;;
+import { redirect, sendHtml, sendJson } from &#x27;../../ch17-minimal-server/solutions/send.mjs&#x27;;
+import { Router } from &#x27;../../ch18-routing/solutions/router.mjs&#x27;;
+import { readForm, readJson } from &#x27;./body.mjs&#x27;;
+import { pick } from &#x27;./merge.mjs&#x27;;
+
+const PORT = Number(process.env.PORT ?? 9205);
+const LIMIT = 10 * 1024; // 修正: ボディの上限（10KB）
+const messages = [];
+let nextId = 1;
+
+const esc = (s) =&gt; String(s).replace(/[&amp;&lt;&gt;&quot;&#x27;]/g, (c) =&gt; ({ &#x27;&amp;&#x27;: &#x27;&amp;amp;&#x27;, &#x27;&lt;&#x27;: &#x27;&amp;lt;&#x27;, &#x27;&gt;&#x27;: &#x27;&amp;gt;&#x27;, &#x27;&quot;&#x27;: &#x27;&amp;quot;&#x27;, &quot;&#x27;&quot;: &#x27;&amp;#39;&#x27; })[c]);
+
+// 修正: 入力された値は、必ずエスケープしてから HTML に入れる（第21章）
+function formPage(values = {}, errors = []) {
+  const v = (k) =&gt; esc(values[k] ?? &#x27;&#x27;);
+  const checked = (t) =&gt; (values.topics ?? []).includes(t) ? &#x27; checked&#x27; : &#x27;&#x27;;
+  return `&lt;!doctype html&gt;&lt;html lang=&quot;ja&quot;&gt;&lt;head&gt;&lt;meta charset=&quot;utf-8&quot;&gt;&lt;title&gt;お問い合わせ&lt;/title&gt;&lt;/head&gt;&lt;body&gt;
+&lt;h1&gt;お問い合わせ&lt;/h1&gt;
+${errors.length ? `&lt;ul class=&quot;errors&quot;&gt;${errors.map((e) =&gt; `&lt;li&gt;${esc(e)}&lt;/li&gt;`).join(&#x27;&#x27;)}&lt;/ul&gt;` : &#x27;&#x27;}
+&lt;form method=&quot;post&quot; action=&quot;/contact&quot;&gt;
+  &lt;p&gt;&lt;label&gt;名前 &lt;input name=&quot;name&quot; value=&quot;${v(&#x27;name&#x27;)}&quot;&gt;&lt;/label&gt;&lt;/p&gt;
+  &lt;p&gt;&lt;label&gt;メール &lt;input name=&quot;email&quot; value=&quot;${v(&#x27;email&#x27;)}&quot;&gt;&lt;/label&gt;&lt;/p&gt;
+  &lt;p&gt;&lt;label&gt;内容&lt;br&gt;&lt;textarea name=&quot;message&quot;&gt;${v(&#x27;message&#x27;)}&lt;/textarea&gt;&lt;/label&gt;&lt;/p&gt;
+  &lt;p&gt;話題: &lt;label&gt;&lt;input type=&quot;checkbox&quot; name=&quot;topics&quot; value=&quot;node&quot;${checked(&#x27;node&#x27;)}&gt; node&lt;/label&gt;
+           &lt;label&gt;&lt;input type=&quot;checkbox&quot; name=&quot;topics&quot; value=&quot;flask&quot;${checked(&#x27;flask&#x27;)}&gt; flask&lt;/label&gt;&lt;/p&gt;
+  &lt;p&gt;&lt;button&gt;送る&lt;/button&gt;&lt;/p&gt;
+&lt;/form&gt;&lt;/body&gt;&lt;/html&gt;`;
+}
+
+// 修正: 値が無い・文字列でない場合も考える。文字数は [...s].length（絵文字も1文字）
+function validate(data) {
+  const errors = [];
+  const str = (k) =&gt; (typeof data[k] === &#x27;string&#x27; ? data[k] : &#x27;&#x27;);
+  const len = (s) =&gt; [...s].length;
+  const name = str(&#x27;name&#x27;).trim();
+  if (name === &#x27;&#x27; || len(name) &gt; 50) errors.push(&#x27;名前は 1〜50 文字で書いてください&#x27;);
+  if (!/^[^\s@]+@[^\s@]+$/.test(str(&#x27;email&#x27;).trim())) errors.push(&#x27;メールの形が正しくありません&#x27;);
+  const message = str(&#x27;message&#x27;);
+  if (message.trim() === &#x27;&#x27; || len(message) &gt; 1000) errors.push(&#x27;内容は 1〜1000 文字で書いてください&#x27;);
+  if (data.topics !== undefined &amp;&amp; (!Array.isArray(data.topics) || !data.topics.every((t) =&gt; t === &#x27;node&#x27; || t === &#x27;flask&#x27;))) {
+    errors.push(&#x27;話題は node か flask の配列にしてください&#x27;);
+  }
+  return errors;
+}
+
+function save(data) {
+  // 修正: 決めたキーだけを取り出して保存する。id などを客に決めさせない
+  const msg = { id: nextId++, ...pick(data, [&#x27;name&#x27;, &#x27;email&#x27;, &#x27;message&#x27;]), topics: data.topics ?? [] };
+  msg.name = msg.name.trim();
+  msg.email = msg.email.trim();
+  messages.push(msg);
+  return msg;
+}
+
+const router = new Router()
+  .get(&#x27;/&#x27;, (req, res) =&gt; sendHtml(res, 200, formPage()))
+  .get(&#x27;/thanks&#x27;, (req, res) =&gt; sendHtml(res, 200, &#x27;&lt;!doctype html&gt;&lt;meta charset=&quot;utf-8&quot;&gt;&lt;title&gt;送りました&lt;/title&gt;&lt;p&gt;ありがとうございました&lt;/p&gt;&#x27;))
+  .get(&#x27;/api/messages&#x27;, (req, res) =&gt; sendJson(res, 200, messages))
+  .post(&#x27;/contact&#x27;, async (req, res) =&gt; {
+    // 修正: 文字に戻すのは全部そろってから（readForm）。+ も URLSearchParams が空白に戻す
+    const params = await readForm(req, { limit: LIMIT });
+    const data = {
+      name: params.get(&#x27;name&#x27;) ?? &#x27;&#x27;,
+      email: params.get(&#x27;email&#x27;) ?? &#x27;&#x27;,
+      message: params.get(&#x27;message&#x27;) ?? &#x27;&#x27;,
+      topics: params.getAll(&#x27;topics&#x27;), // 修正: 同じ名前が何回も来る
+    };
+    const errors = validate(data);
+    // 修正: 入力の間違いは 422。入力した値を残して、もう一度フォームを見せる
+    if (errors.length) return sendHtml(res, 422, formPage(data, errors));
+    save(data);
+    return redirect(res, &#x27;/thanks&#x27;, 303); // 修正: PRG。再読み込みで2回送られない
+  })
+  .post(&#x27;/api/messages&#x27;, async (req, res) =&gt; {
+    // 修正: 415（Content-Type）・400（読めない JSON）・413（大きすぎる）は readJson が投げる
+    const data = await readJson(req, { limit: LIMIT });
+    if (data === null || typeof data !== &#x27;object&#x27; || Array.isArray(data)) throw new HttpError(400, &#x27;JSON のオブジェクトを送ってください&#x27;);
+    const errors = validate(data);
+    if (errors.length) return sendJson(res, 422, { errors });
+    const msg = save(data);
+    return sendJson(res, 201, msg, { Location: `/api/messages/${msg.id}` });
+  });
+
+http.createServer(createApp(router.handle)).listen(PORT, &#x27;127.0.0.1&#x27;, () =&gt; console.log(`http://127.0.0.1:${PORT}/ で待っています`));</pre></div>
+</div></details>
+</div>
+<div class="pager"><a href="#text">← 本文に戻る</a><a href="../../ch21-html-templates/html/index.html">次: 第21章 HTML を生成する →</a></div>
+</article>
+</section>
+<section class="view" id="view-samples" data-view="samples" hidden>
+<article>
+<h2 id="samples-top" data-toc="サンプルの一覧">第20章 サンプル</h2>
+<div class="tbl"><table><tr><th>ファイル</th><th>内容</th><th>本文の節</th><th>ポート</th></tr><tr><td><a href="#f-samples-read-body-mjs">read-body.mjs</a></td><td>「手を動かす」の完成形。ボディを Buffer のまま集めて返す。<code>Content-Length</code> が 1000 バイトを超えれば 413</td><td>2, 4</td><td>9206</td></tr><tr><td><a href="#f-samples-form-server-mjs">form-server.mjs</a></td><td>「手を動かす」の完成形。フォームを <code>URLSearchParams</code> で読む。フォームの形でなければ 415</td><td>5</td><td>9206</td></tr><tr><td><a href="#f-samples-json-server-mjs">json-server.mjs</a></td><td>「手を動かす」の完成形。JSON を受け取り、415・400・422・201 を返し分ける</td><td>6</td><td>9206</td></tr><tr><td><a href="#f-samples-pick-keys-mjs">pick-keys.mjs</a></td><td>「手を動かす」の完成形。受け取った値をそのまま広げる危なさと、決めたキーだけを取り出す書き方（サーバは起動しない）</td><td>7</td><td>—</td></tr><tr><td><a href="#f-samples-simple-body-mjs">simple-body.mjs</a></td><td>いちばん簡単な、ボディを全部読む関数（上限が無い）</td><td>2</td><td>—</td></tr><tr><td><a href="#f-samples-body-chunks-mjs">body-chunks.mjs</a></td><td>ボディがチャンクで届く様子。チャンクごとに文字に戻すと、文字が壊れる</td><td>2</td><td>9200</td></tr><tr><td><a href="#f-samples-form-demo-mjs">form-demo.mjs</a></td><td>HTML のフォーム（入力欄、複数行、同じ名前のチェックボックス）を受け取り、303 で結果のページへ</td><td>5</td><td>9201</td></tr><tr><td><a href="#f-samples-json-demo-mjs">json-demo.mjs</a></td><td>JSON を受け取る。415・400、大きな整数、同じキー</td><td>3, 6</td><td>9202</td></tr><tr><td><a href="#f-samples-limit-demo-mjs">limit-demo.mjs</a></td><td>大きすぎるボディを 413 で断る。<code>Connection: close</code> の有る無しで、受け取る量を比べる</td><td>4</td><td>9203</td></tr><tr><td><a href="#f-samples-form-data-mjs">form-data.mjs</a></td><td>multipart/form-data を、上限付きで読んでから <code>Request.formData()</code> に渡す <code>readFormData</code>（練習問題7でも使う）</td><td>8</td><td>—</td></tr><tr><td><a href="#f-samples-multipart-demo-mjs">multipart-demo.mjs</a></td><td>ファイルのアップロードを受け取り、名前・種類・最初のバイトを表示する</td><td>8</td><td>9204</td></tr><tr><td><a href="#f-samples-proto-demo-mjs">proto-demo.mjs</a></td><td>JSON の <code>__proto__</code> と、<code>Object.assign</code>・深いマージで起きるプロトタイプ汚染</td><td>7</td><td>—</td></tr></table></div>
+<p>外部のパッケージは使わないので、<code>npm install</code> は不要です。<code>~/dev/part04/ch20-request-body/samples</code> で（<code>cd samples</code> で移ってから）、次のように動かします。</p>
+<pre class="code sh">$ node body-chunks.mjs
+$ node form-demo.mjs        # ブラウザで http://127.0.0.1:9201/
+$ node json-demo.mjs        # 先頭のコメントの curl を試す
+$ node limit-demo.mjs       # 先頭のコメントの curl を試す（/tmp に 5MB のファイルを作る）
+$ node multipart-demo.mjs   # ブラウザで http://127.0.0.1:9204/
+$ node proto-demo.mjs</pre>
+<ul><li><code>curl -d &#x27;...&#x27;</code> は <code>Content-Type: application/x-www-form-urlencoded</code> で送ります。JSON を送るときは <code>-H &#x27;Content-Type: application/json&#x27;</code> を付けます</li><li><code>curl -F &#x27;name=値&#x27; -F &#x27;file=@パス&#x27;</code> は multipart/form-data で送ります</li><li><code>limit-demo.mjs</code> の確かめ方で作った <code>/tmp/big.bin</code> は、終わったら <code>rm /tmp/big.bin</code> で消してください</li><li><code>multipart-demo.mjs</code> は、受け取ったファイルを保存しません</li></ul>
+<h3 id="grp-samples" data-toc="samples/ のファイル">samples/ のファイル</h3>
+<div class="sample" id="f-samples-body-chunks-mjs"><h4>samples/body-chunks.mjs</h4><pre class="code js" data-cap="samples/body-chunks.mjs">// ボディはチャンクに分かれて届く（第20章 2節）
+// 使い方: node body-chunks.mjs
+//   自分で立てたサーバ（127.0.0.1:9200）に、同じプロセスの中から「あいう」を2つに分けて送り、
+//   チャンクごとに toString するとどうなるかを見る。続けて curl でも試せる:
+//   curl -s --data-binary @/usr/share/dict/words http://127.0.0.1:9200/   （Mac に入っている単語の一覧。約 2.4MB）
+import http from &#x27;node:http&#x27;;
+import net from &#x27;node:net&#x27;;
+
+const PORT = 9200;
+
+const server = http.createServer((req, res) =&gt; {
+  const chunks = [];
+  let wrong = &#x27;&#x27;;
+  req.on(&#x27;data&#x27;, (chunk) =&gt; {
+    console.log(`  チャンク ${chunks.length + 1}: ${chunk.length} バイト`);
+    chunks.push(chunk);
+    wrong += chunk.toString(&#x27;utf8&#x27;); // チャンクごとに文字に戻す（まちがい）
+  });
+  req.on(&#x27;end&#x27;, () =&gt; {
+    const right = Buffer.concat(chunks).toString(&#x27;utf8&#x27;); // 全部つないでから戻す
+    if (right.length &lt; 50) {
+      console.log(`  チャンクごとに戻す: ${JSON.stringify(wrong)}`);
+      console.log(`  つないでから戻す  : ${JSON.stringify(right)}`);
+    } else {
+      console.log(`  合計 ${Buffer.concat(chunks).length} バイト、チャンク ${chunks.length} 個`);
+    }
+    res.end(&#x27;ok\n&#x27;);
+  });
+});
+
+server.listen(PORT, &#x27;127.0.0.1&#x27;, () =&gt; {
+  console.log(`http://127.0.0.1:${PORT}/ で待っています`);
+  console.log(&#x27;「あいう」（9 バイト）を、4 バイトと 5 バイトに分けて送ります&#x27;);
+  const body = Buffer.from(&#x27;あいう&#x27;); // E3 81 82 E3 81 84 E3 81 86
+  const sock = net.connect(PORT, &#x27;127.0.0.1&#x27;, () =&gt; {
+    sock.write(`POST / HTTP/1.1\r\nHost: localhost\r\nContent-Length: ${body.length}\r\nConnection: close\r\n\r\n`);
+    sock.write(body.subarray(0, 4)); // 「い」の途中で切る
+    setTimeout(() =&gt; sock.end(body.subarray(4)), 100);
+  });
+  sock.resume();
+  sock.on(&#x27;close&#x27;, () =&gt; console.log(&#x27;（Ctrl+C で止めるまで、curl でも試せます）&#x27;));
+});</pre></div>
+<div class="sample" id="f-samples-form-data-mjs"><h4>samples/form-data.mjs</h4><pre class="code js" data-cap="samples/form-data.mjs">// multipart/form-data（ファイルのアップロード）を、組み込みの Request.formData() で読む（第20章 8節）
+// 上限付きでボディを全部読んでから、Request に渡す。ファイルもメモリに入るので、上限は小さめにする
+import { HttpError } from &#x27;../../ch17-minimal-server/solutions/app.mjs&#x27;;
+
+export async function readFormData(req, { limit = 5 * 1024 * 1024 } = {}) {
+  const type = (req.headers[&#x27;content-type&#x27;] ?? &#x27;&#x27;).toLowerCase();
+  if (!type.startsWith(&#x27;multipart/form-data&#x27;) &amp;&amp; !type.startsWith(&#x27;application/x-www-form-urlencoded&#x27;)) {
+    throw new HttpError(415, &#x27;Content-Type は multipart/form-data にしてください&#x27;);
+  }
+  const declared = Number(req.headers[&#x27;content-length&#x27;] ?? 0);
+  if (declared &gt; limit) throw new HttpError(413, `大きすぎます（上限 ${limit} バイト）`, { headers: { Connection: &#x27;close&#x27; } });
+
+  // 上限を数えながら読む（Content-Length は嘘をつけるので、読んだ量でも確かめる）
+  const chunks = [];
+  let size = 0;
+  await new Promise((resolve, reject) =&gt; {
+    const onData = (chunk) =&gt; {
+      size += chunk.length;
+      if (size &gt; limit) {
+        req.off(&#x27;data&#x27;, onData);
+        req.pause();
+        reject(new HttpError(413, `大きすぎます（上限 ${limit} バイト）`, { headers: { Connection: &#x27;close&#x27; } }));
+        return;
+      }
+      chunks.push(chunk);
+    };
+    req.on(&#x27;data&#x27;, onData);
+    req.once(&#x27;end&#x27;, resolve);
+    req.once(&#x27;error&#x27;, reject);
+  });
+
+  // Web 標準の Request に入れ直すと、formData() で multipart を読んでくれる
+  const request = new Request(&#x27;http://localhost/&#x27;, {
+    method: &#x27;POST&#x27;,
+    headers: { &#x27;content-type&#x27;: req.headers[&#x27;content-type&#x27;] },
+    body: Buffer.concat(chunks, size),
+  });
+  try {
+    return await request.formData();
+  } catch {
+    throw new HttpError(400, &#x27;フォームのデータとして読めません&#x27;);
+  }
+}</pre></div>
+<div class="sample" id="f-samples-form-demo-mjs"><h4>samples/form-demo.mjs</h4><details class="code-fold"><summary>コードを見る（70 行）</summary><div class="inner"><pre class="code js" data-cap="samples/form-demo.mjs">// HTML のフォームを受け取る（第20章 5節）
+// 使い方: node form-demo.mjs   → ブラウザで http://127.0.0.1:9201/
+//   curl -i -d &#x27;name=ねこ&amp;message=a+b%2Bc&amp;tags=js&amp;tags=node&#x27; http://127.0.0.1:9201/submit
+import http from &#x27;node:http&#x27;;
+import { createApp, HttpError } from &#x27;../../ch17-minimal-server/solutions/app.mjs&#x27;;
+import { redirect, sendHtml } from &#x27;../../ch17-minimal-server/solutions/send.mjs&#x27;;
+import { readBodySimple } from &#x27;./simple-body.mjs&#x27;;
+
+const PORT = 9201;
+const received = []; // 受け取ったもの（メモリに置くだけ）
+
+// HTML に入れる文字は必ずエスケープする（第2部 第10章。詳しくは第21章）
+const esc = (s) =&gt; String(s).replace(/[&amp;&lt;&gt;&quot;&#x27;]/g, (c) =&gt; ({ &#x27;&amp;&#x27;: &#x27;&amp;amp;&#x27;, &#x27;&lt;&#x27;: &#x27;&amp;lt;&#x27;, &#x27;&gt;&#x27;: &#x27;&amp;gt;&#x27;, &#x27;&quot;&#x27;: &#x27;&amp;quot;&#x27;, &quot;&#x27;&quot;: &#x27;&amp;#39;&#x27; })[c]);
+
+const page = (body) =&gt; `&lt;!doctype html&gt;
+&lt;html lang=&quot;ja&quot;&gt;&lt;head&gt;&lt;meta charset=&quot;utf-8&quot;&gt;&lt;title&gt;フォームの練習&lt;/title&gt;&lt;/head&gt;
+&lt;body&gt;${body}&lt;/body&gt;&lt;/html&gt;`;
+
+const form = `
+&lt;h1&gt;フォームの練習&lt;/h1&gt;
+&lt;form method=&quot;post&quot; action=&quot;/submit&quot;&gt;
+  &lt;p&gt;&lt;label&gt;名前 &lt;input name=&quot;name&quot; required&gt;&lt;/label&gt;&lt;/p&gt;
+  &lt;p&gt;&lt;label&gt;メッセージ&lt;br&gt;&lt;textarea name=&quot;message&quot; rows=&quot;3&quot; cols=&quot;40&quot;&gt;1行目
+2行目 a+b&amp;amp;c=d&lt;/textarea&gt;&lt;/label&gt;&lt;/p&gt;
+  &lt;p&gt;タグ:
+    &lt;label&gt;&lt;input type=&quot;checkbox&quot; name=&quot;tags&quot; value=&quot;js&quot; checked&gt; js&lt;/label&gt;
+    &lt;label&gt;&lt;input type=&quot;checkbox&quot; name=&quot;tags&quot; value=&quot;node&quot; checked&gt; node&lt;/label&gt;
+    &lt;label&gt;&lt;input type=&quot;checkbox&quot; name=&quot;tags&quot; value=&quot;flask&quot;&gt; flask&lt;/label&gt;&lt;/p&gt;
+  &lt;p&gt;&lt;label&gt;&lt;input type=&quot;checkbox&quot; name=&quot;agree&quot;&gt; 同意する&lt;/label&gt;&lt;/p&gt;
+  &lt;p&gt;&lt;button&gt;送る&lt;/button&gt;&lt;/p&gt;
+&lt;/form&gt;`;
+
+async function handler(req, res) {
+  const { pathname, searchParams } = new URL(`http://localhost${req.url}`);
+  if (req.method === &#x27;GET&#x27; &amp;&amp; pathname === &#x27;/&#x27;) return sendHtml(res, 200, page(form));
+
+  if (req.method === &#x27;POST&#x27; &amp;&amp; pathname === &#x27;/submit&#x27;) {
+    const raw = await readBodySimple(req);
+    const params = new URLSearchParams(raw); // + を空白に、%xx を文字に戻してくれる
+    const item = {
+      raw,
+      name: params.get(&#x27;name&#x27;),
+      message: params.get(&#x27;message&#x27;),
+      tags: params.getAll(&#x27;tags&#x27;), // 同じ名前が何回も来る
+      agree: params.has(&#x27;agree&#x27;), // チェックしないと、名前ごと送られない
+    };
+    received.push(item);
+    console.log(item);
+    // 受け取った後は、303 で別のページへ（PRG。第2部 第10章）。再読み込みで2回送られない
+    return redirect(res, `/result?id=${received.length - 1}`, 303);
+  }
+
+  if (req.method === &#x27;GET&#x27; &amp;&amp; pathname === &#x27;/result&#x27;) {
+    const item = received[Number(searchParams.get(&#x27;id&#x27;))];
+    if (!item) throw new HttpError(404, &#x27;ありません&#x27;);
+    return sendHtml(res, 200, page(`
+&lt;h1&gt;受け取りました&lt;/h1&gt;
+&lt;p&gt;届いたボディ（そのまま）:&lt;/p&gt;&lt;pre&gt;${esc(item.raw)}&lt;/pre&gt;
+&lt;table border=&quot;1&quot;&gt;
+  &lt;tr&gt;&lt;th&gt;name&lt;/th&gt;&lt;td&gt;${esc(item.name)}&lt;/td&gt;&lt;/tr&gt;
+  &lt;tr&gt;&lt;th&gt;message&lt;/th&gt;&lt;td&gt;&lt;pre&gt;${esc(item.message)}&lt;/pre&gt;&lt;/td&gt;&lt;/tr&gt;
+  &lt;tr&gt;&lt;th&gt;tags&lt;/th&gt;&lt;td&gt;${esc(JSON.stringify(item.tags))}&lt;/td&gt;&lt;/tr&gt;
+  &lt;tr&gt;&lt;th&gt;agree&lt;/th&gt;&lt;td&gt;${item.agree}&lt;/td&gt;&lt;/tr&gt;
+&lt;/table&gt;
+&lt;p&gt;&lt;a href=&quot;/&quot;&gt;もう一度&lt;/a&gt;&lt;/p&gt;`));
+  }
+  throw new HttpError(404, &#x27;ありません&#x27;);
+}
+
+http.createServer(createApp(handler)).listen(PORT, &#x27;127.0.0.1&#x27;, () =&gt; console.log(`http://127.0.0.1:${PORT}/ で待っています`));</pre></div></details></div>
+<div class="sample" id="f-samples-form-server-mjs"><h4>samples/form-server.mjs</h4><details class="code-fold"><summary>コードを見る（46 行）</summary><div class="inner"><pre class="code js" data-cap="samples/form-server.mjs">// 第20章 5節で書く、HTML のフォームを受け取るサーバの完成形
+// 使い方（~/dev/part04/ch20-request-body で）: node samples/form-server.mjs → ブラウザで http://127.0.0.1:9206/
+//   curl で: curl -i -d &#x27;name=ねこ&amp;tags=js&amp;tags=node&#x27; http://127.0.0.1:9206/submit
+import http from &#x27;node:http&#x27;;
+
+const PORT = 9206;
+
+const FORM = `&lt;!doctype html&gt;
+&lt;meta charset=&quot;utf-8&quot;&gt;
+&lt;title&gt;フォームの練習&lt;/title&gt;
+&lt;form method=&quot;post&quot; action=&quot;/submit&quot;&gt;
+  &lt;p&gt;名前 &lt;input name=&quot;name&quot;&gt;&lt;/p&gt;
+  &lt;p&gt;&lt;label&gt;&lt;input type=&quot;checkbox&quot; name=&quot;tags&quot; value=&quot;js&quot;&gt; js&lt;/label&gt;
+     &lt;label&gt;&lt;input type=&quot;checkbox&quot; name=&quot;tags&quot; value=&quot;node&quot;&gt; node&lt;/label&gt;&lt;/p&gt;
+  &lt;p&gt;&lt;button&gt;送る&lt;/button&gt;&lt;/p&gt;
+&lt;/form&gt;
+`;
+
+function send(res, status, type, text) {
+  res.writeHead(status, { &#x27;Content-Type&#x27;: `${type}; charset=utf-8`, &#x27;Content-Length&#x27;: Buffer.byteLength(text) });
+  res.end(text);
+}
+
+const server = http.createServer(async (req, res) =&gt; {
+  if (req.method === &#x27;GET&#x27; &amp;&amp; req.url === &#x27;/&#x27;) {
+    return send(res, 200, &#x27;text/html&#x27;, FORM);
+  }
+  if (req.method === &#x27;POST&#x27; &amp;&amp; req.url === &#x27;/submit&#x27;) {
+    const type = (req.headers[&#x27;content-type&#x27;] ?? &#x27;&#x27;).split(&#x27;;&#x27;)[0].trim().toLowerCase();
+    if (type !== &#x27;application/x-www-form-urlencoded&#x27;) {
+      return send(res, 415, &#x27;text/plain&#x27;, &#x27;フォームの形で送ってください\n&#x27;);
+    }
+    const chunks = [];
+    for await (const chunk of req) chunks.push(chunk);
+    const text = Buffer.concat(chunks).toString(&#x27;utf8&#x27;);
+    console.log(&#x27;届いたボディ:&#x27;, text);
+
+    const form = new URLSearchParams(text); // + を空白に、%xx を文字に戻してくれる
+    const name = form.get(&#x27;name&#x27;) ?? &#x27;&#x27;;
+    const tags = form.getAll(&#x27;tags&#x27;);
+    return send(res, 200, &#x27;text/plain&#x27;, `名前: ${name}\nタグ: ${tags.join(&#x27;, &#x27;) || &#x27;（なし）&#x27;}\n`);
+  }
+  send(res, 404, &#x27;text/plain&#x27;, &#x27;見つかりません\n&#x27;);
+});
+
+server.listen(PORT, &#x27;127.0.0.1&#x27;, () =&gt; console.log(`http://127.0.0.1:${PORT}/ で待っています（Ctrl+C で止める）`));</pre></div></details></div>
+<div class="sample" id="f-samples-json-demo-mjs"><h4>samples/json-demo.mjs</h4><pre class="code js" data-cap="samples/json-demo.mjs">// JSON のボディを受け取る（第20章 6節）
+// 使い方: node json-demo.mjs
+//   curl -i -H &#x27;Content-Type: application/json&#x27; -d &#x27;{&quot;name&quot;:&quot;alice&quot;,&quot;n&quot;:1}&#x27; http://127.0.0.1:9202/api/echo
+//   curl -i -H &#x27;Content-Type: application/json&#x27; -d &#x27;{&quot;name&quot;:&#x27; http://127.0.0.1:9202/api/echo       → 400
+//   curl -i -d &#x27;{&quot;name&quot;:&quot;x&quot;}&#x27; http://127.0.0.1:9202/api/echo                                       → 415（curl -d は urlencoded）
+//   curl -i -H &#x27;Content-Type: application/json&#x27; -d &#x27;{&quot;id&quot;:9007199254740993,&quot;a&quot;:1,&quot;a&quot;:2}&#x27; http://127.0.0.1:9202/api/echo
+import http from &#x27;node:http&#x27;;
+import { createApp, HttpError } from &#x27;../../ch17-minimal-server/solutions/app.mjs&#x27;;
+import { sendJson } from &#x27;../../ch17-minimal-server/solutions/send.mjs&#x27;;
+import { readBodySimple } from &#x27;./simple-body.mjs&#x27;;
+
+const PORT = 9202;
+
+async function handler(req, res) {
+  if (req.method !== &#x27;POST&#x27; || new URL(`http://localhost${req.url}`).pathname !== &#x27;/api/echo&#x27;) {
+    throw new HttpError(404, &#x27;ありません&#x27;);
+  }
+  // Content-Type を確かめる。違えば 415 Unsupported Media Type
+  const type = (req.headers[&#x27;content-type&#x27;] ?? &#x27;&#x27;).split(&#x27;;&#x27;)[0].trim().toLowerCase();
+  if (type !== &#x27;application/json&#x27;) throw new HttpError(415, &#x27;Content-Type: application/json で送ってください&#x27;);
+
+  const text = await readBodySimple(req);
+  let data;
+  try {
+    data = JSON.parse(text);
+  } catch (err) {
+    console.log(`JSON.parse の失敗: ${err.message}`); // 理由はログに。客には短く
+    throw new HttpError(400, &#x27;JSON として読めません&#x27;);
+  }
+  // 何が届いたかを、型も付けて返す
+  const describe = (v) =&gt; (v === null ? &#x27;null&#x27; : Array.isArray(v) ? &#x27;array&#x27; : typeof v);
+  const fields = data &amp;&amp; typeof data === &#x27;object&#x27; &amp;&amp; !Array.isArray(data)
+    ? Object.fromEntries(Object.entries(data).map(([k, v]) =&gt; [k, { value: v, type: describe(v) }]))
+    : null;
+  sendJson(res, 200, { received: text, top: describe(data), fields });
+}
+
+http.createServer(createApp(handler)).listen(PORT, &#x27;127.0.0.1&#x27;, () =&gt; console.log(`http://127.0.0.1:${PORT}/ で待っています`));</pre></div>
+<div class="sample" id="f-samples-json-server-mjs"><h4>samples/json-server.mjs</h4><pre class="code js" data-cap="samples/json-server.mjs">// 第20章 6節で書く、JSON を受け取って 415・400・422・201 を返し分けるサーバの完成形
+// 使い方（~/dev/part04/ch20-request-body で）: node samples/json-server.mjs
+//   別のターミナルで: curl -i -H &#x27;Content-Type: application/json&#x27; -d &#x27;{&quot;name&quot;:&quot;alice&quot;}&#x27; http://127.0.0.1:9206/api/users
+import http from &#x27;node:http&#x27;;
+
+const PORT = 9206;
+
+function sendJson(res, status, value) {
+  const body = JSON.stringify(value);
+  res.writeHead(status, { &#x27;Content-Type&#x27;: &#x27;application/json; charset=utf-8&#x27;, &#x27;Content-Length&#x27;: Buffer.byteLength(body) });
+  res.end(body);
+}
+
+const server = http.createServer(async (req, res) =&gt; {
+  if (req.method !== &#x27;POST&#x27; || req.url !== &#x27;/api/users&#x27;) {
+    return sendJson(res, 404, { error: &#x27;見つかりません&#x27; });
+  }
+  const type = (req.headers[&#x27;content-type&#x27;] ?? &#x27;&#x27;).split(&#x27;;&#x27;)[0].trim().toLowerCase();
+  if (type !== &#x27;application/json&#x27;) {
+    return sendJson(res, 415, { error: &#x27;JSON で送ってください&#x27; }); // 決めた種類でない
+  }
+  const chunks = [];
+  for await (const chunk of req) chunks.push(chunk);
+
+  let data;
+  try {
+    data = JSON.parse(Buffer.concat(chunks).toString(&#x27;utf8&#x27;));
+  } catch {
+    return sendJson(res, 400, { error: &#x27;JSON として読めません&#x27; }); // 形として読めない
+  }
+  if (typeof data !== &#x27;object&#x27; || data === null || Array.isArray(data)) {
+    return sendJson(res, 422, { error: &#x27;オブジェクトで送ってください&#x27; });
+  }
+  if (typeof data.name !== &#x27;string&#x27; || data.name.trim() === &#x27;&#x27;) {
+    return sendJson(res, 422, { error: &#x27;name を書いてください&#x27; }); // 読めたが、中身が決まりに合わない
+  }
+  sendJson(res, 201, { name: data.name.trim() }); // 使うキーだけを取り出して返す
+});
+
+server.listen(PORT, &#x27;127.0.0.1&#x27;, () =&gt; console.log(`http://127.0.0.1:${PORT}/api/users で待っています（Ctrl+C で止める）`));</pre></div>
+<div class="sample" id="f-samples-limit-demo-mjs"><h4>samples/limit-demo.mjs</h4><pre class="code js" data-cap="samples/limit-demo.mjs">// 大きすぎるボディを断る（第20章 4節）
+// 使い方: node limit-demo.mjs
+//   head -c 5000000 /dev/zero &gt; /tmp/big.bin                 （5MB のファイルを作る）
+//   curl -s -o /dev/null -w &#x27;%{http_code}\n&#x27; -H &#x27;Expect:&#x27; --data-binary @/tmp/big.bin http://127.0.0.1:9203/keep
+//   curl -s -o /dev/null -w &#x27;%{http_code}\n&#x27; -H &#x27;Expect:&#x27; --data-binary @/tmp/big.bin http://127.0.0.1:9203/close
+//   サーバのターミナルに、接続を閉じるまでに受け取ったバイト数が出る
+import http from &#x27;node:http&#x27;;
+
+const PORT = 9203;
+const LIMIT = 100_000; // 100KB
+
+const server = http.createServer((req, res) =&gt; {
+  const declared = Number(req.headers[&#x27;content-length&#x27;] ?? 0);
+  console.log(`${req.method} ${req.url} Content-Length=${declared}`);
+  if (declared &gt; LIMIT) {
+    const headers = { &#x27;Content-Type&#x27;: &#x27;text/plain; charset=utf-8&#x27; };
+    // /close: 「この返事のあと接続を閉じる」と伝える。/keep: 伝えない
+    if (req.url === &#x27;/close&#x27;) headers.Connection = &#x27;close&#x27;;
+    res.writeHead(413, headers);
+    res.end(`大きすぎます（上限 ${LIMIT} バイト）\n`);
+    return;
+  }
+  req.resume(); // 小さいボディは、読んで捨てる
+  req.on(&#x27;end&#x27;, () =&gt; res.end(&#x27;ok\n&#x27;));
+});
+
+server.on(&#x27;connection&#x27;, (socket) =&gt; {
+  socket.on(&#x27;close&#x27;, () =&gt; console.log(`  接続を閉じるまでに受け取ったバイト数: ${socket.bytesRead}`));
+});
+server.listen(PORT, &#x27;127.0.0.1&#x27;, () =&gt; console.log(`http://127.0.0.1:${PORT}/ で待っています`));</pre></div>
+<div class="sample" id="f-samples-multipart-demo-mjs"><h4>samples/multipart-demo.mjs</h4><pre class="code js" data-cap="samples/multipart-demo.mjs">// ファイルのアップロード（multipart/form-data）を受け取る（第20章 8節）
+// 使い方: node multipart-demo.mjs   → ブラウザで http://127.0.0.1:9204/ を開き、小さな画像を選んで送る
+//   curl -i -F &#x27;title=テスト&#x27; -F &#x27;file=@../../ch19-static-files/samples/public/img/logo.svg&#x27; http://127.0.0.1:9204/upload
+// 受け取ったファイルは保存せず、名前・大きさ・最初のバイトを表示するだけ
+import http from &#x27;node:http&#x27;;
+import { createApp, HttpError } from &#x27;../../ch17-minimal-server/solutions/app.mjs&#x27;;
+import { sendHtml } from &#x27;../../ch17-minimal-server/solutions/send.mjs&#x27;;
+import { readFormData } from &#x27;./form-data.mjs&#x27;;
+
+const PORT = 9204;
+const esc = (s) =&gt; String(s).replace(/[&amp;&lt;&gt;&quot;&#x27;]/g, (c) =&gt; ({ &#x27;&amp;&#x27;: &#x27;&amp;amp;&#x27;, &#x27;&lt;&#x27;: &#x27;&amp;lt;&#x27;, &#x27;&gt;&#x27;: &#x27;&amp;gt;&#x27;, &#x27;&quot;&#x27;: &#x27;&amp;quot;&#x27;, &quot;&#x27;&quot;: &#x27;&amp;#39;&#x27; })[c]);
+
+const form = `&lt;!doctype html&gt;&lt;html lang=&quot;ja&quot;&gt;&lt;head&gt;&lt;meta charset=&quot;utf-8&quot;&gt;&lt;title&gt;アップロード&lt;/title&gt;&lt;/head&gt;&lt;body&gt;
+&lt;h1&gt;アップロードの練習&lt;/h1&gt;
+&lt;!-- ファイルを送るには、method=&quot;post&quot; と enctype=&quot;multipart/form-data&quot; の両方が要る --&gt;
+&lt;form method=&quot;post&quot; action=&quot;/upload&quot; enctype=&quot;multipart/form-data&quot;&gt;
+  &lt;p&gt;&lt;label&gt;題名 &lt;input name=&quot;title&quot; value=&quot;テスト&quot;&gt;&lt;/label&gt;&lt;/p&gt;
+  &lt;p&gt;&lt;input type=&quot;file&quot; name=&quot;file&quot;&gt;&lt;/p&gt;
+  &lt;p&gt;&lt;button&gt;送る&lt;/button&gt;&lt;/p&gt;
+&lt;/form&gt;&lt;/body&gt;&lt;/html&gt;`;
+
+async function handler(req, res) {
+  const { pathname } = new URL(`http://localhost${req.url}`);
+  if (req.method === &#x27;GET&#x27; &amp;&amp; pathname === &#x27;/&#x27;) return sendHtml(res, 200, form);
+  if (req.method === &#x27;POST&#x27; &amp;&amp; pathname === &#x27;/upload&#x27;) {
+    console.log(`Content-Type: ${req.headers[&#x27;content-type&#x27;]}`);
+    const fd = await readFormData(req, { limit: 2 * 1024 * 1024 });
+    const rows = [];
+    for (const [name, value] of fd) {
+      if (typeof value === &#x27;string&#x27;) {
+        rows.push(`&lt;tr&gt;&lt;th&gt;${esc(name)}&lt;/th&gt;&lt;td&gt;文字: ${esc(value)}&lt;/td&gt;&lt;/tr&gt;`);
+      } else {
+        // value は File。name と type は「客が言っていること」で、本当かどうかは分からない
+        const head = Buffer.from(await value.slice(0, 8).arrayBuffer()).toString(&#x27;hex&#x27;).replace(/(..)/g, &#x27;$1 &#x27;);
+        rows.push(`&lt;tr&gt;&lt;th&gt;${esc(name)}&lt;/th&gt;&lt;td&gt;ファイル: name=${esc(value.name)} type=${esc(value.type)} size=${value.size}&lt;br&gt;最初の 8 バイト: &lt;code&gt;${head}&lt;/code&gt;&lt;/td&gt;&lt;/tr&gt;`);
+      }
+    }
+    return sendHtml(res, 200, `&lt;!doctype html&gt;&lt;meta charset=&quot;utf-8&quot;&gt;&lt;title&gt;受け取りました&lt;/title&gt;
+&lt;h1&gt;受け取りました&lt;/h1&gt;&lt;table border=&quot;1&quot;&gt;${rows.join(&#x27;&#x27;)}&lt;/table&gt;&lt;p&gt;&lt;a href=&quot;/&quot;&gt;戻る&lt;/a&gt;&lt;/p&gt;`);
+  }
+  throw new HttpError(404, &#x27;ありません&#x27;);
+}
+
+http.createServer(createApp(handler)).listen(PORT, &#x27;127.0.0.1&#x27;, () =&gt; console.log(`http://127.0.0.1:${PORT}/ で待っています`));</pre></div>
+<div class="sample" id="f-samples-pick-keys-mjs"><h4>samples/pick-keys.mjs</h4><pre class="code js" data-cap="samples/pick-keys.mjs">// 第20章 7節で書く、受け取った値をそのまま広げる危なさと、決めたキーだけを取り出す書き方の完成形（サーバは起動しない）
+// 使い方（~/dev/part04/ch20-request-body で）: node samples/pick-keys.mjs
+const received = JSON.parse(&#x27;{&quot;name&quot;:&quot;alice&quot;,&quot;text&quot;:&quot;こんにちは&quot;,&quot;id&quot;:999,&quot;isAdmin&quot;:true}&#x27;);
+
+// そのまま広げると、客が決めた id や isAdmin まで入ってしまう
+const bad = { id: 1, isAdmin: false, ...received };
+console.log(&#x27;そのまま広げる :&#x27;, bad);
+
+// 使うキーを決めて、それだけを取り出す
+const good = { id: 1, isAdmin: false, name: received.name, text: received.text };
+console.log(&#x27;決めたキーだけ :&#x27;, good);</pre></div>
+<div class="sample" id="f-samples-proto-demo-mjs"><h4>samples/proto-demo.mjs</h4><pre class="code js" data-cap="samples/proto-demo.mjs">// JSON の &quot;__proto__&quot; と、プロトタイプ汚染（第20章 7節）
+// 使い方: node proto-demo.mjs
+// サーバは使わない。受け取った JSON を、よくある書き方でオブジェクトに混ぜると何が起きるかを見る
+const body = &#x27;{&quot;theme&quot;:&quot;dark&quot;,&quot;__proto__&quot;:{&quot;isAdmin&quot;:true}}&#x27;;
+
+console.log(&#x27;--- JSON.parse そのもの&#x27;);
+const data = JSON.parse(body);
+console.log(&#x27;Object.keys(data)      →&#x27;, Object.keys(data)); // __proto__ は、ふつうのキーとして入る
+console.log(&#x27;data.isAdmin           →&#x27;, data.isAdmin); // JSON.parse だけなら、まだ何も起きない
+
+console.log(&#x27;\n--- Object.assign で、自分の設定に混ぜる&#x27;);
+const settings = Object.assign({ theme: &#x27;light&#x27; }, data);
+console.log(&#x27;settings.theme         →&#x27;, settings.theme);
+console.log(&#x27;settings.isAdmin       →&#x27;, settings.isAdmin, &#x27;（settings のプロトタイプが差し替わった）&#x27;);
+
+console.log(&#x27;\n--- よくある「深い」マージの関数&#x27;);
+function naiveMerge(target, source) {
+  for (const key of Object.keys(source)) {
+    if (source[key] &amp;&amp; typeof source[key] === &#x27;object&#x27;) {
+      target[key] ??= {};
+      naiveMerge(target[key], source[key]); // key が &quot;__proto__&quot; だと、target[key] は Object.prototype
+    } else {
+      target[key] = source[key];
+    }
+  }
+  return target;
+}
+const user = {};
+naiveMerge({}, data);
+console.log(&#x27;関係ない user.isAdmin  →&#x27;, user.isAdmin, &#x27;（すべてのオブジェクトの元 Object.prototype が書き換わった）&#x27;);
+console.log(&#x27;({}).isAdmin           →&#x27;, ({}).isAdmin);
+delete Object.prototype.isAdmin; // 後片付け
+console.log(&#x27;片付けた後 ({}).isAdmin →&#x27;, ({}).isAdmin);</pre></div>
+<div class="sample" id="f-samples-read-body-mjs"><h4>samples/read-body.mjs</h4><pre class="code js" data-cap="samples/read-body.mjs">// 第20章 2〜4節で書く、ボディを全部読んでから返すサーバの完成形
+// 使い方（~/dev/part04/ch20-request-body で）: node samples/read-body.mjs
+//   別のターミナルで: curl -d &#x27;こんにちは&#x27; http://127.0.0.1:9206/
+//                     curl -i -d &quot;$(seq 1 500)&quot; http://127.0.0.1:9206/   → 413（1〜500 の数を並べた、1000 バイトより大きいボディ）
+import http from &#x27;node:http&#x27;;
+
+const PORT = 9206;
+const LIMIT = 1000; // 受け取るボディは 1000 バイトまで
+
+function sendText(res, status, text, headers = {}) {
+  res.writeHead(status, { &#x27;Content-Type&#x27;: &#x27;text/plain; charset=utf-8&#x27;, &#x27;Content-Length&#x27;: Buffer.byteLength(text), ...headers });
+  res.end(text);
+}
+
+const server = http.createServer(async (req, res) =&gt; {
+  // 1. 読む前に、客が言ってきた大きさ（Content-Length）で断る
+  if (Number(req.headers[&#x27;content-length&#x27;]) &gt; LIMIT) {
+    return sendText(res, 413, `ボディは ${LIMIT} バイトまでです\n`, { Connection: &#x27;close&#x27; });
+  }
+  // 2. チャンクを Buffer のまま集めて、最後に1回だけ文字に戻す
+  const chunks = [];
+  for await (const chunk of req) {
+    console.log(`チャンク: ${chunk.length} バイト`);
+    chunks.push(chunk);
+  }
+  const body = Buffer.concat(chunks);
+  sendText(res, 200, `${body.length} バイト受け取りました: ${body.toString(&#x27;utf8&#x27;)}\n`);
+});
+
+server.listen(PORT, &#x27;127.0.0.1&#x27;, () =&gt; console.log(`http://127.0.0.1:${PORT}/ で待っています（Ctrl+C で止める）`));</pre></div>
+<div class="sample" id="f-samples-simple-body-mjs"><h4>samples/simple-body.mjs</h4><pre class="code js" data-cap="samples/simple-body.mjs">// いちばん簡単な、ボディを全部読む関数（第20章 2節）
+// 上限が無いので、そのままでは使えない。練習問題5で、上限と Content-Type の確かめ方を足す
+export async function readBodySimple(req) {
+  const chunks = [];
+  for await (const chunk of req) chunks.push(chunk); // チャンクは Buffer
+  return Buffer.concat(chunks).toString(&#x27;utf8&#x27;); // 全部つないでから、文字に戻す
+}</pre></div>
+<h3 id="grp-exercises" data-toc="exercises/ のファイル（練習問題で使う）">exercises/ のファイル（練習問題で使う）</h3>
+<div class="sample" id="f-exercises-body-mjs"><h4>exercises/body.mjs</h4><pre class="code js" data-cap="exercises/body.mjs">// 練習問題5: リクエストのボディを、大きさの上限付きで読む
+// 仕様は README の練習問題5を見てください。
+// 確かめる: node --test body.test.mjs
+import { HttpError } from &#x27;../../ch17-minimal-server/solutions/app.mjs&#x27;;
+
+/** ボディを全部読んで Buffer で返す。limit はバイト数 */
+export async function readBody(req, { limit = 1024 * 1024 } = {}) {
+  // ここを書く（下は上限の無い、簡単な読み方です）
+  const chunks = [];
+  for await (const chunk of req) chunks.push(chunk);
+  return Buffer.concat(chunks);
+}
+
+/** Content-Type を { type, params } に分ける。type と params の名前は小文字 */
+export function mediaType(req) {
+  // ここを書く
+  return { type: req.headers[&#x27;content-type&#x27;] ?? &#x27;&#x27;, params: {} };
+}
+
+/** text/plain のボディを文字列で */
+export async function readText(req, options) {
+  // ここを書く
+  return (await readBody(req, options)).toString();
+}
+
+/** JSON のボディ。application/json と、application/xxx+json を受け付ける */
+export async function readJson(req, options) {
+  // ここを書く
+  return JSON.parse((await readBody(req, options)).toString());
+}
+
+/** HTML のフォーム（application/x-www-form-urlencoded）を URLSearchParams で */
+export async function readForm(req, options) {
+  // ここを書く
+  return new URLSearchParams((await readBody(req, options)).toString());
+}</pre></div>
+<div class="sample" id="f-exercises-body-test-mjs"><h4>exercises/body.test.mjs</h4><details class="code-fold"><summary>コードを見る（160 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/body.test.mjs">// 練習問題5のテスト。ハンドラの中で readBody などを呼ぶサーバを起動して、fetch と生の TCP で確かめる
+// 使い方: node --test body.test.mjs
+//         MODULE=../solutions/body.mjs node --test body.test.mjs   （解答例で確かめる）
+import { test } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import http from &#x27;node:http&#x27;;
+import net from &#x27;node:net&#x27;;
+import path from &#x27;node:path&#x27;;
+import { setTimeout as sleep } from &#x27;node:timers/promises&#x27;;
+import { pathToFileURL } from &#x27;node:url&#x27;;
+import { createApp } from &#x27;../../ch17-minimal-server/solutions/app.mjs&#x27;;
+import { sendJson } from &#x27;../../ch17-minimal-server/solutions/send.mjs&#x27;;
+
+const m = await import(pathToFileURL(path.resolve(import.meta.dirname, process.env.MODULE ?? &#x27;./body.mjs&#x27;)).href);
+
+const LIMIT = 1000;
+const events = []; // readBody が失敗したときの記録（客が先に切ったときのテスト用）
+const routes = {
+  &#x27;/body&#x27;: async (req) =&gt; ({ size: (await m.readBody(req, { limit: LIMIT })).length }),
+  &#x27;/text&#x27;: async (req) =&gt; ({ text: await m.readText(req, { limit: LIMIT }) }),
+  &#x27;/json&#x27;: async (req) =&gt; ({ json: await m.readJson(req, { limit: LIMIT }) }),
+  &#x27;/form&#x27;: async (req) =&gt; {
+    const p = await m.readForm(req, { limit: LIMIT });
+    return { name: p.get(&#x27;name&#x27;), tags: p.getAll(&#x27;tags&#x27;) };
+  },
+  &#x27;/type&#x27;: async (req) =&gt; m.mediaType(req),
+  &#x27;/slow&#x27;: async (req) =&gt; {
+    try {
+      await m.readBody(req, { limit: LIMIT });
+      events.push(&#x27;読めた&#x27;);
+    } catch (err) {
+      events.push(`失敗: ${err.message}`);
+      throw err;
+    }
+    return {};
+  },
+};
+const quiet = { info() {}, error() {} };
+const server = http.createServer(createApp(async (req, res) =&gt; {
+  const result = await routes[new URL(`http://localhost${req.url}`).pathname](req);
+  sendJson(res, 200, result);
+}, { logger: quiet }));
+await new Promise((r) =&gt; server.listen(0, &#x27;127.0.0.1&#x27;, r));
+const port = server.address().port;
+const base = `http://127.0.0.1:${port}`;
+test.after(() =&gt; { server.closeAllConnections(); server.close(); });
+
+const post = (p, body, type) =&gt; fetch(base + p, {
+  method: &#x27;POST&#x27;,
+  body,
+  headers: type ? { &#x27;Content-Type&#x27;: type } : {},
+  signal: AbortSignal.timeout(3000),
+});
+
+// 生の TCP で送り、返事のステータス行と、接続が閉じられたかを返す
+function raw(head, parts, { delay = 20 } = {}) {
+  return new Promise((resolve, reject) =&gt; {
+    const sock = net.connect(port, &#x27;127.0.0.1&#x27;, async () =&gt; {
+      sock.write(head);
+      for (const p of parts) {
+        if (sock.destroyed) break;
+        sock.write(p);
+        await sleep(delay);
+      }
+    });
+    let data = &#x27;&#x27;;
+    sock.setTimeout(3000, () =&gt; { sock.destroy(); resolve({ data, closed: false }); });
+    sock.on(&#x27;data&#x27;, (d) =&gt; (data += d));
+    sock.on(&#x27;error&#x27;, () =&gt; {});
+    sock.on(&#x27;close&#x27;, () =&gt; resolve({ status: Number(data.split(&#x27; &#x27;)[1]), data, closed: true }));
+  });
+}
+
+test(&#x27;readBody: Buffer で全部返す&#x27;, async () =&gt; {
+  const r = await post(&#x27;/body&#x27;, &#x27;x&#x27;.repeat(500), &#x27;application/octet-stream&#x27;);
+  assert.deepEqual(await r.json(), { size: 500 });
+});
+
+test(&#x27;readBody: Content-Length が上限を超えていたら、読まずに 413 と Connection: close&#x27;, async () =&gt; {
+  const r = await post(&#x27;/body&#x27;, &#x27;x&#x27;.repeat(LIMIT + 1), &#x27;application/octet-stream&#x27;);
+  assert.equal(r.status, 413);
+  assert.equal(r.headers.get(&#x27;connection&#x27;), &#x27;close&#x27;);
+});
+
+test(&#x27;readBody: Content-Length の無い（chunked の）ボディも、読んだ量で 413&#x27;, async () =&gt; {
+  const head = `POST /body HTTP/1.1\r\nHost: x\r\nTransfer-Encoding: chunked\r\nContent-Type: application/octet-stream\r\n\r\n`;
+  const chunk = (s) =&gt; `${s.length.toString(16)}\r\n${s}\r\n`;
+  const parts = [chunk(&#x27;a&#x27;.repeat(600)), chunk(&#x27;b&#x27;.repeat(600)), chunk(&#x27;c&#x27;.repeat(600)), &#x27;0\r\n\r\n&#x27;];
+  const r = await raw(head, parts);
+  assert.equal(r.status, 413);
+  assert.match(r.data, /connection: close/i);
+  assert.ok(r.closed, &#x27;サーバが接続を閉じていません&#x27;);
+});
+
+test(&#x27;readBody: 上限ちょうどは読める&#x27;, async () =&gt; {
+  const r = await post(&#x27;/body&#x27;, &#x27;x&#x27;.repeat(LIMIT), &#x27;application/octet-stream&#x27;);
+  assert.equal(r.status, 200);
+});
+
+test(&#x27;readBody: 送り終える前に客が切ったら失敗する（待ち続けない）&#x27;, async () =&gt; {
+  events.length = 0;
+  await new Promise((resolve) =&gt; {
+    const sock = net.connect(port, &#x27;127.0.0.1&#x27;, () =&gt; {
+      sock.write(`POST /slow HTTP/1.1\r\nHost: x\r\nContent-Length: 500\r\nContent-Type: text/plain\r\n\r\n${&#x27;y&#x27;.repeat(100)}`);
+      setTimeout(() =&gt; { sock.destroy(); resolve(); }, 50);
+    });
+  });
+  for (let i = 0; i &lt; 50 &amp;&amp; events.length === 0; i++) await sleep(20);
+  assert.equal(events.length, 1, &#x27;readBody が終わっていません&#x27;);
+  assert.match(events[0], /^失敗/);
+});
+
+test(&#x27;readText: 文字に戻すのは全部そろってから（チャンクの境目で文字が切れても大丈夫）&#x27;, async () =&gt; {
+  const body = Buffer.from(&#x27;あいう&#x27;);
+  const head = `POST /text HTTP/1.1\r\nHost: x\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: ${body.length}\r\nConnection: close\r\n\r\n`;
+  const r = await raw(head, [body.subarray(0, 4), body.subarray(4)], { delay: 50 });
+  assert.equal(r.status, 200);
+  assert.match(r.data, /&quot;text&quot;:&quot;あいう&quot;/);
+});
+
+test(&#x27;readText: UTF-8 として正しくないバイト列は 400。UTF-8 以外の charset は 415&#x27;, async () =&gt; {
+  assert.equal((await post(&#x27;/text&#x27;, new Uint8Array([0xe3, 0x81]), &#x27;text/plain&#x27;)).status, 400);
+  assert.equal((await post(&#x27;/text&#x27;, &#x27;abc&#x27;, &#x27;text/plain; charset=shift_jis&#x27;)).status, 415);
+  assert.equal((await post(&#x27;/text&#x27;, &#x27;abc&#x27;, &#x27;text/plain; charset=UTF-8&#x27;)).status, 200);
+});
+
+test(&#x27;readJson: application/json と +json&#x27;, async () =&gt; {
+  assert.deepEqual(await (await post(&#x27;/json&#x27;, &#x27;{&quot;a&quot;:[1,&quot;あ&quot;]}&#x27;, &#x27;application/json&#x27;)).json(), { json: { a: [1, &#x27;あ&#x27;] } });
+  assert.deepEqual(await (await post(&#x27;/json&#x27;, &#x27;{&quot;a&quot;:1}&#x27;, &#x27;Application/JSON; charset=utf-8&#x27;)).json(), { json: { a: 1 } });
+  assert.deepEqual(await (await post(&#x27;/json&#x27;, &#x27;{&quot;a&quot;:1}&#x27;, &#x27;application/merge-patch+json&#x27;)).json(), { json: { a: 1 } });
+});
+
+test(&#x27;readJson: Content-Type が違えば 415。無くても 415&#x27;, async () =&gt; {
+  assert.equal((await post(&#x27;/json&#x27;, &#x27;{&quot;a&quot;:1}&#x27;, &#x27;text/plain&#x27;)).status, 415);
+  assert.equal((await post(&#x27;/json&#x27;, &#x27;{&quot;a&quot;:1}&#x27;, &#x27;application/x-www-form-urlencoded&#x27;)).status, 415);
+  assert.equal((await post(&#x27;/json&#x27;, new Blob([&#x27;{&quot;a&quot;:1}&#x27;]))).status, 415);
+});
+
+test(&#x27;readJson: 読めない JSON・空のボディは 400&#x27;, async () =&gt; {
+  for (const body of [&#x27;{&quot;a&quot;:&#x27;, &#x27;&#x27;, &#x27;   &#x27;, &quot;{&#x27;a&#x27;:1}&quot;, &#x27;{&quot;a&quot;:1,}&#x27;]) {
+    assert.equal((await post(&#x27;/json&#x27;, body, &#x27;application/json&#x27;)).status, 400, JSON.stringify(body));
+  }
+});
+
+test(&#x27;readJson: 上限を超えたら 413&#x27;, async () =&gt; {
+  assert.equal((await post(&#x27;/json&#x27;, JSON.stringify({ s: &#x27;x&#x27;.repeat(LIMIT) }), &#x27;application/json&#x27;)).status, 413);
+});
+
+test(&#x27;readForm: URLSearchParams で返す。+ は空白&#x27;, async () =&gt; {
+  const r = await post(&#x27;/form&#x27;, &#x27;name=%E3%82%8A+%E3%82%87%E3%81%86&amp;tags=a&amp;tags=b&#x27;, &#x27;application/x-www-form-urlencoded&#x27;);
+  assert.deepEqual(await r.json(), { name: &#x27;り ょう&#x27;, tags: [&#x27;a&#x27;, &#x27;b&#x27;] });
+  assert.equal((await post(&#x27;/form&#x27;, &#x27;name=x&#x27;, &#x27;application/json&#x27;)).status, 415);
+});
+
+test(&#x27;mediaType: 小文字にして、パラメータに分ける&#x27;, async () =&gt; {
+  const r = await post(&#x27;/type&#x27;, &#x27;x&#x27;, &#x27;Text/HTML; Charset=&quot;UTF-8&quot;; boundary=abc&#x27;);
+  assert.deepEqual(await r.json(), { type: &#x27;text/html&#x27;, params: { charset: &#x27;UTF-8&#x27;, boundary: &#x27;abc&#x27; } });
+  const r2 = await post(&#x27;/type&#x27;, new Blob([&#x27;x&#x27;]));
+  assert.deepEqual(await r2.json(), { type: &#x27;&#x27;, params: {} });
+});</pre></div></details></div>
+<div class="sample" id="f-exercises-buggy-contact-mjs"><h4>exercises/buggy-contact.mjs</h4><details class="code-fold"><summary>コードを見る（80 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/buggy-contact.mjs">// 練習問題8: お問い合わせフォームと、同じことをする JSON の API。バグがたくさんあります
+// 確かめる: bash check-contact.sh
+// 使い方: node buggy-contact.mjs   → ブラウザで http://127.0.0.1:9205/
+import http from &#x27;node:http&#x27;;
+
+const PORT = Number(process.env.PORT ?? 9205);
+const messages = [];
+let nextId = 1;
+
+const esc = (s) =&gt; String(s).replace(/[&amp;&lt;&gt;&quot;&#x27;]/g, (c) =&gt; ({ &#x27;&amp;&#x27;: &#x27;&amp;amp;&#x27;, &#x27;&lt;&#x27;: &#x27;&amp;lt;&#x27;, &#x27;&gt;&#x27;: &#x27;&amp;gt;&#x27;, &#x27;&quot;&#x27;: &#x27;&amp;quot;&#x27;, &quot;&#x27;&quot;: &#x27;&amp;#39;&#x27; })[c]);
+
+function formPage(values = {}, errors = []) {
+  return `&lt;!doctype html&gt;&lt;html lang=&quot;ja&quot;&gt;&lt;head&gt;&lt;meta charset=&quot;utf-8&quot;&gt;&lt;title&gt;お問い合わせ&lt;/title&gt;&lt;/head&gt;&lt;body&gt;
+&lt;h1&gt;お問い合わせ&lt;/h1&gt;
+${errors.length ? `&lt;ul class=&quot;errors&quot;&gt;${errors.map((e) =&gt; `&lt;li&gt;${e}&lt;/li&gt;`).join(&#x27;&#x27;)}&lt;/ul&gt;` : &#x27;&#x27;}
+&lt;form method=&quot;post&quot; action=&quot;/contact&quot;&gt;
+  &lt;p&gt;&lt;label&gt;名前 &lt;input name=&quot;name&quot; value=&quot;${values.name ?? &#x27;&#x27;}&quot;&gt;&lt;/label&gt;&lt;/p&gt;
+  &lt;p&gt;&lt;label&gt;メール &lt;input name=&quot;email&quot; value=&quot;${values.email ?? &#x27;&#x27;}&quot;&gt;&lt;/label&gt;&lt;/p&gt;
+  &lt;p&gt;&lt;label&gt;内容&lt;br&gt;&lt;textarea name=&quot;message&quot;&gt;${values.message ?? &#x27;&#x27;}&lt;/textarea&gt;&lt;/label&gt;&lt;/p&gt;
+  &lt;p&gt;話題: &lt;label&gt;&lt;input type=&quot;checkbox&quot; name=&quot;topics&quot; value=&quot;node&quot;&gt; node&lt;/label&gt;
+           &lt;label&gt;&lt;input type=&quot;checkbox&quot; name=&quot;topics&quot; value=&quot;flask&quot;&gt; flask&lt;/label&gt;&lt;/p&gt;
+  &lt;p&gt;&lt;button&gt;送る&lt;/button&gt;&lt;/p&gt;
+&lt;/form&gt;&lt;/body&gt;&lt;/html&gt;`;
+}
+
+function validate(data) {
+  const errors = [];
+  if (data.name.trim() === &#x27;&#x27; || data.name.length &gt; 50) errors.push(&#x27;名前は 1〜50 文字で書いてください&#x27;);
+  if (!data.email.includes(&#x27;@&#x27;)) errors.push(&#x27;メールの形が正しくありません&#x27;);
+  if (data.message.trim() === &#x27;&#x27; || data.message.length &gt; 1000) errors.push(&#x27;内容は 1〜1000 文字で書いてください&#x27;);
+  return errors;
+}
+
+function readBody(req) {
+  return new Promise((resolve) =&gt; {
+    let body = &#x27;&#x27;;
+    req.on(&#x27;data&#x27;, (chunk) =&gt; (body += chunk));
+    req.on(&#x27;end&#x27;, () =&gt; resolve(body));
+  });
+}
+
+function parseForm(text) {
+  const pairs = text.split(&#x27;&amp;&#x27;).map((p) =&gt; p.split(&#x27;=&#x27;).map(decodeURIComponent));
+  return Object.fromEntries(pairs);
+}
+
+function send(res, status, type, body, headers = {}) {
+  res.writeHead(status, { &#x27;Content-Type&#x27;: type, &#x27;Content-Length&#x27;: Buffer.byteLength(body), ...headers });
+  res.end(body);
+}
+
+const server = http.createServer(async (req, res) =&gt; {
+  const { pathname } = new URL(`http://localhost${req.url}`);
+
+  if (req.method === &#x27;GET&#x27; &amp;&amp; pathname === &#x27;/&#x27;) return send(res, 200, &#x27;text/html; charset=utf-8&#x27;, formPage());
+  if (req.method === &#x27;GET&#x27; &amp;&amp; pathname === &#x27;/thanks&#x27;) return send(res, 200, &#x27;text/html; charset=utf-8&#x27;, &#x27;&lt;!doctype html&gt;&lt;meta charset=&quot;utf-8&quot;&gt;&lt;p&gt;ありがとうございました&lt;/p&gt;&#x27;);
+  if (req.method === &#x27;GET&#x27; &amp;&amp; pathname === &#x27;/api/messages&#x27;) return send(res, 200, &#x27;application/json; charset=utf-8&#x27;, JSON.stringify(messages));
+
+  if (req.method === &#x27;POST&#x27; &amp;&amp; pathname === &#x27;/contact&#x27;) {
+    const data = parseForm(await readBody(req));
+    const errors = validate(data);
+    if (errors.length) return send(res, 200, &#x27;text/html; charset=utf-8&#x27;, formPage(data, errors));
+    const topics = data.topics ? [data.topics] : [];
+    messages.push({ id: nextId++, name: data.name, email: data.email, message: data.message, topics });
+    return send(res, 200, &#x27;text/html; charset=utf-8&#x27;, &#x27;&lt;!doctype html&gt;&lt;meta charset=&quot;utf-8&quot;&gt;&lt;p&gt;ありがとうございました&lt;/p&gt;&#x27;);
+  }
+
+  if (req.method === &#x27;POST&#x27; &amp;&amp; pathname === &#x27;/api/messages&#x27;) {
+    const data = JSON.parse(await readBody(req));
+    const errors = validate(data);
+    if (errors.length) return send(res, 422, &#x27;application/json; charset=utf-8&#x27;, JSON.stringify({ errors }));
+    const msg = { id: nextId++, topics: [], ...data };
+    messages.push(msg);
+    return send(res, 201, &#x27;application/json; charset=utf-8&#x27;, JSON.stringify(msg), { Location: `/api/messages/${msg.id}` });
+  }
+
+  send(res, 404, &#x27;text/plain; charset=utf-8&#x27;, &#x27;ありません\n&#x27;);
+});
+
+server.listen(PORT, &#x27;127.0.0.1&#x27;, () =&gt; console.log(`http://127.0.0.1:${PORT}/ で待っています`));</pre></div></details></div>
+<div class="sample" id="f-exercises-check-contact-sh"><h4>exercises/check-contact.sh</h4><details class="code-fold"><summary>コードを見る（114 行）</summary><div class="inner"><pre class="code sh-file" data-cap="exercises/check-contact.sh">#!/usr/bin/env bash
+# 練習問題8の確認スクリプト。サーバを 127.0.0.1:9205 で起動して確かめ、最後に止める
+# 使い方: bash check-contact.sh [確かめるファイル]   （既定は buggy-contact.mjs）
+#         bash check-contact.sh ../solutions/contact.mjs
+set -uo pipefail
+
+if [ -n &quot;${1:-}&quot; ]; then
+  SERVER=&quot;$(cd &quot;$(dirname &quot;$1&quot;)&quot; &amp;&amp; pwd)/$(basename &quot;$1&quot;)&quot;
+else
+  SERVER=&quot;$(cd &quot;$(dirname &quot;$0&quot;)&quot; &amp;&amp; pwd)/buggy-contact.mjs&quot;
+fi
+PORT=9205
+URL=&quot;http://127.0.0.1:$PORT&quot;
+LOG=&quot;$(mktemp)&quot;
+TMP=&quot;$(mktemp -d)&quot;
+PID=&quot;&quot;
+trap &#x27;kill &quot;$PID&quot; 2&gt; /dev/null; rm -rf &quot;$LOG&quot; &quot;$TMP&quot;&#x27; EXIT
+
+failed=0
+check() { # check 名前 期待 実際
+  if [ &quot;$2&quot; = &quot;$3&quot; ]; then
+    echo &quot;[OK] $1&quot;
+  else
+    echo &quot;[NG] $1&quot;
+    echo &quot;     期待: $2&quot;
+    echo &quot;     実際: $3&quot;
+    failed=$((failed + 1))
+  fi
+}
+
+start() {
+  PORT=$PORT node &quot;$SERVER&quot; &gt;&gt; &quot;$LOG&quot; 2&gt;&amp;1 &amp;
+  PID=$!
+  for _ in $(seq 1 50); do
+    curl -s -o /dev/null --max-time 1 &quot;$URL/&quot; &amp;&amp; return
+    sleep 0.1
+  done
+  echo &quot;サーバが起動しませんでした:&quot;; cat &quot;$LOG&quot;; exit 1
+}
+alive() { kill -0 &quot;$PID&quot; 2&gt; /dev/null &amp;&amp; echo yes || echo no; }
+# サーバが落ちていたら起動し直す（1つのバグで、後の確認がすべて失敗しないように）
+restart_if_dead() { [ &quot;$(alive)&quot; = yes ] || { wait &quot;$PID&quot; 2&gt; /dev/null; start; }; }
+
+FORM=&#x27;Content-Type: application/x-www-form-urlencoded&#x27;
+JSON=&#x27;Content-Type: application/json&#x27;
+code() { curl -s -o /dev/null -w &#x27;%{http_code}&#x27; --max-time 2 &quot;$@&quot;; }
+header() { curl -s -D - -o /dev/null --max-time 2 &quot;${@:2}&quot; | tr -d &#x27;\r&#x27; | grep -i &quot;^$1:&quot; | head -1 | cut -d&#x27; &#x27; -f2-; }
+# 最後に保存された伝言の、あるキーの値（JSON）
+last() { curl -s --max-time 2 &quot;$URL/api/messages&quot; | node -e &quot;let s=&#x27;&#x27;;process.stdin.on(&#x27;data&#x27;,d=&gt;s+=d).on(&#x27;end&#x27;,()=&gt;{const a=JSON.parse(s);console.log(JSON.stringify(a.at(-1)?.[&#x27;$1&#x27;]))})&quot;; }
+
+start
+
+echo &quot;--- フォーム&quot;
+check &quot;1. 正しいフォームは 303&quot; 303 &quot;$(code -H &quot;$FORM&quot; -d &#x27;name=alice&amp;email=a%40example.com&amp;message=hello&#x27; &quot;$URL/contact&quot;)&quot;
+restart_if_dead
+check &quot;2. その Location は /thanks&quot; /thanks &quot;$(header Location -H &quot;$FORM&quot; -d &#x27;name=alice&amp;email=a%40example.com&amp;message=hello&#x27; &quot;$URL/contact&quot;)&quot;
+restart_if_dead
+code -H &quot;$FORM&quot; -d &#x27;name=alice&amp;email=a%40example.com&amp;message=1+%2B+1+%3D+2&amp;topics=node&amp;topics=flask&#x27; &quot;$URL/contact&quot; &gt; /dev/null
+restart_if_dead
+check &quot;3. + は空白、%2B は +、%3D は =&quot; &#x27;&quot;1 + 1 = 2&quot;&#x27; &quot;$(last message)&quot;
+check &quot;4. 同じ名前のチェックボックスは全部&quot; &#x27;[&quot;node&quot;,&quot;flask&quot;]&#x27; &quot;$(last topics)&quot;
+check &quot;5. 名前が無いフォームは 422&quot; 422 &quot;$(code -H &quot;$FORM&quot; -d &#x27;email=a%40example.com&amp;message=hello&#x27; &quot;$URL/contact&quot;)&quot;
+check &quot;6. その後もサーバが動いている&quot; yes &quot;$(sleep 0.2; alive)&quot;
+restart_if_dead
+check &quot;7. メールの形が違えば 422&quot; 422 &quot;$(code -H &quot;$FORM&quot; -d &#x27;name=alice&amp;email=bad&amp;message=hello&#x27; &quot;$URL/contact&quot;)&quot;
+restart_if_dead
+html=$(curl -s --max-time 2 -H &quot;$FORM&quot; --data-urlencode &#x27;name=&lt;b&gt;太字&lt;/b&gt;&#x27; -d &#x27;email=bad&amp;message=hello&#x27; &quot;$URL/contact&quot;)
+check &quot;8. 入力をもう一度表示するとき、エスケープしている&quot; no &quot;$(printf &#x27;%s&#x27; &quot;$html&quot; | grep -q &#x27;&lt;b&gt;太字&#x27; &amp;&amp; echo yes || echo no)&quot;
+restart_if_dead
+
+# JSON の中の「あいう」が、チャンクの境目で切れるように、2回に分けて送る客
+node -e &quot;
+  const net = require(&#x27;node:net&#x27;);
+  const text = Buffer.from(JSON.stringify({ name: &#x27;alice&#x27;, email: &#x27;a@example.com&#x27;, message: &#x27;あいう&#x27; }));
+  const cut = text.indexOf(Buffer.from(&#x27;い&#x27;)) + 1; // 「い」の 1 バイト目と 2 バイト目の間
+  const sock = net.connect($PORT, &#x27;127.0.0.1&#x27;, () =&gt; {
+    sock.write(&#x27;POST /api/messages HTTP/1.1\\r\\nHost: x\\r\\nContent-Type: application/json\\r\\nContent-Length: &#x27; + text.length + &#x27;\\r\\nConnection: close\\r\\n\\r\\n&#x27;);
+    sock.write(text.subarray(0, cut));
+    setTimeout(() =&gt; sock.end(text.subarray(cut)), 100);
+  });
+  sock.resume();
+&quot; 2&gt; /dev/null
+sleep 0.3
+restart_if_dead
+check &quot;9. チャンクの境目で切れた文字も、正しく読む&quot; &#x27;&quot;あいう&quot;&#x27; &quot;$(last message)&quot;
+head -c 20000 /dev/zero | tr &#x27;\0&#x27; &#x27;a&#x27; &gt; &quot;$TMP/big.txt&quot;
+check &quot;10. 大きすぎるフォーム（20KB）は 413&quot; 413 &quot;$(code -H &quot;$FORM&quot; -H &#x27;Expect:&#x27; --data-binary &quot;@$TMP/big.txt&quot; &quot;$URL/contact&quot;)&quot;
+restart_if_dead
+
+echo &quot;--- JSON の API&quot;
+check &quot;11. 正しい JSON は 201&quot; 201 &quot;$(code -H &quot;$JSON&quot; -d &#x27;{&quot;name&quot;:&quot;alice&quot;,&quot;email&quot;:&quot;a@example.com&quot;,&quot;message&quot;:&quot;hi&quot;}&#x27; &quot;$URL/api/messages&quot;)&quot;
+restart_if_dead
+code -H &quot;$JSON&quot; -d &#x27;{&quot;name&quot;:&quot;alice&quot;,&quot;email&quot;:&quot;a@example.com&quot;,&quot;message&quot;:&quot;hi&quot;,&quot;id&quot;:999,&quot;isAdmin&quot;:true}&#x27; &quot;$URL/api/messages&quot; &gt; /dev/null
+restart_if_dead
+check &quot;12. id は客に決めさせない&quot; no &quot;$([ &quot;$(last id)&quot; = 999 ] &amp;&amp; echo yes || echo no)&quot;
+check &quot;13. 決めていないキー（isAdmin）は保存しない&quot; undefined &quot;$(last isAdmin)&quot;
+check &quot;14. Content-Type が text/plain なら 415&quot; 415 &quot;$(code -H &#x27;Content-Type: text/plain&#x27; -d &#x27;{&quot;name&quot;:&quot;x&quot;}&#x27; &quot;$URL/api/messages&quot;)&quot;
+restart_if_dead
+check &quot;15. 読めない JSON は 400&quot; 400 &quot;$(code -H &quot;$JSON&quot; -d &#x27;{&quot;name&quot;:&#x27; &quot;$URL/api/messages&quot;)&quot;
+check &quot;16. その後もサーバが動いている&quot; yes &quot;$(sleep 0.2; alive)&quot;
+restart_if_dead
+check &quot;17. 名前が数（文字列でない）なら 422&quot; 422 &quot;$(code -H &quot;$JSON&quot; -d &#x27;{&quot;name&quot;:1,&quot;email&quot;:&quot;a@example.com&quot;,&quot;message&quot;:&quot;hi&quot;}&#x27; &quot;$URL/api/messages&quot;)&quot;
+check &quot;18. その後もサーバが動いている&quot; yes &quot;$(sleep 0.2; alive)&quot;
+
+echo
+echo &quot;----- サーバの出力&quot;
+cat &quot;$LOG&quot;
+echo
+if [ &quot;$failed&quot; -eq 0 ]; then
+  echo &quot;すべて成功しました&quot;
+else
+  echo &quot;$failed 件失敗しました&quot;
+  exit 1
+fi</pre></div></details></div>
+<div class="sample" id="f-exercises-form-fields-mjs"><h4>exercises/form-fields.mjs</h4><pre class="code js" data-cap="exercises/form-fields.mjs">// 練習問題2: フォームのボディ（文字列）を読んで、決めた形のオブジェクトにする関数を作ってください。
+// 要件は README にあります。
+// 確かめ方: node --test form-fields.test.mjs
+
+export function readContactForm(bodyText) {
+  // ここを書く
+}</pre></div>
+<div class="sample" id="f-exercises-form-fields-test-mjs"><h4>exercises/form-fields.test.mjs</h4><pre class="code js" data-cap="exercises/form-fields.test.mjs">// 練習問題2 用: form-fields.mjs のテスト
+// 使い方: node --test form-fields.test.mjs
+//   模範解答を試す: MODULE=../solutions/form-fields.mjs node --test form-fields.test.mjs
+import { test } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import path from &#x27;node:path&#x27;;
+import { pathToFileURL } from &#x27;node:url&#x27;;
+
+const { readContactForm } = await import(pathToFileURL(path.resolve(import.meta.dirname, process.env.MODULE ?? &#x27;./form-fields.mjs&#x27;)).href);
+
+test(&#x27;すべての項目がそろったフォーム&#x27;, () =&gt; {
+  assert.deepEqual(readContactForm(&#x27;name=alice&amp;message=hello&amp;tags=js&amp;tags=node&amp;agree=on&#x27;), {
+    name: &#x27;alice&#x27;,
+    message: &#x27;hello&#x27;,
+    tags: [&#x27;js&#x27;, &#x27;node&#x27;],
+    agree: true,
+  });
+});
+
+test(&#x27;+ は空白、%xx は文字に戻す&#x27;, () =&gt; {
+  const r = readContactForm(&#x27;name=%E3%81%AD%E3%81%93&amp;message=a+b%2Bc%26d%3De%0D%0A2%E8%A1%8C%E7%9B%AE&#x27;);
+  assert.equal(r.name, &#x27;ねこ&#x27;);
+  assert.equal(r.message, &#x27;a b+c&amp;d=e\r\n2行目&#x27;);
+});
+
+test(&#x27;前後の空白は取る&#x27;, () =&gt; {
+  assert.equal(readContactForm(&#x27;name=++bob++&#x27;).name, &#x27;bob&#x27;);
+});
+
+test(&#x27;無い項目は、空の文字列・空の配列・false&#x27;, () =&gt; {
+  assert.deepEqual(readContactForm(&#x27;&#x27;), { name: &#x27;&#x27;, message: &#x27;&#x27;, tags: [], agree: false });
+});
+
+test(&#x27;agree は、名前があれば（値が何でも）true&#x27;, () =&gt; {
+  assert.equal(readContactForm(&#x27;agree=on&#x27;).agree, true);
+  assert.equal(readContactForm(&#x27;agree=&#x27;).agree, true);
+  assert.equal(readContactForm(&#x27;agreed=on&#x27;).agree, false);
+});
+
+test(&#x27;同じ名前が何回あっても、name と message は最初の1つ&#x27;, () =&gt; {
+  const r = readContactForm(&#x27;name=carol&amp;name=dave&#x27;);
+  assert.equal(r.name, &#x27;carol&#x27;);
+});</pre></div>
+<div class="sample" id="f-exercises-media-type-mjs"><h4>exercises/media-type.mjs</h4><pre class="code js" data-cap="exercises/media-type.mjs">// 練習問題1: Content-Type ヘッダから、種類（; より前）を取り出す関数を作ってください。
+// 要件は README にあります。
+// 確かめ方: node --test media-type.test.mjs
+
+export function mediaTypeOf(header) {
+  // ここを書く
+}
+
+export function isJson(header) {
+  // ここを書く
+}
+
+export function isForm(header) {
+  // ここを書く
+}</pre></div>
+<div class="sample" id="f-exercises-media-type-test-mjs"><h4>exercises/media-type.test.mjs</h4><pre class="code js" data-cap="exercises/media-type.test.mjs">// 練習問題1 用: media-type.mjs のテスト
+// 使い方: node --test media-type.test.mjs
+//   模範解答を試す: MODULE=../solutions/media-type.mjs node --test media-type.test.mjs
+import { test } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import path from &#x27;node:path&#x27;;
+import { pathToFileURL } from &#x27;node:url&#x27;;
+
+const m = await import(pathToFileURL(path.resolve(import.meta.dirname, process.env.MODULE ?? &#x27;./media-type.mjs&#x27;)).href);
+
+test(&#x27;mediaTypeOf: ; より前を返す&#x27;, () =&gt; {
+  assert.equal(m.mediaTypeOf(&#x27;application/json; charset=utf-8&#x27;), &#x27;application/json&#x27;);
+  assert.equal(m.mediaTypeOf(&#x27;text/plain&#x27;), &#x27;text/plain&#x27;);
+});
+
+test(&#x27;mediaTypeOf: 前後の空白を取り、小文字にする&#x27;, () =&gt; {
+  assert.equal(m.mediaTypeOf(&#x27; Application/JSON ;charset=UTF-8&#x27;), &#x27;application/json&#x27;);
+});
+
+test(&#x27;mediaTypeOf: ヘッダが無ければ空の文字列&#x27;, () =&gt; {
+  assert.equal(m.mediaTypeOf(undefined), &#x27;&#x27;);
+  assert.equal(m.mediaTypeOf(&#x27;&#x27;), &#x27;&#x27;);
+});
+
+test(&#x27;isJson: application/json なら true&#x27;, () =&gt; {
+  assert.equal(m.isJson(&#x27;application/json&#x27;), true);
+  assert.equal(m.isJson(&#x27;application/json; charset=utf-8&#x27;), true);
+  assert.equal(m.isJson(&#x27;APPLICATION/JSON&#x27;), true);
+});
+
+test(&#x27;isJson: それ以外は false&#x27;, () =&gt; {
+  assert.equal(m.isJson(&#x27;text/plain&#x27;), false);
+  assert.equal(m.isJson(&#x27;application/jsonx&#x27;), false);
+  assert.equal(m.isJson(undefined), false);
+});
+
+test(&#x27;isForm: application/x-www-form-urlencoded なら true、それ以外は false&#x27;, () =&gt; {
+  assert.equal(m.isForm(&#x27;application/x-www-form-urlencoded&#x27;), true);
+  assert.equal(m.isForm(&#x27;application/x-www-form-urlencoded; charset=UTF-8&#x27;), true);
+  assert.equal(m.isForm(&#x27;multipart/form-data; boundary=abc&#x27;), false);
+  assert.equal(m.isForm(undefined), false);
+});</pre></div>
+<div class="sample" id="f-exercises-merge-mjs"><h4>exercises/merge.mjs</h4><pre class="code js" data-cap="exercises/merge.mjs">// 練習問題6: 受け取った JSON を、安全に混ぜる・選ぶ
+// 仕様は README の練習問題6を見てください。
+// 確かめる: node --test merge.test.mjs
+import { HttpError } from &#x27;../../ch17-minimal-server/solutions/app.mjs&#x27;;
+
+export function safeMerge(target, patch, { maxDepth = 10 } = {}) {
+  // ここを書く（下は samples/proto-demo.mjs と同じ、よくある書き方です）
+  for (const key of Object.keys(patch)) {
+    if (patch[key] &amp;&amp; typeof patch[key] === &#x27;object&#x27; &amp;&amp; !Array.isArray(patch[key])) {
+      target[key] ??= {};
+      safeMerge(target[key], patch[key]);
+    } else {
+      target[key] = patch[key];
+    }
+  }
+  return target;
+}
+
+export function pick(obj, keys) {
+  // ここを書く
+  return { ...obj };
+}</pre></div>
+<div class="sample" id="f-exercises-merge-test-mjs"><h4>exercises/merge.test.mjs</h4><details class="code-fold"><summary>コードを見る（84 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/merge.test.mjs">// 練習問題6のテスト
+// 使い方: node --test merge.test.mjs
+//         MODULE=../solutions/merge.mjs node --test merge.test.mjs   （解答例で確かめる）
+import { test } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import path from &#x27;node:path&#x27;;
+import { pathToFileURL } from &#x27;node:url&#x27;;
+
+const { safeMerge, pick } = await import(pathToFileURL(path.resolve(import.meta.dirname, process.env.MODULE ?? &#x27;./merge.mjs&#x27;)).href);
+
+// どのテストの後でも、Object.prototype が汚れていないこと
+test.afterEach(() =&gt; {
+  const dirty = Object.getOwnPropertyNames(Object.prototype).filter((k) =&gt; ![&#x27;constructor&#x27;, &#x27;__defineGetter__&#x27;, &#x27;__defineSetter__&#x27;, &#x27;hasOwnProperty&#x27;, &#x27;__lookupGetter__&#x27;, &#x27;__lookupSetter__&#x27;, &#x27;isPrototypeOf&#x27;, &#x27;propertyIsEnumerable&#x27;, &#x27;toString&#x27;, &#x27;valueOf&#x27;, &#x27;__proto__&#x27;, &#x27;toLocaleString&#x27;].includes(k));
+  for (const k of dirty) delete Object.prototype[k];
+  assert.deepEqual(dirty, [], &#x27;Object.prototype にキーが増えました（プロトタイプ汚染）&#x27;);
+});
+
+const statusOf = (fn) =&gt; {
+  try {
+    fn();
+    return &#x27;ok&#x27;;
+  } catch (err) {
+    return err.status ?? err.name;
+  }
+};
+
+test(&#x27;RFC 7396 の例: 中まで混ぜる、null で消す、配列は置き換える&#x27;, () =&gt; {
+  const target = { title: &#x27;Goodbye!&#x27;, author: { givenName: &#x27;John&#x27;, familyName: &#x27;Doe&#x27; }, tags: [&#x27;example&#x27;, &#x27;sample&#x27;], content: &#x27;This will be unchanged&#x27; };
+  const patch = { title: &#x27;Hello!&#x27;, phoneNumber: &#x27;+01-123-456-7890&#x27;, author: { familyName: null }, tags: [&#x27;example&#x27;] };
+  assert.deepEqual(safeMerge(target, patch), {
+    title: &#x27;Hello!&#x27;, author: { givenName: &#x27;John&#x27; }, tags: [&#x27;example&#x27;], content: &#x27;This will be unchanged&#x27;, phoneNumber: &#x27;+01-123-456-7890&#x27;,
+  });
+});
+
+test(&#x27;値がオブジェクトでなければ、置き換える&#x27;, () =&gt; {
+  assert.deepEqual(safeMerge({ a: { b: 1 } }, { a: &#x27;x&#x27; }), { a: &#x27;x&#x27; });
+  assert.deepEqual(safeMerge({ a: &#x27;x&#x27; }, { a: { b: 1 } }), { a: { b: 1 } });
+  assert.deepEqual(safeMerge({ a: 1 }, {}), { a: 1 });
+});
+
+test(&#x27;target は書き換えない。結果は patch とも別のもの&#x27;, () =&gt; {
+  const target = { a: { b: 1 }, list: [1] };
+  const patch = { a: { c: 2 }, list: [2, 3] };
+  const r = safeMerge(target, patch);
+  assert.deepEqual(target, { a: { b: 1 }, list: [1] });
+  r.list.push(4);
+  assert.deepEqual(patch.list, [2, 3]);
+});
+
+test(&#x27;&quot;__proto__&quot; を含む JSON でも、Object.prototype も結果のプロトタイプも変わらない&#x27;, () =&gt; {
+  const patch = JSON.parse(&#x27;{&quot;theme&quot;:&quot;dark&quot;,&quot;__proto__&quot;:{&quot;isAdmin&quot;:true}}&#x27;);
+  assert.equal(statusOf(() =&gt; safeMerge({}, patch)), 400);
+  assert.equal({}.isAdmin, undefined);
+});
+
+test(&#x27;&quot;constructor&quot;: {&quot;prototype&quot;: ...} も断る&#x27;, () =&gt; {
+  const patch = JSON.parse(&#x27;{&quot;constructor&quot;:{&quot;prototype&quot;:{&quot;isAdmin&quot;:true}}}&#x27;);
+  assert.equal(statusOf(() =&gt; safeMerge({}, patch)), 400);
+  const deep = JSON.parse(&#x27;{&quot;a&quot;:{&quot;b&quot;:{&quot;__proto__&quot;:{&quot;x&quot;:1}}}}&#x27;);
+  assert.equal(statusOf(() =&gt; safeMerge({ a: { b: {} } }, deep)), 400);
+});
+
+test(&#x27;入れ子が深すぎたら 400（既定は 10 段）&#x27;, () =&gt; {
+  let deep = { v: 1 };
+  for (let i = 0; i &lt; 20; i++) deep = { d: deep };
+  assert.equal(statusOf(() =&gt; safeMerge({}, deep)), 400);
+  assert.equal(statusOf(() =&gt; safeMerge({}, { a: { b: { c: 1 } } }, { maxDepth: 2 })), 400);
+  assert.deepEqual(safeMerge({}, { a: { b: 1 } }, { maxDepth: 2 }), { a: { b: 1 } });
+});
+
+test(&#x27;target のプロトタイプの先のものは、拾わない&#x27;, () =&gt; {
+  const proto = { inherited: { x: 1 } };
+  const target = Object.create(proto);
+  target.own = 1;
+  assert.deepEqual(safeMerge(target, { inherited: { y: 2 } }), { own: 1, inherited: { y: 2 } });
+});
+
+test(&#x27;pick: 決めたキーだけ。自分のキーだけ&#x27;, () =&gt; {
+  const body = JSON.parse(&#x27;{&quot;name&quot;:&quot;alice&quot;,&quot;email&quot;:&quot;a@example.com&quot;,&quot;role&quot;:&quot;admin&quot;,&quot;__proto__&quot;:{&quot;x&quot;:1}}&#x27;);
+  assert.deepEqual(pick(body, [&#x27;name&#x27;, &#x27;email&#x27;]), { name: &#x27;alice&#x27;, email: &#x27;a@example.com&#x27; });
+  assert.deepEqual(pick(Object.create({ name: &#x27;継承&#x27; }), [&#x27;name&#x27;]), {});
+  assert.deepEqual(pick(null, [&#x27;name&#x27;]), {});
+  assert.deepEqual(pick([&#x27;a&#x27;], [&#x27;0&#x27;]), {});
+});</pre></div></details></div>
+<div class="sample" id="f-exercises-predict-body-mjs"><h4>exercises/predict-body.mjs</h4><pre class="code js" data-cap="exercises/predict-body.mjs">// 練習問題4: フォームと JSON の読み方の結果を予想する
+// 実行する前に 15 個の結果を予想して書き出してから: node predict-body.mjs
+const form = (s) =&gt; new URLSearchParams(s);
+
+const items = [
+  () =&gt; form(&#x27;name=a+b&#x27;).get(&#x27;name&#x27;),
+  () =&gt; form(&#x27;name=a%2Bb&#x27;).get(&#x27;name&#x27;),
+  () =&gt; form(&#x27;q=1%3D1&amp;x=&#x27;).get(&#x27;q&#x27;),
+  () =&gt; form(&#x27;q=1=1&#x27;).get(&#x27;q&#x27;),
+  () =&gt; form(&#x27;tags=a&amp;tags=b&#x27;).get(&#x27;tags&#x27;),
+  () =&gt; Object.fromEntries(form(&#x27;tags=a&amp;tags=b&#x27;)),
+  () =&gt; form(&#x27;agree=on&#x27;).get(&#x27;agree&#x27;),
+  () =&gt; form(&#x27;name=&#x27;).get(&#x27;name&#x27;) ?? &#x27;無い&#x27;,
+  () =&gt; JSON.parse(&#x27;{&quot;a&quot;:1,&quot;a&quot;:2}&#x27;),
+  () =&gt; JSON.parse(&#x27;9007199254740993&#x27;),
+  () =&gt; JSON.parse(&#x27; &quot;文字&quot; &#x27;),
+  () =&gt; JSON.parse(&#x27;null&#x27;),
+  () =&gt; JSON.parse(&#x27;{&quot;__proto__&quot;:{&quot;x&quot;:1}}&#x27;).x,
+  () =&gt; Object.keys(JSON.parse(&#x27;{&quot;__proto__&quot;:{&quot;x&quot;:1}}&#x27;)),
+  () =&gt; JSON.parse(&#x27;&#x27;),
+];
+
+items.forEach((f, i) =&gt; {
+  let out;
+  try {
+    out = JSON.stringify(f());
+  } catch (err) {
+    out = `${err.name}: ${err.message}`;
+  }
+  console.log(`${String(i + 1).padStart(2)}: ${out}`);
+});</pre></div>
+<div class="sample" id="f-exercises-upload-mjs"><h4>exercises/upload.mjs</h4><pre class="code js" data-cap="exercises/upload.mjs">// 練習問題7: アップロードされた画像を、安全に保存する
+// 仕様は README の練習問題7を見てください。
+// 確かめる: node --test upload.test.mjs
+import crypto from &#x27;node:crypto&#x27;;
+import fs from &#x27;node:fs/promises&#x27;;
+import path from &#x27;node:path&#x27;;
+import { HttpError } from &#x27;../../ch17-minimal-server/solutions/app.mjs&#x27;;
+
+/** 先頭のバイトから、画像の種類（{ type, ext }）を調べる。知らない種類なら null */
+export function detectImageType(bytes) {
+  // ここを書く
+  return null;
+}
+
+export async function saveImage(file, dir, { maxBytes = 1024 * 1024 } = {}) {
+  // ここを書く（下は、よく見る書き方です。危ないところがいくつもあります）
+  const file2 = path.join(dir, file.name);
+  await fs.writeFile(file2, Buffer.from(await file.arrayBuffer()));
+  return { id: file.name, path: file2, type: file.type, size: file.size, originalName: file.name };
+}</pre></div>
+<div class="sample" id="f-exercises-upload-test-mjs"><h4>exercises/upload.test.mjs</h4><details class="code-fold"><summary>コードを見る（112 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/upload.test.mjs">// 練習問題7のテスト。保存先は OS の一時フォルダ。最後に消す
+// 使い方: node --test upload.test.mjs
+//         MODULE=../solutions/upload.mjs node --test upload.test.mjs   （解答例で確かめる）
+import { test } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import fs from &#x27;node:fs/promises&#x27;;
+import http from &#x27;node:http&#x27;;
+import os from &#x27;node:os&#x27;;
+import path from &#x27;node:path&#x27;;
+import { pathToFileURL } from &#x27;node:url&#x27;;
+import { createApp } from &#x27;../../ch17-minimal-server/solutions/app.mjs&#x27;;
+import { sendJson } from &#x27;../../ch17-minimal-server/solutions/send.mjs&#x27;;
+import { readFormData } from &#x27;../samples/form-data.mjs&#x27;;
+
+const { detectImageType, saveImage } = await import(pathToFileURL(path.resolve(import.meta.dirname, process.env.MODULE ?? &#x27;./upload.mjs&#x27;)).href);
+
+const tmp = await fs.mkdtemp(path.join(os.tmpdir(), &#x27;ch20-upload-&#x27;));
+const dir = path.join(tmp, &#x27;uploads&#x27;);
+await fs.mkdir(dir);
+test.after(() =&gt; fs.rm(tmp, { recursive: true, force: true }));
+
+const PNG = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13]);
+const JPEG = Uint8Array.from([0xff, 0xd8, 0xff, 0xe0, 0, 16]);
+const GIF = new TextEncoder().encode(&#x27;GIF89a......&#x27;);
+const WEBP = Uint8Array.from([...new TextEncoder().encode(&#x27;RIFF&#x27;), 0, 0, 0, 0, ...new TextEncoder().encode(&#x27;WEBPVP8 &#x27;)]);
+const HTML = new TextEncoder().encode(&#x27;&lt;!doctype html&gt;&lt;p&gt;hello&lt;/p&gt;&#x27;);
+const SVG = new TextEncoder().encode(&#x27;&lt;svg xmlns=&quot;http://www.w3.org/2000/svg&quot;&gt;&lt;circle r=&quot;1&quot;/&gt;&lt;/svg&gt;&#x27;);
+
+const statusOf = async (p) =&gt; {
+  try {
+    await p;
+    return &#x27;ok&#x27;;
+  } catch (err) {
+    return err.status ?? `${err.name}: ${err.message}`;
+  }
+};
+
+test(&#x27;detectImageType: 先頭のバイトで調べる&#x27;, () =&gt; {
+  assert.deepEqual(detectImageType(PNG), { type: &#x27;image/png&#x27;, ext: &#x27;.png&#x27; });
+  assert.deepEqual(detectImageType(JPEG), { type: &#x27;image/jpeg&#x27;, ext: &#x27;.jpg&#x27; });
+  assert.deepEqual(detectImageType(GIF), { type: &#x27;image/gif&#x27;, ext: &#x27;.gif&#x27; });
+  assert.deepEqual(detectImageType(WEBP), { type: &#x27;image/webp&#x27;, ext: &#x27;.webp&#x27; });
+  assert.equal(detectImageType(HTML), null);
+  assert.equal(detectImageType(SVG), null); // SVG は中に script を書けるので、画像として受け付けない
+  assert.equal(detectImageType(new Uint8Array([0x89, 0x50])), null); // 短すぎる
+  assert.equal(detectImageType(new Uint8Array(0)), null);
+});
+
+test(&#x27;saveImage: 新しい名前で dir に保存し、中身の種類を返す&#x27;, async () =&gt; {
+  const r = await saveImage(new File([PNG], &#x27;写真.png&#x27;, { type: &#x27;image/png&#x27; }), dir);
+  assert.match(r.id, /^[0-9a-f-]{36}$/);
+  assert.equal(r.path, path.join(dir, `${r.id}.png`));
+  assert.equal(r.type, &#x27;image/png&#x27;);
+  assert.equal(r.size, PNG.length);
+  assert.equal(r.originalName, &#x27;写真.png&#x27;);
+  assert.deepEqual(new Uint8Array(await fs.readFile(r.path)), PNG);
+});
+
+test(&#x27;saveImage: 客の付けた名前は、保存するパスに使わない&#x27;, async () =&gt; {
+  // ../ で、保存先の1つ上（テスト用の一時フォルダの中。最後に消す）を指す名前
+  const r = await saveImage(new File([PNG], &#x27;../evil.png&#x27;, { type: &#x27;image/png&#x27; }), dir);
+  assert.equal(path.dirname(r.path), dir);
+  assert.doesNotMatch(path.basename(r.path), /evil/);
+  await assert.rejects(fs.access(path.join(tmp, &#x27;evil.png&#x27;)), &#x27;保存先の外に書かれました&#x27;);
+});
+
+test(&#x27;saveImage: 種類は中身で決める（客の言う type や拡張子は信じない）&#x27;, async () =&gt; {
+  assert.equal(await statusOf(saveImage(new File([HTML], &#x27;cat.png&#x27;, { type: &#x27;image/png&#x27; }), dir)), 415);
+  assert.equal(await statusOf(saveImage(new File([SVG], &#x27;logo.svg&#x27;, { type: &#x27;image/svg+xml&#x27; }), dir)), 415);
+  const r = await saveImage(new File([JPEG], &#x27;photo.txt&#x27;, { type: &#x27;text/plain&#x27; }), dir);
+  assert.equal(r.type, &#x27;image/jpeg&#x27;);
+  assert.ok(r.path.endsWith(&#x27;.jpg&#x27;));
+});
+
+test(&#x27;saveImage: 空・大きすぎる・ファイルでない&#x27;, async () =&gt; {
+  assert.equal(await statusOf(saveImage(new File([], &#x27;empty.png&#x27;), dir)), 400);
+  const big = new Uint8Array(2000);
+  big.set(PNG);
+  assert.equal(await statusOf(saveImage(new File([big], &#x27;big.png&#x27;), dir, { maxBytes: 1000 })), 413);
+  assert.equal(await statusOf(saveImage(&#x27;ただの文字&#x27;, dir)), 400);
+  assert.equal(await statusOf(saveImage(null, dir)), 400);
+});
+
+test(&#x27;saveImage: 表示用の名前から制御文字を除き、100 文字までにする&#x27;, async () =&gt; {
+  const r = await saveImage(new File([GIF], `a\u0000b\nc${&#x27;あ&#x27;.repeat(200)}.gif`), dir);
+  assert.equal(r.originalName.length, 100);
+  assert.ok(r.originalName.startsWith(&#x27;abc&#x27;));
+});
+
+test(&#x27;サーバで: formData() の File をそのまま渡せる&#x27;, async () =&gt; {
+  const quiet = { info() {}, error() {} };
+  const server = http.createServer(createApp(async (req, res) =&gt; {
+    const fd = await readFormData(req, { limit: 100_000 });
+    const saved = await saveImage(fd.get(&#x27;image&#x27;), dir);
+    sendJson(res, 201, { type: saved.type, name: saved.originalName });
+  }, { logger: quiet }));
+  await new Promise((r) =&gt; server.listen(0, &#x27;127.0.0.1&#x27;, r));
+  try {
+    const url = `http://127.0.0.1:${server.address().port}/`;
+    const fd = new FormData();
+    fd.append(&#x27;image&#x27;, new Blob([WEBP], { type: &#x27;image/webp&#x27; }), &#x27;ねこ.webp&#x27;);
+    const r = await fetch(url, { method: &#x27;POST&#x27;, body: fd, signal: AbortSignal.timeout(3000) });
+    assert.equal(r.status, 201);
+    assert.deepEqual(await r.json(), { type: &#x27;image/webp&#x27;, name: &#x27;ねこ.webp&#x27; });
+    const bad = new FormData();
+    bad.append(&#x27;image&#x27;, &#x27;ファイルではない&#x27;);
+    assert.equal((await fetch(url, { method: &#x27;POST&#x27;, body: bad, signal: AbortSignal.timeout(3000) })).status, 400);
+  } finally {
+    server.closeAllConnections();
+    server.close();
+  }
+});</pre></div></details></div>
+<div class="sample" id="f-exercises-validate-message-mjs"><h4>exercises/validate-message.mjs</h4><pre class="code js" data-cap="exercises/validate-message.mjs">// 練習問題3: JSON.parse した値を確かめて、使うキーだけを取り出す関数を作ってください。
+// 要件は README にあります。
+// 確かめ方: node --test validate-message.test.mjs
+
+export function validateMessage(data) {
+  // ここを書く
+}</pre></div>
+<div class="sample" id="f-exercises-validate-message-test-mjs"><h4>exercises/validate-message.test.mjs</h4><pre class="code js" data-cap="exercises/validate-message.test.mjs">// 練習問題3 用: validate-message.mjs のテスト
+// 使い方: node --test validate-message.test.mjs
+//   模範解答を試す: MODULE=../solutions/validate-message.mjs node --test validate-message.test.mjs
+import { test } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import path from &#x27;node:path&#x27;;
+import { pathToFileURL } from &#x27;node:url&#x27;;
+
+const { validateMessage } = await import(pathToFileURL(path.resolve(import.meta.dirname, process.env.MODULE ?? &#x27;./validate-message.mjs&#x27;)).href);
+
+const NAME_ERR = &#x27;name は 1〜20 文字で書いてください&#x27;;
+const TEXT_ERR = &#x27;text は 1〜200 文字で書いてください&#x27;;
+
+test(&#x27;正しければ ok: true と、前後の空白を取った name・text&#x27;, () =&gt; {
+  assert.deepEqual(validateMessage({ name: &#x27; alice &#x27;, text: &#x27;こんにちは&#x27; }), { ok: true, value: { name: &#x27;alice&#x27;, text: &#x27;こんにちは&#x27; } });
+});
+
+test(&#x27;決めたキー（name・text）だけを取り出す&#x27;, () =&gt; {
+  const r = validateMessage(JSON.parse(&#x27;{&quot;name&quot;:&quot;bob&quot;,&quot;text&quot;:&quot;hi&quot;,&quot;id&quot;:999,&quot;isAdmin&quot;:true}&#x27;));
+  assert.deepEqual(r, { ok: true, value: { name: &#x27;bob&#x27;, text: &#x27;hi&#x27; } });
+});
+
+test(&#x27;オブジェクトでなければ、その文だけを返す&#x27;, () =&gt; {
+  for (const bad of [null, [], &#x27;alice&#x27;, 123, true]) {
+    assert.deepEqual(validateMessage(bad), { ok: false, errors: [&#x27;オブジェクトで送ってください&#x27;] }, JSON.stringify(bad));
+  }
+});
+
+test(&#x27;name と text の間違いは、両方まとめて返す&#x27;, () =&gt; {
+  assert.deepEqual(validateMessage({}), { ok: false, errors: [NAME_ERR, TEXT_ERR] });
+  assert.deepEqual(validateMessage({ name: &#x27;   &#x27;, text: &#x27;&#x27; }), { ok: false, errors: [NAME_ERR, TEXT_ERR] });
+});
+
+test(&#x27;文字列でないものは、無いのと同じ&#x27;, () =&gt; {
+  assert.deepEqual(validateMessage({ name: 123, text: [&#x27;a&#x27;] }), { ok: false, errors: [NAME_ERR, TEXT_ERR] });
+});
+
+test(&#x27;長さの上限（name 20 文字、text 200 文字）&#x27;, () =&gt; {
+  assert.equal(validateMessage({ name: &#x27;a&#x27;.repeat(20), text: &#x27;b&#x27;.repeat(200) }).ok, true);
+  assert.deepEqual(validateMessage({ name: &#x27;a&#x27;.repeat(21), text: &#x27;ok&#x27; }), { ok: false, errors: [NAME_ERR] });
+  assert.deepEqual(validateMessage({ name: &#x27;ok&#x27;, text: &#x27;b&#x27;.repeat(201) }), { ok: false, errors: [TEXT_ERR] });
+});</pre></div>
+</article>
+</section>
+  </main>
+</div>
+
+<script src="../../../html-assets/course.js"></script>
+<script src="ch20.js"></script>
+</body>
+</html>

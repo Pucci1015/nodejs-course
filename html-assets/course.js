@@ -20,8 +20,20 @@ const SHORT_LABEL = { exercises: '練習問題', samples: 'サンプル', glossa
 
 /* ------------------------------------------------------------ コードの色付けとコピー */
 // <pre class="code js"> は JavaScript、<pre class="code sh"> はターミナル（$ の行がコマンド）、
-// <pre class="code sh-file"> はシェルスクリプトのファイル。data-cap で上の見出しを決める。
-const JS_RE = /(\/\/[^\n]*)|('(?:\\.|[^'\\\n])*'|`(?:\\.|[^`\\])*`|"(?:\\.|[^"\\\n])*")|\b(import|export|from|const|let|if|else|for|of|while|await|async|try|catch|finally|function|return|new|throw|true|false|null|undefined)\b|\b(\d+)\b/g;
+// <pre class="code sh-file"> はシェルスクリプトのファイル（YAML・Dockerfile なども）、<pre class="code sql"> は SQL。data-cap で上の見出しを決める。
+// TypeScript（.ts・.tsx）も同じ色付けにする（型の名前は色を付けない）
+const JS_RE = /(\/\/[^\n]*|\/\*[\s\S]*?\*\/)|('(?:\\.|[^'\\\n])*'|`(?:\\.|[^`\\])*`|"(?:\\.|[^"\\\n])*")|\b(import|export|from|const|let|if|else|for|of|while|await|async|try|catch|finally|function|return|new|throw|true|false|null|undefined|class|extends|implements|interface|type|as|satisfies|typeof|keyof|switch|case|default|break|continue|this|void|in|instanceof|readonly)\b|\b(\d+)\b/g;
+const SQL_RE = /(--[^\n]*)|('(?:''|[^'])*')|\b(SELECT|FROM|WHERE|INSERT|INTO|VALUES|UPDATE|SET|DELETE|CREATE|TABLE|INDEX|UNIQUE|PRIMARY|KEY|FOREIGN|REFERENCES|NOT|NULL|DEFAULT|CHECK|AND|OR|ON|JOIN|LEFT|INNER|GROUP|BY|ORDER|HAVING|LIMIT|OFFSET|AS|BEGIN|COMMIT|ROLLBACK|RETURNING|CONFLICT|DO|NOTHING|ALTER|ADD|DROP|IF|EXISTS|IN|IS|COUNT|DISTINCT|ASC|DESC|CONSTRAINT|EXCLUDE|USING|FOR|LOCKED|SKIP|WITH|CASE|WHEN|THEN|ELSE|END|EXPLAIN|INTEGER|TEXT|BIGINT|SERIAL|BOOLEAN|TIMESTAMPTZ|DATE|COLUMN|CASCADE|EXTENSION|GRANT)\b|\b(\d+)\b/gi;
+function hlSql(src) {
+  let out = '', last = 0;
+  src.replace(SQL_RE, (m, c, s, k, n, i) => {
+    out += esc(src.slice(last, i));
+    out += `<span class="tk-${c ? 'c' : s ? 's' : k ? 'k' : 'n'}">${esc(m)}</span>`;
+    last = i + m.length;
+    return m;
+  });
+  return out + esc(src.slice(last));
+}
 function hlJs(src) {
   let out = '', last = 0;
   src.replace(JS_RE, (m, c, s, k, n, i) => {
@@ -57,6 +69,7 @@ function setupCode() {
   for (const pre of $$('pre.code')) {
     const src = pre.textContent.replace(/\n$/, '');
     if (pre.classList.contains('js')) pre.innerHTML = hlJs(src);
+    else if (pre.classList.contains('sql')) pre.innerHTML = hlSql(src);
     else pre.innerHTML = hlSh(src, pre.classList.contains('sh-file'));
     const hasCmd = /^\$ /m.test(src);
     const box = document.createElement('div');

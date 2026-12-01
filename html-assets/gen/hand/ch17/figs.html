@@ -1,0 +1,110 @@
+<!--@ after block: "順番に頼るコードは書かないでください" -->
+<div class="fig stepper" id="life-fig">
+  <div class="fig-title"><span>1つの接続で、2つのリクエストが来たとき</span><span class="steps"></span></div>
+  <div class="lanes">
+    <div class="lane client"><div class="lane-h">客（curl）</div>
+      <span class="ev c" data-s="1">接続する</span>
+      <span class="ev c" data-s="2">GET /a を送る</span>
+      <span class="ev c" data-s="4">ok を受け取る</span>
+      <span class="ev c" data-s="5">同じ接続で GET /b を送る</span>
+      <span class="ev c" data-s="6">ok を受け取り、接続を閉じる</span>
+    </div>
+    <div class="lane server"><div class="lane-h">server のイベント</div>
+      <span class="ev s" data-s="1"><code>'connection'</code>（接続1）</span>
+      <span class="ev s" data-s="2"><code>'request'</code> → ハンドラが呼ばれる</span>
+      <span class="ev s" data-s="5"><code>'request'</code> → ハンドラがもう一度</span>
+      <span class="ev p" data-s="6">接続1が閉じた</span>
+    </div>
+    <div class="lane"><div class="lane-h">req・res のイベント</div>
+      <span class="ev" data-s="3">/a: <code>res</code> の <code>'finish'</code></span>
+      <span class="ev" data-s="3">/a: <code>req</code> の <code>'end'</code></span>
+      <span class="ev" data-s="4">/a: <code>res</code> の <code>'close'</code></span>
+      <span class="ev" data-s="5">/b: finish・end・close</span>
+    </div>
+  </div>
+  <div class="caption"></div>
+  <ol class="caps" hidden>
+    <li><code>curl -s http://127.0.0.1:9171/a http://127.0.0.1:9171/b</code> のとき、本文の lifecycle-demo.mjs が表示したイベントを、順に並べました。番号のボタンで進めます。</li>
+    <li>① 客が TCP で接続すると、<code>server</code> に <code>'connection'</code> が来ます。まだリクエストは届いていません。</li>
+    <li>② リクエストの<strong>ヘッダを読み終えた</strong>所で <code>'request'</code> が来て、ハンドラが呼ばれます。ボディは、まだ読んでいません。</li>
+    <li>③ ハンドラが <code>res.end('ok\n')</code> を呼ぶと、レスポンスを OS に渡し終えて <code>'finish'</code>。GET のボディは 0 バイトなので、すぐに <code>req</code> の <code>'end'</code> も来ます（この2つの順番は、場合によって入れ替わります）。</li>
+    <li>④ レスポンスが閉じて <code>'close'</code>。最後まで返せたときも、客が先に切ったときも、1回だけ来ます。<strong>接続は閉じません</strong>（keep-alive）。</li>
+    <li>⑤ 同じ接続で、2つ目のリクエストが来ました。<code>'connection'</code> は来ず、<code>'request'</code> だけが来ます。「接続」と「リクエスト」は1対1ではありません。</li>
+    <li>⑥ curl が接続を閉じて、終わりです。</li>
+  </ol>
+</div>
+
+<!--@ after block: "`Content-Length` を自分で書くときは、必ず" -->
+<div class="fig" id="res-lab">
+  <div class="fig-title">試す: レスポンスを組み立てる（模型）</div>
+  <p class="fig-note">ハンドラの中で <code>res</code> の道具を呼ぶ順番を、ボタンで決めます。右（狭い画面では下）に、客に送られるバイト列が出ます（<span class="crlf">␍␊</span> は改行の <code>\r\n</code>）。<code>node:http</code> の送り方を書き写した模型ですが、本物の Node.js（22）と、7つの道具を4回まで並べた 2800 通りで、バイト列と各手順の結果が同じになることを確かめました（<code>Date</code> のヘッダは省いています）。</p>
+  <div class="row">
+    <button class="btn" type="button" id="res-reset">最初から</button>
+    <span class="fig-note">例:</span>
+    <button class="chip" type="button" data-seq="15">setHeader → end</button>
+    <button class="chip" type="button" data-seq="145">write の後に end</button>
+    <button class="chip" type="button" data-seq="41">write の後に setHeader</button>
+    <button class="chip" type="button" data-seq="55">end を2回</button>
+    <button class="chip" type="button" data-seq="36">writeHead → end()</button>
+  </div>
+  <div class="lab-grid">
+    <div>
+      <div class="lab-h">押すと、その1行をハンドラに足す</div>
+      <div class="chips-col" id="res-btns"></div>
+      <div class="lab-h">ハンドラで呼んだ順</div>
+      <ol class="lab-log" id="res-log"></ol>
+    </div>
+    <div>
+      <div class="lab-h">客に送られたバイト列</div>
+      <pre class="wire" id="res-wire" data-empty="（まだ何も送っていない）" aria-live="polite"></pre>
+      <p class="fig-note" id="res-state"></p>
+    </div>
+  </div>
+</div>
+
+<!--@ after block: "は6文字ですが" -->
+<div class="fig" id="bytes-lab">
+  <div class="fig-title">試す: 文字の数とバイトの数</div>
+  <p class="fig-note">本文にする文字列を打つと、<code>body.length</code> と <code>Buffer.byteLength(body)</code> を並べます（<code>\n</code> と打つと改行1文字として数えます）。<code>Content-Length</code> に入れるのは、下の数です。</p>
+  <div class="row">
+    <input class="input" id="bytes-in" value="こんにちは\n" aria-label="本文にする文字列" autocomplete="off" spellcheck="false">
+    <button class="chip" type="button" data-t="あいう\n">あいう\n</button>
+    <button class="chip" type="button" data-t="hello\n">hello\n</button>
+    <button class="chip" type="button" data-t="🍣">🍣</button>
+    <button class="chip" type="button" data-t='{"message":"こんにちは"}'>JSON</button>
+  </div>
+  <div class="kv" id="bytes-out" aria-live="polite"></div>
+</div>
+
+<!--@ after block: "この2つ目は見落としやすいので" -->
+<div class="fig stepper" id="stop-fig">
+  <div class="fig-title"><span>keep-alive の接続があるときの止まり方</span><span class="steps"></span></div>
+  <div class="lanes">
+    <div class="lane client"><div class="lane-h">客 A</div>
+      <span class="ev c">GET /slow（処理中）</span>
+      <span class="ev good" data-s="2">/slow の返事が届く</span>
+      <span class="ev p" data-only="2">接続は開いたまま（keep-alive）</span>
+      <span class="ev" data-s="3">接続が閉じた</span>
+    </div>
+    <div class="lane client"><div class="lane-h">客 B</div>
+      <span class="ev c">返事を受け取り済み。接続だけ開いている</span>
+      <span class="ev" data-s="1">接続が閉じた（何もしていないので）</span>
+    </div>
+    <div class="lane client"><div class="lane-h">新しい客 C</div>
+      <span class="ev bad" data-s="1">接続できない（Failed to connect）</span>
+    </div>
+    <div class="lane server"><div class="lane-h">サーバ</div>
+      <span class="ev s" data-s="1">SIGTERM → <code>server.close()</code></span>
+      <span class="ev s" data-s="2">/slow を返す（<code>Connection: close</code> を付ける）</span>
+      <span class="ev good" data-s="4">接続が全部閉じた → close のコールバック → 終わる</span>
+    </div>
+  </div>
+  <div class="caption"></div>
+  <ol class="caps" hidden>
+    <li>止める直前に、客 A の <code>/slow</code> が処理中で、客 B は返事を受け取った後も接続を開いたまま（keep-alive）です。番号のボタンで進めます。</li>
+    <li>① シグナルを受け取って <code>server.close()</code>。新しい接続は受け付けないので、C は繋がりません。Node 19 からは、<strong>何もしていない</strong> B の接続も、このとき閉じてくれます。</li>
+    <li>② A の <code>/slow</code> を返し終えます。<code>close()</code> を呼んだ時点で処理中だった接続は、keep-alive の待ち時間が過ぎるまで開いたままになり、終わるのが遅れます。そこで、止めている間の返事には <code>Connection: close</code> を付けます。</li>
+    <li>③ <code>Connection: close</code> を見た A は、返事の後で接続を閉じます。</li>
+    <li>④ 接続が全部閉じたので、<code>server.close</code> のコールバックが呼ばれ、プロセスが終わります。上限の時間を過ぎても残っていれば、残りを切って終わります（7.2節）。</li>
+  </ol>
+</div>

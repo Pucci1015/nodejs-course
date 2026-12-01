@@ -1,0 +1,69 @@
+# gen: HTML 版を作るスクリプト
+
+章の Markdown（`README.md`）・`samples/`・`exercises/`・`solutions/` から、章の `html/`（`index.html`・`chNN.js`・`chNN.css`・`README.md`）を作るスクリプトと、手で書いた図・実験室・用語集の置き場所です。HTML 版の決まり（タブ、用語集、図、確かめ方）は、教材のルートの `CLAUDE.md`（2節「HTML 版」）と `html-assets/README.md` にあります。
+
+Python 3（標準の部品だけ）と、確かめるときだけ Node.js と Playwright（Chromium）を使います。
+
+## 作り直す
+
+このフォルダで打ちます。
+
+```sh
+$ python3 build.py ch17            # 第17章だけ（hand/ch17 の conf.json の src が章のフォルダ）
+$ python3 build.py ch17 ch18 bbs   # いくつか
+$ python3 build.py --part 4        # 第4部の章と成果物を全部
+$ python3 build.py --all           # hand/ にあるものを全部
+```
+
+Markdown・コード・`hand/` のどれかを直したら、その章を作り直します。HTML を手で直さないでください（次に作り直したときに消えます）。
+
+## 新しい章を足す
+
+1. `hand/<key>/` を作る（`key` は `ch23` のような章の番号。成果物は `taskapi5` のような短い名前）。
+2. 次のファイルを書く。
+
+| ファイル | 中身 |
+| --- | --- |
+| `conf.json` | `{"key": "ch23", "src": "part05-express/ch23-express-intro", "name": "第23章"}`。ブラウザの中で JavaScript を動かす部品（`.runner`・`.repl-lab`）を使うなら `"scripts": ["js-lab.js"]`。解答のコードをページに入れるなら `"embed"`（下） |
+| `glossary.txt` | 用語集。1行に1語で `id \| 用語 \| 英語 \| 探す文字;探す文字 \| 節 \| 短い説明 \| 補足`。節は `s2-1`（2.1節）か `s3`（3節）か `#exercises=練習問題`。その章の主題の用語は id の前に `!`（本文に点線を付けない） |
+| `figs.html` | 本文・練習問題に差し込む図と実験室。`<!--@ after block: "本文の文字" -->`・`<!--@ before heading: s8 -->`・`<!--@ after in=exercises block: "…" -->` の後に HTML を書く。条件は、Markdown のブロックの元の文字に含まれる文字か、見出しの id |
+| `lab.tpl.js`（または `lab.js`） | 図と実験室の動き。`$`・`$$`・`esc` が使える。`/*@名前@*/` の所に `embed` のファイルが入る |
+| `items.md` | `html/README.md` の「足したもの」の箇条書き |
+| `<key>.css` | その章の図だけの見た目（要るときだけ）。共通の部品（`.wire`・`.lab-log`・`.lanes`・`.ev`・`.lab-grid`・`.kv` など）は `../course.css` にある |
+
+3. `python3 build.py <key>` で作り、下の「確かめる」をすべて通す。
+
+`conf.json` のほかの項目:
+
+| 項目 | 意味 |
+| --- | --- |
+| `embed` | `{"SOL": {"file": ["@/solutions/a.mjs", "@/../ch17-minimal-server/solutions/app.mjs"], "strip_export": true, "strip_import": true}}`。`@/` は章のフォルダから、それ以外は `hand/<key>/` から数える。解答のコードをそのままページに入れて動かすときに使う（書き写さないので、Node.js と同じ結果になる） |
+| `labels`・`project_pre`・`what`・`work` | 成果物のページのタブの名前、完成例のタブの最初の文、`html/README.md` の「何を作るか」「どこで作るか」 |
+| `show_dirs` | ふだんは見せないフォルダ（`node_modules` など）を、サンプルのタブに出す |
+| `readme_hand` | `true` なら `hand/<key>/README.md` をそのまま `html/README.md` にする（第3部） |
+
+## gen.py がすること
+
+- 本文: 節の見出しに id（`s2`・`s2-1`）を付け、目次を作る。`$` で始まるコマンドと出力のブロックは「ターミナル」の再生（▶ 動かす）にし、中身を `chNN.js` の `AUTO_SIMS` に入れる。`式 // → 結果` の並びは「予想してから押す」の表にする
+- 練習問題: 問題ごとに区切り、`solutions/README.md` の同じ番号の解答と、表に書かれた解答のファイルを `<details>` で問題の下に入れる
+- サンプル: `samples/`・`exercises/` のファイルを全部（成果物は `solutions/`）。`node_modules`・`dist` などは出さない。画像は `<img>`
+- コードの色付けは、拡張子と Markdown のコードブロックの言語で決める（`.mjs`・`.ts`・`.tsx` は JavaScript の色、`.sql` は SQL、ほかはシェルの形）
+
+## 確かめる（check/）
+
+```sh
+$ node check/pages.js ../../part04-raw-http-server/*/html/index.html   # 390px と 1280px で全部のタブ。エラー・はみ出し・切れたページ内リンク
+$ node check/click.js <index.html> 出力の頭 "#res-lab" 390 '[data-seq="41"]'   # ボタンを押してから、図だけを撮る
+```
+
+実験室の結果は、本物の Node.js の結果と同じでなければなりません（`CLAUDE.md`）。解答のコードを `embed` で入れたものは同じコードなので、そのまま使えます。Node.js の動きを書き写した模型（第17章の `res-model.js` など）は、たくさんの入力で Node.js の本当の結果と比べ、比べた数を `items.md` と図の説明に書きます。比べられないものは「模型」と書きます。
+
+## そのほかのファイル
+
+| ファイル | 中身 |
+| --- | --- |
+| `md.py` | 小さな Markdown の読み手（表・リスト・引用・コードブロック） |
+| `readme_tpl.md`・`readme_project_tpl.md` | 章と成果物の `html/README.md` のひな形 |
+| `terms.py` | 用語の下調べ。`python3 terms.py <章のフォルダ> --all` で、節の一覧と、用語らしい語（カタカナ・略語）が最初に出る所を出す（これまでの章の用語集にある語は出さない）。説明なしで出てくる語を探して、Markdown を直すのに使う |
+| `hand/` | 章ごとの手で書いたもの（上の表） |
+| `check/` | Playwright で確かめるスクリプト |

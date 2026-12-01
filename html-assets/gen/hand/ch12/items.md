@@ -1,0 +1,2 @@
+- コードを書き換えて動かす（3.3節 `delay.mjs`、4.1節 `delay-await.mjs`、6.1節 `timing.mjs`、7.1節 `foreach-pitfall.mjs`、8.1節 AbortSignal）: 本文のコードがそのまま入っていて、**▶ 動かす** でブラウザの中で本当に動かします。書き換えて試せます。出力の左の数字は、動かし始めてからの時間です。unhandled rejection は、ブラウザでは止まらないので、「Node.js ならここで終了します」と表示します
+- 実験室: Promise の状態（3.1節）、直列と `Promise.all`・`allSettled`・`race`・`any` の時間の比べ（6.2節。失敗させる処理を選べます）

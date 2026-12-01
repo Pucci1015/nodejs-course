@@ -1,0 +1,2374 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<!-- この HTML は ch17-minimal-server の README.md・exercises・solutions・samples から作ったものです。
+     中身を直すときは、まず Markdown とコードを直し、HTML にも同じ変更を入れてください（html/README.md）。
+     共通の見た目と動きは ../../../html-assets/、この章だけのものは ch17.css・ch17.js にあります。 -->
+<title>第17章 `node:http` で最小のサーバ</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+JP:wght@400;500;700&family=JetBrains+Mono:wght@400;600&display=swap">
+
+<link rel="stylesheet" href="../../../html-assets/course.css">
+<link rel="stylesheet" href="ch17.css">
+</head>
+<body>
+<header class="top">
+  <div class="top-inner">
+    <div class="crumb">第4部 フレームワークなしで Web サーバを作る ／ ch17-minimal-server</div>
+    <div class="title-row">
+      <h1>第17章 `node:http` で最小のサーバ</h1>
+      <div class="progress" title="「やった」「できた」に付けた印の数（このブラウザにだけ保存されます）">
+        <span class="bar"><i id="prog-bar"></i></span><span id="prog-text">0 / 0</span>
+      </div>
+    </div>
+    <nav class="tabs" aria-label="ページの切り替え">
+      <a href="#text" data-tab="text">本文</a>
+      <a href="#exercises" data-tab="exercises">練習問題と解答</a>
+      <a href="#samples" data-tab="samples">サンプルのコード</a>
+    </nav>
+  </div>
+</header>
+
+<div class="wrap">
+  <div class="toc-col">
+    <button class="btn toc-toggle" id="toc-toggle" aria-expanded="false" aria-controls="toc">目次を開く</button>
+    <nav class="toc" id="toc" aria-label="目次"><ol id="toc-list"></ol></nav>
+  </div>
+  <main>
+<section class="view" id="view-text" data-view="text">
+<article>
+<h2 id="intro" data-toc="はじめに">はじめに</h2>
+<p class="lead">第2部では、<code>node:http</code> で小さなサーバを何度か動かしました。ただ、そのときは HTTP のバイト列を見るのが目的で、サーバのコードは「おまけ」でした。
+第4部では、フレームワーク（Express など）を使わずに、<code>node:http</code> だけで Web アプリを作ります。フレームワークが中でしていることを自分で一度書いておくと、第5部で Express を使うときに「この1行は何をしてくれているのか」が分かり、困ったときに自分で調べられるようになります。</p>
+<p>この章はその土台です。サーバを起動して止めるまでの間に何が起きるかを、イベントの順番、レスポンスの返し方、例外、止め方、時間の制限の順に、実際に動かして確かめます。</p>
+<div class="tbl"><table><tr><th>項目</th><th>内容</th></tr><tr><td>所要時間の目安</td><td>4〜5時間</td></tr><tr><td>前提</td><td>第2部 第6章（HTTP のバイト列、Content-Length、chunked、keep-alive）、第3部 第12章（async/await）、第15章（EventEmitter、Stream）、第16章8節（シグナル）</td></tr><tr><td>この章のゴール</td><td><code>createServer</code> と <code>listen</code> でサーバを起動し、ポートと待ち受けるアドレスを説明できる / 1つのリクエストで起きるイベントの順番（<code>request</code>・<code>data</code>・<code>end</code>・<code>finish</code>・<code>close</code>）を説明できる / <code>setHeader</code>・<code>writeHead</code>・<code>write</code>・<code>end</code> の決まりを守ってレスポンスを返せる / ハンドラの例外でサーバが止まる理由と、止めない書き方を説明できる / SIGTERM で安全に止まるサーバを書ける / 遅い客に対する時間の制限を説明できる</td></tr></table></div>
+<div class="tbl"><table><tr><th>フォルダ</th><th>中身</th></tr><tr><td><a href="#samples">samples/</a></td><td>本文で書くサーバの完成形（<code>hello-server.mjs</code>・<code>events.mjs</code>・<code>respond.mjs</code>・<code>safe-server.mjs</code>・<code>stop-server.mjs</code>）と、イベントの順番、レスポンスの返し方、例外、安全に止める、時間の制限を確かめるサーバ</td></tr><tr><td><a href="#exercises">exercises/</a></td><td>練習問題</td></tr><tr><td><a href="#exercises">solutions/</a></td><td>模範解答</td></tr></table></div>
+<div class="note">
+<span class="note-title">このページの使い方</span>
+<ul>
+<li>このページは、章の <code>README.md</code>・練習問題・模範解答・サンプルを1つにまとめ、<strong>動く図</strong>、<strong>試せる部品</strong>、<strong>実行結果の再生</strong>を足したものです。黒い枠の「ターミナル」は、<b>▶ 動かす</b>を押すと、コマンドを打って結果が出る様子を再生します。本物ではないので、<strong>実際の Mac のターミナルでも必ず打ってください</strong>。</li>
+<li>「手を動かす」と練習問題には印（<b>やった</b> / <b>できた</b>）を付けられます。印はこのブラウザにだけ保存されます。</li>
+<li>「式と結果」の表は、<b>予想してから押す</b>で結果が出ます。先に自分で予想するか、REPL に打ってから押してください。</li>
+<li>点線が付いた語に触れると、短い説明が出ます。上のタブの「用語集」で一覧を見られます。</li>
+<li>広い画面では、タブの右の<b>本文と並べて見る</b>で、左に本文、右に練習問題を並べられます。</li>
+</ul>
+</div>
+<div class="note tip"><span class="note-title">読み方</span><ul><li>第4部の実習は <code>~/dev/part04/</code> で行います（教材のフォルダは見本として残しておくため）。第4部の章は、前の章の模範解答を <code>import</code> して使うので、<strong>部のフォルダを丸ごと</strong>コピーします。この章の最初に1回だけ行います。
+<pre class="code sh">$ mkdir -p ~/dev
+$ cp -R （ここに Finder から part04-raw-http-server フォルダをドラッグ） ~/dev/part04
+$ cd ~/dev/part04/ch17-minimal-server</pre>
+<p><code>cp -R コピー元 コピー先</code> は、フォルダを中身ごとコピーします。<strong>2回目は打たないでください</strong>（既にあると、<code>~/dev/part04</code> の<strong>中に</strong>もう1つコピーされてしまいます）。</p></li><li>この章のコマンドは、すべて <code>~/dev/part04/ch17-minimal-server/</code> で実行します。</li><li>「<strong>手を動かす</strong>」の所は、新しいファイルに書いて動かしてください。ファイルの完成形は <code>samples/</code> にあります。「中身は読まなくてよい」と書いたサンプルは、動かして結果を見るだけで十分です。</li><li>サーバを動かしている間、そのターミナルは使えません。<code>curl</code> は<strong>別のターミナル</strong>（ターミナルのメニューの「シェル」→「新規タブ」、または <code>⌘T</code>）で打ちます。新しいタブでも、最初に <code>cd ~/dev/part04/ch17-minimal-server</code> してください。サーバは、動かしているターミナルで <code>Ctrl+C</code> を押すと止まります。</li><li><code>curl -i URL</code> は、URL を開いて、ステータス行とヘッダ（<code>-i</code>）も表示するコマンドです（第2部）。<code>curl -s</code> の <code>-s</code> は、進み具合の表示を消すオプションです。</li><li>外部のパッケージは使わないので、<code>npm install</code> は不要です。この章の出力は Node.js 26 で確かめたものです（<code>node -v</code> で確かめられます）。</li></ul></div>
+<h3 id="later">この章で学ぶことを、後でどこで使うか</h3>
+<div class="tbl"><table><tr><th>この章で学ぶこと</th><th>後で使う場面</th></tr><tr><td><code>createServer</code>・<code>listen</code>・<code>req</code>・<code>res</code>（2〜4節）</td><td>第4部のすべての章。第5部の Express も、中ではこれを使っている</td></tr><tr><td><code>Content-Type</code>・<code>Content-Length</code>（バイト数）を正しく付ける（4節）</td><td>第19章（静的ファイル）、第20章（JSON の API）</td></tr><tr><td>ハンドラを包んで 500 を返す（5節）</td><td>第5部の Express のエラーハンドリングのミドルウェア</td></tr><tr><td>返し方の部品 <code>sendText</code>・<code>sendJson</code>（6節）</td><td>第18章以降のすべてのサーバ（練習問題6の模範解答を <code>import</code> して使う）</td></tr><tr><td>安全に止める（7節）</td><td>第4部の成果物、第12部の本番へのデプロイ（コンテナは SIGTERM で止める）</td></tr></table></div>
+<h2 id="s1" data-toc="1. フレームワークは何をしてくれているのか">1. フレームワークは何をしてくれているのか</h2>
+<h3 id="s1-1">1.1 Flask がしてくれていたこと</h3>
+<p>Flask を使ったことがあれば、こういうコードを書いたはずです。</p>
+<pre class="code sh-file" data-cap="python">from flask import Flask
+app = Flask(__name__)
+
+@app.route(&#x27;/hello&#x27;)
+def hello():
+    return &#x27;こんにちは&#x27;
+
+app.run(port=5010)</pre>
+<p>Flask は、Python で Web アプリを作るための「フレームワーク」（土台になるライブラリ）です。この数行の裏で、Flask は少なくとも次のことをしています。</p>
+<ol><li><code>app.run()</code> が、<strong>開発用の小さな Web サーバ</strong>を起動する。このサーバが TCP の接続を受け付け、届いたバイト列を HTTP のリクエストとして読み解く（Flask が中で使っている Werkzeug というライブラリの仕事）</li><li>URL の <code>/hello</code> を見て、<code>@app.route(&#x27;/hello&#x27;)</code> を付けた関数を選んで呼ぶ（<strong>ルーティング</strong>。第18章）</li><li>関数が返した文字列を、ステータス 200・<code>Content-Type: text/html; charset=utf-8</code>・<code>Content-Length</code> 付きのレスポンスにして、バイト列で送り返す</li><li>関数の中で例外が起きたら、サーバは止めずに 500 のページを返す</li><li>フォームや JSON のボディを読んで <code>request.form</code>・<code>request.json</code> に入れる（第20章）、テンプレートで HTML を作る（第21章）、Cookie とセッションを扱う（第22章）</li></ol>
+<p>Flask の書き方しか知らないと、2〜5 は「最初からそうなっているもの」に見えます。Node.js の <code>node:http</code> が用意してくれるのは、ほぼ 1 だけです。<strong>2〜5 は自分で書きます。</strong> 第4部の6つの章は、この 2〜5 を1つずつ自分で作る章です。</p>
+<div class="note"><p>Flask のアプリと Web サーバの間には、WSGI という Python の決まりがあります。Flask のアプリは「リクエストの情報を受け取って、レスポンスを返す関数」として WSGI の決まりに合わせて作られていて、その関数を呼ぶのは <code>app.run()</code> のサーバでも、本番用の gunicorn などでもかまいません。WSGI を詳しく知らなくても、この教材は読めます。「アプリとサーバは別の部品で、間に決まりがある」とだけ覚えておいてください（第3部 第13章でも触れました）。</p></div>
+<h3 id="s1-2">1.2 Node.js の場合</h3>
+<p>Node.js では、サーバとアプリが同じプロセスの、同じ JavaScript の中にあります。</p>
+<ul><li><code>http.createServer(関数)</code> で作ったサーバが、TCP の接続を受け付け、HTTP を読み解く（Flask の 1 にあたる部分）</li><li>リクエストが来るたびに、<strong>あなたが渡した関数</strong>（この教材では「ハンドラ」と呼びます）が <code>(req, res)</code> を引数にして呼ばれる</li><li>ハンドラは、<code>res</code> に対してステータス・ヘッダ・本文を書いて、レスポンスを返す</li></ul>
+<p>Flask の開発用サーバと違い、<code>node:http</code> のサーバは本番でもそのまま使えるものです（本番では、前に<strong>リバースプロキシ</strong>（客とアプリの間に立ち、HTTPS や静的ファイルなどを受け持つ別のサーバ）を置くことが多いです。第12部で学びます）。そのかわり、上の 2〜5 は何もしてくれません。</p>
+<h2 id="s2" data-toc="2. いちばん小さなサーバ">2. いちばん小さなサーバ</h2>
+<div class="try" id="try-s2"><p><span class="hands">手を動かす</span><code>hello.mjs</code> を作り、次のように書きます（完成形は <a href="#f-samples-hello-server-mjs">samples/hello-server.mjs</a>）。</p><label class="check"><input type="checkbox" data-done="s2">やった</label></div>
+<pre class="code js">// hello.mjs
+import http from &#x27;node:http&#x27;;
+
+const PORT = 9170;
+
+const server = http.createServer((req, res) =&gt; {
+  console.log(`${req.method} ${req.url}`);
+  res.statusCode = 200;
+  res.setHeader(&#x27;Content-Type&#x27;, &#x27;text/plain; charset=utf-8&#x27;);
+  res.end(`こんにちは。あなたが開いたのは ${req.url} です\n`);
+});
+
+server.listen(PORT, &#x27;127.0.0.1&#x27;, () =&gt; {
+  console.log(`http://127.0.0.1:${PORT}/ で待っています（Ctrl+C で止める）`);
+});</pre>
+<div class="sim" data-sim="te-s2-1"></div>
+<p>別のターミナルで開きます。</p>
+<div class="sim" data-sim="te-s2-2"></div>
+<p>確かめておくこと:</p>
+<ul><li><strong><code>req.url</code> はパスとクエリだけ</strong>です（<code>/hello?x=1</code>）。<code>http://127.0.0.1:9170</code> の部分は入っていません。パスとクエリに分けるには <code>URL</code> を使います。<code>//</code> で始まる <code>req.url</code> に気をつける読み方を、第18章3節で扱います</li><li><code>Date</code>・<code>Connection</code>・<code>Keep-Alive</code>・<code>Content-Length</code> は、Node.js が自動で付けました。<code>Content-Length: 64</code> は<strong>文字の数ではなくバイトの数</strong>です（日本語は UTF-8 で1文字3バイト。第2部 第6章）</li><li>サーバのターミナルには <code>GET /hello?x=1</code> が出ます。ブラウザで開くと、<code>GET /favicon.ico</code> も出ることがあります。ブラウザが勝手にアイコンを取りに来るためです</li><li>Ctrl+C で止まります（SIGINT。第16章8節）。止め方は7節でもう一度扱います</li></ul>
+<h3 id="s2-1">2.1 listen: ポートと、待ち受けるアドレス</h3>
+<p><code>server.listen(ポート, アドレス, コールバック)</code> の2つ目は、<strong>どのネットワークの入口で待つか</strong>です。</p>
+<div class="tbl"><table><tr><th>アドレス</th><th>繋がる相手</th></tr><tr><td><code>&#x27;127.0.0.1&#x27;</code></td><td>同じ Mac の中からだけ（この教材の既定）</td></tr><tr><td><code>&#x27;0.0.0.0&#x27;</code></td><td>Mac が持っているすべての IPv4 アドレス。同じ Wi-Fi のほかの機械からも繋がる</td></tr><tr><td>省略</td><td>Node.js は IPv6 の <code>::</code> で待つ。多くの環境では IPv4 も含め、すべてから繋がる</td></tr></table></div>
+<p>開発中のサーバを省略や <code>0.0.0.0</code> で起動すると、カフェの Wi-Fi などで、同じネットワークの誰からでも開けてしまいます。この教材では、すべて <code>127.0.0.1</code> で待ち受けます。macOS は、外から繋がる待ち受けを初めて始めたときに「受け入れますか」というダイアログを出すことがあります。<code>127.0.0.1</code> ならこのダイアログは出ません。</p>
+<p>ポートの番号は、0〜1023 は特別なもの（80 や 443 などはふつうの利用者では使えない）なので、1024 以上を使います。この教材では章ごとに番号を分けていて、第17章は 9170〜9179 です。</p>
+<p><code>listen(0)</code> とすると、OS が空いている番号を選びます。選ばれた番号は <code>server.address().port</code> で分かります。練習問題のテストはこの方法で、ほかのサーバとぶつからないようにしています。</p>
+<h3 id="s2-2">2.2 同じポートで2つ起動すると</h3>
+<div class="sim" data-sim="te-s2-2-1"></div>
+<p><code>EADDRINUSE</code> は「そのアドレスとポートは使用中」です。サーバも EventEmitter（第15章5節）なので、失敗は <code>&#x27;error&#x27;</code> イベントで届き、リスナーが無いので例外になりました。どのプロセスが使っているかは <code>lsof -i :9170</code> で調べられます（第1部 第1章）。止め忘れたサーバが別のターミナルに残っていることがよくあります。</p>
+<h3 id="s2-3">2.3 ファイルを直したら起動し直す: <code>--watch</code></h3>
+<p>Flask の <code>flask run --debug</code> は、ファイルを保存すると自動でサーバを起動し直してくれます（リローダ）。Node.js では <code>node --watch</code> が同じことをします。</p>
+<pre class="code sh">$ node --watch hello.mjs</pre>
+<p><code>hello.mjs</code> の <code>こんにちは</code> を <code>こんばんは</code> に変えて保存し、もう一度 <code>curl</code> で開いてみてください。起動し直さなくても、変わっています。</p>
+<p><code>--watch</code> は、起動したファイルと、そこから <code>import</code> しているファイルを見張ります。保存するとプロセスを止めて起動し直すので、メモリに持っているデータ（配列に入れた伝言など）は消えます。</p>
+<h2 id="s3" data-toc="3. 1つのリクエストの一生">3. 1つのリクエストの一生</h2>
+<p>ハンドラが呼ばれるまでと、呼ばれた後に何が起きるかを、イベントで見ます。</p>
+<div class="tbl"><table><tr><th>イベント</th><th>どこで</th><th>いつ</th></tr><tr><td><code>&#x27;connection&#x27;</code></td><td><code>server</code></td><td>TCP の接続ができた。引数は <code>net.Socket</code></td></tr><tr><td><code>&#x27;request&#x27;</code></td><td><code>server</code></td><td>リクエストの<strong>ヘッダを読み終えた</strong>。<code>createServer</code> に渡した関数は、このイベントのリスナー</td></tr><tr><td><code>&#x27;data&#x27;</code>・<code>&#x27;end&#x27;</code></td><td><code>req</code></td><td>ボディのチャンクが届いた・ボディが終わった。<code>req</code> は Readable ストリーム（第15章7節）</td></tr><tr><td><code>&#x27;finish&#x27;</code></td><td><code>res</code></td><td>レスポンスを最後まで OS に渡した（客に届いたかどうかは分からない）</td></tr><tr><td><code>&#x27;close&#x27;</code></td><td><code>res</code></td><td>レスポンスが閉じた。最後まで返せたときも、客が先に切ったときも、1回だけ来る</td></tr></table></div>
+<div class="try" id="try-s3"><p><span class="hands">手を動かす</span><code>events.mjs</code> を作り、イベントが来た順に表示します（完成形は <a href="#f-samples-events-mjs">samples/events.mjs</a>）。</p><label class="check"><input type="checkbox" data-done="s3">やった</label></div>
+<pre class="code js">import http from &#x27;node:http&#x27;;
+
+const PORT = 9179;
+
+const server = http.createServer((req, res) =&gt; {
+  console.log(&#x27;request: ヘッダを読み終えた&#x27;, req.method, req.url);
+  req.on(&#x27;end&#x27;, () =&gt; console.log(&#x27;req end: ボディを読み終えた&#x27;));
+  res.on(&#x27;finish&#x27;, () =&gt; console.log(&#x27;res finish: レスポンスを OS に渡し終えた&#x27;));
+  res.on(&#x27;close&#x27;, () =&gt; console.log(&#x27;res close: レスポンスが閉じた&#x27;));
+  req.resume(); // ボディを読む（読まないと &#x27;end&#x27; が来ない）
+  res.setHeader(&#x27;Content-Type&#x27;, &#x27;text/plain; charset=utf-8&#x27;);
+  res.end(&#x27;ok\n&#x27;);
+});
+
+server.listen(PORT, &#x27;127.0.0.1&#x27;, () =&gt; console.log(`http://127.0.0.1:${PORT}/ で待っています（Ctrl+C で止める）`));</pre>
+<div class="sim" data-sim="te-s3-1"></div>
+<p>サーバのターミナル:</p>
+<pre class="code sh">request: ヘッダを読み終えた GET /a
+res finish: レスポンスを OS に渡し終えた
+req end: ボディを読み終えた
+res close: レスポンスが閉じた</pre>
+<ul><li><code>req.on(&#x27;end&#x27;, 関数)</code> は「<code>req</code> に <code>end</code> のイベントが来たら、この関数を呼ぶ」という登録です（第15章の EventEmitter）。</li><li>ハンドラ（<code>createServer</code> に渡した関数）が呼ばれたのは、ヘッダを読み終えた所です。ボディ（<code>req</code>）は、その後で読みます。</li></ul>
+<p>次のサンプルで、接続・ボディ・客が先に切ったとき、まで詳しく見ます（中身は読まなくてよい）。ポートは 9171 です。</p>
+<pre class="code sh">$ node samples/lifecycle-demo.mjs
+# 別のターミナルで
+$ curl -s http://127.0.0.1:9171/a http://127.0.0.1:9171/b
+$ curl -s -d &#x27;name=alice&#x27; http://127.0.0.1:9171/form
+$ curl -s --max-time 0.5 http://127.0.0.1:9171/slow</pre>
+<p>サーバのターミナル（抜粋。時刻は環境で変わります）:</p>
+<pre class="code sh">   76ms [接続2] TCP の接続ができた（127.0.0.1:37242）
+   77ms [接続2] リクエスト2: GET /a（ヘッダを読み終えたところ）
+   77ms [接続2] リクエスト2: レスポンスを OS に渡し終えた（finish）
+   77ms [接続2] リクエスト2: ボディの終わり（合計 0 バイト）
+   77ms [接続2] リクエスト2: レスポンスが閉じた（close）。終わりまで書けたか: true
+   77ms [接続2] リクエスト3: GET /b（ヘッダを読み終えたところ）
+   ...
+   77ms [接続2] TCP の接続が閉じた
+   83ms [接続3] リクエスト4: POST /form（ヘッダを読み終えたところ）
+   83ms [接続3] リクエスト4: ボディのチャンク 10 バイト
+   ...
+   88ms [接続4] リクエスト5: GET /slow（ヘッダを読み終えたところ）
+  589ms [接続4] TCP の接続が閉じた
+  589ms [接続4] リクエスト5: レスポンスが閉じた（close）。終わりまで書けたか: false
+ 2090ms [接続4] リクエスト5: 客はもういないので、返さない</pre>
+<p>ここから分かること:</p>
+<ol><li><strong>1つの TCP の接続で、2つのリクエスト</strong>（<code>/a</code> と <code>/b</code>）が順に処理されました。HTTP/1.1 の keep-alive です（第2部 第6章）。「接続」と「リクエスト」は1対1ではありません</li><li><strong>ハンドラが呼ばれた時点では、ボディはまだ読まれていません。</strong> <code>/form</code> のボディ（<code>name=alice</code> の10バイト）は、ハンドラが呼ばれた後に <code>&#x27;data&#x27;</code> で届きました。大きなボディなら、何回にも分かれて届きます。Flask の <code>request.form</code> は「読み終わったもの」を見せてくれますが、Node.js では自分で読みます（第20章）</li><li><strong>客が先に切ると</strong>（<code>--max-time 0.5</code>）、<code>res</code> の <code>&#x27;close&#x27;</code> が来て、<code>res.writableFinished</code> は <code>false</code> です。ハンドラはそれを知らずに処理を続けているので、<code>res.destroyed</code> などで確かめないと、誰もいない相手に返そうとします。時間のかかる処理（データベースへの問い合わせなど）は、ここで止められると無駄がありません（第3部 第12章の <code>AbortSignal</code> を使います）</li><li><code>&#x27;finish&#x27;</code> と <code>&#x27;end&#x27;</code> の順番は、場合によって入れ替わります。ボディを読まずに返すこともできるからです。順番に頼るコードは書かないでください</li></ol>
+<div class="fig stepper" id="life-fig">
+  <div class="fig-title"><span>1つの接続で、2つのリクエストが来たとき</span><span class="steps"></span></div>
+  <div class="lanes">
+    <div class="lane client"><div class="lane-h">客（curl）</div>
+      <span class="ev c" data-s="1">接続する</span>
+      <span class="ev c" data-s="2">GET /a を送る</span>
+      <span class="ev c" data-s="4">ok を受け取る</span>
+      <span class="ev c" data-s="5">同じ接続で GET /b を送る</span>
+      <span class="ev c" data-s="6">ok を受け取り、接続を閉じる</span>
+    </div>
+    <div class="lane server"><div class="lane-h">server のイベント</div>
+      <span class="ev s" data-s="1"><code>'connection'</code>（接続1）</span>
+      <span class="ev s" data-s="2"><code>'request'</code> → ハンドラが呼ばれる</span>
+      <span class="ev s" data-s="5"><code>'request'</code> → ハンドラがもう一度</span>
+      <span class="ev p" data-s="6">接続1が閉じた</span>
+    </div>
+    <div class="lane"><div class="lane-h">req・res のイベント</div>
+      <span class="ev" data-s="3">/a: <code>res</code> の <code>'finish'</code></span>
+      <span class="ev" data-s="3">/a: <code>req</code> の <code>'end'</code></span>
+      <span class="ev" data-s="4">/a: <code>res</code> の <code>'close'</code></span>
+      <span class="ev" data-s="5">/b: finish・end・close</span>
+    </div>
+  </div>
+  <div class="caption"></div>
+  <ol class="caps" hidden>
+    <li><code>curl -s http://127.0.0.1:9171/a http://127.0.0.1:9171/b</code> のとき、本文の lifecycle-demo.mjs が表示したイベントを、順に並べました。番号のボタンで進めます。</li>
+    <li>① 客が TCP で接続すると、<code>server</code> に <code>'connection'</code> が来ます。まだリクエストは届いていません。</li>
+    <li>② リクエストの<strong>ヘッダを読み終えた</strong>所で <code>'request'</code> が来て、ハンドラが呼ばれます。ボディは、まだ読んでいません。</li>
+    <li>③ ハンドラが <code>res.end('ok\n')</code> を呼ぶと、レスポンスを OS に渡し終えて <code>'finish'</code>。GET のボディは 0 バイトなので、すぐに <code>req</code> の <code>'end'</code> も来ます（この2つの順番は、場合によって入れ替わります）。</li>
+    <li>④ レスポンスが閉じて <code>'close'</code>。最後まで返せたときも、客が先に切ったときも、1回だけ来ます。<strong>接続は閉じません</strong>（keep-alive）。</li>
+    <li>⑤ 同じ接続で、2つ目のリクエストが来ました。<code>'connection'</code> は来ず、<code>'request'</code> だけが来ます。「接続」と「リクエスト」は1対1ではありません。</li>
+    <li>⑥ curl が接続を閉じて、終わりです。</li>
+  </ol>
+</div>
+<div class="note"><p><code>res.on(&#x27;close&#x27;)</code> は「必ず1回だけ来る」ので、アクセスログ（ステータス、かかった時間）を書くのにちょうどよい場所です（練習問題5）。</p></div>
+<h2 id="s4" data-toc="4. レスポンスの返し方">4. レスポンスの返し方</h2>
+<h3 id="s4-1">4.1 4つの道具と、その順番</h3>
+<div class="tbl"><table><tr><th>道具</th><th>すること</th></tr><tr><td><code>res.statusCode = 404</code></td><td>ステータスを決める（既定は 200）</td></tr><tr><td><code>res.setHeader(名前, 値)</code></td><td>ヘッダを1つ決める。同じ名前があれば<strong>置き換える</strong>。<code>appendHeader</code> は<strong>足す</strong></td></tr><tr><td><code>res.writeHead(ステータス, { ヘッダ })</code></td><td>ステータスとヘッダをまとめて決め、<strong>すぐに送る</strong></td></tr><tr><td><code>res.write(本文)</code></td><td>本文の一部を送る。最初の <code>write</code> の時点で、ステータスとヘッダも送られる</td></tr><tr><td><code>res.end(本文?)</code></td><td>最後の本文を送って、レスポンスを終える。<strong>必ず1回だけ呼ぶ</strong></td></tr></table></div>
+<p>決まりは1つです。<strong>ヘッダは、本文より先にしか送れません。</strong> HTTP のレスポンスは「ステータス行 → ヘッダ → 空行 → 本文」というバイト列なので（第2部 第6章）、本文を書き始めた後でヘッダを足すことはできません。<code>res.headersSent</code> が <code>true</code> なら、もうヘッダは送られています。</p>
+<p>次のサンプルで、それぞれの道具を使ったときに何が送られるかを見ます（中身は読まなくてよい）。</p>
+<div class="sim" data-sim="te-s4-1-1"></div>
+<ul><li><strong><code>end(本文)</code> だけで返すと、Node.js は本文の長さを知っているので <code>Content-Length</code> を付けます。</strong> <code>write</code> を使うと、最初の <code>write</code> の時点ではまだ全体の長さが分からないので、<code>Transfer-Encoding: chunked</code> になります（Node 26 で確かめた動き）</li><li><code>write</code> の後の <code>setHeader</code> は <code>ERR_HTTP_HEADERS_SENT</code> という例外になります。サンプルは <code>try/catch</code> で捕まえていますが、捕まえなければ5節のとおりサーバが止まります</li></ul>
+<div class="try" id="try-s4-1"><p><span class="hands">手を動かす</span><code>respond.mjs</code> を作り、パスによってテキストと JSON を返し分けます（完成形は <a href="#f-samples-respond-mjs">samples/respond.mjs</a>）。</p><label class="check"><input type="checkbox" data-done="s4-1">やった</label></div>
+<pre class="code js">import http from &#x27;node:http&#x27;;
+
+const PORT = 9179;
+
+const server = http.createServer((req, res) =&gt; {
+  if (req.url === &#x27;/text&#x27;) {
+    const body = &#x27;こんにちは\n&#x27;;
+    res.statusCode = 200;
+    res.setHeader(&#x27;Content-Type&#x27;, &#x27;text/plain; charset=utf-8&#x27;);
+    res.setHeader(&#x27;Content-Length&#x27;, Buffer.byteLength(body)); // 文字数ではなくバイト数
+    res.end(body);
+    return; // 返したら、ここで終わる
+  }
+  if (req.url === &#x27;/json&#x27;) {
+    const body = JSON.stringify({ message: &#x27;こんにちは&#x27;, time: new Date().toISOString() });
+    res.writeHead(200, {
+      &#x27;Content-Type&#x27;: &#x27;application/json; charset=utf-8&#x27;,
+      &#x27;Content-Length&#x27;: Buffer.byteLength(body),
+    });
+    res.end(body);
+    return;
+  }
+  res.statusCode = 404;
+  res.setHeader(&#x27;Content-Type&#x27;, &#x27;text/plain; charset=utf-8&#x27;);
+  res.end(&#x27;見つかりません\n&#x27;);
+});
+
+server.listen(PORT, &#x27;127.0.0.1&#x27;, () =&gt; console.log(`http://127.0.0.1:${PORT}/ で待っています（Ctrl+C で止める）`));</pre>
+<div class="sim" data-sim="te-s4-1-2"></div>
+<ul><li><code>こんにちは\n</code> は6文字ですが、<code>Content-Length</code> は 16 です。日本語は1文字3バイトなので、<code>Buffer.byteLength(body)</code> でバイト数を数えます。</li><li><code>JSON.stringify(値)</code> は、値を JSON の文字列にします。JSON のときは <code>Content-Type</code> を <code>application/json</code> にします。</li><li><code>if</code> の中で返した後の <code>return;</code> を忘れると、その下の 404 の処理まで進み、1つのリクエストに2回返そうとしてエラーになります（次の4.2節）。</li></ul>
+<div class="fig" id="bytes-lab">
+  <div class="fig-title">試す: 文字の数とバイトの数</div>
+  <p class="fig-note">本文にする文字列を打つと、<code>body.length</code> と <code>Buffer.byteLength(body)</code> を並べます（<code>\n</code> と打つと改行1文字として数えます）。<code>Content-Length</code> に入れるのは、下の数です。</p>
+  <div class="row">
+    <input class="input" id="bytes-in" value="こんにちは\n" aria-label="本文にする文字列" autocomplete="off" spellcheck="false">
+    <button class="chip" type="button" data-t="あいう\n">あいう\n</button>
+    <button class="chip" type="button" data-t="hello\n">hello\n</button>
+    <button class="chip" type="button" data-t="🍣">🍣</button>
+    <button class="chip" type="button" data-t='{"message":"こんにちは"}'>JSON</button>
+  </div>
+  <div class="kv" id="bytes-out" aria-live="polite"></div>
+</div>
+<h3 id="s4-2">4.2 よくある間違い</h3>
+<div class="tbl"><table><tr><th>間違い</th><th>何が起きるか</th></tr><tr><td><code>end</code> を呼ばない</td><td>客はずっと待つ（<code>/no-end</code>。curl は <code>--max-time</code> が来るまで待つ）</td></tr><tr><td><code>end</code> の後に <code>write</code>・<code>end</code></td><td><code>ERR_STREAM_WRITE_AFTER_END</code> が <code>res</code> の <code>&#x27;error&#x27;</code> イベントで届く。リスナーが無いとプロセスが落ちる（<code>/twice</code>）</td></tr><tr><td><code>Content-Length</code> に <code>body.length</code>（文字数）</td><td>日本語が入ると本文より小さい値になり、客は途中までしか読まない。残りのバイトは次のレスポンスの先頭と間違えられる（<code>/bytes</code>、練習問題4・7）</td></tr><tr><td><code>end(123)</code>（数値）</td><td><code>ERR_INVALID_ARG_TYPE</code>。本文に渡せるのは文字列・Buffer・Uint8Array だけ</td></tr><tr><td>1つのリクエストで2回返す</td><td>2回目は上の <code>ERR_STREAM_WRITE_AFTER_END</code> か <code>ERR_HTTP_HEADERS_SENT</code>。<code>if</code> の中で返した後に <code>return</code> を忘れると起きる</td></tr></table></div>
+<p><code>Content-Length</code> を自分で書くときは、必ず <code>Buffer.byteLength(本文)</code> を使ってください。<code>/bytes</code> は <code>あいう\n</code> で、文字の数は 4、バイトの数は 10 です。</p>
+<div class="fig" id="res-lab">
+  <div class="fig-title">試す: レスポンスを組み立てる（模型）</div>
+  <p class="fig-note">ハンドラの中で <code>res</code> の道具を呼ぶ順番を、ボタンで決めます。右（狭い画面では下）に、客に送られるバイト列が出ます（<span class="crlf">␍␊</span> は改行の <code>\r\n</code>）。<code>node:http</code> の送り方を書き写した模型ですが、本物の Node.js（22）と、7つの道具を4回まで並べた 2800 通りで、バイト列と各手順の結果が同じになることを確かめました（<code>Date</code> のヘッダは省いています）。</p>
+  <div class="row">
+    <button class="btn" type="button" id="res-reset">最初から</button>
+    <span class="fig-note">例:</span>
+    <button class="chip" type="button" data-seq="15">setHeader → end</button>
+    <button class="chip" type="button" data-seq="145">write の後に end</button>
+    <button class="chip" type="button" data-seq="41">write の後に setHeader</button>
+    <button class="chip" type="button" data-seq="55">end を2回</button>
+    <button class="chip" type="button" data-seq="36">writeHead → end()</button>
+  </div>
+  <div class="lab-grid">
+    <div>
+      <div class="lab-h">押すと、その1行をハンドラに足す</div>
+      <div class="chips-col" id="res-btns"></div>
+      <div class="lab-h">ハンドラで呼んだ順</div>
+      <ol class="lab-log" id="res-log"></ol>
+    </div>
+    <div>
+      <div class="lab-h">客に送られたバイト列</div>
+      <pre class="wire" id="res-wire" data-empty="（まだ何も送っていない）" aria-live="polite"></pre>
+      <p class="fig-note" id="res-state"></p>
+    </div>
+  </div>
+</div>
+<div class="note"><p>Node.js は、<code>Content-Length</code> が本文と合っていなくても、確かめずにそのまま送ってしまいます（Node 26 で確かめた動き）。練習問題4の6番で確かめます。</p></div>
+<h3 id="s4-3">4.3 本文を返さないレスポンス</h3>
+<ul><li><strong>HEAD</strong>: <code>curl -I</code> は HEAD を送ります。HEAD への返事は、GET と同じヘッダで、本文はありません。Node.js は、ハンドラが <code>end(本文)</code> に渡した本文を捨ててくれます。ただし、自動の <code>Content-Length</code> は付かないので、GET と同じ値にしたければ自分で付けます（練習問題6）</li><li><strong>204 No Content・304 Not Modified</strong>: 本文を持てないステータスです。<code>end(&#x27;本文&#x27;)</code> に何か渡しても、Node.js は送りません</li><li><code>setHeader(&#x27;Set-Cookie&#x27;, ...)</code> を2回書くと、1つ目が消えます。複数の Cookie は、配列で渡すか <code>appendHeader</code> を使います（第22章で使います）</li></ul>
+<h2 id="s5" data-toc="5. 例外とサーバの止まり方">5. 例外とサーバの止まり方</h2>
+<h3 id="s5-1">5.1 1つのリクエストの失敗で、サーバごと止まる</h3>
+<p>サンプルで、わざとサーバを落としてみます（中身は読まなくてよい）。</p>
+<div class="sim" data-sim="te-s5-1-1"></div>
+<p>サーバのターミナル:</p>
+<pre class="code sh">SyntaxError: Expected property name or &#x27;}&#x27; in JSON at position 2 (line 1 column 3)
+    at JSON.parse (&lt;anonymous&gt;)
+    at Server.handler (file:///.../crash-demo.mjs:18:12)
+    ...
+Node.js v26.13.0</pre>
+<p><code>/throw</code> の中の例外を誰も捕まえなかったので、<strong>プロセスごと終わりました。</strong> 同じプロセスで受け付けていた、ほかの人のリクエストもすべて止まります。</p>
+<p>1節で見たとおり、Flask はこの例外を捕まえて 500 のページを返し、サーバは動き続けます。Flask の中に「ハンドラを <code>try</code> で囲む」コードがあるからです。Node.js の <code>node:http</code> にはそれが無いので、自分で書きます。</p>
+<p><code>/reject</code>（<code>await</code> の先の失敗）も同じです。ハンドラが async 関数なので、例外は「rejected の Promise」になり、誰も受け取らないので unhandled rejection としてプロセスが終わります（第3部 第12章）。</p>
+<h3 id="s5-2">5.2 ハンドラを包む</h3>
+<div class="try" id="try-s5-2"><p><span class="hands">手を動かす</span><code>safe-server.mjs</code> を作り、ハンドラを <code>try</code>/<code>catch</code> で包みます（完成形は <a href="#f-samples-safe-server-mjs">samples/safe-server.mjs</a>）。</p><label class="check"><input type="checkbox" data-done="s5-2">やった</label></div>
+<pre class="code js">import http from &#x27;node:http&#x27;;
+
+const PORT = 9179;
+
+async function handler(req, res) {
+  if (req.url === &#x27;/boom&#x27;) {
+    throw new Error(&#x27;わざと起こしたエラー&#x27;);
+  }
+  res.setHeader(&#x27;Content-Type&#x27;, &#x27;text/plain; charset=utf-8&#x27;);
+  res.end(&#x27;ok\n&#x27;);
+}
+
+const server = http.createServer(async (req, res) =&gt; {
+  try {
+    await handler(req, res);
+  } catch (err) {
+    console.error(&#x27;エラー:&#x27;, err.message); // 中身はサーバのログにだけ書く
+    if (res.headersSent) {
+      res.destroy(); // もう途中まで返してしまった。接続を切る
+      return;
+    }
+    res.statusCode = 500;
+    res.setHeader(&#x27;Content-Type&#x27;, &#x27;text/plain; charset=utf-8&#x27;);
+    res.end(&#x27;サーバの中でエラーが起きました\n&#x27;); // 客には中身を見せない
+  }
+});
+
+server.listen(PORT, &#x27;127.0.0.1&#x27;, () =&gt; console.log(`http://127.0.0.1:${PORT}/ で待っています（Ctrl+C で止める）`));</pre>
+<div class="sim" data-sim="te-s5-2-1"></div>
+<p><code>/boom</code> で例外が起きても、サーバは止まらず、次の <code>/</code> にも答えました。サーバのターミナルには <code>エラー: わざと起こしたエラー</code> が出ています。<code>crash-demo.mjs</code> も、<code>node samples/crash-demo.mjs safe</code> で起動すると、同じ包み方で動きます。</p>
+<p>大事なのは3つです。</p>
+<ul><li><code>await handler(...)</code> にすると、同期の例外も、async の失敗も、1つの <code>catch</code> で捕まえられる</li><li><strong>客には中身を見せない。</strong> エラーのメッセージやスタックには、ファイルのパスや SQL など、外に出したくない情報が入っていることがあります。中身はサーバのログに書き、客には「失敗した」とだけ返します。Flask もデバッグモードでないときは、中身を見せない 500 のページを返します</li><li><strong>ヘッダを送った後なら、もうステータスは変えられない。</strong> 200 を返し始めた後で失敗したら、<code>res.destroy()</code> で接続を切ります。客は「本文の途中で切れた」と分かるので、壊れたページを正しいものと思い込まずに済みます</li></ul>
+<h3 id="s5-3">5.3 包んでも捕まえられないもの</h3>
+<pre class="code sh">$ node samples/crash-demo.mjs safe
+# 別のターミナルで
+$ curl http://127.0.0.1:9173/callback     # safe でも、10ms 後にプロセスが終わる</pre>
+<p><code>setTimeout</code> やイベントのコールバックの中の例外は、<code>try</code> の外で、別の時に起きます（第3部 第13章）。ハンドラを包んでも捕まえられません。<code>await</code> で書ける API（<code>fs/promises</code>、<code>timers/promises</code> など）を使い、コールバックの API はなるべく Promise にしてから使うのが一番の対策です。</p>
+<p><code>process.on(&#x27;uncaughtException&#x27;, ...)</code> で全部捕まえれば止まらない、と考えるかもしれません。しかし、例外が起きた時点で、途中まで書き換えたデータなど、プログラムの状態がおかしくなっているかもしれません。Node.js のドキュメントも、<code>uncaughtException</code> は「ログを書いてから終わる」ために使い、そのまま動き続けるのはやめるように書いています。<strong>落ちたら、起動し直す</strong>のが Node.js のふつうの考え方です。起動し直す仕組み（launchd、systemd、コンテナなど）は第12部で扱います。</p>
+<p>この「包む」処理を、リクエスト ID とアクセスログも含めて部品にするのが練習問題5です。第5部の Express では、これがエラーハンドリングのミドルウェアになります。</p>
+<h2 id="s6" data-toc="6. 返し方を部品にする">6. 返し方を部品にする</h2>
+<p>ここまでで、レスポンスを返すたびに次のことを気にする必要があると分かりました。</p>
+<ul><li><code>Content-Type</code> に <code>charset=utf-8</code> を付ける</li><li><code>Content-Length</code> はバイト数</li><li>ヘッダを全部決めてから、<code>end</code> を1回だけ呼ぶ</li><li>HEAD・204・304 では本文を送らない</li></ul>
+<p>毎回書くと必ずどこかで間違えるので、<code>sendText(res, 200, &#x27;本文&#x27;)</code>・<code>sendJson(res, 201, データ)</code>・<code>redirect(res, &#x27;/login&#x27;, 303)</code> のような小さな関数にまとめます（練習問題6）。Flask で <code>return &#x27;こんにちは&#x27;</code> や <code>return jsonify(データ)</code>、<code>return redirect(&#x27;/login&#x27;)</code> と書けたのは、Flask が同じことをしてくれていたからです。第18章以降は、この部品を使ってサーバを書きます。</p>
+<h2 id="s7" data-toc="7. 安全に止める">7. 安全に止める</h2>
+<h3 id="s7-1">7.1 なぜ「安全に」止めるのか</h3>
+<p>サーバを止めるのは、Ctrl+C を押したときだけではありません。新しい版に入れ替えるとき、本番の仕組み（コンテナやプロセスの管理役）は、まず <strong>SIGTERM</strong> を送り、しばらく待ってから SIGKILL で強制的に止めます（第3部 第16章8節）。SIGTERM を受け取ったときにすぐ終わると、ちょうど処理していたリクエストの客は、返事をもらえずに接続を切られます。書き込みの途中なら、データが半分だけ保存されるかもしれません。</p>
+<p>安全に止める（graceful shutdown）の手順は、第16章8.2節の CLI と同じ考え方です。</p>
+<ol><li>新しい接続を受け付けるのをやめる（<code>server.close()</code>）</li><li>処理中のリクエストは最後まで返す</li><li>待ちすぎないように、上限の時間が過ぎたら残りの接続を切る</li><li>2回目のシグナルが来たら、待たずに終わる</li><li>自分で動かしているタイマー（定期的な処理など）を止め、自然にプロセスを終わらせる</li></ol>
+<div class="try" id="try-s7-1"><p><span class="hands">手を動かす</span>まず 1 と 2 だけの小さな版を作ります。<code>stop-server.mjs</code> を作ってください（完成形は <a href="#f-samples-stop-server-mjs">samples/stop-server.mjs</a>）。</p><label class="check"><input type="checkbox" data-done="s7-1">やった</label></div>
+<pre class="code js">import http from &#x27;node:http&#x27;;
+
+const PORT = 9179;
+
+const server = http.createServer(async (req, res) =&gt; {
+  if (req.url === &#x27;/slow&#x27;) {
+    await new Promise((resolve) =&gt; setTimeout(resolve, 2000)); // 2秒かかる仕事のつもり
+  }
+  res.setHeader(&#x27;Content-Type&#x27;, &#x27;text/plain; charset=utf-8&#x27;);
+  res.setHeader(&#x27;Connection&#x27;, &#x27;close&#x27;); // この例では keep-alive を使わない（7.3節）
+  res.end(`${req.url} を返しました\n`);
+});
+
+server.listen(PORT, &#x27;127.0.0.1&#x27;, () =&gt; console.log(`http://127.0.0.1:${PORT}/ で待っています（Ctrl+C で止める）`));
+
+process.on(&#x27;SIGINT&#x27;, () =&gt; {
+  console.log(&#x27;止めます。処理中のリクエストを返し終わるまで待ちます…&#x27;);
+  server.close(() =&gt; {
+    console.log(&#x27;すべて返し終わりました&#x27;);
+    process.exitCode = 130;
+  });
+});</pre>
+<div class="sim" data-sim="te-s7-1-1"></div>
+<p>サーバのターミナル:</p>
+<pre class="code sh">^C止めます。処理中のリクエストを返し終わるまで待ちます…
+すべて返し終わりました</pre>
+<ul><li><code>server.close(関数)</code> は、新しい接続の受け付けをやめ、今ある接続が全部閉じたら関数を呼びます。Ctrl+C の後でも、処理中の <code>/slow</code> は最後まで返りました。</li><li>Ctrl+C を押した後に <code>curl http://127.0.0.1:9179/</code> を打つと、<code>Failed to connect</code>（つながらない）になります。受け付けをやめたからです。</li><li>3〜5 も入れた、本物に近い版が次の <code>shutdown-demo.mjs</code> です。</li></ul>
+<h3 id="s7-2">7.2 shutdown-demo.mjs</h3>
+<p>1〜5 をすべて入れたサンプルです（<code>samples/shutdown-demo.mjs</code>。要点だけ見せます）。</p>
+<pre class="code js">let stopping = false;
+const server = http.createServer(async (req, res) =&gt; {
+  if (req.url === &#x27;/slow&#x27;) await new Promise((r) =&gt; setTimeout(r, 3000));
+  // 止めている途中なら、この返事のあと接続を閉じてもらう（keep-alive のまま残らないように）
+  if (stopping) res.setHeader(&#x27;Connection&#x27;, &#x27;close&#x27;);
+  res.setHeader(&#x27;Content-Type&#x27;, &#x27;text/plain; charset=utf-8&#x27;);
+  res.end(`${req.url} を返しました\n`);
+});
+
+function shutdown(signal) {
+  if (stopping) process.exit(1);           // 2回目: すぐに終わる
+  stopping = true;
+  server.close((err) =&gt; { process.exitCode = err ? 1 : 0; }); // 1. 受け付けをやめる
+  server.closeIdleConnections();           // 何もしていない keep-alive の接続を閉じる
+  setTimeout(() =&gt; {                       // 3. 待ちすぎない
+    server.closeAllConnections();
+    process.exitCode = 1;
+  }, FORCE_AFTER_MS).unref();
+}
+process.on(&#x27;SIGINT&#x27;, () =&gt; shutdown(&#x27;SIGINT&#x27;));
+process.on(&#x27;SIGTERM&#x27;, () =&gt; shutdown(&#x27;SIGTERM&#x27;));</pre>
+<div class="sim" data-sim="te-s7-2-1"></div>
+<p>curl には <code>/slow を返しました</code> が届き、その後にプロセスが終わります。待っている間にもう一度 Ctrl+C を押すと、すぐに終わります。</p>
+<h3 id="s7-3">7.3 keep-alive の接続に気をつける</h3>
+<p><code>server.close()</code> は、<strong>すべての接続が閉じるまで</strong> コールバックを呼びません。ブラウザは、リクエストが終わった後も、次に使うために接続を開いたままにします（keep-alive）。そのため、次のことに気をつけます。</p>
+<ul><li><strong>何もしていない接続</strong>: Node 19 からは、<code>server.close()</code> がそのときに何もしていない接続を閉じてくれます（Node 26 で確かめた動き）。サンプルでは、はっきりさせるために <code>closeIdleConnections()</code> も呼んでいます</li><li><strong>止め始めた後に返事を終えた接続</strong>: これは <code>close()</code> を呼んだ時点では「処理中」だったので、閉じられません。返事を終えると、keep-alive の待ち時間（<code>keepAliveTimeout</code>。既定 5 秒）が過ぎるまで開いたままになり、その間プロセスは終われません。止めている途中の返事に <code>Connection: close</code> を付けると、Node.js は返事の後に接続を閉じます</li></ul>
+<p>この2つ目は見落としやすいので、練習問題8の確認スクリプトで試します。</p>
+<div class="fig stepper" id="stop-fig">
+  <div class="fig-title"><span>keep-alive の接続があるときの止まり方</span><span class="steps"></span></div>
+  <div class="lanes">
+    <div class="lane client"><div class="lane-h">客 A</div>
+      <span class="ev c">GET /slow（処理中）</span>
+      <span class="ev good" data-s="2">/slow の返事が届く</span>
+      <span class="ev p" data-only="2">接続は開いたまま（keep-alive）</span>
+      <span class="ev" data-s="3">接続が閉じた</span>
+    </div>
+    <div class="lane client"><div class="lane-h">客 B</div>
+      <span class="ev c">返事を受け取り済み。接続だけ開いている</span>
+      <span class="ev" data-s="1">接続が閉じた（何もしていないので）</span>
+    </div>
+    <div class="lane client"><div class="lane-h">新しい客 C</div>
+      <span class="ev bad" data-s="1">接続できない（Failed to connect）</span>
+    </div>
+    <div class="lane server"><div class="lane-h">サーバ</div>
+      <span class="ev s" data-s="1">SIGTERM → <code>server.close()</code></span>
+      <span class="ev s" data-s="2">/slow を返す（<code>Connection: close</code> を付ける）</span>
+      <span class="ev good" data-s="4">接続が全部閉じた → close のコールバック → 終わる</span>
+    </div>
+  </div>
+  <div class="caption"></div>
+  <ol class="caps" hidden>
+    <li>止める直前に、客 A の <code>/slow</code> が処理中で、客 B は返事を受け取った後も接続を開いたまま（keep-alive）です。番号のボタンで進めます。</li>
+    <li>① シグナルを受け取って <code>server.close()</code>。新しい接続は受け付けないので、C は繋がりません。Node 19 からは、<strong>何もしていない</strong> B の接続も、このとき閉じてくれます。</li>
+    <li>② A の <code>/slow</code> を返し終えます。<code>close()</code> を呼んだ時点で処理中だった接続は、keep-alive の待ち時間が過ぎるまで開いたままになり、終わるのが遅れます。そこで、止めている間の返事には <code>Connection: close</code> を付けます。</li>
+    <li>③ <code>Connection: close</code> を見た A は、返事の後で接続を閉じます。</li>
+    <li>④ 接続が全部閉じたので、<code>server.close</code> のコールバックが呼ばれ、プロセスが終わります。上限の時間を過ぎても残っていれば、残りを切って終わります（7.2節）。</li>
+  </ol>
+</div>
+<div class="note"><p><code>unref()</code> を付けたタイマーは、「このタイマーだけが残っているなら、待たずに終わってよい」という印です（第3部 第13章）。上限のタイマーを <code>unref</code> しないと、接続がすぐに全部閉じても、タイマーが鳴るまでプロセスが残ります。逆に、<code>setInterval</code> で動かしている定期的な処理は <code>unref</code> していないので、止め忘れるとプロセスが終わりません。</p></div>
+<h2 id="s8" data-toc="8. 遅い客からサーバを守る時間の制限">8. 遅い客からサーバを守る時間の制限</h2>
+<p>客が「ヘッダを1文字ずつ、ゆっくり送る」と、サーバはその接続を開けたまま待ち続けます。そういう客がたくさん来ると、ほかの客の接続を受け付けられなくなります（Slowloris と呼ばれる、サービスを止める攻撃の一種です）。Node.js のサーバには、これを防ぐための時間の制限があります。</p>
+<div class="tbl"><table><tr><th>設定</th><th>既定の値（Node 26）</th><th>何の上限か</th></tr><tr><td><code>server.headersTimeout</code></td><td>60000ms</td><td>接続してから、ヘッダを全部受け取るまで</td></tr><tr><td><code>server.requestTimeout</code></td><td>300000ms</td><td>リクエスト全体（ボディを含む）を受け取るまで</td></tr><tr><td><code>server.keepAliveTimeout</code></td><td>5000ms</td><td>返事の後、次のリクエストが来るのを待つ時間</td></tr><tr><td><code>connectionsCheckingInterval</code>（<code>createServer</code> のオプション）</td><td>30000ms</td><td>上の2つの時間切れを確かめる間隔</td></tr></table></div>
+<p><a href="#f-samples-timeout-demo-mjs">timeout-demo.mjs</a>（中身は読まなくてよい）は、<strong>自分で立てたサーバ（127.0.0.1:9175）に</strong>、同じプロセスの中から遅い客をつなぎます。ほかの人のサーバに対して、こういう客を動かしてはいけません。</p>
+<div class="sim" data-sim="te-s8-1"></div>
+<ul><li><code>headersTimeout</code> を 2000ms にしたので、約 2.4 秒で <strong>408 Request Timeout</strong> が返り、接続が閉じられました。ちょうど 2 秒でないのは、時間切れを確かめるのが <code>connectionsCheckingInterval</code>（デモでは 200ms）ごとだからです。既定の 30 秒のままだと、もっと遅れます</li><li><code>keepAliveTimeout</code> を 1000ms にしたのに、閉じられたのは約 2 秒後でした。Node 26 では、客に知らせる <code>Keep-Alive: timeout=1</code> より少し長く待つ余裕（<code>keepAliveTimeoutBuffer</code>、既定 1000ms）があるためです（Node 26 で確かめた動き）。客が「まだ使える」と思って送ったリクエストと、サーバが閉じるのがぶつからないようにするためです</li></ul>
+<p>既定の値は、ほとんどのアプリでそのままでかまいません。本番では、前に置くリバースプロキシ（第12部）も同じような制限を持っています。ここでは「制限があること」「時間切れのときは 408 が返ること」を覚えておいてください。</p>
+<h2 id="s9" data-toc="9. Flask・Python との対応">9. Flask・Python との対応</h2>
+<div class="tbl"><table><tr><th>やりたいこと</th><th>Flask（Python）</th><th><code>node:http</code></th></tr><tr><td>サーバを起動する</td><td><code>app.run(port=5010)</code>（開発用のサーバ）</td><td><code>http.createServer(ハンドラ).listen(9170, &#x27;127.0.0.1&#x27;)</code></td></tr><tr><td>保存したら起動し直す</td><td><code>flask run --debug</code></td><td><code>node --watch server.mjs</code></td></tr><tr><td>メソッド・パス</td><td><code>request.method</code>・<code>request.path</code></td><td><code>req.method</code>・<code>new URL(`http://localhost${req.url}`).pathname</code>（第18章3節）</td></tr><tr><td>ヘッダを読む</td><td><code>request.headers[&#x27;User-Agent&#x27;]</code></td><td><code>req.headers[&#x27;user-agent&#x27;]</code>（名前はすべて小文字）</td></tr><tr><td>文字列を返す</td><td><code>return &#x27;こんにちは&#x27;</code></td><td><code>res.setHeader(...)</code> + <code>res.end(&#x27;こんにちは&#x27;)</code>（練習問題6の <code>sendText</code>）</td></tr><tr><td>ステータスとヘッダ</td><td><code>return &#x27;本文&#x27;, 201, {&#x27;X-A&#x27;: &#x27;1&#x27;}</code></td><td><code>res.writeHead(201, { &#x27;X-A&#x27;: &#x27;1&#x27; })</code> + <code>res.end(&#x27;本文&#x27;)</code></td></tr><tr><td>JSON を返す</td><td><code>return jsonify(データ)</code></td><td><code>sendJson(res, 200, データ)</code>（練習問題6で作る）</td></tr><tr><td>例外 → 500</td><td>Flask がしてくれる</td><td>自分でハンドラを包む（5.2節、練習問題5）</td></tr><tr><td><code>abort(404)</code></td><td>Flask がしてくれる</td><td><code>throw new HttpError(404, ...)</code> を包む側で受け取る（練習問題5）</td></tr><tr><td>止める</td><td>Ctrl+C</td><td>SIGINT・SIGTERM を受け取り、自分で安全に止める（7節）</td></tr></table></div>
+<h2 id="summary" data-toc="まとめ">まとめ</h2>
+<ul><li><code>node:http</code> がしてくれるのは、接続を受け付け、HTTP を読み解いて、ハンドラを <code>(req, res)</code> で呼ぶところまで。ルーティング、ボディの読み取り、HTML の生成、例外の処理は自分で書く。</li><li>開発中のサーバは <code>127.0.0.1</code> で待ち受ける。<code>EADDRINUSE</code> は、そのポートを誰かが使っている印。</li><li>ハンドラが呼ばれた時点で、ボディはまだ届いていない。<code>res</code> の <code>&#x27;close&#x27;</code> は必ず1回来る。客が先に切ったかは <code>res.writableFinished</code> で分かる。</li><li>ヘッダは本文より先にしか送れない。<code>end(本文)</code> なら <code>Content-Length</code> は自動。自分で書くならバイト数。<code>end</code> は必ず1回。</li><li>ハンドラの例外は、サーバごと止める。包んで 500 を返し、中身は客に見せない。ヘッダを送った後なら接続を切る。コールバックの中の例外は包んでも捕まえられない。</li><li>SIGTERM で、受け付けをやめ、処理中を返し、待ちすぎずに終わる。keep-alive の接続とタイマーに気をつける。</li><li>遅い客への時間の制限（<code>headersTimeout</code> など）がある。時間切れは 408。</li></ul>
+<h2 id="practice" data-toc="練習問題へ">練習問題</h2>
+<p><a href="#exercises">exercises/README.md</a> に8問あります（基本4問・応用2問・発展2問）。解答は <a href="#exercises">solutions/README.md</a> です。</p>
+<h2 id="refs" data-toc="参考資料">参考資料</h2>
+<ul><li>Node.js「HTTP」: <a href="https://nodejs.org/api/http.html" target="_blank" rel="noopener">https://nodejs.org/api/http.html</a></li><li>Node.js「Anatomy of an HTTP Transaction」: <a href="https://nodejs.org/en/learn/modules/anatomy-of-an-http-transaction" target="_blank" rel="noopener">https://nodejs.org/en/learn/modules/anatomy-of-an-http-transaction</a></li><li>Node.js「Process: Event &#x27;uncaughtException&#x27;」（使い方の注意）: <a href="https://nodejs.org/api/process.html#warning-using-uncaughtexception-correctly" target="_blank" rel="noopener">https://nodejs.org/api/process.html#warning-using-uncaughtexception-correctly</a></li><li>Node.js「Command-line API: --watch」: <a href="https://nodejs.org/api/cli.html#--watch" target="_blank" rel="noopener">https://nodejs.org/api/cli.html#--watch</a></li><li>MDN「HTTP レスポンスステータスコード」: <a href="https://developer.mozilla.org/ja/docs/Web/HTTP/Status" target="_blank" rel="noopener">https://developer.mozilla.org/ja/docs/Web/HTTP/Status</a></li><li>RFC 9110「HTTP Semantics」（HEAD・204・304）: <a href="https://www.rfc-editor.org/rfc/rfc9110" target="_blank" rel="noopener">https://www.rfc-editor.org/rfc/rfc9110</a></li><li>Flask「Quickstart」: <a href="https://flask.palletsprojects.com/en/stable/quickstart/" target="_blank" rel="noopener">https://flask.palletsprojects.com/en/stable/quickstart/</a></li></ul>
+<div class="pager"><a href="../../../part03-js-node-basics/ch16-cli/html/index.html">← 前: 第16章 CLI ツールを作る</a><a href="../../ch18-routing/html/index.html">次: 第18章 ルーティングを自作する →</a></div>
+</article>
+</section>
+<section class="view" id="view-exercises" data-view="exercises" hidden>
+<article>
+<h2 id="ex-top" data-toc="問題の一覧">第17章 練習問題</h2>
+<p>本文（<a href="#text">../README.md</a>）の「手を動かす」を終えてから取り組んでください。模範解答は <a href="#exercises">../solutions/README.md</a> にあります。
+この練習問題は <code>~/dev/part04/ch17-minimal-server/exercises/</code> で行います。最初に <code>cd exercises</code> で移動してください（<code>cd ~/dev/part04/ch17-minimal-server/exercises</code> と打っても構いません）。</p>
+<div class="tbl"><table class="ex-table"><tr><th>問題</th><th>種類</th><th>テーマ</th><th>本文の節</th></tr><tr><td><a href="#ex1">1</a></td><td><span class="badge b-basic">基本</span></td><td>パスで返す文字を変える</td><td>2, 4</td></tr><tr><td><a href="#ex2">2</a></td><td><span class="badge b-basic">基本</span></td><td>開かれた回数を JSON で返す</td><td>4</td></tr><tr><td><a href="#ex3">3</a></td><td><span class="badge b-basic">基本</span></td><td>例外が起きても 500 を返す <code>safe</code></td><td>5</td></tr><tr><td><a href="#ex4">4</a></td><td><span class="badge b-basic">基本</span></td><td>10個のハンドラが何を返すか予想する（調べる問題）</td><td>4</td></tr><tr><td><a href="#ex5">5</a></td><td><span class="badge b-app">応用</span></td><td>ハンドラを包む <code>createApp</code>（500・リクエスト ID・アクセスログ）</td><td>3, 5</td></tr><tr><td><a href="#ex6">6</a></td><td><span class="badge b-app">応用</span></td><td>返し方の部品 <code>sendText</code>・<code>sendJson</code>・<code>redirect</code> など</td><td>4, 6</td></tr><tr><td><a href="#ex7">7</a></td><td><span class="badge b-adv">発展</span></td><td>動いているように見える伝言板のバグを直す</td><td>4, 5</td></tr><tr><td><a href="#ex8">8</a></td><td><span class="badge b-adv">発展</span></td><td>SIGTERM で安全に止まるサーバ</td><td>7</td></tr></table></div>
+<p><strong>発展</strong>（7・8）は、少し長めの問題です。できなくても次の章に進んでかまいません。</p>
+<ul><li>問題1〜3・5・6: <code>○○.mjs</code> の「ここを書く」を埋め、<code>node --test ○○.test.mjs</code> ですべてのテストが通れば完成です。テストは <code>listen(0)</code> で空いているポートを使うので、ほかのサーバとぶつかりません。</li><li>問題7・8: <code>bash check-○○.sh</code> で確かめます。確認スクリプトがサーバを起動し、最後に止めます。同じポートで別のサーバを動かしていると失敗するので、先に止めておいてください。</li><li>テストや確認スクリプトは、答えが返ってこないときに止まったままにならないよう、数秒で諦めるようにしてあります。何も書いていないうちは、2秒ずつ待ってから失敗します。</li></ul>
+<h3 id="ex-check" data-toc="模範解答の確かめ方">模範解答の確かめ方</h3>
+<p>模範解答は、<code>~/dev/part04/ch17-minimal-server/exercises</code> で次のように確かめられます。<code>MODULE=ファイル</code> を前に付けると、テストが読み込むファイルを、自分のものから模範解答に切り替えられます。</p>
+<pre class="code sh">$ MODULE=../solutions/greeting.mjs node --test greeting.test.mjs
+$ MODULE=../solutions/counter.mjs node --test counter.test.mjs
+$ MODULE=../solutions/safe.mjs node --test safe.test.mjs
+$ MODULE=../solutions/app.mjs node --test app.test.mjs
+$ MODULE=../solutions/send.mjs node --test send.test.mjs
+$ bash check-server.sh ../solutions/server.mjs
+$ bash check-shutdown.sh ../solutions/graceful-server.mjs</pre>
+<div class="toolbar"><button class="btn" id="open-all">解答をすべて開く</button><button class="btn" id="close-all">解答をすべて閉じる</button></div>
+<div class="ex" id="ex1">
+<h3 data-toc="1 パスで返す文字を変える"><span class="badge b-basic">基本</span>問題1 パスで返す文字を変える<label class="check"><input type="checkbox" data-done="ex1">できた</label></h3>
+<div class="meta">本文 2, 4 ／ 使うファイル: <a href="#f-exercises-greeting-mjs">greeting.mjs</a>、<a href="#f-exercises-greeting-test-mjs">greeting.test.mjs</a></div>
+<p><a href="#f-exercises-greeting-mjs">greeting.mjs</a> の <code>handler(req, res)</code> を、次のように返すハンドラにしてください。</p>
+<div class="tbl"><table><tr><th>パス</th><th>ステータス</th><th>本文</th></tr><tr><td><code>/</code></td><td>200</td><td><code>トップページです</code>（最後に改行）</td></tr><tr><td><code>/hello?name=alice</code></td><td>200</td><td><code>こんにちは、aliceさん</code>（最後に改行）。<code>name</code> が無い・空なら <code>ゲスト</code></td></tr><tr><td>それ以外</td><td>404</td><td><code>見つかりません</code>（最後に改行）</td></tr></table></div>
+<ul><li>どれも <code>Content-Type: text/plain; charset=utf-8</code></li><li><code>Content-Length</code> は、本文の<strong>バイト数</strong></li></ul>
+<div class="sim" data-sim="ex-ex1-1"></div>
+<p><code>node greeting.mjs</code> で直接動かすと、127.0.0.1:9179 でサーバが起動します。ブラウザや <code>curl -i</code> でも確かめてください。</p>
+<details class="hint"><summary>ヒント</summary><div class="inner"><ul><li><code>req.url</code> は <code>/hello?name=alice</code> のようにクエリまで入っています。<code>const url = new URL(req.url, &#x27;http://localhost&#x27;);</code> で分けると、<code>url.pathname</code> が <code>/hello</code>、<code>url.searchParams.get(&#x27;name&#x27;)</code> が <code>&#x27;alice&#x27;</code>（無ければ <code>null</code>）になります（第2部の URL の話と同じです）。</li><li><code>null</code> や <code>&#x27;&#x27;</code> のときに <code>ゲスト</code> にするには、<code>|| &#x27;ゲスト&#x27;</code> が使えます。</li><li>3つとも返し方は同じなので、本文4節の <code>respond.mjs</code> のように書き、小さな関数 <code>sendText(res, status, text)</code> にまとめると楽です。</li></ul></div></details>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<pre class="code js">function sendText(res, status, text) {
+  res.statusCode = status;
+  res.setHeader(&#x27;Content-Type&#x27;, &#x27;text/plain; charset=utf-8&#x27;);
+  res.setHeader(&#x27;Content-Length&#x27;, Buffer.byteLength(text));
+  res.end(text);
+}
+
+export function handler(req, res) {
+  const url = new URL(req.url, &#x27;http://localhost&#x27;);
+  if (url.pathname === &#x27;/&#x27;) {
+    sendText(res, 200, &#x27;トップページです\n&#x27;);
+  } else if (url.pathname === &#x27;/hello&#x27;) {
+    const name = url.searchParams.get(&#x27;name&#x27;) || &#x27;ゲスト&#x27;;
+    sendText(res, 200, `こんにちは、${name}さん\n`);
+  } else {
+    sendText(res, 404, &#x27;見つかりません\n&#x27;);
+  }
+}</pre>
+<ul><li><code>req.url === &#x27;/hello&#x27;</code> で比べると、<code>/hello?name=alice</code> は当てはまりません。パスとクエリを <code>URL</code> で分けてから比べます。</li><li><code>new URL(req.url, &#x27;http://localhost&#x27;)</code> の2つ目は、<code>req.url</code> に無い「<code>http://ホスト</code>」の部分を補うためのものです。ここでは何でもかまいません。</li><li><code>Content-Length</code> に <code>text.length</code> を使うと、日本語の本文では短すぎる値になり、テスト「Content-Length は、本文のバイト数」が失敗します（本文4.2節）。</li><li>最後の <code>if (import.meta.main)</code> は、<code>node greeting.mjs</code> で直接動かしたときだけサーバを起動するためのものです。テストは <code>import</code> して <code>handler</code> だけを使うので、サーバは起動しません。</li></ul>
+<div class="ans-file" id="f-solutions-greeting-mjs"><pre class="code js" data-cap="solutions/greeting.mjs">// 練習問題1 の模範解答
+import http from &#x27;node:http&#x27;;
+
+function sendText(res, status, text) {
+  res.statusCode = status;
+  res.setHeader(&#x27;Content-Type&#x27;, &#x27;text/plain; charset=utf-8&#x27;);
+  res.setHeader(&#x27;Content-Length&#x27;, Buffer.byteLength(text));
+  res.end(text);
+}
+
+export function handler(req, res) {
+  const url = new URL(req.url, &#x27;http://localhost&#x27;);
+  if (url.pathname === &#x27;/&#x27;) {
+    sendText(res, 200, &#x27;トップページです\n&#x27;);
+  } else if (url.pathname === &#x27;/hello&#x27;) {
+    const name = url.searchParams.get(&#x27;name&#x27;) || &#x27;ゲスト&#x27;;
+    sendText(res, 200, `こんにちは、${name}さん\n`);
+  } else {
+    sendText(res, 404, &#x27;見つかりません\n&#x27;);
+  }
+}
+
+if (import.meta.main) {
+  http.createServer(handler).listen(9179, &#x27;127.0.0.1&#x27;, () =&gt; console.log(&#x27;http://127.0.0.1:9179/ で待っています（Ctrl+C で止める）&#x27;));
+}</pre></div>
+</div></details>
+</div>
+<div class="ex" id="ex2">
+<h3 data-toc="2 開かれた回数を JSON で返す"><span class="badge b-basic">基本</span>問題2 開かれた回数を JSON で返す<label class="check"><input type="checkbox" data-done="ex2">できた</label></h3>
+<div class="meta">本文 4 ／ 使うファイル: <a href="#f-exercises-counter-mjs">counter.mjs</a>、<a href="#f-exercises-counter-test-mjs">counter.test.mjs</a></div>
+<p><a href="#f-exercises-counter-mjs">counter.mjs</a> の <code>createCounterHandler()</code> を完成させてください。呼ぶと、次のように返すハンドラ（関数）を返します。</p>
+<div class="tbl"><table><tr><th>パス</th><th>ステータス</th><th>本文（JSON）</th></tr><tr><td><code>/count</code></td><td>200</td><td>数を 1 増やして <code>{&quot;count&quot;:増やした後の数}</code></td></tr><tr><td><code>/reset</code></td><td>200</td><td>数を 0 に戻して <code>{&quot;count&quot;:0,&quot;message&quot;:&quot;0 に戻しました&quot;}</code></td></tr><tr><td>それ以外</td><td>404</td><td><code>{&quot;error&quot;:&quot;見つかりません&quot;}</code>（数は変えない）</td></tr></table></div>
+<ul><li>どれも <code>Content-Type: application/json; charset=utf-8</code>、<code>Content-Length</code> はバイト数</li><li><code>createCounterHandler()</code> を2回呼んで作ったハンドラは、<strong>それぞれ別の数</strong>を持つ</li></ul>
+<div class="sim" data-sim="ex-ex2-1"></div>
+<details class="hint"><summary>ヒント</summary><div class="inner"><ul><li><code>createCounterHandler</code> の中で <code>let count = 0;</code> を作り、<code>(req, res) =&gt; { ... }</code> を <code>return</code> します。返した関数は <code>count</code> を覚えています（第11章のクロージャ。<code>makeCounter</code> と同じ形です）。</li><li>JSON の文字列は <code>JSON.stringify({ count })</code> で作ります。<code>{ count }</code> は <code>{ count: count }</code> の省略です。</li></ul></div></details>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<pre class="code js">export function createCounterHandler() {
+  let count = 0;
+
+  return (req, res) =&gt; {
+    if (req.url === &#x27;/count&#x27;) {
+      count++;
+      sendJson(res, 200, { count });
+    } else if (req.url === &#x27;/reset&#x27;) {
+      count = 0;
+      sendJson(res, 200, { count, message: &#x27;0 に戻しました&#x27; });
+    } else {
+      sendJson(res, 404, { error: &#x27;見つかりません&#x27; });
+    }
+  };
+}</pre>
+<p>（<code>sendJson</code> は、問題1の <code>sendText</code> の <code>Content-Type</code> を <code>application/json; charset=utf-8</code> にし、<code>JSON.stringify(value)</code> を本文にしたものです。）</p>
+<ul><li><code>let count = 0;</code> を関数の<strong>外</strong>（ファイルの一番上）に書くと、どのハンドラも同じ数を使うので、テスト「それぞれ別の数を持つ」が失敗します。</li><li>この数はメモリの中にあるだけなので、サーバを起動し直すと 0 に戻ります。<code>node --watch</code> で保存するたびに 0 に戻るのも同じ理由です（本文2.3節）。残したいデータはファイルやデータベースに書きます（第4部の成果物、第6部）。</li></ul>
+<div class="ans-file" id="f-solutions-counter-mjs"><pre class="code js" data-cap="solutions/counter.mjs">// 練習問題2 の模範解答
+import http from &#x27;node:http&#x27;;
+
+function sendJson(res, status, value) {
+  const body = JSON.stringify(value);
+  res.statusCode = status;
+  res.setHeader(&#x27;Content-Type&#x27;, &#x27;application/json; charset=utf-8&#x27;);
+  res.setHeader(&#x27;Content-Length&#x27;, Buffer.byteLength(body));
+  res.end(body);
+}
+
+export function createCounterHandler() {
+  let count = 0; // ハンドラを作るたびに、別の数を持つ（クロージャ）
+
+  return (req, res) =&gt; {
+    if (req.url === &#x27;/count&#x27;) {
+      count++;
+      sendJson(res, 200, { count });
+    } else if (req.url === &#x27;/reset&#x27;) {
+      count = 0;
+      sendJson(res, 200, { count, message: &#x27;0 に戻しました&#x27; });
+    } else {
+      sendJson(res, 404, { error: &#x27;見つかりません&#x27; });
+    }
+  };
+}
+
+if (import.meta.main) {
+  http.createServer(createCounterHandler()).listen(9179, &#x27;127.0.0.1&#x27;, () =&gt; console.log(&#x27;http://127.0.0.1:9179/count で待っています（Ctrl+C で止める）&#x27;));
+}</pre></div>
+</div></details>
+</div>
+<div class="ex" id="ex3">
+<h3 data-toc="3 例外が起きても 500 を返す safe"><span class="badge b-basic">基本</span>問題3 例外が起きても 500 を返す safe<label class="check"><input type="checkbox" data-done="ex3">できた</label></h3>
+<div class="meta">本文 5 ／ 使うファイル: <a href="#f-exercises-safe-mjs">safe.mjs</a>、<a href="#f-exercises-safe-test-mjs">safe.test.mjs</a></div>
+<p><a href="#f-exercises-safe-mjs">safe.mjs</a> に、ハンドラを包む関数 <code>safe(handler)</code> を作ってください。<code>http.createServer(safe(handler))</code> のように使います。</p>
+<ul><li>ハンドラが成功すれば、何もしない（ハンドラの返事がそのまま届く）</li><li>ハンドラが同期で例外を投げても、async で失敗しても、サーバを止めずに 500 を返す。本文は <code>サーバの中でエラーが起きました</code>（最後に改行）、<code>Content-Type: text/plain; charset=utf-8</code></li><li>例外の中身は客に見せず、<code>console.error</code> でサーバのログにだけ書く</li><li>ハンドラが返事の途中まで送ってから失敗したとき（<code>res.headersSent</code> が <code>true</code>）は、もう 500 は返せないので、<code>res.destroy()</code> で接続を切る</li></ul>
+<div class="sim" data-sim="ex-ex3-1"></div>
+<details class="hint"><summary>ヒント</summary><div class="inner"><ul><li>本文5.2節の <code>safe-server.mjs</code> の <code>try</code>/<code>catch</code> の部分を、関数にしたものです。<code>return async (req, res) =&gt; { try { await handler(req, res); } catch (err) { ... } };</code></li><li><code>await</code> を付けると、<code>handler</code> が同期で投げた例外も、async の失敗も、同じ <code>catch</code> に来ます。</li></ul></div></details>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<pre class="code js">export function safe(handler) {
+  return async (req, res) =&gt; {
+    try {
+      await handler(req, res);
+    } catch (err) {
+      console.error(`${req.method} ${req.url} でエラー:`, err);
+      if (res.headersSent) {
+        res.destroy();
+        return;
+      }
+      const body = &#x27;サーバの中でエラーが起きました\n&#x27;;
+      res.statusCode = 500;
+      res.setHeader(&#x27;Content-Type&#x27;, &#x27;text/plain; charset=utf-8&#x27;);
+      res.setHeader(&#x27;Content-Length&#x27;, Buffer.byteLength(body));
+      res.end(body);
+    }
+  };
+}</pre>
+<ul><li><code>await</code> を付けずに <code>handler(req, res);</code> と書くと、async の失敗は <code>catch</code> に来ません。テスト「async の失敗も 500」が失敗し、Node.js のバージョンによってはプロセスが終わります（本文5節）。</li><li>例外の <code>message</code> を客に返すと、ファイルのパスや SQL など、見せてはいけない中身が漏れることがあります。客には決まった文だけを返し、中身はログに書きます。</li><li>問題5の <code>createApp</code> は、これにリクエスト ID・アクセスログ・<code>HttpError</code> を足したものです。</li></ul>
+<div class="ans-file" id="f-solutions-safe-mjs"><pre class="code js" data-cap="solutions/safe.mjs">// 練習問題3 の模範解答
+export function safe(handler) {
+  return async (req, res) =&gt; {
+    try {
+      await handler(req, res); // 同期の例外も、async の失敗も、ここで catch に来る
+    } catch (err) {
+      console.error(`${req.method} ${req.url} でエラー:`, err);
+      if (res.headersSent) {
+        res.destroy(); // もう 500 は返せない。途中までの返事を切る
+        return;
+      }
+      const body = &#x27;サーバの中でエラーが起きました\n&#x27;;
+      res.statusCode = 500;
+      res.setHeader(&#x27;Content-Type&#x27;, &#x27;text/plain; charset=utf-8&#x27;);
+      res.setHeader(&#x27;Content-Length&#x27;, Buffer.byteLength(body));
+      res.end(body);
+    }
+  };
+}</pre></div>
+</div></details>
+</div>
+<div class="ex" id="ex4">
+<h3 data-toc="4 10個のハンドラが何を返すか予想する"><span class="badge b-basic">基本</span>問題4 10個のハンドラが何を返すか予想する（調べる問題）<label class="check"><input type="checkbox" data-done="ex4">できた</label></h3>
+<div class="meta">本文 4 ／ 使うファイル: <a href="#f-exercises-predict-handlers-mjs">predict-handlers.mjs</a>、<a href="#f-exercises-predict-run-mjs">predict-run.mjs</a></div>
+<p><a href="#f-exercises-predict-handlers-mjs">predict-handlers.mjs</a> に、少しずつ違う10個のハンドラがあります。それぞれについて、<strong>実行する前に</strong>次の3つを予想して書き出してください。</p>
+<ul><li>ステータス行とヘッダ（特に <code>Content-Length</code> か <code>Transfer-Encoding: chunked</code> か）</li><li>客に届く本文</li><li>サーバのプロセスは動き続けるか、終わるか</li></ul>
+<p>予想したら、<code>node predict-run.mjs 番号</code>（<code>all</code> で全部）で確かめます。<code>predict-run.mjs</code> はハンドラを別のプロセスのサーバ（127.0.0.1:9176）で動かし、客として生の HTTP のバイト列を送って、届いたものをそのまま表示します。</p>
+<div class="sim" data-sim="ex-ex4-1"></div>
+<p>予想と違ったものは、なぜそうなるのかを本文4節を見ながら説明してください。特に次の3つ。</p>
+<ul><li>2番: <code>write</code> の後に <code>statusCode = 404</code> としたのに、なぜ 200 なのか</li><li>6番: <code>Content-Length: 2</code> で <code>abc</code> を送ると、客には何が届くか。同じ接続で次のリクエストを送ったら、何が起きると思うか</li><li>9番: HEAD で開いたとき、<code>Content-Length</code> が無いのはなぜか。GET と同じにするにはどうするか（問題6につながります）</li></ul>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<p><code>node predict-run.mjs all</code> の結果をまとめると、次のようになります（Node 26 で確かめたもの）。</p>
+<div class="tbl"><table><tr><th>番号</th><th>届くもの</th><th>プロセス</th><th>理由</th></tr><tr><td>1</td><td>200、<code>Content-Length: 3</code>、<code>abc</code></td><td>動き続ける</td><td><code>end(本文)</code> だけなので、長さが分かる</td></tr><tr><td>2</td><td><strong>200</strong>、chunked、<code>x</code></td><td>動き続ける</td><td><code>write(&#x27;x&#x27;)</code> の時点でステータス行とヘッダが送られた。後から <code>statusCode = 404</code> としても、もう送ったものは変えられない</td></tr><tr><td>3</td><td>302、<code>Location: /next</code>、chunked で本文は空</td><td>動き続ける</td><td><code>writeHead</code> はヘッダをすぐ送る。その時点で <code>Content-Length</code> が無いので chunked になる</td></tr><tr><td>4</td><td>200、chunked、<code>途中まで</code> で止まる</td><td>動き続ける</td><td><code>end</code> を呼んでいないので、レスポンスが終わらない。客は待ち続ける（<code>predict-run.mjs</code> は2秒で諦める）</td></tr><tr><td>5</td><td>200、<code>Content-Length: 7</code>、<code>1回目</code></td><td><strong>終わる</strong></td><td>2回目の <code>end</code> が <code>ERR_STREAM_WRITE_AFTER_END</code> の <code>&#x27;error&#x27;</code> イベントになり、リスナーが無いので例外</td></tr><tr><td>6</td><td>200、<code>Content-Length: 2</code>、<code>abc</code>（3バイト届く）</td><td>動き続ける</td><td>Node.js は <code>Content-Length</code> と本文が合っているかを確かめずに送る。客は <code>ab</code> までを本文として読み、残りの <code>c</code> は次のレスポンスの先頭として読もうとする。同じ接続で次のリクエストを送ると、<code>cHTTP/1.1 200 OK...</code> を読むことになり、客はエラーにする</td></tr><tr><td>7</td><td>何も届かない</td><td><strong>終わる</strong></td><td><code>end(123)</code> は <code>ERR_INVALID_ARG_TYPE</code>。ヘッダを送る前に例外になったので、何も送られない</td></tr><tr><td>8</td><td>204、<code>Content-Type: text/plain</code>、本文なし</td><td>動き続ける</td><td>204 は本文を持てないので、Node.js が本文を捨てる</td></tr><tr><td>9</td><td>200、<code>Content-Type</code> だけ。<code>Content-Length</code> も本文もない</td><td>動き続ける</td><td>HEAD なので Node.js が本文を捨てる。そのとき、自動の <code>Content-Length</code> も付かない。GET と同じにするには、自分で <code>Content-Length: Buffer.byteLength(本文)</code> を付ける（問題6の解答）</td></tr><tr><td>10</td><td>200、<code>Set-Cookie: b=2</code> と <code>Set-Cookie: c=3</code></td><td>動き続ける</td><td><code>setHeader</code> は置き換え（<code>a=1</code> は消えた）、<code>appendHeader</code> は足す</td></tr></table></div>
+<p>5番と7番のように、1つのハンドラのまちがいでプロセスごと終わるものがあることを覚えておいてください。問題5の <code>createApp</code> で包むと、7番は 500 になります。5番は <code>&#x27;error&#x27;</code> イベントなので、<code>res.on(&#x27;error&#x27;, ...)</code> が無いと包んでも止まります（2回 <code>end</code> しないのが一番の対策です）。</p>
+
+</div></details>
+</div>
+<div class="ex" id="ex5">
+<h3 data-toc="5 ハンドラを包む createApp"><span class="badge b-app">応用</span>問題5 ハンドラを包む createApp<label class="check"><input type="checkbox" data-done="ex5">できた</label></h3>
+<div class="meta">本文 3, 5 ／ 使うファイル: <a href="#f-exercises-app-mjs">app.mjs</a>、<a href="#f-exercises-app-test-mjs">app.test.mjs</a></div>
+<p>本文5節の「ハンドラを包む」処理を、どのサーバでも使える部品にします。<a href="#f-exercises-app-mjs">app.mjs</a> の <code>createApp(handler, { logger, now })</code> を完成させてください。返り値は <code>http.createServer</code> に渡す関数です。</p>
+<pre class="code js">import http from &#x27;node:http&#x27;;
+import { createApp, HttpError } from &#x27;./app.mjs&#x27;;
+
+const server = http.createServer(createApp(async (req, res) =&gt; {
+  if (req.method !== &#x27;GET&#x27;) throw new HttpError(405, &#x27;このメソッドは使えません&#x27;, { headers: { Allow: &#x27;GET&#x27; } });
+  res.end(&#x27;ok&#x27;);
+}));</pre>
+<p>仕様:</p>
+<ol><li><strong>リクエスト ID</strong>: 客が <code>X-Request-Id</code> ヘッダを付けてきて、それが英数字とハイフンだけの 1〜64 文字なら、それを使う。そうでなければ <code>crypto.randomUUID()</code> で作る。<code>req.id</code> に入れ、レスポンスの <code>X-Request-Id</code> ヘッダにも付ける</li><li><strong>例外</strong>: ハンドラが同期で例外を投げても、async で失敗しても、サーバは止めない
+<ul><li><code>HttpError</code> で、ステータスが 400 番台なら、そのステータスと、<code>err.headers</code> のヘッダで、<code>{ &quot;error&quot;: メッセージ, &quot;requestId&quot;: ID }</code> の JSON を返す。エラーのログ（<code>logger.error</code>）には書かない（客の間違いなので）</li><li>それ以外（<code>HttpError</code> の 500 番台も含む）は、<code>logger.error</code> に中身を書き、客には 500 と <code>{ &quot;error&quot;: &quot;Internal Server Error&quot;, &quot;requestId&quot;: ID }</code> を返す。<strong>メッセージを見せない</strong></li><li>JSON は <code>Content-Type: application/json; charset=utf-8</code> で、<code>Content-Length</code> はバイト数</li><li>ヘッダを送った後の失敗なら、接続を切る（<code>res.destroy()</code>）</li></ul></li><li><strong>アクセスログ</strong>: レスポンスが閉じたときに、<code>logger.info</code> に1行で <code>メソッド URL ステータス 時間ms ID</code> を書く（例: <code>POST /items?x=1 201 42ms 6f1c...</code>）。時間は <code>now()</code>（既定は <code>performance.now()</code>）の差を四捨五入したもの。最後まで返す前に客が切ったら、ステータスの代わりに <code>aborted</code> と書く</li></ol>
+<pre class="code sh">$ node --test app.test.mjs</pre>
+<p>最初は 9 個のテストがすべて失敗します。すべて通れば完成です。</p>
+<p>考えてみてください: なぜ、客が送ってきた <code>X-Request-Id</code> を、確かめずにそのまま使ってはいけないのでしょう（ヒント: その値はアクセスログの1行に書かれます。スペースや、<code>200 1ms</code> のような文字が入っていたら？ 1万文字だったら？）。</p>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<p><a href="#f-solutions-app-mjs">app.mjs</a> のポイント:</p>
+<ul><li><strong><code>res.once(&#x27;close&#x27;, ...)</code> でログを書く。</strong> <code>close</code> は、最後まで返せたときも、客が先に切ったときも1回だけ来るので、ログが抜けたり2回書かれたりしません。<code>res.writableFinished</code> が <code>false</code> なら <code>aborted</code></li><li>時間は、ハンドラを呼ぶ前の <code>now()</code> と、<code>close</code> のときの <code>now()</code> の差。<code>now</code> を引数で差し替えられるようにしたので、テストでは「ちょうど 42ms」を作れる（第3部 第16章10節の「時計を差し替える」）</li><li><code>await handler(req, res)</code> を <code>try</code> で囲む。同期の例外も、rejected も、ここで捕まる</li><li><code>HttpError</code> の 400 番台だけをメッセージごと返す。500 番台はサーバの問題なので、<code>HttpError</code> でも中身を見せない</li><li>ヘッダを送った後なら、<code>res.destroy()</code></li></ul>
+<p><strong><code>X-Request-Id</code> を確かめる理由</strong>: 客が送ってきた値は、そのままアクセスログに書かれます。スペースや <code>GET /admin 200 1ms</code> のような文字を入れた値を送られると、ログの1行の形が崩れ、ログを列に分けて読む道具（第3部 第11章の <code>parseLine</code> のようなもの）が、偽の値を読んでしまいます（ログインジェクション）。とても長い値で、ログの量を増やされることもあります。HTTP のヘッダの値には改行を入れられない（Node.js が受け付けない）ので、気をつけるのは改行以外の文字と長さです。決まった形（<code>/^[A-Za-z0-9-]{1,64}$/</code>）のときだけ使い、それ以外は自分で作ります。前に置いた別のサーバ（リバースプロキシなど）が付けた ID を受け継げるので、複数のサーバをまたいでログを追えるのが、客の ID を使う利点です。</p>
+<p>第5部の Express では、この部品が「エラーハンドリングのミドルウェア」と「ログのミドルウェア」（morgan など）に分かれています。</p>
+<div class="ans-file" id="f-solutions-app-mjs"><pre class="code js" data-cap="solutions/app.mjs">// 練習問題5 解答例: ハンドラを包んで、エラー・リクエスト ID・アクセスログをまとめて扱う
+import crypto from &#x27;node:crypto&#x27;;
+
+// 客に見せてよいエラー（400 番台）。メッセージをそのまま返す
+export class HttpError extends Error {
+  constructor(status, message, { headers = {} } = {}) {
+    super(message);
+    this.name = &#x27;HttpError&#x27;;
+    this.status = status;
+    this.headers = headers;
+  }
+}
+
+const ID_RE = /^[A-Za-z0-9-]{1,64}$/;
+
+function sendError(res, status, message, requestId, headers = {}) {
+  const body = JSON.stringify({ error: message, requestId });
+  res.writeHead(status, {
+    &#x27;Content-Type&#x27;: &#x27;application/json; charset=utf-8&#x27;,
+    &#x27;Content-Length&#x27;: Buffer.byteLength(body),
+    ...headers,
+  });
+  res.end(body);
+}
+
+/**
+ * @param {(req, res) =&gt; unknown} handler
+ * @param {{ logger?: { info: Function, error: Function }, now?: () =&gt; number }} [options]
+ * @returns {(req, res) =&gt; Promise&lt;void&gt;} http.createServer に渡す関数
+ */
+export function createApp(handler, { logger = console, now = () =&gt; performance.now() } = {}) {
+  return async (req, res) =&gt; {
+    const start = now();
+    // 客が付けてきた ID は、形が正しいときだけ使う（ログに変な文字を書かせない）
+    const incoming = req.headers[&#x27;x-request-id&#x27;];
+    const id = typeof incoming === &#x27;string&#x27; &amp;&amp; ID_RE.test(incoming) ? incoming : crypto.randomUUID();
+    req.id = id;
+    res.setHeader(&#x27;X-Request-Id&#x27;, id);
+
+    // close は、終わりまで返せたときも、客が先に切ったときも、必ず1回来る
+    res.once(&#x27;close&#x27;, () =&gt; {
+      const ms = Math.round(now() - start);
+      const status = res.writableFinished ? res.statusCode : &#x27;aborted&#x27;;
+      logger.info(`${req.method} ${req.url} ${status} ${ms}ms ${id}`);
+    });
+
+    try {
+      await handler(req, res);
+    } catch (err) {
+      const isClient = err instanceof HttpError &amp;&amp; err.status &gt;= 400 &amp;&amp; err.status &lt; 500;
+      if (!isClient) logger.error(`[${id}] ${req.method} ${req.url}`, err);
+      if (res.headersSent) {
+        res.destroy(); // 途中まで返してしまった。切って、失敗したことを客に伝える
+        return;
+      }
+      if (isClient) sendError(res, err.status, err.message, id, err.headers);
+      else sendError(res, 500, &#x27;Internal Server Error&#x27;, id); // 中身（スタックなど）は見せない
+    }
+  };
+}</pre></div>
+</div></details>
+</div>
+<div class="ex" id="ex6">
+<h3 data-toc="6 返し方の部品"><span class="badge b-app">応用</span>問題6 返し方の部品<label class="check"><input type="checkbox" data-done="ex6">できた</label></h3>
+<div class="meta">本文 4, 6 ／ 使うファイル: <a href="#f-exercises-send-mjs">send.mjs</a>、<a href="#f-exercises-send-test-mjs">send.test.mjs</a></div>
+<p>本文6節の部品を <a href="#f-exercises-send-mjs">send.mjs</a> に作ります。第18章からは、この部品を使います。</p>
+<div class="tbl"><table><tr><th>関数</th><th>すること</th></tr><tr><td><code>sendText(res, status, text, headers?)</code></td><td><code>Content-Type: text/plain; charset=utf-8</code></td></tr><tr><td><code>sendHtml(res, status, html, headers?)</code></td><td><code>Content-Type: text/html; charset=utf-8</code></td></tr><tr><td><code>sendJson(res, status, value, headers?)</code></td><td><code>Content-Type: application/json; charset=utf-8</code>。<code>JSON.stringify</code> できない値（<code>undefined</code> など）なら <code>TypeError</code> を投げる</td></tr><tr><td><code>redirect(res, location, status = 302)</code></td><td><code>Location</code> ヘッダ。ステータスが 301・302・303・307・308 でなければ <code>RangeError</code> を投げる</td></tr><tr><td><code>noContent(res, headers?)</code></td><td>204</td></tr></table></div>
+<p>共通の決まり:</p>
+<ul><li><code>Content-Length</code> は<strong>バイト数</strong></li><li><code>headers</code> で渡されたヘッダも付ける</li><li>204 と 304 のときは、本文も <code>Content-Type</code> も <code>Content-Length</code> も付けない</li><li>HEAD のリクエストには、GET と同じ <code>Content-Length</code> を付け、本文は送らない（<code>res.req</code> で、そのレスポンスのリクエストを見られます）</li><li>ヘッダを全部決めてから、<code>end</code> を1回だけ呼ぶ</li></ul>
+<p><code>sendText</code> だけ書いてありますが、まちがいが2つあります。</p>
+<pre class="code sh">$ node --test send.test.mjs</pre>
+<p>最初は 9 個のうち 8 個が失敗します（HEAD のテストは、たまたま通ります）。すべて通れば完成です。</p>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<p><a href="#f-solutions-send-mjs">send.mjs</a> では、5つの関数すべてが、内部の <code>send(res, status, type, body, headers)</code> を呼ぶ形にしました。決まり（バイト数、charset、204・304、HEAD）を1か所で守れば、すべての関数で守られます。</p>
+<p><code>sendText</code> のまちがいは2つでした。</p>
+<ol><li><code>Content-Length: text.length</code> は文字数。<code>Buffer.from(text, &#x27;utf8&#x27;)</code> にしてから <code>.length</code> を使う</li><li><code>Content-Type</code> に <code>charset=utf-8</code> が無い。無いと、ブラウザが文字コードを推測して、文字化けすることがある（第2部 第7章）</li></ol>
+<p>HEAD のときは <code>res.end()</code> に本文を渡していません。渡しても Node.js が捨てますが、渡さない方が「HEAD では本文を送らない」ことがコードから分かります。</p>
+<div class="ans-file" id="f-solutions-send-mjs"><pre class="code js" data-cap="solutions/send.mjs">// 練習問題6 解答例: 返事を返す小さな道具
+// どれも「ヘッダを先に全部決めて、end を1回だけ呼ぶ」形にそろえる
+const NO_BODY = new Set([204, 304]);
+const REDIRECTS = new Set([301, 302, 303, 307, 308]);
+
+function send(res, status, type, body, headers = {}) {
+  if (NO_BODY.has(status)) {
+    // 204 と 304 は本文を持てない。Content-Type も Content-Length も付けない
+    res.writeHead(status, headers);
+    res.end();
+    return;
+  }
+  // 修正: 文字数ではなくバイト数（日本語は 1 文字 3 バイト）
+  const buf = Buffer.from(body, &#x27;utf8&#x27;);
+  res.writeHead(status, {
+    &#x27;Content-Type&#x27;: `${type}; charset=utf-8`, // 修正: 文字コードを書く
+    &#x27;Content-Length&#x27;: buf.length,
+    ...headers,
+  });
+  // HEAD でも Content-Length は GET と同じ値にしておく。本文は Node が捨ててくれる
+  res.end(res.req.method === &#x27;HEAD&#x27; ? undefined : buf);
+}
+
+export function sendText(res, status, text, headers) {
+  send(res, status, &#x27;text/plain&#x27;, String(text), headers);
+}
+
+export function sendHtml(res, status, html, headers) {
+  send(res, status, &#x27;text/html&#x27;, String(html), headers);
+}
+
+export function sendJson(res, status, value, headers) {
+  // 追加: undefined は JSON にできない（JSON.stringify が undefined を返す）
+  const json = JSON.stringify(value);
+  if (json === undefined) throw new TypeError(&#x27;JSON にできない値です&#x27;);
+  send(res, status, &#x27;application/json&#x27;, json, headers);
+}
+
+export function redirect(res, location, status = 302) {
+  if (!REDIRECTS.has(status)) throw new RangeError(`リダイレクトに使えないステータスです: ${status}`);
+  // 本文はおまけ（Location を読まない古い道具のため）。HTML にはしない
+  send(res, status, &#x27;text/plain&#x27;, `Redirecting to ${location}\n`, { Location: location });
+}
+
+export function noContent(res, headers) {
+  send(res, 204, &#x27;&#x27;, &#x27;&#x27;, headers);
+}</pre></div>
+</div></details>
+</div>
+<div class="ex" id="ex7">
+<h3 data-toc="7 動いているように見える伝言板のバグを直す"><span class="badge b-adv">発展</span>問題7 動いているように見える伝言板のバグを直す<label class="check"><input type="checkbox" data-done="ex7">できた</label></h3>
+<div class="meta">本文 4, 5 ／ 使うファイル: <a href="#f-exercises-buggy-server-mjs">buggy-server.mjs</a>、<a href="#f-exercises-check-server-sh">check-server.sh</a></div>
+<p><a href="#f-exercises-buggy-server-mjs">buggy-server.mjs</a> は、伝言を一覧・追加できる小さなサーバです。ブラウザで <a href="http://127.0.0.1:9177/" target="_blank" rel="noopener">http://127.0.0.1:9177/</a> を開くと、一見ちゃんと動いています。でも、確認スクリプトを動かすと、12 個のうち 9 個が失敗します。</p>
+<div class="sim" data-sim="ex-ex7-1"></div>
+<p>すべて通るように直してください。API は次のとおりです。</p>
+<div class="tbl"><table><tr><th>メソッドとパス</th><th>返すもの</th></tr><tr><td><code>GET /</code></td><td>伝言の一覧の HTML。<code>Content-Type: text/html; charset=utf-8</code>、<code>Cache-Control: no-store</code></td></tr><tr><td><code>GET /api/messages</code></td><td>伝言の一覧の JSON</td></tr><tr><td><code>GET /api/messages/:id</code></td><td>1件の JSON。無ければ 404</td></tr><tr><td><code>POST /api/messages</code></td><td>JSON のボディ <code>{ &quot;name&quot;: &quot;...&quot;, &quot;text&quot;: &quot;...&quot; }</code> で追加。201 と <code>Location: /api/messages/新しい id</code>。JSON として読めなければ 400</td></tr><tr><td><code>GET /api/stats</code></td><td><code>stats.json</code> の中身。ファイルが無い（このフォルダには置いていません）ときは 500。サーバは止まらない</td></tr></table></div>
+<details class="hint"><summary>ヒント</summary><div class="inner"><ul><li>失敗の中には、同じ原因から来ているものがあります。1つ直すと、まとめて通ることがあります</li><li>サーバが止まったときは、確認スクリプトが起動し直してから次へ進みます。サーバのターミナルの出力（スクリプトの最後に表示されます）も見てください</li><li>日本語の本文で、<code>Content-Length</code> の値と本文のバイト数が合っているか</li><li><code>if</code> の中で返した後に、その先まで進んでしまっていないか</li></ul></div></details>
+<p>直せたら、<code>bash check-server.sh</code> が「すべて成功しました」になります。</p>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<p><a href="#f-solutions-server-mjs">server.mjs</a> で直したのは、次の6か所です（コメントの <code>// 修正:</code>・<code>// 追加:</code>）。</p>
+<div class="tbl"><table><tr><th>失敗していた確認</th><th>原因</th><th>直し方</th></tr><tr><td>1・2・3</td><td><code>write</code> の後に <code>setHeader(&#x27;Cache-Control&#x27;)</code> で <code>ERR_HTTP_HEADERS_SENT</code>。例外でプロセスが終わる。charset も無い</td><td>ヘッダをすべて決めてから、本文を <code>end</code> で1回で送る</td></tr><tr><td>4・5</td><td><code>Content-Length</code> に <code>body.length</code>（文字数）。日本語の分だけ短く、JSON の途中で切れる</td><td><code>Buffer.byteLength(body)</code>。<code>charset=utf-8</code> も付ける</td></tr><tr><td>6</td><td>見つからないときに何も返さない。客は待ち続ける</td><td>404 を返す</td></tr><tr><td>10</td><td>400 を返した後、<code>return</code> しないので先に進み、<code>data.name</code>（<code>data</code> は <code>undefined</code>）で例外</td><td>返した後は <code>return</code>。ボディは <code>for await</code> で最後まで読んでから使う</td></tr><tr><td>11・12</td><td><code>stats.json</code> が無いと <code>readFile</code> が rejected。unhandled rejection でプロセスが終わる</td><td>ハンドラ全体を <code>try/catch</code> で包み、500 を返す</td></tr></table></div>
+<p><code>name</code>・<code>text</code> が文字列かどうかも確かめるようにしました（確認スクリプトには無い、おまけです）。ボディの読み方と、大きすぎるボディを断る方法は第20章で扱います。</p>
+<div class="ans-file" id="f-solutions-server-mjs"><pre class="code js" data-cap="solutions/server.mjs">// 練習問題7 解答例: 伝言板の小さなサーバ（直したもの）
+// 使い方: node server.mjs   → http://127.0.0.1:9177/
+import fs from &#x27;node:fs/promises&#x27;;
+import http from &#x27;node:http&#x27;;
+
+const PORT = Number(process.env.PORT ?? 9177);
+const messages = [
+  { id: 1, name: &#x27;alice&#x27;, text: &#x27;はじめまして&#x27; },
+  { id: 2, name: &#x27;Node&#x27;, text: &#x27;こんにちは、世界&#x27; },
+];
+let nextId = 3;
+
+function sendJson(res, status, data, headers = {}) {
+  const body = JSON.stringify(data);
+  res.writeHead(status, {
+    &#x27;Content-Type&#x27;: &#x27;application/json; charset=utf-8&#x27;,
+    // 修正: 文字の数（body.length）ではなく、バイトの数
+    &#x27;Content-Length&#x27;: Buffer.byteLength(body),
+    ...headers,
+  });
+  res.end(body);
+}
+
+async function readBody(req) {
+  const chunks = [];
+  for await (const chunk of req) chunks.push(chunk);
+  return Buffer.concat(chunks).toString(&#x27;utf8&#x27;);
+}
+
+const escapeHtml = (s) =&gt; s.replace(/[&amp;&lt;&gt;&quot;&#x27;]/g, (c) =&gt; ({ &#x27;&amp;&#x27;: &#x27;&amp;amp;&#x27;, &#x27;&lt;&#x27;: &#x27;&amp;lt;&#x27;, &#x27;&gt;&#x27;: &#x27;&amp;gt;&#x27;, &#x27;&quot;&#x27;: &#x27;&amp;quot;&#x27;, &quot;&#x27;&quot;: &#x27;&amp;#39;&#x27; })[c]);
+
+async function handle(req, res) {
+  const { pathname } = new URL(req.url, &#x27;http://localhost&#x27;);
+
+  if (req.method === &#x27;GET&#x27; &amp;&amp; pathname === &#x27;/&#x27;) {
+    const items = messages.map((m) =&gt; `&lt;li&gt;${escapeHtml(m.name)}: ${escapeHtml(m.text)}&lt;/li&gt;`).join(&#x27;\n&#x27;);
+    // 修正: ヘッダは本文を書く前に全部決める。charset も付ける
+    res.setHeader(&#x27;Content-Type&#x27;, &#x27;text/html; charset=utf-8&#x27;);
+    res.setHeader(&#x27;Cache-Control&#x27;, &#x27;no-store&#x27;);
+    res.end(`&lt;!doctype html&gt;\n&lt;meta charset=&quot;utf-8&quot;&gt;\n&lt;title&gt;伝言板&lt;/title&gt;\n&lt;ul&gt;\n${items}\n&lt;/ul&gt;\n`);
+    return;
+  }
+
+  if (req.method === &#x27;GET&#x27; &amp;&amp; pathname === &#x27;/api/messages&#x27;) {
+    sendJson(res, 200, messages);
+    return;
+  }
+
+  const m = /^\/api\/messages\/(\d+)$/.exec(pathname);
+  if (req.method === &#x27;GET&#x27; &amp;&amp; m) {
+    const found = messages.find((x) =&gt; x.id === Number(m[1]));
+    if (!found) {
+      sendJson(res, 404, { error: &#x27;ありません&#x27; }); // 修正: 見つからないときも、必ず返す
+      return;
+    }
+    sendJson(res, 200, found);
+    return;
+  }
+
+  if (req.method === &#x27;POST&#x27; &amp;&amp; pathname === &#x27;/api/messages&#x27;) {
+    // 修正: ボディを最後まで読んでから使う
+    const text = await readBody(req);
+    let data;
+    try {
+      data = JSON.parse(text);
+    } catch {
+      sendJson(res, 400, { error: &#x27;JSON ではありません&#x27; });
+      return; // 修正: 返した後は、先に進まない
+    }
+    if (typeof data?.name !== &#x27;string&#x27; || typeof data?.text !== &#x27;string&#x27;) {
+      sendJson(res, 400, { error: &#x27;name と text を文字列で送ってください&#x27; });
+      return;
+    }
+    const msg = { id: nextId++, name: data.name, text: data.text };
+    messages.push(msg);
+    sendJson(res, 201, msg, { Location: `/api/messages/${msg.id}` });
+    return;
+  }
+
+  if (req.method === &#x27;GET&#x27; &amp;&amp; pathname === &#x27;/api/stats&#x27;) {
+    // stats.json が無ければ失敗する。失敗は下の try/catch で 500 にする
+    const stats = JSON.parse(await fs.readFile(new URL(&#x27;./stats.json&#x27;, import.meta.url), &#x27;utf8&#x27;));
+    sendJson(res, 200, stats);
+    return;
+  }
+
+  sendJson(res, 404, { error: &#x27;ありません&#x27; });
+}
+
+const server = http.createServer(async (req, res) =&gt; {
+  // 追加: ハンドラの中の失敗を、ここでまとめて 500 にする。サーバは止めない
+  try {
+    await handle(req, res);
+  } catch (err) {
+    console.error(`${req.method} ${req.url}:`, err);
+    if (!res.headersSent) sendJson(res, 500, { error: &#x27;サーバの中でエラーが起きました&#x27; });
+    else res.destroy();
+  }
+});
+
+server.listen(PORT, &#x27;127.0.0.1&#x27;, () =&gt; console.log(`http://127.0.0.1:${PORT}/ で待っています`));</pre></div>
+</div></details>
+</div>
+<div class="ex" id="ex8">
+<h3 data-toc="8 SIGTERM で安全に止まるサーバ"><span class="badge b-adv">発展</span>問題8 SIGTERM で安全に止まるサーバ<label class="check"><input type="checkbox" data-done="ex8">できた</label></h3>
+<div class="meta">本文 7 ／ 使うファイル: <a href="#f-exercises-graceful-server-mjs">graceful-server.mjs</a>、<a href="#f-exercises-check-shutdown-sh">check-shutdown.sh</a></div>
+<p><a href="#f-exercises-graceful-server-mjs">graceful-server.mjs</a> に、SIGTERM と SIGINT を受け取ったときの処理を書いてください。サーバには3つのパスがあります。</p>
+<div class="tbl"><table><tr><th>パス</th><th>すること</th></tr><tr><td><code>/</code></td><td>すぐに返す</td></tr><tr><td><code>/slow</code></td><td>1 秒かけて返す</td></tr><tr><td><code>/hang</code></td><td>返さない（終わらない処理のつもり）</td></tr></table></div>
+<p>また、10 秒ごとにログを書く <code>setInterval</code> が動いています。</p>
+<p>仕様（本文7節）:</p>
+<ol><li>シグナルを受け取ったら、新しい接続を受け付けるのをやめる</li><li>処理中のリクエストは最後まで返し、すべて終わったら<strong>終了コード 0</strong> で自然に終わる（<code>process.exit()</code> は使わない）</li><li>keep-alive の接続が開いたままでも、待たずに終わる。止め始めた後に返事を終えた接続も同じ</li><li>環境変数 <code>SHUTDOWN_TIMEOUT_MS</code>（既定 3000）だけ待っても終わらなければ、残りの接続を切って<strong>終了コード 1</strong> で終わる</li><li>止めている途中にもう一度シグナルが来たら、すぐに<strong>終了コード 1</strong> で終わる</li></ol>
+<pre class="code sh">$ bash check-shutdown.sh</pre>
+<p>確認スクリプトは、<code>SHUTDOWN_TIMEOUT_MS=1000</code> でサーバを5回起動し、いろいろな状況で SIGTERM を送ります。何も書いていない状態では、15 個のうち 9 個が失敗します（SIGTERM の既定の動きで、すぐに終わるため。終了コードは 143）。すべて通れば完成です。</p>
+<details class="hint"><summary>ヒント</summary><div class="inner"><p> <code>server.close()</code> を呼んだのにプロセスが終わらないときは、「まだ何が残っているか」を考えてください。接続だけでなく、タイマーも「残っているもの」です。</p></div></details>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<p><a href="#f-solutions-graceful-server-mjs">graceful-server.mjs</a> のポイントは、本文7節の手順に、2つを足したものです。</p>
+<ul><li><strong><code>clearInterval(statsTimer)</code></strong>: これが無いと、接続が全部閉じても、10 秒ごとのタイマーが残っているので、プロセスが終わりません。確認スクリプトでは、7 件が「終わらない（timeout）」か「時間がかかりすぎる」で失敗します</li><li><strong>止めている途中の返事に <code>Connection: close</code></strong>: <code>/slow</code> を処理している途中で止め始めると、その接続は <code>close()</code> の時点では「処理中」なので閉じられません。返事の後は keep-alive の接続として残り、<code>keepAliveTimeout</code>（既定 5 秒）が過ぎるまでプロセスは終われません。確認スクリプトの3では、上限の 1 秒で切られて、終了コードが 1 になります。<code>Connection: close</code> を付けると、Node.js は返事の後に接続を閉じます</li></ul>
+<p><code>closeIdleConnections()</code> は、Node 19 からは <code>close()</code> が同じことをしてくれるので、無くても確認スクリプトは通ります（Node 26 で確かめた）。古い Node.js でも動くように、また何をしたいのかがコードから分かるように、書いておいています。</p>
+<p><code>server.close()</code> のコールバックの中で <code>process.exit()</code> を呼ばないのは、第3部 第16章6.1節と同じ理由です。ログをファイルやパイプに書いている途中なら、<code>exit</code> で捨てられることがあります。すべてが終われば、Node.js は自然に終わります。</p>
+<div class="ans-file" id="f-solutions-graceful-server-mjs"><pre class="code js" data-cap="solutions/graceful-server.mjs">// 練習問題8 解答例: SIGTERM / SIGINT で安全に止まるサーバ
+// 使い方: node graceful-server.mjs   （止めるのは Ctrl+C か kill PID）
+import http from &#x27;node:http&#x27;;
+
+const PORT = Number(process.env.PORT ?? 9178);
+const SHUTDOWN_TIMEOUT_MS = Number(process.env.SHUTDOWN_TIMEOUT_MS ?? 3000);
+
+const sleep = (ms) =&gt; new Promise((r) =&gt; setTimeout(r, ms));
+let served = 0;
+let stopping = false;
+
+const server = http.createServer(async (req, res) =&gt; {
+  if (req.url === &#x27;/slow&#x27;) await sleep(1000);
+  if (req.url === &#x27;/hang&#x27;) return; // わざと返さない（終わらない処理のつもり）
+  served++;
+  // 追加: 止めている途中なら「この返事のあと接続を閉じる」と伝える。
+  // これが無いと、keep-alive の客とつながったままになり、keepAliveTimeout（5 秒）まで終われない
+  if (stopping) res.setHeader(&#x27;Connection&#x27;, &#x27;close&#x27;);
+  res.setHeader(&#x27;Content-Type&#x27;, &#x27;text/plain; charset=utf-8&#x27;);
+  res.end(`${req.url} done\n`);
+});
+
+// 10 秒ごとに、何件返したかをログに書く
+const statsTimer = setInterval(() =&gt; console.log(`これまでに ${served} 件返しました`), 10_000);
+
+function shutdown(signal) {
+  if (stopping) {
+    // 2回目: 待たずに終わる
+    console.error(`${signal}（2回目）: すぐに終わります`);
+    process.exit(1);
+  }
+  stopping = true;
+  console.error(`${signal}: 止め始めます`);
+
+  // 追加: これを止めないと、サーバが閉じてもプロセスが終わらない
+  clearInterval(statsTimer);
+
+  server.close((err) =&gt; {
+    console.error(&#x27;すべての接続が閉じました&#x27;);
+    if (err) process.exitCode = 1;
+    // ここで process.exit() は呼ばない。残った仕事（ログの書き出しなど）が終わってから、自然に終わる
+  });
+  server.closeIdleConnections(); // 念のため。Node 19 からは close() も、いま何もしていない接続を閉じてくれる
+
+  const timer = setTimeout(() =&gt; {
+    console.error(`${SHUTDOWN_TIMEOUT_MS}ms 待っても終わらないので、残りの接続を切ります`);
+    process.exitCode = 1;
+    server.closeAllConnections();
+  }, SHUTDOWN_TIMEOUT_MS);
+  timer.unref(); // このタイマーのせいで終われない、ということがないように
+}
+process.on(&#x27;SIGTERM&#x27;, () =&gt; shutdown(&#x27;SIGTERM&#x27;));
+process.on(&#x27;SIGINT&#x27;, () =&gt; shutdown(&#x27;SIGINT&#x27;));
+
+server.listen(PORT, &#x27;127.0.0.1&#x27;, () =&gt; console.log(`http://127.0.0.1:${PORT}/ で待っています（PID ${process.pid}）`));</pre></div>
+</div></details>
+</div>
+<div class="pager"><a href="#text">← 本文に戻る</a><a href="../../ch18-routing/html/index.html">次: 第18章 ルーティングを自作する →</a></div>
+</article>
+</section>
+<section class="view" id="view-samples" data-view="samples" hidden>
+<article>
+<h2 id="samples-top" data-toc="サンプルの一覧">第17章 サンプル</h2>
+<div class="tbl"><table><tr><th>ファイル</th><th>内容</th><th>本文の節</th><th>ポート</th></tr><tr><td><a href="#f-samples-hello-server-mjs">hello-server.mjs</a></td><td>「手を動かす」の完成形（本文では <code>hello.mjs</code>）。いちばん小さなサーバ。<code>createServer</code>・<code>listen</code>・<code>req.url</code></td><td>2</td><td>9170</td></tr><tr><td><a href="#f-samples-events-mjs">events.mjs</a></td><td>「手を動かす」の完成形。<code>request</code>・<code>end</code>・<code>finish</code>・<code>close</code> の順番を表示する</td><td>3</td><td>9179</td></tr><tr><td><a href="#f-samples-respond-mjs">respond.mjs</a></td><td>「手を動かす」の完成形。テキストと JSON を返し分ける。<code>Content-Length</code> はバイト数</td><td>4</td><td>9179</td></tr><tr><td><a href="#f-samples-safe-server-mjs">safe-server.mjs</a></td><td>「手を動かす」の完成形。ハンドラの例外を捕まえて 500 を返す</td><td>5</td><td>9179</td></tr><tr><td><a href="#f-samples-stop-server-mjs">stop-server.mjs</a></td><td>「手を動かす」の完成形。Ctrl+C で、処理中のリクエストを返してから止まる</td><td>7</td><td>9179</td></tr><tr><td><a href="#f-samples-lifecycle-demo-mjs">lifecycle-demo.mjs</a></td><td>1つのリクエストで起きるイベント（<code>connection</code>・<code>request</code>・<code>data</code>・<code>end</code>・<code>finish</code>・<code>close</code>）、keep-alive、客が先に切ったとき</td><td>3</td><td>9171</td></tr><tr><td><a href="#f-samples-response-demo-mjs">response-demo.mjs</a></td><td><code>setHeader</code>・<code>writeHead</code>・<code>write</code>・<code>end</code>、Content-Length と chunked、遅すぎる <code>setHeader</code>、2回目の <code>end</code>、<code>end</code> を呼ばない、HEAD</td><td>4</td><td>9172</td></tr><tr><td><a href="#f-samples-crash-demo-mjs">crash-demo.mjs</a></td><td>ハンドラの例外でプロセスごと止まる様子と、包んで 500 を返す書き方（<code>safe</code>）。コールバックの中の例外</td><td>5</td><td>9173</td></tr><tr><td><a href="#f-samples-shutdown-demo-mjs">shutdown-demo.mjs</a></td><td>SIGINT・SIGTERM で安全に止まる。処理中を返してから終わる、2回目はすぐ終わる、上限の時間</td><td>7</td><td>9174</td></tr><tr><td><a href="#f-samples-timeout-demo-mjs">timeout-demo.mjs</a></td><td><code>headersTimeout</code> と <code>keepAliveTimeout</code>。自分のサーバに、同じプロセスから遅い客をつなぐ</td><td>8</td><td>9175</td></tr></table></div>
+<p>外部のパッケージは使わないので、<code>npm install</code> は不要です。<code>~/dev/part04/ch17-minimal-server/samples</code> で（<code>cd samples</code> で移ってから）、次のように動かします。9179 番を使う「手を動かす」の完成形は、1つずつ動かしてください（同時に動かすと、2つ目が <code>EADDRINUSE</code> になります）。どのサーバも <code>127.0.0.1</code> だけで待ち受けるので、同じ Mac の中からしか開けません。</p>
+<pre class="code sh">$ node hello-server.mjs          # 止めるのは Ctrl+C
+$ node lifecycle-demo.mjs
+$ node response-demo.mjs
+$ node crash-demo.mjs            # /throw を開くと、プロセスが終わる
+$ node crash-demo.mjs safe       # 例外を捕まえて 500 を返す
+$ node shutdown-demo.mjs
+$ node timeout-demo.mjs          # 5 秒ほどで自分で終わる</pre>
+<ul><li>サーバを開くのは、別のターミナルの <code>curl -i</code>（ヘッダも表示する）かブラウザです。各ファイルの先頭のコメントに、試す URL を書いてあります</li><li><code>crash-demo.mjs</code> は<strong>わざと</strong>プロセスを落とします。落ちたら、もう一度起動してください</li><li><code>timeout-demo.mjs</code> は、ヘッダを少しずつ送る遅い客を、<strong>自分で立てたサーバに対して</strong>同じプロセスの中で動かします。ほかのサーバに対して、このような客を動かさないでください</li><li>ファイルを保存するたびに起動し直したいときは <code>node --watch hello-server.mjs</code>（本文 2.3節）</li></ul>
+<h3 id="grp-samples" data-toc="samples/ のファイル">samples/ のファイル</h3>
+<div class="sample" id="f-samples-crash-demo-mjs"><h4>samples/crash-demo.mjs</h4><details class="code-fold"><summary>コードを見る（55 行）</summary><div class="inner"><pre class="code js" data-cap="samples/crash-demo.mjs">// ハンドラの中の例外で、サーバごと止まる（第17章 5節）
+// 使い方:
+//   node crash-demo.mjs          → curl http://127.0.0.1:9173/throw などを開くと、プロセスが落ちる
+//   node crash-demo.mjs safe     → 例外を捕まえて 500 を返す。サーバは動き続ける
+//   パス: /ok  /throw（同期の例外）  /reject（await の先の失敗）  /callback（コールバックの中の例外）
+import fs from &#x27;node:fs&#x27;;
+import http from &#x27;node:http&#x27;;
+
+const PORT = 9173;
+const safe = process.argv[2] === &#x27;safe&#x27;;
+
+async function handler(req, res) {
+  switch (req.url) {
+    case &#x27;/ok&#x27;:
+      res.end(&#x27;ok\n&#x27;);
+      return;
+    case &#x27;/throw&#x27;:
+      JSON.parse(&#x27;{ 壊れた JSON&#x27;); // SyntaxError が投げられる
+      return;
+    case &#x27;/reject&#x27;:
+      await fs.promises.readFile(&#x27;/no/such/file&#x27;); // ENOENT で rejected
+      return;
+    case &#x27;/callback&#x27;:
+      // コールバックの中の例外は、下の try/catch では捕まえられない（別の時に呼ばれるため）
+      setTimeout(() =&gt; {
+        throw new Error(&#x27;タイマーの中の例外&#x27;);
+      }, 10);
+      res.end(&#x27;すぐに返したが、10ms 後に…\n&#x27;);
+      return;
+    default:
+      res.statusCode = 404;
+      res.end(&#x27;not found\n&#x27;);
+  }
+}
+
+const server = http.createServer(
+  safe
+    ? async (req, res) =&gt; {
+        try {
+          await handler(req, res); // 同期の例外も、await の先の失敗も、ここで捕まる
+        } catch (err) {
+          console.error(`${req.method} ${req.url} でエラー:`, err.message);
+          if (!res.headersSent) {
+            res.statusCode = 500;
+            res.setHeader(&#x27;Content-Type&#x27;, &#x27;text/plain; charset=utf-8&#x27;);
+            res.end(&#x27;サーバの中でエラーが起きました\n&#x27;); // 詳しい中身（スタックなど）は客に見せない
+          } else {
+            res.destroy(); // もう途中まで返してしまった。接続を切って「失敗した」ことを伝える
+          }
+        }
+      }
+    : handler,
+);
+
+server.listen(PORT, &#x27;127.0.0.1&#x27;, () =&gt; console.log(`http://127.0.0.1:${PORT}/ で待っています（${safe ? &#x27;safe&#x27; : &#x27;何もしない&#x27;}）`));</pre></div></details></div>
+<div class="sample" id="f-samples-events-mjs"><h4>samples/events.mjs</h4><pre class="code js" data-cap="samples/events.mjs">// 第17章 3節で書く、1つのリクエストで起きるイベントを表示するサーバの完成形
+// 使い方（~/dev/part04/ch17-minimal-server で）: node samples/events.mjs
+//   別のターミナルで: curl -s http://127.0.0.1:9179/a
+import http from &#x27;node:http&#x27;;
+
+const PORT = 9179;
+
+const server = http.createServer((req, res) =&gt; {
+  console.log(&#x27;request: ヘッダを読み終えた&#x27;, req.method, req.url);
+  req.on(&#x27;end&#x27;, () =&gt; console.log(&#x27;req end: ボディを読み終えた&#x27;));
+  res.on(&#x27;finish&#x27;, () =&gt; console.log(&#x27;res finish: レスポンスを OS に渡し終えた&#x27;));
+  res.on(&#x27;close&#x27;, () =&gt; console.log(&#x27;res close: レスポンスが閉じた&#x27;));
+  req.resume(); // ボディを読む（読まないと &#x27;end&#x27; が来ない）
+  res.setHeader(&#x27;Content-Type&#x27;, &#x27;text/plain; charset=utf-8&#x27;);
+  res.end(&#x27;ok\n&#x27;);
+});
+
+server.listen(PORT, &#x27;127.0.0.1&#x27;, () =&gt; console.log(`http://127.0.0.1:${PORT}/ で待っています（Ctrl+C で止める）`));</pre></div>
+<div class="sample" id="f-samples-hello-server-mjs"><h4>samples/hello-server.mjs</h4><pre class="code js" data-cap="samples/hello-server.mjs">// いちばん小さな Web サーバ（第17章 2節）
+// 使い方: node hello-server.mjs   → 別のターミナルで curl -i http://127.0.0.1:9170/
+import http from &#x27;node:http&#x27;;
+
+const PORT = 9170;
+
+// リクエストが来るたびに、この関数が呼ばれる。req が届いたリクエスト、res がこれから返すレスポンス
+const server = http.createServer((req, res) =&gt; {
+  console.log(`${req.method} ${req.url}`);
+  res.statusCode = 200;
+  res.setHeader(&#x27;Content-Type&#x27;, &#x27;text/plain; charset=utf-8&#x27;);
+  res.end(`こんにちは。あなたが開いたのは ${req.url} です\n`);
+});
+
+// 127.0.0.1 だけで待ち受ける（同じ Mac の中からだけ繋がる）
+server.listen(PORT, &#x27;127.0.0.1&#x27;, () =&gt; {
+  console.log(`http://127.0.0.1:${PORT}/ で待っています（Ctrl+C で止める）`);
+});</pre></div>
+<div class="sample" id="f-samples-lifecycle-demo-mjs"><h4>samples/lifecycle-demo.mjs</h4><details class="code-fold"><summary>コードを見る（46 行）</summary><div class="inner"><pre class="code js" data-cap="samples/lifecycle-demo.mjs">// 1つのリクエストの一生を、イベントで見る（第17章 3節）
+// 使い方: node lifecycle-demo.mjs
+//   別のターミナルで:
+//   curl -s http://127.0.0.1:9171/a http://127.0.0.1:9171/b        （1つの接続で2つ。keep-alive）
+//   curl -s -d &#x27;name=alice&#x27; http://127.0.0.1:9171/form              （ボディのあるリクエスト）
+//   curl -s --max-time 0.5 http://127.0.0.1:9171/slow                （返す前に、客が先に切る）
+import http from &#x27;node:http&#x27;;
+
+const PORT = 9171;
+let connNo = 0;
+let reqNo = 0;
+const t0 = Date.now();
+const log = (...a) =&gt; console.log(`${String(Date.now() - t0).padStart(5)}ms`, ...a);
+
+const server = http.createServer(async (req, res) =&gt; {
+  const id = ++reqNo;
+  const conn = req.socket.connNo;
+  log(`[接続${conn}] リクエスト${id}: ${req.method} ${req.url}（ヘッダを読み終えたところ）`);
+
+  // ボディは、まだ届いていないかもしれない。req は Readable なので、読むと届く
+  let bytes = 0;
+  req.on(&#x27;data&#x27;, (chunk) =&gt; {
+    bytes += chunk.length;
+    log(`[接続${conn}] リクエスト${id}: ボディのチャンク ${chunk.length} バイト`);
+  });
+  req.on(&#x27;end&#x27;, () =&gt; log(`[接続${conn}] リクエスト${id}: ボディの終わり（合計 ${bytes} バイト）`));
+
+  res.on(&#x27;finish&#x27;, () =&gt; log(`[接続${conn}] リクエスト${id}: レスポンスを OS に渡し終えた（finish）`));
+  res.on(&#x27;close&#x27;, () =&gt; log(`[接続${conn}] リクエスト${id}: レスポンスが閉じた（close）。終わりまで書けたか: ${res.writableFinished}`));
+
+  if (req.url === &#x27;/slow&#x27;) await new Promise((r) =&gt; setTimeout(r, 2000));
+  if (res.destroyed) {
+    log(`[接続${conn}] リクエスト${id}: 客はもういないので、返さない`);
+    return;
+  }
+  res.setHeader(&#x27;Content-Type&#x27;, &#x27;text/plain; charset=utf-8&#x27;);
+  res.end(`リクエスト${id}（接続${conn}）\n`);
+});
+
+server.on(&#x27;connection&#x27;, (socket) =&gt; {
+  socket.connNo = ++connNo;
+  log(`[接続${socket.connNo}] TCP の接続ができた（${socket.remoteAddress}:${socket.remotePort}）`);
+  socket.on(&#x27;close&#x27;, () =&gt; log(`[接続${socket.connNo}] TCP の接続が閉じた`));
+});
+
+server.listen(PORT, &#x27;127.0.0.1&#x27;, () =&gt; log(`http://127.0.0.1:${PORT}/ で待っています`));</pre></div></details></div>
+<div class="sample" id="f-samples-respond-mjs"><h4>samples/respond.mjs</h4><pre class="code js" data-cap="samples/respond.mjs">// 第17章 4節で書く、テキストと JSON を返し分けるサーバの完成形
+// 使い方（~/dev/part04/ch17-minimal-server で）: node samples/respond.mjs
+//   別のターミナルで: curl -i http://127.0.0.1:9179/text
+//                     curl -i http://127.0.0.1:9179/json
+//                     curl -i http://127.0.0.1:9179/nai
+import http from &#x27;node:http&#x27;;
+
+const PORT = 9179;
+
+const server = http.createServer((req, res) =&gt; {
+  if (req.url === &#x27;/text&#x27;) {
+    const body = &#x27;こんにちは\n&#x27;;
+    res.statusCode = 200;
+    res.setHeader(&#x27;Content-Type&#x27;, &#x27;text/plain; charset=utf-8&#x27;);
+    res.setHeader(&#x27;Content-Length&#x27;, Buffer.byteLength(body)); // 文字数ではなくバイト数
+    res.end(body);
+    return; // 返したら、ここで終わる
+  }
+  if (req.url === &#x27;/json&#x27;) {
+    const body = JSON.stringify({ message: &#x27;こんにちは&#x27;, time: new Date().toISOString() });
+    res.writeHead(200, {
+      &#x27;Content-Type&#x27;: &#x27;application/json; charset=utf-8&#x27;,
+      &#x27;Content-Length&#x27;: Buffer.byteLength(body),
+    });
+    res.end(body);
+    return;
+  }
+  res.statusCode = 404;
+  res.setHeader(&#x27;Content-Type&#x27;, &#x27;text/plain; charset=utf-8&#x27;);
+  res.end(&#x27;見つかりません\n&#x27;);
+});
+
+server.listen(PORT, &#x27;127.0.0.1&#x27;, () =&gt; console.log(`http://127.0.0.1:${PORT}/ で待っています（Ctrl+C で止める）`));</pre></div>
+<div class="sample" id="f-samples-response-demo-mjs"><h4>samples/response-demo.mjs</h4><details class="code-fold"><summary>コードを見る（72 行）</summary><div class="inner"><pre class="code js" data-cap="samples/response-demo.mjs">// レスポンスの返し方いろいろ（第17章 4節）
+// 使い方: node response-demo.mjs   → curl -i http://127.0.0.1:9172/&lt;パス&gt;
+//   /auto        setHeader + end(本文): Content-Length が自動で付く
+//   /chunked     write を2回: Transfer-Encoding: chunked になる
+//   /writehead   writeHead でステータスとヘッダをまとめて送る
+//   /bytes       日本語の本文。Content-Length はバイト数
+//   /late        write の後に setHeader → ERR_HTTP_HEADERS_SENT（サーバは落ちないように捕まえている）
+//   /twice       end の後に write → ERR_STREAM_WRITE_AFTER_END（&#x27;error&#x27; イベントで届く）
+//   /no-end      end を呼ばない → 客は待ち続ける（curl --max-time 2 で試す）
+//   curl -I ...  HEAD: ヘッダだけ返る（本文は Node.js が捨てる）
+import http from &#x27;node:http&#x27;;
+
+const PORT = 9172;
+const text = &#x27;text/plain; charset=utf-8&#x27;;
+
+const routes = {
+  &#x27;/auto&#x27;(req, res) {
+    res.statusCode = 200;
+    res.setHeader(&#x27;Content-Type&#x27;, text);
+    res.end(&#x27;全部まとめて渡したので、長さが分かる\n&#x27;);
+  },
+  &#x27;/chunked&#x27;(req, res) {
+    res.setHeader(&#x27;Content-Type&#x27;, text);
+    res.write(&#x27;1つ目のかたまり\n&#x27;); // この時点でヘッダが送られる。長さはまだ分からない
+    setTimeout(() =&gt; res.end(&#x27;2つ目のかたまり\n&#x27;), 500);
+  },
+  &#x27;/writehead&#x27;(req, res) {
+    res.writeHead(201, { &#x27;Content-Type&#x27;: text, &#x27;X-Demo&#x27;: &#x27;writeHead&#x27; });
+    res.end(&#x27;作りました\n&#x27;);
+  },
+  &#x27;/bytes&#x27;(req, res) {
+    const body = &#x27;あいう\n&#x27;;
+    res.setHeader(&#x27;Content-Type&#x27;, text);
+    res.setHeader(&#x27;X-String-Length&#x27;, String(body.length)); // 4（文字の数）
+    res.end(body); // Content-Length は 10（バイトの数）
+  },
+  &#x27;/late&#x27;(req, res) {
+    res.setHeader(&#x27;Content-Type&#x27;, text);
+    res.write(&#x27;先に本文を書いた\n&#x27;);
+    try {
+      res.setHeader(&#x27;X-Too-Late&#x27;, &#x27;1&#x27;);
+    } catch (err) {
+      console.error(`/late: ${err.code}: ${err.message}`);
+      res.write(`ヘッダを足せなかった: ${err.code}\n`);
+    }
+    res.end();
+  },
+  &#x27;/twice&#x27;(req, res) {
+    res.on(&#x27;error&#x27;, (err) =&gt; console.error(`/twice: ${err.code}: ${err.message}`));
+    res.setHeader(&#x27;Content-Type&#x27;, text);
+    res.end(&#x27;1回目\n&#x27;);
+    res.write(&#x27;2回目\n&#x27;); // &#x27;error&#x27; イベントになる。リスナーが無いとプロセスが落ちる
+  },
+  &#x27;/no-end&#x27;(req, res) {
+    res.setHeader(&#x27;Content-Type&#x27;, text);
+    res.write(&#x27;書き始めたが、終わらない…\n&#x27;);
+  },
+};
+
+const server = http.createServer((req, res) =&gt; {
+  const path = new URL(req.url, &#x27;http://x&#x27;).pathname;
+  console.log(`${req.method} ${req.url}`);
+  const route = Object.hasOwn(routes, path) ? routes[path] : null;
+  if (!route) {
+    res.writeHead(404, { &#x27;Content-Type&#x27;: text });
+    res.end(`ありません。${Object.keys(routes).join(&#x27; &#x27;)} のどれかを開いてください\n`);
+    return;
+  }
+  route(req, res);
+});
+
+server.listen(PORT, &#x27;127.0.0.1&#x27;, () =&gt; console.log(`http://127.0.0.1:${PORT}/ で待っています`));</pre></div></details></div>
+<div class="sample" id="f-samples-safe-server-mjs"><h4>samples/safe-server.mjs</h4><pre class="code js" data-cap="samples/safe-server.mjs">// 第17章 5節で書く、ハンドラの例外を捕まえて 500 を返すサーバの完成形
+// 使い方（~/dev/part04/ch17-minimal-server で）: node samples/safe-server.mjs
+//   別のターミナルで: curl -i http://127.0.0.1:9179/boom   → 500。サーバは止まらない
+//                     curl -i http://127.0.0.1:9179/       → 200
+import http from &#x27;node:http&#x27;;
+
+const PORT = 9179;
+
+async function handler(req, res) {
+  if (req.url === &#x27;/boom&#x27;) {
+    throw new Error(&#x27;わざと起こしたエラー&#x27;);
+  }
+  res.setHeader(&#x27;Content-Type&#x27;, &#x27;text/plain; charset=utf-8&#x27;);
+  res.end(&#x27;ok\n&#x27;);
+}
+
+const server = http.createServer(async (req, res) =&gt; {
+  try {
+    await handler(req, res);
+  } catch (err) {
+    console.error(&#x27;エラー:&#x27;, err.message); // 中身はサーバのログにだけ書く
+    if (res.headersSent) {
+      res.destroy(); // もう途中まで返してしまった。接続を切る
+      return;
+    }
+    res.statusCode = 500;
+    res.setHeader(&#x27;Content-Type&#x27;, &#x27;text/plain; charset=utf-8&#x27;);
+    res.end(&#x27;サーバの中でエラーが起きました\n&#x27;); // 客には中身を見せない
+  }
+});
+
+server.listen(PORT, &#x27;127.0.0.1&#x27;, () =&gt; console.log(`http://127.0.0.1:${PORT}/ で待っています（Ctrl+C で止める）`));</pre></div>
+<div class="sample" id="f-samples-shutdown-demo-mjs"><h4>samples/shutdown-demo.mjs</h4><pre class="code js" data-cap="samples/shutdown-demo.mjs">// サーバを安全に止める（第17章 7節）
+// 使い方: node shutdown-demo.mjs
+//   別のターミナルで: curl -s http://127.0.0.1:9174/slow &amp;  のすぐ後に、サーバのターミナルで Ctrl+C
+//   処理中の /slow は最後まで返り、その後にプロセスが終わる。もう一度 Ctrl+C を押すと、すぐに終わる
+import http from &#x27;node:http&#x27;;
+
+const PORT = 9174;
+const FORCE_AFTER_MS = 5000; // これだけ待っても終わらなければ、接続を切って終わる
+let stopping = false;
+
+const server = http.createServer(async (req, res) =&gt; {
+  if (req.url === &#x27;/slow&#x27;) await new Promise((r) =&gt; setTimeout(r, 3000));
+  // 止めている途中なら、この返事のあと接続を閉じてもらう（keep-alive のまま残らないように）
+  if (stopping) res.setHeader(&#x27;Connection&#x27;, &#x27;close&#x27;);
+  res.setHeader(&#x27;Content-Type&#x27;, &#x27;text/plain; charset=utf-8&#x27;);
+  res.end(`${req.url} を返しました\n`);
+});
+function shutdown(signal) {
+  if (stopping) {
+    console.error(`${signal}（2回目）: すぐに終わります`);
+    process.exit(1);
+  }
+  stopping = true;
+  console.error(`${signal} を受け取りました。新しい接続を受け付けるのをやめて、処理中のリクエストを待ちます`);
+
+  // 1. listen をやめる（新しい接続は来なくなる）。すべての接続が閉じたら、コールバックが呼ばれる
+  server.close((err) =&gt; {
+    console.error(err ? `close のエラー: ${err.message}` : &#x27;すべての接続が閉じました。終わります&#x27;);
+    process.exitCode = err ? 1 : 0;
+  });
+  // 2. 何もしていない keep-alive の接続を閉じる（Node 19 からは close() もしてくれるが、はっきり書いておく）
+  server.closeIdleConnections();
+  // 3. 待ちすぎないように。unref で、このタイマーだけが残ってもプロセスは終われる
+  setTimeout(() =&gt; {
+    console.error(`${FORCE_AFTER_MS}ms 待っても終わらないので、残りの接続を切ります`);
+    server.closeAllConnections();
+    process.exitCode = 1;
+  }, FORCE_AFTER_MS).unref();
+}
+process.on(&#x27;SIGINT&#x27;, () =&gt; shutdown(&#x27;SIGINT&#x27;));
+process.on(&#x27;SIGTERM&#x27;, () =&gt; shutdown(&#x27;SIGTERM&#x27;));
+
+server.listen(PORT, &#x27;127.0.0.1&#x27;, () =&gt; console.log(`http://127.0.0.1:${PORT}/ で待っています（PID ${process.pid}）`));</pre></div>
+<div class="sample" id="f-samples-stop-server-mjs"><h4>samples/stop-server.mjs</h4><pre class="code js" data-cap="samples/stop-server.mjs">// 第17章 7節で書く、Ctrl+C で処理中のリクエストを返してから止まるサーバの完成形
+// 使い方（~/dev/part04/ch17-minimal-server で）: node samples/stop-server.mjs
+//   別のターミナルで: curl http://127.0.0.1:9179/slow   を打ったら、2秒以内にサーバのターミナルで Ctrl+C
+import http from &#x27;node:http&#x27;;
+
+const PORT = 9179;
+
+const server = http.createServer(async (req, res) =&gt; {
+  if (req.url === &#x27;/slow&#x27;) {
+    await new Promise((resolve) =&gt; setTimeout(resolve, 2000)); // 2秒かかる仕事のつもり
+  }
+  res.setHeader(&#x27;Content-Type&#x27;, &#x27;text/plain; charset=utf-8&#x27;);
+  res.setHeader(&#x27;Connection&#x27;, &#x27;close&#x27;); // この例では keep-alive を使わない（7.3節）
+  res.end(`${req.url} を返しました\n`);
+});
+
+server.listen(PORT, &#x27;127.0.0.1&#x27;, () =&gt; console.log(`http://127.0.0.1:${PORT}/ で待っています（Ctrl+C で止める）`));
+
+process.on(&#x27;SIGINT&#x27;, () =&gt; {
+  console.log(&#x27;止めます。処理中のリクエストを返し終わるまで待ちます…&#x27;);
+  server.close(() =&gt; {
+    console.log(&#x27;すべて返し終わりました&#x27;);
+    process.exitCode = 130;
+  });
+});</pre></div>
+<div class="sample" id="f-samples-timeout-demo-mjs"><h4>samples/timeout-demo.mjs</h4><details class="code-fold"><summary>コードを見る（47 行）</summary><div class="inner"><pre class="code js" data-cap="samples/timeout-demo.mjs">// 遅い客からサーバを守る時間の制限（第17章 8節）
+// 使い方: node timeout-demo.mjs
+// 自分で立てたサーバ（127.0.0.1:9175）に、わざと少しずつヘッダを送る客を、同じプロセスの中で動かして、
+// headersTimeout で切られる様子を見る。ほかのサーバには使わないこと
+import http from &#x27;node:http&#x27;;
+import net from &#x27;node:net&#x27;;
+
+const PORT = 9175;
+// connectionsCheckingInterval: 時間切れを確かめる間隔（既定 30000ms）。デモなので短くする
+const server = http.createServer({ connectionsCheckingInterval: 200 }, (req, res) =&gt; res.end(&#x27;ok\n&#x27;));
+server.headersTimeout = 2000; // ヘッダを全部受け取るまでの上限（既定 60000ms）
+server.requestTimeout = 5000; // リクエスト全体（ボディを含む）を受け取るまでの上限（既定 300000ms）
+server.keepAliveTimeout = 1000; // 次のリクエストが来ない keep-alive の接続を閉じるまで（既定 5000ms）
+// &#x27;clientError&#x27; のリスナーを書かなければ、Node.js が 408 などを返して接続を閉じる
+
+const t0 = Date.now();
+const ms = () =&gt; `${String(Date.now() - t0).padStart(5)}ms`;
+
+server.listen(PORT, &#x27;127.0.0.1&#x27;, async () =&gt; {
+  console.log(`既定の値: headersTimeout=${new http.Server().headersTimeout} requestTimeout=${new http.Server().requestTimeout} keepAliveTimeout=${new http.Server().keepAliveTimeout}`);
+  console.log(&#x27;1. ヘッダを 1 文字ずつ、300ms おきに送る客&#x27;);
+  await new Promise((resolve) =&gt; {
+    const sock = net.connect(PORT, &#x27;127.0.0.1&#x27;);
+    const req = &#x27;GET / HTTP/1.1\r\nHost: localhost\r\nX-Slow: &#x27; + &#x27;a&#x27;.repeat(100) + &#x27;\r\n\r\n&#x27;;
+    let i = 0;
+    const timer = setInterval(() =&gt; {
+      if (sock.writable) sock.write(req[i++]);
+    }, 300);
+    sock.on(&#x27;data&#x27;, (d) =&gt; console.log(`${ms()} 客: 受け取った ${JSON.stringify(d.toString().split(&#x27;\r\n&#x27;)[0])}`));
+    sock.on(&#x27;close&#x27;, () =&gt; {
+      clearInterval(timer);
+      console.log(`${ms()} 客: 接続が閉じられた（送れたのは ${i} 文字）`);
+      resolve();
+    });
+  });
+  console.log(&#x27;2. ふつうの客が1回リクエストして、そのまま接続を開けておく&#x27;);
+  await new Promise((resolve) =&gt; {
+    const start = Date.now();
+    const sock = net.connect(PORT, &#x27;127.0.0.1&#x27;, () =&gt; sock.write(&#x27;GET / HTTP/1.1\r\nHost: localhost\r\n\r\n&#x27;));
+    sock.on(&#x27;data&#x27;, () =&gt; {});
+    sock.on(&#x27;close&#x27;, () =&gt; {
+      console.log(`${ms()} 客: ${Date.now() - start}ms 後に、サーバが keep-alive の接続を閉じた`);
+      resolve();
+    });
+  });
+  server.close();
+});</pre></div></details></div>
+<h3 id="grp-exercises" data-toc="exercises/ のファイル（練習問題で使う）">exercises/ のファイル（練習問題で使う）</h3>
+<div class="sample" id="f-exercises-app-mjs"><h4>exercises/app.mjs</h4><pre class="code js" data-cap="exercises/app.mjs">// 練習問題5: ハンドラを包んで、エラー・リクエスト ID・アクセスログをまとめて扱う
+// 仕様は README の練習問題5を見てください。
+// 確かめる: node --test app.test.mjs
+import crypto from &#x27;node:crypto&#x27;;
+
+export class HttpError extends Error {
+  constructor(status, message, { headers = {} } = {}) {
+    super(message);
+    this.name = &#x27;HttpError&#x27;;
+    this.status = status;
+    this.headers = headers;
+  }
+}
+
+export function createApp(handler, { logger = console, now = () =&gt; performance.now() } = {}) {
+  // ここを書く
+  return (req, res) =&gt; handler(req, res);
+}</pre></div>
+<div class="sample" id="f-exercises-app-test-mjs"><h4>exercises/app.test.mjs</h4><details class="code-fold"><summary>コードを見る（141 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/app.test.mjs">// 練習問題5のテスト。サーバを空いているポート（0）で起動して、fetch で確かめる
+// 使い方: node --test app.test.mjs
+//         MODULE=../solutions/app.mjs node --test app.test.mjs   （解答例で確かめる）
+import { test } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import http from &#x27;node:http&#x27;;
+import net from &#x27;node:net&#x27;;
+import path from &#x27;node:path&#x27;;
+import { setTimeout as sleep } from &#x27;node:timers/promises&#x27;;
+import { pathToFileURL } from &#x27;node:url&#x27;;
+
+const { createApp, HttpError } = await import(pathToFileURL(path.resolve(import.meta.dirname, process.env.MODULE ?? &#x27;./app.mjs&#x27;)).href);
+
+// ログを集める偽物の logger
+function fakeLogger() {
+  const lines = { info: [], error: [] };
+  return { lines, info: (...a) =&gt; lines.info.push(a.join(&#x27; &#x27;)), error: (...a) =&gt; lines.error.push(a.map(String).join(&#x27; &#x27;)) };
+}
+
+// ハンドラごとにサーバを起動し、終わったら止める
+async function withServer(handler, fn, opts = {}) {
+  const logger = fakeLogger();
+  const server = http.createServer(createApp(handler, { logger, ...opts }));
+  await new Promise((r) =&gt; server.listen(0, &#x27;127.0.0.1&#x27;, r));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  try {
+    await fn(base, logger, server);
+  } finally {
+    server.closeAllConnections();
+    await new Promise((r) =&gt; server.close(r));
+  }
+}
+// 答えが返ってこないとき（未完成のうち）にテストが止まらないよう、2 秒で諦める
+const get = (url, init = {}) =&gt; fetch(url, { signal: AbortSignal.timeout(2000), ...init });
+const ok = (req, res) =&gt; res.end(&#x27;ok&#x27;);
+const waitFor = async (cond) =&gt; {
+  for (let i = 0; i &lt; 50 &amp;&amp; !cond(); i++) await sleep(10);
+};
+
+test(&#x27;ふつうのハンドラはそのまま動く。X-Request-Id が付く&#x27;, async () =&gt; {
+  await withServer(ok, async (base) =&gt; {
+    const r = await get(base);
+    assert.equal(r.status, 200);
+    assert.equal(await r.text(), &#x27;ok&#x27;);
+    assert.match(r.headers.get(&#x27;x-request-id&#x27;), /^[0-9a-f-]{36}$/);
+  });
+});
+
+test(&#x27;客の X-Request-Id は、形が正しいときだけ使う。req.id でも読める&#x27;, async () =&gt; {
+  let seen;
+  await withServer((req, res) =&gt; { seen = req.id; res.end(); }, async (base) =&gt; {
+    const r = await get(base, { headers: { &#x27;X-Request-Id&#x27;: &#x27;abc-123&#x27; } });
+    assert.equal(r.headers.get(&#x27;x-request-id&#x27;), &#x27;abc-123&#x27;);
+    assert.equal(seen, &#x27;abc-123&#x27;);
+    const bad = await get(base, { headers: { &#x27;X-Request-Id&#x27;: &#x27;a b&lt;script&gt;&#x27; } });
+    assert.match(bad.headers.get(&#x27;x-request-id&#x27;), /^[0-9a-f-]{36}$/);
+  });
+});
+
+test(&#x27;同期の例外は 500。中身は見せず、ログに残す。サーバは動き続ける&#x27;, async () =&gt; {
+  await withServer((req, res) =&gt; {
+    if (req.url === &#x27;/boom&#x27;) throw new Error(&#x27;秘密の中身&#x27;);
+    res.end(&#x27;ok&#x27;);
+  }, async (base, logger) =&gt; {
+    const r = await get(`${base}/boom`);
+    assert.equal(r.status, 500);
+    assert.match(r.headers.get(&#x27;content-type&#x27;), /^application\/json; charset=utf-8/);
+    const body = await r.json();
+    assert.equal(body.error, &#x27;Internal Server Error&#x27;);
+    assert.equal(body.requestId, r.headers.get(&#x27;x-request-id&#x27;));
+    assert.doesNotMatch(JSON.stringify(body), /秘密/);
+    assert.match(logger.lines.error.join(&#x27;\n&#x27;), /秘密の中身/);
+    assert.equal((await get(`${base}/`)).status, 200);
+  });
+});
+
+test(&#x27;async のハンドラの失敗（rejected）も 500&#x27;, async () =&gt; {
+  await withServer(async () =&gt; {
+    await sleep(5);
+    throw new Error(&#x27;あとで失敗&#x27;);
+  }, async (base) =&gt; {
+    assert.equal((await get(base)).status, 500);
+  });
+});
+
+test(&#x27;HttpError（400 番台）は、そのステータスとメッセージ。エラーのログには書かない&#x27;, async () =&gt; {
+  await withServer(() =&gt; {
+    throw new HttpError(405, &#x27;このメソッドは使えません&#x27;, { headers: { Allow: &#x27;GET&#x27; } });
+  }, async (base, logger) =&gt; {
+    const r = await get(base, { method: &#x27;DELETE&#x27; });
+    assert.equal(r.status, 405);
+    assert.equal(r.headers.get(&#x27;allow&#x27;), &#x27;GET&#x27;);
+    assert.equal((await r.json()).error, &#x27;このメソッドは使えません&#x27;);
+    assert.equal(logger.lines.error.length, 0);
+  });
+});
+
+test(&#x27;HttpError でも 500 番台なら、中身を見せない&#x27;, async () =&gt; {
+  await withServer(() =&gt; {
+    throw new HttpError(503, &#x27;DB のパスワードが違う&#x27;);
+  }, async (base) =&gt; {
+    const r = await get(base);
+    assert.equal(r.status, 500);
+    assert.doesNotMatch(await r.text(), /パスワード/);
+  });
+});
+
+test(&#x27;途中まで返した後の失敗は、接続を切る（ステータスはもう変えられない）&#x27;, async () =&gt; {
+  await withServer(async (req, res) =&gt; {
+    res.write(&#x27;途中まで&#x27;);
+    await sleep(5);
+    throw new Error(&#x27;途中で失敗&#x27;);
+  }, async (base) =&gt; {
+    const r = await get(base);
+    assert.equal(r.status, 200);
+    await assert.rejects(r.text()); // 本文の途中で切れる
+  });
+});
+
+test(&#x27;アクセスログ: メソッド・URL・ステータス・時間・ID を1行で&#x27;, async () =&gt; {
+  let t = 1000;
+  await withServer((req, res) =&gt; { t += 42; res.statusCode = 201; res.end(); }, async (base, logger) =&gt; {
+    const r = await get(`${base}/items?x=1`, { method: &#x27;POST&#x27; });
+    await waitFor(() =&gt; logger.lines.info.length &gt; 0);
+    assert.equal(logger.lines.info[0], `POST /items?x=1 201 42ms ${r.headers.get(&#x27;x-request-id&#x27;)}`);
+  }, { now: () =&gt; t });
+});
+
+test(&#x27;アクセスログ: 返す前に客が切ったら aborted&#x27;, async () =&gt; {
+  await withServer(async (req, res) =&gt; {
+    await sleep(200);
+    if (!res.destroyed) res.end(&#x27;遅い&#x27;);
+  }, async (base, logger) =&gt; {
+    const { port } = new URL(base);
+    const sock = net.connect(port, &#x27;127.0.0.1&#x27;, () =&gt; sock.write(&#x27;GET /slow HTTP/1.1\r\nHost: x\r\n\r\n&#x27;));
+    await sleep(50);
+    sock.destroy();
+    await waitFor(() =&gt; logger.lines.info.length &gt; 0);
+    assert.match(logger.lines.info[0], /^GET \/slow aborted \d+ms /);
+  });
+});</pre></div></details></div>
+<div class="sample" id="f-exercises-buggy-server-mjs"><h4>exercises/buggy-server.mjs</h4><details class="code-fold"><summary>コードを見る（76 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/buggy-server.mjs">// 練習問題7: 伝言板の小さなサーバ。ブラウザで / を開くと動いているように見えますが、バグがたくさんあります
+// 確かめる: bash check-server.sh
+// 使い方: node buggy-server.mjs   → http://127.0.0.1:9177/
+import fs from &#x27;node:fs/promises&#x27;;
+import http from &#x27;node:http&#x27;;
+
+const PORT = Number(process.env.PORT ?? 9177);
+const messages = [
+  { id: 1, name: &#x27;alice&#x27;, text: &#x27;はじめまして&#x27; },
+  { id: 2, name: &#x27;Node&#x27;, text: &#x27;こんにちは、世界&#x27; },
+];
+let nextId = 3;
+
+function sendJson(res, status, data, headers = {}) {
+  const body = JSON.stringify(data);
+  res.writeHead(status, {
+    &#x27;Content-Type&#x27;: &#x27;application/json&#x27;,
+    &#x27;Content-Length&#x27;: body.length,
+    ...headers,
+  });
+  res.end(body);
+}
+
+const escapeHtml = (s) =&gt; s.replace(/[&amp;&lt;&gt;&quot;&#x27;]/g, (c) =&gt; ({ &#x27;&amp;&#x27;: &#x27;&amp;amp;&#x27;, &#x27;&lt;&#x27;: &#x27;&amp;lt;&#x27;, &#x27;&gt;&#x27;: &#x27;&amp;gt;&#x27;, &#x27;&quot;&#x27;: &#x27;&amp;quot;&#x27;, &quot;&#x27;&quot;: &#x27;&amp;#39;&#x27; })[c]);
+
+const server = http.createServer(async (req, res) =&gt; {
+  const { pathname } = new URL(req.url, &#x27;http://localhost&#x27;);
+
+  if (req.method === &#x27;GET&#x27; &amp;&amp; pathname === &#x27;/&#x27;) {
+    const items = messages.map((m) =&gt; `&lt;li&gt;${escapeHtml(m.name)}: ${escapeHtml(m.text)}&lt;/li&gt;`).join(&#x27;\n&#x27;);
+    res.setHeader(&#x27;Content-Type&#x27;, &#x27;text/html&#x27;);
+    res.write(&#x27;&lt;!doctype html&gt;\n&lt;title&gt;伝言板&lt;/title&gt;\n&#x27;);
+    res.setHeader(&#x27;Cache-Control&#x27;, &#x27;no-store&#x27;);
+    res.end(`&lt;ul&gt;\n${items}\n&lt;/ul&gt;\n`);
+    return;
+  }
+
+  if (req.method === &#x27;GET&#x27; &amp;&amp; pathname === &#x27;/api/messages&#x27;) {
+    sendJson(res, 200, messages);
+    return;
+  }
+
+  const m = /^\/api\/messages\/(\d+)$/.exec(pathname);
+  if (req.method === &#x27;GET&#x27; &amp;&amp; m) {
+    const found = messages.find((x) =&gt; x.id === Number(m[1]));
+    if (found) sendJson(res, 200, found);
+    return;
+  }
+
+  if (req.method === &#x27;POST&#x27; &amp;&amp; pathname === &#x27;/api/messages&#x27;) {
+    let text = &#x27;&#x27;;
+    req.on(&#x27;data&#x27;, (chunk) =&gt; (text += chunk));
+    req.on(&#x27;end&#x27;, () =&gt; {
+      let data;
+      try {
+        data = JSON.parse(text);
+      } catch {
+        sendJson(res, 400, { error: &#x27;JSON ではありません&#x27; });
+      }
+      const msg = { id: nextId++, name: data.name, text: data.text };
+      messages.push(msg);
+      sendJson(res, 201, msg, { Location: `/api/messages/${msg.id}` });
+    });
+    return;
+  }
+
+  if (req.method === &#x27;GET&#x27; &amp;&amp; pathname === &#x27;/api/stats&#x27;) {
+    const stats = JSON.parse(await fs.readFile(new URL(&#x27;./stats.json&#x27;, import.meta.url), &#x27;utf8&#x27;));
+    sendJson(res, 200, stats);
+    return;
+  }
+
+  sendJson(res, 404, { error: &#x27;ありません&#x27; });
+});
+
+server.listen(PORT, &#x27;127.0.0.1&#x27;, () =&gt; console.log(`http://127.0.0.1:${PORT}/ で待っています`));</pre></div></details></div>
+<div class="sample" id="f-exercises-check-server-sh"><h4>exercises/check-server.sh</h4><details class="code-fold"><summary>コードを見る（83 行）</summary><div class="inner"><pre class="code sh-file" data-cap="exercises/check-server.sh">#!/usr/bin/env bash
+# 練習問題7の確認スクリプト。サーバを 127.0.0.1:9177 で起動して確かめ、最後に止める
+# 使い方: bash check-server.sh [確かめるファイル]   （既定は buggy-server.mjs）
+#         bash check-server.sh ../solutions/server.mjs
+set -uo pipefail
+
+if [ -n &quot;${1:-}&quot; ]; then
+  SERVER=&quot;$(cd &quot;$(dirname &quot;$1&quot;)&quot; &amp;&amp; pwd)/$(basename &quot;$1&quot;)&quot;
+else
+  SERVER=&quot;$(cd &quot;$(dirname &quot;$0&quot;)&quot; &amp;&amp; pwd)/buggy-server.mjs&quot;
+fi
+PORT=9177
+URL=&quot;http://127.0.0.1:$PORT&quot;
+LOG=&quot;$(mktemp)&quot;
+trap &#x27;kill &quot;$PID&quot; 2&gt; /dev/null; rm -f &quot;$LOG&quot;&#x27; EXIT
+
+failed=0
+check() { # check 名前 期待 実際
+  if [ &quot;$2&quot; = &quot;$3&quot; ]; then
+    echo &quot;[OK] $1&quot;
+  else
+    echo &quot;[NG] $1&quot;
+    echo &quot;     期待: $2&quot;
+    echo &quot;     実際: $3&quot;
+    failed=$((failed + 1))
+  fi
+}
+
+# サーバが落ちていたら起動し直す（1つのバグで、後の確認がすべて失敗しないように）
+start() {
+  PORT=$PORT node &quot;$SERVER&quot; &gt; &quot;$LOG&quot; 2&gt;&amp;1 &amp;
+  PID=$!
+  for _ in $(seq 1 50); do
+    curl -s -o /dev/null &quot;$URL/api/messages&quot; &amp;&amp; return
+    sleep 0.1
+  done
+  echo &quot;サーバが起動しませんでした:&quot;; cat &quot;$LOG&quot;; exit 1
+}
+alive() { kill -0 &quot;$PID&quot; 2&gt; /dev/null &amp;&amp; echo yes || echo no; }
+restart_if_dead() { [ &quot;$(alive)&quot; = yes ] || { wait &quot;$PID&quot; 2&gt; /dev/null; start; }; }
+header() { tr -d &#x27;\r&#x27; | grep -i &quot;^$1:&quot; | head -1 | cut -d&#x27; &#x27; -f2- ; }
+
+start
+
+# 1. / の Content-Type に charset がある
+check &quot;1. / の Content-Type に charset=utf-8 がある&quot; &quot;text/html; charset=utf-8&quot; &quot;$(curl -s -D - -o /dev/null --max-time 2 &quot;$URL/&quot; | header Content-Type)&quot;
+check &quot;2. / の後もサーバが動いている&quot; &quot;yes&quot; &quot;$(sleep 0.2; alive)&quot;
+restart_if_dead
+check &quot;3. / に Cache-Control: no-store がある&quot; &quot;no-store&quot; &quot;$(curl -s -D - -o /dev/null --max-time 2 &quot;$URL/&quot; | header Cache-Control)&quot;
+restart_if_dead
+
+# 4. JSON の一覧が最後まで届き、Content-Length がバイト数と同じ
+body=&quot;$(curl -s --max-time 2 &quot;$URL/api/messages&quot;)&quot;
+check &quot;4. /api/messages の JSON が最後まで届く（JSON として読める）&quot; &quot;ok&quot; &quot;$(printf &#x27;%s&#x27; &quot;$body&quot; | node -e &#x27;let s=&quot;&quot;;process.stdin.on(&quot;data&quot;,d=&gt;s+=d).on(&quot;end&quot;,()=&gt;{try{JSON.parse(s);console.log(&quot;ok&quot;)}catch{console.log(&quot;読めない: &quot;+s.slice(-20))}})&#x27;)&quot;
+check &quot;5. /api/messages の Content-Type に charset=utf-8 がある&quot; &quot;application/json; charset=utf-8&quot; &quot;$(curl -s -D - -o /dev/null --max-time 2 &quot;$URL/api/messages&quot; | header Content-Type)&quot;
+
+# 6. 無い id は 1 秒以内に 404
+code=&quot;$(curl -s -o /dev/null -w &#x27;%{http_code}&#x27; --max-time 1 &quot;$URL/api/messages/999&quot;)&quot;
+check &quot;6. 無い id は 1 秒以内に 404&quot; &quot;404&quot; &quot;$code&quot;
+
+# 7. 正しい POST は 201 と Location
+out=&quot;$(curl -s -D - -o /dev/null --max-time 2 -H &#x27;Content-Type: application/json&#x27; -d &#x27;{&quot;name&quot;:&quot;テスト&quot;,&quot;text&quot;:&quot;こんにちは&quot;}&#x27; &quot;$URL/api/messages&quot;)&quot;
+check &quot;7. POST は 201&quot; &quot;201&quot; &quot;$(printf &#x27;%s&#x27; &quot;$out&quot; | head -1 | cut -d&#x27; &#x27; -f2)&quot;
+check &quot;8. POST の Location&quot; &quot;/api/messages/3&quot; &quot;$(printf &#x27;%s&#x27; &quot;$out&quot; | header Location)&quot;
+
+# 9. 壊れた JSON は 400。サーバは落ちない
+code=&quot;$(curl -s -o /dev/null -w &#x27;%{http_code}&#x27; --max-time 2 -d &#x27;{ 壊れている&#x27; &quot;$URL/api/messages&quot;)&quot;
+check &quot;9. 壊れた JSON は 400&quot; &quot;400&quot; &quot;$code&quot;
+check &quot;10. 壊れた JSON の後もサーバが動いている&quot; &quot;yes&quot; &quot;$(sleep 0.2; alive)&quot;
+restart_if_dead
+
+# 11. ハンドラの中の失敗は 500。サーバは落ちない
+code=&quot;$(curl -s -o /dev/null -w &#x27;%{http_code}&#x27; --max-time 2 &quot;$URL/api/stats&quot;)&quot;
+check &quot;11. /api/stats（ファイルが無い）は 500&quot; &quot;500&quot; &quot;$code&quot;
+check &quot;12. /api/stats の後もサーバが動いている&quot; &quot;yes&quot; &quot;$(sleep 0.2; alive)&quot;
+
+echo
+if [ &quot;$failed&quot; -eq 0 ]; then
+  echo &quot;すべて成功しました&quot;
+else
+  echo &quot;$failed 件失敗しました&quot;
+  exit 1
+fi</pre></div></details></div>
+<div class="sample" id="f-exercises-check-shutdown-sh"><h4>exercises/check-shutdown.sh</h4><details class="code-fold"><summary>コードを見る（145 行）</summary><div class="inner"><pre class="code sh-file" data-cap="exercises/check-shutdown.sh">#!/usr/bin/env bash
+# 練習問題8の確認スクリプト。サーバを 127.0.0.1:9178 で何度か起動し、SIGTERM を送って止まり方を確かめる
+# 使い方: bash check-shutdown.sh [確かめるファイル]   （既定は graceful-server.mjs）
+#         bash check-shutdown.sh ../solutions/graceful-server.mjs
+set -uo pipefail
+
+if [ -n &quot;${1:-}&quot; ]; then
+  SERVER=&quot;$(cd &quot;$(dirname &quot;$1&quot;)&quot; &amp;&amp; pwd)/$(basename &quot;$1&quot;)&quot;
+else
+  SERVER=&quot;$(cd &quot;$(dirname &quot;$0&quot;)&quot; &amp;&amp; pwd)/graceful-server.mjs&quot;
+fi
+PORT=9178
+URL=&quot;http://127.0.0.1:$PORT&quot;
+TMP=&quot;$(mktemp -d)&quot;
+PID=&quot;&quot;; CLIENT=&quot;&quot;
+trap &#x27;kill -9 $PID $CLIENT 2&gt; /dev/null; rm -rf &quot;$TMP&quot;&#x27; EXIT
+
+failed=0
+check() { # check 名前 期待 実際
+  if [ &quot;$2&quot; = &quot;$3&quot; ]; then
+    echo &quot;[OK] $1&quot;
+  else
+    echo &quot;[NG] $1&quot;
+    echo &quot;     期待: $2&quot;
+    echo &quot;     実際: $3&quot;
+    failed=$((failed + 1))
+  fi
+}
+# date +%s%N は Mac では使えないので、時刻（ミリ秒）は node に聞く
+now_ms() { node -e &#x27;console.log(Date.now())&#x27;; }
+
+start() {
+  PORT=$PORT SHUTDOWN_TIMEOUT_MS=1000 node &quot;$SERVER&quot; &gt; &quot;$TMP/server.log&quot; 2&gt;&amp;1 &amp;
+  PID=$!
+  for _ in $(seq 1 50); do
+    curl -s -o /dev/null &quot;$URL/&quot; &amp;&amp; return
+    sleep 0.1
+  done
+  echo &quot;サーバが起動しませんでした:&quot;; cat &quot;$TMP/server.log&quot;; exit 1
+}
+# 最大 $1 秒、サーバが終わるのを待つ。終わったら終了コードを、終わらなければ timeout を EXIT_CODE に入れる
+wait_exit() {
+  local i
+  for i in $(seq 1 $(($1 * 10))); do
+    if ! kill -0 &quot;$PID&quot; 2&gt; /dev/null; then
+      wait &quot;$PID&quot; 2&gt; /dev/null; EXIT_CODE=$?; return
+    fi
+    sleep 0.1
+  done
+  EXIT_CODE=timeout
+  kill -9 &quot;$PID&quot; 2&gt; /dev/null; wait &quot;$PID&quot; 2&gt; /dev/null
+}
+within() { [ &quot;$1&quot; -le &quot;$2&quot; ] &amp;&amp; echo yes || echo &quot;no（${1}ms）&quot;; } # within 実際ms 上限ms
+
+echo &quot;--- 1. 処理中のリクエストがあるときに SIGTERM&quot;
+start
+curl -s -o &quot;$TMP/slow.txt&quot; -w &#x27;%{http_code}&#x27; &quot;$URL/slow&quot; &gt; &quot;$TMP/slow.code&quot; &amp;
+SLOW=$!
+sleep 0.3
+kill -TERM &quot;$PID&quot; 2&gt; /dev/null
+sleep 0.2
+check &quot;止め始めた後の新しい接続は断られる&quot; 000 &quot;$(curl -s -o /dev/null -w &#x27;%{http_code}&#x27; &quot;$URL/&quot; 2&gt; /dev/null)&quot;
+wait &quot;$SLOW&quot;
+check &quot;処理中の /slow は最後まで返る（200）&quot; 200 &quot;$(cat &quot;$TMP/slow.code&quot;)&quot;
+check &quot;/slow の本文&quot; &quot;/slow done&quot; &quot;$(cat &quot;$TMP/slow.txt&quot; 2&gt; /dev/null)&quot;
+wait_exit 3
+check &quot;/slow を返した後、終了コード 0 で終わる&quot; 0 &quot;$EXIT_CODE&quot;
+
+echo &quot;--- 2. 何もしていない keep-alive の接続があるときに SIGTERM&quot;
+start
+# 1回リクエストして、接続を開いたまま 10 秒待つ客（ブラウザのまね）
+node -e &quot;
+  const http = require(&#x27;node:http&#x27;);
+  const agent = new http.Agent({ keepAlive: true });
+  http.get({ host: &#x27;127.0.0.1&#x27;, port: $PORT, path: &#x27;/&#x27;, agent }, (r) =&gt; { r.resume(); r.on(&#x27;end&#x27;, () =&gt; console.log(&#x27;got&#x27;)); })
+    .on(&#x27;error&#x27;, (e) =&gt; console.log(&#x27;エラー &#x27; + e.code));
+  setTimeout(() =&gt; {}, 10000);
+&quot; &gt; &quot;$TMP/client.log&quot; 2&gt;&amp;1 &amp;
+CLIENT=$!
+for _ in $(seq 1 30); do grep -q got &quot;$TMP/client.log&quot; &amp;&amp; break; sleep 0.1; done
+t0=$(now_ms)
+kill -TERM &quot;$PID&quot; 2&gt; /dev/null
+wait_exit 8
+elapsed=$(( $(now_ms) - t0 ))
+check &quot;終了コード 0 で終わる&quot; 0 &quot;$EXIT_CODE&quot;
+check &quot;keep-alive の接続を待たずに、すぐ（1 秒以内に）終わる&quot; yes &quot;$(within &quot;$elapsed&quot; 1000)&quot;
+kill &quot;$CLIENT&quot; 2&gt; /dev/null; wait &quot;$CLIENT&quot; 2&gt; /dev/null; CLIENT=&quot;&quot;
+
+echo &quot;--- 3. keep-alive の客の /slow を処理している途中に SIGTERM&quot;
+start
+node -e &quot;
+  const http = require(&#x27;node:http&#x27;);
+  const agent = new http.Agent({ keepAlive: true });
+  http.get({ host: &#x27;127.0.0.1&#x27;, port: $PORT, path: &#x27;/slow&#x27;, agent }, (r) =&gt; { r.resume(); r.on(&#x27;end&#x27;, () =&gt; console.log(r.statusCode)); })
+    .on(&#x27;error&#x27;, (e) =&gt; console.log(&#x27;エラー &#x27; + e.code));
+  setTimeout(() =&gt; {}, 10000);
+&quot; &gt; &quot;$TMP/client.log&quot; 2&gt;&amp;1 &amp;
+CLIENT=$!
+sleep 0.3
+t0=$(now_ms)
+kill -TERM &quot;$PID&quot; 2&gt; /dev/null
+wait_exit 8
+elapsed=$(( $(now_ms) - t0 ))
+check &quot;客は /slow の返事を受け取れる&quot; 200 &quot;$(cat &quot;$TMP/client.log&quot;)&quot;
+check &quot;終了コード 0 で終わる&quot; 0 &quot;$EXIT_CODE&quot;
+check &quot;返した後、接続が開いたままになるのを待たずに終わる（2 秒以内）&quot; yes &quot;$(within &quot;$elapsed&quot; 2000)&quot;
+kill &quot;$CLIENT&quot; 2&gt; /dev/null; wait &quot;$CLIENT&quot; 2&gt; /dev/null; CLIENT=&quot;&quot;
+
+echo &quot;--- 4. 終わらないリクエストがあるときに SIGTERM（SHUTDOWN_TIMEOUT_MS=1000）&quot;
+start
+curl -s -o /dev/null -w &#x27;%{http_code}&#x27; &quot;$URL/hang&quot; &gt; &quot;$TMP/hang.code&quot; 2&gt; /dev/null &amp;
+HANG=$!
+sleep 0.3
+t0=$(now_ms)
+kill -TERM &quot;$PID&quot; 2&gt; /dev/null
+wait_exit 5
+elapsed=$(( $(now_ms) - t0 ))
+check &quot;待ちきれずに、終了コード 1 で終わる&quot; 1 &quot;$EXIT_CODE&quot;
+check &quot;およそ 1 秒で（2 秒以内に）終わる&quot; yes &quot;$(within &quot;$elapsed&quot; 2000)&quot;
+check &quot;待ちすぎない（0.8 秒は待つ）&quot; yes &quot;$( [ &quot;$elapsed&quot; -ge 800 ] &amp;&amp; echo yes || echo &quot;no（${elapsed}ms）&quot;)&quot;
+wait &quot;$HANG&quot;
+check &quot;/hang の客は、返事をもらえずに切られる&quot; 000 &quot;$(cat &quot;$TMP/hang.code&quot;)&quot;
+
+echo &quot;--- 5. 止めている途中に、もう一度 SIGTERM&quot;
+start
+curl -s -o /dev/null &quot;$URL/hang&quot; 2&gt; /dev/null &amp;
+HANG=$!
+sleep 0.3
+kill -TERM &quot;$PID&quot; 2&gt; /dev/null
+sleep 0.2
+t0=$(now_ms)
+kill -TERM &quot;$PID&quot; 2&gt; /dev/null
+wait_exit 3
+elapsed=$(( $(now_ms) - t0 ))
+check &quot;2回目は、終了コード 1 ですぐに終わる&quot; 1 &quot;$EXIT_CODE&quot;
+check &quot;待たない（0.5 秒以内）&quot; yes &quot;$(within &quot;$elapsed&quot; 500)&quot;
+wait &quot;$HANG&quot; 2&gt; /dev/null
+
+echo
+if [ &quot;$failed&quot; -eq 0 ]; then
+  echo &quot;すべて成功しました&quot;
+else
+  echo &quot;$failed 件失敗しました&quot;
+  exit 1
+fi</pre></div></details></div>
+<div class="sample" id="f-exercises-counter-mjs"><h4>exercises/counter.mjs</h4><pre class="code js" data-cap="exercises/counter.mjs">// 練習問題2: 開かれた回数を数えて、JSON で返すハンドラを作ってください。
+// 要件は README にあります。
+// 確かめ方: node --test counter.test.mjs
+// ブラウザで試す: node counter.mjs → http://127.0.0.1:9179/count
+import http from &#x27;node:http&#x27;;
+
+export function createCounterHandler() {
+  // ここを書く（数を入れる変数と、ハンドラの関数を作って、ハンドラを return する）
+}
+
+if (import.meta.main) {
+  http.createServer(createCounterHandler()).listen(9179, &#x27;127.0.0.1&#x27;, () =&gt; console.log(&#x27;http://127.0.0.1:9179/count で待っています（Ctrl+C で止める）&#x27;));
+}</pre></div>
+<div class="sample" id="f-exercises-counter-test-mjs"><h4>exercises/counter.test.mjs</h4><details class="code-fold"><summary>コードを見る（70 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/counter.test.mjs">// 練習問題2 用: counter.mjs のテスト
+// 使い方: node --test counter.test.mjs
+//   模範解答を試す: MODULE=../solutions/counter.mjs node --test counter.test.mjs
+import { test } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import http from &#x27;node:http&#x27;;
+import path from &#x27;node:path&#x27;;
+import { pathToFileURL } from &#x27;node:url&#x27;;
+
+const m = await import(pathToFileURL(path.resolve(import.meta.dirname, process.env.MODULE ?? &#x27;./counter.mjs&#x27;)).href);
+
+// ハンドラごとにサーバを起動し、その URL を返す
+const servers = [];
+async function start() {
+  const handler = m.createCounterHandler();
+  assert.equal(typeof handler, &#x27;function&#x27;, &#x27;createCounterHandler() は関数を返す&#x27;);
+  const server = http.createServer(handler);
+  await new Promise((r) =&gt; server.listen(0, &#x27;127.0.0.1&#x27;, r));
+  servers.push(server);
+  return `http://127.0.0.1:${server.address().port}`;
+}
+test.after(() =&gt; { for (const s of servers) { s.closeAllConnections(); s.close(); } });
+
+const get = (url) =&gt; fetch(url, { signal: AbortSignal.timeout(2000) });
+
+test(&#x27;/count を開くたびに 1, 2, 3 と増える&#x27;, async () =&gt; {
+  const base = await start();
+  for (const n of [1, 2, 3]) {
+    const r = await get(base + &#x27;/count&#x27;);
+    assert.equal(r.status, 200);
+    assert.deepEqual(await r.json(), { count: n });
+  }
+});
+
+test(&#x27;/reset で 0 に戻り、次の /count は 1&#x27;, async () =&gt; {
+  const base = await start();
+  await get(base + &#x27;/count&#x27;);
+  await get(base + &#x27;/count&#x27;);
+  const r = await get(base + &#x27;/reset&#x27;);
+  assert.equal(r.status, 200);
+  assert.deepEqual(await r.json(), { count: 0, message: &#x27;0 に戻しました&#x27; });
+  assert.deepEqual(await (await get(base + &#x27;/count&#x27;)).json(), { count: 1 });
+});
+
+test(&#x27;知らないパスは 404 と { error: 見つかりません }。数は増えない&#x27;, async () =&gt; {
+  const base = await start();
+  const r = await get(base + &#x27;/nai&#x27;);
+  assert.equal(r.status, 404);
+  assert.deepEqual(await r.json(), { error: &#x27;見つかりません&#x27; });
+  assert.deepEqual(await (await get(base + &#x27;/count&#x27;)).json(), { count: 1 });
+});
+
+test(&#x27;Content-Type は application/json; charset=utf-8、Content-Length はバイト数&#x27;, async () =&gt; {
+  const base = await start();
+  for (const p of [&#x27;/count&#x27;, &#x27;/reset&#x27;, &#x27;/nai&#x27;]) {
+    const r = await get(base + p);
+    assert.equal(r.headers.get(&#x27;content-type&#x27;), &#x27;application/json; charset=utf-8&#x27;, p);
+    const body = Buffer.from(await r.arrayBuffer());
+    assert.equal(r.headers.get(&#x27;content-length&#x27;), String(body.length), p);
+  }
+});
+
+test(&#x27;createCounterHandler() で作ったハンドラは、それぞれ別の数を持つ&#x27;, async () =&gt; {
+  const a = await start();
+  const b = await start();
+  await get(a + &#x27;/count&#x27;);
+  await get(a + &#x27;/count&#x27;);
+  assert.deepEqual(await (await get(b + &#x27;/count&#x27;)).json(), { count: 1 });
+  assert.deepEqual(await (await get(a + &#x27;/count&#x27;)).json(), { count: 3 });
+});</pre></div></details></div>
+<div class="sample" id="f-exercises-graceful-server-mjs"><h4>exercises/graceful-server.mjs</h4><pre class="code js" data-cap="exercises/graceful-server.mjs">// 練習問題8: SIGTERM / SIGINT で安全に止まるサーバ
+// 仕様は README の練習問題8を見てください。
+// 確かめる: bash check-shutdown.sh
+import http from &#x27;node:http&#x27;;
+
+const PORT = Number(process.env.PORT ?? 9178);
+const SHUTDOWN_TIMEOUT_MS = Number(process.env.SHUTDOWN_TIMEOUT_MS ?? 3000);
+
+const sleep = (ms) =&gt; new Promise((r) =&gt; setTimeout(r, ms));
+let served = 0;
+
+const server = http.createServer(async (req, res) =&gt; {
+  if (req.url === &#x27;/slow&#x27;) await sleep(1000);
+  if (req.url === &#x27;/hang&#x27;) return; // わざと返さない（終わらない処理のつもり）
+  served++;
+  res.setHeader(&#x27;Content-Type&#x27;, &#x27;text/plain; charset=utf-8&#x27;);
+  res.end(`${req.url} done\n`);
+});
+
+// 10 秒ごとに、何件返したかをログに書く
+const statsTimer = setInterval(() =&gt; console.log(`これまでに ${served} 件返しました`), 10_000);
+
+// ここを書く（SIGTERM と SIGINT を受け取ったときの処理）
+
+server.listen(PORT, &#x27;127.0.0.1&#x27;, () =&gt; console.log(`http://127.0.0.1:${PORT}/ で待っています（PID ${process.pid}）`));</pre></div>
+<div class="sample" id="f-exercises-greeting-mjs"><h4>exercises/greeting.mjs</h4><pre class="code js" data-cap="exercises/greeting.mjs">// 練習問題1: パスで返す文字を変えるハンドラを作ってください。
+// 要件は README にあります。
+// 確かめ方: node --test greeting.test.mjs
+// ブラウザで試す: node greeting.mjs → http://127.0.0.1:9179/hello?name=alice
+import http from &#x27;node:http&#x27;;
+
+export function handler(req, res) {
+  // ここを書く
+}
+
+// node greeting.mjs で直接実行したときだけ、サーバを起動する（テストから import したときは起動しない）
+if (import.meta.main) {
+  http.createServer(handler).listen(9179, &#x27;127.0.0.1&#x27;, () =&gt; console.log(&#x27;http://127.0.0.1:9179/ で待っています（Ctrl+C で止める）&#x27;));
+}</pre></div>
+<div class="sample" id="f-exercises-greeting-test-mjs"><h4>exercises/greeting.test.mjs</h4><details class="code-fold"><summary>コードを見る（54 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/greeting.test.mjs">// 練習問題1 用: greeting.mjs のテスト（空いているポートでサーバを起動して、fetch で確かめる）
+// 使い方: node --test greeting.test.mjs
+//   模範解答を試す: MODULE=../solutions/greeting.mjs node --test greeting.test.mjs
+import { test } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import http from &#x27;node:http&#x27;;
+import path from &#x27;node:path&#x27;;
+import { pathToFileURL } from &#x27;node:url&#x27;;
+
+const m = await import(pathToFileURL(path.resolve(import.meta.dirname, process.env.MODULE ?? &#x27;./greeting.mjs&#x27;)).href);
+
+const server = http.createServer(m.handler);
+await new Promise((r) =&gt; server.listen(0, &#x27;127.0.0.1&#x27;, r));
+const base = `http://127.0.0.1:${server.address().port}`;
+test.after(() =&gt; { server.closeAllConnections(); server.close(); });
+
+// 返ってこないときは 2 秒で諦める
+const get = (p) =&gt; fetch(base + p, { signal: AbortSignal.timeout(2000) });
+
+test(&#x27;/ はトップページの文字を返す&#x27;, async () =&gt; {
+  const r = await get(&#x27;/&#x27;);
+  assert.equal(r.status, 200);
+  assert.equal(await r.text(), &#x27;トップページです\n&#x27;);
+});
+
+test(&#x27;/hello?name=alice は、名前を入れてあいさつする&#x27;, async () =&gt; {
+  const r = await get(&#x27;/hello?name=alice&#x27;);
+  assert.equal(r.status, 200);
+  assert.equal(await r.text(), &#x27;こんにちは、aliceさん\n&#x27;);
+});
+
+test(&#x27;/hello で name が無い・空なら、ゲスト&#x27;, async () =&gt; {
+  assert.equal(await (await get(&#x27;/hello&#x27;)).text(), &#x27;こんにちは、ゲストさん\n&#x27;);
+  assert.equal(await (await get(&#x27;/hello?name=&#x27;)).text(), &#x27;こんにちは、ゲストさん\n&#x27;);
+});
+
+test(&#x27;知らないパスは 404 と 見つかりません&#x27;, async () =&gt; {
+  const r = await get(&#x27;/nai&#x27;);
+  assert.equal(r.status, 404);
+  assert.equal(await r.text(), &#x27;見つかりません\n&#x27;);
+});
+
+test(&#x27;Content-Type は text/plain; charset=utf-8&#x27;, async () =&gt; {
+  for (const p of [&#x27;/&#x27;, &#x27;/hello&#x27;, &#x27;/nai&#x27;]) {
+    assert.equal((await get(p)).headers.get(&#x27;content-type&#x27;), &#x27;text/plain; charset=utf-8&#x27;, p);
+  }
+});
+
+test(&#x27;Content-Length は、本文のバイト数&#x27;, async () =&gt; {
+  const r = await get(&#x27;/hello?name=%E3%81%AD%E3%81%93&#x27;); // name=ねこ
+  const body = Buffer.from(await r.arrayBuffer());
+  assert.equal(body.toString(), &#x27;こんにちは、ねこさん\n&#x27;);
+  assert.equal(r.headers.get(&#x27;content-length&#x27;), String(body.length));
+});</pre></div></details></div>
+<div class="sample" id="f-exercises-predict-handlers-mjs"><h4>exercises/predict-handlers.mjs</h4><details class="code-fold"><summary>コードを見る（47 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/predict-handlers.mjs">// 練習問題4: 10個のハンドラ。それぞれ、curl -i で開いたときに何が返るか（または、どうなるか）を予想する
+// 確かめる: node predict-run.mjs &lt;番号&gt;   （1〜10。all で全部）
+export const handlers = {
+  1(req, res) {
+    res.setHeader(&#x27;Content-Type&#x27;, &#x27;text/plain; charset=utf-8&#x27;);
+    res.end(&#x27;abc&#x27;);
+  },
+  2(req, res) {
+    res.write(&#x27;x&#x27;);
+    res.statusCode = 404;
+    res.end();
+  },
+  3(req, res) {
+    res.writeHead(302, { Location: &#x27;/next&#x27; });
+    res.end();
+  },
+  4(req, res) {
+    res.setHeader(&#x27;Content-Type&#x27;, &#x27;text/plain; charset=utf-8&#x27;);
+    res.write(&#x27;途中まで&#x27;);
+  },
+  5(req, res) {
+    res.end(&#x27;1回目&#x27;);
+    res.end(&#x27;2回目&#x27;);
+  },
+  6(req, res) {
+    res.setHeader(&#x27;Content-Length&#x27;, &#x27;2&#x27;);
+    res.end(&#x27;abc&#x27;);
+  },
+  7(req, res) {
+    res.end(123);
+  },
+  8(req, res) {
+    res.writeHead(204, { &#x27;Content-Type&#x27;: &#x27;text/plain&#x27; });
+    res.end(&#x27;本文&#x27;);
+  },
+  9(req, res) {
+    // HEAD で開く（node predict-run.mjs 9 は curl -I と同じ HEAD を送る）
+    res.setHeader(&#x27;Content-Type&#x27;, &#x27;text/plain; charset=utf-8&#x27;);
+    res.end(&#x27;あいう&#x27;);
+  },
+  10(req, res) {
+    res.setHeader(&#x27;Set-Cookie&#x27;, &#x27;a=1&#x27;);
+    res.setHeader(&#x27;Set-Cookie&#x27;, &#x27;b=2&#x27;);
+    res.appendHeader(&#x27;Set-Cookie&#x27;, &#x27;c=3&#x27;);
+    res.end();
+  },
+};</pre></div></details></div>
+<div class="sample" id="f-exercises-predict-run-mjs"><h4>exercises/predict-run.mjs</h4><details class="code-fold"><summary>コードを見る（61 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/predict-run.mjs">// 練習問題4: predict-handlers.mjs のハンドラを1つずつ、別のプロセスのサーバ（127.0.0.1:9176）で動かし、
+// 客として HTTP で開いた結果を表示する
+// 使い方: node predict-run.mjs &lt;番号|all&gt;
+import { spawn } from &#x27;node:child_process&#x27;;
+import net from &#x27;node:net&#x27;;
+import { setTimeout as sleep } from &#x27;node:timers/promises&#x27;;
+import { handlers } from &#x27;./predict-handlers.mjs&#x27;;
+
+const PORT = 9176;
+
+if (process.argv[2] === &#x27;--serve&#x27;) {
+  // 子プロセス: サーバとして動く
+  const { default: http } = await import(&#x27;node:http&#x27;);
+  const n = process.argv[3];
+  http.createServer((req, res) =&gt; handlers[n](req, res)).listen(PORT, &#x27;127.0.0.1&#x27;, () =&gt; process.send(&#x27;ready&#x27;));
+} else {
+  const which = process.argv[2];
+  const nums = which === &#x27;all&#x27; ? Object.keys(handlers) : [which];
+  if (!nums.every((n) =&gt; Object.hasOwn(handlers, n))) {
+    console.error(`使い方: node predict-run.mjs &lt;${Object.keys(handlers).join(&#x27;|&#x27;)}|all&gt;`);
+    process.exit(2);
+  }
+  for (const n of nums) await run(n);
+}
+
+// HTTP のバイトをそのまま見たいので、fetch ではなく TCP で送って、届いたものを全部表示する
+async function run(n) {
+  const child = spawn(process.execPath, [import.meta.filename, &#x27;--serve&#x27;, n], { stdio: [&#x27;ignore&#x27;, &#x27;ignore&#x27;, &#x27;pipe&#x27;, &#x27;ipc&#x27;] });
+  let stderr = &#x27;&#x27;;
+  child.stderr.setEncoding(&#x27;utf8&#x27;).on(&#x27;data&#x27;, (s) =&gt; (stderr += s));
+  await new Promise((resolve, reject) =&gt; {
+    child.once(&#x27;message&#x27;, resolve);
+    child.once(&#x27;exit&#x27;, () =&gt; reject(new Error(&#x27;サーバが起動しませんでした&#x27;)));
+  });
+  const method = n === &#x27;9&#x27; ? &#x27;HEAD&#x27; : &#x27;GET&#x27;;
+  const got = await new Promise((resolve) =&gt; {
+    let data = &#x27;&#x27;;
+    const sock = net.connect(PORT, &#x27;127.0.0.1&#x27;, () =&gt; sock.write(`${method} / HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n`));
+    sock.setEncoding(&#x27;utf8&#x27;);
+    sock.on(&#x27;data&#x27;, (d) =&gt; (data += d));
+    sock.on(&#x27;error&#x27;, () =&gt; {});
+    const timer = setTimeout(() =&gt; {
+      sock.destroy();
+      resolve({ data, note: &#x27;（2秒待っても終わらなかったので、こちらから切った）&#x27; });
+    }, 2000);
+    sock.on(&#x27;close&#x27;, () =&gt; {
+      clearTimeout(timer);
+      resolve({ data, note: &#x27;&#x27; });
+    });
+  });
+  await sleep(100);
+  const alive = child.exitCode === null;
+  child.kill();
+  console.log(`===== ${n}（${method}）`);
+  console.log(got.data.replace(/^Date: .*\r\n/m, &#x27;&#x27;).replaceAll(&#x27;\r\n&#x27;, &#x27;\n&#x27;) || &#x27;（何も届かなかった）&#x27;);
+  if (got.note) console.log(got.note);
+  console.log(alive ? &#x27;[サーバ] 動いている&#x27; : &#x27;[サーバ] プロセスが終わった&#x27;);
+  const firstErr = stderr.split(&#x27;\n&#x27;).find((l) =&gt; /Error|ERR_/.test(l));
+  if (firstErr) console.log(`[サーバの stderr] ${firstErr.trim()}`);
+  console.log();
+}</pre></div></details></div>
+<div class="sample" id="f-exercises-safe-mjs"><h4>exercises/safe.mjs</h4><pre class="code js" data-cap="exercises/safe.mjs">// 練習問題3: ハンドラを包んで、例外が起きても 500 を返す関数 safe を作ってください。
+// 要件は README にあります。
+// 確かめ方: node --test safe.test.mjs
+
+export function safe(handler) {
+  // ここを書く（(req, res) を受け取る関数を return する）
+}</pre></div>
+<div class="sample" id="f-exercises-safe-test-mjs"><h4>exercises/safe.test.mjs</h4><details class="code-fold"><summary>コードを見る（75 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/safe.test.mjs">// 練習問題3 用: safe.mjs のテスト
+// 使い方: node --test safe.test.mjs
+//   模範解答を試す: MODULE=../solutions/safe.mjs node --test safe.test.mjs
+import { test } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import http from &#x27;node:http&#x27;;
+import path from &#x27;node:path&#x27;;
+import { pathToFileURL } from &#x27;node:url&#x27;;
+
+const m = await import(pathToFileURL(path.resolve(import.meta.dirname, process.env.MODULE ?? &#x27;./safe.mjs&#x27;)).href);
+
+// テストの表示を汚さないよう、console.error に書かれたものは配列に集める
+const errors = [];
+console.error = (...args) =&gt; errors.push(args.map(String).join(&#x27; &#x27;));
+
+async function handler(req, res) {
+  if (req.url === &#x27;/sync&#x27;) throw new Error(&#x27;同期の例外（秘密の中身）&#x27;);
+  if (req.url === &#x27;/async&#x27;) {
+    await new Promise((r) =&gt; setTimeout(r, 10));
+    throw new Error(&#x27;async の失敗（秘密の中身）&#x27;);
+  }
+  if (req.url === &#x27;/half&#x27;) {
+    res.writeHead(200, { &#x27;Content-Type&#x27;: &#x27;text/plain; charset=utf-8&#x27; });
+    res.write(&#x27;途中まで&#x27;);
+    throw new Error(&#x27;返している途中の失敗&#x27;);
+  }
+  res.setHeader(&#x27;Content-Type&#x27;, &#x27;text/plain; charset=utf-8&#x27;);
+  res.end(&#x27;ok&#x27;);
+}
+
+const wrapped = m.safe(handler);
+assert.equal(typeof wrapped, &#x27;function&#x27;, &#x27;safe(handler) は関数を返す&#x27;);
+const server = http.createServer(wrapped);
+await new Promise((r) =&gt; server.listen(0, &#x27;127.0.0.1&#x27;, r));
+const base = `http://127.0.0.1:${server.address().port}`;
+test.after(() =&gt; { server.closeAllConnections(); server.close(); });
+
+const get = (p) =&gt; fetch(base + p, { signal: AbortSignal.timeout(2000) });
+
+test(&#x27;失敗しなければ、ハンドラの返事がそのまま届く&#x27;, async () =&gt; {
+  const r = await get(&#x27;/&#x27;);
+  assert.equal(r.status, 200);
+  assert.equal(await r.text(), &#x27;ok&#x27;);
+});
+
+test(&#x27;同期の例外は 500 と決まった文。例外の中身は客に見せない&#x27;, async () =&gt; {
+  const r = await get(&#x27;/sync&#x27;);
+  assert.equal(r.status, 500);
+  assert.equal(r.headers.get(&#x27;content-type&#x27;), &#x27;text/plain; charset=utf-8&#x27;);
+  assert.equal(await r.text(), &#x27;サーバの中でエラーが起きました\n&#x27;);
+});
+
+test(&#x27;async の失敗も 500&#x27;, async () =&gt; {
+  const r = await get(&#x27;/async&#x27;);
+  assert.equal(r.status, 500);
+  assert.equal(await r.text(), &#x27;サーバの中でエラーが起きました\n&#x27;);
+});
+
+test(&#x27;エラーの後も、サーバは動き続ける&#x27;, async () =&gt; {
+  await get(&#x27;/sync&#x27;);
+  await get(&#x27;/async&#x27;);
+  assert.equal(await (await get(&#x27;/&#x27;)).text(), &#x27;ok&#x27;);
+});
+
+test(&#x27;例外の中身は、console.error（サーバのログ）に書く&#x27;, async () =&gt; {
+  errors.length = 0;
+  await get(&#x27;/sync&#x27;);
+  assert.ok(errors.some((e) =&gt; e.includes(&#x27;同期の例外&#x27;)), `console.error に書かれたもの: ${JSON.stringify(errors)}`);
+});
+
+test(&#x27;返している途中で失敗したら、接続を切る（500 は返せない）&#x27;, async () =&gt; {
+  const r = await get(&#x27;/half&#x27;);
+  assert.equal(r.status, 200);
+  await assert.rejects(r.text(), &#x27;本文を最後まで読めずに失敗するはず&#x27;);
+});</pre></div></details></div>
+<div class="sample" id="f-exercises-send-mjs"><h4>exercises/send.mjs</h4><pre class="code js" data-cap="exercises/send.mjs">// 練習問題6: 返事を返す小さな道具
+// 仕様は README の練習問題6を見てください。
+// 確かめる: node --test send.test.mjs
+
+// sendText だけ書いてありますが、まちがいが2つあります
+export function sendText(res, status, text, headers = {}) {
+  res.writeHead(status, {
+    &#x27;Content-Type&#x27;: &#x27;text/plain&#x27;,
+    &#x27;Content-Length&#x27;: text.length,
+    ...headers,
+  });
+  res.end(text);
+}
+
+export function sendHtml(res, status, html, headers) {
+  // ここを書く
+}
+
+export function sendJson(res, status, value, headers) {
+  // ここを書く
+}
+
+export function redirect(res, location, status = 302) {
+  // ここを書く
+}
+
+export function noContent(res, headers) {
+  // ここを書く
+}</pre></div>
+<div class="sample" id="f-exercises-send-test-mjs"><h4>exercises/send.test.mjs</h4><details class="code-fold"><summary>コードを見る（110 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/send.test.mjs">// 練習問題6のテスト
+// 使い方: node --test send.test.mjs
+//         MODULE=../solutions/send.mjs node --test send.test.mjs   （解答例で確かめる）
+import { test } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import http from &#x27;node:http&#x27;;
+import path from &#x27;node:path&#x27;;
+import { pathToFileURL } from &#x27;node:url&#x27;;
+
+const m = await import(pathToFileURL(path.resolve(import.meta.dirname, process.env.MODULE ?? &#x27;./send.mjs&#x27;)).href);
+
+// 1つのサーバで、パスごとに道具を呼び分ける
+const routes = {
+  &#x27;/text&#x27;: (res) =&gt; m.sendText(res, 200, &#x27;こんにちは&#x27;),
+  &#x27;/text-404&#x27;: (res) =&gt; m.sendText(res, 404, &#x27;ない&#x27;, { &#x27;Cache-Control&#x27;: &#x27;no-store&#x27; }),
+  &#x27;/html&#x27;: (res) =&gt; m.sendHtml(res, 200, &#x27;&lt;p&gt;日本語&lt;/p&gt;&#x27;),
+  &#x27;/json&#x27;: (res) =&gt; m.sendJson(res, 201, { name: &#x27;ねこ&#x27;, n: 1 }),
+  &#x27;/json-undefined&#x27;: (res) =&gt; m.sendJson(res, 200, undefined),
+  &#x27;/redirect&#x27;: (res) =&gt; m.redirect(res, &#x27;/login&#x27;),
+  &#x27;/redirect-303&#x27;: (res) =&gt; m.redirect(res, &#x27;/done&#x27;, 303),
+  &#x27;/redirect-200&#x27;: (res) =&gt; m.redirect(res, &#x27;/x&#x27;, 200),
+  &#x27;/no-content&#x27;: (res) =&gt; m.noContent(res),
+  &#x27;/text-204&#x27;: (res) =&gt; m.sendText(res, 204, &#x27;捨てられるはず&#x27;),
+};
+const server = http.createServer((req, res) =&gt; {
+  try {
+    routes[req.url](res);
+    if (!res.writableEnded) throw new Error(&#x27;end が呼ばれていません&#x27;);
+  } catch (err) {
+    if (res.headersSent) return res.destroy();
+    res.writeHead(599, { &#x27;X-Error&#x27;: err.name });
+    res.end();
+  }
+});
+await new Promise((r) =&gt; server.listen(0, &#x27;127.0.0.1&#x27;, r));
+const base = `http://127.0.0.1:${server.address().port}`;
+test.after(() =&gt; { server.closeAllConnections(); server.close(); });
+
+// fetch はリダイレクトを自動で追うので manual にする。返ってこないときは 2 秒で諦める
+const get = (p, init = {}) =&gt; fetch(base + p, { redirect: &#x27;manual&#x27;, signal: AbortSignal.timeout(2000), ...init });
+
+test(&#x27;sendText: 文字コードと、バイト数の Content-Length&#x27;, async () =&gt; {
+  const r = await get(&#x27;/text&#x27;);
+  assert.equal(r.status, 200);
+  assert.equal(r.headers.get(&#x27;content-type&#x27;), &#x27;text/plain; charset=utf-8&#x27;);
+  assert.equal(r.headers.get(&#x27;content-length&#x27;), &#x27;15&#x27;); // 5 文字 × 3 バイト
+  assert.equal(await r.text(), &#x27;こんにちは&#x27;);
+});
+
+test(&#x27;sendText: ステータスと追加のヘッダ&#x27;, async () =&gt; {
+  const r = await get(&#x27;/text-404&#x27;);
+  assert.equal(r.status, 404);
+  assert.equal(r.headers.get(&#x27;cache-control&#x27;), &#x27;no-store&#x27;);
+  assert.equal(await r.text(), &#x27;ない&#x27;);
+});
+
+test(&#x27;sendHtml&#x27;, async () =&gt; {
+  const r = await get(&#x27;/html&#x27;);
+  assert.equal(r.headers.get(&#x27;content-type&#x27;), &#x27;text/html; charset=utf-8&#x27;);
+  assert.equal(r.headers.get(&#x27;content-length&#x27;), String(Buffer.byteLength(&#x27;&lt;p&gt;日本語&lt;/p&gt;&#x27;)));
+  assert.equal(await r.text(), &#x27;&lt;p&gt;日本語&lt;/p&gt;&#x27;);
+});
+
+test(&#x27;sendJson&#x27;, async () =&gt; {
+  const r = await get(&#x27;/json&#x27;);
+  assert.equal(r.status, 201);
+  assert.equal(r.headers.get(&#x27;content-type&#x27;), &#x27;application/json; charset=utf-8&#x27;);
+  assert.deepEqual(await r.json(), { name: &#x27;ねこ&#x27;, n: 1 });
+});
+
+test(&#x27;sendJson: JSON にできない値（undefined）は TypeError を投げる&#x27;, async () =&gt; {
+  const r = await get(&#x27;/json-undefined&#x27;);
+  assert.equal(r.status, 599);
+  assert.equal(r.headers.get(&#x27;x-error&#x27;), &#x27;TypeError&#x27;);
+});
+
+test(&#x27;redirect: 既定は 302。Location が付く&#x27;, async () =&gt; {
+  const r = await get(&#x27;/redirect&#x27;);
+  assert.equal(r.status, 302);
+  assert.equal(r.headers.get(&#x27;location&#x27;), &#x27;/login&#x27;);
+  const r2 = await get(&#x27;/redirect-303&#x27;);
+  assert.equal(r2.status, 303);
+  assert.equal(r2.headers.get(&#x27;location&#x27;), &#x27;/done&#x27;);
+});
+
+test(&#x27;redirect: リダイレクトでないステータスは RangeError&#x27;, async () =&gt; {
+  const r = await get(&#x27;/redirect-200&#x27;);
+  assert.equal(r.status, 599);
+  assert.equal(r.headers.get(&#x27;x-error&#x27;), &#x27;RangeError&#x27;);
+});
+
+test(&#x27;noContent: 204。Content-Type も Content-Length も付けない&#x27;, async () =&gt; {
+  const r = await get(&#x27;/no-content&#x27;);
+  assert.equal(r.status, 204);
+  assert.equal(r.headers.get(&#x27;content-type&#x27;), null);
+  assert.equal(r.headers.get(&#x27;content-length&#x27;), null);
+  const r2 = await get(&#x27;/text-204&#x27;);
+  assert.equal(r2.status, 204);
+  assert.equal(r2.headers.get(&#x27;content-length&#x27;), null);
+});
+
+test(&#x27;HEAD: GET と同じ Content-Length で、本文はない&#x27;, async () =&gt; {
+  for (const p of [&#x27;/text&#x27;, &#x27;/html&#x27;, &#x27;/json&#x27;]) {
+    const g = await get(p);
+    const h = await get(p, { method: &#x27;HEAD&#x27; });
+    assert.equal(h.status, g.status, p);
+    assert.equal(h.headers.get(&#x27;content-length&#x27;), g.headers.get(&#x27;content-length&#x27;), p);
+    assert.equal(await h.text(), &#x27;&#x27;, p);
+  }
+});</pre></div></details></div>
+</article>
+</section>
+  </main>
+</div>
+
+<script src="../../../html-assets/course.js"></script>
+<script src="ch17.js"></script>
+</body>
+</html>

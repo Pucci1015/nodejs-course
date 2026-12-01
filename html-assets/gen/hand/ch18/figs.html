@@ -1,0 +1,87 @@
+<!--@ after block: "どのルートにもあてはまらない" -->
+<div class="fig" id="url-lab">
+  <div class="fig-title">試す: req.url を分解する</div>
+  <p class="fig-note">サーバに届いた <code>req.url</code> を打つと、2つの読み方の結果と、セグメントごとに <code>%xx</code> を戻した結果、クエリの中身を並べます。ブラウザの <code>URL</code> は Node.js と同じ決まり（WHATWG URL）で、下の例は Node.js 22 でも同じ結果になります。</p>
+  <div class="row">
+    <label for="url-in" class="fig-note">req.url</label>
+    <input class="input" id="url-in" value="/api/tasks?status=done&amp;status=open" autocomplete="off" spellcheck="false">
+  </div>
+  <div class="row">
+    <button class="chip" type="button" data-u="/api/tasks?status=done&amp;status=open">同じ名前のクエリ</button>
+    <button class="chip" type="button" data-u="//evil.example/admin">// で始まる</button>
+    <button class="chip" type="button" data-u="/admin/../public/x">..</button>
+    <button class="chip" type="button" data-u="/files/a%2Fb.txt">%2F</button>
+    <button class="chip" type="button" data-u="/users/caf%C3%A9">%C3%A9</button>
+    <button class="chip" type="button" data-u="/users/%E0%A4%A">壊れた %xx</button>
+    <button class="chip" type="button" data-u="/search?q=a+b&amp;q2=a%20b">+ と %20</button>
+    <button class="chip" type="button" data-u="*">*</button>
+  </div>
+  <div id="url-out" aria-live="polite"></div>
+</div>
+
+<!--@ before heading: s8 -->
+<div class="fig" id="router-lab">
+  <div class="fig-title">試す: どのルートが選ばれるか</div>
+  <p class="fig-note">練習問題6の解答の <code>Router</code>（中で練習問題5の <code>parsePattern</code>・<code>matchPath</code>・<code>comparePatterns</code> を使う）を、そのまま動かしています。登録したルートは次の7つです。</p>
+<pre class="code js" data-cap="登録したルート（書いた順）">router.get('/api/tasks', 一覧);
+router.post('/api/tasks', 作る);
+router.get('/api/tasks/new', 新しいタスクのフォーム);
+router.get('/api/tasks/:id', 1つ);
+router.patch('/api/tasks/:id', 直す);
+router.delete('/api/tasks/:id', 消す);
+router.get('/files/*', ファイル);</pre>
+  <div class="row">
+    <select class="input" id="rt-method" aria-label="メソッド">
+      <option>GET</option><option>HEAD</option><option>POST</option><option>PUT</option><option>PATCH</option><option>DELETE</option><option>OPTIONS</option>
+    </select>
+    <input class="input" id="rt-url" value="/api/tasks/3" aria-label="req.url" autocomplete="off" spellcheck="false">
+  </div>
+  <div class="row">
+    <button class="chip" type="button" data-r="GET /api/tasks/3">GET /api/tasks/3</button>
+    <button class="chip" type="button" data-r="GET /api/tasks/new">GET /api/tasks/new</button>
+    <button class="chip" type="button" data-r="PUT /api/tasks/3">PUT /api/tasks/3</button>
+    <button class="chip" type="button" data-r="OPTIONS /api/tasks">OPTIONS /api/tasks</button>
+    <button class="chip" type="button" data-r="HEAD /api/tasks">HEAD /api/tasks</button>
+    <button class="chip" type="button" data-r="GET /api/tasks/">GET /api/tasks/</button>
+    <button class="chip" type="button" data-r="GET /files/img/logo.png">GET /files/img/logo.png</button>
+    <button class="chip" type="button" data-r="GET /api/tasks/%E0%A4%A">壊れた %xx</button>
+    <button class="chip" type="button" data-r="GET /nai">GET /nai</button>
+  </div>
+  <div class="verdict" id="rt-out" aria-live="polite"></div>
+</div>
+
+<!--@ before heading: s11 -->
+<div class="fig">
+  <div class="fig-title">動かす: ミドルウェアの順番</div>
+  <p class="fig-note"><code>mw.mjs</code> の <code>run</code> と同じ仕組みを、サーバの代わりに作り物の <code>req</code>・<code>res</code> で動かします。▶ 動かす を押して、表示の順番を確かめてください。次に、<code>authorization</code> の行を消して動かすと、<code>auth</code> が <code>next()</code> を呼ばないので、<code>handler</code> が動かないことが分かります。<code>[logger, auth, handler]</code> の順番を入れ替えても試せます。</p>
+  <div class="runner" data-name="mw-order.mjs"><textarea aria-label="ミドルウェアのコード">const logger = async (req, res, next) =&gt; {
+  console.log('logger: 前', req.method, req.url);
+  await next(); // 後ろが全部終わるまで待つ
+  console.log('logger: 後', res.statusCode);
+};
+
+const auth = async (req, res, next) =&gt; {
+  if (req.headers.authorization !== 'Bearer demo') {
+    res.statusCode = 401;
+    console.log('auth: 401 を返す（next を呼ばない）');
+    return;
+  }
+  console.log('auth: 通す');
+  await next();
+};
+
+const handler = async (req, res) =&gt; {
+  console.log('handler: 返事を書く');
+  res.statusCode = 200;
+};
+
+// list を前から1つずつ呼ぶ。i 番目の next() は、i + 1 番目を呼ぶ
+function run(list, req, res, i = 0) {
+  if (i === list.length) return;
+  return list[i](req, res, () =&gt; run(list, req, res, i + 1));
+}
+
+const req = { method: 'GET', url: '/private', headers: { authorization: 'Bearer demo' } };
+const res = { statusCode: 0 };
+await run([logger, auth, handler], req, res);</textarea></div>
+</div>

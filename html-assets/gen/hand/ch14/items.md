@@ -1,0 +1,4 @@
+- 模型: ES Modules のライブバインディングと、CommonJS のコピー（3節）
+- 試す: `import 'ms'` が、どの `node_modules` を探すか（5.2節。Markdown 版の文字の図を、動く形にしたもの）
+- 試す: `exports` と `imports` で、名前がどのファイルになるか（5.3〜5.4節。`samples/resolve` の `package.json` と同じ中身で調べ、結果は `app.mjs` の出力と同じです）
+- 図と試す: semver の番号の意味と、範囲がどのバージョンを受け入れるか（8節。判定には練習問題8の模範解答をそのまま使っています）

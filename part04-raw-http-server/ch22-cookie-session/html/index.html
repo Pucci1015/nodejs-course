@@ -1,0 +1,2227 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<!-- この HTML は ch22-cookie-session の README.md・exercises・solutions・samples から作ったものです。
+     中身を直すときは、まず Markdown とコードを直し、HTML にも同じ変更を入れてください（html/README.md）。
+     共通の見た目と動きは ../../../html-assets/、この章だけのものは ch22.css・ch22.js にあります。 -->
+<title>第22章 Cookie とセッションを自作する</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+JP:wght@400;500;700&family=JetBrains+Mono:wght@400;600&display=swap">
+
+<link rel="stylesheet" href="../../../html-assets/course.css">
+<link rel="stylesheet" href="ch22.css">
+</head>
+<body>
+<header class="top">
+  <div class="top-inner">
+    <div class="crumb">第4部 フレームワークなしで Web サーバを作る ／ ch22-cookie-session</div>
+    <div class="title-row">
+      <h1>第22章 Cookie とセッションを自作する</h1>
+      <div class="progress" title="「やった」「できた」に付けた印の数（このブラウザにだけ保存されます）">
+        <span class="bar"><i id="prog-bar"></i></span><span id="prog-text">0 / 0</span>
+      </div>
+    </div>
+    <nav class="tabs" aria-label="ページの切り替え">
+      <a href="#text" data-tab="text">本文</a>
+      <a href="#exercises" data-tab="exercises">練習問題と解答</a>
+      <a href="#samples" data-tab="samples">サンプルのコード</a>
+    </nav>
+  </div>
+</header>
+
+<div class="wrap">
+  <div class="toc-col">
+    <button class="btn toc-toggle" id="toc-toggle" aria-expanded="false" aria-controls="toc">目次を開く</button>
+    <nav class="toc" id="toc" aria-label="目次"><ol id="toc-list"></ol></nav>
+  </div>
+  <main>
+<section class="view" id="view-text" data-view="text">
+<article>
+<h2 id="intro" data-toc="はじめに">はじめに</h2>
+<p class="lead">HTTP は、1回のリクエストと1回のレスポンスで話が終わる決まりです。サーバは、さっき来た人と今来た人が同じ人かを、何もしなければ知りません（第2部 第7章）。
+「ログインしたまま」「カートに入れたまま」を作るには、ブラウザに小さな札（<strong>Cookie</strong>）を持たせ、リクエストのたびに見せてもらいます。その札とサーバの記録を結び付けたものが<strong>セッション</strong>です。
+この章では、Flask の <code>session</code> がしてくれていたことを、Cookie の読み書き、推測できない ID、署名、ログインとログアウトの順に、自分で作って確かめます。</p>
+<div class="tbl"><table><tr><th>項目</th><th>内容</th></tr><tr><td>所要時間の目安</td><td>5〜6時間</td></tr><tr><td>前提</td><td>第17章（<code>createApp</code>、<code>HttpError</code>）、第18章（Router）、第20章（<code>readForm</code>、PRG の 303）、第21章（<code>html</code> タグ）、第2部 第7章（Cookie とセッションの考え方）、第3部 第15章（Buffer）・第16章（環境変数）</td></tr><tr><td>この章のゴール</td><td><code>Set-Cookie</code> の属性（<code>HttpOnly</code>・<code>Secure</code>・<code>SameSite</code>・<code>Path</code>・<code>Max-Age</code>）の意味を説明できる / 推測できないセッション ID を作り、中身をサーバに置ける / 署名付きの値の仕組みと、暗号化との違いを説明できる / ログインで ID を作り直し、ログアウトでサーバからも消せる / flash と CSRF トークンを作れる</td></tr></table></div>
+<div class="tbl"><table><tr><th>フォルダ</th><th>中身</th></tr><tr><td><a href="#samples">samples/</a></td><td>本文で書くプログラムの完成形（<code>visits.mjs</code>・<code>my-session.mjs</code>・<code>random-id.mjs</code>・<code>my-sign.mjs</code>）と、Cookie のやりとり、セッション、署名、ログインを確かめるプログラム</td></tr><tr><td><a href="#exercises">exercises/</a></td><td>練習問題</td></tr><tr><td><a href="#exercises">solutions/</a></td><td>模範解答（練習問題5・7の <code>cookie.mjs</code>・<code>session.mjs</code> は、成果物の掲示板でも使います）</td></tr></table></div>
+<div class="note">
+<span class="note-title">このページの使い方</span>
+<ul>
+<li>このページは、章の <code>README.md</code>・練習問題・模範解答・サンプルを1つにまとめ、<strong>動く図</strong>、<strong>試せる部品</strong>、<strong>実行結果の再生</strong>を足したものです。黒い枠の「ターミナル」は、<b>▶ 動かす</b>を押すと、コマンドを打って結果が出る様子を再生します。本物ではないので、<strong>実際の Mac のターミナルでも必ず打ってください</strong>。</li>
+<li>「手を動かす」と練習問題には印（<b>やった</b> / <b>できた</b>）を付けられます。印はこのブラウザにだけ保存されます。</li>
+<li>「式と結果」の表は、<b>予想してから押す</b>で結果が出ます。先に自分で予想するか、REPL に打ってから押してください。</li>
+<li>点線が付いた語に触れると、短い説明が出ます。上のタブの「用語集」で一覧を見られます。</li>
+<li>広い画面では、タブの右の<b>本文と並べて見る</b>で、左に本文、右に練習問題を並べられます。</li>
+</ul>
+</div>
+<div class="note tip"><span class="note-title">読み方</span><ul><li>この章のコマンドは、<code>~/dev/part04/ch22-cookie-session/</code> で実行します（第17章で第4部のフォルダを <code>~/dev/part04</code> にコピーしてあります）。
+<pre class="code sh">$ cd ~/dev/part04/ch22-cookie-session</pre></li><li>「<strong>手を動かす</strong>」の所は、新しいファイルに書いて動かしてください。ファイルの完成形は <code>samples/</code> にあります。「中身は読まなくてよい」と書いたサンプルは、動かして結果を見るだけで十分です。</li><li>「手を動かす」のサーバは 9226 番を使います。次のサーバを動かす前に <code>Ctrl+C</code> で止めてください。</li><li>サンプルと練習問題の一部は、第17〜21章の模範解答とサンプルを <code>import</code> して使います。外部のパッケージは使わないので、<code>npm install</code> は不要です。</li><li>この章のプログラムと練習問題は、どれも自分の Mac の中で動かしているサーバだけを相手にします。</li></ul></div>
+<h3 id="later">この章で学ぶことを、後でどこで使うか</h3>
+<div class="tbl"><table><tr><th>この章で学ぶこと</th><th>後で使う場面</th></tr><tr><td><code>Set-Cookie</code> と属性（2・3節）</td><td>第4部の成果物（ログイン）、第5部の <code>res.cookie</code></td></tr><tr><td>Cookie には ID だけ、中身はサーバ（4節）</td><td>第4部の成果物、第6部（セッションをデータベースに置く）</td></tr><tr><td>署名（HMAC）と <code>timingSafeEqual</code>（5節）</td><td>第7部・第10部（トークン、JWT）</td></tr><tr><td>ログインとログアウト、パスワードのハッシュ（6節）</td><td>第4部の成果物、第10部 第51章</td></tr><tr><td>flash と CSRF トークン（7・8節）</td><td>第4部の成果物、第10部 第55章</td></tr></table></div>
+<h2 id="s1" data-toc="1. Flask がしてくれていたこと">1. Flask がしてくれていたこと</h2>
+<p>Flask では、次のように書きました。</p>
+<pre class="code sh-file" data-cap="python">app.secret_key = os.environ[&#x27;SECRET_KEY&#x27;]
+
+@app.post(&#x27;/login&#x27;)
+def login():
+    user = find_user(request.form[&#x27;name&#x27;], request.form[&#x27;password&#x27;])
+    if user is None:
+        flash(&#x27;ユーザー名かパスワードが違います&#x27;)
+        return redirect(url_for(&#x27;login_form&#x27;))
+    session[&#x27;user_id&#x27;] = user.id
+    return redirect(url_for(&#x27;index&#x27;))</pre>
+<p>ここで Flask がしていたことを、順に整理します。</p>
+<ul><li><code>session</code> は、辞書のように使える「この人のための入れ物」です。次のリクエストでも、同じ人なら同じ中身が入っています</li><li>Flask の <code>session</code> は、中身を<strong>サーバに置かず</strong>、JSON にして、<strong>署名</strong>を付けて、Cookie に入れてブラウザに持たせていました。署名には <code>secret_key</code> を使います（中で使われている itsdangerous というライブラリの仕事です）。署名があるので、ブラウザ側で中身を書き換えると、Flask は「正しくない」と気づいて、その Cookie を捨てます</li><li>ただし、中身は<strong>暗号化されていません</strong>。Cookie の値の前半は base64 で、だれでも元に戻して読めます（5節）</li><li><code>flash()</code> は「次のページで1回だけ表示する知らせ」で、これも <code>session</code> の中に入れていました</li><li><code>Set-Cookie</code> には、<code>HttpOnly</code> などの属性を、Flask の設定（<code>SESSION_COOKIE_HTTPONLY</code> など）に従って付けていました</li></ul>
+<p>Node.js の <code>node:http</code> には、Cookie を読む関数も、セッションも入っていません。この章では、Flask の方法（署名付き Cookie）と、もう1つのよくある方法（Cookie には ID だけ、中身はサーバ）の両方を作ります。</p>
+<h2 id="s2" data-toc="2. Cookie の仕組み">2. Cookie の仕組み</h2>
+<p>サーバは、レスポンスの <code>Set-Cookie</code> ヘッダで、Cookie を渡します。ブラウザはそれを覚えておき、同じサイトへのリクエストに <code>Cookie</code> ヘッダで付けて送ります。</p>
+<pre class="code sh">HTTP/1.1 200 OK
+Set-Cookie: visits=1; Path=/; Max-Age=2592000; HttpOnly; SameSite=Lax
+Set-Cookie: theme=%E3%83%80%E3%83%BC%E3%82%AF; Path=/; SameSite=Lax
+
+GET / HTTP/1.1
+Cookie: visits=1; theme=%E3%83%80%E3%83%BC%E3%82%AF</pre>
+<ul><li><code>Set-Cookie</code> は、Cookie 1つにつき1行です。Node.js では <code>res.setHeader(&#x27;Set-Cookie&#x27;, [1つ目, 2つ目])</code> のように配列で渡します</li><li>ブラウザが送ってくる <code>Cookie</code> には、名前と値しかありません。属性（いつまで、など）は送られてきません</li></ul>
+<p><a href="#f-samples-cookie-demo-mjs">samples/cookie-demo.mjs</a> で確かめてください。</p>
+<pre class="code sh">$ node samples/cookie-demo.mjs   # ブラウザで http://127.0.0.1:9220/ を何度か開く（中身は読まなくてよい）</pre>
+<h3 id="s2-1">2.1 属性</h3>
+<div class="tbl"><table><tr><th>属性</th><th>意味</th><th>付けないと</th></tr><tr><td><code>Max-Age=秒</code> / <code>Expires=日時</code></td><td>いつまで覚えておくか。<code>Max-Age=0</code> で消す</td><td>ブラウザを閉じると消える（セッション Cookie）</td></tr><tr><td><code>Path=/</code></td><td>このパスより下へのリクエストにだけ送る</td><td><code>Set-Cookie</code> を返したページのパスで決まり、分かりにくい。いつも <code>Path=/</code> を付ける</td></tr><tr><td><code>Domain=example.com</code></td><td>サブドメイン（<code>a.example.com</code>）にも送る</td><td>返したホストにだけ送る（こちらのほうが狭くて安全）</td></tr><tr><td><code>HttpOnly</code></td><td>ページの JavaScript（<code>document.cookie</code>）から読めない</td><td>ページの JavaScript から読める</td></tr><tr><td><code>Secure</code></td><td>HTTPS のときだけ送る</td><td>HTTP でも送る（途中で読まれる）</td></tr><tr><td><code>SameSite=Lax</code></td><td>別のサイトから来たリクエストには、ふつうのリンクで移動するとき以外は送らない（8節）</td><td>ブラウザによって違う。Chromium は <code>Lax</code> とみなす</td></tr></table></div>
+<p><code>cookie-demo.mjs</code> のページでは、<code>HttpOnly</code> の付いた <code>visits</code> は <code>document.cookie</code> に出てこず、付けていない <code>theme</code> だけが出てきます。<strong>セッションの Cookie には、必ず <code>HttpOnly</code> を付けます。</strong> 第21章のエスケープの付け忘れがあっても、ページの JavaScript からセッションの ID を読まれずに済みます。</p>
+<p><code>Secure</code> は、HTTPS で公開するときには必ず付けます。この教材のサーバは <code>http://127.0.0.1</code> で動かすので、<code>Secure</code> を付けると Cookie が保存されないブラウザがあります（Chromium と Firefox は <code>localhost</code>・<code>127.0.0.1</code> を例外として扱いますが、Safari は扱いが異なります）。そのため、この章では <code>secure</code> をオプションにして、既定を <code>false</code> にしています。HTTPS の仕組みは第2部 第8章で見ました。HTTPS で公開するのは第12部です。</p>
+<h3 id="s2-2">2.2 名前の頭の決まり</h3>
+<p>名前が <code>__Host-</code> で始まる Cookie は、<code>Secure</code> が付いていて、<code>Path=/</code> で、<code>Domain</code> が無いときだけ、ブラウザが受け付けます。サブドメインや別のパスから、同じ名前の Cookie を上書きされないための決まりです。HTTPS で公開するなら、セッションの Cookie の名前は <code>__Host-sid</code> のようにするのがおすすめです。</p>
+<h3 id="s2-3">2.3 Cookie は利用者のもの</h3>
+<p>Cookie はブラウザの中にあるので、利用者は DevTools でいつでも見られ、書き換えられます。<code>cookie-demo.mjs</code> の訪問回数は、利用者が好きな数にできます。<strong>Cookie の値は、ボディやクエリと同じ「客から来たもの」です。</strong> 「ログインしている」「管理者だ」のような大事なことを、そのまま Cookie に書いてはいけません。それを解決するのが、4節（中身をサーバに置く）と5節（署名する）です。</p>
+<div class="fig" id="ck-lab">
+  <div class="fig-title">試す: Set-Cookie を作る</div>
+  <p class="fig-note">練習問題5の解答の <code>serializeCookie</code> をそのまま動かします。属性を変えると、送る <code>Set-Cookie</code> の行か、ブラウザが受け付けない組み合わせのときの例外が出ます。</p>
+  <div class="row">
+    <button class="chip" type="button" data-preset='{"ck-name":"sid","ck-value":"Xk3abc","ck-maxage":"","ck-domain":"","ck-path":"/","ck-httponly":true,"ck-secure":false,"ck-samesite":"Lax"}'>セッション ID</button>
+    <button class="chip" type="button" data-preset='{"ck-name":"theme","ck-value":"ダーク; 背景","ck-maxage":"31536000","ck-domain":"","ck-path":"/","ck-httponly":false,"ck-secure":false,"ck-samesite":"Lax"}'>; と日本語の値</button>
+    <button class="chip" type="button" data-preset='{"ck-name":"sid","ck-value":"x","ck-maxage":"","ck-domain":"","ck-path":"/","ck-httponly":true,"ck-secure":false,"ck-samesite":"None"}'>SameSite=None</button>
+    <button class="chip" type="button" data-preset='{"ck-name":"__Host-sid","ck-value":"x","ck-maxage":"","ck-domain":"","ck-path":"/app","ck-httponly":true,"ck-secure":true,"ck-samesite":"Lax"}'>__Host- と Path</button>
+    <button class="chip" type="button" data-preset='{"ck-name":"sid","ck-value":"","ck-maxage":"0","ck-domain":"","ck-path":"/","ck-httponly":true,"ck-secure":false,"ck-samesite":"Lax"}'>消す（Max-Age=0）</button>
+  </div>
+  <div class="kv">
+    <label for="ck-name">名前</label><input class="input" id="ck-name" value="sid" spellcheck="false">
+    <label for="ck-value">値</label><input class="input" id="ck-value" value="Xk3abc" spellcheck="false">
+    <label for="ck-maxage">Max-Age（秒）</label><input class="input" id="ck-maxage" value="" placeholder="空なら付けない" spellcheck="false">
+    <label for="ck-domain">Domain</label><input class="input" id="ck-domain" value="" placeholder="空なら付けない" spellcheck="false">
+    <label for="ck-path">Path</label><input class="input" id="ck-path" value="/" spellcheck="false">
+    <label for="ck-samesite">SameSite</label><select class="input" id="ck-samesite"><option>Lax</option><option>Strict</option><option>None</option></select>
+    <span>その他</span><span><label><input type="checkbox" id="ck-httponly" checked> HttpOnly</label> <label><input type="checkbox" id="ck-secure"> Secure</label></span>
+  </div>
+  <div class="verdict" id="ck-out" aria-live="polite"></div>
+</div>
+<h2 id="s3" data-toc="3. Cookie を読む・書く">3. Cookie を読む・書く</h2>
+<p><a href="#f-samples-cookie-basic-mjs">samples/cookie-basic.mjs</a> に、いちばん簡単な関数があります。</p>
+<pre class="code js">parseCookies(&#x27;a=1; b=hello%20world&#x27;)        // { a: &#x27;1&#x27;, b: &#x27;hello world&#x27; }
+serializeCookie(&#x27;visits&#x27;, &#x27;3&#x27;, { maxAge: 60 })  // &#x27;visits=3; Path=/; Max-Age=60; HttpOnly; SameSite=Lax&#x27;</pre>
+<ul><li>値は <code>encodeURIComponent</code> でエンコードしておきます。Cookie の値には、<code>;</code>・空白・<code>,</code>・<code>&quot;</code>・日本語をそのまま入れられないからです。読むときは <code>decodeURIComponent</code> で戻します</li><li>同じ名前の Cookie が2つ来たら、最初のものを使います。<code>Path</code> が違う同じ名前の Cookie があると、両方が送られてくるからです（練習問題4）</li><li><code>decodeURIComponent</code> は、<code>100%</code> のような、<code>%xx</code> として読めないものに例外を投げます。Cookie ヘッダは客が自由に送れるので、例外でサーバが 500 にならないようにします</li></ul>
+<div class="try" id="try-s3"><p><span class="hands">手を動かす</span>この2つの関数を使って、訪問回数を Cookie に入れるサーバ <code>visits.mjs</code> を作ります。関数は <code>samples/cookie-basic.mjs</code> から読み込みます（完成形は <a href="#f-samples-visits-mjs">samples/visits.mjs</a>）。</p><label class="check"><input type="checkbox" data-done="s3">やった</label></div>
+<pre class="code js">import http from &#x27;node:http&#x27;;
+import { parseCookies, serializeCookie } from &#x27;./samples/cookie-basic.mjs&#x27;;
+
+const PORT = 9226;
+
+const server = http.createServer((req, res) =&gt; {
+  const cookies = parseCookies(req.headers.cookie);
+  console.log(&#x27;届いた Cookie:&#x27;, cookies);
+
+  const visits = (Number(cookies.visits) || 0) + 1;
+  res.setHeader(&#x27;Set-Cookie&#x27;, serializeCookie(&#x27;visits&#x27;, String(visits), { maxAge: 60 * 60 * 24 * 30 }));
+  res.setHeader(&#x27;Content-Type&#x27;, &#x27;text/plain; charset=utf-8&#x27;);
+  res.end(`${visits} 回目の訪問です\n`);
+});
+
+server.listen(PORT, &#x27;127.0.0.1&#x27;, () =&gt; console.log(`http://127.0.0.1:${PORT}/ で待っています（Ctrl+C で止める）`));</pre>
+<div class="sim" data-sim="te-s3-1"></div>
+<ul><li>curl は Cookie を覚えないので、何度打っても「1 回目」です。<code>-H &#x27;Cookie: …&#x27;</code> で、ブラウザが送る <code>Cookie</code> ヘッダを手で付けました。好きな数にできることが分かります（2.3節）。</li><li>ブラウザで <a href="http://127.0.0.1:9226/" target="_blank" rel="noopener">http://127.0.0.1:9226/</a> を開き直すと、回数が増えていきます。サーバのターミナルに、届いた Cookie が出ます。</li><li><code>Number(cookies.visits) || 0</code> は、Cookie が無い（<code>undefined</code>）ときや数でないときに <code>0</code> にする書き方です（<code>Number(undefined)</code> は <code>NaN</code> で、<code>NaN || 0</code> は <code>0</code>）。</li><li><code>60 * 60 * 24 * 30</code> は 30 日を秒にしたものです。</li><li><code>import</code> のパスは、そのファイルから見た場所です。自分の <code>visits.mjs</code> は <code>./samples/cookie-basic.mjs</code>、完成形の <code>samples/visits.mjs</code> は同じフォルダなので <code>./cookie-basic.mjs</code> と書いています。</li></ul>
+<p>名前の確かめや、属性の決まり（<code>SameSite=None</code> には <code>Secure</code> が要る、など）を足した版は、練習問題5で作ります。</p>
+<div class="fig" id="pc-lab">
+  <div class="fig-title">試す: Cookie ヘッダを読む</div>
+  <p class="fig-note">ブラウザが送ってくる <code>Cookie</code> ヘッダを、練習問題5の解答の <code>parseCookies</code> で読みます。Cookie は利用者がいつでも書き換えられる「客から来た値」なので、変な形でも例外にしないことを確かめてください。</p>
+  <div class="row">
+    <input class="input" id="pc-in" value="sid=Xk3abc; theme=%E3%83%80%E3%83%BC%E3%82%AF" aria-label="Cookie ヘッダ" autocomplete="off" spellcheck="false" style="flex:1">
+  </div>
+  <div class="row">
+    <button class="chip" type="button" data-c="sid=Xk3abc; theme=%E3%83%80%E3%83%BC%E3%82%AF">ふつう</button>
+    <button class="chip" type="button" data-c="sid=a; sid=b">同じ名前が2つ</button>
+    <button class="chip" type="button" data-c='msg="hello"; x=%E0%A4%A'>"…" と壊れた %xx</button>
+    <button class="chip" type="button" data-c="bad name=1; ok=2; noequal">正しくない名前</button>
+  </div>
+  <pre class="wire" id="pc-out" aria-live="polite"></pre>
+</div>
+<h2 id="s4" data-toc="4. セッション: Cookie には ID だけを入れる">4. セッション: Cookie には ID だけを入れる</h2>
+<p>いちばんよく使われる方法は、Cookie には<strong>ランダムな ID だけ</strong>を入れ、中身は<strong>サーバに</strong>置くことです。</p>
+<div class="try" id="try-s4"><p><span class="hands">手を動かす</span><code>my-session.mjs</code> を作ります。<code>Map</code> にセッションを置き、Cookie の <code>sid</code> で引きます（完成形は <a href="#f-samples-my-session-mjs">samples/my-session.mjs</a>）。</p><label class="check"><input type="checkbox" data-done="s4">やった</label></div>
+<pre class="code js">import http from &#x27;node:http&#x27;;
+import crypto from &#x27;node:crypto&#x27;;
+import { parseCookies, serializeCookie } from &#x27;./samples/cookie-basic.mjs&#x27;;
+
+const PORT = 9226;
+const sessions = new Map(); // ID → セッションの中身
+
+const server = http.createServer((req, res) =&gt; {
+  const sid = parseCookies(req.headers.cookie).sid;
+  let session = sessions.get(sid);
+
+  if (!session) {
+    // ID が無い、またはサーバの知らない ID なら、新しく作る
+    const newSid = crypto.randomBytes(32).toString(&#x27;base64url&#x27;);
+    session = { count: 0 };
+    sessions.set(newSid, session);
+    res.setHeader(&#x27;Set-Cookie&#x27;, serializeCookie(&#x27;sid&#x27;, newSid));
+    console.log(&#x27;新しいセッション:&#x27;, newSid);
+  }
+
+  session.count += 1;
+  res.setHeader(&#x27;Content-Type&#x27;, &#x27;text/plain; charset=utf-8&#x27;);
+  res.end(`このセッションで ${session.count} 回目です（サーバにあるセッション: ${sessions.size} 個）\n`);
+});
+
+server.listen(PORT, &#x27;127.0.0.1&#x27;, () =&gt; console.log(`http://127.0.0.1:${PORT}/ で待っています（Ctrl+C で止める）`));</pre>
+<div class="sim" data-sim="te-s4-1"></div>
+<ul><li><code>curl -c ファイル</code> は、受け取った Cookie をファイルに保存します。<code>-b ファイル</code> は、ファイルの Cookie を送ります。2つを付けると、ブラウザのように Cookie を覚えて送り返します。</li><li><code>crypto.randomBytes(32).toString(&#x27;base64url&#x27;)</code> は、推測できない 43 文字の ID を作ります（4.1節）。</li><li><code>sid=abc</code> のような、サーバの知らない ID が来たら、使わずに新しく作ります。6.2節の「知らない ID は使わない」です。</li><li>最後に <code>rm</code> で、練習で作った <code>cookies.txt</code> を消しています。</li></ul>
+<p>期限（4.2節）も付けたサンプルが <a href="#f-samples-session-demo-mjs">samples/session-demo.mjs</a> です（中身は読まなくてよい）。</p>
+<pre class="code sh">$ node samples/session-demo.mjs   # ブラウザで http://127.0.0.1:9221/。シークレットウィンドウでも開いてみる</pre>
+<p>Cookie に入っているのは <code>sid=Xk3…</code>（43 文字）だけで、回数はサーバのメモリにあります。利用者が ID を書き換えても、それは「サーバが知らない ID」になるだけです。</p>
+<h3 id="s4-1">4.1 ID は推測できないものに</h3>
+<p>セッションの ID を知っている人は、その人として振る舞えます。だから ID は、<strong>他の人に推測されないこと</strong>が何より大事です。</p>
+<div class="tbl"><table><tr><th>作り方</th><th>使ってよいか</th></tr><tr><td>連番（<code>1</code>、<code>2</code>、<code>3</code>…）</td><td>だめ。次の人の ID が分かる</td></tr><tr><td>時刻、時刻 + 名前のハッシュ</td><td>だめ。時刻はおおよそ分かる</td></tr><tr><td><code>Math.random()</code></td><td>だめ。速さのための乱数で、推測されないことを約束していない</td></tr><tr><td><code>crypto.randomBytes(32)</code>（256 ビット）</td><td>よい。OS が用意する、暗号に使える乱数</td></tr><tr><td><code>crypto.randomUUID()</code></td><td>よい（122 ビットの乱数）。少し短い</td></tr></table></div>
+<p>32 バイトの乱数を base64url にすると、43 文字です。base64url は、<code>+</code> <code>/</code> の代わりに <code>-</code> <code>_</code> を使い、最後の <code>=</code> を付けない base64 です。Cookie や URL に、そのまま入れられます。</p>
+<div class="try" id="try-s4-1"><p><span class="hands">手を動かす</span><code>random-id.mjs</code> を作り、3つの作り方を比べます。サーバは起動しません（完成形は <a href="#f-samples-random-id-mjs">samples/random-id.mjs</a>）。</p><label class="check"><input type="checkbox" data-done="s4-1">やった</label></div>
+<pre class="code js">import crypto from &#x27;node:crypto&#x27;;
+
+console.log(&#x27;Math.random     :&#x27;, Math.random().toString(36).slice(2));
+
+const id = crypto.randomBytes(32).toString(&#x27;base64url&#x27;);
+console.log(&#x27;randomBytes(32) :&#x27;, id, `（${id.length} 文字）`);
+
+console.log(&#x27;randomUUID      :&#x27;, crypto.randomUUID());</pre>
+<div class="sim" data-sim="te-s4-1-1"></div>
+<ul><li>動かすたびに違う値になります。上は一例です。</li><li><code>Math.random().toString(36)</code> は、乱数を 36 進数（0〜9 と a〜z）の文字にします。見た目はランダムでも、推測されないことは約束されていません。</li></ul>
+<h3 id="s4-2">4.2 期限</h3>
+<p>セッションは、いつか切らなければいけません。ブラウザの Cookie の期限（<code>Max-Age</code>）は利用者が変えられるので、<strong>サーバの側でも</strong>期限を持ちます。</p>
+<ul><li><strong>最後に使ってからの期限</strong>（例: 30 分）: 使うたびに延ばす。<code>session-demo.mjs</code> と練習問題7はこちら</li><li><strong>作ってからの期限</strong>（例: 最長 7 日）: 延ばさない。銀行のサイトのように、使い続けていても一定の時間でログインし直してもらう</li></ul>
+<p>切れたセッションは、<code>get</code> のときに消すほか、ときどきまとめて掃除します（<code>prune</code>）。</p>
+<h3 id="s4-3">4.3 メモリに置く限界</h3>
+<p><code>Map</code> に置いたセッションは、サーバを止めると全部消えます。サーバを2台にすると、1台目で作ったセッションを2台目は知りません。本物のアプリでは、データベースや Redis にセッションを置きます。第6部でデータベースを使うときに、置き場所を取り替えます。そのため、練習問題7では、置き場所を <code>SessionStore</code> というクラスに分けておきます。</p>
+<div class="fig stepper" id="sess-fig">
+  <div class="fig-title"><span>セッション: ブラウザには ID だけ、中身はサーバに</span><span class="steps"></span></div>
+  <div class="lanes">
+    <div class="lane client"><div class="lane-h">ブラウザの Cookie</div>
+      <span class="ev" data-only="0">（まだ無い）</span>
+      <span class="ev c" data-only="1 2">sid=Xk3…</span>
+      <span class="ev c" data-only="3">sid=Pq9…（新しい ID）</span>
+      <span class="ev" data-only="4">（消えた）</span>
+    </div>
+    <div class="lane server"><div class="lane-h">サーバの SessionStore</div>
+      <span class="ev s" data-only="1">Xk3… → { visits: 1 }</span>
+      <span class="ev s" data-only="2">Xk3… → { visits: 2 }</span>
+      <span class="ev s" data-only="3">Pq9… → { visits: 2, userId: 'alice' }</span>
+      <span class="ev bad" data-only="3">Xk3… は消した</span>
+      <span class="ev" data-only="4">Pq9… も消した</span>
+    </div>
+  </div>
+  <div class="caption"></div>
+  <ol class="caps" hidden>
+    <li>1人のブラウザとサーバの間で、セッションがどう変わるかを見ます。番号のボタンで進めます。</li>
+    <li>① 初めて来たので、サーバは推測できない ID（32 バイトの乱数）を作り、中身をメモリに置きます。ブラウザには <code>Set-Cookie: sid=Xk3…; HttpOnly; SameSite=Lax</code> で ID だけを渡します。</li>
+    <li>② 次のリクエストでは、ブラウザが <code>Cookie: sid=Xk3…</code> を付けてきます。サーバは ID で中身を探して、書き換えます。中身はブラウザに出ていきません。</li>
+    <li>③ ログインしたら、ID を<strong>作り直します</strong>（6.2節）。ログインの前の ID を、誰かに知られていたとしても、ログインした後のセッションには入れません。</li>
+    <li>④ ログアウトでは、サーバの中身を消し、Cookie も消します（<code>Max-Age=0</code>）。Cookie だけを消すと、ID を知っている人がまだ使えます（6.3節）。</li>
+  </ol>
+</div>
+<h2 id="s5" data-toc="5. 署名付きの値">5. 署名付きの値</h2>
+<p>Flask の <code>session</code> のように、中身を Cookie そのものに入れる方法もあります。そのままでは利用者が書き換えられるので、<strong>署名</strong>を付けます。</p>
+<div class="try" id="try-s5"><p><span class="hands">手を動かす</span><code>my-sign.mjs</code> を作り、値に署名して、確かめます。サーバは起動しません（完成形は <a href="#f-samples-my-sign-mjs">samples/my-sign.mjs</a>）。</p><label class="check"><input type="checkbox" data-done="s5">やった</label></div>
+<pre class="code js">import crypto from &#x27;node:crypto&#x27;;
+
+const SECRET = &#x27;dev-only-secret-change-me&#x27;; // 練習用。本物の鍵は環境変数から読む
+
+function mac(value) {
+  return crypto.createHmac(&#x27;sha256&#x27;, SECRET).update(value).digest(&#x27;base64url&#x27;);
+}
+
+function sign(value) {
+  return `${value}.${mac(value)}`;
+}
+
+function unsign(signed) {
+  const i = signed.lastIndexOf(&#x27;.&#x27;);
+  if (i === -1) return null;
+  const value = signed.slice(0, i);
+  const sent = Buffer.from(signed.slice(i + 1));
+  const expected = Buffer.from(mac(value));
+  if (sent.length !== expected.length) return null;
+  if (!crypto.timingSafeEqual(sent, expected)) return null;
+  return value;
+}
+
+const signed = sign(&#x27;theme=dark&#x27;);
+console.log(&#x27;署名した値     :&#x27;, signed);
+console.log(&#x27;確かめる       :&#x27;, unsign(signed));
+console.log(&#x27;中身を変えると :&#x27;, unsign(signed.replace(&#x27;dark&#x27;, &#x27;light&#x27;)));
+console.log(&#x27;署名が無いと   :&#x27;, unsign(&#x27;theme=dark&#x27;));</pre>
+<div class="sim" data-sim="te-s5-1"></div>
+<ul><li><code>crypto.createHmac(&#x27;sha256&#x27;, 鍵).update(値).digest(&#x27;base64url&#x27;)</code> が、値と鍵から署名を作ります。</li><li><code>unsign</code> は、最後の <code>.</code> で値と署名に分け、値からもう一度署名を計算して比べます。中身を <code>light</code> に変えると、署名が合わなくなり <code>null</code> になりました。</li><li><code>SECRET</code> は練習用の値です。本物のアプリでは、鍵をコードに書きません（下の箇条書き）。</li></ul>
+<p>鍵が違うときや、中身が読めることも確かめるサンプルが <a href="#f-samples-signed-demo-mjs">samples/signed-demo.mjs</a> です（中身は読まなくてよい）。</p>
+<pre class="code sh">$ node samples/signed-demo.mjs</pre>
+<p><strong>HMAC</strong> は、秘密の鍵を使って作るハッシュです。同じ値と同じ鍵からは同じ署名ができ、鍵を知らなければ、正しい署名は作れません。サーバは、受け取った <code>値.署名</code> の値から、もう一度署名を計算して、送られてきた署名と比べます。同じなら「この値は、鍵を持っている自分が作ったもの」と分かります。</p>
+<ul><li>比べるときは <code>===</code> ではなく <code>crypto.timingSafeEqual</code> を使います。<code>===</code> は、違う文字が見つかった時点で止まるので、何文字目まで合っていたかが、かかった時間に少しだけ表れます</li><li>鍵はコードに書かず、環境変数から読みます（第3部 第16章の <code>.env</code>）。鍵が漏れたら、だれでも正しい署名を作れます</li><li><strong>署名は暗号化ではありません。</strong> <code>signed-demo.mjs</code> の最後のように、中身はだれでも読めます。パスワードや、人に見られて困るものは入れません</li></ul>
+<h3 id="s5-1">5.1 どちらを使うか</h3>
+<div class="tbl"><table><tr><th></th><th>Cookie には ID、中身はサーバ（4節）</th><th>中身を署名して Cookie に（Flask の方法）</th></tr><tr><td>サーバに置くもの</td><td>セッションの中身</td><td>鍵だけ</td></tr><tr><td>中身の大きさ</td><td>いくらでも</td><td>Cookie 1つは約 4KB まで。毎回のリクエストで送られる</td></tr><tr><td>中身が見られるか</td><td>見られない</td><td>見られる（暗号化しない限り）</td></tr><tr><td>ログアウト・強制的に切る</td><td>サーバから消せばすぐ使えなくなる</td><td>期限まで有効のまま。止めるには、鍵を変える（全員がログアウトになる）か、サーバで「使えない一覧」を持つ</td></tr><tr><td>サーバが複数台</td><td>置き場所を共有する必要がある</td><td>鍵を同じにすれば済む</td></tr></table></div>
+<p>この教材では、ログインには「ID とサーバの中身」を使います（ログアウトですぐ切れるため）。署名は、「中身を見られてもよいが、書き換えられては困る」小さな値（画面の設定、CSRF トークンの元など）に向いています。練習問題6では、鍵を取り替えるときの工夫と、署名に時刻を入れて期限を持たせる方法を作ります。</p>
+<h2 id="s6" data-toc="6. ログインとログアウト">6. ログインとログアウト</h2>
+<p><a href="#f-samples-login-demo-mjs">samples/login-demo.mjs</a> は、ここまでの部品を合わせたログインのサンプルです。</p>
+<pre class="code sh">$ node samples/login-demo.mjs   # ブラウザで http://127.0.0.1:9222/（alice / dev-only-password）。全体は読まなくてよい</pre>
+<h3 id="s6-1">6.1 パスワードは、ハッシュで持つ</h3>
+<p>パスワードを、そのままサーバに持ってはいけません。データが漏れたとき、そのまま使われてしまいます（同じパスワードを他のサイトでも使っている人は多い）。<code>login-demo.mjs</code> は、パスワードから <strong>scrypt</strong> で作ったハッシュだけを持ちます。</p>
+<pre class="code js">const salt = crypto.randomBytes(16);
+const hash = await scrypt(password, salt, 32);  // 保存するのは salt と hash
+// ログインのとき: 同じ salt で計算し直して、timingSafeEqual で比べる</pre>
+<ul><li><strong>salt</strong> は、人ごとに違う乱数です。同じパスワードでも、人が違えばハッシュが違うようにします</li><li>scrypt は、わざと計算に時間とメモリがかかるように作られたハッシュです。SHA-256 のような速いハッシュは、総当たりで試されやすいので、パスワードには使いません</li></ul>
+<p>パスワードの扱いは、第10部 第51章でくわしく扱います（bcrypt・argon2 との比べ、強さの調整）。</p>
+<h3 id="s6-2">6.2 ログインしたら、ID を作り直す</h3>
+<p>ログインの前から持っていたセッションの ID を、ログインの後もそのまま使うと、困ることがあります。もし、ログインの前の ID を他の人が知っていたら（たとえば、その人が前もって決めた ID を、何かの方法で使わせていたら）、ログインした後のセッションまで、その人に使われてしまいます。これを<strong>セッション固定化</strong>と呼びます。</p>
+<p>守り方は2つです。</p>
+<ol><li><strong>知らない ID は使わない</strong>: サーバが作っていない ID が送られてきたら、使わずに新しい ID を作る</li><li><strong>ログインしたら ID を作り直す</strong>: ログインに成功したら、古いセッションを消し、新しい ID で始める</li></ol>
+<p><code>login-demo.mjs</code> の <code>regenerate</code> と、練習問題7の <code>req.regenerateSession()</code> が 2 です。Flask の <code>session</code> は中身を Cookie に入れる方式なので、この問題の形が少し違いますが、Flask-Login のようなライブラリは、ログインのときに同じような手当てをしています。</p>
+<h3 id="s6-3">6.3 ログアウトは、サーバからも消す</h3>
+<p>ログアウトで、ブラウザの Cookie を消す（<code>Max-Age=0</code>）だけでは足りません。サーバにセッションが残っていると、ID を控えていた人は、まだ使えます。サーバの記録を消し、そのうえで Cookie も消します。</p>
+<h3 id="s6-4">6.4 失敗の知らせは同じにする</h3>
+<p>ログインに失敗したとき、「そのユーザーはいません」と「パスワードが違います」を言い分けると、他の人が「このユーザー名は使われている」と調べられます。どちらも「ユーザー名かパスワードが違います」にします。<code>login-demo.mjs</code> は、無いユーザーのときも、ダミーのハッシュで scrypt を計算して、かかる時間もそろえています。</p>
+<h2 id="s7" data-toc="7. flash: 次の1回だけの知らせ">7. flash: 次の1回だけの知らせ</h2>
+<p>「保存しました」「ログインしました」のような知らせは、POST の後の 303 で移動した先のページで表示したいものです（第20章の PRG）。でも、移動した先のページは別のリクエストなので、知らせを渡す方法が要ります。</p>
+<p>Flask の <code>flash()</code> と同じく、セッションに入れておき、次のページで<strong>読んだら消します</strong>。</p>
+<pre class="code js">req.session.flash = &#x27;ログインしました&#x27;;   // POST の処理の中で
+// 次の GET で
+const f = req.session.flash;
+delete req.session.flash;                 // 消し忘れると、ページを開き直すたびに出る</pre>
+<h2 id="s8" data-toc="8. CSRF の入り口">8. CSRF の入り口</h2>
+<p>Cookie には、もう1つ気をつけることがあります。ブラウザは、<strong>どのページから送られたリクエストでも</strong>、送り先のサイトの Cookie を付けてしまうことがあります。もし、別のサイトのページに、こちらのサイトへ送るフォームが置かれていて、ログインしたままの利用者がそれを送ってしまうと、こちらのサーバには「ログインした本人からの POST」に見えます。これを <strong>CSRF</strong>（クロスサイトリクエストフォージェリ）と呼びます。</p>
+<p>守り方は2つ重ねます。</p>
+<ol><li><strong><code>SameSite=Lax</code></strong>: 別のサイトから来た POST には、Cookie を付けないようにブラウザに頼む</li><li><strong>CSRF トークン</strong>: セッションに推測できない値を1つ持ち、自分のサイトのフォームには <code>&lt;input type=&quot;hidden&quot; name=&quot;csrf&quot; value=&quot;…&quot;&gt;</code> で入れておく。POST を受け取ったら、送られてきた値とセッションの値が同じかを確かめ、違えば 403。別のサイトのページは、この値を知らないので、正しいフォームを作れない</li></ol>
+<p><code>login-demo.mjs</code> の <code>checkCsrf</code> が 2 です。第5部で JSON の API を作るとき（<code>fetch</code> で送るとき）の守り方や、<code>Origin</code> ヘッダを使う方法は、第10部 第55章で扱います。</p>
+<div class="fig stepper" id="csrf-fig">
+  <div class="fig-title"><span>CSRF: 別のサイトのフォームから送られたら</span><span class="steps"></span></div>
+  <div class="lanes">
+    <div class="lane client"><div class="lane-h">ブラウザ</div>
+      <span class="ev c">自分のサイトにログイン済み（sid を持っている）</span>
+      <span class="ev p" data-s="1">別のサイトのページを開く。そこに、自分のサイトへ POST するフォームがある</span>
+      <span class="ev" data-s="2">SameSite=Lax なので、別のサイトからの POST には sid を付けない</span>
+      <span class="ev" data-s="3">付けてしまう古いブラウザでも、フォームに正しいトークンが無い</span>
+    </div>
+    <div class="lane server"><div class="lane-h">自分のサーバ</div>
+      <span class="ev s" data-s="2">sid が無い → ログインしていない扱い</span>
+      <span class="ev bad" data-s="3">checkCsrf が合わない → 403</span>
+      <span class="ev good" data-s="4">自分のフォームは、セッションのトークンを hidden で持っている → 通す</span>
+    </div>
+  </div>
+  <div class="caption"></div>
+  <ol class="caps" hidden>
+    <li>ブラウザは、どのページから送られたリクエストでも、送り先のサイトの Cookie を付けてしまうことがあります。守りを2つ重ねます。</li>
+    <li>① 利用者が、別のサイトのページを開きました。そのページには、自分のサイトへ送るフォームがあります。</li>
+    <li>② 1つ目の守り: <code>SameSite=Lax</code> の Cookie は、別のサイトから来た POST には付きません。サーバには「ログインしていない人」の POST に見えます。</li>
+    <li>③ 2つ目の守り: Cookie が付いてしまっても、別のサイトはセッションの中の CSRF トークンを知らないので、<code>checkCsrf</code> で断れます。</li>
+    <li>④ 自分のサイトのフォームは、<code>&lt;input type="hidden" name="csrf"&gt;</code> に正しいトークンを持っているので、通ります。</li>
+  </ol>
+</div>
+<h2 id="s9" data-toc="9. Flask との対応">9. Flask との対応</h2>
+<div class="tbl"><table><tr><th>やりたいこと</th><th>Flask</th><th>この章</th></tr><tr><td>Cookie を読む</td><td><code>request.cookies.get(&#x27;name&#x27;)</code></td><td><code>parseCookies(req.headers.cookie).name</code></td></tr><tr><td>Cookie を書く</td><td><code>resp.set_cookie(&#x27;name&#x27;, v, max_age=…, httponly=True, samesite=&#x27;Lax&#x27;)</code></td><td><code>res.setHeader(&#x27;Set-Cookie&#x27;, serializeCookie(&#x27;name&#x27;, v, { maxAge }))</code></td></tr><tr><td>Cookie を消す</td><td><code>resp.delete_cookie(&#x27;name&#x27;)</code></td><td><code>clearCookie(&#x27;name&#x27;)</code></td></tr><tr><td>セッション</td><td><code>session[&#x27;user_id&#x27;] = 1</code>（署名付き Cookie）</td><td><code>req.session.userId = 1</code>（ID とサーバの中身。練習問題7）</td></tr><tr><td>署名の鍵</td><td><code>app.secret_key</code></td><td><code>sign(value, process.env.SECRET)</code>（練習問題6）</td></tr><tr><td>ログアウト</td><td><code>session.clear()</code></td><td><code>req.destroySession()</code></td></tr><tr><td>ログインで ID を作り直す</td><td>Flask-Login などのライブラリ</td><td><code>req.regenerateSession()</code></td></tr><tr><td>1回だけの知らせ</td><td><code>flash()</code>、<code>get_flashed_messages()</code></td><td><code>req.session.flash</code> と、読んだら消す</td></tr><tr><td>CSRF トークン</td><td>Flask-WTF の <code>csrf_token()</code></td><td><code>csrfToken(req)</code>・<code>checkCsrf(req, form)</code></td></tr><tr><td>パスワードのハッシュ</td><td><code>werkzeug.security.generate_password_hash</code></td><td><code>crypto.scrypt</code> と salt</td></tr></table></div>
+<h2 id="summary" data-toc="まとめ">まとめ</h2>
+<ul><li>Cookie は、<code>Set-Cookie</code> で渡し、<code>Cookie</code> で返ってくる。属性は送り返されない。</li><li>セッションの Cookie には <code>HttpOnly</code>・<code>SameSite=Lax</code>・<code>Path=/</code> を付ける。HTTPS では <code>Secure</code> と <code>__Host-</code> も。</li><li>Cookie の値は客から来たもの。大事なことをそのまま書かない。</li><li>セッション ID は <code>crypto.randomBytes(32)</code> で。期限はサーバの側でも持つ。</li><li>署名（HMAC）で書き換えには気づけるが、中身は読める。比べるときは <code>timingSafeEqual</code>。鍵は環境変数に。</li><li>パスワードは salt 付きの scrypt で。ログインで ID を作り直し、知らない ID は使わない。ログアウトはサーバからも消す。失敗の知らせは同じに。</li><li>flash は、読んだら消す。CSRF は <code>SameSite</code> とトークンの2つで守る。</li></ul>
+<h2 id="practice" data-toc="練習問題へ">練習問題</h2>
+<p><a href="#exercises">exercises/README.md</a> に8問あります（基本4問・応用2問・発展2問）。解答は <a href="#exercises">solutions/README.md</a> です。</p>
+<h2 id="refs" data-toc="参考資料">参考資料</h2>
+<ul><li>MDN「HTTP Cookie の使用」: <a href="https://developer.mozilla.org/ja/docs/Web/HTTP/Cookies" target="_blank" rel="noopener">https://developer.mozilla.org/ja/docs/Web/HTTP/Cookies</a></li><li>MDN「Set-Cookie」: <a href="https://developer.mozilla.org/ja/docs/Web/HTTP/Headers/Set-Cookie" target="_blank" rel="noopener">https://developer.mozilla.org/ja/docs/Web/HTTP/Headers/Set-Cookie</a></li><li>RFC 6265「HTTP State Management Mechanism」: <a href="https://www.rfc-editor.org/rfc/rfc6265" target="_blank" rel="noopener">https://www.rfc-editor.org/rfc/rfc6265</a></li><li>Node.js「Crypto: crypto.randomBytes / createHmac / timingSafeEqual / scrypt」: <a href="https://nodejs.org/api/crypto.html" target="_blank" rel="noopener">https://nodejs.org/api/crypto.html</a></li><li>OWASP「Session Management Cheat Sheet」: <a href="https://cheatsheetseries.owasp.org/cheatsheets/Session_Management_Cheat_Sheet.html" target="_blank" rel="noopener">https://cheatsheetseries.owasp.org/cheatsheets/Session_Management_Cheat_Sheet.html</a></li><li>OWASP「Cross-Site Request Forgery Prevention Cheat Sheet」: <a href="https://cheatsheetseries.owasp.org/cheatsheets/Cross-Site_Request_Forgery_Prevention_Cheat_Sheet.html" target="_blank" rel="noopener">https://cheatsheetseries.owasp.org/cheatsheets/Cross-Site_Request_Forgery_Prevention_Cheat_Sheet.html</a></li><li>OWASP「Password Storage Cheat Sheet」: <a href="https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html" target="_blank" rel="noopener">https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html</a></li><li>Flask「Sessions」「Message Flashing」: <a href="https://flask.palletsprojects.com/en/stable/quickstart/#sessions" target="_blank" rel="noopener">https://flask.palletsprojects.com/en/stable/quickstart/#sessions</a></li></ul>
+<div class="pager"><a href="../../ch21-html-templates/html/index.html">← 前: 第21章 HTML を生成する</a><a href="../../project-bbs/html/index.html">次: 第4部の成果物 簡易掲示板 →</a></div>
+</article>
+</section>
+<section class="view" id="view-exercises" data-view="exercises" hidden>
+<article>
+<h2 id="ex-top" data-toc="問題の一覧">第22章 練習問題</h2>
+<p>本文（<a href="#text">../README.md</a>）の「手を動かす」を終えてから取り組んでください。模範解答は <a href="#exercises">../solutions/README.md</a> にあります。
+この練習問題は <code>~/dev/part04/ch22-cookie-session/exercises/</code> で行います。最初に <code>cd exercises</code> で移動してください（<code>cd ~/dev/part04/ch22-cookie-session/exercises</code> と打っても構いません）。</p>
+<div class="tbl"><table class="ex-table"><tr><th>問題</th><th>種類</th><th>テーマ</th><th>本文の節</th></tr><tr><td><a href="#ex1">1</a></td><td><span class="badge b-basic">基本</span></td><td>Cookie ヘッダから1つの値を取り出す、<code>Set-Cookie</code> の値を作る</td><td>2, 3</td></tr><tr><td><a href="#ex2">2</a></td><td><span class="badge b-basic">基本</span></td><td>次の1回だけの知らせ（flash）を入れる・取り出す</td><td>7</td></tr><tr><td><a href="#ex3">3</a></td><td><span class="badge b-basic">基本</span></td><td>CSRF トークンを作る・持つ・確かめる</td><td>4.1, 5, 8</td></tr><tr><td><a href="#ex4">4</a></td><td><span class="badge b-basic">基本</span></td><td>Cookie と乱数の結果を予想する（調べる問題）</td><td>3, 4</td></tr><tr><td><a href="#ex5">5</a></td><td><span class="badge b-app">応用</span></td><td>Cookie を決まりどおりに読む・書く</td><td>2, 3</td></tr><tr><td><a href="#ex6">6</a></td><td><span class="badge b-app">応用</span></td><td>署名付きの値と、鍵の取り替え</td><td>5</td></tr><tr><td><a href="#ex7">7</a></td><td><span class="badge b-adv">発展</span></td><td>セッションの保存場所と <code>withSession</code></td><td>4, 6</td></tr><tr><td><a href="#ex8">8</a></td><td><span class="badge b-adv">発展</span></td><td>ログインのあるサイトの、セッションのバグを直す</td><td>4〜8</td></tr></table></div>
+<p><strong>発展</strong>（7・8）は、少し長めの問題です。できなくても次に進んでかまいません。</p>
+<ul><li>問題1〜3・5〜7: <code>○○.mjs</code> の「ここを書く」を埋め、<code>node --test ○○.test.mjs</code> ですべてのテストが通れば完成です。</li><li>問題8は <code>bash check-login.sh</code> で確かめます。模範解答は、問題5〜7の解答を使います。</li><li>この章の練習問題は、どれも<strong>自分の Mac の中で動かしているサーバ</strong>だけを相手にします。確認スクリプトが「知らない ID」や「CSRF トークンの無いフォーム」を送るのは、自分のサーバがそれを正しく断るかを確かめるためです。</li></ul>
+<h3 id="ex-check" data-toc="模範解答の確かめ方">模範解答の確かめ方</h3>
+<p>模範解答は、<code>~/dev/part04/ch22-cookie-session/exercises</code> で次のように確かめられます。<code>MODULE=ファイル</code> を前に付けると、テストが読み込むファイルを、自分のものから模範解答に切り替えられます。</p>
+<pre class="code sh">$ MODULE=../solutions/cookie-value.mjs node --test cookie-value.test.mjs
+$ MODULE=../solutions/flash.mjs node --test flash.test.mjs
+$ MODULE=../solutions/csrf.mjs node --test csrf.test.mjs
+$ MODULE=../solutions/cookie.mjs node --test cookie.test.mjs
+$ MODULE=../solutions/signed.mjs node --test signed.test.mjs
+$ MODULE=../solutions/session.mjs node --test session.test.mjs
+$ bash check-login.sh ../solutions/login.mjs</pre>
+<div class="toolbar"><button class="btn" id="open-all">解答をすべて開く</button><button class="btn" id="close-all">解答をすべて閉じる</button></div>
+<div class="ex" id="ex1">
+<h3 data-toc="1 Cookie ヘッダから1つの値を取り出す、Set-Cookie の値を作る"><span class="badge b-basic">基本</span>問題1 Cookie ヘッダから1つの値を取り出す、Set-Cookie の値を作る<label class="check"><input type="checkbox" data-done="ex1">できた</label></h3>
+<div class="meta">本文 2, 3 ／ 使うファイル: <a href="#f-exercises-cookie-value-mjs">cookie-value.mjs</a>、<a href="#f-exercises-cookie-value-test-mjs">cookie-value.test.mjs</a></div>
+<p><a href="#f-exercises-cookie-value-mjs">cookie-value.mjs</a> に、2つの関数を作ってください（本文2・3節）。</p>
+<ul><li><strong><code>getCookie(header, name)</code></strong>: <code>Cookie</code> ヘッダの値（<code>&#x27;a=1; theme=dark&#x27;</code>）から、<code>name</code> の値を取り出す
+<ul><li>無ければ <code>null</code>。ヘッダが無い（<code>undefined</code>）ときも <code>null</code></li><li>値は <code>decodeURIComponent</code> で戻す。<code>100%</code> のように戻せないもの（例外になるもの）は、そのまま返す</li><li>同じ名前が2つあれば、最初のもの。<code>xsid=1</code> は <code>sid</code> ではない（名前がまるごと同じものだけ）</li></ul></li><li><strong><code>cookieLine(name, value, maxAge)</code></strong>: <code>Set-Cookie</code> に入れる値を作る
+<ul><li><code>cookieLine(&#x27;visits&#x27;, &#x27;3&#x27;, 60)</code> → <code>&#x27;visits=3; Path=/; Max-Age=60; HttpOnly; SameSite=Lax&#x27;</code></li><li>値は <code>encodeURIComponent</code> でエンコードする</li></ul></li></ul>
+<div class="sim" data-sim="ex-ex1-1"></div>
+<details class="hint"><summary>ヒント</summary><div class="inner"><ul><li>本文3節の <code>samples/cookie-basic.mjs</code> の <code>parseCookies</code> と、ほとんど同じ形です。全部をオブジェクトにする代わりに、名前が同じものが見つかったら、すぐ <code>return</code> します。</li><li><code>part.indexOf(&#x27;=&#x27;)</code> で最初の <code>=</code> の位置を探し、<code>slice</code> で名前と値に分けます。値の中に <code>=</code> があっても（<code>t=abc==</code>）、最初の <code>=</code> で分ければ大丈夫です。</li><li>例外を受け止めるには <code>try { … } catch { … }</code> を使います（第3部 第11章）。</li></ul></div></details>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<pre class="code js">export function getCookie(header, name) {
+  if (typeof header !== &#x27;string&#x27;) return null;
+  for (const part of header.split(&#x27;;&#x27;)) {
+    const i = part.indexOf(&#x27;=&#x27;);
+    if (i === -1) continue;
+    if (part.slice(0, i).trim() !== name) continue;
+    const value = part.slice(i + 1).trim();
+    try {
+      return decodeURIComponent(value);
+    } catch {
+      return value; // %xx として読めないものは、そのまま
+    }
+  }
+  return null;
+}
+
+export function cookieLine(name, value, maxAge) {
+  return `${name}=${encodeURIComponent(value)}; Path=/; Max-Age=${maxAge}; HttpOnly; SameSite=Lax`;
+}</pre>
+<ul><li><code>header.includes(name + &#x27;=&#x27;)</code> のように探すと、<code>xsid=1</code> の中の <code>sid=</code> も見つけてしまいます。<code>;</code> で分けてから、名前をまるごと比べます。</li><li><code>decodeURIComponent</code> の例外を受け止めないと、客が <code>p=100%</code> のような Cookie を送るだけで、サーバが 500 になります。</li><li>値をエンコードしないと、値の中の <code>;</code> で属性が始まってしまいます（<code>&#x27;ねこ と; いぬ&#x27;</code> のテスト）。</li></ul>
+<div class="ans-file" id="f-solutions-cookie-value-mjs"><pre class="code js" data-cap="solutions/cookie-value.mjs">// 練習問題1 の模範解答
+export function getCookie(header, name) {
+  if (typeof header !== &#x27;string&#x27;) return null;
+  for (const part of header.split(&#x27;;&#x27;)) {
+    const i = part.indexOf(&#x27;=&#x27;);
+    if (i === -1) continue;
+    if (part.slice(0, i).trim() !== name) continue;
+    const value = part.slice(i + 1).trim();
+    try {
+      return decodeURIComponent(value);
+    } catch {
+      return value; // %xx として読めないものは、そのまま
+    }
+  }
+  return null;
+}
+
+export function cookieLine(name, value, maxAge) {
+  return `${name}=${encodeURIComponent(value)}; Path=/; Max-Age=${maxAge}; HttpOnly; SameSite=Lax`;
+}</pre></div>
+</div></details>
+</div>
+<div class="ex" id="ex2">
+<h3 data-toc="2 次の1回だけの知らせ（flash）を入れる・取り出す"><span class="badge b-basic">基本</span>問題2 次の1回だけの知らせ（flash）を入れる・取り出す<label class="check"><input type="checkbox" data-done="ex2">できた</label></h3>
+<div class="meta">本文 7 ／ 使うファイル: <a href="#f-exercises-flash-mjs">flash.mjs</a>、<a href="#f-exercises-flash-test-mjs">flash.test.mjs</a></div>
+<p>本文7節の flash を、いくつでも入れられる形にします。セッションの中身（ふつうのオブジェクト）を受け取る2つの関数を、<a href="#f-exercises-flash-mjs">flash.mjs</a> に作ってください。</p>
+<ul><li><strong><code>addFlash(session, message)</code></strong>: <code>session.flash</code> という配列の後ろに <code>message</code> を足す。配列がまだ無ければ作る</li><li><strong><code>takeFlash(session)</code></strong>: <code>session.flash</code> の配列を返し、セッションから <code>flash</code> を消す（<code>delete</code>）。無ければ <code>[]</code></li></ul>
+<pre class="code js">const session = { userId: 1 };
+addFlash(session, &#x27;ログインしました&#x27;);
+addFlash(session, &#x27;保存しました&#x27;);
+takeFlash(session); // → [&#x27;ログインしました&#x27;, &#x27;保存しました&#x27;]
+takeFlash(session); // → []（1回だけ）
+session;            // → { userId: 1 }</pre>
+<div class="sim" data-sim="ex-ex2-1"></div>
+<details class="hint"><summary>ヒント</summary><div class="inner"><ul><li>「配列か」は <code>Array.isArray(session.flash)</code> で確かめます。</li><li><code>delete session.flash</code> で、オブジェクトからキーを消せます。<code>session.flash = []</code> だと、キーは残ります（テストは「キーが無いこと」を確かめます）。</li><li>Flask の <code>flash()</code> と <code>get_flashed_messages()</code> も、同じように「たまったものを全部取り出して消す」形です。</li></ul></div></details>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<pre class="code js">export function addFlash(session, message) {
+  if (!Array.isArray(session.flash)) session.flash = [];
+  session.flash.push(message);
+}
+
+export function takeFlash(session) {
+  const messages = Array.isArray(session.flash) ? session.flash : [];
+  delete session.flash;
+  return messages;
+}</pre>
+<ul><li><code>delete</code> の前に、配列を変数 <code>messages</code> に取っておきます。<code>delete</code> で消えるのはセッションの中のキーで、配列そのものは <code>messages</code> から使えます。</li><li>表示する側では、<code>takeFlash(req.session)</code> の1つずつを、第21章の <code>html</code> タグで <code>&lt;p class=&quot;flash&quot;&gt;</code> に入れて出します（エスケープされます）。</li></ul>
+<div class="ans-file" id="f-solutions-flash-mjs"><pre class="code js" data-cap="solutions/flash.mjs">// 練習問題2 の模範解答
+export function addFlash(session, message) {
+  if (!Array.isArray(session.flash)) session.flash = [];
+  session.flash.push(message);
+}
+
+export function takeFlash(session) {
+  const messages = Array.isArray(session.flash) ? session.flash : [];
+  delete session.flash;
+  return messages;
+}</pre></div>
+</div></details>
+</div>
+<div class="ex" id="ex3">
+<h3 data-toc="3 CSRF トークンを作る・持つ・確かめる"><span class="badge b-basic">基本</span>問題3 CSRF トークンを作る・持つ・確かめる<label class="check"><input type="checkbox" data-done="ex3">できた</label></h3>
+<div class="meta">本文 4.1, 5, 8 ／ 使うファイル: <a href="#f-exercises-csrf-mjs">csrf.mjs</a>、<a href="#f-exercises-csrf-test-mjs">csrf.test.mjs</a></div>
+<p>本文8節の CSRF トークンの部品を、<a href="#f-exercises-csrf-mjs">csrf.mjs</a> に作ってください。</p>
+<ul><li><strong><code>newToken()</code></strong>: 推測できないトークン。32 バイトの乱数を base64url にした 43 文字（本文4.1節）</li><li><strong><code>ensureCsrf(session)</code></strong>: <code>session.csrf</code> が無ければ <code>newToken()</code> で作って入れる。あれば作り直さない。どちらも <code>session.csrf</code> を返す</li><li><strong><code>checkCsrf(session, sent)</code></strong>: フォームから送られてきた <code>sent</code> が <code>session.csrf</code> と同じなら <code>true</code>
+<ul><li>どちらかが文字列でない（無い）ときは <code>false</code></li><li>比べるときは <code>crypto.timingSafeEqual</code> を使う（本文5節）。長さが違うときは、その前に <code>false</code></li></ul></li></ul>
+<div class="sim" data-sim="ex-ex3-1"></div>
+<details class="hint"><summary>ヒント</summary><div class="inner"><ul><li><code>crypto.randomBytes(32).toString(&#x27;base64url&#x27;)</code> です（本文4節の <code>random-id.mjs</code>）。</li><li><code>timingSafeEqual</code> は Buffer を2つ受け取ります。<code>Buffer.from(文字列)</code> で Buffer にします。長さの違う Buffer を渡すと例外になるので、先に <code>length</code> を比べます（本文5節の <code>my-sign.mjs</code> の <code>unsign</code>）。</li><li>サーバでは、フォームを返すときに <code>ensureCsrf(req.session)</code> の値を <code>&lt;input type=&quot;hidden&quot; name=&quot;csrf&quot; value=&quot;…&quot;&gt;</code> に入れ、POST を受け取ったら <code>checkCsrf(req.session, form.get(&#x27;csrf&#x27;))</code> が <code>false</code> なら 403 を返します。</li></ul></div></details>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<pre class="code js">import crypto from &#x27;node:crypto&#x27;;
+
+export function newToken() {
+  return crypto.randomBytes(32).toString(&#x27;base64url&#x27;);
+}
+
+export function ensureCsrf(session) {
+  if (typeof session.csrf !== &#x27;string&#x27;) session.csrf = newToken();
+  return session.csrf;
+}
+
+export function checkCsrf(session, sent) {
+  if (typeof session.csrf !== &#x27;string&#x27; || typeof sent !== &#x27;string&#x27;) return false;
+  const a = Buffer.from(session.csrf);
+  const b = Buffer.from(sent);
+  if (a.length !== b.length) return false;
+  return crypto.timingSafeEqual(a, b);
+}</pre>
+<ul><li><code>session.csrf === sent</code> でも答えは同じですが、本文5節のとおり、何文字目まで合っていたかが時間に表れないように <code>timingSafeEqual</code> を使います。</li><li>「セッションに無い」ときに <code>undefined === undefined</code> で <code>true</code> にならないよう、最初に両方が文字列かを確かめています。</li><li><code>ensureCsrf</code> が毎回作り直すと、別のタブで開いたフォームのトークンが使えなくなります。セッションの間は同じ値を使います。</li></ul>
+<div class="ans-file" id="f-solutions-csrf-mjs"><pre class="code js" data-cap="solutions/csrf.mjs">// 練習問題3 の模範解答
+import crypto from &#x27;node:crypto&#x27;;
+
+export function newToken() {
+  return crypto.randomBytes(32).toString(&#x27;base64url&#x27;);
+}
+
+export function ensureCsrf(session) {
+  if (typeof session.csrf !== &#x27;string&#x27;) session.csrf = newToken();
+  return session.csrf;
+}
+
+export function checkCsrf(session, sent) {
+  if (typeof session.csrf !== &#x27;string&#x27; || typeof sent !== &#x27;string&#x27;) return false;
+  const a = Buffer.from(session.csrf);
+  const b = Buffer.from(sent);
+  if (a.length !== b.length) return false;
+  return crypto.timingSafeEqual(a, b);
+}</pre></div>
+</div></details>
+</div>
+<div class="ex" id="ex4">
+<h3 data-toc="4 Cookie と乱数の結果を予想する"><span class="badge b-basic">基本</span>問題4 Cookie と乱数の結果を予想する（調べる問題）<label class="check"><input type="checkbox" data-done="ex4">できた</label></h3>
+<div class="meta">本文 3, 4 ／ 使うファイル: <a href="#f-exercises-predict-cookie-mjs">predict-cookie.mjs</a></div>
+<p><a href="#f-exercises-predict-cookie-mjs">predict-cookie.mjs</a> に 14 個の式があります。<a href="#f-samples-cookie-basic-mjs">../samples/cookie-basic.mjs</a> を読んでから、<strong>実行する前に</strong>結果を予想して書き出し、<code>node predict-cookie.mjs</code> で確かめてください。</p>
+<p>特に、次の3つは理由を説明してください。</p>
+<ul><li>3番: ブラウザが同じ名前の Cookie を2つ送ってくるのは、どんなときか（ヒント: <code>Path</code>）</li><li>10〜12番: 同じ 32 バイトなのに、長さが違うのはなぜか。Cookie に入れるとき、11番より 12番が向いているのはなぜか</li><li>14番: <code>Math.random()</code> で作った文字列を、セッション ID に使ってはいけないのはなぜか</li></ul>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<pre class="code sh"> 1: {&quot;a&quot;:&quot;1&quot;,&quot;b&quot;:&quot;2&quot;}
+ 2: {&quot;a&quot;:&quot;1&quot;,&quot;b&quot;:&quot;2&quot;}
+ 3: {&quot;sid&quot;:&quot;x&quot;}
+ 4: {&quot;msg&quot;:&quot;hello world&quot;}
+ 5: {&quot;p&quot;:&quot;100%&quot;}
+ 6: {&quot;ok&quot;:&quot;1&quot;}
+ 7: {&quot;t&quot;:&quot;abc==&quot;}
+ 8: &quot;name=%E6%97%A5%E6%9C%AC%20%E8%AA%9E; Path=/; HttpOnly; SameSite=Lax&quot;
+ 9: &quot;sid=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax&quot;
+10: 64
+11: 44
+12: 43
+13: &quot;{\&quot;user\&quot;:1}&quot;
+14: &quot;string&quot;</pre>
+<ul><li><strong>3番</strong>: <code>Path=/</code> の <code>sid</code> と <code>Path=/admin</code> の <code>sid</code> のように、名前が同じで <code>Path</code>（や <code>Domain</code>）が違う Cookie は、ブラウザの中では別のものです。<code>/admin</code> を開くと、両方が送られてきます。ブラウザは、<code>Path</code> の長いほうを先に並べます。どちらが本物かは、名前だけでは分かりません。だから、セッションの Cookie は <code>Path=/</code> の1つだけにします（<code>__Host-</code> の決まりが <code>Path=/</code> を求めるのも、このため）</li><li><strong>10〜12番</strong>: hex は1バイトを2文字（16 種類の文字）で書くので 64 文字。base64 は3バイトを4文字（64 種類）で書き、足りないぶんを <code>=</code> で埋めるので 44 文字。base64url は <code>=</code> を付けず、<code>+</code> <code>/</code> の代わりに <code>-</code> <code>_</code> を使うので 43 文字。<code>+</code> <code>/</code> <code>=</code> は、Cookie や URL の中では特別な意味を持つことがある（<code>=</code> は名前と値の区切り）ので、base64url が向いています</li><li><strong>13番</strong>: Flask の session の Cookie の前半を戻したのと同じです。base64url は「文字にしただけ」で、暗号ではありません</li><li><strong>14番</strong>: <code>Math.random()</code> は、速さのための乱数で、続けて出た値から次の値を推測できる作りになっていることがあります。セッション ID は「他の人に推測されないこと」がすべてなので、<code>crypto.randomBytes</code> や <code>crypto.randomUUID</code> を使います</li></ul>
+
+</div></details>
+</div>
+<div class="ex" id="ex5">
+<h3 data-toc="5 Cookie を決まりどおりに読む・書く"><span class="badge b-app">応用</span>問題5 Cookie を決まりどおりに読む・書く<label class="check"><input type="checkbox" data-done="ex5">できた</label></h3>
+<div class="meta">本文 2, 3 ／ 使うファイル: <a href="#f-exercises-cookie-mjs">cookie.mjs</a>、<a href="#f-exercises-cookie-test-mjs">cookie.test.mjs</a></div>
+<p><a href="#f-exercises-cookie-mjs">cookie.mjs</a> の3つの関数を、次の決まりどおりにしてください。</p>
+<p><strong><code>parseCookies(header)</code></strong></p>
+<ul><li><code>;</code> で区切る。前後の空白は取る（<code>;</code> の後の空白が無くても、多くても読む）</li><li>最初の <code>=</code> で名前と値に分ける。値の中の <code>=</code> はそのまま。<code>=</code> の無いものは無視</li><li>名前に使えない文字（空白、<code>;</code>、<code>=</code>、<code>&quot;</code> など。RFC 6265 の token 以外）を含むもの、空の名前は無視</li><li>同じ名前は、最初のものを使う</li><li>値が <code>&quot;…&quot;</code> で囲まれていたら外す。<code>%xx</code> を戻す。戻せないもの（<code>100%</code> など）は、例外にせずそのまま</li></ul>
+<p><strong><code>serializeCookie(name, value, options)</code></strong>: 次の順に書く。<code>名前=値; Max-Age; Expires; Domain; Path; HttpOnly; Secure; SameSite</code></p>
+<div class="tbl"><table><tr><th>こういうとき</th><th>どうする</th></tr><tr><td>値</td><td><code>encodeURIComponent</code> でエンコードする</td></tr><tr><td><code>maxAge</code></td><td>0 以上の整数（秒）。違えば <code>RangeError</code>。<code>0</code> も書く</td></tr><tr><td><code>expires</code></td><td><code>Date</code>。<code>toUTCString()</code> の形で書く。正しくない <code>Date</code> は <code>TypeError</code></td></tr><tr><td><code>domain</code></td><td>英数字と <code>.</code> <code>-</code> だけ。違えば <code>TypeError</code></td></tr><tr><td><code>path</code></td><td>既定 <code>/</code>。<code>/</code> で始まり、<code>;</code> や空白を含まない。違えば <code>TypeError</code></td></tr><tr><td><code>httpOnly</code></td><td>既定 <code>true</code></td></tr><tr><td><code>sameSite</code></td><td>既定 <code>&#x27;Lax&#x27;</code>。大文字小文字を問わず <code>strict</code>・<code>lax</code>・<code>none</code> を受け取り、<code>Strict</code>・<code>Lax</code>・<code>None</code> と書く。それ以外は <code>TypeError</code>。<code>null</code> なら書かない</td></tr><tr><td><code>SameSite=None</code> で <code>secure</code> が無い</td><td><code>TypeError</code>（ブラウザが受け付けない）</td></tr><tr><td>名前が <code>__Secure-</code> で始まる</td><td><code>secure</code> が要る。無ければ <code>TypeError</code></td></tr><tr><td>名前が <code>__Host-</code> で始まる</td><td><code>secure</code>、<code>path</code> が <code>/</code>、<code>domain</code> 無し。違えば <code>TypeError</code></td></tr><tr><td>名前に使えない文字</td><td><code>TypeError</code></td></tr></table></div>
+<p><strong><code>clearCookie(name, options)</code></strong>: Cookie を消す <code>Set-Cookie</code>。値は空、<code>Max-Age=0</code> と <code>Expires=Thu, 01 Jan 1970 00:00:00 GMT</code>。消すときは、作ったときと同じ <code>path</code>・<code>domain</code> でないと、ブラウザは別の Cookie だと思って消しません。</p>
+<pre class="code sh">$ node --test cookie.test.mjs</pre>
+<p>最初は 11 個のうち 10 個が失敗します。すべて通れば完成です。</p>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<p><a href="#f-solutions-cookie-mjs">cookie.mjs</a></p>
+<ul><li>名前は、RFC 6265 の token（<code>/^[!#$%&amp;&#x27;*+\-.^_</code>|~0-9A-Za-z]+$/<code>）で確かめます。読むときは無視、書くときは例外です。書くときに例外にするのは、間違った </code>Set-Cookie` を送ると、ブラウザが黙って捨てたり、別の名前として読んだりして、原因が分かりにくいからです</li><li><code>path</code> に <code>;</code> を許すと、<code>/a; Domain=other</code> のように、属性を外から足せてしまいます。値は <code>encodeURIComponent</code> で <code>;</code> が <code>%3B</code> になるので心配ありませんが、属性は自分で確かめます</li><li><code>Expires</code> と <code>Max-Age</code> の両方があると、ブラウザは <code>Max-Age</code> を使います。<code>clearCookie</code> が両方を書くのは、<code>Max-Age</code> を知らない古い道具のためです</li></ul>
+<div class="ans-file" id="f-solutions-cookie-mjs"><pre class="code js" data-cap="solutions/cookie.mjs">// 練習問題5の模範解答
+
+// 追加: Cookie の名前に使える文字（RFC 6265 の token。空白・; = , &quot; などは使えない）
+const TOKEN = /^[!#$%&amp;&#x27;*+\-.^_`|~0-9A-Za-z]+$/;
+
+export function parseCookies(header = &#x27;&#x27;) {
+  const out = {};
+  for (const part of String(header).split(&#x27;;&#x27;)) {
+    const i = part.indexOf(&#x27;=&#x27;);
+    if (i === -1) continue;
+    const name = part.slice(0, i).trim();
+    if (!TOKEN.test(name) || Object.hasOwn(out, name)) continue; // 修正: 名前として正しくないものは無視。同じ名前は最初のもの
+    let value = part.slice(i + 1).trim();
+    if (value.length &gt;= 2 &amp;&amp; value.startsWith(&#x27;&quot;&#x27;) &amp;&amp; value.endsWith(&#x27;&quot;&#x27;)) value = value.slice(1, -1); // 追加: &quot;…&quot; で囲まれた値
+    try {
+      value = decodeURIComponent(value);
+    } catch {
+      // 修正: %xx として読めない値は、例外にせず、そのまま
+    }
+    out[name] = value;
+  }
+  return out;
+}
+
+const SAME_SITE = { strict: &#x27;Strict&#x27;, lax: &#x27;Lax&#x27;, none: &#x27;None&#x27; };
+
+export function serializeCookie(name, value, { maxAge, expires, domain, path = &#x27;/&#x27;, httpOnly = true, secure = false, sameSite = &#x27;Lax&#x27; } = {}) {
+  if (!TOKEN.test(name)) throw new TypeError(`Cookie の名前に使えない文字があります: ${JSON.stringify(name)}`);
+  let s = `${name}=${encodeURIComponent(String(value))}`; // 修正: 値は必ずエンコード（; や空白や日本語が入っても壊れない）
+
+  if (maxAge !== undefined) {
+    if (!Number.isInteger(maxAge) || maxAge &lt; 0) throw new RangeError(`Max-Age は 0 以上の整数（秒）です: ${maxAge}`);
+    s += `; Max-Age=${maxAge}`;
+  }
+  if (expires !== undefined) {
+    if (!(expires instanceof Date) || Number.isNaN(expires.getTime())) throw new TypeError(&#x27;Expires は正しい Date です&#x27;);
+    s += `; Expires=${expires.toUTCString()}`; // 追加: &#x27;Thu, 01 Jan 1970 00:00:00 GMT&#x27; の形
+  }
+  if (domain !== undefined) {
+    if (!/^[A-Za-z0-9.-]+$/.test(domain)) throw new TypeError(`Domain に使えない文字があります: ${domain}`);
+    s += `; Domain=${domain}`;
+  }
+  if (!/^\/[^;\s]*$/.test(path)) throw new TypeError(`Path は / で始まり、; や空白を含まない: ${path}`);
+  s += `; Path=${path}`;
+  if (httpOnly) s += &#x27;; HttpOnly&#x27;;
+  if (secure) s += &#x27;; Secure&#x27;;
+
+  if (sameSite !== undefined &amp;&amp; sameSite !== null) {
+    const v = SAME_SITE[String(sameSite).toLowerCase()];
+    if (!v) throw new TypeError(`SameSite は Strict・Lax・None のどれか: ${sameSite}`);
+    if (v === &#x27;None&#x27; &amp;&amp; !secure) throw new TypeError(&#x27;SameSite=None には Secure が要ります&#x27;); // 追加: ブラウザが受け付けない
+    s += `; SameSite=${v}`;
+  }
+
+  // 追加: 名前の頭の決まり（ブラウザは、守っていない Cookie を受け付けない）
+  if (name.startsWith(&#x27;__Secure-&#x27;) &amp;&amp; !secure) throw new TypeError(&#x27;__Secure- で始まる Cookie には Secure が要ります&#x27;);
+  if (name.startsWith(&#x27;__Host-&#x27;) &amp;&amp; (!secure || path !== &#x27;/&#x27; || domain !== undefined)) {
+    throw new TypeError(&#x27;__Host- で始まる Cookie は、Secure・Path=/・Domain 無しにします&#x27;);
+  }
+  return s;
+}
+
+/** Cookie を消す Set-Cookie。作ったときと同じ path・domain を渡す */
+export function clearCookie(name, { path = &#x27;/&#x27;, domain, secure = false, sameSite = &#x27;Lax&#x27; } = {}) {
+  return serializeCookie(name, &#x27;&#x27;, { maxAge: 0, expires: new Date(0), path, domain, secure, sameSite });
+}</pre></div>
+</div></details>
+</div>
+<div class="ex" id="ex6">
+<h3 data-toc="6 署名付きの値と、鍵の取り替え"><span class="badge b-app">応用</span>問題6 署名付きの値と、鍵の取り替え<label class="check"><input type="checkbox" data-done="ex6">できた</label></h3>
+<div class="meta">本文 5 ／ 使うファイル: <a href="#f-exercises-signed-mjs">signed.mjs</a>、<a href="#f-exercises-signed-test-mjs">signed.test.mjs</a></div>
+<p><a href="#f-exercises-signed-mjs">signed.mjs</a> の4つの関数を作ってください（本文5節）。</p>
+<p><strong><code>sign(value, secrets)</code></strong>: <code>値.署名</code> を返す。署名は HMAC-SHA256 を base64url にしたもの。<code>secrets</code> は鍵の文字列か、鍵の配列（<strong>最初の鍵</strong>で署名する）。</p>
+<p><strong><code>unsign(signed, secrets)</code></strong>: 署名が正しければ値を、正しくなければ <code>null</code> を返す。</p>
+<ul><li>値の中に <code>.</code> があってもよい（<strong>最後の</strong> <code>.</code> で分ける）</li><li><code>secrets</code> が配列なら、どの鍵で署名したものでも通す（鍵を取り替えた直後のため）</li><li>比べるときは <code>crypto.timingSafeEqual</code> を使う（長さが違うと例外を投げるので、先に長さを比べる）</li></ul>
+<p><strong><code>signJson(data, secrets, { now })</code></strong>: <code>{ d: data, iat: いまの時刻 }</code> を JSON にし、base64url にしてから署名する。</p>
+<p><strong><code>unsignJson(token, secrets, { maxAgeMs, now })</code></strong>: 署名を確かめ、<code>data</code> を返す。署名が正しくない・JSON として読めない・<code>maxAgeMs</code> より古いときは <code>null</code>。</p>
+<p>どの関数も、鍵が 32 文字より短ければ <code>TypeError</code> を投げます。</p>
+<pre class="code sh">$ node --test signed.test.mjs</pre>
+<p>最初は 8 個のうち 7 個が失敗します。すべて通れば完成です。<code>timingSafeEqual</code> を使っているかは、テストでは確かめられません。自分で読んで確かめてください。</p>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<p><a href="#f-solutions-signed-mjs">signed.mjs</a></p>
+<ul><li>問題のファイルは「値 + 鍵」の SHA-256 で署名していました。鍵と値をつないでハッシュする自己流の書き方には、つなぐ順によって弱点が知られています（鍵を前につなぐと「長さ拡張」、後ろにつなぐとハッシュの衝突の影響を受けやすい）。鍵付きのハッシュには、そのために決められた HMAC を使います</li><li><code>===</code> で比べると、何文字目で違ったかによって、かかる時間がわずかに変わります。<code>timingSafeEqual</code> は、いつも全部を比べます</li><li>鍵の取り替え: 新しい鍵を配列の最初に、古い鍵を2番目に置いてしばらく動かし、古い鍵で署名した Cookie が期限切れになったら、古い鍵を外します</li><li><code>signJson</code> に時刻を入れるのは、署名した値は「鍵を変えない限り、いつまでも正しい」からです。サーバ側で期限を決めたいときは、中身に時刻を入れて確かめます</li></ul>
+<div class="ans-file" id="f-solutions-signed-mjs"><pre class="code js" data-cap="solutions/signed.mjs">// 練習問題6の模範解答
+import crypto from &#x27;node:crypto&#x27;;
+
+const MIN_SECRET = 32; // 追加: 短い鍵は、総当たりで見つけられやすい
+
+function checkSecret(secret) {
+  if (typeof secret !== &#x27;string&#x27; || secret.length &lt; MIN_SECRET) throw new TypeError(`鍵は ${MIN_SECRET} 文字以上の文字列にしてください`);
+}
+
+// 修正: 「値 + 鍵」の SHA-256 ではなく、HMAC を使う（鍵付きのハッシュのための、決まった作り方）
+const mac = (value, secret) =&gt; crypto.createHmac(&#x27;sha256&#x27;, secret).update(value).digest(&#x27;base64url&#x27;);
+
+export function sign(value, secrets) {
+  const [current] = [secrets].flat(); // 追加: 鍵の配列なら、最初（いまの鍵）で署名する
+  checkSecret(current);
+  return `${value}.${mac(String(value), current)}`;
+}
+
+export function unsign(signed, secrets) {
+  const list = [secrets].flat();
+  list.forEach(checkSecret);
+  if (typeof signed !== &#x27;string&#x27;) return null;
+  const i = signed.lastIndexOf(&#x27;.&#x27;); // 修正: 値の中に . があってもよいように、最後の . で分ける
+  if (i &lt;= 0) return null;
+  const value = signed.slice(0, i);
+  const given = Buffer.from(signed.slice(i + 1));
+  // 追加: 前の鍵でも確かめる（鍵を取り替えた直後に、前の鍵で署名した Cookie を持っている人のため）
+  for (const secret of list) {
+    const expected = Buffer.from(mac(value, secret));
+    // 修正: === ではなく timingSafeEqual。長さが違うと例外なので、先に比べる
+    if (given.length === expected.length &amp;&amp; crypto.timingSafeEqual(given, expected)) return value;
+  }
+  return null;
+}
+
+export function signJson(data, secrets, { now = Date.now } = {}) {
+  // 追加: 作った時刻（iat）を入れておき、確かめるときに古すぎないかを見る
+  const payload = Buffer.from(JSON.stringify({ d: data, iat: now() })).toString(&#x27;base64url&#x27;);
+  return sign(payload, secrets);
+}
+
+export function unsignJson(token, secrets, { maxAgeMs, now = Date.now } = {}) {
+  const payload = unsign(token, secrets);
+  if (payload === null) return null;
+  let parsed;
+  try {
+    parsed = JSON.parse(Buffer.from(payload, &#x27;base64url&#x27;).toString(&#x27;utf8&#x27;));
+  } catch {
+    return null;
+  }
+  if (typeof parsed?.iat !== &#x27;number&#x27;) return null;
+  if (maxAgeMs !== undefined &amp;&amp; now() - parsed.iat &gt; maxAgeMs) return null; // 追加: 古すぎる
+  return parsed.d;
+}</pre></div>
+</div></details>
+</div>
+<div class="ex" id="ex7">
+<h3 data-toc="7 セッションの保存場所と withSession"><span class="badge b-adv">発展</span>問題7 セッションの保存場所と withSession<label class="check"><input type="checkbox" data-done="ex7">できた</label></h3>
+<div class="meta">本文 4, 6 ／ 使うファイル: <a href="#f-exercises-session-mjs">session.mjs</a>、<a href="#f-exercises-session-test-mjs">session.test.mjs</a></div>
+<p><a href="#f-exercises-session-mjs">session.mjs</a> に、セッションの仕組みを作ってください。Cookie の関数は、問題5の自分の解答か <code>../solutions/cookie.mjs</code> を <code>import</code> し直して使ってください（問題のファイルは、いまはサンプルの簡単な版を読んでいます）。</p>
+<p><strong><code>newSessionId()</code></strong>: 32 バイトの乱数を base64url にしたもの（43 文字）。</p>
+<p><strong><code>SessionStore</code></strong>（<code>new SessionStore({ ttlMs, now })</code>）: セッションの中身をメモリの <code>Map</code> に置く。</p>
+<div class="tbl"><table><tr><th>メソッド</th><th>すること</th></tr><tr><td><code>create(data)</code></td><td>新しい ID で保存し、ID を返す</td></tr><tr><td><code>get(id)</code></td><td>中身を返す。無い・期限切れなら <code>null</code>（期限切れなら消す）</td></tr><tr><td><code>set(id, data)</code></td><td>保存し、期限を「いまから <code>ttlMs</code>」に延ばす</td></tr><tr><td><code>destroy(id)</code></td><td>消す</td></tr><tr><td><code>regenerate(oldId, data)</code></td><td>古い ID を消し、新しい ID で <code>data</code> を保存して、新しい ID を返す</td></tr><tr><td><code>prune()</code></td><td>期限切れを全部消し、消した数を返す</td></tr><tr><td><code>size</code></td><td>いくつ保存しているか</td></tr></table></div>
+<p><strong><code>withSession(handler, store, { cookieName = &#x27;sid&#x27;, secure = false })</code></strong>: ハンドラを包み、次のようにする。</p>
+<ul><li>Cookie の ID が <code>store</code> にあれば、その中身を <code>req.session</code> に入れる。<strong>無い ID（期限切れ、作っていない ID）は使わない</strong>。そのときは <code>req.session = {}</code> で始め、新しい ID は保存するときに作る</li><li><code>req.regenerateSession()</code>: 今のセッションを消し、<code>req.session = {}</code> にする。新しい ID は保存するときに作る（ログインのとき使う）</li><li><code>req.destroySession()</code>: 今のセッションを消し、Cookie も消す（ログアウトのとき使う）</li><li>レスポンスのヘッダを書く直前（<code>res.writeHead</code> を包む）に保存して、<code>Set-Cookie</code> を付ける。属性は <code>HttpOnly</code>・<code>SameSite=Lax</code>・<code>Path=/</code>・<code>Max-Age</code>（<code>ttlMs</code> を秒にしたもの）。<code>Cache-Control: no-store</code> も付ける</li><li>中身が空で、ID も無いセッションは保存せず、Cookie も送らない（ページを見に来ただけの客ごとに保存しないため）</li></ul>
+<details class="hint"><summary>ヒント</summary><div class="inner"><p> <code>res.end()</code> だけを呼んだときも、Node.js は中で <code>res.writeHead()</code> を呼びます（Node 26 で確かめた）。</p></div></details>
+<pre class="code sh">$ node --test session.test.mjs</pre>
+<p>最初は 11 個のうち 10 個が失敗します。すべて通れば完成です。</p>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<p><a href="#f-solutions-session-mjs">session.mjs</a></p>
+<ul><li><code>SessionStore</code> は、<code>#map</code> のような <code>#</code> で始まるフィールド（クラスの外から見えない）で中身を隠しています</li><li><code>withSession</code> は、<code>res.writeHead</code> を包んで「ヘッダを書く直前」に保存します。ハンドラの途中で <code>req.session</code> を何回書き換えても、保存は1回です。ハンドラが例外を投げても、第17章の <code>createApp</code> がエラーのレスポンスを書くときに、<code>writeHead</code> を通ります</li><li>「知らない ID は使わない」が、問題8の確認5（セッション固定化への対策の1つ）です。知らない ID を受け入れると、だれかが前もって決めた ID のまま、ログインまで進めてしまうことになります。ログインで ID を作り直す（<code>regenerateSession</code>）のと、2つで守ります</li><li>中身の無いセッションを保存しないのは、メモリのためです。検索エンジンのロボットのように Cookie を送り返さない客は、来るたびに新しいセッションを作ってしまいます</li></ul>
+<div class="ans-file" id="f-solutions-session-mjs"><pre class="code js" data-cap="solutions/session.mjs">// 練習問題7の模範解答
+import crypto from &#x27;node:crypto&#x27;;
+import { parseCookies, serializeCookie, clearCookie } from &#x27;./cookie.mjs&#x27;;
+
+// 修正: 連番や時刻ではなく、32 バイトの乱数。base64url で 43 文字
+export const newSessionId = () =&gt; crypto.randomBytes(32).toString(&#x27;base64url&#x27;);
+
+export class SessionStore {
+  #map = new Map(); // id → { data, expires }
+  #ttlMs;
+  #now;
+
+  constructor({ ttlMs = 30 * 60 * 1000, now = Date.now } = {}) {
+    this.#ttlMs = ttlMs;
+    this.#now = now;
+  }
+
+  get ttlMs() {
+    return this.#ttlMs;
+  }
+
+  get size() {
+    return this.#map.size;
+  }
+
+  create(data = {}) {
+    const id = newSessionId();
+    this.#map.set(id, { data, expires: this.#now() + this.#ttlMs });
+    return id;
+  }
+
+  get(id) {
+    const entry = this.#map.get(id);
+    if (!entry) return null;
+    if (entry.expires &lt;= this.#now()) {
+      this.#map.delete(id); // 追加: 切れていたら消して、無いことにする
+      return null;
+    }
+    return entry.data;
+  }
+
+  set(id, data) {
+    // 追加: 保存するたびに期限を延ばす（最後に使ってから ttlMs で切れる）
+    this.#map.set(id, { data, expires: this.#now() + this.#ttlMs });
+  }
+
+  destroy(id) {
+    this.#map.delete(id);
+  }
+
+  regenerate(oldId, data = {}) {
+    this.destroy(oldId); // 追加: 古い ID は、もう使えないようにする
+    return this.create(data);
+  }
+
+  prune() {
+    let n = 0;
+    for (const [id, entry] of this.#map) {
+      if (entry.expires &lt;= this.#now()) {
+        this.#map.delete(id);
+        n++;
+      }
+    }
+    return n;
+  }
+}
+
+/** handler を包んで、req.session・req.regenerateSession()・req.destroySession() を使えるようにする */
+export function withSession(handler, store, { cookieName = &#x27;sid&#x27;, secure = false } = {}) {
+  return (req, res) =&gt; {
+    const cookieId = parseCookies(req.headers.cookie)[cookieName];
+    const existing = cookieId ? store.get(cookieId) : null;
+    let id = existing ? cookieId : null; // 修正: 知らない ID（切れた・作っていない）は使わない
+    let destroyed = false;
+    req.session = existing ?? {};
+
+    req.regenerateSession = () =&gt; {
+      if (id) store.destroy(id);
+      id = null; // 新しい ID は、保存するときに作る
+      req.session = {};
+    };
+    req.destroySession = () =&gt; {
+      if (id) store.destroy(id);
+      id = null;
+      destroyed = true;
+      req.session = {};
+    };
+
+    const writeHead = res.writeHead;
+    res.writeHead = function (...args) {
+      res.writeHead = writeHead; // 一度だけ
+      const cookies = [];
+      const empty = Object.keys(req.session).length === 0;
+      if (empty &amp;&amp; !id) {
+        // 追加: 中身の無いセッションは作らない（来ただけの客ごとに保存しない）。ログアウトしたなら Cookie も消す
+        if (destroyed &amp;&amp; cookieId) cookies.push(clearCookie(cookieName, { secure }));
+      } else {
+        if (id) store.set(id, req.session);
+        else id = store.create(req.session);
+        cookies.push(serializeCookie(cookieName, id, { maxAge: Math.ceil(store.ttlMs / 1000), httpOnly: true, secure, sameSite: &#x27;Lax&#x27; }));
+        if (!this.hasHeader(&#x27;Cache-Control&#x27;)) this.setHeader(&#x27;Cache-Control&#x27;, &#x27;no-store&#x27;); // 追加: 人ごとに違うページ
+      }
+      if (cookies.length) {
+        const prev = this.getHeader(&#x27;Set-Cookie&#x27;);
+        this.setHeader(&#x27;Set-Cookie&#x27;, [...(prev === undefined ? [] : [prev].flat()), ...cookies]);
+      }
+      return writeHead.apply(this, args);
+    };
+    return handler(req, res);
+  };
+}</pre></div>
+</div></details>
+</div>
+<div class="ex" id="ex8">
+<h3 data-toc="8 ログインのあるサイトの、セッションのバグを直す"><span class="badge b-adv">発展</span>問題8 ログインのあるサイトの、セッションのバグを直す<label class="check"><input type="checkbox" data-done="ex8">できた</label></h3>
+<div class="meta">本文 4〜8 ／ 使うファイル: <a href="#f-exercises-buggy-login-mjs">buggy-login.mjs</a>、<a href="#f-exercises-check-login-sh">check-login.sh</a></div>
+<p><a href="#f-exercises-buggy-login-mjs">buggy-login.mjs</a> は、ログイン・ログアウトのあるサイトです。確認スクリプトを動かすと、22 個のうち 14 個が失敗します。</p>
+<pre class="code sh">$ bash check-login.sh</pre>
+<div class="tbl"><table><tr><th>メソッドとパス</th><th>すること</th></tr><tr><td><code>GET /</code></td><td>ログインしていれば名前とログアウトのボタン、していなければログインへのリンク</td></tr><tr><td><code>GET /login</code></td><td>ログインのフォーム（CSRF トークンを隠して入れる）</td></tr><tr><td><code>POST /login</code></td><td>正しければ 303 で <code>/</code>、違えば 303 で <code>/login</code> と知らせ（flash）</td></tr><tr><td><code>POST /logout</code></td><td>セッションを消して、303 で <code>/login</code></td></tr><tr><td><code>GET /me</code></td><td>ログインしていれば <code>200 {&quot;name&quot;:&quot;…&quot;}</code>、していなければ 401</td></tr></table></div>
+<p>ユーザーは <code>alice</code> / <code>dev-only-password</code> と <code>bob</code> / <code>another-dev-password</code> です（この練習用のもの）。確認スクリプトは、期限を確かめるため、環境変数 <code>SESSION_TTL_MS=1500</code>（1.5 秒）でサーバを起動します。</p>
+<p>直し方は自由です。問題5〜7の関数と、第17〜21章の部品を使って書き直してもかまいません（模範解答はそうしています）。パスワードも、本文6.1節のとおりハッシュで持つようにしてください（確認スクリプトでは確かめられません）。</p>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<p><a href="#f-solutions-login-mjs">login.mjs</a></p>
+<div class="tbl"><table><tr><th>確認</th><th>原因</th><th>直し方</th></tr><tr><td>1</td><td>ID が連番（<code>1</code>、<code>2</code>、…）。次の人の ID を推測できる</td><td><code>newSessionId()</code></td></tr><tr><td>3, 4</td><td><code>Set-Cookie</code> に <code>HttpOnly</code>・<code>SameSite</code> が無い</td><td><code>withSession</code> が付ける</td></tr><tr><td>5</td><td>送られてきた ID が無ければ、その ID でセッションを作っていた</td><td>知らない ID は使わない</td></tr><tr><td>6, 17</td><td>CSRF トークンを確かめていない</td><td><code>checkCsrf</code>。トークンはセッションに1つ持つ</td></tr><tr><td>8, 10</td><td>「そのユーザーはいません」「パスワードが違います」と言い分けていた。ユーザー名があるかどうかを、他の人が調べられる</td><td>同じ言葉にする。無いユーザーでも scrypt を計算して、かかる時間もそろえる</td></tr><tr><td>9</td><td>flash を表示しても消していない</td><td><code>takeFlash</code> で、読んだら消す</td></tr><tr><td>12, 15</td><td>ログインで ID を変えていない</td><td><code>req.regenerateSession()</code></td></tr><tr><td>14</td><td><code>/me</code> に <code>Cache-Control: no-store</code> が無い。人ごとに違う JSON がキャッシュされる</td><td>付ける</td></tr><tr><td>19</td><td>ログアウトで、ブラウザの Cookie を消しただけ。サーバにはセッションが残っていて、ID を知っていれば使える</td><td><code>req.destroySession()</code> でサーバからも消す</td></tr><tr><td>21</td><td>期限が無い</td><td><code>SessionStore</code> の <code>ttlMs</code></td></tr></table></div>
+<p>パスワードを <code>===</code> で比べていたのも直しています（確認スクリプトでは分かりません）。パスワードはそのまま持たず、salt 付きの scrypt のハッシュを持ち、<code>timingSafeEqual</code> で比べます。</p>
+<div class="ans-file" id="f-solutions-login-mjs"><pre class="code js" data-cap="solutions/login.mjs">// 練習問題8の模範解答: ログインのあるサイトを、問題5〜7の関数と第17〜21章の部品で書き直したもの
+// 使い方: node login.mjs   → ブラウザで http://127.0.0.1:9225/
+// 確かめる: bash ../exercises/check-login.sh ../solutions/login.mjs
+import crypto from &#x27;node:crypto&#x27;;
+import http from &#x27;node:http&#x27;;
+import { promisify } from &#x27;node:util&#x27;;
+import { createApp, HttpError } from &#x27;../../ch17-minimal-server/solutions/app.mjs&#x27;;
+import { sendHtml, sendJson, redirect } from &#x27;../../ch17-minimal-server/solutions/send.mjs&#x27;;
+import { Router } from &#x27;../../ch18-routing/solutions/router.mjs&#x27;;
+import { readForm } from &#x27;../../ch20-request-body/solutions/body.mjs&#x27;;
+import { html } from &#x27;../../ch21-html-templates/samples/mini-html.mjs&#x27;;
+import { SessionStore, withSession, newSessionId } from &#x27;./session.mjs&#x27;;
+
+const PORT = Number(process.env.PORT ?? 9225);
+const TTL_MS = Number(process.env.SESSION_TTL_MS ?? 30 * 60 * 1000);
+const scrypt = promisify(crypto.scrypt);
+
+// 修正: パスワードをそのまま持たない。salt 付きの scrypt のハッシュだけ
+async function hashPassword(password) {
+  const salt = crypto.randomBytes(16);
+  return { salt, hash: await scrypt(password, salt, 32) };
+}
+const users = new Map();
+for (const [name, pw] of [[&#x27;alice&#x27;, &#x27;dev-only-password&#x27;], [&#x27;bob&#x27;, &#x27;another-dev-password&#x27;]]) users.set(name, { name, ...(await hashPassword(pw)) });
+const dummy = await hashPassword(&#x27;dummy&#x27;);
+
+async function authenticate(name, password) {
+  const user = users.get(name);
+  const { salt, hash } = user ?? dummy; // 追加: 無いユーザーでも同じ計算をして、かかる時間で区別できないように
+  const ok = crypto.timingSafeEqual(await scrypt(password, salt, 32), hash);
+  return ok &amp;&amp; user ? user : null;
+}
+
+const store = new SessionStore({ ttlMs: TTL_MS });
+setInterval(() =&gt; store.prune(), 60_000).unref(); // 追加: 切れたセッションを、ときどき掃除する
+
+// 追加: CSRF トークン。セッションに1つ持ち、POST のフォームで送られたものと比べる
+function csrfToken(req) {
+  req.session.csrf ??= newSessionId();
+  return req.session.csrf;
+}
+function checkCsrf(req, form) {
+  const given = Buffer.from(form.get(&#x27;csrf&#x27;) ?? &#x27;&#x27;);
+  const expected = Buffer.from(req.session.csrf ?? &#x27;&#x27;);
+  if (expected.length === 0 || given.length !== expected.length || !crypto.timingSafeEqual(given, expected)) {
+    throw new HttpError(403, &#x27;フォームが古いか、別のページから送られました&#x27;);
+  }
+}
+
+// 修正: flash は読んだら消す（次の1回だけ）
+function takeFlash(req) {
+  const f = req.session.flash;
+  delete req.session.flash;
+  return f;
+}
+
+const page = (req, title, body) =&gt; {
+  const flash = takeFlash(req);
+  return String(html`&lt;!doctype html&gt;&lt;html lang=&quot;ja&quot;&gt;&lt;head&gt;&lt;meta charset=&quot;utf-8&quot;&gt;&lt;title&gt;${title}&lt;/title&gt;&lt;/head&gt;&lt;body&gt;
+${flash ? html`&lt;p class=&quot;flash&quot;&gt;${flash}&lt;/p&gt;` : null}
+${body}
+&lt;/body&gt;&lt;/html&gt;`);
+};
+
+const router = new Router()
+  .get(&#x27;/&#x27;, (req, res) =&gt; {
+    const user = req.session.user;
+    sendHtml(res, 200, page(req, &#x27;トップ&#x27;, user
+      ? html`&lt;h1&gt;${user} さん、こんにちは&lt;/h1&gt;&lt;form method=&quot;post&quot; action=&quot;/logout&quot;&gt;&lt;input type=&quot;hidden&quot; name=&quot;csrf&quot; value=&quot;${csrfToken(req)}&quot;&gt;&lt;button&gt;ログアウト&lt;/button&gt;&lt;/form&gt;`
+      : html`&lt;h1&gt;ログインしていません&lt;/h1&gt;&lt;p&gt;&lt;a href=&quot;/login&quot;&gt;ログインする&lt;/a&gt;&lt;/p&gt;`));
+  })
+  .get(&#x27;/login&#x27;, (req, res) =&gt; {
+    sendHtml(res, 200, page(req, &#x27;ログイン&#x27;, html`&lt;h1&gt;ログイン&lt;/h1&gt;
+&lt;form method=&quot;post&quot; action=&quot;/login&quot;&gt;
+  &lt;input type=&quot;hidden&quot; name=&quot;csrf&quot; value=&quot;${csrfToken(req)}&quot;&gt;
+  &lt;p&gt;&lt;label&gt;ユーザー名 &lt;input name=&quot;name&quot; autocomplete=&quot;username&quot; required&gt;&lt;/label&gt;&lt;/p&gt;
+  &lt;p&gt;&lt;label&gt;パスワード &lt;input name=&quot;password&quot; type=&quot;password&quot; autocomplete=&quot;current-password&quot; required&gt;&lt;/label&gt;&lt;/p&gt;
+  &lt;p&gt;&lt;button&gt;ログイン&lt;/button&gt;&lt;/p&gt;
+&lt;/form&gt;`));
+  })
+  .post(&#x27;/login&#x27;, async (req, res) =&gt; {
+    const form = await readForm(req, { limit: 10 * 1024 });
+    checkCsrf(req, form); // 追加
+    const user = await authenticate(form.get(&#x27;name&#x27;) ?? &#x27;&#x27;, form.get(&#x27;password&#x27;) ?? &#x27;&#x27;);
+    if (!user) {
+      req.session.flash = &#x27;ユーザー名かパスワードが違います&#x27;; // 修正: どちらが違うかを言わない
+      return redirect(res, &#x27;/login&#x27;, 303);
+    }
+    req.regenerateSession(); // 追加: ログインしたら ID を新しくする（前の ID と CSRF トークンは捨てる）
+    req.session.user = user.name;
+    req.session.flash = &#x27;ログインしました&#x27;;
+    redirect(res, &#x27;/&#x27;, 303);
+  })
+  .post(&#x27;/logout&#x27;, async (req, res) =&gt; {
+    checkCsrf(req, await readForm(req, { limit: 10 * 1024 })); // 追加
+    req.destroySession(); // 修正: サーバからも消す
+    redirect(res, &#x27;/login&#x27;, 303);
+  })
+  .get(&#x27;/me&#x27;, (req, res) =&gt; {
+    // withSession が Cache-Control: no-store を付けるのは、セッションに中身があるときだけ。ここは常に付ける
+    res.setHeader(&#x27;Cache-Control&#x27;, &#x27;no-store&#x27;);
+    if (!req.session.user) throw new HttpError(401, &#x27;ログインしていません&#x27;);
+    sendJson(res, 200, { name: req.session.user });
+  });
+
+const server = http.createServer(withSession(createApp(router.handle), store));
+server.listen(PORT, &#x27;127.0.0.1&#x27;, () =&gt; console.log(`http://127.0.0.1:${PORT}/ で待っています（セッションの期限 ${TTL_MS}ms）`));</pre></div>
+</div></details>
+</div>
+<div class="pager"><a href="#text">← 本文に戻る</a><a href="../../project-bbs/html/index.html">次: 第4部の成果物 簡易掲示板 →</a></div>
+</article>
+</section>
+<section class="view" id="view-samples" data-view="samples" hidden>
+<article>
+<h2 id="samples-top" data-toc="サンプルの一覧">第22章 サンプル</h2>
+<div class="tbl"><table><tr><th>ファイル</th><th>内容</th><th>本文の節</th><th>ポート</th></tr><tr><td><a href="#f-samples-visits-mjs">visits.mjs</a></td><td>「手を動かす」の完成形。訪問回数を Cookie に入れる</td><td>3</td><td>9226</td></tr><tr><td><a href="#f-samples-my-session-mjs">my-session.mjs</a></td><td>「手を動かす」の完成形。Cookie には ID だけを入れ、中身は <code>Map</code> に置く。知らない ID は使わない</td><td>4</td><td>9226</td></tr><tr><td><a href="#f-samples-random-id-mjs">random-id.mjs</a></td><td>「手を動かす」の完成形。<code>Math.random</code>・<code>randomBytes(32)</code>・<code>randomUUID</code> を比べる（サーバは起動しない）</td><td>4.1</td><td>—</td></tr><tr><td><a href="#f-samples-my-sign-mjs">my-sign.mjs</a></td><td>「手を動かす」の完成形。HMAC で署名し、<code>timingSafeEqual</code> で確かめる（サーバは起動しない）</td><td>5</td><td>—</td></tr><tr><td><a href="#f-samples-cookie-basic-mjs">cookie-basic.mjs</a></td><td>Cookie を読む <code>parseCookies</code>、書く <code>serializeCookie</code> の、いちばん簡単な版（練習問題5で、決まりを足した版を作る）</td><td>3</td><td>—</td></tr><tr><td><a href="#f-samples-cookie-demo-mjs">cookie-demo.mjs</a></td><td>訪問回数を Cookie に入れる。<code>HttpOnly</code> の有る無しで、ページの JavaScript から見えるかが変わる</td><td>2, 3</td><td>9220</td></tr><tr><td><a href="#f-samples-session-demo-mjs">session-demo.mjs</a></td><td>Cookie にはランダムな ID だけを入れ、回数はサーバのメモリに置く</td><td>4</td><td>9221</td></tr><tr><td><a href="#f-samples-signed-demo-mjs">signed-demo.mjs</a></td><td>HMAC で署名した値。鍵が違う・中身が違うと、確かめで通らない。中身は暗号化されていない</td><td>5</td><td>—</td></tr><tr><td><a href="#f-samples-login-demo-mjs">login-demo.mjs</a></td><td>ログイン・ログアウト。パスワードのハッシュ、ログインで ID を作り直す、flash、CSRF トークン</td><td>6〜8</td><td>9222</td></tr></table></div>
+<p>外部のパッケージは使わないので、<code>npm install</code> は不要です。<code>~/dev/part04/ch22-cookie-session/samples</code> で（<code>cd samples</code> で移ってから）、次のように動かします。<code>login-demo.mjs</code> は第17・18・20・21章の模範解答とサンプルを相対パスで読み込みます。</p>
+<pre class="code sh">$ node cookie-demo.mjs    # ブラウザで http://127.0.0.1:9220/ を何度か開く
+$ node session-demo.mjs   # ブラウザで http://127.0.0.1:9221/。シークレットウィンドウでも開いてみる
+$ node signed-demo.mjs    # サーバは使わない。出力を読む
+$ node login-demo.mjs     # ブラウザで http://127.0.0.1:9222/（alice / dev-only-password）</pre>
+<ul><li>Cookie は、DevTools の Application（Safari では「ストレージ」）→ Cookies で、値と属性（HttpOnly、SameSite、期限）を見られます</li><li>ブラウザは、ポートが違っても同じホスト（<code>127.0.0.1</code>）の Cookie を区別しません。第2部・第3部のサンプルの Cookie が見えることがあります。気になるときは、Application の画面で消してください</li><li><code>login-demo.mjs</code> のユーザーとパスワードは、この練習のためのものです。本物のアプリでは、パスワードをコードに書きません</li></ul>
+<h3 id="grp-samples" data-toc="samples/ のファイル">samples/ のファイル</h3>
+<div class="sample" id="f-samples-cookie-basic-mjs"><h4>samples/cookie-basic.mjs</h4><pre class="code js" data-cap="samples/cookie-basic.mjs">// Cookie を読む・書く、いちばん簡単な関数（第22章 3節。サンプルで使う）
+// 練習問題5で、名前と値の確かめや、属性の決まりを足した版を作る
+
+/** &#x27;a=1; b=hello%20world&#x27; → { a: &#x27;1&#x27;, b: &#x27;hello world&#x27; }。同じ名前は最初のもの */
+export function parseCookies(header = &#x27;&#x27;) {
+  const out = {};
+  for (const part of header.split(&#x27;;&#x27;)) {
+    const i = part.indexOf(&#x27;=&#x27;);
+    if (i === -1) continue;
+    const name = part.slice(0, i).trim();
+    if (!name || Object.hasOwn(out, name)) continue;
+    let value = part.slice(i + 1).trim();
+    try {
+      value = decodeURIComponent(value);
+    } catch {
+      // %xx として読めないものは、そのまま
+    }
+    out[name] = value;
+  }
+  return out;
+}
+
+/** Set-Cookie ヘッダの値を作る。値は URL 用にエンコードする */
+export function serializeCookie(name, value, { maxAge, path = &#x27;/&#x27;, httpOnly = true, secure = false, sameSite = &#x27;Lax&#x27; } = {}) {
+  let s = `${name}=${encodeURIComponent(value)}; Path=${path}`;
+  if (maxAge !== undefined) s += `; Max-Age=${maxAge}`;
+  if (httpOnly) s += &#x27;; HttpOnly&#x27;;
+  if (secure) s += &#x27;; Secure&#x27;;
+  if (sameSite) s += `; SameSite=${sameSite}`;
+  return s;
+}</pre></div>
+<div class="sample" id="f-samples-cookie-demo-mjs"><h4>samples/cookie-demo.mjs</h4><details class="code-fold"><summary>コードを見る（46 行）</summary><div class="inner"><pre class="code js" data-cap="samples/cookie-demo.mjs">// Cookie のやりとりを見る（第22章 2・3節）
+// 使い方: node cookie-demo.mjs   → ブラウザで http://127.0.0.1:9220/
+//   「訪問回数」は Cookie に入れているだけなので、利用者が自由に見て、変えられる
+//   DevTools の Application → Cookies で、値と属性を見てください
+import http from &#x27;node:http&#x27;;
+import { parseCookies, serializeCookie } from &#x27;./cookie-basic.mjs&#x27;;
+import { html } from &#x27;../../ch21-html-templates/samples/mini-html.mjs&#x27;;
+
+const PORT = 9220;
+
+const server = http.createServer((req, res) =&gt; {
+  const url = new URL(`http://localhost${req.url}`);
+  const cookies = parseCookies(req.headers.cookie);
+  console.log(`${req.method} ${url.pathname}  Cookie: ${req.headers.cookie ?? &#x27;（無し）&#x27;}`);
+
+  if (url.pathname === &#x27;/clear&#x27;) {
+    // 消すときは、同じ名前・同じ Path で Max-Age=0
+    res.writeHead(303, { Location: &#x27;/&#x27;, &#x27;Set-Cookie&#x27;: [serializeCookie(&#x27;visits&#x27;, &#x27;&#x27;, { maxAge: 0 }), serializeCookie(&#x27;theme&#x27;, &#x27;&#x27;, { maxAge: 0, httpOnly: false })] });
+    return res.end();
+  }
+  if (url.pathname !== &#x27;/&#x27;) {
+    res.writeHead(404, { &#x27;Content-Type&#x27;: &#x27;text/plain; charset=utf-8&#x27; });
+    return res.end(&#x27;ありません\n&#x27;);
+  }
+
+  const visits = Number(cookies.visits ?? 0) + 1;
+  const setCookies = [
+    // HttpOnly: ページの JavaScript（document.cookie）から読めない。30日残す
+    serializeCookie(&#x27;visits&#x27;, String(visits), { maxAge: 60 * 60 * 24 * 30 }),
+    // こちらは HttpOnly を付けない。ページの JavaScript から読める。Max-Age が無いので、ブラウザを閉じると消える
+    serializeCookie(&#x27;theme&#x27;, &#x27;ダーク&#x27;, { httpOnly: false }),
+  ];
+  const body = String(html`&lt;!doctype html&gt;&lt;html lang=&quot;ja&quot;&gt;&lt;head&gt;&lt;meta charset=&quot;utf-8&quot;&gt;&lt;title&gt;Cookie&lt;/title&gt;&lt;/head&gt;&lt;body&gt;
+&lt;h1&gt;${visits} 回目の訪問です&lt;/h1&gt;
+&lt;p&gt;ブラウザが送ってきた Cookie ヘッダ: &lt;code&gt;${req.headers.cookie ?? &#x27;（無し）&#x27;}&lt;/code&gt;&lt;/p&gt;
+&lt;p&gt;このレスポンスで送った Set-Cookie:&lt;/p&gt;
+&lt;ul&gt;${setCookies.map((c) =&gt; html`&lt;li&gt;&lt;code&gt;${c}&lt;/code&gt;&lt;/li&gt;`)}&lt;/ul&gt;
+&lt;p&gt;ページの JavaScript から見える Cookie（&lt;code&gt;document.cookie&lt;/code&gt;）: &lt;code id=&quot;js&quot;&gt;&lt;/code&gt;&lt;/p&gt;
+&lt;p&gt;&lt;a href=&quot;/&quot;&gt;もう一度開く&lt;/a&gt; ／ &lt;a href=&quot;/clear&quot;&gt;Cookie を消す&lt;/a&gt;&lt;/p&gt;
+&lt;script&gt;document.getElementById(&#x27;js&#x27;).textContent = document.cookie || &#x27;（無し）&#x27;;&lt;/script&gt;
+&lt;/body&gt;&lt;/html&gt;`);
+  res.writeHead(200, { &#x27;Content-Type&#x27;: &#x27;text/html; charset=utf-8&#x27;, &#x27;Content-Length&#x27;: Buffer.byteLength(body), &#x27;Set-Cookie&#x27;: setCookies });
+  res.end(body);
+});
+
+server.listen(PORT, &#x27;127.0.0.1&#x27;, () =&gt; console.log(`http://127.0.0.1:${PORT}/ で待っています`));</pre></div></details></div>
+<div class="sample" id="f-samples-login-demo-mjs"><h4>samples/login-demo.mjs</h4><details class="code-fold"><summary>コードを見る（134 行）</summary><div class="inner"><pre class="code js" data-cap="samples/login-demo.mjs">// ログインとログアウト。セッション ID の作り直し、flash、CSRF トークン（第22章 6〜8節）
+// 使い方: node login-demo.mjs   → ブラウザで http://127.0.0.1:9222/
+//   ユーザー名 alice、パスワード dev-only-password でログインできる（この練習用のもの）
+import crypto from &#x27;node:crypto&#x27;;
+import http from &#x27;node:http&#x27;;
+import { promisify } from &#x27;node:util&#x27;;
+import { createApp, HttpError } from &#x27;../../ch17-minimal-server/solutions/app.mjs&#x27;;
+import { sendHtml, redirect } from &#x27;../../ch17-minimal-server/solutions/send.mjs&#x27;;
+import { Router } from &#x27;../../ch18-routing/solutions/router.mjs&#x27;;
+import { readForm } from &#x27;../../ch20-request-body/solutions/body.mjs&#x27;;
+import { html } from &#x27;../../ch21-html-templates/samples/mini-html.mjs&#x27;;
+import { parseCookies, serializeCookie } from &#x27;./cookie-basic.mjs&#x27;;
+
+const PORT = 9222;
+const TTL_MS = 30 * 60 * 1000;
+const scrypt = promisify(crypto.scrypt);
+
+// --- パスワード: そのまま保存せず、salt を付けた scrypt のハッシュだけを持つ（くわしくは第10部 第51章）
+async function hashPassword(password) {
+  const salt = crypto.randomBytes(16);
+  return { salt, hash: await scrypt(password, salt, 32) };
+}
+const users = new Map([[&#x27;alice&#x27;, { name: &#x27;alice&#x27;, ...(await hashPassword(&#x27;dev-only-password&#x27;)) }]]);
+const dummy = await hashPassword(&#x27;dummy&#x27;); // 無いユーザーのときも、同じだけ時間をかけるため
+
+async function checkPassword(name, password) {
+  const user = users.get(name);
+  const { salt, hash } = user ?? dummy;
+  const ok = crypto.timingSafeEqual(await scrypt(password, salt, 32), hash);
+  return ok &amp;&amp; user ? user : null;
+}
+
+// --- セッション（練習問題7で、きちんとした SessionStore にする）
+const sessions = new Map();
+const newId = () =&gt; crypto.randomBytes(32).toString(&#x27;base64url&#x27;);
+
+function startSession(req, res) {
+  const id = parseCookies(req.headers.cookie).sid;
+  const s = id &amp;&amp; sessions.get(id);
+  if (s &amp;&amp; s.expires &gt; Date.now()) {
+    req.session = s.data;
+    req.sessionId = id;
+  } else {
+    req.session = { csrf: newId() };
+    req.sessionId = newId();
+  }
+  // レスポンスを書く直前に、保存と Set-Cookie をする
+  const writeHead = res.writeHead;
+  res.writeHead = function (...args) {
+    if (req.sessionId) {
+      sessions.set(req.sessionId, { data: req.session, expires: Date.now() + TTL_MS });
+      this.setHeader(&#x27;Set-Cookie&#x27;, serializeCookie(&#x27;sid&#x27;, req.sessionId, { maxAge: TTL_MS / 1000 }));
+    } else {
+      this.setHeader(&#x27;Set-Cookie&#x27;, serializeCookie(&#x27;sid&#x27;, &#x27;&#x27;, { maxAge: 0 })); // ログアウト: ブラウザからも消す
+    }
+    this.setHeader(&#x27;Cache-Control&#x27;, &#x27;no-store&#x27;);
+    return writeHead.apply(this, args);
+  };
+}
+
+// ログインした瞬間に、ID を新しくする（ログイン前の ID を、ログイン後に使わせない）
+function regenerate(req) {
+  sessions.delete(req.sessionId);
+  req.sessionId = newId();
+  req.session = { csrf: newId() };
+}
+
+function destroy(req) {
+  sessions.delete(req.sessionId);
+  req.sessionId = null;
+}
+
+// flash: 次の1回だけ表示する知らせ。読んだら消す
+const setFlash = (req, message) =&gt; { req.session.flash = message; };
+function takeFlash(req) {
+  const f = req.session.flash;
+  delete req.session.flash;
+  return f;
+}
+
+// フォームに隠して入れたトークンが、セッションのものと同じか
+function checkCsrf(req, form) {
+  const given = Buffer.from(form.get(&#x27;csrf&#x27;) ?? &#x27;&#x27;);
+  const expected = Buffer.from(req.session.csrf ?? &#x27;&#x27;);
+  if (given.length !== expected.length || !crypto.timingSafeEqual(given, expected)) throw new HttpError(403, &#x27;フォームが古いか、別のページから送られました&#x27;);
+}
+
+const page = (req, title, body) =&gt; html`&lt;!doctype html&gt;&lt;html lang=&quot;ja&quot;&gt;&lt;head&gt;&lt;meta charset=&quot;utf-8&quot;&gt;&lt;title&gt;${title}&lt;/title&gt;&lt;/head&gt;&lt;body&gt;
+${((f) =&gt; (f ? html`&lt;p class=&quot;flash&quot;&gt;${f}&lt;/p&gt;` : null))(takeFlash(req))}
+${body}
+&lt;/body&gt;&lt;/html&gt;`;
+
+const router = new Router()
+  .get(&#x27;/&#x27;, (req, res) =&gt; {
+    const user = req.session.user;
+    sendHtml(res, 200, String(page(req, &#x27;トップ&#x27;, user
+      ? html`&lt;h1&gt;${user} さん、こんにちは&lt;/h1&gt;
+&lt;form method=&quot;post&quot; action=&quot;/logout&quot;&gt;&lt;input type=&quot;hidden&quot; name=&quot;csrf&quot; value=&quot;${req.session.csrf}&quot;&gt;&lt;button&gt;ログアウト&lt;/button&gt;&lt;/form&gt;`
+      : html`&lt;h1&gt;ログインしていません&lt;/h1&gt;&lt;p&gt;&lt;a href=&quot;/login&quot;&gt;ログインする&lt;/a&gt;&lt;/p&gt;`)));
+  })
+  .get(&#x27;/login&#x27;, (req, res) =&gt; {
+    sendHtml(res, 200, String(page(req, &#x27;ログイン&#x27;, html`&lt;h1&gt;ログイン&lt;/h1&gt;
+&lt;form method=&quot;post&quot; action=&quot;/login&quot;&gt;
+  &lt;input type=&quot;hidden&quot; name=&quot;csrf&quot; value=&quot;${req.session.csrf}&quot;&gt;
+  &lt;p&gt;&lt;label&gt;ユーザー名 &lt;input name=&quot;name&quot; autocomplete=&quot;username&quot; required&gt;&lt;/label&gt;&lt;/p&gt;
+  &lt;p&gt;&lt;label&gt;パスワード &lt;input name=&quot;password&quot; type=&quot;password&quot; autocomplete=&quot;current-password&quot; required&gt;&lt;/label&gt;&lt;/p&gt;
+  &lt;p&gt;&lt;button&gt;ログイン&lt;/button&gt;&lt;/p&gt;
+&lt;/form&gt;`)));
+  })
+  .post(&#x27;/login&#x27;, async (req, res) =&gt; {
+    const form = await readForm(req, { limit: 10 * 1024 });
+    checkCsrf(req, form);
+    const user = await checkPassword(form.get(&#x27;name&#x27;) ?? &#x27;&#x27;, form.get(&#x27;password&#x27;) ?? &#x27;&#x27;);
+    if (!user) {
+      // 「ユーザーが無い」と「パスワードが違う」を、同じ言葉にする
+      setFlash(req, &#x27;ユーザー名かパスワードが違います&#x27;);
+      return redirect(res, &#x27;/login&#x27;, 303);
+    }
+    regenerate(req);
+    req.session.user = user.name;
+    setFlash(req, &#x27;ログインしました&#x27;);
+    redirect(res, &#x27;/&#x27;, 303);
+  })
+  .post(&#x27;/logout&#x27;, async (req, res) =&gt; {
+    checkCsrf(req, await readForm(req, { limit: 10 * 1024 }));
+    destroy(req);
+    redirect(res, &#x27;/login&#x27;, 303);
+  });
+
+const app = createApp(router.handle);
+http.createServer((req, res) =&gt; {
+  startSession(req, res);
+  return app(req, res);
+}).listen(PORT, &#x27;127.0.0.1&#x27;, () =&gt; console.log(`http://127.0.0.1:${PORT}/ で待っています`));</pre></div></details></div>
+<div class="sample" id="f-samples-my-session-mjs"><h4>samples/my-session.mjs</h4><pre class="code js" data-cap="samples/my-session.mjs">// 第22章 4節で書く、Cookie には ID だけを入れ、中身をサーバに置くサーバの完成形
+// 使い方（~/dev/part04/ch22-cookie-session で）: node samples/my-session.mjs
+//   curl で: curl -c cookies.txt -b cookies.txt http://127.0.0.1:9226/   （何度か打つ）
+// 本文で自分が書くファイル（my-session.mjs）は ./samples/cookie-basic.mjs を、このファイルは同じフォルダの ./cookie-basic.mjs を読み込む
+import http from &#x27;node:http&#x27;;
+import crypto from &#x27;node:crypto&#x27;;
+import { parseCookies, serializeCookie } from &#x27;./cookie-basic.mjs&#x27;;
+
+const PORT = 9226;
+const sessions = new Map(); // ID → セッションの中身
+
+const server = http.createServer((req, res) =&gt; {
+  const sid = parseCookies(req.headers.cookie).sid;
+  let session = sessions.get(sid);
+
+  if (!session) {
+    // ID が無い、またはサーバの知らない ID なら、新しく作る
+    const newSid = crypto.randomBytes(32).toString(&#x27;base64url&#x27;);
+    session = { count: 0 };
+    sessions.set(newSid, session);
+    res.setHeader(&#x27;Set-Cookie&#x27;, serializeCookie(&#x27;sid&#x27;, newSid));
+    console.log(&#x27;新しいセッション:&#x27;, newSid);
+  }
+
+  session.count += 1;
+  res.setHeader(&#x27;Content-Type&#x27;, &#x27;text/plain; charset=utf-8&#x27;);
+  res.end(`このセッションで ${session.count} 回目です（サーバにあるセッション: ${sessions.size} 個）\n`);
+});
+
+server.listen(PORT, &#x27;127.0.0.1&#x27;, () =&gt; console.log(`http://127.0.0.1:${PORT}/ で待っています（Ctrl+C で止める）`));</pre></div>
+<div class="sample" id="f-samples-my-sign-mjs"><h4>samples/my-sign.mjs</h4><pre class="code js" data-cap="samples/my-sign.mjs">// 第22章 5節で書く、HMAC で値に署名し、確かめるプログラムの完成形
+// 使い方（~/dev/part04/ch22-cookie-session で）: node samples/my-sign.mjs   （サーバは使わない）
+import crypto from &#x27;node:crypto&#x27;;
+
+const SECRET = &#x27;dev-only-secret-change-me&#x27;; // 練習用。本物の鍵は環境変数から読む
+
+function mac(value) {
+  return crypto.createHmac(&#x27;sha256&#x27;, SECRET).update(value).digest(&#x27;base64url&#x27;);
+}
+
+function sign(value) {
+  return `${value}.${mac(value)}`;
+}
+
+function unsign(signed) {
+  const i = signed.lastIndexOf(&#x27;.&#x27;);
+  if (i === -1) return null;
+  const value = signed.slice(0, i);
+  const sent = Buffer.from(signed.slice(i + 1));
+  const expected = Buffer.from(mac(value));
+  if (sent.length !== expected.length) return null;
+  if (!crypto.timingSafeEqual(sent, expected)) return null;
+  return value;
+}
+
+const signed = sign(&#x27;theme=dark&#x27;);
+console.log(&#x27;署名した値     :&#x27;, signed);
+console.log(&#x27;確かめる       :&#x27;, unsign(signed));
+console.log(&#x27;中身を変えると :&#x27;, unsign(signed.replace(&#x27;dark&#x27;, &#x27;light&#x27;)));
+console.log(&#x27;署名が無いと   :&#x27;, unsign(&#x27;theme=dark&#x27;));</pre></div>
+<div class="sample" id="f-samples-random-id-mjs"><h4>samples/random-id.mjs</h4><pre class="code js" data-cap="samples/random-id.mjs">// 第22章 4.1節で書く、セッション ID の作り方を比べるプログラムの完成形
+// 使い方（~/dev/part04/ch22-cookie-session で）: node samples/random-id.mjs   （サーバは使わない。動かすたびに違う値が出る）
+import crypto from &#x27;node:crypto&#x27;;
+
+console.log(&#x27;Math.random     :&#x27;, Math.random().toString(36).slice(2));
+
+const id = crypto.randomBytes(32).toString(&#x27;base64url&#x27;);
+console.log(&#x27;randomBytes(32) :&#x27;, id, `（${id.length} 文字）`);
+
+console.log(&#x27;randomUUID      :&#x27;, crypto.randomUUID());</pre></div>
+<div class="sample" id="f-samples-session-demo-mjs"><h4>samples/session-demo.mjs</h4><details class="code-fold"><summary>コードを見る（50 行）</summary><div class="inner"><pre class="code js" data-cap="samples/session-demo.mjs">// セッション: Cookie にはランダムな ID だけを入れ、中身はサーバに置く（第22章 4節）
+// 使い方: node session-demo.mjs   → ブラウザで http://127.0.0.1:9221/
+//   別のブラウザ（またはシークレットウィンドウ）で開くと、別のセッションになる
+//   サーバを止めて起動し直すと、セッションはすべて消える（メモリに置いているため）
+import crypto from &#x27;node:crypto&#x27;;
+import http from &#x27;node:http&#x27;;
+import { parseCookies, serializeCookie } from &#x27;./cookie-basic.mjs&#x27;;
+import { html } from &#x27;../../ch21-html-templates/samples/mini-html.mjs&#x27;;
+
+const PORT = 9221;
+const TTL_MS = 30 * 60 * 1000; // 最後に使ってから 30 分で切れる
+const sessions = new Map(); // ID → { data, expires }
+
+// 推測できない ID: 32 バイト（256 ビット）の乱数を、Cookie に入れやすい base64url に
+const newId = () =&gt; crypto.randomBytes(32).toString(&#x27;base64url&#x27;);
+
+function loadSession(req) {
+  const id = parseCookies(req.headers.cookie).sid;
+  const s = id &amp;&amp; sessions.get(id);
+  if (s &amp;&amp; s.expires &gt; Date.now()) return { id, data: s.data, isNew: false };
+  if (s) sessions.delete(id); // 切れていたら消す
+  return { id: newId(), data: {}, isNew: true }; // 知らない ID は使わず、新しく作る
+}
+
+const server = http.createServer((req, res) =&gt; {
+  const session = loadSession(req);
+  session.data.count = (session.data.count ?? 0) + 1;
+  sessions.set(session.id, { data: session.data, expires: Date.now() + TTL_MS });
+  console.log(`${req.method} ${req.url}  sid=${session.id.slice(0, 8)}…  count=${session.data.count}  セッションの数=${sessions.size}`);
+
+  if (req.url !== &#x27;/&#x27;) {
+    res.writeHead(404, { &#x27;Content-Type&#x27;: &#x27;text/plain; charset=utf-8&#x27; });
+    return res.end(&#x27;ありません\n&#x27;);
+  }
+  const body = String(html`&lt;!doctype html&gt;&lt;html lang=&quot;ja&quot;&gt;&lt;head&gt;&lt;meta charset=&quot;utf-8&quot;&gt;&lt;title&gt;セッション&lt;/title&gt;&lt;/head&gt;&lt;body&gt;
+&lt;h1&gt;このセッションで ${session.data.count} 回目&lt;/h1&gt;
+&lt;p&gt;Cookie に入っているのは ID だけです: &lt;code&gt;${session.id}&lt;/code&gt;&lt;/p&gt;
+&lt;p&gt;回数（${session.data.count}）は、サーバのメモリにあります。&lt;/p&gt;
+&lt;p&gt;&lt;a href=&quot;/&quot;&gt;もう一度開く&lt;/a&gt;&lt;/p&gt;
+&lt;/body&gt;&lt;/html&gt;`);
+  res.writeHead(200, {
+    &#x27;Content-Type&#x27;: &#x27;text/html; charset=utf-8&#x27;,
+    &#x27;Content-Length&#x27;: Buffer.byteLength(body),
+    &#x27;Cache-Control&#x27;: &#x27;no-store&#x27;, // 人ごとに違うページは、キャッシュさせない
+    &#x27;Set-Cookie&#x27;: serializeCookie(&#x27;sid&#x27;, session.id, { maxAge: TTL_MS / 1000 }),
+  });
+  res.end(body);
+});
+
+server.listen(PORT, &#x27;127.0.0.1&#x27;, () =&gt; console.log(`http://127.0.0.1:${PORT}/ で待っています`));</pre></div></details></div>
+<div class="sample" id="f-samples-signed-demo-mjs"><h4>samples/signed-demo.mjs</h4><pre class="code js" data-cap="samples/signed-demo.mjs">// 署名付きの値: 中身は読めるが、秘密の鍵を知らなければ、正しい署名は作れない（第22章 5節）
+// 使い方: node signed-demo.mjs
+//   Flask の session は、この仕組みで、中身を Cookie そのものに入れている
+import crypto from &#x27;node:crypto&#x27;;
+
+// 本物のアプリでは、鍵は環境変数などから読み、コードに書かない（第3部 第16章の .env）
+const SECRET = &#x27;dev-only-secret-change-me&#x27;;
+
+const mac = (value, secret) =&gt; crypto.createHmac(&#x27;sha256&#x27;, secret).update(value).digest(&#x27;base64url&#x27;);
+
+function sign(value, secret) {
+  return `${value}.${mac(value, secret)}`;
+}
+
+function unsign(signed, secret) {
+  const i = signed.lastIndexOf(&#x27;.&#x27;);
+  if (i === -1) return null;
+  const value = signed.slice(0, i);
+  const given = Buffer.from(signed.slice(i + 1));
+  const expected = Buffer.from(mac(value, secret));
+  // 長さが違えば timingSafeEqual は例外を投げるので、先に比べる
+  // timingSafeEqual: 何文字目まで合っていたかが、かかった時間から分からない比べ方
+  if (given.length !== expected.length || !crypto.timingSafeEqual(given, expected)) return null;
+  return value;
+}
+
+const signed = sign(&#x27;theme=dark&#x27;, SECRET);
+console.log(&#x27;署名した値:          &#x27;, signed);
+console.log(&#x27;同じ鍵で確かめる:    &#x27;, unsign(signed, SECRET));
+console.log(&#x27;違う鍵で確かめる:    &#x27;, unsign(signed, &#x27;another-secret&#x27;));
+console.log(&#x27;中身が1文字違うとき: &#x27;, unsign(signed.replace(&#x27;dark&#x27;, &#x27;dart&#x27;), SECRET));
+console.log(&#x27;署名が無いとき:      &#x27;, unsign(&#x27;theme=dark&#x27;, SECRET));
+
+console.log(&#x27;\n中身は暗号化されていない。だれでも読める:&#x27;);
+const flaskLike = Buffer.from(JSON.stringify({ user_id: 1, theme: &#x27;dark&#x27; })).toString(&#x27;base64url&#x27;);
+console.log(&#x27;  Cookie に入る値:&#x27;, sign(flaskLike, SECRET));
+console.log(&#x27;  前半を base64url から戻すと:&#x27;, Buffer.from(flaskLike, &#x27;base64url&#x27;).toString());</pre></div>
+<div class="sample" id="f-samples-visits-mjs"><h4>samples/visits.mjs</h4><pre class="code js" data-cap="samples/visits.mjs">// 第22章 3節で書く、訪問回数を Cookie に入れるサーバの完成形
+// 使い方（~/dev/part04/ch22-cookie-session で）: node samples/visits.mjs → curl -i http://127.0.0.1:9226/
+// 本文で自分が書くファイル（visits.mjs）は ./samples/cookie-basic.mjs を、このファイルは同じフォルダの ./cookie-basic.mjs を読み込む
+import http from &#x27;node:http&#x27;;
+import { parseCookies, serializeCookie } from &#x27;./cookie-basic.mjs&#x27;;
+
+const PORT = 9226;
+
+const server = http.createServer((req, res) =&gt; {
+  const cookies = parseCookies(req.headers.cookie);
+  console.log(&#x27;届いた Cookie:&#x27;, cookies);
+
+  const visits = (Number(cookies.visits) || 0) + 1;
+  res.setHeader(&#x27;Set-Cookie&#x27;, serializeCookie(&#x27;visits&#x27;, String(visits), { maxAge: 60 * 60 * 24 * 30 }));
+  res.setHeader(&#x27;Content-Type&#x27;, &#x27;text/plain; charset=utf-8&#x27;);
+  res.end(`${visits} 回目の訪問です\n`);
+});
+
+server.listen(PORT, &#x27;127.0.0.1&#x27;, () =&gt; console.log(`http://127.0.0.1:${PORT}/ で待っています（Ctrl+C で止める）`));</pre></div>
+<h3 id="grp-exercises" data-toc="exercises/ のファイル（練習問題で使う）">exercises/ のファイル（練習問題で使う）</h3>
+<div class="sample" id="f-exercises-buggy-login-mjs"><h4>exercises/buggy-login.mjs</h4><details class="code-fold"><summary>コードを見る（93 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/buggy-login.mjs">// 練習問題8: ログインのあるサイト。セッションの扱いにバグがたくさんあります
+// 確かめる: bash check-login.sh
+// 使い方: node buggy-login.mjs   → ブラウザで http://127.0.0.1:9225/
+//   ユーザー: alice / dev-only-password、bob / another-dev-password（この練習用のもの）
+import crypto from &#x27;node:crypto&#x27;;
+import http from &#x27;node:http&#x27;;
+import { html } from &#x27;../../ch21-html-templates/samples/mini-html.mjs&#x27;;
+
+const PORT = Number(process.env.PORT ?? 9225);
+const TTL_MS = Number(process.env.SESSION_TTL_MS ?? 30 * 60 * 1000);
+
+const users = { alice: &#x27;dev-only-password&#x27;, bob: &#x27;another-dev-password&#x27; };
+const sessions = {};
+let nextId = 1;
+
+function parseCookies(header = &#x27;&#x27;) {
+  return Object.fromEntries(header.split(&#x27;; &#x27;).filter(Boolean).map((p) =&gt; p.split(&#x27;=&#x27;)));
+}
+
+function readForm(req) {
+  return new Promise((resolve, reject) =&gt; {
+    let body = &#x27;&#x27;;
+    req.on(&#x27;data&#x27;, (c) =&gt; { body += c; if (body.length &gt; 10_000) req.destroy(); });
+    req.on(&#x27;end&#x27;, () =&gt; resolve(new URLSearchParams(body)));
+    req.on(&#x27;error&#x27;, reject);
+  });
+}
+
+function send(res, status, type, body, sid, extra = {}) {
+  res.writeHead(status, { &#x27;Content-Type&#x27;: type, &#x27;Content-Length&#x27;: Buffer.byteLength(body), &#x27;Set-Cookie&#x27;: `sid=${sid}; Path=/`, ...extra });
+  res.end(body);
+}
+
+const page = (s, title, body) =&gt; String(html`&lt;!doctype html&gt;&lt;html lang=&quot;ja&quot;&gt;&lt;head&gt;&lt;meta charset=&quot;utf-8&quot;&gt;&lt;title&gt;${title}&lt;/title&gt;&lt;/head&gt;&lt;body&gt;
+${s.flash ? html`&lt;p class=&quot;flash&quot;&gt;${s.flash}&lt;/p&gt;` : null}
+${body}
+&lt;/body&gt;&lt;/html&gt;`);
+
+const server = http.createServer(async (req, res) =&gt; {
+  try {
+    const url = new URL(`http://localhost${req.url}`);
+    let sid = parseCookies(req.headers.cookie).sid;
+    if (!sid) sid = String(nextId++);
+    sessions[sid] ??= { csrf: crypto.randomBytes(16).toString(&#x27;hex&#x27;) };
+    const s = sessions[sid];
+    console.log(req.method, url.pathname, `sid=${sid}`);
+
+    if (req.method === &#x27;GET&#x27; &amp;&amp; url.pathname === &#x27;/&#x27;) {
+      return send(res, 200, &#x27;text/html; charset=utf-8&#x27;, page(s, &#x27;トップ&#x27;, s.user
+        ? html`&lt;h1&gt;${s.user} さん、こんにちは&lt;/h1&gt;&lt;form method=&quot;post&quot; action=&quot;/logout&quot;&gt;&lt;input type=&quot;hidden&quot; name=&quot;csrf&quot; value=&quot;${s.csrf}&quot;&gt;&lt;button&gt;ログアウト&lt;/button&gt;&lt;/form&gt;`
+        : html`&lt;h1&gt;ログインしていません&lt;/h1&gt;&lt;p&gt;&lt;a href=&quot;/login&quot;&gt;ログインする&lt;/a&gt;&lt;/p&gt;`), sid);
+    }
+    if (req.method === &#x27;GET&#x27; &amp;&amp; url.pathname === &#x27;/login&#x27;) {
+      return send(res, 200, &#x27;text/html; charset=utf-8&#x27;, page(s, &#x27;ログイン&#x27;, html`&lt;h1&gt;ログイン&lt;/h1&gt;
+&lt;form method=&quot;post&quot; action=&quot;/login&quot;&gt;
+  &lt;input type=&quot;hidden&quot; name=&quot;csrf&quot; value=&quot;${s.csrf}&quot;&gt;
+  &lt;p&gt;&lt;label&gt;ユーザー名 &lt;input name=&quot;name&quot; required&gt;&lt;/label&gt;&lt;/p&gt;
+  &lt;p&gt;&lt;label&gt;パスワード &lt;input name=&quot;password&quot; type=&quot;password&quot; required&gt;&lt;/label&gt;&lt;/p&gt;
+  &lt;p&gt;&lt;button&gt;ログイン&lt;/button&gt;&lt;/p&gt;
+&lt;/form&gt;`), sid);
+    }
+    if (req.method === &#x27;POST&#x27; &amp;&amp; url.pathname === &#x27;/login&#x27;) {
+      const form = await readForm(req);
+      const name = form.get(&#x27;name&#x27;);
+      if (!(name in users)) {
+        s.flash = &#x27;そのユーザーはいません&#x27;;
+        return send(res, 303, &#x27;text/plain&#x27;, &#x27;&#x27;, sid, { Location: &#x27;/login&#x27; });
+      }
+      if (users[name] !== form.get(&#x27;password&#x27;)) {
+        s.flash = &#x27;パスワードが違います&#x27;;
+        return send(res, 303, &#x27;text/plain&#x27;, &#x27;&#x27;, sid, { Location: &#x27;/login&#x27; });
+      }
+      s.user = name;
+      s.flash = &#x27;ログインしました&#x27;;
+      return send(res, 303, &#x27;text/plain&#x27;, &#x27;&#x27;, sid, { Location: &#x27;/&#x27; });
+    }
+    if (req.method === &#x27;POST&#x27; &amp;&amp; url.pathname === &#x27;/logout&#x27;) {
+      await readForm(req);
+      res.writeHead(303, { Location: &#x27;/login&#x27;, &#x27;Set-Cookie&#x27;: &#x27;sid=; Path=/; Max-Age=0&#x27;, &#x27;Content-Length&#x27;: 0 });
+      return res.end();
+    }
+    if (req.method === &#x27;GET&#x27; &amp;&amp; url.pathname === &#x27;/me&#x27;) {
+      if (!s.user) return send(res, 401, &#x27;application/json&#x27;, JSON.stringify({ error: &#x27;ログインしていません&#x27; }), sid);
+      return send(res, 200, &#x27;application/json&#x27;, JSON.stringify({ name: s.user }), sid);
+    }
+    send(res, 404, &#x27;text/plain; charset=utf-8&#x27;, &#x27;ありません\n&#x27;, sid);
+  } catch (err) {
+    console.error(err);
+    if (!res.headersSent) res.writeHead(500).end();
+  }
+});
+
+server.listen(PORT, &#x27;127.0.0.1&#x27;, () =&gt; console.log(`http://127.0.0.1:${PORT}/ で待っています（セッションの期限 ${TTL_MS}ms）`));</pre></div></details></div>
+<div class="sample" id="f-exercises-check-login-sh"><h4>exercises/check-login.sh</h4><details class="code-fold"><summary>コードを見る（121 行）</summary><div class="inner"><pre class="code sh-file" data-cap="exercises/check-login.sh">#!/usr/bin/env bash
+# 練習問題8の確認スクリプト。サーバを 127.0.0.1:9225 で起動して確かめ、最後に止める
+# 使い方: bash check-login.sh [確かめるファイル]   （既定は buggy-login.mjs）
+#         bash check-login.sh ../solutions/login.mjs
+# セッションの期限を短くする（SESSION_TTL_MS=1500）ので、全部で 10 秒ほどかかる
+set -uo pipefail
+
+if [ -n &quot;${1:-}&quot; ]; then
+  SERVER=&quot;$(cd &quot;$(dirname &quot;$1&quot;)&quot; &amp;&amp; pwd)/$(basename &quot;$1&quot;)&quot;
+else
+  SERVER=&quot;$(cd &quot;$(dirname &quot;$0&quot;)&quot; &amp;&amp; pwd)/buggy-login.mjs&quot;
+fi
+PORT=9225
+URL=&quot;http://127.0.0.1:$PORT&quot;
+LOG=&quot;$(mktemp)&quot;
+PID=&quot;&quot;
+trap &#x27;kill &quot;$PID&quot; 2&gt; /dev/null; rm -f &quot;$LOG&quot;&#x27; EXIT
+
+failed=0
+check() { # check 名前 期待 実際
+  if [ &quot;$2&quot; = &quot;$3&quot; ]; then
+    echo &quot;[OK] $1&quot;
+  else
+    echo &quot;[NG] $1&quot;
+    echo &quot;     期待: $2&quot;
+    echo &quot;     実際: $3&quot;
+    failed=$((failed + 1))
+  fi
+}
+
+start() {
+  PORT=$PORT SESSION_TTL_MS=1500 node &quot;$SERVER&quot; &gt;&gt; &quot;$LOG&quot; 2&gt;&amp;1 &amp;
+  PID=$!
+  for _ in $(seq 1 50); do
+    curl -s -o /dev/null --max-time 1 &quot;$URL/me&quot; &amp;&amp; return
+    sleep 0.1
+  done
+  echo &quot;サーバが起動しませんでした:&quot;; cat &quot;$LOG&quot;; exit 1
+}
+alive() { kill -0 &quot;$PID&quot; 2&gt; /dev/null &amp;&amp; echo yes || echo no; }
+
+FORM=&#x27;Content-Type: application/x-www-form-urlencoded&#x27;
+# req メソッド パス [sid] [フォームの本文]   → レスポンスのヘッダと本文を、そのまま出す
+req() {
+  local args=(-s -i --max-time 3 -X &quot;$1&quot; &quot;$URL$2&quot;)
+  [ -n &quot;${3:-}&quot; ] &amp;&amp; args+=(-H &quot;Cookie: sid=$3&quot;)
+  [ -n &quot;${4:-}&quot; ] &amp;&amp; args+=(-H &quot;$FORM&quot; --data &quot;$4&quot;)
+  curl &quot;${args[@]}&quot; | tr -d &#x27;\r&#x27;
+}
+status() { head -1 | cut -d&#x27; &#x27; -f2; }
+header() { grep -i &quot;^$1:&quot; | head -1 | cut -d&#x27; &#x27; -f2-; }
+# Set-Cookie: sid=… の行（無ければ空）と、その値
+cookie_line() { grep -i &#x27;^set-cookie: sid=&#x27; | head -1 | cut -d&#x27; &#x27; -f2-; }
+sid_in() { sed -n &#x27;s/^sid=\([^;]*\).*/\1/p&#x27;; }
+has_attr() { tr &#x27;;&#x27; &#x27;\n&#x27; | sed &#x27;s/^ *//&#x27; | grep -qix &quot;$1&quot; &amp;&amp; echo yes || echo no; }
+csrf_in() { grep -o &#x27;name=&quot;csrf&quot; value=&quot;[^&quot;]*&quot;&#x27; | head -1 | sed &#x27;s/.*value=&quot;\([^&quot;]*\)&quot;/\1/&#x27;; }
+
+start
+
+echo &quot;--- Cookie&quot;
+R=&quot;$(req GET /login)&quot;
+C=&quot;$(echo &quot;$R&quot; | cookie_line)&quot;
+A=&quot;$(echo &quot;$C&quot; | sid_in)&quot;
+check &quot;1. セッション ID は 43 文字の base64url（32 バイトの乱数）&quot; yes &quot;$(echo &quot;$A&quot; | grep -qE &#x27;^[A-Za-z0-9_-]{43}$&#x27; &amp;&amp; echo yes || echo no)&quot;
+A2=&quot;$(req GET /login | cookie_line | sid_in)&quot;
+check &quot;2. 別の客には、別の ID&quot; yes &quot;$([ -n &quot;$A2&quot; ] &amp;&amp; [ &quot;$A&quot; != &quot;$A2&quot; ] &amp;&amp; echo yes || echo no)&quot;
+check &quot;3. Cookie に HttpOnly&quot; yes &quot;$(echo &quot;$C&quot; | has_attr HttpOnly)&quot;
+check &quot;4. Cookie に SameSite=Lax&quot; yes &quot;$(echo &quot;$C&quot; | has_attr SameSite=Lax)&quot;
+F=&quot;$(req GET /login my-own-made-up-id | cookie_line | sid_in)&quot;
+check &quot;5. 知らない ID が来たら、使わずに新しい ID にする&quot; yes &quot;$([ -n &quot;$F&quot; ] &amp;&amp; [ &quot;$F&quot; != my-own-made-up-id ] &amp;&amp; echo yes || echo no)&quot;
+TOKEN=&quot;$(echo &quot;$R&quot; | csrf_in)&quot;
+
+echo &quot;--- ログインの失敗&quot;
+check &quot;6. CSRF トークンの無いログインは 403&quot; 403 &quot;$(req POST /login &quot;$A&quot; &#x27;name=alice&amp;password=wrong&#x27; | status)&quot;
+R=&quot;$(req POST /login &quot;$A&quot; &quot;csrf=$TOKEN&amp;name=alice&amp;password=wrong&quot;)&quot;
+check &quot;7. パスワードが違えば 303 で /login へ&quot; &quot;303 /login&quot; &quot;$(echo &quot;$R&quot; | status) $(echo &quot;$R&quot; | header Location)&quot;
+check &quot;8. その知らせは「ユーザー名かパスワードが違います」&quot; yes &quot;$(req GET /login &quot;$A&quot; | grep -qF &#x27;ユーザー名かパスワードが違います&#x27; &amp;&amp; echo yes || echo no)&quot;
+check &quot;9. 知らせは1回だけ表示する&quot; no &quot;$(req GET /login &quot;$A&quot; | grep -qF &#x27;class=&quot;flash&quot;&#x27; &amp;&amp; echo yes || echo no)&quot;
+req POST /login &quot;$A&quot; &quot;csrf=$TOKEN&amp;name=nobody&amp;password=wrong&quot; &gt; /dev/null
+check &quot;10. 無いユーザーでも、同じ知らせ&quot; yes &quot;$(req GET /login &quot;$A&quot; | grep -qF &#x27;ユーザー名かパスワードが違います&#x27; &amp;&amp; echo yes || echo no)&quot;
+
+echo &quot;--- ログイン&quot;
+R=&quot;$(req POST /login &quot;$A&quot; &quot;csrf=$TOKEN&amp;name=alice&amp;password=dev-only-password&quot;)&quot;
+B=&quot;$(echo &quot;$R&quot; | cookie_line | sid_in)&quot;
+[ -z &quot;$B&quot; ] &amp;&amp; B=&quot;$A&quot;
+check &quot;11. 正しければ 303 で / へ&quot; &quot;303 /&quot; &quot;$(echo &quot;$R&quot; | status) $(echo &quot;$R&quot; | header Location)&quot;
+check &quot;12. ログインしたら ID が変わる&quot; yes &quot;$([ &quot;$A&quot; != &quot;$B&quot; ] &amp;&amp; echo yes || echo no)&quot;
+R=&quot;$(req GET /me &quot;$B&quot;)&quot;
+check &quot;13. 新しい ID で /me は 200 と名前&quot; &#x27;200 {&quot;name&quot;:&quot;alice&quot;}&#x27; &quot;$(echo &quot;$R&quot; | status) $(echo &quot;$R&quot; | tail -1)&quot;
+check &quot;14. /me に Cache-Control: no-store&quot; no-store &quot;$(echo &quot;$R&quot; | header Cache-Control)&quot;
+check &quot;15. ログイン前の ID では、ログインしていない（401）&quot; 401 &quot;$(req GET /me &quot;$A&quot; | status)&quot;
+check &quot;16. Cookie が無ければ 401&quot; 401 &quot;$(req GET /me | status)&quot;
+
+echo &quot;--- ログアウト&quot;
+TOKEN2=&quot;$(req GET / &quot;$B&quot; | csrf_in)&quot;
+check &quot;17. CSRF トークンの無いログアウトは 403&quot; 403 &quot;$(req POST /logout &quot;$B&quot; &#x27;x=1&#x27; | status)&quot;
+R=&quot;$(req POST /logout &quot;$B&quot; &quot;csrf=$TOKEN2&quot;)&quot;
+check &quot;18. ログアウトは 303 で /login へ&quot; &quot;303 /login&quot; &quot;$(echo &quot;$R&quot; | status) $(echo &quot;$R&quot; | header Location)&quot;
+check &quot;19. ログアウトした ID は、もう使えない（401）&quot; 401 &quot;$(req GET /me &quot;$B&quot; | status)&quot;
+
+echo &quot;--- 期限&quot;
+R=&quot;$(req GET /login)&quot;
+D=&quot;$(echo &quot;$R&quot; | cookie_line | sid_in)&quot;
+R=&quot;$(req POST /login &quot;$D&quot; &quot;csrf=$(echo &quot;$R&quot; | csrf_in)&amp;name=bob&amp;password=another-dev-password&quot;)&quot;
+E=&quot;$(echo &quot;$R&quot; | cookie_line | sid_in)&quot;
+[ -z &quot;$E&quot; ] &amp;&amp; E=&quot;$D&quot;
+check &quot;20. 期限の前は 200&quot; 200 &quot;$(req GET /me &quot;$E&quot; | status)&quot;
+sleep 2
+check &quot;21. 最後に使ってから期限（1.5 秒）を過ぎたら 401&quot; 401 &quot;$(req GET /me &quot;$E&quot; | status)&quot;
+check &quot;22. その後もサーバが動いている&quot; yes &quot;$(alive)&quot;
+
+echo
+echo &quot;----- サーバの出力&quot;
+cat &quot;$LOG&quot;
+echo
+if [ &quot;$failed&quot; -eq 0 ]; then
+  echo &quot;すべて成功しました&quot;
+else
+  echo &quot;$failed 件失敗しました&quot;
+  exit 1
+fi</pre></div></details></div>
+<div class="sample" id="f-exercises-cookie-value-mjs"><h4>exercises/cookie-value.mjs</h4><pre class="code js" data-cap="exercises/cookie-value.mjs">// 練習問題1: Cookie ヘッダから1つの値を取り出す関数と、Set-Cookie の値を作る関数を作ってください。
+// 要件は README にあります。
+// 確かめ方: node --test cookie-value.test.mjs
+
+export function getCookie(header, name) {
+  // ここを書く
+}
+
+export function cookieLine(name, value, maxAge) {
+  // ここを書く
+}</pre></div>
+<div class="sample" id="f-exercises-cookie-value-test-mjs"><h4>exercises/cookie-value.test.mjs</h4><pre class="code js" data-cap="exercises/cookie-value.test.mjs">// 練習問題1 用: cookie-value.mjs のテスト
+// 使い方: node --test cookie-value.test.mjs
+//   模範解答を試す: MODULE=../solutions/cookie-value.mjs node --test cookie-value.test.mjs
+import { test } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import path from &#x27;node:path&#x27;;
+import { pathToFileURL } from &#x27;node:url&#x27;;
+
+const m = await import(pathToFileURL(path.resolve(import.meta.dirname, process.env.MODULE ?? &#x27;./cookie-value.mjs&#x27;)).href);
+
+test(&#x27;getCookie: 名前で値を取り出す&#x27;, () =&gt; {
+  assert.equal(m.getCookie(&#x27;a=1; theme=dark; b=2&#x27;, &#x27;theme&#x27;), &#x27;dark&#x27;);
+  assert.equal(m.getCookie(&#x27;a=1&#x27;, &#x27;a&#x27;), &#x27;1&#x27;);
+});
+
+test(&#x27;getCookie: 無ければ null。ヘッダが無いときも null&#x27;, () =&gt; {
+  assert.equal(m.getCookie(&#x27;a=1; b=2&#x27;, &#x27;c&#x27;), null);
+  assert.equal(m.getCookie(undefined, &#x27;a&#x27;), null);
+  assert.equal(m.getCookie(&#x27;&#x27;, &#x27;a&#x27;), null);
+});
+
+test(&#x27;getCookie: %xx を文字に戻す。読めないものはそのまま&#x27;, () =&gt; {
+  assert.equal(m.getCookie(&#x27;msg=hello%20world&#x27;, &#x27;msg&#x27;), &#x27;hello world&#x27;);
+  assert.equal(m.getCookie(&#x27;name=%E3%81%AD%E3%81%93&#x27;, &#x27;name&#x27;), &#x27;ねこ&#x27;);
+  assert.equal(m.getCookie(&#x27;p=100%&#x27;, &#x27;p&#x27;), &#x27;100%&#x27;);
+});
+
+test(&#x27;getCookie: 同じ名前が2つあれば、最初のもの。名前の一部だけ同じものは違う&#x27;, () =&gt; {
+  assert.equal(m.getCookie(&#x27;sid=x; sid=y&#x27;, &#x27;sid&#x27;), &#x27;x&#x27;);
+  assert.equal(m.getCookie(&#x27;xsid=1; sid=2&#x27;, &#x27;sid&#x27;), &#x27;2&#x27;);
+});
+
+test(&#x27;cookieLine: 決まった属性を付ける&#x27;, () =&gt; {
+  assert.equal(m.cookieLine(&#x27;visits&#x27;, &#x27;3&#x27;, 60), &#x27;visits=3; Path=/; Max-Age=60; HttpOnly; SameSite=Lax&#x27;);
+});
+
+test(&#x27;cookieLine: 値を URL 用にエンコードする&#x27;, () =&gt; {
+  assert.equal(m.cookieLine(&#x27;name&#x27;, &#x27;ねこ と; いぬ&#x27;, 0), &#x27;name=%E3%81%AD%E3%81%93%20%E3%81%A8%3B%20%E3%81%84%E3%81%AC; Path=/; Max-Age=0; HttpOnly; SameSite=Lax&#x27;);
+});</pre></div>
+<div class="sample" id="f-exercises-cookie-mjs"><h4>exercises/cookie.mjs</h4><pre class="code js" data-cap="exercises/cookie.mjs">// 練習問題5: Cookie を読む・書く関数を、決まりどおりにする
+// テスト: node --test cookie.test.mjs
+
+/**
+ * Cookie ヘッダを読む。&#x27;a=1; b=hello%20world&#x27; → { a: &#x27;1&#x27;, b: &#x27;hello world&#x27; }
+ *   名前として正しくないものは無視する。同じ名前は最初のもの。&quot;…&quot; で囲まれた値は外す
+ *   %xx として読めない値は、そのまま
+ */
+export function parseCookies(header = &#x27;&#x27;) {
+  // ここを書く
+  const out = {};
+  for (const part of header.split(&#x27;; &#x27;)) {
+    const [name, value] = part.split(&#x27;=&#x27;);
+    out[name] = decodeURIComponent(value);
+  }
+  return out;
+}
+
+/**
+ * Set-Cookie ヘッダの値を作る
+ *   options: maxAge（秒）、expires（Date）、domain、path（既定 &#x27;/&#x27;）、httpOnly（既定 true）、secure（既定 false）、sameSite（既定 &#x27;Lax&#x27;）
+ *   決まりに合わないときは TypeError か RangeError（README の表）
+ */
+export function serializeCookie(name, value, { maxAge, expires, domain, path = &#x27;/&#x27;, httpOnly = true, secure = false, sameSite = &#x27;Lax&#x27; } = {}) {
+  // ここを書く
+  let s = `${name}=${value}; Path=${path}`;
+  if (maxAge) s += `; Max-Age=${maxAge}`;
+  if (expires) s += `; Expires=${expires}`;
+  if (domain) s += `; Domain=${domain}`;
+  if (httpOnly) s += &#x27;; HttpOnly&#x27;;
+  if (secure) s += &#x27;; Secure&#x27;;
+  if (sameSite) s += `; SameSite=${sameSite}`;
+  return s;
+}
+
+/** Cookie を消す Set-Cookie（Max-Age=0 と、1970年の Expires）。作ったときと同じ path・domain を渡す */
+export function clearCookie(name, { path = &#x27;/&#x27;, domain, secure = false, sameSite = &#x27;Lax&#x27; } = {}) {
+  // ここを書く
+  return serializeCookie(name, &#x27;&#x27;, { path, domain, secure, sameSite });
+}</pre></div>
+<div class="sample" id="f-exercises-cookie-test-mjs"><h4>exercises/cookie.test.mjs</h4><details class="code-fold"><summary>コードを見る（70 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/cookie.test.mjs">// 練習問題5のテスト
+// 使い方: node --test cookie.test.mjs
+//         MODULE=../solutions/cookie.mjs node --test cookie.test.mjs   （解答例で確かめる）
+import { test } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import path from &#x27;node:path&#x27;;
+import { pathToFileURL } from &#x27;node:url&#x27;;
+
+const { parseCookies, serializeCookie, clearCookie } = await import(pathToFileURL(path.resolve(import.meta.dirname, process.env.MODULE ?? &#x27;./cookie.mjs&#x27;)).href);
+
+test(&#x27;parseCookies: ふつうの Cookie ヘッダ。%xx を戻す&#x27;, () =&gt; {
+  assert.deepEqual(parseCookies(&#x27;a=1; b=hello%20world; c=%E6%97%A5%E6%9C%AC&#x27;), { a: &#x27;1&#x27;, b: &#x27;hello world&#x27;, c: &#x27;日本&#x27; });
+});
+
+test(&#x27;parseCookies: ; の後の空白が無くても、多くても読む。値の中の = はそのまま&#x27;, () =&gt; {
+  assert.deepEqual(parseCookies(&#x27;a=1;b=2;   c = 3 &#x27;), { a: &#x27;1&#x27;, b: &#x27;2&#x27;, c: &#x27;3&#x27; });
+  assert.deepEqual(parseCookies(&#x27;token=abc==; x=a=b&#x27;), { token: &#x27;abc==&#x27;, x: &#x27;a=b&#x27; });
+});
+
+test(&#x27;parseCookies: 同じ名前は最初のもの。= の無いもの・名前として正しくないものは無視&#x27;, () =&gt; {
+  assert.deepEqual(parseCookies(&#x27;sid=first; sid=second&#x27;), { sid: &#x27;first&#x27; });
+  assert.deepEqual(parseCookies(&#x27;flag; =novalue; a b=1; ok=1&#x27;), { ok: &#x27;1&#x27; });
+});
+
+test(&#x27;parseCookies: &quot;…&quot; は外す。%xx として読めない値は、例外にせずそのまま&#x27;, () =&gt; {
+  assert.deepEqual(parseCookies(&#x27;q=&quot;quoted&quot;; p=100%; r=%E3%81&#x27;), { q: &#x27;quoted&#x27;, p: &#x27;100%&#x27;, r: &#x27;%E3%81&#x27; });
+});
+
+test(&#x27;parseCookies: ヘッダが無いとき・空のとき&#x27;, () =&gt; {
+  assert.deepEqual(parseCookies(undefined), {});
+  assert.deepEqual(parseCookies(&#x27;&#x27;), {});
+});
+
+test(&#x27;serializeCookie: 既定は Path=/、HttpOnly、SameSite=Lax。値はエンコードする&#x27;, () =&gt; {
+  assert.equal(serializeCookie(&#x27;msg&#x27;, &#x27;a; b=日本&#x27;), &#x27;msg=a%3B%20b%3D%E6%97%A5%E6%9C%AC; Path=/; HttpOnly; SameSite=Lax&#x27;);
+});
+
+test(&#x27;serializeCookie: Max-Age・Expires・Domain・Secure。Max-Age=0 も書く&#x27;, () =&gt; {
+  assert.equal(
+    serializeCookie(&#x27;sid&#x27;, &#x27;x&#x27;, { maxAge: 3600, expires: new Date(Date.UTC(2030, 0, 2, 3, 4, 5)), domain: &#x27;example.com&#x27;, secure: true, sameSite: &#x27;strict&#x27; }),
+    &#x27;sid=x; Max-Age=3600; Expires=Wed, 02 Jan 2030 03:04:05 GMT; Domain=example.com; Path=/; HttpOnly; Secure; SameSite=Strict&#x27;,
+  );
+  assert.equal(serializeCookie(&#x27;sid&#x27;, &#x27;&#x27;, { maxAge: 0, httpOnly: false, sameSite: null }), &#x27;sid=; Max-Age=0; Path=/&#x27;);
+});
+
+test(&#x27;serializeCookie: 名前・Max-Age・SameSite・Path がおかしいときは例外&#x27;, () =&gt; {
+  for (const bad of [&#x27;a b&#x27;, &#x27;a;b&#x27;, &#x27;a=b&#x27;, &#x27;&#x27;, &#x27;セッション&#x27;]) assert.throws(() =&gt; serializeCookie(bad, &#x27;x&#x27;), TypeError, JSON.stringify(bad));
+  assert.throws(() =&gt; serializeCookie(&#x27;a&#x27;, &#x27;x&#x27;, { maxAge: 1.5 }), RangeError);
+  assert.throws(() =&gt; serializeCookie(&#x27;a&#x27;, &#x27;x&#x27;, { maxAge: -1 }), RangeError);
+  assert.throws(() =&gt; serializeCookie(&#x27;a&#x27;, &#x27;x&#x27;, { sameSite: &#x27;Loose&#x27; }), TypeError);
+  assert.throws(() =&gt; serializeCookie(&#x27;a&#x27;, &#x27;x&#x27;, { path: &#x27;admin&#x27; }), TypeError);
+  assert.throws(() =&gt; serializeCookie(&#x27;a&#x27;, &#x27;x&#x27;, { path: &#x27;/a; Domain=other&#x27; }), TypeError);
+});
+
+test(&#x27;serializeCookie: SameSite=None には Secure が要る&#x27;, () =&gt; {
+  assert.throws(() =&gt; serializeCookie(&#x27;a&#x27;, &#x27;x&#x27;, { sameSite: &#x27;None&#x27; }), TypeError);
+  assert.equal(serializeCookie(&#x27;a&#x27;, &#x27;x&#x27;, { sameSite: &#x27;None&#x27;, secure: true }), &#x27;a=x; Path=/; HttpOnly; Secure; SameSite=None&#x27;);
+});
+
+test(&#x27;serializeCookie: __Secure- と __Host- の決まり&#x27;, () =&gt; {
+  assert.throws(() =&gt; serializeCookie(&#x27;__Secure-sid&#x27;, &#x27;x&#x27;), TypeError);
+  assert.doesNotThrow(() =&gt; serializeCookie(&#x27;__Secure-sid&#x27;, &#x27;x&#x27;, { secure: true }));
+  assert.throws(() =&gt; serializeCookie(&#x27;__Host-sid&#x27;, &#x27;x&#x27;, { secure: true, path: &#x27;/app&#x27; }), TypeError);
+  assert.throws(() =&gt; serializeCookie(&#x27;__Host-sid&#x27;, &#x27;x&#x27;, { secure: true, domain: &#x27;example.com&#x27; }), TypeError);
+  assert.equal(serializeCookie(&#x27;__Host-sid&#x27;, &#x27;x&#x27;, { secure: true }), &#x27;__Host-sid=x; Path=/; HttpOnly; Secure; SameSite=Lax&#x27;);
+});
+
+test(&#x27;clearCookie: Max-Age=0 と 1970年の Expires。path を合わせる&#x27;, () =&gt; {
+  assert.equal(clearCookie(&#x27;sid&#x27;, { path: &#x27;/app&#x27; }), &#x27;sid=; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT; Path=/app; HttpOnly; SameSite=Lax&#x27;);
+});</pre></div></details></div>
+<div class="sample" id="f-exercises-csrf-mjs"><h4>exercises/csrf.mjs</h4><pre class="code js" data-cap="exercises/csrf.mjs">// 練習問題3: CSRF トークンを作る・セッションに持つ・確かめる関数を作ってください。
+// 要件は README にあります。
+// 確かめ方: node --test csrf.test.mjs
+import crypto from &#x27;node:crypto&#x27;;
+
+export function newToken() {
+  // ここを書く
+}
+
+export function ensureCsrf(session) {
+  // ここを書く
+}
+
+export function checkCsrf(session, sent) {
+  // ここを書く
+}</pre></div>
+<div class="sample" id="f-exercises-csrf-test-mjs"><h4>exercises/csrf.test.mjs</h4><details class="code-fold"><summary>コードを見る（50 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/csrf.test.mjs">// 練習問題3 用: csrf.mjs のテスト
+// 使い方: node --test csrf.test.mjs
+//   模範解答を試す: MODULE=../solutions/csrf.mjs node --test csrf.test.mjs
+import { test } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import path from &#x27;node:path&#x27;;
+import { pathToFileURL } from &#x27;node:url&#x27;;
+
+const m = await import(pathToFileURL(path.resolve(import.meta.dirname, process.env.MODULE ?? &#x27;./csrf.mjs&#x27;)).href);
+
+test(&#x27;newToken: 43 文字の base64url&#x27;, () =&gt; {
+  const t = m.newToken();
+  assert.equal(typeof t, &#x27;string&#x27;);
+  assert.equal(t.length, 43);
+  assert.match(t, /^[A-Za-z0-9_-]+$/);
+});
+
+test(&#x27;newToken: 呼ぶたびに違う&#x27;, () =&gt; {
+  assert.notEqual(m.newToken(), m.newToken());
+});
+
+test(&#x27;ensureCsrf: 無ければ作ってセッションに入れ、それを返す&#x27;, () =&gt; {
+  const session = {};
+  const t = m.ensureCsrf(session);
+  assert.equal(t.length, 43);
+  assert.equal(session.csrf, t);
+});
+
+test(&#x27;ensureCsrf: もうあれば、作り直さない&#x27;, () =&gt; {
+  const session = {};
+  const t = m.ensureCsrf(session);
+  assert.equal(m.ensureCsrf(session), t);
+});
+
+test(&#x27;checkCsrf: 同じなら true、違えば false&#x27;, () =&gt; {
+  const session = {};
+  const t = m.ensureCsrf(session);
+  assert.equal(m.checkCsrf(session, t), true);
+  assert.equal(m.checkCsrf(session, t.slice(0, -1) + (t.endsWith(&#x27;A&#x27;) ? &#x27;B&#x27; : &#x27;A&#x27;)), false);
+  assert.equal(m.checkCsrf(session, &#x27;short&#x27;), false);
+});
+
+test(&#x27;checkCsrf: 送られてこない、セッションに無いときは false&#x27;, () =&gt; {
+  const session = {};
+  m.ensureCsrf(session);
+  assert.equal(m.checkCsrf(session, undefined), false);
+  assert.equal(m.checkCsrf(session, null), false);
+  assert.equal(m.checkCsrf({}, &#x27;abc&#x27;), false);
+  assert.equal(m.checkCsrf({}, undefined), false);
+});</pre></div></details></div>
+<div class="sample" id="f-exercises-flash-mjs"><h4>exercises/flash.mjs</h4><pre class="code js" data-cap="exercises/flash.mjs">// 練習問題2: セッションに「次の1回だけの知らせ」（flash）を入れる・取り出す関数を作ってください。
+// 要件は README にあります。
+// 確かめ方: node --test flash.test.mjs
+
+export function addFlash(session, message) {
+  // ここを書く
+}
+
+export function takeFlash(session) {
+  // ここを書く
+}</pre></div>
+<div class="sample" id="f-exercises-flash-test-mjs"><h4>exercises/flash.test.mjs</h4><details class="code-fold"><summary>コードを見る（48 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/flash.test.mjs">// 練習問題2 用: flash.mjs のテスト
+// 使い方: node --test flash.test.mjs
+//   模範解答を試す: MODULE=../solutions/flash.mjs node --test flash.test.mjs
+import { test } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import path from &#x27;node:path&#x27;;
+import { pathToFileURL } from &#x27;node:url&#x27;;
+
+const m = await import(pathToFileURL(path.resolve(import.meta.dirname, process.env.MODULE ?? &#x27;./flash.mjs&#x27;)).href);
+
+test(&#x27;addFlash: session.flash の配列に足す&#x27;, () =&gt; {
+  const session = {};
+  m.addFlash(session, &#x27;保存しました&#x27;);
+  assert.deepEqual(session.flash, [&#x27;保存しました&#x27;]);
+});
+
+test(&#x27;addFlash: 2つ目は後ろに足す&#x27;, () =&gt; {
+  const session = {};
+  m.addFlash(session, &#x27;ログインしました&#x27;);
+  m.addFlash(session, &#x27;保存しました&#x27;);
+  assert.deepEqual(session.flash, [&#x27;ログインしました&#x27;, &#x27;保存しました&#x27;]);
+});
+
+test(&#x27;addFlash: 他のキーは変えない&#x27;, () =&gt; {
+  const session = { userId: 1 };
+  m.addFlash(session, &#x27;a&#x27;);
+  assert.equal(session.userId, 1);
+});
+
+test(&#x27;takeFlash: 全部を返し、セッションから消す&#x27;, () =&gt; {
+  const session = { userId: 1 };
+  m.addFlash(session, &#x27;a&#x27;);
+  m.addFlash(session, &#x27;b&#x27;);
+  assert.deepEqual(m.takeFlash(session), [&#x27;a&#x27;, &#x27;b&#x27;]);
+  assert.equal(Object.hasOwn(session, &#x27;flash&#x27;), false);
+  assert.equal(session.userId, 1);
+});
+
+test(&#x27;takeFlash: 2回目は空の配列（1回だけ）&#x27;, () =&gt; {
+  const session = {};
+  m.addFlash(session, &#x27;a&#x27;);
+  m.takeFlash(session);
+  assert.deepEqual(m.takeFlash(session), []);
+});
+
+test(&#x27;takeFlash: 何も入れていなければ空の配列&#x27;, () =&gt; {
+  assert.deepEqual(m.takeFlash({}), []);
+});</pre></div></details></div>
+<div class="sample" id="f-exercises-predict-cookie-mjs"><h4>exercises/predict-cookie.mjs</h4><pre class="code js" data-cap="exercises/predict-cookie.mjs">// 練習問題4: Cookie と乱数・base64url の結果を予想する
+// 実行する前に 14 個の結果を予想して書き出してから: node predict-cookie.mjs
+import crypto from &#x27;node:crypto&#x27;;
+import { parseCookies, serializeCookie } from &#x27;../samples/cookie-basic.mjs&#x27;;
+
+const items = [
+  () =&gt; parseCookies(&#x27;a=1; b=2&#x27;),
+  () =&gt; parseCookies(&#x27;a=1;b=2&#x27;),
+  () =&gt; parseCookies(&#x27;sid=x; sid=y&#x27;),
+  () =&gt; parseCookies(&#x27;msg=hello%20world&#x27;),
+  () =&gt; parseCookies(&#x27;p=100%&#x27;),
+  () =&gt; parseCookies(&#x27;flag; ok=1&#x27;),
+  () =&gt; parseCookies(&#x27;t=abc==&#x27;),
+  () =&gt; serializeCookie(&#x27;name&#x27;, &#x27;日本 語&#x27;),
+  () =&gt; serializeCookie(&#x27;sid&#x27;, &#x27;&#x27;, { maxAge: 0 }),
+  () =&gt; crypto.randomBytes(32).toString(&#x27;hex&#x27;).length,
+  () =&gt; crypto.randomBytes(32).toString(&#x27;base64&#x27;).length,
+  () =&gt; crypto.randomBytes(32).toString(&#x27;base64url&#x27;).length,
+  () =&gt; Buffer.from(&#x27;eyJ1c2VyIjoxfQ&#x27;, &#x27;base64url&#x27;).toString(),
+  () =&gt; typeof Math.random().toString(36).slice(2),
+];
+
+items.forEach((f, i) =&gt; {
+  let out;
+  try {
+    out = JSON.stringify(f());
+  } catch (err) {
+    out = `${err.name}: ${err.message}`;
+  }
+  console.log(`${String(i + 1).padStart(2)}: ${out}`);
+});</pre></div>
+<div class="sample" id="f-exercises-session-mjs"><h4>exercises/session.mjs</h4><details class="code-fold"><summary>コードを見る（70 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/session.mjs">// 練習問題7: セッションの保存場所と、ハンドラを包む withSession
+// テスト: node --test session.test.mjs
+// 問題5の serializeCookie・clearCookie・parseCookies を使う（自分の解答か、../solutions/cookie.mjs）
+import { parseCookies, serializeCookie } from &#x27;../samples/cookie-basic.mjs&#x27;;
+
+let counter = 0;
+/** 推測できない ID。32 バイトの乱数を base64url にしたもの（43 文字） */
+export const newSessionId = () =&gt; String(++counter); // ここを書く
+
+/** セッションをメモリに置く。最後に保存してから ttlMs たったら切れる */
+export class SessionStore {
+  constructor({ ttlMs = 30 * 60 * 1000, now = Date.now } = {}) {
+    this.ttlMs = ttlMs;
+    this.now = now;
+    this.map = new Map();
+  }
+
+  get size() {
+    return this.map.size;
+  }
+
+  /** 新しいセッションを作り、ID を返す */
+  create(data = {}) {
+    const id = newSessionId();
+    this.map.set(id, data);
+    return id;
+  }
+
+  /** 中身を返す。無い・切れているときは null（切れていたら消す） */
+  get(id) {
+    return this.map.get(id) ?? null; // ここを書く
+  }
+
+  /** 中身を保存し、期限を延ばす */
+  set(id, data) {
+    this.map.set(id, data);
+  }
+
+  destroy(id) {
+    this.map.delete(id);
+  }
+
+  /** 古い ID を消して、新しい ID で作り直す */
+  regenerate(oldId, data = {}) {
+    return oldId; // ここを書く
+  }
+
+  /** 切れたものを全部消し、消した数を返す */
+  prune() {
+    return 0; // ここを書く
+  }
+}
+
+/**
+ * handler を包んで、req.session（中身のオブジェクト）・req.regenerateSession()・req.destroySession() を使えるようにする
+ * 決まりは README の問題7
+ */
+export function withSession(handler, store, { cookieName = &#x27;sid&#x27;, secure = false } = {}) {
+  return (req, res) =&gt; {
+    // ここを書く（いまは、送られてきた ID をそのまま使い、毎回 Cookie を送っている）
+    const id = parseCookies(req.headers.cookie)[cookieName] ?? store.create();
+    req.session = store.get(id) ?? {};
+    req.regenerateSession = () =&gt; {};
+    req.destroySession = () =&gt; {};
+    res.setHeader(&#x27;Set-Cookie&#x27;, serializeCookie(cookieName, id, { httpOnly: false, sameSite: null }));
+    const result = handler(req, res);
+    store.set(id, req.session);
+    return result;
+  };
+}</pre></div></details></div>
+<div class="sample" id="f-exercises-session-test-mjs"><h4>exercises/session.test.mjs</h4><details class="code-fold"><summary>コードを見る（178 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/session.test.mjs">// 練習問題7のテスト
+// 使い方: node --test session.test.mjs
+//         MODULE=../solutions/session.mjs node --test session.test.mjs   （解答例で確かめる）
+// 後半のテストは、127.0.0.1 の空いているポートでサーバを起動して確かめる
+import { test } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import http from &#x27;node:http&#x27;;
+import path from &#x27;node:path&#x27;;
+import { pathToFileURL } from &#x27;node:url&#x27;;
+
+const { SessionStore, withSession, newSessionId } = await import(pathToFileURL(path.resolve(import.meta.dirname, process.env.MODULE ?? &#x27;./session.mjs&#x27;)).href);
+
+const fakeClock = (start = 1_000_000) =&gt; {
+  const c = { t: start, now: () =&gt; c.t };
+  return c;
+};
+
+test(&#x27;newSessionId: 43 文字の base64url。毎回違う&#x27;, () =&gt; {
+  const ids = new Set(Array.from({ length: 1000 }, newSessionId));
+  assert.equal(ids.size, 1000);
+  for (const id of ids) assert.match(id, /^[A-Za-z0-9_-]{43}$/);
+});
+
+test(&#x27;SessionStore: create・get・set・destroy&#x27;, () =&gt; {
+  const store = new SessionStore();
+  const id = store.create({ user: &#x27;alice&#x27; });
+  assert.deepEqual(store.get(id), { user: &#x27;alice&#x27; });
+  store.set(id, { user: &#x27;alice&#x27;, theme: &#x27;dark&#x27; });
+  assert.deepEqual(store.get(id), { user: &#x27;alice&#x27;, theme: &#x27;dark&#x27; });
+  store.destroy(id);
+  assert.equal(store.get(id), null);
+  assert.equal(store.get(&#x27;no-such-id&#x27;), null);
+});
+
+test(&#x27;SessionStore: 最後に保存してから ttlMs で切れる。切れたら消える&#x27;, () =&gt; {
+  const clock = fakeClock();
+  const store = new SessionStore({ ttlMs: 1000, now: clock.now });
+  const id = store.create({ n: 1 });
+  clock.t += 900;
+  store.set(id, { n: 2 }); // ここから 1000ms 延びる
+  clock.t += 900;
+  assert.deepEqual(store.get(id), { n: 2 });
+  clock.t += 200;
+  assert.equal(store.get(id), null);
+  assert.equal(store.size, 0, &#x27;切れたものは get のときに消す&#x27;);
+});
+
+test(&#x27;SessionStore: regenerate は古い ID を消し、新しい ID を返す&#x27;, () =&gt; {
+  const store = new SessionStore();
+  const old = store.create({ csrf: &#x27;x&#x27; });
+  const fresh = store.regenerate(old, { user: &#x27;alice&#x27; });
+  assert.notEqual(fresh, old);
+  assert.equal(store.get(old), null);
+  assert.deepEqual(store.get(fresh), { user: &#x27;alice&#x27; });
+});
+
+test(&#x27;SessionStore: prune は切れたものを全部消し、数を返す&#x27;, () =&gt; {
+  const clock = fakeClock();
+  const store = new SessionStore({ ttlMs: 1000, now: clock.now });
+  store.create();
+  store.create();
+  clock.t += 500;
+  const alive = store.create();
+  clock.t += 600;
+  assert.equal(store.prune(), 2);
+  assert.equal(store.size, 1);
+  assert.notEqual(store.get(alive), null);
+});
+
+// ---- withSession: 本物のサーバで確かめる
+async function serve(handler) {
+  const server = http.createServer(handler);
+  await new Promise((r) =&gt; server.listen(0, &#x27;127.0.0.1&#x27;, r));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  return {
+    base,
+    close: () =&gt; new Promise((r) =&gt; { server.closeAllConnections(); server.close(r); }),
+    get: (p, cookie) =&gt; fetch(base + p, { headers: cookie ? { cookie } : {}, signal: AbortSignal.timeout(2000) }),
+  };
+}
+const sidOf = (res) =&gt; /^sid=([^;]*)/.exec(res.headers.getSetCookie().find((c) =&gt; c.startsWith(&#x27;sid=&#x27;)) ?? &#x27;&#x27;)?.[1];
+
+function app(store) {
+  return withSession((req, res) =&gt; {
+    const url = new URL(`http://x${req.url}`);
+    if (url.pathname === &#x27;/count&#x27;) req.session.count = (req.session.count ?? 0) + 1;
+    if (url.pathname === &#x27;/login&#x27;) {
+      req.regenerateSession();
+      req.session.user = &#x27;alice&#x27;;
+    }
+    if (url.pathname === &#x27;/logout&#x27;) req.destroySession();
+    res.setHeader(&#x27;Content-Type&#x27;, &#x27;application/json&#x27;);
+    res.end(JSON.stringify(req.session));
+  }, store);
+}
+
+test(&#x27;withSession: 中身を入れたら Cookie を送る。次からは同じセッション&#x27;, async () =&gt; {
+  const store = new SessionStore();
+  const s = await serve(app(store));
+  try {
+    const r1 = await s.get(&#x27;/count&#x27;);
+    const sid = sidOf(r1);
+    assert.match(sid ?? &#x27;&#x27;, /^[A-Za-z0-9_-]{43}$/);
+    const r2 = await s.get(&#x27;/count&#x27;, `sid=${sid}`);
+    assert.deepEqual(await r2.json(), { count: 2 });
+  } finally {
+    await s.close();
+  }
+});
+
+test(&#x27;withSession: Cookie の属性は HttpOnly・SameSite=Lax・Path=/・Max-Age。Cache-Control: no-store&#x27;, async () =&gt; {
+  const store = new SessionStore({ ttlMs: 60_000 });
+  const s = await serve(app(store));
+  try {
+    const r = await s.get(&#x27;/count&#x27;);
+    const c = r.headers.getSetCookie().find((x) =&gt; x.startsWith(&#x27;sid=&#x27;));
+    for (const part of [&#x27;HttpOnly&#x27;, &#x27;SameSite=Lax&#x27;, &#x27;Path=/&#x27;, &#x27;Max-Age=60&#x27;]) assert.ok(c.split(&#x27;; &#x27;).includes(part), `${part} が無い: ${c}`);
+    assert.equal(r.headers.get(&#x27;cache-control&#x27;), &#x27;no-store&#x27;);
+  } finally {
+    await s.close();
+  }
+});
+
+test(&#x27;withSession: 中身の無いセッションは作らない（Cookie も送らない）&#x27;, async () =&gt; {
+  const store = new SessionStore();
+  const s = await serve(app(store));
+  try {
+    const r = await s.get(&#x27;/nothing&#x27;);
+    assert.deepEqual(r.headers.getSetCookie(), []);
+    assert.equal(store.size, 0);
+  } finally {
+    await s.close();
+  }
+});
+
+test(&#x27;withSession: 知らない ID が送られてきたら、それを使わず新しい ID にする&#x27;, async () =&gt; {
+  const store = new SessionStore();
+  const s = await serve(app(store));
+  try {
+    const r = await s.get(&#x27;/count&#x27;, &#x27;sid=my-own-made-up-id&#x27;);
+    assert.deepEqual(await r.json(), { count: 1 });
+    const sid = sidOf(r);
+    assert.ok(sid &amp;&amp; sid !== &#x27;my-own-made-up-id&#x27;, `送った ID がそのまま使われた: ${sid}`);
+    assert.equal(store.get(&#x27;my-own-made-up-id&#x27;), null);
+  } finally {
+    await s.close();
+  }
+});
+
+test(&#x27;withSession: regenerateSession で ID が変わり、古い ID は使えない&#x27;, async () =&gt; {
+  const store = new SessionStore();
+  const s = await serve(app(store));
+  try {
+    const before = sidOf(await s.get(&#x27;/count&#x27;));
+    const r = await s.get(&#x27;/login&#x27;, `sid=${before}`);
+    const after = sidOf(r);
+    assert.ok(after &amp;&amp; after !== before, &#x27;ログインで ID が変わっていない&#x27;);
+    assert.deepEqual(await r.json(), { user: &#x27;alice&#x27; });
+    assert.deepEqual(await (await s.get(&#x27;/count&#x27;, `sid=${before}`)).json(), { count: 1 }, &#x27;古い ID で、前のセッションが続いている&#x27;);
+  } finally {
+    await s.close();
+  }
+});
+
+test(&#x27;withSession: destroySession でサーバからも消え、Cookie も消す&#x27;, async () =&gt; {
+  const store = new SessionStore();
+  const s = await serve(app(store));
+  try {
+    const sid = sidOf(await s.get(&#x27;/login&#x27;));
+    const r = await s.get(&#x27;/logout&#x27;, `sid=${sid}`);
+    const c = r.headers.getSetCookie().find((x) =&gt; x.startsWith(&#x27;sid=&#x27;));
+    assert.ok(c &amp;&amp; c.startsWith(&#x27;sid=;&#x27;) &amp;&amp; c.includes(&#x27;Max-Age=0&#x27;), `Cookie を消していない: ${c}`);
+    assert.equal(store.get(sid), null);
+    assert.deepEqual(await (await s.get(&#x27;/count&#x27;, `sid=${sid}`)).json(), { count: 1 }, &#x27;ログアウトした ID がまだ使える&#x27;);
+  } finally {
+    await s.close();
+  }
+});</pre></div></details></div>
+<div class="sample" id="f-exercises-signed-mjs"><h4>exercises/signed.mjs</h4><pre class="code js" data-cap="exercises/signed.mjs">// 練習問題6: 署名付きの値を作る・確かめる
+// テスト: node --test signed.test.mjs
+import crypto from &#x27;node:crypto&#x27;;
+
+/**
+ * 値に署名を付ける。&#x27;値.署名&#x27; の形
+ *   secrets は鍵の文字列、または鍵の配列（最初の鍵で署名する）。鍵は 32 文字以上。短ければ TypeError
+ */
+export function sign(value, secrets) {
+  // ここを書く（いまは、値と鍵をつないだものの SHA-256 で、鍵の配列も長さも見ていない）
+  const sig = crypto.createHash(&#x27;sha256&#x27;).update(value + secrets).digest(&#x27;base64url&#x27;);
+  return `${value}.${sig}`;
+}
+
+/**
+ * 署名を確かめて、正しければ値を、正しくなければ null を返す
+ *   secrets が配列なら、どの鍵で署名したものでもよい。値の中に . があってもよい
+ */
+export function unsign(signed, secrets) {
+  // ここを書く（いまは、最初の . で分けて、=== で比べている）
+  const [value, sig] = signed.split(&#x27;.&#x27;);
+  return sign(value, secrets) === `${value}.${sig}` ? value : null;
+}
+
+/**
+ * JSON にできる値に、作った時刻を付けて署名する
+ *   options.now: いまの時刻（ミリ秒）を返す関数。既定は Date.now
+ */
+export function signJson(data, secrets, { now = Date.now } = {}) {
+  // ここを書く
+  return sign(JSON.stringify(data), secrets);
+}
+
+/**
+ * signJson で作ったものを確かめて、data を返す。正しくない・maxAgeMs より古いときは null
+ */
+export function unsignJson(token, secrets, { maxAgeMs, now = Date.now } = {}) {
+  // ここを書く
+  const v = unsign(token, secrets);
+  return v === null ? null : JSON.parse(v);
+}</pre></div>
+<div class="sample" id="f-exercises-signed-test-mjs"><h4>exercises/signed.test.mjs</h4><details class="code-fold"><summary>コードを見る（70 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/signed.test.mjs">// 練習問題6のテスト
+// 使い方: node --test signed.test.mjs
+//         MODULE=../solutions/signed.mjs node --test signed.test.mjs   （解答例で確かめる）
+import { test } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import crypto from &#x27;node:crypto&#x27;;
+import path from &#x27;node:path&#x27;;
+import { pathToFileURL } from &#x27;node:url&#x27;;
+
+const { sign, unsign, signJson, unsignJson } = await import(pathToFileURL(path.resolve(import.meta.dirname, process.env.MODULE ?? &#x27;./signed.mjs&#x27;)).href);
+
+// テスト用の鍵（本物のアプリでは、環境変数などから読む）
+const KEY1 = &#x27;test-only-key-1-aaaaaaaaaaaaaaaaaaaaaaaa&#x27;;
+const KEY2 = &#x27;test-only-key-2-bbbbbbbbbbbbbbbbbbbbbbbb&#x27;;
+
+test(&#x27;sign: 「値.署名」の形。署名は HMAC-SHA256 の base64url&#x27;, () =&gt; {
+  const expected = crypto.createHmac(&#x27;sha256&#x27;, KEY1).update(&#x27;user=1&#x27;).digest(&#x27;base64url&#x27;);
+  assert.equal(sign(&#x27;user=1&#x27;, KEY1), `user=1.${expected}`);
+});
+
+test(&#x27;unsign: 同じ鍵なら値が戻る。違う鍵・中身が違う・署名が無いときは null&#x27;, () =&gt; {
+  const s = sign(&#x27;user=1&#x27;, KEY1);
+  assert.equal(unsign(s, KEY1), &#x27;user=1&#x27;);
+  assert.equal(unsign(s, KEY2), null);
+  assert.equal(unsign(s.replace(&#x27;user=1&#x27;, &#x27;user=2&#x27;), KEY1), null);
+  assert.equal(unsign(&#x27;user=1&#x27;, KEY1), null);
+  assert.equal(unsign(&#x27;user=1.&#x27;, KEY1), null);
+  assert.equal(unsign(`${s}x`, KEY1), null, &#x27;署名の長さが違うとき（例外にしない）&#x27;);
+});
+
+test(&#x27;値の中に . があってもよい&#x27;, () =&gt; {
+  const s = sign(&#x27;a.b.c&#x27;, KEY1);
+  assert.equal(unsign(s, KEY1), &#x27;a.b.c&#x27;);
+});
+
+test(&#x27;鍵は 32 文字以上。短いと TypeError&#x27;, () =&gt; {
+  assert.throws(() =&gt; sign(&#x27;x&#x27;, &#x27;short&#x27;), TypeError);
+  assert.throws(() =&gt; unsign(&#x27;x.y&#x27;, &#x27;short&#x27;), TypeError);
+});
+
+test(&#x27;鍵の取り替え: 配列の最初の鍵で署名し、どの鍵で署名したものも確かめられる&#x27;, () =&gt; {
+  const old = sign(&#x27;user=1&#x27;, KEY1);
+  assert.equal(unsign(old, [KEY2, KEY1]), &#x27;user=1&#x27;, &#x27;前の鍵で署名したもの&#x27;);
+  const now = sign(&#x27;user=1&#x27;, [KEY2, KEY1]);
+  assert.equal(now, sign(&#x27;user=1&#x27;, KEY2), &#x27;新しい鍵（最初）で署名する&#x27;);
+  assert.equal(unsign(now, [KEY2, KEY1]), &#x27;user=1&#x27;);
+  assert.equal(unsign(old, [KEY2]), null, &#x27;前の鍵を外したら、もう通らない&#x27;);
+});
+
+test(&#x27;signJson・unsignJson: オブジェクトを署名して戻す。日本語も&#x27;, () =&gt; {
+  const t = signJson({ id: 1, name: &#x27;いぬ&#x27;, roles: [&#x27;admin&#x27;] }, KEY1);
+  assert.deepEqual(unsignJson(t, KEY1), { id: 1, name: &#x27;いぬ&#x27;, roles: [&#x27;admin&#x27;] });
+  assert.match(t, /^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/, &#x27;中身も base64url にして、Cookie に入れやすくする&#x27;);
+});
+
+test(&#x27;signJson・unsignJson: maxAgeMs より古いものは null&#x27;, () =&gt; {
+  let clock = 1_000_000;
+  const now = () =&gt; clock;
+  const t = signJson({ id: 1 }, KEY1, { now });
+  clock += 59_000;
+  assert.deepEqual(unsignJson(t, KEY1, { maxAgeMs: 60_000, now }), { id: 1 });
+  clock += 2_000;
+  assert.equal(unsignJson(t, KEY1, { maxAgeMs: 60_000, now }), null);
+  assert.deepEqual(unsignJson(t, KEY1, { now }), { id: 1 }, &#x27;maxAgeMs が無ければ、古さは見ない&#x27;);
+});
+
+test(&#x27;unsignJson: 署名が正しくないもの・ただの文字列は null（例外にしない）&#x27;, () =&gt; {
+  assert.equal(unsignJson(&#x27;not-a-token&#x27;, KEY1), null);
+  assert.equal(unsignJson(sign(&#x27;not-json&#x27;, KEY1), KEY1), null, &#x27;署名は正しいが、中身が JSON でない&#x27;);
+});</pre></div></details></div>
+</article>
+</section>
+  </main>
+</div>
+
+<script src="../../../html-assets/course.js"></script>
+<script src="ch22.js"></script>
+</body>
+</html>
