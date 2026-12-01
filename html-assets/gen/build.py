@@ -128,6 +128,8 @@ def make_readme(key, conf, chdir, hand):
     predict = '- 式と結果の表: 結果を隠してあります。先に結果を予想してから **予想してから押す** を押して確かめます\n' if 'class="predict' in html else ''
     jslab = '、ブラウザの中で JavaScript を動かす `js-lab.js`' if 'js-lab.js' in conf.get('scripts', []) else ''
     t = rd(os.path.join(HERE, 'readme_tpl.md' if m else 'readme_project_tpl.md'))
+    if 'class="sim' not in html:  # 再生するターミナルが1つも無いページ（第13部の成果物など）
+        t = '\n'.join(l for l in t.split('\n') if not l.startswith('- 実行結果の再生'))
     return (t.replace('@TITLE@', title).replace('@PART@', f'第{int(part)}部').replace('@WHAT@', conf.get('what', '')).replace('@ITEMS@', items).replace('@PREDICT@', predict)
              .replace('@KEY@', key).replace('@JSLAB@', jslab).replace('@WORK@', conf.get('work', f'~/dev/part{part}/'))
              .replace('@NOTES@', ''.join(f'- {n}\n' for n in conf.get('notes', []))))

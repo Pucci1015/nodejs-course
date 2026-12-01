@@ -695,6 +695,8 @@ def file_block(chdir, rel, in_answer=False, desc=''):
 def list_files(chdir, sub):
     res = []
     top = os.path.join(chdir, sub)
+    if os.path.isfile(top):  # conf の sample_dirs には、ファイルを1つだけ書いてもよい
+        return [sub]
     if not os.path.isdir(top):
         return res
     for root, dirs, fs in os.walk(top):
@@ -708,6 +710,9 @@ def list_files(chdir, sub):
                 continue
             res.append(os.path.relpath(os.path.join(root, f), chdir))
     return res
+
+
+SAMPLE_LABELS = {'samples': 'samples/ のファイル', 'exercises': 'exercises/ のファイル（練習問題で使う）', 'solutions': 'solutions/ のファイル（完成例）'}
 
 
 def build_samples(chdir, ctx, figs, chapter_title, sample_dirs=('samples', 'exercises')):
@@ -724,8 +729,8 @@ def build_samples(chdir, ctx, figs, chapter_title, sample_dirs=('samples', 'exer
         files = list_files(chdir, sub)
         if not files:
             continue
-        label = {'samples': 'samples/ のファイル', 'exercises': 'exercises/ のファイル（練習問題で使う）', 'solutions': 'solutions/ のファイル（完成例）'}.get(sub, sub)
-        out.append(f'<h3 id="grp-{sub}" data-toc="{esc(label)}">{esc(label)}</h3>')
+        label = SAMPLE_LABELS.get(sub, sub)
+        out.append(f'<h3 id="grp-{sub.replace("/", "-")}" data-toc="{esc(label)}">{esc(label)}</h3>')
         for rel in files:
             out.append(file_block(chdir, rel))
     return '\n'.join(out)
@@ -820,7 +825,11 @@ def main():
         ex_html = apply_figs([(ex_html, Block('para', ex_html))], figs, 'exercises')
         nxt = re.search(r'<div class="pager">.*?(<a href="[^"]*">次[^<]*</a>)', text_html, re.S)
         ex_html += f'\n<div class="pager"><a href="#text">← 本文に戻る</a>{nxt.group(1) if nxt else "<span></span>"}</div>'
-        sm_html = build_samples(chdir, mctx, figs, title)
+        # conf の sample_dirs（[[フォルダ, 見出し], …]）で、サンプルのタブに出すフォルダを足せる（第13部の solutions/app など）
+        extra = conf.get('sample_dirs', [])
+        for sub, label in extra:
+            SAMPLE_LABELS[sub] = label
+        sm_html = build_samples(chdir, mctx, figs, title, sample_dirs=('samples', 'exercises', *[d for d, _ in extra]))
         tabs = [('text', '本文'), ('exercises', '練習問題と解答'), ('samples', 'サンプルのコード')]
     else:
         ex_html = conf_project_view(chdir, ectx, sctx, conf, figs)

@@ -1,0 +1,182 @@
+<!--@ before heading: s3 -->
+<div class="fig stepper" id="notify-fig">
+  <div class="fig-title"><span>alice が予約すると、bob の表が読み直されるまで</span><span class="steps"></span></div>
+  <div class="lanes">
+    <div class="lane"><div class="lane-h">alice の画面</div>
+      <span class="ev c" data-s="1">POST /api/bookings</span>
+    </div>
+    <div class="lane"><div class="lane-h">台 1（alice の頼みを受けた）</div>
+      <span class="ev s" data-s="2">サービスが publish('booking.created', { id, roomId, date })</span>
+      <span class="ev s" data-s="3">Redis の Pub/Sub に流す</span>
+    </div>
+    <div class="lane"><div class="lane-h">台 2（bob がつないでいる）</div>
+      <span class="ev s" data-s="4">受け取って、つないでいる全員に SSE で送る</span>
+    </div>
+    <div class="lane"><div class="lane-h">bob の画面</div>
+      <span class="ev p" data-s="5">EventSource が booking.created を受け取る</span>
+      <span class="ev p" data-s="5">invalidateQueries(bookingKeys.all)</span>
+      <span class="ev good" data-s="6">GET /api/bookings?date=… で読み直し、表に出る</span>
+    </div>
+  </div>
+  <div class="caption"></div>
+  <ol class="caps" hidden>
+    <li>alice が予約します。この頼みは、ロードバランサが選んだ台 1 に届きます。</li>
+    <li>予約が入ったら、サービスは受け取った <code>publish</code> を呼ぶだけです。知らせには予約の id・会議室・日付だけを入れ、題名もだれの予約かも入れません。</li>
+    <li><code>server.ts</code> でつないだバスが、知らせを Redis の Pub/Sub に流します。</li>
+    <li>全部の台が受け取り、それぞれの台につないでいる人に SSE で送ります。bob が台 2 につないでいても届きます。</li>
+    <li>bob の画面は、知らせを受け取ったら予約のキャッシュを全部「古い」にします。表示していないキャッシュは、古くしても読み直されません。</li>
+    <li>表示しているその日の表だけが、API で読み直されます。見てよいものだけを API が返すので、知らせの側で「だれに何を見せてよいか」を考えなくて済みます。</li>
+  </ol>
+</div>
+
+<!--@ before heading: s3-2 -->
+<div class="fig" id="slots-run">
+  <div class="fig-title">動かす: 1日の枠と、埋まった枠</div>
+  <p class="fig-note">完成形の <code>src/domain/</code> の3つのファイル（<code>time.ts</code>・<code>booking-rules.ts</code>・<code>slots.ts</code>。画面の <code>web/src/domain/</code> は、先頭のコメントのほかは同じ）に、確かめる数行（<code>slots-demo.ts</code>。このページのために書いたもの）を足して、ページの中の TypeScript 6.0.3 で動かします。出力は Node.js と同じです。<code>DayGrid</code> は、この <code>markBusy</code> の結果で表のマスを作ります。予約を足したり、<code>RULES.slotMinutes</code> を 60 に変えたりして試してください。</p>
+  <div class="runner" data-cmd="$ node src/domain/slots-demo.ts"><textarea data-file="src/domain/time.ts" aria-label="src/domain/time.ts">// 日本の時刻（Asia/Tokyo）と UTC の行き来（第67章 6.1節）
+// データベースと API は、時刻をいつも UTC の瞬間（Date・ISO 8601）で持つ。「何日の何時」は、日本の時刻で数える
+// 日本は夏時間が無いので、いつも UTC より 9 時間進んでいる。夏時間のある国なら、Intl で数える（第64章 6節）
+const OFFSET_MS = 9 * 60 * 60 * 1000;
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** 'YYYY-MM-DD' の形で、本当にある日付か（2026-02-30 はだめ） */
+export function isDateString(s: string): boolean {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s);
+  if (m === null) return false;
+  const d = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])));
+  return d.toISOString().slice(0, 10) === s;
+}
+
+/** その瞬間の、日本での日付（'YYYY-MM-DD'）と、0 時からの分 */
+export function tokyoParts(at: Date): { date: string; minutes: number } {
+  const t = new Date(at.getTime() + OFFSET_MS); // UTC の読み方で読むと、日本の時刻になる
+  return { date: t.toISOString().slice(0, 10), minutes: t.getUTCHours() * 60 + t.getUTCMinutes() };
+}
+
+/** 日本での「date の 0 時から minutes 分」の瞬間 */
+export function tokyoDateTime(date: string, minutes: number): Date {
+  if (!isDateString(date)) throw new RangeError(`日付ではありません: ${date}`);
+  return new Date(Date.parse(`${date}T00:00:00Z`) + minutes * 60_000 - OFFSET_MS);
+}
+
+/** date の n 日後（n が負なら前）の日付 */
+export function addDays(date: string, n: number): string {
+  return new Date(tokyoDateTime(date, 0).getTime() + OFFSET_MS + n * DAY_MS).toISOString().slice(0, 10);
+}
+
+/** 日本での、その日の 0 時から翌日の 0 時まで（to は含まない） */
+export function dayRange(date: string): { from: Date; to: Date } {
+  return { from: tokyoDateTime(date, 0), to: tokyoDateTime(addDays(date, 1), 0) };
+}
+
+/** 分を 'HH:MM' に（480 → '08:00'） */
+export function hhmm(minutes: number): string {
+  return `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`;
+}</textarea><textarea data-file="src/domain/booking-rules.ts" aria-label="src/domain/booking-rules.ts">// 予約の決まり（第67章 6.2節。3節の要件を、コードにしたもの）
+// 「今」は引数で受け取る（テストで時刻を決められるように。第56章 3節）
+import { addDays, hhmm, tokyoParts } from './time.ts';
+
+export const RULES = {
+  slotMinutes: 30, // 予約は 30 分の区切り
+  openMinutes: 8 * 60, // 8:00 から
+  closeMinutes: 21 * 60, // 21:00 まで
+  minMinutes: 30, // 短くて 30 分
+  maxMinutes: 3 * 60, // 長くて 3 時間
+  maxDaysAhead: 60, // 60 日先まで
+  maxUpcomingPerUser: 10, // 1人の「これからの予約」は 10 件まで
+  titleMax: 100,
+} as const;
+
+/** 決まりに合わないところ。field は API の入力の名前（422 の pointer にする） */
+export type BookingIssue = { field: 'startsAt' | 'endsAt'; message: string };
+
+const onGrid = (d: Date) =&gt; d.getTime() % (RULES.slotMinutes * 60_000) === 0;
+
+/**
+ * 予約の時刻が決まりに合うかを確かめ、合わないところを全部返す（合えば空の配列）
+ * 日本は UTC との差が 9 時間ちょうどなので、UTC で 30 分の区切りなら、日本でも 30 分の区切り
+ */
+export function checkBookingTime(startsAt: Date, endsAt: Date, now: Date): BookingIssue[] {
+  const issues: BookingIssue[] = [];
+  if (!onGrid(startsAt))
+    issues.push({ field: 'startsAt', message: '始まりは 30 分の区切り（:00 か :30）にしてください' });
+  if (!onGrid(endsAt)) issues.push({ field: 'endsAt', message: '終わりは 30 分の区切り（:00 か :30）にしてください' });
+  if (issues.length &gt; 0) return issues; // 区切りが合わなければ、ほかは数えない
+
+  const minutes = (endsAt.getTime() - startsAt.getTime()) / 60_000;
+  if (minutes &lt;= 0) return [{ field: 'endsAt', message: '終わりは、始まりより後にしてください' }];
+  if (minutes &lt; RULES.minMinutes || minutes &gt; RULES.maxMinutes)
+    issues.push({ field: 'endsAt', message: '長さは 30 分から 3 時間までです' });
+
+  const start = tokyoParts(startsAt);
+  const end = tokyoParts(endsAt);
+  // 21:00 ちょうどに終わるのはよい。日をまたぐ（終わりが次の日）のはだめ
+  const endMinutes = end.date === start.date ? end.minutes : end.minutes + 24 * 60;
+  if (start.minutes &lt; RULES.openMinutes || endMinutes &gt; RULES.closeMinutes)
+    issues.push({
+      field: 'startsAt',
+      message: `予約できるのは ${hhmm(RULES.openMinutes)}〜${hhmm(RULES.closeMinutes)} です`,
+    });
+
+  if (startsAt.getTime() &lt;= now.getTime()) issues.push({ field: 'startsAt', message: '過ぎた時刻は予約できません' });
+  else if (start.date &gt; addDays(tokyoParts(now).date, RULES.maxDaysAhead))
+    issues.push({ field: 'startsAt', message: `予約できるのは ${RULES.maxDaysAhead} 日先までです` });
+  return issues;
+}
+
+export type Role = 'member' | 'admin';
+
+/** 取り消せるか。理由で分けて返す（ルートが 403・409 に読み替える） */
+export function canCancel(
+  booking: { userId: number; startsAt: Date; canceledAt: Date | null },
+  actor: { id: number; role: Role },
+  now: Date,
+): 'ok' | 'forbidden' | 'started' | 'canceled' {
+  if (booking.userId !== actor.id &amp;&amp; actor.role !== 'admin') return 'forbidden';
+  if (booking.canceledAt !== null) return 'canceled';
+  if (booking.startsAt.getTime() &lt;= now.getTime()) return 'started';
+  return 'ok';
+}</textarea><textarea data-file="src/domain/slots.ts" aria-label="src/domain/slots.ts">// 1日の枠（8:00〜21:00 を 30 分ずつ）と、予約で埋まった枠（第67章 6.3節。画面の表で使う）
+import { RULES } from './booking-rules.ts';
+import { hhmm, tokyoDateTime } from './time.ts';
+
+export type Slot = { start: Date; end: Date; label: string };
+
+/** その日の枠を、早い順に全部（8:00〜21:00 なら 26 個） */
+export function slotsOfDay(date: string): Slot[] {
+  const slots: Slot[] = [];
+  for (let m = RULES.openMinutes; m &lt; RULES.closeMinutes; m += RULES.slotMinutes) {
+    slots.push({ start: tokyoDateTime(date, m), end: tokyoDateTime(date, m + RULES.slotMinutes), label: hhmm(m) });
+  }
+  return slots;
+}
+
+/** 時刻を持つもの（予約）。API の応答のように、ISO 8601 の文字列でもよい */
+export type Timed = { startsAt: Date | string; endsAt: Date | string };
+
+/** 枠ごとに、その枠に重なる予約（無ければ null）。同じ枠に重なる予約は、1つしか無いはず（DB の制約） */
+export function markBusy&lt;T extends Timed&gt;(slots: Slot[], bookings: T[]): (T | null)[] {
+  return slots.map(
+    (slot) =&gt;
+      bookings.find(
+        (b) =&gt;
+          new Date(b.startsAt).getTime() &lt; slot.end.getTime() &amp;&amp; slot.start.getTime() &lt; new Date(b.endsAt).getTime(),
+      ) ?? null,
+  );
+}</textarea><textarea data-file="src/domain/slots-demo.ts" aria-label="src/domain/slots-demo.ts">// 第69章 3.1節: 1日の枠と、予約で埋まった枠を確かめる（ページで動かす用）
+import { markBusy, slotsOfDay } from './slots.ts';
+
+const slots = slotsOfDay('2026-12-10');
+console.log(slots.length, slots[0]?.label, slots[0]?.start.toISOString(), slots.at(-1)?.label);
+
+// API の応答と同じ形（時刻は ISO 8601 の文字列）
+const bookings = [
+  { id: 1, title: '朝会', startsAt: '2026-12-10T00:00:00.000Z', endsAt: '2026-12-10T01:00:00.000Z' }, // 9:00〜10:00
+  { id: 2, title: '設計の相談', startsAt: '2026-12-10T05:30:00.000Z', endsAt: '2026-12-10T07:00:00.000Z' }, // 14:30〜16:00
+];
+const busy = markBusy(slots, bookings);
+for (const [i, slot] of slots.entries()) {
+  const b = busy[i];
+  if (slot.label &gt;= '08:30' &amp;&amp; slot.label &lt; '16:30') console.log(slot.label, b ? `${b.title}（${b.id}）` : '空き');
+}</textarea></div>
+</div>
