@@ -8,6 +8,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 KNOWN = set()  # これまでの章の用語集にある語（もう説明した語）は出さない
 for k in os.listdir(os.path.join(HERE, 'hand')):
     d = os.path.join(HERE, 'hand', k)
+    if not os.path.isdir(d): continue
     for f in os.listdir(d):
         t = open(os.path.join(d, f), encoding='utf-8').read() if f.endswith(('.js', '.txt')) else ''
         for m in re.findall(r"match: \[([^\]]*)\]", t):

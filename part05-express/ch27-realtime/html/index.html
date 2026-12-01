@@ -1,0 +1,2508 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<!-- この HTML は ch27-realtime の README.md・exercises・solutions・samples から作ったものです。
+     中身を直すときは、まず Markdown とコードを直し、HTML にも同じ変更を入れてください（html/README.md）。
+     共通の見た目と動きは ../../../html-assets/、この章だけのものは ch27.css・ch27.js にあります。 -->
+<title>第27章 リアルタイム通信</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+JP:wght@400;500;700&family=JetBrains+Mono:wght@400;600&display=swap">
+
+<link rel="stylesheet" href="../../../html-assets/course.css">
+<link rel="stylesheet" href="ch27.css">
+</head>
+<body>
+<header class="top">
+  <div class="top-inner">
+    <div class="crumb">第5部 Express とサーバサイドの設計 ／ ch27-realtime</div>
+    <div class="title-row">
+      <h1>第27章 リアルタイム通信</h1>
+      <div class="progress" title="「やった」「できた」に付けた印の数（このブラウザにだけ保存されます）">
+        <span class="bar"><i id="prog-bar"></i></span><span id="prog-text">0 / 0</span>
+      </div>
+    </div>
+    <nav class="tabs" aria-label="ページの切り替え">
+      <a href="#text" data-tab="text">本文</a>
+      <a href="#exercises" data-tab="exercises">練習問題と解答</a>
+      <a href="#samples" data-tab="samples">サンプルのコード</a>
+    </nav>
+  </div>
+</header>
+
+<div class="wrap">
+  <div class="toc-col">
+    <button class="btn toc-toggle" id="toc-toggle" aria-expanded="false" aria-controls="toc">目次を開く</button>
+    <nav class="toc" id="toc" aria-label="目次"><ol id="toc-list"></ol></nav>
+  </div>
+  <main>
+<section class="view" id="view-text" data-view="text">
+<article>
+<h2 id="intro" data-toc="はじめに">はじめに</h2>
+<p class="lead">HTTP は「客が聞いて、サーバが答える」の形です。サーバから先に話しかけることはできません。でも、チャット、通知、進み具合の表示、共同での編集のように、「サーバの側で何かが起きたら、すぐに画面に出したい」ことはよくあります。この章では、そのための4つの方法——ポーリング、ロングポーリング、Server-Sent Events（SSE）、WebSocket——を、仕組みから比べます。</p>
+<p>Node.js は、たくさんの接続を少ないメモリで同時に持てるので（第3部 第13章のイベントループ）、つなぎっぱなしの接続を使うリアルタイム通信が得意です。一方で、つなぎっぱなしにすると「切れたとき」「切れたことに気づかないとき」「片付け忘れ」の問題が出てきます。この章の練習問題は、ほとんどがその問題です。</p>
+<div class="tbl"><table><tr><th>項目</th><th>内容</th></tr><tr><td>所要時間の目安</td><td>5〜6時間</td></tr><tr><td>前提</td><td>第23〜26章、第2部 第6章（HTTP）と第9章（同一オリジンポリシーと CORS）、第3部 第13章（イベントループ）と第15章（Stream）</td></tr><tr><td>この章のゴール</td><td>4つの方法の違いと、選び方を説明できる / ロングポーリングを、片付けを忘れずに書ける / SSE を書いて読め、<code>Last-Event-ID</code> で送り直せる / WebSocket のハンドシェイクとフレームの仕組みを説明できる / ws で、Origin・大きさ・心拍に気をつけたサーバを書ける</td></tr></table></div>
+<div class="tbl"><table><tr><th>フォルダ</th><th>中身</th></tr><tr><td><a href="#samples">samples/</a></td><td>本文で書くプログラムの完成形（<code>long-wait.mjs</code>・<code>sse-clock.mjs</code>・<code>ws-echo.mjs</code>・<code>ws-client.mjs</code>）と、ポーリング、SSE、WebSocket（手書きと ws）を確かめるプログラム、ブラウザで開くページ</td></tr><tr><td><a href="#exercises">exercises/</a></td><td>練習問題</td></tr><tr><td><a href="#exercises">solutions/</a></td><td>模範解答（問題5の <code>formatEvent</code> と問題6の <code>createEventHub</code>・<code>sseRoute</code> は、成果物でも使います）</td></tr></table></div>
+<div class="note">
+<span class="note-title">このページの使い方</span>
+<ul>
+<li>このページは、章の <code>README.md</code>・練習問題・模範解答・サンプルを1つにまとめ、<strong>動く図</strong>、<strong>試せる部品</strong>、<strong>実行結果の再生</strong>を足したものです。黒い枠の「ターミナル」は、<b>▶ 動かす</b>を押すと、コマンドを打って結果が出る様子を再生します。本物ではないので、<strong>実際の Mac のターミナルでも必ず打ってください</strong>。</li>
+<li>「手を動かす」と練習問題には印（<b>やった</b> / <b>できた</b>）を付けられます。印はこのブラウザにだけ保存されます。</li>
+<li>「式と結果」の表は、<b>予想してから押す</b>で結果が出ます。先に自分で予想するか、REPL に打ってから押してください。</li>
+<li>点線が付いた語に触れると、短い説明が出ます。上のタブの「用語集」で一覧を見られます。</li>
+<li>広い画面では、タブの右の<b>本文と並べて見る</b>で、左に本文、右に練習問題を並べられます。</li>
+</ul>
+</div>
+<div class="note tip"><span class="note-title">読み方</span><ul><li>この章のコマンドは、すべて <code>~/dev/part05/ch27-realtime/</code> で実行します（第23章で <code>setup-part05.sh</code> を動かして、<code>~/dev/part05</code> を作ってあります）。
+<pre class="code sh">$ cd ~/dev/part05/ch27-realtime</pre></li><li>「<strong>手を動かす</strong>」の所は、新しいファイルに書いて動かしてください。ファイルの完成形は <code>samples/</code> にあります。「中身は読まなくてよい」と書いたサンプルは、動かして結果を見るだけで十分です。</li><li>「手を動かす」のサーバは 9347 番を使います。次のサーバを動かす前に <code>Ctrl+C</code> で止めてください。<code>curl</code> は別のターミナルで打ちます。</li></ul></div>
+<h3 id="later">この章で学ぶことを、後でどこで使うか</h3>
+<div class="tbl"><table><tr><th>この章で学ぶこと</th><th>後で使う場面</th></tr><tr><td>4つの方法の選び方（1節）</td><td>成果物（SSE を選ぶ）、第8部（画面での受け取り方）</td></tr><tr><td>ロングポーリングの片付け（2節）</td><td>タイマーと listener を使うすべての所</td></tr><tr><td>SSE と <code>Last-Event-ID</code>（3節）</td><td>成果物のタスク API、第8部（React で一覧を新しくする）</td></tr><tr><td>WebSocket と Origin の確かめ（4節）</td><td>第10部（Cookie のログインと、なりすましを防ぐ）</td></tr></table></div>
+<h2 id="s1" data-toc="1. 4つの方法">1. 4つの方法</h2>
+<div class="tbl"><table><tr><th>方法</th><th>仕組み</th><th>向き</th><th>つなぎっぱなし</th><th>ブラウザの API</th></tr><tr><td>ポーリング</td><td>数秒ごとに、ふつうの GET で聞き直す</td><td>客 → サーバ（聞くだけ）</td><td>しない</td><td><code>fetch</code> と <code>setInterval</code></td></tr><tr><td>ロングポーリング</td><td>GET を送り、サーバは新しいものが来るまで答えを返さずに待つ</td><td>同上</td><td>1回の答えまで</td><td><code>fetch</code></td></tr><tr><td>SSE</td><td>1つの GET の応答を終わらせず、イベントを少しずつ書き足す</td><td>サーバ → 客</td><td>する</td><td><code>EventSource</code></td></tr><tr><td>WebSocket</td><td>HTTP で始めて、同じ TCP の接続を別の決まりに切り替える</td><td>両方向</td><td>する</td><td><code>WebSocket</code></td></tr></table></div>
+<p>どれを選ぶかは、問題の形で決めます。</p>
+<ul><li><strong>リアルタイムが要るか</strong>: ページを開いたときに新しければよいなら、何もしないのがいちばんです</li><li><strong>一方向か</strong>: 通知・進み具合・新しいタスクのように、サーバから知らせるだけなら、SSE かポーリングで足ります。客から送るものは、ふつうの <code>POST</code> で送ります</li><li><strong>両方向に、細かく、何度も</strong>: チャットの「入力中…」、共同の編集、ゲームなら WebSocket です</li></ul>
+<p>Flask では、ふつうの書き方（WSGI）だと1つのリクエストが1つのワーカーのスレッドを使い続けるので、つなぎっぱなしの接続を何千も持つのが苦手です。Flask で WebSocket を使うには、Flask-SocketIO と、eventlet や gevent のような「1つのスレッドで、たくさんの接続を切り替える」仕組みを組み合わせるのが一般的でした。Node.js は、はじめからその形（イベントループ）なので、特別なものを足さずに書けます。</p>
+<h2 id="s2" data-toc="2. ポーリングとロングポーリング">2. ポーリングとロングポーリング</h2>
+<div class="fig stepper" id="poll-fig">
+  <div class="fig-title"><span>サーバで何かが起きてから、画面が知るまで</span><span class="steps"></span></div>
+  <div class="lanes">
+    <div class="lane"><div class="lane-h">ポーリング（5秒ごと）</div>
+      <span class="ev c" data-s="1">0秒: GET → 「新しいものは無い」</span>
+      <span class="ev s" data-s="2">2秒: サーバでタスクが増える（画面はまだ知らない）</span>
+      <span class="ev c" data-s="3">5秒: GET → 「1件ある」。3秒遅れて知る</span>
+    </div>
+    <div class="lane"><div class="lane-h">ロングポーリング</div>
+      <span class="ev c" data-s="1">0秒: GET。サーバは答えずに待つ</span>
+      <span class="ev good" data-s="2">2秒: タスクが増えた → すぐ答える</span>
+      <span class="ev c" data-s="3">画面はすぐに次の GET を送り、また待ってもらう</span>
+    </div>
+    <div class="lane"><div class="lane-h">SSE</div>
+      <span class="ev c" data-s="1">0秒: GET。応答は終わらずに続く</span>
+      <span class="ev good" data-s="2">2秒: 同じ応答に「event: task」を書き足す</span>
+      <span class="ev s" data-s="3">15秒ごとに「: ping」（心拍）。接続は1本のまま</span>
+    </div>
+  </div>
+  <div class="caption"></div>
+  <ol class="caps" hidden>
+    <li>2秒の時点で、サーバでタスクが1つ増えたとします。画面がそれを知るまでを、3つの方法で比べます（WebSocket は SSE と同じく、つないだままの接続で送ります）。</li>
+    <li>① どれも、画面からの GET で始まります。ロングポーリングと SSE は、サーバがすぐには答え終わりません。</li>
+    <li>② 増えた瞬間に、ロングポーリングと SSE は画面に届きます。ポーリングは、次に聞くまで知りません。</li>
+    <li>③ ポーリングは間隔の分だけ遅れ、何も無くても聞き直します。ロングポーリングは答えるたびに聞き直し、SSE は1本の接続に書き足し続けます。</li>
+  </ol>
+</div>
+<h3 id="s2-1">2.1 ポーリング</h3>
+<p>いちばん簡単な方法です。画面が、決まった間隔で聞き直します。</p>
+<pre class="code js">setInterval(async () =&gt; {
+  const res = await fetch(`/api/events?since=${last}`);
+  const { items } = await res.json();
+  …
+}, 5000);</pre>
+<ul><li><strong>よいところ</strong>: ふつうの HTTP なので、キャッシュ、ロードバランサ、プロキシ、認証が、そのまま使えます。サーバが落ちても、次の聞き直しで元に戻ります</li><li><strong>困るところ</strong>: 何も変わっていなくても聞き直すので、無駄が多いです。間隔を短くすると重く、長くすると遅れます</li></ul>
+<h3 id="s2-2">2.2 ロングポーリング</h3>
+<p>聞き直す間隔を無くす工夫です。サーバは、新しいものが無ければ、<strong>答えを返さずに待ちます</strong>。新しいものが来たら、すぐに返します。決めた時間（25 秒など）待っても来なければ、204 を返し、画面はすぐに聞き直します。</p>
+<pre class="code js">app.get(&#x27;/api/events/wait&#x27;, (req, res) =&gt; {
+  if (after(since).length &gt; 0) return res.json(…);       // あればすぐ
+  const onEvent = () =&gt; finish(200);
+  const timer = setTimeout(() =&gt; finish(204), 25_000);    // 来なければ 204
+  function finish(status) {
+    clearTimeout(timer);
+    bus.off(&#x27;event&#x27;, onEvent);                            // 片付け
+    …
+  }
+  bus.on(&#x27;event&#x27;, onEvent);
+  req.on(&#x27;close&#x27;, () =&gt; finish(0));                       // 客が先に切ったら、待つのをやめる
+});</pre>
+<p><a href="#f-samples-polling-demo-mjs">samples/polling-demo.mjs</a> で、2つを比べられます（<code>node samples/polling-demo.mjs</code> で動かします。中身は読まなくてよい）。ロングポーリングは、SSE や WebSocket が使えない古い環境のための方法として、今も使われています。</p>
+<p>大事なのは<strong>片付け</strong>です。待っている間に、タイマーと listener を作っています。「新しいものが来た」「時間切れ」「客が切った」の、どの終わり方でも、両方を片付けないと、少しずつたまっていきます（練習問題9）。</p>
+<div class="try" id="try-s2-2"><p><span class="hands">手を動かす</span>メッセージが来るまで待つ <code>long-wait.mjs</code> を作ります（完成形は <a href="#f-samples-long-wait-mjs">samples/long-wait.mjs</a>）。</p><label class="check"><input type="checkbox" data-done="s2-2">やった</label></div>
+<pre class="code js">import { EventEmitter } from &#x27;node:events&#x27;;
+import express from &#x27;express&#x27;;
+
+const PORT = 9347;
+const bus = new EventEmitter(); // 「新しいメッセージが来た」を知らせる
+const messages = [];
+
+const app = express();
+app.disable(&#x27;x-powered-by&#x27;);
+app.use(express.json());
+
+app.post(&#x27;/api/messages&#x27;, (req, res) =&gt; {
+  const message = { id: messages.length + 1, text: String(req.body?.text ?? &#x27;&#x27;) };
+  messages.push(message);
+  bus.emit(&#x27;message&#x27;, message);
+  res.status(201).json(message);
+});
+
+app.get(&#x27;/api/messages/wait&#x27;, (req, res) =&gt; {
+  const since = Number(req.query.since ?? 0);
+  const newer = messages.filter((m) =&gt; m.id &gt; since);
+  if (newer.length &gt; 0) return res.json(newer); // もうあれば、すぐに返す
+
+  let done = false;
+  const onMessage = (message) =&gt; finish(() =&gt; res.json([message]));
+  const timer = setTimeout(() =&gt; finish(() =&gt; res.sendStatus(204)), 10_000); // 10 秒来なければ 204
+
+  function finish(send) {
+    if (done) return;
+    done = true;
+    clearTimeout(timer); // 片付け 1: タイマー
+    bus.off(&#x27;message&#x27;, onMessage); // 片付け 2: listener
+    send();
+    console.log(`待っている人: ${bus.listenerCount(&#x27;message&#x27;)}`);
+  }
+
+  bus.on(&#x27;message&#x27;, onMessage);
+  req.on(&#x27;close&#x27;, () =&gt; finish(() =&gt; {})); // 客が先に切ったら、何も送らずに片付ける
+  console.log(`待っている人: ${bus.listenerCount(&#x27;message&#x27;)}`);
+});
+
+app.listen(PORT, &#x27;127.0.0.1&#x27;, () =&gt; console.log(`http://127.0.0.1:${PORT}/ で待っています`));</pre>
+<p>ターミナルを3つ使います。</p>
+<div class="sim" data-sim="te-s2-2-1"></div>
+<p>2つ目のターミナルには <code>[{&quot;id&quot;:1,&quot;text&quot;:&quot;やあ&quot;}]</code> が出ます。サーバのターミナルには、待っている人の数が出ます。</p>
+<pre class="code sh-file" data-cap="text">待っている人: 1
+待っている人: 0</pre>
+<ul><li><code>EventEmitter</code> は、<code>on</code>（受け取る関数を足す）・<code>off</code>（外す）・<code>emit</code>（知らせる）ができる部品です（第3部 第13章）。<code>listenerCount</code> で、足してある関数の数が分かります。</li><li>URL を <code>&#x27;…&#x27;</code> で囲んでいるのは、<code>?</code> をシェルに別の意味で読ませないためです。</li><li>2つ目で <code>since=1</code> にして待ち、10 秒何も送らないと、何も表示されずに終わります（204）。<code>curl -i</code> を付けると <code>HTTP/1.1 204 No Content</code> が見えます。</li><li>待っている間に2つ目を Ctrl+C で止めても、<code>req.on(&#x27;close&#x27;)</code> で片付けるので、数が 0 に戻ります。<code>finish</code> で <code>clearTimeout</code> や <code>bus.off</code> を消して試すと、数が減らなくなります。</li><li><code>done</code> は、「もう返した」の印です。メッセージと時間切れが同時に来ても、2回返さないようにします。</li></ul>
+<h2 id="s3" data-toc="3. Server-Sent Events">3. Server-Sent Events</h2>
+<h3 id="s3-1">3.1 応答を終わらせない</h3>
+<p>SSE は、1つの GET の応答を <code>res.end()</code> せずに、イベントを少しずつ書き足していく方法です。<code>Content-Type</code> は <code>text/event-stream</code> で、形はとても簡単なテキストです。</p>
+<pre class="code sh-file" data-cap="text">retry: 3000
+
+event: task
+data: {&quot;id&quot;:7,&quot;title&quot;:&quot;牛乳&quot;}
+id: 42
+
+: ping</pre>
+<div class="tbl"><table><tr><th>行</th><th>意味</th></tr><tr><td><code>event: 名前</code></td><td>イベントの種類（無ければ <code>message</code>）</td></tr><tr><td><code>data: 中身</code></td><td>中身。複数の行に分けてよい（読む側は <code>\n</code> でつなぐ）</td></tr><tr><td><code>id: 42</code></td><td>このイベントの id。ブラウザが覚えておく</td></tr><tr><td><code>retry: 3000</code></td><td>切れたら、何ミリ秒後につなぎ直すか</td></tr><tr><td><code>: 何か</code></td><td>コメント。読む側は無視する（心拍に使う）</td></tr><tr><td>空の行</td><td>1つのイベントの終わり</td></tr></table></div>
+<pre class="code js">app.get(&#x27;/events&#x27;, (req, res) =&gt; {
+  res.writeHead(200, { &#x27;Content-Type&#x27;: &#x27;text/event-stream; charset=utf-8&#x27;, &#x27;Cache-Control&#x27;: &#x27;no-cache&#x27; });
+  res.write(&#x27;retry: 3000\n\n&#x27;);
+  clients.add(res);
+  const heartbeat = setInterval(() =&gt; res.write(&#x27;: ping\n\n&#x27;), 15_000);
+  req.on(&#x27;close&#x27;, () =&gt; {
+    clearInterval(heartbeat);
+    clients.delete(res);
+  });
+});
+// 配るとき
+for (const c of clients) c.write(`event: task\ndata: ${JSON.stringify(task)}\nid: ${id}\n\n`);</pre>
+<p><code>data</code> に改行が入っていたら、<code>data:</code> の行を分けます。<code>event</code> や <code>id</code> に改行が入ると、そこから先が「別の行」として読まれ、偽のイベントを作れてしまうので、断ります（練習問題5）。</p>
+<div class="try" id="try-s3-1"><p><span class="hands">手を動かす</span>1秒ごとに時刻を送る <code>sse-clock.mjs</code> を作ります（完成形は <a href="#f-samples-sse-clock-mjs">samples/sse-clock.mjs</a>）。</p><label class="check"><input type="checkbox" data-done="s3-1">やった</label></div>
+<pre class="code js">import express from &#x27;express&#x27;;
+
+const PORT = 9347;
+const app = express();
+app.disable(&#x27;x-powered-by&#x27;);
+
+let clients = 0;
+
+app.get(&#x27;/clock&#x27;, (req, res) =&gt; {
+  res.writeHead(200, {
+    &#x27;Content-Type&#x27;: &#x27;text/event-stream; charset=utf-8&#x27;,
+    &#x27;Cache-Control&#x27;: &#x27;no-cache&#x27;,
+  });
+  res.write(&#x27;retry: 3000\n\n&#x27;); // 切れたら 3 秒後につなぎ直してほしい
+
+  let id = 0;
+  const timer = setInterval(() =&gt; {
+    id += 1;
+    const data = JSON.stringify({ now: new Date().toISOString() });
+    res.write(`event: tick\ndata: ${data}\nid: ${id}\n\n`);
+  }, 1000);
+
+  clients += 1;
+  console.log(`つながりました（今 ${clients} 人）`);
+  req.on(&#x27;close&#x27;, () =&gt; {
+    clearInterval(timer); // 片付けないと、だれもいないのに書き続ける
+    clients -= 1;
+    console.log(`切れました（今 ${clients} 人）`);
+  });
+});
+
+app.listen(PORT, &#x27;127.0.0.1&#x27;, () =&gt; console.log(`http://127.0.0.1:${PORT}/clock で待っています`));</pre>
+<div class="sim" data-sim="te-s3-1-1"></div>
+<ul><li><code>curl -N</code> の <code>-N</code> は「ためずに、届いたらすぐ出す」オプションです。付けないと、まとめて出るまで何も見えないことがあります。</li><li><code>res.writeHead</code> で、ステータスとヘッダだけを先に送ります。<code>res.end()</code> を呼ばないので、応答は終わりません。</li><li>curl を Ctrl+C で止めると、サーバのターミナルに <code>切れました（今 0 人）</code> が出ます。<code>clearInterval</code> を消すと、だれもいない接続に書き続けます。</li></ul>
+<div class="fig" id="sse-lab">
+  <div class="fig-title">試す: SSE のイベントを書いて、読み直す</div>
+  <p class="fig-note">練習問題5の解答 <code>formatEvent</code>（書く）と <code>parseEventStream</code>（ブラウザの <code>EventSource</code> と同じ決まりで読む）を、そのまま動かします。<code>data</code> に改行を入れると <code>data:</code> の行が分かれ、<code>data</code> を空にすると読む側は何も送らないことを確かめてください（<code>event</code>・<code>id</code> に改行を入れると、<code>formatEvent</code> は TypeError で断ります）。</p>
+  <div class="kv">
+    <label for="sse-event">event</label><input class="input" id="sse-event" value="task" spellcheck="false" autocomplete="off">
+    <label for="sse-data">data</label><textarea class="input" id="sse-data" rows="3" spellcheck="false">{"id":7,"title":"牛乳"}
+2行目</textarea>
+    <label for="sse-id">id</label><input class="input" id="sse-id" value="42" spellcheck="false" autocomplete="off">
+  </div>
+  <div class="lab-h">送る文字（<span class="crlf">↵</span> は改行）</div>
+  <pre class="wire" id="sse-wire"></pre>
+  <div class="verdict" id="sse-out" aria-live="polite"></div>
+</div>
+<h3 id="s3-2">3.2 ブラウザの EventSource</h3>
+<pre class="code js">const es = new EventSource(&#x27;/events&#x27;);
+es.addEventListener(&#x27;task&#x27;, (e) =&gt; {
+  const task = JSON.parse(e.data);
+  …
+});</pre>
+<p><code>EventSource</code> は、切れると自分でつなぎ直します。そのとき、最後に受け取った <code>id</code> を <strong><code>Last-Event-ID</code></strong> ヘッダに入れて送ってくれます。サーバが最近のイベントを覚えておけば、切れていた間のものを送り直せます。</p>
+<pre class="code sh">$ node samples/sse-demo.mjs        # 中身は読まなくてよい。ブラウザで http://127.0.0.1:9341/sse.html を2つのタブで
+$ curl -N -H &#x27;Last-Event-ID: 2&#x27; http://127.0.0.1:9341/events</pre>
+<p>送り直せない（覚えている範囲より古い、サーバを再起動して id が数え直しになった）ときは、<code>reset</code> のようなイベントを送り、画面に全部を読み直してもらいます（練習問題6）。</p>
+<h3 id="s3-3">3.3 気をつけること</h3>
+<ul><li><strong>心拍</strong>: 何も送らない時間が続くと、途中のプロキシやロードバランサに「止まった接続」と思われて切られます。15〜30 秒ごとにコメントを送ります</li><li><strong>ためられないように</strong>: 圧縮のミドルウェアや nginx は、応答をためてからまとめて送ることがあります。<code>Cache-Control: no-cache</code> と、nginx なら <code>X-Accel-Buffering: no</code> を付けます</li><li><strong>同時の接続の数</strong>: HTTP/1.1 では、ブラウザは1つのオリジンに6本までしか同時につなげません。タブを7つ開くと、7つ目が待たされます。HTTP/2 なら1本の中にまとめられるので、この問題はありません（第2部 第7章）</li><li><strong>認証</strong>: <code>EventSource</code> は、ヘッダを付けられません（Cookie は送られます）。この教材では、Cookie のセッションで認証します（第10部）</li><li><strong>一方向</strong>: 画面からサーバへは、ふつうの <code>fetch</code> で送ります</li></ul>
+<h2 id="s4" data-toc="4. WebSocket">4. WebSocket</h2>
+<h3 id="s4-1">4.1 HTTP で始めて、切り替える</h3>
+<p>WebSocket は、HTTP のリクエストで「この接続を WebSocket に切り替えたい」と頼むところから始まります（RFC 6455）。</p>
+<pre class="code sh-file" data-cap="http">GET /ws HTTP/1.1
+Host: 127.0.0.1:9343
+Connection: Upgrade
+Upgrade: websocket
+Sec-WebSocket-Version: 13
+Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==
+Origin: http://127.0.0.1:9343</pre>
+<pre class="code sh-file" data-cap="http">HTTP/1.1 101 Switching Protocols
+Upgrade: websocket
+Connection: Upgrade
+Sec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=</pre>
+<ul><li><code>Sec-WebSocket-Accept</code> は、<code>Sec-WebSocket-Key</code> に決まった文字列（GUID）をつなげて SHA-1 を取り、base64 にしたものです。「WebSocket が分かるサーバだ」という確かめで、秘密を守るものではありません</li><li>101 を返した後、同じ TCP の接続は HTTP ではなくなり、両方から<strong>フレーム</strong>を送り合います</li><li>Node.js の HTTP サーバでは、このリクエストは <code>&#x27;request&#x27;</code> ではなく <code>&#x27;upgrade&#x27;</code> のイベントで来ます</li></ul>
+<p><a href="#f-samples-ws-handshake-demo-mjs">samples/ws-handshake-demo.mjs</a> は、これを <code>node:http</code> だけで書いたものです。届いたハンドシェイクと、フレームのバイトを、そのまま見られます（<code>node samples/ws-handshake-demo.mjs</code> で動かします。中身は読まなくてよい）。</p>
+<h3 id="s4-2">4.2 フレーム</h3>
+<pre class="code sh-file" data-cap="text"> 1 バイト目: FIN（これで終わり）と opcode（1: 文字、2: バイナリ、8: 閉じる、9: ping、10: pong）
+ 2 バイト目: MASK の印と、長さ（125 まで。126 なら次の 2 バイト、127 なら次の 8 バイトが長さ）
+ （客から送るときは）4 バイトのマスクの鍵
+ 中身（客から送るときは、鍵で XOR してある）</pre>
+<ul><li>1つのメッセージを、複数のフレームに分けて送ることもできます（FIN が 0 のフレームが続く）</li><li>客から送るフレームは、必ずマスクします。WebSocket を知らない古いプロキシが、中身を HTTP と取り違えるのを防ぐためです</li><li>ping と pong は、接続が生きているかを確かめるためのフレームです</li></ul>
+<p>ここまでを自分で書くのが練習問題7です。本物では、分かれたフレーム、閉じるときの手順、圧縮など、ほかにも決まりが多いので、ライブラリを使います。</p>
+<h3 id="s4-3">4.3 ws ライブラリ</h3>
+<p>Node.js のサーバでは、<strong>ws</strong> がよく使われます。Express の HTTP サーバの <code>&#x27;upgrade&#x27;</code> を受けて、ws に渡します。</p>
+<pre class="code js">import { WebSocketServer } from &#x27;ws&#x27;;
+
+const server = app.listen(9343);
+const wss = new WebSocketServer({ noServer: true, maxPayload: 16 * 1024 });
+
+server.on(&#x27;upgrade&#x27;, (req, socket, head) =&gt; {
+  if (!ALLOWED_ORIGINS.has(req.headers.origin)) {
+    socket.end(&#x27;HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n&#x27;);
+    return;
+  }
+  wss.handleUpgrade(req, socket, head, (ws) =&gt; wss.emit(&#x27;connection&#x27;, ws, req));
+});
+
+wss.on(&#x27;connection&#x27;, (ws) =&gt; {
+  ws.on(&#x27;message&#x27;, (raw) =&gt; { … });
+});</pre>
+<p>Node.js 22 からは、ブラウザと同じ <code>WebSocket</code> のクライアントが組み込まれています（サーバは組み込まれていないので、ws などを使います）。</p>
+<h3 id="s4-4">4.4 WebSocket には CORS が無い</h3>
+<p>ここがいちばん大事な点です。<code>fetch</code> は、ほかのオリジンへのリクエストを CORS で守っていました（第2部 第9章）。<strong>WebSocket には CORS がありません。</strong> ほかのサイトのページの JavaScript も、<code>new WebSocket(&#x27;wss://あなたのサイト/ws&#x27;)</code> でつなげます。しかも、ブラウザはそのとき、あなたのサイトの Cookie を付けて送ります。サーバが Cookie だけでログインを確かめていると、ほかのサイトのページが、ログインしている人になりすましてメッセージを読んだり送ったりできてしまいます（Cross-Site WebSocket Hijacking）。</p>
+<p>防ぐ方法は、ハンドシェイクの <strong><code>Origin</code> ヘッダを、許したものと完全に同じか確かめる</strong>ことです。<code>Origin</code> はブラウザが付けるもので、ページの JavaScript からは変えられません。ブラウザでない客（<code>node -e</code> や curl）は好きな <code>Origin</code> を付けられますが、その人たちは、ほかの人の Cookie を持っていないので、なりすましにはなりません。</p>
+<h3 id="s4-5">4.5 届いたものを信じない、片付ける</h3>
+<p>WebSocket の向こうにいるのが、自分の作った画面だけとは限りません。</p>
+<ul><li><strong>形を確かめる</strong>: <code>JSON.parse</code> は失敗することがあります。<code>&#x27;message&#x27;</code> の中で投げた例外は、受け止める人がいないので、<strong>プロセスごと落ちて</strong>、つながっている全員が切れます。<code>try</code> で受け止め、形も確かめます（第25章の zod も使えます）</li><li><strong>大きさを決める</strong>: ws の <code>maxPayload</code> の既定は 100 MiB です。チャットなら 16 KiB などに決めます</li><li><strong>心拍</strong>: 電波が切れた客は、TCP の接続が切れたことをサーバに知らせられないので、<code>close</code> が来ないまま残ることがあります。決まった間隔で ping を送り、返事（pong）が無かったものを <code>terminate()</code> します。ブラウザは pong を自分で返すので、画面のコードには何も要りません</li><li><strong>つなぎ直し</strong>: <code>EventSource</code> と違って、<code>WebSocket</code> は切れても自分ではつなぎ直しません。画面の側で、待つ時間をだんだん長くしながら（1秒、2秒、4秒…）つなぎ直します。サーバが止まっていたときに、全員が同時にたくさんつなぎ直してこないようにするためです</li><li><strong>サーバが複数台</strong>: 1台のサーバのメモリの中で配ると、ほかの台につながっている人には届きません。Redis の Pub/Sub などで、台の間で配ります（第6部 第34章、第12部 第66章）</li></ul>
+<pre class="code sh">$ node samples/ws-demo.mjs        # 中身は読まなくてよい。ブラウザで http://127.0.0.1:9343/chat.html を2つのタブで</pre>
+<div class="try" id="try-s4-5"><p><span class="hands">手を動かす</span>受け取ったものを全員に配る WebSocket のサーバ <code>ws-echo.mjs</code> と、それを試すクライアント <code>ws-client.mjs</code> を作ります（完成形は <a href="#f-samples-ws-echo-mjs">samples/ws-echo.mjs</a>・<a href="#f-samples-ws-client-mjs">samples/ws-client.mjs</a>）。</p><label class="check"><input type="checkbox" data-done="s4-5">やった</label></div>
+<pre class="code js">// ws-echo.mjs
+import express from &#x27;express&#x27;;
+import { WebSocketServer } from &#x27;ws&#x27;;
+
+const PORT = 9347;
+const ALLOWED_ORIGINS = new Set([`http://127.0.0.1:${PORT}`, `http://localhost:${PORT}`]);
+
+const app = express();
+app.disable(&#x27;x-powered-by&#x27;);
+const server = app.listen(PORT, &#x27;127.0.0.1&#x27;, () =&gt; console.log(`ws://127.0.0.1:${PORT}/ws で待っています`));
+
+const wss = new WebSocketServer({ noServer: true, maxPayload: 16 * 1024 }); // 1つのメッセージは 16 KiB まで
+
+server.on(&#x27;upgrade&#x27;, (req, socket, head) =&gt; {
+  if (req.url !== &#x27;/ws&#x27; || !ALLOWED_ORIGINS.has(req.headers.origin)) {
+    console.log(`断りました: ${req.url} Origin=${req.headers.origin}`);
+    socket.end(&#x27;HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n&#x27;);
+    return;
+  }
+  wss.handleUpgrade(req, socket, head, (ws) =&gt; wss.emit(&#x27;connection&#x27;, ws, req));
+});
+
+wss.on(&#x27;connection&#x27;, (ws) =&gt; {
+  console.log(`つながりました（今 ${wss.clients.size} 人）`);
+  ws.on(&#x27;message&#x27;, (raw) =&gt; {
+    let msg;
+    try {
+      msg = JSON.parse(raw.toString());
+    } catch {
+      ws.send(JSON.stringify({ type: &#x27;error&#x27;, text: &#x27;JSON ではありません&#x27; })); // 落ちずに、送った人にだけ返す
+      return;
+    }
+    if (typeof msg?.text !== &#x27;string&#x27;) {
+      ws.send(JSON.stringify({ type: &#x27;error&#x27;, text: &#x27;text がありません&#x27; }));
+      return;
+    }
+    for (const client of wss.clients) {
+      client.send(JSON.stringify({ type: &#x27;chat&#x27;, text: msg.text }));
+    }
+  });
+  ws.on(&#x27;close&#x27;, () =&gt; console.log(`切れました（今 ${wss.clients.size} 人）`));
+});</pre>
+<pre class="code js">// ws-client.mjs
+const origin = process.env.ORIGIN ?? &#x27;http://127.0.0.1:9347&#x27;;
+const text = process.argv[2] ?? &#x27;こんにちは&#x27;;
+
+// ブラウザはページのオリジンを Origin に入れる。ここでは、それを手で付ける
+const ws = new WebSocket(&#x27;ws://127.0.0.1:9347/ws&#x27;, { headers: { Origin: origin } });
+
+ws.addEventListener(&#x27;open&#x27;, () =&gt; {
+  console.log(&#x27;つながりました&#x27;);
+  ws.send(JSON.stringify({ text }));
+  ws.send(&#x27;{こわれた JSON&#x27;); // わざと間違ったものも送る
+});
+ws.addEventListener(&#x27;message&#x27;, (e) =&gt; console.log(&#x27;届いた:&#x27;, e.data));
+ws.addEventListener(&#x27;error&#x27;, () =&gt; console.log(&#x27;つなげませんでした&#x27;));
+ws.addEventListener(&#x27;close&#x27;, () =&gt; console.log(&#x27;閉じました&#x27;));
+
+setTimeout(() =&gt; ws.close(), 500); // 少し待ってから閉じる</pre>
+<div class="sim" data-sim="te-s4-5-1"></div>
+<ul><li><code>process.argv[2]</code> は、<code>node ws-client.mjs こんにちは</code> の <code>こんにちは</code> です（第3部 第15章）。</li><li>2回目は <code>Origin</code> を許していないものにしたので、サーバのターミナルに <code>断りました: /ws Origin=http://other.localhost</code> が出ます。</li><li><code>{こわれた JSON</code> を送っても、サーバは落ちずに、送った人にだけエラーを返しています。<code>try</code> を外して試すと、サーバのプロセスが落ちます。</li><li>ブラウザでない客は、<code>Origin</code> を好きに付けられます（4.4節）。<code>Origin</code> の確かめは、ブラウザの中のほかのサイトのページから守るためのものです。</li></ul>
+<h2 id="s5" data-toc="5. 成果物では">5. 成果物では</h2>
+<p>成果物のタスク API では、SSE を使います。</p>
+<ul><li><code>GET /api/events</code> で <code>text/event-stream</code> を返す。タスクが作られた・変わった・消されたら、<code>task.created</code>・<code>task.updated</code>・<code>task.deleted</code> のイベントを配る（中身はタスクの JSON）</li><li><code>Last-Event-ID</code> で、切れていた間のものを送り直す。送り直せなければ <code>reset</code></li><li>心拍は 15 秒ごと</li><li>SIGTERM できれいに止めるとき、SSE の接続は終わらないので、<code>server.close()</code> の前に、全員に「これで終わり」を伝えて閉じる（第26章 8節の時間切れに頼らない）</li></ul>
+<p>第8部では、この SSE を React の画面から受け取り、一覧を新しくします。</p>
+<h2 id="s6" data-toc="6. 第4部・Flask との対応">6. 第4部・Flask との対応</h2>
+<div class="tbl"><table><tr><th>やりたいこと</th><th>Flask</th><th>第4部</th><th>この章</th></tr><tr><td>応答を少しずつ送る</td><td>ジェネレータを返す（<code>stream_with_context</code>）</td><td><code>res.write</code>（第17章）</td><td><code>res.write</code> で SSE</td></tr><tr><td>SSE</td><td>ジェネレータで <code>data: …\n\n</code> を yield</td><td>—</td><td><code>text/event-stream</code>、<code>EventSource</code></td></tr><tr><td>WebSocket</td><td>Flask-SocketIO（eventlet・gevent）、flask-sock</td><td><code>&#x27;upgrade&#x27;</code> のイベント</td><td>ws、<code>WebSocketServer</code></td></tr><tr><td>「客が切った」を知る</td><td><code>GeneratorExit</code></td><td><code>req.on(&#x27;close&#x27;)</code></td><td><code>req.on(&#x27;close&#x27;)</code>、<code>ws.on(&#x27;close&#x27;)</code>、<code>AbortSignal</code></td></tr></table></div>
+<p>Socket.IO は、WebSocket の上に、自分の決まり（つなぎ直し、部屋、送ったことの確かめ、WebSocket が使えないときのロングポーリング）を足したライブラリです。サーバとブラウザの両方に Socket.IO が要り、ふつうの <code>WebSocket</code> のクライアントとは話せません。便利ですが、この章では仕組みを見るために、ws とブラウザの <code>WebSocket</code> を使いました。</p>
+<h2 id="summary" data-toc="まとめ">まとめ</h2>
+<ul><li>サーバから知らせる方法は、ポーリング、ロングポーリング、SSE、WebSocket。一方向なら SSE かポーリング、両方向に細かく何度もなら WebSocket。要らないなら、リアルタイムにしない。</li><li>つなぎっぱなしの接続は、「客が切った」（<code>close</code>）で、タイマー・listener・覚えている接続を必ず片付ける。</li><li>SSE は <code>text/event-stream</code> のテキスト。<code>data</code> の改行は行を分け、<code>event</code>・<code>id</code> の改行は断る。<code>id</code> と <code>Last-Event-ID</code> で送り直し、心拍で切られないようにする。</li><li>WebSocket は HTTP の <code>Upgrade</code> で始まり、101 の後はフレームを送り合う。CORS が無いので、<code>Origin</code> を完全一致で確かめる。</li><li>届いたものは信じない。<code>JSON.parse</code> を受け止め、形と大きさ（<code>maxPayload</code>）を決める。心拍で、返事の無い接続を切る。画面の側は、だんだん長く待ちながらつなぎ直す。</li></ul>
+<h2 id="practice" data-toc="練習問題へ">練習問題</h2>
+<p><a href="#exercises">exercises/README.md</a> に9問あります（基本4問・応用2問・発展3問）。解答は <a href="#exercises">solutions/README.md</a> です。</p>
+<h2 id="refs" data-toc="参考資料">参考資料</h2>
+<ul><li>HTML Living Standard「Server-sent events」: <a href="https://html.spec.whatwg.org/multipage/server-sent-events.html" target="_blank" rel="noopener">https://html.spec.whatwg.org/multipage/server-sent-events.html</a></li><li>MDN「サーバー送信イベントの使用」: <a href="https://developer.mozilla.org/ja/docs/Web/API/Server-sent_events/Using_server-sent_events" target="_blank" rel="noopener">https://developer.mozilla.org/ja/docs/Web/API/Server-sent_events/Using_server-sent_events</a></li><li>MDN「WebSocket API」: <a href="https://developer.mozilla.org/ja/docs/Web/API/WebSockets_API" target="_blank" rel="noopener">https://developer.mozilla.org/ja/docs/Web/API/WebSockets_API</a></li><li>RFC 6455「The WebSocket Protocol」: <a href="https://www.rfc-editor.org/rfc/rfc6455" target="_blank" rel="noopener">https://www.rfc-editor.org/rfc/rfc6455</a></li><li>ws: <a href="https://github.com/websockets/ws" target="_blank" rel="noopener">https://github.com/websockets/ws</a></li><li>Node.js 公式「Event: &#x27;upgrade&#x27;」: <a href="https://nodejs.org/api/http.html#event-upgrade_1" target="_blank" rel="noopener">https://nodejs.org/api/http.html#event-upgrade_1</a></li><li>Node.js 公式「WebSocket」（クライアント）: <a href="https://nodejs.org/api/globals.html#websocket" target="_blank" rel="noopener">https://nodejs.org/api/globals.html#websocket</a></li><li>OWASP「WebSocket Security Cheat Sheet」: <a href="https://cheatsheetseries.owasp.org/cheatsheets/WebSocket_Security_Cheat_Sheet.html" target="_blank" rel="noopener">https://cheatsheetseries.owasp.org/cheatsheets/WebSocket_Security_Cheat_Sheet.html</a></li><li>Flask「Streaming Contents」: <a href="https://flask.palletsprojects.com/en/stable/patterns/streaming/" target="_blank" rel="noopener">https://flask.palletsprojects.com/en/stable/patterns/streaming/</a></li></ul>
+<div class="pager"><a href="../../ch26-app-structure/html/index.html">← 前: 第26章 アプリケーションの構成</a><a href="../../ch28-framework-map/html/index.html">次: 第28章 他のフレームワークの地図 →</a></div>
+</article>
+</section>
+<section class="view" id="view-exercises" data-view="exercises" hidden>
+<article>
+<h2 id="ex-top" data-toc="問題の一覧">第27章 練習問題</h2>
+<p>本文（<a href="#text">../README.md</a>）の「手を動かす」を終えてから取り組んでください。模範解答は <a href="#exercises">../solutions/README.md</a> にあります。
+この練習問題は <code>~/dev/part05/ch27-realtime/exercises/</code> で行います。最初に <code>cd exercises</code> で移動してください（<code>cd ~/dev/part05/ch27-realtime/exercises</code> と打っても構いません）。</p>
+<div class="tbl"><table class="ex-table"><tr><th>問題</th><th>種類</th><th>テーマ</th><th>本文の節</th></tr><tr><td><a href="#ex1">1</a></td><td><span class="badge b-basic">基本</span></td><td>SSE で送る文字列を作る <code>toSse</code>・<code>ping</code></td><td>3.1</td></tr><tr><td><a href="#ex2">2</a></td><td><span class="badge b-basic">基本</span></td><td>待っている人の一覧 <code>createWaiters</code></td><td>2.2</td></tr><tr><td><a href="#ex3">3</a></td><td><span class="badge b-basic">基本</span></td><td>WebSocket で届いたものを確かめる <code>isAllowedOrigin</code>・<code>parseChatMessage</code></td><td>4.4, 4.5</td></tr><tr><td><a href="#ex4">4</a></td><td><span class="badge b-basic">基本</span></td><td>どの方法を選ぶか（調べる問題）</td><td>1〜5</td></tr><tr><td><a href="#ex5">5</a></td><td><span class="badge b-app">応用</span></td><td>SSE のイベントを書く・読む</td><td>3</td></tr><tr><td><a href="#ex6">6</a></td><td><span class="badge b-app">応用</span></td><td>イベントを配るハブと、SSE のルート</td><td>3</td></tr><tr><td><a href="#ex7">7</a></td><td><span class="badge b-adv">発展</span></td><td>WebSocket のハンドシェイクとフレーム</td><td>4.1, 4.2</td></tr><tr><td><a href="#ex8">8</a></td><td><span class="badge b-adv">発展</span></td><td>WebSocket のチャットのバグを直す</td><td>4.3〜4.5</td></tr><tr><td><a href="#ex9">9</a></td><td><span class="badge b-adv">発展</span></td><td>ロングポーリングの片付け</td><td>2</td></tr></table></div>
+<p><strong>発展</strong>（7〜9）は、少し長めの問題です。できなくても次の章に進んでかまいません。</p>
+<ul><li>問題4以外は、<code>○○.mjs</code> の「ここを書く」を埋める（問題8はバグを直す）と、<code>node --test ○○.test.mjs</code> ですべてのテストが通れば完成です。最初は、問題5が 12 個中 11 個、問題6が 10 個中 8 個、問題7が 11 個中 9 個、問題8が 8 個中 7 個、問題9が 9 個中 6 個失敗します。</li><li>問題6の <code>event-hub.mjs</code> は、同じフォルダの <code>sse-format.mjs</code>（問題5）を使います。問題6で送るのは1行の <code>data</code> だけなので、問題5が終わっていなくても試せます。</li><li>問題8のテストは、サーバを別のプロセスで起動します。サーバが落ちると、次のテストの前に起動し直します。</li></ul>
+<h3 id="ex-check" data-toc="模範解答の確かめ方">模範解答の確かめ方</h3>
+<div class="tbl"><table><tr><th>問題</th><th>解答のファイル</th><th>確かめ方（<code>~/dev/part05/ch27-realtime/exercises</code> で実行）</th></tr><tr><td>1</td><td><a href="#f-solutions-sse-text-mjs">sse-text.mjs</a></td><td><code>MODULE=../solutions/sse-text.mjs node --test sse-text.test.mjs</code></td></tr><tr><td>2</td><td><a href="#f-solutions-waiters-mjs">waiters.mjs</a></td><td><code>MODULE=../solutions/waiters.mjs node --test waiters.test.mjs</code></td></tr><tr><td>3</td><td><a href="#f-solutions-chat-message-mjs">chat-message.mjs</a></td><td><code>MODULE=../solutions/chat-message.mjs node --test chat-message.test.mjs</code></td></tr><tr><td>4</td><td>このページ</td><td>—</td></tr><tr><td>5</td><td><a href="#f-solutions-sse-format-mjs">sse-format.mjs</a></td><td><code>MODULE=../solutions/sse-format.mjs node --test sse-format.test.mjs</code></td></tr><tr><td>6</td><td><a href="#f-solutions-event-hub-mjs">event-hub.mjs</a></td><td><code>MODULE=../solutions/event-hub.mjs node --test event-hub.test.mjs</code></td></tr><tr><td>7</td><td><a href="#f-solutions-ws-protocol-mjs">ws-protocol.mjs</a></td><td><code>MODULE=../solutions/ws-protocol.mjs node --test ws-protocol.test.mjs</code></td></tr><tr><td>8</td><td><a href="#f-solutions-chat-mjs">chat.mjs</a></td><td><code>MODULE=../solutions/chat.mjs node --test chat.test.mjs</code></td></tr><tr><td>9</td><td><a href="#f-solutions-long-poll-mjs">long-poll.mjs</a></td><td><code>MODULE=../solutions/long-poll.mjs node --test long-poll.test.mjs</code></td></tr></table></div>
+<p><code>MODULE=ファイル</code> を前に付けると、テストが読み込むファイルを、自分のものから模範解答に切り替えられます。</p>
+<div class="toolbar"><button class="btn" id="open-all">解答をすべて開く</button><button class="btn" id="close-all">解答をすべて閉じる</button></div>
+<div class="ex" id="ex1">
+<h3 data-toc="1 SSE で送る文字列を作る toSse・ping"><span class="badge b-basic">基本</span>問題1 SSE で送る文字列を作る toSse・ping<label class="check"><input type="checkbox" data-done="ex1">できた</label></h3>
+<div class="meta">本文 3.1 ／ 使うファイル: <a href="#f-exercises-sse-text-mjs">sse-text.mjs</a>、<a href="#f-exercises-sse-text-test-mjs">sse-text.test.mjs</a></div>
+<p>SSE で1つのイベントを送るときの文字列を作る関数を、<a href="#f-exercises-sse-text-mjs">sse-text.mjs</a> に作ってください（本文3.1節）。</p>
+<pre class="code js">toSse({ data: &#x27;hello&#x27; });                          // → &#x27;data: &quot;hello&quot;\n\n&#x27;
+toSse({ event: &#x27;task&#x27;, data: { id: 7 }, id: 42 });  // → &#x27;event: task\ndata: {&quot;id&quot;:7}\nid: 42\n\n&#x27;
+ping();                                            // → &#x27;: ping\n\n&#x27;</pre>
+<ul><li><strong><code>toSse({ event, data, id })</code></strong>: <code>event:</code>・<code>data:</code>・<code>id:</code> の順に1行ずつ書き、最後に空の行（<code>\n</code>）を足す
+<ul><li><code>data</code> は、いつも <code>JSON.stringify</code> してから書く（文字列も <code>&quot;hello&quot;</code> になる）</li><li><code>event</code>・<code>id</code> は、<code>undefined</code> のときだけ行ごと書かない（<code>id: 0</code> は書く）</li></ul></li><li><strong><code>ping()</code></strong>: 心拍のコメントの行 <code>: ping</code> と、空の行</li></ul>
+<div class="sim" data-sim="ex-ex1-1"></div>
+<details class="hint"><summary>ヒント</summary><div class="inner"><ul><li>本文の <code>sse-clock.mjs</code> で、<code>res.write</code> に渡した文字列と同じ形です。</li><li>空の文字列 <code>let text = &#x27;&#x27;</code> に、<code>text += …</code> で行を足していきます。</li><li><code>data</code> の中の改行は、<code>JSON.stringify</code> で <code>\n</code> の2文字になるので、行が分かれません。JSON にしない文字列を送るときの決まりは、問題5で扱います。</li></ul></div></details>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<pre class="code js">export function toSse({ event, data, id }) {
+  let text = &#x27;&#x27;;
+  if (event !== undefined) text += `event: ${event}\n`;
+  text += `data: ${JSON.stringify(data)}\n`;
+  if (id !== undefined) text += `id: ${id}\n`;
+  return text + &#x27;\n&#x27;;
+}
+
+export function ping() {
+  return &#x27;: ping\n\n&#x27;;
+}</pre>
+<ul><li><code>if (id)</code> と書くと、<code>id: 0</code> が書かれません。「無い」は <code>undefined</code> だけ、と決めて比べます。</li><li><code>event</code> に改行が入っていると、そこから先が別の行として読まれます。この問題では <code>event</code> は自分のコードが決めた名前だけを渡す前提ですが、問題5の <code>formatEvent</code> では、改行を見つけたら断ります。</li></ul>
+<div class="ans-file" id="f-solutions-sse-text-mjs"><pre class="code js" data-cap="solutions/sse-text.mjs">// 練習問題1 の模範解答
+export function toSse({ event, data, id }) {
+  let text = &#x27;&#x27;;
+  if (event !== undefined) text += `event: ${event}\n`;
+  text += `data: ${JSON.stringify(data)}\n`;
+  if (id !== undefined) text += `id: ${id}\n`;
+  return text + &#x27;\n&#x27;;
+}
+
+export function ping() {
+  return &#x27;: ping\n\n&#x27;;
+}</pre></div>
+</div></details>
+</div>
+<div class="ex" id="ex2">
+<h3 data-toc="2 待っている人の一覧 createWaiters"><span class="badge b-basic">基本</span>問題2 待っている人の一覧 createWaiters<label class="check"><input type="checkbox" data-done="ex2">できた</label></h3>
+<div class="meta">本文 2.2 ／ 使うファイル: <a href="#f-exercises-waiters-mjs">waiters.mjs</a>、<a href="#f-exercises-waiters-test-mjs">waiters.test.mjs</a></div>
+<p>ロングポーリングで「新しいものが来たら、待っている全員を起こす」ための一覧を、<a href="#f-exercises-waiters-mjs">waiters.mjs</a> の <code>createWaiters()</code> に作ってください（本文2.2節）。</p>
+<div class="tbl"><table><tr><th>関数</th><th>すること</th></tr><tr><td><code>add(fn)</code></td><td><code>fn</code> を一覧に入れる。<strong>一覧から外す関数</strong>を返す</td></tr><tr><td><code>notifyAll(value)</code></td><td>一覧の全員を <code>fn(value)</code> で呼び、一覧を空にする</td></tr><tr><td><code>size()</code></td><td>一覧に入っている数</td></tr></table></div>
+<ul><li>外す関数を2回呼んでも、ほかの人は消えない</li><li><code>notifyAll</code> の途中で <code>add</code> された人は、その回には呼ばない（次の <code>notifyAll</code> で呼ぶ）</li></ul>
+<div class="sim" data-sim="ex-ex2-1"></div>
+<details class="hint"><summary>ヒント</summary><div class="inner"><ul><li>一覧は <code>new Set()</code> にすると、<code>add</code>・<code>delete</code>・<code>size</code> がそのまま使えます。</li><li><code>notifyAll</code> では、先に <code>[...一覧]</code> で配列に写してから <code>clear()</code> し、写した配列の全員を呼びます。</li><li>外す関数を返すのは、本文の <code>long-wait.mjs</code> で <code>bus.off</code> を呼んだのと同じ「片付け」を、使う人がいつでもできるようにするためです。</li></ul></div></details>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<pre class="code js">export function createWaiters() {
+  const waiting = new Set();
+  return {
+    add(fn) {
+      waiting.add(fn);
+      return () =&gt; {
+        waiting.delete(fn);
+      };
+    },
+    notifyAll(value) {
+      const list = [...waiting];
+      waiting.clear();
+      for (const fn of list) fn(value);
+    },
+    size() {
+      return waiting.size;
+    },
+  };
+}</pre>
+<ul><li><code>Set</code> の <code>delete</code> は、無いものを消そうとしても何もしません。だから外す関数を2回呼んでも安全です。</li><li>先に写してから空にするので、呼ばれた人の中で <code>add</code> しても、この回のループには入りません。</li><li>問題9の <code>createWaiter</code> は、これにタイマーと <code>AbortSignal</code> を足して、どの終わり方でも片付けるものです。</li></ul>
+<div class="ans-file" id="f-solutions-waiters-mjs"><pre class="code js" data-cap="solutions/waiters.mjs">// 練習問題2 の模範解答
+export function createWaiters() {
+  const waiting = new Set();
+  return {
+    add(fn) {
+      waiting.add(fn);
+      return () =&gt; {
+        waiting.delete(fn);
+      };
+    },
+    notifyAll(value) {
+      const list = [...waiting];
+      waiting.clear();
+      for (const fn of list) fn(value);
+    },
+    size() {
+      return waiting.size;
+    },
+  };
+}</pre></div>
+</div></details>
+</div>
+<div class="ex" id="ex3">
+<h3 data-toc="3 WebSocket で届いたものを確かめる isAllowedOrigin・parseChatMessage"><span class="badge b-basic">基本</span>問題3 WebSocket で届いたものを確かめる isAllowedOrigin・parseChatMessage<label class="check"><input type="checkbox" data-done="ex3">できた</label></h3>
+<div class="meta">本文 4.4, 4.5 ／ 使うファイル: <a href="#f-exercises-chat-message-mjs">chat-message.mjs</a>、<a href="#f-exercises-chat-message-test-mjs">chat-message.test.mjs</a></div>
+<p><a href="#f-exercises-chat-message-mjs">chat-message.mjs</a> に、2つの関数を作ってください（本文4.4・4.5節）。</p>
+<ul><li><strong><code>isAllowedOrigin(origin, allowed)</code></strong>: <code>origin</code> が、配列 <code>allowed</code> のどれかと<strong>完全に同じ</strong>なら <code>true</code>。<code>undefined</code> や、似ているだけのもの（大文字にしたもの、後ろに何か付いたもの）は <code>false</code></li><li><strong><code>parseChatMessage(raw)</code></strong>: 届いたもの（文字列か <code>Buffer</code>）を確かめ、<code>{ ok: true, value: { type: &#x27;chat&#x27;, text } }</code> か <code>{ ok: false, error: 説明 }</code> を返す
+<ul><li>JSON でなければ <code>ok: false</code>（<strong>例外を投げない</strong>）</li><li><code>type</code> が <code>&#x27;chat&#x27;</code> で、<code>text</code> が文字列。<code>text</code> は前後の空白を取って 1〜500 文字</li><li><code>value</code> には、空白を取った <code>text</code> を入れる</li></ul></li></ul>
+<div class="sim" data-sim="ex-ex3-1"></div>
+<details class="hint"><summary>ヒント</summary><div class="inner"><ul><li><code>allowed.includes(origin)</code> は、完全に同じものがあるかを調べます。</li><li><code>String(raw)</code> で、<code>Buffer</code> も文字列にできます。</li><li><code>JSON.parse</code> は <code>try { … } catch { … }</code> で囲みます。<code>&#x27;null&#x27;</code> や <code>&#x27;123&#x27;</code> も JSON としては正しいので、結果がオブジェクトかどうかも確かめます（<code>msg === null || typeof msg !== &#x27;object&#x27;</code>）。</li><li>本文の <code>ws-echo.mjs</code> の <code>message</code> の中身を、関数に取り出したものです。</li></ul></div></details>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<pre class="code js">export function isAllowedOrigin(origin, allowed) {
+  return typeof origin === &#x27;string&#x27; &amp;&amp; allowed.includes(origin);
+}
+
+export function parseChatMessage(raw) {
+  let msg;
+  try {
+    msg = JSON.parse(String(raw));
+  } catch {
+    return { ok: false, error: &#x27;JSON ではありません&#x27; };
+  }
+  if (msg === null || typeof msg !== &#x27;object&#x27; || msg.type !== &#x27;chat&#x27;) {
+    return { ok: false, error: &#x27;type は chat です&#x27; };
+  }
+  if (typeof msg.text !== &#x27;string&#x27;) return { ok: false, error: &#x27;text は文字列です&#x27; };
+  const text = msg.text.trim();
+  if (text.length &lt; 1 || text.length &gt; 500) return { ok: false, error: &#x27;text は 1〜500 文字です&#x27; };
+  return { ok: true, value: { type: &#x27;chat&#x27;, text } };
+}</pre>
+<ul><li><code>origin.startsWith(&#x27;http://localhost&#x27;)</code> のような比べ方は、<code>http://localhost.other.example</code> も通してしまいます。許すものを並べて、完全に同じかだけを見ます（本文4.4節）。</li><li><code>&#x27;message&#x27;</code> の中で例外が出ると、サーバのプロセスごと落ちます。ここで受け止めて <code>ok: false</code> にするので、呼ぶ側は「送った人にだけエラーを返す」だけで済みます（問題8）。</li></ul>
+<div class="ans-file" id="f-solutions-chat-message-mjs"><pre class="code js" data-cap="solutions/chat-message.mjs">// 練習問題3 の模範解答
+export function isAllowedOrigin(origin, allowed) {
+  return typeof origin === &#x27;string&#x27; &amp;&amp; allowed.includes(origin);
+}
+
+export function parseChatMessage(raw) {
+  let msg;
+  try {
+    msg = JSON.parse(String(raw));
+  } catch {
+    return { ok: false, error: &#x27;JSON ではありません&#x27; };
+  }
+  if (msg === null || typeof msg !== &#x27;object&#x27; || msg.type !== &#x27;chat&#x27;) {
+    return { ok: false, error: &#x27;type は chat です&#x27; };
+  }
+  if (typeof msg.text !== &#x27;string&#x27;) return { ok: false, error: &#x27;text は文字列です&#x27; };
+  const text = msg.text.trim();
+  if (text.length &lt; 1 || text.length &gt; 500) return { ok: false, error: &#x27;text は 1〜500 文字です&#x27; };
+  return { ok: true, value: { type: &#x27;chat&#x27;, text } };
+}</pre></div>
+</div></details>
+</div>
+<div class="ex" id="ex4">
+<h3 data-toc="4 どの方法を選ぶか"><span class="badge b-basic">基本</span>問題4 どの方法を選ぶか（調べる問題）<label class="check"><input type="checkbox" data-done="ex4">できた</label></h3>
+<div class="meta">本文 1〜5 ／ 使うファイル: このページ</div>
+<p>次のそれぞれで、ポーリング・ロングポーリング・SSE・WebSocket・「リアルタイムにしない（ページを読み直したときに新しくなればよい）」のどれを選びますか。理由も書いてください。答えは1つとは限りません。</p>
+<ol><li>タスク管理アプリで、ほかの人がタスクを足したら、一覧に出るようにしたい（数秒遅れてもよい）</li><li>1対1のチャット。相手が入力中かどうか（「入力中…」）も見せたい</li><li>時間のかかる CSV の取り込みの、進み具合（何 % 終わったか）を見せたい</li><li>1日に1回だけ変わる「今日のお知らせ」</li><li>何人もが同時に書き込めるホワイトボード。線を引いたら、ほかの人の画面にすぐ出る</li><li>会社の中の古いプロキシを通るので、長くつなぎっぱなしの接続が切られやすい環境で、通知を出したい</li><li>株価のように、1秒に何回も値が変わるものを、たくさんの人に見せたい（見る人からは何も送らない）</li></ol>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<div class="tbl"><table><tr><th>#</th><th>選ぶもの</th><th>理由</th></tr><tr><td>1</td><td>SSE（または 10〜30 秒ごとのポーリング）</td><td>サーバから知らせるだけで、客から送るものはふつうの HTTP（<code>POST /api/tasks</code>）で足りる。数秒遅れてよいなら、ポーリングがいちばん簡単で、壊れにくい。成果物では SSE にする</td></tr><tr><td>2</td><td>WebSocket</td><td>両方向に、細かいもの（入力中の合図）を何度も送る。SSE でも「送るのは POST」にすればできるが、1文字ごとに HTTP のリクエストを作るのは重い</td></tr><tr><td>3</td><td>SSE（またはポーリング）</td><td>サーバから客への一方向。終われば閉じる。ポーリングなら「<code>GET /imports/7</code> で <code>progress</code> を見る」でもよい</td></tr><tr><td>4</td><td>リアルタイムにしない</td><td>1日に1回なら、ページを開いたときに読めば十分。<code>Cache-Control</code> でキャッシュさせる（第2部 第7章）</td></tr><tr><td>5</td><td>WebSocket</td><td>両方向に、とても多く、遅れなく送る</td></tr><tr><td>6</td><td>ポーリング（またはロングポーリング）</td><td>つなぎっぱなしにしないので、プロキシに切られても困らない。SSE も、切られたら自分でつなぎ直し、<code>Last-Event-ID</code> で続きから読めるので、心拍を短くすれば使えることが多い</td></tr><tr><td>7</td><td>SSE</td><td>サーバから客への一方向で、HTTP のままなので、HTTP/2 でまとめられ、CDN やプロキシも通りやすい。値が速く変わるなら「最新の値だけを送る（途中は捨てる）」ようにする</td></tr></table></div>
+<p>選び方の順番は、「リアルタイムが要るか → 一方向か → 一方向なら SSE か ポーリング、両方向なら WebSocket」です。WebSocket は何でもできますが、つなぎ直し、心拍、認証、ロードバランサの設定などを全部自分で考えることになるので、要るときだけ使います。</p>
+
+</div></details>
+</div>
+<div class="ex" id="ex5">
+<h3 data-toc="5 SSE のイベントを書く・読む"><span class="badge b-app">応用</span>問題5 SSE のイベントを書く・読む<label class="check"><input type="checkbox" data-done="ex5">できた</label></h3>
+<div class="meta">本文 3 ／ 使うファイル: <a href="#f-exercises-sse-format-mjs">sse-format.mjs</a>、<a href="#f-exercises-sse-format-test-mjs">sse-format.test.mjs</a></div>
+<p><a href="#f-exercises-sse-format-mjs">sse-format.mjs</a> の3つの関数を、SSE の仕様（HTML Living Standard の「Server-sent events」）どおりにしてください。</p>
+<p><strong><code>formatEvent({ data, event, id, retry, comment })</code></strong></p>
+<ul><li>書く順番は <code>: comment</code>・<code>event:</code>・<code>data:</code>・<code>id:</code>・<code>retry:</code> で、最後に空の行</li><li><code>data</code> の中の改行（<code>\r\n</code>・<code>\n</code>・<code>\r</code>）は、<code>data:</code> の行を分ける。<code>data</code> が文字列でなければ <code>TypeError</code></li><li><code>comment</code> も、改行ごとに <code>: </code> の行を分ける</li><li><code>event</code>・<code>id</code> に改行が入っていたら <code>TypeError</code>（そこから先が別の行として読まれ、偽のイベントを作れてしまう）。<code>id</code> に NULL（<code>\0</code>）が入っていても <code>TypeError</code></li><li><code>retry</code> は 0 以上の整数だけ</li></ul>
+<p><strong><code>createEventStreamParser(onEvent, { onRetry })</code></strong> は、届いた文字列を少しずつ <code>push(chunk)</code> で受け取り、最後に <code>end()</code> を呼ばれる読み手です。</p>
+<ul><li>行の終わりは <code>\r\n</code>・<code>\n</code>・<code>\r</code> のどれでもよい。チャンクの最後が <code>\r</code> なら、次のチャンクの最初が <code>\n</code> かもしれないので、待つ</li><li>最初の BOM（<code>﻿</code>）は捨てる</li><li><code>:</code> で始まる行はコメントなので無視</li><li><code>名前: 値</code> の、<code>:</code> の後の空白は<strong>1つだけ</strong>取る。<code>:</code> が無い行は、行全体が名前で、値は空</li><li><code>data</code> は値に <code>\n</code> を足してためる。<code>event</code> は種類、<code>id</code> は最後の id（NULL を含むものは無視）、<code>retry</code> は数字だけのときに <code>onRetry(ms)</code>。ほかの名前は無視</li><li>空の行が来たら、ためた <code>data</code> の最後の <code>\n</code> を取って <code>onEvent({ type, data, lastEventId })</code>。<code>type</code> が無ければ <code>message</code>。<code>data</code> が空（<code>data</code> の行が1つも無い）なら送らない。<code>type</code> と <code>data</code> は空に戻すが、<strong><code>lastEventId</code> は戻さない</strong>（次のイベントにも引き継がれる）</li><li><code>end()</code> のときに、空の行で終わっていないイベントは捨てる</li></ul>
+<pre class="code sh">$ node --test sse-format.test.mjs</pre>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<p><a href="#f-solutions-sse-format-mjs">sse-format.mjs</a> を見てください。</p>
+<ul><li><strong>改行の注入</strong>: <code>event</code> に <code>&quot;task\ndata: 偽物&quot;</code> を入れられると、読む側には <code>event: task</code> と <code>data: 偽物</code> の2行に見えます。ユーザーが入れた文字を <code>event</code> や <code>id</code> に使うときは、改行を断ります。<code>data</code> の改行は、<code>data:</code> の行を分ければ、元に戻せます</li><li><strong><code>split(&#x27;\n\n&#x27;)</code> で読まない</strong>: 仕様では <code>\r\n</code> と <code>\r</code> も行の終わりです。さらに、チャンクの境目が <code>\r</code> と <code>\n</code> の間に来ることがあります。最後が <code>\r</code> のときは、次のチャンクを待ってから決めます</li><li><strong>空白は1つだけ</strong>: <code>trim()</code> すると、<code>data:  b</code>（2つ目の空白が中身）や、行の最後の空白（中身）まで消えてしまいます</li><li><strong>id は引き継ぐ</strong>: <code>lastEventId</code> は、<code>id:</code> の行が来るまで前の値のままです。ブラウザはこの値を、つなぎ直すときに <code>Last-Event-ID</code> で送ります</li><li>本物の画面ではブラウザの <code>EventSource</code> が読むので、自分で読み手を書くことはあまりありません。ただ、<code>fetch</code> で SSE を読みたいとき（<code>POST</code> で始めたい、ヘッダを付けたい、など）は、この読み手が要ります。生成 AI の API の「少しずつ返す」応答も、この形のことが多いです</li></ul>
+<div class="ans-file" id="f-solutions-sse-format-mjs"><pre class="code js" data-cap="solutions/sse-format.mjs">// 練習問題5の模範解答: SSE のイベントを書く・読む（HTML Living Standard の「Server-sent events」9.2）
+
+const NEWLINE = /\r\n|\r|\n/;
+
+/**
+ * 1つのイベントを、text/event-stream の形にする
+ * @param {{ data?: string, event?: string, id?: string | number, retry?: number, comment?: string }} e
+ */
+export function formatEvent({ data, event, id, retry, comment } = {}) {
+  let s = &#x27;&#x27;;
+  // 追加: 1行にしか書けない項目に改行が入ると、そこから先が「別の行」として読まれてしまう（偽のイベントを作られる）
+  const oneLine = (name, v) =&gt; {
+    if (/[\r\n]/.test(v)) throw new TypeError(`${name} に改行は入れられません`);
+    return v;
+  };
+  if (comment !== undefined) for (const line of String(comment).split(NEWLINE)) s += `: ${line}\n`;
+  if (event !== undefined) s += `event: ${oneLine(&#x27;event&#x27;, String(event))}\n`;
+  if (data !== undefined) {
+    if (typeof data !== &#x27;string&#x27;) throw new TypeError(&#x27;data は文字列にしてください（オブジェクトは JSON.stringify してから）&#x27;);
+    for (const line of data.split(NEWLINE)) s += `data: ${line}\n`; // 修正: 改行ごとに data: の行を分ける
+  }
+  if (id !== undefined) {
+    const v = oneLine(&#x27;id&#x27;, String(id));
+    if (v.includes(&#x27;\0&#x27;)) throw new TypeError(&#x27;id に NULL は入れられません&#x27;); // 読む側が捨ててしまう
+    s += `id: ${v}\n`;
+  }
+  if (retry !== undefined) {
+    if (!Number.isInteger(retry) || retry &lt; 0) throw new TypeError(&#x27;retry は 0 以上の整数（ミリ秒）です&#x27;);
+    s += `retry: ${retry}\n`;
+  }
+  return `${s}\n`;
+}
+
+/**
+ * text/event-stream を少しずつ読む。届いた文字列を push し、最後に end を呼ぶ
+ * @param {(e: { type: string, data: string, lastEventId: string }) =&gt; void} onEvent
+ * @param {{ onRetry?: (ms: number) =&gt; void }} [options]
+ */
+export function createEventStreamParser(onEvent, { onRetry } = {}) {
+  let buffer = &#x27;&#x27;;
+  let first = true;
+  let data = &#x27;&#x27;;
+  let type = &#x27;&#x27;;
+  let lastEventId = &#x27;&#x27;; // 修正: id は、次のイベントにも引き継がれる（イベントごとに消さない）
+
+  function line(l) {
+    if (l === &#x27;&#x27;) {
+      // 空の行: イベントを送る。data が無ければ、何も送らずに捨てる
+      if (data !== &#x27;&#x27;) onEvent({ type: type || &#x27;message&#x27;, data: data.slice(0, -1), lastEventId });
+      data = &#x27;&#x27;;
+      type = &#x27;&#x27;;
+      return;
+    }
+    if (l.startsWith(&#x27;:&#x27;)) return; // コメント
+    const i = l.indexOf(&#x27;:&#x27;);
+    const field = i === -1 ? l : l.slice(0, i); // 追加: : が無い行は、行全体が名前で、値は空
+    let value = i === -1 ? &#x27;&#x27; : l.slice(i + 1);
+    if (value.startsWith(&#x27; &#x27;)) value = value.slice(1); // 修正: 取るのは最初の空白1つだけ
+    if (field === &#x27;event&#x27;) type = value;
+    else if (field === &#x27;data&#x27;) data += `${value}\n`;
+    else if (field === &#x27;id&#x27;) {
+      if (!value.includes(&#x27;\0&#x27;)) lastEventId = value;
+    } else if (field === &#x27;retry&#x27;) {
+      if (/^[0-9]+$/.test(value)) onRetry?.(Number(value));
+    } // 知らない名前は無視
+  }
+
+  return {
+    push(chunk) {
+      buffer += chunk;
+      if (first &amp;&amp; buffer.length &gt; 0) {
+        if (buffer.charCodeAt(0) === 0xfeff) buffer = buffer.slice(1); // 先頭の BOM は捨てる
+        first = false;
+      }
+      // 修正: 行の終わりは \r\n・\n・\r のどれでもよい。ただし、最後が \r なら、次に \n が来るかもしれないので待つ
+      for (;;) {
+        const m = /\r\n|\n|\r/.exec(buffer);
+        if (!m) break;
+        if (m[0] === &#x27;\r&#x27; &amp;&amp; m.index === buffer.length - 1) break;
+        line(buffer.slice(0, m.index));
+        buffer = buffer.slice(m.index + m[0].length);
+      }
+    },
+    end() {
+      if (buffer.endsWith(&#x27;\r&#x27;)) {
+        line(buffer.slice(0, -1));
+        buffer = &#x27;&#x27;;
+      }
+      // 空の行で終わっていないイベントは、送らずに捨てる（途中で切れたもの）
+      buffer = &#x27;&#x27;;
+      data = &#x27;&#x27;;
+      type = &#x27;&#x27;;
+    },
+  };
+}
+
+/** 全部そろった文字列を読む（テストや、小さなものを読むとき用） */
+export function parseEventStream(text) {
+  const events = [];
+  let retry;
+  const p = createEventStreamParser((e) =&gt; events.push(e), { onRetry: (ms) =&gt; (retry = ms) });
+  p.push(text);
+  p.end();
+  return { events, retry };
+}</pre></div>
+</div></details>
+</div>
+<div class="ex" id="ex6">
+<h3 data-toc="6 イベントを配るハブと、SSE のルート"><span class="badge b-app">応用</span>問題6 イベントを配るハブと、SSE のルート<label class="check"><input type="checkbox" data-done="ex6">できた</label></h3>
+<div class="meta">本文 3 ／ 使うファイル: <a href="#f-exercises-event-hub-mjs">event-hub.mjs</a>、<a href="#f-exercises-event-hub-test-mjs">event-hub.test.mjs</a></div>
+<p><a href="#f-exercises-event-hub-mjs">event-hub.mjs</a> の <code>createEventHub({ bufferSize })</code> と <code>sseRoute(hub, { heartbeatMs, retryMs })</code> を完成させてください。成果物では、タスクが作られたり変わったりしたときに、これで画面に知らせます。</p>
+<p><strong><code>createEventHub</code></strong></p>
+<ul><li><code>publish(type, data)</code>: id（<code>&#x27;1&#x27;</code>・<code>&#x27;2&#x27;</code>・… の文字列）を付けて、受け取っている全員に <code>{ id, type, data }</code> を配る。<code>data</code> が文字列でなければ JSON にする。最後の <code>bufferSize</code> 個（既定 100）を覚えておく</li><li><code>subscribe(lastEventId, listener)</code>: 受け取り始め、やめる関数を返す。<code>lastEventId</code> があれば、覚えている中の、それより後のものを先に <code>listener</code> に渡す。送り直せない（覚えている一番古いものより前、今より後、数でない）ときは、<code>{ id: 今の id, type: &#x27;reset&#x27;, data: &#x27;&#x27; }</code> を1つ渡す（画面は全部を読み直す）</li><li><code>size()</code> は受け取っている数、<code>buffered()</code> は覚えている数</li></ul>
+<p><strong><code>sseRoute</code></strong></p>
+<ul><li><code>text/event-stream</code>、<code>Cache-Control: no-cache</code> で返し、最初に <code>retry: retryMs</code> を送る</li><li><code>Last-Event-ID</code> ヘッダ（無ければ <code>?lastEventId=</code>）を <code>subscribe</code> に渡す。ブラウザの <code>EventSource</code> は、最初の接続ではヘッダを付けられないため、クエリでも受け付けます</li><li><code>heartbeatMs</code> ごとにコメント（<code>: ping</code>）を送る</li><li>客が切ったら、ハブから外れ、タイマーを止める</li></ul>
+<pre class="code sh">$ node --test event-hub.test.mjs</pre>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<p><a href="#f-solutions-event-hub-mjs">event-hub.mjs</a> を見てください。</p>
+<ul><li><strong>送り直せる範囲</strong>: 覚えているのが id 8〜10 なら、<code>Last-Event-ID: 7</code>（8 から欲しい）までは送り直せます。<code>6</code> だと 7 が抜けるので、黙って 8 から送ると、画面は 7 を知らないままになります。抜けがあるときは <code>reset</code> を送り、画面に全部を読み直してもらいます</li><li><strong>今より後の id</strong>: サーバを再起動すると、id は 1 から数え直します。画面は前の <code>Last-Event-ID: 120</code> を送ってくるので、これも <code>reset</code> にします。本物では、id にサーバの起動ごとの印を入れたり、データベースの通し番号を使ったりします</li><li><strong>配る途中で外されても</strong>: <code>listener</code> の中で <code>unsubscribe</code> が呼ばれることがあるので、<code>Set</code> の写し（<code>[...listeners]</code>）を回しています</li><li><strong>後片付け</strong>: <code>req.on(&#x27;close&#x27;)</code> で外さないと、切れた客の <code>res</code> に書き続けます。<code>res.write</code> は切れた後も例外を投げずに <code>false</code> を返すだけなので、気づきにくいバグです</li><li><strong><code>X-Accel-Buffering: no</code></strong>: nginx は、既定で応答をためてから送ります。SSE がまとめて遅れて届く原因になるので、このヘッダで止めます。圧縮のミドルウェア（<code>compression</code>）も、同じようにためてしまうことがあります</li><li><strong>サーバが複数台</strong>: このハブはプロセスの中のメモリなので、別のプロセスで <code>publish</code> したものは届きません。複数台にするときは、Redis の Pub/Sub などで、プロセスの間で配ります（第6部 第34章、第12部 第66章）</li></ul>
+<div class="ans-file" id="f-solutions-event-hub-mjs"><pre class="code js" data-cap="solutions/event-hub.mjs">// 練習問題6の模範解答: イベントを配る「ハブ」と、SSE のルート
+import { formatEvent } from &#x27;./sse-format.mjs&#x27;;
+
+/**
+ * @param {{ bufferSize?: number }} [options]  送り直しのために覚えておくイベントの数
+ */
+export function createEventHub({ bufferSize = 100 } = {}) {
+  if (!Number.isInteger(bufferSize) || bufferSize &lt; 1) throw new RangeError(&#x27;bufferSize は 1 以上の整数です&#x27;);
+  const buffer = []; // { id, type, data }。id は 1, 2, 3, … の数（文字列で渡す）
+  const listeners = new Set();
+  let lastId = 0;
+
+  return {
+    /** イベントを配る。id（文字列）を返す */
+    publish(type, data) {
+      const e = { id: String(++lastId), type, data: typeof data === &#x27;string&#x27; ? data : JSON.stringify(data) };
+      buffer.push(e);
+      if (buffer.length &gt; bufferSize) buffer.shift(); // 追加: 古いものから捨てて、覚える量を決めた数までにする
+      for (const fn of [...listeners]) fn(e); // 配っている途中で外されても困らないように、写しを回す
+      return e.id;
+    },
+
+    /**
+     * 受け取り始める。lastEventId があれば、その後のものを先に送り直す。
+     * 送り直せない（古すぎる・知らない id）ときは、type &#x27;reset&#x27; を1つ送る（客は全部を読み直す）
+     * @returns {() =&gt; void} やめる関数
+     */
+    subscribe(lastEventId, listener) {
+      if (lastEventId !== undefined &amp;&amp; lastEventId !== null &amp;&amp; lastEventId !== &#x27;&#x27;) {
+        const n = /^[0-9]{1,15}$/.test(String(lastEventId)) ? Number(lastEventId) : NaN;
+        const oldest = buffer.length &gt; 0 ? Number(buffer[0].id) : lastId + 1;
+        // 修正: 送り直せるのは「覚えている一番古いものの1つ前」から「今」まで
+        if (Number.isNaN(n) || n &gt; lastId || n &lt; oldest - 1) {
+          listener({ id: String(lastId), type: &#x27;reset&#x27;, data: &#x27;&#x27; });
+        } else {
+          for (const e of buffer) if (Number(e.id) &gt; n) listener(e);
+        }
+      }
+      listeners.add(listener);
+      return () =&gt; listeners.delete(listener); // 追加: 切れた客を外せるように
+    },
+
+    size: () =&gt; listeners.size,
+    buffered: () =&gt; buffer.length,
+  };
+}
+
+/**
+ * GET で text/event-stream を返す Express のハンドラ
+ * @param {ReturnType&lt;typeof createEventHub&gt;} hub
+ * @param {{ heartbeatMs?: number, retryMs?: number }} [options]
+ */
+export function sseRoute(hub, { heartbeatMs = 15_000, retryMs = 3_000 } = {}) {
+  return (req, res) =&gt; {
+    res.writeHead(200, {
+      &#x27;Content-Type&#x27;: &#x27;text/event-stream; charset=utf-8&#x27;,
+      &#x27;Cache-Control&#x27;: &#x27;no-cache&#x27;,
+      Connection: &#x27;keep-alive&#x27;,
+      &#x27;X-Accel-Buffering&#x27;: &#x27;no&#x27;, // nginx に「ためずに送って」と伝える
+    });
+    res.write(formatEvent({ retry: retryMs }));
+    // EventSource は最初の接続でヘッダを付けられないので、クエリでも受け付ける
+    const last = req.get(&#x27;last-event-id&#x27;) ?? req.query.lastEventId;
+    const unsubscribe = hub.subscribe(typeof last === &#x27;string&#x27; ? last : undefined, (e) =&gt; res.write(formatEvent({ id: e.id, event: e.type, data: e.data })));
+    // 追加: 心拍。何も送らない時間が続くと、途中のプロキシに切られる
+    const timer = setInterval(() =&gt; res.write(formatEvent({ comment: &#x27;ping&#x27; })), heartbeatMs);
+    // 修正: 客が切ったら、ハブから外し、タイマーも止める（外さないと、切れた客に書き続け、覚える量がふくらむ）
+    req.on(&#x27;close&#x27;, () =&gt; {
+      clearInterval(timer);
+      unsubscribe();
+    });
+  };
+}</pre></div>
+</div></details>
+</div>
+<div class="ex" id="ex7">
+<h3 data-toc="7 WebSocket のハンドシェイクとフレーム"><span class="badge b-adv">発展</span>問題7 WebSocket のハンドシェイクとフレーム<label class="check"><input type="checkbox" data-done="ex7">できた</label></h3>
+<div class="meta">本文 4.1, 4.2 ／ 使うファイル: <a href="#f-exercises-ws-protocol-mjs">ws-protocol.mjs</a>、<a href="#f-exercises-ws-protocol-test-mjs">ws-protocol.test.mjs</a></div>
+<p><a href="#f-exercises-ws-protocol-mjs">ws-protocol.mjs</a> を、RFC 6455 どおりにしてください。ふだんは ws ライブラリがすることですが、一度自分で書くと、ライブラリの設定（<code>maxPayload</code> など）の意味が分かります。</p>
+<p><strong><code>checkHandshake(req, { allowedOrigins, allowNoOrigin, protocols })</code></strong> は、<code>{ ok: true, headers }</code> か <code>{ ok: false, status, headers?, reason }</code> を返します。</p>
+<ul><li>GET でなければ 400</li><li><code>Upgrade</code> に <code>websocket</code>、<code>Connection</code> に <code>upgrade</code> という言葉が無ければ 400。どちらもカンマで区切った並びで、大文字・小文字を区別しない（<code>Connection: keep-alive, Upgrade</code> も通す）</li><li><code>Sec-WebSocket-Version</code> が <code>13</code> でなければ 426 と <code>Sec-WebSocket-Version: 13</code></li><li><code>Sec-WebSocket-Key</code> は、16 バイトを base64 にしたもの（24 文字で <code>==</code> で終わる）。違えば 400</li><li><code>Origin</code> が <code>allowedOrigins</code> に無ければ 403。<code>Origin</code> が無いときは、<code>allowNoOrigin</code> のときだけ通す</li><li>通すときの <code>headers</code> は <code>Upgrade</code>・<code>Connection</code>・<code>Sec-WebSocket-Accept</code>。客が <code>Sec-WebSocket-Protocol</code> で出した並びのうち、<code>protocols</code> にある最初のものを <code>Sec-WebSocket-Protocol</code> に入れる（無ければ付けない）</li></ul>
+<p><strong><code>encodeFrame(opcode, payload, { mask })</code></strong> と <strong><code>decodeFrame(buf, { maxPayload })</code></strong></p>
+<ul><li>長さが 125 までは2バイト目に、126〜65535 は 126 と2バイト、それより長ければ 127 と8バイト</li><li><code>mask</code>（4 バイト）を渡されたら、2バイト目の最上位のビットを立て、鍵を入れて、<code>payload</code> を XOR する</li><li><code>decodeFrame</code> は、まだ全部届いていなければ <code>null</code>。読めたら <code>{ fin, opcode, payload, size }</code>（<code>size</code> は読んだバイト数）。長さが <code>maxPayload</code> を超えると分かった時点で <code>RangeError</code>（本体が届くのを待たない）</li></ul>
+<pre class="code sh">$ node --test ws-protocol.test.mjs</pre>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<p><a href="#f-solutions-ws-protocol-mjs">ws-protocol.mjs</a> を見てください。</p>
+<ul><li><strong>Accept の意味</strong>: <code>Sec-WebSocket-Accept</code> は、「このサーバは WebSocket を分かっていて、ほかのリクエストへの応答を使い回したのではない」という確かめです。秘密を守るものではありません（鍵も GUID も見えています）</li><li><strong>Origin を確かめる理由</strong>: ブラウザの <code>WebSocket</code> には CORS がありません。ほかのサイトのページの JavaScript も、あなたのサーバに <code>new WebSocket(…)</code> でつなげ、ブラウザはそのとき、あなたのサイトの Cookie を付けて送ります。Origin を確かめないと、ログインした人になりすました接続ができてしまいます（Cross-Site WebSocket Hijacking）。<code>Origin</code> はブラウザが付けるもので、ページの JavaScript からは変えられません</li><li><strong>Origin の比べ方</strong>: <code>startsWith(&#x27;http://localhost:5173&#x27;)</code> で比べると、<code>http://localhost:5173.evil.example</code> が通ります。完全に同じかで比べます（第2部 第9章の CORS と同じ）</li><li><strong>長さを先に確かめる</strong>: 長さの欄には 2^63 まで書けます。「本体が全部届くまで、ためて待つ」と、大きな長さを送られただけでメモリを使い切ります。長さが分かった時点で断ります。ws の <code>maxPayload</code> がこれです</li><li><strong>マスク</strong>: 客から送るフレームは、必ずマスクします。WebSocket を知らない古いプロキシが、フレームの中身を HTTP のリクエストと取り違えて、キャッシュを汚す攻撃を防ぐためです。サーバから送るものは、マスクしません</li></ul>
+<div class="ans-file" id="f-solutions-ws-protocol-mjs"><pre class="code js" data-cap="solutions/ws-protocol.mjs">// 練習問題7の模範解答: WebSocket のハンドシェイクを確かめ、フレームを読み書きする（RFC 6455）
+import crypto from &#x27;node:crypto&#x27;;
+
+const GUID = &#x27;258EAFA5-E914-47DA-95CA-C5AB0DC85B11&#x27;;
+
+/** Sec-WebSocket-Accept の値 */
+export const computeAccept = (key) =&gt; crypto.createHash(&#x27;sha1&#x27;).update(key + GUID).digest(&#x27;base64&#x27;);
+
+/** &#x27;keep-alive, Upgrade&#x27; のようなカンマ区切りのヘッダに、その言葉（大文字・小文字を区別しない）があるか */
+const hasToken = (value, token) =&gt;
+  String(value ?? &#x27;&#x27;)
+    .split(&#x27;,&#x27;)
+    .some((t) =&gt; t.trim().toLowerCase() === token);
+
+/**
+ * @param {{ method: string, headers: Record&lt;string, string | undefined&gt; }} req
+ * @param {{ allowedOrigins: string[], allowNoOrigin?: boolean, protocols?: string[] }} options
+ * @returns {{ ok: true, headers: Record&lt;string, string&gt; } | { ok: false, status: number, headers?: Record&lt;string, string&gt;, reason: string }}
+ */
+export function checkHandshake(req, { allowedOrigins, allowNoOrigin = false, protocols = [] }) {
+  const h = req.headers;
+  if (req.method !== &#x27;GET&#x27;) return { ok: false, status: 400, reason: &#x27;GET だけ&#x27; };
+  // 修正: Connection は「keep-alive, Upgrade」のように並ぶことがある。完全一致で比べない
+  if (!hasToken(h.upgrade, &#x27;websocket&#x27;) || !hasToken(h.connection, &#x27;upgrade&#x27;)) return { ok: false, status: 400, reason: &#x27;Upgrade・Connection&#x27; };
+  // 追加: 知らない版には 426 と、分かる版（13）を知らせる
+  if (h[&#x27;sec-websocket-version&#x27;] !== &#x27;13&#x27;) return { ok: false, status: 426, headers: { &#x27;Sec-WebSocket-Version&#x27;: &#x27;13&#x27; }, reason: &#x27;版&#x27; };
+  // 追加: 鍵は「16 バイトを base64 にしたもの」（24 文字で == で終わる）
+  const key = h[&#x27;sec-websocket-key&#x27;];
+  if (typeof key !== &#x27;string&#x27; || !/^[A-Za-z0-9+/]{22}==$/.test(key) || Buffer.from(key, &#x27;base64&#x27;).length !== 16) {
+    return { ok: false, status: 400, reason: &#x27;Sec-WebSocket-Key&#x27; };
+  }
+  // 追加: WebSocket には CORS が無いので、Origin を自分で確かめる（ほかのサイトのページからの接続を断る）
+  const origin = h.origin;
+  if (origin === undefined ? !allowNoOrigin : !allowedOrigins.includes(origin)) return { ok: false, status: 403, reason: &#x27;Origin&#x27; };
+
+  const headers = { Upgrade: &#x27;websocket&#x27;, Connection: &#x27;Upgrade&#x27;, &#x27;Sec-WebSocket-Accept&#x27;: computeAccept(key) };
+  // 追加: 客が出したサブプロトコルのうち、サーバが分かる最初のもの。分かるものが無ければ付けない
+  const offered = String(h[&#x27;sec-websocket-protocol&#x27;] ?? &#x27;&#x27;)
+    .split(&#x27;,&#x27;)
+    .map((s) =&gt; s.trim())
+    .filter(Boolean);
+  const chosen = offered.find((p) =&gt; protocols.includes(p));
+  if (chosen) headers[&#x27;Sec-WebSocket-Protocol&#x27;] = chosen;
+  return { ok: true, headers };
+}
+
+/**
+ * フレームを作る
+ * @param {number} opcode 1: 文字、2: バイナリ、8: 閉じる、9: ping、10: pong
+ * @param {Buffer} payload
+ * @param {{ mask?: Buffer }} [options] 客から送るときは 4 バイトの mask が必要
+ */
+export function encodeFrame(opcode, payload, { mask } = {}) {
+  const len = payload.length;
+  // 修正: 長さは 125 まで1バイト、65535 まで 126 + 2 バイト、それより長ければ 127 + 8 バイト
+  const ext = len &lt; 126 ? 0 : len &lt; 65536 ? 2 : 8;
+  const head = Buffer.alloc(2 + ext + (mask ? 4 : 0));
+  head[0] = 0x80 | opcode; // FIN（これで終わり）
+  head[1] = (mask ? 0x80 : 0) | (ext === 0 ? len : ext === 2 ? 126 : 127);
+  if (ext === 2) head.writeUInt16BE(len, 2);
+  if (ext === 8) head.writeBigUInt64BE(BigInt(len), 2);
+  if (!mask) return Buffer.concat([head, payload]);
+  mask.copy(head, 2 + ext);
+  const body = Buffer.from(payload);
+  for (let i = 0; i &lt; body.length; i++) body[i] ^= mask[i % 4];
+  return Buffer.concat([head, body]);
+}
+
+/**
+ * buf の先頭から1つのフレームを読む。まだ全部届いていなければ null
+ * @returns {{ fin: boolean, opcode: number, payload: Buffer, size: number } | null}  size は読んだバイト数
+ */
+export function decodeFrame(buf, { maxPayload = 1024 * 1024 } = {}) {
+  if (buf.length &lt; 2) return null;
+  const fin = (buf[0] &amp; 0x80) !== 0;
+  const opcode = buf[0] &amp; 0x0f;
+  const masked = (buf[1] &amp; 0x80) !== 0;
+  let len = buf[1] &amp; 0x7f;
+  let offset = 2;
+  if (len === 126) {
+    if (buf.length &lt; 4) return null;
+    len = buf.readUInt16BE(2);
+    offset = 4;
+  } else if (len === 127) {
+    if (buf.length &lt; 10) return null;
+    const big = buf.readBigUInt64BE(2);
+    if (big &gt; BigInt(maxPayload)) throw new RangeError(&#x27;フレームが大きすぎます&#x27;);
+    len = Number(big);
+    offset = 10;
+  }
+  // 追加: 読む前に大きさを確かめる（大きな長さだけを送られて、メモリを使い切らないように）
+  if (len &gt; maxPayload) throw new RangeError(&#x27;フレームが大きすぎます&#x27;);
+  const maskOffset = offset;
+  if (masked) offset += 4;
+  if (buf.length &lt; offset + len) return null; // 修正: まだ届いていない。次の data を待つ
+  const payload = Buffer.from(buf.subarray(offset, offset + len));
+  if (masked) for (let i = 0; i &lt; len; i++) payload[i] ^= buf[maskOffset + (i % 4)];
+  return { fin, opcode, payload, size: offset + len };
+}</pre></div>
+</div></details>
+</div>
+<div class="ex" id="ex8">
+<h3 data-toc="8 WebSocket のチャットのバグを直す"><span class="badge b-adv">発展</span>問題8 WebSocket のチャットのバグを直す<label class="check"><input type="checkbox" data-done="ex8">できた</label></h3>
+<div class="meta">本文 4.3〜4.5 ／ 使うファイル: <a href="#f-exercises-buggy-chat-mjs">buggy-chat.mjs</a>、<a href="#f-exercises-chat-test-mjs">chat.test.mjs</a></div>
+<p><a href="#f-exercises-buggy-chat-mjs">buggy-chat.mjs</a> は、ブラウザで2つのタブを開いて試すぶんには、ちゃんと動きます（<code>node buggy-chat.mjs</code> で <a href="http://127.0.0.1:9349/chat.html" target="_blank" rel="noopener">http://127.0.0.1:9349/chat.html</a>）。でも、次の仕様に合わない所が 6 か所あります。</p>
+<ul><li><code>ws://127.0.0.1:9349/ws</code> で、<code>Origin</code> が <code>http://127.0.0.1:9349</code> か <code>http://localhost:9349</code> のときだけつなげる。ほかは 403</li><li>客は <code>{&quot;type&quot;:&quot;chat&quot;,&quot;text&quot;:&quot;…&quot;}</code> を送る。<code>text</code> は前後の空白を取って 1〜500 文字。正しければ、全員に <code>{&quot;type&quot;:&quot;chat&quot;,&quot;text&quot;:&quot;…&quot;,&quot;at&quot;:&quot;…&quot;}</code> を配る。正しくなければ、送った人だけに <code>{&quot;type&quot;:&quot;error&quot;,…}</code> を返す</li><li>何が届いても、サーバは落ちない</li><li>1つのメッセージは 16 KiB まで。超えたら閉じる（1009）</li><li><code>HEARTBEAT_MS</code> ごとに ping を送り、前の ping に返事（pong）が無かった接続は切る</li><li><code>GET /stats</code> は、今つながっている数 <code>{ &quot;clients&quot;: n }</code></li></ul>
+<pre class="code sh">$ node --test chat.test.mjs</pre>
+<p>確認3では、サーバのプロセスが落ちます。ブラウザから試しているだけでは、「いつも正しい JSON を送る画面」しか使わないので、気づけません。WebSocket の向こうにいるのが、自分の作った画面だけとは限らないことを考えてください。</p>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<p><a href="#f-solutions-chat-mjs">chat.mjs</a> を見てください。</p>
+<div class="tbl"><table><tr><th>バグ</th><th>起きていたこと</th><th>通る確認</th></tr><tr><td>Origin を確かめていない</td><td>ほかのサイトのページから、Cookie つきでつなげる</td><td>2</td></tr><tr><td><code>JSON.parse</code> を <code>try</code> で囲んでいない</td><td><code>&#x27;message&#x27;</code> の中で投げた例外は、受け止める人がいないので、プロセスごと落ちる。つながっている全員が切れる</td><td>3</td></tr><tr><td>形を確かめていない</td><td><code>text</code> が無い・数・長すぎるものも配る</td><td>4</td></tr><tr><td><code>maxPayload</code> を決めていない</td><td>既定は 100 MiB。大きなものを何回か送られると、メモリを使い切る</td><td>5</td></tr><tr><td>自分の <code>Set</code> から外していない</td><td>閉じた接続が残り続ける（数がふくらむ。閉じたものに <code>send</code> し続ける）</td><td>6, 8</td></tr><tr><td>心拍が無い</td><td>電波が切れた客は <code>close</code> が来ないので、いつまでも残る</td><td>7, 8</td></tr></table></div>
+<ul><li><code>ws</code> の <code>wss.clients</code> は、閉じた接続を自分で外してくれます。自分で <code>Set</code> を作るなら、<code>ws.on(&#x27;close&#x27;)</code> で外します</li><li><code>noServer: true</code> にして <code>&#x27;upgrade&#x27;</code> を自分で受けると、Origin のほかに、Cookie のセッションを読んで「ログインしていなければ 401」といった確かめもできます（第10部）</li><li>心拍は、ブラウザの <code>WebSocket</code> が自分で pong を返すので、画面のコードには何も書かなくてよいです。ブラウザの側から「サーバが生きているか」を知りたいときは、アプリのメッセージ（<code>{&quot;type&quot;:&quot;ping&quot;}</code>）を自分で決めます</li><li>確認1は、直す前から通ります。正しい客だけを相手にしているうちは、問題が見えません</li></ul>
+<div class="ans-file" id="f-solutions-chat-mjs"><pre class="code js" data-cap="solutions/chat.mjs">// 練習問題8の模範解答: WebSocket のチャット
+// 確かめ方（exercises の中で）: MODULE=../solutions/chat.mjs node --test chat.test.mjs
+import path from &#x27;node:path&#x27;;
+import express from &#x27;express&#x27;;
+import { WebSocketServer } from &#x27;ws&#x27;;
+
+const PORT = Number(process.env.PORT ?? 9349);
+const HEARTBEAT_MS = Number(process.env.HEARTBEAT_MS ?? 30_000);
+// 追加: つないでよいページのオリジン
+const ALLOWED_ORIGINS = new Set((process.env.ALLOWED_ORIGINS ?? `http://127.0.0.1:${PORT},http://localhost:${PORT}`).split(&#x27;,&#x27;));
+
+const app = express();
+app.disable(&#x27;x-powered-by&#x27;);
+app.use(express.static(path.join(import.meta.dirname, &#x27;../samples/public&#x27;)));
+
+const server = app.listen(PORT, &#x27;127.0.0.1&#x27;, () =&gt; {
+  console.log(`http://127.0.0.1:${PORT}/chat.html を開いてください（Ctrl+C で止める）`);
+});
+
+// 修正: 1つのメッセージの大きさを決める（既定は 100 MiB）。超えたら ws が 1009 で閉じる
+const wss = new WebSocketServer({ noServer: true, maxPayload: 16 * 1024 });
+// 修正: 自分の Set を作らず、ws が持っている wss.clients を使う（閉じたものは ws が外す）
+app.get(&#x27;/stats&#x27;, (req, res) =&gt; res.json({ clients: wss.clients.size }));
+
+// 修正: WebSocket には CORS が無い。ほかのサイトのページから、Cookie つきでつながれないように Origin を確かめる
+server.on(&#x27;upgrade&#x27;, (req, socket, head) =&gt; {
+  if (new URL(req.url, &#x27;http://x&#x27;).pathname !== &#x27;/ws&#x27; || !ALLOWED_ORIGINS.has(req.headers.origin)) {
+    socket.end(&#x27;HTTP/1.1 403 Forbidden\r\nConnection: close\r\nContent-Length: 0\r\n\r\n&#x27;);
+    return;
+  }
+  wss.handleUpgrade(req, socket, head, (ws) =&gt; wss.emit(&#x27;connection&#x27;, ws, req));
+});
+
+const send = (ws, obj) =&gt; ws.readyState === ws.OPEN &amp;&amp; ws.send(JSON.stringify(obj));
+
+wss.on(&#x27;connection&#x27;, (ws) =&gt; {
+  ws.isAlive = true;
+  ws.on(&#x27;pong&#x27;, () =&gt; (ws.isAlive = true));
+  ws.on(&#x27;error&#x27;, () =&gt; {}); // 1009 などで閉じるときの error で、プロセスを落とさない
+
+  ws.on(&#x27;message&#x27;, (raw, isBinary) =&gt; {
+    // 修正: JSON.parse の例外は、ここで受け止める。&#x27;message&#x27; の中で投げると、プロセスごと落ちる
+    let msg;
+    try {
+      msg = isBinary ? undefined : JSON.parse(raw.toString());
+    } catch {
+      msg = undefined;
+    }
+    // 修正: 形を確かめる。text は 1〜500 文字の文字列
+    const text = typeof msg?.text === &#x27;string&#x27; ? msg.text.trim() : &#x27;&#x27;;
+    if (msg?.type !== &#x27;chat&#x27; || text.length &lt; 1 || text.length &gt; 500) {
+      send(ws, { type: &#x27;error&#x27;, text: &#x27;{&quot;type&quot;:&quot;chat&quot;,&quot;text&quot;:&quot;…&quot;}（1〜500 文字）の形で送ってください&#x27; });
+      return;
+    }
+    const out = { type: &#x27;chat&#x27;, text, at: new Date().toISOString() };
+    for (const c of wss.clients) send(c, out);
+  });
+});
+
+// 追加: 心拍。返事の無い接続は切る（電波が切れた客は close が来ないので、いつまでも残る）
+const timer = setInterval(() =&gt; {
+  for (const ws of wss.clients) {
+    if (!ws.isAlive) {
+      ws.terminate();
+      continue;
+    }
+    ws.isAlive = false;
+    ws.ping();
+  }
+}, HEARTBEAT_MS);
+wss.on(&#x27;close&#x27;, () =&gt; clearInterval(timer));</pre></div>
+</div></details>
+</div>
+<div class="ex" id="ex9">
+<h3 data-toc="9 ロングポーリングの片付け"><span class="badge b-adv">発展</span>問題9 ロングポーリングの片付け<label class="check"><input type="checkbox" data-done="ex9">できた</label></h3>
+<div class="meta">本文 2 ／ 使うファイル: <a href="#f-exercises-long-poll-mjs">long-poll.mjs</a>、<a href="#f-exercises-long-poll-test-mjs">long-poll.test.mjs</a></div>
+<p><a href="#f-exercises-long-poll-mjs">long-poll.mjs</a> は、サンプルの <a href="#f-samples-polling-demo-mjs">polling-demo.mjs</a> と同じ考え方の「待つ」部分（<code>createWaiter</code>）と、そのルート（<code>longPollRoute</code>）です。ふつうに動きますが、待つのをやめるときの片付けがありません。</p>
+<ul><li><code>wait({ timeoutMs, signal })</code> は <code>&#x27;notified&#x27;</code>（<code>notifyAll</code> で起こされた）・<code>&#x27;timeout&#x27;</code>・<code>&#x27;aborted&#x27;</code>（<code>signal</code> で止められた。始める前に止まっていたら、すぐ）のどれかで終わる。どの終わり方でも、タイマー・<code>signal</code> の listener・待っている人の記録を全部片付ける</li><li>1000 人が待っても、警告（<code>MaxListenersExceededWarning</code>）を出さない</li><li><code>longPollRoute({ list, waiter, timeoutMs })</code> は <code>GET /events?since=N</code>。<code>since</code> は 0 以上の整数（それ以外は 400）。新しいものがあればすぐに 200、無ければ待つ。時間内に来なければ 204。客が先に切ったら、待つのをやめる</li></ul>
+<pre class="code sh">$ node --test long-poll.test.mjs</pre>
+<p>考えてみてください: 片付けを忘れたまま、1万人がロングポーリングで待ち、それぞれが 25 秒ごとに聞き直すと、1時間で何個の「片付け忘れ」がたまるでしょう。</p>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<p><a href="#f-solutions-long-poll-mjs">long-poll.mjs</a> を見てください。</p>
+<ul><li><strong><code>once</code> でも残る</strong>: <code>bus.once(&#x27;notify&#x27;, …)</code> は、1回呼ばれれば外れますが、時間切れや客が切ったときは呼ばれないので、残り続けます。1万人が 25 秒ごとに聞き直すと、1時間で 1万 × 144 = 144 万個の listener がたまり、<code>notify</code> のたびに、もういない客の分まで関数が呼ばれます。Node.js は、1つのイベントに 11 個以上の listener が付くと警告を出しますが、<code>setMaxListeners</code> で上限を上げてしまうと、それも出なくなります</li><li><strong>終わり方を1か所に</strong>: <code>done(why)</code> が、タイマー・<code>signal</code>・<code>Set</code> の3つを必ず片付けます。どの道を通っても <code>done</code> を呼ぶ形にすると、片付け忘れが起きにくくなります</li><li><strong><code>AbortSignal</code></strong>: 「途中でやめる」を伝える標準の方法です。<code>fetch</code> や <code>setTimeout</code>（<code>node:timers/promises</code>）も、同じ <code>signal</code> を受け取れます。ルートでは <code>res.once(&#x27;close&#x27;)</code> で <code>abort()</code> して、客が切ったことを <code>wait</code> に伝えています</li><li><strong>204 で返す</strong>: 時間切れのときに 200 の空の配列を返してもよいのですが、204 にすると「何も無かったので、すぐに聞き直して」が分かりやすくなります。<code>Cache-Control: no-store</code> は、途中のキャッシュに古い答えを覚えさせないためです</li></ul>
+<div class="ans-file" id="f-solutions-long-poll-mjs"><pre class="code js" data-cap="solutions/long-poll.mjs">// 練習問題9の模範解答: ロングポーリングの「待つ」部分と、そのルート
+
+/** 新しいものが来るまで待つ人たちを覚えておき、来たら全員を起こす */
+export function createWaiter() {
+  const waiting = new Set(); // 修正: EventEmitter の listener ではなく Set。外し忘れが見つけやすく、上限の警告も出ない
+
+  return {
+    /**
+     * @param {{ timeoutMs: number, signal?: AbortSignal }} options
+     * @returns {Promise&lt;&#x27;notified&#x27; | &#x27;timeout&#x27; | &#x27;aborted&#x27;&gt;}
+     */
+    wait({ timeoutMs, signal }) {
+      return new Promise((resolve) =&gt; {
+        if (signal?.aborted) return resolve(&#x27;aborted&#x27;);
+        // 追加: どの終わり方でも、必ず全部を片付ける
+        const done = (why) =&gt; {
+          clearTimeout(timer);
+          signal?.removeEventListener(&#x27;abort&#x27;, onAbort);
+          waiting.delete(entry);
+          resolve(why);
+        };
+        const entry = () =&gt; done(&#x27;notified&#x27;);
+        const onAbort = () =&gt; done(&#x27;aborted&#x27;);
+        const timer = setTimeout(() =&gt; done(&#x27;timeout&#x27;), timeoutMs);
+        signal?.addEventListener(&#x27;abort&#x27;, onAbort, { once: true });
+        waiting.add(entry);
+      });
+    },
+    notifyAll() {
+      for (const fn of [...waiting]) fn();
+    },
+    waiting: () =&gt; waiting.size,
+  };
+}
+
+/**
+ * GET /events?since=N のハンドラ。新しいものがあればすぐ、無ければ来るまで待って返す
+ * @param {{ list: (since: number) =&gt; object[], waiter: ReturnType&lt;typeof createWaiter&gt;, timeoutMs?: number }} deps
+ */
+export function longPollRoute({ list, waiter, timeoutMs = 25_000 }) {
+  return async (req, res) =&gt; {
+    const raw = String(req.query.since ?? &#x27;0&#x27;);
+    if (!/^[0-9]{1,15}$/.test(raw)) return res.status(400).json({ error: &#x27;since は 0 以上の整数です&#x27; }); // 追加
+    const since = Number(raw);
+    let items = list(since);
+    if (items.length === 0) {
+      // 修正: 客が先に切ったら、待つのをやめる（AbortController で、waiter から外す）
+      const ac = new AbortController();
+      const onClose = () =&gt; ac.abort();
+      res.once(&#x27;close&#x27;, onClose);
+      const why = await waiter.wait({ timeoutMs, signal: ac.signal });
+      res.off(&#x27;close&#x27;, onClose);
+      if (why === &#x27;aborted&#x27;) return; // 送る相手がいない
+      if (why === &#x27;timeout&#x27;) return res.sendStatus(204); // 修正: 何も来なければ 204。客はすぐに聞き直す
+      items = list(since);
+    }
+    res.set(&#x27;Cache-Control&#x27;, &#x27;no-store&#x27;).json({ items, last: items.at(-1)?.id ?? since });
+  };
+}</pre></div>
+</div></details>
+</div>
+<div class="pager"><a href="#text">← 本文に戻る</a><a href="../../ch28-framework-map/html/index.html">次: 第28章 他のフレームワークの地図 →</a></div>
+</article>
+</section>
+<section class="view" id="view-samples" data-view="samples" hidden>
+<article>
+<h2 id="samples-top" data-toc="サンプルの一覧">第27章 サンプル</h2>
+<h3>本文の「手を動かす」で書くプログラムの完成形</h3>
+<div class="tbl"><table><tr><th>ファイル</th><th>内容</th><th>本文の節</th><th>ポート</th></tr><tr><td><a href="#f-samples-long-wait-mjs">long-wait.mjs</a></td><td>ロングポーリング。タイマーと listener を、どの終わり方でも片付ける</td><td>2</td><td>9347</td></tr><tr><td><a href="#f-samples-sse-clock-mjs">sse-clock.mjs</a></td><td>SSE で1秒ごとに時刻を送る</td><td>3</td><td>9347</td></tr><tr><td><a href="#f-samples-ws-echo-mjs">ws-echo.mjs</a></td><td>ws で受け取ったものを全員に配る。Origin・大きさ・<code>JSON.parse</code> の失敗に気をつける</td><td>4</td><td>9347</td></tr><tr><td><a href="#f-samples-ws-client-mjs">ws-client.mjs</a></td><td><code>ws-echo.mjs</code> を試す、Node.js に組み込みの <code>WebSocket</code> のクライアント</td><td>4</td><td>—</td></tr></table></div>
+<h3>確かめるためのプログラム（中身は読まなくてよい）</h3>
+<div class="tbl"><table><tr><th>ファイル</th><th>内容</th><th>本文の節</th><th>ポート</th></tr><tr><td><a href="#f-samples-polling-demo-mjs">polling-demo.mjs</a></td><td>ポーリングとロングポーリング</td><td>2</td><td>9340</td></tr><tr><td><a href="#f-samples-sse-demo-mjs">sse-demo.mjs</a>、<a href="#f-samples-public-sse-html">public/sse.html</a></td><td>Server-Sent Events。<code>id</code> と <code>Last-Event-ID</code> での送り直し、心拍</td><td>3</td><td>9341</td></tr><tr><td><a href="#f-samples-ws-handshake-demo-mjs">ws-handshake-demo.mjs</a></td><td>WebSocket のハンドシェイクと、フレームを手で読み書きする（仕組みを見るため）</td><td>4.1, 4.2</td><td>9342</td></tr><tr><td><a href="#f-samples-ws-demo-mjs">ws-demo.mjs</a>、<a href="#f-samples-public-chat-html">public/chat.html</a></td><td>ws ライブラリのチャット。Origin の確かめ、<code>maxPayload</code>、心拍、つなぎ直し</td><td>4.3〜4.5</td><td>9343</td></tr></table></div>
+<h3>動かし方</h3>
+<p><code>~/dev/part05/ch27-realtime</code> で動かします。</p>
+<pre class="code sh">$ cd ~/dev/part05/ch27-realtime
+$ node samples/sse-demo.mjs          # ブラウザで http://127.0.0.1:9341/sse.html を2つのタブで開く
+$ node samples/ws-demo.mjs           # ブラウザで http://127.0.0.1:9343/chat.html を2つのタブで開く</pre>
+<ul><li>各ファイルの先頭のコメントに、試す <code>curl</code> や <code>node -e</code> を書いてあります</li><li><code>curl -N</code> の <code>-N</code> は「ためずに、届いたらすぐ出す」です。SSE を curl で見るときに付けます</li><li>Node.js 22 から、ブラウザと同じ <code>WebSocket</code> のクライアントが組み込まれています。ブラウザと違って、そのままでは <code>Origin</code> ヘッダを送らないので、<code>ws-demo.mjs</code> には 403 で断られます（ブラウザで試してください）。<code>ws-client.mjs</code> は、<code>Origin</code> を手で付けています</li><li>DevTools の Network タブで、SSE は「EventStream」、WebSocket は「Messages」のタブを開くと、届いたものが見られます</li></ul>
+<h3 id="grp-samples" data-toc="samples/ のファイル">samples/ のファイル</h3>
+<div class="sample" id="f-samples-long-wait-mjs"><h4>samples/long-wait.mjs</h4><details class="code-fold"><summary>コードを見る（46 行）</summary><div class="inner"><pre class="code js" data-cap="samples/long-wait.mjs">// 第27章 2節で書く、ロングポーリングのサーバの完成形
+// 使い方（~/dev/part05/ch27-realtime で）: node samples/long-wait.mjs
+//   別のターミナルで curl -s &#x27;http://127.0.0.1:9347/api/messages/wait?since=0&#x27; と打って待たせ、
+//   もう1つのターミナルで curl -s -H &#x27;Content-Type: application/json&#x27; -d &#x27;{&quot;text&quot;:&quot;やあ&quot;}&#x27; http://127.0.0.1:9347/api/messages
+import { EventEmitter } from &#x27;node:events&#x27;;
+import express from &#x27;express&#x27;;
+
+const PORT = 9347;
+const bus = new EventEmitter(); // 「新しいメッセージが来た」を知らせる
+const messages = [];
+
+const app = express();
+app.disable(&#x27;x-powered-by&#x27;);
+app.use(express.json());
+
+app.post(&#x27;/api/messages&#x27;, (req, res) =&gt; {
+  const message = { id: messages.length + 1, text: String(req.body?.text ?? &#x27;&#x27;) };
+  messages.push(message);
+  bus.emit(&#x27;message&#x27;, message);
+  res.status(201).json(message);
+});
+
+app.get(&#x27;/api/messages/wait&#x27;, (req, res) =&gt; {
+  const since = Number(req.query.since ?? 0);
+  const newer = messages.filter((m) =&gt; m.id &gt; since);
+  if (newer.length &gt; 0) return res.json(newer); // もうあれば、すぐに返す
+
+  let done = false;
+  const onMessage = (message) =&gt; finish(() =&gt; res.json([message]));
+  const timer = setTimeout(() =&gt; finish(() =&gt; res.sendStatus(204)), 10_000); // 10 秒来なければ 204
+
+  function finish(send) {
+    if (done) return;
+    done = true;
+    clearTimeout(timer); // 片付け 1: タイマー
+    bus.off(&#x27;message&#x27;, onMessage); // 片付け 2: listener
+    send();
+    console.log(`待っている人: ${bus.listenerCount(&#x27;message&#x27;)}`);
+  }
+
+  bus.on(&#x27;message&#x27;, onMessage);
+  req.on(&#x27;close&#x27;, () =&gt; finish(() =&gt; {})); // 客が先に切ったら、何も送らずに片付ける
+  console.log(`待っている人: ${bus.listenerCount(&#x27;message&#x27;)}`);
+});
+
+app.listen(PORT, &#x27;127.0.0.1&#x27;, () =&gt; console.log(`http://127.0.0.1:${PORT}/ で待っています`));</pre></div></details></div>
+<div class="sample" id="f-samples-polling-demo-mjs"><h4>samples/polling-demo.mjs</h4><details class="code-fold"><summary>コードを見る（58 行）</summary><div class="inner"><pre class="code js" data-cap="samples/polling-demo.mjs">// ポーリングとロングポーリングを比べる（第27章 2節）
+//   $ node samples/polling-demo.mjs
+//   別のターミナルで:
+//     curl -s &#x27;http://127.0.0.1:9340/api/events?since=0&#x27;          ← すぐに返る（新しいものが無ければ空）
+//     curl -s &#x27;http://127.0.0.1:9340/api/events/wait?since=0&#x27;     ← 新しいものが来るまで待つ（最長 25 秒）
+//   さらに別のターミナルで:
+//     curl -s -X POST -H &#x27;Content-Type: application/json&#x27; -d &#x27;{&quot;text&quot;:&quot;こんにちは&quot;}&#x27; http://127.0.0.1:9340/api/events
+//   待っていた curl が、すぐに返ります
+import { EventEmitter } from &#x27;node:events&#x27;;
+import express from &#x27;express&#x27;;
+
+const events = []; // { id, text, at }
+const bus = new EventEmitter();
+bus.setMaxListeners(1000); // 待っている客の数だけ listener が増えるため
+
+const app = express();
+app.disable(&#x27;x-powered-by&#x27;);
+app.use(express.json());
+
+const since = (req) =&gt; Number.parseInt(String(req.query.since ?? &#x27;0&#x27;), 10) || 0;
+const after = (id) =&gt; events.filter((e) =&gt; e.id &gt; id);
+
+// ポーリング: 今あるものを、すぐに返す。客は数秒ごとに聞き直す
+app.get(&#x27;/api/events&#x27;, (req, res) =&gt; {
+  res.json({ items: after(since(req)) });
+});
+
+// ロングポーリング: 新しいものが無ければ、来るまで（最長 25 秒）応答を返さずに待つ
+app.get(&#x27;/api/events/wait&#x27;, (req, res) =&gt; {
+  const id = since(req);
+  const now = after(id);
+  if (now.length &gt; 0) return res.json({ items: now });
+
+  const onEvent = () =&gt; finish(200);
+  const timer = setTimeout(() =&gt; finish(204), 25_000); // 来なければ 204。客はすぐに聞き直す
+  function finish(status) {
+    clearTimeout(timer);
+    bus.off(&#x27;event&#x27;, onEvent); // 外し忘れると、切れた客の listener がたまっていく
+    if (res.headersSent || res.destroyed) return;
+    if (status === 204) return res.sendStatus(204);
+    res.json({ items: after(id) });
+  }
+  bus.on(&#x27;event&#x27;, onEvent);
+  req.on(&#x27;close&#x27;, () =&gt; finish(0)); // 客が先に切ったら、待つのをやめる（res.destroyed なので何も送らない）
+});
+
+app.post(&#x27;/api/events&#x27;, (req, res) =&gt; {
+  const text = String(req.body?.text ?? &#x27;&#x27;).slice(0, 200);
+  const e = { id: (events.at(-1)?.id ?? 0) + 1, text, at: new Date().toISOString() };
+  events.push(e);
+  console.log(`event ${e.id}: 待っていた客 ${bus.listenerCount(&#x27;event&#x27;)} 人に知らせます`);
+  bus.emit(&#x27;event&#x27;);
+  res.status(201).json(e);
+});
+
+app.listen(9340, &#x27;127.0.0.1&#x27;, () =&gt; {
+  console.log(&#x27;http://127.0.0.1:9340/ で待っています（Ctrl+C で止める）&#x27;);
+});</pre></div></details></div>
+<div class="sample" id="f-samples-sse-clock-mjs"><h4>samples/sse-clock.mjs</h4><pre class="code js" data-cap="samples/sse-clock.mjs">// 第27章 3節で書く、SSE で1秒ごとに時刻を送るサーバの完成形
+// 使い方（~/dev/part05/ch27-realtime で）: node samples/sse-clock.mjs
+//   別のターミナルで curl -N http://127.0.0.1:9347/clock （Ctrl+C で止める）
+import express from &#x27;express&#x27;;
+
+const PORT = 9347;
+const app = express();
+app.disable(&#x27;x-powered-by&#x27;);
+
+let clients = 0;
+
+app.get(&#x27;/clock&#x27;, (req, res) =&gt; {
+  res.writeHead(200, {
+    &#x27;Content-Type&#x27;: &#x27;text/event-stream; charset=utf-8&#x27;,
+    &#x27;Cache-Control&#x27;: &#x27;no-cache&#x27;,
+  });
+  res.write(&#x27;retry: 3000\n\n&#x27;); // 切れたら 3 秒後につなぎ直してほしい
+
+  let id = 0;
+  const timer = setInterval(() =&gt; {
+    id += 1;
+    const data = JSON.stringify({ now: new Date().toISOString() });
+    res.write(`event: tick\ndata: ${data}\nid: ${id}\n\n`);
+  }, 1000);
+
+  clients += 1;
+  console.log(`つながりました（今 ${clients} 人）`);
+  req.on(&#x27;close&#x27;, () =&gt; {
+    clearInterval(timer); // 片付けないと、だれもいないのに書き続ける
+    clients -= 1;
+    console.log(`切れました（今 ${clients} 人）`);
+  });
+});
+
+app.listen(PORT, &#x27;127.0.0.1&#x27;, () =&gt; console.log(`http://127.0.0.1:${PORT}/clock で待っています`));</pre></div>
+<div class="sample" id="f-samples-sse-demo-mjs"><h4>samples/sse-demo.mjs</h4><details class="code-fold"><summary>コードを見る（65 行）</summary><div class="inner"><pre class="code js" data-cap="samples/sse-demo.mjs">// Server-Sent Events（第27章 3節）
+//   $ node samples/sse-demo.mjs
+//   ブラウザで http://127.0.0.1:9341/sse.html を2つのタブで開き、片方から送ってみてください
+//   curl で見るとき（-N は「ためずに、届いたらすぐ出す」）:
+//     curl -N http://127.0.0.1:9341/events
+//     curl -N -H &#x27;Last-Event-ID: 2&#x27; http://127.0.0.1:9341/events     ← 3 番から後を送り直してもらう
+//     curl -s -X POST -H &#x27;Content-Type: application/json&#x27; -d &#x27;{&quot;text&quot;:&quot;こんにちは&quot;}&#x27; http://127.0.0.1:9341/messages
+import path from &#x27;node:path&#x27;;
+import express from &#x27;express&#x27;;
+
+const HISTORY = 50; // 送り直しのために覚えておく数
+const history = []; // { id, data }
+const clients = new Set(); // 今つながっている res
+let lastId = 0;
+
+/** 1つのイベントを、SSE の形の文字列にする。data の中の改行は、data: の行を分ける */
+function format({ id, event, data }) {
+  let s = &#x27;&#x27;;
+  if (event) s += `event: ${event}\n`;
+  for (const line of String(data).split(/\r\n|\r|\n/)) s += `data: ${line}\n`;
+  if (id !== undefined) s += `id: ${id}\n`;
+  return `${s}\n`; // 空の行で、1つのイベントの終わり
+}
+
+const app = express();
+app.disable(&#x27;x-powered-by&#x27;);
+app.use(express.json());
+app.use(express.static(path.join(import.meta.dirname, &#x27;public&#x27;)));
+
+app.get(&#x27;/events&#x27;, (req, res) =&gt; {
+  res.writeHead(200, {
+    &#x27;Content-Type&#x27;: &#x27;text/event-stream; charset=utf-8&#x27;,
+    &#x27;Cache-Control&#x27;: &#x27;no-cache&#x27;, // 途中のキャッシュにためさせない
+    Connection: &#x27;keep-alive&#x27;,
+  });
+  res.write(&#x27;retry: 3000\n\n&#x27;); // 切れたら 3 秒後につなぎ直して、と伝える
+
+  // つなぎ直した客は、最後に受け取った id を Last-Event-ID で送ってくる。その後のものを送り直す
+  const last = Number.parseInt(req.get(&#x27;last-event-id&#x27;) ?? &#x27;&#x27;, 10);
+  if (Number.isInteger(last)) for (const m of history.filter((x) =&gt; x.id &gt; last)) res.write(format({ id: m.id, event: &#x27;message&#x27;, data: m.data }));
+
+  clients.add(res);
+  console.log(`つながりました（今 ${clients.size} 人）`);
+  // 何も送らない時間が続くと、途中のプロキシに切られることがあるので、コメント（: で始まる行）を送る
+  const heartbeat = setInterval(() =&gt; res.write(&#x27;: ping\n\n&#x27;), 15_000);
+  req.on(&#x27;close&#x27;, () =&gt; {
+    clearInterval(heartbeat);
+    clients.delete(res);
+    console.log(`切れました（今 ${clients.size} 人）`);
+  });
+});
+
+app.post(&#x27;/messages&#x27;, (req, res) =&gt; {
+  const text = String(req.body?.text ?? &#x27;&#x27;).trim().slice(0, 200);
+  if (!text) return res.status(422).json({ error: &#x27;text を入力してください&#x27; });
+  const m = { id: ++lastId, data: JSON.stringify({ text, at: new Date().toISOString() }) };
+  history.push(m);
+  if (history.length &gt; HISTORY) history.shift();
+  for (const c of clients) c.write(format({ id: m.id, event: &#x27;message&#x27;, data: m.data }));
+  res.status(201).json({ id: m.id });
+});
+
+app.listen(9341, &#x27;127.0.0.1&#x27;, () =&gt; {
+  console.log(&#x27;http://127.0.0.1:9341/sse.html を開いてください（Ctrl+C で止める）&#x27;);
+});</pre></div></details></div>
+<div class="sample" id="f-samples-ws-client-mjs"><h4>samples/ws-client.mjs</h4><pre class="code js" data-cap="samples/ws-client.mjs">// 第27章 4節で書く、ws-echo.mjs を試すクライアントの完成形（Node.js に組み込みの WebSocket を使う）
+// 使い方（~/dev/part05/ch27-realtime で）: node samples/ws-client.mjs こんにちは
+//   Origin を変えて試す: ORIGIN=http://other.localhost node samples/ws-client.mjs こんにちは
+const origin = process.env.ORIGIN ?? &#x27;http://127.0.0.1:9347&#x27;;
+const text = process.argv[2] ?? &#x27;こんにちは&#x27;;
+
+// ブラウザはページのオリジンを Origin に入れる。ここでは、それを手で付ける
+const ws = new WebSocket(&#x27;ws://127.0.0.1:9347/ws&#x27;, { headers: { Origin: origin } });
+
+ws.addEventListener(&#x27;open&#x27;, () =&gt; {
+  console.log(&#x27;つながりました&#x27;);
+  ws.send(JSON.stringify({ text }));
+  ws.send(&#x27;{こわれた JSON&#x27;); // わざと間違ったものも送る
+});
+ws.addEventListener(&#x27;message&#x27;, (e) =&gt; console.log(&#x27;届いた:&#x27;, e.data));
+ws.addEventListener(&#x27;error&#x27;, () =&gt; console.log(&#x27;つなげませんでした&#x27;));
+ws.addEventListener(&#x27;close&#x27;, () =&gt; console.log(&#x27;閉じました&#x27;));
+
+setTimeout(() =&gt; ws.close(), 500); // 少し待ってから閉じる</pre></div>
+<div class="sample" id="f-samples-ws-demo-mjs"><h4>samples/ws-demo.mjs</h4><details class="code-fold"><summary>コードを見る（71 行）</summary><div class="inner"><pre class="code js" data-cap="samples/ws-demo.mjs">// ws ライブラリで、小さなチャット（第27章 4節）
+//   $ node samples/ws-demo.mjs
+//   ブラウザで http://127.0.0.1:9343/chat.html を2つのタブで開いてください
+//   ほかのオリジンからの接続を断ることを確かめる（403）:
+//     curl -si -H &#x27;Origin: https://evil.example&#x27; -H &#x27;Connection: Upgrade&#x27; -H &#x27;Upgrade: websocket&#x27; -H &#x27;Sec-WebSocket-Version: 13&#x27; -H &#x27;Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==&#x27; http://127.0.0.1:9343/ws --max-time 1
+import path from &#x27;node:path&#x27;;
+import express from &#x27;express&#x27;;
+import { WebSocketServer } from &#x27;ws&#x27;;
+
+const ALLOWED_ORIGINS = new Set([&#x27;http://127.0.0.1:9343&#x27;, &#x27;http://localhost:9343&#x27;]);
+const HEARTBEAT_MS = 30_000;
+
+const app = express();
+app.disable(&#x27;x-powered-by&#x27;);
+app.use(express.static(path.join(import.meta.dirname, &#x27;public&#x27;)));
+const server = app.listen(9343, &#x27;127.0.0.1&#x27;, () =&gt; {
+  console.log(&#x27;http://127.0.0.1:9343/chat.html を開いてください（Ctrl+C で止める）&#x27;);
+});
+
+// noServer: Express の HTTP サーバの &#x27;upgrade&#x27; を自分で受けて、確かめてから渡す
+const wss = new WebSocketServer({ noServer: true, maxPayload: 16 * 1024 }); // 1つのメッセージは 16 KiB まで（既定は 100 MiB）
+
+server.on(&#x27;upgrade&#x27;, (req, socket, head) =&gt; {
+  // WebSocket には CORS が無い。ほかのサイトのページからも、Cookie つきでつなげてしまうので、Origin を自分で確かめる
+  const origin = req.headers.origin;
+  if (new URL(req.url, &#x27;http://x&#x27;).pathname !== &#x27;/ws&#x27; || !ALLOWED_ORIGINS.has(origin)) {
+    socket.end(&#x27;HTTP/1.1 403 Forbidden\r\nConnection: close\r\nContent-Length: 0\r\n\r\n&#x27;);
+    return;
+  }
+  wss.handleUpgrade(req, socket, head, (ws) =&gt; wss.emit(&#x27;connection&#x27;, ws, req));
+});
+
+function broadcast(obj) {
+  const text = JSON.stringify(obj);
+  for (const c of wss.clients) if (c.readyState === c.OPEN) c.send(text);
+}
+
+wss.on(&#x27;connection&#x27;, (ws) =&gt; {
+  ws.isAlive = true;
+  ws.on(&#x27;pong&#x27;, () =&gt; (ws.isAlive = true)); // ping への返事が来たら、生きている
+  broadcast({ type: &#x27;system&#x27;, text: `だれかが入りました（今 ${wss.clients.size} 人）` });
+
+  ws.on(&#x27;message&#x27;, (raw, isBinary) =&gt; {
+    // 届いたものは、信じずに確かめる。JSON.parse の失敗で、プロセスごと落とさない
+    let msg;
+    try {
+      msg = isBinary ? null : JSON.parse(raw.toString());
+    } catch {
+      msg = null;
+    }
+    if (!msg || msg.type !== &#x27;chat&#x27; || typeof msg.text !== &#x27;string&#x27; || msg.text.trim() === &#x27;&#x27; || msg.text.length &gt; 500) {
+      ws.send(JSON.stringify({ type: &#x27;error&#x27;, text: &#x27;{&quot;type&quot;:&quot;chat&quot;,&quot;text&quot;:&quot;…&quot;}（500 文字まで）の形で送ってください&#x27; }));
+      return;
+    }
+    broadcast({ type: &#x27;chat&#x27;, text: msg.text.trim(), at: new Date().toISOString() });
+  });
+  ws.on(&#x27;close&#x27;, () =&gt; broadcast({ type: &#x27;system&#x27;, text: `だれかが出ました（今 ${wss.clients.size} 人）` }));
+});
+
+// 心拍: 決まった間隔で ping を送り、前の ping に返事が無かったものは切る（電波が切れた客は、close が来ないことがある）
+const timer = setInterval(() =&gt; {
+  for (const ws of wss.clients) {
+    if (!ws.isAlive) {
+      ws.terminate();
+      continue;
+    }
+    ws.isAlive = false;
+    ws.ping();
+  }
+}, HEARTBEAT_MS);
+wss.on(&#x27;close&#x27;, () =&gt; clearInterval(timer));</pre></div></details></div>
+<div class="sample" id="f-samples-ws-echo-mjs"><h4>samples/ws-echo.mjs</h4><pre class="code js" data-cap="samples/ws-echo.mjs">// 第27章 4節で書く、ws で受け取ったものを全員に配るサーバの完成形
+// 使い方（~/dev/part05/ch27-realtime で）: node samples/ws-echo.mjs
+//   別のターミナルで node samples/ws-client.mjs こんにちは
+import express from &#x27;express&#x27;;
+import { WebSocketServer } from &#x27;ws&#x27;;
+
+const PORT = 9347;
+const ALLOWED_ORIGINS = new Set([`http://127.0.0.1:${PORT}`, `http://localhost:${PORT}`]);
+
+const app = express();
+app.disable(&#x27;x-powered-by&#x27;);
+const server = app.listen(PORT, &#x27;127.0.0.1&#x27;, () =&gt; console.log(`ws://127.0.0.1:${PORT}/ws で待っています`));
+
+const wss = new WebSocketServer({ noServer: true, maxPayload: 16 * 1024 }); // 1つのメッセージは 16 KiB まで
+
+server.on(&#x27;upgrade&#x27;, (req, socket, head) =&gt; {
+  if (req.url !== &#x27;/ws&#x27; || !ALLOWED_ORIGINS.has(req.headers.origin)) {
+    console.log(`断りました: ${req.url} Origin=${req.headers.origin}`);
+    socket.end(&#x27;HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n&#x27;);
+    return;
+  }
+  wss.handleUpgrade(req, socket, head, (ws) =&gt; wss.emit(&#x27;connection&#x27;, ws, req));
+});
+
+wss.on(&#x27;connection&#x27;, (ws) =&gt; {
+  console.log(`つながりました（今 ${wss.clients.size} 人）`);
+  ws.on(&#x27;message&#x27;, (raw) =&gt; {
+    let msg;
+    try {
+      msg = JSON.parse(raw.toString());
+    } catch {
+      ws.send(JSON.stringify({ type: &#x27;error&#x27;, text: &#x27;JSON ではありません&#x27; })); // 落ちずに、送った人にだけ返す
+      return;
+    }
+    if (typeof msg?.text !== &#x27;string&#x27;) {
+      ws.send(JSON.stringify({ type: &#x27;error&#x27;, text: &#x27;text がありません&#x27; }));
+      return;
+    }
+    for (const client of wss.clients) {
+      client.send(JSON.stringify({ type: &#x27;chat&#x27;, text: msg.text }));
+    }
+  });
+  ws.on(&#x27;close&#x27;, () =&gt; console.log(`切れました（今 ${wss.clients.size} 人）`));
+});</pre></div>
+<div class="sample" id="f-samples-ws-handshake-demo-mjs"><h4>samples/ws-handshake-demo.mjs</h4><details class="code-fold"><summary>コードを見る（77 行）</summary><div class="inner"><pre class="code js" data-cap="samples/ws-handshake-demo.mjs">// WebSocket の始まり（ハンドシェイク）と、フレームを手で読み書きする（第27章 4節）
+// 仕組みを見るためのものです。本物では ws などのライブラリを使います（ws-demo.mjs）
+//   $ node samples/ws-handshake-demo.mjs
+//   別のターミナルで（Node.js 22 からは、WebSocket のクライアントが組み込まれている）:
+//     node -e &quot;const ws = new WebSocket(&#x27;ws://127.0.0.1:9342&#x27;); ws.onopen = () =&gt; ws.send(&#x27;こんにちは&#x27;); ws.onmessage = (e) =&gt; { console.log(e.data); ws.close(); }&quot;
+//   ハンドシェイクのリクエストとレスポンスを見るとき:
+//     curl -si -H &#x27;Connection: Upgrade&#x27; -H &#x27;Upgrade: websocket&#x27; -H &#x27;Sec-WebSocket-Version: 13&#x27; -H &#x27;Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==&#x27; http://127.0.0.1:9342/ --max-time 1
+import crypto from &#x27;node:crypto&#x27;;
+import http from &#x27;node:http&#x27;;
+
+const GUID = &#x27;258EAFA5-E914-47DA-95CA-C5AB0DC85B11&#x27;; // RFC 6455 で決まっている文字列
+
+/** Sec-WebSocket-Accept = base64(SHA-1(key + GUID))。「WebSocket が分かるサーバだ」という証拠 */
+const acceptOf = (key) =&gt; crypto.createHash(&#x27;sha1&#x27;).update(key + GUID).digest(&#x27;base64&#x27;);
+
+/** 1つのフレームを読む（このサンプルは、126 バイト未満の、分かれていないフレームだけ） */
+function readFrame(buf) {
+  const fin = (buf[0] &amp; 0x80) !== 0;
+  const opcode = buf[0] &amp; 0x0f; // 1: 文字、2: バイナリ、8: 閉じる、9: ping、10: pong
+  const masked = (buf[1] &amp; 0x80) !== 0; // 客から来るフレームは、必ずマスクされている
+  const len = buf[1] &amp; 0x7f;
+  if (!fin || len &gt;= 126) throw new Error(&#x27;このサンプルでは、小さなフレームしか読めません&#x27;);
+  const mask = buf.subarray(2, 6);
+  const payload = Buffer.from(buf.subarray(6, 6 + len));
+  if (masked) for (let i = 0; i &lt; payload.length; i++) payload[i] ^= mask[i % 4]; // 4 バイトの鍵で XOR を戻す
+  return { opcode, payload };
+}
+
+/** 文字のフレームを作る（サーバから送るものは、マスクしない） */
+function textFrame(text) {
+  const payload = Buffer.from(text);
+  if (payload.length &gt;= 126) throw new Error(&#x27;このサンプルでは、小さなフレームしか送れません&#x27;);
+  return Buffer.concat([Buffer.from([0x81, payload.length]), payload]); // 0x81 = FIN + 文字
+}
+
+const server = http.createServer((req, res) =&gt; {
+  res.writeHead(426, { &#x27;Content-Type&#x27;: &#x27;text/plain; charset=utf-8&#x27;, Upgrade: &#x27;websocket&#x27; }).end(&#x27;WebSocket で接続してください\n&#x27;);
+});
+
+// Upgrade: websocket のリクエストは、ふつうの &#x27;request&#x27; ではなく &#x27;upgrade&#x27; で来る
+server.on(&#x27;upgrade&#x27;, (req, socket) =&gt; {
+  console.log(&#x27;--- 届いたハンドシェイク&#x27;);
+  console.log(`${req.method} ${req.url} HTTP/${req.httpVersion}`);
+  for (const [k, v] of Object.entries(req.headers)) console.log(`${k}: ${v}`);
+
+  const key = req.headers[&#x27;sec-websocket-key&#x27;];
+  if (req.headers[&#x27;sec-websocket-version&#x27;] !== &#x27;13&#x27; || !key) {
+    socket.end(&#x27;HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n&#x27;);
+    return;
+  }
+  // 101 Switching Protocols を返したら、この TCP の接続は HTTP ではなく WebSocket になる
+  const response = [&#x27;HTTP/1.1 101 Switching Protocols&#x27;, &#x27;Upgrade: websocket&#x27;, &#x27;Connection: Upgrade&#x27;, `Sec-WebSocket-Accept: ${acceptOf(key)}`, &#x27;&#x27;, &#x27;&#x27;].join(&#x27;\r\n&#x27;);
+  console.log(&#x27;--- 返すもの&#x27;);
+  console.log(response.trim());
+  socket.write(response);
+
+  socket.on(&#x27;data&#x27;, (buf) =&gt; {
+    try {
+      const { opcode, payload } = readFrame(buf);
+      if (opcode === 8) {
+        console.log(&#x27;--- 閉じるフレームが来ました&#x27;);
+        socket.end(Buffer.from([0x88, 0])); // 閉じるフレームを返して終わる
+        return;
+      }
+      const text = payload.toString();
+      console.log(`--- 届いた文字: ${text}（フレームは ${buf.length} バイト: ${buf.toString(&#x27;hex&#x27;)}）`);
+      socket.write(textFrame(`サーバから: ${text}`));
+    } catch (e) {
+      console.log(e.message);
+      socket.destroy();
+    }
+  });
+});
+
+server.listen(9342, &#x27;127.0.0.1&#x27;, () =&gt; {
+  console.log(&#x27;ws://127.0.0.1:9342/ で待っています（Ctrl+C で止める）&#x27;);
+});</pre></div></details></div>
+<div class="sample" id="f-samples-public-chat-html"><h4>samples/public/chat.html</h4><details class="code-fold"><summary>コードを見る（52 行）</summary><div class="inner"><pre class="code sh-file" data-cap="samples/public/chat.html">&lt;!doctype html&gt;
+&lt;html lang=&quot;ja&quot;&gt;
+  &lt;head&gt;
+    &lt;meta charset=&quot;utf-8&quot; /&gt;
+    &lt;title&gt;WebSocket のチャット&lt;/title&gt;
+    &lt;link rel=&quot;stylesheet&quot; href=&quot;style.css&quot; /&gt;
+  &lt;/head&gt;
+  &lt;body&gt;
+    &lt;h1&gt;WebSocket のチャット&lt;/h1&gt;
+    &lt;p&gt;状態: &lt;span id=&quot;state&quot;&gt;つないでいます…&lt;/span&gt;&lt;/p&gt;
+    &lt;form id=&quot;form&quot;&gt;&lt;input id=&quot;text&quot; maxlength=&quot;500&quot; placeholder=&quot;送る文&quot; autocomplete=&quot;off&quot; /&gt; &lt;button&gt;送る&lt;/button&gt;&lt;/form&gt;
+    &lt;ul id=&quot;log&quot;&gt;&lt;/ul&gt;
+    &lt;script&gt;
+      const log = document.getElementById(&#x27;log&#x27;);
+      const state = document.getElementById(&#x27;state&#x27;);
+      const add = (text) =&gt; {
+        const li = document.createElement(&#x27;li&#x27;);
+        li.textContent = text; // innerHTML は使わない
+        log.prepend(li);
+      };
+
+      // EventSource と違って、WebSocket は切れても自分ではつなぎ直さない。自分で書く
+      let ws;
+      let wait = 1000;
+      function connect() {
+        ws = new WebSocket(`ws://${location.host}/ws`);
+        ws.addEventListener(&#x27;open&#x27;, () =&gt; {
+          state.textContent = &#x27;つながっています&#x27;;
+          wait = 1000;
+        });
+        ws.addEventListener(&#x27;message&#x27;, (e) =&gt; {
+          const m = JSON.parse(e.data);
+          add(m.type === &#x27;chat&#x27; ? `${m.text}（${new Date(m.at).toLocaleTimeString()}）` : `[${m.type}] ${m.text}`);
+        });
+        ws.addEventListener(&#x27;close&#x27;, () =&gt; {
+          state.textContent = `切れました。${wait / 1000} 秒後につなぎ直します`;
+          setTimeout(connect, wait);
+          wait = Math.min(wait * 2, 30_000); // 待つ時間を、だんだん長くする（サーバが止まっているときに、たくさん送らない）
+        });
+      }
+      connect();
+
+      document.getElementById(&#x27;form&#x27;).addEventListener(&#x27;submit&#x27;, (e) =&gt; {
+        e.preventDefault();
+        const input = document.getElementById(&#x27;text&#x27;);
+        if (!input.value.trim() || ws.readyState !== WebSocket.OPEN) return;
+        ws.send(JSON.stringify({ type: &#x27;chat&#x27;, text: input.value }));
+        input.value = &#x27;&#x27;;
+      });
+    &lt;/script&gt;
+  &lt;/body&gt;
+&lt;/html&gt;</pre></div></details></div>
+<div class="sample" id="f-samples-public-sse-html"><h4>samples/public/sse.html</h4><pre class="code sh-file" data-cap="samples/public/sse.html">&lt;!doctype html&gt;
+&lt;html lang=&quot;ja&quot;&gt;
+  &lt;head&gt;
+    &lt;meta charset=&quot;utf-8&quot; /&gt;
+    &lt;title&gt;SSE のサンプル&lt;/title&gt;
+    &lt;link rel=&quot;stylesheet&quot; href=&quot;style.css&quot; /&gt;
+  &lt;/head&gt;
+  &lt;body&gt;
+    &lt;h1&gt;Server-Sent Events&lt;/h1&gt;
+    &lt;p&gt;状態: &lt;span id=&quot;state&quot;&gt;つないでいます…&lt;/span&gt;&lt;/p&gt;
+    &lt;form id=&quot;form&quot;&gt;&lt;input id=&quot;text&quot; maxlength=&quot;200&quot; placeholder=&quot;送る文&quot; autocomplete=&quot;off&quot; /&gt; &lt;button&gt;送る&lt;/button&gt;&lt;/form&gt;
+    &lt;ul id=&quot;log&quot;&gt;&lt;/ul&gt;
+    &lt;script&gt;
+      const log = document.getElementById(&#x27;log&#x27;);
+      const state = document.getElementById(&#x27;state&#x27;);
+      const add = (text) =&gt; {
+        const li = document.createElement(&#x27;li&#x27;);
+        li.textContent = text; // innerHTML は使わない（届いた文字を HTML として読まない）
+        log.prepend(li);
+      };
+
+      // EventSource は、切れると自分でつなぎ直し、そのとき Last-Event-ID を送ってくれる
+      const es = new EventSource(&#x27;/events&#x27;);
+      es.addEventListener(&#x27;open&#x27;, () =&gt; (state.textContent = &#x27;つながっています&#x27;));
+      es.addEventListener(&#x27;error&#x27;, () =&gt; (state.textContent = &#x27;切れました。つなぎ直しています…&#x27;));
+      es.addEventListener(&#x27;message&#x27;, (e) =&gt; {
+        const m = JSON.parse(e.data);
+        add(`#${e.lastEventId} ${m.text}（${new Date(m.at).toLocaleTimeString()}）`);
+      });
+
+      // SSE はサーバから客への一方向。送るのは、ふつうの fetch で
+      document.getElementById(&#x27;form&#x27;).addEventListener(&#x27;submit&#x27;, async (e) =&gt; {
+        e.preventDefault();
+        const input = document.getElementById(&#x27;text&#x27;);
+        if (!input.value.trim()) return;
+        await fetch(&#x27;/messages&#x27;, { method: &#x27;POST&#x27;, headers: { &#x27;Content-Type&#x27;: &#x27;application/json&#x27; }, body: JSON.stringify({ text: input.value }) });
+        input.value = &#x27;&#x27;;
+      });
+    &lt;/script&gt;
+  &lt;/body&gt;
+&lt;/html&gt;</pre></div>
+<div class="sample" id="f-samples-public-style-css"><h4>samples/public/style.css</h4><pre class="code sh-file" data-cap="samples/public/style.css">body { font-family: system-ui, sans-serif; max-width: 40rem; margin: 2rem auto; padding: 0 1rem; line-height: 1.6; }
+input { width: 70%; padding: 0.4rem; }
+button { padding: 0.4rem 1rem; }
+li { border-bottom: 1px solid #ddd; padding: 0.3rem 0; }
+#state { font-weight: bold; }</pre></div>
+<h3 id="grp-exercises" data-toc="exercises/ のファイル（練習問題で使う）">exercises/ のファイル（練習問題で使う）</h3>
+<div class="sample" id="f-exercises-buggy-chat-mjs"><h4>exercises/buggy-chat.mjs</h4><pre class="code js" data-cap="exercises/buggy-chat.mjs">// 練習問題8: WebSocket のチャットのバグを直す（6か所）
+// 仕様は exercises/README.md の問題8です。確かめ方:
+//   $ node --test chat.test.mjs
+// ブラウザで2つのタブを開いて試すぶんには、ちゃんと動きます（http://127.0.0.1:9349/chat.html）。
+import path from &#x27;node:path&#x27;;
+import express from &#x27;express&#x27;;
+import { WebSocketServer } from &#x27;ws&#x27;;
+
+const PORT = Number(process.env.PORT ?? 9349);
+const HEARTBEAT_MS = Number(process.env.HEARTBEAT_MS ?? 30_000);
+
+const app = express();
+app.disable(&#x27;x-powered-by&#x27;);
+app.use(express.static(path.join(import.meta.dirname, &#x27;../samples/public&#x27;)));
+
+const clients = new Set();
+app.get(&#x27;/stats&#x27;, (req, res) =&gt; res.json({ clients: clients.size }));
+
+const server = app.listen(PORT, &#x27;127.0.0.1&#x27;, () =&gt; {
+  console.log(`http://127.0.0.1:${PORT}/chat.html を開いてください（Ctrl+C で止める）`);
+});
+
+const wss = new WebSocketServer({ server, path: &#x27;/ws&#x27; });
+
+wss.on(&#x27;connection&#x27;, (ws) =&gt; {
+  clients.add(ws);
+  ws.on(&#x27;message&#x27;, (raw) =&gt; {
+    const msg = JSON.parse(raw.toString());
+    const out = JSON.stringify({ type: &#x27;chat&#x27;, text: msg.text, at: new Date().toISOString() });
+    for (const c of clients) c.send(out);
+  });
+});
+
+console.log(`心拍の間隔: ${HEARTBEAT_MS}ms`);</pre></div>
+<div class="sample" id="f-exercises-chat-message-mjs"><h4>exercises/chat-message.mjs</h4><pre class="code js" data-cap="exercises/chat-message.mjs">// 練習問題3: WebSocket で届いたものを確かめる関数を作ってください。
+// 要件は README にあります。
+// 確かめ方: node --test chat-message.test.mjs
+
+export function isAllowedOrigin(origin, allowed) {
+  // ここを書く
+}
+
+export function parseChatMessage(raw) {
+  // ここを書く
+}</pre></div>
+<div class="sample" id="f-exercises-chat-message-test-mjs"><h4>exercises/chat-message.test.mjs</h4><details class="code-fold"><summary>コードを見る（55 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/chat-message.test.mjs">// 練習問題3 用: chat-message.mjs のテスト
+// 使い方: node --test chat-message.test.mjs
+//   模範解答を試す: MODULE=../solutions/chat-message.mjs node --test chat-message.test.mjs
+import { test } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import path from &#x27;node:path&#x27;;
+import { pathToFileURL } from &#x27;node:url&#x27;;
+
+const { isAllowedOrigin, parseChatMessage } = await import(pathToFileURL(path.resolve(import.meta.dirname, process.env.MODULE ?? &#x27;./chat-message.mjs&#x27;)).href);
+
+const ALLOWED = [&#x27;http://127.0.0.1:9347&#x27;, &#x27;http://localhost:9347&#x27;];
+
+test(&#x27;isAllowedOrigin: 一覧にあるものと完全に同じなら true&#x27;, () =&gt; {
+  assert.equal(isAllowedOrigin(&#x27;http://127.0.0.1:9347&#x27;, ALLOWED), true);
+  assert.equal(isAllowedOrigin(&#x27;http://localhost:9347&#x27;, ALLOWED), true);
+});
+
+test(&#x27;isAllowedOrigin: 似ているだけのもの、無いもの（undefined）は false&#x27;, () =&gt; {
+  assert.equal(isAllowedOrigin(&#x27;http://127.0.0.1:9347.other.localhost&#x27;, ALLOWED), false);
+  assert.equal(isAllowedOrigin(&#x27;http://localhost:9348&#x27;, ALLOWED), false);
+  assert.equal(isAllowedOrigin(&#x27;HTTP://LOCALHOST:9347&#x27;, ALLOWED), false);
+  assert.equal(isAllowedOrigin(undefined, ALLOWED), false);
+});
+
+test(&#x27;parseChatMessage: 正しいものは、前後の空白を取った text を返す&#x27;, () =&gt; {
+  assert.deepEqual(parseChatMessage(&#x27;{&quot;type&quot;:&quot;chat&quot;,&quot;text&quot;:&quot;  こんにちは &quot;}&#x27;), { ok: true, value: { type: &#x27;chat&#x27;, text: &#x27;こんにちは&#x27; } });
+});
+
+test(&#x27;parseChatMessage: ws から届く Buffer も読める&#x27;, () =&gt; {
+  const r = parseChatMessage(Buffer.from(&#x27;{&quot;type&quot;:&quot;chat&quot;,&quot;text&quot;:&quot;やあ&quot;}&#x27;));
+  assert.deepEqual(r, { ok: true, value: { type: &#x27;chat&#x27;, text: &#x27;やあ&#x27; } });
+});
+
+test(&#x27;parseChatMessage: JSON でないものは、投げずに ok: false&#x27;, () =&gt; {
+  for (const raw of [&#x27;{こわれた&#x27;, &#x27;&#x27;, &#x27;undefined&#x27;]) {
+    const r = parseChatMessage(raw);
+    assert.equal(r.ok, false, raw);
+    assert.equal(typeof r.error, &#x27;string&#x27;);
+  }
+});
+
+test(&#x27;parseChatMessage: type・text の形が違うもの、text が空・501 文字以上は ok: false&#x27;, () =&gt; {
+  const bad = [
+    &#x27;null&#x27;,
+    &#x27;123&#x27;,
+    &#x27;&quot;chat&quot;&#x27;,
+    &#x27;{&quot;type&quot;:&quot;join&quot;,&quot;text&quot;:&quot;a&quot;}&#x27;,
+    &#x27;{&quot;text&quot;:&quot;a&quot;}&#x27;,
+    &#x27;{&quot;type&quot;:&quot;chat&quot;,&quot;text&quot;:42}&#x27;,
+    &#x27;{&quot;type&quot;:&quot;chat&quot;,&quot;text&quot;:&quot;   &quot;}&#x27;,
+    JSON.stringify({ type: &#x27;chat&#x27;, text: &#x27;あ&#x27;.repeat(501) }),
+  ];
+  for (const raw of bad) assert.equal(parseChatMessage(raw).ok, false, raw);
+  assert.equal(parseChatMessage(JSON.stringify({ type: &#x27;chat&#x27;, text: &#x27;あ&#x27;.repeat(500) })).ok, true);
+});</pre></div></details></div>
+<div class="sample" id="f-exercises-chat-test-mjs"><h4>exercises/chat.test.mjs</h4><details class="code-fold"><summary>コードを見る（145 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/chat.test.mjs">// 練習問題8のテスト。サーバを別のプロセスで 127.0.0.1:9349 に起動して確かめる（落ちても、テストは続けられる）
+// 使い方: node --test chat.test.mjs
+//         MODULE=../solutions/chat.mjs node --test chat.test.mjs   （解答例で確かめる）
+import { test, before, after } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import { spawn } from &#x27;node:child_process&#x27;;
+import path from &#x27;node:path&#x27;;
+import WebSocket from &#x27;ws&#x27;;
+
+const file = path.resolve(import.meta.dirname, process.env.MODULE ?? &#x27;./buggy-chat.mjs&#x27;);
+const PORT = 9349;
+const ORIGIN = `http://127.0.0.1:${PORT}`;
+const HEARTBEAT_MS = 200;
+let child;
+let output = &#x27;&#x27;;
+
+async function startServer() {
+  child = spawn(process.execPath, [file], { env: { ...process.env, PORT: String(PORT), HEARTBEAT_MS: String(HEARTBEAT_MS) }, stdio: [&#x27;ignore&#x27;, &#x27;pipe&#x27;, &#x27;pipe&#x27;] });
+  child.stdout.on(&#x27;data&#x27;, (d) =&gt; (output += d));
+  child.stderr.on(&#x27;data&#x27;, (d) =&gt; (output += d));
+  for (let i = 0; i &lt; 50; i++) {
+    try {
+      await fetch(`${ORIGIN}/stats`, { signal: AbortSignal.timeout(500) });
+      return;
+    } catch {
+      await new Promise((r) =&gt; setTimeout(r, 100));
+    }
+  }
+  throw new Error(`サーバが起動しませんでした:\n${output}`);
+}
+const alive = () =&gt; child.exitCode === null &amp;&amp; child.signalCode === null;
+/** 前のテストでサーバが落ちていたら、起動し直す */
+async function ensureServer() {
+  if (!alive()) await startServer();
+}
+
+before(startServer);
+after(() =&gt; child.kill());
+
+/** つないで、open か失敗を待つ。届いたメッセージは ws.got にためる */
+function connect({ origin = ORIGIN, autoPong = true } = {}) {
+  return new Promise((resolve) =&gt; {
+    const ws = new WebSocket(`ws://127.0.0.1:${PORT}/ws`, { origin, autoPong });
+    ws.got = [];
+    ws.closed = new Promise((r) =&gt; ws.once(&#x27;close&#x27;, (code) =&gt; r(code)));
+    ws.on(&#x27;message&#x27;, (d) =&gt; ws.got.push(JSON.parse(d.toString())));
+    ws.once(&#x27;open&#x27;, () =&gt; resolve({ ws, ok: true }));
+    ws.once(&#x27;unexpected-response&#x27;, (req, res) =&gt; resolve({ ws, ok: false, status: res.statusCode }));
+    ws.once(&#x27;error&#x27;, () =&gt; resolve({ ws, ok: false, status: 0 }));
+  });
+}
+const sleep = (ms) =&gt; new Promise((r) =&gt; setTimeout(r, ms));
+const stats = async () =&gt; (await (await fetch(`${ORIGIN}/stats`, { signal: AbortSignal.timeout(1000) })).json()).clients;
+async function closeAll(...list) {
+  for (const ws of list) ws.terminate();
+  await sleep(50);
+}
+
+test(&#x27;1. 送った chat は、全員に届く&#x27;, async () =&gt; {
+  await ensureServer();
+  const a = (await connect()).ws;
+  const b = (await connect()).ws;
+  a.send(JSON.stringify({ type: &#x27;chat&#x27;, text: &#x27;こんにちは&#x27; }));
+  await sleep(150);
+  assert.equal(b.got.at(-1)?.text, &#x27;こんにちは&#x27;);
+  assert.equal(a.got.at(-1)?.type, &#x27;chat&#x27;);
+  await closeAll(a, b);
+});
+
+test(&#x27;2. ほかのオリジンのページからは、つなげない（403）&#x27;, async () =&gt; {
+  await ensureServer();
+  const r = await connect({ origin: &#x27;https://evil.example&#x27; });
+  assert.equal(r.ok, false, &#x27;つながってしまった&#x27;);
+  assert.equal(r.status, 403);
+  r.ws.terminate();
+});
+
+test(&#x27;3. JSON でないものを送っても、サーバは落ちない。送った人だけに error が返る&#x27;, async () =&gt; {
+  await ensureServer();
+  const a = (await connect()).ws;
+  const b = (await connect()).ws;
+  a.send(&#x27;{これは JSON ではない&#x27;);
+  await sleep(300);
+  assert.ok(alive(), `サーバが落ちた:\n${output.split(&#x27;\n&#x27;).slice(-8).join(&#x27;\n&#x27;)}`);
+  assert.equal(a.got.at(-1)?.type, &#x27;error&#x27;);
+  assert.equal(b.got.length, 0);
+  await closeAll(a, b);
+});
+
+test(&#x27;4. 形の正しくない chat（text が無い・空・501 文字）は、配らずに error。text の前後の空白は取る&#x27;, async () =&gt; {
+  await ensureServer();
+  const a = (await connect()).ws;
+  const b = (await connect()).ws;
+  for (const m of [{ type: &#x27;chat&#x27; }, { type: &#x27;chat&#x27;, text: &#x27;   &#x27; }, { type: &#x27;chat&#x27;, text: &#x27;あ&#x27;.repeat(501) }, { type: &#x27;chat&#x27;, text: 5 }, { text: &#x27;type が無い&#x27; }]) a.send(JSON.stringify(m));
+  await sleep(300);
+  assert.ok(alive(), &#x27;サーバが落ちた&#x27;);
+  assert.equal(b.got.length, 0, `配られてしまった: ${JSON.stringify(b.got)}`);
+  assert.equal(a.got.filter((m) =&gt; m.type === &#x27;error&#x27;).length, 5);
+  a.send(JSON.stringify({ type: &#x27;chat&#x27;, text: &#x27;  やあ &#x27; }));
+  await sleep(150);
+  assert.equal(b.got.at(-1)?.text, &#x27;やあ&#x27;);
+  await closeAll(a, b);
+});
+
+test(&#x27;5. 大きすぎるメッセージ（1 MiB）は、受け取らずに接続を閉じる（1009）&#x27;, async () =&gt; {
+  await ensureServer();
+  const a = (await connect()).ws;
+  const b = (await connect()).ws;
+  a.send(JSON.stringify({ type: &#x27;chat&#x27;, text: &#x27;x&#x27;.repeat(1024 * 1024) }));
+  const code = await Promise.race([a.closed, sleep(1500).then(() =&gt; &#x27;open&#x27;)]);
+  assert.equal(code, 1009);
+  assert.equal(b.got.length, 0);
+  await closeAll(a, b);
+});
+
+test(&#x27;6. 閉じた接続は、数に入らない&#x27;, async () =&gt; {
+  await ensureServer();
+  const before = await stats();
+  const a = (await connect()).ws;
+  assert.equal(await stats(), before + 1);
+  a.close();
+  await a.closed;
+  await sleep(100);
+  assert.equal(await stats(), before);
+});
+
+test(&#x27;7. ping に返事をしない接続は、心拍で切られる&#x27;, async () =&gt; {
+  await ensureServer();
+  const dead = (await connect({ autoPong: false })).ws;
+  const live = (await connect()).ws;
+  const code = await Promise.race([dead.closed, sleep(HEARTBEAT_MS * 5).then(() =&gt; &#x27;open&#x27;)]);
+  assert.notEqual(code, &#x27;open&#x27;, &#x27;返事をしない接続が、ずっと残っている&#x27;);
+  assert.equal(live.readyState, WebSocket.OPEN, &#x27;ちゃんと返事をする接続まで切られた&#x27;);
+  await closeAll(live);
+});
+
+test(&#x27;8. 心拍で切った接続も、数に入らない&#x27;, async () =&gt; {
+  await ensureServer();
+  const before = await stats();
+  const dead = (await connect({ autoPong: false })).ws;
+  await Promise.race([dead.closed, sleep(HEARTBEAT_MS * 5)]);
+  await sleep(100);
+  assert.equal(await stats(), before);
+  dead.terminate();
+});</pre></div></details></div>
+<div class="sample" id="f-exercises-event-hub-mjs"><h4>exercises/event-hub.mjs</h4><pre class="code js" data-cap="exercises/event-hub.mjs">// 練習問題6: イベントを配る「ハブ」と、SSE のルート
+// 要件は exercises/README.md の問題6です。確かめ方:
+//   $ node --test event-hub.test.mjs
+import { formatEvent } from &#x27;./sse-format.mjs&#x27;; // 問題5で作ったもの（1行の data なら、ひな形のままでも動く）
+
+export function createEventHub({ bufferSize = 100 } = {}) {
+  const listeners = [];
+  let lastId = 0;
+  return {
+    publish(type, data) {
+      const e = { id: String(++lastId), type, data: typeof data === &#x27;string&#x27; ? data : JSON.stringify(data) };
+      for (const fn of listeners) fn(e);
+      return e.id;
+    },
+    subscribe(lastEventId, listener) {
+      // ここを書く: 送り直し、reset、やめる関数
+      listeners.push(listener);
+      return () =&gt; {};
+    },
+    size: () =&gt; listeners.length,
+    buffered: () =&gt; 0, // ここを書く
+  };
+}
+
+export function sseRoute(hub, { heartbeatMs = 15_000, retryMs = 3_000 } = {}) {
+  return (req, res) =&gt; {
+    res.writeHead(200, { &#x27;Content-Type&#x27;: &#x27;text/event-stream; charset=utf-8&#x27;, &#x27;Cache-Control&#x27;: &#x27;no-cache&#x27; });
+    hub.subscribe(undefined, (e) =&gt; res.write(formatEvent({ id: e.id, event: e.type, data: e.data })));
+    // ここを書く: retry、Last-Event-ID、心拍、切れたときの後片付け
+  };
+}</pre></div>
+<div class="sample" id="f-exercises-event-hub-test-mjs"><h4>exercises/event-hub.test.mjs</h4><details class="code-fold"><summary>コードを見る（148 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/event-hub.test.mjs">// 練習問題6のテスト
+// 使い方: node --test event-hub.test.mjs
+//         MODULE=../solutions/event-hub.mjs node --test event-hub.test.mjs   （解答例で確かめる）
+import { test, after } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import path from &#x27;node:path&#x27;;
+import { pathToFileURL } from &#x27;node:url&#x27;;
+import express from &#x27;express&#x27;;
+
+const { createEventHub, sseRoute } = await import(pathToFileURL(path.resolve(import.meta.dirname, process.env.MODULE ?? &#x27;./event-hub.mjs&#x27;)).href);
+
+const collect = () =&gt; {
+  const got = [];
+  const fn = (e) =&gt; got.push(`${e.type}:${e.id}`);
+  fn.got = got;
+  return fn;
+};
+
+test(&#x27;1. 配ると、受け取っている全員に届く。id は 1, 2, 3, …（文字列）&#x27;, () =&gt; {
+  const hub = createEventHub();
+  const a = collect();
+  const b = collect();
+  hub.subscribe(undefined, a);
+  hub.subscribe(undefined, b);
+  assert.equal(hub.publish(&#x27;task&#x27;, { id: 1 }), &#x27;1&#x27;);
+  assert.equal(hub.publish(&#x27;task&#x27;, &#x27;x&#x27;), &#x27;2&#x27;);
+  assert.deepEqual(a.got, [&#x27;task:1&#x27;, &#x27;task:2&#x27;]);
+  assert.deepEqual(b.got, a.got);
+});
+
+test(&#x27;2. やめる関数で外れる。外れた後は届かない&#x27;, () =&gt; {
+  const hub = createEventHub();
+  const a = collect();
+  const off = hub.subscribe(undefined, a);
+  assert.equal(hub.size(), 1);
+  off();
+  assert.equal(hub.size(), 0);
+  hub.publish(&#x27;task&#x27;, &#x27;x&#x27;);
+  assert.deepEqual(a.got, []);
+});
+
+test(&#x27;3. lastEventId の後のものを、先に送り直す&#x27;, () =&gt; {
+  const hub = createEventHub();
+  for (let i = 0; i &lt; 5; i++) hub.publish(&#x27;task&#x27;, i);
+  const a = collect();
+  hub.subscribe(&#x27;3&#x27;, a);
+  hub.publish(&#x27;task&#x27;, 5);
+  assert.deepEqual(a.got, [&#x27;task:4&#x27;, &#x27;task:5&#x27;, &#x27;task:6&#x27;]);
+});
+
+test(&#x27;4. 覚えるのは bufferSize 個まで。古すぎる id・知らない id には reset を1つ&#x27;, () =&gt; {
+  const hub = createEventHub({ bufferSize: 3 });
+  for (let i = 0; i &lt; 10; i++) hub.publish(&#x27;task&#x27;, i); // 覚えているのは 8, 9, 10
+  assert.equal(hub.buffered(), 3);
+  const ok = collect();
+  hub.subscribe(&#x27;7&#x27;, ok); // 8 から送り直せる
+  assert.deepEqual(ok.got, [&#x27;task:8&#x27;, &#x27;task:9&#x27;, &#x27;task:10&#x27;]);
+  for (const id of [&#x27;6&#x27;, &#x27;99&#x27;, &#x27;abc&#x27;, &#x27;-1&#x27;]) {
+    const r = collect();
+    hub.subscribe(id, r);
+    assert.deepEqual(r.got, [&#x27;reset:10&#x27;], `lastEventId ${id}`);
+  }
+});
+
+test(&#x27;5. lastEventId が今の id と同じなら、何も送り直さない&#x27;, () =&gt; {
+  const hub = createEventHub();
+  hub.publish(&#x27;task&#x27;, 1);
+  const a = collect();
+  hub.subscribe(&#x27;1&#x27;, a);
+  assert.deepEqual(a.got, []);
+});
+
+// ---- ここから HTTP
+
+const hub = createEventHub({ bufferSize: 10 });
+const app = express();
+app.get(&#x27;/events&#x27;, sseRoute(hub, { heartbeatMs: 100, retryMs: 2500 }));
+const server = await new Promise((r) =&gt; {
+  const s = app.listen(0, &#x27;127.0.0.1&#x27;, () =&gt; r(s));
+});
+const base = `http://127.0.0.1:${server.address().port}`;
+after(() =&gt; {
+  server.closeAllConnections();
+  server.close();
+});
+
+/** ms ミリ秒だけ読んで、届いた文字列を返す（ヘッダが来なくても、時間が来たらやめる） */
+async function read(url, { headers = {}, ms = 300, during } = {}) {
+  const ac = new AbortController();
+  const stop = setTimeout(() =&gt; ac.abort(), 50 + ms + 500);
+  let res;
+  let text = &#x27;&#x27;;
+  try {
+    res = await fetch(base + url, { headers, signal: ac.signal });
+    const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
+    const done = (async () =&gt; {
+      try {
+        for (;;) {
+          const { value, done: end } = await reader.read();
+          if (end) break;
+          text += value;
+        }
+      } catch {}
+    })();
+    await new Promise((r) =&gt; setTimeout(r, 50));
+    during?.();
+    await new Promise((r) =&gt; setTimeout(r, ms));
+    ac.abort();
+    await done;
+  } catch {
+    // ヘッダが届かなかった
+  } finally {
+    clearTimeout(stop);
+  }
+  return { res: res ?? { headers: new Headers() }, text };
+}
+
+test(&#x27;6. text/event-stream で、最初に retry を送る&#x27;, async () =&gt; {
+  const { res, text } = await read(&#x27;/events&#x27;, { ms: 50 });
+  assert.match(res.headers.get(&#x27;content-type&#x27;) ?? &#x27;&#x27;, /^text\/event-stream/);
+  assert.equal(res.headers.get(&#x27;cache-control&#x27;), &#x27;no-cache&#x27;);
+  assert.ok(text.startsWith(&#x27;retry: 2500\n\n&#x27;), JSON.stringify(text));
+});
+
+test(&#x27;7. 配ったものが、id と event つきで届く&#x27;, async () =&gt; {
+  const { text } = await read(&#x27;/events&#x27;, { during: () =&gt; hub.publish(&#x27;task&#x27;, { id: 1 }), ms: 50 });
+  assert.ok(text.includes(&#x27;event: task\ndata: {&quot;id&quot;:1}\nid: 1\n\n&#x27;), JSON.stringify(text));
+});
+
+test(&#x27;8. Last-Event-ID ヘッダ（または ?lastEventId=）の後のものを送り直す&#x27;, async () =&gt; {
+  hub.publish(&#x27;task&#x27;, &#x27;b&#x27;); // id 2
+  hub.publish(&#x27;task&#x27;, &#x27;c&#x27;); // id 3
+  const h = await read(&#x27;/events&#x27;, { headers: { &#x27;Last-Event-ID&#x27;: &#x27;1&#x27; }, ms: 50 });
+  assert.ok(h.text.includes(&#x27;id: 2\n&#x27;) &amp;&amp; h.text.includes(&#x27;id: 3\n&#x27;) &amp;&amp; !h.text.includes(&#x27;id: 1\n&#x27;), JSON.stringify(h.text));
+  const q = await read(&#x27;/events?lastEventId=2&#x27;, { ms: 50 });
+  assert.ok(q.text.includes(&#x27;id: 3\n&#x27;) &amp;&amp; !q.text.includes(&#x27;id: 2\n&#x27;), JSON.stringify(q.text));
+});
+
+test(&#x27;9. 心拍のコメントが、決めた間隔で届く&#x27;, async () =&gt; {
+  const { text } = await read(&#x27;/events&#x27;, { ms: 350 });
+  assert.ok((text.match(/^: ping\n\n/gm) ?? []).length &gt;= 2, JSON.stringify(text));
+});
+
+test(&#x27;10. 客が切ったら、ハブから外れる&#x27;, async () =&gt; {
+  await read(&#x27;/events&#x27;, { ms: 50 });
+  await new Promise((r) =&gt; setTimeout(r, 100));
+  assert.equal(hub.size(), 0);
+});</pre></div></details></div>
+<div class="sample" id="f-exercises-long-poll-mjs"><h4>exercises/long-poll.mjs</h4><pre class="code js" data-cap="exercises/long-poll.mjs">// 練習問題9: ロングポーリングの「待つ」部分と、そのルート
+// 要件は exercises/README.md の問題9です。確かめ方:
+//   $ node --test long-poll.test.mjs
+// サンプルの polling-demo.mjs と同じように動きますが、片付けを忘れています。
+import { EventEmitter } from &#x27;node:events&#x27;;
+
+export function createWaiter() {
+  const bus = new EventEmitter();
+  return {
+    wait({ timeoutMs, signal }) {
+      return new Promise((resolve) =&gt; {
+        bus.once(&#x27;notify&#x27;, () =&gt; resolve(&#x27;notified&#x27;));
+        setTimeout(() =&gt; resolve(&#x27;timeout&#x27;), timeoutMs);
+        // ここを書く: signal、片付け
+      });
+    },
+    notifyAll() {
+      bus.emit(&#x27;notify&#x27;);
+    },
+    waiting: () =&gt; bus.listenerCount(&#x27;notify&#x27;),
+  };
+}
+
+export function longPollRoute({ list, waiter, timeoutMs = 25_000 }) {
+  return async (req, res) =&gt; {
+    const since = Number(req.query.since ?? 0);
+    let items = list(since);
+    if (items.length === 0) {
+      await waiter.wait({ timeoutMs }); // ここを書く: 客が切ったとき、時間切れのとき
+      items = list(since);
+    }
+    res.json({ items, last: items.at(-1)?.id ?? since });
+  };
+}</pre></div>
+<div class="sample" id="f-exercises-long-poll-test-mjs"><h4>exercises/long-poll.test.mjs</h4><details class="code-fold"><summary>コードを見る（116 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/long-poll.test.mjs">// 練習問題9のテスト
+// 使い方: node --test long-poll.test.mjs
+//         MODULE=../solutions/long-poll.mjs node --test long-poll.test.mjs   （解答例で確かめる）
+import { test, after } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import http from &#x27;node:http&#x27;;
+import path from &#x27;node:path&#x27;;
+import { pathToFileURL } from &#x27;node:url&#x27;;
+import express from &#x27;express&#x27;;
+
+const { createWaiter, longPollRoute } = await import(pathToFileURL(path.resolve(import.meta.dirname, process.env.MODULE ?? &#x27;./long-poll.mjs&#x27;)).href);
+const sleep = (ms) =&gt; new Promise((r) =&gt; setTimeout(r, ms));
+
+test(&#x27;1. notifyAll で、待っている全員が notified になる&#x27;, async () =&gt; {
+  const w = createWaiter();
+  const a = w.wait({ timeoutMs: 1000 });
+  const b = w.wait({ timeoutMs: 1000 });
+  assert.equal(w.waiting(), 2);
+  w.notifyAll();
+  assert.deepEqual(await Promise.all([a, b]), [&#x27;notified&#x27;, &#x27;notified&#x27;]);
+  assert.equal(w.waiting(), 0);
+});
+
+test(&#x27;2. 時間が来たら timeout。その後は、待っている数に入らない&#x27;, async () =&gt; {
+  const w = createWaiter();
+  assert.equal(await w.wait({ timeoutMs: 30 }), &#x27;timeout&#x27;);
+  assert.equal(w.waiting(), 0);
+});
+
+test(&#x27;3. signal で止めたら aborted。待っている数に入らない&#x27;, async () =&gt; {
+  const w = createWaiter();
+  const ac = new AbortController();
+  const p = w.wait({ timeoutMs: 1000, signal: ac.signal });
+  ac.abort();
+  assert.equal(await p, &#x27;aborted&#x27;);
+  assert.equal(w.waiting(), 0);
+  assert.equal(await w.wait({ timeoutMs: 1000, signal: AbortSignal.abort() }), &#x27;aborted&#x27;); // 始める前に止まっていたら、すぐ
+});
+
+test(&#x27;4. 1000 人が待って、途中で切っても、何も残らない&#x27;, async () =&gt; {
+  const w = createWaiter();
+  const warnings = [];
+  const onWarn = (e) =&gt; warnings.push(e.name);
+  process.on(&#x27;warning&#x27;, onWarn);
+  const acs = Array.from({ length: 1000 }, () =&gt; new AbortController());
+  const ps = acs.map((ac) =&gt; w.wait({ timeoutMs: 5000, signal: ac.signal }));
+  assert.equal(w.waiting(), 1000);
+  for (const ac of acs) ac.abort();
+  await Promise.all(ps);
+  assert.equal(w.waiting(), 0);
+  await sleep(10);
+  process.off(&#x27;warning&#x27;, onWarn);
+  assert.deepEqual(warnings, [], &#x27;MaxListenersExceededWarning などの警告が出た&#x27;);
+});
+
+// ---- ここから HTTP
+
+const events = [];
+const waiter = createWaiter();
+const app = express();
+app.get(&#x27;/events&#x27;, longPollRoute({ list: (since) =&gt; events.filter((e) =&gt; e.id &gt; since), waiter, timeoutMs: 300 }));
+const server = await new Promise((r) =&gt; {
+  const s = app.listen(0, &#x27;127.0.0.1&#x27;, () =&gt; r(s));
+});
+const base = `http://127.0.0.1:${server.address().port}`;
+after(() =&gt; {
+  server.closeAllConnections();
+  server.close();
+});
+const add = (text) =&gt; {
+  events.push({ id: events.length + 1, text });
+  waiter.notifyAll();
+};
+const get = (url) =&gt; fetch(base + url, { signal: AbortSignal.timeout(2000) });
+
+test(&#x27;5. 新しいものがあれば、すぐに返す&#x27;, async () =&gt; {
+  add(&#x27;a&#x27;);
+  const t = Date.now();
+  const res = await get(&#x27;/events?since=0&#x27;);
+  assert.equal(res.status, 200);
+  assert.deepEqual(await res.json(), { items: [{ id: 1, text: &#x27;a&#x27; }], last: 1 });
+  assert.ok(Date.now() - t &lt; 200);
+});
+
+test(&#x27;6. 無ければ待ち、来たらすぐに返す&#x27;, async () =&gt; {
+  const p = get(&#x27;/events?since=1&#x27;);
+  await sleep(100);
+  add(&#x27;b&#x27;);
+  const res = await p;
+  assert.equal(res.status, 200);
+  assert.deepEqual((await res.json()).items, [{ id: 2, text: &#x27;b&#x27; }]);
+});
+
+test(&#x27;7. 時間内に来なければ 204&#x27;, async () =&gt; {
+  const res = await get(&#x27;/events?since=99&#x27;);
+  assert.equal(res.status, 204);
+  assert.equal(waiter.waiting(), 0);
+});
+
+test(&#x27;8. 客が先に切ったら、待つのをやめる&#x27;, async () =&gt; {
+  await new Promise((resolve) =&gt; {
+    const req = http.get(`${base}/events?since=99`);
+    req.on(&#x27;error&#x27;, () =&gt; {});
+    setTimeout(() =&gt; {
+      assert.equal(waiter.waiting(), 1);
+      req.destroy();
+      resolve();
+    }, 80);
+  });
+  await sleep(50);
+  assert.equal(waiter.waiting(), 0, &#x27;切れた客を、まだ待っている&#x27;);
+});
+
+test(&#x27;9. since は 0 以上の整数（それ以外は 400）&#x27;, async () =&gt; {
+  for (const s of [&#x27;abc&#x27;, &#x27;-1&#x27;, &#x27;1.5&#x27;, &#x27;&#x27;]) assert.equal((await get(`/events?since=${s}`)).status, 400, s);
+});</pre></div></details></div>
+<div class="sample" id="f-exercises-sse-format-mjs"><h4>exercises/sse-format.mjs</h4><details class="code-fold"><summary>コードを見る（48 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/sse-format.mjs">// 練習問題5: SSE のイベントを書く・読む
+// 要件は exercises/README.md の問題5です。確かめ方:
+//   $ node --test sse-format.test.mjs
+// 今のひな形は、ふつうの1行のイベントなら書けて読めますが、仕様どおりではありません。
+
+export function formatEvent({ data, event, id, retry, comment } = {}) {
+  let s = &#x27;&#x27;;
+  if (event !== undefined) s += `event: ${event}\n`;
+  if (data !== undefined) s += `data: ${data}\n`; // ここを書く: 改行、型
+  if (id !== undefined) s += `id: ${id}\n`;
+  if (retry !== undefined) s += `retry: ${retry}\n`;
+  // ここを書く: comment、改行の入った event・id を断る
+  return `${s}\n`;
+}
+
+export function createEventStreamParser(onEvent, { onRetry } = {}) {
+  let buffer = &#x27;&#x27;;
+  let ev = { type: &#x27;message&#x27;, data: &#x27;&#x27;, lastEventId: &#x27;&#x27; };
+  return {
+    push(chunk) {
+      buffer += chunk;
+      const blocks = buffer.split(&#x27;\n\n&#x27;); // ここを書く: \r\n や \r、チャンクの境目
+      buffer = blocks.pop();
+      for (const block of blocks) {
+        for (const l of block.split(&#x27;\n&#x27;)) {
+          const [field, ...rest] = l.split(&#x27;:&#x27;);
+          const value = rest.join(&#x27;:&#x27;).trim();
+          if (field === &#x27;data&#x27;) ev.data = value;
+          if (field === &#x27;event&#x27;) ev.type = value;
+          if (field === &#x27;id&#x27;) ev.lastEventId = value;
+          if (field === &#x27;retry&#x27;) onRetry?.(Number(value));
+        }
+        onEvent(ev);
+        ev = { type: &#x27;message&#x27;, data: &#x27;&#x27;, lastEventId: &#x27;&#x27; };
+      }
+    },
+    end() {},
+  };
+}
+
+export function parseEventStream(text) {
+  const events = [];
+  let retry;
+  const p = createEventStreamParser((e) =&gt; events.push(e), { onRetry: (ms) =&gt; (retry = ms) });
+  p.push(text);
+  p.end();
+  return { events, retry };
+}</pre></div></details></div>
+<div class="sample" id="f-exercises-sse-format-test-mjs"><h4>exercises/sse-format.test.mjs</h4><details class="code-fold"><summary>コードを見る（72 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/sse-format.test.mjs">// 練習問題5のテスト
+// 使い方: node --test sse-format.test.mjs
+//         MODULE=../solutions/sse-format.mjs node --test sse-format.test.mjs   （解答例で確かめる）
+import { test } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import path from &#x27;node:path&#x27;;
+import { pathToFileURL } from &#x27;node:url&#x27;;
+
+const { formatEvent, parseEventStream, createEventStreamParser } = await import(pathToFileURL(path.resolve(import.meta.dirname, process.env.MODULE ?? &#x27;./sse-format.mjs&#x27;)).href);
+
+const ev = (data, type = &#x27;message&#x27;, lastEventId = &#x27;&#x27;) =&gt; ({ type, data, lastEventId });
+
+test(&#x27;1. formatEvent: 決まった順番で書き、空の行で終わる&#x27;, () =&gt; {
+  assert.equal(formatEvent({ event: &#x27;task&#x27;, data: &#x27;{&quot;id&quot;:1}&#x27;, id: 7 }), &#x27;event: task\ndata: {&quot;id&quot;:1}\nid: 7\n\n&#x27;);
+  assert.equal(formatEvent({ retry: 3000 }), &#x27;retry: 3000\n\n&#x27;);
+});
+
+test(&#x27;2. formatEvent: data の中の改行は、data: の行を分ける（\\r\\n・\\r も）&#x27;, () =&gt; {
+  assert.equal(formatEvent({ data: &#x27;a\nb\r\nc\rd&#x27; }), &#x27;data: a\ndata: b\ndata: c\ndata: d\n\n&#x27;);
+});
+
+test(&#x27;3. formatEvent: コメント（心拍）&#x27;, () =&gt; {
+  assert.equal(formatEvent({ comment: &#x27;ping&#x27; }), &#x27;: ping\n\n&#x27;);
+});
+
+test(&#x27;4. formatEvent: event・id の改行、id の NULL、文字列でない data、負の retry は TypeError&#x27;, () =&gt; {
+  assert.throws(() =&gt; formatEvent({ event: &#x27;a\ndata: 偽物&#x27; }), TypeError);
+  assert.throws(() =&gt; formatEvent({ data: &#x27;x&#x27;, id: &#x27;1\r2&#x27; }), TypeError);
+  assert.throws(() =&gt; formatEvent({ data: &#x27;x&#x27;, id: &#x27;a\0b&#x27; }), TypeError);
+  assert.throws(() =&gt; formatEvent({ data: { a: 1 } }), TypeError);
+  assert.throws(() =&gt; formatEvent({ retry: -1 }), TypeError);
+});
+
+test(&#x27;5. 読む: 複数行の data は \\n でつなぐ。event が無ければ message&#x27;, () =&gt; {
+  assert.deepEqual(parseEventStream(&#x27;data: a\ndata: b\n\nevent: task\ndata: c\n\n&#x27;).events, [ev(&#x27;a\nb&#x27;), ev(&#x27;c&#x27;, &#x27;task&#x27;)]);
+});
+
+test(&#x27;6. 読む: 行の終わりは \\r\\n・\\n・\\r のどれでもよい&#x27;, () =&gt; {
+  assert.deepEqual(parseEventStream(&#x27;data: a\r\n\r\ndata: b\r\rdata: c\n\n&#x27;).events, [ev(&#x27;a&#x27;), ev(&#x27;b&#x27;), ev(&#x27;c&#x27;)]);
+});
+
+test(&#x27;7. 読む: : の後の空白は1つだけ取る。: が無い行は、値が空&#x27;, () =&gt; {
+  assert.deepEqual(parseEventStream(&#x27;data:a\n\ndata:  b\n\ndata\n\ndata: x:y\n\n&#x27;).events, [ev(&#x27;a&#x27;), ev(&#x27; b&#x27;), ev(&#x27;&#x27;), ev(&#x27;x:y&#x27;)]);
+});
+
+test(&#x27;8. 読む: コメントと、知らない名前は無視。data の無いイベントは送らない&#x27;, () =&gt; {
+  assert.deepEqual(parseEventStream(&#x27;: ping\n\nfoo: bar\nevent: x\n\ndata: ok\n\n&#x27;).events, [ev(&#x27;ok&#x27;)]);
+});
+
+test(&#x27;9. 読む: id は次のイベントにも引き継がれる。NULL を含む id は無視&#x27;, () =&gt; {
+  assert.deepEqual(parseEventStream(&#x27;id: 1\ndata: a\n\ndata: b\n\nid: 2\0\ndata: c\n\nid\ndata: d\n\n&#x27;).events, [ev(&#x27;a&#x27;, &#x27;message&#x27;, &#x27;1&#x27;), ev(&#x27;b&#x27;, &#x27;message&#x27;, &#x27;1&#x27;), ev(&#x27;c&#x27;, &#x27;message&#x27;, &#x27;1&#x27;), ev(&#x27;d&#x27;, &#x27;message&#x27;, &#x27;&#x27;)]);
+});
+
+test(&#x27;10. 読む: retry は数字だけのとき。最後の空の行が無いイベントは捨てる。先頭の BOM は捨てる&#x27;, () =&gt; {
+  assert.equal(parseEventStream(&#x27;retry: 1500\n\n&#x27;).retry, 1500);
+  assert.equal(parseEventStream(&#x27;retry: 1.5\n\nretry: abc\n\n&#x27;).retry, undefined);
+  assert.deepEqual(parseEventStream(&#x27;data: a\n\ndata: 途中&#x27;).events, [ev(&#x27;a&#x27;)]);
+  assert.deepEqual(parseEventStream(&#x27;﻿data: a\n\n&#x27;).events, [ev(&#x27;a&#x27;)]);
+});
+
+test(&#x27;11. 少しずつ届いても読める（\\r\\n が2つのチャンクに分かれても）&#x27;, () =&gt; {
+  const got = [];
+  const p = createEventStreamParser((e) =&gt; got.push(e));
+  for (const chunk of [&#x27;da&#x27;, &#x27;ta: あ&#x27;, &#x27;い\r&#x27;, &#x27;\n\r&#x27;, &#x27;\ndata: b\n&#x27;, &#x27;\n&#x27;]) p.push(chunk);
+  p.end();
+  assert.deepEqual(got, [ev(&#x27;あい&#x27;), ev(&#x27;b&#x27;)]);
+});
+
+test(&#x27;12. 書いたものを読むと、元に戻る&#x27;, () =&gt; {
+  const text = formatEvent({ event: &#x27;task&#x27;, data: &#x27;1行目\n2行目&#x27;, id: &#x27;abc&#x27; }) + formatEvent({ data: &#x27;&#x27; });
+  assert.deepEqual(parseEventStream(text).events, [ev(&#x27;1行目\n2行目&#x27;, &#x27;task&#x27;, &#x27;abc&#x27;), ev(&#x27;&#x27;, &#x27;message&#x27;, &#x27;abc&#x27;)]);
+});</pre></div></details></div>
+<div class="sample" id="f-exercises-sse-text-mjs"><h4>exercises/sse-text.mjs</h4><pre class="code js" data-cap="exercises/sse-text.mjs">// 練習問題1: SSE で送る文字列を作る関数を作ってください。
+// 要件は README にあります。
+// 確かめ方: node --test sse-text.test.mjs
+
+export function toSse({ event, data, id }) {
+  // ここを書く
+}
+
+export function ping() {
+  // ここを書く
+}</pre></div>
+<div class="sample" id="f-exercises-sse-text-test-mjs"><h4>exercises/sse-text.test.mjs</h4><pre class="code js" data-cap="exercises/sse-text.test.mjs">// 練習問題1 用: sse-text.mjs のテスト
+// 使い方: node --test sse-text.test.mjs
+//   模範解答を試す: MODULE=../solutions/sse-text.mjs node --test sse-text.test.mjs
+import { test } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import path from &#x27;node:path&#x27;;
+import { pathToFileURL } from &#x27;node:url&#x27;;
+
+const { toSse, ping } = await import(pathToFileURL(path.resolve(import.meta.dirname, process.env.MODULE ?? &#x27;./sse-text.mjs&#x27;)).href);
+
+test(&#x27;data だけ: data の行と、空の行&#x27;, () =&gt; {
+  assert.equal(toSse({ data: &#x27;hello&#x27; }), &#x27;data: &quot;hello&quot;\n\n&#x27;);
+});
+
+test(&#x27;data はオブジェクトでも JSON にする&#x27;, () =&gt; {
+  assert.equal(toSse({ data: { id: 7, title: &#x27;牛乳&#x27; } }), &#x27;data: {&quot;id&quot;:7,&quot;title&quot;:&quot;牛乳&quot;}\n\n&#x27;);
+});
+
+test(&#x27;event・data・id の順番に並べる&#x27;, () =&gt; {
+  assert.equal(toSse({ id: 42, event: &#x27;task&#x27;, data: { id: 7 } }), &#x27;event: task\ndata: {&quot;id&quot;:7}\nid: 42\n\n&#x27;);
+});
+
+test(&#x27;JSON にするので、data の中の改行は \\n の2文字になり、行が分かれない&#x27;, () =&gt; {
+  const text = toSse({ data: &#x27;a\nb&#x27; });
+  assert.equal(text, &#x27;data: &quot;a\\nb&quot;\n\n&#x27;);
+  assert.equal(text.split(&#x27;\n&#x27;).length, 3);
+});
+
+test(&#x27;id が 0 でも書く（無いのは undefined のときだけ）&#x27;, () =&gt; {
+  assert.equal(toSse({ data: 1, id: 0 }), &#x27;data: 1\nid: 0\n\n&#x27;);
+});
+
+test(&#x27;ping はコメントの行と、空の行&#x27;, () =&gt; {
+  assert.equal(ping(), &#x27;: ping\n\n&#x27;);
+});</pre></div>
+<div class="sample" id="f-exercises-waiters-mjs"><h4>exercises/waiters.mjs</h4><pre class="code js" data-cap="exercises/waiters.mjs">// 練習問題2: 待っている人の一覧を作ってください。
+// 要件は README にあります。
+// 確かめ方: node --test waiters.test.mjs
+
+export function createWaiters() {
+  // ここを書く
+}</pre></div>
+<div class="sample" id="f-exercises-waiters-test-mjs"><h4>exercises/waiters.test.mjs</h4><details class="code-fold"><summary>コードを見る（68 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/waiters.test.mjs">// 練習問題2 用: waiters.mjs のテスト
+// 使い方: node --test waiters.test.mjs
+//   模範解答を試す: MODULE=../solutions/waiters.mjs node --test waiters.test.mjs
+import { test } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import path from &#x27;node:path&#x27;;
+import { pathToFileURL } from &#x27;node:url&#x27;;
+
+const { createWaiters } = await import(pathToFileURL(path.resolve(import.meta.dirname, process.env.MODULE ?? &#x27;./waiters.mjs&#x27;)).href);
+
+test(&#x27;add で増え、size で数が分かる&#x27;, () =&gt; {
+  const w = createWaiters();
+  assert.equal(w.size(), 0);
+  w.add(() =&gt; {});
+  w.add(() =&gt; {});
+  assert.equal(w.size(), 2);
+});
+
+test(&#x27;notifyAll で、待っている全員を値といっしょに呼ぶ&#x27;, () =&gt; {
+  const w = createWaiters();
+  const got = [];
+  w.add((v) =&gt; got.push([&#x27;a&#x27;, v]));
+  w.add((v) =&gt; got.push([&#x27;b&#x27;, v]));
+  w.notifyAll(&#x27;new&#x27;);
+  assert.deepEqual(got, [[&#x27;a&#x27;, &#x27;new&#x27;], [&#x27;b&#x27;, &#x27;new&#x27;]]);
+});
+
+test(&#x27;notifyAll で呼んだ人は、一覧から外れる（2回目には呼ばれない）&#x27;, () =&gt; {
+  const w = createWaiters();
+  let count = 0;
+  w.add(() =&gt; { count += 1; });
+  w.notifyAll(1);
+  assert.equal(w.size(), 0);
+  w.notifyAll(2);
+  assert.equal(count, 1);
+});
+
+test(&#x27;add が返す関数で、待つのをやめられる&#x27;, () =&gt; {
+  const w = createWaiters();
+  let called = false;
+  const remove = w.add(() =&gt; { called = true; });
+  remove();
+  assert.equal(w.size(), 0);
+  w.notifyAll(&#x27;x&#x27;);
+  assert.equal(called, false);
+});
+
+test(&#x27;やめる関数を2回呼んでも、ほかの人は消えない&#x27;, () =&gt; {
+  const w = createWaiters();
+  const remove = w.add(() =&gt; {});
+  w.add(() =&gt; {});
+  remove();
+  remove();
+  assert.equal(w.size(), 1);
+});
+
+test(&#x27;呼ばれた関数の中で add しても、その回には呼ばれない（次の notifyAll で呼ばれる）&#x27;, () =&gt; {
+  const w = createWaiters();
+  const got = [];
+  w.add((v) =&gt; {
+    got.push(`first ${v}`);
+    w.add((v2) =&gt; got.push(`second ${v2}`));
+  });
+  w.notifyAll(1);
+  assert.deepEqual(got, [&#x27;first 1&#x27;]);
+  w.notifyAll(2);
+  assert.deepEqual(got, [&#x27;first 1&#x27;, &#x27;second 2&#x27;]);
+});</pre></div></details></div>
+<div class="sample" id="f-exercises-ws-protocol-mjs"><h4>exercises/ws-protocol.mjs</h4><pre class="code js" data-cap="exercises/ws-protocol.mjs">// 練習問題7: WebSocket のハンドシェイクを確かめ、フレームを読み書きする（RFC 6455）
+// 要件は exercises/README.md の問題7です。確かめ方:
+//   $ node --test ws-protocol.test.mjs
+// 今のひな形は、サンプルの ws-handshake-demo.mjs と同じく、ふつうの小さな場合しか考えていません。
+import crypto from &#x27;node:crypto&#x27;;
+
+const GUID = &#x27;258EAFA5-E914-47DA-95CA-C5AB0DC85B11&#x27;;
+
+export const computeAccept = (key) =&gt; crypto.createHash(&#x27;sha1&#x27;).update(key + GUID).digest(&#x27;base64&#x27;);
+
+export function checkHandshake(req, { allowedOrigins, allowNoOrigin = false, protocols = [] }) {
+  const h = req.headers;
+  // ここを書く: Connection の並び、版、鍵の形、Origin、サブプロトコル
+  if (h.upgrade !== &#x27;websocket&#x27; || h.connection !== &#x27;Upgrade&#x27;) return { ok: false, status: 400, reason: &#x27;Upgrade・Connection&#x27; };
+  return { ok: true, headers: { Upgrade: &#x27;websocket&#x27;, Connection: &#x27;Upgrade&#x27;, &#x27;Sec-WebSocket-Accept&#x27;: computeAccept(h[&#x27;sec-websocket-key&#x27;]) } };
+}
+
+export function encodeFrame(opcode, payload, { mask } = {}) {
+  // ここを書く: 126 バイト以上、mask
+  return Buffer.concat([Buffer.from([0x80 | opcode, payload.length]), payload]);
+}
+
+export function decodeFrame(buf, { maxPayload = 1024 * 1024 } = {}) {
+  // ここを書く: 126・127 の長さ、まだ届いていないとき、大きすぎるとき
+  const opcode = buf[0] &amp; 0x0f;
+  const len = buf[1] &amp; 0x7f;
+  const mask = buf.subarray(2, 6);
+  const payload = Buffer.from(buf.subarray(6, 6 + len));
+  for (let i = 0; i &lt; len; i++) payload[i] ^= mask[i % 4];
+  return { fin: true, opcode, payload, size: 6 + len };
+}</pre></div>
+<div class="sample" id="f-exercises-ws-protocol-test-mjs"><h4>exercises/ws-protocol.test.mjs</h4><details class="code-fold"><summary>コードを見る（107 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/ws-protocol.test.mjs">// 練習問題7のテスト
+// 使い方: node --test ws-protocol.test.mjs
+//         MODULE=../solutions/ws-protocol.mjs node --test ws-protocol.test.mjs   （解答例で確かめる）
+import { test } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import path from &#x27;node:path&#x27;;
+import { pathToFileURL } from &#x27;node:url&#x27;;
+
+const { computeAccept, checkHandshake, encodeFrame, decodeFrame } = await import(pathToFileURL(path.resolve(import.meta.dirname, process.env.MODULE ?? &#x27;./ws-protocol.mjs&#x27;)).href);
+
+const KEY = &#x27;dGhlIHNhbXBsZSBub25jZQ==&#x27;; // RFC 6455 1.3 の例
+const opts = { allowedOrigins: [&#x27;http://localhost:5173&#x27;] };
+const req = (headers = {}, method = &#x27;GET&#x27;) =&gt; ({
+  method,
+  headers: {
+    upgrade: &#x27;websocket&#x27;,
+    connection: &#x27;Upgrade&#x27;,
+    &#x27;sec-websocket-version&#x27;: &#x27;13&#x27;,
+    &#x27;sec-websocket-key&#x27;: KEY,
+    origin: &#x27;http://localhost:5173&#x27;,
+    ...headers,
+  },
+});
+const status = (r) =&gt; (r.ok ? 101 : r.status);
+
+test(&#x27;1. Accept は RFC 6455 の例と同じ&#x27;, () =&gt; {
+  assert.equal(computeAccept(KEY), &#x27;s3pPLMBiTxaQ9kYGzzhZRbK+xOo=&#x27;);
+  const r = checkHandshake(req(), opts);
+  assert.equal(r.ok, true);
+  assert.equal(r.headers[&#x27;Sec-WebSocket-Accept&#x27;], &#x27;s3pPLMBiTxaQ9kYGzzhZRbK+xOo=&#x27;);
+});
+
+test(&#x27;2. Upgrade・Connection は、カンマの並びの中の言葉。大文字・小文字は区別しない&#x27;, () =&gt; {
+  assert.equal(status(checkHandshake(req({ connection: &#x27;keep-alive, Upgrade&#x27;, upgrade: &#x27;WebSocket&#x27; }), opts)), 101);
+  assert.equal(status(checkHandshake(req({ connection: &#x27;keep-alive&#x27; }), opts)), 400);
+  assert.equal(status(checkHandshake(req({ upgrade: &#x27;h2c&#x27; }), opts)), 400);
+  assert.equal(status(checkHandshake(req({}, &#x27;POST&#x27;), opts)), 400);
+});
+
+test(&#x27;3. 版が 13 でなければ 426 と Sec-WebSocket-Version: 13&#x27;, () =&gt; {
+  const r = checkHandshake(req({ &#x27;sec-websocket-version&#x27;: &#x27;8&#x27; }), opts);
+  assert.equal(r.status, 426);
+  assert.equal(r.headers?.[&#x27;Sec-WebSocket-Version&#x27;], &#x27;13&#x27;);
+});
+
+test(&#x27;4. 鍵は 16 バイトを base64 にしたもの&#x27;, () =&gt; {
+  for (const key of [undefined, &#x27;&#x27;, &#x27;abc&#x27;, &#x27;dGhlIHNhbXBsZSBub25jZQ&#x27;, &#x27;dGhlIHNhbXBsZSBub25jZQ==x&#x27;, &#x27;!!!!!!!!!!!!!!!!!!!!!!==&#x27;]) {
+    assert.equal(status(checkHandshake(req({ &#x27;sec-websocket-key&#x27;: key }), opts)), 400, String(key));
+  }
+});
+
+test(&#x27;5. Origin が許したものでなければ 403。無いときは allowNoOrigin のときだけ通す&#x27;, () =&gt; {
+  assert.equal(status(checkHandshake(req({ origin: &#x27;https://evil.example&#x27; }), opts)), 403);
+  assert.equal(status(checkHandshake(req({ origin: &#x27;http://localhost:5173.evil.example&#x27; }), opts)), 403);
+  assert.equal(status(checkHandshake(req({ origin: undefined }), opts)), 403);
+  assert.equal(status(checkHandshake(req({ origin: undefined }), { ...opts, allowNoOrigin: true })), 101);
+});
+
+test(&#x27;6. サブプロトコル: 客が出したもののうち、サーバが分かる最初のもの&#x27;, () =&gt; {
+  const p = { ...opts, protocols: [&#x27;chat.v2&#x27;, &#x27;chat.v1&#x27;] };
+  assert.equal(checkHandshake(req({ &#x27;sec-websocket-protocol&#x27;: &#x27;chat.v1, chat.v2&#x27; }), p).headers[&#x27;Sec-WebSocket-Protocol&#x27;], &#x27;chat.v1&#x27;);
+  const none = checkHandshake(req({ &#x27;sec-websocket-protocol&#x27;: &#x27;mqtt&#x27; }), p);
+  assert.equal(none.ok, true);
+  assert.equal(none.headers[&#x27;Sec-WebSocket-Protocol&#x27;], undefined);
+});
+
+test(&#x27;7. フレーム: 小さな文字のフレーム（サーバから送るものは、マスクしない）&#x27;, () =&gt; {
+  assert.deepEqual([...encodeFrame(1, Buffer.from(&#x27;Hi&#x27;))], [0x81, 2, 0x48, 0x69]);
+});
+
+test(&#x27;8. フレーム: 長さが 126〜65535 なら 126 + 2 バイト、それより長ければ 127 + 8 バイト&#x27;, () =&gt; {
+  const a = encodeFrame(2, Buffer.alloc(126));
+  assert.deepEqual([...a.subarray(0, 4)], [0x82, 126, 0, 126]);
+  assert.equal(a.length, 4 + 126);
+  const b = encodeFrame(2, Buffer.alloc(70000));
+  assert.deepEqual([...b.subarray(0, 10)], [0x82, 127, 0, 0, 0, 0, 0, 1, 0x11, 0x70]);
+  assert.equal(b.length, 10 + 70000);
+});
+
+test(&#x27;9. フレーム: マスクして作ったものを読むと元に戻る（長さはいろいろ）&#x27;, () =&gt; {
+  const mask = Buffer.from([1, 2, 3, 4]);
+  for (const n of [0, 5, 125, 126, 300, 65535, 65536]) {
+    const payload = Buffer.alloc(n, &#x27;あ&#x27;);
+    const f = encodeFrame(1, payload, { mask });
+    assert.equal(f[1] &amp; 0x80, 0x80, &#x27;マスクの印&#x27;);
+    const d = decodeFrame(f);
+    assert.equal(d.size, f.length, `長さ ${n}`);
+    assert.ok(d.payload.equals(payload), `長さ ${n}`);
+  }
+});
+
+test(&#x27;10. フレーム: まだ全部届いていなければ null。後ろに次のフレームが続いていても、size で区切れる&#x27;, () =&gt; {
+  const mask = Buffer.from([9, 9, 9, 9]);
+  const f = encodeFrame(1, Buffer.from(&#x27;こんにちは&#x27;), { mask });
+  for (const cut of [1, 2, 5, f.length - 1]) assert.equal(decodeFrame(f.subarray(0, cut)), null, `${cut} バイト`);
+  const two = Buffer.concat([f, encodeFrame(9, Buffer.alloc(0), { mask })]);
+  const first = decodeFrame(two);
+  assert.equal(first.payload.toString(), &#x27;こんにちは&#x27;);
+  assert.equal(decodeFrame(two.subarray(first.size)).opcode, 9);
+});
+
+test(&#x27;11. フレーム: maxPayload より大きいと言われたら、全部届く前に RangeError&#x27;, () =&gt; {
+  const head = Buffer.from([0x82, 0xff, 0, 0, 0, 1, 0, 0, 0, 0]); // 長さ 2^40、マスクあり
+  assert.throws(() =&gt; decodeFrame(head, { maxPayload: 1024 }), RangeError);
+  const mid = Buffer.from([0x82, 0xfe, 0x10, 0x00]); // 長さ 4096
+  assert.throws(() =&gt; decodeFrame(mid, { maxPayload: 1024 }), RangeError);
+});</pre></div></details></div>
+</article>
+</section>
+  </main>
+</div>
+
+<script src="../../../html-assets/course.js"></script>
+<script src="ch27.js"></script>
+</body>
+</html>

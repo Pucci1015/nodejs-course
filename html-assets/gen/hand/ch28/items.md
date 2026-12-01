@@ -1,0 +1,2 @@
+- 動かす: Hono を、サーバを起動せずに試す（4節）。教材と同じ hono 4.13.16 をページに入れ（`html-assets/vendor/hono.js`）、練習問題2の解答 `createHelloApp` と、玉ねぎのミドルウェアを動かします。出力は、同じコードを Node.js で動かしたものと同じであることを確かめました
+- 本文: 1節の表の前に、Deno・Bun・Cloudflare Workers・エッジの説明を足しました

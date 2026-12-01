@@ -1,0 +1,2 @@
+- 動かす: zod で入力を確かめる（5.1節）。教材と同じ zod 4.6.7 をページに入れ（`html-assets/vendor/zod.js`）、`samples/zod-try.mjs` をそのまま動かします。出力は Node.js で動かしたものと同じであることを確かめました。続けて、練習問題5の解答 `problemHandler` が返す 422 の problem+json も見られます
+- 試す: `If-Match` と `If-None-Match`（7節）。練習問題8の解答 `evaluatePreconditions` をそのまま動かします

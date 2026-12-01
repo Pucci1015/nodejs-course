@@ -619,8 +619,14 @@ def solution_files(chdir):
     for line in so.split('\n'):
         if not line.startswith('|'):
             continue
-        nums = [int(x) for x in re.findall(r'問題\s*(\d+)', line)]
-        links = re.findall(r'\]\(([^)#]+)\)', line.split('|')[1] if line.count('|') > 2 else '')
+        cells = [c.strip() for c in line.split('|')]
+        if len(cells) > 3 and re.fullmatch(r'\d+', cells[1]):
+            # 「| 1 | [a.mjs](a.mjs) | … |」の形（問題の番号が最初の列）
+            nums = [int(cells[1])]
+            links = re.findall(r'\]\(([^)#]+)\)', cells[2])
+        else:
+            nums = [int(x) for x in re.findall(r'問題\s*(\d+)', line)]
+            links = re.findall(r'\]\(([^)#]+)\)', cells[1] if len(cells) > 3 else '')
         if not nums or not links:
             continue
         for href in links:

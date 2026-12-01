@@ -41,6 +41,7 @@ $ bash （ここに Finder から part05-express フォルダの中の setup-par
 | `samples/` | 本文で使うサンプル（`samples/README.md` に一覧・ポート・動かし方） |
 | `exercises/` | 練習問題（`README.md`）と、問題で使うファイル |
 | `solutions/` | 模範解答（`README.md`）と、解答のファイル |
+| `html/` | HTML 版（`index.html` を Finder でダブルクリックして開く）。本文・練習問題と解答・サンプルを1つのページにまとめ、実験室（模範解答のコードをページの中で動かす部品）、動く図、ターミナルの再生、用語の説明を足したもの |
 
 - 練習問題の多くは、**テスト**（`node --test ○○.test.mjs`）か**確認スクリプト**（`bash check-○○.sh`）で確かめます。最初はほとんど失敗し、すべて成功すれば完成です。模範解答は `MODULE=../solutions/○○.mjs node --test ○○.test.mjs` や `bash check-○○.sh ../solutions/○○.mjs` で確かめられます
 - 後の章の練習問題は、前の章の模範解答を `import` して使うことがあります。自分の解答を使いたいときは、`import` のパスを書き換えてください

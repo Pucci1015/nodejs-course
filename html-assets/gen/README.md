@@ -24,7 +24,7 @@ Markdown・コード・`hand/` のどれかを直したら、その章を作り�
 
 | ファイル | 中身 |
 | --- | --- |
-| `conf.json` | `{"key": "ch23", "src": "part05-express/ch23-express-intro", "name": "第23章"}`。ブラウザの中で JavaScript を動かす部品（`.runner`・`.repl-lab`）を使うなら `"scripts": ["js-lab.js"]`。解答のコードをページに入れるなら `"embed"`（下） |
+| `conf.json` | `{"key": "ch23", "src": "part05-express/ch23-express-intro", "name": "第23章"}`。ブラウザの中で JavaScript を動かす部品（`.runner`・`.repl-lab`）を使うなら `"scripts": ["js-lab.js"]`。zod や Hono を使うコードを動かすなら `"vendor/zod.js"`・`"vendor/hono.js"` も足す（`../vendor/README.md`）。解答のコードをページに入れるなら `"embed"`（下） |
 | `glossary.txt` | 用語集。1行に1語で `id \| 用語 \| 英語 \| 探す文字;探す文字 \| 節 \| 短い説明 \| 補足`。節は `s2-1`（2.1節）か `s3`（3節）か `#exercises=練習問題`。その章の主題の用語は id の前に `!`（本文に点線を付けない） |
 | `figs.html` | 本文・練習問題に差し込む図と実験室。`<!--@ after block: "本文の文字" -->`・`<!--@ before heading: s8 -->`・`<!--@ after in=exercises block: "…" -->` の後に HTML を書く。条件は、Markdown のブロックの元の文字に含まれる文字か、見出しの id |
 | `lab.tpl.js`（または `lab.js`） | 図と実験室の動き。`$`・`$$`・`esc` が使える。`/*@名前@*/` の所に `embed` のファイルが入る |
@@ -54,6 +54,7 @@ Markdown・コード・`hand/` のどれかを直したら、その章を作り�
 ```sh
 $ node check/pages.js ../../part04-raw-http-server/*/html/index.html   # 390px と 1280px で全部のタブ。エラー・はみ出し・切れたページ内リンク
 $ node check/click.js <index.html> 出力の頭 "#res-lab" 390 '[data-seq="41"]'   # ボタンを押してから、図だけを撮る
+$ node check/runners.js ../../part05-express/*/html/index.html   # ▶ 動かす を全部押して、出力と例外を見る
 ```
 
 実験室の結果は、本物の Node.js の結果と同じでなければなりません（`CLAUDE.md`）。解答のコードを `embed` で入れたものは同じコードなので、そのまま使えます。Node.js の動きを書き写した模型（第17章の `res-model.js` など）は、たくさんの入力で Node.js の本当の結果と比べ、比べた数を `items.md` と図の説明に書きます。比べられないものは「模型」と書きます。

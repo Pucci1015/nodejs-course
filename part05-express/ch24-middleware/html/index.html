@@ -1,0 +1,2843 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<!-- この HTML は ch24-middleware の README.md・exercises・solutions・samples から作ったものです。
+     中身を直すときは、まず Markdown とコードを直し、HTML にも同じ変更を入れてください（html/README.md）。
+     共通の見た目と動きは ../../../html-assets/、この章だけのものは ch24.css・ch24.js にあります。 -->
+<title>第24章 ミドルウェア</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+JP:wght@400;500;700&family=JetBrains+Mono:wght@400;600&display=swap">
+
+<link rel="stylesheet" href="../../../html-assets/course.css">
+<link rel="stylesheet" href="ch24.css">
+</head>
+<body>
+<header class="top">
+  <div class="top-inner">
+    <div class="crumb">第5部 Express とサーバサイドの設計 ／ ch24-middleware</div>
+    <div class="title-row">
+      <h1>第24章 ミドルウェア</h1>
+      <div class="progress" title="「やった」「できた」に付けた印の数（このブラウザにだけ保存されます）">
+        <span class="bar"><i id="prog-bar"></i></span><span id="prog-text">0 / 0</span>
+      </div>
+    </div>
+    <nav class="tabs" aria-label="ページの切り替え">
+      <a href="#text" data-tab="text">本文</a>
+      <a href="#exercises" data-tab="exercises">練習問題と解答</a>
+      <a href="#samples" data-tab="samples">サンプルのコード</a>
+    </nav>
+  </div>
+</header>
+
+<div class="wrap">
+  <div class="toc-col">
+    <button class="btn toc-toggle" id="toc-toggle" aria-expanded="false" aria-controls="toc">目次を開く</button>
+    <nav class="toc" id="toc" aria-label="目次"><ol id="toc-list"></ol></nav>
+  </div>
+  <main>
+<section class="view" id="view-text" data-view="text">
+<article>
+<h2 id="intro" data-toc="はじめに">はじめに</h2>
+<p class="lead">第23章で使った <code>express.json()</code> や <code>express.static()</code> は、<strong>ミドルウェア</strong>と呼ばれる部品でした。Express のアプリは、ほとんどがミドルウェアの列でできています。ログ、CORS、ボディの読み取り、ログインの確かめ、エラーの形をそろえること——どれも「リクエストがハンドラに届く前後に、はさむ処理」です。
+この章では、ミドルウェアがどの順番で、どう動くのかを確かめ、自分で書けるようにします。並べる順番を1つ間違えるだけで、ログインの確かめが効かなくなったり、エラーの中身が外に出たりします。最後に、Express の芯を自分で作って、仕組みを確かめます。</p>
+<div class="tbl"><table><tr><th>項目</th><th>内容</th></tr><tr><td>所要時間の目安</td><td>5〜6時間</td></tr><tr><td>前提</td><td>第23章、第4部 第18章 10節（ミドルウェアと <code>compose</code>）、第22章（セッション）、第2部 第9章（CORS）</td></tr><tr><td>この章のゴール</td><td>ミドルウェアが動く順番を、図に描いて説明できる / <code>next()</code>・<code>next(err)</code>・<code>next(&#x27;route&#x27;)</code> の違いを説明できる / 「応答の後」に動く処理を正しく書ける / ログ・回数の制限・ログインの確かめなどのミドルウェアを自分で書ける / cors・morgan・express-session を、意味を分かって設定できる / <code>express.Router</code> でルートを分けられる</td></tr></table></div>
+<div class="tbl"><table><tr><th>フォルダ</th><th>中身</th></tr><tr><td><a href="#samples">samples/</a></td><td>本文で書くプログラムの完成形（<code>order.mjs</code>・<code>timing.mjs</code>・<code>require-key.mjs</code>・<code>routers.mjs</code>）と、動く順番、エラーの流れ、応答の後の処理、自分で書くミドルウェア、cors と morgan、express-session、Router を確かめるプログラム</td></tr><tr><td><a href="#exercises">exercises/</a></td><td>練習問題</td></tr><tr><td><a href="#exercises">solutions/</a></td><td>模範解答（問題5の <code>rateLimit</code> と問題6の <code>accessLog</code> は、成果物でも使います）</td></tr></table></div>
+<div class="note">
+<span class="note-title">このページの使い方</span>
+<ul>
+<li>このページは、章の <code>README.md</code>・練習問題・模範解答・サンプルを1つにまとめ、<strong>動く図</strong>、<strong>試せる部品</strong>、<strong>実行結果の再生</strong>を足したものです。黒い枠の「ターミナル」は、<b>▶ 動かす</b>を押すと、コマンドを打って結果が出る様子を再生します。本物ではないので、<strong>実際の Mac のターミナルでも必ず打ってください</strong>。</li>
+<li>「手を動かす」と練習問題には印（<b>やった</b> / <b>できた</b>）を付けられます。印はこのブラウザにだけ保存されます。</li>
+<li>「式と結果」の表は、<b>予想してから押す</b>で結果が出ます。先に自分で予想するか、REPL に打ってから押してください。</li>
+<li>点線が付いた語に触れると、短い説明が出ます。上のタブの「用語集」で一覧を見られます。</li>
+<li>広い画面では、タブの右の<b>本文と並べて見る</b>で、左に本文、右に練習問題を並べられます。</li>
+</ul>
+</div>
+<div class="note tip"><span class="note-title">読み方</span><ul><li>この章のコマンドは、すべて <code>~/dev/part05/ch24-middleware/</code> で実行します（第23章で <code>setup-part05.sh</code> を動かして、<code>~/dev/part05</code> を作ってあります）。
+<pre class="code sh">$ cd ~/dev/part05/ch24-middleware</pre></li><li>「<strong>手を動かす</strong>」の所は、新しいファイルに書いて動かしてください。ファイルの完成形は <code>samples/</code> にあります。「中身は読まなくてよい」と書いたサンプルは、動かして結果を見るだけで十分です。</li><li>「手を動かす」のサーバは 9317 番を使います。次のサーバを動かす前に <code>Ctrl+C</code> で止めてください。<code>curl</code> は別のターミナルで打ちます。</li></ul></div>
+<h3 id="later">この章で学ぶことを、後でどこで使うか</h3>
+<div class="tbl"><table><tr><th>この章で学ぶこと</th><th>後で使う場面</th></tr><tr><td>ミドルウェアの順番と <code>next</code>（2・3節）</td><td>第5部のすべての章、成果物</td></tr><tr><td>応答の後のログ（4節）</td><td>第26章（JSON のログ）、成果物</td></tr><tr><td>設定を受け取ってミドルウェアを返す関数（5節）</td><td>第25章（入力の確かめ）、第10部（認証）</td></tr><tr><td><code>express.Router</code>（7節）</td><td>第26章（ルートをファイルに分ける）、成果物</td></tr></table></div>
+<h2 id="s1" data-toc="1. Flask では何がミドルウェアだったか">1. Flask では何がミドルウェアだったか</h2>
+<p>Flask にも、ハンドラ（ビュー関数）の前後に処理をはさむ方法がいくつかありました。</p>
+<pre class="code sh-file" data-cap="python">@app.before_request
+def load_user():
+    g.user = find_user(session.get(&#x27;user_id&#x27;))   # すべてのリクエストの前に動く
+
+@app.after_request
+def add_header(response):
+    response.headers[&#x27;X-Frame-Options&#x27;] = &#x27;DENY&#x27;  # レスポンスを返す前に動く
+    return response
+
+@app.errorhandler(404)
+def not_found(e):
+    return jsonify(error=&#x27;not_found&#x27;), 404</pre>
+<ul><li><code>before_request</code> は、ビュー関数の前に、登録した順に動きます。ここで値を返すと、ビュー関数は呼ばれずに、それがレスポンスになります（ログインしていなければ、ここでログインの画面に送る、など）</li><li><code>after_request</code> は、ビュー関数が作ったレスポンスを受け取り、手を加えて返します</li><li><code>errorhandler</code> は、例外やステータスごとの「エラーのときの返し方」です</li><li>さらに外側には、WSGI のミドルウェア（アプリを包むアプリ）という仕組みもあります</li></ul>
+<p>Flask では「前」「後」「エラー」で別々の書き方でした。Express では、これらを<strong>すべて同じ形の関数</strong> <code>(req, res, next) =&gt; …</code> で書きます。前の処理も、ハンドラも、後の処理の準備も、エラーの返し方も、1本の列に並べます。</p>
+<h2 id="s2" data-toc="2. ミドルウェアと next">2. ミドルウェアと <code>next</code></h2>
+<h3 id="s2-1">2.1 列を前から順に動かす</h3>
+<p>ミドルウェアは <code>(req, res, next)</code> を受け取る関数です。仕事をしたら <code>next()</code> を呼んで次へ進むか、自分で応答して列を終わらせます。</p>
+<div class="try" id="try-s2-1"><p><span class="hands">手を動かす</span>動く順番を記録する <code>order.mjs</code> を作ります（完成形は <a href="#f-samples-order-mjs">samples/order.mjs</a>）。</p><label class="check"><input type="checkbox" data-done="s2-1">やった</label></div>
+<pre class="code js">import express from &#x27;express&#x27;;
+
+const PORT = 9317;
+const app = express();
+app.disable(&#x27;x-powered-by&#x27;);
+
+app.use((req, res, next) =&gt; {
+  console.log(`--- ${req.method} ${req.originalUrl}`);
+  console.log(&#x27;A: いちばん前&#x27;);
+  next();
+  console.log(&#x27;A: next() の後&#x27;);
+});
+
+app.use(&#x27;/admin&#x27;, (req, res, next) =&gt; {
+  console.log(`B: /admin の中 req.url=${req.url} req.baseUrl=${req.baseUrl}`);
+  next();
+});
+
+app.get(&#x27;/admin/users/:id&#x27;, (req, res) =&gt; {
+  console.log(&#x27;C: ハンドラ&#x27;);
+  res.send(`user ${req.params.id}\n`);
+});
+
+app.get(&#x27;/hello&#x27;, (req, res) =&gt; {
+  console.log(&#x27;C: ハンドラ&#x27;);
+  res.send(&#x27;hello\n&#x27;);
+});
+
+app.listen(PORT, &#x27;127.0.0.1&#x27;, () =&gt; console.log(`http://127.0.0.1:${PORT}/ で待っています（Ctrl+C で止める）`));</pre>
+<div class="sim" data-sim="te-s2-1-1"></div>
+<p>サーバのターミナルには、次のように出ます。</p>
+<pre class="code sh-file" data-cap="text">--- GET /admin/users/7
+A: いちばん前
+B: /admin の中 req.url=/users/7 req.baseUrl=/admin
+C: ハンドラ
+A: next() の後
+--- GET /hello
+A: いちばん前
+C: ハンドラ
+A: next() の後</pre>
+<p>もっと多くの場面（<code>next(&#x27;route&#x27;)</code> など）を試せるのが <a href="#f-samples-order-demo-mjs">samples/order-demo.mjs</a> です（<code>node samples/order-demo.mjs</code> で動かします。中身は読まなくてよい）。</p>
+<ul><li><code>app.use(fn)</code> は、すべてのリクエストで動きます。<code>app.get(…)</code> などのルートも、列の1つの層です。Express は、<strong>ミドルウェアとルートを、登録した順に1本の列にして</strong>、前から試します</li><li><code>app.use(&#x27;/admin&#x27;, fn)</code> は、パスが <code>/admin</code> か <code>/admin/…</code> のときだけ動きます。中では <code>req.url</code> から <code>/admin</code> が取り除かれ、取り除いた部分が <code>req.baseUrl</code> に入ります。元の URL は <code>req.originalUrl</code> です。抜けた後は元に戻ります</li><li><code>next()</code> を呼ばず、応答もしなければ、客は待たされ続けます。必ずどちらかをします</li><li>応答した後に <code>next()</code> を呼ぶと、後ろのミドルウェアが動いてしまいます（練習問題4の2番）。「応答したら <code>return</code>」と決めておきます</li></ul>
+<h3 id="s2-2">2.2 <code>next()</code> の後は「応答の後」ではない</h3>
+<p>上の A は、<code>next()</code> の後にも記録を書いています。ハンドラが同期的に終わるなら、たしかに「後」に動きます。しかし、ハンドラが <code>await</code> を含む async 関数なら、<code>await</code> で止まったところで <code>next()</code> が戻ってきます。</p>
+<pre class="code sh-file" data-cap="text">1. GET /shop/items    → 200 &quot;items&quot;   記録: A B(/items) C a c D</pre>
+<p>練習問題4のこの結果では、<code>a</code>（A の <code>next()</code> の後）が、<code>c</code>（C の <code>await</code> の後）や <code>D</code>（ハンドラ）より先です。Express の <code>next</code> は Promise を返さないので、「後ろが全部終わるまで待つ」ことができません。第18章で作った <code>compose</code>（Koa 風）は、<code>await next()</code> で待てたのと対照的です（第28章の Hono も Koa 風です）。</p>
+<p>応答の後に動かしたい処理（ログ、時間を測る）は、4節の方法で書きます。</p>
+<h3 id="s2-3">2.3 1つのルートに、複数のハンドラ</h3>
+<p>ルートには、ハンドラをいくつでも並べられます。前のものが <code>next()</code> を呼べば、次のものが動きます。</p>
+<pre class="code js">app.post(&#x27;/api/tasks&#x27;, requireLogin, express.json(), validateTask, createTask);</pre>
+<p>「このルートだけに必要なミドルウェア」は、こうしてルートに付けると、どのルートに何が付いているかが一目で分かります。</p>
+<p><code>next(&#x27;route&#x27;)</code> と書くと、そのルートの残りのハンドラを飛ばして、次の層（次のルート）へ進みます（<a href="#f-samples-order-demo-mjs">samples/order-demo.mjs</a> の <code>/skip/1</code>）。「条件によって、別のルートに任せる」ときに使いますが、流れが追いにくくなるので、多用しません。</p>
+<h2 id="s3" data-toc="3. エラーの流れ">3. エラーの流れ</h2>
+<h3 id="s3-1">3.1 <code>next(err)</code> は、エラーハンドラまで飛ぶ</h3>
+<p><code>next</code> に引数（<code>&#x27;route&#x27;</code> 以外）を渡すと、それはエラーとして扱われます。ハンドラの中で <code>throw</code> したときや、async 関数が reject したときも同じです（第23章 8節）。エラーになると、Express は<strong>引数が3つ以下の層を飛ばし、引数が4つの層（エラーハンドラ）だけを順に動かします</strong>（<a href="#f-samples-error-flow-demo-mjs">samples/error-flow-demo.mjs</a>。<code>node samples/error-flow-demo.mjs</code> で動かします。中身は読まなくてよい）。</p>
+<div class="sim" data-sim="te-s3-1-1"></div>
+<ul><li>途中にある「ふつうのミドルウェア」と「404 のミドルウェア」は、どちらも引数が3つ以下なので飛ばされました</li><li>エラーハンドラも <code>next(err)</code> で次のエラーハンドラに渡せます。「ログに書くもの」「エラーを JSON にするもの」と分けられます</li><li>エラーハンドラが <code>next()</code>（引数なし）を呼ぶか、ふつうに応答すれば、エラーは終わりです（<code>/recover</code>）</li></ul>
+<pre class="code sh-file" data-cap="text">                ┌──── エラーが無い ────┐            ┌──── エラーがある ────┐
+層の列:  A(3)  B(3)  ルート  E(4)  404(3)  F(4)      A(3)  B(3)  ルート  E(4)  404(3)  F(4)
+動くもの:  ●     ●     ●      ×      ●      ×          ●     ●   ●throw   ●      ×      ●
+                                  （引数4つは飛ばす）              （引数3つ以下は飛ばす）</pre>
+<div class="fig" id="mw-run">
+  <div class="fig-title">動かす: ミドルウェアの列と next</div>
+  <p class="fig-note">練習問題7の解答 <code>createMiniExpress</code>（Express の芯を小さく書いたもの）を前に入れて動かします。<code>request(app, メソッド, URL)</code> は、偽の <code>req</code>・<code>res</code> を作って <code>app</code> に渡し、<code>res.end</code> が呼ばれたら結果を返す関数です。下の4つの URL の記録は、同じコードを本物の Express 5 で動かしたものと同じです（大文字の URL や <code>res.send</code> など、練習問題7で作っていない所は本物と違います）。</p>
+  <div class="runner" data-name="order-try.mjs"><textarea aria-label="ミドルウェアの順番を試すコード">const app = createMiniExpress();
+
+app.use((req, res, next) =&gt; {
+  console.log(`--- ${req.method} ${req.originalUrl}`);
+  console.log('A: いちばん前');
+  next();
+  console.log('A: next() の後');
+});
+
+app.use('/admin', (req, res, next) =&gt; {
+  console.log(`B: /admin の中 req.url=${req.url} req.baseUrl=${req.baseUrl}`);
+  next();
+});
+
+app.get('/admin/users/:id', (req, res) =&gt; {
+  console.log('C: ハンドラ');
+  res.end(`user ${req.params.id}`);
+});
+
+app.get('/slow', async (req, res) =&gt; {
+  console.log('C: await の前');
+  await new Promise((resolve) =&gt; setTimeout(resolve, 10));
+  console.log('C: await の後');
+  res.end('slow');
+});
+
+app.get('/fail', (req, res, next) =&gt; {
+  console.log('C: next(err) を呼ぶ');
+  next(new Error('失敗しました'));
+});
+
+// 404 の層（引数3つ以下）は、ルートの後に置く
+app.use((req, res) =&gt; {
+  console.log('404 の層');
+  res.statusCode = 404;
+  res.end('not found');
+});
+
+// エラーハンドラ（引数4つ）は、いちばん最後に置く
+app.use((err, req, res, next) =&gt; {
+  console.log(`エラーハンドラ: ${err.message}`);
+  res.statusCode = 500;
+  res.end('サーバのエラー');
+});
+
+for (const url of ['/admin/users/7', '/slow', '/fail', '/nai']) {
+  const r = await request(app, 'GET', url);
+  console.log(`→ ${r.status} ${r.body}`);
+}</textarea><script type="text/plain" class="prelude">// 練習問題7の模範解答: Express の芯（ミドルウェアの列と next）
+// Express の本物（router パッケージの index.js・layer.js・route.js）も、大きくはこの形をしている
+const METHODS = ['get', 'post', 'put', 'patch', 'delete'];
+
+/** '/users/:id' を { re, names } にする（:名前 は / を含まない1つ以上の文字） */
+function compileRoute(path) {
+  const names = [];
+  const source = path
+    .split('/')
+    .map((seg) => {
+      if (seg.startsWith(':')) {
+        names.push(seg.slice(1));
+        return '([^/]+)';
+      }
+      return seg.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); // 追加: ふつうの文字は、正規表現の記号として扱わない
+    })
+    .join('/');
+  return { re: new RegExp(`^${source}$`), names };
+}
+
+/** prefix（'/admin'）が pathname にあてはまるか。'/admin' と '/admin/…' はよいが、'/adminx' はだめ */
+function matchesPrefix(prefix, pathname) {
+  if (prefix === '/') return true;
+  return pathname === prefix || pathname.startsWith(`${prefix}/`);
+}
+
+function createMiniExpress() {
+  const layers = [];
+
+  function app(req, res) {
+    const originalUrl = req.url;
+    req.originalUrl ??= originalUrl;
+    req.baseUrl ??= '';
+    let index = 0;
+
+    // 追加: 誰も応答しなかったとき・誰もエラーを受け止めなかったとき（Express の finalhandler にあたる）
+    function done(err) {
+      if (err) {
+        if (res.headersSent) {
+          res.destroy(); // 途中まで送ってしまった。切って、失敗を客に知らせる
+          return;
+        }
+        const s = Number(err.status ?? err.statusCode);
+        res.statusCode = Number.isInteger(s) && s >= 400 && s <= 599 ? s : 500;
+        res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+        res.end('Internal Server Error'); // 中身は見せない
+        return;
+      }
+      if (res.headersSent) return;
+      res.statusCode = 404;
+      res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+      res.end(`Cannot ${req.method} ${originalUrl.split('?')[0]}`);
+    }
+
+    /** 1つの関数を動かす。同期の throw も、Promise の reject も、next(err) にする */
+    function call(fn, err, nextFn) {
+      try {
+        const result = err === undefined ? fn(req, res, nextFn) : fn(err, req, res, nextFn);
+        if (result && typeof result.then === 'function') result.then(undefined, (e) => nextFn(e ?? new Error('reject')));
+      } catch (e) {
+        nextFn(e);
+      }
+    }
+
+    // 追加: 同じ next を2回呼んでも、次は1回しか動かないようにする
+    function once(fn) {
+      let called = false;
+      return (arg) => {
+        if (called) return;
+        called = true;
+        fn(arg);
+      };
+    }
+
+    function next(err) {
+      // use(パス) の中で書き換えた req.url・req.baseUrl を、次の層へ進む前に元に戻す
+      req.url = originalUrl;
+      req.baseUrl = '';
+      if (err === 'route') err = undefined; // ルートの外で next('route') が来たら、ふつうの next と同じ
+      const layer = layers[index++];
+      if (!layer) return done(err);
+
+      const pathname = originalUrl.split('?')[0];
+      const query = originalUrl.slice(pathname.length);
+
+      if (layer.kind === 'use') {
+        if (!matchesPrefix(layer.prefix, pathname)) return next(err);
+        const isErrorHandler = layer.fn.length === 4;
+        if (err !== undefined && !isErrorHandler) return next(err); // エラーのときは、引数4つのものだけ
+        if (err === undefined && isErrorHandler) return next(); // エラーが無いときは、引数4つのものを飛ばす
+        if (layer.prefix !== '/') {
+          req.baseUrl = layer.prefix;
+          req.url = (pathname.slice(layer.prefix.length) || '/') + query;
+        }
+        return call(layer.fn, err, once(next));
+      }
+
+      // kind === 'route'
+      if (err !== undefined) return next(err); // ルートのハンドラは、エラーを受け取らない
+      const method = req.method === 'HEAD' ? 'GET' : req.method;
+      if (layer.method !== method) return next();
+      const m = layer.re.exec(pathname);
+      if (!m) return next();
+      try {
+        req.params = Object.fromEntries(layer.names.map((name, i) => [name, decodeURIComponent(m[i + 1])]));
+      } catch {
+        return next(Object.assign(new Error('URL の %xx の形が正しくありません'), { status: 400 }));
+      }
+
+      // 1つのルートに、ハンドラが複数あってもよい。next('route') で残りを飛ばす
+      let h = 0;
+      const step = (e) => {
+        if (e === 'route') return next();
+        if (e !== undefined) return next(e);
+        const fn = layer.handlers[h++];
+        if (!fn) return next();
+        call(fn, undefined, once(step));
+      };
+      step();
+    }
+
+    next();
+  }
+
+  app.use = (...args) => {
+    const prefix = typeof args[0] === 'string' ? args.shift().replace(/\/+$/, '') || '/' : '/';
+    if (args.length === 0 || !args.every((f) => typeof f === 'function')) throw new TypeError('use には関数を渡してください');
+    for (const fn of args) layers.push({ kind: 'use', prefix, fn });
+    return app;
+  };
+
+  for (const method of METHODS) {
+    app[method] = (path, ...handlers) => {
+      if (typeof path !== 'string' || !path.startsWith('/')) throw new TypeError('パスは / で始めてください');
+      if (handlers.length === 0 || !handlers.every((f) => typeof f === 'function')) throw new TypeError('ハンドラは関数にしてください');
+      layers.push({ kind: 'route', method: method.toUpperCase(), ...compileRoute(path), handlers });
+      return app;
+    };
+  }
+
+  return app;
+}
+function request(app, method, url) {
+  return new Promise((resolve) => {
+    const req = { method, url, headers: {} };
+    const res = {
+      statusCode: 200, headersSent: false, headers: {},
+      setHeader(k, v) { this.headers[k.toLowerCase()] = v; },
+      end(b = '') { this.headersSent = true; resolve({ status: this.statusCode, body: String(b) }); },
+      destroy() { resolve({ status: '切断', body: '' }); },
+    };
+    app(req, res);
+  });
+}
+</script></div>
+  <p class="fig-note">試すこと: <code>/slow</code> で「A: next() の後」が「C: await の後」より先に出ること（2.2節）。エラーハンドラをルートより前に動かすと、<code>/fail</code> がどうなるか。</p>
+</div>
+<h3 id="s3-2">3.2 404 はエラーではない</h3>
+<p>「どのルートにもあてはまらなかった」は、Express にとってはエラーではありません。列の最後まで誰も応答しなかった、というだけです。だから、404 を返す層は<strong>引数3つ</strong>で、ルートの後に置きます。そして、エラーハンドラ（引数4つ）を、さらにその後ろ、列のいちばん最後に置きます。</p>
+<pre class="code js">app.use(&#x27;/api&#x27;, apiRouter);
+app.use((req, res) =&gt; res.status(404).json({ error: &#x27;not_found&#x27; }));            // 404
+app.use((err, req, res, next) =&gt; { /* エラーを JSON にする */ });               // エラー</pre>
+<p>エラーハンドラをルートより<strong>前</strong>に置くと、ルートで起きたエラーはそのエラーハンドラに届かず、Express の既定の HTML（開発中はスタックトレース入り）になります（練習問題9）。</p>
+<h2 id="s4" data-toc="4. 応答の後に動く処理">4. 応答の後に動く処理</h2>
+<h3 id="s4-1">4.1 <code>res</code> のイベントを使う</h3>
+<p>アクセスログには、ステータスと、かかった時間が要ります。どちらも、ハンドラが応答した後でないと分かりません。2.2節のとおり <code>next()</code> の後では早すぎるので、<code>res</code> のイベントを使います（第17章 練習問題5と同じ考え方）。</p>
+<pre class="code js">export function accessLog({ write = (line) =&gt; console.log(line) } = {}) {
+  return (req, res, next) =&gt; {
+    const start = performance.now();
+    res.once(&#x27;close&#x27;, () =&gt; {
+      const ms = (performance.now() - start).toFixed(1);
+      const status = res.writableFinished ? res.statusCode : &#x27;aborted&#x27;;
+      write(`${req.method} ${req.originalUrl} ${status} ${ms}ms ${req.id ?? &#x27;-&#x27;}`);
+    });
+    next();
+  };
+}</pre>
+<div class="tbl"><table><tr><th>イベント</th><th>来るとき</th></tr><tr><td><code>finish</code></td><td>本文を最後まで書き終えたとき。客が先に切ると来ない</td></tr><tr><td><code>close</code></td><td>接続（このリクエストの応答）が閉じたとき。<strong>必ず1回来る</strong>。<code>res.writableFinished</code> で、最後まで書けたかが分かる</td></tr></table></div>
+<div class="try" id="try-s4-1"><p><span class="hands">手を動かす</span>応答の後にログを書く <code>timing.mjs</code> を作ります（完成形は <a href="#f-samples-timing-mjs">samples/timing.mjs</a>）。</p><label class="check"><input type="checkbox" data-done="s4-1">やった</label></div>
+<pre class="code js">import express from &#x27;express&#x27;;
+
+const PORT = 9317;
+const app = express();
+app.disable(&#x27;x-powered-by&#x27;);
+
+function timing(req, res, next) {
+  const start = performance.now();
+  res.once(&#x27;close&#x27;, () =&gt; {
+    const ms = (performance.now() - start).toFixed(1);
+    const status = res.writableFinished ? res.statusCode : &#x27;aborted&#x27;;
+    console.log(`${req.method} ${req.originalUrl} ${status} ${ms}ms`);
+  });
+  next();
+}
+
+app.use(timing);
+
+app.get(&#x27;/fast&#x27;, (req, res) =&gt; res.send(&#x27;fast\n&#x27;));
+app.get(&#x27;/slow&#x27;, async (req, res) =&gt; {
+  await new Promise((resolve) =&gt; setTimeout(resolve, 1000));
+  res.send(&#x27;slow\n&#x27;);
+});
+
+app.listen(PORT, &#x27;127.0.0.1&#x27;, () =&gt; console.log(`http://127.0.0.1:${PORT}/ で待っています（Ctrl+C で止める）`));</pre>
+<div class="sim" data-sim="te-s4-1-1"></div>
+<p>サーバのターミナルには、次のように出ます。</p>
+<pre class="code sh-file" data-cap="text">GET /fast 200 3.7ms
+GET /slow aborted 302.4ms</pre>
+<ul><li><code>performance.now()</code> は、ミリ秒の時刻を小数まで返します。始めと終わりの差が、かかった時間です。<code>toFixed(1)</code> で小数第1位までにしています。</li><li><code>res.once(&#x27;close&#x27;, 関数)</code> は、<code>close</code> が来たときに1回だけ関数を呼びます。<code>next()</code> の後ではなく、ここで書くので、ステータスも時間も分かります。</li><li><code>curl --max-time 0.3</code> は、0.3 秒で待つのをやめて切るオプションです。最後まで返せなかったので <code>aborted</code> になりました。</li><li><code>app.use(timing)</code> を、ルートより<strong>前</strong>に置いています。後ろに置くと、ルートが応答した後なので、もう動きません。</li></ul>
+<p>もう1つ、<code>X-Request-Id</code> も付けた <a href="#f-samples-finish-demo-mjs">samples/finish-demo.mjs</a> で、同じことを確かめます（<code>node samples/finish-demo.mjs</code> で動かします。中身は読まなくてよい）。</p>
+<div class="sim" data-sim="te-s4-1-2"></div>
+<h3 id="s4-2">4.2 ヘッダを「送る直前」に足す</h3>
+<p>処理の時間をヘッダ（<code>Server-Timing</code>）で返したいときは、<code>close</code> では遅すぎます。ヘッダは本文より先に送られるからです。第22章の <code>withSession</code> で「<code>res.writeHead</code> を包んで、送る直前に Set-Cookie を足した」のと同じ方法を使います（<a href="#f-samples-my-middleware-mjs">samples/my-middleware.mjs</a> の <code>serverTiming</code>）。</p>
+<div class="sim" data-sim="te-s4-2-1"></div>
+<p><code>Server-Timing</code> は、Chrome の DevTools の Network → Timing に表示されます。どの処理に時間がかかったかを、ブラウザから見られるようになります（第12部 第66章の「計測してから改善する」で使います）。</p>
+<h2 id="s5" data-toc="5. ミドルウェアを自分で書く">5. ミドルウェアを自分で書く</h2>
+<h3 id="s5-1">5.1 設定を受け取って、ミドルウェアを返す関数</h3>
+<p><code>express.json({ limit: &#x27;10kb&#x27; })</code> や <code>cors({ origin })</code> のように、ミドルウェアは「設定を受け取って、ミドルウェアを返す関数」の形にするのがふつうです。</p>
+<pre class="code js">export function requireRole(role) {
+  return (req, res, next) =&gt; {
+    if (req.user?.role !== role) return res.status(403).json({ error: &#x27;forbidden&#x27; });
+    next();
+  };
+}
+app.delete(&#x27;/api/users/:id&#x27;, requireRole(&#x27;admin&#x27;), deleteUser);</pre>
+<p>設定の確かめは、ミドルウェアを<strong>作る時点</strong>でします（練習問題5の <code>rateLimit</code> で、<code>limit: 0</code> を <code>TypeError</code> にしたように）。リクエストが来てから設定の間違いに気づくより、起動の時点で落ちるほうが安全です。</p>
+<div class="try" id="try-s5-1"><p><span class="hands">手を動かす</span>鍵を受け取ってミドルウェアを返す <code>requireKey</code> を書いた <code>require-key.mjs</code> を作ります（完成形は <a href="#f-samples-require-key-mjs">samples/require-key.mjs</a>）。</p><label class="check"><input type="checkbox" data-done="s5-1">やった</label></div>
+<pre class="code js">import express from &#x27;express&#x27;;
+
+const PORT = 9317;
+const app = express();
+app.disable(&#x27;x-powered-by&#x27;);
+
+function requireKey(expected) {
+  if (typeof expected !== &#x27;string&#x27; || expected === &#x27;&#x27;) {
+    throw new TypeError(&#x27;requireKey: 鍵を文字列で渡してください&#x27;); // 作る時点で確かめる
+  }
+  return (req, res, next) =&gt; {
+    if (req.get(&#x27;x-api-key&#x27;) !== expected) {
+      return res.status(401).json({ error: &#x27;unauthorized&#x27; }); // 応答したら return
+    }
+    next();
+  };
+}
+
+app.get(&#x27;/api/public&#x27;, (req, res) =&gt; res.json({ message: &#x27;だれでも見られます&#x27; }));
+app.get(&#x27;/api/secret&#x27;, requireKey(&#x27;dev-only-key&#x27;), (req, res) =&gt; res.json({ message: &#x27;鍵を知っている人だけ&#x27; }));
+
+app.listen(PORT, &#x27;127.0.0.1&#x27;, () =&gt; console.log(`http://127.0.0.1:${PORT}/ で待っています（Ctrl+C で止める）`));</pre>
+<div class="sim" data-sim="te-s5-1-1"></div>
+<ul><li><code>requireKey(&#x27;dev-only-key&#x27;)</code> が返したミドルウェアを、<code>/api/secret</code> のルートにだけはさんでいます（2.3節）。</li><li><code>dev-only-key</code> は練習用の値です。本物の鍵は、コードに書かずに環境変数から読みます（第26章）。</li><li><code>requireKey(&#x27;&#x27;)</code> と書くと、サーバを起動した時点で <code>TypeError</code> になります。</li></ul>
+<h3 id="s5-2">5.2 書くときの決まり</h3>
+<div class="tbl"><table><tr><th>決まり</th><th>理由</th></tr><tr><td>応答したら <code>return</code> して、<code>next()</code> を呼ばない</td><td>呼ぶと後ろが動き、2回応答しようとする。<strong>ログインの確かめで 401 を返した後にハンドラが動く</strong>と、データが変わってしまう（練習問題9）</td></tr><tr><td><code>req</code> に足すものは、名前を決めて1か所で（<code>req.id</code>、<code>req.user</code>）</td><td>どこで入ったか分からない値は、後で困る</td></tr><tr><td>画面のテンプレートに渡す値は <code>res.locals</code> に</td><td><code>res.render</code> が自動で混ぜる（第23章 7節）</td></tr><tr><td>時間のかかる処理は <code>async</code> で書いてよい</td><td>Express 5 は reject を受け止める（第23章 8節）</td></tr><tr><td>応答の後の処理は <code>res.once(&#x27;close&#x27;)</code> で</td><td>2.2節</td></tr><tr><td>秘密の値をログに書かない</td><td>アクセスログは多くの人が読める場所に長く残る（練習問題6）</td></tr></table></div>
+<h3 id="s5-3">5.3 回数の制限</h3>
+<p>ログインの画面のように、何度も試されると困る場所には、回数の制限をかけます。客ごとに「一定の時間（窓）に何回来たか」を数え、上限を超えたら <strong>429 Too Many Requests</strong> と、いつ試し直せばよいかを表す <code>Retry-After</code> を返します（練習問題5）。</p>
+<pre class="code js">app.post(&#x27;/login&#x27;, rateLimit({ windowMs: 15 * 60_000, limit: 10 }), login);</pre>
+<p>メモリに数える方法は、サーバが1台のときだけ正しく数えられます。複数台なら Redis などで数を共有します（第6部 第34章）。</p>
+<div class="fig" id="rl-lab">
+  <div class="fig-title">試す: 固定の窓で回数を数える</div>
+  <p class="fig-note">練習問題5の解答 <code>rateLimit</code> をそのまま動かします。設定は <code>{ windowMs: 30_000, limit: 3 }</code>、客は <code>req.ip</code> で見分けます。時計は本物ではなく、ボタンで進めます（<code>now</code> を渡せるように書いてあるので、テストと同じように時計を取り替えられます）。</p>
+  <div class="row">
+    <button class="btn primary" type="button" data-ip="192.0.2.1">alice（192.0.2.1）が送る</button>
+    <button class="btn primary" type="button" data-ip="192.0.2.2">bob（192.0.2.2）が送る</button>
+    <button class="btn" type="button" data-tick="10000">時計を10秒進める</button>
+    <button class="btn" type="button" data-reset>最初から</button>
+  </div>
+  <div class="row"><span>今: <b id="rl-now">0</b> 秒</span></div>
+  <ol class="lab-log" id="rl-log" aria-live="polite"></ol>
+</div>
+<h2 id="s6" data-toc="6. よく使われるミドルウェア">6. よく使われるミドルウェア</h2>
+<h3 id="s6-1">6.1 cors</h3>
+<p>第2部 第9章で、CORS のヘッダを手で書きました。<code>cors</code> パッケージは、それをまとめて書くミドルウェアです（<a href="#f-samples-builtin-demo-mjs">samples/builtin-demo.mjs</a>。<code>node samples/builtin-demo.mjs</code> で動かします。中身は読まなくてよい）。</p>
+<pre class="code js">app.use(&#x27;/api&#x27;, cors({
+  origin: [&#x27;http://localhost:5173&#x27;], // 許すオリジンを決めて書く
+  credentials: true,                 // Cookie を送らせる
+  methods: [&#x27;GET&#x27;, &#x27;POST&#x27;, &#x27;PATCH&#x27;, &#x27;DELETE&#x27;],
+  allowedHeaders: [&#x27;Content-Type&#x27;],
+  maxAge: 600,
+}));</pre>
+<div class="sim" data-sim="te-s6-1-1"></div>
+<ul><li><code>origin</code> を配列にすると、リクエストの <code>Origin</code> が配列にあるときだけ、<strong>そのオリジン</strong>を <code>Access-Control-Allow-Origin</code> に返し、<code>Vary: Origin</code> を付けます（第2部 第9章 5.3節）</li><li>知らないオリジンには <code>Access-Control-Allow-Origin</code> を付けません。<code>Allow-Credentials</code> は付いたままですが、<code>Allow-Origin</code> が無いので、ブラウザはレスポンスを JavaScript に渡しません</li><li><code>origin: &#x27;*&#x27;</code> と <code>credentials: true</code> を一緒に書くと、<code>Access-Control-Allow-Origin: *</code> になり、ブラウザは Cookie つきのリクエストのレスポンスを渡しません（練習問題9）</li><li><code>origin: true</code> は「来たオリジンを何でもそのまま返す」設定です。Cookie つきで使うと、どのサイトからでも、ログインした利用者として API を呼べてしまいます。使わないでください</li><li>CORS は「ブラウザが、別のオリジンのページにレスポンスを見せてよいか」の決まりです。curl やサーバからのリクエストは止めません。CORS はログインの確かめの代わりにはなりません</li></ul>
+<h3 id="s6-2">6.2 morgan</h3>
+<p><code>morgan</code> はアクセスログのミドルウェアです。</p>
+<pre class="code js">app.use(morgan(&#x27;dev&#x27;));       // 開発用の短い形（色つき）
+app.use(morgan(&#x27;combined&#x27;));  // Apache と同じ形</pre>
+<pre class="code sh-file" data-cap="text">GET /api/tasks 200 5.133 ms - 36
+OPTIONS /api/tasks/1 204 0.314 ms - 0</pre>
+<p>morgan も、4節と同じように「応答の後」に書いています。自分で形を決めたいとき、URL の秘密の値を隠したいときは、練習問題6のように自分で書くか、morgan の <code>token</code> を差し替えます。第26章では、JSON の形でログを書く pino を使います。</p>
+<h3 id="s6-3">6.3 express-session</h3>
+<p>第22章で作った <code>SessionStore</code> と <code>withSession</code> にあたるのが、<code>express-session</code> です（<a href="#f-samples-session-demo-mjs">samples/session-demo.mjs</a>。署名の鍵 <code>SESSION_SECRET</code> を渡して動かします。動かし方は <a href="#samples">samples/README.md</a> にあります。中身は読まなくてよい）。</p>
+<pre class="code js">app.use(session({
+  name: &#x27;sid&#x27;,
+  secret,                       // 署名の鍵。環境変数から読み、32 文字以上
+  resave: false,
+  saveUninitialized: false,     // 空のセッションは作らない
+  cookie: { httpOnly: true, sameSite: &#x27;lax&#x27;, secure: false, maxAge: 30 * 60 * 1000 },
+}));
+
+app.post(&#x27;/login&#x27;, (req, res, next) =&gt; {
+  // …パスワードを確かめてから
+  req.session.regenerate((err) =&gt; {          // ID を作り直す（セッション固定化の対策）
+    if (err) return next(err);
+    req.session.user = { name };
+    res.json({ ok: true });
+  });
+});</pre>
+<div class="sim" data-sim="te-s6-3-1"></div>
+<p>Cookie の値 <code>s:ID.署名</code>（<code>%3A</code> は <code>:</code>）は、第22章 5節の <code>sign</code> と同じ考え方です。ID に HMAC の署名を付けて、作り変えられていないことを確かめます。</p>
+<div class="tbl"><table><tr><th>第22章</th><th>express-session</th><th>既定の値と注意</th></tr><tr><td><code>new SessionStore({ ttlMs })</code></td><td><code>store</code>（書かなければ MemoryStore）</td><td>MemoryStore は<strong>本番では使わない</strong>（止めると消える、台の間で共有できない）</td></tr><tr><td><code>newSessionId()</code>（32 バイト）</td><td><code>genid</code></td><td>既定は 24 バイトの乱数</td></tr><tr><td>鍵（32 文字以上）</td><td><code>secret</code>（配列なら鍵を取り替えられる）</td><td>短さを確かめてくれないので、自分で確かめる</td></tr><tr><td>空のセッションを作らない</td><td><code>saveUninitialized: false</code></td><td>既定は <code>true</code>（作る）。必ず <code>false</code> にする</td></tr><tr><td>変わったときだけ保存</td><td><code>resave: false</code></td><td>既定は <code>true</code></td></tr><tr><td><code>req.regenerateSession()</code></td><td><code>req.session.regenerate(cb)</code></td><td>中身も消えるので、残すものは先に取っておく</td></tr><tr><td><code>req.destroySession()</code></td><td><code>req.session.destroy(cb)</code> + <code>res.clearCookie</code></td><td><code>delete req.session.user</code> だけでは、セッションが残る</td></tr><tr><td>Cookie の名前</td><td><code>name</code></td><td>既定は <code>connect.sid</code>（Express だと知らせる）</td></tr></table></div>
+<p>既定の値のままだと、第22章で気をつけたことのいくつかが抜けます。練習問題8で、1つずつ確かめてください。CSRF トークンは express-session には入っていません。第22章 8節のように自分で作るか、第10部 第55章で扱う方法を使います。</p>
+<h3 id="s6-4">6.4 ほかによく見るもの</h3>
+<div class="tbl"><table><tr><th>パッケージ</th><th>仕事</th><th>この教材で扱う場所</th></tr><tr><td><code>helmet</code></td><td>セキュリティに関わるヘッダ（CSP、<code>X-Content-Type-Options</code> など）をまとめて付ける</td><td>第10部 第55章</td></tr><tr><td><code>compression</code></td><td>gzip・br で圧縮する（第19章 7節）</td><td>第12部（リバースプロキシや CDN の仕事にすることも多い）</td></tr><tr><td><code>express-rate-limit</code></td><td>回数の制限（練習問題5）</td><td>第10部</td></tr><tr><td><code>multer</code></td><td><code>multipart/form-data</code>（ファイルのアップロード）を読む</td><td>第12部 第63章</td></tr></table></div>
+<p>パッケージを足すときは、第3部 第14章の確かめ（メンテナンスされているか、依存は多すぎないか、install scripts は無いか）をしてから入れます。</p>
+<h2 id="s7" data-toc="7. express.Router でルートを分ける">7. <code>express.Router</code> でルートを分ける</h2>
+<p>アプリが大きくなると、すべてのルートを1つのファイルに書くのはつらくなります。Flask では <strong>Blueprint</strong> でルートをまとめ、<code>app.register_blueprint(bp, url_prefix=&#x27;/admin&#x27;)</code> で付けました。Express では <code>express.Router()</code> が同じ役割です（<a href="#f-samples-router-demo-mjs">samples/router-demo.mjs</a>。<code>node samples/router-demo.mjs</code> で動かします。中身は読まなくてよい）。</p>
+<pre class="code js">const tasks = express.Router({ mergeParams: true });
+tasks.get(&#x27;/&#x27;, (req, res) =&gt; res.json({ projectId: req.params.projectId, tasks: [] }));
+tasks.get(&#x27;/:taskId&#x27;, (req, res) =&gt; res.json({ projectId: req.params.projectId, taskId: req.params.taskId }));
+
+const admin = express.Router();
+admin.use(requireAdmin);              // この Router の中だけで動くミドルウェア
+admin.get(&#x27;/stats&#x27;, (req, res) =&gt; res.json({ users: 1, tasks: 0 }));
+
+app.use(&#x27;/api/projects/:projectId/tasks&#x27;, tasks);
+app.use(&#x27;/admin&#x27;, admin);</pre>
+<div class="sim" data-sim="te-s7-1"></div>
+<ul><li>Router は、それ自体が小さなアプリです。ミドルウェアもルートも、登録した順に動きます。<code>admin.use(requireAdmin)</code> を <code>admin.get(&#x27;/stats&#x27;)</code> より<strong>後</strong>に書くと、<code>/stats</code> は守られません（練習問題9）</li><li>親のパスのパラメータ（<code>:projectId</code>）を子の Router で読むには、<code>mergeParams: true</code> が要ります</li><li>Router ごとに守り方を付けておくと、「新しく足した管理用のルートに、確かめを付け忘れた」が起きにくくなります。逆に、<code>app.use(requireLogin)</code> を全体に付けて、例外を後から足す方法もあります。どちらが安全かは、守るものと守らないもののどちらが多いかで決めます</li></ul>
+<div class="try" id="try-s7"><p><span class="hands">手を動かす</span>タスクと管理用の2つの Router を付ける <code>routers.mjs</code> を作ります（完成形は <a href="#f-samples-routers-mjs">samples/routers.mjs</a>）。</p><label class="check"><input type="checkbox" data-done="s7">やった</label></div>
+<pre class="code js">import express from &#x27;express&#x27;;
+
+const PORT = 9317;
+const app = express();
+app.disable(&#x27;x-powered-by&#x27;);
+
+// タスクの Router（/api/tasks の下に付ける）
+const tasks = express.Router();
+const list = [{ id: 1, title: &#x27;牛乳を買う&#x27; }, { id: 2, title: &#x27;第24章を読む&#x27; }];
+tasks.get(&#x27;/&#x27;, (req, res) =&gt; res.json(list));
+tasks.get(&#x27;/:id&#x27;, (req, res) =&gt; {
+  const task = list.find((t) =&gt; t.id === Number(req.params.id));
+  if (!task) return res.status(404).json({ error: &#x27;not_found&#x27; });
+  res.json(task);
+});
+
+// 管理用の Router（/admin の下に付ける）。最初に守りのミドルウェアを入れる
+const admin = express.Router();
+admin.use((req, res, next) =&gt; {
+  if (req.get(&#x27;x-role&#x27;) !== &#x27;admin&#x27;) return res.status(401).json({ error: &#x27;unauthorized&#x27; });
+  next();
+});
+admin.get(&#x27;/stats&#x27;, (req, res) =&gt; res.json({ tasks: list.length }));
+
+app.use(&#x27;/api/tasks&#x27;, tasks);
+app.use(&#x27;/admin&#x27;, admin);
+
+app.listen(PORT, &#x27;127.0.0.1&#x27;, () =&gt; console.log(`http://127.0.0.1:${PORT}/ で待っています（Ctrl+C で止める）`));</pre>
+<div class="sim" data-sim="te-s7-2"></div>
+<ul><li>Router の中のパスは、<code>app.use</code> で付けた場所から後ろだけです（<code>tasks.get(&#x27;/:id&#x27;)</code> は <code>/api/tasks/:id</code>）。</li><li><code>X-Role</code> を見るのは、仕組みを見るための練習です。客が自由に付けられるヘッダなので、本物のアプリでは、ログインのセッションで確かめます（第10部）。</li></ul>
+<p>第26章では、Router をファイルに分け、レイヤーに分けた構成にします。</p>
+<h2 id="s8" data-toc="8. Express の中身">8. Express の中身</h2>
+<p>ここまでの動きは、次の数行の考え方でできています（練習問題7で、自分で作ります）。</p>
+<pre class="code js">function app(req, res) {
+  let i = 0;
+  function next(err) {
+    const layer = layers[i++];
+    if (!layer) return done(err);                         // 最後まで来た: 404 か 500
+    if (!layer.matches(req)) return next(err);            // パスやメソッドが合わない
+    const isErrorHandler = layer.fn.length === 4;
+    if (err ? !isErrorHandler : isErrorHandler) return next(err); // エラーかどうかで飛ばす
+    try {
+      const r = err ? layer.fn(err, req, res, next) : layer.fn(req, res, next);
+      r?.then?.(undefined, next);                         // async の reject も next(err) に
+    } catch (e) {
+      next(e);
+    }
+  }
+  next();
+}</pre>
+<ul><li><strong>層の列と添字</strong>: <code>next</code> は「添字を1つ進めて、合う層を探して動かす」だけです</li><li><strong><code>fn.length</code></strong>: エラーハンドラかどうかは、関数の引数の数で決まります。だから、使わなくても <code>next</code> を書きます</li><li><strong>Promise を見る</strong>: Express 5 が async 関数の例外を受け止められるのは、ハンドラの返り値が Promise なら <code>.then(undefined, next)</code> を付けているからです</li></ul>
+<p>第18章の <code>compose</code>（Koa 風）と比べると、違いがはっきりします。</p>
+<div class="tbl"><table><tr><th></th><th>Express の <code>next</code></th><th>Koa 風の <code>compose</code>（第18章、第28章の Hono）</th></tr><tr><td><code>next()</code> の返り値</td><td>なし</td><td>Promise（後ろが全部終わると解決する）</td></tr><tr><td>応答の後の処理</td><td><code>res.once(&#x27;close&#x27;)</code> で</td><td><code>await next()</code> の後に書ける</td></tr><tr><td>エラーの受け止め</td><td>引数4つの関数</td><td><code>try { await next() } catch</code></td></tr><tr><td>応答の書き方</td><td><code>res</code> に書く</td><td><code>ctx.body</code> に入れて、最後にまとめて書く</td></tr></table></div>
+<h2 id="s9" data-toc="9. 第4部の部品・Flask との対応">9. 第4部の部品・Flask との対応</h2>
+<div class="tbl"><table><tr><th>やりたいこと</th><th>Flask</th><th>第4部</th><th>Express</th></tr><tr><td>すべてのリクエストの前</td><td><code>@app.before_request</code></td><td><code>compose</code> の前半</td><td><code>app.use(fn)</code></td></tr><tr><td>レスポンスに手を加える</td><td><code>@app.after_request</code></td><td><code>res.writeHead</code> を包む</td><td><code>res.writeHead</code> を包む、<code>res.set</code></td></tr><tr><td>応答の後（ログ）</td><td><code>@app.teardown_request</code></td><td><code>res.once(&#x27;close&#x27;)</code></td><td><code>res.once(&#x27;close&#x27;)</code>、morgan</td></tr><tr><td>一部のパスだけ</td><td>Blueprint の <code>before_request</code></td><td>Router の前で分ける</td><td><code>app.use(&#x27;/admin&#x27;, fn)</code>、Router の <code>use</code></td></tr><tr><td>1つのルートだけ</td><td>デコレータを重ねる</td><td>ハンドラを包む</td><td><code>app.get(path, mw1, mw2, handler)</code></td></tr><tr><td>ルートをまとめる</td><td>Blueprint</td><td>Router を複数作る</td><td><code>express.Router()</code></td></tr><tr><td>エラーの返し方</td><td><code>@app.errorhandler</code></td><td><code>createApp</code> の <code>catch</code></td><td>引数4つのミドルウェア</td></tr><tr><td>セッション</td><td><code>session</code>（署名つき Cookie に中身を入れる）</td><td><code>withSession</code></td><td><code>express-session</code>（中身はサーバ、Cookie は署名つきの ID）</td></tr><tr><td>CORS</td><td>Flask-CORS</td><td>手で書いた（第2部 第9章）</td><td><code>cors</code></td></tr></table></div>
+<p>Flask の既定の <code>session</code> は、中身そのものを署名つきの Cookie に入れます（中身は暗号化されていないので、見ることはできます）。express-session は、中身をサーバに置き、Cookie には ID だけを入れます。第22章 4節で比べた2つのやり方です。</p>
+<h2 id="summary" data-toc="まとめ">まとめ</h2>
+<ul><li>ミドルウェアとルートは、登録した順に1本の列になり、前から試される。<code>app.use(パス)</code> は前置きが合うときだけ動き、中では <code>req.url</code> から前置きが取り除かれる。</li><li>仕事をしたら <code>next()</code>、応答したら <code>return</code>。応答した後に <code>next()</code> を呼ばない。</li><li><code>next(err)</code>・<code>throw</code>・reject の後は、引数4つの層だけが動く。404 は引数3つでルートの後、エラーハンドラはいちばん最後。</li><li>Express の <code>next</code> は Promise を返さないので、<code>next()</code> の後は「応答の後」ではない。応答の後の処理は <code>res.once(&#x27;close&#x27;)</code>、ヘッダは <code>res.writeHead</code> を包んで足す。</li><li>ミドルウェアは「設定を受け取って、ミドルウェアを返す関数」にし、設定の間違いは作る時点で見つける。</li><li>cors は許すオリジンを決めて書く。express-session は <code>saveUninitialized: false</code>・<code>regenerate</code>・<code>destroy</code> を自分で正しく使う。MemoryStore は本番で使わない。</li><li><code>express.Router</code> は小さなアプリ。Router の中も登録した順に動くので、守るミドルウェアは守りたいルートより先に置く。</li></ul>
+<h2 id="practice" data-toc="練習問題へ">練習問題</h2>
+<p><a href="#exercises">exercises/README.md</a> に9問あります（基本4問・応用2問・発展3問）。解答は <a href="#exercises">solutions/README.md</a> です。</p>
+<h2 id="refs" data-toc="参考資料">参考資料</h2>
+<ul><li>Express 公式「Using middleware」: <a href="https://expressjs.com/en/guide/using-middleware.html" target="_blank" rel="noopener">https://expressjs.com/en/guide/using-middleware.html</a></li><li>Express 公式「Writing middleware for use in Express apps」: <a href="https://expressjs.com/en/guide/writing-middleware.html" target="_blank" rel="noopener">https://expressjs.com/en/guide/writing-middleware.html</a></li><li>Express 公式「Error handling」: <a href="https://expressjs.com/en/guide/error-handling.html" target="_blank" rel="noopener">https://expressjs.com/en/guide/error-handling.html</a></li><li>Express 公式「express.Router」: <a href="https://expressjs.com/en/5x/api.html#router" target="_blank" rel="noopener">https://expressjs.com/en/5x/api.html#router</a></li><li>cors: <a href="https://github.com/expressjs/cors" target="_blank" rel="noopener">https://github.com/expressjs/cors</a></li><li>morgan: <a href="https://github.com/expressjs/morgan" target="_blank" rel="noopener">https://github.com/expressjs/morgan</a></li><li>express-session: <a href="https://github.com/expressjs/session" target="_blank" rel="noopener">https://github.com/expressjs/session</a></li><li>router（Express 5 の中のルーター）: <a href="https://github.com/pillarjs/router" target="_blank" rel="noopener">https://github.com/pillarjs/router</a></li><li>MDN「Server-Timing」: <a href="https://developer.mozilla.org/ja/docs/Web/HTTP/Headers/Server-Timing" target="_blank" rel="noopener">https://developer.mozilla.org/ja/docs/Web/HTTP/Headers/Server-Timing</a></li><li>MDN「429 Too Many Requests」: <a href="https://developer.mozilla.org/ja/docs/Web/HTTP/Status/429" target="_blank" rel="noopener">https://developer.mozilla.org/ja/docs/Web/HTTP/Status/429</a></li><li>IETF「RateLimit header fields for HTTP」（案）: <a href="https://datatracker.ietf.org/doc/draft-ietf-httpapi-ratelimit-headers/" target="_blank" rel="noopener">https://datatracker.ietf.org/doc/draft-ietf-httpapi-ratelimit-headers/</a></li><li>OWASP「Session Management Cheat Sheet」: <a href="https://cheatsheetseries.owasp.org/cheatsheets/Session_Management_Cheat_Sheet.html" target="_blank" rel="noopener">https://cheatsheetseries.owasp.org/cheatsheets/Session_Management_Cheat_Sheet.html</a></li><li>Flask「Application Structure and Lifecycle」（before_request など）: <a href="https://flask.palletsprojects.com/en/stable/lifecycle/" target="_blank" rel="noopener">https://flask.palletsprojects.com/en/stable/lifecycle/</a></li></ul>
+<div class="pager"><a href="../../ch23-express-intro/html/index.html">← 前: 第23章 Express 入門</a><a href="../../ch25-rest-api-design/html/index.html">次: 第25章 REST API の設計 →</a></div>
+</article>
+</section>
+<section class="view" id="view-exercises" data-view="exercises" hidden>
+<article>
+<h2 id="ex-top" data-toc="問題の一覧">第24章 練習問題</h2>
+<p>本文（<a href="#text">../README.md</a>）の「手を動かす」を終えてから取り組んでください。模範解答は <a href="#exercises">../solutions/README.md</a> にあります。
+この練習問題は <code>~/dev/part05/ch24-middleware/exercises/</code> で行います。最初に <code>cd exercises</code> で移動してください（<code>cd ~/dev/part05/ch24-middleware/exercises</code> と打っても構いません）。</p>
+<div class="tbl"><table class="ex-table"><tr><th>問題</th><th>種類</th><th>テーマ</th><th>本文の節</th></tr><tr><td><a href="#ex1">1</a></td><td><span class="badge b-basic">基本</span></td><td>リクエストに ID を付けるミドルウェア <code>requestId</code></td><td>5</td></tr><tr><td><a href="#ex2">2</a></td><td><span class="badge b-basic">基本</span></td><td>JSON を求めるミドルウェア <code>requireJson</code></td><td>2, 5</td></tr><tr><td><a href="#ex3">3</a></td><td><span class="badge b-basic">基本</span></td><td>タスクのルートを Router にまとめる</td><td>7</td></tr><tr><td><a href="#ex4">4</a></td><td><span class="badge b-basic">基本</span></td><td>ミドルウェアが動く順番を予想する（調べる問題）</td><td>2, 3</td></tr><tr><td><a href="#ex5">5</a></td><td><span class="badge b-app">応用</span></td><td>回数を制限するミドルウェア <code>rateLimit</code></td><td>5</td></tr><tr><td><a href="#ex6">6</a></td><td><span class="badge b-app">応用</span></td><td>アクセスログのミドルウェア <code>accessLog</code></td><td>4</td></tr><tr><td><a href="#ex7">7</a></td><td><span class="badge b-adv">発展</span></td><td>Express の芯（ミドルウェアの列と <code>next</code>）を作る</td><td>2, 3, 8</td></tr><tr><td><a href="#ex8">8</a></td><td><span class="badge b-adv">発展</span></td><td>express-session の設定と使い方のバグを直す</td><td>6.3</td></tr><tr><td><a href="#ex9">9</a></td><td><span class="badge b-adv">発展</span></td><td>ミドルウェアの並べ方と書き方のバグを直す</td><td>2〜6</td></tr></table></div>
+<p><strong>発展</strong>（7〜9）は、少し長めの問題です。できなくても次の章に進んでかまいません。</p>
+<ul><li>問題1〜3・5〜7: <code>○○.mjs</code> の「ここを書く」を埋め、<code>node --test ○○.test.mjs</code> ですべてのテストが通れば完成です。最初は、問題5が 8 個すべて、問題6が 7 個中 6 個、問題7が 14 個中 13 個失敗します。</li><li>問題8は <code>bash check-session.sh</code>（最初は 13 個中 8 個失敗）、問題9は <code>bash check-api.sh</code>（最初は 17 個中 10 個失敗）で確かめます。</li><li>テストは、小さなアプリに組み込んで空いているポート（<code>listen(0)</code>）で起動し、<code>fetch</code> で確かめて、最後に止めます。</li></ul>
+<h3 id="ex-check" data-toc="模範解答の確かめ方">模範解答の確かめ方</h3>
+<div class="tbl"><table><tr><th>問題</th><th>解答のファイル</th><th>確かめ方（<code>~/dev/part05/ch24-middleware/exercises</code> で実行）</th></tr><tr><td>1</td><td><a href="#f-solutions-request-id-mjs">request-id.mjs</a></td><td><code>MODULE=../solutions/request-id.mjs node --test request-id.test.mjs</code></td></tr><tr><td>2</td><td><a href="#f-solutions-require-json-mjs">require-json.mjs</a></td><td><code>MODULE=../solutions/require-json.mjs node --test require-json.test.mjs</code></td></tr><tr><td>3</td><td><a href="#f-solutions-tasks-router-mjs">tasks-router.mjs</a></td><td><code>MODULE=../solutions/tasks-router.mjs node --test tasks-router.test.mjs</code></td></tr><tr><td>4</td><td>このページ</td><td><code>node predict-order.mjs</code></td></tr><tr><td>5</td><td><a href="#f-solutions-rate-limit-mjs">rate-limit.mjs</a></td><td><code>MODULE=../solutions/rate-limit.mjs node --test rate-limit.test.mjs</code></td></tr><tr><td>6</td><td><a href="#f-solutions-access-log-mjs">access-log.mjs</a></td><td><code>MODULE=../solutions/access-log.mjs node --test access-log.test.mjs</code></td></tr><tr><td>7</td><td><a href="#f-solutions-mini-express-mjs">mini-express.mjs</a></td><td><code>MODULE=../solutions/mini-express.mjs node --test mini-express.test.mjs</code></td></tr><tr><td>8</td><td><a href="#f-solutions-session-app-mjs">session-app.mjs</a></td><td><code>bash check-session.sh ../solutions/session-app.mjs</code></td></tr><tr><td>9</td><td><a href="#f-solutions-api-mjs">api.mjs</a></td><td><code>bash check-api.sh ../solutions/api.mjs</code></td></tr></table></div>
+<p><code>MODULE=ファイル</code> を前に付けると、テストが読み込むファイルを、自分のものから模範解答に切り替えられます。</p>
+<div class="toolbar"><button class="btn" id="open-all">解答をすべて開く</button><button class="btn" id="close-all">解答をすべて閉じる</button></div>
+<div class="ex" id="ex1">
+<h3 data-toc="1 リクエストに ID を付けるミドルウェア requestId"><span class="badge b-basic">基本</span>問題1 リクエストに ID を付けるミドルウェア requestId<label class="check"><input type="checkbox" data-done="ex1">できた</label></h3>
+<div class="meta">本文 5 ／ 使うファイル: <a href="#f-exercises-request-id-mjs">request-id.mjs</a>、<a href="#f-exercises-request-id-test-mjs">request-id.test.mjs</a></div>
+<p>ログとエラーを、どのリクエストのものか結び付けるために、リクエストごとに ID を付けます。ミドルウェアを返す関数 <code>requestId()</code> を、<a href="#f-exercises-request-id-mjs">request-id.mjs</a> に作ってください（本文5.1節の「設定を受け取って、ミドルウェアを返す関数」の形）。</p>
+<ul><li><code>req.id</code> に ID を入れ、レスポンスの <code>X-Request-Id</code> ヘッダでも返す</li><li>ID は <code>crypto.randomUUID()</code> で作る。リクエストごとに違う</li><li>リクエストに <code>X-Request-Id</code> ヘッダがあり、英数字と <code>-</code> だけの 1〜64 文字なら、それを使う（前に置いたサーバが付けた ID を引き継ぐため）。それ以外の形なら使わずに作る</li><li>最後に <code>next()</code> を呼ぶ</li></ul>
+<div class="sim" data-sim="ex-ex1-1"></div>
+<details class="hint"><summary>ヒント</summary><div class="inner"><ul><li>ヘッダは <code>req.get(&#x27;x-request-id&#x27;)</code> で読み、<code>res.set(&#x27;X-Request-Id&#x27;, 値)</code> で付けます。</li><li>形は正規表現 <code>/^[A-Za-z0-9-]{1,64}$/</code> で確かめます。<code>{1,64}</code> は「1〜64 回くり返す」です。</li><li>客が送ったヘッダを確かめずにログに書くと、改行などでログの形を崩されることがあります。だから形を決めて、合わなければ使いません。</li></ul></div></details>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<pre class="code js">import crypto from &#x27;node:crypto&#x27;;
+
+const VALID = /^[A-Za-z0-9-]{1,64}$/;
+
+export function requestId() {
+  return (req, res, next) =&gt; {
+    const sent = req.get(&#x27;x-request-id&#x27;);
+    req.id = typeof sent === &#x27;string&#x27; &amp;&amp; VALID.test(sent) ? sent : crypto.randomUUID();
+    res.set(&#x27;X-Request-Id&#x27;, req.id);
+    next();
+  };
+}</pre>
+<ul><li><code>requestId()</code> は、呼ぶたびに新しいミドルウェアを返します。今は設定がありませんが、「ヘッダの名前を変えたい」などの設定を後から足せる形です。</li><li>問題6の <code>accessLog</code> は、<code>req.id</code> があればログに書きます。<code>requestId()</code> を先に <code>app.use</code> しておくと、つながります。</li></ul>
+<div class="ans-file" id="f-solutions-request-id-mjs"><pre class="code js" data-cap="solutions/request-id.mjs">// 練習問題1 の模範解答
+import crypto from &#x27;node:crypto&#x27;;
+
+const VALID = /^[A-Za-z0-9-]{1,64}$/;
+
+export function requestId() {
+  return (req, res, next) =&gt; {
+    const sent = req.get(&#x27;x-request-id&#x27;);
+    req.id = typeof sent === &#x27;string&#x27; &amp;&amp; VALID.test(sent) ? sent : crypto.randomUUID();
+    res.set(&#x27;X-Request-Id&#x27;, req.id);
+    next();
+  };
+}</pre></div>
+</div></details>
+</div>
+<div class="ex" id="ex2">
+<h3 data-toc="2 JSON を求めるミドルウェア requireJson"><span class="badge b-basic">基本</span>問題2 JSON を求めるミドルウェア requireJson<label class="check"><input type="checkbox" data-done="ex2">できた</label></h3>
+<div class="meta">本文 2, 5 ／ 使うファイル: <a href="#f-exercises-require-json-mjs">require-json.mjs</a>、<a href="#f-exercises-require-json-test-mjs">require-json.test.mjs</a></div>
+<p>ボディを送るリクエストに、JSON であることを求めるミドルウェア <code>requireJson(req, res, next)</code> を、<a href="#f-exercises-require-json-mjs">require-json.mjs</a> に作ってください。</p>
+<ul><li>メソッドが <code>POST</code>・<code>PUT</code>・<code>PATCH</code> で、Content-Type が JSON でなければ、415 と <code>{ &quot;error&quot;: &quot;unsupported_media_type&quot;, &quot;message&quot;: &quot;…&quot; }</code> を返す。後ろのハンドラは動かさない</li><li>それ以外（JSON のとき、<code>GET</code>・<code>DELETE</code> など）は <code>next()</code> で進む</li></ul>
+<div class="sim" data-sim="ex-ex2-1"></div>
+<details class="hint"><summary>ヒント</summary><div class="inner"><ul><li>第23章 5節の <code>req.is(&#x27;application/json&#x27;)</code> を使います。<code>; charset=utf-8</code> が付いていても正しく見てくれます。</li><li>「応答したら <code>return</code> して、<code>next()</code> を呼ばない」（本文5.2節）を守ります。<code>return res.status(415).json(…)</code> と書きます。</li><li>メソッドの一覧は <code>new Set([&#x27;POST&#x27;, &#x27;PUT&#x27;, &#x27;PATCH&#x27;])</code> にしておくと、<code>has(req.method)</code> で調べられます。</li></ul></div></details>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<pre class="code js">const WITH_BODY = new Set([&#x27;POST&#x27;, &#x27;PUT&#x27;, &#x27;PATCH&#x27;]);
+
+export function requireJson(req, res, next) {
+  if (WITH_BODY.has(req.method) &amp;&amp; !req.is(&#x27;application/json&#x27;)) {
+    return res.status(415).json({ error: &#x27;unsupported_media_type&#x27;, message: &#x27;JSON で送ってください&#x27; });
+  }
+  next();
+}</pre>
+<ul><li><code>return</code> を忘れると、415 を返した後に <code>next()</code> も呼ばれ、ハンドラが動いて2回目の応答で <code>ERR_HTTP_HEADERS_SENT</code> になります。テストの「後ろのハンドラは動かない」がそれを確かめています。</li><li><code>express.json()</code> の<strong>前</strong>に置くと、JSON でないボディを読む前に断れます。</li></ul>
+<div class="ans-file" id="f-solutions-require-json-mjs"><pre class="code js" data-cap="solutions/require-json.mjs">// 練習問題2 の模範解答
+const WITH_BODY = new Set([&#x27;POST&#x27;, &#x27;PUT&#x27;, &#x27;PATCH&#x27;]);
+
+export function requireJson(req, res, next) {
+  if (WITH_BODY.has(req.method) &amp;&amp; !req.is(&#x27;application/json&#x27;)) {
+    return res.status(415).json({ error: &#x27;unsupported_media_type&#x27;, message: &#x27;JSON で送ってください&#x27; });
+  }
+  next();
+}</pre></div>
+</div></details>
+</div>
+<div class="ex" id="ex3">
+<h3 data-toc="3 タスクのルートを Router にまとめる"><span class="badge b-basic">基本</span>問題3 タスクのルートを Router にまとめる<label class="check"><input type="checkbox" data-done="ex3">できた</label></h3>
+<div class="meta">本文 7 ／ 使うファイル: <a href="#f-exercises-tasks-router-mjs">tasks-router.mjs</a>、<a href="#f-exercises-tasks-router-test-mjs">tasks-router.test.mjs</a></div>
+<p>タスクの配列を受け取り、<code>express.Router()</code> を返す関数 <code>createTasksRouter(tasks)</code> を、<a href="#f-exercises-tasks-router-mjs">tasks-router.mjs</a> に作ってください。テストは <code>app.use(&#x27;/api/tasks&#x27;, createTasksRouter(tasks))</code> で付けて確かめます。</p>
+<div class="tbl"><table><tr><th>リクエスト</th><th>返すもの</th></tr><tr><td><code>GET /api/tasks</code></td><td>200 と配列全部</td></tr><tr><td><code>GET /api/tasks?done=true</code>・<code>?done=false</code></td><td>200 と、<code>done</code> が合うものだけ</td></tr><tr><td><code>GET /api/tasks?done=それ以外</code></td><td>400 と <code>{ &quot;error&quot;: &quot;bad_request&quot;, &quot;message&quot;: &quot;…&quot; }</code></td></tr><tr><td><code>GET /api/tasks/:id</code></td><td>200 と1件。無ければ 404 と <code>{ &quot;error&quot;: &quot;not_found&quot;, &quot;message&quot;: &quot;…&quot; }</code></td></tr></table></div>
+<div class="sim" data-sim="ex-ex3-1"></div>
+<details class="hint"><summary>ヒント</summary><div class="inner"><ul><li>Router の中のパスは、付ける場所（<code>/api/tasks</code>）から後ろだけを書きます。<code>router.get(&#x27;/&#x27;, …)</code>、<code>router.get(&#x27;/:id&#x27;, …)</code> です（本文7節の <code>routers.mjs</code>）。</li><li><code>req.params.id</code> は文字列です。<code>String(t.id) === req.params.id</code> のように、どちらかに合わせて比べます。</li><li>第26章では、このように Router を返す関数を、ファイルに分けて組み立てます。</li></ul></div></details>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<pre class="code js">import express from &#x27;express&#x27;;
+
+export function createTasksRouter(tasks) {
+  const router = express.Router();
+
+  router.get(&#x27;/&#x27;, (req, res) =&gt; {
+    const done = req.query.done;
+    if (done === undefined) return res.json(tasks);
+    if (done !== &#x27;true&#x27; &amp;&amp; done !== &#x27;false&#x27;) {
+      return res.status(400).json({ error: &#x27;bad_request&#x27;, message: &#x27;done は true か false です&#x27; });
+    }
+    res.json(tasks.filter((t) =&gt; t.done === (done === &#x27;true&#x27;)));
+  });
+
+  router.get(&#x27;/:id&#x27;, (req, res) =&gt; {
+    const task = tasks.find((t) =&gt; String(t.id) === req.params.id);
+    if (!task) return res.status(404).json({ error: &#x27;not_found&#x27;, message: &#x27;タスクがありません&#x27; });
+    res.json(task);
+  });
+
+  return router;
+}</pre>
+<ul><li><code>tasks</code> を引数で受け取るので、テストでは決まったデータを渡せます。第26章の「使うものを外から渡す」の小さな形です。</li><li><code>done === &#x27;true&#x27;</code> は真偽値になります。<code>t.done === (done === &#x27;true&#x27;)</code> で、<code>true</code> か <code>false</code> のどちらかに合うものを選んでいます。</li></ul>
+<div class="ans-file" id="f-solutions-tasks-router-mjs"><pre class="code js" data-cap="solutions/tasks-router.mjs">// 練習問題3 の模範解答
+import express from &#x27;express&#x27;;
+
+export function createTasksRouter(tasks) {
+  const router = express.Router();
+
+  router.get(&#x27;/&#x27;, (req, res) =&gt; {
+    const done = req.query.done;
+    if (done === undefined) return res.json(tasks);
+    if (done !== &#x27;true&#x27; &amp;&amp; done !== &#x27;false&#x27;) {
+      return res.status(400).json({ error: &#x27;bad_request&#x27;, message: &#x27;done は true か false です&#x27; });
+    }
+    res.json(tasks.filter((t) =&gt; t.done === (done === &#x27;true&#x27;)));
+  });
+
+  router.get(&#x27;/:id&#x27;, (req, res) =&gt; {
+    const task = tasks.find((t) =&gt; String(t.id) === req.params.id);
+    if (!task) return res.status(404).json({ error: &#x27;not_found&#x27;, message: &#x27;タスクがありません&#x27; });
+    res.json(task);
+  });
+
+  return router;
+}</pre></div>
+</div></details>
+</div>
+<div class="ex" id="ex4">
+<h3 data-toc="4 ミドルウェアが動く順番を予想する"><span class="badge b-basic">基本</span>問題4 ミドルウェアが動く順番を予想する（調べる問題）<label class="check"><input type="checkbox" data-done="ex4">できた</label></h3>
+<div class="meta">本文 2, 3 ／ 使うファイル: <a href="#f-exercises-predict-order-mjs">predict-order.mjs</a></div>
+<p><a href="#f-exercises-predict-order-mjs">predict-order.mjs</a> には、記録を残すミドルウェアとハンドラ（A〜I）と、6つのリクエストがあります。<strong>実行する前に</strong>、それぞれのリクエストで「記録される文字の順番」と「ステータスと本文」を予想してから、<code>node predict-order.mjs</code> で確かめてください。</p>
+<p>特に、次のものは理由を説明してください。</p>
+<ul><li>1番: <code>a</code>（A の <code>next()</code> の後）は、<code>c</code> や <code>D</code> より先か後か。なぜか</li><li>2番: <code>res.send</code> の後に <code>next()</code> を呼ぶと、何が動くか。H の <code>if (res.headersSent) return;</code> が無かったら、何が起きるか</li><li>3番: エラーのとき、E と H はどうなるか</li><li>5番と6番: <code>/SHOP/items/</code> と <code>/shop</code> で、B の <code>req.url</code> は何になったか。6番で D が動かないのはなぜか</li></ul>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<pre class="code sh-file" data-cap="text">1. GET /shop/items    → 200 &quot;items&quot;   記録: A B(/items) C a c D
+2. GET /early         → 200 &quot;early&quot;   記録: A E F H a
+3. GET /boom          → 500 &quot;500&quot;     記録: A E G I(boom) a
+4. GET /nothing       → 404 &quot;404&quot;     記録: A E H a
+5. GET /SHOP/items/   → 200 &quot;items&quot;   記録: A B(/items/) C a c D
+6. GET /shop          → 404 &quot;404&quot;     記録: A B(/) E H a</pre>
+<ul><li><strong>1番</strong>: A の <code>next()</code> は、後ろのミドルウェアを<strong>同期的に</strong>呼びます。C は async 関数なので、<code>await</code> のところで Promise を返して止まり、そこで <code>next()</code> が A に戻ってきます。だから <code>a</code> は <code>c</code> と <code>D</code> より先です。「<code>next()</code> の後に書けば、応答の後に動く」とはならないので、応答の後にしたいことは <code>res.on(&#x27;close&#x27;)</code> で書きます（本文 4節）。第18章の <code>compose</code>（Koa 風）では <code>await next()</code> と書けたので、後ろが全部終わるのを待てました。Express の <code>next</code> は何も返さないので、待てません</li><li><strong>2番</strong>: <code>res.send</code> の後でも、<code>next()</code> を呼べば次の層（H）が動きます。H に <code>headersSent</code> の確かめが無ければ、<code>res.status(404).send(&#x27;404&#x27;)</code> で <code>ERR_HTTP_HEADERS_SENT</code> です。応答したら <code>next()</code> を呼ばない、が原則です</li><li><strong>3番</strong>: E はふつうのミドルウェアなので、G より前（ルートを探している途中）に動きます。G で <code>throw</code> した後は、引数が3つの H は飛ばされ、引数が4つの I だけが動きます</li><li><strong>5番</strong>: Express は大文字・小文字を区別せず、最後の <code>/</code> も無視するので、B も C・D も動きます。B の中の <code>req.url</code> は、<code>/SHOP</code> を取り除いた残りの <code>/items/</code> です</li><li><strong>6番</strong>: <code>app.use(&#x27;/shop&#x27;, …)</code> は <code>/shop</code> そのものにもあてはまり、<code>req.url</code> は <code>/</code> になります。<code>app.get(&#x27;/shop/items&#x27;)</code> は <code>/shop</code> にはあてはまらないので C・D は動かず、E と H（404）まで進みます</li></ul>
+
+</div></details>
+</div>
+<div class="ex" id="ex5">
+<h3 data-toc="5 回数を制限するミドルウェア"><span class="badge b-app">応用</span>問題5 回数を制限するミドルウェア<label class="check"><input type="checkbox" data-done="ex5">できた</label></h3>
+<div class="meta">本文 5 ／ 使うファイル: <a href="#f-exercises-rate-limit-mjs">rate-limit.mjs</a>、<a href="#f-exercises-rate-limit-test-mjs">rate-limit.test.mjs</a></div>
+<p>ログインの画面やパスワードの再設定のように、何度も試されると困る場所には、回数の制限をかけます。<a href="#f-exercises-rate-limit-mjs">rate-limit.mjs</a> に <code>rateLimit({ windowMs, limit, key, now })</code> を作ってください。</p>
+<ul><li><strong>固定の窓</strong>で数える: 客（<code>key(req)</code> の値。既定は <code>req.ip</code>）の最初のリクエストから <code>windowMs</code> ミリ秒の間に、<code>limit</code> 回まで通す。窓が終わったら数え直す</li><li>すべての応答に <code>RateLimit-Limit</code>（上限）、<code>RateLimit-Remaining</code>（残り。0 より小さくしない）、<code>RateLimit-Reset</code>（窓が終わるまでの秒数。切り上げ）を付ける</li><li>上限を超えたら、次のミドルウェアへ進まずに 429 と JSON <code>{ &quot;error&quot;: &quot;too_many_requests&quot;, … }</code>、<code>Retry-After</code>（秒、切り上げ）</li><li><code>OPTIONS</code> は数えない（CORS のプリフライトは、ブラウザが自動で送るため）</li><li>終わった窓の記録は消して、覚える量がふくらみ続けないようにする（<code>middleware.size()</code> で数を確かめる）。毎回すべてを調べる必要はない</li><li><code>limit</code>・<code>windowMs</code> が正の整数でなければ、作る時点で <code>TypeError</code></li><li>時刻は <code>now()</code> で読む（テストで時計を進めるため）</li></ul>
+<pre class="code sh">$ node --test rate-limit.test.mjs</pre>
+<p>考えてみてください: 固定の窓には、「窓の終わりの直前に <code>limit</code> 回、始まりの直後に <code>limit</code> 回」で、短い間に2倍通ってしまう弱点があります。どうすれば減らせますか。また、<code>key</code> を <code>req.ip</code> にすると、リバースプロキシの後ろでは何が起きますか（本文 4.3節の <code>trust proxy</code>）。</p>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<p><a href="#f-solutions-rate-limit-mjs">rate-limit.mjs</a> を見てください。</p>
+<ul><li>客ごとに <code>{ count, resetAt }</code> を <code>Map</code> に覚えます。<code>resetAt</code> を過ぎていたら、新しい窓を始めます</li><li>終わった窓の記録は、<code>windowMs</code> に1回だけ、まとめて消します（<code>prune</code>）。毎回すべてを調べると、客が多いときに遅くなります</li><li>ヘッダの名前は、IETF で話し合われている RateLimit ヘッダの案の、古い形です。執筆時点では標準になっていないので、使う側（第8部の画面など）と決めごとにします。<code>Retry-After</code> は標準（RFC 9110 10.2.3、429 は RFC 6585）です</li><li><strong>固定の窓の弱点</strong>: 窓の境目をまたぐと、短い間に <code>2 × limit</code> 回通ります。減らす方法には「直前の窓の数を、重なっている割合で足す（スライディングウィンドウ）」や「一定の速さで回復する入れ物（トークンバケット）」があります</li><li><strong><code>req.ip</code> の注意</strong>: リバースプロキシの後ろでは、すべてのリクエストの <code>req.ip</code> がプロキシの IP になり、全員で1つの上限を分け合うことになります。<code>trust proxy</code> を設定すれば <code>X-Forwarded-For</code> から読みますが、信じてよいプロキシを正しく指定しないと、客がヘッダを偽って制限をすり抜けられます（第12部 第62章）</li><li>サーバが複数台なら、台ごとに数えることになります。共有するなら Redis に数えます（第6部 第34章）。本番では、<code>express-rate-limit</code> などのパッケージと、Redis のストアを使うのがふつうです</li></ul>
+<div class="ans-file" id="f-solutions-rate-limit-mjs"><pre class="code js" data-cap="solutions/rate-limit.mjs">// 練習問題5の模範解答: 固定の窓（fixed window）で回数を数える
+// 1台のサーバのメモリに数えるので、サーバが複数台あると、台ごとに別々に数えることになる。
+// 共有するなら Redis などに置く（第6部 第34章）。
+
+/**
+ * @param {{ windowMs?: number, limit?: number, key?: (req) =&gt; string, now?: () =&gt; number }} [options]
+ */
+export function rateLimit({ windowMs = 60_000, limit = 60, key = (req) =&gt; req.ip, now = Date.now } = {}) {
+  // 追加: 設定の間違いは、作る時点で見つける
+  if (!Number.isInteger(limit) || limit &lt;= 0) throw new TypeError(&#x27;limit は正の整数にしてください&#x27;);
+  if (!Number.isInteger(windowMs) || windowMs &lt;= 0) throw new TypeError(&#x27;windowMs は正の整数（ミリ秒）にしてください&#x27;);
+
+  const hits = new Map(); // key → { count, resetAt }
+  let nextPrune = 0;
+
+  // 追加: 終わった窓の記録を消す。毎回すべてを見ると重いので、窓の長さに1回だけ
+  function prune(t) {
+    if (t &lt; nextPrune) return;
+    nextPrune = t + windowMs;
+    for (const [k, v] of hits) if (v.resetAt &lt;= t) hits.delete(k);
+  }
+
+  function middleware(req, res, next) {
+    if (req.method === &#x27;OPTIONS&#x27;) return next(); // 追加: プリフライトはブラウザが自動で送るもの。数えない
+    const t = now();
+    prune(t);
+
+    const k = String(key(req) ?? &#x27;unknown&#x27;);
+    let entry = hits.get(k);
+    if (!entry || entry.resetAt &lt;= t) {
+      entry = { count: 0, resetAt: t + windowMs };
+      hits.set(k, entry);
+    }
+    entry.count += 1;
+
+    const resetSec = Math.ceil((entry.resetAt - t) / 1000);
+    // 名前は IETF の RateLimit ヘッダの案（draft-ietf-httpapi-ratelimit-headers）の古い形。
+    // 執筆時点では標準になっていないので、使う側と決めごとにしておく
+    res.set(&#x27;RateLimit-Limit&#x27;, String(limit));
+    res.set(&#x27;RateLimit-Remaining&#x27;, String(Math.max(0, limit - entry.count)));
+    res.set(&#x27;RateLimit-Reset&#x27;, String(resetSec));
+
+    if (entry.count &gt; limit) {
+      res.set(&#x27;Retry-After&#x27;, String(resetSec)); // 429 には、いつ試し直せばよいかを付ける（RFC 6585）
+      return res.status(429).json({ error: &#x27;too_many_requests&#x27;, message: `${resetSec} 秒後に試してください` });
+    }
+    next();
+  }
+  middleware.size = () =&gt; hits.size;
+  return middleware;
+}</pre></div>
+</div></details>
+</div>
+<div class="ex" id="ex6">
+<h3 data-toc="6 アクセスログのミドルウェア"><span class="badge b-app">応用</span>問題6 アクセスログのミドルウェア<label class="check"><input type="checkbox" data-done="ex6">できた</label></h3>
+<div class="meta">本文 4 ／ 使うファイル: <a href="#f-exercises-access-log-mjs">access-log.mjs</a>、<a href="#f-exercises-access-log-test-mjs">access-log.test.mjs</a></div>
+<p><a href="#f-exercises-access-log-mjs">access-log.mjs</a> の <code>accessLog({ write, now })</code> を、応答が終わったら1回だけ <code>write(entry)</code> を呼ぶミドルウェアにしてください。今のひな形は、リクエストが来た時点で書いているので、ステータスがいつも 200 です。</p>
+<ul><li><code>entry</code> は <code>{ method, path, status, ms, bytes, id }</code>
+<ul><li><code>path</code> は <code>req.originalUrl</code>（<code>app.use(&#x27;/api&#x27;, …)</code> の中でも、元の URL）</li><li><code>status</code> は応答のステータス。客が先に切ったなら <code>&#x27;aborted&#x27;</code></li><li><code>ms</code> は、ミドルウェアが動いてから応答が終わるまでのミリ秒（<code>now()</code> で測り、四捨五入）</li><li><code>bytes</code> は、実際に送った本文のバイト数。<code>res.write</code> を何回かに分けても、Buffer でも、日本語でも正しく数える。HEAD は 0</li><li><code>id</code> は <code>req.id</code>（前のミドルウェアが入れたもの）</li></ul></li><li>クエリの <code>token</code>・<code>password</code>・<code>secret</code>・<code>code</code>・<code>key</code> の値（名前は大文字・小文字を区別しないで、完全に同じものだけ）は <code>[redacted]</code> にする</li><li><code>path</code> が 200 文字より長ければ、200 文字で切って <code>…</code> を付ける</li></ul>
+<pre class="code sh">$ node --test access-log.test.mjs</pre>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<p><a href="#f-solutions-access-log-mjs">access-log.mjs</a> を見てください。</p>
+<ul><li><strong><code>close</code> で書く</strong>: <code>finish</code> は「最後まで書いた」ときだけ来るので、客が先に切ると来ません。<code>close</code> は必ず1回来るので、<code>res.writableFinished</code> で「最後まで返せたか」を見分けます（第17章 練習問題5と同じ）</li><li><strong>バイト数は <code>write</code> と <code>end</code> を包んで数える</strong>: <code>Content-Length</code> ヘッダを見る方法では、chunked で返したもの（<code>res.write</code> を何回か呼んだもの）を数えられません。文字列は <code>Buffer.byteLength</code> で、バイト数にしてから数えます（<code>&#x27;こんにちは&#x27;.length</code> は 5、バイト数は 15）</li><li><strong>秘密の値を隠す</strong>: パスワードの再設定のリンクや OAuth（第10部）では、URL のクエリに <code>token</code> や <code>code</code> が入ります。アクセスログは、多くの人が読める場所に長く残るので、そこに秘密を書かないようにします。<code>URLSearchParams</code> で読み直して置き換えるので、<code>token=a&amp;token=b</code> のように2回あっても両方を隠せます</li><li><strong>長さの上限</strong>: とても長い URL を送り続けられると、ログのファイルがふくらみます</li></ul>
+<p>morgan を使うなら、<code>morgan.token(&#x27;url&#x27;, (req) =&gt; redact(req.originalUrl))</code> のように、URL の出し方を差し替えられます。第26章では、JSON の形でログを書くライブラリ pino を使い、同じことを <code>redact</code> の設定でします。</p>
+<div class="ans-file" id="f-solutions-access-log-mjs"><pre class="code js" data-cap="solutions/access-log.mjs">// 練習問題6の模範解答: アクセスログのミドルウェア
+const SECRET_NAMES = new Set([&#x27;token&#x27;, &#x27;password&#x27;, &#x27;secret&#x27;, &#x27;code&#x27;, &#x27;key&#x27;]); // 追加: ログに残さないクエリの名前
+const MAX_PATH = 200;
+
+// 追加: クエリの秘密の値を隠す。URL は「ログに残る・ブラウザの履歴に残る・Referer で送られる」ので、
+//       本当は秘密の値を URL に入れないのがいちばんよい（第10部）。それでも来てしまうものを、ログでは隠す
+function redact(originalUrl) {
+  const q = originalUrl.indexOf(&#x27;?&#x27;);
+  if (q === -1) return originalUrl;
+  const params = new URLSearchParams(originalUrl.slice(q + 1));
+  for (const name of new Set(params.keys())) {
+    if (SECRET_NAMES.has(name.toLowerCase())) params.set(name, &#x27;[redacted]&#x27;);
+  }
+  return `${originalUrl.slice(0, q)}?${params}`;
+}
+
+/**
+ * @param {{ write: (entry: object) =&gt; void, now?: () =&gt; number }} options
+ */
+export function accessLog({ write, now = () =&gt; performance.now() }) {
+  return (req, res, next) =&gt; {
+    const start = now();
+    let bytes = 0;
+
+    // 追加: 送った本文の量を数える。res.write と res.end を包む（第22章の withSession と同じ方法）
+    const count = (chunk, encoding) =&gt; {
+      if (chunk === undefined || chunk === null || typeof chunk === &#x27;function&#x27;) return;
+      bytes += Buffer.isBuffer(chunk) || chunk instanceof Uint8Array ? chunk.byteLength : Buffer.byteLength(String(chunk), typeof encoding === &#x27;string&#x27; ? encoding : &#x27;utf8&#x27;);
+    };
+    const { write: origWrite, end: origEnd } = res;
+    res.write = function (chunk, encoding, cb) {
+      count(chunk, encoding);
+      return origWrite.call(this, chunk, encoding, cb);
+    };
+    res.end = function (chunk, encoding, cb) {
+      count(chunk, encoding);
+      return origEnd.call(this, chunk, encoding, cb);
+    };
+
+    // 修正: 応答が終わってから書く。close は、最後まで返せたときも、客が先に切ったときも、必ず1回来る
+    res.once(&#x27;close&#x27;, () =&gt; {
+      let path = redact(req.originalUrl);
+      if (path.length &gt; MAX_PATH) path = `${path.slice(0, MAX_PATH)}…`; // 追加: 長すぎる URL でログをふくらませない
+      write({
+        method: req.method,
+        path,
+        status: res.writableFinished ? res.statusCode : &#x27;aborted&#x27;,
+        ms: Math.round(now() - start),
+        bytes: req.method === &#x27;HEAD&#x27; ? 0 : bytes, // HEAD では、Node.js が本文を捨てる
+        id: req.id,
+      });
+    });
+    next();
+  };
+}</pre></div>
+</div></details>
+</div>
+<div class="ex" id="ex7">
+<h3 data-toc="7 Express の芯を作る"><span class="badge b-adv">発展</span>問題7 Express の芯を作る<label class="check"><input type="checkbox" data-done="ex7">できた</label></h3>
+<div class="meta">本文 2, 3, 8 ／ 使うファイル: <a href="#f-exercises-mini-express-mjs">mini-express.mjs</a>、<a href="#f-exercises-mini-express-test-mjs">mini-express.test.mjs</a></div>
+<p>Express の中心は、「登録した順に並んだミドルウェアの列」と、「次へ進む <code>next</code>」です。<a href="#f-exercises-mini-express-mjs">mini-express.mjs</a> の <code>createMiniExpress()</code> に、それを作ってください。第18章の <code>compose</code>（Koa 風）とは違い、Express の <code>next</code> は Promise を返しません。</p>
+<ul><li><code>app</code> は <code>(req, res)</code> を受け取る関数で、<code>http.createServer(app)</code> に渡せる</li><li><code>app.use(fn, …)</code>・<code>app.use(&#x27;/prefix&#x27;, fn, …)</code>・<code>app.get(path, fn, …)</code>（<code>post</code>・<code>put</code>・<code>patch</code>・<code>delete</code> も）。どれも <code>app</code> を返す</li><li>層（ミドルウェアとルート）を<strong>登録した順に</strong>試す。<code>next()</code> で次へ</li><li>ルートは、メソッドとパスが合うときだけ。<code>:名前</code> は1つのセグメントで、<code>%xx</code> を戻して <code>req.params</code> に入れる。クエリはパスに含めない。HEAD は GET のルートで答える</li><li><code>use(&#x27;/admin&#x27;, …)</code> は <code>/admin</code> と <code>/admin/…</code> にあてはまり、<code>/adminx</code> にはあてはまらない。中では <code>req.url</code> から <code>/admin</code> を取り除き（<code>/admin</code> だけなら <code>/</code>）、<code>req.baseUrl</code> を <code>&#x27;/admin&#x27;</code> にする。次の層へ進むときは元に戻す</li><li><code>next(err)</code>（または、ハンドラの中の <code>throw</code>、async 関数の reject）の後は、<strong>引数が4つの関数だけ</strong>を順に動かす。エラーが無いときは、引数が4つの関数を飛ばす。エラーハンドラが <code>next()</code>（引数なし）を呼べば、ふつうの流れに戻る。ルートのハンドラはエラーを受け取らない</li><li><code>next(&#x27;route&#x27;)</code> は、そのルートの残りのハンドラを飛ばして、次の層へ</li><li>同じ <code>next</code> を2回呼んでも、次の層は1回しか動かない</li><li>最後まで誰も応答しなければ 404 で <code>Cannot GET /パス</code>（クエリなし）。誰もエラーを受け止めなければ、<code>err.status</code> が 400〜599 ならそのステータス、それ以外は 500 で、本文は <code>Internal Server Error</code>（例外の文は見せない）。もう途中まで送っていたら <code>res.destroy()</code></li></ul>
+<pre class="code sh">$ node --test mini-express.test.mjs</pre>
+<p>できたら、本物の Express でも同じテストを動かしてみてください（<code>export const createMiniExpress = () =&gt; express();</code> だけのファイルを作り、<code>MODULE</code> に指定する）。執筆時点では 14 個中 11 個が通り、通らない3個は、最後の 404・500 の本文の形（Express は HTML）と、<code>err.status</code> の扱いの細かい違いだけです。</p>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<p><a href="#f-solutions-mini-express-mjs">mini-express.mjs</a> を見てください。要点です。</p>
+<ul><li><strong>層の列と添字</strong>: <code>layers</code> に <code>{ kind: &#x27;use&#x27;, prefix, fn }</code> と <code>{ kind: &#x27;route&#x27;, method, re, names, handlers }</code> を登録順に入れ、リクエストごとに <code>index</code> を 0 から進めます。<code>next</code> は「次の層を探して動かす」関数で、あてはまらない層は <code>return next(err)</code> で飛ばします</li><li><strong>エラーかどうかで、動かす層を変える</strong>: <code>fn.length</code>（関数の引数の数）が 4 ならエラーハンドラです。Express もこの方法で見分けているので、使わない引数でも <code>next</code> を書かないといけません。デフォルト値（<code>(err, req, res, next = x) =&gt; …</code>）や残余引数を使うと <code>length</code> が変わるのも、この方法の弱点です</li><li><strong>前置きの書き換えと戻し</strong>: <code>use(&#x27;/admin&#x27;)</code> の層を動かす直前に <code>req.url</code> と <code>req.baseUrl</code> を書き換え、<code>next</code> の最初で元に戻します。戻さないと、後ろのルートが <code>/admin</code> の無いパスで探してしまいます</li><li><strong>例外をすべて <code>next(err)</code> にする</strong>: <code>call</code> で、同期の <code>throw</code> は <code>try</code>、Promise の reject は <code>.then(undefined, …)</code> で受け止めます。Express 5 の「async 関数の例外を受け止める」は、この数行です</li><li><strong><code>once</code></strong>: 同じ <code>next</code> を2回呼ばれても、次は1回しか動かないようにしました。これが無いと、2回目の <code>next()</code> で、後ろのハンドラが2回動きます（2回応答しようとする）</li><li><strong>最後の砦 <code>done</code></strong>: 404 と 500 を返す。500 では <code>err.message</code> を見せない。途中まで送っていたら <code>res.destroy()</code>（第17章 練習問題5と同じ）</li></ul>
+<p>本物の Express（<code>router</code> パッケージ）は、これに加えて、パラメータの前処理（<code>router.param</code>）、<code>next(&#x27;router&#x27;)</code>、パスの書き方（path-to-regexp）、<code>req.params</code> のつなぎ方（<code>mergeParams</code>）などを持っています。コードは数百行なので、この解答を読んだ後なら、<code>node_modules/router/index.js</code> も読めるはずです。</p>
+<div class="ans-file" id="f-solutions-mini-express-mjs"><pre class="code js" data-cap="solutions/mini-express.mjs">// 練習問題7の模範解答: Express の芯（ミドルウェアの列と next）
+// Express の本物（router パッケージの index.js・layer.js・route.js）も、大きくはこの形をしている
+const METHODS = [&#x27;get&#x27;, &#x27;post&#x27;, &#x27;put&#x27;, &#x27;patch&#x27;, &#x27;delete&#x27;];
+
+/** &#x27;/users/:id&#x27; を { re, names } にする（:名前 は / を含まない1つ以上の文字） */
+function compileRoute(path) {
+  const names = [];
+  const source = path
+    .split(&#x27;/&#x27;)
+    .map((seg) =&gt; {
+      if (seg.startsWith(&#x27;:&#x27;)) {
+        names.push(seg.slice(1));
+        return &#x27;([^/]+)&#x27;;
+      }
+      return seg.replace(/[.*+?^${}()|[\]\\]/g, &#x27;\\$&amp;&#x27;); // 追加: ふつうの文字は、正規表現の記号として扱わない
+    })
+    .join(&#x27;/&#x27;);
+  return { re: new RegExp(`^${source}$`), names };
+}
+
+/** prefix（&#x27;/admin&#x27;）が pathname にあてはまるか。&#x27;/admin&#x27; と &#x27;/admin/…&#x27; はよいが、&#x27;/adminx&#x27; はだめ */
+function matchesPrefix(prefix, pathname) {
+  if (prefix === &#x27;/&#x27;) return true;
+  return pathname === prefix || pathname.startsWith(`${prefix}/`);
+}
+
+export function createMiniExpress() {
+  const layers = [];
+
+  function app(req, res) {
+    const originalUrl = req.url;
+    req.originalUrl ??= originalUrl;
+    req.baseUrl ??= &#x27;&#x27;;
+    let index = 0;
+
+    // 追加: 誰も応答しなかったとき・誰もエラーを受け止めなかったとき（Express の finalhandler にあたる）
+    function done(err) {
+      if (err) {
+        if (res.headersSent) {
+          res.destroy(); // 途中まで送ってしまった。切って、失敗を客に知らせる
+          return;
+        }
+        const s = Number(err.status ?? err.statusCode);
+        res.statusCode = Number.isInteger(s) &amp;&amp; s &gt;= 400 &amp;&amp; s &lt;= 599 ? s : 500;
+        res.setHeader(&#x27;Content-Type&#x27;, &#x27;text/plain; charset=utf-8&#x27;);
+        res.end(&#x27;Internal Server Error&#x27;); // 中身は見せない
+        return;
+      }
+      if (res.headersSent) return;
+      res.statusCode = 404;
+      res.setHeader(&#x27;Content-Type&#x27;, &#x27;text/plain; charset=utf-8&#x27;);
+      res.end(`Cannot ${req.method} ${originalUrl.split(&#x27;?&#x27;)[0]}`);
+    }
+
+    /** 1つの関数を動かす。同期の throw も、Promise の reject も、next(err) にする */
+    function call(fn, err, nextFn) {
+      try {
+        const result = err === undefined ? fn(req, res, nextFn) : fn(err, req, res, nextFn);
+        if (result &amp;&amp; typeof result.then === &#x27;function&#x27;) result.then(undefined, (e) =&gt; nextFn(e ?? new Error(&#x27;reject&#x27;)));
+      } catch (e) {
+        nextFn(e);
+      }
+    }
+
+    // 追加: 同じ next を2回呼んでも、次は1回しか動かないようにする
+    function once(fn) {
+      let called = false;
+      return (arg) =&gt; {
+        if (called) return;
+        called = true;
+        fn(arg);
+      };
+    }
+
+    function next(err) {
+      // use(パス) の中で書き換えた req.url・req.baseUrl を、次の層へ進む前に元に戻す
+      req.url = originalUrl;
+      req.baseUrl = &#x27;&#x27;;
+      if (err === &#x27;route&#x27;) err = undefined; // ルートの外で next(&#x27;route&#x27;) が来たら、ふつうの next と同じ
+      const layer = layers[index++];
+      if (!layer) return done(err);
+
+      const pathname = originalUrl.split(&#x27;?&#x27;)[0];
+      const query = originalUrl.slice(pathname.length);
+
+      if (layer.kind === &#x27;use&#x27;) {
+        if (!matchesPrefix(layer.prefix, pathname)) return next(err);
+        const isErrorHandler = layer.fn.length === 4;
+        if (err !== undefined &amp;&amp; !isErrorHandler) return next(err); // エラーのときは、引数4つのものだけ
+        if (err === undefined &amp;&amp; isErrorHandler) return next(); // エラーが無いときは、引数4つのものを飛ばす
+        if (layer.prefix !== &#x27;/&#x27;) {
+          req.baseUrl = layer.prefix;
+          req.url = (pathname.slice(layer.prefix.length) || &#x27;/&#x27;) + query;
+        }
+        return call(layer.fn, err, once(next));
+      }
+
+      // kind === &#x27;route&#x27;
+      if (err !== undefined) return next(err); // ルートのハンドラは、エラーを受け取らない
+      const method = req.method === &#x27;HEAD&#x27; ? &#x27;GET&#x27; : req.method;
+      if (layer.method !== method) return next();
+      const m = layer.re.exec(pathname);
+      if (!m) return next();
+      try {
+        req.params = Object.fromEntries(layer.names.map((name, i) =&gt; [name, decodeURIComponent(m[i + 1])]));
+      } catch {
+        return next(Object.assign(new Error(&#x27;URL の %xx の形が正しくありません&#x27;), { status: 400 }));
+      }
+
+      // 1つのルートに、ハンドラが複数あってもよい。next(&#x27;route&#x27;) で残りを飛ばす
+      let h = 0;
+      const step = (e) =&gt; {
+        if (e === &#x27;route&#x27;) return next();
+        if (e !== undefined) return next(e);
+        const fn = layer.handlers[h++];
+        if (!fn) return next();
+        call(fn, undefined, once(step));
+      };
+      step();
+    }
+
+    next();
+  }
+
+  app.use = (...args) =&gt; {
+    const prefix = typeof args[0] === &#x27;string&#x27; ? args.shift().replace(/\/+$/, &#x27;&#x27;) || &#x27;/&#x27; : &#x27;/&#x27;;
+    if (args.length === 0 || !args.every((f) =&gt; typeof f === &#x27;function&#x27;)) throw new TypeError(&#x27;use には関数を渡してください&#x27;);
+    for (const fn of args) layers.push({ kind: &#x27;use&#x27;, prefix, fn });
+    return app;
+  };
+
+  for (const method of METHODS) {
+    app[method] = (path, ...handlers) =&gt; {
+      if (typeof path !== &#x27;string&#x27; || !path.startsWith(&#x27;/&#x27;)) throw new TypeError(&#x27;パスは / で始めてください&#x27;);
+      if (handlers.length === 0 || !handlers.every((f) =&gt; typeof f === &#x27;function&#x27;)) throw new TypeError(&#x27;ハンドラは関数にしてください&#x27;);
+      layers.push({ kind: &#x27;route&#x27;, method: method.toUpperCase(), ...compileRoute(path), handlers });
+      return app;
+    };
+  }
+
+  return app;
+}</pre></div>
+</div></details>
+</div>
+<div class="ex" id="ex8">
+<h3 data-toc="8 express-session の設定と使い方のバグを直す"><span class="badge b-adv">発展</span>問題8 express-session の設定と使い方のバグを直す<label class="check"><input type="checkbox" data-done="ex8">できた</label></h3>
+<div class="meta">本文 6.3 ／ 使うファイル: <a href="#f-exercises-session-app-mjs">session-app.mjs</a>、<a href="#f-exercises-check-session-sh">check-session.sh</a></div>
+<p><a href="#f-exercises-session-app-mjs">session-app.mjs</a> は、買い物かご（ログインしなくても使える）とログインのある小さなアプリです。第22章で <code>withSession</code> を自分で作ったときに気をつけたことが、express-session の設定と使い方で、いくつも抜けています。</p>
+<ul><li><code>SESSION_SECRET</code>（32 文字以上）が無ければ、起動しない</li><li>ログインもかごも使っていない客には、Cookie を送らない</li><li>Cookie の名前は <code>sid</code>。<code>HttpOnly</code>・<code>SameSite=Lax</code> を付ける</li><li>ログインしたら、セッションの ID を作り直す。ただし、かごの中身は残す。ログイン前の ID では、ログインした状態にならない</li><li>ログアウトしたら、セッションを保存場所から消し、Cookie も消す。ログアウトの前の Cookie を送っても、ユーザーもかごも空になる</li></ul>
+<pre class="code sh">$ bash check-session.sh</pre>
+<ul><li>確認10は、確認4（Cookie の名前）を直すまでは、正しく確かめられません（名前が違うので、確認スクリプトが ID を取り出せない）。確認4を直した後で、もう一度見てください</li><li>express-session の <code>regenerate</code> と <code>destroy</code> は、コールバックの API です。async 関数の中で使うなら Promise にします（第3部 第12章）</li></ul>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<p><a href="#f-solutions-session-app-mjs">session-app.mjs</a> を見てください。</p>
+<div class="tbl"><table><tr><th>設定・使い方</th><th>第22章で自分で作ったもの</th><th>直し方</th></tr><tr><td>鍵</td><td>32 文字以上でなければ <code>TypeError</code></td><td><code>SESSION_SECRET</code> を環境変数から読み、短ければ起動しない</td></tr><tr><td>空のセッション</td><td>作らない（見るだけの客に Cookie を送らない）</td><td><code>saveUninitialized: false</code></td></tr><tr><td>Cookie の属性</td><td><code>HttpOnly</code>・<code>SameSite=Lax</code></td><td><code>cookie: { httpOnly: true, sameSite: &#x27;lax&#x27; }</code></td></tr><tr><td>Cookie の名前</td><td>自分で決めた</td><td><code>name: &#x27;sid&#x27;</code>（既定の <code>connect.sid</code> は Express だと知らせる）</td></tr><tr><td>ログイン</td><td><code>req.regenerateSession()</code></td><td><code>req.session.regenerate(cb)</code>。中身は消えるので、残すもの（かご）は先に取っておく</td></tr><tr><td>ログアウト</td><td><code>req.destroySession()</code></td><td><code>req.session.destroy(cb)</code> と <code>res.clearCookie</code></td></tr></table></div>
+<ul><li><strong><code>saveUninitialized: true</code> の害</strong>: 見るだけの客にもセッションを作り、保存場所（ここではメモリ）にためていきます。ボットが Cookie を返さずにアクセスし続けると、その数だけ増えます。また、EU などでは「必要のない Cookie」を同意なしに置くことが問題になります</li><li><strong>regenerate を忘れると</strong>: 確認10は「攻撃者が自分で手に入れたセッションの ID を、何かの方法で相手のブラウザに覚えさせ、相手がログインした後にその ID を使う」というセッション固定化を、自分のサーバの中で確かめています。ログインのときに ID を作り直せば、ログイン前の ID は無効になります</li><li><strong>destroy しないと</strong>: <code>delete req.session.user</code> だけでは、セッション（かごなど）が保存場所に残り、古い Cookie で読めてしまいます。共有のパソコンで「ログアウトしたのに、前の人のかごが見える」状態です</li><li><code>res.clearCookie</code> には、セッションの Cookie を作ったときと同じ <code>path</code>・<code>sameSite</code> などを渡します。属性が違うと、ブラウザは別の Cookie だと思って消しません</li><li>この解答でも、保存場所は既定の MemoryStore のままです。express-session 自身が「本番では使わないこと」と書いています（プロセスを止めると消える、サーバ間で共有できない、古いものを消さない）。第6部 第34章で Redis に置きます</li></ul>
+<div class="ans-file" id="f-solutions-session-app-mjs"><pre class="code js" data-cap="solutions/session-app.mjs">// 練習問題8の模範解答: express-session を、第22章の withSession と同じ考え方で使う
+//   $ bash ../exercises/check-session.sh ../solutions/session-app.mjs
+import express from &#x27;express&#x27;;
+import session from &#x27;express-session&#x27;;
+
+const PASSWORD = &#x27;dev-only-password&#x27;; // 練習用の決まった値。本物のパスワードの確かめは第22章と第10部
+
+// 修正: 鍵はソースに書かず、環境変数から読む。短い鍵は総当たりで見つけられるので、起動の時点で断る（第22章 5節）
+const secret = process.env.SESSION_SECRET;
+if (!secret || secret.length &lt; 32) {
+  console.error(&#x27;SESSION_SECRET を 32 文字以上で指定してください&#x27;);
+  process.exit(1);
+}
+
+const COOKIE = { httpOnly: true, sameSite: &#x27;lax&#x27;, secure: false, path: &#x27;/&#x27; }; // HTTPS で公開するなら secure: true（第12部）
+
+const app = express();
+app.disable(&#x27;x-powered-by&#x27;);
+app.use(express.json());
+app.use(
+  session({
+    name: &#x27;sid&#x27;, // 修正: 既定の connect.sid は「Express だ」と知らせるだけ
+    secret,
+    resave: false,
+    saveUninitialized: false, // 修正: 何も入れていない客のセッションは作らない（見るだけの客に Cookie を送らない）
+    cookie: { ...COOKIE, maxAge: 30 * 60 * 1000 }, // 修正: SameSite=Lax（第22章 2節、CSRF の対策の1つ）
+  }),
+);
+
+// 追加: コールバックの API を Promise にする（第3部 第12章）
+const regenerate = (req) =&gt; new Promise((resolve, reject) =&gt; req.session.regenerate((err) =&gt; (err ? reject(err) : resolve())));
+const destroy = (req) =&gt; new Promise((resolve, reject) =&gt; req.session.destroy((err) =&gt; (err ? reject(err) : resolve())));
+
+app.get(&#x27;/me&#x27;, (req, res) =&gt; {
+  res.json({ user: req.session.user ?? null, cart: req.session.cart ?? [] });
+});
+
+app.post(&#x27;/cart&#x27;, (req, res) =&gt; {
+  const item = req.body?.item;
+  if (typeof item !== &#x27;string&#x27; || item === &#x27;&#x27;) return res.status(422).json({ error: &#x27;item が必要です&#x27; });
+  req.session.cart = [...(req.session.cart ?? []), item];
+  res.json({ cart: req.session.cart });
+});
+
+app.post(&#x27;/login&#x27;, async (req, res) =&gt; {
+  const { name, password } = req.body ?? {};
+  if (typeof name !== &#x27;string&#x27; || name === &#x27;&#x27; || password !== PASSWORD) {
+    return res.status(401).json({ error: &#x27;名前かパスワードが違います&#x27; });
+  }
+  // 修正: ログインしたら、セッションの ID を作り直す（セッション固定化の対策。第22章 7節）
+  //       regenerate は中身も空にするので、残したいもの（かご）は先に取っておいて入れ直す
+  const cart = req.session.cart ?? [];
+  await regenerate(req);
+  req.session.cart = cart;
+  req.session.user = { name };
+  res.json({ ok: true });
+});
+
+app.post(&#x27;/logout&#x27;, async (req, res) =&gt; {
+  // 修正: user を消すだけでは、セッションそのもの（かごなど）が保存場所に残る。
+  //       destroy で保存場所から消し、Cookie も消す（同じ属性で、過去の期限にする）
+  await destroy(req);
+  res.clearCookie(&#x27;sid&#x27;, COOKIE);
+  res.json({ ok: true });
+});
+
+const port = Number(process.env.PORT ?? 9318);
+app.listen(port, &#x27;127.0.0.1&#x27;, () =&gt; {
+  console.log(`http://127.0.0.1:${port}/ で待っています`);
+});</pre></div>
+</div></details>
+</div>
+<div class="ex" id="ex9">
+<h3 data-toc="9 ミドルウェアの並べ方と書き方のバグを直す"><span class="badge b-adv">発展</span>問題9 ミドルウェアの並べ方と書き方のバグを直す<label class="check"><input type="checkbox" data-done="ex9">できた</label></h3>
+<div class="meta">本文 2〜6 ／ 使うファイル: <a href="#f-exercises-buggy-api-mjs">buggy-api.mjs</a>、<a href="#f-exercises-check-api-sh">check-api.sh</a></div>
+<p><a href="#f-exercises-buggy-api-mjs">buggy-api.mjs</a> は、タスクの API（<code>/api</code>）と管理用のページ（<code>/admin</code>）です。ルートの中身は正しいのですが、ミドルウェアの書き方と並べ方に、7か所のバグがあります（足りないものも1つ含みます）。</p>
+<div class="tbl"><table><tr><th>仕様</th><th></th></tr><tr><td>エラー</td><td>すべて JSON。どのルートにもないパスも 404 の JSON</td></tr><tr><td><code>POST /api/tasks</code>、<code>DELETE /api/tasks/:id</code>、<code>/admin</code> の下すべて</td><td><code>Authorization: Bearer dev-only-token</code> が無ければ 401。401 のときは、何も変えない</td></tr><tr><td>CORS</td><td><code>http://localhost:5173</code> からだけ、Cookie つきで呼べる。それ以外のオリジンには <code>Access-Control-Allow-Origin</code> を付けない</td></tr><tr><td>アクセスログ</td><td><code>LOG_FILE</code> のファイルに <code>メソッド URL ステータス</code> を1行ずつ。ステータスは実際に返したもの</td></tr></table></div>
+<pre class="code sh">$ bash check-api.sh</pre>
+<p>確認7・8を特によく見てください。「401 を返したのに、タスクが消えている」とは、どういうことでしょう。客には 401 が見えているので、ブラウザや curl で試すだけでは気づけません。</p>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<p><a href="#f-solutions-api-mjs">api.mjs</a> を見てください。直したところには <code>// 修正:</code>・<code>// 追加:</code> を付けました。</p>
+<div class="tbl"><table><tr><th>バグ</th><th>起きていたこと</th><th>通る確認</th></tr><tr><td><code>logger</code> がリクエストの時点でステータスを書いていた</td><td>いつも 200 と書かれる</td><td>16</td></tr><tr><td><code>requireAuth</code> の 401 の後に <code>return</code> が無い</td><td>401 を返した後も <code>next()</code> でハンドラが動き、<strong>タスクが消えていた</strong>。その後 <code>ERR_HTTP_HEADERS_SENT</code></td><td>8, 9</td></tr><tr><td><code>admin</code> の Router で、<code>/stats</code> が <code>requireAuth</code> より前</td><td>Router の中も登録した順。<code>/stats</code> は守られていなかった</td><td>11</td></tr><tr><td><code>cors({ origin: &#x27;*&#x27;, credentials: true })</code></td><td><code>Access-Control-Allow-Origin: *</code> になる。ブラウザは <code>*</code> と Cookie を一緒に使うことを断るので、5173 からも呼べない。しかも、どのオリジンにも同じヘッダを返す</td><td>13, 15</td></tr><tr><td>エラーハンドラがルートより前</td><td>ルートで起きたエラーが届かず、Express の既定の HTML になっていた</td><td>2, 3</td></tr><tr><td><code>express.json()</code> がルートより後</td><td>ルートが動くときには、ボディがまだ読まれていない（<code>req.body</code> は <code>undefined</code>）</td><td>5</td></tr><tr><td>404 のミドルウェアが無い</td><td>Express の既定の HTML の 404</td><td>4</td></tr></table></div>
+<ul><li>並べる順番の基本は「ログ → CORS → ボディ → ルート → 404 → エラーハンドラ」です。ログをいちばん前に置くのは、後ろで何が起きても（CORS で断っても、404 でも）記録するためです</li><li>確認8が大事です。<code>requireAuth</code> のバグでは、<strong>客には正しい 401 が見えている</strong>のに、サーバの中ではハンドラが動いて、データが変わっていました。「応答は正しいか」だけでなく「状態は変わっていないか」まで確かめるテストが必要な理由です</li><li>確認6（422）は直す前から通ります。<code>req.body</code> が <code>undefined</code> で <code>req.body?.title</code> も <code>undefined</code> になり、たまたま 422 になっていたからです。確認5（正しいボディで 201）があって、初めてバグが分かります</li></ul>
+<div class="ans-file" id="f-solutions-api-mjs"><pre class="code js" data-cap="solutions/api.mjs">// 練習問題9の模範解答: ミドルウェアの並べ方と書き方を直したもの
+//   $ bash ../exercises/check-api.sh ../solutions/api.mjs
+import fs from &#x27;node:fs&#x27;;
+import cors from &#x27;cors&#x27;;
+import express from &#x27;express&#x27;;
+
+const TOKEN = process.env.API_TOKEN ?? &#x27;dev-only-token&#x27;; // 練習用の決まった値。本物の認証は第10部
+const logFile = process.env.LOG_FILE;
+const writeLog = (line) =&gt; (logFile ? fs.appendFileSync(logFile, `${line}\n`) : console.log(line));
+
+class ApiError extends Error {
+  constructor(status, error, message) {
+    super(message);
+    this.status = status;
+    this.error = error;
+  }
+}
+
+const tasks = new Map([
+  [1, { id: 1, title: &#x27;牛乳を買う&#x27; }],
+  [2, { id: 2, title: &#x27;第24章を読む&#x27; }],
+]);
+let nextId = 3;
+
+// ---- ミドルウェア ----
+function logger(req, res, next) {
+  // 修正: ステータスは、ハンドラが決めた後でないと分からない。応答が終わってから書く
+  res.once(&#x27;close&#x27;, () =&gt; {
+    writeLog(`${req.method} ${req.originalUrl} ${res.writableFinished ? res.statusCode : &#x27;aborted&#x27;}`);
+  });
+  next();
+}
+
+function requireAuth(req, res, next) {
+  if (req.get(&#x27;authorization&#x27;) !== `Bearer ${TOKEN}`) {
+    // 修正: 401 を返したら、そこで終わる。return が無いと next() まで進み、
+    //       ハンドラ（削除）が動いてから ERR_HTTP_HEADERS_SENT になっていた
+    return res.status(401).json({ error: &#x27;unauthorized&#x27;, message: &#x27;トークンが必要です&#x27; });
+  }
+  next();
+}
+
+// eslint-disable-next-line no-unused-vars
+function errorHandler(err, req, res, next) {
+  if (err instanceof ApiError) return res.status(err.status).json({ error: err.error, message: err.message });
+  const status = err.status ?? err.statusCode;
+  if (status &gt;= 400 &amp;&amp; status &lt; 500) return res.status(status).json({ error: &#x27;bad_request&#x27;, message: &#x27;リクエストが正しくありません&#x27; }); // 追加: 壊れた JSON など
+  console.error(err);
+  res.status(500).json({ error: &#x27;internal&#x27; });
+}
+
+// ---- API ----
+const api = express.Router();
+api.get(&#x27;/tasks&#x27;, (req, res) =&gt; {
+  const limit = req.query.limit === undefined ? 10 : Number(req.query.limit);
+  if (!Number.isInteger(limit) || limit &lt; 1 || limit &gt; 100) throw new ApiError(400, &#x27;bad_request&#x27;, &#x27;limit は 1〜100&#x27;);
+  res.json([...tasks.values()].slice(0, limit));
+});
+api.get(&#x27;/tasks/:id&#x27;, (req, res) =&gt; {
+  const task = tasks.get(Number(req.params.id));
+  if (!task) throw new ApiError(404, &#x27;not_found&#x27;, &#x27;ありません&#x27;);
+  res.json(task);
+});
+api.post(&#x27;/tasks&#x27;, requireAuth, (req, res) =&gt; {
+  const title = req.body?.title;
+  if (typeof title !== &#x27;string&#x27; || title.trim() === &#x27;&#x27;) throw new ApiError(422, &#x27;validation&#x27;, &#x27;title が必要です&#x27;);
+  const task = { id: nextId++, title: title.trim() };
+  tasks.set(task.id, task);
+  res.status(201).json(task);
+});
+api.delete(&#x27;/tasks/:id&#x27;, requireAuth, (req, res) =&gt; {
+  if (!tasks.delete(Number(req.params.id))) throw new ApiError(404, &#x27;not_found&#x27;, &#x27;ありません&#x27;);
+  res.sendStatus(204);
+});
+
+// ---- 管理用 ----
+const admin = express.Router();
+// 修正: Router の中も、登録した順に動く。requireAuth を、守りたいルートより先に置く
+admin.use(requireAuth);
+admin.get(&#x27;/stats&#x27;, (req, res) =&gt; res.json({ tasks: tasks.size }));
+admin.post(&#x27;/reset&#x27;, (req, res) =&gt; {
+  tasks.clear();
+  res.sendStatus(204);
+});
+
+// ---- 組み立て ----
+// 並べる順番: ログ → CORS → ボディ → ルート → 404 → エラーハンドラ
+const app = express();
+app.disable(&#x27;x-powered-by&#x27;);
+app.use(logger);
+// 修正: origin: &#x27;*&#x27; と credentials: true は一緒に使えない（ブラウザが断る。第2部 第9章 5.3節）。
+//       許すオリジンを決めて書く。cors は、合うときだけ Access-Control-Allow-Origin に、そのオリジンを返す
+app.use(cors({ origin: [&#x27;http://localhost:5173&#x27;], credentials: true }));
+// 修正: ボディを読むのは、ルートより前。後ろに置くと、ルートが動くときには、まだ読まれていない
+app.use(express.json());
+app.use(&#x27;/api&#x27;, api);
+app.use(&#x27;/admin&#x27;, admin);
+// 追加: どのルートにもあてはまらなかったとき
+app.use((req, res) =&gt; res.status(404).json({ error: &#x27;not_found&#x27;, message: `${req.method} ${req.path} はありません` }));
+// 修正: エラーハンドラは最後。前に置くと、その後ろで起きたエラーは届かない（Express の既定の HTML になる）
+app.use(errorHandler);
+
+const port = Number(process.env.PORT ?? 9319);
+app.listen(port, &#x27;127.0.0.1&#x27;, () =&gt; {
+  console.log(`http://127.0.0.1:${port}/ で待っています`);
+});</pre></div>
+</div></details>
+</div>
+<div class="pager"><a href="#text">← 本文に戻る</a><a href="../../ch25-rest-api-design/html/index.html">次: 第25章 REST API の設計 →</a></div>
+</article>
+</section>
+<section class="view" id="view-samples" data-view="samples" hidden>
+<article>
+<h2 id="samples-top" data-toc="サンプルの一覧">第24章 サンプル</h2>
+<div class="tbl"><table><tr><th>ファイル</th><th>内容</th><th>本文の節</th><th>ポート</th></tr><tr><td><a href="#f-samples-order-mjs">order.mjs</a></td><td>「手を動かす」の完成形。ミドルウェアとハンドラが動く順番を記録する</td><td>2</td><td>9317</td></tr><tr><td><a href="#f-samples-timing-mjs">timing.mjs</a></td><td>「手を動かす」の完成形。<code>res.once(&#x27;close&#x27;)</code> で、応答の後にステータスと時間を書く</td><td>4</td><td>9317</td></tr><tr><td><a href="#f-samples-require-key-mjs">require-key.mjs</a></td><td>「手を動かす」の完成形。鍵を受け取ってミドルウェアを返す <code>requireKey</code>。401 で <code>return</code></td><td>5</td><td>9317</td></tr><tr><td><a href="#f-samples-routers-mjs">routers.mjs</a></td><td>「手を動かす」の完成形。<code>express.Router</code> でタスクと管理用のルートを分ける</td><td>7</td><td>9317</td></tr><tr><td><a href="#f-samples-order-demo-mjs">order-demo.mjs</a></td><td>ミドルウェアが動く順番、<code>app.use(パス)</code> の中の <code>req.url</code>・<code>req.baseUrl</code>、<code>next(&#x27;route&#x27;)</code></td><td>2</td><td>9310</td></tr><tr><td><a href="#f-samples-error-flow-demo-mjs">error-flow-demo.mjs</a></td><td><code>next(err)</code> で飛ばされるもの、エラーハンドラのつなぎ方と回復、404 との違い</td><td>3</td><td>9311</td></tr><tr><td><a href="#f-samples-my-middleware-mjs">my-middleware.mjs</a></td><td>自分で書くミドルウェア: <code>requestId</code>・<code>accessLog</code>・<code>serverTiming</code>（ほかのサンプルが使う）</td><td>4, 5</td><td>—</td></tr><tr><td><a href="#f-samples-finish-demo-mjs">finish-demo.mjs</a></td><td>応答の後に動かす処理（<code>close</code> のイベント）、客が先に切ったとき</td><td>4</td><td>9312</td></tr><tr><td><a href="#f-samples-builtin-demo-mjs">builtin-demo.mjs</a></td><td><code>cors</code>（許すオリジンを決める、プリフライト）と <code>morgan</code>（アクセスログ）</td><td>6.1, 6.2</td><td>9313</td></tr><tr><td><a href="#f-samples-session-demo-mjs">session-demo.mjs</a></td><td><code>express-session</code>（<code>saveUninitialized: false</code>、ログインで <code>regenerate</code>、ログアウトで <code>destroy</code>）</td><td>6.3</td><td>9314</td></tr><tr><td><a href="#f-samples-router-demo-mjs">router-demo.mjs</a></td><td><code>express.Router</code> でルートを分ける、<code>mergeParams</code>、Router ごとのミドルウェア</td><td>7</td><td>9315</td></tr></table></div>
+<h3>動かし方</h3>
+<p><code>~/dev/part05</code>（第23章で <code>setup-part05.sh</code> を動かして作ったもの）の章のフォルダから動かします。</p>
+<pre class="code sh">$ cd ~/dev/part05/ch24-middleware
+$ node samples/order-demo.mjs             # 別のターミナルで curl -s http://127.0.0.1:9310/admin/users/7
+$ SESSION_SECRET=$(node -e &quot;console.log(require(&#x27;node:crypto&#x27;).randomBytes(32).toString(&#x27;base64url&#x27;))&quot;) node samples/session-demo.mjs</pre>
+<ul><li>各ファイルの先頭のコメントに、試す <code>curl</code> を書いてあります。どのミドルウェアが動いたかは、サーバのターミナルに出ます</li><li><code>session-demo.mjs</code> は、<code>SESSION_SECRET</code> が無いか 32 文字より短いと起動しません。上のように、その場で作った乱数を渡してください（ファイルに書いて残さない）</li><li><code>router-demo.mjs</code> の <code>X-Demo-User: alice</code> は、Router ごとのミドルウェアを見せるための仮の確認です。本物の認証は第10部で扱います</li></ul>
+<h3 id="grp-samples" data-toc="samples/ のファイル">samples/ のファイル</h3>
+<div class="sample" id="f-samples-builtin-demo-mjs"><h4>samples/builtin-demo.mjs</h4><pre class="code js" data-cap="samples/builtin-demo.mjs">// よく使われるミドルウェア: cors と morgan（第24章 6節）
+//   $ node builtin-demo.mjs
+//   別のターミナルで:
+//     curl -si -H &#x27;Origin: http://localhost:5173&#x27; http://127.0.0.1:9313/api/tasks | grep -i &#x27;^access-control&#x27;
+//     curl -si -X OPTIONS -H &#x27;Origin: http://localhost:5173&#x27; -H &#x27;Access-Control-Request-Method: PATCH&#x27; \
+//          -H &#x27;Access-Control-Request-Headers: content-type&#x27; http://127.0.0.1:9313/api/tasks/1 | grep -iE &#x27;^(HTTP|access-control|vary)&#x27;
+//     curl -si -H &#x27;Origin: https://evil.example&#x27; http://127.0.0.1:9313/api/tasks | grep -i &#x27;^access-control&#x27;   ← 何も付かない
+//   サーバのターミナルに、morgan のログが出る
+import cors from &#x27;cors&#x27;;
+import express from &#x27;express&#x27;;
+import morgan from &#x27;morgan&#x27;;
+
+const app = express();
+app.disable(&#x27;x-powered-by&#x27;);
+
+// morgan: アクセスログ。&#x27;dev&#x27; は開発用の短い形。本番では &#x27;combined&#x27;（Apache と同じ形）や、自分の形を使う
+app.use(morgan(&#x27;dev&#x27;));
+
+// cors: 第2部 第9章で手で書いた CORS のヘッダを付ける。
+// 許すオリジンは、配列で決める（&#x27;*&#x27; にしない）。Cookie を送らせるなら credentials: true
+app.use(
+  &#x27;/api&#x27;,
+  cors({
+    origin: [&#x27;http://localhost:5173&#x27;], // 第8部で使う Vite の開発サーバ
+    credentials: true,
+    methods: [&#x27;GET&#x27;, &#x27;POST&#x27;, &#x27;PATCH&#x27;, &#x27;DELETE&#x27;],
+    allowedHeaders: [&#x27;Content-Type&#x27;],
+    maxAge: 600, // プリフライトの結果を 10 分覚えてもらう
+  }),
+);
+
+app.get(&#x27;/api/tasks&#x27;, (req, res) =&gt; res.json([{ id: 1, title: &#x27;牛乳を買う&#x27; }]));
+app.patch(&#x27;/api/tasks/:id&#x27;, express.json(), (req, res) =&gt; res.json({ id: Number(req.params.id), ...req.body }));
+
+app.listen(9313, &#x27;127.0.0.1&#x27;, () =&gt; {
+  console.log(&#x27;http://127.0.0.1:9313/ で待っています（Ctrl+C で止める）&#x27;);
+});</pre></div>
+<div class="sample" id="f-samples-error-flow-demo-mjs"><h4>samples/error-flow-demo.mjs</h4><details class="code-fold"><summary>コードを見る（62 行）</summary><div class="inner"><pre class="code js" data-cap="samples/error-flow-demo.mjs">// next(err) と、エラーハンドラの流れ（第24章 3節）
+//   $ node error-flow-demo.mjs
+//   別のターミナルで:
+//     curl -s http://127.0.0.1:9311/ok          curl -s http://127.0.0.1:9311/fail
+//     curl -s http://127.0.0.1:9311/not-found   curl -s http://127.0.0.1:9311/recover
+import express from &#x27;express&#x27;;
+
+const app = express();
+const log = (...args) =&gt; console.log(&#x27;  &#x27;, ...args);
+
+app.use((req, res, next) =&gt; {
+  console.log(`--- ${req.method} ${req.originalUrl}`);
+  next();
+});
+
+app.get(&#x27;/ok&#x27;, (req, res) =&gt; res.send(&#x27;ok\n&#x27;));
+
+app.get(&#x27;/fail&#x27;, (req, res, next) =&gt; {
+  log(&#x27;ハンドラ: next(err) を呼ぶ&#x27;);
+  next(new Error(&#x27;失敗しました&#x27;));
+});
+
+// next(err) の後は、ふつうのミドルウェア（引数3つ）は飛ばされる
+app.use((req, res, next) =&gt; {
+  log(&#x27;ふつうのミドルウェア（エラーのときは呼ばれない）&#x27;);
+  next();
+});
+
+app.get(&#x27;/recover&#x27;, (req, res, next) =&gt; {
+  const err = new Error(&#x27;回復できるエラー&#x27;);
+  err.recoverable = true;
+  next(err);
+});
+
+// エラーハンドラは、いくつでもつなげられる。next(err) で次のエラーハンドラへ渡す
+app.use((err, req, res, next) =&gt; {
+  log(`エラーハンドラ1: ${err.message}（ログに書いて、次へ渡す）`);
+  next(err);
+});
+
+app.use((err, req, res, next) =&gt; {
+  if (err.recoverable) {
+    log(&#x27;エラーハンドラ2: 回復して、ふつうに返す&#x27;);
+    return res.status(200).send(&#x27;回復しました\n&#x27;);
+  }
+  next(err);
+});
+
+// 404: ここまで来たのは、どのルートも答えなかったリクエスト（エラーではない）
+app.use((req, res) =&gt; {
+  log(&#x27;404 のミドルウェア&#x27;);
+  res.status(404).send(&#x27;ありません\n&#x27;);
+});
+
+app.use((err, req, res, next) =&gt; {
+  log(`最後のエラーハンドラ: ${err.message}`);
+  res.status(500).send(&#x27;サーバのエラー\n&#x27;);
+});
+
+app.listen(9311, &#x27;127.0.0.1&#x27;, () =&gt; {
+  console.log(&#x27;http://127.0.0.1:9311/ で待っています（Ctrl+C で止める）&#x27;);
+});</pre></div></details></div>
+<div class="sample" id="f-samples-finish-demo-mjs"><h4>samples/finish-demo.mjs</h4><pre class="code js" data-cap="samples/finish-demo.mjs">// 応答が終わった後の処理: res の close と finish（第24章 4節）
+//   $ node finish-demo.mjs
+//   別のターミナルで:
+//     curl -si http://127.0.0.1:9312/fast | grep -iE &#x27;x-request-id|server-timing&#x27;
+//     curl -s http://127.0.0.1:9312/slow
+//     curl -s --max-time 0.3 http://127.0.0.1:9312/slow     ← 待たずに切る。ログは aborted
+import express from &#x27;express&#x27;;
+import { accessLog, requestId, serverTiming } from &#x27;./my-middleware.mjs&#x27;;
+
+const app = express();
+
+// まだ何も起きていない時点（前）で動き、応答が終わった時点（後）でも動かしたいものは、
+// next() の後に書くのではなく、res のイベントを使う（ハンドラは非同期で、next() はすぐ戻ってくるため）
+app.use(requestId());
+app.use(accessLog());
+app.use(serverTiming());
+
+app.get(&#x27;/fast&#x27;, (req, res) =&gt; res.send(&#x27;fast\n&#x27;));
+app.get(&#x27;/slow&#x27;, async (req, res) =&gt; {
+  await new Promise((r) =&gt; setTimeout(r, 1000));
+  if (res.destroyed) return; // 客が先に切った。もう書いても届かない
+  res.send(&#x27;slow\n&#x27;);
+});
+
+app.listen(9312, &#x27;127.0.0.1&#x27;, () =&gt; {
+  console.log(&#x27;http://127.0.0.1:9312/ で待っています（Ctrl+C で止める）&#x27;);
+});</pre></div>
+<div class="sample" id="f-samples-my-middleware-mjs"><h4>samples/my-middleware.mjs</h4><details class="code-fold"><summary>コードを見る（46 行）</summary><div class="inner"><pre class="code js" data-cap="samples/my-middleware.mjs">// 自分で書く小さなミドルウェア（第24章 4〜5節）。ほかのサンプルから import して使う
+import crypto from &#x27;node:crypto&#x27;;
+
+const ID_RE = /^[A-Za-z0-9-]{1,64}$/;
+
+/** リクエスト ID を決めて req.id と X-Request-Id に入れる（第17章の createApp と同じ考え方） */
+export function requestId() {
+  return (req, res, next) =&gt; {
+    const incoming = req.get(&#x27;x-request-id&#x27;);
+    req.id = incoming &amp;&amp; ID_RE.test(incoming) ? incoming : crypto.randomUUID();
+    res.set(&#x27;X-Request-Id&#x27;, req.id);
+    next();
+  };
+}
+
+/**
+ * 応答が終わったときに1行のログを書く。
+ * finish は「最後まで書き終えた」とき、close は「接続が閉じた」とき（客が先に切ったときも来る）。
+ * close だけを見て、writableFinished で「最後まで返せたか」を見分ける（第17章 練習問題5と同じ）
+ */
+export function accessLog({ write = (line) =&gt; console.log(line) } = {}) {
+  return (req, res, next) =&gt; {
+    const start = performance.now();
+    res.once(&#x27;close&#x27;, () =&gt; {
+      const ms = (performance.now() - start).toFixed(1);
+      const status = res.writableFinished ? res.statusCode : &#x27;aborted&#x27;;
+      write(`${req.method} ${req.originalUrl} ${status} ${ms}ms ${req.id ?? &#x27;-&#x27;}`);
+    });
+    next();
+  };
+}
+
+/** 処理にかかった時間を Server-Timing ヘッダで返す（DevTools の Network → Timing に出る） */
+export function serverTiming() {
+  return (req, res, next) =&gt; {
+    const start = performance.now();
+    // ヘッダは本文より先に送られるので、「ヘッダを書く直前」に時間を測る。
+    // res.writeHead を包むのは第22章の withSession と同じ方法
+    const writeHead = res.writeHead;
+    res.writeHead = function (...args) {
+      if (!res.headersSent) res.setHeader(&#x27;Server-Timing&#x27;, `app;dur=${(performance.now() - start).toFixed(1)}`);
+      return writeHead.apply(this, args);
+    };
+    next();
+  };
+}</pre></div></details></div>
+<div class="sample" id="f-samples-order-demo-mjs"><h4>samples/order-demo.mjs</h4><details class="code-fold"><summary>コードを見る（57 行）</summary><div class="inner"><pre class="code js" data-cap="samples/order-demo.mjs">// ミドルウェアが動く順番（第24章 2節）
+//   $ node order-demo.mjs
+//   別のターミナルで:
+//     curl -s http://127.0.0.1:9310/hello
+//     curl -s http://127.0.0.1:9310/admin/users/7
+//     curl -s http://127.0.0.1:9310/skip/1     curl -s http://127.0.0.1:9310/skip/2
+//   サーバのターミナルに、どのミドルウェアがどの順で動いたかが出る
+import express from &#x27;express&#x27;;
+
+const app = express();
+const log = (...args) =&gt; console.log(&#x27;  &#x27;, ...args);
+
+// 1. すべてのリクエストで動く（パスを書かない app.use は、/ と同じ）
+app.use((req, res, next) =&gt; {
+  console.log(`--- ${req.method} ${req.originalUrl}`);
+  log(&#x27;A: いちばん前&#x27;);
+  next(); // 次へ進む。呼ばなければ、ここで止まる（応答もしないなら、客は待たされ続ける）
+  log(&#x27;A: next() の後（後ろの処理が「同期的に」終わった後に、ここに戻る）&#x27;);
+});
+
+// 2. /admin で始まるパスだけで動く。中では req.url から /admin が取り除かれる
+app.use(&#x27;/admin&#x27;, (req, res, next) =&gt; {
+  log(`B: /admin の中 req.url=${req.url} req.baseUrl=${req.baseUrl} req.originalUrl=${req.originalUrl}`);
+  next();
+});
+
+app.get(&#x27;/hello&#x27;, (req, res) =&gt; {
+  log(&#x27;C: GET /hello のハンドラ&#x27;);
+  res.send(&#x27;hello\n&#x27;);
+});
+
+app.get(&#x27;/admin/users/:id&#x27;, (req, res) =&gt; {
+  log(`D: GET /admin/users/:id のハンドラ id=${req.params.id}`);
+  res.send(`user ${req.params.id}\n`);
+});
+
+// 3. next(&#x27;route&#x27;) は「このルートの残りのハンドラを飛ばして、次のルートへ」
+app.get(
+  &#x27;/skip/:n&#x27;,
+  (req, res, next) =&gt; {
+    log(&#x27;E1: 1つ目のハンドラ&#x27;);
+    if (req.params.n === &#x27;1&#x27;) return next(&#x27;route&#x27;);
+    next();
+  },
+  (req, res) =&gt; {
+    log(&#x27;E2: 同じルートの2つ目のハンドラ&#x27;);
+    res.send(&#x27;E2\n&#x27;);
+  },
+);
+app.get(&#x27;/skip/:n&#x27;, (req, res) =&gt; {
+  log(&#x27;F: 次のルート&#x27;);
+  res.send(&#x27;F\n&#x27;);
+});
+
+app.listen(9310, &#x27;127.0.0.1&#x27;, () =&gt; {
+  console.log(&#x27;http://127.0.0.1:9310/ で待っています（Ctrl+C で止める）&#x27;);
+});</pre></div></details></div>
+<div class="sample" id="f-samples-order-mjs"><h4>samples/order.mjs</h4><pre class="code js" data-cap="samples/order.mjs">// 第24章 2節で書く、ミドルウェアが動く順番を確かめるアプリの完成形
+// 使い方（~/dev/part05/ch24-middleware で）: node samples/order.mjs → curl -s http://127.0.0.1:9317/admin/users/7
+import express from &#x27;express&#x27;;
+
+const PORT = 9317;
+const app = express();
+app.disable(&#x27;x-powered-by&#x27;);
+
+app.use((req, res, next) =&gt; {
+  console.log(`--- ${req.method} ${req.originalUrl}`);
+  console.log(&#x27;A: いちばん前&#x27;);
+  next();
+  console.log(&#x27;A: next() の後&#x27;);
+});
+
+app.use(&#x27;/admin&#x27;, (req, res, next) =&gt; {
+  console.log(`B: /admin の中 req.url=${req.url} req.baseUrl=${req.baseUrl}`);
+  next();
+});
+
+app.get(&#x27;/admin/users/:id&#x27;, (req, res) =&gt; {
+  console.log(&#x27;C: ハンドラ&#x27;);
+  res.send(`user ${req.params.id}\n`);
+});
+
+app.get(&#x27;/hello&#x27;, (req, res) =&gt; {
+  console.log(&#x27;C: ハンドラ&#x27;);
+  res.send(&#x27;hello\n&#x27;);
+});
+
+app.listen(PORT, &#x27;127.0.0.1&#x27;, () =&gt; console.log(`http://127.0.0.1:${PORT}/ で待っています（Ctrl+C で止める）`));</pre></div>
+<div class="sample" id="f-samples-require-key-mjs"><h4>samples/require-key.mjs</h4><pre class="code js" data-cap="samples/require-key.mjs">// 第24章 5節で書く、設定を受け取ってミドルウェアを返す関数の完成形
+// 使い方（~/dev/part05/ch24-middleware で）: node samples/require-key.mjs
+//   curl で: curl -i http://127.0.0.1:9317/api/secret   curl -i -H &#x27;X-Api-Key: dev-only-key&#x27; http://127.0.0.1:9317/api/secret
+import express from &#x27;express&#x27;;
+
+const PORT = 9317;
+const app = express();
+app.disable(&#x27;x-powered-by&#x27;);
+
+function requireKey(expected) {
+  if (typeof expected !== &#x27;string&#x27; || expected === &#x27;&#x27;) {
+    throw new TypeError(&#x27;requireKey: 鍵を文字列で渡してください&#x27;); // 作る時点で確かめる
+  }
+  return (req, res, next) =&gt; {
+    if (req.get(&#x27;x-api-key&#x27;) !== expected) {
+      return res.status(401).json({ error: &#x27;unauthorized&#x27; }); // 応答したら return
+    }
+    next();
+  };
+}
+
+app.get(&#x27;/api/public&#x27;, (req, res) =&gt; res.json({ message: &#x27;だれでも見られます&#x27; }));
+app.get(&#x27;/api/secret&#x27;, requireKey(&#x27;dev-only-key&#x27;), (req, res) =&gt; res.json({ message: &#x27;鍵を知っている人だけ&#x27; }));
+
+app.listen(PORT, &#x27;127.0.0.1&#x27;, () =&gt; console.log(`http://127.0.0.1:${PORT}/ で待っています（Ctrl+C で止める）`));</pre></div>
+<div class="sample" id="f-samples-router-demo-mjs"><h4>samples/router-demo.mjs</h4><pre class="code js" data-cap="samples/router-demo.mjs">// express.Router でルートを分ける（第24章 7節）
+//   $ node router-demo.mjs
+//   別のターミナルで:
+//     curl -s http://127.0.0.1:9315/api/projects/3/tasks
+//     curl -s http://127.0.0.1:9315/api/projects/3/tasks/9
+//     curl -s -H &#x27;X-Demo-User: alice&#x27; http://127.0.0.1:9315/admin/stats
+//     curl -si http://127.0.0.1:9315/admin/stats | head -1        ← 401
+import express from &#x27;express&#x27;;
+
+// ---- タスクのルート（ファイルを分けるなら tasks-routes.mjs） ----
+// mergeParams: true で、親の Router の :projectId を req.params で読めるようにする
+const tasks = express.Router({ mergeParams: true });
+tasks.get(&#x27;/&#x27;, (req, res) =&gt; res.json({ projectId: req.params.projectId, tasks: [] }));
+tasks.get(&#x27;/:taskId&#x27;, (req, res) =&gt; res.json({ projectId: req.params.projectId, taskId: req.params.taskId }));
+
+// ---- 管理用のルート。Router ごとにミドルウェアを付けられる ----
+const admin = express.Router();
+admin.use((req, res, next) =&gt; {
+  // 説明のための簡単な確認。本物の認証は第10部で扱う
+  if (req.get(&#x27;x-demo-user&#x27;) !== &#x27;alice&#x27;) return res.status(401).json({ error: &#x27;ログインしてください&#x27; });
+  next();
+});
+admin.get(&#x27;/stats&#x27;, (req, res) =&gt; res.json({ users: 1, tasks: 0 }));
+
+// ---- 組み立て ----
+const app = express();
+app.use(&#x27;/api/projects/:projectId/tasks&#x27;, tasks);
+app.use(&#x27;/admin&#x27;, admin);
+app.use((req, res) =&gt; res.status(404).json({ error: &#x27;not_found&#x27; }));
+
+app.listen(9315, &#x27;127.0.0.1&#x27;, () =&gt; {
+  console.log(&#x27;http://127.0.0.1:9315/ で待っています（Ctrl+C で止める）&#x27;);
+});</pre></div>
+<div class="sample" id="f-samples-routers-mjs"><h4>samples/routers.mjs</h4><pre class="code js" data-cap="samples/routers.mjs">// 第24章 7節で書く、express.Router でルートを分けるアプリの完成形
+// 使い方（~/dev/part05/ch24-middleware で）: node samples/routers.mjs
+//   curl で: curl -s http://127.0.0.1:9317/api/tasks/2   curl -i http://127.0.0.1:9317/admin/stats
+import express from &#x27;express&#x27;;
+
+const PORT = 9317;
+const app = express();
+app.disable(&#x27;x-powered-by&#x27;);
+
+// タスクの Router（/api/tasks の下に付ける）
+const tasks = express.Router();
+const list = [{ id: 1, title: &#x27;牛乳を買う&#x27; }, { id: 2, title: &#x27;第24章を読む&#x27; }];
+tasks.get(&#x27;/&#x27;, (req, res) =&gt; res.json(list));
+tasks.get(&#x27;/:id&#x27;, (req, res) =&gt; {
+  const task = list.find((t) =&gt; t.id === Number(req.params.id));
+  if (!task) return res.status(404).json({ error: &#x27;not_found&#x27; });
+  res.json(task);
+});
+
+// 管理用の Router（/admin の下に付ける）。最初に守りのミドルウェアを入れる
+const admin = express.Router();
+admin.use((req, res, next) =&gt; {
+  if (req.get(&#x27;x-role&#x27;) !== &#x27;admin&#x27;) return res.status(401).json({ error: &#x27;unauthorized&#x27; });
+  next();
+});
+admin.get(&#x27;/stats&#x27;, (req, res) =&gt; res.json({ tasks: list.length }));
+
+app.use(&#x27;/api/tasks&#x27;, tasks);
+app.use(&#x27;/admin&#x27;, admin);
+
+app.listen(PORT, &#x27;127.0.0.1&#x27;, () =&gt; console.log(`http://127.0.0.1:${PORT}/ で待っています（Ctrl+C で止める）`));</pre></div>
+<div class="sample" id="f-samples-session-demo-mjs"><h4>samples/session-demo.mjs</h4><details class="code-fold"><summary>コードを見る（62 行）</summary><div class="inner"><pre class="code js" data-cap="samples/session-demo.mjs">// express-session と、第22章の withSession（第24章 6.3節）
+//   $ SESSION_SECRET=$(node -e &quot;console.log(require(&#x27;node:crypto&#x27;).randomBytes(32).toString(&#x27;base64url&#x27;))&quot;) node session-demo.mjs
+//   別のターミナルで（-c と -b で Cookie を保存して送り返す）:
+//     curl -si -c /tmp/ch24.jar http://127.0.0.1:9314/me                   ← Set-Cookie は付かない（空のセッションは作らない）
+//     curl -si -c /tmp/ch24.jar -b /tmp/ch24.jar -d &#x27;name=alice&#x27; http://127.0.0.1:9314/login | grep -i set-cookie
+//     curl -s  -b /tmp/ch24.jar http://127.0.0.1:9314/me
+//     curl -si -c /tmp/ch24.jar -b /tmp/ch24.jar -X POST http://127.0.0.1:9314/logout | grep -i set-cookie
+//   （パスワードの確かめは省いた。本物のログインは第22章と第10部）
+import express from &#x27;express&#x27;;
+import session from &#x27;express-session&#x27;;
+
+const secret = process.env.SESSION_SECRET;
+if (!secret || secret.length &lt; 32) {
+  console.error(&#x27;SESSION_SECRET を 32 文字以上で指定してください（先頭のコメントの例を参照）&#x27;);
+  process.exit(1);
+}
+
+const app = express();
+app.disable(&#x27;x-powered-by&#x27;);
+app.use(
+  session({
+    name: &#x27;sid&#x27;, // 既定の connect.sid は「Express だ」と知らせるだけなので変える
+    secret, // Cookie の ID に付ける署名の鍵（第22章 5節の sign と同じ考え方）。配列にすると鍵を取り替えられる
+    resave: false, // 変わっていないセッションを、リクエストのたびに保存し直さない
+    saveUninitialized: false, // 何も入れていないセッションは保存せず、Cookie も送らない（第22章の withSession と同じ）
+    cookie: {
+      httpOnly: true,
+      sameSite: &#x27;lax&#x27;,
+      secure: false, // HTTPS で公開するときは true（第12部）。ここは http://127.0.0.1 なので false
+      maxAge: 30 * 60 * 1000,
+    },
+    // store を書かないと、メモリに保存する MemoryStore になる。プロセスを止めると消え、
+    // サーバが複数台だと共有できない。本番では Redis などに置く（第6部 第34章）
+  }),
+);
+
+app.get(&#x27;/me&#x27;, (req, res) =&gt; {
+  res.json({ user: req.session.user ?? null });
+});
+
+app.post(&#x27;/login&#x27;, express.urlencoded({ extended: false }), (req, res, next) =&gt; {
+  const name = String(req.body?.name ?? &#x27;&#x27;).trim();
+  if (!name) return res.status(422).json({ error: &#x27;name を入れてください&#x27; });
+  // ログインしたら ID を作り直す（セッション固定化の対策。第22章 7節の regenerate と同じ）
+  req.session.regenerate((err) =&gt; {
+    if (err) return next(err);
+    req.session.user = { name };
+    res.json({ ok: true });
+  });
+});
+
+app.post(&#x27;/logout&#x27;, (req, res, next) =&gt; {
+  req.session.destroy((err) =&gt; {
+    if (err) return next(err);
+    res.clearCookie(&#x27;sid&#x27;, { httpOnly: true, sameSite: &#x27;lax&#x27; });
+    res.json({ ok: true });
+  });
+});
+
+app.listen(9314, &#x27;127.0.0.1&#x27;, () =&gt; {
+  console.log(&#x27;http://127.0.0.1:9314/ で待っています（Ctrl+C で止める）&#x27;);
+});</pre></div></details></div>
+<div class="sample" id="f-samples-timing-mjs"><h4>samples/timing.mjs</h4><pre class="code js" data-cap="samples/timing.mjs">// 第24章 4節で書く、応答の後にアクセスログを書くミドルウェアの完成形
+// 使い方（~/dev/part05/ch24-middleware で）: node samples/timing.mjs
+//   curl で: curl -s http://127.0.0.1:9317/fast   curl -s --max-time 0.3 http://127.0.0.1:9317/slow
+import express from &#x27;express&#x27;;
+
+const PORT = 9317;
+const app = express();
+app.disable(&#x27;x-powered-by&#x27;);
+
+function timing(req, res, next) {
+  const start = performance.now();
+  res.once(&#x27;close&#x27;, () =&gt; {
+    const ms = (performance.now() - start).toFixed(1);
+    const status = res.writableFinished ? res.statusCode : &#x27;aborted&#x27;;
+    console.log(`${req.method} ${req.originalUrl} ${status} ${ms}ms`);
+  });
+  next();
+}
+
+app.use(timing);
+
+app.get(&#x27;/fast&#x27;, (req, res) =&gt; res.send(&#x27;fast\n&#x27;));
+app.get(&#x27;/slow&#x27;, async (req, res) =&gt; {
+  await new Promise((resolve) =&gt; setTimeout(resolve, 1000));
+  res.send(&#x27;slow\n&#x27;);
+});
+
+app.listen(PORT, &#x27;127.0.0.1&#x27;, () =&gt; console.log(`http://127.0.0.1:${PORT}/ で待っています（Ctrl+C で止める）`));</pre></div>
+<h3 id="grp-exercises" data-toc="exercises/ のファイル（練習問題で使う）">exercises/ のファイル（練習問題で使う）</h3>
+<div class="sample" id="f-exercises-access-log-mjs"><h4>exercises/access-log.mjs</h4><pre class="code js" data-cap="exercises/access-log.mjs">// 練習問題6: アクセスログのミドルウェア
+// 応答が終わったら、1回だけ write({ … }) を呼ぶ。要件は exercises/README.md の問題6です。確かめ方:
+//   $ node --test access-log.test.mjs
+
+/**
+ * @param {{ write: (entry: object) =&gt; void, now?: () =&gt; number }} options
+ * @returns {import(&#x27;express&#x27;).RequestHandler}
+ */
+export function accessLog({ write, now = () =&gt; performance.now() }) {
+  return (req, res, next) =&gt; {
+    // ここを書く
+    // よくある間違い: ここで write すると、まだ応答していないので status はいつも 200
+    write({ method: req.method, path: req.originalUrl, status: res.statusCode, ms: 0, bytes: 0 });
+    next();
+  };
+}</pre></div>
+<div class="sample" id="f-exercises-access-log-test-mjs"><h4>exercises/access-log.test.mjs</h4><details class="code-fold"><summary>コードを見る（120 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/access-log.test.mjs">// 練習問題6のテスト
+// 使い方: node --test access-log.test.mjs
+//         MODULE=../solutions/access-log.mjs node --test access-log.test.mjs   （解答例で確かめる）
+import { test, before, after, beforeEach } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import net from &#x27;node:net&#x27;;
+import path from &#x27;node:path&#x27;;
+import { setTimeout as sleep } from &#x27;node:timers/promises&#x27;;
+import { pathToFileURL } from &#x27;node:url&#x27;;
+import express from &#x27;express&#x27;;
+
+const { accessLog } = await import(pathToFileURL(path.resolve(import.meta.dirname, process.env.MODULE ?? &#x27;./access-log.mjs&#x27;)).href);
+
+const entries = [];
+const clock = { t: 0 };
+const app = express();
+app.set(&#x27;env&#x27;, &#x27;test&#x27;);
+app.use((req, res, next) =&gt; {
+  req.id = &#x27;req-1&#x27;;
+  next();
+});
+app.use(accessLog({ write: (e) =&gt; entries.push(e), now: () =&gt; clock.t }));
+app.get(&#x27;/ok&#x27;, (req, res) =&gt; {
+  clock.t += 12.4;
+  res.send(&#x27;こんにちは&#x27;); // 15 バイト
+});
+app.get(&#x27;/missing&#x27;, (req, res) =&gt; res.status(404).json({ error: &#x27;not_found&#x27; }));
+app.get(&#x27;/stream&#x27;, (req, res) =&gt; {
+  res.write(&#x27;abc&#x27;);
+  res.write(Buffer.from(&#x27;de&#x27;));
+  res.end(&#x27;f&#x27;);
+});
+app.get(&#x27;/slow&#x27;, async (req, res) =&gt; {
+  await sleep(300);
+  if (!res.destroyed) res.send(&#x27;slow&#x27;);
+});
+app.get(&#x27;/fail&#x27;, () =&gt; {
+  throw new Error(&#x27;x&#x27;);
+});
+app.use((err, req, res, next) =&gt; res.status(500).send(&#x27;error&#x27;));
+
+let server;
+let base;
+before(async () =&gt; {
+  await new Promise((resolve) =&gt; {
+    server = app.listen(0, &#x27;127.0.0.1&#x27;, resolve);
+  });
+  base = `http://127.0.0.1:${server.address().port}`;
+});
+after(() =&gt; {
+  server.closeAllConnections();
+  server.close();
+});
+beforeEach(() =&gt; {
+  entries.length = 0;
+  clock.t = 0;
+});
+
+const get = async (p, method = &#x27;GET&#x27;) =&gt; {
+  const res = await fetch(base + p, { method, signal: AbortSignal.timeout(2000) });
+  await res.arrayBuffer();
+  await sleep(30); // close のイベントを待つ
+  return res;
+};
+
+test(&#x27;1. 応答が終わった後に1回だけ書く。method・path・status・ms・bytes・id&#x27;, async () =&gt; {
+  await get(&#x27;/ok&#x27;);
+  assert.equal(entries.length, 1);
+  assert.deepEqual(entries[0], { method: &#x27;GET&#x27;, path: &#x27;/ok&#x27;, status: 200, ms: 12, bytes: 15, id: &#x27;req-1&#x27; });
+});
+
+test(&#x27;2. status は、ハンドラが決めた後の値（404・500）&#x27;, async () =&gt; {
+  await get(&#x27;/missing&#x27;);
+  await get(&#x27;/fail&#x27;);
+  assert.deepEqual(entries.map((e) =&gt; e.status), [404, 500]);
+});
+
+test(&#x27;3. bytes は、実際に送った本文のバイト数（write を何回かに分けても、Buffer でも）&#x27;, async () =&gt; {
+  await get(&#x27;/stream&#x27;);
+  assert.equal(entries[0].bytes, 6);
+});
+
+test(&#x27;4. HEAD は本文を送らないので bytes は 0&#x27;, async () =&gt; {
+  await get(&#x27;/ok&#x27;, &#x27;HEAD&#x27;);
+  assert.equal(entries[0].bytes, 0);
+});
+
+test(&#x27;5. 客が先に切ったら status は &quot;aborted&quot;&#x27;, async () =&gt; {
+  await new Promise((resolve) =&gt; {
+    const socket = net.connect(server.address().port, &#x27;127.0.0.1&#x27;, () =&gt; {
+      socket.write(&#x27;GET /slow HTTP/1.1\r\nHost: localhost\r\n\r\n&#x27;);
+      setTimeout(() =&gt; socket.destroy(), 50);
+      setTimeout(resolve, 150);
+    });
+  });
+  assert.equal(entries.length, 1);
+  assert.equal(entries[0].status, &#x27;aborted&#x27;);
+  assert.equal(entries[0].path, &#x27;/slow&#x27;);
+});
+
+test(&#x27;6. クエリの token・password・secret・code・key の値は [redacted] にする（ほかは残す）&#x27;, async () =&gt; {
+  await get(&#x27;/ok?q=牛乳&amp;token=abc123&amp;Password=p&amp;code=9&amp;page=2&amp;apikey=k&#x27;);
+  const p = entries[0].path;
+  assert.ok(!p.includes(&#x27;abc123&#x27;), p);
+  assert.ok(!p.includes(&#x27;Password=p&#x27;), p);
+  assert.ok(p.startsWith(&#x27;/ok?&#x27;), p);
+  const q = new URLSearchParams(p.slice(4));
+  assert.equal(q.get(&#x27;q&#x27;), &#x27;牛乳&#x27;);
+  assert.equal(q.get(&#x27;token&#x27;), &#x27;[redacted]&#x27;);
+  assert.equal(q.get(&#x27;Password&#x27;), &#x27;[redacted]&#x27;);
+  assert.equal(q.get(&#x27;code&#x27;), &#x27;[redacted]&#x27;);
+  assert.equal(q.get(&#x27;page&#x27;), &#x27;2&#x27;);
+  assert.equal(q.get(&#x27;apikey&#x27;), &#x27;k&#x27;, &#x27;名前が完全に同じものだけ（大文字・小文字は区別しない）&#x27;);
+});
+
+test(&#x27;7. とても長い path は 200 文字で切り、最後に … を付ける&#x27;, async () =&gt; {
+  await get(`/ok?q=${&#x27;a&#x27;.repeat(500)}`);
+  assert.equal(entries[0].path.length, 201);
+  assert.ok(entries[0].path.endsWith(&#x27;…&#x27;));
+});</pre></div></details></div>
+<div class="sample" id="f-exercises-buggy-api-mjs"><h4>exercises/buggy-api.mjs</h4><details class="code-fold"><summary>コードを見る（93 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/buggy-api.mjs">// 練習問題9: ミドルウェアの並べ方と書き方のバグを直す
+// タスクの API と管理用のページです。確認スクリプトでいくつも失敗します。
+//   $ bash check-api.sh                       （このファイルを 127.0.0.1:9319 で起動して確かめる）
+//   $ API_TOKEN=dev-only-token LOG_FILE=/tmp/ch24-access.log PORT=9319 node buggy-api.mjs
+// 仕様は exercises/README.md の問題9です。
+import fs from &#x27;node:fs&#x27;;
+import cors from &#x27;cors&#x27;;
+import express from &#x27;express&#x27;;
+
+const TOKEN = process.env.API_TOKEN ?? &#x27;dev-only-token&#x27;; // 練習用の決まった値。本物の認証は第10部
+const logFile = process.env.LOG_FILE;
+const writeLog = (line) =&gt; (logFile ? fs.appendFileSync(logFile, `${line}\n`) : console.log(line));
+
+class ApiError extends Error {
+  constructor(status, error, message) {
+    super(message);
+    this.status = status;
+    this.error = error;
+  }
+}
+
+const tasks = new Map([
+  [1, { id: 1, title: &#x27;牛乳を買う&#x27; }],
+  [2, { id: 2, title: &#x27;第24章を読む&#x27; }],
+]);
+let nextId = 3;
+
+// ---- ミドルウェア ----
+function logger(req, res, next) {
+  writeLog(`${req.method} ${req.originalUrl} ${res.statusCode}`);
+  next();
+}
+
+function requireAuth(req, res, next) {
+  if (req.get(&#x27;authorization&#x27;) !== `Bearer ${TOKEN}`) {
+    res.status(401).json({ error: &#x27;unauthorized&#x27;, message: &#x27;トークンが必要です&#x27; });
+  }
+  next();
+}
+
+function errorHandler(err, req, res, next) {
+  if (err instanceof ApiError) return res.status(err.status).json({ error: err.error, message: err.message });
+  console.error(err);
+  res.status(500).json({ error: &#x27;internal&#x27; });
+}
+
+// ---- API ----
+const api = express.Router();
+api.get(&#x27;/tasks&#x27;, (req, res) =&gt; {
+  const limit = req.query.limit === undefined ? 10 : Number(req.query.limit);
+  if (!Number.isInteger(limit) || limit &lt; 1 || limit &gt; 100) throw new ApiError(400, &#x27;bad_request&#x27;, &#x27;limit は 1〜100&#x27;);
+  res.json([...tasks.values()].slice(0, limit));
+});
+api.get(&#x27;/tasks/:id&#x27;, (req, res) =&gt; {
+  const task = tasks.get(Number(req.params.id));
+  if (!task) throw new ApiError(404, &#x27;not_found&#x27;, &#x27;ありません&#x27;);
+  res.json(task);
+});
+api.post(&#x27;/tasks&#x27;, requireAuth, (req, res) =&gt; {
+  const title = req.body?.title;
+  if (typeof title !== &#x27;string&#x27; || title.trim() === &#x27;&#x27;) throw new ApiError(422, &#x27;validation&#x27;, &#x27;title が必要です&#x27;);
+  const task = { id: nextId++, title: title.trim() };
+  tasks.set(task.id, task);
+  res.status(201).json(task);
+});
+api.delete(&#x27;/tasks/:id&#x27;, requireAuth, (req, res) =&gt; {
+  if (!tasks.delete(Number(req.params.id))) throw new ApiError(404, &#x27;not_found&#x27;, &#x27;ありません&#x27;);
+  res.sendStatus(204);
+});
+
+// ---- 管理用 ----
+const admin = express.Router();
+admin.get(&#x27;/stats&#x27;, (req, res) =&gt; res.json({ tasks: tasks.size }));
+admin.use(requireAuth);
+admin.post(&#x27;/reset&#x27;, (req, res) =&gt; {
+  tasks.clear();
+  res.sendStatus(204);
+});
+
+// ---- 組み立て ----
+const app = express();
+app.disable(&#x27;x-powered-by&#x27;);
+app.use(logger);
+app.use(cors({ origin: &#x27;*&#x27;, credentials: true }));
+app.use(errorHandler);
+app.use(&#x27;/api&#x27;, api);
+app.use(&#x27;/admin&#x27;, admin);
+app.use(express.json());
+
+const port = Number(process.env.PORT ?? 9319);
+app.listen(port, &#x27;127.0.0.1&#x27;, () =&gt; {
+  console.log(`http://127.0.0.1:${port}/ で待っています`);
+});</pre></div></details></div>
+<div class="sample" id="f-exercises-check-api-sh"><h4>exercises/check-api.sh</h4><details class="code-fold"><summary>コードを見る（87 行）</summary><div class="inner"><pre class="code sh-file" data-cap="exercises/check-api.sh">#!/usr/bin/env bash
+# 練習問題9の確認スクリプト。サーバを 127.0.0.1:9319 で起動して確かめ、最後に止める
+# 使い方: bash check-api.sh [確かめるファイル]   （既定は buggy-api.mjs）
+#         bash check-api.sh ../solutions/api.mjs
+set -uo pipefail
+
+if [ -n &quot;${1:-}&quot; ]; then
+  SERVER=&quot;$(cd &quot;$(dirname &quot;$1&quot;)&quot; &amp;&amp; pwd)/$(basename &quot;$1&quot;)&quot;
+else
+  SERVER=&quot;$(cd &quot;$(dirname &quot;$0&quot;)&quot; &amp;&amp; pwd)/buggy-api.mjs&quot;
+fi
+PORT=9319
+URL=&quot;http://127.0.0.1:$PORT&quot;
+TOKEN=dev-only-token
+LOG=&quot;$(mktemp)&quot;
+ACCESS=&quot;$(mktemp)&quot;
+PID=&quot;&quot;
+trap &#x27;kill &quot;$PID&quot; 2&gt; /dev/null; rm -f &quot;$LOG&quot; &quot;$ACCESS&quot;&#x27; EXIT
+
+failed=0
+check() { # check 名前 期待 実際
+  if [ &quot;$2&quot; = &quot;$3&quot; ]; then
+    echo &quot;[OK] $1&quot;
+  else
+    echo &quot;[NG] $1&quot;
+    echo &quot;     期待: $2&quot;
+    echo &quot;     実際: $3&quot;
+    failed=$((failed + 1))
+  fi
+}
+
+start() {
+  env -u NODE_ENV PORT=$PORT API_TOKEN=$TOKEN LOG_FILE=&quot;$ACCESS&quot; node &quot;$SERVER&quot; &gt;&gt; &quot;$LOG&quot; 2&gt;&amp;1 &amp;
+  PID=$!
+  for _ in $(seq 1 50); do
+    curl -s -o /dev/null &quot;$URL/api/tasks&quot; &amp;&amp; return
+    sleep 0.1
+  done
+  echo &quot;サーバが起動しませんでした:&quot;; cat &quot;$LOG&quot;; exit 1
+}
+alive() { kill -0 &quot;$PID&quot; 2&gt; /dev/null &amp;&amp; echo yes || echo no; }
+
+code() { curl -s -o /dev/null -w &#x27;%{http_code}&#x27; --max-time 2 &quot;$@&quot;; }
+body() { curl -s --max-time 2 &quot;$@&quot;; }
+header() { curl -s -D - -o /dev/null --max-time 2 &quot;${@:2}&quot; | tr -d &#x27;\r&#x27; | grep -i &quot;^$1:&quot; | head -1 | cut -d&#x27; &#x27; -f2-; }
+ctype() { header Content-Type &quot;$@&quot; | cut -d&#x27;;&#x27; -f1; }
+AUTH=(-H &quot;Authorization: Bearer $TOKEN&quot;)
+JSONH=(-H &#x27;Content-Type: application/json&#x27;)
+
+start
+
+echo &quot;--- エラーの形&quot;
+check &quot;1. GET /api/tasks/99 は 404&quot; 404 &quot;$(code &quot;$URL/api/tasks/99&quot;)&quot;
+check &quot;2. その 404 は JSON&quot; application/json &quot;$(ctype &quot;$URL/api/tasks/99&quot;)&quot;
+check &quot;3. GET /api/tasks?limit=abc は 400（JSON）&quot; &quot;400 application/json&quot; &quot;$(code &quot;$URL/api/tasks?limit=abc&quot;) $(ctype &quot;$URL/api/tasks?limit=abc&quot;)&quot;
+check &quot;4. どのルートにもないパスも 404 の JSON&quot; &quot;404 application/json&quot; &quot;$(code &quot;$URL/api/nothing&quot;) $(ctype &quot;$URL/api/nothing&quot;)&quot;
+
+echo &quot;--- 作る（ボディ）&quot;
+check &quot;5. トークンありの POST /api/tasks は 201&quot; 201 &quot;$(code &quot;${AUTH[@]}&quot; &quot;${JSONH[@]}&quot; -d &#x27;{&quot;title&quot;:&quot;卵を買う&quot;}&#x27; &quot;$URL/api/tasks&quot;)&quot;
+check &quot;6. title が無ければ 422&quot; 422 &quot;$(code &quot;${AUTH[@]}&quot; &quot;${JSONH[@]}&quot; -d &#x27;{}&#x27; &quot;$URL/api/tasks&quot;)&quot;
+
+echo &quot;--- 認証&quot;
+check &quot;7. トークンなしの DELETE /api/tasks/1 は 401&quot; 401 &quot;$(code -X DELETE &quot;$URL/api/tasks/1&quot;)&quot;
+check &quot;8. 401 の後も、タスク 1 は消えていない&quot; 200 &quot;$(sleep 0.1; code &quot;$URL/api/tasks/1&quot;)&quot;
+check &quot;9. 401 のとき、サーバのログにエラーが出ていない&quot; 0 &quot;$(grep -c &#x27;ERR_HTTP_HEADERS_SENT&#x27; &quot;$LOG&quot;)&quot;
+check &quot;10. トークンありの DELETE /api/tasks/2 は 204&quot; 204 &quot;$(code &quot;${AUTH[@]}&quot; -X DELETE &quot;$URL/api/tasks/2&quot;)&quot;
+check &quot;11. トークンなしの GET /admin/stats は 401&quot; 401 &quot;$(code &quot;$URL/admin/stats&quot;)&quot;
+check &quot;12. トークンありの GET /admin/stats は 200&quot; 200 &quot;$(code &quot;${AUTH[@]}&quot; &quot;$URL/admin/stats&quot;)&quot;
+
+echo &quot;--- CORS&quot;
+check &quot;13. Origin: http://localhost:5173 には、そのオリジンを返す&quot; &quot;http://localhost:5173&quot; &quot;$(header Access-Control-Allow-Origin -H &#x27;Origin: http://localhost:5173&#x27; &quot;$URL/api/tasks&quot;)&quot;
+check &quot;14. そのとき Access-Control-Allow-Credentials: true&quot; true &quot;$(header Access-Control-Allow-Credentials -H &#x27;Origin: http://localhost:5173&#x27; &quot;$URL/api/tasks&quot;)&quot;
+check &quot;15. 知らないオリジンには Access-Control-Allow-Origin を付けない&quot; &quot;&quot; &quot;$(header Access-Control-Allow-Origin -H &#x27;Origin: https://evil.example&#x27; &quot;$URL/api/tasks&quot;)&quot;
+
+echo &quot;--- アクセスログ&quot;
+code &quot;$URL/api/tasks/98&quot; &gt; /dev/null
+sleep 0.2
+check &quot;16. ログに「GET /api/tasks/98 404」と書く（応答の後のステータス）&quot; 1 &quot;$(grep -c &#x27;^GET /api/tasks/98 404&#x27; &quot;$ACCESS&quot;)&quot;
+check &quot;17. その後もサーバが動いている&quot; yes &quot;$(alive)&quot;
+
+echo
+if [ &quot;$failed&quot; -eq 0 ]; then
+  echo &quot;すべて成功しました&quot;
+else
+  echo &quot;$failed 個の確認が失敗しました&quot;
+  exit 1
+fi</pre></div></details></div>
+<div class="sample" id="f-exercises-check-session-sh"><h4>exercises/check-session.sh</h4><details class="code-fold"><summary>コードを見る（92 行）</summary><div class="inner"><pre class="code sh-file" data-cap="exercises/check-session.sh">#!/usr/bin/env bash
+# 練習問題8の確認スクリプト。サーバを 127.0.0.1:9318 で起動して確かめ、最後に止める
+# 使い方: bash check-session.sh [確かめるファイル]   （既定は session-app.mjs）
+#         bash check-session.sh ../solutions/session-app.mjs
+set -uo pipefail
+
+if [ -n &quot;${1:-}&quot; ]; then
+  SERVER=&quot;$(cd &quot;$(dirname &quot;$1&quot;)&quot; &amp;&amp; pwd)/$(basename &quot;$1&quot;)&quot;
+else
+  SERVER=&quot;$(cd &quot;$(dirname &quot;$0&quot;)&quot; &amp;&amp; pwd)/session-app.mjs&quot;
+fi
+PORT=9318
+URL=&quot;http://127.0.0.1:$PORT&quot;
+SECRET=&quot;check-only-secret-0123456789abcdefghij&quot; # 確認スクリプトのためだけの値（38文字）
+LOG=&quot;$(mktemp)&quot;
+JAR=&quot;$(mktemp)&quot;
+OLD=&quot;$(mktemp)&quot;
+PID=&quot;&quot;
+trap &#x27;kill &quot;$PID&quot; 2&gt; /dev/null; rm -f &quot;$LOG&quot; &quot;$JAR&quot; &quot;$OLD&quot;&#x27; EXIT
+
+failed=0
+check() { # check 名前 期待 実際
+  if [ &quot;$2&quot; = &quot;$3&quot; ]; then
+    echo &quot;[OK] $1&quot;
+  else
+    echo &quot;[NG] $1&quot;
+    echo &quot;     期待: $2&quot;
+    echo &quot;     実際: $3&quot;
+    failed=$((failed + 1))
+  fi
+}
+
+start() { # start [SESSION_SECRET の値]
+  env -u NODE_ENV PORT=$PORT SESSION_SECRET=&quot;$1&quot; node &quot;$SERVER&quot; &gt;&gt; &quot;$LOG&quot; 2&gt;&amp;1 &amp;
+  PID=$!
+  for _ in $(seq 1 50); do
+    curl -s -o /dev/null &quot;$URL/me&quot; &amp;&amp; return 0
+    kill -0 &quot;$PID&quot; 2&gt; /dev/null || return 1
+    sleep 0.1
+  done
+  return 1
+}
+
+JSONH=(-H &#x27;Content-Type: application/json&#x27;)
+# Set-Cookie ヘッダ（無ければ空）
+setcookie() { curl -s -D - -o /dev/null --max-time 2 &quot;$@&quot; | tr -d &#x27;\r&#x27; | grep -i &#x27;^set-cookie:&#x27; | head -1 | cut -d&#x27; &#x27; -f2-; }
+# クッキーの入れ物（curl の -c で作るファイル）から、sid の値を取り出す
+sid_of() { awk &#x27;$6 == &quot;sid&quot; { print $7 }&#x27; &quot;$1&quot; | tail -1; }
+json() { node -e &#x27;let s=&quot;&quot;;process.stdin.on(&quot;data&quot;,c=&gt;s+=c).on(&quot;end&quot;,()=&gt;{try{const d=JSON.parse(s);console.log(JSON.stringify(eval(process.argv[1])))}catch{console.log(&quot;JSON ではない&quot;)}})&#x27; &quot;$1&quot;; }
+
+echo &quot;--- 秘密の鍵&quot;
+if start &quot;&quot;; then r=started; else r=refused; fi
+check &quot;1. SESSION_SECRET が無ければ起動しない&quot; refused &quot;$r&quot;
+kill &quot;$PID&quot; 2&gt; /dev/null; wait &quot;$PID&quot; 2&gt; /dev/null
+if start &quot;short&quot;; then r=started; else r=refused; fi
+check &quot;2. SESSION_SECRET が 32 文字より短ければ起動しない&quot; refused &quot;$r&quot;
+kill &quot;$PID&quot; 2&gt; /dev/null; wait &quot;$PID&quot; 2&gt; /dev/null
+start &quot;$SECRET&quot; || { echo &quot;サーバが起動しませんでした:&quot;; cat &quot;$LOG&quot;; exit 1; }
+
+echo &quot;--- Cookie&quot;
+check &quot;3. ログインもかごも使っていない客には、Set-Cookie を送らない&quot; &quot;&quot; &quot;$(setcookie &quot;$URL/me&quot;)&quot;
+c=&quot;$(setcookie &quot;${JSONH[@]}&quot; -d &#x27;{&quot;item&quot;:&quot;りんご&quot;}&#x27; &quot;$URL/cart&quot;)&quot;
+check &quot;4. Cookie の名前は sid（connect.sid にしない）&quot; sid &quot;$(echo &quot;$c&quot; | cut -d= -f1)&quot;
+check &quot;5. HttpOnly が付いている&quot; 1 &quot;$(echo &quot;$c&quot; | grep -ci &#x27;httponly&#x27;)&quot;
+check &quot;6. SameSite=Lax が付いている&quot; 1 &quot;$(echo &quot;$c&quot; | grep -ci &#x27;samesite=lax&#x27;)&quot;
+
+echo &quot;--- ログインで ID を作り直す&quot;
+curl -s -c &quot;$JAR&quot; -b &quot;$JAR&quot; &quot;${JSONH[@]}&quot; -d &#x27;{&quot;item&quot;:&quot;りんご&quot;}&#x27; &quot;$URL/cart&quot; &gt; /dev/null
+before=&quot;$(sid_of &quot;$JAR&quot;)&quot;
+curl -s -c &quot;$JAR&quot; -b &quot;$JAR&quot; &quot;${JSONH[@]}&quot; -d &#x27;{&quot;name&quot;:&quot;alice&quot;,&quot;password&quot;:&quot;dev-only-password&quot;}&#x27; &quot;$URL/login&quot; &gt; /dev/null
+after=&quot;$(sid_of &quot;$JAR&quot;)&quot;
+check &quot;7. ログインの前と後で、セッションの ID が変わる&quot; yes &quot;$([ -n &quot;$before&quot; ] &amp;&amp; [ -n &quot;$after&quot; ] &amp;&amp; [ &quot;$before&quot; != &quot;$after&quot; ] &amp;&amp; echo yes || echo no)&quot;
+check &quot;8. ログインの後も、かごの中身は残っている&quot; &#x27;[&quot;りんご&quot;]&#x27; &quot;$(curl -s -b &quot;$JAR&quot; &quot;$URL/me&quot; | json &#x27;d.cart&#x27;)&quot;
+check &quot;9. ログインの後は user が入っている&quot; &#x27;&quot;alice&quot;&#x27; &quot;$(curl -s -b &quot;$JAR&quot; &quot;$URL/me&quot; | json &#x27;d.user &amp;&amp; d.user.name&#x27;)&quot;
+# ログイン前の ID（攻撃者が先に渡しておいた ID のつもり）で、ログインした状態を使えないか
+printf &#x27;127.0.0.1\tFALSE\t/\tFALSE\t0\tsid\t%s\n&#x27; &quot;$before&quot; &gt; &quot;$OLD&quot;
+check &quot;10. ログイン前の ID では、ログインした状態にならない&quot; null &quot;$(curl -s -b &quot;$OLD&quot; &quot;$URL/me&quot; | json &#x27;d.user&#x27;)&quot;
+check &quot;11. パスワードが違えば 401&quot; 401 &quot;$(curl -s -o /dev/null -w &#x27;%{http_code}&#x27; &quot;${JSONH[@]}&quot; -d &#x27;{&quot;name&quot;:&quot;alice&quot;,&quot;password&quot;:&quot;x&quot;}&#x27; &quot;$URL/login&quot;)&quot;
+
+echo &quot;--- ログアウト&quot;
+cp &quot;$JAR&quot; &quot;$OLD&quot;
+lc=&quot;$(setcookie -b &quot;$JAR&quot; -c &quot;$JAR&quot; -X POST &quot;$URL/logout&quot;)&quot;
+check &quot;12. ログアウトで Cookie を消す（sid=; と過去の Expires）&quot; 1 &quot;$(echo &quot;$lc&quot; | grep -c &#x27;^sid=;.*Expires=Thu, 01 Jan 1970&#x27;)&quot;
+check &quot;13. ログアウトの前の Cookie を送っても、user も かごも 空&quot; &#x27;{&quot;user&quot;:null,&quot;cart&quot;:[]}&#x27; &quot;$(curl -s -b &quot;$OLD&quot; &quot;$URL/me&quot; | json &#x27;d&#x27;)&quot;
+
+echo
+if [ &quot;$failed&quot; -eq 0 ]; then
+  echo &quot;すべて成功しました&quot;
+else
+  echo &quot;$failed 個の確認が失敗しました&quot;
+  exit 1
+fi</pre></div></details></div>
+<div class="sample" id="f-exercises-mini-express-mjs"><h4>exercises/mini-express.mjs</h4><pre class="code js" data-cap="exercises/mini-express.mjs">// 練習問題7: Express の芯（ミドルウェアの列と next）を自分で作る
+// 要件は exercises/README.md の問題7です。確かめ方:
+//   $ node --test mini-express.test.mjs
+//
+// 作るもの:
+//   const app = createMiniExpress();
+//   app.use(fn, …) / app.use(&#x27;/prefix&#x27;, fn, …)
+//   app.get(&#x27;/users/:id&#x27;, fn, …)  （post・put・patch・delete も）
+//   http.createServer(app)        （app は (req, res) を受け取る関数）
+
+const METHODS = [&#x27;get&#x27;, &#x27;post&#x27;, &#x27;put&#x27;, &#x27;patch&#x27;, &#x27;delete&#x27;];
+
+export function createMiniExpress() {
+  // 登録した順に並ぶ「層」の配列。1つの層は { kind: &#x27;use&#x27; | &#x27;route&#x27;, … } のような形にするとよい
+  const layers = [];
+
+  function app(req, res) {
+    // ここを書く: layers を前から順にたどる next を作って、最初の層から動かす
+    res.statusCode = 404;
+    res.end(`Cannot ${req.method} ${req.url}`);
+  }
+
+  app.use = (...args) =&gt; {
+    // ここを書く: 最初の引数が文字列ならパスの前置き、残りは関数
+    return app;
+  };
+
+  for (const method of METHODS) {
+    app[method] = (path, ...handlers) =&gt; {
+      // ここを書く
+      return app;
+    };
+  }
+
+  return app;
+}</pre></div>
+<div class="sample" id="f-exercises-mini-express-test-mjs"><h4>exercises/mini-express.test.mjs</h4><details class="code-fold"><summary>コードを見る（216 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/mini-express.test.mjs">// 練習問題7のテスト
+// 使い方: node --test mini-express.test.mjs
+//         MODULE=../solutions/mini-express.mjs node --test mini-express.test.mjs   （解答例で確かめる）
+import { test } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import http from &#x27;node:http&#x27;;
+import path from &#x27;node:path&#x27;;
+import { pathToFileURL } from &#x27;node:url&#x27;;
+
+const { createMiniExpress } = await import(pathToFileURL(path.resolve(import.meta.dirname, process.env.MODULE ?? &#x27;./mini-express.mjs&#x27;)).href);
+
+/** app を起動して、requests を順に送り、[{ status, text }] を返す */
+async function run(app, requests) {
+  const server = http.createServer(app);
+  await new Promise((resolve) =&gt; server.listen(0, &#x27;127.0.0.1&#x27;, resolve));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const out = [];
+  try {
+    for (const r of requests) {
+      const [method, url] = typeof r === &#x27;string&#x27; ? [&#x27;GET&#x27;, r] : r;
+      try {
+        const res = await fetch(base + url, { method, signal: AbortSignal.timeout(1500) });
+        out.push({ status: res.status, text: await res.text() });
+      } catch (err) {
+        out.push({ status: &#x27;error&#x27;, text: err.name }); // 接続が切られた・応答が無い
+      }
+    }
+  } finally {
+    server.closeAllConnections();
+    server.close();
+  }
+  return out;
+}
+
+const send = (text) =&gt; (req, res) =&gt; res.end(text);
+
+test(&#x27;1. app は関数で、ミドルウェアは登録した順に動き、next() で次へ進む&#x27;, async () =&gt; {
+  const app = createMiniExpress();
+  assert.equal(typeof app, &#x27;function&#x27;);
+  const trace = [];
+  app.use((req, res, next) =&gt; {
+    trace.push(&#x27;a&#x27;);
+    next();
+  });
+  app.use((req, res, next) =&gt; {
+    trace.push(&#x27;b&#x27;);
+    next();
+  }, (req, res) =&gt; {
+    trace.push(&#x27;c&#x27;);
+    res.end(&#x27;done&#x27;);
+  });
+  const [r] = await run(app, [&#x27;/x&#x27;]);
+  assert.equal(r.text, &#x27;done&#x27;);
+  assert.deepEqual(trace, [&#x27;a&#x27;, &#x27;b&#x27;, &#x27;c&#x27;]);
+});
+
+test(&#x27;2. use も get も、返り値は app（つなげて書ける）&#x27;, () =&gt; {
+  const app = createMiniExpress();
+  assert.equal(app.use(() =&gt; {}), app);
+  assert.equal(app.get(&#x27;/&#x27;, () =&gt; {}), app);
+});
+
+test(&#x27;3. 誰も応答しなければ 404「Cannot GET /パス」&#x27;, async () =&gt; {
+  const app = createMiniExpress();
+  app.use((req, res, next) =&gt; next());
+  const [r] = await run(app, [&#x27;/nothing?q=1&#x27;]);
+  assert.equal(r.status, 404);
+  assert.equal(r.text, &#x27;Cannot GET /nothing&#x27;);
+});
+
+test(&#x27;4. ルートはメソッドとパスで選ぶ。:名前 は req.params に（%xx は戻す）&#x27;, async () =&gt; {
+  const app = createMiniExpress();
+  app.get(&#x27;/users/:id&#x27;, (req, res) =&gt; res.end(`user ${req.params.id}`));
+  app.post(&#x27;/users&#x27;, send(&#x27;created&#x27;));
+  app.get(&#x27;/users/:id/posts/:postId&#x27;, (req, res) =&gt; res.end(`${req.params.id}-${req.params.postId}`));
+  const rs = await run(app, [&#x27;/users/%E8%8A%B1&#x27;, [&#x27;POST&#x27;, &#x27;/users&#x27;], &#x27;/users/7/posts/9&#x27;, [&#x27;DELETE&#x27;, &#x27;/users/7&#x27;], &#x27;/users/7/x&#x27;, &#x27;/users&#x27;, &#x27;/users/7?tab=a&#x27;]);
+  assert.deepEqual(rs.map((r) =&gt; r.text), [&#x27;user 花&#x27;, &#x27;created&#x27;, &#x27;7-9&#x27;, &#x27;Cannot DELETE /users/7&#x27;, &#x27;Cannot GET /users/7/x&#x27;, &#x27;Cannot GET /users&#x27;, &#x27;user 7&#x27;]);
+});
+
+test(&#x27;5. HEAD は GET のルートで答える&#x27;, async () =&gt; {
+  const app = createMiniExpress();
+  app.get(&#x27;/h&#x27;, send(&#x27;body&#x27;));
+  const [r] = await run(app, [[&#x27;HEAD&#x27;, &#x27;/h&#x27;]]);
+  assert.equal(r.status, 200);
+});
+
+test(&#x27;6. use(パス) は、そのパスと、その下だけ。/adminx にはあてはまらない&#x27;, async () =&gt; {
+  const app = createMiniExpress();
+  app.use(&#x27;/admin&#x27;, send(&#x27;admin&#x27;));
+  app.use(send(&#x27;other&#x27;));
+  const rs = await run(app, [&#x27;/admin&#x27;, &#x27;/admin/&#x27;, &#x27;/admin/users&#x27;, &#x27;/adminx&#x27;, &#x27;/&#x27;]);
+  assert.deepEqual(rs.map((r) =&gt; r.text), [&#x27;admin&#x27;, &#x27;admin&#x27;, &#x27;admin&#x27;, &#x27;other&#x27;, &#x27;other&#x27;]);
+});
+
+test(&#x27;7. use(パス) の中では、req.url から前置きを取り除き、req.baseUrl に入れる。抜けたら元に戻す&#x27;, async () =&gt; {
+  const app = createMiniExpress();
+  const seen = [];
+  app.use(&#x27;/shop&#x27;, (req, res, next) =&gt; {
+    seen.push(`${req.baseUrl}|${req.url}`);
+    next();
+  });
+  app.use((req, res) =&gt; {
+    seen.push(`${req.baseUrl ?? &#x27;&#x27;}|${req.url}`);
+    res.end(&#x27;ok&#x27;);
+  });
+  await run(app, [&#x27;/shop/items?x=1&#x27;, &#x27;/shop&#x27;]);
+  assert.deepEqual(seen, [&#x27;/shop|/items?x=1&#x27;, &#x27;|/shop/items?x=1&#x27;, &#x27;/shop|/&#x27;, &#x27;|/shop&#x27;]);
+});
+
+test(&#x27;8. ハンドラの中の throw と、async の reject は、エラーハンドラ（引数4つ）へ&#x27;, async () =&gt; {
+  const app = createMiniExpress();
+  app.get(&#x27;/sync&#x27;, () =&gt; {
+    throw new Error(&#x27;sync&#x27;);
+  });
+  app.get(&#x27;/async&#x27;, async () =&gt; {
+    await null;
+    throw new Error(&#x27;async&#x27;);
+  });
+  app.use((err, req, res, next) =&gt; res.end(`handled ${err.message}`));
+  const rs = await run(app, [&#x27;/sync&#x27;, &#x27;/async&#x27;]);
+  assert.deepEqual(rs.map((r) =&gt; r.text), [&#x27;handled sync&#x27;, &#x27;handled async&#x27;]);
+});
+
+test(&#x27;9. next(err) の後は、引数が3つ以下のものを飛ばし、引数4つのものだけを順に動かす&#x27;, async () =&gt; {
+  const app = createMiniExpress();
+  const trace = [];
+  app.use((req, res, next) =&gt; next(new Error(&#x27;x&#x27;)));
+  app.use((req, res, next) =&gt; {
+    trace.push(&#x27;normal&#x27;);
+    next();
+  });
+  app.use((err, req, res, next) =&gt; {
+    trace.push(&#x27;e1&#x27;);
+    next(err);
+  });
+  app.get(&#x27;/&#x27;, () =&gt; trace.push(&#x27;route&#x27;));
+  app.use((err, req, res, next) =&gt; {
+    trace.push(&#x27;e2&#x27;);
+    res.end(&#x27;e2&#x27;);
+  });
+  const [r] = await run(app, [&#x27;/&#x27;]);
+  assert.equal(r.text, &#x27;e2&#x27;);
+  assert.deepEqual(trace, [&#x27;e1&#x27;, &#x27;e2&#x27;]);
+});
+
+test(&#x27;10. エラーがないときは、引数4つのものを飛ばす。エラーハンドラが next() すると、ふつうの流れに戻る&#x27;, async () =&gt; {
+  const app = createMiniExpress();
+  const trace = [];
+  app.use((err, req, res, next) =&gt; trace.push(&#x27;never&#x27;));
+  app.use((req, res, next) =&gt; next(new Error(&#x27;x&#x27;)));
+  app.use((err, req, res, next) =&gt; {
+    trace.push(&#x27;recover&#x27;);
+    next();
+  });
+  app.use((req, res) =&gt; {
+    trace.push(&#x27;after&#x27;);
+    res.end(&#x27;after&#x27;);
+  });
+  const [r] = await run(app, [&#x27;/&#x27;]);
+  assert.equal(r.text, &#x27;after&#x27;);
+  assert.deepEqual(trace, [&#x27;recover&#x27;, &#x27;after&#x27;]);
+});
+
+test(&#x27;11. 誰も受け止めなかったエラーは 500「Internal Server Error」。err.status が 400〜599 ならそのステータス&#x27;, async () =&gt; {
+  const app = createMiniExpress();
+  app.get(&#x27;/plain&#x27;, () =&gt; {
+    throw new Error(&#x27;secret detail&#x27;);
+  });
+  app.get(&#x27;/teapot&#x27;, () =&gt; {
+    throw Object.assign(new Error(&#x27;teapot&#x27;), { status: 418 });
+  });
+  app.get(&#x27;/weird&#x27;, () =&gt; {
+    throw Object.assign(new Error(&#x27;weird&#x27;), { status: 200 });
+  });
+  const rs = await run(app, [&#x27;/plain&#x27;, &#x27;/teapot&#x27;, &#x27;/weird&#x27;]);
+  assert.deepEqual(rs.map((r) =&gt; [r.status, r.text]), [
+    [500, &#x27;Internal Server Error&#x27;],
+    [418, &#x27;Internal Server Error&#x27;],
+    [500, &#x27;Internal Server Error&#x27;],
+  ]);
+});
+
+test(&#x27;12. 途中まで送った後のエラーは、接続を切る（壊れた応答を正しい応答に見せない）&#x27;, async () =&gt; {
+  const app = createMiniExpress();
+  app.get(&#x27;/half&#x27;, (req, res) =&gt; {
+    res.writeHead(200, { &#x27;Content-Length&#x27;: 10 });
+    res.write(&#x27;abc&#x27;);
+    throw new Error(&#x27;途中で失敗&#x27;);
+  });
+  const [r] = await run(app, [&#x27;/half&#x27;]);
+  assert.equal(r.status, &#x27;error&#x27;);
+});
+
+test(&quot;13. next(&#x27;route&#x27;) は、そのルートの残りを飛ばして、次の層へ&quot;, async () =&gt; {
+  const app = createMiniExpress();
+  app.get(&#x27;/r&#x27;, (req, res, next) =&gt; next(&#x27;route&#x27;), send(&#x27;skipped&#x27;));
+  app.get(&#x27;/r&#x27;, send(&#x27;next route&#x27;));
+  const [r] = await run(app, [&#x27;/r&#x27;]);
+  assert.equal(r.text, &#x27;next route&#x27;);
+});
+
+test(&#x27;14. 同じ next を2回呼んでも、次の層は1回しか動かない&#x27;, async () =&gt; {
+  const app = createMiniExpress();
+  let count = 0;
+  app.use((req, res, next) =&gt; {
+    next();
+    next();
+  });
+  app.use((req, res) =&gt; {
+    count += 1;
+    res.end(String(count));
+  });
+  const [r] = await run(app, [&#x27;/&#x27;]);
+  assert.equal(r.text, &#x27;1&#x27;);
+  assert.equal(count, 1);
+});</pre></div></details></div>
+<div class="sample" id="f-exercises-predict-order-mjs"><h4>exercises/predict-order.mjs</h4><details class="code-fold"><summary>コードを見る（73 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/predict-order.mjs">// 練習問題4: ミドルウェアが動く順番を予想する
+// 実行する前に、リクエスト 1〜6 のそれぞれで「どの文字が、どの順で記録されるか」と「客が受け取る本文」を予想してください。
+//   $ node predict-order.mjs
+import express from &#x27;express&#x27;;
+
+const app = express();
+app.set(&#x27;env&#x27;, &#x27;test&#x27;); // 既定のエラーハンドラがスタックを書かないように
+let trace = [];
+const t = (s) =&gt; trace.push(s);
+
+app.use((req, res, next) =&gt; {
+  t(&#x27;A&#x27;);
+  next();
+  t(&#x27;a&#x27;);
+});
+
+app.use(&#x27;/shop&#x27;, (req, res, next) =&gt; {
+  t(`B(${req.url})`);
+  next();
+});
+
+app.get(&#x27;/shop/items&#x27;, async (req, res, next) =&gt; {
+  t(&#x27;C&#x27;);
+  await new Promise((r) =&gt; setTimeout(r, 20));
+  t(&#x27;c&#x27;);
+  next();
+});
+
+app.get(&#x27;/shop/items&#x27;, (req, res) =&gt; {
+  t(&#x27;D&#x27;);
+  res.send(&#x27;items&#x27;);
+});
+
+app.use((req, res, next) =&gt; {
+  t(&#x27;E&#x27;);
+  next();
+});
+
+app.get(&#x27;/early&#x27;, (req, res, next) =&gt; {
+  t(&#x27;F&#x27;);
+  res.send(&#x27;early&#x27;);
+  next();
+});
+
+app.get(&#x27;/boom&#x27;, (req, res) =&gt; {
+  t(&#x27;G&#x27;);
+  throw new Error(&#x27;boom&#x27;);
+});
+
+app.use((req, res, next) =&gt; {
+  t(&#x27;H&#x27;);
+  if (res.headersSent) return;
+  res.status(404).send(&#x27;404&#x27;);
+});
+
+app.use((err, req, res, next) =&gt; {
+  t(`I(${err.message})`);
+  res.status(500).send(&#x27;500&#x27;);
+});
+
+const requests = [&#x27;/shop/items&#x27;, &#x27;/early&#x27;, &#x27;/boom&#x27;, &#x27;/nothing&#x27;, &#x27;/SHOP/items/&#x27;, &#x27;/shop&#x27;];
+
+const server = app.listen(0, &#x27;127.0.0.1&#x27;, async () =&gt; {
+  const base = `http://127.0.0.1:${server.address().port}`;
+  for (const [i, path] of requests.entries()) {
+    trace = [];
+    const res = await fetch(base + path, { signal: AbortSignal.timeout(2000) });
+    const text = await res.text();
+    await new Promise((r) =&gt; setTimeout(r, 50)); // 応答の後に動くものも待つ
+    console.log(`${i + 1}. GET ${path.padEnd(14)} → ${res.status} ${JSON.stringify(text).padEnd(9)} 記録: ${trace.join(&#x27; &#x27;)}`);
+  }
+  server.close();
+});</pre></div></details></div>
+<div class="sample" id="f-exercises-rate-limit-mjs"><h4>exercises/rate-limit.mjs</h4><pre class="code js" data-cap="exercises/rate-limit.mjs">// 練習問題5: リクエストの回数を制限するミドルウェア
+// 要件は exercises/README.md の問題5です。確かめ方:
+//   $ node --test rate-limit.test.mjs
+
+/**
+ * @param {{ windowMs?: number, limit?: number, key?: (req) =&gt; string, now?: () =&gt; number }} [options]
+ * @returns {import(&#x27;express&#x27;).RequestHandler &amp; { size: () =&gt; number }}
+ */
+export function rateLimit({ windowMs = 60_000, limit = 60, key = (req) =&gt; req.ip, now = Date.now } = {}) {
+  const hits = new Map(); // key → { count, resetAt }
+
+  function middleware(req, res, next) {
+    // ここを書く
+    next();
+  }
+  middleware.size = () =&gt; hits.size;
+  return middleware;
+}</pre></div>
+<div class="sample" id="f-exercises-rate-limit-test-mjs"><h4>exercises/rate-limit.test.mjs</h4><details class="code-fold"><summary>コードを見る（128 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/rate-limit.test.mjs">// 練習問題5のテスト
+// 使い方: node --test rate-limit.test.mjs
+//         MODULE=../solutions/rate-limit.mjs node --test rate-limit.test.mjs   （解答例で確かめる）
+import { test } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import path from &#x27;node:path&#x27;;
+import { pathToFileURL } from &#x27;node:url&#x27;;
+import express from &#x27;express&#x27;;
+
+const { rateLimit } = await import(pathToFileURL(path.resolve(import.meta.dirname, process.env.MODULE ?? &#x27;./rate-limit.mjs&#x27;)).href);
+
+/** 時計を自由に進められるアプリを作る。客は X-Client ヘッダで見分ける */
+async function setup(options = {}) {
+  const clock = { t: 1_000_000 };
+  const limiter = rateLimit({ windowMs: 10_000, limit: 3, key: (req) =&gt; req.get(&#x27;x-client&#x27;) ?? &#x27;anon&#x27;, now: () =&gt; clock.t, ...options });
+  const app = express();
+  app.use(limiter);
+  app.all(&#x27;/&#x27;, (req, res) =&gt; res.send(&#x27;ok&#x27;));
+  const server = await new Promise((resolve) =&gt; {
+    const s = app.listen(0, &#x27;127.0.0.1&#x27;, () =&gt; resolve(s));
+  });
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const hit = async (client = &#x27;a&#x27;, method = &#x27;GET&#x27;) =&gt; {
+    const res = await fetch(`${base}/`, { method, headers: { &#x27;x-client&#x27;: client }, signal: AbortSignal.timeout(2000) });
+    const text = await res.text();
+    const h = (n) =&gt; res.headers.get(n);
+    return { status: res.status, text, limit: h(&#x27;ratelimit-limit&#x27;), remaining: h(&#x27;ratelimit-remaining&#x27;), reset: h(&#x27;ratelimit-reset&#x27;), retry: h(&#x27;retry-after&#x27;), type: h(&#x27;content-type&#x27;) ?? &#x27;&#x27; };
+  };
+  const close = () =&gt; {
+    server.closeAllConnections();
+    server.close();
+  };
+  return { clock, limiter, hit, close };
+}
+
+test(&#x27;1. 上限までは通し、RateLimit-Limit・RateLimit-Remaining を付ける&#x27;, async () =&gt; {
+  const s = await setup();
+  try {
+    const rs = [await s.hit(), await s.hit(), await s.hit()];
+    assert.deepEqual(rs.map((r) =&gt; r.status), [200, 200, 200]);
+    assert.deepEqual(rs.map((r) =&gt; r.limit), [&#x27;3&#x27;, &#x27;3&#x27;, &#x27;3&#x27;]);
+    assert.deepEqual(rs.map((r) =&gt; r.remaining), [&#x27;2&#x27;, &#x27;1&#x27;, &#x27;0&#x27;]);
+  } finally {
+    s.close();
+  }
+});
+
+test(&#x27;2. 上限を超えたら 429 と JSON、Retry-After（秒、切り上げ）。ハンドラは動かない&#x27;, async () =&gt; {
+  const s = await setup();
+  try {
+    for (let i = 0; i &lt; 3; i++) await s.hit();
+    s.clock.t += 2_500;
+    const r = await s.hit();
+    assert.equal(r.status, 429);
+    assert.ok(r.type.startsWith(&#x27;application/json&#x27;));
+    assert.equal(JSON.parse(r.text).error, &#x27;too_many_requests&#x27;);
+    assert.equal(r.retry, &#x27;8&#x27;); // 残り 7.5 秒 → 8
+    assert.equal(r.remaining, &#x27;0&#x27;);
+    assert.notEqual(r.text, &#x27;ok&#x27;);
+  } finally {
+    s.close();
+  }
+});
+
+test(&#x27;3. RateLimit-Reset は、窓が終わるまでの秒数（切り上げ）&#x27;, async () =&gt; {
+  const s = await setup();
+  try {
+    assert.equal((await s.hit()).reset, &#x27;10&#x27;);
+    s.clock.t += 4_001;
+    assert.equal((await s.hit()).reset, &#x27;6&#x27;);
+  } finally {
+    s.close();
+  }
+});
+
+test(&#x27;4. 窓が終わったら、数え直す&#x27;, async () =&gt; {
+  const s = await setup();
+  try {
+    for (let i = 0; i &lt; 4; i++) await s.hit();
+    s.clock.t += 10_000;
+    const r = await s.hit();
+    assert.equal(r.status, 200);
+    assert.equal(r.remaining, &#x27;2&#x27;);
+  } finally {
+    s.close();
+  }
+});
+
+test(&#x27;5. 客（key）ごとに数える&#x27;, async () =&gt; {
+  const s = await setup();
+  try {
+    for (let i = 0; i &lt; 4; i++) await s.hit(&#x27;a&#x27;);
+    assert.equal((await s.hit(&#x27;a&#x27;)).status, 429);
+    assert.equal((await s.hit(&#x27;b&#x27;)).status, 200);
+  } finally {
+    s.close();
+  }
+});
+
+test(&#x27;6. OPTIONS（CORS のプリフライト）は数えない&#x27;, async () =&gt; {
+  const s = await setup();
+  try {
+    for (let i = 0; i &lt; 5; i++) await s.hit(&#x27;a&#x27;, &#x27;OPTIONS&#x27;);
+    assert.equal((await s.hit(&#x27;a&#x27;)).remaining, &#x27;2&#x27;);
+  } finally {
+    s.close();
+  }
+});
+
+test(&#x27;7. 終わった窓の記録は消し、覚える量がふくらみ続けない&#x27;, async () =&gt; {
+  const s = await setup();
+  try {
+    for (let i = 0; i &lt; 20; i++) await s.hit(`client-${i}`);
+    assert.equal(s.limiter.size(), 20);
+    s.clock.t += 10_001;
+    await s.hit(&#x27;new&#x27;);
+    assert.equal(s.limiter.size(), 1);
+  } finally {
+    s.close();
+  }
+});
+
+test(&#x27;8. limit・windowMs が正の整数でなければ、作る時点で TypeError&#x27;, () =&gt; {
+  assert.throws(() =&gt; rateLimit({ limit: 0 }), TypeError);
+  assert.throws(() =&gt; rateLimit({ limit: 1.5 }), TypeError);
+  assert.throws(() =&gt; rateLimit({ windowMs: -1 }), TypeError);
+  assert.throws(() =&gt; rateLimit({ windowMs: &#x27;1000&#x27; }), TypeError);
+});</pre></div></details></div>
+<div class="sample" id="f-exercises-request-id-mjs"><h4>exercises/request-id.mjs</h4><pre class="code js" data-cap="exercises/request-id.mjs">// 練習問題1: リクエストに ID を付けるミドルウェアを返す関数を作ってください。
+// 要件は README にあります。
+// 確かめ方: node --test request-id.test.mjs
+import crypto from &#x27;node:crypto&#x27;;
+
+export function requestId() {
+  return (req, res, next) =&gt; {
+    // ここを書く
+    next();
+  };
+}</pre></div>
+<div class="sample" id="f-exercises-request-id-test-mjs"><h4>exercises/request-id.test.mjs</h4><details class="code-fold"><summary>コードを見る（64 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/request-id.test.mjs">// 練習問題1 用: request-id.mjs のテスト。小さなアプリに組み込んで、fetch で確かめる
+// 使い方: node --test request-id.test.mjs
+//   模範解答を試す: MODULE=../solutions/request-id.mjs node --test request-id.test.mjs
+import { test, before, after } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import path from &#x27;node:path&#x27;;
+import { pathToFileURL } from &#x27;node:url&#x27;;
+import express from &#x27;express&#x27;;
+
+const { requestId } = await import(pathToFileURL(path.resolve(import.meta.dirname, process.env.MODULE ?? &#x27;./request-id.mjs&#x27;)).href);
+
+const app = express();
+app.set(&#x27;env&#x27;, &#x27;test&#x27;);
+app.use(requestId());
+app.get(&#x27;/id&#x27;, (req, res) =&gt; res.json({ id: req.id ?? null }));
+
+let server;
+let base;
+before(async () =&gt; {
+  await new Promise((resolve) =&gt; { server = app.listen(0, &#x27;127.0.0.1&#x27;, resolve); });
+  base = `http://127.0.0.1:${server.address().port}`;
+});
+after(async () =&gt; {
+  server.closeAllConnections();
+  await new Promise((resolve) =&gt; server.close(resolve));
+});
+
+const get = (headers = {}) =&gt; fetch(base + &#x27;/id&#x27;, { headers, signal: AbortSignal.timeout(2000) });
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+test(&#x27;requestId() は関数（ミドルウェア）を返す&#x27;, () =&gt; {
+  assert.equal(typeof requestId(), &#x27;function&#x27;);
+});
+
+test(&#x27;ID が送られてこなければ、randomUUID で作って req.id に入れる&#x27;, async () =&gt; {
+  const res = await get();
+  const { id } = await res.json();
+  assert.match(id, UUID);
+});
+
+test(&#x27;作った ID を X-Request-Id ヘッダでも返す&#x27;, async () =&gt; {
+  const res = await get();
+  const { id } = await res.json();
+  assert.equal(res.headers.get(&#x27;x-request-id&#x27;), id);
+});
+
+test(&#x27;リクエストごとに違う ID&#x27;, async () =&gt; {
+  const a = (await (await get()).json()).id;
+  const b = (await (await get()).json()).id;
+  assert.notEqual(a, b);
+});
+
+test(&#x27;正しい形の X-Request-Id が送られてきたら、それを使う&#x27;, async () =&gt; {
+  const res = await get({ &#x27;X-Request-Id&#x27;: &#x27;abc-123&#x27; });
+  assert.equal((await res.json()).id, &#x27;abc-123&#x27;);
+  assert.equal(res.headers.get(&#x27;x-request-id&#x27;), &#x27;abc-123&#x27;);
+});
+
+test(&#x27;形の正しくない X-Request-Id は使わない（記号・長すぎる）&#x27;, async () =&gt; {
+  for (const bad of [&#x27;a b&#x27;, &#x27;a;b&#x27;, &#x27;x&#x27;.repeat(65), &#x27;a/b&#x27;]) {
+    const res = await get({ &#x27;X-Request-Id&#x27;: bad });
+    assert.match((await res.json()).id, UUID, bad);
+  }
+});</pre></div></details></div>
+<div class="sample" id="f-exercises-require-json-mjs"><h4>exercises/require-json.mjs</h4><pre class="code js" data-cap="exercises/require-json.mjs">// 練習問題2: ボディを送るリクエストに、JSON であることを求めるミドルウェアを作ってください。
+// 要件は README にあります。
+// 確かめ方: node --test require-json.test.mjs
+
+export function requireJson(req, res, next) {
+  // ここを書く
+}</pre></div>
+<div class="sample" id="f-exercises-require-json-test-mjs"><h4>exercises/require-json.test.mjs</h4><details class="code-fold"><summary>コードを見る（67 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/require-json.test.mjs">// 練習問題2 用: require-json.mjs のテスト。小さなアプリに組み込んで、fetch で確かめる
+// 使い方: node --test require-json.test.mjs
+//   模範解答を試す: MODULE=../solutions/require-json.mjs node --test require-json.test.mjs
+import { test, before, after } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import path from &#x27;node:path&#x27;;
+import { pathToFileURL } from &#x27;node:url&#x27;;
+import express from &#x27;express&#x27;;
+
+const { requireJson } = await import(pathToFileURL(path.resolve(import.meta.dirname, process.env.MODULE ?? &#x27;./require-json.mjs&#x27;)).href);
+
+let handled = 0;
+const app = express();
+app.set(&#x27;env&#x27;, &#x27;test&#x27;);
+app.use(requireJson);
+app.use(express.json());
+app.all(&#x27;/echo&#x27;, (req, res) =&gt; { handled += 1; res.json({ method: req.method, body: req.body ?? null }); });
+
+let server;
+let base;
+before(async () =&gt; {
+  await new Promise((resolve) =&gt; { server = app.listen(0, &#x27;127.0.0.1&#x27;, resolve); });
+  base = `http://127.0.0.1:${server.address().port}`;
+});
+after(async () =&gt; {
+  server.closeAllConnections();
+  await new Promise((resolve) =&gt; server.close(resolve));
+});
+
+const call = (method, body, type) =&gt; fetch(base + &#x27;/echo&#x27;, {
+  method, body, headers: type ? { &#x27;Content-Type&#x27;: type } : {}, signal: AbortSignal.timeout(2000),
+});
+
+test(&#x27;POST の JSON は、そのまま後ろへ進む&#x27;, async () =&gt; {
+  const res = await call(&#x27;POST&#x27;, &#x27;{&quot;a&quot;:1}&#x27;, &#x27;application/json&#x27;);
+  assert.equal(res.status, 200);
+  assert.deepEqual(await res.json(), { method: &#x27;POST&#x27;, body: { a: 1 } });
+});
+
+test(&#x27;charset が付いていても JSON として通す&#x27;, async () =&gt; {
+  const res = await call(&#x27;PATCH&#x27;, &#x27;{&quot;a&quot;:1}&#x27;, &#x27;application/json; charset=utf-8&#x27;);
+  assert.equal(res.status, 200);
+});
+
+test(&#x27;POST・PUT・PATCH で JSON でなければ 415 の JSON&#x27;, async () =&gt; {
+  for (const method of [&#x27;POST&#x27;, &#x27;PUT&#x27;, &#x27;PATCH&#x27;]) {
+    const res = await call(method, &#x27;a=1&#x27;, &#x27;application/x-www-form-urlencoded&#x27;);
+    assert.equal(res.status, 415, method);
+    assert.equal((await res.json()).error, &#x27;unsupported_media_type&#x27;, method);
+  }
+});
+
+test(&#x27;Content-Type が無い POST も 415&#x27;, async () =&gt; {
+  const res = await call(&#x27;POST&#x27;, &#x27;x&#x27;);
+  assert.equal(res.status, 415);
+});
+
+test(&#x27;415 のとき、後ろのハンドラは動かない&#x27;, async () =&gt; {
+  const before = handled;
+  await call(&#x27;POST&#x27;, &#x27;a=1&#x27;, &#x27;text/plain&#x27;);
+  assert.equal(handled, before);
+});
+
+test(&#x27;GET と DELETE は、そのまま進む&#x27;, async () =&gt; {
+  assert.equal((await call(&#x27;GET&#x27;)).status, 200);
+  assert.equal((await call(&#x27;DELETE&#x27;)).status, 200);
+});</pre></div></details></div>
+<div class="sample" id="f-exercises-session-app-mjs"><h4>exercises/session-app.mjs</h4><details class="code-fold"><summary>コードを見る（52 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/session-app.mjs">// 練習問題8: express-session の設定と使い方のバグを直す
+// 買い物かごとログインのある小さなアプリです。第22章で自分で作ったセッションと同じことを、express-session で正しくしてください。
+//   $ bash check-session.sh                  （このファイルを 127.0.0.1:9318 で起動して確かめる）
+//   $ SESSION_SECRET=…（32文字以上） PORT=9318 node session-app.mjs
+// 仕様は exercises/README.md の問題8です。
+import express from &#x27;express&#x27;;
+import session from &#x27;express-session&#x27;;
+
+const PASSWORD = &#x27;dev-only-password&#x27;; // 練習用の決まった値。本物のパスワードの確かめは第22章と第10部
+
+const app = express();
+app.disable(&#x27;x-powered-by&#x27;);
+app.use(express.json());
+app.use(
+  session({
+    secret: &#x27;keyboard cat&#x27;,
+    resave: false,
+    saveUninitialized: true,
+    cookie: { httpOnly: true },
+  }),
+);
+
+app.get(&#x27;/me&#x27;, (req, res) =&gt; {
+  res.json({ user: req.session.user ?? null, cart: req.session.cart ?? [] });
+});
+
+// 買い物かごに入れる（ログインしていなくてもよい）
+app.post(&#x27;/cart&#x27;, (req, res) =&gt; {
+  const item = req.body?.item;
+  if (typeof item !== &#x27;string&#x27; || item === &#x27;&#x27;) return res.status(422).json({ error: &#x27;item が必要です&#x27; });
+  req.session.cart = [...(req.session.cart ?? []), item];
+  res.json({ cart: req.session.cart });
+});
+
+app.post(&#x27;/login&#x27;, (req, res) =&gt; {
+  const { name, password } = req.body ?? {};
+  if (typeof name !== &#x27;string&#x27; || name === &#x27;&#x27; || password !== PASSWORD) {
+    return res.status(401).json({ error: &#x27;名前かパスワードが違います&#x27; });
+  }
+  req.session.user = { name };
+  res.json({ ok: true });
+});
+
+app.post(&#x27;/logout&#x27;, (req, res) =&gt; {
+  delete req.session.user;
+  res.json({ ok: true });
+});
+
+const port = Number(process.env.PORT ?? 9318);
+app.listen(port, &#x27;127.0.0.1&#x27;, () =&gt; {
+  console.log(`http://127.0.0.1:${port}/ で待っています`);
+});</pre></div></details></div>
+<div class="sample" id="f-exercises-tasks-router-mjs"><h4>exercises/tasks-router.mjs</h4><pre class="code js" data-cap="exercises/tasks-router.mjs">// 練習問題3: タスクのルートを express.Router にまとめる関数を作ってください。
+// 要件は README にあります。
+// 確かめ方: node --test tasks-router.test.mjs
+import express from &#x27;express&#x27;;
+
+export function createTasksRouter(tasks) {
+  const router = express.Router();
+  // ここを書く
+  return router;
+}</pre></div>
+<div class="sample" id="f-exercises-tasks-router-test-mjs"><h4>exercises/tasks-router.test.mjs</h4><details class="code-fold"><summary>コードを見る（66 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/tasks-router.test.mjs">// 練習問題3 用: tasks-router.mjs のテスト。/api/tasks の下に付けて、fetch で確かめる
+// 使い方: node --test tasks-router.test.mjs
+//   模範解答を試す: MODULE=../solutions/tasks-router.mjs node --test tasks-router.test.mjs
+import { test, before, after } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import path from &#x27;node:path&#x27;;
+import { pathToFileURL } from &#x27;node:url&#x27;;
+import express from &#x27;express&#x27;;
+
+const { createTasksRouter } = await import(pathToFileURL(path.resolve(import.meta.dirname, process.env.MODULE ?? &#x27;./tasks-router.mjs&#x27;)).href);
+
+const tasks = [
+  { id: 1, title: &#x27;牛乳を買う&#x27;, done: false },
+  { id: 2, title: &#x27;第24章を読む&#x27;, done: true },
+  { id: 3, title: &#x27;洗濯&#x27;, done: false },
+];
+const app = express();
+app.set(&#x27;env&#x27;, &#x27;test&#x27;);
+app.use(&#x27;/api/tasks&#x27;, createTasksRouter(tasks));
+app.use((req, res) =&gt; res.status(404).json({ error: &#x27;app_not_found&#x27; }));
+
+let server;
+let base;
+before(async () =&gt; {
+  await new Promise((resolve) =&gt; { server = app.listen(0, &#x27;127.0.0.1&#x27;, resolve); });
+  base = `http://127.0.0.1:${server.address().port}`;
+});
+after(async () =&gt; {
+  server.closeAllConnections();
+  await new Promise((resolve) =&gt; server.close(resolve));
+});
+
+const get = (url) =&gt; fetch(base + url, { signal: AbortSignal.timeout(2000) });
+
+test(&#x27;createTasksRouter は Router（関数）を返す&#x27;, () =&gt; {
+  assert.equal(typeof createTasksRouter([]), &#x27;function&#x27;);
+});
+
+test(&#x27;GET /api/tasks: 全部&#x27;, async () =&gt; {
+  const res = await get(&#x27;/api/tasks&#x27;);
+  assert.equal(res.status, 200);
+  assert.deepEqual(await res.json(), tasks);
+});
+
+test(&#x27;GET /api/tasks?done=true・false: 絞り込む&#x27;, async () =&gt; {
+  assert.deepEqual((await (await get(&#x27;/api/tasks?done=true&#x27;)).json()).map((t) =&gt; t.id), [2]);
+  assert.deepEqual((await (await get(&#x27;/api/tasks?done=false&#x27;)).json()).map((t) =&gt; t.id), [1, 3]);
+});
+
+test(&#x27;GET /api/tasks?done=yes: 400&#x27;, async () =&gt; {
+  const res = await get(&#x27;/api/tasks?done=yes&#x27;);
+  assert.equal(res.status, 400);
+  assert.equal((await res.json()).error, &#x27;bad_request&#x27;);
+});
+
+test(&#x27;GET /api/tasks/2: 1件&#x27;, async () =&gt; {
+  const res = await get(&#x27;/api/tasks/2&#x27;);
+  assert.equal(res.status, 200);
+  assert.deepEqual(await res.json(), tasks[1]);
+});
+
+test(&#x27;GET /api/tasks/9: 404 の JSON（Router の中で返す）&#x27;, async () =&gt; {
+  const res = await get(&#x27;/api/tasks/9&#x27;);
+  assert.equal(res.status, 404);
+  assert.equal((await res.json()).error, &#x27;not_found&#x27;);
+});</pre></div></details></div>
+</article>
+</section>
+  </main>
+</div>
+
+<script src="../../../html-assets/course.js"></script>
+<script src="../../../html-assets/js-lab.js"></script>
+<script src="ch24.js"></script>
+</body>
+</html>
