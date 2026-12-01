@@ -1,0 +1,1 @@
+- 動かす: `enum-demo.ts`（Node.js の型の除去が断る書き方。Node.js と同じ SyntaxError になる）と `floating.ts`（tsc では見つからない間違い）を、ページの中の TypeScript 6.0.3 で動かす・確かめる

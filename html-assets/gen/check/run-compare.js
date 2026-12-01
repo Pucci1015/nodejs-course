@@ -1,6 +1,7 @@
-// 使い方: node sqlite-compare.js <サンプル.mjs> ...
-// node:sqlite を使うサンプルを、Node.js と、ブラウザ（vendor/sql-wasm.js + node-sqlite.js + js-lab.js）の両方で動かし、
-// 標準出力が同じかを比べる。./ で始まる import は、中身をつなげて1つのコードにする（export と import の行は外す）。
+// 使い方: node run-compare.js <サンプル.mjs または .ts> ...
+// サンプルを、Node.js と、ブラウザ（js-lab.js の「▶ 動かす」と同じ動かし方）の両方で動かし、標準出力が同じかを比べる。
+// node:sqlite を使うもの（DatabaseSync）は node-sqlite.js で、.ts は ts-lab.js で型を消してから動かす。
+// ./ で始まる import は、中身をつなげて1つのコードにする（export と import の行は外す）。
 // 違えば終了コード 1。ページの「▶ 動かす」に入れるサンプルを、入れる前に確かめるのに使う。
 const { execFileSync } = require('child_process');
 const fs = require('fs');
@@ -28,15 +29,24 @@ function flatten(file, seen = new Set()) {
   const p = await b.newPage();
   const html = `<!doctype html><meta charset="utf-8"><body><script src="file://${ASSETS}/course.js"></script>
 <script src="file://${ASSETS}/vendor/sql-wasm.js"></script><script src="file://${ASSETS}/node-sqlite.js"></script>
+<script src="file://${ASSETS}/vendor/zod.js"></script><script src="file://${ASSETS}/vendor/typescript.js"></script><script src="file://${ASSETS}/vendor/ts-libs.js"></script><script src="file://${ASSETS}/ts-lab.js"></script>
 <script src="file://${ASSETS}/js-lab.js"></script>`;
-  const tmp = path.join(require('os').tmpdir(), `sqlite-compare-${process.pid}.html`);
+  const tmp = path.join(require('os').tmpdir(), `run-compare-${process.pid}.html`);
   fs.writeFileSync(tmp, html);
   await p.goto('file://' + tmp);
   let bad = 0;
   for (const file of process.argv.slice(2)) {
-    const want = execFileSync(process.execPath, ['--no-warnings', path.basename(file)], { cwd: path.dirname(path.resolve(file)), encoding: 'utf8' });
+    // 例外で終わるサンプルは、標準出力に「!! 名前: 文」を足して比べる（ページの側も同じ形で出す）
+    let want;
+    try {
+      want = execFileSync(process.execPath, ['--no-warnings', path.basename(file)], { cwd: path.dirname(path.resolve(file)), encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+    } catch (e) {
+      const m = /^(\w*Error)(?: \[\w+\])?: (.*)$/m.exec(e.stderr);
+      want = `${e.stdout}!! ${m ? `${m[1]}: ${m[2]}` : 'error'}\n`;
+    }
     const code = flatten(file);
-    const got = await p.evaluate(async (code) => {
+    const isTs = /\.m?ts$/.test(file);
+    const got = await p.evaluate(async ([code, isTs]) => {
       const lines = [];
       const cons = {
         log: (...a) => lines.push(JsLab.logFormat(a)),
@@ -45,12 +55,14 @@ function flatten(file, seen = new Set()) {
       };
       const AsyncFunction = (async () => {}).constructor;
       try {
-        await new AsyncFunction('console', `'use strict';\nconst { DatabaseSync } = await NodeSqlite.load();\n${code}`)(cons);
+        const js = isTs ? TsLab.strip(code) : code;
+        const pre = /DatabaseSync/.test(js) ? 'const { DatabaseSync } = await NodeSqlite.load();\n' : '';
+        await new AsyncFunction('console', `'use strict';\n${pre}${js}`)(cons);
       } catch (e) {
         lines.push(`!! ${e.name}: ${e.message}`);
       }
       return lines.join('\n') + '\n';
-    }, code);
+    }, [code, isTs]);
     const same = want === got;
     if (!same) bad++;
     console.log(`${same ? 'SAME' : 'DIFF'} ${file}`);

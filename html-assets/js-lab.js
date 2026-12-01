@@ -365,6 +365,7 @@ function repl(root) {
 // console.log の出力を、左に経過時間を付けて表示する。unhandled rejection も表示する（ブラウザでは止まらない）。
 // <script type="text/plain" class="prelude"> を中に置くと、コードの前に足して動かす（表示はしない）。
 // コードの中の import { … } from 'node:…' の行は外して動かすので、使うものは prelude で用意する。
+// data-libs="zod" と書くと、import … from 'zod' の行も外す（vendor/zod.js が入れた z をそのまま使う）。
 const AsyncFunction = (async () => {}).constructor;
 let activeRun = null;
 window.addEventListener('unhandledrejection', (e) => {
@@ -391,7 +392,13 @@ function runner(root) {
   play.type = 'button'; play.className = 'btn primary'; play.textContent = '▶ 動かす';
   const undo = document.createElement('button');
   undo.type = 'button'; undo.className = 'btn'; undo.textContent = '元に戻す';
-  head.append(play, undo);
+  // .ts のファイルは、ts-lab.js があれば、型を消してから動かす。「tsc で確かめる」も付ける
+  const isTs = /\.m?ts$/.test(name) && window.TsLab;
+  const tsc = document.createElement('button');
+  tsc.type = 'button'; tsc.className = 'btn'; tsc.textContent = 'tsc で確かめる';
+  head.append(play);
+  if (isTs) head.append(tsc);
+  head.append(undo);
   const outEl = document.createElement('div');
   outEl.className = 'runner-out';
   outEl.setAttribute('aria-live', 'polite');
@@ -429,7 +436,13 @@ function runner(root) {
     activeRun = me;
     try {
       // import { … } from 'node:…' の行は、ブラウザでは書けないので外す（中身は prelude で用意する）
-      const code = ta.value.replace(/^[ \t]*import\s[^;\n]*\sfrom\s+['"]node:[^'"]+['"];?[ \t]*$/gm, '');
+      let code = ta.value.replace(/^[ \t]*import\s[^;\n]*\sfrom\s+['"]node:[^'"]+['"];?[ \t]*$/gm, '');
+      // data-libs="zod hono" のパッケージも、ページが先に読んだもの（vendor/）を使うので、import の行を外す
+      for (const lib of (root.dataset.libs || '').split(/\s+/).filter(Boolean)) {
+        const q = lib.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&');
+        code = code.replace(new RegExp(`^[ \\t]*import\\s[^;\\n]*\\sfrom\\s+['"]${q}['"];?[ \\t]*$`, 'gm'), '');
+      }
+      if (isTs) code = window.TsLab.strip(code);
       const fn = new AsyncFunction('console', `'use strict';\n${prelude}\n${code}`);
       await fn(cons);
     } catch (err) {
@@ -438,6 +451,24 @@ function runner(root) {
     }
     // 後から動くタイマーの unhandled rejection も表示できるように、しばらく受け付ける
     setTimeout(() => { if (activeRun === me && id === runId) activeRun = null; }, 5000);
+  });
+  tsc.addEventListener('click', () => {
+    ++runId;
+    outEl.textContent = '';
+    const line = (kind, text) => {
+      const d = document.createElement('div');
+      d.className = `rl rl-${kind}`;
+      const ms = document.createElement('span');
+      ms.className = 'rl-ms';
+      const tx = document.createElement('span');
+      tx.textContent = text;
+      d.append(ms, tx);
+      outEl.append(d);
+    };
+    line('c', '$ npx tsc');
+    const r = window.TsLab.check(name, ta.value);
+    if (r.text) line(r.count ? 'e' : 'o', r.text.replace(/\n+$/, ''));
+    line('n', r.count ? `↑ エラー ${r.count} 個（終了コード 2）。型のエラーがあっても、node ${name} は動きます` : '何も出ない = エラー 0 個（終了コード 0）');
   });
 }
 

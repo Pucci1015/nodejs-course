@@ -1,0 +1,1 @@
+- 動かす: `lie.ts`・`infer.ts`・`conditional.ts`・`brand.ts`・`json-schema.ts` を、ページの中の TypeScript 6.0.3 と zod 4.6.7 で動かす・確かめる。「▶ 動かす」の出力は Node.js と、「tsc で確かめる」の出力は本物の tsc と同じであることを確かめました
