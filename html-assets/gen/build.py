@@ -49,6 +49,9 @@ def build(key):
                 src = re.sub(r'^import [^\n]*\n', '', src, flags=re.M)
             if spec.get('escape_html'):
                 src = html.escape(src, quote=False)  # <textarea> の中に入れるとき
+            if spec.get('json'):
+                # JS の中に文字列として入れるとき（.ts のコードを、ページで TsLab.strip してから動かすなど）。</script> で切れないよう < も \u003c に
+                src = json.dumps(src.rstrip(), ensure_ascii=False).replace('<', '\\u003c')
             s = s.replace(f'/*@{ph}@*/', src.rstrip())
         wr(os.path.join(hand, name.replace('.tpl.', '.')), s)
     subprocess.run([sys.executable, os.path.join(HERE, 'gen.py'), chdir, hand], check=True)
