@@ -9,4 +9,5 @@ Playwright（Chromium）で、作った `index.html` を開いて確かめます
 | `shot.js` | `node shot.js <index.html> 出力の頭 [hash] [幅] [高さ]`。ページを撮り、エラーとはみ出しを表示する |
 | `wide.js` | `node wide.js <index.html> 390 exercises`。はみ出す量と、はみ出している要素 |
 | `runners.js` | `node runners.js <index.html> ...`。`.runner`（▶ 動かす）を全部押して出力を表示し、受け取られなかった例外が出たら終了コード 1 |
+| `sqlite-compare.js` | `node sqlite-compare.js <サンプル.mjs> ...`。`node:sqlite` を使うサンプルを、Node.js とページ（`node-sqlite.js`）の両方で動かし、出力が同じか（SAME・DIFF）を表示する |
 | `repltest.js` | 標準入力の式を `JsLab.runInput` で動かす（REPL の出力を Node.js と比べる） |

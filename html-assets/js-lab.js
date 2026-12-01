@@ -219,6 +219,68 @@ function reduceToSingleString(ctx, output, base, braces, kind, recurseTimes, val
 // console.log の形: 文字列はそのまま、ほかは inspect。%s などの書式は扱わない
 const logFormat = (args) => args.map((a) => (typeof a === 'string' ? a : inspect(a))).join(' ');
 
+/* ------------------------------------------------------------ console.table */
+// Node.js の lib/internal/console/constructor.js の table と lib/internal/cli_table.js をまねたもの。
+// 文字の幅は、全角（漢字・かな・全角の記号・絵文字）を 2、それ以外を 1 と数える。
+function isFullWidth(c) {
+  return c >= 0x1100 && (c <= 0x115f || c === 0x2329 || c === 0x232a || (c >= 0x2e80 && c <= 0x3247 && c !== 0x303f) ||
+    (c >= 0x3250 && c <= 0x4dbf) || (c >= 0x4e00 && c <= 0xa4c6) || (c >= 0xa960 && c <= 0xa97c) ||
+    (c >= 0xac00 && c <= 0xd7a3) || (c >= 0xf900 && c <= 0xfaff) || (c >= 0xfe10 && c <= 0xfe19) ||
+    (c >= 0xfe30 && c <= 0xfe6b) || (c >= 0xff01 && c <= 0xff60) || (c >= 0xffe0 && c <= 0xffe6) ||
+    (c >= 0x1b000 && c <= 0x1b001) || (c >= 0x1f200 && c <= 0x1f251) || (c >= 0x1f300 && c <= 0x1f64f) ||
+    (c >= 0x20000 && c <= 0x3fffd));
+}
+function stringWidth(s) {
+  let w = 0;
+  for (const ch of s.normalize('NFC')) {
+    const c = ch.codePointAt(0);
+    if (isFullWidth(c)) w += 2;
+    else if (!(c <= 0x1f || (c >= 0x7f && c <= 0x9f) || (c >= 0x300 && c <= 0x36f) || (c >= 0x200b && c <= 0x200f) ||
+      (c >= 0x20d0 && c <= 0x20ff) || (c >= 0xfe00 && c <= 0xfe0f) || (c >= 0xfe20 && c <= 0xfe2f) || (c >= 0xe0100 && c <= 0xe01ef))) w += 1;
+  }
+  return w;
+}
+function renderTable(head, columns) {
+  const rows = [];
+  const widths = head.map((h) => stringWidth(h) + 2);
+  const n = Math.max(0, ...columns.map((c) => c.length));
+  for (let i = 0; i < head.length; i++) {
+    for (let j = 0; j < n; j++) {
+      rows[j] ??= [];
+      const v = (rows[j][i] = Object.hasOwn(columns[i], j) ? columns[i][j] : '');
+      widths[i] = Math.max(widths[i], stringWidth(v) + 2);
+    }
+  }
+  const line = (l, m, r) => l + widths.map((w) => '─'.repeat(w)).join(m) + r;
+  const row = (cells) => '│' + cells.map((c, i) => ` ${c}${' '.repeat(widths[i] - stringWidth(c) - 1)}`).join('│') + '│';
+  return [line('┌', '┬', '┐'), row(head), line('├', '┼', '┤'), ...rows.map(row), line('└', '┴', '┘')].join('\n');
+}
+function tableFormat(data) {
+  if (data === null || typeof data !== 'object') return logFormat([data]);
+  const cell = (v) => inspect(v, { depth: v !== null && typeof v === 'object' && !Array.isArray(v) && Object.keys(v).length > 2 ? -1 : 0 });
+  const keys = [];
+  const map = {};
+  const values = [];
+  let hasPrimitive = false;
+  const index = Object.keys(data);
+  index.forEach((k, i) => {
+    const item = data[k];
+    if (item !== null && typeof item === 'object') {
+      for (const key of Object.keys(item)) {
+        if (!map[key]) { map[key] = []; keys.push(key); }
+        map[key][i] = cell(item[key]);
+      }
+    } else {
+      hasPrimitive = true;
+      values[i] = cell(item);
+    }
+  });
+  const head = ['(index)', ...keys];
+  const columns = [index, ...keys.map((k) => map[k])];
+  if (hasPrimitive) { head.push('Values'); columns.push(values); }
+  return renderTable(head, columns);
+}
+
 /* ------------------------------------------------------------ ブラウザの中の REPL */
 // 入力を「間接の eval」（(0, eval)(コード)）で、ページの一番外で動かす。strict モードではない（Node.js の REPL と同じ）。
 // 行の先頭の const・let は var に変えて動かす（次の入力からも使えるように。Node.js の REPL も、次の入力から使える）。
@@ -361,6 +423,7 @@ function runner(root) {
     const cons = {
       log: (...a) => out('o', logFormat(a)), info: (...a) => out('o', logFormat(a)),
       error: (...a) => out('e', logFormat(a)), warn: (...a) => out('e', logFormat(a)),
+      table: (data) => out('o', tableFormat(data)),
     };
     const me = { out };
     activeRun = me;
@@ -383,5 +446,5 @@ function setup() {
   for (const el of document.querySelectorAll('.runner')) runner(el);
 }
 
-window.JsLab = { inspect, logFormat, repl, runner, runInput, setup, esc };
+window.JsLab = { inspect, logFormat, tableFormat, repl, runner, runInput, setup, esc };
 })();

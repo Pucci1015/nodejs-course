@@ -1,0 +1,1941 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<!-- この HTML は ch34-redis の README.md・exercises・solutions・samples から作ったものです。
+     中身を直すときは、まず Markdown とコードを直し、HTML にも同じ変更を入れてください（html/README.md）。
+     共通の見た目と動きは ../../../html-assets/、この章だけのものは ch34.css・ch34.js にあります。 -->
+<title>第34章 キャッシュと Redis 入門</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+JP:wght@400;500;700&family=JetBrains+Mono:wght@400;600&display=swap">
+
+<link rel="stylesheet" href="../../../html-assets/course.css">
+<link rel="stylesheet" href="ch34.css">
+</head>
+<body>
+<header class="top">
+  <div class="top-inner">
+    <div class="crumb">第6部 データベース ／ ch34-redis</div>
+    <div class="title-row">
+      <h1>第34章 キャッシュと Redis 入門</h1>
+      <div class="progress" title="「やった」「できた」に付けた印の数（このブラウザにだけ保存されます）">
+        <span class="bar"><i id="prog-bar"></i></span><span id="prog-text">0 / 0</span>
+      </div>
+    </div>
+    <nav class="tabs" aria-label="ページの切り替え">
+      <a href="#text" data-tab="text">本文</a>
+      <a href="#exercises" data-tab="exercises">練習問題と解答</a>
+      <a href="#samples" data-tab="samples">サンプルのコード</a>
+    </nav>
+  </div>
+</header>
+
+<div class="wrap">
+  <div class="toc-col">
+    <button class="btn toc-toggle" id="toc-toggle" aria-expanded="false" aria-controls="toc">目次を開く</button>
+    <nav class="toc" id="toc" aria-label="目次"><ol id="toc-list"></ol></nav>
+  </div>
+  <main>
+<section class="view" id="view-text" data-view="text">
+<article>
+<h2 id="intro" data-toc="はじめに">はじめに</h2>
+<p class="lead">第5部では、回数の制限（第24章）、セッション（第24章の express-session）、SSE のハブ（第27章）を、サーバの<strong>メモリ</strong>に置きました。メモリに置いたものは、サーバを止めると消え、サーバを2台にすると、台ごとに別々になってしまいます。
+この章では、そうしたものを置く場所として <strong>Redis</strong>（レディス）を使います。Redis は、キーと値の組をメモリに置く、とても速いデータベースです。キャッシュ、回数の制限、セッション、Pub/Sub（知らせを配る）を、手を動かして作ります。</p>
+<div class="tbl"><table><tr><th>項目</th><th>内容</th></tr><tr><td>所要時間の目安</td><td>4〜5時間</td></tr><tr><td>前提</td><td>第32章（Docker と Compose、<code>compose.yaml</code>）、第5部 第24章（ミドルウェア、回数の制限、express-session）、第4部 第22章（Cookie とセッション）</td></tr><tr><td>この章のゴール</td><td>Redis が何に向いていて、何に向いていないかを説明できる / redis-cli で文字列・期限（TTL）・数・ハッシュを扱える / Node.js から Redis を使える / cache-aside でキャッシュを作り、データが変わったら消せる / <code>INCR</code> と期限で、サーバが何台でも正しく回数を制限できる / セッションを Redis に置き、2台のサーバで共有できる / Pub/Sub で、プロセスの間に知らせを配れる</td></tr></table></div>
+<div class="tbl"><table><tr><th>フォルダ</th><th>中身</th></tr><tr><td><a href="#samples">samples/</a></td><td>本文で書くプログラムの完成形（<code>redis.mjs</code>・<code>first-redis.mjs</code>・<code>cache-try.mjs</code>・<code>counter-race.mjs</code>・<code>rate-limit-try.mjs</code>・<code>session-store.mjs</code>・<code>server.mjs</code>・<code>pubsub.mjs</code>）</td></tr><tr><td><a href="#exercises">exercises/</a></td><td>練習問題（テストは Redis を使う）</td></tr><tr><td><a href="#exercises">solutions/</a></td><td>模範解答</td></tr></table></div>
+<div class="note">
+<span class="note-title">このページの使い方</span>
+<ul>
+<li>このページは、章の <code>README.md</code>・練習問題・模範解答・サンプルを1つにまとめ、<strong>動く図</strong>、<strong>試せる部品</strong>、<strong>実行結果の再生</strong>を足したものです。黒い枠の「ターミナル」は、<b>▶ 動かす</b>を押すと、コマンドを打って結果が出る様子を再生します。本物ではないので、<strong>実際の Mac のターミナルでも必ず打ってください</strong>。</li>
+<li>「手を動かす」と練習問題には印（<b>やった</b> / <b>できた</b>）を付けられます。印はこのブラウザにだけ保存されます。</li>
+<li>「式と結果」の表は、<b>予想してから押す</b>で結果が出ます。先に自分で予想するか、REPL に打ってから押してください。</li>
+<li>点線が付いた語に触れると、短い説明が出ます。上のタブの「用語集」で一覧を見られます。</li>
+<li>広い画面では、タブの右の<b>本文と並べて見る</b>で、左に本文、右に練習問題を並べられます。</li>
+</ul>
+</div>
+<div class="note tip"><span class="note-title">読み方</span><ul><li>この章のコマンドは、<code>~/dev/part06/ch34-redis/</code> で実行します。手を動かして作るファイルは、このフォルダの直下に置きます。
+<pre class="code sh">$ cd ~/dev/part06/ch34-redis</pre></li><li>Redis は、第32章の <code>compose.yaml</code> に、もう書いてあります。<code>docker compose up -d --wait</code> で、PostgreSQL と一緒に動きます。Mac の <strong>6380</strong> 番で待っています。</li><li>5節で、ポート <strong>9457</strong> と <strong>9458</strong> で、同じサーバを2つ動かします。</li></ul></div>
+<h3 id="later">この章で学ぶことを、後でどこで使うか</h3>
+<div class="tbl"><table><tr><th>この章で学ぶこと</th><th>後で使う場面</th></tr><tr><td>キャッシュ（3節）</td><td>第12部 第65章（CDN と <code>Cache-Control</code>。キャッシュをどこに置くか）、第12部 第66章（計測してから速くする）</td></tr><tr><td><code>INCR</code> と回数の制限（4節）</td><td>第10部（ログインを何度も試されないように）、第12部（サーバを複数台にする）</td></tr><tr><td>セッションを Redis に（5節）</td><td>第10部 第52章（ログインとセッション）、第12部（複数台）</td></tr><tr><td>Pub/Sub（6節）</td><td>第12部 第64章（BullMQ で仕事の列。中で Redis を使う）、第12部 第66章（複数台で SSE を配る）</td></tr></table></div>
+<h2 id="s0" data-toc="0. Redis とは">0. Redis とは</h2>
+<div class="tbl"><table><tr><th></th><th>PostgreSQL（第32章）</th><th>Redis（この章）</th></tr><tr><td>データの形</td><td>表と行。SQL で探す</td><td>キーと値の組。キーを知っていれば、すぐ取り出せる</td></tr><tr><td>置き場所</td><td>ディスク（メモリはキャッシュとして使う）</td><td>メモリ（ディスクへの保存は、おまけ）</td></tr><tr><td>速さ</td><td>1回の SQL で 0.1〜数ミリ秒</td><td>1回のコマンドで 0.1 ミリ秒ほど</td></tr><tr><td>期限</td><td>無い（自分で消す）</td><td>キーごとに「何秒後に消す」を付けられる（TTL）</td></tr><tr><td>向いているもの</td><td>なくなっては困るデータ（タスク、ユーザー、注文）</td><td>なくなっても作り直せるもの、短い間だけのもの（キャッシュ、回数、セッション、知らせ）</td></tr></table></div>
+<p>Redis の大事な性質:</p>
+<ul><li><strong>コマンドは1つずつ順番に動きます</strong>。ほかのコマンドが途中に割り込まないので、<code>INCR</code>（1 増やす）のようなコマンドは、何台のサーバから同時に送っても、数がずれません（4節）。</li><li><strong>メモリに置く</strong>ので、入れられる量はメモリの大きさまでです。いっぱいになったときの動き（古いものから消す、など）は設定で決めます。</li><li>サーバを止めたときに、データをディスクに残す設定もありますが、<strong>なくなっては困るデータの置き場所にはしません</strong>。この教材の <code>compose.yaml</code> の Redis は、コンテナを消すとデータも消えると考えてください。</li></ul>
+<h2 id="s1" data-toc="1. redis-cli で触る">1. redis-cli で触る</h2>
+<p><code>redis-cli</code> は、Redis にコマンドを打つための道具です。Redis のコンテナの中に入っています（第32章の psql と同じ考え方です）。</p>
+<h3 id="s1-1">1.1 手を動かす: 文字列・期限・数</h3>
+<div class="sim" data-sim="te-s1-1-1"></div>
+<p><code>127.0.0.1:6379&gt;</code> が出たら、コマンドを打てます（コンテナの中では、Redis は 6379 番で待っています）。</p>
+<pre class="code sh-file" data-cap="text">127.0.0.1:6379&gt; PING
+PONG
+127.0.0.1:6379&gt; SET greeting hello
+OK
+127.0.0.1:6379&gt; GET greeting
+&quot;hello&quot;
+127.0.0.1:6379&gt; GET nothing
+(nil)
+127.0.0.1:6379&gt; SET otp:alice 123456 EX 30
+OK
+127.0.0.1:6379&gt; TTL otp:alice
+(integer) 27
+127.0.0.1:6379&gt; TTL greeting
+(integer) -1
+127.0.0.1:6379&gt; TTL nothing
+(integer) -2
+127.0.0.1:6379&gt; INCR views:task:2
+(integer) 1
+127.0.0.1:6379&gt; INCR views:task:2
+(integer) 2
+127.0.0.1:6379&gt; INCRBY views:task:2 10
+(integer) 12
+127.0.0.1:6379&gt; EXISTS greeting nothing
+(integer) 1</pre>
+<div class="tbl"><table><tr><th>コマンド</th><th>意味</th></tr><tr><td><code>PING</code></td><td>つながっているか確かめる。<code>PONG</code> が返る</td></tr><tr><td><code>SET キー 値</code></td><td>キーに値を入れる（前の値は上書き）</td></tr><tr><td><code>GET キー</code></td><td>値を読む。無ければ <code>(nil)</code>（JavaScript では <code>null</code>）</td></tr><tr><td><code>SET キー 値 EX 秒</code></td><td>期限付きで入れる。秒がたつと、Redis が自動で消す</td></tr><tr><td><code>TTL キー</code></td><td>消えるまでの残りの秒数。<strong><code>-1</code> は期限なし、<code>-2</code> はキーが無い</strong></td></tr><tr><td><code>EXPIRE キー 秒</code></td><td>今あるキーに期限を付ける（付け直す）</td></tr><tr><td><code>INCR キー</code>・<code>INCRBY キー 数</code></td><td>数を 1（か、その数）増やして、増やした後の数を返す。無いキーは 0 から</td></tr><tr><td><code>EXISTS キー …</code></td><td>あるキーの数</td></tr><tr><td><code>DEL キー …</code></td><td>消す。消した数を返す</td></tr></table></div>
+<ul><li>Redis の値は、いつも<strong>文字列</strong>です。<code>INCR</code> は、文字列を数として読んで、1 増やして、また文字列で入れます。</li><li>キーの名前は、<code>views:task:2</code> のように <code>:</code> で区切るのが習わしです（<code>種類:何の:どれ</code>）。Redis にとっては、ただの文字列です。</li></ul>
+<h3 id="s1-2">1.2 手を動かす: ハッシュ</h3>
+<p>1つのキーの中に、名前と値の組をいくつも入れられる<strong>ハッシュ</strong>もあります。</p>
+<pre class="code sh-file" data-cap="text">127.0.0.1:6379&gt; HSET user:alice name alice visits 1
+(integer) 2
+127.0.0.1:6379&gt; HINCRBY user:alice visits 1
+(integer) 2
+127.0.0.1:6379&gt; HGETALL user:alice
+1) &quot;name&quot;
+2) &quot;alice&quot;
+3) &quot;visits&quot;
+4) &quot;2&quot;
+127.0.0.1:6379&gt; SCAN 0 MATCH user:*
+1) &quot;0&quot;
+2) 1) &quot;user:alice&quot;
+127.0.0.1:6379&gt; DEL greeting otp:alice views:task:2 user:alice
+(integer) 4
+127.0.0.1:6379&gt; QUIT</pre>
+<div class="tbl"><table><tr><th>コマンド</th><th>意味</th></tr><tr><td><code>HSET キー 名前 値 …</code></td><td>ハッシュに入れる。新しく足した名前の数を返す</td></tr><tr><td><code>HINCRBY キー 名前 数</code></td><td>ハッシュの中の数を増やす</td></tr><tr><td><code>HGETALL キー</code></td><td>名前と値を、交互に全部返す</td></tr><tr><td><code>SCAN 0 MATCH パターン</code></td><td>パターンに合うキーを、少しずつ探す。1つ目の数（カーソル）が <code>0</code> に戻るまで、その数を渡して続ける</td></tr><tr><td><code>QUIT</code></td><td>redis-cli を終わる</td></tr></table></div>
+<p><code>KEYS パターン</code> という、キーを一度に全部探すコマンドもありますが、キーがたくさんあると、その間 Redis がほかのコマンドを受け付けなくなる（1つずつ順番に動くため）ので、本番では使いません。<code>SCAN</code> を使います。</p>
+<p>Redis には、ほかにもリスト（<code>LPUSH</code>・<code>LRANGE</code>）、集合（<code>SADD</code>）、順位付きの集合（<code>ZADD</code>。ランキングに使う）などの型があります。この章では、文字列とハッシュだけを使います。</p>
+<div class="fig" id="cli-lab">
+  <div class="fig-title">試す: redis-cli の模型</div>
+  <p class="fig-note">1節のコマンド（<code>PING</code>・<code>SET</code>（<code>EX</code>）・<code>GET</code>・<code>TTL</code>・<code>EXPIRE</code>・<code>INCR</code>・<code>INCRBY</code>・<code>EXISTS</code>・<code>DEL</code>・<code>HSET</code>・<code>HINCRBY</code>・<code>HGETALL</code>・<code>SCAN 0 MATCH</code>）だけを、ページの中で真似る<b>模型</b>です。本物の Redis ではありません。時計は本物ではなく、ボタンで進めます。日本語の値は、本物の redis-cli と同じく <code>\xe6…</code> のようにバイトで表示されます。</p>
+  <div class="row">
+    <button class="chip" type="button" data-cmd="SET otp:alice 123456 EX 30">SET otp:alice 123456 EX 30</button>
+    <button class="chip" type="button" data-cmd="TTL otp:alice">TTL otp:alice</button>
+    <button class="chip" type="button" data-cmd="GET otp:alice">GET otp:alice</button>
+    <button class="chip" type="button" data-cmd="INCR views:task:2">INCR views:task:2</button>
+    <button class="chip" type="button" data-cmd="HSET user:alice name alice visits 1">HSET user:alice …</button>
+    <button class="chip" type="button" data-cmd="SCAN 0 MATCH user:*">SCAN 0 MATCH user:*</button>
+    <button class="chip" type="button" data-cmd="SET title 牛乳">SET title 牛乳</button>
+    <button class="chip" type="button" data-cmd="GET title">GET title</button>
+  </div>
+  <ol class="lab-log cli-log" id="cli-out" aria-live="polite"></ol>
+  <form class="row" id="cli-form">
+    <code>127.0.0.1:6379&gt;</code>
+    <input id="cli-in" type="text" autocomplete="off" spellcheck="false" aria-label="redis-cli に打つコマンド" placeholder="GET greeting" style="flex:1;min-width:10em">
+    <button class="btn primary" type="submit">打つ</button>
+  </form>
+  <div class="row">
+    <button class="btn" type="button" data-tick>時計を10秒進める</button>
+    <button class="btn" type="button" data-reset>最初から</button>
+    <span>今: <b id="cli-now">0</b> 秒</span>
+  </div>
+</div>
+<h2 id="s2" data-toc="2. Node.js から Redis を使う">2. Node.js から Redis を使う</h2>
+<p>Node.js から Redis を使うパッケージは <strong>redis</strong>（node-redis）です。<code>setup-part06.sh</code> で、<code>~/dev/part06/node_modules</code> に入っています。</p>
+<h3 id="s2-1">2.1 手を動かす: つなぐ部品</h3>
+<p><code>redis.mjs</code> を作ります（完成形は <a href="#f-samples-redis-mjs">samples/redis.mjs</a>）。</p>
+<pre class="code js">import { createClient } from &#x27;redis&#x27;;
+
+// compose.yaml の Redis は、Mac の 127.0.0.1:6380 で待っている
+export const REDIS_URL = process.env.REDIS_URL ?? &#x27;redis://127.0.0.1:6380&#x27;;
+
+export async function createRedis() {
+  const redis = createClient({
+    url: REDIS_URL,
+    socket: {
+      // 切れたら 0.5 秒ごとにつなぎ直す。5 回続けて失敗したらあきらめる（何もしないと、いつまでも試し続ける）
+      reconnectStrategy: (retries) =&gt; (retries &gt;= 5 ? new Error(`Redis につながりません（${REDIS_URL}）`) : 500),
+    },
+  });
+  // error のイベントを受け取らないと、つながらないときに Node.js のプロセスが落ちる
+  redis.on(&#x27;error&#x27;, (err) =&gt; console.error(&#x27;Redis のエラー:&#x27;, err.message));
+  await redis.connect();
+  return redis;
+}</pre>
+<div class="tbl"><table><tr><th>書いたもの</th><th>意味</th></tr><tr><td><code>createClient({ url })</code></td><td>Redis の接続を作る。<code>redis://ホスト:ポート</code></td></tr><tr><td><code>reconnectStrategy</code></td><td>切れたときに、何ミリ秒後につなぎ直すか。<code>Error</code> を返すと、あきらめる</td></tr><tr><td><code>redis.on(&#x27;error&#x27;, …)</code></td><td>接続のエラーを受け取る。受け取らないと、プロセスが落ちる</td></tr><tr><td><code>await redis.connect()</code></td><td>つなぐ</td></tr><tr><td><code>await redis.close()</code></td><td>送ったコマンドの返事を待ってから、閉じる</td></tr></table></div>
+<ul><li>PostgreSQL の <code>pg</code> と違い、<strong>プールは要りません</strong>。node-redis は、1本の接続に、コマンドを次々と送り、返事を順に受け取ります（Redis がコマンドを1つずつ順番に動かすので、1本で足ります）。</li><li>Redis が動いていないと、<code>Redis のエラー: connect ECONNREFUSED 127.0.0.1:6380</code> が何回か出た後、<code>Redis につながりません</code> で終わります。<code>docker compose up -d --wait</code> を確かめてください。</li></ul>
+<h3 id="s2-2">2.2 手を動かす: コマンドを送る</h3>
+<p><code>first-redis.mjs</code> を作ります（完成形は <a href="#f-samples-first-redis-mjs">samples/first-redis.mjs</a>）。</p>
+<pre class="code js">import { createRedis } from &#x27;./redis.mjs&#x27;;
+
+const redis = await createRedis();
+
+// 文字列: SET と GET。値は、いつも文字列で返る
+await redis.set(&#x27;greeting&#x27;, &#x27;こんにちは&#x27;);
+console.log(&#x27;GET greeting:&#x27;, await redis.get(&#x27;greeting&#x27;));
+console.log(&#x27;無いキー:&#x27;, await redis.get(&#x27;no-such-key&#x27;));
+
+// 期限付き: setEx(キー, 秒, 値)。ttl は残りの秒数（-1 は期限なし、-2 はキーが無い）
+await redis.setEx(&#x27;otp:alice&#x27;, 30, &#x27;123456&#x27;);
+console.log(&#x27;TTL otp:alice:&#x27;, await redis.ttl(&#x27;otp:alice&#x27;), &#x27; TTL greeting:&#x27;, await redis.ttl(&#x27;greeting&#x27;), &#x27; TTL 無いキー:&#x27;, await redis.ttl(&#x27;no-such-key&#x27;));
+
+// 数: INCR は「読んで 1 足して書く」を1つのコマンドで行う。無いキーは 0 から
+await redis.del(&#x27;views:task:2&#x27;);
+console.log(&#x27;INCR:&#x27;, await redis.incr(&#x27;views:task:2&#x27;), await redis.incr(&#x27;views:task:2&#x27;), await redis.incr(&#x27;views:task:2&#x27;));
+console.log(&#x27;GET で読むと文字列:&#x27;, JSON.stringify(await redis.get(&#x27;views:task:2&#x27;)));
+
+// オブジェクトは JSON の文字列にして入れる
+const task = { id: 2, title: &#x27;本を返す&#x27;, dueDate: &#x27;2026-11-12&#x27; };
+await redis.set(&#x27;task:2&#x27;, JSON.stringify(task));
+console.log(&#x27;JSON で戻す:&#x27;, JSON.parse(await redis.get(&#x27;task:2&#x27;)));
+
+// ハッシュ: 1つのキーの中に、名前と値の組をいくつも持つ（値はやはり文字列）
+await redis.hSet(&#x27;user:alice&#x27;, { name: &#x27;alice&#x27;, visits: 1 });
+await redis.hIncrBy(&#x27;user:alice&#x27;, &#x27;visits&#x27;, 1);
+console.log(&#x27;HGETALL:&#x27;, await redis.hGetAll(&#x27;user:alice&#x27;));
+
+// 消す。del は消した数を返す
+console.log(&#x27;DEL:&#x27;, await redis.del([&#x27;greeting&#x27;, &#x27;otp:alice&#x27;, &#x27;views:task:2&#x27;, &#x27;task:2&#x27;, &#x27;user:alice&#x27;]));
+
+await redis.close();</pre>
+<div class="sim" data-sim="te-s2-2-1"></div>
+<div class="tbl"><table><tr><th>redis-cli</th><th>node-redis</th></tr><tr><td><code>SET k v</code></td><td><code>await redis.set(&#x27;k&#x27;, &#x27;v&#x27;)</code></td></tr><tr><td><code>GET k</code></td><td><code>await redis.get(&#x27;k&#x27;)</code>（無ければ <code>null</code>）</td></tr><tr><td><code>SET k v EX 30</code></td><td><code>await redis.setEx(&#x27;k&#x27;, 30, &#x27;v&#x27;)</code></td></tr><tr><td><code>TTL k</code>・<code>EXPIRE k 30</code></td><td><code>await redis.ttl(&#x27;k&#x27;)</code>・<code>await redis.expire(&#x27;k&#x27;, 30)</code></td></tr><tr><td><code>INCR k</code></td><td><code>await redis.incr(&#x27;k&#x27;)</code>（<strong>number</strong> で返る）</td></tr><tr><td><code>HSET k a 1 b 2</code></td><td><code>await redis.hSet(&#x27;k&#x27;, { a: 1, b: 2 })</code></td></tr><tr><td><code>HGETALL k</code></td><td><code>await redis.hGetAll(&#x27;k&#x27;)</code>（オブジェクト。値は文字列。無ければ <code>{}</code>）</td></tr><tr><td><code>DEL k1 k2</code></td><td><code>await redis.del([&#x27;k1&#x27;, &#x27;k2&#x27;])</code></td></tr></table></div>
+<ul><li>コマンドの名前は、<code>hSet</code>・<code>hGetAll</code> のように、2語目から大文字にした名前の関数です。</li><li>オブジェクトは <code>JSON.stringify</code> で文字列にして入れ、<code>JSON.parse</code> で戻します。<code>Date</code> は文字列になるので、戻しても <code>Date</code> にはなりません（第5部 第25章の JSON と同じ）。</li></ul>
+<h2 id="s3" data-toc="3. キャッシュ">3. キャッシュ</h2>
+<p><strong>キャッシュ</strong>は、作るのに時間のかかる結果を、近くの速い場所に取っておき、次から使い回すことです。</p>
+<h3 id="s3-1">3.1 手を動かす: cache-aside</h3>
+<p>いちばんよく使われる形は <strong>cache-aside</strong>（キャッシュを脇に置く）です。</p>
+<pre class="code sh-file" data-cap="text">読む:  1. Redis にあるか見る ──ある──▶ それを返す
+                  │無い
+                  ▼
+       2. データベースから読む → 3. Redis に期限付きで入れる → 4. 返す
+書く:  1. データベースを変える → 2. Redis のキャッシュを消す</pre>
+<p><code>cache-try.mjs</code> を作ります（完成形は <a href="#f-samples-cache-try-mjs">samples/cache-try.mjs</a>）。データベースの代わりに、300 ミリ秒かかる関数を使います。</p>
+<pre class="code js">import { setTimeout as sleep } from &#x27;node:timers/promises&#x27;;
+import { createRedis } from &#x27;./redis.mjs&#x27;;
+
+const redis = await createRedis();
+const KEY = &#x27;cache:tasks:open&#x27;;
+
+// データベースの代わり。読むのに 300 ミリ秒かかる、と考える
+const table = [
+  { id: 2, title: &#x27;本を返す&#x27; },
+  { id: 5, title: &#x27;報告書を書く&#x27; },
+];
+async function loadFromDb() {
+  await sleep(300);
+  return table.map((t) =&gt; ({ ...t }));
+}
+
+// cache-aside: まずキャッシュを見る。無ければデータベースから読み、キャッシュに入れてから返す
+async function listOpenTasks() {
+  const hit = await redis.get(KEY);
+  if (hit !== null) return { from: &#x27;キャッシュ&#x27;, tasks: JSON.parse(hit) };
+  const tasks = await loadFromDb();
+  await redis.setEx(KEY, 60, JSON.stringify(tasks)); // 60 秒たったら、Redis が自動で消す
+  return { from: &#x27;データベース&#x27;, tasks };
+}
+
+async function measure(label) {
+  const start = performance.now();
+  const { from, tasks } = await listOpenTasks();
+  console.log(`${label}: ${from}から ${(performance.now() - start).toFixed(1)} ミリ秒`, tasks.map((t) =&gt; t.title));
+}
+
+await redis.del(KEY);
+await measure(&#x27;1回目&#x27;);
+await measure(&#x27;2回目&#x27;);
+await measure(&#x27;3回目&#x27;);
+
+// データを変えたのに、キャッシュを消さないと……
+table.push({ id: 6, title: &#x27;窓を拭く&#x27; });
+await measure(&#x27;変えた後（消さない）&#x27;);
+
+// 変えたら、キャッシュを消す（次に読んだ人が、新しいものを入れ直す）
+await redis.del(KEY);
+await measure(&#x27;変えた後（消した）&#x27;);
+
+console.log(&#x27;残りの秒数:&#x27;, await redis.ttl(KEY));
+await redis.del(KEY);
+await redis.close();</pre>
+<div class="sim" data-sim="te-s3-1-1"></div>
+<p>（ミリ秒の数は、動かすたびに少し変わります。）</p>
+<ul><li>2回目からは、300 ミリ秒が 1 ミリ秒もかからなくなりました。</li><li>「変えた後（消さない）」では、データベースには「窓を拭く」があるのに、古い一覧が返っています。キャッシュを使うと、<strong>古いものを見せてしまう</strong>ことがあります。</li></ul>
+<div class="fig stepper" id="cache-fig">
+  <div class="fig-title"><span>cache-aside: 読む・変える・消す</span><span class="steps"></span></div>
+  <div class="lanes">
+    <div class="lane"><div class="lane-h">アプリ</div>
+      <span class="ev c" data-s="1">listOpenTasks()</span>
+      <span class="ev c" data-s="3">2回目の listOpenTasks()</span>
+      <span class="ev bad" data-s="4">「窓を拭く」を足した後の listOpenTasks()</span>
+      <span class="ev good" data-s="5">redis.del(KEY) の後の listOpenTasks()</span>
+    </div>
+    <div class="lane"><div class="lane-h">Redis（キャッシュ）</div>
+      <span class="ev p" data-s="1">GET cache:tasks:open → (nil)</span>
+      <span class="ev p" data-s="2">SETEX … 60 [本を返す, 報告書を書く]</span>
+      <span class="ev good" data-s="3">GET → ある（0.6 ミリ秒）</span>
+      <span class="ev bad" data-s="4">GET → 古い一覧のまま</span>
+      <span class="ev p" data-s="5">GET → (nil)。新しい一覧を SETEX</span>
+    </div>
+    <div class="lane"><div class="lane-h">データベース（300 ミリ秒）</div>
+      <span class="ev s" data-s="2">一覧を読む</span>
+      <span class="ev s" data-s="4">「窓を拭く」がある</span>
+      <span class="ev s" data-s="5">一覧を読む（3件）</span>
+    </div>
+  </div>
+  <div class="caption"></div>
+  <ol class="caps" hidden>
+    <li>3.1節の <code>cache-try.mjs</code> の流れです。最初は、Redis に何もありません（<code>(nil)</code>）。</li>
+    <li>無いので、データベースから読み（300 ミリ秒）、Redis に 60 秒の期限付きで入れてから返します。</li>
+    <li>2回目は、Redis にあるので、データベースには行きません。1 ミリ秒もかかりません。</li>
+    <li>データベースに「窓を拭く」を足しても、キャッシュを消さないと、古い一覧が返ります。キャッシュを使うと、古いものを見せることがあります。</li>
+    <li>データを変えたらキャッシュを消します。次に読んだ人が、データベースから新しい一覧を読み、入れ直します（3.2節の決まり）。</li>
+  </ol>
+</div>
+<h3 id="s3-2">3.2 キャッシュの決まり</h3>
+<div class="tbl"><table><tr><th>決まり</th><th>理由</th></tr><tr><td>いつも期限（TTL）を付ける</td><td>消し忘れても、期限が来れば新しくなる。使われないものが、メモリに残り続けない</td></tr><tr><td>データを変えたら、そのキャッシュを消す（先にデータベースを変えてから）</td><td>次に読んだ人が、新しいもので作り直す。キャッシュを「書き換える」より、消す方が、まちがいが少ない</td></tr><tr><td>古くても困らないものだけをキャッシュする</td><td>一覧、人気のもの、外部の API の結果などは向いている。残高、在庫の数のように、いつも正しくないと困るものは向いていない</td></tr><tr><td>人ごとに違うものは、キーに人を入れる</td><td><code>cache:tasks:alice</code> のように。入れ忘れると、ほかの人のデータを見せてしまう</td></tr><tr><td>まず測ってから入れる</td><td>キャッシュは、古いデータ・消し忘れ・メモリという手間を増やす。遅くないものには要らない（第12部 第66章）</td></tr></table></div>
+<ul><li>期限がそろって切れた瞬間に、たくさんのリクエストが同時にデータベースへ行くことがあります（キャッシュの<strong>スタンピード</strong>）。人の多いサービスでは、期限を少しずつずらす、1人だけが作り直す、などの工夫をします。この教材では扱いません。</li><li>第4部 第19章の <code>Cache-Control</code> や、第5部 第25章の <code>ETag</code> は、<strong>ブラウザ</strong>に結果を取っておかせる仕組みでした。この章のキャッシュは、<strong>サーバ</strong>の中のキャッシュです。両方を組み合わせて使えます（第12部 第65章）。</li></ul>
+<h2 id="s4" data-toc="4. 数を数える">4. 数を数える</h2>
+<h3 id="s4-1">4.1 手を動かす: 読んで足して書くと、数がずれる</h3>
+<p><code>counter-race.mjs</code> を作ります（完成形は <a href="#f-samples-counter-race-mjs">samples/counter-race.mjs</a>）。</p>
+<pre class="code js">import { createRedis } from &#x27;./redis.mjs&#x27;;
+
+const redis = await createRedis();
+await redis.del([&#x27;count:slow&#x27;, &#x27;count:incr&#x27;]);
+
+// 1. GET で読み、JavaScript で 1 足して、SET で書く。100 個を同時に動かす
+await Promise.all(
+  Array.from({ length: 100 }, async () =&gt; {
+    const n = Number((await redis.get(&#x27;count:slow&#x27;)) ?? 0);
+    await redis.set(&#x27;count:slow&#x27;, String(n + 1));
+  }),
+);
+console.log(&#x27;GET して SET:&#x27;, await redis.get(&#x27;count:slow&#x27;));
+
+// 2. INCR は、Redis の中で「読んで足して書く」を1つのコマンドで行う
+await Promise.all(Array.from({ length: 100 }, () =&gt; redis.incr(&#x27;count:incr&#x27;)));
+console.log(&#x27;INCR:        &#x27;, await redis.get(&#x27;count:incr&#x27;));
+
+await redis.del([&#x27;count:slow&#x27;, &#x27;count:incr&#x27;]);
+await redis.close();</pre>
+<div class="sim" data-sim="te-s4-1-1"></div>
+<p>1つ目は、100 回足したのに 1 です。100 個が、みな <code>GET</code> で <code>0</code> を読んでから、<code>SET</code> で <code>1</code> を書いたからです（第32章 6.2節の「読んでから書く」と同じ問題です）。<code>INCR</code> は、Redis の中で「読んで足して書く」を1つのコマンドで行い、Redis はコマンドを1つずつ順番に動かすので、ずれません。サーバが何台あっても同じです。</p>
+<h3 id="s4-2">4.2 手を動かす: 回数の制限</h3>
+<p>第24章 5.3節の回数の制限を、Redis で数えます。「10 秒の窓の中で 5 回まで」です。<code>rate-limit-try.mjs</code> を作ります（完成形は <a href="#f-samples-rate-limit-try-mjs">samples/rate-limit-try.mjs</a>）。</p>
+<pre class="code js">import { createRedis } from &#x27;./redis.mjs&#x27;;
+
+const redis = await createRedis();
+const LIMIT = 5; // 窓の中で 5 回まで
+const WINDOW_SEC = 10; // 窓は 10 秒
+
+async function hit(who) {
+  const key = `rate:login:${who}`;
+  // MULTI … EXEC: 中のコマンドを、ほかのコマンドに割り込まれずに、続けて動かす
+  const [count, , ttl] = await redis
+    .multi()
+    .incr(key) // 数を 1 増やす（無ければ 1）
+    .expire(key, WINDOW_SEC, &#x27;NX&#x27;) // 期限がまだ無いときだけ、10 秒の期限を付ける（窓の始まり）
+    .ttl(key) // 窓が終わるまでの秒数
+    .exec();
+  return { count, allowed: count &lt;= LIMIT, retryAfter: ttl };
+}
+
+await redis.del([&#x27;rate:login:alice&#x27;, &#x27;rate:login:bob&#x27;]);
+for (let i = 1; i &lt;= 7; i++) {
+  console.log(`alice の ${i} 回目:`, await hit(&#x27;alice&#x27;));
+}
+console.log(&#x27;bob の 1 回目:&#x27;, await hit(&#x27;bob&#x27;));
+await redis.del([&#x27;rate:login:alice&#x27;, &#x27;rate:login:bob&#x27;]);
+await redis.close();</pre>
+<div class="sim" data-sim="te-s4-2-1"></div>
+<div class="tbl"><table><tr><th>書いたもの</th><th>意味</th></tr><tr><td><code>redis.multi()…exec()</code></td><td>MULTI と EXEC。間に並べたコマンドを、ほかのコマンドに割り込まれずに続けて動かし、結果を配列で返す</td></tr><tr><td><code>.expire(key, 10, &#x27;NX&#x27;)</code></td><td>期限が<strong>まだ無いときだけ</strong>、10 秒の期限を付ける。窓の1回目で期限が付き、2回目からは付け直さない</td></tr><tr><td><code>const [count, , ttl] = …</code></td><td>配列の1つ目と3つ目を取り出す（2つ目は使わないので、名前を書かない）</td></tr></table></div>
+<ul><li>期限を毎回付け直すと、試し続ける限り窓が終わらず、ずっと 429 のままになります。<code>&#x27;NX&#x27;</code> はそれを防ぎます。</li><li><code>INCR</code> と <code>EXPIRE</code> を別々に送ると、その間でプログラムが止まったとき、期限の無いキーが残り、その人はずっと制限されたままになります。MULTI でまとめて送り、さらに <code>&#x27;NX&#x27;</code> にしておけば、次の1回で期限が付きます。</li><li>メモリで数えた第24章の版と違い、数は Redis にあるので、サーバを再起動しても、何台あっても、合わせて数えられます（5.2節で確かめます）。</li></ul>
+<h2 id="s5" data-toc="5. セッションを Redis に">5. セッションを Redis に</h2>
+<h3 id="s5-1">5.1 手を動かす: セッションの置き場所</h3>
+<p>第22章 4節では、セッションの中身を <code>Map</code> に置きました。それを Redis に置き換えます。<code>session-store.mjs</code> を作ります（完成形は <a href="#f-samples-session-store-mjs">samples/session-store.mjs</a>）。</p>
+<pre class="code js">import crypto from &#x27;node:crypto&#x27;;
+
+export function createSessionStore(redis, { ttlSec = 1800, prefix = &#x27;sess:&#x27; } = {}) {
+  const key = (id) =&gt; prefix + id;
+  return {
+    // 新しいセッションを作り、推測できない ID を返す（第22章 4.1節と同じ作り方）
+    async create(data) {
+      const id = crypto.randomBytes(32).toString(&#x27;base64url&#x27;);
+      await redis.setEx(key(id), ttlSec, JSON.stringify(data));
+      return id;
+    },
+    // 無い・期限切れなら null
+    async get(id) {
+      if (typeof id !== &#x27;string&#x27; || id === &#x27;&#x27;) return null;
+      const json = await redis.get(key(id));
+      return json === null ? null : JSON.parse(json);
+    },
+    async destroy(id) {
+      if (typeof id === &#x27;string&#x27; &amp;&amp; id !== &#x27;&#x27;) await redis.del(key(id));
+    },
+  };
+}</pre>
+<ul><li>キーは <code>sess:</code> + ID です。中身は JSON にして、期限付きで入れます。期限が来れば、Redis が消してくれます（第22章の <code>Map</code> では、古いものを自分で消す必要がありました）。</li><li>ID の作り方は、第22章 4.1節と同じ、推測できない 32 バイトのでたらめな値です。</li></ul>
+<h3 id="s5-2">5.2 手を動かす: 2台のサーバでセッションを共有する</h3>
+<p><code>server.mjs</code> を作ります（完成形は <a href="#f-samples-server-mjs">samples/server.mjs</a>）。</p>
+<pre class="code js">import express from &#x27;express&#x27;;
+import { createRedis } from &#x27;./redis.mjs&#x27;;
+import { createSessionStore } from &#x27;./session-store.mjs&#x27;;
+
+const PORT = Number(process.env.PORT ?? 9457);
+const redis = await createRedis();
+const store = createSessionStore(redis, { ttlSec: 30 * 60 });
+
+// Cookie の見出しから、名前が name の値を取り出す（第22章 2節の parseCookies を短くしたもの）
+function readCookie(req, name) {
+  for (const part of (req.headers.cookie ?? &#x27;&#x27;).split(&#x27;;&#x27;)) {
+    const [k, ...v] = part.trim().split(&#x27;=&#x27;);
+    if (k === name) return decodeURIComponent(v.join(&#x27;=&#x27;));
+  }
+  return undefined;
+}
+
+// 回数の制限（4.2節）。数は Redis にあるので、サーバが何台あっても、合わせて数えられる
+function rateLimit({ name, limit, windowSec }) {
+  return async (req, res, next) =&gt; {
+    const key = `rate:${name}:${req.ip}`;
+    const [count, , ttl] = await redis.multi().incr(key).expire(key, windowSec, &#x27;NX&#x27;).ttl(key).exec();
+    if (count &gt; limit) {
+      res.set(&#x27;Retry-After&#x27;, String(ttl));
+      return res.status(429).json({ error: &#x27;too many requests&#x27;, retryAfter: ttl });
+    }
+    next();
+  };
+}
+
+const app = express();
+app.disable(&#x27;x-powered-by&#x27;);
+app.use(express.json());
+
+app.post(&#x27;/login&#x27;, rateLimit({ name: &#x27;login&#x27;, limit: 5, windowSec: 60 }), async (req, res) =&gt; {
+  const name = req.body?.name;
+  if (typeof name !== &#x27;string&#x27; || !/^[a-z]{1,20}$/.test(name)) return res.status(422).json({ error: &#x27;name は英小文字 1〜20 文字です&#x27; });
+  // この教材では、パスワードの確かめは省く（第10部で扱う）
+  await store.destroy(readCookie(req, &#x27;sid&#x27;)); // 前のセッションは消して、新しい ID にする（セッション固定化の対策。第22章 6.2節）
+  const sid = await store.create({ name, loginAt: new Date().toISOString() });
+  res.cookie(&#x27;sid&#x27;, sid, { httpOnly: true, sameSite: &#x27;lax&#x27;, maxAge: 30 * 60 * 1000 });
+  res.json({ name, servedBy: PORT });
+});
+
+app.get(&#x27;/me&#x27;, async (req, res) =&gt; {
+  const session = await store.get(readCookie(req, &#x27;sid&#x27;));
+  if (!session) return res.status(401).json({ error: &#x27;ログインしていません&#x27; });
+  // 全部のサーバで合わせた、このユーザーの /me の回数
+  const visits = await redis.incr(`visits:${session.name}`);
+  res.json({ ...session, visits, servedBy: PORT });
+});
+
+app.post(&#x27;/logout&#x27;, async (req, res) =&gt; {
+  await store.destroy(readCookie(req, &#x27;sid&#x27;));
+  res.clearCookie(&#x27;sid&#x27;);
+  res.sendStatus(204);
+});
+
+const server = app.listen(PORT, &#x27;127.0.0.1&#x27;, () =&gt; console.log(`http://127.0.0.1:${PORT}/ で待っています（Ctrl+C で止める）`));
+
+process.on(&#x27;SIGINT&#x27;, () =&gt; {
+  server.close(async () =&gt; {
+    await redis.close();
+    process.exit(0);
+  });
+});</pre>
+<div class="tbl"><table><tr><th>書いたもの</th><th>意味</th></tr><tr><td><code>Number(process.env.PORT ?? 9457)</code></td><td>環境変数 <code>PORT</code> があればその番号で、無ければ 9457 で待つ</td></tr><tr><td><code>res.cookie(&#x27;sid&#x27;, sid, { httpOnly: true, sameSite: &#x27;lax&#x27;, maxAge })</code></td><td>Express の、<code>Set-Cookie</code> を書く関数。属性の意味は第22章と同じ</td></tr><tr><td><code>res.clearCookie(&#x27;sid&#x27;)</code></td><td>Cookie を消す <code>Set-Cookie</code> を書く</td></tr><tr><td><code>rateLimit({ name: &#x27;login&#x27;, limit: 5, windowSec: 60 })</code></td><td>4.2節の回数の制限を、ミドルウェアにしたもの。1分に5回まで</td></tr></table></div>
+<p>2つのターミナルで、ポートを変えて2つ動かします。</p>
+<div class="sim" data-sim="te-s5-2-1"></div>
+<p>3つ目のターミナルで、9457 でログインし、9458 で <code>/me</code> を見ます。<code>-c cookies.txt</code> は受け取った Cookie をファイルに書き、<code>-b cookies.txt</code> はそのファイルの Cookie を送るオプションです（第22章）。</p>
+<div class="sim" data-sim="te-s5-2-2"></div>
+<ul><li>9457 でログインしたのに、9458 でもログインしたままです。セッションの中身が、どちらのサーバのメモリでもなく、Redis にあるからです。<code>visits</code> も、2台を合わせて数えています。</li><li><code>-w &#x27;%{http_code}\n&#x27;</code> は、応答のステータスコードだけを表示するオプションです（<code>-o /dev/null</code> で本文は捨てます）。</li></ul>
+<p>回数の制限も、2台を合わせて数えます。9457 と 9458 に、かわるがわる <code>/login</code> を送ると、上の alice のログインと合わせて6回目で 429 になります。</p>
+<div class="sim" data-sim="te-s5-2-3"></div>
+<p>（<code>for i in 1 2 3 4 5; do …; done</code> は、<code>…</code> を5回くり返す sh の書き方です。<code>$((7 + i % 2))</code> は計算で、8・7・8・7・8 になります。）</p>
+<p>1分たつと、また通るようになります。両方のサーバは Ctrl+C で止めます。</p>
+<p>redis-cli で、Redis の中を見てみます。</p>
+<pre class="code sh">$ docker compose exec redis redis-cli --scan --pattern &#x27;sess:*&#x27;
+$ docker compose exec redis redis-cli TTL rate:login:127.0.0.1</pre>
+<ul><li><code>redis-cli コマンド</code> と続けて書くと、そのコマンドを1つ動かして、すぐ終わります（psql の <code>-c</code> と同じです）。<code>--scan --pattern</code> は、<code>SCAN</code> をカーソルが <code>0</code> に戻るまで続けてくれるオプションです。</li></ul>
+<p>本番では、自分で書かずに、express-session と、その置き場所を Redis にするパッケージ（connect-redis）を組み合わせるのがふつうです（第10部）。中でしていることは、5.1節とほぼ同じです。</p>
+<h2 id="s6" data-toc="6. Pub/Sub">6. Pub/Sub</h2>
+<h3 id="s6-1">6.1 手を動かす: プロセスの間に知らせを配る</h3>
+<p><strong>Pub/Sub</strong>（publish / subscribe）は、チャンネルの名前を決めて、<code>PUBLISH</code> で送った知らせを、そのチャンネルを <code>SUBSCRIBE</code> しているすべての接続に配る仕組みです。第27章のSSE のハブ（1つのプロセスの中で配る）を、プロセスの間に広げたものです。</p>
+<p><code>pubsub.mjs</code> を作ります（完成形は <a href="#f-samples-pubsub-mjs">samples/pubsub.mjs</a>）。</p>
+<pre class="code js">import { createRedis } from &#x27;./redis.mjs&#x27;;
+
+const CHANNEL = &#x27;events:tasks&#x27;;
+const [mode, ...words] = process.argv.slice(2);
+const redis = await createRedis();
+
+if (mode === &#x27;listen&#x27;) {
+  // subscribe した接続は、知らせを待つ専用になり、ほかのコマンド（GET など）は送れない
+  await redis.subscribe(CHANNEL, (message) =&gt; {
+    const event = JSON.parse(message);
+    console.log(`受け取った: ${event.type} 「${event.title}」 (${event.at})`);
+  });
+  console.log(`${CHANNEL} を待っています（Ctrl+C で止める）`);
+  process.on(&#x27;SIGINT&#x27;, async () =&gt; {
+    await redis.close();
+    process.exit(0);
+  });
+} else if (mode === &#x27;send&#x27;) {
+  const event = { type: &#x27;task.created&#x27;, title: words.join(&#x27; &#x27;) || &#x27;（題名なし）&#x27;, at: new Date().toISOString() };
+  // publish は、今その場で受け取った接続の数を返す。だれも待っていなければ 0（知らせは残らない）
+  const receivers = await redis.publish(CHANNEL, JSON.stringify(event));
+  console.log(`配りました。受け取った数: ${receivers}`);
+  await redis.close();
+} else {
+  console.log(&#x27;使い方: node samples/pubsub.mjs listen  か  node samples/pubsub.mjs send 題名&#x27;);
+  await redis.close();
+}</pre>
+<p>ターミナルを3つ使います。</p>
+<div class="sim" data-sim="te-s6-1-1"></div>
+<div class="tbl"><table><tr><th>書いたもの</th><th>意味</th></tr><tr><td><code>process.argv.slice(2)</code></td><td>コマンドの後ろに書いた言葉の配列（第3部 第14章）</td></tr><tr><td><code>redis.subscribe(チャンネル, (message) =&gt; …)</code></td><td>チャンネルを待ち、知らせが来るたびに関数を呼ぶ</td></tr><tr><td><code>redis.publish(チャンネル, 文字列)</code></td><td>知らせを配る。受け取った接続の数を返す</td></tr></table></div>
+<h3 id="s6-2">6.2 Pub/Sub の決まり</h3>
+<ul><li><code>subscribe</code> した接続は、待つ専用になり、<code>GET</code> などのほかのコマンドを送れません。1つのプロセスで、待ちながらほかのコマンドも送るときは、<code>redis.duplicate()</code> で同じ設定の接続をもう1本作り、そちらで <code>subscribe</code> します（練習問題7）。</li><li>知らせは、<strong>その瞬間に待っている人にだけ</strong>届き、どこにも残りません。待っている人がいなければ消えます（<code>受け取った数: 0</code>）。止まっていたサーバは、止まっていた間の知らせを受け取れません。</li><li>「必ず1回は処理したい」仕事（メールを送る、など）には、Pub/Sub ではなく、残る仕組み（Redis Streams や、それを使う BullMQ。第12部 第64章）を使います。</li><li>サーバを複数台にして SSE を配るときは、どこかのサーバで起きたことを Pub/Sub で全部のサーバに配り、それぞれのサーバが、自分につながっているブラウザに SSE で送ります（第12部 第66章）。</li></ul>
+<h2 id="s7" data-toc="7. Redis を使うときに気をつけること">7. Redis を使うときに気をつけること</h2>
+<div class="tbl"><table><tr><th>気をつけること</th><th>理由・どうするか</th></tr><tr><td>なくなっては困るデータを置かない</td><td>メモリに置くので、止まり方によっては消える。本当のデータは PostgreSQL に置き、Redis には「作り直せるもの」を置く</td></tr><tr><td>いつも期限を付ける（セッション・キャッシュ・回数）</td><td>付け忘れたキーは、だれも消さないので、メモリを使い続ける</td></tr><tr><td>キーの名前を決めておく</td><td><code>cache:</code>・<code>rate:</code>・<code>sess:</code> のように、用途ごとに頭をそろえる。<code>SCAN</code> で探しやすく、ほかの用途のキーとぶつからない</td></tr><tr><td><code>KEYS</code> を使わない</td><td>キーが多いと、その間 Redis が止まる。<code>SCAN</code> を使う</td></tr><tr><td>ネットワークに出さない</td><td>この教材の Redis は、パスワードが無い。<code>compose.yaml</code> で <code>127.0.0.1:6380</code> にしているので、この Mac からしかつなげない。本番では、パスワード（ACL）を付け、外からつなげないようにする（第12部）</td></tr><tr><td>Redis が止まったときを考える</td><td>キャッシュや回数の制限なら、Redis が止まっても、遅くなるだけで動くようにできる（練習問題8）。セッションは、全員がログアウトしたことになる</td></tr></table></div>
+<h2 id="s8" data-toc="8. Flask との対応">8. Flask との対応</h2>
+<div class="tbl"><table><tr><th>やりたいこと</th><th>Flask（Python）</th><th>この章</th></tr><tr><td>Redis につなぐ</td><td>redis-py の <code>redis.Redis.from_url(&#x27;redis://…&#x27;)</code></td><td>node-redis の <code>createClient({ url })</code></td></tr><tr><td>期限付きで入れる</td><td><code>r.set(&#x27;k&#x27;, &#x27;v&#x27;, ex=30)</code></td><td><code>redis.setEx(&#x27;k&#x27;, 30, &#x27;v&#x27;)</code></td></tr><tr><td>キャッシュ</td><td>Flask-Caching の <code>@cache.cached(timeout=60)</code>（置き場所に Redis を選べる）</td><td>cache-aside を自分で書く（3節）</td></tr><tr><td>回数の制限</td><td>Flask-Limiter の <code>@limiter.limit(&#x27;5 per minute&#x27;)</code>（<code>storage_uri=&#x27;redis://…&#x27;</code>）</td><td><code>INCR</code> と <code>EXPIRE</code> で自分で書く（4.2節）</td></tr><tr><td>セッションを Redis に</td><td>Flask-Session の <code>SESSION_TYPE = &#x27;redis&#x27;</code></td><td>5.1節の <code>createSessionStore</code>。本番は express-session と connect-redis</td></tr><tr><td>Pub/Sub</td><td><code>p = r.pubsub(); p.subscribe(&#x27;ch&#x27;)</code>・<code>r.publish(&#x27;ch&#x27;, msg)</code></td><td><code>redis.subscribe(&#x27;ch&#x27;, fn)</code>・<code>redis.publish(&#x27;ch&#x27;, msg)</code></td></tr></table></div>
+<p>Flask の拡張は、デコレータを1行書くだけで使えますが、中では、この章で書いたことと同じことをしています。</p>
+<h2 id="summary" data-toc="まとめ">まとめ</h2>
+<ul><li>Redis は、キーと値をメモリに置く、速いデータベース。コマンドは1つずつ順番に動く。なくなっても作り直せるもの、短い間だけのものを置く。</li><li><code>SET</code>・<code>GET</code>・<code>SET … EX 秒</code>（<code>setEx</code>）・<code>TTL</code>（-1 は期限なし、-2 はキーが無い）・<code>INCR</code>・<code>DEL</code>・<code>HSET</code>・<code>HGETALL</code>・<code>SCAN</code>。値はいつも文字列なので、オブジェクトは JSON にする。</li><li>cache-aside: まず Redis を見て、無ければデータベースから読み、期限付きで入れる。データを変えたら、キャッシュを消す。</li><li>数は <code>INCR</code> で増やす（読んで足して書くと、ずれる）。回数の制限は、<code>MULTI</code> で <code>INCR</code> と <code>EXPIRE … NX</code> をまとめて送る。</li><li>セッションを Redis に置くと、サーバを止めても、何台あっても、同じセッションを使える。</li><li>Pub/Sub は、待っている接続にだけ、その瞬間に配る。<code>subscribe</code> した接続は待つ専用になる。</li></ul>
+<h2 id="practice" data-toc="練習問題へ">練習問題</h2>
+<p><a href="#exercises">exercises/README.md</a> に8問あります（基本4問・応用3問・発展1問）。テストは Redis を使うので、先に <code>docker compose up -d --wait</code> で動かしておきます。解答は <a href="#exercises">solutions/README.md</a> です。</p>
+<h2 id="refs" data-toc="参考資料">参考資料</h2>
+<ul><li>Redis 公式「Commands」: <a href="https://redis.io/docs/latest/commands/" target="_blank" rel="noopener">https://redis.io/docs/latest/commands/</a> （SET・EXPIRE・INCR・MULTI・SCAN・PUBLISH など）</li><li>Redis 公式「Redis data types」: <a href="https://redis.io/docs/latest/develop/data-types/" target="_blank" rel="noopener">https://redis.io/docs/latest/develop/data-types/</a></li><li>Redis 公式「Redis persistence」: <a href="https://redis.io/docs/latest/operate/oss_and_stack/management/persistence/" target="_blank" rel="noopener">https://redis.io/docs/latest/operate/oss_and_stack/management/persistence/</a></li><li>node-redis（GitHub）: <a href="https://github.com/redis/node-redis" target="_blank" rel="noopener">https://github.com/redis/node-redis</a></li><li>Docker Hub「redis」: <a href="https://hub.docker.com/_/redis" target="_blank" rel="noopener">https://hub.docker.com/_/redis</a></li><li>connect-redis（GitHub）: <a href="https://github.com/tj/connect-redis" target="_blank" rel="noopener">https://github.com/tj/connect-redis</a></li></ul>
+<div class="pager"><a href="../../ch33-orm-drizzle/html/index.html">← 前: 第33章 ORM とマイグレーション</a><a href="../../README.md">次: 第6部 データベース →</a></div>
+</article>
+</section>
+<section class="view" id="view-exercises" data-view="exercises" hidden>
+<article>
+<h2 id="ex-top" data-toc="問題の一覧">第34章 練習問題</h2>
+<p>本文（<a href="#text">../README.md</a>）の「手を動かす」を終えてから取り組んでください。模範解答は <a href="#exercises">../solutions/README.md</a> にあります。
+この練習問題は <code>~/dev/part06/ch34-redis/exercises/</code> で行います。最初に <code>cd exercises</code> で移動してください。</p>
+<div class="tbl"><table class="ex-table"><tr><th>問題</th><th>種類</th><th>テーマ</th><th>本文の節</th></tr><tr><td><a href="#ex1">1</a></td><td><span class="badge b-basic">基本</span></td><td>JSON・数・残りの秒数</td><td>1, 2</td></tr><tr><td><a href="#ex2">2</a></td><td><span class="badge b-basic">基本</span></td><td>cache-aside の関数</td><td>3</td></tr><tr><td><a href="#ex3">3</a></td><td><span class="badge b-basic">基本</span></td><td>窓の中の回数を数える</td><td>4</td></tr><tr><td><a href="#ex4">4</a></td><td><span class="badge b-basic">基本</span></td><td>Redis に置くもの・置かないもの（調べる問題）</td><td>0, 3, 6, 7</td></tr><tr><td><a href="#ex5">5</a></td><td><span class="badge b-app">応用</span></td><td>使うたびに延びるセッション</td><td>5</td></tr><tr><td><a href="#ex6">6</a></td><td><span class="badge b-app">応用</span></td><td>リポジトリにキャッシュをかぶせる</td><td>3</td></tr><tr><td><a href="#ex7">7</a></td><td><span class="badge b-app">応用</span></td><td>Pub/Sub の部品</td><td>6</td></tr><tr><td><a href="#ex8">8</a></td><td><span class="badge b-adv">発展</span></td><td>回数の制限のミドルウェア（Redis 版）</td><td>4.2, 5.2</td></tr></table></div>
+<p><strong>発展</strong>（8）は、少し長めの問題です。できなくても次に進んでかまいません。</p>
+<ul><li>テストは Redis を使います。先に <code>docker compose up -d --wait</code> で動かしておきます。動いていないと、<code>Redis につながりません</code> というエラーになります。</li><li>テストは、テストごとに、キーの頭に付ける文字列（<code>test:</code> で始まる。テストの中では <code>prefix</code>）を決め、関数にはその頭で始まるキーを渡します。テストが終わると、その頭で始まるキーを全部消します。本文で作ったキーには触りません（<a href="#f-exercises-redis-test-mjs">redis-test.mjs</a>。書き換えなくてよいファイルです）。</li><li>テストが渡す <code>redis</code> は、本文2.1節の <code>createRedis()</code> が返すものと同じように使えます（<code>redis.get</code>・<code>redis.setEx</code>・<code>redis.multi()</code> …）。</li><li>問題4以外は、<code>○○.mjs</code> の「ここを書く」を埋め、<code>node --test ○○.test.mjs</code> ですべてのテストが通れば完成です。期限を確かめるテストは、1〜3 秒ほど待つので、少し時間がかかります。</li></ul>
+<h3 id="ex-check" data-toc="模範解答の確かめ方">模範解答の確かめ方</h3>
+<div class="tbl"><table><tr><th>問題</th><th>解答のファイル</th><th>確かめ方（<code>~/dev/part06/ch34-redis/exercises</code> で実行）</th></tr><tr><td>1</td><td><a href="#f-solutions-kv-mjs">kv.mjs</a></td><td><code>MODULE=../solutions/kv.mjs node --test kv.test.mjs</code></td></tr><tr><td>2</td><td><a href="#f-solutions-cached-mjs">cached.mjs</a></td><td><code>MODULE=../solutions/cached.mjs node --test cached.test.mjs</code></td></tr><tr><td>3</td><td><a href="#f-solutions-hit-mjs">hit.mjs</a></td><td><code>MODULE=../solutions/hit.mjs node --test hit.test.mjs</code></td></tr><tr><td>4</td><td>このページ</td><td>—</td></tr><tr><td>5</td><td><a href="#f-solutions-session-store-mjs">session-store.mjs</a></td><td><code>MODULE=../solutions/session-store.mjs node --test session-store.test.mjs</code></td></tr><tr><td>6</td><td><a href="#f-solutions-cached-repo-mjs">cached-repo.mjs</a></td><td><code>MODULE=../solutions/cached-repo.mjs node --test cached-repo.test.mjs</code></td></tr><tr><td>7</td><td><a href="#f-solutions-broadcaster-mjs">broadcaster.mjs</a></td><td><code>MODULE=../solutions/broadcaster.mjs node --test broadcaster.test.mjs</code></td></tr><tr><td>8</td><td><a href="#f-solutions-redis-rate-limit-mjs">redis-rate-limit.mjs</a></td><td><code>MODULE=../solutions/redis-rate-limit.mjs node --test redis-rate-limit.test.mjs</code></td></tr></table></div>
+<p><code>MODULE=ファイル</code> を前に付けると、テストが読み込むファイルを、自分のものから模範解答に切り替えられます。どのテストも、先に <code>docker compose up -d --wait</code> で Redis を動かしておきます。<code>redis-test.mjs</code> は <code>exercises/</code> と同じものです。</p>
+<div class="toolbar"><button class="btn" id="open-all">解答をすべて開く</button><button class="btn" id="close-all">解答をすべて閉じる</button></div>
+<div class="ex" id="ex1">
+<h3 data-toc="1 JSON・数・残りの秒数"><span class="badge b-basic">基本</span>問題1 JSON・数・残りの秒数<label class="check"><input type="checkbox" data-done="ex1">できた</label></h3>
+<div class="meta">本文 1, 2 ／ 使うファイル: <a href="#f-exercises-kv-mjs">kv.mjs</a>、<a href="#f-exercises-kv-test-mjs">kv.test.mjs</a></div>
+<p><a href="#f-exercises-kv-mjs">kv.mjs</a> に、4つの関数を書いてください（本文1・2節）。</p>
+<div class="tbl"><table><tr><th>関数</th><th>仕様</th></tr><tr><td><code>setJson(redis, key, value, ttlSec)</code></td><td><code>value</code> を JSON の文字列にして <code>key</code> に入れる。<code>ttlSec</code>（秒）が渡されたときだけ、期限を付ける</td></tr><tr><td><code>getJson(redis, key)</code></td><td><code>key</code> の JSON を元の値に戻して返す。キーが無ければ <strong><code>undefined</code></strong>（<code>null</code> を入れたときと区別するため）</td></tr><tr><td><code>countUp(redis, key)</code></td><td><code>key</code> の数を 1 増やし、増やした後の数を <strong>number</strong> で返す。無ければ <code>1</code></td></tr><tr><td><code>secondsLeft(redis, key)</code></td><td>消えるまでの秒数。期限が無ければ <code>Infinity</code>、キーが無ければ <code>null</code></td></tr></table></div>
+<div class="sim" data-sim="ex-ex1-1"></div>
+<details class="hint"><summary>ヒント</summary><div class="inner"><ul><li><code>ttlSec === undefined</code> かどうかで、<code>redis.set</code> と <code>redis.setEx</code> を使い分けます。</li><li><code>redis.ttl</code> は、期限が無いと <code>-1</code>、キーが無いと <code>-2</code> を返します（本文1.1節）。</li></ul></div></details>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<pre class="code js">export async function setJson(redis, key, value, ttlSec) {
+  const json = JSON.stringify(value);
+  if (ttlSec === undefined) await redis.set(key, json);
+  else await redis.setEx(key, ttlSec, json);
+}
+
+export async function getJson(redis, key) {
+  const json = await redis.get(key);
+  // 無いキーは null。null を入れた（&quot;null&quot; という文字列がある）ときと区別するため、無いときは undefined にする
+  return json === null ? undefined : JSON.parse(json);
+}
+
+export async function countUp(redis, key) {
+  // incr は number で返る（get で読むと文字列）
+  return redis.incr(key);
+}
+
+export async function secondsLeft(redis, key) {
+  // TTL は、期限なしなら -1、キーが無ければ -2 を返す
+  const ttl = await redis.ttl(key);
+  if (ttl === -2) return null;
+  if (ttl === -1) return Infinity;
+  return ttl;
+}</pre>
+<ul><li><code>getJson</code> で、無いキーを <code>null</code> で返すと、<code>null</code> を入れたときと区別できません。<code>undefined</code> にしておくと、<code>if (value === undefined)</code> で「無かった」と分かります。</li><li><code>countUp</code> は、<code>get</code> してから <code>set</code> すると、同時に呼ばれたときに数えもれます（本文4.1節）。</li></ul>
+<div class="ans-file" id="f-solutions-kv-mjs"><pre class="code js" data-cap="solutions/kv.mjs">// 練習問題1 の模範解答
+
+export async function setJson(redis, key, value, ttlSec) {
+  const json = JSON.stringify(value);
+  if (ttlSec === undefined) await redis.set(key, json);
+  else await redis.setEx(key, ttlSec, json);
+}
+
+export async function getJson(redis, key) {
+  const json = await redis.get(key);
+  // 無いキーは null。null を入れた（&quot;null&quot; という文字列がある）ときと区別するため、無いときは undefined にする
+  return json === null ? undefined : JSON.parse(json);
+}
+
+export async function countUp(redis, key) {
+  // incr は number で返る（get で読むと文字列）
+  return redis.incr(key);
+}
+
+export async function secondsLeft(redis, key) {
+  // TTL は、期限なしなら -1、キーが無ければ -2 を返す
+  const ttl = await redis.ttl(key);
+  if (ttl === -2) return null;
+  if (ttl === -1) return Infinity;
+  return ttl;
+}</pre></div>
+</div></details>
+</div>
+<div class="ex" id="ex2">
+<h3 data-toc="2 cache-aside の関数"><span class="badge b-basic">基本</span>問題2 cache-aside の関数<label class="check"><input type="checkbox" data-done="ex2">できた</label></h3>
+<div class="meta">本文 3 ／ 使うファイル: <a href="#f-exercises-cached-mjs">cached.mjs</a>、<a href="#f-exercises-cached-test-mjs">cached.test.mjs</a></div>
+<p>本文3.1節の <code>listOpenTasks</code> を、どんなものにも使える関数にします。<a href="#f-exercises-cached-mjs">cached.mjs</a> の <code>cached(redis, key, ttlSec, loader)</code> を書いてください。</p>
+<ul><li><code>key</code> にキャッシュがあれば、それを（JSON から戻して）返します。<code>loader</code> は呼びません。</li><li>無ければ <code>await loader()</code> で値を作り、<code>ttlSec</code> 秒の期限付きで入れてから返します。</li><li><code>0</code>・<code>&#x27;&#x27;</code>・<code>false</code>・<code>null</code> もキャッシュします（2回目は <code>loader</code> を呼びません）。</li><li><code>loader</code> が例外を投げたら、そのまま投げます。何もキャッシュしません。</li><li><code>loader</code> が <code>undefined</code> を返したら、キャッシュせずに <code>undefined</code> を返します。</li></ul>
+<pre class="code js">const tasks = await cached(redis, &#x27;cache:tasks:open&#x27;, 60, () =&gt; repo.list());</pre>
+<div class="sim" data-sim="ex-ex2-1"></div>
+<details class="hint"><summary>ヒント</summary><div class="inner"><ul><li>「キャッシュがあるか」は、<code>redis.get</code> が <code>null</code> かどうかで分かります。<code>null</code> をキャッシュしたときは、Redis には <code>&#x27;null&#x27;</code> という文字列が入っているので、<code>null</code> は返りません。</li><li><code>JSON.stringify(undefined)</code> は文字列ではなく <code>undefined</code> を返し、Redis に入れられません。</li></ul></div></details>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<pre class="code js">export async function cached(redis, key, ttlSec, loader) {
+  const hit = await redis.get(key);
+  if (hit !== null) return JSON.parse(hit);
+  // loader が例外を投げたら、そのまま呼んだ側へ（キャッシュには何も入れない）
+  const value = await loader();
+  // undefined は JSON にできない（JSON.stringify(undefined) は undefined）ので、入れずに返す
+  if (value !== undefined) await redis.setEx(key, ttlSec, JSON.stringify(value));
+  return value;
+}</pre>
+<ul><li>「キャッシュが無い」を表すのは <code>redis.get</code> の <code>null</code> だけです。<code>if (hit)</code> ではなく <code>hit !== null</code> と書きます（<code>if (hit)</code> だと、たとえば空の文字列が返ったときに、無いものとして扱ってしまいます）。</li><li><code>loader</code> の例外を <code>try … catch</code> で握りつぶすと、データベースが止まっていることに気づけなくなります。</li></ul>
+<div class="ans-file" id="f-solutions-cached-mjs"><pre class="code js" data-cap="solutions/cached.mjs">// 練習問題2 の模範解答
+
+export async function cached(redis, key, ttlSec, loader) {
+  const hit = await redis.get(key);
+  if (hit !== null) return JSON.parse(hit);
+  // loader が例外を投げたら、そのまま呼んだ側へ（キャッシュには何も入れない）
+  const value = await loader();
+  // undefined は JSON にできない（JSON.stringify(undefined) は undefined）ので、入れずに返す
+  if (value !== undefined) await redis.setEx(key, ttlSec, JSON.stringify(value));
+  return value;
+}</pre></div>
+</div></details>
+</div>
+<div class="ex" id="ex3">
+<h3 data-toc="3 窓の中の回数を数える"><span class="badge b-basic">基本</span>問題3 窓の中の回数を数える<label class="check"><input type="checkbox" data-done="ex3">できた</label></h3>
+<div class="meta">本文 4 ／ 使うファイル: <a href="#f-exercises-hit-mjs">hit.mjs</a>、<a href="#f-exercises-hit-test-mjs">hit.test.mjs</a></div>
+<p><a href="#f-exercises-hit-mjs">hit.mjs</a> の <code>hit(redis, key, { limit, windowSec })</code> を書いてください（本文4.2節）。<code>key</code> の数を 1 増やし、次のオブジェクトを返します。</p>
+<div class="tbl"><table><tr><th>項目</th><th>意味</th></tr><tr><td><code>allowed</code></td><td>窓の中で <code>limit</code> 回目までなら <code>true</code>、超えたら <code>false</code></td></tr><tr><td><code>remaining</code></td><td>あと何回通せるか。<code>0</code> より下にはしない</td></tr><tr><td><code>retryAfter</code></td><td>窓が終わるまでの秒数</td></tr></table></div>
+<ul><li>窓は、その <code>key</code> の最初の1回から <code>windowSec</code> 秒です。来るたびに延ばしません。</li><li>同時に何回来ても、通すのはちょうど <code>limit</code> 回です。</li><li>前に期限を付けそこねて、期限の無いキーが残っていても、期限を付けます。</li></ul>
+<div class="sim" data-sim="ex-ex3-1"></div>
+<details class="hint"><summary>ヒント</summary><div class="inner"><p> 本文4.2節の <code>rate-limit-try.mjs</code> の <code>hit</code> を、<code>key</code>・<code>limit</code>・<code>windowSec</code> を受け取るように変え、返すものを合わせます。</p></div></details>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<pre class="code js">export async function hit(redis, key, { limit, windowSec }) {
+  // MULTI … EXEC で、3つのコマンドを割り込まれずに続けて動かす
+  const [count, , ttl] = await redis
+    .multi()
+    .incr(key)
+    .expire(key, windowSec, &#x27;NX&#x27;) // 期限が無いときだけ付ける。毎回付け直すと、窓が終わらなくなる
+    .ttl(key)
+    .exec();
+  return { allowed: count &lt;= limit, remaining: Math.max(0, limit - count), retryAfter: ttl };
+}</pre>
+<ul><li><code>expire</code> を <code>&#x27;NX&#x27;</code> なしで毎回呼ぶと、テストの「窓は最初の1回から数える」が失敗します（来るたびに窓が延びる）。</li><li><code>INCR</code> と <code>EXPIRE</code> を MULTI でまとめずに別々に <code>await</code> しても、ふつうは動きます。ただ、その間でプロセスが止まると期限の無いキーが残ります。<code>&#x27;NX&#x27;</code> にしておけば、次の1回で期限が付きます（テストの4つ目）。</li></ul>
+<div class="ans-file" id="f-solutions-hit-mjs"><pre class="code js" data-cap="solutions/hit.mjs">// 練習問題3 の模範解答
+
+export async function hit(redis, key, { limit, windowSec }) {
+  // MULTI … EXEC で、3つのコマンドを割り込まれずに続けて動かす
+  const [count, , ttl] = await redis
+    .multi()
+    .incr(key)
+    .expire(key, windowSec, &#x27;NX&#x27;) // 期限が無いときだけ付ける。毎回付け直すと、窓が終わらなくなる
+    .ttl(key)
+    .exec();
+  return { allowed: count &lt;= limit, remaining: Math.max(0, limit - count), retryAfter: ttl };
+}</pre></div>
+</div></details>
+</div>
+<div class="ex" id="ex4">
+<h3 data-toc="4 Redis に置くもの・置かないもの"><span class="badge b-basic">基本</span>問題4 Redis に置くもの・置かないもの（調べる問題）<label class="check"><input type="checkbox" data-done="ex4">できた</label></h3>
+<div class="meta">本文 0, 3, 6, 7 ／ 使うファイル: このページ</div>
+<p>次の問いに、文章で答えてください（本文0・3・6・7節）。</p>
+<ol><li>次のうち、Redis だけに置いてよいものはどれですか。それぞれ理由も書いてください。
+<ul><li>A. タスクの一覧 API の結果（60 秒のキャッシュ）</li><li>B. ユーザーのパスワードのハッシュ</li><li>C. ログインを試した回数（1分ごと）</li><li>D. 注文の記録</li><li>E. ログインのセッション</li></ul></li><li>本文3.1節のキャッシュで、タスクの題名を変えたのに、キャッシュを消し忘れました。利用者には何が見えますか。それは、いつ直りますか。期限を付けていなかったら、どうなりますか。</li><li>「ユーザーごとのタスクの一覧」を、キー <code>cache:tasks</code> 1つにキャッシュしてしまいました。何が起きますか。キーをどうすればよいでしょうか。</li><li>本文6節の Pub/Sub で、「タスクができたらメールを送る」を作りました。メールを送るプロセスを、更新のために 30 秒止めている間にできたタスクのメールは、どうなりますか。どんな仕組みを使うべきでしょうか（本文6.2節）。</li><li><code>docker compose exec redis redis-cli</code> で、<code>KEYS *</code> を打つと、キーが全部表示されます。本番の Redis で、このコマンドを使ってはいけないのはなぜですか。代わりに何を使いますか。</li><li>本文5.2節のサーバで、Redis が止まると、ログインしている人はどうなりますか。回数の制限はどうなりますか。</li></ol>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<ol><li><ul><li>A（キャッシュ）: 置いてよい。消えても、データベースから作り直せます。</li><li>B（パスワードのハッシュ）: 置かない。消えると、だれもログインできなくなります。PostgreSQL に置きます。</li><li>C（ログインを試した回数）: 置いてよい。消えても、数え直しになるだけです。期限付きで、サーバが何台でも合わせて数えられるので、Redis に向いています。</li><li>D（注文の記録）: 置かない。なくなっては困る、いちばん大事なデータです。</li><li>E（セッション）: 置いてよい。消えると、ログインし直しになるだけです（困るけれど、データは失われない）。期限付きで、何台でも共有できるので、Redis によく置かれます。</li></ul></li><li>期限が来るまで、古い題名が見えます（本文3.1節の「変えた後（消さない）」）。期限が来て Redis がキャッシュを消せば、次に読んだ人が新しいものを入れ直すので、直ります。期限を付けていなければ、だれかが消すまで、ずっと古いままです。期限は「消し忘れたときの保険」でもあります。</li><li>最初に読んだ人の一覧がキャッシュされ、ほかの人にも、その人のタスクが見えてしまいます（データがもれる）。キーに人を入れて、<code>cache:tasks:alice</code> のようにします。</li><li>Pub/Sub の知らせは、その瞬間に待っている人にだけ届き、残らないので、止めていた 30 秒の間のメールは<strong>送られません</strong>。知らせを残して、後から受け取れる仕組み（Redis Streams や、それを使う BullMQ のような仕事の列。第12部 第64章）を使います。</li><li>Redis はコマンドを1つずつ順番に動かすので、キーが何百万もあると、<code>KEYS *</code> が終わるまで、ほかのコマンド（ほかの人のセッションを読む、など）が全部待たされます。少しずつ探す <code>SCAN</code> を使います（本文1.2節）。</li><li>セッションを読む <code>redis.get</code> が例外を投げるので、<code>/me</code> は 500 になります（ログインしていた人も、使えなくなります）。<code>/login</code> も、回数の制限の <code>multi()…exec()</code> が例外を投げるので 500 です。さらに、本文の <code>redis.mjs</code> は、つなぎ直しを5回（約 2.5 秒）であきらめて接続を閉じるので、Redis が戻っても、サーバを再起動するまで直りません。本番では、あきらめずにつなぎ直し続ける設定にし、回数の制限は練習問題8のように、Redis が使えないときにどうするかを決めておきます。</li></ol>
+
+</div></details>
+</div>
+<div class="ex" id="ex5">
+<h3 data-toc="5 使うたびに延びるセッション"><span class="badge b-app">応用</span>問題5 使うたびに延びるセッション<label class="check"><input type="checkbox" data-done="ex5">できた</label></h3>
+<div class="meta">本文 5 ／ 使うファイル: <a href="#f-exercises-session-store-mjs">session-store.mjs</a>、<a href="#f-exercises-session-store-test-mjs">session-store.test.mjs</a></div>
+<p>本文5.1節の <code>createSessionStore</code> は、作ってから 30 分で必ず切れます。使っている間は切れないように、使うたびに期限を延ばし、さらに <code>save</code> と <code>regenerate</code> を足してください（<a href="#f-exercises-session-store-mjs">session-store.mjs</a>）。</p>
+<div class="tbl"><table><tr><th>メソッド</th><th>仕様</th></tr><tr><td><code>create(data)</code></td><td>本文と同じ。推測できない ID（43 文字）を返す。キーは <code>prefix + ID</code>、期限は <code>ttlSec</code> 秒</td></tr><tr><td><code>get(id)</code></td><td>中身を返す。無い・期限切れ・ID が空や文字列でないなら <code>null</code>。<strong>あったら、期限を <code>ttlSec</code> 秒に戻す</strong>。無い ID のキーを作らない</td></tr><tr><td><code>save(id, data)</code></td><td>セッションがあれば、中身を <code>data</code> に置き換え、期限を <code>ttlSec</code> 秒に戻して <code>true</code>。<strong>無ければ作らずに <code>false</code></strong></td></tr><tr><td><code>destroy(id)</code></td><td>消す。ID が変でも例外にしない</td></tr><tr><td><code>regenerate(id)</code></td><td>中身はそのままで、新しい ID に移し、新しい ID を返す。古い ID は使えなくなる。無ければ <code>null</code>（第22章 6.2節の、ログインしたら ID を作り直す）</td></tr></table></div>
+<div class="sim" data-sim="ex-ex5-1"></div>
+<details class="hint"><summary>ヒント</summary><div class="inner"><ul><li><code>get</code> は、<code>redis.multi().get(キー).expire(キー, ttlSec).exec()</code> で、読むのと延ばすのを続けて送れます。無いキーへの <code>EXPIRE</code> は、何もしません。</li><li>「あるときだけ入れる」は、<code>redis.set(キー, 値, { condition: &#x27;XX&#x27;, expiration: { type: &#x27;EX&#x27;, value: 秒 } })</code> です（<code>SET キー 値 XX EX 秒</code>）。入れたら <code>&#x27;OK&#x27;</code>、入れなかったら <code>null</code> が返ります。ログアウトで消えたセッションを、<code>save</code> がうっかり作り直さないようにするためです。</li><li><code>regenerate</code> は、<code>this.get</code>・<code>this.create</code>・<code>this.destroy</code> を使って書けます。</li></ul></div></details>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<pre class="code js">export function createSessionStore(redis, { ttlSec = 1800, prefix = &#x27;sess:&#x27; } = {}) {
+  const key = (id) =&gt; prefix + id;
+  const isId = (id) =&gt; typeof id === &#x27;string&#x27; &amp;&amp; id !== &#x27;&#x27;;
+  return {
+    async create(data) {
+      const id = crypto.randomBytes(32).toString(&#x27;base64url&#x27;);
+      await redis.setEx(key(id), ttlSec, JSON.stringify(data));
+      return id;
+    },
+    async get(id) {
+      if (!isId(id)) return null;
+      // GET と EXPIRE を続けて送る。無いキーへの EXPIRE は何もしない（0 を返す）
+      const [json] = await redis.multi().get(key(id)).expire(key(id), ttlSec).exec();
+      return json === null ? null : JSON.parse(json);
+    },
+    async save(id, data) {
+      if (!isId(id)) return false;
+      // condition: &#x27;XX&#x27; は「もうあるときだけ」。消えた（ログアウトした）セッションを、うっかり作り直さない
+      const result = await redis.set(key(id), JSON.stringify(data), { condition: &#x27;XX&#x27;, expiration: { type: &#x27;EX&#x27;, value: ttlSec } });
+      return result === &#x27;OK&#x27;;
+    },
+    async destroy(id) {
+      if (isId(id)) await redis.del(key(id));
+    },
+    async regenerate(id) {
+      const data = await this.get(id);
+      if (data === null) return null;
+      const newId = await this.create(data);
+      await this.destroy(id);
+      return newId;
+    },
+  };
+}</pre>
+<ul><li>使うたびに期限を延ばす方式を、スライディング（滑っていく）期限と呼びます。最後に使ってから 30 分たつと切れます。</li><li>それでも、ログインしたままにできる長さには上限を付けるのがふつうです（たとえば、ログインから 7 日で、必ずログインし直し）。中身に <code>loginAt</code> を入れておけば、<code>get</code> の後で確かめられます。</li><li><code>regenerate</code> の中で、<code>get</code>（期限を延ばす）→ <code>create</code> → <code>destroy</code> の順にしています。先に <code>destroy</code> すると、<code>create</code> が失敗したときに、セッションが無くなってしまいます。</li></ul>
+<div class="ans-file" id="f-solutions-session-store-mjs"><pre class="code js" data-cap="solutions/session-store.mjs">// 練習問題5 の模範解答
+import crypto from &#x27;node:crypto&#x27;;
+
+export function createSessionStore(redis, { ttlSec = 1800, prefix = &#x27;sess:&#x27; } = {}) {
+  const key = (id) =&gt; prefix + id;
+  const isId = (id) =&gt; typeof id === &#x27;string&#x27; &amp;&amp; id !== &#x27;&#x27;;
+  return {
+    async create(data) {
+      const id = crypto.randomBytes(32).toString(&#x27;base64url&#x27;);
+      await redis.setEx(key(id), ttlSec, JSON.stringify(data));
+      return id;
+    },
+    async get(id) {
+      if (!isId(id)) return null;
+      // GET と EXPIRE を続けて送る。無いキーへの EXPIRE は何もしない（0 を返す）
+      const [json] = await redis.multi().get(key(id)).expire(key(id), ttlSec).exec();
+      return json === null ? null : JSON.parse(json);
+    },
+    async save(id, data) {
+      if (!isId(id)) return false;
+      // condition: &#x27;XX&#x27; は「もうあるときだけ」。消えた（ログアウトした）セッションを、うっかり作り直さない
+      const result = await redis.set(key(id), JSON.stringify(data), { condition: &#x27;XX&#x27;, expiration: { type: &#x27;EX&#x27;, value: ttlSec } });
+      return result === &#x27;OK&#x27;;
+    },
+    async destroy(id) {
+      if (isId(id)) await redis.del(key(id));
+    },
+    async regenerate(id) {
+      const data = await this.get(id);
+      if (data === null) return null;
+      const newId = await this.create(data);
+      await this.destroy(id);
+      return newId;
+    },
+  };
+}</pre></div>
+</div></details>
+</div>
+<div class="ex" id="ex6">
+<h3 data-toc="6 リポジトリにキャッシュをかぶせる"><span class="badge b-app">応用</span>問題6 リポジトリにキャッシュをかぶせる<label class="check"><input type="checkbox" data-done="ex6">できた</label></h3>
+<div class="meta">本文 3 ／ 使うファイル: <a href="#f-exercises-cached-repo-mjs">cached-repo.mjs</a>、<a href="#f-exercises-cached-repo-test-mjs">cached-repo.test.mjs</a></div>
+<p>第31〜33章のリポジトリ（<code>list</code>・<code>get</code>・<code>insert</code>・<code>update</code>・<code>remove</code>）に、Redis のキャッシュをかぶせる <code>createCachedRepo(repo, redis, { prefix, ttlSec })</code> を、<a href="#f-exercises-cached-repo-mjs">cached-repo.mjs</a> に書いてください（本文3節）。返すものも、同じ形のリポジトリです。</p>
+<div class="tbl"><table><tr><th>メソッド</th><th>仕様</th></tr><tr><td><code>list()</code></td><td>キー <code>prefix + &#x27;tasks&#x27;</code> にキャッシュ（<code>ttlSec</code> 秒）。あれば <code>repo.list()</code> を呼ばない</td></tr><tr><td><code>get(id)</code></td><td>キー <code>prefix + &#x27;task:&#x27; + id</code> にキャッシュ。ただし <code>null</code>（無いタスク）はキャッシュしない</td></tr><tr><td><code>insert(fields)</code></td><td><code>repo.insert</code> を呼び、一覧のキャッシュを消す</td></tr><tr><td><code>update(id, fields, options)</code></td><td><code>repo.update</code> を呼び、変わったら（<code>null</code> でなければ）一覧と、そのタスクのキャッシュを消す</td></tr><tr><td><code>remove(id, options)</code></td><td><code>repo.remove</code> を呼び、消えたら（<code>true</code> なら）一覧と、そのタスクのキャッシュを消す</td></tr></table></div>
+<div class="sim" data-sim="ex-ex6-1"></div>
+<details class="hint"><summary>ヒント</summary><div class="inner"><ul><li><code>list</code> と <code>get</code> は、どちらも「キャッシュを見て、無ければ読んで入れる」なので、問題2のような関数を1つ作って使い回せます。</li><li>消すのは、<code>repo</code> を変えた<strong>後</strong>です。先に消すと、変える前に別の人が古いものを読んで、キャッシュに入れ直してしまうことがあります。</li><li><code>redis.del([キー1, キー2])</code> で、2つ一度に消せます。</li></ul></div></details>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<pre class="code js">export function createCachedRepo(repo, redis, { prefix = &#x27;cache:&#x27;, ttlSec = 60 } = {}) {
+  const LIST_KEY = `${prefix}tasks`;
+  const taskKey = (id) =&gt; `${prefix}task:${id}`;
+
+  // 読む: キャッシュにあればそれ、無ければ load() を呼んで入れる（null は入れない）
+  async function read(key, load) {
+    const hit = await redis.get(key);
+    if (hit !== null) return JSON.parse(hit);
+    const value = await load();
+    if (value !== null) await redis.setEx(key, ttlSec, JSON.stringify(value));
+    return value;
+  }
+
+  return {
+    list: () =&gt; read(LIST_KEY, () =&gt; repo.list()),
+    get: (id) =&gt; read(taskKey(id), () =&gt; repo.get(id)),
+
+    async insert(fields) {
+      const task = await repo.insert(fields);
+      // 一覧が変わったので、一覧のキャッシュを消す（次に読んだ人が、新しいもので作り直す）
+      await redis.del(LIST_KEY);
+      return task;
+    },
+
+    async update(id, fields, options) {
+      const task = await repo.update(id, fields, options);
+      // 変わったときだけ消す。先にデータベースを変え、その後でキャッシュを消す
+      if (task !== null) await redis.del([LIST_KEY, taskKey(id)]);
+      return task;
+    },
+
+    async remove(id, options) {
+      const removed = await repo.remove(id, options);
+      if (removed) await redis.del([LIST_KEY, taskKey(id)]);
+      return removed;
+    },
+  };
+}</pre>
+<ul><li>返すものが、元のリポジトリと同じ形なので、<code>server.mjs</code> では <code>const repo = createCachedRepo(createPgTaskRepo(pool), redis);</code> と1行変えるだけで、キャッシュが使えます（第31〜33章で、リポジトリの形をそろえておいたおかげです）。</li><li><code>null</code> をキャッシュしないのは、「まだ無いタスク」を覚えてしまうと、作られた後も 60 秒間 404 になるからです（id は増えていくだけなので、この API では起きにくいですが、題名で探すような場合には起きます）。</li></ul>
+<div class="ans-file" id="f-solutions-cached-repo-mjs"><pre class="code js" data-cap="solutions/cached-repo.mjs">// 練習問題6 の模範解答
+
+export function createCachedRepo(repo, redis, { prefix = &#x27;cache:&#x27;, ttlSec = 60 } = {}) {
+  const LIST_KEY = `${prefix}tasks`;
+  const taskKey = (id) =&gt; `${prefix}task:${id}`;
+
+  // 読む: キャッシュにあればそれ、無ければ load() を呼んで入れる（null は入れない）
+  async function read(key, load) {
+    const hit = await redis.get(key);
+    if (hit !== null) return JSON.parse(hit);
+    const value = await load();
+    if (value !== null) await redis.setEx(key, ttlSec, JSON.stringify(value));
+    return value;
+  }
+
+  return {
+    list: () =&gt; read(LIST_KEY, () =&gt; repo.list()),
+    get: (id) =&gt; read(taskKey(id), () =&gt; repo.get(id)),
+
+    async insert(fields) {
+      const task = await repo.insert(fields);
+      // 一覧が変わったので、一覧のキャッシュを消す（次に読んだ人が、新しいもので作り直す）
+      await redis.del(LIST_KEY);
+      return task;
+    },
+
+    async update(id, fields, options) {
+      const task = await repo.update(id, fields, options);
+      // 変わったときだけ消す。先にデータベースを変え、その後でキャッシュを消す
+      if (task !== null) await redis.del([LIST_KEY, taskKey(id)]);
+      return task;
+    },
+
+    async remove(id, options) {
+      const removed = await repo.remove(id, options);
+      if (removed) await redis.del([LIST_KEY, taskKey(id)]);
+      return removed;
+    },
+  };
+}</pre></div>
+</div></details>
+</div>
+<div class="ex" id="ex7">
+<h3 data-toc="7 Pub/Sub の部品"><span class="badge b-app">応用</span>問題7 Pub/Sub の部品<label class="check"><input type="checkbox" data-done="ex7">できた</label></h3>
+<div class="meta">本文 6 ／ 使うファイル: <a href="#f-exercises-broadcaster-mjs">broadcaster.mjs</a>、<a href="#f-exercises-broadcaster-test-mjs">broadcaster.test.mjs</a></div>
+<p><a href="#f-exercises-broadcaster-mjs">broadcaster.mjs</a> の <code>createBroadcaster(redis, channel)</code> を書いてください（本文6節）。第27章の SSE のハブを、サーバが何台でも使えるようにするための部品です。</p>
+<div class="tbl"><table><tr><th>メソッド</th><th>仕様</th></tr><tr><td><code>publish(event)</code></td><td><code>event</code>（オブジェクト）を JSON にして <code>channel</code> に配り、受け取った接続の数を返す</td></tr><tr><td><code>subscribe(handler)</code></td><td><code>channel</code> に来た知らせを、オブジェクトに戻して <code>handler(event)</code> に渡す。JSON でない知らせは捨てる。<strong>止める関数</strong>（<code>async</code>）を返す</td></tr></table></div>
+<ul><li><code>subscribe</code> した後も、渡された <code>redis</code> で、ふつうのコマンド（<code>get</code> など）を送れるようにします。</li><li>止める関数を呼んだら、もう <code>handler</code> を呼びません。<code>subscribe</code> のために作った接続は閉じます。</li></ul>
+<div class="sim" data-sim="ex-ex7-1"></div>
+<details class="hint"><summary>ヒント</summary><div class="inner"><ul><li><code>redis.duplicate()</code> は、同じ設定の、新しい接続（まだつながっていない）を作ります。<code>on(&#x27;error&#x27;, …)</code> を付けてから <code>connect()</code> し、そちらで <code>subscribe</code> します（本文6.2節）。</li><li>止める関数では、<code>unsubscribe(channel)</code> してから <code>close()</code> します。</li><li><code>JSON.parse</code> は、JSON でない文字列だと例外を投げます。<code>try … catch</code> で受け止めます。</li></ul></div></details>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<pre class="code js">export function createBroadcaster(redis, channel) {
+  return {
+    async publish(event) {
+      return redis.publish(channel, JSON.stringify(event));
+    },
+
+    async subscribe(handler) {
+      // subscribe した接続は、ほかのコマンドを送れなくなる。渡された redis はそのまま使い続けたいので、
+      // duplicate() で同じ設定の接続をもう1本作り、それを待つ専用にする
+      const sub = redis.duplicate();
+      sub.on(&#x27;error&#x27;, (err) =&gt; console.error(&#x27;Redis（subscribe）のエラー:&#x27;, err.message));
+      await sub.connect();
+      await sub.subscribe(channel, (message) =&gt; {
+        let event;
+        try {
+          event = JSON.parse(message);
+        } catch {
+          return; // JSON でない知らせ（ほかのプログラムが送ったものなど）は捨てる
+        }
+        handler(event);
+      });
+      // 止める: 待つのをやめて、作った接続を閉じる
+      return async () =&gt; {
+        await sub.unsubscribe(channel);
+        await sub.close();
+      };
+    },
+  };
+}</pre>
+<ul><li><code>subscribe</code> のたびに接続が1本増えます。1つのプロセスで、いくつものチャンネルを待つなら、接続を1本だけ作って、そこで全部を <code>subscribe</code> する方が、接続の数を減らせます。</li><li>第27章の SSE のハブと組み合わせるときは、<code>subscribe</code> の <code>handler</code> で、そのサーバにつながっているブラウザに送ります。どのサーバで <code>publish</code> しても、全部のサーバのブラウザに届きます。</li></ul>
+<div class="ans-file" id="f-solutions-broadcaster-mjs"><pre class="code js" data-cap="solutions/broadcaster.mjs">// 練習問題7 の模範解答
+
+export function createBroadcaster(redis, channel) {
+  return {
+    async publish(event) {
+      return redis.publish(channel, JSON.stringify(event));
+    },
+
+    async subscribe(handler) {
+      // subscribe した接続は、ほかのコマンドを送れなくなる。渡された redis はそのまま使い続けたいので、
+      // duplicate() で同じ設定の接続をもう1本作り、それを待つ専用にする
+      const sub = redis.duplicate();
+      sub.on(&#x27;error&#x27;, (err) =&gt; console.error(&#x27;Redis（subscribe）のエラー:&#x27;, err.message));
+      await sub.connect();
+      await sub.subscribe(channel, (message) =&gt; {
+        let event;
+        try {
+          event = JSON.parse(message);
+        } catch {
+          return; // JSON でない知らせ（ほかのプログラムが送ったものなど）は捨てる
+        }
+        handler(event);
+      });
+      // 止める: 待つのをやめて、作った接続を閉じる
+      return async () =&gt; {
+        await sub.unsubscribe(channel);
+        await sub.close();
+      };
+    },
+  };
+}</pre></div>
+</div></details>
+</div>
+<div class="ex" id="ex8">
+<h3 data-toc="8 回数の制限のミドルウェア（Redis 版）"><span class="badge b-adv">発展</span>問題8 回数の制限のミドルウェア（Redis 版）<label class="check"><input type="checkbox" data-done="ex8">できた</label></h3>
+<div class="meta">本文 4.2, 5.2 ／ 使うファイル: <a href="#f-exercises-redis-rate-limit-mjs">redis-rate-limit.mjs</a>、<a href="#f-exercises-redis-rate-limit-test-mjs">redis-rate-limit.test.mjs</a></div>
+<p>第24章の練習問題5の <code>rateLimit</code> は、メモリに数えていました。これを Redis に数える Express のミドルウェア <code>redisRateLimit(options)</code> にしてください（<a href="#f-exercises-redis-rate-limit-mjs">redis-rate-limit.mjs</a>。本文4.2・5.2節）。</p>
+<pre class="code js">app.post(&#x27;/login&#x27;, redisRateLimit({ redis, limit: 5, windowSec: 60 }), login);</pre>
+<div class="tbl"><table><tr><th><code>options</code></th><th>意味</th></tr><tr><td><code>redis</code></td><td>Redis の接続</td></tr><tr><td><code>limit</code></td><td>窓の中で何回まで（正の整数）</td></tr><tr><td><code>windowSec</code></td><td>窓の長さ（秒。正の整数）</td></tr><tr><td><code>prefix</code></td><td>キーの頭。決まりは <code>&#x27;rate:&#x27;</code></td></tr><tr><td><code>key</code></td><td>数える相手を決める関数。決まりは <code>(req) =&gt; req.ip</code>。キーは <code>prefix + key(req)</code></td></tr></table></div>
+<ul><li><code>limit</code> か <code>windowSec</code> が正の整数でなければ、<code>redisRateLimit</code> を呼んだ時点で <code>TypeError</code> を投げます。</li><li>応答に、見出し <code>RateLimit-Limit</code>（<code>limit</code>）・<code>RateLimit-Remaining</code>（残り。0 より下にしない）・<code>RateLimit-Reset</code>（窓が終わるまでの秒数）を付けます（第24章と同じ）。</li><li><code>limit</code> を超えたら、後ろを動かさずに、<strong>429</strong> と <code>Retry-After</code>（秒）、本文 <code>{ &quot;error&quot;: &quot;too many requests&quot; }</code> を返します。</li><li><code>OPTIONS</code> のリクエストは数えずに通します。</li><li>サーバが2台でも（それぞれ別の接続でも）、合わせて数えます。</li><li><strong>Redis が使えない</strong>（コマンドが例外を投げる）ときは、<code>console.error</code> で知らせて、制限せずに通します。</li></ul>
+<div class="sim" data-sim="ex-ex8-1"></div>
+<details class="hint"><summary>ヒント</summary><div class="inner"><ul><li>数えるのは、問題3の <code>hit</code> と同じ、<code>multi()</code> の <code>incr</code>・<code>expire(…, &#x27;NX&#x27;)</code>・<code>ttl</code> です。</li><li>Express 5 では、ミドルウェアを <code>async</code> にできます。<code>await</code> の例外を自分で <code>try … catch</code> しないと、エラーのハンドラ（500）に行きます。「Redis が止まっていても通す」ために、ここでは自分で受け止めます。</li><li>Redis が止まったときに「通す」か「止める」かは、守りたいものによって選びます。ログインの総当たりを防ぐことがいちばん大事なら、止める方を選ぶこともあります。この問題では、サービスを止めない方を選びました。</li></ul></div></details>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<pre class="code js">export function redisRateLimit({ redis, limit, windowSec, prefix = &#x27;rate:&#x27;, key = (req) =&gt; req.ip }) {
+  // 設定のまちがいは、作る時点で見つける（第24章 練習問題5と同じ）
+  if (!Number.isInteger(limit) || limit &lt;= 0) throw new TypeError(&#x27;limit は正の整数にしてください&#x27;);
+  if (!Number.isInteger(windowSec) || windowSec &lt;= 0) throw new TypeError(&#x27;windowSec は正の整数（秒）にしてください&#x27;);
+
+  return async function rateLimit(req, res, next) {
+    if (req.method === &#x27;OPTIONS&#x27;) return next(); // プリフライトはブラウザが自動で送るもの。数えない
+    const k = prefix + String(key(req) ?? &#x27;unknown&#x27;);
+    let count, ttl;
+    try {
+      [count, , ttl] = await redis.multi().incr(k).expire(k, windowSec, &#x27;NX&#x27;).ttl(k).exec();
+    } catch (err) {
+      // Redis が止まっていても、サービス全体は止めない（制限せずに通す。fail open）
+      console.error(&#x27;回数の制限: Redis のエラーなので通します:&#x27;, err.message);
+      return next();
+    }
+    res.set(&#x27;RateLimit-Limit&#x27;, String(limit));
+    res.set(&#x27;RateLimit-Remaining&#x27;, String(Math.max(0, limit - count)));
+    res.set(&#x27;RateLimit-Reset&#x27;, String(ttl));
+    if (count &gt; limit) {
+      res.set(&#x27;Retry-After&#x27;, String(ttl));
+      return res.status(429).json({ error: &#x27;too many requests&#x27; });
+    }
+    next();
+  };
+}</pre>
+<ul><li>第24章の版とくらべると、<code>Map</code> と古い記録の片付け（<code>prune</code>）が無くなりました。期限が来れば Redis が消します。</li><li>Redis が止まったときは、見出しを付けずに通しています。止まっている間は制限がかからないので、ログが出たら、すぐに Redis を直します。</li></ul>
+<div class="ans-file" id="f-solutions-redis-rate-limit-mjs"><pre class="code js" data-cap="solutions/redis-rate-limit.mjs">// 練習問題8 の模範解答
+
+export function redisRateLimit({ redis, limit, windowSec, prefix = &#x27;rate:&#x27;, key = (req) =&gt; req.ip }) {
+  // 設定のまちがいは、作る時点で見つける（第24章 練習問題5と同じ）
+  if (!Number.isInteger(limit) || limit &lt;= 0) throw new TypeError(&#x27;limit は正の整数にしてください&#x27;);
+  if (!Number.isInteger(windowSec) || windowSec &lt;= 0) throw new TypeError(&#x27;windowSec は正の整数（秒）にしてください&#x27;);
+
+  return async function rateLimit(req, res, next) {
+    if (req.method === &#x27;OPTIONS&#x27;) return next(); // プリフライトはブラウザが自動で送るもの。数えない
+    const k = prefix + String(key(req) ?? &#x27;unknown&#x27;);
+    let count, ttl;
+    try {
+      [count, , ttl] = await redis.multi().incr(k).expire(k, windowSec, &#x27;NX&#x27;).ttl(k).exec();
+    } catch (err) {
+      // Redis が止まっていても、サービス全体は止めない（制限せずに通す。fail open）
+      console.error(&#x27;回数の制限: Redis のエラーなので通します:&#x27;, err.message);
+      return next();
+    }
+    res.set(&#x27;RateLimit-Limit&#x27;, String(limit));
+    res.set(&#x27;RateLimit-Remaining&#x27;, String(Math.max(0, limit - count)));
+    res.set(&#x27;RateLimit-Reset&#x27;, String(ttl));
+    if (count &gt; limit) {
+      res.set(&#x27;Retry-After&#x27;, String(ttl));
+      return res.status(429).json({ error: &#x27;too many requests&#x27; });
+    }
+    next();
+  };
+}</pre></div>
+</div></details>
+</div>
+<div class="pager"><a href="#text">← 本文に戻る</a><a href="../../README.md">次: 第6部 データベース →</a></div>
+</article>
+</section>
+<section class="view" id="view-samples" data-view="samples" hidden>
+<article>
+<h2 id="samples-top" data-toc="サンプルの一覧">第34章 サンプル</h2>
+<h3>本文の「手を動かす」で書くプログラムの完成形</h3>
+<div class="tbl"><table><tr><th>ファイル</th><th>内容</th><th>本文の節</th></tr><tr><td><a href="#f-samples-redis-mjs">redis.mjs</a></td><td>部品: <code>createRedis()</code>・<code>REDIS_URL</code>。つなぎ直しは5回まで</td><td>2.1</td></tr><tr><td><a href="#f-samples-first-redis-mjs">first-redis.mjs</a></td><td><code>set</code>・<code>get</code>・<code>setEx</code>・<code>ttl</code>・<code>incr</code>・JSON・<code>hSet</code>・<code>hGetAll</code>・<code>del</code></td><td>2.2</td></tr><tr><td><a href="#f-samples-cache-try-mjs">cache-try.mjs</a></td><td>cache-aside。キャッシュを消さないと古いものが見えること</td><td>3.1</td></tr><tr><td><a href="#f-samples-counter-race-mjs">counter-race.mjs</a></td><td><code>GET</code> して <code>SET</code> すると数がずれ、<code>INCR</code> ならずれないこと</td><td>4.1</td></tr><tr><td><a href="#f-samples-rate-limit-try-mjs">rate-limit-try.mjs</a></td><td><code>multi()</code> で <code>INCR</code> と <code>EXPIRE … NX</code> をまとめた回数の制限</td><td>4.2</td></tr><tr><td><a href="#f-samples-session-store-mjs">session-store.mjs</a></td><td>部品: <code>createSessionStore(redis, { ttlSec })</code>。セッションを Redis に置く</td><td>5.1</td></tr><tr><td><a href="#f-samples-server-mjs">server.mjs</a></td><td>セッションと回数の制限を Redis に置く Express のサーバ（ポート 9457。<code>PORT=9458</code> で2台目）</td><td>5.2</td></tr><tr><td><a href="#f-samples-pubsub-mjs">pubsub.mjs</a></td><td>Pub/Sub。<code>listen</code> で待ち、<code>send 題名</code> で配る</td><td>6.1</td></tr></table></div>
+<h3>動かし方</h3>
+<p>先に、Redis を動かしておきます（<code>~/dev/part06</code> か、その中のフォルダで）。</p>
+<pre class="code sh">$ cd ~/dev/part06/ch34-redis
+$ docker compose up -d --wait
+$ node samples/first-redis.mjs</pre>
+<ul><li>つなぎ先は、環境変数 <code>REDIS_URL</code> で変えられます（決まりは <code>redis://127.0.0.1:6380</code>）。</li><li>本文で作ったキーを全部消して、最初からやり直すときは <code>docker compose exec redis redis-cli FLUSHDB</code> を動かします（今のデータベースのキーを全部消すコマンドです。元に戻せません）。</li></ul>
+<h3 id="grp-samples" data-toc="samples/ のファイル">samples/ のファイル</h3>
+<div class="sample" id="f-samples-cache-try-mjs"><h4>samples/cache-try.mjs</h4><details class="code-fold"><summary>コードを見る（49 行）</summary><div class="inner"><pre class="code js" data-cap="samples/cache-try.mjs">// 第34章 3.1節で書く、キャッシュ（cache-aside）を確かめるプログラムの完成形
+// 使い方（~/dev/part06/ch34-redis で）: node samples/cache-try.mjs
+import { setTimeout as sleep } from &#x27;node:timers/promises&#x27;;
+import { createRedis } from &#x27;./redis.mjs&#x27;;
+
+const redis = await createRedis();
+const KEY = &#x27;cache:tasks:open&#x27;;
+
+// データベースの代わり。読むのに 300 ミリ秒かかる、と考える
+const table = [
+  { id: 2, title: &#x27;本を返す&#x27; },
+  { id: 5, title: &#x27;報告書を書く&#x27; },
+];
+async function loadFromDb() {
+  await sleep(300);
+  return table.map((t) =&gt; ({ ...t }));
+}
+
+// cache-aside: まずキャッシュを見る。無ければデータベースから読み、キャッシュに入れてから返す
+async function listOpenTasks() {
+  const hit = await redis.get(KEY);
+  if (hit !== null) return { from: &#x27;キャッシュ&#x27;, tasks: JSON.parse(hit) };
+  const tasks = await loadFromDb();
+  await redis.setEx(KEY, 60, JSON.stringify(tasks)); // 60 秒たったら、Redis が自動で消す
+  return { from: &#x27;データベース&#x27;, tasks };
+}
+
+async function measure(label) {
+  const start = performance.now();
+  const { from, tasks } = await listOpenTasks();
+  console.log(`${label}: ${from}から ${(performance.now() - start).toFixed(1)} ミリ秒`, tasks.map((t) =&gt; t.title));
+}
+
+await redis.del(KEY);
+await measure(&#x27;1回目&#x27;);
+await measure(&#x27;2回目&#x27;);
+await measure(&#x27;3回目&#x27;);
+
+// データを変えたのに、キャッシュを消さないと……
+table.push({ id: 6, title: &#x27;窓を拭く&#x27; });
+await measure(&#x27;変えた後（消さない）&#x27;);
+
+// 変えたら、キャッシュを消す（次に読んだ人が、新しいものを入れ直す）
+await redis.del(KEY);
+await measure(&#x27;変えた後（消した）&#x27;);
+
+console.log(&#x27;残りの秒数:&#x27;, await redis.ttl(KEY));
+await redis.del(KEY);
+await redis.close();</pre></div></details></div>
+<div class="sample" id="f-samples-counter-race-mjs"><h4>samples/counter-race.mjs</h4><pre class="code js" data-cap="samples/counter-race.mjs">// 第34章 4.1節で書く、「読んで足して書く」と INCR の違いを確かめるプログラムの完成形
+// 使い方（~/dev/part06/ch34-redis で）: node samples/counter-race.mjs
+import { createRedis } from &#x27;./redis.mjs&#x27;;
+
+const redis = await createRedis();
+await redis.del([&#x27;count:slow&#x27;, &#x27;count:incr&#x27;]);
+
+// 1. GET で読み、JavaScript で 1 足して、SET で書く。100 個を同時に動かす
+await Promise.all(
+  Array.from({ length: 100 }, async () =&gt; {
+    const n = Number((await redis.get(&#x27;count:slow&#x27;)) ?? 0);
+    await redis.set(&#x27;count:slow&#x27;, String(n + 1));
+  }),
+);
+console.log(&#x27;GET して SET:&#x27;, await redis.get(&#x27;count:slow&#x27;));
+
+// 2. INCR は、Redis の中で「読んで足して書く」を1つのコマンドで行う
+await Promise.all(Array.from({ length: 100 }, () =&gt; redis.incr(&#x27;count:incr&#x27;)));
+console.log(&#x27;INCR:        &#x27;, await redis.get(&#x27;count:incr&#x27;));
+
+await redis.del([&#x27;count:slow&#x27;, &#x27;count:incr&#x27;]);
+await redis.close();</pre></div>
+<div class="sample" id="f-samples-first-redis-mjs"><h4>samples/first-redis.mjs</h4><pre class="code js" data-cap="samples/first-redis.mjs">// 第34章 2.2節で書く、Node.js から Redis のコマンドを送るプログラムの完成形
+// 使い方（~/dev/part06/ch34-redis で）: node samples/first-redis.mjs
+import { createRedis } from &#x27;./redis.mjs&#x27;;
+
+const redis = await createRedis();
+
+// 文字列: SET と GET。値は、いつも文字列で返る
+await redis.set(&#x27;greeting&#x27;, &#x27;こんにちは&#x27;);
+console.log(&#x27;GET greeting:&#x27;, await redis.get(&#x27;greeting&#x27;));
+console.log(&#x27;無いキー:&#x27;, await redis.get(&#x27;no-such-key&#x27;));
+
+// 期限付き: setEx(キー, 秒, 値)。ttl は残りの秒数（-1 は期限なし、-2 はキーが無い）
+await redis.setEx(&#x27;otp:alice&#x27;, 30, &#x27;123456&#x27;);
+console.log(&#x27;TTL otp:alice:&#x27;, await redis.ttl(&#x27;otp:alice&#x27;), &#x27; TTL greeting:&#x27;, await redis.ttl(&#x27;greeting&#x27;), &#x27; TTL 無いキー:&#x27;, await redis.ttl(&#x27;no-such-key&#x27;));
+
+// 数: INCR は「読んで 1 足して書く」を1つのコマンドで行う。無いキーは 0 から
+await redis.del(&#x27;views:task:2&#x27;);
+console.log(&#x27;INCR:&#x27;, await redis.incr(&#x27;views:task:2&#x27;), await redis.incr(&#x27;views:task:2&#x27;), await redis.incr(&#x27;views:task:2&#x27;));
+console.log(&#x27;GET で読むと文字列:&#x27;, JSON.stringify(await redis.get(&#x27;views:task:2&#x27;)));
+
+// オブジェクトは JSON の文字列にして入れる
+const task = { id: 2, title: &#x27;本を返す&#x27;, dueDate: &#x27;2026-11-12&#x27; };
+await redis.set(&#x27;task:2&#x27;, JSON.stringify(task));
+console.log(&#x27;JSON で戻す:&#x27;, JSON.parse(await redis.get(&#x27;task:2&#x27;)));
+
+// ハッシュ: 1つのキーの中に、名前と値の組をいくつも持つ（値はやはり文字列）
+await redis.hSet(&#x27;user:alice&#x27;, { name: &#x27;alice&#x27;, visits: 1 });
+await redis.hIncrBy(&#x27;user:alice&#x27;, &#x27;visits&#x27;, 1);
+console.log(&#x27;HGETALL:&#x27;, await redis.hGetAll(&#x27;user:alice&#x27;));
+
+// 消す。del は消した数を返す
+console.log(&#x27;DEL:&#x27;, await redis.del([&#x27;greeting&#x27;, &#x27;otp:alice&#x27;, &#x27;views:task:2&#x27;, &#x27;task:2&#x27;, &#x27;user:alice&#x27;]));
+
+await redis.close();</pre></div>
+<div class="sample" id="f-samples-pubsub-mjs"><h4>samples/pubsub.mjs</h4><pre class="code js" data-cap="samples/pubsub.mjs">// 第34章 6.1節で書く、Pub/Sub でプロセスの間に知らせを配るプログラムの完成形
+// 使い方（~/dev/part06/ch34-redis で）:
+//   ターミナル1・2: node samples/pubsub.mjs listen          （受け取る側。2つ動かしてもよい）
+//   ターミナル3:    node samples/pubsub.mjs send 本を返す   （配る側）
+import { createRedis } from &#x27;./redis.mjs&#x27;;
+
+const CHANNEL = &#x27;events:tasks&#x27;;
+const [mode, ...words] = process.argv.slice(2);
+const redis = await createRedis();
+
+if (mode === &#x27;listen&#x27;) {
+  // subscribe した接続は、知らせを待つ専用になり、ほかのコマンド（GET など）は送れない
+  await redis.subscribe(CHANNEL, (message) =&gt; {
+    const event = JSON.parse(message);
+    console.log(`受け取った: ${event.type} 「${event.title}」 (${event.at})`);
+  });
+  console.log(`${CHANNEL} を待っています（Ctrl+C で止める）`);
+  process.on(&#x27;SIGINT&#x27;, async () =&gt; {
+    await redis.close();
+    process.exit(0);
+  });
+} else if (mode === &#x27;send&#x27;) {
+  const event = { type: &#x27;task.created&#x27;, title: words.join(&#x27; &#x27;) || &#x27;（題名なし）&#x27;, at: new Date().toISOString() };
+  // publish は、今その場で受け取った接続の数を返す。だれも待っていなければ 0（知らせは残らない）
+  const receivers = await redis.publish(CHANNEL, JSON.stringify(event));
+  console.log(`配りました。受け取った数: ${receivers}`);
+  await redis.close();
+} else {
+  console.log(&#x27;使い方: node samples/pubsub.mjs listen  か  node samples/pubsub.mjs send 題名&#x27;);
+  await redis.close();
+}</pre></div>
+<div class="sample" id="f-samples-rate-limit-try-mjs"><h4>samples/rate-limit-try.mjs</h4><pre class="code js" data-cap="samples/rate-limit-try.mjs">// 第34章 4.2節で書く、INCR と EXPIRE で回数を制限するプログラムの完成形
+// 使い方（~/dev/part06/ch34-redis で）: node samples/rate-limit-try.mjs
+import { createRedis } from &#x27;./redis.mjs&#x27;;
+
+const redis = await createRedis();
+const LIMIT = 5; // 窓の中で 5 回まで
+const WINDOW_SEC = 10; // 窓は 10 秒
+
+async function hit(who) {
+  const key = `rate:login:${who}`;
+  // MULTI … EXEC: 中のコマンドを、ほかのコマンドに割り込まれずに、続けて動かす
+  const [count, , ttl] = await redis
+    .multi()
+    .incr(key) // 数を 1 増やす（無ければ 1）
+    .expire(key, WINDOW_SEC, &#x27;NX&#x27;) // 期限がまだ無いときだけ、10 秒の期限を付ける（窓の始まり）
+    .ttl(key) // 窓が終わるまでの秒数
+    .exec();
+  return { count, allowed: count &lt;= LIMIT, retryAfter: ttl };
+}
+
+await redis.del([&#x27;rate:login:alice&#x27;, &#x27;rate:login:bob&#x27;]);
+for (let i = 1; i &lt;= 7; i++) {
+  console.log(`alice の ${i} 回目:`, await hit(&#x27;alice&#x27;));
+}
+console.log(&#x27;bob の 1 回目:&#x27;, await hit(&#x27;bob&#x27;));
+await redis.del([&#x27;rate:login:alice&#x27;, &#x27;rate:login:bob&#x27;]);
+await redis.close();</pre></div>
+<div class="sample" id="f-samples-redis-mjs"><h4>samples/redis.mjs</h4><pre class="code js" data-cap="samples/redis.mjs">// 第34章 2.1節で書く、Redis につなぐ部品の完成形
+// 使い方: import { createRedis } from &#x27;./redis.mjs&#x27;;  const redis = await createRedis();  …  await redis.close();
+import { createClient } from &#x27;redis&#x27;;
+
+// compose.yaml の Redis は、Mac の 127.0.0.1:6380 で待っている
+export const REDIS_URL = process.env.REDIS_URL ?? &#x27;redis://127.0.0.1:6380&#x27;;
+
+export async function createRedis() {
+  const redis = createClient({
+    url: REDIS_URL,
+    socket: {
+      // 切れたら 0.5 秒ごとにつなぎ直す。5 回続けて失敗したらあきらめる（何もしないと、いつまでも試し続ける）
+      reconnectStrategy: (retries) =&gt; (retries &gt;= 5 ? new Error(`Redis につながりません（${REDIS_URL}）`) : 500),
+    },
+  });
+  // error のイベントを受け取らないと、つながらないときに Node.js のプロセスが落ちる
+  redis.on(&#x27;error&#x27;, (err) =&gt; console.error(&#x27;Redis のエラー:&#x27;, err.message));
+  await redis.connect();
+  return redis;
+}</pre></div>
+<div class="sample" id="f-samples-server-mjs"><h4>samples/server.mjs</h4><details class="code-fold"><summary>コードを見る（71 行）</summary><div class="inner"><pre class="code js" data-cap="samples/server.mjs">// 第34章 5.2節で書く、セッションと回数の制限を Redis に置く Express のサーバの完成形
+// 2つ動かして、どちらにつないでも同じセッション・同じ数になることを確かめる
+// 使い方（~/dev/part06/ch34-redis で）:
+//   ターミナル1: node samples/server.mjs              （ポート 9457）
+//   ターミナル2: PORT=9458 node samples/server.mjs    （ポート 9458）
+import express from &#x27;express&#x27;;
+import { createRedis } from &#x27;./redis.mjs&#x27;;
+import { createSessionStore } from &#x27;./session-store.mjs&#x27;;
+
+const PORT = Number(process.env.PORT ?? 9457);
+const redis = await createRedis();
+const store = createSessionStore(redis, { ttlSec: 30 * 60 });
+
+// Cookie の見出しから、名前が name の値を取り出す（第22章 2節の parseCookies を短くしたもの）
+function readCookie(req, name) {
+  for (const part of (req.headers.cookie ?? &#x27;&#x27;).split(&#x27;;&#x27;)) {
+    const [k, ...v] = part.trim().split(&#x27;=&#x27;);
+    if (k === name) return decodeURIComponent(v.join(&#x27;=&#x27;));
+  }
+  return undefined;
+}
+
+// 回数の制限（4.2節）。数は Redis にあるので、サーバが何台あっても、合わせて数えられる
+function rateLimit({ name, limit, windowSec }) {
+  return async (req, res, next) =&gt; {
+    const key = `rate:${name}:${req.ip}`;
+    const [count, , ttl] = await redis.multi().incr(key).expire(key, windowSec, &#x27;NX&#x27;).ttl(key).exec();
+    if (count &gt; limit) {
+      res.set(&#x27;Retry-After&#x27;, String(ttl));
+      return res.status(429).json({ error: &#x27;too many requests&#x27;, retryAfter: ttl });
+    }
+    next();
+  };
+}
+
+const app = express();
+app.disable(&#x27;x-powered-by&#x27;);
+app.use(express.json());
+
+app.post(&#x27;/login&#x27;, rateLimit({ name: &#x27;login&#x27;, limit: 5, windowSec: 60 }), async (req, res) =&gt; {
+  const name = req.body?.name;
+  if (typeof name !== &#x27;string&#x27; || !/^[a-z]{1,20}$/.test(name)) return res.status(422).json({ error: &#x27;name は英小文字 1〜20 文字です&#x27; });
+  // この教材では、パスワードの確かめは省く（第10部で扱う）
+  await store.destroy(readCookie(req, &#x27;sid&#x27;)); // 前のセッションは消して、新しい ID にする（セッション固定化の対策。第22章 6.2節）
+  const sid = await store.create({ name, loginAt: new Date().toISOString() });
+  res.cookie(&#x27;sid&#x27;, sid, { httpOnly: true, sameSite: &#x27;lax&#x27;, maxAge: 30 * 60 * 1000 });
+  res.json({ name, servedBy: PORT });
+});
+
+app.get(&#x27;/me&#x27;, async (req, res) =&gt; {
+  const session = await store.get(readCookie(req, &#x27;sid&#x27;));
+  if (!session) return res.status(401).json({ error: &#x27;ログインしていません&#x27; });
+  // 全部のサーバで合わせた、このユーザーの /me の回数
+  const visits = await redis.incr(`visits:${session.name}`);
+  res.json({ ...session, visits, servedBy: PORT });
+});
+
+app.post(&#x27;/logout&#x27;, async (req, res) =&gt; {
+  await store.destroy(readCookie(req, &#x27;sid&#x27;));
+  res.clearCookie(&#x27;sid&#x27;);
+  res.sendStatus(204);
+});
+
+const server = app.listen(PORT, &#x27;127.0.0.1&#x27;, () =&gt; console.log(`http://127.0.0.1:${PORT}/ で待っています（Ctrl+C で止める）`));
+
+process.on(&#x27;SIGINT&#x27;, () =&gt; {
+  server.close(async () =&gt; {
+    await redis.close();
+    process.exit(0);
+  });
+});</pre></div></details></div>
+<div class="sample" id="f-samples-session-store-mjs"><h4>samples/session-store.mjs</h4><pre class="code js" data-cap="samples/session-store.mjs">// 第34章 5.1節で書く、セッションを Redis に置く部品の完成形（第22章 4節の Map の代わり）
+// 使い方: import { createSessionStore } from &#x27;./session-store.mjs&#x27;;  const store = createSessionStore(redis, { ttlSec: 1800 });
+import crypto from &#x27;node:crypto&#x27;;
+
+export function createSessionStore(redis, { ttlSec = 1800, prefix = &#x27;sess:&#x27; } = {}) {
+  const key = (id) =&gt; prefix + id;
+  return {
+    // 新しいセッションを作り、推測できない ID を返す（第22章 4.1節と同じ作り方）
+    async create(data) {
+      const id = crypto.randomBytes(32).toString(&#x27;base64url&#x27;);
+      await redis.setEx(key(id), ttlSec, JSON.stringify(data));
+      return id;
+    },
+    // 無い・期限切れなら null
+    async get(id) {
+      if (typeof id !== &#x27;string&#x27; || id === &#x27;&#x27;) return null;
+      const json = await redis.get(key(id));
+      return json === null ? null : JSON.parse(json);
+    },
+    async destroy(id) {
+      if (typeof id === &#x27;string&#x27; &amp;&amp; id !== &#x27;&#x27;) await redis.del(key(id));
+    },
+  };
+}</pre></div>
+<h3 id="grp-exercises" data-toc="exercises/ のファイル（練習問題で使う）">exercises/ のファイル（練習問題で使う）</h3>
+<div class="sample" id="f-exercises-broadcaster-mjs"><h4>exercises/broadcaster.mjs</h4><pre class="code js" data-cap="exercises/broadcaster.mjs">// 練習問題7: Redis の Pub/Sub で、プロセスの間に知らせ（オブジェクト）を配る部品を書いてください。
+// 要件は README にあります。
+// 確かめ方: node --test broadcaster.test.mjs
+
+export function createBroadcaster(redis, channel) {
+  return {
+    // event を JSON にして channel に配る。受け取った接続の数を返す
+    async publish(event) {
+      // ここを書く
+    },
+    // channel に来た知らせを、オブジェクトに戻して handler(event) に渡す。止める関数（async）を返す
+    async subscribe(handler) {
+      // ここを書く
+    },
+  };
+}</pre></div>
+<div class="sample" id="f-exercises-broadcaster-test-mjs"><h4>exercises/broadcaster.test.mjs</h4><details class="code-fold"><summary>コードを見る（68 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/broadcaster.test.mjs">// 練習問題7 用: broadcaster.mjs のテスト（Redis が動いている必要がある）
+// 使い方: node --test broadcaster.test.mjs
+//   模範解答を試す: MODULE=../solutions/broadcaster.mjs node --test broadcaster.test.mjs
+// 2つのプロセスの代わりに、別々の接続を2本作って確かめる
+import { test } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import path from &#x27;node:path&#x27;;
+import { pathToFileURL } from &#x27;node:url&#x27;;
+import { createTestRedis } from &#x27;./redis-test.mjs&#x27;;
+
+const m = await import(pathToFileURL(path.resolve(import.meta.dirname, process.env.MODULE ?? &#x27;./broadcaster.mjs&#x27;)).href);
+const sleep = (ms) =&gt; new Promise((resolve) =&gt; setTimeout(resolve, ms));
+
+async function setup(t) {
+  const { redis, prefix, newClient } = await createTestRedis(t);
+  const channel = `${prefix}events`;
+  const a = m.createBroadcaster(redis, channel); // 1台目のサーバ
+  const b = m.createBroadcaster(await newClient(), channel); // 2台目のサーバ
+  return { redis, prefix, channel, a, b };
+}
+
+test(&#x27;別の接続で subscribe したところに、オブジェクトのまま届く&#x27;, async (t) =&gt; {
+  const { a, b } = await setup(t);
+  const got = [];
+  const stop = await b.subscribe((event) =&gt; got.push(event));
+  t.after(stop);
+  assert.equal(typeof stop, &#x27;function&#x27;, &#x27;subscribe は、止める関数を返す&#x27;);
+  assert.equal(await a.publish({ type: &#x27;task.created&#x27;, id: 6, title: &quot;Let&#x27;s ストレッチ&quot; }), 1);
+  assert.equal(await a.publish({ type: &#x27;task.deleted&#x27;, id: 2 }), 1);
+  await sleep(100);
+  assert.deepEqual(got, [
+    { type: &#x27;task.created&#x27;, id: 6, title: &quot;Let&#x27;s ストレッチ&quot; },
+    { type: &#x27;task.deleted&#x27;, id: 2 },
+  ]);
+});
+
+test(&#x27;subscribe した後も、渡した redis で、ふつうのコマンドを送れる&#x27;, async (t) =&gt; {
+  const { redis, prefix, a } = await setup(t);
+  const got = [];
+  const stop = await a.subscribe((event) =&gt; got.push(event));
+  t.after(stop);
+  await redis.set(`${prefix}k`, &#x27;v&#x27;);
+  assert.equal(await redis.get(`${prefix}k`), &#x27;v&#x27;);
+  assert.equal(await a.publish({ n: 1 }), 1, &#x27;自分にも届く&#x27;);
+  await sleep(100);
+  assert.deepEqual(got, [{ n: 1 }]);
+});
+
+test(&#x27;止めたら届かない。だれも待っていなければ publish は 0&#x27;, async (t) =&gt; {
+  const { a, b } = await setup(t);
+  const got = [];
+  const stop = await b.subscribe((event) =&gt; got.push(event));
+  await stop();
+  assert.equal(await a.publish({ n: 1 }), 0);
+  await sleep(100);
+  assert.deepEqual(got, []);
+});
+
+test(&#x27;JSON でない知らせは、handler に渡さずに捨てる&#x27;, async (t) =&gt; {
+  const { redis, channel, b } = await setup(t);
+  const got = [];
+  const stop = await b.subscribe((event) =&gt; got.push(event));
+  t.after(stop);
+  await redis.publish(channel, &#x27;これは JSON ではない&#x27;);
+  await redis.publish(channel, &#x27;{&quot;ok&quot;:true}&#x27;);
+  await sleep(100);
+  assert.deepEqual(got, [{ ok: true }]);
+});</pre></div></details></div>
+<div class="sample" id="f-exercises-cached-repo-mjs"><h4>exercises/cached-repo.mjs</h4><pre class="code js" data-cap="exercises/cached-repo.mjs">// 練習問題6: タスクのリポジトリ（第31〜33章の形）に、Redis のキャッシュをかぶせてください。
+// 要件は README にあります。repo は、list・get・insert・update・remove を持つオブジェクトです（中身はテストが用意します）。
+// 確かめ方: node --test cached-repo.test.mjs
+
+export function createCachedRepo(repo, redis, { prefix = &#x27;cache:&#x27;, ttlSec = 60 } = {}) {
+  const LIST_KEY = `${prefix}tasks`;
+  const taskKey = (id) =&gt; `${prefix}task:${id}`;
+  return {
+    async list() {
+      // ここを書く
+    },
+    async get(id) {
+      // ここを書く
+    },
+    async insert(fields) {
+      // ここを書く
+    },
+    async update(id, fields, options) {
+      // ここを書く
+    },
+    async remove(id, options) {
+      // ここを書く
+    },
+  };
+}</pre></div>
+<div class="sample" id="f-exercises-cached-repo-test-mjs"><h4>exercises/cached-repo.test.mjs</h4><details class="code-fold"><summary>コードを見る（108 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/cached-repo.test.mjs">// 練習問題6 用: cached-repo.mjs のテスト（Redis が動いている必要がある）
+// 使い方: node --test cached-repo.test.mjs
+//   模範解答を試す: MODULE=../solutions/cached-repo.mjs node --test cached-repo.test.mjs
+import { test } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import path from &#x27;node:path&#x27;;
+import { pathToFileURL } from &#x27;node:url&#x27;;
+import { createTestRedis } from &#x27;./redis-test.mjs&#x27;;
+
+const m = await import(pathToFileURL(path.resolve(import.meta.dirname, process.env.MODULE ?? &#x27;./cached-repo.mjs&#x27;)).href);
+
+// データベースの代わりのリポジトリ。呼ばれた回数を calls に数える
+function fakeRepo() {
+  const rows = new Map([
+    [2, { id: 2, title: &#x27;本を返す&#x27;, version: 1 }],
+    [5, { id: 5, title: &#x27;報告書を書く&#x27;, version: 1 }],
+  ]);
+  let nextId = 6;
+  const calls = { list: 0, get: 0 };
+  return {
+    calls,
+    async list() {
+      calls.list += 1;
+      return [...rows.values()].map((r) =&gt; ({ ...r }));
+    },
+    async get(id) {
+      calls.get += 1;
+      return rows.has(id) ? { ...rows.get(id) } : null;
+    },
+    async insert(fields) {
+      const row = { id: nextId++, version: 1, ...fields };
+      rows.set(row.id, row);
+      return { ...row };
+    },
+    async update(id, fields, { expectedVersion } = {}) {
+      const row = rows.get(id);
+      if (!row || (expectedVersion !== undefined &amp;&amp; row.version !== expectedVersion)) return null;
+      Object.assign(row, fields, { version: row.version + 1 });
+      return { ...row };
+    },
+    async remove(id) {
+      return rows.delete(id);
+    },
+  };
+}
+
+async function setup(t) {
+  const { redis, prefix } = await createTestRedis(t);
+  const repo = fakeRepo();
+  return { redis, prefix, repo, cachedRepo: m.createCachedRepo(repo, redis, { prefix, ttlSec: 60 }) };
+}
+
+test(&#x27;list と get: 2回目からはキャッシュ（リポジトリを呼ばない）&#x27;, async (t) =&gt; {
+  const { redis, prefix, repo, cachedRepo } = await setup(t);
+  const first = await cachedRepo.list();
+  assert.deepEqual(await cachedRepo.list(), first);
+  assert.equal(repo.calls.list, 1);
+  assert.deepEqual(await cachedRepo.get(2), { id: 2, title: &#x27;本を返す&#x27;, version: 1 });
+  assert.deepEqual(await cachedRepo.get(2), { id: 2, title: &#x27;本を返す&#x27;, version: 1 });
+  assert.equal(repo.calls.get, 1);
+  assert.ok(await redis.exists(`${prefix}tasks`), &#x27;キャッシュのキーは prefix + &quot;tasks&quot;&#x27;);
+  assert.ok(await redis.exists(`${prefix}task:2`), &#x27;キャッシュのキーは prefix + &quot;task:&quot; + id&#x27;);
+  const ttl = await redis.ttl(`${prefix}tasks`);
+  assert.ok(ttl &gt; 55 &amp;&amp; ttl &lt;= 60, `TTL: ${ttl}`);
+});
+
+test(&#x27;get: 無いタスク（null）はキャッシュしない&#x27;, async (t) =&gt; {
+  const { redis, prefix, repo, cachedRepo } = await setup(t);
+  assert.equal(await cachedRepo.get(99), null);
+  assert.equal(await cachedRepo.get(99), null);
+  assert.equal(repo.calls.get, 2);
+  assert.equal(await redis.exists(`${prefix}task:99`), 0);
+});
+
+test(&#x27;insert: 一覧のキャッシュを消す&#x27;, async (t) =&gt; {
+  const { repo, cachedRepo } = await setup(t);
+  await cachedRepo.list();
+  const task = await cachedRepo.insert({ title: &#x27;窓を拭く&#x27; });
+  assert.equal(task.id, 6);
+  assert.deepEqual((await cachedRepo.list()).map((x) =&gt; x.title), [&#x27;本を返す&#x27;, &#x27;報告書を書く&#x27;, &#x27;窓を拭く&#x27;]);
+  assert.equal(repo.calls.list, 2);
+});
+
+test(&#x27;update: 一覧と、そのタスクのキャッシュを消す。変わらなかったら消さない&#x27;, async (t) =&gt; {
+  const { repo, cachedRepo } = await setup(t);
+  await cachedRepo.list();
+  await cachedRepo.get(2);
+  await cachedRepo.get(5);
+  assert.equal(await cachedRepo.update(2, { title: &#x27;図書館に本を返す&#x27; }, { expectedVersion: 9 }), null);
+  await cachedRepo.list();
+  await cachedRepo.get(2);
+  assert.deepEqual([repo.calls.list, repo.calls.get], [1, 2], &#x27;version が合わず変わらなかったのに、キャッシュを消しています&#x27;);
+  assert.equal((await cachedRepo.update(2, { title: &#x27;図書館に本を返す&#x27; }, { expectedVersion: 1 })).version, 2);
+  assert.equal((await cachedRepo.get(2)).title, &#x27;図書館に本を返す&#x27;);
+  assert.equal((await cachedRepo.list())[0].title, &#x27;図書館に本を返す&#x27;);
+  await cachedRepo.get(5);
+  assert.deepEqual([repo.calls.list, repo.calls.get], [2, 3], &#x27;タスク 5 のキャッシュは消さなくてよい&#x27;);
+});
+
+test(&#x27;remove: 一覧と、そのタスクのキャッシュを消す&#x27;, async (t) =&gt; {
+  const { cachedRepo } = await setup(t);
+  await cachedRepo.list();
+  await cachedRepo.get(5);
+  assert.equal(await cachedRepo.remove(5), true);
+  assert.equal(await cachedRepo.get(5), null);
+  assert.deepEqual((await cachedRepo.list()).map((x) =&gt; x.id), [2]);
+  assert.equal(await cachedRepo.remove(5), false);
+});</pre></div></details></div>
+<div class="sample" id="f-exercises-cached-mjs"><h4>exercises/cached.mjs</h4><pre class="code js" data-cap="exercises/cached.mjs">// 練習問題2: cache-aside の形で読む関数 cached を書いてください。
+// 要件は README にあります。
+// 確かめ方: node --test cached.test.mjs
+
+// key にキャッシュがあれば、それを返す（loader は呼ばない）。
+// 無ければ loader() を呼んで値を作り、ttlSec 秒のキャッシュにしてから返す
+export async function cached(redis, key, ttlSec, loader) {
+  // ここを書く
+}</pre></div>
+<div class="sample" id="f-exercises-cached-test-mjs"><h4>exercises/cached.test.mjs</h4><details class="code-fold"><summary>コードを見る（74 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/cached.test.mjs">// 練習問題2 用: cached.mjs のテスト（Redis が動いている必要がある）
+// 使い方: node --test cached.test.mjs
+//   模範解答を試す: MODULE=../solutions/cached.mjs node --test cached.test.mjs
+import { test } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import path from &#x27;node:path&#x27;;
+import { pathToFileURL } from &#x27;node:url&#x27;;
+import { createTestRedis } from &#x27;./redis-test.mjs&#x27;;
+
+const m = await import(pathToFileURL(path.resolve(import.meta.dirname, process.env.MODULE ?? &#x27;./cached.mjs&#x27;)).href);
+
+// 呼ばれた回数を数える loader を作る
+function counting(value) {
+  const loader = async () =&gt; {
+    loader.calls += 1;
+    return typeof value === &#x27;function&#x27; ? value() : value;
+  };
+  loader.calls = 0;
+  return loader;
+}
+
+test(&#x27;1回目は loader を呼び、2回目からはキャッシュ&#x27;, async (t) =&gt; {
+  const { redis, prefix } = await createTestRedis(t);
+  const loader = counting([{ id: 2, title: &#x27;本を返す&#x27; }]);
+  assert.deepEqual(await m.cached(redis, `${prefix}tasks`, 60, loader), [{ id: 2, title: &#x27;本を返す&#x27; }]);
+  assert.deepEqual(await m.cached(redis, `${prefix}tasks`, 60, loader), [{ id: 2, title: &#x27;本を返す&#x27; }]);
+  assert.deepEqual(await m.cached(redis, `${prefix}tasks`, 60, loader), [{ id: 2, title: &#x27;本を返す&#x27; }]);
+  assert.equal(loader.calls, 1);
+});
+
+test(&#x27;ttlSec の期限が付き、キーを消せば、また loader を呼ぶ&#x27;, async (t) =&gt; {
+  const { redis, prefix } = await createTestRedis(t);
+  let n = 0;
+  const loader = counting(() =&gt; ++n);
+  assert.equal(await m.cached(redis, `${prefix}n`, 30, loader), 1);
+  const ttl = await redis.ttl(`${prefix}n`);
+  assert.ok(ttl &gt; 25 &amp;&amp; ttl &lt;= 30, `TTL: ${ttl}`);
+  await redis.del(`${prefix}n`);
+  assert.equal(await m.cached(redis, `${prefix}n`, 30, loader), 2);
+  assert.equal(loader.calls, 2);
+});
+
+test(&#x27;期限が来たら、また loader を呼ぶ&#x27;, async (t) =&gt; {
+  const { redis, prefix } = await createTestRedis(t);
+  let n = 0;
+  const loader = counting(() =&gt; ++n);
+  assert.equal(await m.cached(redis, `${prefix}n`, 1, loader), 1);
+  assert.equal(await m.cached(redis, `${prefix}n`, 1, loader), 1);
+  await new Promise((resolve) =&gt; setTimeout(resolve, 1500));
+  assert.equal(await m.cached(redis, `${prefix}n`, 1, loader), 2);
+});
+
+test(&#x27;0・空の文字列・false・null もキャッシュする&#x27;, async (t) =&gt; {
+  const { redis, prefix } = await createTestRedis(t);
+  for (const [i, value] of [0, &#x27;&#x27;, false, null].entries()) {
+    const loader = counting(value);
+    assert.equal(await m.cached(redis, `${prefix}v${i}`, 60, loader), value);
+    assert.equal(await m.cached(redis, `${prefix}v${i}`, 60, loader), value);
+    assert.equal(loader.calls, 1, `${JSON.stringify(value)} が2回読まれました`);
+  }
+});
+
+test(&#x27;loader が例外なら、そのまま投げて、何もキャッシュしない。undefined も入れない&#x27;, async (t) =&gt; {
+  const { redis, prefix } = await createTestRedis(t);
+  await assert.rejects(
+    m.cached(redis, `${prefix}x`, 60, async () =&gt; {
+      throw new Error(&#x27;データベースが止まっています&#x27;);
+    }),
+    /データベースが止まっています/,
+  );
+  assert.equal(await redis.exists(`${prefix}x`), 0);
+  assert.equal(await m.cached(redis, `${prefix}u`, 60, async () =&gt; undefined), undefined);
+  assert.equal(await redis.exists(`${prefix}u`), 0);
+});</pre></div></details></div>
+<div class="sample" id="f-exercises-hit-mjs"><h4>exercises/hit.mjs</h4><pre class="code js" data-cap="exercises/hit.mjs">// 練習問題3: 「windowSec 秒の窓の中で limit 回まで」を数える関数 hit を書いてください。
+// 要件は README にあります。
+// 確かめ方: node --test hit.test.mjs
+
+// key の数を 1 増やし、{ allowed, remaining, retryAfter } を返す
+export async function hit(redis, key, { limit, windowSec }) {
+  // ここを書く
+}</pre></div>
+<div class="sample" id="f-exercises-hit-test-mjs"><h4>exercises/hit.test.mjs</h4><details class="code-fold"><summary>コードを見る（55 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/hit.test.mjs">// 練習問題3 用: hit.mjs のテスト（Redis が動いている必要がある）
+// 使い方: node --test hit.test.mjs
+//   模範解答を試す: MODULE=../solutions/hit.mjs node --test hit.test.mjs
+import { test } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import path from &#x27;node:path&#x27;;
+import { pathToFileURL } from &#x27;node:url&#x27;;
+import { createTestRedis } from &#x27;./redis-test.mjs&#x27;;
+
+const m = await import(pathToFileURL(path.resolve(import.meta.dirname, process.env.MODULE ?? &#x27;./hit.mjs&#x27;)).href);
+const sleep = (ms) =&gt; new Promise((resolve) =&gt; setTimeout(resolve, ms));
+
+test(&#x27;limit 回までは allowed: true、超えたら false。remaining は 0 より下にならない&#x27;, async (t) =&gt; {
+  const { redis, prefix } = await createTestRedis(t);
+  const results = [];
+  for (let i = 0; i &lt; 5; i++) results.push(await m.hit(redis, `${prefix}alice`, { limit: 3, windowSec: 60 }));
+  assert.deepEqual(
+    results.map((r) =&gt; [r.allowed, r.remaining]),
+    [
+      [true, 2],
+      [true, 1],
+      [true, 0],
+      [false, 0],
+      [false, 0],
+    ],
+  );
+  assert.ok(results.every((r) =&gt; r.retryAfter &gt; 55 &amp;&amp; r.retryAfter &lt;= 60), JSON.stringify(results));
+  assert.equal((await m.hit(redis, `${prefix}bob`, { limit: 3, windowSec: 60 })).allowed, true, &#x27;キーが違えば別に数える&#x27;);
+});
+
+test(&#x27;同時に 20 回来ても、通すのはちょうど limit 回&#x27;, async (t) =&gt; {
+  const { redis, prefix } = await createTestRedis(t);
+  const results = await Promise.all(Array.from({ length: 20 }, () =&gt; m.hit(redis, `${prefix}k`, { limit: 5, windowSec: 60 })));
+  assert.equal(results.filter((r) =&gt; r.allowed).length, 5);
+});
+
+test(&#x27;窓は最初の1回から数える（来るたびに延びない）。窓が終われば、また通す&#x27;, async (t) =&gt; {
+  const { redis, prefix } = await createTestRedis(t);
+  const opts = { limit: 2, windowSec: 2 };
+  await m.hit(redis, `${prefix}k`, opts);
+  await sleep(1100);
+  const second = await m.hit(redis, `${prefix}k`, opts);
+  assert.equal(second.retryAfter, 1, &#x27;2回目で期限を付け直しています&#x27;);
+  assert.equal((await m.hit(redis, `${prefix}k`, opts)).allowed, false);
+  await sleep(1200);
+  assert.deepEqual(await m.hit(redis, `${prefix}k`, opts), { allowed: true, remaining: 1, retryAfter: 2 });
+});
+
+test(&#x27;期限の無いキーが残っていても、期限を付ける&#x27;, async (t) =&gt; {
+  const { redis, prefix } = await createTestRedis(t);
+  await redis.set(`${prefix}k`, &#x27;7&#x27;); // 前に、期限を付ける前に止まってしまった、と考える
+  const r = await m.hit(redis, `${prefix}k`, { limit: 3, windowSec: 60 });
+  assert.equal(r.allowed, false);
+  assert.ok(r.retryAfter &gt; 0, `TTL: ${r.retryAfter}`);
+});</pre></div></details></div>
+<div class="sample" id="f-exercises-kv-mjs"><h4>exercises/kv.mjs</h4><pre class="code js" data-cap="exercises/kv.mjs">// 練習問題1: Redis のコマンドを使う、小さな関数を4つ書いてください。
+// 要件は README にあります。
+// 確かめ方: node --test kv.test.mjs
+
+// value を JSON の文字列にして key に入れる。ttlSec（秒）が渡されたら、その秒数で消えるようにする
+export async function setJson(redis, key, value, ttlSec) {
+  // ここを書く
+}
+
+// key の JSON を読んで、元の値に戻して返す。無ければ undefined
+export async function getJson(redis, key) {
+  // ここを書く
+}
+
+// key の数を 1 増やし、増やした後の数（number）を返す。無ければ 1
+export async function countUp(redis, key) {
+  // ここを書く
+}
+
+// key が消えるまでの秒数。期限が無ければ Infinity、key が無ければ null
+export async function secondsLeft(redis, key) {
+  // ここを書く
+}</pre></div>
+<div class="sample" id="f-exercises-kv-test-mjs"><h4>exercises/kv.test.mjs</h4><details class="code-fold"><summary>コードを見る（48 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/kv.test.mjs">// 練習問題1 用: kv.mjs のテスト（Redis が動いている必要がある）
+// 使い方: node --test kv.test.mjs
+//   模範解答を試す: MODULE=../solutions/kv.mjs node --test kv.test.mjs
+import { test } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import path from &#x27;node:path&#x27;;
+import { pathToFileURL } from &#x27;node:url&#x27;;
+import { createTestRedis } from &#x27;./redis-test.mjs&#x27;;
+
+const m = await import(pathToFileURL(path.resolve(import.meta.dirname, process.env.MODULE ?? &#x27;./kv.mjs&#x27;)).href);
+
+test(&#x27;setJson と getJson: オブジェクト・配列・null がそのまま戻る&#x27;, async (t) =&gt; {
+  const { redis, prefix } = await createTestRedis(t);
+  const task = { id: 2, title: &quot;Let&#x27;s ストレッチ&quot;, tags: [&#x27;家&#x27;], dueDate: null };
+  await m.setJson(redis, `${prefix}task:2`, task);
+  assert.deepEqual(await m.getJson(redis, `${prefix}task:2`), task);
+  assert.equal(await redis.get(`${prefix}task:2`), JSON.stringify(task), &#x27;Redis には JSON の文字列で入れる&#x27;);
+  await m.setJson(redis, `${prefix}nothing`, null);
+  assert.equal(await m.getJson(redis, `${prefix}nothing`), null);
+  assert.equal(await m.getJson(redis, `${prefix}no-such-key`), undefined, &#x27;無いキーは undefined&#x27;);
+});
+
+test(&#x27;setJson: ttlSec を渡したときだけ期限が付く&#x27;, async (t) =&gt; {
+  const { redis, prefix } = await createTestRedis(t);
+  await m.setJson(redis, `${prefix}a`, 1, 30);
+  const ttl = await redis.ttl(`${prefix}a`);
+  assert.ok(ttl &gt; 25 &amp;&amp; ttl &lt;= 30, `TTL: ${ttl}`);
+  await m.setJson(redis, `${prefix}b`, 1);
+  assert.equal(await redis.ttl(`${prefix}b`), -1);
+});
+
+test(&#x27;countUp: 1, 2, 3 … を number で。同時に 50 回でも数えもれない&#x27;, async (t) =&gt; {
+  const { redis, prefix } = await createTestRedis(t);
+  assert.equal(await m.countUp(redis, `${prefix}n`), 1);
+  assert.equal(await m.countUp(redis, `${prefix}n`), 2);
+  await Promise.all(Array.from({ length: 50 }, () =&gt; m.countUp(redis, `${prefix}n`)));
+  assert.equal(await redis.get(`${prefix}n`), &#x27;52&#x27;);
+});
+
+test(&#x27;secondsLeft: 秒数・Infinity・null&#x27;, async (t) =&gt; {
+  const { redis, prefix } = await createTestRedis(t);
+  await redis.setEx(`${prefix}otp`, 60, &#x27;x&#x27;);
+  const left = await m.secondsLeft(redis, `${prefix}otp`);
+  assert.ok(left &gt; 55 &amp;&amp; left &lt;= 60, `${left}`);
+  await redis.set(`${prefix}forever`, &#x27;x&#x27;);
+  assert.equal(await m.secondsLeft(redis, `${prefix}forever`), Infinity);
+  assert.equal(await m.secondsLeft(redis, `${prefix}no-such-key`), null);
+});</pre></div></details></div>
+<div class="sample" id="f-exercises-redis-rate-limit-mjs"><h4>exercises/redis-rate-limit.mjs</h4><pre class="code js" data-cap="exercises/redis-rate-limit.mjs">// 練習問題8: 回数の制限を Redis に数える Express のミドルウェアを書いてください（第24章 練習問題5の Redis 版）。
+// 要件は README にあります。
+// 確かめ方: node --test redis-rate-limit.test.mjs
+
+export function redisRateLimit({ redis, limit, windowSec, prefix = &#x27;rate:&#x27;, key = (req) =&gt; req.ip }) {
+  // ここを書く（設定の確かめと、ミドルウェアの関数を返す）
+}</pre></div>
+<div class="sample" id="f-exercises-redis-rate-limit-test-mjs"><h4>exercises/redis-rate-limit.test.mjs</h4><details class="code-fold"><summary>コードを見る（82 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/redis-rate-limit.test.mjs">// 練習問題8 用: redis-rate-limit.mjs のテスト（Redis が動いている必要がある）
+// 使い方: node --test redis-rate-limit.test.mjs
+//   模範解答を試す: MODULE=../solutions/redis-rate-limit.mjs node --test redis-rate-limit.test.mjs
+// サーバ2台の代わりに、別々の接続を持つ Express のアプリを2つ動かして確かめる（ポートは空いている番号を自動で使う）
+import { test } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import path from &#x27;node:path&#x27;;
+import { pathToFileURL } from &#x27;node:url&#x27;;
+import express from &#x27;express&#x27;;
+import { createTestRedis } from &#x27;./redis-test.mjs&#x27;;
+
+const m = await import(pathToFileURL(path.resolve(import.meta.dirname, process.env.MODULE ?? &#x27;./redis-rate-limit.mjs&#x27;)).href);
+
+// アプリを動かして、そのアドレスを返す。テストが終わったら止める
+async function startApp(t, limiter) {
+  const app = express();
+  app.use(&#x27;/login&#x27;, limiter);
+  app.all(&#x27;/login&#x27;, (req, res) =&gt; res.json({ ok: true }));
+  const server = await new Promise((resolve) =&gt; {
+    const s = app.listen(0, &#x27;127.0.0.1&#x27;, () =&gt; resolve(s));
+  });
+  t.after(() =&gt; new Promise((resolve) =&gt; server.close(resolve)));
+  return `http://127.0.0.1:${server.address().port}`;
+}
+
+test(&#x27;limit 回までは通し、超えたら 429 と Retry-After。見出しで残りを知らせる&#x27;, async (t) =&gt; {
+  const { redis, prefix } = await createTestRedis(t);
+  const base = await startApp(t, m.redisRateLimit({ redis, limit: 2, windowSec: 60, prefix }));
+  const r1 = await fetch(`${base}/login`, { method: &#x27;POST&#x27; });
+  assert.equal(r1.status, 200);
+  assert.equal(r1.headers.get(&#x27;ratelimit-limit&#x27;), &#x27;2&#x27;);
+  assert.equal(r1.headers.get(&#x27;ratelimit-remaining&#x27;), &#x27;1&#x27;);
+  const reset = Number(r1.headers.get(&#x27;ratelimit-reset&#x27;));
+  assert.ok(reset &gt; 55 &amp;&amp; reset &lt;= 60, `RateLimit-Reset: ${reset}`);
+  assert.equal((await fetch(`${base}/login`, { method: &#x27;POST&#x27; })).status, 200);
+  const r3 = await fetch(`${base}/login`, { method: &#x27;POST&#x27; });
+  assert.equal(r3.status, 429);
+  assert.equal(r3.headers.get(&#x27;ratelimit-remaining&#x27;), &#x27;0&#x27;);
+  assert.ok(Number(r3.headers.get(&#x27;retry-after&#x27;)) &gt; 55);
+  assert.deepEqual(await r3.json(), { error: &#x27;too many requests&#x27; });
+});
+
+test(&#x27;サーバが2台でも、合わせて数える&#x27;, async (t) =&gt; {
+  const { redis, prefix, newClient } = await createTestRedis(t);
+  const options = { limit: 3, windowSec: 60, prefix };
+  const base1 = await startApp(t, m.redisRateLimit({ redis, ...options }));
+  const base2 = await startApp(t, m.redisRateLimit({ redis: await newClient(), ...options }));
+  const statuses = [];
+  for (const base of [base1, base2, base1, base2, base1]) statuses.push((await fetch(`${base}/login`, { method: &#x27;POST&#x27; })).status);
+  assert.deepEqual(statuses, [200, 200, 200, 429, 429]);
+});
+
+test(&#x27;key で数える相手を分ける。OPTIONS は数えない&#x27;, async (t) =&gt; {
+  const { redis, prefix } = await createTestRedis(t);
+  const key = (req) =&gt; req.get(&#x27;x-user&#x27;) ?? &#x27;anonymous&#x27;;
+  const base = await startApp(t, m.redisRateLimit({ redis, limit: 1, windowSec: 60, prefix, key }));
+  const post = (user) =&gt; fetch(`${base}/login`, { method: &#x27;POST&#x27;, headers: { &#x27;x-user&#x27;: user } }).then((r) =&gt; r.status);
+  for (let i = 0; i &lt; 3; i++) assert.equal((await fetch(`${base}/login`, { method: &#x27;OPTIONS&#x27;, headers: { &#x27;x-user&#x27;: &#x27;alice&#x27; } })).status, 200);
+  assert.equal(await post(&#x27;alice&#x27;), 200);
+  assert.equal(await post(&#x27;alice&#x27;), 429);
+  assert.equal(await post(&#x27;bob&#x27;), 200);
+  assert.ok(await redis.exists(`${prefix}alice`), &#x27;キーは prefix + key(req)&#x27;);
+});
+
+test(&#x27;Redis が使えないときは、制限せずに通す&#x27;, async (t) =&gt; {
+  const { newClient } = await createTestRedis(t);
+  const broken = await newClient();
+  await broken.close();
+  const base = await startApp(t, m.redisRateLimit({ redis: broken, limit: 1, windowSec: 60 }));
+  const original = console.error;
+  console.error = () =&gt; {}; // テストの表示を汚さないように、エラーのログを止めておく
+  t.after(() =&gt; (console.error = original));
+  assert.equal((await fetch(`${base}/login`, { method: &#x27;POST&#x27; })).status, 200);
+  assert.equal((await fetch(`${base}/login`, { method: &#x27;POST&#x27; })).status, 200);
+});
+
+test(&#x27;設定のまちがいは、作る時点で TypeError&#x27;, async (t) =&gt; {
+  const { redis } = await createTestRedis(t);
+  for (const bad of [{ limit: 0, windowSec: 60 }, { limit: 1.5, windowSec: 60 }, { limit: 5, windowSec: 0 }, { limit: 5 }]) {
+    assert.throws(() =&gt; m.redisRateLimit({ redis, ...bad }), TypeError, JSON.stringify(bad));
+  }
+});</pre></div></details></div>
+<div class="sample" id="f-exercises-redis-test-mjs"><h4>exercises/redis-test.mjs</h4><pre class="code js" data-cap="exercises/redis-test.mjs">// 練習問題のテストで使う部品（書き換えなくてよい）
+// テストごとに、キーの頭に付ける文字列（test:プロセスの番号:でたらめな文字:）を決め、テストが終わったら、
+// その頭で始まるキーを全部消して、接続を閉じる。ほかのキー（本文で作ったものなど）には触らない
+import { createClient } from &#x27;redis&#x27;;
+
+export const REDIS_URL = process.env.REDIS_URL ?? &#x27;redis://127.0.0.1:6380&#x27;;
+
+async function connect() {
+  const client = createClient({ url: REDIS_URL, socket: { reconnectStrategy: false, connectTimeout: 2000 } });
+  client.on(&#x27;error&#x27;, () =&gt; {}); // エラーは connect や各コマンドの reject で受け取る
+  try {
+    await client.connect();
+  } catch (err) {
+    throw new Error(`Redis につながりません（${REDIS_URL}）。~/dev/part06 で docker compose up -d --wait を動かしてから、もう一度試してください`, {
+      cause: err,
+    });
+  }
+  return client;
+}
+
+/**
+ * テスト用の Redis の接続を作る。t（テストの文脈）を渡すと、テストの後で片付ける
+ * 戻り値: { redis, prefix, newClient }。キーは必ず prefix で始める。newClient() で、別の接続をもう1本作れる
+ * @param {import(&#x27;node:test&#x27;).TestContext} t
+ */
+export async function createTestRedis(t) {
+  const prefix = `test:${process.pid}:${Math.random().toString(36).slice(2, 8)}:`;
+  const clients = [];
+  const newClient = async () =&gt; {
+    const client = await connect();
+    clients.push(client);
+    return client;
+  };
+  const redis = await newClient();
+  t.after(async () =&gt; {
+    const cleaner = await connect();
+    for await (const keys of cleaner.scanIterator({ MATCH: `${prefix}*`, COUNT: 100 })) {
+      if (keys.length &gt; 0) await cleaner.del(keys);
+    }
+    await cleaner.close();
+    for (const client of clients) if (client.isOpen) await client.close().catch(() =&gt; client.destroy());
+  });
+  return { redis, prefix, newClient };
+}</pre></div>
+<div class="sample" id="f-exercises-session-store-mjs"><h4>exercises/session-store.mjs</h4><pre class="code js" data-cap="exercises/session-store.mjs">// 練習問題5: 本文5.1節の createSessionStore に、使うたびに期限を延ばす仕組みと、save・regenerate を足してください。
+// 要件は README にあります。
+// 確かめ方: node --test session-store.test.mjs
+import crypto from &#x27;node:crypto&#x27;;
+
+export function createSessionStore(redis, { ttlSec = 1800, prefix = &#x27;sess:&#x27; } = {}) {
+  const key = (id) =&gt; prefix + id;
+  const isId = (id) =&gt; typeof id === &#x27;string&#x27; &amp;&amp; id !== &#x27;&#x27;;
+  return {
+    // 新しいセッションを作り、推測できない ID を返す
+    async create(data) {
+      // ここを書く
+    },
+    // 中身を返す。無い・期限切れなら null。あったら、期限を ttlSec 秒に戻す
+    async get(id) {
+      // ここを書く
+    },
+    // あるセッションの中身を data に置き換え、期限を ttlSec 秒に戻して true。無ければ何もせず false
+    async save(id, data) {
+      // ここを書く
+    },
+    async destroy(id) {
+      // ここを書く
+    },
+    // 中身はそのままで、新しい ID に移す。新しい ID を返す。古い ID は使えなくなる。無ければ null
+    async regenerate(id) {
+      // ここを書く
+    },
+  };
+}</pre></div>
+<div class="sample" id="f-exercises-session-store-test-mjs"><h4>exercises/session-store.test.mjs</h4><details class="code-fold"><summary>コードを見る（73 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/session-store.test.mjs">// 練習問題5 用: session-store.mjs のテスト（Redis が動いている必要がある）
+// 使い方: node --test session-store.test.mjs
+//   模範解答を試す: MODULE=../solutions/session-store.mjs node --test session-store.test.mjs
+import { test } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import path from &#x27;node:path&#x27;;
+import { pathToFileURL } from &#x27;node:url&#x27;;
+import { createTestRedis } from &#x27;./redis-test.mjs&#x27;;
+
+const m = await import(pathToFileURL(path.resolve(import.meta.dirname, process.env.MODULE ?? &#x27;./session-store.mjs&#x27;)).href);
+
+async function setup(t, ttlSec = 100) {
+  const { redis, prefix } = await createTestRedis(t);
+  return { redis, prefix, store: m.createSessionStore(redis, { ttlSec, prefix: `${prefix}sess:` }) };
+}
+
+test(&#x27;create: 43 文字の推測できない ID。中身は prefix + ID のキーに、期限付きで入る&#x27;, async (t) =&gt; {
+  const { redis, prefix, store } = await setup(t);
+  const a = await store.create({ name: &#x27;alice&#x27; });
+  const b = await store.create({ name: &#x27;alice&#x27; });
+  assert.match(a, /^[A-Za-z0-9_-]{43}$/);
+  assert.notEqual(a, b);
+  assert.deepEqual(JSON.parse(await redis.get(`${prefix}sess:${a}`)), { name: &#x27;alice&#x27; });
+  const ttl = await redis.ttl(`${prefix}sess:${a}`);
+  assert.ok(ttl &gt; 95 &amp;&amp; ttl &lt;= 100, `TTL: ${ttl}`);
+});
+
+test(&#x27;get: 中身を返し、期限を ttlSec に戻す。無い ID・変な ID は null&#x27;, async (t) =&gt; {
+  const { redis, prefix, store } = await setup(t);
+  const id = await store.create({ name: &#x27;bob&#x27;, cart: [1, 2] });
+  await redis.expire(`${prefix}sess:${id}`, 10); // 時間がたって、残りが 10 秒になった、と考える
+  assert.deepEqual(await store.get(id), { name: &#x27;bob&#x27;, cart: [1, 2] });
+  const ttl = await redis.ttl(`${prefix}sess:${id}`);
+  assert.ok(ttl &gt; 95, `使ったのに期限が延びていません（TTL: ${ttl}）`);
+  for (const bad of [&#x27;no-such-id&#x27;, &#x27;&#x27;, undefined, null, 42]) {
+    assert.equal(await store.get(bad), null, String(bad));
+  }
+  assert.equal(await redis.exists(`${prefix}sess:no-such-id`), 0, &#x27;無い ID のキーを作らない&#x27;);
+});
+
+test(&#x27;期限が切れたら null&#x27;, async (t) =&gt; {
+  const { store } = await setup(t, 1);
+  const id = await store.create({ name: &#x27;carol&#x27; });
+  await new Promise((resolve) =&gt; setTimeout(resolve, 1500));
+  assert.equal(await store.get(id), null);
+});
+
+test(&#x27;save: あれば置き換えて true。無い（消えた）セッションは作らずに false&#x27;, async (t) =&gt; {
+  const { redis, prefix, store } = await setup(t);
+  const id = await store.create({ name: &#x27;dave&#x27;, n: 1 });
+  await redis.expire(`${prefix}sess:${id}`, 10);
+  assert.equal(await store.save(id, { name: &#x27;dave&#x27;, n: 2 }), true);
+  assert.deepEqual(await store.get(id), { name: &#x27;dave&#x27;, n: 2 });
+  assert.ok((await redis.ttl(`${prefix}sess:${id}`)) &gt; 95);
+  await store.destroy(id);
+  assert.equal(await store.save(id, { name: &#x27;dave&#x27;, n: 3 }), false);
+  assert.equal(await store.get(id), null);
+  assert.equal(await store.save(&#x27;&#x27;, {}), false);
+});
+
+test(&#x27;regenerate: 中身はそのまま新しい ID に。古い ID は使えない。無ければ null&#x27;, async (t) =&gt; {
+  const { store } = await setup(t);
+  const oldId = await store.create({ name: &#x27;eve&#x27; });
+  const newId = await store.regenerate(oldId);
+  assert.match(newId, /^[A-Za-z0-9_-]{43}$/);
+  assert.notEqual(newId, oldId);
+  assert.deepEqual(await store.get(newId), { name: &#x27;eve&#x27; });
+  assert.equal(await store.get(oldId), null);
+  assert.equal(await store.regenerate(oldId), null);
+  await store.destroy(newId);
+  assert.equal(await store.get(newId), null);
+  await store.destroy(undefined); // 変な ID でも例外にしない
+});</pre></div></details></div>
+</article>
+</section>
+  </main>
+</div>
+
+<script src="../../../html-assets/course.js"></script>
+<script src="ch34.js"></script>
+</body>
+</html>

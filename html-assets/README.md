@@ -6,7 +6,10 @@
 | --- | --- |
 | `course.css` | 色（ライト・ダーク）、上の帯とタブ、目次、表・囲み・コード・ターミナル・図・練習問題・解答の見た目、「並べて見る」、用語の点線と説明 |
 | `course.js` | コードの色付けとコピー、ターミナルの再生、ステップで進む図、「手を動かす」の囲み、予想してから結果を出す表、用語の説明と用語集、「やった」「できた」の印、タブ・目次・「並べて見る」 |
-| `js-lab.js` | JavaScript をブラウザの中で動かす部品（第3部から）。Node.js と同じ形の表示（`inspect`）、ブラウザの中の REPL、コードを書き換えて動かす「▶ 動かす」 |
+| `js-lab.js` | JavaScript をブラウザの中で動かす部品（第3部から）。Node.js と同じ形の表示（`inspect`・`console.table`）、ブラウザの中の REPL、コードを書き換えて動かす「▶ 動かす」 |
+| `node-sqlite.js` | `node:sqlite` の `DatabaseSync` をブラウザで動かす写し（第29〜31章）。中身は `vendor/sql-wasm.js`。コードの中で `const { DatabaseSync } = await NodeSqlite.load();` |
+| `vendor/` | 教材が使う npm のパッケージ（zod・hono・drizzle-orm・sql.js）を、ブラウザで動く1つのファイルにしたもの（`vendor/README.md`） |
+| `gen/` | 章の Markdown から HTML 版を作るスクリプトと、手で書いた図・実験室・用語集（`gen/README.md`） |
 
 ## 章の側に置くもの
 

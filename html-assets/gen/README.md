@@ -37,7 +37,7 @@ Markdown・コード・`hand/` のどれかを直したら、その章を作り�
 
 | 項目 | 意味 |
 | --- | --- |
-| `embed` | `{"SOL": {"file": ["@/solutions/a.mjs", "@/../ch17-minimal-server/solutions/app.mjs"], "strip_export": true, "strip_import": true}}`。`@/` は章のフォルダから、それ以外は `hand/<key>/` から数える。解答のコードをそのままページに入れて動かすときに使う（書き写さないので、Node.js と同じ結果になる） |
+| `embed` | `{"SOL": {"file": ["@/solutions/a.mjs", "@/../ch17-minimal-server/solutions/app.mjs"], "strip_export": true, "strip_import": true}}`。`@/` は章のフォルダから、それ以外は `hand/<key>/` から数える。解答のコードをそのままページに入れて動かすときに使う（書き写さないので、Node.js と同じ結果になる）。`"escape_html": true` は、▶ 動かす の `<textarea>` の中に入れるとき（`<` と `&` を文字参照にする） |
 | `labels`・`project_pre`・`what`・`work` | 成果物のページのタブの名前、完成例のタブの最初の文、`html/README.md` の「何を作るか」「どこで作るか」 |
 | `show_dirs` | ふだんは見せないフォルダ（`node_modules` など）を、サンプルのタブに出す |
 | `readme_hand` | `true` なら `hand/<key>/README.md` をそのまま `html/README.md` にする（第3部） |

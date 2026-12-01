@@ -1,0 +1,2453 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<!-- この HTML は project-task-api の README.md・exercises・solutions・samples から作ったものです。
+     中身を直すときは、まず Markdown とコードを直し、HTML にも同じ変更を入れてください（html/README.md）。
+     共通の見た目と動きは ../../../html-assets/、この章だけのものは taskapi6.css・taskapi6.js にあります。 -->
+<title>第6部の成果物 タスク管理 API を PostgreSQL で</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+JP:wght@400;500;700&family=JetBrains+Mono:wght@400;600&display=swap">
+
+<link rel="stylesheet" href="../../../html-assets/course.css">
+<link rel="stylesheet" href="taskapi6.css">
+</head>
+<body>
+<header class="top">
+  <div class="top-inner">
+    <div class="crumb">第6部 データベース ／ project-task-api</div>
+    <div class="title-row">
+      <h1>第6部の成果物 タスク管理 API を PostgreSQL で</h1>
+      <div class="progress" title="「やった」「できた」に付けた印の数（このブラウザにだけ保存されます）">
+        <span class="bar"><i id="prog-bar"></i></span><span id="prog-text">0 / 0</span>
+      </div>
+    </div>
+    <nav class="tabs" aria-label="ページの切り替え">
+      <a href="#text" data-tab="text">本文</a>
+      <a href="#exercises" data-tab="exercises">完成例の動かし方</a>
+      <a href="#samples" data-tab="samples">完成例のコード</a>
+    </nav>
+  </div>
+</header>
+
+<div class="wrap">
+  <div class="toc-col">
+    <button class="btn toc-toggle" id="toc-toggle" aria-expanded="false" aria-controls="toc">目次を開く</button>
+    <nav class="toc" id="toc" aria-label="目次"><ol id="toc-list"></ol></nav>
+  </div>
+  <main>
+<section class="view" id="view-text" data-view="text">
+<article>
+<h2 id="intro" data-toc="はじめに">はじめに</h2>
+<p class="lead">第5部で作ったタスク管理 API（<code>~/dev/task-api</code>）は、データをメモリに置いていたので、サーバを止めると消えました。第6部のまとめとして、<strong>データの層を PostgreSQL に取り替えます</strong>。</p>
+<p>第29〜34章で学んだことを組み合わせます。表の設計と制約（第29章）、キーセットのページ分けと version（第30章）、リポジトリの形をそろえる・制約のエラーを読み替える（第31章）、<code>pg</code> のプール・マイグレーション・アドバイザリロック（第32章）です。第5部の 25 個のテストがそのまま通り、さらに「同時に来ても正しい」「止めても残る」を確かめる 5 個のテストが通れば完成です。</p>
+<div class="tbl"><table><tr><th>項目</th><th>内容</th></tr><tr><td>所要時間の目安</td><td>6〜10時間</td></tr><tr><td>前提</td><td>第5部の成果物（<code>~/dev/task-api</code>）、第29〜32章（特に、第32章の練習問題8の模範解答）</td></tr><tr><td>作るもの</td><td><code>~/dev/task-api</code> の新しいブランチ。<code>npm start</code> で、PostgreSQL に保存する API が <code>http://127.0.0.1:9460/api/tasks</code> に立ち上がるもの</td></tr><tr><td>確かめ方</td><td>完成例のテスト（<a href="#f-solutions-test-api-test-mjs">solutions/test/api.test.mjs</a>、30 個）を、自分の API に対して動かす</td></tr></table></div>
+<div class="tbl"><table><tr><th>フォルダ</th><th>中身</th></tr><tr><td><a href="#exercises">solutions/</a></td><td>完成例（<code>task-api</code> パッケージ）。外から HTTP で確かめるテスト付き</td></tr></table></div>
+<div class="note">
+<span class="note-title">このページの使い方</span>
+<ul>
+<li>このページは、章の <code>README.md</code>・練習問題・模範解答・サンプルを1つにまとめ、<strong>動く図</strong>、<strong>試せる部品</strong>、<strong>実行結果の再生</strong>を足したものです。黒い枠の「ターミナル」は、<b>▶ 動かす</b>を押すと、コマンドを打って結果が出る様子を再生します。本物ではないので、<strong>実際の Mac のターミナルでも必ず打ってください</strong>。</li>
+<li>「手を動かす」と練習問題には印（<b>やった</b> / <b>できた</b>）を付けられます。印はこのブラウザにだけ保存されます。</li>
+<li>「式と結果」の表は、<b>予想してから押す</b>で結果が出ます。先に自分で予想するか、REPL に打ってから押してください。</li>
+<li>点線が付いた語に触れると、短い説明が出ます。上のタブの「用語集」で一覧を見られます。</li>
+<li>広い画面では、タブの右の<b>本文と並べて見る</b>で、左に本文、右に練習問題を並べられます。</li>
+</ul>
+</div>
+<div class="note tip"><span class="note-title">読み方</span><ul><li>作業は、第5部で作った <code>~/dev/task-api</code> で行います。1節で、Git のブランチを作ってから始めます。</li><li>PostgreSQL は、第6部の <code>compose.yaml</code> のものを使います（<code>~/dev/part06</code> で <code>docker compose up -d --wait</code>）。データベース <code>taskapi</code> は、最初に作ってあります。</li><li>第33章の Drizzle は使いません。第32章の <code>pg</code> で、SQL を自分で書きます（SQL を読み書きできることを優先するため。第33章 8節）。</li><li>一度に全部を替えようとせず、3.2節の順番で1つずつ替えて、そのつどテストを動かしてください。</li></ul></div>
+<h3 id="later">この成果物で身につくことを、後でどこで使うか</h3>
+<div class="tbl"><table><tr><th>身につくこと</th><th>後で使う場面</th></tr><tr><td>データの層だけを取り替える（形をそろえておく効き目）</td><td>第7部（TypeScript で、データの層の型を決める）、第11部 第57章（テストで偽物に取り替える）</td></tr><tr><td>起動のときのマイグレーションと、止めるときの <code>pool.end()</code></td><td>第12部（Docker・PaaS で本番に出す。マネージドの PostgreSQL）</td></tr><tr><td>同時に来たときの正しさを、データベースで守る</td><td>第10部（ログインした人ごとのデータ）、第12部（サーバを複数台にする）</td></tr><tr><td>テストごとにスキーマを分ける</td><td>第11部 第57章（データベースを使うテスト）</td></tr></table></div>
+<h2 id="s1" data-toc="1. 準備">1. 準備</h2>
+<h3 id="s1-1">1.1 ブランチを作る</h3>
+<p>第5部の完成した形を残しておくため、新しいブランチで作業します（第1部 第3章）。</p>
+<pre class="code sh">$ cd ~/dev/task-api
+$ git status                     # 書きかけが無いこと（nothing to commit）を確かめる
+$ git switch -c part06-postgres  # 新しいブランチを作って、そこに移る
+$ npm install --save-exact pg@8.23.1
+$ mkdir -p src/db migrations</pre>
+<ul><li><code>git switch -c 名前</code> は、今のコミットから新しいブランチを作って、そちらに移るコマンドです。うまくいかなくなったら、<code>git switch main</code>（第5部の最後の形）に戻れます。</li><li><code>pg</code> は、第32章で使ったものと同じバージョンです。</li></ul>
+<p><code>package.json</code> の <code>scripts</code> に、マイグレーションだけを動かす <code>migrate</code> を足します。</p>
+<pre class="code js" data-cap="JSON">&quot;migrate&quot;: &quot;node --env-file-if-exists=.env src/db/migrate.mjs&quot;,</pre>
+<h3 id="s1-2">1.2 PostgreSQL を動かす</h3>
+<pre class="code sh">$ cd ~/dev/part06 &amp;&amp; docker compose up -d --wait &amp;&amp; cd ~/dev/task-api
+$ (cd ~/dev/part06 &amp;&amp; docker compose exec postgres psql -U app -d taskapi -c &#x27;SELECT 1&#x27;)</pre>
+<p>（<code>( … )</code> で囲むと、中の <code>cd</code> は、その中だけで効きます。終わった後も <code>~/dev/task-api</code> にいます。）</p>
+<h3 id="s1-3">1.3 部品を持ってくる</h3>
+<p>第32章の部品を、コピーします。<code>N=~/dev/part06</code> としておくと、短く書けます。</p>
+<pre class="code sh">$ N=~/dev/part06
+$ cp $N/ch32-docker-postgres/solutions/safe-migrate.mjs src/db/migrate.mjs     # 練習問題8の模範解答
+$ cp $N/ch32-docker-postgres/samples/pg-task-repo.mjs src/repositories/pg-tasks.mjs</pre>
+<p>コピーしたものは、そのままでは要件に足りません。何を足すかは、2節の要件と3節のヒントで考えてください。完成例では、第6部で足した所に <code>// 追加（第6部）:</code>、変えた所に <code>// 変更（第6部）:</code> のコメントを付けてあります。</p>
+<h2 id="s2" data-toc="2. 要件">2. 要件</h2>
+<p>第5部の成果物の要件（<a href="../../../part05-express/project-task-api/html/index.html">../../part05-express/project-task-api/README.md</a> の2節）は、<strong>全部そのまま</strong>です。URL・タスクの形・エラー・ETag・Idempotency-Key・SSE・止め方は変わりません。次のことを足します。</p>
+<h3 id="s2-1">2.1 データを PostgreSQL に置く</h3>
+<ul><li>タスクは、PostgreSQL の表 <code>tasks</code> に置きます。サーバを止めて起動し直しても、残っています。</li><li>Idempotency-Key で覚えた応答も、表に置きます。サーバを止めて起動し直しても、送り直しを見分けます。</li><li>書き換えの回数の上限（第24章）と、SSE のハブ（第27章）は、メモリのままでかまいません。</li></ul>
+<h3 id="s2-2">2.2 マイグレーション</h3>
+<ul><li>表は、<code>migrations/</code> の SQL のファイル（<code>001_create_tasks.sql</code> など）で作ります。サーバの起動のとき、<code>listen</code> の前に、まだのものを動かします。<code>npm run migrate</code> でも動かせます。</li><li>2台のサーバが同時に起動しても、同じファイルを2回動かしません（アドバイザリロック。第32章 練習問題8）。</li><li>動かした後で書き換えられたファイルがあれば、何も動かさずに、起動をやめます（終了コード 1）。</li></ul>
+<h3 id="s2-3">2.3 同時に来ても正しい</h3>
+<div class="tbl"><table><tr><th>場面</th><th>結果</th></tr><tr><td>同じ <code>If-Match</code> の PATCH が同時に3つ</td><td>1つだけ 200、ほかは 412。version は1つだけ上がる</td></tr><tr><td>同じ題名の POST が同時に5つ</td><td>1つだけ 201、ほかは 409（problem+json）</td></tr><tr><td>同じデータベースを使う2台のサーバに、同じ Idempotency-Key の POST が同時に</td><td>タスクは1つだけできる（ほかは、1回目と同じ 201 か、処理中の 409）</td></tr></table></div>
+<h3 id="s2-4">2.4 設定</h3>
+<div class="tbl"><table><tr><th>環境変数</th><th>意味</th><th>無いとき</th></tr><tr><td><code>DATABASE_URL</code></td><td>つなぎ先（<code>postgres://ユーザー:パスワード@ホスト:ポート/データベース</code>）</td><td>開発とテストでは <code>postgres://app:dev-only-password@127.0.0.1:5433/taskapi</code>。<strong>本番（<code>NODE_ENV=production</code>）では起動しない</strong></td></tr><tr><td><code>DATABASE_SCHEMA</code></td><td>テーブルを置くスキーマ（英小文字・数字・<code>_</code>）。テストが使う</td><td><code>public</code></td></tr><tr><td><code>DATABASE_POOL_MAX</code></td><td>プールの接続の数（1〜100）</td><td><code>10</code></td></tr><tr><td><code>PORT</code></td><td>待つポート</td><td><code>9460</code>（第5部は 9360）</td></tr></table></div>
+<ul><li>データベースにつなげないときは、ログに理由を書いて、終了コード 1 で止まります。ログに書く URL のパスワードは <code>***</code> に隠します。</li></ul>
+<h3 id="s2-5">2.5 止め方</h3>
+<ul><li>SIGTERM で止めるとき、第5部の手順の最後（リクエストが全部終わった後）に、<code>pool.end()</code> でプールの接続を閉じます。</li></ul>
+<h2 id="s3" data-toc="3. 作り方のヒント">3. 作り方のヒント</h2>
+<h3 id="s3-1">3.1 ファイルの分け方</h3>
+<p>第5部の形に、<code>db/</code> と <code>migrations/</code> が増えます。</p>
+<pre class="code sh-file" data-cap="text">task-api/
+├── migrations/
+│   ├── 001_create_tasks.sql            表 tasks・部分ユニークインデックス・並べ方の索引
+│   └── 002_create_idempotency_keys.sql 表 idempotency_keys
+└── src/
+    ├── config.mjs                      DATABASE_URL などを足す
+    ├── server.mjs                      プール → migrate → repo。止めるときに pool.end()
+    ├── db/
+    │   ├── pool.mjs                    createPool（date を文字列で）・redactUrl
+    │   └── migrate.mjs                 第32章 練習問題8
+    ├── repositories/
+    │   ├── pg-tasks.mjs                memory-tasks.mjs の代わり
+    │   └── pg-idempotency.mjs          冪等キーの store
+    ├── middleware/idempotency.mjs      store を async に
+    ├── services/tasks.mjs              データの層への頼み方を少し変える
+    ├── routes/tasks.mjs                一覧を listPage に
+    └── lib/cursor.mjs                  作る・読むだけに</pre>
+<h3 id="s3-2">3.2 進める順番</h3>
+<ol><li><code>migrations/001_create_tasks.sql</code> を書く。第5部のタスクの形（<code>id</code>・<code>title</code>・<code>status</code>・<code>dueDate</code>・<code>createdAt</code>・<code>updatedAt</code>・<code>completedAt</code>・<code>version</code>）を列にし、題名の長さと status は <code>CHECK</code>、終わっていないタスクの題名は部分ユニークインデックスにする（第31章 0・6節、第32章 8.1節）。</li><li><code>src/db/pool.mjs</code> と <code>src/db/migrate.mjs</code> を書き、<code>npm run migrate</code> で表ができることを psql で確かめる。</li><li><code>config.mjs</code> に 2.4節の設定を足す。</li><li><code>src/repositories/pg-tasks.mjs</code> を、<code>memory-tasks.mjs</code> と同じ形（<code>list</code>・<code>get</code>・<code>insert</code>・<code>update</code>・<code>remove</code>）で書き、<code>server.mjs</code> で取り替える。<strong>ここで <code>npm test</code> を動かす</strong>（テストの準備は4節）。第5部の 25 個のうち、ほとんどが通るはずです。</li><li>サービスの「全部を読んで探す」所（題名の重なり、作業中の数、一覧）を、データの層の問い合わせに替える（3.3節）。</li><li>一覧のページ分けを SQL にする（3.4節）。</li><li>冪等キーを表に置く（3.5節）。</li><li>止めるときの <code>pool.end()</code>、つなげないときの終了コード 1（パスワードを隠す）。</li></ol>
+<h3 id="s3-3">3.3 サービスは「全部を読む」をやめる</h3>
+<p>第5部のサービスは、<code>repo.list()</code> で全部を読んでから、JavaScript で探していました。タスクが1万個あると、POST のたびに1万行を読むことになります。データの層に、目的ごとの問い合わせを足します。</p>
+<div class="tbl"><table><tr><th>第5部</th><th>第6部</th></tr><tr><td><code>(await repo.list()).some((x) =&gt; … x.title === title)</code></td><td><code>repo.findOpenByTitle(title, exceptId)</code>（<code>WHERE status &lt;&gt; &#x27;done&#x27; AND title = $1</code>）</td></tr><tr><td><code>(await repo.list()).filter((t) =&gt; t.status === &#x27;doing&#x27;).length</code></td><td><code>repo.countByStatus(&#x27;doing&#x27;)</code>（<code>SELECT count(*)::int …</code>）</td></tr><tr><td><code>service.list()</code> → ルートの <code>paginate</code></td><td><code>service.listPage(…)</code> → <code>repo.listPage(…)</code>（3.4節）</td></tr></table></div>
+<p>それでも、同じ題名の POST が<strong>同時に</strong>来ると、2つとも「重なっていない」と確かめてから INSERT することがあります。そのときは、部分ユニークインデックスが2つ目の INSERT を 23505 で止めます。データの層で、制約の名前（<code>err.constraint === &#x27;tasks_open_title&#x27;</code>）を見て、サービスの言葉の <code>ConflictError</code> に読み替えると、ルートはそのまま 409 にします（第31章 6節、第32章 7節）。</p>
+<h3 id="s3-4">3.4 一覧を1つの SQL に</h3>
+<p>第5部の <code>paginate</code>（<code>lib/cursor.mjs</code>）は、全部を並べ替えてから、カーソルの後ろを切り出していました。これを、第30章 6節のキーセットの SQL にします。</p>
+<pre class="code sql" data-cap="SQL">SELECT * FROM tasks
+WHERE status = ANY($1::text[])                                -- ?status=todo,doing（あれば）
+  AND due_date &lt; $2                                           -- ?due_before=…（あれば）
+  AND (created_at &gt; $3 OR (created_at = $3 AND id &gt; $4))      -- カーソル（前のページの最後）より後ろ（あれば）
+ORDER BY created_at ASC, id ASC
+LIMIT $5                                                      -- limit + 1</pre>
+<ul><li><code>status = ANY($1::text[])</code> は、「配列 <code>$1</code> の中のどれか」です。<code>pg</code> は、JavaScript の配列を PostgreSQL の配列として渡します。</li><li>並べる列は、利用者の文字列をそのまま SQL に入れず、<code>{ createdAt: &#x27;created_at&#x27;, … }</code> のように自分で書いた表から選びます（第31章 練習問題2）。</li><li><code>-createdAt</code>（大きい順）なら、<code>&gt;</code> を <code>&lt;</code> に、<code>ASC</code> を <code>DESC</code> にします。</li><li><strong>締め切り（<code>due_date</code>）には <code>NULL</code> がある</strong>ので、カーソルの条件に気をつけます。PostgreSQL は、<code>ORDER BY due_date ASC</code> では <code>NULL</code> を最後に、<code>DESC</code> では最初に並べます（第5部の <code>cmp</code> と同じ並べ方です）。前のページの最後が <code>NULL</code> のときと、そうでないときで、条件が変わります。テスト 16 は、<code>NULL</code> を含む並べ方で、カーソルで最後まで重なりも抜けもなく読めるかを確かめます。</li><li><code>title</code> で並べるときは、<code>title COLLATE &quot;C&quot;</code> にします。データベースの決まりの並べ方は、言語ごとの辞書の順なので、テストが JavaScript の <code>sort()</code> で作る順と変わることがあります。<code>COLLATE &quot;C&quot;</code> は、文字の番号の順です。</li><li><code>lib/cursor.mjs</code> には、カーソルを作る（<code>encodeCursor</code>）と読む（<code>decodeCursor</code>）だけが残ります。</li></ul>
+<h3 id="s3-5">3.5 冪等キーを表に置く</h3>
+<p>第5部の <code>idempotency</code> ミドルウェアは、<code>store.get(key)</code> で探して、無ければ <code>store.set(key, running)</code> していました。データベースに置くと、2台のサーバが同時に <code>get</code> して、両方が「無い」と思うことがあります。「無ければ自分のものにする」を、1つの SQL にします。</p>
+<pre class="code sql" data-cap="SQL">INSERT INTO idempotency_keys (key, fingerprint, status, expires_at)
+VALUES ($1, $2, &#x27;running&#x27;, now() + interval &#x27;24 hours&#x27;)
+ON CONFLICT (key) DO NOTHING
+RETURNING key</pre>
+<p>1行返れば自分のもの、返らなければ、もうだれかのものです（<code>SELECT</code> で読んで、第5部と同じく 422・409・送り直しを決めます）。データベースの store のメソッドは <code>async</code> になるので、ミドルウェアも <code>await</code> で呼ぶように変えます。期限の切れたものは、ときどき <code>DELETE … WHERE expires_at &lt;= now()</code> で消します。</p>
+<div class="fig stepper" id="idem-fig">
+  <div class="fig-title"><span>2台のサーバに、同じ冪等キーが同時に来たら</span><span class="steps"></span></div>
+  <div class="lanes">
+    <div class="lane"><div class="lane-h">サーバ A</div>
+      <span class="ev c" data-s="1">POST /api/tasks、Idempotency-Key: k1</span>
+      <span class="ev bad" data-s="2">store.get(k1) → 無い</span>
+      <span class="ev good" data-s="4">INSERT … ON CONFLICT DO NOTHING RETURNING key → 1行（自分のもの）</span>
+      <span class="ev good" data-s="6">タスクを作り、応答を表に覚えて 201</span>
+    </div>
+    <div class="lane"><div class="lane-h">PostgreSQL の idempotency_keys</div>
+      <span class="ev p" data-s="1">k1 は無い</span>
+      <span class="ev p" data-s="4">k1: running（A が入れた）</span>
+      <span class="ev p" data-s="6">k1: done（覚えた応答つき）</span>
+    </div>
+    <div class="lane"><div class="lane-h">サーバ B</div>
+      <span class="ev s" data-s="1">POST /api/tasks、Idempotency-Key: k1（同じもの）</span>
+      <span class="ev bad" data-s="3">store.get(k1) → 無い。両方が作ってしまう</span>
+      <span class="ev good" data-s="5">同じ INSERT → 0 行（もうだれかのもの）。SELECT で読んで 409</span>
+    </div>
+  </div>
+  <div class="caption"></div>
+  <ol class="caps" hidden>
+    <li>3.5節の話です。同じ冪等キーの POST が、2台のサーバに同時に届きました（テスト 29）。</li>
+    <li>第5部の形（<code>get</code> で探してから <code>set</code>）のままだと、A が「無い」と読み……</li>
+    <li>……A が書く前に、B も「無い」と読みます。両方がタスクを作ってしまいます（第30章 5節の上書きの事故と同じ形）。</li>
+    <li>「無ければ自分のものにする」を1つの SQL にします。A の INSERT は1行入り、<code>RETURNING</code> で1行返るので、A のものです。</li>
+    <li>B の同じ INSERT は、主キーがぶつかるので何もせず（<code>DO NOTHING</code>）、0 行返ります。B は <code>SELECT</code> で読み、まだ <code>running</code> なので 409 にします。</li>
+    <li>A は仕事を終えて、応答を表に覚えます。この後に同じキーで送り直されたら、どちらのサーバでも、覚えた応答を返します。</li>
+  </ol>
+</div>
+<h3 id="s3-6">3.6 server.mjs の順番</h3>
+<pre class="code sh-file" data-cap="text">loadConfig → logger → createPool → migrate（失敗したら pool.end() して終了コード 1）
+  → createPgTaskRepo・createPgIdempotencyStore → hub → service → app → listen
+SIGTERM → … → server.close → pool.end()</pre>
+<ul><li><code>pool.on(&#x27;error&#x27;, …)</code> を付けます。使っていない接続が、データベースの再起動などで切れたときのエラーで、受け取らないとプロセスが落ちます。</li><li>ログに URL を書くときは、<code>url.replace(/:[^:@/]*@/, &#x27;:***@&#x27;)</code> でパスワードを隠します。</li></ul>
+<h2 id="s4" data-toc="4. 確かめ方">4. 確かめ方</h2>
+<p>完成例のテストをコピーして、自分の API に対して動かします。テストは、サーバを起動するたびに、データベース <code>taskapi</code> の中に新しいスキーマを作り、<code>DATABASE_SCHEMA</code> で渡します。自分のサーバは、<code>DATABASE_SCHEMA</code> を受け取って、プールの <code>options: &#x27;-c search_path=スキーマ&#x27;</code> に渡し、起動のときにマイグレーションを動かせば、テストのたびに空の表から始まります（第32章の練習問題のテストと同じ仕組みです）。</p>
+<pre class="code sh">$ cp ~/dev/part06/project-task-api/solutions/test/api.test.mjs test/
+$ npm test</pre>
+<p>完成例は 30 個のテストがすべて通ります。1〜25 は第5部と同じ、26〜30 は 2節で足した要件です。終わったら、コミットします。</p>
+<pre class="code sh">$ git add -A
+$ git commit -m &quot;データを PostgreSQL に置く&quot;</pre>
+<p>ブランチを <code>main</code> に入れるかどうかは、自分で決めてください（GitHub を使っているなら、プルリクエストにして見比べると、変えた所がよく分かります）。</p>
+<h2 id="s5" data-toc="5. もっとやるなら">5. もっとやるなら</h2>
+<ul><li>作業中（<code>doing</code>）の数の上限は、同時に変えられると超えることがあります（サービスが数えてから変えるまでの間に、ほかの人も変えられる）。トランザクションの中で <code>SELECT … FOR UPDATE</code> するか、アドバイザリロックをかけて、1つずつにしてみる（第32章 6節）</li><li>書き換えの回数の上限を、Redis に数える（第34章 練習問題8）。2台のサーバで、合わせて数えられるようになる</li><li>SSE のハブを、Redis の Pub/Sub でサーバの間につなぐ（第34章 練習問題7）。2台目で変えたタスクも、1台目につながっている画面に届くようになる</li><li><code>GET /api/tasks/:id</code> に Redis のキャッシュをかぶせる（第34章 練習問題6）。まず、遅いかどうかを測ってから</li><li><code>/readyz</code> で、データベースにつながるか（<code>SELECT 1</code>）も確かめる。つながらない間は、ロードバランサがリクエストを送らないようにできる（第12部）</li><li>第33章の Drizzle で、データの層をもう1つ書いてみる。<code>createPgTaskRepo</code> と同じ形にすれば、<code>server.mjs</code> の1行で取り替えられる</li></ul>
+<h2 id="s6" data-toc="6. Flask で作るなら">6. Flask で作るなら</h2>
+<div class="tbl"><table><tr><th>この成果物</th><th>Flask</th></tr><tr><td><code>pg</code> の <code>Pool</code></td><td>Flask-SQLAlchemy の <code>db</code>（中で SQLAlchemy の接続のプールを持つ）</td></tr><tr><td><code>migrations/*.sql</code> と <code>migrate.mjs</code></td><td>Flask-Migrate（Alembic）の <code>flask db upgrade</code></td></tr><tr><td><code>createPgTaskRepo</code>（SQL を自分で書く）</td><td><code>db.session.execute(db.select(Task).where(…))</code>、か <code>text(&#x27;SELECT …&#x27;)</code></td></tr><tr><td><code>UPDATE … WHERE version = $n</code></td><td>SQLAlchemy の <code>version_id_col</code>（版の確かめを ORM がする）</td></tr><tr><td><code>INSERT … ON CONFLICT DO NOTHING</code></td><td><code>sqlalchemy.dialects.postgresql.insert(…).on_conflict_do_nothing()</code></td></tr><tr><td>テストごとのスキーマ</td><td>pytest のフィクスチャで、テストごとにトランザクションを始めて、最後に ROLLBACK する、が多い</td></tr></table></div>
+<h2 id="s7" data-toc="7. 次の部へ">7. 次の部へ</h2>
+<ul><li>第7部: TypeScript にします。データの層の形（<code>listPage</code>・<code>get</code>・<code>insert</code> …）を、型（<code>interface TaskRepo</code>）として書きます。SQL の結果の行にも型を付けます</li><li>第8部: React の画面から、この API を使います。データが残るので、画面を作り直しても、前のタスクが見えます</li><li>第10部: ログインを足し、タスクを「だれのものか」で分けます（表に <code>user_id</code> を足すマイグレーション）</li></ul>
+<div class="pager"><a href="../../ch34-redis/html/index.html">← 前: 第34章 キャッシュと Redis 入門</a><a href="../../../part07-typescript/ch35-ts-basics/html/index.html">次: 第35章 TypeScript の基礎 →</a></div>
+</article>
+</section>
+<section class="view" id="view-exercises" data-view="exercises" hidden>
+<article>
+<p>完成例の動かし方・テスト・設計で決めたことです。コードは「完成例のコード」のタブにあります。自分の API を作るときは、本文の要件を見ながら進め、迷ったときにここと比べてください。</p>
+<h2 id="sol-top" data-toc="完成例">第6部の成果物 完成例（`task-api` パッケージ）</h2>
+<p>要件とヒントは <a href="#text">../README.md</a> にあります。第5部の完成例（<code>part05-express/project-task-api/solutions</code>）から、データの層を PostgreSQL に替えたものです。</p>
+<div class="tbl"><table><tr><th>ファイル・フォルダ</th><th>中身</th></tr><tr><td><a href="#f-solutions-package-json">package.json</a>、<a href="../solutions/package-lock.json">package-lock.json</a></td><td><code>npm start</code>・<code>npm run dev</code>・<code>npm run migrate</code>・<code>npm test</code>。第5部のパッケージに <code>pg</code> を足した</td></tr><tr><td><a href="#f-solutions-mise-toml">mise.toml</a></td><td>Node.js のバージョン</td></tr><tr><td><a href="#f-solutions-env-example">.env.example</a></td><td>設定の例。<code>.env</code> にコピーして使う。<code>DATABASE_URL</code> を足した</td></tr><tr><td><a href="#f-solutions-gitignore">.gitignore</a></td><td><code>node_modules/</code> と <code>.env</code> をコミットしない</td></tr><tr><td><a href="#f-solutions-migrations-001-create-tasks-sql">migrations/</a></td><td>第6部: マイグレーションの SQL</td></tr><tr><td><a href="#f-solutions-src-app-mjs">src/</a></td><td>API のコード</td></tr><tr><td><a href="#f-solutions-test-api-test-mjs">test/</a></td><td>外から HTTP で確かめるテスト（30 個）</td></tr></table></div>
+<h3 id="sol-1" data-toc="動かし方">動かし方</h3>
+<p>PostgreSQL を先に動かします（第32章 2節）。データベース <code>taskapi</code> は、<code>compose.yaml</code> が最初に作ってあります。</p>
+<pre class="code sh">$ cd ~/dev/part06 &amp;&amp; docker compose up -d --wait
+$ cp -R ~/dev/part06/project-task-api/solutions ~/dev/task-api-example6
+$ cd ~/dev/task-api-example6
+$ npm ci             # package-lock.json のとおりに入れる
+$ cp .env.example .env
+$ npm start          # 起動のときにマイグレーションを動かす。http://127.0.0.1:9460/api/tasks
+$ npm test           # 30 個のテスト（127.0.0.1:9461 と 9462 を使う）</pre>
+<ul><li>中身を見るときは <code>docker compose exec postgres psql -U app -d taskapi -c &#x27;SELECT id, title, status, version FROM tasks&#x27;</code> です（<code>docker compose</code> は <code>~/dev/part06</code> の中で打ちます）。</li><li>最初からやり直すときは <code>docker compose exec postgres psql -U app -d taskapi -c &#x27;DROP TABLE IF EXISTS tasks, idempotency_keys, schema_migrations&#x27;</code> で表を消し、<code>npm start</code> で作り直します。</li></ul>
+<h3 id="sol-2" data-toc="作りの要点（第5部から変えた所）">作りの要点（第5部から変えた所）</h3>
+<ul><li><strong>組み立ては server.mjs だけ</strong>: <code>loadConfig</code> → pino → <code>createPool</code> → <code>migrate</code> → <code>createPgTaskRepo</code>・<code>createPgIdempotencyStore</code> → <code>createEventHub</code> → <code>createTaskService</code> → <code>sseRoute</code> → <code>createApp</code> → <code>listen</code>。替えたのは、データの層を作る所と、止めるときに <code>pool.end()</code> する所です</li><li><strong>足したもの・変えたものの印</strong>: 第6部で足した所は <code>// 追加（第6部）:</code>、変えた所は <code>// 変更（第6部）:</code> です</li><li><strong>一覧は1つの SQL</strong>: 絞り込み・並べ方・ページ分けを、<code>listPage</code> の1つの SQL（キーセット）にしました。第5部では、全部のタスクを読んでから JavaScript で並べ替えていました</li><li><strong>同時に来ても正しい</strong>: 版の確かめは <code>UPDATE … WHERE version = $n</code>、題名の重なりは部分ユニークインデックス、冪等キーは <code>INSERT … ON CONFLICT DO NOTHING</code> で、データベースが1つずつ決めます（テスト 26・27・29）</li><li><strong>起動のときにマイグレーション</strong>: アドバイザリロックつきなので、2台が同時に起動しても大丈夫です（テスト 29 は、同じデータベースのサーバを2台動かします）</li><li><strong>変えていないもの</strong>: ルートの層の大部分、サービスの決まり、SSE、回数の制限（メモリのまま）</li></ul>
+<h3 id="sol-3" data-toc="テストが確かめないこと">テストが確かめないこと</h3>
+<ul><li>ログの中身（秘密の値が書かれていないか）。テスト 30 は、データベースにつなげないときの URL だけを確かめます。<code>LOG_LEVEL=info npm start</code> で動かして、目で確かめてください</li><li>作業中（<code>doing</code>）の数の上限を、同時に超えようとしたとき（サービスが数えてから変えるまでの間に、ほかの人も変えられる。<a href="#text">../README.md</a> の 5節）</li><li><code>SHUTDOWN_TIMEOUT_MS</code> の時間切れ</li></ul>
+<div class="pager"><a href="#text">← 本文に戻る</a><a href="../../README.md">第6部の目次 →</a></div>
+</article>
+</section>
+<section class="view" id="view-samples" data-view="samples" hidden>
+<article>
+<h3 id="grp-solutions" data-toc="solutions/ のファイル（完成例）">solutions/ のファイル（完成例）</h3>
+<div class="sample" id="f-solutions-env-example"><h4>solutions/.env.example</h4><pre class="code sh-file" data-cap="solutions/.env.example"># このファイルを .env にコピーして使う（.env はコミットしない）: cp .env.example .env
+# npm start と npm run dev は、.env があれば読む（node --env-file-if-exists）
+# ここに書く値は開発用。本物の秘密の値は、ここにもリポジトリにも書かない（第12部 第60章）
+
+NODE_ENV=development
+HOST=127.0.0.1
+PORT=9460
+# LOG_LEVEL=debug
+
+# 第8部の画面（Vite）から呼ぶとき
+CORS_ORIGINS=http://localhost:5173
+
+# 32 文字以上。無ければ、起動のたびに乱数で作る（本番では必須）
+# CURSOR_SECRET=dev-only-cursor-secret-change-me-0000
+
+RATE_LIMIT_PER_MINUTE=120
+MAX_DOING=3
+SSE_HEARTBEAT_MS=15000
+SHUTDOWN_DELAY_MS=0
+SHUTDOWN_TIMEOUT_MS=10000
+
+# 第6部: データベース（~/dev/part06 の compose.yaml の PostgreSQL。先に docker compose up -d --wait）
+# 無ければ、開発とテストでは下と同じものを使う。本番では必須（本物のパスワードは、ここにも書かない）
+DATABASE_URL=postgres://app:dev-only-password@127.0.0.1:5433/taskapi
+DATABASE_POOL_MAX=10</pre></div>
+<div class="sample" id="f-solutions-gitignore"><h4>solutions/.gitignore</h4><pre class="code sh-file" data-cap="solutions/.gitignore">node_modules/
+.env</pre></div>
+<div class="sample" id="f-solutions-mise-toml"><h4>solutions/mise.toml</h4><pre class="code sh-file" data-cap="solutions/mise.toml">[tools]
+node = &quot;24&quot;</pre></div>
+<div class="sample" id="f-solutions-package-json"><h4>solutions/package.json</h4><pre class="code js" data-cap="solutions/package.json">{
+  &quot;name&quot;: &quot;task-api&quot;,
+  &quot;version&quot;: &quot;1.0.0&quot;,
+  &quot;description&quot;: &quot;タスク管理 REST API（第6部の成果物。データは PostgreSQL に置く）&quot;,
+  &quot;private&quot;: true,
+  &quot;type&quot;: &quot;module&quot;,
+  &quot;scripts&quot;: {
+    &quot;start&quot;: &quot;node --env-file-if-exists=.env src/server.mjs&quot;,
+    &quot;dev&quot;: &quot;node --watch --env-file-if-exists=.env src/server.mjs&quot;,
+    &quot;migrate&quot;: &quot;node --env-file-if-exists=.env src/db/migrate.mjs&quot;,
+    &quot;test&quot;: &quot;node --test \&quot;test/*.test.mjs\&quot;&quot;
+  },
+  &quot;engines&quot;: {
+    &quot;node&quot;: &quot;&gt;=24&quot;
+  },
+  &quot;dependencies&quot;: {
+    &quot;cors&quot;: &quot;2.8.6&quot;,
+    &quot;express&quot;: &quot;5.3.0&quot;,
+    &quot;pg&quot;: &quot;8.23.1&quot;,
+    &quot;pino&quot;: &quot;10.4.0&quot;,
+    &quot;zod&quot;: &quot;4.6.7&quot;
+  },
+  &quot;license&quot;: &quot;MIT&quot;
+}</pre></div>
+<div class="sample" id="f-solutions-migrations-001-create-tasks-sql"><h4>solutions/migrations/001_create_tasks.sql</h4><pre class="code sql" data-cap="solutions/migrations/001_create_tasks.sql">-- タスクの表（第5部の成果物のタスクの形を、そのまま列にした）
+CREATE TABLE tasks (
+  id           integer     GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  title        text        NOT NULL CONSTRAINT tasks_title_check CHECK (length(title) BETWEEN 1 AND 100),
+  status       text        NOT NULL DEFAULT &#x27;todo&#x27; CONSTRAINT tasks_status_check CHECK (status IN (&#x27;todo&#x27;, &#x27;doing&#x27;, &#x27;done&#x27;)),
+  due_date     date,
+  created_at   timestamptz NOT NULL DEFAULT now(),
+  updated_at   timestamptz NOT NULL DEFAULT now(),
+  completed_at timestamptz,
+  version      integer     NOT NULL DEFAULT 1
+);
+
+-- 終わっていないタスクの題名は重ならない（サービスも確かめるが、同時に2つ来たときは、ここで止める）
+CREATE UNIQUE INDEX tasks_open_title ON tasks (title) WHERE status &lt;&gt; &#x27;done&#x27;;
+
+-- 一覧の並べ方（sort）ごとの索引。最後に id を足して、並べ方を1通りに決める（第30章 6節）
+CREATE INDEX tasks_created_at_id ON tasks (created_at, id);
+CREATE INDEX tasks_due_date_id ON tasks (due_date, id);
+CREATE INDEX tasks_title_id ON tasks (title COLLATE &quot;C&quot;, id);</pre></div>
+<div class="sample" id="f-solutions-migrations-002-create-idempotency-keys-sql"><h4>solutions/migrations/002_create_idempotency_keys.sql</h4><pre class="code sql" data-cap="solutions/migrations/002_create_idempotency_keys.sql">-- Idempotency-Key で覚えた応答（第25章 8節）。サーバを再起動しても、2台にしても、送り直しを見分けられる
+CREATE TABLE idempotency_keys (
+  key         text        PRIMARY KEY,
+  fingerprint text        NOT NULL,
+  status      text        NOT NULL CHECK (status IN (&#x27;running&#x27;, &#x27;done&#x27;)),
+  response    jsonb,
+  expires_at  timestamptz NOT NULL
+);
+
+-- 期限の切れたものを、まとめて消すときに使う
+CREATE INDEX idempotency_keys_expires_at ON idempotency_keys (expires_at);</pre></div>
+<div class="sample" id="f-solutions-src-app-mjs"><h4>solutions/src/app.mjs</h4><details class="code-fold"><summary>コードを見る（69 行）</summary><div class="inner"><pre class="code js" data-cap="solutions/src/app.mjs">// アプリを組み立てる（第26章 4節）。使うものを受け取って、Express のアプリを返す。listen はしない
+import cors from &#x27;cors&#x27;;
+import express from &#x27;express&#x27;;
+import { notFound, problemHandler } from &#x27;./middleware/problem.mjs&#x27;;
+import { rateLimit } from &#x27;./middleware/rate-limit.mjs&#x27;;
+import { requestLogger } from &#x27;./middleware/request-logger.mjs&#x27;;
+import { createTasksRouter, mapDomainErrors } from &#x27;./routes/tasks.mjs&#x27;;
+
+const SAFE_METHODS = new Set([&#x27;GET&#x27;, &#x27;HEAD&#x27;, &#x27;OPTIONS&#x27;]);
+
+/**
+ * @param {{
+ *   service: object,                       サービスの層（services/tasks.mjs）
+ *   sse: (req, res) =&gt; void,               SSE のハンドラ（lib/event-hub.mjs の sseRoute）
+ *   logger: import(&#x27;pino&#x27;).Logger,
+ *   config: ReturnType&lt;import(&#x27;./config.mjs&#x27;).loadConfig&gt;,
+ *   isReady?: () =&gt; boolean,               止める途中なら false（/readyz が 503 になる）
+ *   idempotencyStore: object,              追加（第6部）: 冪等キーを覚える場所（repositories/pg-idempotency.mjs）
+ * }} deps
+ */
+export function createApp({ service, sse, logger, config, isReady = () =&gt; true, idempotencyStore }) {
+  const app = express();
+  app.disable(&#x27;x-powered-by&#x27;);
+  app.set(&#x27;etag&#x27;, false); // 自動の弱い ETag は止めて、version から強い ETag を自分で付ける（第25章 7.3節）
+
+  // 1. 最初にログ（後ろで何が起きても、1行書かれるように）
+  app.use(requestLogger({ logger }));
+
+  // 2. どの応答にも付けるヘッダ
+  app.use((req, res, next) =&gt; {
+    res.set(&#x27;X-Content-Type-Options&#x27;, &#x27;nosniff&#x27;); // JSON を、ブラウザに HTML や JS だと思わせない
+    next();
+  });
+
+  // 3. CORS（第2部 第9章、第24章）。第8部の画面（Vite の http://localhost:5173）から呼べるように
+  app.use(
+    cors({
+      origin: [...config.corsOrigins], // 決めたオリジンだけ。空なら、どこにも許さない
+      methods: [&#x27;GET&#x27;, &#x27;HEAD&#x27;, &#x27;POST&#x27;, &#x27;PATCH&#x27;, &#x27;DELETE&#x27;],
+      allowedHeaders: [&#x27;Content-Type&#x27;, &#x27;If-Match&#x27;, &#x27;If-None-Match&#x27;, &#x27;Idempotency-Key&#x27;, &#x27;Last-Event-ID&#x27;],
+      // 画面の JavaScript から読めるようにするヘッダ（これに無いものは、ブラウザが見せない）
+      exposedHeaders: [&#x27;ETag&#x27;, &#x27;Location&#x27;, &#x27;Idempotent-Replayed&#x27;, &#x27;Retry-After&#x27;, &#x27;RateLimit-Limit&#x27;, &#x27;RateLimit-Remaining&#x27;, &#x27;RateLimit-Reset&#x27;, &#x27;X-Request-Id&#x27;],
+      maxAge: 600, // プリフライトの答えを 10 分覚えてもらう
+    }),
+  );
+
+  // 4. ヘルスチェック（第26章 7節）
+  app.get(&#x27;/healthz&#x27;, (req, res) =&gt; res.json({ status: &#x27;ok&#x27; }));
+  app.get(&#x27;/readyz&#x27;, (req, res) =&gt; (isReady() ? res.json({ status: &#x27;ready&#x27; }) : res.status(503).json({ status: &#x27;shutting_down&#x27; })));
+
+  // 5. 書き換えだけを数える（第24章 練習問題5）。読むだけのもの（一覧・SSE）は数えない
+  if (config.rateLimitPerMinute &gt; 0) {
+    const limiter = rateLimit({ windowMs: 60_000, limit: config.rateLimitPerMinute });
+    app.use(&#x27;/api&#x27;, (req, res, next) =&gt; (SAFE_METHODS.has(req.method) ? next() : limiter(req, res, next)));
+  }
+
+  // 6. ボディは 16KB まで（超えると 413）
+  app.use(express.json({ limit: &#x27;16kb&#x27; }));
+
+  // 7. ルート
+  app.get(&#x27;/api/events&#x27;, sse);
+  app.use(&#x27;/api/tasks&#x27;, createTasksRouter({ service, cursorSecret: config.cursorSecret, idempotencyStore })); // 変更（第6部）
+
+  // 8. どれにもあてはまらない → 404。エラーは、仕事の言葉を HTTP に読み替えてから、problem+json にする
+  app.use(notFound());
+  app.use(mapDomainErrors());
+  app.use(problemHandler());
+  return app;
+}</pre></div></details></div>
+<div class="sample" id="f-solutions-src-config-mjs"><h4>solutions/src/config.mjs</h4><details class="code-fold"><summary>コードを見る（112 行）</summary><div class="inner"><pre class="code js" data-cap="solutions/src/config.mjs">// 第26章 練習問題5の模範解答（ch26-app-structure/solutions/config.mjs）のコピー。成果物で使う設定を足した（「追加（成果物）」「変更（成果物）」）
+// 第6部: データベースの設定を足した（「追加（第6部）」）
+// 設定を環境変数から読み、起動するときに1回だけ確かめる
+import crypto from &#x27;node:crypto&#x27;;
+import { z } from &#x27;zod&#x27;;
+
+z.config(z.locales.ja());
+
+export class ConfigError extends Error {
+  /** @param {{ name: string, message: string }[]} issues */
+  constructor(issues) {
+    // 修正: 値は書かない。名前と理由だけ（秘密の値が、ログやターミナルに残らないように）
+    super(`設定が正しくありません: ${issues.map((i) =&gt; `${i.name}（${i.message}）`).join(&#x27;、&#x27;)}`);
+    this.name = &#x27;ConfigError&#x27;;
+    this.issues = issues;
+  }
+}
+
+const int = (min, max) =&gt;
+  z
+    .string()
+    .regex(/^[0-9]{1,9}$/, `${min}〜${max} の整数`)
+    .transform(Number)
+    .pipe(z.number().min(min, `${min}〜${max} の整数`).max(max, `${min}〜${max} の整数`));
+
+/** &#x27;http://localhost:5173&#x27; のような、オリジンだけの URL か（パスや最後の / があればだめ） */
+const isOrigin = (s) =&gt; {
+  try {
+    const u = new URL(s);
+    return (u.protocol === &#x27;http:&#x27; || u.protocol === &#x27;https:&#x27;) &amp;&amp; u.origin === s;
+  } catch {
+    return false;
+  }
+};
+
+const Env = z.object({
+  NODE_ENV: z.enum([&#x27;development&#x27;, &#x27;test&#x27;, &#x27;production&#x27;]).default(&#x27;development&#x27;),
+  HOST: z.string().min(1).default(&#x27;127.0.0.1&#x27;),
+  PORT: int(0, 65535).default(9460), // 変更（第6部）: 既定を 9460 に（第5部は 9360）。0 は「空いている番号を OS に選んでもらう」
+  LOG_LEVEL: z.enum([&#x27;fatal&#x27;, &#x27;error&#x27;, &#x27;warn&#x27;, &#x27;info&#x27;, &#x27;debug&#x27;, &#x27;trace&#x27;, &#x27;silent&#x27;]).optional(),
+  CORS_ORIGINS: z
+    .string()
+    .transform((s) =&gt; s.split(&#x27;,&#x27;).map((x) =&gt; x.trim()).filter(Boolean))
+    .pipe(z.array(z.string().refine(isOrigin, &#x27;http(s)://ホスト[:ポート] の形（パスや最後の / は付けない）&#x27;)))
+    .default([]),
+  SESSION_SECRET: z.string().min(32, &#x27;32 文字以上&#x27;).optional(),
+  SHUTDOWN_DELAY_MS: int(0, 60_000).default(0), // 止める合図から、新しい接続を断るまで（ロードバランサが気づくのを待つ）
+  SHUTDOWN_TIMEOUT_MS: int(0, 60_000).default(10_000), // それでも終わらないとき、あきらめるまで
+  // 追加（成果物）: ここから下
+  CURSOR_SECRET: z.string().min(32, &#x27;32 文字以上&#x27;).optional(), // ページのカーソルに署名する鍵（第25章 6節）
+  RATE_LIMIT_PER_MINUTE: int(0, 100_000).default(120), // 書き換え（POST・PATCH・DELETE）を、1つの IP から1分に何回まで。0 なら数えない
+  MAX_DOING: int(1, 100).default(3), // 作業中（doing）にできるタスクの数（第26章 練習問題6の WIP 制限）
+  SSE_HEARTBEAT_MS: int(100, 600_000).default(15_000), // SSE の心拍（第27章 5節）
+  // 追加（第6部）: ここから下
+  DATABASE_URL: z
+    .string()
+    .refine((s) =&gt; /^postgres(ql)?:\/\/[^/]+\/[^/?#]+/.test(s), &#x27;postgres://ユーザー:パスワード@ホスト:ポート/データベース の形&#x27;)
+    .optional(), // 本番では必須。開発とテストは、第6部の compose.yaml のデータベース taskapi
+  DATABASE_SCHEMA: z
+    .string()
+    .regex(/^[a-z_][a-z0-9_]{0,62}$/, &#x27;英小文字・数字・_ で 63 文字まで&#x27;)
+    .optional(), // テーブルを置くスキーマ。テストが、テストごとの箱を作って渡す。無ければ public
+  DATABASE_POOL_MAX: int(1, 100).default(10), // プールの接続の数（第32章 5節）
+});
+
+// 追加（第6部）: 開発とテストで DATABASE_URL が無いときのつなぎ先（第6部の compose.yaml。開発用の仮のパスワード）
+const DEV_DATABASE_URL = &#x27;postgres://app:dev-only-password@127.0.0.1:5433/taskapi&#x27;;
+
+/**
+ * @param {Record&lt;string, string | undefined&gt;} env  ふつうは process.env
+ */
+export function loadConfig(env = process.env) {
+  // 追加: .env に「PORT=」と書いたときの &#x27;&#x27; は、書かなかったのと同じにする
+  const input = Object.fromEntries(Object.entries(env).filter(([, v]) =&gt; v !== undefined &amp;&amp; v !== &#x27;&#x27;));
+  const r = Env.safeParse(input);
+  const issues = r.success ? [] : r.error.issues.map((i) =&gt; ({ name: String(i.path[0]), message: i.message }));
+  // 追加: 本番だけの決まり。秘密の値は既定の値を持たない
+  if (r.success &amp;&amp; r.data.NODE_ENV === &#x27;production&#x27; &amp;&amp; r.data.SESSION_SECRET === undefined) {
+    issues.push({ name: &#x27;SESSION_SECRET&#x27;, message: &#x27;本番では必須&#x27; });
+  }
+  // 追加（成果物）: カーソルの鍵も、本番では必須
+  if (r.success &amp;&amp; r.data.NODE_ENV === &#x27;production&#x27; &amp;&amp; r.data.CURSOR_SECRET === undefined) {
+    issues.push({ name: &#x27;CURSOR_SECRET&#x27;, message: &#x27;本番では必須&#x27; });
+  }
+  // 追加（第6部）: データベースのつなぎ先（パスワードが入っている）も、本番では必須
+  if (r.success &amp;&amp; r.data.NODE_ENV === &#x27;production&#x27; &amp;&amp; r.data.DATABASE_URL === undefined) {
+    issues.push({ name: &#x27;DATABASE_URL&#x27;, message: &#x27;本番では必須&#x27; });
+  }
+  if (issues.length &gt; 0) throw new ConfigError(issues);
+
+  const e = r.data;
+  return Object.freeze({
+    env: e.NODE_ENV,
+    host: e.HOST,
+    port: e.PORT,
+    // 追加: テストのときは、ログで出力をうめない
+    logLevel: e.LOG_LEVEL ?? (e.NODE_ENV === &#x27;test&#x27; ? &#x27;silent&#x27; : &#x27;info&#x27;),
+    corsOrigins: Object.freeze(e.CORS_ORIGINS),
+    sessionSecret: e.SESSION_SECRET,
+    shutdownDelayMs: e.SHUTDOWN_DELAY_MS,
+    shutdownTimeoutMs: e.SHUTDOWN_TIMEOUT_MS,
+    // 追加（成果物）: 開発とテストで鍵が無ければ、起動のたびに乱数で作る（起動し直すと、前のカーソルは使えなくなる）
+    cursorSecret: e.CURSOR_SECRET ?? crypto.randomBytes(32).toString(&#x27;base64url&#x27;),
+    rateLimitPerMinute: e.RATE_LIMIT_PER_MINUTE,
+    maxDoing: e.MAX_DOING,
+    sseHeartbeatMs: e.SSE_HEARTBEAT_MS,
+    // 追加（第6部）
+    databaseUrl: e.DATABASE_URL ?? DEV_DATABASE_URL,
+    databaseSchema: e.DATABASE_SCHEMA,
+    databasePoolMax: e.DATABASE_POOL_MAX,
+  });
+}</pre></div></details></div>
+<div class="sample" id="f-solutions-src-errors-mjs"><h4>solutions/src/errors.mjs</h4><pre class="code js" data-cap="solutions/src/errors.mjs">// 第26章のサービスの層のエラー（ch26-app-structure/solutions/errors.mjs）のコピー。PreconditionFailedError を足した（「追加（成果物）」）
+// HTTP のステータスは知らない。「無い」「今の状態ではできない」「決まりに合わない」を表す
+export class NotFoundError extends Error {
+  name = &#x27;NotFoundError&#x27;;
+}
+export class ConflictError extends Error {
+  name = &#x27;ConflictError&#x27;;
+}
+export class ValidationError extends Error {
+  name = &#x27;ValidationError&#x27;;
+  /** @param {string} message @param {string} [field] 間違っている項目の名前 */
+  constructor(message, field) {
+    super(message);
+    this.field = field;
+  }
+}
+
+// 追加（成果物）: 「見ていた版（expectedVersion）と、今の版が違う」。ルートが 412 にする（第25章 7節）
+export class PreconditionFailedError extends Error {
+  name = &#x27;PreconditionFailedError&#x27;;
+}</pre></div>
+<div class="sample" id="f-solutions-src-server-mjs"><h4>solutions/src/server.mjs</h4><details class="code-fold"><summary>コードを見る（95 行）</summary><div class="inner"><pre class="code js" data-cap="solutions/src/server.mjs">// 起動（コンポジションルート。第26章 4節）: loadConfig → logger → pool → migrate → repo → hub → service → app → listen → shutdown
+// 第26章 練習問題9の模範解答（ch26-app-structure/solutions/server.mjs）から始めて、組み立てと SSE の片付けを足した
+// 第6部: データの層を PostgreSQL に替え、起動のときにマイグレーションを動かし、止めるときにプールを閉じる（「追加（第6部）」「変更（第6部）」）
+import pino from &#x27;pino&#x27;;
+import { createApp } from &#x27;./app.mjs&#x27;;
+import { loadConfig } from &#x27;./config.mjs&#x27;;
+import { createEventHub, sseRoute } from &#x27;./lib/event-hub.mjs&#x27;;
+import { migrate } from &#x27;./db/migrate.mjs&#x27;;
+import { createPool, redactUrl } from &#x27;./db/pool.mjs&#x27;;
+import { createPgIdempotencyStore } from &#x27;./repositories/pg-idempotency.mjs&#x27;;
+import { createPgTaskRepo } from &#x27;./repositories/pg-tasks.mjs&#x27;;
+import { createTaskService } from &#x27;./services/tasks.mjs&#x27;;
+
+// 設定は起動するときに1回だけ確かめる。間違っていたら、理由（名前だけ）を書いて終了コード 1
+let config;
+try {
+  config = loadConfig(process.env);
+} catch (e) {
+  console.error(JSON.stringify({ level: 60, msg: e.message })); // ロガーを作る前なので、同じ形の JSON を自分で書く
+  process.exit(1);
+}
+
+// ログは1行1つの JSON。秘密のヘッダは書く前に隠す
+const logger = pino({ level: config.logLevel, redact: { paths: [&#x27;req.headers.authorization&#x27;, &#x27;req.headers.cookie&#x27;], censor: &#x27;[redacted]&#x27; } });
+
+// 追加（第6部）: データベースにつなぎ、まだのマイグレーションを動かす。つなげなければ、理由を書いて終了コード 1
+const pool = createPool({ url: config.databaseUrl, schema: config.databaseSchema, max: config.databasePoolMax });
+// 使っていない接続が切れたときのエラー。受け取らないと、プロセスが落ちる（プールは、次から新しい接続を作る）
+pool.on(&#x27;error&#x27;, (err) =&gt; logger.error({ err }, &#x27;データベースの接続が切れました&#x27;));
+try {
+  const applied = await migrate(pool);
+  if (applied.length &gt; 0) logger.info({ applied }, &#x27;マイグレーションを動かしました&#x27;);
+} catch (err) {
+  // URL にはパスワードが入っているので、隠してから書く
+  logger.fatal({ err, database: redactUrl(config.databaseUrl) }, &#x27;データベースを準備できませんでした&#x27;);
+  await pool.end();
+  process.exit(1);
+}
+
+// 組み立て。ここだけが「どの実物を使うか」を知っている
+const hub = createEventHub({ bufferSize: 100 });
+const repo = createPgTaskRepo(pool); // 変更（第6部）: メモリから PostgreSQL に
+const idempotencyStore = createPgIdempotencyStore(pool); // 追加（第6部）
+// 追加（第6部）: 期限の切れた冪等キーを、1時間ごとに消す。unref() で、このタイマーのためにプロセスを残さない
+const purgeTimer = setInterval(() =&gt; {
+  idempotencyStore.purgeExpired().catch((err) =&gt; logger.error({ err }, &#x27;冪等キーを消せませんでした&#x27;));
+}, 60 * 60 * 1000).unref();
+const service = createTaskService({
+  repo,
+  clock: () =&gt; new Date(),
+  maxDoing: config.maxDoing,
+  publish: (type, task) =&gt; hub.publish(type, task), // サービスは hub を知らない。関数だけを渡す
+});
+const sse = sseRoute(hub, { heartbeatMs: config.sseHeartbeatMs });
+
+let ready = true;
+const app = createApp({ service, sse, logger, config, isReady: () =&gt; ready, idempotencyStore });
+
+const server = app.listen(config.port, config.host, () =&gt; {
+  const { port } = server.address();
+  logger.info({ url: `http://${config.host}:${port}` }, &#x27;listening&#x27;);
+});
+// 起動の失敗（ポートが使われている、など）もログに書いて、終了コード 1
+server.on(&#x27;error&#x27;, (err) =&gt; {
+  logger.fatal({ err }, &#x27;起動できませんでした&#x27;);
+  process.exit(1);
+});
+
+let stopping = false;
+function shutdown(signal) {
+  if (stopping) return;
+  stopping = true;
+  ready = false;
+  logger.info({ signal, sse: sse.size() }, &#x27;shutting down&#x27;);
+
+  // 時間内に終わらなければ、あきらめて終了コード 1。unref() で、このタイマーのためにプロセスを残さない
+  setTimeout(() =&gt; {
+    logger.error({ timeoutMs: config.shutdownTimeoutMs }, &#x27;時間内に終わらなかったので終了します&#x27;);
+    process.exit(1);
+  }, config.shutdownDelayMs + config.shutdownTimeoutMs).unref();
+
+  setTimeout(() =&gt; {
+    // 追加（成果物）: SSE の応答は終わらないので、先に閉じる。閉じないと server.close() が時間切れまで待つ（第27章 5節）
+    sse.closeAll();
+    server.close(async () =&gt; {
+      // 追加（第6部）: リクエストが全部終わってから、プールの接続を閉じる（閉じないと、プロセスが終わらない）
+      clearInterval(purgeTimer);
+      await pool.end();
+      logger.info(&#x27;stopped&#x27;);
+      process.exitCode = 0;
+    });
+  }, config.shutdownDelayMs);
+}
+process.on(&#x27;SIGTERM&#x27;, () =&gt; shutdown(&#x27;SIGTERM&#x27;));
+process.on(&#x27;SIGINT&#x27;, () =&gt; shutdown(&#x27;SIGINT&#x27;));</pre></div></details></div>
+<div class="sample" id="f-solutions-src-db-migrate-mjs"><h4>solutions/src/db/migrate.mjs</h4><details class="code-fold"><summary>コードを見る（78 行）</summary><div class="inner"><pre class="code js" data-cap="solutions/src/db/migrate.mjs">// 追加（第6部）: migrations/ の SQL のファイルを、名前の順に、まだのものだけ動かす
+// 第32章 練習問題8の模範解答（ch32-docker-postgres/solutions/safe-migrate.mjs）のコピー。単独でも動くようにした（「追加」）
+//   - アドバイザリロックで、2台が同時に起動しても、1台ずつ動かす
+//   - 動かした後で書き換えられたファイルがあれば、何も動かさずに止める（チェックサム）
+// 使い方: サーバの起動のときに migrate(pool, dir) を呼ぶ。手で動かすなら npm run migrate
+import crypto from &#x27;node:crypto&#x27;;
+import fs from &#x27;node:fs/promises&#x27;;
+import path from &#x27;node:path&#x27;;
+
+// アドバイザリロックの番号。同じデータベースを使うほかのプログラムと重ならない数なら、何でもよい
+const LOCK_KEY = 6_0001;
+
+export const MIGRATIONS_DIR = path.join(import.meta.dirname, &#x27;..&#x27;, &#x27;..&#x27;, &#x27;migrations&#x27;);
+
+const sha256 = (text) =&gt; crypto.createHash(&#x27;sha256&#x27;).update(text).digest(&#x27;hex&#x27;);
+
+export async function migrate(pool, dir = MIGRATIONS_DIR) {
+  // ロックは「接続ごと」に持つので、最初から最後まで、同じ接続を使う
+  const client = await pool.connect();
+  try {
+    await client.query(&#x27;SELECT pg_advisory_lock($1)&#x27;, [LOCK_KEY]);
+    try {
+      await client.query(`
+        CREATE TABLE IF NOT EXISTS schema_migrations (
+          name       text PRIMARY KEY,
+          checksum   text NOT NULL,
+          applied_at timestamptz NOT NULL DEFAULT now()
+        )
+      `);
+      const done = new Map((await client.query(&#x27;SELECT name, checksum FROM schema_migrations&#x27;)).rows.map((r) =&gt; [r.name, r.checksum]));
+      const files = (await fs.readdir(dir)).filter((f) =&gt; f.endsWith(&#x27;.sql&#x27;)).sort();
+
+      const todo = [];
+      for (const file of files) {
+        const sql = await fs.readFile(path.join(dir, file), &#x27;utf8&#x27;);
+        const sum = sha256(sql);
+        if (done.has(file)) {
+          if (done.get(file) !== sum) throw new Error(`${file} は、動かした後で書き換えられています`);
+        } else {
+          todo.push({ file, sql, sum });
+        }
+      }
+
+      const applied = [];
+      for (const { file, sql, sum } of todo) {
+        await client.query(&#x27;BEGIN&#x27;);
+        try {
+          await client.query(sql);
+          await client.query(&#x27;INSERT INTO schema_migrations (name, checksum) VALUES ($1, $2)&#x27;, [file, sum]);
+          await client.query(&#x27;COMMIT&#x27;);
+        } catch (err) {
+          await client.query(&#x27;ROLLBACK&#x27;);
+          throw new Error(`${file} に失敗しました: ${err.message}`, { cause: err });
+        }
+        applied.push(file);
+      }
+      return applied;
+    } finally {
+      await client.query(&#x27;SELECT pg_advisory_unlock($1)&#x27;, [LOCK_KEY]);
+    }
+  } finally {
+    client.release();
+  }
+}
+
+// 追加: node src/db/migrate.mjs（npm run migrate）で直接動かしたときだけ
+if (import.meta.main) {
+  const { loadConfig } = await import(&#x27;../config.mjs&#x27;);
+  const { createPool } = await import(&#x27;./pool.mjs&#x27;);
+  const config = loadConfig(process.env);
+  const pool = createPool({ url: config.databaseUrl, schema: config.databaseSchema, max: 1 });
+  try {
+    const applied = await migrate(pool);
+    console.log(applied.length &gt; 0 ? `動かしました: ${applied.join(&#x27;, &#x27;)}` : &#x27;もう最新です&#x27;);
+  } finally {
+    await pool.end();
+  }
+}</pre></div></details></div>
+<div class="sample" id="f-solutions-src-db-pool-mjs"><h4>solutions/src/db/pool.mjs</h4><pre class="code js" data-cap="solutions/src/db/pool.mjs">// 追加（第6部）: PostgreSQL の接続のプールを作る（第32章 4・5節の db.mjs と同じ考え方）
+import pg from &#x27;pg&#x27;;
+
+// date の列（due_date）は、&#x27;2026-11-12&#x27; の文字列のまま受け取る（Date にすると、日本では1日ずれる。第32章 4.2節）
+pg.types.setTypeParser(pg.types.builtins.DATE, (value) =&gt; value);
+
+/**
+ * @param {{ url: string, schema?: string, max?: number }} options
+ *   schema: テーブルを置くスキーマ。渡すと、このプールの SQL は、まずそのスキーマのテーブルを使う（テスト用）
+ */
+export function createPool({ url, schema, max = 10 }) {
+  return new pg.Pool({
+    connectionString: url,
+    max,
+    connectionTimeoutMillis: 5000, // 空きの接続を 5 秒待っても来なければ、あきらめて例外（第32章 5.2節）
+    // schema は config.mjs で英小文字・数字・_ だけに確かめてあるので、そのまま書ける
+    ...(schema ? { options: `-c search_path=${schema}` } : {}),
+  });
+}
+
+/** ログに書くときのために、URL のパスワードを隠す */
+export function redactUrl(url) {
+  return url.replace(/:[^:@/]*@/, &#x27;:***@&#x27;);
+}</pre></div>
+<div class="sample" id="f-solutions-src-lib-cursor-mjs"><h4>solutions/src/lib/cursor.mjs</h4><pre class="code js" data-cap="solutions/src/lib/cursor.mjs">// 第25章 練習問題7の模範解答（ch25-rest-api-design/solutions/cursor.mjs）から、カーソルの作り方と読み方だけを残した（「変更（第6部）」）
+// 第5部では、全部のタスクを JavaScript で並べ替えてから切り出していた。第6部では、並べ替えと切り出しを SQL がする
+// （repositories/pg-tasks.mjs の listPage。WHERE (並べる値, id) &gt; (前のページの最後) ORDER BY … LIMIT …。第30章 6節）
+// カーソルには「並べ方・前のページの最後の項目の (並べ替えの値, id)」を入れ、利用者が作り変えられないように署名する
+import { signJson, unsignJson } from &#x27;./signed.mjs&#x27;;
+
+export class CursorError extends Error {
+  constructor(message = &#x27;cursor が正しくありません&#x27;) {
+    super(message);
+    this.name = &#x27;CursorError&#x27;;
+  }
+}
+
+/** ページの最後の項目から、次のページのカーソルを作る */
+export function encodeCursor(sort, last, secret) {
+  const field = sort.startsWith(&#x27;-&#x27;) ? sort.slice(1) : sort;
+  return signJson({ s: sort, v: last[field], id: last.id }, secret);
+}
+
+/** カーソルを読んで { v, id } を返す。作り変えたもの・別の鍵のもの・別の並べ方のものは CursorError */
+export function decodeCursor(cursor, sort, secret) {
+  const pos = unsignJson(cursor, secret);
+  if (!pos || typeof pos !== &#x27;object&#x27; || !(&#x27;v&#x27; in pos) || !Number.isInteger(pos.id)) throw new CursorError();
+  if (pos.s !== sort) throw new CursorError(&#x27;このカーソルは、別の並べ方で作られたものです&#x27;);
+  // 並べ替えの値は、文字列（日時・日付・題名）か null だけ
+  if (pos.v !== null &amp;&amp; typeof pos.v !== &#x27;string&#x27;) throw new CursorError();
+  return { v: pos.v, id: pos.id };
+}</pre></div>
+<div class="sample" id="f-solutions-src-lib-event-hub-mjs"><h4>solutions/src/lib/event-hub.mjs</h4><details class="code-fold"><summary>コードを見る（92 行）</summary><div class="inner"><pre class="code js" data-cap="solutions/src/lib/event-hub.mjs">// 第27章 練習問題6の模範解答（ch27-realtime/solutions/event-hub.mjs）のコピー。止めるときに閉じる closeAll を足した（「追加（成果物）」）
+// イベントを配る「ハブ」と、SSE のルート
+import { formatEvent } from &#x27;./sse-format.mjs&#x27;;
+
+/**
+ * @param {{ bufferSize?: number }} [options]  送り直しのために覚えておくイベントの数
+ */
+export function createEventHub({ bufferSize = 100 } = {}) {
+  if (!Number.isInteger(bufferSize) || bufferSize &lt; 1) throw new RangeError(&#x27;bufferSize は 1 以上の整数です&#x27;);
+  const buffer = []; // { id, type, data }。id は 1, 2, 3, … の数（文字列で渡す）
+  const listeners = new Set();
+  let lastId = 0;
+
+  return {
+    /** イベントを配る。id（文字列）を返す */
+    publish(type, data) {
+      const e = { id: String(++lastId), type, data: typeof data === &#x27;string&#x27; ? data : JSON.stringify(data) };
+      buffer.push(e);
+      if (buffer.length &gt; bufferSize) buffer.shift(); // 追加: 古いものから捨てて、覚える量を決めた数までにする
+      for (const fn of [...listeners]) fn(e); // 配っている途中で外されても困らないように、写しを回す
+      return e.id;
+    },
+
+    /**
+     * 受け取り始める。lastEventId があれば、その後のものを先に送り直す。
+     * 送り直せない（古すぎる・知らない id）ときは、type &#x27;reset&#x27; を1つ送る（客は全部を読み直す）
+     * @returns {() =&gt; void} やめる関数
+     */
+    subscribe(lastEventId, listener) {
+      if (lastEventId !== undefined &amp;&amp; lastEventId !== null &amp;&amp; lastEventId !== &#x27;&#x27;) {
+        const n = /^[0-9]{1,15}$/.test(String(lastEventId)) ? Number(lastEventId) : NaN;
+        const oldest = buffer.length &gt; 0 ? Number(buffer[0].id) : lastId + 1;
+        // 修正: 送り直せるのは「覚えている一番古いものの1つ前」から「今」まで
+        if (Number.isNaN(n) || n &gt; lastId || n &lt; oldest - 1) {
+          listener({ id: String(lastId), type: &#x27;reset&#x27;, data: &#x27;&#x27; });
+        } else {
+          for (const e of buffer) if (Number(e.id) &gt; n) listener(e);
+        }
+      }
+      listeners.add(listener);
+      return () =&gt; listeners.delete(listener); // 追加: 切れた客を外せるように
+    },
+
+    size: () =&gt; listeners.size,
+    buffered: () =&gt; buffer.length,
+  };
+}
+
+/**
+ * GET で text/event-stream を返す Express のハンドラ
+ * @param {ReturnType&lt;typeof createEventHub&gt;} hub
+ * @param {{ heartbeatMs?: number, retryMs?: number }} [options]
+ * @returns ハンドラ。handler.closeAll() で、つながっている全員を閉じる
+ */
+export function sseRoute(hub, { heartbeatMs = 15_000, retryMs = 3_000 } = {}) {
+  const open = new Set(); // 追加（成果物）: 止めるときに閉じるため、つながっている res を覚える
+
+  function handler(req, res) {
+    res.writeHead(200, {
+      &#x27;Content-Type&#x27;: &#x27;text/event-stream; charset=utf-8&#x27;,
+      &#x27;Cache-Control&#x27;: &#x27;no-cache&#x27;,
+      Connection: &#x27;keep-alive&#x27;,
+      &#x27;X-Accel-Buffering&#x27;: &#x27;no&#x27;, // nginx に「ためずに送って」と伝える
+    });
+    res.write(formatEvent({ retry: retryMs }));
+    // EventSource は最初の接続でヘッダを付けられないので、クエリでも受け付ける
+    const last = req.get(&#x27;last-event-id&#x27;) ?? req.query.lastEventId;
+    const unsubscribe = hub.subscribe(typeof last === &#x27;string&#x27; ? last : undefined, (e) =&gt; res.write(formatEvent({ id: e.id, event: e.type, data: e.data })));
+    // 心拍。何も送らない時間が続くと、途中のプロキシに切られる
+    const timer = setInterval(() =&gt; res.write(formatEvent({ comment: &#x27;ping&#x27; })), heartbeatMs);
+    open.add(res);
+    // 客が切ったら、ハブから外し、タイマーも止める（外さないと、切れた客に書き続け、覚える量がふくらむ）
+    req.on(&#x27;close&#x27;, () =&gt; {
+      clearInterval(timer);
+      unsubscribe();
+      open.delete(res);
+    });
+  }
+
+  /**
+   * 追加（成果物）: 全員に shutdown のイベントを送ってから閉じる。
+   * SSE の応答は終わらないので、閉じないと server.close() がいつまでも終わらない（第27章 5節）。
+   * ブラウザの EventSource は、retry の時間の後に、自分でつなぎ直す（そのころには新しいサーバが起きている）
+   */
+  handler.closeAll = () =&gt; {
+    for (const res of open) {
+      res.end(formatEvent({ event: &#x27;shutdown&#x27;, data: &#x27;{&quot;reason&quot;:&quot;server is shutting down&quot;}&#x27; }));
+    }
+  };
+  handler.size = () =&gt; open.size;
+  return handler;
+}</pre></div></details></div>
+<div class="sample" id="f-solutions-src-lib-preconditions-mjs"><h4>solutions/src/lib/preconditions.mjs</h4><details class="code-fold"><summary>コードを見る（55 行）</summary><div class="inner"><pre class="code js" data-cap="solutions/src/lib/preconditions.mjs">// 第25章 練習問題8の模範解答（ch25-rest-api-design/solutions/preconditions.mjs）のコピー。そのまま使う
+// If-Match・If-None-Match を、RFC 9110 13.2.2 の順番どおりに確かめる
+
+/**
+ * ETag の並び（&#x27;&quot;a&quot;, W/&quot;b&quot;, *&#x27;）を読む。
+ * 返すもの: &#x27;*&#x27; か、[{ weak, tag }] の配列。形の正しくないものは入れない（どれにもあてはまらない）
+ * opaque-tag の中には , を書けるので、split(&#x27;,&#x27;) では読めない
+ */
+export function parseEntityTags(header) {
+  if (header === undefined || header === null) return [];
+  const s = String(header).trim();
+  if (s === &#x27;*&#x27;) return &#x27;*&#x27;;
+  const list = [];
+  // 修正: 「W/ があるかもしれない &quot;…&quot;」を前から1つずつ取り出す。&quot; の中には &quot; 以外の見える文字が入る
+  const re = /\s*(W\/)?&quot;([\x21\x23-\x7e\x80-\xff]*)&quot;\s*(?:,|$)/y;
+  let m;
+  while (re.lastIndex &lt; s.length &amp;&amp; (m = re.exec(s))) list.push({ weak: Boolean(m[1]), tag: m[2] });
+  return list;
+}
+
+/** 強い比べ方: どちらも強い ETag で、中身が同じ（If-Match で使う） */
+const strongMatch = (a, b) =&gt; !a.weak &amp;&amp; !b.weak &amp;&amp; a.tag === b.tag;
+/** 弱い比べ方: W/ を気にせず、中身が同じ（If-None-Match で使う） */
+const weakMatch = (a, b) =&gt; a.tag === b.tag;
+
+/**
+ * 条件つきリクエストを確かめる。
+ * @param {{ method: string, ifMatch?: string, ifNoneMatch?: string, etag?: string, exists: boolean, requireIfMatch?: boolean }} o
+ *   etag は今のものの ETag（&#x27;&quot;3&quot;&#x27; の形）。exists が false なら、まだ無い
+ * @returns {&#x27;proceed&#x27; | 304 | 412 | 428}
+ */
+export function evaluatePreconditions({ method, ifMatch, ifNoneMatch, etag, exists, requireIfMatch = false }) {
+  const current = exists &amp;&amp; etag ? parseEntityTags(etag)[0] : undefined;
+  const safe = method === &#x27;GET&#x27; || method === &#x27;HEAD&#x27;;
+
+  // 追加: 変えるリクエストで If-Match も If-None-Match も無いなら 428（「どの版を見たか」を送ってもらう）
+  if (requireIfMatch &amp;&amp; !safe &amp;&amp; ifMatch === undefined &amp;&amp; ifNoneMatch === undefined) return 428;
+
+  // 1. If-Match（RFC 9110 13.2.2 の手順1）
+  if (ifMatch !== undefined) {
+    const tags = parseEntityTags(ifMatch);
+    // 修正: * は「何かあれば」。無いものに * は 412
+    const ok = tags === &#x27;*&#x27; ? exists : current !== undefined &amp;&amp; tags.some((t) =&gt; strongMatch(t, current));
+    if (!ok) return 412;
+  }
+
+  // 3. If-None-Match（手順3）。If-Match があっても確かめる
+  if (ifNoneMatch !== undefined) {
+    const tags = parseEntityTags(ifNoneMatch);
+    const matched = tags === &#x27;*&#x27; ? exists : current !== undefined &amp;&amp; tags.some((t) =&gt; weakMatch(t, current));
+    // 修正: あてはまったとき、GET・HEAD は 304、それ以外（PUT で上書きしない、など）は 412
+    if (matched) return safe ? 304 : 412;
+  }
+  return &#x27;proceed&#x27;;
+}</pre></div></details></div>
+<div class="sample" id="f-solutions-src-lib-signed-mjs"><h4>solutions/src/lib/signed.mjs</h4><details class="code-fold"><summary>コードを見る（55 行）</summary><div class="inner"><pre class="code js" data-cap="solutions/src/lib/signed.mjs">// 第22章 練習問題6の模範解答（part05-express/lib/signed.mjs）のコピー。そのまま使う
+// HMAC の署名。ここでは、ページのカーソルを作り変えられないようにするために使う
+import crypto from &#x27;node:crypto&#x27;;
+
+const MIN_SECRET = 32; // 追加: 短い鍵は、総当たりで見つけられやすい
+
+function checkSecret(secret) {
+  if (typeof secret !== &#x27;string&#x27; || secret.length &lt; MIN_SECRET) throw new TypeError(`鍵は ${MIN_SECRET} 文字以上の文字列にしてください`);
+}
+
+// 修正: 「値 + 鍵」の SHA-256 ではなく、HMAC を使う（鍵付きのハッシュのための、決まった作り方）
+const mac = (value, secret) =&gt; crypto.createHmac(&#x27;sha256&#x27;, secret).update(value).digest(&#x27;base64url&#x27;);
+
+export function sign(value, secrets) {
+  const [current] = [secrets].flat(); // 追加: 鍵の配列なら、最初（いまの鍵）で署名する
+  checkSecret(current);
+  return `${value}.${mac(String(value), current)}`;
+}
+
+export function unsign(signed, secrets) {
+  const list = [secrets].flat();
+  list.forEach(checkSecret);
+  if (typeof signed !== &#x27;string&#x27;) return null;
+  const i = signed.lastIndexOf(&#x27;.&#x27;); // 修正: 値の中に . があってもよいように、最後の . で分ける
+  if (i &lt;= 0) return null;
+  const value = signed.slice(0, i);
+  const given = Buffer.from(signed.slice(i + 1));
+  // 追加: 前の鍵でも確かめる（鍵を取り替えた直後に、前の鍵で署名した Cookie を持っている人のため）
+  for (const secret of list) {
+    const expected = Buffer.from(mac(value, secret));
+    // 修正: === ではなく timingSafeEqual。長さが違うと例外なので、先に比べる
+    if (given.length === expected.length &amp;&amp; crypto.timingSafeEqual(given, expected)) return value;
+  }
+  return null;
+}
+
+export function signJson(data, secrets, { now = Date.now } = {}) {
+  // 追加: 作った時刻（iat）を入れておき、確かめるときに古すぎないかを見る
+  const payload = Buffer.from(JSON.stringify({ d: data, iat: now() })).toString(&#x27;base64url&#x27;);
+  return sign(payload, secrets);
+}
+
+export function unsignJson(token, secrets, { maxAgeMs, now = Date.now } = {}) {
+  const payload = unsign(token, secrets);
+  if (payload === null) return null;
+  let parsed;
+  try {
+    parsed = JSON.parse(Buffer.from(payload, &#x27;base64url&#x27;).toString(&#x27;utf8&#x27;));
+  } catch {
+    return null;
+  }
+  if (typeof parsed?.iat !== &#x27;number&#x27;) return null;
+  if (maxAgeMs !== undefined &amp;&amp; now() - parsed.iat &gt; maxAgeMs) return null; // 追加: 古すぎる
+  return parsed.d;
+}</pre></div></details></div>
+<div class="sample" id="f-solutions-src-lib-sse-format-mjs"><h4>solutions/src/lib/sse-format.mjs</h4><details class="code-fold"><summary>コードを見る（106 行）</summary><div class="inner"><pre class="code js" data-cap="solutions/src/lib/sse-format.mjs">// 第27章 練習問題5の模範解答（ch27-realtime/solutions/sse-format.mjs）のコピー。そのまま使う
+// SSE のイベントを書く・読む（HTML Living Standard の「Server-sent events」9.2）
+
+const NEWLINE = /\r\n|\r|\n/;
+
+/**
+ * 1つのイベントを、text/event-stream の形にする
+ * @param {{ data?: string, event?: string, id?: string | number, retry?: number, comment?: string }} e
+ */
+export function formatEvent({ data, event, id, retry, comment } = {}) {
+  let s = &#x27;&#x27;;
+  // 追加: 1行にしか書けない項目に改行が入ると、そこから先が「別の行」として読まれてしまう（偽のイベントを作られる）
+  const oneLine = (name, v) =&gt; {
+    if (/[\r\n]/.test(v)) throw new TypeError(`${name} に改行は入れられません`);
+    return v;
+  };
+  if (comment !== undefined) for (const line of String(comment).split(NEWLINE)) s += `: ${line}\n`;
+  if (event !== undefined) s += `event: ${oneLine(&#x27;event&#x27;, String(event))}\n`;
+  if (data !== undefined) {
+    if (typeof data !== &#x27;string&#x27;) throw new TypeError(&#x27;data は文字列にしてください（オブジェクトは JSON.stringify してから）&#x27;);
+    for (const line of data.split(NEWLINE)) s += `data: ${line}\n`; // 修正: 改行ごとに data: の行を分ける
+  }
+  if (id !== undefined) {
+    const v = oneLine(&#x27;id&#x27;, String(id));
+    if (v.includes(&#x27;\0&#x27;)) throw new TypeError(&#x27;id に NULL は入れられません&#x27;); // 読む側が捨ててしまう
+    s += `id: ${v}\n`;
+  }
+  if (retry !== undefined) {
+    if (!Number.isInteger(retry) || retry &lt; 0) throw new TypeError(&#x27;retry は 0 以上の整数（ミリ秒）です&#x27;);
+    s += `retry: ${retry}\n`;
+  }
+  return `${s}\n`;
+}
+
+/**
+ * text/event-stream を少しずつ読む。届いた文字列を push し、最後に end を呼ぶ
+ * @param {(e: { type: string, data: string, lastEventId: string }) =&gt; void} onEvent
+ * @param {{ onRetry?: (ms: number) =&gt; void }} [options]
+ */
+export function createEventStreamParser(onEvent, { onRetry } = {}) {
+  let buffer = &#x27;&#x27;;
+  let first = true;
+  let data = &#x27;&#x27;;
+  let type = &#x27;&#x27;;
+  let lastEventId = &#x27;&#x27;; // 修正: id は、次のイベントにも引き継がれる（イベントごとに消さない）
+
+  function line(l) {
+    if (l === &#x27;&#x27;) {
+      // 空の行: イベントを送る。data が無ければ、何も送らずに捨てる
+      if (data !== &#x27;&#x27;) onEvent({ type: type || &#x27;message&#x27;, data: data.slice(0, -1), lastEventId });
+      data = &#x27;&#x27;;
+      type = &#x27;&#x27;;
+      return;
+    }
+    if (l.startsWith(&#x27;:&#x27;)) return; // コメント
+    const i = l.indexOf(&#x27;:&#x27;);
+    const field = i === -1 ? l : l.slice(0, i); // 追加: : が無い行は、行全体が名前で、値は空
+    let value = i === -1 ? &#x27;&#x27; : l.slice(i + 1);
+    if (value.startsWith(&#x27; &#x27;)) value = value.slice(1); // 修正: 取るのは最初の空白1つだけ
+    if (field === &#x27;event&#x27;) type = value;
+    else if (field === &#x27;data&#x27;) data += `${value}\n`;
+    else if (field === &#x27;id&#x27;) {
+      if (!value.includes(&#x27;\0&#x27;)) lastEventId = value;
+    } else if (field === &#x27;retry&#x27;) {
+      if (/^[0-9]+$/.test(value)) onRetry?.(Number(value));
+    } // 知らない名前は無視
+  }
+
+  return {
+    push(chunk) {
+      buffer += chunk;
+      if (first &amp;&amp; buffer.length &gt; 0) {
+        if (buffer.charCodeAt(0) === 0xfeff) buffer = buffer.slice(1); // 先頭の BOM は捨てる
+        first = false;
+      }
+      // 修正: 行の終わりは \r\n・\n・\r のどれでもよい。ただし、最後が \r なら、次に \n が来るかもしれないので待つ
+      for (;;) {
+        const m = /\r\n|\n|\r/.exec(buffer);
+        if (!m) break;
+        if (m[0] === &#x27;\r&#x27; &amp;&amp; m.index === buffer.length - 1) break;
+        line(buffer.slice(0, m.index));
+        buffer = buffer.slice(m.index + m[0].length);
+      }
+    },
+    end() {
+      if (buffer.endsWith(&#x27;\r&#x27;)) {
+        line(buffer.slice(0, -1));
+        buffer = &#x27;&#x27;;
+      }
+      // 空の行で終わっていないイベントは、送らずに捨てる（途中で切れたもの）
+      buffer = &#x27;&#x27;;
+      data = &#x27;&#x27;;
+      type = &#x27;&#x27;;
+    },
+  };
+}
+
+/** 全部そろった文字列を読む（テストや、小さなものを読むとき用） */
+export function parseEventStream(text) {
+  const events = [];
+  let retry;
+  const p = createEventStreamParser((e) =&gt; events.push(e), { onRetry: (ms) =&gt; (retry = ms) });
+  p.push(text);
+  p.end();
+  return { events, retry };
+}</pre></div></details></div>
+<div class="sample" id="f-solutions-src-middleware-idempotency-mjs"><h4>solutions/src/middleware/idempotency.mjs</h4><details class="code-fold"><summary>コードを見る（103 行）</summary><div class="inner"><pre class="code js" data-cap="solutions/src/middleware/idempotency.mjs">// Idempotency-Key で、POST を送り直しても二重に作らない（第25章 8節）
+// 第25章のサンプル（ch25-rest-api-design/samples/idempotency-demo.mjs）の idempotent() を、成果物のために直したもの
+//   - 覚える場所（store）を外から渡す（第26章 4節）
+//   - 覚えておく時間（ttlMs）と、覚える数の上限（maxEntries）を決める。決めないと、メモリがふくらみ続ける
+//   - 応答の本文だけでなく、Location と ETag も覚えて、2回目も同じものを返す
+// 変更（第6部）: 覚える場所を、データベースの表（repositories/pg-idempotency.mjs）にも替えられるように、
+//   store のメソッドを async にし、「無ければ自分のものにする」を claim の1回の呼び出しにした（2台のサーバが同時に同じキーを受けても、1台だけが動かす）
+import crypto from &#x27;node:crypto&#x27;;
+import { HttpProblem } from &#x27;./problem.mjs&#x27;;
+
+const KEY_RE = /^[A-Za-z0-9-]{8,64}$/;
+const REPLAYED_HEADERS = [&#x27;location&#x27;, &#x27;etag&#x27;];
+
+/**
+ * メモリに覚える store（テストや、データベースを使わないとき用）。pg-idempotency.mjs と同じ形
+ * キー → { fingerprint, status: &#x27;running&#x27; | &#x27;done&#x27;, response, expiresAt }
+ * @param {{ ttlMs?: number, maxEntries?: number, now?: () =&gt; number }} [options]
+ */
+export function createIdempotencyStore({ ttlMs = 24 * 60 * 60 * 1000, maxEntries = 10_000, now = Date.now } = {}) {
+  const map = new Map(); // Map は入れた順に回るので、最初のものがいちばん古い
+  const prune = () =&gt; {
+    const t = now();
+    for (const [k, v] of map) {
+      if (v.expiresAt &gt; t &amp;&amp; map.size &lt;= maxEntries) break; // 古い順なので、期限内のものに当たったら、その後ろも期限内
+      map.delete(k);
+    }
+  };
+  return {
+    /** キーが無ければ「動かし中（running）」で覚えて null。あれば、覚えているもの { fingerprint, status, response } */
+    async claim(key, fingerprint) {
+      prune();
+      const prev = map.get(key);
+      if (prev) return prev;
+      map.set(key, { fingerprint, status: &#x27;running&#x27;, expiresAt: now() + ttlMs });
+      return null;
+    },
+    /** 応答を覚えて「済み（done）」にする */
+    async complete(key, response) {
+      const prev = map.get(key);
+      map.delete(key); // 入れ直して、順番を最後にする
+      map.set(key, { fingerprint: prev?.fingerprint, status: &#x27;done&#x27;, response, expiresAt: now() + ttlMs });
+      prune();
+    },
+    async delete(key) {
+      map.delete(key);
+    },
+    async purgeExpired() {
+      prune();
+    },
+  };
+}
+
+/**
+ * POST のルートの前に置くミドルウェア。express.json() の後で使う（ボディも「同じ中身か」に入れるため）
+ * 本物では、キーを「だれが送ったか」（ログインしているユーザー）ごとに分けて覚える（第10部）
+ * @param {ReturnType&lt;typeof createIdempotencyStore&gt;} store
+ */
+export function idempotency(store) {
+  return async (req, res, next) =&gt; {
+    const key = req.get(&#x27;idempotency-key&#x27;);
+    if (key === undefined) return next(); // キーが無ければ、ふつうに動かす（必須にするかは API の方針）
+    if (!KEY_RE.test(key)) return next(new HttpProblem(400, { detail: &#x27;Idempotency-Key は、英数字と - で 8〜64 文字です&#x27; }));
+
+    // 同じキーで「別の中身」を送られたら、取り違えなので断る
+    const fingerprint = crypto.createHash(&#x27;sha256&#x27;).update(`${req.method} ${req.originalUrl} ${JSON.stringify(req.body)}`).digest(&#x27;hex&#x27;);
+    // 変更（第6部）: 「探して、無ければ覚える」を1回で。別々にすると、2台が同時に「無い」と思って、両方が作ってしまう
+    const prev = await store.claim(key, fingerprint);
+    if (prev) {
+      if (prev.fingerprint !== fingerprint) return next(new HttpProblem(422, { detail: &#x27;この Idempotency-Key は、別の内容で使われています&#x27; }));
+      if (prev.status === &#x27;running&#x27;) return next(new HttpProblem(409, { detail: &#x27;同じリクエストを処理中です&#x27; }));
+      res.set(prev.response.headers);
+      res.set(&#x27;Idempotent-Replayed&#x27;, &#x27;true&#x27;);
+      return res.status(prev.response.status).json(prev.response.body); // 1回目と同じ応答を返す
+    }
+
+    let settled = false;
+    // res.json を通らずに終わったとき（エラーハンドラが返した 422 など）は、覚えたキーを消す。消さないと、ずっと 409 になる
+    res.once(&#x27;close&#x27;, () =&gt; {
+      if (!settled) store.delete(key).catch(() =&gt; {});
+    });
+    // 応答を覚えるために res.json を包む。覚えるのは 2xx だけ（4xx・5xx は、直して送り直せるように）
+    const json = res.json.bind(res);
+    res.json = (body) =&gt; {
+      settled = true;
+      res.json = json; // 元に戻す（この後でエラーハンドラが res.json を使っても、ここに来ないように）
+      let save;
+      if (res.statusCode &gt;= 200 &amp;&amp; res.statusCode &lt; 300) {
+        const headers = {};
+        for (const h of REPLAYED_HEADERS) if (res.getHeader(h) !== undefined) headers[h] = res.getHeader(h);
+        save = store.complete(key, { status: res.statusCode, headers, body });
+      } else {
+        save = store.delete(key);
+      }
+      // 変更（第6部）: 覚え終わってから返す。返した後に送り直されても、「済み」が見えるように
+      save.then(
+        () =&gt; json(body),
+        (err) =&gt; next(err),
+      );
+      return res;
+    };
+    next();
+  };
+}</pre></div></details></div>
+<div class="sample" id="f-solutions-src-middleware-problem-mjs"><h4>solutions/src/middleware/problem.mjs</h4><details class="code-fold"><summary>コードを見る（90 行）</summary><div class="inner"><pre class="code js" data-cap="solutions/src/middleware/problem.mjs">// 第25章 練習問題5の模範解答（ch25-rest-api-design/solutions/problem.mjs）のコピー。ログの書き方だけ変えた（「変更（成果物）」）
+import { ZodError } from &#x27;zod&#x27;;
+
+export const TITLES = {
+  400: &#x27;Bad Request&#x27;,
+  401: &#x27;Unauthorized&#x27;,
+  403: &#x27;Forbidden&#x27;,
+  404: &#x27;Not Found&#x27;,
+  405: &#x27;Method Not Allowed&#x27;,
+  409: &#x27;Conflict&#x27;,
+  412: &#x27;Precondition Failed&#x27;,
+  413: &#x27;Content Too Large&#x27;,
+  415: &#x27;Unsupported Media Type&#x27;,
+  422: &#x27;Unprocessable Content&#x27;,
+  428: &#x27;Precondition Required&#x27;,
+  429: &#x27;Too Many Requests&#x27;,
+  500: &#x27;Internal Server Error&#x27;,
+};
+
+export class HttpProblem extends Error {
+  constructor(status, { type = &#x27;about:blank&#x27;, title, detail, errors, headers } = {}) {
+    // 追加: 成功のステータスや、ありえない値で作れないようにする
+    if (!Number.isInteger(status) || status &lt; 400 || status &gt; 599) throw new RangeError(`HttpProblem の status は 400〜599 です: ${status}`);
+    super(detail ?? title ?? `HTTP ${status}`);
+    this.name = &#x27;HttpProblem&#x27;;
+    this.status = status;
+    this.type = type;
+    this.title = title;
+    this.detail = detail;
+    this.errors = errors;
+    this.headers = headers;
+  }
+}
+
+/** zod の path（[&#x27;tags&#x27;, 1]）を JSON Pointer（#/tags/1）にする。~ と / はエスケープ（RFC 6901） */
+export function toPointer(path) {
+  return `#${path.map((p) =&gt; `/${String(p).replaceAll(&#x27;~&#x27;, &#x27;~0&#x27;).replaceAll(&#x27;/&#x27;, &#x27;~1&#x27;)}`).join(&#x27;&#x27;)}`;
+}
+
+/** 本文を作って送る。undefined の項目は出さない */
+function send(res, status, { type = &#x27;about:blank&#x27;, title, detail, instance, errors } = {}) {
+  const body = { type, title: title ?? TITLES[status] ?? &#x27;Error&#x27;, status };
+  if (detail !== undefined) body.detail = detail;
+  if (instance !== undefined) body.instance = instance;
+  if (errors !== undefined) body.errors = errors;
+  res.status(status).type(&#x27;application/problem+json&#x27;).send(JSON.stringify(body));
+}
+
+// body-parser（express.json の中身）のエラーの種類と、返すもの
+const BODY_ERRORS = {
+  &#x27;entity.parse.failed&#x27;: [400, &#x27;JSON の形が正しくありません&#x27;],
+  &#x27;entity.too.large&#x27;: [413, &#x27;ボディが大きすぎます&#x27;],
+  &#x27;charset.unsupported&#x27;: [415, &#x27;この文字コードは使えません。UTF-8 で送ってください&#x27;],
+  &#x27;encoding.unsupported&#x27;: [415, &#x27;この Content-Encoding は使えません&#x27;],
+  &#x27;request.aborted&#x27;: [400, &#x27;リクエストが途中で切れました&#x27;],
+};
+
+export function notFound() {
+  return (req, res) =&gt; send(res, 404, { detail: `${req.method} ${req.path} はありません`, instance: req.originalUrl });
+}
+
+export function problemHandler({ log = console.error } = {}) {
+  return (err, req, res, next) =&gt; {
+    if (res.headersSent) return next(err); // 追加: 途中まで送った後は、Express に任せて接続を切る
+    const instance = req.originalUrl;
+
+    if (err instanceof HttpProblem) {
+      if (err.headers) res.set(err.headers);
+      return send(res, err.status, { type: err.type, title: err.title, detail: err.detail, instance, errors: err.errors });
+    }
+    if (err instanceof ZodError) {
+      const errors = err.issues.map((i) =&gt; ({ pointer: toPointer(i.path), detail: i.message }));
+      return send(res, 422, { instance, errors });
+    }
+    if (BODY_ERRORS[err.type]) {
+      const [status, detail] = BODY_ERRORS[err.type];
+      return send(res, status, { detail, instance });
+    }
+    // Express やパッケージが付けた 400 番台（壊れた %xx の 400 など）。文は自分で書いたものではないので出さない
+    const status = err.status ?? err.statusCode;
+    if (Number.isInteger(status) &amp;&amp; status &gt;= 400 &amp;&amp; status &lt; 500) return send(res, status, { instance });
+
+    // 変更（成果物）: requestLogger が作った req.log があれば、それに書く（reqId が付くので、どのリクエストか分かる）
+    if (req.log) req.log.error({ err }, &#x27;思っていなかったエラー&#x27;);
+    else log(err); // 500 だけをログに書く
+    send(res, 500, { instance });
+  };
+}
+
+export { ZodError };</pre></div></details></div>
+<div class="sample" id="f-solutions-src-middleware-rate-limit-mjs"><h4>solutions/src/middleware/rate-limit.mjs</h4><details class="code-fold"><summary>コードを見る（54 行）</summary><div class="inner"><pre class="code js" data-cap="solutions/src/middleware/rate-limit.mjs">// 第24章 練習問題5の模範解答（ch24-middleware/solutions/rate-limit.mjs）のコピー。429 を problem+json にした（「変更（成果物）」）
+// 固定の窓（fixed window）で回数を数える
+// 1台のサーバのメモリに数えるので、サーバが複数台あると、台ごとに別々に数えることになる。
+// 共有するなら Redis などに置く（第6部 第34章）。
+import { HttpProblem } from &#x27;./problem.mjs&#x27;;
+
+/**
+ * @param {{ windowMs?: number, limit?: number, key?: (req) =&gt; string, now?: () =&gt; number }} [options]
+ */
+export function rateLimit({ windowMs = 60_000, limit = 60, key = (req) =&gt; req.ip, now = Date.now } = {}) {
+  // 追加: 設定の間違いは、作る時点で見つける
+  if (!Number.isInteger(limit) || limit &lt;= 0) throw new TypeError(&#x27;limit は正の整数にしてください&#x27;);
+  if (!Number.isInteger(windowMs) || windowMs &lt;= 0) throw new TypeError(&#x27;windowMs は正の整数（ミリ秒）にしてください&#x27;);
+
+  const hits = new Map(); // key → { count, resetAt }
+  let nextPrune = 0;
+
+  // 追加: 終わった窓の記録を消す。毎回すべてを見ると重いので、窓の長さに1回だけ
+  function prune(t) {
+    if (t &lt; nextPrune) return;
+    nextPrune = t + windowMs;
+    for (const [k, v] of hits) if (v.resetAt &lt;= t) hits.delete(k);
+  }
+
+  function middleware(req, res, next) {
+    if (req.method === &#x27;OPTIONS&#x27;) return next(); // 追加: プリフライトはブラウザが自動で送るもの。数えない
+    const t = now();
+    prune(t);
+
+    const k = String(key(req) ?? &#x27;unknown&#x27;);
+    let entry = hits.get(k);
+    if (!entry || entry.resetAt &lt;= t) {
+      entry = { count: 0, resetAt: t + windowMs };
+      hits.set(k, entry);
+    }
+    entry.count += 1;
+
+    const resetSec = Math.ceil((entry.resetAt - t) / 1000);
+    // 名前は IETF の RateLimit ヘッダの案（draft-ietf-httpapi-ratelimit-headers）の古い形。
+    // 執筆時点では標準になっていないので、使う側と決めごとにしておく
+    res.set(&#x27;RateLimit-Limit&#x27;, String(limit));
+    res.set(&#x27;RateLimit-Remaining&#x27;, String(Math.max(0, limit - entry.count)));
+    res.set(&#x27;RateLimit-Reset&#x27;, String(resetSec));
+
+    if (entry.count &gt; limit) {
+      // 変更（成果物）: ほかのエラーと同じ problem+json にする（problemHandler が Retry-After も付ける）
+      // 429 には、いつ試し直せばよいかを付ける（RFC 6585）
+      return next(new HttpProblem(429, { detail: `${resetSec} 秒後に試してください`, headers: { &#x27;Retry-After&#x27;: String(resetSec) } }));
+    }
+    next();
+  }
+  middleware.size = () =&gt; hits.size;
+  return middleware;
+}</pre></div></details></div>
+<div class="sample" id="f-solutions-src-middleware-request-logger-mjs"><h4>solutions/src/middleware/request-logger.mjs</h4><pre class="code js" data-cap="solutions/src/middleware/request-logger.mjs">// 第26章 練習問題7の模範解答（ch26-app-structure/solutions/request-logger.mjs）のコピー。そのまま使う
+// リクエストごとのログを、応答の後に1行だけ書くミドルウェア（第24章の accessLog の代わり）
+import crypto from &#x27;node:crypto&#x27;;
+
+const ID_RE = /^[A-Za-z0-9._-]{1,64}$/;
+const SECRET_QUERY = new Set([&#x27;token&#x27;, &#x27;password&#x27;, &#x27;secret&#x27;, &#x27;code&#x27;, &#x27;key&#x27;]);
+
+/** クエリの秘密の値を [redacted] にした URL */
+export function redactUrl(originalUrl) {
+  const q = originalUrl.indexOf(&#x27;?&#x27;);
+  if (q === -1) return originalUrl;
+  const params = new URLSearchParams(originalUrl.slice(q + 1));
+  for (const name of new Set(params.keys())) {
+    if (SECRET_QUERY.has(name.toLowerCase())) params.set(name, &#x27;[redacted]&#x27;); // set は同じ名前のものを1つにまとめる
+  }
+  return `${originalUrl.slice(0, q)}?${params.toString().replaceAll(&#x27;%5Bredacted%5D&#x27;, &#x27;[redacted]&#x27;)}`;
+}
+
+/**
+ * @param {{ logger: { child(bindings: object): any }, now?: () =&gt; number, genId?: () =&gt; string }} options
+ *   logger は pino のロガー（child を持つもの）
+ */
+export function requestLogger({ logger, now = () =&gt; performance.now(), genId = () =&gt; crypto.randomUUID() }) {
+  if (!logger || typeof logger.child !== &#x27;function&#x27;) throw new TypeError(&#x27;logger には child を持つロガー（pino など）を渡してください&#x27;);
+  return (req, res, next) =&gt; {
+    const start = now();
+    // 修正: 前のプロキシが付けた id は、形を確かめてから使う（ログに好きな文字や、長い文字を入れさせない）
+    const given = req.get(&#x27;x-request-id&#x27;);
+    req.id = given !== undefined &amp;&amp; ID_RE.test(given) ? given : genId();
+    res.setHeader(&#x27;X-Request-Id&#x27;, req.id);
+    // 追加: このリクエストの中で書くログには、いつも reqId が付く
+    req.log = logger.child({ reqId: req.id });
+
+    // 修正: リクエストが来た時点ではなく、応答が終わった後に1回だけ書く（ステータスと時間が分かる）
+    res.once(&#x27;close&#x27;, () =&gt; {
+      const status = res.writableFinished ? res.statusCode : &#x27;aborted&#x27;;
+      // 追加: 5xx と切れたものは error、4xx は warn。数えたり、知らせを出したりしやすくする
+      const level = status === &#x27;aborted&#x27; || status &gt;= 500 ? &#x27;error&#x27; : status &gt;= 400 ? &#x27;warn&#x27; : &#x27;info&#x27;;
+      req.log[level]({ method: req.method, url: redactUrl(req.originalUrl), status, ms: Math.round(now() - start) }, &#x27;request&#x27;);
+    });
+    next();
+  };
+}</pre></div>
+<div class="sample" id="f-solutions-src-repositories-pg-idempotency-mjs"><h4>solutions/src/repositories/pg-idempotency.mjs</h4><details class="code-fold"><summary>コードを見る（48 行）</summary><div class="inner"><pre class="code js" data-cap="solutions/src/repositories/pg-idempotency.mjs">// 追加（第6部）: Idempotency-Key で覚えた応答を、データベースの表 idempotency_keys に置く
+// middleware/idempotency.mjs の createIdempotencyStore（メモリ）と同じ形。サーバを再起動しても、2台にしても、送り直しを見分けられる
+
+/**
+ * @param {import(&#x27;pg&#x27;).Pool} db
+ * @param {{ ttlMs?: number }} [options]  覚えておく時間（決まりは 24 時間）
+ */
+export function createPgIdempotencyStore(db, { ttlMs = 24 * 60 * 60 * 1000 } = {}) {
+  return {
+    /** キーが無ければ「動かし中（running）」で覚えて null。あれば、覚えているもの { fingerprint, status, response } */
+    async claim(key, fingerprint) {
+      // 期限の切れたものは、無いのと同じにする
+      await db.query(&#x27;DELETE FROM idempotency_keys WHERE key = $1 AND expires_at &lt;= now()&#x27;, [key]);
+      for (let i = 0; i &lt; 3; i++) {
+        // INSERT … ON CONFLICT DO NOTHING は「無ければ入れる」を1つの SQL でする。2台が同時に来ても、入れられるのは1台だけ
+        const inserted = await db.query(
+          `INSERT INTO idempotency_keys (key, fingerprint, status, expires_at)
+           VALUES ($1, $2, &#x27;running&#x27;, now() + $3 * interval &#x27;1 millisecond&#x27;)
+           ON CONFLICT (key) DO NOTHING
+           RETURNING key`,
+          [key, fingerprint, ttlMs],
+        );
+        if (inserted.rowCount === 1) return null; // 自分のものにできた
+        const { rows } = await db.query(&#x27;SELECT fingerprint, status, response FROM idempotency_keys WHERE key = $1&#x27;, [key]);
+        if (rows.length === 1) return rows[0];
+        // 入れられなかったのに、読むと無い = その間に消された。もう一度入れてみる
+      }
+      throw new Error(&#x27;Idempotency-Key を覚えられませんでした&#x27;);
+    },
+
+    /** 応答を覚えて「済み（done）」にする。response は jsonb の列に、JSON のまま入る */
+    async complete(key, response) {
+      await db.query(
+        &quot;UPDATE idempotency_keys SET status = &#x27;done&#x27;, response = $2, expires_at = now() + $3 * interval &#x27;1 millisecond&#x27; WHERE key = $1&quot;,
+        [key, JSON.stringify(response), ttlMs],
+      );
+    },
+
+    async delete(key) {
+      await db.query(&#x27;DELETE FROM idempotency_keys WHERE key = $1&#x27;, [key]);
+    },
+
+    /** 期限の切れたものを、まとめて消す。消した数を返す（server.mjs が、ときどき呼ぶ） */
+    async purgeExpired() {
+      return (await db.query(&#x27;DELETE FROM idempotency_keys WHERE expires_at &lt;= now()&#x27;)).rowCount;
+    },
+  };
+}</pre></div></details></div>
+<div class="sample" id="f-solutions-src-repositories-pg-tasks-mjs"><h4>solutions/src/repositories/pg-tasks.mjs</h4><details class="code-fold"><summary>コードを見る（157 行）</summary><div class="inner"><pre class="code js" data-cap="solutions/src/repositories/pg-tasks.mjs">// 追加（第6部）: データの層の PostgreSQL 版。第32章 8.2節の pg-task-repo.mjs から始めて、
+// 一覧の絞り込み・並べ方・ページ分けを1つの SQL にし（第30章 6節のキーセット）、サービスが使う問い合わせを足した
+// 第5部の memory-tasks.mjs と同じく、決まり（題名が重ならない、など）はサービスの層が確かめる
+import { ConflictError } from &#x27;../errors.mjs&#x27;;
+
+const COLUMNS = {
+  title: &#x27;title&#x27;,
+  status: &#x27;status&#x27;,
+  dueDate: &#x27;due_date&#x27;,
+  createdAt: &#x27;created_at&#x27;,
+  updatedAt: &#x27;updated_at&#x27;,
+  completedAt: &#x27;completed_at&#x27;,
+  version: &#x27;version&#x27;,
+};
+
+function column(key) {
+  if (!Object.hasOwn(COLUMNS, key)) throw new Error(`知らない項目です: ${key}`);
+  return COLUMNS[key];
+}
+
+// 並べ方（?sort=）ごとの、ORDER BY に書く列。title は COLLATE &quot;C&quot;（文字の番号の順）にして、
+// 第5部の JavaScript の並べ方（&lt; で比べる）と、同じ順にする
+const SORT_COLUMNS = {
+  createdAt: &#x27;created_at&#x27;,
+  dueDate: &#x27;due_date&#x27;,
+  title: &#x27;title COLLATE &quot;C&quot;&#x27;,
+};
+
+// timestamptz は Date で来るので、第5部と同じ ISO 8601 の文字列にする。date は pool.mjs の設定で文字列のまま来る
+const iso = (d) =&gt; (d === null ? null : d.toISOString());
+
+function toTask(row) {
+  if (!row) return null;
+  return {
+    id: row.id,
+    title: row.title,
+    status: row.status,
+    dueDate: row.due_date,
+    createdAt: iso(row.created_at),
+    updatedAt: iso(row.updated_at),
+    completedAt: iso(row.completed_at),
+    version: row.version,
+  };
+}
+
+/** 終わっていないタスクの題名が重なった（tasks_open_title）なら、サービスの言葉の ConflictError にする */
+function rethrow(err) {
+  if (err.code === &#x27;23505&#x27; &amp;&amp; err.constraint === &#x27;tasks_open_title&#x27;) {
+    throw new ConflictError(&#x27;同じ題名の、終わっていないタスクがあります&#x27;, { cause: err });
+  }
+  throw err;
+}
+
+/**
+ * @param {import(&#x27;pg&#x27;).Pool} db  pool か、トランザクションの client
+ */
+export function createPgTaskRepo(db) {
+  return {
+    /**
+     * 一覧の1ページ。並べ方の値が同じなら id で並べ、after（前のページの最後の { v, id }）より後ろから limit 件
+     * NULL（締め切りの無いタスク）は、PostgreSQL の決まりどおり、小さい順では最後、大きい順では最初
+     * @param {{ statuses?: string[], dueBefore?: string, sort: string, limit: number, after?: { v: any, id: number } }} q
+     * @returns {Promise&lt;{ items: object[], hasMore: boolean }&gt;}
+     */
+    async listPage({ statuses, dueBefore, sort, limit, after }) {
+      const desc = sort.startsWith(&#x27;-&#x27;);
+      const key = desc ? sort.slice(1) : sort;
+      if (!Object.hasOwn(SORT_COLUMNS, key)) throw new Error(`知らない並べ方です: ${sort}`);
+      const col = SORT_COLUMNS[key];
+      const values = [];
+      const $ = (v) =&gt; {
+        values.push(v);
+        return `$${values.length}`; // 値を配列に足して、その番号の $n を返す
+      };
+
+      const where = [];
+      if (statuses &amp;&amp; statuses.length &gt; 0) where.push(`status = ANY(${$(statuses)}::text[])`); // 配列の中のどれか
+      if (dueBefore !== undefined) where.push(`due_date &lt; ${$(dueBefore)}`); // NULL は入らない
+      if (after !== undefined) {
+        // キーセット: 「前のページの最後の (値, id)」より後ろ。NULL の位置も合わせる
+        const op = desc ? &#x27;&lt;&#x27; : &#x27;&gt;&#x27;;
+        if (after.v === null) {
+          where.push(desc ? `((${col} IS NULL AND id &lt; ${$(after.id)}) OR ${col} IS NOT NULL)` : `(${col} IS NULL AND id &gt; ${$(after.id)})`);
+        } else {
+          const v = $(after.v);
+          const tie = `(${col} = ${v} AND id ${op} ${$(after.id)})`;
+          where.push(desc ? `(${col} &lt; ${v} OR ${tie})` : `(${col} &gt; ${v} OR ${tie} OR ${col} IS NULL)`);
+        }
+      }
+
+      const dir = desc ? &#x27;DESC&#x27; : &#x27;ASC&#x27;;
+      // 1件多く読み、あふれたら「次のページがある」（第30章 6節）
+      const sql = `SELECT * FROM tasks ${where.length &gt; 0 ? `WHERE ${where.join(&#x27; AND &#x27;)}` : &#x27;&#x27;} ORDER BY ${col} ${dir}, id ${dir} LIMIT ${$(limit + 1)}`;
+      const { rows } = await db.query(sql, values);
+      return { items: rows.slice(0, limit).map(toTask), hasMore: rows.length &gt; limit };
+    },
+
+    async get(id) {
+      return toTask((await db.query(&#x27;SELECT * FROM tasks WHERE id = $1&#x27;, [id])).rows[0]);
+    },
+
+    /** 終わっていないタスクのうち、題名が title のもの（exceptId のタスクは除く）。無ければ null */
+    async findOpenByTitle(title, exceptId = null) {
+      const { rows } = await db.query(&quot;SELECT * FROM tasks WHERE status &lt;&gt; &#x27;done&#x27; AND title = $1 AND id IS DISTINCT FROM $2 LIMIT 1&quot;, [title, exceptId]);
+      return toTask(rows[0]);
+    },
+
+    /** status のタスクの数 */
+    async countByStatus(status) {
+      const { rows } = await db.query(&#x27;SELECT count(*)::int AS n FROM tasks WHERE status = $1&#x27;, [status]);
+      return rows[0].n;
+    },
+
+    async insert(fields) {
+      const keys = Object.keys(fields).filter((k) =&gt; k !== &#x27;id&#x27;); // id はデータベースが付ける
+      const cols = keys.map(column).join(&#x27;, &#x27;);
+      const marks = keys.map((_, i) =&gt; `$${i + 1}`).join(&#x27;, &#x27;);
+      try {
+        const { rows } = await db.query(
+          `INSERT INTO tasks (${cols}) VALUES (${marks}) RETURNING *`,
+          keys.map((k) =&gt; fields[k]),
+        );
+        return toTask(rows[0]);
+      } catch (err) {
+        rethrow(err);
+      }
+    },
+
+    /** expectedVersion を渡されたら、今の version が同じときだけ変える。違えば（か、無ければ）null */
+    async update(id, fields, { expectedVersion } = {}) {
+      const keys = Object.keys(fields).filter((k) =&gt; k !== &#x27;id&#x27;);
+      if (keys.length === 0) return this.get(id);
+      const values = keys.map((k) =&gt; fields[k]);
+      const sets = keys.map((k, i) =&gt; `${column(k)} = $${i + 1}`).join(&#x27;, &#x27;);
+      values.push(id);
+      let sql = `UPDATE tasks SET ${sets} WHERE id = $${values.length}`;
+      if (expectedVersion !== undefined) {
+        values.push(expectedVersion);
+        sql += ` AND version = $${values.length}`;
+      }
+      try {
+        const { rows } = await db.query(`${sql} RETURNING *`, values);
+        return toTask(rows[0]);
+      } catch (err) {
+        rethrow(err);
+      }
+    },
+
+    async remove(id, { expectedVersion } = {}) {
+      const r =
+        expectedVersion === undefined
+          ? await db.query(&#x27;DELETE FROM tasks WHERE id = $1&#x27;, [id])
+          : await db.query(&#x27;DELETE FROM tasks WHERE id = $1 AND version = $2&#x27;, [id, expectedVersion]);
+      return r.rowCount &gt; 0;
+    },
+  };
+}</pre></div></details></div>
+<div class="sample" id="f-solutions-src-routes-list-query-mjs"><h4>solutions/src/routes/list-query.mjs</h4><details class="code-fold"><summary>コードを見る（55 行）</summary><div class="inner"><pre class="code js" data-cap="solutions/src/routes/list-query.mjs">// 第25章 練習問題6の模範解答（ch25-rest-api-design/solutions/query.mjs）のコピー。sort を文字列のまま返すようにした（「変更（成果物）」）
+// 一覧のクエリを zod で確かめる
+import { z } from &#x27;zod&#x27;;
+import { HttpProblem } from &#x27;../middleware/problem.mjs&#x27;;
+
+z.config(z.locales.ja());
+
+export const SORTS = [&#x27;createdAt&#x27;, &#x27;-createdAt&#x27;, &#x27;dueDate&#x27;, &#x27;-dueDate&#x27;, &#x27;title&#x27;, &#x27;-title&#x27;];
+const STATUSES = [&#x27;todo&#x27;, &#x27;doing&#x27;, &#x27;done&#x27;];
+
+// 修正: Express 5 の req.query の値は「文字列か配列」。?limit=1&amp;limit=2 は配列になるので、1回だけにする
+const one = (schema) =&gt; z.string({ error: (i) =&gt; (Array.isArray(i.input) ? &#x27;1回だけ指定してください&#x27; : &#x27;文字列で指定してください&#x27;) }).pipe(schema);
+
+export const ListQuery = z
+  .strictObject({
+    // 修正: カンマで区切った値を、1つずつ確かめる。同じものは1つにまとめる
+    status: one(
+      z
+        .string()
+        .transform((s) =&gt; s.split(&#x27;,&#x27;))
+        .pipe(z.array(z.enum(STATUSES, { error: `status は ${STATUSES.join(&#x27;・&#x27;)} のどれか（カンマで区切って複数）` })))
+        .transform((list) =&gt; [...new Set(list)]),
+    ).optional(),
+    // 修正: 並べる項目は、決めたものの中からだけ（データベースの列の名前をそのまま客に選ばせない）
+    sort: one(z.enum(SORTS, { error: `sort は ${SORTS.join(&#x27;・&#x27;)} のどれか` })).default(&#x27;-createdAt&#x27;),
+    // 修正: z.coerce.number() は &#x27;&#x27;→0、&#x27; 20 &#x27;→20、&#x27;2e1&#x27;→20 にしてしまう。数字だけの文字列に限る
+    limit: one(z.string().regex(/^[1-9][0-9]{0,2}$/, &#x27;limit は 1〜100 の整数&#x27;).transform(Number).pipe(z.number().max(100, &#x27;limit は 1〜100 の整数&#x27;))).default(20),
+    cursor: one(z.string().min(1).max(512)).optional(),
+    due_before: one(z.iso.date({ error: &#x27;due_before は YYYY-MM-DD の日付&#x27; })).optional(),
+  })
+  .transform(({ status, sort, limit, cursor, due_before }) =&gt; ({
+    status,
+    sort, // 変更（成果物）: &#x27;-createdAt&#x27; のまま。paginate（lib/cursor.mjs）がこの形で受け取る
+    limit,
+    cursor,
+    dueBefore: due_before, // 追加: URL の書き方（snake_case）と、コードの中の名前を分ける
+  }));
+
+/** req.query を確かめて、使える形にする。間違いはすべて集めて 400 */
+export function parseListQuery(query) {
+  const r = ListQuery.safeParse(query ?? {});
+  if (r.success) return r.data;
+  const errors = [];
+  for (const issue of r.error.issues) {
+    // 修正: 知らない名前（strictObject の unrecognized_keys）は、名前ごとに1つずつ
+    if (issue.code === &#x27;unrecognized_keys&#x27;) {
+      for (const key of issue.keys) errors.push({ parameter: key, detail: `${key} という名前は使えません` });
+    } else {
+      const e = { parameter: String(issue.path[0] ?? &#x27;&#x27;), detail: issue.message };
+      // &#x27;todo,x,y&#x27; のように、同じ名前で同じ文が何回も出るものは1つにする
+      if (!errors.some((x) =&gt; x.parameter === e.parameter &amp;&amp; x.detail === e.detail)) errors.push(e);
+    }
+  }
+  throw new HttpProblem(400, { title: &#x27;クエリが正しくありません&#x27;, errors });
+}</pre></div></details></div>
+<div class="sample" id="f-solutions-src-routes-tasks-mjs"><h4>solutions/src/routes/tasks.mjs</h4><details class="code-fold"><summary>コードを見る（144 行）</summary><div class="inner"><pre class="code js" data-cap="solutions/src/routes/tasks.mjs">// ルートの層。HTTP を読んで確かめ、サービスを呼び、応答の形にする
+// 第26章 練習問題8の模範解答（ch26-app-structure/solutions/tasks-routes.mjs）から始めて、
+// 第25章のページ分け・ETag・冪等キーを足した（「追加（成果物）」）
+// 第6部: ページ分けを SQL に任せ、冪等キーの置き場所を外から受け取るようにした（「変更（第6部）」）
+import express from &#x27;express&#x27;;
+import { z } from &#x27;zod&#x27;;
+import { ConflictError, NotFoundError, PreconditionFailedError, ValidationError } from &#x27;../errors.mjs&#x27;;
+import { CursorError, decodeCursor, encodeCursor } from &#x27;../lib/cursor.mjs&#x27;;
+import { evaluatePreconditions } from &#x27;../lib/preconditions.mjs&#x27;;
+import { idempotency } from &#x27;../middleware/idempotency.mjs&#x27;;
+import { HttpProblem } from &#x27;../middleware/problem.mjs&#x27;;
+import { parseListQuery } from &#x27;./list-query.mjs&#x27;;
+
+z.config(z.locales.ja());
+
+const Id = z.string().regex(/^[1-9][0-9]{0,8}$/).transform(Number);
+// ここで確かめるのは「形」（型・知らない項目）だけ。長さや締め切りなどの決まりは、サービスが確かめる
+const CreateBody = z.strictObject({
+  title: z.string(),
+  dueDate: z.string().nullable().optional(),
+});
+const UpdateBody = z.strictObject({
+  title: z.string().optional(),
+  status: z.string().optional(),
+  dueDate: z.string().nullable().optional(),
+});
+
+/** パスの id を数にする。形が違えば、そのタスクは無い（404）。サービスは呼ばない */
+function parseId(req) {
+  const r = Id.safeParse(req.params.id);
+  if (!r.success) throw new HttpProblem(404, { detail: `タスク ${req.params.id} はありません` });
+  return r.data;
+}
+
+/** JSON のボディだけを受け付ける */
+function requireJson(req, res, next) {
+  if (!req.is(&#x27;application/json&#x27;)) return next(new HttpProblem(415, { detail: &#x27;Content-Type: application/json で送ってください&#x27; }));
+  next();
+}
+
+// 追加（成果物）: タスクの version を、強い ETag にする（第25章 7.3節）
+const etagOf = (task) =&gt; `&quot;${task.version}&quot;`;
+
+/** 追加（成果物）: パスはあるが、メソッドが違うときは 405 と Allow（Express は 404 にしてしまう。第23章） */
+const methodNotAllowed = (methods) =&gt; (req, res, next) =&gt;
+  next(new HttpProblem(405, { detail: `${req.method} は使えません`, headers: { Allow: methods.join(&#x27;, &#x27;) } }));
+
+/**
+ * @param {{ service: object, cursorSecret: string, idempotencyStore: object }} deps
+ *   idempotencyStore: 変更（第6部）: 冪等キーを覚える場所。server.mjs が、データベースのものを作って渡す
+ */
+export function createTasksRouter({ service, cursorSecret, idempotencyStore }) {
+  const router = express.Router();
+
+  /**
+   * 追加（成果物）: 変える・消すリクエストの If-Match を確かめ、客が見ていた version を返す。
+   * 無いタスクは 404（If-Match より先）。If-Match が無ければ 428、違えば 412
+   */
+  async function expectedVersion(req, id) {
+    const task = await service.get(id);
+    const r = evaluatePreconditions({
+      method: req.method,
+      ifMatch: req.get(&#x27;if-match&#x27;),
+      ifNoneMatch: req.get(&#x27;if-none-match&#x27;),
+      etag: etagOf(task),
+      exists: true,
+      requireIfMatch: true,
+    });
+    if (r === 428) throw new HttpProblem(428, { detail: &#x27;If-Match に、読んだときの ETag を入れて送ってください&#x27; });
+    if (r === 412) throw new HttpProblem(412, { detail: &#x27;ほかの人が先に変えました。読み直してください&#x27;, headers: { ETag: etagOf(task) } });
+    return task.version;
+  }
+
+  // 一覧。?status=todo,doing&amp;due_before=2026-12-01&amp;sort=-createdAt&amp;limit=20&amp;cursor=…
+  router.get(&#x27;/&#x27;, async (req, res) =&gt; {
+    const q = parseListQuery(req.query); // 間違いは 400（第25章 練習問題6）
+    // 変更（第6部）: カーソルを読んでから、1ページ分だけをデータの層に頼む
+    let after;
+    if (q.cursor !== undefined) {
+      try {
+        after = decodeCursor(q.cursor, q.sort, cursorSecret);
+      } catch (err) {
+        if (err instanceof CursorError) throw new HttpProblem(400, { title: &#x27;クエリが正しくありません&#x27;, errors: [{ parameter: &#x27;cursor&#x27;, detail: err.message }] });
+        throw err;
+      }
+    }
+    const { items, hasMore } = await service.listPage({ statuses: q.status, dueBefore: q.dueBefore, sort: q.sort, limit: q.limit, after });
+    res.json({ items, nextCursor: hasMore ? encodeCursor(q.sort, items.at(-1), cursorSecret) : null });
+  });
+
+  router.post(&#x27;/&#x27;, requireJson, idempotency(idempotencyStore), async (req, res) =&gt; {
+    const body = CreateBody.parse(req.body); // ZodError は problemHandler が 422 にする
+    const task = await service.create(body);
+    res.status(201).location(`${req.baseUrl}/${task.id}`).set(&#x27;ETag&#x27;, etagOf(task)).json(task);
+  });
+
+  router.all(&#x27;/&#x27;, methodNotAllowed([&#x27;GET&#x27;, &#x27;HEAD&#x27;, &#x27;POST&#x27;]));
+
+  router.get(&#x27;/:id&#x27;, async (req, res) =&gt; {
+    const task = await service.get(parseId(req));
+    // 追加（成果物）: If-None-Match が今の ETag と同じなら 304（本文なし）。画面は「変わったか」を安く確かめられる
+    const r = evaluatePreconditions({ method: req.method, ifMatch: req.get(&#x27;if-match&#x27;), ifNoneMatch: req.get(&#x27;if-none-match&#x27;), etag: etagOf(task), exists: true });
+    res.set(&#x27;ETag&#x27;, etagOf(task)).set(&#x27;Cache-Control&#x27;, &#x27;no-cache&#x27;); // no-cache は「覚えてよいが、使う前に必ず確かめて」
+    if (r === 304) return res.status(304).end();
+    if (r === 412) throw new HttpProblem(412);
+    res.json(task);
+  });
+
+  router.patch(&#x27;/:id&#x27;, requireJson, async (req, res) =&gt; {
+    const id = parseId(req);
+    const version = await expectedVersion(req, id);
+    const body = UpdateBody.parse(req.body);
+    const task = await service.update(id, body, { expectedVersion: version });
+    res.set(&#x27;ETag&#x27;, etagOf(task)).json(task);
+  });
+
+  router.delete(&#x27;/:id&#x27;, async (req, res) =&gt; {
+    const id = parseId(req);
+    const version = await expectedVersion(req, id);
+    await service.remove(id, { expectedVersion: version });
+    res.sendStatus(204);
+  });
+
+  router.all(&#x27;/:id&#x27;, methodNotAllowed([&#x27;GET&#x27;, &#x27;HEAD&#x27;, &#x27;PATCH&#x27;, &#x27;DELETE&#x27;]));
+
+  return router;
+}
+
+/**
+ * サービスのエラー（仕事の言葉）を、HTTP の言葉（HttpProblem）に読み替えるエラーハンドラ。
+ * problemHandler の前に置く。知らないエラーは、そのまま次へ
+ */
+export function mapDomainErrors() {
+  return (err, req, res, next) =&gt; {
+    if (err instanceof NotFoundError) return next(new HttpProblem(404, { detail: err.message }));
+    if (err instanceof ConflictError) return next(new HttpProblem(409, { detail: err.message }));
+    if (err instanceof PreconditionFailedError) return next(new HttpProblem(412, { detail: err.message })); // 追加（成果物）
+    if (err instanceof ValidationError) {
+      const errors = [{ ...(err.field ? { pointer: `#/${err.field}` } : {}), detail: err.message }];
+      return next(new HttpProblem(422, { errors }));
+    }
+    next(err);
+  };
+}</pre></div></details></div>
+<div class="sample" id="f-solutions-src-services-tasks-mjs"><h4>solutions/src/services/tasks.mjs</h4><details class="code-fold"><summary>コードを見る（114 行）</summary><div class="inner"><pre class="code js" data-cap="solutions/src/services/tasks.mjs">// 第26章 練習問題6の模範解答（ch26-app-structure/solutions/task-service.mjs）のコピー。一覧の絞り込み、版の確かめ、イベントを足した（「追加（成果物）」）
+// タスクの決まりを、HTTP からもデータの置き場所からも切り離して書く
+// 第6部: 一覧と、題名・作業中の数の確かめを、データの層の問い合わせに任せた（「変更（第6部）」）
+import { ConflictError, NotFoundError, PreconditionFailedError, ValidationError } from &#x27;../errors.mjs&#x27;;
+
+const STATUSES = [&#x27;todo&#x27;, &#x27;doing&#x27;, &#x27;done&#x27;];
+
+/** その時刻が、timeZone で何日か（&#x27;YYYY-MM-DD&#x27;） */
+function dateIn(timeZone, date) {
+  // 修正: toISOString().slice(0, 10) は UTC の日付。日本の朝 9 時より前は、前の日になってしまう
+  // en-CA の書き方は YYYY-MM-DD
+  return new Intl.DateTimeFormat(&#x27;en-CA&#x27;, { timeZone, year: &#x27;numeric&#x27;, month: &#x27;2-digit&#x27;, day: &#x27;2-digit&#x27; }).format(date);
+}
+
+/**
+ * @param {{ repo: object, clock: () =&gt; Date, maxDoing?: number, timeZone?: string, publish?: (type: string, task: object) =&gt; void }} deps
+ *   publish: 追加（成果物）。変えた後に呼ぶ。サービスは SSE も hub も知らず、「何が起きたか」を知らせる関数だけを受け取る
+ */
+export function createTaskService({ repo, clock, maxDoing = 3, timeZone = &#x27;Asia/Tokyo&#x27;, publish = () =&gt; {} }) {
+  const today = () =&gt; dateIn(timeZone, clock());
+
+  function checkTitle(title) {
+    const t = typeof title === &#x27;string&#x27; ? title.trim() : &#x27;&#x27;;
+    if (t.length &lt; 1 || t.length &gt; 100) throw new ValidationError(&#x27;title は 1〜100 文字です&#x27;, &#x27;title&#x27;);
+    return t;
+  }
+  function checkDueDate(dueDate) {
+    if (dueDate === null || dueDate === undefined) return null;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(dueDate)) throw new ValidationError(&#x27;dueDate は YYYY-MM-DD です&#x27;, &#x27;dueDate&#x27;);
+    if (dueDate &lt; today()) throw new ValidationError(&#x27;締め切りが過ぎています&#x27;, &#x27;dueDate&#x27;);
+    return dueDate;
+  }
+  async function checkUniqueTitle(title, exceptId) {
+    // 変更（第6部）: 全部を読んで探さず、データの層に1つの SQL で探させる
+    if (await repo.findOpenByTitle(title, exceptId)) {
+      throw new ConflictError(&#x27;同じ題名の、終わっていないタスクがあります&#x27;);
+    }
+  }
+  async function mustGet(id) {
+    const task = await repo.get(id);
+    if (!task) throw new NotFoundError(`タスク ${id} はありません`);
+    return task;
+  }
+
+  return {
+    /**
+     * 変更（第6部）: 絞り込み・並べ方・ページ分けを、まとめてデータの層（1つの SQL）に任せる
+     * @param {{ statuses?: string[], dueBefore?: string, sort: string, limit: number, after?: { v: any, id: number } }} q
+     */
+    listPage(q) {
+      return repo.listPage(q);
+    },
+
+    get: mustGet,
+
+    async create({ title, dueDate } = {}) {
+      const t = checkTitle(title);
+      const d = checkDueDate(dueDate);
+      await checkUniqueTitle(t);
+      const now = clock().toISOString();
+      const task = await repo.insert({ title: t, status: &#x27;todo&#x27;, dueDate: d, createdAt: now, updatedAt: now, completedAt: null, version: 1 });
+      publish(&#x27;task.created&#x27;, task); // 追加（成果物）: 覚え終わってから知らせる
+      return task;
+    },
+
+    /**
+     * @param {{ expectedVersion?: number }} [options] 追加（成果物）: 客が見ていた版。違えば PreconditionFailedError
+     */
+    async update(id, changes = {}, { expectedVersion } = {}) {
+      const current = await mustGet(id);
+      if (expectedVersion !== undefined &amp;&amp; current.version !== expectedVersion) throw new PreconditionFailedError(&#x27;ほかの人が先に変えました。読み直してください&#x27;);
+      const next = {};
+      const has = (k) =&gt; Object.hasOwn(changes, k);
+
+      // 追加: 終わったタスクは、status を戻す（やり直す）こと以外は変えられない
+      if (current.status === &#x27;done&#x27; &amp;&amp; (has(&#x27;title&#x27;) || has(&#x27;dueDate&#x27;)) &amp;&amp; !(has(&#x27;status&#x27;) &amp;&amp; changes.status !== &#x27;done&#x27;)) {
+        throw new ConflictError(&#x27;完了したタスクは変えられません。先に status を戻してください&#x27;);
+      }
+      if (has(&#x27;title&#x27;)) {
+        const t = checkTitle(changes.title);
+        if (t !== current.title) {
+          await checkUniqueTitle(t, id);
+          next.title = t;
+        }
+      }
+      if (has(&#x27;dueDate&#x27;) &amp;&amp; changes.dueDate !== current.dueDate) next.dueDate = checkDueDate(changes.dueDate); // 同じ値なら確かめない（昨日の締め切りのまま、題名だけ変えられるように）
+      if (has(&#x27;status&#x27;) &amp;&amp; changes.status !== current.status) {
+        if (!STATUSES.includes(changes.status)) throw new ValidationError(`status は ${STATUSES.join(&#x27;・&#x27;)} のどれかです`, &#x27;status&#x27;);
+        // 追加: 「作業中」は同時に maxDoing 個まで（WIP 制限）
+        if (changes.status === &#x27;doing&#x27;) {
+          const doing = await repo.countByStatus(&#x27;doing&#x27;); // 変更（第6部）
+          if (doing &gt;= maxDoing) throw new ConflictError(`作業中のタスクは ${maxDoing} 個までです`);
+        }
+        // やり直したタスクの題名が、別の終わっていないタスクと重なることもある
+        if (current.status === &#x27;done&#x27;) await checkUniqueTitle(next.title ?? current.title, id);
+        next.status = changes.status;
+        next.completedAt = changes.status === &#x27;done&#x27; ? clock().toISOString() : null;
+      }
+      if (Object.keys(next).length === 0) return current; // 何も変わらないなら、version も上げない
+      // 追加（成果物）: 確かめてから、ここまでの間に（await の間に）ほかの人が変えていたら、データの層が null を返す
+      const updated = await repo.update(id, { ...next, updatedAt: clock().toISOString(), version: current.version + 1 }, { expectedVersion: current.version });
+      if (!updated) throw new PreconditionFailedError(&#x27;ほかの人が先に変えました。読み直してください&#x27;);
+      publish(&#x27;task.updated&#x27;, updated);
+      return updated;
+    },
+
+    async remove(id, { expectedVersion } = {}) {
+      const current = await mustGet(id);
+      if (expectedVersion !== undefined &amp;&amp; current.version !== expectedVersion) throw new PreconditionFailedError(&#x27;ほかの人が先に変えました。読み直してください&#x27;);
+      if (!(await repo.remove(id, { expectedVersion: current.version }))) throw new PreconditionFailedError(&#x27;ほかの人が先に変えました。読み直してください&#x27;);
+      publish(&#x27;task.deleted&#x27;, current); // 追加（成果物）: 消す前の中身を知らせる（画面は id で一覧から外す）
+    },
+  };
+}</pre></div></details></div>
+<div class="sample" id="f-solutions-test-api-test-mjs"><h4>solutions/test/api.test.mjs</h4><details class="code-fold"><summary>コードを見る（604 行）</summary><div class="inner"><pre class="code js" data-cap="solutions/test/api.test.mjs">// タスク API を「外から」確かめるテスト。サーバを別のプロセスで起動し、HTTP だけで話す（第28章 6節の契約のテストと同じ考え方）
+// 第5部の 25 個のテストに、第6部のテスト（26〜30）を足した。1〜25 は、ポートとデータベースの準備のほかは、第5部と同じ
+// 使い方: npm test
+//         API_SERVER=../自分の/src/server.mjs npm test   （自分の API を確かめる）
+// 127.0.0.1:9461 と 9462 を使う。中の作りが完成例と違っていても、要件（README の2節）を満たしていれば通る
+// PostgreSQL が要る（~/dev/part06 で docker compose up -d --wait）。サーバごとに、データベース taskapi の中に
+// 新しいスキーマ（test_ で始まる名前）を作って DATABASE_SCHEMA で渡し、テストが終わったら消す
+import { test, before, after } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import { spawn } from &#x27;node:child_process&#x27;;
+import path from &#x27;node:path&#x27;;
+import pg from &#x27;pg&#x27;;
+
+const SERVER = path.resolve(import.meta.dirname, process.env.API_SERVER ?? &#x27;../src/server.mjs&#x27;);
+const DATABASE_URL = process.env.TEST_DATABASE_URL ?? &#x27;postgres://app:dev-only-password@127.0.0.1:5433/taskapi&#x27;;
+const PORT = 9461;
+const BASE = `http://127.0.0.1:${PORT}`;
+const ORIGIN = &#x27;http://localhost:5173&#x27;;
+const KEY = &#x27;test-key-0001&#x27;;
+
+/** PostgreSQL に SQL を1つ送る（テストの準備と片付け用） */
+async function admin(sql) {
+  const client = new pg.Client({ connectionString: DATABASE_URL });
+  try {
+    await client.connect();
+  } catch (err) {
+    throw new Error(&#x27;PostgreSQL につながりません。~/dev/part06 で docker compose up -d --wait を動かしてから、もう一度試してください&#x27;, { cause: err });
+  }
+  try {
+    return await client.query(sql);
+  } finally {
+    await client.end();
+  }
+}
+
+const schemas = [];
+/** テスト用の空のスキーマを作って、その名前を返す。最後に after で全部消す */
+async function newSchema() {
+  const name = `test_${process.pid}_${Math.random().toString(36).slice(2, 8)}`;
+  await admin(`CREATE SCHEMA ${name}`);
+  schemas.push(name);
+  return name;
+}
+
+/** サーバを起動して、/healthz が答えるまで待つ。schema を渡さなければ、新しい空のスキーマを使う */
+async function startServer(port, env = {}, { schema } = {}) {
+  schema ??= await newSchema();
+  const child = spawn(process.execPath, [SERVER], {
+    env: {
+      ...process.env,
+      NODE_ENV: &#x27;test&#x27;,
+      HOST: &#x27;127.0.0.1&#x27;,
+      PORT: String(port),
+      CORS_ORIGINS: ORIGIN,
+      SSE_HEARTBEAT_MS: &#x27;200&#x27;,
+      RATE_LIMIT_PER_MINUTE: &#x27;0&#x27;,
+      DATABASE_URL,
+      DATABASE_SCHEMA: schema,
+      ...env,
+    },
+    stdio: [&#x27;ignore&#x27;, &#x27;pipe&#x27;, &#x27;pipe&#x27;],
+  });
+  child.schema = schema;
+  child.log = &#x27;&#x27;;
+  child.stdout.on(&#x27;data&#x27;, (d) =&gt; (child.log += d));
+  child.stderr.on(&#x27;data&#x27;, (d) =&gt; (child.log += d));
+  child.exited = new Promise((r) =&gt; child.once(&#x27;exit&#x27;, (code) =&gt; r(code)));
+  for (let i = 0; i &lt; 50; i++) {
+    if (child.exitCode !== null) break;
+    try {
+      await fetch(`http://127.0.0.1:${port}/healthz`, { signal: AbortSignal.timeout(500) });
+      return child;
+    } catch {
+      await new Promise((r) =&gt; setTimeout(r, 100));
+    }
+  }
+  child.kill();
+  throw new Error(`サーバが起動しませんでした:\n${child.log}`);
+}
+
+async function stopServer(child) {
+  if (!child || child.exitCode !== null) return;
+  child.kill(&#x27;SIGTERM&#x27;);
+  await child.exited;
+}
+
+let server;
+before(async () =&gt; {
+  server = await startServer(PORT);
+});
+after(async () =&gt; {
+  await stopServer(server);
+  for (const name of schemas) await admin(`DROP SCHEMA IF EXISTS ${name} CASCADE`);
+});
+
+/** JSON を送る fetch。body が文字列なら、そのまま送る */
+function api(p, { method = &#x27;GET&#x27;, body, headers = {}, base = BASE } = {}) {
+  const h = { ...headers };
+  if (body !== undefined &amp;&amp; !Object.keys(h).some((k) =&gt; k.toLowerCase() === &#x27;content-type&#x27;)) h[&#x27;content-type&#x27;] = &#x27;application/json&#x27;;
+  return fetch(base + p, { method, headers: h, body: body === undefined ? undefined : typeof body === &#x27;string&#x27; ? body : JSON.stringify(body) });
+}
+
+async function create(title, extra = {}) {
+  const r = await api(&#x27;/api/tasks&#x27;, { method: &#x27;POST&#x27;, body: { title, ...extra } });
+  assert.equal(r.status, 201, `作れませんでした: ${await r.clone().text()}`);
+  return { task: await r.json(), etag: r.headers.get(&#x27;etag&#x27;) };
+}
+
+/** problem+json であること、status が同じことを確かめて、本文を返す */
+async function problem(r, status) {
+  assert.equal(r.status, status);
+  assert.match(r.headers.get(&#x27;content-type&#x27;) ?? &#x27;&#x27;, /^application\/problem\+json/);
+  const body = await r.json();
+  assert.equal(body.status, status);
+  assert.equal(typeof body.title, &#x27;string&#x27;);
+  return body;
+}
+
+/** SSE を読む。届いたイベントを events にため、waitFor で待つ */
+async function openEvents({ base = BASE, headers = {} } = {}) {
+  const ac = new AbortController();
+  const res = await fetch(`${base}/api/events`, { headers, signal: ac.signal });
+  const events = [];
+  let wake = () =&gt; {};
+  let ended = false;
+  const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
+  const done = (async () =&gt; {
+    let buf = &#x27;&#x27;;
+    try {
+      for (;;) {
+        const { value, done: d } = await reader.read();
+        if (d) break;
+        buf += value;
+        let i;
+        while ((i = buf.indexOf(&#x27;\n\n&#x27;)) !== -1) {
+          const e = {};
+          for (const line of buf.slice(0, i).split(&#x27;\n&#x27;)) {
+            const m = /^([^:]*):? ?(.*)$/.exec(line);
+            const [name, v] = [m[1], m[2]];
+            if (name === &#x27;&#x27;) e.comment = v;
+            else if (name === &#x27;data&#x27;) e.data = e.data === undefined ? v : `${e.data}\n${v}`;
+            else e[name] = v;
+          }
+          events.push(e);
+          buf = buf.slice(i + 2);
+          wake();
+        }
+      }
+    } catch {
+      // abort したとき
+    }
+    ended = true;
+    wake();
+  })();
+  let from = 0;
+  return {
+    res,
+    events,
+    done,
+    /** pred にあてはまるイベントを、前に見たものより後ろから探す */
+    async waitFor(pred, ms = 2000) {
+      const deadline = Date.now() + ms;
+      for (;;) {
+        const i = events.findIndex((e, n) =&gt; n &gt;= from &amp;&amp; pred(e));
+        if (i !== -1) {
+          from = i + 1;
+          return events[i];
+        }
+        if (ended || Date.now() &gt; deadline) throw new Error(`イベントが届きませんでした: ${JSON.stringify(events)}`);
+        await new Promise((r) =&gt; {
+          wake = r;
+          setTimeout(r, 50);
+        });
+      }
+    },
+    close: () =&gt; ac.abort(),
+  };
+}
+
+test(&#x27;1. ヘルスチェック&#x27;, async () =&gt; {
+  assert.deepEqual(await (await api(&#x27;/healthz&#x27;)).json(), { status: &#x27;ok&#x27; });
+  const r = await api(&#x27;/readyz&#x27;);
+  assert.equal(r.status, 200);
+});
+
+test(&#x27;2. 最初は空の一覧&#x27;, async () =&gt; {
+  const r = await api(&#x27;/api/tasks&#x27;);
+  assert.equal(r.status, 200);
+  assert.deepEqual(await r.json(), { items: [], nextCursor: null });
+});
+
+test(&#x27;3. 作ると 201・Location・ETag。前後の空白は取る&#x27;, async () =&gt; {
+  const r = await api(&#x27;/api/tasks&#x27;, { method: &#x27;POST&#x27;, body: { title: &#x27;  牛乳を買う  &#x27;, dueDate: &#x27;2099-12-31&#x27; } });
+  assert.equal(r.status, 201);
+  const t = await r.json();
+  assert.equal(r.headers.get(&#x27;location&#x27;), `/api/tasks/${t.id}`);
+  assert.equal(r.headers.get(&#x27;etag&#x27;), &#x27;&quot;1&quot;&#x27;);
+  assert.ok(Number.isInteger(t.id) &amp;&amp; t.id &gt; 0);
+  assert.equal(t.title, &#x27;牛乳を買う&#x27;);
+  assert.equal(t.status, &#x27;todo&#x27;);
+  assert.equal(t.dueDate, &#x27;2099-12-31&#x27;);
+  assert.equal(t.completedAt, null);
+  assert.equal(t.version, 1);
+  assert.ok(!Number.isNaN(Date.parse(t.createdAt)) &amp;&amp; t.createdAt === t.updatedAt);
+});
+
+test(&#x27;4. JSON でない 415、壊れた JSON 400、大きすぎる 413&#x27;, async () =&gt; {
+  await problem(await api(&#x27;/api/tasks&#x27;, { method: &#x27;POST&#x27;, body: &#x27;title=a&#x27;, headers: { &#x27;content-type&#x27;: &#x27;application/x-www-form-urlencoded&#x27; } }), 415);
+  await problem(await api(&#x27;/api/tasks&#x27;, { method: &#x27;POST&#x27;, body: &#x27;{&quot;title&quot;:&#x27; }), 400);
+  await problem(await api(&#x27;/api/tasks&#x27;, { method: &#x27;POST&#x27;, body: { title: &#x27;x&#x27;.repeat(20_000) } }), 413);
+});
+
+test(&#x27;5. 中身の間違いは 422 と errors（pointer）&#x27;, async () =&gt; {
+  const a = await problem(await api(&#x27;/api/tasks&#x27;, { method: &#x27;POST&#x27;, body: { title: &#x27;   &#x27; } }), 422);
+  assert.ok(a.errors.some((e) =&gt; e.pointer === &#x27;#/title&#x27;), JSON.stringify(a));
+  const b = await problem(await api(&#x27;/api/tasks&#x27;, { method: &#x27;POST&#x27;, body: { title: &#x27;a&#x27;, dueDate: &#x27;2000-01-01&#x27; } }), 422);
+  assert.ok(b.errors.some((e) =&gt; e.pointer === &#x27;#/dueDate&#x27;), JSON.stringify(b));
+  const c = await problem(await api(&#x27;/api/tasks&#x27;, { method: &#x27;POST&#x27;, body: { title: &#x27;a&#x27;, dueDate: &#x27;2099/01/01&#x27; } }), 422);
+  assert.ok(c.errors.some((e) =&gt; e.pointer === &#x27;#/dueDate&#x27;), JSON.stringify(c));
+  await problem(await api(&#x27;/api/tasks&#x27;, { method: &#x27;POST&#x27;, body: { title: &#x27;a&#x27;, status: &#x27;done&#x27; } }), 422); // 知らない項目
+  await problem(await api(&#x27;/api/tasks&#x27;, { method: &#x27;POST&#x27;, body: [{ title: &#x27;a&#x27; }] }), 422);
+  // 間違いのものは、作られていない
+  const list = await (await api(&#x27;/api/tasks?limit=100&#x27;)).json();
+  assert.ok(!list.items.some((t) =&gt; t.title === &#x27;a&#x27;));
+});
+
+test(&#x27;6. 終わっていないタスクと同じ題名は 409&#x27;, async () =&gt; {
+  await create(&#x27;同じ題名&#x27;);
+  await problem(await api(&#x27;/api/tasks&#x27;, { method: &#x27;POST&#x27;, body: { title: &#x27; 同じ題名 &#x27; } }), 409);
+});
+
+test(&#x27;7. 1件を見る。無い id・形の違う id は 404&#x27;, async () =&gt; {
+  const { task } = await create(&#x27;1件を見る&#x27;);
+  const r = await api(`/api/tasks/${task.id}`);
+  assert.equal(r.status, 200);
+  assert.equal(r.headers.get(&#x27;etag&#x27;), &#x27;&quot;1&quot;&#x27;);
+  assert.deepEqual(await r.json(), task);
+  for (const id of [&#x27;999999&#x27;, &#x27;abc&#x27;, &#x27;0&#x27;, &#x27;01&#x27;, &#x27;1.5&#x27;, &#x27;-1&#x27;]) await problem(await api(`/api/tasks/${id}`), 404);
+});
+
+test(&#x27;8. If-None-Match が同じなら 304（本文なし）&#x27;, async () =&gt; {
+  const { task, etag } = await create(&#x27;304 を返す&#x27;);
+  const r = await api(`/api/tasks/${task.id}`, { headers: { &#x27;if-none-match&#x27;: etag } });
+  assert.equal(r.status, 304);
+  assert.equal(await r.text(), &#x27;&#x27;);
+  assert.equal((await api(`/api/tasks/${task.id}`, { headers: { &#x27;if-none-match&#x27;: &#x27;&quot;999&quot;&#x27; } })).status, 200);
+});
+
+test(&#x27;9. PATCH は If-Match が要る（無ければ 428、違えば 412）&#x27;, async () =&gt; {
+  const { task } = await create(&#x27;版を確かめる&#x27;);
+  const url = `/api/tasks/${task.id}`;
+  await problem(await api(url, { method: &#x27;PATCH&#x27;, body: { title: &#x27;変えた&#x27; } }), 428);
+  await problem(await api(url, { method: &#x27;PATCH&#x27;, body: { title: &#x27;変えた&#x27; }, headers: { &#x27;if-match&#x27;: &#x27;&quot;2&quot;&#x27; } }), 412);
+  await problem(await api(url, { method: &#x27;PATCH&#x27;, body: { title: &#x27;変えた&#x27; }, headers: { &#x27;if-match&#x27;: &#x27;W/&quot;1&quot;&#x27; } }), 412); // 弱い ETag は If-Match にあてはまらない
+  const r = await api(url, { method: &#x27;PATCH&#x27;, body: { title: &#x27;変えた&#x27; }, headers: { &#x27;if-match&#x27;: &#x27;&quot;1&quot;&#x27; } });
+  assert.equal(r.status, 200);
+  assert.equal(r.headers.get(&#x27;etag&#x27;), &#x27;&quot;2&quot;&#x27;);
+  const t = await r.json();
+  assert.equal(t.title, &#x27;変えた&#x27;);
+  assert.equal(t.version, 2);
+  // 古い版で送った2人目は 412
+  await problem(await api(url, { method: &#x27;PATCH&#x27;, body: { title: &#x27;2人目&#x27; }, headers: { &#x27;if-match&#x27;: &#x27;&quot;1&quot;&#x27; } }), 412);
+  // 形の間違いは 422、JSON でなければ 415
+  await problem(await api(url, { method: &#x27;PATCH&#x27;, body: { done: true }, headers: { &#x27;if-match&#x27;: &#x27;&quot;2&quot;&#x27; } }), 422);
+  await problem(await api(url, { method: &#x27;PATCH&#x27;, body: { status: &#x27;later&#x27; }, headers: { &#x27;if-match&#x27;: &#x27;&quot;2&quot;&#x27; } }), 422);
+  await problem(await api(url, { method: &#x27;PATCH&#x27;, body: &#x27;x&#x27;, headers: { &#x27;if-match&#x27;: &#x27;&quot;2&quot;&#x27;, &#x27;content-type&#x27;: &#x27;text/plain&#x27; } }), 415);
+  await problem(await api(&#x27;/api/tasks/999999&#x27;, { method: &#x27;PATCH&#x27;, body: {}, headers: { &#x27;if-match&#x27;: &#x27;&quot;1&quot;&#x27; } }), 404);
+});
+
+test(&#x27;10. done にすると completedAt。終わったタスクの題名は変えられない（409）&#x27;, async () =&gt; {
+  const { task } = await create(&#x27;終わらせる&#x27;);
+  const url = `/api/tasks/${task.id}`;
+  let r = await api(url, { method: &#x27;PATCH&#x27;, body: { status: &#x27;done&#x27; }, headers: { &#x27;if-match&#x27;: &#x27;&quot;1&quot;&#x27; } });
+  const done = await r.json();
+  assert.equal(done.status, &#x27;done&#x27;);
+  assert.ok(!Number.isNaN(Date.parse(done.completedAt)));
+  await problem(await api(url, { method: &#x27;PATCH&#x27;, body: { title: &#x27;別の題名&#x27; }, headers: { &#x27;if-match&#x27;: &#x27;&quot;2&quot;&#x27; } }), 409);
+  r = await api(url, { method: &#x27;PATCH&#x27;, body: { status: &#x27;todo&#x27; }, headers: { &#x27;if-match&#x27;: &#x27;&quot;2&quot;&#x27; } });
+  assert.equal(r.status, 200);
+  assert.equal((await r.json()).completedAt, null);
+  // 終わったタスクと同じ題名なら、作れる
+  const d = await create(&#x27;終わったものと同じ題名&#x27;);
+  await api(`/api/tasks/${d.task.id}`, { method: &#x27;PATCH&#x27;, body: { status: &#x27;done&#x27; }, headers: { &#x27;if-match&#x27;: d.etag } });
+  await create(&#x27;終わったものと同じ題名&#x27;);
+});
+
+test(&#x27;11. 作業中（doing）は 3 個まで（409）&#x27;, async () =&gt; {
+  const ids = [];
+  for (let i = 1; i &lt;= 4; i++) ids.push((await create(`作業 ${i}`)).task.id);
+  for (const id of ids.slice(0, 3)) {
+    assert.equal((await api(`/api/tasks/${id}`, { method: &#x27;PATCH&#x27;, body: { status: &#x27;doing&#x27; }, headers: { &#x27;if-match&#x27;: &#x27;&quot;1&quot;&#x27; } })).status, 200);
+  }
+  await problem(await api(`/api/tasks/${ids[3]}`, { method: &#x27;PATCH&#x27;, body: { status: &#x27;doing&#x27; }, headers: { &#x27;if-match&#x27;: &#x27;&quot;1&quot;&#x27; } }), 409);
+  // 1つ終わらせれば、入れられる
+  await api(`/api/tasks/${ids[0]}`, { method: &#x27;PATCH&#x27;, body: { status: &#x27;done&#x27; }, headers: { &#x27;if-match&#x27;: &#x27;&quot;2&quot;&#x27; } });
+  assert.equal((await api(`/api/tasks/${ids[3]}`, { method: &#x27;PATCH&#x27;, body: { status: &#x27;doing&#x27; }, headers: { &#x27;if-match&#x27;: &#x27;&quot;1&quot;&#x27; } })).status, 200);
+});
+
+test(&#x27;12. DELETE も If-Match が要る。消すと 204、その後は 404&#x27;, async () =&gt; {
+  const { task } = await create(&#x27;消す&#x27;);
+  const url = `/api/tasks/${task.id}`;
+  await problem(await api(url, { method: &#x27;DELETE&#x27; }), 428);
+  await problem(await api(url, { method: &#x27;DELETE&#x27;, headers: { &#x27;if-match&#x27;: &#x27;&quot;5&quot;&#x27; } }), 412);
+  const r = await api(url, { method: &#x27;DELETE&#x27;, headers: { &#x27;if-match&#x27;: &#x27;&quot;1&quot;&#x27; } });
+  assert.equal(r.status, 204);
+  assert.equal(await r.text(), &#x27;&#x27;);
+  await problem(await api(url), 404);
+  await problem(await api(url, { method: &#x27;DELETE&#x27;, headers: { &#x27;if-match&#x27;: &#x27;&quot;1&quot;&#x27; } }), 404);
+});
+
+test(&#x27;13. パスはあるがメソッドが違えば 405 と Allow。パスも無ければ 404&#x27;, async () =&gt; {
+  const one = await problem(await api(&#x27;/api/tasks/1&#x27;, { method: &#x27;PUT&#x27;, body: {} }), 405);
+  assert.ok(one);
+  const r1 = await api(&#x27;/api/tasks/1&#x27;, { method: &#x27;PUT&#x27;, body: {} });
+  assert.deepEqual(r1.headers.get(&#x27;allow&#x27;).split(/,\s*/).sort(), [&#x27;DELETE&#x27;, &#x27;GET&#x27;, &#x27;HEAD&#x27;, &#x27;PATCH&#x27;]);
+  const r2 = await api(&#x27;/api/tasks&#x27;, { method: &#x27;DELETE&#x27; });
+  assert.equal(r2.status, 405);
+  assert.deepEqual(r2.headers.get(&#x27;allow&#x27;).split(/,\s*/).sort(), [&#x27;GET&#x27;, &#x27;HEAD&#x27;, &#x27;POST&#x27;]);
+  await problem(await api(&#x27;/api/nothing&#x27;), 404);
+  await problem(await api(&#x27;/&#x27;), 404);
+});
+
+test(&#x27;14. 一覧のクエリの間違いは 400 と errors（parameter）&#x27;, async () =&gt; {
+  for (const q of [&#x27;status=later&#x27;, &#x27;page=2&#x27;, &#x27;limit=%2020&#x27;, &#x27;limit=0&#x27;, &#x27;limit=101&#x27;, &#x27;limit=2e1&#x27;, &#x27;limit=1&amp;limit=2&#x27;, &#x27;sort=password&#x27;, &#x27;due_before=2026-13-01&#x27;, &#x27;cursor=abc&#x27;]) {
+    const b = await problem(await api(`/api/tasks?${q}`), 400);
+    assert.ok(Array.isArray(b.errors) &amp;&amp; b.errors.length &gt; 0 &amp;&amp; b.errors.every((e) =&gt; typeof e.parameter === &#x27;string&#x27;), `${q}: ${JSON.stringify(b)}`);
+  }
+});
+
+test(&#x27;15. カーソルで、重なりも抜けもなく、最後まで読める&#x27;, async () =&gt; {
+  for (let i = 0; i &lt; 5; i++) await create(`ページ ${i}`);
+  const all = (await (await api(&#x27;/api/tasks?limit=100&amp;sort=createdAt&#x27;)).json()).items;
+  assert.ok(all.length &gt;= 7);
+  const seen = [];
+  let cursor = null;
+  let pages = 0;
+  do {
+    const q = new URLSearchParams({ limit: &#x27;2&#x27;, sort: &#x27;createdAt&#x27;, ...(cursor ? { cursor } : {}) });
+    const page = await (await api(`/api/tasks?${q}`)).json();
+    assert.ok(page.items.length &gt; 0 &amp;&amp; page.items.length &lt;= 2);
+    seen.push(...page.items.map((t) =&gt; t.id));
+    cursor = page.nextCursor;
+    pages++;
+  } while (cursor &amp;&amp; pages &lt; 100);
+  assert.deepEqual(seen, all.map((t) =&gt; t.id));
+  // 作り変えたカーソル・別の並べ方のカーソルは 400
+  const first = await (await api(&#x27;/api/tasks?limit=2&amp;sort=createdAt&#x27;)).json();
+  const broken = `${first.nextCursor.slice(0, -2)}${first.nextCursor.endsWith(&#x27;AA&#x27;) ? &#x27;BB&#x27; : &#x27;AA&#x27;}`;
+  await problem(await api(`/api/tasks?limit=2&amp;sort=createdAt&amp;cursor=${encodeURIComponent(broken)}`), 400);
+  await problem(await api(`/api/tasks?limit=2&amp;sort=title&amp;cursor=${encodeURIComponent(first.nextCursor)}`), 400);
+});
+
+test(&#x27;16. 絞り込み（status・due_before）と並べ替え（締め切りの無いものは後ろ）&#x27;, async () =&gt; {
+  await create(&#x27;締め切り早い&#x27;, { dueDate: &#x27;2098-01-01&#x27; });
+  await create(&#x27;締め切り遅い&#x27;, { dueDate: &#x27;2098-06-01&#x27; });
+  const due = (await (await api(&#x27;/api/tasks?due_before=2098-03-01&amp;limit=100&#x27;)).json()).items;
+  assert.deepEqual(due.map((t) =&gt; t.title), [&#x27;締め切り早い&#x27;]);
+  const byDue = (await (await api(&#x27;/api/tasks?sort=dueDate&amp;limit=100&#x27;)).json()).items;
+  const firstNull = byDue.findIndex((t) =&gt; t.dueDate === null);
+  assert.ok(firstNull &gt; 0 &amp;&amp; byDue.slice(firstNull).every((t) =&gt; t.dueDate === null), &#x27;締め切りの無いものは、ある物の後ろ&#x27;);
+  assert.equal(byDue[0].title, &#x27;締め切り早い&#x27;);
+  // 締め切りで並べても、カーソルで最後まで読める（null を含む並べ方が1通りに決まっていないと、重なりや抜けが出る）
+  const walked = [];
+  let cursor = null;
+  do {
+    const page = await (await api(`/api/tasks?${new URLSearchParams({ sort: &#x27;-dueDate&#x27;, limit: &#x27;3&#x27;, ...(cursor ? { cursor } : {}) })}`)).json();
+    walked.push(...page.items.map((t) =&gt; t.id));
+    cursor = page.nextCursor;
+  } while (cursor &amp;&amp; walked.length &lt; 1000);
+  const allDesc = (await (await api(&#x27;/api/tasks?sort=-dueDate&amp;limit=100&#x27;)).json()).items.map((t) =&gt; t.id);
+  assert.deepEqual(walked, allDesc);
+  assert.deepEqual([...walked].sort((a, b) =&gt; a - b), byDue.map((t) =&gt; t.id).sort((a, b) =&gt; a - b));
+  const doing = (await (await api(&#x27;/api/tasks?status=doing&amp;limit=100&#x27;)).json()).items;
+  assert.ok(doing.length &gt; 0 &amp;&amp; doing.every((t) =&gt; t.status === &#x27;doing&#x27;));
+  const two = (await (await api(&#x27;/api/tasks?status=doing,done&amp;limit=100&#x27;)).json()).items;
+  assert.ok(two.some((t) =&gt; t.status === &#x27;done&#x27;) &amp;&amp; two.every((t) =&gt; t.status !== &#x27;todo&#x27;));
+  const byTitle = (await (await api(&#x27;/api/tasks?sort=-title&amp;limit=100&#x27;)).json()).items.map((t) =&gt; t.title);
+  assert.deepEqual(byTitle, [...byTitle].sort().reverse());
+});
+
+test(&#x27;17. Idempotency-Key: 同じキーで送り直しても、1つしかできない&#x27;, async () =&gt; {
+  const send = (body, key = KEY) =&gt; api(&#x27;/api/tasks&#x27;, { method: &#x27;POST&#x27;, body, headers: { &#x27;idempotency-key&#x27;: key } });
+  const r1 = await send({ title: &#x27;二重にしない&#x27; });
+  assert.equal(r1.status, 201);
+  const t1 = await r1.json();
+  const r2 = await send({ title: &#x27;二重にしない&#x27; });
+  assert.equal(r2.status, 201);
+  assert.equal(r2.headers.get(&#x27;idempotent-replayed&#x27;), &#x27;true&#x27;);
+  assert.equal(r2.headers.get(&#x27;location&#x27;), r1.headers.get(&#x27;location&#x27;));
+  assert.deepEqual(await r2.json(), t1);
+  const list = (await (await api(&#x27;/api/tasks?limit=100&#x27;)).json()).items;
+  assert.equal(list.filter((t) =&gt; t.title === &#x27;二重にしない&#x27;).length, 1);
+  // 同じキーで別の中身は 422。キーの形が違えば 400
+  await problem(await send({ title: &#x27;別の中身&#x27; }), 422);
+  await problem(await send({ title: &#x27;x&#x27; }, &#x27;short&#x27;), 400);
+  // 間違い（422）は覚えない。直して、同じキーで送り直せる
+  await problem(await send({ title: &#x27;&#x27; }, &#x27;test-key-0002&#x27;), 422);
+  assert.equal((await send({ title: &#x27;直して送り直す&#x27; }, &#x27;test-key-0002&#x27;)).status, 201);
+});
+
+test(&#x27;18. SSE: 作る・変える・消すと、タスクの JSON がイベントで届く&#x27;, async () =&gt; {
+  const es = await openEvents();
+  try {
+    assert.equal(es.res.status, 200);
+    assert.match(es.res.headers.get(&#x27;content-type&#x27;), /^text\/event-stream/);
+    await es.waitFor((e) =&gt; e.retry !== undefined);
+    const { task } = await create(&#x27;イベントで知らせる&#x27;);
+    const created = await es.waitFor((e) =&gt; e.event === &#x27;task.created&#x27;);
+    assert.deepEqual(JSON.parse(created.data), task);
+    assert.match(created.id, /^\d+$/);
+    await api(`/api/tasks/${task.id}`, { method: &#x27;PATCH&#x27;, body: { status: &#x27;done&#x27; }, headers: { &#x27;if-match&#x27;: &#x27;&quot;1&quot;&#x27; } });
+    const updated = await es.waitFor((e) =&gt; e.event === &#x27;task.updated&#x27;);
+    assert.equal(JSON.parse(updated.data).status, &#x27;done&#x27;);
+    assert.ok(Number(updated.id) &gt; Number(created.id));
+    await api(`/api/tasks/${task.id}`, { method: &#x27;DELETE&#x27;, headers: { &#x27;if-match&#x27;: &#x27;&quot;2&quot;&#x27; } });
+    const deleted = await es.waitFor((e) =&gt; e.event === &#x27;task.deleted&#x27;);
+    assert.equal(JSON.parse(deleted.data).id, task.id);
+  } finally {
+    es.close();
+  }
+});
+
+test(&#x27;19. SSE: Last-Event-ID で、切れていた間のものが届く。送り直せなければ reset&#x27;, async () =&gt; {
+  const first = await openEvents();
+  await create(&#x27;切れる前&#x27;);
+  const before = await first.waitFor((e) =&gt; e.event === &#x27;task.created&#x27;);
+  first.close();
+  const { task } = await create(&#x27;切れている間&#x27;);
+  const again = await openEvents({ headers: { &#x27;last-event-id&#x27;: before.id } });
+  try {
+    const missed = await again.waitFor((e) =&gt; e.event === &#x27;task.created&#x27;);
+    assert.equal(JSON.parse(missed.data).id, task.id);
+  } finally {
+    again.close();
+  }
+  for (const id of [&#x27;999999&#x27;, &#x27;abc&#x27;]) {
+    const es = await openEvents({ headers: { &#x27;last-event-id&#x27;: id } });
+    try {
+      await es.waitFor((e) =&gt; e.event === &#x27;reset&#x27;);
+    } finally {
+      es.close();
+    }
+  }
+  // EventSource は最初の接続でヘッダを付けられないので、?lastEventId= でも受け付ける
+  const viaQuery = await fetch(`${BASE}/api/events?lastEventId=abc`, { signal: AbortSignal.timeout(1000) }).then(async (r) =&gt; {
+    const reader = r.body.pipeThrough(new TextDecoderStream()).getReader();
+    let s = &#x27;&#x27;;
+    while (!s.includes(&#x27;event: reset&#x27;)) s += (await reader.read()).value ?? &#x27;&#x27;;
+    await reader.cancel();
+    return s;
+  });
+  assert.match(viaQuery, /event: reset/);
+});
+
+test(&#x27;20. SSE: 心拍（コメント）が届く&#x27;, async () =&gt; {
+  const es = await openEvents();
+  try {
+    await es.waitFor((e) =&gt; e.comment !== undefined, 1500); // テストでは SSE_HEARTBEAT_MS=200
+  } finally {
+    es.close();
+  }
+});
+
+test(&#x27;21. CORS: 決めたオリジンだけに許し、ETag などを読めるようにする&#x27;, async () =&gt; {
+  const r = await api(&#x27;/api/tasks&#x27;, { headers: { origin: ORIGIN } });
+  assert.equal(r.headers.get(&#x27;access-control-allow-origin&#x27;), ORIGIN);
+  const exposed = (r.headers.get(&#x27;access-control-expose-headers&#x27;) ?? &#x27;&#x27;).toLowerCase();
+  for (const h of [&#x27;etag&#x27;, &#x27;location&#x27;]) assert.ok(exposed.includes(h), exposed);
+  const pre = await api(&#x27;/api/tasks/1&#x27;, {
+    method: &#x27;OPTIONS&#x27;,
+    headers: { origin: ORIGIN, &#x27;access-control-request-method&#x27;: &#x27;PATCH&#x27;, &#x27;access-control-request-headers&#x27;: &#x27;content-type, if-match&#x27; },
+  });
+  assert.ok(pre.status === 204 || pre.status === 200);
+  assert.match(pre.headers.get(&#x27;access-control-allow-methods&#x27;) ?? &#x27;&#x27;, /PATCH/);
+  assert.match((pre.headers.get(&#x27;access-control-allow-headers&#x27;) ?? &#x27;&#x27;).toLowerCase(), /if-match/);
+  const evil = await api(&#x27;/api/tasks&#x27;, { headers: { origin: &#x27;http://localhost:5173.evil.example&#x27; } });
+  assert.equal(evil.headers.get(&#x27;access-control-allow-origin&#x27;), null);
+});
+
+test(&#x27;22. X-Request-Id と X-Content-Type-Options&#x27;, async () =&gt; {
+  const r = await api(&#x27;/api/tasks&#x27;, { headers: { &#x27;x-request-id&#x27;: &#x27;req-abc.123&#x27; } });
+  assert.equal(r.headers.get(&#x27;x-request-id&#x27;), &#x27;req-abc.123&#x27;);
+  assert.equal(r.headers.get(&#x27;x-content-type-options&#x27;), &#x27;nosniff&#x27;);
+  const bad = await api(&#x27;/api/tasks&#x27;, { headers: { &#x27;x-request-id&#x27;: &#x27;a b&lt;script&gt;&#x27; } });
+  assert.notEqual(bad.headers.get(&#x27;x-request-id&#x27;), &#x27;a b&lt;script&gt;&#x27;);
+  assert.match(bad.headers.get(&#x27;x-request-id&#x27;) ?? &#x27;&#x27;, /^[A-Za-z0-9._-]{1,64}$/);
+});
+
+test(&#x27;23. 書き換えの回数の上限（429 と Retry-After）。読むだけのものは数えない&#x27;, async () =&gt; {
+  const base = &#x27;http://127.0.0.1:9462&#x27;;
+  const s = await startServer(9462, { RATE_LIMIT_PER_MINUTE: &#x27;2&#x27; });
+  try {
+    for (let i = 0; i &lt; 5; i++) assert.equal((await api(&#x27;/api/tasks&#x27;, { base })).status, 200);
+    assert.equal((await api(&#x27;/api/tasks&#x27;, { base, method: &#x27;POST&#x27;, body: { title: &#x27;1&#x27; } })).status, 201);
+    assert.equal((await api(&#x27;/api/tasks&#x27;, { base, method: &#x27;POST&#x27;, body: { title: &#x27;2&#x27; } })).status, 201);
+    const r = await api(&#x27;/api/tasks&#x27;, { base, method: &#x27;POST&#x27;, body: { title: &#x27;3&#x27; } });
+    await problem(r, 429);
+    assert.match(r.headers.get(&#x27;retry-after&#x27;) ?? &#x27;&#x27;, /^\d+$/);
+  } finally {
+    await stopServer(s);
+  }
+});
+
+test(&#x27;24. SIGTERM: SSE に shutdown を送って閉じ、すぐに終了コード 0 で止まる&#x27;, async () =&gt; {
+  const base = &#x27;http://127.0.0.1:9462&#x27;;
+  const s = await startServer(9462);
+  const es = await openEvents({ base });
+  await es.waitFor((e) =&gt; e.retry !== undefined);
+  const t0 = Date.now();
+  s.kill(&#x27;SIGTERM&#x27;);
+  await es.waitFor((e) =&gt; e.event === &#x27;shutdown&#x27;, 3000);
+  await es.done; // 応答が終わる
+  const code = await s.exited;
+  assert.equal(code, 0, s.log);
+  assert.ok(Date.now() - t0 &lt; 3000, `止まるまで ${Date.now() - t0}ms かかった（SSE を閉じずに、時間切れを待っていないか）`);
+});
+
+test(&#x27;25. 設定が正しくなければ、終了コード 1。値はログに書かない&#x27;, async () =&gt; {
+  const secret = &#x27;dev-only-too-short&#x27;;
+  const child = spawn(process.execPath, [SERVER], { env: { ...process.env, NODE_ENV: &#x27;test&#x27;, PORT: &#x27;70000&#x27;, CURSOR_SECRET: secret }, stdio: [&#x27;ignore&#x27;, &#x27;pipe&#x27;, &#x27;pipe&#x27;] });
+  let out = &#x27;&#x27;;
+  child.stdout.on(&#x27;data&#x27;, (d) =&gt; (out += d));
+  child.stderr.on(&#x27;data&#x27;, (d) =&gt; (out += d));
+  const code = await new Promise((r) =&gt; child.once(&#x27;exit&#x27;, r));
+  assert.equal(code, 1);
+  assert.match(out, /PORT/);
+  assert.match(out, /CURSOR_SECRET/);
+  assert.ok(!out.includes(secret), out);
+});
+
+// ここから下は、第6部で足したテスト（データベースに置いたから、できるようになったこと）
+
+test(&#x27;26. 同じ版を見て、3つの PATCH が同時に来たら、1つだけが通り、ほかは 412&#x27;, async () =&gt; {
+  const { task, etag } = await create(&#x27;同時に変える&#x27;);
+  const patch = (title) =&gt; api(`/api/tasks/${task.id}`, { method: &#x27;PATCH&#x27;, body: { title }, headers: { &#x27;if-match&#x27;: etag } });
+  const results = await Promise.all([patch(&#x27;同時に変える A&#x27;), patch(&#x27;同時に変える B&#x27;), patch(&#x27;同時に変える C&#x27;)]);
+  const statuses = results.map((r) =&gt; r.status).sort();
+  assert.deepEqual(statuses, [200, 412, 412]);
+  const now = await (await api(`/api/tasks/${task.id}`)).json();
+  assert.equal(now.version, 2, &#x27;版は1つだけ上がる&#x27;);
+});
+
+test(&#x27;27. 同じ題名の POST が同時に来ても、できるのは1つ（ほかは 409）&#x27;, async () =&gt; {
+  const post = () =&gt; api(&#x27;/api/tasks&#x27;, { method: &#x27;POST&#x27;, body: { title: &#x27;同時に作る&#x27; } });
+  const results = await Promise.all(Array.from({ length: 5 }, post));
+  const statuses = results.map((r) =&gt; r.status).sort();
+  assert.deepEqual(statuses, [201, 409, 409, 409, 409]);
+  for (const r of results) if (r.status === 409) await problem(r, 409);
+});
+
+test(&#x27;28. サーバを止めて起動し直しても、タスクも冪等キーも残っている&#x27;, async () =&gt; {
+  const base = &#x27;http://127.0.0.1:9462&#x27;;
+  const s1 = await startServer(9462);
+  let s2;
+  try {
+    const send = () =&gt; api(&#x27;/api/tasks&#x27;, { base, method: &#x27;POST&#x27;, body: { title: &#x27;止めても残る&#x27; }, headers: { &#x27;idempotency-key&#x27;: &#x27;restart-key-0001&#x27; } });
+    const r1 = await send();
+    assert.equal(r1.status, 201);
+    const t1 = await r1.json();
+    await stopServer(s1);
+    s2 = await startServer(9462, {}, { schema: s1.schema }); // 同じスキーマで起動し直す
+    assert.deepEqual(await (await api(`/api/tasks/${t1.id}`, { base })).json(), t1);
+    const r2 = await send();
+    assert.equal(r2.status, 201);
+    assert.equal(r2.headers.get(&#x27;idempotent-replayed&#x27;), &#x27;true&#x27;, &#x27;冪等キーも、データベースに残っている&#x27;);
+    assert.equal((await (await api(&#x27;/api/tasks?limit=100&#x27;, { base })).json()).items.length, 1);
+  } finally {
+    await stopServer(s1);
+    await stopServer(s2);
+  }
+});
+
+test(&#x27;29. 2台のサーバに、同じ Idempotency-Key の POST が同時に来ても、できるのは1つ&#x27;, async () =&gt; {
+  const base2 = &#x27;http://127.0.0.1:9462&#x27;;
+  const s2 = await startServer(9462, {}, { schema: server.schema }); // 1台目と同じデータベース（スキーマ）を使う2台目
+  try {
+    const send = (base) =&gt; api(&#x27;/api/tasks&#x27;, { base, method: &#x27;POST&#x27;, body: { title: &#x27;2台で1つ&#x27; }, headers: { &#x27;idempotency-key&#x27;: &#x27;two-servers-0001&#x27; } });
+    const results = await Promise.all([send(BASE), send(base2), send(BASE), send(base2)]);
+    for (const r of results) assert.ok([201, 409].includes(r.status), `${r.status}`); // 409 は「同じリクエストを処理中」
+    assert.ok(results.some((r) =&gt; r.status === 201));
+    const list = (await (await api(&#x27;/api/tasks?limit=100&#x27;)).json()).items;
+    assert.equal(list.filter((t) =&gt; t.title === &#x27;2台で1つ&#x27;).length, 1);
+    // 2台目で作ったものも、1台目から見える
+    const created = await (await api(&#x27;/api/tasks&#x27;, { base: base2, method: &#x27;POST&#x27;, body: { title: &#x27;2台目で作った&#x27; } })).json();
+    assert.equal((await api(`/api/tasks/${created.id}`)).status, 200);
+  } finally {
+    await stopServer(s2);
+  }
+});
+
+test(&#x27;30. データベースにつなげなければ、終了コード 1。パスワードはログに書かない&#x27;, async () =&gt; {
+  const secret = &#x27;dev-only-not-a-real-password&#x27;;
+  const child = spawn(process.execPath, [SERVER], {
+    env: { ...process.env, NODE_ENV: &#x27;test&#x27;, LOG_LEVEL: &#x27;info&#x27;, PORT: &#x27;9462&#x27;, DATABASE_URL: `postgres://app:${secret}@127.0.0.1:1/taskapi` },
+    stdio: [&#x27;ignore&#x27;, &#x27;pipe&#x27;, &#x27;pipe&#x27;],
+  });
+  let out = &#x27;&#x27;;
+  child.stdout.on(&#x27;data&#x27;, (d) =&gt; (out += d));
+  child.stderr.on(&#x27;data&#x27;, (d) =&gt; (out += d));
+  const code = await new Promise((r) =&gt; child.once(&#x27;exit&#x27;, r));
+  assert.equal(code, 1, out);
+  assert.match(out, /app:\*\*\*@127\.0\.0\.1:1/, &#x27;どこにつなごうとしたかは、パスワードを隠して書く&#x27;);
+  assert.ok(!out.includes(secret), out);
+});</pre></div></details></div>
+</article>
+</section>
+  </main>
+</div>
+
+<script src="../../../html-assets/course.js"></script>
+<script src="taskapi6.js"></script>
+</body>
+</html>

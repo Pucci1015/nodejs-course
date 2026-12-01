@@ -7,9 +7,10 @@
 hand/<key>/conf.json の "src" が章のフォルダ（教材のルートからの場所）。
 "embed" があれば、hand/<key>/*.tpl.js・figs.tpl.html の /*@名前@*/ に、そのファイルの中身を入れてから作る
 （"file" は1つか配列。"@/..." は章のフォルダから、それ以外は hand/<key>/ から数える。
-"strip_export": true なら行頭の export を、"strip_import": true なら import の行を取る）。
+"strip_export": true なら行頭の export を、"strip_import": true なら import の行を取る。
+"escape_html": true なら < と & を文字参照にする。▶ 動かす の <textarea> に入れるときに使う）。
 """
-import json, os, re, subprocess, sys
+import html, json, os, re, subprocess, sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
@@ -42,6 +43,8 @@ def build(key):
                 src = re.sub(r'^export (default )?', '', src, flags=re.M)
             if spec.get('strip_import'):
                 src = re.sub(r'^import [^\n]*\n', '', src, flags=re.M)
+            if spec.get('escape_html'):
+                src = html.escape(src, quote=False)  # <textarea> の中に入れるとき
             s = s.replace(f'/*@{ph}@*/', src.rstrip())
         wr(os.path.join(hand, name.replace('.tpl.', '.')), s)
     subprocess.run([sys.executable, os.path.join(HERE, 'gen.py'), chdir, hand], check=True)

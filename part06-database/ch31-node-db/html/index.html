@@ -1,0 +1,3135 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<!-- この HTML は ch31-node-db の README.md・exercises・solutions・samples から作ったものです。
+     中身を直すときは、まず Markdown とコードを直し、HTML にも同じ変更を入れてください（html/README.md）。
+     共通の見た目と動きは ../../../html-assets/、この章だけのものは ch31.css・ch31.js にあります。 -->
+<title>第31章 Node.js からデータベースを使う</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+JP:wght@400;500;700&family=JetBrains+Mono:wght@400;600&display=swap">
+
+<link rel="stylesheet" href="../../../html-assets/course.css">
+<link rel="stylesheet" href="ch31.css">
+</head>
+<body>
+<header class="top">
+  <div class="top-inner">
+    <div class="crumb">第6部 データベース ／ ch31-node-db</div>
+    <div class="title-row">
+      <h1>第31章 Node.js からデータベースを使う</h1>
+      <div class="progress" title="「やった」「できた」に付けた印の数（このブラウザにだけ保存されます）">
+        <span class="bar"><i id="prog-bar"></i></span><span id="prog-text">0 / 0</span>
+      </div>
+    </div>
+    <nav class="tabs" aria-label="ページの切り替え">
+      <a href="#text" data-tab="text">本文</a>
+      <a href="#exercises" data-tab="exercises">練習問題と解答</a>
+      <a href="#samples" data-tab="samples">サンプルのコード</a>
+    </nav>
+  </div>
+</header>
+
+<div class="wrap">
+  <div class="toc-col">
+    <button class="btn toc-toggle" id="toc-toggle" aria-expanded="false" aria-controls="toc">目次を開く</button>
+    <nav class="toc" id="toc" aria-label="目次"><ol id="toc-list"></ol></nav>
+  </div>
+  <main>
+<section class="view" id="view-text" data-view="text">
+<article>
+<h2 id="intro" data-toc="はじめに">はじめに</h2>
+<p class="lead">第29・30章では、SQL そのものを学びました。この章では、それを Web アプリの中で使う形にします。第5部 第26章では、アプリを「ルート → サービス → データの層（リポジトリ）」の3つの層に分け、データの層はメモリの <code>Map</code> で書きました。この章では、同じ形のデータの層を SQLite で書き、Express の API につなぎます。
+その途中で、Web アプリでデータベースを使うときに必ず守ること（値は <code>?</code> で渡す、列の名前は決めた中から選ぶ、テーブルの形をマイグレーションで変える、制約のエラーを 409・422 にする）を、1つずつ手を動かして確かめます。</p>
+<div class="tbl"><table><tr><th>項目</th><th>内容</th></tr><tr><td>所要時間の目安</td><td>5〜6時間</td></tr><tr><td>前提</td><td>第29・30章、第5部 第25章（Problem Details、ETag と <code>If-Match</code>）、第26章（3つの層、リポジトリ）</td></tr><tr><td>この章のゴール</td><td>値を <code>?</code> で渡す理由を説明でき、列の名前は決めた表から選べる / 行（<code>due_date</code>）とタスク（<code>dueDate</code>）を変換できる / 第5部と同じ形のリポジトリを SQLite で書ける / トランザクションの関数を作って使える / マイグレーションでテーブルの形を順に変えられる / 制約のエラーを見分けて 409・422 で返せる</td></tr></table></div>
+<div class="tbl"><table><tr><th>フォルダ</th><th>中身</th></tr><tr><td><a href="#samples">samples/</a></td><td>本文で書くプログラムの完成形と部品（<code>quote.mjs</code>・<code>row-map.mjs</code>・<code>task-repo.mjs</code>・<code>repo-try.mjs</code>・<code>with-transaction.mjs</code>・<code>tx.mjs</code>・<code>migrations.mjs</code>・<code>migrate-try.mjs</code>・<code>sqlite-errors.mjs</code>・<code>db-errors.mjs</code>・<code>server.mjs</code>）と、タスクのテーブルを作る部品 <code>task-db.mjs</code></td></tr><tr><td><a href="#exercises">exercises/</a></td><td>練習問題</td></tr><tr><td><a href="#exercises">solutions/</a></td><td>模範解答</td></tr></table></div>
+<div class="note">
+<span class="note-title">このページの使い方</span>
+<ul>
+<li>このページは、章の <code>README.md</code>・練習問題・模範解答・サンプルを1つにまとめ、<strong>動く図</strong>、<strong>試せる部品</strong>、<strong>実行結果の再生</strong>を足したものです。黒い枠の「ターミナル」は、<b>▶ 動かす</b>を押すと、コマンドを打って結果が出る様子を再生します。本物ではないので、<strong>実際の Mac のターミナルでも必ず打ってください</strong>。</li>
+<li>「手を動かす」と練習問題には印（<b>やった</b> / <b>できた</b>）を付けられます。印はこのブラウザにだけ保存されます。</li>
+<li>「式と結果」の表は、<b>予想してから押す</b>で結果が出ます。先に自分で予想するか、REPL に打ってから押してください。</li>
+<li>点線が付いた語に触れると、短い説明が出ます。上のタブの「用語集」で一覧を見られます。</li>
+<li>広い画面では、タブの右の<b>本文と並べて見る</b>で、左に本文、右に練習問題を並べられます。</li>
+</ul>
+</div>
+<div class="note tip"><span class="note-title">読み方</span><ul><li>この章のコマンドは、すべて <code>~/dev/part06/ch31-node-db/</code> で実行します。
+<pre class="code sh">$ cd ~/dev/part06/ch31-node-db</pre></li><li>「<strong>手を動かす</strong>」の所は、新しいファイルに書いて動かしてください。ファイルの完成形は <code>samples/</code> にあります。</li><li>7節で、ポート <strong>9427</strong> でサーバを動かします。止めるときは、そのターミナルで Ctrl+C を押します。</li><li>7節のサーバは Express を使います。Express は、第29章の最初に <code>setup-part06.sh</code> で <code>~/dev/part06/node_modules</code> に入っています。</li></ul></div>
+<h3 id="later">この章で学ぶことを、後でどこで使うか</h3>
+<div class="tbl"><table><tr><th>この章で学ぶこと</th><th>後で使う場面</th></tr><tr><td>値は <code>?</code>、列の名前は決めた表から（1節）</td><td>第32章（PostgreSQL の <code>$1</code>）、第10部 第55章（インジェクションをまとめて扱う）</td></tr><tr><td>行とタスクの変換、リポジトリ（2・3節）</td><td>第32章（同じ形の PostgreSQL 版）、第33章（Drizzle 版）、成果物</td></tr><tr><td>トランザクションの関数（4節）</td><td>第32章（PostgreSQL では接続を1つ借りて行う）、成果物</td></tr><tr><td>マイグレーション（5節）</td><td>第32章（SQL のファイルで）、第33章（drizzle-kit で作る）、成果物</td></tr><tr><td>制約のエラーを 409・422 に（6節）</td><td>第32章（PostgreSQL のエラーコード 23505 など）、成果物</td></tr></table></div>
+<h2 id="s0" data-toc="0. この章で使うテーブル">0. この章で使うテーブル</h2>
+<p><a href="#f-samples-task-db-mjs">samples/task-db.mjs</a> の <code>createTaskDb()</code> が、メモリの中に <code>tasks</code> を作ります。列は、第5部の成果物のタスク（<code>id</code>・<code>title</code>・<code>status</code>・<code>dueDate</code>・<code>createdAt</code>・<code>updatedAt</code>・<code>completedAt</code>・<code>version</code>）に合わせてあります。</p>
+<div class="tbl"><table><tr><th>id</th><th>title</th><th>status</th><th>due_date</th><th>version</th></tr><tr><td>1</td><td>牛乳を買う</td><td>done</td><td>2026-11-01</td><td>2</td></tr><tr><td>2</td><td>本を返す</td><td>todo</td><td>2026-11-12</td><td>1</td></tr><tr><td>3</td><td>部屋の掃除</td><td>doing</td><td>2026-11-15</td><td>2</td></tr><tr><td>4</td><td>Let&#x27;s ストレッチ</td><td>todo</td><td>NULL</td><td>1</td></tr><tr><td>5</td><td>報告書を書く</td><td>todo</td><td>2026-11-10</td><td>1</td></tr></table></div>
+<p>（<code>created_at</code>・<code>updated_at</code>・<code>completed_at</code> もあります。<code>created_at</code> は id の順に新しくなります。）</p>
+<p>決まり（制約）は次のとおりです。最後の <code>tasks_open_title</code> は6節で説明します。</p>
+<pre class="code sql" data-cap="SQL">title   TEXT NOT NULL CHECK (length(title) BETWEEN 1 AND 100)
+status  TEXT NOT NULL DEFAULT &#x27;todo&#x27; CHECK (status IN (&#x27;todo&#x27;, &#x27;doing&#x27;, &#x27;done&#x27;))
+CREATE UNIQUE INDEX tasks_open_title ON tasks (title) WHERE status &lt;&gt; &#x27;done&#x27;;</pre>
+<p>手を動かす前に、部品を今のフォルダにコピーしておきます。</p>
+<pre class="code sh">$ cp samples/task-db.mjs .</pre>
+<h2 id="s1" data-toc="1. 値は ? で渡す">1. 値は <code>?</code> で渡す</h2>
+<p>第29章から、値は <code>?</code> で渡してきました。この節では、その理由を確かめます。</p>
+<h3 id="s1-1">1.1 手を動かす: 値を SQL に書き込むと壊れる</h3>
+<p>検索の欄に <code>Let&#x27;s</code> と打たれたとします。<code>quote.mjs</code> を作ります（完成形は <a href="#f-samples-quote-mjs">samples/quote.mjs</a>）。</p>
+<pre class="code js">import { createTaskDb } from &#x27;./task-db.mjs&#x27;;
+
+const db = createTaskDb();
+const word = &quot;Let&#x27;s&quot;; // 利用者が検索の欄に打った文字だとする
+
+// よくない書き方: 値を SQL の文字列に、そのまま書き込む
+try {
+  const sql = `SELECT id, title FROM tasks WHERE title LIKE &#x27;%${word}%&#x27;`;
+  console.log(&#x27;作った SQL:&#x27;, sql);
+  console.log(db.prepare(sql).all());
+} catch (err) {
+  console.log(&#x27;エラー:&#x27;, err.message);
+}
+
+// よい書き方: SQL には ? だけを書き、値は別に渡す
+const rows = db.prepare(&#x27;SELECT id, title FROM tasks WHERE title LIKE ?&#x27;).all(`%${word}%`);
+console.log(&#x27;? で渡した結果:&#x27;, rows);
+
+// 名前で渡す: SQL に $名前 と書き、オブジェクトで渡す
+const task = db.prepare(&#x27;SELECT id, title FROM tasks WHERE status = $status AND id &gt; $minId&#x27;).all({ status: &#x27;todo&#x27;, minId: 2 });
+console.log(&#x27;名前で渡した結果:&#x27;, task);
+
+db.close();</pre>
+<div class="sim" data-sim="te-s1-1-1"></div>
+<p>値を <code>${word}</code> で SQL に書き込むと、<code>Let&#x27;s</code> の <code>&#x27;</code> が「文字列の終わり」と読まれ、その後ろの <code>s%&#x27;</code> が SQL の続きとして読まれました。ここでは文法の間違いで済みましたが、これは「<strong>利用者が打った文字が、SQL の一部として読まれる</strong>」ということです。悪意のある人は、<code>&#x27;</code> の後ろに SQL として意味のある文字を続けて、条件を変えたり、ほかのデータを読んだりできます。これを <strong>SQL インジェクション</strong>と呼び、Web アプリの代表的な弱点の1つです。</p>
+<p><code>?</code> で渡すと、データベースは SQL の文の形を先に決め（<code>prepare</code>）、値は後から「ただの値」として入れます。値の中にどんな文字があっても、SQL の文の形は変わりません。</p>
+<div class="tbl"><table><tr><th>書き方</th><th>意味</th></tr><tr><td><code>prepare(&#x27;… LIKE ?&#x27;).all(値)</code></td><td><code>?</code> に、前から順に値が入る</td></tr><tr><td><code>`%${word}%`</code> を値にする</td><td><code>LIKE</code> の <code>%</code> は、SQL ではなく、渡す値の側に付ける</td></tr><tr><td><code>prepare(&#x27;… status = $status&#x27;).all({ status: &#x27;todo&#x27; })</code></td><td><code>$名前</code> と書き、オブジェクトで渡す。値が多いときに、順番の間違いが起きない（<code>:名前</code>・<code>@名前</code> とも書ける）</td></tr></table></div>
+<p><strong>値を SQL の文字列に書き込まない</strong>。これだけ守れば、SQL インジェクションは起きません。<code>&#x27;</code> を <code>&#x27;&#x27;</code> に置き換える、のような自分で考えた手当ては、抜けが出やすいので使いません。</p>
+<div class="fig" id="quote-run">
+  <div class="fig-title">動かす: 値を SQL に書き込むと壊れる</div>
+  <p class="fig-note">第29章と同じく、ページの中の SQLite（Node.js と同じ 3.54.1）で動かします。出力は Node.js と同じです。<code>samples/task-db.mjs</code> の <code>createTaskDb()</code> を前に入れて、<code>samples/quote.mjs</code> をそのまま動かします。<code>Let's ストレッチ</code> の <code>'</code> 1つで、文字をつなげて作った SQL が壊れ、<code>?</code> で渡すと壊れないことを確かめてください。</p>
+  <div class="runner" data-name="quote.mjs"><textarea aria-label="値を SQL に書き込むと壊れるを試すコード">// 第31章 1節で書く、SQL に値を書き込むと壊れることと、? で渡すと壊れないことを確かめるプログラムの完成形
+// 使い方（~/dev/part06/ch31-node-db で）: node samples/quote.mjs
+
+const db = createTaskDb();
+const word = "Let's"; // 利用者が検索の欄に打った文字だとする
+
+// よくない書き方: 値を SQL の文字列に、そのまま書き込む
+try {
+  const sql = `SELECT id, title FROM tasks WHERE title LIKE '%${word}%'`;
+  console.log('作った SQL:', sql);
+  console.log(db.prepare(sql).all());
+} catch (err) {
+  console.log('エラー:', err.message);
+}
+
+// よい書き方: SQL には ? だけを書き、値は別に渡す
+const rows = db.prepare('SELECT id, title FROM tasks WHERE title LIKE ?').all(`%${word}%`);
+console.log('? で渡した結果:', rows);
+
+// 名前で渡す: SQL に $名前 と書き、オブジェクトで渡す
+const task = db.prepare('SELECT id, title FROM tasks WHERE status = $status AND id &gt; $minId').all({ status: 'todo', minId: 2 });
+console.log('名前で渡した結果:', task);
+
+db.close();</textarea><script type="text/plain" class="prelude">const { DatabaseSync } = await NodeSqlite.load();
+// 第31章のサンプルと練習問題で使う、タスクのテーブルを作る部品
+// createTaskDb() で、メモリの中に tasks のテーブルと、5 つのタスクを作って返す
+// 列は第5部の成果物のタスク（id・title・status・dueDate・createdAt・updatedAt・completedAt・version）に合わせてある
+
+const TASKS_SQL = `
+  CREATE TABLE tasks (
+    id           INTEGER PRIMARY KEY,
+    title        TEXT    NOT NULL CHECK (length(title) BETWEEN 1 AND 100),
+    status       TEXT    NOT NULL DEFAULT 'todo' CHECK (status IN ('todo', 'doing', 'done')),
+    due_date     TEXT,
+    created_at   TEXT    NOT NULL,
+    updated_at   TEXT    NOT NULL,
+    completed_at TEXT,
+    version      INTEGER NOT NULL DEFAULT 1
+  );
+  -- 終わっていないタスクの中では、題名が重ならない（6節）
+  CREATE UNIQUE INDEX tasks_open_title ON tasks (title) WHERE status <> 'done';
+`;
+
+const SEED_SQL = `
+  INSERT INTO tasks (id, title, status, due_date, created_at, updated_at, completed_at, version) VALUES
+    (1, '牛乳を買う',     'done',  '2026-11-01', '2026-11-01T00:00:00.000Z', '2026-11-01T03:00:00.000Z', '2026-11-01T03:00:00.000Z', 2),
+    (2, '本を返す',       'todo',  '2026-11-12', '2026-11-02T00:00:00.000Z', '2026-11-02T00:00:00.000Z', NULL, 1),
+    (3, '部屋の掃除',     'doing', '2026-11-15', '2026-11-03T00:00:00.000Z', '2026-11-04T00:00:00.000Z', NULL, 2),
+    (4, 'Let''s ストレッチ', 'todo', NULL,       '2026-11-05T00:00:00.000Z', '2026-11-05T00:00:00.000Z', NULL, 1),
+    (5, '報告書を書く',   'todo',  '2026-11-10', '2026-11-06T00:00:00.000Z', '2026-11-06T00:00:00.000Z', NULL, 1);
+`;
+
+function createTaskDb({ seed = true } = {}) {
+  const db = new DatabaseSync(':memory:');
+  db.exec(TASKS_SQL);
+  if (seed) db.exec(SEED_SQL);
+  return db;
+}
+</script></div>
+</div>
+<h3 id="s1-2">1.2 <code>?</code> で渡せないもの: 列の名前</h3>
+<p><code>?</code> で渡せるのは「値」だけです。テーブルや列の名前、<code>ASC</code>・<code>DESC</code>、<code>PRAGMA</code> の数は、<code>?</code> にできません。</p>
+<pre class="code sh">$ node -e &quot;import(&#x27;./task-db.mjs&#x27;).then(({ createTaskDb }) =&gt; console.log(createTaskDb().prepare(&#x27;SELECT id FROM tasks ORDER BY ?&#x27;).all(&#x27;title&#x27;)))&quot;</pre>
+<p>これはエラーにはなりませんが、<code>&#x27;title&#x27;</code> という<strong>文字列の値</strong>で並べることになり、どの行も同じ値なので、並び替わりません。</p>
+<p>一覧の API で <code>?sort=dueDate</code> のように並べ方を選ばせたいときは、<strong>決めた表から選ぶ</strong>（許可リスト）ようにします。</p>
+<pre class="code js">const SORTABLE = { id: &#x27;id&#x27;, title: &#x27;title&#x27;, dueDate: &#x27;due_date&#x27; };
+if (!Object.hasOwn(SORTABLE, key)) throw new RangeError(`並べ替えに使えない項目です: ${key}`);
+const sql = `SELECT * FROM tasks ORDER BY ${SORTABLE[key]}`; // 書き込むのは、自分で書いた列の名前だけ</pre>
+<ul><li>外から来た <code>key</code> は、SQL に入れません。入れるのは、表の中の、自分で書いた文字列（<code>&#x27;due_date&#x27;</code>）だけです。</li><li><code>Object.hasOwn(obj, key)</code> は、<code>obj</code> が <code>key</code> という名前を<strong>自分で</strong>持っているか、です。<code>SORTABLE[key]</code> だけで調べると、<code>toString</code> のように、どのオブジェクトも持っている名前が通ってしまいます。</li></ul>
+<h2 id="s2" data-toc="2. 行とタスクの形を変換する">2. 行とタスクの形を変換する</h2>
+<p>データベースの列は <code>due_date</code> のように <code>_</code> でつなぎ（スネークケース）、JavaScript と JSON では <code>dueDate</code> のように大文字でつなぎます（キャメルケース）。第5部の API は <code>dueDate</code> で返していたので、データの層で変換します。</p>
+<h3 id="s2-1">2.1 手を動かす: 行をタスクにする</h3>
+<p><code>row-map.mjs</code> を作ります（完成形は <a href="#f-samples-row-map-mjs">samples/row-map.mjs</a>）。</p>
+<pre class="code js">import { createTaskDb } from &#x27;./task-db.mjs&#x27;;
+
+// データベースの列の名前（スネークケース）→ JavaScript の名前（キャメルケース）
+function toTask(row) {
+  if (!row) return null;
+  return {
+    id: row.id,
+    title: row.title,
+    status: row.status,
+    dueDate: row.due_date,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+    completedAt: row.completed_at,
+    version: row.version,
+  };
+}
+
+const db = createTaskDb();
+const row = db.prepare(&#x27;SELECT * FROM tasks WHERE id = ?&#x27;).get(2);
+console.log(&#x27;データベースの行:&#x27;, row);
+console.log(&#x27;タスク:&#x27;, toTask(row));
+console.log(&#x27;無い id:&#x27;, toTask(db.prepare(&#x27;SELECT * FROM tasks WHERE id = ?&#x27;).get(99)));
+console.log(&#x27;JSON にすると:&#x27;, JSON.stringify(toTask(row)));
+db.close();</pre>
+<div class="sim" data-sim="te-s2-1-1"></div>
+<ul><li>変換を1か所（<code>toTask</code>）にまとめておくと、列を足したときに直す所が1つで済みます。</li><li><code>get()</code> は、行が無いと <code>undefined</code> を返します。<code>toTask</code> は、それを <code>null</code> にします（第5部のメモリのリポジトリも、無いときは <code>null</code> でした）。</li><li><code>toTask</code> が作るのは、ふつうのオブジェクトです。<code>[Object: null prototype]</code> ではないので、テストの <code>deepEqual</code> でも、そのまま比べられます。</li></ul>
+<p>値の型も、JavaScript とデータベースで少し違います。</p>
+<div class="tbl"><table><tr><th>JavaScript</th><th>SQLite に <code>?</code> で渡すと</th><th>読み出すと</th></tr><tr><td>文字列</td><td><code>TEXT</code></td><td>文字列</td></tr><tr><td>数（整数）</td><td><code>INTEGER</code></td><td>数</td></tr><tr><td><code>null</code></td><td><code>NULL</code></td><td><code>null</code></td></tr><tr><td><code>true</code>・<code>false</code></td><td><code>1</code>・<code>0</code></td><td>数の <code>1</code>・<code>0</code>（<code>true</code> には戻らない）</td></tr><tr><td><code>undefined</code></td><td>エラー（<code>TypeError: Provided value cannot be bound</code>）</td><td>—</td></tr><tr><td>オブジェクト（<code>{ … }</code>・<code>Date</code> も）</td><td>2つ目からの引数ならエラー。<strong>1つ目の引数だと、エラーにならず <code>NULL</code> になる</strong>（1つ目のオブジェクトは「<code>$名前</code> の値の入れ物」と取られ、<code>?</code> には何も入らない）</td><td><code>null</code></td></tr></table></div>
+<p>最後の行に気を付けてください。<code>.run(new Date())</code> のように <code>Date</code> を1つ目に渡すと、エラーにならずに <code>NULL</code> が入ります。日時は、<code>new Date().toISOString()</code> の文字列（<code>&#x27;2026-11-11T08:25:10.154Z&#x27;</code>）にしてから渡します。
+この形の文字列は、文字列の順と時刻の順が同じなので、<code>ORDER BY</code> や <code>&lt;</code> がそのまま使えます（第30章 6節の日付と同じ理由です）。</p>
+<h2 id="s3" data-toc="3. リポジトリを SQLite で書く">3. リポジトリを SQLite で書く</h2>
+<p>第5部 第26章のリポジトリ（<code>createMemoryTaskRepo</code>）は、<code>list</code>・<code>get</code>・<code>insert</code>・<code>update</code>・<code>remove</code> の5つを持っていました。同じ名前・同じ引数・同じ戻り値で SQLite 版を作れば、サービスの層とルートの層は1行も変えずに、データの置き場所だけを取り替えられます。</p>
+<h3 id="s3-1">3.1 手を動かす: SQLite のリポジトリ</h3>
+<p><code>task-repo.mjs</code> を作ります（完成形は <a href="#f-samples-task-repo-mjs">samples/task-repo.mjs</a>）。</p>
+<pre class="code js">
+// JavaScript の名前 → 列の名前。ここに無い名前は、SQL に入れない（1節: 列の名前は ? で渡せないので、決めた中から選ぶ）
+const COLUMNS = {
+  title: &#x27;title&#x27;,
+  status: &#x27;status&#x27;,
+  dueDate: &#x27;due_date&#x27;,
+  createdAt: &#x27;created_at&#x27;,
+  updatedAt: &#x27;updated_at&#x27;,
+  completedAt: &#x27;completed_at&#x27;,
+  version: &#x27;version&#x27;,
+};
+
+function column(key) {
+  if (!Object.hasOwn(COLUMNS, key)) throw new Error(`知らない項目です: ${key}`);
+  return COLUMNS[key];
+}
+
+function toTask(row) {
+  if (!row) return null;
+  return {
+    id: row.id,
+    title: row.title,
+    status: row.status,
+    dueDate: row.due_date,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+    completedAt: row.completed_at,
+    version: row.version,
+  };
+}
+
+export function createSqliteTaskRepo(db) {
+  // 毎回同じ SQL は、最初に1回だけ prepare しておく
+  const listStmt = db.prepare(&#x27;SELECT * FROM tasks ORDER BY id&#x27;);
+  const getStmt = db.prepare(&#x27;SELECT * FROM tasks WHERE id = ?&#x27;);
+
+  return {
+    async list() {
+      return listStmt.all().map(toTask);
+    },
+
+    async get(id) {
+      return toTask(getStmt.get(id));
+    },
+
+    async insert(fields) {
+      const keys = Object.keys(fields);
+      const cols = keys.map(column).join(&#x27;, &#x27;);
+      const marks = keys.map(() =&gt; &#x27;?&#x27;).join(&#x27;, &#x27;);
+      const row = db
+        .prepare(`INSERT INTO tasks (${cols}) VALUES (${marks}) RETURNING *`)
+        .get(...keys.map((k) =&gt; fields[k]));
+      return toTask(row);
+    },
+
+    // expectedVersion を渡されたら、今の version が同じときだけ変える。無い・違うときは null
+    async update(id, fields, { expectedVersion } = {}) {
+      const keys = Object.keys(fields).filter((k) =&gt; k !== &#x27;id&#x27;); // id は変えさせない
+      if (keys.length === 0) return this.get(id);
+      const sets = keys.map((k) =&gt; `${column(k)} = ?`).join(&#x27;, &#x27;);
+      const values = keys.map((k) =&gt; fields[k]);
+      let sql = `UPDATE tasks SET ${sets} WHERE id = ?`;
+      values.push(id);
+      if (expectedVersion !== undefined) {
+        sql += &#x27; AND version = ?&#x27;;
+        values.push(expectedVersion);
+      }
+      return toTask(db.prepare(`${sql} RETURNING *`).get(...values));
+    },
+
+    async remove(id, { expectedVersion } = {}) {
+      const r =
+        expectedVersion === undefined
+          ? db.prepare(&#x27;DELETE FROM tasks WHERE id = ?&#x27;).run(id)
+          : db.prepare(&#x27;DELETE FROM tasks WHERE id = ? AND version = ?&#x27;).run(id, expectedVersion);
+      return r.changes &gt; 0;
+    },
+  };
+}</pre>
+<p>続けて、試す <code>repo-try.mjs</code> を作ります（完成形は <a href="#f-samples-repo-try-mjs">samples/repo-try.mjs</a>）。</p>
+<pre class="code js">import { createTaskDb } from &#x27;./task-db.mjs&#x27;;
+import { createSqliteTaskRepo } from &#x27;./task-repo.mjs&#x27;;
+
+const db = createTaskDb();
+const repo = createSqliteTaskRepo(db);
+
+const now = new Date().toISOString();
+const created = await repo.insert({ title: &#x27;花に水をやる&#x27;, status: &#x27;todo&#x27;, dueDate: null, createdAt: now, updatedAt: now, completedAt: null, version: 1 });
+console.log(&#x27;insert:&#x27;, created);
+
+console.log(&#x27;update（version 1 のつもり）:&#x27;, await repo.update(created.id, { title: &#x27;花と木に水をやる&#x27;, version: 2 }, { expectedVersion: 1 }));
+console.log(&#x27;update（古い version 1 のまま）:&#x27;, await repo.update(created.id, { title: &#x27;別の題名&#x27;, version: 2 }, { expectedVersion: 1 }));
+
+console.log(&#x27;remove:&#x27;, await repo.remove(created.id));
+console.log(&#x27;get（消した後）:&#x27;, await repo.get(created.id));
+console.log(&#x27;list の題名:&#x27;, (await repo.list()).map((t) =&gt; t.title));
+
+try {
+  await repo.update(2, { owner: &#x27;bob&#x27; });
+} catch (err) {
+  console.log(&#x27;知らない項目:&#x27;, err.message);
+}
+db.close();</pre>
+<div class="sim" data-sim="te-s3-1-1"></div>
+<div class="tbl"><table><tr><th>書いたもの</th><th>意味</th></tr><tr><td><code>COLUMNS</code> と <code>column(key)</code></td><td>JavaScript の名前を列の名前に直す表。表に無い名前は例外にする（1.2節の許可リスト）</td></tr><tr><td><code>db.prepare(…)</code> を <code>createSqliteTaskRepo</code> の最初に</td><td>毎回同じ SQL は、最初に1回だけ準備しておく。何回も <code>get</code> するときに速い</td></tr><tr><td><code>INSERT INTO tasks (${cols}) VALUES (${marks})</code></td><td>渡された項目の数だけ、列の名前と <code>?</code> を並べる。<code>cols</code> には <code>COLUMNS</code> の中の文字列だけが入る</td></tr><tr><td><code>keys.map(() =&gt; &#x27;?&#x27;).join(&#x27;, &#x27;)</code></td><td>項目が3つなら <code>&#x27;?, ?, ?&#x27;</code></td></tr><tr><td><code>RETURNING *</code></td><td>足した・変えた後の行を、全部の列で返す（第30章 5節）</td></tr><tr><td><code>.get(...values)</code></td><td>配列を <code>...</code> で広げて、<code>?</code> に前から順に渡す</td></tr><tr><td><code>async list() { … }</code></td><td>SQLite は同期で動くので <code>async</code> は要らないが、メモリ版と同じ形（Promise を返す）にそろえる。第32章の PostgreSQL 版は、本当に <code>await</code> が要る</td></tr><tr><td><code>return this.get(id)</code></td><td>変える項目が無ければ、今のタスクを返す。<code>this</code> は、このオブジェクト（リポジトリ）自身</td></tr></table></div>
+<ul><li><code>update</code> に渡す <code>fields</code> の名前（<code>title</code>・<code>dueDate</code> など）は、サービスの層が決めます。外から来たボディをそのまま渡すことはありませんが、それでも許可リストを通します。データの層の入口で守っておくと、上の層に間違いがあっても、SQL に知らない名前が入ることはありません。</li><li><code>expectedVersion</code> は、第30章 5節の <code>WHERE id = ? AND version = ?</code> です。メモリ版と同じく、無い・違うときは <code>null</code> を返します。どちらだったかは、呼んだ側が <code>get</code> で調べます（7節）。</li></ul>
+<div class="fig" id="repo-run">
+  <div class="fig-title">動かす: SQLite のリポジトリ</div>
+  <p class="fig-note"><code>samples/task-repo.mjs</code> の <code>createSqliteTaskRepo</code> を前に入れて、<code>samples/repo-try.mjs</code> を動かします（時刻は動かすたびに変わります）。</p>
+  <div class="runner" data-name="repo-try.mjs"><textarea aria-label="SQLite のリポジトリを試すコード">// 第31章 3節で書く、リポジトリを試すプログラムの完成形
+// 使い方（~/dev/part06/ch31-node-db で）: node samples/repo-try.mjs
+
+const db = createTaskDb();
+const repo = createSqliteTaskRepo(db);
+
+const now = new Date().toISOString();
+const created = await repo.insert({ title: '花に水をやる', status: 'todo', dueDate: null, createdAt: now, updatedAt: now, completedAt: null, version: 1 });
+console.log('insert:', created);
+
+console.log('update（version 1 のつもり）:', await repo.update(created.id, { title: '花と木に水をやる', version: 2 }, { expectedVersion: 1 }));
+console.log('update（古い version 1 のまま）:', await repo.update(created.id, { title: '別の題名', version: 2 }, { expectedVersion: 1 }));
+
+console.log('remove:', await repo.remove(created.id));
+console.log('get（消した後）:', await repo.get(created.id));
+console.log('list の題名:', (await repo.list()).map((t) =&gt; t.title));
+
+try {
+  await repo.update(2, { owner: 'bob' });
+} catch (err) {
+  console.log('知らない項目:', err.message);
+}
+db.close();</textarea><script type="text/plain" class="prelude">const { DatabaseSync } = await NodeSqlite.load();
+// 第31章のサンプルと練習問題で使う、タスクのテーブルを作る部品
+// createTaskDb() で、メモリの中に tasks のテーブルと、5 つのタスクを作って返す
+// 列は第5部の成果物のタスク（id・title・status・dueDate・createdAt・updatedAt・completedAt・version）に合わせてある
+
+const TASKS_SQL = `
+  CREATE TABLE tasks (
+    id           INTEGER PRIMARY KEY,
+    title        TEXT    NOT NULL CHECK (length(title) BETWEEN 1 AND 100),
+    status       TEXT    NOT NULL DEFAULT 'todo' CHECK (status IN ('todo', 'doing', 'done')),
+    due_date     TEXT,
+    created_at   TEXT    NOT NULL,
+    updated_at   TEXT    NOT NULL,
+    completed_at TEXT,
+    version      INTEGER NOT NULL DEFAULT 1
+  );
+  -- 終わっていないタスクの中では、題名が重ならない（6節）
+  CREATE UNIQUE INDEX tasks_open_title ON tasks (title) WHERE status <> 'done';
+`;
+
+const SEED_SQL = `
+  INSERT INTO tasks (id, title, status, due_date, created_at, updated_at, completed_at, version) VALUES
+    (1, '牛乳を買う',     'done',  '2026-11-01', '2026-11-01T00:00:00.000Z', '2026-11-01T03:00:00.000Z', '2026-11-01T03:00:00.000Z', 2),
+    (2, '本を返す',       'todo',  '2026-11-12', '2026-11-02T00:00:00.000Z', '2026-11-02T00:00:00.000Z', NULL, 1),
+    (3, '部屋の掃除',     'doing', '2026-11-15', '2026-11-03T00:00:00.000Z', '2026-11-04T00:00:00.000Z', NULL, 2),
+    (4, 'Let''s ストレッチ', 'todo', NULL,       '2026-11-05T00:00:00.000Z', '2026-11-05T00:00:00.000Z', NULL, 1),
+    (5, '報告書を書く',   'todo',  '2026-11-10', '2026-11-06T00:00:00.000Z', '2026-11-06T00:00:00.000Z', NULL, 1);
+`;
+
+function createTaskDb({ seed = true } = {}) {
+  const db = new DatabaseSync(':memory:');
+  db.exec(TASKS_SQL);
+  if (seed) db.exec(SEED_SQL);
+  return db;
+}
+// 第31章 3節で書く、タスクのデータの層（リポジトリ）の SQLite 版の完成形
+// 第5部の成果物の createMemoryTaskRepo と同じ形（list・get・insert・update・remove）にしてあるので、取り替えられる
+// 使い方: import { createSqliteTaskRepo } from './task-repo.mjs';  const repo = createSqliteTaskRepo(db);
+
+// JavaScript の名前 → 列の名前。ここに無い名前は、SQL に入れない（1節: 列の名前は ? で渡せないので、決めた中から選ぶ）
+const COLUMNS = {
+  title: 'title',
+  status: 'status',
+  dueDate: 'due_date',
+  createdAt: 'created_at',
+  updatedAt: 'updated_at',
+  completedAt: 'completed_at',
+  version: 'version',
+};
+
+function column(key) {
+  if (!Object.hasOwn(COLUMNS, key)) throw new Error(`知らない項目です: ${key}`);
+  return COLUMNS[key];
+}
+
+function toTask(row) {
+  if (!row) return null;
+  return {
+    id: row.id,
+    title: row.title,
+    status: row.status,
+    dueDate: row.due_date,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+    completedAt: row.completed_at,
+    version: row.version,
+  };
+}
+
+function createSqliteTaskRepo(db) {
+  // 毎回同じ SQL は、最初に1回だけ prepare しておく
+  const listStmt = db.prepare('SELECT * FROM tasks ORDER BY id');
+  const getStmt = db.prepare('SELECT * FROM tasks WHERE id = ?');
+
+  return {
+    async list() {
+      return listStmt.all().map(toTask);
+    },
+
+    async get(id) {
+      return toTask(getStmt.get(id));
+    },
+
+    async insert(fields) {
+      const keys = Object.keys(fields);
+      const cols = keys.map(column).join(', ');
+      const marks = keys.map(() => '?').join(', ');
+      const row = db
+        .prepare(`INSERT INTO tasks (${cols}) VALUES (${marks}) RETURNING *`)
+        .get(...keys.map((k) => fields[k]));
+      return toTask(row);
+    },
+
+    // expectedVersion を渡されたら、今の version が同じときだけ変える。無い・違うときは null
+    async update(id, fields, { expectedVersion } = {}) {
+      const keys = Object.keys(fields).filter((k) => k !== 'id'); // id は変えさせない
+      if (keys.length === 0) return this.get(id);
+      const sets = keys.map((k) => `${column(k)} = ?`).join(', ');
+      const values = keys.map((k) => fields[k]);
+      let sql = `UPDATE tasks SET ${sets} WHERE id = ?`;
+      values.push(id);
+      if (expectedVersion !== undefined) {
+        sql += ' AND version = ?';
+        values.push(expectedVersion);
+      }
+      return toTask(db.prepare(`${sql} RETURNING *`).get(...values));
+    },
+
+    async remove(id, { expectedVersion } = {}) {
+      const r =
+        expectedVersion === undefined
+          ? db.prepare('DELETE FROM tasks WHERE id = ?').run(id)
+          : db.prepare('DELETE FROM tasks WHERE id = ? AND version = ?').run(id, expectedVersion);
+      return r.changes > 0;
+    },
+  };
+}
+</script></div>
+</div>
+<h2 id="s4" data-toc="4. トランザクションの関数">4. トランザクションの関数</h2>
+<p>第30章 4節では、<code>BEGIN</code>・<code>COMMIT</code>・<code>ROLLBACK</code> と <code>try</code>・<code>catch</code> を毎回書きました。何回も使うので、関数にまとめます。</p>
+<h3 id="s4-1">4.1 手を動かす: <code>withTransaction</code></h3>
+<p><code>with-transaction.mjs</code> を作ります（完成形は <a href="#f-samples-with-transaction-mjs">samples/with-transaction.mjs</a>）。</p>
+<pre class="code js">
+// fn を1つのトランザクションの中で動かし、fn の戻り値を返す。fn が例外を投げたら、全部取り消して投げ直す
+// fn は同期の関数にする（DatabaseSync は同期なので。await をはさむと、その間にほかの処理の SQL が混ざる）
+export function withTransaction(db, fn) {
+  if (db.isTransaction) return fn(); // もう外側のトランザクションの中なら、そこに加わる
+  db.exec(&#x27;BEGIN&#x27;);
+  try {
+    const result = fn();
+    db.exec(&#x27;COMMIT&#x27;);
+    return result;
+  } catch (err) {
+    db.exec(&#x27;ROLLBACK&#x27;);
+    throw err;
+  }
+}</pre>
+<p>試す <code>tx.mjs</code> を作ります（完成形は <a href="#f-samples-tx-mjs">samples/tx.mjs</a>）。</p>
+<pre class="code js">import { createTaskDb } from &#x27;./task-db.mjs&#x27;;
+import { withTransaction } from &#x27;./with-transaction.mjs&#x27;;
+
+const db = createTaskDb();
+const now = &#x27;2026-11-11T00:00:00.000Z&#x27;;
+const insert = db.prepare(`INSERT INTO tasks (title, created_at, updated_at) VALUES (?, ?, ?) RETURNING id`);
+const count = () =&gt; db.prepare(&#x27;SELECT count(*) AS n FROM tasks&#x27;).get().n;
+
+const ids = withTransaction(db, () =&gt; [insert.get(&#x27;窓を拭く&#x27;, now, now).id, insert.get(&#x27;靴を洗う&#x27;, now, now).id]);
+console.log(&#x27;足した id:&#x27;, ids, &#x27;件数:&#x27;, count());
+
+try {
+  withTransaction(db, () =&gt; {
+    insert.get(&#x27;棚を作る&#x27;, now, now);
+    insert.get(&#x27;&#x27;, now, now); // 空の題名は CHECK で断られる
+  });
+} catch (err) {
+  console.log(&#x27;失敗:&#x27;, err.message, &#x27;件数:&#x27;, count(), &#x27;（棚を作る も取り消された）&#x27;);
+}
+console.log(&#x27;トランザクションは閉じている:&#x27;, !db.isTransaction);
+db.close();</pre>
+<div class="sim" data-sim="te-s4-1-1"></div>
+<div class="tbl"><table><tr><th>書いたもの</th><th>意味</th></tr><tr><td><code>withTransaction(db, fn)</code></td><td>関数 <code>fn</code> を受け取り、トランザクションの中で呼ぶ。<code>fn</code> の戻り値を、そのまま返す</td></tr><tr><td><code>db.isTransaction</code></td><td>今トランザクションの中なら <code>true</code></td></tr><tr><td><code>if (db.isTransaction) return fn();</code></td><td>外側のトランザクションの中で呼ばれたら、新しく <code>BEGIN</code> せず（2回 <code>BEGIN</code> するとエラー）、外側に加わる。外側が取り消されれば、一緒に取り消される</td></tr></table></div>
+<ul><li><code>fn</code> は<strong>同期の関数</strong>にします。<code>DatabaseSync</code> は、SQL を1つずつその場で動かすので、<code>fn</code> の中に <code>await</code> があると、待っている間に、ほかのリクエストの SQL が同じトランザクションに混ざってしまいます。そのため、リポジトリ（<code>async</code> のメソッド）は <code>withTransaction</code> の中では使わず、<code>prepare</code> した文を直接使います。</li><li>PostgreSQL では、接続（クライアント）を1つ借りて、その接続でトランザクションをするので、<code>await</code> を使えます。第32章で、<code>async</code> 版の <code>withTransaction</code> を作ります。</li></ul>
+<div class="fig" id="tx-run">
+  <div class="fig-title">動かす: withTransaction</div>
+  <p class="fig-note"><code>samples/with-transaction.mjs</code> を前に入れて、<code>samples/tx.mjs</code> を動かします。</p>
+  <div class="runner" data-name="tx.mjs"><textarea aria-label="withTransactionを試すコード">// 第31章 4節で書く、withTransaction を試すプログラムの完成形
+// 使い方（~/dev/part06/ch31-node-db で）: node samples/tx.mjs
+
+const db = createTaskDb();
+const now = '2026-11-11T00:00:00.000Z';
+const insert = db.prepare(`INSERT INTO tasks (title, created_at, updated_at) VALUES (?, ?, ?) RETURNING id`);
+const count = () =&gt; db.prepare('SELECT count(*) AS n FROM tasks').get().n;
+
+const ids = withTransaction(db, () =&gt; [insert.get('窓を拭く', now, now).id, insert.get('靴を洗う', now, now).id]);
+console.log('足した id:', ids, '件数:', count());
+
+try {
+  withTransaction(db, () =&gt; {
+    insert.get('棚を作る', now, now);
+    insert.get('', now, now); // 空の題名は CHECK で断られる
+  });
+} catch (err) {
+  console.log('失敗:', err.message, '件数:', count(), '（棚を作る も取り消された）');
+}
+console.log('トランザクションは閉じている:', !db.isTransaction);
+db.close();</textarea><script type="text/plain" class="prelude">const { DatabaseSync } = await NodeSqlite.load();
+// 第31章のサンプルと練習問題で使う、タスクのテーブルを作る部品
+// createTaskDb() で、メモリの中に tasks のテーブルと、5 つのタスクを作って返す
+// 列は第5部の成果物のタスク（id・title・status・dueDate・createdAt・updatedAt・completedAt・version）に合わせてある
+
+const TASKS_SQL = `
+  CREATE TABLE tasks (
+    id           INTEGER PRIMARY KEY,
+    title        TEXT    NOT NULL CHECK (length(title) BETWEEN 1 AND 100),
+    status       TEXT    NOT NULL DEFAULT 'todo' CHECK (status IN ('todo', 'doing', 'done')),
+    due_date     TEXT,
+    created_at   TEXT    NOT NULL,
+    updated_at   TEXT    NOT NULL,
+    completed_at TEXT,
+    version      INTEGER NOT NULL DEFAULT 1
+  );
+  -- 終わっていないタスクの中では、題名が重ならない（6節）
+  CREATE UNIQUE INDEX tasks_open_title ON tasks (title) WHERE status <> 'done';
+`;
+
+const SEED_SQL = `
+  INSERT INTO tasks (id, title, status, due_date, created_at, updated_at, completed_at, version) VALUES
+    (1, '牛乳を買う',     'done',  '2026-11-01', '2026-11-01T00:00:00.000Z', '2026-11-01T03:00:00.000Z', '2026-11-01T03:00:00.000Z', 2),
+    (2, '本を返す',       'todo',  '2026-11-12', '2026-11-02T00:00:00.000Z', '2026-11-02T00:00:00.000Z', NULL, 1),
+    (3, '部屋の掃除',     'doing', '2026-11-15', '2026-11-03T00:00:00.000Z', '2026-11-04T00:00:00.000Z', NULL, 2),
+    (4, 'Let''s ストレッチ', 'todo', NULL,       '2026-11-05T00:00:00.000Z', '2026-11-05T00:00:00.000Z', NULL, 1),
+    (5, '報告書を書く',   'todo',  '2026-11-10', '2026-11-06T00:00:00.000Z', '2026-11-06T00:00:00.000Z', NULL, 1);
+`;
+
+function createTaskDb({ seed = true } = {}) {
+  const db = new DatabaseSync(':memory:');
+  db.exec(TASKS_SQL);
+  if (seed) db.exec(SEED_SQL);
+  return db;
+}
+// 第31章 4節で書く、トランザクションの関数 withTransaction の完成形
+// 使い方: import { withTransaction } from './with-transaction.mjs';
+
+// fn を1つのトランザクションの中で動かし、fn の戻り値を返す。fn が例外を投げたら、全部取り消して投げ直す
+// fn は同期の関数にする（DatabaseSync は同期なので。await をはさむと、その間にほかの処理の SQL が混ざる）
+function withTransaction(db, fn) {
+  if (db.isTransaction) return fn(); // もう外側のトランザクションの中なら、そこに加わる
+  db.exec('BEGIN');
+  try {
+    const result = fn();
+    db.exec('COMMIT');
+    return result;
+  } catch (err) {
+    db.exec('ROLLBACK');
+    throw err;
+  }
+}
+</script></div>
+</div>
+<h2 id="s5" data-toc="5. マイグレーション: テーブルの形を順に変える">5. マイグレーション: テーブルの形を順に変える</h2>
+<p>アプリを作っていくと、「終わった時刻の列を足したい」「インデックスを足したい」のように、テーブルの形を変えたくなります。手元のデータベースなら消して作り直せますが、利用者のデータが入ったデータベースは消せません。
+そこで、テーブルの形の変え方を「手順の列」として書いておき、データベースごとに「どこまで済んだか」を覚えておいて、まだの手順だけを動かします。これを<strong>マイグレーション</strong>と呼びます。</p>
+<h3 id="s5-1">5.1 手を動かす: 手順を並べて、順に動かす</h3>
+<p><code>migrations.mjs</code> を作ります（完成形は <a href="#f-samples-migrations-mjs">samples/migrations.mjs</a>）。</p>
+<pre class="code js">
+// 並べた順に1回ずつ動かす。一度配った手順は書き換えず、変えたいときは後ろに足す
+export const MIGRATIONS = [
+  // 1: タスクのテーブル
+  `CREATE TABLE tasks (
+     id         INTEGER PRIMARY KEY,
+     title      TEXT    NOT NULL CHECK (length(title) BETWEEN 1 AND 100),
+     status     TEXT    NOT NULL DEFAULT &#x27;todo&#x27; CHECK (status IN (&#x27;todo&#x27;, &#x27;doing&#x27;, &#x27;done&#x27;)),
+     due_date   TEXT,
+     created_at TEXT    NOT NULL,
+     updated_at TEXT    NOT NULL,
+     version    INTEGER NOT NULL DEFAULT 1
+   )`,
+  // 2: 終わっていないタスクの中では、題名が重ならない
+  `CREATE UNIQUE INDEX tasks_open_title ON tasks (title) WHERE status &lt;&gt; &#x27;done&#x27;`,
+  // 3: 終わった時刻の列を足す
+  `ALTER TABLE tasks ADD COLUMN completed_at TEXT`,
+];
+
+// 今の版（PRAGMA user_version）より後の手順を、1つずつトランザクションの中で動かす
+export function migrate(db, migrations = MIGRATIONS) {
+  const from = db.prepare(&#x27;PRAGMA user_version&#x27;).get().user_version;
+  for (let v = from; v &lt; migrations.length; v++) {
+    db.exec(&#x27;BEGIN&#x27;);
+    try {
+      db.exec(migrations[v]);
+      db.exec(`PRAGMA user_version = ${v + 1}`); // PRAGMA には ? が使えない。v は自分のコードの数なので、書き込んでよい
+      db.exec(&#x27;COMMIT&#x27;);
+    } catch (err) {
+      db.exec(&#x27;ROLLBACK&#x27;);
+      throw new Error(`マイグレーション ${v + 1} に失敗しました: ${err.message}`, { cause: err });
+    }
+  }
+  return { from, to: Math.max(from, migrations.length) };
+}</pre>
+<p>ファイルのデータベースにかけて試す <code>migrate-try.mjs</code> を作り、2回動かします（完成形は <a href="#f-samples-migrate-try-mjs">samples/migrate-try.mjs</a>）。</p>
+<pre class="code js">import { DatabaseSync } from &#x27;node:sqlite&#x27;;
+import { migrate } from &#x27;./migrations.mjs&#x27;;
+
+const db = new DatabaseSync(&#x27;app.db&#x27;);
+const { from, to } = migrate(db);
+console.log(from === to ? `もう最新です（版 ${to}）` : `版 ${from} → ${to} にしました`);
+console.log(&#x27;列:&#x27;, db.prepare(&#x27;PRAGMA table_info(tasks)&#x27;).all().map((c) =&gt; c.name).join(&#x27;, &#x27;));
+db.close();</pre>
+<div class="sim" data-sim="te-s5-1-1"></div>
+<div class="tbl"><table><tr><th>書いたもの</th><th>意味</th></tr><tr><td><code>PRAGMA user_version</code></td><td>SQLite のファイルに1つだけ持てる、自由に使える整数。最初は 0。ここでは「済んだ手順の数」（版）に使う</td></tr><tr><td><code>PRAGMA user_version = 3</code></td><td>版を書き込む。<code>PRAGMA</code> には <code>?</code> が使えないので、数を文字列に入れる（自分のコードが作る数なので、安全）</td></tr><tr><td><code>ALTER TABLE tasks ADD COLUMN completed_at TEXT</code></td><td>今あるテーブルに列を足す。今ある行のその列は <code>NULL</code>（<code>DEFAULT</code> を書けばその値）</td></tr><tr><td><code>PRAGMA table_info(tasks)</code></td><td>テーブルの列の一覧を、1列1行で返す。<code>name</code> が列の名前</td></tr><tr><td><code>new Error(&#x27;…&#x27;, { cause: err })</code></td><td>新しいエラーに、元のエラーを <code>cause</code> として付ける。元の詳しい理由が消えない</td></tr></table></div>
+<ul><li>手順は、1つずつ別のトランザクションで動かし、成功したら版を上げます。途中で失敗すると、その手順と版の書き込みが一緒に取り消されるので、「列は足したのに版が古い」状態になりません（SQLite では、<code>CREATE</code>・<code>ALTER</code> もトランザクションで取り消せます）。</li><li><strong>一度ほかの人やサーバに配った手順は、書き換えません。</strong> もう動いた手順を書き換えても、版が先に進んだデータベースでは、二度と動かないからです。直したいときは、直す手順を後ろに足します。</li><li><code>ALTER TABLE … ADD COLUMN</code> で <code>NOT NULL</code> の列を足すときは、<code>DEFAULT</code> が必要です（今ある行に入れる値が要るので）。例: <code>ADD COLUMN priority INTEGER NOT NULL DEFAULT 2</code>。</li><li>作り直したいときは、<code>app.db</code> を消してから、もう一度 <code>node migrate-try.mjs</code> を動かします（<code>rm app.db</code>。<code>rm</code> はファイルを消すコマンドで、ゴミ箱には入りません）。</li></ul>
+<p>Flask では、<strong>Flask-Migrate</strong>（中身は Alembic）が同じことをします。<code>flask db migrate</code> で手順のファイルを作り、<code>flask db upgrade</code> で動かし、済んだ版をデータベースの <code>alembic_version</code> という表に覚えます。第33章では、drizzle-kit で同じことをします。</p>
+<div class="fig" id="migrate-run">
+  <div class="fig-title">動かす: マイグレーション</div>
+  <p class="fig-note"><code>samples/migrations.mjs</code> の <code>migrate</code> を前に入れて、<code>samples/migrate-try.mjs</code> を動かします。</p>
+  <div class="runner" data-name="migrate-try.mjs"><textarea aria-label="マイグレーションを試すコード">// 第31章 5節で書く、ファイルのデータベースにマイグレーションをかけるプログラムの完成形
+// 使い方（~/dev/part06/ch31-node-db で）: node samples/migrate-try.mjs   （今いるフォルダに app.db を作る）
+
+const db = new DatabaseSync('app.db');
+const { from, to } = migrate(db);
+console.log(from === to ? `もう最新です（版 ${to}）` : `版 ${from} → ${to} にしました`);
+console.log('列:', db.prepare('PRAGMA table_info(tasks)').all().map((c) =&gt; c.name).join(', '));
+db.close();</textarea><script type="text/plain" class="prelude">const { DatabaseSync } = await NodeSqlite.load();
+// 第31章 5節で書く、マイグレーション（テーブルの形を順に変えていく手順）の完成形
+// 使い方: import { migrate } from './migrations.mjs';  migrate(db);
+
+// 並べた順に1回ずつ動かす。一度配った手順は書き換えず、変えたいときは後ろに足す
+const MIGRATIONS = [
+  // 1: タスクのテーブル
+  `CREATE TABLE tasks (
+     id         INTEGER PRIMARY KEY,
+     title      TEXT    NOT NULL CHECK (length(title) BETWEEN 1 AND 100),
+     status     TEXT    NOT NULL DEFAULT 'todo' CHECK (status IN ('todo', 'doing', 'done')),
+     due_date   TEXT,
+     created_at TEXT    NOT NULL,
+     updated_at TEXT    NOT NULL,
+     version    INTEGER NOT NULL DEFAULT 1
+   )`,
+  // 2: 終わっていないタスクの中では、題名が重ならない
+  `CREATE UNIQUE INDEX tasks_open_title ON tasks (title) WHERE status <> 'done'`,
+  // 3: 終わった時刻の列を足す
+  `ALTER TABLE tasks ADD COLUMN completed_at TEXT`,
+];
+
+// 今の版（PRAGMA user_version）より後の手順を、1つずつトランザクションの中で動かす
+function migrate(db, migrations = MIGRATIONS) {
+  const from = db.prepare('PRAGMA user_version').get().user_version;
+  for (let v = from; v < migrations.length; v++) {
+    db.exec('BEGIN');
+    try {
+      db.exec(migrations[v]);
+      db.exec(`PRAGMA user_version = ${v + 1}`); // PRAGMA には ? が使えない。v は自分のコードの数なので、書き込んでよい
+      db.exec('COMMIT');
+    } catch (err) {
+      db.exec('ROLLBACK');
+      throw new Error(`マイグレーション ${v + 1} に失敗しました: ${err.message}`, { cause: err });
+    }
+  }
+  return { from, to: Math.max(from, migrations.length) };
+}
+</script></div>
+</div>
+<h2 id="s6" data-toc="6. 制約のエラーを 409・422 にする">6. 制約のエラーを 409・422 にする</h2>
+<p>第5部の成果物では、「終わっていないタスクの中で、題名が重ならない」を、サービスの層で <code>repo.list()</code> を読んで確かめていました。これには穴があります。2つのリクエストが同時に来ると、どちらも「まだ無い」と読んでから足すので、重なってしまいます。
+データベースの制約にすれば、「調べる」と「足す」をデータベースが1回で行うので、同時に来ても必ず片方が断られます。</p>
+<pre class="code sql" data-cap="SQL">CREATE UNIQUE INDEX tasks_open_title ON tasks (title) WHERE status &lt;&gt; &#x27;done&#x27;;</pre>
+<ul><li><code>CREATE UNIQUE INDEX</code> は、<code>UNIQUE</code> の制約を、インデックスとして作ります。</li><li>後ろの <code>WHERE status &lt;&gt; &#x27;done&#x27;</code> は、「この条件に合う行だけを、インデックスに入れる」です（<strong>部分インデックス</strong>）。終わったタスクは入らないので、終わったタスクと同じ題名は付けられます。</li></ul>
+<h3 id="s6-1">6.1 手を動かす: どの制約で断られたかを見分ける</h3>
+<p>まず、エラーを HTTP のステータスコードに読み替える部品 <code>sqlite-errors.mjs</code> を作ります（完成形は <a href="#f-samples-sqlite-errors-mjs">samples/sqlite-errors.mjs</a>）。</p>
+<pre class="code js">
+// node:sqlite のエラーは err.code が &#x27;ERR_SQLITE_ERROR&#x27;。どの制約かは err.errcode（SQLite の拡張エラーコード）で分かる
+export const SQLITE = {
+  CONSTRAINT_CHECK: 275,
+  CONSTRAINT_FOREIGNKEY: 787,
+  CONSTRAINT_NOTNULL: 1299,
+  CONSTRAINT_PRIMARYKEY: 1555,
+  CONSTRAINT_UNIQUE: 2067,
+};
+
+// 制約のエラーなら、返すべきステータスコード。それ以外（SQL の書き間違い・接続の失敗など）は null（500 にする）
+export function statusForDbError(err) {
+  if (err?.code !== &#x27;ERR_SQLITE_ERROR&#x27;) return null;
+  switch (err.errcode) {
+    case SQLITE.CONSTRAINT_UNIQUE:
+    case SQLITE.CONSTRAINT_PRIMARYKEY:
+      return 409; // ほかのデータとぶつかった
+    case SQLITE.CONSTRAINT_CHECK:
+    case SQLITE.CONSTRAINT_NOTNULL:
+    case SQLITE.CONSTRAINT_FOREIGNKEY:
+      return 422; // 送られた値が決まりに合わない
+    default:
+      return null;
+  }
+}</pre>
+<p>試す <code>db-errors.mjs</code> を作ります（完成形は <a href="#f-samples-db-errors-mjs">samples/db-errors.mjs</a>）。</p>
+<pre class="code js">import { createTaskDb } from &#x27;./task-db.mjs&#x27;;
+import { statusForDbError } from &#x27;./sqlite-errors.mjs&#x27;;
+
+const db = createTaskDb();
+const insert = db.prepare(&#x27;INSERT INTO tasks (title, status, created_at, updated_at) VALUES (?, ?, ?, ?)&#x27;);
+const now = &#x27;2026-11-11T00:00:00.000Z&#x27;;
+
+const tries = [
+  [&#x27;本を返す&#x27;, &#x27;todo&#x27;], // 終わっていない「本を返す」がもうある
+  [&#x27;牛乳を買う&#x27;, &#x27;todo&#x27;], // 「牛乳を買う」は done なので、ぶつからない
+  [&#x27;x&#x27;.repeat(101), &#x27;todo&#x27;], // 101 文字
+  [&#x27;昼寝&#x27;, &#x27;sleeping&#x27;], // 決まっていない status
+  [null, &#x27;todo&#x27;], // 題名が無い
+];
+for (const [title, status] of tries) {
+  try {
+    insert.run(title, status, now, now);
+    console.log(`OK   ${String(title).slice(0, 10)}`);
+  } catch (err) {
+    console.log(`${statusForDbError(err)}  errcode=${err.errcode}  ${err.message}`);
+  }
+}
+
+try {
+  db.prepare(&#x27;SELECT * FROM taskz&#x27;).all(); // 表の名前の書き間違い
+} catch (err) {
+  console.log(`${statusForDbError(err)} errcode=${err.errcode}  ${err.message}（制約ではないので 500 にする）`);
+}
+db.close();</pre>
+<div class="sim" data-sim="te-s6-1-1"></div>
+<div class="tbl"><table><tr><th>書いたもの</th><th>意味</th></tr><tr><td><code>err.code === &#x27;ERR_SQLITE_ERROR&#x27;</code></td><td><code>node:sqlite</code> が投げた、SQLite のエラー</td></tr><tr><td><code>err.errcode</code></td><td>SQLite のエラーの番号。制約のエラーは、どの制約かで番号が違う（2067 は UNIQUE、275 は CHECK、1299 は NOT NULL、787 は外部キー、1555 は主キー）</td></tr><tr><td><code>err.message</code></td><td>エラーの文。どの列・どの決まりで断られたかが書いてある</td></tr><tr><td><code>?.</code>（<code>err?.code</code>）</td><td><code>err</code> が <code>null</code>・<code>undefined</code> なら、エラーにせず <code>undefined</code> にする</td></tr><tr><td><code>switch (値) { case A: case B: return …; default: … }</code></td><td>値が <code>A</code> か <code>B</code> なら、その下を動かす。どれにも合わなければ <code>default</code></td></tr></table></div>
+<ul><li><strong>409 Conflict</strong>: ほかのデータとぶつかった（重なった）。送り直しても、相手を変えない限り、また断られる。</li><li><strong>422 Unprocessable Content</strong>: 送られた値そのものが、決まりに合わない（第5部 第25章）。</li><li>制約ではないエラー（表の名前の間違い、ファイルが壊れている、など）は、利用者のせいではないので、500 にします。</li><li><code>err.message</code> には、表や列の名前が入っています。利用者に見せる文（<code>detail</code>）には、そのまま入れず、決めた文にします（7節）。中の作りを外に見せないためです。</li></ul>
+<p><strong>どこで確かめるか</strong>の分け方は、次のとおりです。</p>
+<div class="tbl"><table><tr><th>確かめること</th><th>確かめる所</th><th>理由</th></tr><tr><td>型（文字列か、数か）</td><td>ルート（7節の <code>mustBeString</code>）</td><td><code>undefined</code> やオブジェクトを <code>?</code> に渡すと、例外（500）になるか、黙って <code>NULL</code> になる（2.1節）。どちらも、利用者に分かる 422 にならない</td></tr><tr><td>長さ・選べる値</td><td>データベースの CHECK（とルート）</td><td>どこから書き込んでも守られる。分かりやすい文を返したいときは、ルートやサービスでも確かめる</td></tr><tr><td>重ならない</td><td>データベースの UNIQUE</td><td>同時に来ても守れるのは、データベースだけ</td></tr></table></div>
+<div class="fig" id="errors-run">
+  <div class="fig-title">動かす: 制約のエラーを 409・422 にする</div>
+  <p class="fig-note"><code>samples/sqlite-errors.mjs</code> の <code>statusForDbError</code> を前に入れて、<code>samples/db-errors.mjs</code> を動かします。<code>err.errcode</code> は、Node.js の <code>node:sqlite</code> と同じ値になるように、エラーの文から決めています（このページの部品の決まり）。</p>
+  <div class="runner" data-name="db-errors.mjs"><textarea aria-label="制約のエラーを 409・422 にするを試すコード">// 第31章 6節で書く、制約のエラーを見分けるプログラムの完成形
+// 使い方（~/dev/part06/ch31-node-db で）: node samples/db-errors.mjs
+
+const db = createTaskDb();
+const insert = db.prepare('INSERT INTO tasks (title, status, created_at, updated_at) VALUES (?, ?, ?, ?)');
+const now = '2026-11-11T00:00:00.000Z';
+
+const tries = [
+  ['本を返す', 'todo'], // 終わっていない「本を返す」がもうある
+  ['牛乳を買う', 'todo'], // 「牛乳を買う」は done なので、ぶつからない
+  ['x'.repeat(101), 'todo'], // 101 文字
+  ['昼寝', 'sleeping'], // 決まっていない status
+  [null, 'todo'], // 題名が無い
+];
+for (const [title, status] of tries) {
+  try {
+    insert.run(title, status, now, now);
+    console.log(`OK   ${String(title).slice(0, 10)}`);
+  } catch (err) {
+    console.log(`${statusForDbError(err)}  errcode=${err.errcode}  ${err.message}`);
+  }
+}
+
+try {
+  db.prepare('SELECT * FROM taskz').all(); // 表の名前の書き間違い
+} catch (err) {
+  console.log(`${statusForDbError(err)} errcode=${err.errcode}  ${err.message}（制約ではないので 500 にする）`);
+}
+db.close();</textarea><script type="text/plain" class="prelude">const { DatabaseSync } = await NodeSqlite.load();
+// 第31章のサンプルと練習問題で使う、タスクのテーブルを作る部品
+// createTaskDb() で、メモリの中に tasks のテーブルと、5 つのタスクを作って返す
+// 列は第5部の成果物のタスク（id・title・status・dueDate・createdAt・updatedAt・completedAt・version）に合わせてある
+
+const TASKS_SQL = `
+  CREATE TABLE tasks (
+    id           INTEGER PRIMARY KEY,
+    title        TEXT    NOT NULL CHECK (length(title) BETWEEN 1 AND 100),
+    status       TEXT    NOT NULL DEFAULT 'todo' CHECK (status IN ('todo', 'doing', 'done')),
+    due_date     TEXT,
+    created_at   TEXT    NOT NULL,
+    updated_at   TEXT    NOT NULL,
+    completed_at TEXT,
+    version      INTEGER NOT NULL DEFAULT 1
+  );
+  -- 終わっていないタスクの中では、題名が重ならない（6節）
+  CREATE UNIQUE INDEX tasks_open_title ON tasks (title) WHERE status <> 'done';
+`;
+
+const SEED_SQL = `
+  INSERT INTO tasks (id, title, status, due_date, created_at, updated_at, completed_at, version) VALUES
+    (1, '牛乳を買う',     'done',  '2026-11-01', '2026-11-01T00:00:00.000Z', '2026-11-01T03:00:00.000Z', '2026-11-01T03:00:00.000Z', 2),
+    (2, '本を返す',       'todo',  '2026-11-12', '2026-11-02T00:00:00.000Z', '2026-11-02T00:00:00.000Z', NULL, 1),
+    (3, '部屋の掃除',     'doing', '2026-11-15', '2026-11-03T00:00:00.000Z', '2026-11-04T00:00:00.000Z', NULL, 2),
+    (4, 'Let''s ストレッチ', 'todo', NULL,       '2026-11-05T00:00:00.000Z', '2026-11-05T00:00:00.000Z', NULL, 1),
+    (5, '報告書を書く',   'todo',  '2026-11-10', '2026-11-06T00:00:00.000Z', '2026-11-06T00:00:00.000Z', NULL, 1);
+`;
+
+function createTaskDb({ seed = true } = {}) {
+  const db = new DatabaseSync(':memory:');
+  db.exec(TASKS_SQL);
+  if (seed) db.exec(SEED_SQL);
+  return db;
+}
+// 第31章 6節で書く、SQLite の制約のエラーを、HTTP のステータスコードに読み替える部品の完成形
+// 使い方: import { statusForDbError } from './sqlite-errors.mjs';
+
+// node:sqlite のエラーは err.code が 'ERR_SQLITE_ERROR'。どの制約かは err.errcode（SQLite の拡張エラーコード）で分かる
+const SQLITE = {
+  CONSTRAINT_CHECK: 275,
+  CONSTRAINT_FOREIGNKEY: 787,
+  CONSTRAINT_NOTNULL: 1299,
+  CONSTRAINT_PRIMARYKEY: 1555,
+  CONSTRAINT_UNIQUE: 2067,
+};
+
+// 制約のエラーなら、返すべきステータスコード。それ以外（SQL の書き間違い・接続の失敗など）は null（500 にする）
+function statusForDbError(err) {
+  if (err?.code !== 'ERR_SQLITE_ERROR') return null;
+  switch (err.errcode) {
+    case SQLITE.CONSTRAINT_UNIQUE:
+    case SQLITE.CONSTRAINT_PRIMARYKEY:
+      return 409; // ほかのデータとぶつかった
+    case SQLITE.CONSTRAINT_CHECK:
+    case SQLITE.CONSTRAINT_NOTNULL:
+    case SQLITE.CONSTRAINT_FOREIGNKEY:
+      return 422; // 送られた値が決まりに合わない
+    default:
+      return null;
+  }
+}
+</script></div>
+</div>
+<h2 id="s7" data-toc="7. Express の API につなぐ">7. Express の API につなぐ</h2>
+<p>ここまでの部品を、Express の API にまとめます。</p>
+<h3 id="s7-1">7.1 手を動かす: SQLite に保存するタスクの API</h3>
+<p><code>server.mjs</code> を作ります（完成形は <a href="#f-samples-server-mjs">samples/server.mjs</a>）。<code>import</code> する <code>migrations.mjs</code>・<code>task-repo.mjs</code>・<code>sqlite-errors.mjs</code> は、5・3・6節で作ったものです。</p>
+<pre class="code js">import http from &#x27;node:http&#x27;;
+import { DatabaseSync } from &#x27;node:sqlite&#x27;;
+import express from &#x27;express&#x27;;
+import { migrate } from &#x27;./migrations.mjs&#x27;;
+import { createSqliteTaskRepo } from &#x27;./task-repo.mjs&#x27;;
+import { statusForDbError } from &#x27;./sqlite-errors.mjs&#x27;;
+
+const PORT = 9427;
+const db = new DatabaseSync(process.env.TASKS_DB ?? &#x27;tasks.db&#x27;);
+const { from, to } = migrate(db);
+if (from !== to) console.log(`データベースを版 ${from} → ${to} にしました`);
+const repo = createSqliteTaskRepo(db);
+
+class HttpError extends Error {
+  constructor(status, detail) {
+    super(detail);
+    this.status = status;
+  }
+}
+const parseId = (s) =&gt; (/^[1-9]\d{0,8}$/.test(s) ? Number(s) : null);
+
+// 型だけは、ここで確かめる。undefined は ? に渡すと TypeError（500）になり、オブジェクトは黙って NULL になる（2節）
+function mustBeString(value, name, { nullable = false } = {}) {
+  if (typeof value === &#x27;string&#x27; || (nullable &amp;&amp; value === null)) return value;
+  throw new HttpError(422, `${name} は文字列で送ってください`);
+}
+
+const app = express();
+app.disable(&#x27;x-powered-by&#x27;);
+app.use(express.json());
+
+app.get(&#x27;/api/tasks&#x27;, async (req, res) =&gt; {
+  res.json(await repo.list());
+});
+
+app.get(&#x27;/api/tasks/:id&#x27;, async (req, res) =&gt; {
+  const task = await repo.get(parseId(req.params.id));
+  if (!task) throw new HttpError(404, `タスク ${req.params.id} はありません`);
+  res.json(task);
+});
+
+app.post(&#x27;/api/tasks&#x27;, async (req, res) =&gt; {
+  const title = mustBeString(req.body?.title, &#x27;title&#x27;);
+  const dueDate = mustBeString(req.body?.dueDate ?? null, &#x27;dueDate&#x27;, { nullable: true });
+  const now = new Date().toISOString();
+  // 題名の長さや重なりは、ここでは確かめない。データベースの制約に任せ、エラーを 409・422 に読み替える
+  const task = await repo.insert({ title, status: &#x27;todo&#x27;, dueDate, createdAt: now, updatedAt: now, completedAt: null, version: 1 });
+  res.status(201).location(`/api/tasks/${task.id}`).json(task);
+});
+
+// 変えるときは、読んだときの version を送ってもらう（第30章 5節）
+app.patch(&#x27;/api/tasks/:id&#x27;, async (req, res) =&gt; {
+  const id = parseId(req.params.id);
+  const { version, title, status } = req.body ?? {};
+  if (!Number.isInteger(version)) throw new HttpError(400, &#x27;version（読んだときの版）を送ってください&#x27;);
+  const fields = { updatedAt: new Date().toISOString(), version: version + 1 };
+  if (title !== undefined) fields.title = mustBeString(title, &#x27;title&#x27;);
+  if (status !== undefined) {
+    fields.status = mustBeString(status, &#x27;status&#x27;);
+    fields.completedAt = status === &#x27;done&#x27; ? fields.updatedAt : null;
+  }
+  const task = await repo.update(id, fields, { expectedVersion: version });
+  if (task) return res.json(task);
+  if (!(await repo.get(id))) throw new HttpError(404, `タスク ${req.params.id} はありません`);
+  throw new HttpError(409, &#x27;ほかの人が先に変えました。読み直してください&#x27;);
+});
+
+app.delete(&#x27;/api/tasks/:id&#x27;, async (req, res) =&gt; {
+  if (!(await repo.remove(parseId(req.params.id)))) throw new HttpError(404, `タスク ${req.params.id} はありません`);
+  res.sendStatus(204);
+});
+
+// エラーを Problem Details にする。データベースの制約のエラーは 409・422 に読み替える
+// データベースのエラーの文（表や列の名前が入っている）は、そのまま利用者に見せない
+const DB_DETAIL = {
+  409: &#x27;ほかのデータとぶつかりました（同じ題名の、終わっていないタスクがあります）&#x27;,
+  422: &#x27;送られた値が決まりに合いません（題名は 1〜100 文字、status は todo・doing・done）&#x27;,
+};
+app.use((err, req, res, next) =&gt; {
+  const dbStatus = statusForDbError(err);
+  const known = err instanceof HttpError || err.expose === true; // expose: express.json() の「JSON が壊れている」(400) など
+  const status = known ? err.status : (dbStatus ?? 500);
+  if (status === 500) console.error(err);
+  res.status(status).type(&#x27;application/problem+json&#x27;).json({
+    type: &#x27;about:blank&#x27;,
+    title: http.STATUS_CODES[status],
+    status,
+    detail: known ? err.message : (DB_DETAIL[dbStatus] ?? &#x27;サーバの中でエラーが起きました&#x27;),
+  });
+});
+
+const server = app.listen(PORT, &#x27;127.0.0.1&#x27;, () =&gt; console.log(`http://127.0.0.1:${PORT}/api/tasks で待っています（Ctrl+C で止める）`));
+
+// Ctrl+C で止めるときに、データベースを閉じる
+process.on(&#x27;SIGINT&#x27;, () =&gt; {
+  server.close(() =&gt; {
+    db.close();
+    process.exit(0);
+  });
+});</pre>
+<div class="sim" data-sim="te-s7-1-1"></div>
+<p>別のターミナルを開き（Terminal の「シェル」→「新規ウインドウ」、または ⌘N）、<code>cd ~/dev/part06/ch31-node-db</code> してから、curl で試します。<code>-s</code> は進み具合を出さない、<code>-X</code> はメソッド、<code>-H</code> はヘッダ、<code>-d</code> はボディです（第2部 第6章）。</p>
+<div class="sim" data-sim="te-s7-1-2"></div>
+<p>サーバを Ctrl+C で止めて、もう一度 <code>node server.mjs</code> で動かし、<code>curl -s http://127.0.0.1:9427/api/tasks</code> を試してください。第5部のメモリ版と違い、作ったタスクが残っています（<code>tasks.db</code> に保存されています）。2回目の起動では、マイグレーションはもう済んでいるので「版 … にしました」は出ません。</p>
+<div class="tbl"><table><tr><th>書いたもの</th><th>意味</th></tr><tr><td><code>process.env.TASKS_DB ?? &#x27;tasks.db&#x27;</code></td><td>データベースのファイルの名前。環境変数で変えられる（第5部 第26章）</td></tr><tr><td><code>migrate(db)</code> を起動のときに</td><td>サーバが動き始める前に、テーブルの形を最新にする</td></tr><tr><td><code>mustBeString(value, name)</code></td><td>文字列でなければ 422（6節の「型はルートで」）</td></tr><tr><td><code>HttpError</code></td><td>ステータスコードを持つエラー。エラーのミドルウェアで、その番号で返す</td></tr><tr><td><code>err.expose === true</code></td><td><code>express.json()</code> が投げる「JSON が壊れている」(400) などのエラーは、<code>expose</code> が <code>true</code> で、文をそのまま見せてよい</td></tr><tr><td><code>DB_DETAIL[dbStatus]</code></td><td>データベースのエラーは、決めた文で返す（6節）</td></tr><tr><td><code>process.on(&#x27;SIGINT&#x27;, …)</code></td><td>Ctrl+C で止めるときに、受け付けをやめ（<code>server.close</code>）、データベースを閉じてから終わる（第5部 第26章 8節）</td></tr></table></div>
+<ul><li>PATCH で 409 を返す前に <code>repo.get(id)</code> で調べているのは、<code>update</code> が <code>null</code> を返した理由が「無い」のか「version が違う」のかを分けるためです（第30章 5節）。</li><li><code>DatabaseSync</code> は<strong>同期</strong>で動くので、SQL を動かしている間、Node.js はほかのリクエストを受け付けられません（第3部 第13章の「イベントループを止める処理」）。この章のような小さな表なら一瞬ですが、重い SQL があると、その間、全員が待たされます。第32章の PostgreSQL のクライアントは、SQL を別のサーバに送って結果を待つ（非同期）ので、この心配がありません。</li></ul>
+<h2 id="s8" data-toc="8. Flask との対応">8. Flask との対応</h2>
+<div class="tbl"><table><tr><th>やりたいこと</th><th>Flask</th><th>この章</th></tr><tr><td>値を渡す</td><td><code>cur.execute(&#x27;… WHERE id = ?&#x27;, (id,))</code>。f 文字列で SQL を作らない</td><td><code>prepare(&#x27;… WHERE id = ?&#x27;).get(id)</code>。テンプレート文字列で値を SQL に入れない</td></tr><tr><td>データベースとつなぐ</td><td>リクエストごとに <code>g.db</code> に開き、<code>teardown_appcontext</code> で閉じる</td><td>サーバに1つ開き、止めるときに閉じる</td></tr><tr><td>データの層</td><td>Flask-SQLAlchemy のモデル（<code>Task.query…</code>）か、自分で書いた関数</td><td>リポジトリ（<code>createSqliteTaskRepo</code>）</td></tr><tr><td>マイグレーション</td><td>Flask-Migrate（Alembic）の <code>flask db upgrade</code></td><td><code>MIGRATIONS</code> と <code>PRAGMA user_version</code></td></tr><tr><td>制約のエラー</td><td><code>sqlalchemy.exc.IntegrityError</code> を <code>except</code> して <code>abort(409)</code></td><td><code>err.errcode</code> を見て 409・422</td></tr></table></div>
+<p>Flask の公式チュートリアル（Flaskr）は、リクエストごとに <code>sqlite3.connect</code> で開き直しています。Python の <code>sqlite3</code> は、作ったスレッドでしか使えないことがあるためです。Node.js はスレッド1つで全部のリクエストを順に扱うので、1つの接続を使い回せます。</p>
+<h2 id="summary" data-toc="まとめ">まとめ</h2>
+<ul><li>値は <code>?</code>（または <code>$名前</code>）で渡す。SQL の文字列に、外から来た値を書き込まない。これで SQL インジェクションは起きない。</li><li>列の名前・<code>ASC</code>/<code>DESC</code> は <code>?</code> にできないので、決めた表（許可リスト）から選ぶ。<code>Object.hasOwn</code> で調べる。</li><li>行（<code>due_date</code>）とタスク（<code>dueDate</code>）の変換は、データの層の1か所（<code>toTask</code>）で行う。<code>undefined</code>・<code>Date</code> などのオブジェクトは <code>?</code> にうまく渡せない（例外か、黙って <code>NULL</code>）ので、型はルートで確かめる。</li><li>メモリ版と同じ形（<code>list</code>・<code>get</code>・<code>insert</code>・<code>update</code>・<code>remove</code>）のリポジトリを作れば、上の層を変えずに取り替えられる。</li><li><code>withTransaction(db, fn)</code> で「全部か、何もしないか」をまとめる。<code>DatabaseSync</code> では <code>fn</code> を同期にする。</li><li>テーブルの形は、マイグレーションの手順を後ろに足して変える。配った手順は書き換えない。</li><li>重ならない決まりは、データベースの <code>UNIQUE</code>（部分インデックスも使える）で守り、<code>errcode</code> を見て 409・422 にする。エラーの文はそのまま見せない。</li></ul>
+<h2 id="practice" data-toc="練習問題へ">練習問題</h2>
+<p><a href="#exercises">exercises/README.md</a> に9問あります（基本4問・応用3問・発展2問）。解答は <a href="#exercises">solutions/README.md</a> です。</p>
+<h2 id="refs" data-toc="参考資料">参考資料</h2>
+<ul><li>Node.js 公式「SQLite」（<code>prepare</code>・名前付きの値・<code>isTransaction</code>）: <a href="https://nodejs.org/api/sqlite.html" target="_blank" rel="noopener">https://nodejs.org/api/sqlite.html</a></li><li>SQLite 公式「Result and Error Codes」（拡張エラーコード）: <a href="https://www.sqlite.org/rescode.html" target="_blank" rel="noopener">https://www.sqlite.org/rescode.html</a></li><li>SQLite 公式「Partial Indexes」: <a href="https://www.sqlite.org/partialindex.html" target="_blank" rel="noopener">https://www.sqlite.org/partialindex.html</a></li><li>SQLite 公式「ALTER TABLE」: <a href="https://www.sqlite.org/lang_altertable.html" target="_blank" rel="noopener">https://www.sqlite.org/lang_altertable.html</a></li><li>SQLite 公式「PRAGMA user_version」: <a href="https://www.sqlite.org/pragma.html#pragma_user_version" target="_blank" rel="noopener">https://www.sqlite.org/pragma.html#pragma_user_version</a></li><li>OWASP「SQL Injection Prevention Cheat Sheet」: <a href="https://cheatsheetseries.owasp.org/cheatsheets/SQL_Injection_Prevention_Cheat_Sheet.html" target="_blank" rel="noopener">https://cheatsheetseries.owasp.org/cheatsheets/SQL_Injection_Prevention_Cheat_Sheet.html</a></li><li>Flask 公式チュートリアル「Define and Access the Database」: <a href="https://flask.palletsprojects.com/en/stable/tutorial/database/" target="_blank" rel="noopener">https://flask.palletsprojects.com/en/stable/tutorial/database/</a></li></ul>
+<div class="pager"><a href="../../ch30-sql-practice/html/index.html">← 前: 第30章 SQL の実践</a><a href="../../README.md">次: 第6部 データベース →</a></div>
+</article>
+</section>
+<section class="view" id="view-exercises" data-view="exercises" hidden>
+<article>
+<h2 id="ex-top" data-toc="問題の一覧">第31章 練習問題</h2>
+<p>本文（<a href="#text">../README.md</a>）の「手を動かす」を終えてから取り組んでください。模範解答は <a href="#exercises">../solutions/README.md</a> にあります。
+この練習問題は <code>~/dev/part06/ch31-node-db/exercises/</code> で行います。最初に <code>cd exercises</code> で移動してください（<code>cd ~/dev/part06/ch31-node-db/exercises</code> と打っても構いません）。</p>
+<div class="tbl"><table class="ex-table"><tr><th>問題</th><th>種類</th><th>テーマ</th><th>本文の節</th></tr><tr><td><a href="#ex1">1</a></td><td><span class="badge b-basic">基本</span></td><td>値を <code>?</code> で渡して探す</td><td>1.1</td></tr><tr><td><a href="#ex2">2</a></td><td><span class="badge b-basic">基本</span></td><td>並べ方を許可リストで選ぶ</td><td>1.2</td></tr><tr><td><a href="#ex3">3</a></td><td><span class="badge b-basic">基本</span></td><td>マイグレーションを足す</td><td>5</td></tr><tr><td><a href="#ex4">4</a></td><td><span class="badge b-basic">基本</span></td><td>安全な書き方を見分ける（調べる問題）</td><td>1, 2, 4</td></tr><tr><td><a href="#ex5">5</a></td><td><span class="badge b-app">応用</span></td><td>リポジトリにメソッドを足す</td><td>2, 3</td></tr><tr><td><a href="#ex6">6</a></td><td><span class="badge b-app">応用</span></td><td>何件もまとめて「全部か、何もしないか」</td><td>4</td></tr><tr><td><a href="#ex7">7</a></td><td><span class="badge b-app">応用</span></td><td>制約のエラーを、分かる文にする</td><td>6</td></tr><tr><td><a href="#ex8">8</a></td><td><span class="badge b-adv">発展</span></td><td>ETag と If-Match で守るタスクの API</td><td>3, 6, 7</td></tr><tr><td><a href="#ex9">9</a></td><td><span class="badge b-adv">発展</span></td><td>リポジトリのバグを直す</td><td>1〜4</td></tr></table></div>
+<p><strong>発展</strong>（8・9）は、少し長めの問題です。できなくても次の章に進んでかまいません。</p>
+<ul><li>問題4以外は、<code>○○.mjs</code> の「ここを書く」を埋め（問題9はバグを直し）、<code>node --test ○○.test.mjs</code> ですべてのテストが通れば完成です。最初は、どのテストもほぼすべて失敗します。</li><li>テーブルは、どのテストでも、本文0節の5つのタスクから始まります（<a href="#f-exercises-task-db-mjs">task-db.mjs</a>。書き換えなくてよいファイルです）。</li><li><a href="#f-exercises-with-transaction-mjs">with-transaction.mjs</a>（本文4節）と <a href="#f-exercises-sqlite-errors-mjs">sqlite-errors.mjs</a>（本文6節）は、本文と同じ部品です。書き換えなくてよいファイルです。</li><li>関数を少し試したいときは、<code>node -e</code> で呼べます（<code>-e</code> は、続く文字列を JavaScript として動かすオプション）。
+<pre class="code sh">$ node -e &quot;import(&#x27;./find-tasks.mjs&#x27;).then(async (f) =&gt; { const { createTaskDb } = await import(&#x27;./task-db.mjs&#x27;); console.log(f.findByStatus(createTaskDb(), &#x27;todo&#x27;)); })&quot;</pre></li></ul>
+<h3 id="ex-check" data-toc="模範解答の確かめ方">模範解答の確かめ方</h3>
+<div class="tbl"><table><tr><th>問題</th><th>解答のファイル</th><th>確かめ方（<code>~/dev/part06/ch31-node-db/exercises</code> で実行）</th></tr><tr><td>1</td><td><a href="#f-solutions-find-tasks-mjs">find-tasks.mjs</a></td><td><code>MODULE=../solutions/find-tasks.mjs node --test find-tasks.test.mjs</code></td></tr><tr><td>2</td><td><a href="#f-solutions-order-by-mjs">order-by.mjs</a></td><td><code>MODULE=../solutions/order-by.mjs node --test order-by.test.mjs</code></td></tr><tr><td>3</td><td><a href="#f-solutions-add-migration-mjs">add-migration.mjs</a></td><td><code>MODULE=../solutions/add-migration.mjs node --test add-migration.test.mjs</code></td></tr><tr><td>4</td><td>このページ</td><td>—</td></tr><tr><td>5</td><td><a href="#f-solutions-task-repo-mjs">task-repo.mjs</a></td><td><code>MODULE=../solutions/task-repo.mjs node --test task-repo.test.mjs</code></td></tr><tr><td>6</td><td><a href="#f-solutions-bulk-tasks-mjs">bulk-tasks.mjs</a></td><td><code>MODULE=../solutions/bulk-tasks.mjs node --test bulk-tasks.test.mjs</code></td></tr><tr><td>7</td><td><a href="#f-solutions-db-problem-mjs">db-problem.mjs</a></td><td><code>MODULE=../solutions/db-problem.mjs node --test db-problem.test.mjs</code></td></tr><tr><td>8</td><td><a href="#f-solutions-task-app-mjs">task-app.mjs</a></td><td><code>MODULE=../solutions/task-app.mjs node --test task-app.test.mjs</code></td></tr><tr><td>9</td><td><a href="#f-solutions-repo-mjs">repo.mjs</a></td><td><code>MODULE=../solutions/repo.mjs node --test buggy-repo.test.mjs</code></td></tr></table></div>
+<p><code>MODULE=ファイル</code> を前に付けると、テストが読み込むファイルを、自分のものから模範解答に切り替えられます。<code>task-db.mjs</code>・<code>with-transaction.mjs</code>・<code>sqlite-errors.mjs</code> は、解答が <code>import</code> するので、<code>exercises/</code> と同じものを置いてあります。</p>
+<div class="toolbar"><button class="btn" id="open-all">解答をすべて開く</button><button class="btn" id="close-all">解答をすべて閉じる</button></div>
+<div class="ex" id="ex1">
+<h3 data-toc="1 値を ? で渡して探す"><span class="badge b-basic">基本</span>問題1 値を ? で渡して探す<label class="check"><input type="checkbox" data-done="ex1">できた</label></h3>
+<div class="meta">本文 1.1 ／ 使うファイル: <a href="#f-exercises-find-tasks-mjs">find-tasks.mjs</a>、<a href="#f-exercises-find-tasks-test-mjs">find-tasks.test.mjs</a></div>
+<p><a href="#f-exercises-find-tasks-mjs">find-tasks.mjs</a> に、タスクを探す関数を4つ書いてください（本文1.1節）。どの関数も、値を <code>?</code> か <code>$名前</code> で渡します。SQL の文字列に <code>${…}</code> で値を書き込むと、テストの最後の1つが失敗します。</p>
+<div class="tbl"><table><tr><th>関数</th><th>返すもの</th></tr><tr><td><code>findByStatus(db, status)</code></td><td><code>status</code> が同じタスクの <code>title</code> の配列（<code>id</code> の順）</td></tr><tr><td><code>searchTitle(db, word)</code></td><td><code>title</code> に <code>word</code> を含むタスクの <code>{ id, title }</code> の配列（<code>id</code> の順）。<code>word</code> に <code>&#x27;</code> があっても動く</td></tr><tr><td><code>dueBetween(db, from, to)</code></td><td><code>due_date</code> が <code>from</code> 以上 <code>to</code> 以下のタスクの <code>id</code> の配列（<code>due_date</code> の順、同じなら <code>id</code> の順）</td></tr><tr><td><code>overdue(db, { date, limit })</code></td><td>終わっていなくて（<code>done</code> でない）、<code>due_date</code> が <code>date</code> より前のタスクの <code>title</code> の配列（<code>due_date</code> の順に、<code>limit</code> 個まで）。<code>$date</code> と <code>$limit</code> の名前で渡す</td></tr></table></div>
+<div class="sim" data-sim="ex-ex1-1"></div>
+<details class="hint"><summary>ヒント</summary><div class="inner"><ul><li><code>searchTitle</code> は、本文の <code>quote.mjs</code> の「よい書き方」と同じ形です。<code>{ ...row }</code> で、ふつうのオブジェクトにして返します（第29章の解答と同じです）。</li><li><code>BETWEEN a AND b</code> は第30章 3.2節です。<code>LIMIT</code> にも <code>$limit</code> のように値を渡せます。</li><li><code>due_date</code> が <code>NULL</code> のタスクは、<code>&lt;</code> や <code>BETWEEN</code> で比べると「分からない」になり、選ばれません（第29章 3.1節）。</li></ul></div></details>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<pre class="code js">export function findByStatus(db, status) {
+  return db.prepare(&#x27;SELECT title FROM tasks WHERE status = ? ORDER BY id&#x27;).all(status).map((r) =&gt; r.title);
+}
+
+export function searchTitle(db, word) {
+  // % は SQL の中ではなく、渡す値の側に付ける
+  return db
+    .prepare(&#x27;SELECT id, title FROM tasks WHERE title LIKE ? ORDER BY id&#x27;)
+    .all(`%${word}%`)
+    .map((r) =&gt; ({ ...r }));
+}
+
+export function dueBetween(db, from, to) {
+  return db
+    .prepare(&#x27;SELECT id FROM tasks WHERE due_date BETWEEN ? AND ? ORDER BY due_date, id&#x27;)
+    .all(from, to)
+    .map((r) =&gt; r.id);
+}
+
+export function overdue(db, { date, limit }) {
+  return db
+    .prepare(
+      `SELECT title FROM tasks
+       WHERE status &lt;&gt; &#x27;done&#x27; AND due_date &lt; $date
+       ORDER BY due_date, id
+       LIMIT $limit`,
+    )
+    .all({ date, limit })
+    .map((r) =&gt; r.title);
+}</pre>
+<ul><li><code>searchTitle</code> の <code>`%${word}%`</code> は、SQL ではなく、<code>all()</code> に渡す<strong>値</strong>を作っています。値の中に <code>&#x27;</code> があっても、SQL の形は変わりません。</li><li><code>word</code> に <code>%</code> や <code>_</code> があると、<code>LIKE</code> の「何文字でもよい」「1文字」として働きます（<code>&#x27;%&#x27;</code> で探すと全部が合う）。SQL インジェクションではありませんが、文字そのものとして探したいときは、<code>LIKE ? ESCAPE &#x27;\&#x27;</code> と書き、値の中の <code>%</code>・<code>_</code> の前に <code>\</code> を付けます。</li><li><code>overdue</code> は、<code>$date</code>・<code>$limit</code> の名前で渡しました。<code>{ date, limit }</code> は <code>{ date: date, limit: limit }</code> の短い書き方です。名前で渡すと、<code>?</code> の順番を数えなくてよくなります。</li></ul>
+<div class="ans-file" id="f-solutions-find-tasks-mjs"><pre class="code js" data-cap="solutions/find-tasks.mjs">// 練習問題1 の模範解答
+
+export function findByStatus(db, status) {
+  return db.prepare(&#x27;SELECT title FROM tasks WHERE status = ? ORDER BY id&#x27;).all(status).map((r) =&gt; r.title);
+}
+
+export function searchTitle(db, word) {
+  // % は SQL の中ではなく、渡す値の側に付ける
+  return db
+    .prepare(&#x27;SELECT id, title FROM tasks WHERE title LIKE ? ORDER BY id&#x27;)
+    .all(`%${word}%`)
+    .map((r) =&gt; ({ ...r }));
+}
+
+export function dueBetween(db, from, to) {
+  return db
+    .prepare(&#x27;SELECT id FROM tasks WHERE due_date BETWEEN ? AND ? ORDER BY due_date, id&#x27;)
+    .all(from, to)
+    .map((r) =&gt; r.id);
+}
+
+export function overdue(db, { date, limit }) {
+  return db
+    .prepare(
+      `SELECT title FROM tasks
+       WHERE status &lt;&gt; &#x27;done&#x27; AND due_date &lt; $date
+       ORDER BY due_date, id
+       LIMIT $limit`,
+    )
+    .all({ date, limit })
+    .map((r) =&gt; r.title);
+}</pre></div>
+</div></details>
+</div>
+<div class="ex" id="ex2">
+<h3 data-toc="2 並べ方を許可リストで選ぶ"><span class="badge b-basic">基本</span>問題2 並べ方を許可リストで選ぶ<label class="check"><input type="checkbox" data-done="ex2">できた</label></h3>
+<div class="meta">本文 1.2 ／ 使うファイル: <a href="#f-exercises-order-by-mjs">order-by.mjs</a>、<a href="#f-exercises-order-by-test-mjs">order-by.test.mjs</a></div>
+<p>一覧の API の <code>?sort=-dueDate</code> のような指定を、<code>ORDER BY</code> の後ろに書く文字列に直す関数 <code>orderByClause(sort)</code> と、それを使う <code>listIds(db, sort)</code> を、<a href="#f-exercises-order-by-mjs">order-by.mjs</a> に書いてください（本文1.2節）。</p>
+<div class="tbl"><table><tr><th><code>sort</code></th><th>戻り値</th></tr><tr><td><code>&#x27;dueDate&#x27;</code></td><td><code>&#x27;due_date ASC, id ASC&#x27;</code></td></tr><tr><td><code>&#x27;-createdAt&#x27;</code>（<code>-</code> が付くと大きい順）</td><td><code>&#x27;created_at DESC, id ASC&#x27;</code></td></tr><tr><td><code>&#x27;title&#x27;</code></td><td><code>&#x27;title ASC, id ASC&#x27;</code></td></tr><tr><td><code>&#x27;id&#x27;</code>・<code>&#x27;-id&#x27;</code></td><td><code>&#x27;id ASC&#x27;</code>・<code>&#x27;id DESC&#x27;</code>（id のときは、後ろに id を付けない）</td></tr><tr><td><code>undefined</code>（書かない）</td><td><code>&#x27;id ASC&#x27;</code></td></tr><tr><td>それ以外（<code>&#x27;owner&#x27;</code>・<code>&#x27;due_date&#x27;</code>・<code>&#x27;title desc&#x27;</code>・<code>&#x27;&#x27;</code>・<code>&#x27;toString&#x27;</code> など）</td><td><code>RangeError</code> を投げる</td></tr></table></div>
+<p><code>listIds(db, sort)</code> は、<code>`SELECT id FROM tasks ORDER BY ${orderByClause(sort)}`</code> で、全部のタスクの id を返します。</p>
+<div class="sim" data-sim="ex-ex2-1"></div>
+<details class="hint"><summary>ヒント</summary><div class="inner"><ul><li>使える名前は <code>id</code>・<code>title</code>・<code>dueDate</code>・<code>createdAt</code> の4つです。本文1.2節の <code>SORTABLE</code> の形の表を作ります。</li><li><code>sort.startsWith(&#x27;-&#x27;)</code> で <code>-</code> が付いているか、<code>sort.slice(1)</code> で <code>-</code> を除いた残りが分かります。</li><li>引数の既定値（<code>function f(sort = &#x27;id&#x27;)</code>）を使うと、<code>undefined</code> のときの値を決められます。</li><li><code>listIds</code> で <code>orderByClause</code> が投げた <code>RangeError</code> は、そのまま外に出てかまいません。</li></ul></div></details>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<pre class="code js">// 外から来る名前 → 列の名前。ここに無いものは、SQL に入れない
+const SORTABLE = {
+  id: &#x27;id&#x27;,
+  title: &#x27;title&#x27;,
+  dueDate: &#x27;due_date&#x27;,
+  createdAt: &#x27;created_at&#x27;,
+};
+
+export function orderByClause(sort = &#x27;id&#x27;) {
+  const desc = sort.startsWith(&#x27;-&#x27;);
+  const key = desc ? sort.slice(1) : sort;
+  if (!Object.hasOwn(SORTABLE, key)) throw new RangeError(`並べ替えに使えない項目です: ${key}`);
+  const dir = desc ? &#x27;DESC&#x27; : &#x27;ASC&#x27;;
+  if (key === &#x27;id&#x27;) return `id ${dir}`;
+  return `${SORTABLE[key]} ${dir}, id ASC`; // 同じ値のときの順を、id で決める
+}
+
+export function listIds(db, sort) {
+  return db
+    .prepare(`SELECT id FROM tasks ORDER BY ${orderByClause(sort)}`)
+    .all()
+    .map((r) =&gt; r.id);
+}</pre>
+<ul><li><code>Object.hasOwn(SORTABLE, key)</code> の代わりに <code>SORTABLE[key] !== undefined</code> と書くと、<code>&#x27;toString&#x27;</code> が通ってしまいます（どのオブジェクトも、<code>toString</code> を受け継いで持っているため）。テストの <code>&#x27;toString&#x27;</code>・<code>&#x27;__proto__&#x27;</code> は、それを確かめています。</li><li><code>&#x27;due_date&#x27;</code>（列の名前そのもの）を断るのは、外に見せる名前（<code>dueDate</code>）と中の名前（<code>due_date</code>）を分けておくためです。後で列の名前を変えても、API の使い方は変わりません。</li><li><code>id</code> のときに後ろに <code>, id ASC</code> を付けないのは、<code>ORDER BY id DESC, id ASC</code> が意味の無い重なりになるからです（付けても結果は同じです）。</li></ul>
+<div class="ans-file" id="f-solutions-order-by-mjs"><pre class="code js" data-cap="solutions/order-by.mjs">// 練習問題2 の模範解答
+
+// 外から来る名前 → 列の名前。ここに無いものは、SQL に入れない
+const SORTABLE = {
+  id: &#x27;id&#x27;,
+  title: &#x27;title&#x27;,
+  dueDate: &#x27;due_date&#x27;,
+  createdAt: &#x27;created_at&#x27;,
+};
+
+export function orderByClause(sort = &#x27;id&#x27;) {
+  const desc = sort.startsWith(&#x27;-&#x27;);
+  const key = desc ? sort.slice(1) : sort;
+  if (!Object.hasOwn(SORTABLE, key)) throw new RangeError(`並べ替えに使えない項目です: ${key}`);
+  const dir = desc ? &#x27;DESC&#x27; : &#x27;ASC&#x27;;
+  if (key === &#x27;id&#x27;) return `id ${dir}`;
+  return `${SORTABLE[key]} ${dir}, id ASC`; // 同じ値のときの順を、id で決める
+}
+
+export function listIds(db, sort) {
+  return db
+    .prepare(`SELECT id FROM tasks ORDER BY ${orderByClause(sort)}`)
+    .all()
+    .map((r) =&gt; r.id);
+}</pre></div>
+</div></details>
+</div>
+<div class="ex" id="ex3">
+<h3 data-toc="3 マイグレーションを足す"><span class="badge b-basic">基本</span>問題3 マイグレーションを足す<label class="check"><input type="checkbox" data-done="ex3">できた</label></h3>
+<div class="meta">本文 5 ／ 使うファイル: <a href="#f-exercises-add-migration-mjs">add-migration.mjs</a>、<a href="#f-exercises-add-migration-test-mjs">add-migration.test.mjs</a></div>
+<p><a href="#f-exercises-add-migration-mjs">add-migration.mjs</a> には、本文5節の <code>MIGRATIONS</code>（手順 1〜3）と <code>migrate</code> が入っています。後ろに、手順を2つ足してください（本文5節）。1〜3 と <code>migrate</code> は書き換えません。</p>
+<div class="tbl"><table><tr><th>手順</th><th>すること</th></tr><tr><td>4</td><td><code>tasks</code> に <code>priority</code> の列を足す。整数で、<code>NULL</code> は許さず、書かなければ <code>2</code>。<code>1</code>〜<code>3</code> 以外は断る</td></tr><tr><td>5</td><td><code>WHERE status = ? ORDER BY due_date</code> が、探すのにも並べるのにもインデックスを使えるように、インデックスを作る</td></tr></table></div>
+<div class="sim" data-sim="ex-ex3-1"></div>
+<details class="hint"><summary>ヒント</summary><div class="inner"><ul><li>手順4は1つの <code>ALTER TABLE … ADD COLUMN …</code> の文です。列の後ろに、<code>NOT NULL</code>・<code>DEFAULT</code>・<code>CHECK</code> を並べて書けます（第29章 5節、本文5.1節の注意）。</li><li>手順5は、第30章 3.2節の「複数の列のインデックス」です。<code>status</code> で絞った後、<code>due_date</code> の順に並んでいれば、並べ替えの手間が要りません。テストは、<code>EXPLAIN QUERY PLAN</code> に <code>USE TEMP B-TREE FOR ORDER BY</code>（並べ替えのための一時的な表）が出ないことを確かめます。</li><li>テストは、版 3 まで進んだデータベースに行を入れてから、4・5 を足す場合も確かめます。</li></ul></div></details>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<pre class="code js">export const MIGRATIONS = [
+  // 1: タスクのテーブル
+  `CREATE TABLE tasks (
+     id         INTEGER PRIMARY KEY,
+     title      TEXT    NOT NULL CHECK (length(title) BETWEEN 1 AND 100),
+     status     TEXT    NOT NULL DEFAULT &#x27;todo&#x27; CHECK (status IN (&#x27;todo&#x27;, &#x27;doing&#x27;, &#x27;done&#x27;)),
+     due_date   TEXT,
+     created_at TEXT    NOT NULL,
+     updated_at TEXT    NOT NULL,
+     version    INTEGER NOT NULL DEFAULT 1
+   )`,
+  // 2: 終わっていないタスクの中では、題名が重ならない
+  `CREATE UNIQUE INDEX tasks_open_title ON tasks (title) WHERE status &lt;&gt; &#x27;done&#x27;`,
+  // 3: 終わった時刻の列を足す
+  `ALTER TABLE tasks ADD COLUMN completed_at TEXT`,
+  // 4: 優先度（1 高い・2 ふつう・3 低い）。今ある行には DEFAULT の 2 が入る
+  `ALTER TABLE tasks ADD COLUMN priority INTEGER NOT NULL DEFAULT 2 CHECK (priority BETWEEN 1 AND 3)`,
+  // 5: 「status ごとに、締め切りの順」で探すためのインデックス
+  `CREATE INDEX tasks_status_due_date ON tasks (status, due_date)`,
+];</pre>
+<ul><li>手順4で <code>DEFAULT 2</code> を書かないと、<code>NOT NULL</code> の列を足せません（今ある行に入れる値が無いため）。SQLite は <code>Cannot add a NOT NULL column with default value NULL</code> というエラーで断ります。</li><li>手順5を <code>(due_date, status)</code> の順にすると、<code>status = ?</code> で絞るのにインデックスを使えず、テストが失敗します。「<code>=</code> で絞る列を先、並べる列を後」が、複数の列のインデックスの決まった形です（第30章 3.2節の電話帳）。</li><li>手順1〜3は書き換えていません。もし手順1の <code>CREATE TABLE</code> に <code>priority</code> を足してしまうと、すでに版 3 まで進んだデータベースでは手順1が二度と動かないので、そこには <code>priority</code> が入らないままになります。テストの「版 3 で使っていたデータベースに足す」が、それを確かめています。</li></ul>
+<div class="ans-file" id="f-solutions-add-migration-mjs"><pre class="code js" data-cap="solutions/add-migration.mjs">// 練習問題3 の模範解答
+
+// 並べた順に1回ずつ動かす。一度配った手順は書き換えず、変えたいときは後ろに足す
+export const MIGRATIONS = [
+  // 1: タスクのテーブル
+  `CREATE TABLE tasks (
+     id         INTEGER PRIMARY KEY,
+     title      TEXT    NOT NULL CHECK (length(title) BETWEEN 1 AND 100),
+     status     TEXT    NOT NULL DEFAULT &#x27;todo&#x27; CHECK (status IN (&#x27;todo&#x27;, &#x27;doing&#x27;, &#x27;done&#x27;)),
+     due_date   TEXT,
+     created_at TEXT    NOT NULL,
+     updated_at TEXT    NOT NULL,
+     version    INTEGER NOT NULL DEFAULT 1
+   )`,
+  // 2: 終わっていないタスクの中では、題名が重ならない
+  `CREATE UNIQUE INDEX tasks_open_title ON tasks (title) WHERE status &lt;&gt; &#x27;done&#x27;`,
+  // 3: 終わった時刻の列を足す
+  `ALTER TABLE tasks ADD COLUMN completed_at TEXT`,
+  // 4: 優先度（1 高い・2 ふつう・3 低い）。今ある行には DEFAULT の 2 が入る
+  `ALTER TABLE tasks ADD COLUMN priority INTEGER NOT NULL DEFAULT 2 CHECK (priority BETWEEN 1 AND 3)`,
+  // 5: 「status ごとに、締め切りの順」で探すためのインデックス
+  `CREATE INDEX tasks_status_due_date ON tasks (status, due_date)`,
+];
+
+// 今の版（PRAGMA user_version）より後の手順を、1つずつトランザクションの中で動かす
+export function migrate(db, migrations = MIGRATIONS) {
+  const from = db.prepare(&#x27;PRAGMA user_version&#x27;).get().user_version;
+  for (let v = from; v &lt; migrations.length; v++) {
+    db.exec(&#x27;BEGIN&#x27;);
+    try {
+      db.exec(migrations[v]);
+      db.exec(`PRAGMA user_version = ${v + 1}`); // PRAGMA には ? が使えない。v は自分のコードの数なので、書き込んでよい
+      db.exec(&#x27;COMMIT&#x27;);
+    } catch (err) {
+      db.exec(&#x27;ROLLBACK&#x27;);
+      throw new Error(`マイグレーション ${v + 1} に失敗しました: ${err.message}`, { cause: err });
+    }
+  }
+  return { from, to: Math.max(from, migrations.length) };
+}</pre></div>
+</div></details>
+</div>
+<div class="ex" id="ex4">
+<h3 data-toc="4 安全な書き方を見分ける"><span class="badge b-basic">基本</span>問題4 安全な書き方を見分ける（調べる問題）<label class="check"><input type="checkbox" data-done="ex4">できた</label></h3>
+<div class="meta">本文 1, 2, 4 ／ 使うファイル: このページ</div>
+<p>次の (A)〜(F) は、どれも Web アプリのデータの層に書かれていたコードです。<code>req.query.word</code>・<code>req.query.sort</code>・<code>req.body</code> は、利用者が送ってきた値です。それぞれ「安全」か「危ない」かを答え、危ないものは、何が起きるかと、どう直すかを書いてください（本文1・2・4節）。</p>
+<pre class="code js">// (A)
+db.prepare(`SELECT * FROM tasks WHERE title LIKE &#x27;%${req.query.word}%&#x27;`).all();
+// (B)
+db.prepare(&#x27;SELECT * FROM tasks WHERE title LIKE ?&#x27;).all(`%${req.query.word}%`);
+// (C)
+db.prepare(`SELECT * FROM tasks ORDER BY ${req.query.sort}`).all();
+// (D)
+const col = { title: &#x27;title&#x27;, dueDate: &#x27;due_date&#x27; }[req.query.sort] ?? &#x27;id&#x27;;
+db.prepare(`SELECT * FROM tasks ORDER BY ${col}`).all();
+// (E)
+db.prepare(&#x27;INSERT INTO tasks (title, due_date, created_at, updated_at) VALUES (?, ?, ?, ?)&#x27;)
+  .run(req.body.title, req.body.dueDate, new Date(), new Date());
+// (F)
+await withTransaction(db, async () =&gt; {
+  const task = await repo.insert({ /* … */ });
+  await repo.update(task.id, { /* … */ });
+});</pre>
+<ol><li>(A)〜(F) のそれぞれについて、「安全」か「危ない」かと、その理由。</li><li>(D) では、<code>{ … }[req.query.sort]</code> に、<code>req.query.sort</code> が <code>&#x27;toString&#x27;</code> のときは何が入りますか。それで困ることはありますか（<code>?? &#x27;id&#x27;</code> の働きも考えてください）。</li><li>(A) を見つけたとき、「<code>&#x27;</code> を取り除いてから入れれば安全」という直し方は、なぜよくないのでしょうか。</li></ol>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<ol><li>それぞれの答え:
+<ul><li><strong>(A) 危ない。</strong> <code>req.query.word</code> が SQL の文字列に書き込まれています。<code>&#x27;</code> を含む値で SQL が壊れ、悪意のある人は SQL の意味を変えられます（SQL インジェクション）。(B) の形に直します。</li><li><strong>(B) 安全。</strong> 値は <code>?</code> で渡しています。<code>%</code> を付けているのは値の側です。</li><li><strong>(C) 危ない。</strong> 列の名前の所に、外から来た文字列をそのまま書き込んでいます。<code>?</code> で渡せない所なので、許可リストで選びます（(D) か、問題2の形）。</li><li><strong>(D) ほぼ安全</strong>（2. を参照）。SQL に入るのは、表の中の自分で書いた文字列か <code>&#x27;id&#x27;</code> だけです。</li><li><strong>(E) 危ない（動かない）。</strong> <code>new Date()</code> は <code>?</code> に渡せないので、<code>TypeError</code> で 500 になります（2つ目からの引数のオブジェクトはエラー。1つ目の引数なら、黙って <code>NULL</code> になります）。<code>req.body.dueDate</code> を送らなかったときも、<code>undefined</code> は渡せずに 500 です。日時は <code>toISOString()</code> の文字列にし、ボディの値は型を確かめ、無ければ <code>null</code> にしてから渡します。</li><li><strong>(F) 危ない。</strong> <code>withTransaction</code> は同期の関数を受け取る作りです。<code>async</code> の関数を渡すと、<code>fn()</code> は Promise をすぐに返し、<code>await</code> の続き（<code>repo.update</code>）が動く前に <code>COMMIT</code> されます。<code>update</code> が失敗しても、<code>catch</code> には届かず、<code>ROLLBACK</code> されません。<code>DatabaseSync</code> では、<code>prepare</code> した文を直接、同期で使います（本文4.1節）。</li></ul></li><li><code>{ … }[&#x27;toString&#x27;]</code> は、オブジェクトが受け継いでいる <code>toString</code> の<strong>関数</strong>です。<code>undefined</code> ではないので <code>?? &#x27;id&#x27;</code> は働かず、<code>`${col}`</code> が <code>function toString() { [native code] }</code> という文字列になり、SQL の文法のエラー（500）になります。SQL の意味は変えられないので、インジェクションにはなりませんが、利用者のせいで 500 が出るのは困ります。<code>Object.hasOwn</code> で調べるか、<code>Object.create(null)</code> で作った表（<code>toString</code> を持たない）を使います。</li><li>「危ない文字」を自分で数え上げると、抜けが出ます。<code>&#x27;</code> のほかにも、データベースの種類によって意味のある文字（<code>\</code> など）や、文字コードの違いを使う方法があり、全部を正しく取り除くのは難しいからです。また、<code>&#x27;</code> を取り除くと、<code>Let&#x27;s</code> のような正しい値まで変わってしまいます。<code>?</code> で渡せば、データベースが「これは値」と分かったうえで扱うので、どんな文字でも、そのまま正しく保存・検索できます。</li></ol>
+
+</div></details>
+</div>
+<div class="ex" id="ex5">
+<h3 data-toc="5 リポジトリにメソッドを足す"><span class="badge b-app">応用</span>問題5 リポジトリにメソッドを足す<label class="check"><input type="checkbox" data-done="ex5">できた</label></h3>
+<div class="meta">本文 2, 3 ／ 使うファイル: <a href="#f-exercises-task-repo-mjs">task-repo.mjs</a>、<a href="#f-exercises-task-repo-test-mjs">task-repo.test.mjs</a></div>
+<p><a href="#f-exercises-task-repo-mjs">task-repo.mjs</a> は、本文3節のリポジトリです。ここに、メソッドを3つ足してください（本文2・3節）。どのメソッドも、タスクの形（<code>dueDate</code> などキャメルケース。本文の <code>toTask</code>）で返します。</p>
+<div class="tbl"><table><tr><th>メソッド</th><th>返すもの</th></tr><tr><td><code>findByStatus(status)</code></td><td><code>status</code> が同じタスクの配列（<code>id</code> の順）</td></tr><tr><td><code>countByStatus()</code></td><td><code>{ todo: 数, doing: 数, done: 数 }</code>。1つも無い status も <code>0</code></td></tr><tr><td><code>listPage({ limit, after })</code></td><td><code>id</code> が <code>after</code> より大きいタスクを <code>id</code> の順に <code>limit</code> 個と、次のページの <code>after</code> に渡す値。<code>{ items, nextAfter }</code>。次が無ければ <code>nextAfter</code> は <code>null</code>。1ページ目では <code>after</code> を書かない（<code>0</code> として扱う）</td></tr></table></div>
+<pre class="code js">await repo.listPage({ limit: 2 });            // → { items: [タスク1, タスク2], nextAfter: 2 }
+await repo.listPage({ limit: 2, after: 2 });  // → { items: [タスク3, タスク4], nextAfter: 4 }
+await repo.listPage({ limit: 2, after: 4 });  // → { items: [タスク5], nextAfter: null }</pre>
+<div class="sim" data-sim="ex-ex5-1"></div>
+<details class="hint"><summary>ヒント</summary><div class="inner"><ul><li><code>countByStatus</code> は、第30章 2節の <code>GROUP BY status</code> です。結果に出てこない status のために、先に <code>{ todo: 0, doing: 0, done: 0 }</code> を作っておき、そこに入れていきます。</li><li><code>listPage</code> は、第30章 6節の「<code>LIMIT</code> に欲しい数 + 1」です。カーソルは id だけなので、<code>WHERE id &gt; ?</code> で足ります。</li><li>メソッドの中では、<code>toTask</code>（同じファイルの上にあります）を <code>map</code> に渡して変換します。</li></ul></div></details>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<pre class="code js">    // ここから下が、練習問題5 で足したもの
+
+    async findByStatus(status) {
+      return db.prepare(&#x27;SELECT * FROM tasks WHERE status = ? ORDER BY id&#x27;).all(status).map(toTask);
+    },
+
+    async countByStatus() {
+      const counts = { todo: 0, doing: 0, done: 0 }; // 1つも無い status も 0 で返すために、先に 0 を入れておく
+      for (const row of db.prepare(&#x27;SELECT status, count(*) AS n FROM tasks GROUP BY status&#x27;).all()) {
+        counts[row.status] = row.n;
+      }
+      return counts;
+    },
+
+    async listPage({ limit, after = 0 }) {
+      const rows = db.prepare(&#x27;SELECT * FROM tasks WHERE id &gt; ? ORDER BY id LIMIT ?&#x27;).all(after, limit + 1);
+      const items = rows.slice(0, limit).map(toTask);
+      return { items, nextAfter: rows.length &gt; limit ? items.at(-1).id : null };
+    },
+  };
+}</pre>
+<ul><li><code>countByStatus</code> の <code>for … of</code> は、<code>GROUP BY</code> の結果の行を1つずつ取り出し、<code>counts</code> に入れています。<code>done</code> のタスクが1つも無ければ、<code>done</code> の行は結果に出ないので、最初の <code>0</code> のまま残ります。</li><li><code>listPage</code> で <code>limit + 1</code> 個読み、<code>slice(0, limit)</code> で <code>limit</code> 個に切ります。読んだ数が <code>limit</code> より多ければ、次のページがあります（第30章 6節）。</li><li><code>items.at(-1).id</code> は、このページの最後のタスクの id です。</li></ul>
+<div class="ans-file" id="f-solutions-task-repo-mjs"><pre class="code js" data-cap="solutions/task-repo.mjs">// 練習問題5 の模範解答（本文3節のリポジトリに、3つのメソッドを足したもの）
+
+// JavaScript の名前 → 列の名前。ここに無い名前は、SQL に入れない（1節: 列の名前は ? で渡せないので、決めた中から選ぶ）
+const COLUMNS = {
+  title: &#x27;title&#x27;,
+  status: &#x27;status&#x27;,
+  dueDate: &#x27;due_date&#x27;,
+  createdAt: &#x27;created_at&#x27;,
+  updatedAt: &#x27;updated_at&#x27;,
+  completedAt: &#x27;completed_at&#x27;,
+  version: &#x27;version&#x27;,
+};
+
+function column(key) {
+  if (!Object.hasOwn(COLUMNS, key)) throw new Error(`知らない項目です: ${key}`);
+  return COLUMNS[key];
+}
+
+function toTask(row) {
+  if (!row) return null;
+  return {
+    id: row.id,
+    title: row.title,
+    status: row.status,
+    dueDate: row.due_date,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+    completedAt: row.completed_at,
+    version: row.version,
+  };
+}
+
+export function createSqliteTaskRepo(db) {
+  // 毎回同じ SQL は、最初に1回だけ prepare しておく
+  const listStmt = db.prepare(&#x27;SELECT * FROM tasks ORDER BY id&#x27;);
+  const getStmt = db.prepare(&#x27;SELECT * FROM tasks WHERE id = ?&#x27;);
+
+  return {
+    async list() {
+      return listStmt.all().map(toTask);
+    },
+
+    async get(id) {
+      return toTask(getStmt.get(id));
+    },
+
+    async insert(fields) {
+      const keys = Object.keys(fields);
+      const cols = keys.map(column).join(&#x27;, &#x27;);
+      const marks = keys.map(() =&gt; &#x27;?&#x27;).join(&#x27;, &#x27;);
+      const row = db
+        .prepare(`INSERT INTO tasks (${cols}) VALUES (${marks}) RETURNING *`)
+        .get(...keys.map((k) =&gt; fields[k]));
+      return toTask(row);
+    },
+
+    // expectedVersion を渡されたら、今の version が同じときだけ変える。無い・違うときは null
+    async update(id, fields, { expectedVersion } = {}) {
+      const keys = Object.keys(fields).filter((k) =&gt; k !== &#x27;id&#x27;); // id は変えさせない
+      if (keys.length === 0) return this.get(id);
+      const sets = keys.map((k) =&gt; `${column(k)} = ?`).join(&#x27;, &#x27;);
+      const values = keys.map((k) =&gt; fields[k]);
+      let sql = `UPDATE tasks SET ${sets} WHERE id = ?`;
+      values.push(id);
+      if (expectedVersion !== undefined) {
+        sql += &#x27; AND version = ?&#x27;;
+        values.push(expectedVersion);
+      }
+      return toTask(db.prepare(`${sql} RETURNING *`).get(...values));
+    },
+
+    async remove(id, { expectedVersion } = {}) {
+      const r =
+        expectedVersion === undefined
+          ? db.prepare(&#x27;DELETE FROM tasks WHERE id = ?&#x27;).run(id)
+          : db.prepare(&#x27;DELETE FROM tasks WHERE id = ? AND version = ?&#x27;).run(id, expectedVersion);
+      return r.changes &gt; 0;
+    },
+
+    // ここから下が、練習問題5 で足したもの
+
+    async findByStatus(status) {
+      return db.prepare(&#x27;SELECT * FROM tasks WHERE status = ? ORDER BY id&#x27;).all(status).map(toTask);
+    },
+
+    async countByStatus() {
+      const counts = { todo: 0, doing: 0, done: 0 }; // 1つも無い status も 0 で返すために、先に 0 を入れておく
+      for (const row of db.prepare(&#x27;SELECT status, count(*) AS n FROM tasks GROUP BY status&#x27;).all()) {
+        counts[row.status] = row.n;
+      }
+      return counts;
+    },
+
+    async listPage({ limit, after = 0 }) {
+      const rows = db.prepare(&#x27;SELECT * FROM tasks WHERE id &gt; ? ORDER BY id LIMIT ?&#x27;).all(after, limit + 1);
+      const items = rows.slice(0, limit).map(toTask);
+      return { items, nextAfter: rows.length &gt; limit ? items.at(-1).id : null };
+    },
+  };
+}</pre></div>
+</div></details>
+</div>
+<div class="ex" id="ex6">
+<h3 data-toc="6 何件もまとめて「全部か、何もしないか」"><span class="badge b-app">応用</span>問題6 何件もまとめて「全部か、何もしないか」<label class="check"><input type="checkbox" data-done="ex6">できた</label></h3>
+<div class="meta">本文 4 ／ 使うファイル: <a href="#f-exercises-bulk-tasks-mjs">bulk-tasks.mjs</a>、<a href="#f-exercises-bulk-tasks-test-mjs">bulk-tasks.test.mjs</a></div>
+<p><a href="#f-exercises-bulk-tasks-mjs">bulk-tasks.mjs</a> に、2つの関数を書いてください。どちらも、本文4節の <code>withTransaction</code> を使います。</p>
+<div class="tbl"><table><tr><th>関数</th><th>すること</th></tr><tr><td><code>importTasks(db, titles, now)</code></td><td><code>titles</code>（題名の配列）のタスクを全部作り（<code>created_at</code>・<code>updated_at</code> は <code>now</code>、ほかは既定の値）、作った id の配列を返す。1つでも作れなければ、1つも作らずに例外。例外のメッセージには、何件目（1 から数える）で失敗したかを <code>2 件目</code> のように入れる</td></tr><tr><td><code>completeMany(db, ids, now)</code></td><td><code>ids</code> のタスクを全部 <code>done</code> にし（<code>completed_at</code>・<code>updated_at</code> は <code>now</code>、<code>version</code> は 1 増やす）、変えた数を返す。無い id や、もう <code>done</code> のものが1つでもあれば、何も変えずに例外</td></tr></table></div>
+<div class="sim" data-sim="ex-ex6-1"></div>
+<details class="hint"><summary>ヒント</summary><div class="inner"><ul><li><code>withTransaction(db, () =&gt; { … })</code> の中では、<code>prepare</code> した文を直接使います（リポジトリの <code>async</code> のメソッドは使いません。本文4.1節）。</li><li>何件目かを知るには、<code>titles.map((title, i) =&gt; …)</code> の2つ目の引数 <code>i</code>（0 から数える）を使います。1つの INSERT を <code>try</code>・<code>catch</code> で囲み、<code>catch</code> で <code>throw new Error(…, { cause: err })</code> と投げ直せば、<code>withTransaction</code> が取り消してくれます。</li><li><code>completeMany</code> は、第30章 練習問題5の <code>completeTask</code> と同じく、<code>UPDATE … WHERE id = ? AND status &lt;&gt; &#x27;done&#x27;</code> の <code>changes</code> が 0 なら例外にします。</li><li>テストは、外側の <code>withTransaction</code> の中で2つの関数を呼び、外側が失敗したら、全部取り消されるかも確かめます。</li></ul></div></details>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<pre class="code js">import { withTransaction } from &#x27;./with-transaction.mjs&#x27;;
+
+export function importTasks(db, titles, now) {
+  const insert = db.prepare(&#x27;INSERT INTO tasks (title, created_at, updated_at) VALUES (?, ?, ?) RETURNING id&#x27;);
+  return withTransaction(db, () =&gt;
+    titles.map((title, i) =&gt; {
+      try {
+        return insert.get(title, now, now).id;
+      } catch (err) {
+        // 何件目で失敗したかを足して投げ直す（元のエラーは cause に残す）
+        throw new Error(`${i + 1} 件目（${title}）が作れません: ${err.message}`, { cause: err });
+      }
+    }),
+  );
+}
+
+export function completeMany(db, ids, now) {
+  const complete = db.prepare(`
+    UPDATE tasks SET status = &#x27;done&#x27;, completed_at = ?, updated_at = ?, version = version + 1
+    WHERE id = ? AND status &lt;&gt; &#x27;done&#x27;
+  `);
+  return withTransaction(db, () =&gt; {
+    for (const id of ids) {
+      if (complete.run(now, now, id).changes === 0) throw new Error(`タスク ${id} は無いか、もう終わっています`);
+    }
+    return ids.length;
+  });
+}</pre>
+<ul><li><code>importTasks</code> の内側の <code>try</code>・<code>catch</code> は、何件目かを足して投げ直すためのものです。投げ直した例外が <code>withTransaction</code> の <code>catch</code> に届き、そこで <code>ROLLBACK</code> されます。</li><li><code>titles.map(…)</code> の結果（id の配列）が、<code>withTransaction</code> の戻り値になります。</li><li>テストの最後の「外側のトランザクションの中で呼ぶ」では、<code>withTransaction</code> が <code>db.isTransaction</code> を見て、新しく <code>BEGIN</code> せずに外側に加わります。外側が失敗すると、2つの関数がした変更も、まとめて取り消されます。</li></ul>
+<div class="ans-file" id="f-solutions-bulk-tasks-mjs"><pre class="code js" data-cap="solutions/bulk-tasks.mjs">// 練習問題6 の模範解答
+import { withTransaction } from &#x27;./with-transaction.mjs&#x27;;
+
+export function importTasks(db, titles, now) {
+  const insert = db.prepare(&#x27;INSERT INTO tasks (title, created_at, updated_at) VALUES (?, ?, ?) RETURNING id&#x27;);
+  return withTransaction(db, () =&gt;
+    titles.map((title, i) =&gt; {
+      try {
+        return insert.get(title, now, now).id;
+      } catch (err) {
+        // 何件目で失敗したかを足して投げ直す（元のエラーは cause に残す）
+        throw new Error(`${i + 1} 件目（${title}）が作れません: ${err.message}`, { cause: err });
+      }
+    }),
+  );
+}
+
+export function completeMany(db, ids, now) {
+  const complete = db.prepare(`
+    UPDATE tasks SET status = &#x27;done&#x27;, completed_at = ?, updated_at = ?, version = version + 1
+    WHERE id = ? AND status &lt;&gt; &#x27;done&#x27;
+  `);
+  return withTransaction(db, () =&gt; {
+    for (const id of ids) {
+      if (complete.run(now, now, id).changes === 0) throw new Error(`タスク ${id} は無いか、もう終わっています`);
+    }
+    return ids.length;
+  });
+}</pre></div>
+</div></details>
+</div>
+<div class="ex" id="ex7">
+<h3 data-toc="7 制約のエラーを、分かる文にする"><span class="badge b-app">応用</span>問題7 制約のエラーを、分かる文にする<label class="check"><input type="checkbox" data-done="ex7">できた</label></h3>
+<div class="meta">本文 6 ／ 使うファイル: <a href="#f-exercises-db-problem-mjs">db-problem.mjs</a>、<a href="#f-exercises-db-problem-test-mjs">db-problem.test.mjs</a></div>
+<p>本文7節のサーバは、データベースのエラーを「ほかのデータとぶつかりました」のような、おおまかな文で返しました。<a href="#f-exercises-db-problem-mjs">db-problem.mjs</a> の <code>toProblem(err)</code> を、どの制約で断られたかで文を変えるように書いてください（本文6節）。</p>
+<div class="tbl"><table><tr><th>エラー</th><th>戻り値</th></tr><tr><td>UNIQUE で、<code>err.message</code> に <code>tasks.title</code> を含む</td><td><code>{ status: 409, detail: &#x27;同じ題名の、終わっていないタスクがあります&#x27; }</code></td></tr><tr><td>UNIQUE（ほか）・PRIMARY KEY</td><td><code>{ status: 409, detail: &#x27;ほかのデータとぶつかりました&#x27; }</code></td></tr><tr><td>CHECK で、<code>err.message</code> に <code>length(title)</code> を含む</td><td><code>{ status: 422, detail: &#x27;title は 1〜100 文字です&#x27; }</code></td></tr><tr><td>CHECK で、<code>err.message</code> に <code>status IN</code> を含む</td><td><code>{ status: 422, detail: &#x27;status は todo・doing・done のどれかです&#x27; }</code></td></tr><tr><td>CHECK（ほか）</td><td><code>{ status: 422, detail: &#x27;送られた値が決まりに合いません&#x27; }</code></td></tr><tr><td>NOT NULL（<code>err.message</code> は <code>NOT NULL constraint failed: tasks.列</code>）</td><td><code>{ status: 422, detail: &#x27;列 は必ず送ってください&#x27; }</code>（<code>列</code> は、その列の名前。例: <code>title は必ず送ってください</code>）</td></tr><tr><td>外部キー</td><td><code>{ status: 422, detail: &#x27;つながる先のデータがありません&#x27; }</code></td></tr><tr><td>ほかのデータベースのエラー</td><td><code>{ status: 500, detail: &#x27;サーバの中でエラーが起きました&#x27; }</code></td></tr><tr><td>データベースのエラーでない（<code>null</code>・<code>undefined</code> も）</td><td><code>null</code></td></tr></table></div>
+<div class="sim" data-sim="ex-ex7-1"></div>
+<details class="hint"><summary>ヒント</summary><div class="inner"><ul><li>エラーの番号は、<a href="#f-exercises-sqlite-errors-mjs">sqlite-errors.mjs</a> の <code>SQLITE</code> にあります（<code>SQLITE.CONSTRAINT_UNIQUE</code> など）。本文の <code>statusForDbError</code> と同じく、<code>switch (err.errcode)</code> で分けます。</li><li>文字列を含むかは <code>err.message.includes(&#x27;…&#x27;)</code> で分かります。</li><li>NOT NULL の列の名前は、正規表現 <code>/NOT NULL constraint failed: \w+\.(\w+)/</code> の <code>exec</code> で取り出せます（第4部 第18章）。<code>\w+</code> は英数字と <code>_</code> の並び、<code>\.</code> は <code>.</code> そのもの、<code>( … )</code> で囲んだ所が <code>m[1]</code> に入ります。</li><li>PostgreSQL のエラーには、断った制約の名前が <code>err.constraint</code> として別に入っています。文の中から探さなくてよいので、第32章では、もっと確かに見分けられます。</li></ul></div></details>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<pre class="code js">import { SQLITE } from &#x27;./sqlite-errors.mjs&#x27;;
+
+// NOT NULL のエラーの文 &#x27;NOT NULL constraint failed: tasks.title&#x27; から、列の名前を取り出す
+const NOT_NULL_COLUMN = /NOT NULL constraint failed: \w+\.(\w+)/;
+
+export function toProblem(err) {
+  if (err?.code !== &#x27;ERR_SQLITE_ERROR&#x27;) return null;
+  const msg = err.message;
+  switch (err.errcode) {
+    case SQLITE.CONSTRAINT_UNIQUE:
+      if (msg.includes(&#x27;tasks.title&#x27;)) return { status: 409, detail: &#x27;同じ題名の、終わっていないタスクがあります&#x27; };
+      return { status: 409, detail: &#x27;ほかのデータとぶつかりました&#x27; };
+    case SQLITE.CONSTRAINT_PRIMARYKEY:
+      return { status: 409, detail: &#x27;ほかのデータとぶつかりました&#x27; };
+    case SQLITE.CONSTRAINT_FOREIGNKEY:
+      return { status: 422, detail: &#x27;つながる先のデータがありません&#x27; };
+    case SQLITE.CONSTRAINT_CHECK:
+      if (msg.includes(&#x27;length(title)&#x27;)) return { status: 422, detail: &#x27;title は 1〜100 文字です&#x27; };
+      if (msg.includes(&#x27;status IN&#x27;)) return { status: 422, detail: &#x27;status は todo・doing・done のどれかです&#x27; };
+      return { status: 422, detail: &#x27;送られた値が決まりに合いません&#x27; };
+    case SQLITE.CONSTRAINT_NOTNULL: {
+      const m = NOT_NULL_COLUMN.exec(msg);
+      return { status: 422, detail: m ? `${m[1]} は必ず送ってください` : &#x27;送られていない値があります&#x27; };
+    }
+    default:
+      // SQL の書き間違いなど。中身は利用者に見せず、500 にする
+      return { status: 500, detail: &#x27;サーバの中でエラーが起きました&#x27; };
+  }
+}</pre>
+<ul><li><code>err?.code</code> の <code>?.</code> で、<code>err</code> が <code>undefined</code> のときもエラーにならずに <code>null</code> を返せます。</li><li><code>case SQLITE.CONSTRAINT_NOTNULL: { … }</code> の <code>{ }</code> は、<code>case</code> の中で <code>const</code> を使うためのものです（<code>switch</code> 全体で名前がぶつからないように）。</li><li>エラーの文から表や列の名前を探すのは、SQLite の文の書き方が変わると壊れる、弱いやり方です。PostgreSQL では、エラーに <code>constraint</code>（制約の名前）・<code>column</code>（列の名前）が別に入っているので、それを使います（第32章）。</li></ul>
+<div class="ans-file" id="f-solutions-db-problem-mjs"><pre class="code js" data-cap="solutions/db-problem.mjs">// 練習問題7 の模範解答
+import { SQLITE } from &#x27;./sqlite-errors.mjs&#x27;;
+
+// NOT NULL のエラーの文 &#x27;NOT NULL constraint failed: tasks.title&#x27; から、列の名前を取り出す
+const NOT_NULL_COLUMN = /NOT NULL constraint failed: \w+\.(\w+)/;
+
+export function toProblem(err) {
+  if (err?.code !== &#x27;ERR_SQLITE_ERROR&#x27;) return null;
+  const msg = err.message;
+  switch (err.errcode) {
+    case SQLITE.CONSTRAINT_UNIQUE:
+      if (msg.includes(&#x27;tasks.title&#x27;)) return { status: 409, detail: &#x27;同じ題名の、終わっていないタスクがあります&#x27; };
+      return { status: 409, detail: &#x27;ほかのデータとぶつかりました&#x27; };
+    case SQLITE.CONSTRAINT_PRIMARYKEY:
+      return { status: 409, detail: &#x27;ほかのデータとぶつかりました&#x27; };
+    case SQLITE.CONSTRAINT_FOREIGNKEY:
+      return { status: 422, detail: &#x27;つながる先のデータがありません&#x27; };
+    case SQLITE.CONSTRAINT_CHECK:
+      if (msg.includes(&#x27;length(title)&#x27;)) return { status: 422, detail: &#x27;title は 1〜100 文字です&#x27; };
+      if (msg.includes(&#x27;status IN&#x27;)) return { status: 422, detail: &#x27;status は todo・doing・done のどれかです&#x27; };
+      return { status: 422, detail: &#x27;送られた値が決まりに合いません&#x27; };
+    case SQLITE.CONSTRAINT_NOTNULL: {
+      const m = NOT_NULL_COLUMN.exec(msg);
+      return { status: 422, detail: m ? `${m[1]} は必ず送ってください` : &#x27;送られていない値があります&#x27; };
+    }
+    default:
+      // SQL の書き間違いなど。中身は利用者に見せず、500 にする
+      return { status: 500, detail: &#x27;サーバの中でエラーが起きました&#x27; };
+  }
+}</pre></div>
+</div></details>
+</div>
+<div class="ex" id="ex8">
+<h3 data-toc="8 ETag と If-Match で守るタスクの API"><span class="badge b-adv">発展</span>問題8 ETag と If-Match で守るタスクの API<label class="check"><input type="checkbox" data-done="ex8">できた</label></h3>
+<div class="meta">本文 3, 6, 7 ／ 使うファイル: <a href="#f-exercises-task-app-mjs">task-app.mjs</a>、<a href="#f-exercises-task-app-test-mjs">task-app.test.mjs</a></div>
+<p><a href="#f-exercises-task-app-mjs">task-app.mjs</a> の <code>createTaskApp(db)</code> に、ルートを4つ足してください（本文6・7節、第5部 第25章）。本文の <code>server.mjs</code> は、ボディの <code>version</code> で上書きの事故を防ぎました。この問題では、第25章と同じく、<code>ETag</code> と <code>If-Match</code> のヘッダで防ぎます。ETag は、タスクの <code>version</code> を <code>&quot;</code> で囲んだもの（version が 3 なら <code>&quot;3&quot;</code>）にします。</p>
+<div class="tbl"><table><tr><th>ルート</th><th>返すもの</th></tr><tr><td><code>GET /api/tasks/:id</code></td><td>200 とタスク。<code>ETag</code> ヘッダ。無ければ 404</td></tr><tr><td><code>POST /api/tasks</code>（ボディ <code>{ title, dueDate }</code>）</td><td>201 と作ったタスク。<code>Location: /api/tasks/id</code> と <code>ETag: &quot;1&quot;</code>。<code>title</code> が文字列でない・<code>dueDate</code> が文字列でも <code>null</code> でもない（書かないのは可）なら 422。題名が重なれば 409、長さが合わなければ 422（データベースの制約。エラーのミドルウェアが読み替える）</td></tr><tr><td><code>PATCH /api/tasks/:id</code>（ボディ <code>{ title, status }</code> のどれか）</td><td>無ければ 404。<code>If-Match</code> が無ければ 428、<code>&quot;数&quot;</code> の形でなければ 400、今の ETag と違えば 412。合えば変えて（<code>updatedAt</code> を今に、<code>version</code> を 1 増やし、<code>status</code> が <code>done</code> なら <code>completedAt</code> を今に、そうでなければ <code>null</code> に）、200 とタスクと新しい <code>ETag</code></td></tr><tr><td><code>DELETE /api/tasks/:id</code></td><td>無ければ 404。<code>If-Match</code> は PATCH と同じ（428・400・412）。合えば消して 204</td></tr></table></div>
+<p>エラーは、どれも Problem Details（<code>application/problem+json</code>）で返します。ファイルの下の方にあるエラーのミドルウェアは書いてあるので、<code>throw new HttpError(404, &#x27;…&#x27;)</code> のように投げれば、その形で返ります。データベースの制約のエラーは、<code>throw</code> しなくても（そのまま例外が出れば）、ミドルウェアが 409・422 に読み替えます。</p>
+<div class="sim" data-sim="ex-ex8-1"></div>
+<p>自分で試すときは、<code>node task-app.mjs</code> で、ポート 9428 で動かせます（ファイルの最後の <code>if (import.meta.main)</code> は、「<code>node task-app.mjs</code> のように直接動かしたときだけ」の意味です。テストから <code>import</code> したときは、サーバを立てません）。</p>
+<pre class="code sh">$ curl -i http://127.0.0.1:9428/api/tasks/2
+$ curl -i -X PATCH -H &#x27;content-type: application/json&#x27; -H &#x27;If-Match: &quot;1&quot;&#x27; -d &#x27;{&quot;status&quot;:&quot;done&quot;}&#x27; http://127.0.0.1:9428/api/tasks/2</pre>
+<p><code>-i</code> は、応答のヘッダも出すオプションです。</p>
+<details class="hint"><summary>ヒント</summary><div class="inner"><ul><li><code>If-Match</code> は <code>req.get(&#x27;If-Match&#x27;)</code> で読めます。<code>&quot;3&quot;</code> の形かは <code>/^&quot;(\d{1,9})&quot;$/</code> で確かめ、<code>m[1]</code> を <code>Number</code> にします。</li><li>404 → 428 → 400 → 412 の順に確かめます（無いタスクには、<code>If-Match</code> を確かめる前に 404）。確かめる所は、PATCH と DELETE で同じなので、関数にまとめると楽です。</li><li>確かめた後で、<code>repo.update(id, fields, { expectedVersion })</code> にも version を渡します。確かめてから変えるまでの間に、ほかの人が変えていたら、<code>null</code> が返るので 412 にします。</li><li>型の確かめ方は、本文の <code>server.mjs</code> の <code>mustBeString</code> と同じです。</li></ul></div></details>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<pre class="code js">  const etag = (task) =&gt; `&quot;${task.version}&quot;`;
+
+  // If-Match: &quot;3&quot; から 3 を取り出し、今のタスクの version と比べる。無ければ 428、形が違えば 400、違えば 412
+  function mustMatch(req, current) {
+    const header = req.get(&#x27;If-Match&#x27;);
+    if (header === undefined) throw new HttpError(428, &#x27;If-Match（読んだときの ETag）を送ってください&#x27;);
+    const m = /^&quot;(\d{1,9})&quot;$/.exec(header);
+    if (!m) throw new HttpError(400, &#x27;If-Match の形が違います（例: &quot;3&quot;）&#x27;);
+    if (Number(m[1]) !== current.version) throw new HttpError(412, &#x27;ほかの人が先に変えました。読み直してください&#x27;);
+  }
+
+  function mustBeString(value, name, { nullable = false } = {}) {
+    if (typeof value === &#x27;string&#x27; || (nullable &amp;&amp; value === null)) return value;
+    throw new HttpError(422, `${name} は文字列で送ってください`);
+  }
+
+  async function mustGet(idText) {
+    const task = await repo.get(parseId(idText));
+    if (!task) throw new HttpError(404, `タスク ${idText} はありません`);
+    return task;
+  }
+
+  app.get(&#x27;/api/tasks/:id&#x27;, async (req, res) =&gt; {
+    const task = await mustGet(req.params.id);
+    res.set(&#x27;ETag&#x27;, etag(task)).json(task);
+  });
+
+  app.post(&#x27;/api/tasks&#x27;, async (req, res) =&gt; {
+    const title = mustBeString(req.body?.title, &#x27;title&#x27;);
+    const dueDate = mustBeString(req.body?.dueDate ?? null, &#x27;dueDate&#x27;, { nullable: true });
+    const now = new Date().toISOString();
+    const task = await repo.insert({ title, status: &#x27;todo&#x27;, dueDate, createdAt: now, updatedAt: now, completedAt: null, version: 1 });
+    res.status(201).location(`/api/tasks/${task.id}`).set(&#x27;ETag&#x27;, etag(task)).json(task);
+  });
+
+  app.patch(&#x27;/api/tasks/:id&#x27;, async (req, res) =&gt; {
+    const current = await mustGet(req.params.id); // 無ければ 404
+    mustMatch(req, current);
+    const fields = { updatedAt: new Date().toISOString(), version: current.version + 1 };
+    if (req.body?.title !== undefined) fields.title = mustBeString(req.body.title, &#x27;title&#x27;);
+    if (req.body?.status !== undefined) {
+      fields.status = mustBeString(req.body.status, &#x27;status&#x27;);
+      fields.completedAt = fields.status === &#x27;done&#x27; ? fields.updatedAt : null;
+    }
+    // 確かめた後に、ほかの人が変えたかもしれないので、UPDATE でも version を確かめる
+    const task = await repo.update(current.id, fields, { expectedVersion: current.version });
+    if (!task) throw new HttpError(412, &#x27;ほかの人が先に変えました。読み直してください&#x27;);
+    res.set(&#x27;ETag&#x27;, etag(task)).json(task);
+  });
+
+  app.delete(&#x27;/api/tasks/:id&#x27;, async (req, res) =&gt; {
+    const current = await mustGet(req.params.id);
+    mustMatch(req, current);
+    if (!(await repo.remove(current.id, { expectedVersion: current.version }))) {
+      throw new HttpError(412, &#x27;ほかの人が先に変えました。読み直してください&#x27;);
+    }
+    res.sendStatus(204);
+  });</pre>
+<ul><li>PATCH と DELETE は、どちらも「<code>mustGet</code> で 404 → <code>mustMatch</code> で 428・400・412」の順にしました。第25章の <code>evaluatePreconditions</code> と同じく、無いものには、先に 404 を返します。</li><li><code>mustMatch</code> で version を確かめた後、<code>repo.update</code> にも <code>expectedVersion</code> を渡しています。<code>mustGet</code> と <code>update</code> の間に <code>await</code> があるので、その間に、ほかのリクエストが同じタスクを変えるかもしれません。<code>UPDATE … WHERE version = ?</code> は、確かめることと変えることを1つの SQL でするので、その隙間がありません。</li><li>ETag を <code>&quot;version&quot;</code> にしたのは、version が変われば必ず ETag も変わるからです。第25章のように、本文のハッシュから作る方法もありますが、データベースに version があれば、それを使うのがいちばん簡単です。</li></ul>
+<div class="ans-file" id="f-solutions-task-app-mjs"><pre class="code js" data-cap="solutions/task-app.mjs">// 練習問題8 の模範解答
+// 試す: node task-app.mjs   （ポート 9428。別のターミナルで curl -i http://127.0.0.1:9428/api/tasks/2）
+// 確かめ方: node --test task-app.test.mjs
+import http from &#x27;node:http&#x27;;
+import express from &#x27;express&#x27;;
+import { createSqliteTaskRepo } from &#x27;./task-repo.mjs&#x27;;
+import { statusForDbError } from &#x27;./sqlite-errors.mjs&#x27;;
+import { createTaskDb } from &#x27;./task-db.mjs&#x27;;
+
+class HttpError extends Error {
+  constructor(status, detail) {
+    super(detail);
+    this.status = status;
+  }
+}
+const parseId = (s) =&gt; (/^[1-9]\d{0,8}$/.test(s) ? Number(s) : null);
+
+export function createTaskApp(db) {
+  const repo = createSqliteTaskRepo(db);
+  const app = express();
+  app.disable(&#x27;x-powered-by&#x27;);
+  app.use(express.json());
+
+  app.get(&#x27;/api/tasks&#x27;, async (req, res) =&gt; {
+    res.json(await repo.list());
+  });
+
+  const etag = (task) =&gt; `&quot;${task.version}&quot;`;
+
+  // If-Match: &quot;3&quot; から 3 を取り出し、今のタスクの version と比べる。無ければ 428、形が違えば 400、違えば 412
+  function mustMatch(req, current) {
+    const header = req.get(&#x27;If-Match&#x27;);
+    if (header === undefined) throw new HttpError(428, &#x27;If-Match（読んだときの ETag）を送ってください&#x27;);
+    const m = /^&quot;(\d{1,9})&quot;$/.exec(header);
+    if (!m) throw new HttpError(400, &#x27;If-Match の形が違います（例: &quot;3&quot;）&#x27;);
+    if (Number(m[1]) !== current.version) throw new HttpError(412, &#x27;ほかの人が先に変えました。読み直してください&#x27;);
+  }
+
+  function mustBeString(value, name, { nullable = false } = {}) {
+    if (typeof value === &#x27;string&#x27; || (nullable &amp;&amp; value === null)) return value;
+    throw new HttpError(422, `${name} は文字列で送ってください`);
+  }
+
+  async function mustGet(idText) {
+    const task = await repo.get(parseId(idText));
+    if (!task) throw new HttpError(404, `タスク ${idText} はありません`);
+    return task;
+  }
+
+  app.get(&#x27;/api/tasks/:id&#x27;, async (req, res) =&gt; {
+    const task = await mustGet(req.params.id);
+    res.set(&#x27;ETag&#x27;, etag(task)).json(task);
+  });
+
+  app.post(&#x27;/api/tasks&#x27;, async (req, res) =&gt; {
+    const title = mustBeString(req.body?.title, &#x27;title&#x27;);
+    const dueDate = mustBeString(req.body?.dueDate ?? null, &#x27;dueDate&#x27;, { nullable: true });
+    const now = new Date().toISOString();
+    const task = await repo.insert({ title, status: &#x27;todo&#x27;, dueDate, createdAt: now, updatedAt: now, completedAt: null, version: 1 });
+    res.status(201).location(`/api/tasks/${task.id}`).set(&#x27;ETag&#x27;, etag(task)).json(task);
+  });
+
+  app.patch(&#x27;/api/tasks/:id&#x27;, async (req, res) =&gt; {
+    const current = await mustGet(req.params.id); // 無ければ 404
+    mustMatch(req, current);
+    const fields = { updatedAt: new Date().toISOString(), version: current.version + 1 };
+    if (req.body?.title !== undefined) fields.title = mustBeString(req.body.title, &#x27;title&#x27;);
+    if (req.body?.status !== undefined) {
+      fields.status = mustBeString(req.body.status, &#x27;status&#x27;);
+      fields.completedAt = fields.status === &#x27;done&#x27; ? fields.updatedAt : null;
+    }
+    // 確かめた後に、ほかの人が変えたかもしれないので、UPDATE でも version を確かめる
+    const task = await repo.update(current.id, fields, { expectedVersion: current.version });
+    if (!task) throw new HttpError(412, &#x27;ほかの人が先に変えました。読み直してください&#x27;);
+    res.set(&#x27;ETag&#x27;, etag(task)).json(task);
+  });
+
+  app.delete(&#x27;/api/tasks/:id&#x27;, async (req, res) =&gt; {
+    const current = await mustGet(req.params.id);
+    mustMatch(req, current);
+    if (!(await repo.remove(current.id, { expectedVersion: current.version }))) {
+      throw new HttpError(412, &#x27;ほかの人が先に変えました。読み直してください&#x27;);
+    }
+    res.sendStatus(204);
+  });
+
+  // エラーを Problem Details にする（書き換えなくてよい）
+  app.use((err, req, res, next) =&gt; {
+    const dbStatus = statusForDbError(err);
+    const known = err instanceof HttpError || err.expose === true;
+    const status = known ? err.status : (dbStatus ?? 500);
+    if (status === 500) console.error(err);
+    res.status(status).type(&#x27;application/problem+json&#x27;).json({
+      type: &#x27;about:blank&#x27;,
+      title: http.STATUS_CODES[status],
+      status,
+      detail: known ? err.message : dbStatus ? &#x27;送られた値が、データの決まりに合いません&#x27; : &#x27;サーバの中でエラーが起きました&#x27;,
+    });
+  });
+  return app;
+}
+
+// node task-app.mjs で直接動かしたときだけ、サーバを立てる（テストから import したときは立てない）
+if (import.meta.main) {
+  createTaskApp(createTaskDb()).listen(9428, &#x27;127.0.0.1&#x27;, () =&gt; console.log(&#x27;http://127.0.0.1:9428/api/tasks で待っています（Ctrl+C で止める）&#x27;));
+}</pre></div>
+</div></details>
+</div>
+<div class="ex" id="ex9">
+<h3 data-toc="9 リポジトリのバグを直す"><span class="badge b-adv">発展</span>問題9 リポジトリのバグを直す<label class="check"><input type="checkbox" data-done="ex9">できた</label></h3>
+<div class="meta">本文 1〜4 ／ 使うファイル: <a href="#f-exercises-buggy-repo-mjs">buggy-repo.mjs</a>、<a href="#f-exercises-buggy-repo-test-mjs">buggy-repo.test.mjs</a></div>
+<p><a href="#f-exercises-buggy-repo-mjs">buggy-repo.mjs</a> の <code>createBuggyRepo(db)</code> には、合わせて 5 か所のバグがあります。次の仕様に合わせて直してください（本文1〜4節）。</p>
+<div class="tbl"><table><tr><th>メソッド</th><th>仕様</th></tr><tr><td><code>findByTitle(title)</code></td><td>題名がちょうど <code>title</code> のタスク（いちばん小さい id のもの）。無ければ <code>null</code>。<code>&#x27;</code> を含む題名でも探せる</td></tr><tr><td><code>insert({ title, dueDate, now })</code></td><td>タスクを作り、タスクの形（<code>dueDate</code> などキャメルケース）で返す</td></tr><tr><td><code>update(id, fields, { expectedVersion })</code></td><td><code>fields</code> の名前（<code>dueDate</code> などキャメルケース）の列を変え、変えた後のタスクを返す。知らない名前があれば例外。<code>expectedVersion</code> を渡されたら、今の version が同じときだけ変え、違えば <code>null</code></td></tr><tr><td><code>completeAll(ids, now)</code></td><td>全部を <code>done</code> にして数を返す。1つでも失敗したら、全部取り消して例外。失敗の後も、次の呼び出しが動く</td></tr></table></div>
+<div class="sim" data-sim="ex-ex9-1"></div>
+<details class="hint"><summary>ヒント</summary><div class="inner"><ul><li>テストの失敗のメッセージ（<code>no such column</code>・<code>near &quot;s&quot;: syntax error</code> など）が、どの節の話かを考えます。</li><li><code>update</code> のバグは2つあります。1つは本文3.1節の <code>column(key)</code>、もう1つは第30章 5節です。</li><li><code>completeAll</code> の <code>catch</code> で何が足りないかは、本文4.1節の <code>withTransaction</code> と比べると分かります。</li></ul></div></details>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<pre class="code js">export function createBuggyRepo(db) {
+  return {
+    async findByTitle(title) {
+      // 直した所1: 値を SQL に書き込むと、&#x27; を含む題名で SQL が壊れる。? で渡す
+      return toTask(db.prepare(&#x27;SELECT * FROM tasks WHERE title = ? ORDER BY id&#x27;).get(title));
+    },
+
+    async insert({ title, dueDate = null, now }) {
+      const r = db
+        .prepare(&#x27;INSERT INTO tasks (title, due_date, created_at, updated_at) VALUES (?, ?, ?, ?)&#x27;)
+        .run(title, dueDate, now, now);
+      // 直した所2: 行のまま返していた（due_date・null prototype）。toTask でタスクの形にする
+      return toTask(db.prepare(&#x27;SELECT * FROM tasks WHERE id = ?&#x27;).get(r.lastInsertRowid));
+    },
+
+    async update(id, fields, { expectedVersion } = {}) {
+      const keys = Object.keys(fields);
+      // 直した所3: dueDate のような名前は列の名前ではない。決めた表（COLUMNS）で列の名前に直し、無い名前は断る
+      const sets = keys
+        .map((k) =&gt; {
+          if (!Object.hasOwn(COLUMNS, k)) throw new Error(`知らない項目です: ${k}`);
+          return `${COLUMNS[k]} = ?`;
+        })
+        .join(&#x27;, &#x27;);
+      const values = keys.map((k) =&gt; fields[k]);
+      // 直した所4: expectedVersion を使っていなかった。渡されたら WHERE に足す
+      if (expectedVersion === undefined) {
+        return toTask(db.prepare(`UPDATE tasks SET ${sets} WHERE id = ? RETURNING *`).get(...values, id));
+      }
+      return toTask(db.prepare(`UPDATE tasks SET ${sets} WHERE id = ? AND version = ? RETURNING *`).get(...values, id, expectedVersion));
+    },
+
+    async completeAll(ids, now) {
+      const complete = db.prepare(`UPDATE tasks SET status = &#x27;done&#x27;, completed_at = ?, version = version + 1 WHERE id = ? AND status &lt;&gt; &#x27;done&#x27;`);
+      db.exec(&#x27;BEGIN&#x27;);
+      try {
+        for (const id of ids) {
+          if (complete.run(now, id).changes === 0) throw new Error(`タスク ${id} は無いか、もう終わっています`);
+        }
+        db.exec(&#x27;COMMIT&#x27;);
+        return ids.length;
+      } catch (err) {
+        db.exec(&#x27;ROLLBACK&#x27;); // 直した所5: 取り消さないと、先に done にした分が残り、トランザクションも開いたままになる
+        throw err;
+      }
+    },
+  };
+}</pre>
+<div class="tbl"><table><tr><th>メソッド</th><th>バグ</th><th>起きていたこと</th></tr><tr><td><code>findByTitle</code></td><td>値を SQL の文字列に書き込んでいた</td><td><code>Let&#x27;s ストレッチ</code> で <code>near &quot;s&quot;: syntax error</code></td></tr><tr><td><code>insert</code></td><td>行をそのまま返していた</td><td><code>due_date</code>・<code>created_at</code> のまま、<code>[Object: null prototype]</code></td></tr><tr><td><code>update</code></td><td><code>fields</code> の名前を、そのまま列の名前にしていた</td><td><code>dueDate</code> で <code>no such column: dueDate</code>。知らない名前も SQL に入ってしまう</td></tr><tr><td><code>update</code></td><td><code>expectedVersion</code> を使っていなかった</td><td>古い version でも上書きした</td></tr><tr><td><code>completeAll</code></td><td><code>catch</code> で <code>ROLLBACK</code> していなかった</td><td>先に done にした分が残り、トランザクションも開いたままで、次の <code>BEGIN</code> が失敗する</td></tr></table></div>
+<div class="ans-file" id="f-solutions-repo-mjs"><pre class="code js" data-cap="solutions/repo.mjs">// 練習問題9 の模範解答: buggy-repo.mjs の 5 か所を直したもの
+// 確かめ方（exercises で）: MODULE=../solutions/repo.mjs node --test buggy-repo.test.mjs
+
+const COLUMNS = {
+  title: &#x27;title&#x27;,
+  status: &#x27;status&#x27;,
+  dueDate: &#x27;due_date&#x27;,
+  createdAt: &#x27;created_at&#x27;,
+  updatedAt: &#x27;updated_at&#x27;,
+  completedAt: &#x27;completed_at&#x27;,
+  version: &#x27;version&#x27;,
+};
+
+function toTask(row) {
+  if (!row) return null;
+  return {
+    id: row.id,
+    title: row.title,
+    status: row.status,
+    dueDate: row.due_date,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+    completedAt: row.completed_at,
+    version: row.version,
+  };
+}
+
+export function createBuggyRepo(db) {
+  return {
+    async findByTitle(title) {
+      // 直した所1: 値を SQL に書き込むと、&#x27; を含む題名で SQL が壊れる。? で渡す
+      return toTask(db.prepare(&#x27;SELECT * FROM tasks WHERE title = ? ORDER BY id&#x27;).get(title));
+    },
+
+    async insert({ title, dueDate = null, now }) {
+      const r = db
+        .prepare(&#x27;INSERT INTO tasks (title, due_date, created_at, updated_at) VALUES (?, ?, ?, ?)&#x27;)
+        .run(title, dueDate, now, now);
+      // 直した所2: 行のまま返していた（due_date・null prototype）。toTask でタスクの形にする
+      return toTask(db.prepare(&#x27;SELECT * FROM tasks WHERE id = ?&#x27;).get(r.lastInsertRowid));
+    },
+
+    async update(id, fields, { expectedVersion } = {}) {
+      const keys = Object.keys(fields);
+      // 直した所3: dueDate のような名前は列の名前ではない。決めた表（COLUMNS）で列の名前に直し、無い名前は断る
+      const sets = keys
+        .map((k) =&gt; {
+          if (!Object.hasOwn(COLUMNS, k)) throw new Error(`知らない項目です: ${k}`);
+          return `${COLUMNS[k]} = ?`;
+        })
+        .join(&#x27;, &#x27;);
+      const values = keys.map((k) =&gt; fields[k]);
+      // 直した所4: expectedVersion を使っていなかった。渡されたら WHERE に足す
+      if (expectedVersion === undefined) {
+        return toTask(db.prepare(`UPDATE tasks SET ${sets} WHERE id = ? RETURNING *`).get(...values, id));
+      }
+      return toTask(db.prepare(`UPDATE tasks SET ${sets} WHERE id = ? AND version = ? RETURNING *`).get(...values, id, expectedVersion));
+    },
+
+    async completeAll(ids, now) {
+      const complete = db.prepare(`UPDATE tasks SET status = &#x27;done&#x27;, completed_at = ?, version = version + 1 WHERE id = ? AND status &lt;&gt; &#x27;done&#x27;`);
+      db.exec(&#x27;BEGIN&#x27;);
+      try {
+        for (const id of ids) {
+          if (complete.run(now, id).changes === 0) throw new Error(`タスク ${id} は無いか、もう終わっています`);
+        }
+        db.exec(&#x27;COMMIT&#x27;);
+        return ids.length;
+      } catch (err) {
+        db.exec(&#x27;ROLLBACK&#x27;); // 直した所5: 取り消さないと、先に done にした分が残り、トランザクションも開いたままになる
+        throw err;
+      }
+    },
+  };
+}</pre></div>
+</div></details>
+</div>
+<div class="pager"><a href="#text">← 本文に戻る</a><a href="../../README.md">次: 第6部 データベース →</a></div>
+</article>
+</section>
+<section class="view" id="view-samples" data-view="samples" hidden>
+<article>
+<h2 id="samples-top" data-toc="サンプルの一覧">第31章 サンプル</h2>
+<h3>本文の「手を動かす」で書くプログラムの完成形</h3>
+<div class="tbl"><table><tr><th>ファイル</th><th>内容</th><th>本文の節</th></tr><tr><td><a href="#f-samples-quote-mjs">quote.mjs</a></td><td>値を SQL に書き込むと <code>&#x27;</code> で壊れること、<code>?</code> と <code>$名前</code> で渡すと壊れないこと</td><td>1.1</td></tr><tr><td><a href="#f-samples-row-map-mjs">row-map.mjs</a></td><td>行（<code>due_date</code>）をタスク（<code>dueDate</code>）に変換する <code>toTask</code></td><td>2.1</td></tr><tr><td><a href="#f-samples-task-repo-mjs">task-repo.mjs</a></td><td>部品: <code>createSqliteTaskRepo(db)</code>。第5部と同じ形（<code>list</code>・<code>get</code>・<code>insert</code>・<code>update</code>・<code>remove</code>）のリポジトリ</td><td>3.1</td></tr><tr><td><a href="#f-samples-repo-try-mjs">repo-try.mjs</a></td><td>リポジトリを試す（<code>expectedVersion</code>、知らない項目）</td><td>3.1</td></tr><tr><td><a href="#f-samples-with-transaction-mjs">with-transaction.mjs</a></td><td>部品: <code>withTransaction(db, fn)</code></td><td>4.1</td></tr><tr><td><a href="#f-samples-tx-mjs">tx.mjs</a></td><td><code>withTransaction</code> を試す（途中の失敗で、全部取り消される）</td><td>4.1</td></tr><tr><td><a href="#f-samples-migrations-mjs">migrations.mjs</a></td><td>部品: <code>MIGRATIONS</code> と <code>migrate(db)</code>（<code>PRAGMA user_version</code>）</td><td>5.1</td></tr><tr><td><a href="#f-samples-migrate-try-mjs">migrate-try.mjs</a></td><td>ファイルのデータベース <code>app.db</code> にマイグレーションをかける</td><td>5.1</td></tr><tr><td><a href="#f-samples-sqlite-errors-mjs">sqlite-errors.mjs</a></td><td>部品: <code>statusForDbError(err)</code>。制約のエラーを 409・422 に</td><td>6.1</td></tr><tr><td><a href="#f-samples-db-errors-mjs">db-errors.mjs</a></td><td>どの制約で断られたかを、<code>errcode</code> で見分ける</td><td>6.1</td></tr><tr><td><a href="#f-samples-server-mjs">server.mjs</a></td><td>タスクを <code>tasks.db</code> に保存する Express の API（ポート 9427）</td><td>7.1</td></tr></table></div>
+<h3>部品</h3>
+<div class="tbl"><table><tr><th>ファイル</th><th>内容</th></tr><tr><td><a href="#f-samples-task-db-mjs">task-db.mjs</a></td><td><code>createTaskDb()</code>: メモリの中に、<code>tasks</code> と5つのタスクを作って返す（本文0節の表）</td></tr></table></div>
+<h3>動かし方</h3>
+<p><code>~/dev/part06/ch31-node-db</code> で動かします。</p>
+<pre class="code sh">$ cd ~/dev/part06/ch31-node-db
+$ node samples/quote.mjs
+$ node samples/migrate-try.mjs     # 今いるフォルダに app.db を作る
+$ node samples/server.mjs          # 今いるフォルダに tasks.db を作る。Ctrl+C で止める</pre>
+<ul><li><code>server.mjs</code> は、ポート 9427 で待ちます。別のターミナルから <code>curl -s http://127.0.0.1:9427/api/tasks</code> で試します</li><li><code>server.mjs</code> のデータベースのファイルは、環境変数 <code>TASKS_DB</code> で変えられます（例: <code>TASKS_DB=other.db node samples/server.mjs</code>）</li><li><code>app.db</code>・<code>tasks.db</code> は、消してかまいません（消すと、空のデータベースから作り直します）</li></ul>
+<h3 id="grp-samples" data-toc="samples/ のファイル">samples/ のファイル</h3>
+<div class="sample" id="f-samples-app-db"><h4>samples/app.db</h4><p class="file-note">バイナリのファイルなので、中身は表示しません（12288 バイト）。</p></div>
+<div class="sample" id="f-samples-db-errors-mjs"><h4>samples/db-errors.mjs</h4><pre class="code js" data-cap="samples/db-errors.mjs">// 第31章 6節で書く、制約のエラーを見分けるプログラムの完成形
+// 使い方（~/dev/part06/ch31-node-db で）: node samples/db-errors.mjs
+import { createTaskDb } from &#x27;./task-db.mjs&#x27;;
+import { statusForDbError } from &#x27;./sqlite-errors.mjs&#x27;;
+
+const db = createTaskDb();
+const insert = db.prepare(&#x27;INSERT INTO tasks (title, status, created_at, updated_at) VALUES (?, ?, ?, ?)&#x27;);
+const now = &#x27;2026-11-11T00:00:00.000Z&#x27;;
+
+const tries = [
+  [&#x27;本を返す&#x27;, &#x27;todo&#x27;], // 終わっていない「本を返す」がもうある
+  [&#x27;牛乳を買う&#x27;, &#x27;todo&#x27;], // 「牛乳を買う」は done なので、ぶつからない
+  [&#x27;x&#x27;.repeat(101), &#x27;todo&#x27;], // 101 文字
+  [&#x27;昼寝&#x27;, &#x27;sleeping&#x27;], // 決まっていない status
+  [null, &#x27;todo&#x27;], // 題名が無い
+];
+for (const [title, status] of tries) {
+  try {
+    insert.run(title, status, now, now);
+    console.log(`OK   ${String(title).slice(0, 10)}`);
+  } catch (err) {
+    console.log(`${statusForDbError(err)}  errcode=${err.errcode}  ${err.message}`);
+  }
+}
+
+try {
+  db.prepare(&#x27;SELECT * FROM taskz&#x27;).all(); // 表の名前の書き間違い
+} catch (err) {
+  console.log(`${statusForDbError(err)} errcode=${err.errcode}  ${err.message}（制約ではないので 500 にする）`);
+}
+db.close();</pre></div>
+<div class="sample" id="f-samples-migrate-try-mjs"><h4>samples/migrate-try.mjs</h4><pre class="code js" data-cap="samples/migrate-try.mjs">// 第31章 5節で書く、ファイルのデータベースにマイグレーションをかけるプログラムの完成形
+// 使い方（~/dev/part06/ch31-node-db で）: node samples/migrate-try.mjs   （今いるフォルダに app.db を作る）
+import { DatabaseSync } from &#x27;node:sqlite&#x27;;
+import { migrate } from &#x27;./migrations.mjs&#x27;;
+
+const db = new DatabaseSync(&#x27;app.db&#x27;);
+const { from, to } = migrate(db);
+console.log(from === to ? `もう最新です（版 ${to}）` : `版 ${from} → ${to} にしました`);
+console.log(&#x27;列:&#x27;, db.prepare(&#x27;PRAGMA table_info(tasks)&#x27;).all().map((c) =&gt; c.name).join(&#x27;, &#x27;));
+db.close();</pre></div>
+<div class="sample" id="f-samples-migrations-mjs"><h4>samples/migrations.mjs</h4><pre class="code js" data-cap="samples/migrations.mjs">// 第31章 5節で書く、マイグレーション（テーブルの形を順に変えていく手順）の完成形
+// 使い方: import { migrate } from &#x27;./migrations.mjs&#x27;;  migrate(db);
+
+// 並べた順に1回ずつ動かす。一度配った手順は書き換えず、変えたいときは後ろに足す
+export const MIGRATIONS = [
+  // 1: タスクのテーブル
+  `CREATE TABLE tasks (
+     id         INTEGER PRIMARY KEY,
+     title      TEXT    NOT NULL CHECK (length(title) BETWEEN 1 AND 100),
+     status     TEXT    NOT NULL DEFAULT &#x27;todo&#x27; CHECK (status IN (&#x27;todo&#x27;, &#x27;doing&#x27;, &#x27;done&#x27;)),
+     due_date   TEXT,
+     created_at TEXT    NOT NULL,
+     updated_at TEXT    NOT NULL,
+     version    INTEGER NOT NULL DEFAULT 1
+   )`,
+  // 2: 終わっていないタスクの中では、題名が重ならない
+  `CREATE UNIQUE INDEX tasks_open_title ON tasks (title) WHERE status &lt;&gt; &#x27;done&#x27;`,
+  // 3: 終わった時刻の列を足す
+  `ALTER TABLE tasks ADD COLUMN completed_at TEXT`,
+];
+
+// 今の版（PRAGMA user_version）より後の手順を、1つずつトランザクションの中で動かす
+export function migrate(db, migrations = MIGRATIONS) {
+  const from = db.prepare(&#x27;PRAGMA user_version&#x27;).get().user_version;
+  for (let v = from; v &lt; migrations.length; v++) {
+    db.exec(&#x27;BEGIN&#x27;);
+    try {
+      db.exec(migrations[v]);
+      db.exec(`PRAGMA user_version = ${v + 1}`); // PRAGMA には ? が使えない。v は自分のコードの数なので、書き込んでよい
+      db.exec(&#x27;COMMIT&#x27;);
+    } catch (err) {
+      db.exec(&#x27;ROLLBACK&#x27;);
+      throw new Error(`マイグレーション ${v + 1} に失敗しました: ${err.message}`, { cause: err });
+    }
+  }
+  return { from, to: Math.max(from, migrations.length) };
+}</pre></div>
+<div class="sample" id="f-samples-quote-mjs"><h4>samples/quote.mjs</h4><pre class="code js" data-cap="samples/quote.mjs">// 第31章 1節で書く、SQL に値を書き込むと壊れることと、? で渡すと壊れないことを確かめるプログラムの完成形
+// 使い方（~/dev/part06/ch31-node-db で）: node samples/quote.mjs
+import { createTaskDb } from &#x27;./task-db.mjs&#x27;;
+
+const db = createTaskDb();
+const word = &quot;Let&#x27;s&quot;; // 利用者が検索の欄に打った文字だとする
+
+// よくない書き方: 値を SQL の文字列に、そのまま書き込む
+try {
+  const sql = `SELECT id, title FROM tasks WHERE title LIKE &#x27;%${word}%&#x27;`;
+  console.log(&#x27;作った SQL:&#x27;, sql);
+  console.log(db.prepare(sql).all());
+} catch (err) {
+  console.log(&#x27;エラー:&#x27;, err.message);
+}
+
+// よい書き方: SQL には ? だけを書き、値は別に渡す
+const rows = db.prepare(&#x27;SELECT id, title FROM tasks WHERE title LIKE ?&#x27;).all(`%${word}%`);
+console.log(&#x27;? で渡した結果:&#x27;, rows);
+
+// 名前で渡す: SQL に $名前 と書き、オブジェクトで渡す
+const task = db.prepare(&#x27;SELECT id, title FROM tasks WHERE status = $status AND id &gt; $minId&#x27;).all({ status: &#x27;todo&#x27;, minId: 2 });
+console.log(&#x27;名前で渡した結果:&#x27;, task);
+
+db.close();</pre></div>
+<div class="sample" id="f-samples-repo-try-mjs"><h4>samples/repo-try.mjs</h4><pre class="code js" data-cap="samples/repo-try.mjs">// 第31章 3節で書く、リポジトリを試すプログラムの完成形
+// 使い方（~/dev/part06/ch31-node-db で）: node samples/repo-try.mjs
+import { createTaskDb } from &#x27;./task-db.mjs&#x27;;
+import { createSqliteTaskRepo } from &#x27;./task-repo.mjs&#x27;;
+
+const db = createTaskDb();
+const repo = createSqliteTaskRepo(db);
+
+const now = new Date().toISOString();
+const created = await repo.insert({ title: &#x27;花に水をやる&#x27;, status: &#x27;todo&#x27;, dueDate: null, createdAt: now, updatedAt: now, completedAt: null, version: 1 });
+console.log(&#x27;insert:&#x27;, created);
+
+console.log(&#x27;update（version 1 のつもり）:&#x27;, await repo.update(created.id, { title: &#x27;花と木に水をやる&#x27;, version: 2 }, { expectedVersion: 1 }));
+console.log(&#x27;update（古い version 1 のまま）:&#x27;, await repo.update(created.id, { title: &#x27;別の題名&#x27;, version: 2 }, { expectedVersion: 1 }));
+
+console.log(&#x27;remove:&#x27;, await repo.remove(created.id));
+console.log(&#x27;get（消した後）:&#x27;, await repo.get(created.id));
+console.log(&#x27;list の題名:&#x27;, (await repo.list()).map((t) =&gt; t.title));
+
+try {
+  await repo.update(2, { owner: &#x27;bob&#x27; });
+} catch (err) {
+  console.log(&#x27;知らない項目:&#x27;, err.message);
+}
+db.close();</pre></div>
+<div class="sample" id="f-samples-row-map-mjs"><h4>samples/row-map.mjs</h4><pre class="code js" data-cap="samples/row-map.mjs">// 第31章 2節で書く、行（データベースの形）とタスク（JavaScript の形）を変換するプログラムの完成形
+// 使い方（~/dev/part06/ch31-node-db で）: node samples/row-map.mjs
+import { createTaskDb } from &#x27;./task-db.mjs&#x27;;
+
+// データベースの列の名前（スネークケース）→ JavaScript の名前（キャメルケース）
+function toTask(row) {
+  if (!row) return null;
+  return {
+    id: row.id,
+    title: row.title,
+    status: row.status,
+    dueDate: row.due_date,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+    completedAt: row.completed_at,
+    version: row.version,
+  };
+}
+
+const db = createTaskDb();
+const row = db.prepare(&#x27;SELECT * FROM tasks WHERE id = ?&#x27;).get(2);
+console.log(&#x27;データベースの行:&#x27;, row);
+console.log(&#x27;タスク:&#x27;, toTask(row));
+console.log(&#x27;無い id:&#x27;, toTask(db.prepare(&#x27;SELECT * FROM tasks WHERE id = ?&#x27;).get(99)));
+console.log(&#x27;JSON にすると:&#x27;, JSON.stringify(toTask(row)));
+db.close();</pre></div>
+<div class="sample" id="f-samples-server-mjs"><h4>samples/server.mjs</h4><details class="code-fold"><summary>コードを見る（103 行）</summary><div class="inner"><pre class="code js" data-cap="samples/server.mjs">// 第31章 7節で書く、タスクを SQLite に保存する Express の API の完成形
+// 使い方（~/dev/part06/ch31-node-db で）: node samples/server.mjs   （今いるフォルダに tasks.db を作る）
+//   別のターミナルで: curl -i http://127.0.0.1:9427/api/tasks
+import http from &#x27;node:http&#x27;;
+import { DatabaseSync } from &#x27;node:sqlite&#x27;;
+import express from &#x27;express&#x27;;
+import { migrate } from &#x27;./migrations.mjs&#x27;;
+import { createSqliteTaskRepo } from &#x27;./task-repo.mjs&#x27;;
+import { statusForDbError } from &#x27;./sqlite-errors.mjs&#x27;;
+
+const PORT = 9427;
+const db = new DatabaseSync(process.env.TASKS_DB ?? &#x27;tasks.db&#x27;);
+const { from, to } = migrate(db);
+if (from !== to) console.log(`データベースを版 ${from} → ${to} にしました`);
+const repo = createSqliteTaskRepo(db);
+
+class HttpError extends Error {
+  constructor(status, detail) {
+    super(detail);
+    this.status = status;
+  }
+}
+const parseId = (s) =&gt; (/^[1-9]\d{0,8}$/.test(s) ? Number(s) : null);
+
+// 型だけは、ここで確かめる。undefined やオブジェクトは ? にうまく渡せない（TypeError で 500 になるか、黙って NULL になる。2節）
+function mustBeString(value, name, { nullable = false } = {}) {
+  if (typeof value === &#x27;string&#x27; || (nullable &amp;&amp; value === null)) return value;
+  throw new HttpError(422, `${name} は文字列で送ってください`);
+}
+
+const app = express();
+app.disable(&#x27;x-powered-by&#x27;);
+app.use(express.json());
+
+app.get(&#x27;/api/tasks&#x27;, async (req, res) =&gt; {
+  res.json(await repo.list());
+});
+
+app.get(&#x27;/api/tasks/:id&#x27;, async (req, res) =&gt; {
+  const task = await repo.get(parseId(req.params.id));
+  if (!task) throw new HttpError(404, `タスク ${req.params.id} はありません`);
+  res.json(task);
+});
+
+app.post(&#x27;/api/tasks&#x27;, async (req, res) =&gt; {
+  const title = mustBeString(req.body?.title, &#x27;title&#x27;);
+  const dueDate = mustBeString(req.body?.dueDate ?? null, &#x27;dueDate&#x27;, { nullable: true });
+  const now = new Date().toISOString();
+  // 題名の長さや重なりは、ここでは確かめない。データベースの制約に任せ、エラーを 409・422 に読み替える
+  const task = await repo.insert({ title, status: &#x27;todo&#x27;, dueDate, createdAt: now, updatedAt: now, completedAt: null, version: 1 });
+  res.status(201).location(`/api/tasks/${task.id}`).json(task);
+});
+
+// 変えるときは、読んだときの version を送ってもらう（第30章 5節）
+app.patch(&#x27;/api/tasks/:id&#x27;, async (req, res) =&gt; {
+  const id = parseId(req.params.id);
+  const { version, title, status } = req.body ?? {};
+  if (!Number.isInteger(version)) throw new HttpError(400, &#x27;version（読んだときの版）を送ってください&#x27;);
+  const fields = { updatedAt: new Date().toISOString(), version: version + 1 };
+  if (title !== undefined) fields.title = mustBeString(title, &#x27;title&#x27;);
+  if (status !== undefined) {
+    fields.status = mustBeString(status, &#x27;status&#x27;);
+    fields.completedAt = status === &#x27;done&#x27; ? fields.updatedAt : null;
+  }
+  const task = await repo.update(id, fields, { expectedVersion: version });
+  if (task) return res.json(task);
+  if (!(await repo.get(id))) throw new HttpError(404, `タスク ${req.params.id} はありません`);
+  throw new HttpError(409, &#x27;ほかの人が先に変えました。読み直してください&#x27;);
+});
+
+app.delete(&#x27;/api/tasks/:id&#x27;, async (req, res) =&gt; {
+  if (!(await repo.remove(parseId(req.params.id)))) throw new HttpError(404, `タスク ${req.params.id} はありません`);
+  res.sendStatus(204);
+});
+
+// エラーを Problem Details にする。データベースの制約のエラーは 409・422 に読み替える
+// データベースのエラーの文（表や列の名前が入っている）は、そのまま利用者に見せない
+const DB_DETAIL = {
+  409: &#x27;ほかのデータとぶつかりました（同じ題名の、終わっていないタスクがあります）&#x27;,
+  422: &#x27;送られた値が決まりに合いません（題名は 1〜100 文字、status は todo・doing・done）&#x27;,
+};
+app.use((err, req, res, next) =&gt; {
+  const dbStatus = statusForDbError(err);
+  const known = err instanceof HttpError || err.expose === true; // expose: express.json() の「JSON が壊れている」(400) など
+  const status = known ? err.status : (dbStatus ?? 500);
+  if (status === 500) console.error(err);
+  res.status(status).type(&#x27;application/problem+json&#x27;).json({
+    type: &#x27;about:blank&#x27;,
+    title: http.STATUS_CODES[status],
+    status,
+    detail: known ? err.message : (DB_DETAIL[dbStatus] ?? &#x27;サーバの中でエラーが起きました&#x27;),
+  });
+});
+
+const server = app.listen(PORT, &#x27;127.0.0.1&#x27;, () =&gt; console.log(`http://127.0.0.1:${PORT}/api/tasks で待っています（Ctrl+C で止める）`));
+
+// Ctrl+C で止めるときに、データベースを閉じる
+process.on(&#x27;SIGINT&#x27;, () =&gt; {
+  server.close(() =&gt; {
+    db.close();
+    process.exit(0);
+  });
+});</pre></div></details></div>
+<div class="sample" id="f-samples-sqlite-errors-mjs"><h4>samples/sqlite-errors.mjs</h4><pre class="code js" data-cap="samples/sqlite-errors.mjs">// 第31章 6節で書く、SQLite の制約のエラーを、HTTP のステータスコードに読み替える部品の完成形
+// 使い方: import { statusForDbError } from &#x27;./sqlite-errors.mjs&#x27;;
+
+// node:sqlite のエラーは err.code が &#x27;ERR_SQLITE_ERROR&#x27;。どの制約かは err.errcode（SQLite の拡張エラーコード）で分かる
+export const SQLITE = {
+  CONSTRAINT_CHECK: 275,
+  CONSTRAINT_FOREIGNKEY: 787,
+  CONSTRAINT_NOTNULL: 1299,
+  CONSTRAINT_PRIMARYKEY: 1555,
+  CONSTRAINT_UNIQUE: 2067,
+};
+
+// 制約のエラーなら、返すべきステータスコード。それ以外（SQL の書き間違い・接続の失敗など）は null（500 にする）
+export function statusForDbError(err) {
+  if (err?.code !== &#x27;ERR_SQLITE_ERROR&#x27;) return null;
+  switch (err.errcode) {
+    case SQLITE.CONSTRAINT_UNIQUE:
+    case SQLITE.CONSTRAINT_PRIMARYKEY:
+      return 409; // ほかのデータとぶつかった
+    case SQLITE.CONSTRAINT_CHECK:
+    case SQLITE.CONSTRAINT_NOTNULL:
+    case SQLITE.CONSTRAINT_FOREIGNKEY:
+      return 422; // 送られた値が決まりに合わない
+    default:
+      return null;
+  }
+}</pre></div>
+<div class="sample" id="f-samples-task-db-mjs"><h4>samples/task-db.mjs</h4><pre class="code js" data-cap="samples/task-db.mjs">// 第31章のサンプルと練習問題で使う、タスクのテーブルを作る部品
+// createTaskDb() で、メモリの中に tasks のテーブルと、5 つのタスクを作って返す
+// 列は第5部の成果物のタスク（id・title・status・dueDate・createdAt・updatedAt・completedAt・version）に合わせてある
+import { DatabaseSync } from &#x27;node:sqlite&#x27;;
+
+export const TASKS_SQL = `
+  CREATE TABLE tasks (
+    id           INTEGER PRIMARY KEY,
+    title        TEXT    NOT NULL CHECK (length(title) BETWEEN 1 AND 100),
+    status       TEXT    NOT NULL DEFAULT &#x27;todo&#x27; CHECK (status IN (&#x27;todo&#x27;, &#x27;doing&#x27;, &#x27;done&#x27;)),
+    due_date     TEXT,
+    created_at   TEXT    NOT NULL,
+    updated_at   TEXT    NOT NULL,
+    completed_at TEXT,
+    version      INTEGER NOT NULL DEFAULT 1
+  );
+  -- 終わっていないタスクの中では、題名が重ならない（6節）
+  CREATE UNIQUE INDEX tasks_open_title ON tasks (title) WHERE status &lt;&gt; &#x27;done&#x27;;
+`;
+
+export const SEED_SQL = `
+  INSERT INTO tasks (id, title, status, due_date, created_at, updated_at, completed_at, version) VALUES
+    (1, &#x27;牛乳を買う&#x27;,     &#x27;done&#x27;,  &#x27;2026-11-01&#x27;, &#x27;2026-11-01T00:00:00.000Z&#x27;, &#x27;2026-11-01T03:00:00.000Z&#x27;, &#x27;2026-11-01T03:00:00.000Z&#x27;, 2),
+    (2, &#x27;本を返す&#x27;,       &#x27;todo&#x27;,  &#x27;2026-11-12&#x27;, &#x27;2026-11-02T00:00:00.000Z&#x27;, &#x27;2026-11-02T00:00:00.000Z&#x27;, NULL, 1),
+    (3, &#x27;部屋の掃除&#x27;,     &#x27;doing&#x27;, &#x27;2026-11-15&#x27;, &#x27;2026-11-03T00:00:00.000Z&#x27;, &#x27;2026-11-04T00:00:00.000Z&#x27;, NULL, 2),
+    (4, &#x27;Let&#x27;&#x27;s ストレッチ&#x27;, &#x27;todo&#x27;, NULL,       &#x27;2026-11-05T00:00:00.000Z&#x27;, &#x27;2026-11-05T00:00:00.000Z&#x27;, NULL, 1),
+    (5, &#x27;報告書を書く&#x27;,   &#x27;todo&#x27;,  &#x27;2026-11-10&#x27;, &#x27;2026-11-06T00:00:00.000Z&#x27;, &#x27;2026-11-06T00:00:00.000Z&#x27;, NULL, 1);
+`;
+
+export function createTaskDb({ seed = true } = {}) {
+  const db = new DatabaseSync(&#x27;:memory:&#x27;);
+  db.exec(TASKS_SQL);
+  if (seed) db.exec(SEED_SQL);
+  return db;
+}</pre></div>
+<div class="sample" id="f-samples-task-repo-mjs"><h4>samples/task-repo.mjs</h4><details class="code-fold"><summary>コードを見る（82 行）</summary><div class="inner"><pre class="code js" data-cap="samples/task-repo.mjs">// 第31章 3節で書く、タスクのデータの層（リポジトリ）の SQLite 版の完成形
+// 第5部の成果物の createMemoryTaskRepo と同じ形（list・get・insert・update・remove）にしてあるので、取り替えられる
+// 使い方: import { createSqliteTaskRepo } from &#x27;./task-repo.mjs&#x27;;  const repo = createSqliteTaskRepo(db);
+
+// JavaScript の名前 → 列の名前。ここに無い名前は、SQL に入れない（1節: 列の名前は ? で渡せないので、決めた中から選ぶ）
+const COLUMNS = {
+  title: &#x27;title&#x27;,
+  status: &#x27;status&#x27;,
+  dueDate: &#x27;due_date&#x27;,
+  createdAt: &#x27;created_at&#x27;,
+  updatedAt: &#x27;updated_at&#x27;,
+  completedAt: &#x27;completed_at&#x27;,
+  version: &#x27;version&#x27;,
+};
+
+function column(key) {
+  if (!Object.hasOwn(COLUMNS, key)) throw new Error(`知らない項目です: ${key}`);
+  return COLUMNS[key];
+}
+
+function toTask(row) {
+  if (!row) return null;
+  return {
+    id: row.id,
+    title: row.title,
+    status: row.status,
+    dueDate: row.due_date,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+    completedAt: row.completed_at,
+    version: row.version,
+  };
+}
+
+export function createSqliteTaskRepo(db) {
+  // 毎回同じ SQL は、最初に1回だけ prepare しておく
+  const listStmt = db.prepare(&#x27;SELECT * FROM tasks ORDER BY id&#x27;);
+  const getStmt = db.prepare(&#x27;SELECT * FROM tasks WHERE id = ?&#x27;);
+
+  return {
+    async list() {
+      return listStmt.all().map(toTask);
+    },
+
+    async get(id) {
+      return toTask(getStmt.get(id));
+    },
+
+    async insert(fields) {
+      const keys = Object.keys(fields);
+      const cols = keys.map(column).join(&#x27;, &#x27;);
+      const marks = keys.map(() =&gt; &#x27;?&#x27;).join(&#x27;, &#x27;);
+      const row = db
+        .prepare(`INSERT INTO tasks (${cols}) VALUES (${marks}) RETURNING *`)
+        .get(...keys.map((k) =&gt; fields[k]));
+      return toTask(row);
+    },
+
+    // expectedVersion を渡されたら、今の version が同じときだけ変える。無い・違うときは null
+    async update(id, fields, { expectedVersion } = {}) {
+      const keys = Object.keys(fields).filter((k) =&gt; k !== &#x27;id&#x27;); // id は変えさせない
+      if (keys.length === 0) return this.get(id);
+      const sets = keys.map((k) =&gt; `${column(k)} = ?`).join(&#x27;, &#x27;);
+      const values = keys.map((k) =&gt; fields[k]);
+      let sql = `UPDATE tasks SET ${sets} WHERE id = ?`;
+      values.push(id);
+      if (expectedVersion !== undefined) {
+        sql += &#x27; AND version = ?&#x27;;
+        values.push(expectedVersion);
+      }
+      return toTask(db.prepare(`${sql} RETURNING *`).get(...values));
+    },
+
+    async remove(id, { expectedVersion } = {}) {
+      const r =
+        expectedVersion === undefined
+          ? db.prepare(&#x27;DELETE FROM tasks WHERE id = ?&#x27;).run(id)
+          : db.prepare(&#x27;DELETE FROM tasks WHERE id = ? AND version = ?&#x27;).run(id, expectedVersion);
+      return r.changes &gt; 0;
+    },
+  };
+}</pre></div></details></div>
+<div class="sample" id="f-samples-tx-mjs"><h4>samples/tx.mjs</h4><pre class="code js" data-cap="samples/tx.mjs">// 第31章 4節で書く、withTransaction を試すプログラムの完成形
+// 使い方（~/dev/part06/ch31-node-db で）: node samples/tx.mjs
+import { createTaskDb } from &#x27;./task-db.mjs&#x27;;
+import { withTransaction } from &#x27;./with-transaction.mjs&#x27;;
+
+const db = createTaskDb();
+const now = &#x27;2026-11-11T00:00:00.000Z&#x27;;
+const insert = db.prepare(`INSERT INTO tasks (title, created_at, updated_at) VALUES (?, ?, ?) RETURNING id`);
+const count = () =&gt; db.prepare(&#x27;SELECT count(*) AS n FROM tasks&#x27;).get().n;
+
+const ids = withTransaction(db, () =&gt; [insert.get(&#x27;窓を拭く&#x27;, now, now).id, insert.get(&#x27;靴を洗う&#x27;, now, now).id]);
+console.log(&#x27;足した id:&#x27;, ids, &#x27;件数:&#x27;, count());
+
+try {
+  withTransaction(db, () =&gt; {
+    insert.get(&#x27;棚を作る&#x27;, now, now);
+    insert.get(&#x27;&#x27;, now, now); // 空の題名は CHECK で断られる
+  });
+} catch (err) {
+  console.log(&#x27;失敗:&#x27;, err.message, &#x27;件数:&#x27;, count(), &#x27;（棚を作る も取り消された）&#x27;);
+}
+console.log(&#x27;トランザクションは閉じている:&#x27;, !db.isTransaction);
+db.close();</pre></div>
+<div class="sample" id="f-samples-with-transaction-mjs"><h4>samples/with-transaction.mjs</h4><pre class="code js" data-cap="samples/with-transaction.mjs">// 第31章 4節で書く、トランザクションの関数 withTransaction の完成形
+// 使い方: import { withTransaction } from &#x27;./with-transaction.mjs&#x27;;
+
+// fn を1つのトランザクションの中で動かし、fn の戻り値を返す。fn が例外を投げたら、全部取り消して投げ直す
+// fn は同期の関数にする（DatabaseSync は同期なので。await をはさむと、その間にほかの処理の SQL が混ざる）
+export function withTransaction(db, fn) {
+  if (db.isTransaction) return fn(); // もう外側のトランザクションの中なら、そこに加わる
+  db.exec(&#x27;BEGIN&#x27;);
+  try {
+    const result = fn();
+    db.exec(&#x27;COMMIT&#x27;);
+    return result;
+  } catch (err) {
+    db.exec(&#x27;ROLLBACK&#x27;);
+    throw err;
+  }
+}</pre></div>
+<h3 id="grp-exercises" data-toc="exercises/ のファイル（練習問題で使う）">exercises/ のファイル（練習問題で使う）</h3>
+<div class="sample" id="f-exercises-add-migration-mjs"><h4>exercises/add-migration.mjs</h4><pre class="code js" data-cap="exercises/add-migration.mjs">// 練習問題3: 本文5節の MIGRATIONS の後ろに、手順を2つ足してください。
+// 要件は README にあります。1〜3 と migrate は書き換えないこと。
+// 確かめ方: node --test add-migration.test.mjs
+
+// 並べた順に1回ずつ動かす。一度配った手順は書き換えず、変えたいときは後ろに足す
+export const MIGRATIONS = [
+  // 1: タスクのテーブル
+  `CREATE TABLE tasks (
+     id         INTEGER PRIMARY KEY,
+     title      TEXT    NOT NULL CHECK (length(title) BETWEEN 1 AND 100),
+     status     TEXT    NOT NULL DEFAULT &#x27;todo&#x27; CHECK (status IN (&#x27;todo&#x27;, &#x27;doing&#x27;, &#x27;done&#x27;)),
+     due_date   TEXT,
+     created_at TEXT    NOT NULL,
+     updated_at TEXT    NOT NULL,
+     version    INTEGER NOT NULL DEFAULT 1
+   )`,
+  // 2: 終わっていないタスクの中では、題名が重ならない
+  `CREATE UNIQUE INDEX tasks_open_title ON tasks (title) WHERE status &lt;&gt; &#x27;done&#x27;`,
+  // 3: 終わった時刻の列を足す
+  `ALTER TABLE tasks ADD COLUMN completed_at TEXT`,
+  // 4: ここに足す（priority の列）
+  // 5: ここに足す（status と due_date のインデックス）
+];
+
+// 今の版（PRAGMA user_version）より後の手順を、1つずつトランザクションの中で動かす
+export function migrate(db, migrations = MIGRATIONS) {
+  const from = db.prepare(&#x27;PRAGMA user_version&#x27;).get().user_version;
+  for (let v = from; v &lt; migrations.length; v++) {
+    db.exec(&#x27;BEGIN&#x27;);
+    try {
+      db.exec(migrations[v]);
+      db.exec(`PRAGMA user_version = ${v + 1}`); // PRAGMA には ? が使えない。v は自分のコードの数なので、書き込んでよい
+      db.exec(&#x27;COMMIT&#x27;);
+    } catch (err) {
+      db.exec(&#x27;ROLLBACK&#x27;);
+      throw new Error(`マイグレーション ${v + 1} に失敗しました: ${err.message}`, { cause: err });
+    }
+  }
+  return { from, to: Math.max(from, migrations.length) };
+}</pre></div>
+<div class="sample" id="f-exercises-add-migration-test-mjs"><h4>exercises/add-migration.test.mjs</h4><details class="code-fold"><summary>コードを見る（61 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/add-migration.test.mjs">// 練習問題3 用: add-migration.mjs のテスト
+// 使い方: node --test add-migration.test.mjs
+//   模範解答を試す: MODULE=../solutions/add-migration.mjs node --test add-migration.test.mjs
+import { test } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import path from &#x27;node:path&#x27;;
+import { pathToFileURL } from &#x27;node:url&#x27;;
+import { DatabaseSync } from &#x27;node:sqlite&#x27;;
+
+const { MIGRATIONS, migrate } = await import(pathToFileURL(path.resolve(import.meta.dirname, process.env.MODULE ?? &#x27;./add-migration.mjs&#x27;)).href);
+
+const version = (db) =&gt; db.prepare(&#x27;PRAGMA user_version&#x27;).get().user_version;
+const columns = (db) =&gt; db.prepare(&#x27;PRAGMA table_info(tasks)&#x27;).all().map((c) =&gt; c.name);
+const now = &#x27;2026-11-11T00:00:00.000Z&#x27;;
+
+test(&#x27;手順が 5 つあり、空のデータベースを版 5 にできる&#x27;, () =&gt; {
+  assert.equal(MIGRATIONS.length, 5);
+  const db = new DatabaseSync(&#x27;:memory:&#x27;);
+  assert.deepEqual(migrate(db), { from: 0, to: 5 });
+  assert.equal(version(db), 5);
+  assert.ok(columns(db).includes(&#x27;priority&#x27;), &#x27;priority の列がありません&#x27;);
+});
+
+test(&#x27;priority: 書かなければ 2。1〜3 以外と NULL は断る&#x27;, () =&gt; {
+  const db = new DatabaseSync(&#x27;:memory:&#x27;);
+  migrate(db);
+  const insert = db.prepare(&#x27;INSERT INTO tasks (title, created_at, updated_at, priority) VALUES (?, ?, ?, ?)&#x27;);
+  const { id } = db.prepare(&#x27;INSERT INTO tasks (title, created_at, updated_at) VALUES (?, ?, ?) RETURNING id&#x27;).get(&#x27;a&#x27;, now, now);
+  assert.equal(db.prepare(&#x27;SELECT priority FROM tasks WHERE id = ?&#x27;).get(id).priority, 2);
+  insert.run(&#x27;b&#x27;, now, now, 1);
+  insert.run(&#x27;c&#x27;, now, now, 3);
+  assert.throws(() =&gt; insert.run(&#x27;d&#x27;, now, now, 4), /CHECK/);
+  assert.throws(() =&gt; insert.run(&#x27;e&#x27;, now, now, 0), /CHECK/);
+  assert.throws(() =&gt; insert.run(&#x27;f&#x27;, now, now, null), /NOT NULL/);
+});
+
+test(&#x27;status と due_date で探すと、インデックスを使う&#x27;, () =&gt; {
+  const db = new DatabaseSync(&#x27;:memory:&#x27;);
+  migrate(db);
+  const plan = db
+    .prepare(&quot;EXPLAIN QUERY PLAN SELECT id FROM tasks WHERE status = &#x27;todo&#x27; ORDER BY due_date&quot;)
+    .all()
+    .map((r) =&gt; r.detail)
+    .join(&#x27; / &#x27;);
+  assert.match(plan, /SEARCH tasks USING (COVERING )?INDEX \w+ \(status=\?\)/);
+  assert.doesNotMatch(plan, /TEMP B-TREE/, `並べ替えにもインデックスを使えていません: ${plan}`);
+});
+
+test(&#x27;版 3 で使っていたデータベースに足すと、今ある行は priority 2 になり、データは消えない&#x27;, () =&gt; {
+  const db = new DatabaseSync(&#x27;:memory:&#x27;);
+  migrate(db, MIGRATIONS.slice(0, 3));
+  db.prepare(&#x27;INSERT INTO tasks (title, created_at, updated_at) VALUES (?, ?, ?)&#x27;).run(&#x27;前からある&#x27;, now, now);
+  assert.deepEqual(migrate(db), { from: 3, to: 5 });
+  assert.deepEqual({ ...db.prepare(&#x27;SELECT title, priority FROM tasks&#x27;).get() }, { title: &#x27;前からある&#x27;, priority: 2 });
+});
+
+test(&#x27;2回動かしても、何もしない&#x27;, () =&gt; {
+  const db = new DatabaseSync(&#x27;:memory:&#x27;);
+  migrate(db);
+  assert.deepEqual(migrate(db), { from: 5, to: 5 });
+});</pre></div></details></div>
+<div class="sample" id="f-exercises-buggy-repo-mjs"><h4>exercises/buggy-repo.mjs</h4><details class="code-fold"><summary>コードを見る（62 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/buggy-repo.mjs">// 練習問題9: タスクのリポジトリに、バグが 5 か所あります。README の仕様に合わせて直してください。
+// 確かめ方: node --test buggy-repo.test.mjs
+
+const COLUMNS = {
+  title: &#x27;title&#x27;,
+  status: &#x27;status&#x27;,
+  dueDate: &#x27;due_date&#x27;,
+  createdAt: &#x27;created_at&#x27;,
+  updatedAt: &#x27;updated_at&#x27;,
+  completedAt: &#x27;completed_at&#x27;,
+  version: &#x27;version&#x27;,
+};
+
+function toTask(row) {
+  if (!row) return null;
+  return {
+    id: row.id,
+    title: row.title,
+    status: row.status,
+    dueDate: row.due_date,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+    completedAt: row.completed_at,
+    version: row.version,
+  };
+}
+
+export function createBuggyRepo(db) {
+  return {
+    async findByTitle(title) {
+      return toTask(db.prepare(`SELECT * FROM tasks WHERE title = &#x27;${title}&#x27; ORDER BY id`).get());
+    },
+
+    async insert({ title, dueDate = null, now }) {
+      const r = db
+        .prepare(&#x27;INSERT INTO tasks (title, due_date, created_at, updated_at) VALUES (?, ?, ?, ?)&#x27;)
+        .run(title, dueDate, now, now);
+      return db.prepare(&#x27;SELECT * FROM tasks WHERE id = ?&#x27;).get(r.lastInsertRowid);
+    },
+
+    async update(id, fields, { expectedVersion } = {}) {
+      const keys = Object.keys(fields);
+      const sets = keys.map((k) =&gt; `${k} = ?`).join(&#x27;, &#x27;);
+      const values = keys.map((k) =&gt; fields[k]);
+      return toTask(db.prepare(`UPDATE tasks SET ${sets} WHERE id = ? RETURNING *`).get(...values, id));
+    },
+
+    async completeAll(ids, now) {
+      const complete = db.prepare(`UPDATE tasks SET status = &#x27;done&#x27;, completed_at = ?, version = version + 1 WHERE id = ? AND status &lt;&gt; &#x27;done&#x27;`);
+      db.exec(&#x27;BEGIN&#x27;);
+      try {
+        for (const id of ids) {
+          if (complete.run(now, id).changes === 0) throw new Error(`タスク ${id} は無いか、もう終わっています`);
+        }
+        db.exec(&#x27;COMMIT&#x27;);
+        return ids.length;
+      } catch (err) {
+        throw err;
+      }
+    },
+  };
+}</pre></div></details></div>
+<div class="sample" id="f-exercises-buggy-repo-test-mjs"><h4>exercises/buggy-repo.test.mjs</h4><details class="code-fold"><summary>コードを見る（60 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/buggy-repo.test.mjs">// 練習問題9 用: buggy-repo.mjs のテスト
+// 使い方: node --test buggy-repo.test.mjs
+//   模範解答を試す: MODULE=../solutions/repo.mjs node --test buggy-repo.test.mjs
+import { test } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import path from &#x27;node:path&#x27;;
+import { pathToFileURL } from &#x27;node:url&#x27;;
+import { createTaskDb } from &#x27;./task-db.mjs&#x27;;
+
+const { createBuggyRepo } = await import(pathToFileURL(path.resolve(import.meta.dirname, process.env.MODULE ?? &#x27;./buggy-repo.mjs&#x27;)).href);
+
+const now = &#x27;2026-11-11T00:00:00.000Z&#x27;;
+const fresh = () =&gt; {
+  const db = createTaskDb();
+  return { db, repo: createBuggyRepo(db) };
+};
+
+test(&quot;findByTitle: &#x27; を含む題名でも探せる。無ければ null&quot;, async () =&gt; {
+  const { repo } = fresh();
+  assert.equal((await repo.findByTitle(&#x27;本を返す&#x27;)).id, 2);
+  assert.equal((await repo.findByTitle(&quot;Let&#x27;s ストレッチ&quot;)).id, 4);
+  assert.equal(await repo.findByTitle(&quot;Let&#x27;s&quot;), null);
+});
+
+test(&#x27;insert: タスクの形（dueDate などキャメルケース）で返す&#x27;, async () =&gt; {
+  const { repo } = fresh();
+  assert.deepEqual(await repo.insert({ title: &#x27;花に水をやる&#x27;, dueDate: &#x27;2026-12-01&#x27;, now }), {
+    id: 6,
+    title: &#x27;花に水をやる&#x27;,
+    status: &#x27;todo&#x27;,
+    dueDate: &#x27;2026-12-01&#x27;,
+    createdAt: now,
+    updatedAt: now,
+    completedAt: null,
+    version: 1,
+  });
+});
+
+test(&#x27;update: dueDate のようなキャメルケースの名前でも変えられる。知らない名前は例外&#x27;, async () =&gt; {
+  const { repo } = fresh();
+  const t = await repo.update(2, { dueDate: &#x27;2026-12-24&#x27;, updatedAt: now });
+  assert.equal(t.dueDate, &#x27;2026-12-24&#x27;);
+  assert.equal(t.updatedAt, now);
+  await assert.rejects(repo.update(2, { owner: &#x27;bob&#x27; }), /知らない項目/);
+});
+
+test(&#x27;update: expectedVersion が違えば null で、何も変えない&#x27;, async () =&gt; {
+  const { repo } = fresh();
+  assert.equal(await repo.update(2, { title: &#x27;x&#x27;, version: 2 }, { expectedVersion: 5 }), null);
+  assert.equal((await repo.findByTitle(&#x27;本を返す&#x27;)).version, 1);
+  assert.equal((await repo.update(2, { title: &#x27;x&#x27;, version: 2 }, { expectedVersion: 1 })).title, &#x27;x&#x27;);
+});
+
+test(&#x27;completeAll: 1つでも失敗したら全部取り消し、次の呼び出しも動く&#x27;, async () =&gt; {
+  const { db, repo } = fresh();
+  await assert.rejects(repo.completeAll([2, 1], now)); // 1 はもう done
+  assert.equal(db.isTransaction, false, &#x27;トランザクションが開いたままです&#x27;);
+  assert.equal((await repo.findByTitle(&#x27;本を返す&#x27;)).status, &#x27;todo&#x27;, &#x27;2 が done のまま残っています&#x27;);
+  assert.equal(await repo.completeAll([2, 3], now), 2);
+});</pre></div></details></div>
+<div class="sample" id="f-exercises-bulk-tasks-mjs"><h4>exercises/bulk-tasks.mjs</h4><pre class="code js" data-cap="exercises/bulk-tasks.mjs">// 練習問題6: 何件ものタスクを「全部か、何もしないか」で変える関数を2つ書いてください。
+// 要件は README にあります。withTransaction（本文4節）を使います。
+// 確かめ方: node --test bulk-tasks.test.mjs
+import { withTransaction } from &#x27;./with-transaction.mjs&#x27;;
+
+// titles の題名のタスクを全部作り、作った id の配列を返す。1つでも作れなければ、1つも作らずに例外
+export function importTasks(db, titles, now) {
+  // ここを書く
+}
+
+// ids のタスクを全部 done にし、変えた数を返す。無い id や、もう done のものが1つでもあれば、何も変えずに例外
+export function completeMany(db, ids, now) {
+  // ここを書く
+}</pre></div>
+<div class="sample" id="f-exercises-bulk-tasks-test-mjs"><h4>exercises/bulk-tasks.test.mjs</h4><details class="code-fold"><summary>コードを見る（59 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/bulk-tasks.test.mjs">// 練習問題6 用: bulk-tasks.mjs のテスト
+// 使い方: node --test bulk-tasks.test.mjs
+//   模範解答を試す: MODULE=../solutions/bulk-tasks.mjs node --test bulk-tasks.test.mjs
+import { test } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import path from &#x27;node:path&#x27;;
+import { pathToFileURL } from &#x27;node:url&#x27;;
+import { createTaskDb } from &#x27;./task-db.mjs&#x27;;
+import { withTransaction } from &#x27;./with-transaction.mjs&#x27;;
+
+const { importTasks, completeMany } = await import(pathToFileURL(path.resolve(import.meta.dirname, process.env.MODULE ?? &#x27;./bulk-tasks.mjs&#x27;)).href);
+
+const now = &#x27;2026-11-11T00:00:00.000Z&#x27;;
+const count = (db) =&gt; db.prepare(&#x27;SELECT count(*) AS n FROM tasks&#x27;).get().n;
+const statuses = (db) =&gt; db.prepare(&#x27;SELECT status FROM tasks ORDER BY id&#x27;).all().map((r) =&gt; r.status);
+
+test(&#x27;importTasks: 全部作って、id の配列を返す&#x27;, () =&gt; {
+  const db = createTaskDb();
+  assert.deepEqual(importTasks(db, [&#x27;窓を拭く&#x27;, &#x27;靴を洗う&#x27;, &#x27;棚を作る&#x27;], now), [6, 7, 8]);
+  assert.equal(count(db), 8);
+});
+
+test(&#x27;importTasks: 1つでも作れなければ、1つも作らない。何件目かがメッセージに入る&#x27;, () =&gt; {
+  const db = createTaskDb();
+  assert.throws(() =&gt; importTasks(db, [&#x27;窓を拭く&#x27;, &#x27;本を返す&#x27;, &#x27;棚を作る&#x27;], now), /2 件目/); // 本を返す は、終わっていないタスクにある
+  assert.equal(count(db), 5);
+  assert.throws(() =&gt; importTasks(db, [&#x27;窓を拭く&#x27;, &#x27;窓を拭く&#x27;], now), /2 件目/); // 同じ題名が2つ
+  assert.throws(() =&gt; importTasks(db, [&#x27;窓を拭く&#x27;, &#x27;&#x27;], now), /2 件目/);
+  assert.equal(count(db), 5);
+  assert.equal(db.isTransaction, false, &#x27;トランザクションが開いたままです&#x27;);
+});
+
+test(&#x27;completeMany: 全部 done にし、数を返す。completed_at・version も変える&#x27;, () =&gt; {
+  const db = createTaskDb();
+  assert.equal(completeMany(db, [2, 3], now), 2);
+  assert.deepEqual(statuses(db), [&#x27;done&#x27;, &#x27;done&#x27;, &#x27;done&#x27;, &#x27;todo&#x27;, &#x27;todo&#x27;]);
+  assert.deepEqual({ ...db.prepare(&#x27;SELECT completed_at, updated_at, version FROM tasks WHERE id = 3&#x27;).get() }, { completed_at: now, updated_at: now, version: 3 });
+});
+
+test(&#x27;completeMany: 無い id・もう done のものがあれば、何も変えずに例外&#x27;, () =&gt; {
+  const db = createTaskDb();
+  assert.throws(() =&gt; completeMany(db, [2, 99, 3], now), Error);
+  assert.throws(() =&gt; completeMany(db, [2, 1], now), Error); // 1 はもう done
+  assert.deepEqual(statuses(db), [&#x27;done&#x27;, &#x27;todo&#x27;, &#x27;doing&#x27;, &#x27;todo&#x27;, &#x27;todo&#x27;]);
+  assert.equal(db.isTransaction, false, &#x27;トランザクションが開いたままです&#x27;);
+});
+
+test(&#x27;外側のトランザクションの中で呼ぶと、外側が取り消されたら、一緒に取り消される&#x27;, () =&gt; {
+  const db = createTaskDb();
+  assert.throws(() =&gt;
+    withTransaction(db, () =&gt; {
+      importTasks(db, [&#x27;窓を拭く&#x27;], now);
+      completeMany(db, [2], now);
+      throw new Error(&#x27;外側で失敗&#x27;);
+    }),
+  );
+  assert.equal(count(db), 5);
+  assert.deepEqual(statuses(db), [&#x27;done&#x27;, &#x27;todo&#x27;, &#x27;doing&#x27;, &#x27;todo&#x27;, &#x27;todo&#x27;]);
+});</pre></div></details></div>
+<div class="sample" id="f-exercises-db-problem-mjs"><h4>exercises/db-problem.mjs</h4><pre class="code js" data-cap="exercises/db-problem.mjs">// 練習問題7: データベースのエラーを、利用者に見せてよい { status, detail } に直す関数を書いてください。
+// 要件は README にあります。
+// 確かめ方: node --test db-problem.test.mjs
+import { SQLITE } from &#x27;./sqlite-errors.mjs&#x27;;
+
+export function toProblem(err) {
+  // ここを書く（データベースのエラーでなければ null）
+}</pre></div>
+<div class="sample" id="f-exercises-db-problem-test-mjs"><h4>exercises/db-problem.test.mjs</h4><details class="code-fold"><summary>コードを見る（54 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/db-problem.test.mjs">// 練習問題7 用: db-problem.mjs のテスト
+// 使い方: node --test db-problem.test.mjs
+//   模範解答を試す: MODULE=../solutions/db-problem.mjs node --test db-problem.test.mjs
+import { test } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import path from &#x27;node:path&#x27;;
+import { pathToFileURL } from &#x27;node:url&#x27;;
+import { createTaskDb } from &#x27;./task-db.mjs&#x27;;
+
+const { toProblem } = await import(pathToFileURL(path.resolve(import.meta.dirname, process.env.MODULE ?? &#x27;./db-problem.mjs&#x27;)).href);
+
+const now = &#x27;2026-11-11T00:00:00.000Z&#x27;;
+// SQL を動かして、起きたエラーを返す
+function errorOf(sql, ...params) {
+  const db = createTaskDb();
+  try {
+    db.prepare(sql).run(...params);
+  } catch (err) {
+    return err;
+  }
+  throw new Error(&#x27;エラーが起きませんでした&#x27;);
+}
+const insert = &#x27;INSERT INTO tasks (title, status, created_at, updated_at) VALUES (?, ?, ?, ?)&#x27;;
+
+test(&#x27;題名が重なる（UNIQUE）→ 409&#x27;, () =&gt; {
+  assert.deepEqual(toProblem(errorOf(insert, &#x27;本を返す&#x27;, &#x27;todo&#x27;, now, now)), { status: 409, detail: &#x27;同じ題名の、終わっていないタスクがあります&#x27; });
+});
+
+test(&#x27;id が重なる（PRIMARY KEY）→ 409。何がぶつかったかは書かない&#x27;, () =&gt; {
+  const err = errorOf(&#x27;INSERT INTO tasks (id, title, created_at, updated_at) VALUES (1, ?, ?, ?)&#x27;, &#x27;新しい&#x27;, now, now);
+  assert.deepEqual(toProblem(err), { status: 409, detail: &#x27;ほかのデータとぶつかりました&#x27; });
+});
+
+test(&#x27;CHECK → 422。どの決まりかで文を変える&#x27;, () =&gt; {
+  assert.deepEqual(toProblem(errorOf(insert, &#x27;&#x27;, &#x27;todo&#x27;, now, now)), { status: 422, detail: &#x27;title は 1〜100 文字です&#x27; });
+  assert.deepEqual(toProblem(errorOf(insert, &#x27;昼寝&#x27;, &#x27;sleeping&#x27;, now, now)), { status: 422, detail: &#x27;status は todo・doing・done のどれかです&#x27; });
+});
+
+test(&#x27;NOT NULL → 422。列の名前を入れる&#x27;, () =&gt; {
+  assert.deepEqual(toProblem(errorOf(insert, null, &#x27;todo&#x27;, now, now)), { status: 422, detail: &#x27;title は必ず送ってください&#x27; });
+  assert.deepEqual(toProblem(errorOf(insert, &#x27;昼寝&#x27;, &#x27;todo&#x27;, null, now)), { status: 422, detail: &#x27;created_at は必ず送ってください&#x27; });
+});
+
+test(&#x27;制約ではないデータベースのエラー → 500。エラーの文は見せない&#x27;, () =&gt; {
+  const p = toProblem(errorOf(&#x27;SELECT * FROM taskz&#x27;));
+  assert.equal(p.status, 500);
+  assert.doesNotMatch(p.detail, /taskz/);
+});
+
+test(&#x27;データベースのエラーでなければ null&#x27;, () =&gt; {
+  assert.equal(toProblem(new Error(&#x27;ふつうのエラー&#x27;)), null);
+  assert.equal(toProblem(new TypeError(&#x27;x&#x27;)), null);
+  assert.equal(toProblem(undefined), null);
+});</pre></div></details></div>
+<div class="sample" id="f-exercises-find-tasks-mjs"><h4>exercises/find-tasks.mjs</h4><pre class="code js" data-cap="exercises/find-tasks.mjs">// 練習問題1: 値を ? で渡して、タスクを探す関数を4つ書いてください。
+// 要件は README にあります。SQL の文字列に、値を `${…}` で書き込まないこと。
+// 確かめ方: node --test find-tasks.test.mjs
+
+// status が同じタスクの title の配列（id の順）
+export function findByStatus(db, status) {
+  // ここを書く
+}
+
+// title に word を含むタスクの { id, title } の配列（id の順）
+export function searchTitle(db, word) {
+  // ここを書く
+}
+
+// due_date が from 以上 to 以下のタスクの id の配列（due_date の順、同じなら id の順）
+export function dueBetween(db, from, to) {
+  // ここを書く
+}
+
+// 終わっていなくて、due_date が date より前のタスクの title の配列（due_date の順に、limit 個まで）。$date と $limit の名前で渡す
+export function overdue(db, { date, limit }) {
+  // ここを書く
+}</pre></div>
+<div class="sample" id="f-exercises-find-tasks-test-mjs"><h4>exercises/find-tasks.test.mjs</h4><details class="code-fold"><summary>コードを見る（50 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/find-tasks.test.mjs">// 練習問題1 用: find-tasks.mjs のテスト
+// 使い方: node --test find-tasks.test.mjs
+//   模範解答を試す: MODULE=../solutions/find-tasks.mjs node --test find-tasks.test.mjs
+import { test } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import path from &#x27;node:path&#x27;;
+import { pathToFileURL } from &#x27;node:url&#x27;;
+import { createTaskDb } from &#x27;./task-db.mjs&#x27;;
+
+const f = await import(pathToFileURL(path.resolve(import.meta.dirname, process.env.MODULE ?? &#x27;./find-tasks.mjs&#x27;)).href);
+
+test(&#x27;findByStatus: status が同じタスクの title を、id の順に&#x27;, () =&gt; {
+  const db = createTaskDb();
+  assert.deepEqual(f.findByStatus(db, &#x27;todo&#x27;), [&#x27;本を返す&#x27;, &quot;Let&#x27;s ストレッチ&quot;, &#x27;報告書を書く&#x27;]);
+  assert.deepEqual(f.findByStatus(db, &#x27;doing&#x27;), [&#x27;部屋の掃除&#x27;]);
+  assert.deepEqual(f.findByStatus(db, &#x27;paused&#x27;), []);
+});
+
+test(&#x27;searchTitle: title に word を含むタスク。アポストロフィを含む word でも動く&#x27;, () =&gt; {
+  const db = createTaskDb();
+  assert.deepEqual(f.searchTitle(db, &#x27;を&#x27;), [
+    { id: 1, title: &#x27;牛乳を買う&#x27; },
+    { id: 2, title: &#x27;本を返す&#x27; },
+    { id: 5, title: &#x27;報告書を書く&#x27; },
+  ]);
+  assert.deepEqual(f.searchTitle(db, &quot;Let&#x27;s&quot;), [{ id: 4, title: &quot;Let&#x27;s ストレッチ&quot; }]);
+  assert.deepEqual(f.searchTitle(db, &quot;&#x27;&quot;), [{ id: 4, title: &quot;Let&#x27;s ストレッチ&quot; }]);
+  assert.deepEqual(f.searchTitle(db, &#x27;昼寝&#x27;), []);
+});
+
+test(&#x27;dueBetween: due_date が from 以上 to 以下のタスクの id&#x27;, () =&gt; {
+  const db = createTaskDb();
+  assert.deepEqual(f.dueBetween(db, &#x27;2026-11-01&#x27;, &#x27;2026-11-12&#x27;), [1, 5, 2]);
+  assert.deepEqual(f.dueBetween(db, &#x27;2026-11-13&#x27;, &#x27;2026-11-30&#x27;), [3]);
+});
+
+test(&#x27;overdue: 終わっていなくて、date より前が締め切りのタスクを、締め切りの順に limit 個まで&#x27;, () =&gt; {
+  const db = createTaskDb();
+  assert.deepEqual(f.overdue(db, { date: &#x27;2026-11-13&#x27;, limit: 10 }), [&#x27;報告書を書く&#x27;, &#x27;本を返す&#x27;]);
+  assert.deepEqual(f.overdue(db, { date: &#x27;2026-11-13&#x27;, limit: 1 }), [&#x27;報告書を書く&#x27;]);
+  assert.deepEqual(f.overdue(db, { date: &#x27;2026-11-01&#x27;, limit: 10 }), []);
+});
+
+test(&#x27;SQL に値を書き込んでいない（ファイルの中に ${ を使った SQL が無い）&#x27;, async () =&gt; {
+  const fs = await import(&#x27;node:fs/promises&#x27;);
+  const file = path.resolve(import.meta.dirname, process.env.MODULE ?? &#x27;./find-tasks.mjs&#x27;);
+  const src = await fs.readFile(file, &#x27;utf8&#x27;);
+  const bad = src.split(&#x27;\n&#x27;).filter((line) =&gt; /(SELECT|WHERE|LIKE|LIMIT)[^\n]*\$\{/.test(line));
+  assert.deepEqual(bad, [], &#x27;SQL の中で ${…} を使っている行があります&#x27;);
+});</pre></div></details></div>
+<div class="sample" id="f-exercises-order-by-mjs"><h4>exercises/order-by.mjs</h4><pre class="code js" data-cap="exercises/order-by.mjs">// 練習問題2: 並べ替えの指定（?sort=-dueDate など）を、ORDER BY の中身に直す関数を書いてください。
+// 要件は README にあります。列の名前は ? で渡せないので、決めた中から選びます。
+// 確かめ方: node --test order-by.test.mjs
+
+export function orderByClause(sort) {
+  // ここを書く（例: &#x27;-dueDate&#x27; → &#x27;due_date DESC, id ASC&#x27;）
+}
+
+// orderByClause を使って、全部のタスクの id を、その順に返す
+export function listIds(db, sort) {
+  // ここを書く
+}</pre></div>
+<div class="sample" id="f-exercises-order-by-test-mjs"><h4>exercises/order-by.test.mjs</h4><pre class="code js" data-cap="exercises/order-by.test.mjs">// 練習問題2 用: order-by.mjs のテスト
+// 使い方: node --test order-by.test.mjs
+//   模範解答を試す: MODULE=../solutions/order-by.mjs node --test order-by.test.mjs
+import { test } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import path from &#x27;node:path&#x27;;
+import { pathToFileURL } from &#x27;node:url&#x27;;
+import { createTaskDb } from &#x27;./task-db.mjs&#x27;;
+
+const o = await import(pathToFileURL(path.resolve(import.meta.dirname, process.env.MODULE ?? &#x27;./order-by.mjs&#x27;)).href);
+
+test(&#x27;orderByClause: 名前だけなら小さい順、- が付いたら大きい順。最後に id で順を決める&#x27;, () =&gt; {
+  assert.equal(o.orderByClause(&#x27;dueDate&#x27;), &#x27;due_date ASC, id ASC&#x27;);
+  assert.equal(o.orderByClause(&#x27;-createdAt&#x27;), &#x27;created_at DESC, id ASC&#x27;);
+  assert.equal(o.orderByClause(&#x27;title&#x27;), &#x27;title ASC, id ASC&#x27;);
+});
+
+test(&#x27;orderByClause: id のときは id だけ。何も渡さなければ id の小さい順&#x27;, () =&gt; {
+  assert.equal(o.orderByClause(&#x27;id&#x27;), &#x27;id ASC&#x27;);
+  assert.equal(o.orderByClause(&#x27;-id&#x27;), &#x27;id DESC&#x27;);
+  assert.equal(o.orderByClause(undefined), &#x27;id ASC&#x27;);
+});
+
+test(&#x27;orderByClause: 決めた名前以外は RangeError&#x27;, () =&gt; {
+  for (const bad of [&#x27;owner&#x27;, &#x27;due_date&#x27;, &#x27;title desc&#x27;, &#x27;--id&#x27;, &#x27;&#x27;, &#x27;toString&#x27;, &#x27;__proto__&#x27;]) {
+    assert.throws(() =&gt; o.orderByClause(bad), RangeError, `${JSON.stringify(bad)} が通ってしまいました`);
+  }
+});
+
+test(&#x27;listIds: その順で id を返す&#x27;, () =&gt; {
+  const db = createTaskDb();
+  assert.deepEqual(o.listIds(db, &#x27;-id&#x27;), [5, 4, 3, 2, 1]);
+  assert.deepEqual(o.listIds(db, &#x27;dueDate&#x27;), [4, 1, 5, 2, 3]); // NULL は先頭
+  assert.deepEqual(o.listIds(db, &#x27;-createdAt&#x27;), [5, 4, 3, 2, 1]);
+  assert.throws(() =&gt; o.listIds(db, &#x27;owner&#x27;), RangeError);
+});</pre></div>
+<div class="sample" id="f-exercises-sqlite-errors-mjs"><h4>exercises/sqlite-errors.mjs</h4><pre class="code js" data-cap="exercises/sqlite-errors.mjs">// 第31章 6節で書く、SQLite の制約のエラーを、HTTP のステータスコードに読み替える部品の完成形
+// 使い方: import { statusForDbError } from &#x27;./sqlite-errors.mjs&#x27;;
+
+// node:sqlite のエラーは err.code が &#x27;ERR_SQLITE_ERROR&#x27;。どの制約かは err.errcode（SQLite の拡張エラーコード）で分かる
+export const SQLITE = {
+  CONSTRAINT_CHECK: 275,
+  CONSTRAINT_FOREIGNKEY: 787,
+  CONSTRAINT_NOTNULL: 1299,
+  CONSTRAINT_PRIMARYKEY: 1555,
+  CONSTRAINT_UNIQUE: 2067,
+};
+
+// 制約のエラーなら、返すべきステータスコード。それ以外（SQL の書き間違い・接続の失敗など）は null（500 にする）
+export function statusForDbError(err) {
+  if (err?.code !== &#x27;ERR_SQLITE_ERROR&#x27;) return null;
+  switch (err.errcode) {
+    case SQLITE.CONSTRAINT_UNIQUE:
+    case SQLITE.CONSTRAINT_PRIMARYKEY:
+      return 409; // ほかのデータとぶつかった
+    case SQLITE.CONSTRAINT_CHECK:
+    case SQLITE.CONSTRAINT_NOTNULL:
+    case SQLITE.CONSTRAINT_FOREIGNKEY:
+      return 422; // 送られた値が決まりに合わない
+    default:
+      return null;
+  }
+}</pre></div>
+<div class="sample" id="f-exercises-task-app-mjs"><h4>exercises/task-app.mjs</h4><details class="code-fold"><summary>コードを見る（50 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/task-app.mjs">// 練習問題8: タスクの API を、ETag と If-Match で上書きの事故を防ぐ形で書いてください。
+// 要件は README にあります。
+// 試す: node task-app.mjs   （ポート 9428。別のターミナルで curl -i http://127.0.0.1:9428/api/tasks/2）
+// 確かめ方: node --test task-app.test.mjs
+import http from &#x27;node:http&#x27;;
+import express from &#x27;express&#x27;;
+import { createSqliteTaskRepo } from &#x27;./task-repo.mjs&#x27;;
+import { statusForDbError } from &#x27;./sqlite-errors.mjs&#x27;;
+import { createTaskDb } from &#x27;./task-db.mjs&#x27;;
+
+class HttpError extends Error {
+  constructor(status, detail) {
+    super(detail);
+    this.status = status;
+  }
+}
+const parseId = (s) =&gt; (/^[1-9]\d{0,8}$/.test(s) ? Number(s) : null);
+
+export function createTaskApp(db) {
+  const repo = createSqliteTaskRepo(db);
+  const app = express();
+  app.disable(&#x27;x-powered-by&#x27;);
+  app.use(express.json());
+
+  app.get(&#x27;/api/tasks&#x27;, async (req, res) =&gt; {
+    res.json(await repo.list());
+  });
+
+  // ここを書く: GET /api/tasks/:id、POST /api/tasks、PATCH /api/tasks/:id、DELETE /api/tasks/:id
+
+  // エラーを Problem Details にする（書き換えなくてよい）
+  app.use((err, req, res, next) =&gt; {
+    const dbStatus = statusForDbError(err);
+    const known = err instanceof HttpError || err.expose === true;
+    const status = known ? err.status : (dbStatus ?? 500);
+    if (status === 500) console.error(err);
+    res.status(status).type(&#x27;application/problem+json&#x27;).json({
+      type: &#x27;about:blank&#x27;,
+      title: http.STATUS_CODES[status],
+      status,
+      detail: known ? err.message : dbStatus ? &#x27;送られた値が、データの決まりに合いません&#x27; : &#x27;サーバの中でエラーが起きました&#x27;,
+    });
+  });
+  return app;
+}
+
+// node task-app.mjs で直接動かしたときだけ、サーバを立てる（テストから import したときは立てない）
+if (import.meta.main) {
+  createTaskApp(createTaskDb()).listen(9428, &#x27;127.0.0.1&#x27;, () =&gt; console.log(&#x27;http://127.0.0.1:9428/api/tasks で待っています（Ctrl+C で止める）&#x27;));
+}</pre></div></details></div>
+<div class="sample" id="f-exercises-task-app-test-mjs"><h4>exercises/task-app.test.mjs</h4><details class="code-fold"><summary>コードを見る（86 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/task-app.test.mjs">// 練習問題8 用: task-app.mjs のテスト（ポート 0 で立てるので、9428 は使わない）
+// 使い方: node --test task-app.test.mjs
+//   模範解答を試す: MODULE=../solutions/task-app.mjs node --test task-app.test.mjs
+import { test } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import path from &#x27;node:path&#x27;;
+import { pathToFileURL } from &#x27;node:url&#x27;;
+import { createTaskDb } from &#x27;./task-db.mjs&#x27;;
+
+const { createTaskApp } = await import(pathToFileURL(path.resolve(import.meta.dirname, process.env.MODULE ?? &#x27;./task-app.mjs&#x27;)).href);
+
+// 新しいデータベースでサーバを立て、fetch する関数を返す
+async function start(t) {
+  const server = createTaskApp(createTaskDb()).listen(0, &#x27;127.0.0.1&#x27;);
+  await new Promise((resolve) =&gt; server.once(&#x27;listening&#x27;, resolve));
+  t.after(() =&gt; server.close());
+  const base = `http://127.0.0.1:${server.address().port}`;
+  return async (method, url, { body, headers = {} } = {}) =&gt; {
+    const res = await fetch(base + url, {
+      method,
+      headers: body === undefined ? headers : { &#x27;content-type&#x27;: &#x27;application/json&#x27;, ...headers },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    const text = await res.text();
+    return { status: res.status, headers: res.headers, body: text ? JSON.parse(text) : null };
+  };
+}
+
+test(&#x27;GET /api/tasks/:id: タスクと、ETag に &quot;version&quot;。無ければ 404&#x27;, async (t) =&gt; {
+  const call = await start(t);
+  const r = await call(&#x27;GET&#x27;, &#x27;/api/tasks/3&#x27;);
+  assert.equal(r.status, 200);
+  assert.equal(r.body.title, &#x27;部屋の掃除&#x27;);
+  assert.equal(r.headers.get(&#x27;etag&#x27;), &#x27;&quot;2&quot;&#x27;);
+  assert.equal((await call(&#x27;GET&#x27;, &#x27;/api/tasks/99&#x27;)).status, 404);
+  assert.equal((await call(&#x27;GET&#x27;, &#x27;/api/tasks/abc&#x27;)).status, 404);
+});
+
+test(&#x27;POST /api/tasks: 201、Location、ETag &quot;1&quot;&#x27;, async (t) =&gt; {
+  const call = await start(t);
+  const r = await call(&#x27;POST&#x27;, &#x27;/api/tasks&#x27;, { body: { title: &#x27;花に水をやる&#x27;, dueDate: &#x27;2026-12-01&#x27; } });
+  assert.equal(r.status, 201);
+  assert.equal(r.headers.get(&#x27;location&#x27;), &#x27;/api/tasks/6&#x27;);
+  assert.equal(r.headers.get(&#x27;etag&#x27;), &#x27;&quot;1&quot;&#x27;);
+  assert.deepEqual([r.body.id, r.body.title, r.body.status, r.body.dueDate, r.body.version], [6, &#x27;花に水をやる&#x27;, &#x27;todo&#x27;, &#x27;2026-12-01&#x27;, 1]);
+});
+
+test(&#x27;POST /api/tasks: 題名が重なれば 409、長さが違えば・文字列でなければ 422&#x27;, async (t) =&gt; {
+  const call = await start(t);
+  assert.equal((await call(&#x27;POST&#x27;, &#x27;/api/tasks&#x27;, { body: { title: &#x27;本を返す&#x27; } })).status, 409);
+  assert.equal((await call(&#x27;POST&#x27;, &#x27;/api/tasks&#x27;, { body: { title: &#x27;&#x27; } })).status, 422);
+  assert.equal((await call(&#x27;POST&#x27;, &#x27;/api/tasks&#x27;, { body: { title: &#x27;x&#x27;.repeat(101) } })).status, 422);
+  assert.equal((await call(&#x27;POST&#x27;, &#x27;/api/tasks&#x27;, { body: {} })).status, 422);
+  assert.equal((await call(&#x27;POST&#x27;, &#x27;/api/tasks&#x27;, { body: { title: 5 } })).status, 422);
+  const r = await call(&#x27;POST&#x27;, &#x27;/api/tasks&#x27;, { body: { title: &#x27;本を返す&#x27; } });
+  assert.equal(r.headers.get(&#x27;content-type&#x27;), &#x27;application/problem+json; charset=utf-8&#x27;);
+  assert.doesNotMatch(r.body.detail, /constraint|tasks\./, &#x27;データベースのエラーの文を、そのまま見せない&#x27;);
+});
+
+test(&#x27;PATCH: If-Match が合えば変え、新しい ETag。無ければ 428、古ければ 412&#x27;, async (t) =&gt; {
+  const call = await start(t);
+  const ok = await call(&#x27;PATCH&#x27;, &#x27;/api/tasks/2&#x27;, { body: { status: &#x27;done&#x27; }, headers: { &#x27;if-match&#x27;: &#x27;&quot;1&quot;&#x27; } });
+  assert.equal(ok.status, 200);
+  assert.equal(ok.headers.get(&#x27;etag&#x27;), &#x27;&quot;2&quot;&#x27;);
+  assert.equal(ok.body.status, &#x27;done&#x27;);
+  assert.ok(ok.body.completedAt, &#x27;done にしたら completedAt が入る&#x27;);
+  assert.equal((await call(&#x27;PATCH&#x27;, &#x27;/api/tasks/2&#x27;, { body: { title: &#x27;x&#x27; } })).status, 428);
+  assert.equal((await call(&#x27;PATCH&#x27;, &#x27;/api/tasks/2&#x27;, { body: { title: &#x27;x&#x27; }, headers: { &#x27;if-match&#x27;: &#x27;&quot;1&quot;&#x27; } })).status, 412);
+  assert.equal((await call(&#x27;PATCH&#x27;, &#x27;/api/tasks/2&#x27;, { body: { title: &#x27;x&#x27; }, headers: { &#x27;if-match&#x27;: &#x27;abc&#x27; } })).status, 400);
+  assert.equal((await call(&#x27;PATCH&#x27;, &#x27;/api/tasks/99&#x27;, { body: { title: &#x27;x&#x27; }, headers: { &#x27;if-match&#x27;: &#x27;&quot;1&quot;&#x27; } })).status, 404);
+  assert.equal((await call(&#x27;GET&#x27;, &#x27;/api/tasks/2&#x27;)).body.title, &#x27;本を返す&#x27;, &#x27;断ったときは変えない&#x27;);
+});
+
+test(&#x27;PATCH: 決まりに合わない値は 422・409（データベースの制約）&#x27;, async (t) =&gt; {
+  const call = await start(t);
+  assert.equal((await call(&#x27;PATCH&#x27;, &#x27;/api/tasks/2&#x27;, { body: { status: &#x27;paused&#x27; }, headers: { &#x27;if-match&#x27;: &#x27;&quot;1&quot;&#x27; } })).status, 422);
+  assert.equal((await call(&#x27;PATCH&#x27;, &#x27;/api/tasks/2&#x27;, { body: { title: &#x27;報告書を書く&#x27; }, headers: { &#x27;if-match&#x27;: &#x27;&quot;1&quot;&#x27; } })).status, 409);
+});
+
+test(&#x27;DELETE: If-Match が合えば 204。無ければ 428、古ければ 412&#x27;, async (t) =&gt; {
+  const call = await start(t);
+  assert.equal((await call(&#x27;DELETE&#x27;, &#x27;/api/tasks/3&#x27;)).status, 428);
+  assert.equal((await call(&#x27;DELETE&#x27;, &#x27;/api/tasks/3&#x27;, { headers: { &#x27;if-match&#x27;: &#x27;&quot;1&quot;&#x27; } })).status, 412);
+  assert.equal((await call(&#x27;DELETE&#x27;, &#x27;/api/tasks/3&#x27;, { headers: { &#x27;if-match&#x27;: &#x27;&quot;2&quot;&#x27; } })).status, 204);
+  assert.equal((await call(&#x27;GET&#x27;, &#x27;/api/tasks/3&#x27;)).status, 404);
+});</pre></div></details></div>
+<div class="sample" id="f-exercises-task-db-mjs"><h4>exercises/task-db.mjs</h4><pre class="code js" data-cap="exercises/task-db.mjs">// 第31章のサンプルと練習問題で使う、タスクのテーブルを作る部品
+// createTaskDb() で、メモリの中に tasks のテーブルと、5 つのタスクを作って返す
+// 列は第5部の成果物のタスク（id・title・status・dueDate・createdAt・updatedAt・completedAt・version）に合わせてある
+import { DatabaseSync } from &#x27;node:sqlite&#x27;;
+
+export const TASKS_SQL = `
+  CREATE TABLE tasks (
+    id           INTEGER PRIMARY KEY,
+    title        TEXT    NOT NULL CHECK (length(title) BETWEEN 1 AND 100),
+    status       TEXT    NOT NULL DEFAULT &#x27;todo&#x27; CHECK (status IN (&#x27;todo&#x27;, &#x27;doing&#x27;, &#x27;done&#x27;)),
+    due_date     TEXT,
+    created_at   TEXT    NOT NULL,
+    updated_at   TEXT    NOT NULL,
+    completed_at TEXT,
+    version      INTEGER NOT NULL DEFAULT 1
+  );
+  -- 終わっていないタスクの中では、題名が重ならない（6節）
+  CREATE UNIQUE INDEX tasks_open_title ON tasks (title) WHERE status &lt;&gt; &#x27;done&#x27;;
+`;
+
+export const SEED_SQL = `
+  INSERT INTO tasks (id, title, status, due_date, created_at, updated_at, completed_at, version) VALUES
+    (1, &#x27;牛乳を買う&#x27;,     &#x27;done&#x27;,  &#x27;2026-11-01&#x27;, &#x27;2026-11-01T00:00:00.000Z&#x27;, &#x27;2026-11-01T03:00:00.000Z&#x27;, &#x27;2026-11-01T03:00:00.000Z&#x27;, 2),
+    (2, &#x27;本を返す&#x27;,       &#x27;todo&#x27;,  &#x27;2026-11-12&#x27;, &#x27;2026-11-02T00:00:00.000Z&#x27;, &#x27;2026-11-02T00:00:00.000Z&#x27;, NULL, 1),
+    (3, &#x27;部屋の掃除&#x27;,     &#x27;doing&#x27;, &#x27;2026-11-15&#x27;, &#x27;2026-11-03T00:00:00.000Z&#x27;, &#x27;2026-11-04T00:00:00.000Z&#x27;, NULL, 2),
+    (4, &#x27;Let&#x27;&#x27;s ストレッチ&#x27;, &#x27;todo&#x27;, NULL,       &#x27;2026-11-05T00:00:00.000Z&#x27;, &#x27;2026-11-05T00:00:00.000Z&#x27;, NULL, 1),
+    (5, &#x27;報告書を書く&#x27;,   &#x27;todo&#x27;,  &#x27;2026-11-10&#x27;, &#x27;2026-11-06T00:00:00.000Z&#x27;, &#x27;2026-11-06T00:00:00.000Z&#x27;, NULL, 1);
+`;
+
+export function createTaskDb({ seed = true } = {}) {
+  const db = new DatabaseSync(&#x27;:memory:&#x27;);
+  db.exec(TASKS_SQL);
+  if (seed) db.exec(SEED_SQL);
+  return db;
+}</pre></div>
+<div class="sample" id="f-exercises-task-repo-mjs"><h4>exercises/task-repo.mjs</h4><details class="code-fold"><summary>コードを見る（99 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/task-repo.mjs">// 練習問題5: 本文3節のリポジトリに、メソッドを3つ足してください。
+// 要件は README にあります。上の5つ（list・get・insert・update・remove）は、本文と同じものです。
+// 確かめ方: node --test task-repo.test.mjs
+
+// JavaScript の名前 → 列の名前。ここに無い名前は、SQL に入れない（1節: 列の名前は ? で渡せないので、決めた中から選ぶ）
+const COLUMNS = {
+  title: &#x27;title&#x27;,
+  status: &#x27;status&#x27;,
+  dueDate: &#x27;due_date&#x27;,
+  createdAt: &#x27;created_at&#x27;,
+  updatedAt: &#x27;updated_at&#x27;,
+  completedAt: &#x27;completed_at&#x27;,
+  version: &#x27;version&#x27;,
+};
+
+function column(key) {
+  if (!Object.hasOwn(COLUMNS, key)) throw new Error(`知らない項目です: ${key}`);
+  return COLUMNS[key];
+}
+
+function toTask(row) {
+  if (!row) return null;
+  return {
+    id: row.id,
+    title: row.title,
+    status: row.status,
+    dueDate: row.due_date,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+    completedAt: row.completed_at,
+    version: row.version,
+  };
+}
+
+export function createSqliteTaskRepo(db) {
+  // 毎回同じ SQL は、最初に1回だけ prepare しておく
+  const listStmt = db.prepare(&#x27;SELECT * FROM tasks ORDER BY id&#x27;);
+  const getStmt = db.prepare(&#x27;SELECT * FROM tasks WHERE id = ?&#x27;);
+
+  return {
+    async list() {
+      return listStmt.all().map(toTask);
+    },
+
+    async get(id) {
+      return toTask(getStmt.get(id));
+    },
+
+    async insert(fields) {
+      const keys = Object.keys(fields);
+      const cols = keys.map(column).join(&#x27;, &#x27;);
+      const marks = keys.map(() =&gt; &#x27;?&#x27;).join(&#x27;, &#x27;);
+      const row = db
+        .prepare(`INSERT INTO tasks (${cols}) VALUES (${marks}) RETURNING *`)
+        .get(...keys.map((k) =&gt; fields[k]));
+      return toTask(row);
+    },
+
+    // expectedVersion を渡されたら、今の version が同じときだけ変える。無い・違うときは null
+    async update(id, fields, { expectedVersion } = {}) {
+      const keys = Object.keys(fields).filter((k) =&gt; k !== &#x27;id&#x27;); // id は変えさせない
+      if (keys.length === 0) return this.get(id);
+      const sets = keys.map((k) =&gt; `${column(k)} = ?`).join(&#x27;, &#x27;);
+      const values = keys.map((k) =&gt; fields[k]);
+      let sql = `UPDATE tasks SET ${sets} WHERE id = ?`;
+      values.push(id);
+      if (expectedVersion !== undefined) {
+        sql += &#x27; AND version = ?&#x27;;
+        values.push(expectedVersion);
+      }
+      return toTask(db.prepare(`${sql} RETURNING *`).get(...values));
+    },
+
+    async remove(id, { expectedVersion } = {}) {
+      const r =
+        expectedVersion === undefined
+          ? db.prepare(&#x27;DELETE FROM tasks WHERE id = ?&#x27;).run(id)
+          : db.prepare(&#x27;DELETE FROM tasks WHERE id = ? AND version = ?&#x27;).run(id, expectedVersion);
+      return r.changes &gt; 0;
+    },
+
+    // ここから下を書く（練習問題5）
+
+    // status が同じタスクを、id の順に
+    async findByStatus(status) {
+      // ここを書く
+    },
+
+    // status ごとの数。無い status も 0 で { todo, doing, done }
+    async countByStatus() {
+      // ここを書く
+    },
+
+    // id の順に limit 個ずつ。after は前のページの最後の id（1ページ目は書かない）。{ items, nextAfter }
+    async listPage({ limit, after = 0 }) {
+      // ここを書く
+    },
+  };
+}</pre></div></details></div>
+<div class="sample" id="f-exercises-task-repo-test-mjs"><h4>exercises/task-repo.test.mjs</h4><details class="code-fold"><summary>コードを見る（66 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/task-repo.test.mjs">// 練習問題5 用: task-repo.mjs のテスト
+// 使い方: node --test task-repo.test.mjs
+//   模範解答を試す: MODULE=../solutions/task-repo.mjs node --test task-repo.test.mjs
+import { test } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import path from &#x27;node:path&#x27;;
+import { pathToFileURL } from &#x27;node:url&#x27;;
+import { createTaskDb } from &#x27;./task-db.mjs&#x27;;
+
+const { createSqliteTaskRepo } = await import(pathToFileURL(path.resolve(import.meta.dirname, process.env.MODULE ?? &#x27;./task-repo.mjs&#x27;)).href);
+
+const now = &#x27;2026-11-11T00:00:00.000Z&#x27;;
+const fresh = () =&gt; createSqliteTaskRepo(createTaskDb());
+
+test(&#x27;本文と同じ5つのメソッドは、そのまま動く&#x27;, async () =&gt; {
+  const repo = fresh();
+  const t = await repo.insert({ title: &#x27;花に水をやる&#x27;, status: &#x27;todo&#x27;, dueDate: null, createdAt: now, updatedAt: now, completedAt: null, version: 1 });
+  assert.equal(t.id, 6);
+  assert.equal((await repo.update(6, { title: &#x27;x&#x27;, version: 2 }, { expectedVersion: 1 })).version, 2);
+  assert.equal(await repo.update(6, { title: &#x27;y&#x27; }, { expectedVersion: 1 }), null);
+  assert.equal(await repo.remove(6), true);
+  assert.equal((await repo.list()).length, 5);
+});
+
+test(&#x27;findByStatus: タスク（dueDate などキャメルケースの形）を id の順に&#x27;, async () =&gt; {
+  const repo = fresh();
+  const todo = await repo.findByStatus(&#x27;todo&#x27;);
+  assert.deepEqual(todo.map((t) =&gt; t.id), [2, 4, 5]);
+  assert.deepEqual(todo[0], {
+    id: 2,
+    title: &#x27;本を返す&#x27;,
+    status: &#x27;todo&#x27;,
+    dueDate: &#x27;2026-11-12&#x27;,
+    createdAt: &#x27;2026-11-02T00:00:00.000Z&#x27;,
+    updatedAt: &#x27;2026-11-02T00:00:00.000Z&#x27;,
+    completedAt: null,
+    version: 1,
+  });
+  assert.deepEqual(await repo.findByStatus(&#x27;paused&#x27;), []);
+});
+
+test(&#x27;countByStatus: { todo, doing, done }。無い status も 0&#x27;, async () =&gt; {
+  const repo = fresh();
+  assert.deepEqual(await repo.countByStatus(), { todo: 3, doing: 1, done: 1 });
+  await repo.remove(3);
+  assert.deepEqual(await repo.countByStatus(), { todo: 3, doing: 0, done: 1 });
+});
+
+test(&#x27;listPage: id の順に limit 個ずつ。最後のページの nextAfter は null&#x27;, async () =&gt; {
+  const repo = fresh();
+  const p1 = await repo.listPage({ limit: 2 });
+  assert.deepEqual(p1.items.map((t) =&gt; t.id), [1, 2]);
+  assert.equal(p1.items[0].completedAt, &#x27;2026-11-01T03:00:00.000Z&#x27;, &#x27;items はタスクの形（キャメルケース）&#x27;);
+  assert.equal(p1.nextAfter, 2);
+  const p2 = await repo.listPage({ limit: 2, after: p1.nextAfter });
+  assert.deepEqual(p2.items.map((t) =&gt; t.id), [3, 4]);
+  const p3 = await repo.listPage({ limit: 2, after: p2.nextAfter });
+  assert.deepEqual(p3, { items: [(await repo.get(5))], nextAfter: null });
+});
+
+test(&#x27;listPage: ちょうど割り切れるときも、空のページを作らない&#x27;, async () =&gt; {
+  const repo = fresh();
+  const p = await repo.listPage({ limit: 5 });
+  assert.equal(p.items.length, 5);
+  assert.equal(p.nextAfter, null);
+});</pre></div></details></div>
+<div class="sample" id="f-exercises-with-transaction-mjs"><h4>exercises/with-transaction.mjs</h4><pre class="code js" data-cap="exercises/with-transaction.mjs">// 第31章 4節で書く、トランザクションの関数 withTransaction の完成形
+// 使い方: import { withTransaction } from &#x27;./with-transaction.mjs&#x27;;
+
+// fn を1つのトランザクションの中で動かし、fn の戻り値を返す。fn が例外を投げたら、全部取り消して投げ直す
+// fn は同期の関数にする（DatabaseSync は同期なので。await をはさむと、その間にほかの処理の SQL が混ざる）
+export function withTransaction(db, fn) {
+  if (db.isTransaction) return fn(); // もう外側のトランザクションの中なら、そこに加わる
+  db.exec(&#x27;BEGIN&#x27;);
+  try {
+    const result = fn();
+    db.exec(&#x27;COMMIT&#x27;);
+    return result;
+  } catch (err) {
+    db.exec(&#x27;ROLLBACK&#x27;);
+    throw err;
+  }
+}</pre></div>
+</article>
+</section>
+  </main>
+</div>
+
+<script src="../../../html-assets/course.js"></script>
+<script src="../../../html-assets/vendor/sql-wasm.js"></script>
+<script src="../../../html-assets/node-sqlite.js"></script>
+<script src="../../../html-assets/js-lab.js"></script>
+<script src="ch31.js"></script>
+</body>
+</html>

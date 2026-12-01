@@ -1,0 +1,1682 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<!-- この HTML は ch29-sql-basics の README.md・exercises・solutions・samples から作ったものです。
+     中身を直すときは、まず Markdown とコードを直し、HTML にも同じ変更を入れてください（html/README.md）。
+     共通の見た目と動きは ../../../html-assets/、この章だけのものは ch29.css・ch29.js にあります。 -->
+<title>第29章 リレーショナル DB と SQL</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+JP:wght@400;500;700&family=JetBrains+Mono:wght@400;600&display=swap">
+
+<link rel="stylesheet" href="../../../html-assets/course.css">
+<link rel="stylesheet" href="ch29.css">
+</head>
+<body>
+<header class="top">
+  <div class="top-inner">
+    <div class="crumb">第6部 データベース ／ ch29-sql-basics</div>
+    <div class="title-row">
+      <h1>第29章 リレーショナル DB と SQL</h1>
+      <div class="progress" title="「やった」「できた」に付けた印の数（このブラウザにだけ保存されます）">
+        <span class="bar"><i id="prog-bar"></i></span><span id="prog-text">0 / 0</span>
+      </div>
+    </div>
+    <nav class="tabs" aria-label="ページの切り替え">
+      <a href="#text" data-tab="text">本文</a>
+      <a href="#exercises" data-tab="exercises">練習問題と解答</a>
+      <a href="#samples" data-tab="samples">サンプルのコード</a>
+    </nav>
+  </div>
+</header>
+
+<div class="wrap">
+  <div class="toc-col">
+    <button class="btn toc-toggle" id="toc-toggle" aria-expanded="false" aria-controls="toc">目次を開く</button>
+    <nav class="toc" id="toc" aria-label="目次"><ol id="toc-list"></ol></nav>
+  </div>
+  <main>
+<section class="view" id="view-text" data-view="text">
+<article>
+<h2 id="intro" data-toc="はじめに">はじめに</h2>
+<p class="lead">第5部のタスク API は、データをメモリに置いていたので、サーバを止めると全部消えました。第4部の掲示板は JSON のファイルに保存しましたが、書き込みを1つずつ順に並べる工夫が要り、「未読だけ」「新しい順に 20 件」のような探し方も、全部を読んでから JavaScript で絞っていました。
+この章では、そうした仕事を引き受ける<strong>リレーショナルデータベース</strong>（RDB）と、それに話しかける言葉 <strong>SQL</strong> を学びます。道具は、Node.js 24 に入っている <strong>SQLite</strong>（<code>node:sqlite</code>）です。インストールも Docker も要らず、すぐに試せます。</p>
+<div class="tbl"><table><tr><th>項目</th><th>内容</th></tr><tr><td>所要時間の目安</td><td>4〜5時間</td></tr><tr><td>前提</td><td>第5部（特に第26章の「データの層」）、第4部の成果物（JSON のファイルに保存した掲示板）、第3部 第15章（<code>process.argv</code>・終了コード）</td></tr><tr><td>この章のゴール</td><td>テーブル・行・列・主キーを説明できる / SELECT で選び、並べ、数を絞れる / INSERT・UPDATE・DELETE で変えられ、<code>WHERE</code> の付け忘れの怖さを説明できる / NOT NULL・UNIQUE・CHECK・DEFAULT で、間違ったデータを断れる / テーブルを分けて外部キーでつなぎ、多対多を表せる / Node.js から <code>?</code> を使って値を渡せる</td></tr></table></div>
+<div class="tbl"><table><tr><th>フォルダ</th><th>中身</th></tr><tr><td><a href="#samples">samples/</a></td><td>本文で書くプログラムの完成形（<code>first-db.mjs</code>・<code>file-db.mjs</code>・<code>select.mjs</code>・<code>change.mjs</code>・<code>constraints.mjs</code>・<code>foreign-key.mjs</code>）と、本のテーブルを作る部品 <code>books.mjs</code></td></tr><tr><td><a href="#exercises">exercises/</a></td><td>練習問題。SQL を試す道具 <code>run-query.mjs</code> 付き</td></tr><tr><td><a href="#exercises">solutions/</a></td><td>模範解答</td></tr></table></div>
+<div class="note">
+<span class="note-title">このページの使い方</span>
+<ul>
+<li>このページは、章の <code>README.md</code>・練習問題・模範解答・サンプルを1つにまとめ、<strong>動く図</strong>、<strong>試せる部品</strong>、<strong>実行結果の再生</strong>を足したものです。黒い枠の「ターミナル」は、<b>▶ 動かす</b>を押すと、コマンドを打って結果が出る様子を再生します。本物ではないので、<strong>実際の Mac のターミナルでも必ず打ってください</strong>。</li>
+<li>「手を動かす」と練習問題には印（<b>やった</b> / <b>できた</b>）を付けられます。印はこのブラウザにだけ保存されます。</li>
+<li>「式と結果」の表は、<b>予想してから押す</b>で結果が出ます。先に自分で予想するか、REPL に打ってから押してください。</li>
+<li>点線が付いた語に触れると、短い説明が出ます。上のタブの「用語集」で一覧を見られます。</li>
+<li>広い画面では、タブの右の<b>本文と並べて見る</b>で、左に本文、右に練習問題を並べられます。</li>
+</ul>
+</div>
+<div class="note tip"><span class="note-title">読み方</span><ul><li>第6部の実習は <code>~/dev/part06/</code> で行います（教材のフォルダは見本として残しておくため）。第6部は npm のパッケージ（第32章からの PostgreSQL のクライアントなど）を使うので、コピーと <code>npm ci</code> をまとめてする <code>setup-part06.sh</code> を、<strong>この章の最初に1回だけ</strong>動かします。
+<pre class="code sh">$ bash （ここに Finder から part06-database フォルダの中の setup-part06.sh をドラッグ）
+$ cd ~/dev/part06/ch29-sql-basics</pre>
+<p>ターミナルに <code>bash </code> と打ってから、Finder で <code>setup-part06.sh</code> をターミナルの窓にドラッグすると、ファイルの場所が入ります。そのまま Enter を押します。<code>setup-part06.sh</code> は、第6部のフォルダを <code>~/dev/part06</code> にコピーし、そこで <code>npm ci</code>（ロックファイルのとおりにパッケージを入れる。第3部 第14章）をします。<code>~/dev/part06</code> が既にあれば、何もせずに終わります。</p></li><li>この章のコマンドは、すべて <code>~/dev/part06/ch29-sql-basics/</code> で実行します。この章では、サーバは動かしません。</li><li>「<strong>手を動かす</strong>」の所は、新しいファイルに書いて動かしてください。ファイルの完成形は <code>samples/</code> にあります。</li><li>この章では npm のパッケージを使いません。<code>node:sqlite</code> は Node.js に入っています（Node.js 22.13 から。執筆時点の Node.js 24 では「リリース候補」の段階で、細かい所が変わることがあります）。</li></ul></div>
+<h3 id="later">この章で学ぶことを、後でどこで使うか</h3>
+<div class="tbl"><table><tr><th>この章で学ぶこと</th><th>後で使う場面</th></tr><tr><td>SELECT・INSERT・UPDATE・DELETE（3・4節）</td><td>第6部のすべての章、成果物のタスク API</td></tr><tr><td><code>?</code> で値を渡す（4節）</td><td>第31章（SQL インジェクションを防ぐ）、第32章（PostgreSQL の <code>$1</code>）</td></tr><tr><td>制約（5節）</td><td>第31章（制約の失敗を 409・422 にする）、成果物</td></tr><tr><td>テーブルを分けて外部キーでつなぐ（6節）</td><td>第30章（JOIN でつないで読む）、第33章（Drizzle のスキーマ）、第10部（ユーザーとタスク）</td></tr></table></div>
+<h2 id="s1" data-toc="1. データベースが引き受けてくれること">1. データベースが引き受けてくれること</h2>
+<p>第4部の掲示板では、投稿を JSON のファイルに保存しました。小さなうちはそれで十分ですが、大きくなると、次のことを全部自分で書くことになります。</p>
+<div class="tbl"><table><tr><th>したいこと</th><th>JSON のファイル</th><th>データベース</th></tr><tr><td>「未読だけ」「新しい順に 20 件」</td><td>全部を読んでから、JavaScript で <code>filter</code>・<code>sort</code></td><td>SQL で頼むと、要る行だけが返ってくる</td></tr><tr><td>1件だけ変える</td><td>全部を読んで、変えて、全部を書き直す</td><td>その行だけを変える</td></tr><tr><td>2人が同時に書く</td><td>書き込みを1つずつ並べる工夫（第4部の成果物）</td><td>データベースが順番を守る（第30章）</td></tr><tr><td>間違ったデータを入れない</td><td>書く前に、自分のコードで確かめる</td><td>テーブルに決まり（制約）を書いておくと、データベースが断る</td></tr><tr><td>途中で落ちても壊れない</td><td>一時ファイルに書いてから名前を変える（第3部の <code>atomic.mjs</code>）</td><td>データベースが引き受ける（第30章のトランザクション）</td></tr></table></div>
+<p><strong>リレーショナルデータベース</strong>は、データを<strong>テーブル</strong>（表）に入れます。表の1行が1つのもの（1冊の本、1つのタスク）、1列が1つの項目（題名、ページ数）です。表に話しかける言葉が <strong>SQL</strong> です。SQLite・PostgreSQL・MySQL など、データベースの製品が違っても、SQL の大部分は同じです。</p>
+<p>Flask では、Python に入っている <code>sqlite3</code> モジュールで SQLite を使うか、<strong>SQLAlchemy</strong>（Python のクラスとテーブルを対応させるライブラリ。Flask-SQLAlchemy はそれを Flask から使いやすくしたもの）を使うことが多いと思います。SQLAlchemy は、<code>Task.query.filter_by(done=False)</code> のような Python のコードを、裏で SQL に直してデータベースに送っています。この章では、その「裏で送っている SQL」を、自分で書きます。SQLAlchemy のような道具（ORM）は第33章で扱います。</p>
+<h2 id="s2" data-toc="2. SQLite と node:sqlite">2. SQLite と <code>node:sqlite</code></h2>
+<p><strong>SQLite</strong> は、データベースを1つのファイル（か、メモリの中）に持つ、小さなデータベースです。PostgreSQL のように別のプロセス（サーバ）を動かす必要がなく、プログラムの中に組み込んで使います。iPhone や Mac のアプリ、ブラウザの中でも使われています。Node.js 24 には、SQLite を使うための <code>node:sqlite</code> が入っています。</p>
+<h3 id="s2-1">2.1 手を動かす: 最初のデータベース</h3>
+<p><code>first-db.mjs</code> を作ります（完成形は <a href="#f-samples-first-db-mjs">samples/first-db.mjs</a>）。</p>
+<pre class="code js">import { DatabaseSync } from &#x27;node:sqlite&#x27;;
+
+const db = new DatabaseSync(&#x27;:memory:&#x27;); // メモリの中だけのデータベース（終わると消える）
+
+// テーブルを作る: 列の名前と型を決める
+db.exec(`
+  CREATE TABLE tasks (
+    id    INTEGER PRIMARY KEY,
+    title TEXT NOT NULL,
+    done  INTEGER NOT NULL DEFAULT 0
+  )
+`);
+
+// 行を足す
+db.exec(`INSERT INTO tasks (title) VALUES (&#x27;牛乳を買う&#x27;)`);
+db.exec(`INSERT INTO tasks (title, done) VALUES (&#x27;本を返す&#x27;, 1)`);
+
+// 行を読む
+const rows = db.prepare(&#x27;SELECT * FROM tasks&#x27;).all();
+console.log(rows);
+
+db.close();</pre>
+<div class="sim" data-sim="te-s2-1-1"></div>
+<div class="tbl"><table><tr><th>書いたもの</th><th>意味</th></tr><tr><td><code>new DatabaseSync(&#x27;:memory:&#x27;)</code></td><td>データベースを開く。<code>&#x27;:memory:&#x27;</code> はメモリの中だけのデータベースで、プログラムが終わると消える</td></tr><tr><td><code>CREATE TABLE tasks (…)</code></td><td><code>tasks</code> というテーブルを作る。かっこの中は「列の名前 型 決まり」の並び</td></tr><tr><td><code>INTEGER</code>・<code>TEXT</code></td><td>列の型。整数と文字列</td></tr><tr><td><code>PRIMARY KEY</code></td><td><strong>主キー</strong>。行を1つに決める列。<code>INTEGER PRIMARY KEY</code> にすると、値を渡さなければ 1, 2, 3, … と自動で付く</td></tr><tr><td><code>NOT NULL</code></td><td>値が無い（<code>NULL</code>）ことを許さない</td></tr><tr><td><code>DEFAULT 0</code></td><td>値を渡さなかったときに入る値</td></tr><tr><td><code>INSERT INTO tasks (title) VALUES (&#x27;牛乳を買う&#x27;)</code></td><td>行を足す。<code>(列, …)</code> の順に <code>VALUES (値, …)</code> を入れる。SQL の文字列は <code>&#x27;…&#x27;</code> で囲む</td></tr><tr><td><code>db.exec(SQL)</code></td><td>SQL を実行する。結果は受け取らない</td></tr><tr><td><code>db.prepare(SQL).all()</code></td><td>SQL を準備して実行し、結果の行を全部、オブジェクトの配列で受け取る</td></tr></table></div>
+<ul><li>SQL のキーワード（<code>CREATE TABLE</code>・<code>SELECT</code> など）は、大文字でも小文字でも同じです。この教材では、キーワードを大文字、自分で付けた名前（テーブル・列）を小文字にして、見分けやすくしています。</li><li><code>[Object: null prototype]</code> は、「<code>toString</code> などを持たない、素のオブジェクト」という印です。ふつうのオブジェクトと同じように <code>row.title</code> で読めます。</li><li><code>done</code> が <code>0</code> と <code>1</code> なのは、SQLite に「真偽値」の型が無いからです。0 を false、1 を true として使います（PostgreSQL には <code>BOOLEAN</code> があります。第32章）。</li><li>JavaScript の <code>`…`</code>（テンプレート文字列）は、改行を含められるので、長い SQL を読みやすく書けます。</li></ul>
+<h3 id="s2-2">2.2 手を動かす: ファイルに保存する</h3>
+<p><code>&#x27;:memory:&#x27;</code> の代わりにファイルの名前を渡すと、データがファイルに残ります。<code>file-db.mjs</code> を作り、何回か動かします（完成形は <a href="#f-samples-file-db-mjs">samples/file-db.mjs</a>）。</p>
+<pre class="code js">import { DatabaseSync } from &#x27;node:sqlite&#x27;;
+
+const db = new DatabaseSync(&#x27;visits.db&#x27;); // 今いるフォルダの visits.db（無ければ作る）
+
+db.exec(`
+  CREATE TABLE IF NOT EXISTS visits (
+    id INTEGER PRIMARY KEY,
+    at TEXT NOT NULL
+  )
+`);
+
+db.prepare(&#x27;INSERT INTO visits (at) VALUES (?)&#x27;).run(new Date().toISOString());
+
+const { n } = db.prepare(&#x27;SELECT count(*) AS n FROM visits&#x27;).get();
+console.log(`${n} 回目の実行です`);
+
+db.close();</pre>
+<div class="sim" data-sim="te-s2-2-1"></div>
+<ul><li><code>CREATE TABLE IF NOT EXISTS</code> は、「無ければ作る。あれば何もしない」です。2回目の実行では、もうテーブルがあるので作りません。</li><li><code>visits.db</code> が、データベースのファイルです。消せば、データも消えます。</li><li><code>INSERT … VALUES (?)</code> の <code>?</code> には、<code>run(…)</code> に渡した値が入ります（4節）。</li><li><code>count(*)</code> は行の数を数えます。<code>AS n</code> で、結果の列に <code>n</code> という名前を付けています。<code>get()</code> は、最初の1行だけを受け取ります。</li></ul>
+<h2 id="s3" data-toc="3. SELECT で選ぶ">3. SELECT で選ぶ</h2>
+<p>ここからは、本のテーブルを使います。<a href="#f-samples-books-mjs">samples/books.mjs</a> の <code>createBooksDb()</code> が、メモリの中に 10 冊の <code>books</code> テーブルを作ります（中身は読まなくてよいですが、表の形は次のとおりです）。</p>
+<div class="tbl"><table><tr><th>id</th><th>title</th><th>author</th><th>year</th><th>pages</th><th>genre</th><th>read_at</th><th>rating</th></tr><tr><td>1</td><td>はじめての SQL</td><td>alice</td><td>2019</td><td>280</td><td>tech</td><td>2026-01-10</td><td>4</td></tr><tr><td>2</td><td>Node.js 入門</td><td>bob</td><td>2023</td><td>350</td><td>tech</td><td>NULL</td><td>NULL</td></tr><tr><td>3</td><td>ねこと暮らす</td><td>carol</td><td>2015</td><td>160</td><td>hobby</td><td>2025-12-24</td><td>5</td></tr><tr><td>4</td><td>海の地図</td><td>dave</td><td>1988</td><td>420</td><td>novel</td><td>NULL</td><td>NULL</td></tr><tr><td>5</td><td>やさしい統計</td><td>alice</td><td>2021</td><td>310</td><td>tech</td><td>2026-03-02</td><td>NULL</td></tr><tr><td>6</td><td>パンの教科書</td><td>eve</td><td>2020</td><td>190</td><td>hobby</td><td>NULL</td><td>NULL</td></tr><tr><td>7</td><td>星の図鑑</td><td>carol</td><td>2008</td><td>240</td><td>science</td><td>2025-08-15</td><td>3</td></tr><tr><td>8</td><td>SQL の練習帳</td><td>bob</td><td>2024</td><td>260</td><td>tech</td><td>NULL</td><td>NULL</td></tr><tr><td>9</td><td>山歩きの本</td><td>dave</td><td>1979</td><td>200</td><td>hobby</td><td>2024-05-05</td><td>4</td></tr><tr><td>10</td><td>Web の仕組み</td><td>eve</td><td>2022</td><td>330</td><td>tech</td><td>NULL</td><td>NULL</td></tr></table></div>
+<p><code>read_at</code>（読み終わった日）と <code>rating</code>（評価）は、無いときは <strong>NULL</strong>（値が無い）です。</p>
+<h3 id="s3-1">3.1 手を動かす: 選んで、並べて、絞る</h3>
+<p><code>select.mjs</code> を作ります（完成形は <a href="#f-samples-select-mjs">samples/select.mjs</a>）。<code>import</code> するので、<code>books.mjs</code> を <code>samples/</code> から今のフォルダにコピーしておきます（<code>cp</code> はファイルをコピーするコマンドで、最後の <code>.</code> は「今いるフォルダへ」です）。</p>
+<pre class="code sh">$ cp samples/books.mjs .</pre>
+<pre class="code js">import { createBooksDb } from &#x27;./books.mjs&#x27;;
+
+const db = createBooksDb();
+
+console.log(&#x27;--- tech の本を、新しい順に&#x27;);
+console.table(db.prepare(`
+  SELECT title, year FROM books
+  WHERE genre = &#x27;tech&#x27;
+  ORDER BY year DESC
+`).all());
+
+console.log(&#x27;--- まだ読んでいない本（read_at が NULL）を、ページの少ない順に 3 冊&#x27;);
+console.table(db.prepare(`
+  SELECT title, pages FROM books
+  WHERE read_at IS NULL
+  ORDER BY pages
+  LIMIT 3
+`).all());
+
+console.log(&#x27;--- 題名に SQL を含む本&#x27;);
+console.table(db.prepare(`SELECT id, title FROM books WHERE title LIKE &#x27;%SQL%&#x27;`).all());
+
+db.close();</pre>
+<div class="sim" data-sim="te-s3-1-1"></div>
+<p><code>console.table(配列)</code> は、オブジェクトの配列を表にして出します。</p>
+<div class="tbl"><table><tr><th>書き方</th><th>意味</th></tr><tr><td><code>SELECT title, year FROM books</code></td><td><code>books</code> から、<code>title</code> と <code>year</code> の列を取り出す。全部の列なら <code>SELECT *</code></td></tr><tr><td><code>WHERE genre = &#x27;tech&#x27;</code></td><td>条件に合う行だけにする。等しいは <code>=</code>（1つ）、等しくないは <code>&lt;&gt;</code>、ほかに <code>&lt;</code>・<code>&lt;=</code>・<code>&gt;</code>・<code>&gt;=</code></td></tr><tr><td><code>WHERE a AND b</code>・<code>WHERE a OR b</code></td><td>両方・どちらか。<strong><code>AND</code> は <code>OR</code> より先に結びつく</strong>ので、混ぜるときはかっこで囲む</td></tr><tr><td><code>WHERE read_at IS NULL</code></td><td>値が無い行。<code>IS NOT NULL</code> は値がある行</td></tr><tr><td><code>WHERE title LIKE &#x27;%SQL%&#x27;</code></td><td>文字列の一部が合う行。<code>%</code> は「何文字でもよい」、<code>_</code> は「1文字」</td></tr><tr><td><code>ORDER BY year DESC</code></td><td>並べる。<code>DESC</code> は大きい順、書かなければ（<code>ASC</code>）小さい順。<code>ORDER BY year DESC, id</code> のように、同じ値のときの順も書ける</td></tr><tr><td><code>LIMIT 3</code></td><td>先頭の 3 行だけ。<code>LIMIT 3 OFFSET 6</code> は「6 行飛ばして 3 行」</td></tr></table></div>
+<ul><li><strong><code>NULL</code> は <code>=</code> で比べられません。</strong> <code>read_at = NULL</code> は、どの行でも「分からない」になり、1行も選ばれません。必ず <code>IS NULL</code> を使います。</li><li>文字列の <code>ORDER BY</code> は、文字の番号の順です。英数字、ひらがな、カタカナ、漢字の順になり、五十音順ではありません。</li><li>行の順番は、<code>ORDER BY</code> を書かない限り決まっていません。たまたま id の順に見えても、それに頼らないでください。</li></ul>
+<div class="fig" id="select-run">
+  <div class="fig-title">動かす: SELECT を書き換えて試す</div>
+  <p class="fig-note">ページの中で SQLite を動かします（sql.js。Node.js 24 の <code>node:sqlite</code> と同じ SQLite 3.54.1 を WebAssembly にしたもの）。<code>samples/books.mjs</code> の <code>createBooksDb()</code> を前に入れて、<code>samples/select.mjs</code> をそのまま動かします。出力は、Node.js で動かしたものと同じであることを確かめました。<code>WHERE</code>・<code>ORDER BY</code>・<code>LIMIT</code> を書き換えてみてください（3.2節の <code>run-query.mjs</code> の代わりにも使えます）。</p>
+  <div class="runner" data-name="select.mjs"><textarea aria-label="SELECT を試すコード">// 第29章 3節で書く、SELECT で行を選ぶプログラムの完成形
+// 使い方（~/dev/part06/ch29-sql-basics で）: node samples/select.mjs
+
+const db = createBooksDb();
+
+console.log('--- tech の本を、新しい順に');
+console.table(db.prepare(`
+  SELECT title, year FROM books
+  WHERE genre = 'tech'
+  ORDER BY year DESC
+`).all());
+
+console.log('--- まだ読んでいない本（read_at が NULL）を、ページの少ない順に 3 冊');
+console.table(db.prepare(`
+  SELECT title, pages FROM books
+  WHERE read_at IS NULL
+  ORDER BY pages
+  LIMIT 3
+`).all());
+
+console.log('--- 題名に SQL を含む本');
+console.table(db.prepare(`SELECT id, title FROM books WHERE title LIKE '%SQL%'`).all());
+
+db.close();</textarea><script type="text/plain" class="prelude">const { DatabaseSync } = await NodeSqlite.load();
+// 第29章のサンプルと練習問題で使う、本のテーブルを作る部品
+// createBooksDb() で、メモリの中に books テーブルと 10 冊のデータを作って返す
+
+const BOOKS_SQL = `
+  CREATE TABLE books (
+    id      INTEGER PRIMARY KEY,
+    title   TEXT    NOT NULL,
+    author  TEXT    NOT NULL,
+    year    INTEGER NOT NULL,
+    pages   INTEGER NOT NULL,
+    genre   TEXT    NOT NULL,
+    read_at TEXT,
+    rating  INTEGER
+  );
+  INSERT INTO books (id, title, author, year, pages, genre, read_at, rating) VALUES
+    (1,  'はじめての SQL',   'alice', 2019, 280, 'tech',    '2026-01-10', 4),
+    (2,  'Node.js 入門',     'bob',   2023, 350, 'tech',    NULL,         NULL),
+    (3,  'ねこと暮らす',     'carol', 2015, 160, 'hobby',   '2025-12-24', 5),
+    (4,  '海の地図',         'dave',  1988, 420, 'novel',   NULL,         NULL),
+    (5,  'やさしい統計',     'alice', 2021, 310, 'tech',    '2026-03-02', NULL),
+    (6,  'パンの教科書',     'eve',   2020, 190, 'hobby',   NULL,         NULL),
+    (7,  '星の図鑑',         'carol', 2008, 240, 'science', '2025-08-15', 3),
+    (8,  'SQL の練習帳',     'bob',   2024, 260, 'tech',    NULL,         NULL),
+    (9,  '山歩きの本',       'dave',  1979, 200, 'hobby',   '2024-05-05', 4),
+    (10, 'Web の仕組み',     'eve',   2022, 330, 'tech',    NULL,         NULL);
+`;
+
+function createBooksDb() {
+  const db = new DatabaseSync(':memory:');
+  db.exec(BOOKS_SQL);
+  return db;
+}
+</script></div>
+</div>
+<h3 id="s3-2">3.2 試す道具 <code>run-query.mjs</code></h3>
+<p>練習問題のフォルダには、SQL を <code>books</code> に投げて結果を表で見る道具 <a href="#f-exercises-run-query-mjs">exercises/run-query.mjs</a> があります。SQL は <code>&quot;…&quot;</code> で囲んで、1つの引数として渡します。</p>
+<div class="sim" data-sim="te-s3-2-1"></div>
+<p>何度でも試せます（毎回、元の 10 冊から始まります）。いろいろな <code>WHERE</code> や <code>ORDER BY</code> を試してみてください。</p>
+<h2 id="s4" data-toc="4. INSERT・UPDATE・DELETE と ?">4. INSERT・UPDATE・DELETE と <code>?</code></h2>
+<h3 id="s4-1">4.1 手を動かす: 行を足す・変える・消す</h3>
+<p><code>change.mjs</code> を作ります（完成形は <a href="#f-samples-change-mjs">samples/change.mjs</a>）。</p>
+<pre class="code js">import { createBooksDb } from &#x27;./books.mjs&#x27;;
+
+const db = createBooksDb();
+
+// ? の所に、run の引数が順に入る
+const insert = db.prepare(&#x27;INSERT INTO books (title, author, year, pages, genre) VALUES (?, ?, ?, ?, ?)&#x27;);
+const r1 = insert.run(&#x27;新しい本&#x27;, &#x27;eve&#x27;, 2026, 120, &#x27;hobby&#x27;);
+console.log(&#x27;INSERT&#x27;, r1);
+
+const r2 = db.prepare(&#x27;UPDATE books SET read_at = ? WHERE id = ?&#x27;).run(&#x27;2026-11-11&#x27;, 2);
+console.log(&#x27;UPDATE&#x27;, r2);
+
+const r3 = db.prepare(&#x27;DELETE FROM books WHERE year &lt; ?&#x27;).run(1990);
+console.log(&#x27;DELETE&#x27;, r3);
+
+const { n } = db.prepare(&#x27;SELECT count(*) AS n FROM books&#x27;).get();
+console.log(`残りは ${n} 冊`);
+
+db.close();</pre>
+<div class="sim" data-sim="te-s4-1-1"></div>
+<div class="tbl"><table><tr><th>書き方</th><th>意味</th></tr><tr><td><code>INSERT INTO books (列, …) VALUES (値, …)</code></td><td>行を足す。書かなかった列は <code>DEFAULT</code> の値か <code>NULL</code></td></tr><tr><td><code>UPDATE books SET read_at = … WHERE id = 2</code></td><td><code>WHERE</code> に合う行の列を変える。<code>SET a = 1, b = 2</code> で2つ以上も変えられる</td></tr><tr><td><code>DELETE FROM books WHERE year &lt; 1990</code></td><td><code>WHERE</code> に合う行を消す</td></tr><tr><td><code>?</code></td><td>値の入る場所。<code>run(…)</code>・<code>all(…)</code>・<code>get(…)</code> に渡した値が、前から順に入る</td></tr><tr><td><code>run(…)</code> の結果</td><td><code>changes</code> は変わった行の数、<code>lastInsertRowid</code> は最後に足した行の id</td></tr></table></div>
+<ul><li><strong><code>UPDATE</code> と <code>DELETE</code> で <code>WHERE</code> を忘れると、全部の行が変わり（消え）ます。</strong> 元には戻せません。書いたら、先に同じ <code>WHERE</code> で <code>SELECT</code> して、変わる行を確かめる癖をつけてください。</li><li><code>changes</code> は、「本当に変わったか」を確かめるのに使います。<code>UPDATE … WHERE id = 99</code> で、99 番が無ければ <code>changes</code> は 0 です。</li><li><code>lastInsertRowid</code> は、数が大きいときのために <code>BigInt</code> で返ることがあります（ここでは数）。id として使うときは <code>Number(…)</code> で数にしておくと安全です。</li></ul>
+<h3 id="s4-2">4.2 値は <code>?</code> で渡す</h3>
+<p>値を <code>&#x27;…&#x27;</code> で囲んで SQL の文字列に書き込む（<code>`… WHERE author = &#x27;${author}&#x27;`</code>）と、値に <code>&#x27;</code> が入っていたとき（<code>eve&#x27;s garden</code> など）に、SQL の区切りがずれて動かなくなります。悪い入力なら、別の SQL として動いてしまうこともあります（<strong>SQL インジェクション</strong>。第31章で詳しく扱います）。</p>
+<p><code>?</code> を使うと、SQL の形と値が別々にデータベースへ渡るので、値に何が入っていても、値のまま扱われます。<strong>SQL に値を入れるときは、いつも <code>?</code> を使う</strong>、と決めてしまいましょう。</p>
+<h2 id="s5" data-toc="5. 制約で、間違ったデータを断る">5. 制約で、間違ったデータを断る</h2>
+<h3 id="s5-1">5.1 手を動かす: 決まりを書いたテーブル</h3>
+<p><code>constraints.mjs</code> を作ります（完成形は <a href="#f-samples-constraints-mjs">samples/constraints.mjs</a>）。</p>
+<pre class="code js">import { DatabaseSync } from &#x27;node:sqlite&#x27;;
+
+const db = new DatabaseSync(&#x27;:memory:&#x27;);
+db.exec(`
+  CREATE TABLE users (
+    id    INTEGER PRIMARY KEY,
+    email TEXT NOT NULL UNIQUE,
+    name  TEXT NOT NULL CHECK (length(name) BETWEEN 1 AND 20),
+    plan  TEXT NOT NULL DEFAULT &#x27;free&#x27; CHECK (plan IN (&#x27;free&#x27;, &#x27;pro&#x27;))
+  )
+`);
+
+const insert = db.prepare(&#x27;INSERT INTO users (email, name, plan) VALUES (?, ?, ?)&#x27;);
+
+function tryInsert(email, name, plan = &#x27;free&#x27;) {
+  try {
+    insert.run(email, name, plan);
+    console.log(&#x27;OK  &#x27;, email, name, plan);
+  } catch (err) {
+    console.log(&#x27;NG  &#x27;, email, name, plan, &#x27;→&#x27;, err.message);
+  }
+}
+
+tryInsert(&#x27;alice@example.com&#x27;, &#x27;alice&#x27;);
+tryInsert(&#x27;alice@example.com&#x27;, &#x27;alice2&#x27;); // 同じメール
+tryInsert(&#x27;bob@example.com&#x27;, null); // 名前が無い
+tryInsert(&#x27;carol@example.com&#x27;, &#x27;&#x27;); // 名前が空
+tryInsert(&#x27;dave@example.com&#x27;, &#x27;dave&#x27;, &#x27;gold&#x27;); // 決まっていないプラン
+
+console.table(db.prepare(&#x27;SELECT * FROM users&#x27;).all());
+db.close();</pre>
+<div class="sim" data-sim="te-s5-1-1"></div>
+<div class="tbl"><table><tr><th>制約</th><th>意味</th></tr><tr><td><code>NOT NULL</code></td><td>値が必ずある</td></tr><tr><td><code>UNIQUE</code></td><td>同じ値の行を2つ作れない</td></tr><tr><td><code>CHECK (条件)</code></td><td>条件に合う値だけ。<code>length(name)</code> は文字数、<code>BETWEEN 1 AND 20</code> は 1 以上 20 以下、<code>IN (&#x27;free&#x27;, &#x27;pro&#x27;)</code> はどれか</td></tr><tr><td><code>DEFAULT 値</code></td><td>値を渡さなかったときの値</td></tr><tr><td><code>PRIMARY KEY</code></td><td><code>NOT NULL</code> と <code>UNIQUE</code> を合わせたもの。行を1つに決める</td></tr></table></div>
+<ul><li>制約に合わない SQL は、エラー（例外）になり、行は入りません。<code>try { … } catch (err) { … }</code> で受け止め、<code>err.message</code> で理由が読めます。</li><li>第25章では、zod で入力を確かめました。それでも制約を書くのは、データベースが「最後の守り」だからです。コードのバグや、別のプログラム（管理用のスクリプトなど）からの書き込みでも、間違ったデータが入りません。特に <code>UNIQUE</code> は、2人が同時に同じメールで登録したときに、コードの確かめだけでは防げません（「確かめる」と「入れる」の間に、ほかの人が入れるため）。</li><li>SQLite は、型について緩やかです。<code>INTEGER</code> の列に文字列を入れても、断らずに入ることがあります。厳しくしたいときは、テーブルの最後に <code>STRICT</code> を付けます（<code>CREATE TABLE … (…) STRICT</code>）。PostgreSQL は、はじめから型に厳しいです（第32章）。</li></ul>
+<div class="fig" id="constraints-run">
+  <div class="fig-title">動かす: 制約で、間違ったデータを断る</div>
+  <p class="fig-note"><code>samples/constraints.mjs</code> をそのまま動かします。<code>tryInsert</code> の行を足したり、<code>CREATE TABLE</code> の決まりを変えたりして、どの制約が、どの文で断るかを確かめてください。</p>
+  <div class="runner" data-name="constraints.mjs"><textarea aria-label="制約を試すコード">// 第29章 5節で書く、制約で間違ったデータを断る完成形
+// 使い方（~/dev/part06/ch29-sql-basics で）: node samples/constraints.mjs
+import { DatabaseSync } from 'node:sqlite';
+
+const db = new DatabaseSync(':memory:');
+db.exec(`
+  CREATE TABLE users (
+    id    INTEGER PRIMARY KEY,
+    email TEXT NOT NULL UNIQUE,
+    name  TEXT NOT NULL CHECK (length(name) BETWEEN 1 AND 20),
+    plan  TEXT NOT NULL DEFAULT 'free' CHECK (plan IN ('free', 'pro'))
+  )
+`);
+
+const insert = db.prepare('INSERT INTO users (email, name, plan) VALUES (?, ?, ?)');
+
+function tryInsert(email, name, plan = 'free') {
+  try {
+    insert.run(email, name, plan);
+    console.log('OK  ', email, name, plan);
+  } catch (err) {
+    console.log('NG  ', email, name, plan, '→', err.message);
+  }
+}
+
+tryInsert('alice@example.com', 'alice');
+tryInsert('alice@example.com', 'alice2'); // 同じメール
+tryInsert('bob@example.com', null); // 名前が無い
+tryInsert('carol@example.com', ''); // 名前が空
+tryInsert('dave@example.com', 'dave', 'gold'); // 決まっていないプラン
+
+console.table(db.prepare('SELECT * FROM users').all());
+db.close();</textarea><script type="text/plain" class="prelude">const { DatabaseSync } = await NodeSqlite.load();
+</script></div>
+</div>
+<h2 id="s6" data-toc="6. テーブルを分けて、つなぐ">6. テーブルを分けて、つなぐ</h2>
+<h3 id="s6-1">6.1 同じことを2回書かない（正規化）</h3>
+<p>タスクを「だれのものか」と一緒に、1つの表に入れるとします。</p>
+<div class="tbl"><table><tr><th>task_id</th><th>title</th><th>user_name</th><th>user_email</th></tr><tr><td>1</td><td>牛乳を買う</td><td>alice</td><td>alice@example.com</td></tr><tr><td>2</td><td>本を返す</td><td>alice</td><td>alice@example.com</td></tr><tr><td>3</td><td>部屋の掃除</td><td>bob</td><td>bob@example.com</td></tr></table></div>
+<p>alice のメールが変わったら、2行を直す必要があります。1行だけ直し忘れると、alice のメールが2つになります。タスクが無い人は、どこにも書けません。</p>
+<p>そこで、「人」と「タスク」を別のテーブルにし、タスクには人の id だけを書きます。同じことを2回書かないように表を分けることを、<strong>正規化</strong>と呼びます。</p>
+<pre class="code sh-file" data-cap="text">users                     tasks
+id | name  | email        id | user_id | title
+1  | alice | alice@…      1  | 1       | 牛乳を買う
+2  | bob   | bob@…        2  | 1       | 本を返す
+                          3  | 2       | 部屋の掃除</pre>
+<p><code>tasks.user_id</code> のように、ほかのテーブルの主キーを指す列を<strong>外部キー</strong>（foreign key）と呼びます。</p>
+<h3 id="s6-2">6.2 手を動かす: 外部キー</h3>
+<p><code>foreign-key.mjs</code> を作ります（完成形は <a href="#f-samples-foreign-key-mjs">samples/foreign-key.mjs</a>）。</p>
+<pre class="code js">import { DatabaseSync } from &#x27;node:sqlite&#x27;;
+
+const db = new DatabaseSync(&#x27;:memory:&#x27;);
+db.exec(&#x27;PRAGMA foreign_keys = ON&#x27;); // SQLite では、外部キーの確かめを毎回オンにする
+db.exec(`
+  CREATE TABLE users (
+    id   INTEGER PRIMARY KEY,
+    name TEXT NOT NULL
+  );
+  CREATE TABLE tasks (
+    id      INTEGER PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+    title   TEXT NOT NULL
+  );
+  INSERT INTO users (id, name) VALUES (1, &#x27;alice&#x27;), (2, &#x27;bob&#x27;);
+  INSERT INTO tasks (user_id, title) VALUES (1, &#x27;牛乳を買う&#x27;), (1, &#x27;本を返す&#x27;), (2, &#x27;部屋の掃除&#x27;);
+`);
+
+try {
+  db.exec(`INSERT INTO tasks (user_id, title) VALUES (99, &#x27;だれのタスク？&#x27;)`);
+} catch (err) {
+  console.log(&#x27;いない人のタスク →&#x27;, err.message);
+}
+
+db.exec(&#x27;DELETE FROM users WHERE id = 1&#x27;); // alice を消すと、alice のタスクも消える（CASCADE）
+console.table(db.prepare(&#x27;SELECT * FROM tasks&#x27;).all());
+db.close();</pre>
+<div class="sim" data-sim="te-s6-2-1"></div>
+<div class="tbl"><table><tr><th>書き方</th><th>意味</th></tr><tr><td><code>REFERENCES users (id)</code></td><td>この列は <code>users</code> の <code>id</code> を指す。いない人の id は入れられない</td></tr><tr><td><code>ON DELETE CASCADE</code></td><td>指している先（人）が消えたら、この行（タスク）も消す。書かなければ、タスクが残っている人は消せない</td></tr><tr><td><code>PRAGMA foreign_keys = ON</code></td><td>SQLite で外部キーを確かめる設定。<strong>データベースを開くたびに</strong>実行する（昔のアプリとの互換のため、既定ではオフ）</td></tr><tr><td><code>INSERT … VALUES (…), (…)</code></td><td>1回の INSERT で、何行も足す</td></tr><tr><td><code>db.exec</code> に SQL をいくつも</td><td><code>;</code> で区切ると、まとめて実行する</td></tr></table></div>
+<div class="fig" id="fk-run">
+  <div class="fig-title">動かす: 外部キー</div>
+  <p class="fig-note"><code>samples/foreign-key.mjs</code> をそのまま動かします。<code>node:sqlite</code> と同じく、外部キーの決まりは最初から有効です。</p>
+  <div class="runner" data-name="foreign-key.mjs"><textarea aria-label="外部キーを試すコード">// 第29章 6節で書く、2つのテーブルを外部キーでつなぐ完成形
+// 使い方（~/dev/part06/ch29-sql-basics で）: node samples/foreign-key.mjs
+import { DatabaseSync } from 'node:sqlite';
+
+const db = new DatabaseSync(':memory:');
+db.exec('PRAGMA foreign_keys = ON'); // SQLite では、外部キーの確かめを毎回オンにする
+db.exec(`
+  CREATE TABLE users (
+    id   INTEGER PRIMARY KEY,
+    name TEXT NOT NULL
+  );
+  CREATE TABLE tasks (
+    id      INTEGER PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+    title   TEXT NOT NULL
+  );
+  INSERT INTO users (id, name) VALUES (1, 'alice'), (2, 'bob');
+  INSERT INTO tasks (user_id, title) VALUES (1, '牛乳を買う'), (1, '本を返す'), (2, '部屋の掃除');
+`);
+
+try {
+  db.exec(`INSERT INTO tasks (user_id, title) VALUES (99, 'だれのタスク？')`);
+} catch (err) {
+  console.log('いない人のタスク →', err.message);
+}
+
+db.exec('DELETE FROM users WHERE id = 1'); // alice を消すと、alice のタスクも消える（CASCADE）
+console.table(db.prepare('SELECT * FROM tasks').all());
+db.close();</textarea><script type="text/plain" class="prelude">const { DatabaseSync } = await NodeSqlite.load();
+</script></div>
+</div>
+<h3 id="s6-3">6.3 多対多は、間にテーブルを置く</h3>
+<p>1つのタスクに、タグ（「買い物」「家」）をいくつも付けたいとします。1つのタグも、いくつものタスクに付きます。これを<strong>多対多</strong>と呼び、間に「組」だけを入れるテーブルを置いて表します。</p>
+<pre class="code sh-file" data-cap="text">tasks              task_tags            tags
+id | title         task_id | tag_id     id | name
+1  | 牛乳を買う    1       | 1          1  | 買い物
+3  | 部屋の掃除    1       | 2          2  | 家
+                   3       | 2</pre>
+<p><code>task_tags</code> の主キーは <code>(task_id, tag_id)</code> の組にします（<code>PRIMARY KEY (task_id, tag_id)</code> のように、列を2つ書けます）。同じ組を2回入れられなくなります。分けたテーブルをつないで読む方法（<code>JOIN</code>）は、第30章で学びます。</p>
+<h2 id="s7" data-toc="7. Flask との対応">7. Flask との対応</h2>
+<div class="tbl"><table><tr><th>やりたいこと</th><th>Flask（sqlite3 / SQLAlchemy）</th><th>この章</th></tr><tr><td>データベースを開く</td><td><code>sqlite3.connect(&#x27;app.db&#x27;)</code> / <code>SQLAlchemy(app)</code></td><td><code>new DatabaseSync(&#x27;app.db&#x27;)</code></td></tr><tr><td>テーブルを作る</td><td><code>CREATE TABLE …</code> / <code>class Task(db.Model)</code> と <code>db.create_all()</code></td><td><code>db.exec(&#x27;CREATE TABLE …&#x27;)</code></td></tr><tr><td>値を渡す</td><td><code>cur.execute(&#x27;… WHERE id = ?&#x27;, (id,))</code> / <code>Task.query.get(id)</code></td><td><code>db.prepare(&#x27;… WHERE id = ?&#x27;).get(id)</code></td></tr><tr><td>全部の行を受け取る</td><td><code>cur.fetchall()</code></td><td><code>stmt.all()</code></td></tr><tr><td>変わった行の数</td><td><code>cur.rowcount</code></td><td><code>run()</code> の <code>changes</code></td></tr></table></div>
+<p>Python の <code>sqlite3</code> も、値は <code>?</code> で渡します。SQLAlchemy を使っていたなら、裏で同じ形の SQL が送られていました。</p>
+<h2 id="summary" data-toc="まとめ">まとめ</h2>
+<ul><li>リレーショナルデータベースは、データをテーブル（行と列）に入れ、SQL で選ぶ・変える・決まりを守る、を引き受ける。</li><li><code>SELECT 列 FROM 表 WHERE 条件 ORDER BY 列 LIMIT 数</code> で、要る行だけを、決めた順に受け取る。<code>NULL</code> は <code>IS NULL</code> で比べる。</li><li><code>INSERT</code>・<code>UPDATE</code>・<code>DELETE</code> で変える。<code>UPDATE</code> と <code>DELETE</code> の <code>WHERE</code> を忘れると全部の行が変わるので、先に <code>SELECT</code> で確かめる。</li><li>値は <code>?</code> で渡す。SQL の文字列に値を書き込まない。</li><li><code>NOT NULL</code>・<code>UNIQUE</code>・<code>CHECK</code>・<code>DEFAULT</code> で、データベースに最後の守りをさせる。</li><li>同じことを2回書かないようにテーブルを分け（正規化）、外部キーでつなぐ。多対多は、間に組のテーブルを置く。SQLite では <code>PRAGMA foreign_keys = ON</code> を忘れない。</li></ul>
+<h2 id="practice" data-toc="練習問題へ">練習問題</h2>
+<p><a href="#exercises">exercises/README.md</a> に8問あります（基本4問・応用2問・発展2問）。解答は <a href="#exercises">solutions/README.md</a> です。</p>
+<h2 id="refs" data-toc="参考資料">参考資料</h2>
+<ul><li>Node.js 公式「SQLite」: <a href="https://nodejs.org/api/sqlite.html" target="_blank" rel="noopener">https://nodejs.org/api/sqlite.html</a></li><li>SQLite 公式「SQL As Understood By SQLite」: <a href="https://www.sqlite.org/lang.html" target="_blank" rel="noopener">https://www.sqlite.org/lang.html</a></li><li>SQLite 公式「Foreign Key Support」: <a href="https://www.sqlite.org/foreignkeys.html" target="_blank" rel="noopener">https://www.sqlite.org/foreignkeys.html</a></li><li>SQLite 公式「STRICT Tables」: <a href="https://www.sqlite.org/stricttables.html" target="_blank" rel="noopener">https://www.sqlite.org/stricttables.html</a></li><li>PostgreSQL 公式ドキュメント（日本語）「チュートリアル」: <a href="https://www.postgresql.jp/docs/current/tutorial.html" target="_blank" rel="noopener">https://www.postgresql.jp/docs/current/tutorial.html</a></li></ul>
+<div class="pager"><a href="../../../part05-express/project-task-api/html/index.html">← 前: 第5部の成果物 タスク管理 REST API</a><a href="../../README.md">次: 第6部 データベース →</a></div>
+</article>
+</section>
+<section class="view" id="view-exercises" data-view="exercises" hidden>
+<article>
+<h2 id="ex-top" data-toc="問題の一覧">第29章 練習問題</h2>
+<p>本文（<a href="#text">../README.md</a>）の「手を動かす」を終えてから取り組んでください。模範解答は <a href="#exercises">../solutions/README.md</a> にあります。
+この練習問題は <code>~/dev/part06/ch29-sql-basics/exercises/</code> で行います。最初に <code>cd exercises</code> で移動してください（<code>cd ~/dev/part06/ch29-sql-basics/exercises</code> と打っても構いません）。</p>
+<div class="tbl"><table class="ex-table"><tr><th>問題</th><th>種類</th><th>テーマ</th><th>本文の節</th></tr><tr><td><a href="#ex1">1</a></td><td><span class="badge b-basic">基本</span></td><td>SELECT で選ぶ</td><td>3</td></tr><tr><td><a href="#ex2">2</a></td><td><span class="badge b-basic">基本</span></td><td>INSERT・UPDATE・DELETE で変える</td><td>4</td></tr><tr><td><a href="#ex3">3</a></td><td><span class="badge b-basic">基本</span></td><td>制約のあるテーブルを作る</td><td>5</td></tr><tr><td><a href="#ex4">4</a></td><td><span class="badge b-basic">基本</span></td><td>1つの表を分ける（調べる問題）</td><td>6</td></tr><tr><td><a href="#ex5">5</a></td><td><span class="badge b-app">応用</span></td><td><code>?</code> を使って本を足す・探す関数</td><td>2, 3, 4</td></tr><tr><td><a href="#ex6">6</a></td><td><span class="badge b-app">応用</span></td><td>タスク管理のテーブルを外部キーでつなぐ</td><td>5, 6</td></tr><tr><td><a href="#ex7">7</a></td><td><span class="badge b-adv">発展</span></td><td>タスクを SQLite に保存する CLI</td><td>2〜4</td></tr><tr><td><a href="#ex8">8</a></td><td><span class="badge b-adv">発展</span></td><td>一覧と更新の関数のバグを直す</td><td>3, 4</td></tr></table></div>
+<p><strong>発展</strong>（7・8）は、少し長めの問題です。できなくても次の章に進んでかまいません。</p>
+<ul><li>問題4以外は、<code>○○.mjs</code> の「ここを書く」を埋め（問題8はバグを直し）、<code>node --test ○○.test.mjs</code> ですべてのテストが通れば完成です。最初は、どのテストもすべて失敗します。</li><li>問題1〜3・6は、SQL を JavaScript の文字列（<code>`…`</code>）の中に書きます。<code>-- ここを書く</code> の行は、SQL のコメント（<code>--</code> から行の終わりまで）なので、消して SQL を書いてください。</li><li>問題1・2の SQL は、テストの前に <a href="#f-exercises-run-query-mjs">run-query.mjs</a> で試せます。<code>node run-query.mjs select-queries.mjs unread</code> のように、ファイルと名前を渡すと、そのファイルの中の SQL を <code>books</code> に投げて、結果を表で見せます。</li><li><code>books</code> のテーブルは、どのテストでも、本文3節の 10 冊から始まります（<a href="#f-exercises-books-mjs">books.mjs</a>。書き換えなくてよいファイルです）。</li></ul>
+<h3 id="ex-check" data-toc="模範解答の確かめ方">模範解答の確かめ方</h3>
+<div class="tbl"><table><tr><th>問題</th><th>解答のファイル</th><th>確かめ方（<code>~/dev/part06/ch29-sql-basics/exercises</code> で実行）</th></tr><tr><td>1</td><td><a href="#f-solutions-select-queries-mjs">select-queries.mjs</a></td><td><code>MODULE=../solutions/select-queries.mjs node --test select-queries.test.mjs</code></td></tr><tr><td>2</td><td><a href="#f-solutions-change-queries-mjs">change-queries.mjs</a></td><td><code>MODULE=../solutions/change-queries.mjs node --test change-queries.test.mjs</code></td></tr><tr><td>3</td><td><a href="#f-solutions-create-table-mjs">create-table.mjs</a></td><td><code>MODULE=../solutions/create-table.mjs node --test create-table.test.mjs</code></td></tr><tr><td>4</td><td>このページ</td><td>—</td></tr><tr><td>5</td><td><a href="#f-solutions-book-store-mjs">book-store.mjs</a></td><td><code>MODULE=../solutions/book-store.mjs node --test book-store.test.mjs</code></td></tr><tr><td>6</td><td><a href="#f-solutions-schema-mjs">schema.mjs</a></td><td><code>MODULE=../solutions/schema.mjs node --test schema.test.mjs</code></td></tr><tr><td>7</td><td><a href="#f-solutions-todo-db-mjs">todo-db.mjs</a></td><td><code>MODULE=../solutions/todo-db.mjs node --test todo-db.test.mjs</code></td></tr><tr><td>8</td><td><a href="#f-solutions-report-mjs">report.mjs</a></td><td><code>MODULE=../solutions/report.mjs node --test buggy-report.test.mjs</code></td></tr></table></div>
+<p><code>MODULE=ファイル</code> を前に付けると、テストが読み込むファイルを、自分のものから模範解答に切り替えられます。</p>
+<div class="toolbar"><button class="btn" id="open-all">解答をすべて開く</button><button class="btn" id="close-all">解答をすべて閉じる</button></div>
+<div class="ex" id="ex1">
+<h3 data-toc="1 SELECT で選ぶ"><span class="badge b-basic">基本</span>問題1 SELECT で選ぶ<label class="check"><input type="checkbox" data-done="ex1">できた</label></h3>
+<div class="meta">本文 3 ／ 使うファイル: <a href="#f-exercises-select-queries-mjs">select-queries.mjs</a>、<a href="#f-exercises-select-queries-test-mjs">select-queries.test.mjs</a></div>
+<p><a href="#f-exercises-select-queries-mjs">select-queries.mjs</a> に、<code>books</code> から選ぶ SELECT を4つ書いてください（本文3節）。</p>
+<div class="tbl"><table><tr><th>名前</th><th>選ぶもの</th><th>取り出す列</th><th>並べ方・数</th></tr><tr><td><code>unread</code></td><td>未読（<code>read_at</code> が無い）の本</td><td><code>title</code></td><td><code>title</code> の順</td></tr><tr><td><code>recent</code></td><td>2020 年以降に出た本</td><td><code>title</code>、<code>year</code></td><td>新しい順に 3 冊</td></tr><tr><td><code>aboutSql</code></td><td><code>title</code> に <code>SQL</code> を含む本</td><td><code>id</code>、<code>title</code></td><td><code>id</code> の順</td></tr><tr><td><code>thickTech</code></td><td><code>genre</code> が <code>tech</code> で、<code>pages</code> が 300 以上の本</td><td><code>title</code>、<code>pages</code></td><td><code>pages</code> の多い順</td></tr></table></div>
+<div class="sim" data-sim="ex-ex1-1"></div>
+<details class="hint"><summary>ヒント</summary><div class="inner"><ul><li>本文の <code>select.mjs</code> の3つの SELECT と同じ形です。</li><li>「2020 年以降」は 2020 を含みます（<code>&gt;=</code>）。</li><li>「無い」は <code>IS NULL</code> です。<code>= NULL</code> では1冊も選ばれません。</li></ul></div></details>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<pre class="code js">export const unread = `
+  SELECT title FROM books
+  WHERE read_at IS NULL
+  ORDER BY title
+`;
+
+export const recent = `
+  SELECT title, year FROM books
+  WHERE year &gt;= 2020
+  ORDER BY year DESC
+  LIMIT 3
+`;
+
+export const aboutSql = `
+  SELECT id, title FROM books
+  WHERE title LIKE &#x27;%SQL%&#x27;
+  ORDER BY id
+`;
+
+export const thickTech = `
+  SELECT title, pages FROM books
+  WHERE genre = &#x27;tech&#x27; AND pages &gt;= 300
+  ORDER BY pages DESC
+`;</pre>
+<ul><li><code>unread</code> の結果は <code>Node.js 入門</code>・<code>SQL の練習帳</code>・<code>Web の仕組み</code>・<code>パンの教科書</code>・<code>海の地図</code> の順です。英字が先、かなが次、漢字が後になるのは、文字の番号の順に並べているからです（本文3.1節）。</li><li><code>recent</code> で <code>LIMIT 3</code> を <code>ORDER BY</code> より前に書くと、エラーになります。SQL の句の順番は <code>SELECT … FROM … WHERE … ORDER BY … LIMIT …</code> と決まっています。</li><li><code>LIKE</code> は、SQLite では英字の大文字と小文字を区別しません（<code>&#x27;%sql%&#x27;</code> でも同じ結果）。PostgreSQL の <code>LIKE</code> は区別します（区別しないのは <code>ILIKE</code>）。</li></ul>
+<div class="ans-file" id="f-solutions-select-queries-mjs"><pre class="code js" data-cap="solutions/select-queries.mjs">// 練習問題1 の模範解答
+
+export const unread = `
+  SELECT title FROM books
+  WHERE read_at IS NULL
+  ORDER BY title
+`;
+
+export const recent = `
+  SELECT title, year FROM books
+  WHERE year &gt;= 2020
+  ORDER BY year DESC
+  LIMIT 3
+`;
+
+export const aboutSql = `
+  SELECT id, title FROM books
+  WHERE title LIKE &#x27;%SQL%&#x27;
+  ORDER BY id
+`;
+
+export const thickTech = `
+  SELECT title, pages FROM books
+  WHERE genre = &#x27;tech&#x27; AND pages &gt;= 300
+  ORDER BY pages DESC
+`;</pre></div>
+</div></details>
+</div>
+<div class="ex" id="ex2">
+<h3 data-toc="2 INSERT・UPDATE・DELETE で変える"><span class="badge b-basic">基本</span>問題2 INSERT・UPDATE・DELETE で変える<label class="check"><input type="checkbox" data-done="ex2">できた</label></h3>
+<div class="meta">本文 4 ／ 使うファイル: <a href="#f-exercises-change-queries-mjs">change-queries.mjs</a>、<a href="#f-exercises-change-queries-test-mjs">change-queries.test.mjs</a></div>
+<p><a href="#f-exercises-change-queries-mjs">change-queries.mjs</a> に、<code>books</code> を変える SQL を4つ書いてください（本文4節）。値は SQL の中に直接書きます（<code>?</code> は使いません）。</p>
+<div class="tbl"><table><tr><th>名前</th><th>すること</th></tr><tr><td><code>addBook</code></td><td>題名 <code>庭づくり</code>、著者 <code>eve</code>、2026 年、150 ページ、ジャンル <code>hobby</code> の本を足す（<code>read_at</code> と <code>rating</code> は書かない）</td></tr><tr><td><code>markRead</code></td><td>id が 2 の本の <code>read_at</code> を <code>&#x27;2026-11-01&#x27;</code> にする</td></tr><tr><td><code>rateRead</code></td><td>読み終わっていて（<code>read_at</code> がある）、<code>rating</code> が無い本の <code>rating</code> を 3 にする</td></tr><tr><td><code>removeOld</code></td><td>1990 年より前に出た本を消す</td></tr></table></div>
+<div class="sim" data-sim="ex-ex2-1"></div>
+<details class="hint"><summary>ヒント</summary><div class="inner"><ul><li><code>run-query.mjs</code> は、変える SQL のときに、変わった行の数（<code>changes</code>）と、変えた後の表を見せます。</li><li>文字列は <code>&#x27;…&#x27;</code> で囲み、数は囲みません。</li><li><code>rateRead</code> は、条件が2つです（<code>AND</code>）。「ある」は <code>IS NOT NULL</code> です。</li></ul></div></details>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<pre class="code js">export const addBook = `
+  INSERT INTO books (title, author, year, pages, genre)
+  VALUES (&#x27;庭づくり&#x27;, &#x27;eve&#x27;, 2026, 150, &#x27;hobby&#x27;)
+`;
+
+export const markRead = `
+  UPDATE books SET read_at = &#x27;2026-11-01&#x27;
+  WHERE id = 2
+`;
+
+export const rateRead = `
+  UPDATE books SET rating = 3
+  WHERE read_at IS NOT NULL AND rating IS NULL
+`;
+
+export const removeOld = `
+  DELETE FROM books
+  WHERE year &lt; 1990
+`;</pre>
+<ul><li><code>addBook</code> で <code>id</code> を書かないと、今いちばん大きい id（10）の次の 11 が付きます。</li><li><code>rateRead</code> で <code>WHERE</code> を書き忘れると、すでに評価のある本（id 1 の 4 など）まで 3 になります。変える前に <code>SELECT id FROM books WHERE read_at IS NOT NULL AND rating IS NULL</code> で、変わる行（id 5 だけ）を確かめるのが安全です。</li></ul>
+<div class="ans-file" id="f-solutions-change-queries-mjs"><pre class="code js" data-cap="solutions/change-queries.mjs">// 練習問題2 の模範解答
+
+export const addBook = `
+  INSERT INTO books (title, author, year, pages, genre)
+  VALUES (&#x27;庭づくり&#x27;, &#x27;eve&#x27;, 2026, 150, &#x27;hobby&#x27;)
+`;
+
+export const markRead = `
+  UPDATE books SET read_at = &#x27;2026-11-01&#x27;
+  WHERE id = 2
+`;
+
+export const rateRead = `
+  UPDATE books SET rating = 3
+  WHERE read_at IS NOT NULL AND rating IS NULL
+`;
+
+export const removeOld = `
+  DELETE FROM books
+  WHERE year &lt; 1990
+`;</pre></div>
+</div></details>
+</div>
+<div class="ex" id="ex3">
+<h3 data-toc="3 制約のあるテーブルを作る"><span class="badge b-basic">基本</span>問題3 制約のあるテーブルを作る<label class="check"><input type="checkbox" data-done="ex3">できた</label></h3>
+<div class="meta">本文 5 ／ 使うファイル: <a href="#f-exercises-create-table-mjs">create-table.mjs</a>、<a href="#f-exercises-create-table-test-mjs">create-table.test.mjs</a></div>
+<p>会員のテーブル <code>members</code> を作る <code>CREATE TABLE</code> を、<a href="#f-exercises-create-table-mjs">create-table.mjs</a> の <code>createMembers</code> に書いてください（本文5節）。</p>
+<div class="tbl"><table><tr><th>列</th><th>型</th><th>決まり</th></tr><tr><td><code>id</code></td><td>整数</td><td>主キー（値を渡さなければ自動で付く）</td></tr><tr><td><code>email</code></td><td>文字列</td><td>必ずある。同じ値の会員を2人作れない</td></tr><tr><td><code>name</code></td><td>文字列</td><td>必ずある。1〜20 文字</td></tr><tr><td><code>age</code></td><td>整数</td><td>無くてもよい。あれば 0 以上</td></tr><tr><td><code>plan</code></td><td>文字列</td><td>必ずある。<code>free</code> か <code>pro</code>。渡さなければ <code>free</code></td></tr></table></div>
+<div class="sim" data-sim="ex-ex3-1"></div>
+<details class="hint"><summary>ヒント</summary><div class="inner"><ul><li>本文の <code>constraints.mjs</code> の <code>users</code> テーブルに、<code>age</code> を足したものです。</li><li><code>CHECK (age &gt;= 0)</code> は、<code>age</code> が <code>NULL</code> のときは通ります（<code>NULL</code> との比べは「分からない」になり、<code>CHECK</code> は「偽」のときだけ断るため）。だから「無くてもよい、あれば 0 以上」は、これだけで書けます。</li></ul></div></details>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<pre class="code js">export const createMembers = `
+  CREATE TABLE members (
+    id    INTEGER PRIMARY KEY,
+    email TEXT    NOT NULL UNIQUE,
+    name  TEXT    NOT NULL CHECK (length(name) BETWEEN 1 AND 20),
+    age   INTEGER CHECK (age &gt;= 0),
+    plan  TEXT    NOT NULL DEFAULT &#x27;free&#x27; CHECK (plan IN (&#x27;free&#x27;, &#x27;pro&#x27;))
+  )
+`;</pre>
+<ul><li><code>plan</code> に <code>DEFAULT &#x27;free&#x27;</code> があっても、<code>NULL</code> をわざわざ渡すと、<code>NOT NULL</code> で断られます。<code>DEFAULT</code> が使われるのは、「列を書かなかった」ときだけです。</li><li><code>length</code> は文字の数を数えます。<code>あ</code> も 1 文字です（バイトの数ではありません）。</li></ul>
+<div class="ans-file" id="f-solutions-create-table-mjs"><pre class="code js" data-cap="solutions/create-table.mjs">// 練習問題3 の模範解答
+
+export const createMembers = `
+  CREATE TABLE members (
+    id    INTEGER PRIMARY KEY,
+    email TEXT    NOT NULL UNIQUE,
+    name  TEXT    NOT NULL CHECK (length(name) BETWEEN 1 AND 20),
+    age   INTEGER CHECK (age &gt;= 0),
+    plan  TEXT    NOT NULL DEFAULT &#x27;free&#x27; CHECK (plan IN (&#x27;free&#x27;, &#x27;pro&#x27;))
+  )
+`;</pre></div>
+</div></details>
+</div>
+<div class="ex" id="ex4">
+<h3 data-toc="4 1つの表を分ける"><span class="badge b-basic">基本</span>問題4 1つの表を分ける（調べる問題）<label class="check"><input type="checkbox" data-done="ex4">できた</label></h3>
+<div class="meta">本文 6 ／ 使うファイル: このページ</div>
+<p>ある本屋の注文を、1つの表で記録していました。</p>
+<div class="tbl"><table><tr><th>order_id</th><th>ordered_at</th><th>customer_name</th><th>customer_email</th><th>book_title</th><th>book_price</th><th>quantity</th></tr><tr><td>1</td><td>2026-11-01</td><td>alice</td><td>alice@example.com</td><td>はじめての SQL</td><td>2400</td><td>1</td></tr><tr><td>1</td><td>2026-11-01</td><td>alice</td><td>alice@example.com</td><td>星の図鑑</td><td>1800</td><td>2</td></tr><tr><td>2</td><td>2026-11-03</td><td>bob</td><td>bob@example.com</td><td>はじめての SQL</td><td>2400</td><td>1</td></tr><tr><td>3</td><td>2026-11-05</td><td>alice</td><td>alice@example.com</td><td>パンの教科書</td><td>1500</td><td>1</td></tr></table></div>
+<p>次の問いに、文章で答えてください（本文6節）。</p>
+<ol><li>alice のメールアドレスが変わりました。この表では、何行を直す必要がありますか。1行だけ直し忘れると、何が起きますか。</li><li>「はじめての SQL」の値段が 2600 円に変わりました。過去の注文の行の <code>book_price</code> も 2600 に直してよいでしょうか。直すと何が困りますか。</li><li>まだ一度も注文していないお客さんや、まだ一度も売れていない本は、この表に書けますか。</li><li>この表を、<code>customers</code>・<code>books</code>・<code>orders</code>・<code>order_items</code> の4つのテーブルに分けます。それぞれのテーブルの列を書き、どの列が主キーで、どの列が外部キーかを示してください。2. の答えを踏まえて、値段をどこに持つかも決めてください。</li></ol>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<ol><li>alice の行は3行あるので、3行とも直す必要があります。1行だけ直し忘れると、同じ alice に2つのメールアドレスがある状態になり、どちらが正しいか分からなくなります。</li><li>直してはいけません。過去の注文は、そのときの値段（2400 円）で売ったので、直すと売り上げの記録が変わってしまいます。「本の今の値段」と「注文したときの値段」は、別のものです。</li><li>書けません。この表の1行は「注文の中の1冊」なので、注文が無いお客さんや、売れていない本の行は作れません。</li><li>例えば次のように分けます（→ は外部キー）。</li></ol>
+<div class="tbl"><table><tr><th>テーブル</th><th>列</th></tr><tr><td><code>customers</code></td><td><code>id</code>（主キー）、<code>name</code>、<code>email</code>（UNIQUE）</td></tr><tr><td><code>books</code></td><td><code>id</code>（主キー）、<code>title</code>、<code>price</code>（今の値段）</td></tr><tr><td><code>orders</code></td><td><code>id</code>（主キー）、<code>customer_id</code>（→ <code>customers.id</code>）、<code>ordered_at</code></td></tr><tr><td><code>order_items</code></td><td><code>order_id</code>（→ <code>orders.id</code>）、<code>book_id</code>（→ <code>books.id</code>）、<code>quantity</code>、<code>unit_price</code>（注文したときの値段）。主キーは <code>(order_id, book_id)</code> の組</td></tr></table></div>
+<ul><li>お客さんのメールは <code>customers</code> に1回だけ書くので、1か所直せば済みます。</li><li><code>order_items</code> は、注文と本の多対多をつなぐテーブル（本文6.3節）で、そこに「何冊」と「そのときの値段」を持たせます。値段を <code>books</code> にしか持たないと、2. の問題が起きます。このように、「同じに見えるが、意味が違うもの」は、正規化しても別々に持ちます。</li></ul>
+
+</div></details>
+</div>
+<div class="ex" id="ex5">
+<h3 data-toc="5 ? を使って本を足す・探す関数"><span class="badge b-app">応用</span>問題5 ? を使って本を足す・探す関数<label class="check"><input type="checkbox" data-done="ex5">できた</label></h3>
+<div class="meta">本文 2, 3, 4 ／ 使うファイル: <a href="#f-exercises-book-store-mjs">book-store.mjs</a>、<a href="#f-exercises-book-store-test-mjs">book-store.test.mjs</a></div>
+<p><a href="#f-exercises-book-store-mjs">book-store.mjs</a> に、<code>books</code> を使う関数を4つ作ってください（本文2〜4節）。どの関数も、1つ目の引数にデータベース（<code>createBooksDb()</code> が返したもの）を受け取ります。値は必ず <code>?</code> で渡してください。</p>
+<div class="tbl"><table><tr><th>関数</th><th>すること</th><th>返すもの</th></tr><tr><td><code>addBook(db, { title, author, year, pages, genre })</code></td><td>本を1冊足す</td><td>足した本の id（数）</td></tr><tr><td><code>findByAuthor(db, author)</code></td><td>その著者の本を、<code>year</code> の古い順に</td><td><code>[{ id, title, year }, …]</code>（ふつうのオブジェクトの配列。無ければ <code>[]</code>）</td></tr><tr><td><code>markRead(db, id, date)</code></td><td>その本の <code>read_at</code> を <code>date</code> にする</td><td>変えたら <code>true</code>、その id が無ければ <code>false</code></td></tr><tr><td><code>countUnread(db)</code></td><td>未読の冊数を数える</td><td>数</td></tr></table></div>
+<div class="sim" data-sim="ex-ex5-1"></div>
+<details class="hint"><summary>ヒント</summary><div class="inner"><ul><li>本文の <code>change.mjs</code> と <code>file-db.mjs</code> の書き方を使います。<code>run</code> の結果の <code>lastInsertRowid</code> と <code>changes</code>、<code>get()</code> で1行だけ受け取る、などです。</li><li><code>lastInsertRowid</code> は <code>Number(…)</code> で数にします。</li><li><code>all()</code> の行は「プロトタイプの無いオブジェクト」です。<code>map((row) =&gt; ({ ...row }))</code> で、ふつうのオブジェクトに写します（<code>...row</code> は、<code>row</code> の項目を全部、新しいオブジェクトに入れる書き方。第3部 第11章）。</li><li>テストには、題名に <code>&#x27;</code> が入った本（<code>eve&#x27;s garden</code>）を足すものがあります。<code>?</code> で渡していれば、何もしなくても通ります。</li></ul></div></details>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<pre class="code js">export function addBook(db, { title, author, year, pages, genre }) {
+  const r = db
+    .prepare(&#x27;INSERT INTO books (title, author, year, pages, genre) VALUES (?, ?, ?, ?, ?)&#x27;)
+    .run(title, author, year, pages, genre);
+  return Number(r.lastInsertRowid);
+}
+
+export function findByAuthor(db, author) {
+  return db
+    .prepare(&#x27;SELECT id, title, year FROM books WHERE author = ? ORDER BY year&#x27;)
+    .all(author)
+    .map((row) =&gt; ({ ...row }));
+}
+
+export function markRead(db, id, date) {
+  const r = db.prepare(&#x27;UPDATE books SET read_at = ? WHERE id = ?&#x27;).run(date, id);
+  return r.changes === 1;
+}
+
+export function countUnread(db) {
+  const { n } = db.prepare(&#x27;SELECT count(*) AS n FROM books WHERE read_at IS NULL&#x27;).get();
+  return n;
+}</pre>
+<ul><li><code>markRead</code> は、まず探して、あれば変える、と2回に分けずに、<code>UPDATE</code> の <code>changes</code> で「あったか」を見ています。1回で済むうえ、「探した後、変える前に消された」という食い違いも起きません。</li><li><code>`… WHERE author = &#x27;${author}&#x27;`</code> と書くと、<code>eve&#x27;s garden</code> のような値で SQL が壊れます。値はいつも <code>?</code> で渡します（本文4.2節、第31章）。</li><li><code>const { n } = …get()</code> は、受け取った行から <code>n</code> だけを取り出す書き方（分割代入。第3部 第11章）です。</li></ul>
+<div class="ans-file" id="f-solutions-book-store-mjs"><pre class="code js" data-cap="solutions/book-store.mjs">// 練習問題5 の模範解答
+
+export function addBook(db, { title, author, year, pages, genre }) {
+  const r = db
+    .prepare(&#x27;INSERT INTO books (title, author, year, pages, genre) VALUES (?, ?, ?, ?, ?)&#x27;)
+    .run(title, author, year, pages, genre);
+  return Number(r.lastInsertRowid);
+}
+
+export function findByAuthor(db, author) {
+  return db
+    .prepare(&#x27;SELECT id, title, year FROM books WHERE author = ? ORDER BY year&#x27;)
+    .all(author)
+    .map((row) =&gt; ({ ...row }));
+}
+
+export function markRead(db, id, date) {
+  const r = db.prepare(&#x27;UPDATE books SET read_at = ? WHERE id = ?&#x27;).run(date, id);
+  return r.changes === 1;
+}
+
+export function countUnread(db) {
+  const { n } = db.prepare(&#x27;SELECT count(*) AS n FROM books WHERE read_at IS NULL&#x27;).get();
+  return n;
+}</pre></div>
+</div></details>
+</div>
+<div class="ex" id="ex6">
+<h3 data-toc="6 タスク管理のテーブルを外部キーでつなぐ"><span class="badge b-app">応用</span>問題6 タスク管理のテーブルを外部キーでつなぐ<label class="check"><input type="checkbox" data-done="ex6">できた</label></h3>
+<div class="meta">本文 5, 6 ／ 使うファイル: <a href="#f-exercises-schema-mjs">schema.mjs</a>、<a href="#f-exercises-schema-test-mjs">schema.test.mjs</a></div>
+<p><a href="#f-exercises-schema-mjs">schema.mjs</a> の <code>schema</code> に、4つのテーブルを作る SQL を書いてください（本文5・6節）。テストは、<code>PRAGMA foreign_keys = ON</code> をしてから、この SQL を <code>db.exec</code> で実行します。</p>
+<div class="tbl"><table><tr><th>テーブル</th><th>列と決まり</th></tr><tr><td><code>users</code></td><td><code>id</code>（主キー）、<code>email</code>（必ずある、同じ値は不可）</td></tr><tr><td><code>tasks</code></td><td><code>id</code>（主キー）、<code>user_id</code>（必ずある、<code>users.id</code> を指す。人が消えたらタスクも消える）、<code>title</code>（必ずある、1〜100 文字）、<code>status</code>（必ずある、<code>todo</code>・<code>doing</code>・<code>done</code> のどれか、既定は <code>todo</code>）</td></tr><tr><td><code>tags</code></td><td><code>id</code>（主キー）、<code>name</code>（必ずある、同じ値は不可）</td></tr><tr><td><code>task_tags</code></td><td><code>task_id</code>（<code>tasks.id</code> を指す）と <code>tag_id</code>（<code>tags.id</code> を指す）。どちらも必ずある。2つの組が主キー。タスクかタグが消えたら、その組も消える</td></tr></table></div>
+<div class="sim" data-sim="ex-ex6-1"></div>
+<details class="hint"><summary>ヒント</summary><div class="inner"><ul><li>本文の <code>foreign-key.mjs</code>（<code>REFERENCES …</code>・<code>ON DELETE CASCADE</code>）と、6.3節（組の主キー <code>PRIMARY KEY (task_id, tag_id)</code>）を合わせます。</li><li>4つの <code>CREATE TABLE</code> を <code>;</code> で区切って、1つの文字列に並べます。</li><li><code>tasks</code> は <code>users</code> を指すので、<code>users</code> より後に作ります。</li></ul></div></details>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<pre class="code js">export const schema = `
+  CREATE TABLE users (
+    id    INTEGER PRIMARY KEY,
+    email TEXT NOT NULL UNIQUE
+  );
+
+  CREATE TABLE tasks (
+    id      INTEGER PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+    title   TEXT    NOT NULL CHECK (length(title) BETWEEN 1 AND 100),
+    status  TEXT    NOT NULL DEFAULT &#x27;todo&#x27; CHECK (status IN (&#x27;todo&#x27;, &#x27;doing&#x27;, &#x27;done&#x27;))
+  );
+
+  CREATE TABLE tags (
+    id   INTEGER PRIMARY KEY,
+    name TEXT NOT NULL UNIQUE
+  );
+
+  CREATE TABLE task_tags (
+    task_id INTEGER NOT NULL REFERENCES tasks (id) ON DELETE CASCADE,
+    tag_id  INTEGER NOT NULL REFERENCES tags (id) ON DELETE CASCADE,
+    PRIMARY KEY (task_id, tag_id)
+  );
+`;</pre>
+<ul><li>user を消すと、<code>tasks</code> の行が CASCADE で消え、その <code>tasks</code> を指す <code>task_tags</code> の行も、続けて CASCADE で消えます。消すことが、鎖のように伝わります。</li><li><code>ON DELETE CASCADE</code> は便利ですが、「消したつもりのないものまで消える」こともあります。成果物では、消してよいものにだけ付けます。付けなければ、指されている行を消そうとしたときにエラーになり、うっかりを防げます。</li><li>このテーブルの形は、第30章で JOIN を学ぶときと、第33章で Drizzle のスキーマにするときにも使います。</li></ul>
+<div class="ans-file" id="f-solutions-schema-mjs"><pre class="code js" data-cap="solutions/schema.mjs">// 練習問題6 の模範解答
+
+export const schema = `
+  CREATE TABLE users (
+    id    INTEGER PRIMARY KEY,
+    email TEXT NOT NULL UNIQUE
+  );
+
+  CREATE TABLE tasks (
+    id      INTEGER PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+    title   TEXT    NOT NULL CHECK (length(title) BETWEEN 1 AND 100),
+    status  TEXT    NOT NULL DEFAULT &#x27;todo&#x27; CHECK (status IN (&#x27;todo&#x27;, &#x27;doing&#x27;, &#x27;done&#x27;))
+  );
+
+  CREATE TABLE tags (
+    id   INTEGER PRIMARY KEY,
+    name TEXT NOT NULL UNIQUE
+  );
+
+  CREATE TABLE task_tags (
+    task_id INTEGER NOT NULL REFERENCES tasks (id) ON DELETE CASCADE,
+    tag_id  INTEGER NOT NULL REFERENCES tags (id) ON DELETE CASCADE,
+    PRIMARY KEY (task_id, tag_id)
+  );
+`;</pre></div>
+</div></details>
+</div>
+<div class="ex" id="ex7">
+<h3 data-toc="7 タスクを SQLite に保存する CLI"><span class="badge b-adv">発展</span>問題7 タスクを SQLite に保存する CLI<label class="check"><input type="checkbox" data-done="ex7">できた</label></h3>
+<div class="meta">本文 2〜4 ／ 使うファイル: <a href="#f-exercises-todo-db-mjs">todo-db.mjs</a>、<a href="#f-exercises-todo-db-test-mjs">todo-db.test.mjs</a></div>
+<p><a href="#f-exercises-todo-db-mjs">todo-db.mjs</a> に、タスクを SQLite のファイルに保存するコマンドを作ってください（本文2〜4節、第3部 第16章）。データベースのファイルは、環境変数 <code>TODO_DB</code> があればその名前、無ければ今いるフォルダの <code>todo.db</code> です。</p>
+<div class="tbl"><table><tr><th>コマンド</th><th>標準出力</th><th>終了コード</th></tr><tr><td><code>node todo-db.mjs add 題名</code></td><td><code>追加しました: 番号 題名</code></td><td>0</td></tr><tr><td><code>node todo-db.mjs list</code></td><td>番号の順に <code>[ ] 番号 題名</code>（終わったものは <code>[x]</code>）。1つも無ければ <code>タスクはありません</code></td><td>0</td></tr><tr><td><code>node todo-db.mjs done 番号</code></td><td><code>完了にしました: 番号</code></td><td>0</td></tr><tr><td><code>node todo-db.mjs rm 番号</code></td><td><code>消しました: 番号</code></td><td>0</td></tr></table></div>
+<ul><li><code>done</code>・<code>rm</code> で、その番号のタスクが無ければ、標準エラー出力に <code>タスク 番号 はありません</code> と出し、終了コード 1</li><li>コマンドが無い・知らない、<code>add</code>・<code>done</code>・<code>rm</code> の後ろに何も無いときは、標準エラー出力に <code>使い方: …</code> で始まる説明を出し、終了コード 2</li><li>テーブルが無ければ作る。何回動かしても、前のタスクが残っている</li></ul>
+<div class="sim" data-sim="ex-ex7-1"></div>
+<details class="hint"><summary>ヒント</summary><div class="inner"><ul><li>本文の <code>file-db.mjs</code>（<code>CREATE TABLE IF NOT EXISTS</code>）と <code>change.mjs</code>（<code>run</code> の <code>changes</code>）を使います。「無い番号」は、<code>changes</code> が 0 かで分かります。</li><li>終了コードは <code>process.exitCode = 数</code> で決めます（第3部 第16章）。</li><li>最後に <code>db.close()</code> で閉じます。途中で <code>return</code> する所があるので、<code>try { … } finally { db.close(); }</code> にすると、閉じ忘れません。</li><li>テストは、一時フォルダの <code>todo.db</code> を使います。自分で試すときにできた <code>todo.db</code> は、いらなければ消してかまいません。</li></ul></div></details>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<pre class="code js">import { DatabaseSync } from &#x27;node:sqlite&#x27;;
+
+const dbFile = process.env.TODO_DB ?? &#x27;todo.db&#x27;;
+const [command, arg] = process.argv.slice(2);
+const USAGE = &#x27;使い方: node todo-db.mjs add 題名 | list | done 番号 | rm 番号&#x27;;
+
+function main() {
+  const db = new DatabaseSync(dbFile);
+  try {
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS tasks (
+        id    INTEGER PRIMARY KEY,
+        title TEXT    NOT NULL,
+        done  INTEGER NOT NULL DEFAULT 0
+      )
+    `);
+
+    if (command === &#x27;add&#x27;) {
+      if (!arg) return usage();
+      const r = db.prepare(&#x27;INSERT INTO tasks (title) VALUES (?)&#x27;).run(arg);
+      console.log(`追加しました: ${r.lastInsertRowid} ${arg}`);
+      return 0;
+    }
+    if (command === &#x27;list&#x27;) {
+      const rows = db.prepare(&#x27;SELECT id, title, done FROM tasks ORDER BY id&#x27;).all();
+      if (rows.length === 0) console.log(&#x27;タスクはありません&#x27;);
+      for (const t of rows) console.log(`${t.done ? &#x27;[x]&#x27; : &#x27;[ ]&#x27;} ${t.id} ${t.title}`);
+      return 0;
+    }
+    if (command === &#x27;done&#x27; || command === &#x27;rm&#x27;) {
+      if (!arg) return usage();
+      const sql = command === &#x27;done&#x27; ? &#x27;UPDATE tasks SET done = 1 WHERE id = ?&#x27; : &#x27;DELETE FROM tasks WHERE id = ?&#x27;;
+      const r = db.prepare(sql).run(arg);
+      if (r.changes === 0) {
+        console.error(`タスク ${arg} はありません`);
+        return 1;
+      }
+      console.log(`${command === &#x27;done&#x27; ? &#x27;完了にしました&#x27; : &#x27;消しました&#x27;}: ${arg}`);
+      return 0;
+    }
+    return usage();
+  } finally {
+    db.close();
+  }
+}
+
+function usage() {
+  console.error(USAGE);
+  return 2;
+}
+
+process.exitCode = main();</pre>
+<ul><li><code>main</code> が終了コードを返し、最後に <code>process.exitCode</code> に入れます。<code>process.exit()</code> をあちこちで呼ぶと、<code>finally</code> の <code>db.close()</code> が動かないことがあります。</li><li><code>done 1</code> の <code>&#x27;1&#x27;</code> は文字列ですが、SQLite は <code>INTEGER</code> の列と比べるときに数に直すので、<code>WHERE id = ?</code> に合います。PostgreSQL では、型が合わないとエラーになることがあるので、第31章からは <code>Number(…)</code> で数にしてから渡します。</li><li>第3部の成果物（メモの CLI）は、メモを Markdown のファイルに書きました。ここでは保存先がデータベースになり、「1件だけ変える」「番号で消す」が SQL の1文で済んでいます。</li></ul>
+<div class="ans-file" id="f-solutions-todo-db-mjs"><pre class="code js" data-cap="solutions/todo-db.mjs">// 練習問題7 の模範解答
+import { DatabaseSync } from &#x27;node:sqlite&#x27;;
+
+const dbFile = process.env.TODO_DB ?? &#x27;todo.db&#x27;;
+const [command, arg] = process.argv.slice(2);
+const USAGE = &#x27;使い方: node todo-db.mjs add 題名 | list | done 番号 | rm 番号&#x27;;
+
+function main() {
+  const db = new DatabaseSync(dbFile);
+  try {
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS tasks (
+        id    INTEGER PRIMARY KEY,
+        title TEXT    NOT NULL,
+        done  INTEGER NOT NULL DEFAULT 0
+      )
+    `);
+
+    if (command === &#x27;add&#x27;) {
+      if (!arg) return usage();
+      const r = db.prepare(&#x27;INSERT INTO tasks (title) VALUES (?)&#x27;).run(arg);
+      console.log(`追加しました: ${r.lastInsertRowid} ${arg}`);
+      return 0;
+    }
+    if (command === &#x27;list&#x27;) {
+      const rows = db.prepare(&#x27;SELECT id, title, done FROM tasks ORDER BY id&#x27;).all();
+      if (rows.length === 0) console.log(&#x27;タスクはありません&#x27;);
+      for (const t of rows) console.log(`${t.done ? &#x27;[x]&#x27; : &#x27;[ ]&#x27;} ${t.id} ${t.title}`);
+      return 0;
+    }
+    if (command === &#x27;done&#x27; || command === &#x27;rm&#x27;) {
+      if (!arg) return usage();
+      const sql = command === &#x27;done&#x27; ? &#x27;UPDATE tasks SET done = 1 WHERE id = ?&#x27; : &#x27;DELETE FROM tasks WHERE id = ?&#x27;;
+      const r = db.prepare(sql).run(arg);
+      if (r.changes === 0) {
+        console.error(`タスク ${arg} はありません`);
+        return 1;
+      }
+      console.log(`${command === &#x27;done&#x27; ? &#x27;完了にしました&#x27; : &#x27;消しました&#x27;}: ${arg}`);
+      return 0;
+    }
+    return usage();
+  } finally {
+    db.close();
+  }
+}
+
+function usage() {
+  console.error(USAGE);
+  return 2;
+}
+
+process.exitCode = main();</pre></div>
+</div></details>
+</div>
+<div class="ex" id="ex8">
+<h3 data-toc="8 一覧と更新の関数のバグを直す"><span class="badge b-adv">発展</span>問題8 一覧と更新の関数のバグを直す<label class="check"><input type="checkbox" data-done="ex8">できた</label></h3>
+<div class="meta">本文 3, 4 ／ 使うファイル: <a href="#f-exercises-buggy-report-mjs">buggy-report.mjs</a>、<a href="#f-exercises-buggy-report-test-mjs">buggy-report.test.mjs</a></div>
+<p><a href="#f-exercises-buggy-report-mjs">buggy-report.mjs</a> の6つの関数には、合わせて 6 か所のバグがあります。次の仕様に合わせて直してください（本文3・4節）。</p>
+<div class="tbl"><table><tr><th>関数</th><th>仕様</th></tr><tr><td><code>unreadTitles(db)</code></td><td>未読の本の題名の配列を、id の順に</td></tr><tr><td><code>newestFirst(db, limit)</code></td><td><code>{ id, title, year }</code> を新しい順に <code>limit</code> 冊。同じ年なら id の小さい順</td></tr><tr><td><code>techOrScience(db, minPages)</code></td><td><code>genre</code> が <code>tech</code> か <code>science</code> で、<code>pages</code> が <code>minPages</code> 以上の本の id の配列（id の順）</td></tr><tr><td><code>page(db, n, size)</code></td><td>id の順に並べて、<code>n</code> ページ目（1 から数える）の id の配列。1 ページは <code>size</code> 冊</td></tr><tr><td><code>addBook(db, book)</code></td><td>本を1冊足し、id を返す</td></tr><tr><td><code>markAuthorRead(db, author, date)</code></td><td>その著者の、まだ読んでいない本の <code>read_at</code> を <code>date</code> にし、変えた冊数を返す</td></tr></table></div>
+<div class="sim" data-sim="ex-ex8-1"></div>
+<details class="hint"><summary>ヒント</summary><div class="inner"><ul><li>本文3.1節の表の注意（<code>NULL</code> の比べ方、<code>AND</code> と <code>OR</code>、<code>LIMIT … OFFSET …</code>）と、4.1節の注意（<code>WHERE</code> の付け忘れ）を読み直してください。</li><li><code>?</code> には、前から順に値が入ります。列の並びと値の並びが合っているかを確かめます。</li><li>テストが失敗したら、<code>node run-query.mjs &quot;SQL&quot;</code> で、関数の中の SQL を直接試すと、どこが違うかが分かります。</li></ul></div></details>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<p>直したものは <a href="#f-solutions-report-mjs">report.mjs</a> です。直した所には <code>// 修正:</code> のコメントがあります。</p>
+<div class="tbl"><table><tr><th>関数</th><th>バグ</th><th>直し方</th></tr><tr><td><code>unreadTitles</code></td><td><code>read_at = NULL</code> は、どの行でも「分からない」になり、1冊も選ばれない</td><td><code>read_at IS NULL</code></td></tr><tr><td><code>newestFirst</code></td><td><code>ORDER BY year</code> は古い順。同じ年の本の順も決まっていない</td><td><code>ORDER BY year DESC, id</code></td></tr><tr><td><code>techOrScience</code></td><td><code>a OR b AND c</code> は <code>a OR (b AND c)</code> と読まれ、tech の本はページ数に関係なく選ばれる</td><td><code>(genre = &#x27;tech&#x27; OR genre = &#x27;science&#x27;) AND pages &gt;= ?</code></td></tr><tr><td><code>page</code></td><td><code>OFFSET n * size</code> だと、1 ページ目で <code>size</code> 冊飛ばしてしまう</td><td><code>OFFSET (n - 1) * size</code></td></tr><tr><td><code>addBook</code></td><td><code>?</code> の順（year, pages）と、渡す値の順（pages, year）が逆</td><td><code>run(title, author, year, pages, genre)</code></td></tr><tr><td><code>markAuthorRead</code></td><td><code>WHERE</code> が無く、全部の本の <code>read_at</code> が変わる</td><td><code>WHERE author = ? AND read_at IS NULL</code></td></tr></table></div>
+<ul><li>どれも、SQL としては正しいので、エラーになりません。動いているように見えて、違う結果を返します。だからこそ、結果を確かめるテストが大事です。</li><li><code>addBook</code> の取り違えは、<code>year</code> に 150、<code>pages</code> に 2026 が入ります。問題3のように <code>CHECK (year BETWEEN 1000 AND 2100)</code> のような制約があれば、データベースが気づいて断ってくれます。</li><li><code>page</code> の <code>OFFSET</code> を使うページ分けは、後ろのページほど遅くなり、途中で行が増えると重なりや抜けが出ます。第30章で、第25章のカーソルのページ分けを SQL で書きます。</li></ul>
+<div class="ans-file" id="f-solutions-report-mjs"><pre class="code js" data-cap="solutions/report.mjs">// 練習問題8 の模範解答（buggy-report.mjs を直したもの）
+
+export function unreadTitles(db) {
+  // 修正: NULL は = では比べられない。IS NULL を使う
+  return db.prepare(&#x27;SELECT title FROM books WHERE read_at IS NULL ORDER BY id&#x27;).all().map((r) =&gt; r.title);
+}
+
+export function newestFirst(db, limit) {
+  // 修正: 新しい順は DESC。同じ年なら id の小さい順にして、並びを1つに決める
+  return db.prepare(&#x27;SELECT id, title, year FROM books ORDER BY year DESC, id LIMIT ?&#x27;).all(limit).map((r) =&gt; ({ ...r }));
+}
+
+export function techOrScience(db, minPages) {
+  // 修正: AND は OR より先に結びつくので、OR をかっこで囲む
+  return db
+    .prepare(`SELECT id FROM books WHERE (genre = &#x27;tech&#x27; OR genre = &#x27;science&#x27;) AND pages &gt;= ? ORDER BY id`)
+    .all(minPages)
+    .map((r) =&gt; r.id);
+}
+
+export function page(db, n, size) {
+  // 修正: 1 ページ目は 0 行飛ばす。n ページ目は (n - 1) * size 行飛ばす
+  return db
+    .prepare(&#x27;SELECT id FROM books ORDER BY id LIMIT ? OFFSET ?&#x27;)
+    .all(size, (n - 1) * size)
+    .map((r) =&gt; r.id);
+}
+
+export function addBook(db, { title, author, year, pages, genre }) {
+  const r = db
+    .prepare(&#x27;INSERT INTO books (title, author, year, pages, genre) VALUES (?, ?, ?, ?, ?)&#x27;)
+    .run(title, author, year, pages, genre); // 修正: 列の順（year, pages）に合わせて渡す
+  return Number(r.lastInsertRowid);
+}
+
+export function markAuthorRead(db, author, date) {
+  // 修正: WHERE が無いと、全部の行が変わる。その著者の、まだ読んでいない本だけにする
+  return db.prepare(&#x27;UPDATE books SET read_at = ? WHERE author = ? AND read_at IS NULL&#x27;).run(date, author).changes;
+}</pre></div>
+</div></details>
+</div>
+<div class="pager"><a href="#text">← 本文に戻る</a><a href="../../README.md">次: 第6部 データベース →</a></div>
+</article>
+</section>
+<section class="view" id="view-samples" data-view="samples" hidden>
+<article>
+<h2 id="samples-top" data-toc="サンプルの一覧">第29章 サンプル</h2>
+<h3>本文の「手を動かす」で書くプログラムの完成形</h3>
+<div class="tbl"><table><tr><th>ファイル</th><th>内容</th><th>本文の節</th></tr><tr><td><a href="#f-samples-first-db-mjs">first-db.mjs</a></td><td>メモリの中のデータベースに、テーブルを作り、行を足して読む</td><td>2.1</td></tr><tr><td><a href="#f-samples-file-db-mjs">file-db.mjs</a></td><td>ファイル（<code>visits.db</code>）に保存する。動かすたびに行が増える</td><td>2.2</td></tr><tr><td><a href="#f-samples-select-mjs">select.mjs</a></td><td><code>WHERE</code>・<code>ORDER BY</code>・<code>LIMIT</code>・<code>IS NULL</code>・<code>LIKE</code> で選ぶ</td><td>3.1</td></tr><tr><td><a href="#f-samples-change-mjs">change.mjs</a></td><td><code>INSERT</code>・<code>UPDATE</code>・<code>DELETE</code> と <code>?</code>、<code>changes</code>・<code>lastInsertRowid</code></td><td>4.1</td></tr><tr><td><a href="#f-samples-constraints-mjs">constraints.mjs</a></td><td><code>NOT NULL</code>・<code>UNIQUE</code>・<code>CHECK</code>・<code>DEFAULT</code> で、間違ったデータを断る</td><td>5.1</td></tr><tr><td><a href="#f-samples-foreign-key-mjs">foreign-key.mjs</a></td><td>外部キーと <code>ON DELETE CASCADE</code>、<code>PRAGMA foreign_keys = ON</code></td><td>6.2</td></tr></table></div>
+<h3>部品</h3>
+<div class="tbl"><table><tr><th>ファイル</th><th>内容</th></tr><tr><td><a href="#f-samples-books-mjs">books.mjs</a></td><td><code>createBooksDb()</code>: メモリの中に、10 冊の <code>books</code> テーブルを作って返す（<code>select.mjs</code>・<code>change.mjs</code> が使う。中身は読まなくてよい）</td></tr></table></div>
+<h3>動かし方</h3>
+<p><code>~/dev/part06/ch29-sql-basics</code> で動かします。</p>
+<pre class="code sh">$ cd ~/dev/part06/ch29-sql-basics
+$ node samples/select.mjs
+$ node samples/file-db.mjs        # 今いるフォルダに visits.db を作る</pre>
+<ul><li>サーバは動かしません。どれも、結果を出して終わります</li><li><code>file-db.mjs</code> が作る <code>visits.db</code> は、消してかまいません（消すと、数え直しになります）</li></ul>
+<h3 id="grp-samples" data-toc="samples/ のファイル">samples/ のファイル</h3>
+<div class="sample" id="f-samples-books-mjs"><h4>samples/books.mjs</h4><pre class="code js" data-cap="samples/books.mjs">// 第29章のサンプルと練習問題で使う、本のテーブルを作る部品
+// createBooksDb() で、メモリの中に books テーブルと 10 冊のデータを作って返す
+import { DatabaseSync } from &#x27;node:sqlite&#x27;;
+
+export const BOOKS_SQL = `
+  CREATE TABLE books (
+    id      INTEGER PRIMARY KEY,
+    title   TEXT    NOT NULL,
+    author  TEXT    NOT NULL,
+    year    INTEGER NOT NULL,
+    pages   INTEGER NOT NULL,
+    genre   TEXT    NOT NULL,
+    read_at TEXT,
+    rating  INTEGER
+  );
+  INSERT INTO books (id, title, author, year, pages, genre, read_at, rating) VALUES
+    (1,  &#x27;はじめての SQL&#x27;,   &#x27;alice&#x27;, 2019, 280, &#x27;tech&#x27;,    &#x27;2026-01-10&#x27;, 4),
+    (2,  &#x27;Node.js 入門&#x27;,     &#x27;bob&#x27;,   2023, 350, &#x27;tech&#x27;,    NULL,         NULL),
+    (3,  &#x27;ねこと暮らす&#x27;,     &#x27;carol&#x27;, 2015, 160, &#x27;hobby&#x27;,   &#x27;2025-12-24&#x27;, 5),
+    (4,  &#x27;海の地図&#x27;,         &#x27;dave&#x27;,  1988, 420, &#x27;novel&#x27;,   NULL,         NULL),
+    (5,  &#x27;やさしい統計&#x27;,     &#x27;alice&#x27;, 2021, 310, &#x27;tech&#x27;,    &#x27;2026-03-02&#x27;, NULL),
+    (6,  &#x27;パンの教科書&#x27;,     &#x27;eve&#x27;,   2020, 190, &#x27;hobby&#x27;,   NULL,         NULL),
+    (7,  &#x27;星の図鑑&#x27;,         &#x27;carol&#x27;, 2008, 240, &#x27;science&#x27;, &#x27;2025-08-15&#x27;, 3),
+    (8,  &#x27;SQL の練習帳&#x27;,     &#x27;bob&#x27;,   2024, 260, &#x27;tech&#x27;,    NULL,         NULL),
+    (9,  &#x27;山歩きの本&#x27;,       &#x27;dave&#x27;,  1979, 200, &#x27;hobby&#x27;,   &#x27;2024-05-05&#x27;, 4),
+    (10, &#x27;Web の仕組み&#x27;,     &#x27;eve&#x27;,   2022, 330, &#x27;tech&#x27;,    NULL,         NULL);
+`;
+
+export function createBooksDb() {
+  const db = new DatabaseSync(&#x27;:memory:&#x27;);
+  db.exec(BOOKS_SQL);
+  return db;
+}</pre></div>
+<div class="sample" id="f-samples-change-mjs"><h4>samples/change.mjs</h4><pre class="code js" data-cap="samples/change.mjs">// 第29章 4節で書く、INSERT・UPDATE・DELETE と ? の完成形
+// 使い方（~/dev/part06/ch29-sql-basics で）: node samples/change.mjs
+import { createBooksDb } from &#x27;./books.mjs&#x27;;
+
+const db = createBooksDb();
+
+// ? の所に、run の引数が順に入る
+const insert = db.prepare(&#x27;INSERT INTO books (title, author, year, pages, genre) VALUES (?, ?, ?, ?, ?)&#x27;);
+const r1 = insert.run(&#x27;新しい本&#x27;, &#x27;eve&#x27;, 2026, 120, &#x27;hobby&#x27;);
+console.log(&#x27;INSERT&#x27;, r1);
+
+const r2 = db.prepare(&#x27;UPDATE books SET read_at = ? WHERE id = ?&#x27;).run(&#x27;2026-11-11&#x27;, 2);
+console.log(&#x27;UPDATE&#x27;, r2);
+
+const r3 = db.prepare(&#x27;DELETE FROM books WHERE year &lt; ?&#x27;).run(1990);
+console.log(&#x27;DELETE&#x27;, r3);
+
+const { n } = db.prepare(&#x27;SELECT count(*) AS n FROM books&#x27;).get();
+console.log(`残りは ${n} 冊`);
+
+db.close();</pre></div>
+<div class="sample" id="f-samples-constraints-mjs"><h4>samples/constraints.mjs</h4><pre class="code js" data-cap="samples/constraints.mjs">// 第29章 5節で書く、制約で間違ったデータを断る完成形
+// 使い方（~/dev/part06/ch29-sql-basics で）: node samples/constraints.mjs
+import { DatabaseSync } from &#x27;node:sqlite&#x27;;
+
+const db = new DatabaseSync(&#x27;:memory:&#x27;);
+db.exec(`
+  CREATE TABLE users (
+    id    INTEGER PRIMARY KEY,
+    email TEXT NOT NULL UNIQUE,
+    name  TEXT NOT NULL CHECK (length(name) BETWEEN 1 AND 20),
+    plan  TEXT NOT NULL DEFAULT &#x27;free&#x27; CHECK (plan IN (&#x27;free&#x27;, &#x27;pro&#x27;))
+  )
+`);
+
+const insert = db.prepare(&#x27;INSERT INTO users (email, name, plan) VALUES (?, ?, ?)&#x27;);
+
+function tryInsert(email, name, plan = &#x27;free&#x27;) {
+  try {
+    insert.run(email, name, plan);
+    console.log(&#x27;OK  &#x27;, email, name, plan);
+  } catch (err) {
+    console.log(&#x27;NG  &#x27;, email, name, plan, &#x27;→&#x27;, err.message);
+  }
+}
+
+tryInsert(&#x27;alice@example.com&#x27;, &#x27;alice&#x27;);
+tryInsert(&#x27;alice@example.com&#x27;, &#x27;alice2&#x27;); // 同じメール
+tryInsert(&#x27;bob@example.com&#x27;, null); // 名前が無い
+tryInsert(&#x27;carol@example.com&#x27;, &#x27;&#x27;); // 名前が空
+tryInsert(&#x27;dave@example.com&#x27;, &#x27;dave&#x27;, &#x27;gold&#x27;); // 決まっていないプラン
+
+console.table(db.prepare(&#x27;SELECT * FROM users&#x27;).all());
+db.close();</pre></div>
+<div class="sample" id="f-samples-file-db-mjs"><h4>samples/file-db.mjs</h4><pre class="code js" data-cap="samples/file-db.mjs">// 第29章 2節で書く、ファイルに保存するデータベースの完成形
+// 使い方（~/dev/part06/ch29-sql-basics で）: node samples/file-db.mjs   （何回か動かす）
+import { DatabaseSync } from &#x27;node:sqlite&#x27;;
+
+const db = new DatabaseSync(&#x27;visits.db&#x27;); // 今いるフォルダの visits.db（無ければ作る）
+
+db.exec(`
+  CREATE TABLE IF NOT EXISTS visits (
+    id INTEGER PRIMARY KEY,
+    at TEXT NOT NULL
+  )
+`);
+
+db.prepare(&#x27;INSERT INTO visits (at) VALUES (?)&#x27;).run(new Date().toISOString());
+
+const { n } = db.prepare(&#x27;SELECT count(*) AS n FROM visits&#x27;).get();
+console.log(`${n} 回目の実行です`);
+
+db.close();</pre></div>
+<div class="sample" id="f-samples-first-db-mjs"><h4>samples/first-db.mjs</h4><pre class="code js" data-cap="samples/first-db.mjs">// 第29章 2節で書く、最初のデータベースの完成形
+// 使い方（~/dev/part06/ch29-sql-basics で）: node samples/first-db.mjs
+import { DatabaseSync } from &#x27;node:sqlite&#x27;;
+
+const db = new DatabaseSync(&#x27;:memory:&#x27;); // メモリの中だけのデータベース（終わると消える）
+
+// テーブルを作る: 列の名前と型を決める
+db.exec(`
+  CREATE TABLE tasks (
+    id    INTEGER PRIMARY KEY,
+    title TEXT NOT NULL,
+    done  INTEGER NOT NULL DEFAULT 0
+  )
+`);
+
+// 行を足す
+db.exec(`INSERT INTO tasks (title) VALUES (&#x27;牛乳を買う&#x27;)`);
+db.exec(`INSERT INTO tasks (title, done) VALUES (&#x27;本を返す&#x27;, 1)`);
+
+// 行を読む
+const rows = db.prepare(&#x27;SELECT * FROM tasks&#x27;).all();
+console.log(rows);
+
+db.close();</pre></div>
+<div class="sample" id="f-samples-foreign-key-mjs"><h4>samples/foreign-key.mjs</h4><pre class="code js" data-cap="samples/foreign-key.mjs">// 第29章 6節で書く、2つのテーブルを外部キーでつなぐ完成形
+// 使い方（~/dev/part06/ch29-sql-basics で）: node samples/foreign-key.mjs
+import { DatabaseSync } from &#x27;node:sqlite&#x27;;
+
+const db = new DatabaseSync(&#x27;:memory:&#x27;);
+db.exec(&#x27;PRAGMA foreign_keys = ON&#x27;); // SQLite では、外部キーの確かめを毎回オンにする
+db.exec(`
+  CREATE TABLE users (
+    id   INTEGER PRIMARY KEY,
+    name TEXT NOT NULL
+  );
+  CREATE TABLE tasks (
+    id      INTEGER PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+    title   TEXT NOT NULL
+  );
+  INSERT INTO users (id, name) VALUES (1, &#x27;alice&#x27;), (2, &#x27;bob&#x27;);
+  INSERT INTO tasks (user_id, title) VALUES (1, &#x27;牛乳を買う&#x27;), (1, &#x27;本を返す&#x27;), (2, &#x27;部屋の掃除&#x27;);
+`);
+
+try {
+  db.exec(`INSERT INTO tasks (user_id, title) VALUES (99, &#x27;だれのタスク？&#x27;)`);
+} catch (err) {
+  console.log(&#x27;いない人のタスク →&#x27;, err.message);
+}
+
+db.exec(&#x27;DELETE FROM users WHERE id = 1&#x27;); // alice を消すと、alice のタスクも消える（CASCADE）
+console.table(db.prepare(&#x27;SELECT * FROM tasks&#x27;).all());
+db.close();</pre></div>
+<div class="sample" id="f-samples-select-mjs"><h4>samples/select.mjs</h4><pre class="code js" data-cap="samples/select.mjs">// 第29章 3節で書く、SELECT で行を選ぶプログラムの完成形
+// 使い方（~/dev/part06/ch29-sql-basics で）: node samples/select.mjs
+import { createBooksDb } from &#x27;./books.mjs&#x27;;
+
+const db = createBooksDb();
+
+console.log(&#x27;--- tech の本を、新しい順に&#x27;);
+console.table(db.prepare(`
+  SELECT title, year FROM books
+  WHERE genre = &#x27;tech&#x27;
+  ORDER BY year DESC
+`).all());
+
+console.log(&#x27;--- まだ読んでいない本（read_at が NULL）を、ページの少ない順に 3 冊&#x27;);
+console.table(db.prepare(`
+  SELECT title, pages FROM books
+  WHERE read_at IS NULL
+  ORDER BY pages
+  LIMIT 3
+`).all());
+
+console.log(&#x27;--- 題名に SQL を含む本&#x27;);
+console.table(db.prepare(`SELECT id, title FROM books WHERE title LIKE &#x27;%SQL%&#x27;`).all());
+
+db.close();</pre></div>
+<h3 id="grp-exercises" data-toc="exercises/ のファイル（練習問題で使う）">exercises/ のファイル（練習問題で使う）</h3>
+<div class="sample" id="f-exercises-book-store-mjs"><h4>exercises/book-store.mjs</h4><pre class="code js" data-cap="exercises/book-store.mjs">// 練習問題5: books テーブルを使う関数を、? を使って書いてください。
+// 要件は README にあります。
+// 確かめ方: node --test book-store.test.mjs
+
+export function addBook(db, { title, author, year, pages, genre }) {
+  // ここを書く（足した本の id を数で返す）
+}
+
+export function findByAuthor(db, author) {
+  // ここを書く（[{ id, title, year }, …] を year の古い順に返す）
+}
+
+export function markRead(db, id, date) {
+  // ここを書く（変えたら true、その id が無ければ false）
+}
+
+export function countUnread(db) {
+  // ここを書く（未読の冊数を数で返す）
+}</pre></div>
+<div class="sample" id="f-exercises-book-store-test-mjs"><h4>exercises/book-store.test.mjs</h4><details class="code-fold"><summary>コードを見る（47 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/book-store.test.mjs">// 練習問題5 用: book-store.mjs のテスト
+// 使い方: node --test book-store.test.mjs
+//   模範解答を試す: MODULE=../solutions/book-store.mjs node --test book-store.test.mjs
+import { test } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import path from &#x27;node:path&#x27;;
+import { pathToFileURL } from &#x27;node:url&#x27;;
+import { createBooksDb } from &#x27;./books.mjs&#x27;;
+
+const store = await import(pathToFileURL(path.resolve(import.meta.dirname, process.env.MODULE ?? &#x27;./book-store.mjs&#x27;)).href);
+
+test(&#x27;addBook: 足した本の id（11）を数で返し、本が増える&#x27;, () =&gt; {
+  const db = createBooksDb();
+  const id = store.addBook(db, { title: &#x27;庭づくり&#x27;, author: &#x27;eve&#x27;, year: 2026, pages: 150, genre: &#x27;hobby&#x27; });
+  assert.equal(id, 11);
+  assert.equal(typeof id, &#x27;number&#x27;);
+  assert.equal(db.prepare(&#x27;SELECT title FROM books WHERE id = 11&#x27;).get().title, &#x27;庭づくり&#x27;);
+});
+
+test(&quot;addBook: 題名に &#x27; が入っていても、そのまま入る&quot;, () =&gt; {
+  const db = createBooksDb();
+  const id = store.addBook(db, { title: &quot;eve&#x27;s garden&quot;, author: &#x27;eve&#x27;, year: 2026, pages: 90, genre: &#x27;hobby&#x27; });
+  assert.equal(db.prepare(&#x27;SELECT title FROM books WHERE id = ?&#x27;).get(id).title, &quot;eve&#x27;s garden&quot;);
+});
+
+test(&#x27;findByAuthor: その著者の本を、year の古い順に { id, title, year } で返す&#x27;, () =&gt; {
+  const db = createBooksDb();
+  assert.deepEqual(store.findByAuthor(db, &#x27;carol&#x27;), [
+    { id: 7, title: &#x27;星の図鑑&#x27;, year: 2008 },
+    { id: 3, title: &#x27;ねこと暮らす&#x27;, year: 2015 },
+  ]);
+  assert.deepEqual(store.findByAuthor(db, &#x27;nobody&#x27;), []);
+});
+
+test(&#x27;markRead: 変えたら true、無い id なら false&#x27;, () =&gt; {
+  const db = createBooksDb();
+  assert.equal(store.markRead(db, 2, &#x27;2026-11-11&#x27;), true);
+  assert.equal(db.prepare(&#x27;SELECT read_at FROM books WHERE id = 2&#x27;).get().read_at, &#x27;2026-11-11&#x27;);
+  assert.equal(store.markRead(db, 99, &#x27;2026-11-11&#x27;), false);
+});
+
+test(&#x27;countUnread: 未読の冊数を数で返す。読むと減る&#x27;, () =&gt; {
+  const db = createBooksDb();
+  assert.equal(store.countUnread(db), 5);
+  store.markRead(db, 2, &#x27;2026-11-11&#x27;);
+  assert.equal(store.countUnread(db), 4);
+});</pre></div></details></div>
+<div class="sample" id="f-exercises-books-mjs"><h4>exercises/books.mjs</h4><pre class="code js" data-cap="exercises/books.mjs">// 第29章の練習問題で使う、本のテーブルを作る部品（samples/books.mjs と同じもの。書き換えなくてよい）
+// createBooksDb() で、メモリの中に books テーブルと 10 冊のデータを作って返す
+import { DatabaseSync } from &#x27;node:sqlite&#x27;;
+
+export const BOOKS_SQL = `
+  CREATE TABLE books (
+    id      INTEGER PRIMARY KEY,
+    title   TEXT    NOT NULL,
+    author  TEXT    NOT NULL,
+    year    INTEGER NOT NULL,
+    pages   INTEGER NOT NULL,
+    genre   TEXT    NOT NULL,
+    read_at TEXT,
+    rating  INTEGER
+  );
+  INSERT INTO books (id, title, author, year, pages, genre, read_at, rating) VALUES
+    (1,  &#x27;はじめての SQL&#x27;,   &#x27;alice&#x27;, 2019, 280, &#x27;tech&#x27;,    &#x27;2026-01-10&#x27;, 4),
+    (2,  &#x27;Node.js 入門&#x27;,     &#x27;bob&#x27;,   2023, 350, &#x27;tech&#x27;,    NULL,         NULL),
+    (3,  &#x27;ねこと暮らす&#x27;,     &#x27;carol&#x27;, 2015, 160, &#x27;hobby&#x27;,   &#x27;2025-12-24&#x27;, 5),
+    (4,  &#x27;海の地図&#x27;,         &#x27;dave&#x27;,  1988, 420, &#x27;novel&#x27;,   NULL,         NULL),
+    (5,  &#x27;やさしい統計&#x27;,     &#x27;alice&#x27;, 2021, 310, &#x27;tech&#x27;,    &#x27;2026-03-02&#x27;, NULL),
+    (6,  &#x27;パンの教科書&#x27;,     &#x27;eve&#x27;,   2020, 190, &#x27;hobby&#x27;,   NULL,         NULL),
+    (7,  &#x27;星の図鑑&#x27;,         &#x27;carol&#x27;, 2008, 240, &#x27;science&#x27;, &#x27;2025-08-15&#x27;, 3),
+    (8,  &#x27;SQL の練習帳&#x27;,     &#x27;bob&#x27;,   2024, 260, &#x27;tech&#x27;,    NULL,         NULL),
+    (9,  &#x27;山歩きの本&#x27;,       &#x27;dave&#x27;,  1979, 200, &#x27;hobby&#x27;,   &#x27;2024-05-05&#x27;, 4),
+    (10, &#x27;Web の仕組み&#x27;,     &#x27;eve&#x27;,   2022, 330, &#x27;tech&#x27;,    NULL,         NULL);
+`;
+
+export function createBooksDb() {
+  const db = new DatabaseSync(&#x27;:memory:&#x27;);
+  db.exec(BOOKS_SQL);
+  return db;
+}</pre></div>
+<div class="sample" id="f-exercises-buggy-report-mjs"><h4>exercises/buggy-report.mjs</h4><pre class="code js" data-cap="exercises/buggy-report.mjs">// 練習問題8: 本の一覧と更新の関数に、バグが 6 か所あります。README の仕様に合わせて直してください。
+// 確かめ方: node --test buggy-report.test.mjs
+
+export function unreadTitles(db) {
+  return db.prepare(&#x27;SELECT title FROM books WHERE read_at = NULL ORDER BY id&#x27;).all().map((r) =&gt; r.title);
+}
+
+export function newestFirst(db, limit) {
+  return db.prepare(&#x27;SELECT id, title, year FROM books ORDER BY year LIMIT ?&#x27;).all(limit).map((r) =&gt; ({ ...r }));
+}
+
+export function techOrScience(db, minPages) {
+  return db
+    .prepare(`SELECT id FROM books WHERE genre = &#x27;tech&#x27; OR genre = &#x27;science&#x27; AND pages &gt;= ? ORDER BY id`)
+    .all(minPages)
+    .map((r) =&gt; r.id);
+}
+
+export function page(db, n, size) {
+  return db
+    .prepare(&#x27;SELECT id FROM books ORDER BY id LIMIT ? OFFSET ?&#x27;)
+    .all(size, n * size)
+    .map((r) =&gt; r.id);
+}
+
+export function addBook(db, { title, author, year, pages, genre }) {
+  const r = db
+    .prepare(&#x27;INSERT INTO books (title, author, year, pages, genre) VALUES (?, ?, ?, ?, ?)&#x27;)
+    .run(title, author, pages, year, genre);
+  return Number(r.lastInsertRowid);
+}
+
+export function markAuthorRead(db, author, date) {
+  return db.prepare(&#x27;UPDATE books SET read_at = ?&#x27;).run(date).changes;
+}</pre></div>
+<div class="sample" id="f-exercises-buggy-report-test-mjs"><h4>exercises/buggy-report.test.mjs</h4><details class="code-fold"><summary>コードを見る（51 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/buggy-report.test.mjs">// 練習問題8 用: buggy-report.mjs のテスト
+// 使い方: node --test buggy-report.test.mjs
+//   模範解答を試す: MODULE=../solutions/report.mjs node --test buggy-report.test.mjs
+import { test } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import path from &#x27;node:path&#x27;;
+import { pathToFileURL } from &#x27;node:url&#x27;;
+import { createBooksDb } from &#x27;./books.mjs&#x27;;
+
+const r = await import(pathToFileURL(path.resolve(import.meta.dirname, process.env.MODULE ?? &#x27;./buggy-report.mjs&#x27;)).href);
+
+test(&#x27;unreadTitles: 未読の本の題名を、id の順に&#x27;, () =&gt; {
+  assert.deepEqual(r.unreadTitles(createBooksDb()), [&#x27;Node.js 入門&#x27;, &#x27;海の地図&#x27;, &#x27;パンの教科書&#x27;, &#x27;SQL の練習帳&#x27;, &#x27;Web の仕組み&#x27;]);
+});
+
+test(&#x27;newestFirst: 新しい順に limit 冊。同じ年なら id の小さい順&#x27;, () =&gt; {
+  const db = createBooksDb();
+  db.exec(`INSERT INTO books (id, title, author, year, pages, genre) VALUES (11, &#x27;同じ年の本&#x27;, &#x27;eve&#x27;, 2023, 100, &#x27;hobby&#x27;)`);
+  assert.deepEqual(r.newestFirst(db, 3), [
+    { id: 8, title: &#x27;SQL の練習帳&#x27;, year: 2024 },
+    { id: 2, title: &#x27;Node.js 入門&#x27;, year: 2023 },
+    { id: 11, title: &#x27;同じ年の本&#x27;, year: 2023 },
+  ]);
+});
+
+test(&#x27;techOrScience: genre が tech か science で、pages が minPages 以上の本の id&#x27;, () =&gt; {
+  const db = createBooksDb();
+  assert.deepEqual(r.techOrScience(db, 300), [2, 5, 10]);
+  assert.deepEqual(r.techOrScience(db, 240), [1, 2, 5, 7, 8, 10]);
+});
+
+test(&#x27;page: n ページ目（1 から数える）の id。1 ページは size 冊&#x27;, () =&gt; {
+  const db = createBooksDb();
+  assert.deepEqual(r.page(db, 1, 4), [1, 2, 3, 4]);
+  assert.deepEqual(r.page(db, 2, 4), [5, 6, 7, 8]);
+  assert.deepEqual(r.page(db, 3, 4), [9, 10]);
+});
+
+test(&#x27;addBook: 渡した year と pages が、その列に入る&#x27;, () =&gt; {
+  const db = createBooksDb();
+  const id = r.addBook(db, { title: &#x27;庭づくり&#x27;, author: &#x27;eve&#x27;, year: 2026, pages: 150, genre: &#x27;hobby&#x27; });
+  assert.deepEqual({ ...db.prepare(&#x27;SELECT year, pages FROM books WHERE id = ?&#x27;).get(id) }, { year: 2026, pages: 150 });
+});
+
+test(&#x27;markAuthorRead: その著者の、まだ読んでいない本だけを読んだことにし、変えた数を返す&#x27;, () =&gt; {
+  const db = createBooksDb();
+  assert.equal(r.markAuthorRead(db, &#x27;bob&#x27;, &#x27;2026-11-11&#x27;), 2);
+  assert.equal(db.prepare(`SELECT count(*) AS n FROM books WHERE read_at = &#x27;2026-11-11&#x27;`).get().n, 2);
+  assert.equal(db.prepare(&#x27;SELECT read_at FROM books WHERE id = 1&#x27;).get().read_at, &#x27;2026-01-10&#x27;, &#x27;ほかの人の本は変えない&#x27;);
+  assert.equal(r.markAuthorRead(db, &#x27;alice&#x27;, &#x27;2026-11-11&#x27;), 0, &#x27;読み終わった本の日付は変えない&#x27;);
+});</pre></div></details></div>
+<div class="sample" id="f-exercises-change-queries-mjs"><h4>exercises/change-queries.mjs</h4><pre class="code js" data-cap="exercises/change-queries.mjs">// 練習問題2: books テーブルを変える INSERT・UPDATE・DELETE を、4つ書いてください。
+// 要件は README にあります。
+// 試す: node run-query.mjs change-queries.mjs markRead
+// 確かめ方: node --test change-queries.test.mjs
+
+// 新しい本を1冊足す
+export const addBook = `
+  -- ここを書く
+`;
+
+// id が 2 の本の read_at を &#x27;2026-11-01&#x27; にする
+export const markRead = `
+  -- ここを書く
+`;
+
+// 読み終わっていて（read_at が NULL でない）、rating が NULL の本の rating を 3 にする
+export const rateRead = `
+  -- ここを書く
+`;
+
+// 1990 年より前に出た本を消す
+export const removeOld = `
+  -- ここを書く
+`;</pre></div>
+<div class="sample" id="f-exercises-change-queries-test-mjs"><h4>exercises/change-queries.test.mjs</h4><details class="code-fold"><summary>コードを見る（50 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/change-queries.test.mjs">// 練習問題2 用: change-queries.mjs のテスト
+// 使い方: node --test change-queries.test.mjs
+//   模範解答を試す: MODULE=../solutions/change-queries.mjs node --test change-queries.test.mjs
+import { test } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import path from &#x27;node:path&#x27;;
+import { pathToFileURL } from &#x27;node:url&#x27;;
+import { createBooksDb } from &#x27;./books.mjs&#x27;;
+
+const q = await import(pathToFileURL(path.resolve(import.meta.dirname, process.env.MODULE ?? &#x27;./change-queries.mjs&#x27;)).href);
+
+const rows = (db, sql) =&gt; db.prepare(sql).all().map((row) =&gt; ({ ...row }));
+
+test(&#x27;addBook: 庭づくり（eve、2026 年、150 ページ、hobby）が1冊増える。id は 11、read_at と rating は NULL&#x27;, () =&gt; {
+  const db = createBooksDb();
+  const r = db.prepare(q.addBook).run();
+  assert.equal(r.changes, 1);
+  assert.deepEqual(rows(db, &#x27;SELECT * FROM books WHERE id = 11&#x27;), [
+    { id: 11, title: &#x27;庭づくり&#x27;, author: &#x27;eve&#x27;, year: 2026, pages: 150, genre: &#x27;hobby&#x27;, read_at: null, rating: null },
+  ]);
+});
+
+test(&#x27;markRead: id 2 の read_at だけが 2026-11-01 になる&#x27;, () =&gt; {
+  const db = createBooksDb();
+  const r = db.prepare(q.markRead).run();
+  assert.equal(r.changes, 1, &#x27;変わる行は1つだけ&#x27;);
+  assert.deepEqual(rows(db, &#x27;SELECT id, read_at FROM books WHERE id = 2&#x27;), [{ id: 2, read_at: &#x27;2026-11-01&#x27; }]);
+  assert.equal(rows(db, &#x27;SELECT * FROM books WHERE read_at IS NULL&#x27;).length, 4);
+});
+
+test(&#x27;rateRead: 読み終わっていて rating が無い本（id 5）だけが 3 になる&#x27;, () =&gt; {
+  const db = createBooksDb();
+  const r = db.prepare(q.rateRead).run();
+  assert.equal(r.changes, 1);
+  assert.deepEqual(rows(db, &#x27;SELECT id, rating FROM books WHERE rating IS NOT NULL ORDER BY id&#x27;), [
+    { id: 1, rating: 4 },
+    { id: 3, rating: 5 },
+    { id: 5, rating: 3 },
+    { id: 7, rating: 3 },
+    { id: 9, rating: 4 },
+  ]);
+});
+
+test(&#x27;removeOld: 1990 年より前の2冊（id 4 と 9）だけが消える&#x27;, () =&gt; {
+  const db = createBooksDb();
+  const r = db.prepare(q.removeOld).run();
+  assert.equal(r.changes, 2);
+  assert.deepEqual(rows(db, &#x27;SELECT id FROM books WHERE id IN (4, 9)&#x27;), []);
+  assert.equal(rows(db, &#x27;SELECT id FROM books&#x27;).length, 8);
+});</pre></div></details></div>
+<div class="sample" id="f-exercises-create-table-mjs"><h4>exercises/create-table.mjs</h4><pre class="code js" data-cap="exercises/create-table.mjs">// 練習問題3: 会員のテーブル members を作る CREATE TABLE を書いてください。
+// 要件は README にあります。
+// 確かめ方: node --test create-table.test.mjs
+
+export const createMembers = `
+  -- ここを書く
+`;</pre></div>
+<div class="sample" id="f-exercises-create-table-test-mjs"><h4>exercises/create-table.test.mjs</h4><details class="code-fold"><summary>コードを見る（58 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/create-table.test.mjs">// 練習問題3 用: create-table.mjs のテスト
+// 使い方: node --test create-table.test.mjs
+//   模範解答を試す: MODULE=../solutions/create-table.mjs node --test create-table.test.mjs
+import { test } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import path from &#x27;node:path&#x27;;
+import { pathToFileURL } from &#x27;node:url&#x27;;
+import { DatabaseSync } from &#x27;node:sqlite&#x27;;
+
+const { createMembers } = await import(pathToFileURL(path.resolve(import.meta.dirname, process.env.MODULE ?? &#x27;./create-table.mjs&#x27;)).href);
+
+function freshDb() {
+  const db = new DatabaseSync(&#x27;:memory:&#x27;);
+  db.exec(createMembers);
+  return db;
+}
+const insert = (db, cols, values) =&gt;
+  db.prepare(`INSERT INTO members (${cols.join(&#x27;, &#x27;)}) VALUES (${cols.map(() =&gt; &#x27;?&#x27;).join(&#x27;, &#x27;)})`).run(...values);
+
+test(&#x27;正しい会員は入る。id は 1 から自動で付き、plan の既定は free&#x27;, () =&gt; {
+  const db = freshDb();
+  const r = insert(db, [&#x27;email&#x27;, &#x27;name&#x27;, &#x27;age&#x27;], [&#x27;alice@example.com&#x27;, &#x27;alice&#x27;, 30]);
+  assert.equal(Number(r.lastInsertRowid), 1);
+  assert.deepEqual({ ...db.prepare(&#x27;SELECT * FROM members&#x27;).get() }, { id: 1, email: &#x27;alice@example.com&#x27;, name: &#x27;alice&#x27;, age: 30, plan: &#x27;free&#x27; });
+});
+
+test(&#x27;age は無くてよい（NULL）。plan に pro も入る&#x27;, () =&gt; {
+  const db = freshDb();
+  insert(db, [&#x27;email&#x27;, &#x27;name&#x27;, &#x27;plan&#x27;], [&#x27;bob@example.com&#x27;, &#x27;bob&#x27;, &#x27;pro&#x27;]);
+  assert.deepEqual({ ...db.prepare(&#x27;SELECT age, plan FROM members&#x27;).get() }, { age: null, plan: &#x27;pro&#x27; });
+});
+
+test(&#x27;email が無い・同じ email の2人目は断る&#x27;, () =&gt; {
+  const db = freshDb();
+  assert.throws(() =&gt; insert(db, [&#x27;name&#x27;], [&#x27;alice&#x27;]), /NOT NULL/);
+  insert(db, [&#x27;email&#x27;, &#x27;name&#x27;], [&#x27;alice@example.com&#x27;, &#x27;alice&#x27;]);
+  assert.throws(() =&gt; insert(db, [&#x27;email&#x27;, &#x27;name&#x27;], [&#x27;alice@example.com&#x27;, &#x27;alice2&#x27;]), /UNIQUE/);
+});
+
+test(&#x27;name が無い・空・21 文字以上は断る。20 文字は入る&#x27;, () =&gt; {
+  const db = freshDb();
+  assert.throws(() =&gt; insert(db, [&#x27;email&#x27;], [&#x27;a@example.com&#x27;]), /NOT NULL/);
+  assert.throws(() =&gt; insert(db, [&#x27;email&#x27;, &#x27;name&#x27;], [&#x27;b@example.com&#x27;, &#x27;&#x27;]), /CHECK/);
+  assert.throws(() =&gt; insert(db, [&#x27;email&#x27;, &#x27;name&#x27;], [&#x27;c@example.com&#x27;, &#x27;あ&#x27;.repeat(21)]), /CHECK/);
+  insert(db, [&#x27;email&#x27;, &#x27;name&#x27;], [&#x27;d@example.com&#x27;, &#x27;あ&#x27;.repeat(20)]);
+});
+
+test(&#x27;age がマイナスなら断る。0 は入る&#x27;, () =&gt; {
+  const db = freshDb();
+  assert.throws(() =&gt; insert(db, [&#x27;email&#x27;, &#x27;name&#x27;, &#x27;age&#x27;], [&#x27;a@example.com&#x27;, &#x27;a&#x27;, -1]), /CHECK/);
+  insert(db, [&#x27;email&#x27;, &#x27;name&#x27;, &#x27;age&#x27;], [&#x27;b@example.com&#x27;, &#x27;b&#x27;, 0]);
+});
+
+test(&#x27;plan が free・pro 以外なら断る&#x27;, () =&gt; {
+  const db = freshDb();
+  assert.throws(() =&gt; insert(db, [&#x27;email&#x27;, &#x27;name&#x27;, &#x27;plan&#x27;], [&#x27;a@example.com&#x27;, &#x27;a&#x27;, &#x27;gold&#x27;]), /CHECK/);
+  assert.throws(() =&gt; insert(db, [&#x27;email&#x27;, &#x27;name&#x27;, &#x27;plan&#x27;], [&#x27;b@example.com&#x27;, &#x27;b&#x27;, null]), /NOT NULL/);
+});</pre></div></details></div>
+<div class="sample" id="f-exercises-run-query-mjs"><h4>exercises/run-query.mjs</h4><pre class="code js" data-cap="exercises/run-query.mjs">// 本のテーブル（books.mjs）に SQL を投げて、結果を表で見る道具（書き換えなくてよい）
+// 使い方（exercises フォルダで）:
+//   node run-query.mjs &quot;SELECT title FROM books WHERE year &gt; 2020&quot;
+//   node run-query.mjs select-queries.mjs unread     ← ファイルの中の unread を動かす
+import path from &#x27;node:path&#x27;;
+import { pathToFileURL } from &#x27;node:url&#x27;;
+import { createBooksDb } from &#x27;./books.mjs&#x27;;
+
+const [first, name] = process.argv.slice(2);
+if (!first) {
+  console.error(&#x27;使い方: node run-query.mjs &quot;SQL&quot;  または  node run-query.mjs ファイル.mjs 名前&#x27;);
+  process.exit(2);
+}
+
+let sql = first;
+if (first.endsWith(&#x27;.mjs&#x27;)) {
+  const mod = await import(pathToFileURL(path.resolve(first)).href);
+  sql = mod[name];
+  if (typeof sql !== &#x27;string&#x27;) {
+    console.error(`${first} に ${name} という名前の SQL（文字列）がありません`);
+    process.exit(2);
+  }
+}
+
+const db = createBooksDb();
+try {
+  const stmt = db.prepare(sql);
+  if (/^\s*(SELECT|WITH)\b/i.test(sql)) {
+    console.table(stmt.all());
+  } else {
+    console.log(stmt.run());
+    console.log(&#x27;実行した後の books:&#x27;);
+    console.table(db.prepare(&#x27;SELECT * FROM books&#x27;).all());
+  }
+} catch (err) {
+  console.error(&#x27;エラー:&#x27;, err.message);
+  process.exitCode = 1;
+}</pre></div>
+<div class="sample" id="f-exercises-schema-mjs"><h4>exercises/schema.mjs</h4><pre class="code js" data-cap="exercises/schema.mjs">// 練習問題6: タスク管理のテーブル（users・tasks・tags・task_tags）を作る SQL を書いてください。
+// 要件は README にあります。
+// 確かめ方: node --test schema.test.mjs
+
+export const schema = `
+  -- ここを書く（CREATE TABLE を4つ）
+`;</pre></div>
+<div class="sample" id="f-exercises-schema-test-mjs"><h4>exercises/schema.test.mjs</h4><details class="code-fold"><summary>コードを見る（65 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/schema.test.mjs">// 練習問題6 用: schema.mjs のテスト
+// 使い方: node --test schema.test.mjs
+//   模範解答を試す: MODULE=../solutions/schema.mjs node --test schema.test.mjs
+import { test } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import path from &#x27;node:path&#x27;;
+import { pathToFileURL } from &#x27;node:url&#x27;;
+import { DatabaseSync } from &#x27;node:sqlite&#x27;;
+
+const { schema } = await import(pathToFileURL(path.resolve(import.meta.dirname, process.env.MODULE ?? &#x27;./schema.mjs&#x27;)).href);
+
+function freshDb() {
+  const db = new DatabaseSync(&#x27;:memory:&#x27;);
+  db.exec(&#x27;PRAGMA foreign_keys = ON&#x27;);
+  db.exec(schema);
+  db.exec(`
+    INSERT INTO users (id, email) VALUES (1, &#x27;alice@example.com&#x27;), (2, &#x27;bob@example.com&#x27;);
+    INSERT INTO tasks (id, user_id, title) VALUES (1, 1, &#x27;牛乳を買う&#x27;), (2, 1, &#x27;本を返す&#x27;), (3, 2, &#x27;部屋の掃除&#x27;);
+    INSERT INTO tags (id, name) VALUES (1, &#x27;買い物&#x27;), (2, &#x27;家&#x27;);
+    INSERT INTO task_tags (task_id, tag_id) VALUES (1, 1), (1, 2), (3, 2);
+  `);
+  return db;
+}
+const count = (db, table) =&gt; db.prepare(`SELECT count(*) AS n FROM ${table}`).get().n;
+
+test(&#x27;4つのテーブルに、決めた列で入る。status の既定は todo&#x27;, () =&gt; {
+  const db = freshDb();
+  assert.deepEqual([count(db, &#x27;users&#x27;), count(db, &#x27;tasks&#x27;), count(db, &#x27;tags&#x27;), count(db, &#x27;task_tags&#x27;)], [2, 3, 2, 3]);
+  assert.equal(db.prepare(&#x27;SELECT status FROM tasks WHERE id = 1&#x27;).get().status, &#x27;todo&#x27;);
+});
+
+test(&#x27;users.email と tags.name は、同じものを2つ入れられない&#x27;, () =&gt; {
+  const db = freshDb();
+  assert.throws(() =&gt; db.exec(`INSERT INTO users (email) VALUES (&#x27;alice@example.com&#x27;)`), /UNIQUE/);
+  assert.throws(() =&gt; db.exec(`INSERT INTO tags (name) VALUES (&#x27;家&#x27;)`), /UNIQUE/);
+});
+
+test(&#x27;tasks: いない user のタスク・空の題名・決まっていない status は断る&#x27;, () =&gt; {
+  const db = freshDb();
+  assert.throws(() =&gt; db.exec(`INSERT INTO tasks (user_id, title) VALUES (99, &#x27;x&#x27;)`), /FOREIGN KEY/);
+  assert.throws(() =&gt; db.exec(`INSERT INTO tasks (user_id, title) VALUES (1, &#x27;&#x27;)`), /CHECK/);
+  assert.throws(() =&gt; db.exec(`INSERT INTO tasks (user_id, title, status) VALUES (1, &#x27;x&#x27;, &#x27;later&#x27;)`), /CHECK/);
+});
+
+test(&#x27;task_tags: 同じ組を2回・無いタスクや無いタグとの組は断る&#x27;, () =&gt; {
+  const db = freshDb();
+  assert.throws(() =&gt; db.exec(&#x27;INSERT INTO task_tags (task_id, tag_id) VALUES (1, 1)&#x27;), /UNIQUE|PRIMARY KEY/);
+  assert.throws(() =&gt; db.exec(&#x27;INSERT INTO task_tags (task_id, tag_id) VALUES (99, 1)&#x27;), /FOREIGN KEY/);
+  assert.throws(() =&gt; db.exec(&#x27;INSERT INTO task_tags (task_id, tag_id) VALUES (2, 99)&#x27;), /FOREIGN KEY/);
+});
+
+test(&#x27;user を消すと、その人のタスクと、タスクのタグの組も消える&#x27;, () =&gt; {
+  const db = freshDb();
+  db.exec(&#x27;DELETE FROM users WHERE id = 1&#x27;);
+  assert.equal(count(db, &#x27;tasks&#x27;), 1);
+  assert.equal(count(db, &#x27;task_tags&#x27;), 1);
+  assert.equal(count(db, &#x27;tags&#x27;), 2, &#x27;タグそのものは消えない&#x27;);
+});
+
+test(&#x27;タグを消すと、そのタグの組だけが消える&#x27;, () =&gt; {
+  const db = freshDb();
+  db.exec(&#x27;DELETE FROM tags WHERE id = 2&#x27;);
+  assert.equal(count(db, &#x27;task_tags&#x27;), 1);
+  assert.equal(count(db, &#x27;tasks&#x27;), 3);
+});</pre></div></details></div>
+<div class="sample" id="f-exercises-select-queries-mjs"><h4>exercises/select-queries.mjs</h4><pre class="code js" data-cap="exercises/select-queries.mjs">// 練習問題1: books テーブルから行を選ぶ SELECT を、4つ書いてください。
+// 要件は README にあります。
+// 試す: node run-query.mjs select-queries.mjs unread
+// 確かめ方: node --test select-queries.test.mjs
+
+// 未読の本の title を、title の順に
+export const unread = `
+  -- ここを書く
+`;
+
+// 2020 年以降に出た本の title と year を、新しい順に 3 冊
+export const recent = `
+  -- ここを書く
+`;
+
+// title に SQL を含む本の id と title を、id の順に
+export const aboutSql = `
+  -- ここを書く
+`;
+
+// genre が tech で、pages が 300 以上の本の title と pages を、pages の多い順に
+export const thickTech = `
+  -- ここを書く
+`;</pre></div>
+<div class="sample" id="f-exercises-select-queries-test-mjs"><h4>exercises/select-queries.test.mjs</h4><details class="code-fold"><summary>コードを見る（53 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/select-queries.test.mjs">// 練習問題1 用: select-queries.mjs のテスト
+// 使い方: node --test select-queries.test.mjs
+//   模範解答を試す: MODULE=../solutions/select-queries.mjs node --test select-queries.test.mjs
+import { test } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import path from &#x27;node:path&#x27;;
+import { pathToFileURL } from &#x27;node:url&#x27;;
+import { createBooksDb } from &#x27;./books.mjs&#x27;;
+
+const q = await import(pathToFileURL(path.resolve(import.meta.dirname, process.env.MODULE ?? &#x27;./select-queries.mjs&#x27;)).href);
+
+// node:sqlite の行は「プロトタイプの無いオブジェクト」なので、ふつうのオブジェクトに直して比べる
+function run(sql) {
+  const db = createBooksDb();
+  try {
+    return db.prepare(sql).all().map((row) =&gt; ({ ...row }));
+  } finally {
+    db.close();
+  }
+}
+
+test(&#x27;unread: 未読の本の title を、title の順に&#x27;, () =&gt; {
+  assert.deepEqual(run(q.unread), [
+    { title: &#x27;Node.js 入門&#x27; },
+    { title: &#x27;SQL の練習帳&#x27; },
+    { title: &#x27;Web の仕組み&#x27; },
+    { title: &#x27;パンの教科書&#x27; },
+    { title: &#x27;海の地図&#x27; },
+  ]);
+});
+
+test(&#x27;recent: 2020 年以降の本の title と year を、新しい順に 3 冊&#x27;, () =&gt; {
+  assert.deepEqual(run(q.recent), [
+    { title: &#x27;SQL の練習帳&#x27;, year: 2024 },
+    { title: &#x27;Node.js 入門&#x27;, year: 2023 },
+    { title: &#x27;Web の仕組み&#x27;, year: 2022 },
+  ]);
+});
+
+test(&#x27;aboutSql: title に SQL を含む本の id と title を、id の順に&#x27;, () =&gt; {
+  assert.deepEqual(run(q.aboutSql), [
+    { id: 1, title: &#x27;はじめての SQL&#x27; },
+    { id: 8, title: &#x27;SQL の練習帳&#x27; },
+  ]);
+});
+
+test(&#x27;thickTech: tech で 300 ページ以上の本の title と pages を、pages の多い順に&#x27;, () =&gt; {
+  assert.deepEqual(run(q.thickTech), [
+    { title: &#x27;Node.js 入門&#x27;, pages: 350 },
+    { title: &#x27;Web の仕組み&#x27;, pages: 330 },
+    { title: &#x27;やさしい統計&#x27;, pages: 310 },
+  ]);
+});</pre></div></details></div>
+<div class="sample" id="f-exercises-todo-db-mjs"><h4>exercises/todo-db.mjs</h4><pre class="code js" data-cap="exercises/todo-db.mjs">// 練習問題7: タスクを SQLite のファイルに保存する CLI を作ってください。
+// 要件は README にあります。
+// 使い方: node todo-db.mjs add 牛乳を買う / list / done 1 / rm 1
+// 確かめ方: node --test todo-db.test.mjs
+import { DatabaseSync } from &#x27;node:sqlite&#x27;;
+
+const dbFile = process.env.TODO_DB ?? &#x27;todo.db&#x27;;
+const [command, arg] = process.argv.slice(2);
+
+// ここを書く</pre></div>
+<div class="sample" id="f-exercises-todo-db-test-mjs"><h4>exercises/todo-db.test.mjs</h4><details class="code-fold"><summary>コードを見る（72 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/todo-db.test.mjs">// 練習問題7 用: todo-db.mjs のテスト。一時フォルダの DB ファイルを使い、CLI として動かす
+// 使い方: node --test todo-db.test.mjs
+//   模範解答を試す: MODULE=../solutions/todo-db.mjs node --test todo-db.test.mjs
+import { test } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import { spawnSync } from &#x27;node:child_process&#x27;;
+import fs from &#x27;node:fs&#x27;;
+import os from &#x27;node:os&#x27;;
+import path from &#x27;node:path&#x27;;
+
+const script = path.resolve(import.meta.dirname, process.env.MODULE ?? &#x27;./todo-db.mjs&#x27;);
+
+function makeRunner() {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), &#x27;todo-db-&#x27;));
+  const env = { ...process.env, TODO_DB: path.join(dir, &#x27;todo.db&#x27;) };
+  return (...args) =&gt; {
+    const r = spawnSync(process.execPath, [script, ...args], { env, encoding: &#x27;utf8&#x27;, timeout: 5000 });
+    return { code: r.status, out: r.stdout, err: r.stderr };
+  };
+}
+
+test(&#x27;add: 「追加しました: 番号 題名」と出し、終了コード 0&#x27;, () =&gt; {
+  const run = makeRunner();
+  assert.deepEqual(run(&#x27;add&#x27;, &#x27;牛乳を買う&#x27;), { code: 0, out: &#x27;追加しました: 1 牛乳を買う\n&#x27;, err: &#x27;&#x27; });
+  assert.equal(run(&#x27;add&#x27;, &#x27;本を返す&#x27;).out, &#x27;追加しました: 2 本を返す\n&#x27;);
+});
+
+test(&#x27;list: 何も無ければ「タスクはありません」&#x27;, () =&gt; {
+  const run = makeRunner();
+  assert.deepEqual(run(&#x27;list&#x27;), { code: 0, out: &#x27;タスクはありません\n&#x27;, err: &#x27;&#x27; });
+});
+
+test(&#x27;list: 番号の順に、終わったものは [x]、まだのものは [ ]&#x27;, () =&gt; {
+  const run = makeRunner();
+  run(&#x27;add&#x27;, &#x27;牛乳を買う&#x27;);
+  run(&#x27;add&#x27;, &#x27;本を返す&#x27;);
+  run(&#x27;done&#x27;, &#x27;1&#x27;);
+  assert.equal(run(&#x27;list&#x27;).out, &#x27;[x] 1 牛乳を買う\n[ ] 2 本を返す\n&#x27;);
+});
+
+test(&#x27;ファイルに保存されるので、別のプロセスで動かしても残っている&#x27;, () =&gt; {
+  const run = makeRunner();
+  run(&#x27;add&#x27;, &#x27;a&#x27;);
+  run(&#x27;add&#x27;, &#x27;b&#x27;);
+  run(&#x27;rm&#x27;, &#x27;1&#x27;);
+  assert.equal(run(&#x27;list&#x27;).out, &#x27;[ ] 2 b\n&#x27;);
+});
+
+test(&#x27;done・rm: 「完了にしました: 番号」「消しました: 番号」。無い番号は標準エラー出力に出して終了コード 1&#x27;, () =&gt; {
+  const run = makeRunner();
+  run(&#x27;add&#x27;, &#x27;a&#x27;);
+  assert.deepEqual(run(&#x27;done&#x27;, &#x27;1&#x27;), { code: 0, out: &#x27;完了にしました: 1\n&#x27;, err: &#x27;&#x27; });
+  assert.deepEqual(run(&#x27;rm&#x27;, &#x27;1&#x27;), { code: 0, out: &#x27;消しました: 1\n&#x27;, err: &#x27;&#x27; });
+  assert.deepEqual(run(&#x27;done&#x27;, &#x27;9&#x27;), { code: 1, out: &#x27;&#x27;, err: &#x27;タスク 9 はありません\n&#x27; });
+  assert.deepEqual(run(&#x27;rm&#x27;, &#x27;9&#x27;), { code: 1, out: &#x27;&#x27;, err: &#x27;タスク 9 はありません\n&#x27; });
+});
+
+test(&quot;題名に &#x27; や空白が入っていても、そのまま保存する&quot;, () =&gt; {
+  const run = makeRunner();
+  run(&#x27;add&#x27;, &quot;bob&#x27;s  plan&quot;);
+  assert.equal(run(&#x27;list&#x27;).out, &quot;[ ] 1 bob&#x27;s  plan\n&quot;);
+});
+
+test(&#x27;使い方の間違い（コマンドが無い・知らない・引数が無い）は、標準エラー出力に使い方を出して終了コード 2&#x27;, () =&gt; {
+  const run = makeRunner();
+  for (const args of [[], [&#x27;hello&#x27;], [&#x27;add&#x27;], [&#x27;done&#x27;]]) {
+    const r = run(...args);
+    assert.equal(r.code, 2, args.join(&#x27; &#x27;));
+    assert.match(r.err, /使い方/);
+    assert.equal(r.out, &#x27;&#x27;);
+  }
+});</pre></div></details></div>
+</article>
+</section>
+  </main>
+</div>
+
+<script src="../../../html-assets/course.js"></script>
+<script src="../../../html-assets/vendor/sql-wasm.js"></script>
+<script src="../../../html-assets/node-sqlite.js"></script>
+<script src="../../../html-assets/js-lab.js"></script>
+<script src="ch29.js"></script>
+</body>
+</html>

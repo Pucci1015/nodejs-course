@@ -1,0 +1,377 @@
+<!--@ before heading: s2 -->
+<div class="fig" id="join-run">
+  <div class="fig-title">動かす: JOIN と LEFT JOIN</div>
+  <p class="fig-note">第29章と同じく、ページの中の SQLite（Node.js と同じ 3.54.1）で動かします。出力は Node.js と同じです。<code>samples/tasks-db.mjs</code> の <code>createTasksDb()</code> を前に入れて、<code>samples/join.mjs</code> をそのまま動かします。<code>ON</code> に書いた条件を <code>WHERE</code> に移すと、dave の行がどうなるかを確かめてください（1.2節）。</p>
+  <div class="runner" data-name="join.mjs"><textarea aria-label="JOIN と LEFT JOINを試すコード">// 第30章 1節で書く、JOIN でテーブルをつないで読むプログラムの完成形
+// 使い方（~/dev/part06/ch30-sql-practice で）: node samples/join.mjs
+
+const db = createTasksDb();
+
+console.log('--- タスクと、その持ち主の名前（INNER JOIN）');
+console.table(db.prepare(`
+  SELECT t.id, t.title, u.name
+  FROM tasks AS t
+  JOIN users AS u ON u.id = t.user_id
+  WHERE t.status &lt;&gt; 'done'
+  ORDER BY t.id
+`).all());
+
+console.log('--- 人と、その人のタスク（LEFT JOIN。タスクの無い人も出る）');
+console.table(db.prepare(`
+  SELECT u.name, t.title
+  FROM users AS u
+  LEFT JOIN tasks AS t ON t.user_id = u.id AND t.status = 'doing'
+  ORDER BY u.id
+`).all());
+
+console.log('--- 「家」のタグが付いたタスク（多対多を2回の JOIN で）');
+console.table(db.prepare(`
+  SELECT t.id, t.title
+  FROM tasks AS t
+  JOIN task_tags AS tt ON tt.task_id = t.id
+  JOIN tags AS g ON g.id = tt.tag_id
+  WHERE g.name = '家'
+  ORDER BY t.id
+`).all());
+
+db.close();</textarea><script type="text/plain" class="prelude">const { DatabaseSync } = await NodeSqlite.load();
+// 第30章のサンプルと練習問題で使う、タスク管理のテーブルを作る部品
+// createTasksDb() で、メモリの中に users・tasks・tags・task_tags と、少しのデータを作って返す
+
+const TASKS_SQL = `
+  CREATE TABLE users (
+    id   INTEGER PRIMARY KEY,
+    name TEXT NOT NULL UNIQUE
+  );
+  CREATE TABLE tasks (
+    id       INTEGER PRIMARY KEY,
+    user_id  INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+    title    TEXT    NOT NULL,
+    status   TEXT    NOT NULL DEFAULT 'todo' CHECK (status IN ('todo', 'doing', 'done')),
+    due_date TEXT,
+    minutes  INTEGER NOT NULL CHECK (minutes > 0),
+    version  INTEGER NOT NULL DEFAULT 1
+  );
+  CREATE TABLE tags (
+    id   INTEGER PRIMARY KEY,
+    name TEXT NOT NULL UNIQUE
+  );
+  CREATE TABLE task_tags (
+    task_id INTEGER NOT NULL REFERENCES tasks (id) ON DELETE CASCADE,
+    tag_id  INTEGER NOT NULL REFERENCES tags (id) ON DELETE CASCADE,
+    PRIMARY KEY (task_id, tag_id)
+  );
+
+  INSERT INTO users (id, name) VALUES (1, 'alice'), (2, 'bob'), (3, 'carol'), (4, 'dave');
+  INSERT INTO tasks (id, user_id, title, status, due_date, minutes) VALUES
+    (1, 1, '牛乳を買う',   'done',  '2026-11-01', 10),
+    (2, 1, '本を返す',     'todo',  '2026-11-12', 20),
+    (3, 1, '部屋の掃除',   'doing', '2026-11-15', 60),
+    (4, 2, '報告書を書く', 'doing', '2026-11-10', 120),
+    (5, 2, '歯医者の予約', 'todo',  NULL,         5),
+    (6, 2, '洗濯',         'done',  '2026-11-02', 30),
+    (7, 3, '旅行の計画',   'todo',  '2026-12-01', 90),
+    (8, 3, '年賀状',       'todo',  '2026-12-20', 45);
+  INSERT INTO tags (id, name) VALUES (1, '買い物'), (2, '家'), (3, '仕事'), (4, '急ぎ');
+  INSERT INTO task_tags (task_id, tag_id) VALUES (1, 1), (2, 2), (3, 2), (4, 3), (4, 4), (5, 4), (6, 2), (8, 2);
+`;
+
+function createTasksDb() {
+  const db = new DatabaseSync(':memory:');
+  db.exec('PRAGMA foreign_keys = ON');
+  db.exec(TASKS_SQL);
+  return db;
+}
+</script></div>
+</div>
+
+<!--@ before heading: s3 -->
+<div class="fig" id="group-run">
+  <div class="fig-title">動かす: GROUP BY でまとめる</div>
+  <p class="fig-note"><code>samples/group.mjs</code> をそのまま動かします。<code>HAVING</code> の条件や、<code>count(*)</code> と <code>count(列)</code> の違いを試してください。</p>
+  <div class="runner" data-name="group.mjs"><textarea aria-label="GROUP BY でまとめるを試すコード">// 第30章 2節で書く、GROUP BY で数える・足すプログラムの完成形
+// 使い方（~/dev/part06/ch30-sql-practice で）: node samples/group.mjs
+
+const db = createTasksDb();
+
+console.log('--- status ごとの数');
+console.table(db.prepare(`
+  SELECT status, count(*) AS n
+  FROM tasks
+  GROUP BY status
+  ORDER BY status
+`).all());
+
+console.log('--- 人ごとの、終わっていないタスクの数と、見積もりの合計（タスクの無い人も 0 で）');
+console.table(db.prepare(`
+  SELECT u.name, count(t.id) AS open_tasks, coalesce(sum(t.minutes), 0) AS minutes
+  FROM users AS u
+  LEFT JOIN tasks AS t ON t.user_id = u.id AND t.status &lt;&gt; 'done'
+  GROUP BY u.id
+  ORDER BY u.id
+`).all());
+
+console.log('--- 終わっていないタスクが 2 つ以上ある人（HAVING）');
+console.table(db.prepare(`
+  SELECT u.name, count(*) AS n
+  FROM users AS u
+  JOIN tasks AS t ON t.user_id = u.id
+  WHERE t.status &lt;&gt; 'done'
+  GROUP BY u.id
+  HAVING count(*) &gt;= 2
+  ORDER BY u.id
+`).all());
+
+db.close();</textarea><script type="text/plain" class="prelude">const { DatabaseSync } = await NodeSqlite.load();
+// 第30章のサンプルと練習問題で使う、タスク管理のテーブルを作る部品
+// createTasksDb() で、メモリの中に users・tasks・tags・task_tags と、少しのデータを作って返す
+
+const TASKS_SQL = `
+  CREATE TABLE users (
+    id   INTEGER PRIMARY KEY,
+    name TEXT NOT NULL UNIQUE
+  );
+  CREATE TABLE tasks (
+    id       INTEGER PRIMARY KEY,
+    user_id  INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+    title    TEXT    NOT NULL,
+    status   TEXT    NOT NULL DEFAULT 'todo' CHECK (status IN ('todo', 'doing', 'done')),
+    due_date TEXT,
+    minutes  INTEGER NOT NULL CHECK (minutes > 0),
+    version  INTEGER NOT NULL DEFAULT 1
+  );
+  CREATE TABLE tags (
+    id   INTEGER PRIMARY KEY,
+    name TEXT NOT NULL UNIQUE
+  );
+  CREATE TABLE task_tags (
+    task_id INTEGER NOT NULL REFERENCES tasks (id) ON DELETE CASCADE,
+    tag_id  INTEGER NOT NULL REFERENCES tags (id) ON DELETE CASCADE,
+    PRIMARY KEY (task_id, tag_id)
+  );
+
+  INSERT INTO users (id, name) VALUES (1, 'alice'), (2, 'bob'), (3, 'carol'), (4, 'dave');
+  INSERT INTO tasks (id, user_id, title, status, due_date, minutes) VALUES
+    (1, 1, '牛乳を買う',   'done',  '2026-11-01', 10),
+    (2, 1, '本を返す',     'todo',  '2026-11-12', 20),
+    (3, 1, '部屋の掃除',   'doing', '2026-11-15', 60),
+    (4, 2, '報告書を書く', 'doing', '2026-11-10', 120),
+    (5, 2, '歯医者の予約', 'todo',  NULL,         5),
+    (6, 2, '洗濯',         'done',  '2026-11-02', 30),
+    (7, 3, '旅行の計画',   'todo',  '2026-12-01', 90),
+    (8, 3, '年賀状',       'todo',  '2026-12-20', 45);
+  INSERT INTO tags (id, name) VALUES (1, '買い物'), (2, '家'), (3, '仕事'), (4, '急ぎ');
+  INSERT INTO task_tags (task_id, tag_id) VALUES (1, 1), (2, 2), (3, 2), (4, 3), (4, 4), (5, 4), (6, 2), (8, 2);
+`;
+
+function createTasksDb() {
+  const db = new DatabaseSync(':memory:');
+  db.exec('PRAGMA foreign_keys = ON');
+  db.exec(TASKS_SQL);
+  return db;
+}
+</script></div>
+</div>
+
+<!--@ before heading: s5 -->
+<div class="fig" id="tx-run">
+  <div class="fig-title">動かす: トランザクション</div>
+  <p class="fig-note"><code>samples/transaction.mjs</code> をそのまま動かします。途中で失敗したとき、<code>ROLLBACK</code> で両方の変更が取り消されることを確かめてください。</p>
+  <div class="runner" data-name="transaction.mjs"><textarea aria-label="トランザクションを試すコード">// 第30章 4節で書く、トランザクションで「全部か、何もしないか」にするプログラムの完成形
+// 使い方（~/dev/part06/ch30-sql-practice で）: node samples/transaction.mjs
+
+const db = new DatabaseSync(':memory:');
+db.exec(`
+  CREATE TABLE points (
+    name    TEXT PRIMARY KEY,
+    balance INTEGER NOT NULL CHECK (balance &gt;= 0)
+  );
+  INSERT INTO points (name, balance) VALUES ('alice', 100), ('bob', 0);
+`);
+
+const add = db.prepare('UPDATE points SET balance = balance + ? WHERE name = ?');
+
+// from から to へ、amount ポイント移す。途中で失敗したら、全部なかったことにする
+function transfer(from, to, amount) {
+  db.exec('BEGIN');
+  try {
+    add.run(amount, to); // 先に増やす
+    add.run(-amount, from); // 減らす（足りなければ CHECK で失敗する）
+    db.exec('COMMIT');
+    console.log(`OK  ${from} → ${to} ${amount}`);
+  } catch (err) {
+    db.exec('ROLLBACK');
+    console.log(`NG  ${from} → ${to} ${amount}: ${err.message}`);
+  }
+}
+
+transfer('alice', 'bob', 30);
+transfer('alice', 'bob', 500); // alice は 70 しか持っていない
+console.table(db.prepare('SELECT * FROM points ORDER BY name').all());
+db.close();</textarea><script type="text/plain" class="prelude">const { DatabaseSync } = await NodeSqlite.load();
+</script></div>
+</div>
+
+<!--@ before heading: s6 -->
+<div class="fig" id="version-run">
+  <div class="fig-title">動かす: version と冪等キー</div>
+  <p class="fig-note"><code>samples/version-lock.mjs</code> をそのまま動かします。</p>
+  <div class="runner" data-name="version-lock.mjs"><textarea aria-label="version と冪等キーを試すコード">// 第30章 5節で書く、version で「上書きの事故」を防ぐプログラムの完成形
+// 使い方（~/dev/part06/ch30-sql-practice で）: node samples/version-lock.mjs
+
+const db = createTasksDb();
+
+// 読んだときの version と同じときだけ変え、version を 1 増やす。変えた行を RETURNING で受け取る
+const rename = db.prepare(`
+  UPDATE tasks SET title = ?, version = version + 1
+  WHERE id = ? AND version = ?
+  RETURNING id, title, version
+`);
+
+const seenByA = db.prepare('SELECT version FROM tasks WHERE id = 2').get().version; // A さんが読む
+const seenByB = db.prepare('SELECT version FROM tasks WHERE id = 2').get().version; // B さんも読む
+
+console.log('A:', rename.get('図書館に本を返す', 2, seenByA)); // 先に変える → 変わる
+console.log('B:', rename.get('本を2冊返す', 2, seenByB)); // 古い version のまま → 変わらない（undefined）
+
+// 同じキーの2回目を断る: 冪等キーの表に、ON CONFLICT DO NOTHING で入れる
+db.exec('CREATE TABLE idempotency_keys (key TEXT PRIMARY KEY, task_id INTEGER NOT NULL)');
+const remember = db.prepare('INSERT INTO idempotency_keys (key, task_id) VALUES (?, ?) ON CONFLICT (key) DO NOTHING');
+console.log('1回目:', remember.run('key-abc', 2).changes); // 1: 入った
+console.log('2回目:', remember.run('key-abc', 3).changes); // 0: もうあったので何もしない
+
+db.close();</textarea><script type="text/plain" class="prelude">const { DatabaseSync } = await NodeSqlite.load();
+// 第30章のサンプルと練習問題で使う、タスク管理のテーブルを作る部品
+// createTasksDb() で、メモリの中に users・tasks・tags・task_tags と、少しのデータを作って返す
+
+const TASKS_SQL = `
+  CREATE TABLE users (
+    id   INTEGER PRIMARY KEY,
+    name TEXT NOT NULL UNIQUE
+  );
+  CREATE TABLE tasks (
+    id       INTEGER PRIMARY KEY,
+    user_id  INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+    title    TEXT    NOT NULL,
+    status   TEXT    NOT NULL DEFAULT 'todo' CHECK (status IN ('todo', 'doing', 'done')),
+    due_date TEXT,
+    minutes  INTEGER NOT NULL CHECK (minutes > 0),
+    version  INTEGER NOT NULL DEFAULT 1
+  );
+  CREATE TABLE tags (
+    id   INTEGER PRIMARY KEY,
+    name TEXT NOT NULL UNIQUE
+  );
+  CREATE TABLE task_tags (
+    task_id INTEGER NOT NULL REFERENCES tasks (id) ON DELETE CASCADE,
+    tag_id  INTEGER NOT NULL REFERENCES tags (id) ON DELETE CASCADE,
+    PRIMARY KEY (task_id, tag_id)
+  );
+
+  INSERT INTO users (id, name) VALUES (1, 'alice'), (2, 'bob'), (3, 'carol'), (4, 'dave');
+  INSERT INTO tasks (id, user_id, title, status, due_date, minutes) VALUES
+    (1, 1, '牛乳を買う',   'done',  '2026-11-01', 10),
+    (2, 1, '本を返す',     'todo',  '2026-11-12', 20),
+    (3, 1, '部屋の掃除',   'doing', '2026-11-15', 60),
+    (4, 2, '報告書を書く', 'doing', '2026-11-10', 120),
+    (5, 2, '歯医者の予約', 'todo',  NULL,         5),
+    (6, 2, '洗濯',         'done',  '2026-11-02', 30),
+    (7, 3, '旅行の計画',   'todo',  '2026-12-01', 90),
+    (8, 3, '年賀状',       'todo',  '2026-12-20', 45);
+  INSERT INTO tags (id, name) VALUES (1, '買い物'), (2, '家'), (3, '仕事'), (4, '急ぎ');
+  INSERT INTO task_tags (task_id, tag_id) VALUES (1, 1), (2, 2), (3, 2), (4, 3), (4, 4), (5, 4), (6, 2), (8, 2);
+`;
+
+function createTasksDb() {
+  const db = new DatabaseSync(':memory:');
+  db.exec('PRAGMA foreign_keys = ON');
+  db.exec(TASKS_SQL);
+  return db;
+}
+</script></div>
+</div>
+
+<!--@ before heading: s7 -->
+<div class="fig" id="keyset-run">
+  <div class="fig-title">動かす: カーソルでページを分ける</div>
+  <p class="fig-note"><code>samples/keyset.mjs</code> をそのまま動かします。</p>
+  <div class="runner" data-name="keyset.mjs"><textarea aria-label="カーソルでページを分けるを試すコード">// 第30章 6節で書く、カーソル（最後に見た行）でページを分けるプログラムの完成形
+// 使い方（~/dev/part06/ch30-sql-practice で）: node samples/keyset.mjs
+
+const db = createTasksDb();
+
+// 締め切りの早い順、同じ締め切りなら id の順。「最後に見た行より後」を WHERE で選ぶ
+const firstPage = db.prepare(`
+  SELECT id, due_date, title FROM tasks
+  WHERE due_date IS NOT NULL
+  ORDER BY due_date, id
+  LIMIT ?
+`);
+const nextPage = db.prepare(`
+  SELECT id, due_date, title FROM tasks
+  WHERE due_date IS NOT NULL
+    AND (due_date, id) &gt; (?, ?)
+  ORDER BY due_date, id
+  LIMIT ?
+`);
+
+let rows = firstPage.all(3);
+let page = 1;
+while (rows.length &gt; 0) {
+  console.log(`--- ${page} ページ目`);
+  console.table(rows);
+  const last = rows.at(-1); // 最後に見た行
+  rows = nextPage.all(last.due_date, last.id, 3);
+  page += 1;
+}
+
+db.close();</textarea><script type="text/plain" class="prelude">const { DatabaseSync } = await NodeSqlite.load();
+// 第30章のサンプルと練習問題で使う、タスク管理のテーブルを作る部品
+// createTasksDb() で、メモリの中に users・tasks・tags・task_tags と、少しのデータを作って返す
+
+const TASKS_SQL = `
+  CREATE TABLE users (
+    id   INTEGER PRIMARY KEY,
+    name TEXT NOT NULL UNIQUE
+  );
+  CREATE TABLE tasks (
+    id       INTEGER PRIMARY KEY,
+    user_id  INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+    title    TEXT    NOT NULL,
+    status   TEXT    NOT NULL DEFAULT 'todo' CHECK (status IN ('todo', 'doing', 'done')),
+    due_date TEXT,
+    minutes  INTEGER NOT NULL CHECK (minutes > 0),
+    version  INTEGER NOT NULL DEFAULT 1
+  );
+  CREATE TABLE tags (
+    id   INTEGER PRIMARY KEY,
+    name TEXT NOT NULL UNIQUE
+  );
+  CREATE TABLE task_tags (
+    task_id INTEGER NOT NULL REFERENCES tasks (id) ON DELETE CASCADE,
+    tag_id  INTEGER NOT NULL REFERENCES tags (id) ON DELETE CASCADE,
+    PRIMARY KEY (task_id, tag_id)
+  );
+
+  INSERT INTO users (id, name) VALUES (1, 'alice'), (2, 'bob'), (3, 'carol'), (4, 'dave');
+  INSERT INTO tasks (id, user_id, title, status, due_date, minutes) VALUES
+    (1, 1, '牛乳を買う',   'done',  '2026-11-01', 10),
+    (2, 1, '本を返す',     'todo',  '2026-11-12', 20),
+    (3, 1, '部屋の掃除',   'doing', '2026-11-15', 60),
+    (4, 2, '報告書を書く', 'doing', '2026-11-10', 120),
+    (5, 2, '歯医者の予約', 'todo',  NULL,         5),
+    (6, 2, '洗濯',         'done',  '2026-11-02', 30),
+    (7, 3, '旅行の計画',   'todo',  '2026-12-01', 90),
+    (8, 3, '年賀状',       'todo',  '2026-12-20', 45);
+  INSERT INTO tags (id, name) VALUES (1, '買い物'), (2, '家'), (3, '仕事'), (4, '急ぎ');
+  INSERT INTO task_tags (task_id, tag_id) VALUES (1, 1), (2, 2), (3, 2), (4, 3), (4, 4), (5, 4), (6, 2), (8, 2);
+`;
+
+function createTasksDb() {
+  const db = new DatabaseSync(':memory:');
+  db.exec('PRAGMA foreign_keys = ON');
+  db.exec(TASKS_SQL);
+  return db;
+}
+</script></div>
+</div>

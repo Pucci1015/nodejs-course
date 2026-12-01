@@ -1,0 +1,138 @@
+<!--@ before heading: s3-2 -->
+<div class="fig" id="select-run">
+  <div class="fig-title">動かす: SELECT を書き換えて試す</div>
+  <p class="fig-note">ページの中で SQLite を動かします（sql.js。Node.js 24 の <code>node:sqlite</code> と同じ SQLite 3.54.1 を WebAssembly にしたもの）。<code>samples/books.mjs</code> の <code>createBooksDb()</code> を前に入れて、<code>samples/select.mjs</code> をそのまま動かします。出力は、Node.js で動かしたものと同じであることを確かめました。<code>WHERE</code>・<code>ORDER BY</code>・<code>LIMIT</code> を書き換えてみてください（3.2節の <code>run-query.mjs</code> の代わりにも使えます）。</p>
+  <div class="runner" data-name="select.mjs"><textarea aria-label="SELECT を試すコード">// 第29章 3節で書く、SELECT で行を選ぶプログラムの完成形
+// 使い方（~/dev/part06/ch29-sql-basics で）: node samples/select.mjs
+
+const db = createBooksDb();
+
+console.log('--- tech の本を、新しい順に');
+console.table(db.prepare(`
+  SELECT title, year FROM books
+  WHERE genre = 'tech'
+  ORDER BY year DESC
+`).all());
+
+console.log('--- まだ読んでいない本（read_at が NULL）を、ページの少ない順に 3 冊');
+console.table(db.prepare(`
+  SELECT title, pages FROM books
+  WHERE read_at IS NULL
+  ORDER BY pages
+  LIMIT 3
+`).all());
+
+console.log('--- 題名に SQL を含む本');
+console.table(db.prepare(`SELECT id, title FROM books WHERE title LIKE '%SQL%'`).all());
+
+db.close();</textarea><script type="text/plain" class="prelude">const { DatabaseSync } = await NodeSqlite.load();
+// 第29章のサンプルと練習問題で使う、本のテーブルを作る部品
+// createBooksDb() で、メモリの中に books テーブルと 10 冊のデータを作って返す
+
+const BOOKS_SQL = `
+  CREATE TABLE books (
+    id      INTEGER PRIMARY KEY,
+    title   TEXT    NOT NULL,
+    author  TEXT    NOT NULL,
+    year    INTEGER NOT NULL,
+    pages   INTEGER NOT NULL,
+    genre   TEXT    NOT NULL,
+    read_at TEXT,
+    rating  INTEGER
+  );
+  INSERT INTO books (id, title, author, year, pages, genre, read_at, rating) VALUES
+    (1,  'はじめての SQL',   'alice', 2019, 280, 'tech',    '2026-01-10', 4),
+    (2,  'Node.js 入門',     'bob',   2023, 350, 'tech',    NULL,         NULL),
+    (3,  'ねこと暮らす',     'carol', 2015, 160, 'hobby',   '2025-12-24', 5),
+    (4,  '海の地図',         'dave',  1988, 420, 'novel',   NULL,         NULL),
+    (5,  'やさしい統計',     'alice', 2021, 310, 'tech',    '2026-03-02', NULL),
+    (6,  'パンの教科書',     'eve',   2020, 190, 'hobby',   NULL,         NULL),
+    (7,  '星の図鑑',         'carol', 2008, 240, 'science', '2025-08-15', 3),
+    (8,  'SQL の練習帳',     'bob',   2024, 260, 'tech',    NULL,         NULL),
+    (9,  '山歩きの本',       'dave',  1979, 200, 'hobby',   '2024-05-05', 4),
+    (10, 'Web の仕組み',     'eve',   2022, 330, 'tech',    NULL,         NULL);
+`;
+
+function createBooksDb() {
+  const db = new DatabaseSync(':memory:');
+  db.exec(BOOKS_SQL);
+  return db;
+}
+</script></div>
+</div>
+
+<!--@ before heading: s6 -->
+<div class="fig" id="constraints-run">
+  <div class="fig-title">動かす: 制約で、間違ったデータを断る</div>
+  <p class="fig-note"><code>samples/constraints.mjs</code> をそのまま動かします。<code>tryInsert</code> の行を足したり、<code>CREATE TABLE</code> の決まりを変えたりして、どの制約が、どの文で断るかを確かめてください。</p>
+  <div class="runner" data-name="constraints.mjs"><textarea aria-label="制約を試すコード">// 第29章 5節で書く、制約で間違ったデータを断る完成形
+// 使い方（~/dev/part06/ch29-sql-basics で）: node samples/constraints.mjs
+import { DatabaseSync } from 'node:sqlite';
+
+const db = new DatabaseSync(':memory:');
+db.exec(`
+  CREATE TABLE users (
+    id    INTEGER PRIMARY KEY,
+    email TEXT NOT NULL UNIQUE,
+    name  TEXT NOT NULL CHECK (length(name) BETWEEN 1 AND 20),
+    plan  TEXT NOT NULL DEFAULT 'free' CHECK (plan IN ('free', 'pro'))
+  )
+`);
+
+const insert = db.prepare('INSERT INTO users (email, name, plan) VALUES (?, ?, ?)');
+
+function tryInsert(email, name, plan = 'free') {
+  try {
+    insert.run(email, name, plan);
+    console.log('OK  ', email, name, plan);
+  } catch (err) {
+    console.log('NG  ', email, name, plan, '→', err.message);
+  }
+}
+
+tryInsert('alice@example.com', 'alice');
+tryInsert('alice@example.com', 'alice2'); // 同じメール
+tryInsert('bob@example.com', null); // 名前が無い
+tryInsert('carol@example.com', ''); // 名前が空
+tryInsert('dave@example.com', 'dave', 'gold'); // 決まっていないプラン
+
+console.table(db.prepare('SELECT * FROM users').all());
+db.close();</textarea><script type="text/plain" class="prelude">const { DatabaseSync } = await NodeSqlite.load();
+</script></div>
+</div>
+
+<!--@ before heading: s6-3 -->
+<div class="fig" id="fk-run">
+  <div class="fig-title">動かす: 外部キー</div>
+  <p class="fig-note"><code>samples/foreign-key.mjs</code> をそのまま動かします。<code>node:sqlite</code> と同じく、外部キーの決まりは最初から有効です。</p>
+  <div class="runner" data-name="foreign-key.mjs"><textarea aria-label="外部キーを試すコード">// 第29章 6節で書く、2つのテーブルを外部キーでつなぐ完成形
+// 使い方（~/dev/part06/ch29-sql-basics で）: node samples/foreign-key.mjs
+import { DatabaseSync } from 'node:sqlite';
+
+const db = new DatabaseSync(':memory:');
+db.exec('PRAGMA foreign_keys = ON'); // SQLite では、外部キーの確かめを毎回オンにする
+db.exec(`
+  CREATE TABLE users (
+    id   INTEGER PRIMARY KEY,
+    name TEXT NOT NULL
+  );
+  CREATE TABLE tasks (
+    id      INTEGER PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+    title   TEXT NOT NULL
+  );
+  INSERT INTO users (id, name) VALUES (1, 'alice'), (2, 'bob');
+  INSERT INTO tasks (user_id, title) VALUES (1, '牛乳を買う'), (1, '本を返す'), (2, '部屋の掃除');
+`);
+
+try {
+  db.exec(`INSERT INTO tasks (user_id, title) VALUES (99, 'だれのタスク？')`);
+} catch (err) {
+  console.log('いない人のタスク →', err.message);
+}
+
+db.exec('DELETE FROM users WHERE id = 1'); // alice を消すと、alice のタスクも消える（CASCADE）
+console.table(db.prepare('SELECT * FROM tasks').all());
+db.close();</textarea><script type="text/plain" class="prelude">const { DatabaseSync } = await NodeSqlite.load();
+</script></div>
+</div>

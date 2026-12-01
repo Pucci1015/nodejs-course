@@ -36,6 +36,7 @@ $ bash （ここに Finder から part06-database フォルダの中の setup-pa
 | `samples/` | 「手を動かす」で書くプログラムの完成形（`samples/README.md` に一覧と動かし方） |
 | `exercises/` | 練習問題（`README.md`）と、問題で使うファイル |
 | `solutions/` | 模範解答（`README.md`）と、解答のファイル |
+| `html/` | HTML 版（`index.html` を Finder でダブルクリックして開く）。本文・練習問題と解答・サンプルを1つのページにまとめ、ページの中で SQLite を動かす「▶ 動かす」（第29〜31章）、`toSQL()` を見る「▶ 動かす」（第33章）、動く図、ターミナルの再生、用語の説明を足したもの |
 
 - 練習問題の多くは、**テスト**（`node --test ○○.test.mjs`）で確かめます。最初はほとんど失敗し、すべて成功すれば完成です。模範解答は `MODULE=../solutions/○○.mjs node --test ○○.test.mjs` で確かめられます
 - 第32〜34章の練習問題のテストは、PostgreSQL や Redis を使います。テストは、テストごとに別の箱（PostgreSQL のスキーマ、Redis のキーの頭）を作り、終わったら消すので、本文で作ったデータには触りません
