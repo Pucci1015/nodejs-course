@@ -1,0 +1,1 @@
+- 動かす: `samples/sign-by-hand.ts`（4.2節で作る、署名付き URL を自分で作るプログラム）を、ページの中の TypeScript で動かす（4.2節の後）。`node:crypto` の `createHash`・`createHmac` は書き写したものを使う。時刻を決めて動かし、日本語や記号を含むキーでも、Node.js と同じ URL になることを確かめた

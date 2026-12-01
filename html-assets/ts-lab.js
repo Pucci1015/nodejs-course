@@ -23,6 +23,7 @@ declare function setTimeout<TArgs extends any[]>(callback: (...args: TArgs) => v
 declare function clearTimeout(timeoutId: number | undefined): void;
 declare function structuredClone<T = any>(value: T): T;
 declare function queueMicrotask(callback: () => void): void;
+declare var process: { argv: string[]; env: Record<string, string | undefined>; exitCode?: number };
 interface ImportMeta {
   main: boolean;
   dirname: string;

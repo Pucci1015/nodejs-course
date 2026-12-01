@@ -1,0 +1,2153 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<!-- この HTML は ch60-production の README.md・exercises・solutions・samples から作ったものです。
+     中身を直すときは、まず Markdown とコードを直し、HTML にも同じ変更を入れてください（html/README.md）。
+     共通の見た目と動きは ../../../html-assets/、この章だけのものは ch60.css・ch60.js にあります。 -->
+<title>第60章 本番環境の考え方</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+JP:wght@400;500;700&family=JetBrains+Mono:wght@400;600&display=swap">
+
+<link rel="stylesheet" href="../../../html-assets/course.css">
+<link rel="stylesheet" href="ch60.css">
+</head>
+<body>
+<header class="top">
+  <div class="top-inner">
+    <div class="crumb">第12部 デプロイと運用 ／ ch60-production</div>
+    <div class="title-row">
+      <h1>第60章 本番環境の考え方</h1>
+      <div class="progress" title="「やった」「できた」に付けた印の数（このブラウザにだけ保存されます）">
+        <span class="bar"><i id="prog-bar"></i></span><span id="prog-text">0 / 0</span>
+      </div>
+    </div>
+    <nav class="tabs" aria-label="ページの切り替え">
+      <a href="#text" data-tab="text">本文</a>
+      <a href="#exercises" data-tab="exercises">練習問題と解答</a>
+      <a href="#samples" data-tab="samples">サンプルのコード</a>
+    </nav>
+  </div>
+</header>
+
+<div class="wrap">
+  <div class="toc-col">
+    <button class="btn toc-toggle" id="toc-toggle" aria-expanded="false" aria-controls="toc">目次を開く</button>
+    <nav class="toc" id="toc" aria-label="目次"><ol id="toc-list"></ol></nav>
+  </div>
+  <main>
+<section class="view" id="view-text" data-view="text">
+<article>
+<h2 id="intro" data-toc="はじめに">はじめに</h2>
+<p class="lead">第11部までのアプリは、自分の Mac の中で、自分だけが使うものでした。<strong>本番環境</strong>（production）では、知らない人が、いつでも、たくさん使います。この章では、アプリを公開する前に決めておくこと、つまり設定と秘密の値の置き場所、落ちたときに起動し直す仕組み、止め方、プロキシの後ろで客を正しく見分ける方法、ヘルスチェックを、小さなサーバで手を動かして確かめます。どれも、第61章からのコンテナ・クラウド・ジョブ・CDN・監視の土台になります。</p>
+<div class="tbl"><table><tr><th>項目</th><th>内容</th></tr><tr><td>所要時間の目安</td><td>4〜5時間</td></tr><tr><td>前提</td><td>第5部 第26章（設定・ログ・止め方）、第10部 第52・55章（Cookie の属性・エラーを見せない）、第11部</td></tr><tr><td>この章のゴール</td><td>開発と本番で変えるものを挙げられる / 設定を環境変数から読み、本番で足りなければ起動しないようにできる / <code>.env</code> と <code>node --env-file</code> を使い分けられる / 落ちたら起動し直す仕組みと、止めるときの順番を説明できる / 秘密の値を取り替えられる / <code>trust proxy</code> を、前にあるプロキシの段の数に合わせて決められる / <code>/healthz</code> と <code>/readyz</code> を書き分けられる</td></tr></table></div>
+<div class="tbl"><table><tr><th>フォルダ</th><th>中身</th></tr><tr><td><a href="#samples">samples/</a></td><td>本文の「手を動かす」で書くプログラムの完成形</td></tr><tr><td><a href="#exercises">exercises/</a></td><td>練習問題（テストで確かめる）</td></tr><tr><td><a href="#exercises">solutions/</a></td><td>模範解答</td></tr></table></div>
+<div class="note">
+<span class="note-title">このページの使い方</span>
+<ul>
+<li>このページは、章の <code>README.md</code>・練習問題・模範解答・サンプルを1つにまとめ、<strong>動く図</strong>、<strong>試せる部品</strong>、<strong>実行結果の再生</strong>を足したものです。黒い枠の「ターミナル」は、<b>▶ 動かす</b>を押すと、コマンドを打って結果が出る様子を再生します。本物ではないので、<strong>実際の Mac のターミナルでも必ず打ってください</strong>。</li>
+<li>「手を動かす」と練習問題には印（<b>やった</b> / <b>できた</b>）を付けられます。印はこのブラウザにだけ保存されます。</li>
+<li>「式と結果」の表は、<b>予想してから押す</b>で結果が出ます。先に自分で予想するか、REPL に打ってから押してください。</li>
+<li>点線が付いた語に触れると、短い説明が出ます。上のタブの「用語集」で一覧を見られます。</li>
+<li>広い画面では、タブの右の<b>本文と並べて見る</b>で、左に本文、右に練習問題を並べられます。</li>
+</ul>
+</div>
+<div class="note tip"><span class="note-title">読み方</span><ul><li>第12部の最初の章です。まだなら、部の <a href="../../README.md">README.md</a> の「準備」で <code>setup-part12.sh</code> を1回だけ動かし、<code>~/dev/part12</code> を作ってください。この章のコマンドは、<code>~/dev/part12/ch60-production/</code> で実行します。
+<pre class="code sh">$ cd ~/dev/part12/ch60-production</pre></li><li>サーバはポート <strong>9807</strong>（7節のプロキシは <strong>9808</strong>）で待ちます。8節だけ、第6部の <code>compose.yaml</code> の PostgreSQL（127.0.0.1:5433）を使います。</li><li>自分で書くファイルは、章のフォルダ（<code>~/dev/part12/ch60-production/</code>）に置きます。うまく動かないときは <code>samples/</code> の同じ名前のファイルと比べてください。</li></ul></div>
+<h3 id="later">この章で学ぶことを、後でどこで使うか</h3>
+<div class="tbl"><table><tr><th>この章で学ぶこと</th><th>後で使う場面</th></tr><tr><td>設定を環境変数から読む・本番で必須の値（2節）</td><td>第61章（コンテナに <code>-e</code> で渡す）、第62章（PaaS の画面で設定する）、成果物</td></tr><tr><td>落ちたら起動し直す・止める順番（4・5節）</td><td>第61章（<code>docker stop</code> と PID 1）、第64章（ワーカーを止める）、第66章（複数のプロセス）</td></tr><tr><td>秘密の値の置き場所と取り替え（6節）</td><td>第62章（GitHub の Secrets、PaaS の環境変数）、成果物</td></tr><tr><td><code>trust proxy</code>・<code>Secure</code>・HSTS（7節）</td><td>第62章（PaaS の HTTPS の後ろで動かす）、成果物</td></tr><tr><td><code>/healthz</code> と <code>/readyz</code>（8節）</td><td>第61章（<code>HEALTHCHECK</code>）、第62章（デプロイの切り替え）、第66章（ロードバランサ）</td></tr></table></div>
+<h2 id="s1" data-toc="1. 開発と本番は何が違うか">1. 開発と本番は何が違うか</h2>
+<p>開発では「すぐ直して、すぐ試す」ことが大事でした。本番では「止まらない・漏らさない・後から調べられる」ことが大事です。同じコードを、設定だけ変えて動かします。</p>
+<div class="tbl"><table><tr><th>項目</th><th>開発（自分の Mac）</th><th>本番（公開するサーバ）</th></tr><tr><td>だれが使うか</td><td>自分だけ</td><td>知らない人（悪意のある人も）</td></tr><tr><td>エラーの表示</td><td>スタックトレースを画面に出してよい</td><td>中身を見せない。ログに残す（第10部 第55章 10節）</td></tr><tr><td>設定・秘密の値</td><td>既定の値・<code>dev-only-…</code> の仮の値</td><td>環境変数で渡す本物の値。無ければ起動しない</td></tr><tr><td>起動のしかた</td><td><code>node --watch</code>・<code>npm run dev</code>（変えたら起動し直す）</td><td>ふつうの <code>node</code>。落ちたら見張り役が起動し直す</td></tr><tr><td>通信</td><td><code>http://127.0.0.1</code></td><td>HTTPS。前にプロキシ（ロードバランサ）がある</td></tr><tr><td>Cookie</td><td><code>sid</code>、<code>Secure</code> なし</td><td><code>__Host-sid</code>、<code>Secure</code> あり、HSTS</td></tr><tr><td>ログ</td><td>読みやすい形・ターミナルに</td><td>1行1つの JSON・集めて探す（第66章）</td></tr><tr><td>台数</td><td>1つ</td><td>何台かになることがある（第66章）</td></tr></table></div>
+<p><strong>Flask では</strong>: <code>flask run --debug</code> は、Werkzeug（Flask が使う道具の集まり）の<strong>開発用のサーバ</strong>を起動します。コードを変えたら起動し直す機能（reloader）と、エラーの画面でコードを動かせるデバッガが付いていて、本番では使わないように、と公式に書かれています。本番では gunicorn などの WSGI サーバ（Python の Web アプリを動かすための別のプログラム）で動かします。Node.js では、<code>node:http</code> のサーバ（Express もこれを使う）そのものが本番で使えるものなので、「本番用のサーバに取り替える」ことはしません。そのかわり、<strong>この章で扱う設定と動かし方を、自分で決める</strong>必要があります。</p>
+<h3 id="s1-1">1.1 <code>NODE_ENV</code></h3>
+<p>Node.js の世界では、<code>NODE_ENV</code> という環境変数で「今は本番か」を伝える習慣があります。Node.js 自身はこの値を見ませんが、Express などのパッケージが見ます。</p>
+<div class="tbl"><table><tr><th>値</th><th>意味</th></tr><tr><td><code>production</code></td><td>本番。Express はエラーの中身を隠し、テンプレートを覚える</td></tr><tr><td><code>development</code>（または無し）</td><td>開発。Express はエラーの中身を見せる</td></tr><tr><td><code>test</code></td><td>テスト（この教材では、ログを出さないなどに使った）</td></tr></table></div>
+<h3 id="s1-2">1.2 手を動かす: <code>NODE_ENV</code> で Express の動きが変わる</h3>
+<p><code>env-demo.ts</code> を作ります。わざと、エラーのメッセージに秘密の値（の例）を入れておきます。</p>
+<pre class="code js" data-cap="TypeScript">import express from &#x27;express&#x27;;
+
+const app = express();
+app.get(&#x27;/&#x27;, (_req, res) =&gt; {
+  res.send(`NODE_ENV=${process.env.NODE_ENV ?? &#x27;(なし)&#x27;}、app.get(&#x27;env&#x27;)=${app.get(&#x27;env&#x27;)}\n`);
+});
+app.get(&#x27;/boom&#x27;, () =&gt; {
+  throw new Error(&#x27;データベースのパスワード dev-only-password が違います&#x27;);
+});
+
+app.listen(9807, &#x27;127.0.0.1&#x27;, () =&gt; {
+  console.log(`http://127.0.0.1:9807/ で待っています（env: ${app.get(&#x27;env&#x27;)}）`);
+});</pre>
+<p><code>NODE_ENV</code> を付けずに起動し、別のターミナルで <code>curl</code>（<code>-i</code> は応答のヘッダも出す。第2部 第6章）で頼みます。</p>
+<div class="sim" data-sim="te-s1-2-1"></div>
+<div class="sim" data-sim="te-s1-2-2"></div>
+<p><code>Ctrl+C</code> で止め、今度は <code>NODE_ENV=production</code> を付けて起動します。<code>名前=値 コマンド</code> と書くと、そのコマンドにだけ環境変数を渡せます（第1部 第1章）。</p>
+<div class="sim" data-sim="te-s1-2-3"></div>
+<div class="sim" data-sim="te-s1-2-4"></div>
+<div class="tbl"><table><tr><th>確かめたこと</th><th>意味</th></tr><tr><td><code>app.get(&#x27;env&#x27;)</code></td><td>Express は <code>NODE_ENV</code> を読み、無ければ <code>development</code> にする</td></tr><tr><td>開発: スタックトレースとメッセージを返す</td><td>ファイルの場所・中の様子・秘密の値が、だれにでも見える</td></tr><tr><td>本番: <code>Internal Server Error</code> だけ</td><td>中身はサーバのターミナル（ログ）にだけ出る</td></tr></table></div>
+<p><code>NODE_ENV</code> を付け忘れると、本番でも開発の動きになります。第10部の成果物は、自分でエラーを受け取るミドルウェア（problem+json）を持っているので、この既定の画面は出ませんが、パッケージの中には <code>NODE_ENV</code> で速さや安全さを変えるものがあります。本番では必ず <code>NODE_ENV=production</code> にします。</p>
+<h2 id="s2" data-toc="2. 設定は環境変数から読む">2. 設定は環境変数から読む</h2>
+<p>本番のつなぎ先や鍵は、コードに書きません。<strong>環境変数</strong>で渡します。こうすると、同じコード（同じイメージ。第61章）を、開発・ステージング（本番の手前の試しの環境）・本番で、設定だけ変えて動かせます。この考え方は、Web アプリの作り方の指針「The Twelve-Factor App」の3番目「設定」としてよく知られています。</p>
+<p><strong>Flask では</strong>: <code>app.config[&#x27;SECRET_KEY&#x27;] = os.environ[&#x27;SECRET_KEY&#x27;]</code> のように、<code>os.environ</code>（Python の環境変数の辞書）から読みます。Flask 2.2 からは <code>app.config.from_prefixed_env()</code> で <code>FLASK_</code> で始まる環境変数をまとめて読めます。Node.js では <code>process.env</code> が同じものです。</p>
+<h3 id="s2-1">2.1 起動するときに1回だけ確かめる</h3>
+<p>第5部 第26章で、設定を zod で確かめる <code>loadConfig</code> を書きました。本番では、これに「<strong>本番で必須の値が無ければ起動しない</strong>」を足します。起動してから、最初のログインのときに「鍵がありません」で落ちるより、起動のときに落ちたほうが、デプロイの途中で気づけるからです（第62章 6節で、新しい版が起動しなければ、古い版のまま動き続けることを見ます）。</p>
+<h3 id="s2-2">2.2 手を動かす: 本番で必須の値</h3>
+<p><code>config.ts</code> を作ります。</p>
+<pre class="code js" data-cap="TypeScript">import { z } from &#x27;zod&#x27;;
+
+z.config(z.locales.ja()); // zod のエラーを日本語に（第7部 第38章）
+
+const Env = z.object({
+  NODE_ENV: z.enum([&#x27;development&#x27;, &#x27;test&#x27;, &#x27;production&#x27;]).default(&#x27;development&#x27;),
+  HOST: z.string().default(&#x27;127.0.0.1&#x27;),
+  PORT: z.string().regex(/^\d{1,5}$/).transform(Number).default(9807),
+  SESSION_SECRET: z.string().min(32).optional(),
+});
+
+export function loadConfig(env: NodeJS.ProcessEnv) {
+  const r = Env.safeParse(env);
+  if (!r.success) {
+    // 名前と理由だけを書く（値は書かない。秘密の値が、ログやターミナルに残らないように）
+    throw new Error(r.error.issues.map((i) =&gt; `${String(i.path[0])}: ${i.message}`).join(&#x27;\n&#x27;));
+  }
+  const e = r.data;
+  if (e.NODE_ENV === &#x27;production&#x27; &amp;&amp; e.SESSION_SECRET === undefined) {
+    throw new Error(&#x27;SESSION_SECRET は本番では必須です&#x27;);
+  }
+  return { ...e, SESSION_SECRET: e.SESSION_SECRET ?? &#x27;dev-only-session-secret-0123456789abcdef&#x27; };
+}
+
+if (import.meta.main) {
+  try {
+    const config = loadConfig(process.env);
+    // 秘密の値は、ログやターミナルに出さない（長さだけ）
+    console.log({ ...config, SESSION_SECRET: `（${config.SESSION_SECRET.length} 文字）` });
+  } catch (err) {
+    console.error(err instanceof Error ? err.message : err);
+    process.exitCode = 1;
+  }
+}</pre>
+<div class="sim" data-sim="te-s2-2-1"></div>
+<div class="tbl"><table><tr><th>書いたもの</th><th>意味</th></tr><tr><td><code>.default(…)</code></td><td>開発で便利な既定の値。<strong>秘密の値には既定の値を持たせない</strong>（本番で付け忘れても動いてしまうので）</td></tr><tr><td><code>NODE_ENV === &#x27;production&#x27;</code> のときだけ必須</td><td>開発では仮の値で動かし、本番では本物を渡さないと起動しない</td></tr><tr><td>エラーに値を書かない</td><td>間違った値が本物の鍵の書き損じかもしれない。名前と理由だけ</td></tr><tr><td><code>echo $?</code></td><td>直前のコマンドの終了コード（第1部 第1章 7節）。1 なら「失敗」。見張り役や PaaS は、これでデプロイの失敗に気づく</td></tr></table></div>
+<h3 id="s2-3">2.3 手を動かす: <code>.env</code> と <code>node --env-file</code></h3>
+<p>開発で毎回 <code>NODE_ENV=… SESSION_SECRET=…</code> と打つのは大変です。<strong><code>.env</code></strong> というファイルに書いておき、Node.js に読ませます。Node.js 20.6 から、パッケージ（dotenv）なしで読めるようになりました。</p>
+<p>章のフォルダに <code>.env</code> を作ります（<code>printf</code> は、<code>\n</code> を改行にして書き出すコマンド。<code>&gt;</code> でファイルに書く。第1部 第1章）。</p>
+<div class="sim" data-sim="te-s2-3-1"></div>
+<div class="tbl"><table><tr><th>オプション</th><th>意味</th></tr><tr><td><code>--env-file=ファイル</code></td><td>ファイルの <code>名前=値</code> を環境変数にしてから動かす。ファイルが無ければ止まる（終了コード 9）</td></tr><tr><td><code>--env-file-if-exists=ファイル</code></td><td>ファイルが無ければ、何もせずに動かす（本番には <code>.env</code> を置かないので、同じコマンドで動かせる）</td></tr><tr><td>シェルで付けた値が勝つ</td><td><code>PORT=9900</code> は、ファイルの値より強い。「普段はファイル、今だけ変える」ができる</td></tr></table></div>
+<p><code>.env</code> には秘密の値が入るので、<strong>Git に入れません</strong>。第1部 第3章の <code>.gitignore</code> に <code>.env</code> を書きます。かわりに、名前と例だけを書いた <code>.env.example</code> をコミットしておくと、ほかの人（と未来の自分）が、どの設定が要るかを知れます（練習問題8で、これを見比べるコマンドを作ります）。</p>
+<pre class="code sh-file" data-cap="text"># .env.example（コミットする。値が空のものは、本番では必須）
+NODE_ENV=development
+PORT=9807
+SESSION_SECRET=</pre>
+<p><strong>本番では <code>.env</code> のファイルを使いません。</strong> PaaS の画面や、コンテナを起動するときの指定（第61・62章）で、環境変数として渡します。ファイルをサーバに置くと、バックアップやイメージに紛れ込みやすいからです。</p>
+<p>確かめたら、<code>.env</code> を消しておきます（<code>rm</code> はファイルを消すコマンド。ゴミ箱には入らないので、名前をよく確かめてから打つ）。</p>
+<pre class="code sh">$ rm .env</pre>
+<h2 id="s3" data-toc="3. 本番で何を動かすか">3. 本番で何を動かすか</h2>
+<p>開発で使っている道具の多くは、本番では要りません。本番に持っていくもの・持っていかないものを分けます。</p>
+<div class="tbl"><table><tr><th>もの</th><th>開発</th><th>本番</th></tr><tr><td>API の <code>.ts</code></td><td><code>node --watch src/server.ts</code></td><td><code>node src/server.ts</code>（Node.js の型の除去で、そのまま動く。第7部 第37章 1節）</td></tr><tr><td>型の確かめ（<code>tsc</code>）・ESLint・テスト</td><td>手元と CI で動かす</td><td>動かさない。CI（第11部 第59章）で通ったものだけを本番に出す</td></tr><tr><td>画面（React）</td><td><code>vite</code>（開発サーバ）</td><td><code>vite build</code> で作った <code>dist/</code> の静的なファイル（第8部 第40章）。API のサーバか CDN から配る（第65章）</td></tr><tr><td><code>devDependencies</code></td><td>入れる</td><td>入れない（<code>npm ci --omit=dev</code>）</td></tr></table></div>
+<p><code>npm ls --omit=dev --depth=0</code> で、本番で要るパッケージだけを見られます（<code>--omit=dev</code> は <code>devDependencies</code> を除く、<code>--depth=0</code> は自分で入れたものだけを出す）。部のフォルダで試してみます。</p>
+<div class="sim" data-sim="te-s3-1"></div>
+<p>TypeScript・ESLint・型定義（<code>@types/…</code>）は入っていません。本番に入れるものが少ないほど、イメージは小さく（第61章）、脆弱性の知らせ（<code>npm audit --omit=dev</code>。第11部 第59章）も少なくなります。</p>
+<p><strong>TypeScript をビルドするか</strong>: この教材では、本番でも <code>node src/server.ts</code> で動かします。Node.js 24 の型の除去は、型の部分を空白に置き換えるだけなので速く、ビルドの手順が要りません。一方、<code>tsc</code> で <code>.js</code> を作ってから動かす方法（第7部 第37章 1.3節）は、古い Node.js でも動き、<code>enum</code> なども使えます。どちらでも、型の確かめは CI でします。</p>
+<h2 id="s4" data-toc="4. プロセスを動かし続ける">4. プロセスを動かし続ける</h2>
+<p>どんなに気をつけても、思いがけない例外でプロセスが終わることはあります（第3部 第12・13章）。本番では、<strong>落ちたことに気づいて、起動し直す役</strong>が要ります。</p>
+<h3 id="s4-1">4.1 手を動かす: ときどき落ちるサーバ</h3>
+<p><code>crash.ts</code> を作ります。<code>/crash</code> を頼むと、コールバックの中で例外を投げます。だれも受け取らないので、プロセスが終わります。</p>
+<pre class="code js" data-cap="TypeScript">import http from &#x27;node:http&#x27;;
+
+const startedAt = new Date().toISOString();
+const server = http.createServer((req, res) =&gt; {
+  if (req.url === &#x27;/crash&#x27;) {
+    res.end(&#x27;落ちます\n&#x27;);
+    // コールバックの中の throw は、どこにも受け取られないので、プロセスが終わる（第3部 第12章）
+    setTimeout(() =&gt; {
+      throw new Error(&#x27;思いがけないエラー&#x27;);
+    }, 10);
+    return;
+  }
+  res.end(`動いています（pid ${process.pid}、起動 ${startedAt}）\n`);
+});
+server.listen(9807, &#x27;127.0.0.1&#x27;, () =&gt; console.log(`pid ${process.pid}: http://127.0.0.1:9807/ で待っています`));
+// Ctrl+C（SIGINT）は、ターミナルから見張り役と子の両方に届く。どちらで止めても、1回だけ止める
+let stopping = false;
+for (const sig of [&#x27;SIGINT&#x27;, &#x27;SIGTERM&#x27;] as const) {
+  process.on(sig, () =&gt; {
+    if (stopping) return;
+    stopping = true;
+    console.log(`pid ${process.pid}: ${sig} を受け取ったので止めます`);
+    server.close(() =&gt; process.exit(0));
+  });
+}</pre>
+<pre class="code sh">$ node crash.ts</pre>
+<p>別のターミナルで <code>curl http://127.0.0.1:9807/crash</code> と打つと、サーバのターミナルにエラーが出て、プロセスが終わります。もう一度 <code>curl http://127.0.0.1:9807/</code> と打っても、<code>Failed to connect</code> になります。だれかが起動し直すまで、サービスは止まったままです。</p>
+<h3 id="s4-2">4.2 手を動かす: 落ちたら起動し直す見張り役</h3>
+<p><code>supervise.ts</code> を作ります。子プロセスとしてサーバを起動し（第3部 第15章の <code>spawn</code>）、終わったら、少し待って起動し直します。</p>
+<pre class="code js" data-cap="TypeScript">import { spawn } from &#x27;node:child_process&#x27;;
+
+const [script, ...args] = process.argv.slice(2);
+if (script === undefined) {
+  console.error(&#x27;使い方: node supervise.ts 動かすファイル.ts&#x27;);
+  process.exit(2);
+}
+
+let restarts = 0;
+let stopping = false;
+let child = start();
+
+function start() {
+  const c = spawn(process.execPath, [script ?? &#x27;&#x27;, ...args], { stdio: &#x27;inherit&#x27; });
+  c.on(&#x27;exit&#x27;, (code, signal) =&gt; {
+    if (stopping) {
+      console.log(`[見張り] 子が終わりました（code ${code}）。見張りも終わります`);
+      return;
+    }
+    // 1秒、2秒、4秒、… と待つ時間を延ばす（すぐ落ちるものを、休みなく起動し直さないように）。上限 30 秒
+    const wait = Math.min(1000 * 2 ** restarts, 30_000);
+    restarts += 1;
+    console.log(`[見張り] 子が終わりました（code ${code}、signal ${signal}）。${wait} ms 後に起動し直します（${restarts} 回目）`);
+    setTimeout(() =&gt; {
+      child = start();
+    }, wait);
+  });
+  return c;
+}
+
+for (const sig of [&#x27;SIGINT&#x27;, &#x27;SIGTERM&#x27;] as const) {
+  process.on(sig, () =&gt; {
+    stopping = true;
+    console.log(`[見張り] ${sig} を受け取りました。子に SIGTERM を送ります`);
+    child.kill(&#x27;SIGTERM&#x27;);
+  });
+}</pre>
+<div class="sim" data-sim="te-s4-2-1"></div>
+<p>別のターミナルで、頼んでは落とすのを2回繰り返します。</p>
+<div class="sim" data-sim="te-s4-2-2"></div>
+<p>見張り役のターミナルには、次のように出ます（エラーの詳しい行は省きました）。最後に <code>Ctrl+C</code> で止めます。</p>
+<pre class="code sh-file" data-cap="text">Error: 思いがけないエラー
+…
+[見張り] 子が終わりました（code 1、signal null）。1000 ms 後に起動し直します（1 回目）
+pid 1619: http://127.0.0.1:9807/ で待っています
+Error: 思いがけないエラー
+…
+[見張り] 子が終わりました（code 1、signal null）。2000 ms 後に起動し直します（2 回目）
+pid 1629: http://127.0.0.1:9807/ で待っています
+^Cpid 1629: SIGINT を受け取ったので止めます
+[見張り] SIGINT を受け取りました。子に SIGTERM を送ります
+[見張り] 子が終わりました（code 0）。見張りも終わります</pre>
+<p>ターミナルで <code>Ctrl+C</code> を押すと、SIGINT は、そのターミナルで動いているプロセスの全部（見張り役と子）に届きます。だから <code>crash.ts</code> も SIGINT を受け取って止まり、見張り役が送った SIGTERM は、止めている途中なので無視されます。Docker や PaaS は、見張り役だけに <code>SIGTERM</code> を送るので、見張り役が子に伝える必要があります（第61章 5節）。</p>
+<div class="tbl"><table><tr><th>書いたもの</th><th>意味</th></tr><tr><td><code>spawn(process.execPath, [script])</code></td><td>今の node（<code>process.execPath</code>）で子を起動する（第3部 第16章）</td></tr><tr><td><code>stdio: &#x27;inherit&#x27;</code></td><td>子の出力を、見張り役のターミナルにそのまま出す</td></tr><tr><td><code>exit</code> の後に <code>setTimeout</code></td><td>待つ時間を倍にしていく（<strong>指数バックオフ</strong>。第3部 第12章の <code>retry</code> と同じ考え）</td></tr><tr><td><code>stopping</code></td><td>止めるために終わらせたのか、落ちたのかを分ける。止めるときは起動し直さない</td></tr><tr><td>子に <code>SIGTERM</code> を伝える</td><td>見張り役だけが終わると、子が残る。止める合図は子まで届ける</td></tr></table></div>
+<p>pid（プロセスの番号）が変わったことと、起動の時刻が変わったことから、<strong>別のプロセスとして起動し直した</strong>ことが分かります。メモリに持っていたもの（第5部の SSE のハブ、メモリのレート制限）は消えます。だから本番では、残したい状態をデータベースや Redis に置きます。</p>
+<p>この見張り役は、回数を数え直さないので、何時間も動いた後に1回落ちただけでも、待つ時間がだんだん長くなります。練習問題6で、「しばらく動いたら数え直す」「何度も続けて落ちたらあきらめる」を足します。</p>
+<h3 id="s4-3">4.3 本番で見張り役をするもの</h3>
+<p>本番では、見張り役を自分で書きません。動かす場所が用意しているものを使います。</p>
+<div class="tbl"><table><tr><th>動かす場所</th><th>見張り役</th><th>章</th></tr><tr><td>Docker</td><td><code>docker run --restart unless-stopped</code>、Compose の <code>restart:</code></td><td>第61章</td></tr><tr><td>PaaS（Render・Fly.io など）</td><td>落ちたら自動で起動し直す。<code>/healthz</code> が答えなくなっても起動し直す</td><td>第62章</td></tr><tr><td>Linux のサーバ</td><td>systemd（<code>Restart=on-failure</code>）</td><td>（この教材では扱わない）</td></tr><tr><td>Node.js のパッケージ</td><td>pm2 など</td><td>（この教材では扱わない）</td></tr></table></div>
+<p><code>node --watch</code> は、ファイルが変わったら起動し直す<strong>開発用</strong>の機能です。落ちたときに起動し直すものではありません（例外で終わると、ファイルが変わるまで止まったまま）。本番では使いません。</p>
+<h2 id="s5" data-toc="5. 止めるとき">5. 止めるとき</h2>
+<p>デプロイのたびに、古い版のプロセスは止められます。第5部 第26章 8節で、<code>SIGTERM</code> を受け取ったら「新しい接続を断り、処理中のリクエストを終えてから終わる」<strong>グレースフルシャットダウン</strong>を書きました。本番では、だれが・いつ <code>SIGTERM</code> を送るかを知っておきます。</p>
+<div class="tbl"><table><tr><th>順番</th><th>だれが</th><th>何をする</th></tr><tr><td>1</td><td>PaaS・Docker</td><td>新しい版を起動し、<code>/healthz</code>（<code>/readyz</code>）が答えるのを待つ</td></tr><tr><td>2</td><td>ロードバランサ</td><td>新しいリクエストを、新しい版に送り始める</td></tr><tr><td>3</td><td>PaaS・Docker</td><td>古い版に <code>SIGTERM</code> を送る</td></tr><tr><td>4</td><td>古い版のアプリ</td><td><code>/readyz</code> を 503 にし、少し待ってから <code>server.close()</code>。処理中のリクエストを終える</td></tr><tr><td>5</td><td>古い版のアプリ</td><td>データベースのプールなどを閉じて、終了コード 0 で終わる</td></tr><tr><td>6</td><td>PaaS・Docker</td><td>決まった時間（多くは数十秒）たっても終わらなければ、<code>SIGKILL</code> で強制的に終わらせる</td></tr></table></div>
+<p><code>SIGKILL</code> は、アプリが受け取れない合図です。片付けの途中でも、その場で終わります。だから、止める処理は、PaaS の待ち時間より短い時間で終わるようにします（第5部 第26章 8節の <code>SHUTDOWN_TIMEOUT_MS</code>）。メールを送るような長い仕事は、リクエストの中でせず、ジョブ（第64章）に回します。</p>
+<h2 id="s6" data-toc="6. 秘密の値">6. 秘密の値</h2>
+<h3 id="s6-1">6.1 置き場所</h3>
+<p><strong>秘密の値</strong>（シークレット）は、データベースのパスワード、セッションの鍵、メール送信サービスの API キー、IdP の <code>client_secret</code> などです。漏れると、なりすましやデータの持ち出しに使われます。</p>
+<div class="tbl"><table><tr><th>置き場所</th><th>よいか</th><th>理由</th></tr><tr><td>コード・Git のリポジトリ</td><td>だめ</td><td>履歴に残り続ける。消しても、取り替えるまで危ない（第1部 第3章 13.3節）</td></tr><tr><td>コンテナのイメージ（<code>ENV</code>・<code>COPY .env</code>）</td><td>だめ</td><td>イメージを持っている人にはだれにでも読める（第61章 7節で確かめます）</td></tr><tr><td>ログ・エラーの画面</td><td>だめ</td><td>ログは多くの人や道具が読む。URL のパスワードは <code>***</code> に（第6部）</td></tr><tr><td>PaaS の環境変数の設定</td><td>よい</td><td>画面か CLI で入れ、起動のときに環境変数として渡される（第62章）</td></tr><tr><td>GitHub Actions の Secrets</td><td>よい</td><td>CI・デプロイのときだけ使う値（第62章 7節）</td></tr><tr><td>秘密を預かるサービス（Secret Manager など）</td><td>よい</td><td>大きな組織で、だれが読めるかを細かく決めるとき</td></tr></table></div>
+<p><strong>取り替え</strong>（ローテーション）も決めておきます。秘密の値は、漏れたと分かったとき、やめた人が知っていたとき、定期的に、と取り替えることがあります。取り替えるとき、すぐに古い値を捨てると、古い値で署名した Cookie を持っている人が全員ログアウトします。</p>
+<h3 id="s6-2">6.2 手を動かす: 鍵を取り替える</h3>
+<p>鍵を1つではなく<strong>配列</strong>で持ち、「署名は最初の鍵で、確かめは全部の鍵で」とします。<code>rotate.ts</code> を作ります。<code>sign</code>・<code>unsign</code> は、第4部 第22章で書いたものと同じ「値.署名」の形です。</p>
+<pre class="code js" data-cap="TypeScript">import { createHmac, timingSafeEqual } from &#x27;node:crypto&#x27;;
+
+/** 値に、最初の鍵で署名を付ける（第4部 第22章の sign と同じ形: 値.署名） */
+function sign(value: string, keys: string[]): string {
+  const key = keys[0];
+  if (key === undefined) throw new Error(&#x27;鍵がありません&#x27;);
+  return `${value}.${createHmac(&#x27;sha256&#x27;, key).update(value).digest(&#x27;base64url&#x27;)}`;
+}
+
+/** どれかの鍵で署名が合えば、値を返す。どれでも合わなければ undefined */
+function unsign(signed: string, keys: string[]): string | undefined {
+  const dot = signed.lastIndexOf(&#x27;.&#x27;);
+  if (dot &lt; 0) return undefined;
+  const value = signed.slice(0, dot);
+  const given = Buffer.from(signed.slice(dot + 1));
+  for (const key of keys) {
+    const expected = Buffer.from(createHmac(&#x27;sha256&#x27;, key).update(value).digest(&#x27;base64url&#x27;));
+    if (expected.length === given.length &amp;&amp; timingSafeEqual(expected, given)) return value;
+  }
+  return undefined;
+}
+
+const OLD = &#x27;dev-only-old-key-0123456789abcdef0123&#x27;;
+const NEW = &#x27;dev-only-new-key-0123456789abcdef0123&#x27;;
+
+const before = sign(&#x27;user:42&#x27;, [OLD]); // 取り替える前に配った値（ブラウザの Cookie に入っている）
+console.log(&#x27;取り替える前に配った値:&#x27;, before);
+console.log(&#x27;1. 古い鍵だけ           :&#x27;, unsign(before, [OLD]));
+console.log(&#x27;2. 新しい鍵だけ         :&#x27;, unsign(before, [NEW]), &#x27;← 全員がログアウトしてしまう&#x27;);
+console.log(&#x27;3. [新しい鍵, 古い鍵]   :&#x27;, unsign(before, [NEW, OLD]), &#x27;← 古い値も読める&#x27;);
+const after = sign(&#x27;user:42&#x27;, [NEW, OLD]);
+console.log(&#x27;4. 取り替えた後に配る値 :&#x27;, after, &#x27;（新しい鍵で署名）&#x27;);
+console.log(&#x27;5. 古い鍵を外した後     :&#x27;, unsign(after, [NEW]), &#x27;／&#x27;, unsign(before, [NEW]));</pre>
+<div class="sim" data-sim="te-s6-2-1"></div>
+<p>取り替えの手順は、次の3つです。</p>
+<div class="tbl"><table><tr><th>手順</th><th>環境変数 <code>SESSION_SECRETS</code></th><th>起きること</th></tr><tr><td>1. 新しい鍵を前に足す</td><td><code>新しい鍵,古い鍵</code></td><td>新しく配る値は新しい鍵で署名。古い値もまだ読める</td></tr><tr><td>2. しばらく待つ</td><td>（そのまま）</td><td>古い値の Cookie は、使われるたびに新しい値に置き換わるか、期限が切れる</td></tr><tr><td>3. 古い鍵を外す</td><td><code>新しい鍵</code></td><td>古い鍵で署名された値は、もう通らない</td></tr></table></div>
+<p>express-session（第10部 第52章）の <code>secret</code> にも、配列を渡せます。最初の鍵で署名し、全部の鍵で確かめる、という同じ動きです。<strong>漏れたことが分かったとき</strong>は、待たずに古い鍵を外します（全員がログインし直すことになりますが、漏れた鍵を使い続けるよりよい）。</p>
+<h2 id="s7" data-toc="7. プロキシの後ろで動く">7. プロキシの後ろで動く</h2>
+<p>本番のアプリの前には、たいてい<strong>リバースプロキシ</strong>（ロードバランサ）があります。PaaS では、HTTPS を受けて証明書を扱うのはプロキシで、アプリはプロキシから HTTP で頼まれます（第62章）。すると、アプリから見た「つながってきた相手」は、客ではなくプロキシになります。</p>
+<p>プロキシは、本当の客の情報を、ヘッダに書いて渡します。</p>
+<div class="tbl"><table><tr><th>ヘッダ</th><th>中身</th></tr><tr><td><code>X-Forwarded-For</code></td><td>客の IP アドレス。プロキシを通るたびに、右に足される（<code>客, プロキシ1, …</code>）</td></tr><tr><td><code>X-Forwarded-Proto</code></td><td>客が使ったのが <code>https</code> か <code>http</code> か</td></tr><tr><td><code>X-Forwarded-Host</code></td><td>客が頼んだホスト名</td></tr></table></div>
+<h3 id="s7-1">7.1 手を動かす: アプリから見た客</h3>
+<p><code>whoami.ts</code> を作ります。<code>TRUST_PROXY</code> という環境変数で、Express の <strong><code>trust proxy</code></strong> の設定を変えられるようにします。</p>
+<pre class="code js" data-cap="TypeScript">import express from &#x27;express&#x27;;
+
+const app = express();
+// TRUST_PROXY が数字なら「前に何段のプロキシがあるか」、無ければ信じない（Express の既定）
+if (process.env.TRUST_PROXY !== undefined) app.set(&#x27;trust proxy&#x27;, Number(process.env.TRUST_PROXY));
+
+app.get(&#x27;/&#x27;, (req, res) =&gt; {
+  res.json({
+    socket: req.socket.remoteAddress, // TCP でつながってきた相手（プロキシの後ろなら、プロキシ）
+    ip: req.ip,
+    ips: req.ips,
+    protocol: req.protocol,
+    secure: req.secure,
+    hostname: req.hostname,
+    xff: req.get(&#x27;x-forwarded-for&#x27;) ?? null,
+  });
+});
+
+app.listen(9807, &#x27;127.0.0.1&#x27;, () =&gt; {
+  console.log(`http://127.0.0.1:9807/ で待っています（trust proxy: ${String(app.get(&#x27;trust proxy&#x27;))}）`);
+});</pre>
+<p>次に、PaaS の代わりの、いちばん小さなプロキシ <code>proxy.ts</code> を作ります。9808 で受けて 9807 へ渡し、そのとき <code>X-Forwarded-…</code> を付けます。本物の PaaS はここで HTTPS を終わらせるので、<code>X-Forwarded-Proto</code> に <code>https</code> と書くことにします。</p>
+<pre class="code js" data-cap="TypeScript">import http from &#x27;node:http&#x27;;
+
+const server = http.createServer((req, res) =&gt; {
+  const clientIp = req.socket.remoteAddress ?? &#x27;&#x27;;
+  // 前に届いた X-Forwarded-For があれば、その後ろに、今の相手を足す（客, プロキシ1, プロキシ2, … の順）
+  const prior = req.headers[&#x27;x-forwarded-for&#x27;];
+  const xff = prior === undefined ? clientIp : `${String(prior)}, ${clientIp}`;
+  const upstream = http.request(
+    {
+      host: &#x27;127.0.0.1&#x27;,
+      port: 9807,
+      method: req.method,
+      path: req.url,
+      headers: {
+        ...req.headers,
+        &#x27;x-forwarded-for&#x27;: xff,
+        &#x27;x-forwarded-proto&#x27;: &#x27;https&#x27;,
+        &#x27;x-forwarded-host&#x27;: req.headers.host ?? &#x27;&#x27;,
+      },
+    },
+    (up) =&gt; {
+      res.writeHead(up.statusCode ?? 502, up.headers);
+      up.pipe(res);
+    },
+  );
+  upstream.on(&#x27;error&#x27;, () =&gt; {
+    res.writeHead(502, { &#x27;content-type&#x27;: &#x27;text/plain; charset=utf-8&#x27; }).end(&#x27;アプリにつながりません\n&#x27;);
+  });
+  req.pipe(upstream);
+});
+
+server.listen(9808, &#x27;127.0.0.1&#x27;, () =&gt; {
+  console.log(&#x27;http://127.0.0.1:9808/ で受けて、http://127.0.0.1:9807/ へ渡します&#x27;);
+});</pre>
+<div class="tbl"><table><tr><th>書いたもの</th><th>意味</th></tr><tr><td><code>http.request({ … })</code></td><td>受けたリクエストと同じメソッド・パス・ヘッダで、アプリに頼み直す</td></tr><tr><td><code>req.pipe(upstream)</code>・<code>up.pipe(res)</code></td><td>本文を、流しながら渡す（第3部 第15章の Stream）</td></tr><tr><td>502</td><td>つなぎ先が答えないときの状態コード（Bad Gateway）。PaaS でアプリが起動していないときにも見る</td></tr></table></div>
+<p>ターミナルを3つ使います。1つ目で <code>node proxy.ts</code>、2つ目で <code>node whoami.ts</code>、3つ目で頼みます。<code>-H</code> は、頼むときにヘッダを足すオプションです（第2部 第6章）。ここでは、客が自分で <code>X-Forwarded-For</code> を書いて、うその IP アドレスを名乗る場合を試します（<code>192.0.2.10</code> は説明用のアドレス）。</p>
+<div class="sim" data-sim="te-s7-1-1"></div>
+<p>プロキシを通しても、<code>protocol</code> は <code>http</code>、<code>secure</code> は <code>false</code> のままです。Express は、言われなければヘッダを信じません。2つ目のターミナルで <code>Ctrl+C</code> し、<code>TRUST_PROXY=1 node whoami.ts</code> で起動し直します。</p>
+<div class="sim" data-sim="te-s7-1-2"></div>
+<p>最後に <code>TRUST_PROXY=2 node whoami.ts</code> で起動し直して、プロキシを通して同じことをします。</p>
+<div class="sim" data-sim="te-s7-1-3"></div>
+<p>この Mac の中では、客もプロキシも <code>127.0.0.1</code> なので分かりにくいですが、次のことが確かめられました。</p>
+<div class="tbl"><table><tr><th>試したこと</th><th><code>req.ip</code></th><th>意味</th></tr><tr><td><code>trust proxy</code> なし、プロキシ経由</td><td>プロキシ（127.0.0.1）</td><td>全員が同じ IP に見える。IP ごとの回数の制限（第5部）が、全員まとめて数えてしまう</td></tr><tr><td><code>1</code>、プロキシ経由、うその XFF</td><td>プロキシが足した右端（本当の相手）</td><td>客が書いた <code>192.0.2.10</code> は無視された。<strong>正しい</strong></td></tr><tr><td><code>1</code>、プロキシを通らずに直接、うその XFF</td><td><code>192.0.2.10</code>（うそ）</td><td>アプリに直接届くと、うそを信じてしまう</td></tr><tr><td><code>2</code>、プロキシは1段なのに</td><td><code>192.0.2.10</code>（うそ）</td><td>段の数を多く言うと、客の書いたものまで信じてしまう</td></tr></table></div>
+<div class="fig stepper" id="xff-fig">
+  <div class="fig-title"><span>X-Forwarded-For は、プロキシを通るたびに右に足される</span><span class="steps"></span></div>
+  <div class="lanes">
+    <div class="lane"><div class="lane-h">客（192.0.2.10 とうそを書く）</div>
+      <span class="ev c" data-s="1">X-Forwarded-For: 192.0.2.10</span>
+    </div>
+    <div class="lane"><div class="lane-h">プロキシ（proxy.ts・9808）</div>
+      <span class="ev s" data-s="2">右に、つながってきた相手（127.0.0.1）を足す</span>
+      <span class="ev s" data-s="2">X-Forwarded-Proto: https も付ける</span>
+    </div>
+    <div class="lane"><div class="lane-h">アプリ（whoami.ts・9807）</div>
+      <span class="ev p" data-s="3">届く: 192.0.2.10, 127.0.0.1</span>
+      <span class="ev good" data-s="4">trust proxy 1 → 右から1つ: req.ip は 127.0.0.1（本当の相手）</span>
+      <span class="ev bad" data-s="5">trust proxy 2 → 右から2つ: req.ip は 192.0.2.10（うそ）</span>
+    </div>
+  </div>
+  <div class="caption"></div>
+  <ol class="caps" hidden>
+    <li>客は、自分で <code>X-Forwarded-For</code> を書けます。ここでは、うその <code>192.0.2.10</code>（説明用のアドレス）を名乗ります。</li>
+    <li>プロキシは、届いた値の右に、TCP でつながってきた相手の IP アドレスを足して、アプリへ渡します。本物の PaaS なら、ここが本当の客の IP アドレスです。</li>
+    <li>アプリに届く値は <code>192.0.2.10, 127.0.0.1</code> です。左の部分は客が書いたもの、右端は自分のプロキシが足したものです。</li>
+    <li><code>trust proxy</code> が <code>1</code>（プロキシは1段）なら、Express は右端の1つだけを信じます。<code>req.ip</code> は、プロキシが見た本当の相手です。</li>
+    <li>段の数を多く言う（<code>2</code>）と、客が書いた部分まで信じてしまい、<code>req.ip</code> がうその値になります。信じてよいのは、自分のプロキシが足した部分だけです。</li>
+  </ol>
+</div>
+<h3 id="s7-2">7.2 <code>trust proxy</code> の決め方</h3>
+<p><code>X-Forwarded-For</code> は、だれでも書けるヘッダです。信じてよいのは、<strong>自分のプロキシが足した部分だけ</strong>です。</p>
+<ul><li><code>trust proxy</code> には、前にあるプロキシの<strong>段の数</strong>を書きます（PaaS のロードバランサが1段なら <code>1</code>）。<code>true</code>（全部信じる）は、客のうそまで信じるので使いません。段の数は、PaaS の説明で確かめます（第62章）</li><li>アプリのポートに、プロキシを通らずに届かないようにします。PaaS では、外から届くのはプロキシだけです。自分でサーバを持つときは、アプリを <code>127.0.0.1</code> や中の網だけで待たせます</li><li><code>req.ip</code> は、回数の制限、ログ、不正の調べに使います。ログイン（第10部 第51章 6節）の回数の制限が正しく効くかは、ここで決まります</li></ul>
+<p>練習問題3で、<code>X-Forwarded-For</code> と段の数から客の IP アドレスを決める関数を、自分で書きます。</p>
+<h3 id="s7-3">7.3 HTTPS のときだけの設定</h3>
+<p><code>trust proxy</code> を正しく決めると、<code>req.secure</code> が <code>true</code> になります。これで、HTTPS のときだけの設定が効くようになります。</p>
+<div class="tbl"><table><tr><th>設定</th><th>意味</th><th>開発</th><th>本番</th></tr><tr><td>Cookie の <code>Secure</code></td><td>HTTPS のときだけ送る（第4部 第22章 2.1節）</td><td>付けない（<a href="http://localhost" target="_blank" rel="noopener">http://localhost</a>）</td><td>付ける</td></tr><tr><td>Cookie の名前 <code>__Host-</code></td><td><code>Secure</code>・<code>path=/</code>・<code>Domain</code> なしをブラウザに守らせる</td><td><code>sid</code></td><td><code>__Host-sid</code></td></tr><tr><td>HSTS（<code>Strict-Transport-Security</code>）</td><td>「次から、このサイトは HTTPS でしか開かない」とブラウザに覚えさせる（第2部 第8章）</td><td>送らない</td><td>送る</td></tr></table></div>
+<p>express-session は、<code>cookie.secure: true</code> のとき、<code>req.secure</code> が <code>false</code> なら <strong>Cookie を送りません</strong>（ログインしてもすぐ忘れられる）。本番で「ログインできない」ときは、<code>trust proxy</code> の付け忘れを最初に疑います。第10部の成果物は、本番では <code>__Host-sid</code> と <code>Secure</code> を使うように書いてありました。成果物（この部）で、<code>trust proxy</code> と合わせて本番の設定を仕上げます。練習問題7で、Cookie の名前の決まりと HSTS のヘッダを関数にします。</p>
+<h2 id="s8" data-toc="8. ヘルスチェック">8. ヘルスチェック</h2>
+<p>動かす場所（Docker・PaaS・ロードバランサ）は、アプリに決まった URL を頼んで、元気かどうかを調べます。これを<strong>ヘルスチェック</strong>といいます。2つに分けます。</p>
+<div class="tbl"><table><tr><th>URL</th><th>聞いていること</th><th>答えないとき、動かす場所がすること</th></tr><tr><td><code>/healthz</code></td><td>プロセスが動いて、答えられるか（<strong>生きているか</strong>、liveness）</td><td>起動し直す</td></tr><tr><td><code>/readyz</code></td><td>頼みを受けられるか。データベースなどに届くか（<strong>準備ができているか</strong>、readiness）</td><td>そのプロセスにリクエストを送らない（起動し直さない）</td></tr></table></div>
+<p><code>/healthz</code> でデータベースを見てはいけません。データベースが少し止まっただけで、全部のアプリが「死んでいる」と判断されて起動し直され、データベースが戻ったときに一度に押し寄せるからです。</p>
+<h3 id="s8-1">8.1 手を動かす: データベースに届くかを確かめる</h3>
+<p>第6部の PostgreSQL を動かしておきます（<code>(cd ~/dev/part06 &amp;&amp; docker compose up -d --wait)</code>）。<code>health.ts</code> を作ります。</p>
+<pre class="code js" data-cap="TypeScript">import express from &#x27;express&#x27;;
+import pg from &#x27;pg&#x27;;
+
+const pool = new pg.Pool({
+  connectionString: process.env.DATABASE_URL ?? &#x27;postgres://app:dev-only-password@127.0.0.1:5433/taskapi&#x27;,
+  connectionTimeoutMillis: 1000, // つなぐのに 1 秒より長くかかったらあきらめる
+});
+pool.on(&#x27;error&#x27;, () =&gt; {}); // 使っていない接続が切れても、プロセスを落とさない（第6部 第32章）
+
+/** promise が ms ミリ秒で終わらなければ、失敗にする */
+function withTimeout&lt;T&gt;(promise: Promise&lt;T&gt;, ms: number): Promise&lt;T&gt; {
+  return Promise.race([
+    promise,
+    new Promise&lt;never&gt;((_resolve, reject) =&gt; setTimeout(() =&gt; reject(new Error(`${ms} ms で終わりませんでした`)), ms).unref()),
+  ]);
+}
+
+let stopping = false;
+const app = express();
+app.get(&#x27;/healthz&#x27;, (_req, res) =&gt; {
+  res.json({ status: &#x27;ok&#x27; }); // ここではデータベースを見ない（見ると、DB が止まっただけでアプリまで起動し直される）
+});
+app.get(&#x27;/readyz&#x27;, async (_req, res) =&gt; {
+  if (stopping) {
+    res.status(503).json({ status: &#x27;stopping&#x27; });
+    return;
+  }
+  try {
+    await withTimeout(pool.query(&#x27;SELECT 1&#x27;), 1500);
+    res.json({ status: &#x27;ok&#x27;, db: &#x27;ok&#x27; });
+  } catch (err) {
+    // 理由はログに書き、応答には書かない（つなぎ先の名前やポートを外に見せない。第10部 第55章 10節）
+    console.error(&#x27;readyz: データベースに届きません:&#x27;, err instanceof Error ? err.message : err);
+    res.status(503).json({ status: &#x27;error&#x27;, db: &#x27;error&#x27; });
+  }
+});
+
+const server = app.listen(9807, &#x27;127.0.0.1&#x27;, () =&gt; console.log(&#x27;http://127.0.0.1:9807/healthz・/readyz で待っています&#x27;));
+process.on(&#x27;SIGTERM&#x27;, () =&gt; {
+  stopping = true; // まず /readyz を 503 にして、ロードバランサに「もう送らないで」と伝える
+  setTimeout(() =&gt; server.close(() =&gt; void pool.end()), 2000);
+});</pre>
+<pre class="code sh">$ node health.ts</pre>
+<div class="sim" data-sim="te-s8-1-1"></div>
+<p><code>Ctrl+C</code> で止め、届かないデータベース（5999 番には何も待っていない）を指定して起動し直します。</p>
+<div class="sim" data-sim="te-s8-1-2"></div>
+<div class="sim" data-sim="te-s8-1-3"></div>
+<p>サーバのターミナルには <code>readyz: データベースに届きません: connect ECONNREFUSED 127.0.0.1:5999</code> と出ます。</p>
+<div class="tbl"><table><tr><th>書いたもの</th><th>意味</th></tr><tr><td><code>SELECT 1</code></td><td>いちばん軽い SQL。届いて答えが返るかだけを見る</td></tr><tr><td><code>withTimeout</code></td><td>答えが返らないまま待ち続けると、ヘルスチェックそのものが時間切れになる。自分で短く打ち切る</td></tr><tr><td><code>connectionTimeoutMillis</code></td><td>pg のプールが、新しい接続を作るのを待つ時間</td></tr><tr><td><code>stopping</code></td><td><code>SIGTERM</code> を受けたら、まず <code>/readyz</code> を 503 に。ロードバランサが気づいてから、<code>server.close()</code></td></tr><tr><td><code>503 Service Unavailable</code></td><td>「今は受けられない」の状態コード。動かす場所は、これを見て送り先から外す</td></tr></table></div>
+<p>練習問題5で、確かめるものを複数（データベースと Redis など）にして、同時に確かめ、それぞれ時間を区切るルーターを作ります。</p>
+<h2 id="s9" data-toc="9. 本番に出す前の点検表">9. 本番に出す前の点検表</h2>
+<p>この章の内容を、表にまとめます。第61章からの章と成果物で、1つずつ実際に設定していきます。</p>
+<div class="tbl"><table><tr><th>点検すること</th><th>この章</th><th>実際に設定する場所</th></tr><tr><td><code>NODE_ENV=production</code></td><td>1節</td><td>第61章（Dockerfile）、第62章</td></tr><tr><td>設定は環境変数から。本番で必須の値が無ければ起動しない</td><td>2節</td><td>成果物の <code>config.ts</code></td></tr><tr><td><code>.env</code> は Git に入れない。<code>.env.example</code> をコミット</td><td>2.3節</td><td>成果物</td></tr><tr><td>本番に <code>devDependencies</code> を入れない</td><td>3節</td><td>第61章（<code>npm ci --omit=dev</code>）</td></tr><tr><td>落ちたら起動し直す</td><td>4節</td><td>第61章（<code>restart</code>）、第62章</td></tr><tr><td><code>SIGTERM</code> で、処理中を終えてから止まる</td><td>5節</td><td>第61章（PID 1 と合図）</td></tr><tr><td>秘密の値は、PaaS の環境変数と GitHub の Secrets に。取り替えの手順を決める</td><td>6節</td><td>第62章</td></tr><tr><td><code>trust proxy</code> を段の数で。<code>Secure</code>・<code>__Host-</code>・HSTS</td><td>7節</td><td>成果物、第62章</td></tr><tr><td><code>/healthz</code> と <code>/readyz</code></td><td>8節</td><td>第61章（<code>HEALTHCHECK</code>）、第62章</td></tr><tr><td>ログ・エラーの監視・計測</td><td>—</td><td>第66章</td></tr></table></div>
+<h2 id="summary" data-toc="まとめ">まとめ</h2>
+<ul><li>本番は「止まらない・漏らさない・後から調べられる」。同じコードを、設定だけ変えて動かす。<code>NODE_ENV=production</code> を付け忘れると、Express はエラーの中身を見せる。</li><li>設定は環境変数から読み、起動のときに確かめる。秘密の値には既定の値を持たせず、本番で無ければ起動しない（終了コード 1）。エラーに値を書かない。</li><li>開発では <code>.env</code> と <code>node --env-file</code>（シェルの値が勝つ）。<code>.env</code> は Git に入れず、<code>.env.example</code> をコミットする。本番は PaaS などの環境変数で渡す。</li><li>プロセスは落ちることがある。見張り役が、待つ時間を延ばしながら起動し直す。本番では Docker・PaaS の仕組みを使い、<code>node --watch</code> は使わない。</li><li>止めるときは <code>SIGTERM</code> → <code>/readyz</code> を 503 → 処理中を終える → 片付けて終了。時間内に終わらなければ <code>SIGKILL</code> される。</li><li>秘密の値は、Git・イメージ・ログに置かない。鍵は配列で持ち、「署名は最初、確かめは全部」で取り替える。</li><li><code>trust proxy</code> は前のプロキシの段の数。<code>X-Forwarded-For</code> は自分のプロキシが足した部分だけを信じる。<code>/healthz</code> は生きているか、<code>/readyz</code> は頼みを受けられるか。</li></ul>
+<h2 id="practice" data-toc="練習問題へ">練習問題</h2>
+<p><a href="#exercises">exercises/README.md</a> にあります。8問です。</p>
+<h2 id="refs" data-toc="参考資料">参考資料</h2>
+<ul><li>The Twelve-Factor App（日本語訳）: <a href="https://12factor.net/ja/" target="_blank" rel="noopener">https://12factor.net/ja/</a></li><li>Node.js「Command-line API」（<code>--env-file</code>・<code>--env-file-if-exists</code>）: <a href="https://nodejs.org/api/cli.html" target="_blank" rel="noopener">https://nodejs.org/api/cli.html</a></li><li>Node.js <code>util.parseEnv</code>: <a href="https://nodejs.org/api/util.html#utilparseenvcontent" target="_blank" rel="noopener">https://nodejs.org/api/util.html#utilparseenvcontent</a></li><li>Express「Production Best Practices: Performance and Reliability」: <a href="https://expressjs.com/en/advanced/best-practice-performance.html" target="_blank" rel="noopener">https://expressjs.com/en/advanced/best-practice-performance.html</a></li><li>Express「Production Best Practices: Security」: <a href="https://expressjs.com/en/advanced/best-practice-security.html" target="_blank" rel="noopener">https://expressjs.com/en/advanced/best-practice-security.html</a></li><li>Express「Express behind proxies」: <a href="https://expressjs.com/en/guide/behind-proxies.html" target="_blank" rel="noopener">https://expressjs.com/en/guide/behind-proxies.html</a></li><li>MDN「X-Forwarded-For」: <a href="https://developer.mozilla.org/ja/docs/Web/HTTP/Reference/Headers/X-Forwarded-For" target="_blank" rel="noopener">https://developer.mozilla.org/ja/docs/Web/HTTP/Reference/Headers/X-Forwarded-For</a></li><li>MDN「Strict-Transport-Security」: <a href="https://developer.mozilla.org/ja/docs/Web/HTTP/Reference/Headers/Strict-Transport-Security" target="_blank" rel="noopener">https://developer.mozilla.org/ja/docs/Web/HTTP/Reference/Headers/Strict-Transport-Security</a></li><li>Flask「Deploying to Production」: <a href="https://flask.palletsprojects.com/en/stable/deploying/" target="_blank" rel="noopener">https://flask.palletsprojects.com/en/stable/deploying/</a></li><li>OWASP「Secrets Management Cheat Sheet」: <a href="https://cheatsheetseries.owasp.org/cheatsheets/Secrets_Management_Cheat_Sheet.html" target="_blank" rel="noopener">https://cheatsheetseries.owasp.org/cheatsheets/Secrets_Management_Cheat_Sheet.html</a></li></ul>
+<div class="pager"><a href="../../../part11-testing/README.md">← 前: 第11部 テストとコード品質</a><a href="../../ch61-docker/html/index.html">次: 第61章 Docker でコンテナ化 →</a></div>
+</article>
+</section>
+<section class="view" id="view-exercises" data-view="exercises" hidden>
+<article>
+<h2 id="ex-top" data-toc="問題の一覧">第60章 練習問題</h2>
+<p>本文（<a href="#text">../README.md</a>）の「手を動かす」を終えてから取り組んでください。模範解答は <a href="#exercises">../solutions/README.md</a> にあります。
+この練習問題は <code>~/dev/part12/ch60-production/exercises/</code> で行います。最初に <code>cd exercises</code> で移動してください。</p>
+<div class="tbl"><table class="ex-table"><tr><th>問題</th><th>種類</th><th>テーマ</th><th>本文の節</th></tr><tr><td><a href="#ex1">1</a></td><td><span class="badge b-basic">基本</span></td><td>本番で必須の設定を確かめる</td><td>2.2</td></tr><tr><td><a href="#ex2">2</a></td><td><span class="badge b-basic">基本</span></td><td>鍵を取り替えられる署名</td><td>6.2</td></tr><tr><td><a href="#ex3">3</a></td><td><span class="badge b-basic">基本</span></td><td>プロキシの後ろで、客の IP アドレスを決める</td><td>7.1〜7.2</td></tr><tr><td><a href="#ex4">4</a></td><td><span class="badge b-basic">基本</span></td><td>考えて答える（調べる問題）</td><td>2〜8</td></tr><tr><td><a href="#ex5">5</a></td><td><span class="badge b-app">応用</span></td><td><code>/healthz</code> と <code>/readyz</code> のルーター</td><td>8</td></tr><tr><td><a href="#ex6">6</a></td><td><span class="badge b-app">応用</span></td><td>落ちたら起動し直す見張り役</td><td>4.2</td></tr><tr><td><a href="#ex7">7</a></td><td><span class="badge b-app">応用</span></td><td>本番の Cookie の設定と、名前の頭の決まり</td><td>7.3</td></tr><tr><td><a href="#ex8">8</a></td><td><span class="badge b-adv">発展</span></td><td><code>.env.example</code> と見比べるコマンド</td><td>2.3</td></tr></table></div>
+<p><strong>発展</strong>（8）は、少し長めの問題です。できなくても次に進んでかまいません。</p>
+<p>第10部・第11部と同じです。問題4以外は、<code>○○.ts</code> の <code>// ここを書く</code> の所を書き、<code>node --test ○○.test.ts</code> ですべてのテストが通れば完成です。どのテストの最後にも「型: tsc のエラーが無い」があり、書く前でもこれだけは通ります。直す前に失敗するテストの数は、それぞれの問題に書いてあります。</p>
+<ul><li>模範解答で試すには <code>MODULE=../solutions/config.ts node --test config.test.ts</code> のように、<code>MODULE</code> に模範解答のファイルを指定します。</li><li><a href="#f-exercises-typecheck-ts">typecheck.ts</a> は、テストの中から tsc を動かす部品です。書き換えなくてかまいません。</li></ul>
+<div class="toolbar"><button class="btn" id="open-all">解答をすべて開く</button><button class="btn" id="close-all">解答をすべて閉じる</button></div>
+<div class="ex" id="ex1">
+<h3 data-toc="1 本番で必須の設定を確かめる"><span class="badge b-basic">基本</span>問題1 本番で必須の設定を確かめる<label class="check"><input type="checkbox" data-done="ex1">できた</label></h3>
+<div class="meta">本文 2.2 ／ 使うファイル: <a href="#f-exercises-config-ts">config.ts</a>、<a href="#f-exercises-config-test-ts">config.test.ts</a></div>
+<p><a href="#f-exercises-config-ts">config.ts</a> に、<code>loadConfig(env)</code> を書いてください。本文 2.2節の <code>config.ts</code> に、鍵の取り替え（6.2節）と、データベースのつなぎ先を足したものです。</p>
+<div class="tbl"><table><tr><th>環境変数</th><th>決まり</th><th>無いとき</th></tr><tr><td><code>NODE_ENV</code></td><td><code>development</code>・<code>test</code>・<code>production</code> のどれか</td><td><code>development</code></td></tr><tr><td><code>PORT</code></td><td>数字だけで 0〜65535</td><td><code>9807</code></td></tr><tr><td><code>SESSION_SECRETS</code></td><td>カンマ区切り。前後の空白を除き、どれも 32 文字以上</td><td>本番では必須。それ以外は <code>[DEV_SESSION_SECRET]</code></td></tr><tr><td><code>DATABASE_URL</code></td><td><code>postgres://</code> か <code>postgresql://</code> で始まる</td><td>本番では必須。それ以外は <code>DEV_DATABASE_URL</code></td></tr></table></div>
+<ul><li>戻り値は <code>{ env, port, sessionSecrets, databaseUrl }</code></li><li>空の文字列（<code>.env</code> に <code>PORT=</code> と書いた）は、書かなかったのと同じにする</li><li>正しくなければ <code>ConfigError</code> を投げる。<code>names</code> には、正しくなかった名前を<strong>全部</strong>入れる（同じ名前は1つ）。本番で足りないものも、全部集めてから投げる</li><li>エラーのメッセージに、値を入れない</li></ul>
+<pre class="code sh">$ node --test config.test.ts      # 書く前は 8 個が失敗</pre>
+<details class="hint"><summary>ヒント</summary><div class="inner"><p> zod を使うなら、<code>safeParse</code> の <code>error.issues</code> の <code>path[0]</code> が名前です。<code>SESSION_SECRETS</code> は、<code>.transform</code> でカンマで分けてから <code>.pipe(z.array(z.string().min(32)))</code> で確かめられます（<code>,,</code> の空の要素も 32 文字未満なので断られます）。</p></div></details>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<pre class="code js" data-cap="TypeScript">const Env = z.object({
+  NODE_ENV: z.enum([&#x27;development&#x27;, &#x27;test&#x27;, &#x27;production&#x27;]).default(&#x27;development&#x27;),
+  PORT: z.string().regex(/^\d{1,5}$/).transform(Number).pipe(z.number().max(65535)).default(9807),
+  SESSION_SECRETS: z
+    .string()
+    .transform((s) =&gt; s.split(&#x27;,&#x27;).map((x) =&gt; x.trim()))
+    .pipe(z.array(z.string().min(32)))
+    .optional(),
+  DATABASE_URL: z.string().regex(/^postgres(?:ql)?:\/\//).optional(),
+});
+
+export function loadConfig(env: Record&lt;string, string | undefined&gt;): Config {
+  const input = Object.fromEntries(Object.entries(env).filter(([, v]) =&gt; v !== undefined &amp;&amp; v !== &#x27;&#x27;));
+  const r = Env.safeParse(input);
+  if (!r.success) throw new ConfigError([...new Set(r.error.issues.map((i) =&gt; String(i.path[0])))]);
+  const e = r.data;
+  const missing: string[] = [];
+  if (e.NODE_ENV === &#x27;production&#x27;) {
+    if (e.SESSION_SECRETS === undefined) missing.push(&#x27;SESSION_SECRETS&#x27;);
+    if (e.DATABASE_URL === undefined) missing.push(&#x27;DATABASE_URL&#x27;);
+  }
+  if (missing.length &gt; 0) throw new ConfigError(missing);
+  return { env: e.NODE_ENV, port: e.PORT, sessionSecrets: e.SESSION_SECRETS ?? [DEV_SESSION_SECRET], databaseUrl: e.DATABASE_URL ?? DEV_DATABASE_URL };
+}</pre>
+<ul><li><code>new Set(…)</code> で、同じ名前を1つにします。<code>SESSION_SECRETS</code> の2つの要素が短いと、issue は2つ出ますが、名前は1つで十分です。</li><li><strong>足りないものを全部集めてから投げる</strong>のが大事です。1つずつ投げると、「直してデプロイ → 次のエラー → 直してデプロイ」を繰り返すことになります。</li><li><code>PORT</code> の <code>regex(/^\d{1,5}$/)</code> は <code>-1</code>・<code>1e3</code>・<code>80a</code> を断り、<code>.pipe(z.number().max(65535))</code> が <code>65536</code>〜<code>99999</code> を断ります。<code>Number(&#x27;1e3&#x27;)</code> は 1000 になってしまうので、<code>Number()</code> の前に形を確かめるのが大事です（第7部 第38章 6節の <code>z.coerce</code> の落とし穴）。</li><li><code>ConfigError</code> の <code>names</code> は、名前だけです。メッセージにも値を入れないので、ログに残しても安全です。</li></ul>
+<div class="ans-file" id="f-solutions-config-ts"><pre class="code js" data-cap="solutions/config.ts">// 第60章 練習問題1の模範解答: 本番で必須の設定を確かめる（本文2節）
+import { z } from &#x27;zod&#x27;;
+
+export class ConfigError extends Error {
+  /** 正しくなかった設定の名前（値は入れない） */
+  readonly names: string[];
+  constructor(names: string[]) {
+    super(`設定が正しくありません: ${names.join(&#x27;、&#x27;)}`);
+    this.name = &#x27;ConfigError&#x27;;
+    this.names = names;
+  }
+}
+
+/** 開発とテストで、DATABASE_URL が無いときに使うつなぎ先（第6部の compose.yaml） */
+export const DEV_DATABASE_URL = &#x27;postgres://app:dev-only-password@127.0.0.1:5433/taskapi&#x27;;
+/** 開発とテストで、SESSION_SECRETS が無いときに使う鍵 */
+export const DEV_SESSION_SECRET = &#x27;dev-only-session-secret-0123456789abcdef&#x27;;
+
+export type Config = {
+  env: &#x27;development&#x27; | &#x27;test&#x27; | &#x27;production&#x27;;
+  port: number;
+  sessionSecrets: string[];
+  databaseUrl: string;
+};
+
+const Env = z.object({
+  NODE_ENV: z.enum([&#x27;development&#x27;, &#x27;test&#x27;, &#x27;production&#x27;]).default(&#x27;development&#x27;),
+  PORT: z
+    .string()
+    .regex(/^\d{1,5}$/)
+    .transform(Number)
+    .pipe(z.number().max(65535))
+    .default(9807),
+  // カンマで分けて、前後の空白を除く。空の要素（,,）も 32 文字未満なので断られる
+  SESSION_SECRETS: z
+    .string()
+    .transform((s) =&gt; s.split(&#x27;,&#x27;).map((x) =&gt; x.trim()))
+    .pipe(z.array(z.string().min(32)))
+    .optional(),
+  DATABASE_URL: z
+    .string()
+    .regex(/^postgres(?:ql)?:\/\//)
+    .optional(),
+});
+
+export function loadConfig(env: Record&lt;string, string | undefined&gt;): Config {
+  // 空の文字列は、書かなかったのと同じにする
+  const input = Object.fromEntries(Object.entries(env).filter(([, v]) =&gt; v !== undefined &amp;&amp; v !== &#x27;&#x27;));
+  const r = Env.safeParse(input);
+  if (!r.success) {
+    // 名前だけを集める（zod の issue の path の最初が、環境変数の名前）。同じ名前は1つに
+    throw new ConfigError([...new Set(r.error.issues.map((i) =&gt; String(i.path[0])))]);
+  }
+  const e = r.data;
+  // 本番だけの決まり。足りないものを全部集めてから投げる（1つ直して起動して、また次… にならないように）
+  const missing: string[] = [];
+  if (e.NODE_ENV === &#x27;production&#x27;) {
+    if (e.SESSION_SECRETS === undefined) missing.push(&#x27;SESSION_SECRETS&#x27;);
+    if (e.DATABASE_URL === undefined) missing.push(&#x27;DATABASE_URL&#x27;);
+  }
+  if (missing.length &gt; 0) throw new ConfigError(missing);
+  return {
+    env: e.NODE_ENV,
+    port: e.PORT,
+    sessionSecrets: e.SESSION_SECRETS ?? [DEV_SESSION_SECRET],
+    databaseUrl: e.DATABASE_URL ?? DEV_DATABASE_URL,
+  };
+}</pre></div>
+</div></details>
+</div>
+<div class="ex" id="ex2">
+<h3 data-toc="2 鍵を取り替えられる署名"><span class="badge b-basic">基本</span>問題2 鍵を取り替えられる署名<label class="check"><input type="checkbox" data-done="ex2">できた</label></h3>
+<div class="meta">本文 6.2 ／ 使うファイル: <a href="#f-exercises-rotation-ts">rotation.ts</a>、<a href="#f-exercises-rotation-test-ts">rotation.test.ts</a></div>
+<p><a href="#f-exercises-rotation-ts">rotation.ts</a> に、3つの関数を書いてください。本文 6.2節の <code>rotate.ts</code> の <code>sign</code>・<code>unsign</code> を、どの鍵で合ったかが分かるようにしたものです。署名の部分は、用意してある <code>mac(値, 鍵)</code> で作ります。</p>
+<div class="tbl"><table><tr><th>関数</th><th>すること</th></tr><tr><td><code>sign(value, keys)</code></td><td><code>値.署名</code>（署名は <code>keys[0]</code> で）。<code>keys</code> が空なら例外</td></tr><tr><td><code>unsign(signed, keys)</code></td><td>最後の <code>.</code> で分け、<code>keys</code> を前から試す。合えば <code>{ value, keyIndex }</code>（合った鍵の位置）、どれも合わなければ <code>undefined</code></td></tr><tr><td><code>needsResign(signed, keys)</code></td><td>古い鍵（位置が 1 以上）で合ったときだけ <code>true</code></td></tr></table></div>
+<ul><li>署名を比べるときは <code>timingSafeEqual</code> を使う（長さが違うと例外を投げるので、先に長さを比べる）</li></ul>
+<pre class="code sh">$ node --test rotation.test.ts    # 書く前は 7 個が失敗</pre>
+<p><code>needsResign</code> が <code>true</code> のとき、アプリは新しい鍵で署名し直した値を、Cookie にして返します。こうすると、手順2（しばらく待つ）の間に、使われている Cookie がだんだん新しい鍵のものに置き換わります。</p>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<pre class="code js" data-cap="TypeScript">export function unsign(signed: string, keys: string[]): Verified | undefined {
+  const dot = signed.lastIndexOf(&#x27;.&#x27;);
+  if (dot &lt; 0) return undefined;
+  const value = signed.slice(0, dot);
+  const given = Buffer.from(signed.slice(dot + 1));
+  for (const [keyIndex, key] of keys.entries()) {
+    const expected = Buffer.from(mac(value, key));
+    if (expected.length === given.length &amp;&amp; timingSafeEqual(expected, given)) return { value, keyIndex };
+  }
+  return undefined;
+}
+
+export function needsResign(signed: string, keys: string[]): boolean {
+  const r = unsign(signed, keys);
+  return r !== undefined &amp;&amp; r.keyIndex &gt; 0;
+}</pre>
+<ul><li>配列の <code>entries()</code> は、<code>[位置, 値]</code> の組を順に返します。<code>for (const [i, key] of keys.entries())</code> で、位置と鍵を一緒に取れます。</li><li><code>lastIndexOf(&#x27;.&#x27;)</code> で最後の <code>.</code> で分けるので、値に <code>.</code> が入っていても大丈夫です（署名の base64url には <code>.</code> が入りません）。</li><li><code>timingSafeEqual</code> は、長さが違うと例外を投げます。長さは秘密ではない（署名の長さはだれでも知っている）ので、先に比べてかまいません（第4部 第22章 5節）。</li><li><code>needsResign</code> を使うと、アプリは「古い鍵で合ったら、新しい鍵で署名し直した Cookie を返す」ことができます。手順2の待つ期間が、短くて済みます。</li></ul>
+<div class="ans-file" id="f-solutions-rotation-ts"><pre class="code js" data-cap="solutions/rotation.ts">// 第60章 練習問題2の模範解答: 鍵を取り替えられる署名（本文6.2節）
+import { createHmac, timingSafeEqual } from &#x27;node:crypto&#x27;;
+
+/** 確かめに通ったときの結果。keyIndex は、合った鍵の位置（0 なら今の鍵、1 以上なら古い鍵） */
+export type Verified = { value: string; keyIndex: number };
+
+/** 署名の部分（HMAC-SHA256 を base64url にしたもの）を作る。使ってよい */
+export function mac(value: string, key: string): string {
+  return createHmac(&#x27;sha256&#x27;, key).update(value).digest(&#x27;base64url&#x27;);
+}
+
+export function sign(value: string, keys: string[]): string {
+  const key = keys[0];
+  if (key === undefined) throw new Error(&#x27;鍵がありません&#x27;);
+  return `${value}.${mac(value, key)}`;
+}
+
+export function unsign(signed: string, keys: string[]): Verified | undefined {
+  const dot = signed.lastIndexOf(&#x27;.&#x27;);
+  if (dot &lt; 0) return undefined;
+  const value = signed.slice(0, dot);
+  const given = Buffer.from(signed.slice(dot + 1));
+  // 合った鍵の位置を返すために、for … of ではなく entries() で番号も取る
+  for (const [keyIndex, key] of keys.entries()) {
+    const expected = Buffer.from(mac(value, key));
+    // 長さが違うと timingSafeEqual は例外を投げるので、先に比べる（長さは秘密ではない）
+    if (expected.length === given.length &amp;&amp; timingSafeEqual(expected, given)) return { value, keyIndex };
+  }
+  return undefined;
+}
+
+export function needsResign(signed: string, keys: string[]): boolean {
+  const r = unsign(signed, keys);
+  return r !== undefined &amp;&amp; r.keyIndex &gt; 0;
+}</pre></div>
+</div></details>
+</div>
+<div class="ex" id="ex3">
+<h3 data-toc="3 プロキシの後ろで、客の IP アドレスを決める"><span class="badge b-basic">基本</span>問題3 プロキシの後ろで、客の IP アドレスを決める<label class="check"><input type="checkbox" data-done="ex3">できた</label></h3>
+<div class="meta">本文 7.1〜7.2 ／ 使うファイル: <a href="#f-exercises-client-ip-ts">client-ip.ts</a>、<a href="#f-exercises-client-ip-test-ts">client-ip.test.ts</a></div>
+<p><a href="#f-exercises-client-ip-ts">client-ip.ts</a> に、<code>clientIp({ remoteAddress, forwardedFor, trustedHops })</code> を書いてください。本文 7.1節で確かめた Express の <code>trust proxy</code>（数を渡したとき）と同じ答えを返します。</p>
+<ol><li><code>forwardedFor</code>（<code>X-Forwarded-For</code> の値）をカンマで分け、前後の空白を除き、空のものを捨てる</li><li>近い順に並べる: <code>[remoteAddress, 右端, 右から2つ目, …]</code></li><li>その配列の <code>trustedHops</code> 番目（0 から数える）を返す。配列が短ければ、いちばん最後（いちばん遠い、左端）</li><li><code>::ffff:192.0.2.1</code> のように、IPv4 を写した IPv6 の形は、<code>192.0.2.1</code> に直す</li></ol>
+<pre class="code sh">$ node --test client-ip.test.ts   # 書く前は 7 個が失敗</pre>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<pre class="code js" data-cap="TypeScript">export function clientIp(input: ClientIpInput): string {
+  const { remoteAddress, forwardedFor, trustedHops } = input;
+  const forwarded = (forwardedFor ?? &#x27;&#x27;).split(&#x27;,&#x27;).map((s) =&gt; s.trim()).filter((s) =&gt; s !== &#x27;&#x27;);
+  const chain = [remoteAddress, ...forwarded.reverse()].map(normalize);
+  const index = Math.min(trustedHops, chain.length - 1);
+  return chain[index] ?? normalize(remoteAddress);
+}</pre>
+<ul><li>「近い順」に並べ直すのが考え方の中心です。0 段なら、つながってきた相手。1 段なら、その相手（自分のプロキシ）が書いた右端。客が左に何を書いても、右端はプロキシが足したものなので、うそが入りません。</li><li><code>chain[index]</code> の型は <code>string | undefined</code>（<code>noUncheckedIndexedAccess</code>。第7部 第35章 8節）なので、<code>??</code> で <code>remoteAddress</code> を返しています。実際には <code>index</code> は必ず配列の中です。</li><li>Express の <code>trust proxy</code> には、数のほかに、<code>&#x27;loopback&#x27;</code> や <code>&#x27;10.0.0.0/8&#x27;</code> のような「信じてよい相手の IP アドレス」も書けます。PaaS が、ロードバランサの IP アドレスの範囲を公開しているときは、そちらがより確かです（Express の「Express behind proxies」）。</li></ul>
+<div class="ans-file" id="f-solutions-client-ip-ts"><pre class="code js" data-cap="solutions/client-ip.ts">// 第60章 練習問題3の模範解答: プロキシの後ろで、客の IP アドレスを決める（本文7節）
+
+export type ClientIpInput = {
+  /** TCP でつながってきた相手（req.socket.remoteAddress） */
+  remoteAddress: string;
+  /** X-Forwarded-For ヘッダの値（無ければ undefined） */
+  forwardedFor: string | undefined;
+  /** 前に何段のプロキシがあるか（信じてよい段の数） */
+  trustedHops: number;
+};
+
+/** &#x27;::ffff:192.0.2.1&#x27; → &#x27;192.0.2.1&#x27;（IPv6 の待ち受けで、IPv4 の相手がこう見える） */
+function normalize(ip: string): string {
+  return ip.startsWith(&#x27;::ffff:&#x27;) &amp;&amp; ip.includes(&#x27;.&#x27;) ? ip.slice(&#x27;::ffff:&#x27;.length) : ip;
+}
+
+export function clientIp(input: ClientIpInput): string {
+  const { remoteAddress, forwardedFor, trustedHops } = input;
+  const forwarded = (forwardedFor ?? &#x27;&#x27;)
+    .split(&#x27;,&#x27;)
+    .map((s) =&gt; s.trim())
+    .filter((s) =&gt; s !== &#x27;&#x27;);
+  // 近い順に並べる: [つながってきた相手, X-Forwarded-For の右端, その左, …]
+  const chain = [remoteAddress, ...forwarded.reverse()].map(normalize);
+  // 信じてよい段の数だけ、近い側からさかのぼる。ヘッダが足りなければ、いちばん遠い（左端）
+  const index = Math.min(trustedHops, chain.length - 1);
+  return chain[index] ?? normalize(remoteAddress);
+}</pre></div>
+</div></details>
+</div>
+<div class="ex" id="ex4">
+<h3 data-toc="4 考えて答える"><span class="badge b-basic">基本</span>問題4 考えて答える<label class="check"><input type="checkbox" data-done="ex4">できた</label></h3>
+<div class="meta">本文 2〜8 ／ 使うファイル: <a href="#f-exercises-predict-md">predict.md</a></div>
+<p><a href="#f-exercises-predict-md">predict.md</a> の6つの問いに答えてください。</p>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<p><strong>問1</strong>: <code>9900</code> です。<code>export</code> した値は、<code>node</code> にとって「シェルで付けた値」なので、<code>--env-file</code> のファイルより強くなります（本文 2.3節）。困るのは、前に <code>export</code> したことを忘れて、「<code>.env</code> を書き換えたのに変わらない」と悩むときです。<code>echo $PORT</code> か <code>env | grep PORT</code>（<code>env</code> は環境変数の一覧を出すコマンド、<code>grep</code> は行を絞るコマンド。第1部 第1章）で確かめます。</p>
+<p><strong>問2</strong>: 待つ時間は 1・2・4・8・16 秒（ここまでで 31 秒・5回）、その後は 30 秒ごとです。600 秒では、5 + (600 − 31) ÷ 30 ≒ 5 + 19 で、<strong>およそ 24 回</strong>です。困るのは、<strong>直らない間違いを、ずっと起動し直し続ける</strong>ことです。だれも気づかず、ログが同じエラーで埋まります。だから練習問題6では「続けて何回落ちたらあきらめる」を足し、あきらめたことを知らせます。PaaS では、デプロイした新しい版が起動しなければ、古い版のまま動かし続けます（第62章 6節）。</p>
+<p><strong>問3</strong>: 署名は最初の鍵（古い鍵）でされ続けます。確かめは両方の鍵でするので、その間は何も困りません。ところが手順3で古い鍵を外すと、<strong>取り替えの間に配ったすべての Cookie が通らなくなり、全員がログアウト</strong>します。新しい鍵は「前に足す」のが決まりです。練習問題2の <code>needsResign</code> で「古い鍵で合った値の数」をログに数えておくと、外してよいかを判断できます。</p>
+<p><strong>問4</strong>: <code>true</code> は「<code>X-Forwarded-For</code> の全部を信じる」なので、<code>req.ip</code> はいちばん左、つまり<strong>客が自分で書いた値</strong>になります。毎回ちがう <code>X-Forwarded-For: 192.0.2.1</code>・<code>192.0.2.2</code>・… を付けて頼めば、毎回ちがう人として数えられ、回数の制限にかかりません。<code>trust proxy</code> を、ロードバランサの段の数の <code>1</code> にすれば、<code>req.ip</code> はロードバランサが足した右端（本当の相手）になります。</p>
+<p><strong>問5</strong>: データベースが止まると、3つのアプリの <code>/healthz</code> がどれも失敗し、動かす場所が「死んでいる」と判断して<strong>3つとも起動し直します</strong>。起動し直したアプリも、データベースが戻るまで <code>/healthz</code> に失敗するので、起動し直しを繰り返します。データベースが戻った瞬間、全部のアプリが一度に起動して接続を作り、データベースに負担がかかります。その間、データベースを使わないページ（静的なファイル、<code>/healthz</code> そのもの）まで返せません。データベースは <code>/readyz</code> で確かめ、「送らないで」だけを伝えます（本文 8節）。</p>
+<p><strong>問6</strong>: <code>trust proxy</code> が無いと、アプリから見た通信は HTTP（<code>req.secure</code> が <code>false</code>）です。express-session は、<code>secure: true</code> の Cookie を、HTTPS でない応答には<strong>付けません</strong>。ログインの処理そのものは成功し、<code>/login</code> の応答（303 など）も返りますが、Cookie が届かないので、次のページで「ログインしていない」になります。エラーのログも出ないので、気づきにくい不具合です（本文 7.3節）。</p>
+
+</div></details>
+</div>
+<div class="ex" id="ex5">
+<h3 data-toc="5 /healthz と /readyz のルーター"><span class="badge b-app">応用</span>問題5 /healthz と /readyz のルーター<label class="check"><input type="checkbox" data-done="ex5">できた</label></h3>
+<div class="meta">本文 8 ／ 使うファイル: <a href="#f-exercises-health-ts">health.ts</a>、<a href="#f-exercises-health-test-ts">health.test.ts</a></div>
+<p><a href="#f-exercises-health-ts">health.ts</a> に、<code>createHealthRouter({ checks, timeoutMs, isStopping })</code> を書いてください。Express の <code>Router</code> を返します。本文 8.1節の <code>health.ts</code> を、確かめるものを複数にできるようにしたものです。</p>
+<div class="tbl"><table><tr><th>頼み</th><th>応答</th></tr><tr><td><code>GET /healthz</code></td><td>200 <code>{ &quot;status&quot;: &quot;ok&quot; }</code>。<code>checks</code> は呼ばない</td></tr><tr><td><code>GET /readyz</code>（<code>isStopping()</code> が <code>true</code>）</td><td>503 <code>{ &quot;status&quot;: &quot;stopping&quot; }</code>。<code>checks</code> は呼ばない</td></tr><tr><td><code>GET /readyz</code>（全部成功）</td><td>200 <code>{ &quot;status&quot;: &quot;ok&quot;, &quot;checks&quot;: { &quot;db&quot;: &quot;ok&quot;, &quot;redis&quot;: &quot;ok&quot; } }</code></td></tr><tr><td><code>GET /readyz</code>（どれか失敗・時間切れ）</td><td>503 <code>{ &quot;status&quot;: &quot;error&quot;, &quot;checks&quot;: { &quot;db&quot;: &quot;error&quot;, &quot;redis&quot;: &quot;ok&quot; } }</code></td></tr></table></div>
+<ul><li>どちらの応答にも <code>Cache-Control: no-store</code> を付ける</li><li><code>checks</code> は<strong>同時に</strong>動かし、それぞれ <code>timeoutMs</code> で打ち切る（終わらないものは失敗）</li><li>失敗の理由は、応答に書かない（ログには書いてよい）</li></ul>
+<pre class="code sh">$ node --test health.test.ts      # 書く前は 6 個が失敗</pre>
+<details class="hint"><summary>ヒント</summary><div class="inner"><p> 本文の <code>withTimeout</code> と、<code>Promise.allSettled</code>（第3部 第12章）を組み合わせます。<code>allSettled</code> の結果は、渡した配列と同じ順番に並びます。</p></div></details>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<pre class="code js" data-cap="TypeScript">router.get(&#x27;/readyz&#x27;, async (_req, res) =&gt; {
+  if (isStopping()) {
+    res.status(503).json({ status: &#x27;stopping&#x27; });
+    return;
+  }
+  const names = Object.keys(checks);
+  const results = await Promise.allSettled(names.map((name) =&gt; withTimeout(Promise.resolve().then(() =&gt; checks[name]?.()), timeoutMs)));
+  const summary: Record&lt;string, &#x27;ok&#x27; | &#x27;error&#x27;&gt; = {};
+  let allOk = true;
+  for (const [i, r] of results.entries()) {
+    const name = names[i] ?? &#x27;&#x27;;
+    summary[name] = r.status === &#x27;fulfilled&#x27; ? &#x27;ok&#x27; : &#x27;error&#x27;;
+    if (r.status === &#x27;rejected&#x27;) {
+      allOk = false;
+      console.error(`readyz: ${name}:`, r.reason instanceof Error ? r.reason.message : r.reason);
+    }
+  }
+  res.status(allOk ? 200 : 503).json({ status: allOk ? &#x27;ok&#x27; : &#x27;error&#x27;, checks: summary });
+});</pre>
+<ul><li><code>Promise.all</code> を使うと、1つ失敗した時点で全体が失敗になり、ほかの結果が分かりません。<code>allSettled</code> は全部の結果を待ち、それぞれ <code>fulfilled</code> か <code>rejected</code> かを教えてくれます。</li><li><code>Promise.resolve().then(() =&gt; checks[name]?.())</code> は、確かめる関数が <code>async</code> でなく、その場で <code>throw</code> した場合も、失敗の Promise にするための書き方です。直接 <code>checks[name]()</code> と呼ぶと、同期の <code>throw</code> が <code>map</code> の中で起き、ルーター全体が 500 になります。</li><li><code>Cache-Control: no-store</code> は、<code>router.use</code> で全部の応答に付けています。ヘルスチェックの答えを、途中のプロキシが覚えて返すと、止まっているのに「ok」と見えてしまいます。</li><li>返す名前ごとの <code>ok</code>・<code>error</code> は、運用する人が「どれが落ちているか」を一目で知るためです。理由（つなぎ先の住所など）はログにだけ書きます。</li></ul>
+<div class="ans-file" id="f-solutions-health-ts"><pre class="code js" data-cap="solutions/health.ts">// 第60章 練習問題5の模範解答: /healthz と /readyz のルーター（本文8節）
+import { Router } from &#x27;express&#x27;;
+
+export type HealthOptions = {
+  /** 頼みを受ける前に確かめるもの。名前 → 確かめる関数（失敗なら reject） */
+  checks: Record&lt;string, () =&gt; Promise&lt;unknown&gt;&gt;;
+  /** 1つの確かめを待つ時間（ミリ秒） */
+  timeoutMs: number;
+  /** 止めている途中なら true */
+  isStopping: () =&gt; boolean;
+};
+
+/** promise が ms ミリ秒で終わらなければ、失敗にする（本文8.1節） */
+function withTimeout&lt;T&gt;(promise: Promise&lt;T&gt;, ms: number): Promise&lt;T&gt; {
+  return Promise.race([
+    promise,
+    new Promise&lt;never&gt;((_resolve, reject) =&gt; setTimeout(() =&gt; reject(new Error(`${ms} ms で終わりませんでした`)), ms).unref()),
+  ]);
+}
+
+export function createHealthRouter(options: HealthOptions): Router {
+  const { checks, timeoutMs, isStopping } = options;
+  const router = Router();
+  // 結果を覚えさせない（ロードバランサやプロキシが、古い答えを返さないように）
+  router.use((_req, res, next) =&gt; {
+    res.set(&#x27;Cache-Control&#x27;, &#x27;no-store&#x27;);
+    next();
+  });
+  router.get(&#x27;/healthz&#x27;, (_req, res) =&gt; {
+    res.json({ status: &#x27;ok&#x27; });
+  });
+  router.get(&#x27;/readyz&#x27;, async (_req, res) =&gt; {
+    if (isStopping()) {
+      res.status(503).json({ status: &#x27;stopping&#x27; });
+      return;
+    }
+    const names = Object.keys(checks);
+    // 同時に動かし、1つの失敗で全体を止めない（allSettled。第3部 第12章）
+    const results = await Promise.allSettled(names.map((name) =&gt; withTimeout(Promise.resolve().then(() =&gt; checks[name]?.()), timeoutMs)));
+    const summary: Record&lt;string, &#x27;ok&#x27; | &#x27;error&#x27;&gt; = {};
+    let allOk = true;
+    for (const [i, r] of results.entries()) {
+      const name = names[i] ?? &#x27;&#x27;;
+      summary[name] = r.status === &#x27;fulfilled&#x27; ? &#x27;ok&#x27; : &#x27;error&#x27;;
+      if (r.status === &#x27;rejected&#x27;) {
+        allOk = false;
+        // 理由はログに（応答には書かない）
+        console.error(`readyz: ${name}:`, r.reason instanceof Error ? r.reason.message : r.reason);
+      }
+    }
+    res.status(allOk ? 200 : 503).json({ status: allOk ? &#x27;ok&#x27; : &#x27;error&#x27;, checks: summary });
+  });
+  return router;
+}</pre></div>
+</div></details>
+</div>
+<div class="ex" id="ex6">
+<h3 data-toc="6 落ちたら起動し直す見張り役"><span class="badge b-app">応用</span>問題6 落ちたら起動し直す見張り役<label class="check"><input type="checkbox" data-done="ex6">できた</label></h3>
+<div class="meta">本文 4.2 ／ 使うファイル: <a href="#f-exercises-supervise-ts">supervise.ts</a>、<a href="#f-exercises-supervise-test-ts">supervise.test.ts</a>、<a href="#f-exercises-fixtures-exit1-ts">fixtures/</a></div>
+<p><a href="#f-exercises-supervise-ts">supervise.ts</a> に、<code>supervise(options)</code> を書いてください。本文 4.2節の <code>supervise.ts</code> を関数にして、2つの決まりを足したものです。子は <code>spawn(process.execPath, [script], { env, stdio: &#x27;ignore&#x27; })</code> で起動します。</p>
+<ul><li>子が終わったら（止めている途中でなければ）、<code>min(baseDelayMs × 2^n, maxDelayMs)</code> ミリ秒待って起動し直す。<code>n</code> は「続けて落ちた回数」（最初は 0）</li><li>子が <code>stableMs</code> 以上動いてから終わったなら、続けて落ちた回数を 0 に戻してから待ち時間を決める</li><li>続けて落ちた回数が <code>maxRestarts</code> に達していたら、起動し直さずにあきらめる</li><li><code>stop()</code> は、子が動いていれば <code>SIGTERM</code> を送って、終わるのを待つ。待っている間（タイマーの途中）なら、タイマーを止める。どちらも、もう起動し直さない</li><li><code>done</code> は、見張りが終わったら <code>{ reason: &#x27;stopped&#x27; | &#x27;gave-up&#x27;, restarts }</code>（起動し直した回数の合計）で解決する</li><li><code>onEvent</code> に、次の順で知らせる: 起動したら <code>{ type: &#x27;start&#x27;, pid }</code>、終わったら <code>{ type: &#x27;exit&#x27;, code, signal }</code>、待つ前に <code>{ type: &#x27;wait&#x27;, delayMs, restarts: 続けて落ちた回数（足した後）}</code>、あきらめたら <code>{ type: &#x27;give-up&#x27;, restarts }</code></li></ul>
+<pre class="code sh">$ node --test supervise.test.ts   # 書く前は 5 個が失敗（子を本当に起動するので、数秒かかる）</pre>
+<p>テストが子として起動するプログラムは <a href="#f-exercises-fixtures-exit1-ts">fixtures/</a> にあります。</p>
+<details class="hint"><summary>ヒント</summary><div class="inner"><p> <code>done</code> は、<code>new Promise</code> の <code>resolve</code> を外の変数に入れておき、終わるところで呼ぶと書けます。<code>!</code> は「後で必ず入れる」と TypeScript に伝える書き方です。</p></div></details>
+<pre class="code js" data-cap="TypeScript">let finish!: (r: SuperviseResult) =&gt; void;
+const done = new Promise&lt;SuperviseResult&gt;((resolve) =&gt; {
+  finish = resolve;
+});
+// …終わるところで finish({ reason: &#x27;stopped&#x27;, restarts: total });</pre>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<p><a href="#f-solutions-supervise-ts">supervise.ts</a> の中心は、子が終わったときの処理です。</p>
+<pre class="code js" data-cap="TypeScript">c.on(&#x27;exit&#x27;, (code, signal) =&gt; {
+  child = undefined;
+  onEvent({ type: &#x27;exit&#x27;, code, signal });
+  if (stopping) {
+    finish({ reason: &#x27;stopped&#x27;, restarts: total });
+    return;
+  }
+  if (Date.now() - startedAt &gt;= stableMs) consecutive = 0;
+  if (consecutive &gt;= maxRestarts) {
+    onEvent({ type: &#x27;give-up&#x27;, restarts: total });
+    finish({ reason: &#x27;gave-up&#x27;, restarts: total });
+    return;
+  }
+  const delayMs = Math.min(baseDelayMs * 2 ** consecutive, maxDelayMs);
+  consecutive += 1;
+  total += 1;
+  onEvent({ type: &#x27;wait&#x27;, delayMs, restarts: consecutive });
+  waiting = setTimeout(() =&gt; {
+    waiting = undefined;
+    start();
+  }, delayMs);
+});</pre>
+<ul><li>「続けて落ちた回数」（<code>consecutive</code>）と「全部で起動し直した回数」（<code>total</code>）を分けて数えます。しばらく動いていたら <code>consecutive</code> だけを 0 に戻すので、何日も動くサーバが、たまに落ちても、毎回すぐ（<code>baseDelayMs</code> で）起動し直されます。</li><li><code>stop()</code> は、2つの場合を分けます。子が動いていれば <code>SIGTERM</code> を送り、<code>exit</code> の中で <code>finish</code> します。待っている間なら、子はいないので、タイマーを止めて、その場で <code>finish</code> します。</li><li><code>done</code> は、<code>finish</code> という変数に <code>resolve</code> を取っておく形で作っています。<code>let finish!: …</code> の <code>!</code> は、「<code>new Promise</code> の中で必ず入れるので、使う前に入っている」と TypeScript に伝える書き方です。</li><li>本物の見張り役（Docker・PaaS・systemd）にも、似た決まりがあります。たとえば Kubernetes（コンテナをたくさん動かす仕組み）は、落ち続けるコンテナを <code>CrashLoopBackOff</code> という状態にして、待つ時間を延ばしていきます。</li></ul>
+<div class="ans-file" id="f-solutions-supervise-ts"><pre class="code js" data-cap="solutions/supervise.ts">// 第60章 練習問題6の模範解答: 落ちたら起動し直す見張り役（本文4.2節の supervise.ts を、関数にして決まりを足す）
+import { type ChildProcess, spawn } from &#x27;node:child_process&#x27;;
+
+export type SuperviseEvent =
+  | { type: &#x27;start&#x27;; pid: number }
+  | { type: &#x27;exit&#x27;; code: number | null; signal: string | null }
+  | { type: &#x27;wait&#x27;; delayMs: number; restarts: number }
+  | { type: &#x27;give-up&#x27;; restarts: number };
+
+export type SuperviseOptions = {
+  /** 動かすファイル（node で動かす） */
+  script: string;
+  /** 子に渡す環境変数（無ければ process.env） */
+  env?: NodeJS.ProcessEnv;
+  /** 起動し直すまで待つ時間の、最初の値と上限（ミリ秒） */
+  baseDelayMs: number;
+  maxDelayMs: number;
+  /** 続けて起動し直す回数の上限。これを超えて落ちたら、あきらめる */
+  maxRestarts: number;
+  /** これより長く動いてから落ちたら、続けて落ちた回数を 0 に戻す */
+  stableMs: number;
+  onEvent?: (e: SuperviseEvent) =&gt; void;
+};
+
+export type SuperviseResult = { reason: &#x27;stopped&#x27; | &#x27;gave-up&#x27;; restarts: number };
+
+export type Supervisor = {
+  /** 見張りをやめる。子が動いていれば SIGTERM を送り、終わるのを待つ。待っている間なら、起動し直さない */
+  stop(): Promise&lt;void&gt;;
+  /** 見張りが終わったら、理由と、起動し直した回数（全部で）で解決する */
+  done: Promise&lt;SuperviseResult&gt;;
+};
+
+export function supervise(options: SuperviseOptions): Supervisor {
+  const { script, env = process.env, baseDelayMs, maxDelayMs, maxRestarts, stableMs, onEvent = () =&gt; {} } = options;
+  let child: ChildProcess | undefined;
+  let waiting: NodeJS.Timeout | undefined;
+  let stopping = false;
+  let consecutive = 0; // 続けて落ちた回数（しばらく動けば 0 に戻す）
+  let total = 0; // 起動し直した回数（全部で）
+  let finish!: (r: SuperviseResult) =&gt; void;
+  const done = new Promise&lt;SuperviseResult&gt;((resolve) =&gt; {
+    finish = resolve;
+  });
+
+  function start() {
+    const startedAt = Date.now();
+    const c = spawn(process.execPath, [script], { env, stdio: &#x27;ignore&#x27; });
+    child = c;
+    if (c.pid !== undefined) onEvent({ type: &#x27;start&#x27;, pid: c.pid });
+    c.on(&#x27;exit&#x27;, (code, signal) =&gt; {
+      child = undefined;
+      onEvent({ type: &#x27;exit&#x27;, code, signal });
+      if (stopping) {
+        finish({ reason: &#x27;stopped&#x27;, restarts: total });
+        return;
+      }
+      if (Date.now() - startedAt &gt;= stableMs) consecutive = 0;
+      if (consecutive &gt;= maxRestarts) {
+        onEvent({ type: &#x27;give-up&#x27;, restarts: total });
+        finish({ reason: &#x27;gave-up&#x27;, restarts: total });
+        return;
+      }
+      const delayMs = Math.min(baseDelayMs * 2 ** consecutive, maxDelayMs);
+      consecutive += 1;
+      total += 1;
+      onEvent({ type: &#x27;wait&#x27;, delayMs, restarts: consecutive });
+      waiting = setTimeout(() =&gt; {
+        waiting = undefined;
+        start();
+      }, delayMs);
+    });
+  }
+  start();
+
+  return {
+    done,
+    async stop() {
+      stopping = true;
+      if (waiting !== undefined) {
+        // 待っている間なら、タイマーを止めて終わり（子はいない）
+        clearTimeout(waiting);
+        waiting = undefined;
+        finish({ reason: &#x27;stopped&#x27;, restarts: total });
+      } else {
+        child?.kill(&#x27;SIGTERM&#x27;);
+      }
+      await done;
+    },
+  };
+}</pre></div>
+</div></details>
+</div>
+<div class="ex" id="ex7">
+<h3 data-toc="7 本番の Cookie の設定と、名前の頭の決まり"><span class="badge b-app">応用</span>問題7 本番の Cookie の設定と、名前の頭の決まり<label class="check"><input type="checkbox" data-done="ex7">できた</label></h3>
+<div class="meta">本文 7.3 ／ 使うファイル: <a href="#f-exercises-cookie-rules-ts">cookie-rules.ts</a>、<a href="#f-exercises-cookie-rules-test-ts">cookie-rules.test.ts</a></div>
+<p><a href="#f-exercises-cookie-rules-ts">cookie-rules.ts</a> に、3つの関数を書いてください（本文 7.3節、第4部 第22章 2.2節）。</p>
+<div class="tbl"><table><tr><th>関数</th><th>すること</th></tr><tr><td><code>sessionCookie(env)</code></td><td>本番: 名前 <code>__Host-sid</code>、<code>{ httpOnly: true, secure: true, sameSite: &#x27;lax&#x27;, path: &#x27;/&#x27; }</code>。開発とテスト: 名前 <code>sid</code>、<code>secure: false</code>（ほかは同じ）</td></tr><tr><td><code>cookieProblems(name, options)</code></td><td>決まりに合わないところを、下の文で、この順に配列にして返す。合っていれば <code>[]</code></td></tr><tr><td><code>hstsHeader(env, maxAgeDays)</code></td><td>本番だけ <code>max-age=秒; includeSubDomains</code>。ほかは <code>undefined</code>。日数が 0 以上の整数でなければ例外</td></tr></table></div>
+<p><code>cookieProblems</code> が返す文:</p>
+<div class="tbl"><table><tr><th>名前・設定</th><th>文</th></tr><tr><td><code>__Host-</code> で始まり、<code>secure</code> が <code>false</code></td><td><code>__Host- には Secure が要ります</code></td></tr><tr><td><code>__Host-</code> で始まり、<code>path</code> が <code>/</code> でない（無いときも）</td><td><code>__Host- の path は / だけです</code></td></tr><tr><td><code>__Host-</code> で始まり、<code>domain</code> がある</td><td><code>__Host- には domain を付けられません</code></td></tr><tr><td><code>__Secure-</code> で始まり、<code>secure</code> が <code>false</code></td><td><code>__Secure- には Secure が要ります</code></td></tr><tr><td><code>sameSite</code> が <code>&#x27;none&#x27;</code> で、<code>secure</code> が <code>false</code></td><td><code>SameSite=None には Secure が要ります</code></td></tr></table></div>
+<pre class="code sh">$ node --test cookie-rules.test.ts   # 書く前は 8 個が失敗</pre>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<pre class="code js" data-cap="TypeScript">export function cookieProblems(name: string, options: CookieOptions): string[] {
+  const problems: string[] = [];
+  if (name.startsWith(&#x27;__Host-&#x27;)) {
+    if (!options.secure) problems.push(&#x27;__Host- には Secure が要ります&#x27;);
+    if (options.path !== &#x27;/&#x27;) problems.push(&#x27;__Host- の path は / だけです&#x27;);
+    if (options.domain !== undefined) problems.push(&#x27;__Host- には domain を付けられません&#x27;);
+  } else if (name.startsWith(&#x27;__Secure-&#x27;)) {
+    if (!options.secure) problems.push(&#x27;__Secure- には Secure が要ります&#x27;);
+  }
+  if (options.sameSite === &#x27;none&#x27; &amp;&amp; !options.secure) problems.push(&#x27;SameSite=None には Secure が要ります&#x27;);
+  return problems;
+}</pre>
+<ul><li>ブラウザは、決まりに合わない <code>__Host-</code>・<code>__Secure-</code> の Cookie を、黙って捨てます。エラーにはならないので、こういう確かめを起動のときやテストで動かしておくと、気づかないまま「ログインできない」を防げます。</li><li><code>hstsHeader</code> で本番だけにしているのは、mkcert（第2部 第8章）で <code>https://localhost</code> を開発に使っているときに送ると、ブラウザが localhost のほかのアプリまで HTTPS でしか開かなくなるからです（ブラウザは、http の応答の HSTS は無視します）。<code>max-age=0</code> は「覚えたものを忘れて」の合図なので、0 は許しています。</li><li>helmet（第10部 第55章 2節）も HSTS を付けます。helmet の既定は <code>max-age=31536000; includeSubDomains</code>（365 日）です。本番で初めて付けるときは、まず短い <code>max-age</code>（数分〜1日）で試し、問題が無いのを確かめてから延ばす、という進め方がよく勧められます。</li></ul>
+<div class="ans-file" id="f-solutions-cookie-rules-ts"><pre class="code js" data-cap="solutions/cookie-rules.ts">// 第60章 練習問題7の模範解答: 本番の Cookie の設定と、名前の頭の決まり（本文7.3節）
+
+export type CookieOptions = {
+  httpOnly: boolean;
+  secure: boolean;
+  sameSite: &#x27;strict&#x27; | &#x27;lax&#x27; | &#x27;none&#x27;;
+  path?: string;
+  domain?: string;
+};
+
+export function sessionCookie(env: &#x27;development&#x27; | &#x27;test&#x27; | &#x27;production&#x27;): { name: string; options: CookieOptions } {
+  const production = env === &#x27;production&#x27;;
+  return {
+    // __Host- は「HTTPS で、このホストだけ、パスは /」をブラウザに守らせる名前（第4部 第22章 2.2節）
+    name: production ? &#x27;__Host-sid&#x27; : &#x27;sid&#x27;,
+    options: { httpOnly: true, secure: production, sameSite: &#x27;lax&#x27;, path: &#x27;/&#x27; },
+  };
+}
+
+export function cookieProblems(name: string, options: CookieOptions): string[] {
+  const problems: string[] = [];
+  if (name.startsWith(&#x27;__Host-&#x27;)) {
+    if (!options.secure) problems.push(&#x27;__Host- には Secure が要ります&#x27;);
+    if (options.path !== &#x27;/&#x27;) problems.push(&#x27;__Host- の path は / だけです&#x27;);
+    if (options.domain !== undefined) problems.push(&#x27;__Host- には domain を付けられません&#x27;);
+  } else if (name.startsWith(&#x27;__Secure-&#x27;)) {
+    if (!options.secure) problems.push(&#x27;__Secure- には Secure が要ります&#x27;);
+  }
+  if (options.sameSite === &#x27;none&#x27; &amp;&amp; !options.secure) problems.push(&#x27;SameSite=None には Secure が要ります&#x27;);
+  return problems;
+}
+
+export function hstsHeader(env: &#x27;development&#x27; | &#x27;test&#x27; | &#x27;production&#x27;, maxAgeDays: number): string | undefined {
+  if (!Number.isInteger(maxAgeDays) || maxAgeDays &lt; 0) throw new Error(&#x27;日数は 0 以上の整数にしてください&#x27;);
+  // ブラウザは http の応答の HSTS を無視するが、mkcert で https://localhost を使っているときに送ると、
+  // localhost のほかのアプリまで https でしか開けなくなる。だから本番だけで送る
+  if (env !== &#x27;production&#x27;) return undefined;
+  return `max-age=${maxAgeDays * 24 * 60 * 60}; includeSubDomains`;
+}</pre></div>
+</div></details>
+</div>
+<div class="ex" id="ex8">
+<h3 data-toc="8 .env.example と見比べるコマンド"><span class="badge b-adv">発展</span>問題8 .env.example と見比べるコマンド<label class="check"><input type="checkbox" data-done="ex8">できた</label></h3>
+<div class="meta">本文 2.3 ／ 使うファイル: <a href="#f-exercises-check-env-ts">check-env.ts</a>、<a href="#f-exercises-check-env-test-ts">check-env.test.ts</a></div>
+<p><a href="#f-exercises-check-env-ts">check-env.ts</a> の <code>main(argv, env)</code> を書いて、次のコマンドを作ってください。設定の付け忘れと書き間違いを、デプロイの前に見つけるためのものです。</p>
+<pre class="code sh">$ node check-env.ts .env.example [--env-file .env] [--production]</pre>
+<ul><li><code>.env.example</code> を <code>util.parseEnv</code> で読む。<strong>値が空の名前</strong>（<code>SESSION_SECRETS=</code>）を「既定の値が無い＝本番では必須」とみなす</li><li>確かめる値は、<code>--env-file</code> のファイル（あれば）と環境変数 <code>env</code> を合わせたもの。同じ名前なら環境変数が勝つ（<code>node --env-file</code> と同じ）。空の文字列は、無いのと同じ</li><li><code>--env-file</code> のファイルにあって <code>.env.example</code> に無い名前ごとに <code>[注意] 名前: .env.example に無い名前です（書き間違い?）</code>（<code>.env.example</code> の所は、渡されたファイル名）</li><li>必須の名前に値が無ければ、<code>--production</code> のときは <code>[NG] 名前: 値がありません（本番では必須）</code>、無いときは <code>[注意] 名前: 値がありません（本番では必須）</code></li><li>最後に、<code>[NG]</code> があれば <code>N 件の必須の設定が足りません</code> と書いて終了コード 1、無ければ <code>問題ありません</code> と書いて 0</li><li><strong>値は、どこにも書かない</strong></li><li>使い方の間違い（ファイルの名前が無い、知らないオプション）と、読めないファイルは、標準エラー出力に理由を書いて終了コード 2</li></ul>
+<pre class="code sh">$ node --test check-env.test.ts   # 書く前は 6 個が失敗</pre>
+<details class="hint"><summary>ヒント</summary><div class="inner"><p> オプションは <code>util.parseArgs</code>（第3部 第16章）で読みます。知らないオプションがあると例外を投げるので、<code>try</code> で受けて 2 を返します。テストは、<code>env</code> に PATH なども渡さずに、コマンドを子プロセスとして動かします。</p></div></details>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<p><a href="#f-solutions-check-env-ts">check-env.ts</a> の流れは、次のとおりです。</p>
+<ol><li><code>parseArgs</code> でオプションを読む。知らないオプションは例外なので、<code>try</code> で受けて終了コード 2</li><li><code>.env.example</code> と <code>--env-file</code> のファイルを <code>readFile</code> → <code>parseEnv</code>。読めなければ終了コード 2</li><li><code>{ ...fromFile, ...env }</code> で合わせる（後ろに書いた環境変数が勝つ）</li><li>ファイルにあって例に無い名前に <code>[注意]</code></li><li>例で値が空の名前に、値があるかを見る。<code>--production</code> なら <code>[NG]</code> で数える、無ければ <code>[注意]</code></li></ol>
+<pre class="code js" data-cap="TypeScript">for (const [name, exampleValue] of Object.entries(example)) {
+  if (exampleValue !== &#x27;&#x27;) continue;
+  const value = actual[name];
+  if (value !== undefined &amp;&amp; value !== &#x27;&#x27;) continue;
+  if (production) {
+    console.log(`[NG] ${name}: 値がありません（本番では必須）`);
+    missing += 1;
+  } else {
+    console.log(`[注意] ${name}: 値がありません（本番では必須）`);
+  }
+}</pre>
+<ul><li>書き間違いの確かめは、<code>--env-file</code> のファイルだけを見ます。環境変数（<code>env</code>）には、<code>PATH</code>・<code>HOME</code> など、アプリと関係のない名前がたくさんあるからです。</li><li>値をどこにも書かないので、このコマンドの出力を CI のログに残しても安全です。CI（第11部 第59章）で、デプロイの前に <code>node check-env.ts .env.example --production</code> を動かすと、PaaS の設定の付け忘れに、デプロイの前に気づけます（第62章 7節）。</li><li><code>util.parseEnv</code> は、<code># コメント</code>・<code>&quot;…&quot;</code> で囲んだ値・<code>export 名前=値</code> も読めます。自分で <code>split(&#x27;=&#x27;)</code> するより、<code>node --env-file</code> と同じ読み方になるので安心です。</li></ul>
+<div class="ans-file" id="f-solutions-check-env-ts"><pre class="code js" data-cap="solutions/check-env.ts">// 第60章 練習問題8の模範解答: .env.example と見比べて、設定の漏れと書き間違いを知らせるコマンド（本文2・6節）
+// 使い方: node check-env.ts .env.example [--env-file .env] [--production]
+//   終了コード: 0 = 問題なし、1 = 足りない設定がある、2 = 使い方の間違い・ファイルが読めない
+import { readFile } from &#x27;node:fs/promises&#x27;;
+import { parseArgs, parseEnv } from &#x27;node:util&#x27;;
+
+const USAGE = &#x27;使い方: node check-env.ts .env.example [--env-file .env] [--production]&#x27;;
+
+/** ファイルを読んで parseEnv する。読めなければ undefined（理由は標準エラー出力に） */
+async function readEnvFile(file: string): Promise&lt;Record&lt;string, string&gt; | undefined&gt; {
+  try {
+    return parseEnv(await readFile(file, &#x27;utf8&#x27;)) as Record&lt;string, string&gt;;
+  } catch (err) {
+    console.error(`${file} を読めません: ${err instanceof Error ? err.message : String(err)}`);
+    return undefined;
+  }
+}
+
+export async function main(argv: string[], env: NodeJS.ProcessEnv): Promise&lt;number&gt; {
+  let parsed;
+  try {
+    parsed = parseArgs({
+      args: argv,
+      allowPositionals: true,
+      options: { &#x27;env-file&#x27;: { type: &#x27;string&#x27; }, production: { type: &#x27;boolean&#x27;, default: false } },
+    });
+  } catch (err) {
+    console.error(`${err instanceof Error ? err.message : String(err)}\n${USAGE}`);
+    return 2;
+  }
+  const [exampleFile] = parsed.positionals;
+  if (exampleFile === undefined || parsed.positionals.length &gt; 1) {
+    console.error(USAGE);
+    return 2;
+  }
+  const example = await readEnvFile(exampleFile);
+  if (example === undefined) return 2;
+  const envFile = parsed.values[&#x27;env-file&#x27;];
+  const fromFile = envFile === undefined ? {} : await readEnvFile(envFile);
+  if (fromFile === undefined) return 2;
+
+  // node --env-file と同じく、環境変数がファイルの値より強い（本文2.3節）
+  const actual: Record&lt;string, string | undefined&gt; = { ...fromFile, ...env };
+  const production = parsed.values.production;
+  let missing = 0;
+
+  // 1. ファイルに書いてあるのに、例に無い名前（書き間違いかもしれない）。環境変数は名前が多すぎるので見ない
+  for (const name of Object.keys(fromFile)) {
+    if (!(name in example)) console.log(`[注意] ${name}: ${exampleFile} に無い名前です（書き間違い?）`);
+  }
+  // 2. 例で値が空の名前（既定の値が無い）に、値があるか。値そのものは出さない
+  for (const [name, exampleValue] of Object.entries(example)) {
+    if (exampleValue !== &#x27;&#x27;) continue;
+    const value = actual[name];
+    if (value !== undefined &amp;&amp; value !== &#x27;&#x27;) continue;
+    if (production) {
+      console.log(`[NG] ${name}: 値がありません（本番では必須）`);
+      missing += 1;
+    } else {
+      console.log(`[注意] ${name}: 値がありません（本番では必須）`);
+    }
+  }
+  if (missing &gt; 0) {
+    console.log(`${missing} 件の必須の設定が足りません`);
+    return 1;
+  }
+  console.log(&#x27;問題ありません&#x27;);
+  return 0;
+}
+
+if (import.meta.main) {
+  process.exitCode = await main(process.argv.slice(2), process.env);
+}</pre></div>
+</div></details>
+</div>
+<div class="pager"><a href="#text">← 本文に戻る</a><a href="../../ch61-docker/html/index.html">次: 第61章 Docker でコンテナ化 →</a></div>
+</article>
+</section>
+<section class="view" id="view-samples" data-view="samples" hidden>
+<article>
+<h2 id="samples-top" data-toc="サンプルの一覧">第60章 サンプル</h2>
+<p>本文の「手を動かす」で書くプログラムの完成形です。うまく動かないときは、自分で書いたものと比べてください。動かすときは、章のフォルダ（<code>~/dev/part12/ch60-production</code>）で <code>node samples/○○.ts</code> と打ちます。サーバのサンプルは、どれもポート 9807 を使うので、1つずつ動かします（<code>Ctrl+C</code> で止める）。</p>
+<div class="tbl"><table><tr><th>ファイル</th><th>本文の節</th><th>ポート</th><th>中身</th></tr><tr><td><a href="#f-samples-env-demo-ts">env-demo.ts</a></td><td>1.2</td><td>9807</td><td><code>NODE_ENV</code> で、Express がエラーの中身を見せるかが変わる</td></tr><tr><td><a href="#f-samples-config-ts">config.ts</a></td><td>2.2</td><td></td><td>設定を環境変数から読む。本番で <code>SESSION_SECRET</code> が無ければ終了コード 1</td></tr><tr><td><a href="#f-samples-crash-ts">crash.ts</a></td><td>4.1</td><td>9807</td><td><code>/crash</code> で落ちるサーバ</td></tr><tr><td><a href="#f-samples-supervise-ts">supervise.ts</a></td><td>4.2</td><td></td><td>落ちたら、待つ時間を延ばしながら起動し直す見張り役</td></tr><tr><td><a href="#f-samples-rotate-ts">rotate.ts</a></td><td>6.2</td><td></td><td>鍵を配列で持ち、取り替える</td></tr><tr><td><a href="#f-samples-whoami-ts">whoami.ts</a></td><td>7.1</td><td>9807</td><td>アプリから見た客（<code>req.ip</code> など）。<code>TRUST_PROXY</code> で <code>trust proxy</code> を変える</td></tr><tr><td><a href="#f-samples-proxy-ts">proxy.ts</a></td><td>7.1</td><td>9808</td><td><code>X-Forwarded-…</code> を付けて 9807 へ渡す、いちばん小さなリバースプロキシ</td></tr><tr><td><a href="#f-samples-health-ts">health.ts</a></td><td>8.1</td><td>9807</td><td><code>/healthz</code> と <code>/readyz</code>（PostgreSQL に <code>SELECT 1</code>）</td></tr><tr><td><a href="#f-samples-tsconfig-json">tsconfig.json</a></td><td></td><td></td><td>このフォルダを <code>npx tsc</code> で確かめる設定</td></tr></table></div>
+<pre class="code sh">$ cd ~/dev/part12/ch60-production
+$ NODE_ENV=production node samples/env-demo.ts   # 別のターミナルで curl -i http://127.0.0.1:9807/boom
+$ node samples/supervise.ts samples/crash.ts      # 別のターミナルで curl http://127.0.0.1:9807/crash
+$ node samples/rotate.ts</pre>
+<h3 id="grp-samples" data-toc="samples/ のファイル">samples/ のファイル</h3>
+<div class="sample" id="f-samples-config-ts"><h4>samples/config.ts</h4><pre class="code js" data-cap="samples/config.ts">// 第60章 2.2節: 設定を環境変数から読み、起動するときに1回だけ確かめる。本番では、秘密の値が無ければ起動しない
+// 動かし方（章のフォルダで）: node samples/config.ts
+//                             NODE_ENV=production node samples/config.ts           → 終了コード 1
+//                             node --env-file=.env samples/config.ts              → .env から読む
+import { z } from &#x27;zod&#x27;;
+
+z.config(z.locales.ja()); // zod のエラーを日本語に（第7部 第38章）
+
+const Env = z.object({
+  NODE_ENV: z.enum([&#x27;development&#x27;, &#x27;test&#x27;, &#x27;production&#x27;]).default(&#x27;development&#x27;),
+  HOST: z.string().default(&#x27;127.0.0.1&#x27;),
+  PORT: z.string().regex(/^\d{1,5}$/).transform(Number).default(9807),
+  SESSION_SECRET: z.string().min(32).optional(),
+});
+
+export function loadConfig(env: NodeJS.ProcessEnv) {
+  const r = Env.safeParse(env);
+  if (!r.success) {
+    // 名前と理由だけを書く（値は書かない。秘密の値が、ログやターミナルに残らないように）
+    throw new Error(r.error.issues.map((i) =&gt; `${String(i.path[0])}: ${i.message}`).join(&#x27;\n&#x27;));
+  }
+  const e = r.data;
+  if (e.NODE_ENV === &#x27;production&#x27; &amp;&amp; e.SESSION_SECRET === undefined) {
+    throw new Error(&#x27;SESSION_SECRET は本番では必須です&#x27;);
+  }
+  return { ...e, SESSION_SECRET: e.SESSION_SECRET ?? &#x27;dev-only-session-secret-0123456789abcdef&#x27; };
+}
+
+if (import.meta.main) {
+  try {
+    const config = loadConfig(process.env);
+    // 秘密の値は、ログやターミナルに出さない（長さだけ）
+    console.log({ ...config, SESSION_SECRET: `（${config.SESSION_SECRET.length} 文字）` });
+  } catch (err) {
+    console.error(err instanceof Error ? err.message : err);
+    process.exitCode = 1;
+  }
+}</pre></div>
+<div class="sample" id="f-samples-crash-ts"><h4>samples/crash.ts</h4><pre class="code js" data-cap="samples/crash.ts">// 第60章 4.1節: ときどき落ちるサーバ（/crash で、受け取られない例外を起こす）
+// 動かし方（章のフォルダで）: node samples/crash.ts   別のターミナルで curl http://127.0.0.1:9807/crash
+import http from &#x27;node:http&#x27;;
+
+const startedAt = new Date().toISOString();
+const server = http.createServer((req, res) =&gt; {
+  if (req.url === &#x27;/crash&#x27;) {
+    res.end(&#x27;落ちます\n&#x27;);
+    // コールバックの中の throw は、どこにも受け取られないので、プロセスが終わる（第3部 第12章）
+    setTimeout(() =&gt; {
+      throw new Error(&#x27;思いがけないエラー&#x27;);
+    }, 10);
+    return;
+  }
+  res.end(`動いています（pid ${process.pid}、起動 ${startedAt}）\n`);
+});
+server.listen(9807, &#x27;127.0.0.1&#x27;, () =&gt; console.log(`pid ${process.pid}: http://127.0.0.1:9807/ で待っています`));
+// Ctrl+C（SIGINT）は、ターミナルから見張り役と子の両方に届く。どちらで止めても、1回だけ止める
+let stopping = false;
+for (const sig of [&#x27;SIGINT&#x27;, &#x27;SIGTERM&#x27;] as const) {
+  process.on(sig, () =&gt; {
+    if (stopping) return;
+    stopping = true;
+    console.log(`pid ${process.pid}: ${sig} を受け取ったので止めます`);
+    server.close(() =&gt; process.exit(0));
+  });
+}</pre></div>
+<div class="sample" id="f-samples-env-demo-ts"><h4>samples/env-demo.ts</h4><pre class="code js" data-cap="samples/env-demo.ts">// 第60章 1.2節: NODE_ENV で Express の動きが変わる（エラーの中身を見せるか）
+// 動かし方（章のフォルダで）: node samples/env-demo.ts           → 開発のつもり
+//                             NODE_ENV=production node samples/env-demo.ts
+// 別のターミナルで: curl -i http://127.0.0.1:9807/boom
+import express from &#x27;express&#x27;;
+
+const app = express();
+app.get(&#x27;/&#x27;, (_req, res) =&gt; {
+  res.send(`NODE_ENV=${process.env.NODE_ENV ?? &#x27;(なし)&#x27;}、app.get(&#x27;env&#x27;)=${app.get(&#x27;env&#x27;)}\n`);
+});
+app.get(&#x27;/boom&#x27;, () =&gt; {
+  throw new Error(&#x27;データベースのパスワード dev-only-password が違います&#x27;);
+});
+
+app.listen(9807, &#x27;127.0.0.1&#x27;, () =&gt; {
+  console.log(`http://127.0.0.1:9807/ で待っています（env: ${app.get(&#x27;env&#x27;)}）`);
+});</pre></div>
+<div class="sample" id="f-samples-health-ts"><h4>samples/health.ts</h4><details class="code-fold"><summary>コードを見る（46 行）</summary><div class="inner"><pre class="code js" data-cap="samples/health.ts">// 第60章 8.1節: /healthz（プロセスが動いているか）と /readyz（頼みを受けられるか。データベースに届くか）
+// 動かし方（章のフォルダで）: node samples/health.ts
+//   DATABASE_URL を変えると、届かないデータベースを試せる:
+//   DATABASE_URL=postgres://app:dev-only-password@127.0.0.1:5999/taskapi node samples/health.ts
+import express from &#x27;express&#x27;;
+import pg from &#x27;pg&#x27;;
+
+const pool = new pg.Pool({
+  connectionString: process.env.DATABASE_URL ?? &#x27;postgres://app:dev-only-password@127.0.0.1:5433/taskapi&#x27;,
+  connectionTimeoutMillis: 1000, // つなぐのに 1 秒より長くかかったらあきらめる
+});
+pool.on(&#x27;error&#x27;, () =&gt; {}); // 使っていない接続が切れても、プロセスを落とさない（第6部 第32章）
+
+/** promise が ms ミリ秒で終わらなければ、失敗にする */
+function withTimeout&lt;T&gt;(promise: Promise&lt;T&gt;, ms: number): Promise&lt;T&gt; {
+  return Promise.race([
+    promise,
+    new Promise&lt;never&gt;((_resolve, reject) =&gt; setTimeout(() =&gt; reject(new Error(`${ms} ms で終わりませんでした`)), ms).unref()),
+  ]);
+}
+
+let stopping = false;
+const app = express();
+app.get(&#x27;/healthz&#x27;, (_req, res) =&gt; {
+  res.json({ status: &#x27;ok&#x27; }); // ここではデータベースを見ない（見ると、DB が止まっただけでアプリまで起動し直される）
+});
+app.get(&#x27;/readyz&#x27;, async (_req, res) =&gt; {
+  if (stopping) {
+    res.status(503).json({ status: &#x27;stopping&#x27; });
+    return;
+  }
+  try {
+    await withTimeout(pool.query(&#x27;SELECT 1&#x27;), 1500);
+    res.json({ status: &#x27;ok&#x27;, db: &#x27;ok&#x27; });
+  } catch (err) {
+    // 理由はログに書き、応答には書かない（つなぎ先の名前やポートを外に見せない。第10部 第55章 10節）
+    console.error(&#x27;readyz: データベースに届きません:&#x27;, err instanceof Error ? err.message : err);
+    res.status(503).json({ status: &#x27;error&#x27;, db: &#x27;error&#x27; });
+  }
+});
+
+const server = app.listen(9807, &#x27;127.0.0.1&#x27;, () =&gt; console.log(&#x27;http://127.0.0.1:9807/healthz・/readyz で待っています&#x27;));
+process.on(&#x27;SIGTERM&#x27;, () =&gt; {
+  stopping = true; // まず /readyz を 503 にして、ロードバランサに「もう送らないで」と伝える
+  setTimeout(() =&gt; server.close(() =&gt; void pool.end()), 2000);
+});</pre></div></details></div>
+<div class="sample" id="f-samples-proxy-ts"><h4>samples/proxy.ts</h4><pre class="code js" data-cap="samples/proxy.ts">// 第60章 7.1節: いちばん小さなリバースプロキシ（PaaS やロードバランサの代わり）
+// 9808 で受けて、9807 のアプリへ渡す。そのとき X-Forwarded-For・X-Forwarded-Proto・X-Forwarded-Host を付ける
+// 動かし方（章のフォルダで）: node samples/proxy.ts
+//   本物の PaaS では、ここで HTTPS を終わらせる（第62章）。この練習では「https で来た」ことにして Proto に https と書く
+import http from &#x27;node:http&#x27;;
+
+const server = http.createServer((req, res) =&gt; {
+  const clientIp = req.socket.remoteAddress ?? &#x27;&#x27;;
+  // 前に届いた X-Forwarded-For があれば、その後ろに、今の相手を足す（客, プロキシ1, プロキシ2, … の順）
+  const prior = req.headers[&#x27;x-forwarded-for&#x27;];
+  const xff = prior === undefined ? clientIp : `${String(prior)}, ${clientIp}`;
+  const upstream = http.request(
+    {
+      host: &#x27;127.0.0.1&#x27;,
+      port: 9807,
+      method: req.method,
+      path: req.url,
+      headers: {
+        ...req.headers,
+        &#x27;x-forwarded-for&#x27;: xff,
+        &#x27;x-forwarded-proto&#x27;: &#x27;https&#x27;,
+        &#x27;x-forwarded-host&#x27;: req.headers.host ?? &#x27;&#x27;,
+      },
+    },
+    (up) =&gt; {
+      res.writeHead(up.statusCode ?? 502, up.headers);
+      up.pipe(res);
+    },
+  );
+  upstream.on(&#x27;error&#x27;, () =&gt; {
+    res.writeHead(502, { &#x27;content-type&#x27;: &#x27;text/plain; charset=utf-8&#x27; }).end(&#x27;アプリにつながりません\n&#x27;);
+  });
+  req.pipe(upstream);
+});
+
+server.listen(9808, &#x27;127.0.0.1&#x27;, () =&gt; {
+  console.log(&#x27;http://127.0.0.1:9808/ で受けて、http://127.0.0.1:9807/ へ渡します&#x27;);
+});</pre></div>
+<div class="sample" id="f-samples-rotate-ts"><h4>samples/rotate.ts</h4><pre class="code js" data-cap="samples/rotate.ts">// 第60章 6.2節: 鍵を取り替える。新しい鍵で署名し、確かめるときは新しい鍵と古い鍵の両方を試す
+// 動かし方（章のフォルダで）: node samples/rotate.ts
+import { createHmac, timingSafeEqual } from &#x27;node:crypto&#x27;;
+
+/** 値に、最初の鍵で署名を付ける（第4部 第22章の sign と同じ形: 値.署名） */
+function sign(value: string, keys: string[]): string {
+  const key = keys[0];
+  if (key === undefined) throw new Error(&#x27;鍵がありません&#x27;);
+  return `${value}.${createHmac(&#x27;sha256&#x27;, key).update(value).digest(&#x27;base64url&#x27;)}`;
+}
+
+/** どれかの鍵で署名が合えば、値を返す。どれでも合わなければ undefined */
+function unsign(signed: string, keys: string[]): string | undefined {
+  const dot = signed.lastIndexOf(&#x27;.&#x27;);
+  if (dot &lt; 0) return undefined;
+  const value = signed.slice(0, dot);
+  const given = Buffer.from(signed.slice(dot + 1));
+  for (const key of keys) {
+    const expected = Buffer.from(createHmac(&#x27;sha256&#x27;, key).update(value).digest(&#x27;base64url&#x27;));
+    if (expected.length === given.length &amp;&amp; timingSafeEqual(expected, given)) return value;
+  }
+  return undefined;
+}
+
+const OLD = &#x27;dev-only-old-key-0123456789abcdef0123&#x27;;
+const NEW = &#x27;dev-only-new-key-0123456789abcdef0123&#x27;;
+
+const before = sign(&#x27;user:42&#x27;, [OLD]); // 取り替える前に配った値（ブラウザの Cookie に入っている）
+console.log(&#x27;取り替える前に配った値:&#x27;, before);
+console.log(&#x27;1. 古い鍵だけ           :&#x27;, unsign(before, [OLD]));
+console.log(&#x27;2. 新しい鍵だけ         :&#x27;, unsign(before, [NEW]), &#x27;← 全員がログアウトしてしまう&#x27;);
+console.log(&#x27;3. [新しい鍵, 古い鍵]   :&#x27;, unsign(before, [NEW, OLD]), &#x27;← 古い値も読める&#x27;);
+const after = sign(&#x27;user:42&#x27;, [NEW, OLD]);
+console.log(&#x27;4. 取り替えた後に配る値 :&#x27;, after, &#x27;（新しい鍵で署名）&#x27;);
+console.log(&#x27;5. 古い鍵を外した後     :&#x27;, unsign(after, [NEW]), &#x27;／&#x27;, unsign(before, [NEW]));</pre></div>
+<div class="sample" id="f-samples-supervise-ts"><h4>samples/supervise.ts</h4><pre class="code js" data-cap="samples/supervise.ts">// 第60章 4.2節: 落ちたら起動し直す、小さな見張り役（Docker の restart や PaaS がしていること）
+// 動かし方（章のフォルダで）: node samples/supervise.ts samples/crash.ts
+//   Ctrl+C（SIGINT）か SIGTERM を受け取ったら、子に SIGTERM を伝え、子が終わったら自分も終わる（起動し直さない）
+import { spawn } from &#x27;node:child_process&#x27;;
+
+const [script, ...args] = process.argv.slice(2);
+if (script === undefined) {
+  console.error(&#x27;使い方: node samples/supervise.ts 動かすファイル.ts&#x27;);
+  process.exit(2);
+}
+
+let restarts = 0;
+let stopping = false;
+let child = start();
+
+function start() {
+  const c = spawn(process.execPath, [script ?? &#x27;&#x27;, ...args], { stdio: &#x27;inherit&#x27; });
+  c.on(&#x27;exit&#x27;, (code, signal) =&gt; {
+    if (stopping) {
+      console.log(`[見張り] 子が終わりました（code ${code}）。見張りも終わります`);
+      return;
+    }
+    // 1秒、2秒、4秒、… と待つ時間を延ばす（すぐ落ちるものを、休みなく起動し直さないように）。上限 30 秒
+    const wait = Math.min(1000 * 2 ** restarts, 30_000);
+    restarts += 1;
+    console.log(`[見張り] 子が終わりました（code ${code}、signal ${signal}）。${wait} ms 後に起動し直します（${restarts} 回目）`);
+    setTimeout(() =&gt; {
+      child = start();
+    }, wait);
+  });
+  return c;
+}
+
+for (const sig of [&#x27;SIGINT&#x27;, &#x27;SIGTERM&#x27;] as const) {
+  process.on(sig, () =&gt; {
+    stopping = true;
+    console.log(`[見張り] ${sig} を受け取りました。子に SIGTERM を送ります`);
+    child.kill(&#x27;SIGTERM&#x27;);
+  });
+}</pre></div>
+<div class="sample" id="f-samples-tsconfig-json"><h4>samples/tsconfig.json</h4><pre class="code js" data-cap="samples/tsconfig.json">{
+  &quot;extends&quot;: &quot;../../tsconfig.base.json&quot;,
+  &quot;include&quot;: [&quot;.&quot;]
+}</pre></div>
+<div class="sample" id="f-samples-whoami-ts"><h4>samples/whoami.ts</h4><pre class="code js" data-cap="samples/whoami.ts">// 第60章 7.1節: アプリから見た「客」（req.ip・req.protocol・req.hostname）。trust proxy で変わる
+// 動かし方（章のフォルダで）: node samples/whoami.ts          → trust proxy なし
+//                             TRUST_PROXY=1 node samples/whoami.ts
+// 別のターミナルで: curl http://127.0.0.1:9807/   または   プロキシ（samples/proxy.ts）を通して curl http://127.0.0.1:9808/
+import express from &#x27;express&#x27;;
+
+const app = express();
+// TRUST_PROXY が数字なら「前に何段のプロキシがあるか」、無ければ信じない（Express の既定）
+if (process.env.TRUST_PROXY !== undefined) app.set(&#x27;trust proxy&#x27;, Number(process.env.TRUST_PROXY));
+
+app.get(&#x27;/&#x27;, (req, res) =&gt; {
+  res.json({
+    socket: req.socket.remoteAddress, // TCP でつながってきた相手（プロキシの後ろなら、プロキシ）
+    ip: req.ip,
+    ips: req.ips,
+    protocol: req.protocol,
+    secure: req.secure,
+    hostname: req.hostname,
+    xff: req.get(&#x27;x-forwarded-for&#x27;) ?? null,
+  });
+});
+
+app.listen(9807, &#x27;127.0.0.1&#x27;, () =&gt; {
+  console.log(`http://127.0.0.1:9807/ で待っています（trust proxy: ${String(app.get(&#x27;trust proxy&#x27;))}）`);
+});</pre></div>
+<h3 id="grp-exercises" data-toc="exercises/ のファイル（練習問題で使う）">exercises/ のファイル（練習問題で使う）</h3>
+<div class="sample" id="f-exercises-check-env-test-ts"><h4>exercises/check-env.test.ts</h4><details class="code-fold"><summary>コードを見る（99 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/check-env.test.ts">// 練習問題8 のテスト（コマンドを子プロセスで動かす）
+// 使い方: node --test check-env.test.ts
+//   模範解答を試す: MODULE=../solutions/check-env.ts node --test check-env.test.ts
+import { test, before, after } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import { execFile } from &#x27;node:child_process&#x27;;
+import { mkdtemp, rm, writeFile } from &#x27;node:fs/promises&#x27;;
+import os from &#x27;node:os&#x27;;
+import path from &#x27;node:path&#x27;;
+import { promisify } from &#x27;node:util&#x27;;
+import { typeErrors } from &#x27;./typecheck.ts&#x27;;
+
+const file = path.resolve(import.meta.dirname, process.env.MODULE ?? &#x27;./check-env.ts&#x27;);
+const run = promisify(execFile);
+let dir = &#x27;&#x27;;
+
+const EXAMPLE = `# アプリの設定の例（値が空のものは、本番では必須）
+NODE_ENV=development
+PORT=9807
+SESSION_SECRETS=
+DATABASE_URL=
+LOG_LEVEL=info
+`;
+
+before(async () =&gt; {
+  dir = await mkdtemp(path.join(os.tmpdir(), &#x27;check-env-&#x27;));
+  await writeFile(path.join(dir, &#x27;.env.example&#x27;), EXAMPLE);
+});
+after(async () =&gt; {
+  await rm(dir, { recursive: true, force: true });
+});
+
+/** コマンドを動かして、終了コード・標準出力・標準エラー出力を返す。env は、これだけを渡す（PATH なども渡さない） */
+async function check(args: string[], env: Record&lt;string, string&gt; = {}) {
+  try {
+    const r = await run(process.execPath, [file, ...args], { cwd: dir, env });
+    return { code: 0, stdout: r.stdout, stderr: r.stderr };
+  } catch (err) {
+    const e = err as { code: number; stdout: string; stderr: string };
+    return { code: e.code, stdout: e.stdout, stderr: e.stderr };
+  }
+}
+
+test(&#x27;開発（--production なし）: 足りなくても [注意] だけで、終了コード 0&#x27;, async () =&gt; {
+  const r = await check([&#x27;.env.example&#x27;]);
+  assert.equal(r.code, 0, r.stderr);
+  assert.match(r.stdout, /^\[注意\] SESSION_SECRETS: 値がありません（本番では必須）$/m);
+  assert.match(r.stdout, /^\[注意\] DATABASE_URL: 値がありません（本番では必須）$/m);
+  assert.doesNotMatch(r.stdout, /PORT|LOG_LEVEL|NODE_ENV/); // 例に値があるもの（既定の値がある）は言わない
+});
+
+test(&#x27;--production: 値が空の名前が環境変数に無ければ [NG] で、終了コード 1&#x27;, async () =&gt; {
+  const r = await check([&#x27;.env.example&#x27;, &#x27;--production&#x27;], { DATABASE_URL: &#x27;postgres://app:dev-only-x@db/taskapi&#x27; });
+  assert.equal(r.code, 1);
+  assert.match(r.stdout, /^\[NG\] SESSION_SECRETS: 値がありません（本番では必須）$/m);
+  assert.doesNotMatch(r.stdout, /DATABASE_URL/);
+  assert.match(r.stdout, /^1 件の必須の設定が足りません$/m);
+});
+
+test(&#x27;--production: 全部そろっていれば「問題ありません」で 0。値は出さない&#x27;, async () =&gt; {
+  const r = await check([&#x27;.env.example&#x27;, &#x27;--production&#x27;], {
+    SESSION_SECRETS: &#x27;dev-only-secret-aaaaaaaaaaaaaaaaaaaaaaaa&#x27;,
+    DATABASE_URL: &#x27;postgres://app:dev-only-x@db/taskapi&#x27;,
+  });
+  assert.equal(r.code, 0, r.stdout + r.stderr);
+  assert.match(r.stdout, /^問題ありません$/m);
+  assert.doesNotMatch(r.stdout + r.stderr, /dev-only/);
+});
+
+test(&#x27;--env-file: ファイルの値も見る。例に無い名前は [注意]（書き間違い?）&#x27;, async () =&gt; {
+  await writeFile(path.join(dir, &#x27;.env&#x27;), &#x27;SESION_SECRETS=dev-only-typo\nDATABASE_URL=postgres://app:dev-only-x@db/taskapi\n&#x27;);
+  const r = await check([&#x27;.env.example&#x27;, &#x27;--env-file&#x27;, &#x27;.env&#x27;, &#x27;--production&#x27;]);
+  assert.equal(r.code, 1);
+  assert.match(r.stdout, /^\[注意\] SESION_SECRETS: \.env\.example に無い名前です（書き間違い\?）$/m);
+  assert.match(r.stdout, /^\[NG\] SESSION_SECRETS: 値がありません（本番では必須）$/m);
+  assert.doesNotMatch(r.stdout, /DATABASE_URL/);
+  assert.doesNotMatch(r.stdout + r.stderr, /dev-only/);
+});
+
+test(&#x27;空の値（SESSION_SECRETS=）は、無いのと同じ&#x27;, async () =&gt; {
+  const r = await check([&#x27;.env.example&#x27;, &#x27;--production&#x27;], { SESSION_SECRETS: &#x27;&#x27;, DATABASE_URL: &#x27;postgres://a@b/c&#x27; });
+  assert.equal(r.code, 1);
+  assert.match(r.stdout, /^\[NG\] SESSION_SECRETS/m);
+});
+
+test(&#x27;使い方の間違い・読めないファイルは、標準エラー出力に書いて終了コード 2&#x27;, async () =&gt; {
+  const none = await check([]);
+  assert.equal(none.code, 2);
+  assert.match(none.stderr, /使い方/);
+  const missing = await check([&#x27;nope.example&#x27;]);
+  assert.equal(missing.code, 2);
+  assert.match(missing.stderr, /nope\.example/);
+  const unknown = await check([&#x27;.env.example&#x27;, &#x27;--prod&#x27;]);
+  assert.equal(unknown.code, 2);
+});
+
+test(&#x27;型: tsc のエラーが無い&#x27;, () =&gt; {
+  assert.deepEqual(typeErrors([file]), []);
+});</pre></div></details></div>
+<div class="sample" id="f-exercises-check-env-ts"><h4>exercises/check-env.ts</h4><pre class="code js" data-cap="exercises/check-env.ts">// 第60章 練習問題8: .env.example と見比べて、設定の漏れと書き間違いを知らせるコマンド（本文2・6節）
+// 使い方: node check-env.ts .env.example [--env-file .env] [--production]
+//   終了コード: 0 = 問題なし、1 = 足りない設定がある、2 = 使い方の間違い・ファイルが読めない
+import { readFile } from &#x27;node:fs/promises&#x27;;
+import { parseArgs, parseEnv } from &#x27;node:util&#x27;;
+
+// 使ってよい: readFile、parseArgs、parseEnv
+void readFile;
+void parseArgs;
+void parseEnv;
+
+export async function main(argv: string[], env: NodeJS.ProcessEnv): Promise&lt;number&gt; {
+  // ここを書く
+  console.error(`まだ書いていません: ${argv.join(&#x27; &#x27;)} ${Object.keys(env).length}`);
+  return 2;
+}
+
+if (import.meta.main) {
+  process.exitCode = await main(process.argv.slice(2), process.env);
+}</pre></div>
+<div class="sample" id="f-exercises-client-ip-test-ts"><h4>exercises/client-ip.test.ts</h4><details class="code-fold"><summary>コードを見る（53 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/client-ip.test.ts">// 練習問題3 のテスト
+// 使い方: node --test client-ip.test.ts
+//   模範解答を試す: MODULE=../solutions/client-ip.ts node --test client-ip.test.ts
+import { test } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import path from &#x27;node:path&#x27;;
+import { pathToFileURL } from &#x27;node:url&#x27;;
+import { typeErrors } from &#x27;./typecheck.ts&#x27;;
+
+const file = path.resolve(import.meta.dirname, process.env.MODULE ?? &#x27;./client-ip.ts&#x27;);
+const { clientIp }: typeof import(&#x27;./client-ip.ts&#x27;) = await import(pathToFileURL(file).href);
+
+// 例の IP アドレスは、説明用の 192.0.2.0/24・198.51.100.0/24・203.0.113.0/24（RFC 5737）
+test(&#x27;プロキシを信じない（0 段）: つながってきた相手&#x27;, () =&gt; {
+  assert.equal(clientIp({ remoteAddress: &#x27;203.0.113.5&#x27;, forwardedFor: &#x27;192.0.2.10&#x27;, trustedHops: 0 }), &#x27;203.0.113.5&#x27;);
+});
+
+test(&#x27;1 段: X-Forwarded-For のいちばん右&#x27;, () =&gt; {
+  assert.equal(clientIp({ remoteAddress: &#x27;10.0.0.2&#x27;, forwardedFor: &#x27;192.0.2.10&#x27;, trustedHops: 1 }), &#x27;192.0.2.10&#x27;);
+});
+
+test(&#x27;1 段で、客が X-Forwarded-For を書いてきても、プロキシが足した右端を使う&#x27;, () =&gt; {
+  assert.equal(
+    clientIp({ remoteAddress: &#x27;10.0.0.2&#x27;, forwardedFor: &#x27;198.51.100.99, 192.0.2.10&#x27;, trustedHops: 1 }),
+    &#x27;192.0.2.10&#x27;,
+  );
+});
+
+test(&#x27;2 段: 右から2つ目&#x27;, () =&gt; {
+  assert.equal(
+    clientIp({ remoteAddress: &#x27;10.0.0.3&#x27;, forwardedFor: &#x27;198.51.100.99, 192.0.2.10, 10.0.0.2&#x27;, trustedHops: 2 }),
+    &#x27;192.0.2.10&#x27;,
+  );
+});
+
+test(&#x27;段の数がヘッダより多いときは、いちばん左&#x27;, () =&gt; {
+  assert.equal(clientIp({ remoteAddress: &#x27;10.0.0.2&#x27;, forwardedFor: &#x27;192.0.2.10&#x27;, trustedHops: 5 }), &#x27;192.0.2.10&#x27;);
+  assert.equal(clientIp({ remoteAddress: &#x27;10.0.0.2&#x27;, forwardedFor: undefined, trustedHops: 1 }), &#x27;10.0.0.2&#x27;);
+});
+
+test(&#x27;空白と空の要素は無視する&#x27;, () =&gt; {
+  assert.equal(clientIp({ remoteAddress: &#x27;10.0.0.2&#x27;, forwardedFor: &#x27; 192.0.2.10 ,, &#x27;, trustedHops: 1 }), &#x27;192.0.2.10&#x27;);
+});
+
+test(&#x27;IPv4 を写した IPv6（::ffff:）は IPv4 に直す&#x27;, () =&gt; {
+  assert.equal(clientIp({ remoteAddress: &#x27;::ffff:203.0.113.5&#x27;, forwardedFor: undefined, trustedHops: 0 }), &#x27;203.0.113.5&#x27;);
+  assert.equal(clientIp({ remoteAddress: &#x27;10.0.0.2&#x27;, forwardedFor: &#x27;::ffff:192.0.2.10&#x27;, trustedHops: 1 }), &#x27;192.0.2.10&#x27;);
+  assert.equal(clientIp({ remoteAddress: &#x27;2001:db8::1&#x27;, forwardedFor: undefined, trustedHops: 0 }), &#x27;2001:db8::1&#x27;);
+});
+
+test(&#x27;型: tsc のエラーが無い&#x27;, () =&gt; {
+  assert.deepEqual(typeErrors([file]), []);
+});</pre></div></details></div>
+<div class="sample" id="f-exercises-client-ip-ts"><h4>exercises/client-ip.ts</h4><pre class="code js" data-cap="exercises/client-ip.ts">// 第60章 練習問題3: プロキシの後ろで、客の IP アドレスを決める（本文7節）
+
+export type ClientIpInput = {
+  /** TCP でつながってきた相手（req.socket.remoteAddress） */
+  remoteAddress: string;
+  /** X-Forwarded-For ヘッダの値（無ければ undefined） */
+  forwardedFor: string | undefined;
+  /** 前に何段のプロキシがあるか（信じてよい段の数） */
+  trustedHops: number;
+};
+
+export function clientIp(input: ClientIpInput): string {
+  // ここを書く
+  throw new Error(`まだ書いていません: ${JSON.stringify(input)}`);
+}</pre></div>
+<div class="sample" id="f-exercises-config-test-ts"><h4>exercises/config.test.ts</h4><details class="code-fold"><summary>コードを見る（88 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/config.test.ts">// 練習問題1 のテスト
+// 使い方: node --test config.test.ts
+//   模範解答を試す: MODULE=../solutions/config.ts node --test config.test.ts
+import { test } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import path from &#x27;node:path&#x27;;
+import { pathToFileURL } from &#x27;node:url&#x27;;
+import { typeErrors } from &#x27;./typecheck.ts&#x27;;
+
+const file = path.resolve(import.meta.dirname, process.env.MODULE ?? &#x27;./config.ts&#x27;);
+const { loadConfig, ConfigError, DEV_DATABASE_URL, DEV_SESSION_SECRET }: typeof import(&#x27;./config.ts&#x27;) = await import(pathToFileURL(file).href);
+
+const SECRET_A = &#x27;dev-only-secret-aaaaaaaaaaaaaaaaaaaaaaaa&#x27;;
+const SECRET_B = &#x27;dev-only-secret-bbbbbbbbbbbbbbbbbbbbbbbb&#x27;;
+const DB = &#x27;postgres://app:dev-only-password@db.internal:5432/taskapi&#x27;;
+
+/** loadConfig が ConfigError を投げ、その names が expected であることを確かめる */
+function assertNames(env: Record&lt;string, string | undefined&gt;, expected: string[]) {
+  assert.throws(
+    () =&gt; loadConfig(env),
+    (err: unknown) =&gt; {
+      assert.ok(err instanceof ConfigError, `ConfigError ではありません: ${String(err)}`);
+      assert.deepEqual([...err.names].sort(), [...expected].sort());
+      return true;
+    },
+  );
+}
+
+test(&#x27;何も無ければ、開発の既定の値&#x27;, () =&gt; {
+  assert.deepEqual(loadConfig({}), {
+    env: &#x27;development&#x27;,
+    port: 9807,
+    sessionSecrets: [DEV_SESSION_SECRET],
+    databaseUrl: DEV_DATABASE_URL,
+  });
+});
+
+test(&#x27;PORT は数字だけ・0〜65535&#x27;, () =&gt; {
+  assert.equal(loadConfig({ PORT: &#x27;8080&#x27; }).port, 8080);
+  assert.equal(loadConfig({ PORT: &#x27;0&#x27; }).port, 0);
+  for (const bad of [&#x27;abc&#x27;, &#x27;80a&#x27;, &#x27;-1&#x27;, &#x27;65536&#x27;, &#x27;1e3&#x27;]) assertNames({ PORT: bad }, [&#x27;PORT&#x27;]);
+});
+
+test(&#x27;SESSION_SECRETS はカンマ区切り。空白を除き、どれも 32 文字以上&#x27;, () =&gt; {
+  assert.deepEqual(loadConfig({ SESSION_SECRETS: `${SECRET_A}, ${SECRET_B}` }).sessionSecrets, [SECRET_A, SECRET_B]);
+  assertNames({ SESSION_SECRETS: `${SECRET_A},short` }, [&#x27;SESSION_SECRETS&#x27;]);
+  assertNames({ SESSION_SECRETS: `${SECRET_A},,${SECRET_B}` }, [&#x27;SESSION_SECRETS&#x27;]);
+});
+
+test(&#x27;本番では SESSION_SECRETS と DATABASE_URL が必須（両方の名前を一度に知らせる）&#x27;, () =&gt; {
+  assertNames({ NODE_ENV: &#x27;production&#x27; }, [&#x27;SESSION_SECRETS&#x27;, &#x27;DATABASE_URL&#x27;]);
+  assertNames({ NODE_ENV: &#x27;production&#x27;, DATABASE_URL: DB }, [&#x27;SESSION_SECRETS&#x27;]);
+  assert.deepEqual(loadConfig({ NODE_ENV: &#x27;production&#x27;, SESSION_SECRETS: SECRET_A, DATABASE_URL: DB }), {
+    env: &#x27;production&#x27;,
+    port: 9807,
+    sessionSecrets: [SECRET_A],
+    databaseUrl: DB,
+  });
+});
+
+test(&#x27;空の文字列（.env に「PORT=」と書いた）は、書かなかったのと同じ&#x27;, () =&gt; {
+  assert.equal(loadConfig({ PORT: &#x27;&#x27;, SESSION_SECRETS: &#x27;&#x27; }).port, 9807);
+  assertNames({ NODE_ENV: &#x27;production&#x27;, SESSION_SECRETS: &#x27;&#x27;, DATABASE_URL: DB }, [&#x27;SESSION_SECRETS&#x27;]);
+});
+
+test(&#x27;DATABASE_URL は postgres:// か postgresql:// で始まる&#x27;, () =&gt; {
+  assertNames({ DATABASE_URL: &#x27;mysql://x@y/z&#x27; }, [&#x27;DATABASE_URL&#x27;]);
+  assert.equal(loadConfig({ DATABASE_URL: &#x27;postgresql://a@b/c&#x27; }).databaseUrl, &#x27;postgresql://a@b/c&#x27;);
+});
+
+test(&#x27;NODE_ENV は development・test・production のどれか&#x27;, () =&gt; {
+  assertNames({ NODE_ENV: &#x27;prod&#x27; }, [&#x27;NODE_ENV&#x27;]);
+  assert.equal(loadConfig({ NODE_ENV: &#x27;test&#x27; }).env, &#x27;test&#x27;);
+});
+
+test(&#x27;エラーのメッセージに、値（秘密）が入らない&#x27;, () =&gt; {
+  try {
+    loadConfig({ SESSION_SECRETS: &#x27;dev-only-tooshort&#x27;, DATABASE_URL: &#x27;mysql://user:dev-only-pass@h/d&#x27; });
+    assert.fail(&#x27;投げませんでした&#x27;);
+  } catch (err) {
+    assert.ok(err instanceof ConfigError);
+    assert.doesNotMatch(err.message, /dev-only-tooshort|dev-only-pass/);
+  }
+});
+
+test(&#x27;型: tsc のエラーが無い&#x27;, () =&gt; {
+  assert.deepEqual(typeErrors([file]), []);
+});</pre></div></details></div>
+<div class="sample" id="f-exercises-config-ts"><h4>exercises/config.ts</h4><pre class="code js" data-cap="exercises/config.ts">// 第60章 練習問題1: 本番で必須の設定を確かめる（本文2節）
+import { z } from &#x27;zod&#x27;;
+
+export class ConfigError extends Error {
+  /** 正しくなかった設定の名前（値は入れない） */
+  readonly names: string[];
+  constructor(names: string[]) {
+    super(`設定が正しくありません: ${names.join(&#x27;、&#x27;)}`);
+    this.name = &#x27;ConfigError&#x27;;
+    this.names = names;
+  }
+}
+
+/** 開発とテストで、DATABASE_URL が無いときに使うつなぎ先（第6部の compose.yaml） */
+export const DEV_DATABASE_URL = &#x27;postgres://app:dev-only-password@127.0.0.1:5433/taskapi&#x27;;
+/** 開発とテストで、SESSION_SECRETS が無いときに使う鍵 */
+export const DEV_SESSION_SECRET = &#x27;dev-only-session-secret-0123456789abcdef&#x27;;
+
+export type Config = {
+  env: &#x27;development&#x27; | &#x27;test&#x27; | &#x27;production&#x27;;
+  port: number;
+  sessionSecrets: string[];
+  databaseUrl: string;
+};
+
+// 使ってよい: z（zod）。使わずに if で書いてもよい
+void z;
+
+export function loadConfig(env: Record&lt;string, string | undefined&gt;): Config {
+  // ここを書く
+  throw new Error(`まだ書いていません: ${Object.keys(env).length}`);
+}</pre></div>
+<div class="sample" id="f-exercises-cookie-rules-test-ts"><h4>exercises/cookie-rules.test.ts</h4><details class="code-fold"><summary>コードを見る（66 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/cookie-rules.test.ts">// 練習問題7 のテスト
+// 使い方: node --test cookie-rules.test.ts
+//   模範解答を試す: MODULE=../solutions/cookie-rules.ts node --test cookie-rules.test.ts
+import { test } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import path from &#x27;node:path&#x27;;
+import { pathToFileURL } from &#x27;node:url&#x27;;
+import { typeErrors } from &#x27;./typecheck.ts&#x27;;
+
+const file = path.resolve(import.meta.dirname, process.env.MODULE ?? &#x27;./cookie-rules.ts&#x27;);
+const { sessionCookie, cookieProblems, hstsHeader }: typeof import(&#x27;./cookie-rules.ts&#x27;) = await import(pathToFileURL(file).href);
+
+const rejected = (err: unknown) =&gt; err instanceof Error &amp;&amp; !err.message.startsWith(&#x27;まだ書いていません&#x27;);
+
+test(&#x27;sessionCookie: 本番は __Host-sid・Secure・path /・domain なし&#x27;, () =&gt; {
+  assert.deepEqual(sessionCookie(&#x27;production&#x27;), {
+    name: &#x27;__Host-sid&#x27;,
+    options: { httpOnly: true, secure: true, sameSite: &#x27;lax&#x27;, path: &#x27;/&#x27; },
+  });
+});
+
+test(&#x27;sessionCookie: 開発とテストは sid・Secure なし（http://localhost で使うため）&#x27;, () =&gt; {
+  for (const env of [&#x27;development&#x27;, &#x27;test&#x27;] as const) {
+    assert.deepEqual(sessionCookie(env), { name: &#x27;sid&#x27;, options: { httpOnly: true, secure: false, sameSite: &#x27;lax&#x27;, path: &#x27;/&#x27; } });
+  }
+});
+
+test(&#x27;cookieProblems: 決まりどおりなら空の配列&#x27;, () =&gt; {
+  const { name, options } = sessionCookie(&#x27;production&#x27;);
+  assert.deepEqual(cookieProblems(name, options), []);
+  assert.deepEqual(cookieProblems(&#x27;sid&#x27;, { httpOnly: true, secure: false, sameSite: &#x27;lax&#x27; }), []);
+});
+
+test(&#x27;cookieProblems: __Host- は Secure・path / ・domain なし（足りないものを全部）&#x27;, () =&gt; {
+  assert.deepEqual(cookieProblems(&#x27;__Host-sid&#x27;, { httpOnly: true, secure: false, sameSite: &#x27;lax&#x27;, path: &#x27;/app&#x27;, domain: &#x27;example.com&#x27; }), [
+    &#x27;__Host- には Secure が要ります&#x27;,
+    &#x27;__Host- の path は / だけです&#x27;,
+    &#x27;__Host- には domain を付けられません&#x27;,
+  ]);
+  assert.deepEqual(cookieProblems(&#x27;__Host-sid&#x27;, { httpOnly: true, secure: true, sameSite: &#x27;lax&#x27; }), [&#x27;__Host- の path は / だけです&#x27;]);
+});
+
+test(&#x27;cookieProblems: __Secure- は Secure が要る&#x27;, () =&gt; {
+  assert.deepEqual(cookieProblems(&#x27;__Secure-pref&#x27;, { httpOnly: false, secure: false, sameSite: &#x27;lax&#x27; }), [&#x27;__Secure- には Secure が要ります&#x27;]);
+  assert.deepEqual(cookieProblems(&#x27;__Secure-pref&#x27;, { httpOnly: false, secure: true, sameSite: &#x27;lax&#x27;, domain: &#x27;example.com&#x27; }), []);
+});
+
+test(&#x27;cookieProblems: SameSite=None には Secure が要る&#x27;, () =&gt; {
+  assert.deepEqual(cookieProblems(&#x27;widget&#x27;, { httpOnly: true, secure: false, sameSite: &#x27;none&#x27; }), [&#x27;SameSite=None には Secure が要ります&#x27;]);
+});
+
+test(&#x27;hstsHeader: 本番だけ。日数を秒にする&#x27;, () =&gt; {
+  assert.equal(hstsHeader(&#x27;production&#x27;, 365), &#x27;max-age=31536000; includeSubDomains&#x27;);
+  assert.equal(hstsHeader(&#x27;production&#x27;, 1), &#x27;max-age=86400; includeSubDomains&#x27;);
+  assert.equal(hstsHeader(&#x27;development&#x27;, 365), undefined);
+  assert.equal(hstsHeader(&#x27;test&#x27;, 365), undefined);
+});
+
+test(&#x27;hstsHeader: 日数は 0 以上の整数（0 は「忘れて」の合図）&#x27;, () =&gt; {
+  assert.equal(hstsHeader(&#x27;production&#x27;, 0), &#x27;max-age=0; includeSubDomains&#x27;);
+  for (const bad of [-1, 1.5, Number.NaN]) assert.throws(() =&gt; hstsHeader(&#x27;production&#x27;, bad), rejected, String(bad));
+});
+
+test(&#x27;型: tsc のエラーが無い&#x27;, () =&gt; {
+  assert.deepEqual(typeErrors([file]), []);
+});</pre></div></details></div>
+<div class="sample" id="f-exercises-cookie-rules-ts"><h4>exercises/cookie-rules.ts</h4><pre class="code js" data-cap="exercises/cookie-rules.ts">// 第60章 練習問題7: 本番の Cookie の設定と、名前の頭の決まり（本文7.3節）
+
+export type CookieOptions = {
+  httpOnly: boolean;
+  secure: boolean;
+  sameSite: &#x27;strict&#x27; | &#x27;lax&#x27; | &#x27;none&#x27;;
+  path?: string;
+  domain?: string;
+};
+
+export function sessionCookie(env: &#x27;development&#x27; | &#x27;test&#x27; | &#x27;production&#x27;): { name: string; options: CookieOptions } {
+  // ここを書く
+  throw new Error(`まだ書いていません: ${env}`);
+}
+
+export function cookieProblems(name: string, options: CookieOptions): string[] {
+  // ここを書く
+  throw new Error(`まだ書いていません: ${name} ${JSON.stringify(options)}`);
+}
+
+export function hstsHeader(env: &#x27;development&#x27; | &#x27;test&#x27; | &#x27;production&#x27;, maxAgeDays: number): string | undefined {
+  // ここを書く
+  throw new Error(`まだ書いていません: ${env} ${maxAgeDays}`);
+}</pre></div>
+<div class="sample" id="f-exercises-health-test-ts"><h4>exercises/health.test.ts</h4><details class="code-fold"><summary>コードを見る（79 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/health.test.ts">// 練習問題5 のテスト
+// 使い方: node --test health.test.ts
+//   模範解答を試す: MODULE=../solutions/health.ts node --test health.test.ts
+import { test } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import type { AddressInfo } from &#x27;node:net&#x27;;
+import path from &#x27;node:path&#x27;;
+import { pathToFileURL } from &#x27;node:url&#x27;;
+import express from &#x27;express&#x27;;
+import { typeErrors } from &#x27;./typecheck.ts&#x27;;
+
+const file = path.resolve(import.meta.dirname, process.env.MODULE ?? &#x27;./health.ts&#x27;);
+const { createHealthRouter }: typeof import(&#x27;./health.ts&#x27;) = await import(pathToFileURL(file).href);
+
+/** ルーターを付けたアプリを空いているポートで起動し、path を GET して、状態・ヘッダ・本文と、かかった時間を返す */
+async function get(options: Parameters&lt;typeof createHealthRouter&gt;[0], urlPath: string) {
+  const app = express();
+  app.use(createHealthRouter(options));
+  const server = app.listen(0, &#x27;127.0.0.1&#x27;);
+  await new Promise((resolve) =&gt; server.once(&#x27;listening&#x27;, resolve));
+  const { port } = server.address() as AddressInfo;
+  try {
+    const started = performance.now();
+    const res = await fetch(`http://127.0.0.1:${port}${urlPath}`, { signal: AbortSignal.timeout(5000) });
+    const body: unknown = await res.json();
+    return { status: res.status, cacheControl: res.headers.get(&#x27;cache-control&#x27;), body, ms: performance.now() - started };
+  } finally {
+    server.close();
+  }
+}
+
+const ok = async () =&gt; {};
+const fail = async () =&gt; {
+  throw new Error(&#x27;connect ECONNREFUSED 10.0.0.5:5432&#x27;);
+};
+const hang = () =&gt; new Promise&lt;never&gt;(() =&gt; {});
+const base = { timeoutMs: 200, isStopping: () =&gt; false };
+
+test(&#x27;/healthz は、確かめをせずに 200 と {status: ok}（no-store）&#x27;, async () =&gt; {
+  let called = false;
+  const r = await get({ ...base, checks: { db: async () =&gt; void (called = true) } }, &#x27;/healthz&#x27;);
+  assert.deepEqual([r.status, r.cacheControl, r.body], [200, &#x27;no-store&#x27;, { status: &#x27;ok&#x27; }]);
+  assert.equal(called, false);
+});
+
+test(&#x27;/readyz: 全部 ok なら 200 と、名前ごとの結果&#x27;, async () =&gt; {
+  const r = await get({ ...base, checks: { db: ok, redis: ok } }, &#x27;/readyz&#x27;);
+  assert.deepEqual([r.status, r.cacheControl, r.body], [200, &#x27;no-store&#x27;, { status: &#x27;ok&#x27;, checks: { db: &#x27;ok&#x27;, redis: &#x27;ok&#x27; } }]);
+});
+
+test(&#x27;/readyz: 1つでも失敗なら 503。理由（中の住所）は応答に書かない&#x27;, async () =&gt; {
+  const r = await get({ ...base, checks: { db: fail, redis: ok } }, &#x27;/readyz&#x27;);
+  assert.deepEqual([r.status, r.body], [503, { status: &#x27;error&#x27;, checks: { db: &#x27;error&#x27;, redis: &#x27;ok&#x27; } }]);
+  assert.doesNotMatch(JSON.stringify(r.body), /10\.0\.0\.5|ECONNREFUSED/);
+});
+
+test(&#x27;/readyz: 終わらない確かめは timeoutMs で打ち切って error&#x27;, async () =&gt; {
+  const r = await get({ ...base, checks: { db: hang, redis: ok } }, &#x27;/readyz&#x27;);
+  assert.deepEqual([r.status, r.body], [503, { status: &#x27;error&#x27;, checks: { db: &#x27;error&#x27;, redis: &#x27;ok&#x27; } }]);
+  assert.ok(r.ms &lt; 1000, `${Math.round(r.ms)} ms かかりました`);
+});
+
+test(&#x27;/readyz: 確かめは同時に動かす（200 ms × 3 でも、待つのは約 200 ms）&#x27;, async () =&gt; {
+  const slow = () =&gt; new Promise((resolve) =&gt; setTimeout(resolve, 150));
+  const r = await get({ ...base, timeoutMs: 1000, checks: { a: slow, b: slow, c: slow } }, &#x27;/readyz&#x27;);
+  assert.equal(r.status, 200);
+  assert.ok(r.ms &lt; 400, `${Math.round(r.ms)} ms かかりました`);
+});
+
+test(&#x27;/readyz: 止めている途中なら、確かめずに 503 と {status: stopping}&#x27;, async () =&gt; {
+  let called = false;
+  const r = await get({ ...base, isStopping: () =&gt; true, checks: { db: async () =&gt; void (called = true) } }, &#x27;/readyz&#x27;);
+  assert.deepEqual([r.status, r.body], [503, { status: &#x27;stopping&#x27; }]);
+  assert.equal(called, false);
+});
+
+test(&#x27;型: tsc のエラーが無い&#x27;, () =&gt; {
+  assert.deepEqual(typeErrors([file]), []);
+});</pre></div></details></div>
+<div class="sample" id="f-exercises-health-ts"><h4>exercises/health.ts</h4><pre class="code js" data-cap="exercises/health.ts">// 第60章 練習問題5: /healthz と /readyz のルーター（本文8節）
+import { Router } from &#x27;express&#x27;;
+
+export type HealthOptions = {
+  /** 頼みを受ける前に確かめるもの。名前 → 確かめる関数（失敗なら reject） */
+  checks: Record&lt;string, () =&gt; Promise&lt;unknown&gt;&gt;;
+  /** 1つの確かめを待つ時間（ミリ秒） */
+  timeoutMs: number;
+  /** 止めている途中なら true */
+  isStopping: () =&gt; boolean;
+};
+
+export function createHealthRouter(options: HealthOptions): Router {
+  const router = Router();
+  // ここを書く
+  void options;
+  router.use(() =&gt; {
+    throw new Error(&#x27;まだ書いていません&#x27;);
+  });
+  return router;
+}</pre></div>
+<div class="sample" id="f-exercises-predict-md"><h4>exercises/predict.md</h4><pre class="code sh-file" data-cap="exercises/predict.md"># 第60章 練習問題4: 考えて答える
+
+本文を読み返しながら、次の問いに答えてください。手で試せるものは、試して確かめてもかまいません。答えは [../solutions/README.md](../solutions/README.md) の問題4にあります。
+
+## 問1
+
+本文 2.3節の `.env` に `PORT=9807` と書き、シェルで `export PORT=9900` と打ってから、`node --env-file=.env config.ts` を動かしました。`PORT` はどちらになりますか。`export` は、そのシェルから起動するすべてのコマンドに環境変数を渡す命令です（第1部 第1章）。
+
+## 問2
+
+本文 4.2節の `supervise.ts` で、`crash.ts` の代わりに、書き間違いで起動してすぐ落ちる（`import` の名前を間違えた）ファイルを見張らせました。何もしないと、10分後に、起動し直した回数はおよそ何回になっていますか。待つ時間は 1・2・4・… 秒で、上限が 30 秒です。また、この動きの困るところを1つ挙げてください。
+
+## 問3
+
+本文 6.2節の取り替えで、手順1の `SESSION_SECRETS` を、間違えて `古い鍵,新しい鍵` の順に書きました。何が起きますか。手順3（古い鍵を外す）まで進めたとき、どうなりますか。
+
+## 問4
+
+PaaS のロードバランサ（1段）の後ろで、`app.set(&#x27;trust proxy&#x27;, true)` にしました。ログイン（第10部 第51章 6節）の失敗の回数を `req.ip` ごとに数えて、10回で止めています。悪意のある人は、この制限をどうやってすり抜けられますか。どう直しますか。
+
+## 問5
+
+ある人が、`/healthz` で `SELECT 1` を動かすように書き換えました。データベースが 2 分間メンテナンスで止まったとき、アプリが 3 つ動いていたら、何が起きますか。
+
+## 問6
+
+`trust proxy` を付け忘れて、本番に出しました。express-session の Cookie は `secure: true` にしてあります。ログインの画面で、正しいパスワードを入れると何が起きますか。</pre></div>
+<div class="sample" id="f-exercises-rotation-test-ts"><h4>exercises/rotation.test.ts</h4><details class="code-fold"><summary>コードを見る（54 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/rotation.test.ts">// 練習問題2 のテスト
+// 使い方: node --test rotation.test.ts
+//   模範解答を試す: MODULE=../solutions/rotation.ts node --test rotation.test.ts
+import { test } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import path from &#x27;node:path&#x27;;
+import { pathToFileURL } from &#x27;node:url&#x27;;
+import { typeErrors } from &#x27;./typecheck.ts&#x27;;
+
+const file = path.resolve(import.meta.dirname, process.env.MODULE ?? &#x27;./rotation.ts&#x27;);
+const { sign, unsign, needsResign, mac }: typeof import(&#x27;./rotation.ts&#x27;) = await import(pathToFileURL(file).href);
+
+const OLD = &#x27;dev-only-old-key-0123456789abcdef0123&#x27;;
+const NEW = &#x27;dev-only-new-key-0123456789abcdef0123&#x27;;
+const rejected = (err: unknown) =&gt; err instanceof Error &amp;&amp; !err.message.startsWith(&#x27;まだ書いていません&#x27;);
+
+test(&#x27;sign: 最初の鍵で「値.署名」を作る&#x27;, () =&gt; {
+  assert.equal(sign(&#x27;user:42&#x27;, [NEW, OLD]), `user:42.${mac(&#x27;user:42&#x27;, NEW)}`);
+});
+
+test(&#x27;sign: 鍵が無ければ例外&#x27;, () =&gt; {
+  assert.throws(() =&gt; sign(&#x27;user:42&#x27;, []), rejected);
+});
+
+test(&#x27;unsign: 今の鍵で合えば keyIndex 0&#x27;, () =&gt; {
+  assert.deepEqual(unsign(sign(&#x27;user:42&#x27;, [NEW]), [NEW, OLD]), { value: &#x27;user:42&#x27;, keyIndex: 0 });
+});
+
+test(&#x27;unsign: 古い鍵で合えば keyIndex 1&#x27;, () =&gt; {
+  assert.deepEqual(unsign(sign(&#x27;user:42&#x27;, [OLD]), [NEW, OLD]), { value: &#x27;user:42&#x27;, keyIndex: 1 });
+});
+
+test(&#x27;unsign: 値に . が入っていても、最後の . で分ける&#x27;, () =&gt; {
+  assert.deepEqual(unsign(sign(&#x27;a.b.c&#x27;, [NEW]), [NEW]), { value: &#x27;a.b.c&#x27;, keyIndex: 0 });
+});
+
+test(&#x27;unsign: どの鍵でも合わない・形が違うものは undefined&#x27;, () =&gt; {
+  const s = sign(&#x27;user:42&#x27;, [OLD]);
+  assert.equal(unsign(s, [NEW]), undefined);
+  assert.equal(unsign(s.replace(&#x27;user:42&#x27;, &#x27;user:43&#x27;), [OLD]), undefined);
+  assert.equal(unsign(&#x27;user:42&#x27;, [OLD]), undefined);
+  assert.equal(unsign(`${s}x`, [OLD]), undefined);
+  assert.equal(unsign(&#x27;&#x27;, [OLD]), undefined);
+});
+
+test(&#x27;needsResign: 古い鍵で合ったときだけ true（付け直して、次から今の鍵の値を配る）&#x27;, () =&gt; {
+  assert.equal(needsResign(sign(&#x27;v&#x27;, [OLD]), [NEW, OLD]), true);
+  assert.equal(needsResign(sign(&#x27;v&#x27;, [NEW]), [NEW, OLD]), false);
+  assert.equal(needsResign(&#x27;v.bad&#x27;, [NEW, OLD]), false);
+});
+
+test(&#x27;型: tsc のエラーが無い&#x27;, () =&gt; {
+  assert.deepEqual(typeErrors([file]), []);
+});</pre></div></details></div>
+<div class="sample" id="f-exercises-rotation-ts"><h4>exercises/rotation.ts</h4><pre class="code js" data-cap="exercises/rotation.ts">// 第60章 練習問題2: 鍵を取り替えられる署名（本文6.2節）
+import { createHmac, timingSafeEqual } from &#x27;node:crypto&#x27;;
+
+/** 確かめに通ったときの結果。keyIndex は、合った鍵の位置（0 なら今の鍵、1 以上なら古い鍵） */
+export type Verified = { value: string; keyIndex: number };
+
+/** 署名の部分（HMAC-SHA256 を base64url にしたもの）を作る。使ってよい */
+export function mac(value: string, key: string): string {
+  return createHmac(&#x27;sha256&#x27;, key).update(value).digest(&#x27;base64url&#x27;);
+}
+
+// 使ってよい: timingSafeEqual
+void timingSafeEqual;
+
+export function sign(value: string, keys: string[]): string {
+  // ここを書く
+  throw new Error(`まだ書いていません: ${value} ${keys.length}`);
+}
+
+export function unsign(signed: string, keys: string[]): Verified | undefined {
+  // ここを書く
+  throw new Error(`まだ書いていません: ${signed} ${keys.length}`);
+}
+
+export function needsResign(signed: string, keys: string[]): boolean {
+  // ここを書く
+  throw new Error(`まだ書いていません: ${signed} ${keys.length}`);
+}</pre></div>
+<div class="sample" id="f-exercises-supervise-test-ts"><h4>exercises/supervise.test.ts</h4><details class="code-fold"><summary>コードを見る（92 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/supervise.test.ts">// 練習問題6 のテスト（子のプログラムを本当に起動するので、全部で数秒かかります）
+// 使い方: node --test supervise.test.ts
+//   模範解答を試す: MODULE=../solutions/supervise.ts node --test supervise.test.ts
+import { test } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import path from &#x27;node:path&#x27;;
+import { pathToFileURL } from &#x27;node:url&#x27;;
+import { typeErrors } from &#x27;./typecheck.ts&#x27;;
+
+const file = path.resolve(import.meta.dirname, process.env.MODULE ?? &#x27;./supervise.ts&#x27;);
+const { supervise }: typeof import(&#x27;./supervise.ts&#x27;) = await import(pathToFileURL(file).href);
+type SuperviseEvent = import(&#x27;./supervise.ts&#x27;).SuperviseEvent;
+
+const fixture = (name: string) =&gt; path.join(import.meta.dirname, &#x27;fixtures&#x27;, name);
+const sleep = (ms: number) =&gt; new Promise((resolve) =&gt; setTimeout(resolve, ms));
+
+test(&#x27;すぐ落ちる子: 待つ時間を倍にしながら起動し直し、上限を超えたらあきらめる&#x27;, async () =&gt; {
+  const events: SuperviseEvent[] = [];
+  const s = supervise({ script: fixture(&#x27;exit1.ts&#x27;), baseDelayMs: 20, maxDelayMs: 1000, maxRestarts: 3, stableMs: 5000, onEvent: (e) =&gt; events.push(e) });
+  const result = await s.done;
+  assert.deepEqual(result, { reason: &#x27;gave-up&#x27;, restarts: 3 });
+  assert.equal(events.filter((e) =&gt; e.type === &#x27;start&#x27;).length, 4);
+  assert.deepEqual(
+    events.filter((e) =&gt; e.type === &#x27;wait&#x27;),
+    [
+      { type: &#x27;wait&#x27;, delayMs: 20, restarts: 1 },
+      { type: &#x27;wait&#x27;, delayMs: 40, restarts: 2 },
+      { type: &#x27;wait&#x27;, delayMs: 80, restarts: 3 },
+    ],
+  );
+  assert.deepEqual(events.at(-1), { type: &#x27;give-up&#x27;, restarts: 3 });
+  const exits = events.filter((e) =&gt; e.type === &#x27;exit&#x27;);
+  assert.ok(exits.every((e) =&gt; e.code === 1));
+});
+
+test(&#x27;待つ時間は maxDelayMs で止まる&#x27;, async () =&gt; {
+  const events: SuperviseEvent[] = [];
+  const s = supervise({ script: fixture(&#x27;exit1.ts&#x27;), baseDelayMs: 10, maxDelayMs: 30, maxRestarts: 4, stableMs: 5000, onEvent: (e) =&gt; events.push(e) });
+  await s.done;
+  assert.deepEqual(
+    events.flatMap((e) =&gt; (e.type === &#x27;wait&#x27; ? [e.delayMs] : [])),
+    [10, 20, 30, 30],
+  );
+});
+
+test(&#x27;stop(): 子に SIGTERM を送り、子が終わってから解決する。起動し直さない&#x27;, async () =&gt; {
+  const events: SuperviseEvent[] = [];
+  const s = supervise({ script: fixture(&#x27;stay.ts&#x27;), baseDelayMs: 10, maxDelayMs: 100, maxRestarts: 3, stableMs: 5000, onEvent: (e) =&gt; events.push(e) });
+  await sleep(300);
+  await s.stop();
+  assert.deepEqual(await s.done, { reason: &#x27;stopped&#x27;, restarts: 0 });
+  assert.deepEqual(
+    events.map((e) =&gt; e.type),
+    [&#x27;start&#x27;, &#x27;exit&#x27;],
+  );
+  const exit = events[1];
+  assert.ok(exit?.type === &#x27;exit&#x27; &amp;&amp; exit.code === 0, JSON.stringify(exit));
+});
+
+test(&#x27;しばらく動いてから落ちた（stableMs より長い）なら、続けて落ちた回数を 0 に戻す&#x27;, async () =&gt; {
+  const events: SuperviseEvent[] = [];
+  const s = supervise({
+    script: fixture(&#x27;flaky.ts&#x27;),
+    env: { ...process.env, RUN_MS: &#x27;150&#x27; },
+    baseDelayMs: 10,
+    maxDelayMs: 100,
+    maxRestarts: 1,
+    stableMs: 50,
+    onEvent: (e) =&gt; events.push(e),
+  });
+  await sleep(1500);
+  await s.stop();
+  const result = await s.done;
+  assert.equal(result.reason, &#x27;stopped&#x27;);
+  assert.ok(result.restarts &gt;= 2, `restarts: ${result.restarts}`);
+  // 毎回、1回目の待ち時間（10 ms）に戻っている
+  assert.ok(events.filter((e) =&gt; e.type === &#x27;wait&#x27;).every((e) =&gt; e.type === &#x27;wait&#x27; &amp;&amp; e.delayMs === 10 &amp;&amp; e.restarts === 1));
+});
+
+test(&#x27;待っている間に stop() したら、もう起動しない&#x27;, async () =&gt; {
+  const events: SuperviseEvent[] = [];
+  const s = supervise({ script: fixture(&#x27;exit1.ts&#x27;), baseDelayMs: 500, maxDelayMs: 500, maxRestarts: 5, stableMs: 5000, onEvent: (e) =&gt; events.push(e) });
+  await sleep(250); // 最初の子が落ちて、500 ms 待っているところ
+  await s.stop();
+  assert.equal((await s.done).reason, &#x27;stopped&#x27;);
+  await sleep(600);
+  assert.equal(events.filter((e) =&gt; e.type === &#x27;start&#x27;).length, 1);
+});
+
+test(&#x27;型: tsc のエラーが無い&#x27;, () =&gt; {
+  assert.deepEqual(typeErrors([file]), []);
+});</pre></div></details></div>
+<div class="sample" id="f-exercises-supervise-ts"><h4>exercises/supervise.ts</h4><pre class="code js" data-cap="exercises/supervise.ts">// 第60章 練習問題6: 落ちたら起動し直す見張り役（本文4.2節の supervise.ts を、関数にして決まりを足す）
+import { spawn } from &#x27;node:child_process&#x27;;
+
+export type SuperviseEvent =
+  | { type: &#x27;start&#x27;; pid: number }
+  | { type: &#x27;exit&#x27;; code: number | null; signal: string | null }
+  | { type: &#x27;wait&#x27;; delayMs: number; restarts: number }
+  | { type: &#x27;give-up&#x27;; restarts: number };
+
+export type SuperviseOptions = {
+  /** 動かすファイル（node で動かす） */
+  script: string;
+  /** 子に渡す環境変数（無ければ process.env） */
+  env?: NodeJS.ProcessEnv;
+  /** 起動し直すまで待つ時間の、最初の値と上限（ミリ秒） */
+  baseDelayMs: number;
+  maxDelayMs: number;
+  /** 続けて起動し直す回数の上限。これを超えて落ちたら、あきらめる */
+  maxRestarts: number;
+  /** これより長く動いてから落ちたら、続けて落ちた回数を 0 に戻す */
+  stableMs: number;
+  onEvent?: (e: SuperviseEvent) =&gt; void;
+};
+
+export type SuperviseResult = { reason: &#x27;stopped&#x27; | &#x27;gave-up&#x27;; restarts: number };
+
+export type Supervisor = {
+  /** 見張りをやめる。子が動いていれば SIGTERM を送り、終わるのを待つ。待っている間なら、起動し直さない */
+  stop(): Promise&lt;void&gt;;
+  /** 見張りが終わったら、理由と、起動し直した回数（全部で）で解決する */
+  done: Promise&lt;SuperviseResult&gt;;
+};
+
+// 使ってよい: spawn（子は spawn(process.execPath, [script], { env, stdio: &#x27;ignore&#x27; }) で起動する）
+void spawn;
+
+export function supervise(options: SuperviseOptions): Supervisor {
+  // ここを書く
+  throw new Error(`まだ書いていません: ${options.script}`);
+}</pre></div>
+<div class="sample" id="f-exercises-tsconfig-json"><h4>exercises/tsconfig.json</h4><pre class="code js" data-cap="exercises/tsconfig.json">{
+  &quot;extends&quot;: &quot;../../tsconfig.base.json&quot;,
+  &quot;include&quot;: [&quot;.&quot;]
+}</pre></div>
+<div class="sample" id="f-exercises-typecheck-ts"><h4>exercises/typecheck.ts</h4><pre class="code js" data-cap="exercises/typecheck.ts">// テストの部品: TypeScript の型の確かめ（tsc と同じもの）を、テストの中から動かす。書き換えなくてよいファイル
+// typeErrors([ファイル, …]) は、そのファイル（と、そこから import しているファイル）の型のエラーを、文字列の配列で返す
+// 設定は、ファイルのフォルダから上にたどって最初に見つかった tsconfig.json を使う
+import path from &#x27;node:path&#x27;;
+import ts from &#x27;typescript&#x27;;
+
+export function typeErrors(files: string[]): string[] {
+  const dir = path.dirname(files[0] ?? &#x27;.&#x27;);
+  const configPath = ts.findConfigFile(dir, ts.sys.fileExists);
+  if (configPath === undefined) throw new Error(`tsconfig.json が見つかりません: ${dir}`);
+  const { config } = ts.readConfigFile(configPath, ts.sys.readFile);
+  const { options } = ts.parseJsonConfigFileContent(config, ts.sys, path.dirname(configPath));
+  const program = ts.createProgram(files, options);
+  return ts.getPreEmitDiagnostics(program).map((d) =&gt; {
+    const message = ts.flattenDiagnosticMessageText(d.messageText, &#x27;\n&#x27;);
+    if (d.file === undefined || d.start === undefined) return `error TS${d.code}: ${message}`;
+    const { line, character } = d.file.getLineAndCharacterOfPosition(d.start);
+    const name = path.relative(process.cwd(), d.file.fileName);
+    return `${name}(${line + 1},${character + 1}): error TS${d.code}: ${message}`;
+  });
+}
+
+/** basics.ts → 同じフォルダの basics.check.ts */
+export function checkFileOf(file: string): string {
+  return file.replace(/\.ts$/, &#x27;.check.ts&#x27;);
+}</pre></div>
+<div class="sample" id="f-exercises-fixtures-exit1-ts"><h4>exercises/fixtures/exit1.ts</h4><pre class="code js" data-cap="exercises/fixtures/exit1.ts">// 練習問題6 の子: すぐに終了コード 1 で終わる
+process.exitCode = 1;</pre></div>
+<div class="sample" id="f-exercises-fixtures-flaky-ts"><h4>exercises/fixtures/flaky.ts</h4><pre class="code js" data-cap="exercises/fixtures/flaky.ts">// 練習問題6 の子: RUN_MS ミリ秒だけ動いてから、終了コード 1 で終わる
+setTimeout(() =&gt; {
+  process.exitCode = 1;
+}, Number(process.env.RUN_MS ?? 100));
+process.on(&#x27;SIGTERM&#x27;, () =&gt; process.exit(0));</pre></div>
+<div class="sample" id="f-exercises-fixtures-stay-ts"><h4>exercises/fixtures/stay.ts</h4><pre class="code js" data-cap="exercises/fixtures/stay.ts">// 練習問題6 の子: SIGTERM を受け取るまで動き続ける
+const timer = setInterval(() =&gt; {}, 1000);
+process.on(&#x27;SIGTERM&#x27;, () =&gt; {
+  clearInterval(timer);
+  process.exitCode = 0;
+});</pre></div>
+</article>
+</section>
+  </main>
+</div>
+
+<script src="../../../html-assets/course.js"></script>
+<script src="ch60.js"></script>
+</body>
+</html>

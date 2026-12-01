@@ -1,0 +1,1 @@
+- 試す: 3.1節の2つの Dockerfile で、変えるファイル（`src/server.ts`・`package.json`）を選び、どの命令が `CACHED` で、どこから作り直しになるかを見る（3.1節の後）。src/server.ts を変えたときの結果は、本文の本物の出力と同じ
