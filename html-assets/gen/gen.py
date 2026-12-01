@@ -620,9 +620,9 @@ def solution_files(chdir):
         if not line.startswith('|'):
             continue
         cells = [c.strip() for c in line.split('|')]
-        if len(cells) > 3 and re.fullmatch(r'\d+', cells[1]):
-            # 「| 1 | [a.mjs](a.mjs) | … |」の形（問題の番号が最初の列）
-            nums = [int(cells[1])]
+        if len(cells) > 3 and re.fullmatch(r'\d+(\s*[・、,]\s*\d+)*', cells[1]):
+            # 「| 1 | [a.mjs](a.mjs) | … |」の形（問題の番号が最初の列。「5・7」なら最初の問題に入れる）
+            nums = [int(x) for x in re.findall(r'\d+', cells[1])]
             links = re.findall(r'\]\(([^)#]+)\)', cells[2])
         else:
             nums = [int(x) for x in re.findall(r'問題\s*(\d+)', line)]

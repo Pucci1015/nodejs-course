@@ -1,0 +1,2020 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<!-- この HTML は ch50-rendering-cache の README.md・exercises・solutions・samples から作ったものです。
+     中身を直すときは、まず Markdown とコードを直し、HTML にも同じ変更を入れてください（html/README.md）。
+     共通の見た目と動きは ../../../html-assets/、この章だけのものは ch50.css・ch50.js にあります。 -->
+<title>第50章 レンダリングとキャッシュの戦略</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+JP:wght@400;500;700&family=JetBrains+Mono:wght@400;600&display=swap">
+
+<link rel="stylesheet" href="../../../html-assets/course.css">
+<link rel="stylesheet" href="ch50.css">
+</head>
+<body>
+<header class="top">
+  <div class="top-inner">
+    <div class="crumb">第9部 Next.js ／ ch50-rendering-cache</div>
+    <div class="title-row">
+      <h1>第50章 レンダリングとキャッシュの戦略</h1>
+      <div class="progress" title="「やった」「できた」に付けた印の数（このブラウザにだけ保存されます）">
+        <span class="bar"><i id="prog-bar"></i></span><span id="prog-text">0 / 0</span>
+      </div>
+    </div>
+    <nav class="tabs" aria-label="ページの切り替え">
+      <a href="#text" data-tab="text">本文</a>
+      <a href="#exercises" data-tab="exercises">練習問題と解答</a>
+      <a href="#samples" data-tab="samples">サンプルのコード</a>
+    </nav>
+  </div>
+</header>
+
+<div class="wrap">
+  <div class="toc-col">
+    <button class="btn toc-toggle" id="toc-toggle" aria-expanded="false" aria-controls="toc">目次を開く</button>
+    <nav class="toc" id="toc" aria-label="目次"><ol id="toc-list"></ol></nav>
+  </div>
+  <main>
+<section class="view" id="view-text" data-view="text">
+<article>
+<h2 id="intro" data-toc="はじめに">はじめに</h2>
+<p class="lead">ここまで、ページは開くたびにサーバで作り、API を読んでいました。でも、ヘルプのページのように中身がほとんど変わらないページや、「タスクの数」のように少し古くても困らないものまで、毎回作り直す必要はありません。この章では、Next.js が<strong>ページのどこを、いつ作るか</strong>（ビルドのとき・覚えておいた結果を使う・リクエストが来てから）を決める仕組みを学びます。<code>next build</code> の結果の読み方、<code>&#x27;use cache&#x27;</code> で結果を覚えておく方法、書き換えたときに覚えたものを捨てる方法を、本番と同じサーバ（<code>next start</code>）で確かめます。</p>
+<div class="tbl"><table><tr><th>項目</th><th>内容</th></tr><tr><td>所要時間の目安</td><td>4〜5時間</td></tr><tr><td>前提</td><td>第47〜49章、第2部 第7章（HTTP のキャッシュ）、第6部 第34章（Redis のキャッシュ）、第43章（TanStack Query の <code>staleTime</code>）</td></tr><tr><td>この章のゴール</td><td><code>next build</code> の表の ○・◐・ƒ を読み、ページのどこがいつ作られるかを説明できる / <code>connection()</code> で「リクエストが来てから作る」部分を決められる / <code>&#x27;use cache&#x27;</code> と <code>cacheLife</code> で結果を覚えておける / <code>cacheTag</code> と <code>updateTag</code>・<code>revalidateTag</code> で、覚えたものを捨てられる / <code>generateStaticParams</code> で、URL の値ごとのページを前もって作れる / 開発サーバと本番のサーバで、キャッシュの動きが違うことを説明できる</td></tr></table></div>
+<div class="tbl"><table><tr><th>フォルダ</th><th>中身</th></tr><tr><td><a href="#samples">samples/</a></td><td>本文で作るアプリの完成形（<code>web/</code>）</td></tr><tr><td><a href="#exercises">exercises/</a></td><td>練習問題（テストで確かめる）</td></tr><tr><td><a href="#exercises">solutions/</a></td><td>模範解答</td></tr></table></div>
+<div class="note">
+<span class="note-title">このページの使い方</span>
+<ul>
+<li>このページは、章の <code>README.md</code>・練習問題・模範解答・サンプルを1つにまとめ、<strong>動く図</strong>、<strong>試せる部品</strong>、<strong>実行結果の再生</strong>を足したものです。黒い枠の「ターミナル」は、<b>▶ 動かす</b>を押すと、コマンドを打って結果が出る様子を再生します。本物ではないので、<strong>実際の Mac のターミナルでも必ず打ってください</strong>。</li>
+<li>「手を動かす」と練習問題には印（<b>やった</b> / <b>できた</b>）を付けられます。印はこのブラウザにだけ保存されます。</li>
+<li>「式と結果」の表は、<b>予想してから押す</b>で結果が出ます。先に自分で予想するか、REPL に打ってから押してください。</li>
+<li>点線が付いた語に触れると、短い説明が出ます。上のタブの「用語集」で一覧を見られます。</li>
+<li>広い画面では、タブの右の<b>本文と並べて見る</b>で、左に本文、右に練習問題を並べられます。</li>
+</ul>
+</div>
+<div class="note tip"><span class="note-title">読み方</span><ul><li>この章のコマンドは、<code>~/dev/part09/ch50-rendering-cache/</code> で実行します。手を動かして作るアプリ（<code>web/</code>）は、このフォルダの直下に作ります。</li><li>この章では、開発サーバ（<code>next dev</code>）ではなく、<strong>ビルドしてから本番のサーバ</strong>（<code>next build</code> → <code>next start</code>）で確かめることが多くなります。ポートは 9540 です。</li><li><code>next build</code> は、API を読むページを前もって作るので、<strong>API を動かしてから</strong>実行します（1つ目のターミナルで <code>npm run api</code>）。</li></ul></div>
+<h3 id="later">この章で学ぶことを、後でどこで使うか</h3>
+<div class="tbl"><table><tr><th>この章で学ぶこと</th><th>後で使う場面</th></tr><tr><td>ページのどこを、いつ作るか（2節）</td><td>第9部の成果物、第12部（本番に出す）</td></tr><tr><td><code>&#x27;use cache&#x27;</code> と、捨てる仕組み（3・4節）</td><td>第9部の成果物、第10部（ログインした人ごとのページは覚えない）</td></tr><tr><td><code>generateStaticParams</code>（6節）</td><td>第12部（静的なページの配信）</td></tr><tr><td>本番のサーバで動かす（7節）</td><td>第11部（CI でビルドする）、第12部（デプロイ）</td></tr></table></div>
+<h2 id="s1" data-toc="1. 準備">1. 準備</h2>
+<p>第49章の <code>web/</code> をコピーして始めます。</p>
+<pre class="code sh">$ cd ~/dev/part09/ch50-rendering-cache
+$ cp -R ../ch49-actions-routes/samples/web web
+$ cd web
+$ rm -rf .next</pre>
+<ul><li>自分で作った <code>../ch49-actions-routes/web</code> をコピーしても構いません。</li></ul>
+<p>1つ目のターミナルで API を動かしたまま、ビルドします。</p>
+<pre class="code sh">$ npx next build</pre>
+<p>最後に、次のような表が出ます。</p>
+<pre class="code sh-file" data-cap="text">Route (app)
+┌ ○ /
+├ ○ /_not-found
+├ ○ /about
+├ ƒ /api/events
+├ ○ /api/health
+├ ƒ /api/tasks
+├ ƒ /api/tasks/[id]
+├ ◐ /dashboard
+├ ◐ /tasks
+├   /tasks/[id]
+│ └ ◐ /tasks/[id]
+└ ○ /tasks/new
+
+○  (Static)             prerendered as static content
+◐  (Partial Prerender)  prerendered as static HTML with dynamic server-streamed content
+ƒ  (Dynamic)            server-rendered on demand</pre>
+<div class="tbl"><table><tr><th>記号</th><th>意味</th><th>例</th></tr><tr><td>○ Static</td><td>ビルドのときに、ページ全体を前もって作った（prerender）。開かれたら、それを返すだけ</td><td><code>/about</code>、<code>/tasks/new</code></td></tr><tr><td>◐ Partial Prerender</td><td>外側（静的な殻。シェル）を前もって作り、<code>&lt;Suspense&gt;</code> の中は、リクエストが来てから作って流す</td><td><code>/tasks</code>、<code>/dashboard</code></td></tr><tr><td>ƒ Dynamic</td><td>前もって作らない。呼ばれるたびに動く（Route Handler）</td><td><code>/api/tasks</code></td></tr></table></div>
+<p>第47章 9節で見た表と同じものです。この章では、この表を<strong>自分で決められる</strong>ようになります。</p>
+<h2 id="s2" data-toc="2. いつ作るか: ビルドのとき・リクエストのとき">2. いつ作るか: ビルドのとき・リクエストのとき</h2>
+<h3 id="s2-1">2.1 手を動かす: 3つの時刻</h3>
+<p><code>app/clock/page.tsx</code> を作ります（<code>mkdir app/clock</code>）。</p>
+<pre class="code js" data-cap="TSX">import type { Metadata } from &#x27;next&#x27;;
+import { cacheLife } from &#x27;next/cache&#x27;;
+import { connection } from &#x27;next/server&#x27;;
+import { Suspense } from &#x27;react&#x27;;
+
+export const metadata: Metadata = { title: &#x27;時計&#x27; };
+
+const time = () =&gt; new Date().toLocaleTimeString(&#x27;ja-JP&#x27;, { timeZone: &#x27;Asia/Tokyo&#x27; });
+
+/** ビルドのときに1回だけ作り、ずっと使う */
+async function BuildTime() {
+  &#x27;use cache&#x27;;
+  cacheLife(&#x27;max&#x27;);
+  return &lt;p&gt;A. ビルドのときの時刻: {time()}&lt;/p&gt;;
+}
+
+/** 作ってから1分たつと、次に開いたときに、裏で作り直す */
+async function MinuteTime() {
+  &#x27;use cache&#x27;;
+  cacheLife(&#x27;minutes&#x27;);
+  return &lt;p&gt;B. 1分ごとに新しくなる時刻: {time()}&lt;/p&gt;;
+}
+
+/** 覚えておく長さがとても短い（5分より短い）と、前もって作る HTML には入らず、リクエストが来てから作る */
+async function SecondsTime() {
+  &#x27;use cache&#x27;;
+  cacheLife(&#x27;seconds&#x27;);
+  return &lt;p&gt;D. 数秒ごとに新しくなる時刻: {time()}&lt;/p&gt;;
+}
+
+/** 開くたびに作る。connection() で「ここから先は、リクエストが来てから」と知らせる */
+async function RequestTime() {
+  await connection();
+  return &lt;p&gt;C. 開いた時刻: {time()}&lt;/p&gt;;
+}
+
+export default function ClockPage() {
+  return (
+    &lt;&gt;
+      &lt;h1&gt;時計&lt;/h1&gt;
+      &lt;BuildTime /&gt;
+      &lt;MinuteTime /&gt;
+      &lt;Suspense fallback={&lt;p&gt;C. 開いた時刻: …&lt;/p&gt;}&gt;
+        &lt;RequestTime /&gt;
+      &lt;/Suspense&gt;
+      &lt;Suspense fallback={&lt;p&gt;D. 数秒ごとに新しくなる時刻: …&lt;/p&gt;}&gt;
+        &lt;SecondsTime /&gt;
+      &lt;/Suspense&gt;
+    &lt;/&gt;
+  );
+}</pre>
+<p>ビルドして、本番のサーバで動かします。</p>
+<pre class="code sh">$ npx next build
+$ npx next start -p 9540</pre>
+<ul><li><strong><code>next start</code></strong> は、<code>next build</code> で作ったものを動かす、本番用のサーバです。ファイルを変えても、ビルドし直すまで変わりません。止めるのは Ctrl+C です。</li></ul>
+<p><code>http://localhost:9540/clock</code> を開き、何度か読み込み直します（Command+R）。</p>
+<div class="tbl"><table><tr><th>時刻</th><th>読み込み直すと</th><th>理由</th></tr><tr><td>A</td><td>変わらない（ビルドした時刻）</td><td><code>&#x27;use cache&#x27;</code> と <code>cacheLife(&#x27;max&#x27;)</code>。ビルドのときに作って、ずっと覚えておく</td></tr><tr><td>B</td><td>1分たつまで変わらない</td><td><code>cacheLife(&#x27;minutes&#x27;)</code>。1分より古くなったら、次に開いたときに、裏で作り直す</td></tr><tr><td>C</td><td>毎回変わる</td><td><code>connection()</code> の後。リクエストが来てから作る</td></tr><tr><td>D</td><td>数秒ごとに変わる</td><td><code>cacheLife(&#x27;seconds&#x27;)</code>。とても短いので、前もって作らず、リクエストが来てから作る</td></tr></table></div>
+<ul><li><strong><code>connection()</code></strong>（<code>next/server</code>）は、「ここから先は、リクエストが来てから作る」という印です。中で何も読みませんが、<code>await</code> すると、前もって作るのを、ここで止めます。</li><li>C と D は、リクエストが来るまで中身が分からないので、<code>&lt;Suspense&gt;</code> の中に置きます。静的な殻には、<code>fallback</code>（「…」）が入っています。</li><li>このページは ◐ になります。表の右に、<code>Revalidate 1m</code>・<code>Expire 1h</code> のように、B の覚えておく長さも出ます。</li></ul>
+<h3 id="s2-2">2.2 前もって作れない値</h3>
+<p><code>app/clock/page.tsx</code> の <code>RequestTime</code> から <code>await connection();</code> の行を消して、<code>npx next build</code> を動かすと、次のように失敗します。</p>
+<pre class="code sh-file" data-cap="text">Error: Route &quot;/clock&quot;: Next.js encountered the unstable value `new Date()` while prerendering.
+This value can change between renders, so it must be either prerendered or computed later.</pre>
+<p><code>new Date()</code>・<code>Date.now()</code>・<code>Math.random()</code> のように、呼ぶたびに変わる値は、「前もって作る（ビルドの時刻で決める）」のか「リクエストが来てから作る」のかを、Next.js が決められません。エラーは、どちらかを選ぶように言っています。</p>
+<ul><li>前もって作る → <code>&#x27;use cache&#x27;</code>（A・B）</li><li>リクエストが来てから作る → <code>await connection()</code> を先に呼ぶ（C）</li></ul>
+<p>確かめたら、<code>await connection();</code> を戻します。</p>
+<p>第47章で見た「<code>&lt;Suspense&gt;</code> の外で <code>fetch</code> した」エラーも、同じ考え方です。API の答えは呼ぶたびに変わるかもしれないので、Next.js は、<code>&lt;Suspense&gt;</code> の中に入れる（リクエストが来てから作る）か、<code>&#x27;use cache&#x27;</code> で覚えておく（前もって作る）かを、決めるように求めます。</p>
+<h2 id="s3" data-toc="3. 結果を覚えておく: &#x27;use cache&#x27;">3. 結果を覚えておく: &#x27;use cache&#x27;</h2>
+<h3 id="s3-1">3.1 手を動かす: タスクの数を覚えておく</h3>
+<p><code>lib/api.ts</code> に、<code>getStats</code> を足します（ファイルの上の <code>import</code> にも、<code>cacheLife</code>・<code>cacheTag</code> を足します）。</p>
+<pre class="code js" data-cap="TypeScript">import { cacheLife, cacheTag } from &#x27;next/cache&#x27;;
+
+// 第50章 3節: 状態ごとの数。&#x27;use cache&#x27; で結果を覚えておき、1分より古くなったら、裏で読み直す
+export type Stats = Record&lt;Status, number&gt; &amp; { total: number };
+
+export async function getStats(): Promise&lt;Stats&gt; {
+  &#x27;use cache&#x27;;
+  cacheLife(&#x27;minutes&#x27;); // 覚えておく長さ（5節の表）
+  cacheTag(&#x27;tasks&#x27;); // 名札。書き換えたら、この名札の付いたものを捨てる（4節）
+  console.log(&#x27;getStats: API から数を読みます&#x27;); // 覚えたものを使うときは、出ない
+  const pages = await Promise.all(STATUSES.map((status) =&gt; listTasks({ status })));
+  const [todo, doing, done] = pages.map((p) =&gt; p.items.length) as [number, number, number];
+  return { todo, doing, done, total: todo + doing + done };
+}</pre>
+<p><code>app/stats/page.tsx</code> を作ります（<code>mkdir app/stats</code>）。</p>
+<pre class="code js" data-cap="TSX">import type { Metadata } from &#x27;next&#x27;;
+import { STATUS_LABELS, STATUSES, getStats } from &#x27;../../lib/api.ts&#x27;;
+
+export const metadata: Metadata = { title: &#x27;数&#x27; };
+
+export default async function StatsPage() {
+  // 覚えておいた結果を使うので、&lt;Suspense&gt; が無くても、待たせない
+  const stats = await getStats();
+  return (
+    &lt;&gt;
+      &lt;h1&gt;タスクの数&lt;/h1&gt;
+      &lt;p&gt;全部で {stats.total} 件&lt;/p&gt;
+      &lt;ul&gt;
+        {STATUSES.map((s) =&gt; (
+          &lt;li key={s}&gt;
+            {STATUS_LABELS[s]}: {stats[s]} 件
+          &lt;/li&gt;
+        ))}
+      &lt;/ul&gt;
+    &lt;/&gt;
+  );
+}</pre>
+<ul><li>関数の最初の行に <strong><code>&#x27;use cache&#x27;</code></strong> と書くと、その関数の結果を、Next.js が覚えておきます。次に呼ばれたときは、関数を動かさずに、覚えた結果を返します。</li><li>覚えておく長さは <strong><code>cacheLife</code></strong> で決めます（5節）。</li><li>引数があれば、引数ごとに別々に覚えます（<code>getTask(1)</code> と <code>getTask(2)</code> は別）。</li><li><code>&#x27;use cache&#x27;</code> の関数の中では、<code>cookies()</code>・<code>headers()</code>・<code>searchParams</code> のような、リクエストごとに違う値は使えません。覚えた結果を、ほかの人にも返すからです。</li></ul>
+<p>ビルドして、<code>next start</code> で動かします。</p>
+<pre class="code sh">$ npx next build
+$ npx next start -p 9540</pre>
+<ul><li>ビルドの途中で、<code>getStats: API から数を読みます</code> が出ます。<code>/stats</code> は ○ になり、数は、<strong>ビルドのときに読んだ数</strong>で、HTML に入っています。</li><li><code>http://localhost:9540/stats</code> を何度開いても、ターミナルに <code>getStats: …</code> は出ません。覚えた結果を使っているからです。</li><li>1つ目のターミナルの API を止めても（Ctrl+C）、<code>/stats</code> は開けます。確かめたら、API を動かし直します。</li></ul>
+<div class="note"><p><code>next build</code> のときに API が動いていないと、<code>TypeError: fetch failed</code>（<code>ECONNREFUSED</code>）でビルドが失敗します。前もって作るページは、ビルドのときにデータを読むからです。本番に出すときは、ビルドする場所から API やデータベースに届くかを、考えておく必要があります（第12部）。</p></div>
+<h3 id="s3-2">3.2 古いまま</h3>
+<p>今度は、3つ目のターミナルから <code>curl</code> でタスクを足します（第49章 2.3節の BFF を使っても、API に直接送っても同じです）。</p>
+<pre class="code sh">$ curl -X POST http://localhost:9500/api/tasks -H &#x27;Content-Type: application/json&#x27; -d &#x27;{&quot;title&quot;:&quot;ねこにごはん&quot;}&#x27;</pre>
+<p><code>/stats</code> を開き直しても、数は増えていません。Next.js は、タスクが変わったことを知らないからです。1分より古くなると、次に開いたときに裏で読み直し（ターミナルに <code>getStats: …</code> が出る）、その次に開いたときに新しい数になります。</p>
+<p>このように、<strong>覚えておくと速いが、古いものを見せることがある</strong>のが、キャッシュの性質です。第6部 第34章の Redis のキャッシュ、第8部 第43章の TanStack Query の <code>staleTime</code> と同じ話です。</p>
+<h2 id="s4" data-toc="4. 書き換えたら捨てる">4. 書き換えたら捨てる</h2>
+<h3 id="s4-1">4.1 手を動かす: 自分の書き換えは、すぐに見せる（updateTag）</h3>
+<p>第49章の <code>app/tasks/actions.ts</code> で、タスクを作る・変える・消すとき、<code>refresh()</code> や <code>redirect()</code> の前に <strong><code>updateTag(&#x27;tasks&#x27;)</code></strong> を呼びます（<code>import { refresh, updateTag } from &#x27;next/cache&#x27;;</code>）。</p>
+<pre class="code js" data-cap="TypeScript">  // createTaskAction の redirect の前
+  updateTag(&#x27;tasks&#x27;); // 覚えておいた数（getStats）を捨てる。次に読むときは、新しい数になる
+  redirect(`/tasks/${id}`);</pre>
+<p><code>setStatusAction</code> の最後の <code>refresh()</code> の前、<code>deleteTaskAction</code> の最後の <code>redirect(&#x27;/tasks&#x27;)</code> の前にも、同じ1行を足します（完成形は <a href="#f-samples-web-app-tasks-actions-ts">samples/web/app/tasks/actions.ts</a>）。</p>
+<ul><li><strong><code>updateTag(名札)</code></strong> は、その名札（<code>cacheTag</code>）の付いた、覚えておいた結果を、すぐに捨てます。次に <code>getStats()</code> を呼んだときは、API を読み直します。</li><li>Server Action の中でだけ使えます。「自分で書き換えたものは、すぐ自分に見せたい」ときのためのものです。</li></ul>
+<p>ビルドし直して <code>next start</code> で動かし、<code>/tasks/new</code> からタスクを作ってから <code>/stats</code> を開くと、数が増えています。</p>
+<h3 id="s4-2">4.2 手を動かす: ほかから知らせてもらう（revalidateTag）</h3>
+<p><code>curl</code> や、ほかのアプリが API を書き換えたときは、Next.js の Server Action を通りません。そこで、「変わった」と知らせてもらう入り口（Webhook）を、Route Handler で作ります。<code>app/api/revalidate/route.ts</code> を作ります（<code>mkdir -p app/api/revalidate</code>）。</p>
+<pre class="code js" data-cap="TypeScript">import { revalidateTag } from &#x27;next/cache&#x27;;
+
+// 知らせてよい相手だけが知っている合言葉。dev-only- は開発用の仮の値の印。本番では環境変数で渡す
+const SECRET = process.env.REVALIDATE_SECRET ?? &#x27;dev-only-revalidate-secret&#x27;;
+
+export function POST(request: Request) {
+  if (request.headers.get(&#x27;Authorization&#x27;) !== `Bearer ${SECRET}`) {
+    return Response.json({ title: &#x27;合言葉が違います&#x27; }, { status: 401, headers: { &#x27;Content-Type&#x27;: &#x27;application/problem+json&#x27; } });
+  }
+  // &#x27;max&#x27;: 古いものを、新しいものができるまで出し続けてよい（stale-while-revalidate）
+  revalidateTag(&#x27;tasks&#x27;, &#x27;max&#x27;);
+  return Response.json({ revalidated: true });
+}</pre>
+<p>ビルドし直して <code>next start</code> で動かし、3.2節のように <code>curl</code> でタスクを足してから、知らせます。</p>
+<div class="sim" data-sim="te-s4-2-1"></div>
+<p><code>/stats</code> を開くと、1回目はまだ古い数で、裏で読み直します。もう一度開くと、新しい数になります。</p>
+<ul><li><strong><code>revalidateTag(名札, &#x27;max&#x27;)</code></strong> は、名札の付いたものを「古い」ことにします。すぐには捨てず、次に開かれたときは古いものを返しながら、裏で作り直します（stale-while-revalidate。第2部 第7章の <code>Cache-Control</code> にも、同じ名前の指定があります）。待たせないことを優先する書き方です。</li><li>Server Action でも Route Handler でも使えます。</li><li>合言葉を知らない人が呼ぶと 401 にします。だれでも呼べると、何度も捨てさせて、API に負荷をかけることができてしまいます。</li></ul>
+<div class="tbl"><table><tr><th></th><th><code>updateTag</code></th><th><code>revalidateTag(…, &#x27;max&#x27;)</code></th></tr><tr><td>使える場所</td><td>Server Action だけ</td><td>Server Action と Route Handler</td></tr><tr><td>捨て方</td><td>すぐ捨てる。次は待って新しいものを読む</td><td>古いことにする。次は古いものを返し、裏で作り直す</td></tr><tr><td>向いている場面</td><td>自分の書き換えを、すぐ自分に見せる</td><td>ほかから知らされた変化を、少し遅れて反映する</td></tr></table></div>
+<p>このほかに、URL を指定して、そのページで使ったものをまとめて捨てる <code>revalidatePath(&#x27;/stats&#x27;)</code> もあります。名札（<code>cacheTag</code>）のほうが、捨てる範囲をはっきり決められます。</p>
+<div class="fig stepper" id="cache-fig">
+  <div class="fig-title"><span>'use cache' と updateTag: 覚えて、書き換えたら捨てる</span><span class="steps"></span></div>
+  <div class="lanes">
+    <div class="lane"><div class="lane-h">ブラウザ</div>
+      <span class="ev c" data-s="1">/stats を開く</span>
+      <span class="ev c" data-s="2">もう一度開く</span>
+      <span class="ev c" data-s="3">タスクを作る（Server Action）</span>
+      <span class="ev good" data-s="5">/stats に新しい数が出る</span>
+    </div>
+    <div class="lane"><div class="lane-h">覚えた結果（cacheTag 'tasks'）</div>
+      <span class="ev s" data-s="1">無い → countTasks() を動かし、結果を覚える</span>
+      <span class="ev good" data-s="2">ある → 関数を動かさずに返す（API を呼ばない）</span>
+      <span class="ev bad" data-s="4">updateTag('tasks') で捨てる</span>
+      <span class="ev s" data-s="5">無い → もう一度動かして覚え直す</span>
+    </div>
+    <div class="lane"><div class="lane-h">練習用の API（9500）</div>
+      <span class="ev p" data-s="1">GET /api/tasks</span>
+      <span class="ev p" data-s="3">POST /api/tasks → 201</span>
+      <span class="ev p" data-s="5">GET /api/tasks</span>
+    </div>
+  </div>
+  <div class="caption"></div>
+  <ol class="caps" hidden>
+    <li>最初の1回は、覚えた結果がありません。<code>'use cache'</code> の関数が動いて API を読み、結果に名札（<code>cacheTag('tasks')</code>）を付けて覚えます。</li>
+    <li>2回目からは、関数を動かさずに覚えた結果を返します。速いのですが、ほかの人が API を書き換えても、古い数のままです（3.2節）。</li>
+    <li>このアプリでタスクを作ると、Server Action が API に POST します。</li>
+    <li>Server Action の中で、<code>redirect()</code> の前に <code>updateTag('tasks')</code> を呼ぶと、名札 <code>tasks</code> の付いた結果が捨てられます。ほかのサーバから知らせてもらうときは、Route Handler の <code>revalidateTag('tasks', 'max')</code> を使います。</li>
+    <li>次に <code>/stats</code> を開くと、覚えた結果が無いので関数がもう一度動き、新しい数を覚え直します。自分の書き換えは、すぐに見えます。</li>
+  </ol>
+</div>
+<h2 id="s5" data-toc="5. 覚えておく長さ: cacheLife">5. 覚えておく長さ: cacheLife</h2>
+<p><code>cacheLife</code> には、名前の付いた長さを渡します。</p>
+<div class="tbl"><table><tr><th>名前</th><th>stale（ブラウザが、聞かずに使う長さ）</th><th>revalidate（これより古いと、裏で作り直す）</th><th>expire（これより古いと、捨てて待つ）</th></tr><tr><td><code>seconds</code></td><td>30 秒</td><td>1 秒</td><td>1 分</td></tr><tr><td><code>minutes</code></td><td>5 分</td><td>1 分</td><td>1 時間</td></tr><tr><td><code>hours</code></td><td>5 分</td><td>1 時間</td><td>1 日</td></tr><tr><td><code>days</code></td><td>5 分</td><td>1 日</td><td>1 週間</td></tr><tr><td><code>weeks</code></td><td>5 分</td><td>1 週間</td><td>30 日</td></tr><tr><td><code>max</code></td><td>5 分</td><td>30 日</td><td>1 年</td></tr><tr><td>書かない（<code>default</code>）</td><td>5 分</td><td>15 分</td><td>無し</td></tr></table></div>
+<ul><li><code>cacheLife({ revalidate: 10, expire: 3600 })</code> のように、秒で決めることもできます。</li><li><strong>revalidate が 0 か、expire が 5 分より短い</strong>と、とても短いキャッシュとして扱われ、前もって作る HTML には入りません（2.1節の D）。リクエストが来てから作るので、<code>&lt;Suspense&gt;</code> の中に置きます。置かないと、ビルドで「<code>&lt;Suspense&gt;</code> の外で…」のエラーになります。</li><li><code>&#x27;use cache&#x27;</code> には、いつも <code>cacheLife</code> を書くようにします。書かないと <code>default</code> になり、どれだけ覚えておくのかが、読む人に分かりません。</li></ul>
+<h2 id="s6" data-toc="6. URL の値ごとのページを前もって作る: generateStaticParams">6. URL の値ごとのページを前もって作る: generateStaticParams</h2>
+<p><code>/help/start</code> のように、URL の値が決まった数しかなく、中身がファイルに書いてあるページは、全部をビルドのときに作れます。<code>lib/help.ts</code> と <code>app/help/[topic]/page.tsx</code> を作ります（<code>mkdir -p &#x27;app/help/[topic]&#x27;</code>）。</p>
+<pre class="code js" data-cap="TypeScript">export type HelpTopic = { slug: string; title: string; body: string };
+
+export const HELP_TOPICS: readonly HelpTopic[] = [
+  { slug: &#x27;start&#x27;, title: &#x27;はじめに&#x27;, body: &#x27;「新しいタスク」から、題名と締め切りを入れて作ります。&#x27; },
+  { slug: &#x27;status&#x27;, title: &#x27;状態&#x27;, body: &#x27;タスクは、未着手・作業中・完了のどれかです。タスクのページのボタンで変えます。&#x27; },
+  { slug: &#x27;conflict&#x27;, title: &#x27;ほかの人が先に変えたとき&#x27;, body: &#x27;古い画面から変えようとすると断られます。最新の内容を見てから、もう一度変えます。&#x27; },
+];
+
+export const findTopic = (slug: string) =&gt; HELP_TOPICS.find((t) =&gt; t.slug === slug);</pre>
+<pre class="code js" data-cap="TSX">import type { Metadata } from &#x27;next&#x27;;
+import { notFound } from &#x27;next/navigation&#x27;;
+import { HELP_TOPICS, findTopic } from &#x27;../../../lib/help.ts&#x27;;
+
+/** ビルドのときに作る [topic] の値の一覧 */
+export function generateStaticParams() {
+  return HELP_TOPICS.map((t) =&gt; ({ topic: t.slug }));
+}
+
+export async function generateMetadata({ params }: PageProps&lt;&#x27;/help/[topic]&#x27;&gt;): Promise&lt;Metadata&gt; {
+  const topic = findTopic((await params).topic);
+  return { title: topic ? `ヘルプ: ${topic.title}` : &#x27;ヘルプ&#x27; };
+}
+
+export default async function HelpPage({ params }: PageProps&lt;&#x27;/help/[topic]&#x27;&gt;) {
+  const topic = findTopic((await params).topic);
+  if (topic === undefined) notFound();
+  return (
+    &lt;&gt;
+      &lt;h1&gt;{topic.title}&lt;/h1&gt;
+      &lt;p&gt;{topic.body}&lt;/p&gt;
+    &lt;/&gt;
+  );
+}</pre>
+<ul><li><strong><code>generateStaticParams</code></strong> は、ビルドのときに作る <code>params</code> の一覧を返す関数です。Next.js は、この一覧の URL のページを、ビルドのときに作ります。</li><li><code>npx next build</code> の表に、次のように、作ったページが並びます。</li></ul>
+<pre class="code sh-file" data-cap="text">├   /help/[topic]
+│ ├ ◐ /help/[topic]
+│ ├ ○ /help/start
+│ ├ ○ /help/status
+│ └ ○ /help/conflict</pre>
+<ul><li>一覧に無い値（<code>/help/xyz</code>）は、リクエストが来てから作ります。ここでは <code>notFound()</code> になります。</li><li>第47章の <code>/tasks/[id]</code> には使いません。タスクは増えたり消えたりして、ビルドのときに全部は分からないからです。</li></ul>
+<h2 id="s7" data-toc="7. 開発サーバと本番のサーバ">7. 開発サーバと本番のサーバ</h2>
+<div class="tbl"><table><tr><th></th><th><code>next dev</code></th><th><code>next build</code> → <code>next start</code></th></tr><tr><td>前もって作る</td><td>しない（開くたびに作る）</td><td>ビルドのときに作る</td></tr><tr><td><code>&#x27;use cache&#x27;</code></td><td>最初に開いたときに作って覚える（ファイルを変えると、作り直すことがある）</td><td>ビルドのときに作ったものから始める</td></tr><tr><td>コードの速さ</td><td>遅い（開くたびに変換する。確かめやすさ優先）</td><td>速い</td></tr><tr><td>使う場面</td><td>書いている間</td><td>本番、キャッシュの確かめ、第11部の CI</td></tr></table></div>
+<p>キャッシュの動きを確かめるときは、いつも <code>next build</code> → <code>next start</code> で確かめます。開発サーバで「変わらない」「変わる」を見ても、本番と同じとは限りません。</p>
+<p><code>next start</code> で動かすサーバ（自分のサーバで動かす、セルフホスト）では、覚えた結果は、そのサーバの<strong>メモリ</strong>にあります。サーバを2台にすると、それぞれが別々に覚えるので、<code>updateTag</code> は、呼ばれたほうのサーバの分しか捨てません。台数を増やすときは、覚えた結果を共有する場所（Redis など）を用意します。Vercel のようなサービスは、これを用意してくれています。詳しくは第12部で扱います。</p>
+<h2 id="s8" data-toc="8. Flask・Express・第8部と比べる">8. Flask・Express・第8部と比べる</h2>
+<div class="tbl"><table><tr><th></th><th>何を覚えるか</th><th>どこに</th><th>古くなったら</th></tr><tr><td>Flask（Flask-Caching）</td><td>関数の結果、ページ全体</td><td>メモリ・Redis</td><td>時間で捨てる、<code>cache.delete</code></td></tr><tr><td>Express（第2部 第7章・第6部 第34章）</td><td>応答（<code>Cache-Control</code>・<code>ETag</code> でブラウザ・CDN に覚えてもらう）、データ（Redis）</td><td>ブラウザ・CDN・Redis</td><td>時間、ETag で聞き直す、自分で消す</td></tr><tr><td>第8部（TanStack Query）</td><td>API の応答</td><td>ブラウザのメモリ</td><td><code>staleTime</code>・<code>invalidateQueries</code></td></tr><tr><td>Next.js</td><td>関数・部品の結果（<code>&#x27;use cache&#x27;</code>）、ページの静的な殻</td><td>サーバ（とブラウザ）</td><td><code>cacheLife</code>・<code>updateTag</code>・<code>revalidateTag</code></td></tr></table></div>
+<p>どれも、「何を・どれだけの間・だれに同じものを返してよいか」を決める点は同じです。Next.js では、それを<strong>部品と関数ごとに</strong>、コードの中で決めます。</p>
+<p>迷ったときの順番は、次のとおりです。</p>
+<ol><li>何もしない（<code>&lt;Suspense&gt;</code> の中で、リクエストが来てから読む）。いつも新しい。</li><li>少し古くてもよく、みんなに同じものを見せてよいなら、<code>&#x27;use cache&#x27;</code> と <code>cacheLife</code>。</li><li>書き換えたことが分かるなら、<code>cacheTag</code> を付けて、<code>updateTag</code>・<code>revalidateTag</code> で捨てる。</li><li>ログインした人ごとに違うもの（第10部）は、覚えない（または、人ごとの値を引数にする）。</li></ol>
+<h2 id="summary" data-toc="まとめ">まとめ</h2>
+<ul><li><code>next build</code> の表の ○ は全部を前もって作ったページ、◐ は静的な殻だけ前もって作り、<code>&lt;Suspense&gt;</code> の中を後から流すページ、ƒ は呼ばれるたびに動く入り口。</li><li><code>await connection()</code> の後は、リクエストが来てから作る。<code>new Date()</code> などの毎回変わる値は、<code>connection()</code> の後か、<code>&#x27;use cache&#x27;</code> の中で使う。</li><li><code>&#x27;use cache&#x27;</code> の関数・部品は、結果を覚えておく。長さは <code>cacheLife</code>、名札は <code>cacheTag</code>。</li><li>自分の書き換えは <code>updateTag</code>（Server Action の中）、ほかからの知らせは <code>revalidateTag(名札, &#x27;max&#x27;)</code>（Route Handler の中など）で捨てる。</li><li><code>generateStaticParams</code> で、URL の値ごとのページをビルドのときに作れる。</li><li>キャッシュは、<code>next build</code> → <code>next start</code> で確かめる。ビルドのときにデータを読むページは、ビルドする場所からデータに届く必要がある。</li></ul>
+<h2 id="practice" data-toc="練習問題へ">練習問題</h2>
+<p><a href="#exercises">exercises/README.md</a> にあります。8問です。</p>
+<h2 id="refs" data-toc="参考資料">参考資料</h2>
+<ul><li>Next.js Docs「Caching」: <a href="https://nextjs.org/docs/app/getting-started/caching" target="_blank" rel="noopener">https://nextjs.org/docs/app/getting-started/caching</a></li><li>Next.js Docs「Revalidating」: <a href="https://nextjs.org/docs/app/getting-started/revalidating" target="_blank" rel="noopener">https://nextjs.org/docs/app/getting-started/revalidating</a></li><li>Next.js Docs「use cache」: <a href="https://nextjs.org/docs/app/api-reference/directives/use-cache" target="_blank" rel="noopener">https://nextjs.org/docs/app/api-reference/directives/use-cache</a></li><li>Next.js Docs「cacheLife」: <a href="https://nextjs.org/docs/app/api-reference/functions/cacheLife" target="_blank" rel="noopener">https://nextjs.org/docs/app/api-reference/functions/cacheLife</a></li><li>Next.js Docs「generateStaticParams」: <a href="https://nextjs.org/docs/app/api-reference/functions/generate-static-params" target="_blank" rel="noopener">https://nextjs.org/docs/app/api-reference/functions/generate-static-params</a></li><li>Next.js Docs「connection」: <a href="https://nextjs.org/docs/app/api-reference/functions/connection" target="_blank" rel="noopener">https://nextjs.org/docs/app/api-reference/functions/connection</a></li><li>Next.js Docs「Self-Hosting」: <a href="https://nextjs.org/docs/app/guides/self-hosting" target="_blank" rel="noopener">https://nextjs.org/docs/app/guides/self-hosting</a></li></ul>
+<div class="pager"><a href="../../ch49-actions-routes/html/index.html">← 前: 第49章 Server Actions と Route Handlers</a><a href="../../project-task-next/html/index.html">次: 第9部の成果物 →</a></div>
+</article>
+</section>
+<section class="view" id="view-exercises" data-view="exercises" hidden>
+<article>
+<h2 id="ex-top" data-toc="問題の一覧">第50章 練習問題</h2>
+<p>本文（<a href="#text">../README.md</a>）の「手を動かす」を終えてから取り組んでください。模範解答は <a href="#exercises">../solutions/README.md</a> にあります。
+この練習問題は <code>~/dev/part09/ch50-rendering-cache/exercises/</code> で行います。最初に <code>cd exercises</code> で移動してください。</p>
+<p>このフォルダは、第49章の練習問題と同じく、1つの Next.js のアプリです。問題ごとに、<code>app/</code> の中にページを作ります。</p>
+<div class="tbl"><table class="ex-table"><tr><th>問題</th><th>種類</th><th>テーマ</th><th>本文の節</th></tr><tr><td><a href="#ex1">1</a></td><td><span class="badge b-basic">基本</span></td><td>ビルドのときに1回だけ作る</td><td>2.1・3.1</td></tr><tr><td><a href="#ex2">2</a></td><td><span class="badge b-basic">基本</span></td><td>開くたびに作る</td><td>2.1・2.2</td></tr><tr><td><a href="#ex3">3</a></td><td><span class="badge b-basic">基本</span></td><td>URL の値ごとのページを前もって作る</td><td>6</td></tr><tr><td><a href="#ex4">4</a></td><td><span class="badge b-basic">基本</span></td><td>予想して確かめる（調べる問題）</td><td>2〜7</td></tr><tr><td><a href="#ex5">5</a></td><td><span class="badge b-app">応用</span></td><td>数を覚えておく</td><td>3</td></tr><tr><td><a href="#ex6">6</a></td><td><span class="badge b-app">応用</span></td><td>知らせを受けて捨てる</td><td>4.2</td></tr><tr><td><a href="#ex7">7</a></td><td><span class="badge b-app">応用</span></td><td>自分で足したら、すぐ捨てる</td><td>4.1</td></tr><tr><td><a href="#ex8">8</a></td><td><span class="badge b-adv">発展</span></td><td>2秒ごとに新しくなる数</td><td>2.1・5</td></tr></table></div>
+<p><strong>発展</strong>（8）は、少し長めの問題です。できなくても次に進んでかまいません。</p>
+<div class="tbl"><table><tr><th>ファイル</th><th>中身</th></tr><tr><td><a href="#f-exercises-app-layout-tsx">app/layout.tsx</a>・<a href="#f-exercises-app-page-tsx">app/page.tsx</a>・<a href="#f-exercises-app-not-found-tsx">app/not-found.tsx</a></td><td>第49章の練習問題と同じ</td></tr><tr><td><a href="#f-exercises-lib-api-ts">lib/api.ts</a>・<a href="#f-exercises-lib-status-ts">lib/status.ts</a></td><td>第49章 2.2節と同じ</td></tr><tr><td><a href="#f-exercises-lib-fruits-ts">lib/fruits.ts</a></td><td>問題3で使う、くだものの一覧（<code>apple</code>・<code>banana</code>・<code>cherry</code>）</td></tr><tr><td><a href="#f-exercises-lib-count-ts">lib/count.ts</a>・<a href="#f-exercises-app-count-actions-ts">app/count/actions.ts</a></td><td>問題5・7・8 の関数の形だけ。中身は <code>throw new Error(&#x27;まだ書いていません&#x27;)</code></td></tr><tr><td><a href="#f-exercises-next-config-ts">next.config.ts</a>・<a href="#f-exercises-tsconfig-json">tsconfig.json</a></td><td>第47章と同じ設定</td></tr><tr><td><a href="#f-exercises-app-test-ts">app.test.ts</a></td><td>問題1・2・3・5・6・8 のテスト</td></tr><tr><td><a href="#f-exercises-actions-test-ts">actions.test.ts</a></td><td>問題7 のテスト（第49章と同じく、Server Action を関数として呼ぶ）</td></tr><tr><td><a href="#f-exercises-check-directive-ts">check-directive.ts</a></td><td>テストで使う道具（第49章と同じ）</td></tr></table></div>
+<pre class="code sh">$ npx vitest run app.test.ts -t 問題1    # 問題1
+$ npx vitest run actions.test.ts         # 問題7
+$ npx vitest run                          # 全部</pre>
+<ul><li><code>app.test.ts</code> は、API（ポート 9546）を起動し、このフォルダを<strong>ビルドしてから</strong>（<code>next build</code>）、本番のサーバ（<code>next start</code>、ポート 9547）で動かして確かめます。キャッシュは、本番のサーバでしか本番と同じに動かないからです（本文7節）。始まるまで 30 秒ほどかかります。</li><li>ビルドは、このフォルダの全部のページで行います。どれか1つのページでビルドが失敗すると、<code>app.test.ts</code> のテストは全部失敗し、<code>next build が失敗しました</code> の後に、ビルドのエラーが出ます。まず、それを直します。</li><li><code>-t 問題1</code> を付けても、ビルドは全部のページで行います。作りかけで、ビルドが通らないページがあるときは、そのファイルの名前を一時的に変えておく（<code>page.tsx</code> → <code>page-wip.tsx</code> など。<code>page.tsx</code> 以外の名前のファイルは、ページにならない）と、ほかの問題を確かめられます。</li><li>問題5・6・8 は、つながっています。問題6・8 のテストは、問題5 のページも使います。</li><li>模範解答は、<code>APP=../solutions npx vitest run app.test.ts</code>（<code>actions.test.ts</code> も同じ）で確かめられます。</li><li>自分の目で確かめるときは、API を <code>npm run api</code> で動かし、このフォルダで <code>npx next build</code> → <code>npx next start -p 9540</code> を動かします。</li><li><code>npx tsc</code> も通してください。</li></ul>
+<h3 id="ex-check" data-toc="模範解答の確かめ方">模範解答の確かめ方</h3>
+<p>このフォルダは、練習問題のフォルダ（<code>../exercises/</code>）に、答えを書き込んだ Next.js のアプリです。<code>exercises/</code> で次のように動かすと、模範解答をテストできます。</p>
+<pre class="code sh">$ APP=../solutions npx vitest run app.test.ts actions.test.ts</pre>
+<div class="tbl"><table><tr><th>問題</th><th>ファイル</th></tr><tr><td>1</td><td><a href="#f-solutions-app-built-page-tsx">app/built/page.tsx</a></td></tr><tr><td>2</td><td><a href="#f-solutions-app-now-page-tsx">app/now/page.tsx</a></td></tr><tr><td>3</td><td>[app/fruits/[name]/page.tsx](app/fruits/%5Bname%5D/page.tsx)</td></tr><tr><td>4</td><td>この README の下</td></tr><tr><td>5</td><td><a href="#f-solutions-lib-count-ts">lib/count.ts</a> の <code>getTaskCount</code>、<a href="#f-solutions-app-count-page-tsx">app/count/page.tsx</a></td></tr><tr><td>6</td><td><a href="#f-solutions-app-api-revalidate-route-ts">app/api/revalidate/route.ts</a></td></tr><tr><td>7</td><td><a href="#f-solutions-app-count-actions-ts">app/count/actions.ts</a></td></tr><tr><td>8</td><td><a href="#f-solutions-lib-count-ts">lib/count.ts</a> の <code>getFreshCount</code>、<a href="#f-solutions-app-fresh-page-tsx">app/fresh/page.tsx</a></td></tr></table></div>
+<div class="toolbar"><button class="btn" id="open-all">解答をすべて開く</button><button class="btn" id="close-all">解答をすべて閉じる</button></div>
+<div class="ex" id="ex1">
+<h3 data-toc="1 ビルドのときに1回だけ作る"><span class="badge b-basic">基本</span>問題1 ビルドのときに1回だけ作る<label class="check"><input type="checkbox" data-done="ex1">できた</label></h3>
+<div class="meta">本文 2.1・3.1</div>
+<p><code>/built</code> のページを作ってください（本文2.1・3.1節）。</p>
+<ul><li>「ビルドした時刻: 2026-11-12T03:04:05.678Z」のように、<code>new Date().toISOString()</code> の時刻を出します。</li><li>何度開いても、同じ時刻（ビルドしたときの時刻）を出します。<code>&#x27;use cache&#x27;</code> と <code>cacheLife(&#x27;max&#x27;)</code> を使った部品に、時刻を出させます。</li></ul>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<ul><li>問題1: <code>&#x27;use cache&#x27;</code> は、ページの部品そのものに書いても構いません。ここでは、時刻を出す部品だけに書き、ページの残りと分けています。<code>cacheLife(&#x27;max&#x27;)</code> は「30 日たつまで作り直さない」なので、ビルドし直さない限り、ほぼ同じ時刻が出続けます。</li><li>問題2: <code>connection()</code> は、<code>&lt;Suspense&gt;</code> の<strong>中の</strong>部品で呼びます。ページの部品で呼ぶと、ページ全体が「リクエストが来てから」になり、<code>&lt;Suspense&gt;</code> が無ければビルドが失敗します。見出しは、<code>&lt;Suspense&gt;</code> の外に置くので、静的な殻に入ります。</li><li>問題3: <code>generateStaticParams</code> は、<code>[name]</code> の値の一覧を <code>{ name: &#x27;apple&#x27; }</code> の形の配列で返します。ページの部品の側は、第47章の <code>/tasks/[id]</code> と同じく、<code>params</code> を待って探し、無ければ <code>notFound()</code> です。</li></ul>
+<div class="ans-file" id="f-solutions-app-built-page-tsx"><pre class="code js" data-cap="solutions/app/built/page.tsx">// 第50章 練習問題1の模範解答: /built。&#x27;use cache&#x27; と cacheLife(&#x27;max&#x27;) で、ビルドのときに1回だけ作る
+import { cacheLife } from &#x27;next/cache&#x27;;
+
+async function BuiltAt() {
+  &#x27;use cache&#x27;;
+  cacheLife(&#x27;max&#x27;);
+  return &lt;p&gt;ビルドした時刻: {new Date().toISOString()}&lt;/p&gt;;
+}
+
+export default function BuiltPage() {
+  return (
+    &lt;&gt;
+      &lt;h1&gt;ビルド&lt;/h1&gt;
+      &lt;BuiltAt /&gt;
+    &lt;/&gt;
+  );
+}</pre></div>
+</div></details>
+</div>
+<div class="ex" id="ex2">
+<h3 data-toc="2 開くたびに作る"><span class="badge b-basic">基本</span>問題2 開くたびに作る<label class="check"><input type="checkbox" data-done="ex2">できた</label></h3>
+<div class="meta">本文 2.1・2.2</div>
+<p><code>/now</code> のページを作ってください（本文2.1・2.2節）。</p>
+<ul><li>見出し（<code>&lt;h1&gt;</code>）は「今」です。</li><li>「開いた時刻: 2026-11-12T03:04:05.678Z」のように、開いた時刻（<code>new Date().toISOString()</code>）を出します。開くたびに変わります。</li><li><code>connection()</code> を使います。<code>&lt;Suspense&gt;</code> に入れるのを忘れると、ビルドが失敗します。</li></ul>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<p>（解答はありません）</p>
+<div class="ans-file" id="f-solutions-app-now-page-tsx"><pre class="code js" data-cap="solutions/app/now/page.tsx">// 第50章 練習問題2の模範解答: /now。connection() の後は、リクエストが来てから作る
+import { connection } from &#x27;next/server&#x27;;
+import { Suspense } from &#x27;react&#x27;;
+
+async function OpenedAt() {
+  await connection();
+  return &lt;p&gt;開いた時刻: {new Date().toISOString()}&lt;/p&gt;;
+}
+
+export default function NowPage() {
+  return (
+    &lt;&gt;
+      &lt;h1&gt;今&lt;/h1&gt;
+      &lt;Suspense fallback={&lt;p&gt;開いた時刻: …&lt;/p&gt;}&gt;
+        &lt;OpenedAt /&gt;
+      &lt;/Suspense&gt;
+    &lt;/&gt;
+  );
+}</pre></div>
+</div></details>
+</div>
+<div class="ex" id="ex3">
+<h3 data-toc="3 URL の値ごとのページを前もって作る"><span class="badge b-basic">基本</span>問題3 URL の値ごとのページを前もって作る<label class="check"><input type="checkbox" data-done="ex3">できた</label></h3>
+<div class="meta">本文 6</div>
+<p><code>/fruits/apple</code> のようなページを作ってください（本文6節）。</p>
+<ul><li><code>lib/fruits.ts</code> の <code>findFruit(name)</code> で、くだものを探します。見出し（<code>&lt;h1&gt;</code>）に <code>label</code>（「りんご」）、その下に「色: 赤」のように <code>color</code> を出します。</li><li>一覧に無い名前（<code>/fruits/durian</code>）なら、<code>notFound()</code> にします。</li><li><code>generateStaticParams</code> で、<code>FRUITS</code> の3つのページを、ビルドのときに作ります。テストは、ビルドの結果のフォルダ（<code>.next-test/server/app/fruits/</code>）に、<code>apple.html</code> などがあるかを確かめます。</li></ul>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<p>（解答はありません）</p>
+
+</div></details>
+</div>
+<div class="ex" id="ex4">
+<h3 data-toc="4 予想して確かめる"><span class="badge b-basic">基本</span>問題4 予想して確かめる（調べる問題）<label class="check"><input type="checkbox" data-done="ex4">できた</label></h3>
+<div class="meta">本文 2〜7</div>
+<p><a href="#f-exercises-predict-md">predict.md</a> の問いに答えてください。</p>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<ol><li><strong>最初に開いた時刻</strong>が出ます。開発サーバはビルドしないので、「ビルドのとき」は無く、最初に開いたときに作って覚えます。読み込み直しても変わりません（ファイルを書き換えると、作り直されることがあります）。開発サーバで「変わらない」ことを見ても、本番で同じとは限らないので、キャッシュは <code>next start</code> で確かめます（本文7節）。</li><li>次のとおりです。
+<ul><li><code>/stats</code>: <code>s-maxage=60, stale-while-revalidate=3540</code>。共有のキャッシュ（CDN など）は 60 秒そのまま使ってよく、その後 3540 秒（合わせて 1 時間）は、古いものを返しながら聞き直してよい。<code>cacheLife(&#x27;minutes&#x27;)</code> の revalidate（1分）と expire（1時間）です。</li><li><code>/clock</code>: <code>private, no-cache, no-store, max-age=0, must-revalidate</code>。リクエストごとに作る部分（C・D）があるので、どこにも覚えさせない。</li><li><code>/help/start</code>: <code>s-maxage=31536000</code>。1年。中身は、ビルドし直すまで変わらないからです。</li><li>応答には <code>x-nextjs-cache: HIT</code>（覚えたものを返した）・<code>STALE</code>（古いものを返し、裏で作り直した）のようなヘッダも付いています。</li></ul></li><li><strong>200</strong> です（HTML に <code>&lt;meta name=&quot;robots&quot; content=&quot;noindex&quot;&gt;</code> が入る）。一覧に無い値は、静的な殻を返し始めてから、ページの部品が <code>notFound()</code> を呼ぶので、第47章 6節の <code>/tasks/abc</code> と同じになります。</li><li>ビルドが失敗します。<code>/stats</code> を前もって作るために <code>getStats()</code> を呼び、API に <code>fetch</code> したところで <code>TypeError: fetch failed</code>（<code>ECONNREFUSED</code>。つなげない）になります。本文3.1節のとおり、前もって作るページは、ビルドのときにデータを読みます。</li><li>すぐ開いた <code>/stats</code> は、<strong>まだ古い数</strong>です。もう一度開くと、新しい数になります。<code>revalidateTag(…, &#x27;max&#x27;)</code> は「古いことにする」だけで、次の1回は古いものを返しながら、裏で作り直すからです。自分で作ったものが、作った直後の画面に出ないので、Server Action では <code>updateTag</code> を使います（本文4.2節の表）。</li><li><code>Revalidate</code> は <strong>15m</strong>、<code>Expire</code> は <strong>1y</strong> になります。<code>cacheLife</code> を書かないと <code>default</code>（revalidate 15 分、expire 無し）になるからです（「無し」は、表では 1 年と出ます）。コードを読んでも長さが分からないので、<code>cacheLife</code> はいつも書きます。</li></ol>
+
+</div></details>
+</div>
+<div class="ex" id="ex5">
+<h3 data-toc="5 数を覚えておく"><span class="badge b-app">応用</span>問題5 数を覚えておく<label class="check"><input type="checkbox" data-done="ex5">できた</label></h3>
+<div class="meta">本文 3</div>
+<p>2つ作ってください（本文3節）。</p>
+<ol><li><code>lib/count.ts</code> の <code>getTaskCount()</code>: <code>lib/api.ts</code> の <code>listTasks()</code> でタスクを読み、数を返します。<code>&#x27;use cache&#x27;</code> で覚えておきます。長さは <code>cacheLife(&#x27;hours&#x27;)</code>、名札は <code>cacheTag(&#x27;tasks&#x27;)</code> です。</li><li><code>/count</code> のページ: <code>getTaskCount()</code> の数を、「タスクは 5 件」の形で出します。</li></ol>
+<p>ビルドのときに読んだ数（テストの API では 5）が、そのまま出続けます。テストは、API に直接タスクを足しても、数が変わらないことを確かめます。</p>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<ul><li>問題5: <code>getTaskCount</code> には引数が無いので、覚える結果は1つだけです。<code>/count</code> のページは、<code>&lt;Suspense&gt;</code> が無くても、覚えた結果を使うので、ビルドが通ります（○ になる）。</li><li>問題6: <code>revalidateTag</code> は、Route Handler でも呼べます（<code>updateTag</code> は呼べません）。合言葉を比べるのに <code>===</code> を使っていますが、本番では、比べる時間の違いから合言葉を推し量られないように、<code>crypto.timingSafeEqual</code>（第10部）を使います。</li><li>問題7: <code>updateTag</code> は <code>redirect</code> の前に呼びます。<code>redirect</code> は投げて止めるので、後に書いた行は動きません（第49章 3.2節）。</li><li>問題8: <code>expire</code> が5分より短いので、とても短いキャッシュになり、前もって作る HTML には入りません（本文5節）。<code>&lt;Suspense&gt;</code> の中の部品で呼ばないと、ビルドで「<code>&lt;Suspense&gt;</code> の外で…」のエラーになります。<code>revalidate: 2</code> なので、2秒より古ければ、次に開いたときに裏で作り直し、その次に開いたときに新しい数になります。テストが何度か開き直すのは、そのためです。</li></ul>
+<div class="ans-file" id="f-solutions-lib-count-ts"><pre class="code js" data-cap="solutions/lib/count.ts">// 第50章 練習問題5・8の模範解答: タスクの数を読む関数
+import { cacheLife, cacheTag } from &#x27;next/cache&#x27;;
+import { listTasks } from &#x27;./api.ts&#x27;;
+
+/** 問題5: タスクの数。名札 &#x27;tasks&#x27; を付けて、1時間覚えておく */
+export async function getTaskCount(): Promise&lt;number&gt; {
+  &#x27;use cache&#x27;;
+  cacheLife(&#x27;hours&#x27;);
+  cacheTag(&#x27;tasks&#x27;);
+  const { items } = await listTasks();
+  return items.length;
+}
+
+/** 問題8: タスクの数。2秒より古ければ作り直す。とても短いので、前もって作る HTML には入らない */
+export async function getFreshCount(): Promise&lt;number&gt; {
+  &#x27;use cache&#x27;;
+  cacheLife({ revalidate: 2, expire: 60 });
+  const { items } = await listTasks();
+  return items.length;
+}</pre></div><div class="ans-file" id="f-solutions-app-count-page-tsx"><pre class="code js" data-cap="solutions/app/count/page.tsx">// 第50章 練習問題5の模範解答: /count。覚えておいた数を出す（ビルドのときに読んだ数から始まる）
+import { getTaskCount } from &#x27;../../lib/count.ts&#x27;;
+
+export default async function CountPage() {
+  const count = await getTaskCount();
+  return (
+    &lt;&gt;
+      &lt;h1&gt;数&lt;/h1&gt;
+      &lt;p&gt;タスクは {count} 件&lt;/p&gt;
+    &lt;/&gt;
+  );
+}</pre></div>
+</div></details>
+</div>
+<div class="ex" id="ex6">
+<h3 data-toc="6 知らせを受けて捨てる"><span class="badge b-app">応用</span>問題6 知らせを受けて捨てる<label class="check"><input type="checkbox" data-done="ex6">できた</label></h3>
+<div class="meta">本文 4.2</div>
+<p><code>POST /api/revalidate</code> の入り口を作ってください（本文4.2節）。</p>
+<ul><li><code>Authorization</code> ヘッダが <code>Bearer dev-only-revalidate-secret</code> でなければ、401 の problem+json を返します（合言葉は、環境変数 <code>REVALIDATE_SECRET</code> で変えられるようにします）。</li><li>合っていれば、<code>revalidateTag(&#x27;tasks&#x27;, &#x27;max&#x27;)</code> を呼び、<code>{ &quot;revalidated&quot;: true }</code> を返します。</li></ul>
+<p>テストは、知らせた後に <code>/count</code> を何度か開き、新しい数になることを確かめます。</p>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<p>（解答はありません）</p>
+<div class="ans-file" id="f-solutions-app-api-revalidate-route-ts"><pre class="code js" data-cap="solutions/app/api/revalidate/route.ts">// 第50章 練習問題6の模範解答: POST /api/revalidate。合言葉が合えば、名札 &#x27;tasks&#x27; のものを古いことにする
+import { revalidateTag } from &#x27;next/cache&#x27;;
+
+const SECRET = process.env.REVALIDATE_SECRET ?? &#x27;dev-only-revalidate-secret&#x27;;
+
+export function POST(request: Request) {
+  if (request.headers.get(&#x27;Authorization&#x27;) !== `Bearer ${SECRET}`) {
+    return Response.json({ title: &#x27;合言葉が違います&#x27; }, { status: 401, headers: { &#x27;Content-Type&#x27;: &#x27;application/problem+json&#x27; } });
+  }
+  revalidateTag(&#x27;tasks&#x27;, &#x27;max&#x27;);
+  return Response.json({ revalidated: true });
+}</pre></div>
+</div></details>
+</div>
+<div class="ex" id="ex7">
+<h3 data-toc="7 自分で足したら、すぐ捨てる"><span class="badge b-app">応用</span>問題7 自分で足したら、すぐ捨てる<label class="check"><input type="checkbox" data-done="ex7">できた</label></h3>
+<div class="meta">本文 4.1</div>
+<p><code>app/count/actions.ts</code> に、<code>addTaskAction(前の結果, FormData)</code> を書いてください（本文4.1節、第49章 3.2節）。</p>
+<ul><li>フォームの <code>title</code> の前後の空白を取り、空なら <code>&#x27;題名を入れてください&#x27;</code>、101 文字以上なら <code>&#x27;題名は 100 文字までです&#x27;</code> を返します。</li><li><code>lib/api.ts</code> の <code>createTask</code> でタスクを作ります（締め切りは <code>null</code>）。API が 4xx で断ったら、その理由（<code>ApiError</code> の <code>message</code>）を返します。</li><li>作れたら、<code>updateTag(&#x27;tasks&#x27;)</code> を呼んでから、<code>redirect(&#x27;/count&#x27;)</code> します。</li></ul>
+<p>できたら、<code>/count</code> のページに、<code>useActionState</code> でこの Server Action を使うフォームを足し、<code>next start</code> で、足した数がすぐに出ることを確かめてみましょう（テストはしません）。</p>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<p>（解答はありません）</p>
+<div class="ans-file" id="f-solutions-app-count-actions-ts"><pre class="code js" data-cap="solutions/app/count/actions.ts">&#x27;use server&#x27;;
+// 第50章 練習問題7の模範解答: タスクを足して、名札 &#x27;tasks&#x27; の覚えておいた数を、すぐに捨てる
+import { updateTag } from &#x27;next/cache&#x27;;
+import { redirect } from &#x27;next/navigation&#x27;;
+import { ApiError, createTask } from &#x27;../../lib/api.ts&#x27;;
+
+export async function addTaskAction(_prev: string | null, formData: FormData): Promise&lt;string | null&gt; {
+  const value = formData.get(&#x27;title&#x27;);
+  const title = typeof value === &#x27;string&#x27; ? value.trim() : &#x27;&#x27;;
+  if (title === &#x27;&#x27;) return &#x27;題名を入れてください&#x27;;
+  if (title.length &gt; 100) return &#x27;題名は 100 文字までです&#x27;;
+  try {
+    await createTask({ title, dueDate: null });
+  } catch (err) {
+    if (err instanceof ApiError &amp;&amp; err.status &lt; 500) return err.message;
+    throw err;
+  }
+  updateTag(&#x27;tasks&#x27;); // redirect は投げて止めるので、その前に呼ぶ
+  redirect(&#x27;/count&#x27;);
+}</pre></div>
+</div></details>
+</div>
+<div class="ex" id="ex8">
+<h3 data-toc="8 2秒ごとに新しくなる数"><span class="badge b-adv">発展</span>問題8 2秒ごとに新しくなる数<label class="check"><input type="checkbox" data-done="ex8">できた</label></h3>
+<div class="meta">本文 2.1・5</div>
+<p>2つ作ってください（本文2.1・5節）。</p>
+<ol><li><code>lib/count.ts</code> の <code>getFreshCount()</code>: <code>getTaskCount()</code> と同じくタスクの数を返しますが、覚えておく長さを <code>cacheLife({ revalidate: 2, expire: 60 })</code>（2秒より古ければ作り直す）にします。名札は付けません。</li><li><code>/fresh</code> のページ: 見出しの下に、「タスクは 6 件」の形で数を出します。</li></ol>
+<p>テストは、API に直接タスクを足した後、知らせなくても、数秒のうちに新しい数になることを確かめます。ビルドが失敗したら、エラーの文と、本文5節の「とても短いキャッシュ」の説明を読み比べてください。</p>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<p>（解答はありません）</p>
+<div class="ans-file" id="f-solutions-lib-count-ts"><pre class="code js" data-cap="solutions/lib/count.ts">// 第50章 練習問題5・8の模範解答: タスクの数を読む関数
+import { cacheLife, cacheTag } from &#x27;next/cache&#x27;;
+import { listTasks } from &#x27;./api.ts&#x27;;
+
+/** 問題5: タスクの数。名札 &#x27;tasks&#x27; を付けて、1時間覚えておく */
+export async function getTaskCount(): Promise&lt;number&gt; {
+  &#x27;use cache&#x27;;
+  cacheLife(&#x27;hours&#x27;);
+  cacheTag(&#x27;tasks&#x27;);
+  const { items } = await listTasks();
+  return items.length;
+}
+
+/** 問題8: タスクの数。2秒より古ければ作り直す。とても短いので、前もって作る HTML には入らない */
+export async function getFreshCount(): Promise&lt;number&gt; {
+  &#x27;use cache&#x27;;
+  cacheLife({ revalidate: 2, expire: 60 });
+  const { items } = await listTasks();
+  return items.length;
+}</pre></div><div class="ans-file" id="f-solutions-app-fresh-page-tsx"><pre class="code js" data-cap="solutions/app/fresh/page.tsx">// 第50章 練習問題8の模範解答: /fresh。とても短いキャッシュは、リクエストが来てから作るので &lt;Suspense&gt; に入れる
+import { Suspense } from &#x27;react&#x27;;
+import { getFreshCount } from &#x27;../../lib/count.ts&#x27;;
+
+async function FreshCount() {
+  const count = await getFreshCount();
+  return &lt;p&gt;タスクは {count} 件（2秒ごとに新しくなる）&lt;/p&gt;;
+}
+
+export default function FreshPage() {
+  return (
+    &lt;&gt;
+      &lt;h1&gt;新しい数&lt;/h1&gt;
+      &lt;Suspense fallback={&lt;p&gt;数えています…&lt;/p&gt;}&gt;
+        &lt;FreshCount /&gt;
+      &lt;/Suspense&gt;
+    &lt;/&gt;
+  );
+}</pre></div>
+</div></details>
+</div>
+<div class="pager"><a href="#text">← 本文に戻る</a><a href="../../project-task-next/html/index.html">次: 第9部の成果物 →</a></div>
+</article>
+</section>
+<section class="view" id="view-samples" data-view="samples" hidden>
+<article>
+<h2 id="samples-top" data-toc="サンプルの一覧">第50章 サンプル</h2>
+<p>本文の「手を動かす」で作るアプリ <code>web/</code> の完成形です。第49章の <code>web/</code> に、この章のものを足しました。</p>
+<div class="tbl"><table><tr><th>ファイル</th><th>本文の節</th><th>中身</th></tr><tr><td><a href="#f-samples-web-app-clock-page-tsx">web/app/clock/page.tsx</a></td><td>2</td><td>4つの時刻（ビルドのとき・1分ごと・開くたび・数秒ごと）</td></tr><tr><td><a href="#f-samples-web-lib-api-ts">web/lib/api.ts</a> の <code>getStats</code>・<a href="#f-samples-web-app-stats-page-tsx">web/app/stats/page.tsx</a></td><td>3</td><td><code>&#x27;use cache&#x27;</code> で覚えておく数と <code>/stats</code></td></tr><tr><td><a href="#f-samples-web-app-tasks-actions-ts">web/app/tasks/actions.ts</a></td><td>4.1</td><td>書き換えた後の <code>updateTag(&#x27;tasks&#x27;)</code></td></tr><tr><td><a href="#f-samples-web-app-api-revalidate-route-ts">web/app/api/revalidate/route.ts</a></td><td>4.2</td><td>知らせを受けて <code>revalidateTag</code> する入り口</td></tr><tr><td><a href="#f-samples-web-lib-help-ts">web/lib/help.ts</a>・[web/app/help/[topic]/page.tsx](web/app/help/%5Btopic%5D/page.tsx)</td><td>6</td><td><code>generateStaticParams</code> で前もって作るヘルプのページ</td></tr><tr><td>ほかのファイル</td><td>第47〜49章</td><td>第49章のまま</td></tr></table></div>
+<h3>動かし方</h3>
+<pre class="code sh"># 1つ目のターミナル
+$ cd ~/dev/part09
+$ npm run api
+
+# 2つ目のターミナル（ビルドのときにも API を読むので、API を動かしてから）
+$ cd ~/dev/part09/ch50-rendering-cache/samples/web
+$ npx next build
+$ npx next start -p 9540      # http://localhost:9540/clock、/stats、/help/start</pre>
+<h3 id="grp-samples" data-toc="samples/ のファイル">samples/ のファイル</h3>
+<div class="sample" id="f-samples-web-next-config-ts"><h4>samples/web/next.config.ts</h4><pre class="code js" data-cap="samples/web/next.config.ts">// Next.js の設定（第47章 2節）。第9部のアプリは、どれもこの形
+import type { NextConfig } from &#x27;next&#x27;;
+
+const nextConfig: NextConfig = {
+  // Cache Components（第50章）。今の Next.js の、おすすめの決まり（create-next-app の既定）
+  cacheComponents: true,
+  partialPrefetching: true,
+  // 開発サーバが AGENTS.md（AI 向けの説明）を作らないようにする
+  agentRules: false,
+  // ビルドの結果を置くフォルダ。練習問題のテストは .next-test を使い、自分で動かしている next dev とぶつからないようにする
+  distDir: process.env.NEXT_DIST_DIR ?? &#x27;.next&#x27;,
+};
+
+export default nextConfig;</pre></div>
+<div class="sample" id="f-samples-web-tsconfig-json"><h4>samples/web/tsconfig.json</h4><pre class="code js" data-cap="samples/web/tsconfig.json">{
+  &quot;compilerOptions&quot;: {
+    &quot;target&quot;: &quot;es2024&quot;,
+    &quot;lib&quot;: [
+      &quot;es2024&quot;,
+      &quot;DOM&quot;,
+      &quot;DOM.Iterable&quot;
+    ],
+    &quot;module&quot;: &quot;esnext&quot;,
+    &quot;moduleResolution&quot;: &quot;bundler&quot;,
+    &quot;jsx&quot;: &quot;react-jsx&quot;,
+    &quot;strict&quot;: true,
+    &quot;noUncheckedIndexedAccess&quot;: true,
+    &quot;verbatimModuleSyntax&quot;: true,
+    &quot;allowImportingTsExtensions&quot;: true,
+    &quot;noEmit&quot;: true,
+    &quot;skipLibCheck&quot;: true,
+    &quot;isolatedModules&quot;: true,
+    &quot;plugins&quot;: [
+      {
+        &quot;name&quot;: &quot;next&quot;
+      }
+    ],
+    &quot;allowJs&quot;: true,
+    &quot;incremental&quot;: true,
+    &quot;esModuleInterop&quot;: true,
+    &quot;resolveJsonModule&quot;: true
+  },
+  &quot;include&quot;: [
+    &quot;next-env.d.ts&quot;,
+    &quot;**/*.ts&quot;,
+    &quot;**/*.tsx&quot;,
+    &quot;.next/types/**/*.ts&quot;,
+    &quot;.next/dev/types/**/*.ts&quot;,
+    &quot;.next-test/types/**/*.ts&quot;,
+    &quot;.next-test/dev/types/**/*.ts&quot;
+  ],
+  &quot;exclude&quot;: [
+    &quot;node_modules&quot;
+  ]
+}</pre></div>
+<div class="sample" id="f-samples-web-app-error-tsx"><h4>samples/web/app/error.tsx</h4><pre class="code js" data-cap="samples/web/app/error.tsx">&#x27;use client&#x27;;
+// 第47章 6節: ページを作る途中で投げられた失敗を受け止める。ボタンを押せるように、ブラウザでも動く部品にする（&#x27;use client&#x27;。第48章）
+// error.message は、開発中は元の文、本番（next start）では中身を隠した文になる（秘密が画面に出ないように）
+export default function ErrorPage({ error, retry }: { error: unknown; retry: () =&gt; void }) {
+  return (
+    &lt;div role=&quot;alert&quot;&gt;
+      &lt;h1&gt;うまく表示できませんでした&lt;/h1&gt;
+      {/* 投げられたものが Error とは限らないので、確かめてから message を読む（第36章 3節） */}
+      &lt;p&gt;{error instanceof Error ? error.message : &#x27;思わぬ失敗です&#x27;}&lt;/p&gt;
+      &lt;button type=&quot;button&quot; onClick={retry}&gt;
+        もう一度読む
+      &lt;/button&gt;
+    &lt;/div&gt;
+  );
+}</pre></div>
+<div class="sample" id="f-samples-web-app-globals-css"><h4>samples/web/app/globals.css</h4><pre class="code sh-file" data-cap="samples/web/app/globals.css">/* 第47章 2節: アプリ全体の CSS。layout.tsx で import する */
+body {
+  margin: 0;
+  font-family: system-ui, sans-serif;
+  line-height: 1.6;
+}
+header nav {
+  display: flex;
+  gap: 1rem;
+  padding: 0.75rem 1rem;
+  border-bottom: 1px solid #d1d9e0;
+}
+main {
+  max-width: 40rem;
+  margin: 0 auto;
+  padding: 1rem;
+}
+a[aria-current=&#x27;page&#x27;] {
+  font-weight: bold;
+}</pre></div>
+<div class="sample" id="f-samples-web-app-layout-tsx"><h4>samples/web/app/layout.tsx</h4><pre class="code js" data-cap="samples/web/app/layout.tsx">// 第48章: ルートのレイアウト。メニューは Client Component（NavLinks）にした。レイアウト自身は Server Component のまま
+// 第49章 5節: API の知らせでページを作り直す LiveRefresh を足した
+import type { Metadata } from &#x27;next&#x27;;
+import { Suspense, type ReactNode } from &#x27;react&#x27;;
+import { LiveRefresh } from &#x27;../components/LiveRefresh.tsx&#x27;;
+import { NavLinks, NavLinksFallback } from &#x27;../components/NavLinks.tsx&#x27;;
+import &#x27;./globals.css&#x27;;
+
+export const metadata: Metadata = {
+  title: { default: &#x27;タスク管理&#x27;, template: &#x27;%s | タスク管理&#x27; },
+  description: &#x27;第49章のサンプル&#x27;,
+};
+
+export default function RootLayout({ children }: { children: ReactNode }) {
+  return (
+    &lt;html lang=&quot;ja&quot;&gt;
+      &lt;body&gt;
+        &lt;header&gt;
+          {/* usePathname は、開かれた URL が分かるまで待つ。待つ間は、印の無いメニューを出しておく */}
+          &lt;Suspense fallback={&lt;NavLinksFallback /&gt;}&gt;
+            &lt;NavLinks /&gt;
+          &lt;/Suspense&gt;
+        &lt;/header&gt;
+        &lt;main&gt;{children}&lt;/main&gt;
+        {/* 同じオリジンの Route Handler（app/api/events/route.ts）につなぐ */}
+        &lt;LiveRefresh url=&quot;/api/events&quot; /&gt;
+      &lt;/body&gt;
+    &lt;/html&gt;
+  );
+}</pre></div>
+<div class="sample" id="f-samples-web-app-not-found-tsx"><h4>samples/web/app/not-found.tsx</h4><pre class="code js" data-cap="samples/web/app/not-found.tsx">// 第47章 6節: notFound() を呼んだとき・どの URL にも合わないときに出すもの
+import Link from &#x27;next/link&#x27;;
+
+export default function NotFound() {
+  return (
+    &lt;&gt;
+      &lt;h1&gt;ページが見つかりません&lt;/h1&gt;
+      &lt;p&gt;
+        &lt;Link href=&quot;/&quot;&gt;ホームに戻る&lt;/Link&gt;
+      &lt;/p&gt;
+    &lt;/&gt;
+  );
+}</pre></div>
+<div class="sample" id="f-samples-web-app-page-tsx"><h4>samples/web/app/page.tsx</h4><pre class="code js" data-cap="samples/web/app/page.tsx">// 第48章 2・3節: / のページ（Server Component）。Client Component（Counter・Collapsible）を中に置く
+import { Collapsible } from &#x27;../components/Collapsible.tsx&#x27;;
+import { Counter } from &#x27;../components/Counter.tsx&#x27;;
+
+export default function HomePage() {
+  console.log(&#x27;HomePage を描きました&#x27;); // サーバのターミナルにだけ出る
+  return (
+    &lt;&gt;
+      &lt;h1&gt;タスク管理&lt;/h1&gt;
+      &lt;Counter /&gt;
+      &lt;Collapsible title=&quot;この画面のしくみ&quot;&gt;
+        {/* この &lt;p&gt; は、サーバで作られて、Collapsible の children として渡る */}
+        &lt;p&gt;この文は、サーバで作りました。開け閉めのボタンだけが、ブラウザで動きます。&lt;/p&gt;
+      &lt;/Collapsible&gt;
+    &lt;/&gt;
+  );
+}</pre></div>
+<div class="sample" id="f-samples-web-app-about-page-tsx"><h4>samples/web/app/about/page.tsx</h4><pre class="code js" data-cap="samples/web/app/about/page.tsx">// 第47章 3・8節: /about のページ。フォルダの名前が URL になる。title は layout の template に入る
+import type { Metadata } from &#x27;next&#x27;;
+
+export const metadata: Metadata = { title: &#x27;このアプリについて&#x27; };
+
+export default function AboutPage() {
+  return (
+    &lt;&gt;
+      &lt;h1&gt;このアプリについて&lt;/h1&gt;
+      &lt;p&gt;Next.js の App Router で作りました。ページは、サーバで HTML になってから届きます。&lt;/p&gt;
+    &lt;/&gt;
+  );
+}</pre></div>
+<div class="sample" id="f-samples-web-app-api-events-route-ts"><h4>samples/web/app/api/events/route.ts</h4><pre class="code js" data-cap="samples/web/app/api/events/route.ts">// 第49章 5節: API の SSE を、そのまま中継する。ブラウザは同じオリジンの /api/events につなぐので、CORS が要らない
+import { openEvents } from &#x27;../../../lib/api.ts&#x27;;
+
+export async function GET(request: Request) {
+  // request.signal: ブラウザが接続を切ると中断される。渡しておくと、API へのつながりも一緒に切れる
+  const upstream = await openEvents(request.signal);
+  if (!upstream.ok || upstream.body === null) return new Response(&#x27;API の知らせにつなげませんでした&#x27;, { status: 502 });
+  return new Response(upstream.body, {
+    headers: { &#x27;Content-Type&#x27;: &#x27;text/event-stream; charset=utf-8&#x27;, &#x27;Cache-Control&#x27;: &#x27;no-cache, no-transform&#x27; },
+  });
+}</pre></div>
+<div class="sample" id="f-samples-web-app-api-health-route-ts"><h4>samples/web/app/api/health/route.ts</h4><pre class="code js" data-cap="samples/web/app/api/health/route.ts">// 第49章 2.1節: Route Handler。GET /api/health に JSON を返す（Express の app.get と同じ役目）
+export function GET() {
+  return Response.json({ status: &#x27;ok&#x27; });
+}</pre></div>
+<div class="sample" id="f-samples-web-app-api-revalidate-route-ts"><h4>samples/web/app/api/revalidate/route.ts</h4><pre class="code js" data-cap="samples/web/app/api/revalidate/route.ts">// 第50章 4.2節: ほかのシステム（API など）から「タスクが変わった」と知らせてもらう入り口（Webhook）
+import { revalidateTag } from &#x27;next/cache&#x27;;
+
+// 知らせてよい相手だけが知っている合言葉。dev-only- は開発用の仮の値の印。本番では環境変数で渡す
+const SECRET = process.env.REVALIDATE_SECRET ?? &#x27;dev-only-revalidate-secret&#x27;;
+
+export function POST(request: Request) {
+  if (request.headers.get(&#x27;Authorization&#x27;) !== `Bearer ${SECRET}`) {
+    return Response.json({ title: &#x27;合言葉が違います&#x27; }, { status: 401, headers: { &#x27;Content-Type&#x27;: &#x27;application/problem+json&#x27; } });
+  }
+  // &#x27;max&#x27;: 古いものを、新しいものができるまで出し続けてよい（stale-while-revalidate）
+  revalidateTag(&#x27;tasks&#x27;, &#x27;max&#x27;);
+  return Response.json({ revalidated: true });
+}</pre></div>
+<div class="sample" id="f-samples-web-app-api-tasks-route-ts"><h4>samples/web/app/api/tasks/route.ts</h4><pre class="code js" data-cap="samples/web/app/api/tasks/route.ts">// 第49章 2.3節: BFF（画面のための API）。ブラウザは、このアプリの /api/tasks を呼び、合言葉を知らなくてよい
+import { z } from &#x27;zod&#x27;;
+import { ApiError, createTask, isStatus, listTasks } from &#x27;../../../lib/api.ts&#x27;;
+
+/** problem+json（第5部 第25章）で失敗を返す */
+const problem = (status: number, body: Record&lt;string, unknown&gt;) =&gt;
+  Response.json(body, { status, headers: { &#x27;Content-Type&#x27;: &#x27;application/problem+json&#x27; } });
+
+/** GET /api/tasks?status=todo: 一覧を、画面に要る項目だけにして返す */
+export async function GET(request: Request) {
+  // クエリは、request.url（http://… から始まる文字）を URL にしてから読む
+  const wanted = new URL(request.url).searchParams.get(&#x27;status&#x27;);
+  if (wanted !== null &amp;&amp; !isStatus(wanted)) return problem(400, { title: &#x27;status は todo・doing・done のどれかです&#x27; });
+  const { items } = await listTasks({ status: wanted ?? undefined });
+  return Response.json(items.map(({ id, title, status }) =&gt; ({ id, title, status })));
+}
+
+const InputSchema = z.object({
+  title: z.string(&#x27;title は文字です&#x27;).trim().min(1, &#x27;題名を入れてください&#x27;).max(100, &#x27;題名は 100 文字までです&#x27;),
+  dueDate: z.iso.date(&#x27;dueDate は YYYY-MM-DD です&#x27;).nullable().default(null),
+});
+
+/** POST /api/tasks: JSON を確かめてから、API に作ってもらう */
+export async function POST(request: Request) {
+  const body: unknown = await request.json().catch(() =&gt; undefined);
+  const parsed = InputSchema.safeParse(body);
+  if (!parsed.success) {
+    return problem(400, {
+      title: &#x27;送られた内容が正しくありません&#x27;,
+      errors: parsed.error.issues.map((i) =&gt; ({ pointer: `#/${i.path.join(&#x27;/&#x27;)}`, detail: i.message })),
+    });
+  }
+  try {
+    const task = await createTask(parsed.data);
+    return Response.json(task, { status: 201 });
+  } catch (err) {
+    if (err instanceof ApiError &amp;&amp; err.status &lt; 500) return problem(err.status, err.problem);
+    throw err;
+  }
+}</pre></div>
+<div class="sample" id="f-samples-web-app-api-tasks-id-route-ts"><h4>samples/web/app/api/tasks/[id]/route.ts</h4><pre class="code js" data-cap="samples/web/app/api/tasks/[id]/route.ts">// 第49章 2.4節: /api/tasks/1 のような URL の入り口。[id] の値は、2つ目の引数の params（Promise）に入る
+import { getTask } from &#x27;../../../../lib/api.ts&#x27;;
+
+export async function GET(_request: Request, { params }: RouteContext&lt;&#x27;/api/tasks/[id]&#x27;&gt;) {
+  const { id } = await params;
+  const task = /^[1-9][0-9]*$/.test(id) ? await getTask(Number(id)) : null;
+  if (task === null) {
+    return Response.json({ title: &#x27;タスクが見つかりません&#x27; }, { status: 404, headers: { &#x27;Content-Type&#x27;: &#x27;application/problem+json&#x27; } });
+  }
+  return Response.json(task);
+}</pre></div>
+<div class="sample" id="f-samples-web-app-clock-page-tsx"><h4>samples/web/app/clock/page.tsx</h4><details class="code-fold"><summary>コードを見る（52 行）</summary><div class="inner"><pre class="code js" data-cap="samples/web/app/clock/page.tsx">// 第50章 2節: /clock。3つの時刻で、「いつ作られたか」の違いを見る
+import type { Metadata } from &#x27;next&#x27;;
+import { cacheLife } from &#x27;next/cache&#x27;;
+import { connection } from &#x27;next/server&#x27;;
+import { Suspense } from &#x27;react&#x27;;
+
+export const metadata: Metadata = { title: &#x27;時計&#x27; };
+
+const time = () =&gt; new Date().toLocaleTimeString(&#x27;ja-JP&#x27;, { timeZone: &#x27;Asia/Tokyo&#x27; });
+
+/** ビルドのときに1回だけ作り、ずっと使う */
+async function BuildTime() {
+  &#x27;use cache&#x27;;
+  cacheLife(&#x27;max&#x27;);
+  return &lt;p&gt;A. ビルドのときの時刻: {time()}&lt;/p&gt;;
+}
+
+/** 作ってから1分たつと、次に開いたときに、裏で作り直す */
+async function MinuteTime() {
+  &#x27;use cache&#x27;;
+  cacheLife(&#x27;minutes&#x27;);
+  return &lt;p&gt;B. 1分ごとに新しくなる時刻: {time()}&lt;/p&gt;;
+}
+
+/** 覚えておく長さがとても短い（5分より短い）と、前もって作る HTML には入らず、リクエストが来てから作る */
+async function SecondsTime() {
+  &#x27;use cache&#x27;;
+  cacheLife(&#x27;seconds&#x27;);
+  return &lt;p&gt;D. 数秒ごとに新しくなる時刻: {time()}&lt;/p&gt;;
+}
+
+/** 開くたびに作る。connection() で「ここから先は、リクエストが来てから」と知らせる */
+async function RequestTime() {
+  await connection();
+  return &lt;p&gt;C. 開いた時刻: {time()}&lt;/p&gt;;
+}
+
+export default function ClockPage() {
+  return (
+    &lt;&gt;
+      &lt;h1&gt;時計&lt;/h1&gt;
+      &lt;BuildTime /&gt;
+      &lt;MinuteTime /&gt;
+      &lt;Suspense fallback={&lt;p&gt;C. 開いた時刻: …&lt;/p&gt;}&gt;
+        &lt;RequestTime /&gt;
+      &lt;/Suspense&gt;
+      &lt;Suspense fallback={&lt;p&gt;D. 数秒ごとに新しくなる時刻: …&lt;/p&gt;}&gt;
+        &lt;SecondsTime /&gt;
+      &lt;/Suspense&gt;
+    &lt;/&gt;
+  );
+}</pre></div></details></div>
+<div class="sample" id="f-samples-web-app-dashboard-page-tsx"><h4>samples/web/app/dashboard/page.tsx</h4><details class="code-fold"><summary>コードを見る（58 行）</summary><div class="inner"><pre class="code js" data-cap="samples/web/app/dashboard/page.tsx">// 第48章 5節: /dashboard。遅さの違う2つの部分を、別々の &lt;Suspense&gt; に入れ、できたものから流す
+import type { Metadata } from &#x27;next&#x27;;
+import { Suspense } from &#x27;react&#x27;;
+import { TaskCount } from &#x27;../../components/TaskCount.tsx&#x27;;
+import { STATUSES, STATUS_LABELS, listTasks } from &#x27;../../lib/api.ts&#x27;;
+
+export const metadata: Metadata = { title: &#x27;まとめ&#x27; };
+
+/** 状態ごとの数。3つの状態を、同時に（Promise.all で）API に聞く */
+async function StatusCounts() {
+  const pages = await Promise.all(STATUSES.map((status) =&gt; listTasks({ status })));
+  return (
+    &lt;ul&gt;
+      {STATUSES.map((s, i) =&gt; (
+        &lt;li key={s}&gt;
+          {STATUS_LABELS[s]}: {pages[i]?.items.length ?? 0} 件
+        &lt;/li&gt;
+      ))}
+    &lt;/ul&gt;
+  );
+}
+
+/** 締め切りのあるタスク（わざと 1.5 秒遅らせる） */
+async function WithDueDate() {
+  await new Promise((r) =&gt; setTimeout(r, 1500));
+  const { items } = await listTasks();
+  const due = items.filter((t) =&gt; t.dueDate !== null);
+  return (
+    &lt;ul&gt;
+      {due.map((t) =&gt; (
+        &lt;li key={t.id}&gt;
+          {t.title}（{t.dueDate}まで）
+        &lt;/li&gt;
+      ))}
+    &lt;/ul&gt;
+  );
+}
+
+export default function DashboardPage() {
+  // await しない Promise を、Client Component に渡す（5.3節）
+  const count = listTasks().then((p) =&gt; p.items.length);
+  return (
+    &lt;&gt;
+      &lt;h1&gt;まとめ&lt;/h1&gt;
+      &lt;Suspense fallback={&lt;p&gt;数えています…&lt;/p&gt;}&gt;
+        &lt;TaskCount count={count} /&gt;
+      &lt;/Suspense&gt;
+      &lt;h2&gt;状態ごとの数&lt;/h2&gt;
+      &lt;Suspense fallback={&lt;p&gt;状態ごとに数えています…&lt;/p&gt;}&gt;
+        &lt;StatusCounts /&gt;
+      &lt;/Suspense&gt;
+      &lt;h2&gt;締め切りのあるタスク&lt;/h2&gt;
+      &lt;Suspense fallback={&lt;p&gt;締め切りを調べています…&lt;/p&gt;}&gt;
+        &lt;WithDueDate /&gt;
+      &lt;/Suspense&gt;
+    &lt;/&gt;
+  );
+}</pre></div></details></div>
+<div class="sample" id="f-samples-web-app-help-topic-page-tsx"><h4>samples/web/app/help/[topic]/page.tsx</h4><pre class="code js" data-cap="samples/web/app/help/[topic]/page.tsx">// 第50章 6節: /help/start など。generateStaticParams で、ビルドのときに全部のページを作っておく
+import type { Metadata } from &#x27;next&#x27;;
+import { notFound } from &#x27;next/navigation&#x27;;
+import { HELP_TOPICS, findTopic } from &#x27;../../../lib/help.ts&#x27;;
+
+/** ビルドのときに作る [topic] の値の一覧 */
+export function generateStaticParams() {
+  return HELP_TOPICS.map((t) =&gt; ({ topic: t.slug }));
+}
+
+export async function generateMetadata({ params }: PageProps&lt;&#x27;/help/[topic]&#x27;&gt;): Promise&lt;Metadata&gt; {
+  const topic = findTopic((await params).topic);
+  return { title: topic ? `ヘルプ: ${topic.title}` : &#x27;ヘルプ&#x27; };
+}
+
+export default async function HelpPage({ params }: PageProps&lt;&#x27;/help/[topic]&#x27;&gt;) {
+  const topic = findTopic((await params).topic);
+  if (topic === undefined) notFound();
+  return (
+    &lt;&gt;
+      &lt;h1&gt;{topic.title}&lt;/h1&gt;
+      &lt;p&gt;{topic.body}&lt;/p&gt;
+    &lt;/&gt;
+  );
+}</pre></div>
+<div class="sample" id="f-samples-web-app-stats-page-tsx"><h4>samples/web/app/stats/page.tsx</h4><pre class="code js" data-cap="samples/web/app/stats/page.tsx">// 第50章 3節: /stats。&#x27;use cache&#x27; の関数の結果は、ビルドのときに読んで、前もって作る HTML に入る
+import type { Metadata } from &#x27;next&#x27;;
+import { STATUS_LABELS, STATUSES, getStats } from &#x27;../../lib/api.ts&#x27;;
+
+export const metadata: Metadata = { title: &#x27;数&#x27; };
+
+export default async function StatsPage() {
+  // 覚えておいた結果を使うので、&lt;Suspense&gt; が無くても、待たせない
+  const stats = await getStats();
+  return (
+    &lt;&gt;
+      &lt;h1&gt;タスクの数&lt;/h1&gt;
+      &lt;p&gt;全部で {stats.total} 件&lt;/p&gt;
+      &lt;ul&gt;
+        {STATUSES.map((s) =&gt; (
+          &lt;li key={s}&gt;
+            {STATUS_LABELS[s]}: {stats[s]} 件
+          &lt;/li&gt;
+        ))}
+      &lt;/ul&gt;
+    &lt;/&gt;
+  );
+}</pre></div>
+<div class="sample" id="f-samples-web-app-tasks-actions-ts"><h4>samples/web/app/tasks/actions.ts</h4><details class="code-fold"><summary>コードを見る（85 行）</summary><div class="inner"><pre class="code js" data-cap="samples/web/app/tasks/actions.ts">&#x27;use server&#x27;;
+// 第49章 3節・第50章 4節: Server Action。ブラウザのフォームやボタンから、サーバのこの関数が呼ばれる
+// &#x27;use server&#x27; のファイルからは、async の関数だけを export できる（型は export してよい）
+import { refresh, updateTag } from &#x27;next/cache&#x27;;
+import { redirect } from &#x27;next/navigation&#x27;;
+import { z } from &#x27;zod&#x27;;
+import { ApiError, createTask, deleteTask, isStatus, toFieldErrors, updateTask } from &#x27;../../lib/api.ts&#x27;;
+
+/** フォームの結果。エラーの文と、打った値（エラーのとき、入れ直さなくてよいように返す） */
+export type FormState = {
+  errors: { title?: string; dueDate?: string; form?: string };
+  values: { title: string; dueDate: string };
+};
+
+// FormData の値は、文字か File。文字でなければ空とみなす
+const text = (v: FormDataEntryValue | null) =&gt; (typeof v === &#x27;string&#x27; ? v : &#x27;&#x27;);
+
+const NewTaskSchema = z.object({
+  title: z.string().trim().min(1, &#x27;題名を入れてください&#x27;).max(100, &#x27;題名は 100 文字までです&#x27;),
+  dueDate: z.union([z.literal(&#x27;&#x27;), z.iso.date(&#x27;締め切りは YYYY-MM-DD の形で入れてください&#x27;)]),
+});
+
+/** 3.2節: タスクを作る。useActionState から呼ぶので、1つ目の引数は前の結果 */
+export async function createTaskAction(_prev: FormState, formData: FormData): Promise&lt;FormState&gt; {
+  const values = { title: text(formData.get(&#x27;title&#x27;)), dueDate: text(formData.get(&#x27;dueDate&#x27;)) };
+  // ブラウザで確かめていても、サーバでもう一度確かめる（4節。この関数には、誰でも POST できる）
+  const parsed = NewTaskSchema.safeParse(values);
+  if (!parsed.success) {
+    const errors: FormState[&#x27;errors&#x27;] = {};
+    for (const issue of parsed.error.issues) {
+      const key = issue.path[0];
+      if (key === &#x27;title&#x27; || key === &#x27;dueDate&#x27;) errors[key] ??= issue.message;
+    }
+    return { errors, values };
+  }
+
+  let id: number;
+  try {
+    const task = await createTask({ title: parsed.data.title, dueDate: parsed.data.dueDate === &#x27;&#x27; ? null : parsed.data.dueDate });
+    id = task.id;
+  } catch (err) {
+    // API が断った理由（締め切りが過ぎている、同じ題名がある など）を、フォームに出す
+    if (err instanceof ApiError &amp;&amp; err.status &lt; 500) {
+      const fields = toFieldErrors(err.problem);
+      if (fields.title === undefined &amp;&amp; fields.dueDate === undefined) return { errors: { form: err.message }, values };
+      return { errors: { title: fields.title, dueDate: fields.dueDate }, values };
+    }
+    throw err; // それ以外は error.tsx に任せる
+  }
+  updateTag(&#x27;tasks&#x27;); // 第50章 4節: 覚えておいた数（getStats）を捨てる。次に読むときは、新しい数になる
+  // redirect は、特別なエラーを投げてここで止める。try の中で呼ぶと catch に捕まるので、外で呼ぶ
+  redirect(`/tasks/${id}`);
+}
+
+/** 3.4節: 状態を変える。ボタンから、id・version・新しい状態を受け取る */
+export async function setStatusAction(id: number, version: number, status: string): Promise&lt;{ error: string | null }&gt; {
+  // 引数も、ブラウザから送られてくる値。型が付いていても、確かめる（4節）
+  if (!Number.isInteger(id) || !Number.isInteger(version) || !isStatus(status)) return { error: &#x27;送られた値が正しくありません&#x27; };
+  try {
+    await updateTask({ id, version }, { status });
+  } catch (err) {
+    if (err instanceof ApiError &amp;&amp; [404, 409, 412].includes(err.status)) {
+      refresh(); // 最新の内容で、ページを作り直してもらう
+      return { error: err.message };
+    }
+    throw err;
+  }
+  updateTag(&#x27;tasks&#x27;);
+  refresh();
+  return { error: null };
+}
+
+/** 3.3節: 消す。bind で id と version を決めてから、フォームの action に渡す */
+export async function deleteTaskAction(id: number, version: number): Promise&lt;void&gt; {
+  if (!Number.isInteger(id) || !Number.isInteger(version)) return;
+  try {
+    await deleteTask({ id, version });
+  } catch (err) {
+    // ほかの人が先に変えていたら、消さずに、そのタスクのページに戻して知らせる
+    if (err instanceof ApiError &amp;&amp; err.status === 412) redirect(`/tasks/${id}?conflict=1`);
+    if (!(err instanceof ApiError &amp;&amp; err.status === 404)) throw err; // 404 は、もう消えている
+  }
+  updateTag(&#x27;tasks&#x27;);
+  redirect(&#x27;/tasks&#x27;);
+}</pre></div></details></div>
+<div class="sample" id="f-samples-web-app-tasks-page-tsx"><h4>samples/web/app/tasks/page.tsx</h4><details class="code-fold"><summary>コードを見る（49 行）</summary><div class="inner"><pre class="code js" data-cap="samples/web/app/tasks/page.tsx">// 第48章 5・6節（第49章で「新しいタスク」のリンクを足した）: /tasks。searchParams を待つ部分を &lt;Suspense&gt; の中に入れ、見出しと検索の欄を先に送る
+import type { Metadata } from &#x27;next&#x27;;
+import Link from &#x27;next/link&#x27;;
+import { Suspense } from &#x27;react&#x27;;
+import { RefreshButton } from &#x27;../../components/RefreshButton.tsx&#x27;;
+import { SearchBox } from &#x27;../../components/SearchBox.tsx&#x27;;
+import { STATUS_LABELS, isStatus, listTasks } from &#x27;../../lib/api.ts&#x27;;
+
+export const metadata: Metadata = { title: &#x27;タスクの一覧&#x27; };
+
+type Query = Awaited&lt;PageProps&lt;&#x27;/tasks&#x27;&gt;[&#x27;searchParams&#x27;]&gt;;
+
+async function TaskList({ query }: { query: Promise&lt;Query&gt; }) {
+  const { status, q } = await query;
+  const { items } = await listTasks({ status: isStatus(status) ? status : undefined });
+  // 題名で探すのは API に無いので、サーバで絞り込む（ブラウザには、絞り込んだ後のものだけが届く）
+  const word = typeof q === &#x27;string&#x27; ? q.toLowerCase() : &#x27;&#x27;;
+  const shown = items.filter((t) =&gt; t.title.toLowerCase().includes(word));
+  if (shown.length === 0) return &lt;p&gt;タスクはありません&lt;/p&gt;;
+  return (
+    &lt;ul&gt;
+      {shown.map((t) =&gt; (
+        &lt;li key={t.id}&gt;
+          &lt;Link href={`/tasks/${t.id}`}&gt;{t.title}&lt;/Link&gt;（{STATUS_LABELS[t.status]}）
+        &lt;/li&gt;
+      ))}
+    &lt;/ul&gt;
+  );
+}
+
+export default function TasksPage({ searchParams }: PageProps&lt;&#x27;/tasks&#x27;&gt;) {
+  // ここでは await しない。Promise のまま、&lt;Suspense&gt; の中の部品に渡す
+  return (
+    &lt;&gt;
+      &lt;h1&gt;タスクの一覧&lt;/h1&gt;
+      &lt;p&gt;
+        &lt;Link href=&quot;/tasks/new&quot;&gt;新しいタスク&lt;/Link&gt;
+      &lt;/p&gt;
+      {/* useSearchParams を使う Client Component も、&lt;Suspense&gt; の中に置く */}
+      &lt;Suspense fallback={&lt;p&gt;検索の欄を用意しています…&lt;/p&gt;}&gt;
+        &lt;SearchBox /&gt;
+      &lt;/Suspense&gt;
+      &lt;RefreshButton /&gt;
+      &lt;Suspense fallback={&lt;p&gt;読み込んでいます…&lt;/p&gt;}&gt;
+        &lt;TaskList query={searchParams} /&gt;
+      &lt;/Suspense&gt;
+    &lt;/&gt;
+  );
+}</pre></div></details></div>
+<div class="sample" id="f-samples-web-app-tasks-id-loading-tsx"><h4>samples/web/app/tasks/[id]/loading.tsx</h4><pre class="code js" data-cap="samples/web/app/tasks/[id]/loading.tsx">// 第47章 5.3節: /tasks/1 などを読み込んでいる間に出すもの（第48章で /tasks の loading.tsx を外したので、こちらに置いた）
+export default function Loading() {
+  return &lt;p&gt;読み込んでいます…&lt;/p&gt;;
+}</pre></div>
+<div class="sample" id="f-samples-web-app-tasks-id-page-tsx"><h4>samples/web/app/tasks/[id]/page.tsx</h4><details class="code-fold"><summary>コードを見る（46 行）</summary><div class="inner"><pre class="code js" data-cap="samples/web/app/tasks/[id]/page.tsx">// 第47章 6節・第49章 3.3・3.4節: /tasks/1 のような URL のページ。状態を変えるボタンと、消すフォームを足した
+import type { Metadata } from &#x27;next&#x27;;
+import Link from &#x27;next/link&#x27;;
+import { notFound } from &#x27;next/navigation&#x27;;
+import { StatusButtons } from &#x27;../../../components/StatusButtons.tsx&#x27;;
+import { getTask } from &#x27;../../../lib/api.ts&#x27;;
+import { deleteTaskAction } from &#x27;../actions.ts&#x27;;
+
+/** URL の id を確かめて読む。数字でない・無いタスクなら notFound()（not-found.tsx を出す） */
+async function loadTask(params: Promise&lt;{ id: string }&gt;) {
+  const { id } = await params;
+  if (!/^[1-9][0-9]*$/.test(id)) notFound();
+  const task = await getTask(Number(id));
+  if (task === null) notFound();
+  return task;
+}
+
+export async function generateMetadata({ params }: PageProps&lt;&#x27;/tasks/[id]&#x27;&gt;): Promise&lt;Metadata&gt; {
+  const task = await loadTask(params);
+  return { title: task.title };
+}
+
+export default async function TaskPage({ params, searchParams }: PageProps&lt;&#x27;/tasks/[id]&#x27;&gt;) {
+  const task = await loadTask(params);
+  const { conflict } = await searchParams;
+  // bind: 1つ目の引数（this）は null。残りの引数が、前から順に決まった関数ができる
+  const deleteThis = deleteTaskAction.bind(null, task.id, task.version);
+  return (
+    &lt;&gt;
+      &lt;h1&gt;{task.title}&lt;/h1&gt;
+      {conflict !== undefined &amp;&amp; &lt;p role=&quot;alert&quot;&gt;ほかの人が先に変えていたので、消しませんでした。最新の内容を出しています。&lt;/p&gt;}
+      &lt;dl&gt;
+        &lt;dt&gt;締め切り&lt;/dt&gt;
+        &lt;dd&gt;{task.dueDate ?? &#x27;なし&#x27;}&lt;/dd&gt;
+      &lt;/dl&gt;
+      &lt;StatusButtons id={task.id} version={task.version} status={task.status} /&gt;
+      {/* JavaScript が無くても動くフォーム。押すと、deleteThis がサーバで呼ばれる */}
+      &lt;form action={deleteThis}&gt;
+        &lt;button type=&quot;submit&quot;&gt;このタスクを消す&lt;/button&gt;
+      &lt;/form&gt;
+      &lt;p&gt;
+        &lt;Link href=&quot;/tasks&quot;&gt;一覧に戻る&lt;/Link&gt;
+      &lt;/p&gt;
+    &lt;/&gt;
+  );
+}</pre></div></details></div>
+<div class="sample" id="f-samples-web-app-tasks-new-page-tsx"><h4>samples/web/app/tasks/new/page.tsx</h4><pre class="code js" data-cap="samples/web/app/tasks/new/page.tsx">// 第49章 3.2節: /tasks/new。Server Component から、Server Action を Client Component に props で渡す
+import type { Metadata } from &#x27;next&#x27;;
+import { TaskForm } from &#x27;../../../components/TaskForm.tsx&#x27;;
+import { createTaskAction } from &#x27;../actions.ts&#x27;;
+
+export const metadata: Metadata = { title: &#x27;新しいタスク&#x27; };
+
+export default function NewTaskPage() {
+  return (
+    &lt;&gt;
+      &lt;h1&gt;新しいタスク&lt;/h1&gt;
+      {/* 関数は渡せない（第48章 3.3節）が、Server Action は渡せる。ブラウザには「呼び出し方」だけが届く */}
+      &lt;TaskForm action={createTaskAction} /&gt;
+    &lt;/&gt;
+  );
+}</pre></div>
+<div class="sample" id="f-samples-web-components-collapsible-tsx"><h4>samples/web/components/Collapsible.tsx</h4><pre class="code js" data-cap="samples/web/components/Collapsible.tsx">&#x27;use client&#x27;;
+// 第48章 3.2節: 開け閉めはブラウザで。中身（children）は、サーバで作ったものをそのまま受け取る
+import { useId, useState, type ReactNode } from &#x27;react&#x27;;
+
+export function Collapsible({ title, children }: { title: string; children: ReactNode }) {
+  const [open, setOpen] = useState(false);
+  const id = useId();
+  return (
+    &lt;section&gt;
+      &lt;h2&gt;
+        &lt;button type=&quot;button&quot; aria-expanded={open} aria-controls={id} onClick={() =&gt; setOpen((o) =&gt; !o)}&gt;
+          {open ? &#x27;▼&#x27; : &#x27;▶&#x27;} {title}
+        &lt;/button&gt;
+      &lt;/h2&gt;
+      &lt;div id={id} hidden={!open}&gt;
+        {children}
+      &lt;/div&gt;
+    &lt;/section&gt;
+  );
+}</pre></div>
+<div class="sample" id="f-samples-web-components-counter-tsx"><h4>samples/web/components/Counter.tsx</h4><pre class="code js" data-cap="samples/web/components/Counter.tsx">&#x27;use client&#x27;;
+// 第48章 2節: ブラウザでも動く部品（Client Component）。state とイベントは、こちらでだけ使える
+import { useState } from &#x27;react&#x27;;
+
+export function Counter() {
+  const [count, setCount] = useState(0);
+  // この console.log は、サーバ（最初の HTML を作るとき）と、ブラウザ（ハイドレーションのとき）の両方で出る
+  console.log(&#x27;Counter を描きました&#x27;, count);
+  return (
+    &lt;button type=&quot;button&quot; onClick={() =&gt; setCount((c) =&gt; c + 1)}&gt;
+      押した回数: {count}
+    &lt;/button&gt;
+  );
+}</pre></div>
+<div class="sample" id="f-samples-web-components-liverefresh-tsx"><h4>samples/web/components/LiveRefresh.tsx</h4><pre class="code js" data-cap="samples/web/components/LiveRefresh.tsx">&#x27;use client&#x27;;
+// 第48章 練習問題8の模範解答と同じ。第49章 5節: API の知らせを受けたら、router.refresh() でページを作り直してもらう
+import { useRouter } from &#x27;next/navigation&#x27;;
+import { useEffect } from &#x27;react&#x27;;
+
+const TYPES = [&#x27;task.created&#x27;, &#x27;task.updated&#x27;, &#x27;task.deleted&#x27;];
+
+export function LiveRefresh({ url }: { url: string }) {
+  const router = useRouter();
+  useEffect(() =&gt; {
+    const source = new EventSource(url);
+    const onChange = () =&gt; router.refresh();
+    for (const type of TYPES) source.addEventListener(type, onChange);
+    return () =&gt; source.close();
+  }, [url, router]);
+  return null;
+}</pre></div>
+<div class="sample" id="f-samples-web-components-navlinks-tsx"><h4>samples/web/components/NavLinks.tsx</h4><pre class="code js" data-cap="samples/web/components/NavLinks.tsx">&#x27;use client&#x27;;
+// 第48章 6節: 今の URL（usePathname）はブラウザで分かるので、メニューを Client Component にする
+import Link from &#x27;next/link&#x27;;
+import { usePathname } from &#x27;next/navigation&#x27;;
+
+const LINKS = [
+  { href: &#x27;/&#x27;, label: &#x27;ホーム&#x27; },
+  { href: &#x27;/tasks&#x27;, label: &#x27;タスク&#x27; },
+  { href: &#x27;/dashboard&#x27;, label: &#x27;まとめ&#x27; },
+  { href: &#x27;/about&#x27;, label: &#x27;このアプリについて&#x27; },
+];
+
+/** 今の URL が分かる前（前もって作る HTML の中）に出す、印の無いメニュー */
+export function NavLinksFallback() {
+  return &lt;NavLinksView pathname={null} /&gt;;
+}
+
+export function NavLinks() {
+  const pathname = usePathname();
+  return &lt;NavLinksView pathname={pathname} /&gt;;
+}
+
+function NavLinksView({ pathname }: { pathname: string | null }) {
+  return (
+    &lt;nav aria-label=&quot;メニュー&quot;&gt;
+      {LINKS.map(({ href, label }) =&gt; {
+        if (pathname === null) {
+          return (
+            &lt;Link key={href} href={href}&gt;
+              {label}
+            &lt;/Link&gt;
+          );
+        }
+        // / はぴったりのときだけ、ほかは「その下」も今のページとみなす（/tasks/1 なら「タスク」）
+        const current = href === &#x27;/&#x27; ? pathname === &#x27;/&#x27; : pathname === href || pathname.startsWith(`${href}/`);
+        return (
+          &lt;Link key={href} href={href} aria-current={current ? &#x27;page&#x27; : undefined}&gt;
+            {label}
+          &lt;/Link&gt;
+        );
+      })}
+    &lt;/nav&gt;
+  );
+}</pre></div>
+<div class="sample" id="f-samples-web-components-refreshbutton-tsx"><h4>samples/web/components/RefreshButton.tsx</h4><pre class="code js" data-cap="samples/web/components/RefreshButton.tsx">&#x27;use client&#x27;;
+// 第48章 6.3節: 今のページの Server Component を、サーバでもう一度作り直してもらう
+import { useRouter } from &#x27;next/navigation&#x27;;
+import { useTransition } from &#x27;react&#x27;;
+
+export function RefreshButton() {
+  const router = useRouter();
+  const [pending, startTransition] = useTransition();
+  return (
+    &lt;button type=&quot;button&quot; disabled={pending} onClick={() =&gt; startTransition(() =&gt; router.refresh())}&gt;
+      {pending ? &#x27;読み直しています…&#x27; : &#x27;最新にする&#x27;}
+    &lt;/button&gt;
+  );
+}</pre></div>
+<div class="sample" id="f-samples-web-components-searchbox-tsx"><h4>samples/web/components/SearchBox.tsx</h4><pre class="code js" data-cap="samples/web/components/SearchBox.tsx">&#x27;use client&#x27;;
+// 第48章 6節: 検索の欄。打った文字を URL の ?q= に入れると、サーバのページが作り直される
+import { usePathname, useRouter, useSearchParams } from &#x27;next/navigation&#x27;;
+import { useTransition } from &#x27;react&#x27;;
+
+export function SearchBox() {
+  const router = useRouter();
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
+  const [pending, startTransition] = useTransition();
+
+  function search(q: string) {
+    const params = new URLSearchParams(searchParams); // 今の ?status= などは残す
+    if (q.trim() === &#x27;&#x27;) params.delete(&#x27;q&#x27;);
+    else params.set(&#x27;q&#x27;, q.trim());
+    // サーバでページを作り直している間も、入力欄は打てる（トランジション。pending で「探しています」を出す）
+    startTransition(() =&gt; router.replace(`${pathname}?${params}`));
+  }
+
+  return (
+    &lt;search&gt;
+      &lt;label&gt;
+        題名で探す{&#x27; &#x27;}
+        &lt;input type=&quot;search&quot; defaultValue={searchParams.get(&#x27;q&#x27;) ?? &#x27;&#x27;} onChange={(e) =&gt; search(e.target.value)} /&gt;
+      &lt;/label&gt;
+      {pending &amp;&amp; &lt;span&gt; 探しています…&lt;/span&gt;}
+    &lt;/search&gt;
+  );
+}</pre></div>
+<div class="sample" id="f-samples-web-components-statusbuttons-tsx"><h4>samples/web/components/StatusButtons.tsx</h4><pre class="code js" data-cap="samples/web/components/StatusButtons.tsx">&#x27;use client&#x27;;
+// 第49章 3.4節: 状態を変えるボタン。useOptimistic で、サーバの返事を待たずに新しい状態を出す
+import { useOptimistic, useState, useTransition } from &#x27;react&#x27;;
+import { setStatusAction } from &#x27;../app/tasks/actions.ts&#x27;;
+import { STATUSES, STATUS_LABELS, type Status } from &#x27;../lib/status.ts&#x27;;
+
+export function StatusButtons({ id, version, status }: { id: number; version: number; status: Status }) {
+  // optimistic: トランジションの間だけ、仮の値。終わると、props の status（サーバで作り直した値）に戻る
+  const [optimistic, setOptimistic] = useOptimistic(status);
+  const [pending, startTransition] = useTransition();
+  const [error, setError] = useState&lt;string | null&gt;(null);
+
+  function choose(next: Status) {
+    startTransition(async () =&gt; {
+      setOptimistic(next);
+      const result = await setStatusAction(id, version, next);
+      setError(result.error);
+    });
+  }
+
+  return (
+    &lt;div&gt;
+      &lt;p&gt;
+        状態: &lt;strong&gt;{STATUS_LABELS[optimistic]}&lt;/strong&gt;
+        {pending &amp;&amp; &#x27;（保存しています…）&#x27;}
+      &lt;/p&gt;
+      {STATUSES.filter((s) =&gt; s !== optimistic).map((s) =&gt; (
+        &lt;button key={s} type=&quot;button&quot; disabled={pending} onClick={() =&gt; choose(s)}&gt;
+          {STATUS_LABELS[s]}にする
+        &lt;/button&gt;
+      ))}
+      {error &amp;&amp; &lt;p role=&quot;alert&quot;&gt;{error}&lt;/p&gt;}
+    &lt;/div&gt;
+  );
+}</pre></div>
+<div class="sample" id="f-samples-web-components-taskcount-tsx"><h4>samples/web/components/TaskCount.tsx</h4><pre class="code js" data-cap="samples/web/components/TaskCount.tsx">&#x27;use client&#x27;;
+// 第48章 5.3節: サーバから Promise を受け取り、use で待つ。待っている間は、外の &lt;Suspense&gt; の fallback が出る
+import { use } from &#x27;react&#x27;;
+
+export function TaskCount({ count }: { count: Promise&lt;number&gt; }) {
+  const n = use(count);
+  return &lt;p&gt;全部で {n} 件&lt;/p&gt;;
+}</pre></div>
+<div class="sample" id="f-samples-web-components-taskform-tsx"><h4>samples/web/components/TaskForm.tsx</h4><details class="code-fold"><summary>コードを見る（55 行）</summary><div class="inner"><pre class="code js" data-cap="samples/web/components/TaskForm.tsx">&#x27;use client&#x27;;
+// 第49章 3.2節: タスクを作るフォーム。Server Action を props で受け取り、useActionState で結果（エラー）を持つ
+import { useActionState, useId } from &#x27;react&#x27;;
+import { useFormStatus } from &#x27;react-dom&#x27;;
+import type { FormState } from &#x27;../app/tasks/actions.ts&#x27;;
+
+const initialState: FormState = { errors: {}, values: { title: &#x27;&#x27;, dueDate: &#x27;&#x27; } };
+
+/** 送っている間は押せないボタン。useFormStatus は、&lt;form&gt; の中の部品で使う */
+function SubmitButton() {
+  const { pending } = useFormStatus();
+  return (
+    &lt;button type=&quot;submit&quot; disabled={pending}&gt;
+      {pending ? &#x27;作っています…&#x27; : &#x27;作る&#x27;}
+    &lt;/button&gt;
+  );
+}
+
+export function TaskForm({ action }: { action: (prev: FormState, formData: FormData) =&gt; Promise&lt;FormState&gt; }) {
+  const [state, formAction] = useActionState(action, initialState);
+  const id = useId();
+  const { errors, values } = state;
+  return (
+    // key: 結果が変わるたびに、入力欄を、返ってきた値で作り直す（React 19 は、送った後にフォームを空にするので）
+    &lt;form action={formAction} key={JSON.stringify(values)} noValidate&gt;
+      {errors.form &amp;&amp; &lt;p role=&quot;alert&quot;&gt;{errors.form}&lt;/p&gt;}
+      &lt;p&gt;
+        &lt;label htmlFor={`${id}-title`}&gt;題名&lt;/label&gt;
+        &lt;br /&gt;
+        &lt;input
+          id={`${id}-title`}
+          name=&quot;title&quot;
+          defaultValue={values.title}
+          aria-invalid={errors.title ? true : undefined}
+          aria-describedby={errors.title ? `${id}-title-error` : undefined}
+        /&gt;
+        {errors.title &amp;&amp; &lt;span id={`${id}-title-error`}&gt; {errors.title}&lt;/span&gt;}
+      &lt;/p&gt;
+      &lt;p&gt;
+        &lt;label htmlFor={`${id}-due`}&gt;締め切り&lt;/label&gt;
+        &lt;br /&gt;
+        &lt;input
+          id={`${id}-due`}
+          name=&quot;dueDate&quot;
+          type=&quot;date&quot;
+          defaultValue={values.dueDate}
+          aria-invalid={errors.dueDate ? true : undefined}
+          aria-describedby={errors.dueDate ? `${id}-due-error` : undefined}
+        /&gt;
+        {errors.dueDate &amp;&amp; &lt;span id={`${id}-due-error`}&gt; {errors.dueDate}&lt;/span&gt;}
+      &lt;/p&gt;
+      &lt;SubmitButton /&gt;
+    &lt;/form&gt;
+  );
+}</pre></div></details></div>
+<div class="sample" id="f-samples-web-lib-api-ts"><h4>samples/web/lib/api.ts</h4><details class="code-fold"><summary>コードを見る（128 行）</summary><div class="inner"><pre class="code js" data-cap="samples/web/lib/api.ts">// 第47章 5節・第48章 4節・第49章 2節・第50章 3節: 練習用の API を呼ぶ関数。サーバだけで動く
+import &#x27;server-only&#x27;; // 第48章 4節: このファイルをブラウザ用の部品から import すると、エラーになる
+import { cacheLife, cacheTag } from &#x27;next/cache&#x27;;
+import { z } from &#x27;zod&#x27;;
+import { STATUSES, type Status } from &#x27;./status.ts&#x27;;
+
+// つなぐ API の場所。API_URL=http://127.0.0.1:9536 npx next dev のように変えられる
+const API_URL = process.env.API_URL ?? &#x27;http://127.0.0.1:9500&#x27;;
+// 第48章 4節: API に送る合言葉（の練習）。サーバだけが知っていればよい値。dev-only- は開発用の仮の値の印
+const API_TOKEN = process.env.API_TOKEN ?? &#x27;dev-only-token&#x27;;
+const headers = { Authorization: `Bearer ${API_TOKEN}` };
+
+// 状態の名前は、ブラウザ用の部品でも使うので、別のファイル（server-only でない）に置いた（第49章 3.4節）
+export { STATUSES, STATUS_LABELS, isStatus, type Status } from &#x27;./status.ts&#x27;;
+
+// 第7部の API の Task と同じ形（第8部の成果物の schemas.ts と同じ）
+export const TaskSchema = z.object({
+  id: z.number(),
+  title: z.string(),
+  status: z.enum(STATUSES),
+  dueDate: z.string().nullable(),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+  completedAt: z.string().nullable(),
+  version: z.number(),
+});
+export type Task = z.infer&lt;typeof TaskSchema&gt;;
+
+const PageSchema = z.object({ items: z.array(TaskSchema), nextCursor: z.string().nullable() });
+export type Page = z.infer&lt;typeof PageSchema&gt;;
+
+// 第49章 2節: API の失敗（problem+json）。status と、項目ごとの理由を持つ（第8部 第43章の ApiError と同じ形）
+const ProblemSchema = z.object({
+  title: z.string().optional(),
+  detail: z.string().optional(),
+  errors: z.array(z.object({ pointer: z.string().optional(), parameter: z.string().optional(), detail: z.string() })).optional(),
+});
+export type Problem = z.infer&lt;typeof ProblemSchema&gt;;
+
+export class ApiError extends Error {
+  readonly status: number;
+  readonly problem: Problem;
+  constructor(status: number, problem: Problem) {
+    super(problem.detail ?? problem.title ?? `HTTP ${status}`);
+    this.name = &#x27;ApiError&#x27;;
+    this.status = status;
+    this.problem = problem;
+  }
+}
+
+/** API を呼ぶ。2xx でなければ ApiError を投げる。204 なら null */
+async function request(path: string, init: RequestInit = {}): Promise&lt;unknown&gt; {
+  const res = await fetch(`${API_URL}/api${path}`, { ...init, headers: { ...headers, ...init.headers } });
+  if (!res.ok) {
+    const body: unknown = await res.json().catch(() =&gt; ({}));
+    const parsed = ProblemSchema.safeParse(body);
+    throw new ApiError(res.status, parsed.success ? parsed.data : {});
+  }
+  return res.status === 204 ? null : res.json();
+}
+
+const jsonInit = (method: string, body: unknown, extra: Record&lt;string, string&gt; = {}): RequestInit =&gt; ({
+  method,
+  headers: { &#x27;Content-Type&#x27;: &#x27;application/json&#x27;, ...extra },
+  body: JSON.stringify(body),
+});
+
+/** 一覧の1ページ。status を渡せば、その状態のものだけ */
+export async function listTasks({ status, cursor }: { status?: Status; cursor?: string } = {}): Promise&lt;Page&gt; {
+  const q = new URLSearchParams({ sort: &#x27;createdAt&#x27;, limit: &#x27;20&#x27; });
+  if (status) q.set(&#x27;status&#x27;, status);
+  if (cursor) q.set(&#x27;cursor&#x27;, cursor);
+  return PageSchema.parse(await request(`/tasks?${q}`));
+}
+
+/** 1つ読む。無ければ null */
+export async function getTask(id: number): Promise&lt;Task | null&gt; {
+  try {
+    return TaskSchema.parse(await request(`/tasks/${id}`));
+  } catch (err) {
+    if (err instanceof ApiError &amp;&amp; err.status === 404) return null;
+    throw err;
+  }
+}
+
+// 第50章 3節: 状態ごとの数。&#x27;use cache&#x27; で結果を覚えておき、1分より古くなったら、裏で読み直す
+export type Stats = Record&lt;Status, number&gt; &amp; { total: number };
+
+export async function getStats(): Promise&lt;Stats&gt; {
+  &#x27;use cache&#x27;;
+  cacheLife(&#x27;minutes&#x27;); // 覚えておく長さ（5節の表）
+  cacheTag(&#x27;tasks&#x27;); // 名札。書き換えたら、この名札の付いたものを捨てる（4節）
+  console.log(&#x27;getStats: API から数を読みます&#x27;); // 覚えたものを使うときは、出ない
+  const pages = await Promise.all(STATUSES.map((status) =&gt; listTasks({ status })));
+  const [todo, doing, done] = pages.map((p) =&gt; p.items.length) as [number, number, number];
+  return { todo, doing, done, total: todo + doing + done };
+}
+
+// ここから第49章: 書き換える関数。Server Action と Route Handler から呼ぶ
+export type TaskInput = { title: string; dueDate: string | null };
+
+export async function createTask(input: TaskInput): Promise&lt;Task&gt; {
+  return TaskSchema.parse(await request(&#x27;/tasks&#x27;, jsonInit(&#x27;POST&#x27;, input)));
+}
+
+/** If-Match に、読んだときの version を入れる。ほかの人が先に変えていたら 412 の ApiError（第43章 6節） */
+export async function updateTask(task: { id: number; version: number }, patch: Partial&lt;TaskInput&gt; &amp; { status?: Status }): Promise&lt;Task&gt; {
+  return TaskSchema.parse(await request(`/tasks/${task.id}`, jsonInit(&#x27;PATCH&#x27;, patch, { &#x27;If-Match&#x27;: `&quot;${task.version}&quot;` })));
+}
+
+export async function deleteTask(task: { id: number; version: number }): Promise&lt;void&gt; {
+  await request(`/tasks/${task.id}`, { method: &#x27;DELETE&#x27;, headers: { &#x27;If-Match&#x27;: `&quot;${task.version}&quot;` } });
+}
+
+/** problem+json の errors を「項目の名前 → 文」にする（第43章 5.3節） */
+export function toFieldErrors(problem: Problem): Record&lt;string, string&gt; {
+  const out: Record&lt;string, string&gt; = {};
+  for (const e of problem.errors ?? []) {
+    const name = e.pointer !== undefined ? (e.pointer.replace(/^#\//, &#x27;&#x27;).split(&#x27;/&#x27;)[0] ?? &#x27;&#x27;) : (e.parameter ?? &#x27;&#x27;);
+    out[name] ??= e.detail;
+  }
+  return out;
+}
+
+/** 第49章 5節: API の SSE（/api/events）につなぐ。合言葉を付けるので、サーバからだけ呼ぶ */
+export async function openEvents(signal: AbortSignal): Promise&lt;Response&gt; {
+  return fetch(`${API_URL}/api/events`, { headers: { ...headers, Accept: &#x27;text/event-stream&#x27; }, signal });
+}</pre></div></details></div>
+<div class="sample" id="f-samples-web-lib-help-ts"><h4>samples/web/lib/help.ts</h4><pre class="code js" data-cap="samples/web/lib/help.ts">// 第50章 6節: ヘルプのページの中身。ファイルに書いてあるので、ビルドのときに全部分かる
+export type HelpTopic = { slug: string; title: string; body: string };
+
+export const HELP_TOPICS: readonly HelpTopic[] = [
+  { slug: &#x27;start&#x27;, title: &#x27;はじめに&#x27;, body: &#x27;「新しいタスク」から、題名と締め切りを入れて作ります。&#x27; },
+  { slug: &#x27;status&#x27;, title: &#x27;状態&#x27;, body: &#x27;タスクは、未着手・作業中・完了のどれかです。タスクのページのボタンで変えます。&#x27; },
+  { slug: &#x27;conflict&#x27;, title: &#x27;ほかの人が先に変えたとき&#x27;, body: &#x27;古い画面から変えようとすると断られます。最新の内容を見てから、もう一度変えます。&#x27; },
+];
+
+export const findTopic = (slug: string) =&gt; HELP_TOPICS.find((t) =&gt; t.slug === slug);</pre></div>
+<div class="sample" id="f-samples-web-lib-status-ts"><h4>samples/web/lib/status.ts</h4><pre class="code js" data-cap="samples/web/lib/status.ts">// 第49章 3.4節: タスクの状態。サーバでもブラウザでも使う（lib/api.ts と違い server-only ではない）
+export const STATUSES = [&#x27;todo&#x27;, &#x27;doing&#x27;, &#x27;done&#x27;] as const;
+export type Status = (typeof STATUSES)[number];
+export const STATUS_LABELS: Record&lt;Status, string&gt; = { todo: &#x27;未着手&#x27;, doing: &#x27;作業中&#x27;, done: &#x27;完了&#x27; };
+
+export const isStatus = (v: unknown): v is Status =&gt; typeof v === &#x27;string&#x27; &amp;&amp; (STATUSES as readonly string[]).includes(v);</pre></div>
+<h3 id="grp-exercises" data-toc="exercises/ のファイル（練習問題で使う）">exercises/ のファイル（練習問題で使う）</h3>
+<div class="sample" id="f-exercises-actions-test-ts"><h4>exercises/actions.test.ts</h4><details class="code-fold"><summary>コードを見る（60 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/actions.test.ts">// 第50章 練習問題7のテスト。Server Action を、ふつうの関数として呼んで確かめる（第49章と同じ）
+//   動かし方:   npx vitest run actions.test.ts
+//   模範解答:   APP=../solutions npx vitest run actions.test.ts
+//   使うポート: API 9548
+import { refresh, updateTag } from &#x27;next/cache&#x27;;
+import { redirect } from &#x27;next/navigation&#x27;;
+import { afterAll, beforeEach, describe, expect, test, vi } from &#x27;vitest&#x27;;
+import { startApi } from &#x27;../../tools/servers.ts&#x27;;
+import { startsWithDirective } from &#x27;./check-directive.ts&#x27;;
+
+vi.mock(&#x27;server-only&#x27;, () =&gt; ({}));
+vi.mock(&#x27;next/cache&#x27;, () =&gt; ({ refresh: vi.fn(), revalidatePath: vi.fn(), revalidateTag: vi.fn(), updateTag: vi.fn(), cacheLife: vi.fn(), cacheTag: vi.fn() }));
+vi.mock(&#x27;next/navigation&#x27;, () =&gt; ({
+  redirect: vi.fn((url: string) =&gt; {
+    throw new Error(`REDIRECT ${url}`);
+  }),
+}));
+beforeEach(() =&gt; {
+  vi.mocked(updateTag).mockClear();
+  vi.mocked(refresh).mockClear();
+  vi.mocked(redirect).mockClear();
+});
+
+const api = await startApi(9548);
+process.env.API_URL = api.url;
+afterAll(() =&gt; api.stop());
+
+const path = new URL(&#x27;app/count/actions.ts&#x27;, new URL(process.env.APP ?? &#x27;.&#x27;, import.meta.url).href + &#x27;/&#x27;).pathname;
+const mod: typeof import(&#x27;./app/count/actions.ts&#x27;) = await import(/* @vite-ignore */ path);
+const { addTaskAction } = mod;
+const form = (title: string) =&gt; {
+  const fd = new FormData();
+  fd.set(&#x27;title&#x27;, title);
+  return fd;
+};
+const titles = async () =&gt; ((await (await fetch(`${api.url}/api/tasks?limit=100`)).json()) as { items: { title: string }[] }).items.map((t) =&gt; t.title);
+
+describe(&#x27;問題7 addTaskAction&#x27;, () =&gt; {
+  test(&quot;ファイルの1行目が &#x27;use server&#x27;&quot;, () =&gt; {
+    expect(startsWithDirective(path, &#x27;use server&#x27;)).toBe(true);
+  });
+  test(&quot;タスクを作り、updateTag(&#x27;tasks&#x27;) を呼んでから、/count に redirect する&quot;, async () =&gt; {
+    await expect(addTaskAction(null, form(&#x27;  ねこにごはん &#x27;))).rejects.toThrow(&#x27;REDIRECT /count&#x27;);
+    expect(await titles()).toContain(&#x27;ねこにごはん&#x27;);
+    expect(updateTag).toHaveBeenCalledWith(&#x27;tasks&#x27;);
+    const tagged = vi.mocked(updateTag).mock.invocationCallOrder[0] ?? Infinity;
+    const redirected = vi.mocked(redirect).mock.invocationCallOrder[0] ?? -Infinity;
+    expect(tagged).toBeLessThan(redirected);
+  });
+  test(&#x27;題名が空なら、作らずに「題名を入れてください」を返す&#x27;, async () =&gt; {
+    const before = (await titles()).length;
+    expect(await addTaskAction(null, form(&#x27;   &#x27;))).toBe(&#x27;題名を入れてください&#x27;);
+    expect((await titles()).length).toBe(before);
+    expect(updateTag).not.toHaveBeenCalled();
+  });
+  test(&#x27;API が断ったら（同じ題名）、その理由を返し、updateTag は呼ばない&#x27;, async () =&gt; {
+    expect(await addTaskAction(null, form(&#x27;牛乳を買う&#x27;))).toBe(&#x27;同じ題名の、終わっていないタスクがあります&#x27;);
+    expect(updateTag).not.toHaveBeenCalled();
+  });
+});</pre></div></details></div>
+<div class="sample" id="f-exercises-app-test-ts"><h4>exercises/app.test.ts</h4><details class="code-fold"><summary>コードを見る（121 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/app.test.ts">// 第50章 練習問題1・2・3・5・6・8のテスト。練習用の API を起動し、このフォルダの Next.js を
+// ビルドしてから（next build）本番のサーバ（next start）で動かして、HTTP で確かめる
+//   動かし方:   npx vitest run app.test.ts            （全部。ビルドするので、始まるまで 30 秒ほどかかる）
+//               npx vitest run app.test.ts -t 問題1   （問題1だけ。ビルドは全部のページで行う）
+//   模範解答:   APP=../solutions npx vitest run app.test.ts
+//   使うポート: API 9546、Next.js 9547
+import { existsSync } from &#x27;node:fs&#x27;;
+import { fileURLToPath } from &#x27;node:url&#x27;;
+import { afterAll, beforeAll, describe, expect, test, vi } from &#x27;vitest&#x27;;
+import { buildAndStartNext, getPage, isNotFound, startApi, textOf, type Server } from &#x27;../../tools/servers.ts&#x27;;
+
+vi.setConfig({ testTimeout: 60_000, hookTimeout: 240_000 });
+
+const dir = fileURLToPath(new URL(process.env.APP ?? &#x27;.&#x27;, import.meta.url));
+let api: Server;
+let next: Server;
+
+beforeAll(async () =&gt; {
+  api = await startApi(9546);
+  // ビルドのときにも API を読むので、API を先に起動しておく
+  next = await buildAndStartNext(dir, 9547, { API_URL: api.url });
+});
+afterAll(async () =&gt; {
+  await next?.stop();
+  await api?.stop();
+});
+
+const text = async (path: string) =&gt; textOf((await getPage(next.url + path)).html);
+const sleep = (ms: number) =&gt; new Promise((r) =&gt; setTimeout(r, ms));
+/** API に直接タスクを足す（Next.js は、変わったことを知らない） */
+const addTask = (title: string) =&gt;
+  fetch(`${api.url}/api/tasks`, { method: &#x27;POST&#x27;, headers: { &#x27;Content-Type&#x27;: &#x27;application/json&#x27; }, body: JSON.stringify({ title }) });
+/** API に聞いた、今のタスクの数 */
+const apiCount = async () =&gt; ((await (await fetch(`${api.url}/api/tasks?limit=100`)).json()) as { items: unknown[] }).items.length;
+/** path を開き直しながら、pattern に合う文字が出るまで待つ（最大 timeoutMs） */
+async function waitForText(path: string, pattern: string, timeoutMs = 10_000): Promise&lt;string&gt; {
+  const end = Date.now() + timeoutMs;
+  let last = &#x27;&#x27;;
+  while (Date.now() &lt; end) {
+    last = await text(path);
+    if (last.includes(pattern)) return last;
+    await sleep(300);
+  }
+  return last;
+}
+
+describe(&#x27;問題1 /built&#x27;, () =&gt; {
+  test(&#x27;ビルドした時刻を出し、何度開いても同じ&#x27;, async () =&gt; {
+    const first = /ビルドした時刻: (\S+)/.exec(await text(&#x27;/built&#x27;))?.[1];
+    expect(first).toMatch(/^\d{4}-\d{2}-\d{2}T/);
+    await sleep(1100);
+    const second = /ビルドした時刻: (\S+)/.exec(await text(&#x27;/built&#x27;))?.[1];
+    expect(second).toBe(first);
+  });
+});
+
+describe(&#x27;問題2 /now&#x27;, () =&gt; {
+  test(&#x27;見出しは「今」。開いた時刻は、開くたびに変わる&#x27;, async () =&gt; {
+    const { html } = await getPage(next.url + &#x27;/now&#x27;);
+    expect(html).toMatch(/&lt;h1[^&gt;]*&gt;今&lt;\/h1&gt;/);
+    const first = /開いた時刻: (\d{4}-\d{2}-\d{2}T\S+)/.exec(textOf(html))?.[1];
+    expect(first).toBeDefined();
+    await sleep(1100);
+    const second = /開いた時刻: (\d{4}-\d{2}-\d{2}T\S+)/.exec(await text(&#x27;/now&#x27;))?.[1];
+    expect(second).toBeDefined();
+    expect(second).not.toBe(first);
+  });
+});
+
+describe(&#x27;問題3 /fruits/[name]&#x27;, () =&gt; {
+  test(&#x27;くだものの名前と色を出す&#x27;, async () =&gt; {
+    expect(await text(&#x27;/fruits/apple&#x27;)).toContain(&#x27;りんご&#x27;);
+    expect(await text(&#x27;/fruits/banana&#x27;)).toContain(&#x27;黄&#x27;);
+    const { html } = await getPage(next.url + &#x27;/fruits/cherry&#x27;);
+    expect(html).toMatch(/&lt;h1[^&gt;]*&gt;さくらんぼ&lt;\/h1&gt;/);
+  });
+  test(&#x27;一覧に無いくだものは「見つからない」&#x27;, async () =&gt; {
+    expect(isNotFound(await getPage(next.url + &#x27;/fruits/durian&#x27;))).toBe(true);
+  });
+  test(&#x27;3つのページを、ビルドのときに作ってある（generateStaticParams）&#x27;, () =&gt; {
+    for (const name of [&#x27;apple&#x27;, &#x27;banana&#x27;, &#x27;cherry&#x27;]) {
+      expect(existsSync(`${dir}/.next-test/server/app/fruits/${name}.html`), name).toBe(true);
+    }
+  });
+});
+
+describe(&#x27;問題5・6 /count と /api/revalidate&#x27;, () =&gt; {
+  test(&#x27;問題5: ビルドのときの数「タスクは 5 件」を出す&#x27;, async () =&gt; {
+    expect(await text(&#x27;/count&#x27;)).toContain(&#x27;タスクは 5 件&#x27;);
+  });
+  test(&#x27;問題5: API に直接足しても、覚えた数のまま&#x27;, async () =&gt; {
+    await addTask(&#x27;キャッシュの練習1&#x27;);
+    await sleep(500);
+    expect(await text(&#x27;/count&#x27;)).toContain(&#x27;タスクは 5 件&#x27;);
+    expect(await text(&#x27;/count&#x27;)).toContain(&#x27;タスクは 5 件&#x27;);
+  });
+  test(&#x27;問題6: 合言葉が違えば 401 の problem+json&#x27;, async () =&gt; {
+    const res = await fetch(`${next.url}/api/revalidate`, { method: &#x27;POST&#x27;, headers: { Authorization: &#x27;Bearer xyz&#x27; } });
+    expect(res.status).toBe(401);
+    expect(res.headers.get(&#x27;content-type&#x27;)).toMatch(/^application\/problem\+json/);
+  });
+  test(&#x27;問題6: 知らせると、新しい数になる&#x27;, async () =&gt; {
+    const res = await fetch(`${next.url}/api/revalidate`, { method: &#x27;POST&#x27;, headers: { Authorization: &#x27;Bearer dev-only-revalidate-secret&#x27; } });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ revalidated: true });
+    const n = await apiCount();
+    expect(await waitForText(&#x27;/count&#x27;, `タスクは ${n} 件`)).toContain(`タスクは ${n} 件`);
+  });
+});
+
+describe(&#x27;問題8 /fresh&#x27;, () =&gt; {
+  test(&#x27;今の数を出し、API に足すと、知らせなくても数秒で新しくなる&#x27;, async () =&gt; {
+    const n = await apiCount();
+    expect(await waitForText(&#x27;/fresh&#x27;, `タスクは ${n} 件`)).toContain(`タスクは ${n} 件`);
+    await addTask(&#x27;キャッシュの練習2&#x27;);
+    expect(await waitForText(&#x27;/fresh&#x27;, `タスクは ${n + 1} 件`)).toContain(`タスクは ${n + 1} 件`);
+  });
+  test(&#x27;/count のほうは、知らせない限り変わらない&#x27;, async () =&gt; {
+    expect(await text(&#x27;/count&#x27;)).not.toContain(`タスクは ${await apiCount()} 件`);
+  });
+});</pre></div></details></div>
+<div class="sample" id="f-exercises-check-directive-ts"><h4>exercises/check-directive.ts</h4><pre class="code js" data-cap="exercises/check-directive.ts">// 第50章 練習問題のテストで使う道具（このファイルは変えません）
+import { readFileSync } from &#x27;node:fs&#x27;;
+
+/** ファイルの最初の行が &#x27;use server&#x27; や &#x27;use client&#x27;（&quot;…&quot; でもよい）か */
+export function startsWithDirective(path: string, directive: &#x27;use server&#x27; | &#x27;use client&#x27;): boolean {
+  const first = readFileSync(path, &#x27;utf8&#x27;).split(&#x27;\n&#x27;)[0]?.trim() ?? &#x27;&#x27;;
+  return new RegExp(`^([&#x27;&quot;])${directive}\\1;?$`).test(first);
+}</pre></div>
+<div class="sample" id="f-exercises-next-config-ts"><h4>exercises/next.config.ts</h4><pre class="code js" data-cap="exercises/next.config.ts">// Next.js の設定（第47章 2節）。第9部のアプリは、どれもこの形
+import type { NextConfig } from &#x27;next&#x27;;
+
+const nextConfig: NextConfig = {
+  // Cache Components（第50章）。今の Next.js の、おすすめの決まり（create-next-app の既定）
+  cacheComponents: true,
+  partialPrefetching: true,
+  // 開発サーバが AGENTS.md（AI 向けの説明）を作らないようにする
+  agentRules: false,
+  // ビルドの結果を置くフォルダ。練習問題のテストは .next-test を使い、自分で動かしている next dev とぶつからないようにする
+  distDir: process.env.NEXT_DIST_DIR ?? &#x27;.next&#x27;,
+};
+
+export default nextConfig;</pre></div>
+<div class="sample" id="f-exercises-predict-md"><h4>exercises/predict.md</h4><pre class="code sh-file" data-cap="exercises/predict.md"># 第50章 練習問題4 予想して確かめる（調べる問題）
+
+本文の `web`（`~/dev/part09/ch50-rendering-cache/web/`）で確かめます。練習用の API は、別のターミナルで `npm run api`（`~/dev/part09` で）で動かしておきます。
+それぞれ、**先に答えを予想して**このファイルに書き、その後で確かめて、結果を書き足してください。確かめたら、元に戻しておきます。
+
+1. `npx next dev -p 9540`（開発サーバ）で `/clock` を開き、数秒おきに何度か読み込み直します。A（ビルドのときの時刻）には、何時が出ますか。読み込み直すと変わりますか。
+   - 予想:
+   - 結果:
+2. `npx next build` → `npx next start -p 9540` で動かし、DevTools の Network で、`/stats`・`/clock`・`/help/start` を開いたときの、応答の `Cache-Control` ヘッダを見ます。それぞれ何ですか。第2部 第7章で学んだ言葉で説明してください。
+   - 予想:
+   - 結果:
+3. `/help/xyz`（一覧に無い値）を `next start` で開きます。ステータスは何番ですか。（第47章 6節を思い出してください）
+   - 予想:
+   - 結果:
+4. API を止めて（Ctrl+C）から、`npx next build` を動かします。何が起きますか。
+   - 予想:
+   - 結果:
+5. `app/tasks/actions.ts` の `updateTag(&#x27;tasks&#x27;)` を、3か所とも `revalidateTag(&#x27;tasks&#x27;, &#x27;max&#x27;)` に変えて（import も変える）、ビルドし直して `next start` で動かします。`/stats` で数を見てから、`/tasks/new` でタスクを作り、すぐ `/stats` を開くと、数はどうなっていますか。もう一度開くと？
+   - 予想:
+   - 結果:
+6. `lib/api.ts` の `getStats` から `cacheLife(&#x27;minutes&#x27;);` の行を消してビルドすると、表の `/stats` の右の `Revalidate` と `Expire` は、いくつになりますか（本文5節の表）。
+   - 予想:
+   - 結果:</pre></div>
+<div class="sample" id="f-exercises-tsconfig-json"><h4>exercises/tsconfig.json</h4><pre class="code js" data-cap="exercises/tsconfig.json">{
+  &quot;compilerOptions&quot;: {
+    &quot;target&quot;: &quot;es2024&quot;,
+    &quot;lib&quot;: [
+      &quot;es2024&quot;,
+      &quot;DOM&quot;,
+      &quot;DOM.Iterable&quot;
+    ],
+    &quot;module&quot;: &quot;esnext&quot;,
+    &quot;moduleResolution&quot;: &quot;bundler&quot;,
+    &quot;jsx&quot;: &quot;react-jsx&quot;,
+    &quot;strict&quot;: true,
+    &quot;noUncheckedIndexedAccess&quot;: true,
+    &quot;verbatimModuleSyntax&quot;: true,
+    &quot;allowImportingTsExtensions&quot;: true,
+    &quot;noEmit&quot;: true,
+    &quot;skipLibCheck&quot;: true,
+    &quot;isolatedModules&quot;: true,
+    &quot;plugins&quot;: [
+      {
+        &quot;name&quot;: &quot;next&quot;
+      }
+    ],
+    &quot;allowJs&quot;: true,
+    &quot;incremental&quot;: true,
+    &quot;esModuleInterop&quot;: true,
+    &quot;resolveJsonModule&quot;: true
+  },
+  &quot;include&quot;: [
+    &quot;next-env.d.ts&quot;,
+    &quot;**/*.ts&quot;,
+    &quot;**/*.tsx&quot;,
+    &quot;.next/types/**/*.ts&quot;,
+    &quot;.next/dev/types/**/*.ts&quot;,
+    &quot;.next-test/types/**/*.ts&quot;,
+    &quot;.next-test/dev/types/**/*.ts&quot;,
+    &quot;.next-test/dev/dev/types/**/*.ts&quot;
+  ],
+  &quot;exclude&quot;: [
+    &quot;node_modules&quot;
+  ]
+}</pre></div>
+<div class="sample" id="f-exercises-app-layout-tsx"><h4>exercises/app/layout.tsx</h4><pre class="code js" data-cap="exercises/app/layout.tsx">// 第50章 練習問題のレイアウト（このファイルは変えません）
+import type { Metadata } from &#x27;next&#x27;;
+import Link from &#x27;next/link&#x27;;
+import type { ReactNode } from &#x27;react&#x27;;
+
+export const metadata: Metadata = {
+  title: { default: &#x27;練習問題&#x27;, template: &#x27;%s | 練習問題&#x27; },
+};
+
+export default function RootLayout({ children }: { children: ReactNode }) {
+  return (
+    &lt;html lang=&quot;ja&quot;&gt;
+      &lt;body&gt;
+        &lt;header&gt;
+          &lt;Link href=&quot;/&quot;&gt;練習問題のホーム&lt;/Link&gt;
+        &lt;/header&gt;
+        &lt;main&gt;{children}&lt;/main&gt;
+      &lt;/body&gt;
+    &lt;/html&gt;
+  );
+}</pre></div>
+<div class="sample" id="f-exercises-app-not-found-tsx"><h4>exercises/app/not-found.tsx</h4><pre class="code js" data-cap="exercises/app/not-found.tsx">// 第50章 練習問題: notFound() のときに出すもの（このファイルは変えません）
+export default function NotFound() {
+  return &lt;h1&gt;ページが見つかりません&lt;/h1&gt;;
+}</pre></div>
+<div class="sample" id="f-exercises-app-page-tsx"><h4>exercises/app/page.tsx</h4><pre class="code js" data-cap="exercises/app/page.tsx">// 第50章 練習問題のホーム（このファイルは変えません）
+export default function Home() {
+  return &lt;h1&gt;第50章 練習問題&lt;/h1&gt;;
+}</pre></div>
+<div class="sample" id="f-exercises-app-count-actions-ts"><h4>exercises/app/count/actions.ts</h4><pre class="code js" data-cap="exercises/app/count/actions.ts">&#x27;use server&#x27;;
+// 第50章 練習問題7: タスクを足して、覚えておいた数を捨てる Server Action（ここに書きます）
+
+export async function addTaskAction(_prev: string | null, _formData: FormData): Promise&lt;string | null&gt; {
+  throw new Error(&#x27;まだ書いていません&#x27;);
+}</pre></div>
+<div class="sample" id="f-exercises-lib-api-ts"><h4>exercises/lib/api.ts</h4><details class="code-fold"><summary>コードを見る（114 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/lib/api.ts">// 第50章 練習問題: 第49章 2.2節の lib/api.ts と同じ（このファイルは変えません）
+import &#x27;server-only&#x27;; // 第48章 4節: このファイルをブラウザ用の部品から import すると、エラーになる
+import { z } from &#x27;zod&#x27;;
+import { STATUSES, type Status } from &#x27;./status.ts&#x27;;
+
+// つなぐ API の場所。API_URL=http://127.0.0.1:9536 npx next dev のように変えられる
+const API_URL = process.env.API_URL ?? &#x27;http://127.0.0.1:9500&#x27;;
+// 第48章 4節: API に送る合言葉（の練習）。サーバだけが知っていればよい値。dev-only- は開発用の仮の値の印
+const API_TOKEN = process.env.API_TOKEN ?? &#x27;dev-only-token&#x27;;
+const headers = { Authorization: `Bearer ${API_TOKEN}` };
+
+// 状態の名前は、ブラウザ用の部品でも使うので、別のファイル（server-only でない）に置いた（第49章 3.4節）
+export { STATUSES, STATUS_LABELS, isStatus, type Status } from &#x27;./status.ts&#x27;;
+
+// 第7部の API の Task と同じ形（第8部の成果物の schemas.ts と同じ）
+export const TaskSchema = z.object({
+  id: z.number(),
+  title: z.string(),
+  status: z.enum(STATUSES),
+  dueDate: z.string().nullable(),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+  completedAt: z.string().nullable(),
+  version: z.number(),
+});
+export type Task = z.infer&lt;typeof TaskSchema&gt;;
+
+const PageSchema = z.object({ items: z.array(TaskSchema), nextCursor: z.string().nullable() });
+export type Page = z.infer&lt;typeof PageSchema&gt;;
+
+// 第49章 2節: API の失敗（problem+json）。status と、項目ごとの理由を持つ（第8部 第43章の ApiError と同じ形）
+const ProblemSchema = z.object({
+  title: z.string().optional(),
+  detail: z.string().optional(),
+  errors: z.array(z.object({ pointer: z.string().optional(), parameter: z.string().optional(), detail: z.string() })).optional(),
+});
+export type Problem = z.infer&lt;typeof ProblemSchema&gt;;
+
+export class ApiError extends Error {
+  readonly status: number;
+  readonly problem: Problem;
+  constructor(status: number, problem: Problem) {
+    super(problem.detail ?? problem.title ?? `HTTP ${status}`);
+    this.name = &#x27;ApiError&#x27;;
+    this.status = status;
+    this.problem = problem;
+  }
+}
+
+/** API を呼ぶ。2xx でなければ ApiError を投げる。204 なら null */
+async function request(path: string, init: RequestInit = {}): Promise&lt;unknown&gt; {
+  const res = await fetch(`${API_URL}/api${path}`, { ...init, headers: { ...headers, ...init.headers } });
+  if (!res.ok) {
+    const body: unknown = await res.json().catch(() =&gt; ({}));
+    const parsed = ProblemSchema.safeParse(body);
+    throw new ApiError(res.status, parsed.success ? parsed.data : {});
+  }
+  return res.status === 204 ? null : res.json();
+}
+
+const jsonInit = (method: string, body: unknown, extra: Record&lt;string, string&gt; = {}): RequestInit =&gt; ({
+  method,
+  headers: { &#x27;Content-Type&#x27;: &#x27;application/json&#x27;, ...extra },
+  body: JSON.stringify(body),
+});
+
+/** 一覧の1ページ。status を渡せば、その状態のものだけ */
+export async function listTasks({ status, cursor }: { status?: Status; cursor?: string } = {}): Promise&lt;Page&gt; {
+  const q = new URLSearchParams({ sort: &#x27;createdAt&#x27;, limit: &#x27;20&#x27; });
+  if (status) q.set(&#x27;status&#x27;, status);
+  if (cursor) q.set(&#x27;cursor&#x27;, cursor);
+  return PageSchema.parse(await request(`/tasks?${q}`));
+}
+
+/** 1つ読む。無ければ null */
+export async function getTask(id: number): Promise&lt;Task | null&gt; {
+  try {
+    return TaskSchema.parse(await request(`/tasks/${id}`));
+  } catch (err) {
+    if (err instanceof ApiError &amp;&amp; err.status === 404) return null;
+    throw err;
+  }
+}
+
+// ここから第49章: 書き換える関数。Server Action と Route Handler から呼ぶ
+export type TaskInput = { title: string; dueDate: string | null };
+
+export async function createTask(input: TaskInput): Promise&lt;Task&gt; {
+  return TaskSchema.parse(await request(&#x27;/tasks&#x27;, jsonInit(&#x27;POST&#x27;, input)));
+}
+
+/** If-Match に、読んだときの version を入れる。ほかの人が先に変えていたら 412 の ApiError（第43章 6節） */
+export async function updateTask(task: { id: number; version: number }, patch: Partial&lt;TaskInput&gt; &amp; { status?: Status }): Promise&lt;Task&gt; {
+  return TaskSchema.parse(await request(`/tasks/${task.id}`, jsonInit(&#x27;PATCH&#x27;, patch, { &#x27;If-Match&#x27;: `&quot;${task.version}&quot;` })));
+}
+
+export async function deleteTask(task: { id: number; version: number }): Promise&lt;void&gt; {
+  await request(`/tasks/${task.id}`, { method: &#x27;DELETE&#x27;, headers: { &#x27;If-Match&#x27;: `&quot;${task.version}&quot;` } });
+}
+
+/** problem+json の errors を「項目の名前 → 文」にする（第43章 5.3節） */
+export function toFieldErrors(problem: Problem): Record&lt;string, string&gt; {
+  const out: Record&lt;string, string&gt; = {};
+  for (const e of problem.errors ?? []) {
+    const name = e.pointer !== undefined ? (e.pointer.replace(/^#\//, &#x27;&#x27;).split(&#x27;/&#x27;)[0] ?? &#x27;&#x27;) : (e.parameter ?? &#x27;&#x27;);
+    out[name] ??= e.detail;
+  }
+  return out;
+}
+
+/** 第49章 5節: API の SSE（/api/events）につなぐ。合言葉を付けるので、サーバからだけ呼ぶ */
+export async function openEvents(signal: AbortSignal): Promise&lt;Response&gt; {
+  return fetch(`${API_URL}/api/events`, { headers: { ...headers, Accept: &#x27;text/event-stream&#x27; }, signal });
+}</pre></div></details></div>
+<div class="sample" id="f-exercises-lib-count-ts"><h4>exercises/lib/count.ts</h4><pre class="code js" data-cap="exercises/lib/count.ts">// 第50章 練習問題5・8: タスクの数を読む関数（ここに書きます）
+import { listTasks } from &#x27;./api.ts&#x27;;
+
+/** 問題5: タスクの数。&#x27;use cache&#x27; で覚えておく */
+export async function getTaskCount(): Promise&lt;number&gt; {
+  void listTasks; // （この行は消してかまいません）
+  throw new Error(&#x27;まだ書いていません&#x27;);
+}
+
+/** 問題8: タスクの数。2秒ごとに新しくする */
+export async function getFreshCount(): Promise&lt;number&gt; {
+  throw new Error(&#x27;まだ書いていません&#x27;);
+}</pre></div>
+<div class="sample" id="f-exercises-lib-fruits-ts"><h4>exercises/lib/fruits.ts</h4><pre class="code js" data-cap="exercises/lib/fruits.ts">// 第50章 練習問題3で使う、くだものの一覧（このファイルは変えません）
+export type Fruit = { name: string; label: string; color: string };
+
+export const FRUITS: readonly Fruit[] = [
+  { name: &#x27;apple&#x27;, label: &#x27;りんご&#x27;, color: &#x27;赤&#x27; },
+  { name: &#x27;banana&#x27;, label: &#x27;バナナ&#x27;, color: &#x27;黄&#x27; },
+  { name: &#x27;cherry&#x27;, label: &#x27;さくらんぼ&#x27;, color: &#x27;赤&#x27; },
+];
+
+export const findFruit = (name: string) =&gt; FRUITS.find((f) =&gt; f.name === name);</pre></div>
+<div class="sample" id="f-exercises-lib-status-ts"><h4>exercises/lib/status.ts</h4><pre class="code js" data-cap="exercises/lib/status.ts">// 第49章 3.4節: タスクの状態。サーバでもブラウザでも使う（lib/api.ts と違い server-only ではない）
+export const STATUSES = [&#x27;todo&#x27;, &#x27;doing&#x27;, &#x27;done&#x27;] as const;
+export type Status = (typeof STATUSES)[number];
+export const STATUS_LABELS: Record&lt;Status, string&gt; = { todo: &#x27;未着手&#x27;, doing: &#x27;作業中&#x27;, done: &#x27;完了&#x27; };
+
+export const isStatus = (v: unknown): v is Status =&gt; typeof v === &#x27;string&#x27; &amp;&amp; (STATUSES as readonly string[]).includes(v);</pre></div>
+</article>
+</section>
+  </main>
+</div>
+
+<script src="../../../html-assets/course.js"></script>
+<script src="ch50.js"></script>
+</body>
+</html>
