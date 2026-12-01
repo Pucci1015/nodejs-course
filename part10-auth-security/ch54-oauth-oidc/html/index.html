@@ -1,0 +1,2264 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<!-- この HTML は ch54-oauth-oidc の README.md・exercises・solutions・samples から作ったものです。
+     中身を直すときは、まず Markdown とコードを直し、HTML にも同じ変更を入れてください（html/README.md）。
+     共通の見た目と動きは ../../../html-assets/、この章だけのものは ch54.css・ch54.js にあります。 -->
+<title>第54章 OAuth 2.0 と OpenID Connect</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+JP:wght@400;500;700&family=JetBrains+Mono:wght@400;600&display=swap">
+
+<link rel="stylesheet" href="../../../html-assets/course.css">
+<link rel="stylesheet" href="ch54.css">
+</head>
+<body>
+<header class="top">
+  <div class="top-inner">
+    <div class="crumb">第10部 認証とセキュリティ ／ ch54-oauth-oidc</div>
+    <div class="title-row">
+      <h1>第54章 OAuth 2.0 と OpenID Connect</h1>
+      <div class="progress" title="「やった」「できた」に付けた印の数（このブラウザにだけ保存されます）">
+        <span class="bar"><i id="prog-bar"></i></span><span id="prog-text">0 / 0</span>
+      </div>
+    </div>
+    <nav class="tabs" aria-label="ページの切り替え">
+      <a href="#text" data-tab="text">本文</a>
+      <a href="#exercises" data-tab="exercises">練習問題と解答</a>
+      <a href="#samples" data-tab="samples">サンプルのコード</a>
+    </nav>
+  </div>
+</header>
+
+<div class="wrap">
+  <div class="toc-col">
+    <button class="btn toc-toggle" id="toc-toggle" aria-expanded="false" aria-controls="toc">目次を開く</button>
+    <nav class="toc" id="toc" aria-label="目次"><ol id="toc-list"></ol></nav>
+  </div>
+  <main>
+<section class="view" id="view-text" data-view="text">
+<article>
+<h2 id="intro" data-toc="はじめに">はじめに</h2>
+<p class="lead">「Google でログイン」「GitHub でログイン」のボタンは、パスワードをこのアプリに渡さずに、ほかのサービス（<strong>IdP</strong>）に「この人はだれか」を教えてもらう仕組みです。この章では、その決まりである <strong>OAuth 2.0</strong> と <strong>OpenID Connect</strong>（OIDC）を、練習用の IdP を相手に、1歩ずつ手で動かして確かめます。ライブラリに任せる前に、中で何が行き来しているかを自分の目で見ておくと、設定を間違えたときに原因を探せるようになります。</p>
+<div class="tbl"><table><tr><th>項目</th><th>内容</th></tr><tr><td>所要時間の目安</td><td>5〜6時間</td></tr><tr><td>前提</td><td>第2部 第9章（オリジン、<code>safeRedirectPath</code>）、第52章（セッション、JWT と署名の確かめ、<code>SameSite</code>）、第53章（1回だけのトークン、ユーザーの列挙）</td></tr><tr><td>この章のゴール</td><td>OAuth 2.0 と OpenID Connect の違い、4つの役者を説明できる / 認可コードフローの1歩ずつを、URL とリクエストで追える / <code>state</code>・<code>nonce</code>・PKCE が、それぞれ何を防ぐかを説明できる / ID トークン（RS256 の JWT）を JWKS の公開鍵で確かめられる / OIDC でログインするアプリを書ける / <code>sub</code> とメールアドレスの違いと、アカウントを結びつけるときの注意を説明できる</td></tr></table></div>
+<div class="tbl"><table><tr><th>フォルダ</th><th>中身</th></tr><tr><td><a href="#samples">samples/</a></td><td>本文で書くプログラムの完成形</td></tr><tr><td><a href="#exercises">exercises/</a></td><td>練習問題（テストで確かめる）</td></tr><tr><td><a href="#exercises">solutions/</a></td><td>模範解答</td></tr></table></div>
+<div class="note">
+<span class="note-title">このページの使い方</span>
+<ul>
+<li>このページは、章の <code>README.md</code>・練習問題・模範解答・サンプルを1つにまとめ、<strong>動く図</strong>、<strong>試せる部品</strong>、<strong>実行結果の再生</strong>を足したものです。黒い枠の「ターミナル」は、<b>▶ 動かす</b>を押すと、コマンドを打って結果が出る様子を再生します。本物ではないので、<strong>実際の Mac のターミナルでも必ず打ってください</strong>。</li>
+<li>「手を動かす」と練習問題には印（<b>やった</b> / <b>できた</b>）を付けられます。印はこのブラウザにだけ保存されます。</li>
+<li>「式と結果」の表は、<b>予想してから押す</b>で結果が出ます。先に自分で予想するか、REPL に打ってから押してください。</li>
+<li>点線が付いた語に触れると、短い説明が出ます。上のタブの「用語集」で一覧を見られます。</li>
+<li>広い画面では、タブの右の<b>本文と並べて見る</b>で、左に本文、右に練習問題を並べられます。</li>
+</ul>
+</div>
+<div class="note tip"><span class="note-title">読み方</span><ul><li>この章のコマンドは、<code>~/dev/part10/ch54-oauth-oidc/</code> で実行します。手を動かして作るファイルは、このフォルダの直下に作ります。
+<pre class="code sh">$ cd ~/dev/part10/ch54-oauth-oidc</pre></li><li>練習用の IdP をポート <strong>9640</strong>、ログインするアプリを <strong>9647</strong> で動かします。IdP は、別のターミナルで <code>~/dev/part10</code> から <code>npm run idp</code> と打って動かしたままにします（2節）。</li><li>7節の GitHub のログインは、GitHub にアプリを登録する必要があります。登録したくなければ、読むだけで進めてかまいません。</li></ul></div>
+<h3 id="later">この章で学ぶことを、後でどこで使うか</h3>
+<div class="tbl"><table><tr><th>この章で学ぶこと</th><th>後で使う場面</th></tr><tr><td>認可コードフローと <code>state</code>・PKCE（3節）</td><td>成果物（「練習用の IdP でログイン」）、第13部（Google・GitHub でログイン）</td></tr><tr><td>ID トークンを公開鍵で確かめる（4節）</td><td>成果物、第12部（本物の IdP の鍵の取り替えに備える）</td></tr><tr><td>ログインするアプリ（5節）</td><td>成果物の <code>/api/auth/idp/...</code></td></tr><tr><td><code>sub</code> とアカウントを結びつける（6節）</td><td>成果物（ユーザーの表と <code>identities</code> の表）</td></tr><tr><td>気を付けること（8節）</td><td>第55章（オープンリダイレクト・CSRF の総点検）</td></tr></table></div>
+<h2 id="s1" data-toc="1. OAuth 2.0 と OpenID Connect">1. OAuth 2.0 と OpenID Connect</h2>
+<div class="tbl"><table><tr><th></th><th>OAuth 2.0（RFC 6749）</th><th>OpenID Connect</th></tr><tr><td>何のためか</td><td><strong>認可</strong>: アプリに「この人の代わりに API を使ってよい」という鍵（<strong>アクセストークン</strong>）を渡す</td><td><strong>認証</strong>: アプリに「この人はだれか」を教える</td></tr><tr><td>もらうもの</td><td>アクセストークン（中身はアプリが読むものではない）</td><td>アクセストークン + <strong>ID トークン</strong>（だれか、を書いた署名付きの JWT）</td></tr><tr><td>例</td><td>GitHub の API でリポジトリを読む</td><td>「Google でログイン」</td></tr></table></div>
+<p>OpenID Connect は、OAuth 2.0 の上に「ID トークン」を足した決まりです。OAuth 2.0 だけでログインを作ると、「このアクセストークンは、本当に自分のアプリのために出されたものか」を確かめる方法が決まっていないので、穴が空きやすくなります。ログインには OpenID Connect を使います。</p>
+<p>登場する4つの役者です。</p>
+<div class="tbl"><table><tr><th>役者</th><th>決まりの中の名前</th><th>この章では</th></tr><tr><td>ログインする人</td><td>リソースオーナー（resource owner）</td><td>alice（ブラウザを使う）</td></tr><tr><td>ログインさせたいアプリ</td><td>クライアント（client）。OIDC では RP（Relying Party）</td><td>タスク管理アプリ（<code>task-app</code>、9647）</td></tr><tr><td>「この人はだれか」を知っているサービス</td><td>認可サーバ（authorization server）。OIDC では <strong>IdP</strong>（OpenID Provider）</td><td>練習用の IdP（9640）</td></tr><tr><td>アクセストークンで使える API</td><td>リソースサーバ（resource server）</td><td>IdP の <code>/userinfo</code>、GitHub の API</td></tr></table></div>
+<p><strong>Flask では</strong>: Authlib（<code>authlib.integrations.flask_client</code>）の <code>oauth.register(name, server_metadata_url=…)</code> で IdP を登録し、<code>authorize_redirect(redirect_uri)</code> でログインを始め、戻ってきたところで <code>authorize_access_token()</code> を呼びます。この1行の中で、<code>state</code> を確かめ、コードをトークンに取り替え、ID トークンを確かめています。この章では、その中身を自分で書きます。</p>
+<h2 id="s2" data-toc="2. 練習用の IdP を動かす">2. 練習用の IdP を動かす</h2>
+<p>本物の Google や GitHub は、アプリの登録が必要で、中の動きも見えません。この教材には、OpenID Connect の決まりの大事な所だけを実装した、練習用の IdP（<code>tools/mini-idp.ts</code>）があります。中身は読まなくてかまいません。</p>
+<h3 id="s2-1">2.1 手を動かす: IdP を起動して、設定を読む</h3>
+<p>別のターミナルで起動します。</p>
+<div class="sim" data-sim="te-s2-1-1"></div>
+<p>元のターミナルで、IdP の設定を読みます。OpenID Connect の IdP は、決まった場所 <code>/.well-known/openid-configuration</code> に、自分の URL の一覧を JSON で置いています（<strong>ディスカバリ</strong>、discovery）。</p>
+<div class="sim" data-sim="te-s2-1-2"></div>
+<div class="tbl"><table><tr><th>項目</th><th>意味</th></tr><tr><td><code>issuer</code></td><td>IdP の名前。ID トークンの <code>iss</code> と一致する</td></tr><tr><td><code>authorization_endpoint</code></td><td>ブラウザを送り出す先（ログインの画面）</td></tr><tr><td><code>token_endpoint</code></td><td>アプリのサーバが、コードをトークンに取り替える先</td></tr><tr><td><code>jwks_uri</code></td><td>ID トークンの署名を確かめる<strong>公開鍵</strong>の一覧（JWKS）</td></tr><tr><td><code>code_challenge_methods_supported</code></td><td>PKCE（3節）の方式。<code>S256</code></td></tr></table></div>
+<p><code>jwks_uri</code> も見ておきます（長いので途中で切っています。鍵は IdP を起動するたびに作り直されます）。</p>
+<div class="sim" data-sim="te-s2-1-3"></div>
+<p>第52章の JWT は、1つの秘密の鍵で署名して、同じ鍵で確かめる HS256 でした。IdP の ID トークンは <strong>RS256</strong>（RSA の公開鍵暗号。第2部 第8章）で署名します。署名する<strong>秘密鍵</strong>は IdP だけが持ち、確かめる<strong>公開鍵</strong>はこのように誰でも読めます。アプリは秘密を何も持たずに、「IdP が出したトークンか」を確かめられます。<code>kid</code> は鍵の名前で、鍵を取り替えたときに、どの鍵で確かめるかを選ぶのに使います（4節）。</p>
+<p>練習用の IdP には、2人のユーザーがいます。</p>
+<div class="tbl"><table><tr><th>ユーザー</th><th><code>sub</code></th><th>メールアドレス</th><th>メールの確認</th></tr><tr><td>alice</td><td><code>u-1001</code></td><td>alice@example.com</td><td>済み（<code>email_verified: true</code>）</td></tr><tr><td>bob</td><td><code>u-1002</code></td><td>bob@example.com</td><td>まだ（<code>email_verified: false</code>）</td></tr></table></div>
+<h2 id="s3" data-toc="3. 認可コードフローを手で動かす">3. 認可コードフローを手で動かす</h2>
+<p>ログインの流れ（<strong>認可コードフロー</strong>、authorization code flow）は、次の順に進みます。</p>
+<div class="tbl"><table><tr><th>歩</th><th>だれが → だれへ</th><th>何をする</th></tr><tr><td>1</td><td>アプリ → ブラウザ</td><td>「IdP の <code>/authorize?…</code> へ行って」とリダイレクトする</td></tr><tr><td>2</td><td>ブラウザ ⇄ IdP</td><td>本人がログインし、「task-app にメールアドレスを教えてよいか」に答える</td></tr><tr><td>3</td><td>IdP → ブラウザ → アプリ</td><td><code>redirect_uri?code=…&amp;state=…</code> へリダイレクトで戻す</td></tr><tr><td>4</td><td>アプリのサーバ → IdP</td><td><code>code</code> を <code>token_endpoint</code> に送り、トークンをもらう（ブラウザを通らない）</td></tr><tr><td>5</td><td>アプリ</td><td>ID トークンを確かめ、ログインした状態にする（第52章のセッション）</td></tr></table></div>
+<p>ブラウザを通る 1〜3 は、URL が履歴やログに残り、途中で書き換えられることもあります。だから、ブラウザを通るのは、それだけでは使えない<strong>コード</strong>（1回だけ・1分だけ有効）にして、本物のトークンは 4 でサーバどうしで受け取ります。</p>
+<h3 id="s3-1">3.1 手を動かす: ログインのリンクを作る</h3>
+<p><code>pkce.ts</code> を作ります。</p>
+<pre class="code js" data-cap="TypeScript">import { createHash, randomBytes } from &#x27;node:crypto&#x27;;
+
+const random = () =&gt; randomBytes(32).toString(&#x27;base64url&#x27;);
+
+const state = random();
+const nonce = random();
+const verifier = random();
+const challenge = createHash(&#x27;sha256&#x27;).update(verifier).digest(&#x27;base64url&#x27;);
+
+const url = new URL(&#x27;http://127.0.0.1:9640/authorize&#x27;);
+url.search = new URLSearchParams({
+  response_type: &#x27;code&#x27;,
+  client_id: &#x27;task-app&#x27;,
+  redirect_uri: &#x27;http://127.0.0.1:9647/auth/callback&#x27;,
+  scope: &#x27;openid email profile&#x27;,
+  state,
+  nonce,
+  code_challenge: challenge,
+  code_challenge_method: &#x27;S256&#x27;,
+}).toString();
+
+console.log(&#x27;state:    &#x27;, state);
+console.log(&#x27;nonce:    &#x27;, nonce);
+console.log(&#x27;verifier: &#x27;, verifier);
+console.log(&#x27;challenge:&#x27;, challenge);
+console.log();
+console.log(url.href);</pre>
+<div class="sim" data-sim="te-s3-1-1"></div>
+<p>値は毎回変わります。この後で使うので、ターミナルを閉じずにおきます。うまく動かないときは <a href="#f-samples-pkce-ts">samples/pkce.ts</a> と比べてください。</p>
+<div class="tbl"><table><tr><th>パラメータ</th><th>意味</th></tr><tr><td><code>response_type=code</code></td><td>認可コードフローを使う</td></tr><tr><td><code>client_id</code></td><td>どのアプリか（IdP に登録した名前）</td></tr><tr><td><code>redirect_uri</code></td><td>戻り先。IdP に登録したものと<strong>1文字も違わず一致</strong>しないと、IdP は戻さない</td></tr><tr><td><code>scope</code></td><td>何を教えてほしいか。<code>openid</code> があると OpenID Connect（ID トークンが出る）。<code>email</code>・<code>profile</code> はメールアドレスと名前</td></tr><tr><td><code>state</code></td><td>戻ってきたとき「自分が始めたログインか」を確かめる値（3.2節）</td></tr><tr><td><code>nonce</code></td><td>ID トークンに入れてもらい、「このログインのためのトークンか」を確かめる値（4節）</td></tr><tr><td><code>code_challenge</code></td><td><strong>PKCE</strong>（ピクシー、Proof Key for Code Exchange）。合言葉 <code>verifier</code> の SHA-256 を先に渡しておく（3.3節）</td></tr></table></div>
+<p>3つのランダムな値は、第53章のトークンと同じく、32 バイトを base64url にしたものです。</p>
+<div class="fig" id="pkce-run">
+  <div class="fig-title">動かす: ログインのリンクを作る</div>
+  <p class="fig-note">本文の <code>samples/pkce.ts</code> を、ページの中の TypeScript 6.0.3 で動かします。ブラウザには <code>node:crypto</code> が無いので、このページでは <code>randomBytes</code>（ブラウザの <code>crypto.getRandomValues</code> を使う）と <code>createHash('sha256')</code> を JavaScript で書き写したものを前に足しています（<code>createHash</code> は 300 通りの入力で Node.js と同じ結果になることを確かめました）。乱数なので、押すたびに値が変わります。出てきた URL は、練習用の IdP（<code>npm run idp</code>）を動かしていれば、そのまま開けます。</p>
+  <div class="runner" data-name="pkce.ts"><textarea aria-label="pkce.ts のコード">// 3.1節: ログインのリンク（認可のリクエストの URL）を作る
+// 動かし方: node samples/pkce.ts   （先に、別のターミナルで npm run idp）
+import { createHash, randomBytes } from 'node:crypto';
+
+const random = () =&gt; randomBytes(32).toString('base64url');
+
+const state = random(); // 戻ってきたとき「自分が始めたログインか」を確かめる値
+const nonce = random(); // ID トークンに入れてもらい、「このログインのためのトークンか」を確かめる値
+const verifier = random(); // PKCE の合言葉。サーバだけが覚えておき、トークンと取り替えるときに見せる
+const challenge = createHash('sha256').update(verifier).digest('base64url'); // 合言葉のハッシュ。先に IdP に渡す
+
+const url = new URL('http://127.0.0.1:9640/authorize');
+url.search = new URLSearchParams({
+  response_type: 'code',
+  client_id: 'task-app',
+  redirect_uri: 'http://127.0.0.1:9647/auth/callback',
+  scope: 'openid email profile',
+  state,
+  nonce,
+  code_challenge: challenge,
+  code_challenge_method: 'S256',
+}).toString();
+
+console.log('state:    ', state);
+console.log('nonce:    ', nonce);
+console.log('verifier: ', verifier);
+console.log('challenge:', challenge);
+console.log();
+console.log(url.href);</textarea><script type="text/plain" class="prelude">// ページで動かすための、Buffer と node:crypto の一部の写し（第52章の jwt.ts・第54章の pkce.ts などが使うものだけ）。
+// 「▶ 動かす」の prelude に入れる（hand/<key>/conf.json の embed で "../../shared/crypto-lite.js"）。
+// SHA-256・HMAC は FIPS 180-4・RFC 2104 のとおりに書いたもの。出力は Node.js と同じことを確かめた
+const K256 = new Uint32Array([
+  0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5, 0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3,
+  0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174, 0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+  0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967, 0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13,
+  0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85, 0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+  0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3, 0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208,
+  0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
+]);
+function sha256(bytes) {
+  const len = bytes.length, total = Math.ceil((len + 9) / 64) * 64;
+  const m = new Uint8Array(total); m.set(bytes); m[len] = 0x80;
+  const dv = new DataView(m.buffer); dv.setUint32(total - 4, len * 8); dv.setUint32(total - 8, Math.floor(len / 0x20000000));
+  const H = new Uint32Array([0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19]);
+  const W = new Uint32Array(64), r = (x, n) => (x >>> n) | (x << (32 - n));
+  for (let o = 0; o < total; o += 64) {
+    for (let i = 0; i < 16; i++) W[i] = dv.getUint32(o + i * 4);
+    for (let i = 16; i < 64; i++) {
+      const s0 = r(W[i - 15], 7) ^ r(W[i - 15], 18) ^ (W[i - 15] >>> 3), s1 = r(W[i - 2], 17) ^ r(W[i - 2], 19) ^ (W[i - 2] >>> 10);
+      W[i] = (W[i - 16] + s0 + W[i - 7] + s1) >>> 0;
+    }
+    let [a, b, c, d, e, f, g, h] = H;
+    for (let i = 0; i < 64; i++) {
+      const t1 = (h + (r(e, 6) ^ r(e, 11) ^ r(e, 25)) + ((e & f) ^ (~e & g)) + K256[i] + W[i]) >>> 0;
+      const t2 = ((r(a, 2) ^ r(a, 13) ^ r(a, 22)) + ((a & b) ^ (a & c) ^ (b & c))) >>> 0;
+      h = g; g = f; f = e; e = (d + t1) >>> 0; d = c; c = b; b = a; a = (t1 + t2) >>> 0;
+    }
+    [a, b, c, d, e, f, g, h].forEach((v, i) => { H[i] = (H[i] + v) >>> 0; });
+  }
+  const out = new Uint8Array(32); const od = new DataView(out.buffer); H.forEach((v, i) => od.setUint32(i * 4, v)); return out;
+}
+class Buffer extends Uint8Array {
+  static from(data, enc = 'utf8') {
+    if (typeof data !== 'string') return new Buffer(data);
+    if (enc === 'base64url' || enc === 'base64') {
+      const bin = atob(data.replace(/-/g, '+').replace(/_/g, '/').replace(/[^A-Za-z0-9+/]/g, '').padEnd(Math.ceil(data.length / 4) * 4, '='));
+      return new Buffer([...bin].map((ch) => ch.charCodeAt(0)));
+    }
+    return new Buffer(new TextEncoder().encode(data));
+  }
+  toString(enc = 'utf8') {
+    if (enc === 'base64url' || enc === 'base64') {
+      const b = btoa(String.fromCharCode(...this));
+      return enc === 'base64' ? b : b.replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+    }
+    if (enc === 'hex') return [...this].map((x) => x.toString(16).padStart(2, '0')).join('');
+    return new TextDecoder().decode(this);
+  }
+}
+function createHmac(alg, key) {
+  if (alg !== 'sha256') throw new Error('このページの写しは sha256 だけです');
+  let k = typeof key === 'string' ? Buffer.from(key) : key;
+  if (k.length > 64) k = sha256(k);
+  const pad = (x) => { const p = new Uint8Array(64).fill(x); k.forEach((v, i) => { p[i] ^= v; }); return p; };
+  const parts = [];
+  return {
+    update(d) { parts.push(typeof d === 'string' ? Buffer.from(d) : d); return this; },
+    digest(enc) {
+      const msg = new Uint8Array(parts.reduce((n, p) => n + p.length, 0)); let o = 0; for (const p of parts) { msg.set(p, o); o += p.length; }
+      const inner = sha256(new Uint8Array([...pad(0x36), ...msg]));
+      const out = new Buffer(sha256(new Uint8Array([...pad(0x5c), ...inner])));
+      return enc ? out.toString(enc) : out;
+    },
+  };
+}
+function timingSafeEqual(a, b) {
+  if (a.length !== b.length) throw new RangeError('Input buffers must have the same byte length');
+  let d = 0; for (let i = 0; i < a.length; i++) d |= a[i] ^ b[i]; return d === 0;
+}
+function createHash(alg) {
+  if (alg !== 'sha256') throw new Error('このページの写しは sha256 だけです');
+  const parts = [];
+  return {
+    update(d) { parts.push(typeof d === 'string' ? Buffer.from(d) : d); return this; },
+    digest(enc) {
+      const msg = new Uint8Array(parts.reduce((n, p) => n + p.length, 0)); let o = 0; for (const p of parts) { msg.set(p, o); o += p.length; }
+      const out = new Buffer(sha256(msg));
+      return enc ? out.toString(enc) : out;
+    },
+  };
+}
+// 乱数は、ブラウザの crypto.getRandomValues（Node.js の randomBytes と同じく、暗号に使える乱数）
+const randomBytes = (n) => new Buffer(crypto.getRandomValues(new Uint8Array(n)));
+const randomUUID = () => crypto.randomUUID();
+</script></div>
+</div>
+<h3 id="s3-2">3.2 手を動かす: ブラウザでログインして、戻りの URL を見る</h3>
+<p>最後の行の URL をコピーし、ブラウザで開きます。練習用の IdP の画面が出るので、<strong>alice</strong> のボタンを押します。</p>
+<p>ブラウザは <code>http://127.0.0.1:9647/auth/callback?code=…&amp;state=…</code> へ移り、「接続できません」の画面になります。9647 ではまだ何も動いていないので、それで正しい動きです。アドレスバーの URL を見てください（Chromium で確かめました）。</p>
+<pre class="code sh">http://127.0.0.1:9647/auth/callback?code=O3xnD-O9oWbDgmre_ItZJXnEOoaSOuHsWFtlKTnGcC0&amp;state=6vbJjtJQHvsasjzX2Pm0Ox4fGnE3BijyjD0UYzxsZws</pre>
+<ul><li><code>state</code> が、3.1節で出した <code>state</code> と同じであることを確かめます。アプリは、ログインを始めたときに <code>state</code> をセッションに覚えておき、戻ってきた値と比べます。違えば、自分が始めたログインではありません。攻撃者が「自分のアカウントでログインするコード」を被害者のブラウザに踏ませると、被害者は気付かずに攻撃者のアカウントで操作してしまいます（ログインの CSRF。第4部 第22章）。<code>state</code> が合わなければ断ることで、これを防ぎます。</li><li><code>code</code> は1回だけ・60 秒だけ使えます。次の 3.3節は、すぐに進めてください。間に合わなければ、3.1節からやり直します。</li></ul>
+<p>もう一度 3.1節の URL を開いて、今度は「断る」を押すと、<code>…/auth/callback?error=access_denied&amp;state=…</code> に戻ります。アプリは <code>error</code> を見て、ログインしなかったことを画面に出します。</p>
+<h3 id="s3-3">3.3 手を動かす: コードをトークンに取り替える</h3>
+<p>アプリのサーバが、IdP の <code>token_endpoint</code> にコードを送ります。<code>exchange.ts</code> を作ります。</p>
+<pre class="code js" data-cap="TypeScript">const [code, verifier] = process.argv.slice(2);
+if (code === undefined || verifier === undefined) {
+  console.error(&#x27;使い方: node exchange.ts コード verifier&#x27;);
+  process.exit(2);
+}
+
+const basic = Buffer.from(&#x27;task-app:dev-only-client-secret&#x27;).toString(&#x27;base64&#x27;);
+
+const res = await fetch(&#x27;http://127.0.0.1:9640/token&#x27;, {
+  method: &#x27;POST&#x27;,
+  headers: { Authorization: `Basic ${basic}`, &#x27;Content-Type&#x27;: &#x27;application/x-www-form-urlencoded&#x27; },
+  body: new URLSearchParams({
+    grant_type: &#x27;authorization_code&#x27;,
+    code,
+    redirect_uri: &#x27;http://127.0.0.1:9647/auth/callback&#x27;,
+    code_verifier: verifier,
+  }),
+});
+const body: unknown = await res.json();
+console.log(res.status, body);
+
+if (typeof body === &#x27;object&#x27; &amp;&amp; body !== null &amp;&amp; &#x27;id_token&#x27; in body &amp;&amp; typeof body.id_token === &#x27;string&#x27;) {
+  const [, payload = &#x27;&#x27;] = body.id_token.split(&#x27;.&#x27;);
+  console.log(JSON.parse(Buffer.from(payload, &#x27;base64url&#x27;).toString()));
+}</pre>
+<p><code>code</code> は 3.2節の URL から、<code>verifier</code> は 3.1節の出力からコピーします。</p>
+<div class="sim" data-sim="te-s3-3-1"></div>
+<p>（ID トークンの長い値は途中で切っています。）同じコマンドをもう一度打つと、コードはもう使えません。</p>
+<div class="sim" data-sim="te-s3-3-2"></div>
+<div class="tbl"><table><tr><th>送るもの</th><th>意味</th></tr><tr><td><code>Authorization: Basic …</code></td><td>アプリの確かめ。<code>client_id:client_secret</code> を base64 にしたもの（<strong>Basic 認証</strong>。下の注意）</td></tr><tr><td><code>grant_type=authorization_code</code></td><td>認可コードを取り替える</td></tr><tr><td><code>redirect_uri</code></td><td>1歩目で送ったものと同じ値。違えば断られる</td></tr><tr><td><code>code_verifier</code></td><td>PKCE の合言葉そのもの。IdP は SHA-256 を計算し、1歩目の <code>code_challenge</code> と比べる</td></tr></table></div>
+<div class="tbl"><table><tr><th>受け取るもの</th><th>意味</th></tr><tr><td><code>access_token</code></td><td>IdP の API（<code>/userinfo</code>）を使う鍵。中身はアプリが読むものではない</td></tr><tr><td><code>id_token</code></td><td>だれか、を書いた JWT。<strong>署名を確かめるまで信じない</strong>（4節）</td></tr><tr><td><code>expires_in</code></td><td>アクセストークンの有効な秒数</td></tr></table></div>
+<p><strong>PKCE が防ぐこと</strong>: コードは、ブラウザを通って届きます。もし途中でコードを盗まれても、<code>verifier</code> は一度もブラウザを通っていない（アプリのサーバのセッションにだけある）ので、盗んだ人はトークンに取り替えられません。<code>client_secret</code> を持てないアプリ（スマートフォンのアプリや、ブラウザだけの SPA）のために作られましたが、今は<strong>すべてのアプリで使う</strong>ことがすすめられています（OAuth 2.0 Security Best Current Practice、RFC 9700）。</p>
+<p><strong>Basic 認証の注意</strong>: OAuth 2.0 の決まり（RFC 6749 2.3.1）では、<code>client_id</code> と <code>client_secret</code> を、それぞれ先に<strong>フォームの形</strong>（<code>application/x-www-form-urlencoded</code>。空白は <code>+</code>、<code>:</code> は <code>%3A</code>）にしてから <code>:</code> でつなぎます。<code>task-app</code> のような英数字と <code>-</code> だけの値なら変わりませんが、<code>:</code> を含む値でも区切りを間違えないための決まりです。1つの値をフォームの形にするには、<code>URLSearchParams</code> に入れて文字列にし、先頭の <code>v=</code> を落とします。</p>
+<div class="sim" data-sim="te-s3-3-3"></div>
+<p><code>encodeURIComponent</code>（第2部 第7章）は空白を <code>%20</code> にするので、フォームの形とは違います。</p>
+<h3 id="s3-4">3.4 失敗を見る</h3>
+<p>IdP は、おかしなリクエストを断ります。どれも、決まりのとおりの動きです。</p>
+<div class="tbl"><table><tr><th>試すこと</th><th>IdP の応答</th></tr><tr><td>3.3節を2回</td><td><code>400 invalid_grant</code>「コードはもう使われています」</td></tr><tr><td>3.3節の <code>verifier</code> を、3.1節をもう一度動かした別の値に変える</td><td><code>400 invalid_grant</code>「code_verifier が合いません」</td></tr><tr><td>3.1節の <code>redirect_uri</code> を <code>http://127.0.0.1:9999/x</code> に変えて開く</td><td>IdP の画面に「redirect_uri が登録されたものと一致しません」。<strong>どこにも戻さない</strong></td></tr><tr><td>3.1節の <code>response_type</code> を <code>token</code> に変えて開く</td><td><code>…/auth/callback?error=unsupported_response_type&amp;state=…</code> に戻る</td></tr></table></div>
+<p><code>redirect_uri</code> が合わないときに戻さないのは、攻撃者が自分のサイトを <code>redirect_uri</code> に書いた URL を踏ませて、コードを自分のサイトへ届けさせるのを防ぐためです。IdP の登録画面では、戻り先を前方一致などではなく、完全な URL で登録します。</p>
+<p><code>response_type=token</code>（<strong>インプリシットフロー</strong>）は、アクセストークンを URL に直接入れて返す古いやり方で、今は使わないことになっています（RFC 9700）。練習用の IdP も受け付けません。</p>
+<div class="fig stepper" id="code-flow-fig">
+  <div class="fig-title"><span>認可コードフロー（PKCE つき）</span><span class="steps"></span></div>
+  <div class="lanes">
+    <div class="lane"><div class="lane-h">ブラウザ</div>
+      <span class="ev c" data-s="2">IdP の /authorize を開く</span>
+      <span class="ev c" data-s="3">alice でログインする</span>
+      <span class="ev c" data-s="4">/auth/callback?code=…&amp;state=… に戻る</span>
+    </div>
+    <div class="lane"><div class="lane-h">アプリのサーバ（9647）</div>
+      <span class="ev s" data-s="1">state・nonce・verifier を作ってセッションに。challenge = SHA-256(verifier)</span>
+      <span class="ev s" data-s="4">state がセッションのものと同じか確かめる</span>
+      <span class="ev s" data-s="5">POST /token（code・verifier・client_secret）</span>
+      <span class="ev good" data-s="6">ID トークンの署名・iss・aud・exp・nonce を確かめ、sub でログイン</span>
+    </div>
+    <div class="lane"><div class="lane-h">IdP（9640）</div>
+      <span class="ev p" data-s="2">challenge を覚えて、ログインの画面を出す</span>
+      <span class="ev p" data-s="3">1回だけ使えるコードを作り、redirect_uri へ戻す</span>
+      <span class="ev p" data-s="5">SHA-256(verifier) が challenge と同じなら、トークンを返す</span>
+    </div>
+  </div>
+  <div class="caption"></div>
+  <ol class="caps" hidden>
+    <li>アプリのサーバが、乱数の <code>state</code>・<code>nonce</code>・<code>verifier</code> を作ってセッションに覚えます。<code>verifier</code> のハッシュが <code>challenge</code> です（上の「動かす」）。</li>
+    <li>ブラウザを IdP の <code>/authorize</code> へ送ります。URL には <code>client_id</code>・<code>redirect_uri</code>・<code>state</code>・<code>nonce</code>・<code>code_challenge</code> が入ります。パスワードはアプリに渡りません。</li>
+    <li>利用者は IdP の画面でログインします。IdP は、1回だけ使えるコードを作り、登録された <code>redirect_uri</code> へブラウザを戻します。</li>
+    <li>戻ってきたら、アプリは <code>state</code> がセッションのものと同じかを確かめます。違えば、自分が始めたログインではありません。</li>
+    <li>アプリのサーバが、コードと <code>verifier</code> を IdP に送ってトークンに取り替えます。コードを盗まれても、<code>verifier</code> を知らなければ取り替えられません（PKCE）。</li>
+    <li>ID トークンの署名を公開鍵（JWKS）で確かめ、<code>iss</code>・<code>aud</code>・<code>exp</code>・<code>nonce</code> を確かめてから、<code>sub</code> でユーザーを決めます。</li>
+  </ol>
+</div>
+<h2 id="s4" data-toc="4. ID トークンを確かめる">4. ID トークンを確かめる</h2>
+<p>3.3節の ID トークンは、まだ中身を読んだだけです。アプリは、次のことを確かめてから使います（OpenID Connect Core 3.1.3.7）。</p>
+<div class="tbl"><table><tr><th>順</th><th>確かめること</th><th>防ぐこと</th></tr><tr><td>1</td><td>ヘッダの <code>alg</code> が、こちらが決めた <code>RS256</code> か</td><td><code>alg: none</code> や、公開鍵を HS256 の鍵として使わせる手口（第52章 7.1節）</td></tr><tr><td>2</td><td>ヘッダの <code>kid</code> の鍵が、JWKS にあるか</td><td></td></tr><tr><td>3</td><td>その公開鍵で、署名が合うか</td><td>中身の書き換え、IdP 以外が作ったトークン</td></tr><tr><td>4</td><td><code>iss</code> が IdP の <code>issuer</code> か</td><td>別の IdP のトークン</td></tr><tr><td>5</td><td><code>aud</code> に自分の <code>client_id</code> があるか</td><td>別のアプリのために出されたトークンの使い回し</td></tr><tr><td>6</td><td><code>exp</code> が過ぎていないか</td><td>古いトークン</td></tr><tr><td>7</td><td><code>nonce</code> が、ログインを始めたときにセッションに覚えた値か</td><td>前のログインのトークンを、もう一度使わせる手口</td></tr></table></div>
+<h3 id="s4-1">4.1 手を動かす: 公開鍵で署名を確かめる</h3>
+<p><code>id-token.ts</code> を作ります。JWKS の鍵（JSON の形、<strong>JWK</strong>）は、<code>createPublicKey({ key: jwk, format: &#x27;jwk&#x27; })</code> で Node.js の公開鍵（<code>KeyObject</code>）にできます。署名は、第2部 第8章の <code>verify(&#x27;sha256&#x27;, データ, 公開鍵, 署名)</code> で確かめます。</p>
+<pre class="code js" data-cap="TypeScript">import { createPublicKey, verify, type JsonWebKey } from &#x27;node:crypto&#x27;;
+import { z } from &#x27;zod&#x27;;
+
+const Jwks = z.object({ keys: z.array(z.looseObject({ kid: z.string().optional(), kty: z.string() })) });
+
+export async function fetchJwks(jwksUri: string) {
+  const res = await fetch(jwksUri, { signal: AbortSignal.timeout(5000) });
+  if (!res.ok) throw new Error(`JWKS を読めません: ${res.status}`);
+  return Jwks.parse(await res.json()).keys;
+}
+
+export function verifyIdToken(idToken: string, keys: JsonWebKey[], opts: { issuer: string; clientId: string; nonce: string; now?: number }) {
+  const [h = &#x27;&#x27;, p = &#x27;&#x27;, s = &#x27;&#x27;, ...rest] = idToken.split(&#x27;.&#x27;);
+  if (rest.length &gt; 0 || s === &#x27;&#x27;) throw new Error(&#x27;JWT の形ではありません&#x27;);
+  const header = z.object({ alg: z.string(), kid: z.string().optional() }).parse(JSON.parse(Buffer.from(h, &#x27;base64url&#x27;).toString()));
+
+  if (header.alg !== &#x27;RS256&#x27;) throw new Error(`alg が RS256 ではありません: ${header.alg}`);
+  const jwk = keys.find((k) =&gt; k.kid === header.kid &amp;&amp; k.kty === &#x27;RSA&#x27;);
+  if (jwk === undefined) throw new Error(&#x27;鍵が見つかりません&#x27;);
+  const ok = verify(&#x27;sha256&#x27;, Buffer.from(`${h}.${p}`), createPublicKey({ key: jwk, format: &#x27;jwk&#x27; }), Buffer.from(s, &#x27;base64url&#x27;));
+  if (!ok) throw new Error(&#x27;署名が合いません&#x27;);
+  // ここから下は 4節の表の 4〜7（samples/id-token.ts を見て書き足す）
+}</pre>
+<p><code>z.looseObject</code> は、書いていない項目（<code>n</code>・<code>e</code>・<code>use</code> など）も消さずに残すオブジェクトのスキーマです（第7部 第38章の <code>z.object</code> は、知らない項目を捨てます）。続きの 4〜7 と、コマンドから試す部分は <a href="#f-samples-id-token-ts">samples/id-token.ts</a> を見て書き足してください。</p>
+<p>3.3節の ID トークンと、3.1節の <code>nonce</code> で試します。ID トークンの有効期間は5分なので、過ぎていたら 3.1節からやり直します。</p>
+<div class="sim" data-sim="te-s4-1-1"></div>
+<p>IdP を起動し直すと鍵が変わるので、前の ID トークンは「鍵が見つかりません」になります。本物の IdP も、ときどき鍵を取り替えます。アプリは JWKS を毎回読まずに覚えておき（キャッシュ。練習問題8）、知らない <code>kid</code> が来たときだけ読み直すように作るのが一般的です。</p>
+<h2 id="s5" data-toc="5. ログインするアプリ">5. ログインするアプリ</h2>
+<p>3〜4節を、1つの Express のアプリにまとめます。ブラウザを行き来する間、<code>state</code>・<code>nonce</code>・<code>verifier</code> を<strong>セッション</strong>（第52章）に覚えておくのが要です。</p>
+<h3 id="s5-1">5.1 手を動かす: oidc-client.ts</h3>
+<p><a href="#f-samples-oidc-client-ts">samples/oidc-client.ts</a> を開き、上から読みながら、<code>oidc-client.ts</code> として打ち込みます（4節の <code>id-token.ts</code> を <code>import</code> します）。大事な所だけ抜き出します。</p>
+<pre class="code js" data-cap="TypeScript">// 1. ログインを始める: 3つの値を作ってセッションに覚え、IdP へ送り出す
+app.get(&#x27;/auth/login&#x27;, (req, res) =&gt; {
+  const oidc = { state: random(), nonce: random(), verifier: random() };
+  req.session.oidc = oidc;
+  // …3.1節と同じ URL を作る
+  res.redirect(url.href);
+});
+
+// 2. IdP から戻ってくる
+app.get(&#x27;/auth/callback&#x27;, async (req, res) =&gt; {
+  const saved = req.session.oidc;
+  delete req.session.oidc; // 1回だけ使う
+  const { state, code, error } = req.query;
+  if (saved === undefined || typeof state !== &#x27;string&#x27; || state !== saved.state) {
+    return res.status(400).send(&#x27;ログインをやり直してください（state が合いません）&#x27;);
+  }
+  // …error と code を見る → 3. コードを取り替える → 4. ID トークンを確かめる（失敗は 502）
+  // 5. ログインした状態にする（第52章と同じく、ID を作り直してから）
+  req.session.regenerate((err) =&gt; {
+    if (err) return res.status(500).send(&#x27;ログインできませんでした&#x27;);
+    req.session.user = { sub: claims.sub, email: claims.email, name: claims.name };
+    res.redirect(&#x27;/&#x27;);
+  });
+});</pre>
+<div class="sim" data-sim="te-s5-1-1"></div>
+<p>ブラウザで <a href="http://127.0.0.1:9647" target="_blank" rel="noopener">http://127.0.0.1:9647</a> を開き、「mini IdP でログイン」→ IdP の画面で alice を押すと、<code>ログインしています: {&quot;sub&quot;:&quot;u-1001&quot;,&quot;email&quot;:&quot;alice@example.com&quot;,&quot;name&quot;:&quot;alice&quot;}</code> と出ます。「断る」を押すと「ログインできませんでした: access_denied」です（どちらも Chromium で確かめました）。</p>
+<div class="tbl"><table><tr><th>書き方</th><th>理由</th></tr><tr><td><code>sameSite: &#x27;lax&#x27;</code></td><td>IdP から戻ってくるのは、別のサイトからのページの移動（GET）。<code>Lax</code> なら Cookie が付き、<code>state</code> を読める。<code>Strict</code> にすると付かず、ログインが必ず失敗する</td></tr><tr><td><code>delete req.session.oidc</code> を最初に</td><td>成功しても失敗しても、同じ <code>state</code> は2回使わせない</td></tr><tr><td><code>state</code> を、<code>error</code> や <code>code</code> より先に確かめる</td><td>自分が始めていないログインの戻りは、中身を何も信じない</td></tr><tr><td>失敗を 502 に</td><td>IdP とのやり取りが失敗したのは、ブラウザのせいではない（第5部 第25章）</td></tr><tr><td><code>regenerate</code></td><td>ログインの前後でセッションの ID を変える（セッション固定化の対策。第52章）</td></tr></table></div>
+<p>5.1節を動かしている間は、3節の手順を同時にしないでください。3.2節の戻りの URL は、9647 で動いているアプリの <code>/auth/callback</code> に届き、アプリはその <code>state</code> を知らないので 400 になります。</p>
+<h2 id="s6" data-toc="6. sub とメールアドレス">6. <code>sub</code> とメールアドレス</h2>
+<p>ID トークンのどの値で「このアプリのどのユーザーか」を決めるかは、ログインの安全に直結します。</p>
+<div class="tbl"><table><tr><th>値</th><th>変わるか</th><th>一意か</th><th>ユーザーを決めるのに使うか</th></tr><tr><td><code>sub</code></td><td>変わらない（決まり）</td><td>その IdP の中で一意</td><td><strong>使う</strong>。<code>iss</code>（または IdP の名前）と組にして保存する</td></tr><tr><td><code>email</code></td><td>本人が変えられる</td><td>同じアドレスが、別の IdP で別の人のものになりうる</td><td>そのままでは使わない</td></tr><tr><td><code>name</code>・GitHub の <code>login</code></td><td>本人が変えられる</td><td>一意とは限らない</td><td>使わない（画面に出すだけ）</td></tr></table></div>
+<p>困るのは、「すでにパスワードで登録している alice@example.com の人が、IdP でも alice@example.com でログインしてきた」ときです。同じ人かもしれませんが、<strong>IdP がそのアドレスを確かめていなければ</strong>、他人が alice@example.com を名乗った IdP のアカウントで、alice のアカウントに入れてしまいます。</p>
+<p>結びつけてよいのは、次の両方を満たすときだけにします。</p>
+<ol><li>ID トークンの <code>email_verified</code> が <code>true</code>（IdP がアドレスを確かめた）</li><li>このアプリの側でも、そのユーザーのアドレスが確認済み（第53章）</li></ol>
+<p>満たさなければ、勝手に結びつけず「パスワードでログインしてから、設定の画面で結びつけてください」と案内します。練習問題7で、この判断を関数にします。練習用の IdP の bob は <code>email_verified: false</code> なので、試すのに使えます。</p>
+<h2 id="s7" data-toc="7. GitHub でログイン">7. GitHub でログイン</h2>
+<p>GitHub の「OAuth App」は、OpenID Connect ではなく <strong>OAuth 2.0 だけ</strong>です。ID トークンが無いので、アクセストークンで GitHub の API（<code>/user</code>）を呼んで「だれか」を聞きます。<a href="#f-samples-github-login-ts">samples/github-login.ts</a> が、その形です。</p>
+<div class="tbl"><table><tr><th></th><th>練習用の IdP（OIDC）</th><th>GitHub の OAuth App</th></tr><tr><td>だれか</td><td>ID トークン（署名を確かめる）</td><td><code>GET https://api.github.com/user</code>（HTTPS で GitHub に直接聞く）</td></tr><tr><td>ユーザーを決める値</td><td><code>sub</code></td><td><code>id</code>（数）。<code>login</code>（名前）は変えられる</td></tr><tr><td>メールアドレス</td><td><code>email</code>・<code>email_verified</code></td><td><code>GET /user/emails</code> の、<code>primary</code> で <code>verified</code> のもの（scope <code>user:email</code> が要る）</td></tr><tr><td>トークンの応答</td><td>JSON</td><td><code>Accept: application/json</code> を付けないとフォームの形。失敗も <code>200</code> で <code>{ &quot;error&quot;: … }</code> が返ることがある</td></tr><tr><td><code>nonce</code></td><td>使う</td><td>無い（ID トークンが無いため）</td></tr></table></div>
+<p>動かすには、GitHub の「Settings → Developer settings → OAuth Apps」でアプリを登録し、Authorization callback URL に <code>http://127.0.0.1:9647/auth/github/callback</code> を書きます。表示された Client ID と、作った Client secret を環境変数で渡します。</p>
+<pre class="code sh">$ GITHUB_CLIENT_ID=（Client ID） GITHUB_CLIENT_SECRET=（Client secret） node samples/github-login.ts</pre>
+<ul><li><code>VAR=値 コマンド</code> は、そのコマンドの間だけ環境変数を決める書き方です（第5部 第26章）。Client secret はシェルの履歴に残るので、試した後は GitHub の画面で secret を削除して作り直してください（第1部 第3章 13.3節）。</li><li><strong>このサンプルは、執筆の環境から GitHub に接続できなかったため、型と ESLint だけを確かめ、実際のログインは試していません。</strong> GitHub の画面や API は変わることがあるので、必ず公式のドキュメント（参考資料）で確かめてください。</li></ul>
+<h2 id="s8" data-toc="8. 気を付けること">8. 気を付けること</h2>
+<div class="tbl"><table><tr><th>気を付けること</th><th>理由</th><th>この章では</th></tr><tr><td><code>redirect_uri</code> は完全な URL で登録し、送るときも同じ値</td><td>前方一致にすると、コードを別の場所に届けさせられる</td><td>3.4節</td></tr><tr><td><code>state</code> をセッションに覚えて、戻りで比べる。1回だけ</td><td>ログインの CSRF</td><td>3.2・5節</td></tr><tr><td>PKCE（<code>S256</code>）を、<code>client_secret</code> があっても使う</td><td>盗まれたコードを使わせない</td><td>3.3節</td></tr><tr><td><code>nonce</code> を ID トークンで確かめる</td><td>古いトークンを使い回させない</td><td>4節</td></tr><tr><td>ID トークンは <code>alg</code> を決めて、JWKS の公開鍵で確かめる</td><td>書き換え、<code>alg: none</code></td><td>4節</td></tr><tr><td>インプリシットフロー（<code>response_type=token</code>）を使わない</td><td>トークンが URL に出る</td><td>3.4節</td></tr><tr><td><code>client_secret</code> はサーバだけに置き、ブラウザに送るコードに書かない</td><td>第9部 第48章 4節の <code>NEXT_PUBLIC_</code> と同じ</td><td></td></tr><tr><td>アクセストークンを <code>localStorage</code> に置かない</td><td>XSS で読まれる（第55章）。サーバのセッションに置く</td><td>5節（ブラウザにはセッションの Cookie だけ）</td></tr><tr><td>ログインの後の戻り先（<code>returnTo</code>）は、自分のサイトのパスだけ</td><td>オープンリダイレクト（第2部 第9章）</td><td>練習問題8</td></tr><tr><td>ユーザーは <code>iss</code> + <code>sub</code> で決め、メールアドレスで勝手に結びつけない</td><td>他人のアカウントに入れてしまう</td><td>6節</td></tr></table></div>
+<h2 id="s9" data-toc="9. Next.js では">9. Next.js では</h2>
+<p>Next.js では、<strong>Auth.js</strong>（以前の NextAuth.js）がよく使われます。IdP を設定に書くと、<code>/api/auth/signin</code>・<code>/api/auth/callback/…</code> などの Route Handler（第9部 第49章）を作り、<code>state</code>・PKCE・<code>nonce</code>・ID トークンの確かめを中でしてくれます。この章の5節を、Route Handler とセッションの Cookie で書いたものにあたります。設定の書き方は版によって大きく変わるので、使うときは公式のドキュメント（<a href="https://authjs.dev/" target="_blank" rel="noopener">https://authjs.dev/</a>）で確かめてください。</p>
+<h2 id="s10" data-toc="10. Flask との対応">10. Flask との対応</h2>
+<div class="tbl"><table><tr><th>この章</th><th>Flask</th></tr><tr><td><code>/.well-known/openid-configuration</code> を読む</td><td>Authlib の <code>oauth.register(…, server_metadata_url=…)</code></td></tr><tr><td><code>/auth/login</code>（<code>state</code>・<code>nonce</code>・PKCE を作ってリダイレクト）</td><td><code>oauth.idp.authorize_redirect(redirect_uri)</code>。<code>state</code> などは Flask の <code>session</code> に入る</td></tr><tr><td><code>/auth/callback</code>（<code>state</code> を比べ、コードを取り替え、ID トークンを確かめる）</td><td><code>oauth.idp.authorize_access_token()</code> の1行</td></tr><tr><td><code>verifyIdToken</code>（JWKS と RS256）</td><td>Authlib の中（<code>authlib.jose</code>）</td></tr><tr><td><code>req.session.regenerate</code> → <code>req.session.user</code></td><td><code>session.clear()</code> してから <code>session[&#x27;user&#x27;] = …</code>、または Flask-Login の <code>login_user()</code></td></tr><tr><td>GitHub の OAuth App</td><td><code>oauth.register(&#x27;github&#x27;, api_base_url=&#x27;https://api.github.com/&#x27;, …)</code> と <code>oauth.github.get(&#x27;user&#x27;)</code></td></tr></table></div>
+<h2 id="summary" data-toc="まとめ">まとめ</h2>
+<ul><li>OAuth 2.0 は「API を使う鍵（アクセストークン）」を渡す決まり、OpenID Connect はその上に「だれか」を書いた ID トークンを足した、ログインのための決まり。</li><li>認可コードフロー: ブラウザを通るのは1回だけのコード。トークンはアプリのサーバが <code>token_endpoint</code> から直接もらう。</li><li><code>state</code> はログインの CSRF を、PKCE は盗まれたコードの使用を、<code>nonce</code> は古い ID トークンの使い回しを防ぐ。どれもセッションに覚え、1回だけ使う。</li><li>ID トークンは、<code>alg</code> を RS256 に決め、<code>kid</code> の公開鍵（JWKS）で署名を確かめ、<code>iss</code>・<code>aud</code>・<code>exp</code>・<code>nonce</code> を確かめてから使う。</li><li>ユーザーは <code>iss</code> + <code>sub</code> で決める。メールアドレスで既存のユーザーに結びつけるのは、両方で確認済みのときだけ。</li><li><code>redirect_uri</code> は完全な一致、インプリシットフローは使わない、トークンはブラウザに置かない。</li><li>GitHub の OAuth App は ID トークンが無いので、API で <code>id</code> を聞く。</li></ul>
+<h2 id="practice" data-toc="練習問題へ">練習問題</h2>
+<p><a href="#exercises">exercises/README.md</a> にあります。8問です。</p>
+<h2 id="refs" data-toc="参考資料">参考資料</h2>
+<ul><li>RFC 6749「The OAuth 2.0 Authorization Framework」: <a href="https://www.rfc-editor.org/rfc/rfc6749" target="_blank" rel="noopener">https://www.rfc-editor.org/rfc/rfc6749</a></li><li>RFC 7636「Proof Key for Code Exchange (PKCE)」: <a href="https://www.rfc-editor.org/rfc/rfc7636" target="_blank" rel="noopener">https://www.rfc-editor.org/rfc/rfc7636</a></li><li>RFC 9700「Best Current Practice for OAuth 2.0 Security」: <a href="https://www.rfc-editor.org/rfc/rfc9700" target="_blank" rel="noopener">https://www.rfc-editor.org/rfc/rfc9700</a></li><li>RFC 7517「JSON Web Key (JWK)」: <a href="https://www.rfc-editor.org/rfc/rfc7517" target="_blank" rel="noopener">https://www.rfc-editor.org/rfc/rfc7517</a></li><li>OpenID Connect Core 1.0: <a href="https://openid.net/specs/openid-connect-core-1_0.html" target="_blank" rel="noopener">https://openid.net/specs/openid-connect-core-1_0.html</a></li><li>OpenID Connect Discovery 1.0: <a href="https://openid.net/specs/openid-connect-discovery-1_0.html" target="_blank" rel="noopener">https://openid.net/specs/openid-connect-discovery-1_0.html</a></li><li>GitHub Docs「Authorizing OAuth apps」: <a href="https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/authorizing-oauth-apps" target="_blank" rel="noopener">https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/authorizing-oauth-apps</a></li><li>Node.js <code>crypto.createPublicKey</code>（JWK）: <a href="https://nodejs.org/api/crypto.html#cryptocreatepublickeykey" target="_blank" rel="noopener">https://nodejs.org/api/crypto.html#cryptocreatepublickeykey</a></li><li>Authlib「Flask OAuth Client」: <a href="https://docs.authlib.org/en/latest/client/flask.html" target="_blank" rel="noopener">https://docs.authlib.org/en/latest/client/flask.html</a></li><li>OWASP Cheat Sheet「OAuth 2.0」: <a href="https://cheatsheetseries.owasp.org/cheatsheets/OAuth2_Cheat_Sheet.html" target="_blank" rel="noopener">https://cheatsheetseries.owasp.org/cheatsheets/OAuth2_Cheat_Sheet.html</a></li></ul>
+<div class="pager"><a href="../../ch53-email/html/index.html">← 前: 第53章 メール送信と本人確認</a><a href="../../ch55-web-security/html/index.html">次: 第55章 Web セキュリティの総点検 →</a></div>
+</article>
+</section>
+<section class="view" id="view-exercises" data-view="exercises" hidden>
+<article>
+<h2 id="ex-top" data-toc="問題の一覧">第54章 練習問題</h2>
+<p>本文（<a href="#text">../README.md</a>）の「手を動かす」を終えてから取り組んでください。模範解答は <a href="#exercises">../solutions/README.md</a> にあります。
+この練習問題は <code>~/dev/part10/ch54-oauth-oidc/exercises/</code> で行います。最初に <code>cd exercises</code> で移動してください。テストは、必要なら練習用の IdP を自分で起動するので、<code>npm run idp</code> を動かしておく必要はありません（問題4の一部を除く）。</p>
+<div class="tbl"><table class="ex-table"><tr><th>問題</th><th>種類</th><th>テーマ</th><th>本文の節</th></tr><tr><td><a href="#ex1">1</a></td><td><span class="badge b-basic">基本</span></td><td>戻りの URL を読む</td><td>3.2・5</td></tr><tr><td><a href="#ex2">2</a></td><td><span class="badge b-basic">基本</span></td><td>アプリの Basic 認証</td><td>3.3</td></tr><tr><td><a href="#ex3">3</a></td><td><span class="badge b-basic">基本</span></td><td>JWKS から鍵を選ぶ</td><td>2・4</td></tr><tr><td><a href="#ex4">4</a></td><td><span class="badge b-basic">基本</span></td><td>考えて答える（調べる問題）</td><td>3〜8</td></tr><tr><td><a href="#ex5">5</a></td><td><span class="badge b-app">応用</span></td><td>ID トークンを確かめて、理由を値で返す</td><td>4</td></tr><tr><td><a href="#ex6">6</a></td><td><span class="badge b-app">応用</span></td><td>コードをトークンに取り替える関数</td><td>3.3・3.4</td></tr><tr><td><a href="#ex7">7</a></td><td><span class="badge b-app">応用</span></td><td>外のログインとユーザーを結びつける</td><td>6</td></tr><tr><td><a href="#ex8">8</a></td><td><span class="badge b-adv">発展</span></td><td>設定を IdP から読むログインのアプリ</td><td>2・5・8</td></tr></table></div>
+<p><strong>発展</strong>（8）は、少し長めの問題です。できなくても次に進んでかまいません。</p>
+<p>第51章と同じです。問題4以外は、<code>○○.ts</code> の <code>// ここを書く</code> の所を書き、<code>node --test ○○.test.ts</code> ですべてのテストが通れば完成です。最初は、「型: tsc のエラーが無い」以外のテストが失敗します。</p>
+<ul><li>模範解答で試すには <code>MODULE=../solutions/callback.ts node --test callback.test.ts</code> のように、<code>MODULE</code> に模範解答のファイルを指定します。</li><li><a href="#f-exercises-id-token-ts">id-token.ts</a> は本文4節のサンプルのコピーです（問題8で使います）。<a href="#f-exercises-keys-ts">keys.ts</a> は、テストのために RSA の鍵を作り、JWT に署名する部品です。どちらも書き換えなくてかまいません。</li><li><a href="#f-exercises-typecheck-ts">typecheck.ts</a> は、テストの中から tsc を動かす部品です。</li></ul>
+<h3 id="ex-check" data-toc="模範解答の確かめ方">模範解答の確かめ方</h3>
+<p>問題8の解答は、<code>../exercises/id-token.ts</code>（本文4節のコピー）を import しています。</p>
+<div class="toolbar"><button class="btn" id="open-all">解答をすべて開く</button><button class="btn" id="close-all">解答をすべて閉じる</button></div>
+<div class="ex" id="ex1">
+<h3 data-toc="1 戻りの URL を読む"><span class="badge b-basic">基本</span>問題1 戻りの URL を読む<label class="check"><input type="checkbox" data-done="ex1">できた</label></h3>
+<div class="meta">本文 3.2・5 ／ 使うファイル: <a href="#f-exercises-callback-ts">callback.ts</a>、<a href="#f-exercises-callback-test-ts">callback.test.ts</a></div>
+<p><a href="#f-exercises-callback-ts">callback.ts</a> に、<code>parseCallback(url, expectedState)</code> を書いてください。IdP から戻ってきた URL（3.2節）と、セッションに覚えておいた <code>state</code> を受け取り、次の値を返します。</p>
+<div class="tbl"><table><tr><th>URL</th><th>返す値</th></tr><tr><td><code>state</code> が <code>expectedState</code> と違う・無い。または <code>expectedState</code> が <code>&#x27;&#x27;</code></td><td><code>{ ok: false, reason: &#x27;state&#x27; }</code>（<code>error</code> や <code>code</code> は見ない）</td></tr><tr><td><code>error=access_denied</code></td><td><code>{ ok: false, reason: &#x27;denied&#x27;, error: &#x27;access_denied&#x27; }</code></td></tr><tr><td>ほかの <code>error</code></td><td><code>{ ok: false, reason: &#x27;error&#x27;, error: その値 }</code></td></tr><tr><td><code>code</code> が無い・空</td><td><code>{ ok: false, reason: &#x27;missing_code&#x27; }</code></td></tr><tr><td>それ以外</td><td><code>{ ok: true, code }</code></td></tr></table></div>
+<ul><li><code>%2B</code> などは、元の文字（<code>+</code>）に戻してから比べる・返す（<code>new URL(url).searchParams.get(…)</code> は戻してくれます）</li></ul>
+<pre class="code sh">$ node --test callback.test.ts</pre>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<pre class="code js" data-cap="TypeScript">export function parseCallback(url: string, expectedState: string): CallbackResult {
+  const params = new URL(url).searchParams;
+  if (expectedState === &#x27;&#x27; || params.get(&#x27;state&#x27;) !== expectedState) return { ok: false, reason: &#x27;state&#x27; };
+  const error = params.get(&#x27;error&#x27;);
+  if (error === &#x27;access_denied&#x27;) return { ok: false, reason: &#x27;denied&#x27;, error };
+  if (error !== null) return { ok: false, reason: &#x27;error&#x27;, error };
+  const code = params.get(&#x27;code&#x27;);
+  if (code === null || code === &#x27;&#x27;) return { ok: false, reason: &#x27;missing_code&#x27; };
+  return { ok: true, code };
+}</pre>
+<ul><li>いちばん先に <code>state</code> を確かめます。自分が始めていないログインの戻りは、<code>error</code> の値さえ信じません（攻撃者が「エラーです」の画面を出させて、利用者をだますこともできるため）。</li><li><code>expectedState === &#x27;&#x27;</code> を断るのは、セッションに何も覚えていない（<code>undefined</code> を <code>&#x27;&#x27;</code> にして渡した）ときに、<code>state=</code> が空の URL を通さないためです。</li><li><code>searchParams.get</code> は <code>%2B</code> を <code>+</code> に戻した値を返します。URL の文字列を自分で <code>split(&#x27;&amp;&#x27;)</code> して比べると、符号のままの値と比べてしまいます。</li></ul>
+<div class="ans-file" id="f-solutions-callback-ts"><pre class="code js" data-cap="solutions/callback.ts">// 第54章 練習問題1 の模範解答: IdP から戻ってきた URL を読む（本文3・5節）
+
+export type CallbackResult =
+  | { ok: true; code: string }
+  | { ok: false; reason: &#x27;state&#x27; | &#x27;denied&#x27; | &#x27;error&#x27; | &#x27;missing_code&#x27;; error?: string };
+
+export function parseCallback(url: string, expectedState: string): CallbackResult {
+  const params = new URL(url).searchParams;
+  // 自分が始めたログインでなければ、ほかの値（error も code も）は見ない
+  if (expectedState === &#x27;&#x27; || params.get(&#x27;state&#x27;) !== expectedState) return { ok: false, reason: &#x27;state&#x27; };
+  const error = params.get(&#x27;error&#x27;);
+  if (error === &#x27;access_denied&#x27;) return { ok: false, reason: &#x27;denied&#x27;, error };
+  if (error !== null) return { ok: false, reason: &#x27;error&#x27;, error };
+  const code = params.get(&#x27;code&#x27;);
+  if (code === null || code === &#x27;&#x27;) return { ok: false, reason: &#x27;missing_code&#x27; };
+  return { ok: true, code };
+}</pre></div>
+</div></details>
+</div>
+<div class="ex" id="ex2">
+<h3 data-toc="2 アプリの Basic 認証"><span class="badge b-basic">基本</span>問題2 アプリの Basic 認証<label class="check"><input type="checkbox" data-done="ex2">できた</label></h3>
+<div class="meta">本文 3.3 ／ 使うファイル: <a href="#f-exercises-basic-auth-ts">basic-auth.ts</a>、<a href="#f-exercises-basic-auth-test-ts">basic-auth.test.ts</a></div>
+<p><a href="#f-exercises-basic-auth-ts">basic-auth.ts</a> に、2つの関数を書いてください（3.3節の「Basic 認証の注意」）。</p>
+<ul><li><code>basicAuthHeader(clientId, clientSecret)</code>: <code>Basic </code> + base64（<code>フォームの形の clientId</code> + <code>:</code> + <code>フォームの形の clientSecret</code>）
+<ul><li><code>basicAuthHeader(&#x27;task-app&#x27;, &#x27;dev-only-client-secret&#x27;)</code> → <code>&#x27;Basic dGFzay1hcHA6ZGV2LW9ubHktY2xpZW50LXNlY3JldA==&#x27;</code></li><li>空白は <code>+</code>、<code>:</code> は <code>%3A</code>、<code>ねこ</code> は <code>%E3%81%AD%E3%81%93</code> になる</li></ul></li><li><code>parseBasicAuth(header)</code>: 逆に、<code>{ clientId, clientSecret }</code> を返す。IdP の側の処理です
+<ul><li><code>Basic</code> は大文字小文字を問わない（<code>basic …</code> も読む）</li><li>次のときは <code>null</code>: <code>Basic </code> で始まらない、base64 の文字（<code>A-Z</code>・<code>a-z</code>・<code>0-9</code>・<code>+</code>・<code>/</code>、最後に <code>=</code> が0〜2個）でない、戻した文字列に <code>:</code> が無い、<code>clientId</code> が空</li></ul></li></ul>
+<pre class="code sh">$ node --test basic-auth.test.ts</pre>
+<details class="hint"><summary>ヒント</summary><div class="inner"><p> 1つの値をフォームの形にするのは、本文3.3節の <code>new URLSearchParams({ v: 値 }).toString().slice(2)</code> です。戻すときは、<code>new URLSearchParams(\</code>id=${左}&amp;secret=${右}\<code>)</code> に読ませると、<code>+</code> を空白に、<code>%XX</code> を文字に戻してくれます。</p></div></details>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<pre class="code js" data-cap="TypeScript">const formEncode = (value: string) =&gt; new URLSearchParams({ v: value }).toString().slice(2);
+
+export function basicAuthHeader(clientId: string, clientSecret: string): string {
+  return `Basic ${Buffer.from(`${formEncode(clientId)}:${formEncode(clientSecret)}`).toString(&#x27;base64&#x27;)}`;
+}
+
+export function parseBasicAuth(header: string): { clientId: string; clientSecret: string } | null {
+  const m = /^Basic ([A-Za-z0-9+/]+={0,2})$/i.exec(header);
+  if (m?.[1] === undefined) return null;
+  const decoded = Buffer.from(m[1], &#x27;base64&#x27;).toString(&#x27;utf8&#x27;);
+  const colon = decoded.indexOf(&#x27;:&#x27;);
+  if (colon === -1) return null;
+  const form = new URLSearchParams(`id=${decoded.slice(0, colon)}&amp;secret=${decoded.slice(colon + 1)}`);
+  const clientId = form.get(&#x27;id&#x27;) ?? &#x27;&#x27;;
+  const clientSecret = form.get(&#x27;secret&#x27;) ?? &#x27;&#x27;;
+  if (clientId === &#x27;&#x27;) return null;
+  return { clientId, clientSecret };
+}</pre>
+<ul><li>先に符号にするので、<code>dev-only:secret word</code> の <code>:</code> は <code>%3A</code> になり、最初の <code>:</code> だけが区切りになります。<code>indexOf(&#x27;:&#x27;)</code>（最初の <code>:</code>）で分けるのは、そのためです。</li><li><code>Buffer.from(…, &#x27;base64&#x27;)</code> は、base64 でない文字を黙って読み飛ばします。だから、先に正規表現で文字を確かめます。末尾の <code>i</code> は大文字小文字を区別しない印で、<code>basic</code> も読みます。</li><li><code>id=…&amp;secret=…</code> に読ませる方法は、値の中の <code>&amp;</code> や <code>=</code> がもう <code>%26</code>・<code>%3D</code> になっているので混ざりません。</li><li>本当の IdP では、この後で <code>clientSecret</code> を <code>crypto.timingSafeEqual</code>（第52章）で比べます。</li></ul>
+<div class="ans-file" id="f-solutions-basic-auth-ts"><pre class="code js" data-cap="solutions/basic-auth.ts">// 第54章 練習問題2 の模範解答: client_id と client_secret の Basic 認証のヘッダ（本文3.3節、RFC 6749 2.3.1）
+
+/** フォームの形（application/x-www-form-urlencoded）で、1つの値を符号にする（空白は +） */
+const formEncode = (value: string) =&gt; new URLSearchParams({ v: value }).toString().slice(2);
+
+export function basicAuthHeader(clientId: string, clientSecret: string): string {
+  // それぞれを先に符号にしてから「:」でつなぐ。id や secret に「:」が入っていても、区切りと間違えない
+  return `Basic ${Buffer.from(`${formEncode(clientId)}:${formEncode(clientSecret)}`).toString(&#x27;base64&#x27;)}`;
+}
+
+export function parseBasicAuth(header: string): { clientId: string; clientSecret: string } | null {
+  const m = /^Basic ([A-Za-z0-9+/]+={0,2})$/i.exec(header);
+  if (m?.[1] === undefined) return null;
+  const decoded = Buffer.from(m[1], &#x27;base64&#x27;).toString(&#x27;utf8&#x27;);
+  const colon = decoded.indexOf(&#x27;:&#x27;);
+  if (colon === -1) return null;
+  // URLSearchParams に読ませると、+ を空白に、%XX を文字に戻してくれる
+  const form = new URLSearchParams(`id=${decoded.slice(0, colon)}&amp;secret=${decoded.slice(colon + 1)}`);
+  const clientId = form.get(&#x27;id&#x27;) ?? &#x27;&#x27;;
+  const clientSecret = form.get(&#x27;secret&#x27;) ?? &#x27;&#x27;;
+  if (clientId === &#x27;&#x27;) return null;
+  return { clientId, clientSecret };
+}</pre></div>
+</div></details>
+</div>
+<div class="ex" id="ex3">
+<h3 data-toc="3 JWKS から鍵を選ぶ"><span class="badge b-basic">基本</span>問題3 JWKS から鍵を選ぶ<label class="check"><input type="checkbox" data-done="ex3">できた</label></h3>
+<div class="meta">本文 2・4 ／ 使うファイル: <a href="#f-exercises-pick-key-ts">pick-key.ts</a>、<a href="#f-exercises-pick-key-test-ts">pick-key.test.ts</a></div>
+<p><a href="#f-exercises-pick-key-ts">pick-key.ts</a> に、<code>pickKey(keys, header)</code> を書いてください。JWKS の <code>keys</code> の配列と、ID トークンのヘッダ（<code>{ alg, kid }</code>）を受け取り、署名を確かめる公開鍵（<code>createPublicKey({ key: jwk, format: &#x27;jwk&#x27; })</code> の結果）を返します。使えなければ <code>null</code> です。</p>
+<ul><li><code>header.alg</code> が <code>&#x27;RS256&#x27;</code> でなければ <code>null</code>（<code>&#x27;none&#x27;</code>・<code>&#x27;HS256&#x27;</code>・無い）</li><li>使える鍵は、<code>kty</code> が <code>&#x27;RSA&#x27;</code>、<code>use</code> が無いか <code>&#x27;sig&#x27;</code>、<code>alg</code> が無いか <code>&#x27;RS256&#x27;</code> のもの</li><li><code>header.kid</code> があれば、<code>kid</code> が同じ鍵。無ければ、使える鍵がちょうど1つのときだけ、その鍵</li><li><code>createPublicKey</code> が例外を投げたら（<code>n</code> が無いなど）、<code>null</code></li></ul>
+<pre class="code sh">$ node --test pick-key.test.ts</pre>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<pre class="code js" data-cap="TypeScript">export function pickKey(keys: readonly JsonWebKey[], header: JwtHeader): KeyObject | null {
+  if (header.alg !== &#x27;RS256&#x27;) return null;
+  const usable = keys.filter(
+    (k) =&gt; k.kty === &#x27;RSA&#x27; &amp;&amp; (k.use === undefined || k.use === &#x27;sig&#x27;) &amp;&amp; (k.alg === undefined || k.alg === &#x27;RS256&#x27;),
+  );
+  let jwk: JsonWebKey | undefined;
+  if (header.kid === undefined) {
+    jwk = usable.length === 1 ? usable[0] : undefined;
+  } else {
+    jwk = usable.find((k) =&gt; k.kid === header.kid);
+  }
+  if (jwk === undefined) return null;
+  try {
+    return createPublicKey({ key: jwk, format: &#x27;jwk&#x27; });
+  } catch {
+    return null;
+  }
+}</pre>
+<ul><li><code>alg</code> は、ヘッダの値を信じて方式を選ぶのではなく、こちらが決めた <code>RS256</code> と一致するかだけを見ます（第52章 7.1節）。</li><li><code>use: &#x27;enc&#x27;</code> は暗号化のための鍵です。同じ JWKS に、署名の鍵と暗号化の鍵が並ぶことがあります。</li><li><code>kid</code> が無いときに「最初の鍵」を使うと、鍵の取り替えの途中（新旧2つの鍵が並ぶ）で、違う鍵で確かめて失敗します。1つだけのときに限るのが安全です。</li><li>JWKS は外から読んだ値なので、壊れていることもあります。<code>createPublicKey</code> の例外を <code>null</code> にして、アプリが落ちないようにします。</li></ul>
+<div class="ans-file" id="f-solutions-pick-key-ts"><pre class="code js" data-cap="solutions/pick-key.ts">// 第54章 練習問題3 の模範解答: JWKS から、ID トークンを確かめる公開鍵を選ぶ（本文4節）
+import { createPublicKey, type JsonWebKey, type KeyObject } from &#x27;node:crypto&#x27;;
+
+export type JwtHeader = { alg?: unknown; kid?: unknown };
+
+export function pickKey(keys: readonly JsonWebKey[], header: JwtHeader): KeyObject | null {
+  // 方式は、ヘッダの値ではなく、こちらが決めた RS256 だけ
+  if (header.alg !== &#x27;RS256&#x27;) return null;
+  const usable = keys.filter(
+    (k) =&gt;
+      k.kty === &#x27;RSA&#x27; &amp;&amp;
+      (k.use === undefined || k.use === &#x27;sig&#x27;) &amp;&amp; // 暗号化（enc）のための鍵は使わない
+      (k.alg === undefined || k.alg === &#x27;RS256&#x27;),
+  );
+  let jwk: JsonWebKey | undefined;
+  if (header.kid === undefined) {
+    // kid が無いときは、使える鍵が1つだけなら、それを使う（2つ以上なら、どれか分からない）
+    jwk = usable.length === 1 ? usable[0] : undefined;
+  } else {
+    jwk = usable.find((k) =&gt; k.kid === header.kid);
+  }
+  if (jwk === undefined) return null;
+  try {
+    return createPublicKey({ key: jwk, format: &#x27;jwk&#x27; });
+  } catch {
+    return null; // n・e が壊れているなど
+  }
+}</pre></div>
+</div></details>
+</div>
+<div class="ex" id="ex4">
+<h3 data-toc="4 考えて答える"><span class="badge b-basic">基本</span>問題4 考えて答える<label class="check"><input type="checkbox" data-done="ex4">できた</label></h3>
+<div class="meta">本文 3〜8 ／ 使うファイル: <a href="#f-exercises-predict-md">predict.md</a></div>
+<p><a href="#f-exercises-predict-md">predict.md</a> の6つの問いに答えてください。(2) は、本文の練習用の IdP（<code>npm run idp</code>）を動かして確かめます。</p>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<h5>(1) state を確かめないと</h5>
+<p>古い作りのアプリでは、alice のブラウザはそのまま「bob としてログインした状態」になります。alice は自分のアカウントだと思って、タスクに個人的なことを書いたり、カードの番号を登録したりするかもしれません。それはすべて攻撃者（bob）のアカウントに保存され、攻撃者が後で読めます（ログインの CSRF）。</p>
+<p><code>oidc-client.ts</code> では、3つのそれぞれが止めます。</p>
+<ul><li><code>state</code>: alice のセッションに、攻撃者の <code>state</code> は無いので、最初の <code>if</code> で 400。</li><li>PKCE: たとえ <code>state</code> を通っても、コードは攻撃者の <code>verifier</code> に結びついています。alice のセッションの <code>verifier</code>（か、無い）では <code>token_endpoint</code> が <code>invalid_grant</code> を返し、502。</li><li><code>nonce</code>: さらに PKCE も無かったとしても、ID トークンの <code>nonce</code> は攻撃者のログインのもので、alice のセッションの値と違うので、4節の確かめで止まり、502。</li></ul>
+<p>1つが漏れても、ほかが止める作りにしておくのが大事です。RFC 9700 も、PKCE を使えば CSRF を防げるとしつつ、<code>state</code> を一緒に使うことを認めています。</p>
+<h5>(2) redirect_uri を少し変える</h5>
+<p>3つとも、IdP は「redirect_uri が登録されたものと一致しません」の画面を出し（400）、どこにも戻しません。最後の <code>/</code>、<code>127.0.0.1</code> と <code>localhost</code>、クエリの有無は、すべて別の URL として扱われます。</p>
+<p>「だいたい合っていれば戻す」作り（たとえば前方一致）だと、攻撃者は <code>http://127.0.0.1:9647/auth/callback/../../other</code>、<code>https://app.example.com.attacker.example/</code> のような、登録した文字列で始まる別の場所を書けます。コードがそこに届くと、攻撃者が使える場合があります。だから、決まり（RFC 9700）は完全な一致を求めています。本物の IdP でも、<code>localhost</code> と <code>127.0.0.1</code> を両方使うなら、両方を登録します。</p>
+<h5>(3) PKCE と client_secret</h5>
+<ul><li><code>client_secret</code> を持てないアプリは、配ったアプリの中に secret を書くしかなく、だれでも取り出せます。コードを盗まれたら、それだけでトークンに取り替えられます。PKCE の <code>verifier</code> は、ログインのたびに作り、そのアプリの中にしか無いので、盗んだコードだけでは使えません。</li><li>secret を持つアプリでも、攻撃者が盗んだコードを、自分のブラウザからそのアプリの <code>/auth/callback</code> に送り込むと、アプリ自身が secret を付けて取り替えてくれます。そうすると、攻撃者のブラウザが、被害者としてログインした状態になります（コードの差し込み、authorization code injection）。PKCE があれば、攻撃者のブラウザのセッションの <code>verifier</code> はそのコードに結びついていないので、取り替えが失敗します。</li></ul>
+<h5>(4) ID トークンとアクセストークン</h5>
+<p>受け付けてはいけません。4節の5番、<code>aud</code> の確かめで止まります。A の ID トークンの <code>aud</code> は A の <code>client_id</code> なので、B の <code>client_id</code> を含みません。</p>
+<p>ID トークンは「A に、この人がだれかを伝える」ためのものです。B が受け付けると、A を作った人（や、A に入り込んだ人）が、集めた ID トークンで B に利用者として入れてしまいます。API に送るのはアクセストークンで、B はそれが自分（B の API）あてに出されたものかを確かめます。</p>
+<h5>(5) メールアドレスで結びつける</h5>
+<p>IdP がアドレスを確かめていないなら、だれでも好きなアドレスで IdP のアカウントを作れます。攻撃者が IdP で「bob@example.com」と名乗るアカウントを作ってログインすると、このアプリにパスワードで登録している本物の bob のアカウントに結びつけられ、bob のタスクを読めてしまいます（アカウントの乗っ取り）。逆に、攻撃者が先にアプリで bob@example.com を（確認せずに）登録しておき、後で本物の bob が IdP でログインして結びつけられると、攻撃者のパスワードでも bob のアカウントに入れます。両方で確認済みのときだけ結びつけるのは、この2つを防ぐためです。</p>
+<h5>(6) トークンをどこに置くか</h5>
+<ul><li><code>localStorage</code> に置く作り: XSS のスクリプトは <code>localStorage</code> を読めるので、アクセストークンそのものが攻撃者のサーバへ送られます。攻撃者は、利用者がページを閉じた後も、期限まで、どこからでも API を使えます。</li><li>サーバのセッションに置く作り: <code>HttpOnly</code> の Cookie はスクリプトから読めないので、トークンも Cookie の値も漏れません。XSS のスクリプトは、ページが開いている間、そのブラウザから API を呼べてしまいますが（だから XSS 自体を防ぐのが第一。第55章）、持ち出して後で使うことはできません。</li></ul>
+<p>この考え方を <strong>BFF</strong>（Backend for Frontend）と呼び、ブラウザで動くアプリでも、トークンはサーバに置く作りがすすめられています。成果物も、この形です。</p>
+
+</div></details>
+</div>
+<div class="ex" id="ex5">
+<h3 data-toc="5 ID トークンを確かめて、理由を値で返す"><span class="badge b-app">応用</span>問題5 ID トークンを確かめて、理由を値で返す<label class="check"><input type="checkbox" data-done="ex5">できた</label></h3>
+<div class="meta">本文 4 ／ 使うファイル: <a href="#f-exercises-verify-id-token-ts">verify-id-token.ts</a>、<a href="#f-exercises-verify-id-token-test-ts">verify-id-token.test.ts</a></div>
+<p><a href="#f-exercises-verify-id-token-ts">verify-id-token.ts</a> に、<code>verifyIdToken(idToken, keys, options)</code> を書いてください。本文4節の <code>verifyIdToken</code> を、例外ではなく、第52章 練習問題6 と同じように結果を値で返す形にします。上から順に確かめ、最初に見つかった理由を返します。</p>
+<div class="tbl"><table><tr><th>順</th><th>確かめること</th><th>失敗のとき</th></tr><tr><td>1</td><td><code>.</code> で3つに分かれ、ヘッダと中身が base64url の JSON のオブジェクト、署名が base64url の文字だけ</td><td><code>malformed</code></td></tr><tr><td>2</td><td>ヘッダの <code>alg</code> が <code>RS256</code></td><td><code>alg</code></td></tr><tr><td>3</td><td>問題3の決まりで鍵が見つかる</td><td><code>key</code></td></tr><tr><td>4</td><td>署名が合う</td><td><code>signature</code></td></tr><tr><td>5</td><td><code>iss</code> が <code>options.issuer</code></td><td><code>iss</code></td></tr><tr><td>6</td><td><code>aud</code> が文字列なら <code>clientId</code>、配列なら <code>clientId</code> を含む。配列が2つ以上なら、<code>azp</code> が <code>clientId</code></td><td><code>aud</code></td></tr><tr><td>7</td><td><code>exp</code> が数で、<code>exp + leewaySec</code> が今（秒）より後</td><td><code>expired</code></td></tr><tr><td>8</td><td><code>iat</code> が数で、<code>iat - leewaySec</code> が今より後でない（未来に発行されたことになっていない）</td><td><code>iat</code></td></tr><tr><td>9</td><td><code>nonce</code> が <code>options.nonce</code></td><td><code>nonce</code></td></tr></table></div>
+<ul><li><code>options.now</code> はミリ秒（既定 <code>Date.now()</code>）、<code>options.leewaySec</code> は時計のずれを許す秒数（既定 60）</li><li>成功なら <code>{ ok: true, claims: 中身のオブジェクト }</code></li></ul>
+<pre class="code sh">$ node --test verify-id-token.test.ts</pre>
+<details class="hint"><summary>ヒント</summary><div class="inner"><p> 問題3の <code>pickKey</code> と、第52章 練習問題2 の <code>decodePart</code> を、このファイルにコピーして使ってかまいません。<code>azp</code>（authorized party）は、「このトークンを受け取ったアプリ」を書く項目です。あて先が2つ以上あるトークンでは、自分が受け取ったものかを <code>azp</code> で確かめます（OpenID Connect Core 3.1.3.7）。</p></div></details>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<pre class="code js" data-cap="TypeScript">export function verifyIdToken(idToken: string, keys: readonly JsonWebKey[], options: IdTokenOptions): IdTokenResult {
+  const { issuer, clientId, nonce, now = Date.now(), leewaySec = 60 } = options;
+  const parts = idToken.split(&#x27;.&#x27;);
+  if (parts.length !== 3) return { ok: false, error: &#x27;malformed&#x27; };
+  const [h = &#x27;&#x27;, p = &#x27;&#x27;, s = &#x27;&#x27;] = parts;
+  const header = decodePart(h);
+  const claims = decodePart(p);
+  if (header === null || claims === null || !/^[A-Za-z0-9_-]+$/.test(s)) return { ok: false, error: &#x27;malformed&#x27; };
+
+  if (header.alg !== &#x27;RS256&#x27;) return { ok: false, error: &#x27;alg&#x27; };
+  const key = pickKey(keys, header.kid);
+  if (key === null) return { ok: false, error: &#x27;key&#x27; };
+  if (!verify(&#x27;sha256&#x27;, Buffer.from(`${h}.${p}`), key, Buffer.from(s, &#x27;base64url&#x27;))) return { ok: false, error: &#x27;signature&#x27; };
+
+  if (claims.iss !== issuer) return { ok: false, error: &#x27;iss&#x27; };
+  const aud = claims.aud;
+  const audList = typeof aud === &#x27;string&#x27; ? [aud] : Array.isArray(aud) ? aud : [];
+  if (!audList.includes(clientId)) return { ok: false, error: &#x27;aud&#x27; };
+  if (audList.length &gt; 1 &amp;&amp; claims.azp !== clientId) return { ok: false, error: &#x27;aud&#x27; };
+  const nowSec = Math.floor(now / 1000);
+  if (typeof claims.exp !== &#x27;number&#x27; || claims.exp + leewaySec &lt;= nowSec) return { ok: false, error: &#x27;expired&#x27; };
+  if (typeof claims.iat !== &#x27;number&#x27; || claims.iat - leewaySec &gt; nowSec) return { ok: false, error: &#x27;iat&#x27; };
+  if (claims.nonce !== nonce) return { ok: false, error: &#x27;nonce&#x27; };
+  return { ok: true, claims };
+}</pre>
+<p>（<code>decodePart</code> と <code>pickKey</code> は、第52章 練習問題2 と問題3 のコピーです。全体は <a href="#f-solutions-verify-id-token-ts">verify-id-token.ts</a>。）</p>
+<ul><li>署名を確かめる前に、中身（<code>iss</code> など）を見ても安全ですが、見た結果で何かを決めてはいけません。この解答は、署名が合った後に中身を確かめる順にしています。</li><li><code>${h}.${p}</code> は、受け取った文字列のまま使います。<code>JSON.stringify(header)</code> などで作り直すと、空白や順番が変わって署名が合いません。</li><li><code>leewaySec</code> は、IdP とアプリの時計が少しずれていても困らないようにするためです。大きくしすぎると、期限が切れたトークンを長く受け付けてしまいます。</li><li><code>exp</code> が無いトークンを「期限なし」として通さないのが大事です（<code>undefined + 60</code> は <code>NaN</code> で、<code>NaN &lt;= nowSec</code> は <code>false</code> なので、<code>typeof</code> を確かめないと通ってしまいます）。</li></ul>
+<div class="ans-file" id="f-solutions-verify-id-token-ts"><pre class="code js" data-cap="solutions/verify-id-token.ts">// 第54章 練習問題5 の模範解答: ID トークンを確かめて、失敗の理由を値で返す（本文4節の verifyIdToken を変える）
+import { createPublicKey, verify, type JsonWebKey, type KeyObject } from &#x27;node:crypto&#x27;;
+
+export type IdTokenError = &#x27;malformed&#x27; | &#x27;alg&#x27; | &#x27;key&#x27; | &#x27;signature&#x27; | &#x27;iss&#x27; | &#x27;aud&#x27; | &#x27;expired&#x27; | &#x27;iat&#x27; | &#x27;nonce&#x27;;
+export type IdTokenResult = { ok: true; claims: Record&lt;string, unknown&gt; } | { ok: false; error: IdTokenError };
+export type IdTokenOptions = { issuer: string; clientId: string; nonce: string; now?: number; leewaySec?: number };
+
+function isRecord(value: unknown): value is Record&lt;string, unknown&gt; {
+  return typeof value === &#x27;object&#x27; &amp;&amp; value !== null &amp;&amp; !Array.isArray(value);
+}
+
+function decodePart(text: string): Record&lt;string, unknown&gt; | null {
+  if (!/^[A-Za-z0-9_-]+$/.test(text)) return null;
+  try {
+    const value: unknown = JSON.parse(Buffer.from(text, &#x27;base64url&#x27;).toString(&#x27;utf8&#x27;));
+    return isRecord(value) ? value : null;
+  } catch {
+    return null;
+  }
+}
+
+/** 練習問題3 の pickKey と同じ */
+function pickKey(keys: readonly JsonWebKey[], kid: unknown): KeyObject | null {
+  const usable = keys.filter((k) =&gt; k.kty === &#x27;RSA&#x27; &amp;&amp; (k.use === undefined || k.use === &#x27;sig&#x27;) &amp;&amp; (k.alg === undefined || k.alg === &#x27;RS256&#x27;));
+  const jwk = kid === undefined ? (usable.length === 1 ? usable[0] : undefined) : usable.find((k) =&gt; k.kid === kid);
+  if (jwk === undefined) return null;
+  try {
+    return createPublicKey({ key: jwk, format: &#x27;jwk&#x27; });
+  } catch {
+    return null;
+  }
+}
+
+export function verifyIdToken(idToken: string, keys: readonly JsonWebKey[], options: IdTokenOptions): IdTokenResult {
+  const { issuer, clientId, nonce, now = Date.now(), leewaySec = 60 } = options;
+  const parts = idToken.split(&#x27;.&#x27;);
+  if (parts.length !== 3) return { ok: false, error: &#x27;malformed&#x27; };
+  const [h = &#x27;&#x27;, p = &#x27;&#x27;, s = &#x27;&#x27;] = parts;
+  const header = decodePart(h);
+  const claims = decodePart(p);
+  if (header === null || claims === null || !/^[A-Za-z0-9_-]+$/.test(s)) return { ok: false, error: &#x27;malformed&#x27; };
+
+  if (header.alg !== &#x27;RS256&#x27;) return { ok: false, error: &#x27;alg&#x27; };
+  const key = pickKey(keys, header.kid);
+  if (key === null) return { ok: false, error: &#x27;key&#x27; };
+  if (!verify(&#x27;sha256&#x27;, Buffer.from(`${h}.${p}`), key, Buffer.from(s, &#x27;base64url&#x27;))) return { ok: false, error: &#x27;signature&#x27; };
+
+  // ここから下は、署名が合った中身だけ
+  if (claims.iss !== issuer) return { ok: false, error: &#x27;iss&#x27; };
+  const aud = claims.aud;
+  const audList = typeof aud === &#x27;string&#x27; ? [aud] : Array.isArray(aud) ? aud : [];
+  if (!audList.includes(clientId)) return { ok: false, error: &#x27;aud&#x27; };
+  // あて先が2つ以上あるときは、azp（このトークンを受け取ったアプリ）が自分であること（OpenID Connect Core 3.1.3.7）
+  if (audList.length &gt; 1 &amp;&amp; claims.azp !== clientId) return { ok: false, error: &#x27;aud&#x27; };
+  const nowSec = Math.floor(now / 1000);
+  if (typeof claims.exp !== &#x27;number&#x27; || claims.exp + leewaySec &lt;= nowSec) return { ok: false, error: &#x27;expired&#x27; };
+  if (typeof claims.iat !== &#x27;number&#x27; || claims.iat - leewaySec &gt; nowSec) return { ok: false, error: &#x27;iat&#x27; };
+  if (claims.nonce !== nonce) return { ok: false, error: &#x27;nonce&#x27; };
+  return { ok: true, claims };
+}</pre></div>
+</div></details>
+</div>
+<div class="ex" id="ex6">
+<h3 data-toc="6 コードをトークンに取り替える関数"><span class="badge b-app">応用</span>問題6 コードをトークンに取り替える関数<label class="check"><input type="checkbox" data-done="ex6">できた</label></h3>
+<div class="meta">本文 3.3・3.4 ／ 使うファイル: <a href="#f-exercises-exchange-ts">exchange.ts</a>、<a href="#f-exercises-exchange-test-ts">exchange.test.ts</a></div>
+<p><a href="#f-exercises-exchange-ts">exchange.ts</a> に、<code>exchangeCode(params, fetchFn)</code> を書いてください。本文3.3節の <code>exchange.ts</code> を、アプリから呼べる関数にしたものです。テストは、本物の <code>fetch</code> の代わりに、決めた応答を返す <code>fetchFn</code> を渡します。</p>
+<ul><li><code>params.tokenEndpoint</code> に <code>POST</code> する。<code>Authorization</code> は問題2の Basic 認証、<code>Content-Type</code> は <code>application/x-www-form-urlencoded</code>、ボディは <code>grant_type=authorization_code</code>・<code>code</code>・<code>redirect_uri</code>・<code>code_verifier</code> の4つだけ（<code>client_secret</code> をボディに入れない）</li><li>成功（2xx）で、ボディが次の形なら、そのオブジェクトを返す: <code>access_token</code>（空でない文字列）、<code>token_type</code>（大文字小文字を問わず <code>bearer</code>）、<code>id_token</code>（空でない文字列）、<code>expires_in</code>（正の整数、無くてもよい）、<code>scope</code>（文字列、無くてもよい）</li><li>失敗のときは <code>OAuthError</code> を投げる（クラスは書いてあります）</li></ul>
+<div class="tbl"><table><tr><th>応答</th><th>投げるもの</th></tr><tr><td>2xx でない、ボディが <code>{ error, error_description? }</code></td><td><code>new OAuthError(status, error, error_description)</code></td></tr><tr><td>2xx でない、ボディが JSON でない・形が違う（502 の HTML など）</td><td><code>new OAuthError(status, &#x27;server_error&#x27;)</code></td></tr><tr><td>2xx だが、ボディが JSON でない・上の形でない</td><td><code>new OAuthError(status, &#x27;invalid_response&#x27;, …)</code></td></tr></table></div>
+<pre class="code sh">$ node --test exchange.test.ts</pre>
+<details class="hint"><summary>ヒント</summary><div class="inner"><p> ボディの形は Zod の <code>z.object</code> で確かめます。<code>token_type</code> は <code>z.string().refine((t) =&gt; t.toLowerCase() === &#x27;bearer&#x27;)</code> のように、条件を足せます。<code>res.json()</code> は、JSON でなければ例外を投げます。</p></div></details>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<p>全体は <a href="#f-solutions-exchange-ts">exchange.ts</a> です。</p>
+<pre class="code js" data-cap="TypeScript">const TokenSet = z.object({
+  access_token: z.string().min(1),
+  token_type: z.string().refine((t) =&gt; t.toLowerCase() === &#x27;bearer&#x27;),
+  id_token: z.string().min(1),
+  expires_in: z.number().int().positive().optional(),
+  scope: z.string().optional(),
+});
+const ErrorBody = z.object({ error: z.string(), error_description: z.string().optional() });
+
+// …fetchFn で POST した後
+let body: unknown;
+try {
+  body = await res.json();
+} catch {
+  body = undefined;
+}
+if (!res.ok) {
+  const e = ErrorBody.safeParse(body);
+  if (e.success) throw new OAuthError(res.status, e.data.error, e.data.error_description);
+  throw new OAuthError(res.status, &#x27;server_error&#x27;);
+}
+const tokens = TokenSet.safeParse(body);
+if (!tokens.success) throw new OAuthError(res.status, &#x27;invalid_response&#x27;, &#x27;応答の形が違います&#x27;);
+return tokens.data;</pre>
+<ul><li><code>res.json()</code> の例外を先に <code>undefined</code> にしておくと、「JSON でない」と「形が違う」を、同じ <code>safeParse</code> の失敗として扱えます。</li><li>決まり（RFC 6749 7.1）では、<code>token_type</code> は大文字小文字を区別しません。<code>Bearer</code> と <code>bearer</code> の両方を返す IdP があります。</li><li><code>fetchFn</code> を引数にすると、テストで IdP を動かさなくても、決めた応答（502 の HTML など）を試せます。第11部で、この考え方をもっと使います。</li><li>エラーの <code>message</code> に <code>client_secret</code> やコードを入れないようにします。ログに残るからです。</li></ul>
+<div class="ans-file" id="f-solutions-exchange-ts"><pre class="code js" data-cap="solutions/exchange.ts">// 第54章 練習問題6 の模範解答: コードをトークンに取り替える関数（本文3.3節の exchange.ts を、アプリで使える形に）
+import { z } from &#x27;zod&#x27;;
+
+export type ExchangeParams = {
+  tokenEndpoint: string;
+  clientId: string;
+  clientSecret: string;
+  redirectUri: string;
+  code: string;
+  verifier: string;
+};
+
+export type FetchLike = (url: string, init: RequestInit) =&gt; Promise&lt;Response&gt;;
+
+/** IdP がトークンを出さなかったときのエラー */
+export class OAuthError extends Error {
+  readonly status: number;
+  readonly error: string;
+  constructor(status: number, error: string, description?: string) {
+    super(description === undefined ? error : `${error}: ${description}`);
+    this.name = &#x27;OAuthError&#x27;;
+    this.status = status;
+    this.error = error;
+  }
+}
+
+const TokenSet = z.object({
+  access_token: z.string().min(1),
+  token_type: z.string().refine((t) =&gt; t.toLowerCase() === &#x27;bearer&#x27;),
+  id_token: z.string().min(1),
+  expires_in: z.number().int().positive().optional(),
+  scope: z.string().optional(),
+});
+export type TokenSet = z.infer&lt;typeof TokenSet&gt;;
+
+const ErrorBody = z.object({ error: z.string(), error_description: z.string().optional() });
+
+export async function exchangeCode(params: ExchangeParams, fetchFn: FetchLike = fetch): Promise&lt;TokenSet&gt; {
+  const form = (v: string) =&gt; new URLSearchParams({ v }).toString().slice(2);
+  const res = await fetchFn(params.tokenEndpoint, {
+    method: &#x27;POST&#x27;,
+    headers: {
+      Authorization: `Basic ${Buffer.from(`${form(params.clientId)}:${form(params.clientSecret)}`).toString(&#x27;base64&#x27;)}`,
+      &#x27;Content-Type&#x27;: &#x27;application/x-www-form-urlencoded&#x27;,
+      Accept: &#x27;application/json&#x27;,
+    },
+    body: new URLSearchParams({
+      grant_type: &#x27;authorization_code&#x27;,
+      code: params.code,
+      redirect_uri: params.redirectUri,
+      code_verifier: params.verifier,
+    }).toString(),
+    signal: AbortSignal.timeout(5000),
+  });
+  let body: unknown;
+  try {
+    body = await res.json();
+  } catch {
+    body = undefined;
+  }
+  if (!res.ok) {
+    const e = ErrorBody.safeParse(body);
+    if (e.success) throw new OAuthError(res.status, e.data.error, e.data.error_description);
+    throw new OAuthError(res.status, &#x27;server_error&#x27;);
+  }
+  const tokens = TokenSet.safeParse(body);
+  if (!tokens.success) throw new OAuthError(res.status, &#x27;invalid_response&#x27;, &#x27;応答の形が違います&#x27;);
+  return tokens.data;
+}</pre></div>
+</div></details>
+</div>
+<div class="ex" id="ex7">
+<h3 data-toc="7 外のログインとユーザーを結びつける"><span class="badge b-app">応用</span>問題7 外のログインとユーザーを結びつける<label class="check"><input type="checkbox" data-done="ex7">できた</label></h3>
+<div class="meta">本文 6 ／ 使うファイル: <a href="#f-exercises-link-account-ts">link-account.ts</a>、<a href="#f-exercises-link-account-test-ts">link-account.test.ts</a></div>
+<p><a href="#f-exercises-link-account-ts">link-account.ts</a> の <code>createAccounts(initialUsers)</code> に、<code>signIn(profile)</code> を書いてください。本文6節の判断を関数にします。<code>profile</code> は IdP から来た <code>{ provider, sub, email, emailVerified }</code> です。</p>
+<div class="tbl"><table><tr><th>場合</th><th>返す値</th></tr><tr><td>前に同じ <code>provider</code> と <code>sub</code> でログインしたことがある（メールアドレスが変わっていても）</td><td><code>{ kind: &#x27;existing&#x27;, userId }</code></td></tr><tr><td>同じメールアドレスのユーザーがいて、<code>profile.emailVerified</code> も、そのユーザーの <code>emailVerified</code> も <code>true</code></td><td>結びつけて <code>{ kind: &#x27;linked&#x27;, userId }</code>。次からは <code>existing</code></td></tr><tr><td>同じメールアドレスのユーザーがいるが、どちらかが確認されていない</td><td><code>{ kind: &#x27;conflict&#x27; }</code>（何も変えない）</td></tr><tr><td>それ以外</td><td>新しいユーザーを作って <code>{ kind: &#x27;created&#x27;, userId }</code>。id は今いちばん大きい id + 1</td></tr></table></div>
+<ul><li>メールアドレスは、前後の空白を取り、小文字にしてから比べる・保存する</li><li><code>sub</code> は IdP ごと。<code>provider</code> が違えば、同じ <code>sub</code> でも別の人</li><li><code>profile.email</code> が <code>undefined</code> なら、新しいユーザーの <code>email</code> は <code>&#x27;&#x27;</code>、<code>emailVerified</code> は <code>false</code></li></ul>
+<pre class="code sh">$ node --test link-account.test.ts</pre>
+<details class="hint"><summary>ヒント</summary><div class="inner"><p> 「<code>provider</code> と <code>sub</code> → ユーザーの id」の <code>Map</code> を作ります。キーは <code>JSON.stringify([provider, sub])</code> のように2つを組にした文字列にすると、<code>provider</code> や <code>sub</code> に区切りの文字が入っていても混ざりません。</p></div></details>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<p>全体は <a href="#f-solutions-link-account-ts">link-account.ts</a> です。</p>
+<pre class="code js" data-cap="TypeScript">signIn(profile: ExternalProfile): SignInResult {
+  const key = keyOf(profile.provider, profile.sub);
+  const known = identities.get(key);
+  if (known !== undefined) return { kind: &#x27;existing&#x27;, userId: known };
+
+  const email = profile.email?.trim().toLowerCase();
+  const sameEmail = email === undefined ? undefined : [...users.values()].find((u) =&gt; u.email === email);
+  if (sameEmail !== undefined) {
+    if (profile.emailVerified &amp;&amp; sameEmail.emailVerified) {
+      identities.set(key, sameEmail.id);
+      return { kind: &#x27;linked&#x27;, userId: sameEmail.id };
+    }
+    return { kind: &#x27;conflict&#x27; };
+  }
+  const user: LocalUser = { id: nextId++, email: email ?? &#x27;&#x27;, emailVerified: email !== undefined &amp;&amp; profile.emailVerified };
+  users.set(user.id, user);
+  identities.set(key, user.id);
+  return { kind: &#x27;created&#x27;, userId: user.id };
+},</pre>
+<ul><li>いちばん先に <code>provider</code> + <code>sub</code> で探します。2回目以降は、メールアドレスが変わっていても同じ人です。メールアドレスで先に探すと、IdP でアドレスを変えた人が別のユーザーになってしまいます。</li><li><code>conflict</code> のとき、アプリは「このアドレスはもう登録されています。パスワードでログインしてから、設定の画面で結びつけてください」と案内します。何を返すかで「このアドレスが登録済みか」が分かってしまう点は、第51章 5節の列挙と同じ問題ですが、外のログインでは、IdP で本人が確かめられているので、多くのサービスがこの案内を出しています。</li><li>データベースでは、<code>identities</code> の表を作り、<code>(provider, sub)</code> に一意制約を付けます（成果物）。</li></ul>
+<div class="ans-file" id="f-solutions-link-account-ts"><pre class="code js" data-cap="solutions/link-account.ts">// 第54章 練習問題7 の模範解答: 外のログインと、このアプリのユーザーを結びつける（本文6節）
+
+export type LocalUser = { id: number; email: string; emailVerified: boolean };
+export type ExternalProfile = { provider: string; sub: string; email: string | undefined; emailVerified: boolean };
+export type SignInResult =
+  | { kind: &#x27;existing&#x27; | &#x27;linked&#x27; | &#x27;created&#x27;; userId: number }
+  | { kind: &#x27;conflict&#x27; }; // 同じアドレスのユーザーがいるが、安全に結びつけられない
+
+export function createAccounts(initialUsers: LocalUser[] = []) {
+  const users = new Map&lt;number, LocalUser&gt;(initialUsers.map((u) =&gt; [u.id, { ...u }]));
+  /** 「provider と sub」→ ユーザーの id。sub はその IdP の中でだけ一意なので、2つを組にする */
+  const identities = new Map&lt;string, number&gt;();
+  let nextId = Math.max(0, ...initialUsers.map((u) =&gt; u.id)) + 1;
+  const keyOf = (provider: string, sub: string) =&gt; JSON.stringify([provider, sub]);
+
+  return {
+    signIn(profile: ExternalProfile): SignInResult {
+      const key = keyOf(profile.provider, profile.sub);
+      // 1. 前にこの IdP のこの人でログインしたことがある
+      const known = identities.get(key);
+      if (known !== undefined) return { kind: &#x27;existing&#x27;, userId: known };
+
+      const email = profile.email?.trim().toLowerCase();
+      const sameEmail = email === undefined ? undefined : [...users.values()].find((u) =&gt; u.email === email);
+      if (sameEmail !== undefined) {
+        // 2. 同じアドレスのユーザーがいる。両方で確認済みのときだけ、同じ人とみなして結びつける
+        if (profile.emailVerified &amp;&amp; sameEmail.emailVerified) {
+          identities.set(key, sameEmail.id);
+          return { kind: &#x27;linked&#x27;, userId: sameEmail.id };
+        }
+        return { kind: &#x27;conflict&#x27; };
+      }
+      // 3. 新しいユーザーを作る（アドレスが無い IdP もある）
+      const user: LocalUser = { id: nextId++, email: email ?? &#x27;&#x27;, emailVerified: email !== undefined &amp;&amp; profile.emailVerified };
+      users.set(user.id, user);
+      identities.set(key, user.id);
+      return { kind: &#x27;created&#x27;, userId: user.id };
+    },
+    getUser: (id: number) =&gt; users.get(id),
+  };
+}</pre></div>
+</div></details>
+</div>
+<div class="ex" id="ex8">
+<h3 data-toc="8 設定を IdP から読むログインのアプリ"><span class="badge b-adv">発展</span>問題8 設定を IdP から読むログインのアプリ<label class="check"><input type="checkbox" data-done="ex8">できた</label></h3>
+<div class="meta">本文 2・5・8 ／ 使うファイル: <a href="#f-exercises-client-app-ts">client-app.ts</a>、<a href="#f-exercises-client-app-test-ts">client-app.test.ts</a></div>
+<p><a href="#f-exercises-client-app-ts">client-app.ts</a> の <code>createClientApp(config)</code> を書いてください。本文5節の <code>oidc-client.ts</code> を、次のように広げたものです。<code>config</code> は <code>{ issuer, clientId, clientSecret, redirectUri }</code> で、テストは練習用の IdP を空いているポートで起動して、ブラウザの代わりに <code>fetch</code> でログインの流れを最後まで動かします。</p>
+<ul><li>IdP の URL は書かず、<code>${issuer}/.well-known/openid-configuration</code>（2節）から <code>authorization_endpoint</code>・<code>token_endpoint</code>・<code>jwks_uri</code> を読む。設定と JWKS は、最初に使うときに1回だけ読んで覚えておく</li><li><code>GET /auth/login?returnTo=…</code>: 本文と同じく <code>state</code>・<code>nonce</code>・<code>verifier</code> を作り、<code>returnTo</code> も一緒にセッションに覚えて、IdP へ 302</li><li><code>GET /auth/callback</code>:
+<ul><li><code>state</code> が合わなければ 400（別のブラウザで開いた、2回目に開いた）</li><li><code>error=access_denied</code> なら <code>303</code> で <code>/?login=denied</code></li><li>成功したら、セッションを作り直して <code>{ sub, email, name }</code> を覚え、<code>303</code> で覚えた <code>returnTo</code> へ</li><li>IdP とのやり取りや ID トークンの確かめが失敗したら 502</li></ul></li><li><code>GET /api/me</code>: ログインしていれば <code>{ sub, email, name }</code>、していなければ 401</li><li><code>POST /auth/logout</code>: セッションを消して 204</li><li><code>safeReturnTo(value)</code> も export する。<code>/</code> で始まり、<code>//</code> で始まらず、<code>\</code> を含まない文字列ならそのまま、それ以外は <code>&#x27;/&#x27;</code>（第2部 第9章の <code>safeRedirectPath</code>）</li></ul>
+<pre class="code sh">$ node --test client-app.test.ts</pre>
+<details class="hint"><summary>ヒント</summary><div class="inner"><ul><li>「最初に1回だけ読む」は、読み込みの <code>Promise</code> を変数に覚えておくと書けます（<code>discovered ??= (async () =&gt; { … })()</code>）。同時に2つのリクエストが来ても、読むのは1回です。<code>??=</code> は、左が <code>undefined</code> か <code>null</code> のときだけ代入する書き方です。</li><li><code>&#x27;//other.example/x&#x27;</code> は、ブラウザでは <code>http://other.example/x</code> と同じ意味です（第2部 第9章）。<code>/\other.example</code> も、ブラウザは <code>\</code> を <code>/</code> として読みます。</li></ul></div></details>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<p>全体は <a href="#f-solutions-client-app-ts">client-app.ts</a> です。本文5節との違いだけを挙げます。</p>
+<pre class="code js" data-cap="TypeScript">let discovered: Promise&lt;{ meta: …; keys: … }&gt; | undefined;
+function discover() {
+  discovered ??= (async () =&gt; {
+    const metaRes = await fetch(`${config.issuer}/.well-known/openid-configuration`, { signal: AbortSignal.timeout(5000) });
+    const meta = Discovery.parse(await metaRes.json());
+    if (meta.issuer !== config.issuer) throw new Error(&#x27;issuer が違います&#x27;);
+    const jwksRes = await fetch(meta.jwks_uri, { signal: AbortSignal.timeout(5000) });
+    return { meta, keys: Jwks.parse(await jwksRes.json()).keys };
+  })().catch((err: unknown) =&gt; {
+    discovered = undefined; // 失敗したら、次にまた読み直す
+    throw err;
+  });
+  return discovered;
+}
+
+export function safeReturnTo(value: unknown): string {
+  if (typeof value !== &#x27;string&#x27; || !value.startsWith(&#x27;/&#x27;) || value.startsWith(&#x27;//&#x27;) || value.includes(&#x27;\\&#x27;)) return &#x27;/&#x27;;
+  return value;
+}</pre>
+<ul><li>結果ではなく <code>Promise</code> を覚えるので、IdP の設定を読んでいる途中に2つ目のリクエストが来ても、同じ <code>Promise</code> を待ち、読むのは1回です。失敗した <code>Promise</code> を覚えたままにすると、IdP が一時的に落ちただけで、アプリを起動し直すまでログインできなくなるので、消しておきます。</li><li>設定の <code>issuer</code> が、自分が思っている IdP と同じかを確かめます（OpenID Connect Discovery 4.3）。違えば、ID トークンの <code>iss</code> の確かめが意味を持ちません。</li><li><code>returnTo</code> は、ログインを始めるときに <code>safeReturnTo</code> で確かめてからセッションに覚えます。戻ってきたときにクエリから読むと、IdP の戻りの URL に書き足された値を信じることになります。</li><li>成功した後と、断られた後の移動は 303 です（POST ではないので 302 でも動きますが、「GET で次のページへ」の意味をはっきりさせています。第2部 第7章）。</li><li>この解答の JWKS は、最初に読んだものをずっと使います。IdP が鍵を取り替えると、アプリを起動し直すまでログインできません。「知らない <code>kid</code> なら、一度だけ JWKS を読み直す」ように広げてみてください（<code>discovered = undefined</code> にしてから、もう一度 <code>discover()</code>）。</li></ul>
+<div class="ans-file" id="f-solutions-client-app-ts"><pre class="code js" data-cap="solutions/client-app.ts">// 第54章 練習問題8 の模範解答: 設定を IdP から読み、戻り先を覚えるログイン（本文5節の oidc-client.ts を広げる）
+import { createHash, randomBytes } from &#x27;node:crypto&#x27;;
+import express from &#x27;express&#x27;;
+import session from &#x27;express-session&#x27;;
+import { z } from &#x27;zod&#x27;;
+import { verifyIdToken } from &#x27;../exercises/id-token.ts&#x27;;
+
+declare module &#x27;express-session&#x27; {
+  interface SessionData {
+    oidc: { state: string; nonce: string; verifier: string; returnTo: string };
+    user: { sub: string; email: string | undefined; name: string | undefined };
+  }
+}
+
+export type ClientConfig = { issuer: string; clientId: string; clientSecret: string; redirectUri: string };
+
+const Discovery = z.object({ issuer: z.string(), authorization_endpoint: z.url(), token_endpoint: z.url(), jwks_uri: z.url() });
+const Jwks = z.object({ keys: z.array(z.looseObject({ kid: z.string().optional(), kty: z.string() })) });
+const TokenResponse = z.object({ id_token: z.string() });
+
+const random = () =&gt; randomBytes(32).toString(&#x27;base64url&#x27;);
+
+/** 自分のサイトの中のパスだけを許す（第2部 第9章の safeRedirectPath） */
+export function safeReturnTo(value: unknown): string {
+  if (typeof value !== &#x27;string&#x27; || !value.startsWith(&#x27;/&#x27;) || value.startsWith(&#x27;//&#x27;) || value.includes(&#x27;\\&#x27;)) return &#x27;/&#x27;;
+  return value;
+}
+
+export function createClientApp(config: ClientConfig) {
+  /** IdP の設定と鍵は、最初に使うときに1回だけ読む（Promise を覚えておけば、同時に来ても1回） */
+  let discovered: Promise&lt;{ meta: z.infer&lt;typeof Discovery&gt;; keys: z.infer&lt;typeof Jwks&gt;[&#x27;keys&#x27;] }&gt; | undefined;
+  function discover() {
+    discovered ??= (async () =&gt; {
+      const metaRes = await fetch(`${config.issuer}/.well-known/openid-configuration`, { signal: AbortSignal.timeout(5000) });
+      const meta = Discovery.parse(await metaRes.json());
+      // 設定の issuer が、自分が思っている IdP と同じか（OpenID Connect Discovery 4.3）
+      if (meta.issuer !== config.issuer) throw new Error(&#x27;issuer が違います&#x27;);
+      const jwksRes = await fetch(meta.jwks_uri, { signal: AbortSignal.timeout(5000) });
+      return { meta, keys: Jwks.parse(await jwksRes.json()).keys };
+    })().catch((err: unknown) =&gt; {
+      discovered = undefined; // 失敗したら、次にまた読み直す
+      throw err;
+    });
+    return discovered;
+  }
+
+  const app = express();
+  app.use(
+    session({
+      name: &#x27;sid&#x27;,
+      secret: &#x27;dev-only-session-secret-change-me&#x27;,
+      resave: false,
+      saveUninitialized: false,
+      cookie: { httpOnly: true, sameSite: &#x27;lax&#x27; },
+    }),
+  );
+
+  app.get(&#x27;/auth/login&#x27;, async (req, res) =&gt; {
+    const { meta } = await discover();
+    const oidc = { state: random(), nonce: random(), verifier: random(), returnTo: safeReturnTo(req.query.returnTo) };
+    req.session.oidc = oidc;
+    const url = new URL(meta.authorization_endpoint);
+    url.search = new URLSearchParams({
+      response_type: &#x27;code&#x27;,
+      client_id: config.clientId,
+      redirect_uri: config.redirectUri,
+      scope: &#x27;openid email profile&#x27;,
+      state: oidc.state,
+      nonce: oidc.nonce,
+      code_challenge: createHash(&#x27;sha256&#x27;).update(oidc.verifier).digest(&#x27;base64url&#x27;),
+      code_challenge_method: &#x27;S256&#x27;,
+    }).toString();
+    res.redirect(url.href);
+  });
+
+  app.get(&#x27;/auth/callback&#x27;, async (req, res) =&gt; {
+    const saved = req.session.oidc;
+    delete req.session.oidc;
+    const { state, code, error } = req.query;
+    if (saved === undefined || typeof state !== &#x27;string&#x27; || state !== saved.state) {
+      return res.status(400).json({ detail: &#x27;ログインをやり直してください&#x27; });
+    }
+    if (error === &#x27;access_denied&#x27;) return res.redirect(303, &#x27;/?login=denied&#x27;);
+    if (typeof error === &#x27;string&#x27; || typeof code !== &#x27;string&#x27;) return res.status(400).json({ detail: &#x27;ログインできませんでした&#x27; });
+
+    let claims: ReturnType&lt;typeof verifyIdToken&gt;;
+    try {
+      const { meta, keys } = await discover();
+      const tokenRes = await fetch(meta.token_endpoint, {
+        method: &#x27;POST&#x27;,
+        headers: {
+          Authorization: `Basic ${Buffer.from(`${config.clientId}:${config.clientSecret}`).toString(&#x27;base64&#x27;)}`,
+          &#x27;Content-Type&#x27;: &#x27;application/x-www-form-urlencoded&#x27;,
+        },
+        body: new URLSearchParams({ grant_type: &#x27;authorization_code&#x27;, code, redirect_uri: config.redirectUri, code_verifier: saved.verifier }),
+        signal: AbortSignal.timeout(5000),
+      });
+      if (!tokenRes.ok) throw new Error(`token: ${tokenRes.status}`);
+      const tokens = TokenResponse.parse(await tokenRes.json());
+      claims = verifyIdToken(tokens.id_token, keys, { issuer: meta.issuer, clientId: config.clientId, nonce: saved.nonce });
+    } catch {
+      return res.status(502).json({ detail: &#x27;ログインできませんでした&#x27; });
+    }
+    req.session.regenerate((err) =&gt; {
+      if (err) return res.status(500).json({ detail: &#x27;ログインできませんでした&#x27; });
+      req.session.user = { sub: claims.sub, email: claims.email, name: claims.name };
+      res.redirect(303, saved.returnTo);
+    });
+  });
+
+  app.get(&#x27;/api/me&#x27;, (req, res) =&gt; {
+    if (req.session.user === undefined) return res.status(401).json({ detail: &#x27;ログインしてください&#x27; });
+    res.json(req.session.user);
+  });
+
+  app.post(&#x27;/auth/logout&#x27;, (req, res) =&gt; {
+    req.session.destroy(() =&gt; {
+      res.clearCookie(&#x27;sid&#x27;);
+      res.status(204).end();
+    });
+  });
+
+  return app;
+}</pre></div>
+</div></details>
+</div>
+<div class="pager"><a href="#text">← 本文に戻る</a><a href="../../ch55-web-security/html/index.html">次: 第55章 Web セキュリティの総点検 →</a></div>
+</article>
+</section>
+<section class="view" id="view-samples" data-view="samples" hidden>
+<article>
+<h2 id="samples-top" data-toc="サンプルの一覧">第54章 サンプル</h2>
+<p>本文の「手を動かす」で書くプログラムの完成形です。うまく動かないときは、自分で書いたものと比べてください。動かすときは、章のフォルダ（<code>~/dev/part10/ch54-oauth-oidc</code>）で <code>node samples/○○.ts</code> と打ちます。先に、別のターミナルで練習用の IdP（<code>~/dev/part10</code> で <code>npm run idp</code>）を動かしておきます。</p>
+<div class="tbl"><table><tr><th>ファイル</th><th>本文の節</th><th>ポート</th><th>中身</th></tr><tr><td><a href="#f-samples-pkce-ts">pkce.ts</a></td><td>3.1</td><td>（9640 の URL を作る）</td><td><code>state</code>・<code>nonce</code>・PKCE の値と、ログインのリンクを作る</td></tr><tr><td><a href="#f-samples-exchange-ts">exchange.ts</a></td><td>3.3</td><td>（9640 に送る）</td><td>コードをトークンに取り替え、ID トークンの中身を見る</td></tr><tr><td><a href="#f-samples-id-token-ts">id-token.ts</a></td><td>4.1</td><td>（9640 の JWKS を読む）</td><td><code>fetchJwks</code>・<code>verifyIdToken</code>（RS256 と JWKS）</td></tr><tr><td><a href="#f-samples-oidc-client-ts">oidc-client.ts</a></td><td>5.1</td><td>9647</td><td>OpenID Connect でログインする Express のアプリ</td></tr><tr><td><a href="#f-samples-github-login-ts">github-login.ts</a></td><td>7</td><td>9647</td><td>GitHub の OAuth App でログインする（GitHub への登録が要る。執筆の環境では型と ESLint だけを確かめた）</td></tr><tr><td><a href="#f-samples-tsconfig-json">tsconfig.json</a></td><td></td><td></td><td>このフォルダを <code>npx tsc</code> で確かめる設定</td></tr></table></div>
+<pre class="code sh">$ cd ~/dev/part10/ch54-oauth-oidc
+$ node samples/pkce.ts
+$ node samples/exchange.ts コード verifier
+$ node samples/id-token.ts ID トークン nonce
+$ node samples/oidc-client.ts       # Ctrl+C で止める</pre>
+<p><code>oidc-client.ts</code> と <code>github-login.ts</code> は同じポートを使うので、同時には動かせません。</p>
+<h3 id="grp-samples" data-toc="samples/ のファイル">samples/ のファイル</h3>
+<div class="sample" id="f-samples-exchange-ts"><h4>samples/exchange.ts</h4><pre class="code js" data-cap="samples/exchange.ts">// 3.3節: 戻ってきたコードを、トークンに取り替える（アプリのサーバがすること）
+// 動かし方: node samples/exchange.ts コード verifier
+const [code, verifier] = process.argv.slice(2);
+if (code === undefined || verifier === undefined) {
+  console.error(&#x27;使い方: node exchange.ts コード verifier&#x27;);
+  process.exit(2);
+}
+
+// アプリの確かめ: client_id と client_secret を「:」でつなぎ、base64 にして Authorization ヘッダに入れる
+const basic = Buffer.from(&#x27;task-app:dev-only-client-secret&#x27;).toString(&#x27;base64&#x27;);
+
+const res = await fetch(&#x27;http://127.0.0.1:9640/token&#x27;, {
+  method: &#x27;POST&#x27;,
+  headers: { Authorization: `Basic ${basic}`, &#x27;Content-Type&#x27;: &#x27;application/x-www-form-urlencoded&#x27; },
+  body: new URLSearchParams({
+    grant_type: &#x27;authorization_code&#x27;,
+    code,
+    redirect_uri: &#x27;http://127.0.0.1:9647/auth/callback&#x27;,
+    code_verifier: verifier,
+  }),
+});
+const body: unknown = await res.json();
+console.log(res.status, body);
+
+// ID トークンの中身（2つ目の部分）を読む。まだ署名は確かめていない（4節）
+if (typeof body === &#x27;object&#x27; &amp;&amp; body !== null &amp;&amp; &#x27;id_token&#x27; in body &amp;&amp; typeof body.id_token === &#x27;string&#x27;) {
+  const [, payload = &#x27;&#x27;] = body.id_token.split(&#x27;.&#x27;);
+  console.log(JSON.parse(Buffer.from(payload, &#x27;base64url&#x27;).toString()));
+}</pre></div>
+<div class="sample" id="f-samples-github-login-ts"><h4>samples/github-login.ts</h4><details class="code-fold"><summary>コードを見る（120 行）</summary><div class="inner"><pre class="code js" data-cap="samples/github-login.ts">// 7節: GitHub でログイン（GitHub の OAuth App。OpenID Connect ではなく OAuth 2.0 + GitHub の API）
+// 動かし方: GITHUB_CLIENT_ID=… GITHUB_CLIENT_SECRET=… node samples/github-login.ts   → http://127.0.0.1:9647
+// GitHub の「Settings → Developer settings → OAuth Apps」で登録し、callback URL を http://127.0.0.1:9647/auth/github/callback にする
+import { createHash, randomBytes } from &#x27;node:crypto&#x27;;
+import express from &#x27;express&#x27;;
+import session from &#x27;express-session&#x27;;
+import { z } from &#x27;zod&#x27;;
+
+// oidc-client.ts と同じフォルダで型を確かめるので、セッションの名前を githubUser にして、ぶつからないようにする
+declare module &#x27;express-session&#x27; {
+  interface SessionData {
+    github: { state: string; verifier: string };
+    githubUser: { provider: &#x27;github&#x27;; sub: string; login: string; email: string | undefined };
+  }
+}
+
+const CLIENT_ID = process.env.GITHUB_CLIENT_ID;
+const CLIENT_SECRET = process.env.GITHUB_CLIENT_SECRET;
+if (CLIENT_ID === undefined || CLIENT_SECRET === undefined) {
+  console.error(&#x27;GITHUB_CLIENT_ID と GITHUB_CLIENT_SECRET を環境変数で渡してください（README の 7節）&#x27;);
+  process.exit(1);
+}
+const REDIRECT_URI = &#x27;http://127.0.0.1:9647/auth/github/callback&#x27;;
+const random = () =&gt; randomBytes(32).toString(&#x27;base64url&#x27;);
+
+// GitHub の応答の形（使う所だけ）
+const Token = z.object({ access_token: z.string(), token_type: z.string() });
+const TokenError = z.object({ error: z.string(), error_description: z.string().optional() });
+const GitHubUser = z.object({ id: z.number(), login: z.string() });
+const GitHubEmails = z.array(z.object({ email: z.string(), primary: z.boolean(), verified: z.boolean() }));
+
+/** GitHub の API を呼ぶ（User-Agent が無いと断られる） */
+async function githubApi(path: string, accessToken: string): Promise&lt;unknown&gt; {
+  const res = await fetch(`https://api.github.com${path}`, {
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      Accept: &#x27;application/vnd.github+json&#x27;,
+      &#x27;X-GitHub-Api-Version&#x27;: &#x27;2022-11-28&#x27;,
+      &#x27;User-Agent&#x27;: &#x27;nodejs-course-task-app&#x27;,
+    },
+    signal: AbortSignal.timeout(5000),
+  });
+  if (!res.ok) throw new Error(`GitHub の API の失敗: ${res.status}`);
+  return res.json();
+}
+
+const app = express();
+app.use(
+  session({
+    name: &#x27;sid&#x27;,
+    secret: &#x27;dev-only-session-secret-change-me&#x27;,
+    resave: false,
+    saveUninitialized: false,
+    cookie: { httpOnly: true, sameSite: &#x27;lax&#x27; },
+  }),
+);
+
+app.get(&#x27;/&#x27;, (req, res) =&gt; {
+  const user = req.session.githubUser;
+  res.type(&#x27;html&#x27;).send(
+    user === undefined
+      ? &#x27;&lt;!doctype html&gt;&lt;meta charset=&quot;utf-8&quot;&gt;&lt;p&gt;&lt;a href=&quot;/auth/github&quot;&gt;GitHub でログイン&lt;/a&gt;&lt;/p&gt;&#x27;
+      : `&lt;!doctype html&gt;&lt;meta charset=&quot;utf-8&quot;&gt;&lt;p&gt;ログインしています: ${JSON.stringify(user).replaceAll(&#x27;&lt;&#x27;, &#x27;\\u003c&#x27;)}&lt;/p&gt;`,
+  );
+});
+
+app.get(&#x27;/auth/github&#x27;, (req, res) =&gt; {
+  const github = { state: random(), verifier: random() };
+  req.session.github = github;
+  const url = new URL(&#x27;https://github.com/login/oauth/authorize&#x27;);
+  url.search = new URLSearchParams({
+    client_id: CLIENT_ID,
+    redirect_uri: REDIRECT_URI,
+    scope: &#x27;read:user user:email&#x27;, // プロフィールと、メールアドレスの一覧を読む
+    state: github.state,
+    code_challenge: createHash(&#x27;sha256&#x27;).update(github.verifier).digest(&#x27;base64url&#x27;),
+    code_challenge_method: &#x27;S256&#x27;,
+  }).toString();
+  res.redirect(url.href);
+});
+
+app.get(&#x27;/auth/github/callback&#x27;, async (req, res) =&gt; {
+  const saved = req.session.github;
+  delete req.session.github;
+  const { state, code } = req.query;
+  if (saved === undefined || typeof state !== &#x27;string&#x27; || state !== saved.state || typeof code !== &#x27;string&#x27;) {
+    return res.status(400).send(&#x27;ログインをやり直してください&#x27;);
+  }
+  try {
+    // コードをアクセストークンに取り替える。Accept を付けないと、JSON ではなくフォームの形で返ってくる
+    const tokenRes = await fetch(&#x27;https://github.com/login/oauth/access_token&#x27;, {
+      method: &#x27;POST&#x27;,
+      headers: { Accept: &#x27;application/json&#x27;, &#x27;Content-Type&#x27;: &#x27;application/x-www-form-urlencoded&#x27; },
+      body: new URLSearchParams({ client_id: CLIENT_ID, client_secret: CLIENT_SECRET, code, redirect_uri: REDIRECT_URI, code_verifier: saved.verifier }),
+      signal: AbortSignal.timeout(5000),
+    });
+    const body: unknown = await tokenRes.json();
+    // GitHub は、失敗も 200 で { error: … } を返すことがあるので、ステータスだけで判断しない
+    const failed = TokenError.safeParse(body);
+    if (failed.success) throw new Error(`GitHub: ${failed.data.error}`);
+    const { access_token } = Token.parse(body);
+
+    // GitHub には ID トークンが無い。アクセストークンで API を呼んで、だれかを聞く
+    const user = GitHubUser.parse(await githubApi(&#x27;/user&#x27;, access_token));
+    const emails = GitHubEmails.parse(await githubApi(&#x27;/user/emails&#x27;, access_token));
+    const primary = emails.find((e) =&gt; e.primary &amp;&amp; e.verified); // 確認済みの、いちばん使うアドレス
+
+    req.session.regenerate((err) =&gt; {
+      if (err) return res.status(500).send(&#x27;ログインできませんでした&#x27;);
+      // sub には、変えられない数の id を使う（login の名前は、本人が変えられる）
+      req.session.githubUser = { provider: &#x27;github&#x27;, sub: String(user.id), login: user.login, email: primary?.email };
+      res.redirect(&#x27;/&#x27;);
+    });
+  } catch (err) {
+    console.error(err);
+    res.status(502).send(&#x27;GitHub でログインできませんでした&#x27;);
+  }
+});
+
+app.listen(9647, &#x27;127.0.0.1&#x27;, () =&gt; console.log(&#x27;http://127.0.0.1:9647&#x27;));</pre></div></details></div>
+<div class="sample" id="f-samples-id-token-ts"><h4>samples/id-token.ts</h4><details class="code-fold"><summary>コードを見る（66 行）</summary><div class="inner"><pre class="code js" data-cap="samples/id-token.ts">// 4節: ID トークン（RS256 の JWT）を、IdP の公開鍵（JWKS）で確かめる
+import { createPublicKey, verify, type JsonWebKey } from &#x27;node:crypto&#x27;;
+import { z } from &#x27;zod&#x27;;
+
+const Jwks = z.object({ keys: z.array(z.looseObject({ kid: z.string().optional(), kty: z.string() })) });
+
+/** IdP の公開鍵の一覧を取ってくる */
+export async function fetchJwks(jwksUri: string) {
+  const res = await fetch(jwksUri, { signal: AbortSignal.timeout(5000) });
+  if (!res.ok) throw new Error(`JWKS を読めません: ${res.status}`);
+  return Jwks.parse(await res.json()).keys;
+}
+
+export type VerifyIdTokenOptions = { issuer: string; clientId: string; nonce: string; now?: number };
+
+/** 確かめた中身（クレーム）を返す。おかしければ例外 */
+export function verifyIdToken(idToken: string, keys: JsonWebKey[], { issuer, clientId, nonce, now = Date.now() }: VerifyIdTokenOptions) {
+  const [h = &#x27;&#x27;, p = &#x27;&#x27;, s = &#x27;&#x27;, ...rest] = idToken.split(&#x27;.&#x27;);
+  if (rest.length &gt; 0 || s === &#x27;&#x27;) throw new Error(&#x27;JWT の形ではありません&#x27;);
+  const header = z.object({ alg: z.string(), kid: z.string().optional() }).parse(JSON.parse(Buffer.from(h, &#x27;base64url&#x27;).toString()));
+
+  // 1. 方式は、こちらが決めた RS256 だけ（第52章 7.1節）
+  if (header.alg !== &#x27;RS256&#x27;) throw new Error(`alg が RS256 ではありません: ${header.alg}`);
+  // 2. ヘッダの kid（鍵の名前）で、公開鍵を選ぶ
+  const jwk = keys.find((k) =&gt; k.kid === header.kid &amp;&amp; k.kty === &#x27;RSA&#x27;);
+  if (jwk === undefined) throw new Error(&#x27;鍵が見つかりません&#x27;);
+  // 3. 公開鍵で署名を確かめる（秘密鍵は IdP しか持っていない）
+  const ok = verify(&#x27;sha256&#x27;, Buffer.from(`${h}.${p}`), createPublicKey({ key: jwk, format: &#x27;jwk&#x27; }), Buffer.from(s, &#x27;base64url&#x27;));
+  if (!ok) throw new Error(&#x27;署名が合いません&#x27;);
+
+  // 4. 中身を確かめる
+  const claims = z
+    .looseObject({
+      iss: z.string(),
+      sub: z.string(),
+      aud: z.union([z.string(), z.array(z.string())]),
+      exp: z.number(),
+      iat: z.number(),
+      nonce: z.string().optional(),
+      email: z.string().optional(),
+      email_verified: z.boolean().optional(),
+      name: z.string().optional(),
+    })
+    .parse(JSON.parse(Buffer.from(p, &#x27;base64url&#x27;).toString()));
+  if (claims.iss !== issuer) throw new Error(&#x27;iss（発行した IdP）が違います&#x27;);
+  const aud = Array.isArray(claims.aud) ? claims.aud : [claims.aud];
+  if (!aud.includes(clientId)) throw new Error(&#x27;aud（あて先のアプリ）が違います&#x27;);
+  if (claims.exp &lt;= Math.floor(now / 1000)) throw new Error(&#x27;期限が切れています&#x27;);
+  if (claims.nonce !== nonce) throw new Error(&#x27;nonce が違います&#x27;);
+  return claims;
+}
+
+// 試す: node samples/id-token.ts ID トークン nonce
+if (import.meta.main) {
+  const [idToken, nonce] = process.argv.slice(2);
+  if (idToken === undefined || nonce === undefined) {
+    console.error(&#x27;使い方: node id-token.ts ID トークン nonce&#x27;);
+    process.exit(2);
+  }
+  const keys = await fetchJwks(&#x27;http://127.0.0.1:9640/jwks&#x27;);
+  try {
+    console.log(verifyIdToken(idToken, keys, { issuer: &#x27;http://127.0.0.1:9640&#x27;, clientId: &#x27;task-app&#x27;, nonce }));
+  } catch (err) {
+    console.log(&#x27;確かめられません:&#x27;, err instanceof Error ? err.message : err);
+  }
+}</pre></div></details></div>
+<div class="sample" id="f-samples-oidc-client-ts"><h4>samples/oidc-client.ts</h4><details class="code-fold"><summary>コードを見る（111 行）</summary><div class="inner"><pre class="code js" data-cap="samples/oidc-client.ts">// 5節: OpenID Connect でログインするアプリ（認可コードフロー + PKCE）
+// 動かし方: node samples/oidc-client.ts   → http://127.0.0.1:9647（先に、別のターミナルで npm run idp）
+import { createHash, randomBytes } from &#x27;node:crypto&#x27;;
+import express from &#x27;express&#x27;;
+import session from &#x27;express-session&#x27;;
+import { z } from &#x27;zod&#x27;;
+import { fetchJwks, verifyIdToken } from &#x27;./id-token.ts&#x27;;
+
+declare module &#x27;express-session&#x27; {
+  interface SessionData {
+    /** ログインを始めてから、戻ってくるまでの間だけ覚える値 */
+    oidc: { state: string; nonce: string; verifier: string };
+    user: { sub: string; email: string | undefined; name: string | undefined };
+  }
+}
+
+const ISSUER = process.env.IDP_ISSUER ?? &#x27;http://127.0.0.1:9640&#x27;;
+const CLIENT_ID = &#x27;task-app&#x27;;
+const CLIENT_SECRET = process.env.CLIENT_SECRET ?? &#x27;dev-only-client-secret&#x27;;
+const REDIRECT_URI = &#x27;http://127.0.0.1:9647/auth/callback&#x27;;
+
+const TokenResponse = z.object({ id_token: z.string(), access_token: z.string(), token_type: z.string() });
+const random = () =&gt; randomBytes(32).toString(&#x27;base64url&#x27;);
+
+const app = express();
+app.use(
+  session({
+    name: &#x27;sid&#x27;,
+    secret: &#x27;dev-only-session-secret-change-me&#x27;,
+    resave: false,
+    saveUninitialized: false,
+    cookie: { httpOnly: true, sameSite: &#x27;lax&#x27; }, // Lax: IdP から戻ってくる GET（ページの移動）には Cookie が付く
+  }),
+);
+
+app.get(&#x27;/&#x27;, (req, res) =&gt; {
+  const user = req.session.user;
+  res.type(&#x27;html&#x27;).send(
+    user === undefined
+      ? &#x27;&lt;!doctype html&gt;&lt;meta charset=&quot;utf-8&quot;&gt;&lt;p&gt;&lt;a href=&quot;/auth/login&quot;&gt;mini IdP でログイン&lt;/a&gt;&lt;/p&gt;&#x27;
+      : `&lt;!doctype html&gt;&lt;meta charset=&quot;utf-8&quot;&gt;&lt;p&gt;ログインしています: ${JSON.stringify(user).replaceAll(&#x27;&lt;&#x27;, &#x27;\\u003c&#x27;)}&lt;/p&gt;` +
+          &#x27;&lt;form method=&quot;post&quot; action=&quot;/auth/logout&quot;&gt;&lt;button&gt;ログアウト&lt;/button&gt;&lt;/form&gt;&#x27;,
+  );
+});
+
+// 1. ログインを始める: 3つの値を作ってセッションに覚え、IdP へ送り出す
+app.get(&#x27;/auth/login&#x27;, (req, res) =&gt; {
+  const oidc = { state: random(), nonce: random(), verifier: random() };
+  req.session.oidc = oidc;
+  const url = new URL(`${ISSUER}/authorize`);
+  url.search = new URLSearchParams({
+    response_type: &#x27;code&#x27;,
+    client_id: CLIENT_ID,
+    redirect_uri: REDIRECT_URI,
+    scope: &#x27;openid email profile&#x27;,
+    state: oidc.state,
+    nonce: oidc.nonce,
+    code_challenge: createHash(&#x27;sha256&#x27;).update(oidc.verifier).digest(&#x27;base64url&#x27;),
+    code_challenge_method: &#x27;S256&#x27;,
+  }).toString();
+  res.redirect(url.href);
+});
+
+// 2. IdP から戻ってくる
+app.get(&#x27;/auth/callback&#x27;, async (req, res) =&gt; {
+  const saved = req.session.oidc;
+  delete req.session.oidc; // 1回だけ使う
+  const { state, code, error } = req.query;
+  if (saved === undefined || typeof state !== &#x27;string&#x27; || state !== saved.state) {
+    return res.status(400).send(&#x27;ログインをやり直してください（state が合いません）&#x27;);
+  }
+  if (typeof error === &#x27;string&#x27;) return res.status(400).send(`ログインできませんでした: ${error}`);
+  if (typeof code !== &#x27;string&#x27;) return res.status(400).send(&#x27;ログインをやり直してください（code がありません）&#x27;);
+
+  let claims: ReturnType&lt;typeof verifyIdToken&gt;;
+  try {
+    // 3. コードをトークンに取り替える（サーバからサーバへ。client_secret と verifier を見せる）
+    const tokenRes = await fetch(`${ISSUER}/token`, {
+      method: &#x27;POST&#x27;,
+      headers: {
+        Authorization: `Basic ${Buffer.from(`${CLIENT_ID}:${CLIENT_SECRET}`).toString(&#x27;base64&#x27;)}`,
+        &#x27;Content-Type&#x27;: &#x27;application/x-www-form-urlencoded&#x27;,
+      },
+      body: new URLSearchParams({ grant_type: &#x27;authorization_code&#x27;, code, redirect_uri: REDIRECT_URI, code_verifier: saved.verifier }),
+      signal: AbortSignal.timeout(5000),
+    });
+    if (!tokenRes.ok) throw new Error(`トークンをもらえません: ${tokenRes.status}`);
+    const tokens = TokenResponse.parse(await tokenRes.json());
+    // 4. ID トークンを確かめる
+    claims = verifyIdToken(tokens.id_token, await fetchJwks(`${ISSUER}/jwks`), { issuer: ISSUER, clientId: CLIENT_ID, nonce: saved.nonce });
+  } catch (err) {
+    console.error(err);
+    return res.status(502).send(&#x27;ログインできませんでした（IdP とのやり取りに失敗しました）&#x27;);
+  }
+
+  // 5. ログインした状態にする（第52章と同じく、ID を作り直してから）
+  req.session.regenerate((err) =&gt; {
+    if (err) return res.status(500).send(&#x27;ログインできませんでした&#x27;);
+    req.session.user = { sub: claims.sub, email: claims.email, name: claims.name };
+    res.redirect(&#x27;/&#x27;);
+  });
+});
+
+app.post(&#x27;/auth/logout&#x27;, (req, res) =&gt; {
+  req.session.destroy(() =&gt; {
+    res.clearCookie(&#x27;sid&#x27;);
+    res.redirect(303, &#x27;/&#x27;);
+  });
+});
+
+app.listen(9647, &#x27;127.0.0.1&#x27;, () =&gt; console.log(&#x27;http://127.0.0.1:9647&#x27;));</pre></div></details></div>
+<div class="sample" id="f-samples-pkce-ts"><h4>samples/pkce.ts</h4><pre class="code js" data-cap="samples/pkce.ts">// 3.1節: ログインのリンク（認可のリクエストの URL）を作る
+// 動かし方: node samples/pkce.ts   （先に、別のターミナルで npm run idp）
+import { createHash, randomBytes } from &#x27;node:crypto&#x27;;
+
+const random = () =&gt; randomBytes(32).toString(&#x27;base64url&#x27;);
+
+const state = random(); // 戻ってきたとき「自分が始めたログインか」を確かめる値
+const nonce = random(); // ID トークンに入れてもらい、「このログインのためのトークンか」を確かめる値
+const verifier = random(); // PKCE の合言葉。サーバだけが覚えておき、トークンと取り替えるときに見せる
+const challenge = createHash(&#x27;sha256&#x27;).update(verifier).digest(&#x27;base64url&#x27;); // 合言葉のハッシュ。先に IdP に渡す
+
+const url = new URL(&#x27;http://127.0.0.1:9640/authorize&#x27;);
+url.search = new URLSearchParams({
+  response_type: &#x27;code&#x27;,
+  client_id: &#x27;task-app&#x27;,
+  redirect_uri: &#x27;http://127.0.0.1:9647/auth/callback&#x27;,
+  scope: &#x27;openid email profile&#x27;,
+  state,
+  nonce,
+  code_challenge: challenge,
+  code_challenge_method: &#x27;S256&#x27;,
+}).toString();
+
+console.log(&#x27;state:    &#x27;, state);
+console.log(&#x27;nonce:    &#x27;, nonce);
+console.log(&#x27;verifier: &#x27;, verifier);
+console.log(&#x27;challenge:&#x27;, challenge);
+console.log();
+console.log(url.href);</pre></div>
+<div class="sample" id="f-samples-tsconfig-json"><h4>samples/tsconfig.json</h4><pre class="code js" data-cap="samples/tsconfig.json">{
+  &quot;extends&quot;: &quot;../../tsconfig.base.json&quot;,
+  &quot;include&quot;: [&quot;.&quot;]
+}</pre></div>
+<h3 id="grp-exercises" data-toc="exercises/ のファイル（練習問題で使う）">exercises/ のファイル（練習問題で使う）</h3>
+<div class="sample" id="f-exercises-basic-auth-test-ts"><h4>exercises/basic-auth.test.ts</h4><details class="code-fold"><summary>コードを見る（46 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/basic-auth.test.ts">// 練習問題2 のテスト
+// 使い方: node --test basic-auth.test.ts
+//   模範解答を試す: MODULE=../solutions/basic-auth.ts node --test basic-auth.test.ts
+import { test } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import path from &#x27;node:path&#x27;;
+import { pathToFileURL } from &#x27;node:url&#x27;;
+import { typeErrors } from &#x27;./typecheck.ts&#x27;;
+
+const file = path.resolve(import.meta.dirname, process.env.MODULE ?? &#x27;./basic-auth.ts&#x27;);
+const { basicAuthHeader, parseBasicAuth }: typeof import(&#x27;./basic-auth.ts&#x27;) = await import(pathToFileURL(file).href);
+
+const decode = (header: string) =&gt; Buffer.from(header.replace(/^Basic /, &#x27;&#x27;), &#x27;base64&#x27;).toString();
+
+test(&#x27;ふつうの値: 「id:secret」を base64 にして Basic を付ける&#x27;, () =&gt; {
+  assert.equal(basicAuthHeader(&#x27;task-app&#x27;, &#x27;dev-only-client-secret&#x27;), &#x27;Basic dGFzay1hcHA6ZGV2LW9ubHktY2xpZW50LXNlY3JldA==&#x27;);
+});
+
+test(&#x27;: や空白・日本語は、先にフォームの形の符号（: は %3A、空白は +）にする&#x27;, () =&gt; {
+  assert.equal(decode(basicAuthHeader(&#x27;task app&#x27;, &#x27;dev-only:secret word&#x27;)), &#x27;task+app:dev-only%3Asecret+word&#x27;);
+  assert.equal(decode(basicAuthHeader(&#x27;ねこ&#x27;, &#x27;a&amp;b=c&#x27;)), &#x27;%E3%81%AD%E3%81%93:a%26b%3Dc&#x27;);
+});
+
+test(&#x27;parseBasicAuth は basicAuthHeader の逆&#x27;, () =&gt; {
+  for (const [id, secret] of [
+    [&#x27;task-app&#x27;, &#x27;dev-only-client-secret&#x27;],
+    [&#x27;task app&#x27;, &#x27;dev-only:secret word&#x27;],
+    [&#x27;ねこ&#x27;, &#x27;a&amp;b=c+d%&#x27;],
+  ] as const) {
+    assert.deepEqual(parseBasicAuth(basicAuthHeader(id, secret)), { clientId: id, clientSecret: secret });
+  }
+});
+
+test(&#x27;parseBasicAuth: 小文字の basic も読む&#x27;, () =&gt; {
+  assert.deepEqual(parseBasicAuth(&#x27;basic dGFzay1hcHA6eA==&#x27;), { clientId: &#x27;task-app&#x27;, clientSecret: &#x27;x&#x27; });
+});
+
+test(&#x27;parseBasicAuth: 形が違えば null&#x27;, () =&gt; {
+  for (const bad of [&#x27;&#x27;, &#x27;Bearer abc&#x27;, &#x27;Basic&#x27;, &#x27;Basic !!!&#x27;, `Basic ${Buffer.from(&#x27;no-colon&#x27;).toString(&#x27;base64&#x27;)}`, `Basic ${Buffer.from(&#x27;:secret&#x27;).toString(&#x27;base64&#x27;)}`]) {
+    assert.equal(parseBasicAuth(bad), null, bad);
+  }
+});
+
+test(&#x27;型: tsc のエラーが無い&#x27;, () =&gt; {
+  assert.deepEqual(typeErrors([file]), []);
+});</pre></div></details></div>
+<div class="sample" id="f-exercises-basic-auth-ts"><h4>exercises/basic-auth.ts</h4><pre class="code js" data-cap="exercises/basic-auth.ts">// 第54章 練習問題2: client_id と client_secret の Basic 認証のヘッダ（本文3.3節、RFC 6749 2.3.1）
+
+export function basicAuthHeader(clientId: string, clientSecret: string): string {
+  // ここを書く
+  throw new Error(`まだ書いていません: ${clientId} ${clientSecret}`);
+}
+
+export function parseBasicAuth(header: string): { clientId: string; clientSecret: string } | null {
+  // ここを書く
+  throw new Error(`まだ書いていません: ${header}`);
+}</pre></div>
+<div class="sample" id="f-exercises-callback-test-ts"><h4>exercises/callback.test.ts</h4><details class="code-fold"><summary>コードを見る（46 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/callback.test.ts">// 練習問題1 のテスト
+// 使い方: node --test callback.test.ts
+//   模範解答を試す: MODULE=../solutions/callback.ts node --test callback.test.ts
+import { test } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import path from &#x27;node:path&#x27;;
+import { pathToFileURL } from &#x27;node:url&#x27;;
+import { typeErrors } from &#x27;./typecheck.ts&#x27;;
+
+const file = path.resolve(import.meta.dirname, process.env.MODULE ?? &#x27;./callback.ts&#x27;);
+const { parseCallback }: typeof import(&#x27;./callback.ts&#x27;) = await import(pathToFileURL(file).href);
+
+const base = &#x27;http://127.0.0.1:9647/auth/callback&#x27;;
+
+test(&#x27;state が合い、code があれば { ok: true, code }&#x27;, () =&gt; {
+  assert.deepEqual(parseCallback(`${base}?code=abc-123&amp;state=s1`, &#x27;s1&#x27;), { ok: true, code: &#x27;abc-123&#x27; });
+});
+
+test(&#x27;state が違う・無い・覚えた state が空なら、ほかの値を見ずに state&#x27;, () =&gt; {
+  assert.deepEqual(parseCallback(`${base}?code=abc&amp;state=s2`, &#x27;s1&#x27;), { ok: false, reason: &#x27;state&#x27; });
+  assert.deepEqual(parseCallback(`${base}?code=abc`, &#x27;s1&#x27;), { ok: false, reason: &#x27;state&#x27; });
+  assert.deepEqual(parseCallback(`${base}?error=access_denied&amp;state=s2`, &#x27;s1&#x27;), { ok: false, reason: &#x27;state&#x27; });
+  assert.deepEqual(parseCallback(`${base}?code=abc&amp;state=`, &#x27;&#x27;), { ok: false, reason: &#x27;state&#x27; });
+});
+
+test(&#x27;断られた（access_denied）なら denied、ほかの error なら error と、その値&#x27;, () =&gt; {
+  assert.deepEqual(parseCallback(`${base}?error=access_denied&amp;state=s1`, &#x27;s1&#x27;), { ok: false, reason: &#x27;denied&#x27;, error: &#x27;access_denied&#x27; });
+  assert.deepEqual(parseCallback(`${base}?error=invalid_scope&amp;error_description=x&amp;state=s1`, &#x27;s1&#x27;), {
+    ok: false,
+    reason: &#x27;error&#x27;,
+    error: &#x27;invalid_scope&#x27;,
+  });
+});
+
+test(&#x27;code が無い・空なら missing_code&#x27;, () =&gt; {
+  assert.deepEqual(parseCallback(`${base}?state=s1`, &#x27;s1&#x27;), { ok: false, reason: &#x27;missing_code&#x27; });
+  assert.deepEqual(parseCallback(`${base}?code=&amp;state=s1`, &#x27;s1&#x27;), { ok: false, reason: &#x27;missing_code&#x27; });
+});
+
+test(&#x27;値は URL の形のまま（%XX）でなく、元に戻して比べる&#x27;, () =&gt; {
+  assert.deepEqual(parseCallback(`${base}?code=a%2Bb&amp;state=s%2F1`, &#x27;s/1&#x27;), { ok: true, code: &#x27;a+b&#x27; });
+});
+
+test(&#x27;型: tsc のエラーが無い&#x27;, () =&gt; {
+  assert.deepEqual(typeErrors([file]), []);
+});</pre></div></details></div>
+<div class="sample" id="f-exercises-callback-ts"><h4>exercises/callback.ts</h4><pre class="code js" data-cap="exercises/callback.ts">// 第54章 練習問題1: IdP から戻ってきた URL を読む（本文3・5節）
+
+export type CallbackResult =
+  | { ok: true; code: string }
+  | { ok: false; reason: &#x27;state&#x27; | &#x27;denied&#x27; | &#x27;error&#x27; | &#x27;missing_code&#x27;; error?: string };
+
+export function parseCallback(url: string, expectedState: string): CallbackResult {
+  // ここを書く
+  throw new Error(`まだ書いていません: ${url} ${expectedState}`);
+}</pre></div>
+<div class="sample" id="f-exercises-client-app-test-ts"><h4>exercises/client-app.test.ts</h4><details class="code-fold"><summary>コードを見る（150 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/client-app.test.ts">// 練習問題8 のテスト。練習用の IdP（tools/mini-idp.ts）を空いているポートで起動して、ログインの流れを最後まで動かす
+// 使い方: node --test client-app.test.ts
+//   模範解答を試す: MODULE=../solutions/client-app.ts node --test client-app.test.ts
+import { test } from &#x27;node:test&#x27;;
+import type { TestContext } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import net from &#x27;node:net&#x27;;
+import type { AddressInfo } from &#x27;node:net&#x27;;
+import path from &#x27;node:path&#x27;;
+import { pathToFileURL } from &#x27;node:url&#x27;;
+import { startIdp, type IdpClient } from &#x27;../../tools/mini-idp.ts&#x27;;
+import { typeErrors } from &#x27;./typecheck.ts&#x27;;
+
+const file = path.resolve(import.meta.dirname, process.env.MODULE ?? &#x27;./client-app.ts&#x27;);
+const { createClientApp, safeReturnTo }: typeof import(&#x27;./client-app.ts&#x27;) = await import(pathToFileURL(file).href);
+
+async function setup(t: TestContext) {
+  const client: IdpClient = { clientId: &#x27;task-app&#x27;, clientSecret: &#x27;dev-only-client-secret&#x27;, redirectUris: [] };
+  const idp = await startIdp({ port: 0, clients: [client] });
+  t.after(() =&gt; idp.close());
+  // アプリのポートを先に決める（redirect_uri に入れるため）。空いているポートを1つ借りて、すぐ返す
+  const port = await new Promise&lt;number&gt;((resolve) =&gt; {
+    const probe = net.createServer().listen(0, &#x27;127.0.0.1&#x27;, () =&gt; {
+      const p = (probe.address() as AddressInfo).port;
+      probe.close(() =&gt; resolve(p));
+    });
+  });
+  const base = `http://127.0.0.1:${port}`;
+  const redirectUri = `${base}/auth/callback`;
+  client.redirectUris.push(redirectUri);
+  const app = createClientApp({ issuer: idp.issuer, clientId: &#x27;task-app&#x27;, clientSecret: &#x27;dev-only-client-secret&#x27;, redirectUri });
+  const server = app.listen(port, &#x27;127.0.0.1&#x27;);
+  await new Promise((resolve) =&gt; server.once(&#x27;listening&#x27;, resolve));
+  t.after(() =&gt; server.close());
+
+  /** ブラウザ1つ分。アプリの Cookie だけを覚える。リダイレクトは自分でたどる */
+  function browser() {
+    let cookie = &#x27;&#x27;;
+    async function go(url: string, init: RequestInit = {}) {
+      const res = await fetch(url, {
+        ...init,
+        redirect: &#x27;manual&#x27;,
+        headers: { ...(url.startsWith(base) &amp;&amp; cookie !== &#x27;&#x27; ? { cookie } : {}), ...(init.headers as Record&lt;string, string&gt;) },
+        signal: AbortSignal.timeout(5000),
+      });
+      for (const line of res.headers.getSetCookie()) {
+        const pair = line.split(&#x27;;&#x27;)[0] ?? &#x27;&#x27;;
+        cookie = pair.endsWith(&#x27;=&#x27;) ? &#x27;&#x27; : pair;
+      }
+      const text = await res.text();
+      return { status: res.status, location: res.headers.get(&#x27;location&#x27;) ?? &#x27;&#x27;, text };
+    }
+    /** ログインを始めて、IdP の画面で user を選ぶ（deny なら断る）。アプリに戻った応答を返す */
+    async function login(user: string | &#x27;deny&#x27;, returnTo?: string) {
+      const start = await go(`${base}/auth/login${returnTo === undefined ? &#x27;&#x27; : `?returnTo=${encodeURIComponent(returnTo)}`}`);
+      assert.equal(start.status, 302, &#x27;/auth/login が IdP へリダイレクトしません&#x27;);
+      const authorize = new URL(start.location);
+      assert.equal(`${authorize.origin}${authorize.pathname}`, `${idp.issuer}/authorize`);
+      const page = await go(authorize.href);
+      assert.equal(page.status, 200, `IdP の画面が出ません: ${page.text}`);
+      const form = new URLSearchParams(authorize.search);
+      if (user === &#x27;deny&#x27;) form.set(&#x27;decision&#x27;, &#x27;deny&#x27;);
+      else form.set(&#x27;user&#x27;, user);
+      const back = await go(`${idp.issuer}/authorize`, { method: &#x27;POST&#x27;, body: form });
+      assert.equal(back.status, 302);
+      return { callbackUrl: back.location, result: await go(back.location) };
+    }
+    return { go, login };
+  }
+  return { base, browser, idp };
+}
+
+test(&#x27;alice でログイン → /api/me。ログアウト → 401&#x27;, async (t) =&gt; {
+  const { base, browser } = await setup(t);
+  const b = browser();
+  assert.equal((await b.go(`${base}/api/me`)).status, 401);
+  const { result } = await b.login(&#x27;u-1001&#x27;);
+  assert.equal(result.status, 303);
+  assert.equal(result.location, &#x27;/&#x27;);
+  const me = await b.go(`${base}/api/me`);
+  assert.equal(me.status, 200);
+  assert.deepEqual(JSON.parse(me.text), { sub: &#x27;u-1001&#x27;, email: &#x27;alice@example.com&#x27;, name: &#x27;alice&#x27; });
+  assert.equal((await b.go(`${base}/auth/logout`, { method: &#x27;POST&#x27; })).status, 204);
+  assert.equal((await b.go(`${base}/api/me`)).status, 401);
+});
+
+test(&#x27;IdP の場所は、/.well-known/openid-configuration から読む&#x27;, async (t) =&gt; {
+  const { base, browser, idp } = await setup(t);
+  const start = await browser().go(`${base}/auth/login`);
+  const url = new URL(start.location);
+  assert.equal(url.href.startsWith(`${idp.issuer}/authorize?`), true);
+  const q = url.searchParams;
+  assert.equal(q.get(&#x27;response_type&#x27;), &#x27;code&#x27;);
+  assert.equal(q.get(&#x27;code_challenge_method&#x27;), &#x27;S256&#x27;);
+  assert.match(q.get(&#x27;scope&#x27;) ?? &#x27;&#x27;, /openid/);
+  for (const name of [&#x27;state&#x27;, &#x27;nonce&#x27;, &#x27;code_challenge&#x27;]) assert.match(q.get(name) ?? &#x27;&#x27;, /^[A-Za-z0-9_-]{43}$/, name);
+});
+
+test(&#x27;returnTo: 自分のサイトのパスなら、ログインの後にそこへ戻る&#x27;, async (t) =&gt; {
+  const { base, browser } = await setup(t);
+  const b = browser();
+  const { result } = await b.login(&#x27;u-1001&#x27;, &#x27;/tasks?status=todo&#x27;);
+  assert.equal(result.location, &#x27;/tasks?status=todo&#x27;);
+  assert.equal((await b.go(`${base}/api/me`)).status, 200);
+});
+
+test(&#x27;returnTo: ほかのサイトへは戻さない（/ にする）&#x27;, async (t) =&gt; {
+  const { browser } = await setup(t);
+  for (const bad of [&#x27;https://other.example/&#x27;, &#x27;//other.example/x&#x27;, &#x27;/\\other.example&#x27;, &#x27;tasks&#x27;]) {
+    const { result } = await browser().login(&#x27;u-1001&#x27;, bad);
+    assert.equal(result.location, &#x27;/&#x27;, bad);
+  }
+  assert.equal(safeReturnTo(&#x27;/a/b?c=1&#x27;), &#x27;/a/b?c=1&#x27;);
+  assert.equal(safeReturnTo(undefined), &#x27;/&#x27;);
+});
+
+test(&#x27;断られたら /?login=denied（303）。ログインしていない&#x27;, async (t) =&gt; {
+  const { base, browser } = await setup(t);
+  const b = browser();
+  const { result } = await b.login(&#x27;deny&#x27;);
+  assert.equal(result.status, 303);
+  assert.equal(result.location, &#x27;/?login=denied&#x27;);
+  assert.equal((await b.go(`${base}/api/me`)).status, 401);
+});
+
+test(&#x27;戻りの URL を、別のブラウザ（state を覚えていない）で開いても 400&#x27;, async (t) =&gt; {
+  const { base, browser, idp } = await setup(t);
+  const a = browser();
+  const start = await a.go(`${base}/auth/login`);
+  const form = new URLSearchParams(new URL(start.location).search);
+  form.set(&#x27;user&#x27;, &#x27;u-1001&#x27;);
+  const back = await a.go(`${idp.issuer}/authorize`, { method: &#x27;POST&#x27;, body: form });
+  // a ではなく、Cookie を持たない別のブラウザで開く
+  const res = await browser().go(back.location);
+  assert.equal(res.status, 400);
+  // a で開けば、まだ通る（state も code も使われていない）
+  assert.equal((await a.go(back.location)).status, 303);
+});
+
+test(&#x27;同じ戻りの URL を2回開いても、2回目は 400（state は1回だけ）&#x27;, async (t) =&gt; {
+  const { browser } = await setup(t);
+  const b = browser();
+  const { callbackUrl, result } = await b.login(&#x27;u-1001&#x27;);
+  assert.equal(result.status, 303);
+  assert.equal((await b.go(callbackUrl)).status, 400);
+});
+
+test(&#x27;型: tsc のエラーが無い&#x27;, () =&gt; {
+  assert.deepEqual(typeErrors([file]), []);
+});</pre></div></details></div>
+<div class="sample" id="f-exercises-client-app-ts"><h4>exercises/client-app.ts</h4><pre class="code js" data-cap="exercises/client-app.ts">// 第54章 練習問題8: 設定を IdP から読み、戻り先を覚えるログイン（本文5節の oidc-client.ts を広げる）
+import { createHash, randomBytes } from &#x27;node:crypto&#x27;;
+import express from &#x27;express&#x27;;
+import session from &#x27;express-session&#x27;;
+import { z } from &#x27;zod&#x27;;
+import { verifyIdToken } from &#x27;./id-token.ts&#x27;;
+
+declare module &#x27;express-session&#x27; {
+  interface SessionData {
+    oidc: { state: string; nonce: string; verifier: string; returnTo: string };
+    user: { sub: string; email: string | undefined; name: string | undefined };
+  }
+}
+
+export type ClientConfig = { issuer: string; clientId: string; clientSecret: string; redirectUri: string };
+
+const Discovery = z.object({ issuer: z.string(), authorization_endpoint: z.url(), token_endpoint: z.url(), jwks_uri: z.url() });
+const Jwks = z.object({ keys: z.array(z.looseObject({ kid: z.string().optional(), kty: z.string() })) });
+const TokenResponse = z.object({ id_token: z.string() });
+
+const random = () =&gt; randomBytes(32).toString(&#x27;base64url&#x27;);
+
+/** 自分のサイトの中のパスだけを許す（第2部 第9章の safeRedirectPath） */
+export function safeReturnTo(value: unknown): string {
+  // ここを書く
+  throw new Error(`まだ書いていません: ${String(value)}`);
+}
+
+export function createClientApp(config: ClientConfig) {
+  // ここを書く: 本文5節の oidc-client.ts をもとに、GET /auth/login・GET /auth/callback・GET /api/me・POST /auth/logout
+  void [createHash, z, verifyIdToken, Discovery, Jwks, TokenResponse, random];
+  const app = express();
+  app.use(
+    session({
+      name: &#x27;sid&#x27;,
+      secret: &#x27;dev-only-session-secret-change-me&#x27;,
+      resave: false,
+      saveUninitialized: false,
+      cookie: { httpOnly: true, sameSite: &#x27;lax&#x27; },
+    }),
+  );
+  void config;
+  return app;
+}</pre></div>
+<div class="sample" id="f-exercises-exchange-test-ts"><h4>exercises/exchange.test.ts</h4><details class="code-fold"><summary>コードを見る（92 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/exchange.test.ts">// 練習問題6 のテスト。本物の fetch の代わりに、決めた応答を返す関数を渡す
+// 使い方: node --test exchange.test.ts
+//   模範解答を試す: MODULE=../solutions/exchange.ts node --test exchange.test.ts
+import { test } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import path from &#x27;node:path&#x27;;
+import { pathToFileURL } from &#x27;node:url&#x27;;
+import { typeErrors } from &#x27;./typecheck.ts&#x27;;
+
+const file = path.resolve(import.meta.dirname, process.env.MODULE ?? &#x27;./exchange.ts&#x27;);
+const { exchangeCode, OAuthError }: typeof import(&#x27;./exchange.ts&#x27;) = await import(pathToFileURL(file).href);
+
+const params = {
+  tokenEndpoint: &#x27;http://127.0.0.1:9640/token&#x27;,
+  clientId: &#x27;task-app&#x27;,
+  clientSecret: &#x27;dev-only-client-secret&#x27;,
+  redirectUri: &#x27;http://127.0.0.1:9647/auth/callback&#x27;,
+  code: &#x27;code-1&#x27;,
+  verifier: &#x27;v&#x27;.repeat(43),
+};
+const good = { access_token: &#x27;at-1&#x27;, token_type: &#x27;Bearer&#x27;, expires_in: 3600, id_token: &#x27;a.b.c&#x27;, scope: &#x27;openid email&#x27; };
+
+/** 呼ばれた中身を覚えて、決めた応答を返す fetch の代わり */
+function fakeFetch(status: number, body: string, contentType = &#x27;application/json&#x27;) {
+  const calls: { url: string; init: RequestInit }[] = [];
+  const fn = async (url: string, init: RequestInit) =&gt; {
+    calls.push({ url, init });
+    return new Response(body, { status, headers: { &#x27;Content-Type&#x27;: contentType } });
+  };
+  return { fn, calls };
+}
+
+test(&#x27;送るもの: POST、Basic 認証、フォームの形のボディ（grant_type・code・redirect_uri・code_verifier）&#x27;, async () =&gt; {
+  const f = fakeFetch(200, JSON.stringify(good));
+  await exchangeCode(params, f.fn);
+  assert.equal(f.calls.length, 1);
+  const { url, init } = f.calls[0] ?? assert.fail();
+  assert.equal(url, params.tokenEndpoint);
+  assert.equal(init.method, &#x27;POST&#x27;);
+  const headers = new Headers(init.headers);
+  assert.equal(headers.get(&#x27;authorization&#x27;), `Basic ${Buffer.from(&#x27;task-app:dev-only-client-secret&#x27;).toString(&#x27;base64&#x27;)}`);
+  assert.equal(headers.get(&#x27;content-type&#x27;), &#x27;application/x-www-form-urlencoded&#x27;);
+  const form = new URLSearchParams(String(init.body));
+  assert.deepEqual(Object.fromEntries(form), {
+    grant_type: &#x27;authorization_code&#x27;,
+    code: &#x27;code-1&#x27;,
+    redirect_uri: params.redirectUri,
+    code_verifier: params.verifier,
+  });
+  assert.equal(form.has(&#x27;client_secret&#x27;), false, &#x27;client_secret はボディに入れない（ヘッダで送る）&#x27;);
+});
+
+test(&#x27;成功: 確かめた中身を返す（token_type は大文字小文字を問わない）&#x27;, async () =&gt; {
+  assert.deepEqual(await exchangeCode(params, fakeFetch(200, JSON.stringify(good)).fn), good);
+  const lower = { ...good, token_type: &#x27;bearer&#x27; };
+  assert.deepEqual(await exchangeCode(params, fakeFetch(200, JSON.stringify(lower)).fn), lower);
+});
+
+test(&#x27;IdP のエラー（400 invalid_grant）: OAuthError（status・error・message に説明）&#x27;, async () =&gt; {
+  const body = JSON.stringify({ error: &#x27;invalid_grant&#x27;, error_description: &#x27;コードはもう使われています&#x27; });
+  await assert.rejects(exchangeCode(params, fakeFetch(400, body).fn), (err) =&gt; {
+    assert.ok(err instanceof OAuthError);
+    assert.equal(err.status, 400);
+    assert.equal(err.error, &#x27;invalid_grant&#x27;);
+    assert.match(err.message, /コードはもう使われています/);
+    return true;
+  });
+});
+
+test(&#x27;エラーの本文が JSON でない（502 の HTML など）: OAuthError の server_error&#x27;, async () =&gt; {
+  await assert.rejects(exchangeCode(params, fakeFetch(502, &#x27;&lt;h1&gt;Bad Gateway&lt;/h1&gt;&#x27;, &#x27;text/html&#x27;).fn), (err) =&gt; {
+    assert.ok(err instanceof OAuthError);
+    assert.equal(err.status, 502);
+    assert.equal(err.error, &#x27;server_error&#x27;);
+    return true;
+  });
+});
+
+test(&#x27;200 でも形が違う（id_token が無い・token_type が Bearer でない・JSON でない）: invalid_response&#x27;, async () =&gt; {
+  const { id_token: _i, ...noId } = good;
+  for (const body of [JSON.stringify(noId), JSON.stringify({ ...good, token_type: &#x27;mac&#x27; }), &#x27;not json&#x27;]) {
+    await assert.rejects(exchangeCode(params, fakeFetch(200, body).fn), (err) =&gt; {
+      assert.ok(err instanceof OAuthError);
+      assert.equal(err.error, &#x27;invalid_response&#x27;);
+      return true;
+    }, body);
+  }
+});
+
+test(&#x27;型: tsc のエラーが無い&#x27;, () =&gt; {
+  assert.deepEqual(typeErrors([file]), []);
+});</pre></div></details></div>
+<div class="sample" id="f-exercises-exchange-ts"><h4>exercises/exchange.ts</h4><pre class="code js" data-cap="exercises/exchange.ts">// 第54章 練習問題6: コードをトークンに取り替える関数（本文3.3節の exchange.ts を、アプリで使える形に）
+import { z } from &#x27;zod&#x27;;
+
+export type ExchangeParams = {
+  tokenEndpoint: string;
+  clientId: string;
+  clientSecret: string;
+  redirectUri: string;
+  code: string;
+  verifier: string;
+};
+
+export type FetchLike = (url: string, init: RequestInit) =&gt; Promise&lt;Response&gt;;
+
+/** IdP がトークンを出さなかったときのエラー */
+export class OAuthError extends Error {
+  readonly status: number;
+  readonly error: string;
+  constructor(status: number, error: string, description?: string) {
+    super(description === undefined ? error : `${error}: ${description}`);
+    this.name = &#x27;OAuthError&#x27;;
+    this.status = status;
+    this.error = error;
+  }
+}
+
+export type TokenSet = { access_token: string; token_type: string; id_token: string; expires_in?: number | undefined; scope?: string | undefined };
+
+export async function exchangeCode(params: ExchangeParams, fetchFn: FetchLike = fetch): Promise&lt;TokenSet&gt; {
+  // ここを書く
+  void z;
+  void fetchFn;
+  throw new Error(`まだ書いていません: ${params.code}`);
+}</pre></div>
+<div class="sample" id="f-exercises-id-token-ts"><h4>exercises/id-token.ts</h4><details class="code-fold"><summary>コードを見る（66 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/id-token.ts">// 本文4節の id-token.ts のコピー（練習問題8で使う。書き換えなくてよい）
+import { createPublicKey, verify, type JsonWebKey } from &#x27;node:crypto&#x27;;
+import { z } from &#x27;zod&#x27;;
+
+const Jwks = z.object({ keys: z.array(z.looseObject({ kid: z.string().optional(), kty: z.string() })) });
+
+/** IdP の公開鍵の一覧を取ってくる */
+export async function fetchJwks(jwksUri: string) {
+  const res = await fetch(jwksUri, { signal: AbortSignal.timeout(5000) });
+  if (!res.ok) throw new Error(`JWKS を読めません: ${res.status}`);
+  return Jwks.parse(await res.json()).keys;
+}
+
+export type VerifyIdTokenOptions = { issuer: string; clientId: string; nonce: string; now?: number };
+
+/** 確かめた中身（クレーム）を返す。おかしければ例外 */
+export function verifyIdToken(idToken: string, keys: JsonWebKey[], { issuer, clientId, nonce, now = Date.now() }: VerifyIdTokenOptions) {
+  const [h = &#x27;&#x27;, p = &#x27;&#x27;, s = &#x27;&#x27;, ...rest] = idToken.split(&#x27;.&#x27;);
+  if (rest.length &gt; 0 || s === &#x27;&#x27;) throw new Error(&#x27;JWT の形ではありません&#x27;);
+  const header = z.object({ alg: z.string(), kid: z.string().optional() }).parse(JSON.parse(Buffer.from(h, &#x27;base64url&#x27;).toString()));
+
+  // 1. 方式は、こちらが決めた RS256 だけ（第52章 7.1節）
+  if (header.alg !== &#x27;RS256&#x27;) throw new Error(`alg が RS256 ではありません: ${header.alg}`);
+  // 2. ヘッダの kid（鍵の名前）で、公開鍵を選ぶ
+  const jwk = keys.find((k) =&gt; k.kid === header.kid &amp;&amp; k.kty === &#x27;RSA&#x27;);
+  if (jwk === undefined) throw new Error(&#x27;鍵が見つかりません&#x27;);
+  // 3. 公開鍵で署名を確かめる（秘密鍵は IdP しか持っていない）
+  const ok = verify(&#x27;sha256&#x27;, Buffer.from(`${h}.${p}`), createPublicKey({ key: jwk, format: &#x27;jwk&#x27; }), Buffer.from(s, &#x27;base64url&#x27;));
+  if (!ok) throw new Error(&#x27;署名が合いません&#x27;);
+
+  // 4. 中身を確かめる
+  const claims = z
+    .looseObject({
+      iss: z.string(),
+      sub: z.string(),
+      aud: z.union([z.string(), z.array(z.string())]),
+      exp: z.number(),
+      iat: z.number(),
+      nonce: z.string().optional(),
+      email: z.string().optional(),
+      email_verified: z.boolean().optional(),
+      name: z.string().optional(),
+    })
+    .parse(JSON.parse(Buffer.from(p, &#x27;base64url&#x27;).toString()));
+  if (claims.iss !== issuer) throw new Error(&#x27;iss（発行した IdP）が違います&#x27;);
+  const aud = Array.isArray(claims.aud) ? claims.aud : [claims.aud];
+  if (!aud.includes(clientId)) throw new Error(&#x27;aud（あて先のアプリ）が違います&#x27;);
+  if (claims.exp &lt;= Math.floor(now / 1000)) throw new Error(&#x27;期限が切れています&#x27;);
+  if (claims.nonce !== nonce) throw new Error(&#x27;nonce が違います&#x27;);
+  return claims;
+}
+
+// 試す: node samples/id-token.ts ID トークン nonce
+if (import.meta.main) {
+  const [idToken, nonce] = process.argv.slice(2);
+  if (idToken === undefined || nonce === undefined) {
+    console.error(&#x27;使い方: node id-token.ts ID トークン nonce&#x27;);
+    process.exit(2);
+  }
+  const keys = await fetchJwks(&#x27;http://127.0.0.1:9640/jwks&#x27;);
+  try {
+    console.log(verifyIdToken(idToken, keys, { issuer: &#x27;http://127.0.0.1:9640&#x27;, clientId: &#x27;task-app&#x27;, nonce }));
+  } catch (err) {
+    console.log(&#x27;確かめられません:&#x27;, err instanceof Error ? err.message : err);
+  }
+}</pre></div></details></div>
+<div class="sample" id="f-exercises-keys-ts"><h4>exercises/keys.ts</h4><pre class="code js" data-cap="exercises/keys.ts">// テストの部品: 練習問題3・5 のテストで使う、RSA の鍵と、署名した JWT を作る。書き換えなくてよいファイル
+import { generateKeyPairSync, sign, type JsonWebKey, type KeyObject } from &#x27;node:crypto&#x27;;
+
+export function makeKey(kid: string | undefined): { privateKey: KeyObject; jwk: JsonWebKey } {
+  const { privateKey, publicKey } = generateKeyPairSync(&#x27;rsa&#x27;, { modulusLength: 2048 });
+  const jwk: JsonWebKey = { ...publicKey.export({ format: &#x27;jwk&#x27; }), use: &#x27;sig&#x27;, alg: &#x27;RS256&#x27; };
+  if (kid !== undefined) jwk.kid = kid;
+  return { privateKey, jwk };
+}
+
+/** ヘッダと中身を、その秘密鍵で RS256 の署名をした JWT にする */
+export function signRs256(header: Record&lt;string, unknown&gt;, payload: Record&lt;string, unknown&gt;, privateKey: KeyObject): string {
+  const enc = (v: unknown) =&gt; Buffer.from(JSON.stringify(v)).toString(&#x27;base64url&#x27;);
+  const data = `${enc(header)}.${enc(payload)}`;
+  return `${data}.${sign(&#x27;sha256&#x27;, Buffer.from(data), privateKey).toString(&#x27;base64url&#x27;)}`;
+}</pre></div>
+<div class="sample" id="f-exercises-link-account-test-ts"><h4>exercises/link-account.test.ts</h4><details class="code-fold"><summary>コードを見る（77 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/link-account.test.ts">// 練習問題7 のテスト
+// 使い方: node --test link-account.test.ts
+//   模範解答を試す: MODULE=../solutions/link-account.ts node --test link-account.test.ts
+import { test } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import path from &#x27;node:path&#x27;;
+import { pathToFileURL } from &#x27;node:url&#x27;;
+import { typeErrors } from &#x27;./typecheck.ts&#x27;;
+
+const file = path.resolve(import.meta.dirname, process.env.MODULE ?? &#x27;./link-account.ts&#x27;);
+const { createAccounts }: typeof import(&#x27;./link-account.ts&#x27;) = await import(pathToFileURL(file).href);
+
+// パスワードで登録済みの alice（確認済み）と、確認がまだの bob
+const initial = [
+  { id: 1, email: &#x27;alice@example.com&#x27;, emailVerified: true },
+  { id: 2, email: &#x27;bob@example.com&#x27;, emailVerified: false },
+];
+
+test(&#x27;新しい人: created。2回目は existing で同じ id&#x27;, () =&gt; {
+  const a = createAccounts(initial);
+  const first = a.signIn({ provider: &#x27;mini-idp&#x27;, sub: &#x27;u-3001&#x27;, email: &#x27;carol@example.com&#x27;, emailVerified: true });
+  assert.deepEqual(first, { kind: &#x27;created&#x27;, userId: 3 });
+  assert.deepEqual(a.getUser(3), { id: 3, email: &#x27;carol@example.com&#x27;, emailVerified: true });
+  assert.deepEqual(a.signIn({ provider: &#x27;mini-idp&#x27;, sub: &#x27;u-3001&#x27;, email: &#x27;carol@example.com&#x27;, emailVerified: true }), {
+    kind: &#x27;existing&#x27;,
+    userId: 3,
+  });
+});
+
+test(&#x27;2回目は、メールアドレスが変わっていても sub で同じ人&#x27;, () =&gt; {
+  const a = createAccounts(initial);
+  a.signIn({ provider: &#x27;mini-idp&#x27;, sub: &#x27;u-3001&#x27;, email: &#x27;carol@example.com&#x27;, emailVerified: true });
+  assert.deepEqual(a.signIn({ provider: &#x27;mini-idp&#x27;, sub: &#x27;u-3001&#x27;, email: &#x27;carol@example.net&#x27;, emailVerified: true }), {
+    kind: &#x27;existing&#x27;,
+    userId: 3,
+  });
+});
+
+test(&#x27;同じアドレスの確認済みのユーザーがいて、IdP でも確認済みなら linked（大文字小文字・空白はそろえる）&#x27;, () =&gt; {
+  const a = createAccounts(initial);
+  assert.deepEqual(a.signIn({ provider: &#x27;mini-idp&#x27;, sub: &#x27;u-1001&#x27;, email: &#x27; Alice@Example.com&#x27;, emailVerified: true }), {
+    kind: &#x27;linked&#x27;,
+    userId: 1,
+  });
+  assert.deepEqual(a.signIn({ provider: &#x27;mini-idp&#x27;, sub: &#x27;u-1001&#x27;, email: &#x27;alice@example.com&#x27;, emailVerified: true }), {
+    kind: &#x27;existing&#x27;,
+    userId: 1,
+  });
+});
+
+test(&#x27;IdP のアドレスが確認されていない、または、こちらのユーザーが確認されていないなら conflict&#x27;, () =&gt; {
+  const a = createAccounts(initial);
+  assert.deepEqual(a.signIn({ provider: &#x27;mini-idp&#x27;, sub: &#x27;x-1&#x27;, email: &#x27;alice@example.com&#x27;, emailVerified: false }), { kind: &#x27;conflict&#x27; });
+  assert.deepEqual(a.signIn({ provider: &#x27;mini-idp&#x27;, sub: &#x27;x-2&#x27;, email: &#x27;bob@example.com&#x27;, emailVerified: true }), { kind: &#x27;conflict&#x27; });
+});
+
+test(&#x27;sub は IdP ごと: 別の provider の同じ sub は、別の人&#x27;, () =&gt; {
+  const a = createAccounts([]);
+  assert.deepEqual(a.signIn({ provider: &#x27;mini-idp&#x27;, sub: &#x27;42&#x27;, email: &#x27;carol@example.com&#x27;, emailVerified: true }), {
+    kind: &#x27;created&#x27;,
+    userId: 1,
+  });
+  assert.deepEqual(a.signIn({ provider: &#x27;github&#x27;, sub: &#x27;42&#x27;, email: &#x27;dave@example.com&#x27;, emailVerified: true }), {
+    kind: &#x27;created&#x27;,
+    userId: 2,
+  });
+});
+
+test(&#x27;アドレスが無い IdP: 新しいユーザー（email は空、emailVerified は false）&#x27;, () =&gt; {
+  const a = createAccounts(initial);
+  assert.deepEqual(a.signIn({ provider: &#x27;github&#x27;, sub: &#x27;7&#x27;, email: undefined, emailVerified: true }), { kind: &#x27;created&#x27;, userId: 3 });
+  assert.deepEqual(a.getUser(3), { id: 3, email: &#x27;&#x27;, emailVerified: false });
+});
+
+test(&#x27;型: tsc のエラーが無い&#x27;, () =&gt; {
+  assert.deepEqual(typeErrors([file]), []);
+});</pre></div></details></div>
+<div class="sample" id="f-exercises-link-account-ts"><h4>exercises/link-account.ts</h4><pre class="code js" data-cap="exercises/link-account.ts">// 第54章 練習問題7: 外のログインと、このアプリのユーザーを結びつける（本文6節）
+
+export type LocalUser = { id: number; email: string; emailVerified: boolean };
+export type ExternalProfile = { provider: string; sub: string; email: string | undefined; emailVerified: boolean };
+export type SignInResult =
+  | { kind: &#x27;existing&#x27; | &#x27;linked&#x27; | &#x27;created&#x27;; userId: number }
+  | { kind: &#x27;conflict&#x27; }; // 同じアドレスのユーザーがいるが、安全に結びつけられない
+
+export function createAccounts(initialUsers: LocalUser[] = []) {
+  const users = new Map&lt;number, LocalUser&gt;(initialUsers.map((u) =&gt; [u.id, { ...u }]));
+  // ここを書く（「provider と sub」→ ユーザーの id の Map を作る）
+  return {
+    signIn(profile: ExternalProfile): SignInResult {
+      throw new Error(`まだ書いていません: ${JSON.stringify(profile)}`);
+    },
+    getUser: (id: number) =&gt; users.get(id),
+  };
+}</pre></div>
+<div class="sample" id="f-exercises-pick-key-test-ts"><h4>exercises/pick-key.test.ts</h4><details class="code-fold"><summary>コードを見る（57 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/pick-key.test.ts">// 練習問題3 のテスト
+// 使い方: node --test pick-key.test.ts
+//   模範解答を試す: MODULE=../solutions/pick-key.ts node --test pick-key.test.ts
+import { test } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import { createPublicKey, generateKeyPairSync, type JsonWebKey, type KeyObject } from &#x27;node:crypto&#x27;;
+import path from &#x27;node:path&#x27;;
+import { pathToFileURL } from &#x27;node:url&#x27;;
+import { makeKey } from &#x27;./keys.ts&#x27;;
+import { typeErrors } from &#x27;./typecheck.ts&#x27;;
+
+const file = path.resolve(import.meta.dirname, process.env.MODULE ?? &#x27;./pick-key.ts&#x27;);
+const { pickKey }: typeof import(&#x27;./pick-key.ts&#x27;) = await import(pathToFileURL(file).href);
+
+const k1 = makeKey(&#x27;k1&#x27;);
+const k2 = makeKey(&#x27;k2&#x27;);
+const same = (a: KeyObject | null, jwk: JsonWebKey) =&gt; {
+  assert.ok(a !== null, &#x27;鍵が返っていません&#x27;);
+  assert.ok(createPublicKey({ key: jwk, format: &#x27;jwk&#x27; }).equals(a), &#x27;違う鍵です&#x27;);
+};
+
+test(&#x27;kid が合う鍵を、KeyObject（createPublicKey の結果）で返す&#x27;, () =&gt; {
+  same(pickKey([k1.jwk, k2.jwk], { alg: &#x27;RS256&#x27;, kid: &#x27;k2&#x27; }), k2.jwk);
+  same(pickKey([k1.jwk, k2.jwk], { alg: &#x27;RS256&#x27;, kid: &#x27;k1&#x27; }), k1.jwk);
+});
+
+test(&#x27;alg が RS256 でなければ null（none・HS256・無い）&#x27;, () =&gt; {
+  for (const alg of [&#x27;none&#x27;, &#x27;HS256&#x27;, &#x27;RS512&#x27;, undefined]) assert.equal(pickKey([k1.jwk], { alg, kid: &#x27;k1&#x27; }), null, String(alg));
+});
+
+test(&#x27;kid が合う鍵が無ければ null&#x27;, () =&gt; {
+  assert.equal(pickKey([k1.jwk, k2.jwk], { alg: &#x27;RS256&#x27;, kid: &#x27;k3&#x27; }), null);
+});
+
+test(&#x27;kid が無いときは、使える鍵が1つだけならそれ、2つ以上なら null&#x27;, () =&gt; {
+  same(pickKey([k1.jwk], { alg: &#x27;RS256&#x27; }), k1.jwk);
+  assert.equal(pickKey([k1.jwk, k2.jwk], { alg: &#x27;RS256&#x27; }), null);
+});
+
+test(&#x27;RSA でない鍵、use が sig でない鍵、alg が RS256 でない鍵は使わない&#x27;, () =&gt; {
+  const ec = { ...generateKeyPairSync(&#x27;ec&#x27;, { namedCurve: &#x27;P-256&#x27; }).publicKey.export({ format: &#x27;jwk&#x27; }), kid: &#x27;k1&#x27; };
+  assert.equal(pickKey([ec], { alg: &#x27;RS256&#x27;, kid: &#x27;k1&#x27; }), null);
+  assert.equal(pickKey([{ ...k1.jwk, use: &#x27;enc&#x27; }], { alg: &#x27;RS256&#x27;, kid: &#x27;k1&#x27; }), null);
+  assert.equal(pickKey([{ ...k1.jwk, alg: &#x27;PS256&#x27; }], { alg: &#x27;RS256&#x27;, kid: &#x27;k1&#x27; }), null);
+  // use・alg が書いていない鍵は使ってよい
+  const { use: _u, alg: _a, ...plain } = k1.jwk;
+  same(pickKey([plain], { alg: &#x27;RS256&#x27;, kid: &#x27;k1&#x27; }), k1.jwk);
+});
+
+test(&#x27;壊れた鍵（n が無い）なら、例外ではなく null&#x27;, () =&gt; {
+  const { n: _n, ...broken } = k1.jwk;
+  assert.equal(pickKey([broken], { alg: &#x27;RS256&#x27;, kid: &#x27;k1&#x27; }), null);
+});
+
+test(&#x27;型: tsc のエラーが無い&#x27;, () =&gt; {
+  assert.deepEqual(typeErrors([file]), []);
+});</pre></div></details></div>
+<div class="sample" id="f-exercises-pick-key-ts"><h4>exercises/pick-key.ts</h4><pre class="code js" data-cap="exercises/pick-key.ts">// 第54章 練習問題3: JWKS から、ID トークンを確かめる公開鍵を選ぶ（本文4節）
+import { createPublicKey, type JsonWebKey, type KeyObject } from &#x27;node:crypto&#x27;;
+
+export type JwtHeader = { alg?: unknown; kid?: unknown };
+
+export function pickKey(keys: readonly JsonWebKey[], header: JwtHeader): KeyObject | null {
+  // ここを書く
+  void createPublicKey;
+  throw new Error(`まだ書いていません: ${keys.length} ${JSON.stringify(header)}`);
+}</pre></div>
+<div class="sample" id="f-exercises-predict-md"><h4>exercises/predict.md</h4><details class="code-fold"><summary>コードを見る（48 行）</summary><div class="inner"><pre class="code sh-file" data-cap="exercises/predict.md"># 練習問題4 考えて答える
+
+本文を読み返しながら、それぞれ2〜4行で答えてください。答えは、このファイルの「答え:」の後に書いてかまいません。模範解答は [../solutions/README.md](../solutions/README.md) の「問題4」にあります。
+
+## (1) state を確かめないと
+
+`state`・PKCE・`nonce` のどれも確かめない、古い作りのログインのアプリがあったとします。攻撃者が、自分のアカウント（IdP の bob）でログインを途中まで進めて手に入れた `…/auth/callback?code=…&amp;state=…` の URL を、alice に開かせると、何が起きるでしょう。alice が困るのは、その後にどんなことをしたときでしょう。また、本文5節の `oidc-client.ts` が同じ URL を受け取ったら、`state`・PKCE・`nonce` のそれぞれが、どこで止めるでしょう。
+
+答え:
+
+## (2) redirect_uri を少し変える
+
+本文3.1節の URL の `redirect_uri` を、次の3つに変えて開くと、それぞれどうなるでしょう。予想してから、`npm run idp` を動かして確かめてください。
+
+- `http://127.0.0.1:9647/auth/callback/`（最後に `/`）
+- `http://localhost:9647/auth/callback`
+- `http://127.0.0.1:9647/auth/callback?next=/tasks`
+
+IdP が「だいたい合っていれば戻す」作りだと、何が困るかも書いてください。
+
+答え:
+
+## (3) PKCE と client_secret
+
+このアプリは `client_secret` を持っているので、盗まれたコードを攻撃者が `token_endpoint` に送っても、`client_secret` が無ければ断られます。それでも PKCE を使う理由を、次の2つの場面で考えてください。
+
+- `client_secret` を持てないアプリ（スマートフォンのアプリ、ブラウザだけの SPA）
+- `client_secret` を持っているアプリで、攻撃者が「盗んだコードを、自分のブラウザから、そのアプリの `/auth/callback` に送り込む」とき
+
+答え:
+
+## (4) ID トークンとアクセストークン
+
+アプリ A のログインで受け取った ID トークンを、アプリ B の API に `Authorization: Bearer …` で送ったら、B は受け付けるべきでしょうか。4節の表のどの確かめで止まるかと、なぜ止めるべきかを書いてください。
+
+答え:
+
+## (5) メールアドレスで結びつける
+
+6節の決まりを守らず、「同じメールアドレスなら、確認されていなくても同じ人」として結びつけるアプリがあったとします。練習用の IdP の bob（`email_verified: false`）を使って、どんなことが起こりうるかを説明してください（実際に試す必要はありません）。
+
+答え:
+
+## (6) トークンをどこに置くか
+
+SPA（第8部）で OpenID Connect のログインを作るとき、「IdP からもらったアクセストークンを `localStorage` に入れて、`fetch` のたびに `Authorization` ヘッダに付ける」作りと、「アプリのサーバ（5節）がトークンを受け取ってセッションに置き、ブラウザにはセッションの Cookie（`HttpOnly`）だけを渡す」作りがあります。XSS（第55章）が1つあったとき、それぞれ何が漏れるかを比べてください。
+
+答え:</pre></div></details></div>
+<div class="sample" id="f-exercises-tsconfig-json"><h4>exercises/tsconfig.json</h4><pre class="code js" data-cap="exercises/tsconfig.json">{
+  &quot;extends&quot;: &quot;../../tsconfig.base.json&quot;,
+  &quot;include&quot;: [&quot;.&quot;]
+}</pre></div>
+<div class="sample" id="f-exercises-typecheck-ts"><h4>exercises/typecheck.ts</h4><pre class="code js" data-cap="exercises/typecheck.ts">// テストの部品: TypeScript の型の確かめ（tsc と同じもの）を、テストの中から動かす。書き換えなくてよいファイル
+// typeErrors([ファイル, …]) は、そのファイル（と、そこから import しているファイル）の型のエラーを、文字列の配列で返す
+// 設定は、ファイルのフォルダから上にたどって最初に見つかった tsconfig.json を使う
+import path from &#x27;node:path&#x27;;
+import ts from &#x27;typescript&#x27;;
+
+export function typeErrors(files: string[]): string[] {
+  const dir = path.dirname(files[0] ?? &#x27;.&#x27;);
+  const configPath = ts.findConfigFile(dir, ts.sys.fileExists);
+  if (configPath === undefined) throw new Error(`tsconfig.json が見つかりません: ${dir}`);
+  const { config } = ts.readConfigFile(configPath, ts.sys.readFile);
+  const { options } = ts.parseJsonConfigFileContent(config, ts.sys, path.dirname(configPath));
+  const program = ts.createProgram(files, options);
+  return ts.getPreEmitDiagnostics(program).map((d) =&gt; {
+    const message = ts.flattenDiagnosticMessageText(d.messageText, &#x27;\n&#x27;);
+    if (d.file === undefined || d.start === undefined) return `error TS${d.code}: ${message}`;
+    const { line, character } = d.file.getLineAndCharacterOfPosition(d.start);
+    const name = path.relative(process.cwd(), d.file.fileName);
+    return `${name}(${line + 1},${character + 1}): error TS${d.code}: ${message}`;
+  });
+}
+
+/** basics.ts → 同じフォルダの basics.check.ts */
+export function checkFileOf(file: string): string {
+  return file.replace(/\.ts$/, &#x27;.check.ts&#x27;);
+}</pre></div>
+<div class="sample" id="f-exercises-verify-id-token-test-ts"><h4>exercises/verify-id-token.test.ts</h4><details class="code-fold"><summary>コードを見る（82 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/verify-id-token.test.ts">// 練習問題5 のテスト
+// 使い方: node --test verify-id-token.test.ts
+//   模範解答を試す: MODULE=../solutions/verify-id-token.ts node --test verify-id-token.test.ts
+import { test } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import path from &#x27;node:path&#x27;;
+import { pathToFileURL } from &#x27;node:url&#x27;;
+import { makeKey, signRs256 } from &#x27;./keys.ts&#x27;;
+import { typeErrors } from &#x27;./typecheck.ts&#x27;;
+
+const file = path.resolve(import.meta.dirname, process.env.MODULE ?? &#x27;./verify-id-token.ts&#x27;);
+const { verifyIdToken }: typeof import(&#x27;./verify-id-token.ts&#x27;) = await import(pathToFileURL(file).href);
+
+const ISSUER = &#x27;http://127.0.0.1:9640&#x27;;
+const NOW = Date.UTC(2026, 10, 18, 9, 0, 0);
+const NOW_SEC = NOW / 1000;
+const key = makeKey(&#x27;k1&#x27;);
+const other = makeKey(&#x27;k1&#x27;); // 同じ kid の、別の鍵
+const keys = [key.jwk];
+const opts = { issuer: ISSUER, clientId: &#x27;task-app&#x27;, nonce: &#x27;n-1&#x27;, now: NOW };
+const claims = { iss: ISSUER, sub: &#x27;u-1001&#x27;, aud: &#x27;task-app&#x27;, iat: NOW_SEC, exp: NOW_SEC + 300, nonce: &#x27;n-1&#x27;, email: &#x27;alice@example.com&#x27; };
+const header = { alg: &#x27;RS256&#x27;, typ: &#x27;JWT&#x27;, kid: &#x27;k1&#x27; };
+const make = (c: Record&lt;string, unknown&gt; = claims, h: Record&lt;string, unknown&gt; = header, k = key.privateKey) =&gt; signRs256(h, c, k);
+
+test(&#x27;正しいトークン: { ok: true, claims }&#x27;, () =&gt; {
+  assert.deepEqual(verifyIdToken(make(), keys, opts), { ok: true, claims });
+});
+
+test(&#x27;malformed: 3つに分かれない・JSON でない&#x27;, () =&gt; {
+  const [h, p] = make().split(&#x27;.&#x27;);
+  for (const t of [&#x27;abc&#x27;, `${h}.${p}`, `${h}.${p}.`, `${h}.${Buffer.from(&#x27;[]&#x27;).toString(&#x27;base64url&#x27;)}.abc`]) {
+    assert.deepEqual(verifyIdToken(t, keys, opts), { ok: false, error: &#x27;malformed&#x27; }, t);
+  }
+});
+
+test(&#x27;alg: RS256 以外&#x27;, () =&gt; {
+  assert.deepEqual(verifyIdToken(make(claims, { ...header, alg: &#x27;HS256&#x27; }), keys, opts), { ok: false, error: &#x27;alg&#x27; });
+  assert.deepEqual(verifyIdToken(make(claims, { ...header, alg: &#x27;none&#x27; }), keys, opts), { ok: false, error: &#x27;alg&#x27; });
+});
+
+test(&#x27;key: kid が合う鍵が無い&#x27;, () =&gt; {
+  assert.deepEqual(verifyIdToken(make(claims, { ...header, kid: &#x27;k9&#x27; }), keys, opts), { ok: false, error: &#x27;key&#x27; });
+});
+
+test(&#x27;signature: 別の秘密鍵で署名した・中身を書き換えた&#x27;, () =&gt; {
+  assert.deepEqual(verifyIdToken(make(claims, header, other.privateKey), keys, opts), { ok: false, error: &#x27;signature&#x27; });
+  const [h, , s] = make().split(&#x27;.&#x27;);
+  const changed = Buffer.from(JSON.stringify({ ...claims, sub: &#x27;u-1002&#x27; })).toString(&#x27;base64url&#x27;);
+  assert.deepEqual(verifyIdToken(`${h}.${changed}.${s}`, keys, opts), { ok: false, error: &#x27;signature&#x27; });
+});
+
+test(&#x27;iss・aud が違う。aud が配列なら azp が自分であること&#x27;, () =&gt; {
+  assert.deepEqual(verifyIdToken(make({ ...claims, iss: &#x27;http://127.0.0.1:9641&#x27; }), keys, opts), { ok: false, error: &#x27;iss&#x27; });
+  assert.deepEqual(verifyIdToken(make({ ...claims, aud: &#x27;other-app&#x27; }), keys, opts), { ok: false, error: &#x27;aud&#x27; });
+  assert.equal(verifyIdToken(make({ ...claims, aud: [&#x27;task-app&#x27;] }), keys, opts).ok, true);
+  assert.deepEqual(verifyIdToken(make({ ...claims, aud: [&#x27;task-app&#x27;, &#x27;other-app&#x27;] }), keys, opts), { ok: false, error: &#x27;aud&#x27; });
+  assert.equal(verifyIdToken(make({ ...claims, aud: [&#x27;task-app&#x27;, &#x27;other-app&#x27;], azp: &#x27;task-app&#x27; }), keys, opts).ok, true);
+});
+
+test(&#x27;expired: exp + leewaySec（既定 60）を過ぎたら。exp が無いのも expired&#x27;, () =&gt; {
+  const t = make();
+  assert.equal(verifyIdToken(t, keys, { ...opts, now: (NOW_SEC + 359) * 1000 }).ok, true);
+  assert.deepEqual(verifyIdToken(t, keys, { ...opts, now: (NOW_SEC + 360) * 1000 }), { ok: false, error: &#x27;expired&#x27; });
+  assert.deepEqual(verifyIdToken(t, keys, { ...opts, now: (NOW_SEC + 301) * 1000, leewaySec: 0 }), { ok: false, error: &#x27;expired&#x27; });
+  const { exp: _e, ...noExp } = claims;
+  assert.deepEqual(verifyIdToken(make(noExp), keys, opts), { ok: false, error: &#x27;expired&#x27; });
+});
+
+test(&#x27;iat: 未来に発行されたことになっているもの（leewaySec をこえて）&#x27;, () =&gt; {
+  assert.deepEqual(verifyIdToken(make({ ...claims, iat: NOW_SEC + 120 }), keys, opts), { ok: false, error: &#x27;iat&#x27; });
+  assert.equal(verifyIdToken(make({ ...claims, iat: NOW_SEC + 30 }), keys, opts).ok, true);
+});
+
+test(&#x27;nonce: 違う・無い&#x27;, () =&gt; {
+  assert.deepEqual(verifyIdToken(make({ ...claims, nonce: &#x27;n-2&#x27; }), keys, opts), { ok: false, error: &#x27;nonce&#x27; });
+  const { nonce: _n, ...noNonce } = claims;
+  assert.deepEqual(verifyIdToken(make(noNonce), keys, opts), { ok: false, error: &#x27;nonce&#x27; });
+});
+
+test(&#x27;型: tsc のエラーが無い&#x27;, () =&gt; {
+  assert.deepEqual(typeErrors([file]), []);
+});</pre></div></details></div>
+<div class="sample" id="f-exercises-verify-id-token-ts"><h4>exercises/verify-id-token.ts</h4><pre class="code js" data-cap="exercises/verify-id-token.ts">// 第54章 練習問題5: ID トークンを確かめて、失敗の理由を値で返す（本文4節の verifyIdToken を変える）
+import { createPublicKey, verify, type JsonWebKey } from &#x27;node:crypto&#x27;;
+
+export type IdTokenError = &#x27;malformed&#x27; | &#x27;alg&#x27; | &#x27;key&#x27; | &#x27;signature&#x27; | &#x27;iss&#x27; | &#x27;aud&#x27; | &#x27;expired&#x27; | &#x27;iat&#x27; | &#x27;nonce&#x27;;
+export type IdTokenResult = { ok: true; claims: Record&lt;string, unknown&gt; } | { ok: false; error: IdTokenError };
+export type IdTokenOptions = { issuer: string; clientId: string; nonce: string; now?: number; leewaySec?: number };
+
+export function verifyIdToken(idToken: string, keys: readonly JsonWebKey[], options: IdTokenOptions): IdTokenResult {
+  // ここを書く（練習問題3 の pickKey や、第52章 練習問題2 の decodePart を、このファイルにコピーして使ってよい）
+  void createPublicKey;
+  void verify;
+  void keys;
+  void options;
+  throw new Error(`まだ書いていません: ${idToken}`);
+}</pre></div>
+</article>
+</section>
+  </main>
+</div>
+
+<script src="../../../html-assets/course.js"></script>
+<script src="../../../html-assets/vendor/typescript.js"></script>
+<script src="../../../html-assets/vendor/ts-libs.js"></script>
+<script src="../../../html-assets/ts-lab.js"></script>
+<script src="../../../html-assets/js-lab.js"></script>
+<script src="ch54.js"></script>
+</body>
+</html>

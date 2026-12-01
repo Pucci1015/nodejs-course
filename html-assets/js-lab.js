@@ -543,9 +543,11 @@ function runner(root) {
     }
     return code;
   }
+  // import.meta.main（Node.js 24.2 から）は、入り口のファイルでだけ true にする（AsyncFunction の中では import.meta が書けない）
+  const meta = (code, isEntry) => code.replace(/\bimport\.meta\.main\b/g, isEntry ? 'true' : 'false');
   function program() {
     if (!multi) {
-      let code = useLibs(tas[0].value);
+      let code = meta(useLibs(tas[0].value), true);
       if (isTs) code = window.TsLab.strip(code, name);
       return code;
     }
@@ -553,7 +555,7 @@ function runner(root) {
     const mods = {};
     for (const ta of tas) {
       const f = fileOf(ta);
-      let code = useLibs(ta.value);
+      let code = meta(useLibs(ta.value), ta === entryTa);
       if (isTsName(f)) code = window.TsLab.strip(code, f, { keepExports: true });
       mods[f] = linkModule(code, f, names);
     }

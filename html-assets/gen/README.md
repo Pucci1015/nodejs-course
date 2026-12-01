@@ -74,4 +74,5 @@ $ python3 check/glossary-hits.py ch39 ch40   # 用語集の「探す文字」が
 | `mkrunners.py` | `hand/<key>/runners.txt` から `figs.tpl.html` と `conf.json`（`scripts`・`embed`）を作る |
 | `terms.py` | 用語の下調べ。`python3 terms.py <章のフォルダ> --all` で、節の一覧と、用語らしい語（カタカナ・略語）が最初に出る所を出す（これまでの章の用語集にある語は出さない）。説明なしで出てくる語を探して、Markdown を直すのに使う |
 | `hand/` | 章ごとの手で書いたもの（上の表） |
+| `shared/` | いくつかの章で使う、手で書いたもの。`crypto-lite.js` は、ブラウザに無い `Buffer`・`node:crypto` の一部（`createHash`・`createHmac` の sha256、`timingSafeEqual`、`randomBytes`）の写しで、「▶ 動かす」の prelude に `embed` で入れる（第52・54章。sha256 と HMAC は 300 通りの入力で Node.js と同じ結果になることを確かめた） |
 | `check/` | Playwright で確かめるスクリプト |

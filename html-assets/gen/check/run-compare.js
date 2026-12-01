@@ -55,7 +55,7 @@ function flatten(file, seen = new Set()) {
       };
       const AsyncFunction = (async () => {}).constructor;
       try {
-        const js = isTs ? TsLab.strip(code) : code;
+        const js = (isTs ? TsLab.strip(code) : code).replace(/\bimport\.meta\.main\b/g, 'true'); // js-lab.js と同じく、入り口では true
         const pre = /DatabaseSync/.test(js) ? 'const { DatabaseSync } = await NodeSqlite.load();\n' : '';
         await new AsyncFunction('console', `'use strict';\n${pre}${js}`)(cons);
       } catch (e) {

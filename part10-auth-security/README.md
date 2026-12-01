@@ -37,6 +37,7 @@ $ bash （ここに Finder から part10-auth-security フォルダの中の set
 | `samples/` | 「手を動かす」で書くプログラムの完成形（`samples/README.md` に一覧と動かし方） |
 | `exercises/` | 練習問題（`README.md`）と、問題で使うファイル |
 | `solutions/` | 模範解答（`README.md`）と、解答のファイル |
+| `html/` | HTML 版（`index.html` を Finder でダブルクリックして開く）。本文・練習問題と解答・サンプルを1つのページにまとめ、1つずつ進める図、ページの中で TypeScript を動かす「▶ 動かす」、試せる部品、用語の説明を足したもの |
 
 - コードは第7部からと同じく TypeScript（`.ts`）で、`node x.ts` で動かし、`npx tsc` で型を確かめます
 - 練習問題は `node --test x.test.ts` で確かめます。模範解答は `MODULE=../solutions/x.ts node --test x.test.ts` のように指定して確かめられます。テストの中に、型の間違いを `tsc` で調べるテストも入っています

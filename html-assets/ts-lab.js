@@ -3,7 +3,7 @@
    js-lab.js の「▶ 動かす」（.runner）は、data-name が .ts で終わるときに、この部品を使う:
      - 「▶ 動かす」: 型を消して（ts.transpileModule）から動かす。Node.js の型の除去（node x.ts）と同じく、型は確かめない
      - 「tsc で確かめる」: 第7部の tsconfig.base.json と同じ設定で型を確かめ、npx tsc と同じ形でエラーを出す
-   違うこと: @types/node は入れていない（大きいため）。console・setTimeout などは、下の NODE_LITE で短く宣言した。
+   違うこと: @types/node は入れていない（大きいため）。console・setTimeout・Buffer・node:crypto の一部などは、下の NODE_LITE で短く宣言した。
    lib は es2024 だけ（tsconfig.base.json と同じ）。確かめるファイルは1つだけ（./ の import は「見つからない」になる）。
    パッケージの型は、vendor/ts-types-<名前>.js を読んだものだけ使える（例: ts-types-zod.js で import * as z from 'zod'）。 */
 (() => {
@@ -23,6 +23,29 @@ declare function setTimeout<TArgs extends any[]>(callback: (...args: TArgs) => v
 declare function clearTimeout(timeoutId: number | undefined): void;
 declare function structuredClone<T = any>(value: T): T;
 declare function queueMicrotask(callback: () => void): void;
+interface ImportMeta {
+  main: boolean;
+  dirname: string;
+  filename: string;
+}
+type BufferEncoding = 'utf8' | 'hex' | 'base64' | 'base64url';
+declare class Buffer extends Uint8Array {
+  static from(data: string, encoding?: BufferEncoding): Buffer;
+  static from(data: ArrayLike<number>): Buffer;
+  toString(encoding?: BufferEncoding): string;
+}
+declare module 'node:crypto' {
+  interface Hash {
+    update(data: string | Uint8Array): Hash;
+    digest(): Buffer;
+    digest(encoding: BufferEncoding): string;
+  }
+  export function createHash(algorithm: string): Hash;
+  export function createHmac(algorithm: string, key: string | Uint8Array): Hash;
+  export function timingSafeEqual(a: Uint8Array, b: Uint8Array): boolean;
+  export function randomBytes(size: number): Buffer;
+  export function randomUUID(): string;
+}
 `;
 
   // 第7部の tsconfig.base.json と同じ設定（types だけ、@types/node の代わりに NODE_LITE）

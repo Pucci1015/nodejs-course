@@ -1,0 +1,2358 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<!-- この HTML は ch55-web-security の README.md・exercises・solutions・samples から作ったものです。
+     中身を直すときは、まず Markdown とコードを直し、HTML にも同じ変更を入れてください（html/README.md）。
+     共通の見た目と動きは ../../../html-assets/、この章だけのものは ch55.css・ch55.js にあります。 -->
+<title>第55章 Web セキュリティの総点検</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+JP:wght@400;500;700&family=JetBrains+Mono:wght@400;600&display=swap">
+
+<link rel="stylesheet" href="../../../html-assets/course.css">
+<link rel="stylesheet" href="ch55.css">
+</head>
+<body>
+<header class="top">
+  <div class="top-inner">
+    <div class="crumb">第10部 認証とセキュリティ ／ ch55-web-security</div>
+    <div class="title-row">
+      <h1>第55章 Web セキュリティの総点検</h1>
+      <div class="progress" title="「やった」「できた」に付けた印の数（このブラウザにだけ保存されます）">
+        <span class="bar"><i id="prog-bar"></i></span><span id="prog-text">0 / 0</span>
+      </div>
+    </div>
+    <nav class="tabs" aria-label="ページの切り替え">
+      <a href="#text" data-tab="text">本文</a>
+      <a href="#exercises" data-tab="exercises">練習問題と解答</a>
+      <a href="#samples" data-tab="samples">サンプルのコード</a>
+    </nav>
+  </div>
+</header>
+
+<div class="wrap">
+  <div class="toc-col">
+    <button class="btn toc-toggle" id="toc-toggle" aria-expanded="false" aria-controls="toc">目次を開く</button>
+    <nav class="toc" id="toc" aria-label="目次"><ol id="toc-list"></ol></nav>
+  </div>
+  <main>
+<section class="view" id="view-text" data-view="text">
+<article>
+<h2 id="intro" data-toc="はじめに">はじめに</h2>
+<p class="lead">ここまでの部で、XSS・CSRF・SQL インジェクション・パストラバーサルなどへの備えを、その場その場で学んできました。この章では、それを1つの表にまとめて点検し、まだ足りない所（セキュリティのヘッダ、CSP、認可の漏れ、SSRF、依存パッケージ、エラーの見せ方）を埋めます。どれも「自分のアプリが、正しく断るか」を確かめる形で進めます。</p>
+<div class="tbl"><table><tr><th>項目</th><th>内容</th></tr><tr><td>所要時間の目安</td><td>5〜6時間</td></tr><tr><td>前提</td><td>第4部 第19〜22章（パストラバーサル・XSS・CSRF）、第6部 第31章（プレースホルダ）、第3部 第14・15章（npm、<code>execFile</code>）、第51〜54章</td></tr><tr><td>この章のゴール</td><td>helmet でセキュリティのヘッダを付け、1つずつの意味を説明できる / CSP の nonce で、決めたスクリプトだけを動かせる / XSS・CSRF・インジェクションの備えを、どこで何をするかの表で点検できる / 認可の漏れ（ほかの人のデータ）を、持ち主を条件に入れて防げる / 利用者が書いた URL にサーバから取りに行くときの危険（SSRF）を説明し、確かめる関数を書ける / <code>npm audit</code> の結果を読んで、どう対応するかを決められる / エラーの中身を利用者に見せず、ログに残せる</td></tr></table></div>
+<div class="tbl"><table><tr><th>フォルダ</th><th>中身</th></tr><tr><td><a href="#samples">samples/</a></td><td>本文で書くプログラムの完成形</td></tr><tr><td><a href="#exercises">exercises/</a></td><td>練習問題（テストで確かめる）</td></tr><tr><td><a href="#exercises">solutions/</a></td><td>模範解答</td></tr></table></div>
+<div class="note">
+<span class="note-title">このページの使い方</span>
+<ul>
+<li>このページは、章の <code>README.md</code>・練習問題・模範解答・サンプルを1つにまとめ、<strong>動く図</strong>、<strong>試せる部品</strong>、<strong>実行結果の再生</strong>を足したものです。黒い枠の「ターミナル」は、<b>▶ 動かす</b>を押すと、コマンドを打って結果が出る様子を再生します。本物ではないので、<strong>実際の Mac のターミナルでも必ず打ってください</strong>。</li>
+<li>「手を動かす」と練習問題には印（<b>やった</b> / <b>できた</b>）を付けられます。印はこのブラウザにだけ保存されます。</li>
+<li>「式と結果」の表は、<b>予想してから押す</b>で結果が出ます。先に自分で予想するか、REPL に打ってから押してください。</li>
+<li>点線が付いた語に触れると、短い説明が出ます。上のタブの「用語集」で一覧を見られます。</li>
+<li>広い画面では、タブの右の<b>本文と並べて見る</b>で、左に本文、右に練習問題を並べられます。</li>
+</ul>
+</div>
+<div class="note tip"><span class="note-title">読み方</span><ul><li>この章のコマンドは、<code>~/dev/part10/ch55-web-security/</code> で実行します。手を動かして作るファイルは、このフォルダの直下に作ります。
+<pre class="code sh">$ cd ~/dev/part10/ch55-web-security</pre></li><li>「手を動かす」のサーバは、どれもポート <strong>9657</strong> を使います。1つ動かしたら <code>Ctrl+C</code> で止めてから、次へ進みます。</li><li><strong>攻撃の仕組みを試すのは、自分の Mac の中で動かしているサーバだけにします。</strong> ほかの人のサイトに試すのは、たとえ「確かめるだけ」でも、法律（不正アクセス禁止法など）に触れることがあります。この章も、攻撃に使う入力は書かず、「<code>&#x27;</code> を含む名前」「別のサイトからのリクエスト」のような、ふつうに起きることで確かめます。</li></ul></div>
+<h3 id="later">この章で学ぶことを、後でどこで使うか</h3>
+<div class="tbl"><table><tr><th>この章で学ぶこと</th><th>後で使う場面</th></tr><tr><td>helmet と CSP（2・3節）</td><td>成果物（API と画面のヘッダ）、第12部（本番の HTTPS と HSTS）</td></tr><tr><td>CSRF の点検と Fetch Metadata（5節）</td><td>成果物（Cookie のセッションで動く API）</td></tr><tr><td>認可の漏れ（7節）</td><td>成果物（自分のタスクだけ）、第13部</td></tr><tr><td>SSRF（8節）</td><td>第12部 第63章（画像の URL・署名付き URL）、第64章（Webhook）</td></tr><tr><td><code>npm audit</code> と依存パッケージ（9節）</td><td>第11部 第59章（CI で毎回確かめる）</td></tr><tr><td>エラーとログ（10節）</td><td>第12部 第66章（ログとエラーの監視）</td></tr></table></div>
+<h2 id="s1" data-toc="1. 点検の地図">1. 点検の地図</h2>
+<p><strong>OWASP</strong>（Open Worldwide Application Security Project）は、Web アプリの危険を調べて公開している団体です。よく起きる危険の上位 10 を「<strong>OWASP Top 10</strong>」としてまとめています。執筆時点の最新は 2025 年版です（内容は版ごとに変わるので、必ず公式 <a href="https://owasp.org/Top10/" target="_blank" rel="noopener">https://owasp.org/Top10/</a> で確かめてください）。この教材のどこで備えたかを並べます。</p>
+<div class="tbl"><table><tr><th>番号</th><th>危険</th><th>例</th><th>この教材</th></tr><tr><td>A01</td><td>アクセス制御の不備（Broken Access Control）</td><td>ほかの人のタスクが読める・消せる、SSRF</td><td>第51章 7節、この章の7・8節</td></tr><tr><td>A02</td><td>セキュリティの設定ミス</td><td>ヘッダが無い、開発用の設定のまま公開、エラーの中身を見せる</td><td>この章の2・3・10節、第52章（Cookie の属性）</td></tr><tr><td>A03</td><td>ソフトウェアのサプライチェーンの失敗</td><td>危険のある依存パッケージ、install scripts</td><td>第3部 第14章 12節、この章の9節</td></tr><tr><td>A04</td><td>暗号の失敗</td><td>パスワードを SHA-256 で保存、HTTP で送る</td><td>第2部 第8章、第51章 2〜3節</td></tr><tr><td>A05</td><td>インジェクション</td><td>SQL・コマンド・XSS</td><td>第4部 第21章、第6部 第31章、この章の4・6節</td></tr><tr><td>A06</td><td>安全でない設計</td><td>パスワードの再設定のトークンが何度でも使える</td><td>第53章 4・6節</td></tr><tr><td>A07</td><td>認証の失敗</td><td>総当たり、セッション固定化、ユーザーの列挙</td><td>第51〜52章</td></tr><tr><td>A08</td><td>ソフトウェアとデータの完全性の失敗</td><td>署名を確かめない JWT、ロックファイルを使わない</td><td>第52章 7節、第54章 4節、この章の9節</td></tr><tr><td>A09</td><td>ログと警告の失敗</td><td>失敗のログが無い、ログに秘密を書く</td><td>第5部 第26章、この章の10節</td></tr><tr><td>A10</td><td>例外的な状態の扱いの誤り</td><td>エラーのときに認可を飛ばす、例外でサーバが止まる</td><td>第3部 第12〜13章、この章の10節</td></tr></table></div>
+<p><strong>Flask では</strong>: Flask にはセキュリティのヘッダを付ける仕組みが入っていないので、Flask-Talisman などの拡張を使います。CSRF は Flask-WTF の <code>CSRFProtect</code>、XSS は Jinja2 の自動エスケープ、SQL は SQLAlchemy のプレースホルダが受け持ちます。この章では、それぞれに当たるものを Express で点検します。</p>
+<h2 id="s2" data-toc="2. セキュリティのヘッダ">2. セキュリティのヘッダ</h2>
+<p>ブラウザには、「このページでは、これをしないで」と応答のヘッダで頼める仕組みがいくつもあります。<strong>helmet</strong> は、そのヘッダをまとめて付ける Express のミドルウェアです。</p>
+<h3 id="s2-1">2.1 手を動かす: helmet の前と後</h3>
+<p>まず helmet なしの <code>plain.ts</code> を作ります。</p>
+<pre class="code js" data-cap="TypeScript">import express from &#x27;express&#x27;;
+
+const app = express();
+
+app.get(&#x27;/&#x27;, (_req, res) =&gt; {
+  res.type(&#x27;html&#x27;).send(&#x27;&lt;!doctype html&gt;&lt;meta charset=&quot;utf-8&quot;&gt;&lt;title&gt;ヘッダ&lt;/title&gt;&lt;p&gt;こんにちは&lt;/p&gt;&#x27;);
+});
+
+app.listen(9657, &#x27;127.0.0.1&#x27;, () =&gt; console.log(&#x27;http://127.0.0.1:9657&#x27;));</pre>
+<pre class="code sh">$ node plain.ts</pre>
+<p>別のターミナルで、応答のヘッダだけを見ます（<code>-I</code> は HEAD で聞いてヘッダだけを表示する。第2部 第6章）。</p>
+<div class="sim" data-sim="te-s2-1-1"></div>
+<p><code>Ctrl+C</code> で止め、<code>headers.ts</code> として、<code>import helmet from &#x27;helmet&#x27;;</code> と <code>app.use(helmet());</code> の2行を足したものを作って動かします（<a href="#f-samples-headers-ts">samples/headers.ts</a>）。</p>
+<div class="sim" data-sim="te-s2-1-2"></div>
+<p><code>X-Powered-By: Express</code> が消え、12 個のヘッダが増えました（helmet 8.3.0 の既定）。大事なものを見ます。</p>
+<div class="tbl"><table><tr><th>ヘッダ</th><th>意味</th><th>防ぐこと</th></tr><tr><td><code>Content-Security-Policy</code></td><td>このページで、どこから来たスクリプト・画像などを使ってよいか（3節）</td><td>XSS の被害を小さくする</td></tr><tr><td><code>Strict-Transport-Security</code></td><td>この先1年（31536000 秒）は、このサイトに HTTPS でしかつながない（HSTS。第2部 第8章）</td><td>HTTP に落とされる中間者攻撃。<code>http://127.0.0.1</code> ではブラウザが無視する</td></tr><tr><td><code>X-Content-Type-Options: nosniff</code></td><td><code>Content-Type</code> を信じ、中身から種類を推測しない（第4部 第19章）</td><td>画像として上げたファイルがスクリプトとして動く</td></tr><tr><td><code>X-Frame-Options: SAMEORIGIN</code> と CSP の <code>frame-ancestors</code></td><td>ほかのサイトの <code>&lt;iframe&gt;</code> に入れさせない</td><td>透明な iframe の上でボタンを押させる（クリックジャッキング）</td></tr><tr><td><code>Referrer-Policy: no-referrer</code></td><td>リンクを踏んだ先に <code>Referer</code> を送らない</td><td>URL に入ったトークンなど（第53章）が外に漏れる</td></tr><tr><td><code>Cross-Origin-Opener-Policy: same-origin</code></td><td>別のオリジンから開かれたとき、<code>window.opener</code> でつながらない</td><td>開いた側のページを書き換えられる</td></tr><tr><td><code>X-Powered-By</code> を消す</td><td>何で作ったかを言わない</td><td>攻撃する側が、狙う弱点を選びやすくなるのを少し防ぐ（これだけで安全にはならない）</td></tr><tr><td><code>X-XSS-Protection: 0</code></td><td>古いブラウザの XSS フィルタを止める</td><td>フィルタ自体に問題があったため、今は「止める」が推奨</td></tr></table></div>
+<p>JSON だけを返す API にも、helmet は付けておきます。API の応答をブラウザで直接開かれることもあるからです。</p>
+<h2 id="s3" data-toc="3. CSP で、決めたスクリプトだけを動かす">3. CSP で、決めたスクリプトだけを動かす</h2>
+<p><strong>CSP</strong>（Content Security Policy）は、ページで動かしてよいものをサーバが決める仕組みです。XSS で <code>&lt;script&gt;</code> が紛れ込んでも、CSP が許していなければブラウザは動かしません。エスケープ（第4部 第21章）が第1の守りで、CSP は漏れたときの第2の守りです。</p>
+<p>helmet の既定は <code>script-src &#x27;self&#x27;</code>（同じオリジンのファイルだけ）です。ページの中に直接書いた <code>&lt;script&gt;…&lt;/script&gt;</code>（インライン）は動きません。どうしてもインラインで書きたいときは、<strong>nonce</strong>（ナンス。1回だけの値）を使います。</p>
+<h3 id="s3-1">3.1 手を動かす: nonce 付きの script</h3>
+<p><a href="#f-samples-csp-nonce-ts">samples/csp-nonce.ts</a> を開き、上から読みながら <code>csp-nonce.ts</code> として打ち込みます。要は次の3つです。</p>
+<pre class="code js" data-cap="TypeScript">// 1. リクエストごとに nonce を作る
+const nonce = randomBytes(16).toString(&#x27;base64&#x27;);
+// 2. CSP の script-src に &#x27;nonce-その値&#x27; を書く
+scriptSrc: [&quot;&#x27;self&#x27;&quot;, (_req, res) =&gt; `&#x27;nonce-${nonces.get(res) ?? &#x27;&#x27;}&#x27;`],
+// 3. 動かしてよい &lt;script&gt; にだけ、同じ値を書く
+&lt;script nonce=&quot;${nonce}&quot;&gt;…&lt;/script&gt;</pre>
+<div class="sim" data-sim="te-s3-1-1"></div>
+<p>ブラウザで <a href="http://127.0.0.1:9657/" target="_blank" rel="noopener">http://127.0.0.1:9657/</a> を開き、2つのボタンを押してから、DevTools の Console を見ます（Chromium で確かめました）。</p>
+<div class="tbl"><table><tr><th>ページの中のもの</th><th>動いたか</th><th>理由</th></tr><tr><td><code>&lt;script nonce=&quot;…&quot;&gt;</code></td><td>動く（「nonce 付きの script が動きました」）</td><td>CSP の nonce と同じ</td></tr><tr><td>nonce の無い <code>&lt;script&gt;</code></td><td>動かない。Console に <code>Executing inline script violates the following Content Security Policy directive…</code></td><td>nonce が無い</td></tr><tr><td><code>&lt;script src=&quot;/app.js&quot;&gt;</code></td><td>動く</td><td><code>&#x27;self&#x27;</code>（同じオリジンのファイル）</td></tr><tr><td><code>addEventListener</code> で付けたクリック</td><td>動く</td><td>nonce 付きの script の中で付けた</td></tr><tr><td><code>onclick=&quot;…&quot;</code> の属性</td><td>動かない。Console に <code>Executing inline event handler violates … &#x27;script-src-attr &#x27;none&#x27;&#x27;</code></td><td>属性に書いたスクリプトは <code>script-src-attr &#x27;none&#x27;</code> で禁止</td></tr></table></div>
+<p>XSS で紛れ込むのは、たいてい「nonce の無い script」か「<code>onclick</code> などの属性」です。攻撃する側は、リクエストごとに変わる nonce を知らないので、書けません。</p>
+<div class="tbl"><table><tr><th>気を付けること</th><th>理由</th></tr><tr><td>nonce はリクエストごとに作る。決まった値にしない</td><td>値を知られたら、その値を書いた script が動いてしまう</td></tr><tr><td>nonce を付けた <code>&lt;script&gt;</code> の中に、利用者の入力を入れない</td><td>nonce 付きの中身は、何でも動く</td></tr><tr><td><code>&#x27;unsafe-inline&#x27;</code> を <code>script-src</code> に書かない</td><td>インラインがすべて動き、CSP の意味がなくなる</td></tr><tr><td>入れる前に <code>Content-Security-Policy-Report-Only</code> で試す</td><td>止めずに、違反を Console（と報告先）に知らせるだけ。既存のページが壊れないか確かめられる</td></tr></table></div>
+<p><code>CSP_REPORT_ONLY=1 node csp-nonce.ts</code> で動かすと、ヘッダが <code>Content-Security-Policy-Report-Only</code> になり、すべてのスクリプトが動いたうえで、Console に違反が出ます。</p>
+<p>Vite でビルドした React の画面（第8部）は、スクリプトがすべてファイル（<code>/assets/index-….js</code>）なので、<code>script-src &#x27;self&#x27;</code> のままで動きます。CSP の指示（<code>default-src</code> など）の一覧は、練習問題1で自分で組み立てます。</p>
+<h2 id="s4" data-toc="4. XSS の点検">4. XSS の点検</h2>
+<p>XSS（クロスサイトスクリプティング）は、利用者の入力がページの HTML やスクリプトとして読まれてしまうことです。第4部 第21章と第8部 第41章で学んだ備えを、「どこに入れるか」ごとに並べます。</p>
+<div class="tbl"><table><tr><th>入れる場所</th><th>備え</th><th>学んだ所</th></tr><tr><td>HTML の本文・属性の値</td><td><code>escapeHtml</code>（<code>&amp;</code> <code>&lt;</code> <code>&gt;</code> <code>&quot;</code> <code>&#x27;</code>）、または React の JSX（自動でエスケープ）</td><td>第4部 第21章、第8部 第41章 2.3節</td></tr><tr><td>DOM に入れる（素の JavaScript）</td><td><code>textContent</code> を使う。<code>innerHTML</code> に入力を入れない</td><td>第2部 第10章、第8部 第39章</td></tr><tr><td><code>href</code>・<code>src</code> の URL</td><td><code>http:</code>・<code>https:</code> などだけを許す（<code>safeUrl</code>）。<code>javascript:</code> を入れない</td><td>第4部 第21章</td></tr><tr><td><code>&lt;script&gt;</code> の中の JSON</td><td><code>&lt;</code> などを <code>&lt;</code> に（<code>jsonForScript</code>）</td><td>第4部 第21章、第8部 第46章</td></tr><tr><td>React の <code>dangerouslySetInnerHTML</code></td><td>使わない。使うなら、決まったタグだけを残すライブラリ（DOMPurify など）を通す</td><td>第8部 第41章</td></tr><tr><td>メールの HTML</td><td><code>escapeHtml</code></td><td>第53章 5.1節</td></tr><tr><td>応答の <code>Content-Type</code></td><td>JSON は <code>application/json</code>、ファイルは正しい種類 + <code>nosniff</code></td><td>第4部 第19章、この章の2節</td></tr></table></div>
+<p>それでも漏れたときのために、CSP（3節）とセッションの Cookie の <code>HttpOnly</code>（第52章）で、被害を小さくします。</p>
+<h2 id="s5" data-toc="5. CSRF の点検">5. CSRF の点検</h2>
+<p>CSRF（クロスサイトリクエストフォージェリ）は、別のサイトのページから、利用者のブラウザに、こちらのサイトへのリクエストを送らせることです。ブラウザは Cookie を自動で付けるので、ログインしている人の操作として受け付けてしまいます。</p>
+<div class="tbl"><table><tr><th>備え</th><th>何をするか</th><th>学んだ所</th></tr><tr><td>GET で状態を変えない</td><td>状態を変えるのは POST・PATCH・DELETE だけ</td><td>第2部 第10章</td></tr><tr><td><code>SameSite=Lax</code> の Cookie</td><td>別のサイトからの POST・fetch に Cookie を付けない</td><td>第4部 第22章、第52章 3節</td></tr><tr><td><code>Origin</code> を確かめる</td><td>状態を変えるリクエストの <code>Origin</code> が自分か</td><td>第52章 5節</td></tr><tr><td>CSRF トークン</td><td>フォームに、セッションと結びついた値を入れる</td><td>第4部 第22章</td></tr><tr><td><strong>Fetch Metadata</strong>（<code>Sec-Fetch-Site</code>）</td><td>ブラウザが付ける「どこから来たか」を見る</td><td>この節</td></tr></table></div>
+<p>今のブラウザは、リクエストに <code>Sec-Fetch-*</code> ヘッダを付けます。ページの JavaScript から変えることはできません。</p>
+<div class="tbl"><table><tr><th>ヘッダ</th><th>値の例</th><th>意味</th></tr><tr><td><code>Sec-Fetch-Site</code></td><td><code>same-origin</code>・<code>same-site</code>・<code>cross-site</code>・<code>none</code></td><td>どこから来たか。<code>none</code> はアドレスバーやブックマーク</td></tr><tr><td><code>Sec-Fetch-Mode</code></td><td><code>navigate</code>・<code>cors</code>・<code>no-cors</code></td><td>ページの移動か、fetch か</td></tr><tr><td><code>Sec-Fetch-Dest</code></td><td><code>document</code>・<code>iframe</code>・<code>image</code>・<code>empty</code></td><td>何に使われるか。<code>empty</code> は fetch</td></tr></table></div>
+<h3 id="s5-1">5.1 手を動かす: 別のサイトからのリクエストを断る</h3>
+<p><a href="#f-samples-fetch-metadata-ts">samples/fetch-metadata.ts</a> の <code>rejectCrossSite</code> を読みながら、<code>fetch-metadata.ts</code> を作ります。</p>
+<pre class="code js" data-cap="TypeScript">function rejectCrossSite(req: Request, res: Response, next: NextFunction) {
+  const site = req.get(&#x27;sec-fetch-site&#x27;);
+  if (site === undefined) return next();
+  if (site === &#x27;same-origin&#x27; || site === &#x27;none&#x27;) return next();
+  if (req.method === &#x27;GET&#x27; &amp;&amp; req.get(&#x27;sec-fetch-mode&#x27;) === &#x27;navigate&#x27; &amp;&amp; req.get(&#x27;sec-fetch-dest&#x27;) === &#x27;document&#x27;) return next();
+  res.status(403).json({ detail: &#x27;別のサイトからのリクエストは受け付けません&#x27; });
+}</pre>
+<p><code>req.get(名前)</code> は、リクエストのヘッダを、名前の大文字小文字を問わずに読みます（無ければ <code>undefined</code>）。curl でヘッダを付けて、ブラウザのふりをします（<code>-H</code> はヘッダを足す。第2部 第6章）。</p>
+<div class="sim" data-sim="te-s5-1-1"></div>
+<p>Chromium で、<code>http://localhost:9657/</code> のページ（<code>127.0.0.1</code> とは別のサイト）から <code>http://127.0.0.1:9657/api/tasks</code> へ POST を送ると、ブラウザは <code>Sec-Fetch-Site: cross-site</code> を付け、サーバは 403 を返しました。同じオリジンのページからの fetch は 201 でした。</p>
+<p>ヘッダが無いリクエストを通すのは、古いブラウザと、curl のようなブラウザでないものを止めないためです。ブラウザでないものは、利用者の Cookie を勝手に付けないので、CSRF にはなりません。Fetch Metadata は <code>SameSite</code> と <code>Origin</code> の確かめに重ねる備えで、1つだけに頼りません。</p>
+<div class="fig" id="fm-lab">
+  <div class="fig-title">試す: Sec-Fetch-* の組み合わせと、rejectCrossSite の答え</div>
+  <p class="fig-note">5.1節の <code>rejectCrossSite</code> と同じ決まりを、ページの中で動かします。ブラウザが付ける3つのヘッダとメソッドを選ぶと、サーバが通すか、403 にするかが出ます。本物の <code>samples/fetch-metadata.ts</code> に、curl と同じようにヘッダを付けて 200 通りの組み合わせを送り、答えが同じになることを確かめました。「無し」は、ヘッダを付けないもの（curl や古いブラウザ）です。</p>
+  <div class="row">
+    <label>メソッド <select id="fm-method"><option>POST</option><option>GET</option></select></label>
+    <label>Sec-Fetch-Site <select id="fm-site"><option>cross-site</option><option>same-site</option><option>same-origin</option><option>none</option><option value="">（無し）</option></select></label>
+    <label>Sec-Fetch-Mode <select id="fm-mode"><option>cors</option><option>navigate</option><option>no-cors</option><option value="">（無し）</option></select></label>
+    <label>Sec-Fetch-Dest <select id="fm-dest"><option>empty</option><option>document</option><option>iframe</option><option>image</option><option value="">（無し）</option></select></label>
+  </div>
+  <div class="verdict" id="fm-out" aria-live="polite"></div>
+  <p class="fig-note">例: 別のサイトのページの <code>fetch</code> から POST（cross-site・cors・empty）→ 403。別のサイトのリンクを踏んだ GET（cross-site・navigate・document）→ 通る。アドレスバーに打った GET（none）→ 通る。</p>
+</div>
+<h2 id="s6" data-toc="6. インジェクション">6. インジェクション</h2>
+<p><strong>インジェクション</strong>は、利用者の値が、SQL やシェルのコマンドなどの「命令」の一部として読まれてしまうことです。どれも、「命令」と「値」を別々に渡せば防げます。</p>
+<h3 id="s6-1">6.1 手を動かす: SQL（おさらい）</h3>
+<p><a href="#f-samples-sql-ts">samples/sql.ts</a> を動かします（第6部 第31章のおさらい。中身は短いので読んでみてください）。</p>
+<div class="sim" data-sim="te-s6-1-1"></div>
+<p>題名に <code>&#x27;</code> があるだけで、文字列をつなげた SQL は壊れます。壊れるということは、値の書き方しだいで、SQL の意味を変えられるということです。プレースホルダ（<code>?</code>、PostgreSQL では <code>$1</code>）なら、値は SQL として読まれません。Drizzle（第6部 第33章）のクエリビルダも、中でプレースホルダを使います。</p>
+<h3 id="s6-2">6.2 手を動かす: シェルのコマンド</h3>
+<p>アプリから外のコマンド（画像の変換など）を動かすとき、利用者が付けたファイルの名前を渡すことがあります。<code>run-command.ts</code> を、<a href="#f-samples-run-command-ts">samples/run-command.ts</a> を見ながら作ります。</p>
+<pre class="code js" data-cap="TypeScript">// ✗ exec: 1つの文字列をシェル（/bin/sh）に渡す
+await execAsync(`wc -l &#x27;${name}&#x27;`, { cwd: dir });
+// ✓ execFile: コマンドと引数を配列で渡す。シェルを通らない
+await execFileAsync(&#x27;wc&#x27;, [&#x27;-l&#x27;, &#x27;--&#x27;, name], { cwd: dir });</pre>
+<div class="sim" data-sim="te-s6-2-1"></div>
+<p>（Mac の <code>/bin/sh</code> は bash なので、エラーの文は <code>unexpected EOF while looking for matching</code> のようになります。どちらも「<code>&#x27;</code> が閉じていない」という意味です。）</p>
+<div class="tbl"><table><tr><th>書き方</th><th>何が起きるか</th></tr><tr><td><code>exec(&#x27;コマンド 文字列&#x27;)</code></td><td>文字列をシェルが読む。<code>&#x27;</code> <code>&quot;</code> <code>$</code> <code>;</code> <code>|</code> <code>`</code> などが、シェルの記号として働く</td></tr><tr><td><code>execFile(&#x27;コマンド&#x27;, [引数, …])</code></td><td>シェルを通さず、引数をそのまま渡す。どんな文字も、ただの文字</td></tr><tr><td>引数の前の <code>--</code></td><td>「ここから後はオプションではない」の印。名前が <code>-</code> で始まっても、オプションと読まれない（多くのコマンドが従う決まり）</td></tr></table></div>
+<p>第3部 第15章で学んだ <code>execFile</code> を、利用者の値を渡すときは<strong>必ず</strong>使います。<code>spawn</code> も、<code>shell: true</code> を付けなければシェルを通りません。練習問題3で、<code>exec</code> の関数を直します。</p>
+<h2 id="s7" data-toc="7. 認可の漏れ">7. 認可の漏れ</h2>
+<p>OWASP Top 10 の1位は「アクセス制御の不備」です。いちばん多いのは、「ログインしているか」は確かめているのに、「<strong>その人のデータか</strong>」を確かめ忘れることです。URL の id を変えるだけで、ほかの人のデータが読めてしまいます。</p>
+<h3 id="s7-1">7.1 手を動かす: 持ち主を条件に入れる</h3>
+<p><a href="#f-samples-owner-check-ts">samples/owner-check.ts</a> を見ながら、<code>owner-check.ts</code> を作ります。大事なのは、探すときに id と持ち主を<strong>一緒に</strong>条件にすることです。</p>
+<pre class="code js" data-cap="TypeScript">app.get(&#x27;/api/tasks/:id&#x27;, (req, res) =&gt; {
+  const task = tasks.find((t) =&gt; t.id === Number(req.params.id) &amp;&amp; t.ownerId === req.session.userId);
+  if (task === undefined) return res.status(404).json({ detail: &#x27;タスクがありません&#x27; });
+  res.json(task);
+});</pre>
+<p>curl の <code>-c ファイル</code> は受け取った Cookie をファイルに保存し、<code>-b ファイル</code> はそれを送ります（第4部 第22章）。</p>
+<div class="sim" data-sim="te-s7-1-1"></div>
+<p>id 2 は bob のタスクです。無い id 9 と同じ 404 を返すので、「id 2 のタスクがある」ことも分かりません（403 だと、あることが分かります）。</p>
+<div class="tbl"><table><tr><th>気を付けること</th><th>理由</th></tr><tr><td>読む・書き換える・消すの<strong>すべて</strong>で、持ち主を条件に入れる</td><td>一覧だけ絞って、1つを読む・消す所で忘れることが多い</td></tr><tr><td>SQL なら <code>WHERE id = $1 AND owner_id = $2</code></td><td>探してから比べるより、漏れにくい。成果物はこの形</td></tr><tr><td>持ち主は、入力（ボディ）ではなくセッションから決める</td><td><code>{&quot;ownerId&quot;: 2}</code> を送られると、ほかの人のタスクとして作れてしまう（<strong>マスアサインメント</strong>）</td></tr><tr><td>知らない項目は断る（Zod の <code>z.strictObject</code>）</td><td><code>id</code>・<code>ownerId</code> などを、書き換えで送られても変えない</td></tr></table></div>
+<p><code>z.strictObject({ … })</code> は、決めた項目以外があればエラーにするスキーマです（<code>z.object</code> は知らない項目を黙って捨てます。第7部 第38章）。練習問題5で、漏れのあるアプリを直します。</p>
+<h2 id="s8" data-toc="8. サーバから外へ取りに行く: SSRF">8. サーバから外へ取りに行く: SSRF</h2>
+<p>「画像の URL を貼ると、サーバが取ってきて表示する」「Webhook の送り先を登録できる」のように、<strong>利用者が書いた URL に、サーバがリクエストを送る</strong>機能があります。サーバは、ふつうの利用者が届かない場所（自分自身の <code>127.0.0.1</code>、会社の中の網、クラウドの管理用の住所 <code>169.254.169.254</code>）にも届きます。利用者がそこを指す URL を書くと、サーバが代わりに取りに行ってしまいます。これを <strong>SSRF</strong>（Server-Side Request Forgery）と呼びます。</p>
+<h3 id="s8-1">8.1 手を動かす: 取りに行く前に確かめる</h3>
+<p>Node.js の <code>net.BlockList</code> は、IP アドレスの範囲の一覧を作り、あるアドレスが入っているかを調べる道具です。<code>dns/promises</code> の <code>lookup(名前, { all: true })</code> は、名前のすべての IP アドレスを返します。<a href="#f-samples-outbound-url-ts">samples/outbound-url.ts</a> を見ながら、<code>outbound-url.ts</code> を作ります。</p>
+<pre class="code js" data-cap="TypeScript">import { lookup } from &#x27;node:dns/promises&#x27;;
+import { BlockList, isIP } from &#x27;node:net&#x27;;
+
+const blocked = new BlockList();
+blocked.addSubnet(&#x27;127.0.0.0&#x27;, 8); // 自分（127.0.0.0〜127.255.255.255）
+blocked.addSubnet(&#x27;169.254.0.0&#x27;, 16); // リンクローカル（クラウドの管理用の住所もここ）
+blocked.addSubnet(&#x27;192.168.0.0&#x27;, 16); // 中の網
+blocked.addAddress(&#x27;::1&#x27;, &#x27;ipv6&#x27;); // 自分（IPv6）
+// …ほかは samples を見て足す
+
+const isBlocked = (address: string) =&gt; blocked.check(address, isIP(address) === 6 ? &#x27;ipv6&#x27; : &#x27;ipv4&#x27;);</pre>
+<p><code>addSubnet(&#x27;127.0.0.0&#x27;, 8)</code> の <code>8</code> は、「先頭の 8 ビット（最初の数）が同じ範囲」という意味です（<code>127.0.0.0/8</code> と書く書き方。第2部 第5章）。<code>isIP</code> は、文字列が IPv4 なら 4、IPv6 なら 6、どちらでもなければ 0 を返します。</p>
+<div class="sim" data-sim="te-s8-1-1"></div>
+<p>（<code>nodejs.org</code> のアドレスは、出力例です。）</p>
+<div class="tbl"><table><tr><th>確かめること</th><th>理由</th></tr><tr><td>名前ではなく、<strong>引いた IP アドレス</strong>で調べる</td><td><code>localhost</code> のほか、外の名前でも <code>127.0.0.1</code> を返すように設定できる</td></tr><tr><td>アドレスが2つ以上なら、<strong>すべて</strong>を調べる</td><td>1つだけ調べると、もう1つの中の網のアドレスにつながることがある</td></tr><tr><td>IPv6 の形の IPv4（<code>::ffff:127.0.0.1</code>）も止める</td><td><code>BlockList</code> は IPv4 の決まりで調べてくれる（Node.js 24 で確かめた）</td></tr><tr><td>https・決まったポートだけ</td><td>中の網のほかのサービス（データベースなど）のポートに送らせない</td></tr><tr><td>リダイレクトを自動でたどらない</td><td>外のサーバが <code>302 Location: http://127.0.0.1/…</code> を返すと、確かめた後で中へ送られる</td></tr></table></div>
+<p>fetch でリダイレクトを自分でたどるには、<code>fetch(url, { redirect: &#x27;manual&#x27; })</code> とします。3xx の応答がそのまま返ってくるので、<code>Location</code> ヘッダの行き先を <code>new URL(location, 今の URL)</code>（相対の URL を解決する。第2部 第9章）にして、もう一度確かめてから送ります。応答の大きさにも上限を付けます（<code>Content-Length</code> ヘッダを見る、読んだ <code>await res.arrayBuffer()</code> の長さを見る）。練習問題6で、この全部を <code>safeFetch</code> にまとめます。</p>
+<p>それでも、確かめてから fetch するまでの間に、名前の答えを変えられる手口（<strong>DNS リバインディング</strong>）は残ります。本番では、確かめた IP アドレスに直接つなぐ、外へ出る通信を決まったプロキシに通す、などを重ねます（第12部）。</p>
+<p><strong>オープンリダイレクト</strong>（<code>?returnTo=</code> で別のサイトへ飛ばせてしまう）も、「利用者の書いた URL」の問題です。第2部 第9章の <code>safeRedirectPath</code> と、第54章 練習問題8 の <code>safeReturnTo</code> で備えました。</p>
+<h2 id="s9" data-toc="9. 依存パッケージ">9. 依存パッケージ</h2>
+<p>第10部のフォルダには、<code>npm install</code> で 185 個のパッケージが入っています。自分で書いたコードより、ずっと多いコードです。そのどれかに危険が見つかることがあります。</p>
+<h3 id="s9-1">9.1 手を動かす: npm audit を読む</h3>
+<p><code>npm audit</code> は、ロックファイルのすべてのパッケージの版を npm のサーバに送り、知られている危険（<strong>勧告</strong>、advisory）と照らし合わせます。</p>
+<div class="sim" data-sim="te-s9-1-1"></div>
+<p>これは<strong>執筆時点（2026-11-17）の出力例</strong>です。勧告は毎日増えるので、皆さんが打つと違う結果になります。読み方を見ていきます。</p>
+<div class="tbl"><table><tr><th>行</th><th>意味</th></tr><tr><td><code>minimatch  7.0.0 - 11.0.0</code></td><td>危険のあるパッケージと、危険のある版の範囲</td></tr><tr><td><code>Severity: moderate</code></td><td>重さ。<code>low</code>・<code>moderate</code>・<code>high</code>・<code>critical</code></td></tr><tr><td><code>minimatch has potential denial of service…</code> と URL</td><td>勧告の題名と、詳しい説明の場所（GitHub Advisory Database）</td></tr><tr><td><code>Depends on vulnerable versions of minimatch</code></td><td>自分は危険でないが、危険な版を使っているパッケージ</td></tr><tr><td><code>fix available via npm audit fix --force</code> / <code>outside the stated dependency range</code></td><td>直す版はあるが、<code>package.json</code> で決めた版の範囲の外</td></tr></table></div>
+<p>次に、「本当に困るか」を調べます。<code>npm ls パッケージ名</code> は、そのパッケージが、どの依存から入っているかを木の形で見せます。</p>
+<div class="sim" data-sim="te-s9-1-2"></div>
+<p><code>--omit=dev</code> は、<code>devDependencies</code>（開発のときだけ使うもの）を除いて調べるオプションです。今回の危険は、ESLint（コードを調べる道具）の中だけで、アプリと一緒に本番で動くもの（<code>dependencies</code>）には無いことが分かります。</p>
+<div class="tbl"><table><tr><th>判断の手がかり</th><th>今回</th></tr><tr><td>本番で動くか（<code>dependencies</code>）、開発の道具か（<code>devDependencies</code>）</td><td>開発の道具だけ</td></tr><tr><td>危険が起きる条件に、自分の使い方が当てはまるか</td><td>外から来た文字列をグロブ（<code>*.ts</code> のような形）として読ませると遅くなる。ESLint は自分の設定のグロブしか読まない</td></tr><tr><td>直す版があるか・出たばかりか</td><td>typescript-eslint 8.73.0（2026-11-16）、eslint 10.15.0（2026-11-13）。出て数日</td></tr></table></div>
+<p>この場合は、急いで <code>npm audit fix --force</code> を打たず、直す版が落ち着くのを少し待ってから、<code>package.json</code> の版を上げて動作を確かめる、という判断ができます。逆に、本番で動くパッケージに <code>high</code> や <code>critical</code> が出たら、すぐに対応します。</p>
+<div class="tbl"><table><tr><th>気を付けること</th><th>理由</th></tr><tr><td><code>npm audit fix --force</code> を、中身を見ずに打たない</td><td>メジャー版を上げて、アプリが動かなくなることがある</td></tr><tr><td>ロックファイルをコミットし、<code>npm ci</code> で入れる</td><td>全員・CI・本番で同じ版になる（第3部 第14章）</td></tr><tr><td><code>npm ci --ignore-scripts</code>（この教材の setup）</td><td>install scripts（入れたときに勝手に動くプログラム）を動かさない（第3部 第14章 12節）</td></tr><tr><td>名前を打ち間違えない、知らないパッケージを入れる前に調べる</td><td>似た名前の悪いパッケージ（typosquatting）</td></tr><tr><td><code>npm audit</code> を CI で毎回動かす</td><td>新しい勧告に気付ける（第11部 第59章）</td></tr></table></div>
+<p><code>npm audit --json</code> と打つと、同じ内容が JSON で出ます。形は次のとおりです（大事な所だけ）。</p>
+<pre class="code js" data-cap="JSON">{
+  &quot;auditReportVersion&quot;: 2,
+  &quot;vulnerabilities&quot;: {
+    &quot;minimatch&quot;: {
+      &quot;name&quot;: &quot;minimatch&quot;,
+      &quot;severity&quot;: &quot;moderate&quot;,
+      &quot;isDirect&quot;: false,
+      &quot;via&quot;: [{ &quot;title&quot;: &quot;minimatch has potential denial of service via globparts amplification&quot;, &quot;url&quot;: &quot;https://github.com/advisories/GHSA-g3hv-75wg-m249&quot;, &quot;range&quot;: &quot;&gt;=7.0.0 &lt;11.0.1&quot; }],
+      &quot;fixAvailable&quot;: { &quot;name&quot;: &quot;typescript-eslint&quot;, &quot;version&quot;: &quot;8.73.0&quot;, &quot;isSemVerMajor&quot;: false }
+    },
+    &quot;eslint&quot;: { &quot;name&quot;: &quot;eslint&quot;, &quot;severity&quot;: &quot;moderate&quot;, &quot;isDirect&quot;: true, &quot;via&quot;: [&quot;minimatch&quot;], &quot;fixAvailable&quot;: { &quot;name&quot;: &quot;eslint&quot;, &quot;version&quot;: &quot;10.15.0&quot;, &quot;isSemVerMajor&quot;: false } }
+  },
+  &quot;metadata&quot;: { &quot;vulnerabilities&quot;: { &quot;info&quot;: 0, &quot;low&quot;: 0, &quot;moderate&quot;: 8, &quot;high&quot;: 0, &quot;critical&quot;: 0, &quot;total&quot;: 8 } }
+}</pre>
+<div class="tbl"><table><tr><th>項目</th><th>意味</th></tr><tr><td><code>isDirect</code></td><td>自分の <code>package.json</code> に書いたパッケージか</td></tr><tr><td><code>via</code></td><td>勧告そのもの（オブジェクト）か、「このパッケージのせい」の名前（文字列）</td></tr><tr><td><code>fixAvailable</code></td><td><code>false</code>（直す版なし）、<code>true</code>（<code>npm audit fix</code> で直る）、オブジェクト（その版にすれば直る。<code>isSemVerMajor</code> はメジャー版の更新か）</td></tr></table></div>
+<p>練習問題8で、この JSON を読んで、決めた重さ以上があれば終了コード 1 にするコマンドを作ります（<code>parseArgs</code>・標準入力・<code>process.exitCode</code> は第3部 第16章）。</p>
+<h2 id="s10" data-toc="10. エラーを見せない">10. エラーを見せない</h2>
+<p>エラーの中身（スタックトレース、データベースの接続の文字列など）を利用者に見せると、アプリの作りや秘密が漏れます。</p>
+<h3 id="s10-1">10.1 手を動かす: Express の既定のエラーの画面</h3>
+<p><code>boom.ts</code> を作ります。</p>
+<pre class="code js" data-cap="TypeScript">import express from &#x27;express&#x27;;
+
+const app = express();
+app.get(&#x27;/boom&#x27;, () =&gt; {
+  throw new Error(&#x27;データベースにつなげません: postgres://app:dev-only-password@127.0.0.1:5433/taskapi&#x27;);
+});
+app.listen(9657, &#x27;127.0.0.1&#x27;);</pre>
+<div class="sim" data-sim="te-s10-1-1"></div>
+<p>パスワードもファイルの場所も、そのまま返ってきました。止めて、<code>NODE_ENV=production node boom.ts</code> で動かし直すと、<code>&lt;pre&gt;Internal Server Error&lt;/pre&gt;</code> だけになります。Express の既定の処理は、<code>NODE_ENV</code> が <code>production</code> でなければ、中身を見せるからです。</p>
+<p>本番で <code>NODE_ENV</code> を付け忘れても漏れないように、エラーを受け取るミドルウェア（第5部 第23章）を自分で置きます。<a href="#f-samples-errors-ts">samples/errors.ts</a> を見ながら、<code>boom.ts</code> に足します。</p>
+<pre class="code js" data-cap="TypeScript">const redact = (text: string) =&gt; text.replace(/(\/\/[^:/@\s]+:)[^@\s]+@/g, &#x27;$1***@&#x27;);
+
+app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) =&gt; {
+  const errorId = randomUUID();
+  const detail = err instanceof Error ? (err.stack ?? err.message) : String(err);
+  console.error(`[${errorId}] ${redact(detail)}`);
+  res.status(500).type(&#x27;application/problem+json&#x27;).json({ title: &#x27;サーバの中でエラーが起きました&#x27;, status: 500, errorId });
+});</pre>
+<div class="sim" data-sim="te-s10-1-2"></div>
+<p>サーバのターミナルには、パスワードを隠したログが出ます。</p>
+<pre class="code sh">[71af4da9-74c0-42a8-81a2-103c04096959] Error: データベースにつなげません: postgres://app:***@127.0.0.1:5433/taskapi
+    at file:///Users/alice/dev/part10/ch55-web-security/boom.ts:（行:列）
+    …</pre>
+<p>利用者が「エラーが出ました」と問い合わせてきたら、<code>errorId</code> でログを探せます。</p>
+<div class="tbl"><table><tr><th>気を付けること</th><th>理由</th></tr><tr><td>500 の応答には、中身を入れない</td><td>作り・秘密が漏れる</td></tr><tr><td>4xx の「入力が違う」は、何が違うかを返してよい</td><td>利用者が直せるように（第5部 第25章）。body-parser のエラーは <code>status</code> と <code>expose: true</code> を持つ</td></tr><tr><td>ログには中身を残し、秘密は隠す</td><td>ログを読める人は、アプリの利用者より多いことがある（第6部 第32章の <code>redactUrl</code>）</td></tr><tr><td>応答を送り始めた後のエラー（<code>res.headersSent</code>）は、自分で応答しない</td><td>もう別の応答を返せない。<code>next(err)</code> で Express に任せると、接続を閉じる</td></tr><tr><td>認証・認可の失敗もログに残す</td><td>総当たりや、ほかの人のデータを探す動きに気付ける（OWASP A09）</td></tr></table></div>
+<p>練習問題7で、この形を広げたミドルウェアを作ります。</p>
+<h2 id="s11" data-toc="11. Next.js では">11. Next.js では</h2>
+<ul><li>ヘッダ: <code>next.config.ts</code> の <code>headers()</code> で、すべてのページに付けられます。CSP の nonce は、Next.js の公式ドキュメント「Content Security Policy」の方法（リクエストごとに nonce を作り、Next.js が自分の <code>&lt;script&gt;</code> に付ける）を使います。nonce を使うと、ページは静的に作れず、毎回レンダリングになります（第9部 第50章）。</li><li>CSRF: Server Actions は POST だけで受け付け、<code>Origin</code> と <code>Host</code> を比べて、違えば断ります（第9部 第49章）。Route Handler は、自分で確かめます。</li><li>認可: Server Action と Route Handler の中で、毎回「だれが・何に」を確かめます。ページで隠しただけでは、Server Action は直接呼べます（第9部 第49章 4節）。</li><li>内容は版によって変わるので、使うときは公式で確かめてください。</li></ul>
+<h2 id="s12" data-toc="12. Flask との対応">12. Flask との対応</h2>
+<div class="tbl"><table><tr><th>この章</th><th>Flask</th></tr><tr><td>helmet</td><td>Flask-Talisman（<code>Talisman(app, content_security_policy=…)</code>）</td></tr><tr><td>CSP の nonce</td><td>Flask-Talisman の <code>content_security_policy_nonce_in=[&#x27;script-src&#x27;]</code> と、テンプレートの <code>csp_nonce()</code></td></tr><tr><td>Fetch Metadata・<code>Origin</code> の確かめ</td><td><code>@app.before_request</code> で <code>request.headers.get(&#x27;Sec-Fetch-Site&#x27;)</code> を見る</td></tr><tr><td>プレースホルダ</td><td>SQLAlchemy の <code>text(&#x27;… :title&#x27;)</code> と <code>{&#x27;title&#x27;: …}</code></td></tr><tr><td><code>execFile</code></td><td><code>subprocess.run([&#x27;wc&#x27;, &#x27;-l&#x27;, &#x27;--&#x27;, name])</code>（リストで渡し、<code>shell=True</code> にしない）</td></tr><tr><td>持ち主を条件に入れる</td><td><code>Task.query.filter_by(id=id, owner_id=current_user.id).first_or_404()</code></td></tr><tr><td><code>npm audit</code></td><td><code>pip-audit</code></td></tr><tr><td>エラーの画面</td><td><code>app.debug</code> を本番で <code>False</code> にする（<code>True</code> だとブラウザでコードが動くデバッガが出る）、<code>@app.errorhandler(500)</code></td></tr></table></div>
+<h2 id="summary" data-toc="まとめ">まとめ</h2>
+<ul><li>OWASP Top 10 を地図にして、これまでの備えを点検する。1位は「アクセス制御の不備」。</li><li>helmet でセキュリティのヘッダをまとめて付け、<code>X-Powered-By</code> を消す。CSP は nonce で、決めたスクリプトだけを動かす。</li><li>XSS はエスケープが第1の守り、CSP と <code>HttpOnly</code> が第2の守り。CSRF は <code>SameSite</code>・<code>Origin</code>・Fetch Metadata を重ねる。</li><li>インジェクションは、命令と値を分ける（プレースホルダ、<code>execFile</code> と <code>--</code>）。</li><li>読む・書き換える・消すのすべてで、持ち主を条件に入れる。持ち主は入力ではなくセッションから。</li><li>利用者の書いた URL に取りに行くときは、引いた IP アドレスで中の網を断り、リダイレクトを自分でたどる。</li><li><code>npm audit</code> は、本番で動くか・条件に当てはまるかを見て判断する。500 の中身は見せず、隠してログに残す。</li></ul>
+<h2 id="practice" data-toc="練習問題へ">練習問題</h2>
+<p><a href="#exercises">exercises/README.md</a> にあります。8問です。</p>
+<h2 id="refs" data-toc="参考資料">参考資料</h2>
+<ul><li>OWASP Top 10: <a href="https://owasp.org/Top10/" target="_blank" rel="noopener">https://owasp.org/Top10/</a></li><li>OWASP Cheat Sheet Series（XSS・CSRF・SSRF・Authorization など）: <a href="https://cheatsheetseries.owasp.org/" target="_blank" rel="noopener">https://cheatsheetseries.owasp.org/</a></li><li>helmet: <a href="https://helmetjs.github.io/" target="_blank" rel="noopener">https://helmetjs.github.io/</a></li><li>MDN「Content Security Policy (CSP)」: <a href="https://developer.mozilla.org/ja/docs/Web/HTTP/Guides/CSP" target="_blank" rel="noopener">https://developer.mozilla.org/ja/docs/Web/HTTP/Guides/CSP</a></li><li>MDN「Sec-Fetch-Site」: <a href="https://developer.mozilla.org/ja/docs/Web/HTTP/Reference/Headers/Sec-Fetch-Site" target="_blank" rel="noopener">https://developer.mozilla.org/ja/docs/Web/HTTP/Reference/Headers/Sec-Fetch-Site</a></li><li>web.dev「Protect your resources from web attacks with Fetch Metadata」: <a href="https://web.dev/articles/fetch-metadata" target="_blank" rel="noopener">https://web.dev/articles/fetch-metadata</a></li><li>Node.js <code>net.BlockList</code>: <a href="https://nodejs.org/api/net.html#class-netblocklist" target="_blank" rel="noopener">https://nodejs.org/api/net.html#class-netblocklist</a></li><li>Node.js <code>child_process.execFile</code>: <a href="https://nodejs.org/api/child_process.html#child_processexecfilefile-args-options-callback" target="_blank" rel="noopener">https://nodejs.org/api/child_process.html#child_processexecfilefile-args-options-callback</a></li><li>npm Docs「npm audit」: <a href="https://docs.npmjs.com/cli/commands/npm-audit" target="_blank" rel="noopener">https://docs.npmjs.com/cli/commands/npm-audit</a></li><li>GitHub Advisory Database: <a href="https://github.com/advisories" target="_blank" rel="noopener">https://github.com/advisories</a></li><li>Next.js「Content Security Policy」: <a href="https://nextjs.org/docs/app/guides/content-security-policy" target="_blank" rel="noopener">https://nextjs.org/docs/app/guides/content-security-policy</a></li></ul>
+<div class="pager"><a href="../../ch54-oauth-oidc/html/index.html">← 前: 第54章 OAuth 2.0 と OpenID Connect</a><a href="../../project-task-auth/html/index.html">次: 成果物 ユーザー登録・メール確認・ログイン →</a></div>
+</article>
+</section>
+<section class="view" id="view-exercises" data-view="exercises" hidden>
+<article>
+<h2 id="ex-top" data-toc="問題の一覧">第55章 練習問題</h2>
+<p>本文（<a href="#text">../README.md</a>）の「手を動かす」を終えてから取り組んでください。模範解答は <a href="#exercises">../solutions/README.md</a> にあります。
+この練習問題は <code>~/dev/part10/ch55-web-security/exercises/</code> で行います。最初に <code>cd exercises</code> で移動してください。</p>
+<div class="tbl"><table class="ex-table"><tr><th>問題</th><th>種類</th><th>テーマ</th><th>本文の節</th></tr><tr><td><a href="#ex1">1</a></td><td><span class="badge b-basic">基本</span></td><td>CSP のヘッダの値を作る</td><td>3</td></tr><tr><td><a href="#ex2">2</a></td><td><span class="badge b-basic">基本</span></td><td>Fetch Metadata のミドルウェア</td><td>5</td></tr><tr><td><a href="#ex3">3</a></td><td><span class="badge b-basic">基本</span></td><td><code>exec</code> の関数を直す</td><td>6.2</td></tr><tr><td><a href="#ex4">4</a></td><td><span class="badge b-basic">基本</span></td><td>考えて答える（調べる問題）</td><td>2〜10</td></tr><tr><td><a href="#ex5">5</a></td><td><span class="badge b-app">応用</span></td><td>認可の漏れを直す</td><td>7</td></tr><tr><td><a href="#ex6">6</a></td><td><span class="badge b-app">応用</span></td><td>利用者の URL を安全に取りに行く</td><td>8</td></tr><tr><td><a href="#ex7">7</a></td><td><span class="badge b-app">応用</span></td><td>エラーを受け取るミドルウェア</td><td>10</td></tr><tr><td><a href="#ex8">8</a></td><td><span class="badge b-adv">発展</span></td><td><code>npm audit --json</code> を読むコマンド</td><td>9</td></tr></table></div>
+<p><strong>発展</strong>（8）は、少し長めの問題です。できなくても次に進んでかまいません。</p>
+<p>第51章と同じです。問題4以外は、<code>○○.ts</code> の <code>// ここを書く</code> の所を書き（問題3・5は、書いてあるコードを直し）、<code>node --test ○○.test.ts</code> ですべてのテストが通れば完成です。直す前に失敗するテストの数は、それぞれの問題に書いてあります。</p>
+<ul><li>模範解答で試すには <code>MODULE=../solutions/csp.ts node --test csp.test.ts</code> のように、<code>MODULE</code> に模範解答のファイルを指定します。</li><li><a href="#f-exercises-client-ts">client.ts</a> は、第52章の同じ名前のファイルに <code>patch</code>・<code>delete</code> を足した、テストの部品です。<a href="#f-exercises-typecheck-ts">typecheck.ts</a> は、テストの中から tsc を動かす部品です。<a href="#f-exercises-audit-part10-json">audit-part10.json</a> は、執筆時点の第10部のフォルダで <code>npm audit --json</code> を動かした結果です。どれも書き換えなくてかまいません。</li></ul>
+<div class="toolbar"><button class="btn" id="open-all">解答をすべて開く</button><button class="btn" id="close-all">解答をすべて閉じる</button></div>
+<div class="ex" id="ex1">
+<h3 data-toc="1 CSP のヘッダの値を作る"><span class="badge b-basic">基本</span>問題1 CSP のヘッダの値を作る<label class="check"><input type="checkbox" data-done="ex1">できた</label></h3>
+<div class="meta">本文 3 ／ 使うファイル: <a href="#f-exercises-csp-ts">csp.ts</a>、<a href="#f-exercises-csp-test-ts">csp.test.ts</a></div>
+<p><a href="#f-exercises-csp-ts">csp.ts</a> に、<code>buildCsp(options)</code> を書いてください。次の9つの指示を、この順に <code>; </code>（セミコロンと空白）でつないだ文字列を返します。1つの指示は「名前 値 値 …」です。</p>
+<div class="tbl"><table><tr><th>指示</th><th>値</th></tr><tr><td><code>default-src</code></td><td><code>&#x27;self&#x27;</code></td></tr><tr><td><code>script-src</code></td><td><code>&#x27;self&#x27;</code>。<code>options.nonce</code> があれば、続けて <code>&#x27;nonce-その値&#x27;</code></td></tr><tr><td><code>style-src</code></td><td><code>&#x27;self&#x27;</code></td></tr><tr><td><code>img-src</code></td><td><code>&#x27;self&#x27; data:</code></td></tr><tr><td><code>connect-src</code></td><td><code>&#x27;self&#x27;</code>。続けて <code>options.connectSrc</code> のオリジンを順に</td></tr><tr><td><code>object-src</code></td><td><code>&#x27;none&#x27;</code></td></tr><tr><td><code>base-uri</code></td><td><code>&#x27;none&#x27;</code></td></tr><tr><td><code>form-action</code></td><td><code>&#x27;self&#x27;</code></td></tr><tr><td><code>frame-ancestors</code></td><td><code>&#x27;none&#x27;</code></td></tr></table></div>
+<ul><li><code>options.nonce</code> が base64 の文字（<code>A-Z</code>・<code>a-z</code>・<code>0-9</code>・<code>+</code>・<code>/</code>、最後に <code>=</code> が0〜2個）だけでなければ、例外を投げる（空の文字列も）</li><li><code>options.connectSrc</code> のそれぞれが、<code>https:</code> で、パスもクエリも無いオリジン（<code>new URL(値).origin</code> が元の文字列と同じ）でなければ、例外を投げる</li></ul>
+<pre class="code sh">$ node --test csp.test.ts</pre>
+<details class="hint"><summary>ヒント</summary><div class="inner"><p> <code>&#x27;self&#x27;</code> の <code>&#x27;</code> も値の一部です。文字列は <code>&quot;&#x27;self&#x27;&quot;</code> のように <code>&quot;</code> で囲むと書きやすくなります。値に <code>;</code> や空白が混ざると、ヘッダを読むブラウザが、そこで別の指示が始まると考えてしまいます。だから、外から来る値は形を確かめます。</p></div></details>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<pre class="code js" data-cap="TypeScript">export function buildCsp(options: CspOptions = {}): string {
+  const { nonce, connectSrc = [] } = options;
+  if (nonce !== undefined &amp;&amp; !/^[A-Za-z0-9+/]+={0,2}$/.test(nonce)) throw new Error(&#x27;nonce は base64 の文字だけにしてください&#x27;);
+  for (const origin of connectSrc) {
+    let ok: boolean;
+    try {
+      const url = new URL(origin);
+      ok = url.protocol === &#x27;https:&#x27; &amp;&amp; url.origin === origin;
+    } catch {
+      ok = false;
+    }
+    if (!ok) throw new Error(`connectSrc はオリジン（https://名前）だけにしてください: ${origin}`);
+  }
+  const directives: [string, string[]][] = [
+    [&#x27;default-src&#x27;, [&quot;&#x27;self&#x27;&quot;]],
+    [&#x27;script-src&#x27;, nonce === undefined ? [&quot;&#x27;self&#x27;&quot;] : [&quot;&#x27;self&#x27;&quot;, `&#x27;nonce-${nonce}&#x27;`]],
+    // …（残りの7つ）
+  ];
+  return directives.map(([name, values]) =&gt; `${name} ${values.join(&#x27; &#x27;)}`).join(&#x27;; &#x27;);
+}</pre>
+<ul><li><code>new URL(&#x27;https://api.example.com/&#x27;).origin</code> は <code>&#x27;https://api.example.com&#x27;</code>（最後の <code>/</code> が無い）なので、元の文字列と比べると、パスが付いたもの（<code>/</code> だけでも）を断れます。</li><li>指示を配列の配列にしておくと、順番が決まり、1か所でつなげます。<code>Object.entries</code> でもかまいません。</li><li><code>base-uri &#x27;none&#x27;</code> は、<code>&lt;base href=&quot;…&quot;&gt;</code> で相対の URL の行き先を変えられるのを防ぎます。<code>object-src &#x27;none&#x27;</code> は、古いプラグイン（<code>&lt;object&gt;</code>・<code>&lt;embed&gt;</code>）を動かさない指示です。</li><li>helmet の既定（本文2.1節）は、フォントやスタイルに <code>https:</code> を許すなど、少しゆるめです。自分のアプリで使うものが決まっているなら、この問題のように絞れます。</li></ul>
+<div class="ans-file" id="f-solutions-csp-ts"><pre class="code js" data-cap="solutions/csp.ts">// 第55章 練習問題1 の模範解答: CSP のヘッダの値を作る（本文3節）
+
+export type CspOptions = {
+  /** リクエストごとの nonce（base64 の文字だけ）。無ければ script-src に nonce を書かない */
+  nonce?: string;
+  /** fetch などでつないでよい、ほかのオリジン（例: &#x27;https://api.example.com&#x27;） */
+  connectSrc?: string[];
+};
+
+export function buildCsp(options: CspOptions = {}): string {
+  const { nonce, connectSrc = [] } = options;
+  // ヘッダの値に ; や空白、&#x27; が混ざると、別の指示を書き足せてしまう。決まった文字だけを許す
+  if (nonce !== undefined &amp;&amp; !/^[A-Za-z0-9+/]+={0,2}$/.test(nonce)) throw new Error(&#x27;nonce は base64 の文字だけにしてください&#x27;);
+  for (const origin of connectSrc) {
+    // URL として読めて、https で、パスもクエリも無い（元の文字列とオリジンが一致する）ものだけ
+    let ok: boolean;
+    try {
+      const url = new URL(origin);
+      ok = url.protocol === &#x27;https:&#x27; &amp;&amp; url.origin === origin;
+    } catch {
+      ok = false;
+    }
+    if (!ok) throw new Error(`connectSrc はオリジン（https://名前）だけにしてください: ${origin}`);
+  }
+  const directives: [string, string[]][] = [
+    [&#x27;default-src&#x27;, [&quot;&#x27;self&#x27;&quot;]],
+    [&#x27;script-src&#x27;, nonce === undefined ? [&quot;&#x27;self&#x27;&quot;] : [&quot;&#x27;self&#x27;&quot;, `&#x27;nonce-${nonce}&#x27;`]],
+    [&#x27;style-src&#x27;, [&quot;&#x27;self&#x27;&quot;]],
+    [&#x27;img-src&#x27;, [&quot;&#x27;self&#x27;&quot;, &#x27;data:&#x27;]],
+    [&#x27;connect-src&#x27;, [&quot;&#x27;self&#x27;&quot;, ...connectSrc]],
+    [&#x27;object-src&#x27;, [&quot;&#x27;none&#x27;&quot;]],
+    [&#x27;base-uri&#x27;, [&quot;&#x27;none&#x27;&quot;]],
+    [&#x27;form-action&#x27;, [&quot;&#x27;self&#x27;&quot;]],
+    [&#x27;frame-ancestors&#x27;, [&quot;&#x27;none&#x27;&quot;]],
+  ];
+  return directives.map(([name, values]) =&gt; `${name} ${values.join(&#x27; &#x27;)}`).join(&#x27;; &#x27;);
+}</pre></div>
+</div></details>
+</div>
+<div class="ex" id="ex2">
+<h3 data-toc="2 Fetch Metadata のミドルウェア"><span class="badge b-basic">基本</span>問題2 Fetch Metadata のミドルウェア<label class="check"><input type="checkbox" data-done="ex2">できた</label></h3>
+<div class="meta">本文 5 ／ 使うファイル: <a href="#f-exercises-fetch-metadata-ts">fetch-metadata.ts</a>、<a href="#f-exercises-fetch-metadata-test-ts">fetch-metadata.test.ts</a></div>
+<p><a href="#f-exercises-fetch-metadata-ts">fetch-metadata.ts</a> に、2つを書いてください。本文5.1節の <code>rejectCrossSite</code> に「だれが読んでもよい場所」を足したものです。</p>
+<p><code>isAllowedRequest({ method, path, site, mode, dest }, { publicPaths })</code> は、次のどれかなら <code>true</code> です。</p>
+<ol><li><code>site</code> が <code>undefined</code>・<code>&#x27;same-origin&#x27;</code>・<code>&#x27;none&#x27;</code></li><li><code>path</code> が <code>publicPaths</code>（既定は空の配列）のどれかで始まり、<code>method</code> が <code>GET</code> か <code>HEAD</code></li><li><code>method</code> が <code>GET</code> か <code>HEAD</code> で、<code>mode</code> が <code>&#x27;navigate&#x27;</code>、<code>dest</code> が <code>&#x27;document&#x27;</code></li></ol>
+<p><code>fetchMetadataGuard(options)</code> は、Express のミドルウェアを返します。<code>req.method</code>・<code>req.path</code>・<code>req.get(&#x27;sec-fetch-site&#x27;)</code> などで <code>isAllowedRequest</code> を呼び、<code>true</code> なら <code>next()</code>、<code>false</code> なら 403 と <code>{ &quot;detail&quot;: &quot;別のサイトからのリクエストは受け付けません&quot; }</code> を返します。</p>
+<pre class="code sh">$ node --test fetch-metadata.test.ts</pre>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<pre class="code js" data-cap="TypeScript">const SAFE_METHODS = new Set([&#x27;GET&#x27;, &#x27;HEAD&#x27;]);
+
+export function isAllowedRequest(info: RequestInfo, options: GuardOptions = {}): boolean {
+  const { method, path, site, mode, dest } = info;
+  if (site === undefined || site === &#x27;same-origin&#x27; || site === &#x27;none&#x27;) return true;
+  const isPublic = (options.publicPaths ?? []).some((prefix) =&gt; path.startsWith(prefix));
+  if (isPublic &amp;&amp; SAFE_METHODS.has(method)) return true;
+  return SAFE_METHODS.has(method) &amp;&amp; mode === &#x27;navigate&#x27; &amp;&amp; dest === &#x27;document&#x27;;
+}</pre>
+<ul><li>判断を、Express に関係のない関数（<code>isAllowedRequest</code>）に分けたので、テストでいろいろな組み合わせを手早く試せます。ミドルウェアは、ヘッダを読んで呼ぶだけです。</li><li><code>same-site</code>（同じサイトの別のオリジン。例: <code>app.example.com</code> から <code>api.example.com</code>）も断っています。同じサイトの中に、ほかの人が作ったページ（利用者ごとのサブドメインなど）があると、そこから送られるからです。自分のサービスどうしでやり取りするなら、<code>same-site</code> を許す設定を足します。</li><li><code>publicPaths</code> の判定は <code>startsWith</code> なので、<code>&#x27;/api/public/&#x27;</code> のように最後に <code>/</code> を付けて登録します。<code>&#x27;/api/public&#x27;</code> だと <code>/api/publicity</code> も当てはまってしまいます。</li><li><code>dest === &#x27;document&#x27;</code> だけを許すので、別のサイトの <code>&lt;iframe&gt;</code> から開かれるページの移動（<code>dest</code> が <code>iframe</code>）も断ります。</li></ul>
+<div class="ans-file" id="f-solutions-fetch-metadata-ts"><pre class="code js" data-cap="solutions/fetch-metadata.ts">// 第55章 練習問題2 の模範解答: Sec-Fetch-* で、別のサイトからのリクエストを断る（本文5節の rejectCrossSite を広げる）
+import type { Request, Response, NextFunction } from &#x27;express&#x27;;
+
+export type RequestInfo = { method: string; path: string; site?: string | undefined; mode?: string | undefined; dest?: string | undefined };
+export type GuardOptions = { publicPaths?: string[] };
+
+const SAFE_METHODS = new Set([&#x27;GET&#x27;, &#x27;HEAD&#x27;]);
+
+export function isAllowedRequest(info: RequestInfo, options: GuardOptions = {}): boolean {
+  const { method, path, site, mode, dest } = info;
+  // ヘッダが無い（古いブラウザ・ブラウザでないもの）、自分のページから、アドレスバーから
+  if (site === undefined || site === &#x27;same-origin&#x27; || site === &#x27;none&#x27;) return true;
+  // だれが読んでもよい場所は、読むだけ（GET・HEAD）なら、どこからでも
+  const isPublic = (options.publicPaths ?? []).some((prefix) =&gt; path.startsWith(prefix));
+  if (isPublic &amp;&amp; SAFE_METHODS.has(method)) return true;
+  // 別のサイトのリンクを踏んだ、ページの移動
+  return SAFE_METHODS.has(method) &amp;&amp; mode === &#x27;navigate&#x27; &amp;&amp; dest === &#x27;document&#x27;;
+}
+
+export function fetchMetadataGuard(options: GuardOptions = {}) {
+  return (req: Request, res: Response, next: NextFunction) =&gt; {
+    const info = {
+      method: req.method,
+      path: req.path,
+      site: req.get(&#x27;sec-fetch-site&#x27;),
+      mode: req.get(&#x27;sec-fetch-mode&#x27;),
+      dest: req.get(&#x27;sec-fetch-dest&#x27;),
+    };
+    if (isAllowedRequest(info, options)) return next();
+    res.status(403).json({ detail: &#x27;別のサイトからのリクエストは受け付けません&#x27; });
+  };
+}</pre></div>
+</div></details>
+</div>
+<div class="ex" id="ex3">
+<h3 data-toc="3 exec の関数を直す"><span class="badge b-basic">基本</span>問題3 exec の関数を直す<label class="check"><input type="checkbox" data-done="ex3">できた</label></h3>
+<div class="meta">本文 6.2 ／ 使うファイル: <a href="#f-exercises-count-lines-ts">count-lines.ts</a>、<a href="#f-exercises-count-lines-test-ts">count-lines.test.ts</a></div>
+<p><a href="#f-exercises-count-lines-ts">count-lines.ts</a> の <code>countLines(dir, name)</code> は、<code>dir</code> の中の <code>name</code> のファイルの行数を <code>wc -l</code> で数えます。今は <code>exec</code> で書いてあり、名前によっては動かなかったり、別のファイルを数えてしまったりします。直してください（直す前は 4 個のテストが失敗します）。</p>
+<ul><li><code>&#x27; &quot;</code> を含む名前、<code>$</code> を含む名前、<code>-</code> で始まる名前でも、そのファイルを数える（本文6.2節の <code>execFile</code> と <code>--</code>）</li><li>名前が空、<code>/</code> か <code>\</code> を含む、<code>.</code> で始まる（隠しファイル、<code>..</code>）なら、数えずに例外を投げる（第4部 第19章のパストラバーサル）</li></ul>
+<pre class="code sh">$ node --test count-lines.test.ts</pre>
+<details class="hint"><summary>ヒント</summary><div class="inner"><p> 名前に <code>$HOME</code> があると、<code>exec</code> のシェルは、<code>&quot;…&quot;</code> の中の <code>$HOME</code> を、ホームのフォルダのパスに置き換えます。どの文字がシェルの記号かを覚えるより、シェルを通さないほうが確かです。</p></div></details>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<pre class="code js" data-cap="TypeScript">import { execFile } from &#x27;node:child_process&#x27;; // 修正: exec ではなく execFile
+import { promisify } from &#x27;node:util&#x27;;
+
+const execFileAsync = promisify(execFile); // 修正
+
+export async function countLines(dir: string, name: string): Promise&lt;number&gt; {
+  // 追加: dir の外を指す名前・隠しファイルは断る
+  if (name === &#x27;&#x27; || name.includes(&#x27;/&#x27;) || name.includes(&#x27;\\&#x27;) || name.startsWith(&#x27;.&#x27;)) {
+    throw new Error(`使えない名前です: ${name}`);
+  }
+  // 修正: シェルを通さない。&#x27;--&#x27; の後は、- で始まる名前でもオプションと読まれない
+  const { stdout } = await execFileAsync(&#x27;wc&#x27;, [&#x27;-l&#x27;, &#x27;--&#x27;, name], { cwd: dir });
+  return Number.parseInt(stdout.trim(), 10);
+}</pre>
+<p>直す前の4つの失敗の理由です。</p>
+<div class="tbl"><table><tr><th>名前</th><th><code>exec</code> で何が起きたか</th></tr><tr><td><code>Let&#x27;s go.txt</code>・<code>say &quot;hi&quot;.txt</code></td><td><code>&quot;…&quot;</code> の中に <code>&quot;</code> があると、そこで文字列が終わり、コマンドが壊れる</td></tr><tr><td><code>$HOME.txt</code></td><td>シェルが <code>$HOME</code> を <code>/Users/alice</code> に置き換え、<code>/Users/alice.txt</code> を探す</td></tr><tr><td><code>-l.txt</code></td><td><code>wc</code> がオプションとして読み、「知らないオプション」で失敗する</td></tr><tr><td><code>../secret.txt</code></td><td>数えてしまう（<code>dir</code> の外のファイル）</td></tr></table></div>
+<ul><li><code>&#x27;--&#x27;</code> が無いと、<code>execFile</code> でも <code>-l.txt</code> はオプションとして読まれます。シェルを通さないことと、オプションとして読ませないことは、別の問題です。</li><li>名前に <code>/</code> が入らなければ <code>..</code> だけの名前も <code>.</code> で始まるので、まとめて断れます。第4部 第19章のように <code>path.resolve</code> と <code>path.relative</code> で外を指すかを調べる方法も、正しい答えです。</li><li>Mac の <code>wc</code> は数の前に空白を入れる（<code>       3 Let&#x27;s go.txt</code>）ので、<code>trim()</code> してから <code>parseInt</code> します。</li></ul>
+<div class="ans-file" id="f-solutions-count-lines-ts"><pre class="code js" data-cap="solutions/count-lines.ts">// 第55章 練習問題3 の模範解答: 利用者が付けた名前のファイルの行数を数える（本文6.2節）
+import { execFile } from &#x27;node:child_process&#x27;; // 修正: exec ではなく execFile
+import { promisify } from &#x27;node:util&#x27;;
+
+const execFileAsync = promisify(execFile); // 修正
+
+/** dir の中の name というファイルの行数を、wc -l で数える */
+export async function countLines(dir: string, name: string): Promise&lt;number&gt; {
+  // 追加: dir の外を指す名前・隠しファイルは断る（第4部 第19章のパストラバーサル）
+  if (name === &#x27;&#x27; || name.includes(&#x27;/&#x27;) || name.includes(&#x27;\\&#x27;) || name.startsWith(&#x27;.&#x27;)) {
+    throw new Error(`使えない名前です: ${name}`);
+  }
+  // 修正: シェルを通さない。&#x27;--&#x27; の後は、- で始まる名前でもオプションと読まれない
+  const { stdout } = await execFileAsync(&#x27;wc&#x27;, [&#x27;-l&#x27;, &#x27;--&#x27;, name], { cwd: dir });
+  return Number.parseInt(stdout.trim(), 10);
+}</pre></div>
+</div></details>
+</div>
+<div class="ex" id="ex4">
+<h3 data-toc="4 考えて答える"><span class="badge b-basic">基本</span>問題4 考えて答える<label class="check"><input type="checkbox" data-done="ex4">できた</label></h3>
+<div class="meta">本文 2〜10 ／ 使うファイル: <a href="#f-exercises-predict-md">predict.md</a></div>
+<p><a href="#f-exercises-predict-md">predict.md</a> の6つの問いに答えてください。</p>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<h5>(1) 同じ nonce</h5>
+<p>nonce の役目は「攻撃する側が知らない値」であることです。同じ値を使い回すと、攻撃する側は、ページを1回開いて CSP のヘッダか <code>&lt;script nonce=&quot;…&quot;&gt;</code> からその値を読み、紛れ込ませる <code>&lt;script&gt;</code> に同じ nonce を書けます。そうすると CSP が許してしまい、XSS の第2の守りが無くなります。nonce は、リクエストごとに予想できないランダムな値（16 バイト以上）を作ります。</p>
+<h5>(2) X-Powered-By</h5>
+<p>攻撃する側が「Express で作られている」と知って、Express や Node.js の知られた弱点を狙いやすくなるのを、少しだけ難しくします。ただし、エラーの画面の形、Cookie の名前（<code>connect.sid</code> など）、応答のヘッダの並び方などから、ほかの方法でも推測できます。中身の弱点が直っていなければ、名前を隠しても攻撃は成り立ちます。「隠す」は、直すことの代わりにはなりません。</p>
+<h5>(3) どこで止まるか</h5>
+<ul><li><code>SameSite=Lax</code>: 別のサイトからの POST なので、ブラウザはセッションの Cookie を付けません。アプリには「ログインしていない」リクエストとして届き、401 になります。</li><li>Fetch Metadata（<code>rejectCrossSite</code>）: ブラウザは <code>Sec-Fetch-Site: cross-site</code>・<code>Sec-Fetch-Mode: navigate</code>・<code>Sec-Fetch-Dest: document</code> を付けます。POST なので、<code>rejectCrossSite</code> が 403 を返します。</li><li><code>Origin</code> の確かめ（第52章 5節）を入れていれば、<code>Origin</code> が別のサイトなので、それでも止まります。</li><li>そもそも、このアプリには <code>POST /api/tasks/1/delete</code> という道はありません（消すのは <code>DELETE</code>。フォームからは <code>DELETE</code> を送れないので、ここでも止まります）。</li></ul>
+<p>どれか1つが漏れても、ほかが止めるように重ねておくのが大事です。</p>
+<h5>(4) 403 と 404</h5>
+<p>403 を返すと、「その id のタスクはある（ほかの人のもの）」ことが分かります。id を 1 から順に試すと、全部で何件あるか、どの id がだれのものかなどを探られます。404 なら、無いものと区別できません。</p>
+<p>403 がよいのは、「あることは知っていてよいが、その操作はできない」場面です。たとえば、チームのタスクを「見る」ことはできるが「消す」のは管理者だけ、というとき、見えているタスクの「消す」に 404 を返すのは不自然です。そのときは 403 で「権限がありません」と伝えます。</p>
+<h5>(5) 引いてから確かめる</h5>
+<ul><li>名前が <code>127.0.0.1</code> を返すように設定した、外の名前（自分で取ったドメインなら、だれでも作れます）。文字列は <code>localhost</code> ではないので通ってしまいます。</li><li><code>[::ffff:127.0.0.1]</code>（本文の出力の6行目）のような、同じアドレスの別の書き方。IP アドレスには、ほかにもいくつもの書き方があります。</li><li>そもそも <code>10.0.0.5</code> や <code>169.254.169.254</code> のような、自分以外の中の網のアドレス。</li></ul>
+<p>名前やアドレスの書き方は、ほぼ無数にあります。文字列で比べず、引いた後の IP アドレスを、範囲で調べます。</p>
+<h5>(6) npm audit の判断</h5>
+<p>B を先に対応します。</p>
+<ul><li>B は <code>dependencies</code> で、本番で動き、利用者が上げた画像を読むという、だれでも条件を満たせる使い方をしています。重さも <code>high</code> です。直す版が 3 週間前に出ていて、メジャー版の更新でもないので、上げて、テストを動かして、早めに出します。</li><li>A は開発の道具（ESLint）の中だけで、本番では動きません。条件も、外から来た値を読ませるものではありません。直す版が落ち着いてから、ふだんの更新と一緒に上げれば十分です。</li></ul>
+<p><code>severity</code> の名前だけでなく、「どこで動くか」「条件に当てはまるか」「直す版があるか」で判断します。</p>
+
+</div></details>
+</div>
+<div class="ex" id="ex5">
+<h3 data-toc="5 認可の漏れを直す"><span class="badge b-app">応用</span>問題5 認可の漏れを直す<label class="check"><input type="checkbox" data-done="ex5">できた</label></h3>
+<div class="meta">本文 7 ／ 使うファイル: <a href="#f-exercises-owner-app-ts">owner-app.ts</a>、<a href="#f-exercises-owner-app-test-ts">owner-app.test.ts</a></div>
+<p><a href="#f-exercises-owner-app-ts">owner-app.ts</a> の <code>createOwnerApp(initialTasks)</code> は、本文7節の <code>owner-check.ts</code> に、作る・書き換える・消す API を足したアプリです。このアプリには、認可の漏れがいくつかあります。テストを読んで見つけ、直してください（直す前は 4 個のテストが失敗します）。</p>
+<ul><li>ほかの人のタスクは、書き換え（PATCH）・消す（DELETE）のどちらも 404 <code>{ &quot;detail&quot;: &quot;タスクがありません&quot; }</code>。中身は変わらない</li><li>作る（POST）とき、持ち主はセッションの人。ボディに <code>ownerId</code> があれば 422</li><li>書き換えるとき、<code>title</code>・<code>done</code> 以外の項目（<code>ownerId</code>・<code>id</code> など）があれば 422</li></ul>
+<pre class="code sh">$ node --test owner-app.test.ts</pre>
+<details class="hint"><summary>ヒント</summary><div class="inner"><p> 「id と持ち主で、自分のタスクを探す」関数を1つ作って、GET・PATCH・DELETE のすべてで使うと、書き忘れが無くなります。知らない項目を断るのは <code>z.strictObject</code>（本文7.1節）です。</p></div></details>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<p>全体は <a href="#f-solutions-owner-app-ts">owner-app.ts</a> です。直したのは4か所です。</p>
+<pre class="code js" data-cap="TypeScript">// 修正: 持ち主（ownerId）は入力で受け取らない。知らない項目は断る（z.strictObject）
+const CreateTask = z.strictObject({ title: z.string().min(1).max(100) });
+const UpdateTask = z.strictObject({ title: z.string().min(1).max(100).optional(), done: z.boolean().optional() });
+
+// 修正: 持ち主は、入力ではなくセッション（ログインしている人）から
+const task: Task = { id: nextId++, ownerId: req.session.userId ?? 0, title: input.title, done: false };
+
+/** 追加: 自分のタスクだけを探す */
+const findOwn = (id: string, userId: number | undefined) =&gt; tasks.findIndex((t) =&gt; t.id === Number(id) &amp;&amp; t.ownerId === userId);
+
+app.patch(&#x27;/api/tasks/:id&#x27;, (req, res) =&gt; {
+  const task = tasks[findOwn(req.params.id, req.session.userId)];
+  if (task === undefined) return res.status(404).json({ detail: &#x27;タスクがありません&#x27; });
+  Object.assign(task, UpdateTask.parse(req.body));
+  res.json(task);
+});
+
+app.delete(&#x27;/api/tasks/:id&#x27;, (req, res) =&gt; {
+  const index = findOwn(req.params.id, req.session.userId); // 修正: 持ち主も条件に入れる
+  // …
+});</pre>
+<div class="tbl"><table><tr><th>漏れ</th><th>何ができてしまったか</th></tr><tr><td>DELETE が id だけで探す</td><td>ほかの人のタスクを消せる</td></tr><tr><td>PATCH が 403 を返す</td><td>書き換えはできないが、ほかの人のタスクが「ある」と分かる</td></tr><tr><td>POST がボディの <code>ownerId</code> を使う</td><td>ほかの人のタスクとして作れる（マスアサインメント）</td></tr><tr><td><code>z.object</code> が知らない項目を黙って捨てる</td><td>今は害が無いが、後で <code>Object.assign</code> するときに項目を足すと、<code>ownerId</code> を書き換えられるようになる。断っておくほうが、送った側も間違いに気付ける</td></tr></table></div>
+<ul><li><code>tasks[-1]</code> は <code>undefined</code> なので、<code>findOwn</code> が見つけられなかったとき（<code>-1</code>）も、<code>undefined</code> の確かめで 404 にできます。</li><li>「書き換えるときは、持ち主を確かめる」を道ごとに書くと、新しい道を足したときに忘れます。探す関数を1つにし、id だけで探す書き方を残さないのが大事です。データベースなら、リポジトリの関数の引数に、いつも <code>ownerId</code> を取らせます（成果物）。</li></ul>
+<div class="ans-file" id="f-solutions-owner-app-ts"><pre class="code js" data-cap="solutions/owner-app.ts">// 第55章 練習問題5 の模範解答: 認可の漏れを直す（本文7節）
+import express from &#x27;express&#x27;;
+import session from &#x27;express-session&#x27;;
+import { z } from &#x27;zod&#x27;;
+
+declare module &#x27;express-session&#x27; {
+  interface SessionData {
+    userId: number;
+  }
+}
+
+export type Task = { id: number; ownerId: number; title: string; done: boolean };
+
+// 修正: 持ち主（ownerId）は入力で受け取らない。知らない項目は断る（z.strictObject）
+const CreateTask = z.strictObject({ title: z.string().min(1).max(100) });
+const UpdateTask = z.strictObject({ title: z.string().min(1).max(100).optional(), done: z.boolean().optional() });
+
+export function createOwnerApp(initialTasks: Task[]) {
+  const users = new Map([
+    [&#x27;alice&#x27;, 1],
+    [&#x27;bob&#x27;, 2],
+  ]);
+  const tasks = initialTasks.map((t) =&gt; ({ ...t }));
+  let nextId = Math.max(0, ...tasks.map((t) =&gt; t.id)) + 1;
+
+  const app = express();
+  app.use(express.json());
+  app.use(session({ name: &#x27;sid&#x27;, secret: &#x27;dev-only-session-secret-change-me&#x27;, resave: false, saveUninitialized: false }));
+
+  app.post(&#x27;/login&#x27;, (req, res) =&gt; {
+    const name: unknown = (req.body as { name?: unknown }).name;
+    const userId = typeof name === &#x27;string&#x27; ? users.get(name) : undefined;
+    if (userId === undefined) return res.status(401).json({ detail: &#x27;ログインできません&#x27; });
+    req.session.regenerate(() =&gt; {
+      req.session.userId = userId;
+      res.status(204).end();
+    });
+  });
+
+  app.use(&#x27;/api&#x27;, (req, res, next) =&gt; {
+    if (req.session.userId === undefined) return res.status(401).json({ detail: &#x27;ログインしてください&#x27; });
+    next();
+  });
+
+  app.get(&#x27;/api/tasks&#x27;, (req, res) =&gt; {
+    res.json(tasks.filter((t) =&gt; t.ownerId === req.session.userId));
+  });
+
+  app.post(&#x27;/api/tasks&#x27;, (req, res) =&gt; {
+    const input = CreateTask.parse(req.body);
+    // 修正: 持ち主は、入力ではなくセッション（ログインしている人）から
+    const task: Task = { id: nextId++, ownerId: req.session.userId ?? 0, title: input.title, done: false };
+    tasks.push(task);
+    res.status(201).json(task);
+  });
+
+  /** 追加: 自分のタスクだけを探す。id だけで探す所を無くす（SQL なら WHERE id = $1 AND owner_id = $2） */
+  const findOwn = (id: string, userId: number | undefined) =&gt; tasks.findIndex((t) =&gt; t.id === Number(id) &amp;&amp; t.ownerId === userId);
+
+  app.get(&#x27;/api/tasks/:id&#x27;, (req, res) =&gt; {
+    const task = tasks[findOwn(req.params.id, req.session.userId)];
+    if (task === undefined) return res.status(404).json({ detail: &#x27;タスクがありません&#x27; });
+    res.json(task);
+  });
+
+  app.patch(&#x27;/api/tasks/:id&#x27;, (req, res) =&gt; {
+    // 修正: 持ち主も条件に入れて探す。ほかの人のものは、無いものと同じ 404（403 だと「ある」と分かる）
+    const task = tasks[findOwn(req.params.id, req.session.userId)];
+    if (task === undefined) return res.status(404).json({ detail: &#x27;タスクがありません&#x27; });
+    Object.assign(task, UpdateTask.parse(req.body));
+    res.json(task);
+  });
+
+  app.delete(&#x27;/api/tasks/:id&#x27;, (req, res) =&gt; {
+    const index = findOwn(req.params.id, req.session.userId); // 修正: 持ち主も条件に入れる
+    if (index === -1) return res.status(404).json({ detail: &#x27;タスクがありません&#x27; });
+    tasks.splice(index, 1);
+    res.status(204).end();
+  });
+
+  // 入力の形が違えば 422
+  app.use((err: unknown, _req: express.Request, res: express.Response, next: express.NextFunction) =&gt; {
+    if (err instanceof z.ZodError) return res.status(422).json({ detail: &#x27;入力が正しくありません&#x27; });
+    next(err);
+  });
+
+  return app;
+}</pre></div>
+</div></details>
+</div>
+<div class="ex" id="ex6">
+<h3 data-toc="6 利用者の URL を安全に取りに行く"><span class="badge b-app">応用</span>問題6 利用者の URL を安全に取りに行く<label class="check"><input type="checkbox" data-done="ex6">できた</label></h3>
+<div class="meta">本文 8 ／ 使うファイル: <a href="#f-exercises-safe-fetch-ts">safe-fetch.ts</a>、<a href="#f-exercises-safe-fetch-test-ts">safe-fetch.test.ts</a></div>
+<p><a href="#f-exercises-safe-fetch-ts">safe-fetch.ts</a> に、<code>safeFetch(input, options)</code> を書いてください。本文8.1節の <code>checkOutboundUrl</code> を広げ、確かめた URL を実際に取りに行きます。テストは、本物の DNS と fetch の代わりに、決めた答えを返す関数を渡します。<code>BlockList</code> と <code>isBlocked</code> は書いてあります。</p>
+<ul><li><code>options.lookup(名前)</code> で IP アドレスの配列を引く（本文の <code>lookup(名前, { all: true })</code> の代わり）。<code>options.fetchFn</code> で取りに行く（既定は <code>fetch</code>）</li><li>次のときは、<code>OutboundError</code>（クラスは書いてあります）を、その <code>reason</code> で投げる</li></ul>
+<div class="tbl"><table><tr><th>reason</th><th>とき</th></tr><tr><td><code>url</code></td><td>URL の形でない、https でない、ユーザー名・パスワードがある、ポートがある</td></tr><tr><td><code>dns</code></td><td>名前を引けない（<code>lookup</code> が例外を投げた・空の配列）</td></tr><tr><td><code>blocked</code></td><td>引いたアドレスに、1つでも <code>isBlocked</code> のものがある</td></tr><tr><td><code>too_many_redirects</code></td><td>リダイレクトが <code>options.maxRedirects</code>（既定 3）回をこえる</td></tr><tr><td><code>too_large</code></td><td>応答の <code>Content-Length</code> か、読んだ本文のバイト数が <code>options.maxBytes</code>（既定 1000000）をこえる</td></tr></table></div>
+<ul><li><code>fetchFn</code> は <code>redirect: &#x27;manual&#x27;</code> で呼ぶ。3xx で <code>Location</code> があれば、<code>new URL(location, 今の URL)</code> の行き先を、もう一度確かめてから取りに行く</li><li>成功なら <code>{ url: 最後の URL, status, body: 本文の文字列 }</code></li></ul>
+<pre class="code sh">$ node --test safe-fetch.test.ts</pre>
+<details class="hint"><summary>ヒント</summary><div class="inner"><p> リダイレクトは <code>for (let hops = 0; ; hops++) { … }</code> のループで、確かめる → 取りに行く → 3xx なら URL を変えて <code>continue</code>、と書けます。本文のバイト数は <code>Buffer.from(await res.arrayBuffer()).length</code> です（文字の数ではありません）。</p></div></details>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<p>全体は <a href="#f-solutions-safe-fetch-ts">safe-fetch.ts</a> です。</p>
+<pre class="code js" data-cap="TypeScript">for (let hops = 0; ; hops++) {
+  await check(url, lookup);
+  const res = await fetchFn(url.href, { redirect: &#x27;manual&#x27;, signal: AbortSignal.timeout(5000) });
+  const location = res.headers.get(&#x27;location&#x27;);
+  if (res.status &gt;= 300 &amp;&amp; res.status &lt; 400 &amp;&amp; location !== null) {
+    if (hops &gt;= maxRedirects) throw new OutboundError(&#x27;too_many_redirects&#x27;, &#x27;リダイレクトが多すぎます&#x27;);
+    url = new URL(location, url);
+    continue;
+  }
+  const length = Number(res.headers.get(&#x27;content-length&#x27;) ?? &#x27;0&#x27;);
+  if (length &gt; maxBytes) throw new OutboundError(&#x27;too_large&#x27;, &#x27;大きすぎます&#x27;);
+  const bytes = Buffer.from(await res.arrayBuffer());
+  if (bytes.length &gt; maxBytes) throw new OutboundError(&#x27;too_large&#x27;, &#x27;大きすぎます&#x27;);
+  return { url: url.href, status: res.status, body: bytes.toString(&#x27;utf8&#x27;) };
+}</pre>
+<ul><li>ループのいちばん上で毎回 <code>check</code> するので、最初の URL も、リダイレクトの行き先も、同じ決まりで確かめます。</li><li><code>hops</code> は「たどったリダイレクトの数」です。<code>maxRedirects: 0</code> なら、最初の応答が 3xx の時点で断ります。</li><li><code>Content-Length</code> は送る側が書く値なので、うそもありえます。読んだ後のバイト数も確かめます。この解答は全部読んでから比べるので、とても大きな応答ではメモリを使います。本番では、<code>res.body</code> を少しずつ読み、上限をこえた所で読むのをやめます（第3部 第15章の Stream と同じ考え方）。</li><li>本文8.1節のとおり、確かめてから fetch するまでの間に DNS の答えを変えられる手口は、この形では防げません。</li></ul>
+<div class="ans-file" id="f-solutions-safe-fetch-ts"><pre class="code js" data-cap="solutions/safe-fetch.ts">// 第55章 練習問題6 の模範解答: 利用者が書いた URL を、安全に取りに行く（本文8.1節の checkOutboundUrl を広げる）
+import { BlockList, isIP } from &#x27;node:net&#x27;;
+
+export type LookupFn = (hostname: string) =&gt; Promise&lt;string[]&gt;;
+export type FetchLike = (url: string, init: RequestInit) =&gt; Promise&lt;Response&gt;;
+export type SafeFetchOptions = { lookup: LookupFn; fetchFn?: FetchLike; maxRedirects?: number; maxBytes?: number };
+
+/** 取りに行かなかった・取れなかった理由 */
+export class OutboundError extends Error {
+  readonly reason: &#x27;url&#x27; | &#x27;blocked&#x27; | &#x27;dns&#x27; | &#x27;too_many_redirects&#x27; | &#x27;too_large&#x27;;
+  constructor(reason: OutboundError[&#x27;reason&#x27;], message: string) {
+    super(message);
+    this.name = &#x27;OutboundError&#x27;;
+    this.reason = reason;
+  }
+}
+
+const blocked = new BlockList();
+for (const [net, prefix] of [
+  [&#x27;0.0.0.0&#x27;, 8],
+  [&#x27;10.0.0.0&#x27;, 8],
+  [&#x27;100.64.0.0&#x27;, 10],
+  [&#x27;127.0.0.0&#x27;, 8],
+  [&#x27;169.254.0.0&#x27;, 16],
+  [&#x27;172.16.0.0&#x27;, 12],
+  [&#x27;192.168.0.0&#x27;, 16],
+] as const) {
+  blocked.addSubnet(net, prefix);
+}
+blocked.addAddress(&#x27;::&#x27;, &#x27;ipv6&#x27;);
+blocked.addAddress(&#x27;::1&#x27;, &#x27;ipv6&#x27;);
+blocked.addSubnet(&#x27;fc00::&#x27;, 7, &#x27;ipv6&#x27;);
+blocked.addSubnet(&#x27;fe80::&#x27;, 10, &#x27;ipv6&#x27;);
+
+export const isBlocked = (address: string) =&gt; blocked.check(address, isIP(address) === 6 ? &#x27;ipv6&#x27; : &#x27;ipv4&#x27;);
+
+/** 本文8.1節の checkOutboundUrl と同じ決まり。名前を引く関数を、引数で受け取る */
+async function check(url: URL, lookup: LookupFn): Promise&lt;void&gt; {
+  if (url.protocol !== &#x27;https:&#x27;) throw new OutboundError(&#x27;url&#x27;, &#x27;https だけを使えます&#x27;);
+  if (url.username !== &#x27;&#x27; || url.password !== &#x27;&#x27;) throw new OutboundError(&#x27;url&#x27;, &#x27;ユーザー名・パスワードは書けません&#x27;);
+  if (url.port !== &#x27;&#x27;) throw new OutboundError(&#x27;url&#x27;, &#x27;ポートは書けません&#x27;);
+  let addresses: string[];
+  try {
+    addresses = await lookup(url.hostname.replace(/^\[(.*)\]$/, &#x27;$1&#x27;));
+  } catch {
+    throw new OutboundError(&#x27;dns&#x27;, &#x27;名前を引けません&#x27;);
+  }
+  if (addresses.length === 0) throw new OutboundError(&#x27;dns&#x27;, &#x27;名前を引けません&#x27;);
+  const bad = addresses.find(isBlocked);
+  if (bad !== undefined) throw new OutboundError(&#x27;blocked&#x27;, `中の網のアドレスです（${bad}）`);
+}
+
+export async function safeFetch(input: string, options: SafeFetchOptions): Promise&lt;{ url: string; status: number; body: string }&gt; {
+  const { lookup, fetchFn = fetch, maxRedirects = 3, maxBytes = 1_000_000 } = options;
+  let url: URL;
+  try {
+    url = new URL(input);
+  } catch {
+    throw new OutboundError(&#x27;url&#x27;, &#x27;URL の形ではありません&#x27;);
+  }
+  // リダイレクトは自分でたどる。行き先ごとに、もう一度確かめるため（fetch に任せると、中の網へ送られても気付けない）
+  for (let hops = 0; ; hops++) {
+    await check(url, lookup);
+    const res = await fetchFn(url.href, { redirect: &#x27;manual&#x27;, signal: AbortSignal.timeout(5000) });
+    const location = res.headers.get(&#x27;location&#x27;);
+    if (res.status &gt;= 300 &amp;&amp; res.status &lt; 400 &amp;&amp; location !== null) {
+      if (hops &gt;= maxRedirects) throw new OutboundError(&#x27;too_many_redirects&#x27;, &#x27;リダイレクトが多すぎます&#x27;);
+      url = new URL(location, url); // 相対の URL は、今の URL から解決する
+      continue;
+    }
+    // 大きさ: 先に Content-Length で断り、読んだ後の長さでも確かめる（Content-Length は無いこともある）
+    const length = Number(res.headers.get(&#x27;content-length&#x27;) ?? &#x27;0&#x27;);
+    if (length &gt; maxBytes) throw new OutboundError(&#x27;too_large&#x27;, &#x27;大きすぎます&#x27;);
+    const bytes = Buffer.from(await res.arrayBuffer());
+    if (bytes.length &gt; maxBytes) throw new OutboundError(&#x27;too_large&#x27;, &#x27;大きすぎます&#x27;);
+    return { url: url.href, status: res.status, body: bytes.toString(&#x27;utf8&#x27;) };
+  }
+}</pre></div>
+</div></details>
+</div>
+<div class="ex" id="ex7">
+<h3 data-toc="7 エラーを受け取るミドルウェア"><span class="badge b-app">応用</span>問題7 エラーを受け取るミドルウェア<label class="check"><input type="checkbox" data-done="ex7">できた</label></h3>
+<div class="meta">本文 10 ／ 使うファイル: <a href="#f-exercises-error-handler-ts">error-handler.ts</a>、<a href="#f-exercises-error-handler-test-ts">error-handler.test.ts</a></div>
+<p><a href="#f-exercises-error-handler-ts">error-handler.ts</a> に、2つを書いてください。本文10.1節の <code>errors.ts</code> を広げたものです。</p>
+<p><code>redact(text)</code>: 秘密を <code>***</code> にします。</p>
+<ul><li>URL の中のパスワード: <code>postgres://app:dev-only-password@127.0.0.1</code> → <code>postgres://app:***@127.0.0.1</code></li><li><code>Bearer</code> の後のトークン: <code>Bearer eyJhbGciOi.abc.def</code> → <code>Bearer ***</code></li></ul>
+<p><code>createErrorHandler({ isProduction, log, newId })</code> は、エラーを受け取るミドルウェア（引数が4つ）を返します。</p>
+<div class="tbl"><table><tr><th>エラー</th><th>応答</th><th><code>log</code> を呼ぶか</th></tr><tr><td>応答を送り始めた後（<code>res.headersSent</code>）</td><td>自分では応答せず <code>next(err)</code></td><td>呼ばない</td></tr><tr><td><code>status</code>（か <code>statusCode</code>）が 400〜499 の数で、<code>expose</code> が <code>false</code> でない</td><td>その status。<code>{ title: err.message, status }</code></td><td>呼ばない</td></tr><tr><td>それ以外</td><td>500。<code>{ title: &#x27;サーバの中でエラーが起きました&#x27;, status: 500, errorId }</code>。<code>isProduction</code> が <code>false</code> なら、<code>detail: redact(メッセージ)</code> も足す</td><td><code>{ errorId, method, path, detail: redact(stack) }</code> で呼ぶ</td></tr></table></div>
+<ul><li>応答の <code>Content-Type</code> は <code>application/problem+json</code>（<code>res.type(&#x27;application/problem+json&#x27;).json(…)</code>）</li><li><code>errorId</code> は <code>newId()</code>（既定は <code>randomUUID</code>）で作る</li><li>Error でない値（文字列など）が投げられても、<code>String(err)</code> で同じように扱う</li></ul>
+<pre class="code sh">$ node --test error-handler.test.ts</pre>
+<details class="hint"><summary>ヒント</summary><div class="inner"><p> 壊れた JSON を送ると、<code>express.json()</code> が <code>status: 400</code>・<code>expose: true</code> のエラーを投げます。<code>err</code> は <code>unknown</code> なので、<code>typeof err === &#x27;object&#x27; &amp;&amp; err !== null &amp;&amp; &#x27;status&#x27; in err</code> のように絞り込んでから読みます（第7部 第36章）。</p></div></details>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<p>全体は <a href="#f-solutions-error-handler-ts">error-handler.ts</a> です。</p>
+<pre class="code js" data-cap="TypeScript">export function redact(text: string): string {
+  return text.replace(/(\/\/[^:/@\s]+:)[^@\s]+@/g, &#x27;$1***@&#x27;).replace(/(Bearer\s+)[^\s&quot;&#x27;]+/gi, &#x27;$1***&#x27;);
+}
+
+function clientErrorStatus(err: unknown): number | undefined {
+  if (typeof err !== &#x27;object&#x27; || err === null) return undefined;
+  const status = &#x27;status&#x27; in err ? err.status : &#x27;statusCode&#x27; in err ? err.statusCode : undefined;
+  if (typeof status !== &#x27;number&#x27; || status &lt; 400 || status &gt; 499) return undefined;
+  if (&#x27;expose&#x27; in err &amp;&amp; err.expose === false) return undefined;
+  return status;
+}</pre>
+<ul><li>1つ目の正規表現は、<code>//</code> の後の「<code>:</code> も <code>/</code> も <code>@</code> も空白も無い文字の並び（ユーザー名）」+ <code>:</code> を <code>$1</code> として残し、<code>@</code> までのパスワードを <code>***</code> にします。<code>https://example.com/a@b</code> のように <code>:</code> の無いものは変えません。</li><li><code>&#x27;status&#x27; in err</code> で絞り込むと、TypeScript は <code>err.status</code> を <code>unknown</code> として読ませてくれます（第7部 第36章）。その後 <code>typeof status !== &#x27;number&#x27;</code> で数に絞ります。</li><li><code>res.headersSent</code> のときに <code>next(err)</code> を呼ぶと、Express の既定の処理が接続を閉じます。ブラウザ（テストでは fetch）は、途中で切れた応答としてエラーになります。</li><li>4xx をログに書かないのは、利用者の入力の間違いで毎回ログが増えると、本当の問題が埋もれるからです。ただし、認証の失敗（401）などを数えるログは、別に残します（本文10節の表）。</li></ul>
+<div class="ans-file" id="f-solutions-error-handler-ts"><pre class="code js" data-cap="solutions/error-handler.ts">// 第55章 練習問題7 の模範解答: エラーを受け取るミドルウェア（本文10節の errors.ts を広げる）
+import { randomUUID } from &#x27;node:crypto&#x27;;
+import type { Request, Response, NextFunction } from &#x27;express&#x27;;
+
+export type ErrorLogEntry = { errorId: string; method: string; path: string; detail: string };
+export type ErrorHandlerOptions = { isProduction: boolean; log: (entry: ErrorLogEntry) =&gt; void; newId?: () =&gt; string };
+
+/** ログに書く前に、秘密を隠す: URL の中のパスワード、Bearer の後のトークン */
+export function redact(text: string): string {
+  return text.replace(/(\/\/[^:/@\s]+:)[^@\s]+@/g, &#x27;$1***@&#x27;).replace(/(Bearer\s+)[^\s&quot;&#x27;]+/gi, &#x27;$1***&#x27;);
+}
+
+/** 4xx の「利用者に見せてよい」エラーか。body-parser などのエラーは status と expose を持つ */
+function clientErrorStatus(err: unknown): number | undefined {
+  if (typeof err !== &#x27;object&#x27; || err === null) return undefined;
+  const status = &#x27;status&#x27; in err ? err.status : &#x27;statusCode&#x27; in err ? err.statusCode : undefined;
+  if (typeof status !== &#x27;number&#x27; || status &lt; 400 || status &gt; 499) return undefined;
+  if (&#x27;expose&#x27; in err &amp;&amp; err.expose === false) return undefined;
+  return status;
+}
+
+export function createErrorHandler(options: ErrorHandlerOptions) {
+  const { isProduction, log, newId = randomUUID } = options;
+  return (err: unknown, req: Request, res: Response, next: NextFunction) =&gt; {
+    // 応答を送り始めた後は、もう別の応答を返せない。Express の既定の処理（接続を閉じる）に任せる
+    if (res.headersSent) return next(err);
+
+    const status = clientErrorStatus(err);
+    if (status !== undefined) {
+      const title = err instanceof Error ? err.message : &#x27;リクエストが正しくありません&#x27;;
+      return res.status(status).type(&#x27;application/problem+json&#x27;).json({ title, status });
+    }
+
+    const errorId = newId();
+    const raw = err instanceof Error ? (err.stack ?? err.message) : String(err);
+    log({ errorId, method: req.method, path: req.path, detail: redact(raw) });
+    const body: Record&lt;string, unknown&gt; = { title: &#x27;サーバの中でエラーが起きました&#x27;, status: 500, errorId };
+    // 開発のときだけ、何が起きたかを返す（それでも秘密は隠す）
+    if (!isProduction) body.detail = redact(err instanceof Error ? err.message : String(err));
+    res.status(500).type(&#x27;application/problem+json&#x27;).json(body);
+  };
+}</pre></div>
+</div></details>
+</div>
+<div class="ex" id="ex8">
+<h3 data-toc="8 npm audit --json を読むコマンド"><span class="badge b-adv">発展</span>問題8 npm audit --json を読むコマンド<label class="check"><input type="checkbox" data-done="ex8">できた</label></h3>
+<div class="meta">本文 9 ／ 使うファイル: <a href="#f-exercises-audit-gate-ts">audit-gate.ts</a>、<a href="#f-exercises-audit-gate-test-ts">audit-gate.test.ts</a></div>
+<p><a href="#f-exercises-audit-gate-ts">audit-gate.ts</a> に、<code>npm audit --json</code> の結果を読んで、決めた重さ以上の勧告があれば終了コード 1 にするコマンドを作ってください（直す前は 5 個のテストが失敗します）。</p>
+<p><code>summarize(report)</code>:</p>
+<ul><li>本文9.1節の JSON の形を Zod で確かめる（<code>auditReportVersion</code> が <code>2</code>、<code>vulnerabilities</code> の値に <code>name</code>・<code>severity</code>・<code>isDirect</code>・<code>via</code>・<code>fixAvailable</code>、<code>metadata.vulnerabilities</code> に重さごとの数と <code>total</code>）。形が違えば例外</li><li><code>{ counts: metadata.vulnerabilities, findings }</code> を返す。<code>findings</code> は <code>vulnerabilities</code> の値1つにつき1つで、重い順（<code>critical</code> → <code>info</code>）、同じ重さなら <code>name</code> の順</li></ul>
+<div class="tbl"><table><tr><th><code>Finding</code> の項目</th><th>値</th></tr><tr><td><code>name</code>・<code>severity</code>・<code>isDirect</code></td><td>そのまま</td></tr><tr><td><code>advisories</code></td><td><code>via</code> のうちオブジェクトのものの <code>{ title, url }</code></td></tr><tr><td><code>via</code></td><td><code>via</code> のうち文字列のもの</td></tr><tr><td><code>fix</code></td><td><code>fixAvailable</code> が <code>false</code> なら <code>&#x27;直す版なし&#x27;</code>、<code>true</code> なら <code>&#x27;npm audit fix&#x27;</code>、オブジェクトなら <code>&#x27;名前@版&#x27;</code>（<code>isSemVerMajor</code> が <code>true</code> なら、後ろに <code>&#x27;（メジャー版の更新）&#x27;</code>）</td></tr></table></div>
+<p><code>exceeds(counts, level)</code>: <code>level</code> 以上の重さの数が、1つでも 0 より大きければ <code>true</code>。</p>
+<p>コマンドとして動かしたとき（<code>import.meta.main</code>）:</p>
+<ul><li><code>--level</code>（既定 <code>high</code>）を <code>parseArgs</code> で読む（第3部 第16章）。重さの名前でなければ、終了コード 2</li><li>標準入力をすべて読んで JSON にする（第3部 第16章の <code>for await (const chunk of process.stdin)</code>）。JSON でない・形が違うなら、標準エラー出力に理由を書いて終了コード 2</li><li>1行に1つずつ、<code>重さ 名前 … 直し方</code> を出し、勧告があれば次の行に題名と URL。最後の行に <code>合計 N 件…</code></li><li><code>exceeds</code> なら終了コード 1、そうでなければ 0（<code>process.exitCode</code> を使う）</li></ul>
+<pre class="code sh">$ node --test audit-gate.test.ts
+$ node audit-gate.ts --level moderate &lt; audit-part10.json; echo $?</pre>
+<p>最後の行の <code>echo $?</code> は、直前のコマンドの終了コードを表示します（第1部 第1章）。動いたら、<code>~/dev/part10</code> で <code>npm audit --json | node ch55-web-security/exercises/audit-gate.ts</code> と、今の結果でも試してください。</p>
+<details class="hint"><summary>ヒント</summary><div class="inner"><p> <code>via</code> の要素は <code>z.union([z.string(), z.looseObject({ title: z.string(), url: z.string() })])</code> で確かめられます。重さの順は、<code>[&#x27;info&#x27;, &#x27;low&#x27;, &#x27;moderate&#x27;, &#x27;high&#x27;, &#x27;critical&#x27;]</code> の配列の <code>indexOf</code> で比べられます。</p></div></details>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<p>全体は <a href="#f-solutions-audit-gate-ts">audit-gate.ts</a> です。</p>
+<div class="sim" data-sim="so-ex8-1"></div>
+<ul><li><code>summarize</code> は Zod の <code>parse</code>（失敗で例外）、コマンドの部分は <code>safeParse</code> で、利用者に分かる文に置き換えています。Zod のエラーの文（JSON の形）は、コマンドを使う人には読みにくいからです。</li><li><code>z.looseObject</code> を使うのは、npm の版が上がって項目が増えても、読めなくならないようにするためです。逆に、使う項目（<code>severity</code> など）は <code>z.enum</code> で決まった値だけにして、知らない重さが来たら気付けるようにしています。</li><li>並べ替えの比べる関数は、重さの差が 0 のときだけ名前を比べます（<code>差 || 名前の比べ</code>）。<code>localeCompare</code> ではなく <code>&lt;</code> で比べると、どの環境でも同じ順になります。</li><li>CI（第11部 第59章）では、<code>npm audit --json --omit=dev | node audit-gate.ts --level high</code> のように、本番で動くものだけを、重いものだけで止める使い方ができます。</li></ul>
+<div class="ans-file" id="f-solutions-audit-gate-ts"><pre class="code js" data-cap="solutions/audit-gate.ts">// 第55章 練習問題8 の模範解答: npm audit --json の結果をまとめて、基準をこえたら終了コード 1（本文9節）
+// 使い方: npm audit --json | node audit-gate.ts --level high
+import { parseArgs } from &#x27;node:util&#x27;;
+import { z } from &#x27;zod&#x27;;
+
+export const SEVERITIES = [&#x27;info&#x27;, &#x27;low&#x27;, &#x27;moderate&#x27;, &#x27;high&#x27;, &#x27;critical&#x27;] as const;
+export type Severity = (typeof SEVERITIES)[number];
+export type Counts = Record&lt;Severity | &#x27;total&#x27;, number&gt;;
+export type Finding = {
+  name: string;
+  severity: Severity;
+  isDirect: boolean;
+  advisories: { title: string; url: string }[];
+  via: string[];
+  fix: string;
+};
+
+const SeveritySchema = z.enum(SEVERITIES);
+const Advisory = z.looseObject({ title: z.string(), url: z.string() });
+const Report = z.looseObject({
+  auditReportVersion: z.literal(2),
+  vulnerabilities: z.record(
+    z.string(),
+    z.looseObject({
+      name: z.string(),
+      severity: SeveritySchema,
+      isDirect: z.boolean(),
+      // via には、勧告そのもの（オブジェクト）か、「この依存のせい」というパッケージの名前（文字列）が入る
+      via: z.array(z.union([z.string(), Advisory])),
+      fixAvailable: z.union([z.boolean(), z.looseObject({ name: z.string(), version: z.string(), isSemVerMajor: z.boolean() })]),
+    }),
+  ),
+  metadata: z.looseObject({
+    vulnerabilities: z.object({ info: z.number(), low: z.number(), moderate: z.number(), high: z.number(), critical: z.number(), total: z.number() }),
+  }),
+});
+
+const rank = (s: Severity) =&gt; SEVERITIES.indexOf(s);
+
+export function summarize(report: unknown): { counts: Counts; findings: Finding[] } {
+  const r = Report.parse(report);
+  const findings = Object.values(r.vulnerabilities).map((v): Finding =&gt; {
+    const fa = v.fixAvailable;
+    const fix =
+      fa === false
+        ? &#x27;直す版なし&#x27;
+        : fa === true
+          ? &#x27;npm audit fix&#x27;
+          : `${fa.name}@${fa.version}${fa.isSemVerMajor ? &#x27;（メジャー版の更新）&#x27; : &#x27;&#x27;}`;
+    return {
+      name: v.name,
+      severity: v.severity,
+      isDirect: v.isDirect,
+      advisories: v.via.filter((x) =&gt; typeof x !== &#x27;string&#x27;).map((x) =&gt; ({ title: x.title, url: x.url })),
+      via: v.via.filter((x) =&gt; typeof x === &#x27;string&#x27;),
+      fix,
+    };
+  });
+  // 重いものから。同じ重さなら名前の順
+  findings.sort((a, b) =&gt; rank(b.severity) - rank(a.severity) || (a.name &lt; b.name ? -1 : a.name &gt; b.name ? 1 : 0));
+  return { counts: r.metadata.vulnerabilities, findings };
+}
+
+export function exceeds(counts: Counts, level: Severity): boolean {
+  return SEVERITIES.slice(rank(level)).some((s) =&gt; counts[s] &gt; 0);
+}
+
+async function readStdin(): Promise&lt;string&gt; {
+  const chunks: Buffer[] = [];
+  for await (const chunk of process.stdin) chunks.push(Buffer.from(chunk as Uint8Array));
+  return Buffer.concat(chunks).toString(&#x27;utf8&#x27;);
+}
+
+if (import.meta.main) {
+  try {
+    const { values } = parseArgs({ options: { level: { type: &#x27;string&#x27;, default: &#x27;high&#x27; } } });
+    const level = SeveritySchema.safeParse(values.level);
+    if (!level.success) throw new Error(`--level は ${SEVERITIES.join(&#x27;・&#x27;)} のどれかにしてください`);
+    let report: unknown;
+    try {
+      report = JSON.parse(await readStdin());
+    } catch {
+      throw new Error(&#x27;JSON ではありません&#x27;);
+    }
+    const result = Report.safeParse(report);
+    if (!result.success) throw new Error(&#x27;npm audit --json の形ではありません&#x27;);
+    const { counts, findings } = summarize(result.data);
+    for (const f of findings) {
+      console.log(`${f.severity.padEnd(8)} ${f.name}${f.isDirect ? &#x27;（直接の依存）&#x27; : &#x27;&#x27;}  → ${f.fix}`);
+      for (const a of f.advisories) console.log(`         ${a.title} ${a.url}`);
+    }
+    const listed = SEVERITIES.filter((s) =&gt; counts[s] &gt; 0).map((s) =&gt; `${s} ${counts[s]}`);
+    console.log(`合計 ${counts.total} 件${listed.length &gt; 0 ? `（${listed.join(&#x27;、&#x27;)}）` : &#x27;&#x27;}。基準: ${level.data} 以上`);
+    if (exceeds(counts, level.data)) {
+      console.log(&#x27;基準をこえています&#x27;);
+      process.exitCode = 1;
+    }
+  } catch (err) {
+    console.error(&#x27;エラー:&#x27;, err instanceof Error ? err.message : err);
+    process.exitCode = 2;
+  }
+}</pre></div>
+</div></details>
+</div>
+<div class="pager"><a href="#text">← 本文に戻る</a><a href="../../project-task-auth/html/index.html">次: 成果物 ユーザー登録・メール確認・ログイン →</a></div>
+</article>
+</section>
+<section class="view" id="view-samples" data-view="samples" hidden>
+<article>
+<h2 id="samples-top" data-toc="サンプルの一覧">第55章 サンプル</h2>
+<p>本文の「手を動かす」で書くプログラムの完成形です。うまく動かないときは、自分で書いたものと比べてください。動かすときは、章のフォルダ（<code>~/dev/part10/ch55-web-security</code>）で <code>node samples/○○.ts</code> と打ちます。サーバのサンプルは、どれもポート 9657 を使うので、1つずつ動かします（<code>Ctrl+C</code> で止める）。</p>
+<div class="tbl"><table><tr><th>ファイル</th><th>本文の節</th><th>ポート</th><th>中身</th></tr><tr><td><a href="#f-samples-plain-ts">plain.ts</a></td><td>2.1</td><td>9657</td><td>helmet を付ける前のアプリ（比べるため）</td></tr><tr><td><a href="#f-samples-headers-ts">headers.ts</a></td><td>2.1</td><td>9657</td><td>helmet でセキュリティのヘッダを付ける</td></tr><tr><td><a href="#f-samples-csp-nonce-ts">csp-nonce.ts</a></td><td>3.1</td><td>9657</td><td>CSP の nonce。<code>CSP_REPORT_ONLY=1</code> で Report-Only</td></tr><tr><td><a href="#f-samples-fetch-metadata-ts">fetch-metadata.ts</a></td><td>5.1</td><td>9657</td><td><code>Sec-Fetch-Site</code> で、別のサイトからのリクエストを断る</td></tr><tr><td><a href="#f-samples-sql-ts">sql.ts</a></td><td>6.1</td><td></td><td>SQL を文字列でつなげると壊れる・プレースホルダ（<code>node:sqlite</code>）</td></tr><tr><td><a href="#f-samples-run-command-ts">run-command.ts</a></td><td>6.2</td><td></td><td><code>exec</code> と <code>execFile</code></td></tr><tr><td><a href="#f-samples-owner-check-ts">owner-check.ts</a></td><td>7.1</td><td>9657</td><td>持ち主を条件に入れて探す</td></tr><tr><td><a href="#f-samples-outbound-url-ts">outbound-url.ts</a></td><td>8.1</td><td></td><td>利用者が書いた URL を、取りに行く前に確かめる（<code>BlockList</code>）</td></tr><tr><td><a href="#f-samples-errors-ts">errors.ts</a></td><td>10.1</td><td>9657</td><td>エラーの中身を見せず、隠してログに書く</td></tr><tr><td><a href="#f-samples-tsconfig-json">tsconfig.json</a></td><td></td><td></td><td>このフォルダを <code>npx tsc</code> で確かめる設定</td></tr></table></div>
+<pre class="code sh">$ cd ~/dev/part10/ch55-web-security
+$ node samples/headers.ts          # 別のターミナルで curl -sI http://127.0.0.1:9657/
+$ node samples/run-command.ts
+$ node samples/outbound-url.ts</pre>
+<h3 id="grp-samples" data-toc="samples/ のファイル">samples/ のファイル</h3>
+<div class="sample" id="f-samples-csp-nonce-ts"><h4>samples/csp-nonce.ts</h4><details class="code-fold"><summary>コードを見る（60 行）</summary><div class="inner"><pre class="code js" data-cap="samples/csp-nonce.ts">// 3節: CSP の nonce。リクエストごとに作った値を持つ &lt;script&gt; だけを動かす
+// 動かし方: node samples/csp-nonce.ts   → ブラウザで http://127.0.0.1:9657/ を開き、DevTools の Console を見る
+//          CSP_REPORT_ONLY=1 node samples/csp-nonce.ts   → 止めずに、Console に知らせるだけ
+import { randomBytes } from &#x27;node:crypto&#x27;;
+import express from &#x27;express&#x27;;
+import helmet from &#x27;helmet&#x27;;
+
+const reportOnly = process.env.CSP_REPORT_ONLY === &#x27;1&#x27;;
+/** 応答ごとの nonce（helmet の関数は Express の res.locals の型を知らないので、ここに覚える） */
+const nonces = new WeakMap&lt;object, string&gt;();
+
+const app = express();
+
+// 1. リクエストごとに nonce を作る（予想できないランダムな値。使い回さない）
+app.use((_req, res, next) =&gt; {
+  const nonce = randomBytes(16).toString(&#x27;base64&#x27;);
+  nonces.set(res, nonce);
+  res.locals.nonce = nonce;
+  next();
+});
+
+// 2. CSP の script-src に、その nonce を書く（関数にすると、リクエストごとに呼ばれる）
+app.use(
+  helmet({
+    contentSecurityPolicy: {
+      reportOnly,
+      directives: {
+        scriptSrc: [&quot;&#x27;self&#x27;&quot;, (_req, res) =&gt; `&#x27;nonce-${nonces.get(res) ?? &#x27;&#x27;}&#x27;`],
+        // Report-Only では upgrade-insecure-requests は使えない（ブラウザが Console に注意を出す）ので外す
+        ...(reportOnly ? { upgradeInsecureRequests: null } : {}),
+      },
+    },
+  }),
+);
+
+app.get(&#x27;/&#x27;, (_req, res) =&gt; {
+  const nonce = String(res.locals.nonce);
+  res.type(&#x27;html&#x27;).send(`&lt;!doctype html&gt;
+&lt;meta charset=&quot;utf-8&quot;&gt;
+&lt;title&gt;CSP の nonce&lt;/title&gt;
+&lt;ul id=&quot;log&quot;&gt;&lt;/ul&gt;
+&lt;button id=&quot;b1&quot;&gt;addEventListener のボタン&lt;/button&gt;
+&lt;button id=&quot;b2&quot; onclick=&quot;document.getElementById(&#x27;log&#x27;).append(&#x27;onclick が動きました&#x27;)&quot;&gt;onclick のボタン&lt;/button&gt;
+&lt;script nonce=&quot;${nonce}&quot;&gt;
+  const log = (text) =&gt; { const li = document.createElement(&#x27;li&#x27;); li.textContent = text; document.getElementById(&#x27;log&#x27;).append(li); };
+  log(&#x27;nonce 付きの script が動きました&#x27;);
+  document.getElementById(&#x27;b1&#x27;).addEventListener(&#x27;click&#x27;, () =&gt; log(&#x27;addEventListener が動きました&#x27;));
+&lt;/script&gt;
+&lt;script&gt;
+  document.getElementById(&#x27;log&#x27;).append(&#x27;nonce の無い script が動きました&#x27;);
+&lt;/script&gt;
+&lt;script src=&quot;/app.js&quot;&gt;&lt;/script&gt;`);
+});
+
+// 同じオリジンのファイルは、script-src &#x27;self&#x27; で動く
+app.get(&#x27;/app.js&#x27;, (_req, res) =&gt; {
+  res.type(&#x27;js&#x27;).send(&quot;document.getElementById(&#x27;log&#x27;).append(Object.assign(document.createElement(&#x27;li&#x27;), { textContent: &#x27;/app.js が動きました&#x27; }));&quot;);
+});
+
+app.listen(9657, &#x27;127.0.0.1&#x27;, () =&gt; console.log(&#x27;http://127.0.0.1:9657&#x27;));</pre></div></details></div>
+<div class="sample" id="f-samples-errors-ts"><h4>samples/errors.ts</h4><pre class="code js" data-cap="samples/errors.ts">// 10節: エラーの中身を、利用者に見せず、ログにだけ書く
+// 動かし方: node samples/errors.ts   → curl -s http://127.0.0.1:9657/boom
+import { randomUUID } from &#x27;node:crypto&#x27;;
+import express from &#x27;express&#x27;;
+import type { Request, Response, NextFunction } from &#x27;express&#x27;;
+
+/** ログに書く前に、URL の中のパスワードを隠す（第6部 第32章の redactUrl と同じ考え方） */
+const redact = (text: string) =&gt; text.replace(/(\/\/[^:/@\s]+:)[^@\s]+@/g, &#x27;$1***@&#x27;);
+
+const app = express();
+
+app.get(&#x27;/boom&#x27;, () =&gt; {
+  // わざと、秘密を含むメッセージのエラーを起こす（データベースにつなげなかったつもり）
+  throw new Error(&#x27;データベースにつなげません: postgres://app:dev-only-password@127.0.0.1:5433/taskapi&#x27;);
+});
+
+// エラーを受け取るミドルウェア（引数が4つ）。いちばん最後に置く
+app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) =&gt; {
+  const errorId = randomUUID(); // 利用者に見せる「問い合わせの番号」。ログと結びつける
+  const detail = err instanceof Error ? (err.stack ?? err.message) : String(err);
+  console.error(`[${errorId}] ${redact(detail)}`);
+  res.status(500).type(&#x27;application/problem+json&#x27;).json({
+    title: &#x27;サーバの中でエラーが起きました&#x27;,
+    status: 500,
+    errorId,
+  });
+});
+
+app.listen(9657, &#x27;127.0.0.1&#x27;, () =&gt; console.log(&#x27;http://127.0.0.1:9657&#x27;));</pre></div>
+<div class="sample" id="f-samples-fetch-metadata-ts"><h4>samples/fetch-metadata.ts</h4><pre class="code js" data-cap="samples/fetch-metadata.ts">// 5節: Sec-Fetch-Site を見て、別のサイトから来たリクエストを断る（Fetch Metadata）
+// 動かし方: node samples/fetch-metadata.ts   → curl で Sec-Fetch-Site を付けて試す
+import express from &#x27;express&#x27;;
+import type { Request, Response, NextFunction } from &#x27;express&#x27;;
+
+/** 別のサイトからのリクエストは、ページの移動（リンクを踏んだ GET）だけを通す */
+function rejectCrossSite(req: Request, res: Response, next: NextFunction) {
+  const site = req.get(&#x27;sec-fetch-site&#x27;);
+  // ヘッダが無い: 古いブラウザか、curl のようなブラウザでないもの（Cookie を勝手に付けないので CSRF にならない）
+  if (site === undefined) return next();
+  // same-origin: 自分のページから / none: アドレスバーに打った・ブックマーク
+  if (site === &#x27;same-origin&#x27; || site === &#x27;none&#x27;) return next();
+  // same-site（同じサイトの別のオリジン）・cross-site: リンクを踏んだページの移動の GET だけを通す
+  if (req.method === &#x27;GET&#x27; &amp;&amp; req.get(&#x27;sec-fetch-mode&#x27;) === &#x27;navigate&#x27; &amp;&amp; req.get(&#x27;sec-fetch-dest&#x27;) === &#x27;document&#x27;) return next();
+  res.status(403).json({ detail: &#x27;別のサイトからのリクエストは受け付けません&#x27; });
+}
+
+const app = express();
+app.use(rejectCrossSite);
+app.use(express.json());
+
+app.get(&#x27;/&#x27;, (_req, res) =&gt; {
+  res.type(&#x27;html&#x27;).send(&#x27;&lt;!doctype html&gt;&lt;meta charset=&quot;utf-8&quot;&gt;&lt;title&gt;Fetch Metadata&lt;/title&gt;&lt;p&gt;トップ&lt;/p&gt;&#x27;);
+});
+app.post(&#x27;/api/tasks&#x27;, (req, res) =&gt; {
+  res.status(201).json({ created: req.body as unknown });
+});
+
+app.listen(9657, &#x27;127.0.0.1&#x27;, () =&gt; console.log(&#x27;http://127.0.0.1:9657&#x27;));</pre></div>
+<div class="sample" id="f-samples-headers-ts"><h4>samples/headers.ts</h4><pre class="code js" data-cap="samples/headers.ts">// 2節: セキュリティのヘッダを helmet でまとめて付ける
+// 動かし方: node samples/headers.ts   → curl -sI http://127.0.0.1:9657/
+import express from &#x27;express&#x27;;
+import helmet from &#x27;helmet&#x27;;
+
+const app = express();
+// helmet() は、ヘッダを足すミドルウェアと、X-Powered-By を消すミドルウェアをまとめたもの
+app.use(helmet());
+
+app.get(&#x27;/&#x27;, (_req, res) =&gt; {
+  res.type(&#x27;html&#x27;).send(&#x27;&lt;!doctype html&gt;&lt;meta charset=&quot;utf-8&quot;&gt;&lt;title&gt;ヘッダ&lt;/title&gt;&lt;p&gt;こんにちは&lt;/p&gt;&#x27;);
+});
+
+app.listen(9657, &#x27;127.0.0.1&#x27;, () =&gt; console.log(&#x27;http://127.0.0.1:9657&#x27;));</pre></div>
+<div class="sample" id="f-samples-outbound-url-ts"><h4>samples/outbound-url.ts</h4><details class="code-fold"><summary>コードを見る（66 行）</summary><div class="inner"><pre class="code js" data-cap="samples/outbound-url.ts">// 8.1節: 利用者が書いた URL に、サーバから取りに行く前に確かめる（SSRF の対策）
+// 動かし方: node samples/outbound-url.ts
+import { lookup } from &#x27;node:dns/promises&#x27;;
+import { BlockList, isIP } from &#x27;node:net&#x27;;
+
+/** サーバから取りに行ってはいけない場所（自分・家や会社の中の網・クラウドの管理用の住所など） */
+const blocked = new BlockList();
+blocked.addSubnet(&#x27;0.0.0.0&#x27;, 8); // 「この網」
+blocked.addSubnet(&#x27;10.0.0.0&#x27;, 8); // 中の網（プライベートアドレス）
+blocked.addSubnet(&#x27;100.64.0.0&#x27;, 10); // 通信会社の中の網
+blocked.addSubnet(&#x27;127.0.0.0&#x27;, 8); // 自分（ループバック）
+blocked.addSubnet(&#x27;169.254.0.0&#x27;, 16); // リンクローカル（クラウドの管理用の住所もここ）
+blocked.addSubnet(&#x27;172.16.0.0&#x27;, 12); // 中の網
+blocked.addSubnet(&#x27;192.168.0.0&#x27;, 16); // 中の網
+blocked.addAddress(&#x27;::&#x27;, &#x27;ipv6&#x27;); // 「どこでもない」
+blocked.addAddress(&#x27;::1&#x27;, &#x27;ipv6&#x27;); // 自分
+blocked.addSubnet(&#x27;fc00::&#x27;, 7, &#x27;ipv6&#x27;); // 中の網
+blocked.addSubnet(&#x27;fe80::&#x27;, 10, &#x27;ipv6&#x27;); // リンクローカル
+
+/** IPv6 の形で書いた IPv4（::ffff:127.0.0.1）も、BlockList は IPv4 の決まりで調べてくれる（Node.js 24 で確かめた） */
+function isBlocked(address: string): boolean {
+  return blocked.check(address, isIP(address) === 6 ? &#x27;ipv6&#x27; : &#x27;ipv4&#x27;);
+}
+
+export type OutboundCheck = { ok: true; url: URL; addresses: string[] } | { ok: false; reason: string };
+
+export async function checkOutboundUrl(input: string): Promise&lt;OutboundCheck&gt; {
+  let url: URL;
+  try {
+    url = new URL(input);
+  } catch {
+    return { ok: false, reason: &#x27;URL の形ではありません&#x27; };
+  }
+  if (url.protocol !== &#x27;https:&#x27;) return { ok: false, reason: &#x27;https だけを使えます&#x27; };
+  if (url.username !== &#x27;&#x27; || url.password !== &#x27;&#x27;) return { ok: false, reason: &#x27;ユーザー名・パスワードは書けません&#x27; };
+  if (url.port !== &#x27;&#x27;) return { ok: false, reason: &#x27;ポートは書けません（443 だけ）&#x27; };
+  // 名前を IP アドレスにして、すべてを調べる（1つでも中の網なら断る）。[::1] の [] は外す
+  const host = url.hostname.replace(/^\[(.*)\]$/, &#x27;$1&#x27;);
+  let addresses: string[];
+  try {
+    addresses = (await lookup(host, { all: true })).map((a) =&gt; a.address);
+  } catch {
+    return { ok: false, reason: &#x27;名前を引けません&#x27; };
+  }
+  const bad = addresses.find(isBlocked);
+  if (bad !== undefined) return { ok: false, reason: `中の網のアドレスです（${bad}）` };
+  return { ok: true, url, addresses };
+}
+
+if (import.meta.main) {
+  for (const input of [
+    &#x27;https://nodejs.org/&#x27;,
+    &#x27;http://nodejs.org/&#x27;,
+    &#x27;https://127.0.0.1/&#x27;,
+    &#x27;https://localhost/&#x27;,
+    &#x27;https://[::1]/&#x27;,
+    &#x27;https://[::ffff:127.0.0.1]/&#x27;,
+    &#x27;https://169.254.169.254/latest/&#x27;,
+    &#x27;https://192.168.1.1/&#x27;,
+    &#x27;https://user:pass@nodejs.org/&#x27;,
+    &#x27;https://nodejs.org:8443/&#x27;,
+  ]) {
+    const r = await checkOutboundUrl(input);
+    console.log(input.padEnd(34), r.ok ? `OK ${r.addresses.join(&#x27;, &#x27;)}` : `NG ${r.reason}`);
+  }
+}</pre></div></details></div>
+<div class="sample" id="f-samples-owner-check-ts"><h4>samples/owner-check.ts</h4><details class="code-fold"><summary>コードを見る（57 行）</summary><div class="inner"><pre class="code js" data-cap="samples/owner-check.ts">// 7節: 認可の漏れを防ぐ。ほかの人のタスクは「無い」ことにする
+// 動かし方: node samples/owner-check.ts   → curl で alice としてログインして試す
+import express from &#x27;express&#x27;;
+import session from &#x27;express-session&#x27;;
+
+declare module &#x27;express-session&#x27; {
+  interface SessionData {
+    userId: number;
+  }
+}
+
+type Task = { id: number; ownerId: number; title: string };
+const users = new Map([
+  [&#x27;alice&#x27;, 1],
+  [&#x27;bob&#x27;, 2],
+]);
+const tasks: Task[] = [
+  { id: 1, ownerId: 1, title: &#x27;牛乳を買う&#x27; },
+  { id: 2, ownerId: 2, title: &#x27;ねこの病院&#x27; },
+  { id: 3, ownerId: 1, title: &#x27;第55章を読む&#x27; },
+];
+
+const app = express();
+app.use(express.json());
+app.use(
+  session({ name: &#x27;sid&#x27;, secret: &#x27;dev-only-session-secret-change-me&#x27;, resave: false, saveUninitialized: false, cookie: { httpOnly: true, sameSite: &#x27;lax&#x27; } }),
+);
+
+// 練習のためのログイン（パスワードは見ない。第51・52章で書いたものの代わり）
+app.post(&#x27;/login&#x27;, (req, res) =&gt; {
+  const name: unknown = (req.body as { name?: unknown }).name;
+  const userId = typeof name === &#x27;string&#x27; ? users.get(name) : undefined;
+  if (userId === undefined) return res.status(401).json({ detail: &#x27;ログインできません&#x27; });
+  req.session.regenerate(() =&gt; {
+    req.session.userId = userId;
+    res.status(204).end();
+  });
+});
+
+app.use(&#x27;/api&#x27;, (req, res, next) =&gt; {
+  if (req.session.userId === undefined) return res.status(401).json({ detail: &#x27;ログインしてください&#x27; });
+  next();
+});
+
+// 一覧: 自分のものだけ（SQL なら WHERE owner_id = $1）
+app.get(&#x27;/api/tasks&#x27;, (req, res) =&gt; {
+  res.json(tasks.filter((t) =&gt; t.ownerId === req.session.userId));
+});
+
+// 1つ: id だけで探さず、持ち主も条件に入れる。ほかの人のものは 404（403 にすると「ある」ことが分かる）
+app.get(&#x27;/api/tasks/:id&#x27;, (req, res) =&gt; {
+  const task = tasks.find((t) =&gt; t.id === Number(req.params.id) &amp;&amp; t.ownerId === req.session.userId);
+  if (task === undefined) return res.status(404).json({ detail: &#x27;タスクがありません&#x27; });
+  res.json(task);
+});
+
+app.listen(9657, &#x27;127.0.0.1&#x27;, () =&gt; console.log(&#x27;http://127.0.0.1:9657&#x27;));</pre></div></details></div>
+<div class="sample" id="f-samples-plain-ts"><h4>samples/plain.ts</h4><pre class="code js" data-cap="samples/plain.ts">// 2.1節: helmet を付ける前のアプリ（比べるため）
+// 動かし方: node samples/plain.ts   → curl -sI http://127.0.0.1:9657/
+import express from &#x27;express&#x27;;
+
+const app = express();
+
+app.get(&#x27;/&#x27;, (_req, res) =&gt; {
+  res.type(&#x27;html&#x27;).send(&#x27;&lt;!doctype html&gt;&lt;meta charset=&quot;utf-8&quot;&gt;&lt;title&gt;ヘッダ&lt;/title&gt;&lt;p&gt;こんにちは&lt;/p&gt;&#x27;);
+});
+
+app.listen(9657, &#x27;127.0.0.1&#x27;, () =&gt; console.log(&#x27;http://127.0.0.1:9657&#x27;));</pre></div>
+<div class="sample" id="f-samples-run-command-ts"><h4>samples/run-command.ts</h4><pre class="code js" data-cap="samples/run-command.ts">// 6.2節: 外のコマンドに、利用者の値を渡す。exec（シェルを通す）と execFile（通さない）
+// 動かし方: node samples/run-command.ts
+import { exec, execFile } from &#x27;node:child_process&#x27;;
+import { mkdtemp, rm, writeFile } from &#x27;node:fs/promises&#x27;;
+import os from &#x27;node:os&#x27;;
+import path from &#x27;node:path&#x27;;
+import { promisify } from &#x27;node:util&#x27;;
+
+const execAsync = promisify(exec);
+const execFileAsync = promisify(execFile);
+
+// 練習用のフォルダに、名前に &#x27; と空白を含むファイルを作る（利用者がアップロードしたファイルの名前のつもり）
+const dir = await mkdtemp(path.join(os.tmpdir(), &#x27;run-command-&#x27;));
+const name = &quot;Let&#x27;s go.txt&quot;;
+await writeFile(path.join(dir, name), &#x27;1行目\n2行目\n3行目\n&#x27;);
+
+// ✗ exec: 1つの文字列をシェル（/bin/sh）に渡す。&#x27; がシェルの記号として読まれ、コマンドが壊れる
+try {
+  const { stdout } = await execAsync(`wc -l &#x27;${name}&#x27;`, { cwd: dir });
+  console.log(&#x27;exec:&#x27;, stdout.trim());
+} catch (err) {
+  console.log(&#x27;exec: 失敗しました:&#x27;, err instanceof Error ? err.message.split(&#x27;\n&#x27;).slice(0, 2).join(&#x27; / &#x27;) : err);
+}
+
+// ✓ execFile: コマンドと引数を配列で渡す。シェルを通らないので、&#x27; も空白も、ただの文字
+// &#x27;--&#x27; は「ここから後はオプションではない」の印（名前が - で始まっても、オプションと読まれない）
+const { stdout } = await execFileAsync(&#x27;wc&#x27;, [&#x27;-l&#x27;, &#x27;--&#x27;, name], { cwd: dir });
+console.log(&#x27;execFile:&#x27;, stdout.trim());
+
+await rm(dir, { recursive: true });</pre></div>
+<div class="sample" id="f-samples-sql-ts"><h4>samples/sql.ts</h4><pre class="code js" data-cap="samples/sql.ts">// 6.1節: SQL に値を入れるのはプレースホルダで（第6部 第31章のおさらい）
+// 動かし方: node samples/sql.ts
+import { DatabaseSync } from &#x27;node:sqlite&#x27;;
+
+const db = new DatabaseSync(&#x27;:memory:&#x27;);
+db.exec(&#x27;CREATE TABLE tasks (id INTEGER PRIMARY KEY, title TEXT NOT NULL)&#x27;);
+
+const title = &quot;Let&#x27;s ストレッチ&quot;; // 利用者が入力した題名のつもり
+
+// ✗ 文字列をつなげて SQL を作る: &#x27; が SQL の文字列の終わりとして読まれ、SQL が壊れる
+try {
+  db.exec(`INSERT INTO tasks (title) VALUES (&#x27;${title}&#x27;)`);
+} catch (err) {
+  console.log(&#x27;つなげた SQL:&#x27;, err instanceof Error ? err.message : err);
+}
+
+// ✓ プレースホルダ: SQL と値を別々に渡す。値は SQL として読まれない
+db.prepare(&#x27;INSERT INTO tasks (title) VALUES (?)&#x27;).run(title);
+console.log(&#x27;プレースホルダ:&#x27;, db.prepare(&#x27;SELECT id, title FROM tasks&#x27;).all());</pre></div>
+<div class="sample" id="f-samples-tsconfig-json"><h4>samples/tsconfig.json</h4><pre class="code js" data-cap="samples/tsconfig.json">{
+  &quot;extends&quot;: &quot;../../tsconfig.base.json&quot;,
+  &quot;include&quot;: [&quot;.&quot;]
+}</pre></div>
+<h3 id="grp-exercises" data-toc="exercises/ のファイル（練習問題で使う）">exercises/ のファイル（練習問題で使う）</h3>
+<div class="sample" id="f-exercises-audit-gate-test-ts"><h4>exercises/audit-gate.test.ts</h4><details class="code-fold"><summary>コードを見る（114 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/audit-gate.test.ts">// 練習問題8 のテスト。audit-part10.json は、執筆時点の第10部のフォルダで npm audit --json を動かした結果
+// 使い方: node --test audit-gate.test.ts
+//   模範解答を試す: MODULE=../solutions/audit-gate.ts node --test audit-gate.test.ts
+import { test } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import { spawn } from &#x27;node:child_process&#x27;;
+import { readFile } from &#x27;node:fs/promises&#x27;;
+import path from &#x27;node:path&#x27;;
+import { pathToFileURL } from &#x27;node:url&#x27;;
+import { typeErrors } from &#x27;./typecheck.ts&#x27;;
+
+const file = path.resolve(import.meta.dirname, process.env.MODULE ?? &#x27;./audit-gate.ts&#x27;);
+const { summarize, exceeds }: typeof import(&#x27;./audit-gate.ts&#x27;) = await import(pathToFileURL(file).href);
+
+const real: unknown = JSON.parse(await readFile(path.join(import.meta.dirname, &#x27;audit-part10.json&#x27;), &#x27;utf8&#x27;));
+
+/** テスト用の小さな結果（パッケージの名前も勧告も、説明のための作りもの） */
+const small = {
+  auditReportVersion: 2,
+  vulnerabilities: {
+    &#x27;demo-a&#x27;: {
+      name: &#x27;demo-a&#x27;,
+      severity: &#x27;high&#x27;,
+      isDirect: true,
+      via: [{ source: 1, name: &#x27;demo-a&#x27;, title: &#x27;テスト用の勧告 A&#x27;, url: &#x27;https://example.com/a&#x27;, severity: &#x27;high&#x27;, range: &#x27;&lt;2.0.0&#x27; }],
+      fixAvailable: { name: &#x27;demo-a&#x27;, version: &#x27;2.0.0&#x27;, isSemVerMajor: true },
+    },
+    &#x27;demo-b&#x27;: { name: &#x27;demo-b&#x27;, severity: &#x27;low&#x27;, isDirect: false, via: [&#x27;demo-c&#x27;], fixAvailable: true },
+    &#x27;demo-c&#x27;: {
+      name: &#x27;demo-c&#x27;,
+      severity: &#x27;low&#x27;,
+      isDirect: false,
+      via: [{ source: 2, name: &#x27;demo-c&#x27;, title: &#x27;テスト用の勧告 C&#x27;, url: &#x27;https://example.com/c&#x27;, severity: &#x27;low&#x27;, range: &#x27;*&#x27; }],
+      fixAvailable: false,
+    },
+  },
+  metadata: { vulnerabilities: { info: 0, low: 2, moderate: 0, high: 1, critical: 0, total: 3 }, dependencies: {} },
+};
+
+/** コマンドとして動かす。標準入力に input を流す */
+function run(args: string[], input: string) {
+  return new Promise&lt;{ code: number | null; stdout: string; stderr: string }&gt;((resolve) =&gt; {
+    const child = spawn(process.execPath, [file, ...args], { env: { PATH: process.env.PATH ?? &#x27;&#x27; } });
+    let stdout = &#x27;&#x27;;
+    let stderr = &#x27;&#x27;;
+    child.stdout.on(&#x27;data&#x27;, (d: Buffer) =&gt; (stdout += d.toString()));
+    child.stderr.on(&#x27;data&#x27;, (d: Buffer) =&gt; (stderr += d.toString()));
+    child.on(&#x27;close&#x27;, (code) =&gt; resolve({ code, stdout, stderr }));
+    child.stdin.end(input);
+  });
+}
+
+test(&#x27;summarize: 重い順・名前の順。勧告（via のオブジェクト）と、依存の名前（via の文字列）を分ける&#x27;, () =&gt; {
+  const { counts, findings } = summarize(small);
+  assert.deepEqual(counts, { info: 0, low: 2, moderate: 0, high: 1, critical: 0, total: 3 });
+  assert.deepEqual(findings, [
+    { name: &#x27;demo-a&#x27;, severity: &#x27;high&#x27;, isDirect: true, advisories: [{ title: &#x27;テスト用の勧告 A&#x27;, url: &#x27;https://example.com/a&#x27; }], via: [], fix: &#x27;demo-a@2.0.0（メジャー版の更新）&#x27; },
+    { name: &#x27;demo-b&#x27;, severity: &#x27;low&#x27;, isDirect: false, advisories: [], via: [&#x27;demo-c&#x27;], fix: &#x27;npm audit fix&#x27; },
+    { name: &#x27;demo-c&#x27;, severity: &#x27;low&#x27;, isDirect: false, advisories: [{ title: &#x27;テスト用の勧告 C&#x27;, url: &#x27;https://example.com/c&#x27; }], via: [], fix: &#x27;直す版なし&#x27; },
+  ]);
+});
+
+test(&#x27;summarize: 本物の結果（第10部のフォルダ）&#x27;, () =&gt; {
+  const { counts, findings } = summarize(real);
+  assert.equal(counts.total, findings.length);
+  const minimatch = findings.find((f) =&gt; f.name === &#x27;minimatch&#x27;);
+  assert.equal(minimatch?.severity, &#x27;moderate&#x27;);
+  assert.equal(minimatch.advisories.length, 1);
+  assert.equal(findings.find((f) =&gt; f.name === &#x27;eslint&#x27;)?.isDirect, true);
+});
+
+test(&#x27;summarize: 形が違えば例外&#x27;, () =&gt; {
+  for (const bad of [{}, { ...small, auditReportVersion: 1 }, { ...small, vulnerabilities: { x: { name: &#x27;x&#x27;, severity: &#x27;huge&#x27; } } }]) {
+    assert.throws(() =&gt; summarize(bad), (err: unknown) =&gt; err instanceof Error &amp;&amp; !err.message.startsWith(&#x27;まだ書いていません&#x27;));
+  }
+});
+
+test(&#x27;exceeds: level 以上が1件でもあれば true&#x27;, () =&gt; {
+  const counts = { info: 0, low: 2, moderate: 0, high: 1, critical: 0, total: 3 };
+  assert.equal(exceeds(counts, &#x27;critical&#x27;), false);
+  assert.equal(exceeds(counts, &#x27;high&#x27;), true);
+  assert.equal(exceeds(counts, &#x27;moderate&#x27;), true);
+  assert.equal(exceeds({ ...counts, high: 0 }, &#x27;moderate&#x27;), false);
+  assert.equal(exceeds({ ...counts, high: 0 }, &#x27;low&#x27;), true);
+});
+
+test(&#x27;コマンド: 基準をこえなければ 0、こえたら 1。最後の行に合計&#x27;, async () =&gt; {
+  const ok = await run([&#x27;--level&#x27;, &#x27;critical&#x27;], JSON.stringify(small));
+  assert.equal(ok.code, 0);
+  const lines = ok.stdout.trimEnd().split(&#x27;\n&#x27;);
+  assert.match(lines[0] ?? &#x27;&#x27;, /^high\s+demo-a.*demo-a@2\.0\.0/);
+  assert.match(ok.stdout, /テスト用の勧告 A https:\/\/example\.com\/a/);
+  assert.match(lines.at(-1) ?? &#x27;&#x27;, /合計 3 件/);
+  const ng = await run([], JSON.stringify(small)); // 既定は high
+  assert.equal(ng.code, 1);
+  assert.equal((await run([&#x27;--level&#x27;, &#x27;high&#x27;], JSON.stringify(real))).code, 0);
+  assert.equal((await run([&#x27;--level&#x27;, &#x27;moderate&#x27;], JSON.stringify(real))).code, 1);
+});
+
+test(&#x27;コマンド: 読めない入力・知らない level は 2 と、標準エラー出力に理由&#x27;, async () =&gt; {
+  for (const [args, input] of [
+    [[], &#x27;not json&#x27;],
+    [[], &#x27;{}&#x27;],
+    [[&#x27;--level&#x27;, &#x27;huge&#x27;], JSON.stringify(small)],
+  ] as const) {
+    const r = await run([...args], input);
+    assert.equal(r.code, 2, input);
+    assert.notEqual(r.stderr, &#x27;&#x27;);
+  }
+});
+
+test(&#x27;型: tsc のエラーが無い&#x27;, () =&gt; {
+  assert.deepEqual(typeErrors([file]), []);
+});</pre></div></details></div>
+<div class="sample" id="f-exercises-audit-gate-ts"><h4>exercises/audit-gate.ts</h4><pre class="code js" data-cap="exercises/audit-gate.ts">// 第55章 練習問題8: npm audit --json の結果をまとめて、基準をこえたら終了コード 1（本文9節）
+// 使い方: npm audit --json | node audit-gate.ts --level high
+import { z } from &#x27;zod&#x27;;
+
+export const SEVERITIES = [&#x27;info&#x27;, &#x27;low&#x27;, &#x27;moderate&#x27;, &#x27;high&#x27;, &#x27;critical&#x27;] as const;
+export type Severity = (typeof SEVERITIES)[number];
+export type Counts = Record&lt;Severity | &#x27;total&#x27;, number&gt;;
+export type Finding = {
+  name: string;
+  severity: Severity;
+  isDirect: boolean;
+  advisories: { title: string; url: string }[];
+  via: string[];
+  fix: string;
+};
+
+export function summarize(report: unknown): { counts: Counts; findings: Finding[] } {
+  // ここを書く
+  void z;
+  throw new Error(`まだ書いていません: ${typeof report}`);
+}
+
+export function exceeds(counts: Counts, level: Severity): boolean {
+  // ここを書く
+  throw new Error(`まだ書いていません: ${counts.total} ${level}`);
+}
+
+// コマンドとして動かしたとき（ここを書く）
+if (import.meta.main) {
+  console.error(&#x27;まだ書いていません&#x27;);
+  process.exitCode = 2;
+}</pre></div>
+<div class="sample" id="f-exercises-audit-part10-json"><h4>exercises/audit-part10.json</h4><details class="code-fold"><summary>コードを見る（205 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/audit-part10.json">{
+  &quot;auditReportVersion&quot;: 2,
+  &quot;vulnerabilities&quot;: {
+    &quot;@typescript-eslint/eslint-plugin&quot;: {
+      &quot;name&quot;: &quot;@typescript-eslint/eslint-plugin&quot;,
+      &quot;severity&quot;: &quot;moderate&quot;,
+      &quot;isDirect&quot;: false,
+      &quot;via&quot;: [
+        &quot;@typescript-eslint/type-utils&quot;,
+        &quot;@typescript-eslint/utils&quot;
+      ],
+      &quot;effects&quot;: [
+        &quot;typescript-eslint&quot;
+      ],
+      &quot;range&quot;: &quot;6.16.0 - 8.72.2&quot;,
+      &quot;nodes&quot;: [
+        &quot;node_modules/@typescript-eslint/eslint-plugin&quot;
+      ],
+      &quot;fixAvailable&quot;: {
+        &quot;name&quot;: &quot;typescript-eslint&quot;,
+        &quot;version&quot;: &quot;8.73.0&quot;,
+        &quot;isSemVerMajor&quot;: false
+      }
+    },
+    &quot;@typescript-eslint/parser&quot;: {
+      &quot;name&quot;: &quot;@typescript-eslint/parser&quot;,
+      &quot;severity&quot;: &quot;moderate&quot;,
+      &quot;isDirect&quot;: false,
+      &quot;via&quot;: [
+        &quot;@typescript-eslint/typescript-estree&quot;
+      ],
+      &quot;effects&quot;: [
+        &quot;typescript-eslint&quot;
+      ],
+      &quot;range&quot;: &quot;6.16.0 - 8.72.2&quot;,
+      &quot;nodes&quot;: [
+        &quot;node_modules/@typescript-eslint/parser&quot;
+      ],
+      &quot;fixAvailable&quot;: {
+        &quot;name&quot;: &quot;typescript-eslint&quot;,
+        &quot;version&quot;: &quot;8.73.0&quot;,
+        &quot;isSemVerMajor&quot;: false
+      }
+    },
+    &quot;@typescript-eslint/type-utils&quot;: {
+      &quot;name&quot;: &quot;@typescript-eslint/type-utils&quot;,
+      &quot;severity&quot;: &quot;moderate&quot;,
+      &quot;isDirect&quot;: false,
+      &quot;via&quot;: [
+        &quot;@typescript-eslint/typescript-estree&quot;,
+        &quot;@typescript-eslint/utils&quot;
+      ],
+      &quot;effects&quot;: [
+        &quot;@typescript-eslint/eslint-plugin&quot;
+      ],
+      &quot;range&quot;: &quot;6.16.0 - 8.72.2&quot;,
+      &quot;nodes&quot;: [
+        &quot;node_modules/@typescript-eslint/type-utils&quot;
+      ],
+      &quot;fixAvailable&quot;: {
+        &quot;name&quot;: &quot;typescript-eslint&quot;,
+        &quot;version&quot;: &quot;8.73.0&quot;,
+        &quot;isSemVerMajor&quot;: false
+      }
+    },
+    &quot;@typescript-eslint/typescript-estree&quot;: {
+      &quot;name&quot;: &quot;@typescript-eslint/typescript-estree&quot;,
+      &quot;severity&quot;: &quot;moderate&quot;,
+      &quot;isDirect&quot;: false,
+      &quot;via&quot;: [
+        &quot;minimatch&quot;
+      ],
+      &quot;effects&quot;: [
+        &quot;@typescript-eslint/parser&quot;,
+        &quot;@typescript-eslint/type-utils&quot;,
+        &quot;@typescript-eslint/utils&quot;,
+        &quot;typescript-eslint&quot;
+      ],
+      &quot;range&quot;: &quot;6.16.0 - 8.72.2&quot;,
+      &quot;nodes&quot;: [
+        &quot;node_modules/@typescript-eslint/typescript-estree&quot;
+      ],
+      &quot;fixAvailable&quot;: {
+        &quot;name&quot;: &quot;typescript-eslint&quot;,
+        &quot;version&quot;: &quot;8.73.0&quot;,
+        &quot;isSemVerMajor&quot;: false
+      }
+    },
+    &quot;@typescript-eslint/utils&quot;: {
+      &quot;name&quot;: &quot;@typescript-eslint/utils&quot;,
+      &quot;severity&quot;: &quot;moderate&quot;,
+      &quot;isDirect&quot;: false,
+      &quot;via&quot;: [
+        &quot;@typescript-eslint/typescript-estree&quot;
+      ],
+      &quot;effects&quot;: [
+        &quot;@typescript-eslint/eslint-plugin&quot;,
+        &quot;@typescript-eslint/type-utils&quot;,
+        &quot;typescript-eslint&quot;
+      ],
+      &quot;range&quot;: &quot;6.16.0 - 8.72.2&quot;,
+      &quot;nodes&quot;: [
+        &quot;node_modules/@typescript-eslint/utils&quot;
+      ],
+      &quot;fixAvailable&quot;: {
+        &quot;name&quot;: &quot;typescript-eslint&quot;,
+        &quot;version&quot;: &quot;8.73.0&quot;,
+        &quot;isSemVerMajor&quot;: false
+      }
+    },
+    &quot;eslint&quot;: {
+      &quot;name&quot;: &quot;eslint&quot;,
+      &quot;severity&quot;: &quot;moderate&quot;,
+      &quot;isDirect&quot;: true,
+      &quot;via&quot;: [
+        &quot;minimatch&quot;
+      ],
+      &quot;effects&quot;: [],
+      &quot;range&quot;: &quot;10.0.0-alpha.0 - 10.14.0&quot;,
+      &quot;nodes&quot;: [
+        &quot;node_modules/eslint&quot;
+      ],
+      &quot;fixAvailable&quot;: {
+        &quot;name&quot;: &quot;eslint&quot;,
+        &quot;version&quot;: &quot;10.15.0&quot;,
+        &quot;isSemVerMajor&quot;: false
+      }
+    },
+    &quot;minimatch&quot;: {
+      &quot;name&quot;: &quot;minimatch&quot;,
+      &quot;severity&quot;: &quot;moderate&quot;,
+      &quot;isDirect&quot;: false,
+      &quot;via&quot;: [
+        {
+          &quot;source&quot;: 1244623,
+          &quot;name&quot;: &quot;minimatch&quot;,
+          &quot;dependency&quot;: &quot;minimatch&quot;,
+          &quot;title&quot;: &quot;minimatch has potential denial of service via globparts amplification&quot;,
+          &quot;url&quot;: &quot;https://github.com/advisories/GHSA-g3hv-75wg-m249&quot;,
+          &quot;severity&quot;: &quot;moderate&quot;,
+          &quot;cwe&quot;: [
+            &quot;CWE-405&quot;
+          ],
+          &quot;cvss&quot;: {
+            &quot;score&quot;: 0,
+            &quot;vectorString&quot;: null
+          },
+          &quot;range&quot;: &quot;&gt;=7.0.0 &lt;11.0.1&quot;
+        }
+      ],
+      &quot;effects&quot;: [
+        &quot;@typescript-eslint/typescript-estree&quot;,
+        &quot;eslint&quot;
+      ],
+      &quot;range&quot;: &quot;7.0.0 - 11.0.0&quot;,
+      &quot;nodes&quot;: [
+        &quot;node_modules/minimatch&quot;
+      ],
+      &quot;fixAvailable&quot;: {
+        &quot;name&quot;: &quot;typescript-eslint&quot;,
+        &quot;version&quot;: &quot;8.73.0&quot;,
+        &quot;isSemVerMajor&quot;: false
+      }
+    },
+    &quot;typescript-eslint&quot;: {
+      &quot;name&quot;: &quot;typescript-eslint&quot;,
+      &quot;severity&quot;: &quot;moderate&quot;,
+      &quot;isDirect&quot;: true,
+      &quot;via&quot;: [
+        &quot;@typescript-eslint/eslint-plugin&quot;,
+        &quot;@typescript-eslint/parser&quot;,
+        &quot;@typescript-eslint/typescript-estree&quot;,
+        &quot;@typescript-eslint/utils&quot;
+      ],
+      &quot;effects&quot;: [],
+      &quot;range&quot;: &quot;&lt;=8.72.2&quot;,
+      &quot;nodes&quot;: [
+        &quot;node_modules/typescript-eslint&quot;
+      ],
+      &quot;fixAvailable&quot;: {
+        &quot;name&quot;: &quot;typescript-eslint&quot;,
+        &quot;version&quot;: &quot;8.73.0&quot;,
+        &quot;isSemVerMajor&quot;: false
+      }
+    }
+  },
+  &quot;metadata&quot;: {
+    &quot;vulnerabilities&quot;: {
+      &quot;info&quot;: 0,
+      &quot;low&quot;: 0,
+      &quot;moderate&quot;: 8,
+      &quot;high&quot;: 0,
+      &quot;critical&quot;: 0,
+      &quot;total&quot;: 8
+    },
+    &quot;dependencies&quot;: {
+      &quot;prod&quot;: 77,
+      &quot;dev&quot;: 109,
+      &quot;optional&quot;: 0,
+      &quot;peer&quot;: 0,
+      &quot;peerOptional&quot;: 0,
+      &quot;total&quot;: 185
+    }
+  }
+}</pre></div></details></div>
+<div class="sample" id="f-exercises-client-ts"><h4>exercises/client.ts</h4><details class="code-fold"><summary>コードを見る（53 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/client.ts">// テストの部品（第52章の client.ts に patch・delete を足したもの）: Express のアプリを空いているポートで起動し、Cookie を覚える小さなクライアントを作る。書き換えなくてよいファイル
+// ブラウザの代わりに「Set-Cookie で来た値を覚えて、次のリクエストに Cookie で付ける」だけをする
+import type { TestContext } from &#x27;node:test&#x27;;
+import type { Express } from &#x27;express&#x27;;
+import type { AddressInfo } from &#x27;node:net&#x27;;
+
+export type Res = { status: number; json: unknown; setCookie: string[] };
+
+export async function startApp(t: TestContext, app: Express) {
+  const server = app.listen(0, &#x27;127.0.0.1&#x27;);
+  await new Promise((resolve) =&gt; server.once(&#x27;listening&#x27;, resolve));
+  t.after(() =&gt; server.close());
+  const { port } = server.address() as AddressInfo;
+
+  /** ブラウザ1つ分（Cookie の入れ物を1つ持つ） */
+  function browser() {
+    const jar = new Map&lt;string, string&gt;();
+    async function send(method: string, url: string, body?: unknown, headers: Record&lt;string, string&gt; = {}): Promise&lt;Res&gt; {
+      const cookie = [...jar].map(([k, v]) =&gt; `${k}=${v}`).join(&#x27;; &#x27;);
+      const res = await fetch(`http://127.0.0.1:${port}${url}`, {
+        method,
+        headers: {
+          ...(body === undefined ? {} : { &#x27;content-type&#x27;: &#x27;application/json&#x27; }),
+          ...(cookie === &#x27;&#x27; ? {} : { cookie }),
+          ...headers,
+        },
+        body: body === undefined ? undefined : JSON.stringify(body),
+        signal: AbortSignal.timeout(5000),
+      });
+      const setCookie = res.headers.getSetCookie();
+      for (const line of setCookie) {
+        const [pair = &#x27;&#x27;] = line.split(&#x27;;&#x27;);
+        const eq = pair.indexOf(&#x27;=&#x27;);
+        const name = pair.slice(0, eq);
+        const value = pair.slice(eq + 1);
+        // 値が空、または期限が過去の Cookie は「消して」の意味
+        if (value === &#x27;&#x27; || /Expires=Thu, 01 Jan 1970/i.test(line)) jar.delete(name);
+        else jar.set(name, value);
+      }
+      const text = await res.text();
+      return { status: res.status, json: text === &#x27;&#x27; ? null : (JSON.parse(text) as unknown), setCookie };
+    }
+    return {
+      get: (url: string, headers?: Record&lt;string, string&gt;) =&gt; send(&#x27;GET&#x27;, url, undefined, headers),
+      post: (url: string, body?: unknown, headers?: Record&lt;string, string&gt;) =&gt; send(&#x27;POST&#x27;, url, body ?? {}, headers),
+      patch: (url: string, body?: unknown, headers?: Record&lt;string, string&gt;) =&gt; send(&#x27;PATCH&#x27;, url, body ?? {}, headers),
+      delete: (url: string, headers?: Record&lt;string, string&gt;) =&gt; send(&#x27;DELETE&#x27;, url, undefined, headers),
+      /** 今覚えている Cookie（テストで中身を見るため） */
+      cookies: () =&gt; new Map(jar),
+    };
+  }
+  return { browser, port };
+}</pre></div></details></div>
+<div class="sample" id="f-exercises-count-lines-test-ts"><h4>exercises/count-lines.test.ts</h4><details class="code-fold"><summary>コードを見る（56 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/count-lines.test.ts">// 練習問題3 のテスト。一時フォルダに、いろいろな名前のファイルを作って数える
+// 使い方: node --test count-lines.test.ts
+//   模範解答を試す: MODULE=../solutions/count-lines.ts node --test count-lines.test.ts
+import { test, before, after } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import { mkdir, mkdtemp, rm, writeFile } from &#x27;node:fs/promises&#x27;;
+import os from &#x27;node:os&#x27;;
+import path from &#x27;node:path&#x27;;
+import { pathToFileURL } from &#x27;node:url&#x27;;
+import { typeErrors } from &#x27;./typecheck.ts&#x27;;
+
+const file = path.resolve(import.meta.dirname, process.env.MODULE ?? &#x27;./count-lines.ts&#x27;);
+const { countLines }: typeof import(&#x27;./count-lines.ts&#x27;) = await import(pathToFileURL(file).href);
+
+let root = &#x27;&#x27;;
+let dir = &#x27;&#x27;;
+before(async () =&gt; {
+  root = await mkdtemp(path.join(os.tmpdir(), &#x27;count-lines-&#x27;));
+  dir = path.join(root, &#x27;uploads&#x27;);
+  await mkdir(dir);
+  await writeFile(path.join(dir, &#x27;memo.txt&#x27;), &#x27;a\nb\n&#x27;);
+  await writeFile(path.join(dir, &quot;Let&#x27;s go.txt&quot;), &#x27;a\nb\nc\n&#x27;);
+  await writeFile(path.join(dir, &#x27;say &quot;hi&quot;.txt&#x27;), &#x27;a\n&#x27;);
+  await writeFile(path.join(dir, &#x27;$HOME.txt&#x27;), &#x27;a\nb\nc\nd\n&#x27;);
+  await writeFile(path.join(dir, &#x27;-l.txt&#x27;), &#x27;a\nb\nc\nd\ne\n&#x27;);
+  await writeFile(path.join(root, &#x27;secret.txt&#x27;), &#x27;uploads の外のファイル\n&#x27;);
+  await writeFile(path.join(dir, &#x27;.hidden&#x27;), &#x27;a\n&#x27;);
+});
+after(() =&gt; rm(root, { recursive: true }));
+
+test(&#x27;ふつうの名前&#x27;, async () =&gt; {
+  assert.equal(await countLines(dir, &#x27;memo.txt&#x27;), 2);
+});
+
+test(&quot;&#x27; や \&quot; を含む名前&quot;, async () =&gt; {
+  assert.equal(await countLines(dir, &quot;Let&#x27;s go.txt&quot;), 3);
+  assert.equal(await countLines(dir, &#x27;say &quot;hi&quot;.txt&#x27;), 1);
+});
+
+test(&#x27;$ を含む名前（シェルの変数として広げない）&#x27;, async () =&gt; {
+  assert.equal(await countLines(dir, &#x27;$HOME.txt&#x27;), 4);
+});
+
+test(&#x27;- で始まる名前（オプションとして読ませない）&#x27;, async () =&gt; {
+  assert.equal(await countLines(dir, &#x27;-l.txt&#x27;), 5);
+});
+
+test(&#x27;dir の外を指す名前・隠しファイル・空の名前は、例外にする（数えない）&#x27;, async () =&gt; {
+  for (const bad of [&#x27;../secret.txt&#x27;, &#x27;sub/../../secret.txt&#x27;, &#x27;.hidden&#x27;, &#x27;&#x27;]) {
+    await assert.rejects(countLines(dir, bad), Error, bad);
+  }
+});
+
+test(&#x27;型: tsc のエラーが無い&#x27;, () =&gt; {
+  assert.deepEqual(typeErrors([file]), []);
+});</pre></div></details></div>
+<div class="sample" id="f-exercises-count-lines-ts"><h4>exercises/count-lines.ts</h4><pre class="code js" data-cap="exercises/count-lines.ts">// 第55章 練習問題3: 利用者が付けた名前のファイルの行数を数える（本文6.2節）
+// この関数には、名前によっては動かない・別のファイルを読んでしまう問題がある。execFile を使って直す
+import { exec } from &#x27;node:child_process&#x27;;
+import { promisify } from &#x27;node:util&#x27;;
+
+const execAsync = promisify(exec);
+
+/** dir の中の name というファイルの行数を、wc -l で数える */
+export async function countLines(dir: string, name: string): Promise&lt;number&gt; {
+  const { stdout } = await execAsync(`wc -l &quot;${name}&quot;`, { cwd: dir });
+  return Number.parseInt(stdout.trim(), 10);
+}</pre></div>
+<div class="sample" id="f-exercises-csp-test-ts"><h4>exercises/csp.test.ts</h4><details class="code-fold"><summary>コードを見る（59 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/csp.test.ts">// 練習問題1 のテスト
+// 使い方: node --test csp.test.ts
+//   模範解答を試す: MODULE=../solutions/csp.ts node --test csp.test.ts
+import { test } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import path from &#x27;node:path&#x27;;
+import { pathToFileURL } from &#x27;node:url&#x27;;
+import { typeErrors } from &#x27;./typecheck.ts&#x27;;
+
+const file = path.resolve(import.meta.dirname, process.env.MODULE ?? &#x27;./csp.ts&#x27;);
+const { buildCsp }: typeof import(&#x27;./csp.ts&#x27;) = await import(pathToFileURL(file).href);
+
+/** 書いた関数が投げた例外か（「まだ書いていません」ではない） */
+const rejected = (err: unknown) =&gt; err instanceof Error &amp;&amp; !err.message.startsWith(&#x27;まだ書いていません&#x27;);
+
+/** 「名前 値 値; 名前 値」を、名前 → 値の配列 の Map にする */
+function parse(csp: string) {
+  return new Map(
+    csp.split(&#x27;;&#x27;).map((part) =&gt; {
+      const [name = &#x27;&#x27;, ...values] = part.trim().split(/\s+/);
+      return [name, values] as const;
+    }),
+  );
+}
+
+test(&#x27;何も指定しないとき: 9つの指示を「; 」でつなぐ&#x27;, () =&gt; {
+  const csp = buildCsp();
+  assert.equal(
+    csp,
+    &quot;default-src &#x27;self&#x27;; script-src &#x27;self&#x27;; style-src &#x27;self&#x27;; img-src &#x27;self&#x27; data:; connect-src &#x27;self&#x27;; object-src &#x27;none&#x27;; base-uri &#x27;none&#x27;; form-action &#x27;self&#x27;; frame-ancestors &#x27;none&#x27;&quot;,
+  );
+});
+
+test(&#x27;nonce を script-src に入れる&#x27;, () =&gt; {
+  const d = parse(buildCsp({ nonce: &#x27;kWO39XSZKHL6QCvrxf+8bQ==&#x27; }));
+  assert.deepEqual(d.get(&#x27;script-src&#x27;), [&quot;&#x27;self&#x27;&quot;, &quot;&#x27;nonce-kWO39XSZKHL6QCvrxf+8bQ==&#x27;&quot;]);
+  assert.deepEqual(d.get(&#x27;default-src&#x27;), [&quot;&#x27;self&#x27;&quot;]);
+});
+
+test(&#x27;connectSrc のオリジンを connect-src に足す&#x27;, () =&gt; {
+  const d = parse(buildCsp({ connectSrc: [&#x27;https://api.example.com&#x27;, &#x27;https://upload.example.com&#x27;] }));
+  assert.deepEqual(d.get(&#x27;connect-src&#x27;), [&quot;&#x27;self&#x27;&quot;, &#x27;https://api.example.com&#x27;, &#x27;https://upload.example.com&#x27;]);
+});
+
+test(&#x27;nonce に base64 でない文字（; 空白 \&#x27; など）があれば例外&#x27;, () =&gt; {
+  for (const bad of [&#x27;abc;&#x27;, &#x27;a b&#x27;, &quot;a&#x27;&quot;, &#x27;&#x27;, &#x27;あ&#x27;]) {
+    assert.throws(() =&gt; buildCsp({ nonce: bad }), rejected, bad);
+  }
+});
+
+test(&#x27;connectSrc がオリジンでなければ例外（http・パス付き・最後の /・URL でない・; を含む）&#x27;, () =&gt; {
+  for (const bad of [&#x27;http://api.example.com&#x27;, &#x27;https://api.example.com/v1&#x27;, &#x27;https://api.example.com/&#x27;, &#x27;api.example.com&#x27;, &quot;https://a.example; script-src &#x27;self&#x27;&quot;]) {
+    assert.throws(() =&gt; buildCsp({ connectSrc: [bad] }), rejected, bad);
+  }
+});
+
+test(&#x27;型: tsc のエラーが無い&#x27;, () =&gt; {
+  assert.deepEqual(typeErrors([file]), []);
+});</pre></div></details></div>
+<div class="sample" id="f-exercises-csp-ts"><h4>exercises/csp.ts</h4><pre class="code js" data-cap="exercises/csp.ts">// 第55章 練習問題1: CSP のヘッダの値を作る（本文3節）
+
+export type CspOptions = {
+  /** リクエストごとの nonce（base64 の文字だけ）。無ければ script-src に nonce を書かない */
+  nonce?: string;
+  /** fetch などでつないでよい、ほかのオリジン（例: &#x27;https://api.example.com&#x27;） */
+  connectSrc?: string[];
+};
+
+export function buildCsp(options: CspOptions = {}): string {
+  // ここを書く
+  throw new Error(`まだ書いていません: ${JSON.stringify(options)}`);
+}</pre></div>
+<div class="sample" id="f-exercises-error-handler-test-ts"><h4>exercises/error-handler.test.ts</h4><details class="code-fold"><summary>コードを見る（96 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/error-handler.test.ts">// 練習問題7 のテスト
+// 使い方: node --test error-handler.test.ts
+//   模範解答を試す: MODULE=../solutions/error-handler.ts node --test error-handler.test.ts
+import { test } from &#x27;node:test&#x27;;
+import type { TestContext } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import path from &#x27;node:path&#x27;;
+import { pathToFileURL } from &#x27;node:url&#x27;;
+import express from &#x27;express&#x27;;
+import { startApp } from &#x27;./client.ts&#x27;;
+import { typeErrors } from &#x27;./typecheck.ts&#x27;;
+
+const file = path.resolve(import.meta.dirname, process.env.MODULE ?? &#x27;./error-handler.ts&#x27;);
+const { createErrorHandler, redact }: typeof import(&#x27;./error-handler.ts&#x27;) = await import(pathToFileURL(file).href);
+
+const SECRET_MESSAGE = &#x27;つなげません: postgres://app:dev-only-password@127.0.0.1:5433/taskapi&#x27;;
+
+async function setup(t: TestContext, isProduction: boolean) {
+  const logs: unknown[] = [];
+  const app = express();
+  app.use(express.json());
+  app.get(&#x27;/boom&#x27;, () =&gt; {
+    throw new Error(SECRET_MESSAGE);
+  });
+  app.get(&#x27;/string&#x27;, () =&gt; {
+    // eslint-disable-next-line @typescript-eslint/only-throw-error -- Error でない値が投げられたときを試す
+    throw &#x27;こわれた&#x27;;
+  });
+  app.get(&#x27;/half&#x27;, (_req, res) =&gt; {
+    res.write(&#x27;途中まで&#x27;);
+    throw new Error(&#x27;送っている途中&#x27;);
+  });
+  app.post(&#x27;/json&#x27;, (_req, res) =&gt; res.json({ ok: true }));
+  app.use(createErrorHandler({ isProduction, log: (e) =&gt; logs.push(e), newId: () =&gt; &#x27;err-1&#x27; }));
+  const { browser, port } = await startApp(t, app);
+  return { b: browser(), logs, port };
+}
+
+test(&#x27;redact: URL のパスワードと Bearer のトークンを *** に&#x27;, () =&gt; {
+  assert.equal(redact(SECRET_MESSAGE), &#x27;つなげません: postgres://app:***@127.0.0.1:5433/taskapi&#x27;);
+  assert.equal(redact(&#x27;Authorization: Bearer eyJhbGciOi.abc.def です&#x27;), &#x27;Authorization: Bearer *** です&#x27;);
+  assert.equal(redact(&#x27;redis://default:dev-only@127.0.0.1:6380 と https://example.com/a@b&#x27;), &#x27;redis://default:***@127.0.0.1:6380 と https://example.com/a@b&#x27;);
+});
+
+test(&#x27;本番の 500: 中身を返さず、errorId だけ。ログには隠した stack と method・path&#x27;, async (t) =&gt; {
+  const { b, logs } = await setup(t, true);
+  const res = await b.get(&#x27;/boom&#x27;);
+  assert.equal(res.status, 500);
+  assert.deepEqual(res.json, { title: &#x27;サーバの中でエラーが起きました&#x27;, status: 500, errorId: &#x27;err-1&#x27; });
+  assert.equal(logs.length, 1);
+  const entry = logs[0] as { errorId: string; method: string; path: string; detail: string };
+  assert.equal(entry.errorId, &#x27;err-1&#x27;);
+  assert.equal(entry.method, &#x27;GET&#x27;);
+  assert.equal(entry.path, &#x27;/boom&#x27;);
+  assert.match(entry.detail, /^Error: つなげません: postgres:\/\/app:\*\*\*@/);
+  assert.match(entry.detail, /\n\s+at /, &#x27;stack（どこで起きたか）を残す&#x27;);
+  assert.doesNotMatch(entry.detail, /dev-only-password/);
+});
+
+test(&#x27;開発の 500: detail に（隠した）メッセージも返す。Error でない値でも&#x27;, async (t) =&gt; {
+  const { b } = await setup(t, false);
+  assert.deepEqual((await b.get(&#x27;/boom&#x27;)).json, {
+    title: &#x27;サーバの中でエラーが起きました&#x27;,
+    status: 500,
+    errorId: &#x27;err-1&#x27;,
+    detail: &#x27;つなげません: postgres://app:***@127.0.0.1:5433/taskapi&#x27;,
+  });
+  assert.deepEqual((await b.get(&#x27;/string&#x27;)).json, { title: &#x27;サーバの中でエラーが起きました&#x27;, status: 500, errorId: &#x27;err-1&#x27;, detail: &#x27;こわれた&#x27; });
+});
+
+test(&#x27;4xx の見せてよいエラー（壊れた JSON の 400）は、その status とメッセージ。ログに書かない&#x27;, async (t) =&gt; {
+  const { b, logs, port } = await setup(t, true);
+  const res = await fetch(`http://127.0.0.1:${port}/json`, {
+    method: &#x27;POST&#x27;,
+    headers: { &#x27;content-type&#x27;: &#x27;application/json&#x27; },
+    body: &#x27;{&quot;title&quot;:&#x27;,
+    signal: AbortSignal.timeout(5000),
+  });
+  assert.equal(res.status, 400);
+  assert.equal(res.headers.get(&#x27;content-type&#x27;), &#x27;application/problem+json; charset=utf-8&#x27;);
+  const body = (await res.json()) as { status: number; title: string };
+  assert.equal(body.status, 400);
+  assert.equal(typeof body.title, &#x27;string&#x27;);
+  assert.equal(logs.length, 0);
+  void b;
+});
+
+test(&#x27;応答を送り始めた後のエラーは、自分で応答しない（Express に任せて接続を閉じる）&#x27;, async (t) =&gt; {
+  const { b, logs } = await setup(t, true);
+  await assert.rejects(b.get(&#x27;/half&#x27;));
+  assert.equal(logs.length, 0);
+});
+
+test(&#x27;型: tsc のエラーが無い&#x27;, () =&gt; {
+  assert.deepEqual(typeErrors([file]), []);
+});</pre></div></details></div>
+<div class="sample" id="f-exercises-error-handler-ts"><h4>exercises/error-handler.ts</h4><pre class="code js" data-cap="exercises/error-handler.ts">// 第55章 練習問題7: エラーを受け取るミドルウェア（本文10節の errors.ts を広げる）
+import { randomUUID } from &#x27;node:crypto&#x27;;
+import type { Request, Response, NextFunction } from &#x27;express&#x27;;
+
+export type ErrorLogEntry = { errorId: string; method: string; path: string; detail: string };
+export type ErrorHandlerOptions = { isProduction: boolean; log: (entry: ErrorLogEntry) =&gt; void; newId?: () =&gt; string };
+
+/** ログに書く前に、秘密を隠す: URL の中のパスワード、Bearer の後のトークン */
+export function redact(text: string): string {
+  // ここを書く
+  throw new Error(`まだ書いていません: ${text}`);
+}
+
+export function createErrorHandler(options: ErrorHandlerOptions) {
+  const { isProduction, log, newId = randomUUID } = options;
+  return (err: unknown, req: Request, res: Response, next: NextFunction) =&gt; {
+    // ここを書く
+    void [isProduction, log, newId, err, req, res, next];
+    res.status(500).end();
+  };
+}</pre></div>
+<div class="sample" id="f-exercises-fetch-metadata-test-ts"><h4>exercises/fetch-metadata.test.ts</h4><details class="code-fold"><summary>コードを見る（63 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/fetch-metadata.test.ts">// 練習問題2 のテスト
+// 使い方: node --test fetch-metadata.test.ts
+//   模範解答を試す: MODULE=../solutions/fetch-metadata.ts node --test fetch-metadata.test.ts
+import { test } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import path from &#x27;node:path&#x27;;
+import { pathToFileURL } from &#x27;node:url&#x27;;
+import express from &#x27;express&#x27;;
+import { startApp } from &#x27;./client.ts&#x27;;
+import { typeErrors } from &#x27;./typecheck.ts&#x27;;
+
+const file = path.resolve(import.meta.dirname, process.env.MODULE ?? &#x27;./fetch-metadata.ts&#x27;);
+const { isAllowedRequest, fetchMetadataGuard }: typeof import(&#x27;./fetch-metadata.ts&#x27;) = await import(pathToFileURL(file).href);
+
+const opts = { publicPaths: [&#x27;/api/public/&#x27;] };
+const cross = { site: &#x27;cross-site&#x27;, mode: &#x27;cors&#x27;, dest: &#x27;empty&#x27; };
+
+test(&#x27;ヘッダが無い・same-origin・none は通す（どのメソッドでも）&#x27;, () =&gt; {
+  for (const site of [undefined, &#x27;same-origin&#x27;, &#x27;none&#x27;]) {
+    assert.equal(isAllowedRequest({ method: &#x27;POST&#x27;, path: &#x27;/api/tasks&#x27;, site, mode: &#x27;cors&#x27;, dest: &#x27;empty&#x27; }, opts), true, String(site));
+  }
+});
+
+test(&#x27;別のサイト（cross-site・same-site）の fetch・フォームの POST は断る&#x27;, () =&gt; {
+  for (const site of [&#x27;cross-site&#x27;, &#x27;same-site&#x27;]) {
+    assert.equal(isAllowedRequest({ method: &#x27;POST&#x27;, path: &#x27;/api/tasks&#x27;, site, mode: &#x27;cors&#x27;, dest: &#x27;empty&#x27; }, opts), false);
+    assert.equal(isAllowedRequest({ method: &#x27;POST&#x27;, path: &#x27;/tasks&#x27;, site, mode: &#x27;navigate&#x27;, dest: &#x27;document&#x27; }, opts), false, &#x27;フォームの POST&#x27;);
+    assert.equal(isAllowedRequest({ method: &#x27;GET&#x27;, path: &#x27;/api/tasks&#x27;, site, mode: &#x27;cors&#x27;, dest: &#x27;empty&#x27; }, opts), false, &#x27;fetch の GET&#x27;);
+  }
+});
+
+test(&#x27;別のサイトからのページの移動（GET・navigate・document）は通す。iframe・画像は断る&#x27;, () =&gt; {
+  assert.equal(isAllowedRequest({ method: &#x27;GET&#x27;, path: &#x27;/tasks&#x27;, site: &#x27;cross-site&#x27;, mode: &#x27;navigate&#x27;, dest: &#x27;document&#x27; }, opts), true);
+  assert.equal(isAllowedRequest({ method: &#x27;GET&#x27;, path: &#x27;/tasks&#x27;, site: &#x27;cross-site&#x27;, mode: &#x27;navigate&#x27;, dest: &#x27;iframe&#x27; }, opts), false);
+  assert.equal(isAllowedRequest({ method: &#x27;GET&#x27;, path: &#x27;/tasks&#x27;, site: &#x27;cross-site&#x27;, mode: &#x27;no-cors&#x27;, dest: &#x27;image&#x27; }, opts), false);
+});
+
+test(&#x27;publicPaths で始まる場所は、GET・HEAD ならどこからでも。POST は断る&#x27;, () =&gt; {
+  assert.equal(isAllowedRequest({ method: &#x27;GET&#x27;, path: &#x27;/api/public/stats&#x27;, ...cross }, opts), true);
+  assert.equal(isAllowedRequest({ method: &#x27;HEAD&#x27;, path: &#x27;/api/public/stats&#x27;, ...cross }, opts), true);
+  assert.equal(isAllowedRequest({ method: &#x27;POST&#x27;, path: &#x27;/api/public/stats&#x27;, ...cross }, opts), false);
+  assert.equal(isAllowedRequest({ method: &#x27;GET&#x27;, path: &#x27;/api/publicity&#x27;, ...cross }, opts), false, &#x27;/api/public/ で始まらない&#x27;);
+  assert.equal(isAllowedRequest({ method: &#x27;GET&#x27;, path: &#x27;/api/public/stats&#x27;, ...cross }), false, &#x27;publicPaths の既定は空&#x27;);
+});
+
+test(&#x27;fetchMetadataGuard: 断るときは 403 と JSON。通すときは次へ&#x27;, async (t) =&gt; {
+  const app = express();
+  app.use(fetchMetadataGuard(opts));
+  app.post(&#x27;/api/tasks&#x27;, (_req, res) =&gt; res.status(201).json({ ok: true }));
+  app.get(&#x27;/api/public/stats&#x27;, (_req, res) =&gt; res.json({ count: 3 }));
+  const { browser } = await startApp(t, app);
+  const b = browser();
+  assert.equal((await b.post(&#x27;/api/tasks&#x27;, {})).status, 201);
+  assert.equal((await b.post(&#x27;/api/tasks&#x27;, {}, { &#x27;sec-fetch-site&#x27;: &#x27;same-origin&#x27; })).status, 201);
+  const ng = await b.post(&#x27;/api/tasks&#x27;, {}, { &#x27;sec-fetch-site&#x27;: &#x27;cross-site&#x27;, &#x27;sec-fetch-mode&#x27;: &#x27;cors&#x27;, &#x27;sec-fetch-dest&#x27;: &#x27;empty&#x27; });
+  assert.equal(ng.status, 403);
+  assert.deepEqual(ng.json, { detail: &#x27;別のサイトからのリクエストは受け付けません&#x27; });
+  assert.equal((await b.get(&#x27;/api/public/stats&#x27;, { &#x27;sec-fetch-site&#x27;: &#x27;cross-site&#x27;, &#x27;sec-fetch-mode&#x27;: &#x27;cors&#x27;, &#x27;sec-fetch-dest&#x27;: &#x27;empty&#x27; })).status, 200);
+});
+
+test(&#x27;型: tsc のエラーが無い&#x27;, () =&gt; {
+  assert.deepEqual(typeErrors([file]), []);
+});</pre></div></details></div>
+<div class="sample" id="f-exercises-fetch-metadata-ts"><h4>exercises/fetch-metadata.ts</h4><pre class="code js" data-cap="exercises/fetch-metadata.ts">// 第55章 練習問題2: Sec-Fetch-* で、別のサイトからのリクエストを断る（本文5節の rejectCrossSite を広げる）
+import type { Request, Response, NextFunction } from &#x27;express&#x27;;
+
+export type RequestInfo = { method: string; path: string; site?: string | undefined; mode?: string | undefined; dest?: string | undefined };
+export type GuardOptions = { publicPaths?: string[] };
+
+export function isAllowedRequest(info: RequestInfo, options: GuardOptions = {}): boolean {
+  // ここを書く
+  throw new Error(`まだ書いていません: ${JSON.stringify(info)} ${JSON.stringify(options)}`);
+}
+
+export function fetchMetadataGuard(options: GuardOptions = {}) {
+  return (req: Request, res: Response, next: NextFunction) =&gt; {
+    // ここを書く（isAllowedRequest を使う）
+    void [req, res, options];
+    next(new Error(&#x27;まだ書いていません&#x27;));
+  };
+}</pre></div>
+<div class="sample" id="f-exercises-owner-app-test-ts"><h4>exercises/owner-app.test.ts</h4><details class="code-fold"><summary>コードを見る（74 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/owner-app.test.ts">// 練習問題5 のテスト。alice と bob の2つのブラウザで確かめる
+// 使い方: node --test owner-app.test.ts
+//   模範解答を試す: MODULE=../solutions/owner-app.ts node --test owner-app.test.ts
+import { test } from &#x27;node:test&#x27;;
+import type { TestContext } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import path from &#x27;node:path&#x27;;
+import { pathToFileURL } from &#x27;node:url&#x27;;
+import { startApp } from &#x27;./client.ts&#x27;;
+import { typeErrors } from &#x27;./typecheck.ts&#x27;;
+
+const file = path.resolve(import.meta.dirname, process.env.MODULE ?? &#x27;./owner-app.ts&#x27;);
+const { createOwnerApp }: typeof import(&#x27;./owner-app.ts&#x27;) = await import(pathToFileURL(file).href);
+
+const initial = [
+  { id: 1, ownerId: 1, title: &#x27;牛乳を買う&#x27;, done: false },
+  { id: 2, ownerId: 2, title: &#x27;ねこの病院&#x27;, done: false },
+];
+
+async function setup(t: TestContext) {
+  const { browser } = await startApp(t, createOwnerApp(initial));
+  const alice = browser();
+  const bob = browser();
+  assert.equal((await alice.post(&#x27;/login&#x27;, { name: &#x27;alice&#x27; })).status, 204);
+  assert.equal((await bob.post(&#x27;/login&#x27;, { name: &#x27;bob&#x27; })).status, 204);
+  return { alice, bob };
+}
+
+test(&#x27;自分のタスクは読める・書き換えられる・消せる&#x27;, async (t) =&gt; {
+  const { alice } = await setup(t);
+  assert.equal((await alice.get(&#x27;/api/tasks/1&#x27;)).status, 200);
+  const patched = await alice.patch(&#x27;/api/tasks/1&#x27;, { done: true });
+  assert.equal(patched.status, 200);
+  assert.deepEqual(patched.json, { id: 1, ownerId: 1, title: &#x27;牛乳を買う&#x27;, done: true });
+  assert.equal((await alice.delete(&#x27;/api/tasks/1&#x27;)).status, 204);
+  assert.equal((await alice.get(&#x27;/api/tasks/1&#x27;)).status, 404);
+});
+
+test(&#x27;ほかの人のタスクは、書き換えられない（404。中身も変わらない）&#x27;, async (t) =&gt; {
+  const { alice, bob } = await setup(t);
+  const res = await alice.patch(&#x27;/api/tasks/2&#x27;, { title: &#x27;書き換えた&#x27; });
+  assert.equal(res.status, 404);
+  assert.deepEqual(res.json, { detail: &#x27;タスクがありません&#x27; });
+  assert.deepEqual((await bob.get(&#x27;/api/tasks/2&#x27;)).json, { id: 2, ownerId: 2, title: &#x27;ねこの病院&#x27;, done: false });
+});
+
+test(&#x27;ほかの人のタスクは、消せない（404。残っている）&#x27;, async (t) =&gt; {
+  const { alice, bob } = await setup(t);
+  assert.equal((await alice.delete(&#x27;/api/tasks/2&#x27;)).status, 404);
+  assert.equal((await bob.get(&#x27;/api/tasks/2&#x27;)).status, 200);
+});
+
+test(&#x27;作るとき、持ち主は入力で決められない（ownerId を送ったら 422）&#x27;, async (t) =&gt; {
+  const { alice, bob } = await setup(t);
+  assert.equal((await alice.post(&#x27;/api/tasks&#x27;, { title: &#x27;bob に押し付ける&#x27;, ownerId: 2 })).status, 422);
+  assert.deepEqual(
+    ((await bob.get(&#x27;/api/tasks&#x27;)).json as { title: string }[]).map((x) =&gt; x.title),
+    [&#x27;ねこの病院&#x27;],
+  );
+  const created = await alice.post(&#x27;/api/tasks&#x27;, { title: &#x27;本を返す&#x27; });
+  assert.equal(created.status, 201);
+  assert.deepEqual(created.json, { id: 3, ownerId: 1, title: &#x27;本を返す&#x27;, done: false });
+});
+
+test(&#x27;書き換えで、持ち主や id は変えられない（知らない項目は 422）&#x27;, async (t) =&gt; {
+  const { alice } = await setup(t);
+  assert.equal((await alice.patch(&#x27;/api/tasks/1&#x27;, { ownerId: 2 })).status, 422);
+  assert.equal((await alice.patch(&#x27;/api/tasks/1&#x27;, { id: 9 })).status, 422);
+  assert.deepEqual((await alice.get(&#x27;/api/tasks/1&#x27;)).json, { id: 1, ownerId: 1, title: &#x27;牛乳を買う&#x27;, done: false });
+});
+
+test(&#x27;型: tsc のエラーが無い&#x27;, () =&gt; {
+  assert.deepEqual(typeErrors([file]), []);
+});</pre></div></details></div>
+<div class="sample" id="f-exercises-owner-app-ts"><h4>exercises/owner-app.ts</h4><details class="code-fold"><summary>コードを見る（84 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/owner-app.ts">// 第55章 練習問題5: 認可の漏れを直す（本文7節）
+// このアプリには、ほかの人のタスクを書き換えたり、消したり、ほかの人のタスクとして作ったりできる漏れがある
+import express from &#x27;express&#x27;;
+import session from &#x27;express-session&#x27;;
+import { z } from &#x27;zod&#x27;;
+
+declare module &#x27;express-session&#x27; {
+  interface SessionData {
+    userId: number;
+  }
+}
+
+export type Task = { id: number; ownerId: number; title: string; done: boolean };
+
+const CreateTask = z.object({ title: z.string().min(1).max(100), ownerId: z.number().int().optional() });
+const UpdateTask = z.object({ title: z.string().min(1).max(100).optional(), done: z.boolean().optional() });
+
+export function createOwnerApp(initialTasks: Task[]) {
+  const users = new Map([
+    [&#x27;alice&#x27;, 1],
+    [&#x27;bob&#x27;, 2],
+  ]);
+  const tasks = initialTasks.map((t) =&gt; ({ ...t }));
+  let nextId = Math.max(0, ...tasks.map((t) =&gt; t.id)) + 1;
+
+  const app = express();
+  app.use(express.json());
+  app.use(session({ name: &#x27;sid&#x27;, secret: &#x27;dev-only-session-secret-change-me&#x27;, resave: false, saveUninitialized: false }));
+
+  app.post(&#x27;/login&#x27;, (req, res) =&gt; {
+    const name: unknown = (req.body as { name?: unknown }).name;
+    const userId = typeof name === &#x27;string&#x27; ? users.get(name) : undefined;
+    if (userId === undefined) return res.status(401).json({ detail: &#x27;ログインできません&#x27; });
+    req.session.regenerate(() =&gt; {
+      req.session.userId = userId;
+      res.status(204).end();
+    });
+  });
+
+  app.use(&#x27;/api&#x27;, (req, res, next) =&gt; {
+    if (req.session.userId === undefined) return res.status(401).json({ detail: &#x27;ログインしてください&#x27; });
+    next();
+  });
+
+  app.get(&#x27;/api/tasks&#x27;, (req, res) =&gt; {
+    res.json(tasks.filter((t) =&gt; t.ownerId === req.session.userId));
+  });
+
+  app.post(&#x27;/api/tasks&#x27;, (req, res) =&gt; {
+    const input = CreateTask.parse(req.body);
+    const task: Task = { id: nextId++, ownerId: input.ownerId ?? req.session.userId ?? 0, title: input.title, done: false };
+    tasks.push(task);
+    res.status(201).json(task);
+  });
+
+  app.get(&#x27;/api/tasks/:id&#x27;, (req, res) =&gt; {
+    const task = tasks.find((t) =&gt; t.id === Number(req.params.id) &amp;&amp; t.ownerId === req.session.userId);
+    if (task === undefined) return res.status(404).json({ detail: &#x27;タスクがありません&#x27; });
+    res.json(task);
+  });
+
+  app.patch(&#x27;/api/tasks/:id&#x27;, (req, res) =&gt; {
+    const task = tasks.find((t) =&gt; t.id === Number(req.params.id));
+    if (task === undefined) return res.status(404).json({ detail: &#x27;タスクがありません&#x27; });
+    if (task.ownerId !== req.session.userId) return res.status(403).json({ detail: &#x27;自分のタスクではありません&#x27; });
+    Object.assign(task, UpdateTask.parse(req.body));
+    res.json(task);
+  });
+
+  app.delete(&#x27;/api/tasks/:id&#x27;, (req, res) =&gt; {
+    const index = tasks.findIndex((t) =&gt; t.id === Number(req.params.id));
+    if (index === -1) return res.status(404).json({ detail: &#x27;タスクがありません&#x27; });
+    tasks.splice(index, 1);
+    res.status(204).end();
+  });
+
+  // 入力の形が違えば 422
+  app.use((err: unknown, _req: express.Request, res: express.Response, next: express.NextFunction) =&gt; {
+    if (err instanceof z.ZodError) return res.status(422).json({ detail: &#x27;入力が正しくありません&#x27; });
+    next(err);
+  });
+
+  return app;
+}</pre></div></details></div>
+<div class="sample" id="f-exercises-predict-md"><h4>exercises/predict.md</h4><details class="code-fold"><summary>コードを見る（48 行）</summary><div class="inner"><pre class="code sh-file" data-cap="exercises/predict.md"># 練習問題4 考えて答える
+
+本文を読み返しながら、それぞれ2〜4行で答えてください。答えは、このファイルの「答え:」の後に書いてかまいません。模範解答は [../solutions/README.md](../solutions/README.md) の「問題4」にあります。
+
+## (1) 同じ nonce
+
+3.1節の `csp-nonce.ts` を、「起動したときに1回だけ nonce を作り、すべてのリクエストで同じ値を使う」ように変えたとします。ページは今までどおり動きます。何が困るでしょう。
+
+答え:
+
+## (2) X-Powered-By
+
+`X-Powered-By: Express` を消すと、どんな攻撃を防げるでしょう。また、「消したから安全」と言えないのはなぜでしょう。
+
+答え:
+
+## (3) どこで止まるか
+
+alice がログインしている状態で、別のサイトのページにある次のフォームの「送る」を押しました。タスク管理アプリ（`SameSite=Lax` のセッションの Cookie、5.1節の `rejectCrossSite` あり）は、このリクエストを、何で・どこで止めるでしょう。止めるものを、本文5節の表から2つ以上挙げてください。
+
+```html
+&lt;form method=&quot;post&quot; action=&quot;http://127.0.0.1:9657/api/tasks/1/delete&quot;&gt;
+  &lt;button&gt;送る&lt;/button&gt;
+&lt;/form&gt;
+```
+
+答え:
+
+## (4) 403 と 404
+
+7節で、ほかの人のタスクに 403（「自分のタスクではありません」）ではなく 404 を返すのはなぜでしょう。逆に、403 を返したほうがよい場面はあるでしょうか（ヒント: 第51章 1節の、だれかは分かったが、それはできない）。
+
+答え:
+
+## (5) 引いてから確かめる
+
+8.1節の `checkOutboundUrl` が、IP アドレスを引かずに、URL の `hostname` が `localhost`・`127.0.0.1`・`::1` かどうかだけを文字列で比べていたとします。中の網に届いてしまう URL の書き方を、2つ考えてください（本文の出力の中にもヒントがあります）。
+
+答え:
+
+## (6) npm audit の判断
+
+`npm audit` を動かすと、次の2つが出ました。どちらを先に対応するかと、その理由を書いてください。
+
+- A: `moderate`。ESLint のプラグインの中で使われているパッケージ。直す版は出たばかり
+- B: `high`。`dependencies` に入れた、画像を縮める処理のパッケージ。利用者が上げた画像を読むときに、サーバが止まることがある。直す版は 3 週間前に出ていて、メジャー版の更新ではない
+
+答え:</pre></div></details></div>
+<div class="sample" id="f-exercises-safe-fetch-test-ts"><h4>exercises/safe-fetch.test.ts</h4><details class="code-fold"><summary>コードを見る（115 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/safe-fetch.test.ts">// 練習問題6 のテスト。本物の DNS と fetch の代わりに、決めた答えを返す関数を渡す
+// 使い方: node --test safe-fetch.test.ts
+//   模範解答を試す: MODULE=../solutions/safe-fetch.ts node --test safe-fetch.test.ts
+import { test } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import path from &#x27;node:path&#x27;;
+import { pathToFileURL } from &#x27;node:url&#x27;;
+import { typeErrors } from &#x27;./typecheck.ts&#x27;;
+
+const file = path.resolve(import.meta.dirname, process.env.MODULE ?? &#x27;./safe-fetch.ts&#x27;);
+const { safeFetch, OutboundError }: typeof import(&#x27;./safe-fetch.ts&#x27;) = await import(pathToFileURL(file).href);
+
+/** 名前 → アドレス（説明用のアドレス 192.0.2.0/24・198.51.100.0/24 を「外のサーバ」として使う） */
+const dns: Record&lt;string, string[]&gt; = {
+  &#x27;img.example.com&#x27;: [&#x27;192.0.2.10&#x27;],
+  &#x27;cdn.example.com&#x27;: [&#x27;198.51.100.7&#x27;],
+  &#x27;two.example.com&#x27;: [&#x27;192.0.2.11&#x27;, &#x27;10.0.0.5&#x27;],
+  &#x27;inside.example.com&#x27;: [&#x27;192.168.1.20&#x27;],
+  localhost: [&#x27;127.0.0.1&#x27;, &#x27;::1&#x27;],
+  &#x27;::1&#x27;: [&#x27;::1&#x27;],
+};
+const lookup = async (host: string) =&gt; {
+  const found = dns[host];
+  if (found === undefined) throw new Error(&#x27;ENOTFOUND&#x27;);
+  return found;
+};
+
+/** URL → 応答。呼ばれた URL を覚える */
+function fakeFetch(routes: Record&lt;string, () =&gt; Response&gt;) {
+  const calls: { url: string; init: RequestInit }[] = [];
+  const fn = async (url: string, init: RequestInit) =&gt; {
+    calls.push({ url, init });
+    const route = routes[url];
+    if (route === undefined) return new Response(&#x27;not found&#x27;, { status: 404 });
+    return route();
+  };
+  return { fn, calls };
+}
+const redirect = (to: string) =&gt; () =&gt; new Response(null, { status: 302, headers: { location: to } });
+
+const reasonOf = (expected: string) =&gt; (err: unknown) =&gt; err instanceof OutboundError &amp;&amp; err.reason === expected;
+
+test(&#x27;外のサーバなら取ってくる。fetch には redirect: manual を渡す&#x27;, async () =&gt; {
+  const f = fakeFetch({ &#x27;https://img.example.com/cat.txt&#x27;: () =&gt; new Response(&#x27;ねこ&#x27;) });
+  assert.deepEqual(await safeFetch(&#x27;https://img.example.com/cat.txt&#x27;, { lookup, fetchFn: f.fn }), {
+    url: &#x27;https://img.example.com/cat.txt&#x27;,
+    status: 200,
+    body: &#x27;ねこ&#x27;,
+  });
+  assert.equal(f.calls[0]?.init.redirect, &#x27;manual&#x27;);
+});
+
+test(&#x27;url: https でない・ユーザー名・ポート・URL でない（fetch を呼ばない）&#x27;, async () =&gt; {
+  const f = fakeFetch({});
+  for (const bad of [&#x27;http://img.example.com/&#x27;, &#x27;https://u:p@img.example.com/&#x27;, &#x27;https://img.example.com:8443/&#x27;, &#x27;not a url&#x27;]) {
+    await assert.rejects(safeFetch(bad, { lookup, fetchFn: f.fn }), reasonOf(&#x27;url&#x27;), bad);
+  }
+  assert.equal(f.calls.length, 0);
+});
+
+test(&#x27;blocked: 中の網（アドレスが1つでも）・自分。dns: 引けない&#x27;, async () =&gt; {
+  const f = fakeFetch({});
+  for (const bad of [&#x27;https://two.example.com/&#x27;, &#x27;https://inside.example.com/&#x27;, &#x27;https://localhost/&#x27;, &#x27;https://[::1]/&#x27;]) {
+    await assert.rejects(safeFetch(bad, { lookup, fetchFn: f.fn }), reasonOf(&#x27;blocked&#x27;), bad);
+  }
+  await assert.rejects(safeFetch(&#x27;https://nowhere.example.com/&#x27;, { lookup, fetchFn: f.fn }), reasonOf(&#x27;dns&#x27;));
+  assert.equal(f.calls.length, 0);
+});
+
+test(&#x27;リダイレクトは自分でたどり、行き先も確かめる（相対の Location も）&#x27;, async () =&gt; {
+  const f = fakeFetch({
+    &#x27;https://img.example.com/a&#x27;: redirect(&#x27;https://cdn.example.com/b&#x27;),
+    &#x27;https://cdn.example.com/b&#x27;: redirect(&#x27;/c&#x27;),
+    &#x27;https://cdn.example.com/c&#x27;: () =&gt; new Response(&#x27;とどいた&#x27;),
+  });
+  const r = await safeFetch(&#x27;https://img.example.com/a&#x27;, { lookup, fetchFn: f.fn });
+  assert.deepEqual(r, { url: &#x27;https://cdn.example.com/c&#x27;, status: 200, body: &#x27;とどいた&#x27; });
+  assert.deepEqual(
+    f.calls.map((c) =&gt; c.url),
+    [&#x27;https://img.example.com/a&#x27;, &#x27;https://cdn.example.com/b&#x27;, &#x27;https://cdn.example.com/c&#x27;],
+  );
+});
+
+test(&#x27;リダイレクトの行き先が中の網なら blocked（そこへは送らない）&#x27;, async () =&gt; {
+  const f = fakeFetch({ &#x27;https://img.example.com/a&#x27;: redirect(&#x27;https://inside.example.com/admin&#x27;) });
+  await assert.rejects(safeFetch(&#x27;https://img.example.com/a&#x27;, { lookup, fetchFn: f.fn }), reasonOf(&#x27;blocked&#x27;));
+  assert.equal(f.calls.length, 1);
+});
+
+test(&#x27;リダイレクトは maxRedirects 回まで（既定 3）&#x27;, async () =&gt; {
+  const f = fakeFetch({
+    &#x27;https://img.example.com/1&#x27;: redirect(&#x27;/2&#x27;),
+    &#x27;https://img.example.com/2&#x27;: redirect(&#x27;/3&#x27;),
+    &#x27;https://img.example.com/3&#x27;: redirect(&#x27;/4&#x27;),
+    &#x27;https://img.example.com/4&#x27;: redirect(&#x27;/5&#x27;),
+    &#x27;https://img.example.com/5&#x27;: () =&gt; new Response(&#x27;5&#x27;),
+  });
+  await assert.rejects(safeFetch(&#x27;https://img.example.com/1&#x27;, { lookup, fetchFn: f.fn }), reasonOf(&#x27;too_many_redirects&#x27;));
+  assert.equal((await safeFetch(&#x27;https://img.example.com/2&#x27;, { lookup, fetchFn: f.fn })).body, &#x27;5&#x27;);
+  await assert.rejects(safeFetch(&#x27;https://img.example.com/4&#x27;, { lookup, fetchFn: f.fn, maxRedirects: 0 }), reasonOf(&#x27;too_many_redirects&#x27;));
+});
+
+test(&#x27;too_large: Content-Length が maxBytes をこえる・読んだら maxBytes をこえた&#x27;, async () =&gt; {
+  const f = fakeFetch({
+    &#x27;https://img.example.com/big&#x27;: () =&gt; new Response(&#x27;x&#x27;.repeat(10), { headers: { &#x27;content-length&#x27;: &#x27;2000000&#x27; } }),
+    &#x27;https://img.example.com/stream&#x27;: () =&gt; new Response(new Blob([&#x27;あいうえお&#x27;]).stream()),
+  });
+  await assert.rejects(safeFetch(&#x27;https://img.example.com/big&#x27;, { lookup, fetchFn: f.fn }), reasonOf(&#x27;too_large&#x27;));
+  await assert.rejects(safeFetch(&#x27;https://img.example.com/stream&#x27;, { lookup, fetchFn: f.fn, maxBytes: 10 }), reasonOf(&#x27;too_large&#x27;));
+  assert.equal((await safeFetch(&#x27;https://img.example.com/stream&#x27;, { lookup, fetchFn: f.fn, maxBytes: 15 })).body, &#x27;あいうえお&#x27;);
+});
+
+test(&#x27;型: tsc のエラーが無い&#x27;, () =&gt; {
+  assert.deepEqual(typeErrors([file]), []);
+});</pre></div></details></div>
+<div class="sample" id="f-exercises-safe-fetch-ts"><h4>exercises/safe-fetch.ts</h4><pre class="code js" data-cap="exercises/safe-fetch.ts">// 第55章 練習問題6: 利用者が書いた URL を、安全に取りに行く（本文8.1節の checkOutboundUrl を広げる）
+import { BlockList, isIP } from &#x27;node:net&#x27;;
+
+export type LookupFn = (hostname: string) =&gt; Promise&lt;string[]&gt;;
+export type FetchLike = (url: string, init: RequestInit) =&gt; Promise&lt;Response&gt;;
+export type SafeFetchOptions = { lookup: LookupFn; fetchFn?: FetchLike; maxRedirects?: number; maxBytes?: number };
+
+/** 取りに行かなかった・取れなかった理由 */
+export class OutboundError extends Error {
+  readonly reason: &#x27;url&#x27; | &#x27;blocked&#x27; | &#x27;dns&#x27; | &#x27;too_many_redirects&#x27; | &#x27;too_large&#x27;;
+  constructor(reason: OutboundError[&#x27;reason&#x27;], message: string) {
+    super(message);
+    this.name = &#x27;OutboundError&#x27;;
+    this.reason = reason;
+  }
+}
+
+const blocked = new BlockList();
+for (const [net, prefix] of [
+  [&#x27;0.0.0.0&#x27;, 8],
+  [&#x27;10.0.0.0&#x27;, 8],
+  [&#x27;100.64.0.0&#x27;, 10],
+  [&#x27;127.0.0.0&#x27;, 8],
+  [&#x27;169.254.0.0&#x27;, 16],
+  [&#x27;172.16.0.0&#x27;, 12],
+  [&#x27;192.168.0.0&#x27;, 16],
+] as const) {
+  blocked.addSubnet(net, prefix);
+}
+blocked.addAddress(&#x27;::&#x27;, &#x27;ipv6&#x27;);
+blocked.addAddress(&#x27;::1&#x27;, &#x27;ipv6&#x27;);
+blocked.addSubnet(&#x27;fc00::&#x27;, 7, &#x27;ipv6&#x27;);
+blocked.addSubnet(&#x27;fe80::&#x27;, 10, &#x27;ipv6&#x27;);
+
+export const isBlocked = (address: string) =&gt; blocked.check(address, isIP(address) === 6 ? &#x27;ipv6&#x27; : &#x27;ipv4&#x27;);
+
+export async function safeFetch(input: string, options: SafeFetchOptions): Promise&lt;{ url: string; status: number; body: string }&gt; {
+  // ここを書く
+  void options;
+  throw new Error(`まだ書いていません: ${input}`);
+}</pre></div>
+<div class="sample" id="f-exercises-tsconfig-json"><h4>exercises/tsconfig.json</h4><pre class="code js" data-cap="exercises/tsconfig.json">{
+  &quot;extends&quot;: &quot;../../tsconfig.base.json&quot;,
+  &quot;include&quot;: [&quot;.&quot;]
+}</pre></div>
+<div class="sample" id="f-exercises-typecheck-ts"><h4>exercises/typecheck.ts</h4><pre class="code js" data-cap="exercises/typecheck.ts">// テストの部品: TypeScript の型の確かめ（tsc と同じもの）を、テストの中から動かす。書き換えなくてよいファイル
+// typeErrors([ファイル, …]) は、そのファイル（と、そこから import しているファイル）の型のエラーを、文字列の配列で返す
+// 設定は、ファイルのフォルダから上にたどって最初に見つかった tsconfig.json を使う
+import path from &#x27;node:path&#x27;;
+import ts from &#x27;typescript&#x27;;
+
+export function typeErrors(files: string[]): string[] {
+  const dir = path.dirname(files[0] ?? &#x27;.&#x27;);
+  const configPath = ts.findConfigFile(dir, ts.sys.fileExists);
+  if (configPath === undefined) throw new Error(`tsconfig.json が見つかりません: ${dir}`);
+  const { config } = ts.readConfigFile(configPath, ts.sys.readFile);
+  const { options } = ts.parseJsonConfigFileContent(config, ts.sys, path.dirname(configPath));
+  const program = ts.createProgram(files, options);
+  return ts.getPreEmitDiagnostics(program).map((d) =&gt; {
+    const message = ts.flattenDiagnosticMessageText(d.messageText, &#x27;\n&#x27;);
+    if (d.file === undefined || d.start === undefined) return `error TS${d.code}: ${message}`;
+    const { line, character } = d.file.getLineAndCharacterOfPosition(d.start);
+    const name = path.relative(process.cwd(), d.file.fileName);
+    return `${name}(${line + 1},${character + 1}): error TS${d.code}: ${message}`;
+  });
+}
+
+/** basics.ts → 同じフォルダの basics.check.ts */
+export function checkFileOf(file: string): string {
+  return file.replace(/\.ts$/, &#x27;.check.ts&#x27;);
+}</pre></div>
+</article>
+</section>
+  </main>
+</div>
+
+<script src="../../../html-assets/course.js"></script>
+<script src="ch55.js"></script>
+</body>
+</html>

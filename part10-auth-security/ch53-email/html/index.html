@@ -1,0 +1,2243 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<!-- この HTML は ch53-email の README.md・exercises・solutions・samples から作ったものです。
+     中身を直すときは、まず Markdown とコードを直し、HTML にも同じ変更を入れてください（html/README.md）。
+     共通の見た目と動きは ../../../html-assets/、この章だけのものは ch53.css・ch53.js にあります。 -->
+<title>第53章 メール送信と本人確認</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+JP:wght@400;500;700&family=JetBrains+Mono:wght@400;600&display=swap">
+
+<link rel="stylesheet" href="../../../html-assets/course.css">
+<link rel="stylesheet" href="ch53.css">
+</head>
+<body>
+<header class="top">
+  <div class="top-inner">
+    <div class="crumb">第10部 認証とセキュリティ ／ ch53-email</div>
+    <div class="title-row">
+      <h1>第53章 メール送信と本人確認</h1>
+      <div class="progress" title="「やった」「できた」に付けた印の数（このブラウザにだけ保存されます）">
+        <span class="bar"><i id="prog-bar"></i></span><span id="prog-text">0 / 0</span>
+      </div>
+    </div>
+    <nav class="tabs" aria-label="ページの切り替え">
+      <a href="#text" data-tab="text">本文</a>
+      <a href="#exercises" data-tab="exercises">練習問題と解答</a>
+      <a href="#samples" data-tab="samples">サンプルのコード</a>
+    </nav>
+  </div>
+</header>
+
+<div class="wrap">
+  <div class="toc-col">
+    <button class="btn toc-toggle" id="toc-toggle" aria-expanded="false" aria-controls="toc">目次を開く</button>
+    <nav class="toc" id="toc" aria-label="目次"><ol id="toc-list"></ol></nav>
+  </div>
+  <main>
+<section class="view" id="view-text" data-view="text">
+<article>
+<h2 id="intro" data-toc="はじめに">はじめに</h2>
+<p class="lead">第51・52章で、パスワードでログインできるようになりました。でも、登録のときのメールアドレスが、本当にその人のものかは分かりません。パスワードを忘れた人を、助ける方法もありません。この章では、アプリからメールを送る仕組み（SMTP）を手で確かめてから、nodemailer で送り、<strong>メールアドレスの確認</strong>と<strong>パスワードの再設定</strong>を作ります。メールのリンクに入れるトークンの作り方と、「だれが登録しているか」を漏らさない応答の仕方が中心です。</p>
+<div class="tbl"><table><tr><th>項目</th><th>内容</th></tr><tr><td>所要時間の目安</td><td>5〜6時間</td></tr><tr><td>前提</td><td>第51・52章、第2部 第5章（DNS と <code>dig</code>）・第6章（<code>nc</code> で HTTP を話す）、第4部 第21章（HTML のエスケープ）、第6部 第32章（Docker と Compose。使わなくても進められる）</td></tr><tr><td>この章のゴール</td><td>メールが届くまでの流れ（SMTP、MX、SPF・DKIM・DMARC）を説明できる / SMTP を <code>nc</code> で話し、応答の番号の意味を読める / nodemailer で、開発用の受け取り口（Mailpit）にメールを送れる / 一時的な失敗とずっと続く失敗を見分けられる / メールのリンクに入れるトークンを、ハッシュ・期限・1回だけ・使い道つきで作れる / 登録の確認とパスワードの再設定を、だれが登録しているか分からない応答で作れる</td></tr></table></div>
+<div class="tbl"><table><tr><th>フォルダ</th><th>中身</th></tr><tr><td><a href="#samples">samples/</a></td><td>本文で書くプログラムの完成形</td></tr><tr><td><a href="#exercises">exercises/</a></td><td>練習問題（テストで確かめる）</td></tr><tr><td><a href="#exercises">solutions/</a></td><td>模範解答</td></tr></table></div>
+<div class="note">
+<span class="note-title">このページの使い方</span>
+<ul>
+<li>このページは、章の <code>README.md</code>・練習問題・模範解答・サンプルを1つにまとめ、<strong>動く図</strong>、<strong>試せる部品</strong>、<strong>実行結果の再生</strong>を足したものです。黒い枠の「ターミナル」は、<b>▶ 動かす</b>を押すと、コマンドを打って結果が出る様子を再生します。本物ではないので、<strong>実際の Mac のターミナルでも必ず打ってください</strong>。</li>
+<li>「手を動かす」と練習問題には印（<b>やった</b> / <b>できた</b>）を付けられます。印はこのブラウザにだけ保存されます。</li>
+<li>「式と結果」の表は、<b>予想してから押す</b>で結果が出ます。先に自分で予想するか、REPL に打ってから押してください。</li>
+<li>点線が付いた語に触れると、短い説明が出ます。上のタブの「用語集」で一覧を見られます。</li>
+<li>広い画面では、タブの右の<b>本文と並べて見る</b>で、左に本文、右に練習問題を並べられます。</li>
+</ul>
+</div>
+<div class="note tip"><span class="note-title">読み方</span><ul><li>この章のコマンドは、<code>~/dev/part10/ch53-email/</code> で実行します。手を動かして作るファイルは、このフォルダの直下に作ります。
+<pre class="code sh">$ cd ~/dev/part10/ch53-email</pre></li><li>メールの受け取り口として、<strong>Mailpit</strong>（Docker）か、教材の <strong><code>tools/fake-smtp.ts</code></strong>（Docker 不要）のどちらかを使います（2節）。どちらも 127.0.0.1 の <strong>1025</strong>（SMTP）と <strong>8025</strong>（見る所）を使うので、同時には動かしません。この章の出力は <code>tools/fake-smtp.ts</code> で確かめたものです。</li><li>5節のアプリは、ポート <strong>9637</strong> を使います。</li><li>8節（SPF・DKIM）は、本番でメールを送るときの話です。練習では使わないので、表だけを読んでもかまいません。</li></ul></div>
+<h3 id="later">この章で学ぶことを、後でどこで使うか</h3>
+<div class="tbl"><table><tr><th>この章で学ぶこと</th><th>後で使う場面</th></tr><tr><td>nodemailer と <code>Mailer</code> の形（3節）</td><td>成果物（登録の確認のメール）、第12部（メールの通知・送信サービス）</td></tr><tr><td>失敗の見分けとやり直し（3.3節）</td><td>第12部 第64章（バックグラウンドジョブの再試行）</td></tr><tr><td>メールのリンクのトークン（4節）</td><td>成果物（<code>email_tokens</code> の表）、第54章（OAuth の <code>state</code>・<code>code</code> も同じ「1回だけ・短い期限」）</td></tr><tr><td>列挙を防ぐ応答（5.3・6節）</td><td>第55章（総点検）、成果物</td></tr><tr><td>送るのを待たせない（7節）</td><td>第12部 第64章（キュー）</td></tr></table></div>
+<h2 id="s1" data-toc="1. メールが届くまで">1. メールが届くまで</h2>
+<p>アプリが alice にメールを送るとき、メールは何台かのサーバを渡っていきます。</p>
+<div class="tbl"><table><tr><th>順</th><th>役</th><th>すること</th><th>使う決まり・ポート</th></tr><tr><td>1</td><td>アプリ（nodemailer）</td><td>送信サーバに、メールを渡す</td><td>SMTP（587 か 465。開発では Mailpit の 1025）</td></tr><tr><td>2</td><td>送信サーバ（送信サービス、会社のメールサーバ）</td><td>宛先のドメイン（<code>example.com</code>）の受信サーバを DNS の <strong>MX</strong> レコードで調べて、渡す</td><td>SMTP（25）</td></tr><tr><td>3</td><td>受信サーバ（Gmail など）</td><td>送ってきたサーバが、本当にそのドメインの代わりに送ってよいか確かめ（8節）、迷惑メールかを判断して、受信箱に入れる</td><td></td></tr><tr><td>4</td><td>alice のメールソフト</td><td>受信箱から読む</td><td>IMAP（受信箱のメールを読む決まり）など</td></tr></table></div>
+<p><strong>SMTP</strong>（Simple Mail Transfer Protocol）は、HTTP と同じく、文字の行でやり取りする決まりです（第2部 第6章で HTTP を <code>nc</code> で話したのと同じように、2節で手で話します）。</p>
+<p>開発のときに、本物のメールを送ってはいけません。テストで作った <code>alice@example.com</code> が、だれかの本物のアドレスかもしれないからです。そこで、<strong>どこにも送らずに受け取るだけ</strong>のサーバ（Mailpit）を手元で動かし、アプリはそこに渡します。</p>
+<p><strong>Flask では</strong>: Flask-Mail（<code>Mail(app)</code>、<code>mail.send(Message(...))</code>）が、Python 標準の <code>smtplib</code> を使って SMTP で送ります。<code>MAIL_SERVER</code>・<code>MAIL_PORT</code> を開発では手元の受け取り口に向けます。この章の nodemailer は、Flask-Mail + <code>smtplib</code> にあたります。</p>
+<h2 id="s2" data-toc="2. SMTP を手で話す">2. SMTP を手で話す</h2>
+<h3 id="s2-1">2.1 受け取り口を動かす</h3>
+<p>どちらか1つを動かします。</p>
+<p><strong>A. Mailpit（Docker を入れてある人）</strong>: 第10部のフォルダの <code>compose.yaml</code> に書いてあります（Docker と Compose は第6部 第32章）。</p>
+<pre class="code sh">$ cd ~/dev/part10
+$ docker compose up -d mailpit       # -d: 後ろで動かす</pre>
+<p>ブラウザで <a href="http://127.0.0.1:8025" target="_blank" rel="noopener">http://127.0.0.1:8025</a> を開くと、受け取ったメールの一覧の画面が出ます。止めるときは <code>docker compose down</code> です。</p>
+<p><strong>B. <code>tools/fake-smtp.ts</code>（Docker が無い人）</strong>: 教材に入れた、Mailpit の代わりの小さな SMTP サーバです（中身は読まなくてかまいません）。ターミナルを1つ使います。</p>
+<div class="sim" data-sim="te-s2-1-1"></div>
+<p>受け取ったメールは、<a href="http://127.0.0.1:8025/api/messages" target="_blank" rel="noopener">http://127.0.0.1:8025/api/messages</a> に JSON で出ます（画面はありません）。会話の行（<code>C:</code> が送ってきた行、<code>S:</code> が返した行）も、このターミナルに出ます。</p>
+<div class="note"><p><code>tools/fake-smtp.ts</code> は、練習のために、宛先が <code>temp-fail@example.com</code> なら <strong>451</strong>、<code>no-such-user@example.com</code> なら <strong>550</strong> を返します（3.3節）。Mailpit には、この仕組みはありません。</p></div>
+<h3 id="s2-2">2.2 手を動かす: <code>nc</code> でメールを1通送る</h3>
+<p>別のターミナルで、<code>nc</code>（第2部 第6章）で SMTP のサーバにつなぎ、1行ずつ打ちます。<code>&gt;</code> の行が打つ行（<code>&gt;</code> は打ちません）、それ以外がサーバの応答です。</p>
+<div class="sim" data-sim="te-s2-2-1"></div>
+<div class="tbl"><table><tr><th>打つ行</th><th>意味</th></tr><tr><td><code>EHLO 名前</code></td><td>あいさつ。サーバは、使える機能を複数行で返す</td></tr><tr><td><code>MAIL FROM:&lt;アドレス&gt;</code></td><td>差出人（届かなかったときの知らせの宛先）</td></tr><tr><td><code>RCPT TO:&lt;アドレス&gt;</code></td><td>宛先。何人分でも、この行を繰り返す</td></tr><tr><td><code>DATA</code></td><td>ここから本文。<code>354</code> の後に、ヘッダ・空行・本文を送り、<code>.</code> だけの行で終わる</td></tr><tr><td><code>QUIT</code></td><td>終わり</td></tr></table></div>
+<ul><li><code>MAIL FROM</code>・<code>RCPT TO</code> は、郵便の<strong>封筒</strong>にあたります。本文の中の <code>From:</code>・<code>To:</code> ヘッダは、<strong>便せん</strong>に書いた宛名です。2つは別のもので、違っていても送れます。「<code>From:</code> が本物か」を受け取る側が確かめる仕組みが、8節の SPF・DKIM・DMARC です。</li><li>本文の中に <code>.</code> で始まる行があると、終わりの印と見分けがつきません。そこで送る側は、<code>.</code> で始まる行の頭に <code>.</code> をもう1つ足し（<code>..dot line</code>）、受け取る側は1つ取ります（<strong>ドットの詰め物</strong>、dot-stuffing）。</li><li>SMTP の決まりでは、行の終わりは HTTP と同じく CRLF（<code>\r\n</code>）です。<code>fake-smtp.ts</code> は LF だけでも読みますが、本物のサーバに打つときは、Mac の <code>nc</code> では <code>-c</code> を付けると CRLF で送ります。</li></ul>
+<p>受け取ったメールを見ます。</p>
+<div class="sim" data-sim="te-s2-2-2"></div>
+<p><code>..dot line</code> が <code>.dot line</code> に戻っています。</p>
+<h3 id="s2-3">2.3 応答の番号</h3>
+<p>応答の最初の数字で、結果が分かります（HTTP のステータスに似ています）。</p>
+<div class="tbl"><table><tr><th>最初の数字</th><th>意味</th><th>例</th></tr><tr><td>2</td><td>うまくいった</td><td><code>250 OK</code>、<code>221 Bye</code></td></tr><tr><td>3</td><td>続きを送って</td><td><code>354</code>（本文を送って）</td></tr><tr><td>4</td><td><strong>一時的な</strong>失敗。後でやり直せば、うまくいくかもしれない</td><td><code>451</code>（今は受け取れない）、<code>421</code>（混んでいる）</td></tr><tr><td>5</td><td><strong>ずっと続く</strong>失敗。やり直しても同じ</td><td><code>550</code>（宛先が無い）、<code>554</code></td></tr></table></div>
+<p>複数行の応答は、最後の行以外は番号の後が <code>-</code>、最後の行だけが空白です（<code>250-fake-smtp</code> … <code>250 SIZE 10485760</code>）。</p>
+<h2 id="s3" data-toc="3. nodemailer で送る">3. nodemailer で送る</h2>
+<h3 id="s3-1">3.1 手を動かす: 1通送る</h3>
+<p><strong>nodemailer</strong> は、Node.js でメールを送るときによく使うパッケージです（第10部の <code>package.json</code> に入っています）。2.2節の会話を、代わりにしてくれます。<code>send-mail.ts</code> を作ります。</p>
+<pre class="code js" data-cap="TypeScript">import nodemailer from &#x27;nodemailer&#x27;;
+
+const transporter = nodemailer.createTransport({
+  host: process.env.SMTP_HOST ?? &#x27;127.0.0.1&#x27;,
+  port: Number(process.env.SMTP_PORT ?? 1025),
+  secure: false, // 最初から TLS でつなぐか（465 番のとき true）。練習用のサーバは TLS を使わない
+});
+
+const info = await transporter.sendMail({
+  from: &#x27;&quot;タスク管理&quot; &lt;no-reply@example.test&gt;&#x27;,
+  to: &#x27;alice@example.com&#x27;,
+  subject: &#x27;ねこからのお知らせ&#x27;,
+  text: &#x27;こんにちは、alice さん。\nこれはテキストの本文です。&#x27;,
+  html: &#x27;&lt;p&gt;こんにちは、&lt;b&gt;alice&lt;/b&gt; さん。&lt;/p&gt;&lt;p&gt;これは HTML の本文です。&lt;/p&gt;&#x27;,
+});
+
+console.log(&#x27;messageId:&#x27;, info.messageId);
+console.log(&#x27;accepted:&#x27;, info.accepted);
+console.log(&#x27;response:&#x27;, info.response);</pre>
+<div class="sim" data-sim="te-s3-1-1"></div>
+<div class="tbl"><table><tr><th>設定・項目</th><th>意味</th></tr><tr><td><code>createTransport({ host, port, secure })</code></td><td>どのサーバに、どうつなぐか。本番の送信サービスでは、ここに <code>auth: { user, pass }</code> を足し、<code>port: 587</code>（つないでから STARTTLS で暗号化）か <code>465</code>（<code>secure: true</code>）にする</td></tr><tr><td><code>from</code></td><td>本文の <code>From:</code> ヘッダ。<code>&quot;表示名&quot; &lt;アドレス&gt;</code> の形</td></tr><tr><td><code>text</code>・<code>html</code></td><td>両方を渡すと、両方が入ったメール（<code>multipart/alternative</code>）になる。メールソフトが、表示できるほうを選ぶ</td></tr><tr><td><code>info.accepted</code></td><td>サーバが受け取った宛先</td></tr></table></div>
+<p>Mailpit なら、画面に「ねこからのお知らせ」が出ます。<code>fake-smtp.ts</code> なら <code>curl -s http://127.0.0.1:8025/api/messages</code> で、件名と本文が読めます。<code>?full=1</code> を付けると、ヘッダと、送られてきたそのままの文字（<code>raw</code>）も見えます。</p>
+<div class="sim" data-sim="te-s3-1-2"></div>
+<p>SMTP は、もともと英語の文字だけを考えて作られたので、日本語の件名は <code>=?UTF-8?B?…?=</code>（UTF-8 のバイトを base64 にしたもの）、本文も base64 にして送られます。nodemailer が、この変換をしてくれます。</p>
+<h3 id="s3-2">3.2 アプリから使う形: <code>Mailer</code></h3>
+<p>アプリのあちこちで nodemailer を直接使うと、テストのときに困ります（毎回 SMTP のサーバが要る）。そこで、「送る」だけの小さな形を決めて、nodemailer はその中に隠します。<code>mailer.ts</code> を作ります。</p>
+<pre class="code js" data-cap="TypeScript">import nodemailer from &#x27;nodemailer&#x27;;
+
+export type Mail = { to: string; subject: string; text: string; html?: string };
+
+/** アプリが使う形。テストでは、送らずに配列に覚えるだけの偽物に取り替える */
+export type Mailer = { send(mail: Mail): Promise&lt;void&gt; };
+
+export function createSmtpMailer({
+  host = process.env.SMTP_HOST ?? &#x27;127.0.0.1&#x27;,
+  port = Number(process.env.SMTP_PORT ?? 1025),
+  from = process.env.MAIL_FROM ?? &#x27;&quot;タスク管理&quot; &lt;no-reply@example.test&gt;&#x27;,
+} = {}): Mailer {
+  const transporter = nodemailer.createTransport({ host, port, secure: false });
+  return {
+    async send(mail) {
+      await transporter.sendMail({ from, ...mail });
+    },
+  };
+}
+
+/** テストと練習のための偽物: 送らずに、sent に覚えるだけ */
+export function createMemoryMailer() {
+  const sent: Mail[] = [];
+  const mailer: Mailer = {
+    async send(mail) {
+      sent.push(mail);
+    },
+  };
+  return { mailer, sent };
+}</pre>
+<p>第7部の <code>TaskRepo</code>（メモリと PostgreSQL の実装を取り替える）と同じ考え方です。アプリは <code>Mailer</code> だけを知っていればよく、本番では送信サービスの API を呼ぶ実装に取り替えることもできます。</p>
+<h3 id="s3-3">3.3 手を動かす: 送れなかったとき</h3>
+<p><code>mail-errors.ts</code> を作ります（<code>fake-smtp.ts</code> で試します）。</p>
+<pre class="code js" data-cap="TypeScript">import nodemailer from &#x27;nodemailer&#x27;;
+
+const transporter = nodemailer.createTransport({ host: &#x27;127.0.0.1&#x27;, port: 1025, secure: false });
+const broken = nodemailer.createTransport({ host: &#x27;127.0.0.1&#x27;, port: 1026, secure: false }); // だれも待っていないポート
+
+const tries = [
+  { label: &#x27;一時的な失敗（451）&#x27;, transporter, to: &#x27;temp-fail@example.com&#x27; },
+  { label: &#x27;ずっと失敗（550）&#x27;, transporter, to: &#x27;no-such-user@example.com&#x27; },
+  { label: &#x27;つながらない&#x27;, transporter: broken, to: &#x27;alice@example.com&#x27; },
+];
+
+for (const { label, transporter: t, to } of tries) {
+  try {
+    await t.sendMail({ from: &#x27;no-reply@example.test&#x27;, to, subject: &#x27;テスト&#x27;, text: &#x27;テスト&#x27; });
+    console.log(label, &#x27;→ 送れた&#x27;);
+  } catch (err) {
+    // nodemailer のエラーには、code・responseCode・permanent が付く（付かないこともあるので、in で確かめる）
+    if (err instanceof Error) {
+      const info = {
+        code: &#x27;code&#x27; in err ? err.code : undefined,
+        responseCode: &#x27;responseCode&#x27; in err ? err.responseCode : undefined,
+        permanent: &#x27;permanent&#x27; in err ? err.permanent : undefined,
+      };
+      console.log(label, &#x27;→&#x27;, info);
+    }
+  }
+}</pre>
+<div class="sim" data-sim="te-s3-3-1"></div>
+<div class="tbl"><table><tr><th>項目</th><th>意味</th></tr><tr><td><code>code</code></td><td>nodemailer のエラーの種類。<code>EENVELOPE</code>（宛先・差出人を断られた）、<code>ESOCKET</code>（つながらない）、<code>ETIMEDOUT</code>（時間切れ）、<code>EAUTH</code>（ログインの失敗）など</td></tr><tr><td><code>responseCode</code></td><td>サーバの応答の番号（2.3節）。応答が無ければ無い</td></tr><tr><td><code>permanent</code></td><td><code>responseCode</code> が 5xx なら <code>true</code>、4xx なら <code>false</code>（執筆時点の nodemailer 10.2 以降。それより前の版には無い）</td></tr></table></div>
+<p>一時的な失敗（4xx、つながらない）は、少し待ってからやり直す価値があります。ずっと続く失敗（5xx）は、やり直しても同じなので、やり直しません（練習問題6）。</p>
+<div class="note"><p><code>&#x27;code&#x27; in err</code> は、「err に code という名前のものがあるか」を確かめる書き方で、TypeScript はその後で <code>err.code</code> を使ってよいと分かります（第7部 第36章 1節の絞り込み）。</p></div>
+<h2 id="s4" data-toc="4. メールのリンクに入れるトークン">4. メールのリンクに入れるトークン</h2>
+<p>確認のメールには、<code>http://127.0.0.1:9637/verify?token=…</code> のようなリンクを入れます。このリンクを開けた人は、そのメールを受け取った人、つまり、<strong>そのアドレスを使える人</strong>です。トークンは、そのことを証明する合言葉なので、次のように作ります。</p>
+<div class="tbl"><table><tr><th>決まり</th><th>なぜ</th></tr><tr><td><code>randomBytes(32)</code>（256 ビット）のランダムな値</td><td>推測されない。<code>Math.random()</code> や、連番・時刻・メールアドレスから作った値は使わない</td></tr><tr><td>保存するのは SHA-256 のハッシュだけ</td><td>データベースが漏れても、リンクを作れない。トークンは十分に長いランダムな値なので、パスワードと違い、速い SHA-256 でよい（総当たりできないため。第51章 2節）</td></tr><tr><td>期限を付ける</td><td>確認は 24 時間、再設定は 30 分〜1 時間など。メールは、転送・置き忘れ・後から読まれる</td></tr><tr><td>1回だけ使える</td><td>履歴やログに残ったリンクを、後で使われない</td></tr><tr><td>使い道（purpose）を一緒に保存する</td><td>確認のトークンで、パスワードを再設定できないように</td></tr></table></div>
+<h3 id="s4-1">4.1 手を動かす: トークンを作って使う</h3>
+<p><code>token.ts</code> を作ります。</p>
+<pre class="code js" data-cap="TypeScript">import { createHash, randomBytes } from &#x27;node:crypto&#x27;;
+
+export type Purpose = &#x27;verify&#x27; | &#x27;reset&#x27;;
+
+type TokenRecord = { userId: number; purpose: Purpose; expiresAt: number; usedAt: number | null };
+
+/** 32 バイト（256 ビット）のランダムな値。URL に入れられる base64url にする */
+export function newToken(): string {
+  return randomBytes(32).toString(&#x27;base64url&#x27;);
+}
+
+/** 保存用のハッシュ。トークンは十分に長いランダムな値なので、ソルトも遅いハッシュも要らない */
+export function hashToken(token: string): string {
+  return createHash(&#x27;sha256&#x27;).update(token).digest(&#x27;hex&#x27;);
+}
+
+export function createTokenStore({ now = Date.now } = {}) {
+  /** ハッシュ → 記録。データベースなら、hash の列に一意の索引を付けた表 */
+  const records = new Map&lt;string, TokenRecord&gt;();
+  return {
+    /** トークンを作って、ハッシュだけを覚える。返したトークン（元の値）は、メールに入れて送ったら忘れる */
+    issue(userId: number, purpose: Purpose, ttlMs: number): string {
+      const token = newToken();
+      records.set(hashToken(token), { userId, purpose, expiresAt: now() + ttlMs, usedAt: null });
+      return token;
+    },
+    /** 使えるトークンなら、使ったことにして userId を返す。使えなければ null */
+    consume(token: string, purpose: Purpose): number | null {
+      const record = records.get(hashToken(token));
+      if (record === undefined || record.purpose !== purpose) return null;
+      if (record.usedAt !== null || record.expiresAt &lt;= now()) return null;
+      record.usedAt = now();
+      return record.userId;
+    },
+  };
+}</pre>
+<p>試すファイル <code>try-token.ts</code> を作ります。時計は、第51章 練習問題6 と同じく、自分で進めます。</p>
+<pre class="code js" data-cap="TypeScript">import { createTokenStore, hashToken } from &#x27;./token.ts&#x27;;
+
+let t = 0;
+const store = createTokenStore({ now: () =&gt; t });
+
+const token = store.issue(1, &#x27;verify&#x27;, 24 * 60 * 60 * 1000); // 24時間
+console.log(&#x27;メールに入れる値:&#x27;, token);
+console.log(&#x27;保存する値:     &#x27;, hashToken(token));
+
+console.log(&#x27;reset として使う:&#x27;, store.consume(token, &#x27;reset&#x27;));
+console.log(&#x27;verify として使う:&#x27;, store.consume(token, &#x27;verify&#x27;));
+console.log(&#x27;もう1回使う:     &#x27;, store.consume(token, &#x27;verify&#x27;));
+
+const later = store.issue(2, &#x27;reset&#x27;, 30 * 60 * 1000); // 30分
+t += 31 * 60 * 1000;
+console.log(&#x27;31分後に使う:    &#x27;, store.consume(later, &#x27;reset&#x27;));</pre>
+<div class="sim" data-sim="te-s4-1-1"></div>
+<p>（トークンとハッシュは、毎回違います。）</p>
+<ul><li>トークンからハッシュを求めて、<code>Map</code> を引きます。保存しているのはハッシュだけなので、<code>records</code> を全部見ても、メールに入れた値は分かりません。</li><li>ハッシュで引くので、トークンを <code>===</code> で1文字ずつ比べることがありません。比べる時間の差（第51章 3節の <code>timingSafeEqual</code> の話）から、トークンを推測されることもありません。</li></ul>
+<h2 id="s5" data-toc="5. 登録とメールアドレスの確認">5. 登録とメールアドレスの確認</h2>
+<h3 id="s5-1">5.1 手を動かす: メールの中身を作る関数</h3>
+<p><code>mails.ts</code> を作ります。HTML の本文に値を入れるときは、第4部 第21章と同じく、エスケープします。</p>
+<pre class="code js" data-cap="TypeScript">import type { Mail } from &#x27;./mailer.ts&#x27;;
+
+/** HTML に入れる文字を、ただの文字にする（第4部 第21章） */
+export function escapeHtml(text: string): string {
+  return text
+    .replaceAll(&#x27;&amp;&#x27;, &#x27;&amp;amp;&#x27;)
+    .replaceAll(&#x27;&lt;&#x27;, &#x27;&amp;lt;&#x27;)
+    .replaceAll(&#x27;&gt;&#x27;, &#x27;&amp;gt;&#x27;)
+    .replaceAll(&#x27;&quot;&#x27;, &#x27;&amp;quot;&#x27;)
+    .replaceAll(&quot;&#x27;&quot;, &#x27;&amp;#39;&#x27;);
+}
+
+/** 登録の確認のメール */
+export function buildVerifyMail(to: string, link: string): Mail {
+  return {
+    to,
+    subject: &#x27;メールアドレスの確認&#x27;,
+    text: [
+      &#x27;タスク管理への登録を受け付けました。&#x27;,
+      &#x27;次のリンクを開いて、メールアドレスを確認してください（24時間有効）。&#x27;,
+      &#x27;&#x27;,
+      link,
+      &#x27;&#x27;,
+      &#x27;このメールに心当たりが無ければ、何もしなくてかまいません。&#x27;,
+    ].join(&#x27;\n&#x27;),
+    html: [
+      &#x27;&lt;p&gt;タスク管理への登録を受け付けました。&lt;/p&gt;&#x27;,
+      &#x27;&lt;p&gt;次のリンクを開いて、メールアドレスを確認してください（24時間有効）。&lt;/p&gt;&#x27;,
+      `&lt;p&gt;&lt;a href=&quot;${escapeHtml(link)}&quot;&gt;メールアドレスを確認する&lt;/a&gt;&lt;/p&gt;`,
+      &#x27;&lt;p&gt;このメールに心当たりが無ければ、何もしなくてかまいません。&lt;/p&gt;&#x27;,
+    ].join(&#x27;\n&#x27;),
+  };
+}</pre>
+<ul><li>「心当たりが無ければ、何もしなくてかまいません」は、だれかが alice のアドレスを勝手に登録したときのための文です。確認しなければ、そのアカウントは使えません（5.2節）。</li><li>リンクの <code>&amp;</code> は、HTML の中では <code>&amp;amp;</code> と書くのが正しい書き方です。<code>escapeHtml</code> で、そうなります。</li><li><a href="#f-samples-mails-ts">samples/mails.ts</a> には、5.3節で使う <code>buildAlreadyRegisteredMail</code> も入っています。コピーして使ってください。</li></ul>
+<h3 id="s5-2">5.2 手を動かす: 登録 → 確認 → ログイン</h3>
+<p><code>email-app.ts</code> を作ります。長いので、<a href="#f-samples-email-app-ts">samples/email-app.ts</a> をコピーしてから読み進めてもかまいません（<code>cp samples/email-app.ts samples/password.ts .</code>）。要所を見ます。</p>
+<p><strong>登録</strong>（<code>POST /api/register</code>）: ユーザーを「確認がまだ」（<code>emailVerifiedAt: null</code>）で作り、確認のメールを送ります。</p>
+<pre class="code js" data-cap="TypeScript">const passwordHash = await hashPassword(password);
+const existing = users.get(email);
+if (existing === undefined) {
+  const user: User = { id: nextId++, email, passwordHash, emailVerifiedAt: null };
+  users.set(email, user);
+  sendVerifyMail(user);
+} else if (existing.emailVerifiedAt === null) {
+  // 確認がまだなら、新しいパスワードにして、確認のメールを送り直す
+  existing.passwordHash = passwordHash;
+  sendVerifyMail(existing);
+} else {
+  deliver(buildAlreadyRegisteredMail(email, `${baseUrl}/login`));
+}
+// どの場合も、同じ応答（だれが登録しているかを、応答から分からないようにする）
+res.status(202).json({ detail: &#x27;確認のメールを送りました。メールのリンクを開いてください&#x27; });</pre>
+<p><code>sendVerifyMail</code> は、4節のトークンを作って、リンクに入れて送ります。</p>
+<pre class="code js" data-cap="TypeScript">function sendVerifyMail(user: User) {
+  const token = tokens.issue(user.id, &#x27;verify&#x27;, DAY);
+  deliver(buildVerifyMail(user.email, `${baseUrl}/verify?token=${token}`));
+}</pre>
+<p><strong>確認</strong>（<code>GET /verify</code> と <code>POST /verify</code>）: リンクを開くと、「確認する」のボタンだけのページを返します。ボタンを押すと <code>POST /verify</code> にトークンが送られ、そこで初めて確認します。</p>
+<pre class="code js" data-cap="TypeScript">app.post(&#x27;/verify&#x27;, (req, res) =&gt; {
+  const body: unknown = req.body;
+  const token = typeof body === &#x27;object&#x27; &amp;&amp; body !== null &amp;&amp; &#x27;token&#x27; in body &amp;&amp; typeof body.token === &#x27;string&#x27; ? body.token : &#x27;&#x27;;
+  const userId = tokens.consume(token, &#x27;verify&#x27;);
+  const user = [...users.values()].find((u) =&gt; u.id === userId);
+  if (user === undefined) {
+    return res.status(400).type(&#x27;html&#x27;).send(page(&#x27;確認できませんでした&#x27;, &#x27;&lt;p&gt;リンクが正しくないか、期限が切れています。もう一度登録してください。&lt;/p&gt;&#x27;));
+  }
+  user.emailVerifiedAt = now();
+  res.type(&#x27;html&#x27;).send(page(&#x27;確認できました&#x27;, &#x27;&lt;p&gt;ログインしてください。&lt;/p&gt;&#x27;));
+});</pre>
+<p>GET で確認しないのは、<strong>GET は状態を変えない</strong>決まり（第2部 第10章）を守るためです。会社のメールの安全の仕組みや、メールソフトのリンクの下見は、届いたメールのリンクを自動で開きます。GET で確認すると、本人が開く前に確認が済んでしまいます。また、ほかのサイトに <code>&lt;img src=&quot;…/verify?token=…&quot;&gt;</code> を置かれても、何も起きないようにできます。</p>
+<p><strong>ログイン</strong>（<code>POST /api/login</code>）: 第51章と同じですが、確認がまだの人には 403 を返します。<strong>パスワードが合った後で</strong>判断するのが大事です。パスワードが違うときに「確認がまだです」と返すと、その人が登録していることが分かってしまいます。</p>
+<pre class="code js" data-cap="TypeScript">if (user === undefined || !ok) return res.status(401).json({ detail: &#x27;メールアドレスかパスワードが違います&#x27; });
+// パスワードが合った人にだけ、確認がまだであることを教える
+if (user.emailVerifiedAt === null) return res.status(403).json({ detail: &#x27;メールアドレスを確認してください&#x27; });</pre>
+<p>起動して、別のターミナルで試します（受け取り口も動かしておきます）。</p>
+<div class="sim" data-sim="te-s5-2-1"></div>
+<div class="sim" data-sim="te-s5-2-2"></div>
+<p>メールのリンク（<code>http://127.0.0.1:9637/verify?token=…</code>）をブラウザで開いて、「確認する」を押します（Mailpit なら、画面のメールのリンクをそのまま押せます）。<code>curl</code> で同じことをするなら、トークンの部分を自分のものに変えて、こう打ちます（<code>-d</code> だけだと、<code>application/x-www-form-urlencoded</code> の POST になります）。</p>
+<div class="sim" data-sim="te-s5-2-3"></div>
+<p>2回目の確認は、トークンを使い終わっているので失敗しました。</p>
+<h3 id="s5-3">5.3 だれが登録しているかを漏らさない</h3>
+<p>登録の API が「このメールアドレスは登録済みです」（409）と返すと、だれでも、あるアドレスがこのアプリを使っているかを調べられます（<strong>ユーザーの列挙</strong>。第51章 5節）。出会い系や病院の予約のアプリなら、それだけで困る人がいます。</p>
+<p>そこで、登録済みのアドレスでも、同じ 202 と同じ文を返し、本当のことは<strong>メールで本人にだけ</strong>伝えます。</p>
+<div class="sim" data-sim="te-s5-3-1"></div>
+<p>（<code>/login</code> のページは、成果物の画面で作ります。）</p>
+<p>応答の<strong>時間</strong>にも気を付けます。新しい人のときだけパスワードのハッシュを計算すると（第51章で約 50ms）、登録済みのアドレスは速く返り、時間で分かってしまいます。<code>email-app.ts</code> では、どの場合もハッシュを計算してから分かれています。メールを送る時間も同じ問題があるので、7節で扱います。</p>
+<div class="fig stepper" id="verify-fig">
+  <div class="fig-title"><span>登録とメールアドレスの確認: リンクのトークンは1回だけ</span><span class="steps"></span></div>
+  <div class="lanes">
+    <div class="lane"><div class="lane-h">alice</div>
+      <span class="ev c" data-s="1">POST /api/register</span>
+      <span class="ev c" data-s="3">メールのリンクを開く（GET /verify?token=…）</span>
+      <span class="ev c" data-s="4">「確認する」ボタン → POST /verify</span>
+      <span class="ev good" data-s="5">ログインできる</span>
+    </div>
+    <div class="lane"><div class="lane-h">アプリ（9637）</div>
+      <span class="ev s" data-s="1">ユーザーを「確認がまだ」で作る。トークン（32 バイト）を作り、表にはハッシュだけ</span>
+      <span class="ev s" data-s="2">202 をすぐ返し、メールは deliver で後から送る</span>
+      <span class="ev s" data-s="3">GET では確かめず、「確認する」のボタンだけのページを返す</span>
+      <span class="ev s" data-s="4">ハッシュで探す → 期限・使い道・使ったかを確かめ、使った印を付ける</span>
+      <span class="ev s" data-s="5">ユーザーを「確認済み」にする</span>
+    </div>
+    <div class="lane"><div class="lane-h">メールの受け取り口（1025）</div>
+      <span class="ev p" data-s="2">リンク付きのメールを受け取る</span>
+    </div>
+  </div>
+  <div class="caption"></div>
+  <ol class="caps" hidden>
+    <li>登録すると、ユーザーは「確認がまだ」で作られます。トークンは乱数の 32 バイトで、表にはハッシュだけを保存します（表が漏れても、リンクは作れない）。</li>
+    <li>登録済みのアドレスでも同じ 202 と同じ文を返し、メールを送るのを待たずに応答します。本当のことは、メールで本人にだけ知らせます。</li>
+    <li>alice がメールのリンク（<code>/verify?token=…</code>）を開きます。GET は状態を変えない決まりなので、ここでは確かめず、トークンを隠し項目に入れた「確認する」のボタンだけのページを返します。</li>
+    <li>ボタンを押すと POST でトークンが届き、そこで初めて確かめます。メールの安全の仕組みが自動でリンクを開いても、確認にはなりません。期限・使い道（確認か再設定か）・使ったかを確かめ、使った印を付けます。</li>
+    <li>ユーザーが「確認済み」になり、ログインできるようになります。同じリンクをもう一度使っても、使った印があるので通りません。</li>
+  </ol>
+</div>
+<h2 id="s6" data-toc="6. パスワードの再設定">6. パスワードの再設定</h2>
+<p>パスワードを忘れた人は、メールのリンクで本人だと示して、新しいパスワードを決めます。流れと、それぞれの決まりです。</p>
+<div class="tbl"><table><tr><th>順</th><th>API</th><th>すること</th><th>決まり</th></tr><tr><td>1</td><td><code>POST /api/password/forgot</code> <code>{ email }</code></td><td>登録していれば、再設定のリンクをメールで送る</td><td>いてもいなくても、同じ 202。同じアドレスへは1分に1通まで（メールで相手を困らせる使い方を防ぐ）</td></tr><tr><td>2</td><td>（メールのリンク）</td><td>新しいパスワードを打つ画面を開く</td><td>トークンの期限は短く（30分など）、使い道は <code>reset</code></td></tr><tr><td>3</td><td><code>POST /api/password/reset</code> <code>{ token, newPassword }</code></td><td>トークンを使って、パスワードのハッシュを書き換える</td><td>1回だけ。新しいパスワードも第51章の決まりで確かめる。ほかの端末のセッションを消す（第52章 8節）</td></tr></table></div>
+<ul><li>再設定のリンクを開けた人は、そのアドレスを使える人です。確認がまだの人なら、確認できたことにしてかまいません。</li><li>再設定しても、「いま使っているパスワード」が分からないことは変わりません。メールで今のパスワードを送る、という作りは、パスワードをハッシュにして保存していれば、そもそもできません（第51章 3節）。</li><li>再設定が済んだら、「パスワードが変わりました」というメールを送ると、本人が知らない変更にすぐ気付けます。</li></ul>
+<p>練習問題8で、本文の <code>email-app.ts</code> に、この2つの API を足します。</p>
+<h2 id="s7" data-toc="7. 送るのを待たせない">7. 送るのを待たせない</h2>
+<p><code>email-app.ts</code> の <code>deliver</code> は、<code>mailer.send(…)</code> を <code>await</code> していません。</p>
+<pre class="code js" data-cap="TypeScript">/** メールを送る。応答は待たせない（7節）。失敗はログに残す */
+function deliver(mail: Mail) {
+  mailer.send(mail).catch((err: unknown) =&gt; console.error(&#x27;メールを送れませんでした&#x27;, mail.to, err));
+}</pre>
+<div class="tbl"><table><tr><th><code>await</code> したとき</th><th>困ること</th></tr><tr><td>送信サーバが遅いと、登録の応答も遅い</td><td>使う人が待たされる</td></tr><tr><td>送るときだけ時間がかかる</td><td>5.3節と同じく、「メールを送った（登録している）か」が時間で分かる</td></tr><tr><td>送信サーバが落ちていると、登録が 500 になる</td><td>ユーザーは作られたのに、エラーに見える</td></tr></table></div>
+<p>ただし、<code>await</code> しないだけでは、プロセスが止まると送る前のメールが消えますし、失敗してもやり直しません。本番では、送る仕事を<strong>キュー</strong>（データベースの表や Redis）に入れて、別のプロセス（ワーカー）が、やり直しも含めて送ります（第12部 第64章）。練習問題7では、その手前の「プロセスの中の列」を作ります。</p>
+<div class="note"><p><code>.catch(…)</code> を付け忘れると、送れなかったときに unhandled rejection になり、Node.js はプロセスを止めます（第3部 第12章）。<code>await</code> しない Promise には、必ず <code>.catch</code> を付けます。ESLint の <code>no-floating-promises</code>（第7部 第37章）が、付け忘れを教えてくれます。</p></div>
+<h2 id="s8" data-toc="8. 届くメールにする（本番の話）">8. 届くメールにする（本番の話）</h2>
+<p>ここまでは、手元の受け取り口に渡すだけでした。本番で Gmail などに届けるには、受信サーバに「迷惑メールではない」と判断してもらう必要があります。<code>From: no-reply@example.test</code> は、だれでも書けるからです。</p>
+<div class="tbl"><table><tr><th>仕組み</th><th>DNS に書くもの</th><th>受信サーバが確かめること</th></tr><tr><td><strong>SPF</strong></td><td><code>example.com</code> の TXT レコード: <code>v=spf1 include:送信サービスのドメイン -all</code></td><td>送ってきたサーバの IP アドレスが、そのドメインのメールを送ってよい一覧に入っているか（封筒の差出人のドメインで見る）</td></tr><tr><td><strong>DKIM</strong></td><td><code>セレクタ._domainkey.example.com</code> の TXT レコード: 公開鍵</td><td>メールに付いた署名（送信サーバが秘密鍵で付ける）が、その公開鍵で確かめられるか。途中で書き換えられていないか（第2部 第8章の署名と同じ）</td></tr><tr><td><strong>DMARC</strong></td><td><code>_dmarc.example.com</code> の TXT レコード: <code>v=DMARC1; p=quarantine; rua=mailto:…</code></td><td>SPF か DKIM が通り、そのドメインが <code>From:</code> のドメインと合っているか。合わなければどうするか（<code>none</code>・<code>quarantine</code> 迷惑メールへ・<code>reject</code> 断る）</td></tr></table></div>
+<p>調べるときは、<code>dig</code>（第2部 第5章）で TXT レコードを見ます。次は、説明のための<strong>出力例</strong>です（<code>example.com</code> のような説明用のドメインには、実際にはこのレコードはありません）。</p>
+<div class="sim" data-sim="te-s8-1"></div>
+<p>自分でメールサーバを動かすのは大変なので、ふつうは<strong>メール送信サービス</strong>（Amazon SES、SendGrid、Postmark、Resend など。執筆時点の例です）を使います。サービスの説明に従って DNS に SPF・DKIM を書き、nodemailer の <code>createTransport</code> に、サービスの SMTP のホストと、<code>auth: { user, pass }</code> を渡します（パスワードや API キーは環境変数で。第12部 第60章）。Gmail などの大きな受信サービスは、執筆時点では、たくさん送る送信者に SPF・DKIM・DMARC のすべてを求めています。必ず、使うサービスの最新の説明を確かめてください。</p>
+<h2 id="s9" data-toc="9. Next.js では">9. Next.js では</h2>
+<div class="tbl"><table><tr><th>この章</th><th>Next.js</th></tr><tr><td><code>createSmtpMailer</code>・<code>Mailer</code></td><td>同じものを <code>lib/mailer.ts</code> に置き、1行目で <code>import &#x27;server-only&#x27;</code>（第9部 第48章）。ブラウザに送られるコードに、SMTP の設定が入らないように</td></tr><tr><td><code>POST /api/register</code>・<code>/api/password/forgot</code></td><td>Server Action（フォームから）か Route Handler。応答は同じ形にする</td></tr><tr><td><code>GET /verify</code> → ボタン → <code>POST /verify</code></td><td><code>app/verify/page.tsx</code>（<code>searchParams</code> からトークンを読み、フォームに入れる）と、確認する Server Action</td></tr><tr><td><code>deliver</code>（待たない）</td><td><code>after()</code>（<code>next/server</code>。応答を返した後に動かす）が使える。でも、プロセスが止まれば消えるのは同じ</td></tr></table></div>
+<h2 id="s10" data-toc="10. Flask との対応">10. Flask との対応</h2>
+<div class="tbl"><table><tr><th>この章</th><th>Flask</th></tr><tr><td>nodemailer の <code>createTransport</code>・<code>sendMail</code></td><td>Flask-Mail の <code>Mail(app)</code>・<code>mail.send(Message(...))</code>（中は <code>smtplib</code>）</td></tr><tr><td>Mailpit・<code>fake-smtp.ts</code></td><td>同じ Mailpit を使える。<code>MAIL_SERVER=&#x27;127.0.0.1&#x27;</code>・<code>MAIL_PORT=1025</code></td></tr><tr><td><code>Mailer</code> と <code>createMemoryMailer</code></td><td>Flask-Mail の <code>MAIL_SUPPRESS_SEND</code>・<code>mail.record_messages()</code>（テストで送らずに記録する）</td></tr><tr><td><code>token.ts</code>（ランダムな値のハッシュを保存）</td><td>itsdangerous の <code>URLSafeTimedSerializer</code>（中身に署名し、保存しない。第52章の JWT に近い）。1回だけにするには、自分で記録する必要がある</td></tr><tr><td><code>GET /verify</code> はボタンだけ</td><td>同じ考え方で書く</td></tr><tr><td><code>deliver</code> とキュー</td><td>Celery・RQ（第12部）</td></tr></table></div>
+<h2 id="summary" data-toc="まとめ">まとめ</h2>
+<ul><li>メールは、アプリ → 送信サーバ → 受信サーバと SMTP で渡っていく。開発では、どこにも送らない受け取り口（Mailpit）に渡す。</li><li>SMTP は文字の行の会話。応答の番号の 4xx は一時的、5xx はずっと続く失敗。nodemailer のエラーの <code>responseCode</code>・<code>permanent</code>・<code>code</code> で見分ける。</li><li>アプリは <code>Mailer</code> の形だけを知り、nodemailer は中に隠す。テストでは偽物に取り替える。</li><li>メールのリンクのトークンは、ランダムな 32 バイト、ハッシュで保存、期限つき、1回だけ、使い道つき。</li><li>確認は GET ではなくボタンの POST で。ログインで「確認がまだ」と教えるのは、パスワードが合った後だけ。</li><li>登録とパスワードの再設定は、登録しているかどうかに関係なく、同じ応答・同じ時間で返し、本当のことはメールで本人にだけ伝える。</li><li>メールを送るのを応答で待たない。本番ではキューで送り、SPF・DKIM・DMARC を設定した送信サービスを使う。</li></ul>
+<h2 id="practice" data-toc="練習問題へ">練習問題</h2>
+<p><a href="#exercises">exercises/README.md</a> にあります。8問です。</p>
+<h2 id="refs" data-toc="参考資料">参考資料</h2>
+<ul><li>RFC 5321「Simple Mail Transfer Protocol」: <a href="https://www.rfc-editor.org/rfc/rfc5321" target="_blank" rel="noopener">https://www.rfc-editor.org/rfc/rfc5321</a></li><li>RFC 7208「Sender Policy Framework (SPF)」: <a href="https://www.rfc-editor.org/rfc/rfc7208" target="_blank" rel="noopener">https://www.rfc-editor.org/rfc/rfc7208</a></li><li>RFC 6376「DomainKeys Identified Mail (DKIM) Signatures」: <a href="https://www.rfc-editor.org/rfc/rfc6376" target="_blank" rel="noopener">https://www.rfc-editor.org/rfc/rfc6376</a></li><li>RFC 7489「DMARC」: <a href="https://www.rfc-editor.org/rfc/rfc7489" target="_blank" rel="noopener">https://www.rfc-editor.org/rfc/rfc7489</a></li><li>Nodemailer: <a href="https://nodemailer.com/" target="_blank" rel="noopener">https://nodemailer.com/</a></li><li>Mailpit: <a href="https://mailpit.axllent.org/" target="_blank" rel="noopener">https://mailpit.axllent.org/</a></li><li>OWASP Cheat Sheet「Forgot Password」: <a href="https://cheatsheetseries.owasp.org/cheatsheets/Forgot_Password_Cheat_Sheet.html" target="_blank" rel="noopener">https://cheatsheetseries.owasp.org/cheatsheets/Forgot_Password_Cheat_Sheet.html</a></li><li>OWASP Cheat Sheet「Authentication」（ユーザーの列挙）: <a href="https://cheatsheetseries.owasp.org/cheatsheets/Authentication_Cheat_Sheet.html" target="_blank" rel="noopener">https://cheatsheetseries.owasp.org/cheatsheets/Authentication_Cheat_Sheet.html</a></li><li>Google「メール送信者のガイドライン」: <a href="https://support.google.com/a/answer/81126" target="_blank" rel="noopener">https://support.google.com/a/answer/81126</a></li></ul>
+<div class="pager"><a href="../../ch52-session-token/html/index.html">← 前: 第52章 セッションとトークン</a><a href="../../ch54-oauth-oidc/html/index.html">次: 第54章 OAuth 2.0 と OpenID Connect →</a></div>
+</article>
+</section>
+<section class="view" id="view-exercises" data-view="exercises" hidden>
+<article>
+<h2 id="ex-top" data-toc="問題の一覧">第53章 練習問題</h2>
+<p>本文（<a href="#text">../README.md</a>）の「手を動かす」を終えてから取り組んでください。模範解答は <a href="#exercises">../solutions/README.md</a> にあります。
+この練習問題は <code>~/dev/part10/ch53-email/exercises/</code> で行います。最初に <code>cd exercises</code> で移動してください。問題4の (1) 以外は、メールの受け取り口（Mailpit・<code>npm run mail</code>）は要りません。</p>
+<div class="tbl"><table class="ex-table"><tr><th>問題</th><th>種類</th><th>テーマ</th><th>本文の節</th></tr><tr><td><a href="#ex1">1</a></td><td><span class="badge b-basic">基本</span></td><td>再設定のメールを作る</td><td>5.1</td></tr><tr><td><a href="#ex2">2</a></td><td><span class="badge b-basic">基本</span></td><td>DATA の後に送る文字列</td><td>2.2</td></tr><tr><td><a href="#ex3">3</a></td><td><span class="badge b-basic">基本</span></td><td>SMTP の応答を読む</td><td>2.3</td></tr><tr><td><a href="#ex4">4</a></td><td><span class="badge b-basic">基本</span></td><td>考えて答える（調べる問題）</td><td>2〜6</td></tr><tr><td><a href="#ex5">5</a></td><td><span class="badge b-app">応用</span></td><td>トークンの保存場所を広げる</td><td>4</td></tr><tr><td><a href="#ex6">6</a></td><td><span class="badge b-app">応用</span></td><td>一時的な失敗だけやり直す</td><td>3.3</td></tr><tr><td><a href="#ex7">7</a></td><td><span class="badge b-app">応用</span></td><td>メールを後ろで送る列</td><td>7</td></tr><tr><td><a href="#ex8">8</a></td><td><span class="badge b-adv">発展</span></td><td>パスワードの再設定の API</td><td>5・6</td></tr></table></div>
+<p><strong>発展</strong>（8）は、少し長めの問題です。できなくても次に進んでかまいません。</p>
+<p>第51章と同じです。問題4以外は、<code>○○.ts</code> の <code>// ここを書く</code> の所を書き、<code>node --test ○○.test.ts</code> ですべてのテストが通れば完成です。最初は、「型: tsc のエラーが無い」以外のテストが失敗します（問題8だけは、本文と同じ前半のテストも通ります）。</p>
+<ul><li>模範解答で試すには <code>MODULE=../solutions/reset-mail.ts node --test reset-mail.test.ts</code> のように、<code>MODULE</code> に模範解答のファイルを指定します。</li><li><a href="#f-exercises-mailer-ts">mailer.ts</a>・<a href="#f-exercises-mails-ts">mails.ts</a>・<a href="#f-exercises-token-ts">token.ts</a> は本文のサンプルの、<a href="#f-exercises-password-ts">password.ts</a> は第51章のコピーです。書き換えなくてかまいません。</li><li><a href="#f-exercises-typecheck-ts">typecheck.ts</a> は、テストの中から tsc を動かす部品です。</li></ul>
+<h3 id="ex-check" data-toc="模範解答の確かめ方">模範解答の確かめ方</h3>
+<p>解答は、<code>../exercises/</code> の <code>mailer.ts</code>・<code>mails.ts</code>・<code>password.ts</code>・<code>token.ts</code> を import しています。</p>
+<div class="toolbar"><button class="btn" id="open-all">解答をすべて開く</button><button class="btn" id="close-all">解答をすべて閉じる</button></div>
+<div class="ex" id="ex1">
+<h3 data-toc="1 再設定のメールを作る"><span class="badge b-basic">基本</span>問題1 再設定のメールを作る<label class="check"><input type="checkbox" data-done="ex1">できた</label></h3>
+<div class="meta">本文 5.1 ／ 使うファイル: <a href="#f-exercises-reset-mail-ts">reset-mail.ts</a>、<a href="#f-exercises-reset-mail-test-ts">reset-mail.test.ts</a></div>
+<p><a href="#f-exercises-reset-mail-ts">reset-mail.ts</a> に、<code>buildResetMail(to, link, minutes)</code> を書いてください。本文5.1節の <code>buildVerifyMail</code> を、パスワードの再設定のために変えたものです。</p>
+<ul><li>件名は <code>パスワードの再設定</code></li><li><code>text</code>: リンクだけの行がある。<code>○分</code>（<code>minutes</code> の数）と、<code>心当たりが無ければ</code> という言葉が入る</li><li><code>html</code>: リンクは <code>&lt;a href=&quot;…&quot;&gt;</code> に入れ、<code>escapeHtml</code> を通す（<code>&amp;</code> が <code>&amp;amp;</code> になる）。<code>○分</code> も入れる</li><li><code>link</code> の <code>new URL(link).protocol</code> が <code>http:</code> か <code>https:</code> でなければ、例外を投げる（第4部 第21章の <code>safeUrl</code> と同じ考え方。メールのリンクに <code>javascript:</code> などを入れない）</li></ul>
+<pre class="code sh">$ node --test reset-mail.test.ts</pre>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<pre class="code js" data-cap="TypeScript">export function buildResetMail(to: string, link: string, minutes: number): Mail {
+  const protocol = new URL(link).protocol;
+  if (protocol !== &#x27;https:&#x27; &amp;&amp; protocol !== &#x27;http:&#x27;) throw new Error(&#x27;リンクは http か https にしてください&#x27;);
+  return {
+    to,
+    subject: &#x27;パスワードの再設定&#x27;,
+    text: [ /* …リンクだけの行・${minutes}分・心当たりが無ければ… */ ].join(&#x27;\n&#x27;),
+    html: [ /* …&lt;a href=&quot;${escapeHtml(link)}&quot;&gt;… */ ].join(&#x27;\n&#x27;),
+  };
+}</pre>
+<ul><li><code>new URL(&#x27;javascript:void(0)&#x27;).protocol</code> は <code>&#x27;javascript:&#x27;</code> です。URL として読めない文字列なら、<code>new URL</code> 自身が例外を投げるので、それも断れます。</li><li>テキストの本文では、リンクを1行に単独で置きます。前後に文字をつなげると、メールソフトによっては、つながった文字までリンクだと思われます。</li><li>「パスワードは変わりません」と書いておくと、心当たりの無い人が安心できます。</li></ul>
+<div class="ans-file" id="f-solutions-reset-mail-ts"><pre class="code js" data-cap="solutions/reset-mail.ts">// 第53章 練習問題1 の模範解答: パスワードの再設定のメールを作る（本文5.1節の buildVerifyMail を変える）
+import type { Mail } from &#x27;../exercises/mailer.ts&#x27;;
+import { escapeHtml } from &#x27;../exercises/mails.ts&#x27;;
+
+export function buildResetMail(to: string, link: string, minutes: number): Mail {
+  // メールのリンクは、http か https だけ（javascript: などを入れない。第4部 第21章の safeUrl と同じ考え方）
+  const protocol = new URL(link).protocol;
+  if (protocol !== &#x27;https:&#x27; &amp;&amp; protocol !== &#x27;http:&#x27;) throw new Error(&#x27;リンクは http か https にしてください&#x27;);
+  return {
+    to,
+    subject: &#x27;パスワードの再設定&#x27;,
+    text: [
+      &#x27;パスワードの再設定を受け付けました。&#x27;,
+      `次のリンクを開いて、新しいパスワードを決めてください（${minutes}分有効、1回だけ使えます）。`,
+      &#x27;&#x27;,
+      link,
+      &#x27;&#x27;,
+      &#x27;このメールに心当たりが無ければ、何もしなくてかまいません。パスワードは変わりません。&#x27;,
+    ].join(&#x27;\n&#x27;),
+    html: [
+      &#x27;&lt;p&gt;パスワードの再設定を受け付けました。&lt;/p&gt;&#x27;,
+      `&lt;p&gt;次のリンクを開いて、新しいパスワードを決めてください（${minutes}分有効、1回だけ使えます）。&lt;/p&gt;`,
+      `&lt;p&gt;&lt;a href=&quot;${escapeHtml(link)}&quot;&gt;新しいパスワードを決める&lt;/a&gt;&lt;/p&gt;`,
+      &#x27;&lt;p&gt;このメールに心当たりが無ければ、何もしなくてかまいません。パスワードは変わりません。&lt;/p&gt;&#x27;,
+    ].join(&#x27;\n&#x27;),
+  };
+}</pre></div>
+</div></details>
+</div>
+<div class="ex" id="ex2">
+<h3 data-toc="2 DATA の後に送る文字列"><span class="badge b-basic">基本</span>問題2 DATA の後に送る文字列<label class="check"><input type="checkbox" data-done="ex2">できた</label></h3>
+<div class="meta">本文 2.2 ／ 使うファイル: <a href="#f-exercises-smtp-data-ts">smtp-data.ts</a>、<a href="#f-exercises-smtp-data-test-ts">smtp-data.test.ts</a></div>
+<p><a href="#f-exercises-smtp-data-ts">smtp-data.ts</a> に、<code>toSmtpData(message)</code> を書いてください。2.2節で <code>DATA</code> の後に打った文字列を作る関数です。</p>
+<ul><li>改行を、すべて CRLF（<code>\r\n</code>）にそろえる（<code>\r\n</code>・<code>\r</code>・<code>\n</code> のどれで来ても）</li><li><code>.</code> で始まる行は、頭に <code>.</code> をもう1つ足す（ドットの詰め物）</li><li>最後に <code>.</code> だけの行（<code>.\r\n</code>）を足す</li><li><code>message</code> が改行で終わっていても、空の行を足さない（<code>&#x27;Hello\n&#x27;</code> → <code>&#x27;Hello\r\n.\r\n&#x27;</code>）。空の <code>message</code> は <code>&#x27;.\r\n&#x27;</code></li></ul>
+<pre class="code sh">$ node --test smtp-data.test.ts</pre>
+<details class="hint"><summary>ヒント</summary><div class="inner"><p> <code>message.split(/\r\n|\r|\n/)</code> で行に分けられます（<code>|</code> は「または」。<code>\r\n</code> を先に書くのが大事です）。最後の要素が <code>&#x27;&#x27;</code> なら除きます。</p></div></details>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<pre class="code js" data-cap="TypeScript">export function toSmtpData(message: string): string {
+  const lines = message.split(/\r\n|\r|\n/);
+  if (lines.at(-1) === &#x27;&#x27;) lines.pop();
+  const stuffed = lines.map((line) =&gt; (line.startsWith(&#x27;.&#x27;) ? `.${line}` : line));
+  return `${stuffed.map((line) =&gt; `${line}\r\n`).join(&#x27;&#x27;)}.\r\n`;
+}</pre>
+<ul><li><code>/\n|\r\n|\r/</code> の順に書くと、<code>\r\n</code> の <code>\r</code> と <code>\n</code> が別々の区切りになり、間に空の行ができます。正規表現の <code>|</code> は、左から試すからです。</li><li>空の <code>message</code> は <code>[&#x27;&#x27;] → []</code> になり、<code>.\r\n</code> だけが残ります。</li><li>nodemailer も、中で同じことをしています。自分で SMTP を話すプログラムを書く機会はほとんどありませんが、「本文の <code>.</code> の行」は、メールのテンプレートに <code>.</code> で始まる行を書いたときに、受け取る側で1文字消える原因として出会うことがあります（送る側が詰め物をし忘れた場合）。</li></ul>
+<div class="ans-file" id="f-solutions-smtp-data-ts"><pre class="code js" data-cap="solutions/smtp-data.ts">// 第53章 練習問題2 の模範解答: DATA の後に送る文字列を作る（本文2節）
+
+export function toSmtpData(message: string): string {
+  // 改行を、すべて CRLF にそろえる（\r\n・\r・\n のどれで来ても）
+  const lines = message.split(/\r\n|\r|\n/);
+  // 最後が改行で終わっていると、split の最後に空の要素ができるので除く
+  if (lines.at(-1) === &#x27;&#x27;) lines.pop();
+  // . で始まる行は、. をもう1つ足す（ドットの詰め物）。受け取る側が1つ取る
+  const stuffed = lines.map((line) =&gt; (line.startsWith(&#x27;.&#x27;) ? `.${line}` : line));
+  return `${stuffed.map((line) =&gt; `${line}\r\n`).join(&#x27;&#x27;)}.\r\n`;
+}</pre></div>
+</div></details>
+</div>
+<div class="ex" id="ex3">
+<h3 data-toc="3 SMTP の応答を読む"><span class="badge b-basic">基本</span>問題3 SMTP の応答を読む<label class="check"><input type="checkbox" data-done="ex3">できた</label></h3>
+<div class="meta">本文 2.3 ／ 使うファイル: <a href="#f-exercises-smtp-reply-ts">smtp-reply.ts</a>、<a href="#f-exercises-smtp-reply-test-ts">smtp-reply.test.ts</a></div>
+<p><a href="#f-exercises-smtp-reply-ts">smtp-reply.ts</a> に、<code>parseReply(text)</code> を書いてください。サーバの応答（1行か複数行。行は <code>\r\n</code> で区切られ、最後にも <code>\r\n</code> があることが多い）を読んで、<code>{ code, kind, lines }</code> を返します。</p>
+<div class="tbl"><table><tr><th>項目</th><th>値</th></tr><tr><td><code>code</code></td><td>3桁の番号（数）</td></tr><tr><td><code>kind</code></td><td>最初の数字が 2 なら <code>&#x27;ok&#x27;</code>、3 なら <code>&#x27;intermediate&#x27;</code>、4 なら <code>&#x27;temporary&#x27;</code>、5 なら <code>&#x27;permanent&#x27;</code></td></tr><tr><td><code>lines</code></td><td>各行の、番号と区切りの後の文。<code>250</code> だけの行は <code>&#x27;&#x27;</code></td></tr></table></div>
+<p>次のどれかなら <code>null</code> を返します。</p>
+<ul><li>空、または <code>2</code>〜<code>5</code> で始まる3桁の数字で始まらない行がある</li><li>番号の後が <code>-</code> か空白でない（<code>250</code> だけの行は許す）</li><li>行によって番号が違う</li><li>最後の行以外に空白の区切りがある、または最後の行が <code>-</code> の区切り（2.3節）</li></ul>
+<pre class="code sh">$ node --test smtp-reply.test.ts</pre>
+<details class="hint"><summary>ヒント</summary><div class="inner"><p> 1行は <code>/^([2-5][0-9]{2})(?:([- ])(.*))?$/</code> で読めます。<code>(?:…)?</code> は「この部分は、あっても無くてもよい」、<code>[- ]</code> は「<code>-</code> か空白」です。<code>for (const [i, row] of rows.entries())</code> で、何行目かも分かります。</p></div></details>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<p><a href="#f-solutions-smtp-reply-ts">smtp-reply.ts</a> を見てください。</p>
+<ul><li><code>/^([2-5][0-9]{2})(?:([- ])(.*))?$/</code> は、3桁の番号、区切り（<code>-</code> か空白）、残りの文、の3つを取り出します。区切りと文はまとめて省けるので、<code>250</code> だけの行も読めます。</li><li><code>(sep === &#x27;-&#x27;) === last</code> は、「<code>-</code> なのに最後の行」か「空白なのに最後でない行」のどちらかで <code>true</code> になります。真偽値どうしを <code>===</code> で比べる書き方です。</li><li>分割代入の既定値（<code>[, rowCode = &#x27;&#x27;, sep = &#x27; &#x27;, rest = &#x27;&#x27;]</code>）は、<code>noUncheckedIndexedAccess</code>（第7部）で <code>string | undefined</code> になる要素を、<code>string</code> にするためです。区切りが無い行（<code>250</code>）では、<code>sep</code> は <code>undefined</code> なので、既定値の空白（最後の行の扱い）になります。</li></ul>
+<div class="ans-file" id="f-solutions-smtp-reply-ts"><pre class="code js" data-cap="solutions/smtp-reply.ts">// 第53章 練習問題3 の模範解答: SMTP の応答（1行・複数行）を読む（本文2節）
+
+export type ReplyKind = &#x27;ok&#x27; | &#x27;intermediate&#x27; | &#x27;temporary&#x27; | &#x27;permanent&#x27;;
+export type Reply = { code: number; kind: ReplyKind; lines: string[] };
+
+const KINDS: Record&lt;string, ReplyKind&gt; = { &#x27;2&#x27;: &#x27;ok&#x27;, &#x27;3&#x27;: &#x27;intermediate&#x27;, &#x27;4&#x27;: &#x27;temporary&#x27;, &#x27;5&#x27;: &#x27;permanent&#x27; };
+
+export function parseReply(text: string): Reply | null {
+  const rows = text.split(&#x27;\r\n&#x27;);
+  if (rows.at(-1) === &#x27;&#x27;) rows.pop();
+  if (rows.length === 0) return null;
+  let code: string | null = null;
+  const lines: string[] = [];
+  for (const [i, row] of rows.entries()) {
+    // 「3桁の数字」「- か 空白（最後の行だけ空白）」「文」。文が無い「250」だけの行も許す
+    const m = /^([2-5][0-9]{2})(?:([- ])(.*))?$/.exec(row);
+    if (m === null) return null;
+    const [, rowCode = &#x27;&#x27;, sep = &#x27; &#x27;, rest = &#x27;&#x27;] = m;
+    if (code !== null &amp;&amp; rowCode !== code) return null; // 途中で番号が変わったらおかしい
+    code = rowCode;
+    const last = i === rows.length - 1;
+    if ((sep === &#x27;-&#x27;) === last) return null; // 最後の行だけが空白、それ以外は -
+    lines.push(rest);
+  }
+  if (code === null) return null;
+  const kind = KINDS[code[0] ?? &#x27;&#x27;];
+  if (kind === undefined) return null;
+  return { code: Number(code), kind, lines };
+}</pre></div>
+</div></details>
+</div>
+<div class="ex" id="ex4">
+<h3 data-toc="4 考えて答える"><span class="badge b-basic">基本</span>問題4 考えて答える<label class="check"><input type="checkbox" data-done="ex4">できた</label></h3>
+<div class="meta">本文 2〜6 ／ 使うファイル: <a href="#f-exercises-predict-md">predict.md</a></div>
+<p><a href="#f-exercises-predict-md">predict.md</a> の6つの問いに答えてください。</p>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<p><strong>(1)</strong> メールは、封筒の <code>RCPT TO</code> の <strong>alice</strong> に届きます。<code>To:</code> の欄には、便せんに書いた <strong>bob@example.com</strong> と出ます。<code>fake-smtp.ts</code> では、<code>to</code> が <code>[&quot;alice@example.com&quot;]</code>、<code>headers.to</code> が <code>&quot;bob@example.com&quot;</code> です。メールの BCC は、この仕組みを使っています（封筒にはあるが、便せんには書かない宛先）。</p>
+<p><strong>(2)</strong> 漏れたトークンで、期限の間なら、だれのアドレスの確認も、だれのパスワードの再設定もできてしまいます。ハッシュだけなら、そこから元のトークンは作れません。パスワードは人が覚えられる短い文字列なので、速いハッシュだと総当たりで見つかりますが、トークンは 256 ビットのランダムな値なので、1秒に何十億回試しても、終わるまでに宇宙の年齢よりずっと長くかかります。だから、遅いハッシュにする必要がありません（ソルトも要りません。同じトークンが2つ作られることは、まず無いからです）。</p>
+<p><strong>(3)</strong> 本文の「自動でリンクを開く仕組み」「ほかのサイトに置いた <code>&lt;img&gt;</code>」のほかに、次のようなことがあります。</p>
+<ul><li>確認のページに外の画像やスクリプトがあると、<code>Referer</code> に URL（トークンを含む）が付いて、外のサーバに送られることがある</li><li>アクセスのログや、ブラウザの履歴に、使える状態のトークンが残る（GET で確認した瞬間に使い終わるなら害は小さいが、「GET のページで表示だけして、別の操作で使う」作りにしたときに効いてくる）</li><li>再設定のリンクを GET で「使って」しまうと、本人が開いたときには使い終わっている</li></ul>
+<p><strong>(4)</strong> A は、応答の番号と本文で、登録しているかが分かります（列挙）。B は、応答は同じですが、時間が違います（約 60ms と約 2ms）。新しいアドレスのときだけ、パスワードのハッシュを計算したり、メールを <code>await</code> で送ったりしていると、こうなります。本文5.3節・7節のように、どちらでもハッシュを計算し、メールを待たずに返すと、時間もそろいます。</p>
+<p><strong>(5)</strong></p>
+<div class="tbl"><table><tr><th></th><th>答え</th><th>理由</th></tr><tr><td>a</td><td>やり直さない</td><td>550 は「宛先が無い」などのずっと続く失敗</td></tr><tr><td>b</td><td>やり直す</td><td>452 は「今は受け取れない（容量が足りない）」などの一時的な失敗</td></tr><tr><td>c</td><td>やり直す</td><td>つながらなかった。サーバが再起動中かもしれない</td></tr><tr><td>d</td><td>やり直さない</td><td>535 はログインの失敗。設定（ユーザー名・パスワード）を直すまで、何回やっても同じ。人に知らせる</td></tr></table></div>
+<p><strong>(6)</strong> 例:</p>
+<ul><li>ほかの端末のセッション（第52章 8節）。パスワードが盗まれていたなら、攻撃する人がまだログインしている</li><li>同じ人の、ほかの再設定のトークン（何通も頼んでいた場合）。練習問題5の <code>issue</code> で古いものを消す、または <code>revokeAll</code></li><li>「ログインの失敗の回数」（第51章 6節）。本人が正しいパスワードを決め直したので、数え直してよい</li></ul>
+
+</div></details>
+</div>
+<div class="ex" id="ex5">
+<h3 data-toc="5 トークンの保存場所を広げる"><span class="badge b-app">応用</span>問題5 トークンの保存場所を広げる<label class="check"><input type="checkbox" data-done="ex5">できた</label></h3>
+<div class="meta">本文 4 ／ 使うファイル: <a href="#f-exercises-token-store-ts">token-store.ts</a>、<a href="#f-exercises-token-store-test-ts">token-store.test.ts</a></div>
+<p><a href="#f-exercises-token-store-ts">token-store.ts</a> に、本文4.1節の <code>createTokenStore</code> を広げたものを書いてください。<code>issue</code> と <code>consume</code> は本文と同じ動きで、次を足します。</p>
+<div class="tbl"><table><tr><th>足すもの</th><th>すること</th></tr><tr><td><code>issue</code> の変更</td><td>同じ人・同じ使い道の古いトークンは、使えなくする（再設定のメールを2回頼んだら、新しいほうだけが効く）</td></tr><tr><td><code>check(token, purpose)</code></td><td>使えるトークンなら userId、そうでなければ <code>null</code>。<code>consume</code> と違い、使ったことにはしない（新しいパスワードを打つ画面を出すとき、リンクがまだ使えるか確かめる）</td></tr><tr><td><code>revokeAll(userId)</code></td><td>その人のトークンを、使い道に関係なくすべて使えなくする</td></tr><tr><td><code>purge()</code></td><td>期限が切れたもの・使い終わったものを消して、消した数を返す</td></tr><tr><td><code>size()</code></td><td>覚えている数</td></tr></table></div>
+<pre class="code sh">$ node --test token-store.test.ts</pre>
+<details class="hint"><summary>ヒント</summary><div class="inner"><p> <code>for (const [hash, record] of records)</code> で <code>Map</code> を回しながら、<code>records.delete(hash)</code> で消してかまいません。<code>consume</code> と <code>check</code> で同じ判断をするので、「使える記録を返す」小さな関数を作ると重ならずに書けます。</p></div></details>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<p><a href="#f-solutions-token-store-ts">token-store.ts</a> を見てください。</p>
+<ul><li><code>usable(token, purpose)</code> に「使えるか」の判断をまとめ、<code>check</code> と <code>consume</code> の両方から使いました。片方だけ直して、もう片方を直し忘れることがなくなります。</li><li><code>issue</code> で古いものを消すのは、「同じ人・同じ使い道」だけです。確認のトークンと再設定のトークンは、別々に生きています。</li><li><code>purge</code> は、データベースなら <code>DELETE FROM email_tokens WHERE used_at IS NOT NULL OR expires_at &lt;= now()</code> の1行です。定期的に動かす仕組みは、第12部 第64章で作ります。</li></ul>
+<p><strong>つまずきやすい所</strong>: <code>Map</code> を <code>for … of</code> で回しながら <code>delete</code> しても、JavaScript では安全です（消した要素を飛ばして続く）。配列を <code>for</code> で回しながら <code>splice</code> するのとは違います。</p>
+<div class="ans-file" id="f-solutions-token-store-ts"><pre class="code js" data-cap="solutions/token-store.ts">// 第53章 練習問題5 の模範解答: トークンの保存場所を広げる（本文4節の token.ts）
+import { createHash, randomBytes } from &#x27;node:crypto&#x27;;
+
+export type Purpose = &#x27;verify&#x27; | &#x27;reset&#x27;;
+
+type TokenRecord = { userId: number; purpose: Purpose; expiresAt: number; usedAt: number | null };
+
+const hashToken = (token: string) =&gt; createHash(&#x27;sha256&#x27;).update(token).digest(&#x27;hex&#x27;);
+
+export function createTokenStore({ now = Date.now } = {}) {
+  const records = new Map&lt;string, TokenRecord&gt;();
+
+  /** 使えるトークンの記録を返す（使えなければ undefined） */
+  function usable(token: string, purpose: Purpose): TokenRecord | undefined {
+    const record = records.get(hashToken(token));
+    if (record === undefined || record.purpose !== purpose) return undefined;
+    if (record.usedAt !== null || record.expiresAt &lt;= now()) return undefined;
+    return record;
+  }
+
+  return {
+    issue(userId: number, purpose: Purpose, ttlMs: number): string {
+      // 同じ人・同じ使い道の古いトークンは、使えなくする（メールを2通頼んだら、新しいほうだけが効く）
+      for (const [hash, record] of records) {
+        if (record.userId === userId &amp;&amp; record.purpose === purpose) records.delete(hash);
+      }
+      const token = randomBytes(32).toString(&#x27;base64url&#x27;);
+      records.set(hashToken(token), { userId, purpose, expiresAt: now() + ttlMs, usedAt: null });
+      return token;
+    },
+    /** 使ったことにはせずに、userId を返す（確かめるページを表示するときなど） */
+    check(token: string, purpose: Purpose): number | null {
+      return usable(token, purpose)?.userId ?? null;
+    },
+    consume(token: string, purpose: Purpose): number | null {
+      const record = usable(token, purpose);
+      if (record === undefined) return null;
+      record.usedAt = now();
+      return record.userId;
+    },
+    /** その人のトークンを、使い道に関係なくすべて使えなくする（パスワードを変えたときなど） */
+    revokeAll(userId: number): void {
+      for (const [hash, record] of records) {
+        if (record.userId === userId) records.delete(hash);
+      }
+    },
+    /** 期限が切れたもの・使ったものを消して、消した数を返す（定期的に呼ぶ。第12部 第64章） */
+    purge(): number {
+      let count = 0;
+      for (const [hash, record] of records) {
+        if (record.usedAt !== null || record.expiresAt &lt;= now()) {
+          records.delete(hash);
+          count++;
+        }
+      }
+      return count;
+    },
+    /** 覚えている数（テスト用） */
+    size: () =&gt; records.size,
+  };
+}</pre></div>
+</div></details>
+</div>
+<div class="ex" id="ex6">
+<h3 data-toc="6 一時的な失敗だけやり直す"><span class="badge b-app">応用</span>問題6 一時的な失敗だけやり直す<label class="check"><input type="checkbox" data-done="ex6">できた</label></h3>
+<div class="meta">本文 3.3 ／ 使うファイル: <a href="#f-exercises-retry-ts">retry.ts</a>、<a href="#f-exercises-retry-test-ts">retry.test.ts</a></div>
+<p><a href="#f-exercises-retry-ts">retry.ts</a> に、2つの関数を書いてください（本文3.3節）。</p>
+<p><code>isTransient(err)</code>: やり直せば届くかもしれない失敗なら <code>true</code>。</p>
+<ol><li><code>err</code> に <code>permanent</code>（真偽値）があれば、<code>!permanent</code></li><li>無くて、<code>responseCode</code>（数）があれば、400 以上 500 未満なら <code>true</code></li><li>どちらも無ければ、<code>code</code> が <code>ESOCKET</code>・<code>ETIMEDOUT</code>・<code>ECONNECTION</code> のどれかなら <code>true</code></li><li>それ以外（<code>Error</code> でない値も）は <code>false</code></li></ol>
+<p><code>sendWithRetry(send, mail, { retries, baseDelayMs, sleep })</code>: <code>send(mail)</code> を呼び、送れたら「何回目で送れたか」を返す。</p>
+<ul><li>失敗して、<code>isTransient</code> が <code>true</code> で、まだ <code>retries</code> 回（既定 3）やり直していなければ、<code>sleep(baseDelayMs × 2^(やり直した回数))</code> を待ってからやり直す（既定 1000ms なので 1秒、2秒、4秒）</li><li>そうでなければ、そのエラーをそのまま投げる</li><li><code>sleep</code> は「ミリ秒を受け取って、その後に解決する Promise を返す関数」。テストでは、本当に待たない偽物を渡します</li></ul>
+<pre class="code sh">$ node --test retry.test.ts</pre>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<pre class="code js" data-cap="TypeScript">export async function sendWithRetry(send, mail, { retries = 3, baseDelayMs = 1000, sleep = realSleep } = {}) {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      await send(mail);
+      return attempt;
+    } catch (err) {
+      if (attempt &gt; retries || !isTransient(err)) throw err;
+      await sleep(baseDelayMs * 2 ** (attempt - 1));
+    }
+  }
+}</pre>
+<ul><li><code>for (let attempt = 1; ; attempt++)</code> は、終わりの条件の無いループです。<code>return</code> か <code>throw</code> でしか抜けません。</li><li><code>attempt &gt; retries</code> は、「最初の1回 + やり直し <code>retries</code> 回」を使い切ったかです。<code>retries = 2</code> なら、3回目の失敗で投げます。</li><li><code>isTransient</code> の順番が大事です。nodemailer の <code>EENVELOPE</code> は、451 でも 550 でも同じ <code>code</code> なので、<code>code</code> より先に <code>permanent</code>・<code>responseCode</code> を見ます。</li><li>第3部 第12章の <code>retry</code>（指数バックオフ）と同じ形です。本番では、待つ時間に少しランダムな幅（ジッター）を足して、たくさんのワーカーが同じ瞬間にやり直さないようにします。</li></ul>
+<div class="ans-file" id="f-solutions-retry-ts"><pre class="code js" data-cap="solutions/retry.ts">// 第53章 練習問題6 の模範解答: 一時的な失敗だけを、間を空けてやり直す（本文3.3節）
+import type { Mail } from &#x27;../exercises/mailer.ts&#x27;;
+
+export type RetryOptions = { retries?: number; baseDelayMs?: number; sleep?: (ms: number) =&gt; Promise&lt;void&gt; };
+
+const TRANSIENT_CODES = new Set([&#x27;ESOCKET&#x27;, &#x27;ETIMEDOUT&#x27;, &#x27;ECONNECTION&#x27;]);
+
+/** やり直せば届くかもしれない失敗か */
+export function isTransient(err: unknown): boolean {
+  if (typeof err !== &#x27;object&#x27; || err === null) return false;
+  // SMTP の応答があれば、それで決める（4xx は一時的、5xx はずっと）
+  if (&#x27;permanent&#x27; in err &amp;&amp; typeof err.permanent === &#x27;boolean&#x27;) return !err.permanent;
+  if (&#x27;responseCode&#x27; in err &amp;&amp; typeof err.responseCode === &#x27;number&#x27;) return err.responseCode &gt;= 400 &amp;&amp; err.responseCode &lt; 500;
+  // 応答が無い（つながらない・途中で切れた）
+  return &#x27;code&#x27; in err &amp;&amp; typeof err.code === &#x27;string&#x27; &amp;&amp; TRANSIENT_CODES.has(err.code);
+}
+
+const realSleep = (ms: number) =&gt; new Promise&lt;void&gt;((resolve) =&gt; setTimeout(resolve, ms));
+
+/** 送れたら、何回目で送れたかを返す。やり直してもだめなら、最後のエラーを投げる */
+export async function sendWithRetry(
+  send: (mail: Mail) =&gt; Promise&lt;void&gt;,
+  mail: Mail,
+  { retries = 3, baseDelayMs = 1000, sleep = realSleep }: RetryOptions = {},
+): Promise&lt;number&gt; {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      await send(mail);
+      return attempt;
+    } catch (err) {
+      if (attempt &gt; retries || !isTransient(err)) throw err;
+      await sleep(baseDelayMs * 2 ** (attempt - 1)); // 1秒、2秒、4秒 …
+    }
+  }
+}</pre></div>
+</div></details>
+</div>
+<div class="ex" id="ex7">
+<h3 data-toc="7 メールを後ろで送る列"><span class="badge b-app">応用</span>問題7 メールを後ろで送る列<label class="check"><input type="checkbox" data-done="ex7">できた</label></h3>
+<div class="meta">本文 7 ／ 使うファイル: <a href="#f-exercises-mail-queue-ts">mail-queue.ts</a>、<a href="#f-exercises-mail-queue-test-ts">mail-queue.test.ts</a></div>
+<p><a href="#f-exercises-mail-queue-ts">mail-queue.ts</a> に、<code>createMailQueue(send, { onError })</code> を書いてください。本文7節の <code>deliver</code> を、「1通ずつ順に送る列」にしたものです。</p>
+<div class="tbl"><table><tr><th>返すもの</th><th>すること</th></tr><tr><td><code>enqueue(mail)</code></td><td>列に足して、<strong>すぐ戻る</strong>（送り終わるのを待たない）。何も送っていなければ、送り始める</td></tr><tr><td><code>pending()</code></td><td>まだ送り始めていない数（送っている途中の1通は数えない）</td></tr><tr><td><code>idle()</code></td><td>列が空になり、送っている途中のものも終わったら解決する Promise。何もしていなければ、すぐ解決する</td></tr></table></div>
+<ul><li>同時に送るのは1通だけ。入れた順に送る。送っている間に <code>enqueue</code> されたものも、続けて送る</li><li><code>send</code> が失敗したら、<code>onError(mail, err)</code> を呼んで、次のメールに進む（列を止めない）</li></ul>
+<pre class="code sh">$ node --test mail-queue.test.ts</pre>
+<details class="hint"><summary>ヒント</summary><div class="inner"><p> 「送っている途中か」を <code>let running = false</code> で覚え、列を空になるまで回す <code>async function run()</code> を作ります。<code>enqueue</code> の中では <code>await</code> せずに <code>void run()</code> と呼びます。<code>idle()</code> を待っている人の <code>resolve</code> を配列に覚えておき、<code>run</code> が終わったら、まとめて呼びます。</p></div></details>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<p><a href="#f-solutions-mail-queue-ts">mail-queue.ts</a> を見てください。</p>
+<ul><li><code>enqueue</code> は <code>void run()</code> と呼ぶだけで、<code>run</code> の終わりを待ちません。<code>void</code> は「この Promise は待たない」ことを、ESLint（<code>no-floating-promises</code>）と読む人に示す書き方です（第7部 第37章）。<code>run</code> の中で失敗は <code>try</code>/<code>catch</code> しているので、unhandled rejection にはなりません。</li><li><code>running</code> を <code>run</code> の最初で <code>true</code> にして、終わりで <code>false</code> に戻すので、<code>run</code> が2つ同時に動くことはありません（JavaScript は1つのスレッドで動くので、<code>if (!running)</code> と <code>running = true</code> の間に割り込まれません。第3部 第13章）。</li><li><code>for (let mail = waiting.shift(); mail !== undefined; mail = waiting.shift())</code> は、「列の先頭を取り出し、無くなるまで繰り返す」ループです。送っている間に <code>enqueue</code> されたものも、<code>shift</code> で取り出されます。</li><li>この列は、プロセスのメモリの中にあります。プロセスが止まると、送っていないメールは消えます。本番では、データベースや Redis のキューに置きます（第12部 第64章）。</li></ul>
+<div class="ans-file" id="f-solutions-mail-queue-ts"><pre class="code js" data-cap="solutions/mail-queue.ts">// 第53章 練習問題7 の模範解答: メールを後ろで1通ずつ送る列（本文7節）
+import type { Mail } from &#x27;../exercises/mailer.ts&#x27;;
+
+export function createMailQueue(send: (mail: Mail) =&gt; Promise&lt;void&gt;, { onError = (_mail: Mail, _err: unknown) =&gt; {} } = {}) {
+  const waiting: Mail[] = [];
+  let running = false;
+  /** 列が空になるのを待っている人たち */
+  let idleWaiters: (() =&gt; void)[] = [];
+
+  async function run() {
+    running = true;
+    // 送っている間に enqueue されたものも、続けて送る
+    for (let mail = waiting.shift(); mail !== undefined; mail = waiting.shift()) {
+      try {
+        await send(mail);
+      } catch (err) {
+        // 1通の失敗で、列全体を止めない
+        onError(mail, err);
+      }
+    }
+    running = false;
+    const waiters = idleWaiters;
+    idleWaiters = [];
+    for (const resolve of waiters) resolve();
+  }
+
+  return {
+    /** 列に足すだけで、すぐ戻る（送り終わるのを待たない） */
+    enqueue(mail: Mail): void {
+      waiting.push(mail);
+      if (!running) void run();
+    },
+    /** まだ送っていない数（送っている途中の1通は含めない） */
+    pending: () =&gt; waiting.length,
+    /** 列が空になり、送っている途中のものも終わったら解決する Promise */
+    idle(): Promise&lt;void&gt; {
+      if (!running &amp;&amp; waiting.length === 0) return Promise.resolve();
+      return new Promise((resolve) =&gt; idleWaiters.push(resolve));
+    },
+  };
+}</pre></div>
+</div></details>
+</div>
+<div class="ex" id="ex8">
+<h3 data-toc="8 パスワードの再設定の API"><span class="badge b-adv">発展</span>問題8 パスワードの再設定の API<label class="check"><input type="checkbox" data-done="ex8">できた</label></h3>
+<div class="meta">本文 5・6 ／ 使うファイル: <a href="#f-exercises-reset-app-ts">reset-app.ts</a>、<a href="#f-exercises-reset-app-test-ts">reset-app.test.ts</a></div>
+<p><a href="#f-exercises-reset-app-ts">reset-app.ts</a> は、本文5.2節の <code>email-app.ts</code> と同じ前半（登録・確認・ログイン）を持つ <code>createResetApp</code> です。最後の <code>// ここを書く</code> に、本文6節の2つの API を足してください。</p>
+<p><code>POST /api/password/forgot</code>（<code>{ email }</code>）:</p>
+<ul><li><code>email</code> が文字列でなければ 400。前後の空白を除いて小文字にそろえる</li><li>登録していれば（確認がまだでも）、<code>tokens.issue(user.id, &#x27;reset&#x27;, 30分)</code> でトークンを作り、<code>${baseUrl}/reset?token=…</code> のリンクを本文（<code>text</code>）に入れたメールを <code>deliver</code> で送る（件名・文は自由。問題1の <code>buildResetMail</code> を import して使ってもよい）</li><li>同じアドレスへは、前に送ってから 60 秒たつまで送らない（時刻は <code>now()</code> で）</li><li>いつでも 202 と <code>{ &quot;detail&quot;: &quot;登録されていれば、再設定のメールを送りました&quot; }</code>（いない人・送らなかったときも同じ）</li></ul>
+<p><code>POST /api/password/reset</code>（<code>{ token, newPassword }</code>）:</p>
+<ul><li><code>token</code> が文字列でない、<code>newPassword</code> が 12〜128 文字の文字列でなければ 400（このとき、トークンは使ったことにしない）</li><li><code>tokens.consume(token, &#x27;reset&#x27;)</code> が <code>null</code> なら、400 と <code>{ &quot;detail&quot;: &quot;リンクが正しくないか、期限が切れています&quot; }</code></li><li>使えたら、新しいパスワードのハッシュを保存し、確認がまだなら <code>emailVerifiedAt</code> を今の時刻にして、204</li></ul>
+<pre class="code sh">$ node --test reset-app.test.ts</pre>
+<details class="hint"><summary>ヒント</summary><div class="inner"><p> 新しいパスワードのハッシュ（<code>await hashPassword(…)</code>）は、<code>consume</code> の<strong>前</strong>に計算します。<code>consume</code> の後に <code>await</code> を挟むと、その間に同じトークンの別のリクエストが来たときの順番を考える必要が出てくるからです。リンクの先の画面（<code>/reset</code>）は、成果物で作ります。</p></div></details>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<p><a href="#f-solutions-reset-app-ts">reset-app.ts</a> の、<code>// 追加</code> の印の所を見てください。</p>
+<ul><li><code>forgot</code> は、いない人でも、1分以内の2回目でも、同じ 202 を返します。送るかどうかの判断は、応答の後ろに隠れています。</li><li><code>lastResetMail</code> はアドレスごとの時刻です。いない人のアドレスは覚えません（覚えても害はありませんが、だれでも好きなだけ <code>Map</code> を大きくできてしまいます）。本番では、IP アドレスごとの回数の制限（第5部 第24章、第6部 第34章）も足します。</li><li><code>reset</code> では、<code>hashPassword</code> の <code>await</code> を <code>consume</code> の前に置きました。<code>consume</code> の後に <code>await</code> があると、その間に同じトークンでもう1つのリクエストが来ても、<code>consume</code> は1回しか成功しないので、二重に変わることはありません。でも、「使ったのに、パスワードは変わらなかった」（ハッシュの計算が失敗した）ときに、リンクを無駄にしてしまいます。先に計算すれば、失敗はトークンを使う前に起きます。</li><li><code>user.emailVerifiedAt ??= now()</code> は、「<code>null</code> か <code>undefined</code> のときだけ入れる」書き方です（<code>??=</code>）。</li><li>成果物では、ここに「ほかの端末のセッションを消す」（第52章 8節）と「パスワードが変わりましたのメール」を足します。</li></ul>
+<div class="ans-file" id="f-solutions-reset-app-ts"><pre class="code js" data-cap="solutions/reset-app.ts">// 第53章 練習問題8 の模範解答: パスワードを忘れたときの再設定（本文6節）
+// 前半（登録・確認・ログイン）は本文5節の email-app.ts と同じ
+import express from &#x27;express&#x27;;
+import { z } from &#x27;zod&#x27;;
+import type { Mail, Mailer } from &#x27;../exercises/mailer.ts&#x27;;
+import { buildAlreadyRegisteredMail, buildVerifyMail, escapeHtml } from &#x27;../exercises/mails.ts&#x27;;
+import { hashPassword, verifyPassword } from &#x27;../exercises/password.ts&#x27;;
+import { createTokenStore } from &#x27;../exercises/token.ts&#x27;;
+
+type User = { id: number; email: string; passwordHash: string; emailVerifiedAt: number | null };
+
+const Register = z.object({
+  email: z.string().trim().toLowerCase().max(254).pipe(z.email()),
+  password: z.string().min(12).max(128),
+});
+const Login = z.object({ email: z.string().trim().toLowerCase(), password: z.string().min(1).max(256) });
+// 追加: 再設定のための入力
+const Forgot = z.object({ email: z.string().trim().toLowerCase().max(254) });
+const Reset = z.object({ token: z.string().min(1).max(200), newPassword: z.string().min(12).max(128) });
+
+const DAY = 24 * 60 * 60 * 1000;
+const RESET_TTL_MIN = 30; // 追加
+const RESEND_INTERVAL = 60 * 1000; // 追加: 同じアドレスへの再設定のメールは、1分に1通まで
+const DUMMY_HASH = await hashPassword(&#x27;dev-only-dummy-password&#x27;);
+
+function page(title: string, body: string): string {
+  return `&lt;!doctype html&gt;&lt;html lang=&quot;ja&quot;&gt;&lt;meta charset=&quot;utf-8&quot;&gt;&lt;title&gt;${escapeHtml(title)}&lt;/title&gt;&lt;h1&gt;${escapeHtml(title)}&lt;/h1&gt;${body}&lt;/html&gt;`;
+}
+
+export function createResetApp({ mailer, baseUrl = &#x27;http://127.0.0.1:9637&#x27;, now = Date.now }: { mailer: Mailer; baseUrl?: string; now?: () =&gt; number }) {
+  const users = new Map&lt;string, User&gt;();
+  let nextId = 1;
+  const tokens = createTokenStore({ now });
+  /** 追加: メールアドレス → 最後に再設定のメールを送った時刻 */
+  const lastResetMail = new Map&lt;string, number&gt;();
+
+  function deliver(mail: Mail) {
+    mailer.send(mail).catch((err: unknown) =&gt; console.error(&#x27;メールを送れませんでした&#x27;, mail.to, err));
+  }
+
+  function sendVerifyMail(user: User) {
+    const token = tokens.issue(user.id, &#x27;verify&#x27;, DAY);
+    deliver(buildVerifyMail(user.email, `${baseUrl}/verify?token=${token}`));
+  }
+
+  const app = express();
+  app.use(express.json());
+  app.use(express.urlencoded({ extended: false }));
+
+  app.post(&#x27;/api/register&#x27;, async (req, res) =&gt; {
+    const parsed = Register.safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ detail: &#x27;email と password（12〜128文字）を送ってください&#x27; });
+    const { email, password } = parsed.data;
+    const passwordHash = await hashPassword(password);
+    const existing = users.get(email);
+    if (existing === undefined) {
+      const user: User = { id: nextId++, email, passwordHash, emailVerifiedAt: null };
+      users.set(email, user);
+      sendVerifyMail(user);
+    } else if (existing.emailVerifiedAt === null) {
+      existing.passwordHash = passwordHash;
+      sendVerifyMail(existing);
+    } else {
+      deliver(buildAlreadyRegisteredMail(email, `${baseUrl}/login`));
+    }
+    res.status(202).json({ detail: &#x27;確認のメールを送りました。メールのリンクを開いてください&#x27; });
+  });
+
+  app.get(&#x27;/verify&#x27;, (req, res) =&gt; {
+    const token = typeof req.query.token === &#x27;string&#x27; ? req.query.token : &#x27;&#x27;;
+    res.type(&#x27;html&#x27;).send(
+      page(
+        &#x27;メールアドレスの確認&#x27;,
+        `&lt;form method=&quot;post&quot; action=&quot;/verify&quot;&gt;&lt;input type=&quot;hidden&quot; name=&quot;token&quot; value=&quot;${escapeHtml(token)}&quot;&gt;&lt;button&gt;確認する&lt;/button&gt;&lt;/form&gt;`,
+      ),
+    );
+  });
+
+  app.post(&#x27;/verify&#x27;, (req, res) =&gt; {
+    const body: unknown = req.body;
+    const token = typeof body === &#x27;object&#x27; &amp;&amp; body !== null &amp;&amp; &#x27;token&#x27; in body &amp;&amp; typeof body.token === &#x27;string&#x27; ? body.token : &#x27;&#x27;;
+    const userId = tokens.consume(token, &#x27;verify&#x27;);
+    const user = [...users.values()].find((u) =&gt; u.id === userId);
+    if (user === undefined) {
+      return res.status(400).type(&#x27;html&#x27;).send(page(&#x27;確認できませんでした&#x27;, &#x27;&lt;p&gt;リンクが正しくないか、期限が切れています。もう一度登録してください。&lt;/p&gt;&#x27;));
+    }
+    user.emailVerifiedAt = now();
+    res.type(&#x27;html&#x27;).send(page(&#x27;確認できました&#x27;, &#x27;&lt;p&gt;ログインしてください。&lt;/p&gt;&#x27;));
+  });
+
+  app.post(&#x27;/api/login&#x27;, async (req, res) =&gt; {
+    const parsed = Login.safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ detail: &#x27;email と password を送ってください&#x27; });
+    const user = users.get(parsed.data.email);
+    const ok = await verifyPassword(user?.passwordHash ?? DUMMY_HASH, parsed.data.password);
+    if (user === undefined || !ok) return res.status(401).json({ detail: &#x27;メールアドレスかパスワードが違います&#x27; });
+    if (user.emailVerifiedAt === null) return res.status(403).json({ detail: &#x27;メールアドレスを確認してください&#x27; });
+    res.json({ id: user.id, email: user.email });
+  });
+
+  // 追加: パスワードを忘れた
+  app.post(&#x27;/api/password/forgot&#x27;, (req, res) =&gt; {
+    const parsed = Forgot.safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ detail: &#x27;email を送ってください&#x27; });
+    const { email } = parsed.data;
+    const user = users.get(email);
+    const last = lastResetMail.get(email);
+    // いない人には送らない。同じアドレスへは、1分に1通まで（メールで相手を困らせる使い方を防ぐ）
+    if (user !== undefined &amp;&amp; (last === undefined || now() - last &gt;= RESEND_INTERVAL)) {
+      lastResetMail.set(email, now());
+      const token = tokens.issue(user.id, &#x27;reset&#x27;, RESET_TTL_MIN * 60 * 1000);
+      const link = `${baseUrl}/reset?token=${token}`;
+      deliver({
+        to: email,
+        subject: &#x27;パスワードの再設定&#x27;,
+        text: `次のリンクを開いて、新しいパスワードを決めてください（${RESET_TTL_MIN}分有効）。\n\n${link}\n\n心当たりが無ければ、何もしなくてかまいません。`,
+      });
+    }
+    // いてもいなくても、送っても送らなくても、同じ応答
+    res.status(202).json({ detail: &#x27;登録されていれば、再設定のメールを送りました&#x27; });
+  });
+
+  // 追加: 新しいパスワードを決める
+  app.post(&#x27;/api/password/reset&#x27;, async (req, res) =&gt; {
+    const parsed = Reset.safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ detail: &#x27;token と newPassword（12〜128文字）を送ってください&#x27; });
+    // ハッシュを先に計算してから、トークンを使う（計算の途中で、もう1つの同じリクエストに先を越されないように、
+    // consume は await の後に、間を空けずに呼ぶ）
+    const passwordHash = await hashPassword(parsed.data.newPassword);
+    const userId = tokens.consume(parsed.data.token, &#x27;reset&#x27;);
+    const user = [...users.values()].find((u) =&gt; u.id === userId);
+    if (user === undefined) return res.status(400).json({ detail: &#x27;リンクが正しくないか、期限が切れています&#x27; });
+    user.passwordHash = passwordHash;
+    // メールのリンクを開けた = そのアドレスを持っている。確認がまだなら、確認できたことにする
+    user.emailVerifiedAt ??= now();
+    res.status(204).end();
+  });
+
+  return app;
+}</pre></div>
+</div></details>
+</div>
+<div class="pager"><a href="#text">← 本文に戻る</a><a href="../../ch54-oauth-oidc/html/index.html">次: 第54章 OAuth 2.0 と OpenID Connect →</a></div>
+</article>
+</section>
+<section class="view" id="view-samples" data-view="samples" hidden>
+<article>
+<h2 id="samples-top" data-toc="サンプルの一覧">第53章 サンプル</h2>
+<p>本文の「手を動かす」で書くプログラムの完成形です。うまく動かないときは、自分で書いたものと比べてください。動かすときは、章のフォルダ（<code>~/dev/part10/ch53-email</code>）で <code>node samples/○○.ts</code> と打ちます。メールを送るものは、先に別のターミナルで、メールの受け取り口（<code>~/dev/part10</code> で <code>npm run mail</code>、または <code>docker compose up -d mailpit</code>）を動かしておきます。</p>
+<div class="tbl"><table><tr><th>ファイル</th><th>本文の節</th><th>ポート</th><th>中身</th></tr><tr><td><a href="#f-samples-send-mail-ts">send-mail.ts</a></td><td>3.1</td><td>（1025 に送る）</td><td>nodemailer で1通送る</td></tr><tr><td><a href="#f-samples-mailer-ts">mailer.ts</a></td><td>3.2</td><td></td><td>アプリから使う <code>Mailer</code> の形、SMTP の実装と、メモリの偽物</td></tr><tr><td><a href="#f-samples-mail-errors-ts">mail-errors.ts</a></td><td>3.3</td><td>（1025 に送る）</td><td>451・550・つながらないときのエラー（<code>npm run mail</code> で試す）</td></tr><tr><td><a href="#f-samples-token-ts">token.ts</a></td><td>4.1</td><td></td><td>メールのリンクのトークン（ハッシュ・期限・1回だけ・使い道）</td></tr><tr><td><a href="#f-samples-try-token-ts">try-token.ts</a></td><td>4.1</td><td></td><td><code>token.ts</code> を試す</td></tr><tr><td><a href="#f-samples-mails-ts">mails.ts</a></td><td>5.1</td><td></td><td>確認のメールと「登録済みです」のメールを作る関数</td></tr><tr><td><a href="#f-samples-email-app-ts">email-app.ts</a></td><td>5.2・5.3・7</td><td>9637</td><td>登録 → 確認のメール → 確認 → ログイン</td></tr><tr><td><a href="#f-samples-password-ts">password.ts</a></td><td>5.2</td><td></td><td>第51章 3節の <code>hashPassword</code>・<code>verifyPassword</code> のコピー</td></tr><tr><td><a href="#f-samples-tsconfig-json">tsconfig.json</a></td><td></td><td></td><td>このフォルダを <code>npx tsc</code> で確かめる設定</td></tr></table></div>
+<pre class="code sh">$ cd ~/dev/part10/ch53-email
+$ node samples/send-mail.ts
+$ node samples/email-app.ts       # Ctrl+C で止める</pre>
+<h3 id="grp-samples" data-toc="samples/ のファイル">samples/ のファイル</h3>
+<div class="sample" id="f-samples-email-app-ts"><h4>samples/email-app.ts</h4><details class="code-fold"><summary>コードを見る（107 行）</summary><div class="inner"><pre class="code js" data-cap="samples/email-app.ts">// 5節: 登録 → 確認のメール → リンクを開いて確認 → ログイン
+// 動かし方: node samples/email-app.ts   → http://127.0.0.1:9637（先に、別のターミナルで npm run mail か Mailpit）
+import express from &#x27;express&#x27;;
+import { z } from &#x27;zod&#x27;;
+import { createSmtpMailer, type Mail, type Mailer } from &#x27;./mailer.ts&#x27;;
+import { buildAlreadyRegisteredMail, buildVerifyMail, escapeHtml } from &#x27;./mails.ts&#x27;;
+import { hashPassword, verifyPassword } from &#x27;./password.ts&#x27;;
+import { createTokenStore } from &#x27;./token.ts&#x27;;
+
+type User = { id: number; email: string; passwordHash: string; emailVerifiedAt: number | null };
+
+const Register = z.object({
+  email: z.string().trim().toLowerCase().max(254).pipe(z.email()),
+  password: z.string().min(12).max(128),
+});
+const Login = z.object({ email: z.string().trim().toLowerCase(), password: z.string().min(1).max(256) });
+
+const DAY = 24 * 60 * 60 * 1000;
+const DUMMY_HASH = await hashPassword(&#x27;dev-only-dummy-password&#x27;);
+
+/** 小さな HTML のページ（第4部 第21章） */
+function page(title: string, body: string): string {
+  return `&lt;!doctype html&gt;&lt;html lang=&quot;ja&quot;&gt;&lt;meta charset=&quot;utf-8&quot;&gt;&lt;title&gt;${escapeHtml(title)}&lt;/title&gt;&lt;h1&gt;${escapeHtml(title)}&lt;/h1&gt;${body}&lt;/html&gt;`;
+}
+
+export function createEmailApp({ mailer, baseUrl = &#x27;http://127.0.0.1:9637&#x27;, now = Date.now }: { mailer: Mailer; baseUrl?: string; now?: () =&gt; number }) {
+  const users = new Map&lt;string, User&gt;();
+  let nextId = 1;
+  const tokens = createTokenStore({ now });
+
+  /** メールを送る。応答は待たせない（7節）。失敗はログに残す */
+  function deliver(mail: Mail) {
+    mailer.send(mail).catch((err: unknown) =&gt; console.error(&#x27;メールを送れませんでした&#x27;, mail.to, err));
+  }
+
+  function sendVerifyMail(user: User) {
+    const token = tokens.issue(user.id, &#x27;verify&#x27;, DAY);
+    deliver(buildVerifyMail(user.email, `${baseUrl}/verify?token=${token}`));
+  }
+
+  const app = express();
+  app.use(express.json());
+  app.use(express.urlencoded({ extended: false }));
+
+  app.post(&#x27;/api/register&#x27;, async (req, res) =&gt; {
+    const parsed = Register.safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ detail: &#x27;email と password（12〜128文字）を送ってください&#x27; });
+    const { email, password } = parsed.data;
+    // 登録済みでも、まだでも、同じ時間をかける（ハッシュの計算は、どちらでもする）
+    const passwordHash = await hashPassword(password);
+    const existing = users.get(email);
+    if (existing === undefined) {
+      const user: User = { id: nextId++, email, passwordHash, emailVerifiedAt: null };
+      users.set(email, user);
+      sendVerifyMail(user);
+    } else if (existing.emailVerifiedAt === null) {
+      // 確認がまだなら、新しいパスワードにして、確認のメールを送り直す
+      existing.passwordHash = passwordHash;
+      sendVerifyMail(existing);
+    } else {
+      deliver(buildAlreadyRegisteredMail(email, `${baseUrl}/login`));
+    }
+    // どの場合も、同じ応答（だれが登録しているかを、応答から分からないようにする）
+    res.status(202).json({ detail: &#x27;確認のメールを送りました。メールのリンクを開いてください&#x27; });
+  });
+
+  // メールのリンクで開くページ。GET では確認しない（ボタンを押すと POST する）
+  app.get(&#x27;/verify&#x27;, (req, res) =&gt; {
+    const token = typeof req.query.token === &#x27;string&#x27; ? req.query.token : &#x27;&#x27;;
+    res.type(&#x27;html&#x27;).send(
+      page(
+        &#x27;メールアドレスの確認&#x27;,
+        `&lt;form method=&quot;post&quot; action=&quot;/verify&quot;&gt;&lt;input type=&quot;hidden&quot; name=&quot;token&quot; value=&quot;${escapeHtml(token)}&quot;&gt;&lt;button&gt;確認する&lt;/button&gt;&lt;/form&gt;`,
+      ),
+    );
+  });
+
+  app.post(&#x27;/verify&#x27;, (req, res) =&gt; {
+    const body: unknown = req.body;
+    const token = typeof body === &#x27;object&#x27; &amp;&amp; body !== null &amp;&amp; &#x27;token&#x27; in body &amp;&amp; typeof body.token === &#x27;string&#x27; ? body.token : &#x27;&#x27;;
+    const userId = tokens.consume(token, &#x27;verify&#x27;);
+    const user = [...users.values()].find((u) =&gt; u.id === userId);
+    if (user === undefined) {
+      return res.status(400).type(&#x27;html&#x27;).send(page(&#x27;確認できませんでした&#x27;, &#x27;&lt;p&gt;リンクが正しくないか、期限が切れています。もう一度登録してください。&lt;/p&gt;&#x27;));
+    }
+    user.emailVerifiedAt = now();
+    res.type(&#x27;html&#x27;).send(page(&#x27;確認できました&#x27;, &#x27;&lt;p&gt;ログインしてください。&lt;/p&gt;&#x27;));
+  });
+
+  app.post(&#x27;/api/login&#x27;, async (req, res) =&gt; {
+    const parsed = Login.safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ detail: &#x27;email と password を送ってください&#x27; });
+    const user = users.get(parsed.data.email);
+    const ok = await verifyPassword(user?.passwordHash ?? DUMMY_HASH, parsed.data.password);
+    if (user === undefined || !ok) return res.status(401).json({ detail: &#x27;メールアドレスかパスワードが違います&#x27; });
+    // パスワードが合った人にだけ、確認がまだであることを教える
+    if (user.emailVerifiedAt === null) return res.status(403).json({ detail: &#x27;メールアドレスを確認してください&#x27; });
+    res.json({ id: user.id, email: user.email });
+  });
+
+  return app;
+}
+
+if (import.meta.main) {
+  const app = createEmailApp({ mailer: createSmtpMailer() });
+  app.listen(9637, &#x27;127.0.0.1&#x27;, () =&gt; console.log(&#x27;http://127.0.0.1:9637&#x27;));
+}</pre></div></details></div>
+<div class="sample" id="f-samples-mail-errors-ts"><h4>samples/mail-errors.ts</h4><pre class="code js" data-cap="samples/mail-errors.ts">// 3.3節: 送れなかったとき、nodemailer はどんなエラーを投げるか
+// 動かし方: node samples/mail-errors.ts   （先に npm run mail。Mailpit では、決まった宛先で失敗させる仕組みが無い）
+import nodemailer from &#x27;nodemailer&#x27;;
+
+const transporter = nodemailer.createTransport({ host: &#x27;127.0.0.1&#x27;, port: 1025, secure: false });
+const broken = nodemailer.createTransport({ host: &#x27;127.0.0.1&#x27;, port: 1026, secure: false }); // だれも待っていないポート
+
+const tries = [
+  { label: &#x27;一時的な失敗（451）&#x27;, transporter, to: &#x27;temp-fail@example.com&#x27; },
+  { label: &#x27;ずっと失敗（550）&#x27;, transporter, to: &#x27;no-such-user@example.com&#x27; },
+  { label: &#x27;つながらない&#x27;, transporter: broken, to: &#x27;alice@example.com&#x27; },
+];
+
+for (const { label, transporter: t, to } of tries) {
+  try {
+    await t.sendMail({ from: &#x27;no-reply@example.test&#x27;, to, subject: &#x27;テスト&#x27;, text: &#x27;テスト&#x27; });
+    console.log(label, &#x27;→ 送れた&#x27;);
+  } catch (err) {
+    // nodemailer のエラーには、code・responseCode・permanent が付く（付かないこともあるので、in で確かめる）
+    if (err instanceof Error) {
+      const info = {
+        code: &#x27;code&#x27; in err ? err.code : undefined,
+        responseCode: &#x27;responseCode&#x27; in err ? err.responseCode : undefined,
+        permanent: &#x27;permanent&#x27; in err ? err.permanent : undefined,
+      };
+      console.log(label, &#x27;→&#x27;, info);
+    }
+  }
+}</pre></div>
+<div class="sample" id="f-samples-mailer-ts"><h4>samples/mailer.ts</h4><pre class="code js" data-cap="samples/mailer.ts">// 3.2節: アプリから使う「メールを送る部品」。nodemailer を中に隠して、send(mail) だけを見せる
+import nodemailer from &#x27;nodemailer&#x27;;
+
+export type Mail = { to: string; subject: string; text: string; html?: string };
+
+/** アプリが使う形。テストでは、送らずに配列に覚えるだけの偽物に取り替える */
+export type Mailer = { send(mail: Mail): Promise&lt;void&gt; };
+
+export function createSmtpMailer({
+  host = process.env.SMTP_HOST ?? &#x27;127.0.0.1&#x27;,
+  port = Number(process.env.SMTP_PORT ?? 1025),
+  from = process.env.MAIL_FROM ?? &#x27;&quot;タスク管理&quot; &lt;no-reply@example.test&gt;&#x27;,
+} = {}): Mailer {
+  const transporter = nodemailer.createTransport({ host, port, secure: false });
+  return {
+    async send(mail) {
+      await transporter.sendMail({ from, ...mail });
+    },
+  };
+}
+
+/** テストと練習のための偽物: 送らずに、sent に覚えるだけ */
+export function createMemoryMailer() {
+  const sent: Mail[] = [];
+  const mailer: Mailer = {
+    async send(mail) {
+      sent.push(mail);
+    },
+  };
+  return { mailer, sent };
+}</pre></div>
+<div class="sample" id="f-samples-mails-ts"><h4>samples/mails.ts</h4><details class="code-fold"><summary>コードを見る（49 行）</summary><div class="inner"><pre class="code js" data-cap="samples/mails.ts">// 5.1節: 送るメールの中身を作る関数。テキストと HTML の両方を作る
+import type { Mail } from &#x27;./mailer.ts&#x27;;
+
+/** HTML に入れる文字を、ただの文字にする（第4部 第21章） */
+export function escapeHtml(text: string): string {
+  return text
+    .replaceAll(&#x27;&amp;&#x27;, &#x27;&amp;amp;&#x27;)
+    .replaceAll(&#x27;&lt;&#x27;, &#x27;&amp;lt;&#x27;)
+    .replaceAll(&#x27;&gt;&#x27;, &#x27;&amp;gt;&#x27;)
+    .replaceAll(&#x27;&quot;&#x27;, &#x27;&amp;quot;&#x27;)
+    .replaceAll(&quot;&#x27;&quot;, &#x27;&amp;#39;&#x27;);
+}
+
+/** 登録の確認のメール */
+export function buildVerifyMail(to: string, link: string): Mail {
+  return {
+    to,
+    subject: &#x27;メールアドレスの確認&#x27;,
+    text: [
+      &#x27;タスク管理への登録を受け付けました。&#x27;,
+      &#x27;次のリンクを開いて、メールアドレスを確認してください（24時間有効）。&#x27;,
+      &#x27;&#x27;,
+      link,
+      &#x27;&#x27;,
+      &#x27;このメールに心当たりが無ければ、何もしなくてかまいません。&#x27;,
+    ].join(&#x27;\n&#x27;),
+    html: [
+      &#x27;&lt;p&gt;タスク管理への登録を受け付けました。&lt;/p&gt;&#x27;,
+      &#x27;&lt;p&gt;次のリンクを開いて、メールアドレスを確認してください（24時間有効）。&lt;/p&gt;&#x27;,
+      `&lt;p&gt;&lt;a href=&quot;${escapeHtml(link)}&quot;&gt;メールアドレスを確認する&lt;/a&gt;&lt;/p&gt;`,
+      &#x27;&lt;p&gt;このメールに心当たりが無ければ、何もしなくてかまいません。&lt;/p&gt;&#x27;,
+    ].join(&#x27;\n&#x27;),
+  };
+}
+
+/** 登録済みのアドレスで、もう一度登録しようとしたときのメール（5.3節） */
+export function buildAlreadyRegisteredMail(to: string, loginUrl: string): Mail {
+  return {
+    to,
+    subject: &#x27;登録済みのメールアドレスです&#x27;,
+    text: [
+      &#x27;このメールアドレスは、すでに登録されています。&#x27;,
+      `ログインはこちら: ${loginUrl}`,
+      &#x27;パスワードを忘れたときは、ログインの画面から再設定できます。&#x27;,
+      &#x27;&#x27;,
+      &#x27;このメールに心当たりが無ければ、何もしなくてかまいません。&#x27;,
+    ].join(&#x27;\n&#x27;),
+  };
+}</pre></div></details></div>
+<div class="sample" id="f-samples-password-ts"><h4>samples/password.ts</h4><details class="code-fold"><summary>コードを見る（46 行）</summary><div class="inner"><pre class="code js" data-cap="samples/password.ts">// 第51章 3節の password.ts のコピー（email-app.ts で使う）
+// 保存する形（PHC 文字列）: $argon2id$v=19$m=19456,t=2,p=1$&lt;ソルト&gt;$&lt;ハッシュ&gt;
+import { argon2, randomBytes, timingSafeEqual } from &#x27;node:crypto&#x27;;
+import { promisify } from &#x27;node:util&#x27;;
+
+const argon2Async = promisify(argon2);
+
+/** 計算の重さ。m はメモリ（KiB）、t は繰り返しの回数、p は並列の数（OWASP のおすすめの値） */
+export const PARAMS = { m: 19456, t: 2, p: 1 };
+
+type Params = { m: number; t: number; p: number };
+
+/** PHC 文字列の中の base64 は、最後の = を付けない */
+const b64 = (buf: Buffer) =&gt; buf.toString(&#x27;base64&#x27;).replace(/=+$/, &#x27;&#x27;);
+
+function derive(password: string, salt: Buffer, params: Params): Promise&lt;Buffer&gt; {
+  return argon2Async(&#x27;argon2id&#x27;, {
+    message: password,
+    nonce: salt,
+    memory: params.m,
+    passes: params.t,
+    parallelism: params.p,
+    tagLength: 32,
+  });
+}
+
+/** パスワードを PHC 文字列にする。同じパスワードでも、毎回違う文字列になる（ソルトが毎回違うので） */
+export async function hashPassword(password: string): Promise&lt;string&gt; {
+  const salt = randomBytes(16);
+  const hash = await derive(password, salt, PARAMS);
+  return `$argon2id$v=19$m=${PARAMS.m},t=${PARAMS.t},p=${PARAMS.p}$${b64(salt)}$${b64(hash)}`;
+}
+
+const PHC = /^\$argon2id\$v=19\$m=(\d+),t=(\d+),p=(\d+)\$([A-Za-z0-9+/]+)\$([A-Za-z0-9+/]+)$/;
+
+/** PHC 文字列とパスワードが合うか。形がおかしい文字列なら false */
+export async function verifyPassword(stored: string, password: string): Promise&lt;boolean&gt; {
+  const m = PHC.exec(stored);
+  if (m === null) return false;
+  const params = { m: Number(m[1]), t: Number(m[2]), p: Number(m[3]) };
+  const salt = Buffer.from(m[4] ?? &#x27;&#x27;, &#x27;base64&#x27;);
+  const expected = Buffer.from(m[5] ?? &#x27;&#x27;, &#x27;base64&#x27;);
+  const actual = await derive(password, salt, params);
+  // 長さが違うと timingSafeEqual は例外を投げるので、先に比べる。比べる時間は、どこまで合っているかによらない
+  return actual.length === expected.length &amp;&amp; timingSafeEqual(actual, expected);
+}</pre></div></details></div>
+<div class="sample" id="f-samples-send-mail-ts"><h4>samples/send-mail.ts</h4><pre class="code js" data-cap="samples/send-mail.ts">// 3.1節: nodemailer で、練習用の SMTP サーバ（Mailpit か tools/fake-smtp.ts）にメールを送る
+// 動かし方: node samples/send-mail.ts   （先に、別のターミナルで Mailpit か npm run mail を動かしておく）
+import nodemailer from &#x27;nodemailer&#x27;;
+
+const transporter = nodemailer.createTransport({
+  host: process.env.SMTP_HOST ?? &#x27;127.0.0.1&#x27;,
+  port: Number(process.env.SMTP_PORT ?? 1025),
+  secure: false, // 最初から TLS でつなぐか（465 番のとき true）。練習用のサーバは TLS を使わない
+});
+
+const info = await transporter.sendMail({
+  from: &#x27;&quot;タスク管理&quot; &lt;no-reply@example.test&gt;&#x27;,
+  to: &#x27;alice@example.com&#x27;,
+  subject: &#x27;ねこからのお知らせ&#x27;,
+  text: &#x27;こんにちは、alice さん。\nこれはテキストの本文です。&#x27;,
+  html: &#x27;&lt;p&gt;こんにちは、&lt;b&gt;alice&lt;/b&gt; さん。&lt;/p&gt;&lt;p&gt;これは HTML の本文です。&lt;/p&gt;&#x27;,
+});
+
+console.log(&#x27;messageId:&#x27;, info.messageId);
+console.log(&#x27;accepted:&#x27;, info.accepted);
+console.log(&#x27;response:&#x27;, info.response);</pre></div>
+<div class="sample" id="f-samples-token-ts"><h4>samples/token.ts</h4><pre class="code js" data-cap="samples/token.ts">// 4節: メールのリンクに入れる、1回だけ使えるトークン
+// 保存するのはトークンの SHA-256 だけ。期限と使い道（purpose）を一緒に覚える
+import { createHash, randomBytes } from &#x27;node:crypto&#x27;;
+
+export type Purpose = &#x27;verify&#x27; | &#x27;reset&#x27;;
+
+type TokenRecord = { userId: number; purpose: Purpose; expiresAt: number; usedAt: number | null };
+
+/** 32 バイト（256 ビット）のランダムな値。URL に入れられる base64url にする */
+export function newToken(): string {
+  return randomBytes(32).toString(&#x27;base64url&#x27;);
+}
+
+/** 保存用のハッシュ。トークンは十分に長いランダムな値なので、ソルトも遅いハッシュも要らない */
+export function hashToken(token: string): string {
+  return createHash(&#x27;sha256&#x27;).update(token).digest(&#x27;hex&#x27;);
+}
+
+export function createTokenStore({ now = Date.now } = {}) {
+  /** ハッシュ → 記録。データベースなら、hash の列に一意の索引を付けた表 */
+  const records = new Map&lt;string, TokenRecord&gt;();
+  return {
+    /** トークンを作って、ハッシュだけを覚える。返したトークン（元の値）は、メールに入れて送ったら忘れる */
+    issue(userId: number, purpose: Purpose, ttlMs: number): string {
+      const token = newToken();
+      records.set(hashToken(token), { userId, purpose, expiresAt: now() + ttlMs, usedAt: null });
+      return token;
+    },
+    /** 使えるトークンなら、使ったことにして userId を返す。使えなければ null */
+    consume(token: string, purpose: Purpose): number | null {
+      const record = records.get(hashToken(token));
+      if (record === undefined || record.purpose !== purpose) return null;
+      if (record.usedAt !== null || record.expiresAt &lt;= now()) return null;
+      record.usedAt = now();
+      return record.userId;
+    },
+  };
+}</pre></div>
+<div class="sample" id="f-samples-try-token-ts"><h4>samples/try-token.ts</h4><pre class="code js" data-cap="samples/try-token.ts">// 4.1節: token.ts を試す。時計は自分で進める
+import { createTokenStore, hashToken } from &#x27;./token.ts&#x27;;
+
+let t = 0;
+const store = createTokenStore({ now: () =&gt; t });
+
+const token = store.issue(1, &#x27;verify&#x27;, 24 * 60 * 60 * 1000); // 24時間
+console.log(&#x27;メールに入れる値:&#x27;, token);
+console.log(&#x27;保存する値:     &#x27;, hashToken(token));
+
+console.log(&#x27;reset として使う:&#x27;, store.consume(token, &#x27;reset&#x27;));
+console.log(&#x27;verify として使う:&#x27;, store.consume(token, &#x27;verify&#x27;));
+console.log(&#x27;もう1回使う:     &#x27;, store.consume(token, &#x27;verify&#x27;));
+
+const later = store.issue(2, &#x27;reset&#x27;, 30 * 60 * 1000); // 30分
+t += 31 * 60 * 1000;
+console.log(&#x27;31分後に使う:    &#x27;, store.consume(later, &#x27;reset&#x27;));</pre></div>
+<div class="sample" id="f-samples-tsconfig-json"><h4>samples/tsconfig.json</h4><pre class="code js" data-cap="samples/tsconfig.json">{
+  &quot;extends&quot;: &quot;../../tsconfig.base.json&quot;,
+  &quot;include&quot;: [&quot;.&quot;]
+}</pre></div>
+<h3 id="grp-exercises" data-toc="exercises/ のファイル（練習問題で使う）">exercises/ のファイル（練習問題で使う）</h3>
+<div class="sample" id="f-exercises-mail-queue-test-ts"><h4>exercises/mail-queue.test.ts</h4><details class="code-fold"><summary>コードを見る（93 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/mail-queue.test.ts">// 練習問題7 のテスト
+// 使い方: node --test mail-queue.test.ts
+//   模範解答を試す: MODULE=../solutions/mail-queue.ts node --test mail-queue.test.ts
+import { test } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import path from &#x27;node:path&#x27;;
+import { pathToFileURL } from &#x27;node:url&#x27;;
+import type { Mail } from &#x27;./mailer.ts&#x27;;
+import { typeErrors } from &#x27;./typecheck.ts&#x27;;
+
+const file = path.resolve(import.meta.dirname, process.env.MODULE ?? &#x27;./mail-queue.ts&#x27;);
+const { createMailQueue }: typeof import(&#x27;./mail-queue.ts&#x27;) = await import(pathToFileURL(file).href);
+
+const mail = (to: string): Mail =&gt; ({ to, subject: &#x27;テスト&#x27;, text: &#x27;テスト&#x27; });
+
+/** 呼ばれた順と、同時にいくつ送っていたかを記録する send。1通に ms ミリ秒かかる */
+function slowSender(ms = 20) {
+  const order: string[] = [];
+  let active = 0;
+  let maxActive = 0;
+  const send = async (m: Mail) =&gt; {
+    active++;
+    maxActive = Math.max(maxActive, active);
+    await new Promise((resolve) =&gt; setTimeout(resolve, ms));
+    order.push(m.to);
+    active--;
+  };
+  return { send, order, maxActive: () =&gt; maxActive };
+}
+
+test(&#x27;enqueue はすぐ戻り、送るのは後&#x27;, async () =&gt; {
+  const s = slowSender();
+  const queue = createMailQueue(s.send);
+  const started = Date.now();
+  queue.enqueue(mail(&#x27;alice@example.com&#x27;));
+  assert.ok(Date.now() - started &lt; 15, &#x27;enqueue が送り終わるのを待っています&#x27;);
+  assert.deepEqual(s.order, []);
+  await queue.idle();
+  assert.deepEqual(s.order, [&#x27;alice@example.com&#x27;]);
+});
+
+test(&#x27;入れた順に、1通ずつ送る（同時に送らない）&#x27;, async () =&gt; {
+  const s = slowSender();
+  const queue = createMailQueue(s.send);
+  for (const to of [&#x27;a@example.com&#x27;, &#x27;b@example.com&#x27;, &#x27;c@example.com&#x27;]) queue.enqueue(mail(to));
+  assert.equal(queue.pending(), 2, &#x27;1通目は送っている途中なので、待っているのは 2&#x27;);
+  await queue.idle();
+  assert.deepEqual(s.order, [&#x27;a@example.com&#x27;, &#x27;b@example.com&#x27;, &#x27;c@example.com&#x27;]);
+  assert.equal(s.maxActive(), 1);
+  assert.equal(queue.pending(), 0);
+});
+
+test(&#x27;送っている途中に足したものも送る&#x27;, async () =&gt; {
+  const s = slowSender();
+  const queue = createMailQueue(s.send);
+  queue.enqueue(mail(&#x27;a@example.com&#x27;));
+  await new Promise((resolve) =&gt; setTimeout(resolve, 5));
+  queue.enqueue(mail(&#x27;b@example.com&#x27;));
+  await queue.idle();
+  assert.deepEqual(s.order, [&#x27;a@example.com&#x27;, &#x27;b@example.com&#x27;]);
+});
+
+test(&#x27;失敗しても列は止まらず、onError に渡す&#x27;, async () =&gt; {
+  const failed: [string, unknown][] = [];
+  const err = new Error(&#x27;送れませんでした&#x27;);
+  const sent: string[] = [];
+  const queue = createMailQueue(
+    async (m) =&gt; {
+      if (m.to === &#x27;b@example.com&#x27;) throw err;
+      sent.push(m.to);
+    },
+    { onError: (m, e) =&gt; failed.push([m.to, e]) },
+  );
+  for (const to of [&#x27;a@example.com&#x27;, &#x27;b@example.com&#x27;, &#x27;c@example.com&#x27;]) queue.enqueue(mail(to));
+  await queue.idle();
+  assert.deepEqual(sent, [&#x27;a@example.com&#x27;, &#x27;c@example.com&#x27;]);
+  assert.deepEqual(failed, [[&#x27;b@example.com&#x27;, err]]);
+});
+
+test(&#x27;idle: 何も無ければすぐ解決する。何回呼んでも、いくつ待っても解決する&#x27;, async () =&gt; {
+  const s = slowSender(5);
+  const queue = createMailQueue(s.send);
+  await queue.idle();
+  queue.enqueue(mail(&#x27;a@example.com&#x27;));
+  await Promise.all([queue.idle(), queue.idle()]);
+  queue.enqueue(mail(&#x27;b@example.com&#x27;));
+  await queue.idle();
+  assert.deepEqual(s.order, [&#x27;a@example.com&#x27;, &#x27;b@example.com&#x27;]);
+});
+
+test(&#x27;型: tsc のエラーが無い&#x27;, () =&gt; {
+  assert.deepEqual(typeErrors([file]), []);
+});</pre></div></details></div>
+<div class="sample" id="f-exercises-mail-queue-ts"><h4>exercises/mail-queue.ts</h4><pre class="code js" data-cap="exercises/mail-queue.ts">// 第53章 練習問題7: メールを後ろで1通ずつ送る列（本文7節）
+import type { Mail } from &#x27;./mailer.ts&#x27;;
+
+export function createMailQueue(send: (mail: Mail) =&gt; Promise&lt;void&gt;, { onError = (_mail: Mail, _err: unknown) =&gt; {} } = {}) {
+  // ここを書く
+  void [send, onError];
+  return {
+    /** 列に足すだけで、すぐ戻る（送り終わるのを待たない） */
+    enqueue(mail: Mail): void {
+      throw new Error(`まだ書いていません: ${mail.to}`);
+    },
+    /** まだ送っていない数（送っている途中の1通は含めない） */
+    pending(): number {
+      throw new Error(&#x27;まだ書いていません&#x27;);
+    },
+    /** 列が空になり、送っている途中のものも終わったら解決する Promise */
+    idle(): Promise&lt;void&gt; {
+      throw new Error(&#x27;まだ書いていません&#x27;);
+    },
+  };
+}</pre></div>
+<div class="sample" id="f-exercises-mailer-ts"><h4>exercises/mailer.ts</h4><pre class="code js" data-cap="exercises/mailer.ts">// 本文3.2節の mailer.ts のコピー（練習問題6〜8で使う。書き換えなくてよい）
+import nodemailer from &#x27;nodemailer&#x27;;
+
+export type Mail = { to: string; subject: string; text: string; html?: string };
+
+/** アプリが使う形。テストでは、送らずに配列に覚えるだけの偽物に取り替える */
+export type Mailer = { send(mail: Mail): Promise&lt;void&gt; };
+
+export function createSmtpMailer({
+  host = process.env.SMTP_HOST ?? &#x27;127.0.0.1&#x27;,
+  port = Number(process.env.SMTP_PORT ?? 1025),
+  from = process.env.MAIL_FROM ?? &#x27;&quot;タスク管理&quot; &lt;no-reply@example.test&gt;&#x27;,
+} = {}): Mailer {
+  const transporter = nodemailer.createTransport({ host, port, secure: false });
+  return {
+    async send(mail) {
+      await transporter.sendMail({ from, ...mail });
+    },
+  };
+}
+
+/** テストと練習のための偽物: 送らずに、sent に覚えるだけ */
+export function createMemoryMailer() {
+  const sent: Mail[] = [];
+  const mailer: Mailer = {
+    async send(mail) {
+      sent.push(mail);
+    },
+  };
+  return { mailer, sent };
+}</pre></div>
+<div class="sample" id="f-exercises-mails-ts"><h4>exercises/mails.ts</h4><details class="code-fold"><summary>コードを見る（49 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/mails.ts">// 本文5.1節の mails.ts のコピー（練習問題8で使う。書き換えなくてよい）
+import type { Mail } from &#x27;./mailer.ts&#x27;;
+
+/** HTML に入れる文字を、ただの文字にする（第4部 第21章） */
+export function escapeHtml(text: string): string {
+  return text
+    .replaceAll(&#x27;&amp;&#x27;, &#x27;&amp;amp;&#x27;)
+    .replaceAll(&#x27;&lt;&#x27;, &#x27;&amp;lt;&#x27;)
+    .replaceAll(&#x27;&gt;&#x27;, &#x27;&amp;gt;&#x27;)
+    .replaceAll(&#x27;&quot;&#x27;, &#x27;&amp;quot;&#x27;)
+    .replaceAll(&quot;&#x27;&quot;, &#x27;&amp;#39;&#x27;);
+}
+
+/** 登録の確認のメール */
+export function buildVerifyMail(to: string, link: string): Mail {
+  return {
+    to,
+    subject: &#x27;メールアドレスの確認&#x27;,
+    text: [
+      &#x27;タスク管理への登録を受け付けました。&#x27;,
+      &#x27;次のリンクを開いて、メールアドレスを確認してください（24時間有効）。&#x27;,
+      &#x27;&#x27;,
+      link,
+      &#x27;&#x27;,
+      &#x27;このメールに心当たりが無ければ、何もしなくてかまいません。&#x27;,
+    ].join(&#x27;\n&#x27;),
+    html: [
+      &#x27;&lt;p&gt;タスク管理への登録を受け付けました。&lt;/p&gt;&#x27;,
+      &#x27;&lt;p&gt;次のリンクを開いて、メールアドレスを確認してください（24時間有効）。&lt;/p&gt;&#x27;,
+      `&lt;p&gt;&lt;a href=&quot;${escapeHtml(link)}&quot;&gt;メールアドレスを確認する&lt;/a&gt;&lt;/p&gt;`,
+      &#x27;&lt;p&gt;このメールに心当たりが無ければ、何もしなくてかまいません。&lt;/p&gt;&#x27;,
+    ].join(&#x27;\n&#x27;),
+  };
+}
+
+/** 登録済みのアドレスで、もう一度登録しようとしたときのメール（5.3節） */
+export function buildAlreadyRegisteredMail(to: string, loginUrl: string): Mail {
+  return {
+    to,
+    subject: &#x27;登録済みのメールアドレスです&#x27;,
+    text: [
+      &#x27;このメールアドレスは、すでに登録されています。&#x27;,
+      `ログインはこちら: ${loginUrl}`,
+      &#x27;パスワードを忘れたときは、ログインの画面から再設定できます。&#x27;,
+      &#x27;&#x27;,
+      &#x27;このメールに心当たりが無ければ、何もしなくてかまいません。&#x27;,
+    ].join(&#x27;\n&#x27;),
+  };
+}</pre></div></details></div>
+<div class="sample" id="f-exercises-password-ts"><h4>exercises/password.ts</h4><details class="code-fold"><summary>コードを見る（46 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/password.ts">// 第51章 3節の password.ts のコピー（練習問題8で使う。書き換えなくてよい）
+// 保存する形（PHC 文字列）: $argon2id$v=19$m=19456,t=2,p=1$&lt;ソルト&gt;$&lt;ハッシュ&gt;
+import { argon2, randomBytes, timingSafeEqual } from &#x27;node:crypto&#x27;;
+import { promisify } from &#x27;node:util&#x27;;
+
+const argon2Async = promisify(argon2);
+
+/** 計算の重さ。m はメモリ（KiB）、t は繰り返しの回数、p は並列の数（OWASP のおすすめの値） */
+export const PARAMS = { m: 19456, t: 2, p: 1 };
+
+type Params = { m: number; t: number; p: number };
+
+/** PHC 文字列の中の base64 は、最後の = を付けない */
+const b64 = (buf: Buffer) =&gt; buf.toString(&#x27;base64&#x27;).replace(/=+$/, &#x27;&#x27;);
+
+function derive(password: string, salt: Buffer, params: Params): Promise&lt;Buffer&gt; {
+  return argon2Async(&#x27;argon2id&#x27;, {
+    message: password,
+    nonce: salt,
+    memory: params.m,
+    passes: params.t,
+    parallelism: params.p,
+    tagLength: 32,
+  });
+}
+
+/** パスワードを PHC 文字列にする。同じパスワードでも、毎回違う文字列になる（ソルトが毎回違うので） */
+export async function hashPassword(password: string): Promise&lt;string&gt; {
+  const salt = randomBytes(16);
+  const hash = await derive(password, salt, PARAMS);
+  return `$argon2id$v=19$m=${PARAMS.m},t=${PARAMS.t},p=${PARAMS.p}$${b64(salt)}$${b64(hash)}`;
+}
+
+const PHC = /^\$argon2id\$v=19\$m=(\d+),t=(\d+),p=(\d+)\$([A-Za-z0-9+/]+)\$([A-Za-z0-9+/]+)$/;
+
+/** PHC 文字列とパスワードが合うか。形がおかしい文字列なら false */
+export async function verifyPassword(stored: string, password: string): Promise&lt;boolean&gt; {
+  const m = PHC.exec(stored);
+  if (m === null) return false;
+  const params = { m: Number(m[1]), t: Number(m[2]), p: Number(m[3]) };
+  const salt = Buffer.from(m[4] ?? &#x27;&#x27;, &#x27;base64&#x27;);
+  const expected = Buffer.from(m[5] ?? &#x27;&#x27;, &#x27;base64&#x27;);
+  const actual = await derive(password, salt, params);
+  // 長さが違うと timingSafeEqual は例外を投げるので、先に比べる。比べる時間は、どこまで合っているかによらない
+  return actual.length === expected.length &amp;&amp; timingSafeEqual(actual, expected);
+}</pre></div></details></div>
+<div class="sample" id="f-exercises-predict-md"><h4>exercises/predict.md</h4><details class="code-fold"><summary>コードを見る（53 行）</summary><div class="inner"><pre class="code sh-file" data-cap="exercises/predict.md"># 練習問題4 考えて答える
+
+本文を読み返しながら、それぞれ2〜4行で答えてください。答えは、このファイルの「答え:」の後に書いてかまいません。模範解答は [../solutions/README.md](../solutions/README.md) の「問題4」にあります。
+
+## (1) 封筒と便せん
+
+2.2節の `nc` の会話で、`RCPT TO:&lt;alice@example.com&gt;` のまま、本文の `To:` ヘッダを `To: bob@example.com` にして送ると、メールはだれに届き、`To:` の欄には何と出るでしょう。`fake-smtp.ts` で確かめてください（`curl -s &#x27;http://127.0.0.1:8025/api/messages?full=1&#x27;` の `to` と `headers.to`）。
+
+答え:
+
+## (2) トークンをそのまま保存すると
+
+4節の `createTokenStore` が、ハッシュではなくトークンそのものを `Map` のキーにしていたとします。データベース（この `Map`）の中身が漏れたとき、何ができてしまうでしょう。パスワードと違い、SHA-256 のような速いハッシュでよい理由も書いてください。
+
+答え:
+
+## (3) 確認のリンクを GET で
+
+`GET /verify?token=…` を開いただけで確認が済む作りにすると、どんなことが起きるでしょう。本文5.2節で挙げた以外に、もう1つ考えてください（ヒント: ブラウザの履歴、`Referer`、アクセスのログ）。
+
+答え:
+
+## (4) 応答から分かること
+
+次の2つのアプリの、登録の API の応答を比べます。どちらも、メールアドレスの形が正しいときの応答です。
+
+| | 新しいアドレス | 登録済みのアドレス |
+| --- | --- | --- |
+| A | 201 `{&quot;id&quot;:5}` | 409 `{&quot;detail&quot;:&quot;登録済みです&quot;}` |
+| B | 202 `{&quot;detail&quot;:&quot;確認のメールを送りました…&quot;}`（約 60ms） | 202 `{&quot;detail&quot;:&quot;確認のメールを送りました…&quot;}`（約 2ms） |
+
+A の問題と、B にまだ残っている問題を、それぞれ書いてください。
+
+答え:
+
+## (5) 4xx と 5xx
+
+`sendMail` が、次のエラーで失敗しました。それぞれ、やり直すべきでしょうか。
+
+| | `code` | `responseCode` | 答え |
+| --- | --- | --- | --- |
+| a | `EENVELOPE` | 550 | |
+| b | `EENVELOPE` | 452 | |
+| c | `ESOCKET` | なし | |
+| d | `EAUTH` | 535 | |
+
+答え:
+
+## (6) 「パスワードを忘れた」の後で
+
+パスワードの再設定（6節）が済んだ後も、そのまま残しておくと困るものを2つ挙げてください（ヒント: 第52章 8節、本文4節）。
+
+答え:</pre></div></details></div>
+<div class="sample" id="f-exercises-reset-app-test-ts"><h4>exercises/reset-app.test.ts</h4><details class="code-fold"><summary>コードを見る（142 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/reset-app.test.ts">// 練習問題8 のテスト。メールは送らずに、createMemoryMailer の sent に覚えたものを見る
+// 使い方: node --test reset-app.test.ts
+//   模範解答を試す: MODULE=../solutions/reset-app.ts node --test reset-app.test.ts
+import { test } from &#x27;node:test&#x27;;
+import type { TestContext } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import type { AddressInfo } from &#x27;node:net&#x27;;
+import path from &#x27;node:path&#x27;;
+import { pathToFileURL } from &#x27;node:url&#x27;;
+import { createMemoryMailer } from &#x27;./mailer.ts&#x27;;
+import { typeErrors } from &#x27;./typecheck.ts&#x27;;
+
+const file = path.resolve(import.meta.dirname, process.env.MODULE ?? &#x27;./reset-app.ts&#x27;);
+const { createResetApp }: typeof import(&#x27;./reset-app.ts&#x27;) = await import(pathToFileURL(file).href);
+
+const alice = { email: &#x27;alice@example.com&#x27;, password: &#x27;neko-to-inu-to-tori&#x27; };
+const NEW_PASSWORD = &#x27;tori-to-sakana-to-kame&#x27;;
+
+async function setup(t: TestContext) {
+  let now = Date.UTC(2026, 10, 18, 9, 0, 0);
+  const { mailer, sent } = createMemoryMailer();
+  const app = createResetApp({ mailer, baseUrl: &#x27;http://127.0.0.1:9637&#x27;, now: () =&gt; now });
+  const server = app.listen(0, &#x27;127.0.0.1&#x27;);
+  await new Promise((resolve) =&gt; server.once(&#x27;listening&#x27;, resolve));
+  t.after(() =&gt; server.close());
+  const { port } = server.address() as AddressInfo;
+  async function post(url: string, body: unknown, form = false) {
+    const res = await fetch(`http://127.0.0.1:${port}${url}`, {
+      method: &#x27;POST&#x27;,
+      headers: { &#x27;content-type&#x27;: form ? &#x27;application/x-www-form-urlencoded&#x27; : &#x27;application/json&#x27; },
+      body: form ? new URLSearchParams(body as Record&lt;string, string&gt;).toString() : JSON.stringify(body),
+      signal: AbortSignal.timeout(5000),
+    });
+    const text = await res.text();
+    const json: unknown = res.headers.get(&#x27;content-type&#x27;)?.includes(&#x27;json&#x27;) ? JSON.parse(text) : text;
+    return { status: res.status, json };
+  }
+  /** 最後に送ったメールの本文から、token= の後を取り出す */
+  function lastToken(kind: &#x27;verify&#x27; | &#x27;reset&#x27;) {
+    const mail = sent.findLast((m) =&gt; m.text.includes(`/${kind}?token=`));
+    const m = mail === undefined ? null : new RegExp(`/${kind}\\?token=([A-Za-z0-9_-]+)`).exec(mail.text);
+    assert.ok(m?.[1], `${kind} のリンクが入ったメールがありません`);
+    return m[1];
+  }
+  /** 登録して、確認まで済ませる */
+  async function registerAndVerify() {
+    await post(&#x27;/api/register&#x27;, alice);
+    await post(&#x27;/verify&#x27;, { token: lastToken(&#x27;verify&#x27;) }, true);
+    sent.length = 0;
+  }
+  const advance = (ms: number) =&gt; (now += ms);
+  return { post, sent, lastToken, registerAndVerify, advance };
+}
+
+test(&#x27;前半（本文5節と同じ）: 登録 → 確認する前は 403 → 確認したら 200&#x27;, async (t) =&gt; {
+  const s = await setup(t);
+  assert.equal((await s.post(&#x27;/api/register&#x27;, alice)).status, 202);
+  assert.equal((await s.post(&#x27;/api/login&#x27;, alice)).status, 403);
+  await s.post(&#x27;/verify&#x27;, { token: s.lastToken(&#x27;verify&#x27;) }, true);
+  assert.equal((await s.post(&#x27;/api/login&#x27;, alice)).status, 200);
+});
+
+test(&#x27;forgot: 登録している人にだけメールを送る。応答はどちらも同じ 202&#x27;, async (t) =&gt; {
+  const s = await setup(t);
+  await s.registerAndVerify();
+  const known = await s.post(&#x27;/api/password/forgot&#x27;, { email: &#x27; Alice@Example.com &#x27; });
+  const unknown = await s.post(&#x27;/api/password/forgot&#x27;, { email: &#x27;nobody@example.com&#x27; });
+  assert.equal(known.status, 202);
+  assert.equal(unknown.status, 202);
+  assert.deepEqual(known.json, unknown.json);
+  assert.equal(s.sent.length, 1);
+  assert.equal(s.sent[0]?.to, &#x27;alice@example.com&#x27;);
+  assert.match(s.sent[0]?.text ?? &#x27;&#x27;, /http:\/\/127\.0\.0\.1:9637\/reset\?token=[A-Za-z0-9_-]{43}/);
+});
+
+test(&#x27;forgot: email が無ければ 400&#x27;, async (t) =&gt; {
+  const s = await setup(t);
+  assert.equal((await s.post(&#x27;/api/password/forgot&#x27;, {})).status, 400);
+});
+
+test(&#x27;reset: 新しいパスワードでログインでき、古いパスワードではできなくなる。リンクは1回だけ&#x27;, async (t) =&gt; {
+  const s = await setup(t);
+  await s.registerAndVerify();
+  await s.post(&#x27;/api/password/forgot&#x27;, { email: alice.email });
+  const token = s.lastToken(&#x27;reset&#x27;);
+  assert.equal((await s.post(&#x27;/api/password/reset&#x27;, { token, newPassword: NEW_PASSWORD })).status, 204);
+  assert.equal((await s.post(&#x27;/api/login&#x27;, alice)).status, 401);
+  assert.equal((await s.post(&#x27;/api/login&#x27;, { ...alice, password: NEW_PASSWORD })).status, 200);
+  const again = await s.post(&#x27;/api/password/reset&#x27;, { token, newPassword: &#x27;another-password-123&#x27; });
+  assert.equal(again.status, 400);
+  assert.deepEqual(again.json, { detail: &#x27;リンクが正しくないか、期限が切れています&#x27; });
+});
+
+test(&#x27;reset: 30分たったリンクは使えない（29分なら使える）&#x27;, async (t) =&gt; {
+  const s = await setup(t);
+  await s.registerAndVerify();
+  await s.post(&#x27;/api/password/forgot&#x27;, { email: alice.email });
+  const token = s.lastToken(&#x27;reset&#x27;);
+  s.advance(30 * 60 * 1000);
+  assert.equal((await s.post(&#x27;/api/password/reset&#x27;, { token, newPassword: NEW_PASSWORD })).status, 400);
+  s.advance(60 * 1000);
+  await s.post(&#x27;/api/password/forgot&#x27;, { email: alice.email });
+  const second = s.lastToken(&#x27;reset&#x27;);
+  s.advance(29 * 60 * 1000);
+  assert.equal((await s.post(&#x27;/api/password/reset&#x27;, { token: second, newPassword: NEW_PASSWORD })).status, 204);
+});
+
+test(&#x27;reset: 確認のトークンは使えない。形が違えば 400、新しいパスワードが短ければ 400&#x27;, async (t) =&gt; {
+  const s = await setup(t);
+  await s.post(&#x27;/api/register&#x27;, alice);
+  const verifyToken = s.lastToken(&#x27;verify&#x27;);
+  assert.equal((await s.post(&#x27;/api/password/reset&#x27;, { token: verifyToken, newPassword: NEW_PASSWORD })).status, 400);
+  assert.equal((await s.post(&#x27;/api/password/reset&#x27;, { newPassword: NEW_PASSWORD })).status, 400);
+  await s.post(&#x27;/api/password/forgot&#x27;, { email: alice.email });
+  const token = s.lastToken(&#x27;reset&#x27;);
+  assert.equal((await s.post(&#x27;/api/password/reset&#x27;, { token, newPassword: &#x27;short&#x27; })).status, 400);
+  assert.equal((await s.post(&#x27;/api/password/reset&#x27;, { token, newPassword: NEW_PASSWORD })).status, 204, &#x27;短いパスワードで失敗しても、リンクは使っていない&#x27;);
+});
+
+test(&#x27;reset: 確認がまだの人も、再設定したら確認できたことになる&#x27;, async (t) =&gt; {
+  const s = await setup(t);
+  await s.post(&#x27;/api/register&#x27;, alice);
+  await s.post(&#x27;/api/password/forgot&#x27;, { email: alice.email });
+  await s.post(&#x27;/api/password/reset&#x27;, { token: s.lastToken(&#x27;reset&#x27;), newPassword: NEW_PASSWORD });
+  assert.equal((await s.post(&#x27;/api/login&#x27;, { ...alice, password: NEW_PASSWORD })).status, 200);
+});
+
+test(&#x27;forgot: 同じアドレスへは1分に1通まで（応答は同じ 202）&#x27;, async (t) =&gt; {
+  const s = await setup(t);
+  await s.registerAndVerify();
+  assert.equal((await s.post(&#x27;/api/password/forgot&#x27;, { email: alice.email })).status, 202);
+  s.advance(59 * 1000);
+  assert.equal((await s.post(&#x27;/api/password/forgot&#x27;, { email: alice.email })).status, 202);
+  assert.equal(s.sent.length, 1);
+  s.advance(1000);
+  await s.post(&#x27;/api/password/forgot&#x27;, { email: alice.email });
+  assert.equal(s.sent.length, 2);
+});
+
+test(&#x27;型: tsc のエラーが無い&#x27;, () =&gt; {
+  assert.deepEqual(typeErrors([file]), []);
+});</pre></div></details></div>
+<div class="sample" id="f-exercises-reset-app-ts"><h4>exercises/reset-app.ts</h4><details class="code-fold"><summary>コードを見る（97 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/reset-app.ts">// 第53章 練習問題8: パスワードを忘れたときの再設定（本文6節）
+// 前半（登録・確認・ログイン）は本文5節の email-app.ts と同じ。最後の「ここを書く」に、2つの API を足す
+import express from &#x27;express&#x27;;
+import { z } from &#x27;zod&#x27;;
+import type { Mail, Mailer } from &#x27;./mailer.ts&#x27;;
+import { buildAlreadyRegisteredMail, buildVerifyMail, escapeHtml } from &#x27;./mails.ts&#x27;;
+import { hashPassword, verifyPassword } from &#x27;./password.ts&#x27;;
+import { createTokenStore } from &#x27;./token.ts&#x27;;
+
+type User = { id: number; email: string; passwordHash: string; emailVerifiedAt: number | null };
+
+const Register = z.object({
+  email: z.string().trim().toLowerCase().max(254).pipe(z.email()),
+  password: z.string().min(12).max(128),
+});
+const Login = z.object({ email: z.string().trim().toLowerCase(), password: z.string().min(1).max(256) });
+
+const DAY = 24 * 60 * 60 * 1000;
+const DUMMY_HASH = await hashPassword(&#x27;dev-only-dummy-password&#x27;);
+
+function page(title: string, body: string): string {
+  return `&lt;!doctype html&gt;&lt;html lang=&quot;ja&quot;&gt;&lt;meta charset=&quot;utf-8&quot;&gt;&lt;title&gt;${escapeHtml(title)}&lt;/title&gt;&lt;h1&gt;${escapeHtml(title)}&lt;/h1&gt;${body}&lt;/html&gt;`;
+}
+
+export function createResetApp({ mailer, baseUrl = &#x27;http://127.0.0.1:9637&#x27;, now = Date.now }: { mailer: Mailer; baseUrl?: string; now?: () =&gt; number }) {
+  const users = new Map&lt;string, User&gt;();
+  let nextId = 1;
+  const tokens = createTokenStore({ now });
+
+  function deliver(mail: Mail) {
+    mailer.send(mail).catch((err: unknown) =&gt; console.error(&#x27;メールを送れませんでした&#x27;, mail.to, err));
+  }
+
+  function sendVerifyMail(user: User) {
+    const token = tokens.issue(user.id, &#x27;verify&#x27;, DAY);
+    deliver(buildVerifyMail(user.email, `${baseUrl}/verify?token=${token}`));
+  }
+
+  const app = express();
+  app.use(express.json());
+  app.use(express.urlencoded({ extended: false }));
+
+  app.post(&#x27;/api/register&#x27;, async (req, res) =&gt; {
+    const parsed = Register.safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ detail: &#x27;email と password（12〜128文字）を送ってください&#x27; });
+    const { email, password } = parsed.data;
+    const passwordHash = await hashPassword(password);
+    const existing = users.get(email);
+    if (existing === undefined) {
+      const user: User = { id: nextId++, email, passwordHash, emailVerifiedAt: null };
+      users.set(email, user);
+      sendVerifyMail(user);
+    } else if (existing.emailVerifiedAt === null) {
+      existing.passwordHash = passwordHash;
+      sendVerifyMail(existing);
+    } else {
+      deliver(buildAlreadyRegisteredMail(email, `${baseUrl}/login`));
+    }
+    res.status(202).json({ detail: &#x27;確認のメールを送りました。メールのリンクを開いてください&#x27; });
+  });
+
+  app.get(&#x27;/verify&#x27;, (req, res) =&gt; {
+    const token = typeof req.query.token === &#x27;string&#x27; ? req.query.token : &#x27;&#x27;;
+    res.type(&#x27;html&#x27;).send(
+      page(
+        &#x27;メールアドレスの確認&#x27;,
+        `&lt;form method=&quot;post&quot; action=&quot;/verify&quot;&gt;&lt;input type=&quot;hidden&quot; name=&quot;token&quot; value=&quot;${escapeHtml(token)}&quot;&gt;&lt;button&gt;確認する&lt;/button&gt;&lt;/form&gt;`,
+      ),
+    );
+  });
+
+  app.post(&#x27;/verify&#x27;, (req, res) =&gt; {
+    const body: unknown = req.body;
+    const token = typeof body === &#x27;object&#x27; &amp;&amp; body !== null &amp;&amp; &#x27;token&#x27; in body &amp;&amp; typeof body.token === &#x27;string&#x27; ? body.token : &#x27;&#x27;;
+    const userId = tokens.consume(token, &#x27;verify&#x27;);
+    const user = [...users.values()].find((u) =&gt; u.id === userId);
+    if (user === undefined) {
+      return res.status(400).type(&#x27;html&#x27;).send(page(&#x27;確認できませんでした&#x27;, &#x27;&lt;p&gt;リンクが正しくないか、期限が切れています。もう一度登録してください。&lt;/p&gt;&#x27;));
+    }
+    user.emailVerifiedAt = now();
+    res.type(&#x27;html&#x27;).send(page(&#x27;確認できました&#x27;, &#x27;&lt;p&gt;ログインしてください。&lt;/p&gt;&#x27;));
+  });
+
+  app.post(&#x27;/api/login&#x27;, async (req, res) =&gt; {
+    const parsed = Login.safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ detail: &#x27;email と password を送ってください&#x27; });
+    const user = users.get(parsed.data.email);
+    const ok = await verifyPassword(user?.passwordHash ?? DUMMY_HASH, parsed.data.password);
+    if (user === undefined || !ok) return res.status(401).json({ detail: &#x27;メールアドレスかパスワードが違います&#x27; });
+    if (user.emailVerifiedAt === null) return res.status(403).json({ detail: &#x27;メールアドレスを確認してください&#x27; });
+    res.json({ id: user.id, email: user.email });
+  });
+
+  // ここを書く: POST /api/password/forgot と POST /api/password/reset
+
+  return app;
+}</pre></div></details></div>
+<div class="sample" id="f-exercises-reset-mail-test-ts"><h4>exercises/reset-mail.test.ts</h4><pre class="code js" data-cap="exercises/reset-mail.test.ts">// 練習問題1 のテスト
+// 使い方: node --test reset-mail.test.ts
+//   模範解答を試す: MODULE=../solutions/reset-mail.ts node --test reset-mail.test.ts
+import { test } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import path from &#x27;node:path&#x27;;
+import { pathToFileURL } from &#x27;node:url&#x27;;
+import { typeErrors } from &#x27;./typecheck.ts&#x27;;
+
+const file = path.resolve(import.meta.dirname, process.env.MODULE ?? &#x27;./reset-mail.ts&#x27;);
+const { buildResetMail }: typeof import(&#x27;./reset-mail.ts&#x27;) = await import(pathToFileURL(file).href);
+
+const link = &#x27;http://127.0.0.1:9637/reset?token=abc_DEF-123&amp;lang=ja&#x27;;
+
+test(&#x27;宛先と件名&#x27;, () =&gt; {
+  const mail = buildResetMail(&#x27;alice@example.com&#x27;, link, 30);
+  assert.equal(mail.to, &#x27;alice@example.com&#x27;);
+  assert.equal(mail.subject, &#x27;パスワードの再設定&#x27;);
+});
+
+test(&#x27;テキストには、リンクがそのまま1行で入り、有効な分数と「心当たりが無ければ」が入る&#x27;, () =&gt; {
+  const { text } = buildResetMail(&#x27;alice@example.com&#x27;, link, 30);
+  assert.ok(text.split(&#x27;\n&#x27;).includes(link), &#x27;リンクだけの行がありません&#x27;);
+  assert.match(text, /30分/);
+  assert.match(text, /心当たりが無ければ/);
+});
+
+test(&#x27;HTML のリンクは href に入り、&amp; は &amp;amp; になる&#x27;, () =&gt; {
+  const { html } = buildResetMail(&#x27;alice@example.com&#x27;, link, 15);
+  assert.ok(html !== undefined, &#x27;html がありません&#x27;);
+  assert.ok(html.includes(&#x27;href=&quot;http://127.0.0.1:9637/reset?token=abc_DEF-123&amp;amp;lang=ja&quot;&#x27;), html);
+  assert.match(html, /15分/);
+  assert.doesNotMatch(html, /&amp;lang/);
+});
+
+test(&#x27;http・https 以外のリンクは例外&#x27;, () =&gt; {
+  assert.throws(() =&gt; buildResetMail(&#x27;alice@example.com&#x27;, &#x27;javascript:void(0)&#x27;, 30));
+  assert.throws(() =&gt; buildResetMail(&#x27;alice@example.com&#x27;, &#x27;ftp://example.test/x&#x27;, 30));
+  assert.doesNotThrow(() =&gt; buildResetMail(&#x27;alice@example.com&#x27;, &#x27;https://tasks.example.test/reset?token=x&#x27;, 30));
+});
+
+test(&#x27;型: tsc のエラーが無い&#x27;, () =&gt; {
+  assert.deepEqual(typeErrors([file]), []);
+});</pre></div>
+<div class="sample" id="f-exercises-reset-mail-ts"><h4>exercises/reset-mail.ts</h4><pre class="code js" data-cap="exercises/reset-mail.ts">// 第53章 練習問題1: パスワードの再設定のメールを作る（本文5.1節の buildVerifyMail を変える）
+import type { Mail } from &#x27;./mailer.ts&#x27;;
+import { escapeHtml } from &#x27;./mails.ts&#x27;;
+
+export function buildResetMail(to: string, link: string, minutes: number): Mail {
+  // ここを書く
+  void escapeHtml;
+  throw new Error(`まだ書いていません: ${to} ${link} ${minutes}`);
+}</pre></div>
+<div class="sample" id="f-exercises-retry-test-ts"><h4>exercises/retry.test.ts</h4><details class="code-fold"><summary>コードを見る（87 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/retry.test.ts">// 練習問題6 のテスト
+// 使い方: node --test retry.test.ts
+//   模範解答を試す: MODULE=../solutions/retry.ts node --test retry.test.ts
+import { test } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import path from &#x27;node:path&#x27;;
+import { pathToFileURL } from &#x27;node:url&#x27;;
+import type { Mail } from &#x27;./mailer.ts&#x27;;
+import { typeErrors } from &#x27;./typecheck.ts&#x27;;
+
+const file = path.resolve(import.meta.dirname, process.env.MODULE ?? &#x27;./retry.ts&#x27;);
+const { isTransient, sendWithRetry }: typeof import(&#x27;./retry.ts&#x27;) = await import(pathToFileURL(file).href);
+
+const mail: Mail = { to: &#x27;alice@example.com&#x27;, subject: &#x27;テスト&#x27;, text: &#x27;テスト&#x27; };
+
+/** nodemailer のエラーと同じ形のものを作る */
+function smtpError(fields: Record&lt;string, unknown&gt;) {
+  return Object.assign(new Error(&#x27;送れませんでした&#x27;), fields);
+}
+
+/** 決めた順に失敗・成功する send と、待った時間の記録 */
+function script(results: (Error | &#x27;ok&#x27;)[]) {
+  const calls: Mail[] = [];
+  const slept: number[] = [];
+  const send = async (m: Mail) =&gt; {
+    calls.push(m);
+    const r = results.shift();
+    if (r !== &#x27;ok&#x27; &amp;&amp; r !== undefined) throw r;
+  };
+  const sleep = async (ms: number) =&gt; {
+    slept.push(ms);
+  };
+  return { send, sleep, calls, slept };
+}
+
+test(&#x27;isTransient: permanent があれば、それで決める&#x27;, () =&gt; {
+  assert.equal(isTransient(smtpError({ code: &#x27;EENVELOPE&#x27;, responseCode: 451, permanent: false })), true);
+  assert.equal(isTransient(smtpError({ code: &#x27;EENVELOPE&#x27;, responseCode: 550, permanent: true })), false);
+});
+
+test(&#x27;isTransient: permanent が無ければ responseCode の 4xx&#x27;, () =&gt; {
+  assert.equal(isTransient(smtpError({ responseCode: 421 })), true);
+  assert.equal(isTransient(smtpError({ responseCode: 554 })), false);
+});
+
+test(&#x27;isTransient: 応答が無ければ code が ESOCKET・ETIMEDOUT・ECONNECTION のとき&#x27;, () =&gt; {
+  assert.equal(isTransient(smtpError({ code: &#x27;ESOCKET&#x27; })), true);
+  assert.equal(isTransient(smtpError({ code: &#x27;ETIMEDOUT&#x27; })), true);
+  assert.equal(isTransient(smtpError({ code: &#x27;ECONNECTION&#x27; })), true);
+  assert.equal(isTransient(smtpError({ code: &#x27;EAUTH&#x27; })), false);
+  assert.equal(isTransient(new Error(&#x27;ふつうのエラー&#x27;)), false);
+  assert.equal(isTransient(&#x27;文字列&#x27;), false);
+  assert.equal(isTransient(null), false);
+});
+
+test(&#x27;一度で送れたら 1 を返し、待たない&#x27;, async () =&gt; {
+  const s = script([&#x27;ok&#x27;]);
+  assert.equal(await sendWithRetry(s.send, mail, { sleep: s.sleep }), 1);
+  assert.deepEqual(s.slept, []);
+});
+
+test(&#x27;一時的な失敗は、1秒・2秒…と待ってやり直す&#x27;, async () =&gt; {
+  const s = script([smtpError({ code: &#x27;ESOCKET&#x27; }), smtpError({ responseCode: 451, permanent: false }), &#x27;ok&#x27;]);
+  assert.equal(await sendWithRetry(s.send, mail, { sleep: s.sleep }), 3);
+  assert.deepEqual(s.slept, [1000, 2000]);
+  assert.equal(s.calls.length, 3);
+  assert.equal(s.calls[0], mail);
+});
+
+test(&#x27;ずっと失敗するものは、やり直さずにそのエラーを投げる&#x27;, async () =&gt; {
+  const err = smtpError({ responseCode: 550, permanent: true });
+  const s = script([err, &#x27;ok&#x27;]);
+  await assert.rejects(sendWithRetry(s.send, mail, { sleep: s.sleep }), (e) =&gt; e === err);
+  assert.equal(s.calls.length, 1);
+});
+
+test(&#x27;retries 回やり直してもだめなら、最後のエラーを投げる（baseDelayMs も効く）&#x27;, async () =&gt; {
+  const errors = [1, 2, 3].map((n) =&gt; smtpError({ code: &#x27;ETIMEDOUT&#x27;, n }));
+  const s = script([...errors]);
+  await assert.rejects(sendWithRetry(s.send, mail, { retries: 2, baseDelayMs: 10, sleep: s.sleep }), (e) =&gt; e === errors[2]);
+  assert.equal(s.calls.length, 3);
+  assert.deepEqual(s.slept, [10, 20]);
+});
+
+test(&#x27;型: tsc のエラーが無い&#x27;, () =&gt; {
+  assert.deepEqual(typeErrors([file]), []);
+});</pre></div></details></div>
+<div class="sample" id="f-exercises-retry-ts"><h4>exercises/retry.ts</h4><pre class="code js" data-cap="exercises/retry.ts">// 第53章 練習問題6: 一時的な失敗だけを、間を空けてやり直す（本文3.3節）
+import type { Mail } from &#x27;./mailer.ts&#x27;;
+
+export type RetryOptions = { retries?: number; baseDelayMs?: number; sleep?: (ms: number) =&gt; Promise&lt;void&gt; };
+
+/** やり直せば届くかもしれない失敗か */
+export function isTransient(err: unknown): boolean {
+  // ここを書く
+  throw new Error(`まだ書いていません: ${String(err)}`);
+}
+
+const realSleep = (ms: number) =&gt; new Promise&lt;void&gt;((resolve) =&gt; setTimeout(resolve, ms));
+
+/** 送れたら、何回目で送れたかを返す。やり直してもだめなら、最後のエラーを投げる */
+export async function sendWithRetry(
+  send: (mail: Mail) =&gt; Promise&lt;void&gt;,
+  mail: Mail,
+  { retries = 3, baseDelayMs = 1000, sleep = realSleep }: RetryOptions = {},
+): Promise&lt;number&gt; {
+  // ここを書く
+  void [send, mail, retries, baseDelayMs, sleep];
+  throw new Error(&#x27;まだ書いていません&#x27;);
+}</pre></div>
+<div class="sample" id="f-exercises-smtp-data-test-ts"><h4>exercises/smtp-data.test.ts</h4><pre class="code js" data-cap="exercises/smtp-data.test.ts">// 練習問題2 のテスト
+// 使い方: node --test smtp-data.test.ts
+//   模範解答を試す: MODULE=../solutions/smtp-data.ts node --test smtp-data.test.ts
+import { test } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import path from &#x27;node:path&#x27;;
+import { pathToFileURL } from &#x27;node:url&#x27;;
+import { typeErrors } from &#x27;./typecheck.ts&#x27;;
+
+const file = path.resolve(import.meta.dirname, process.env.MODULE ?? &#x27;./smtp-data.ts&#x27;);
+const { toSmtpData }: typeof import(&#x27;./smtp-data.ts&#x27;) = await import(pathToFileURL(file).href);
+
+test(&#x27;行の終わりを CRLF にして、最後に . だけの行を足す&#x27;, () =&gt; {
+  assert.equal(toSmtpData(&#x27;Subject: hi\n\nHello&#x27;), &#x27;Subject: hi\r\n\r\nHello\r\n.\r\n&#x27;);
+});
+
+test(&#x27;\\r\\n・\\r・\\n のどれで来ても CRLF になる&#x27;, () =&gt; {
+  assert.equal(toSmtpData(&#x27;a\r\nb\rc\nd&#x27;), &#x27;a\r\nb\r\nc\r\nd\r\n.\r\n&#x27;);
+});
+
+test(&#x27;最後が改行で終わっていても、空の行を足さない&#x27;, () =&gt; {
+  assert.equal(toSmtpData(&#x27;Hello\n&#x27;), &#x27;Hello\r\n.\r\n&#x27;);
+  assert.equal(toSmtpData(&#x27;Hello\r\n&#x27;), &#x27;Hello\r\n.\r\n&#x27;);
+});
+
+test(&#x27;. で始まる行は .. にする（途中の . は変えない）&#x27;, () =&gt; {
+  assert.equal(toSmtpData(&#x27;.\n..a\nb.c\n. end&#x27;), &#x27;..\r\n...a\r\nb.c\r\n.. end\r\n.\r\n&#x27;);
+});
+
+test(&#x27;空の本文&#x27;, () =&gt; {
+  assert.equal(toSmtpData(&#x27;&#x27;), &#x27;.\r\n&#x27;);
+});
+
+test(&#x27;型: tsc のエラーが無い&#x27;, () =&gt; {
+  assert.deepEqual(typeErrors([file]), []);
+});</pre></div>
+<div class="sample" id="f-exercises-smtp-data-ts"><h4>exercises/smtp-data.ts</h4><pre class="code js" data-cap="exercises/smtp-data.ts">// 第53章 練習問題2: DATA の後に送る文字列を作る（本文2節）
+
+export function toSmtpData(message: string): string {
+  // ここを書く
+  throw new Error(`まだ書いていません: ${message}`);
+}</pre></div>
+<div class="sample" id="f-exercises-smtp-reply-test-ts"><h4>exercises/smtp-reply.test.ts</h4><details class="code-fold"><summary>コードを見る（56 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/smtp-reply.test.ts">// 練習問題3 のテスト
+// 使い方: node --test smtp-reply.test.ts
+//   模範解答を試す: MODULE=../solutions/smtp-reply.ts node --test smtp-reply.test.ts
+import { test } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import path from &#x27;node:path&#x27;;
+import { pathToFileURL } from &#x27;node:url&#x27;;
+import { typeErrors } from &#x27;./typecheck.ts&#x27;;
+
+const file = path.resolve(import.meta.dirname, process.env.MODULE ?? &#x27;./smtp-reply.ts&#x27;);
+const { parseReply }: typeof import(&#x27;./smtp-reply.ts&#x27;) = await import(pathToFileURL(file).href);
+
+test(&#x27;1行の応答&#x27;, () =&gt; {
+  assert.deepEqual(parseReply(&#x27;250 2.1.0 OK\r\n&#x27;), { code: 250, kind: &#x27;ok&#x27;, lines: [&#x27;2.1.0 OK&#x27;] });
+  assert.deepEqual(parseReply(&#x27;354 End data with &lt;CR&gt;&lt;LF&gt;.&lt;CR&gt;&lt;LF&gt;\r\n&#x27;), {
+    code: 354,
+    kind: &#x27;intermediate&#x27;,
+    lines: [&#x27;End data with &lt;CR&gt;&lt;LF&gt;.&lt;CR&gt;&lt;LF&gt;&#x27;],
+  });
+});
+
+test(&#x27;複数行の応答（最後の行だけ空白、それ以外は -）&#x27;, () =&gt; {
+  assert.deepEqual(parseReply(&#x27;250-fake-smtp\r\n250-8BITMIME\r\n250 SIZE 10485760\r\n&#x27;), {
+    code: 250,
+    kind: &#x27;ok&#x27;,
+    lines: [&#x27;fake-smtp&#x27;, &#x27;8BITMIME&#x27;, &#x27;SIZE 10485760&#x27;],
+  });
+});
+
+test(&#x27;4xx は temporary、5xx は permanent&#x27;, () =&gt; {
+  assert.equal(parseReply(&#x27;451 4.3.0 try later\r\n&#x27;)?.kind, &#x27;temporary&#x27;);
+  assert.equal(parseReply(&#x27;550 5.1.1 no such user\r\n&#x27;)?.kind, &#x27;permanent&#x27;);
+});
+
+test(&#x27;文の無い「250」だけの行も読める。最後の CRLF が無くてもよい&#x27;, () =&gt; {
+  assert.deepEqual(parseReply(&#x27;250\r\n&#x27;), { code: 250, kind: &#x27;ok&#x27;, lines: [&#x27;&#x27;] });
+  assert.deepEqual(parseReply(&#x27;221 Bye&#x27;), { code: 221, kind: &#x27;ok&#x27;, lines: [&#x27;Bye&#x27;] });
+});
+
+test(&#x27;おかしな応答は null&#x27;, () =&gt; {
+  const bad = [
+    &#x27;&#x27;,
+    &#x27;hello\r\n&#x27;,
+    &#x27;25 OK\r\n&#x27;,
+    &#x27;650 what\r\n&#x27;,
+    &#x27;250-a\r\n251 b\r\n&#x27;, // 途中で番号が変わる
+    &#x27;250-a\r\n250-b\r\n&#x27;, // 最後の行が - のまま（まだ続きがある）
+    &#x27;250 a\r\n250 b\r\n&#x27;, // 途中の行が空白（そこで終わっているはず）
+    &#x27;250+a\r\n&#x27;,
+  ];
+  for (const text of bad) assert.equal(parseReply(text), null, JSON.stringify(text));
+});
+
+test(&#x27;型: tsc のエラーが無い&#x27;, () =&gt; {
+  assert.deepEqual(typeErrors([file]), []);
+});</pre></div></details></div>
+<div class="sample" id="f-exercises-smtp-reply-ts"><h4>exercises/smtp-reply.ts</h4><pre class="code js" data-cap="exercises/smtp-reply.ts">// 第53章 練習問題3: SMTP の応答（1行・複数行）を読む（本文2節）
+
+export type ReplyKind = &#x27;ok&#x27; | &#x27;intermediate&#x27; | &#x27;temporary&#x27; | &#x27;permanent&#x27;;
+export type Reply = { code: number; kind: ReplyKind; lines: string[] };
+
+export function parseReply(text: string): Reply | null {
+  // ここを書く
+  throw new Error(`まだ書いていません: ${text}`);
+}</pre></div>
+<div class="sample" id="f-exercises-token-store-test-ts"><h4>exercises/token-store.test.ts</h4><details class="code-fold"><summary>コードを見る（82 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/token-store.test.ts">// 練習問題5 のテスト
+// 使い方: node --test token-store.test.ts
+//   模範解答を試す: MODULE=../solutions/token-store.ts node --test token-store.test.ts
+import { test } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import path from &#x27;node:path&#x27;;
+import { pathToFileURL } from &#x27;node:url&#x27;;
+import { typeErrors } from &#x27;./typecheck.ts&#x27;;
+
+const file = path.resolve(import.meta.dirname, process.env.MODULE ?? &#x27;./token-store.ts&#x27;);
+const { createTokenStore }: typeof import(&#x27;./token-store.ts&#x27;) = await import(pathToFileURL(file).href);
+
+const MIN = 60 * 1000;
+
+function setup() {
+  let t = 0;
+  const store = createTokenStore({ now: () =&gt; t });
+  return { store, advance: (ms: number) =&gt; (t += ms) };
+}
+
+test(&#x27;issue と consume（本文4節と同じ動き）: 1回だけ・使い道が合うときだけ・期限まで&#x27;, () =&gt; {
+  const { store, advance } = setup();
+  const token = store.issue(1, &#x27;verify&#x27;, 10 * MIN);
+  assert.match(token, /^[A-Za-z0-9_-]{43}$/);
+  assert.equal(store.consume(token, &#x27;reset&#x27;), null);
+  assert.equal(store.consume(token, &#x27;verify&#x27;), 1);
+  assert.equal(store.consume(token, &#x27;verify&#x27;), null);
+  const other = store.issue(2, &#x27;reset&#x27;, 10 * MIN);
+  advance(10 * MIN);
+  assert.equal(store.consume(other, &#x27;reset&#x27;), null);
+});
+
+test(&#x27;check: 使ったことにせずに userId を返す&#x27;, () =&gt; {
+  const { store } = setup();
+  const token = store.issue(1, &#x27;reset&#x27;, 10 * MIN);
+  assert.equal(store.check(token, &#x27;reset&#x27;), 1);
+  assert.equal(store.check(token, &#x27;reset&#x27;), 1);
+  assert.equal(store.check(token, &#x27;verify&#x27;), null);
+  assert.equal(store.consume(token, &#x27;reset&#x27;), 1);
+  assert.equal(store.check(token, &#x27;reset&#x27;), null);
+  assert.equal(store.check(&#x27;unknown-token&#x27;, &#x27;reset&#x27;), null);
+});
+
+test(&#x27;issue: 同じ人・同じ使い道の古いトークンは使えなくなる（ほかの人・ほかの使い道はそのまま）&#x27;, () =&gt; {
+  const { store } = setup();
+  const old = store.issue(1, &#x27;reset&#x27;, 10 * MIN);
+  const verify = store.issue(1, &#x27;verify&#x27;, 10 * MIN);
+  const bobs = store.issue(2, &#x27;reset&#x27;, 10 * MIN);
+  const latest = store.issue(1, &#x27;reset&#x27;, 10 * MIN);
+  assert.equal(store.consume(old, &#x27;reset&#x27;), null);
+  assert.equal(store.consume(latest, &#x27;reset&#x27;), 1);
+  assert.equal(store.consume(verify, &#x27;verify&#x27;), 1);
+  assert.equal(store.consume(bobs, &#x27;reset&#x27;), 2);
+});
+
+test(&#x27;revokeAll: その人のトークンを、使い道に関係なくすべて使えなくする&#x27;, () =&gt; {
+  const { store } = setup();
+  const a = store.issue(1, &#x27;reset&#x27;, 10 * MIN);
+  const b = store.issue(1, &#x27;verify&#x27;, 10 * MIN);
+  const c = store.issue(2, &#x27;verify&#x27;, 10 * MIN);
+  store.revokeAll(1);
+  assert.equal(store.check(a, &#x27;reset&#x27;), null);
+  assert.equal(store.check(b, &#x27;verify&#x27;), null);
+  assert.equal(store.check(c, &#x27;verify&#x27;), 2);
+});
+
+test(&#x27;purge: 期限切れと使用済みを消して、消した数を返す&#x27;, () =&gt; {
+  const { store, advance } = setup();
+  const used = store.issue(1, &#x27;verify&#x27;, 60 * MIN);
+  store.consume(used, &#x27;verify&#x27;);
+  store.issue(2, &#x27;reset&#x27;, 5 * MIN);
+  const alive = store.issue(3, &#x27;reset&#x27;, 60 * MIN);
+  advance(10 * MIN);
+  assert.equal(store.size(), 3);
+  assert.equal(store.purge(), 2);
+  assert.equal(store.size(), 1);
+  assert.equal(store.check(alive, &#x27;reset&#x27;), 3);
+});
+
+test(&#x27;型: tsc のエラーが無い&#x27;, () =&gt; {
+  assert.deepEqual(typeErrors([file]), []);
+});</pre></div></details></div>
+<div class="sample" id="f-exercises-token-store-ts"><h4>exercises/token-store.ts</h4><pre class="code js" data-cap="exercises/token-store.ts">// 第53章 練習問題5: トークンの保存場所を広げる（本文4節の token.ts）
+import { createHash, randomBytes } from &#x27;node:crypto&#x27;;
+
+export type Purpose = &#x27;verify&#x27; | &#x27;reset&#x27;;
+
+type TokenRecord = { userId: number; purpose: Purpose; expiresAt: number; usedAt: number | null };
+
+const hashToken = (token: string) =&gt; createHash(&#x27;sha256&#x27;).update(token).digest(&#x27;hex&#x27;);
+
+export function createTokenStore({ now = Date.now } = {}) {
+  const records = new Map&lt;string, TokenRecord&gt;();
+  // ここを書く（本文4節の issue・consume から始めて、check・revokeAll・purge・size を足す）
+  void records;
+  void hashToken;
+  void randomBytes;
+  void now;
+  const notYet = (): never =&gt; {
+    throw new Error(&#x27;まだ書いていません&#x27;);
+  };
+  return {
+    issue(userId: number, purpose: Purpose, ttlMs: number): string {
+      void [userId, purpose, ttlMs];
+      return notYet();
+    },
+    check(token: string, purpose: Purpose): number | null {
+      void [token, purpose];
+      return notYet();
+    },
+    consume(token: string, purpose: Purpose): number | null {
+      void [token, purpose];
+      return notYet();
+    },
+    revokeAll(userId: number): void {
+      void userId;
+      notYet();
+    },
+    purge(): number {
+      return notYet();
+    },
+    size(): number {
+      return notYet();
+    },
+  };
+}</pre></div>
+<div class="sample" id="f-exercises-token-ts"><h4>exercises/token.ts</h4><pre class="code js" data-cap="exercises/token.ts">// 本文4節の token.ts のコピー（練習問題8で使う。書き換えなくてよい）
+// 保存するのはトークンの SHA-256 だけ。期限と使い道（purpose）を一緒に覚える
+import { createHash, randomBytes } from &#x27;node:crypto&#x27;;
+
+export type Purpose = &#x27;verify&#x27; | &#x27;reset&#x27;;
+
+type TokenRecord = { userId: number; purpose: Purpose; expiresAt: number; usedAt: number | null };
+
+/** 32 バイト（256 ビット）のランダムな値。URL に入れられる base64url にする */
+export function newToken(): string {
+  return randomBytes(32).toString(&#x27;base64url&#x27;);
+}
+
+/** 保存用のハッシュ。トークンは十分に長いランダムな値なので、ソルトも遅いハッシュも要らない */
+export function hashToken(token: string): string {
+  return createHash(&#x27;sha256&#x27;).update(token).digest(&#x27;hex&#x27;);
+}
+
+export function createTokenStore({ now = Date.now } = {}) {
+  /** ハッシュ → 記録。データベースなら、hash の列に一意の索引を付けた表 */
+  const records = new Map&lt;string, TokenRecord&gt;();
+  return {
+    /** トークンを作って、ハッシュだけを覚える。返したトークン（元の値）は、メールに入れて送ったら忘れる */
+    issue(userId: number, purpose: Purpose, ttlMs: number): string {
+      const token = newToken();
+      records.set(hashToken(token), { userId, purpose, expiresAt: now() + ttlMs, usedAt: null });
+      return token;
+    },
+    /** 使えるトークンなら、使ったことにして userId を返す。使えなければ null */
+    consume(token: string, purpose: Purpose): number | null {
+      const record = records.get(hashToken(token));
+      if (record === undefined || record.purpose !== purpose) return null;
+      if (record.usedAt !== null || record.expiresAt &lt;= now()) return null;
+      record.usedAt = now();
+      return record.userId;
+    },
+  };
+}</pre></div>
+<div class="sample" id="f-exercises-tsconfig-json"><h4>exercises/tsconfig.json</h4><pre class="code js" data-cap="exercises/tsconfig.json">{
+  &quot;extends&quot;: &quot;../../tsconfig.base.json&quot;,
+  &quot;include&quot;: [&quot;.&quot;]
+}</pre></div>
+<div class="sample" id="f-exercises-typecheck-ts"><h4>exercises/typecheck.ts</h4><pre class="code js" data-cap="exercises/typecheck.ts">// テストの部品: TypeScript の型の確かめ（tsc と同じもの）を、テストの中から動かす。書き換えなくてよいファイル
+// typeErrors([ファイル, …]) は、そのファイル（と、そこから import しているファイル）の型のエラーを、文字列の配列で返す
+// 設定は、ファイルのフォルダから上にたどって最初に見つかった tsconfig.json を使う
+import path from &#x27;node:path&#x27;;
+import ts from &#x27;typescript&#x27;;
+
+export function typeErrors(files: string[]): string[] {
+  const dir = path.dirname(files[0] ?? &#x27;.&#x27;);
+  const configPath = ts.findConfigFile(dir, ts.sys.fileExists);
+  if (configPath === undefined) throw new Error(`tsconfig.json が見つかりません: ${dir}`);
+  const { config } = ts.readConfigFile(configPath, ts.sys.readFile);
+  const { options } = ts.parseJsonConfigFileContent(config, ts.sys, path.dirname(configPath));
+  const program = ts.createProgram(files, options);
+  return ts.getPreEmitDiagnostics(program).map((d) =&gt; {
+    const message = ts.flattenDiagnosticMessageText(d.messageText, &#x27;\n&#x27;);
+    if (d.file === undefined || d.start === undefined) return `error TS${d.code}: ${message}`;
+    const { line, character } = d.file.getLineAndCharacterOfPosition(d.start);
+    const name = path.relative(process.cwd(), d.file.fileName);
+    return `${name}(${line + 1},${character + 1}): error TS${d.code}: ${message}`;
+  });
+}
+
+/** basics.ts → 同じフォルダの basics.check.ts */
+export function checkFileOf(file: string): string {
+  return file.replace(/\.ts$/, &#x27;.check.ts&#x27;);
+}</pre></div>
+</article>
+</section>
+  </main>
+</div>
+
+<script src="../../../html-assets/course.js"></script>
+<script src="ch53.js"></script>
+</body>
+</html>

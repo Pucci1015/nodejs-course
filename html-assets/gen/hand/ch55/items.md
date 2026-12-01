@@ -1,0 +1,1 @@
+- 試す: `Sec-Fetch-Site`・`Sec-Fetch-Mode`・`Sec-Fetch-Dest` とメソッドを選ぶと、5.1節の `rejectCrossSite` が通すか 403 にするかが出る（5節の後）。本物の `samples/fetch-metadata.ts` に 200 通りを送って、同じ答えになることを確かめた
