@@ -31,7 +31,7 @@ const GLOSSARY = [
   {"id": "hmac", "term": "HMAC", "match": ["HMAC"], "ref": "#s5", "refLabel": "5節", "short": "秘密の鍵とデータから作る署名。鍵を知らない人は、データを書き換えたときの正しい署名を作れない。"},
   {"id": "timingsafe", "term": "timingSafeEqual", "en": "crypto.timingSafeEqual", "match": ["timingSafeEqual"], "ref": "#s5", "refLabel": "5節", "short": "2つの値を、どこで違っても同じ時間で比べる関数。比べる時間から、正しい値を推測されないようにする。"},
   {"id": "scrypt", "term": "scrypt", "match": ["scrypt"], "ref": "#s6-1", "refLabel": "6.1節", "short": "計算に時間とメモリがかかるように作られたハッシュ。パスワードを保存するときに使う。"},
-  {"id": "salt", "term": "ソルト", "en": "salt", "match": ["ソルト"], "ref": "#s6-1", "refLabel": "6.1節", "short": "パスワードごとに足す乱数。同じパスワードでも、保存されるハッシュが違うものになる。"},
+  {"id": "salt", "term": "salt（ソルト）", "en": "salt", "match": ["salt"], "ref": "#s6-1", "refLabel": "6.1節", "short": "パスワードごとに足す乱数。同じパスワードでも、保存されるハッシュが違うものになる。"},
   {"id": "fixation", "term": "セッション固定", "en": "session fixation", "match": ["セッション固定"], "ref": "#s6-2", "refLabel": "6.2節", "short": "ログインの前の ID を相手に使わせておき、ログインした後のセッションを乗っ取る手口。ログインのときに ID を作り直して防ぐ。"},
   {"id": "flash", "term": "flash", "match": ["flash"], "mark": false, "ref": "#s7", "refLabel": "7節", "short": "次の1回だけ表示する知らせ。セッションに入れておき、表示したら消す。"},
   {"id": "csrf", "term": "CSRF", "en": "Cross-Site Request Forgery", "match": ["CSRF"], "mark": false, "ref": "#s8", "refLabel": "8節", "short": "別のサイトのページから、ログイン中の利用者のブラウザに、自分のサイトへのリクエストを送らせること（クロスサイトリクエストフォージェリ）。"},

@@ -1,0 +1,2 @@
+- 図: 自作のルール no-focused-tests が、AST をたどって `test.only` を見つけ、指摘するまで（4.2節の後。1つずつ進める）
+- 図: プルリクエストに push してから、ジョブ check（サービスコンテナの PostgreSQL）→ ジョブ e2e（needs）→ ✓ か ✗ が出るまで（7節の後）

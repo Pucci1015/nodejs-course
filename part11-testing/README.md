@@ -35,6 +35,7 @@ $ bash （ここに Finder から part11-testing フォルダの中の setup-par
 | `samples/` | 「手を動かす」で書くプログラムの完成形（`samples/README.md` に一覧と動かし方） |
 | `exercises/` | 練習問題（`README.md`）と、問題で使うファイル |
 | `solutions/` | 模範解答（`README.md`）と、解答のファイル |
+| `html/` | HTML 版（`index.html` を Finder でダブルクリックして開く）。本文・練習問題と解答・サンプルを1つのページにまとめ、1つずつ進める図、ページの中で TypeScript を動かす「▶ 動かす」、試せる部品、用語の説明を足したもの |
 
 - コードは第7部からと同じく TypeScript（`.ts`・`.tsx`）です。API の側は `node --test x.test.ts`、画面の側は `npx vitest run x.test.tsx`、E2E は `npx playwright test` で動かします
 - この部には「**テストを書く**」練習問題があります。書いたテストが、正しい実装では通り、わざと壊した実装（ミュータント。`exercises/mutants/`）では落ちれば完成です。[tools/check-tests.ts](tools/check-tests.ts) がそれを確かめます（第56章 9節）

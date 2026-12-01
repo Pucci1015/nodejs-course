@@ -1,0 +1,3525 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<!-- この HTML は ch57-api-db-testing の README.md・exercises・solutions・samples から作ったものです。
+     中身を直すときは、まず Markdown とコードを直し、HTML にも同じ変更を入れてください（html/README.md）。
+     共通の見た目と動きは ../../../html-assets/、この章だけのものは ch57.css・ch57.js にあります。 -->
+<title>第57章 API とデータベースのテスト</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+JP:wght@400;500;700&family=JetBrains+Mono:wght@400;600&display=swap">
+
+<link rel="stylesheet" href="../../../html-assets/course.css">
+<link rel="stylesheet" href="ch57.css">
+</head>
+<body>
+<header class="top">
+  <div class="top-inner">
+    <div class="crumb">第11部 テストとコード品質 ／ ch57-api-db-testing</div>
+    <div class="title-row">
+      <h1>第57章 API とデータベースのテスト</h1>
+      <div class="progress" title="「やった」「できた」に付けた印の数（このブラウザにだけ保存されます）">
+        <span class="bar"><i id="prog-bar"></i></span><span id="prog-text">0 / 0</span>
+      </div>
+    </div>
+    <nav class="tabs" aria-label="ページの切り替え">
+      <a href="#text" data-tab="text">本文</a>
+      <a href="#exercises" data-tab="exercises">練習問題と解答</a>
+      <a href="#samples" data-tab="samples">サンプルのコード</a>
+    </nav>
+  </div>
+</header>
+
+<div class="wrap">
+  <div class="toc-col">
+    <button class="btn toc-toggle" id="toc-toggle" aria-expanded="false" aria-controls="toc">目次を開く</button>
+    <nav class="toc" id="toc" aria-label="目次"><ol id="toc-list"></ol></nav>
+  </div>
+  <main>
+<section class="view" id="view-text" data-view="text">
+<article>
+<h2 id="intro" data-toc="はじめに">はじめに</h2>
+<p class="lead">第56章では、関数を1つずつ確かめました。この章では、Web アプリの真ん中にある <strong>API とデータベース</strong>を確かめます。テストの中でサーバを起動して HTTP で頼む方法、サービスをメモリの偽物で速く確かめる方法、本物の PostgreSQL をテストごとに用意して片付ける方法、偽物と本物が同じように動くことを「約束のテスト」で確かめる方法、外の API を偽物のサーバに替える方法を、小さなタスクの API で手を動かして身につけます。</p>
+<div class="tbl"><table><tr><th>項目</th><th>内容</th></tr><tr><td>所要時間の目安</td><td>5〜6時間</td></tr><tr><td>前提</td><td>第56章、第5部 第25章（REST の設計・problem+json）、第6部 第32章（<code>pg</code>・スキーマ・トランザクション）、第7部 第37章（<code>interface TaskRepo</code>）</td></tr><tr><td>この章のゴール</td><td>テストの中でアプリを空いているポートで起動し、HTTP で確かめられる / 状態・ヘッダ・本文を、必要なだけ確かめられる / サービスの決まりを、メモリの偽物と決まった「今」で確かめられる / テストごとに PostgreSQL のスキーマを作って消せる / 偽物と本物に同じ約束のテストを動かせる / 外の API を、テストの中の偽物のサーバに替えられる / テストが不安定になる原因を挙げ、避けられる</td></tr></table></div>
+<div class="tbl"><table><tr><th>フォルダ</th><th>中身</th></tr><tr><td><a href="#samples">samples/</a></td><td>練習用の小さなタスクの API と、本文で書くテストの完成形</td></tr><tr><td><a href="#exercises">exercises/</a></td><td>練習問題（テストで確かめる）</td></tr><tr><td><a href="#exercises">solutions/</a></td><td>模範解答</td></tr></table></div>
+<div class="note">
+<span class="note-title">このページの使い方</span>
+<ul>
+<li>このページは、章の <code>README.md</code>・練習問題・模範解答・サンプルを1つにまとめ、<strong>動く図</strong>、<strong>試せる部品</strong>、<strong>実行結果の再生</strong>を足したものです。黒い枠の「ターミナル」は、<b>▶ 動かす</b>を押すと、コマンドを打って結果が出る様子を再生します。本物ではないので、<strong>実際の Mac のターミナルでも必ず打ってください</strong>。</li>
+<li>「手を動かす」と練習問題には印（<b>やった</b> / <b>できた</b>）を付けられます。印はこのブラウザにだけ保存されます。</li>
+<li>「式と結果」の表は、<b>予想してから押す</b>で結果が出ます。先に自分で予想するか、REPL に打ってから押してください。</li>
+<li>点線が付いた語に触れると、短い説明が出ます。上のタブの「用語集」で一覧を見られます。</li>
+<li>広い画面では、タブの右の<b>本文と並べて見る</b>で、左に本文、右に練習問題を並べられます。</li>
+</ul>
+</div>
+<div class="note tip"><span class="note-title">読み方</span><ul><li>この章のコマンドは、<code>~/dev/part11/ch57-api-db-testing/</code> で実行します。
+<pre class="code sh">$ cd ~/dev/part11/ch57-api-db-testing</pre></li><li>5節から、PostgreSQL を使います。第6部の <code>compose.yaml</code> の PostgreSQL（127.0.0.1:5433、データベース <code>taskapi</code>）を先に動かしてください。テストは、<code>test_</code> で始まるスキーマを作って、終わったら消します。<code>public</code> のテーブル（第6〜10部の成果物のもの）には触りません。
+<pre class="code sh">$ (cd ~/dev/part06 &amp;&amp; docker compose up -d --wait)</pre></li><li>2節で、練習用の API をポート <strong>9717</strong> で起動します。テストの中で起動するサーバは、空いているポート（0 番）を使います。</li></ul></div>
+<h3 id="later">この章で学ぶことを、後でどこで使うか</h3>
+<div class="tbl"><table><tr><th>この章で学ぶこと</th><th>後で使う場面</th></tr><tr><td>テストの中でアプリを起動して HTTP で確かめる（2・3節）</td><td>成果物（第10部の 45 個のテストを整理する）、第58章（E2E で API を起動する）</td></tr><tr><td>サービスの単体テストと偽物のリポジトリ（4・6節）</td><td>成果物（データベースなしで動く単体テストを足す）</td></tr><tr><td>テストのためのデータベース（5・7節）</td><td>成果物、第59章（CI で PostgreSQL を動かす）</td></tr><tr><td>外の API を偽物のサーバに（8節）</td><td>第12部（メール送信サービス・オブジェクトストレージを使うテスト）</td></tr><tr><td>不安定なテストを避ける（9節）</td><td>この部のすべて、第59章（CI で何度も動かす）</td></tr></table></div>
+<h2 id="s1" data-toc="1. 確かめる API と、層の分け方">1. 確かめる API と、層の分け方</h2>
+<p>この章で確かめるのは、第7部の成果物を小さくした、タスクの API です。中身は、第5部 第26章と同じ3つの層に分かれています。</p>
+<div class="tbl"><table><tr><th>ファイル</th><th>層</th><th>すること</th></tr><tr><td><a href="#f-samples-types-ts">types.ts</a></td><td></td><td><code>Task</code>・<code>interface TaskRepo</code>・<code>ConflictError</code>・<code>ValidationError</code></td></tr><tr><td><a href="#f-samples-app-ts">app.ts</a></td><td>ルート</td><td>HTTP をサービスの呼び出しに読み替える。Zod で本文を確かめ、エラーを problem+json に</td></tr><tr><td><a href="#f-samples-service-ts">service.ts</a></td><td>サービス</td><td>決まり（題名は 1〜100 文字、期限は今日から、<code>doing</code> は3つまで）</td></tr><tr><td><a href="#f-samples-memory-repo-ts">memory-repo.ts</a>・<a href="#f-samples-pg-repo-ts">pg-repo.ts</a></td><td>データ</td><td>メモリの偽物と PostgreSQL。どちらも <code>TaskRepo</code> の形</td></tr></table></div>
+<p>層ごとに、何をどう確かめるかを決めておきます（第56章 7節）。</p>
+<div class="tbl"><table><tr><th>確かめるもの</th><th>テストの形</th><th>データの置き場所</th><th>節</th></tr><tr><td>ルート（状態・ヘッダ・本文の形・エラーの読み替え）</td><td>HTTP で頼む</td><td>メモリの偽物</td><td>2・3</td></tr><tr><td>サービス（決まり）</td><td>関数を呼ぶ</td><td>メモリの偽物</td><td>4</td></tr><tr><td>データ（SQL・制約）</td><td>関数を呼ぶ</td><td>本物の PostgreSQL</td><td>5・6</td></tr></table></div>
+<p>アプリのファイルを、章のフォルダにコピーしておきます。この章で自分で書くのは、テストとテストの部品だけです。</p>
+<pre class="code sh">$ cp samples/types.ts samples/memory-repo.ts samples/pg-repo.ts samples/service.ts samples/app.ts samples/server.ts .</pre>
+<h2 id="s2" data-toc="2. テストの中でアプリを起動する">2. テストの中でアプリを起動する</h2>
+<h3 id="s2-1">2.1 手を動かす: まず手で触る</h3>
+<div class="sim" data-sim="te-s2-1-1"></div>
+<p>別のターミナルで（第2部 第6章の <code>curl</code>。<code>-i</code> は応答のヘッダも出す、<code>-X</code> はメソッド、<code>-H</code> はヘッダ、<code>-d</code> は本文）:</p>
+<div class="sim" data-sim="te-s2-1-2"></div>
+<p>今、目で確かめたこと（201・<code>Location</code>・本文、422・どの項目か）を、テストに書いていきます。確かめたら <code>Ctrl+C</code> で止めます。</p>
+<h3 id="s2-2">2.2 手を動かす: 空いているポートで起動する部品</h3>
+<p>テストの中でサーバを起動するとき、決まった番号（9717）を使うと、手で起動したサーバや、同時に動くほかのテストとぶつかります。<strong>ポート 0</strong> を指定すると、OS が空いている番号を選んでくれます。<code>start-app.ts</code> を作ります。</p>
+<pre class="code js" data-cap="TypeScript">import type { Server } from &#x27;node:http&#x27;;
+import type { AddressInfo } from &#x27;node:net&#x27;;
+import type { Express } from &#x27;express&#x27;;
+
+export interface Started {
+  base: string;
+  close(): Promise&lt;void&gt;;
+}
+
+export function startApp(app: Express): Promise&lt;Started&gt; {
+  return new Promise((resolve, reject) =&gt; {
+    const server: Server = app.listen(0, &#x27;127.0.0.1&#x27;, () =&gt; {
+      const { port } = server.address() as AddressInfo;
+      resolve({
+        base: `http://127.0.0.1:${port}`,
+        close: () =&gt;
+          new Promise&lt;void&gt;((done, fail) =&gt; {
+            server.close((err) =&gt; (err ? fail(err) : done()));
+          }),
+      });
+    });
+    server.once(&#x27;error&#x27;, reject);
+  });
+}</pre>
+<div class="tbl"><table><tr><th>書いたもの</th><th>意味</th></tr><tr><td><code>app.listen(0, &#x27;127.0.0.1&#x27;, …)</code></td><td>空いている番号で、この Mac の中だけで待つ</td></tr><tr><td><code>server.address()</code></td><td>実際に選ばれた番号を読む。<code>listen</code> の後なので、いつも <code>AddressInfo</code>（<code>as</code> は、この1か所だけ。第7部と同じ）</td></tr><tr><td><code>close</code> を Promise にする</td><td>テストの片付け（<code>afterEach</code>）で <code>await</code> できるように</td></tr></table></div>
+<p><strong>Flask では</strong>: <code>app.test_client()</code> は、サーバを起動せずに、アプリの関数（WSGI のアプリ）を直接呼んでリクエストを渡します。Express にも同じ考えの道具（supertest）がありますが、この教材では、本物と同じく HTTP で頼む形にしました。<code>fetch</code> と <code>curl</code> で見るものが同じになり、ヘッダやエンコーディングの違いも含めて確かめられるからです。起動は数ミリ秒です。</p>
+<h3 id="s2-3">2.3 手を動かす: 最初の HTTP のテスト</h3>
+<p><code>http.test.ts</code> を作ります。</p>
+<pre class="code js" data-cap="TypeScript">import { afterEach, beforeEach, describe, test } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import { createApp } from &#x27;./app.ts&#x27;;
+import { createMemoryRepo } from &#x27;./memory-repo.ts&#x27;;
+import { createTaskService } from &#x27;./service.ts&#x27;;
+import { startApp, type Started } from &#x27;./start-app.ts&#x27;;
+
+let server: Started;
+beforeEach(async () =&gt; {
+  const service = createTaskService({
+    repo: createMemoryRepo(),
+    now: () =&gt; new Date(&#x27;2026-12-10T00:00:00Z&#x27;),
+  });
+  server = await startApp(createApp({ service }));
+});
+afterEach(() =&gt; server.close());
+
+function api(path: string, init: RequestInit = {}) {
+  return fetch(`${server.base}${path}`, { signal: AbortSignal.timeout(5000), ...init });
+}
+function post(path: string, body: unknown) {
+  return api(path, { method: &#x27;POST&#x27;, headers: { &#x27;content-type&#x27;: &#x27;application/json&#x27; }, body: JSON.stringify(body) });
+}
+
+describe(&#x27;POST /api/tasks&#x27;, () =&gt; {
+  test(&#x27;201 と Location と、作ったタスク&#x27;, async () =&gt; {
+    const res = await post(&#x27;/api/tasks&#x27;, { title: &#x27;牛乳を買う&#x27;, dueDate: &#x27;2026-12-24&#x27; });
+
+    assert.equal(res.status, 201);
+    assert.equal(res.headers.get(&#x27;location&#x27;), &#x27;/api/tasks/1&#x27;);
+    assert.deepEqual(await res.json(), { id: 1, title: &#x27;牛乳を買う&#x27;, status: &#x27;todo&#x27;, dueDate: &#x27;2026-12-24&#x27; });
+  });
+});</pre>
+<div class="sim" data-sim="te-s2-3-1"></div>
+<div class="tbl"><table><tr><th>書いたもの</th><th>意味</th></tr><tr><td><code>beforeEach</code> で、空のリポジトリからアプリを起動</td><td>テストごとに、まっさらな状態から始まる。id がいつも 1 から、と書ける</td></tr><tr><td><code>afterEach(() =&gt; server.close())</code></td><td>起動したら必ず止める。止め忘れると、テストのプロセスが終わらない</td></tr><tr><td><code>AbortSignal.timeout(5000)</code></td><td>サーバが答えないとき、テストが止まったままにならない（第4部の決まり）</td></tr><tr><td><code>now: () =&gt; new Date(…)</code></td><td>「今」を決めておく（第56章 5節）。期限の決まりが、動かす日で変わらない</td></tr></table></div>
+<h2 id="s3" data-toc="3. 応答を、必要なだけ確かめる">3. 応答を、必要なだけ確かめる</h2>
+<div class="tbl"><table><tr><th>確かめるもの</th><th>書き方</th><th>注意</th></tr><tr><td>状態</td><td><code>assert.equal(res.status, 201)</code></td><td>まず状態を確かめる。違うと、本文を読んでも意味が無い</td></tr><tr><td>ヘッダ</td><td><code>res.headers.get(&#x27;location&#x27;)</code></td><td>名前は小文字で読める。<code>content-type</code> は <code>; charset=utf-8</code> が付くので、<code>assert.match</code> で前だけ見る</td></tr><tr><td>本文の全体</td><td><code>assert.deepEqual(await res.json(), {…})</code></td><td>中身をすべて決められるとき</td></tr><tr><td>本文の一部</td><td><code>assert.partialDeepStrictEqual(body, {…})</code></td><td><code>detail</code> の文のように、テストで決めたくないものがあるとき</td></tr><tr><td>本文が空</td><td><code>assert.equal(await res.text(), &#x27;&#x27;)</code></td><td>204 のとき</td></tr></table></div>
+<p><code>partialDeepStrictEqual(実際, 期待)</code> は、期待に書いた項目だけを比べます（Node.js 24 で使えます）。<strong>全部を確かめると、文言を少し直すだけでテストが壊れる</strong>。<strong>確かめなさすぎると、間違いを見逃す</strong>。その間をとるのに使います。</p>
+<h3 id="s3-1">3.1 手を動かす: 422 と、エラーの形</h3>
+<p><code>http.test.ts</code> の <code>describe(&#x27;POST /api/tasks&#x27;, …)</code> の中に足します。</p>
+<pre class="code js" data-cap="TypeScript">  test(&#x27;題名が空なら 422 で、どの項目かを返す&#x27;, async () =&gt; {
+    const res = await post(&#x27;/api/tasks&#x27;, { title: &#x27;   &#x27; });
+
+    assert.equal(res.status, 422);
+    assert.match(res.headers.get(&#x27;content-type&#x27;) ?? &#x27;&#x27;, /^application\/problem\+json/);
+    assert.partialDeepStrictEqual(await res.json(), { status: 422, errors: [{ pointer: &#x27;/title&#x27; }] });
+  });
+
+  test(&#x27;同じ題名は 409&#x27;, async () =&gt; {
+    await post(&#x27;/api/tasks&#x27;, { title: &#x27;牛乳を買う&#x27; });
+    const res = await post(&#x27;/api/tasks&#x27;, { title: &#x27;牛乳を買う&#x27; });
+    assert.equal(res.status, 409);
+  });</pre>
+<p><code>describe(&#x27;GET /api/tasks/:id&#x27;, …)</code> も足します。</p>
+<pre class="code js" data-cap="TypeScript">describe(&#x27;GET /api/tasks/:id&#x27;, () =&gt; {
+  test(&#x27;無ければ 404&#x27;, async () =&gt; {
+    assert.equal((await api(&#x27;/api/tasks/99&#x27;)).status, 404);
+  });
+
+  test(&#x27;id が数でなければ 404（500 にしない）&#x27;, async () =&gt; {
+    assert.equal((await api(&#x27;/api/tasks/abc&#x27;)).status, 404);
+  });
+});</pre>
+<p><code>/api/tasks/abc</code> のような、<strong>おかしな入力で 500 にならないか</strong>も、HTTP のテストで確かめるものの1つです。500 は「サーバの中の間違い」なので、利用者の入力では起きないようにします。</p>
+<h2 id="s4" data-toc="4. サービスは、偽物のリポジトリで速く確かめる">4. サービスは、偽物のリポジトリで速く確かめる</h2>
+<p>サービスの決まり（<code>doing</code> は3つまで、など）を HTTP で確かめると、準備に何回も API を呼ぶことになります。決まりはサービスの関数を直接呼んで確かめ、データの置き場所はメモリの偽物（第56章 6節のフェイク）にします。</p>
+<h3 id="s4-1">4.1 手を動かす: 準備したい状態を seed で作る</h3>
+<p><code>service.test.ts</code> を作ります。</p>
+<pre class="code js" data-cap="TypeScript">import { test } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import { createMemoryRepo } from &#x27;./memory-repo.ts&#x27;;
+import { createTaskService } from &#x27;./service.ts&#x27;;
+import { ConflictError, ValidationError, type Task } from &#x27;./types.ts&#x27;;
+
+const now = () =&gt; new Date(&#x27;2026-12-10T00:00:00Z&#x27;);
+
+function aTask(overrides: Partial&lt;Task&gt; = {}): Task {
+  return { id: 1, title: &#x27;タスク&#x27;, status: &#x27;todo&#x27;, dueDate: null, ...overrides };
+}
+
+test(&#x27;期限は今日なら作れ、昨日なら ValidationError&#x27;, async () =&gt; {
+  const service = createTaskService({ repo: createMemoryRepo(), now });
+  await service.create({ title: &#x27;a&#x27;, dueDate: &#x27;2026-12-10&#x27; });
+  await assert.rejects(service.create({ title: &#x27;b&#x27;, dueDate: &#x27;2026-12-09&#x27; }), ValidationError);
+});
+
+test(&#x27;doing が3つあると、4つ目は ConflictError&#x27;, async () =&gt; {
+  const repo = createMemoryRepo([
+    aTask({ id: 1, status: &#x27;doing&#x27; }),
+    aTask({ id: 2, title: &#x27;b&#x27;, status: &#x27;doing&#x27; }),
+    aTask({ id: 3, title: &#x27;c&#x27;, status: &#x27;doing&#x27; }),
+    aTask({ id: 4, title: &#x27;d&#x27; }),
+  ]);
+  const service = createTaskService({ repo, now });
+
+  await assert.rejects(service.changeStatus(4, &#x27;doing&#x27;), ConflictError);
+  assert.equal((await repo.get(4))?.status, &#x27;todo&#x27;);
+});</pre>
+<pre class="code sh">$ node --test service.test.ts</pre>
+<div class="tbl"><table><tr><th>書いたもの</th><th>意味</th></tr><tr><td><code>createMemoryRepo([…])</code></td><td>最初から入っているデータ（<strong>seed</strong>）を渡せる偽物。API を3回呼んで <code>doing</code> にする代わりに、その状態を直接作る</td></tr><tr><td><code>assert.rejects(…, ConflictError)</code></td><td>例外のクラスで確かめる。HTTP の 409 に読み替えるのはルートの仕事なので、ここでは確かめない</td></tr><tr><td>失敗した後、<code>repo.get(4)</code> を見る</td><td>「断った」だけでなく「何も変えていない」ことも確かめる</td></tr></table></div>
+<p>このテストはデータベースを使わないので、1つ数ミリ秒で終わります。決まりの境目（2つ・3つ）をたくさん確かめるのは、この層です（練習問題5）。</p>
+<h2 id="s5" data-toc="5. 本物のデータベースで確かめる">5. 本物のデータベースで確かめる</h2>
+<p>偽物は速いですが、SQL の間違い・制約（<code>CHECK</code>・一意）・型の変換（date の列）は、本物でしか分かりません。データの層は、本物の PostgreSQL で確かめます。</p>
+<p>テストのデータベースで大事なのは、<strong>ほかのテストとも、自分の開発のデータとも混ざらない</strong>ことです。</p>
+<div class="tbl"><table><tr><th>方法</th><th>中身</th><th>向いているとき</th></tr><tr><td>テストのファイルごとに<strong>スキーマ</strong>を作って消す</td><td><code>CREATE SCHEMA test_…</code>、終わったら <code>DROP SCHEMA … CASCADE</code></td><td>この章のやり方。ファイルを同時に動かしてもぶつからない</td></tr><tr><td>テストごとに表を空にする</td><td><code>TRUNCATE tasks RESTART IDENTITY</code></td><td>同じファイルの中で、テストごとにまっさらにする</td></tr><tr><td>テストごとにトランザクションを取り消す</td><td><code>BEGIN</code> → テスト → <code>ROLLBACK</code></td><td>速い。ただし、トランザクションを使うコード自体は確かめにくい（7節）</td></tr><tr><td>テスト専用のデータベースを丸ごと作る</td><td><code>CREATE DATABASE …</code></td><td>遅いが、いちばん離れている</td></tr></table></div>
+<h3 id="s5-1">5.1 手を動かす: テストごとのスキーマ</h3>
+<p><code>test-db.ts</code> を作ります（第6部 第32章 練習問題の <code>pg-test.mjs</code> と同じ考えです）。</p>
+<pre class="code js" data-cap="TypeScript">import { randomBytes } from &#x27;node:crypto&#x27;;
+import pg from &#x27;pg&#x27;;
+import { SCHEMA_SQL } from &#x27;./pg-repo.ts&#x27;;
+
+export const DATABASE_URL = process.env.DATABASE_URL ?? &#x27;postgres://app:dev-only-password@127.0.0.1:5433/taskapi&#x27;;
+
+export interface TestDb {
+  pool: pg.Pool;
+  schema: string;
+  drop(): Promise&lt;void&gt;;
+}
+
+export async function createTestDb(): Promise&lt;TestDb&gt; {
+  const schema = `test_${process.pid}_${randomBytes(4).toString(&#x27;hex&#x27;)}`;
+  const admin = new pg.Client({ connectionString: DATABASE_URL });
+  await admin.connect();
+  await admin.query(`CREATE SCHEMA ${schema}`);
+  await admin.end();
+
+  const pool = new pg.Pool({ connectionString: DATABASE_URL, max: 4, options: `-c search_path=${schema}` });
+  await pool.query(SCHEMA_SQL);
+
+  return {
+    pool,
+    schema,
+    async drop() {
+      await pool.end();
+      const client = new pg.Client({ connectionString: DATABASE_URL });
+      await client.connect();
+      await client.query(`DROP SCHEMA ${schema} CASCADE`);
+      await client.end();
+    },
+  };
+}</pre>
+<div class="tbl"><table><tr><th>書いたもの</th><th>意味</th></tr><tr><td><code>test_${process.pid}_${乱数}</code></td><td>プロセスの番号（<code>process.pid</code>）と乱数で、同時に動くテストとぶつからない名前にする</td></tr><tr><td><code>CREATE SCHEMA ${schema}</code></td><td>SQL に値を直接埋め込んでいるが、名前は自分で作った英数字だけなので安全。利用者の入力は、必ず <code>$1</code> で渡す（第6部 第31章）</td></tr><tr><td><code>options: &#x27;-c search_path=…&#x27;</code></td><td>プールのどの接続でも、テーブルを探す場所をそのスキーマにする。<code>tasks</code> と書けば、そのスキーマの <code>tasks</code> になる</td></tr><tr><td><code>drop()</code></td><td>プールを閉じてから、スキーマを中身ごと消す</td></tr></table></div>
+<p><a href="#f-samples-test-db-ts">samples/test-db.ts</a> は、つなげないときに「第6部の compose は動いていますか」と出すようにしてあります。</p>
+<div class="fig stepper" id="schema-fig">
+  <div class="fig-title"><span>テストのファイルごとのスキーマ: 作る → 使う → 消す</span><span class="steps"></span></div>
+  <div class="lanes">
+    <div class="lane"><div class="lane-h">テストのファイル（node --test）</div>
+      <span class="ev c" data-s="1">before: createTestDb()</span>
+      <span class="ev c" data-s="3">テスト: repo.insert(…)・repo.get(…)</span>
+      <span class="ev c" data-s="5">after: db.drop()</span>
+    </div>
+    <div class="lane"><div class="lane-h">test-db.ts</div>
+      <span class="ev s" data-s="1">名前 test_12345_a1b2c3d4 を作る</span>
+      <span class="ev s" data-s="2">Pool（search_path=そのスキーマ）で SCHEMA_SQL</span>
+      <span class="ev s" data-s="5">pool.end() → DROP SCHEMA … CASCADE</span>
+    </div>
+    <div class="lane"><div class="lane-h">PostgreSQL（5433・taskapi）</div>
+      <span class="ev p" data-s="1">CREATE SCHEMA test_12345_a1b2c3d4</span>
+      <span class="ev p" data-s="2">そのスキーマに tasks を作る</span>
+      <span class="ev p" data-s="3">tasks と書けば、そのスキーマの tasks</span>
+      <span class="ev good" data-s="4">public の tasks には触らない</span>
+      <span class="ev good" data-s="5">スキーマが中身ごと消える</span>
+    </div>
+  </div>
+  <div class="caption"></div>
+  <ol class="caps" hidden>
+    <li>テストのファイルの最初（<code>before</code>）で、プロセスの番号と乱数から名前を作り、<code>CREATE SCHEMA</code> します。同時に動くほかのファイルとは、名前がぶつかりません。</li>
+    <li>プールの接続はどれも <code>-c search_path=…</code> 付きなので、<code>SCHEMA_SQL</code> の <code>tasks</code> は、そのスキーマの中に作られます。</li>
+    <li>テストは、ふつうに <code>tasks</code> と書いた SQL を使います。テストのコードは、スキーマの名前を知らなくてよいのです。</li>
+    <li>第6〜10部の成果物が使う <code>public</code> のテーブルや、ほかのテストのファイルのスキーマには、何も書きません。</li>
+    <li>最後（<code>after</code>）に、プールを閉じてから <code>DROP SCHEMA … CASCADE</code> で中身ごと消します。閉じないと、テストのプロセスが終わりません（9節の「片付け忘れ」）。</li>
+  </ol>
+</div>
+<h3 id="s5-2">5.2 手を動かす: PostgreSQL のリポジトリを確かめる</h3>
+<p>まず、6節で両方に使う「約束のテスト」を作ります。<code>repo-contract.ts</code>:</p>
+<pre class="code js" data-cap="TypeScript">import { describe, test } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import { ConflictError, type TaskRepo } from &#x27;./types.ts&#x27;;
+
+export function repoContract(name: string, makeRepo: () =&gt; Promise&lt;TaskRepo&gt;) {
+  describe(`TaskRepo の約束: ${name}`, () =&gt; {
+    test(&#x27;insert すると id が付き、get と list で読める&#x27;, async () =&gt; {
+      const repo = await makeRepo();
+      const task = await repo.insert({ title: &#x27;牛乳を買う&#x27;, dueDate: &#x27;2026-12-24&#x27; });
+
+      assert.deepEqual(task, { id: task.id, title: &#x27;牛乳を買う&#x27;, status: &#x27;todo&#x27;, dueDate: &#x27;2026-12-24&#x27; });
+      assert.deepEqual(await repo.get(task.id), task);
+      assert.deepEqual(await repo.list(), [task]);
+    });
+
+    test(&#x27;終わっていない同じ題名は ConflictError。終わっていれば作れる&#x27;, async () =&gt; {
+      const repo = await makeRepo();
+      const first = await repo.insert({ title: &#x27;牛乳を買う&#x27;, dueDate: null });
+      await assert.rejects(repo.insert({ title: &#x27;牛乳を買う&#x27;, dueDate: null }), ConflictError);
+
+      await repo.setStatus(first.id, &#x27;done&#x27;);
+      await repo.insert({ title: &#x27;牛乳を買う&#x27;, dueDate: null });
+      assert.equal((await repo.list()).length, 2);
+    });
+  });
+}</pre>
+<p><code>repo.test.ts</code> で、PostgreSQL に動かします。</p>
+<pre class="code js" data-cap="TypeScript">import { after, before } from &#x27;node:test&#x27;;
+import { createPgRepo } from &#x27;./pg-repo.ts&#x27;;
+import { repoContract } from &#x27;./repo-contract.ts&#x27;;
+import { createTestDb, type TestDb } from &#x27;./test-db.ts&#x27;;
+
+let db: TestDb;
+before(async () =&gt; {
+  db = await createTestDb();
+});
+after(() =&gt; db.drop());
+
+repoContract(&#x27;PostgreSQL&#x27;, async () =&gt; {
+  await db.pool.query(&#x27;TRUNCATE tasks RESTART IDENTITY&#x27;);
+  return createPgRepo(db.pool);
+});</pre>
+<div class="sim" data-sim="te-s5-2-1"></div>
+<div class="tbl"><table><tr><th>書いたもの</th><th>意味</th></tr><tr><td><code>before</code>・<code>after</code></td><td>ファイルの最初と最後に1回ずつ動く。スキーマを作るのは1回だけにして、速くする</td></tr><tr><td><code>TRUNCATE tasks RESTART IDENTITY</code></td><td>表を空にし、id の番号も 1 に戻す。<code>makeRepo()</code> が呼ばれるたび（＝テストごと）に動く</td></tr><tr><td>期限 <code>&#x27;2026-12-24&#x27;</code> が、そのまま返る</td><td>date の列を Date にすると、時間帯で1日ずれる（第6部 第32章 4.2節）。この種の間違いは、本物でしか見つからない</td></tr></table></div>
+<p>テストが終わった後、第6部 第32章 2節の <code>psql</code> で <code>\dn</code>（スキーマの一覧）を見ると、<code>test_…</code> は残っていないはずです。</p>
+<h2 id="s6" data-toc="6. 偽物と本物に、同じ約束を確かめさせる">6. 偽物と本物に、同じ約束を確かめさせる</h2>
+<p>4節で使ったメモリの偽物は、本物と<strong>同じように動く</strong>から、サービスのテストに使えます。でも、それを確かめていなければ、偽物の上で通ったテストは、本番では通らないかもしれません。</p>
+<p>そこで、5.2節の約束のテストを、偽物にも動かします（<strong>契約テスト</strong>、contract test）。<code>repo.test.ts</code> に1行足します。</p>
+<pre class="code js" data-cap="TypeScript">import { createMemoryRepo } from &#x27;./memory-repo.ts&#x27;;
+
+repoContract(&#x27;メモリ&#x27;, async () =&gt; createMemoryRepo());</pre>
+<div class="sim" data-sim="te-s6-1"></div>
+<div class="tbl"><table><tr><th>偽物と本物で、同じテストを動かすと</th><th></th></tr><tr><td>本物で通る</td><td>約束のテストそのものが正しい</td></tr><tr><td>偽物で通る</td><td>偽物が、本物と同じ約束を守っている。偽物を使うサービスのテストを信じられる</td></tr><tr><td>偽物だけ失敗</td><td>偽物を直す（本物に合わせる）</td></tr></table></div>
+<p><a href="#f-samples-repo-contract-ts">samples/repo-contract.ts</a> には、「無い id」「数える」「返したものを書き換えても中は変わらない」の約束も入っています。最後のものは、偽物で忘れやすい約束です。メモリの偽物が中のオブジェクトをそのまま返すと、呼んだ側の書き換えが中に残りますが、データベースはいつも新しいオブジェクトを返すからです。</p>
+<p><strong>約束に入れていないものは、偽物と本物で違ってよい</strong>ことにも気を付けます。たとえば、題名が 101 文字なら、本物はテーブルの <code>CHECK</code> で断りますが、偽物は断りません。この決まりはサービスが先に確かめるので、ふつうは困りません。でも、サービスを通らずにリポジトリを使うコードがあると、偽物の上のテストでは見つからない間違いになります（練習問題4）。</p>
+<div class="fig stepper" id="contract-fig">
+  <div class="fig-title"><span>契約テスト: 同じ repoContract を、偽物と本物に動かす</span><span class="steps"></span></div>
+  <div class="lanes">
+    <div class="lane"><div class="lane-h">repo.test.ts</div>
+      <span class="ev c" data-s="1">repoContract('PostgreSQL', …)</span>
+      <span class="ev c" data-s="2">repoContract('メモリ', …)</span>
+      <span class="ev c" data-s="5">サービスのテストは偽物で</span>
+    </div>
+    <div class="lane"><div class="lane-h">PostgreSQL のリポジトリ</div>
+      <span class="ev good" data-s="1">約束をすべて守る</span>
+    </div>
+    <div class="lane"><div class="lane-h">メモリの偽物</div>
+      <span class="ev bad" data-s="3">返したものを書き換えると、中も変わる</span>
+      <span class="ev s" data-s="4">コピーを返すように直す</span>
+      <span class="ev good" data-s="4">約束をすべて守る</span>
+      <span class="ev good" data-s="5">信じて使える</span>
+    </div>
+  </div>
+  <div class="caption"></div>
+  <ol class="caps" hidden>
+    <li>まず本物（PostgreSQL）で約束のテストを動かします。本物で通るなら、約束のテストそのものが正しいと分かります。</li>
+    <li>同じ <code>repoContract</code> を、メモリの偽物にも動かします。足すのは <code>repoContract('メモリ', async () =&gt; createMemoryRepo())</code> の1行です。</li>
+    <li>偽物だけが失敗したら、偽物が本物と違う動きをしています。たとえば、中のオブジェクトをそのまま返すと、呼んだ側の書き換えが中に残ります。データベースはいつも新しいオブジェクトを返すので、本物では起きません。</li>
+    <li>偽物を本物に合わせて直します（コピーを返す）。テストのほうを偽物に合わせてはいけません。</li>
+    <li>両方で通れば、偽物を使うサービスのテスト（4節）の結果を、本物でも信じられます。ただし、約束に入れていないこと（題名の長さの <code>CHECK</code> など）は、偽物と本物で違ってよいままです。</li>
+  </ol>
+</div>
+<h2 id="s7" data-toc="7. テストの中のトランザクション">7. テストの中のトランザクション</h2>
+<p>5節の表の3つ目、「テストごとにトランザクションを取り消す」は、表を空にするより速く、後片付けを忘れても残らない方法です。</p>
+<pre class="code js" data-cap="TypeScript">const client = await pool.connect();
+await client.query(&#x27;BEGIN&#x27;);
+// … client でテストする（書いたものは、この接続からだけ見える）
+await client.query(&#x27;ROLLBACK&#x27;); // 全部なかったことにする
+client.release();</pre>
+<p><code>createPgRepo</code> が <code>Pool</code> の代わりに1つの接続（<code>PoolClient</code>）も受け取れる（<a href="#f-samples-pg-repo-ts">pg-repo.ts</a> の <code>Db</code> 型）のは、このためです。練習問題8で、この形を部品（<code>withRollback</code>）にします。</p>
+<div class="tbl"><table><tr><th>気を付けること</th><th>理由</th></tr><tr><td>同じ接続で、BEGIN〜ROLLBACK を送る</td><td>プールの別の接続には、トランザクションは届かない（第6部 第32章 5節）</td></tr><tr><td>確かめたいコードが、自分でトランザクションを使うとき</td><td>中の <code>BEGIN</code> が「もう始まっている」と警告になり、<code>COMMIT</code> が外のトランザクションを終わらせてしまう。そういうコードは、スキーマごとのやり方で確かめる</td></tr><tr><td>例外が起きても、必ず ROLLBACK と release</td><td><code>try</code> / <code>finally</code>。返し忘れると、プールの接続が足りなくなって止まる</td></tr></table></div>
+<h2 id="s8" data-toc="8. 外の API を、テストの中の偽物にする">8. 外の API を、テストの中の偽物にする</h2>
+<p>休みの日の一覧を外の API から読む部品 <a href="#f-samples-holidays-ts">holidays.ts</a> を考えます。テストで本物の API を呼ぶと、ネットワークが無いと失敗し、相手の都合で答えが変わり、回数の制限にもかかります。そこで、<strong>どこに頼むか（<code>baseUrl</code>）を引数で受け取り</strong>、テストでは自分で起動した偽物のサーバを渡します。</p>
+<h3 id="s8-1">8.1 手を動かす: 偽物の API のサーバ</h3>
+<p><code>cp samples/holidays.ts .</code> でコピーしてから、<code>holidays.test.ts</code> を作ります。</p>
+<pre class="code js" data-cap="TypeScript">import { after, before, test } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import http from &#x27;node:http&#x27;;
+import type { AddressInfo } from &#x27;node:net&#x27;;
+import { fetchHolidays, UpstreamError } from &#x27;./holidays.ts&#x27;;
+
+let reply: (res: http.ServerResponse) =&gt; void = (res) =&gt; res.end();
+const requests: string[] = [];
+const fake = http.createServer((req, res) =&gt; {
+  requests.push(`${req.method} ${req.url}`);
+  reply(res);
+});
+let baseUrl: string;
+before(async () =&gt; {
+  await new Promise&lt;void&gt;((resolve) =&gt; fake.listen(0, &#x27;127.0.0.1&#x27;, resolve));
+  baseUrl = `http://127.0.0.1:${(fake.address() as AddressInfo).port}`;
+});
+after(() =&gt; {
+  fake.closeAllConnections();
+  fake.close();
+});
+
+function json(status: number, body: unknown) {
+  return (res: http.ServerResponse) =&gt; {
+    res.writeHead(status, { &#x27;content-type&#x27;: &#x27;application/json&#x27; });
+    res.end(JSON.stringify(body));
+  };
+}
+
+test(&#x27;年を URL に入れて頼み、一覧を返す&#x27;, async () =&gt; {
+  reply = json(200, [{ date: &#x27;2026-01-01&#x27;, name: &#x27;元日&#x27; }]);
+  assert.deepEqual(await fetchHolidays(2026, { baseUrl }), [{ date: &#x27;2026-01-01&#x27;, name: &#x27;元日&#x27; }]);
+  assert.equal(requests.at(-1), &#x27;GET /holidays/2026&#x27;);
+});
+
+test(&#x27;500 なら UpstreamError&#x27;, async () =&gt; {
+  reply = json(500, { message: &#x27;error&#x27; });
+  await assert.rejects(fetchHolidays(2026, { baseUrl }), UpstreamError);
+});
+
+test(&#x27;答えが来なければ、timeoutMs で UpstreamError&#x27;, async () =&gt; {
+  reply = () =&gt; {};
+  await assert.rejects(fetchHolidays(2026, { baseUrl, timeoutMs: 100 }), /つなげません/);
+});</pre>
+<div class="tbl"><table><tr><th>書いたもの</th><th>意味</th></tr><tr><td><code>reply</code> を書き換える</td><td>テストごとに、偽物の答え方を変える</td></tr><tr><td><code>requests</code></td><td>偽物が受け取ったリクエストの記録。「正しい URL に頼んだか」を確かめる</td></tr><tr><td><code>fake.closeAllConnections()</code></td><td>返事をしなかった（最後のテスト）接続も閉じる。閉じないと <code>close()</code> が待ち続ける</td></tr></table></div>
+<p><strong><code>fetch</code> を <code>t.mock.method(globalThis, &#x27;fetch&#x27;, …)</code> で偽物にする</strong>こともできます。速くて短いのですが、URL の組み立て・ヘッダ・タイムアウトなど、<code>fetch</code> の中で起きることは確かめられません。偽物のサーバなら、本物の HTTP の上で確かめられます。第10部の成果物で、メールの送信を偽の SMTP サーバで確かめたのも、同じ考えです。</p>
+<h2 id="s9" data-toc="9. 速く、安定したテストにする">9. 速く、安定したテストにする</h2>
+<p>ときどきだけ失敗するテストを、<strong>フレーキーなテスト</strong>（flaky test）と呼びます。CI で「もう一度動かしたら通った」が続くと、本当の失敗も見逃すようになります。原因の多くは、次のどれかです。</p>
+<div class="tbl"><table><tr><th>原因</th><th>例</th><th>避け方</th></tr><tr><td>時間</td><td>「今」を読む、<code>setTimeout</code> で待って確かめる</td><td>「今」を引数で（第56章 5節）。待つなら「〜になるまで」待つ（第58章）</td></tr><tr><td>順番</td><td>前のテストが作ったデータに頼る</td><td>テストごとに作り直す（<code>beforeEach</code>・<code>TRUNCATE</code>）</td></tr><tr><td>共有</td><td>2つのテストのファイルが、同じ表・同じポートを使う</td><td>ファイルごとのスキーマ、ポート 0</td></tr><tr><td>外の世界</td><td>本物の API・本物のメール</td><td>偽物のサーバ（8節）</td></tr><tr><td>片付け忘れ</td><td>サーバ・プール・タイマーを閉じない</td><td><code>after</code>・<code>afterEach</code>。テストのプロセスが終わらないときは、まずここを疑う</td></tr></table></div>
+<p><code>node --test</code> は、<strong>テストのファイルごとに別のプロセスで、同時に</strong>動かします。</p>
+<div class="sim" data-sim="te-s9-1"></div>
+<div class="tbl"><table><tr><th>オプション</th><th>意味</th></tr><tr><td><code>--test-concurrency=1</code></td><td>同時に動かすファイルの数を 1 にする。「同時に動かすと失敗する」テストを見つけるのに使う</td></tr></table></div>
+<p>同時に動かして速くなるのは、ファイルどうしが何も共有していないからです。5節で、スキーマの名前にプロセスの番号を入れたのは、このためです。</p>
+<h2 id="s10" data-toc="10. Flask（pytest）との対応">10. Flask（pytest）との対応</h2>
+<div class="tbl"><table><tr><th>Flask・pytest</th><th>この章</th></tr><tr><td><code>app.test_client()</code>（サーバを起動せずに頼む）</td><td><code>startApp(app)</code>（ポート 0 で起動して <code>fetch</code>）</td></tr><tr><td><code>response.status_code</code>・<code>response.headers</code>・<code>response.get_json()</code></td><td><code>res.status</code>・<code>res.headers.get()</code>・<code>await res.json()</code></td></tr><tr><td><code>app.config[&#x27;TESTING&#x27;] = True</code>、アプリの工場関数（<code>create_app(config)</code>）</td><td><code>createApp({ service })</code>。部品を引数で渡す</td></tr><tr><td>pytest のフィクスチャでデータベースを用意し、<code>yield</code> の後で片付け</td><td><code>before</code> で <code>createTestDb()</code>、<code>after</code> で <code>drop()</code></td></tr><tr><td>フィクスチャの中で <code>session.begin_nested()</code> + <code>rollback()</code></td><td>7節の BEGIN〜ROLLBACK（練習問題8）</td></tr><tr><td><code>responses</code>・<code>requests-mock</code>（requests を偽物に）</td><td>偽物の HTTP サーバ（8節）、<code>t.mock.method(globalThis, &#x27;fetch&#x27;)</code></td></tr><tr><td>pytest-xdist（<code>-n auto</code> で同時に）</td><td><code>node --test</code>（もともとファイルごとに同時）</td></tr></table></div>
+<h2 id="summary" data-toc="まとめ">まとめ</h2>
+<ul><li>API のテストは、テストの中でアプリをポート 0 で起動し、<code>fetch</code> で頼む。状態から確かめ、本文は必要なだけ（<code>deepEqual</code>・<code>partialDeepStrictEqual</code>）確かめる。おかしな入力で 500 にならないことも確かめる。</li><li>サービスの決まりは、メモリの偽物と決まった「今」で、関数を直接呼んで確かめる。準備したい状態は seed で作る。</li><li>データの層は、本物の PostgreSQL で確かめる。テストのファイルごとにスキーマを作って消し、テストごとに表を空にする。</li><li>偽物と本物に、同じ約束のテストを動かす。偽物が約束を守っていれば、偽物を使うテストを信じられる。</li><li>外の API は、どこに頼むかを引数で受け取り、テストでは偽物のサーバを起動する。</li><li>時間・順番・共有・外の世界・片付け忘れが、フレーキーなテストの主な原因。ファイルを同時に動かしても通るように作る。</li></ul>
+<h2 id="practice" data-toc="練習問題へ">練習問題</h2>
+<p><a href="#exercises">exercises/README.md</a> にあります。8問です。</p>
+<h2 id="refs" data-toc="参考資料">参考資料</h2>
+<ul><li>Node.js Docs「Test runner」（<code>before</code>・<code>after</code>・<code>--test-concurrency</code>）: <a href="https://nodejs.org/api/test.html" target="_blank" rel="noopener">https://nodejs.org/api/test.html</a></li><li>Node.js Docs「assert.partialDeepStrictEqual」: <a href="https://nodejs.org/api/assert.html#assertpartialdeepstrictequalactual-expected-message" target="_blank" rel="noopener">https://nodejs.org/api/assert.html#assertpartialdeepstrictequalactual-expected-message</a></li><li>node-postgres「Pooling」「Transactions」: <a href="https://node-postgres.com/features/pooling" target="_blank" rel="noopener">https://node-postgres.com/features/pooling</a> ・ <a href="https://node-postgres.com/features/transactions" target="_blank" rel="noopener">https://node-postgres.com/features/transactions</a></li><li>PostgreSQL Docs「Schemas」（<code>search_path</code>）: <a href="https://www.postgresql.org/docs/current/ddl-schemas.html" target="_blank" rel="noopener">https://www.postgresql.org/docs/current/ddl-schemas.html</a></li><li>PostgreSQL Docs「Pattern Matching」（<code>LIKE</code> と <code>\</code>）: <a href="https://www.postgresql.org/docs/current/functions-matching.html" target="_blank" rel="noopener">https://www.postgresql.org/docs/current/functions-matching.html</a></li><li>Martin Fowler「ContractTest」: <a href="https://martinfowler.com/bliki/ContractTest.html" target="_blank" rel="noopener">https://martinfowler.com/bliki/ContractTest.html</a></li><li>Flask Docs「Testing Flask Applications」: <a href="https://flask.palletsprojects.com/en/stable/testing/" target="_blank" rel="noopener">https://flask.palletsprojects.com/en/stable/testing/</a></li></ul>
+<p>第11部の目次: <a href="../../README.md">../README.md</a> ／ 前の章: <a href="../../ch56-testing-basics/html/index.html">第56章 テストの考え方</a> ／ 次の章: <a href="../../ch58-frontend-testing/html/index.html">第58章 フロントエンドのテスト</a></p>
+
+</article>
+</section>
+<section class="view" id="view-exercises" data-view="exercises" hidden>
+<article>
+<h2 id="ex-top" data-toc="問題の一覧">第57章 練習問題</h2>
+<p>本文（<a href="#text">../README.md</a>）の「手を動かす」を終えてから取り組んでください。模範解答は <a href="#exercises">../solutions/README.md</a> にあります。
+この練習問題は <code>~/dev/part11/ch57-api-db-testing/exercises/</code> で行います。最初に <code>cd exercises</code> で移動してください。問題3・6・8 は PostgreSQL（第6部の compose、5433）を使います。</p>
+<div class="tbl"><table class="ex-table"><tr><th>問題</th><th>種類</th><th>テーマ</th><th>本文の節</th></tr><tr><td><a href="#ex1">1</a></td><td><span class="badge b-basic">基本</span></td><td>タスクの API の HTTP のテスト</td><td>2・3</td></tr><tr><td><a href="#ex2">2</a></td><td><span class="badge b-basic">基本</span></td><td>テストで API を呼ぶ部品</td><td>2・3</td></tr><tr><td><a href="#ex3">3</a></td><td><span class="badge b-basic">基本</span></td><td>偽物を、本物と同じ約束に合わせる</td><td>5・6</td></tr><tr><td><a href="#ex4">4</a></td><td><span class="badge b-basic">基本</span></td><td>考えて答える</td><td>3・5・6・9</td></tr><tr><td><a href="#ex5">5</a></td><td><span class="badge b-app">応用</span></td><td>サービスの単体テスト</td><td>4</td></tr><tr><td><a href="#ex6">6</a></td><td><span class="badge b-app">応用</span></td><td>題名で探す SQL を、本物のデータベースで確かめる</td><td>5</td></tr><tr><td><a href="#ex7">7</a></td><td><span class="badge b-app">応用</span></td><td>外の API を覚えておいて使う</td><td>8</td></tr><tr><td><a href="#ex8">8</a></td><td><span class="badge b-adv">発展</span></td><td>テストで書いたものを、必ず取り消す部品</td><td>7</td></tr></table></div>
+<p><strong>発展</strong>（8）は、少し長めの問題です。できなくても次に進んでかまいません。</p>
+<ul><li><strong>テストを書く問題（1・5）</strong>は、第56章と同じです。<code>○○.test.ts</code> の <code>// ここを書く</code> にテストを書き足し、<code>node ../../tools/check-tests.ts ○○.test.ts</code> で「すべて成功しました」と出れば完成です（ミュータントは <a href="#f-exercises-mutants-app-1-ts">mutants/</a>）。最初は、問題1で6個、問題5で6個の確認が失敗します。</li><li><strong>コードを書く問題（2・3・6・7・8）</strong>は、<code>○○.ts</code> の <code>// ここを書く</code> を書き、<code>node --test ○○.test.ts</code> ですべて通れば完成です。模範解答は <code>MODULE=../solutions/○○.ts node --test ○○.test.ts</code> で試せます。</li><li>このフォルダの <a href="#f-exercises-types-ts">types.ts</a>・<a href="#f-exercises-service-ts">service.ts</a>・<a href="#f-exercises-app-ts">app.ts</a>・<a href="#f-exercises-memory-repo-ts">memory-repo.ts</a>・<a href="#f-exercises-pg-repo-ts">pg-repo.ts</a>・<a href="#f-exercises-start-app-ts">start-app.ts</a>・<a href="#f-exercises-holidays-ts">holidays.ts</a>・<a href="#f-exercises-repo-contract-ts">repo-contract.ts</a> は、本文の samples のコピーです。<a href="#f-exercises-test-db-ts">test-db.ts</a> は、samples のものに、ほかの表も作れる引数 <code>extraSql</code> を足したものです。どれも書き換えなくてかまいません。</li><li><a href="#f-exercises-users-ts">users.ts</a>・<a href="#f-exercises-pg-users-ts">pg-users.ts</a>・<a href="#f-exercises-users-contract-ts">users-contract.ts</a> は、問題3で使うユーザーの形・本物・約束のテストです。</li></ul>
+<h3 id="ex-check" data-toc="模範解答の確かめ方">模範解答の確かめ方</h3>
+<p>解答は、使う部品を <code>../exercises/</code> から import しています（同じファイルを2つ持たないため）。</p>
+<div class="toolbar"><button class="btn" id="open-all">解答をすべて開く</button><button class="btn" id="close-all">解答をすべて閉じる</button></div>
+<div class="ex" id="ex1">
+<h3 data-toc="1 タスクの API の HTTP のテスト"><span class="badge b-basic">基本</span>問題1 タスクの API の HTTP のテスト<label class="check"><input type="checkbox" data-done="ex1">できた</label></h3>
+<div class="meta">本文 2・3 ／ 使うファイル: <a href="#f-exercises-app-ts">app.ts</a>、<a href="#f-exercises-app-test-ts">app.test.ts</a></div>
+<p><a href="#f-exercises-app-ts">app.ts</a> の API のうち、本文で確かめていない所のテストを、<a href="#f-exercises-app-test-ts">app.test.ts</a> に書き足してください。アプリの起動と片付け（<code>beforeEach</code>・<code>afterEach</code>）と、頼むための関数（<code>api</code>・<code>send</code>・<code>createTask</code>）は、もう書いてあります。</p>
+<div class="tbl"><table><tr><th>道</th><th>決まり</th></tr><tr><td><code>GET /api/tasks</code></td><td>200 と <code>{ items: [タスク, …] }</code>（作った順）</td></tr><tr><td><code>PUT /api/tasks/:id/status</code></td><td>本文 <code>{ &quot;status&quot;: &quot;todo&quot; \| &quot;doing&quot; \| &quot;done&quot; }</code>。変えたタスクを 200 で返す。無いタスクは 404。知らない状態は 422（<code>errors[].pointer</code> が <code>/status</code>）で、タスクは変わらない。<code>doing</code> が3つあるときに4つ目を <code>doing</code> にすると 409</td></tr><tr><td><code>DELETE /api/tasks/:id</code></td><td>204 で本文は空。その後 <code>GET /api/tasks/:id</code> は 404。無いタスクは 404</td></tr></table></div>
+<pre class="code sh">$ node --test app.test.ts
+$ node ../../tools/check-tests.ts app.test.ts</pre>
+<details class="hint"><summary>ヒント</summary><div class="inner"><p> 1つのテストで1つの道を確かめます。「タスクは変わらない」は、422 の後で <code>GET /api/tasks/:id</code> を読んで、元のタスクと比べます。</p></div></details>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<p>道ごとに <code>describe</code> でまとめ、成功の道と失敗の道を1つずつ確かめました（<a href="#f-solutions-app-test-ts">app.test.ts</a>）。</p>
+<pre class="code js" data-cap="TypeScript">test(&#x27;知らない状態は 422 で、どの項目かを返す。タスクは変わらない&#x27;, async () =&gt; {
+  const task = await createTask(&#x27;牛乳を買う&#x27;);
+  const res = await send(&#x27;PUT&#x27;, `/api/tasks/${task.id}/status`, { status: &#x27;paused&#x27; });
+  assert.equal(res.status, 422);
+  assert.partialDeepStrictEqual(await res.json(), { errors: [{ pointer: &#x27;/status&#x27; }] });
+  assert.deepEqual(await (await api(`/api/tasks/${task.id}`)).json(), task);
+});
+
+test(&#x27;204 で本文は空。その後 GET すると 404&#x27;, async () =&gt; {
+  const task = await createTask(&#x27;牛乳を買う&#x27;);
+  const res = await api(`/api/tasks/${task.id}`, { method: &#x27;DELETE&#x27; });
+  assert.equal(res.status, 204);
+  assert.equal(await res.text(), &#x27;&#x27;);
+  assert.equal((await api(`/api/tasks/${task.id}`)).status, 404);
+});</pre>
+<div class="tbl"><table><tr><th>テスト</th><th>見つけるミュータント</th></tr><tr><td>一覧は <code>{ items: [a, b] }</code></td><td>5（配列だけ）</td></tr><tr><td>PUT の 404</td><td>6（無くても 200）</td></tr><tr><td>PUT の 422 と、変わらないこと</td><td>3（確かめない）</td></tr><tr><td>PUT の 409（4つ目の doing）</td><td>4（400 にする）</td></tr><tr><td>DELETE の 204・空の本文・その後 404</td><td>1（200 と JSON）</td></tr><tr><td>DELETE の 404</td><td>2（無くても 204）</td></tr></table></div>
+<ul><li>「消した後に GET すると 404」まで確かめると、「204 を返したが、実は消していない」間違いも見つけられます。</li><li>409 の準備は、API を使って3つを <code>doing</code> にしています。HTTP のテストでは、準備も HTTP で行うのが基本です（データの置き場所の中身に頼らないため）。決まりの境目をたくさん確かめたいときは、サービスの単体テスト（問題5）にします。</li></ul>
+<p><strong>つまずきやすい所</strong>: <code>res.json()</code> を呼んだ後に、同じ <code>res</code> で <code>res.text()</code> は呼べません（本文は1回しか読めない）。</p>
+<div class="ans-file" id="f-solutions-app-test-ts"><pre class="code js" data-cap="solutions/app.test.ts">// 練習問題1 の模範解答: タスクの API の、HTTP のテスト
+// 確かめ方（exercises/ で）: node ../../tools/check-tests.ts ../solutions/app.test.ts
+import { afterEach, beforeEach, describe, test } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import path from &#x27;node:path&#x27;;
+import { pathToFileURL } from &#x27;node:url&#x27;;
+import { createMemoryRepo } from &#x27;../exercises/memory-repo.ts&#x27;;
+import { createTaskService } from &#x27;../exercises/service.ts&#x27;;
+import { startApp, type Started } from &#x27;../exercises/start-app.ts&#x27;;
+import type { Task } from &#x27;../exercises/types.ts&#x27;;
+
+const file = path.resolve(import.meta.dirname, process.env.MODULE ?? &#x27;../exercises/app.ts&#x27;);
+const { createApp }: typeof import(&#x27;../exercises/app.ts&#x27;) = await import(pathToFileURL(file).href);
+
+let server: Started;
+beforeEach(async () =&gt; {
+  const service = createTaskService({ repo: createMemoryRepo(), now: () =&gt; new Date(&#x27;2026-12-10T00:00:00Z&#x27;) });
+  server = await startApp(createApp({ service }));
+});
+afterEach(() =&gt; server.close());
+
+function api(urlPath: string, init: RequestInit = {}) {
+  return fetch(`${server.base}${urlPath}`, { signal: AbortSignal.timeout(5000), ...init });
+}
+function send(method: string, urlPath: string, body: unknown) {
+  return api(urlPath, { method, headers: { &#x27;content-type&#x27;: &#x27;application/json&#x27; }, body: JSON.stringify(body) });
+}
+async function createTask(title: string): Promise&lt;Task&gt; {
+  const res = await send(&#x27;POST&#x27;, &#x27;/api/tasks&#x27;, { title });
+  assert.equal(res.status, 201);
+  return (await res.json()) as Task;
+}
+
+// 追加: 一覧
+test(&#x27;GET /api/tasks は { items } で、作った順に返す&#x27;, async () =&gt; {
+  const a = await createTask(&#x27;a&#x27;);
+  const b = await createTask(&#x27;b&#x27;);
+  const res = await api(&#x27;/api/tasks&#x27;);
+  assert.equal(res.status, 200);
+  assert.deepEqual(await res.json(), { items: [a, b] });
+});
+
+describe(&#x27;PUT /api/tasks/:id/status&#x27;, () =&gt; {
+  test(&#x27;状態を変え、変えたタスクを返す&#x27;, async () =&gt; {
+    const task = await createTask(&#x27;牛乳を買う&#x27;);
+    const res = await send(&#x27;PUT&#x27;, `/api/tasks/${task.id}/status`, { status: &#x27;doing&#x27; });
+    assert.equal(res.status, 200);
+    assert.deepEqual(await res.json(), { ...task, status: &#x27;doing&#x27; });
+  });
+
+  // 追加: 失敗の道を1つずつ
+  test(&#x27;無いタスクは 404&#x27;, async () =&gt; {
+    const res = await send(&#x27;PUT&#x27;, &#x27;/api/tasks/99/status&#x27;, { status: &#x27;doing&#x27; });
+    assert.equal(res.status, 404);
+  });
+
+  test(&#x27;知らない状態は 422 で、どの項目かを返す。タスクは変わらない&#x27;, async () =&gt; {
+    const task = await createTask(&#x27;牛乳を買う&#x27;);
+    const res = await send(&#x27;PUT&#x27;, `/api/tasks/${task.id}/status`, { status: &#x27;paused&#x27; });
+    assert.equal(res.status, 422);
+    assert.partialDeepStrictEqual(await res.json(), { errors: [{ pointer: &#x27;/status&#x27; }] });
+    assert.deepEqual(await (await api(`/api/tasks/${task.id}`)).json(), task);
+  });
+
+  test(&#x27;doing が3つあると、4つ目は 409&#x27;, async () =&gt; {
+    for (const title of [&#x27;a&#x27;, &#x27;b&#x27;, &#x27;c&#x27;]) {
+      const task = await createTask(title);
+      await send(&#x27;PUT&#x27;, `/api/tasks/${task.id}/status`, { status: &#x27;doing&#x27; });
+    }
+    const fourth = await createTask(&#x27;d&#x27;);
+    const res = await send(&#x27;PUT&#x27;, `/api/tasks/${fourth.id}/status`, { status: &#x27;doing&#x27; });
+    assert.equal(res.status, 409);
+  });
+});
+
+describe(&#x27;DELETE /api/tasks/:id&#x27;, () =&gt; {
+  test(&#x27;204 で本文は空。その後 GET すると 404&#x27;, async () =&gt; {
+    const task = await createTask(&#x27;牛乳を買う&#x27;);
+    const res = await api(`/api/tasks/${task.id}`, { method: &#x27;DELETE&#x27; });
+    assert.equal(res.status, 204);
+    assert.equal(await res.text(), &#x27;&#x27;);
+    assert.equal((await api(`/api/tasks/${task.id}`)).status, 404);
+  });
+
+  test(&#x27;無いタスクは 404&#x27;, async () =&gt; {
+    const res = await api(&#x27;/api/tasks/99&#x27;, { method: &#x27;DELETE&#x27; });
+    assert.equal(res.status, 404);
+  });
+});</pre></div>
+</div></details>
+</div>
+<div class="ex" id="ex2">
+<h3 data-toc="2 テストで API を呼ぶ部品"><span class="badge b-basic">基本</span>問題2 テストで API を呼ぶ部品<label class="check"><input type="checkbox" data-done="ex2">できた</label></h3>
+<div class="meta">本文 2・3 ／ 使うファイル: <a href="#f-exercises-api-client-ts">api-client.ts</a>、<a href="#f-exercises-api-client-test-ts">api-client.test.ts</a></div>
+<p>テストの中で、<code>fetch</code> と <code>res.json()</code> を毎回書くのは手間です。<a href="#f-exercises-api-client-ts">api-client.ts</a> に、<code>createClient(base, { timeoutMs })</code> を書いてください。</p>
+<ul><li><code>get(path)</code>・<code>post(path, body)</code>・<code>put(path, body)</code>・<code>delete(path)</code> を持つオブジェクトを返す。どれも <code>{ status, headers, body }</code> を返す Promise</li><li><code>post</code>・<code>put</code> は、本文を JSON にし、<code>content-type: application/json</code> を付けて送る。<code>get</code>・<code>delete</code> は本文を送らない</li><li>応答の <code>body</code> は、本文が空なら <code>undefined</code>、<code>content-type</code> に <code>json</code> を含めば（<code>application/json</code>・<code>application/problem+json</code>）<code>JSON.parse</code> した値、ほかは文字列</li><li>どのリクエストにも <code>AbortSignal.timeout(timeoutMs)</code> を付ける（既定 5000）</li></ul>
+<pre class="code sh">$ node --test api-client.test.ts</pre>
+<p>最初は 6 個のテストのうち 5 個が失敗します。</p>
+<details class="hint"><summary>ヒント</summary><div class="inner"><p> 4つのメソッドの中身はほとんど同じなので、<code>async function request(method, path, body?)</code> を1つ書いて、4つから呼びます。本文は、<code>res.text()</code> で一度だけ読んでから、空か・JSON かを決めます（<code>res.json()</code> と <code>res.text()</code> は、どちらか1回しか呼べません）。</p></div></details>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<pre class="code js" data-cap="TypeScript">async function request(method: string, path: string, body?: unknown): Promise&lt;ApiResponse&gt; {
+  const init: RequestInit = { method, signal: AbortSignal.timeout(timeoutMs) };
+  if (body !== undefined) {
+    init.headers = { &#x27;content-type&#x27;: &#x27;application/json&#x27; };
+    init.body = JSON.stringify(body);
+  }
+  const res = await fetch(`${base}${path}`, init);
+  const text = await res.text();
+  const type = res.headers.get(&#x27;content-type&#x27;) ?? &#x27;&#x27;;
+  let parsed: unknown;
+  if (text === &#x27;&#x27;) parsed = undefined;
+  else if (type.includes(&#x27;json&#x27;)) parsed = JSON.parse(text);
+  else parsed = text;
+  return { status: res.status, headers: res.headers, body: parsed };
+}</pre>
+<ul><li>本文を <code>res.text()</code> で一度だけ読み、「空か」「JSON か」を決めてから <code>JSON.parse</code> します。204 の応答で <code>res.json()</code> を呼ぶと、空の文字列は JSON として読めずに例外になります。</li><li><code>content-type</code> は <code>application/json; charset=utf-8</code> や <code>application/problem+json</code> のように付くので、<code>=== &#x27;application/json&#x27;</code> ではなく <code>includes(&#x27;json&#x27;)</code> で見ます。</li><li><code>body</code> の型が <code>unknown</code> なのは、テストで使うときに、Zod で確かめるか、<code>assert.deepEqual</code> で比べるかを、使う側が決めるためです。</li></ul>
+<p><strong>つまずきやすい所</strong>: <code>get</code> で <code>init.body</code> に <code>undefined</code> 以外を入れると、<code>fetch</code> は「GET には本文を付けられない」と例外を投げます。</p>
+<div class="ans-file" id="f-solutions-api-client-ts"><pre class="code js" data-cap="solutions/api-client.ts">// 練習問題2 の模範解答: テストで API を呼ぶ部品
+
+export interface ApiResponse {
+  status: number;
+  headers: Headers;
+  /** JSON なら読んだ値、本文が空なら undefined、ほかは文字列 */
+  body: unknown;
+}
+
+export interface Client {
+  get(path: string): Promise&lt;ApiResponse&gt;;
+  post(path: string, body: unknown): Promise&lt;ApiResponse&gt;;
+  put(path: string, body: unknown): Promise&lt;ApiResponse&gt;;
+  delete(path: string): Promise&lt;ApiResponse&gt;;
+}
+
+export function createClient(base: string, { timeoutMs = 5000 }: { timeoutMs?: number } = {}): Client {
+  // 追加: 4つのメソッドの共通の部分
+  async function request(method: string, path: string, body?: unknown): Promise&lt;ApiResponse&gt; {
+    const init: RequestInit = { method, signal: AbortSignal.timeout(timeoutMs) };
+    if (body !== undefined) {
+      init.headers = { &#x27;content-type&#x27;: &#x27;application/json&#x27; };
+      init.body = JSON.stringify(body);
+    }
+    const res = await fetch(`${base}${path}`, init);
+    const text = await res.text();
+    const type = res.headers.get(&#x27;content-type&#x27;) ?? &#x27;&#x27;;
+    let parsed: unknown;
+    if (text === &#x27;&#x27;) parsed = undefined;
+    // application/json も application/problem+json も、「json」を含む
+    else if (type.includes(&#x27;json&#x27;)) parsed = JSON.parse(text);
+    else parsed = text;
+    return { status: res.status, headers: res.headers, body: parsed };
+  }
+
+  return {
+    get: (path) =&gt; request(&#x27;GET&#x27;, path),
+    post: (path, body) =&gt; request(&#x27;POST&#x27;, path, body),
+    put: (path, body) =&gt; request(&#x27;PUT&#x27;, path, body),
+    delete: (path) =&gt; request(&#x27;DELETE&#x27;, path),
+  };
+}</pre></div>
+</div></details>
+</div>
+<div class="ex" id="ex3">
+<h3 data-toc="3 偽物を、本物と同じ約束に合わせる"><span class="badge b-basic">基本</span>問題3 偽物を、本物と同じ約束に合わせる<label class="check"><input type="checkbox" data-done="ex3">できた</label></h3>
+<div class="meta">本文 5・6 ／ 使うファイル: <a href="#f-exercises-memory-users-ts">memory-users.ts</a>、<a href="#f-exercises-memory-users-test-ts">memory-users.test.ts</a></div>
+<p><a href="#f-exercises-users-ts">users.ts</a> の <code>UserRepo</code> の、メモリの偽物を <a href="#f-exercises-memory-users-ts">memory-users.ts</a> に書いてください。約束は、<a href="#f-exercises-users-contract-ts">users-contract.ts</a> のテストです。テスト <a href="#f-exercises-memory-users-test-ts">memory-users.test.ts</a> は、同じ約束を、まず本物（<a href="#f-exercises-pg-users-ts">pg-users.ts</a>）に、次にあなたの偽物に動かします。</p>
+<div class="tbl"><table><tr><th>メソッド</th><th>約束</th></tr><tr><td><code>create({ email, name })</code></td><td><code>email</code> は小文字にして覚える。大文字・小文字だけが違う同じアドレスがあれば <code>ConflictError</code>。id は 1, 2, 3, …</td></tr><tr><td><code>findByEmail(email)</code></td><td>大文字・小文字を区別せずに探す。無ければ <code>undefined</code></td></tr><tr><td><code>rename(id, name)</code></td><td>名前だけ変えて、変えたユーザーを返す。無い id は <code>undefined</code></td></tr><tr><td><code>list()</code></td><td>id の順に、全部</td></tr><tr><td>どれも</td><td>返したユーザーを呼んだ側が書き換えても、中のデータは変わらない</td></tr></table></div>
+<pre class="code sh">$ node --test memory-users.test.ts</pre>
+<p>最初は、本物の 6 個は通り、偽物の 6 個が失敗します。</p>
+<details class="hint"><summary>ヒント</summary><div class="inner"><p> 本文の <a href="#f-samples-memory-repo-ts">../samples/memory-repo.ts</a> が見本です。<code>Map&lt;number, User&gt;</code> に覚え、返すときは <code>{ ...user }</code> でコピーします。</p></div></details>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<pre class="code js" data-cap="TypeScript">export function createMemoryUsers(): UserRepo {
+  const users = new Map&lt;number, User&gt;();
+  let nextId = 1;
+  const copy = (user: User): User =&gt; ({ ...user });
+  const find = (email: string) =&gt; [...users.values()].find((user) =&gt; user.email === email.toLowerCase());
+
+  return {
+    async create({ email, name }) {
+      if (find(email) !== undefined) throw new ConflictError(`登録済みのアドレスです: ${email}`);
+      const user: User = { id: nextId++, email: email.toLowerCase(), name };
+      users.set(user.id, user);
+      return copy(user);
+    },
+    // findByEmail・rename・list も、返すときは copy
+  };
+}</pre>
+<ul><li>本物の決まり（<code>UNIQUE</code>・<code>CHECK (email = lower(email))</code>・<code>lower($1)</code> で探す）を、偽物では「小文字にしてから比べる・覚える」で同じにしています。</li><li><code>Map</code> は入れた順に並び、id は増えるだけなので、<code>list()</code> は並べ替えなくても id の順です。</li><li>テストは、同じ約束を本物にも動かしています。本物で通るので、「約束のテストそのもの」は正しいと分かり、偽物で失敗したら偽物の間違いだと決められます。</li></ul>
+<p><strong>つまずきやすい所</strong>: 返すときにコピーしないと、「返したユーザーを書き換えても、中のデータは変わらない」の約束で失敗します。本物のデータベースは、いつも新しいオブジェクトを返すので、この約束を自然に守っています。</p>
+<div class="ans-file" id="f-solutions-memory-users-ts"><pre class="code js" data-cap="solutions/memory-users.ts">// 練習問題3 の模範解答: UserRepo のメモリの偽物
+import { ConflictError, type User, type UserRepo } from &#x27;../exercises/users.ts&#x27;;
+
+export function createMemoryUsers(): UserRepo {
+  // 追加: id → ユーザー。Map は入れた順に並ぶので、id の順になる
+  const users = new Map&lt;number, User&gt;();
+  let nextId = 1;
+  const copy = (user: User): User =&gt; ({ ...user });
+  const find = (email: string) =&gt; [...users.values()].find((user) =&gt; user.email === email.toLowerCase());
+
+  return {
+    async create({ email, name }) {
+      // PostgreSQL の UNIQUE と lower() と同じ決まり
+      if (find(email) !== undefined) throw new ConflictError(`登録済みのアドレスです: ${email}`);
+      const user: User = { id: nextId++, email: email.toLowerCase(), name };
+      users.set(user.id, user);
+      return copy(user);
+    },
+    async findByEmail(email) {
+      const user = find(email);
+      return user &amp;&amp; copy(user);
+    },
+    async rename(id, name) {
+      const user = users.get(id);
+      if (user === undefined) return undefined;
+      user.name = name;
+      return copy(user);
+    },
+    async list() {
+      return [...users.values()].map(copy);
+    },
+  };
+}</pre></div>
+</div></details>
+</div>
+<div class="ex" id="ex4">
+<h3 data-toc="4 考えて答える"><span class="badge b-basic">基本</span>問題4 考えて答える<label class="check"><input type="checkbox" data-done="ex4">できた</label></h3>
+<div class="meta">本文 3・5・6・9 ／ 使うファイル: <a href="#f-exercises-predict-md">predict.md</a></div>
+<p><a href="#f-exercises-predict-md">predict.md</a> の4つの問いに答えてください。</p>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<h5>問1</h5>
+<p>A は成功、B は成功、C は失敗です。</p>
+<ul><li>A: 期待に書いた <code>status</code> だけを比べます。</li><li>B: 配列の中身は、<strong>期待の要素が、実際の配列のどこかにあれば</strong>成功です（順番や、ほかの要素は見ません。実際に確かめました）。<code>/dueDate</code> の要素があっても成功します。</li><li>C: 期待の要素 <code>{ pointer: &#x27;/title&#x27;, detail: &#x27;題名は必須です&#x27; }</code> と、<code>detail</code> まで合う要素が実際には無いので失敗します。</li></ul>
+<p>「<code>/title</code> だけ」を確かめたいときは、<code>pointer</code> の配列を作って <code>deepEqual</code> で比べます。</p>
+<pre class="code js" data-cap="TypeScript">assert.deepEqual(body.errors.map((e) =&gt; e.pointer), [&#x27;/title&#x27;]);</pre>
+<h5>問2</h5>
+<ol><li>2つのファイルは別のプロセスで<strong>同時に</strong>動くので、<code>a.test.ts</code> のテストの途中で、<code>b.test.ts</code> の <code>beforeEach</code> が表を空にすることがあります。すると、「さっき作ったタスクが無い」「id が 1 ではない」などで失敗します。どちらのテストがいつ動くかは毎回違うので、<strong>いつも失敗するわけではなく、ときどき失敗します</strong>（フレーキーなテスト）。</li><li>1つずつ動くので、ふつうは通ります。ただ、これは「同時に動かすと壊れる」ことを隠しているだけで、遅くもなります。</li><li>スキーマの名前にプロセスの番号と乱数を入れて、ファイル（プロセス）ごとに別のスキーマにしています。同じテーブルを共有しないので、同時に動かしても影響しません。</li></ol>
+<h5>問3</h5>
+<ol><li>偽物は、そのまま作ってしまいます。本物は、テーブルの <code>CHECK (char_length(title) BETWEEN 1 AND 100)</code> で、PostgreSQL のエラー（23514）になります（<code>pg-repo.ts</code> は 23505 だけを <code>ConflictError</code> にするので、pg のエラーがそのまま出ます）。</li><li>見つけません。約束のテストに、長さの確かめが入っていないからです。</li><li>サービスを通らずにリポジトリを使うコード（データの移し替えの道具など）を、偽物の上でテストしているときに困ります。偽物では通ったのに、本番では失敗します。
+<p>約束に足すかどうかは、「呼ぶ側がその決まりに頼っているか」で決めます。長さはサービスが先に確かめるので、リポジトリの約束には入れず、本物のテスト（スキーマの <code>CHECK</code>）に任せる、という考え方もあります。足すなら、偽物にも同じ長さの確かめを入れ、「どんな例外を投げるか」も約束として決める必要があります。どちらにしても、<strong>偽物と本物が違う所を知っている</strong>ことが大事です。</p></li></ol>
+<h5>問4</h5>
+<p>テストは5つとも ✔ になります。でも、<code>node --test</code> は<strong>終わりません</strong>（実際に動かすと、30 秒たっても終わらず、<code>timeout</code> で止めました）。</p>
+<p>起動したサーバが待ち続けているので、テストのファイルのプロセスが終わらないからです。CI では、時間切れになるまで止まったままになります。テストのプロセスが終わらないときは、閉じていないサーバ・プール・タイマーを探します（本文9節）。</p>
+
+</div></details>
+</div>
+<div class="ex" id="ex5">
+<h3 data-toc="5 サービスの単体テスト"><span class="badge b-app">応用</span>問題5 サービスの単体テスト<label class="check"><input type="checkbox" data-done="ex5">できた</label></h3>
+<div class="meta">本文 4 ／ 使うファイル: <a href="#f-exercises-service-ts">service.ts</a>、<a href="#f-exercises-service-test-ts">service.test.ts</a></div>
+<p><a href="#f-exercises-service-ts">service.ts</a> の <code>createTaskService</code> の決まりを確かめるテストを、<a href="#f-exercises-service-test-ts">service.test.ts</a> に書き足してください。データはメモリの偽物、「今」は決まった日にします（本文4節）。</p>
+<div class="tbl"><table><tr><th>決まり</th><th></th></tr><tr><td>題名</td><td>前後の空白を除いて、1〜100 文字。外れたら <code>ValidationError</code></td></tr><tr><td>期限</td><td>日本時間の「今日」より前なら <code>ValidationError</code>。今日は作れる</td></tr><tr><td><code>changeStatus(id, &#x27;doing&#x27;)</code></td><td><code>doing</code> が <code>maxDoing</code>（既定 3）個あれば <code>ConflictError</code> で、タスクは変わらない。ただし、すでに <code>doing</code> のタスクを <code>doing</code> にするときは、数に入れない</td></tr><tr><td><code>changeStatus</code> で無いタスク</td><td><code>undefined</code> を返す（例外にしない）</td></tr></table></div>
+<pre class="code sh">$ node ../../tools/check-tests.ts service.test.ts</pre>
+<details class="hint"><summary>ヒント</summary><div class="inner"><p> 「日本時間の今日」を確かめるには、日本時間と UTC で日付が違う時刻（日本時間の 0 時〜9 時。たとえば <code>2026-12-09T15:30:00Z</code> は日本時間 12-10 の 0 時 30 分）を <code>now</code> にします。<code>doing</code> の数は、<code>createMemoryRepo([...])</code> の seed で、ちょうどの数を作ります。</p></div></details>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<p>決まりの境目ごとにテストを書きました（<a href="#f-solutions-service-test-ts">service.test.ts</a>）。</p>
+<pre class="code js" data-cap="TypeScript">test(&#x27;日本時間の 0 時 30 分には、UTC の日付の「昨日」は過去&#x27;, async () =&gt; {
+  const service = createTaskService({ repo: createMemoryRepo(), now: () =&gt; new Date(&#x27;2026-12-09T15:30:00Z&#x27;) });
+  await assert.rejects(service.create({ title: &#x27;a&#x27;, dueDate: &#x27;2026-12-09&#x27; }), ValidationError);
+});
+
+function withDoing(count: number) {
+  const seed = [aTask({ id: 1, title: &#x27;x&#x27; })];
+  for (let i = 0; i &lt; count; i++) seed.push(aTask({ id: i + 2, title: `doing${i}`, status: &#x27;doing&#x27; }));
+  const repo = createMemoryRepo(seed);
+  return { repo, service: createTaskService({ repo, now }) };
+}
+
+test(&#x27;すでに doing のタスクを doing にしても、数に入れない&#x27;, async () =&gt; {
+  const { service } = withDoing(3);
+  assert.equal((await service.changeStatus(2, &#x27;doing&#x27;))?.status, &#x27;doing&#x27;);
+});</pre>
+<div class="tbl"><table><tr><th>テスト</th><th>見つけるミュータント</th></tr><tr><td>題名の前後の空白</td><td>4</td></tr><tr><td>題名は 100 文字まで（100 と 101）</td><td>5</td></tr><tr><td>期限は今日なら作れ、昨日なら失敗</td><td>6（今日も失敗）</td></tr><tr><td>日本時間の 0 時 30 分</td><td>3（UTC で決める）</td></tr><tr><td>doing が2つなら3つ目にできる・3つなら4つ目は失敗</td><td>1（より多い）</td></tr><tr><td>すでに doing のものを doing に</td><td>2</td></tr><tr><td>無いタスクは <code>undefined</code></td><td>7（例外）</td></tr></table></div>
+<ul><li><code>withDoing(count)</code> は、「doing が count 個ある状態」を作る部品です。境目の両側（2つと3つ）を同じ部品で作れます。</li><li>日本時間の確かめは、本文の <code>now</code>（UTC の 0 時 = 日本時間 9 時）では、UTC と日本時間の日付が同じなので、ミュータント3を見つけられません。日付がずれる時刻を選ぶのがポイントです。</li></ul>
+<p><strong>つまずきやすい所</strong>: seed のタスクの題名を全部同じにすると、偽物の <code>insert</code> は通りますが（seed は <code>insert</code> を通らない）、本物と違う状態になります。題名は別々にしておきます。</p>
+<div class="ans-file" id="f-solutions-service-test-ts"><pre class="code js" data-cap="solutions/service.test.ts">// 練習問題5 の模範解答: サービスの単体テスト
+// 確かめ方（exercises/ で）: node ../../tools/check-tests.ts ../solutions/service.test.ts
+import { describe, test } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import path from &#x27;node:path&#x27;;
+import { pathToFileURL } from &#x27;node:url&#x27;;
+import { createMemoryRepo } from &#x27;../exercises/memory-repo.ts&#x27;;
+import { ConflictError, ValidationError, type Task } from &#x27;../exercises/types.ts&#x27;;
+
+const file = path.resolve(import.meta.dirname, process.env.MODULE ?? &#x27;../exercises/service.ts&#x27;);
+const { createTaskService }: typeof import(&#x27;../exercises/service.ts&#x27;) = await import(pathToFileURL(file).href);
+
+const now = () =&gt; new Date(&#x27;2026-12-10T00:00:00Z&#x27;); // 日本時間 2026-12-10 の 9 時
+
+function aTask(overrides: Partial&lt;Task&gt; = {}): Task {
+  return { id: 1, title: &#x27;タスク&#x27;, status: &#x27;todo&#x27;, dueDate: null, ...overrides };
+}
+
+describe(&#x27;create&#x27;, () =&gt; {
+  test(&#x27;題名の前後の空白を除いて作る&#x27;, async () =&gt; {
+    const service = createTaskService({ repo: createMemoryRepo(), now });
+    const task = await service.create({ title: &#x27;  牛乳を買う &#x27; });
+    assert.equal(task.title, &#x27;牛乳を買う&#x27;);
+  });
+
+  // 追加: 題名の長さの境界（100 と 101）
+  test(&#x27;題名は 100 文字まで&#x27;, async () =&gt; {
+    const service = createTaskService({ repo: createMemoryRepo(), now });
+    await service.create({ title: &#x27;a&#x27;.repeat(100) });
+    await assert.rejects(service.create({ title: &#x27;b&#x27;.repeat(101) }), ValidationError);
+  });
+
+  // 追加: 期限の境界（今日と昨日）
+  test(&#x27;期限は今日なら作れ、昨日なら ValidationError&#x27;, async () =&gt; {
+    const service = createTaskService({ repo: createMemoryRepo(), now });
+    await service.create({ title: &#x27;a&#x27;, dueDate: &#x27;2026-12-10&#x27; });
+    await assert.rejects(service.create({ title: &#x27;b&#x27;, dueDate: &#x27;2026-12-09&#x27; }), ValidationError);
+  });
+
+  // 追加: 「今日」は日本時間で決める（UTC ではまだ 12-09 の時刻）
+  test(&#x27;日本時間の 0 時 30 分には、UTC の日付の「昨日」は過去&#x27;, async () =&gt; {
+    const service = createTaskService({ repo: createMemoryRepo(), now: () =&gt; new Date(&#x27;2026-12-09T15:30:00Z&#x27;) });
+    await assert.rejects(service.create({ title: &#x27;a&#x27;, dueDate: &#x27;2026-12-09&#x27; }), ValidationError);
+  });
+});
+
+describe(&#x27;changeStatus&#x27;, () =&gt; {
+  // 追加: 準備したい状態を seed で作る
+  function withDoing(count: number) {
+    const seed = [aTask({ id: 1, title: &#x27;x&#x27; })];
+    for (let i = 0; i &lt; count; i++) seed.push(aTask({ id: i + 2, title: `doing${i}`, status: &#x27;doing&#x27; }));
+    const repo = createMemoryRepo(seed);
+    return { repo, service: createTaskService({ repo, now }) };
+  }
+
+  test(&#x27;doing が2つなら、3つ目にできる&#x27;, async () =&gt; {
+    const { service } = withDoing(2);
+    assert.equal((await service.changeStatus(1, &#x27;doing&#x27;))?.status, &#x27;doing&#x27;);
+  });
+
+  test(&#x27;doing が3つなら、4つ目は ConflictError で、変わらない&#x27;, async () =&gt; {
+    const { repo, service } = withDoing(3);
+    await assert.rejects(service.changeStatus(1, &#x27;doing&#x27;), ConflictError);
+    assert.equal((await repo.get(1))?.status, &#x27;todo&#x27;);
+  });
+
+  test(&#x27;すでに doing のタスクを doing にしても、数に入れない&#x27;, async () =&gt; {
+    const { service } = withDoing(3);
+    assert.equal((await service.changeStatus(2, &#x27;doing&#x27;))?.status, &#x27;doing&#x27;);
+  });
+
+  test(&#x27;無いタスクは undefined&#x27;, async () =&gt; {
+    const { service } = withDoing(0);
+    assert.equal(await service.changeStatus(99, &#x27;done&#x27;), undefined);
+  });
+});</pre></div>
+</div></details>
+</div>
+<div class="ex" id="ex6">
+<h3 data-toc="6 題名で探す SQL を、本物のデータベースで確かめる"><span class="badge b-app">応用</span>問題6 題名で探す SQL を、本物のデータベースで確かめる<label class="check"><input type="checkbox" data-done="ex6">できた</label></h3>
+<div class="meta">本文 5 ／ 使うファイル: <a href="#f-exercises-pg-search-ts">pg-search.ts</a>、<a href="#f-exercises-pg-search-test-ts">pg-search.test.ts</a></div>
+<p><a href="#f-exercises-pg-search-ts">pg-search.ts</a> に、<code>searchTasks(db, text)</code> を書いてください。</p>
+<ul><li>題名に <code>text</code> を含むタスクを、id の順に、<code>Task</code> の形（<code>dueDate</code> は <code>&#x27;YYYY-MM-DD&#x27;</code> か <code>null</code>）で返す</li><li>大文字・小文字を区別しない（PostgreSQL の <code>ILIKE</code>）</li><li><code>text</code> の前後の空白は除く。除いて空なら、SQL を送らずに空の配列を返す</li><li><code>text</code> は必ずプレースホルダ（<code>$1</code>）で渡す。<code>&#x27;</code> を含んでもよい</li><li><code>%</code> と <code>_</code> と <code>\</code> は、ふつうの文字として探す</li></ul>
+<pre class="code sh">$ node --test pg-search.test.ts</pre>
+<p>最初は 7 個のテストのうち 6 個が失敗します。</p>
+<details class="hint"><summary>ヒント</summary><div class="inner"><p> <code>LIKE</code>・<code>ILIKE</code> では、<code>%</code> は「何文字でも」、<code>_</code> は「どれか1文字」を表し、<code>\</code> を前に付けるとふつうの文字になります（<code>\</code> そのものは <code>\\</code>）。<code>text.replaceAll(&#x27;\\&#x27;, &#x27;\\\\&#x27;)</code> のように、<code>\</code> を先に置き換えてから <code>%</code>・<code>_</code> の前に <code>\</code> を付けます。SQL の中では、<code>&#x27;%&#x27; || $1 || &#x27;%&#x27;</code> で前後に <code>%</code> を付けられます（<code>||</code> は文字列をつなぐ演算子）。</p></div></details>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<pre class="code js" data-cap="TypeScript">function escapeLike(text: string): string {
+  return text.replaceAll(&#x27;\\&#x27;, &#x27;\\\\&#x27;).replaceAll(&#x27;%&#x27;, &#x27;\\%&#x27;).replaceAll(&#x27;_&#x27;, &#x27;\\_&#x27;);
+}
+
+export async function searchTasks(db: Db, text: string): Promise&lt;Task[]&gt; {
+  const words = text.trim();
+  if (words === &#x27;&#x27;) return [];
+  const { rows } = await db.query&lt;Row&gt;(
+    `SELECT id, title, status, to_char(due_date, &#x27;YYYY-MM-DD&#x27;) AS due_date
+       FROM tasks
+      WHERE title ILIKE &#x27;%&#x27; || $1 || &#x27;%&#x27;
+      ORDER BY id`,
+    [escapeLike(words)],
+  );
+  return rows.map((row) =&gt; ({ id: row.id, title: row.title, status: row.status, dueDate: row.due_date }));
+}</pre>
+<ul><li><code>&#x27;</code> を含む <code>Let&#x27;s</code> は、<code>$1</code> で渡しているので、SQL を壊しません（第6部 第31章）。テストの <code>Let&#x27;s ストレッチ</code> は、それを確かめています。</li><li><code>%</code> と <code>_</code> は、プレースホルダで渡しても、<strong><code>LIKE</code> の中では特別な意味</strong>を持ちます。SQL インジェクションではありませんが、<code>%</code> で探すと全部が出てくる、という間違いになります。<code>\</code> を前に付けて、ふつうの文字にします。</li><li><code>\</code> を最初に置き換えるのは、後で付けた <code>\</code> を、もう一度 <code>\\</code> にしないためです。</li><li><code>\</code> を置き換えずに <code>\</code> で探すと、パターンは <code>%\%</code> になり、「<code>%</code> で終わる題名」という意味に変わってしまいます（<code>\%</code> が「ふつうの <code>%</code>」になるため）。<code>C:\temp を片付ける</code> が見つからなくなるので、テストの「<code>\</code> も、ふつうの文字として探す」が失敗します。</li></ul>
+<p><strong>つまずきやすい所</strong>: <code>`… ILIKE &#x27;%${text}%&#x27;`</code> のように、値を SQL に直接埋め込むと、<code>Let&#x27;s</code> で SQL が壊れます。値はいつも <code>$1</code> で渡し、<code>%</code> を付けるのは SQL の中（<code>||</code>）か、渡す前の文字列で行います。</p>
+<div class="ans-file" id="f-solutions-pg-search-ts"><pre class="code js" data-cap="solutions/pg-search.ts">// 練習問題6 の模範解答: 題名でタスクを探す
+import type { Db } from &#x27;../exercises/pg-repo.ts&#x27;;
+import type { Status, Task } from &#x27;../exercises/types.ts&#x27;;
+
+interface Row {
+  id: number;
+  title: string;
+  status: Status;
+  due_date: string | null;
+}
+
+/** LIKE で特別な意味を持つ \ % _ の前に \ を付けて、ふつうの文字にする */
+function escapeLike(text: string): string {
+  return text.replaceAll(&#x27;\\&#x27;, &#x27;\\\\&#x27;).replaceAll(&#x27;%&#x27;, &#x27;\\%&#x27;).replaceAll(&#x27;_&#x27;, &#x27;\\_&#x27;);
+}
+
+export async function searchTasks(db: Db, text: string): Promise&lt;Task[]&gt; {
+  const words = text.trim();
+  if (words === &#x27;&#x27;) return [];
+  // 値はプレースホルダ（$1）で渡す。&#x27; を含んでも SQL は壊れない（第6部 第31章）
+  const { rows } = await db.query&lt;Row&gt;(
+    `SELECT id, title, status, to_char(due_date, &#x27;YYYY-MM-DD&#x27;) AS due_date
+       FROM tasks
+      WHERE title ILIKE &#x27;%&#x27; || $1 || &#x27;%&#x27;
+      ORDER BY id`,
+    [escapeLike(words)],
+  );
+  return rows.map((row) =&gt; ({ id: row.id, title: row.title, status: row.status, dueDate: row.due_date }));
+}</pre></div>
+</div></details>
+</div>
+<div class="ex" id="ex7">
+<h3 data-toc="7 外の API を覚えておいて使う"><span class="badge b-app">応用</span>問題7 外の API を覚えておいて使う<label class="check"><input type="checkbox" data-done="ex7">できた</label></h3>
+<div class="meta">本文 8 ／ 使うファイル: <a href="#f-exercises-holiday-client-ts">holiday-client.ts</a>、<a href="#f-exercises-holiday-client-test-ts">holiday-client.test.ts</a></div>
+<p>休みの日の API は、1年分の一覧がめったに変わりません。毎回頼むのは無駄なので、覚えておいて（<strong>キャッシュ</strong>して）使う部品を、<a href="#f-exercises-holiday-client-ts">holiday-client.ts</a> に書いてください。API を呼ぶのは、本文の <a href="#f-exercises-holidays-ts">holidays.ts</a> の <code>fetchHolidays</code> です。</p>
+<div class="tbl"><table><tr><th><code>get(year)</code> の決まり</th><th></th></tr><tr><td>覚える</td><td>読んだ一覧を、年ごとに覚える。読んでから <code>ttlMs</code> ミリ秒の間は、もう一度は頼まない（<code>now()</code> で時刻を読む）</td></tr><tr><td>同時</td><td>同じ年を同時に頼まれても、API には1回だけ頼む（頼んでいる途中の Promise を共有する）</td></tr><tr><td>失敗</td><td>頼み直しが <code>UpstreamError</code> になったら、覚えている古い一覧を返す。一度も読めていなければ、その例外を投げる（次に頼まれたら、もう一度頼む）</td></tr><tr><td><code>isHoliday(date)</code></td><td><code>&#x27;YYYY-MM-DD&#x27;</code> の年の一覧に、その日があれば <code>true</code></td></tr></table></div>
+<pre class="code sh">$ node --test holiday-client.test.ts</pre>
+<p>最初は 8 個のテストのうち 7 個が失敗します。テストの中で、偽物の API のサーバが動いています（本文8節）。</p>
+<details class="hint"><summary>ヒント</summary><div class="inner"><p> <code>Map&lt;number, { holidays, fetchedAt }&gt;</code> で覚え、もう1つの <code>Map&lt;number, Promise&lt;Holiday[]&gt;&gt;</code> に頼んでいる途中の Promise を入れます。頼み終わったら（成功しても失敗しても）途中の Map から消すので、<code>try</code> / <code>catch</code> / <code>finally</code> を使います。</p></div></details>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<pre class="code js" data-cap="TypeScript">async function get(year: number): Promise&lt;Holiday[]&gt; {
+  const entry = cache.get(year);
+  if (entry !== undefined &amp;&amp; now() - entry.fetchedAt &lt; ttlMs) return entry.holidays;
+  let pending = inFlight.get(year);
+  if (pending === undefined) {
+    pending = refresh(year);
+    inFlight.set(year, pending);
+  }
+  return pending;
+}</pre>
+<p><code>refresh</code> は、<code>fetchHolidays</code> が成功したら覚え、<code>UpstreamError</code> で失敗したら古い一覧（あれば）を返し、<code>finally</code> で <code>inFlight</code> から消します（<a href="#f-solutions-holiday-client-ts">holiday-client.ts</a>）。</p>
+<ul><li><code>inFlight</code> に Promise を入れておくと、同時に来た2つ目の <code>get</code> は、新しく頼まずに同じ Promise を待ちます。テストは、偽物の API を 50ms 遅らせて、この場合を作っています。</li><li>古い一覧を返すのは <code>UpstreamError</code> のときだけです。それ以外の例外（プログラムの間違い）まで隠すと、間違いに気付けません。</li><li>「今」は <code>now()</code> で読むので、テストでは偽物の時計で ttl の境目（999 と 1000）を確かめられます（第56章 練習問題8と同じ形）。</li></ul>
+<p><strong>つまずきやすい所</strong>: 失敗したときに <code>inFlight</code> から消し忘れると、失敗した Promise がずっと残り、次の <code>get</code> も同じ失敗を返し続けます。テストの「次に頼まれたら、もう一度頼む」は、それを見つけます。</p>
+<div class="ans-file" id="f-solutions-holiday-client-ts"><pre class="code js" data-cap="solutions/holiday-client.ts">// 練習問題7 の模範解答: 休みの日の API を、覚えておいて使う
+import { fetchHolidays, UpstreamError, type Holiday } from &#x27;../exercises/holidays.ts&#x27;;
+
+export interface HolidayClientOptions {
+  baseUrl: string;
+  ttlMs?: number;
+  now?: () =&gt; number;
+  timeoutMs?: number;
+}
+
+export interface HolidayClient {
+  get(year: number): Promise&lt;Holiday[]&gt;;
+  isHoliday(date: string): Promise&lt;boolean&gt;;
+}
+
+// 追加: 年ごとに覚えるもの
+interface Entry {
+  holidays: Holiday[];
+  fetchedAt: number;
+}
+
+export function createHolidayClient({ baseUrl, ttlMs = 24 * 60 * 60 * 1000, now = Date.now, timeoutMs }: HolidayClientOptions): HolidayClient {
+  const cache = new Map&lt;number, Entry&gt;();
+  // 頼んでいる途中の Promise。同時に頼まれたら、同じものを待たせる
+  const inFlight = new Map&lt;number, Promise&lt;Holiday[]&gt;&gt;();
+
+  async function refresh(year: number): Promise&lt;Holiday[]&gt; {
+    try {
+      const holidays = await fetchHolidays(year, { baseUrl, timeoutMs });
+      cache.set(year, { holidays, fetchedAt: now() });
+      return holidays;
+    } catch (err) {
+      const stale = cache.get(year);
+      // 古くても、無いよりはよい。一度も読めていなければ、失敗をそのまま伝える
+      if (err instanceof UpstreamError &amp;&amp; stale !== undefined) return stale.holidays;
+      throw err;
+    } finally {
+      inFlight.delete(year);
+    }
+  }
+
+  async function get(year: number): Promise&lt;Holiday[]&gt; {
+    const entry = cache.get(year);
+    if (entry !== undefined &amp;&amp; now() - entry.fetchedAt &lt; ttlMs) return entry.holidays;
+    let pending = inFlight.get(year);
+    if (pending === undefined) {
+      pending = refresh(year);
+      inFlight.set(year, pending);
+    }
+    return pending;
+  }
+
+  return {
+    get,
+    async isHoliday(date) {
+      const holidays = await get(Number(date.slice(0, 4)));
+      return holidays.some((holiday) =&gt; holiday.date === date);
+    },
+  };
+}</pre></div>
+</div></details>
+</div>
+<div class="ex" id="ex8">
+<h3 data-toc="8 テストで書いたものを、必ず取り消す部品"><span class="badge b-adv">発展</span>問題8 テストで書いたものを、必ず取り消す部品<label class="check"><input type="checkbox" data-done="ex8">できた</label></h3>
+<div class="meta">本文 7 ／ 使うファイル: <a href="#f-exercises-with-rollback-ts">with-rollback.ts</a>、<a href="#f-exercises-with-rollback-test-ts">with-rollback.test.ts</a></div>
+<p>本文7節の「テストごとにトランザクションを取り消す」を、部品にします。<a href="#f-exercises-with-rollback-ts">with-rollback.ts</a> に、<code>withRollback(pool, fn)</code> を書いてください。</p>
+<ul><li>プールから接続を1つ借り（<code>pool.connect()</code>）、<code>BEGIN</code> し、<code>fn(接続)</code> を呼ぶ</li><li>最後に<strong>必ず</strong> <code>ROLLBACK</code> し、接続を返す（<code>release()</code>）</li><li><code>fn</code> の戻り値を返す。<code>fn</code> が例外を投げたら、取り消して返した後、<strong>同じ例外</strong>を投げる</li></ul>
+<pre class="code js" data-cap="TypeScript">// 使い方の例: この中で書いたものは、終わると消えている
+await withRollback(pool, async (client) =&gt; {
+  const repo = createPgRepo(client);
+  await repo.insert({ title: &#x27;牛乳を買う&#x27;, dueDate: null });
+});</pre>
+<pre class="code sh">$ node --test with-rollback.test.ts</pre>
+<p>最初は 5 個のテストのうち 3 個が失敗します。</p>
+<details class="hint"><summary>ヒント</summary><div class="inner"><p> <code>try { … return await fn(client); } finally { … }</code> の形にします。<code>return fn(client)</code>（<code>await</code> なし）と書くと、<code>fn</code> が終わる前に <code>finally</code> が動いて、取り消してしまいます。<code>ROLLBACK</code> 自体が失敗したときにも接続を返せるように、<code>finally</code> の中をもう一段 <code>try</code> / <code>finally</code> にすると安全です。</p></div></details>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<pre class="code js" data-cap="TypeScript">export async function withRollback&lt;T&gt;(pool: Pool, fn: (client: PoolClient) =&gt; Promise&lt;T&gt;): Promise&lt;T&gt; {
+  const client = await pool.connect();
+  try {
+    await client.query(&#x27;BEGIN&#x27;);
+    return await fn(client);
+  } finally {
+    try {
+      await client.query(&#x27;ROLLBACK&#x27;);
+    } finally {
+      client.release();
+    }
+  }
+}</pre>
+<ul><li><code>return await fn(client)</code> の <code>await</code> が大事です。<code>await</code> が無いと、Promise を返した時点で <code>finally</code> が動き、<code>fn</code> がまだ書いている途中で ROLLBACK してしまいます。</li><li><code>finally</code> の中をもう一段 <code>try</code> / <code>finally</code> にしているのは、ROLLBACK が失敗しても（接続が切れたなど）、<code>release()</code> を必ず呼ぶためです。返し忘れると、プールの接続がなくなって、次の <code>pool.query</code> が止まります。テストの「接続を必ず返す」は、プールの上限（4）より多く呼んで、止まらないことを確かめています。</li><li><code>fn</code> の例外は、<code>finally</code> の後でそのまま外に出ます。<code>catch</code> で受けて別の例外にしないので、テストは <code>err === boom</code>（同じもの）で確かめられます。</li></ul>
+<p><strong>つまずきやすい所</strong>: <code>pool.query(&#x27;BEGIN&#x27;)</code> のように、プールに直接送ると、BEGIN と、その後の SQL が別の接続に行くことがあり、取り消しが効きません（本文7節）。</p>
+<div class="ans-file" id="f-solutions-with-rollback-ts"><pre class="code js" data-cap="solutions/with-rollback.ts">// 練習問題8 の模範解答: テストの中で書いたものを、最後に必ず取り消す
+import type { Pool, PoolClient } from &#x27;pg&#x27;;
+
+export async function withRollback&lt;T&gt;(pool: Pool, fn: (client: PoolClient) =&gt; Promise&lt;T&gt;): Promise&lt;T&gt; {
+  // 追加: 1つの接続を借りる。BEGIN〜ROLLBACK は、同じ接続で送らないと意味が無い（第6部 第32章 5節）
+  const client = await pool.connect();
+  try {
+    await client.query(&#x27;BEGIN&#x27;);
+    return await fn(client); // await を付けないと、fn の例外が finally の後に届く
+  } finally {
+    // 成功しても失敗しても、取り消して返す
+    try {
+      await client.query(&#x27;ROLLBACK&#x27;);
+    } finally {
+      client.release();
+    }
+  }
+}</pre></div>
+</div></details>
+</div>
+<div class="pager"><a href="#text">← 本文に戻る</a><span></span></div>
+</article>
+</section>
+<section class="view" id="view-samples" data-view="samples" hidden>
+<article>
+<h2 id="samples-top" data-toc="サンプルの一覧">第57章 サンプル</h2>
+<p>練習用の小さなタスクの API と、本文の「手を動かす」で書くテストの完成形です。うまく動かないときは、自分で書いたものと比べてください。動かすときは、章のフォルダ（<code>~/dev/part11/ch57-api-db-testing</code>）で打ちます。<code>repo.test.ts</code> は PostgreSQL（第6部の compose、5433）を使います。</p>
+<div class="tbl"><table><tr><th>ファイル</th><th>本文の節</th><th>ポート</th><th>中身</th></tr><tr><td><a href="#f-samples-types-ts">types.ts</a></td><td>1</td><td></td><td><code>Task</code>・<code>interface TaskRepo</code>・<code>ConflictError</code>・<code>ValidationError</code></td></tr><tr><td><a href="#f-samples-app-ts">app.ts</a></td><td>1</td><td></td><td>Express のルート。Zod で確かめ、エラーを problem+json に</td></tr><tr><td><a href="#f-samples-service-ts">service.ts</a></td><td>1</td><td></td><td>サービス（題名・期限・<code>doing</code> は3つまで）</td></tr><tr><td><a href="#f-samples-memory-repo-ts">memory-repo.ts</a></td><td>4・6</td><td></td><td>メモリの偽物のリポジトリ（seed を渡せる）</td></tr><tr><td><a href="#f-samples-pg-repo-ts">pg-repo.ts</a></td><td>5</td><td></td><td>PostgreSQL のリポジトリと、テーブルを作る <code>SCHEMA_SQL</code></td></tr><tr><td><a href="#f-samples-server-ts">server.ts</a></td><td>2.1</td><td>9717</td><td>API を起動する（<code>REPO=pg</code> でスキーマ <code>ch57_demo</code> の PostgreSQL）</td></tr><tr><td><a href="#f-samples-start-app-ts">start-app.ts</a></td><td>2.2</td><td>0（空いている番号）</td><td>テストの中でアプリを起動する <code>startApp</code></td></tr><tr><td><a href="#f-samples-http-test-ts">http.test.ts</a></td><td>2.3・3</td><td>0</td><td>HTTP のテスト</td></tr><tr><td><a href="#f-samples-service-test-ts">service.test.ts</a></td><td>4</td><td></td><td>サービスの単体テスト</td></tr><tr><td><a href="#f-samples-test-db-ts">test-db.ts</a></td><td>5.1</td><td></td><td>テストごとのスキーマを作って消す <code>createTestDb</code></td></tr><tr><td><a href="#f-samples-repo-contract-ts">repo-contract.ts</a></td><td>5.2・6</td><td></td><td><code>TaskRepo</code> の約束のテスト</td></tr><tr><td><a href="#f-samples-repo-test-ts">repo.test.ts</a></td><td>5.2・6</td><td></td><td>約束のテストを、メモリと PostgreSQL の両方に動かす</td></tr><tr><td><a href="#f-samples-holidays-ts">holidays.ts</a>・<a href="#f-samples-holidays-test-ts">holidays.test.ts</a></td><td>8</td><td>0</td><td>外の API を呼ぶ部品と、偽物のサーバでのテスト</td></tr><tr><td><a href="#f-samples-tsconfig-json">tsconfig.json</a></td><td></td><td></td><td>このフォルダを <code>npx tsc</code> で確かめる設定</td></tr></table></div>
+<pre class="code sh">$ cd ~/dev/part11/ch57-api-db-testing
+$ node samples/server.ts                 # Ctrl+C で止める
+$ node --test samples/*.test.ts          # 22 個</pre>
+<p><code>REPO=pg node samples/server.ts</code> で作ったスキーマ <code>ch57_demo</code> は、残ります。要らなくなったら、<code>psql</code> で <code>DROP SCHEMA ch57_demo CASCADE;</code> と打って消してください。</p>
+<h3 id="grp-samples" data-toc="samples/ のファイル">samples/ のファイル</h3>
+<div class="sample" id="f-samples-app-ts"><h4>samples/app.ts</h4><details class="code-fold"><summary>コードを見る（74 行）</summary><div class="inner"><pre class="code js" data-cap="samples/app.ts">// 第57章: 練習用の小さなタスクの API（Express）。サービスを受け取って、HTTP に読み替えるだけ
+import express, { type ErrorRequestHandler, type Response } from &#x27;express&#x27;;
+import { z } from &#x27;zod&#x27;;
+import type { TaskService } from &#x27;./service.ts&#x27;;
+import { ConflictError, ValidationError } from &#x27;./types.ts&#x27;;
+
+const CreateBody = z.object({
+  title: z.string(),
+  dueDate: z.iso.date().nullable().optional(),
+});
+const StatusBody = z.object({ status: z.enum([&#x27;todo&#x27;, &#x27;doing&#x27;, &#x27;done&#x27;]) });
+
+function problem(res: Response, status: number, title: string, extra: Record&lt;string, unknown&gt; = {}) {
+  res.status(status).type(&#x27;application/problem+json&#x27;).json({ title, status, ...extra });
+}
+
+/** :id が正の整数でなければ undefined */
+function parseId(value: string): number | undefined {
+  return /^[1-9]\d{0,9}$/.test(value) ? Number(value) : undefined;
+}
+
+export function createApp({ service }: { service: TaskService }) {
+  const app = express();
+  app.use(express.json());
+
+  app.get(&#x27;/api/tasks&#x27;, async (_req, res) =&gt; {
+    res.json({ items: await service.list() });
+  });
+
+  app.post(&#x27;/api/tasks&#x27;, async (req, res) =&gt; {
+    const body = CreateBody.parse(req.body);
+    const task = await service.create(body);
+    res.status(201).location(`/api/tasks/${task.id}`).json(task);
+  });
+
+  app.get(&#x27;/api/tasks/:id&#x27;, async (req, res) =&gt; {
+    const id = parseId(req.params.id);
+    const task = id === undefined ? undefined : await service.get(id);
+    if (task === undefined) return problem(res, 404, &#x27;タスクが見つかりません&#x27;);
+    res.json(task);
+  });
+
+  app.put(&#x27;/api/tasks/:id/status&#x27;, async (req, res) =&gt; {
+    const id = parseId(req.params.id);
+    const { status } = StatusBody.parse(req.body);
+    const task = id === undefined ? undefined : await service.changeStatus(id, status);
+    if (task === undefined) return problem(res, 404, &#x27;タスクが見つかりません&#x27;);
+    res.json(task);
+  });
+
+  app.delete(&#x27;/api/tasks/:id&#x27;, async (req, res) =&gt; {
+    const id = parseId(req.params.id);
+    const removed = id === undefined ? false : await service.remove(id);
+    if (!removed) return problem(res, 404, &#x27;タスクが見つかりません&#x27;);
+    res.status(204).end();
+  });
+
+  const onError: ErrorRequestHandler = (err, _req, res, _next) =&gt; {
+    if (err instanceof z.ZodError) {
+      // 第5部 第25章: どの項目かを JSON Pointer で
+      const errors = err.issues.map((issue) =&gt; ({ pointer: `/${issue.path.join(&#x27;/&#x27;)}`, detail: issue.message }));
+      return problem(res, 422, &#x27;入力が正しくありません&#x27;, { errors });
+    }
+    if (err instanceof ValidationError) {
+      return problem(res, 422, &#x27;入力が正しくありません&#x27;, { errors: [{ pointer: err.pointer, detail: err.message }] });
+    }
+    if (err instanceof ConflictError) return problem(res, 409, err.message);
+    if (err instanceof SyntaxError) return problem(res, 400, &#x27;JSON として読めません&#x27;);
+    console.error(err);
+    problem(res, 500, &#x27;サーバの中で問題が起きました&#x27;);
+  };
+  app.use(onError);
+  return app;
+}</pre></div></details></div>
+<div class="sample" id="f-samples-holidays-test-ts"><h4>samples/holidays.test.ts</h4><details class="code-fold"><summary>コードを見る（53 行）</summary><div class="inner"><pre class="code js" data-cap="samples/holidays.test.ts">// 第57章 8節: 外の API の代わりに、テストの中で偽物の HTTP サーバを起動する
+// 使い方: node --test samples/holidays.test.ts
+import { after, before, test } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import http from &#x27;node:http&#x27;;
+import type { AddressInfo } from &#x27;node:net&#x27;;
+import { fetchHolidays, UpstreamError } from &#x27;./holidays.ts&#x27;;
+
+// どの道で、どう答えるかを、テストごとに決められる偽物のサーバ
+let reply: (res: http.ServerResponse) =&gt; void = (res) =&gt; res.end();
+const requests: string[] = [];
+const fake = http.createServer((req, res) =&gt; {
+  requests.push(`${req.method} ${req.url}`);
+  reply(res);
+});
+let baseUrl: string;
+before(async () =&gt; {
+  await new Promise&lt;void&gt;((resolve) =&gt; fake.listen(0, &#x27;127.0.0.1&#x27;, resolve));
+  baseUrl = `http://127.0.0.1:${(fake.address() as AddressInfo).port}`;
+});
+after(() =&gt; {
+  fake.closeAllConnections(); // 返事をしなかった接続も閉じる
+  fake.close();
+});
+
+function json(status: number, body: unknown) {
+  return (res: http.ServerResponse) =&gt; {
+    res.writeHead(status, { &#x27;content-type&#x27;: &#x27;application/json&#x27; });
+    res.end(JSON.stringify(body));
+  };
+}
+
+test(&#x27;年を URL に入れて頼み、一覧を返す&#x27;, async () =&gt; {
+  reply = json(200, [{ date: &#x27;2026-01-01&#x27;, name: &#x27;元日&#x27; }]);
+  const holidays = await fetchHolidays(2026, { baseUrl });
+  assert.deepEqual(holidays, [{ date: &#x27;2026-01-01&#x27;, name: &#x27;元日&#x27; }]);
+  assert.equal(requests.at(-1), &#x27;GET /holidays/2026&#x27;);
+});
+
+test(&#x27;500 なら UpstreamError&#x27;, async () =&gt; {
+  reply = json(500, { message: &#x27;error&#x27; });
+  await assert.rejects(fetchHolidays(2026, { baseUrl }), UpstreamError);
+});
+
+test(&#x27;形が違えば UpstreamError&#x27;, async () =&gt; {
+  reply = json(200, [{ day: &#x27;2026-01-01&#x27; }]);
+  await assert.rejects(fetchHolidays(2026, { baseUrl }), /形が違います/);
+});
+
+test(&#x27;答えが来なければ、timeoutMs で UpstreamError&#x27;, async () =&gt; {
+  reply = () =&gt; {}; // 何も返さない
+  await assert.rejects(fetchHolidays(2026, { baseUrl, timeoutMs: 100 }), /つなげません/);
+});</pre></div></details></div>
+<div class="sample" id="f-samples-holidays-ts"><h4>samples/holidays.ts</h4><pre class="code js" data-cap="samples/holidays.ts">// 第57章 8節: 外の API を呼ぶ部品。どこの API を呼ぶか（baseUrl）を引数で受け取る
+// 休みの日の一覧を返す API（GET {baseUrl}/holidays/2026 → [{ &quot;date&quot;: &quot;2026-01-01&quot;, &quot;name&quot;: &quot;元日&quot; }, …]）を考える
+import { z } from &#x27;zod&#x27;;
+
+const Holidays = z.array(z.object({ date: z.iso.date(), name: z.string() }));
+export type Holiday = z.infer&lt;typeof Holidays&gt;[number];
+
+/** 外の API が、期待した答えを返さなかった（第7部 第38章 6節） */
+export class UpstreamError extends Error {
+  override name = &#x27;UpstreamError&#x27;;
+}
+
+export async function fetchHolidays(year: number, { baseUrl, timeoutMs = 3000 }: { baseUrl: string; timeoutMs?: number }): Promise&lt;Holiday[]&gt; {
+  let res: Response;
+  try {
+    res = await fetch(`${baseUrl}/holidays/${year}`, { signal: AbortSignal.timeout(timeoutMs) });
+  } catch (err) {
+    throw new UpstreamError(`休みの日の API につなげません: ${String(err)}`);
+  }
+  if (!res.ok) throw new UpstreamError(`休みの日の API が ${res.status} を返しました`);
+  const parsed = Holidays.safeParse(await res.json().catch(() =&gt; undefined));
+  if (!parsed.success) throw new UpstreamError(&#x27;休みの日の API の答えの形が違います&#x27;);
+  return parsed.data;
+}</pre></div>
+<div class="sample" id="f-samples-http-test-ts"><h4>samples/http.test.ts</h4><details class="code-fold"><summary>コードを見る（65 行）</summary><div class="inner"><pre class="code js" data-cap="samples/http.test.ts">// 第57章 2〜3節: HTTP のテスト。テストの中でアプリを起動し、fetch で頼む（データはメモリの偽物）
+// 使い方: node --test samples/http.test.ts
+import { afterEach, beforeEach, describe, test } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import { createApp } from &#x27;./app.ts&#x27;;
+import { createMemoryRepo } from &#x27;./memory-repo.ts&#x27;;
+import { createTaskService } from &#x27;./service.ts&#x27;;
+import { startApp, type Started } from &#x27;./start-app.ts&#x27;;
+
+// テストごとに、空のメモリのリポジトリでアプリを起動し直す（前のテストのデータが残らない）
+let server: Started;
+beforeEach(async () =&gt; {
+  const service = createTaskService({
+    repo: createMemoryRepo(),
+    now: () =&gt; new Date(&#x27;2026-12-10T00:00:00Z&#x27;),
+  });
+  server = await startApp(createApp({ service }));
+});
+afterEach(() =&gt; server.close());
+
+// fetch を短く書く部品。応答が来なければ 5 秒で失敗させる（第4部の決まり）
+function api(path: string, init: RequestInit = {}) {
+  return fetch(`${server.base}${path}`, { signal: AbortSignal.timeout(5000), ...init });
+}
+function post(path: string, body: unknown) {
+  return api(path, { method: &#x27;POST&#x27;, headers: { &#x27;content-type&#x27;: &#x27;application/json&#x27; }, body: JSON.stringify(body) });
+}
+
+describe(&#x27;POST /api/tasks&#x27;, () =&gt; {
+  test(&#x27;201 と Location と、作ったタスク&#x27;, async () =&gt; {
+    const res = await post(&#x27;/api/tasks&#x27;, { title: &#x27;牛乳を買う&#x27;, dueDate: &#x27;2026-12-24&#x27; });
+
+    assert.equal(res.status, 201);
+    assert.equal(res.headers.get(&#x27;location&#x27;), &#x27;/api/tasks/1&#x27;);
+    assert.deepEqual(await res.json(), { id: 1, title: &#x27;牛乳を買う&#x27;, status: &#x27;todo&#x27;, dueDate: &#x27;2026-12-24&#x27; });
+  });
+
+  test(&#x27;題名が空なら 422 で、どの項目かを返す&#x27;, async () =&gt; {
+    const res = await post(&#x27;/api/tasks&#x27;, { title: &#x27;   &#x27; });
+
+    assert.equal(res.status, 422);
+    assert.match(res.headers.get(&#x27;content-type&#x27;) ?? &#x27;&#x27;, /^application\/problem\+json/);
+    const body = await res.json();
+    // 3節: 一部の項目だけを確かめる
+    assert.partialDeepStrictEqual(body, { status: 422, errors: [{ pointer: &#x27;/title&#x27; }] });
+  });
+
+  test(&#x27;同じ題名は 409&#x27;, async () =&gt; {
+    await post(&#x27;/api/tasks&#x27;, { title: &#x27;牛乳を買う&#x27; });
+    const res = await post(&#x27;/api/tasks&#x27;, { title: &#x27;牛乳を買う&#x27; });
+    assert.equal(res.status, 409);
+  });
+});
+
+describe(&#x27;GET /api/tasks/:id&#x27;, () =&gt; {
+  test(&#x27;無ければ 404&#x27;, async () =&gt; {
+    const res = await api(&#x27;/api/tasks/99&#x27;);
+    assert.equal(res.status, 404);
+  });
+
+  test(&#x27;id が数でなければ 404（500 にしない）&#x27;, async () =&gt; {
+    const res = await api(&#x27;/api/tasks/abc&#x27;);
+    assert.equal(res.status, 404);
+  });
+});</pre></div></details></div>
+<div class="sample" id="f-samples-memory-repo-ts"><h4>samples/memory-repo.ts</h4><pre class="code js" data-cap="samples/memory-repo.ts">// 第57章 4節: メモリに覚える、偽物のリポジトリ（フェイク）。TaskRepo と同じ形にする
+import { ConflictError, type NewTask, type Status, type Task, type TaskRepo } from &#x27;./types.ts&#x27;;
+
+export function createMemoryRepo(seed: Task[] = []): TaskRepo {
+  const tasks = new Map&lt;number, Task&gt;(seed.map((task) =&gt; [task.id, { ...task }]));
+  let nextId = Math.max(0, ...tasks.keys()) + 1;
+
+  // 返すときはコピーにする（呼んだ側が書き換えても、中の値が変わらないように）
+  const copy = (task: Task): Task =&gt; ({ ...task });
+
+  return {
+    async list() {
+      return [...tasks.values()].sort((a, b) =&gt; a.id - b.id).map(copy);
+    },
+    async get(id) {
+      const task = tasks.get(id);
+      return task &amp;&amp; copy(task);
+    },
+    async insert({ title, dueDate }: NewTask) {
+      // PostgreSQL の部分ユニークインデックス（終わっていない同じ題名）と同じ決まり
+      for (const task of tasks.values()) {
+        if (task.title === title &amp;&amp; task.status !== &#x27;done&#x27;) throw new ConflictError(`同じ題名のタスクがあります: ${title}`);
+      }
+      const task: Task = { id: nextId++, title, status: &#x27;todo&#x27;, dueDate };
+      tasks.set(task.id, task);
+      return copy(task);
+    },
+    async setStatus(id, status: Status) {
+      const task = tasks.get(id);
+      if (task === undefined) return undefined;
+      task.status = status;
+      return copy(task);
+    },
+    async remove(id) {
+      return tasks.delete(id);
+    },
+    async countByStatus(status) {
+      return [...tasks.values()].filter((task) =&gt; task.status === status).length;
+    },
+  } satisfies TaskRepo;
+}</pre></div>
+<div class="sample" id="f-samples-pg-repo-ts"><h4>samples/pg-repo.ts</h4><details class="code-fold"><summary>コードを見る（71 行）</summary><div class="inner"><pre class="code js" data-cap="samples/pg-repo.ts">// 第57章 5節: PostgreSQL のリポジトリ（第6部 第32章の pg-task-repo を小さくしたもの）
+// db には Pool も、借りた1つの接続（PoolClient）も渡せる（7節の「最後に取り消す」で使う）
+import type { Pool, PoolClient } from &#x27;pg&#x27;;
+import { ConflictError, type Status, type Task, type TaskRepo } from &#x27;./types.ts&#x27;;
+
+export type Db = Pick&lt;Pool | PoolClient, &#x27;query&#x27;&gt;;
+
+/** この章のテーブル。テストでは、テストごとのスキーマの中に作る */
+export const SCHEMA_SQL = `
+  CREATE TABLE tasks (
+    id       integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    title    text NOT NULL CHECK (char_length(title) BETWEEN 1 AND 100),
+    status   text NOT NULL DEFAULT &#x27;todo&#x27; CHECK (status IN (&#x27;todo&#x27;, &#x27;doing&#x27;, &#x27;done&#x27;)),
+    due_date date
+  );
+  -- 終わっていない同じ題名は1つだけ（部分ユニークインデックス、第6部 第30章）
+  CREATE UNIQUE INDEX tasks_open_title ON tasks (title) WHERE status &lt;&gt; &#x27;done&#x27;;
+`;
+
+interface Row {
+  id: number;
+  title: string;
+  status: Status;
+  due_date: string | null;
+}
+
+// date の列は、文字列のまま受け取る（to_char）。Date にすると時間帯で1日ずれる（第6部 第32章 4.2節）
+const COLUMNS = `id, title, status, to_char(due_date, &#x27;YYYY-MM-DD&#x27;) AS due_date`;
+
+const toTask = (row: Row): Task =&gt; ({ id: row.id, title: row.title, status: row.status, dueDate: row.due_date });
+
+function isUniqueViolation(err: unknown): boolean {
+  return typeof err === &#x27;object&#x27; &amp;&amp; err !== null &amp;&amp; &#x27;code&#x27; in err &amp;&amp; err.code === &#x27;23505&#x27;;
+}
+
+export function createPgRepo(db: Db): TaskRepo {
+  return {
+    async list() {
+      const { rows } = await db.query&lt;Row&gt;(`SELECT ${COLUMNS} FROM tasks ORDER BY id`);
+      return rows.map(toTask);
+    },
+    async get(id) {
+      const { rows } = await db.query&lt;Row&gt;(`SELECT ${COLUMNS} FROM tasks WHERE id = $1`, [id]);
+      return rows[0] &amp;&amp; toTask(rows[0]);
+    },
+    async insert({ title, dueDate }) {
+      try {
+        const { rows } = await db.query&lt;Row&gt;(
+          `INSERT INTO tasks (title, due_date) VALUES ($1, $2) RETURNING ${COLUMNS}`,
+          [title, dueDate],
+        );
+        return toTask(rows[0]!);
+      } catch (err) {
+        if (isUniqueViolation(err)) throw new ConflictError(`同じ題名のタスクがあります: ${title}`);
+        throw err;
+      }
+    },
+    async setStatus(id, status) {
+      const { rows } = await db.query&lt;Row&gt;(`UPDATE tasks SET status = $2 WHERE id = $1 RETURNING ${COLUMNS}`, [id, status]);
+      return rows[0] &amp;&amp; toTask(rows[0]);
+    },
+    async remove(id) {
+      const { rowCount } = await db.query(&#x27;DELETE FROM tasks WHERE id = $1&#x27;, [id]);
+      return rowCount === 1;
+    },
+    async countByStatus(status) {
+      const { rows } = await db.query&lt;{ n: number }&gt;(&#x27;SELECT count(*)::int AS n FROM tasks WHERE status = $1&#x27;, [status]);
+      return rows[0]?.n ?? 0;
+    },
+  };
+}</pre></div></details></div>
+<div class="sample" id="f-samples-repo-contract-ts"><h4>samples/repo-contract.ts</h4><details class="code-fold"><summary>コードを見る（53 行）</summary><div class="inner"><pre class="code js" data-cap="samples/repo-contract.ts">// 第57章 6節: リポジトリの「約束」のテスト（契約テスト）
+// メモリの偽物にも PostgreSQL にも、同じテストを動かす。偽物が本物と同じように動くことを確かめるため
+import { describe, test } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import { ConflictError, type TaskRepo } from &#x27;./types.ts&#x27;;
+
+/** makeRepo は、テストごとに「空の」リポジトリを作る関数 */
+export function repoContract(name: string, makeRepo: () =&gt; Promise&lt;TaskRepo&gt;) {
+  describe(`TaskRepo の約束: ${name}`, () =&gt; {
+    test(&#x27;insert すると id が付き、get と list で読める&#x27;, async () =&gt; {
+      const repo = await makeRepo();
+      const task = await repo.insert({ title: &#x27;牛乳を買う&#x27;, dueDate: &#x27;2026-12-24&#x27; });
+
+      assert.deepEqual(task, { id: task.id, title: &#x27;牛乳を買う&#x27;, status: &#x27;todo&#x27;, dueDate: &#x27;2026-12-24&#x27; });
+      assert.deepEqual(await repo.get(task.id), task);
+      assert.deepEqual(await repo.list(), [task]);
+    });
+
+    test(&#x27;無い id は undefined・false&#x27;, async () =&gt; {
+      const repo = await makeRepo();
+      assert.equal(await repo.get(999), undefined);
+      assert.equal(await repo.setStatus(999, &#x27;done&#x27;), undefined);
+      assert.equal(await repo.remove(999), false);
+    });
+
+    test(&#x27;終わっていない同じ題名は ConflictError。終わっていれば作れる&#x27;, async () =&gt; {
+      const repo = await makeRepo();
+      const first = await repo.insert({ title: &#x27;牛乳を買う&#x27;, dueDate: null });
+      await assert.rejects(repo.insert({ title: &#x27;牛乳を買う&#x27;, dueDate: null }), ConflictError);
+
+      await repo.setStatus(first.id, &#x27;done&#x27;);
+      await repo.insert({ title: &#x27;牛乳を買う&#x27;, dueDate: null });
+      assert.equal((await repo.list()).length, 2);
+    });
+
+    test(&#x27;countByStatus&#x27;, async () =&gt; {
+      const repo = await makeRepo();
+      const a = await repo.insert({ title: &#x27;a&#x27;, dueDate: null });
+      await repo.insert({ title: &#x27;b&#x27;, dueDate: null });
+      await repo.setStatus(a.id, &#x27;doing&#x27;);
+      assert.equal(await repo.countByStatus(&#x27;doing&#x27;), 1);
+      assert.equal(await repo.countByStatus(&#x27;todo&#x27;), 1);
+      assert.equal(await repo.countByStatus(&#x27;done&#x27;), 0);
+    });
+
+    test(&#x27;返したタスクを書き換えても、中のデータは変わらない&#x27;, async () =&gt; {
+      const repo = await makeRepo();
+      const task = await repo.insert({ title: &#x27;a&#x27;, dueDate: null });
+      task.title = &#x27;書き換えた&#x27;;
+      assert.equal((await repo.get(task.id))?.title, &#x27;a&#x27;);
+    });
+  });
+}</pre></div></details></div>
+<div class="sample" id="f-samples-repo-test-ts"><h4>samples/repo.test.ts</h4><pre class="code js" data-cap="samples/repo.test.ts">// 第57章 5・6節: 同じ約束のテストを、メモリの偽物と PostgreSQL の両方に動かす
+// 使い方: node --test samples/repo.test.ts（PostgreSQL 5433 が要る）
+import { after, before } from &#x27;node:test&#x27;;
+import { createMemoryRepo } from &#x27;./memory-repo.ts&#x27;;
+import { createPgRepo } from &#x27;./pg-repo.ts&#x27;;
+import { repoContract } from &#x27;./repo-contract.ts&#x27;;
+import { createTestDb, type TestDb } from &#x27;./test-db.ts&#x27;;
+
+repoContract(&#x27;メモリ&#x27;, async () =&gt; createMemoryRepo());
+
+let db: TestDb;
+before(async () =&gt; {
+  db = await createTestDb();
+});
+after(() =&gt; db?.drop());
+
+repoContract(&#x27;PostgreSQL&#x27;, async () =&gt; {
+  // テストごとに表を空にする。RESTART IDENTITY で id も 1 から
+  await db.pool.query(&#x27;TRUNCATE tasks RESTART IDENTITY&#x27;);
+  return createPgRepo(db.pool);
+});</pre></div>
+<div class="sample" id="f-samples-server-ts"><h4>samples/server.ts</h4><pre class="code js" data-cap="samples/server.ts">// 第57章: 練習用の API を起動する（curl で触ってみるため）
+// 使い方: node samples/server.ts            … メモリのリポジトリで 127.0.0.1:9717
+//         REPO=pg node samples/server.ts    … PostgreSQL（スキーマ ch57_demo）で
+import pg from &#x27;pg&#x27;;
+import { createApp } from &#x27;./app.ts&#x27;;
+import { createMemoryRepo } from &#x27;./memory-repo.ts&#x27;;
+import { createPgRepo, SCHEMA_SQL } from &#x27;./pg-repo.ts&#x27;;
+import { createTaskService } from &#x27;./service.ts&#x27;;
+
+const PORT = 9717;
+const DATABASE_URL = process.env.DATABASE_URL ?? &#x27;postgres://app:dev-only-password@127.0.0.1:5433/taskapi&#x27;;
+
+let repo;
+let pool: pg.Pool | undefined;
+if (process.env.REPO === &#x27;pg&#x27;) {
+  pool = new pg.Pool({ connectionString: DATABASE_URL, options: &#x27;-c search_path=ch57_demo&#x27; });
+  // 初めてなら、スキーマとテーブルを作る
+  const { rowCount } = await pool.query(`SELECT 1 FROM pg_namespace WHERE nspname = &#x27;ch57_demo&#x27;`);
+  if (rowCount === 0) await pool.query(`CREATE SCHEMA ch57_demo; SET search_path = ch57_demo; ${SCHEMA_SQL}`);
+  repo = createPgRepo(pool);
+} else {
+  repo = createMemoryRepo();
+}
+
+const app = createApp({ service: createTaskService({ repo }) });
+const server = app.listen(PORT, &#x27;127.0.0.1&#x27;, () =&gt; {
+  console.log(`http://127.0.0.1:${PORT}/api/tasks で待っています（${pool ? &#x27;PostgreSQL&#x27; : &#x27;メモリ&#x27;}）`);
+});
+
+process.on(&#x27;SIGINT&#x27;, () =&gt; {
+  server.close();
+  void pool?.end();
+});</pre></div>
+<div class="sample" id="f-samples-service-test-ts"><h4>samples/service.test.ts</h4><pre class="code js" data-cap="samples/service.test.ts">// 第57章 4.1節: サービスの単体テスト。データの置き場所はメモリの偽物、「今」は決まった日
+// 使い方: node --test samples/service.test.ts
+import { test } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import { createMemoryRepo } from &#x27;./memory-repo.ts&#x27;;
+import { createTaskService } from &#x27;./service.ts&#x27;;
+import { ConflictError, ValidationError, type Task } from &#x27;./types.ts&#x27;;
+
+const now = () =&gt; new Date(&#x27;2026-12-10T00:00:00Z&#x27;); // 日本時間 2026-12-10
+
+// テストのデータを作る関数（第56章 6.1節）
+function aTask(overrides: Partial&lt;Task&gt; = {}): Task {
+  return { id: 1, title: &#x27;タスク&#x27;, status: &#x27;todo&#x27;, dueDate: null, ...overrides };
+}
+
+test(&#x27;題名の前後の空白を除いて作る&#x27;, async () =&gt; {
+  const service = createTaskService({ repo: createMemoryRepo(), now });
+  const task = await service.create({ title: &#x27;  牛乳を買う &#x27; });
+  assert.equal(task.title, &#x27;牛乳を買う&#x27;);
+});
+
+test(&#x27;期限は今日なら作れ、昨日なら ValidationError&#x27;, async () =&gt; {
+  const service = createTaskService({ repo: createMemoryRepo(), now });
+  await service.create({ title: &#x27;a&#x27;, dueDate: &#x27;2026-12-10&#x27; });
+  await assert.rejects(service.create({ title: &#x27;b&#x27;, dueDate: &#x27;2026-12-09&#x27; }), ValidationError);
+});
+
+test(&#x27;doing が3つあると、4つ目は ConflictError&#x27;, async () =&gt; {
+  // 準備したい状態を、seed で直接作る（API を何回も呼ばなくてよい）
+  const repo = createMemoryRepo([
+    aTask({ id: 1, status: &#x27;doing&#x27; }),
+    aTask({ id: 2, title: &#x27;b&#x27;, status: &#x27;doing&#x27; }),
+    aTask({ id: 3, title: &#x27;c&#x27;, status: &#x27;doing&#x27; }),
+    aTask({ id: 4, title: &#x27;d&#x27; }),
+  ]);
+  const service = createTaskService({ repo, now });
+
+  await assert.rejects(service.changeStatus(4, &#x27;doing&#x27;), ConflictError);
+  assert.equal((await repo.get(4))?.status, &#x27;todo&#x27;); // 変わっていない
+});</pre></div>
+<div class="sample" id="f-samples-service-ts"><h4>samples/service.ts</h4><pre class="code js" data-cap="samples/service.ts">// 第57章: タスクのサービス（決まりを持つ層。HTTP もデータベースも知らない）
+import { ConflictError, ValidationError, type Status, type Task, type TaskRepo } from &#x27;./types.ts&#x27;;
+
+export interface ServiceDeps {
+  repo: TaskRepo;
+  /** 「今」を返す関数（第56章 5節）。テストでは決まった日を返す */
+  now?: () =&gt; Date;
+  /** 同時に「doing」にできる数 */
+  maxDoing?: number;
+}
+
+export function createTaskService({ repo, now = () =&gt; new Date(), maxDoing = 3 }: ServiceDeps) {
+  const today = () =&gt; new Intl.DateTimeFormat(&#x27;en-CA&#x27;, { timeZone: &#x27;Asia/Tokyo&#x27; }).format(now());
+
+  return {
+    list: () =&gt; repo.list(),
+    get: (id: number) =&gt; repo.get(id),
+
+    async create(input: { title: string; dueDate?: string | null }): Promise&lt;Task&gt; {
+      const title = input.title.trim();
+      if (title.length === 0 || title.length &gt; 100) throw new ValidationError(&#x27;/title&#x27;, &#x27;題名は 1〜100 文字にしてください&#x27;);
+      const dueDate = input.dueDate ?? null;
+      // &#x27;YYYY-MM-DD&#x27; どうしは、文字列のまま大小を比べられる
+      if (dueDate !== null &amp;&amp; dueDate &lt; today()) throw new ValidationError(&#x27;/dueDate&#x27;, &#x27;期限に過去の日は選べません&#x27;);
+      return repo.insert({ title, dueDate });
+    },
+
+    async changeStatus(id: number, status: Status): Promise&lt;Task | undefined&gt; {
+      const task = await repo.get(id);
+      if (task === undefined) return undefined;
+      if (status === &#x27;doing&#x27; &amp;&amp; task.status !== &#x27;doing&#x27; &amp;&amp; (await repo.countByStatus(&#x27;doing&#x27;)) &gt;= maxDoing) {
+        throw new ConflictError(`同時に進められるのは ${maxDoing} 個までです`);
+      }
+      return repo.setStatus(id, status);
+    },
+
+    remove: (id: number) =&gt; repo.remove(id),
+  };
+}
+
+export type TaskService = ReturnType&lt;typeof createTaskService&gt;;</pre></div>
+<div class="sample" id="f-samples-start-app-ts"><h4>samples/start-app.ts</h4><pre class="code js" data-cap="samples/start-app.ts">// 第57章 2節: テストの中で、アプリを空いているポートで起動する部品
+import type { Server } from &#x27;node:http&#x27;;
+import type { AddressInfo } from &#x27;node:net&#x27;;
+import type { Express } from &#x27;express&#x27;;
+
+export interface Started {
+  base: string; // &#x27;http://127.0.0.1:ポート&#x27;
+  close(): Promise&lt;void&gt;;
+}
+
+export function startApp(app: Express): Promise&lt;Started&gt; {
+  return new Promise((resolve, reject) =&gt; {
+    // ポート 0 は「空いている番号を OS に選んでもらう」。テストを同時に動かしても、ぶつからない
+    const server: Server = app.listen(0, &#x27;127.0.0.1&#x27;, () =&gt; {
+      const { port } = server.address() as AddressInfo; // listen の後なので、いつも AddressInfo
+      resolve({
+        base: `http://127.0.0.1:${port}`,
+        close: () =&gt;
+          new Promise&lt;void&gt;((done, fail) =&gt; {
+            server.close((err) =&gt; (err ? fail(err) : done()));
+          }),
+      });
+    });
+    server.once(&#x27;error&#x27;, reject);
+  });
+}</pre></div>
+<div class="sample" id="f-samples-test-db-ts"><h4>samples/test-db.ts</h4><pre class="code js" data-cap="samples/test-db.ts">// 第57章 5節: テストのためのデータベース。テストのファイル（や、テスト）ごとに、空のスキーマを作って消す
+// 第6部 第32章 練習問題の pg-test.mjs を、TypeScript にして小さくしたもの
+import { randomBytes } from &#x27;node:crypto&#x27;;
+import pg from &#x27;pg&#x27;;
+import { SCHEMA_SQL } from &#x27;./pg-repo.ts&#x27;;
+
+export const DATABASE_URL = process.env.DATABASE_URL ?? &#x27;postgres://app:dev-only-password@127.0.0.1:5433/taskapi&#x27;;
+
+export interface TestDb {
+  pool: pg.Pool;
+  schema: string;
+  /** 接続を閉じて、スキーマを丸ごと消す */
+  drop(): Promise&lt;void&gt;;
+}
+
+export async function createTestDb(): Promise&lt;TestDb&gt; {
+  // 名前に、プロセスの番号と乱数を入れる。テストのファイルを同時に動かしても、ぶつからない
+  const schema = `test_${process.pid}_${randomBytes(4).toString(&#x27;hex&#x27;)}`;
+  const admin = new pg.Client({ connectionString: DATABASE_URL });
+  try {
+    await admin.connect();
+  } catch (err) {
+    throw new Error(&#x27;テスト用のデータベースにつなげません。第6部の compose（PostgreSQL 5433）は動いていますか&#x27;, { cause: err });
+  }
+  await admin.query(`CREATE SCHEMA ${schema}`); // 名前は自分で作った英数字だけなので、そのまま書いてよい
+  await admin.end();
+
+  // このプールの接続は、どれも search_path がこのスキーマになる（テーブルの名前を、そのまま書ける）
+  const pool = new pg.Pool({ connectionString: DATABASE_URL, max: 4, options: `-c search_path=${schema}` });
+  await pool.query(SCHEMA_SQL);
+
+  return {
+    pool,
+    schema,
+    async drop() {
+      await pool.end();
+      const client = new pg.Client({ connectionString: DATABASE_URL });
+      await client.connect();
+      await client.query(`DROP SCHEMA ${schema} CASCADE`);
+      await client.end();
+    },
+  };
+}</pre></div>
+<div class="sample" id="f-samples-tsconfig-json"><h4>samples/tsconfig.json</h4><pre class="code js" data-cap="samples/tsconfig.json">{
+  &quot;extends&quot;: &quot;../../tsconfig.base.json&quot;,
+  &quot;include&quot;: [&quot;.&quot;]
+}</pre></div>
+<div class="sample" id="f-samples-types-ts"><h4>samples/types.ts</h4><pre class="code js" data-cap="samples/types.ts">// 第57章: 練習用の小さなタスクの API の型（第7部の成果物を小さくしたもの）
+
+export type Status = &#x27;todo&#x27; | &#x27;doing&#x27; | &#x27;done&#x27;;
+
+export interface Task {
+  id: number;
+  title: string;
+  status: Status;
+  dueDate: string | null; // &#x27;YYYY-MM-DD&#x27;
+}
+
+export interface NewTask {
+  title: string;
+  dueDate: string | null;
+}
+
+/** データの置き場所の形。メモリの偽物（memory-repo.ts）と PostgreSQL（pg-repo.ts）が、同じ形を持つ */
+export interface TaskRepo {
+  /** id の順に、全部 */
+  list(): Promise&lt;Task[]&gt;;
+  /** 無ければ undefined */
+  get(id: number): Promise&lt;Task | undefined&gt;;
+  /** 終わっていない、同じ題名のタスクがあれば ConflictError */
+  insert(input: NewTask): Promise&lt;Task&gt;;
+  /** 無ければ undefined */
+  setStatus(id: number, status: Status): Promise&lt;Task | undefined&gt;;
+  /** 消したら true、無ければ false */
+  remove(id: number): Promise&lt;boolean&gt;;
+  countByStatus(status: Status): Promise&lt;number&gt;;
+}
+
+/** 決まりに合わない（サービスの決まり・データの置き場所の一意の決まり） */
+export class ConflictError extends Error {
+  override name = &#x27;ConflictError&#x27;;
+}
+
+/** 入力が決まりに合わない */
+export class ValidationError extends Error {
+  override name = &#x27;ValidationError&#x27;;
+  readonly pointer: string;
+  constructor(pointer: string, message: string) {
+    super(message);
+    this.pointer = pointer;
+  }
+}</pre></div>
+<h3 id="grp-exercises" data-toc="exercises/ のファイル（練習問題で使う）">exercises/ のファイル（練習問題で使う）</h3>
+<div class="sample" id="f-exercises-api-client-test-ts"><h4>exercises/api-client.test.ts</h4><details class="code-fold"><summary>コードを見る（79 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/api-client.test.ts">// 練習問題2 のテスト
+// 使い方: node --test api-client.test.ts
+//   模範解答を試す: MODULE=../solutions/api-client.ts node --test api-client.test.ts
+import { after, before, test } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import http from &#x27;node:http&#x27;;
+import type { AddressInfo } from &#x27;node:net&#x27;;
+import path from &#x27;node:path&#x27;;
+import { pathToFileURL } from &#x27;node:url&#x27;;
+import { typeErrors } from &#x27;./typecheck.ts&#x27;;
+
+const file = path.resolve(import.meta.dirname, process.env.MODULE ?? &#x27;./api-client.ts&#x27;);
+const { createClient }: typeof import(&#x27;./api-client.ts&#x27;) = await import(pathToFileURL(file).href);
+
+// 頼まれた内容を JSON で返すサーバ。/empty は 204、/text は文字列、/problem は problem+json、/slow は返事をしない
+const server = http.createServer((req, res) =&gt; {
+  let raw = &#x27;&#x27;;
+  req.on(&#x27;data&#x27;, (chunk: Buffer) =&gt; (raw += chunk.toString()));
+  req.on(&#x27;end&#x27;, () =&gt; {
+    if (req.url === &#x27;/empty&#x27;) return res.writeHead(204).end();
+    if (req.url === &#x27;/text&#x27;) return res.writeHead(200, { &#x27;content-type&#x27;: &#x27;text/plain&#x27; }).end(&#x27;こんにちは&#x27;);
+    if (req.url === &#x27;/problem&#x27;) {
+      return res.writeHead(404, { &#x27;content-type&#x27;: &#x27;application/problem+json&#x27; }).end(&#x27;{&quot;title&quot;:&quot;ない&quot;}&#x27;);
+    }
+    if (req.url === &#x27;/slow&#x27;) return; // 返事をしない
+    res.writeHead(200, { &#x27;content-type&#x27;: &#x27;application/json; charset=utf-8&#x27;, &#x27;x-test&#x27;: &#x27;yes&#x27; });
+    res.end(JSON.stringify({ method: req.method, url: req.url, contentType: req.headers[&#x27;content-type&#x27;] ?? null, raw }));
+  });
+});
+let base: string;
+before(async () =&gt; {
+  await new Promise&lt;void&gt;((resolve) =&gt; server.listen(0, &#x27;127.0.0.1&#x27;, resolve));
+  base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+});
+after(() =&gt; {
+  server.closeAllConnections();
+  server.close();
+});
+
+test(&#x27;get: 状態・ヘッダ・JSON の本文&#x27;, async () =&gt; {
+  const res = await createClient(base).get(&#x27;/api/tasks?limit=2&#x27;);
+  assert.equal(res.status, 200);
+  assert.equal(res.headers.get(&#x27;x-test&#x27;), &#x27;yes&#x27;);
+  assert.deepEqual(res.body, { method: &#x27;GET&#x27;, url: &#x27;/api/tasks?limit=2&#x27;, contentType: null, raw: &#x27;&#x27; });
+});
+
+test(&#x27;post・put: 本文を JSON にして、content-type を付けて送る&#x27;, async () =&gt; {
+  const client = createClient(base);
+  const posted = await client.post(&#x27;/api/tasks&#x27;, { title: &#x27;牛乳&#x27; });
+  assert.deepEqual(posted.body, { method: &#x27;POST&#x27;, url: &#x27;/api/tasks&#x27;, contentType: &#x27;application/json&#x27;, raw: &#x27;{&quot;title&quot;:&quot;牛乳&quot;}&#x27; });
+  const put = await client.put(&#x27;/api/tasks/1/status&#x27;, { status: &#x27;done&#x27; });
+  assert.deepEqual(put.body, { method: &#x27;PUT&#x27;, url: &#x27;/api/tasks/1/status&#x27;, contentType: &#x27;application/json&#x27;, raw: &#x27;{&quot;status&quot;:&quot;done&quot;}&#x27; });
+});
+
+test(&#x27;delete: 本文なしで送る&#x27;, async () =&gt; {
+  const res = await createClient(base).delete(&#x27;/api/tasks/1&#x27;);
+  assert.deepEqual(res.body, { method: &#x27;DELETE&#x27;, url: &#x27;/api/tasks/1&#x27;, contentType: null, raw: &#x27;&#x27; });
+});
+
+test(&#x27;本文が空なら undefined、JSON でなければ文字列、problem+json も JSON として読む&#x27;, async () =&gt; {
+  const client = createClient(base);
+  const empty = await client.get(&#x27;/empty&#x27;);
+  assert.equal(empty.status, 204);
+  assert.equal(empty.body, undefined);
+  assert.equal((await client.get(&#x27;/text&#x27;)).body, &#x27;こんにちは&#x27;);
+  const problem = await client.get(&#x27;/problem&#x27;);
+  assert.equal(problem.status, 404);
+  assert.deepEqual(problem.body, { title: &#x27;ない&#x27; });
+});
+
+test(&#x27;返事が来なければ timeoutMs で失敗する&#x27;, async () =&gt; {
+  const started = Date.now();
+  await assert.rejects(createClient(base, { timeoutMs: 200 }).get(&#x27;/slow&#x27;));
+  assert.ok(Date.now() - started &lt; 2000, &#x27;2 秒以内に失敗する&#x27;);
+});
+
+test(&#x27;型: tsc のエラーが無い&#x27;, () =&gt; {
+  assert.deepEqual(typeErrors([file]), []);
+});</pre></div></details></div>
+<div class="sample" id="f-exercises-api-client-ts"><h4>exercises/api-client.ts</h4><pre class="code js" data-cap="exercises/api-client.ts">// 練習問題2: テストで API を呼ぶ部品 createClient を書く
+
+export interface ApiResponse {
+  status: number;
+  headers: Headers;
+  /** JSON なら読んだ値、本文が空なら undefined、ほかは文字列 */
+  body: unknown;
+}
+
+export interface Client {
+  get(path: string): Promise&lt;ApiResponse&gt;;
+  post(path: string, body: unknown): Promise&lt;ApiResponse&gt;;
+  put(path: string, body: unknown): Promise&lt;ApiResponse&gt;;
+  delete(path: string): Promise&lt;ApiResponse&gt;;
+}
+
+export function createClient(base: string, { timeoutMs = 5000 }: { timeoutMs?: number } = {}): Client {
+  // ここを書く
+  void base;
+  void timeoutMs;
+  throw new Error(&#x27;まだ書いていません&#x27;);
+}</pre></div>
+<div class="sample" id="f-exercises-app-test-ts"><h4>exercises/app.test.ts</h4><pre class="code js" data-cap="exercises/app.test.ts">// 練習問題1: タスクの API の、HTTP のテストを書く
+// 使い方: node --test app.test.ts
+//         node ../../tools/check-tests.ts app.test.ts
+import { afterEach, beforeEach, test } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import path from &#x27;node:path&#x27;;
+import { pathToFileURL } from &#x27;node:url&#x27;;
+import { createMemoryRepo } from &#x27;./memory-repo.ts&#x27;;
+import { createTaskService } from &#x27;./service.ts&#x27;;
+import { startApp, type Started } from &#x27;./start-app.ts&#x27;;
+import type { Task } from &#x27;./types.ts&#x27;;
+
+const file = path.resolve(import.meta.dirname, process.env.MODULE ?? &#x27;./app.ts&#x27;);
+const { createApp }: typeof import(&#x27;./app.ts&#x27;) = await import(pathToFileURL(file).href);
+
+// テストごとに、空のデータでアプリを起動する
+let server: Started;
+beforeEach(async () =&gt; {
+  const service = createTaskService({ repo: createMemoryRepo(), now: () =&gt; new Date(&#x27;2026-12-10T00:00:00Z&#x27;) });
+  server = await startApp(createApp({ service }));
+});
+afterEach(() =&gt; server.close());
+
+function api(urlPath: string, init: RequestInit = {}) {
+  return fetch(`${server.base}${urlPath}`, { signal: AbortSignal.timeout(5000), ...init });
+}
+function send(method: string, urlPath: string, body: unknown) {
+  return api(urlPath, { method, headers: { &#x27;content-type&#x27;: &#x27;application/json&#x27; }, body: JSON.stringify(body) });
+}
+/** タスクを1つ作って返す（準備に使う） */
+async function createTask(title: string): Promise&lt;Task&gt; {
+  const res = await send(&#x27;POST&#x27;, &#x27;/api/tasks&#x27;, { title });
+  assert.equal(res.status, 201);
+  return (await res.json()) as Task;
+}
+
+test(&#x27;PUT /api/tasks/:id/status で状態を変え、変えたタスクを返す&#x27;, async () =&gt; {
+  const task = await createTask(&#x27;牛乳を買う&#x27;);
+  const res = await send(&#x27;PUT&#x27;, `/api/tasks/${task.id}/status`, { status: &#x27;doing&#x27; });
+
+  assert.equal(res.status, 200);
+  assert.deepEqual(await res.json(), { ...task, status: &#x27;doing&#x27; });
+});
+
+// ここを書く（テストを書き足す）</pre></div>
+<div class="sample" id="f-exercises-app-ts"><h4>exercises/app.ts</h4><details class="code-fold"><summary>コードを見る（74 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/app.ts">// 練習問題で使う、本文の samples のコピー（書き換えなくてよい）。第57章: 練習用の小さなタスクの API（Express）。サービスを受け取って、HTTP に読み替えるだけ
+import express, { type ErrorRequestHandler, type Response } from &#x27;express&#x27;;
+import { z } from &#x27;zod&#x27;;
+import type { TaskService } from &#x27;./service.ts&#x27;;
+import { ConflictError, ValidationError } from &#x27;./types.ts&#x27;;
+
+const CreateBody = z.object({
+  title: z.string(),
+  dueDate: z.iso.date().nullable().optional(),
+});
+const StatusBody = z.object({ status: z.enum([&#x27;todo&#x27;, &#x27;doing&#x27;, &#x27;done&#x27;]) });
+
+function problem(res: Response, status: number, title: string, extra: Record&lt;string, unknown&gt; = {}) {
+  res.status(status).type(&#x27;application/problem+json&#x27;).json({ title, status, ...extra });
+}
+
+/** :id が正の整数でなければ undefined */
+function parseId(value: string): number | undefined {
+  return /^[1-9]\d{0,9}$/.test(value) ? Number(value) : undefined;
+}
+
+export function createApp({ service }: { service: TaskService }) {
+  const app = express();
+  app.use(express.json());
+
+  app.get(&#x27;/api/tasks&#x27;, async (_req, res) =&gt; {
+    res.json({ items: await service.list() });
+  });
+
+  app.post(&#x27;/api/tasks&#x27;, async (req, res) =&gt; {
+    const body = CreateBody.parse(req.body);
+    const task = await service.create(body);
+    res.status(201).location(`/api/tasks/${task.id}`).json(task);
+  });
+
+  app.get(&#x27;/api/tasks/:id&#x27;, async (req, res) =&gt; {
+    const id = parseId(req.params.id);
+    const task = id === undefined ? undefined : await service.get(id);
+    if (task === undefined) return problem(res, 404, &#x27;タスクが見つかりません&#x27;);
+    res.json(task);
+  });
+
+  app.put(&#x27;/api/tasks/:id/status&#x27;, async (req, res) =&gt; {
+    const id = parseId(req.params.id);
+    const { status } = StatusBody.parse(req.body);
+    const task = id === undefined ? undefined : await service.changeStatus(id, status);
+    if (task === undefined) return problem(res, 404, &#x27;タスクが見つかりません&#x27;);
+    res.json(task);
+  });
+
+  app.delete(&#x27;/api/tasks/:id&#x27;, async (req, res) =&gt; {
+    const id = parseId(req.params.id);
+    const removed = id === undefined ? false : await service.remove(id);
+    if (!removed) return problem(res, 404, &#x27;タスクが見つかりません&#x27;);
+    res.status(204).end();
+  });
+
+  const onError: ErrorRequestHandler = (err, _req, res, _next) =&gt; {
+    if (err instanceof z.ZodError) {
+      // 第5部 第25章: どの項目かを JSON Pointer で
+      const errors = err.issues.map((issue) =&gt; ({ pointer: `/${issue.path.join(&#x27;/&#x27;)}`, detail: issue.message }));
+      return problem(res, 422, &#x27;入力が正しくありません&#x27;, { errors });
+    }
+    if (err instanceof ValidationError) {
+      return problem(res, 422, &#x27;入力が正しくありません&#x27;, { errors: [{ pointer: err.pointer, detail: err.message }] });
+    }
+    if (err instanceof ConflictError) return problem(res, 409, err.message);
+    if (err instanceof SyntaxError) return problem(res, 400, &#x27;JSON として読めません&#x27;);
+    console.error(err);
+    problem(res, 500, &#x27;サーバの中で問題が起きました&#x27;);
+  };
+  app.use(onError);
+  return app;
+}</pre></div></details></div>
+<div class="sample" id="f-exercises-holiday-client-test-ts"><h4>exercises/holiday-client.test.ts</h4><details class="code-fold"><summary>コードを見る（111 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/holiday-client.test.ts">// 練習問題7 のテスト: 偽物の休みの日の API を、テストの中で起動する
+// 使い方: node --test holiday-client.test.ts
+//   模範解答を試す: MODULE=../solutions/holiday-client.ts node --test holiday-client.test.ts
+import { after, before, beforeEach, test } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import http from &#x27;node:http&#x27;;
+import type { AddressInfo } from &#x27;node:net&#x27;;
+import path from &#x27;node:path&#x27;;
+import { pathToFileURL } from &#x27;node:url&#x27;;
+import { UpstreamError } from &#x27;./holidays.ts&#x27;;
+import { typeErrors } from &#x27;./typecheck.ts&#x27;;
+
+const file = path.resolve(import.meta.dirname, process.env.MODULE ?? &#x27;./holiday-client.ts&#x27;);
+const { createHolidayClient }: typeof import(&#x27;./holiday-client.ts&#x27;) = await import(pathToFileURL(file).href);
+
+// 偽物の API: /holidays/2026 などに答える。fail を true にすると 503、delayMs だけ遅らせる
+const DATA: Record&lt;string, { date: string; name: string }[]&gt; = {
+  &#x27;2026&#x27;: [{ date: &#x27;2026-01-01&#x27;, name: &#x27;元日&#x27; }],
+  &#x27;2027&#x27;: [{ date: &#x27;2027-01-01&#x27;, name: &#x27;元日&#x27; }],
+};
+let requests: string[] = [];
+let fail = false;
+let delayMs = 0;
+const fake = http.createServer((req, res) =&gt; {
+  requests.push(req.url ?? &#x27;&#x27;);
+  setTimeout(() =&gt; {
+    if (fail) return res.writeHead(503).end();
+    const year = (req.url ?? &#x27;&#x27;).split(&#x27;/&#x27;).at(-1) ?? &#x27;&#x27;;
+    res.writeHead(200, { &#x27;content-type&#x27;: &#x27;application/json&#x27; }).end(JSON.stringify(DATA[year] ?? []));
+  }, delayMs);
+});
+let baseUrl: string;
+before(async () =&gt; {
+  await new Promise&lt;void&gt;((resolve) =&gt; fake.listen(0, &#x27;127.0.0.1&#x27;, resolve));
+  baseUrl = `http://127.0.0.1:${(fake.address() as AddressInfo).port}`;
+});
+after(() =&gt; {
+  fake.closeAllConnections();
+  fake.close();
+});
+beforeEach(() =&gt; {
+  requests = [];
+  fail = false;
+  delayMs = 0;
+});
+
+// 偽物の時計
+function setup(ttlMs = 1000) {
+  const clock = { now: 0 };
+  const client = createHolidayClient({ baseUrl, ttlMs, now: () =&gt; clock.now });
+  return { clock, client };
+}
+
+test(&#x27;一覧を返し、同じ年は ttlMs の間、もう一度は頼まない&#x27;, async () =&gt; {
+  const { clock, client } = setup();
+  assert.deepEqual(await client.get(2026), DATA[&#x27;2026&#x27;]);
+  clock.now = 999;
+  await client.get(2026);
+  assert.deepEqual(requests, [&#x27;/holidays/2026&#x27;]);
+});
+
+test(&#x27;年が違えば、別に頼む&#x27;, async () =&gt; {
+  const { client } = setup();
+  await client.get(2026);
+  await client.get(2027);
+  assert.deepEqual(requests, [&#x27;/holidays/2026&#x27;, &#x27;/holidays/2027&#x27;]);
+});
+
+test(&#x27;ttlMs たったら、頼み直す&#x27;, async () =&gt; {
+  const { clock, client } = setup();
+  await client.get(2026);
+  clock.now = 1000;
+  await client.get(2026);
+  assert.equal(requests.length, 2);
+});
+
+test(&#x27;同時に同じ年を頼まれても、API には1回だけ頼む&#x27;, async () =&gt; {
+  delayMs = 50;
+  const { client } = setup();
+  const [a, b] = await Promise.all([client.get(2026), client.get(2026)]);
+  assert.deepEqual(a, b);
+  assert.equal(requests.length, 1);
+});
+
+test(&#x27;頼み直しが失敗したら、古い一覧を返す&#x27;, async () =&gt; {
+  const { clock, client } = setup();
+  await client.get(2026);
+  clock.now = 5000;
+  fail = true;
+  assert.deepEqual(await client.get(2026), DATA[&#x27;2026&#x27;]);
+});
+
+test(&#x27;一度も読めていなければ、UpstreamError。次に頼まれたら、もう一度頼む&#x27;, async () =&gt; {
+  const { client } = setup();
+  fail = true;
+  await assert.rejects(client.get(2026), UpstreamError);
+  fail = false;
+  assert.deepEqual(await client.get(2026), DATA[&#x27;2026&#x27;]);
+  assert.equal(requests.length, 2);
+});
+
+test(&#x27;isHoliday は、日付の年の一覧から探す&#x27;, async () =&gt; {
+  const { client } = setup();
+  assert.equal(await client.isHoliday(&#x27;2027-01-01&#x27;), true);
+  assert.equal(await client.isHoliday(&#x27;2027-01-02&#x27;), false);
+  assert.deepEqual(requests, [&#x27;/holidays/2027&#x27;]);
+});
+
+test(&#x27;型: tsc のエラーが無い&#x27;, () =&gt; {
+  assert.deepEqual(typeErrors([file]), []);
+});</pre></div></details></div>
+<div class="sample" id="f-exercises-holiday-client-ts"><h4>exercises/holiday-client.ts</h4><pre class="code js" data-cap="exercises/holiday-client.ts">// 練習問題7: 休みの日の API を、覚えておいて（キャッシュして）使う部品を書く
+import { fetchHolidays, UpstreamError, type Holiday } from &#x27;./holidays.ts&#x27;;
+
+export interface HolidayClientOptions {
+  baseUrl: string;
+  /** 覚えておく時間（ミリ秒）。既定は1日 */
+  ttlMs?: number;
+  /** 「今」をミリ秒で返す関数。テストでは偽物を渡す */
+  now?: () =&gt; number;
+  timeoutMs?: number;
+}
+
+export interface HolidayClient {
+  get(year: number): Promise&lt;Holiday[]&gt;;
+  isHoliday(date: string): Promise&lt;boolean&gt;;
+}
+
+export function createHolidayClient({ baseUrl, ttlMs = 24 * 60 * 60 * 1000, now = Date.now, timeoutMs }: HolidayClientOptions): HolidayClient {
+  // ここを書く
+  void fetchHolidays;
+  void UpstreamError;
+  void [baseUrl, ttlMs, now, timeoutMs];
+  throw new Error(&#x27;まだ書いていません&#x27;);
+}</pre></div>
+<div class="sample" id="f-exercises-holidays-ts"><h4>exercises/holidays.ts</h4><pre class="code js" data-cap="exercises/holidays.ts">// 練習問題で使う、本文の samples のコピー（書き換えなくてよい）。第57章 8節: 外の API を呼ぶ部品。どこの API を呼ぶか（baseUrl）を引数で受け取る
+// 休みの日の一覧を返す API（GET {baseUrl}/holidays/2026 → [{ &quot;date&quot;: &quot;2026-01-01&quot;, &quot;name&quot;: &quot;元日&quot; }, …]）を考える
+import { z } from &#x27;zod&#x27;;
+
+const Holidays = z.array(z.object({ date: z.iso.date(), name: z.string() }));
+export type Holiday = z.infer&lt;typeof Holidays&gt;[number];
+
+/** 外の API が、期待した答えを返さなかった（第7部 第38章 6節） */
+export class UpstreamError extends Error {
+  override name = &#x27;UpstreamError&#x27;;
+}
+
+export async function fetchHolidays(year: number, { baseUrl, timeoutMs = 3000 }: { baseUrl: string; timeoutMs?: number }): Promise&lt;Holiday[]&gt; {
+  let res: Response;
+  try {
+    res = await fetch(`${baseUrl}/holidays/${year}`, { signal: AbortSignal.timeout(timeoutMs) });
+  } catch (err) {
+    throw new UpstreamError(`休みの日の API につなげません: ${String(err)}`);
+  }
+  if (!res.ok) throw new UpstreamError(`休みの日の API が ${res.status} を返しました`);
+  const parsed = Holidays.safeParse(await res.json().catch(() =&gt; undefined));
+  if (!parsed.success) throw new UpstreamError(&#x27;休みの日の API の答えの形が違います&#x27;);
+  return parsed.data;
+}</pre></div>
+<div class="sample" id="f-exercises-memory-repo-ts"><h4>exercises/memory-repo.ts</h4><pre class="code js" data-cap="exercises/memory-repo.ts">// 練習問題で使う、本文の samples のコピー（書き換えなくてよい）。第57章 4節: メモリに覚える、偽物のリポジトリ（フェイク）。TaskRepo と同じ形にする
+import { ConflictError, type NewTask, type Status, type Task, type TaskRepo } from &#x27;./types.ts&#x27;;
+
+export function createMemoryRepo(seed: Task[] = []): TaskRepo {
+  const tasks = new Map&lt;number, Task&gt;(seed.map((task) =&gt; [task.id, { ...task }]));
+  let nextId = Math.max(0, ...tasks.keys()) + 1;
+
+  // 返すときはコピーにする（呼んだ側が書き換えても、中の値が変わらないように）
+  const copy = (task: Task): Task =&gt; ({ ...task });
+
+  return {
+    async list() {
+      return [...tasks.values()].sort((a, b) =&gt; a.id - b.id).map(copy);
+    },
+    async get(id) {
+      const task = tasks.get(id);
+      return task &amp;&amp; copy(task);
+    },
+    async insert({ title, dueDate }: NewTask) {
+      // PostgreSQL の部分ユニークインデックス（終わっていない同じ題名）と同じ決まり
+      for (const task of tasks.values()) {
+        if (task.title === title &amp;&amp; task.status !== &#x27;done&#x27;) throw new ConflictError(`同じ題名のタスクがあります: ${title}`);
+      }
+      const task: Task = { id: nextId++, title, status: &#x27;todo&#x27;, dueDate };
+      tasks.set(task.id, task);
+      return copy(task);
+    },
+    async setStatus(id, status: Status) {
+      const task = tasks.get(id);
+      if (task === undefined) return undefined;
+      task.status = status;
+      return copy(task);
+    },
+    async remove(id) {
+      return tasks.delete(id);
+    },
+    async countByStatus(status) {
+      return [...tasks.values()].filter((task) =&gt; task.status === status).length;
+    },
+  } satisfies TaskRepo;
+}</pre></div>
+<div class="sample" id="f-exercises-memory-users-test-ts"><h4>exercises/memory-users.test.ts</h4><pre class="code js" data-cap="exercises/memory-users.test.ts">// 練習問題3 のテスト: 同じ約束のテストを、PostgreSQL（本物）と、あなたの偽物の両方に動かす
+// 使い方: node --test memory-users.test.ts（PostgreSQL 5433 が要る）
+//   模範解答を試す: MODULE=../solutions/memory-users.ts node --test memory-users.test.ts
+import { after, before, test } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import path from &#x27;node:path&#x27;;
+import { pathToFileURL } from &#x27;node:url&#x27;;
+import { createPgUsers, USERS_SQL } from &#x27;./pg-users.ts&#x27;;
+import { createTestDb, type TestDb } from &#x27;./test-db.ts&#x27;;
+import { typeErrors } from &#x27;./typecheck.ts&#x27;;
+import { usersContract } from &#x27;./users-contract.ts&#x27;;
+
+const file = path.resolve(import.meta.dirname, process.env.MODULE ?? &#x27;./memory-users.ts&#x27;);
+const { createMemoryUsers }: typeof import(&#x27;./memory-users.ts&#x27;) = await import(pathToFileURL(file).href);
+
+// 本物で、約束のテストそのものが正しいことを確かめる
+let db: TestDb;
+before(async () =&gt; {
+  db = await createTestDb(USERS_SQL);
+});
+after(() =&gt; db?.drop());
+usersContract(&#x27;PostgreSQL&#x27;, async () =&gt; {
+  await db.pool.query(&#x27;TRUNCATE users RESTART IDENTITY&#x27;);
+  return createPgUsers(db.pool);
+});
+
+// 同じ約束を、あなたの偽物に
+usersContract(&#x27;メモリ&#x27;, async () =&gt; createMemoryUsers());
+
+test(&#x27;型: tsc のエラーが無い&#x27;, () =&gt; {
+  assert.deepEqual(typeErrors([file]), []);
+});</pre></div>
+<div class="sample" id="f-exercises-memory-users-ts"><h4>exercises/memory-users.ts</h4><pre class="code js" data-cap="exercises/memory-users.ts">// 練習問題3: UserRepo のメモリの偽物を書く（約束は users.ts と users-contract.ts）
+import { ConflictError, type User, type UserRepo } from &#x27;./users.ts&#x27;;
+
+export function createMemoryUsers(): UserRepo {
+  // ここを書く
+  void ConflictError;
+  const _example: User[] = [];
+  void _example;
+  throw new Error(&#x27;まだ書いていません&#x27;);
+}</pre></div>
+<div class="sample" id="f-exercises-pg-repo-ts"><h4>exercises/pg-repo.ts</h4><details class="code-fold"><summary>コードを見る（71 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/pg-repo.ts">// 練習問題で使う、本文の samples のコピー（書き換えなくてよい）。第57章 5節: PostgreSQL のリポジトリ（第6部 第32章の pg-task-repo を小さくしたもの）
+// db には Pool も、借りた1つの接続（PoolClient）も渡せる（7節の「最後に取り消す」で使う）
+import type { Pool, PoolClient } from &#x27;pg&#x27;;
+import { ConflictError, type Status, type Task, type TaskRepo } from &#x27;./types.ts&#x27;;
+
+export type Db = Pick&lt;Pool | PoolClient, &#x27;query&#x27;&gt;;
+
+/** この章のテーブル。テストでは、テストごとのスキーマの中に作る */
+export const SCHEMA_SQL = `
+  CREATE TABLE tasks (
+    id       integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    title    text NOT NULL CHECK (char_length(title) BETWEEN 1 AND 100),
+    status   text NOT NULL DEFAULT &#x27;todo&#x27; CHECK (status IN (&#x27;todo&#x27;, &#x27;doing&#x27;, &#x27;done&#x27;)),
+    due_date date
+  );
+  -- 終わっていない同じ題名は1つだけ（部分ユニークインデックス、第6部 第30章）
+  CREATE UNIQUE INDEX tasks_open_title ON tasks (title) WHERE status &lt;&gt; &#x27;done&#x27;;
+`;
+
+interface Row {
+  id: number;
+  title: string;
+  status: Status;
+  due_date: string | null;
+}
+
+// date の列は、文字列のまま受け取る（to_char）。Date にすると時間帯で1日ずれる（第6部 第32章 4.2節）
+const COLUMNS = `id, title, status, to_char(due_date, &#x27;YYYY-MM-DD&#x27;) AS due_date`;
+
+const toTask = (row: Row): Task =&gt; ({ id: row.id, title: row.title, status: row.status, dueDate: row.due_date });
+
+function isUniqueViolation(err: unknown): boolean {
+  return typeof err === &#x27;object&#x27; &amp;&amp; err !== null &amp;&amp; &#x27;code&#x27; in err &amp;&amp; err.code === &#x27;23505&#x27;;
+}
+
+export function createPgRepo(db: Db): TaskRepo {
+  return {
+    async list() {
+      const { rows } = await db.query&lt;Row&gt;(`SELECT ${COLUMNS} FROM tasks ORDER BY id`);
+      return rows.map(toTask);
+    },
+    async get(id) {
+      const { rows } = await db.query&lt;Row&gt;(`SELECT ${COLUMNS} FROM tasks WHERE id = $1`, [id]);
+      return rows[0] &amp;&amp; toTask(rows[0]);
+    },
+    async insert({ title, dueDate }) {
+      try {
+        const { rows } = await db.query&lt;Row&gt;(
+          `INSERT INTO tasks (title, due_date) VALUES ($1, $2) RETURNING ${COLUMNS}`,
+          [title, dueDate],
+        );
+        return toTask(rows[0]!);
+      } catch (err) {
+        if (isUniqueViolation(err)) throw new ConflictError(`同じ題名のタスクがあります: ${title}`);
+        throw err;
+      }
+    },
+    async setStatus(id, status) {
+      const { rows } = await db.query&lt;Row&gt;(`UPDATE tasks SET status = $2 WHERE id = $1 RETURNING ${COLUMNS}`, [id, status]);
+      return rows[0] &amp;&amp; toTask(rows[0]);
+    },
+    async remove(id) {
+      const { rowCount } = await db.query(&#x27;DELETE FROM tasks WHERE id = $1&#x27;, [id]);
+      return rowCount === 1;
+    },
+    async countByStatus(status) {
+      const { rows } = await db.query&lt;{ n: number }&gt;(&#x27;SELECT count(*)::int AS n FROM tasks WHERE status = $1&#x27;, [status]);
+      return rows[0]?.n ?? 0;
+    },
+  };
+}</pre></div></details></div>
+<div class="sample" id="f-exercises-pg-search-test-ts"><h4>exercises/pg-search.test.ts</h4><details class="code-fold"><summary>コードを見る（64 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/pg-search.test.ts">// 練習問題6 のテスト（PostgreSQL 5433 が要る）
+// 使い方: node --test pg-search.test.ts
+//   模範解答を試す: MODULE=../solutions/pg-search.ts node --test pg-search.test.ts
+import { after, before, beforeEach, test } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import path from &#x27;node:path&#x27;;
+import { pathToFileURL } from &#x27;node:url&#x27;;
+import { createPgRepo } from &#x27;./pg-repo.ts&#x27;;
+import { createTestDb, type TestDb } from &#x27;./test-db.ts&#x27;;
+import { typeErrors } from &#x27;./typecheck.ts&#x27;;
+
+const file = path.resolve(import.meta.dirname, process.env.MODULE ?? &#x27;./pg-search.ts&#x27;);
+const { searchTasks }: typeof import(&#x27;./pg-search.ts&#x27;) = await import(pathToFileURL(file).href);
+
+let db: TestDb;
+before(async () =&gt; {
+  db = await createTestDb();
+});
+after(() =&gt; db?.drop());
+
+// どのテストも、同じ6つのタスクから探す
+beforeEach(async () =&gt; {
+  await db.pool.query(&#x27;TRUNCATE tasks RESTART IDENTITY&#x27;);
+  const repo = createPgRepo(db.pool);
+  for (const title of [&#x27;Buy milk&#x27;, &#x27;牛乳を買う&#x27;, &quot;Let&#x27;s ストレッチ&quot;, &#x27;100% 果汁&#x27;, &#x27;file_name を直す&#x27;, &#x27;C:\\temp を片付ける&#x27;]) {
+    await repo.insert({ title, dueDate: null });
+  }
+});
+
+const titles = async (text: string) =&gt; (await searchTasks(db.pool, text)).map((task) =&gt; task.title);
+
+test(&#x27;題名の一部で探し、id の順に、タスクの形で返す&#x27;, async () =&gt; {
+  const found = await searchTasks(db.pool, &#x27;milk&#x27;);
+  assert.deepEqual(found, [{ id: 1, title: &#x27;Buy milk&#x27;, status: &#x27;todo&#x27;, dueDate: null }]);
+  assert.deepEqual(await titles(&#x27;を&#x27;), [&#x27;牛乳を買う&#x27;, &#x27;file_name を直す&#x27;, &#x27;C:\\temp を片付ける&#x27;]);
+});
+
+test(&#x27;大文字・小文字を区別しない&#x27;, async () =&gt; {
+  assert.deepEqual(await titles(&#x27;MILK&#x27;), [&#x27;Buy milk&#x27;]);
+});
+
+test(&quot;&#x27; を含む言葉でも探せる&quot;, async () =&gt; {
+  assert.deepEqual(await titles(&quot;Let&#x27;s&quot;), [&quot;Let&#x27;s ストレッチ&quot;]);
+});
+
+test(&#x27;% と _ は、ふつうの文字として探す&#x27;, async () =&gt; {
+  // LIKE では、% は「何文字でも」、_ は「どれか1文字」の意味なので、そのままだと全部に合ってしまう
+  assert.deepEqual(await titles(&#x27;%&#x27;), [&#x27;100% 果汁&#x27;]);
+  assert.deepEqual(await titles(&#x27;_&#x27;), [&#x27;file_name を直す&#x27;]);
+});
+
+test(&#x27;\\ も、ふつうの文字として探す&#x27;, async () =&gt; {
+  assert.deepEqual(await titles(&#x27;\\&#x27;), [&#x27;C:\\temp を片付ける&#x27;]);
+  assert.deepEqual(await titles(&#x27;\\%&#x27;), []);
+});
+
+test(&#x27;前後の空白は除く。空なら探さずに空の配列&#x27;, async () =&gt; {
+  assert.deepEqual(await titles(&#x27;  milk &#x27;), [&#x27;Buy milk&#x27;]);
+  assert.deepEqual(await titles(&#x27;   &#x27;), []);
+});
+
+test(&#x27;型: tsc のエラーが無い&#x27;, () =&gt; {
+  assert.deepEqual(typeErrors([file]), []);
+});</pre></div></details></div>
+<div class="sample" id="f-exercises-pg-search-ts"><h4>exercises/pg-search.ts</h4><pre class="code js" data-cap="exercises/pg-search.ts">// 練習問題6: 題名でタスクを探す SQL を書く
+import type { Db } from &#x27;./pg-repo.ts&#x27;;
+import type { Task } from &#x27;./types.ts&#x27;;
+
+export async function searchTasks(db: Db, text: string): Promise&lt;Task[]&gt; {
+  // ここを書く
+  void db;
+  void text;
+  throw new Error(&#x27;まだ書いていません&#x27;);
+}</pre></div>
+<div class="sample" id="f-exercises-pg-users-ts"><h4>exercises/pg-users.ts</h4><pre class="code js" data-cap="exercises/pg-users.ts">// 練習問題3 で使う、PostgreSQL のユーザーのリポジトリ（本物。書き換えなくてよい）
+import type { Db } from &#x27;./pg-repo.ts&#x27;;
+import { ConflictError, type User, type UserRepo } from &#x27;./users.ts&#x27;;
+
+export const USERS_SQL = `
+  CREATE TABLE users (
+    id    integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    email text NOT NULL UNIQUE CHECK (email = lower(email)),
+    name  text NOT NULL
+  );
+`;
+
+export function createPgUsers(db: Db): UserRepo {
+  return {
+    async create({ email, name }) {
+      try {
+        const { rows } = await db.query&lt;User&gt;(&#x27;INSERT INTO users (email, name) VALUES (lower($1), $2) RETURNING id, email, name&#x27;, [email, name]);
+        return rows[0]!;
+      } catch (err) {
+        if (typeof err === &#x27;object&#x27; &amp;&amp; err !== null &amp;&amp; &#x27;code&#x27; in err &amp;&amp; err.code === &#x27;23505&#x27;) {
+          throw new ConflictError(`登録済みのアドレスです: ${email}`);
+        }
+        throw err;
+      }
+    },
+    async findByEmail(email) {
+      const { rows } = await db.query&lt;User&gt;(&#x27;SELECT id, email, name FROM users WHERE email = lower($1)&#x27;, [email]);
+      return rows[0];
+    },
+    async rename(id, name) {
+      const { rows } = await db.query&lt;User&gt;(&#x27;UPDATE users SET name = $2 WHERE id = $1 RETURNING id, email, name&#x27;, [id, name]);
+      return rows[0];
+    },
+    async list() {
+      const { rows } = await db.query&lt;User&gt;(&#x27;SELECT id, email, name FROM users ORDER BY id&#x27;);
+      return rows;
+    },
+  };
+}</pre></div>
+<div class="sample" id="f-exercises-predict-md"><h4>exercises/predict.md</h4><details class="code-fold"><summary>コードを見る（52 行）</summary><div class="inner"><pre class="code sh-file" data-cap="exercises/predict.md"># 練習問題4 考えて答える
+
+答えを書いてから、動かして確かめられるものは確かめてください。答えは [../solutions/README.md](../solutions/README.md) の問題4にあります。
+
+## 問1 一部だけ比べると、どうなるか
+
+`assert.partialDeepStrictEqual(実際, 期待)` で、次の3つは成功するでしょうか、失敗するでしょうか。
+
+```ts
+const body = {
+  title: &#x27;入力が正しくありません&#x27;,
+  status: 422,
+  errors: [
+    { pointer: &#x27;/dueDate&#x27;, detail: &#x27;期限に過去の日は選べません&#x27; },
+    { pointer: &#x27;/title&#x27;, detail: &#x27;題名は 1〜100 文字にしてください&#x27; },
+  ],
+};
+
+// A
+assert.partialDeepStrictEqual(body, { status: 422 });
+// B
+assert.partialDeepStrictEqual(body, { errors: [{ pointer: &#x27;/title&#x27; }] });
+// C
+assert.partialDeepStrictEqual(body, { status: 422, errors: [{ pointer: &#x27;/title&#x27;, detail: &#x27;題名は必須です&#x27; }] });
+```
+
+B の結果から、「`errors` に `/title` だけが入っている」ことを確かめたいときは、どう書けばよいでしょう。
+
+## 問2 同時に動かすと
+
+2つのテストのファイル `a.test.ts` と `b.test.ts` が、どちらも次の部品でデータベースを用意しています（本文5.1節と違い、スキーマの名前が決まっています）。
+
+```ts
+const pool = new pg.Pool({ connectionString: DATABASE_URL, options: &#x27;-c search_path=test_shared&#x27; });
+beforeEach(() =&gt; pool.query(&#x27;TRUNCATE tasks RESTART IDENTITY&#x27;));
+```
+
+1. `node --test a.test.ts b.test.ts` と動かすと、何が起きることがあるでしょう。いつも失敗するでしょうか
+2. `node --test --test-concurrency=1 a.test.ts b.test.ts` ではどうでしょう
+3. 本文の `createTestDb()` は、この問題をどう避けているでしょう
+
+## 問3 偽物が約束していないこと
+
+本文の `memory-repo.ts`（偽物）と `pg-repo.ts`（本物）に、サービスを通さずに直接、題名が 101 文字のタスクを `insert` しました。
+
+1. それぞれ、どうなるでしょう
+2. 本文の約束のテスト（`repo-contract.ts`）は、この違いを見つけるでしょうか
+3. この違いが困るのは、どんなときでしょう。約束のテストに「101 文字なら失敗する」を足すべきでしょうか
+
+## 問4 閉じ忘れると
+
+本文2.3節の `http.test.ts` から、`afterEach(() =&gt; server.close());` の行を消して `node --test http.test.ts` を動かしました。テストは ✔ になるでしょうか。そして、`node --test` は終わるでしょうか。</pre></div></details></div>
+<div class="sample" id="f-exercises-repo-contract-ts"><h4>exercises/repo-contract.ts</h4><details class="code-fold"><summary>コードを見る（53 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/repo-contract.ts">// 練習問題で使う、本文の samples のコピー（書き換えなくてよい）。第57章 6節: リポジトリの「約束」のテスト（契約テスト）
+// メモリの偽物にも PostgreSQL にも、同じテストを動かす。偽物が本物と同じように動くことを確かめるため
+import { describe, test } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import { ConflictError, type TaskRepo } from &#x27;./types.ts&#x27;;
+
+/** makeRepo は、テストごとに「空の」リポジトリを作る関数 */
+export function repoContract(name: string, makeRepo: () =&gt; Promise&lt;TaskRepo&gt;) {
+  describe(`TaskRepo の約束: ${name}`, () =&gt; {
+    test(&#x27;insert すると id が付き、get と list で読める&#x27;, async () =&gt; {
+      const repo = await makeRepo();
+      const task = await repo.insert({ title: &#x27;牛乳を買う&#x27;, dueDate: &#x27;2026-12-24&#x27; });
+
+      assert.deepEqual(task, { id: task.id, title: &#x27;牛乳を買う&#x27;, status: &#x27;todo&#x27;, dueDate: &#x27;2026-12-24&#x27; });
+      assert.deepEqual(await repo.get(task.id), task);
+      assert.deepEqual(await repo.list(), [task]);
+    });
+
+    test(&#x27;無い id は undefined・false&#x27;, async () =&gt; {
+      const repo = await makeRepo();
+      assert.equal(await repo.get(999), undefined);
+      assert.equal(await repo.setStatus(999, &#x27;done&#x27;), undefined);
+      assert.equal(await repo.remove(999), false);
+    });
+
+    test(&#x27;終わっていない同じ題名は ConflictError。終わっていれば作れる&#x27;, async () =&gt; {
+      const repo = await makeRepo();
+      const first = await repo.insert({ title: &#x27;牛乳を買う&#x27;, dueDate: null });
+      await assert.rejects(repo.insert({ title: &#x27;牛乳を買う&#x27;, dueDate: null }), ConflictError);
+
+      await repo.setStatus(first.id, &#x27;done&#x27;);
+      await repo.insert({ title: &#x27;牛乳を買う&#x27;, dueDate: null });
+      assert.equal((await repo.list()).length, 2);
+    });
+
+    test(&#x27;countByStatus&#x27;, async () =&gt; {
+      const repo = await makeRepo();
+      const a = await repo.insert({ title: &#x27;a&#x27;, dueDate: null });
+      await repo.insert({ title: &#x27;b&#x27;, dueDate: null });
+      await repo.setStatus(a.id, &#x27;doing&#x27;);
+      assert.equal(await repo.countByStatus(&#x27;doing&#x27;), 1);
+      assert.equal(await repo.countByStatus(&#x27;todo&#x27;), 1);
+      assert.equal(await repo.countByStatus(&#x27;done&#x27;), 0);
+    });
+
+    test(&#x27;返したタスクを書き換えても、中のデータは変わらない&#x27;, async () =&gt; {
+      const repo = await makeRepo();
+      const task = await repo.insert({ title: &#x27;a&#x27;, dueDate: null });
+      task.title = &#x27;書き換えた&#x27;;
+      assert.equal((await repo.get(task.id))?.title, &#x27;a&#x27;);
+    });
+  });
+}</pre></div></details></div>
+<div class="sample" id="f-exercises-service-test-ts"><h4>exercises/service.test.ts</h4><pre class="code js" data-cap="exercises/service.test.ts">// 練習問題5: サービスの単体テストを書く（データはメモリの偽物、「今」は決まった日）
+// 使い方: node --test service.test.ts
+//         node ../../tools/check-tests.ts service.test.ts
+import { test } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import path from &#x27;node:path&#x27;;
+import { pathToFileURL } from &#x27;node:url&#x27;;
+import { createMemoryRepo } from &#x27;./memory-repo.ts&#x27;;
+import { ConflictError, ValidationError, type Task } from &#x27;./types.ts&#x27;;
+
+const file = path.resolve(import.meta.dirname, process.env.MODULE ?? &#x27;./service.ts&#x27;);
+const { createTaskService }: typeof import(&#x27;./service.ts&#x27;) = await import(pathToFileURL(file).href);
+
+const now = () =&gt; new Date(&#x27;2026-12-10T00:00:00Z&#x27;); // 日本時間 2026-12-10 の 9 時
+
+function aTask(overrides: Partial&lt;Task&gt; = {}): Task {
+  return { id: 1, title: &#x27;タスク&#x27;, status: &#x27;todo&#x27;, dueDate: null, ...overrides };
+}
+
+test(&#x27;題名の前後の空白を除いて作る&#x27;, async () =&gt; {
+  const service = createTaskService({ repo: createMemoryRepo(), now });
+  const task = await service.create({ title: &#x27;  牛乳を買う &#x27; });
+  assert.equal(task.title, &#x27;牛乳を買う&#x27;);
+});
+
+// ここを書く（テストを書き足す）
+void ConflictError;
+void ValidationError;
+void aTask;</pre></div>
+<div class="sample" id="f-exercises-service-ts"><h4>exercises/service.ts</h4><pre class="code js" data-cap="exercises/service.ts">// 練習問題で使う、本文の samples のコピー（書き換えなくてよい）。第57章: タスクのサービス（決まりを持つ層。HTTP もデータベースも知らない）
+import { ConflictError, ValidationError, type Status, type Task, type TaskRepo } from &#x27;./types.ts&#x27;;
+
+export interface ServiceDeps {
+  repo: TaskRepo;
+  /** 「今」を返す関数（第56章 5節）。テストでは決まった日を返す */
+  now?: () =&gt; Date;
+  /** 同時に「doing」にできる数 */
+  maxDoing?: number;
+}
+
+export function createTaskService({ repo, now = () =&gt; new Date(), maxDoing = 3 }: ServiceDeps) {
+  const today = () =&gt; new Intl.DateTimeFormat(&#x27;en-CA&#x27;, { timeZone: &#x27;Asia/Tokyo&#x27; }).format(now());
+
+  return {
+    list: () =&gt; repo.list(),
+    get: (id: number) =&gt; repo.get(id),
+
+    async create(input: { title: string; dueDate?: string | null }): Promise&lt;Task&gt; {
+      const title = input.title.trim();
+      if (title.length === 0 || title.length &gt; 100) throw new ValidationError(&#x27;/title&#x27;, &#x27;題名は 1〜100 文字にしてください&#x27;);
+      const dueDate = input.dueDate ?? null;
+      // &#x27;YYYY-MM-DD&#x27; どうしは、文字列のまま大小を比べられる
+      if (dueDate !== null &amp;&amp; dueDate &lt; today()) throw new ValidationError(&#x27;/dueDate&#x27;, &#x27;期限に過去の日は選べません&#x27;);
+      return repo.insert({ title, dueDate });
+    },
+
+    async changeStatus(id: number, status: Status): Promise&lt;Task | undefined&gt; {
+      const task = await repo.get(id);
+      if (task === undefined) return undefined;
+      if (status === &#x27;doing&#x27; &amp;&amp; task.status !== &#x27;doing&#x27; &amp;&amp; (await repo.countByStatus(&#x27;doing&#x27;)) &gt;= maxDoing) {
+        throw new ConflictError(`同時に進められるのは ${maxDoing} 個までです`);
+      }
+      return repo.setStatus(id, status);
+    },
+
+    remove: (id: number) =&gt; repo.remove(id),
+  };
+}
+
+export type TaskService = ReturnType&lt;typeof createTaskService&gt;;</pre></div>
+<div class="sample" id="f-exercises-start-app-ts"><h4>exercises/start-app.ts</h4><pre class="code js" data-cap="exercises/start-app.ts">// 練習問題で使う、本文の samples のコピー（書き換えなくてよい）。第57章 2節: テストの中で、アプリを空いているポートで起動する部品
+import type { Server } from &#x27;node:http&#x27;;
+import type { AddressInfo } from &#x27;node:net&#x27;;
+import type { Express } from &#x27;express&#x27;;
+
+export interface Started {
+  base: string; // &#x27;http://127.0.0.1:ポート&#x27;
+  close(): Promise&lt;void&gt;;
+}
+
+export function startApp(app: Express): Promise&lt;Started&gt; {
+  return new Promise((resolve, reject) =&gt; {
+    // ポート 0 は「空いている番号を OS に選んでもらう」。テストを同時に動かしても、ぶつからない
+    const server: Server = app.listen(0, &#x27;127.0.0.1&#x27;, () =&gt; {
+      const { port } = server.address() as AddressInfo; // listen の後なので、いつも AddressInfo
+      resolve({
+        base: `http://127.0.0.1:${port}`,
+        close: () =&gt;
+          new Promise&lt;void&gt;((done, fail) =&gt; {
+            server.close((err) =&gt; (err ? fail(err) : done()));
+          }),
+      });
+    });
+    server.once(&#x27;error&#x27;, reject);
+  });
+}</pre></div>
+<div class="sample" id="f-exercises-test-db-ts"><h4>exercises/test-db.ts</h4><pre class="code js" data-cap="exercises/test-db.ts">// 練習問題で使う、本文の samples のコピーに、引数 extraSql を足したもの（書き換えなくてよい）。第57章 5節: テストのためのデータベース。テストのファイル（や、テスト）ごとに、空のスキーマを作って消す
+// 第6部 第32章 練習問題の pg-test.mjs を、TypeScript にして小さくしたもの
+import { randomBytes } from &#x27;node:crypto&#x27;;
+import pg from &#x27;pg&#x27;;
+import { SCHEMA_SQL } from &#x27;./pg-repo.ts&#x27;;
+
+export const DATABASE_URL = process.env.DATABASE_URL ?? &#x27;postgres://app:dev-only-password@127.0.0.1:5433/taskapi&#x27;;
+
+export interface TestDb {
+  pool: pg.Pool;
+  schema: string;
+  /** 接続を閉じて、スキーマを丸ごと消す */
+  drop(): Promise&lt;void&gt;;
+}
+
+/** extraSql: タスクの表のほかに作るもの（練習問題3のユーザーの表など） */
+export async function createTestDb(extraSql = &#x27;&#x27;): Promise&lt;TestDb&gt; {
+  // 名前に、プロセスの番号と乱数を入れる。テストのファイルを同時に動かしても、ぶつからない
+  const schema = `test_${process.pid}_${randomBytes(4).toString(&#x27;hex&#x27;)}`;
+  const admin = new pg.Client({ connectionString: DATABASE_URL });
+  try {
+    await admin.connect();
+  } catch (err) {
+    throw new Error(&#x27;テスト用のデータベースにつなげません。第6部の compose（PostgreSQL 5433）は動いていますか&#x27;, { cause: err });
+  }
+  await admin.query(`CREATE SCHEMA ${schema}`); // 名前は自分で作った英数字だけなので、そのまま書いてよい
+  await admin.end();
+
+  // このプールの接続は、どれも search_path がこのスキーマになる（テーブルの名前を、そのまま書ける）
+  const pool = new pg.Pool({ connectionString: DATABASE_URL, max: 4, options: `-c search_path=${schema}` });
+  await pool.query(SCHEMA_SQL + extraSql);
+
+  return {
+    pool,
+    schema,
+    async drop() {
+      await pool.end();
+      const client = new pg.Client({ connectionString: DATABASE_URL });
+      await client.connect();
+      await client.query(`DROP SCHEMA ${schema} CASCADE`);
+      await client.end();
+    },
+  };
+}</pre></div>
+<div class="sample" id="f-exercises-tsconfig-json"><h4>exercises/tsconfig.json</h4><pre class="code js" data-cap="exercises/tsconfig.json">{
+  &quot;extends&quot;: &quot;../../tsconfig.base.json&quot;,
+  &quot;include&quot;: [&quot;.&quot;]
+}</pre></div>
+<div class="sample" id="f-exercises-typecheck-ts"><h4>exercises/typecheck.ts</h4><pre class="code js" data-cap="exercises/typecheck.ts">// テストの部品: TypeScript の型の確かめ（tsc と同じもの）を、テストの中から動かす。書き換えなくてよいファイル
+// typeErrors([ファイル, …]) は、そのファイル（と、そこから import しているファイル）の型のエラーを、文字列の配列で返す
+// 設定は、ファイルのフォルダから上にたどって最初に見つかった tsconfig.json を使う
+import path from &#x27;node:path&#x27;;
+import ts from &#x27;typescript&#x27;;
+
+export function typeErrors(files: string[]): string[] {
+  const dir = path.dirname(files[0] ?? &#x27;.&#x27;);
+  const configPath = ts.findConfigFile(dir, ts.sys.fileExists);
+  if (configPath === undefined) throw new Error(`tsconfig.json が見つかりません: ${dir}`);
+  const { config } = ts.readConfigFile(configPath, ts.sys.readFile);
+  const { options } = ts.parseJsonConfigFileContent(config, ts.sys, path.dirname(configPath));
+  const program = ts.createProgram(files, options);
+  return ts.getPreEmitDiagnostics(program).map((d) =&gt; {
+    const message = ts.flattenDiagnosticMessageText(d.messageText, &#x27;\n&#x27;);
+    if (d.file === undefined || d.start === undefined) return `error TS${d.code}: ${message}`;
+    const { line, character } = d.file.getLineAndCharacterOfPosition(d.start);
+    const name = path.relative(process.cwd(), d.file.fileName);
+    return `${name}(${line + 1},${character + 1}): error TS${d.code}: ${message}`;
+  });
+}
+
+/** basics.ts → 同じフォルダの basics.check.ts */
+export function checkFileOf(file: string): string {
+  return file.replace(/\.ts$/, &#x27;.check.ts&#x27;);
+}</pre></div>
+<div class="sample" id="f-exercises-types-ts"><h4>exercises/types.ts</h4><pre class="code js" data-cap="exercises/types.ts">// 練習問題で使う、本文の samples のコピー（書き換えなくてよい）。第57章: 練習用の小さなタスクの API の型（第7部の成果物を小さくしたもの）
+
+export type Status = &#x27;todo&#x27; | &#x27;doing&#x27; | &#x27;done&#x27;;
+
+export interface Task {
+  id: number;
+  title: string;
+  status: Status;
+  dueDate: string | null; // &#x27;YYYY-MM-DD&#x27;
+}
+
+export interface NewTask {
+  title: string;
+  dueDate: string | null;
+}
+
+/** データの置き場所の形。メモリの偽物（memory-repo.ts）と PostgreSQL（pg-repo.ts）が、同じ形を持つ */
+export interface TaskRepo {
+  /** id の順に、全部 */
+  list(): Promise&lt;Task[]&gt;;
+  /** 無ければ undefined */
+  get(id: number): Promise&lt;Task | undefined&gt;;
+  /** 終わっていない、同じ題名のタスクがあれば ConflictError */
+  insert(input: NewTask): Promise&lt;Task&gt;;
+  /** 無ければ undefined */
+  setStatus(id: number, status: Status): Promise&lt;Task | undefined&gt;;
+  /** 消したら true、無ければ false */
+  remove(id: number): Promise&lt;boolean&gt;;
+  countByStatus(status: Status): Promise&lt;number&gt;;
+}
+
+/** 決まりに合わない（サービスの決まり・データの置き場所の一意の決まり） */
+export class ConflictError extends Error {
+  override name = &#x27;ConflictError&#x27;;
+}
+
+/** 入力が決まりに合わない */
+export class ValidationError extends Error {
+  override name = &#x27;ValidationError&#x27;;
+  readonly pointer: string;
+  constructor(pointer: string, message: string) {
+    super(message);
+    this.pointer = pointer;
+  }
+}</pre></div>
+<div class="sample" id="f-exercises-users-contract-ts"><h4>exercises/users-contract.ts</h4><details class="code-fold"><summary>コードを見る（52 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/users-contract.ts">// 練習問題3 で使う、UserRepo の約束のテスト（書き換えなくてよい）
+import { describe, test } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import { ConflictError, type UserRepo } from &#x27;./users.ts&#x27;;
+
+export function usersContract(name: string, makeRepo: () =&gt; Promise&lt;UserRepo&gt;) {
+  describe(`UserRepo の約束: ${name}`, () =&gt; {
+    test(&#x27;create すると、id 1 から順に付き、list で読める&#x27;, async () =&gt; {
+      const repo = await makeRepo();
+      const alice = await repo.create({ email: &#x27;alice@example.com&#x27;, name: &#x27;Alice&#x27; });
+      const bob = await repo.create({ email: &#x27;bob@example.com&#x27;, name: &#x27;Bob&#x27; });
+      assert.deepEqual(alice, { id: 1, email: &#x27;alice@example.com&#x27;, name: &#x27;Alice&#x27; });
+      assert.equal(bob.id, 2);
+      assert.deepEqual(await repo.list(), [alice, bob]);
+    });
+
+    test(&#x27;email は小文字にして覚える&#x27;, async () =&gt; {
+      const repo = await makeRepo();
+      const user = await repo.create({ email: &#x27;Alice@Example.COM&#x27;, name: &#x27;Alice&#x27; });
+      assert.equal(user.email, &#x27;alice@example.com&#x27;);
+    });
+
+    test(&#x27;大文字・小文字だけが違う同じアドレスは ConflictError&#x27;, async () =&gt; {
+      const repo = await makeRepo();
+      await repo.create({ email: &#x27;alice@example.com&#x27;, name: &#x27;Alice&#x27; });
+      await assert.rejects(repo.create({ email: &#x27;ALICE@example.com&#x27;, name: &#x27;もう1人&#x27; }), ConflictError);
+      assert.equal((await repo.list()).length, 1);
+    });
+
+    test(&#x27;findByEmail は大文字・小文字を区別しない。無ければ undefined&#x27;, async () =&gt; {
+      const repo = await makeRepo();
+      const user = await repo.create({ email: &#x27;alice@example.com&#x27;, name: &#x27;Alice&#x27; });
+      assert.deepEqual(await repo.findByEmail(&#x27;ALICE@example.com&#x27;), user);
+      assert.equal(await repo.findByEmail(&#x27;bob@example.com&#x27;), undefined);
+    });
+
+    test(&#x27;rename は名前だけ変える。無い id は undefined&#x27;, async () =&gt; {
+      const repo = await makeRepo();
+      const user = await repo.create({ email: &#x27;alice@example.com&#x27;, name: &#x27;Alice&#x27; });
+      assert.deepEqual(await repo.rename(user.id, &#x27;ありす&#x27;), { ...user, name: &#x27;ありす&#x27; });
+      assert.equal(await repo.rename(99, &#x27;x&#x27;), undefined);
+    });
+
+    test(&#x27;返したユーザーを書き換えても、中のデータは変わらない&#x27;, async () =&gt; {
+      const repo = await makeRepo();
+      const user = await repo.create({ email: &#x27;alice@example.com&#x27;, name: &#x27;Alice&#x27; });
+      user.name = &#x27;書き換えた&#x27;;
+      (await repo.list())[0]!.name = &#x27;これも書き換えた&#x27;;
+      assert.equal((await repo.findByEmail(&#x27;alice@example.com&#x27;))?.name, &#x27;Alice&#x27;);
+    });
+  });
+}</pre></div></details></div>
+<div class="sample" id="f-exercises-users-ts"><h4>exercises/users.ts</h4><pre class="code js" data-cap="exercises/users.ts">// 練習問題3 で使う、ユーザーのリポジトリの形（書き換えなくてよい）
+export { ConflictError } from &#x27;./types.ts&#x27;;
+
+export interface User {
+  id: number;
+  email: string; // いつも小文字で覚える
+  name: string;
+}
+
+export interface UserRepo {
+  /** email は小文字にして覚える。大文字・小文字だけが違う同じアドレスがあれば ConflictError。id は 1, 2, 3, … */
+  create(input: { email: string; name: string }): Promise&lt;User&gt;;
+  /** 大文字・小文字を区別せずに探す。無ければ undefined */
+  findByEmail(email: string): Promise&lt;User | undefined&gt;;
+  /** 無ければ undefined */
+  rename(id: number, name: string): Promise&lt;User | undefined&gt;;
+  /** id の順に、全部 */
+  list(): Promise&lt;User[]&gt;;
+}</pre></div>
+<div class="sample" id="f-exercises-with-rollback-test-ts"><h4>exercises/with-rollback.test.ts</h4><details class="code-fold"><summary>コードを見る（68 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/with-rollback.test.ts">// 練習問題8 のテスト（PostgreSQL 5433 が要る）
+// 使い方: node --test with-rollback.test.ts
+//   模範解答を試す: MODULE=../solutions/with-rollback.ts node --test with-rollback.test.ts
+import { after, before, test } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import path from &#x27;node:path&#x27;;
+import { pathToFileURL } from &#x27;node:url&#x27;;
+import { createPgRepo } from &#x27;./pg-repo.ts&#x27;;
+import { createTestDb, type TestDb } from &#x27;./test-db.ts&#x27;;
+import { typeErrors } from &#x27;./typecheck.ts&#x27;;
+
+const file = path.resolve(import.meta.dirname, process.env.MODULE ?? &#x27;./with-rollback.ts&#x27;);
+const { withRollback }: typeof import(&#x27;./with-rollback.ts&#x27;) = await import(pathToFileURL(file).href);
+
+let db: TestDb;
+before(async () =&gt; {
+  db = await createTestDb();
+});
+after(() =&gt; db?.drop());
+
+const count = async () =&gt; (await db.pool.query&lt;{ n: number }&gt;(&#x27;SELECT count(*)::int AS n FROM tasks&#x27;)).rows[0]?.n;
+
+test(&#x27;中では書いたものが読め、終わると消えている。fn の戻り値を返す&#x27;, async () =&gt; {
+  const result = await withRollback(db.pool, async (client) =&gt; {
+    const repo = createPgRepo(client);
+    await repo.insert({ title: &#x27;牛乳を買う&#x27;, dueDate: null });
+    assert.equal((await repo.list()).length, 1);
+    return &#x27;できた&#x27;;
+  });
+  assert.equal(result, &#x27;できた&#x27;);
+  assert.equal(await count(), 0);
+});
+
+test(&#x27;fn が例外を投げても取り消し、同じ例外を投げる&#x27;, async () =&gt; {
+  const boom = new Error(&#x27;失敗&#x27;);
+  await assert.rejects(
+    withRollback(db.pool, async (client) =&gt; {
+      await createPgRepo(client).insert({ title: &#x27;a&#x27;, dueDate: null });
+      throw boom;
+    }),
+    (err) =&gt; err === boom,
+  );
+  assert.equal(await count(), 0);
+});
+
+test(&#x27;トランザクションの中で動く（外の接続からは、途中の行が見えない）&#x27;, async () =&gt; {
+  await withRollback(db.pool, async (client) =&gt; {
+    await createPgRepo(client).insert({ title: &#x27;a&#x27;, dueDate: null });
+    assert.equal(await count(), 0); // db.pool の別の接続から数える
+  });
+});
+
+test(&#x27;接続を必ず返す（何回使っても、借りたままにならない）&#x27;, async () =&gt; {
+  for (let i = 0; i &lt; 6; i++) {
+    await withRollback(db.pool, async () =&gt; {}).catch(() =&gt; {});
+    await withRollback(db.pool, async () =&gt; {
+      throw new Error(&#x27;x&#x27;);
+    }).catch(() =&gt; {});
+  }
+  // test-db.ts のプールは max: 4。返していなければ、ここで止まる（テストは 5 秒で失敗させる）
+  const n = await Promise.race([count(), new Promise((resolve) =&gt; setTimeout(() =&gt; resolve(&#x27;止まった&#x27;), 5000))]);
+  assert.equal(n, 0);
+  assert.equal(db.pool.totalCount - db.pool.idleCount, 0, &#x27;借りたままの接続がある&#x27;);
+});
+
+test(&#x27;型: tsc のエラーが無い&#x27;, () =&gt; {
+  assert.deepEqual(typeErrors([file]), []);
+});</pre></div></details></div>
+<div class="sample" id="f-exercises-with-rollback-ts"><h4>exercises/with-rollback.ts</h4><pre class="code js" data-cap="exercises/with-rollback.ts">// 練習問題8: テストの中で書いたものを、最後に必ず取り消す部品を書く
+import type { Pool, PoolClient } from &#x27;pg&#x27;;
+
+/**
+ * プールから接続を1つ借りて BEGIN し、fn(接続) を動かし、最後に必ず ROLLBACK して接続を返す。
+ * fn の戻り値を返す。fn が例外を投げたら、取り消して返した後、その例外をそのまま投げる。
+ */
+export async function withRollback&lt;T&gt;(pool: Pool, fn: (client: PoolClient) =&gt; Promise&lt;T&gt;): Promise&lt;T&gt; {
+  // ここを書く
+  void pool;
+  void fn;
+  throw new Error(&#x27;まだ書いていません&#x27;);
+}</pre></div>
+<div class="sample" id="f-exercises-mutants-app-1-ts"><h4>exercises/mutants/app-1.ts</h4><details class="code-fold"><summary>コードを見る（74 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/mutants/app-1.ts">// ミュータント: DELETE が 204 ではなく、200 と JSON を返す
+import express, { type ErrorRequestHandler, type Response } from &#x27;express&#x27;;
+import { z } from &#x27;zod&#x27;;
+import type { TaskService } from &#x27;../service.ts&#x27;;
+import { ConflictError, ValidationError } from &#x27;../types.ts&#x27;;
+
+const CreateBody = z.object({
+  title: z.string(),
+  dueDate: z.iso.date().nullable().optional(),
+});
+const StatusBody = z.object({ status: z.enum([&#x27;todo&#x27;, &#x27;doing&#x27;, &#x27;done&#x27;]) });
+
+function problem(res: Response, status: number, title: string, extra: Record&lt;string, unknown&gt; = {}) {
+  res.status(status).type(&#x27;application/problem+json&#x27;).json({ title, status, ...extra });
+}
+
+/** :id が正の整数でなければ undefined */
+function parseId(value: string): number | undefined {
+  return /^[1-9]\d{0,9}$/.test(value) ? Number(value) : undefined;
+}
+
+export function createApp({ service }: { service: TaskService }) {
+  const app = express();
+  app.use(express.json());
+
+  app.get(&#x27;/api/tasks&#x27;, async (_req, res) =&gt; {
+    res.json({ items: await service.list() });
+  });
+
+  app.post(&#x27;/api/tasks&#x27;, async (req, res) =&gt; {
+    const body = CreateBody.parse(req.body);
+    const task = await service.create(body);
+    res.status(201).location(`/api/tasks/${task.id}`).json(task);
+  });
+
+  app.get(&#x27;/api/tasks/:id&#x27;, async (req, res) =&gt; {
+    const id = parseId(req.params.id);
+    const task = id === undefined ? undefined : await service.get(id);
+    if (task === undefined) return problem(res, 404, &#x27;タスクが見つかりません&#x27;);
+    res.json(task);
+  });
+
+  app.put(&#x27;/api/tasks/:id/status&#x27;, async (req, res) =&gt; {
+    const id = parseId(req.params.id);
+    const { status } = StatusBody.parse(req.body);
+    const task = id === undefined ? undefined : await service.changeStatus(id, status);
+    if (task === undefined) return problem(res, 404, &#x27;タスクが見つかりません&#x27;);
+    res.json(task);
+  });
+
+  app.delete(&#x27;/api/tasks/:id&#x27;, async (req, res) =&gt; {
+    const id = parseId(req.params.id);
+    const removed = id === undefined ? false : await service.remove(id);
+    if (!removed) return problem(res, 404, &#x27;タスクが見つかりません&#x27;);
+    res.json({ deleted: true });
+  });
+
+  const onError: ErrorRequestHandler = (err, _req, res, _next) =&gt; {
+    if (err instanceof z.ZodError) {
+      // 第5部 第25章: どの項目かを JSON Pointer で
+      const errors = err.issues.map((issue) =&gt; ({ pointer: `/${issue.path.join(&#x27;/&#x27;)}`, detail: issue.message }));
+      return problem(res, 422, &#x27;入力が正しくありません&#x27;, { errors });
+    }
+    if (err instanceof ValidationError) {
+      return problem(res, 422, &#x27;入力が正しくありません&#x27;, { errors: [{ pointer: err.pointer, detail: err.message }] });
+    }
+    if (err instanceof ConflictError) return problem(res, 409, err.message);
+    if (err instanceof SyntaxError) return problem(res, 400, &#x27;JSON として読めません&#x27;);
+    console.error(err);
+    problem(res, 500, &#x27;サーバの中で問題が起きました&#x27;);
+  };
+  app.use(onError);
+  return app;
+}</pre></div></details></div>
+<div class="sample" id="f-exercises-mutants-app-2-ts"><h4>exercises/mutants/app-2.ts</h4><details class="code-fold"><summary>コードを見る（74 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/mutants/app-2.ts">// ミュータント: DELETE が、無いタスクでも 204 を返す
+import express, { type ErrorRequestHandler, type Response } from &#x27;express&#x27;;
+import { z } from &#x27;zod&#x27;;
+import type { TaskService } from &#x27;../service.ts&#x27;;
+import { ConflictError, ValidationError } from &#x27;../types.ts&#x27;;
+
+const CreateBody = z.object({
+  title: z.string(),
+  dueDate: z.iso.date().nullable().optional(),
+});
+const StatusBody = z.object({ status: z.enum([&#x27;todo&#x27;, &#x27;doing&#x27;, &#x27;done&#x27;]) });
+
+function problem(res: Response, status: number, title: string, extra: Record&lt;string, unknown&gt; = {}) {
+  res.status(status).type(&#x27;application/problem+json&#x27;).json({ title, status, ...extra });
+}
+
+/** :id が正の整数でなければ undefined */
+function parseId(value: string): number | undefined {
+  return /^[1-9]\d{0,9}$/.test(value) ? Number(value) : undefined;
+}
+
+export function createApp({ service }: { service: TaskService }) {
+  const app = express();
+  app.use(express.json());
+
+  app.get(&#x27;/api/tasks&#x27;, async (_req, res) =&gt; {
+    res.json({ items: await service.list() });
+  });
+
+  app.post(&#x27;/api/tasks&#x27;, async (req, res) =&gt; {
+    const body = CreateBody.parse(req.body);
+    const task = await service.create(body);
+    res.status(201).location(`/api/tasks/${task.id}`).json(task);
+  });
+
+  app.get(&#x27;/api/tasks/:id&#x27;, async (req, res) =&gt; {
+    const id = parseId(req.params.id);
+    const task = id === undefined ? undefined : await service.get(id);
+    if (task === undefined) return problem(res, 404, &#x27;タスクが見つかりません&#x27;);
+    res.json(task);
+  });
+
+  app.put(&#x27;/api/tasks/:id/status&#x27;, async (req, res) =&gt; {
+    const id = parseId(req.params.id);
+    const { status } = StatusBody.parse(req.body);
+    const task = id === undefined ? undefined : await service.changeStatus(id, status);
+    if (task === undefined) return problem(res, 404, &#x27;タスクが見つかりません&#x27;);
+    res.json(task);
+  });
+
+  app.delete(&#x27;/api/tasks/:id&#x27;, async (req, res) =&gt; {
+    const id = parseId(req.params.id);
+    const removed = id === undefined ? false : await service.remove(id);
+    void removed;
+    res.status(204).end();
+  });
+
+  const onError: ErrorRequestHandler = (err, _req, res, _next) =&gt; {
+    if (err instanceof z.ZodError) {
+      // 第5部 第25章: どの項目かを JSON Pointer で
+      const errors = err.issues.map((issue) =&gt; ({ pointer: `/${issue.path.join(&#x27;/&#x27;)}`, detail: issue.message }));
+      return problem(res, 422, &#x27;入力が正しくありません&#x27;, { errors });
+    }
+    if (err instanceof ValidationError) {
+      return problem(res, 422, &#x27;入力が正しくありません&#x27;, { errors: [{ pointer: err.pointer, detail: err.message }] });
+    }
+    if (err instanceof ConflictError) return problem(res, 409, err.message);
+    if (err instanceof SyntaxError) return problem(res, 400, &#x27;JSON として読めません&#x27;);
+    console.error(err);
+    problem(res, 500, &#x27;サーバの中で問題が起きました&#x27;);
+  };
+  app.use(onError);
+  return app;
+}</pre></div></details></div>
+<div class="sample" id="f-exercises-mutants-app-3-ts"><h4>exercises/mutants/app-3.ts</h4><details class="code-fold"><summary>コードを見る（75 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/mutants/app-3.ts">// ミュータント: PUT の status を確かめない（知らない状態でも変えてしまう）
+import express, { type ErrorRequestHandler, type Response } from &#x27;express&#x27;;
+import { z } from &#x27;zod&#x27;;
+import type { TaskService } from &#x27;../service.ts&#x27;;
+import { ConflictError, ValidationError } from &#x27;../types.ts&#x27;;
+
+const CreateBody = z.object({
+  title: z.string(),
+  dueDate: z.iso.date().nullable().optional(),
+});
+const StatusBody = z.object({ status: z.enum([&#x27;todo&#x27;, &#x27;doing&#x27;, &#x27;done&#x27;]) });
+
+function problem(res: Response, status: number, title: string, extra: Record&lt;string, unknown&gt; = {}) {
+  res.status(status).type(&#x27;application/problem+json&#x27;).json({ title, status, ...extra });
+}
+
+/** :id が正の整数でなければ undefined */
+function parseId(value: string): number | undefined {
+  return /^[1-9]\d{0,9}$/.test(value) ? Number(value) : undefined;
+}
+
+export function createApp({ service }: { service: TaskService }) {
+  const app = express();
+  app.use(express.json());
+
+  app.get(&#x27;/api/tasks&#x27;, async (_req, res) =&gt; {
+    res.json({ items: await service.list() });
+  });
+
+  app.post(&#x27;/api/tasks&#x27;, async (req, res) =&gt; {
+    const body = CreateBody.parse(req.body);
+    const task = await service.create(body);
+    res.status(201).location(`/api/tasks/${task.id}`).json(task);
+  });
+
+  app.get(&#x27;/api/tasks/:id&#x27;, async (req, res) =&gt; {
+    const id = parseId(req.params.id);
+    const task = id === undefined ? undefined : await service.get(id);
+    if (task === undefined) return problem(res, 404, &#x27;タスクが見つかりません&#x27;);
+    res.json(task);
+  });
+
+  app.put(&#x27;/api/tasks/:id/status&#x27;, async (req, res) =&gt; {
+    const id = parseId(req.params.id);
+    void StatusBody;
+    const { status } = req.body as { status: &#x27;todo&#x27; };
+    const task = id === undefined ? undefined : await service.changeStatus(id, status);
+    if (task === undefined) return problem(res, 404, &#x27;タスクが見つかりません&#x27;);
+    res.json(task);
+  });
+
+  app.delete(&#x27;/api/tasks/:id&#x27;, async (req, res) =&gt; {
+    const id = parseId(req.params.id);
+    const removed = id === undefined ? false : await service.remove(id);
+    if (!removed) return problem(res, 404, &#x27;タスクが見つかりません&#x27;);
+    res.status(204).end();
+  });
+
+  const onError: ErrorRequestHandler = (err, _req, res, _next) =&gt; {
+    if (err instanceof z.ZodError) {
+      // 第5部 第25章: どの項目かを JSON Pointer で
+      const errors = err.issues.map((issue) =&gt; ({ pointer: `/${issue.path.join(&#x27;/&#x27;)}`, detail: issue.message }));
+      return problem(res, 422, &#x27;入力が正しくありません&#x27;, { errors });
+    }
+    if (err instanceof ValidationError) {
+      return problem(res, 422, &#x27;入力が正しくありません&#x27;, { errors: [{ pointer: err.pointer, detail: err.message }] });
+    }
+    if (err instanceof ConflictError) return problem(res, 409, err.message);
+    if (err instanceof SyntaxError) return problem(res, 400, &#x27;JSON として読めません&#x27;);
+    console.error(err);
+    problem(res, 500, &#x27;サーバの中で問題が起きました&#x27;);
+  };
+  app.use(onError);
+  return app;
+}</pre></div></details></div>
+<div class="sample" id="f-exercises-mutants-app-4-ts"><h4>exercises/mutants/app-4.ts</h4><details class="code-fold"><summary>コードを見る（74 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/mutants/app-4.ts">// ミュータント: 決まりに合わない（ConflictError）を 409 ではなく 400 にする
+import express, { type ErrorRequestHandler, type Response } from &#x27;express&#x27;;
+import { z } from &#x27;zod&#x27;;
+import type { TaskService } from &#x27;../service.ts&#x27;;
+import { ConflictError, ValidationError } from &#x27;../types.ts&#x27;;
+
+const CreateBody = z.object({
+  title: z.string(),
+  dueDate: z.iso.date().nullable().optional(),
+});
+const StatusBody = z.object({ status: z.enum([&#x27;todo&#x27;, &#x27;doing&#x27;, &#x27;done&#x27;]) });
+
+function problem(res: Response, status: number, title: string, extra: Record&lt;string, unknown&gt; = {}) {
+  res.status(status).type(&#x27;application/problem+json&#x27;).json({ title, status, ...extra });
+}
+
+/** :id が正の整数でなければ undefined */
+function parseId(value: string): number | undefined {
+  return /^[1-9]\d{0,9}$/.test(value) ? Number(value) : undefined;
+}
+
+export function createApp({ service }: { service: TaskService }) {
+  const app = express();
+  app.use(express.json());
+
+  app.get(&#x27;/api/tasks&#x27;, async (_req, res) =&gt; {
+    res.json({ items: await service.list() });
+  });
+
+  app.post(&#x27;/api/tasks&#x27;, async (req, res) =&gt; {
+    const body = CreateBody.parse(req.body);
+    const task = await service.create(body);
+    res.status(201).location(`/api/tasks/${task.id}`).json(task);
+  });
+
+  app.get(&#x27;/api/tasks/:id&#x27;, async (req, res) =&gt; {
+    const id = parseId(req.params.id);
+    const task = id === undefined ? undefined : await service.get(id);
+    if (task === undefined) return problem(res, 404, &#x27;タスクが見つかりません&#x27;);
+    res.json(task);
+  });
+
+  app.put(&#x27;/api/tasks/:id/status&#x27;, async (req, res) =&gt; {
+    const id = parseId(req.params.id);
+    const { status } = StatusBody.parse(req.body);
+    const task = id === undefined ? undefined : await service.changeStatus(id, status);
+    if (task === undefined) return problem(res, 404, &#x27;タスクが見つかりません&#x27;);
+    res.json(task);
+  });
+
+  app.delete(&#x27;/api/tasks/:id&#x27;, async (req, res) =&gt; {
+    const id = parseId(req.params.id);
+    const removed = id === undefined ? false : await service.remove(id);
+    if (!removed) return problem(res, 404, &#x27;タスクが見つかりません&#x27;);
+    res.status(204).end();
+  });
+
+  const onError: ErrorRequestHandler = (err, _req, res, _next) =&gt; {
+    if (err instanceof z.ZodError) {
+      // 第5部 第25章: どの項目かを JSON Pointer で
+      const errors = err.issues.map((issue) =&gt; ({ pointer: `/${issue.path.join(&#x27;/&#x27;)}`, detail: issue.message }));
+      return problem(res, 422, &#x27;入力が正しくありません&#x27;, { errors });
+    }
+    if (err instanceof ValidationError) {
+      return problem(res, 422, &#x27;入力が正しくありません&#x27;, { errors: [{ pointer: err.pointer, detail: err.message }] });
+    }
+    if (err instanceof ConflictError) return problem(res, 400, err.message);
+    if (err instanceof SyntaxError) return problem(res, 400, &#x27;JSON として読めません&#x27;);
+    console.error(err);
+    problem(res, 500, &#x27;サーバの中で問題が起きました&#x27;);
+  };
+  app.use(onError);
+  return app;
+}</pre></div></details></div>
+<div class="sample" id="f-exercises-mutants-app-5-ts"><h4>exercises/mutants/app-5.ts</h4><details class="code-fold"><summary>コードを見る（74 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/mutants/app-5.ts">// ミュータント: 一覧を { items: […] } ではなく、配列だけで返す
+import express, { type ErrorRequestHandler, type Response } from &#x27;express&#x27;;
+import { z } from &#x27;zod&#x27;;
+import type { TaskService } from &#x27;../service.ts&#x27;;
+import { ConflictError, ValidationError } from &#x27;../types.ts&#x27;;
+
+const CreateBody = z.object({
+  title: z.string(),
+  dueDate: z.iso.date().nullable().optional(),
+});
+const StatusBody = z.object({ status: z.enum([&#x27;todo&#x27;, &#x27;doing&#x27;, &#x27;done&#x27;]) });
+
+function problem(res: Response, status: number, title: string, extra: Record&lt;string, unknown&gt; = {}) {
+  res.status(status).type(&#x27;application/problem+json&#x27;).json({ title, status, ...extra });
+}
+
+/** :id が正の整数でなければ undefined */
+function parseId(value: string): number | undefined {
+  return /^[1-9]\d{0,9}$/.test(value) ? Number(value) : undefined;
+}
+
+export function createApp({ service }: { service: TaskService }) {
+  const app = express();
+  app.use(express.json());
+
+  app.get(&#x27;/api/tasks&#x27;, async (_req, res) =&gt; {
+    res.json(await service.list());
+  });
+
+  app.post(&#x27;/api/tasks&#x27;, async (req, res) =&gt; {
+    const body = CreateBody.parse(req.body);
+    const task = await service.create(body);
+    res.status(201).location(`/api/tasks/${task.id}`).json(task);
+  });
+
+  app.get(&#x27;/api/tasks/:id&#x27;, async (req, res) =&gt; {
+    const id = parseId(req.params.id);
+    const task = id === undefined ? undefined : await service.get(id);
+    if (task === undefined) return problem(res, 404, &#x27;タスクが見つかりません&#x27;);
+    res.json(task);
+  });
+
+  app.put(&#x27;/api/tasks/:id/status&#x27;, async (req, res) =&gt; {
+    const id = parseId(req.params.id);
+    const { status } = StatusBody.parse(req.body);
+    const task = id === undefined ? undefined : await service.changeStatus(id, status);
+    if (task === undefined) return problem(res, 404, &#x27;タスクが見つかりません&#x27;);
+    res.json(task);
+  });
+
+  app.delete(&#x27;/api/tasks/:id&#x27;, async (req, res) =&gt; {
+    const id = parseId(req.params.id);
+    const removed = id === undefined ? false : await service.remove(id);
+    if (!removed) return problem(res, 404, &#x27;タスクが見つかりません&#x27;);
+    res.status(204).end();
+  });
+
+  const onError: ErrorRequestHandler = (err, _req, res, _next) =&gt; {
+    if (err instanceof z.ZodError) {
+      // 第5部 第25章: どの項目かを JSON Pointer で
+      const errors = err.issues.map((issue) =&gt; ({ pointer: `/${issue.path.join(&#x27;/&#x27;)}`, detail: issue.message }));
+      return problem(res, 422, &#x27;入力が正しくありません&#x27;, { errors });
+    }
+    if (err instanceof ValidationError) {
+      return problem(res, 422, &#x27;入力が正しくありません&#x27;, { errors: [{ pointer: err.pointer, detail: err.message }] });
+    }
+    if (err instanceof ConflictError) return problem(res, 409, err.message);
+    if (err instanceof SyntaxError) return problem(res, 400, &#x27;JSON として読めません&#x27;);
+    console.error(err);
+    problem(res, 500, &#x27;サーバの中で問題が起きました&#x27;);
+  };
+  app.use(onError);
+  return app;
+}</pre></div></details></div>
+<div class="sample" id="f-exercises-mutants-app-6-ts"><h4>exercises/mutants/app-6.ts</h4><details class="code-fold"><summary>コードを見る（73 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/mutants/app-6.ts">// ミュータント: PUT で、無いタスクでも 200 を返す
+import express, { type ErrorRequestHandler, type Response } from &#x27;express&#x27;;
+import { z } from &#x27;zod&#x27;;
+import type { TaskService } from &#x27;../service.ts&#x27;;
+import { ConflictError, ValidationError } from &#x27;../types.ts&#x27;;
+
+const CreateBody = z.object({
+  title: z.string(),
+  dueDate: z.iso.date().nullable().optional(),
+});
+const StatusBody = z.object({ status: z.enum([&#x27;todo&#x27;, &#x27;doing&#x27;, &#x27;done&#x27;]) });
+
+function problem(res: Response, status: number, title: string, extra: Record&lt;string, unknown&gt; = {}) {
+  res.status(status).type(&#x27;application/problem+json&#x27;).json({ title, status, ...extra });
+}
+
+/** :id が正の整数でなければ undefined */
+function parseId(value: string): number | undefined {
+  return /^[1-9]\d{0,9}$/.test(value) ? Number(value) : undefined;
+}
+
+export function createApp({ service }: { service: TaskService }) {
+  const app = express();
+  app.use(express.json());
+
+  app.get(&#x27;/api/tasks&#x27;, async (_req, res) =&gt; {
+    res.json({ items: await service.list() });
+  });
+
+  app.post(&#x27;/api/tasks&#x27;, async (req, res) =&gt; {
+    const body = CreateBody.parse(req.body);
+    const task = await service.create(body);
+    res.status(201).location(`/api/tasks/${task.id}`).json(task);
+  });
+
+  app.get(&#x27;/api/tasks/:id&#x27;, async (req, res) =&gt; {
+    const id = parseId(req.params.id);
+    const task = id === undefined ? undefined : await service.get(id);
+    if (task === undefined) return problem(res, 404, &#x27;タスクが見つかりません&#x27;);
+    res.json(task);
+  });
+
+  app.put(&#x27;/api/tasks/:id/status&#x27;, async (req, res) =&gt; {
+    const id = parseId(req.params.id);
+    const { status } = StatusBody.parse(req.body);
+    const task = id === undefined ? undefined : await service.changeStatus(id, status);
+    res.json(task ?? null);
+  });
+
+  app.delete(&#x27;/api/tasks/:id&#x27;, async (req, res) =&gt; {
+    const id = parseId(req.params.id);
+    const removed = id === undefined ? false : await service.remove(id);
+    if (!removed) return problem(res, 404, &#x27;タスクが見つかりません&#x27;);
+    res.status(204).end();
+  });
+
+  const onError: ErrorRequestHandler = (err, _req, res, _next) =&gt; {
+    if (err instanceof z.ZodError) {
+      // 第5部 第25章: どの項目かを JSON Pointer で
+      const errors = err.issues.map((issue) =&gt; ({ pointer: `/${issue.path.join(&#x27;/&#x27;)}`, detail: issue.message }));
+      return problem(res, 422, &#x27;入力が正しくありません&#x27;, { errors });
+    }
+    if (err instanceof ValidationError) {
+      return problem(res, 422, &#x27;入力が正しくありません&#x27;, { errors: [{ pointer: err.pointer, detail: err.message }] });
+    }
+    if (err instanceof ConflictError) return problem(res, 409, err.message);
+    if (err instanceof SyntaxError) return problem(res, 400, &#x27;JSON として読めません&#x27;);
+    console.error(err);
+    problem(res, 500, &#x27;サーバの中で問題が起きました&#x27;);
+  };
+  app.use(onError);
+  return app;
+}</pre></div></details></div>
+<div class="sample" id="f-exercises-mutants-service-1-ts"><h4>exercises/mutants/service-1.ts</h4><pre class="code js" data-cap="exercises/mutants/service-1.ts">// ミュータント: doing の数の上限を「より多い」にした（4つ目も通す）
+import { ConflictError, ValidationError, type Status, type Task, type TaskRepo } from &#x27;../types.ts&#x27;;
+
+export interface ServiceDeps {
+  repo: TaskRepo;
+  /** 「今」を返す関数（第56章 5節）。テストでは決まった日を返す */
+  now?: () =&gt; Date;
+  /** 同時に「doing」にできる数 */
+  maxDoing?: number;
+}
+
+export function createTaskService({ repo, now = () =&gt; new Date(), maxDoing = 3 }: ServiceDeps) {
+  const today = () =&gt; new Intl.DateTimeFormat(&#x27;en-CA&#x27;, { timeZone: &#x27;Asia/Tokyo&#x27; }).format(now());
+
+  return {
+    list: () =&gt; repo.list(),
+    get: (id: number) =&gt; repo.get(id),
+
+    async create(input: { title: string; dueDate?: string | null }): Promise&lt;Task&gt; {
+      const title = input.title.trim();
+      if (title.length === 0 || title.length &gt; 100) throw new ValidationError(&#x27;/title&#x27;, &#x27;題名は 1〜100 文字にしてください&#x27;);
+      const dueDate = input.dueDate ?? null;
+      // &#x27;YYYY-MM-DD&#x27; どうしは、文字列のまま大小を比べられる
+      if (dueDate !== null &amp;&amp; dueDate &lt; today()) throw new ValidationError(&#x27;/dueDate&#x27;, &#x27;期限に過去の日は選べません&#x27;);
+      return repo.insert({ title, dueDate });
+    },
+
+    async changeStatus(id: number, status: Status): Promise&lt;Task | undefined&gt; {
+      const task = await repo.get(id);
+      if (task === undefined) return undefined;
+      if (status === &#x27;doing&#x27; &amp;&amp; task.status !== &#x27;doing&#x27; &amp;&amp; (await repo.countByStatus(&#x27;doing&#x27;)) &gt; maxDoing) {
+        throw new ConflictError(`同時に進められるのは ${maxDoing} 個までです`);
+      }
+      return repo.setStatus(id, status);
+    },
+
+    remove: (id: number) =&gt; repo.remove(id),
+  };
+}
+
+export type TaskService = ReturnType&lt;typeof createTaskService&gt;;</pre></div>
+<div class="sample" id="f-exercises-mutants-service-2-ts"><h4>exercises/mutants/service-2.ts</h4><pre class="code js" data-cap="exercises/mutants/service-2.ts">// ミュータント: すでに doing のタスクを doing にするときも数える
+import { ConflictError, ValidationError, type Status, type Task, type TaskRepo } from &#x27;../types.ts&#x27;;
+
+export interface ServiceDeps {
+  repo: TaskRepo;
+  /** 「今」を返す関数（第56章 5節）。テストでは決まった日を返す */
+  now?: () =&gt; Date;
+  /** 同時に「doing」にできる数 */
+  maxDoing?: number;
+}
+
+export function createTaskService({ repo, now = () =&gt; new Date(), maxDoing = 3 }: ServiceDeps) {
+  const today = () =&gt; new Intl.DateTimeFormat(&#x27;en-CA&#x27;, { timeZone: &#x27;Asia/Tokyo&#x27; }).format(now());
+
+  return {
+    list: () =&gt; repo.list(),
+    get: (id: number) =&gt; repo.get(id),
+
+    async create(input: { title: string; dueDate?: string | null }): Promise&lt;Task&gt; {
+      const title = input.title.trim();
+      if (title.length === 0 || title.length &gt; 100) throw new ValidationError(&#x27;/title&#x27;, &#x27;題名は 1〜100 文字にしてください&#x27;);
+      const dueDate = input.dueDate ?? null;
+      // &#x27;YYYY-MM-DD&#x27; どうしは、文字列のまま大小を比べられる
+      if (dueDate !== null &amp;&amp; dueDate &lt; today()) throw new ValidationError(&#x27;/dueDate&#x27;, &#x27;期限に過去の日は選べません&#x27;);
+      return repo.insert({ title, dueDate });
+    },
+
+    async changeStatus(id: number, status: Status): Promise&lt;Task | undefined&gt; {
+      const task = await repo.get(id);
+      if (task === undefined) return undefined;
+      if (status === &#x27;doing&#x27; &amp;&amp; (await repo.countByStatus(&#x27;doing&#x27;)) &gt;= maxDoing) {
+        throw new ConflictError(`同時に進められるのは ${maxDoing} 個までです`);
+      }
+      return repo.setStatus(id, status);
+    },
+
+    remove: (id: number) =&gt; repo.remove(id),
+  };
+}
+
+export type TaskService = ReturnType&lt;typeof createTaskService&gt;;</pre></div>
+<div class="sample" id="f-exercises-mutants-service-3-ts"><h4>exercises/mutants/service-3.ts</h4><pre class="code js" data-cap="exercises/mutants/service-3.ts">// ミュータント: 「今日」を UTC の日付で決める
+import { ConflictError, ValidationError, type Status, type Task, type TaskRepo } from &#x27;../types.ts&#x27;;
+
+export interface ServiceDeps {
+  repo: TaskRepo;
+  /** 「今」を返す関数（第56章 5節）。テストでは決まった日を返す */
+  now?: () =&gt; Date;
+  /** 同時に「doing」にできる数 */
+  maxDoing?: number;
+}
+
+export function createTaskService({ repo, now = () =&gt; new Date(), maxDoing = 3 }: ServiceDeps) {
+  const today = () =&gt; new Intl.DateTimeFormat(&#x27;en-CA&#x27;, { timeZone: &#x27;UTC&#x27; }).format(now());
+
+  return {
+    list: () =&gt; repo.list(),
+    get: (id: number) =&gt; repo.get(id),
+
+    async create(input: { title: string; dueDate?: string | null }): Promise&lt;Task&gt; {
+      const title = input.title.trim();
+      if (title.length === 0 || title.length &gt; 100) throw new ValidationError(&#x27;/title&#x27;, &#x27;題名は 1〜100 文字にしてください&#x27;);
+      const dueDate = input.dueDate ?? null;
+      // &#x27;YYYY-MM-DD&#x27; どうしは、文字列のまま大小を比べられる
+      if (dueDate !== null &amp;&amp; dueDate &lt; today()) throw new ValidationError(&#x27;/dueDate&#x27;, &#x27;期限に過去の日は選べません&#x27;);
+      return repo.insert({ title, dueDate });
+    },
+
+    async changeStatus(id: number, status: Status): Promise&lt;Task | undefined&gt; {
+      const task = await repo.get(id);
+      if (task === undefined) return undefined;
+      if (status === &#x27;doing&#x27; &amp;&amp; task.status !== &#x27;doing&#x27; &amp;&amp; (await repo.countByStatus(&#x27;doing&#x27;)) &gt;= maxDoing) {
+        throw new ConflictError(`同時に進められるのは ${maxDoing} 個までです`);
+      }
+      return repo.setStatus(id, status);
+    },
+
+    remove: (id: number) =&gt; repo.remove(id),
+  };
+}
+
+export type TaskService = ReturnType&lt;typeof createTaskService&gt;;</pre></div>
+<div class="sample" id="f-exercises-mutants-service-4-ts"><h4>exercises/mutants/service-4.ts</h4><pre class="code js" data-cap="exercises/mutants/service-4.ts">// ミュータント: 題名の前後の空白を除かない
+import { ConflictError, ValidationError, type Status, type Task, type TaskRepo } from &#x27;../types.ts&#x27;;
+
+export interface ServiceDeps {
+  repo: TaskRepo;
+  /** 「今」を返す関数（第56章 5節）。テストでは決まった日を返す */
+  now?: () =&gt; Date;
+  /** 同時に「doing」にできる数 */
+  maxDoing?: number;
+}
+
+export function createTaskService({ repo, now = () =&gt; new Date(), maxDoing = 3 }: ServiceDeps) {
+  const today = () =&gt; new Intl.DateTimeFormat(&#x27;en-CA&#x27;, { timeZone: &#x27;Asia/Tokyo&#x27; }).format(now());
+
+  return {
+    list: () =&gt; repo.list(),
+    get: (id: number) =&gt; repo.get(id),
+
+    async create(input: { title: string; dueDate?: string | null }): Promise&lt;Task&gt; {
+      const title = input.title;
+      if (title.length === 0 || title.length &gt; 100) throw new ValidationError(&#x27;/title&#x27;, &#x27;題名は 1〜100 文字にしてください&#x27;);
+      const dueDate = input.dueDate ?? null;
+      // &#x27;YYYY-MM-DD&#x27; どうしは、文字列のまま大小を比べられる
+      if (dueDate !== null &amp;&amp; dueDate &lt; today()) throw new ValidationError(&#x27;/dueDate&#x27;, &#x27;期限に過去の日は選べません&#x27;);
+      return repo.insert({ title, dueDate });
+    },
+
+    async changeStatus(id: number, status: Status): Promise&lt;Task | undefined&gt; {
+      const task = await repo.get(id);
+      if (task === undefined) return undefined;
+      if (status === &#x27;doing&#x27; &amp;&amp; task.status !== &#x27;doing&#x27; &amp;&amp; (await repo.countByStatus(&#x27;doing&#x27;)) &gt;= maxDoing) {
+        throw new ConflictError(`同時に進められるのは ${maxDoing} 個までです`);
+      }
+      return repo.setStatus(id, status);
+    },
+
+    remove: (id: number) =&gt; repo.remove(id),
+  };
+}
+
+export type TaskService = ReturnType&lt;typeof createTaskService&gt;;</pre></div>
+<div class="sample" id="f-exercises-mutants-service-5-ts"><h4>exercises/mutants/service-5.ts</h4><pre class="code js" data-cap="exercises/mutants/service-5.ts">// ミュータント: 題名が 101 文字でも作れる
+import { ConflictError, ValidationError, type Status, type Task, type TaskRepo } from &#x27;../types.ts&#x27;;
+
+export interface ServiceDeps {
+  repo: TaskRepo;
+  /** 「今」を返す関数（第56章 5節）。テストでは決まった日を返す */
+  now?: () =&gt; Date;
+  /** 同時に「doing」にできる数 */
+  maxDoing?: number;
+}
+
+export function createTaskService({ repo, now = () =&gt; new Date(), maxDoing = 3 }: ServiceDeps) {
+  const today = () =&gt; new Intl.DateTimeFormat(&#x27;en-CA&#x27;, { timeZone: &#x27;Asia/Tokyo&#x27; }).format(now());
+
+  return {
+    list: () =&gt; repo.list(),
+    get: (id: number) =&gt; repo.get(id),
+
+    async create(input: { title: string; dueDate?: string | null }): Promise&lt;Task&gt; {
+      const title = input.title.trim();
+      if (title.length === 0 || title.length &gt; 101) throw new ValidationError(&#x27;/title&#x27;, &#x27;題名は 1〜100 文字にしてください&#x27;);
+      const dueDate = input.dueDate ?? null;
+      // &#x27;YYYY-MM-DD&#x27; どうしは、文字列のまま大小を比べられる
+      if (dueDate !== null &amp;&amp; dueDate &lt; today()) throw new ValidationError(&#x27;/dueDate&#x27;, &#x27;期限に過去の日は選べません&#x27;);
+      return repo.insert({ title, dueDate });
+    },
+
+    async changeStatus(id: number, status: Status): Promise&lt;Task | undefined&gt; {
+      const task = await repo.get(id);
+      if (task === undefined) return undefined;
+      if (status === &#x27;doing&#x27; &amp;&amp; task.status !== &#x27;doing&#x27; &amp;&amp; (await repo.countByStatus(&#x27;doing&#x27;)) &gt;= maxDoing) {
+        throw new ConflictError(`同時に進められるのは ${maxDoing} 個までです`);
+      }
+      return repo.setStatus(id, status);
+    },
+
+    remove: (id: number) =&gt; repo.remove(id),
+  };
+}
+
+export type TaskService = ReturnType&lt;typeof createTaskService&gt;;</pre></div>
+<div class="sample" id="f-exercises-mutants-service-6-ts"><h4>exercises/mutants/service-6.ts</h4><pre class="code js" data-cap="exercises/mutants/service-6.ts">// ミュータント: 期限が今日でも ValidationError にする
+import { ConflictError, ValidationError, type Status, type Task, type TaskRepo } from &#x27;../types.ts&#x27;;
+
+export interface ServiceDeps {
+  repo: TaskRepo;
+  /** 「今」を返す関数（第56章 5節）。テストでは決まった日を返す */
+  now?: () =&gt; Date;
+  /** 同時に「doing」にできる数 */
+  maxDoing?: number;
+}
+
+export function createTaskService({ repo, now = () =&gt; new Date(), maxDoing = 3 }: ServiceDeps) {
+  const today = () =&gt; new Intl.DateTimeFormat(&#x27;en-CA&#x27;, { timeZone: &#x27;Asia/Tokyo&#x27; }).format(now());
+
+  return {
+    list: () =&gt; repo.list(),
+    get: (id: number) =&gt; repo.get(id),
+
+    async create(input: { title: string; dueDate?: string | null }): Promise&lt;Task&gt; {
+      const title = input.title.trim();
+      if (title.length === 0 || title.length &gt; 100) throw new ValidationError(&#x27;/title&#x27;, &#x27;題名は 1〜100 文字にしてください&#x27;);
+      const dueDate = input.dueDate ?? null;
+      // &#x27;YYYY-MM-DD&#x27; どうしは、文字列のまま大小を比べられる
+      if (dueDate !== null &amp;&amp; dueDate &lt;= today()) throw new ValidationError(&#x27;/dueDate&#x27;, &#x27;期限に過去の日は選べません&#x27;);
+      return repo.insert({ title, dueDate });
+    },
+
+    async changeStatus(id: number, status: Status): Promise&lt;Task | undefined&gt; {
+      const task = await repo.get(id);
+      if (task === undefined) return undefined;
+      if (status === &#x27;doing&#x27; &amp;&amp; task.status !== &#x27;doing&#x27; &amp;&amp; (await repo.countByStatus(&#x27;doing&#x27;)) &gt;= maxDoing) {
+        throw new ConflictError(`同時に進められるのは ${maxDoing} 個までです`);
+      }
+      return repo.setStatus(id, status);
+    },
+
+    remove: (id: number) =&gt; repo.remove(id),
+  };
+}
+
+export type TaskService = ReturnType&lt;typeof createTaskService&gt;;</pre></div>
+<div class="sample" id="f-exercises-mutants-service-7-ts"><h4>exercises/mutants/service-7.ts</h4><pre class="code js" data-cap="exercises/mutants/service-7.ts">// ミュータント: 無いタスクの状態を変えると、undefined ではなく例外
+import { ConflictError, ValidationError, type Status, type Task, type TaskRepo } from &#x27;../types.ts&#x27;;
+
+export interface ServiceDeps {
+  repo: TaskRepo;
+  /** 「今」を返す関数（第56章 5節）。テストでは決まった日を返す */
+  now?: () =&gt; Date;
+  /** 同時に「doing」にできる数 */
+  maxDoing?: number;
+}
+
+export function createTaskService({ repo, now = () =&gt; new Date(), maxDoing = 3 }: ServiceDeps) {
+  const today = () =&gt; new Intl.DateTimeFormat(&#x27;en-CA&#x27;, { timeZone: &#x27;Asia/Tokyo&#x27; }).format(now());
+
+  return {
+    list: () =&gt; repo.list(),
+    get: (id: number) =&gt; repo.get(id),
+
+    async create(input: { title: string; dueDate?: string | null }): Promise&lt;Task&gt; {
+      const title = input.title.trim();
+      if (title.length === 0 || title.length &gt; 100) throw new ValidationError(&#x27;/title&#x27;, &#x27;題名は 1〜100 文字にしてください&#x27;);
+      const dueDate = input.dueDate ?? null;
+      // &#x27;YYYY-MM-DD&#x27; どうしは、文字列のまま大小を比べられる
+      if (dueDate !== null &amp;&amp; dueDate &lt; today()) throw new ValidationError(&#x27;/dueDate&#x27;, &#x27;期限に過去の日は選べません&#x27;);
+      return repo.insert({ title, dueDate });
+    },
+
+    async changeStatus(id: number, status: Status): Promise&lt;Task | undefined&gt; {
+      const task = await repo.get(id);
+      if (task === undefined) throw new Error(&#x27;タスクがありません&#x27;);
+      if (status === &#x27;doing&#x27; &amp;&amp; task.status !== &#x27;doing&#x27; &amp;&amp; (await repo.countByStatus(&#x27;doing&#x27;)) &gt;= maxDoing) {
+        throw new ConflictError(`同時に進められるのは ${maxDoing} 個までです`);
+      }
+      return repo.setStatus(id, status);
+    },
+
+    remove: (id: number) =&gt; repo.remove(id),
+  };
+}
+
+export type TaskService = ReturnType&lt;typeof createTaskService&gt;;</pre></div>
+</article>
+</section>
+  </main>
+</div>
+
+<script src="../../../html-assets/course.js"></script>
+<script src="ch57.js"></script>
+</body>
+</html>
