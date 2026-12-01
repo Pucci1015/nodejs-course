@@ -1,0 +1,2 @@
+- 図: SPA で、URL が変わっても HTML を読み直さない流れ（2節の後。1つずつ進める）
+- 動かす: `filters.ts` の `parseFilters`・`toSearchParams` を、ページの中の TypeScript と zod で動かす（4.2節の後。出力は Node.js と同じ）

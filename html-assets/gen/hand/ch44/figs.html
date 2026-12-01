@@ -1,0 +1,103 @@
+<!--@ before heading: s4-3 -->
+<div class="fig" id="filters-run">
+  <div class="fig-title">動かす: 条件と URL の行き来</div>
+  <p class="fig-note">本文の <code>samples/app/src/filters.ts</code>（と、それが読む <code>schemas.ts</code>）を、ページの中の TypeScript 6.0.3 と zod 4.6.7 で動かします。<code>src/filters-demo.ts</code> は、このページのために足したファイルで、利用者がアドレスバーに書いたクエリを <code>parseFilters</code> で読み、<code>toSearchParams</code> で URL に戻します。知らない値（<code>status=xyz</code>・<code>sort=toString</code>）が決まりの値になり、決まりの値は URL に書かれないことを確かめてください。出力は Node.js（<code>node filters-demo.ts</code>）と同じです。</p>
+  <div class="runner" data-libs="zod"><textarea data-file="src/schemas.ts" aria-label="src/schemas.ts">// 第43章の schemas.ts と同じ
+import { z } from 'zod';
+
+z.config(z.locales.ja());
+
+export const STATUSES = ['todo', 'doing', 'done'] as const;
+export type Status = (typeof STATUSES)[number];
+
+export const TaskSchema = z.object({
+  id: z.number(),
+  title: z.string(),
+  status: z.enum(STATUSES),
+  dueDate: z.string().nullable(),
+  version: z.number(),
+});
+export type Task = z.infer&lt;typeof TaskSchema&gt;;
+
+export const PageSchema = z.object({ items: z.array(TaskSchema), nextCursor: z.string().nullable() });
+
+// 5節: フォームから送る前に確かめる。API の決まり（題名は 1〜100 文字、締め切りは YYYY-MM-DD）と同じにする
+export const TaskInputSchema = z.object({
+  title: z.string().trim().min(1, '題名を入れてください').max(100, '題名は 100 文字までです'),
+  // &lt;input type="date"&gt; は、空なら '' を返す。'' は「締め切り無し」（null）にする
+  dueDate: z
+    .string()
+    .transform((s) =&gt; (s === '' ? null : s))
+    .pipe(z.iso.date('締め切りは YYYY-MM-DD の日付です').nullable()),
+});
+// フォームから受け取る形（入力）と、確かめた後の形（出力）
+export type TaskFormValues = z.input&lt;typeof TaskInputSchema&gt;;
+export type TaskInput = z.output&lt;typeof TaskInputSchema&gt;;</textarea><textarea data-file="src/filters.ts" aria-label="src/filters.ts">// 第44章 4節: 一覧の条件（絞り込み・並べ方・検索の文字）と、URL の検索パラメータの行き来
+import { STATUSES, type Status } from './schemas.ts';
+
+export const SORTS = { dueDate: '締め切り順', '-createdAt': '新しい順', title: '題名順' } as const;
+export type SortKey = keyof typeof SORTS;
+export type Filters = { status: Status | 'all'; sort: SortKey; q: string };
+
+export const DEFAULT_FILTERS: Filters = { status: 'all', sort: 'dueDate', q: '' };
+
+const isStatus = (v: string | null): v is Status =&gt; STATUSES.some((s) =&gt; s === v);
+const isSort = (v: string | null): v is SortKey =&gt; v !== null &amp;&amp; Object.hasOwn(SORTS, v);
+
+// URL は利用者が書き換えられるので、知らない値は決まりの値にする
+export function parseFilters(params: URLSearchParams): Filters {
+  const status = params.get('status');
+  const sort = params.get('sort');
+  return {
+    status: isStatus(status) ? status : 'all',
+    sort: isSort(sort) ? sort : DEFAULT_FILTERS.sort,
+    q: params.get('q') ?? '',
+  };
+}
+
+// 決まりの値は URL に書かない（/ と /?status=all が、同じ画面なのに別の URL にならないように）
+export function toSearchParams(f: Filters): URLSearchParams {
+  const p = new URLSearchParams();
+  if (f.status !== 'all') p.set('status', f.status);
+  if (f.sort !== DEFAULT_FILTERS.sort) p.set('sort', f.sort);
+  if (f.q !== '') p.set('q', f.q);
+  return p;
+}</textarea><textarea data-file="src/filters-demo.ts" aria-label="src/filters-demo.ts">// 第44章 4.2節: URL の検索パラメータと条件の行き来を確かめる（ページで動かす用）
+import { parseFilters, toSearchParams } from './filters.ts';
+
+// 利用者がアドレスバーに書いた、いろいろな URL のクエリ
+const urls = ['', 'status=done', 'status=xyz&amp;sort=title', 'sort=toString&amp;q=牛乳', 'status=all&amp;sort=dueDate'];
+
+for (const qs of urls) {
+  const filters = parseFilters(new URLSearchParams(qs));
+  console.log(`?${qs}`, '→', filters, '→', `?${toSearchParams(filters).toString()}`);
+}</textarea><script type="text/plain" class="prelude">
+</script></div>
+</div>
+<!--@ before heading: s3 -->
+<div class="fig stepper" id="spa-fig">
+  <div class="fig-title"><span>SPA: URL が変わっても、HTML は読み直さない</span><span class="steps"></span></div>
+  <div class="lanes">
+    <div class="lane"><div class="lane-h">ブラウザ</div>
+      <span class="ev c" data-s="1">http://localhost:5173/tasks/2 を開く</span>
+      <span class="ev c" data-s="3">「一覧へ」の Link を押す</span>
+      <span class="ev c" data-s="5">再読み込み（⌘ + R）</span>
+    </div>
+    <div class="lane"><div class="lane-h">React Router（ブラウザの中）</div>
+      <span class="ev s" data-s="2">/tasks/:id に合う → TaskDetailPage を出す（id は '2'）</span>
+      <span class="ev s" data-s="4">history.pushState で URL だけ変え、/ のページを出す</span>
+    </div>
+    <div class="lane"><div class="lane-h">サーバ（Vite）</div>
+      <span class="ev p" data-s="1">どの URL でも index.html を返す</span>
+      <span class="ev p" data-s="5">/ の index.html を返す（本番では、サーバがこれを引き受ける）</span>
+    </div>
+  </div>
+  <div class="caption"></div>
+  <ol class="caps" hidden>
+    <li>URL を開くと、サーバは <code>/tasks/2</code> でも <code>index.html</code> を返します。HTML は1つだけです。</li>
+    <li>ブラウザの中で React Router が URL を見て、対応表から <code>/tasks/:id</code> を選び、<code>TaskDetailPage</code> を出します。<code>useParams()</code> は <code>{ id: '2' }</code>（文字）を返します。</li>
+    <li><code>&lt;Link to="/"&gt;</code> を押します。ふつうの <code>&lt;a&gt;</code> と違い、サーバへのリクエストは飛びません。</li>
+    <li>React Router が <code>history.pushState</code>（ブラウザの履歴に URL を足す関数）で URL だけを変え、別のページの部品を出します。戻るボタンも効きます。</li>
+    <li>再読み込みすると、もう一度サーバに <code>/</code> を聞きます。本番のサーバも、知らないパスに <code>index.html</code> を返さないと 404 になります（2.4節）。</li>
+  </ol>
+</div>

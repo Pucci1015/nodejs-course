@@ -6,6 +6,7 @@
 (() => {
 'use strict';
 const { $, esc } = Course;
+const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
 
 /* ------------------------------------------------------------ util.inspect に近い表示 */
 // Node.js の lib/internal/util/inspect.js の決まり（breakLength 80、compact 3、depth 2、
@@ -366,6 +367,10 @@ function repl(root) {
 // <script type="text/plain" class="prelude"> を中に置くと、コードの前に足して動かす（表示はしない）。
 // コードの中の import { … } from 'node:…' の行は外して動かすので、使うものは prelude で用意する。
 // data-libs="zod" と書くと、import … from 'zod' の行も外す（vendor/zod.js が入れた z をそのまま使う）。
+// data-libs="react=React" なら、import { useState } from 'react' を const { useState } = React; に変える。
+// <textarea data-file="src/App.tsx"> をいくつも置くと、ファイルのタブで切り替え、1つずつのモジュールとしてつないで動かす。
+// data-dom を付けると画面を出す場所を作り、document.getElementById('root')・querySelector('#root') はそこを返す。
+// <template class="dom"> を置くと、その中身を、動かす前に画面の場所に入れる（HTML のファイルの body）。
 const AsyncFunction = (async () => {}).constructor;
 let activeRun = null;
 window.addEventListener('unhandledrejection', (e) => {
@@ -376,15 +381,96 @@ window.addEventListener('unhandledrejection', (e) => {
   activeRun.out('n', '↑ unhandled rejection（だれも受け取らなかった失敗）。Node.js なら、ここでプロセスが終了します（終了コード 1）');
 });
 
+// import の左側（default・{ … }・* as x）を、グローバルの値から取り出す const の行にする。type だけのものは消す
+function importToConst(what, global) {
+  what = what.trim();
+  if (/^type\s/.test(what)) return '';
+  const out = [];
+  const ns = /^\*\s+as\s+(\w+)$/.exec(what);
+  if (ns) return ns[1] === global ? '' : `const ${ns[1]} = ${global};`;
+  const named = /\{([^}]*)\}/.exec(what);
+  const def = what.replace(/\{[^}]*\}/, '').replace(/,/g, '').trim();
+  if (def && def !== global) out.push(`const ${def} = ${global}.default ?? ${global};`);
+  if (named) {
+    const names = named[1].split(',').map((x) => x.trim()).filter((x) => x && !/^type\s/.test(x)).map((x) => x.replace(/\s+as\s+/, ': '));
+    if (names.length) out.push(`const { ${names.join(', ')} } = ${global};`);
+  }
+  return out.join(' ');
+}
+
+// ---- いくつものファイル（<textarea data-file="src/App.tsx"> を並べる）を、1つずつのモジュールとして動かす ----
+// 型を消した後の JavaScript の import・export を書き換えて、__mods['src/x.tsx'] を通してつなぐ（ブラウザの ES Modules は使わない。file:// で動かすため）
+function resolvePath(from, spec, names) {
+  const parts = from.split('/').slice(0, -1);
+  for (const seg of spec.split('/')) {
+    if (seg === '..') parts.pop();
+    else if (seg !== '.' && seg !== '') parts.push(seg);
+  }
+  const p = parts.join('/');
+  for (const c of [p, `${p}.ts`, `${p}.tsx`, `${p}.js`, `${p}.mjs`, `${p}/index.ts`, `${p}/index.tsx`]) if (names.includes(c)) return c;
+  return null;
+}
+function linkModule(js, file, names) {
+  const deps = [];
+  const exportsList = [];
+  js = js.replace(/^[ \t]*import\s+(?:(.*?)\s+from\s+)?['"](\.{1,2}\/[^'"]+)['"];?[ \t]*$/gm, (_, what, spec) => {
+    const target = resolvePath(file, spec, names);
+    if (!target) {
+      if (/\.(css|svg|png)$/.test(spec)) return ''; // CSS などは、ページでは読まない
+      throw new Error(`Cannot find module '${spec}' imported from ${file}`);
+    }
+    deps.push(target);
+    if (!what) return '';
+    const ns = /^\*\s+as\s+(\w+)$/.exec(what.trim());
+    if (ns) return `const ${ns[1]} = __mods[${JSON.stringify(target)}];`;
+    const parts = [];
+    const named = /\{([^}]*)\}/.exec(what);
+    const def = what.replace(/\{[^}]*\}/, '').replace(/,/g, '').trim();
+    if (def) parts.push(`default: ${def}`);
+    if (named) for (const x of named[1].split(',').map((y) => y.trim()).filter(Boolean)) parts.push(x.replace(/\s+as\s+/, ': '));
+    return `const { ${parts.join(', ')} } = __mods[${JSON.stringify(target)}];`;
+  });
+  js = js.replace(/^export\s+default\s+(async\s+)?function\s+(\w+)/gm, (_, a, n) => { exportsList.push(`default: ${n}`); return `${a || ''}function ${n}`; });
+  js = js.replace(/^export\s+default\s+class\s+(\w+)/gm, (_, n) => { exportsList.push(`default: ${n}`); return `class ${n}`; });
+  js = js.replace(/^export\s+default\s+/gm, () => { exportsList.push('default: __default'); return 'const __default = '; });
+  js = js.replace(/^export\s+((?:async\s+)?function\*?|class|const|let|var)\s+(\w+)/gm, (_, k, n) => { exportsList.push(n); return `${k} ${n}`; });
+  js = js.replace(/^export\s*\{([^}]*)\};?[ \t]*$/gm, (_, list) => {
+    for (const x of list.split(',').map((y) => y.trim()).filter(Boolean)) {
+      const m = /^(\w+)\s+as\s+(\w+)$/.exec(x);
+      exportsList.push(m ? `${m[2]}: ${m[1]}` : x);
+    }
+    return '';
+  });
+  return { js, deps, exportsList };
+}
+// 入り口のファイルから、読まれるほうが先になる順に並べる
+function moduleOrder(entry, mods) {
+  const order = [];
+  const seen = new Set();
+  const visit = (f) => {
+    if (seen.has(f)) return;
+    seen.add(f);
+    for (const d of mods[f].deps) visit(d);
+    order.push(f);
+  };
+  visit(entry);
+  return order;
+}
+
 function runner(root) {
-  const ta = $('textarea', root);
-  const original = ta.value;
+  const tas = $$('textarea', root);
+  const multi = tas.length > 1 || tas[0].dataset.file !== undefined;
+  const originals = tas.map((t) => t.value);
   const preludeEl = $('script.prelude', root);
   const prelude = preludeEl ? preludeEl.textContent : '';
-  ta.spellcheck = false;
-  ta.setAttribute('autocapitalize', 'off');
-  ta.rows = Math.min(28, original.split('\n').length + 1);
-  const name = root.dataset.name || 'このコード';
+  for (const ta of tas) {
+    ta.spellcheck = false;
+    ta.setAttribute('autocapitalize', 'off');
+    ta.rows = Math.min(28, ta.value.split('\n').length + 1);
+  }
+  const fileOf = (ta) => ta.dataset.file;
+  const entryTa = multi ? (tas.find((t) => t.dataset.entry !== undefined) ?? tas[tas.length - 1]) : tas[0];
+  const name = root.dataset.name || (multi ? fileOf(entryTa).split('/').pop() : 'このコード');
   const head = document.createElement('div');
   head.className = 'runner-head';
   head.innerHTML = `<span class="runner-name">${esc(name)}<small>（書き換えられます）</small></span>`;
@@ -392,24 +478,94 @@ function runner(root) {
   play.type = 'button'; play.className = 'btn primary'; play.textContent = '▶ 動かす';
   const undo = document.createElement('button');
   undo.type = 'button'; undo.className = 'btn'; undo.textContent = '元に戻す';
-  // .ts のファイルは、ts-lab.js があれば、型を消してから動かす。「tsc で確かめる」も付ける
-  const isTs = /\.m?ts$/.test(name) && window.TsLab;
+  // .ts・.tsx のファイルは、ts-lab.js があれば、型を消してから動かす。「tsc で確かめる」も付ける
+  const isTsName = (n) => /\.(m?ts|tsx)$/.test(n);
+  const isTs = window.TsLab && (multi ? tas.some((t) => isTsName(fileOf(t))) : isTsName(name));
   const tsc = document.createElement('button');
   tsc.type = 'button'; tsc.className = 'btn'; tsc.textContent = 'tsc で確かめる';
   head.append(play);
   if (isTs) head.append(tsc);
   head.append(undo);
+  root.prepend(head);
+  // ファイルが いくつもあるときは、ファイルの名前のタブで切り替える
+  if (multi) {
+    const tabs = document.createElement('div');
+    tabs.className = 'runner-files';
+    tabs.setAttribute('role', 'tablist');
+    tas.forEach((ta, i) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'runner-file';
+      b.setAttribute('role', 'tab');
+      b.textContent = fileOf(ta);
+      b.addEventListener('click', () => {
+        tas.forEach((t, j) => { t.hidden = j !== i; });
+        $$('.runner-file', tabs).forEach((x, j) => x.setAttribute('aria-selected', String(j === i)));
+      });
+      tabs.append(b);
+    });
+    head.after(tabs);
+    $$('.runner-file', tabs)[tas.indexOf(entryTa)].click();
+  }
+  // data-dom があれば、画面（React の描画先 #root）を出す場所を作る
+  let domBox = null;
+  if (root.dataset.dom !== undefined) {
+    domBox = document.createElement('div');
+    domBox.className = 'runner-dom';
+    domBox.innerHTML = '<div class="runner-dom-empty">▶ 動かす を押すと、ここに画面が出ます</div>';
+  }
   const outEl = document.createElement('div');
   outEl.className = 'runner-out';
   outEl.setAttribute('aria-live', 'polite');
-  root.prepend(head);
+  if (domBox) root.append(domBox);
   root.append(outEl);
   let runId = 0;
-  ta.addEventListener('keydown', (e) => {
-    if (e.key === 'Tab') { e.preventDefault(); const i = ta.selectionStart; ta.setRangeText('  ', i, ta.selectionEnd, 'end'); }
-    if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); play.click(); }
-  });
-  undo.addEventListener('click', () => { ta.value = original; });
+  for (const ta of tas) {
+    ta.addEventListener('keydown', (e) => {
+      if (e.key === 'Tab') { e.preventDefault(); const i = ta.selectionStart; ta.setRangeText('  ', i, ta.selectionEnd, 'end'); }
+      if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); play.click(); }
+    });
+  }
+  undo.addEventListener('click', () => { tas.forEach((t, i) => { t.value = originals[i]; }); });
+
+  // import の行を、ページが先に読んだもの（vendor/）から取り出す形に変える
+  function useLibs(code) {
+    // import { … } from 'node:…' の行は、ブラウザでは書けないので外す（中身は prelude で用意する）
+    code = code.replace(/^[ \t]*import\s[^;\n]*\sfrom\s+['"]node:[^'"]+['"];?[ \t]*$/gm, '');
+    // data-libs="zod hono" のパッケージも、ページが先に読んだもの（vendor/）を使うので、import の行を外す。
+    // data-libs="react=React" のように「=グローバルの名前」を付けると、import の行を、その名前から取り出す行に変える
+    //   import { useState, type FormEvent } from 'react' → const { useState } = React;
+    for (const spec of (root.dataset.libs || '').split(/\s+/).filter(Boolean)) {
+      const [lib, global] = spec.split('=');
+      const q = lib.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&');
+      const re = new RegExp(`^[ \\t]*import\\s([^;\\n]*?)\\s*from\\s+['"]${q}['"];?[ \\t]*$`, 'gm');
+      code = code.replace(re, (_, what) => (global ? importToConst(what, global) : ''));
+    }
+    return code;
+  }
+  function program() {
+    if (!multi) {
+      let code = useLibs(tas[0].value);
+      if (isTs) code = window.TsLab.strip(code, name);
+      return code;
+    }
+    const names = tas.map(fileOf);
+    const mods = {};
+    for (const ta of tas) {
+      const f = fileOf(ta);
+      let code = useLibs(ta.value);
+      if (isTsName(f)) code = window.TsLab.strip(code, f, { keepExports: true });
+      mods[f] = linkModule(code, f, names);
+    }
+    let out = 'const __mods = {};\n';
+    for (const f of moduleOrder(fileOf(entryTa), mods)) {
+      const m = mods[f];
+      out += `__mods[${JSON.stringify(f)}] = await (async () => {\n${m.js}\nreturn { ${m.exportsList.join(', ')} };\n})();\n`;
+    }
+    return out;
+  }
+
+  root.jsProgram = program; // 確かめのスクリプト（gen/check/）が、動かすコードを読むため
   play.addEventListener('click', async () => {
     const id = ++runId;
     outEl.textContent = '';
@@ -426,25 +582,47 @@ function runner(root) {
       d.append(ms, tx);
       outEl.append(d);
     };
-    out('c', `$ node ${name}`);
+    out('c', root.dataset.cmd || `$ node ${name}`);
     const cons = {
       log: (...a) => out('o', logFormat(a)), info: (...a) => out('o', logFormat(a)),
       error: (...a) => out('e', logFormat(a)), warn: (...a) => out('e', logFormat(a)),
       table: (data) => out('o', tableFormat(data)),
     };
+    // 画面を出す場所。document.getElementById('root') は、ここを返す（ほかは本物の document）
+    let doc = document;
+    // 前に動かした React の画面は、unmount してから作り直す（タイマーなどの後片付けが動くように）
+    for (const r of root.reactRoots ?? []) r.unmount();
+    root.reactRoots = [];
+    const RDC = window.ReactDOMClient && {
+      ...window.ReactDOMClient,
+      createRoot: (el, o) => { const r = window.ReactDOMClient.createRoot(el, o); root.reactRoots.push(r); return r; },
+    };
+    if (domBox) {
+      const mount = document.createElement('div');
+      mount.id = `${root.id || 'runner'}-root`;
+      // <template class="dom"> があれば、その中身（HTML のファイルの body）を、動かす前に置く
+      const tpl = $('template.dom', root);
+      if (tpl) mount.innerHTML = tpl.innerHTML;
+      domBox.replaceChildren(mount);
+      doc = new Proxy(document, {
+        get(t, p) {
+          if (p === 'getElementById') return (x) => (x === 'root' ? mount : document.getElementById(x));
+          if (p === 'querySelector') return (x) => (x === '#root' ? mount : document.querySelector(x));
+          const v = Reflect.get(t, p);
+          return typeof v === 'function' ? v.bind(t) : v;
+        },
+        // document.title = … などは、本物の document に書く（Proxy を this にすると Illegal invocation になる）
+        set(t, p, v) {
+          t[p] = v;
+          return true;
+        },
+      });
+    }
     const me = { out };
     activeRun = me;
     try {
-      // import { … } from 'node:…' の行は、ブラウザでは書けないので外す（中身は prelude で用意する）
-      let code = ta.value.replace(/^[ \t]*import\s[^;\n]*\sfrom\s+['"]node:[^'"]+['"];?[ \t]*$/gm, '');
-      // data-libs="zod hono" のパッケージも、ページが先に読んだもの（vendor/）を使うので、import の行を外す
-      for (const lib of (root.dataset.libs || '').split(/\s+/).filter(Boolean)) {
-        const q = lib.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&');
-        code = code.replace(new RegExp(`^[ \\t]*import\\s[^;\\n]*\\sfrom\\s+['"]${q}['"];?[ \\t]*$`, 'gm'), '');
-      }
-      if (isTs) code = window.TsLab.strip(code);
-      const fn = new AsyncFunction('console', `'use strict';\n${prelude}\n${code}`);
-      await fn(cons);
+      const fn = new AsyncFunction('console', 'document', 'ReactDOMClient', `'use strict';\n${prelude}\n${program()}`);
+      await fn(cons, doc, RDC);
     } catch (err) {
       out('e', err instanceof Error ? `${err.name}: ${err.message}` : `Uncaught ${inspect(err)}`);
       out('n', '↑ 受け取られなかった例外。Node.js なら、ここでプロセスが終了します（終了コード 1）');
@@ -466,9 +644,9 @@ function runner(root) {
       outEl.append(d);
     };
     line('c', '$ npx tsc');
-    const r = window.TsLab.check(name, ta.value);
+    const r = multi ? window.TsLab.check(Object.fromEntries(tas.map((t) => [fileOf(t), t.value]))) : window.TsLab.check(name, tas[0].value);
     if (r.text) line(r.count ? 'e' : 'o', r.text.replace(/\n+$/, ''));
-    line('n', r.count ? `↑ エラー ${r.count} 個（終了コード 2）。型のエラーがあっても、node ${name} は動きます` : '何も出ない = エラー 0 個（終了コード 0）');
+    line('n', r.count ? `↑ エラー ${r.count} 個（終了コード 2）。型のエラーがあっても、型を消して動かすことはできます` : '何も出ない = エラー 0 個（終了コード 0）');
   });
 }
 

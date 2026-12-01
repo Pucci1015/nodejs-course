@@ -38,7 +38,11 @@ def build(key):
             if isinstance(spec, str):
                 spec = {'file': spec}
             fs = spec['file'] if isinstance(spec['file'], list) else [spec['file']]
-            src = '\n'.join(rd(os.path.join(chdir, f[2:]) if f.startswith('@/') else os.path.join(hand, f)).rstrip() for f in fs)
+            paths = [os.path.join(chdir, f[2:]) if f.startswith('@/') else os.path.join(hand, f) for f in fs]
+            if spec.get('flatten'):
+                src = flatten(paths)
+            else:
+                src = '\n'.join(rd(p).rstrip() for p in paths)
             if spec.get('strip_export'):
                 src = re.sub(r'^export (default )?', '', src, flags=re.M)
             if spec.get('strip_import'):
@@ -53,6 +57,48 @@ def build(key):
         # html/README.md は readme_tpl.md と items.md から作る。hand/<key>/README.md には、このフォルダの説明を置く
         wr(os.path.join(out, 'README.md'), make_readme(key, conf, chdir, hand))
         wr(os.path.join(hand, 'README.md'), HAND_README.format(name=conf.get('name', key), src=conf['src']))
+
+
+IMPORT_RE = re.compile(r"^import\s+(type\s+)?(.*?)\s*from\s+'([^']+)';?[ \t]*$", re.M | re.S)
+
+
+def flatten(paths):
+    """'./' の import をたどって、読まれるファイルから順に1つにつなぐ（'flatten': true）。
+    export を外し、'./' 以外の import（react など）は、モジュールごとに1行にまとめて先頭に置く。"""
+    seen, parts, ext = set(), [], {}
+    def visit(p):
+        p = os.path.normpath(p)
+        if p in seen:
+            return
+        seen.add(p)
+        src = rd(p)
+        for m in IMPORT_RE.finditer(src):
+            is_type, what, mod = m.group(1), m.group(2), m.group(3)
+            if mod.startswith('.'):
+                visit(os.path.join(os.path.dirname(p), mod))
+                continue
+            e = ext.setdefault(mod, {'default': None, 'names': []})
+            named = re.search(r'\{([^}]*)\}', what, re.S)
+            default = re.sub(r'\{[^}]*\}', '', what, flags=re.S).replace(',', '').strip()
+            if default and not is_type:
+                e['default'] = default
+            if named:
+                for n in [x.strip() for x in named.group(1).split(',') if x.strip()]:
+                    n = f'type {n}' if is_type and not n.startswith('type ') else n
+                    if n not in e['names']:
+                        e['names'].append(n)
+        body = IMPORT_RE.sub('', src)
+        body = re.sub(r'^export\s+default\s+(?=(async\s+)?function|class)', '', body, flags=re.M)
+        body = re.sub(r'^export\s+(?=(async\s+)?function|class|const|let|type|interface)', '', body, flags=re.M)
+        body = re.sub(r'^export\s*\{[^}]*\};?[ \t]*$', '', body, flags=re.M)
+        parts.append(re.sub(r'\n{3,}', '\n\n', body).strip())
+    for p in paths:
+        visit(p)
+    head = []
+    for mod, e in ext.items():
+        left = ', '.join(x for x in [e['default'], f"{{ {', '.join(e['names'])} }}" if e['names'] else None] if x)
+        head.append(f"import {left} from '{mod}';")
+    return '\n'.join(head) + ('\n\n' if head else '') + '\n\n'.join(parts)
 
 
 HAND_README = '''# {name}の HTML 版の元

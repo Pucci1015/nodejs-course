@@ -1,0 +1,2 @@
+- 図: 競争（race condition）を、後片付けの abort と条件付きの結果で防ぐ（2.3節の後。1つずつ進める）
+- 図: 楽観的な更新の onMutate・onError・onSettled（4.2節の後。1つずつ進める）

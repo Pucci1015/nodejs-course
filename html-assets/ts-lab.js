@@ -42,6 +42,15 @@ declare function queueMicrotask(callback: () => void): void;
     noEmit: true,
     skipLibCheck: true,
   };
+  // .tsx は、第8部の tsconfig.base.json と同じ設定（DOM の型・react-jsx・bundler。types は vite/client・node の代わりに何も無し）
+  const OPTIONS_REACT = {
+    ...OPTIONS,
+    lib: ['lib.es2024.d.ts', 'lib.dom.d.ts', 'lib.dom.iterable.d.ts'],
+    module: ts.ModuleKind.ESNext,
+    moduleResolution: ts.ModuleResolutionKind.Bundler,
+    jsx: ts.JsxEmit.ReactJSX,
+  };
+  const isTsx = (fileName) => /\.tsx$/.test(fileName);
 
   const libCache = new Map();
   // langOpts: コンパイラが渡す設定（moduleDetection: force で「どのファイルもモジュール」にするのに要る）
@@ -50,14 +59,19 @@ declare function queueMicrotask(callback: () => void): void;
   }
 
   // 1つのファイルを確かめる。返すのは { count, text }（text は npx tsc が端末に出すものと同じ形。色は付けない）
+  // check('x.ts', コード) か、いくつものファイルなら check({ 'src/App.tsx': コード, 'src/types.ts': コード })
   function check(fileName, code) {
+    const own = typeof fileName === 'object' ? fileName : { [fileName]: code };
+    const names = Object.keys(own).map((n) => `/${n.replace(/^\/+/, '')}`);
     // パッケージの型（vendor/ts-types-*.js が TS_FILES に入れたもの）も、/node_modules/… にあるように見せる
+    const react = names.some(isTsx);
     const files = new Map([
       ...Object.entries(window.TS_FILES ?? {}),
-      [`/${fileName}`, code],
-      ['/node-lite.d.ts', NODE_LITE],
+      ...Object.entries(own).map(([n, c]) => [`/${n.replace(/^\/+/, '')}`, c]),
       ['/package.json', '{ "type": "module" }'],
     ]);
+    // DOM の型には console などがあるので、.tsx では NODE_LITE を入れない
+    if (!react) files.set('/node-lite.d.ts', NODE_LITE);
     const dirs = new Set(['/']);
     for (const f of files.keys()) for (let i = f.indexOf('/', 1); i > 0; i = f.indexOf('/', i + 1)) dirs.add(f.slice(0, i));
     const host = {
@@ -88,7 +102,7 @@ declare function queueMicrotask(callback: () => void): void;
       directoryExists: (d) => dirs.has(d.replace(/\/$/, '') || '/'),
       realpath: (f) => f,
     };
-    const program = ts.createProgram([`/${fileName}`, '/node-lite.d.ts'], OPTIONS, host);
+    const program = ts.createProgram(react ? names : [...names, '/node-lite.d.ts'], react ? OPTIONS_REACT : OPTIONS, host);
     const diags = ts.sortAndDeduplicateDiagnostics([
       ...program.getConfigFileParsingDiagnostics(),
       ...program.getOptionsDiagnostics(),
@@ -107,8 +121,8 @@ declare function queueMicrotask(callback: () => void): void;
   }
 
   // Node.js の型の除去（strip-only）が断る書き方を見つけたら、Node.js と同じ文の SyntaxError を投げる
-  function unsupported(code) {
-    const sf = ts.createSourceFile('x.ts', code, ts.ScriptTarget.ES2024, true);
+  function unsupported(code, fileName) {
+    const sf = ts.createSourceFile(isTsx(fileName) ? 'x.tsx' : 'x.ts', code, ts.ScriptTarget.ES2024, true);
     const isDeclare = (n) => (ts.getCombinedModifierFlags(n) & ts.ModifierFlags.Ambient) !== 0;
     let found = null;
     const visit = (n) => {
@@ -129,16 +143,17 @@ declare function queueMicrotask(callback: () => void): void;
   }
 
   // 型を消す（Node.js の型の除去と同じく、型は確かめない）。トップレベルの await も、そのまま残る
-  function strip(code) {
-    unsupported(code);
+  // .tsx の JSX は React.createElement(…) に変える（ページでは vendor/react.js の React を使う。Vite の変換と出す要素は同じ）
+  // keepExports: true なら export を残す（いくつものファイルをつなぐとき。js-lab.js が export を読み替える）
+  function strip(code, fileName = 'x.ts', { keepExports = false } = {}) {
+    unsupported(code, fileName);
     const out = ts.transpileModule(code, {
-      compilerOptions: { target: ts.ScriptTarget.ES2024, module: ts.ModuleKind.ESNext, verbatimModuleSyntax: false },
+      fileName: isTsx(fileName) ? 'x.tsx' : 'x.ts',
+      compilerOptions: { target: ts.ScriptTarget.ES2024, module: ts.ModuleKind.ESNext, verbatimModuleSyntax: false, jsx: ts.JsxEmit.React },
     });
-    return out.outputText
-      .replace(/^export \{\};?\s*$/gm, '')
-      .replace(/^export (default )?(?=(async\s+)?function|class|const|let|var)/gm, '')
-      .replace(/^\/\/# sourceMappingURL=.*$/gm, '');
+    const js = out.outputText.replace(/^export \{\};?\s*$/gm, '').replace(/^\/\/# sourceMappingURL=.*$/gm, '');
+    return keepExports ? js : js.replace(/^export (default )?(?=(async\s+)?function|class|const|let|var)/gm, '');
   }
 
-  window.TsLab = { check, strip, OPTIONS, version: ts.version };
+  window.TsLab = { check, strip, OPTIONS, OPTIONS_REACT, version: ts.version };
 })();

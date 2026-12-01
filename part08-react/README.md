@@ -39,6 +39,7 @@ $ bash （ここに Finder から part08-react フォルダの中の setup-part0
 | `samples/` | 「手を動かす」で書くプログラムの完成形（`samples/README.md` に一覧と動かし方） |
 | `exercises/` | 練習問題（`README.md`）と、問題で使うファイル |
 | `solutions/` | 模範解答（`README.md`）と、解答のファイル |
+| `html/` | HTML 版（`index.html` を Finder でダブルクリックして開く）。本文・練習問題と解答・サンプルを1つのページにまとめ、ページの中で React の画面と TypeScript を動かす「▶ 動かす」「tsc で確かめる」、1つずつ進める図、用語の説明を足したもの |
 
 - 練習問題の多くは、**Vitest** のテスト（`npx vitest run ○○.test.ts`）で確かめます（使い方は第39章の練習問題、部品のテストは第41章 8節）。テストは jsdom という「ブラウザのまね」の中で部品を描き、ボタンを押したり文字を打ったりして確かめます。最初はほとんど失敗し、すべて成功すれば完成です。模範解答は `MODULE=../solutions/○○.tsx npx vitest run ○○.test.tsx` のように、`MODULE` に模範解答のファイルを指定して確かめられます
 - 画面は `npx vite` で開発サーバを動かし、ブラウザで `http://localhost:5173/` を開いて確かめます（第40章）。第39章だけは、Vite を使わずに [tools/serve.ts](tools/serve.ts) で開きます

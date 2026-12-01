@@ -1,8 +1,9 @@
 // html-assets/vendor/typescript.js と ts-libs.js を作る（vendor/README.md の手順）
 // typescript.js: TypeScript のコンパイラ（lib/typescript.js を esbuild で小さくしたもの。globalThis.ts に入る）
 // ts-libs.js: 型の確かめに要る標準の型定義（lib.es2024.d.ts と、それが読むもの）を globalThis.TS_LIBS に入れる
-// 引数にパッケージの名前（例: zod）を渡すと、そのパッケージを import したときに tsc が読む型定義を集めて
-// ts-types-<名前>.js（globalThis.TS_FILES['/node_modules/…'] に入れる）も作る
+// ts-libs-dom.js: DOM の型定義（第8部から）
+// 引数にパッケージの名前（例: zod、または react react-dom/client react/jsx-runtime）を渡すと、それを import したときに
+// tsc が読む型定義を集めて ts-types-<最初の名前>.js（globalThis.TS_FILES['/node_modules/…'] に入れる）も作る
 import * as esbuild from 'esbuild';
 import { execFileSync } from 'node:child_process';
 import os from 'node:os';
@@ -38,14 +39,33 @@ fs.writeFileSync(
 );
 console.log(`TypeScript ${pkg.version}: ${Object.keys(libs).length} 個の lib`);
 
-for (const name of process.argv.slice(2)) {
+// ts-libs-dom.js: 画面の章（第8部から）で使う DOM の型定義（lib.dom.d.ts など）。TS_LIBS に足す
+const dom = {};
+for (const name of ['dom', 'dom.iterable', 'dom.asynciterable']) dom[`lib.${name}.d.ts`] = fs.readFileSync(path.join(LIB, `lib.${name}.d.ts`), 'utf8');
+fs.writeFileSync(
+  'ts-libs-dom.js',
+  `/*! TypeScript ${pkg.version} の lib.dom.d.ts・lib.dom.iterable.d.ts・lib.dom.asynciterable.d.ts | Apache License 2.0 | Copyright (c) Microsoft Corporation */\nglobalThis.TS_LIBS = Object.assign(globalThis.TS_LIBS ?? {}, ${JSON.stringify(dom)});\n`,
+);
+
+// 引数のパッケージ（いくつでも）を import したときに tsc が読む型定義を、1つのファイル ts-types-<最初の名前>.js にまとめる
+const names = process.argv.slice(2);
+if (names.length) {
   // 本物の tsc に、そのパッケージを import するだけのファイルを確かめさせ、読んだファイルの一覧（--listFilesOnly）をもらう
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ts-types-'));
+  // React のときだけ .tsx と jsx にする（ほかのパッケージに @types/react が混ざらないように）
+  const isReact = names.some((n) => n.startsWith('react'));
+  const entry = isReact ? 'entry.tsx' : 'entry.ts';
   fs.writeFileSync(path.join(dir, 'package.json'), '{ "type": "module" }');
-  fs.writeFileSync(path.join(dir, 'entry.ts'), `import * as m from '${name}';\nconsole.log(m);\n`);
+  fs.writeFileSync(path.join(dir, entry), names.map((n, i) => `import * as m${i} from '${n}';\nconsole.log(m${i});\n`).join(''));
   fs.writeFileSync(
     path.join(dir, 'tsconfig.json'),
-    JSON.stringify({ compilerOptions: { module: 'nodenext', target: 'es2024', lib: ['es2024'], types: [], skipLibCheck: true, noEmit: true }, files: ['entry.ts'] }),
+    JSON.stringify({
+      compilerOptions: {
+        module: 'esnext', moduleResolution: 'bundler', target: 'es2024', lib: isReact ? ['es2024', 'DOM', 'DOM.Iterable'] : ['es2024'],
+        ...(isReact ? { jsx: 'react-jsx' } : {}), types: [], skipLibCheck: true, noEmit: true,
+      },
+      files: [entry],
+    }),
   );
   fs.symlinkSync(path.resolve('node_modules'), path.join(dir, 'node_modules'));
   const list = execFileSync(process.execPath, [path.resolve('node_modules/typescript/bin/tsc'), '--listFilesOnly', '-p', '.'], { cwd: dir, encoding: 'utf8' });
@@ -60,10 +80,11 @@ for (const name of process.argv.slice(2)) {
     files[`${p}/package.json`] = fs.readFileSync(path.join('.', p, 'package.json'), 'utf8');
   }
   fs.rmSync(dir, { recursive: true });
-  const ver = JSON.parse(fs.readFileSync(`node_modules/${name}/package.json`, 'utf8')).version;
+  const vers = [...new Set(Object.keys(files).filter((f) => f.endsWith('/package.json')).map((f) => { const j = JSON.parse(files[f]); return `${j.name} ${j.version}`; }))];
+  const out = `ts-types-${names[0].replace(/^@/, '').replace(/[@/]/g, '-')}.js`;
   fs.writeFileSync(
-    `ts-types-${name.replace(/[@/]/g, '-').replace(/^-/, '')}.js`,
-    `/*! ${name} ${ver} の型定義（tsc が import のときに読むもの） | ライセンスは ${name} のもの */\nglobalThis.TS_FILES = Object.assign(globalThis.TS_FILES ?? {}, ${JSON.stringify(files)});\n`,
+    out,
+    `/*! ${vers.join('・')} の型定義（tsc が ${names.join('・')} の import のときに読むもの） | ライセンスはそれぞれのパッケージのもの */\nglobalThis.TS_FILES = Object.assign(globalThis.TS_FILES ?? {}, ${JSON.stringify(files)});\n`,
   );
-  console.log(`${name} ${ver}: ${Object.keys(files).length} 個のファイル`);
+  console.log(`${out}: ${Object.keys(files).length} 個のファイル（${vers.join('、')}）`);
 }
