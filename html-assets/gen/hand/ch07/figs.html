@@ -1,0 +1,155 @@
+<!--@ before heading: s2-3 -->
+<div class="fig" id="moji-lab">
+  <div class="fig-title">試す: 文字化けを作る</div>
+  <p class="fig-note">文字を打つと、UTF-8 と Shift_JIS で書いたバイト列を、4つの文字コードで読んだ結果を並べます。<code>node samples/mojibake-demo.mjs</code> と同じこと（Shift_JIS で書くところは <code>samples/sjis.mjs</code> のコードそのもの）をページの中で動かしています。読むところはブラウザの <code>TextDecoder</code> で、Node.js と同じ WHATWG の決まり（Encoding Standard）に従います。Node.js の出力といくつかの文字列で比べ、読めない並びを表す <code>�</code> の数（EUC-JP などで出る）がブラウザによって違うことがあるほかは、同じでした。</p>
+  <div class="row">
+    <input class="input" id="moji-in" value="こんにちは" aria-label="文字列" autocomplete="off" spellcheck="false">
+    <button class="chip" type="button" data-t="こんにちは">こんにちは</button>
+    <button class="chip" type="button" data-t="ありがとう">ありがとう</button>
+    <button class="chip" type="button" data-t="表示">表示</button>
+    <button class="chip" type="button" data-t="café">café</button>
+  </div>
+  <div id="moji-out" aria-live="polite"></div>
+</div>
+<script type="text/plain" id="sjis-src">// 文字列を Shift_JIS のバイト列にする小さな関数（第7章 2節）
+// Node.js の TextDecoder は Shift_JIS を「読む」ことはできるが、「書く」（TextEncoder）は UTF-8 しかできない。
+// そこで、Shift_JIS の2バイト文字の範囲をすべて読んでみて、「文字 → バイト」の表を逆に作る。
+// 外部のパッケージ（iconv-lite など）を使わずに文字化けの実験をするためのもので、実用には iconv-lite などを使う。
+
+const decoder = new TextDecoder('shift_jis');
+const table = new Map();
+
+// 2バイト文字の1バイト目は 0x81〜0x9F と 0xE0〜0xFC、2バイト目は 0x40〜0xFC（0x7F を除く）
+for (const lead of [...range(0x81, 0x9f), ...range(0xe0, 0xfc)]) {
+  for (const trail of range(0x40, 0xfc)) {
+    if (trail === 0x7f) continue;
+    const ch = decoder.decode(Uint8Array.of(lead, trail));
+    if (ch.length === 1 && ch !== '�' && !table.has(ch)) table.set(ch, [lead, trail]);
+  }
+}
+// 1バイトの半角カタカナ（0xA1〜0xDF）
+for (const b of range(0xa1, 0xdf)) table.set(decoder.decode(Uint8Array.of(b)), [b]);
+
+function* range(from, to) {
+  for (let i = from; i <= to; i++) yield i;
+}
+
+/** 文字列を Shift_JIS の Buffer にする。表せない文字は ? にする */
+export function encodeShiftJis(text) {
+  const bytes = [];
+  for (const ch of text) {
+    const code = ch.codePointAt(0);
+    if (code < 0x80) bytes.push(code);
+    else bytes.push(...(table.get(ch) ?? [0x3f]));
+  }
+  return Buffer.from(bytes);
+}</script>
+
+<!--@ before heading: s3-3 -->
+<div class="fig" id="cookie-lab">
+  <div class="fig-title">試す: ブラウザと Cookie（サーバは本物のコード）</div>
+  <p class="fig-note">サーバは <code>samples/cookie-server.mjs</code> のコードそのものを、ページの中で動かしています（<code>node:http</code> の代わりに小さな偽物）。ブラウザの側（Cookie を保存して、次のリクエストに付ける）は、決まり（RFC 6265）をまねた模型です。時計はページの中だけの時計です。</p>
+  <div class="row">
+    <button class="btn primary" type="button" data-ck="open">http://127.0.0.1:8102/ を開く</button>
+    <button class="btn" type="button" data-ck="wait">5分たつ</button>
+    <button class="btn" type="button" data-ck="js">JavaScript で document.cookie を読む</button>
+    <button class="chip" type="button" data-ck="clear">Cookie を消す</button>
+  </div>
+  <div class="lab-grid">
+    <div>
+      <div class="lab-h">ブラウザが保存している Cookie（127.0.0.1）</div>
+      <div class="kv" id="ck-jar"></div>
+      <div class="lab-h">送ったリクエスト</div><pre class="wire" id="ck-req" data-empty="（まだ開いていない）"></pre>
+    </div>
+    <div>
+      <div class="lab-h">届いたレスポンス</div><pre class="wire" id="ck-res" data-empty="（まだ開いていない）"></pre>
+    </div>
+  </div>
+  <div class="verdict" id="ck-v" aria-live="polite"></div>
+</div>
+<script type="text/plain" id="cookie-src">// 訪問回数を Cookie で数えるサーバ（第7章 3節で書くものの完成形）
+// 使い方: node cookie-server.mjs        curl -c c.txt -b c.txt http://127.0.0.1:8102/
+import http from 'node:http';
+
+// 'a=1; b=2' → { a: '1', b: '2' }
+function parseCookies(header) {
+  const cookies = {};
+  if (header === undefined) return cookies;
+  for (const part of header.split('; ')) {
+    const [name, value] = part.split('=');
+    cookies[name] = value;
+  }
+  return cookies;
+}
+
+const server = http.createServer((req, res) => {
+  const cookies = parseCookies(req.headers.cookie);
+  const visits = Number(cookies.visits ?? 0) + 1;
+
+  res.setHeader('Set-Cookie', `visits=${visits}; Max-Age=600; Path=/; HttpOnly`);
+  res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+  res.end(`${visits} 回目の訪問です。届いた Cookie: ${req.headers.cookie ?? '（なし）'}\n`);
+});
+
+server.listen(8102, '127.0.0.1', () => {
+  console.log('http://127.0.0.1:8102/ で待ち受けています');
+});</script>
+
+<!--@ before heading: s5-4 -->
+<div class="fig" id="cache-lab">
+  <div class="fig-title">試す: キャッシュと 304（サーバは本物のコード）</div>
+  <p class="fig-note">サーバは <code>samples/cache-server.mjs</code> のコードそのもの（ETag も、ページの中の SHA-256 で本物と同じ値になる）です。ブラウザの側（新鮮かどうかを決め、古ければ <code>If-None-Match</code> で確かめる）は模型です。「アドレスバーで Return」で開き、時計を進めて、サーバのターミナルに何が出るかを見てください。</p>
+  <div class="row"><span class="fig-note">開くページ:</span>
+    <button class="chip" type="button" data-url="/time" aria-pressed="true">/time（max-age=10）</button>
+    <button class="chip" type="button" data-url="/news">/news（ETag と no-cache）</button>
+  </div>
+  <div class="row" style="margin-top:8px">
+    <button class="btn primary" type="button" data-ca="open">アドレスバーで Return</button>
+    <button class="btn" type="button" data-ca="hard">⌘ + Shift + R（強制）</button>
+    <button class="btn" type="button" data-ca="t5">5秒たつ</button>
+    <button class="btn" type="button" data-ca="t30">30秒たつ</button>
+    <button class="chip" type="button" data-ca="reset">キャッシュを空にする</button>
+  </div>
+  <div class="kv" id="ca-clock"></div>
+  <div class="lab-grid">
+    <div><div class="lab-h">DevTools の Network（新しいものが下）</div><ol class="lab-log" id="ca-net"></ol></div>
+    <div><div class="lab-h">サーバのターミナル</div><pre class="wire" id="ca-term" data-empty="（何も届いていない）"></pre><div class="lab-h">画面に出た文字</div><pre class="wire" id="ca-page" data-empty="（まだ開いていない）"></pre></div>
+  </div>
+</div>
+<script type="text/plain" id="cache-src">// キャッシュの実験をするサーバ（第7章 5節で書くものの完成形）
+// 使い方: node cache-server.mjs        ブラウザで http://127.0.0.1:8104/time 、curl -i http://127.0.0.1:8104/news
+import http from 'node:http';
+import crypto from 'node:crypto';
+
+const server = http.createServer((req, res) => {
+  console.log(`${req.method} ${req.url} If-None-Match: ${req.headers['if-none-match'] ?? '（なし）'}`);
+  res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+
+  if (req.url === '/time') {
+    // 10秒間は、サーバに聞かずに保存したものを使ってよい
+    res.setHeader('Cache-Control', 'max-age=10');
+    res.end(`今は ${new Date().toLocaleTimeString('ja-JP')} です\n`);
+  } else if (req.url === '/news') {
+    // 中身は30秒ごとに変わる
+    const version = Math.floor(Date.now() / 30000);
+    const body = `ニュース 第 ${version} 版\n`;
+    // 中身のハッシュから ETag を作る。中身が同じなら、いつ作っても同じ ETag になる
+    const etag = `"${crypto.createHash('sha256').update(body).digest('hex').slice(0, 16)}"`;
+    res.setHeader('ETag', etag);
+    res.setHeader('Cache-Control', 'no-cache'); // 使う前に毎回確認して
+
+    if (req.headers['if-none-match'] === etag) {
+      res.statusCode = 304; // 手元のものを使って（ボディは送らない）
+      res.end();
+    } else {
+      res.end(body);
+    }
+  } else {
+    res.statusCode = 404;
+    res.end('見つかりません\n');
+  }
+});
+
+server.listen(8104, '127.0.0.1', () => {
+  console.log('http://127.0.0.1:8104/ で待ち受けています');
+});</script>

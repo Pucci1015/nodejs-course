@@ -1,0 +1,2130 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<!-- この HTML は ch07-http-details の README.md・exercises・solutions・samples から作ったものです。
+     中身を直すときは、まず Markdown とコードを直し、HTML にも同じ変更を入れてください（html/README.md）。
+     共通の見た目と動きは ../../../html-assets/、この章だけのものは ch07.css・ch07.js にあります。 -->
+<title>第7章 HTTP の詳細</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+JP:wght@400;500;700&family=JetBrains+Mono:wght@400;600&display=swap">
+
+<link rel="stylesheet" href="../../../html-assets/course.css">
+<link rel="stylesheet" href="ch07.css">
+</head>
+<body>
+<header class="top">
+  <div class="top-inner">
+    <div class="crumb">第2部 Web の基礎 ／ ch07-http-details</div>
+    <div class="title-row">
+      <h1>第7章 HTTP の詳細</h1>
+      <div class="progress" title="「やった」「できた」に付けた印の数（このブラウザにだけ保存されます）">
+        <span class="bar"><i id="prog-bar"></i></span><span id="prog-text">0 / 0</span>
+      </div>
+    </div>
+    <nav class="tabs" aria-label="ページの切り替え">
+      <a href="#text" data-tab="text">本文</a>
+      <a href="#exercises" data-tab="exercises">練習問題と解答</a>
+      <a href="#samples" data-tab="samples">サンプルのコード</a>
+    </nav>
+  </div>
+</header>
+
+<div class="wrap">
+  <div class="toc-col">
+    <button class="btn toc-toggle" id="toc-toggle" aria-expanded="false" aria-controls="toc">目次を開く</button>
+    <nav class="toc" id="toc" aria-label="目次"><ol id="toc-list"></ol></nav>
+  </div>
+  <main>
+<section class="view" id="view-text" data-view="text">
+<article>
+<h2 id="intro" data-toc="はじめに">はじめに</h2>
+<p class="lead">第6章で、HTTP のメッセージが「開始行・ヘッダ・空行・ボディ」でできていることを学びました。この章では、Web アプリを作るときに必ず出会う<strong>ヘッダの働き</strong>を、<code>node:http</code> で小さなサーバを書きながら1つずつ確かめます。文字コード、Cookie、リダイレクト、キャッシュ、圧縮、言語の出し分け、そして HTTP/2・HTTP/3 です。
+Flask の <code>redirect(url_for(...))</code> や <code>set_cookie</code> が、どのヘッダになって流れていたのかが分かるようになります。</p>
+<div class="tbl"><table><tr><th>項目</th><th>内容</th></tr><tr><td>所要時間の目安</td><td>4〜5時間</td></tr><tr><td>前提</td><td>第6章（HTTP メッセージ、curl、<code>node:http</code> の <code>req</code> と <code>res</code>）、第4章11節（Chrome DevTools）</td></tr><tr><td>この章のゴール</td><td>文字化けの原因を説明できる / Cookie で状態を覚えるサーバを書ける / リダイレクトを返せる / ETag と 304 を実装できる / 圧縮して返せる / <code>node --test</code> で関数を確かめられる</td></tr></table></div>
+<div class="tbl"><table><tr><th>フォルダ</th><th>中身</th></tr><tr><td><a href="#samples">samples/</a></td><td>本文で書くサーバの完成形、たくさんの実験ができるサーバ（<code>lab-server.mjs</code>）、文字化けの実験</td></tr><tr><td><a href="#exercises">exercises/</a></td><td>練習問題</td></tr><tr><td><a href="#exercises">solutions/</a></td><td>模範解答</td></tr></table></div>
+<div class="note">
+<span class="note-title">このページの使い方</span>
+<ul>
+<li>このページは、章の <code>README.md</code>・練習問題・模範解答・サンプルを1つにまとめ、<strong>動く図</strong>、<strong>試せる部品</strong>、<strong>実行結果の再生</strong>を足したものです。黒い枠の「ターミナル」は、<b>▶ 動かす</b>を押すと、コマンドを打って結果が出る様子を再生します。本物ではないので、<strong>実際の Mac のターミナルでも必ず打ってください</strong>。</li>
+<li>「手を動かす」と練習問題には印（<b>やった</b> / <b>できた</b>）を付けられます。印はこのブラウザにだけ保存されます。</li>
+<li>「式と結果」の表は、<b>予想してから押す</b>で結果が出ます。先に自分で予想するか、REPL に打ってから押してください。</li>
+<li>点線が付いた語に触れると、短い説明が出ます。上のタブの「用語集」で一覧を見られます。</li>
+<li>広い画面では、タブの右の<b>本文と並べて見る</b>で、左に本文、右に練習問題を並べられます。</li>
+</ul>
+</div>
+<div class="note tip"><span class="note-title">読み方</span><ul><li>実習は <code>~/dev/ch07/</code> で行います（教材のフォルダは見本として残しておくため）。最初に作業フォルダを作り、教材の <code>samples</code> と <code>exercises</code> をコピーします（やり方は第5章の「読み方」と同じです）。
+<pre class="code sh">$ mkdir -p ~/dev/ch07 &amp;&amp; cd ~/dev/ch07
+$ cp -R （ここに Finder から ch07-http-details の samples と exercises をドラッグ） .</pre></li><li>この章のコマンドは、すべて <code>~/dev/ch07/</code> で実行します。</li><li>「<strong>手を動かす</strong>」の所は、実際に打って動かしてください。サーバは節ごとに別のファイル（ポートも別）にします。完成形は <code>samples/</code> にあります。</li><li>外部のサイトに対する出力は、執筆時の出力例です。</li></ul></div>
+<h3 id="later">この章で学ぶことを、後でどこで使うか</h3>
+<div class="tbl"><table><tr><th>この章で学ぶこと</th><th>後で使う場面</th></tr><tr><td><code>Content-Type</code> と <code>charset</code>（2節）</td><td>第4部で HTML や JSON を返すとき。文字化けの原因を探すとき</td></tr><tr><td>Cookie（3節）</td><td>第4部 第22章でログインを自作する。第10部で安全な認証を作る</td></tr><tr><td>リダイレクト（4節）</td><td>第10章の PRG パターン（フォームの送信の後）。第8章で HTTP から HTTPS へ移す</td></tr><tr><td>キャッシュと ETag（5節）</td><td>第4部の静的ファイルのサーバ、第5部の API（ETag で更新の衝突を防ぐ）、第12部の CDN</td></tr><tr><td>圧縮と <code>Vary</code>（6節・7節）</td><td>第4部・第12部で、サーバや CDN の設定を決めるとき</td></tr><tr><td><code>node --test</code>（8節）</td><td>第2部の残りの章の練習問題。第11部でテストを本格的に学ぶ</td></tr></table></div>
+<h2 id="s1" data-toc="1. ブラウザの DevTools で HTTP を見る">1. ブラウザの DevTools で HTTP を見る</h2>
+<p>ブラウザが1つのページを表示するために送る<strong>たくさんのリクエスト</strong>を見るには、Chrome DevTools の <strong>Network</strong> タブを使います（第4章11節）。</p>
+<ol><li><code>⌘ + ⌥ + I</code> で DevTools を開き、Network タブを選ぶ</li><li>ページを再読み込み（<code>⌘ + R</code>）すると、リクエストが1行ずつ並ぶ</li><li>1行をクリックすると、<strong>Headers</strong>（ヘッダ）、<strong>Response</strong>（ボディ）、<strong>Timing</strong>（時間）が見られる</li></ol>
+<div class="tbl"><table><tr><th>設定・列</th><th>使いどころ</th></tr><tr><td><strong>Preserve log</strong></td><td>ページを移動しても一覧を消さない。リダイレクトを調べるときに付ける</td></tr><tr><td><strong>Disable cache</strong></td><td>DevTools を開いている間、キャッシュを使わない。キャッシュの実験のときは<strong>外す</strong></td></tr><tr><td>Status 列</td><td>ステータスコード。<code>(memory cache)</code> などはキャッシュから読んだ印</td></tr><tr><td>Protocol 列</td><td><code>http/1.1</code>、<code>h2</code>、<code>h3</code>。列の見出しを右クリックして表示させる（9節）</td></tr></table></div>
+<p>行を右クリック → <strong>Copy → Copy as cURL</strong> で、ブラウザが送ったのと同じリクエストを curl のコマンドとしてコピーできます。</p>
+<h2 id="s2" data-toc="2. Content-Type と文字コード">2. Content-Type と文字コード</h2>
+<h3 id="s2-1">2.1 Content-Type</h3>
+<p><strong>Content-Type</strong> ヘッダは、ボディが「何の種類のデータか」を <strong>MIME タイプ</strong>で伝えます。ブラウザはファイル名の拡張子ではなく、<strong>このヘッダを見て</strong>扱いを決めます。</p>
+<div class="tbl"><table><tr><th>MIME タイプ</th><th>中身</th></tr><tr><td><code>text/html; charset=utf-8</code></td><td>HTML</td></tr><tr><td><code>text/css</code> / <code>text/javascript</code></td><td>CSS / JavaScript</td></tr><tr><td><code>application/json</code></td><td>JSON</td></tr><tr><td><code>image/png</code> / <code>image/svg+xml</code></td><td>画像</td></tr><tr><td><code>application/x-www-form-urlencoded</code></td><td>HTML のフォームの送信（<code>name=%E3%81%AD%E3%81%93&amp;age=3</code>）</td></tr></table></div>
+<h3 id="s2-2">2.2 手を動かす: 文字化けを作る</h3>
+<p>日本語をバイト列にするやり方（<strong>文字コード</strong>）は1つではありません。</p>
+<div class="tbl"><table><tr><th>文字コード</th><th>「こ」のバイト</th><th>使われているところ</th></tr><tr><td><strong>UTF-8</strong></td><td><code>e3 81 93</code>（3バイト）</td><td>今の Web のほぼすべて。Node.js の既定</td></tr><tr><td><strong>Shift_JIS</strong></td><td><code>82 b1</code>（2バイト）</td><td>古い日本語のサイト、Excel の CSV</td></tr></table></div>
+<p>書いたときと<strong>違う文字コードで読む</strong>と、文字化けします。REPL（<code>node</code>）で試します。</p>
+<div class="sim" data-sim="te-s2-2-1"></div>
+<p><code>new TextDecoder(&#x27;文字コード&#x27;).decode(バイト列)</code> は、バイト列を、その文字コードとして読んで文字列にします。<code>縺薙ｓ…</code> は「UTF-8 を Shift_JIS として読んだ」、<code>ã“ã‚“…</code> は「UTF-8 を欧米の文字コードとして読んだ」ときの、よく見る文字化けです。<strong>見た目から、何を何として読んだかが推測できます</strong>。いろいろな組み合わせは <code>node samples/mojibake-demo.mjs ありがとう</code> で一度に見られます。</p>
+<div class="fig" id="moji-lab">
+  <div class="fig-title">試す: 文字化けを作る</div>
+  <p class="fig-note">文字を打つと、UTF-8 と Shift_JIS で書いたバイト列を、4つの文字コードで読んだ結果を並べます。<code>node samples/mojibake-demo.mjs</code> と同じこと（Shift_JIS で書くところは <code>samples/sjis.mjs</code> のコードそのもの）をページの中で動かしています。読むところはブラウザの <code>TextDecoder</code> で、Node.js と同じ WHATWG の決まり（Encoding Standard）に従います。Node.js の出力といくつかの文字列で比べ、読めない並びを表す <code>�</code> の数（EUC-JP などで出る）がブラウザによって違うことがあるほかは、同じでした。</p>
+  <div class="row">
+    <input class="input" id="moji-in" value="こんにちは" aria-label="文字列" autocomplete="off" spellcheck="false">
+    <button class="chip" type="button" data-t="こんにちは">こんにちは</button>
+    <button class="chip" type="button" data-t="ありがとう">ありがとう</button>
+    <button class="chip" type="button" data-t="表示">表示</button>
+    <button class="chip" type="button" data-t="café">café</button>
+  </div>
+  <div id="moji-out" aria-live="polite"></div>
+</div>
+<script type="text/plain" id="sjis-src">// 文字列を Shift_JIS のバイト列にする小さな関数（第7章 2節）
+// Node.js の TextDecoder は Shift_JIS を「読む」ことはできるが、「書く」（TextEncoder）は UTF-8 しかできない。
+// そこで、Shift_JIS の2バイト文字の範囲をすべて読んでみて、「文字 → バイト」の表を逆に作る。
+// 外部のパッケージ（iconv-lite など）を使わずに文字化けの実験をするためのもので、実用には iconv-lite などを使う。
+
+const decoder = new TextDecoder('shift_jis');
+const table = new Map();
+
+// 2バイト文字の1バイト目は 0x81〜0x9F と 0xE0〜0xFC、2バイト目は 0x40〜0xFC（0x7F を除く）
+for (const lead of [...range(0x81, 0x9f), ...range(0xe0, 0xfc)]) {
+  for (const trail of range(0x40, 0xfc)) {
+    if (trail === 0x7f) continue;
+    const ch = decoder.decode(Uint8Array.of(lead, trail));
+    if (ch.length === 1 && ch !== '�' && !table.has(ch)) table.set(ch, [lead, trail]);
+  }
+}
+// 1バイトの半角カタカナ（0xA1〜0xDF）
+for (const b of range(0xa1, 0xdf)) table.set(decoder.decode(Uint8Array.of(b)), [b]);
+
+function* range(from, to) {
+  for (let i = from; i <= to; i++) yield i;
+}
+
+/** 文字列を Shift_JIS の Buffer にする。表せない文字は ? にする */
+export function encodeShiftJis(text) {
+  const bytes = [];
+  for (const ch of text) {
+    const code = ch.codePointAt(0);
+    if (code < 0x80) bytes.push(code);
+    else bytes.push(...(table.get(ch) ?? [0x3f]));
+  }
+  return Buffer.from(bytes);
+}</script>
+<h3 id="s2-3">2.3 手を動かす: charset を付けないとどうなるか</h3>
+<p><code>~/dev/ch07/charset-server.mjs</code> を作ります（完成形は <a href="#f-samples-charset-server-mjs">samples/charset-server.mjs</a>）。</p>
+<pre class="code js">import http from &#x27;node:http&#x27;;
+
+const html = &#x27;&lt;!doctype html&gt;&lt;title&gt;実験&lt;/title&gt;&lt;h1&gt;こんにちは、世界&lt;/h1&gt;\n&#x27;;
+
+const server = http.createServer((req, res) =&gt; {
+  if (req.url === &#x27;/utf8&#x27;) {
+    res.setHeader(&#x27;Content-Type&#x27;, &#x27;text/html; charset=utf-8&#x27;);
+    res.end(html);
+  } else if (req.url === &#x27;/no-charset&#x27;) {
+    res.setHeader(&#x27;Content-Type&#x27;, &#x27;text/html&#x27;);
+    res.end(html);
+  } else {
+    res.statusCode = 404;
+    res.end();
+  }
+});
+
+server.listen(8101, &#x27;127.0.0.1&#x27;, () =&gt; {
+  console.log(&#x27;http://127.0.0.1:8101/utf8 と /no-charset で待ち受けています&#x27;);
+});</pre>
+<p>ブラウザで <code>http://127.0.0.1:8101/utf8</code> と <code>http://127.0.0.1:8101/no-charset</code> を開いて比べます。<code>/no-charset</code> は <code>ã“ã‚“…</code> のように化けるはずです（ブラウザや Mac の言語の設定によっては、推測が当たって正しく表示されることもあります）。</p>
+<p>ブラウザは、次の順に文字コードを決めます。</p>
+<ol><li><code>Content-Type</code> ヘッダの <code>charset</code></li><li>HTML の中の <code>&lt;meta charset=&quot;...&quot;&gt;</code>（ファイルの先頭近くに書く）</li><li>ブラウザの推測</li></ol>
+<p>推測に頼ると、ある人の環境では読めて、別の人の環境では化ける、ということが起きます。<strong>サーバは必ず <code>charset=utf-8</code> を付け、HTML にも <code>&lt;meta charset=&quot;utf-8&quot;&gt;</code> を書く</strong>のが基本です。Flask の <code>return &quot;こんにちは&quot;</code> が化けなかったのは、Flask が <code>charset=utf-8</code> を自動で付けていたからです。<code>node:http</code> は付けないので、自分で付けます。</p>
+<h2 id="s3" data-toc="3. Cookie">3. Cookie</h2>
+<h3 id="s3-1">3.1 状態を覚える仕組み</h3>
+<p>HTTP はステートレスです（第6章1節）。そこで、サーバがブラウザに<strong>小さな値を預け</strong>、ブラウザが次から毎回それを送り返す仕組みが <strong>Cookie</strong> です。</p>
+<pre class="code sh">ブラウザ                                            サーバ
+  │ ── GET / ──────────────────────────────────────▶ │
+  │ ◀── 200  Set-Cookie: visits=1; Max-Age=600 ──── │  ← 「これを覚えておいて」
+  │ ── GET /   Cookie: visits=1 ───────────────────▶ │  ← 次から自動で付ける
+  │ ◀── 200  Set-Cookie: visits=2; Max-Age=600 ──── │</pre>
+<h3 id="s3-2">3.2 手を動かす: 訪問回数を数える</h3>
+<p><code>~/dev/ch07/cookie-server.mjs</code>（完成形は <a href="#f-samples-cookie-server-mjs">samples/cookie-server.mjs</a>）:</p>
+<pre class="code js">import http from &#x27;node:http&#x27;;
+
+// &#x27;a=1; b=2&#x27; → { a: &#x27;1&#x27;, b: &#x27;2&#x27; }
+function parseCookies(header) {
+  const cookies = {};
+  if (header === undefined) return cookies;
+  for (const part of header.split(&#x27;; &#x27;)) {
+    const [name, value] = part.split(&#x27;=&#x27;);
+    cookies[name] = value;
+  }
+  return cookies;
+}
+
+const server = http.createServer((req, res) =&gt; {
+  const cookies = parseCookies(req.headers.cookie);
+  const visits = Number(cookies.visits ?? 0) + 1;
+
+  res.setHeader(&#x27;Set-Cookie&#x27;, `visits=${visits}; Max-Age=600; Path=/; HttpOnly`);
+  res.setHeader(&#x27;Content-Type&#x27;, &#x27;text/plain; charset=utf-8&#x27;);
+  res.end(`${visits} 回目の訪問です。届いた Cookie: ${req.headers.cookie ?? &#x27;（なし）&#x27;}\n`);
+});
+
+server.listen(8102, &#x27;127.0.0.1&#x27;, () =&gt; {
+  console.log(&#x27;http://127.0.0.1:8102/ で待ち受けています&#x27;);
+});</pre>
+<p>ブラウザが送る <code>Cookie</code> ヘッダは <code>visits=1; theme=dark</code> のように <code>; </code> で区切られているので、<code>split</code> で分けてオブジェクトにします（第6章5.4節のヘッダと同じ考え方）。<code>req.headers.cookie</code> は <code>req.headers[&#x27;cookie&#x27;]</code> と同じ意味です（名前に <code>-</code> が無いときは <code>.</code> で書けます）。</p>
+<p>curl では、<code>-c ファイル</code> で受け取った Cookie を保存し、<code>-b ファイル</code> で送ります。</p>
+<div class="sim" data-sim="te-s3-2-1"></div>
+<p>ブラウザでも <code>http://127.0.0.1:8102/</code> を何度か再読み込みし、DevTools の <strong>Application</strong> タブ → <strong>Cookies</strong> で中身を見てみましょう。</p>
+<p>最後に、<code>-b</code> に<strong>自分で書いた値</strong>を渡してみます。</p>
+<div class="sim" data-sim="te-s3-2-2"></div>
+<p><strong>Cookie は利用者が自由に書き換えられます。</strong> サーバは信じてしまいました。そのため、ログイン状態のような大事な情報は、Cookie に<strong>推測できないランダムな ID</strong> だけを入れ、中身はサーバ側に保存します（第4部 第22章）。Flask の <code>session</code> は、中身に<strong>改ざんを見破れる署名</strong>を付けていました（署名は第8章）。</p>
+<div class="fig" id="cookie-lab">
+  <div class="fig-title">試す: ブラウザと Cookie（サーバは本物のコード）</div>
+  <p class="fig-note">サーバは <code>samples/cookie-server.mjs</code> のコードそのものを、ページの中で動かしています（<code>node:http</code> の代わりに小さな偽物）。ブラウザの側（Cookie を保存して、次のリクエストに付ける）は、決まり（RFC 6265）をまねた模型です。時計はページの中だけの時計です。</p>
+  <div class="row">
+    <button class="btn primary" type="button" data-ck="open">http://127.0.0.1:8102/ を開く</button>
+    <button class="btn" type="button" data-ck="wait">5分たつ</button>
+    <button class="btn" type="button" data-ck="js">JavaScript で document.cookie を読む</button>
+    <button class="chip" type="button" data-ck="clear">Cookie を消す</button>
+  </div>
+  <div class="lab-grid">
+    <div>
+      <div class="lab-h">ブラウザが保存している Cookie（127.0.0.1）</div>
+      <div class="kv" id="ck-jar"></div>
+      <div class="lab-h">送ったリクエスト</div><pre class="wire" id="ck-req" data-empty="（まだ開いていない）"></pre>
+    </div>
+    <div>
+      <div class="lab-h">届いたレスポンス</div><pre class="wire" id="ck-res" data-empty="（まだ開いていない）"></pre>
+    </div>
+  </div>
+  <div class="verdict" id="ck-v" aria-live="polite"></div>
+</div>
+<script type="text/plain" id="cookie-src">// 訪問回数を Cookie で数えるサーバ（第7章 3節で書くものの完成形）
+// 使い方: node cookie-server.mjs        curl -c c.txt -b c.txt http://127.0.0.1:8102/
+import http from 'node:http';
+
+// 'a=1; b=2' → { a: '1', b: '2' }
+function parseCookies(header) {
+  const cookies = {};
+  if (header === undefined) return cookies;
+  for (const part of header.split('; ')) {
+    const [name, value] = part.split('=');
+    cookies[name] = value;
+  }
+  return cookies;
+}
+
+const server = http.createServer((req, res) => {
+  const cookies = parseCookies(req.headers.cookie);
+  const visits = Number(cookies.visits ?? 0) + 1;
+
+  res.setHeader('Set-Cookie', `visits=${visits}; Max-Age=600; Path=/; HttpOnly`);
+  res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+  res.end(`${visits} 回目の訪問です。届いた Cookie: ${req.headers.cookie ?? '（なし）'}\n`);
+});
+
+server.listen(8102, '127.0.0.1', () => {
+  console.log('http://127.0.0.1:8102/ で待ち受けています');
+});</script>
+<h3 id="s3-3">3.3 Cookie の属性</h3>
+<p><code>Set-Cookie: visits=2; Max-Age=600; Path=/; HttpOnly</code> の <code>;</code> 以降は<strong>属性</strong>で、ブラウザに「どう扱うか」を指示します。ブラウザが送り返す <code>Cookie</code> ヘッダには、<code>visits=2</code> だけが入ります。</p>
+<div class="tbl"><table><tr><th>属性</th><th>意味</th><th>省略すると</th></tr><tr><td><code>Max-Age=秒</code></td><td>いつまで覚えておくか。<code>Max-Age=0</code> で<strong>すぐ消す</strong></td><td>ブラウザを閉じると消える</td></tr><tr><td><code>Path=/</code></td><td>どのパスへのリクエストに付けるか</td><td>受け取ったパスのフォルダ</td></tr><tr><td><code>Domain=example.com</code></td><td>サブドメインにも送る</td><td>受け取ったホストだけ</td></tr><tr><td><code>Secure</code></td><td>HTTPS のときだけ送る（第8章）</td><td>HTTP でも送る</td></tr><tr><td><code>HttpOnly</code></td><td>JavaScript（<code>document.cookie</code>）から読めなくする</td><td>読める</td></tr><tr><td><code>SameSite=Lax</code> / <code>Strict</code> / <code>None</code></td><td>他のサイトからのリクエストに付けるか（第9章）</td><td>ブラウザの既定（Chrome は <code>Lax</code>）</td></tr></table></div>
+<p>Cookie の値には <code>;</code> や空白、日本語をそのまま入れられません。入れるときは、<strong>パーセントエンコード</strong>します。</p>
+<div class="sim" data-sim="te-s3-3-1"></div>
+<p><code>encodeURIComponent</code> は、文字列を UTF-8 のバイトにして、英数字など以外を <code>%E5</code> のような形にします。<code>decodeURIComponent</code> で元に戻せます。URL のクエリ（<code>?q=...</code>）でも同じ形を使います。</p>
+<h2 id="s4" data-toc="4. リダイレクト">4. リダイレクト</h2>
+<h3 id="s4-1">4.1 手を動かす: リダイレクトを返す</h3>
+<p><strong>リダイレクト</strong>は「求めるものは別の URL にある」と伝えるレスポンスです。3xx のステータスコードと、移動先を書いた <strong><code>Location</code></strong> ヘッダを返すと、ブラウザは自動でその URL にリクエストし直します。</p>
+<p><code>~/dev/ch07/redirect-server.mjs</code>（完成形は <a href="#f-samples-redirect-server-mjs">samples/redirect-server.mjs</a>）:</p>
+<pre class="code js">import http from &#x27;node:http&#x27;;
+
+const server = http.createServer((req, res) =&gt; {
+  console.log(`${req.method} ${req.url}`);
+  res.setHeader(&#x27;Content-Type&#x27;, &#x27;text/plain; charset=utf-8&#x27;);
+
+  if (req.url === &#x27;/old&#x27;) {
+    res.statusCode = 301;
+    res.setHeader(&#x27;Location&#x27;, &#x27;/new&#x27;);
+    res.end(&#x27;/new に移動しました\n&#x27;);
+  } else if (req.url === &#x27;/new&#x27;) {
+    res.end(&#x27;新しいページです\n&#x27;);
+  } else if (req.method === &#x27;POST&#x27; &amp;&amp; req.url === &#x27;/memo&#x27;) {
+    res.statusCode = 303;
+    res.setHeader(&#x27;Location&#x27;, &#x27;/done&#x27;);
+    res.end();
+  } else if (req.url === &#x27;/done&#x27;) {
+    res.end(&#x27;保存しました\n&#x27;);
+  } else {
+    res.statusCode = 404;
+    res.end(&#x27;見つかりません\n&#x27;);
+  }
+});
+
+server.listen(8103, &#x27;127.0.0.1&#x27;, () =&gt; {
+  console.log(&#x27;http://127.0.0.1:8103/ で待ち受けています&#x27;);
+});</pre>
+<div class="sim" data-sim="te-s4-1-1"></div>
+<p>サーバのターミナルを見ると、<code>POST /memo</code> の次に <code>GET /done</code> が届いています。303 は「結果は別の URL を <strong>GET で</strong>見て」という意味だからです。ブラウザで <code>http://127.0.0.1:8103/old</code> を開くと、アドレスバーが <code>/new</code> に変わります。</p>
+<h3 id="s4-2">4.2 5種類のリダイレクト</h3>
+<div class="tbl"><table><tr><th>コード</th><th>意味</th><th>移動し直すときのメソッド</th><th>主な使いどころ</th></tr><tr><td><strong>301</strong> Moved Permanently</td><td>恒久的に移動した</td><td>POST が GET に変わることがある</td><td>URL の変更（GET のページ）</td></tr><tr><td><strong>302</strong> Found</td><td>一時的に移動した</td><td>POST が GET に変わることがある</td><td>昔からの「とりあえずのリダイレクト」。Flask の <code>redirect()</code> の既定</td></tr><tr><td><strong>303</strong> See Other</td><td>結果は別の URL で見て</td><td><strong>必ず GET</strong></td><td>フォームの POST の後に結果のページへ（第10章）</td></tr><tr><td><strong>307</strong> Temporary Redirect</td><td>一時的に移動した</td><td><strong>変えない</strong>（POST は POST のまま、ボディも送り直す）</td><td>メソッドを保ちたい一時的な移動</td></tr><tr><td><strong>308</strong> Permanent Redirect</td><td>恒久的に移動した</td><td><strong>変えない</strong></td><td>API の URL の恒久的な変更</td></tr></table></div>
+<p><code>samples/lab-server.mjs</code> の <code>/redirect/NNN</code> で、5種類を一度に比べられます。</p>
+<div class="sim" data-sim="te-s4-2-1"></div>
+<p>（<code>for c in ...; do ...; done</code> は第1章の <code>for</code>、<code>tr &#x27;\n&#x27; &#x27; &#x27;</code> は「改行を空白に置き換える」コマンドです。）</p>
+<p><strong>恒久的なリダイレクト（301・308）はブラウザに保存されます。</strong> 間違えて 301 を返すと、サーバを直してもブラウザが古いリダイレクトを使い続けることがあります。確信が持てないうちは 302・303・307 を使います。</p>
+<h2 id="s5" data-toc="5. キャッシュ">5. キャッシュ</h2>
+<h3 id="s5-1">5.1 2つの段階</h3>
+<p>ロゴの画像や CSS は、毎回ダウンロードし直すのは無駄です。ブラウザや途中の中継サーバ（CDN）は、レスポンスを保存しておいて使い回します。これが <strong>HTTP キャッシュ</strong>です。</p>
+<div class="tbl"><table><tr><th>段階</th><th>仕組み</th><th>サーバとの通信</th></tr><tr><td><strong>新鮮な間はそのまま使う</strong></td><td><code>Cache-Control: max-age=秒</code> の間は、保存したものを使う</td><td><strong>無し</strong></td></tr><tr><td><strong>古くなったら確認する</strong></td><td>「手元のものはまだ使える？」と聞く。変わっていなければ <code>304 Not Modified</code>（ボディなし）</td><td>有り（でも軽い）</td></tr></table></div>
+<div class="tbl"><table><tr><th>Cache-Control</th><th>意味</th></tr><tr><td><code>max-age=3600</code></td><td>3600秒間は新鮮。その間はサーバに聞かずに使う</td></tr><tr><td><code>no-cache</code></td><td>保存してよいが、<strong>使う前に毎回確認する</strong>（「キャッシュしない」ではない）</td></tr><tr><td><code>no-store</code></td><td><strong>保存してはいけない</strong>（個人情報や銀行の画面など）</td></tr><tr><td><code>private</code></td><td>ブラウザだけが保存してよい（CDN は保存しない）。人ごとに違うページ</td></tr><tr><td><code>public</code></td><td>CDN などの共有のキャッシュも保存してよい</td></tr><tr><td><code>immutable</code></td><td>新鮮な間は、再読み込みされても確認しなくてよい</td></tr></table></div>
+<h3 id="s5-2">5.2 手を動かす: max-age</h3>
+<p><code>~/dev/ch07/cache-server.mjs</code> を作ります（完成形は <a href="#f-samples-cache-server-mjs">samples/cache-server.mjs</a>）。まず <code>/time</code> だけを書きます。</p>
+<pre class="code js">import http from &#x27;node:http&#x27;;
+
+const server = http.createServer((req, res) =&gt; {
+  console.log(`${req.method} ${req.url} If-None-Match: ${req.headers[&#x27;if-none-match&#x27;] ?? &#x27;（なし）&#x27;}`);
+  res.setHeader(&#x27;Content-Type&#x27;, &#x27;text/plain; charset=utf-8&#x27;);
+
+  if (req.url === &#x27;/time&#x27;) {
+    res.setHeader(&#x27;Cache-Control&#x27;, &#x27;max-age=10&#x27;);
+    res.end(`今は ${new Date().toLocaleTimeString(&#x27;ja-JP&#x27;)} です\n`);
+  } else {
+    res.statusCode = 404;
+    res.end(&#x27;見つかりません\n&#x27;);
+  }
+});
+
+server.listen(8104, &#x27;127.0.0.1&#x27;, () =&gt; {
+  console.log(&#x27;http://127.0.0.1:8104/ で待ち受けています&#x27;);
+});</pre>
+<p>ブラウザで <code>http://127.0.0.1:8104/time</code> を開き、<strong>アドレスバーをクリックして Return</strong> を何度か押します。10秒間は同じ時刻が表示され、サーバのターミナルにもリクエストが表示されません。DevTools の Status には <code>(disk cache)</code> などと出ます。</p>
+<div class="note"><p><code>⌘ + R</code>（再読み込み）は、ブラウザが「確認してから使う」に切り替えることがあり、<code>⌘ + Shift + R</code>（強制再読み込み）はキャッシュを使いません。キャッシュの実験は、アドレスバーで Return を押して行います。</p></div>
+<h3 id="s5-3">5.3 手を動かす: ETag と 304</h3>
+<p>古くなったときの確認には、<strong>ETag</strong>（中身の版を表す文字列）を使います。</p>
+<pre class="code sh">ブラウザ                                                  サーバ
+  │ ── GET /news ─────────────────────────────────────────▶ │
+  │ ◀── 200  ETag: &quot;0436ec1e&quot;  Cache-Control: no-cache ─── │
+  │ ── GET /news   If-None-Match: &quot;0436ec1e&quot; ─────────────▶ │  ← 「手元のはこの版です」
+  │ ◀── 304 Not Modified（ボディなし） ──────────────────── │  ← 「それを使って」</pre>
+<p>ETag には、中身の<strong>ハッシュ</strong>（中身から計算した短い値。中身が1文字でも変われば、まったく違う値になる。第8章で詳しく学ぶ）がよく使われます。Node.js では次のように計算します。</p>
+<div class="sim" data-sim="te-s5-3-1"></div>
+<p>（REPL では <code>import</code> 文が使えないので、<code>import(...)</code> という形で読み込んでいます。ファイルの中では、ふつうに <code>import crypto from &#x27;node:crypto&#x27;;</code> と書きます。）</p>
+<div class="tbl"><table><tr><th>書き方</th><th>意味</th></tr><tr><td><code>crypto.createHash(&#x27;sha256&#x27;)</code></td><td>SHA-256 という方法でハッシュを計算する準備</td></tr><tr><td><code>.update(中身)</code></td><td>計算したい中身を渡す</td></tr><tr><td><code>.digest(&#x27;hex&#x27;)</code></td><td>結果を16進数の文字列で受け取る（64文字）</td></tr></table></div>
+<p><code>cache-server.mjs</code> の先頭に <code>import crypto from &#x27;node:crypto&#x27;;</code> を足し、<code>/news</code> を足します。</p>
+<pre class="code js">  } else if (req.url === &#x27;/news&#x27;) {
+    const version = Math.floor(Date.now() / 30000);            // 30秒ごとに 1 増える数
+    const body = `ニュース 第 ${version} 版\n`;
+    const etag = `&quot;${crypto.createHash(&#x27;sha256&#x27;).update(body).digest(&#x27;hex&#x27;).slice(0, 16)}&quot;`;
+    res.setHeader(&#x27;ETag&#x27;, etag);
+    res.setHeader(&#x27;Cache-Control&#x27;, &#x27;no-cache&#x27;);
+
+    if (req.headers[&#x27;if-none-match&#x27;] === etag) {
+      res.statusCode = 304;
+      res.end();
+    } else {
+      res.end(body);
+    }</pre>
+<div class="sim" data-sim="te-s5-3-2"></div>
+<p>ETag はダブルクォート <code>&quot;</code> も含めて1つの値です。<code>Math.floor(x)</code> は小数点以下を切り捨てます。30秒たつと中身が変わり、同じ <code>If-None-Match</code> を送っても 200 と新しい ETag が返ります。ブラウザで開いて <code>⌘ + R</code> を押すと、DevTools に <code>304</code> が並びます。</p>
+<p>ETag の代わりに更新日時を使う方法（<code>Last-Modified</code> と <code>If-Modified-Since</code>）もあります。</p>
+<div class="fig" id="cache-lab">
+  <div class="fig-title">試す: キャッシュと 304（サーバは本物のコード）</div>
+  <p class="fig-note">サーバは <code>samples/cache-server.mjs</code> のコードそのもの（ETag も、ページの中の SHA-256 で本物と同じ値になる）です。ブラウザの側（新鮮かどうかを決め、古ければ <code>If-None-Match</code> で確かめる）は模型です。「アドレスバーで Return」で開き、時計を進めて、サーバのターミナルに何が出るかを見てください。</p>
+  <div class="row"><span class="fig-note">開くページ:</span>
+    <button class="chip" type="button" data-url="/time" aria-pressed="true">/time（max-age=10）</button>
+    <button class="chip" type="button" data-url="/news">/news（ETag と no-cache）</button>
+  </div>
+  <div class="row" style="margin-top:8px">
+    <button class="btn primary" type="button" data-ca="open">アドレスバーで Return</button>
+    <button class="btn" type="button" data-ca="hard">⌘ + Shift + R（強制）</button>
+    <button class="btn" type="button" data-ca="t5">5秒たつ</button>
+    <button class="btn" type="button" data-ca="t30">30秒たつ</button>
+    <button class="chip" type="button" data-ca="reset">キャッシュを空にする</button>
+  </div>
+  <div class="kv" id="ca-clock"></div>
+  <div class="lab-grid">
+    <div><div class="lab-h">DevTools の Network（新しいものが下）</div><ol class="lab-log" id="ca-net"></ol></div>
+    <div><div class="lab-h">サーバのターミナル</div><pre class="wire" id="ca-term" data-empty="（何も届いていない）"></pre><div class="lab-h">画面に出た文字</div><pre class="wire" id="ca-page" data-empty="（まだ開いていない）"></pre></div>
+  </div>
+</div>
+<script type="text/plain" id="cache-src">// キャッシュの実験をするサーバ（第7章 5節で書くものの完成形）
+// 使い方: node cache-server.mjs        ブラウザで http://127.0.0.1:8104/time 、curl -i http://127.0.0.1:8104/news
+import http from 'node:http';
+import crypto from 'node:crypto';
+
+const server = http.createServer((req, res) => {
+  console.log(`${req.method} ${req.url} If-None-Match: ${req.headers['if-none-match'] ?? '（なし）'}`);
+  res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+
+  if (req.url === '/time') {
+    // 10秒間は、サーバに聞かずに保存したものを使ってよい
+    res.setHeader('Cache-Control', 'max-age=10');
+    res.end(`今は ${new Date().toLocaleTimeString('ja-JP')} です\n`);
+  } else if (req.url === '/news') {
+    // 中身は30秒ごとに変わる
+    const version = Math.floor(Date.now() / 30000);
+    const body = `ニュース 第 ${version} 版\n`;
+    // 中身のハッシュから ETag を作る。中身が同じなら、いつ作っても同じ ETag になる
+    const etag = `"${crypto.createHash('sha256').update(body).digest('hex').slice(0, 16)}"`;
+    res.setHeader('ETag', etag);
+    res.setHeader('Cache-Control', 'no-cache'); // 使う前に毎回確認して
+
+    if (req.headers['if-none-match'] === etag) {
+      res.statusCode = 304; // 手元のものを使って（ボディは送らない）
+      res.end();
+    } else {
+      res.end(body);
+    }
+  } else {
+    res.statusCode = 404;
+    res.end('見つかりません\n');
+  }
+});
+
+server.listen(8104, '127.0.0.1', () => {
+  console.log('http://127.0.0.1:8104/ で待ち受けています');
+});</script>
+<h3 id="s5-4">5.4 よく使う組み合わせ</h3>
+<div class="tbl"><table><tr><th>リソース</th><th>Cache-Control</th><th>理由</th></tr><tr><td>ファイル名にハッシュが入った JS・CSS（<code>app.3f9a1c.js</code>）</td><td><code>max-age=31536000, immutable</code></td><td>中身が変わればファイル名が変わるので、1年キャッシュしてよい</td></tr><tr><td>HTML（<code>index.html</code>）</td><td><code>no-cache</code> + ETag</td><td>新しい JS・CSS の名前を知るために、毎回確認する</td></tr><tr><td>ログインした人ごとの API</td><td><code>private, no-cache</code></td><td>CDN に保存されると他の人に見えてしまう</td></tr><tr><td>個人情報・決済の画面</td><td><code>no-store</code></td><td>ディスクに残さない</td></tr></table></div>
+<h2 id="s6" data-toc="6. 圧縮">6. 圧縮</h2>
+<h3 id="s6-1">6.1 手を動かす: gzip で返す</h3>
+<p>テキストは、圧縮するとずっと小さくなります。ブラウザは <code>Accept-Encoding</code> で「この圧縮方式なら読める」と伝え、サーバは選んだ方式で圧縮し、<code>Content-Encoding</code> で伝えます。</p>
+<p><code>~/dev/ch07/gzip-server.mjs</code>（完成形は <a href="#f-samples-gzip-server-mjs">samples/gzip-server.mjs</a>）:</p>
+<pre class="code js">import http from &#x27;node:http&#x27;;
+import zlib from &#x27;node:zlib&#x27;;
+
+let big = &#x27;&#x27;;
+for (let i = 1; i &lt;= 1000; i++) {
+  big += `${i} 行目: 今日の天気は晴れです。\n`;
+}
+
+const server = http.createServer((req, res) =&gt; {
+  res.setHeader(&#x27;Content-Type&#x27;, &#x27;text/plain; charset=utf-8&#x27;);
+  res.setHeader(&#x27;Vary&#x27;, &#x27;Accept-Encoding&#x27;);
+
+  const accept = req.headers[&#x27;accept-encoding&#x27;] ?? &#x27;&#x27;;
+  if (accept.includes(&#x27;gzip&#x27;)) {
+    res.setHeader(&#x27;Content-Encoding&#x27;, &#x27;gzip&#x27;);
+    res.end(zlib.gzipSync(big));
+  } else {
+    res.end(big);
+  }
+});
+
+server.listen(8105, &#x27;127.0.0.1&#x27;, () =&gt; {
+  console.log(&#x27;http://127.0.0.1:8105/big で待ち受けています&#x27;);
+});</pre>
+<div class="tbl"><table><tr><th>書き方</th><th>意味</th></tr><tr><td><code>zlib.gzipSync(文字列)</code></td><td>gzip で圧縮したバイト列を返す</td></tr><tr><td><code>文字列.includes(&#x27;gzip&#x27;)</code></td><td><code>gzip</code> という文字を含むか（<code>true</code> / <code>false</code>）</td></tr></table></div>
+<div class="sim" data-sim="te-s6-1-1"></div>
+<p><code>%{size_download}</code> は「受け取ったボディのバイト数」です。同じ形の繰り返しが多いので、45KB が 2.6KB になりました。<code>identity</code> は「圧縮しないで」という意味です。一方、PNG・JPEG・動画は<strong>もともと圧縮されている</strong>ので、さらに圧縮してもほとんど小さくなりません。</p>
+<div class="tbl"><table><tr><th>方式</th><th>特徴</th></tr><tr><td><code>gzip</code></td><td>昔からある。どこでも使える</td></tr><tr><td><code>br</code>（Brotli）</td><td>gzip より小さくなることが多い。ブラウザは HTTPS のときだけ対応を伝える</td></tr><tr><td><code>zstd</code></td><td>新しい方式</td></tr></table></div>
+<h3 id="s6-2">6.2 Vary</h3>
+<p>同じ URL でも、<code>Accept-Encoding</code> によって中身（gzip か、そのままか）が変わります。そこで <strong><code>Vary: Accept-Encoding</code></strong> を付けて、「このレスポンスは <code>Accept-Encoding</code> によって変わる」とキャッシュに伝えます。付け忘れると、CDN が gzip のレスポンスを保存し、gzip を読めないクライアントにもそれを返してしまいます。</p>
+<h2 id="s7" data-toc="7. コンテンツネゴシエーション">7. コンテンツネゴシエーション</h2>
+<p>圧縮と同じように、クライアントが「何が欲しいか」を伝え、サーバが選ぶ仕組みを<strong>コンテンツネゴシエーション</strong>と言います。</p>
+<div class="tbl"><table><tr><th>リクエストのヘッダ</th><th>伝えること</th><th>例</th></tr><tr><td><code>Accept</code></td><td>欲しいデータの種類</td><td><code>text/html,...;q=0.9,*/*;q=0.8</code>（ブラウザ）、<code>application/json</code></td></tr><tr><td><code>Accept-Language</code></td><td>欲しい言語</td><td><code>ja,en-US;q=0.9,en;q=0.8</code></td></tr><tr><td><code>Accept-Encoding</code></td><td>読める圧縮方式</td><td><code>gzip, deflate, br, zstd</code></td></tr></table></div>
+<p><code>q=</code> は<strong>優先度</strong>（0〜1、省略すると1）です。<code>ja,en-US;q=0.9,en;q=0.8</code> は「日本語がいちばん、次にアメリカ英語、次に英語」という意味です。REPL で分けてみます。</p>
+<div class="sim" data-sim="te-s7-1"></div>
+<p><code>lab-server.mjs</code> の <code>/greet</code> は、<code>Accept-Language</code> と <code>Accept</code> を見て、言語と形式を選びます。</p>
+<div class="sim" data-sim="te-s7-2"></div>
+<p>選んだ結果が変わるので、レスポンスには <code>Vary: Accept, Accept-Language</code> を付けます。</p>
+<h2 id="s8" data-toc="8. 手を動かす: node --test で関数を確かめる">8. 手を動かす: node --test で関数を確かめる</h2>
+<p>この先の練習問題では、「用意されたテストが全部通るように関数を作る」問題が出てきます。Node.js に組み込まれたテストの仕組み <strong><code>node --test</code></strong> を、小さな例で試しておきます（テストは第11部で詳しく学びます）。</p>
+<p><code>~/dev/ch07/sum.mjs</code>:</p>
+<pre class="code js">export function sum(numbers) {
+  let total = 0;
+  for (const n of numbers) {
+    total += n;
+  }
+  return total;
+}</pre>
+<p><code>~/dev/ch07/sum.test.mjs</code>:</p>
+<pre class="code js">import { test } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import { sum } from &#x27;./sum.mjs&#x27;;
+
+test(&#x27;sum: 合計を返す&#x27;, () =&gt; {
+  assert.equal(sum([1, 2, 3]), 6);
+});
+
+test(&#x27;sum: 空の配列なら 0&#x27;, () =&gt; {
+  assert.equal(sum([]), 0);
+});</pre>
+<div class="sim" data-sim="te-s8-1"></div>
+<div class="tbl"><table><tr><th>書き方</th><th>意味</th></tr><tr><td><code>test(&#x27;名前&#x27;, () =&gt; { ... })</code></td><td>テストを1つ登録する。中で何も失敗しなければ合格（✔）</td></tr><tr><td><code>assert.equal(実際, 期待)</code></td><td>2つが同じでなければ失敗にする</td></tr><tr><td><code>assert.deepEqual(実際, 期待)</code></td><td>オブジェクトや配列の<strong>中身</strong>が同じでなければ失敗にする</td></tr><tr><td><code>node --test ファイル</code></td><td>テストを実行して、結果をまとめて表示する</td></tr><tr><td><code>node --test --test-name-pattern=sum ファイル</code></td><td>名前に <code>sum</code> を含むテストだけを実行する</td></tr></table></div>
+<p><code>sum.mjs</code> の <code>total += n</code> を <code>total -= n</code> に変えて、もう一度実行してみましょう。✖ と、期待した値と実際の値の違いが表示されます。</p>
+<p>（Node.js の版によっては、表示の形が少し違います。<code>pass</code> と <code>fail</code> の数を見れば十分です。）</p>
+<h2 id="s9" data-toc="9. HTTP/1.1、HTTP/2、HTTP/3">9. HTTP/1.1、HTTP/2、HTTP/3</h2>
+<p>HTTP/1.1 では、1つの接続で<strong>1つずつ順番に</strong>しか返せません（第6章10節）。ブラウザは1つのサイトに6本ほどの接続を作りますが、画像や JS が100個あるページでは足りません。</p>
+<div class="tbl"><table><tr><th></th><th>運び方</th><th>工夫</th></tr><tr><td><strong>HTTP/2</strong>（2015年）</td><td>1本の TCP 接続</td><td>バイナリの「フレーム」で運び、複数のリクエストを<strong>同時に</strong>やり取りする（多重化）。ヘッダは圧縮し、名前は小文字</td></tr><tr><td><strong>HTTP/3</strong>（2022年）</td><td><strong>UDP の上の QUIC</strong>（第5章4.5節）</td><td>TCP で1つのパケットがなくなると全部が待たされる問題を無くした。接続の準備も速い</td></tr></table></div>
+<p>意味の部分（メソッド・ステータス・ヘッダ・ボディ）は、どれも同じです。Chrome で実在のサイトを開き、Network タブの <strong>Protocol</strong> 列を見ると、<code>h2</code> や <code>h3</code> が並んでいるはずです。ブラウザは HTTP/2・3 を <strong>HTTPS のときだけ</strong>使うので、この教材の <code>127.0.0.1</code> のサーバはどれも <code>http/1.1</code> です。実際のアプリでは、Node.js のサーバは HTTP/1.1 で動かし、手前の CDN などが HTTP/2・3 と HTTPS を担当する構成がよく使われます（第12部）。</p>
+<h2 id="summary" data-toc="まとめ">まとめ</h2>
+<ul><li><code>Content-Type</code> はボディの種類を伝える。違う文字コードで読むと化けるので、<code>charset=utf-8</code> を必ず付ける。</li><li>Cookie は、<code>Set-Cookie</code> でブラウザに預け、<code>Cookie</code> で送り返してもらう値。属性で扱いを指示する。利用者が書き換えられるので、信じてはいけない。</li><li>リダイレクトは 3xx と <code>Location</code>。POST の後に結果を見せるなら 303、メソッドを保つなら 307・308。</li><li>キャッシュは「<code>max-age</code> の間はそのまま使う」と「ETag で確認して 304」の2段階。<code>no-cache</code> は確認、<code>no-store</code> は保存しない。</li><li><code>Accept-*</code> で希望を伝え、サーバが選ぶ。選んだ結果が変わるときは <code>Vary</code> を付ける。</li><li><code>node --test</code> で、関数がテストのとおりに動くか確かめられる。</li></ul>
+<h2 id="practice" data-toc="練習問題へ">練習問題</h2>
+<p><a href="#exercises">exercises/README.md</a> に12問あります（基本5問、応用4問、発展3問）。解答は <a href="#exercises">solutions/README.md</a> です。</p>
+<h2 id="refs" data-toc="参考資料">参考資料</h2>
+<ul><li>MDN「HTTP キャッシュ」: <a href="https://developer.mozilla.org/ja/docs/Web/HTTP/Caching" target="_blank" rel="noopener">https://developer.mozilla.org/ja/docs/Web/HTTP/Caching</a></li><li>MDN「HTTP Cookie の使用」: <a href="https://developer.mozilla.org/ja/docs/Web/HTTP/Cookies" target="_blank" rel="noopener">https://developer.mozilla.org/ja/docs/Web/HTTP/Cookies</a></li><li>MDN「リダイレクト」: <a href="https://developer.mozilla.org/ja/docs/Web/HTTP/Redirections" target="_blank" rel="noopener">https://developer.mozilla.org/ja/docs/Web/HTTP/Redirections</a></li><li>MDN「コンテンツネゴシエーション」: <a href="https://developer.mozilla.org/ja/docs/Web/HTTP/Content_negotiation" target="_blank" rel="noopener">https://developer.mozilla.org/ja/docs/Web/HTTP/Content_negotiation</a></li><li>Node.js ドキュメント <code>node:test</code>: <a href="https://nodejs.org/docs/latest/api/test.html" target="_blank" rel="noopener">https://nodejs.org/docs/latest/api/test.html</a></li></ul>
+<div class="pager"><a href="../../ch06-http-by-hand/html/index.html">← 前: 第6章 HTTP を手で話す</a><a href="../../ch08-https-tls/html/index.html">次: 第8章 HTTPS と TLS →</a></div>
+</article>
+</section>
+<section class="view" id="view-exercises" data-view="exercises" hidden>
+<article>
+<h2 id="ex-top" data-toc="問題の一覧">第7章 練習問題</h2>
+<p>本文（<a href="#text">../README.md</a>）の「手を動かす」を終えてから取り組んでください。模範解答は <a href="#exercises">../solutions/README.md</a> にあります。
+作るファイルは <code>~/dev/ch07/</code> に置き、コマンドもそこで実行します（本文の「読み方」でコピーした <code>samples/</code> と <code>exercises/</code> を使います）。</p>
+<div class="tbl"><table class="ex-table"><tr><th>問題</th><th>種類</th><th>テーマ</th><th>本文の節</th></tr><tr><td><a href="#ex1">1</a></td><td><span class="badge b-basic">基本</span></td><td>文字化けから原因を推理する</td><td>2.2</td></tr><tr><td><a href="#ex2">2</a></td><td><span class="badge b-basic">基本</span></td><td>meta と JSON の文字コード</td><td>2.3</td></tr><tr><td><a href="#ex3">3</a></td><td><span class="badge b-basic">基本</span></td><td>Cookie を2つ使い、消せるようにする</td><td>3</td></tr><tr><td><a href="#ex4">4</a></td><td><span class="badge b-basic">基本</span></td><td>リダイレクトを足す</td><td>4</td></tr><tr><td><a href="#ex5">5</a></td><td><span class="badge b-basic">基本</span></td><td>Cache-Control を選ぶ</td><td>5.1, 5.4</td></tr><tr><td><a href="#ex6">6</a></td><td><span class="badge b-app">応用</span></td><td>静的ファイルのサーバに ETag を付ける</td><td>5.3</td></tr><tr><td><a href="#ex7">7</a></td><td><span class="badge b-app">応用</span></td><td>Cookie を読む関数をテストで確かめる</td><td>3, 8</td></tr><tr><td><a href="#ex8">8</a></td><td><span class="badge b-app">応用</span></td><td>Brotli にも対応する</td><td>6</td></tr><tr><td><a href="#ex9">9</a></td><td><span class="badge b-app">応用</span></td><td>言語を選んであいさつするサーバ</td><td>7</td></tr><tr><td><a href="#ex10">10</a></td><td><span class="badge b-adv">発展</span></td><td>ETag の比較の決まりをすべて守る</td><td>5.3</td></tr><tr><td><a href="#ex11">11</a></td><td><span class="badge b-adv">発展</span></td><td>q の値を見て圧縮方式を選ぶ</td><td>6, 7, 8</td></tr><tr><td><a href="#ex12">12</a></td><td><span class="badge b-adv">発展</span></td><td>Set-Cookie を組み立てる関数</td><td>3.3, 8</td></tr></table></div>
+<p><strong>発展</strong>（10〜12）は、少し長めの問題です。できなくても次の章に進んでかまいません。</p>
+<h3 id="ex-check" data-toc="模範解答の確かめ方">模範解答の確かめ方</h3>
+<div class="tbl"><table><tr><th>ファイル</th><th>問題</th><th>ポート</th></tr><tr><td><a href="#f-solutions-charset-server-v2-mjs">charset-server-v2.mjs</a></td><td>2</td><td>8101</td></tr><tr><td><a href="#f-solutions-cookie-server-v2-mjs">cookie-server-v2.mjs</a></td><td>3</td><td>8102</td></tr><tr><td><a href="#f-solutions-redirect-server-v2-mjs">redirect-server-v2.mjs</a></td><td>4</td><td>8103</td></tr><tr><td><a href="#f-solutions-cached-static-server-basic-mjs">cached-static-server-basic.mjs</a></td><td>6</td><td>8110（確かめるときは 8119）</td></tr><tr><td><a href="#f-solutions-cookie-mjs">cookie.mjs</a></td><td>7・12（発展）</td><td>—</td></tr><tr><td><a href="#f-solutions-gzip-server-v2-mjs">gzip-server-v2.mjs</a></td><td>8</td><td>8105</td></tr><tr><td><a href="#f-solutions-greet-server-mjs">greet-server.mjs</a></td><td>9</td><td>8106</td></tr><tr><td><a href="#f-solutions-cached-static-server-mjs">cached-static-server.mjs</a></td><td>10（発展）</td><td>8110（確かめるときは 8119）</td></tr><tr><td><a href="#f-solutions-negotiate-mjs">negotiate.mjs</a></td><td>11（発展）</td><td>—</td></tr></table></div>
+<p>模範解答を動かして試すときも、<code>cp -R</code> で <code>solutions</code> を <code>~/dev/ch07/</code> にコピーしてから、<code>~/dev/ch07</code> で動かします（<code>solutions</code> と <code>exercises</code> が並んでいる必要があります）。</p>
+<pre class="code sh">$ cd ~/dev/ch07
+$ node solutions/greet-server.mjs
+$ bash exercises/check-cache.sh solutions/cached-static-server.mjs
+
+$ cd exercises                # テストは exercises で。MODULE= で、試すファイルを切り替えられる
+$ MODULE=../solutions/cookie.mjs node --test cookie.test.mjs
+$ MODULE=../solutions/negotiate.mjs node --test negotiate.test.mjs</pre>
+<div class="toolbar"><button class="btn" id="open-all">解答をすべて開く</button><button class="btn" id="close-all">解答をすべて閉じる</button></div>
+<div class="ex" id="ex1">
+<h3 data-toc="1 文字化けから原因を推理する"><span class="badge b-basic">基本</span>問題1 文字化けから原因を推理する<label class="check"><input type="checkbox" data-done="ex1">できた</label></h3>
+<div class="meta">本文 2.2</div>
+<p>次の3つは、どれも「ありがとう」が文字化けしたものです。それぞれ「<strong>何の文字コードで書いたバイト列を、何の文字コードとして読んだ</strong>」のかを、本文2.2節の例を手がかりに推理してください。推理してから <code>node samples/mojibake-demo.mjs ありがとう</code> で確かめます。</p>
+<ul><li>(a) <code>縺ゅｊ縺後→縺�</code></li><li>(b) <code>ã‚ã‚ŠãŒã¨ã†</code></li><li>(c) <code>‚ ‚è‚ª‚Æ‚¤</code></li></ul>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<div class="tbl"><table><tr><th>文字化け</th><th>書いた文字コード</th><th>読んだ文字コード</th><th>見分けるこつ</th></tr><tr><td>(a) <code>縺ゅｊ縺後→縺�</code></td><td>UTF-8</td><td>Shift_JIS</td><td><code>縺</code> がたくさん出る</td></tr><tr><td>(b) <code>ã‚ã‚ŠãŒã¨ã†</code></td><td>UTF-8</td><td>windows-1252（欧米の文字コード）</td><td><code>ã</code> がたくさん出る</td></tr><tr><td>(c) <code>‚ ‚è‚ª‚Æ‚¤</code></td><td>Shift_JIS</td><td>windows-1252</td><td><code>‚</code>（下付きのコンマ）がたくさん出る</td></tr></table></div>
+<p>理由は、ひらがなのバイト列の先頭が同じだからです。</p>
+<ul><li>UTF-8 のひらがなは、3バイトで <code>e3 81 ..</code> か <code>e3 82 ..</code> で始まる。<code>e3 81</code> を Shift_JIS で読むと「縺」、<code>e3</code> を windows-1252 で読むと「ã」</li><li>Shift_JIS のひらがなは、2バイトで <code>82 ..</code> で始まる。<code>82</code> を windows-1252 で読むと「‚」</li></ul>
+<p>(a) の最後の <code>�</code> は、UTF-8 の15バイト（3バイト × 5文字）を Shift_JIS の2バイトずつで読んだので、最後の1バイトが余ったためです。</p>
+<p>この「見た目の癖」を覚えておくと、ログやメールの文字化けを見たときに、すぐに原因の見当がつきます。</p>
+
+</div></details>
+</div>
+<div class="ex" id="ex2">
+<h3 data-toc="2 meta と JSON の文字コード"><span class="badge b-basic">基本</span>問題2 meta と JSON の文字コード<label class="check"><input type="checkbox" data-done="ex2">できた</label></h3>
+<div class="meta">本文 2.3</div>
+<p>本文2.3節の <code>charset-server.mjs</code> をコピーして <code>charset-server-v2.mjs</code> を作り、次のパスを足してください。</p>
+<div class="tbl"><table><tr><th>パス</th><th>Content-Type</th><th>ボディ</th></tr><tr><td><code>/meta</code></td><td><code>text/html</code>（charset なし）</td><td>HTML の <code>&lt;!doctype html&gt;</code> の次に <code>&lt;meta charset=&quot;utf-8&quot;&gt;</code> を入れたもの</td></tr><tr><td><code>/json</code></td><td><code>application/json; charset=utf-8</code></td><td><code>{&quot;message&quot;:&quot;こんにちは&quot;}</code></td></tr></table></div>
+<ol><li>ブラウザで <code>/no-charset</code> と <code>/meta</code> を開いて比べる。<code>/meta</code> が化けない理由を、本文2.3節の「ブラウザが文字コードを決める順」で説明する。</li><li><code>/json</code> はブラウザでも curl でも化けないことを確かめる。</li></ol>
+<details class="hint"><summary>ヒント</summary><div class="inner"><p> <code>JSON.stringify({ message: &#x27;こんにちは&#x27; })</code> で、オブジェクトを JSON の文字列にできます。</p></div></details>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<p>模範解答は <a href="#f-solutions-charset-server-v2-mjs">charset-server-v2.mjs</a> です。足したのは次の部分です。</p>
+<pre class="code js">const htmlWithMeta = &#x27;&lt;!doctype html&gt;&lt;meta charset=&quot;utf-8&quot;&gt;&lt;title&gt;実験&lt;/title&gt;&lt;h1&gt;こんにちは、世界&lt;/h1&gt;\n&#x27;;
+// ...
+  } else if (req.url === &#x27;/meta&#x27;) {
+    res.setHeader(&#x27;Content-Type&#x27;, &#x27;text/html&#x27;); // ヘッダには charset を付けない
+    res.end(htmlWithMeta);
+  } else if (req.url === &#x27;/json&#x27;) {
+    res.setHeader(&#x27;Content-Type&#x27;, &#x27;application/json; charset=utf-8&#x27;);
+    res.end(JSON.stringify({ message: &#x27;こんにちは&#x27; }));</pre>
+<p><strong>1.</strong> ブラウザは「① ヘッダの <code>charset</code> → ② HTML の <code>&lt;meta charset&gt;</code> → ③ 推測」の順に文字コードを決めます。<code>/no-charset</code> は ① も ② も無いので ③ の推測になり、外れると化けます。<code>/meta</code> は ① は無いものの ② があるので、UTF-8 として正しく読まれます。</p>
+<p><code>&lt;meta&gt;</code> は、HTML の先頭近くに書きます。ブラウザは最初の部分だけを見て <code>&lt;meta charset&gt;</code> を探すからです。</p>
+<p><strong>2.</strong> <code>/json</code> はヘッダに <code>charset=utf-8</code> があるので、ブラウザでも化けません。curl はバイト列をそのままターミナルに出し、ターミナルが UTF-8 で表示するので、こちらも化けません。</p>
+<div class="ans-file" id="f-solutions-charset-server-v2-mjs"><pre class="code js" data-cap="solutions/charset-server-v2.mjs">// 練習問題2 の模範解答: charset-server.mjs に /meta と /json を足したもの
+// 使い方: node charset-server-v2.mjs        ブラウザで http://127.0.0.1:8101/meta と /json を開く
+import http from &#x27;node:http&#x27;;
+
+const html = &#x27;&lt;!doctype html&gt;&lt;title&gt;実験&lt;/title&gt;&lt;h1&gt;こんにちは、世界&lt;/h1&gt;\n&#x27;;
+// 問題2: ヘッダに charset が無くても、HTML の先頭の meta で文字コードを伝える
+const htmlWithMeta = &#x27;&lt;!doctype html&gt;&lt;meta charset=&quot;utf-8&quot;&gt;&lt;title&gt;実験&lt;/title&gt;&lt;h1&gt;こんにちは、世界&lt;/h1&gt;\n&#x27;;
+
+const server = http.createServer((req, res) =&gt; {
+  if (req.url === &#x27;/utf8&#x27;) {
+    res.setHeader(&#x27;Content-Type&#x27;, &#x27;text/html; charset=utf-8&#x27;);
+    res.end(html);
+  } else if (req.url === &#x27;/no-charset&#x27;) {
+    res.setHeader(&#x27;Content-Type&#x27;, &#x27;text/html&#x27;);
+    res.end(html);
+  } else if (req.url === &#x27;/meta&#x27;) {
+    res.setHeader(&#x27;Content-Type&#x27;, &#x27;text/html&#x27;); // ヘッダには charset を付けない
+    res.end(htmlWithMeta);
+  } else if (req.url === &#x27;/json&#x27;) {
+    res.setHeader(&#x27;Content-Type&#x27;, &#x27;application/json; charset=utf-8&#x27;);
+    res.end(JSON.stringify({ message: &#x27;こんにちは&#x27; }));
+  } else {
+    res.statusCode = 404;
+    res.end();
+  }
+});
+
+server.listen(8101, &#x27;127.0.0.1&#x27;, () =&gt; {
+  console.log(&#x27;http://127.0.0.1:8101/ で待ち受けています&#x27;);
+});</pre></div>
+</div></details>
+</div>
+<div class="ex" id="ex3">
+<h3 data-toc="3 Cookie を2つ使い、消せるようにする"><span class="badge b-basic">基本</span>問題3 Cookie を2つ使い、消せるようにする<label class="check"><input type="checkbox" data-done="ex3">できた</label></h3>
+<div class="meta">本文 3</div>
+<p>本文3.2節の <code>cookie-server.mjs</code> をコピーして <code>cookie-server-v2.mjs</code> を作り、次のようにしてください。</p>
+<ul><li>訪問回数（<code>visits</code>）に加えて、<strong>前回の訪問の日時</strong>を <code>last</code> という Cookie に入れる。2回目からは <code>前回の訪問: 2026/11/9 10:32:10</code> と表示する</li><li><code>/reset</code> にアクセスしたら、2つの Cookie を消して <code>リセットしました</code> と返す</li></ul>
+<p>確かめ方:</p>
+<div class="sim" data-sim="ex-ex3-1"></div>
+<details class="hint"><summary>ヒント</summary><div class="inner"><ul><li>今の日時は <code>new Date().toLocaleString(&#x27;ja-JP&#x27;)</code> です。日時には空白や <code>/</code> が入るので、本文3.3節の <code>encodeURIComponent</code> で変換してから Cookie に入れ、読むときに <code>decodeURIComponent</code> で戻します。</li><li>Cookie を消すには、同じ名前・同じ <code>Path</code> で <code>Max-Age=0</code> を送ります（本文3.3節の表）。</li><li><code>Set-Cookie</code> を2つ送るときは、<code>res.setHeader(&#x27;Set-Cookie&#x27;, [&#x27;visits=...&#x27;, &#x27;last=...&#x27;])</code> のように<strong>配列</strong>で渡します。ヘッダの行が2つになります。</li></ul></div></details>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<p>模範解答は <a href="#f-solutions-cookie-server-v2-mjs">cookie-server-v2.mjs</a> です。</p>
+<pre class="code js">  if (req.url === &#x27;/reset&#x27;) {
+    // 同じ名前・同じ Path で Max-Age=0 を送ると、ブラウザは Cookie を消す
+    res.setHeader(&#x27;Set-Cookie&#x27;, [&#x27;visits=; Max-Age=0; Path=/&#x27;, &#x27;last=; Max-Age=0; Path=/&#x27;]);
+    res.end(&#x27;リセットしました\n&#x27;);
+    return;
+  }
+
+  const cookies = parseCookies(req.headers.cookie);
+  const visits = Number(cookies.visits ?? 0) + 1;
+  const now = new Date().toLocaleString(&#x27;ja-JP&#x27;);
+
+  res.setHeader(&#x27;Set-Cookie&#x27;, [
+    `visits=${visits}; Max-Age=600; Path=/; HttpOnly`,
+    `last=${encodeURIComponent(now)}; Max-Age=600; Path=/; HttpOnly`,
+  ]);
+
+  let text = `${visits} 回目の訪問です。\n`;
+  if (cookies.last !== undefined) {
+    text += `前回の訪問: ${decodeURIComponent(cookies.last)}\n`;
+  }
+  res.end(text);</pre>
+<p><code>curl -i</code> で見ると、<code>Set-Cookie:</code> の行が2つあります。</p>
+<pre class="code sh">Set-Cookie: visits=2; Max-Age=600; Path=/; HttpOnly
+Set-Cookie: last=2026%2F11%2F9%2010%3A32%3A10; Max-Age=600; Path=/; HttpOnly</pre>
+<p><code>encodeURIComponent</code> を付けないと、日時の中の空白で Cookie の値が切れてしまいます（<code>last=2026/11/9</code> までしか届かない）。</p>
+<div class="ans-file" id="f-solutions-cookie-server-v2-mjs"><pre class="code js" data-cap="solutions/cookie-server-v2.mjs">// 練習問題3 の模範解答: 訪問回数に加えて、前回の訪問の日時を覚える。/reset で消す
+// 使い方: node cookie-server-v2.mjs        curl -c c.txt -b c.txt http://127.0.0.1:8102/
+import http from &#x27;node:http&#x27;;
+
+function parseCookies(header) {
+  const cookies = {};
+  if (header === undefined) return cookies;
+  for (const part of header.split(&#x27;; &#x27;)) {
+    const [name, value] = part.split(&#x27;=&#x27;);
+    cookies[name] = value;
+  }
+  return cookies;
+}
+
+const server = http.createServer((req, res) =&gt; {
+  res.setHeader(&#x27;Content-Type&#x27;, &#x27;text/plain; charset=utf-8&#x27;);
+
+  if (req.url === &#x27;/reset&#x27;) {
+    // 同じ名前・同じ Path で Max-Age=0 を送ると、ブラウザは Cookie を消す
+    res.setHeader(&#x27;Set-Cookie&#x27;, [&#x27;visits=; Max-Age=0; Path=/&#x27;, &#x27;last=; Max-Age=0; Path=/&#x27;]);
+    res.end(&#x27;リセットしました\n&#x27;);
+    return;
+  }
+
+  const cookies = parseCookies(req.headers.cookie);
+  const visits = Number(cookies.visits ?? 0) + 1;
+  // 日時には空白や / が入るので、パーセントエンコードしてから Cookie に入れる
+  const now = new Date().toLocaleString(&#x27;ja-JP&#x27;);
+
+  // Set-Cookie を2つ送るときは、配列で渡す（ヘッダの行が2つになる）
+  res.setHeader(&#x27;Set-Cookie&#x27;, [
+    `visits=${visits}; Max-Age=600; Path=/; HttpOnly`,
+    `last=${encodeURIComponent(now)}; Max-Age=600; Path=/; HttpOnly`,
+  ]);
+
+  let text = `${visits} 回目の訪問です。\n`;
+  if (cookies.last !== undefined) {
+    text += `前回の訪問: ${decodeURIComponent(cookies.last)}\n`;
+  }
+  res.end(text);
+});
+
+server.listen(8102, &#x27;127.0.0.1&#x27;, () =&gt; {
+  console.log(&#x27;http://127.0.0.1:8102/ で待ち受けています&#x27;);
+});</pre></div>
+</div></details>
+</div>
+<div class="ex" id="ex4">
+<h3 data-toc="4 リダイレクトを足す"><span class="badge b-basic">基本</span>問題4 リダイレクトを足す<label class="check"><input type="checkbox" data-done="ex4">できた</label></h3>
+<div class="meta">本文 4</div>
+<p>本文4.1節の <code>redirect-server.mjs</code> をコピーして <code>redirect-server-v2.mjs</code> を作り、次の2つを足してください。</p>
+<div class="tbl"><table><tr><th>パス</th><th>ステータス</th><th>移動先</th></tr><tr><td><code>/home</code></td><td>302</td><td><code>/new</code></td></tr><tr><td><code>/old-memo</code></td><td>308</td><td><code>/memo</code></td></tr></table></div>
+<p>確かめ方:</p>
+<div class="sim" data-sim="ex-ex4-1"></div>
+<p>2つ目のとき、サーバのターミナルには何が、どの順で表示されたか。<code>POST /old-memo</code> → ？ → ？ の「？」を埋め、それぞれのメソッドがそうなった理由を、本文4.2節の表で説明してください。<code>/old-memo</code> を 301 にすると、どう変わるかも予想して確かめます。</p>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<p>模範解答は <a href="#f-solutions-redirect-server-v2-mjs">redirect-server-v2.mjs</a> です。</p>
+<pre class="code js">  } else if (req.url === &#x27;/home&#x27;) {
+    res.statusCode = 302; // 一時的な移動
+    res.setHeader(&#x27;Location&#x27;, &#x27;/new&#x27;);
+    res.end();
+  // ...
+  } else if (req.url === &#x27;/old-memo&#x27;) {
+    res.statusCode = 308; // 恒久的な移動。メソッドとボディを保ったまま /memo へ
+    res.setHeader(&#x27;Location&#x27;, &#x27;/memo&#x27;);
+    res.end();</pre>
+<p><code>curl -L -d &#x27;text=a&#x27; http://127.0.0.1:8103/old-memo</code> のとき、サーバのターミナルには次のように表示されます。</p>
+<pre class="code sh">POST /old-memo
+POST /memo
+GET /done</pre>
+<ul><li><code>/old-memo</code> → <code>/memo</code> は <strong>POST のまま</strong>: 308 は「メソッドを変えない」（本文4.2節の表）ので、curl はボディも付けて POST し直します</li><li><code>/memo</code> → <code>/done</code> は <strong>GET</strong>: <code>/memo</code> が返す 303 は「必ず GET で見に行く」</li></ul>
+<p><code>/old-memo</code> を 301 にすると、次のようになり、<code>見つかりません</code> と表示されます。</p>
+<pre class="code sh">POST /old-memo
+GET /memo</pre>
+<p>301 では POST が GET に変わることがあります（curl も、ブラウザも変えます）。<code>/memo</code> は POST だけを受け付けるので、404 になってしまいました。POST を受け付ける URL を引っ越すときは、308（一時的なら 307）を使います。</p>
+<div class="ans-file" id="f-solutions-redirect-server-v2-mjs"><pre class="code js" data-cap="solutions/redirect-server-v2.mjs">// 練習問題4 の模範解答: redirect-server.mjs に /home（302）と /old-memo（308）を足したもの
+// 使い方: node redirect-server-v2.mjs        curl -L -d &#x27;text=a&#x27; http://127.0.0.1:8103/old-memo
+import http from &#x27;node:http&#x27;;
+
+const server = http.createServer((req, res) =&gt; {
+  console.log(`${req.method} ${req.url}`);
+  res.setHeader(&#x27;Content-Type&#x27;, &#x27;text/plain; charset=utf-8&#x27;);
+
+  if (req.url === &#x27;/old&#x27;) {
+    res.statusCode = 301;
+    res.setHeader(&#x27;Location&#x27;, &#x27;/new&#x27;);
+    res.end(&#x27;/new に移動しました\n&#x27;);
+  } else if (req.url === &#x27;/home&#x27;) {
+    res.statusCode = 302; // 一時的な移動
+    res.setHeader(&#x27;Location&#x27;, &#x27;/new&#x27;);
+    res.end();
+  } else if (req.url === &#x27;/new&#x27;) {
+    res.end(&#x27;新しいページです\n&#x27;);
+  } else if (req.url === &#x27;/old-memo&#x27;) {
+    res.statusCode = 308; // 恒久的な移動。メソッドとボディを保ったまま /memo へ
+    res.setHeader(&#x27;Location&#x27;, &#x27;/memo&#x27;);
+    res.end();
+  } else if (req.method === &#x27;POST&#x27; &amp;&amp; req.url === &#x27;/memo&#x27;) {
+    res.statusCode = 303;
+    res.setHeader(&#x27;Location&#x27;, &#x27;/done&#x27;);
+    res.end();
+  } else if (req.url === &#x27;/done&#x27;) {
+    res.end(&#x27;保存しました\n&#x27;);
+  } else {
+    res.statusCode = 404;
+    res.end(&#x27;見つかりません\n&#x27;);
+  }
+});
+
+server.listen(8103, &#x27;127.0.0.1&#x27;, () =&gt; {
+  console.log(&#x27;http://127.0.0.1:8103/ で待ち受けています&#x27;);
+});</pre></div>
+</div></details>
+</div>
+<div class="ex" id="ex5">
+<h3 data-toc="5 Cache-Control を選ぶ"><span class="badge b-basic">基本</span>問題5 Cache-Control を選ぶ<label class="check"><input type="checkbox" data-done="ex5">できた</label></h3>
+<div class="meta">本文 5.1, 5.4</div>
+<p>次のものに付ける <code>Cache-Control</code> を、本文5.1節・5.4節の表から選び、理由を1文で書いてください。</p>
+<ol><li>ビルドツールが出力した <code>/assets/app.3f9a1c7e.js</code>（中身が変わるとファイル名も変わる）</li><li>それを読み込む <code>/index.html</code></li><li>ログインしている人の「自分のタスク一覧」を返す API <code>GET /api/me/tasks</code></li><li>ネットバンクの「残高と入出金の履歴」のページ</li><li>天気予報の API <code>GET /api/weather?city=tokyo</code>（10分ごとに更新される。全員に同じ内容）</li></ol>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<div class="tbl"><table><tr><th>リソース</th><th>Cache-Control</th><th>理由</th></tr><tr><td>1. <code>/assets/app.3f9a1c7e.js</code></td><td><code>max-age=31536000, immutable</code></td><td>中身が変わればファイル名が変わるので、同じ URL の中身は変わらない。1年キャッシュしてよい</td></tr><tr><td>2. <code>/index.html</code></td><td><code>no-cache</code> + ETag</td><td>新しい版の JS のファイル名を知るために、毎回確認する。変わっていなければ 304 で軽く済む</td></tr><tr><td>3. <code>GET /api/me/tasks</code></td><td><code>private, no-cache</code></td><td>人ごとに中身が違うので CDN に保存させない（<code>private</code>）。更新した直後に古い一覧が見えないよう、毎回確認する</td></tr><tr><td>4. 残高と入出金の履歴</td><td><code>no-store</code></td><td>共有のパソコンでもディスクに残さない。「戻る」ボタンでも、キャッシュから表示させない</td></tr><tr><td>5. <code>GET /api/weather?city=tokyo</code></td><td><code>public, max-age=600</code></td><td>全員に同じで、10分は変わらない。CDN に保存させると、サーバへのリクエストを大きく減らせる</td></tr></table></div>
+<p>5 の <code>?city=tokyo</code> と <code>?city=osaka</code> は、URL が違うので別々にキャッシュされます。</p>
+
+</div></details>
+</div>
+<div class="ex" id="ex6">
+<h3 data-toc="6 静的ファイルのサーバに ETag を付ける"><span class="badge b-app">応用</span>問題6 静的ファイルのサーバに ETag を付ける<label class="check"><input type="checkbox" data-done="ex6">できた</label></h3>
+<div class="meta">本文 5.3</div>
+<p><a href="#f-exercises-static-server-mjs">static-server.mjs</a> は、<a href="#f-exercises-public-index-html">public/</a> のファイルを配信するだけのサーバで、キャッシュの仕組みを持っていません。<code>~/dev/ch07/cached-static-server.mjs</code> にコピーして、次を足してください。</p>
+<ul><li><strong>ETag</strong>: ファイルの中身（<code>data</code>）のハッシュ（本文5.3節）を <code>&quot;...&quot;</code> で囲んだもの</li><li><strong>Last-Modified</strong>: ファイルの更新日時</li><li><strong>Cache-Control</strong>: HTML なら <code>no-cache</code>、それ以外は <code>max-age=60</code></li><li>リクエストの <code>If-None-Match</code> が ETag と同じなら、ボディ無しの <strong>304</strong> を返す。304 にも ETag・Last-Modified・Cache-Control を付ける</li></ul>
+<p>確かめ方:</p>
+<div class="sim" data-sim="ex-ex6-1"></div>
+<p>この問題では、<strong>8・9・10・12 以外</strong>がすべて <code>[OK]</code> になれば完成です（8〜12 は発展の問題10で扱います）。<code>check-cache.sh</code> は、<code>public/</code> を一時フォルダにコピーし、そこを配信するサーバを 8119番で起動して試します。</p>
+<details class="hint"><summary>ヒント</summary><div class="inner"><ul><li>このサーバは、ヘッダを <code>res.writeHead(200, { 名前: 値, ... })</code> でまとめて書いています。<code>writeHead</code> は、<code>statusCode</code> と <code>setHeader</code> を一度に行う書き方です。</li><li>更新日時は、<code>fs.readFile</code> の次に <code>const stat = await fs.stat(file);</code> と書くと、<code>stat.mtime</code> で分かります。HTTP の日付の形にするには <code>stat.mtime.toUTCString()</code> です（<code>Mon, 09 Nov 2026 10:24:04 GMT</code> の形）。</li><li><code>import crypto from &#x27;node:crypto&#x27;;</code> を足すのを忘れずに。<code>update</code> にはファイルの中身（バイト列）をそのまま渡せます。</li><li>ブラウザでも確かめます。<code>node cached-static-server.mjs</code> を起動して <code>http://localhost:8110/</code> を開き、DevTools の Network タブ（<strong>Disable cache を外す</strong>）で、再読み込みしたときの <code>index.html</code>、<code>style.css</code> のステータスを見て、違いを説明します。</li></ul></div></details>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<p>模範解答は <a href="#f-solutions-cached-static-server-basic-mjs">cached-static-server-basic.mjs</a> です。<code>static-server.mjs</code> から変えたところには <code>// 追加:</code> のコメントがあります。</p>
+<pre class="code js">      data = await fs.readFile(file);
+      stat = await fs.stat(file); // 追加: 更新日時（stat.mtime）を知るため
+// ...
+    const type = TYPES[path.extname(file)] ?? &#x27;application/octet-stream&#x27;;
+    const etag = `&quot;${crypto.createHash(&#x27;sha256&#x27;).update(data).digest(&#x27;hex&#x27;).slice(0, 16)}&quot;`;
+    const headers = {
+      ETag: etag,
+      &#x27;Last-Modified&#x27;: stat.mtime.toUTCString(),
+      &#x27;Cache-Control&#x27;: type.startsWith(&#x27;text/html&#x27;) ? &#x27;no-cache&#x27; : &#x27;max-age=60&#x27;,
+    };
+
+    if (req.headers[&#x27;if-none-match&#x27;] === etag) {
+      res.writeHead(304, headers); // 304 にも ETag などを付ける
+      res.end();
+      return;
+    }
+
+    headers[&#x27;Content-Type&#x27;] = type;
+    headers[&#x27;Content-Length&#x27;] = data.length;
+    res.writeHead(200, headers);</pre>
+<div class="sim" data-sim="so-ex6-1"></div>
+<ul><li>ハッシュは64文字と長いので、<code>slice(0, 16)</code> で先頭の16文字だけにしました。ファイルを見分けるには十分です。</li><li><strong>304 にもヘッダを付ける</strong>: ブラウザは 304 を受け取ると、保存していたレスポンスのヘッダを、304 のヘッダで更新します。<code>Cache-Control</code> を付けないと、新鮮な期間が延びません。</li></ul>
+<p><strong>ブラウザでの確かめ</strong>（Disable cache を外して、再読み込み）</p>
+<div class="tbl"><table><tr><th>ファイル</th><th>60秒以内の再読み込み</th><th>60秒より後の再読み込み</th></tr><tr><td><code>index.html</code>（<code>no-cache</code>）</td><td>毎回サーバに確認し、<strong>304</strong></td><td>304</td></tr><tr><td><code>style.css</code>（<code>max-age=60</code>）</td><td>サーバに聞かずに使う（<code>(memory cache)</code> や <code>(disk cache)</code> と表示される。サーバのターミナルにも何も表示されない）。ただし <code>⌘ + R</code> では、確認しに行って 304 になることもある</td><td>古くなったので確認し、<strong>304</strong></td></tr></table></div>
+<p><code>public/style.css</code> を書き換えると、最大60秒間は古いものが使われます。これが、本文5.4節で「ファイル名にハッシュを入れる」方法が使われる理由です。</p>
+<div class="ans-file" id="f-solutions-cached-static-server-basic-mjs"><pre class="code js" data-cap="solutions/cached-static-server-basic.mjs">// 練習問題6 の模範解答: static-server.mjs に、ETag・Last-Modified・Cache-Control と 304 を足したもの
+// 使い方: node cached-static-server-basic.mjs [フォルダ] [ポート]   既定: ../exercises/public 8110
+//   確かめ方（~/dev/ch07 で）: bash exercises/check-cache.sh solutions/cached-static-server-basic.mjs
+//   （発展の問題10で足す 8・9・10・12 は、まだ NG のまま）
+import http from &#x27;node:http&#x27;;
+import fs from &#x27;node:fs/promises&#x27;;
+import path from &#x27;node:path&#x27;;
+import crypto from &#x27;node:crypto&#x27;;
+import { fileURLToPath } from &#x27;node:url&#x27;;
+
+const root = path.resolve(process.argv[2] ?? fileURLToPath(new URL(&#x27;../exercises/public&#x27;, import.meta.url)));
+const port = Number(process.argv[3] ?? 8110);
+
+const TYPES = {
+  &#x27;.html&#x27;: &#x27;text/html; charset=utf-8&#x27;,
+  &#x27;.css&#x27;: &#x27;text/css; charset=utf-8&#x27;,
+  &#x27;.js&#x27;: &#x27;text/javascript; charset=utf-8&#x27;,
+  &#x27;.svg&#x27;: &#x27;image/svg+xml&#x27;,
+  &#x27;.png&#x27;: &#x27;image/png&#x27;,
+  &#x27;.json&#x27;: &#x27;application/json; charset=utf-8&#x27;,
+  &#x27;.txt&#x27;: &#x27;text/plain; charset=utf-8&#x27;,
+};
+
+http
+  .createServer(async (req, res) =&gt; {
+    console.log(`${req.method} ${req.url} ${req.headers[&#x27;if-none-match&#x27;] ?? &#x27;&#x27;}`);
+    if (req.method !== &#x27;GET&#x27; &amp;&amp; req.method !== &#x27;HEAD&#x27;) {
+      res.writeHead(405, { Allow: &#x27;GET, HEAD&#x27; });
+      res.end();
+      return;
+    }
+    let pathname = decodeURIComponent(new URL(req.url, &#x27;http://localhost&#x27;).pathname);
+    if (pathname.endsWith(&#x27;/&#x27;)) pathname += &#x27;index.html&#x27;;
+    const file = path.join(root, pathname);
+    if (!file.startsWith(root + path.sep)) {
+      res.writeHead(403);
+      res.end();
+      return;
+    }
+
+    let data;
+    let stat;
+    try {
+      data = await fs.readFile(file);
+      stat = await fs.stat(file); // 追加: 更新日時（stat.mtime）を知るため
+    } catch {
+      res.writeHead(404, { &#x27;Content-Type&#x27;: &#x27;text/plain; charset=utf-8&#x27; });
+      res.end(&#x27;見つかりません\n&#x27;);
+      return;
+    }
+
+    // 追加: キャッシュのためのヘッダ
+    const type = TYPES[path.extname(file)] ?? &#x27;application/octet-stream&#x27;;
+    const etag = `&quot;${crypto.createHash(&#x27;sha256&#x27;).update(data).digest(&#x27;hex&#x27;).slice(0, 16)}&quot;`;
+    const headers = {
+      ETag: etag,
+      &#x27;Last-Modified&#x27;: stat.mtime.toUTCString(),
+      &#x27;Cache-Control&#x27;: type.startsWith(&#x27;text/html&#x27;) ? &#x27;no-cache&#x27; : &#x27;max-age=60&#x27;,
+    };
+
+    // 追加: 手元のものと同じ版なら、ボディ無しの 304
+    if (req.headers[&#x27;if-none-match&#x27;] === etag) {
+      res.writeHead(304, headers);
+      res.end();
+      return;
+    }
+
+    headers[&#x27;Content-Type&#x27;] = type;
+    headers[&#x27;Content-Length&#x27;] = data.length;
+    res.writeHead(200, headers);
+    res.end(req.method === &#x27;HEAD&#x27; ? undefined : data);
+  })
+  .listen(port, &#x27;127.0.0.1&#x27;, () =&gt; console.log(`http://localhost:${port}/ で ${root} を配信しています`));</pre></div>
+</div></details>
+</div>
+<div class="ex" id="ex7">
+<h3 data-toc="7 Cookie を読む関数をテストで確かめる"><span class="badge b-app">応用</span>問題7 Cookie を読む関数をテストで確かめる<label class="check"><input type="checkbox" data-done="ex7">できた</label></h3>
+<div class="meta">本文 3, 8</div>
+<p>本文3.2節の <code>parseCookies</code> は、とても簡単なものでした。きちんとした <code>parseCookie</code> 関数を作り、<a href="#f-exercises-cookie-test-mjs">cookie.test.mjs</a> のテストで確かめます。</p>
+<ul><li><code>~/dev/ch07/exercises/cookie.mjs</code> に作る（テストが同じフォルダの <code>cookie.mjs</code> を読み込むため）</li><li><code>export function parseCookie(header) { ... }</code> で、<code>&#x27;a=1; b=2&#x27;</code> → <code>{ a: &#x27;1&#x27;, b: &#x27;2&#x27; }</code> を返す</li><li>テストの名前が <code>parseCookie:</code> で始まる8つが通れば完成です（<code>serializeCookie:</code> で始まるものは発展の問題12）</li></ul>
+<div class="sim" data-sim="ex-ex7-1"></div>
+<p>まず <code>cookie.test.mjs</code> の <code>parseCookie:</code> のテストを読んで、何が求められているかを書き出してから作り始めましょう。主なものは次のとおりです。</p>
+<div class="tbl"><table><tr><th>テスト</th><th>求められていること</th><th>ヒント</th></tr><tr><td>余分な空白や空の部分</td><td><code>&#x27;  a=1 ;b=2;;  c = 3 &#x27;</code> も読める</td><td><code>;</code> で分けて、それぞれ <code>trim()</code>。空の部分は飛ばす</td></tr><tr><td>値に <code>=</code></td><td><code>&#x27;token=abc==&#x27;</code> の値は <code>abc==</code></td><td><code>split(&#x27;=&#x27;)</code> ではなく、<code>indexOf(&#x27;=&#x27;)</code> で<strong>最初の</strong> <code>=</code> の位置を探して <code>slice</code> で分ける（第6章5.4節）</td></tr><tr><td>パーセントエンコード</td><td><code>%E5%B1%B1</code> を <code>山</code> に戻す</td><td><code>decodeURIComponent</code></td></tr><tr><td>戻せない値</td><td><code>%E5%B1</code> で例外にしない</td><td><code>decodeURIComponent</code> は戻せないと例外を投げるので、<code>try</code> / <code>catch</code>（第5章5.4節）で囲み、<code>catch</code> ではそのままの値を使う</td></tr><tr><td>同じ名前が複数</td><td>最初のものを使う</td><td>入れる前に、もう入っているか（<code>cookies[name] !== undefined</code>）を調べる</td></tr><tr><td>ヘッダが無い</td><td><code>undefined</code> なら <code>{}</code></td><td>本文3.2節と同じ</td></tr><tr><td>ダブルクォート</td><td><code>&quot;abc&quot;</code> の <code>&quot;</code> を外す</td><td><code>value.startsWith(&#x27;&quot;&#x27;) &amp;&amp; value.endsWith(&#x27;&quot;&#x27;)</code> なら <code>value.slice(1, -1)</code>（最初と最後の1文字を除く）</td></tr></table></div>
+<p><code>export function serializeCookie() {}</code> も（中身は空のまま）書いておくと、テストのファイルが読み込むときに困りません。</p>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<p>模範解答は <a href="#f-solutions-cookie-mjs">cookie.mjs</a> の <code>parseCookie</code> です。</p>
+<pre class="code js">export function parseCookie(header) {
+  const cookies = {};
+  if (header === undefined) return cookies;
+  for (let part of header.split(&#x27;;&#x27;)) {
+    part = part.trim();
+    if (part === &#x27;&#x27;) continue; // 空の部分は飛ばす
+    const eq = part.indexOf(&#x27;=&#x27;); // 値に = が入ることがあるので、最初の = で分ける
+    if (eq === -1) continue;
+    const name = part.slice(0, eq).trim();
+    let value = part.slice(eq + 1).trim();
+    if (cookies[name] !== undefined) continue; // 同じ名前は最初のものを使う
+    if (value.startsWith(&#x27;&quot;&#x27;) &amp;&amp; value.endsWith(&#x27;&quot;&#x27;)) value = value.slice(1, -1);
+    try {
+      value = decodeURIComponent(value);
+    } catch {
+      // 戻せない値は、そのまま使う
+    }
+    cookies[name] = value;
+  }
+  return cookies;
+}</pre>
+<div class="sim" data-sim="so-ex7-1"></div>
+<ul><li><code>for (let part of ...)</code> と <code>let</code> にしたのは、<code>part = part.trim()</code> で中身を入れ替えるためです（<code>const</code> だと入れ替えられない）。</li><li><strong>壊れたパーセントエンコード</strong>で例外にしない理由: Cookie は利用者が自由に書き換えられます（本文3.2節の <code>curl -b</code>）。壊れた値を送るだけで<strong>サーバが例外で止まる</strong>なら、誰でもサーバを止められてしまいます。</li></ul>
+<div class="ans-file" id="f-solutions-cookie-mjs"><pre class="code js" data-cap="solutions/cookie.mjs">// 練習問題7・12 の模範解答: Cookie ヘッダの解析（問題7）と、Set-Cookie ヘッダの組み立て（問題12）
+// 確かめ方（~/dev/ch07/exercises で）: MODULE=../solutions/cookie.mjs node --test cookie.test.mjs
+
+// 問題7: Cookie ヘッダ &#x27;a=1; b=2&#x27; を { a: &#x27;1&#x27;, b: &#x27;2&#x27; } にする
+export function parseCookie(header) {
+  const cookies = {};
+  if (header === undefined) return cookies;
+  for (let part of header.split(&#x27;;&#x27;)) {
+    part = part.trim();
+    if (part === &#x27;&#x27;) continue; // 空の部分は飛ばす
+    const eq = part.indexOf(&#x27;=&#x27;); // 値に = が入ることがあるので、最初の = で分ける
+    if (eq === -1) continue;
+    const name = part.slice(0, eq).trim();
+    let value = part.slice(eq + 1).trim();
+    if (cookies[name] !== undefined) continue; // 同じ名前は最初のものを使う
+    if (value.startsWith(&#x27;&quot;&#x27;) &amp;&amp; value.endsWith(&#x27;&quot;&#x27;)) value = value.slice(1, -1);
+    try {
+      value = decodeURIComponent(value);
+    } catch {
+      // 戻せない値（%E5%B1 など）は、そのまま使う。Cookie は利用者が書き換えられるので、例外で止まらないようにする
+    }
+    cookies[name] = value;
+  }
+  return cookies;
+}
+
+// 問題12: Cookie の名前に使えない文字（空白・区切り文字など）
+const BAD_NAME_CHARS = &#x27; \t;=,&quot;()&lt;&gt;@:\\/[]?{}&#x27;;
+
+function checkName(name) {
+  if (name === &#x27;&#x27;) throw new TypeError(&#x27;Cookie の名前が空です&#x27;);
+  for (const ch of name) {
+    // 英数字と一部の記号（ASCII の文字）だけ。日本語などは charCodeAt が 127 より大きい
+    if (BAD_NAME_CHARS.includes(ch) || ch.charCodeAt(0) &gt; 126 || ch.charCodeAt(0) &lt; 33) {
+      throw new TypeError(`Cookie の名前に使えない文字があります: ${name}`);
+    }
+  }
+}
+
+// 問題12: serializeCookie(&#x27;sid&#x27;, &#x27;abc&#x27;, { maxAge: 3600, path: &#x27;/&#x27;, httpOnly: true })
+//   → &#x27;sid=abc; Max-Age=3600; Path=/; HttpOnly&#x27;
+export function serializeCookie(name, value, options = {}) {
+  checkName(name);
+  // 値に ; や空白、日本語が入っても壊れないように、パーセントエンコードする
+  let text = `${name}=${encodeURIComponent(value)}`;
+
+  if (options.maxAge !== undefined) {
+    if (!Number.isInteger(options.maxAge)) throw new TypeError(&#x27;maxAge は整数（秒）で指定してください&#x27;);
+    text += `; Max-Age=${options.maxAge}`;
+  }
+  if (options.expires !== undefined) {
+    if (!(options.expires instanceof Date)) throw new TypeError(&#x27;expires は Date で指定してください&#x27;);
+    text += `; Expires=${options.expires.toUTCString()}`;
+  }
+  if (options.domain) text += `; Domain=${options.domain}`;
+  if (options.path) text += `; Path=${options.path}`;
+  if (options.httpOnly) text += &#x27;; HttpOnly&#x27;;
+  if (options.secure) text += &#x27;; Secure&#x27;;
+  if (options.sameSite !== undefined) {
+    const names = { strict: &#x27;Strict&#x27;, lax: &#x27;Lax&#x27;, none: &#x27;None&#x27; }; // 大文字・小文字を問わないので、小文字にしてから探す
+    const sameSite = names[options.sameSite.toLowerCase()];
+    if (sameSite === undefined) throw new TypeError(`sameSite は Strict / Lax / None のどれかです: ${options.sameSite}`);
+    if (sameSite === &#x27;None&#x27; &amp;&amp; !options.secure) throw new TypeError(&#x27;SameSite=None には Secure が必要です&#x27;);
+    text += `; SameSite=${sameSite}`;
+  }
+  return text;
+}</pre></div>
+</div></details>
+</div>
+<div class="ex" id="ex8">
+<h3 data-toc="8 Brotli にも対応する"><span class="badge b-app">応用</span>問題8 Brotli にも対応する<label class="check"><input type="checkbox" data-done="ex8">できた</label></h3>
+<div class="meta">本文 6</div>
+<p>本文6.1節の <code>gzip-server.mjs</code> をコピーして <code>gzip-server-v2.mjs</code> を作り、<code>br</code>（Brotli）にも対応してください。</p>
+<ul><li><code>Accept-Encoding</code> に <code>br</code> が含まれていれば <code>br</code>、そうでなく <code>gzip</code> が含まれていれば <code>gzip</code>、どちらも無ければ圧縮しない</li><li>選んだ結果を、サーバのターミナルに <code>Accept-Encoding: gzip, deflate, br → br</code> のように表示する</li></ul>
+<p>確かめ方:</p>
+<div class="sim" data-sim="ex-ex8-1"></div>
+<details class="hint"><summary>ヒント</summary><div class="inner"><p> Brotli で圧縮するのは <code>zlib.brotliCompressSync(文字列)</code>、<code>Content-Encoding</code> は <code>br</code> です。</p></div></details>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<p>模範解答は <a href="#f-solutions-gzip-server-v2-mjs">gzip-server-v2.mjs</a> です。</p>
+<pre class="code js">  let encoding = &#x27;identity&#x27;;
+  if (accept.includes(&#x27;br&#x27;)) {
+    encoding = &#x27;br&#x27;; // 小さくなる方を優先する
+  } else if (accept.includes(&#x27;gzip&#x27;)) {
+    encoding = &#x27;gzip&#x27;;
+  }
+  console.log(`Accept-Encoding: ${accept || &#x27;（なし）&#x27;} → ${encoding}`);
+
+  if (encoding === &#x27;br&#x27;) {
+    res.setHeader(&#x27;Content-Encoding&#x27;, &#x27;br&#x27;);
+    res.end(zlib.brotliCompressSync(big));
+  } else if (encoding === &#x27;gzip&#x27;) {
+    // ...</pre>
+<pre class="code sh">identity 45893
+gzip 2627
+br 1204
+gzip, deflate, br 1204</pre>
+<p><code>br</code> と <code>gzip</code> の両方を受け入れるクライアントには、小さくなる <code>br</code> を選びます。最近のブラウザは、HTTPS のサイトでは <code>br</code> を受け入れます（<code>http://</code> のときは送らないブラウザもある）。</p>
+<div class="ans-file" id="f-solutions-gzip-server-v2-mjs"><pre class="code js" data-cap="solutions/gzip-server-v2.mjs">// 練習問題8 の模範解答: br（Brotli）にも対応し、br → gzip → 圧縮しない の順に選ぶ
+// 使い方: node gzip-server-v2.mjs        curl -s -o /dev/null -w &#x27;%{size_download}\n&#x27; -H &#x27;Accept-Encoding: br&#x27; http://127.0.0.1:8105/big
+import http from &#x27;node:http&#x27;;
+import zlib from &#x27;node:zlib&#x27;;
+
+let big = &#x27;&#x27;;
+for (let i = 1; i &lt;= 1000; i++) {
+  big += `${i} 行目: 今日の天気は晴れです。\n`;
+}
+
+const server = http.createServer((req, res) =&gt; {
+  res.setHeader(&#x27;Content-Type&#x27;, &#x27;text/plain; charset=utf-8&#x27;);
+  res.setHeader(&#x27;Vary&#x27;, &#x27;Accept-Encoding&#x27;);
+
+  const accept = req.headers[&#x27;accept-encoding&#x27;] ?? &#x27;&#x27;;
+  let encoding = &#x27;identity&#x27;;
+  if (accept.includes(&#x27;br&#x27;)) {
+    encoding = &#x27;br&#x27;; // 小さくなる方を優先する
+  } else if (accept.includes(&#x27;gzip&#x27;)) {
+    encoding = &#x27;gzip&#x27;;
+  }
+  console.log(`Accept-Encoding: ${accept || &#x27;（なし）&#x27;} → ${encoding}`);
+
+  if (encoding === &#x27;br&#x27;) {
+    res.setHeader(&#x27;Content-Encoding&#x27;, &#x27;br&#x27;);
+    res.end(zlib.brotliCompressSync(big));
+  } else if (encoding === &#x27;gzip&#x27;) {
+    res.setHeader(&#x27;Content-Encoding&#x27;, &#x27;gzip&#x27;);
+    res.end(zlib.gzipSync(big));
+  } else {
+    res.end(big);
+  }
+});
+
+server.listen(8105, &#x27;127.0.0.1&#x27;, () =&gt; {
+  console.log(&#x27;http://127.0.0.1:8105/big で待ち受けています&#x27;);
+});</pre></div>
+</div></details>
+</div>
+<div class="ex" id="ex9">
+<h3 data-toc="9 言語を選んであいさつするサーバ"><span class="badge b-app">応用</span>問題9 言語を選んであいさつするサーバ<label class="check"><input type="checkbox" data-done="ex9">できた</label></h3>
+<div class="meta">本文 7</div>
+<p><code>Accept-Language</code> を見て、日本語か英語であいさつするサーバ <code>greet-server.mjs</code> を作ってください（127.0.0.1 の 8106番）。</p>
+<div class="tbl"><table><tr><th>Accept-Language</th><th>返すもの</th></tr><tr><td><code>en-US,en;q=0.9,ja;q=0.8</code></td><td><code>Hello</code></td></tr><tr><td><code>ja,en;q=0.9</code></td><td><code>こんにちは</code></td></tr><tr><td><code>fr,ja;q=0.5</code></td><td><code>こんにちは</code>（フランス語には対応していないので、次の希望）</td></tr><tr><td><code>fr</code> / ヘッダなし</td><td><code>こんにちは</code>（どれにも当てはまらなければ日本語）</td></tr></table></div>
+<ul><li><code>en-US</code> や <code>en-GB</code> は <code>en</code> として扱う（<code>-</code> の前だけを見る）</li><li><code>q</code> が省略されていたら 1</li><li>いちばん <code>q</code> が大きい、対応している言語を選ぶ</li><li>レスポンスに <code>Vary: Accept-Language</code> を付ける</li></ul>
+<p>確かめ方:</p>
+<div class="sim" data-sim="ex-ex9-1"></div>
+<details class="hint"><summary>ヒント</summary><div class="inner"><p> 本文7節の REPL のとおり、<code>split(&#x27;,&#x27;)</code> で1つずつに分け、さらに <code>split(&#x27;;q=&#x27;)</code> で言語と q に分けます。「今までにいちばん q が大きかった言語」と「その q」を変数に覚えておき、<code>for</code> で1つずつ比べます。対応している言語は <code>const messages = { ja: &#x27;こんにちは&#x27;, en: &#x27;Hello&#x27; };</code> のようにオブジェクトにしておくと、<code>messages[lang] !== undefined</code> で「対応しているか」を調べられます。</p></div></details>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<p>模範解答は <a href="#f-solutions-greet-server-mjs">greet-server.mjs</a> です。</p>
+<pre class="code js">const messages = { ja: &#x27;こんにちは&#x27;, en: &#x27;Hello&#x27; };
+
+function chooseLanguage(header) {
+  if (header === undefined) return &#x27;ja&#x27;;
+  let best = &#x27;ja&#x27;;
+  let bestQ = 0;
+  for (const item of header.split(&#x27;,&#x27;)) {
+    const [tag, qText] = item.trim().split(&#x27;;q=&#x27;);
+    const q = qText === undefined ? 1 : Number(qText); // q を省略したら 1
+    const lang = tag.toLowerCase().split(&#x27;-&#x27;)[0]; // en-US → en
+    if (messages[lang] !== undefined &amp;&amp; q &gt; bestQ) {
+      best = lang;
+      bestQ = q;
+    }
+  }
+  return best;
+}</pre>
+<ul><li><code>bestQ</code> を 0 から始めるので、対応している言語が1つも無ければ、<code>best</code> は最初の <code>&#x27;ja&#x27;</code> のままです。</li><li><code>q &gt; bestQ</code>（より大きいときだけ入れ替える）なので、同じ q なら先に書かれた方が残ります。</li><li><code>Content-Language: en</code> も付けておくと、返した言語がヘッダで分かります。</li></ul>
+<p><code>Vary: Accept-Language</code> が無いと、CDN が最初に保存した言語のページを、全員に返してしまいます（本文6.2節の <code>Vary</code> と同じ理由）。</p>
+<div class="ans-file" id="f-solutions-greet-server-mjs"><pre class="code js" data-cap="solutions/greet-server.mjs">// 練習問題9 の模範解答: Accept-Language を見て、日本語か英語であいさつする
+// 使い方: node greet-server.mjs        curl -H &#x27;Accept-Language: en-US,en;q=0.9,ja;q=0.8&#x27; http://127.0.0.1:8106/
+import http from &#x27;node:http&#x27;;
+
+const messages = { ja: &#x27;こんにちは&#x27;, en: &#x27;Hello&#x27; };
+
+// &#x27;ja,en-US;q=0.9&#x27; → &#x27;ja&#x27; か &#x27;en&#x27;（どちらも無ければ &#x27;ja&#x27;）
+function chooseLanguage(header) {
+  if (header === undefined) return &#x27;ja&#x27;;
+  let best = &#x27;ja&#x27;;
+  let bestQ = 0;
+  for (const item of header.split(&#x27;,&#x27;)) {
+    const [tag, qText] = item.trim().split(&#x27;;q=&#x27;);
+    const q = qText === undefined ? 1 : Number(qText); // q を省略したら 1
+    const lang = tag.toLowerCase().split(&#x27;-&#x27;)[0]; // en-US → en
+    // 対応している言語で、今までより q が大きいものを選ぶ（同じなら先に書かれた方）
+    if (messages[lang] !== undefined &amp;&amp; q &gt; bestQ) {
+      best = lang;
+      bestQ = q;
+    }
+  }
+  return best;
+}
+
+const server = http.createServer((req, res) =&gt; {
+  const lang = chooseLanguage(req.headers[&#x27;accept-language&#x27;]);
+  res.setHeader(&#x27;Content-Type&#x27;, &#x27;text/plain; charset=utf-8&#x27;);
+  res.setHeader(&#x27;Content-Language&#x27;, lang);
+  res.setHeader(&#x27;Vary&#x27;, &#x27;Accept-Language&#x27;); // Accept-Language によって中身が変わる
+  res.end(`${messages[lang]}\n`);
+});
+
+server.listen(8106, &#x27;127.0.0.1&#x27;, () =&gt; {
+  console.log(&#x27;http://127.0.0.1:8106/ で待ち受けています&#x27;);
+});</pre></div>
+</div></details>
+</div>
+<div class="ex" id="ex10">
+<h3 data-toc="10 ETag の比較の決まりをすべて守る"><span class="badge b-adv">発展</span>問題10 ETag の比較の決まりをすべて守る<label class="check"><input type="checkbox" data-done="ex10">できた</label></h3>
+<div class="meta">本文 5.3</div>
+<p>問題6の <code>cached-static-server.mjs</code> を、<code>check-cache.sh</code> の18項目すべてが <code>[OK]</code> になるように直してください。足りないのは次の決まりです。</p>
+<ul><li><strong>弱い比較</strong>: <code>W/&quot;abc&quot;</code> と <code>&quot;abc&quot;</code> は一致とみなす（先頭の <code>W/</code> を取り除いてから比べる）</li><li><code>&quot;a&quot;, &quot;b&quot;</code> のように<strong>複数並んでいたら</strong>、どれか1つが一致すればよい（<code>,</code> で分けて、それぞれ <code>trim()</code>）</li><li><code>*</code> は何にでも一致する</li><li><code>If-None-Match</code> が<strong>無いときだけ</strong>、<code>If-Modified-Since</code> を見る。ファイルの更新日時が、その日時と同じか前なら 304</li></ul>
+<details class="hint"><summary>ヒント</summary><div class="inner"><p> <code>new Date(&#x27;Mon, 09 Nov 2026 10:24:04 GMT&#x27;)</code> で、HTTP の日付の文字列を日時にできます。HTTP の日付は秒までしか無いので、比べるときは <code>stat.mtime</code> の側も秒にそろえます（<code>Math.floor(stat.mtime.getTime() / 1000)</code> と <code>Math.floor(new Date(...).getTime() / 1000)</code>。<code>getTime()</code> はミリ秒の数を返す）。</p></div></details>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<p>模範解答は <a href="#f-solutions-cached-static-server-mjs">cached-static-server.mjs</a> です。問題6の解答に足したところには <code>// 問題10:</code> のコメントがあります。</p>
+<pre class="code js">// If-None-Match（例: &#x27;&quot;a&quot;, W/&quot;b&quot;&#x27;）の中に、etag と一致するものがあるか
+function noneMatchHits(header, etag) {
+  if (header.trim() === &#x27;*&#x27;) return true; // * は何にでも一致する
+  for (let tag of header.split(&#x27;,&#x27;)) {
+    tag = tag.trim();
+    if (tag.startsWith(&#x27;W/&#x27;)) tag = tag.slice(2); // 弱い比較: 先頭の W/ を取り除いてから比べる
+    if (tag === etag) return true;
+  }
+  return false;
+}
+// ...
+    const inm = req.headers[&#x27;if-none-match&#x27;];
+    const ims = req.headers[&#x27;if-modified-since&#x27;];
+    let notModified = false;
+    if (inm !== undefined) {
+      notModified = noneMatchHits(inm, etag);
+    } else if (ims !== undefined) {
+      const fileSec = Math.floor(stat.mtime.getTime() / 1000);
+      const sinceSec = Math.floor(new Date(ims).getTime() / 1000);
+      notModified = fileSec &lt;= sinceSec;
+    }
+    if (notModified) {</pre>
+<div class="sim" data-sim="so-ex10-1"></div>
+<ul><li><strong>If-None-Match を優先する</strong>: ETag の方が正確なので、両方あるときは If-Modified-Since を見ません（テスト13）。</li><li><strong>秒にそろえる</strong>: <code>stat.mtime</code> にはミリ秒まで入っていますが、<code>Last-Modified</code> は秒までです。そろえないと、自分が返した <code>Last-Modified</code> をそのまま送られても「ミリ秒の分だけ新しい」と判断して 200 を返してしまいます（テスト12）。</li><li>日付が壊れていると <code>new Date(ims).getTime()</code> は <code>NaN</code>（数ではない）になり、<code>fileSec &lt;= NaN</code> は <code>false</code> なので 200 を返します。</li></ul>
+<div class="ans-file" id="f-solutions-cached-static-server-mjs"><pre class="code js" data-cap="solutions/cached-static-server.mjs">// 練習問題10 の模範解答: 問題6の cached-static-server-basic.mjs に、ETag の比較の決まりと If-Modified-Since を足したもの
+// 使い方: node cached-static-server.mjs [フォルダ] [ポート]   既定: ../exercises/public 8110
+//   確かめ方（~/dev/ch07 で）: bash exercises/check-cache.sh solutions/cached-static-server.mjs
+//   問題10で足したところには「問題10:」のコメントがある
+import http from &#x27;node:http&#x27;;
+import fs from &#x27;node:fs/promises&#x27;;
+import path from &#x27;node:path&#x27;;
+import crypto from &#x27;node:crypto&#x27;;
+import { fileURLToPath } from &#x27;node:url&#x27;;
+
+const root = path.resolve(process.argv[2] ?? fileURLToPath(new URL(&#x27;../exercises/public&#x27;, import.meta.url)));
+const port = Number(process.argv[3] ?? 8110);
+
+const TYPES = {
+  &#x27;.html&#x27;: &#x27;text/html; charset=utf-8&#x27;,
+  &#x27;.css&#x27;: &#x27;text/css; charset=utf-8&#x27;,
+  &#x27;.js&#x27;: &#x27;text/javascript; charset=utf-8&#x27;,
+  &#x27;.svg&#x27;: &#x27;image/svg+xml&#x27;,
+  &#x27;.png&#x27;: &#x27;image/png&#x27;,
+  &#x27;.json&#x27;: &#x27;application/json; charset=utf-8&#x27;,
+  &#x27;.txt&#x27;: &#x27;text/plain; charset=utf-8&#x27;,
+};
+
+// 問題10: If-None-Match（例: &#x27;&quot;a&quot;, W/&quot;b&quot;&#x27;）の中に、etag と一致するものがあるか
+function noneMatchHits(header, etag) {
+  if (header.trim() === &#x27;*&#x27;) return true; // * は何にでも一致する
+  for (let tag of header.split(&#x27;,&#x27;)) {
+    tag = tag.trim();
+    if (tag.startsWith(&#x27;W/&#x27;)) tag = tag.slice(2); // 弱い比較: 先頭の W/ を取り除いてから比べる
+    if (tag === etag) return true;
+  }
+  return false;
+}
+
+http
+  .createServer(async (req, res) =&gt; {
+    console.log(`${req.method} ${req.url} ${req.headers[&#x27;if-none-match&#x27;] ?? &#x27;&#x27;}`);
+    if (req.method !== &#x27;GET&#x27; &amp;&amp; req.method !== &#x27;HEAD&#x27;) {
+      res.writeHead(405, { Allow: &#x27;GET, HEAD&#x27; });
+      res.end();
+      return;
+    }
+    let pathname = decodeURIComponent(new URL(req.url, &#x27;http://localhost&#x27;).pathname);
+    if (pathname.endsWith(&#x27;/&#x27;)) pathname += &#x27;index.html&#x27;;
+    const file = path.join(root, pathname);
+    if (!file.startsWith(root + path.sep)) {
+      res.writeHead(403);
+      res.end();
+      return;
+    }
+
+    let data;
+    let stat;
+    try {
+      data = await fs.readFile(file);
+      stat = await fs.stat(file); // 追加: 更新日時（stat.mtime）を知るため
+    } catch {
+      res.writeHead(404, { &#x27;Content-Type&#x27;: &#x27;text/plain; charset=utf-8&#x27; });
+      res.end(&#x27;見つかりません\n&#x27;);
+      return;
+    }
+
+    // 追加: キャッシュのためのヘッダ
+    const type = TYPES[path.extname(file)] ?? &#x27;application/octet-stream&#x27;;
+    const etag = `&quot;${crypto.createHash(&#x27;sha256&#x27;).update(data).digest(&#x27;hex&#x27;).slice(0, 16)}&quot;`;
+    const headers = {
+      ETag: etag,
+      &#x27;Last-Modified&#x27;: stat.mtime.toUTCString(),
+      &#x27;Cache-Control&#x27;: type.startsWith(&#x27;text/html&#x27;) ? &#x27;no-cache&#x27; : &#x27;max-age=60&#x27;,
+    };
+
+    // 追加: 手元のものと同じ版なら、ボディ無しの 304
+    const inm = req.headers[&#x27;if-none-match&#x27;];
+    const ims = req.headers[&#x27;if-modified-since&#x27;];
+    let notModified = false;
+    if (inm !== undefined) {
+      notModified = noneMatchHits(inm, etag); // 問題10: 弱い比較・複数・* に対応
+    } else if (ims !== undefined) {
+      // 問題10: If-None-Match が無いときだけ If-Modified-Since を見る。HTTP の日付は秒までなので、秒にそろえて比べる
+      const fileSec = Math.floor(stat.mtime.getTime() / 1000);
+      const sinceSec = Math.floor(new Date(ims).getTime() / 1000);
+      notModified = fileSec &lt;= sinceSec;
+    }
+    if (notModified) {
+      res.writeHead(304, headers);
+      res.end();
+      return;
+    }
+
+    headers[&#x27;Content-Type&#x27;] = type;
+    headers[&#x27;Content-Length&#x27;] = data.length;
+    res.writeHead(200, headers);
+    res.end(req.method === &#x27;HEAD&#x27; ? undefined : data);
+  })
+  .listen(port, &#x27;127.0.0.1&#x27;, () =&gt; console.log(`http://localhost:${port}/ で ${root} を配信しています`));</pre></div>
+</div></details>
+</div>
+<div class="ex" id="ex11">
+<h3 data-toc="11 q の値を見て圧縮方式を選ぶ"><span class="badge b-adv">発展</span>問題11 q の値を見て圧縮方式を選ぶ<label class="check"><input type="checkbox" data-done="ex11">できた</label></h3>
+<div class="meta">本文 6, 7, 8</div>
+<p>問題8は <code>includes</code> で調べるだけで、<code>q</code> の値を無視していました（<code>br;q=0</code> は「br は受け入れない」という意味なのに、br を選んでしまいます）。<code>Accept-Encoding</code> の決まりを守って選ぶ関数 <code>chooseEncoding</code> を、<code>~/dev/ch07/exercises/negotiate.mjs</code> に作ってください。</p>
+<pre class="code js">// available はサーバが使える方式（好む順）
+export function chooseEncoding(acceptEncoding, available = [&#x27;br&#x27;, &#x27;gzip&#x27;]) { ... }
+// → &#x27;br&#x27; / &#x27;gzip&#x27; など。圧縮しないなら &#x27;identity&#x27;、どれも受け入れられないなら null</pre>
+<p>決まり（<a href="#f-exercises-negotiate-test-mjs">negotiate.test.mjs</a> に、すべてのテストがあります）:</p>
+<ul><li>各方式に <code>;q=</code> で優先度（0〜1、省略すると1）が付く。<code>q=0</code> は「受け入れない」</li><li>いちばん <code>q</code> が大きい方式を選ぶ。同じなら <code>available</code> の順（サーバの好み）</li><li><code>*</code> は「書かれていない方式すべて」に当てはまる</li><li><code>identity</code>（圧縮しない）は、<code>identity;q=0</code> か <code>*;q=0</code> で断られない限り、いつでも受け入れられる</li><li>ヘッダが無い・空なら <code>identity</code></li><li>大文字・小文字を区別しない。空白があってもよい</li></ul>
+<div class="sim" data-sim="ex-ex11-1"></div>
+<details class="hint"><summary>ヒント</summary><div class="inner"><p> まず、ヘッダを <code>{ gzip: 1, br: 0.5, &#x27;*&#x27;: 0.8 }</code> のような「方式 → q」のオブジェクトにする関数を作ると、後が考えやすくなります。</p></div></details>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<p>模範解答は <a href="#f-solutions-negotiate-mjs">negotiate.mjs</a> です。</p>
+<pre class="code js">// &#x27;gzip;q=0.8, br&#x27; → { gzip: 0.8, br: 1 }
+function parseAccept(header) {
+  const prefs = {};
+  for (const item of header.split(&#x27;,&#x27;)) {
+    const parts = item.split(&#x27;;&#x27;);
+    const name = parts[0].trim().toLowerCase();
+    if (name === &#x27;&#x27;) continue;
+    let q = 1;
+    for (let i = 1; i &lt; parts.length; i++) {
+      const param = parts[i].trim().toLowerCase();
+      if (param.startsWith(&#x27;q=&#x27;)) q = Number(param.slice(2));
+    }
+    if (Number.isNaN(q)) q = 0;
+    prefs[name] = q;
+  }
+  return prefs;
+}
+
+export function chooseEncoding(acceptEncoding, available = [&#x27;br&#x27;, &#x27;gzip&#x27;]) {
+  if (acceptEncoding === undefined || acceptEncoding.trim() === &#x27;&#x27;) return &#x27;identity&#x27;;
+  const prefs = parseAccept(acceptEncoding);
+
+  function qOf(name) {
+    if (prefs[name] !== undefined) return prefs[name];
+    if (prefs[&#x27;*&#x27;] !== undefined) return prefs[&#x27;*&#x27;];
+    if (name === &#x27;identity&#x27;) return 0.001;
+    return 0;
+  }
+
+  let best = null;
+  let bestQ = 0;
+  for (const name of available.concat([&#x27;identity&#x27;])) {
+    const q = qOf(name);
+    if (q &gt; bestQ) {
+      best = name;
+      bestQ = q;
+    }
+  }
+  return best;
+}</pre>
+<div class="sim" data-sim="so-ex11-1"></div>
+<ul><li><strong><code>identity</code> を 0.001 にする</strong>: 「書かれていなくても受け入れる。ただし他に受け入れられる方式があれば、そちらを選ぶ」を、小さな値で表しました。<code>deflate</code> しか書かれていないときは、<code>br</code> と <code>gzip</code> が 0、<code>identity</code> が 0.001 なので <code>identity</code> が選ばれます。</li><li><strong><code>*;q=0</code></strong>: <code>*</code> が <code>identity</code> にも当てはまるので、<code>identity</code> も 0 になり、<code>null</code> が返ります。<code>*;q=0, identity</code> なら、<code>identity</code> は書かれているので 1 です。</li><li><code>available.concat([&#x27;identity&#x27;])</code> は、配列の後ろに <code>&#x27;identity&#x27;</code> を付け足した新しい配列を作ります（<code>available</code> 自体は変わらない）。</li></ul>
+<p><code>null</code>（受け入れられる方式が無い）のとき、サーバは <code>406 Not Acceptable</code> を返すこともできます。ただし、圧縮していないレスポンスはどのクライアントでも読めるので、多くのサーバは 406 にせず、圧縮せずに返します。</p>
+<div class="ans-file" id="f-solutions-negotiate-mjs"><pre class="code js" data-cap="solutions/negotiate.mjs">// 練習問題11 の模範解答: Accept-Encoding から圧縮方式を選ぶ
+// 確かめ方（~/dev/ch07/exercises で）: MODULE=../solutions/negotiate.mjs node --test negotiate.test.mjs
+
+// &#x27;gzip;q=0.8, br&#x27; → { gzip: 0.8, br: 1 }（方式の名前は小文字にする）
+function parseAccept(header) {
+  const prefs = {};
+  for (const item of header.split(&#x27;,&#x27;)) {
+    const parts = item.split(&#x27;;&#x27;);
+    const name = parts[0].trim().toLowerCase();
+    if (name === &#x27;&#x27;) continue;
+    let q = 1; // q を省略したら 1
+    for (let i = 1; i &lt; parts.length; i++) {
+      const param = parts[i].trim().toLowerCase();
+      if (param.startsWith(&#x27;q=&#x27;)) q = Number(param.slice(2));
+    }
+    if (Number.isNaN(q)) q = 0; // q=abc のような壊れた値は「受け入れない」とみなす
+    prefs[name] = q;
+  }
+  return prefs;
+}
+
+// available はサーバが使える方式（好む順）。圧縮しないなら &#x27;identity&#x27;、どれも受け入れられないなら null
+export function chooseEncoding(acceptEncoding, available = [&#x27;br&#x27;, &#x27;gzip&#x27;]) {
+  if (acceptEncoding === undefined || acceptEncoding.trim() === &#x27;&#x27;) return &#x27;identity&#x27;;
+  const prefs = parseAccept(acceptEncoding);
+
+  // ある方式の q: 書かれていればその値、無ければ * の値、* も無ければ 0
+  // ただし identity は、断られない限り受け入れるので 0.001（他に受け入れられる方式があればそちらが勝つ）
+  function qOf(name) {
+    if (prefs[name] !== undefined) return prefs[name];
+    if (prefs[&#x27;*&#x27;] !== undefined) return prefs[&#x27;*&#x27;];
+    if (name === &#x27;identity&#x27;) return 0.001;
+    return 0;
+  }
+
+  let best = null;
+  let bestQ = 0;
+  // サーバが使える方式（好む順）を見てから、最後に identity を見る
+  for (const name of available.concat([&#x27;identity&#x27;])) {
+    const q = qOf(name);
+    if (q &gt; bestQ) { // 「より大きいとき」だけ入れ替えるので、同じ q なら先に見た（サーバが好む）方が残る
+      best = name;
+      bestQ = q;
+    }
+  }
+  return best;
+}</pre></div>
+</div></details>
+</div>
+<div class="ex" id="ex12">
+<h3 data-toc="12 Set-Cookie を組み立てる関数"><span class="badge b-adv">発展</span>問題12 Set-Cookie を組み立てる関数<label class="check"><input type="checkbox" data-done="ex12">できた</label></h3>
+<div class="meta">本文 3.3, 8</div>
+<p>問題7の <code>cookie.mjs</code> に、<code>Set-Cookie</code> の値を組み立てる関数 <code>serializeCookie</code> を足し、<code>cookie.test.mjs</code> のテスト18個すべてを通してください。</p>
+<pre class="code js">export function serializeCookie(name, value, options = {}) { ... }
+// serializeCookie(&#x27;sid&#x27;, &#x27;abc&#x27;, { maxAge: 3600, path: &#x27;/&#x27;, httpOnly: true })
+// → &#x27;sid=abc; Max-Age=3600; Path=/; HttpOnly&#x27;</pre>
+<div class="sim" data-sim="ex-ex12-1"></div>
+<p><code>cookie.test.mjs</code> の <code>serializeCookie:</code> のテストを読んで、属性の順番、<code>expires</code> の形（<code>toUTCString()</code>）、エラーにする場合（<code>throw new TypeError(&#x27;説明&#x27;)</code> で投げる）を確かめてから作り始めましょう。</p>
+<details class="hint"><summary>ヒント</summary><div class="inner"><ul><li>整数かどうかは <code>Number.isInteger(x)</code>、Date かどうかは <code>x instanceof Date</code> で調べられます（どちらも <code>true</code> / <code>false</code> になる）。</li><li>名前の検査は、使えない文字を並べた文字列（<code>&#x27; ;=,&quot;&#x27;</code> など）を作っておき、<code>for (const ch of name)</code> で1文字ずつ取り出して <code>includes</code> で調べます。日本語の文字は <code>ch.charCodeAt(0) &gt; 126</code> で見分けられます（<code>charCodeAt(0)</code> は文字の番号。英数字や記号は 126 以下）。</li></ul></div></details>
+<p>最後に考えてください: <code>serializeCookie</code> で値をパーセントエンコードしないと、<code>serializeCookie(&#x27;memo&#x27;, &#x27;a; Path=/admin&#x27;)</code> はどんなヘッダになるか。何が問題か。</p>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<p>模範解答は <a href="#f-solutions-cookie-mjs">cookie.mjs</a> の <code>serializeCookie</code> です。</p>
+<pre class="code js">const BAD_NAME_CHARS = &#x27; \t;=,&quot;()&lt;&gt;@:\\/[]?{}&#x27;;
+
+function checkName(name) {
+  if (name === &#x27;&#x27;) throw new TypeError(&#x27;Cookie の名前が空です&#x27;);
+  for (const ch of name) {
+    if (BAD_NAME_CHARS.includes(ch) || ch.charCodeAt(0) &gt; 126 || ch.charCodeAt(0) &lt; 33) {
+      throw new TypeError(`Cookie の名前に使えない文字があります: ${name}`);
+    }
+  }
+}
+
+export function serializeCookie(name, value, options = {}) {
+  checkName(name);
+  let text = `${name}=${encodeURIComponent(value)}`;
+
+  if (options.maxAge !== undefined) {
+    if (!Number.isInteger(options.maxAge)) throw new TypeError(&#x27;maxAge は整数（秒）で指定してください&#x27;);
+    text += `; Max-Age=${options.maxAge}`;
+  }
+  if (options.expires !== undefined) {
+    if (!(options.expires instanceof Date)) throw new TypeError(&#x27;expires は Date で指定してください&#x27;);
+    text += `; Expires=${options.expires.toUTCString()}`;
+  }
+  if (options.domain) text += `; Domain=${options.domain}`;
+  if (options.path) text += `; Path=${options.path}`;
+  if (options.httpOnly) text += &#x27;; HttpOnly&#x27;;
+  if (options.secure) text += &#x27;; Secure&#x27;;
+  if (options.sameSite !== undefined) {
+    const names = { strict: &#x27;Strict&#x27;, lax: &#x27;Lax&#x27;, none: &#x27;None&#x27; };
+    const sameSite = names[options.sameSite.toLowerCase()];
+    if (sameSite === undefined) throw new TypeError(`sameSite は Strict / Lax / None のどれかです: ${options.sameSite}`);
+    if (sameSite === &#x27;None&#x27; &amp;&amp; !options.secure) throw new TypeError(&#x27;SameSite=None には Secure が必要です&#x27;);
+    text += `; SameSite=${sameSite}`;
+  }
+  return text;
+}</pre>
+<div class="sim" data-sim="so-ex12-1"></div>
+<ul><li><code>maxAge</code> は <code>if (options.maxAge)</code> ではなく <code>!== undefined</code> で調べます。<code>0</code> は「偽」として扱われるので、<code>if (options.maxAge)</code> だと <code>maxAge: 0</code>（Cookie を消すとき）が付きません。</li><li><strong>名前の誤りは例外にする</strong>: 名前はプログラムを書く人が決めるものなので、おかしければすぐに気付けるように例外にします。値（利用者が入力したものが入ることがある）は、例外にせずパーセントエンコードします。</li></ul>
+<p><strong>最後の問い</strong>: エンコードしないと <code>memo=a; Path=/admin</code> というヘッダになり、ブラウザは「値が <code>a</code> で、<code>Path=/admin</code> という属性が付いた Cookie」と読みます。利用者が入力した値をそのまま Cookie に入れていると、<strong>属性を勝手に付け足される</strong>ことになります。このように、区切り文字を含む入力で構造を壊すことを<strong>インジェクション</strong>と言います（第4部・第6部でも、同じ考え方が何度も出てきます）。エンコードすると <code>memo=a%3B%20Path%3D%2Fadmin</code> になり、ただの値として扱われます。</p>
+
+</div></details>
+</div>
+<div class="pager"><a href="#text">← 本文に戻る</a><a href="../../ch08-https-tls/html/index.html">次: 第8章 HTTPS と TLS →</a></div>
+</article>
+</section>
+<section class="view" id="view-samples" data-view="samples" hidden>
+<article>
+<h2 id="samples-top" data-toc="サンプルの一覧">第7章 サンプル</h2>
+<p>本文の「手を動かす」で書くものの完成形と、実験用のサーバです。<code>~/dev/ch07/</code> にコピーしてから、<code>~/dev/ch07</code> で <code>node samples/ファイル名</code> のように動かします。</p>
+<div class="tbl"><table><tr><th>ファイル</th><th>内容</th><th>ポート</th><th>本文の節</th></tr><tr><td><a href="#f-samples-charset-server-mjs">charset-server.mjs</a></td><td>charset の有無で文字化けを比べる（完成形）</td><td>8101</td><td>2.3</td></tr><tr><td><a href="#f-samples-cookie-server-mjs">cookie-server.mjs</a></td><td>訪問回数を Cookie で数える（完成形）</td><td>8102</td><td>3.2</td></tr><tr><td><a href="#f-samples-redirect-server-mjs">redirect-server.mjs</a></td><td>301 と、フォームの後の 303 を返す（完成形）</td><td>8103</td><td>4.1</td></tr><tr><td><a href="#f-samples-cache-server-mjs">cache-server.mjs</a></td><td><code>max-age</code> の <code>/time</code> と、ETag で 304 を返す <code>/news</code>（完成形）</td><td>8104</td><td>5.2, 5.3</td></tr><tr><td><a href="#f-samples-gzip-server-mjs">gzip-server.mjs</a></td><td><code>Accept-Encoding</code> を見て gzip で返す（完成形）</td><td>8105</td><td>6.1</td></tr><tr><td><a href="#f-samples-sum-mjs">sum.mjs</a>、<a href="#f-samples-sum-test-mjs">sum.test.mjs</a></td><td><code>node --test</code> の練習</td><td>—</td><td>8</td></tr><tr><td><a href="#f-samples-lab-server-mjs">lab-server.mjs</a></td><td>この章のすべての実験ができるサーバ。<code>http://localhost:8100/</code> に実験の一覧がある（中身は読まなくてよい）</td><td>8100</td><td>2〜7</td></tr><tr><td><a href="#f-samples-mojibake-demo-mjs">mojibake-demo.mjs</a></td><td>文字列を UTF-8 と Shift_JIS のバイト列にし、いろいろな文字コードで読んで文字化けを再現する（中身は読まなくてよい）</td><td>—</td><td>2.2</td></tr><tr><td><a href="#f-samples-sjis-mjs">sjis.mjs</a></td><td>文字列を Shift_JIS のバイト列にする関数（上の2つが使う。中身は読まなくてよい）</td><td>—</td><td>2.2</td></tr></table></div>
+<p>外部のパッケージは使わないので、<code>npm install</code> は不要です。</p>
+<h3>lab-server.mjs のパス</h3>
+<div class="tbl"><table><tr><th>パス</th><th>実験</th><th>本文の節</th></tr><tr><td><code>/charset/utf8</code>、<code>/charset/sjis</code> など7種類</td><td><code>Content-Type</code> の charset・<code>&lt;meta charset&gt;</code>・中身の文字コードの組み合わせ</td><td>2.3</td></tr><tr><td><code>/cookie</code>、<code>/cookie/clear</code></td><td>訪問回数を Cookie で数える / Cookie を消す</td><td>3</td></tr><tr><td><code>/redirect/301</code>〜<code>/redirect/308</code></td><td><code>/echo</code> へのリダイレクト（GET でも POST でも）</td><td>4</td></tr><tr><td><code>/echo</code></td><td>届いたメソッドとボディを表示する</td><td>4</td></tr><tr><td><code>/cache/max-age</code>、<code>/cache/no-store</code></td><td><code>Cache-Control</code> の違い</td><td>5.2</td></tr><tr><td><code>/cache/etag</code></td><td>ETag と 304（30秒ごとに中身が変わる）</td><td>5.3</td></tr><tr><td><code>/cache/last-modified</code></td><td>Last-Modified と 304</td><td>5.3</td></tr><tr><td><code>/compress</code></td><td><code>Accept-Encoding</code> に応じて br・gzip で圧縮する（約37KB の JSON）</td><td>6</td></tr><tr><td><code>/greet</code></td><td><code>Accept</code> と <code>Accept-Language</code> に応じて、JSON か HTML か、日本語か英語かを変える</td><td>7</td></tr></table></div>
+<h3>動かし方</h3>
+<pre class="code sh">$ cd ~/dev/ch07
+$ node samples/lab-server.mjs               # ブラウザで http://localhost:8100/ を開く
+
+# curl での例
+$ curl -c cookies.txt -b cookies.txt http://localhost:8100/cookie
+$ curl -s -L -d &#x27;memo=test&#x27; http://localhost:8100/redirect/307
+$ curl -si -H &#x27;If-None-Match: &quot;v412&quot;&#x27; http://localhost:8100/cache/etag     # 値は curl -si で確かめてから
+$ curl -s -o /dev/null -H &#x27;Accept-Encoding: gzip&#x27; -w &#x27;%{size_download}\n&#x27; http://localhost:8100/compress
+$ curl -s -H &#x27;Accept-Language: en&#x27; -H &#x27;Accept: application/json&#x27; http://localhost:8100/greet
+
+$ node samples/mojibake-demo.mjs ありがとう
+
+$ cd samples &amp;&amp; node --test sum.test.mjs</pre>
+<h3>注意</h3>
+<ul><li><code>sjis.mjs</code> は、外部のパッケージを使わずに文字化けを実験するためのものです。Shift_JIS の表を、<code>TextDecoder</code> で全部読んでみることで逆向きに作っています。実際に Shift_JIS のファイルを書く必要があるときは、iconv-lite などのパッケージを使います。</li><li><code>lab-server.mjs</code> の Cookie は <code>HttpOnly</code> なので、ブラウザの Console で <code>document.cookie</code> を実行しても見えません。DevTools の Application タブ → Cookies で確かめます。</li><li>キャッシュの実験では、DevTools の <strong>Disable cache</strong> を外しておきます。</li></ul>
+<h3 id="grp-samples" data-toc="samples/ のファイル">samples/ のファイル</h3>
+<div class="sample" id="f-samples-cache-server-mjs"><h4>samples/cache-server.mjs</h4><pre class="code js" data-cap="samples/cache-server.mjs">// キャッシュの実験をするサーバ（第7章 5節で書くものの完成形）
+// 使い方: node cache-server.mjs        ブラウザで http://127.0.0.1:8104/time 、curl -i http://127.0.0.1:8104/news
+import http from &#x27;node:http&#x27;;
+import crypto from &#x27;node:crypto&#x27;;
+
+const server = http.createServer((req, res) =&gt; {
+  console.log(`${req.method} ${req.url} If-None-Match: ${req.headers[&#x27;if-none-match&#x27;] ?? &#x27;（なし）&#x27;}`);
+  res.setHeader(&#x27;Content-Type&#x27;, &#x27;text/plain; charset=utf-8&#x27;);
+
+  if (req.url === &#x27;/time&#x27;) {
+    // 10秒間は、サーバに聞かずに保存したものを使ってよい
+    res.setHeader(&#x27;Cache-Control&#x27;, &#x27;max-age=10&#x27;);
+    res.end(`今は ${new Date().toLocaleTimeString(&#x27;ja-JP&#x27;)} です\n`);
+  } else if (req.url === &#x27;/news&#x27;) {
+    // 中身は30秒ごとに変わる
+    const version = Math.floor(Date.now() / 30000);
+    const body = `ニュース 第 ${version} 版\n`;
+    // 中身のハッシュから ETag を作る。中身が同じなら、いつ作っても同じ ETag になる
+    const etag = `&quot;${crypto.createHash(&#x27;sha256&#x27;).update(body).digest(&#x27;hex&#x27;).slice(0, 16)}&quot;`;
+    res.setHeader(&#x27;ETag&#x27;, etag);
+    res.setHeader(&#x27;Cache-Control&#x27;, &#x27;no-cache&#x27;); // 使う前に毎回確認して
+
+    if (req.headers[&#x27;if-none-match&#x27;] === etag) {
+      res.statusCode = 304; // 手元のものを使って（ボディは送らない）
+      res.end();
+    } else {
+      res.end(body);
+    }
+  } else {
+    res.statusCode = 404;
+    res.end(&#x27;見つかりません\n&#x27;);
+  }
+});
+
+server.listen(8104, &#x27;127.0.0.1&#x27;, () =&gt; {
+  console.log(&#x27;http://127.0.0.1:8104/ で待ち受けています&#x27;);
+});</pre></div>
+<div class="sample" id="f-samples-charset-server-mjs"><h4>samples/charset-server.mjs</h4><pre class="code js" data-cap="samples/charset-server.mjs">// 文字コードの実験をするサーバ（第7章 2.3節で書くものの完成形）
+// 使い方: node charset-server.mjs        ブラウザで http://127.0.0.1:8101/utf8 と /no-charset を開く
+import http from &#x27;node:http&#x27;;
+
+const html = &#x27;&lt;!doctype html&gt;&lt;title&gt;実験&lt;/title&gt;&lt;h1&gt;こんにちは、世界&lt;/h1&gt;\n&#x27;;
+
+const server = http.createServer((req, res) =&gt; {
+  if (req.url === &#x27;/utf8&#x27;) {
+    res.setHeader(&#x27;Content-Type&#x27;, &#x27;text/html; charset=utf-8&#x27;); // 文字コードを伝える
+    res.end(html);
+  } else if (req.url === &#x27;/no-charset&#x27;) {
+    res.setHeader(&#x27;Content-Type&#x27;, &#x27;text/html&#x27;); // 文字コードを伝えない → ブラウザが推測する
+    res.end(html);
+  } else {
+    res.statusCode = 404;
+    res.end();
+  }
+});
+
+server.listen(8101, &#x27;127.0.0.1&#x27;, () =&gt; {
+  console.log(&#x27;http://127.0.0.1:8101/utf8 と /no-charset で待ち受けています&#x27;);
+});</pre></div>
+<div class="sample" id="f-samples-cookie-server-mjs"><h4>samples/cookie-server.mjs</h4><pre class="code js" data-cap="samples/cookie-server.mjs">// 訪問回数を Cookie で数えるサーバ（第7章 3節で書くものの完成形）
+// 使い方: node cookie-server.mjs        curl -c c.txt -b c.txt http://127.0.0.1:8102/
+import http from &#x27;node:http&#x27;;
+
+// &#x27;a=1; b=2&#x27; → { a: &#x27;1&#x27;, b: &#x27;2&#x27; }
+function parseCookies(header) {
+  const cookies = {};
+  if (header === undefined) return cookies;
+  for (const part of header.split(&#x27;; &#x27;)) {
+    const [name, value] = part.split(&#x27;=&#x27;);
+    cookies[name] = value;
+  }
+  return cookies;
+}
+
+const server = http.createServer((req, res) =&gt; {
+  const cookies = parseCookies(req.headers.cookie);
+  const visits = Number(cookies.visits ?? 0) + 1;
+
+  res.setHeader(&#x27;Set-Cookie&#x27;, `visits=${visits}; Max-Age=600; Path=/; HttpOnly`);
+  res.setHeader(&#x27;Content-Type&#x27;, &#x27;text/plain; charset=utf-8&#x27;);
+  res.end(`${visits} 回目の訪問です。届いた Cookie: ${req.headers.cookie ?? &#x27;（なし）&#x27;}\n`);
+});
+
+server.listen(8102, &#x27;127.0.0.1&#x27;, () =&gt; {
+  console.log(&#x27;http://127.0.0.1:8102/ で待ち受けています&#x27;);
+});</pre></div>
+<div class="sample" id="f-samples-gzip-server-mjs"><h4>samples/gzip-server.mjs</h4><pre class="code js" data-cap="samples/gzip-server.mjs">// 圧縮して返すサーバ（第7章 6節で書くものの完成形）
+// 使い方: node gzip-server.mjs        curl -s -o /dev/null -w &#x27;%{size_download}\n&#x27; -H &#x27;Accept-Encoding: gzip&#x27; http://127.0.0.1:8105/big
+import http from &#x27;node:http&#x27;;
+import zlib from &#x27;node:zlib&#x27;;
+
+// 同じ形の行を 1000 行。くり返しが多いので、よく縮む
+let big = &#x27;&#x27;;
+for (let i = 1; i &lt;= 1000; i++) {
+  big += `${i} 行目: 今日の天気は晴れです。\n`;
+}
+
+const server = http.createServer((req, res) =&gt; {
+  res.setHeader(&#x27;Content-Type&#x27;, &#x27;text/plain; charset=utf-8&#x27;);
+  res.setHeader(&#x27;Vary&#x27;, &#x27;Accept-Encoding&#x27;); // Accept-Encoding によって中身が変わる、と伝える
+
+  const accept = req.headers[&#x27;accept-encoding&#x27;] ?? &#x27;&#x27;;
+  if (accept.includes(&#x27;gzip&#x27;)) {
+    res.setHeader(&#x27;Content-Encoding&#x27;, &#x27;gzip&#x27;);
+    res.end(zlib.gzipSync(big));
+  } else {
+    res.end(big);
+  }
+});
+
+server.listen(8105, &#x27;127.0.0.1&#x27;, () =&gt; {
+  console.log(&#x27;http://127.0.0.1:8105/big で待ち受けています&#x27;);
+});</pre></div>
+<div class="sample" id="f-samples-lab-server-mjs"><h4>samples/lab-server.mjs</h4><details class="code-fold"><summary>コードを見る（220 行）</summary><div class="inner"><pre class="code js" data-cap="samples/lab-server.mjs">// 第7章の実験用サーバ: 文字コード・Cookie・リダイレクト・キャッシュ・圧縮・ネゴシエーションを試す
+// 使い方: node lab-server.mjs [ポート]   既定: 8100
+//   ブラウザで http://localhost:8100/ を開くと、実験の一覧が表示される。
+//   curl でも試せる（各節のコマンドは本文を参照）。
+import http from &#x27;node:http&#x27;;
+import zlib from &#x27;node:zlib&#x27;;
+import { encodeShiftJis } from &#x27;./sjis.mjs&#x27;;
+
+const port = Number(process.argv[2] ?? 8100);
+const startedAt = new Date();
+startedAt.setMilliseconds(0); // Last-Modified は秒までしか表せないので、ミリ秒を切り捨てる
+
+/** レスポンスを送る小さな関数。body が文字列なら UTF-8 にする */
+function send(res, status, headers, body = &#x27;&#x27;) {
+  const bytes = typeof body === &#x27;string&#x27; ? Buffer.from(body, &#x27;utf8&#x27;) : body;
+  res.writeHead(status, { &#x27;Content-Length&#x27;: bytes.length, ...headers });
+  res.end(bytes);
+}
+
+const html = (title, body) =&gt;
+  `&lt;!doctype html&gt;\n&lt;html lang=&quot;ja&quot;&gt;\n&lt;head&gt;&lt;meta charset=&quot;utf-8&quot;&gt;&lt;title&gt;${title}&lt;/title&gt;&lt;/head&gt;\n&lt;body&gt;\n${body}\n&lt;/body&gt;\n&lt;/html&gt;\n`;
+
+/** Cookie ヘッダ「a=1; b=2」を { a: &#x27;1&#x27;, b: &#x27;2&#x27; } にする */
+function parseCookies(header = &#x27;&#x27;) {
+  const cookies = {};
+  for (const pair of header.split(&#x27;;&#x27;)) {
+    const eq = pair.indexOf(&#x27;=&#x27;);
+    if (eq === -1) continue;
+    cookies[pair.slice(0, eq).trim()] = decodeURIComponent(pair.slice(eq + 1).trim());
+  }
+  return cookies;
+}
+
+async function readBody(req) {
+  const chunks = [];
+  for await (const chunk of req) chunks.push(chunk);
+  return Buffer.concat(chunks).toString(&#x27;utf8&#x27;);
+}
+
+// ---- 2節 文字コード ----
+const greetingHtml = (meta) =&gt;
+  `&lt;!doctype html&gt;\n&lt;html lang=&quot;ja&quot;&gt;\n&lt;head&gt;${meta}&lt;title&gt;文字コードの実験&lt;/title&gt;&lt;/head&gt;\n` +
+  &#x27;&lt;body&gt;&lt;p&gt;こんにちは、世界。日本語は正しく表示されていますか？&lt;/p&gt;&lt;/body&gt;\n&lt;/html&gt;\n&#x27;;
+
+const charsetCases = {
+  // パス: [Content-Type ヘッダ, HTML の中の meta, ボディの文字コード]
+  &#x27;utf8&#x27;: [&#x27;text/html; charset=utf-8&#x27;, &#x27;&lt;meta charset=&quot;utf-8&quot;&gt;&#x27;, &#x27;utf8&#x27;],
+  &#x27;utf8-no-charset&#x27;: [&#x27;text/html&#x27;, &#x27;&#x27;, &#x27;utf8&#x27;],
+  &#x27;sjis&#x27;: [&#x27;text/html; charset=shift_jis&#x27;, &#x27;&#x27;, &#x27;sjis&#x27;],
+  &#x27;sjis-no-charset&#x27;: [&#x27;text/html&#x27;, &#x27;&#x27;, &#x27;sjis&#x27;],
+  &#x27;sjis-meta&#x27;: [&#x27;text/html&#x27;, &#x27;&lt;meta charset=&quot;shift_jis&quot;&gt;&#x27;, &#x27;sjis&#x27;],
+  &#x27;conflict&#x27;: [&#x27;text/html; charset=utf-8&#x27;, &#x27;&lt;meta charset=&quot;shift_jis&quot;&gt;&#x27;, &#x27;sjis&#x27;],
+  &#x27;plain-no-charset&#x27;: [&#x27;text/plain&#x27;, &#x27;&#x27;, &#x27;utf8&#x27;],
+};
+
+function charset(res, name) {
+  const c = charsetCases[name];
+  if (!c) return false;
+  const [type, meta, enc] = c;
+  const text = type.startsWith(&#x27;text/plain&#x27;) ? &#x27;こんにちは、世界。\n&#x27; : greetingHtml(meta);
+  send(res, 200, { &#x27;Content-Type&#x27;: type }, enc === &#x27;sjis&#x27; ? encodeShiftJis(text) : text);
+  return true;
+}
+
+// ---- 5節 キャッシュ ----
+// 30秒ごとに中身が変わるリソース。ETag は中身の版
+function cacheVersion() {
+  return Math.floor(Date.now() / 30_000) % 1000;
+}
+
+// ---- 6節 圧縮 ----
+const bigJson = JSON.stringify(
+  Array.from({ length: 500 }, (_, i) =&gt; ({ id: i + 1, title: `タスク ${i + 1}`, done: i % 3 === 0, tags: [&#x27;仕事&#x27;, &#x27;急ぎ&#x27;] })),
+);
+
+// ---- 7節 ネゴシエーション ----
+/** Accept-Language「ja,en-US;q=0.9,en;q=0.8」から、対応している言語のうち最も好まれるものを選ぶ */
+function pickLanguage(header = &#x27;&#x27;, supported = [&#x27;ja&#x27;, &#x27;en&#x27;], fallback = &#x27;en&#x27;) {
+  const prefs = header
+    .split(&#x27;,&#x27;)
+    .map((part) =&gt; {
+      const [tag, ...params] = part.trim().split(&#x27;;&#x27;);
+      const q = params.find((p) =&gt; p.trim().startsWith(&#x27;q=&#x27;));
+      return { lang: tag.trim().toLowerCase().split(&#x27;-&#x27;)[0], q: q ? Number(q.trim().slice(2)) : 1 };
+    })
+    .filter((p) =&gt; p.lang &amp;&amp; p.q &gt; 0)
+    .sort((a, b) =&gt; b.q - a.q);
+  return prefs.find((p) =&gt; supported.includes(p.lang))?.lang ?? fallback;
+}
+
+const server = http.createServer(async (req, res) =&gt; {
+  const url = new URL(req.url, `http://${req.headers.host ?? &#x27;localhost&#x27;}`);
+  const path = url.pathname;
+  console.log(`${req.method} ${req.url}`);
+
+  // ---- 実験の一覧 ----
+  if (path === &#x27;/&#x27;) {
+    const links = (items) =&gt; items.map(([href, label]) =&gt; `&lt;li&gt;&lt;a href=&quot;${href}&quot;&gt;${href}&lt;/a&gt; ${label}&lt;/li&gt;`).join(&#x27;\n&#x27;);
+    send(res, 200, { &#x27;Content-Type&#x27;: &#x27;text/html; charset=utf-8&#x27; }, html(&#x27;第7章 実験用サーバ&#x27;, `
+&lt;h1&gt;第7章 実験用サーバ&lt;/h1&gt;
+&lt;p&gt;DevTools（⌘ + ⌥ + I）の Network タブを開いた状態で試してください。&lt;/p&gt;
+&lt;h2&gt;2. 文字コード&lt;/h2&gt;
+&lt;ul&gt;${links(Object.entries(charsetCases).map(([k, [t, m, e]]) =&gt; [`/charset/${k}`, `（ヘッダ: ${t} / meta: ${m ? m.replace(/[&lt;&gt;&quot;]/g, &#x27;&#x27;) : &#x27;なし&#x27;} / 中身: ${e === &#x27;sjis&#x27; ? &#x27;Shift_JIS&#x27; : &#x27;UTF-8&#x27;}）`]))}&lt;/ul&gt;
+&lt;h2&gt;3. Cookie&lt;/h2&gt;
+&lt;ul&gt;${links([[&#x27;/cookie&#x27;, &#x27;訪問回数を Cookie で数える&#x27;], [&#x27;/cookie/clear&#x27;, &#x27;Cookie を消す&#x27;]])}&lt;/ul&gt;
+&lt;h2&gt;4. リダイレクト&lt;/h2&gt;
+&lt;ul&gt;${links([301, 302, 303, 307, 308].map((c) =&gt; [`/redirect/${c}`, `→ /echo へ ${c} でリダイレクト`]))}&lt;/ul&gt;
+${[301, 302, 303, 307, 308].map((c) =&gt; `&lt;form method=&quot;post&quot; action=&quot;/redirect/${c}&quot; style=&quot;display:inline&quot;&gt;&lt;input type=&quot;hidden&quot; name=&quot;memo&quot; value=&quot;テスト&quot;&gt;&lt;button&gt;POST して ${c}&lt;/button&gt;&lt;/form&gt;`).join(&#x27;\n&#x27;)}
+&lt;h2&gt;5. キャッシュ&lt;/h2&gt;
+&lt;ul&gt;${links([[&#x27;/cache/max-age&#x27;, &#x27;Cache-Control: max-age=10&#x27;], [&#x27;/cache/no-store&#x27;, &#x27;Cache-Control: no-store&#x27;], [&#x27;/cache/etag&#x27;, &#x27;ETag（30秒ごとに中身が変わる）&#x27;], [&#x27;/cache/last-modified&#x27;, &#x27;Last-Modified&#x27;]])}&lt;/ul&gt;
+&lt;h2&gt;6. 圧縮&lt;/h2&gt;
+&lt;ul&gt;${links([[&#x27;/compress&#x27;, &#x27;Accept-Encoding に応じて gzip / br で圧縮&#x27;]])}&lt;/ul&gt;
+&lt;h2&gt;7. ネゴシエーション&lt;/h2&gt;
+&lt;ul&gt;${links([[&#x27;/greet&#x27;, &#x27;Accept と Accept-Language に応じて返すものを変える&#x27;]])}&lt;/ul&gt;
+`));
+    return;
+  }
+
+  // ---- 2節 文字コード ----
+  if (path.startsWith(&#x27;/charset/&#x27;) &amp;&amp; charset(res, path.slice(&#x27;/charset/&#x27;.length))) return;
+
+  // ---- 3節 Cookie ----
+  if (path === &#x27;/cookie&#x27;) {
+    const cookies = parseCookies(req.headers.cookie);
+    const visits = Number(cookies.visits ?? 0) + 1;
+    send(
+      res,
+      200,
+      {
+        &#x27;Content-Type&#x27;: &#x27;text/plain; charset=utf-8&#x27;,
+        // Max-Age は秒。HttpOnly は JavaScript から読めなくする。SameSite は第9章
+        &#x27;Set-Cookie&#x27;: `visits=${visits}; Max-Age=600; Path=/; HttpOnly; SameSite=Lax`,
+      },
+      `${visits} 回目の訪問です。\n届いた Cookie ヘッダ: ${req.headers.cookie ?? &#x27;（なし）&#x27;}\n`,
+    );
+    return;
+  }
+  if (path === &#x27;/cookie/clear&#x27;) {
+    // 同じ名前・同じ Path で Max-Age=0 を送ると、ブラウザは Cookie を消す
+    send(res, 200, { &#x27;Content-Type&#x27;: &#x27;text/plain; charset=utf-8&#x27;, &#x27;Set-Cookie&#x27;: &#x27;visits=; Max-Age=0; Path=/&#x27; }, &#x27;Cookie を消しました\n&#x27;);
+    return;
+  }
+
+  // ---- 4節 リダイレクト ----
+  const redirect = path.match(/^\/redirect\/(301|302|303|307|308)$/);
+  if (redirect) {
+    await readBody(req); // ボディは読んで捨てる
+    send(res, Number(redirect[1]), { Location: &#x27;/echo&#x27;, &#x27;Content-Type&#x27;: &#x27;text/plain; charset=utf-8&#x27; }, `/echo へ移動しました\n`);
+    return;
+  }
+  if (path === &#x27;/echo&#x27;) {
+    const body = await readBody(req);
+    send(res, 200, { &#x27;Content-Type&#x27;: &#x27;text/plain; charset=utf-8&#x27; }, `メソッド: ${req.method}\nボディ: ${body || &#x27;（なし）&#x27;}\n`);
+    return;
+  }
+
+  // ---- 5節 キャッシュ ----
+  if (path === &#x27;/cache/max-age&#x27;) {
+    send(res, 200, { &#x27;Content-Type&#x27;: &#x27;text/plain; charset=utf-8&#x27;, &#x27;Cache-Control&#x27;: &#x27;max-age=10&#x27; }, `作った時刻: ${new Date().toLocaleTimeString(&#x27;ja-JP&#x27;)}\n`);
+    return;
+  }
+  if (path === &#x27;/cache/no-store&#x27;) {
+    send(res, 200, { &#x27;Content-Type&#x27;: &#x27;text/plain; charset=utf-8&#x27;, &#x27;Cache-Control&#x27;: &#x27;no-store&#x27; }, `作った時刻: ${new Date().toLocaleTimeString(&#x27;ja-JP&#x27;)}\n`);
+    return;
+  }
+  if (path === &#x27;/cache/etag&#x27;) {
+    const version = cacheVersion();
+    const etag = `&quot;v${version}&quot;`;
+    const headers = { ETag: etag, &#x27;Cache-Control&#x27;: &#x27;no-cache&#x27; }; // no-cache は「使う前に必ず確認」
+    if (req.headers[&#x27;if-none-match&#x27;] === etag) {
+      send(res, 304, headers); // 変わっていない。ボディは送らない
+      return;
+    }
+    send(res, 200, { ...headers, &#x27;Content-Type&#x27;: &#x27;text/plain; charset=utf-8&#x27; }, `版 ${version}（30秒ごとに変わります）。作った時刻: ${new Date().toLocaleTimeString(&#x27;ja-JP&#x27;)}\n`);
+    return;
+  }
+  if (path === &#x27;/cache/last-modified&#x27;) {
+    const headers = { &#x27;Last-Modified&#x27;: startedAt.toUTCString(), &#x27;Cache-Control&#x27;: &#x27;no-cache&#x27; };
+    const since = Date.parse(req.headers[&#x27;if-modified-since&#x27;] ?? &#x27;&#x27;);
+    if (!Number.isNaN(since) &amp;&amp; startedAt.getTime() &lt;= since) {
+      send(res, 304, headers);
+      return;
+    }
+    send(res, 200, { ...headers, &#x27;Content-Type&#x27;: &#x27;text/plain; charset=utf-8&#x27; }, `サーバを起動した時刻から変わっていません: ${startedAt.toLocaleString(&#x27;ja-JP&#x27;)}\n`);
+    return;
+  }
+
+  // ---- 6節 圧縮 ----
+  if (path === &#x27;/compress&#x27;) {
+    const accept = req.headers[&#x27;accept-encoding&#x27;] ?? &#x27;&#x27;;
+    const headers = { &#x27;Content-Type&#x27;: &#x27;application/json; charset=utf-8&#x27;, Vary: &#x27;Accept-Encoding&#x27; };
+    // 簡単のため q 値は見ずに、br → gzip → 圧縮なし の順に選ぶ
+    if (/\bbr\b/.test(accept)) {
+      send(res, 200, { ...headers, &#x27;Content-Encoding&#x27;: &#x27;br&#x27; }, zlib.brotliCompressSync(bigJson));
+    } else if (/\bgzip\b/.test(accept)) {
+      send(res, 200, { ...headers, &#x27;Content-Encoding&#x27;: &#x27;gzip&#x27; }, zlib.gzipSync(bigJson));
+    } else {
+      send(res, 200, headers, bigJson);
+    }
+    return;
+  }
+
+  // ---- 7節 ネゴシエーション ----
+  if (path === &#x27;/greet&#x27;) {
+    const lang = pickLanguage(req.headers[&#x27;accept-language&#x27;]);
+    const message = { ja: &#x27;こんにちは&#x27;, en: &#x27;Hello&#x27; }[lang];
+    const wantsJson = (req.headers.accept ?? &#x27;&#x27;).includes(&#x27;application/json&#x27;);
+    const headers = { &#x27;Content-Language&#x27;: lang, Vary: &#x27;Accept, Accept-Language&#x27; };
+    if (wantsJson) {
+      send(res, 200, { ...headers, &#x27;Content-Type&#x27;: &#x27;application/json; charset=utf-8&#x27; }, `${JSON.stringify({ lang, message })}\n`);
+    } else {
+      send(res, 200, { ...headers, &#x27;Content-Type&#x27;: &#x27;text/html; charset=utf-8&#x27; }, html(message, `&lt;h1&gt;${message}&lt;/h1&gt;`));
+    }
+    return;
+  }
+
+  send(res, 404, { &#x27;Content-Type&#x27;: &#x27;text/plain; charset=utf-8&#x27; }, &#x27;見つかりません\n&#x27;);
+});
+
+server.listen(port, &#x27;127.0.0.1&#x27;, () =&gt; console.log(`http://localhost:${port}/ で待ち受けています（Ctrl + C で終了）`));</pre></div></details></div>
+<div class="sample" id="f-samples-mojibake-demo-mjs"><h4>samples/mojibake-demo.mjs</h4><pre class="code js" data-cap="samples/mojibake-demo.mjs">// 文字化けがどうして起きるのかを、バイト列で確かめる（第7章 2節）
+// 使い方: node mojibake-demo.mjs [文字列]   既定: こんにちは
+import { encodeShiftJis } from &#x27;./sjis.mjs&#x27;;
+
+const text = process.argv[2] ?? &#x27;こんにちは&#x27;;
+const hex = (buf) =&gt; [...buf].map((b) =&gt; b.toString(16).padStart(2, &#x27;0&#x27;)).join(&#x27; &#x27;);
+
+const encoded = {
+  &#x27;UTF-8&#x27;: Buffer.from(text, &#x27;utf8&#x27;),
+  Shift_JIS: encodeShiftJis(text),
+};
+
+for (const [name, bytes] of Object.entries(encoded)) {
+  console.log(`「${text}」を ${name} で書いたバイト列（${bytes.length} バイト）: ${hex(bytes)}`);
+  for (const reader of [&#x27;utf-8&#x27;, &#x27;shift_jis&#x27;, &#x27;euc-jp&#x27;, &#x27;windows-1252&#x27;]) {
+    const shown = new TextDecoder(reader).decode(bytes);
+    const mark = reader.replace(&#x27;-&#x27;, &#x27;&#x27;).toLowerCase() === name.replace(&#x27;-&#x27;, &#x27;&#x27;).toLowerCase() ? &#x27;  ← 正しい組み合わせ&#x27; : &#x27;&#x27;;
+    console.log(`  ${reader.padEnd(12)} として読む: ${shown}${mark}`);
+  }
+  console.log();
+}</pre></div>
+<div class="sample" id="f-samples-redirect-server-mjs"><h4>samples/redirect-server.mjs</h4><pre class="code js" data-cap="samples/redirect-server.mjs">// リダイレクトを返すサーバ（第7章 4節で書くものの完成形）
+// 使い方: node redirect-server.mjs        curl -i http://127.0.0.1:8103/old
+import http from &#x27;node:http&#x27;;
+
+const server = http.createServer((req, res) =&gt; {
+  console.log(`${req.method} ${req.url}`);
+  res.setHeader(&#x27;Content-Type&#x27;, &#x27;text/plain; charset=utf-8&#x27;);
+
+  if (req.url === &#x27;/old&#x27;) {
+    res.statusCode = 301; // 恒久的に移動した
+    res.setHeader(&#x27;Location&#x27;, &#x27;/new&#x27;);
+    res.end(&#x27;/new に移動しました\n&#x27;);
+  } else if (req.url === &#x27;/new&#x27;) {
+    res.end(&#x27;新しいページです\n&#x27;);
+  } else if (req.method === &#x27;POST&#x27; &amp;&amp; req.url === &#x27;/memo&#x27;) {
+    res.statusCode = 303; // 結果は別の URL を GET で見て
+    res.setHeader(&#x27;Location&#x27;, &#x27;/done&#x27;);
+    res.end();
+  } else if (req.url === &#x27;/done&#x27;) {
+    res.end(&#x27;保存しました\n&#x27;);
+  } else {
+    res.statusCode = 404;
+    res.end(&#x27;見つかりません\n&#x27;);
+  }
+});
+
+server.listen(8103, &#x27;127.0.0.1&#x27;, () =&gt; {
+  console.log(&#x27;http://127.0.0.1:8103/ で待ち受けています&#x27;);
+});</pre></div>
+<div class="sample" id="f-samples-sjis-mjs"><h4>samples/sjis.mjs</h4><pre class="code js" data-cap="samples/sjis.mjs">// 文字列を Shift_JIS のバイト列にする小さな関数（第7章 2節）
+// Node.js の TextDecoder は Shift_JIS を「読む」ことはできるが、「書く」（TextEncoder）は UTF-8 しかできない。
+// そこで、Shift_JIS の2バイト文字の範囲をすべて読んでみて、「文字 → バイト」の表を逆に作る。
+// 外部のパッケージ（iconv-lite など）を使わずに文字化けの実験をするためのもので、実用には iconv-lite などを使う。
+
+const decoder = new TextDecoder(&#x27;shift_jis&#x27;);
+const table = new Map();
+
+// 2バイト文字の1バイト目は 0x81〜0x9F と 0xE0〜0xFC、2バイト目は 0x40〜0xFC（0x7F を除く）
+for (const lead of [...range(0x81, 0x9f), ...range(0xe0, 0xfc)]) {
+  for (const trail of range(0x40, 0xfc)) {
+    if (trail === 0x7f) continue;
+    const ch = decoder.decode(Uint8Array.of(lead, trail));
+    if (ch.length === 1 &amp;&amp; ch !== &#x27;�&#x27; &amp;&amp; !table.has(ch)) table.set(ch, [lead, trail]);
+  }
+}
+// 1バイトの半角カタカナ（0xA1〜0xDF）
+for (const b of range(0xa1, 0xdf)) table.set(decoder.decode(Uint8Array.of(b)), [b]);
+
+function* range(from, to) {
+  for (let i = from; i &lt;= to; i++) yield i;
+}
+
+/** 文字列を Shift_JIS の Buffer にする。表せない文字は ? にする */
+export function encodeShiftJis(text) {
+  const bytes = [];
+  for (const ch of text) {
+    const code = ch.codePointAt(0);
+    if (code &lt; 0x80) bytes.push(code);
+    else bytes.push(...(table.get(ch) ?? [0x3f]));
+  }
+  return Buffer.from(bytes);
+}</pre></div>
+<div class="sample" id="f-samples-sum-mjs"><h4>samples/sum.mjs</h4><pre class="code js" data-cap="samples/sum.mjs">// node --test の練習で確かめる関数（第7章 8節）
+export function sum(numbers) {
+  let total = 0;
+  for (const n of numbers) {
+    total += n;
+  }
+  return total;
+}</pre></div>
+<div class="sample" id="f-samples-sum-test-mjs"><h4>samples/sum.test.mjs</h4><pre class="code js" data-cap="samples/sum.test.mjs">// sum.mjs のテスト（第7章 8節）
+// 使い方: node --test sum.test.mjs
+import { test } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import { sum } from &#x27;./sum.mjs&#x27;;
+
+test(&#x27;sum: 合計を返す&#x27;, () =&gt; {
+  assert.equal(sum([1, 2, 3]), 6);
+});
+
+test(&#x27;sum: 空の配列なら 0&#x27;, () =&gt; {
+  assert.equal(sum([]), 0);
+});</pre></div>
+<h3 id="grp-exercises" data-toc="exercises/ のファイル（練習問題で使う）">exercises/ のファイル（練習問題で使う）</h3>
+<div class="sample" id="f-exercises-check-cache-sh"><h4>exercises/check-cache.sh</h4><details class="code-fold"><summary>コードを見る（77 行）</summary><div class="inner"><pre class="code sh-file" data-cap="exercises/check-cache.sh">#!/usr/bin/env bash
+# 練習問題6・10 用: 静的ファイルのサーバが、ETag などのキャッシュの決まりを守っているか確かめる
+# 使い方: bash check-cache.sh サーバのファイル
+#   例: bash check-cache.sh cached-static-server.mjs
+# サーバは「node サーバ フォルダ ポート」で起動できること（static-server.mjs と同じ）。
+# public/ を一時フォルダにコピーし、そこを配信するサーバを 8119番で起動して試す（public/ 自体は変更しない）。
+# テストの失敗を数えて最後に表示したいので、-e は付けない。
+set -uo pipefail
+
+SERVER=&quot;${1:?使い方: bash check-cache.sh サーバのファイル}&quot;
+DIR=&quot;$(cd &quot;$(dirname &quot;$0&quot;)&quot; &amp;&amp; pwd)&quot;
+PORT=8119
+BASE=&quot;http://127.0.0.1:$PORT&quot;
+WORK=&quot;$(mktemp -d)&quot;
+failures=0
+
+cp -R &quot;$DIR/public/.&quot; &quot;$WORK/&quot;
+node &quot;$SERVER&quot; &quot;$WORK&quot; &quot;$PORT&quot; &gt; &quot;$WORK.log&quot; 2&gt;&amp;1 &amp;
+SERVER_PID=$!
+# 終わるとき（途中で失敗しても）に、サーバを止めて一時フォルダを消す
+trap &#x27;kill &quot;$SERVER_PID&quot; 2&gt; /dev/null; rm -rf &quot;$WORK&quot; &quot;$WORK.log&quot;&#x27; EXIT
+
+for _ in 1 2 3 4 5 6 7 8 9 10; do
+  curl -s -o /dev/null &quot;$BASE/&quot; &amp;&amp; break
+  sleep 0.3
+done
+
+check() {
+  local name=&quot;$1&quot; expected=&quot;$2&quot; actual=&quot;$3&quot;
+  if [[ &quot;$actual&quot; == &quot;$expected&quot; ]]; then
+    printf &#x27;[OK] %s\n&#x27; &quot;$name&quot;
+  else
+    printf &#x27;[NG] %s\n     期待: %s\n     実際: %s\n&#x27; &quot;$name&quot; &quot;$expected&quot; &quot;$actual&quot;
+    failures=$((failures + 1))
+  fi
+}
+
+# ヘッダを1つ取り出す（大文字・小文字を区別せず、末尾の \r を取る）
+header() { grep -i &quot;^$1:&quot; | head -1 | cut -d&#x27; &#x27; -f2- | tr -d &#x27;\r&#x27;; }
+status() { curl -s -o /dev/null -w &#x27;%{http_code}&#x27; &quot;$@&quot;; }
+
+HEAD_OUT=&quot;$(curl -s -D - -o /dev/null &quot;$BASE/&quot;)&quot;
+ETAG=&quot;$(printf &#x27;%s&#x27; &quot;$HEAD_OUT&quot; | header ETag)&quot;
+LAST_MODIFIED=&quot;$(printf &#x27;%s&#x27; &quot;$HEAD_OUT&quot; | header Last-Modified)&quot;
+
+check &quot;1. ETag が \&quot;...\&quot; の形で付いている&quot; &quot;yes&quot; &quot;$([[ &quot;$ETAG&quot; =~ ^\&quot;[^\&quot;]+\&quot;$ ]] &amp;&amp; echo yes || echo &quot;no（$ETAG）&quot;)&quot;
+check &quot;2. Last-Modified が付いている&quot; &quot;yes&quot; &quot;$([[ -n &quot;$LAST_MODIFIED&quot; ]] &amp;&amp; echo yes || echo no)&quot;
+check &quot;3. HTML の Cache-Control は no-cache&quot; &quot;no-cache&quot; &quot;$(printf &#x27;%s&#x27; &quot;$HEAD_OUT&quot; | header Cache-Control)&quot;
+check &quot;4. CSS の Cache-Control は max-age=60&quot; &quot;max-age=60&quot; &quot;$(curl -s -D - -o /dev/null &quot;$BASE/style.css&quot; | header Cache-Control)&quot;
+check &quot;5. 同じ ETag で 304&quot; &quot;304&quot; &quot;$(status -H &quot;If-None-Match: $ETAG&quot; &quot;$BASE/&quot;)&quot;
+check &quot;6. 304 にはボディが無い&quot; &quot;0&quot; &quot;$(curl -s -H &quot;If-None-Match: $ETAG&quot; &quot;$BASE/&quot; | wc -c | tr -d &#x27; &#x27;)&quot;
+check &quot;7. 304 にも ETag が付いている&quot; &quot;$ETAG&quot; &quot;$(curl -s -D - -o /dev/null -H &quot;If-None-Match: $ETAG&quot; &quot;$BASE/&quot; | header ETag)&quot;
+check &quot;8. W/ 付き（弱い比較）でも 304&quot; &quot;304&quot; &quot;$(status -H &quot;If-None-Match: W/$ETAG&quot; &quot;$BASE/&quot;)&quot;
+check &quot;9. 複数並んだうちの1つが合えば 304&quot; &quot;304&quot; &quot;$(status -H &quot;If-None-Match: \&quot;abc\&quot;, $ETAG&quot; &quot;$BASE/&quot;)&quot;
+check &quot;10. * なら 304&quot; &quot;304&quot; &quot;$(status -H &#x27;If-None-Match: *&#x27; &quot;$BASE/&quot;)&quot;
+check &quot;11. 違う ETag なら 200&quot; &quot;200&quot; &quot;$(status -H &#x27;If-None-Match: &quot;abc&quot;&#x27; &quot;$BASE/&quot;)&quot;
+check &quot;12. If-Modified-Since が Last-Modified と同じなら 304&quot; &quot;304&quot; &quot;$(status -H &quot;If-Modified-Since: $LAST_MODIFIED&quot; &quot;$BASE/&quot;)&quot;
+check &quot;13. If-None-Match があれば If-Modified-Since は見ない&quot; &quot;200&quot; \
+  &quot;$(status -H &#x27;If-None-Match: &quot;abc&quot;&#x27; -H &quot;If-Modified-Since: $LAST_MODIFIED&quot; &quot;$BASE/&quot;)&quot;
+check &quot;14. HEAD でも同じ ETag&quot; &quot;$ETAG&quot; &quot;$(curl -s -I &quot;$BASE/&quot; | header ETag)&quot;
+check &quot;15. HEAD でも 304&quot; &quot;304&quot; &quot;$(status -I -H &quot;If-None-Match: $ETAG&quot; &quot;$BASE/&quot;)&quot;
+
+# ファイルを書き換えると、ETag が変わり、古い ETag では 200 になる
+sleep 1
+printf &#x27;&lt;!-- 書き換えました --&gt;\n&#x27; &gt;&gt; &quot;$WORK/index.html&quot;
+NEW_ETAG=&quot;$(curl -s -D - -o /dev/null &quot;$BASE/&quot; | header ETag)&quot;
+check &quot;16. 中身が変わると ETag が変わる&quot; &quot;yes&quot; &quot;$([[ -n &quot;$NEW_ETAG&quot; &amp;&amp; &quot;$NEW_ETAG&quot; != &quot;$ETAG&quot; ]] &amp;&amp; echo yes || echo &quot;no（$NEW_ETAG）&quot;)&quot;
+check &quot;17. 古い ETag では 200&quot; &quot;200&quot; &quot;$(status -H &quot;If-None-Match: $ETAG&quot; &quot;$BASE/&quot;)&quot;
+check &quot;18. 古い Last-Modified では 200&quot; &quot;200&quot; &quot;$(status -H &quot;If-Modified-Since: $LAST_MODIFIED&quot; &quot;$BASE/&quot;)&quot;
+
+echo
+if [[ $failures -eq 0 ]]; then
+  echo &quot;すべて成功しました&quot;
+else
+  echo &quot;$failures 件失敗しました&quot;
+  exit 1
+fi</pre></div></details></div>
+<div class="sample" id="f-exercises-cookie-test-mjs"><h4>exercises/cookie.test.mjs</h4><details class="code-fold"><summary>コードを見る（100 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/cookie.test.mjs">// 練習問題7・12 用: cookie.mjs のテスト（node:test を使う。本文8節）
+// 使い方（~/dev/ch07/exercises で）: node --test cookie.test.mjs   問題7は --test-name-pattern=parseCookie を付ける
+//   模範解答を試す: MODULE=../solutions/cookie.mjs node --test cookie.test.mjs
+import { test } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import { pathToFileURL } from &#x27;node:url&#x27;;
+import path from &#x27;node:path&#x27;;
+
+const modulePath = path.resolve(import.meta.dirname, process.env.MODULE ?? &#x27;./cookie.mjs&#x27;);
+const { parseCookie, serializeCookie } = await import(pathToFileURL(modulePath).href);
+
+test(&#x27;parseCookie: 複数の Cookie を分ける&#x27;, () =&gt; {
+  assert.deepEqual(parseCookie(&#x27;a=1; b=2&#x27;), { a: &#x27;1&#x27;, b: &#x27;2&#x27; });
+});
+
+test(&#x27;parseCookie: 余分な空白や空の部分があっても読める&#x27;, () =&gt; {
+  assert.deepEqual(parseCookie(&#x27;  a=1 ;b=2;;  c = 3 &#x27;), { a: &#x27;1&#x27;, b: &#x27;2&#x27;, c: &#x27;3&#x27; });
+});
+
+test(&#x27;parseCookie: 値に = が含まれていてもよい（最初の = で分ける）&#x27;, () =&gt; {
+  assert.deepEqual(parseCookie(&#x27;token=abc==; x=1&#x27;), { token: &#x27;abc==&#x27;, x: &#x27;1&#x27; });
+});
+
+test(&#x27;parseCookie: パーセントエンコードされた値を元に戻す&#x27;, () =&gt; {
+  assert.deepEqual(parseCookie(&#x27;name=%E3%81%AD%E3%81%93&#x27;), { name: &#x27;ねこ&#x27; });
+});
+
+test(&#x27;parseCookie: 元に戻せない値はそのまま返す（例外にしない）&#x27;, () =&gt; {
+  assert.deepEqual(parseCookie(&#x27;bad=%E5%B1&#x27;), { bad: &#x27;%E5%B1&#x27; });
+});
+
+test(&#x27;parseCookie: 同じ名前が複数あれば最初のものを使う&#x27;, () =&gt; {
+  assert.deepEqual(parseCookie(&#x27;a=1; a=2&#x27;), { a: &#x27;1&#x27; });
+});
+
+test(&#x27;parseCookie: ヘッダが無い（undefined）なら空のオブジェクト&#x27;, () =&gt; {
+  assert.deepEqual(parseCookie(undefined), {});
+});
+
+test(&#x27;parseCookie: 値のダブルクォートを外す&#x27;, () =&gt; {
+  assert.deepEqual(parseCookie(&#x27;q=&quot;hello&quot;&#x27;), { q: &#x27;hello&#x27; });
+});
+
+test(&#x27;serializeCookie: 名前と値だけ&#x27;, () =&gt; {
+  assert.equal(serializeCookie(&#x27;visits&#x27;, &#x27;3&#x27;), &#x27;visits=3&#x27;);
+});
+
+test(&#x27;serializeCookie: 値をパーセントエンコードする&#x27;, () =&gt; {
+  assert.equal(serializeCookie(&#x27;name&#x27;, &#x27;ねこ いぬ;&#x27;), &#x27;name=%E3%81%AD%E3%81%93%20%E3%81%84%E3%81%AC%3B&#x27;);
+});
+
+test(&#x27;serializeCookie: 属性を決まった順に付ける&#x27;, () =&gt; {
+  assert.equal(
+    serializeCookie(&#x27;sid&#x27;, &#x27;abc&#x27;, {
+      maxAge: 3600,
+      path: &#x27;/&#x27;,
+      domain: &#x27;example.com&#x27;,
+      httpOnly: true,
+      secure: true,
+      sameSite: &#x27;Lax&#x27;,
+    }),
+    &#x27;sid=abc; Max-Age=3600; Domain=example.com; Path=/; HttpOnly; Secure; SameSite=Lax&#x27;,
+  );
+});
+
+test(&#x27;serializeCookie: expires は Date を受け取り、HTTP の日付の形式にする&#x27;, () =&gt; {
+  const expires = new Date(Date.UTC(2026, 10, 4, 12, 0, 0));
+  assert.equal(serializeCookie(&#x27;a&#x27;, &#x27;1&#x27;, { expires }), &#x27;a=1; Expires=Wed, 04 Nov 2026 12:00:00 GMT&#x27;);
+});
+
+test(&#x27;serializeCookie: maxAge は 0 でも付ける（Cookie を消すときに使う）&#x27;, () =&gt; {
+  assert.equal(serializeCookie(&#x27;a&#x27;, &#x27;&#x27;, { maxAge: 0, path: &#x27;/&#x27; }), &#x27;a=; Max-Age=0; Path=/&#x27;);
+});
+
+test(&#x27;serializeCookie: maxAge が整数でなければエラー&#x27;, () =&gt; {
+  assert.throws(() =&gt; serializeCookie(&#x27;a&#x27;, &#x27;1&#x27;, { maxAge: 1.5 }), TypeError);
+  assert.throws(() =&gt; serializeCookie(&#x27;a&#x27;, &#x27;1&#x27;, { maxAge: &#x27;60&#x27; }), TypeError);
+});
+
+test(&#x27;serializeCookie: 名前に使えない文字があればエラー&#x27;, () =&gt; {
+  for (const name of [&#x27;&#x27;, &#x27;a b&#x27;, &#x27;a;b&#x27;, &#x27;a=b&#x27;, &#x27;セッション&#x27;]) {
+    assert.throws(() =&gt; serializeCookie(name, &#x27;1&#x27;), TypeError, `名前 ${JSON.stringify(name)}`);
+  }
+});
+
+test(&#x27;serializeCookie: sameSite は Strict / Lax / None だけ（大文字・小文字は問わない）&#x27;, () =&gt; {
+  assert.equal(serializeCookie(&#x27;a&#x27;, &#x27;1&#x27;, { sameSite: &#x27;strict&#x27; }), &#x27;a=1; SameSite=Strict&#x27;);
+  assert.throws(() =&gt; serializeCookie(&#x27;a&#x27;, &#x27;1&#x27;, { sameSite: &#x27;Loose&#x27; }), TypeError);
+});
+
+test(&#x27;serializeCookie: SameSite=None は Secure が無ければエラー（ブラウザが拒否するため）&#x27;, () =&gt; {
+  assert.throws(() =&gt; serializeCookie(&#x27;a&#x27;, &#x27;1&#x27;, { sameSite: &#x27;None&#x27; }), TypeError);
+  assert.equal(serializeCookie(&#x27;a&#x27;, &#x27;1&#x27;, { sameSite: &#x27;None&#x27;, secure: true }), &#x27;a=1; Secure; SameSite=None&#x27;);
+});
+
+test(&#x27;往復: serializeCookie した値を、読み直すと元に戻る&#x27;, () =&gt; {
+  const value = &#x27;こんにちは; 世界=1,2&#x27;;
+  const header = serializeCookie(&#x27;msg&#x27;, value).split(&#x27;;&#x27;)[0]; // ブラウザが送り返すのは「名前=値」の部分だけ
+  assert.deepEqual(parseCookie(header), { msg: value });
+});</pre></div></details></div>
+<div class="sample" id="f-exercises-negotiate-test-mjs"><h4>exercises/negotiate.test.mjs</h4><details class="code-fold"><summary>コードを見る（47 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/negotiate.test.mjs">// 練習問題11 用: negotiate.mjs の chooseEncoding のテスト
+// 使い方（~/dev/ch07/exercises で）: node --test negotiate.test.mjs
+//   模範解答を試す: MODULE=../solutions/negotiate.mjs node --test negotiate.test.mjs
+//
+// chooseEncoding(acceptEncoding, available) は、
+//   acceptEncoding: リクエストの Accept-Encoding ヘッダの値（無ければ undefined）
+//   available:      サーバが使える圧縮方式。サーバが好む順（既定 [&#x27;br&#x27;, &#x27;gzip&#x27;]）
+// を受け取り、使う方式の名前（&#x27;br&#x27;、&#x27;gzip&#x27; など）、圧縮しないなら &#x27;identity&#x27;、
+// どれも受け入れられないなら null（サーバは 406 を返す）を返す。
+import { test } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import { pathToFileURL } from &#x27;node:url&#x27;;
+import path from &#x27;node:path&#x27;;
+
+const modulePath = path.resolve(import.meta.dirname, process.env.MODULE ?? &#x27;./negotiate.mjs&#x27;);
+const { chooseEncoding } = await import(pathToFileURL(modulePath).href);
+
+const cases = [
+  // [Accept-Encoding, 期待する結果, 説明]
+  [undefined, &#x27;identity&#x27;, &#x27;ヘッダが無ければ圧縮しない&#x27;],
+  [&#x27;&#x27;, &#x27;identity&#x27;, &#x27;空なら圧縮しない&#x27;],
+  [&#x27;gzip&#x27;, &#x27;gzip&#x27;, &#x27;1つだけ&#x27;],
+  [&#x27;gzip, deflate, br, zstd&#x27;, &#x27;br&#x27;, &#x27;q が同じなら、サーバが好む順（available の順）&#x27;],
+  [&#x27;gzip;q=1.0, br;q=0.5&#x27;, &#x27;gzip&#x27;, &#x27;q が大きい方&#x27;],
+  [&#x27;br;q=0, gzip&#x27;, &#x27;gzip&#x27;, &#x27;q=0 は「受け入れない」&#x27;],
+  [&#x27;GZIP&#x27;, &#x27;gzip&#x27;, &#x27;大文字・小文字を区別しない&#x27;],
+  [&#x27;gzip ; q=0.8 , br ; q=0.9&#x27;, &#x27;br&#x27;, &#x27;空白があってもよい&#x27;],
+  [&#x27;deflate&#x27;, &#x27;identity&#x27;, &#x27;知らない方式しか無ければ圧縮しない&#x27;],
+  [&#x27;*&#x27;, &#x27;br&#x27;, &#x27;* は何でもよい&#x27;],
+  [&#x27;gzip;q=0.5, *;q=0.8&#x27;, &#x27;br&#x27;, &#x27;* の q は、明示されていない方式に当てはまる&#x27;],
+  [&#x27;*;q=0, gzip&#x27;, &#x27;gzip&#x27;, &#x27;* は受け入れないが、gzip は明示されている&#x27;],
+  [&#x27;identity;q=0, gzip;q=0&#x27;, null, &#x27;圧縮なしも gzip も受け入れない → null&#x27;],
+  [&#x27;*;q=0&#x27;, null, &#x27;すべて受け入れない（identity も） → null&#x27;],
+  [&#x27;*;q=0, identity&#x27;, &#x27;identity&#x27;, &#x27;identity だけ受け入れる&#x27;],
+  [&#x27;br;q=0.3, identity;q=0.5&#x27;, &#x27;identity&#x27;, &#x27;identity の方が q が大きい&#x27;],
+];
+
+for (const [header, expected, description] of cases) {
+  test(`${description}: ${JSON.stringify(header)} → ${expected}`, () =&gt; {
+    assert.equal(chooseEncoding(header), expected);
+  });
+}
+
+test(&#x27;available を指定できる: gzip しか使えないサーバ&#x27;, () =&gt; {
+  assert.equal(chooseEncoding(&#x27;br, gzip;q=0.5&#x27;, [&#x27;gzip&#x27;]), &#x27;gzip&#x27;);
+  assert.equal(chooseEncoding(&#x27;br&#x27;, [&#x27;gzip&#x27;]), &#x27;identity&#x27;);
+});</pre></div></details></div>
+<div class="sample" id="f-exercises-static-server-mjs"><h4>exercises/static-server.mjs</h4><details class="code-fold"><summary>コードを見る（56 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/static-server.mjs">// 練習問題6 用: キャッシュの仕組みを持たない、小さな静的ファイルのサーバ
+// 使い方: node static-server.mjs [フォルダ] [ポート]   既定: ./public 8110
+// このファイルをコピーして cached-static-server.mjs を作り、ETag などを足す。
+import http from &#x27;node:http&#x27;;
+import fs from &#x27;node:fs/promises&#x27;;
+import path from &#x27;node:path&#x27;;
+import { fileURLToPath } from &#x27;node:url&#x27;;
+
+// fileURLToPath を使う。URL の pathname のままだと、日本語のフォルダ名が %E5... のようになってしまう
+const root = path.resolve(process.argv[2] ?? fileURLToPath(new URL(&#x27;./public&#x27;, import.meta.url)));
+const port = Number(process.argv[3] ?? 8110);
+
+const TYPES = {
+  &#x27;.html&#x27;: &#x27;text/html; charset=utf-8&#x27;,
+  &#x27;.css&#x27;: &#x27;text/css; charset=utf-8&#x27;,
+  &#x27;.js&#x27;: &#x27;text/javascript; charset=utf-8&#x27;,
+  &#x27;.svg&#x27;: &#x27;image/svg+xml&#x27;,
+  &#x27;.png&#x27;: &#x27;image/png&#x27;,
+  &#x27;.json&#x27;: &#x27;application/json; charset=utf-8&#x27;,
+  &#x27;.txt&#x27;: &#x27;text/plain; charset=utf-8&#x27;,
+};
+
+http
+  .createServer(async (req, res) =&gt; {
+    console.log(`${req.method} ${req.url} ${req.headers[&#x27;if-none-match&#x27;] ?? &#x27;&#x27;}`);
+    if (req.method !== &#x27;GET&#x27; &amp;&amp; req.method !== &#x27;HEAD&#x27;) {
+      res.writeHead(405, { Allow: &#x27;GET, HEAD&#x27; });
+      res.end();
+      return;
+    }
+    let pathname = decodeURIComponent(new URL(req.url, &#x27;http://localhost&#x27;).pathname);
+    if (pathname.endsWith(&#x27;/&#x27;)) pathname += &#x27;index.html&#x27;;
+    const file = path.join(root, pathname);
+    // root の外のファイルを読ませない（パストラバーサル対策。第4部 第19章）
+    if (!file.startsWith(root + path.sep)) {
+      res.writeHead(403);
+      res.end();
+      return;
+    }
+
+    let data;
+    try {
+      data = await fs.readFile(file);
+    } catch {
+      res.writeHead(404, { &#x27;Content-Type&#x27;: &#x27;text/plain; charset=utf-8&#x27; });
+      res.end(&#x27;見つかりません\n&#x27;);
+      return;
+    }
+
+    res.writeHead(200, {
+      &#x27;Content-Type&#x27;: TYPES[path.extname(file)] ?? &#x27;application/octet-stream&#x27;,
+      &#x27;Content-Length&#x27;: data.length,
+    });
+    res.end(req.method === &#x27;HEAD&#x27; ? undefined : data);
+  })
+  .listen(port, &#x27;127.0.0.1&#x27;, () =&gt; console.log(`http://localhost:${port}/ で ${root} を配信しています`));</pre></div></details></div>
+<div class="sample" id="f-exercises-public-index-html"><h4>exercises/public/index.html</h4><pre class="code sh-file" data-cap="exercises/public/index.html">&lt;!doctype html&gt;
+&lt;html lang=&quot;ja&quot;&gt;
+&lt;head&gt;
+  &lt;meta charset=&quot;utf-8&quot;&gt;
+  &lt;title&gt;キャッシュの練習&lt;/title&gt;
+  &lt;link rel=&quot;stylesheet&quot; href=&quot;style.css&quot;&gt;
+&lt;/head&gt;
+&lt;body&gt;
+  &lt;img src=&quot;logo.svg&quot; alt=&quot;ロゴ&quot; width=&quot;64&quot; height=&quot;64&quot;&gt;
+  &lt;h1&gt;キャッシュの練習&lt;/h1&gt;
+  &lt;p&gt;DevTools の Network タブで、2回目以降の読み込みが 304 になるか確かめましょう。&lt;/p&gt;
+&lt;/body&gt;
+&lt;/html&gt;</pre></div>
+<div class="sample" id="f-exercises-public-logo-svg"><h4>exercises/public/logo.svg</h4><p class="file-img"><img src="../exercises/public/logo.svg" alt="exercises/public/logo.svg" loading="lazy"></p></div>
+<div class="sample" id="f-exercises-public-style-css"><h4>exercises/public/style.css</h4><pre class="code sh-file" data-cap="exercises/public/style.css">body { font-family: -apple-system, &quot;Hiragino Sans&quot;, sans-serif; margin: 2rem; }
+h1 { color: #2a6f97; }</pre></div>
+</article>
+</section>
+  </main>
+</div>
+
+<script src="../../../html-assets/course.js"></script>
+<script src="ch07.js"></script>
+</body>
+</html>

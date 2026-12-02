@@ -1,0 +1,37 @@
+/* 第9章の HTML 版だけで使うもの: ターミナルの再生の中身（SIMS）、用語集（GLOSSARY）、図と実験室の動き。
+   html-assets/gen/ のスクリプトが hand/ch09/（glossary.txt・lab.js）から作ったもの。直すときは、そちらを直して作り直す。
+   共通の動き（コードの色付け・再生・ステップの図・用語の説明・タブ・並べて見る）は ../../../html-assets/course.js */
+(() => {
+'use strict';
+const { $, $$, esc, wait, reduceMotion } = Course;
+
+/* ------------------------------------------------------------ ターミナルの再生の中身 */
+const AUTO_SIMS = {"te-s1-1-1": {"label": "1.1節 node url-parts.mjs 'https://example.com:8443/a/b?q=1&x=2#top'", "panes": ["ターミナル"], "steps": [[0, "$", "node url-parts.mjs 'https://example.com:8443/a/b?q=1&x=2#top'"], [0, "w", 250], [0, "o", "スキーム    : https:"], [0, "o", "ホスト名    : example.com"], [0, "o", "ポート      : 8443"], [0, "o", "パス        : /a/b"], [0, "o", "クエリ      : ?q=1&x=2"], [0, "o", "フラグメント: #top"], [0, "o", "オリジン    : https://example.com:8443"], [0, "o", "  クエリの q = 1"], [0, "o", "  クエリの x = 2"]]},
+  "te-s1-1-2": {"label": "1.1節 node url-parts.mjs 'https://例え.jp/a b/?q=日本語'", "panes": ["ターミナル"], "steps": [[0, "$", "node url-parts.mjs 'https://例え.jp/a b/?q=日本語'"], [0, "w", 250], [0, "o", "スキーム    : https:"], [0, "o", "ホスト名    : xn--r8jz45g.jp"], [0, "o", "ポート      :"], [0, "o", "パス        : /a%20b/"], [0, "o", "クエリ      : ?q=%E6%97%A5%E6%9C%AC%E8%AA%9E"], [0, "o", "..."], [0, "o", "  クエリの q = 日本語"]]},
+  "te-s1-1-3": {"label": "1.1節 node samples/url-demo.mjs 'https://user:pass@例え.jp:8443/a/b c/?q=日本語&x=1&x=2#top'", "panes": ["ターミナル"], "steps": [[0, "$", "node samples/url-demo.mjs 'https://user:pass@例え.jp:8443/a/b c/?q=日本語&x=1&x=2#top'"], [0, "w", 250], [0, "o", "入力: https://user:pass@例え.jp:8443/a/b c/?q=日本語&x=1&x=2#top"], [0, "o", "結果: https://user:pass@xn--r8jz45g.jp:8443/a/b%20c/?q=%E6%97%A5%E6%9C%AC%E8%AA%9E&x=1&x=2#top"], [0, "o", ""], [0, "o", "  protocol  \"https:\""], [0, "o", "  username  \"user\""], [0, "o", "  password  \"pass\""], [0, "o", "  host      \"xn--r8jz45g.jp:8443\""], [0, "o", "  hostname  \"xn--r8jz45g.jp\""], [0, "o", "  port      \"8443\""], [0, "o", "  pathname  \"/a/b%20c/\""], [0, "o", "  search    \"?q=%E6%97%A5%E6%9C%AC%E8%AA%9E&x=1&x=2\""], [0, "o", "  hash      \"#top\""], [0, "o", "  origin    \"https://xn--r8jz45g.jp:8443\""], [0, "o", "  searchParams:"], [0, "o", "    \"q\" = \"日本語\""], [0, "o", "    \"x\" = \"1\""], [0, "o", "    \"x\" = \"2\""]]},
+  "te-s1-1-4": {"label": "1.1節 REPL: const url = new URL('https://e", "panes": ["REPL（node と打って起動したもの）"], "steps": [[0, ">", "const url = new URL('https://example.com/search')"], [0, "w", 150], [0, ">", "url.searchParams.set('q', 'Node.js & 日本語')"], [0, "w", 150], [0, ">", "url.href"], [0, "w", 150], [0, "o", "'https://example.com/search?q=Node.js+%26+%E6%97%A5%E6%9C%AC%E8%AA%9E'"], [0, ">", "url.searchParams.get('q')"], [0, "w", 150], [0, "o", "'Node.js & 日本語'"]]},
+  "te-s1-2-1": {"label": "1.2節 REPL: const base = 'https://example.", "panes": ["REPL（node と打って起動したもの）"], "steps": [[0, ">", "const base = 'https://example.com/docs/guide/index.html'"], [0, "w", 150], [0, ">", "new URL('../img/logo.png', base).href"], [0, "w", 150], [0, "o", "'https://example.com/docs/img/logo.png'"], [0, ">", "new URL('//cdn.example.net/a.js', base).href"], [0, "w", 150], [0, "o", "'https://cdn.example.net/a.js'"]]},
+  "te-s4-2-1": {"label": "4.2節 REPL: new URL('http://localhost:8300", "panes": ["REPL（node と打って起動したもの）"], "steps": [[0, ">", "new URL('http://localhost:8300/a').origin === new URL('http://localhost:8300/b/c?x=1').origin"], [0, "w", 150], [0, "o", "true"], [0, ">", "new URL('http://localhost:8300/a').origin === new URL('http://127.0.0.1:8300/').origin"], [0, "w", 150], [0, "o", "false"], [0, ">", "new URL('https://example.com:443/').origin"], [0, "w", 150], [0, "o", "'https://example.com'"]]},
+  "te-s5-1-1": {"label": "5.1節 node samples/cors-lab.mjs", "panes": ["ターミナル"], "steps": [[0, "$", "node samples/cors-lab.mjs"], [0, "w", 250], [0, "n", "ブラウザで http://localhost:8300/ を開き、DevTools の Console と Network を開く"], [0, "o", "画面のサーバ: http://localhost:8300/"], [0, "o", "API のサーバ: http://localhost:8301/"]]},
+  "ex-ex2-1": {"label": "問題2 node link-check.mjs https://example.com/docs/guide/ logo.png ../img/a.png /about //cdn.example.net/lib.js http://example.com/ '?page=2'", "panes": ["ターミナル"], "steps": [[0, "$", "node link-check.mjs https://example.com/docs/guide/ logo.png ../img/a.png /about //cdn.example.net/lib.js http://example.com/ '?page=2'"], [0, "w", 250], [0, "o", "https://example.com/docs/guide/logo.png       同じオリジン"], [0, "o", "https://example.com/docs/img/a.png            同じオリジン"], [0, "o", "https://example.com/about                     同じオリジン"], [0, "o", "https://cdn.example.net/lib.js                別のオリジン"], [0, "o", "http://example.com/                           別のオリジン"], [0, "o", "https://example.com/docs/guide/?page=2        同じオリジン"]]},
+  "ex-ex3-1": {"label": "問題3 node my-api-v2.mjs", "panes": ["ターミナル"], "steps": [[0, "$", "node my-api-v2.mjs"], [0, "w", 250], [0, "n", "ターミナル1（my-api.mjs は止めておく）"], [0, "$", "curl -si -H 'Origin: http://127.0.0.1:8310' http://localhost:8311/api/hello | grep -i -E 'access-control|vary'"], [0, "w", 250], [0, "o", "Vary: Origin"], [0, "o", "Access-Control-Allow-Origin: http://127.0.0.1:8310"], [0, "$", "curl -si -H 'Origin: http://evil.example' http://localhost:8311/api/hello | grep -i -E 'access-control|vary'"], [0, "w", 250], [0, "o", "Vary: Origin"]]},
+  "ex-ex6-1": {"label": "問題6 cd exercises", "panes": ["ターミナル"], "steps": [[0, "$", "cd exercises"], [0, "w", 250], [0, "$", "node --test origin.test.mjs"], [0, "w", 250], [0, "o", "ℹ pass 22"], [0, "o", "ℹ fail 0"]]},
+  "ex-ex7-1": {"label": "問題7 node cors-api-server.mjs", "panes": ["ターミナル"], "steps": [[0, "$", "node cors-api-server.mjs"], [0, "w", 250], [0, "n", "ターミナル1（api-server.mjs は止めておく）"], [0, "$", "bash exercises/check-cors.sh"], [0, "w", 250], [0, "n", "ターミナル3"], [0, "o", "[OK] 1. 許可したオリジンの GET に Allow-Origin"], [0, "o", "..."], [0, "o", "すべて成功しました"]]},
+  "ex-ex8-1": {"label": "問題8 cd exercises", "panes": ["ターミナル"], "steps": [[0, "$", "cd exercises"], [0, "w", 250], [0, "$", "node --test safe-redirect.test.mjs"], [0, "w", 250], [0, "o", "ℹ pass 23"], [0, "o", "ℹ fail 0"]]},
+  "so-ex6-1": {"label": "問題6 cd exercises", "panes": ["ターミナル"], "steps": [[0, "$", "cd exercises"], [0, "w", 250], [0, "$", "MODULE=../solutions/origin.mjs node --test origin.test.mjs"], [0, "w", 250], [0, "o", "ℹ pass 22"], [0, "o", "ℹ fail 0"]]},
+  "so-ex7-1": {"label": "問題7 bash exercises/check-cors.sh", "panes": ["ターミナル"], "steps": [[0, "$", "bash exercises/check-cors.sh"], [0, "w", 250], [0, "o", "[OK] 1. 許可したオリジンの GET に Allow-Origin"], [0, "o", "..."], [0, "o", "[OK] 18. POST 自体も動く（201）"], [0, "o", ""], [0, "o", "すべて成功しました"]]},
+  "so-ex8-1": {"label": "問題8 cd exercises", "panes": ["ターミナル"], "steps": [[0, "$", "cd exercises"], [0, "w", 250], [0, "$", "MODULE=../solutions/safe-redirect.mjs node --test safe-redirect.test.mjs"], [0, "w", 250], [0, "o", "ℹ pass 23"], [0, "o", "ℹ fail 0"]]},
+  "so-ex8-2": {"label": "問題8 REPL: new URL('/\\\\evil.example/', 'h", "panes": ["REPL（node と打って起動したもの）"], "steps": [[0, ">", "new URL('/\\\\evil.example/', 'https://example.com').href"], [0, "w", 150], [0, "o", "'https://evil.example/'"]]}};
+const SIMS = { ...AUTO_SIMS };
+
+/* ------------------------------------------------------------ 用語集（本文の順） */
+const GLOSSARY = [
+
+];
+
+Course.init({ key: 'ch09', sims: SIMS, glossary: GLOSSARY });
+
+
+/* ------------------------------------------------------------ 図と実験室 */
+
+})();

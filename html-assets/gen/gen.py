@@ -624,6 +624,10 @@ def solution_files(chdir):
             # 「| 1 | [a.mjs](a.mjs) | … |」の形（問題の番号が最初の列。「5・7」なら最初の問題に入れる）
             nums = [int(x) for x in re.findall(r'\d+', cells[1])]
             links = re.findall(r'\]\(([^)#]+)\)', cells[2])
+        elif len(cells) > 3 and re.fullmatch(r'\d+(\s*[・、,〜]\s*\d+)*\s*(（[^）]*）)?', cells[2]):
+            # 「| [a.mjs](a.mjs) | 2・3 | … |」の形（ファイルが最初の列、問題の番号が2つ目の列。第2部）
+            nums = [int(x) for x in re.findall(r'\d+', re.sub(r'（[^）]*）', '', cells[2]))]
+            links = re.findall(r'\]\(([^)#]+)\)', cells[1])
         else:
             nums = [int(x) for x in re.findall(r'問題\s*(\d+)', line)]
             links = re.findall(r'\]\(([^)#]+)\)', cells[1] if len(cells) > 3 else '')
@@ -809,7 +813,10 @@ def main():
     m = re.match(r'(第\d+部)', conf.get('part_title', ''))
     conf.setdefault('part_short', m.group(1) if m else '部')
     figs = load_figs(os.path.join(hand, 'figs.html'))
-    all_files = [f for sub in ('samples', 'exercises', 'solutions') for f in list_files(chdir, sub)]
+    extra = conf.get('sample_dirs', [])
+    for sub, label in extra:
+        SAMPLE_LABELS[sub] = label
+    all_files = [f for sub in ('samples', 'exercises', 'solutions', *[d for d, _ in extra]) for f in list_files(chdir, sub)]
     ids = {file_id(f) for f in all_files}
 
     tctx = Ctx(chdir, 'text'); tctx.file_ids = ids
@@ -826,14 +833,11 @@ def main():
         nxt = re.search(r'<div class="pager">.*?(<a href="[^"]*">次[^<]*</a>)', text_html, re.S)
         ex_html += f'\n<div class="pager"><a href="#text">← 本文に戻る</a>{nxt.group(1) if nxt else "<span></span>"}</div>'
         # conf の sample_dirs（[[フォルダ, 見出し], …]）で、サンプルのタブに出すフォルダを足せる（第13部の solutions/app など）
-        extra = conf.get('sample_dirs', [])
-        for sub, label in extra:
-            SAMPLE_LABELS[sub] = label
         sm_html = build_samples(chdir, mctx, figs, title, sample_dirs=('samples', 'exercises', *[d for d, _ in extra]))
         tabs = [('text', '本文'), ('exercises', '練習問題と解答'), ('samples', 'サンプルのコード')]
     else:
         ex_html = conf_project_view(chdir, ectx, sctx, conf, figs)
-        sm_html = build_samples(chdir, mctx, figs, title, sample_dirs=('solutions',))
+        sm_html = build_samples(chdir, mctx, figs, title, sample_dirs=('solutions', *[d for d, _ in extra]))
         lab = lambda v: v[0] if isinstance(v, list) else v
         tabs = [('text', '本文'), ('exercises', lab(conf['labels']['exercises'])), ('samples', lab(conf['labels']['samples']))]
 
@@ -932,8 +936,9 @@ Course.init({{ key: '{chkey}', sims: SIMS, glossary: GLOSSARY{init_extra} }});
 
 
 def conf_project_view(chdir, ectx, sctx, conf, figs):
-    """成果物: 「作る順番と確かめ」のページ（solutions/README の内容 + 進み具合の印）"""
-    so_title, so_lines = split_title(read(os.path.join(chdir, 'solutions', 'README.md')))
+    """成果物: 「作る順番と確かめ」のページ（solutions/README の内容 + 進み具合の印）。
+    solutions/ が無い成果物（第2部）は、conf の solution_readme（例: "example-report.md"）を使う"""
+    so_title, so_lines = split_title(read(os.path.join(chdir, conf.get('solution_readme', 'solutions/README.md'))))
     sctx.section = 'sol'
     sctx.heading_shift = 0
     blocks = parse(so_lines)

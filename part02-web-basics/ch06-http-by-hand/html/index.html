@@ -1,0 +1,1694 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<!-- この HTML は ch06-http-by-hand の README.md・exercises・solutions・samples から作ったものです。
+     中身を直すときは、まず Markdown とコードを直し、HTML にも同じ変更を入れてください（html/README.md）。
+     共通の見た目と動きは ../../../html-assets/、この章だけのものは ch06.css・ch06.js にあります。 -->
+<title>第6章 HTTP を手で話す</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+JP:wght@400;500;700&family=JetBrains+Mono:wght@400;600&display=swap">
+
+<link rel="stylesheet" href="../../../html-assets/course.css">
+<link rel="stylesheet" href="ch06.css">
+</head>
+<body>
+<header class="top">
+  <div class="top-inner">
+    <div class="crumb">第2部 Web の基礎 ／ ch06-http-by-hand</div>
+    <div class="title-row">
+      <h1>第6章 HTTP を手で話す</h1>
+      <div class="progress" title="「やった」「できた」に付けた印の数（このブラウザにだけ保存されます）">
+        <span class="bar"><i id="prog-bar"></i></span><span id="prog-text">0 / 0</span>
+      </div>
+    </div>
+    <nav class="tabs" aria-label="ページの切り替え">
+      <a href="#text" data-tab="text">本文</a>
+      <a href="#exercises" data-tab="exercises">練習問題と解答</a>
+      <a href="#samples" data-tab="samples">サンプルのコード</a>
+    </nav>
+  </div>
+</header>
+
+<div class="wrap">
+  <div class="toc-col">
+    <button class="btn toc-toggle" id="toc-toggle" aria-expanded="false" aria-controls="toc">目次を開く</button>
+    <nav class="toc" id="toc" aria-label="目次"><ol id="toc-list"></ol></nav>
+  </div>
+  <main>
+<section class="view" id="view-text" data-view="text">
+<article>
+<h2 id="intro" data-toc="はじめに">はじめに</h2>
+<p class="lead">第5章で、TCP は「区切りのないバイトの流れ」を運ぶだけだと分かりました。<strong>HTTP</strong> は、その流れの上で「どこまでがヘッダで、どこからがボディか」を決めた、<strong>文字のやり取りの約束事</strong>です。この章では、<code>curl</code> で HTTP の中身を覗き、<code>nc</code> で手でリクエストを打ち、最後に<strong>第5章の <code>node:net</code> で HTTP サーバを自分で書きます</strong>。その後で <code>node:http</code> を使い、何を代わりにしてくれているのかを確かめます。
+Flask の <code>request.method</code> や <code>return &quot;...&quot;, 404</code> が、実際にどんなバイトになって流れていたのかを、この章で説明できるようになります。</p>
+<div class="tbl"><table><tr><th>項目</th><th>内容</th></tr><tr><td>所要時間の目安</td><td>3〜4時間</td></tr><tr><td>前提</td><td>第5章（<code>net.createServer</code>、<code>socket.on(&#x27;data&#x27;, ...)</code>、<code>127.0.0.1</code> とポート）</td></tr><tr><td>この章のゴール</td><td>HTTP メッセージの形（開始行・ヘッダ・空行・ボディ）を書ける / <code>curl -v</code> の出力を読める / <code>node:net</code> で小さな HTTP サーバを書ける / <code>Content-Length</code> がバイト数である理由を説明できる / <code>node:http</code> でサーバを書ける</td></tr></table></div>
+<div class="tbl"><table><tr><th>フォルダ</th><th>中身</th></tr><tr><td><a href="#samples">samples/</a></td><td>本文で書くサーバの完成形、リクエストを見せてくれるサーバ、生のレスポンスを表示するクライアント</td></tr><tr><td><a href="#exercises">exercises/</a></td><td>練習問題</td></tr><tr><td><a href="#exercises">solutions/</a></td><td>模範解答</td></tr></table></div>
+<div class="note">
+<span class="note-title">このページの使い方</span>
+<ul>
+<li>このページは、章の <code>README.md</code>・練習問題・模範解答・サンプルを1つにまとめ、<strong>動く図</strong>、<strong>試せる部品</strong>、<strong>実行結果の再生</strong>を足したものです。黒い枠の「ターミナル」は、<b>▶ 動かす</b>を押すと、コマンドを打って結果が出る様子を再生します。本物ではないので、<strong>実際の Mac のターミナルでも必ず打ってください</strong>。</li>
+<li>「手を動かす」と練習問題には印（<b>やった</b> / <b>できた</b>）を付けられます。印はこのブラウザにだけ保存されます。</li>
+<li>「式と結果」の表は、<b>予想してから押す</b>で結果が出ます。先に自分で予想するか、REPL に打ってから押してください。</li>
+<li>点線が付いた語に触れると、短い説明が出ます。上のタブの「用語集」で一覧を見られます。</li>
+<li>広い画面では、タブの右の<b>本文と並べて見る</b>で、左に本文、右に練習問題を並べられます。</li>
+</ul>
+</div>
+<div class="note tip"><span class="note-title">読み方</span><ul><li>実習は <code>~/dev/ch06/</code> で行います（教材のフォルダは見本として残しておくため）。最初に作業フォルダを作り、教材の <code>samples</code> と <code>exercises</code> をコピーします（やり方は第5章の「読み方」と同じです）。
+<pre class="code sh">$ mkdir -p ~/dev/ch06 &amp;&amp; cd ~/dev/ch06
+$ cp -R （ここに Finder から ch06-http-by-hand の samples と exercises をドラッグ） .</pre></li><li>この章のコマンドは、すべて <code>~/dev/ch06/</code> で実行します。サーバを動かすターミナルと、<code>curl</code> などを打つターミナルの2つを開いておくと便利です。</li><li>「<strong>手を動かす</strong>」の所は、実際に打って動かしてください。練習問題は、そこで書いたサーバを広げていく問題です。</li><li>外部のサイト（<code>example.com</code> など）に対する出力は、執筆時の出力例です。</li></ul></div>
+<h3 id="later">この章で学ぶことを、後でどこで使うか</h3>
+<div class="tbl"><table><tr><th>この章で学ぶこと</th><th>後で使う場面</th></tr><tr><td><code>curl -v</code> の読み方（2節）</td><td>この教材のすべてのサーバを確かめるとき。第2部の成果物で実在のサイトを調べる</td></tr><tr><td>メッセージの形とヘッダ（3節・8節）</td><td>第7章の Cookie・キャッシュ・リダイレクトは、すべてヘッダの話</td></tr><tr><td><code>node:net</code> で書く HTTP サーバ（5節）</td><td>フレームワークが裏でしていることを知る。第4部でフレームワークなしのサーバを作る</td></tr><tr><td>ステータスコード（7節）</td><td>第4部・第5部で API を作るとき、どのコードを返すかを決める</td></tr><tr><td><code>Content-Length</code> はバイト数（9節）</td><td>日本語を返すサーバを書くとき（第4部）。ボディを読む処理（第4部 第20章）</td></tr><tr><td><code>node:http</code>（11節）</td><td>第4部のサーバの土台。第5部の Express も、この上に作られている</td></tr></table></div>
+<h2 id="s1" data-toc="1. HTTP とは">1. HTTP とは</h2>
+<p><strong>HTTP</strong>（HyperText Transfer Protocol）は、クライアント（ブラウザや <code>curl</code>）が<strong>リクエスト</strong>を送り、サーバが<strong>レスポンス</strong>を返す、という1往復を基本にした約束事です。</p>
+<div class="tbl"><table><tr><th>特徴</th><th>意味</th></tr><tr><td>テキストで書かれている（HTTP/1.1）</td><td>人間が読める文字なので、手で打ち込める（4節）</td></tr><tr><td>TCP の上で動く</td><td>第5章の TCP の接続の上を流れる</td></tr><tr><td><strong>ステートレス</strong></td><td>サーバは前のリクエストを覚えていない。ログイン状態を保つには Cookie を使う（第7章）</td></tr></table></div>
+<p>Flask（の下にある Werkzeug という部品）は、届いたバイトを解析して <code>request</code> を作り、<code>return</code> した値をバイトに組み立てて送っていました。この章では、その「解析」と「組み立て」を自分でやってみます。</p>
+<p>HTTP には 1.1、2、3 というバージョンがあります。2 と 3 は効率のよいバイナリ形式で運びますが、メソッド・ステータス・ヘッダ・ボディという中身は 1.1 と同じです（第7章）。そこで、まず文字で読める HTTP/1.1 で仕組みを学びます。</p>
+<h2 id="s2" data-toc="2. curl で HTTP を覗く">2. curl で HTTP を覗く</h2>
+<h3 id="s2-1">2.1 手を動かす: curl -v で見る</h3>
+<p><code>samples/http-echo-server.mjs</code> は、届いたリクエストを JSON で返してくれるサーバです（中身は11節を読んだ後に読めるようになります）。</p>
+<div class="sim" data-sim="te-s2-1-1"></div>
+<pre class="code sh">*   Trying 127.0.0.1:8081...
+* Connected to 127.0.0.1 (127.0.0.1) port 8081
+&gt; GET /hello-ja HTTP/1.1
+&gt; Host: 127.0.0.1:8081
+&gt; User-Agent: curl/8.7.1
+&gt; Accept: */*
+&gt;
+&lt; HTTP/1.1 200 OK
+&lt; Content-Type: text/plain; charset=utf-8
+&lt; Content-Length: 26
+&lt; Date: Wed, 04 Nov 2026 14:15:04 GMT
+&lt; Connection: keep-alive
+&lt; Keep-Alive: timeout=5
+&lt;
+こんにちは、HTTP！
+* Connection #0 to host 127.0.0.1 left intact</pre>
+<div class="tbl"><table><tr><th>行の始まり</th><th>意味</th></tr><tr><td><code>*</code></td><td>curl からの説明。<code>Connected</code> は TCP の接続ができた（第5章4.1節）</td></tr><tr><td><code>&gt;</code></td><td>curl が<strong>送った</strong>リクエスト</td></tr><tr><td><code>&lt;</code></td><td>サーバから<strong>届いた</strong>レスポンスのヘッダ</td></tr><tr><td><code>&gt;</code> / <code>&lt;</code> だけの行</td><td>ヘッダの終わりを表す<strong>空行</strong></td></tr><tr><td>印の無い行</td><td>レスポンスのボディ</td></tr></table></div>
+<p><code>Content-Length: 26</code> に注目してください。<code>こんにちは、HTTP！</code> と改行は12文字ですが、26 です。理由は9節で分かります。</p>
+<p>curl のよく使うオプションです。この章で順に使います。</p>
+<div class="tbl"><table><tr><th>オプション</th><th>意味</th></tr><tr><td><code>-v</code></td><td>送ったリクエスト（<code>&gt;</code>）と、届いたヘッダ（<code>&lt;</code>）を表示する（verbose）</td></tr><tr><td><code>-i</code></td><td>レスポンスのヘッダも、ボディと一緒に表示する</td></tr><tr><td><code>-I</code></td><td><code>HEAD</code> リクエストを送り、ヘッダだけを表示する</td></tr><tr><td><code>-s</code></td><td>進み具合の表示を消す</td></tr><tr><td><code>-X メソッド</code></td><td>メソッドを指定する（<code>-X DELETE</code> など）</td></tr><tr><td><code>-H &#x27;名前: 値&#x27;</code></td><td>ヘッダを追加する</td></tr><tr><td><code>-d &#x27;データ&#x27;</code></td><td>ボディを付けて送る（メソッドは自動で <code>POST</code> になる）</td></tr><tr><td><code>-o ファイル</code></td><td>ボディをファイルに保存する。<code>-o /dev/null</code> で捨てる</td></tr><tr><td><code>-w &#x27;書式&#x27;</code></td><td>終わった後に情報を表示する。例: <code>-w &#x27;%{http_code}\n&#x27;</code> でステータスコード</td></tr></table></div>
+<h3 id="s2-2">2.2 実在のサイトに送ってみる</h3>
+<p>インターネットに接続した状態で試します（出力例）。</p>
+<div class="sim" data-sim="te-s2-2-1"></div>
+<p><code>HTTP/2</code> と表示され、ヘッダ名が小文字です。HTTPS のサイトでは HTTP/2 を使うことが多く、HTTP/2 ではヘッダ名は小文字と決まっているからです。<code>etag</code> や <code>cache-control</code> は第7章で扱います。</p>
+<h2 id="s3" data-toc="3. HTTP メッセージの形">3. HTTP メッセージの形</h2>
+<p>リクエストもレスポンスも、同じ形をしています。</p>
+<pre class="code sh">開始行                  ← リクエスト行 または ステータス行
+名前: 値                ← ヘッダ（0個以上）
+名前: 値
+（空行）                ← ヘッダの終わり
+ボディ                  ← 無いこともある</pre>
+<p><strong>各行の終わりは <code>\r\n</code></strong>（CR と LF の2バイト）です。Mac のテキストファイルの改行は <code>\n</code> だけですが、HTTP では <code>\r\n</code> と決まっています。</p>
+<h3 id="s3-1">3.1 手を動かす: 届いたバイトをそのまま見る</h3>
+<p><code>samples/raw-http-server.mjs</code> は、届いたリクエストを、<code>\r\n</code> を記号にして見せてくれるサーバです。</p>
+<pre class="code sh">$ node samples/raw-http-server.mjs                  # ターミナル1（8080番）
+$ curl -d &#x27;name=ねこ&#x27; http://127.0.0.1:8080/form      # ターミナル2</pre>
+<pre class="code sh">== 届いたバイトそのまま（\r\n が改行の記号）==
+POST /form HTTP/1.1\r\n
+Host: 127.0.0.1:8080\r\n
+User-Agent: curl/8.7.1\r\n
+Accept: */*\r\n
+Content-Length: 11\r\n
+Content-Type: application/x-www-form-urlencoded\r\n
+\r\n
+name=ねこ</pre>
+<div class="tbl"><table><tr><th>部分</th><th>例</th><th>意味</th></tr><tr><td>リクエスト行</td><td><code>POST /form HTTP/1.1</code></td><td><strong>メソッド</strong>、<strong>ターゲット</strong>（パスとクエリ）、<strong>バージョン</strong>を、スペース1つで区切る</td></tr><tr><td>ヘッダ</td><td><code>Host: 127.0.0.1:8080</code></td><td><code>名前: 値</code>。名前の大文字・小文字は区別しない</td></tr><tr><td>空行</td><td><code>\r\n</code></td><td>ここでヘッダが終わる</td></tr><tr><td>ボディ</td><td><code>name=ねこ</code></td><td><code>Content-Length</code> のバイト数だけ続く</td></tr></table></div>
+<p>リクエスト行のパスには、ホスト名が入っていません。どのサイト宛てかは <strong><code>Host</code> ヘッダ</strong>で伝えます。1台のサーバ（1つの IP アドレス）で複数のサイトを動かせるようにするためです。</p>
+<h3 id="s3-2">3.2 レスポンス</h3>
+<pre class="code sh">HTTP/1.1 200 OK\r\n
+Content-Type: text/plain; charset=utf-8\r\n
+Content-Length: 26\r\n
+\r\n
+こんにちは、HTTP！</pre>
+<p>1行目は<strong>ステータス行</strong>で、バージョン、<strong>ステータスコード</strong>（3桁の数字）、<strong>理由句</strong>（人間向けの説明）が並びます。ヘッダ・空行・ボディは、リクエストと同じです。</p>
+<h2 id="s4" data-toc="4. nc で HTTP を手で話す">4. nc で HTTP を手で話す</h2>
+<p>HTTP はただの文字なので、第5章の <code>nc</code> でも話せます。</p>
+<h3 id="s4-1">4.1 手を動かす: printf で送る</h3>
+<p><code>\r\n</code> を Return キーで打つのは難しいので、<code>printf</code> で送ります。<code>printf</code> は、<code>\r</code> や <code>\n</code> を本物の改行の文字にして出力するコマンドです。<code>|</code>（パイプ）で、それを <code>nc</code> に渡します。</p>
+<div class="sim" data-sim="te-s4-1-1"></div>
+<p><code>Connection: close</code> は「返事をしたら接続を閉じてください」という意味です。付けないと、サーバは次のリクエストを待って接続を開けたままにするので、<code>nc</code> が終わりません（10節。<code>Ctrl + C</code> で止めます）。</p>
+<h3 id="s4-2">4.2 手を動かす: わざと間違える</h3>
+<p>手で話す利点は、curl やブラウザが決して送らない<strong>間違ったリクエスト</strong>を送れることです。<code>Host</code> ヘッダを付けずに送ってみます。</p>
+<div class="sim" data-sim="te-s4-2-1"></div>
+<p>HTTP/1.1 では <code>Host</code> ヘッダは<strong>必須</strong>で、無ければ <code>400 Bad Request</code> を返すことになっています。</p>
+<h2 id="s5" data-toc="5. 手を動かす: node:net で HTTP サーバを書く">5. 手を動かす: node:net で HTTP サーバを書く</h2>
+<p>ここが、この章の中心です。第5章の TCP サーバに「HTTP の形の文字を送る」だけで、curl やブラウザと話せるサーバになります。ファイルは <code>~/dev/ch06/my-http-server.mjs</code> です（完成形は <a href="#f-samples-my-http-server-mjs">samples/my-http-server.mjs</a>）。</p>
+<h3 id="s5-1">5.1 決まった文字を返す</h3>
+<pre class="code js">import net from &#x27;node:net&#x27;;
+
+const server = net.createServer((socket) =&gt; {
+  socket.on(&#x27;data&#x27;, (chunk) =&gt; {
+    console.log(JSON.stringify(chunk.toString()));
+    const body = &#x27;hello\n&#x27;;
+    socket.write(
+      &#x27;HTTP/1.1 200 OK\r\n&#x27; +
+        &#x27;Content-Type: text/plain; charset=utf-8\r\n&#x27; +
+        `Content-Length: ${Buffer.byteLength(body)}\r\n` +
+        &#x27;Connection: close\r\n&#x27; +
+        &#x27;\r\n&#x27; +
+        body,
+    );
+    socket.end();
+  });
+});
+
+server.listen(8085, &#x27;127.0.0.1&#x27;, () =&gt; {
+  console.log(&#x27;http://127.0.0.1:8085/ で待ち受けています&#x27;);
+});</pre>
+<div class="sim" data-sim="te-s5-1-1"></div>
+<p>ブラウザで <code>http://127.0.0.1:8085/</code> を開いても、<code>hello</code> と表示されます。<strong>HTTP サーバとは、決まった形の文字を返す TCP サーバ</strong>だということが分かります。</p>
+<p>ターミナル1には、届いたリクエストが <code>JSON.stringify</code> で表示されます。<code>JSON.stringify(文字列)</code> は、<code>\r</code> や <code>\n</code> を記号のまま見せてくれるので、何が届いたか確かめるのに便利です。</p>
+<pre class="code sh">&quot;GET / HTTP/1.1\r\nHost: 127.0.0.1:8085\r\nUser-Agent: curl/8.7.1\r\nAccept: */*\r\n\r\n&quot;</pre>
+<div class="tbl"><table><tr><th>書き方</th><th>意味</th></tr><tr><td><code>&#x27;...&#x27; + &#x27;...&#x27;</code></td><td>文字列をつなぐ。長い文字列を、行ごとに分けて書ける</td></tr><tr><td><code>Buffer.byteLength(body)</code></td><td>文字列を UTF-8 にしたときの<strong>バイト数</strong>。<code>Content-Length</code> にはこれを使う（9節）</td></tr><tr><td><code>socket.end()</code></td><td>送り終わったので接続を閉じる（<code>Connection: close</code> と約束したため）</td></tr></table></div>
+<h3 id="s5-2">5.2 リクエスト行を読む</h3>
+<p>届いた文字を <code>\r\n</code> で分けると、1行目がリクエスト行です。さらにスペースで分けると、メソッド・ターゲット・バージョンが取り出せます。<code>socket.on(&#x27;data&#x27;, ...)</code> の中を、次のように書き換えます。</p>
+<pre class="code js">  socket.on(&#x27;data&#x27;, (chunk) =&gt; {
+    const text = chunk.toString();
+    const lines = text.split(&#x27;\r\n&#x27;);
+    const [method, target, version] = lines[0].split(&#x27; &#x27;);
+    console.log(method, target, version);
+
+    const body = `${method} ${target} を受け取りました\n`;
+    socket.write(
+      &#x27;HTTP/1.1 200 OK\r\n&#x27; +
+        &#x27;Content-Type: text/plain; charset=utf-8\r\n&#x27; +
+        `Content-Length: ${Buffer.byteLength(body)}\r\n` +
+        &#x27;Connection: close\r\n&#x27; +
+        &#x27;\r\n&#x27; +
+        body,
+    );
+    socket.end();
+  });</pre>
+<div class="sim" data-sim="te-s5-2-1"></div>
+<div class="tbl"><table><tr><th>書き方</th><th>意味</th></tr><tr><td><code>const [a, b, c] = 配列</code></td><td>配列の0番目を <code>a</code>、1番目を <code>b</code>、2番目を <code>c</code> に入れる（<strong>分割代入</strong>）</td></tr><tr><td><code>const [first, ...rest] = 配列</code></td><td>0番目を <code>first</code> に、<strong>残り全部</strong>を配列 <code>rest</code> に入れる</td></tr></table></div>
+<h3 id="s5-3">5.3 ステータスコードを変える</h3>
+<p>パスによって <code>200</code> と <code>404</code> を返し分けます。毎回同じ形の文字を組み立てるので、関数にまとめます。</p>
+<pre class="code js">function respond(socket, status, reason, body) {
+  socket.write(
+    `HTTP/1.1 ${status} ${reason}\r\n` +
+      &#x27;Content-Type: text/plain; charset=utf-8\r\n&#x27; +
+      `Content-Length: ${Buffer.byteLength(body)}\r\n` +
+      &#x27;Connection: close\r\n&#x27; +
+      &#x27;\r\n&#x27; +
+      body,
+  );
+  socket.end();
+}</pre>
+<p><code>&#x27;data&#x27;</code> の中の、<code>const body = ...</code> から <code>socket.end();</code> までを、次に置き換えます。</p>
+<pre class="code js">    if (target === &#x27;/&#x27;) {
+      respond(socket, 200, &#x27;OK&#x27;, `${method} ${target} を受け取りました\n`);
+    } else {
+      respond(socket, 404, &#x27;Not Found&#x27;, &#x27;見つかりません\n&#x27;);
+    }</pre>
+<div class="sim" data-sim="te-s5-3-1"></div>
+<p><code>curl -s -o /dev/null -w &#x27;%{http_code}\n&#x27; http://127.0.0.1:8085/abc</code> と打つと、ステータスコード（<code>404</code>）だけを表示できます。</p>
+<h3 id="s5-4">5.4 ヘッダを読む</h3>
+<p>2行目から空行までがヘッダです。<code>名前: 値</code> を、名前を小文字にそろえて、オブジェクトに入れます。<code>const [method, ...] = ...</code> の次に足します。</p>
+<pre class="code js">    const headers = {};
+    for (const line of lines.slice(1)) {
+      if (line === &#x27;&#x27;) break; // 空行 = ヘッダの終わり
+      const colon = line.indexOf(&#x27;:&#x27;);
+      const name = line.slice(0, colon).toLowerCase();
+      headers[name] = line.slice(colon + 1).trim();
+    }
+    console.log(headers);</pre>
+<div class="sim" data-sim="te-s5-4-1"></div>
+<div class="tbl"><table><tr><th>書き方</th><th>意味</th></tr><tr><td><code>配列.slice(1)</code></td><td>1番目から最後までの、新しい配列（0番目のリクエスト行を除く）</td></tr><tr><td><code>break</code></td><td><code>for</code> の繰り返しを、そこで終える</td></tr><tr><td><code>文字列.indexOf(&#x27;:&#x27;)</code></td><td><code>:</code> が何文字目にあるか（最初は0）。無ければ <code>-1</code></td></tr><tr><td><code>文字列.slice(0, colon)</code></td><td>0文字目から <code>colon</code> 文字目の手前までを取り出す。<code>slice(colon + 1)</code> は <code>:</code> の次から最後まで</td></tr><tr><td><code>toLowerCase()</code></td><td>小文字にする。ヘッダ名は大文字・小文字を区別しないので、そろえておく</td></tr><tr><td><code>obj[name] = 値</code></td><td>オブジェクトに、<code>name</code> という名前で値を入れる。取り出すときは <code>headers[&#x27;user-agent&#x27;]</code></td></tr></table></div>
+<p>これで、Flask の <code>request.method</code>、<code>request.path</code>、<code>request.headers</code> に当たるものを、自分で作れました。</p>
+<div class="note"><p>このサーバは、簡単にするため「1回の <code>&#x27;data&#x27;</code> にリクエストが全部届く」ことにしています。curl の小さなリクエストならたいていそうなりますが、第5章4.3節のとおり、TCP では保証されません。本物のサーバは、空行（<code>\r\n\r\n</code>）が届くまでためる必要があります（練習問題の発展で扱います）。</p></div>
+<div class="fig" id="req-lab">
+  <div class="fig-title">試す: リクエストを手で書いて、my-http-server.mjs に送る</div>
+  <p class="fig-note">左にリクエストを書いて <strong>送る</strong> を押すと、5節で書いたサーバ（<code>samples/my-http-server.mjs</code> のコードそのもの）をページの中で動かし、届いた1回の <code>'data'</code> を渡します。行の終わりは、送るときに <code>\r\n</code> にします（最後の空行も忘れずに）。右に、サーバが分けた部分・ターミナル1の表示・返したバイト列が出ます。本物の Node.js で動かしたサーバに同じバイト列を送り、返事が同じになることを確かめました（<code>node:net</code> の代わりに、ページの中の小さな偽物を使っています）。</p>
+  <div class="row">
+    <button class="chip" type="button" data-req="curl">curl http://127.0.0.1:8085/</button>
+    <button class="chip" type="button" data-req="404">/abc（無いパス）</button>
+    <button class="chip" type="button" data-req="delete">DELETE /items/3</button>
+    <button class="chip" type="button" data-req="nohost">ヘッダなし</button>
+    <button class="chip" type="button" data-req="case">ヘッダ名が大文字</button>
+  </div>
+  <div class="lab-grid">
+    <div>
+      <div class="lab-h">送るリクエスト（1行が1行。送るとき行末を \r\n に）</div>
+      <textarea class="input" id="req-in" rows="7" spellcheck="false" aria-label="送るリクエスト"></textarea>
+      <div class="row" style="margin-top:6px"><button class="btn primary" type="button" id="req-send">送る</button></div>
+      <div class="lab-h">送ったバイト列</div>
+      <pre class="wire" id="req-wire"></pre>
+    </div>
+    <div>
+      <div class="lab-h">サーバが分けたもの</div>
+      <div class="kv" id="req-parts"></div>
+      <div class="lab-h">ターミナル1（サーバの console.log）</div>
+      <pre class="wire" id="req-log"></pre>
+      <div class="lab-h">返したバイト列（curl -i で見えるもの）</div>
+      <pre class="wire" id="req-res"></pre>
+    </div>
+  </div>
+</div>
+<script type="text/plain" id="my-http-server-src">// node:net だけで書く、小さな HTTP サーバ（第6章 5節で書くものの完成形）
+// 使い方: node my-http-server.mjs        別のターミナルで: curl -v http://127.0.0.1:8085/
+// 簡単にするため、1回の 'data' にリクエスト全体（ヘッダまで）が届くものとしている（本物のサーバはこれではいけない。8.4節）
+import net from 'node:net';
+
+// レスポンスを組み立てて送り、接続を閉じる
+function respond(socket, status, reason, body) {
+  socket.write(
+    `HTTP/1.1 ${status} ${reason}\r\n` +
+      'Content-Type: text/plain; charset=utf-8\r\n' +
+      `Content-Length: ${Buffer.byteLength(body)}\r\n` + // 文字数ではなくバイト数
+      'Connection: close\r\n' +
+      '\r\n' +
+      body,
+  );
+  socket.end();
+}
+
+const server = net.createServer((socket) => {
+  socket.on('data', (chunk) => {
+    const text = chunk.toString();
+    const lines = text.split('\r\n');
+
+    // 1行目（リクエスト行）: メソッド ターゲット バージョン
+    const [method, target, version] = lines[0].split(' ');
+
+    // 2行目から空行まで: ヘッダ。名前は小文字にそろえる
+    const headers = {};
+    for (const line of lines.slice(1)) {
+      if (line === '') break; // 空行 = ヘッダの終わり
+      const colon = line.indexOf(':');
+      const name = line.slice(0, colon).toLowerCase();
+      headers[name] = line.slice(colon + 1).trim();
+    }
+
+    console.log(`${method} ${target} ${version} （User-Agent: ${headers['user-agent']}）`);
+
+    if (target === '/') {
+      respond(socket, 200, 'OK', `${method} ${target} を受け取りました\n`);
+    } else {
+      respond(socket, 404, 'Not Found', '見つかりません\n');
+    }
+  });
+});
+
+server.listen(8085, '127.0.0.1', () => {
+  console.log('http://127.0.0.1:8085/ で待ち受けています');
+});</script>
+<h2 id="s6" data-toc="6. メソッド">6. メソッド</h2>
+<p><strong>メソッド</strong>は「リソース（URL が指すもの）に何をしたいか」を表します。</p>
+<div class="tbl"><table><tr><th>メソッド</th><th>意味</th><th>ボディ</th></tr><tr><td><code>GET</code></td><td>取得する</td><td>普通は付けない</td></tr><tr><td><code>HEAD</code></td><td><code>GET</code> と同じだが、ヘッダだけを返す</td><td>付けない</td></tr><tr><td><code>POST</code></td><td>新しく作る・処理を頼む（フォームの送信など）</td><td>付ける</td></tr><tr><td><code>PUT</code></td><td>指定した URL の中身を丸ごと置き換える</td><td>付ける</td></tr><tr><td><code>PATCH</code></td><td>一部を変更する</td><td>付ける</td></tr><tr><td><code>DELETE</code></td><td>削除する</td><td>普通は付けない</td></tr><tr><td><code>OPTIONS</code></td><td>そのリソースで何ができるかを聞く（第9章の CORS）</td><td>付けない</td></tr></table></div>
+<p>5.2 で試したとおり、メソッドは<strong>ただの文字列</strong>です。サーバが意味を決めて実装しない限り、<code>DELETE</code> を送っても何も消えません。Flask で <code>methods=[&quot;POST&quot;]</code> と書いた URL に <code>GET</code> を送ると <code>405 Method Not Allowed</code> が返ったのは、Flask が「このパスは POST しか受け付けない」と判断していたからです。「安全」と「冪等」というメソッドの性質は、第10章で扱います。</p>
+<h2 id="s7" data-toc="7. ステータスコード">7. ステータスコード</h2>
+<p><strong>ステータスコード</strong>は3桁の数字で、<strong>最初の1桁が種類</strong>を表します。</p>
+<div class="tbl"><table><tr><th>範囲</th><th>種類</th><th>主なもの</th></tr><tr><td>1xx</td><td>情報（途中経過）</td><td><code>101 Switching Protocols</code>（WebSocket。第5部）</td></tr><tr><td>2xx</td><td>成功</td><td><code>200 OK</code>、<code>201 Created</code>（作成した）、<code>204 No Content</code>（成功したが返すボディは無い）</td></tr><tr><td>3xx</td><td>リダイレクト・キャッシュ</td><td><code>301</code>、<code>302</code>、<code>303</code>、<code>307</code>、<code>308</code>、<code>304 Not Modified</code>（第7章）</td></tr><tr><td>4xx</td><td><strong>クライアント側</strong>の誤り</td><td><code>400 Bad Request</code>、<code>401 Unauthorized</code>（ログインが必要）、<code>403 Forbidden</code>（権限が無い）、<code>404 Not Found</code>、<code>405 Method Not Allowed</code>、<code>409 Conflict</code>（衝突）、<code>422 Unprocessable Content</code>（形は正しいが内容がだめ）、<code>429 Too Many Requests</code></td></tr><tr><td>5xx</td><td><strong>サーバ側</strong>の誤り</td><td><code>500 Internal Server Error</code>、<code>502 Bad Gateway</code>、<code>503 Service Unavailable</code></td></tr></table></div>
+<p>4xx と 5xx の違いは「<strong>誰が直すべきか</strong>」です。4xx は「リクエストを直せば成功するかもしれない」、5xx は「リクエストは正しいが、サーバが処理できなかった」です。Flask で例外を放置すると <code>500</code> になったのは、「アプリの中で予想外のことが起きた＝サーバ側の誤り」だからです。第1章で読んだ <code>access.log</code> の <code>200</code> や <code>404</code> の列は、このステータスコードです。</p>
+<h2 id="s8" data-toc="8. ヘッダ">8. ヘッダ</h2>
+<p>よく見るヘッダです。</p>
+<div class="tbl"><table><tr><th>ヘッダ</th><th>向き</th><th>意味</th></tr><tr><td><code>Host</code></td><td>リクエスト</td><td>宛先のホスト名（とポート）。HTTP/1.1 では必須</td></tr><tr><td><code>User-Agent</code></td><td>リクエスト</td><td>クライアントの種類（ブラウザ名、<code>curl/8.7.1</code> など）</td></tr><tr><td><code>Accept</code></td><td>リクエスト</td><td>受け取りたいデータの種類（第7章）</td></tr><tr><td><code>Content-Type</code></td><td>両方</td><td>ボディの種類と文字コード（<code>application/json</code>、<code>text/html; charset=utf-8</code>）</td></tr><tr><td><code>Content-Length</code></td><td>両方</td><td>ボディの<strong>バイト数</strong></td></tr><tr><td><code>Connection</code></td><td>両方</td><td>接続をどうするか（<code>keep-alive</code>、<code>close</code>）</td></tr><tr><td><code>Allow</code></td><td>レスポンス</td><td>そのリソースで使えるメソッド（<code>405</code> のときに付ける）</td></tr><tr><td><code>Location</code></td><td>レスポンス</td><td>リダイレクト先（第7章）</td></tr><tr><td><code>Cookie</code> / <code>Set-Cookie</code></td><td>リクエスト / レスポンス</td><td>状態を覚えておく仕組み（第7章）</td></tr></table></div>
+<ul><li><strong>ヘッダ名は大文字・小文字を区別しない</strong>ので、5.4 では小文字にそろえました。<code>node:http</code> も同じく小文字にそろえます（11節）。</li><li>独自のヘッダも自由に付けられます（<code>X-Request-Id</code> など）。</li></ul>
+<h2 id="s9" data-toc="9. ボディの長さを伝える">9. ボディの長さを伝える</h2>
+<h3 id="s9-1">9.1 なぜ長さが必要か</h3>
+<p>TCP にはメッセージの区切りがありません。ヘッダの終わりは空行で分かりますが、<strong>ボディがどこで終わるか</strong>は別に伝える必要があります。</p>
+<div class="tbl"><table><tr><th>方法</th><th>仕組み</th><th>使われる場面</th></tr><tr><td><code>Content-Length: N</code></td><td>ボディは N バイト</td><td>長さが前もって分かるとき（普通はこれ）</td></tr><tr><td><code>Transfer-Encoding: chunked</code></td><td>「長さ + 中身」のかたまりに分けて送り、長さ 0 で終わり</td><td>作りながら送るので、全体の長さが分からないとき</td></tr><tr><td>接続を閉じる</td><td>閉じたところが終わり（レスポンスだけ）</td><td><code>Connection: close</code> のとき。古いやり方</td></tr></table></div>
+<h3 id="s9-2">9.2 手を動かす: Content-Length はバイト数</h3>
+<p><code>Content-Length</code> は<strong>文字数ではなくバイト数</strong>です。UTF-8 では、英数字は1バイト、日本語の多くの文字は3バイトです。REPL（<code>node</code>）で確かめます。</p>
+<div class="sim" data-sim="te-s9-2-1"></div>
+<p><code>.length</code> は文字数（正確には UTF-16 の単位の数）なので、<code>Content-Length</code> には使えません。</p>
+<p>5.3 の <code>respond</code> 関数の <code>Buffer.byteLength(body)</code> を、わざと <code>body.length</code> に変えて、サーバを起動し直してみましょう。</p>
+<div class="sim" data-sim="te-s9-2-2"></div>
+<p><code>GET / を受け取りました\n</code> は15文字なので <code>Content-Length: 15</code> になり、curl は15バイト（<code>GET / </code> の6バイトと、日本語3文字の9バイト）を読んだところで「ボディは終わり」と判断しました。確かめたら、<code>Buffer.byteLength(body)</code> に戻しておきます。</p>
+<p><code>Content-Length</code> が実際より<strong>大きい</strong>と、受け取る側は足りないバイトを待ち続けます。どちらも練習問題で確かめます。</p>
+<div class="fig" id="len-lab">
+  <div class="fig-title">試す: Content-Length がバイト数でないと</div>
+  <p class="fig-note">ボディにする文字列と、<code>Content-Length</code> に入れる数の作り方を選ぶと、curl が読むバイトと、表示する文字が出ます。curl は <code>Content-Length</code> のバイト数だけ読んで「ボディは終わり」と判断します。</p>
+  <div class="row">
+    <input class="input" id="len-in" value="GET / を受け取りました\n" aria-label="ボディ" autocomplete="off" spellcheck="false" style="width:280px">
+    <button class="chip" type="button" data-how="bytes" aria-pressed="true">Buffer.byteLength(body)</button>
+    <button class="chip" type="button" data-how="length">body.length</button>
+    <button class="chip" type="button" data-how="plus">byteLength + 5（大きすぎ）</button>
+  </div>
+  <div class="bytes" id="len-bytes" aria-hidden="true"></div>
+  <div class="verdict" id="len-out" aria-live="polite"></div>
+</div>
+<h3 id="s9-3">9.3 手を動かす: chunked を見る</h3>
+<p><code>samples/raw-client.mjs</code> は、レスポンスを「届いたバイトのまま」表示するクライアントです。<code>http-echo-server.mjs</code> の <code>/chunked</code> は、長さを決めずに 0.5秒おきに3回書き込みます。</p>
+<pre class="code sh">$ node samples/http-echo-server.mjs     # ターミナル1
+$ node samples/raw-client.mjs /chunked  # ターミナル2</pre>
+<pre class="code sh">--- 11 ms: 157 バイト届いた ---
+HTTP/1.1 200 OK\r\n
+Content-Type: text/plain; charset=utf-8\r\n
+Connection: close\r\n
+Transfer-Encoding: chunked\r\n
+\r\n
+8\r\n
+1つ目
+\r\n
+
+--- 511 ms: 13 バイト届いた ---
+8\r\n
+2つ目
+\r\n
+...
+--- 1512 ms: 5 バイト届いた ---
+0\r\n
+\r\n</pre>
+<p><code>8</code> は、続くかたまりのバイト数（<strong>16進数</strong>）です。<code>1つ目\n</code> は 1 + 3 + 3 + 1 = 8 バイトです。最後の <code>0\r\n\r\n</code> が「これで終わり」の印です。</p>
+<div class="fig" id="chunk-lab">
+  <div class="fig-title">試す: chunked のかたまりを作る</div>
+  <p class="fig-note"><code>res.write()</code> で書く文字列を1行に1つ書くと、<code>Transfer-Encoding: chunked</code> で送られるバイト列になります。かたまりの長さは、<strong>バイト数を16進数</strong>で書きます（<code>\n</code> と書くと改行1文字）。</p>
+  <div class="lab-grid">
+    <div><div class="lab-h">write する文字列（1行に1回）</div><textarea class="input" id="chunk-in" rows="5" spellcheck="false" aria-label="write する文字列">1つ目\n
+2つ目\n
+3つ目\n</textarea></div>
+    <div><div class="lab-h">送られるボディ</div><pre class="wire" id="chunk-out"></pre></div>
+  </div>
+</div>
+<h3 id="s9-4">9.4 バイト列のまま扱う（発展の問題で使う）</h3>
+<p>ボディの長さはバイト数なので、きちんと区切るには、文字列にする前の<strong>バイト列（<code>Buffer</code>）のまま</strong>扱う必要があります。発展の問題で使う書き方を、REPL で試しておきます。</p>
+<div class="sim" data-sim="te-s9-4-1"></div>
+<h2 id="s10" data-toc="10. 接続を使い回す（keep-alive）">10. 接続を使い回す（keep-alive）</h2>
+<p>TCP の接続を作るには1往復かかります（第5章4.1節）。HTTP/1.1 では、<strong>既定で1つの接続を使い回します</strong>（<strong>keep-alive</strong>）。<code>Connection: close</code> と書いたときだけ閉じます。</p>
+<div class="sim" data-sim="te-s10-1"></div>
+<p>（<code>2&gt;&amp;1</code> は「curl の説明（標準エラー出力）も <code>grep</code> に渡す」という意味です（第1章）。<code>grep -E &#x27;A|B|C&#x27;</code> は、A・B・C の<strong>どれか</strong>を含む行だけを表示します。<code>-E</code> を付けると、<code>|</code> を「または」の意味で使えます。）</p>
+<p>2つ目のリクエストは、1つ目の接続を使い回しています。ただし HTTP/1.1 では、1つの接続の上では<strong>送った順にしか返せない</strong>ので、1つが遅いと後ろも待たされます。HTTP/2 は、1つの接続で複数のリクエストを同時に扱えるようにしました（第7章）。</p>
+<div class="fig stepper" id="ka-fig">
+  <div class="fig-title"><span>keep-alive: 1つの接続で2つのリクエスト</span><span class="steps"></span></div>
+  <div class="lanes">
+    <div class="lane client"><div class="lane-h">curl</div>
+      <span class="ev c" data-s="1">SYN（接続したい）</span>
+      <span class="ev c" data-s="2">GET /a を送る</span>
+      <span class="ev c" data-s="4">同じ接続で GET /b を送る</span>
+      <span class="ev c" data-s="6">FIN（閉じる）</span>
+    </div>
+    <div class="lane server"><div class="lane-h">サーバ（127.0.0.1:8081）</div>
+      <span class="ev s" data-s="1">SYN+ACK → 接続できた（1往復）</span>
+      <span class="ev s" data-s="3">200 OK（/a）。接続は閉じない</span>
+      <span class="ev s" data-s="5">200 OK（/b）</span>
+      <span class="ev p" data-s="6">接続が閉じた</span>
+    </div>
+  </div>
+  <div class="caption"></div>
+  <ol class="caps" hidden>
+    <li><code>curl -v http://127.0.0.1:8081/a http://127.0.0.1:8081/b</code> のとき、1つの TCP の接続の上で何が起きるかを、順に並べました。番号のボタンで進めます。</li>
+    <li>① TCP の接続を作ります（第5章4.1節の3ウェイハンドシェイク）。ここで1往復かかります。curl は <code>* Connected to 127.0.0.1</code> と表示します。</li>
+    <li>② 1つ目のリクエストを送ります。</li>
+    <li>③ サーバが返事をします。HTTP/1.1 は既定で keep-alive なので、返事の後も接続を閉じません（<code>Connection: close</code> を付けたときだけ閉じる）。</li>
+    <li>④ 2つ目のリクエストは、同じ接続で送ります。curl は <code>* Re-using existing connection</code> と表示します。接続を作る1往復が省けました。</li>
+    <li>⑤ 1つの接続の上では、送った順にしか返せません。/a の返事が遅ければ、/b はその後ろで待たされます（HTTP/2 は、これを解きました。第7章）。</li>
+    <li>⑥ curl が終わるときに接続を閉じます。</li>
+  </ol>
+</div>
+<h2 id="s11" data-toc="11. 手を動かす: node:http で書く">11. 手を動かす: node:http で書く</h2>
+<p>5節で自分で書いた「解析」と「組み立て」を、Node.js の <code>node:http</code> は代わりにしてくれます。ファイルは <code>~/dev/ch06/hello-http.mjs</code> です（完成形は <a href="#f-samples-hello-http-mjs">samples/hello-http.mjs</a>）。</p>
+<h3 id="s11-1">11.1 最初のサーバ</h3>
+<pre class="code js">import http from &#x27;node:http&#x27;;
+
+const server = http.createServer((req, res) =&gt; {
+  if (req.method === &#x27;GET&#x27; &amp;&amp; req.url === &#x27;/&#x27;) {
+    res.statusCode = 200;
+    res.setHeader(&#x27;Content-Type&#x27;, &#x27;text/plain; charset=utf-8&#x27;);
+    res.end(`こんにちは。あなたの User-Agent は ${req.headers[&#x27;user-agent&#x27;]} です\n`);
+  } else {
+    res.statusCode = 404;
+    res.setHeader(&#x27;Content-Type&#x27;, &#x27;text/plain; charset=utf-8&#x27;);
+    res.end(&#x27;見つかりません\n&#x27;);
+  }
+});
+
+server.listen(8086, &#x27;127.0.0.1&#x27;, () =&gt; {
+  console.log(&#x27;http://127.0.0.1:8086/ で待ち受けています&#x27;);
+});</pre>
+<div class="sim" data-sim="te-s11-1-1"></div>
+<div class="tbl"><table><tr><th>書き方</th><th>意味</th><th>5節で自分で書いたもの</th></tr><tr><td><code>http.createServer((req, res) =&gt; ...)</code></td><td>リクエストが1つ届くたびに関数が呼ばれる。<code>req</code> がリクエスト、<code>res</code> がレスポンス</td><td><code>net.createServer</code> と <code>&#x27;data&#x27;</code></td></tr><tr><td><code>req.method</code> / <code>req.url</code></td><td>メソッド / ターゲット</td><td><code>lines[0].split(&#x27; &#x27;)</code></td></tr><tr><td><code>req.headers[&#x27;user-agent&#x27;]</code></td><td>ヘッダ。名前は小文字にそろえてある</td><td>5.4 の <code>headers</code></td></tr><tr><td><code>res.statusCode = 404</code></td><td>ステータスコードを決める（理由句は自動）</td><td><code>respond</code> の <code>status</code> と <code>reason</code></td></tr><tr><td><code>res.setHeader(名前, 値)</code></td><td>ヘッダを決める</td><td><code>&#x27;Content-Type: ...\r\n&#x27;</code></td></tr><tr><td><code>res.end(本文)</code></td><td>ボディを送って、このレスポンスを終える。<code>Content-Length</code> は自動で付く</td><td><code>Buffer.byteLength</code> と <code>socket.write</code></td></tr></table></div>
+<p><code>Date</code>、<code>Connection: keep-alive</code> も自動で付きます。1つの接続で次のリクエストを受けることも、<code>node:http</code> がしてくれます。</p>
+<h3 id="s11-2">11.2 ボディを読む</h3>
+<p><code>node:http</code> は、<strong>ヘッダを読み終えた時点で</strong>関数を呼びます。ボディは、その後から少しずつ届くので、自分で集めます。<code>else</code> の前に次を足します。</p>
+<pre class="code js">  } else if (req.method === &#x27;POST&#x27; &amp;&amp; req.url === &#x27;/echo&#x27;) {
+    req.setEncoding(&#x27;utf8&#x27;);
+    let body = &#x27;&#x27;;
+    req.on(&#x27;data&#x27;, (chunk) =&gt; {
+      body += chunk;
+    });
+    req.on(&#x27;end&#x27;, () =&gt; {
+      res.setHeader(&#x27;Content-Type&#x27;, &#x27;text/plain; charset=utf-8&#x27;);
+      res.end(`受け取りました: ${body}\n`);
+    });</pre>
+<div class="sim" data-sim="te-s11-2-1"></div>
+<div class="tbl"><table><tr><th>書き方</th><th>意味</th></tr><tr><td><code>req.setEncoding(&#x27;utf8&#x27;)</code></td><td>届いたバイトを UTF-8 の文字列にしてから渡してもらう。第5章4.4節の StringDecoder を中で使うので、文字の途中で分かれても化けない</td></tr><tr><td><code>req.on(&#x27;data&#x27;, ...)</code></td><td>ボディの一部が届くたびに呼ばれる</td></tr><tr><td><code>req.on(&#x27;end&#x27;, ...)</code></td><td>ボディが全部届いたら呼ばれる。返事はここで送る</td></tr></table></div>
+<p>Flask では、ボディまで読み終わってからビュー関数が呼ばれていました。<code>node:http</code> は、大きなアップロードを少しずつ処理できる代わりに、読む手間がかかります（第4部 第20章で詳しく扱います）。</p>
+<h3 id="s11-3">11.3 送り終えたらログを出す</h3>
+<p><code>res</code> にもイベントがあります。<strong><code>&#x27;finish&#x27;</code></strong> は、レスポンスを送り終えたときに起きます。<code>http.createServer((req, res) =&gt; {</code> のすぐ後に足します。</p>
+<pre class="code js">  const start = Date.now();
+  res.on(&#x27;finish&#x27;, () =&gt; {
+    console.log(`${req.method} ${req.url} ${res.statusCode} ${Date.now() - start}ms`);
+  });</pre>
+<p><code>Date.now()</code> は今の時刻をミリ秒で返すので、差を取ると「かかった時間」になります。</p>
+<pre class="code sh">GET / 200 8ms
+POST /echo 200 1ms
+GET /x 404 0ms</pre>
+<p>これが、第1章で読んだ<strong>アクセスログ</strong>の正体です。Flask の開発サーバがターミナルに出していた <code>&quot;GET / HTTP/1.1&quot; 200 -</code> の行も、同じように作られています。</p>
+<h3 id="s11-4">11.4 別のファイルの関数を使う（export と import）</h3>
+<p>処理の関数を別のファイルに分けると、サーバの部分と分けて考えられます。</p>
+<pre class="code js">// app.mjs
+export function handler(req, res) {        // export: 他のファイルから使えるようにする
+  res.end(&#x27;app.mjs からの返事\n&#x27;);
+}</pre>
+<pre class="code js">// server.mjs
+import http from &#x27;node:http&#x27;;
+import { handler } from &#x27;./app.mjs&#x27;;       // ./ で始まるのは「同じフォルダのファイル」
+
+http.createServer((req, res) =&gt; {
+  handler(req, res);
+}).listen(8087, &#x27;127.0.0.1&#x27;);</pre>
+<p><code>import { 名前 } from &#x27;./ファイル&#x27;</code> で、そのファイルが <code>export</code> したものを使えます（第3部で詳しく学びます）。練習問題で、この形を使ってアクセスログを付けます。</p>
+<p><strong>HTTP を自分で解析するのは、学ぶためだけにしてください。</strong> HTTP の仕様には、この章で扱わなかった細かい決まりがたくさんあり、間違えるとセキュリティの穴になります。実際のアプリでは <code>node:http</code> や、その上に作られたフレームワーク（第5部の Express）を使います。</p>
+<h2 id="summary" data-toc="まとめ">まとめ</h2>
+<ul><li>HTTP は TCP の上でやり取りする<strong>テキストの約束事</strong>。メッセージは「開始行・ヘッダ・空行・ボディ」で、行の終わりは <code>\r\n</code>。</li><li>HTTP サーバは「決まった形の文字を返す TCP サーバ」。<code>node:net</code> でも書ける。</li><li>HTTP/1.1 では <code>Host</code> ヘッダが必須。ヘッダ名は大文字・小文字を区別しない。</li><li>メソッドは「何をしたいか」、ステータスコードは「結果」。4xx はクライアント側、5xx はサーバ側の誤り。</li><li>ボディの終わりは <code>Content-Length</code>（<strong>バイト数</strong>。<code>Buffer.byteLength</code>）か chunked で伝える。</li><li><code>node:http</code> は、解析・<code>Content-Length</code>・keep-alive を代わりにしてくれる。ボディは <code>&#x27;data&#x27;</code> と <code>&#x27;end&#x27;</code> で自分で読む。<code>res</code> の <code>&#x27;finish&#x27;</code> でログが出せる。</li></ul>
+<h2 id="practice" data-toc="練習問題へ">練習問題</h2>
+<p><a href="#exercises">exercises/README.md</a> に11問あります（基本5問、応用4問、発展2問）。解答は <a href="#exercises">solutions/README.md</a> です。</p>
+<h2 id="refs" data-toc="参考資料">参考資料</h2>
+<ul><li>MDN「HTTP の概要」: <a href="https://developer.mozilla.org/ja/docs/Web/HTTP/Overview" target="_blank" rel="noopener">https://developer.mozilla.org/ja/docs/Web/HTTP/Overview</a></li><li>MDN「HTTP レスポンスステータスコード」: <a href="https://developer.mozilla.org/ja/docs/Web/HTTP/Status" target="_blank" rel="noopener">https://developer.mozilla.org/ja/docs/Web/HTTP/Status</a></li><li>RFC 9110（HTTP の意味: メソッド、ステータス、ヘッダ）: <a href="https://www.rfc-editor.org/rfc/rfc9110" target="_blank" rel="noopener">https://www.rfc-editor.org/rfc/rfc9110</a></li><li>RFC 9112（HTTP/1.1 のメッセージの形式）: <a href="https://www.rfc-editor.org/rfc/rfc9112" target="_blank" rel="noopener">https://www.rfc-editor.org/rfc/rfc9112</a></li><li>Node.js ドキュメント <code>http</code>: <a href="https://nodejs.org/docs/latest/api/http.html" target="_blank" rel="noopener">https://nodejs.org/docs/latest/api/http.html</a></li></ul>
+<div class="pager"><a href="../../ch05-internet/html/index.html">← 前: 第5章 インターネットの仕組み</a><a href="../../ch07-http-details/html/index.html">次: 第7章 HTTP の詳細 →</a></div>
+</article>
+</section>
+<section class="view" id="view-exercises" data-view="exercises" hidden>
+<article>
+<h2 id="ex-top" data-toc="問題の一覧">第6章 練習問題</h2>
+<p>本文（<a href="#text">../README.md</a>）の「手を動かす」を終えてから取り組んでください。模範解答は <a href="#exercises">../solutions/README.md</a> にあります。
+作るファイルは <code>~/dev/ch06/</code> に置き、コマンドもそこで実行します（本文の「読み方」でコピーした <code>samples/</code> と <code>exercises/</code> を使います）。サーバを動かすターミナルと、<code>curl</code> を打つターミナルの2つを開いておきます。</p>
+<div class="tbl"><table class="ex-table"><tr><th>問題</th><th>種類</th><th>テーマ</th><th>本文の節</th></tr><tr><td><a href="#ex1">1</a></td><td><span class="badge b-basic">基本</span></td><td>curl で送ったリクエストを確かめる</td><td>2, 3, 10</td></tr><tr><td><a href="#ex2">2</a></td><td><span class="badge b-basic">基本</span></td><td>自作のサーバにパスを足す</td><td>5.3, 9.2</td></tr><tr><td><a href="#ex3">3</a></td><td><span class="badge b-basic">基本</span></td><td>GET 以外には 405 を返す</td><td>5.3, 6, 8</td></tr><tr><td><a href="#ex4">4</a></td><td><span class="badge b-basic">基本</span></td><td>node:http のサーバにパスを足す</td><td>11.1</td></tr><tr><td><a href="#ex5">5</a></td><td><span class="badge b-basic">基本</span></td><td>ステータスコードを選ぶ</td><td>7</td></tr><tr><td><a href="#ex6">6</a></td><td><span class="badge b-app">応用</span></td><td>送られた数の合計を返すサーバ</td><td>11.2, 7</td></tr><tr><td><a href="#ex7">7</a></td><td><span class="badge b-app">応用</span></td><td>アクセスログを付ける</td><td>11.3, 11.4</td></tr><tr><td><a href="#ex8">8</a></td><td><span class="badge b-app">応用</span></td><td>長さを間違えたリクエストを nc で送る</td><td>4, 9</td></tr><tr><td><a href="#ex9">9</a></td><td><span class="badge b-app">応用</span></td><td>node:net で HTTP のクライアントを書く</td><td>3, 5.4</td></tr><tr><td><a href="#ex10">10</a></td><td><span class="badge b-adv">発展</span></td><td>HTTP サーバのバグを直す</td><td>5, 9.4</td></tr><tr><td><a href="#ex11">11</a></td><td><span class="badge b-adv">発展</span></td><td>長さを見てレスポンスの終わりを判断する</td><td>9</td></tr></table></div>
+<p><strong>発展</strong>（10・11）は、少し長めの問題です。できなくても次の章に進んでかまいません。</p>
+<h3 id="ex-check" data-toc="模範解答の確かめ方">模範解答の確かめ方</h3>
+<div class="tbl"><table><tr><th>ファイル</th><th>問題</th><th>ポート</th></tr><tr><td><a href="#f-solutions-my-http-server-v2-mjs">my-http-server-v2.mjs</a></td><td>2・3</td><td>8085</td></tr><tr><td><a href="#f-solutions-hello-http-v2-mjs">hello-http-v2.mjs</a></td><td>4</td><td>8086</td></tr><tr><td><a href="#f-solutions-calc-server-mjs">calc-server.mjs</a></td><td>6</td><td>8088</td></tr><tr><td><a href="#f-solutions-logged-server-mjs">logged-server.mjs</a></td><td>7</td><td>8082</td></tr><tr><td><a href="#f-solutions-http-get-mjs">http-get.mjs</a></td><td>9</td><td>（8081 に接続）</td></tr><tr><td><a href="#f-solutions-fixed-server-mjs">fixed-server.mjs</a></td><td>10（発展）</td><td>8090</td></tr><tr><td><a href="#f-solutions-http-get-v2-mjs">http-get-v2.mjs</a></td><td>11（発展）</td><td>（8081 に接続）</td></tr></table></div>
+<p>模範解答を動かして試すときも、<code>cp -R</code> で <code>~/dev/ch06/</code> にコピーしてから、<code>~/dev/ch06</code> で <code>node solutions/ファイル名</code> のように動かします（<code>logged-server.mjs</code> は <code>../exercises/app-handler.mjs</code> を読み込むので、<code>solutions</code> と <code>exercises</code> が並んでいる必要があります）。</p>
+<div class="toolbar"><button class="btn" id="open-all">解答をすべて開く</button><button class="btn" id="close-all">解答をすべて閉じる</button></div>
+<div class="ex" id="ex1">
+<h3 data-toc="1 curl で送ったリクエストを確かめる"><span class="badge b-basic">基本</span>問題1 curl で送ったリクエストを確かめる<label class="check"><input type="checkbox" data-done="ex1">できた</label></h3>
+<div class="meta">本文 2, 3, 10</div>
+<p><code>node samples/http-echo-server.mjs</code> を起動しておきます。このサーバは、届いたリクエストの <code>method</code>（メソッド）、<code>headers</code>（ヘッダ）、<code>body</code>（ボディ）を JSON で返します。</p>
+<ol><li><code>curl -s -d &#x27;x=1&#x27; http://127.0.0.1:8081/q</code> を実行する前に、<code>method</code> と <code>headers</code> の <code>content-type</code> がどうなるか予想する。実行して確かめる。</li><li>JSON を送るつもりで <code>curl -s -d &#x27;{&quot;a&quot;:1}&#x27; http://127.0.0.1:8081/j</code> と打った。返ってきた <code>content-type</code> を見て、サーバが「JSON だ」と分からない理由を説明する。<code>-H</code> を使って、正しく <code>application/json</code> として送るコマンドを書く。</li><li>次の2つを実行し、<code>Re-using</code>（接続の使い回し）の行があるかを比べる。違いの理由を説明する。
+<pre class="code sh">$ curl -v http://127.0.0.1:8081/a http://127.0.0.1:8081/b 2&gt;&amp;1 | grep -E &#x27;Connected|Re-using&#x27;
+$ curl -v -H &#x27;Connection: close&#x27; http://127.0.0.1:8081/a http://127.0.0.1:8081/b 2&gt;&amp;1 | grep -E &#x27;Connected|Re-using&#x27;</pre></li></ol>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<p><strong>1.</strong> <code>-d</code> を付けると、curl はメソッドを自動で <code>POST</code> にし、<code>Content-Type: application/x-www-form-urlencoded</code>（HTML のフォームと同じ形式）を付けます。</p>
+<pre class="code js" data-cap="JSON">  &quot;method&quot;: &quot;POST&quot;,
+  &quot;headers&quot;: {
+    ...
+    &quot;content-length&quot;: &quot;3&quot;,
+    &quot;content-type&quot;: &quot;application/x-www-form-urlencoded&quot;
+  },
+  &quot;body&quot;: &quot;x=1&quot;,</pre>
+<p><strong>2.</strong> <code>-d</code> は中身が JSON でも <code>content-type</code> を <code>application/x-www-form-urlencoded</code> にします。サーバは<strong>中身を見て推測せず、<code>Content-Type</code> を信じて</strong>解釈するので、JSON だと分かりません。正しくは次のようにします。</p>
+<pre class="code sh">$ curl -s -H &#x27;Content-Type: application/json&#x27; -d &#x27;{&quot;a&quot;:1}&#x27; http://127.0.0.1:8081/j</pre>
+<p>Flask の <code>request.get_json()</code> が、<code>Content-Type: application/json</code> が無いと <code>None</code> を返した（またはエラーになった）のも同じ理由です。</p>
+<p><strong>3.</strong> 1つ目は <code>Connected</code> の後に <code>Re-using existing connection</code> が出て、2つの URL を1本の接続で送っています（keep-alive）。2つ目は <code>Connection: close</code> を付けたので、サーバが1つ目の後に接続を閉じ、<code>Connected</code> が2回出ます。</p>
+
+</div></details>
+</div>
+<div class="ex" id="ex2">
+<h3 data-toc="2 自作のサーバにパスを足す"><span class="badge b-basic">基本</span>問題2 自作のサーバにパスを足す<label class="check"><input type="checkbox" data-done="ex2">できた</label></h3>
+<div class="meta">本文 5.3, 9.2</div>
+<p>本文5節の <code>my-http-server.mjs</code> をコピーして <code>my-http-server-v2.mjs</code> を作り、次のパスを足してください。</p>
+<div class="tbl"><table><tr><th>パス</th><th>返すもの</th></tr><tr><td><code>/hello-ja</code></td><td><code>こんにちは</code>（と改行）</td></tr><tr><td><code>/time</code></td><td><code>今は 2026/11/9 10:24:04 です</code> のように、今の日時</td></tr></table></div>
+<ul><li>どちらもステータスは <code>200 OK</code></li><li><code>curl -i</code> で、<code>Content-Length</code> がボディの<strong>バイト数</strong>になっていることを確かめる（<code>こんにちは\n</code> は何バイトか、先に計算しておく）</li></ul>
+<details class="hint"><summary>ヒント</summary><div class="inner"><p> 今の日時は <code>new Date().toLocaleString(&#x27;ja-JP&#x27;)</code> で、日本の書き方の文字列になります。</p></div></details>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<p><a href="#f-solutions-my-http-server-v2-mjs">my-http-server-v2.mjs</a> の振り分けの部分:</p>
+<pre class="code js">    } else if (target === &#x27;/hello-ja&#x27;) {
+      respond(socket, 200, &#x27;OK&#x27;, &#x27;こんにちは\n&#x27;);
+    } else if (target === &#x27;/time&#x27;) {
+      respond(socket, 200, &#x27;OK&#x27;, `今は ${new Date().toLocaleString(&#x27;ja-JP&#x27;)} です\n`);
+    } else {</pre>
+<div class="sim" data-sim="so-ex2-1"></div>
+<p><code>こんにちは\n</code> は、日本語5文字 × 3バイト + 改行1バイト = <strong>16バイト</strong>です。<code>respond</code> の中で <code>Buffer.byteLength(body)</code> を使っているので、パスを足すだけで正しい長さになります。長さの計算を <code>respond</code> 1か所にまとめておいた効果です。</p>
+<div class="ans-file" id="f-solutions-my-http-server-v2-mjs"><pre class="code js" data-cap="solutions/my-http-server-v2.mjs">// 練習問題2・3 の模範解答: 本文5節の my-http-server.mjs に、パスと 405 を足したもの
+// 使い方: node my-http-server-v2.mjs        別のターミナルで: curl -i http://127.0.0.1:8085/hello-ja
+import net from &#x27;node:net&#x27;;
+
+// 問題3: 5つ目の引数で、ヘッダを足せるようにした（省略したら何も足さない）
+function respond(socket, status, reason, body, extraHeaders = &#x27;&#x27;) {
+  socket.write(
+    `HTTP/1.1 ${status} ${reason}\r\n` +
+      &#x27;Content-Type: text/plain; charset=utf-8\r\n&#x27; +
+      `Content-Length: ${Buffer.byteLength(body)}\r\n` +
+      extraHeaders +
+      &#x27;Connection: close\r\n&#x27; +
+      &#x27;\r\n&#x27; +
+      body,
+  );
+  socket.end();
+}
+
+const server = net.createServer((socket) =&gt; {
+  socket.on(&#x27;data&#x27;, (chunk) =&gt; {
+    const lines = chunk.toString().split(&#x27;\r\n&#x27;);
+    const [method, target] = lines[0].split(&#x27; &#x27;);
+    console.log(method, target);
+
+    // 問題3: GET 以外は 405。使えるメソッドを Allow ヘッダで伝える
+    if (method !== &#x27;GET&#x27;) {
+      respond(socket, 405, &#x27;Method Not Allowed&#x27;, &#x27;GET だけ使えます\n&#x27;, &#x27;Allow: GET\r\n&#x27;);
+    } else if (target === &#x27;/&#x27;) {
+      respond(socket, 200, &#x27;OK&#x27;, `${method} ${target} を受け取りました\n`);
+    } else if (target === &#x27;/hello-ja&#x27;) {
+      respond(socket, 200, &#x27;OK&#x27;, &#x27;こんにちは\n&#x27;); // 問題2
+    } else if (target === &#x27;/time&#x27;) {
+      respond(socket, 200, &#x27;OK&#x27;, `今は ${new Date().toLocaleString(&#x27;ja-JP&#x27;)} です\n`); // 問題2
+    } else {
+      respond(socket, 404, &#x27;Not Found&#x27;, &#x27;見つかりません\n&#x27;);
+    }
+  });
+});
+
+server.listen(8085, &#x27;127.0.0.1&#x27;, () =&gt; {
+  console.log(&#x27;http://127.0.0.1:8085/ で待ち受けています&#x27;);
+});</pre></div>
+</div></details>
+</div>
+<div class="ex" id="ex3">
+<h3 data-toc="3 GET 以外には 405 を返す"><span class="badge b-basic">基本</span>問題3 GET 以外には 405 を返す<label class="check"><input type="checkbox" data-done="ex3">できた</label></h3>
+<div class="meta">本文 5.3, 6, 8</div>
+<p><code>my-http-server-v2.mjs</code> を、<code>GET</code> 以外のメソッドには <code>405 Method Not Allowed</code> を返すようにしてください。</p>
+<ul><li>ボディは <code>GET だけ使えます</code></li><li>使えるメソッドを伝える <code>Allow: GET</code> ヘッダを付ける</li></ul>
+<p>確かめ方:</p>
+<div class="sim" data-sim="ex-ex3-1"></div>
+<details class="hint"><summary>ヒント</summary><div class="inner"><p> <code>respond</code> 関数に、足したいヘッダの行を受け取る5つ目の引数を足します。<code>function respond(socket, status, reason, body, extraHeaders = &#x27;&#x27;)</code> と書くと、5つ目を省略したときは <code>&#x27;&#x27;</code>（空の文字列）になります（<strong>既定値</strong>）。呼ぶときは <code>&#x27;Allow: GET\r\n&#x27;</code> のように、行の終わりの <code>\r\n</code> まで渡します。</p></div></details>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<pre class="code js">function respond(socket, status, reason, body, extraHeaders = &#x27;&#x27;) {
+  socket.write(
+    `HTTP/1.1 ${status} ${reason}\r\n` +
+      &#x27;Content-Type: text/plain; charset=utf-8\r\n&#x27; +
+      `Content-Length: ${Buffer.byteLength(body)}\r\n` +
+      extraHeaders +
+      &#x27;Connection: close\r\n&#x27; +
+      &#x27;\r\n&#x27; +
+      body,
+  );
+  socket.end();
+}</pre>
+<pre class="code js">    if (method !== &#x27;GET&#x27;) {
+      respond(socket, 405, &#x27;Method Not Allowed&#x27;, &#x27;GET だけ使えます\n&#x27;, &#x27;Allow: GET\r\n&#x27;);
+    } else if (target === &#x27;/&#x27;) {</pre>
+<p><strong>つまずきやすい所</strong>: <code>extraHeaders</code> に <code>\r\n</code> を付け忘れると、<code>Allow: GETConnection: close</code> と1行につながってしまいます。メソッドの確認を、パスの振り分けより<strong>先に</strong>書くのもポイントです。後に書くと、<code>POST /abc</code> に 404 と 405 のどちらを返すかがあいまいになります（この解答では、使えないメソッドなら 405 を優先しています）。</p>
+
+</div></details>
+</div>
+<div class="ex" id="ex4">
+<h3 data-toc="4 node:http のサーバにパスを足す"><span class="badge b-basic">基本</span>問題4 node:http のサーバにパスを足す<label class="check"><input type="checkbox" data-done="ex4">できた</label></h3>
+<div class="meta">本文 11.1</div>
+<p>本文11節の <code>hello-http.mjs</code> をコピーして <code>hello-http-v2.mjs</code> を作り、次のパスを足してください（どちらも <code>GET</code> だけ）。</p>
+<div class="tbl"><table><tr><th>パス</th><th>返すもの</th><th>Content-Type</th></tr><tr><td><code>/hello-ja</code></td><td><code>こんにちは</code></td><td><code>text/plain; charset=utf-8</code></td></tr><tr><td><code>/headers</code></td><td>届いたヘッダ（<code>req.headers</code>）を JSON にしたもの</td><td><code>application/json; charset=utf-8</code></td></tr></table></div>
+<p>確かめ方:</p>
+<div class="sim" data-sim="ex-ex4-1"></div>
+<details class="hint"><summary>ヒント</summary><div class="inner"><p> <code>JSON.stringify(req.headers, null, 2)</code> で、オブジェクトを、2文字ずつ字下げした読みやすい JSON の文字列にできます。5節で自分で書いたサーバと比べて、何を書かずに済んだか（<code>Content-Length</code>、ヘッダ名を小文字にする、など）を確かめましょう。</p></div></details>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<p><a href="#f-solutions-hello-http-v2-mjs">hello-http-v2.mjs</a> の足した部分:</p>
+<pre class="code js">  } else if (req.method === &#x27;GET&#x27; &amp;&amp; req.url === &#x27;/hello-ja&#x27;) {
+    res.setHeader(&#x27;Content-Type&#x27;, &#x27;text/plain; charset=utf-8&#x27;);
+    res.end(&#x27;こんにちは\n&#x27;);
+  } else if (req.method === &#x27;GET&#x27; &amp;&amp; req.url === &#x27;/headers&#x27;) {
+    res.setHeader(&#x27;Content-Type&#x27;, &#x27;application/json; charset=utf-8&#x27;);
+    res.end(`${JSON.stringify(req.headers, null, 2)}\n`);
+  } else {</pre>
+<p><code>-H &#x27;X-Hello: abc&#x27;</code> で送ると、<code>&quot;x-hello&quot;: &quot;abc&quot;</code> と<strong>小文字</strong>で表示されます。<code>node:http</code> がヘッダ名を小文字にそろえているからです（本文5.4節で自分で <code>toLowerCase()</code> したのと同じ）。<code>Content-Length</code> も書いていませんが、<code>res.end</code> に全部渡したので自動で付いています。<code>res.statusCode</code> を書かないときは 200 になります。</p>
+<div class="ans-file" id="f-solutions-hello-http-v2-mjs"><pre class="code js" data-cap="solutions/hello-http-v2.mjs">// 練習問題4 の模範解答: 本文11節の hello-http.mjs に、/hello-ja と /headers を足したもの
+// 使い方: node hello-http-v2.mjs        別のターミナルで: curl -i http://127.0.0.1:8086/headers
+import http from &#x27;node:http&#x27;;
+
+const server = http.createServer((req, res) =&gt; {
+  const start = Date.now();
+  res.on(&#x27;finish&#x27;, () =&gt; {
+    console.log(`${req.method} ${req.url} ${res.statusCode} ${Date.now() - start}ms`);
+  });
+
+  if (req.method === &#x27;GET&#x27; &amp;&amp; req.url === &#x27;/&#x27;) {
+    res.setHeader(&#x27;Content-Type&#x27;, &#x27;text/plain; charset=utf-8&#x27;);
+    res.end(`こんにちは。あなたの User-Agent は ${req.headers[&#x27;user-agent&#x27;]} です\n`);
+  } else if (req.method === &#x27;GET&#x27; &amp;&amp; req.url === &#x27;/hello-ja&#x27;) {
+    res.setHeader(&#x27;Content-Type&#x27;, &#x27;text/plain; charset=utf-8&#x27;);
+    res.end(&#x27;こんにちは\n&#x27;);
+  } else if (req.method === &#x27;GET&#x27; &amp;&amp; req.url === &#x27;/headers&#x27;) {
+    // 届いたヘッダを、JSON にして返す。null, 2 は「2文字ずつ字下げして読みやすくする」
+    res.setHeader(&#x27;Content-Type&#x27;, &#x27;application/json; charset=utf-8&#x27;);
+    res.end(`${JSON.stringify(req.headers, null, 2)}\n`);
+  } else {
+    res.statusCode = 404;
+    res.setHeader(&#x27;Content-Type&#x27;, &#x27;text/plain; charset=utf-8&#x27;);
+    res.end(&#x27;見つかりません\n&#x27;);
+  }
+});
+
+server.listen(8086, &#x27;127.0.0.1&#x27;, () =&gt; {
+  console.log(&#x27;http://127.0.0.1:8086/ で待ち受けています&#x27;);
+});</pre></div>
+</div></details>
+</div>
+<div class="ex" id="ex5">
+<h3 data-toc="5 ステータスコードを選ぶ"><span class="badge b-basic">基本</span>問題5 ステータスコードを選ぶ<label class="check"><input type="checkbox" data-done="ex5">できた</label></h3>
+<div class="meta">本文 7</div>
+<p>タスク管理の API（第5部で作るもの）で、次の場面では、本文7節の表のどのステータスコードを返すのがよいか。理由も1文で書いてください。</p>
+<ol><li><code>POST /tasks</code> で新しいタスクを作った</li><li><code>DELETE /tasks/3</code> で削除した。返すボディは無い</li><li><code>GET /tasks/999</code> で、そんなタスクは無かった</li><li>ログインしていない人が <code>GET /tasks</code> を送った</li><li>ログインしている A さんが、B さんのタスクを <code>DELETE /tasks/5</code> で消そうとした</li><li><code>POST /tasks</code> の JSON が壊れていた（<code>{&quot;title&quot;: </code> で終わっている）</li><li>同じ人が1秒間に100回リクエストを送ってきた</li><li>データベースが止まっていて、タスクの一覧を取れなかった</li></ol>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<div class="tbl"><table><tr><th>場面</th><th>コード</th><th>理由</th></tr><tr><td>1. 作った</td><td><strong>201 Created</strong></td><td>新しく作ったことを伝える（200 でも間違いではないが、201 の方が意味がはっきりする）</td></tr><tr><td>2. 削除した、ボディ無し</td><td><strong>204 No Content</strong></td><td>成功したが、返すものが無い</td></tr><tr><td>3. 無かった</td><td><strong>404 Not Found</strong></td><td>指定した URL のものが無い</td></tr><tr><td>4. ログインしていない</td><td><strong>401 Unauthorized</strong></td><td>誰か分からない。ログインすれば成功するかもしれない</td></tr><tr><td>5. 他人のタスク</td><td><strong>403 Forbidden</strong>（または 404）</td><td>誰かは分かっているが、権限が無い。ログインし直しても成功しない</td></tr><tr><td>6. JSON が壊れている</td><td><strong>400 Bad Request</strong></td><td>リクエストの形そのものが読めない。送った側の誤り</td></tr><tr><td>7. 送りすぎ</td><td><strong>429 Too Many Requests</strong></td><td>回数の制限を超えた</td></tr><tr><td>8. データベースが止まっている</td><td><strong>503 Service Unavailable</strong>（または 500）</td><td>リクエストは正しいが、サーバ側が一時的に処理できない</td></tr></table></div>
+<p>5 で、あえて <strong>404</strong> を返す設計もあります。403 を返すと「<code>/tasks/5</code> は<strong>存在する</strong>」と教えてしまうからです。GitHub で、権限の無い非公開のリポジトリを開くと 404 になるのはこのためです（第10部で詳しく扱います）。</p>
+
+</div></details>
+</div>
+<div class="ex" id="ex6">
+<h3 data-toc="6 送られた数の合計を返すサーバ"><span class="badge b-app">応用</span>問題6 送られた数の合計を返すサーバ<label class="check"><input type="checkbox" data-done="ex6">できた</label></h3>
+<div class="meta">本文 11.2, 7</div>
+<p><code>node:http</code> で、<code>calc-server.mjs</code> を作ってください。<code>POST /sum</code> のボディに、スペースで区切った数を送ると、合計を返します。</p>
+<div class="tbl"><table><tr><th>リクエスト</th><th>ステータス</th><th>ボディ</th></tr><tr><td><code>POST /sum</code>（ボディ <code>1 2 3</code>）</td><td>200</td><td><code>合計: 6</code></td></tr><tr><td><code>POST /sum</code>（ボディ <code>1 x</code>）</td><td>400</td><td><code>数ではありません: &quot;x&quot;</code></td></tr><tr><td><code>POST /sum</code>（ボディが空）</td><td>400</td><td><code>数ではありません: &quot;&quot;</code></td></tr><tr><td><code>GET /sum</code></td><td>405（<code>Allow: POST</code> を付ける）</td><td><code>POST で、数をスペースで区切って送ってください</code></td></tr><tr><td>それ以外のパス</td><td>404</td><td><code>見つかりません</code></td></tr></table></div>
+<ul><li>127.0.0.1 の 8088番で待ち受ける</li></ul>
+<p>確かめ方:</p>
+<div class="sim" data-sim="ex-ex6-1"></div>
+<details class="hint"><summary>ヒント</summary><div class="inner"><ul><li>ボディは本文11.2節のとおり、<code>&#x27;data&#x27;</code> で集めて <code>&#x27;end&#x27;</code> で返事をします。</li><li><code>body.trim().split(&#x27; &#x27;)</code> で、数の文字列の配列になります。<code>Number(&#x27;x&#x27;)</code> は <strong><code>NaN</code></strong>（数ではない、という特別な値）になります。<code>Number.isNaN(n)</code> で <code>NaN</code> かどうかを調べられます。<code>Number(&#x27;&#x27;)</code> は <code>0</code> になってしまうので、空の文字列は別に調べます。</li><li>同じ形の返事を何度も書くので、<code>function send(res, status, text) { ... }</code> のような関数にまとめると楽です。</li><li><code>return</code> で関数をそこで終えると、1つのリクエストに2回返事をしてしまう失敗を防げます。</li></ul></div></details>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<p><a href="#f-solutions-calc-server-mjs">calc-server.mjs</a> のボディを読む部分:</p>
+<pre class="code js">  req.on(&#x27;end&#x27;, () =&gt; {
+    const words = body.trim().split(&#x27; &#x27;);
+    let sum = 0;
+    for (const word of words) {
+      const n = Number(word);
+      if (word === &#x27;&#x27; || Number.isNaN(n)) {
+        send(res, 400, `数ではありません: &quot;${word}&quot;\n`);
+        return;
+      }
+      sum += n;
+    }
+    send(res, 200, `合計: ${sum}\n`);
+  });</pre>
+<div class="sim" data-sim="so-ex6-1"></div>
+<p><strong>つまずきやすい所</strong>:</p>
+<ul><li><code>for</code> の中の <code>return</code> は、<code>&#x27;end&#x27;</code> の関数を終えます。<code>return</code> を忘れると、400 を返した後に <code>send(res, 200, ...)</code> も呼ばれ、「1つのリクエストに2回返事をした」というエラー（<code>ERR_STREAM_WRITE_AFTER_END</code> など）になります。</li><li>空のボディは <code>&#x27;&#x27;.split(&#x27; &#x27;)</code> で <code>[&#x27;&#x27;]</code> になり、<code>Number(&#x27;&#x27;)</code> は <code>0</code> なので、調べないと「合計: 0」と返してしまいます。</li><li><code>1  2</code>（スペース2つ）を送ると、間に <code>&#x27;&#x27;</code> ができて 400 になります。気になる人は <code>split(&#x27; &#x27;)</code> の結果から <code>&#x27;&#x27;</code> を除く（第4章8.1節の <code>filter</code>）と、スペースがいくつでも受け付けられます。</li><li>数ではないボディは「送った側の誤り」なので 4xx（400）、<code>GET</code> は「このパスでは使えないメソッド」なので 405 です。</li></ul>
+<div class="ans-file" id="f-solutions-calc-server-mjs"><pre class="code js" data-cap="solutions/calc-server.mjs">// 練習問題6 の模範解答: POST /sum で、ボディに書かれた数の合計を返すサーバ
+// 使い方: node calc-server.mjs        別のターミナルで: curl -d &#x27;1 2 3&#x27; http://127.0.0.1:8088/sum
+import http from &#x27;node:http&#x27;;
+
+function send(res, status, text) {
+  res.statusCode = status;
+  res.setHeader(&#x27;Content-Type&#x27;, &#x27;text/plain; charset=utf-8&#x27;);
+  res.end(text);
+}
+
+const server = http.createServer((req, res) =&gt; {
+  if (req.url !== &#x27;/sum&#x27;) {
+    send(res, 404, &#x27;見つかりません\n&#x27;);
+    return;
+  }
+  if (req.method !== &#x27;POST&#x27;) {
+    res.setHeader(&#x27;Allow&#x27;, &#x27;POST&#x27;);
+    send(res, 405, &#x27;POST で、数をスペースで区切って送ってください\n&#x27;);
+    return;
+  }
+
+  req.setEncoding(&#x27;utf8&#x27;);
+  let body = &#x27;&#x27;;
+  req.on(&#x27;data&#x27;, (chunk) =&gt; {
+    body += chunk;
+  });
+  req.on(&#x27;end&#x27;, () =&gt; {
+    const words = body.trim().split(&#x27; &#x27;);
+    let sum = 0;
+    for (const word of words) {
+      const n = Number(word);
+      // 空のボディ（&#x27;&#x27;）と、数にできない文字（&#x27;abc&#x27; → NaN）は、送った側の誤りなので 400
+      if (word === &#x27;&#x27; || Number.isNaN(n)) {
+        send(res, 400, `数ではありません: &quot;${word}&quot;\n`);
+        return;
+      }
+      sum += n;
+    }
+    send(res, 200, `合計: ${sum}\n`);
+  });
+});
+
+server.listen(8088, &#x27;127.0.0.1&#x27;, () =&gt; {
+  console.log(&#x27;http://127.0.0.1:8088/sum で待ち受けています&#x27;);
+});</pre></div>
+</div></details>
+</div>
+<div class="ex" id="ex7">
+<h3 data-toc="7 アクセスログを付ける"><span class="badge b-app">応用</span>問題7 アクセスログを付ける<label class="check"><input type="checkbox" data-done="ex7">できた</label></h3>
+<div class="meta">本文 11.3, 11.4</div>
+<p><a href="#f-exercises-app-handler-mjs">app-handler.mjs</a> は、リクエストを処理する関数 <code>handler(req, res)</code> を <code>export</code> しているファイルです。これを<strong>変更せずに</strong> <code>import</code> して使い、すべてのリクエストについて、ログを1行ずつ出すサーバ <code>logged-server.mjs</code> を作ってください。</p>
+<ul><li><code>~/dev/ch06/logged-server.mjs</code> に作り、<code>import { handler } from &#x27;./exercises/app-handler.mjs&#x27;;</code> で読み込む</li><li>127.0.0.1 の 8082番で待ち受け、処理は <code>handler(req, res)</code> に任せる</li><li>レスポンスを送り終えたら、次の形で1行出す
+<pre class="code sh">2026-11-09T10:24:04.460Z 127.0.0.1 &quot;GET /hello-ja HTTP/1.1&quot; 200 4ms</pre></li></ul>
+<details class="hint"><summary>ヒント</summary><div class="inner"></div></details>
+<div class="tbl"><table><tr><th>書き方</th><th>意味</th></tr><tr><td><code>new Date().toISOString()</code></td><td>今の日時を <code>2026-11-09T10:24:04.460Z</code> の形（世界標準時）にする</td></tr><tr><td><code>req.socket.remoteAddress</code></td><td>相手の IP アドレス（第5章3.3節の <code>socket</code> と同じもの）</td></tr><tr><td><code>req.httpVersion</code></td><td><code>1.1</code> のような HTTP のバージョン</td></tr></table></div>
+<p>確かめ方:</p>
+<pre class="code sh">$ node logged-server.mjs &gt; access.log          # ターミナル1。ログはファイルに書かれる
+$ curl -s localhost:8082/hello-ja              # ターミナル2。以下も順に
+$ curl -s localhost:8082/chunked
+$ curl -sI localhost:8082/hello-ja
+$ curl -s localhost:8082/status/404
+$ curl -s localhost:8082/nothing
+$ cat access.log                               # 5行のログ（と、最初の1行）
+$ grep &#x27; 404 &#x27; access.log | wc -l              # 2</pre>
+<p>第5部の Express では、この「処理を包んで、前後に何かを足す」仕組みを<strong>ミドルウェア</strong>と呼びます。</p>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<p><a href="#f-solutions-logged-server-mjs">logged-server.mjs</a>:</p>
+<pre class="code js">import http from &#x27;node:http&#x27;;
+import { handler } from &#x27;./exercises/app-handler.mjs&#x27;;   // 模範解答のファイルでは ../exercises/
+
+const server = http.createServer((req, res) =&gt; {
+  const start = Date.now();
+  res.on(&#x27;finish&#x27;, () =&gt; {
+    const time = new Date().toISOString();
+    const ip = req.socket.remoteAddress;
+    console.log(`${time} ${ip} &quot;${req.method} ${req.url} HTTP/${req.httpVersion}&quot; ${res.statusCode} ${Date.now() - start}ms`);
+  });
+  handler(req, res);
+});</pre>
+<pre class="code sh">http://127.0.0.1:8082/ で待ち受けています
+2026-11-09T10:24:04.460Z 127.0.0.1 &quot;GET /hello-ja HTTP/1.1&quot; 200 4ms
+2026-11-09T10:24:04.768Z 127.0.0.1 &quot;GET /chunked HTTP/1.1&quot; 200 304ms
+2026-11-09T10:24:04.775Z 127.0.0.1 &quot;HEAD /hello-ja HTTP/1.1&quot; 200 0ms
+2026-11-09T10:24:04.781Z 127.0.0.1 &quot;GET /status/404 HTTP/1.1&quot; 404 0ms
+2026-11-09T10:24:04.787Z 127.0.0.1 &quot;GET /nothing HTTP/1.1&quot; 404 0ms</pre>
+<p><strong>ポイント</strong>:</p>
+<ul><li><code>res.on(&#x27;finish&#x27;, ...)</code> は <code>handler(req, res)</code> を呼ぶ<strong>前に</strong>登録します。<code>handler</code> がすぐに <code>res.end</code> してしまうと、後から登録したのでは間に合わないことがあります。</li><li><code>/chunked</code> は、書き終わるまで 300ms ほどかかっています。<code>&#x27;finish&#x27;</code> は「送り終えたとき」なので、かかった時間が正しく測れます。</li><li><code>/slow</code> の途中で curl を <code>Ctrl + C</code> で止めると、<code>&#x27;finish&#x27;</code> は起きず、ログは出ません。送り終える前に接続が切れたからです。止められた場合もログに残したいときは、<code>res.on(&#x27;close&#x27;, ...)</code> を使い、<code>res.writableFinished</code>（送り終えたか）で区別します。</li><li><code>handler</code> の中身を1行も変えずに、前後に処理を足せました。第5部の Express の<strong>ミドルウェア</strong>は、この形を整理したものです。</li></ul>
+<div class="ans-file" id="f-solutions-logged-server-mjs"><pre class="code js" data-cap="solutions/logged-server.mjs">// 練習問題7 の模範解答: app-handler.mjs の handler を変えずに、アクセスログを付けるサーバ
+// 使い方（~/dev/ch06 で）: node solutions/logged-server.mjs &gt; access.log
+//   この解答は exercises/ の隣に置いて動かす前提で、../exercises/app-handler.mjs を読み込む。
+//   自分で ~/dev/ch06 に作るときは &#x27;./exercises/app-handler.mjs&#x27; と書く。
+import http from &#x27;node:http&#x27;;
+import { handler } from &#x27;../exercises/app-handler.mjs&#x27;;
+
+const server = http.createServer((req, res) =&gt; {
+  const start = Date.now();
+  res.on(&#x27;finish&#x27;, () =&gt; {
+    const time = new Date().toISOString();
+    const ip = req.socket.remoteAddress;
+    console.log(`${time} ${ip} &quot;${req.method} ${req.url} HTTP/${req.httpVersion}&quot; ${res.statusCode} ${Date.now() - start}ms`);
+  });
+  handler(req, res); // 処理は handler に任せる。ログを出す部分は、その前後に足しただけ
+});
+
+server.listen(8082, &#x27;127.0.0.1&#x27;, () =&gt; {
+  console.log(&#x27;http://127.0.0.1:8082/ で待ち受けています&#x27;);
+});</pre></div>
+</div></details>
+</div>
+<div class="ex" id="ex8">
+<h3 data-toc="8 長さを間違えたリクエストを nc で送る"><span class="badge b-app">応用</span>問題8 長さを間違えたリクエストを nc で送る<label class="check"><input type="checkbox" data-done="ex8">できた</label></h3>
+<div class="meta">本文 4, 9</div>
+<p><code>node samples/raw-http-server.mjs</code> を起動しておきます。次の A〜C を1つずつ送ります。<strong>送る前に</strong>、それぞれ「レスポンスはいくつ返るか」「<code>nc</code> はすぐに終わるか、待ち続けるか」を予想して書き、実行して確かめます（<code>nc</code> が終わらないときは <code>Ctrl + C</code>）。予想と違ったものは、理由を本文9節の言葉で説明します。</p>
+<pre class="code sh"># A: Content-Length（3）が、実際のボディ hello（5バイト）より小さい。後ろに別のリクエストが続く
+$ printf &#x27;POST /a HTTP/1.1\r\nHost: x\r\nContent-Length: 3\r\n\r\nhelloGET /b HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n&#x27; | nc 127.0.0.1 8080
+
+# B: Content-Length（10）が、実際のボディより大きい
+$ printf &#x27;POST /a HTTP/1.1\r\nHost: x\r\nContent-Length: 10\r\n\r\nhello&#x27; | nc 127.0.0.1 8080
+
+# C: Content-Length を文字数（7）で数えてしまった
+$ printf &#x27;POST /a HTTP/1.1\r\nHost: x\r\nContent-Length: 7\r\nConnection: close\r\n\r\nname=ねこ&#x27; | nc 127.0.0.1 8080</pre>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<div class="tbl"><table><tr><th></th><th>レスポンス</th><th>nc</th><th>サーバの解釈</th></tr><tr><td>A</td><td><strong>2つ</strong></td><td>すぐ終わる</td><td>1件目のボディは <code>hel</code>。2件目のメソッドは <strong><code>loGET</code></strong></td></tr><tr><td>B</td><td>0</td><td>待ち続ける</td><td>ボディの残り5バイトを待っている</td></tr><tr><td>C</td><td>1つ</td><td>すぐ終わる</td><td>ボディは <code>name=</code> と「山」の途中の2バイト（<code>name=�</code>）</td></tr></table></div>
+<p><strong>A</strong>: サーバのターミナルには、次のように表示されます。</p>
+<pre class="code sh">[接続 #1] 1 件目: POST /a HTTP/1.1
+[接続 #1] 2 件目: loGET /b HTTP/1.1</pre>
+<p>サーバは <code>Content-Length: 3</code> を信じて <code>hel</code> までを1件目のボディとし、<strong>残りの <code>lo</code> を2件目のリクエストの始まり</strong>として読みました。</p>
+<p><strong>B</strong>: サーバは「あと5バイト来るはず」と待ち、<code>nc</code> もサーバの返事を待つので、どちらも動きません。このサーバは30秒で接続を切ります（<code>nc</code> の版によっては、すぐに終わることもあります。どちらの場合もレスポンスは返りません）。</p>
+<p><strong>C</strong>: <code>name=ねこ</code> は11バイトですが、7バイトで切ったので、「山」（3バイト）の途中までがボディになり、<code>�</code> になりました。<strong><code>Content-Length</code> を文字数で数えると、日本語を含むときだけ壊れる</strong>ので、英語だけで試していると気付きません。</p>
+<p>A のように「どこまでが1つ目のリクエストか」の解釈が、手前の中継サーバと奥のアプリのサーバで食い違うと、中継サーバのチェックをすり抜けたリクエストがアプリに届いてしまいます。これは <strong>HTTP リクエストスマグリング</strong>と呼ばれる攻撃の原因で、HTTP の解析を自作しない方がよい理由の1つです。</p>
+
+</div></details>
+</div>
+<div class="ex" id="ex9">
+<h3 data-toc="9 node:net で HTTP のクライアントを書く"><span class="badge b-app">応用</span>問題9 node:net で HTTP のクライアントを書く<label class="check"><input type="checkbox" data-done="ex9">できた</label></h3>
+<div class="meta">本文 3, 5.4</div>
+<p><code>node:http</code> や <code>fetch</code> を使わず、第5章の <code>net.connect</code> で GET を送り、レスポンスを分けて表示する <code>http-get.mjs</code> を作ってください。</p>
+<ul><li>使い方: <code>node http-get.mjs ポート パス</code>（接続先は <code>127.0.0.1</code>）</li><li>送るのは、<code>GET パス HTTP/1.1</code>、<code>Host: 127.0.0.1:ポート</code>、<code>Connection: close</code> と空行</li><li><code>Connection: close</code> を付けたので、サーバは返し終わると接続を閉じる。届いたものを <code>&#x27;data&#x27;</code> でためておき、<code>&#x27;end&#x27;</code> が来たら、次のように分けて表示する
+<pre class="code sh">ステータス: 200
+ヘッダ:
+  Content-Type: text/plain; charset=utf-8
+  Content-Length: 26
+  ...
+ボディ:
+こんにちは、HTTP！</pre></li><li>接続できないときは <code>エラー: ECONNREFUSED</code> のように表示する</li></ul>
+<p>確かめ方（<code>samples/http-echo-server.mjs</code> を起動しておく）:</p>
+<pre class="code sh">$ node http-get.mjs 8081 /hello-ja
+$ node http-get.mjs 8081 /status/404
+$ node http-get.mjs 8081 /chunked          # ボディに 8 や 0 の行が混ざるのはなぜか、本文9.3節で説明する
+$ node http-get.mjs 8099 /                 # だれもいないポート</pre>
+<details class="hint"><summary>ヒント</summary><div class="inner"><ul><li><code>socket.setEncoding(&#x27;utf8&#x27;)</code> を書くと、<code>&#x27;data&#x27;</code> で文字列が届きます（本文11.2節の <code>req.setEncoding</code> と同じ）。</li><li>全部届いたら、<code>response.indexOf(&#x27;\r\n\r\n&#x27;)</code> でヘッダとボディの境目を探し、<code>slice</code> で分けます。ヘッダの部分は本文5.2節・5.4節と同じように <code>split(&#x27;\r\n&#x27;)</code> で行に分けます。ステータス行は <code>HTTP/1.1 200 OK</code> なので、スペースで分けた1番目がステータスコードです。</li></ul></div></details>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<p><a href="#f-solutions-http-get-mjs">http-get.mjs</a> の中心部分:</p>
+<pre class="code js">socket.on(&#x27;connect&#x27;, () =&gt; {
+  socket.write(`GET ${path} HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\nConnection: close\r\n\r\n`);
+});
+
+let response = &#x27;&#x27;;
+socket.on(&#x27;data&#x27;, (chunk) =&gt; {
+  response += chunk;
+});
+
+socket.on(&#x27;end&#x27;, () =&gt; {
+  const headerEnd = response.indexOf(&#x27;\r\n\r\n&#x27;);
+  const head = response.slice(0, headerEnd);
+  const body = response.slice(headerEnd + 4); // \r\n\r\n の4文字の後ろがボディ
+  const [statusLine, ...headerLines] = head.split(&#x27;\r\n&#x27;);
+  const status = statusLine.split(&#x27; &#x27;)[1];
+
+  console.log(`ステータス: ${status}`);
+  console.log(&#x27;ヘッダ:&#x27;);
+  for (const line of headerLines) {
+    console.log(`  ${line}`);
+  }
+  console.log(&#x27;ボディ:&#x27;);
+  console.log(body);
+});</pre>
+<p><code>/chunked</code> では、ボディに次のような行が混ざります。</p>
+<pre class="code sh">ボディ:
+8
+1つ目
+
+8
+2つ目
+...
+0</pre>
+<p><code>Transfer-Encoding: chunked</code> で送られてきたので、ボディは「長さ（16進数）・中身」のかたまりになっています（本文9.3節）。このクライアントは「接続が閉じるまでが全部ボディ」として表示しているので、長さの行もそのまま出ています。<code>/status/404</code> も、<code>http-echo-server.mjs</code> が chunked で返すので同じです。かたまりを読み解くのが問題11です。</p>
+<div class="ans-file" id="f-solutions-http-get-mjs"><pre class="code js" data-cap="solutions/http-get.mjs">// 練習問題9 の模範解答: node:net で GET を送り、ステータス・ヘッダ・ボディに分けて表示する
+// 使い方: node http-get.mjs ポート パス
+//   例: node http-get.mjs 8081 /hello-ja      （samples/http-echo-server.mjs を起動しておく）
+import net from &#x27;node:net&#x27;;
+
+const port = Number(process.argv[2] ?? 8081);
+const path = process.argv[3] ?? &#x27;/&#x27;;
+
+const socket = net.connect(port, &#x27;127.0.0.1&#x27;);
+socket.setEncoding(&#x27;utf8&#x27;); // 届いたバイトを、文字化けしないように文字列にしてもらう
+
+socket.on(&#x27;connect&#x27;, () =&gt; {
+  // Connection: close を付けたので、サーバは返し終わったら接続を閉じる → &#x27;end&#x27; で終わりが分かる
+  socket.write(`GET ${path} HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\nConnection: close\r\n\r\n`);
+});
+
+let response = &#x27;&#x27;;
+socket.on(&#x27;data&#x27;, (chunk) =&gt; {
+  response += chunk;
+});
+
+socket.on(&#x27;end&#x27;, () =&gt; {
+  const headerEnd = response.indexOf(&#x27;\r\n\r\n&#x27;);
+  const head = response.slice(0, headerEnd);
+  const body = response.slice(headerEnd + 4); // \r\n\r\n の4文字の後ろがボディ
+  const [statusLine, ...headerLines] = head.split(&#x27;\r\n&#x27;);
+  const status = statusLine.split(&#x27; &#x27;)[1];
+
+  console.log(`ステータス: ${status}`);
+  console.log(&#x27;ヘッダ:&#x27;);
+  for (const line of headerLines) {
+    console.log(`  ${line}`);
+  }
+  console.log(&#x27;ボディ:&#x27;);
+  console.log(body);
+});
+
+socket.on(&#x27;error&#x27;, (err) =&gt; {
+  console.log(`エラー: ${err.code}`);
+});</pre></div>
+</div></details>
+</div>
+<div class="ex" id="ex10">
+<h3 data-toc="10 HTTP サーバのバグを直す"><span class="badge b-adv">発展</span>問題10 HTTP サーバのバグを直す<label class="check"><input type="checkbox" data-done="ex10">できた</label></h3>
+<div class="meta">本文 5, 9.4</div>
+<p><a href="#f-exercises-buggy-server-mjs">buggy-server.mjs</a> は、本文5節のように <code>node:net</code> で書いた HTTP サーバです。<code>GET /hello</code> と <code>POST /echo</code> に答えますが、<strong>バグが3つ</strong>あります。<a href="#f-exercises-check-server-sh">check-server.sh</a> で確かめられます。</p>
+<div class="sim" data-sim="ex-ex10-1"></div>
+<ol><li><code>check-server.sh</code> の結果をもとに、3つのバグを見つけ、それぞれ「どの行が」「なぜ」間違っているかを説明する。</li><li><code>buggy-server.mjs</code> を <code>~/dev/ch06/fixed-server.mjs</code> にコピーして直す。<code>bash exercises/check-server.sh</code> が「すべて成功しました」になれば完成です。</li></ol>
+<details class="hint"><summary>ヒント</summary><div class="inner"><ul><li>テスト3・4で使う <a href="#f-exercises-tricky-client-mjs">tricky-client.mjs</a> は、curl が普段は送らない「変わった、でも正しい」リクエストを送ります。中身の先頭のコメントを読むと、何を送っているかが分かります。</li><li>バグの1つは本文9.2節、1つは本文8節（ヘッダ名）、1つは第5章4.3節（<code>&#x27;data&#x27;</code> の区切り）に関係します。</li><li>3つ目を直すには、本文9.4節の <code>Buffer.concat</code>・<code>indexOf</code>・<code>subarray</code> を使い、届いたバイトを接続ごとにためて、「ヘッダの終わりと、<code>Content-Length</code> の分のボディが揃ったか」を調べます。揃っていなければ <code>return</code> して次の <code>&#x27;data&#x27;</code> を待ちます。</li></ul></div></details>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<div class="tbl"><table><tr><th>バグ</th><th>場所</th><th>何が起きるか</th><th>失敗するテスト</th></tr><tr><td>① <code>Content-Length</code> を文字数で数えている</td><td><code>respond</code> の <code>${body.length}</code></td><td><code>こんにちは\n</code> は6文字・16バイトなので <code>Content-Length: 6</code> と送り、curl は先頭6バイト（<code>こん</code>）だけを読む</td><td>1〜4</td></tr><tr><td>② ヘッダ名の大文字・小文字を区別している</td><td><code>headers[line.slice(0, colon)]</code> と <code>headers[&#x27;Content-Length&#x27;]</code></td><td><code>content-length:</code> と小文字で送られると見つからず、ボディの長さが 0 になる</td><td>3</td></tr><tr><td>③ 1回の <code>&#x27;data&#x27;</code> を1つのリクエストだと思っている</td><td><code>socket.on(&#x27;data&#x27;, ...)</code> の中で、届いた分だけを解析している</td><td>リクエストが分かれて届くと、最初の <code>&#x27;data&#x27;</code> に <code>\r\n\r\n</code> が無いので、すぐに 400 を返す</td><td>4</td></tr></table></div>
+<p>①を直すと、テスト1・2が成功し、3・4の「実際」が変わります。①が残っている間は、すべてのレスポンスが途中で切れるので、②③の症状が見えませんでした。<strong>1つのバグが他のバグを隠す</strong>ことはよくあるので、1つずつ直して、結果がどう変わるかを見ることが大切です。</p>
+<p>模範解答は <a href="#f-solutions-fixed-server-mjs">fixed-server.mjs</a> です。修正した箇所に <code>// 修正:</code> のコメントを付けてあります。③は、第5章の行サーバと同じく「接続ごとにバイトをためて、揃った分だけ処理する」形にしました。</p>
+<pre class="code js">    let pending = Buffer.alloc(0);           // 接続ごとに、届いたバイトをためる
+
+    socket.on(&#x27;data&#x27;, (chunk) =&gt; {
+      pending = Buffer.concat([pending, chunk]);
+      while (true) {
+        const headerEnd = pending.indexOf(HEADER_END);
+        if (headerEnd === -1) return;        // ヘッダの終わりがまだなら、続きを待つ
+        // ...ヘッダを読み、Content-Length を調べる...
+        if (pending.length &lt; bodyStart + length) return;   // ボディが揃うまで待つ
+        const body = pending.subarray(bodyStart, bodyStart + length).toString(&#x27;utf8&#x27;);
+        pending = pending.subarray(bodyStart + length);    // 残りは次のリクエスト
+        // ...返事をする...
+      }
+    });</pre>
+<p><code>Buffer.alloc(0)</code> は、0バイトの（空の）バイト列を作ります。<code>while (true)</code> は、<code>return</code> するまで繰り返す書き方で、1回の <code>&#x27;data&#x27;</code> に2つのリクエストが入っていても、両方を処理できます。</p>
+<p><strong>curl やブラウザでは起きないのに直すべき理由</strong>: クライアントは curl とブラウザだけではありません。他の言語の HTTP ライブラリや中継サーバは、ヘッダ名を小文字で送ることがよくあります（HTTP/2 ではヘッダ名は必ず小文字です）。また、127.0.0.1 では1回で届くリクエストも、インターネットを通ると分かれて届きます。</p>
+<div class="ans-file" id="f-solutions-fixed-server-mjs"><pre class="code js" data-cap="solutions/fixed-server.mjs">// 練習問題4 の模範解答: buggy-server.mjs の3つのバグを直したもの
+// 使い方: node fixed-server.mjs [ポート]   既定: 8090
+//   確かめ方（~/dev/ch06 で）: bash exercises/check-server.sh
+import net from &#x27;node:net&#x27;;
+
+const port = Number(process.argv[2] ?? 8090);
+const HEADER_END = Buffer.from(&#x27;\r\n\r\n&#x27;);
+
+function respond(socket, status, reason, body) {
+  // 修正: Content-Length は文字数（body.length）ではなくバイト数
+  const bytes = Buffer.from(body, &#x27;utf8&#x27;);
+  socket.write(
+    `HTTP/1.1 ${status} ${reason}\r\n` +
+      &#x27;Content-Type: text/plain; charset=utf-8\r\n&#x27; +
+      `Content-Length: ${bytes.length}\r\n` +
+      &#x27;\r\n&#x27;,
+  );
+  socket.write(bytes);
+}
+
+net
+  .createServer((socket) =&gt; {
+    // 修正: 1回の &#x27;data&#x27; が1つのリクエストとは限らないので、接続ごとにバイトをためる
+    let pending = Buffer.alloc(0);
+
+    socket.on(&#x27;data&#x27;, (chunk) =&gt; {
+      pending = Buffer.concat([pending, chunk]);
+
+      // 1つの &#x27;data&#x27; に複数のリクエストが入っていることもあるので、繰り返す
+      while (true) {
+        const headerEnd = pending.indexOf(HEADER_END);
+        if (headerEnd === -1) return; // 修正: ヘッダの終わりがまだなら、続きを待つ（400 にしない）
+
+        const [requestLine, ...headerLines] = pending.subarray(0, headerEnd).toString(&#x27;latin1&#x27;).split(&#x27;\r\n&#x27;);
+        const [method, target] = requestLine.split(&#x27; &#x27;);
+        const headers = {};
+        for (const line of headerLines) {
+          const colon = line.indexOf(&#x27;:&#x27;);
+          // 修正: ヘッダ名は大文字・小文字を区別しないので、小文字にそろえて保存する
+          headers[line.slice(0, colon).trim().toLowerCase()] = line.slice(colon + 1).trim();
+        }
+        const length = Number(headers[&#x27;content-length&#x27;] ?? 0);
+
+        const bodyStart = headerEnd + HEADER_END.length;
+        if (pending.length &lt; bodyStart + length) return; // 修正: ボディが揃うまで待つ
+
+        // 修正: ボディはバイト列のまま切り出してから文字列にする（文字の途中で切らない）
+        const body = pending.subarray(bodyStart, bodyStart + length).toString(&#x27;utf8&#x27;);
+        pending = pending.subarray(bodyStart + length); // 残りは次のリクエスト
+
+        if (method === &#x27;GET&#x27; &amp;&amp; target === &#x27;/hello&#x27;) {
+          respond(socket, 200, &#x27;OK&#x27;, &#x27;こんにちは\n&#x27;);
+        } else if (method === &#x27;POST&#x27; &amp;&amp; target === &#x27;/echo&#x27;) {
+          respond(socket, 200, &#x27;OK&#x27;, `受け取りました: ${body}\n`);
+        } else {
+          respond(socket, 404, &#x27;Not Found&#x27;, &#x27;見つかりません\n&#x27;);
+        }
+      }
+    });
+    socket.on(&#x27;error&#x27;, () =&gt; {});
+  })
+  .listen(port, &#x27;127.0.0.1&#x27;, () =&gt; console.log(`http://127.0.0.1:${port}/ で待ち受けています`));</pre></div>
+</div></details>
+</div>
+<div class="ex" id="ex11">
+<h3 data-toc="11 長さを見てレスポンスの終わりを判断する"><span class="badge b-adv">発展</span>問題11 長さを見てレスポンスの終わりを判断する<label class="check"><input type="checkbox" data-done="ex11">できた</label></h3>
+<div class="meta">本文 9</div>
+<p>問題9の <code>http-get.mjs</code> は、<code>Connection: close</code> に頼って「接続が閉じたら終わり」と判断していました。これを、<code>Connection: close</code> を<strong>付けずに</strong>、レスポンスのヘッダを見て終わりを判断する <code>http-get-v2.mjs</code> に作り直してください。</p>
+<ul><li><code>Connection: close</code> を付けない（サーバは接続を開けたままにするので、<code>&#x27;end&#x27;</code> は来ない）</li><li>届いたバイトを <code>Buffer.concat</code> でためておき、<code>&#x27;data&#x27;</code> のたびに「揃ったか」を調べる</li><li><code>Content-Length</code> があれば、ヘッダの後ろがそのバイト数になったら揃った</li><li><code>Transfer-Encoding: chunked</code> なら、本文9.3節の「長さ（16進数）の行・中身・<code>\r\n</code>」を順に読み、長さ 0 のかたまりで揃った。かたまりの中身だけをつなげてボディにする</li><li>揃ったら、ステータス行・ヘッダ・ボディを表示し、<code>socket.destroy()</code> で自分から閉じる</li><li>5秒たっても揃わなければ、<code>時間切れ</code> と表示して閉じる（第5章4.2節の <code>setTimeout</code>）</li></ul>
+<p>確かめ方:</p>
+<pre class="code sh">$ node http-get-v2.mjs 8081 /hello-ja      # すぐに終わる
+$ node http-get-v2.mjs 8081 /chunked       # 1.5秒ほどで「1つ目」「2つ目」「3つ目」が表示されて終わる（8 や 0 の行は出ない）</pre>
+<p>すぐに終わらず5秒待ってから「時間切れ」になるものがあれば、どこかで終わりを判断できていません。</p>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<p><a href="#f-solutions-http-get-v2-mjs">http-get-v2.mjs</a> の chunked を読む部分:</p>
+<pre class="code js">function readChunked(data) {
+  const parts = [];
+  let pos = 0;
+  while (true) {
+    const lineEnd = data.indexOf(&#x27;\r\n&#x27;, pos);
+    if (lineEnd === -1) return undefined;
+    const size = parseInt(data.subarray(pos, lineEnd).toString(), 16); // 長さは16進数
+    if (size === 0) return Buffer.concat(parts); // 長さ 0 のかたまりで終わり
+    const start = lineEnd + 2;
+    if (data.length &lt; start + size + 2) return undefined; // かたまりがまだ届いていない
+    parts.push(data.subarray(start, start + size));
+    pos = start + size + 2; // かたまりの後ろの \r\n を飛ばす
+  }
+}</pre>
+<p><code>data.indexOf(&#x27;\r\n&#x27;, pos)</code> は、<code>pos</code> バイト目から後ろを探します。揃っていなければ <code>undefined</code> を返し、<code>&#x27;data&#x27;</code> の側は <code>return</code> して次の <code>&#x27;data&#x27;</code> を待ちます。</p>
+<div class="sim" data-sim="so-ex11-1"></div>
+<p>レスポンスのヘッダが <code>Connection: keep-alive</code> になっていることに注目してください。サーバは接続を開けたままにしていますが、クライアントはボディの長さから「揃った」と分かったので、自分から閉じて終われました。ブラウザや <code>fetch</code> は、この判断をしているので、1本の接続で次のリクエストを続けて送れます（本文10節）。</p>
+<div class="ans-file" id="f-solutions-http-get-v2-mjs"><pre class="code js" data-cap="solutions/http-get-v2.mjs">// 練習問題11 の模範解答: Connection: close に頼らず、Content-Length と chunked でレスポンスの終わりを判断する
+// 使い方: node http-get-v2.mjs ポート パス
+//   例: node http-get-v2.mjs 8081 /chunked      （samples/http-echo-server.mjs を起動しておく）
+import net from &#x27;node:net&#x27;;
+
+const port = Number(process.argv[2] ?? 8081);
+const path = process.argv[3] ?? &#x27;/&#x27;;
+
+const socket = net.connect(port, &#x27;127.0.0.1&#x27;);
+socket.setTimeout(5000);
+
+socket.on(&#x27;connect&#x27;, () =&gt; {
+  // Connection: close は付けない。サーバは接続を開けたままにするので、&#x27;end&#x27; は来ない
+  socket.write(`GET ${path} HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\n\r\n`);
+});
+
+let received = Buffer.alloc(0); // 届いたバイトを、バイト列のままためる
+
+socket.on(&#x27;data&#x27;, (chunk) =&gt; {
+  received = Buffer.concat([received, chunk]);
+
+  const headerEnd = received.indexOf(&#x27;\r\n\r\n&#x27;);
+  if (headerEnd === -1) return; // ヘッダがまだ揃っていない
+
+  // ヘッダを読む（名前は小文字にそろえる）
+  const [statusLine, ...headerLines] = received.subarray(0, headerEnd).toString().split(&#x27;\r\n&#x27;);
+  const headers = {};
+  for (const line of headerLines) {
+    const colon = line.indexOf(&#x27;:&#x27;);
+    headers[line.slice(0, colon).toLowerCase()] = line.slice(colon + 1).trim();
+  }
+  const rest = received.subarray(headerEnd + 4); // ヘッダの後ろ（ボディの部分）
+
+  let body;
+  if (headers[&#x27;transfer-encoding&#x27;] === &#x27;chunked&#x27;) {
+    body = readChunked(rest);
+  } else {
+    const length = Number(headers[&#x27;content-length&#x27;] ?? 0);
+    if (rest.length &gt;= length) body = rest.subarray(0, length);
+  }
+  if (body === undefined) return; // ボディがまだ揃っていない。次の &#x27;data&#x27; を待つ
+
+  console.log(statusLine);
+  for (const line of headerLines) console.log(line);
+  console.log(&#x27;&#x27;);
+  console.log(body.toString());
+  socket.destroy(); // 揃ったので、自分から接続を閉じる
+});
+
+// chunked のボディを読む。全部揃っていればつなげたバイト列を、まだなら undefined を返す
+function readChunked(data) {
+  const parts = [];
+  let pos = 0;
+  while (true) {
+    const lineEnd = data.indexOf(&#x27;\r\n&#x27;, pos);
+    if (lineEnd === -1) return undefined;
+    const size = parseInt(data.subarray(pos, lineEnd).toString(), 16); // 長さは16進数
+    if (size === 0) return Buffer.concat(parts); // 長さ 0 のかたまりで終わり
+    const start = lineEnd + 2;
+    if (data.length &lt; start + size + 2) return undefined; // かたまりがまだ届いていない
+    parts.push(data.subarray(start, start + size));
+    pos = start + size + 2; // かたまりの後ろの \r\n を飛ばす
+  }
+}
+
+socket.on(&#x27;timeout&#x27;, () =&gt; {
+  console.log(&#x27;時間切れ: 5秒たってもレスポンスが揃いませんでした&#x27;);
+  socket.destroy();
+});
+socket.on(&#x27;error&#x27;, (err) =&gt; console.log(`エラー: ${err.code}`));</pre></div>
+</div></details>
+</div>
+<div class="pager"><a href="#text">← 本文に戻る</a><a href="../../ch07-http-details/html/index.html">次: 第7章 HTTP の詳細 →</a></div>
+</article>
+</section>
+<section class="view" id="view-samples" data-view="samples" hidden>
+<article>
+<h2 id="samples-top" data-toc="サンプルの一覧">第6章 サンプル</h2>
+<div class="tbl"><table><tr><th>ファイル</th><th>内容</th><th>ポート</th><th>本文の節</th></tr><tr><td><a href="#f-samples-http-echo-server-mjs">http-echo-server.mjs</a></td><td><code>node:http</code> で作った、リクエストを JSON で返すサーバ。日本語・chunked・好きなステータスコードを返すパスもある（中身は読まなくてよい）</td><td>8081</td><td>2, 9, 10</td></tr><tr><td><a href="#f-samples-raw-http-server-mjs">raw-http-server.mjs</a></td><td><code>node:net</code> だけで HTTP/1.1 を話すサーバ。届いたリクエストを「そのままのバイト」で見せる（中身は読まなくてよい）</td><td>8080</td><td>3, 4</td></tr><tr><td><a href="#f-samples-my-http-server-mjs">my-http-server.mjs</a></td><td>本文5節で書く、<code>node:net</code> の HTTP サーバの完成形</td><td>8085</td><td>5</td></tr><tr><td><a href="#f-samples-raw-client-mjs">raw-client.mjs</a></td><td><code>node:net</code> で GET を送り、レスポンスを届いた単位ごとに、そのままのバイトで表示する</td><td>（8081 に接続）</td><td>9.3</td></tr><tr><td><a href="#f-samples-hello-http-mjs">hello-http.mjs</a></td><td>本文11節で書く、<code>node:http</code> のサーバの完成形</td><td>8086</td><td>11</td></tr></table></div>
+<p>どれも外部のパッケージを使わないので、<code>npm install</code> は不要です。サーバはすべて <code>127.0.0.1</code> で待ち受けます。</p>
+<h3>http-echo-server.mjs のパス</h3>
+<div class="tbl"><table><tr><th>パス</th><th>返すもの</th></tr><tr><td><code>/hello-ja</code></td><td><code>こんにちは、HTTP！</code>（<code>Content-Length: 26</code>）</td></tr><tr><td><code>/chunked</code></td><td>0.5秒おきに3行（<code>Transfer-Encoding: chunked</code>）</td></tr><tr><td><code>/status/NNN</code></td><td>ステータスコード NNN（200〜599）。204 と 304 はボディなし</td></tr><tr><td><code>/slow</code></td><td>3秒待ってから JSON</td></tr><tr><td>上記以外</td><td>リクエストのメソッド・URL・クエリ・ヘッダ（<code>headers</code> と <code>rawHeaders</code>）・ボディを JSON で</td></tr></table></div>
+<h3>動かし方</h3>
+<p>本文の「読み方」のとおり <code>~/dev/ch06/</code> にコピーしてから、<code>~/dev/ch06/samples</code> で動かします（教材のフォルダの中では動かしません）。</p>
+<pre class="code sh">$ cd ~/dev/ch06/samples</pre>
+<pre class="code sh"># 生の HTTP を見る（ターミナル1でサーバ、ターミナル2でクライアント）
+$ node raw-http-server.mjs
+$ curl -v http://localhost:8080/hello
+$ curl -d &#x27;name=ねこ&#x27; http://localhost:8080/form
+$ printf &#x27;GET / HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n&#x27; | nc localhost 8080
+
+# node:http のサーバ
+$ node http-echo-server.mjs
+$ curl -s &#x27;http://localhost:8081/path?q=1&#x27; -H &#x27;X-Test: abc&#x27;
+$ curl -i http://localhost:8081/status/404
+$ node raw-client.mjs /chunked  # chunked のかたまりがそのまま見える
+$ curl --raw http://localhost:8081/chunked   # curl でも見られる（--raw: かたまりを組み立て直さずに表示）
+
+# 本文で書くサーバの完成形
+$ node my-http-server.mjs
+$ node hello-http.mjs</pre>
+<h3>注意</h3>
+<ul><li><code>raw-http-server.mjs</code> は、HTTP の仕組みを見るための<strong>学習用</strong>です。<code>Transfer-Encoding: chunked</code> のリクエスト、ヘッダの細かい決まり、セキュリティ上の対策などには対応していません。実際のアプリでは <code>node:http</code>（やその上のフレームワーク）を使います（本文11節）。</li><li><code>nc</code> で <code>Connection: close</code> を付けずに送ると、サーバが接続を開けたまま次のリクエストを待つので、<code>nc</code> が終わりません。<code>raw-http-server.mjs</code> は、何も送られてこない接続を30秒で切ります。</li><li>ポートが使われていて <code>EADDRINUSE</code> になったら、<code>node raw-http-server.mjs 18080</code> のように別のポートを指定します。<code>raw-client.mjs</code> は <code>node raw-client.mjs /chunked 18081</code> のように2つ目の引数でポートを指定します。</li></ul>
+<h3 id="grp-samples" data-toc="samples/ のファイル">samples/ のファイル</h3>
+<div class="sample" id="f-samples-hello-http-mjs"><h4>samples/hello-http.mjs</h4><pre class="code js" data-cap="samples/hello-http.mjs">// node:http で書く HTTP サーバ（第6章 11節で書くものの完成形）
+// 使い方: node hello-http.mjs        別のターミナルで: curl -v http://127.0.0.1:8086/
+import http from &#x27;node:http&#x27;;
+
+const server = http.createServer((req, res) =&gt; {
+  const start = Date.now();
+  // レスポンスを送り終えたら、1行ログを出す
+  res.on(&#x27;finish&#x27;, () =&gt; {
+    console.log(`${req.method} ${req.url} ${res.statusCode} ${Date.now() - start}ms`);
+  });
+
+  if (req.method === &#x27;GET&#x27; &amp;&amp; req.url === &#x27;/&#x27;) {
+    res.statusCode = 200;
+    res.setHeader(&#x27;Content-Type&#x27;, &#x27;text/plain; charset=utf-8&#x27;);
+    res.end(`こんにちは。あなたの User-Agent は ${req.headers[&#x27;user-agent&#x27;]} です\n`);
+  } else if (req.method === &#x27;POST&#x27; &amp;&amp; req.url === &#x27;/echo&#x27;) {
+    // ボディは少しずつ届くので、&#x27;data&#x27; で集めて、&#x27;end&#x27; で返事をする
+    req.setEncoding(&#x27;utf8&#x27;);
+    let body = &#x27;&#x27;;
+    req.on(&#x27;data&#x27;, (chunk) =&gt; {
+      body += chunk;
+    });
+    req.on(&#x27;end&#x27;, () =&gt; {
+      res.setHeader(&#x27;Content-Type&#x27;, &#x27;text/plain; charset=utf-8&#x27;);
+      res.end(`受け取りました: ${body}\n`);
+    });
+  } else {
+    res.statusCode = 404;
+    res.setHeader(&#x27;Content-Type&#x27;, &#x27;text/plain; charset=utf-8&#x27;);
+    res.end(&#x27;見つかりません\n&#x27;);
+  }
+});
+
+server.listen(8086, &#x27;127.0.0.1&#x27;, () =&gt; {
+  console.log(&#x27;http://127.0.0.1:8086/ で待ち受けています&#x27;);
+});</pre></div>
+<div class="sample" id="f-samples-http-echo-server-mjs"><h4>samples/http-echo-server.mjs</h4><details class="code-fold"><summary>コードを見る（90 行）</summary><div class="inner"><pre class="code js" data-cap="samples/http-echo-server.mjs">// node:http で作る「届いたリクエストを JSON で返す」サーバ（第6章 10節）
+// raw-http-server.mjs で手作業していた解析を、node:http がどこまでやってくれるかを確かめる。
+// 練習問題でも、リクエストを送る相手として使う。
+// 使い方: node http-echo-server.mjs [ポート]   既定: 8081
+//
+// パス:
+//   /（ほか下に無いもの） リクエストの内容を JSON で返す
+//   /hello-ja             日本語のテキストを返す（Content-Length は バイト数）
+//   /chunked              Content-Length を付けず、3回に分けて送る（chunked になる）
+//   /status/NNN           ステータスコード NNN を返す（例: /status/404）
+//   /slow                 3秒待ってから返す
+import http from &#x27;node:http&#x27;;
+import { setTimeout as sleep } from &#x27;node:timers/promises&#x27;;
+
+const port = Number(process.argv[2] ?? 8081);
+
+const server = http.createServer(async (req, res) =&gt; {
+  // ボディは自動では読まれない。ストリームとして届くので、全部集める（第3部・第4部で詳しく）
+  const chunks = [];
+  try {
+    for await (const chunk of req) chunks.push(chunk);
+  } catch (err) {
+    // ボディを読み終える前に接続が切れると、ここでエラー（aborted）になる。
+    // 捕まえないと async 関数の Promise が拒否され、サーバ全体が止まってしまう
+    console.log(`${req.method} ${req.url} ボディの途中で接続が切れました（${err.code ?? err.message}）`);
+    return;
+  }
+  const body = Buffer.concat(chunks);
+  const url = new URL(req.url, `http://${req.headers.host ?? &#x27;localhost&#x27;}`);
+  console.log(`${req.method} ${req.url} HTTP/${req.httpVersion} （ボディ ${body.length} バイト）`);
+
+  if (url.pathname === &#x27;/hello-ja&#x27;) {
+    const text = &#x27;こんにちは、HTTP！\n&#x27;;
+    res.writeHead(200, {
+      &#x27;Content-Type&#x27;: &#x27;text/plain; charset=utf-8&#x27;,
+      &#x27;Content-Length&#x27;: Buffer.byteLength(text), // text.length（文字数）ではない
+    });
+    res.end(text);
+    return;
+  }
+
+  if (url.pathname === &#x27;/chunked&#x27;) {
+    // Content-Length を指定せずに write すると、node:http は Transfer-Encoding: chunked で送る
+    res.writeHead(200, { &#x27;Content-Type&#x27;: &#x27;text/plain; charset=utf-8&#x27; });
+    for (const part of [&#x27;1つ目\n&#x27;, &#x27;2つ目\n&#x27;, &#x27;3つ目\n&#x27;]) {
+      res.write(part);
+      await sleep(500);
+    }
+    res.end();
+    return;
+  }
+
+  const statusMatch = url.pathname.match(/^\/status\/(\d{3})$/);
+  if (statusMatch) {
+    const status = Number(statusMatch[1]);
+    if (status &lt; 200 || status &gt; 599) {
+      res.writeHead(400, { &#x27;Content-Type&#x27;: &#x27;text/plain; charset=utf-8&#x27; });
+      res.end(&#x27;200〜599 を指定してください\n&#x27;);
+      return;
+    }
+    // 204 と 304 はボディを持てない
+    res.writeHead(status, { &#x27;Content-Type&#x27;: &#x27;text/plain; charset=utf-8&#x27; });
+    res.end(status === 204 || status === 304 ? undefined : `${status} ${http.STATUS_CODES[status] ?? &#x27;&#x27;}\n`);
+    return;
+  }
+
+  if (url.pathname === &#x27;/slow&#x27;) await sleep(3000);
+
+  const result = {
+    method: req.method,
+    url: req.url,
+    pathname: url.pathname,
+    query: Object.fromEntries(url.searchParams),
+    httpVersion: req.httpVersion,
+    headers: req.headers, // 名前は小文字にそろえられている
+    rawHeaders: req.rawHeaders, // 送られてきたときの大文字・小文字のまま
+    bodyBytes: body.length,
+    body: body.toString(&#x27;utf8&#x27;),
+    remote: `${req.socket.remoteAddress}:${req.socket.remotePort}`,
+  };
+  const json = `${JSON.stringify(result, null, 2)}\n`;
+  // writeHead を使わず、setHeader でヘッダを用意してから end に全部渡すと、
+  // node:http が Content-Length を計算して付けてくれる。
+  // （writeHead でヘッダを先に確定させると、長さが分からないので chunked になる）
+  res.statusCode = 200;
+  res.setHeader(&#x27;Content-Type&#x27;, &#x27;application/json; charset=utf-8&#x27;);
+  res.end(json);
+});
+
+server.listen(port, &#x27;127.0.0.1&#x27;, () =&gt; console.log(`http://127.0.0.1:${port}/ で待ち受けています（Ctrl + C で終了）`));</pre></div></details></div>
+<div class="sample" id="f-samples-my-http-server-mjs"><h4>samples/my-http-server.mjs</h4><details class="code-fold"><summary>コードを見る（48 行）</summary><div class="inner"><pre class="code js" data-cap="samples/my-http-server.mjs">// node:net だけで書く、小さな HTTP サーバ（第6章 5節で書くものの完成形）
+// 使い方: node my-http-server.mjs        別のターミナルで: curl -v http://127.0.0.1:8085/
+// 簡単にするため、1回の &#x27;data&#x27; にリクエスト全体（ヘッダまで）が届くものとしている（本物のサーバはこれではいけない。8.4節）
+import net from &#x27;node:net&#x27;;
+
+// レスポンスを組み立てて送り、接続を閉じる
+function respond(socket, status, reason, body) {
+  socket.write(
+    `HTTP/1.1 ${status} ${reason}\r\n` +
+      &#x27;Content-Type: text/plain; charset=utf-8\r\n&#x27; +
+      `Content-Length: ${Buffer.byteLength(body)}\r\n` + // 文字数ではなくバイト数
+      &#x27;Connection: close\r\n&#x27; +
+      &#x27;\r\n&#x27; +
+      body,
+  );
+  socket.end();
+}
+
+const server = net.createServer((socket) =&gt; {
+  socket.on(&#x27;data&#x27;, (chunk) =&gt; {
+    const text = chunk.toString();
+    const lines = text.split(&#x27;\r\n&#x27;);
+
+    // 1行目（リクエスト行）: メソッド ターゲット バージョン
+    const [method, target, version] = lines[0].split(&#x27; &#x27;);
+
+    // 2行目から空行まで: ヘッダ。名前は小文字にそろえる
+    const headers = {};
+    for (const line of lines.slice(1)) {
+      if (line === &#x27;&#x27;) break; // 空行 = ヘッダの終わり
+      const colon = line.indexOf(&#x27;:&#x27;);
+      const name = line.slice(0, colon).toLowerCase();
+      headers[name] = line.slice(colon + 1).trim();
+    }
+
+    console.log(`${method} ${target} ${version} （User-Agent: ${headers[&#x27;user-agent&#x27;]}）`);
+
+    if (target === &#x27;/&#x27;) {
+      respond(socket, 200, &#x27;OK&#x27;, `${method} ${target} を受け取りました\n`);
+    } else {
+      respond(socket, 404, &#x27;Not Found&#x27;, &#x27;見つかりません\n&#x27;);
+    }
+  });
+});
+
+server.listen(8085, &#x27;127.0.0.1&#x27;, () =&gt; {
+  console.log(&#x27;http://127.0.0.1:8085/ で待ち受けています&#x27;);
+});</pre></div></details></div>
+<div class="sample" id="f-samples-raw-client-mjs"><h4>samples/raw-client.mjs</h4><pre class="code js" data-cap="samples/raw-client.mjs">// node:net で GET リクエストを送り、返ってきたレスポンスを「そのままのバイト」で表示する（第6章 8節）
+// 使い方: node raw-client.mjs [パス] [ポート]   既定: / 8081
+//   例: node raw-client.mjs /chunked      （http-echo-server.mjs を起動しておく）
+import net from &#x27;node:net&#x27;;
+
+const path = process.argv[2] ?? &#x27;/&#x27;;
+const port = Number(process.argv[3] ?? 8081);
+
+const request = [
+  `GET ${path} HTTP/1.1`,
+  `Host: localhost:${port}`,
+  &#x27;User-Agent: raw-client.mjs&#x27;,
+  &#x27;Connection: close&#x27;, // 返し終わったら接続を閉じてもらう（＝ end で終わりが分かる）
+  &#x27;&#x27;,
+  &#x27;&#x27;,
+].join(&#x27;\r\n&#x27;);
+
+const socket = net.connect(port, &#x27;127.0.0.1&#x27;, () =&gt; {
+  process.stdout.write(`== 送ったバイト ==\n${request.replaceAll(&#x27;\r\n&#x27;, &#x27;\\r\\n\n&#x27;)}\n== 受け取ったバイト ==\n`);
+  socket.write(request);
+});
+
+const t0 = Date.now();
+socket.on(&#x27;data&#x27;, (chunk) =&gt; {
+  const shown = chunk.toString(&#x27;utf8&#x27;).replaceAll(&#x27;\r\n&#x27;, &#x27;\\r\\n\n&#x27;);
+  process.stdout.write(`--- ${Date.now() - t0} ms: ${chunk.length} バイト届いた ---\n${shown}\n`);
+});
+socket.on(&#x27;end&#x27;, () =&gt; console.log(&#x27;== サーバが接続を閉じた ==&#x27;));
+socket.on(&#x27;error&#x27;, (err) =&gt; {
+  console.error(`接続できません（${err.code}）。先にサーバを起動してください`);
+  process.exitCode = 1;
+});</pre></div>
+<div class="sample" id="f-samples-raw-http-server-mjs"><h4>samples/raw-http-server.mjs</h4><details class="code-fold"><summary>コードを見る（127 行）</summary><div class="inner"><pre class="code js" data-cap="samples/raw-http-server.mjs">// node:http を使わず、node:net（TCP）の上で HTTP/1.1 を話す小さなサーバ（第6章 3〜9節）
+// 届いたリクエストを「そのままのバイト」で見せるためのもの。本番で使うものではない。
+// 使い方: node raw-http-server.mjs [ポート]   既定: 8080
+//   別のターミナルで: curl -v http://localhost:8080/hello
+//                    printf &#x27;GET / HTTP/1.1\r\nHost: localhost\r\n\r\n&#x27; | nc localhost 8080
+import net from &#x27;node:net&#x27;;
+
+const port = Number(process.argv[2] ?? 8080);
+const HEADER_END = Buffer.from(&#x27;\r\n\r\n&#x27;);
+const MAX_HEADER_BYTES = 16 * 1024; // ヘッダが大きすぎるリクエストは断る
+let connectionCount = 0;
+
+/** \r と \n を目に見える形にする（&quot;\r\n&quot; と表示してから改行する） */
+function visualize(text) {
+  return text.replaceAll(&#x27;\r&#x27;, &#x27;\\r&#x27;).replaceAll(&#x27;\n&#x27;, &#x27;\\n\n&#x27;);
+}
+
+/** ヘッダ部分（開始行 + ヘッダ）の文字列を解析する */
+function parseHead(head) {
+  const [requestLine, ...headerLines] = head.split(&#x27;\r\n&#x27;);
+  const parts = requestLine.split(&#x27; &#x27;);
+  if (parts.length !== 3 || !/^HTTP\/1\.[01]$/.test(parts[2])) return null;
+  const [method, target, version] = parts;
+  // ヘッダ名は大文字・小文字を区別しない（RFC 9110）。小文字にそろえて保存する
+  const headers = {};
+  for (const line of headerLines) {
+    const colon = line.indexOf(&#x27;:&#x27;);
+    if (colon &lt;= 0) return null;
+    const name = line.slice(0, colon).trim().toLowerCase();
+    const value = line.slice(colon + 1).trim();
+    headers[name] = headers[name] === undefined ? value : `${headers[name]}, ${value}`;
+  }
+  return { method, target, version, headers };
+}
+
+/** レスポンスを組み立てて送る。Content-Length は「バイト数」で数える */
+function respond(socket, status, reason, body, { close = false, head = false, extraHeaders = {} } = {}) {
+  const bodyBytes = Buffer.from(body, &#x27;utf8&#x27;);
+  const lines = [
+    `HTTP/1.1 ${status} ${reason}`,
+    &#x27;Content-Type: text/plain; charset=utf-8&#x27;,
+    `Content-Length: ${bodyBytes.length}`,
+    `Date: ${new Date().toUTCString()}`,
+    ...Object.entries(extraHeaders).map(([k, v]) =&gt; `${k}: ${v}`),
+  ];
+  if (close) lines.push(&#x27;Connection: close&#x27;);
+  socket.write(`${lines.join(&#x27;\r\n&#x27;)}\r\n\r\n`);
+  // HEAD のときは、GET と同じヘッダ（Content-Length も）を返すが、ボディは送らない
+  if (!head) socket.write(bodyBytes);
+  if (close) socket.end();
+}
+
+net
+  .createServer((socket) =&gt; {
+    const id = ++connectionCount;
+    let requestCount = 0;
+    let pending = Buffer.alloc(0); // まだ処理していないバイト（TCP は区切りを持たない。第5章4.3節）
+    console.log(`[接続 #${id}] ${socket.remoteAddress}:${socket.remotePort}`);
+
+    socket.on(&#x27;data&#x27;, (chunk) =&gt; {
+      pending = Buffer.concat([pending, chunk]);
+      // 1回の &#x27;data&#x27; に複数のリクエストが入っていることもあるので、処理できる限り繰り返す
+      while (!socket.writableEnded) {
+        const headerEnd = pending.indexOf(HEADER_END);
+        if (headerEnd === -1) {
+          if (pending.length &gt; MAX_HEADER_BYTES) {
+            respond(socket, 431, &#x27;Request Header Fields Too Large&#x27;, &#x27;ヘッダが大きすぎます\n&#x27;, { close: true });
+          }
+          return; // ヘッダの終わり（空行）がまだ届いていない
+        }
+        const head = pending.subarray(0, headerEnd).toString(&#x27;latin1&#x27;);
+        const req = parseHead(head);
+        if (!req) {
+          respond(socket, 400, &#x27;Bad Request&#x27;, &#x27;リクエストの形式が正しくありません\n&#x27;, { close: true });
+          return;
+        }
+        if (req.version === &#x27;HTTP/1.1&#x27; &amp;&amp; req.headers.host === undefined) {
+          // HTTP/1.1 では Host ヘッダは必須
+          respond(socket, 400, &#x27;Bad Request&#x27;, &#x27;HTTP/1.1 では Host ヘッダが必要です\n&#x27;, { close: true });
+          return;
+        }
+        if (req.headers[&#x27;transfer-encoding&#x27;] !== undefined) {
+          respond(socket, 501, &#x27;Not Implemented&#x27;, &#x27;このサーバは chunked のリクエストに対応していません\n&#x27;, { close: true });
+          return;
+        }
+        const length = Number(req.headers[&#x27;content-length&#x27;] ?? 0);
+        if (!Number.isInteger(length) || length &lt; 0) {
+          respond(socket, 400, &#x27;Bad Request&#x27;, &#x27;Content-Length が正しくありません\n&#x27;, { close: true });
+          return;
+        }
+        const bodyStart = headerEnd + HEADER_END.length;
+        if (pending.length &lt; bodyStart + length) return; // ボディがまだ全部届いていない
+
+        const body = pending.subarray(bodyStart, bodyStart + length);
+        const raw = pending.subarray(0, bodyStart + length);
+        pending = pending.subarray(bodyStart + length); // 残りは次のリクエストの始まり
+        requestCount += 1;
+        console.log(`[接続 #${id}] ${requestCount} 件目: ${req.method} ${req.target} ${req.version}`);
+
+        // HTTP/1.1 は既定で接続を使い回す（keep-alive）。HTTP/1.0 は既定で閉じる
+        const connection = (req.headers.connection ?? &#x27;&#x27;).toLowerCase();
+        const close = connection === &#x27;close&#x27; || (req.version === &#x27;HTTP/1.0&#x27; &amp;&amp; connection !== &#x27;keep-alive&#x27;);
+
+        const report = [
+          `接続 #${id} の ${requestCount} 件目のリクエストです。`,
+          &#x27;&#x27;,
+          &#x27;== 届いたバイトそのまま（\\r\\n が改行の記号）==&#x27;,
+          visualize(raw.toString(&#x27;utf8&#x27;)),
+          &#x27;&#x27;,
+          &#x27;== 解析した結果 ==&#x27;,
+          `メソッド: ${req.method}`,
+          `リクエストターゲット: ${req.target}`,
+          `バージョン: ${req.version}`,
+          `ヘッダ: ${JSON.stringify(req.headers, null, 2)}`,
+          `ボディ: ${body.length} バイト ${JSON.stringify(body.toString(&#x27;utf8&#x27;))}`,
+          &#x27;&#x27;,
+        ].join(&#x27;\n&#x27;);
+        respond(socket, 200, &#x27;OK&#x27;, report, { close, head: req.method === &#x27;HEAD&#x27; });
+      }
+    });
+
+    socket.on(&#x27;end&#x27;, () =&gt; console.log(`[切断 #${id}] ${requestCount} 件のリクエストを処理しました`));
+    socket.on(&#x27;error&#x27;, (err) =&gt; console.log(`[エラー #${id}] ${err.code}`));
+    // 何も送ってこない接続をいつまでも持たない
+    socket.setTimeout(30_000, () =&gt; socket.destroy());
+  })
+  .listen(port, &#x27;127.0.0.1&#x27;, () =&gt; console.log(`http://127.0.0.1:${port}/ で待ち受けています（Ctrl + C で終了）`));</pre></div></details></div>
+<h3 id="grp-exercises" data-toc="exercises/ のファイル（練習問題で使う）">exercises/ のファイル（練習問題で使う）</h3>
+<div class="sample" id="f-exercises-app-handler-mjs"><h4>exercises/app-handler.mjs</h4><details class="code-fold"><summary>コードを見る（49 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/app-handler.mjs">// 練習問題5 用: アクセスログを付ける対象の「アプリ」（リクエストを処理する関数）
+// このファイルは変更しない。自分で作る logged-server.mjs から import して使う。
+//   import { handler } from &#x27;./app-handler.mjs&#x27;;
+//   http.createServer((req, res) =&gt; { ... handler(req, res); ... })
+//
+// パス:
+//   /            HTML を返す（Content-Length あり）
+//   /hello-ja    日本語のテキスト（Content-Length あり）
+//   /chunked     3回に分けて書く（chunked。全体の長さは事前に分からない）
+//   /status/NNN  ステータスコード NNN を返す（204 と 304 はボディなし）
+//   /slow        2秒待ってから返す（待っている間に curl を Ctrl + C で止めてみる）
+import http from &#x27;node:http&#x27;;
+import { setTimeout as sleep } from &#x27;node:timers/promises&#x27;;
+
+export async function handler(req, res) {
+  const { pathname } = new URL(req.url, &#x27;http://localhost&#x27;);
+
+  if (pathname === &#x27;/&#x27;) {
+    res.setHeader(&#x27;Content-Type&#x27;, &#x27;text/html; charset=utf-8&#x27;);
+    res.end(&#x27;&lt;!doctype html&gt;&lt;title&gt;ログの練習&lt;/title&gt;&lt;h1&gt;ようこそ&lt;/h1&gt;\n&#x27;);
+  } else if (pathname === &#x27;/hello-ja&#x27;) {
+    res.setHeader(&#x27;Content-Type&#x27;, &#x27;text/plain; charset=utf-8&#x27;);
+    res.end(&#x27;こんにちは\n&#x27;);
+  } else if (pathname === &#x27;/chunked&#x27;) {
+    res.setHeader(&#x27;Content-Type&#x27;, &#x27;text/plain; charset=utf-8&#x27;);
+    for (const part of [&#x27;いち\n&#x27;, &#x27;に\n&#x27;, &#x27;さん\n&#x27;]) {
+      res.write(part);
+      await sleep(100);
+    }
+    res.end();
+  } else if (/^\/status\/[2-5]\d\d$/.test(pathname)) {
+    res.statusCode = Number(pathname.slice(-3));
+    if (res.statusCode === 204 || res.statusCode === 304) {
+      res.end();
+    } else {
+      res.setHeader(&#x27;Content-Type&#x27;, &#x27;text/plain; charset=utf-8&#x27;);
+      res.end(`${res.statusCode} ${http.STATUS_CODES[res.statusCode] ?? &#x27;&#x27;}\n`);
+    }
+  } else if (pathname === &#x27;/slow&#x27;) {
+    await sleep(2000);
+    if (res.destroyed) return; // 待っている間にクライアントが切断した
+    res.setHeader(&#x27;Content-Type&#x27;, &#x27;text/plain; charset=utf-8&#x27;);
+    res.end(&#x27;お待たせしました\n&#x27;);
+  } else {
+    res.statusCode = 404;
+    res.setHeader(&#x27;Content-Type&#x27;, &#x27;text/plain; charset=utf-8&#x27;);
+    res.end(&#x27;見つかりません\n&#x27;);
+  }
+}</pre></div></details></div>
+<div class="sample" id="f-exercises-buggy-server-mjs"><h4>exercises/buggy-server.mjs</h4><details class="code-fold"><summary>コードを見る（49 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/buggy-server.mjs">// 練習問題4 用: バグが3つある、node:net で書いた HTTP サーバ
+// 使い方: node buggy-server.mjs [ポート]   既定: 8090
+//   GET  /hello  → 「こんにちは」を返す
+//   POST /echo   → 受け取ったボディを「受け取りました: ...」として返す
+// bash check-server.sh で、正しく動いているかを確かめられる。
+import net from &#x27;node:net&#x27;;
+
+const port = Number(process.argv[2] ?? 8090);
+
+function respond(socket, status, reason, body) {
+  socket.write(
+    `HTTP/1.1 ${status} ${reason}\r\n` +
+      &#x27;Content-Type: text/plain; charset=utf-8\r\n&#x27; +
+      `Content-Length: ${body.length}\r\n` +
+      &#x27;\r\n&#x27; +
+      body,
+  );
+}
+
+net
+  .createServer((socket) =&gt; {
+    socket.on(&#x27;data&#x27;, (chunk) =&gt; {
+      const text = chunk.toString(&#x27;utf8&#x27;);
+      const headerEnd = text.indexOf(&#x27;\r\n\r\n&#x27;);
+      if (headerEnd === -1) {
+        respond(socket, 400, &#x27;Bad Request&#x27;, &#x27;ヘッダの終わりがありません\n&#x27;);
+        return;
+      }
+      const [requestLine, ...headerLines] = text.slice(0, headerEnd).split(&#x27;\r\n&#x27;);
+      const [method, target] = requestLine.split(&#x27; &#x27;);
+      const headers = {};
+      for (const line of headerLines) {
+        const colon = line.indexOf(&#x27;:&#x27;);
+        headers[line.slice(0, colon)] = line.slice(colon + 1).trim();
+      }
+      const length = Number(headers[&#x27;Content-Length&#x27;] ?? 0);
+      const body = Buffer.from(text.slice(headerEnd + 4)).subarray(0, length).toString(&#x27;utf8&#x27;);
+
+      if (method === &#x27;GET&#x27; &amp;&amp; target === &#x27;/hello&#x27;) {
+        respond(socket, 200, &#x27;OK&#x27;, &#x27;こんにちは\n&#x27;);
+      } else if (method === &#x27;POST&#x27; &amp;&amp; target === &#x27;/echo&#x27;) {
+        respond(socket, 200, &#x27;OK&#x27;, `受け取りました: ${body}\n`);
+      } else {
+        respond(socket, 404, &#x27;Not Found&#x27;, &#x27;見つかりません\n&#x27;);
+      }
+    });
+    socket.on(&#x27;error&#x27;, () =&gt; {});
+  })
+  .listen(port, &#x27;127.0.0.1&#x27;, () =&gt; console.log(`http://127.0.0.1:${port}/ で待ち受けています`));</pre></div></details></div>
+<div class="sample" id="f-exercises-check-server-sh"><h4>exercises/check-server.sh</h4><details class="code-fold"><summary>コードを見る（49 行）</summary><div class="inner"><pre class="code sh-file" data-cap="exercises/check-server.sh">#!/usr/bin/env bash
+# 練習問題4 用: buggy-server.mjs（または自分で直したサーバ）が正しく動くか確かめる
+# 使い方: bash check-server.sh [ポート]   既定: 8090
+#   先に別のターミナルでサーバを起動しておく。
+# テストの失敗を数えて最後に表示したいので、-e は付けない。
+set -uo pipefail
+
+PORT=&quot;${1:-8090}&quot;
+BASE=&quot;http://127.0.0.1:$PORT&quot;
+DIR=&quot;$(cd &quot;$(dirname &quot;$0&quot;)&quot; &amp;&amp; pwd)&quot;
+failures=0
+
+check() {
+  local name=&quot;$1&quot; expected=&quot;$2&quot; actual=&quot;$3&quot;
+  if [[ &quot;$actual&quot; == &quot;$expected&quot; ]]; then
+    printf &#x27;[OK] %s\n&#x27; &quot;$name&quot;
+  else
+    printf &#x27;[NG] %s\n     期待: %s\n     実際: %s\n&#x27; &quot;$name&quot; &quot;$expected&quot; &quot;$actual&quot;
+    failures=$((failures + 1))
+  fi
+}
+
+if ! curl -s --max-time 2 -o /dev/null &quot;$BASE/&quot;; then
+  echo &quot;サーバに接続できません。先に node buggy-server.mjs $PORT を起動してください&quot; &gt;&amp;2
+  exit 2
+fi
+
+check &quot;1. GET /hello が日本語を最後まで返す&quot; \
+  &quot;こんにちは&quot; &quot;$(curl -s --max-time 2 &quot;$BASE/hello&quot;)&quot;
+
+check &quot;2. POST /echo（curl から）&quot; \
+  &quot;受け取りました: name=ねこ&quot; &quot;$(curl -s --max-time 2 -d &#x27;name=ねこ&#x27; &quot;$BASE/echo&quot;)&quot;
+
+check &quot;3. POST /echo（ヘッダ名が小文字）&quot; \
+  &quot;受け取りました: name=ねこ&quot; &quot;$(node &quot;$DIR/tricky-client.mjs&quot; lowercase &quot;$PORT&quot;)&quot;
+
+check &quot;4. POST /echo（リクエストが分かれて届く）&quot; \
+  &quot;受け取りました: name=ねこ&quot; &quot;$(node &quot;$DIR/tricky-client.mjs&quot; slow &quot;$PORT&quot;)&quot;
+
+check &quot;5. 存在しないパスは 404&quot; \
+  &quot;404&quot; &quot;$(curl -s --max-time 2 -o /dev/null -w &#x27;%{http_code}&#x27; &quot;$BASE/nothing&quot;)&quot;
+
+echo
+if [[ $failures -eq 0 ]]; then
+  echo &quot;すべて成功しました&quot;
+else
+  echo &quot;$failures 件失敗しました&quot;
+  exit 1
+fi</pre></div></details></div>
+<div class="sample" id="f-exercises-tricky-client-mjs"><h4>exercises/tricky-client.mjs</h4><details class="code-fold"><summary>コードを見る（69 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/tricky-client.mjs">// 練習問題4 用: curl が普段は送らない「変わった、でも正しい」リクエストを送るクライアント
+// 使い方: node tricky-client.mjs モード [ポート]   既定のポート: 8090
+//   モード:
+//     slow       POST /echo を、ヘッダの途中とボディの前の2か所で区切り、間を 300ms あけて送る
+//     lowercase  POST /echo を、ヘッダ名をすべて小文字で送る（HTTP では大文字・小文字は区別しない）
+// レスポンスのボディを（レスポンスの Content-Length の分だけ）表示する。
+// 2秒以内にレスポンスが揃わなければ「時間切れ」と表示して終了ステータス 1。
+import net from &#x27;node:net&#x27;;
+import { setTimeout as sleep } from &#x27;node:timers/promises&#x27;;
+
+const mode = process.argv[2];
+const port = Number(process.argv[3] ?? 8090);
+const body = &#x27;name=ねこ&#x27;;
+const length = Buffer.byteLength(body);
+
+const requests = {
+  slow: [
+    &#x27;POST /echo HTTP/1.1\r\nHost: localhost\r\nContent-Ty&#x27;,
+    `pe: text/plain\r\nContent-Length: ${length}\r\nConnection: close\r\n\r\n`,
+    body,
+  ],
+  // メソッドは大文字・小文字を区別する（GET と get は別物）ので、ヘッダ名だけを小文字にする
+  lowercase: [`POST /echo HTTP/1.1\r\nhost: localhost\r\ncontent-length: ${length}\r\nconnection: close\r\n\r\n${body}`],
+};
+
+if (!requests[mode]) {
+  console.error(&#x27;使い方: node tricky-client.mjs slow|lowercase [ポート]&#x27;);
+  process.exit(2);
+}
+
+const received = [];
+const socket = net.connect(port, &#x27;127.0.0.1&#x27;, async () =&gt; {
+  for (const [i, part] of requests[mode].entries()) {
+    if (i &gt; 0) await sleep(300);
+    socket.write(part);
+  }
+});
+socket.on(&#x27;data&#x27;, (chunk) =&gt; {
+  received.push(chunk);
+  // ヘッダが揃い、Content-Length の分だけボディが届いたら終わり
+  const all = Buffer.concat(received);
+  const headerEnd = all.indexOf(&#x27;\r\n\r\n&#x27;);
+  if (headerEnd === -1) return;
+  const match = all.subarray(0, headerEnd).toString(&#x27;latin1&#x27;).match(/^content-length:\s*(\d+)/im);
+  const bodyLength = match ? Number(match[1]) : 0;
+  if (all.length &gt;= headerEnd + 4 + bodyLength) finish(false, all.subarray(headerEnd + 4, headerEnd + 4 + bodyLength));
+});
+
+const timer = setTimeout(() =&gt; {
+  finish(true);
+}, 2000);
+socket.on(&#x27;end&#x27;, () =&gt; finish(true));
+socket.on(&#x27;error&#x27;, (err) =&gt; {
+  console.error(`接続できません（${err.code}）`);
+  process.exit(1);
+});
+
+let finished = false;
+function finish(incomplete, body = Buffer.alloc(0)) {
+  if (finished) return;
+  finished = true;
+  clearTimeout(timer);
+  socket.destroy();
+  process.stdout.write(body.toString(&#x27;utf8&#x27;));
+  if (incomplete) {
+    console.log(&#x27;（レスポンスが揃う前に、時間切れか接続が閉じられました）&#x27;);
+    process.exitCode = 1;
+  }
+}</pre></div></details></div>
+</article>
+</section>
+  </main>
+</div>
+
+<script src="../../../html-assets/course.js"></script>
+<script src="ch06.js"></script>
+</body>
+</html>
