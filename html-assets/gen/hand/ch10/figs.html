@@ -1,0 +1,335 @@
+<!--@ before heading: s7 -->
+<div class="fig" id="idem-lab">
+  <div class="fig-title">試す: 応答が届かなかった POST を送り直す</div>
+  <p class="fig-note">本物のサーバのコードを、ページの中で動かしています（保存に 300ms かかる <code>exercises/slow-api.mjs</code> と、練習問題8で作る <code>solutions/idempotent-api.mjs</code>）。「応答が途中で切れる」にすると、サーバは保存しても、画面には応答が届きません。そのまま送り直すと、どうなるでしょうか。</p>
+  <div class="row">
+    <button class="chip" type="button" data-srv="slow" aria-pressed="true">slow-api.mjs（キーに対応していない）</button>
+    <button class="chip" type="button" data-srv="idem" aria-pressed="false">idempotent-api.mjs（練習問題8の解答）</button>
+  </div>
+  <div class="kv" style="margin-top:8px">
+    <span>タイトル</span><b><input class="input" id="id-title" value="パン" aria-label="タイトル" style="width:160px" autocomplete="off"></b>
+    <span>Idempotency-Key</span><b><label><input type="checkbox" id="id-key"> 操作ごとに付ける</label></b>
+    <span>ネットワーク</span><b><label><input type="checkbox" id="id-cut" checked> 応答が途中で切れる（1回だけ）</label></b>
+  </div>
+  <div class="row" style="margin-top:8px">
+    <button class="btn primary" type="button" id="id-send">送る</button>
+    <button class="btn" type="button" id="id-retry" disabled>同じものを送り直す</button>
+    <button class="btn" type="button" id="id-double">続けて2回押す</button>
+    <button class="btn" type="button" id="id-reset">サーバを起動し直す</button>
+  </div>
+  <div class="lab-grid" style="margin-top:8px">
+    <div><div class="lab-h">画面から見えること</div><ol class="lab-log" id="id-log" aria-live="polite"></ol></div>
+    <div><div class="lab-h">サーバのタスク（GET /api/tasks）</div><pre class="wire" id="id-tasks"></pre><div class="lab-h">サーバのターミナル</div><pre class="wire" id="id-srv"></pre></div>
+  </div>
+</div>
+<script type="text/plain" id="slow-src">// 練習問題8 用: タスクを追加する API。保存に時間がかかる（データベースへの書き込みを想定）
+// 使い方: node slow-api.mjs [ポート]   既定: 8520
+//   環境変数 DELAY_MS で、保存にかかる時間（ミリ秒）を変えられる。既定は 300
+//   ~/dev/ch10 で cp exercises/slow-api.mjs idempotent-api.mjs としてコピーを作り、Idempotency-Key に対応させる。
+//
+//   GET  /api/tasks   一覧
+//   POST /api/tasks   追加（201 Created と Location）
+import http from 'node:http';
+
+const port = Number(process.argv[2] || 8520);
+const DELAY_MS = Number(process.env.DELAY_MS || 300);
+
+// タスクはメモリの中にだけある（サーバを止めると空に戻る）
+const tasks = [];
+let nextId = 1;
+
+function sendJson(res, status, data) {
+  res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' });
+  res.end(JSON.stringify(data) + '\n');
+}
+
+// 受け取った JSON を検査する。問題があればエラーの文、無ければ空の文字列を返す
+function validate(input) {
+  if (typeof input !== 'object' || input === null) return 'JSON のオブジェクトを送ってください';
+  if (typeof input.title !== 'string' || input.title.trim() === '') return 'タイトルを入力してください';
+  if (input.title.trim().length > 100) return 'タイトルは100文字以内にしてください';
+  return '';
+}
+
+// タスクを作る。保存に DELAY_MS ミリ秒かかる、という想定で setTimeout で待ってから返事をする
+function createTask(res, body) {
+  let input;
+  try {
+    input = JSON.parse(body);
+  } catch (err) {
+    sendJson(res, 400, { error: 'JSON として読めません（' + err.message + '）' });
+    return;
+  }
+  const error = validate(input);
+  if (error !== '') {
+    sendJson(res, 422, { error: error });
+    return;
+  }
+
+  setTimeout(() => {
+    const task = { id: nextId, title: input.title.trim(), done: false };
+    nextId++;
+    tasks.push(task);
+    console.log(`  → 保存しました: id ${task.id}「${task.title}」`);
+    res.setHeader('Location', '/api/tasks/' + task.id); // writeHead の前に setHeader で足したヘッダも送られる
+    sendJson(res, 201, task);
+  }, DELAY_MS);
+}
+
+const server = http.createServer((req, res) => {
+  console.log(req.method, req.url, req.headers['idempotency-key'] || '');
+
+  if (req.url !== '/api/tasks') {
+    sendJson(res, 404, { error: '見つかりません' });
+    return;
+  }
+  if (req.method === 'GET') {
+    sendJson(res, 200, tasks);
+    return;
+  }
+  if (req.method !== 'POST') {
+    res.setHeader('Allow', 'GET, POST');
+    sendJson(res, 405, { error: 'このメソッドは使えません' });
+    return;
+  }
+
+  let body = '';
+  req.on('data', (chunk) => {
+    body += chunk;
+  });
+  req.on('end', () => {
+    createTask(res, body);
+  });
+});
+
+server.listen(port, '127.0.0.1', () => console.log(`タスクの API（保存に ${DELAY_MS}ms）: http://localhost:${port}/api/tasks`));</script>
+<script type="text/plain" id="idem-src">// 練習問題8 の解答: POST /api/tasks を Idempotency-Key に対応させたもの（変えた所に「追加」と書いた）
+// 使い方: node solutions/idempotent-api.mjs [ポート]   既定: 8520（環境変数 DELAY_MS は slow-api.mjs と同じ）
+// 確かめ方（~/dev/ch10 で）: bash exercises/check-idempotency.sh solutions/idempotent-api.mjs
+import http from 'node:http';
+
+const port = Number(process.argv[2] || 8520);
+const DELAY_MS = Number(process.env.DELAY_MS || 300);
+
+const tasks = [];
+let nextId = 1;
+
+// 追加: 冪等キーの記録。Map は「キー → 値」の表で、get・set・delete で読み書きする
+//   値は { state: 'processing'（処理中）または 'done'（済み）, body: 受け取ったボディ, task: 作ったタスク }
+//   本物のアプリでは、複数のプロセスから見えるように、データベースなどに保存する（第6部）
+const records = new Map();
+
+function sendJson(res, status, data) {
+  res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' });
+  res.end(JSON.stringify(data) + '\n');
+}
+
+function validate(input) {
+  if (typeof input !== 'object' || input === null) return 'JSON のオブジェクトを送ってください';
+  if (typeof input.title !== 'string' || input.title.trim() === '') return 'タイトルを入力してください';
+  if (input.title.trim().length > 100) return 'タイトルは100文字以内にしてください';
+  return '';
+}
+
+// 追加: キーが「空白を含まない表示できる ASCII（! から ~）で 1〜255 文字」かを調べる
+function isValidKey(key) {
+  if (key.length < 1 || key.length > 255) return false;
+  for (let i = 0; i < key.length; i++) {
+    const code = key.charCodeAt(i); // '!' は 33、'~' は 126
+    if (code < 33 || code > 126) return false;
+  }
+  return true;
+}
+
+// key は、キーが無いときは undefined
+function createTask(res, body, key) {
+  let input;
+  try {
+    input = JSON.parse(body);
+  } catch (err) {
+    sendJson(res, 400, { error: 'JSON として読めません（' + err.message + '）' });
+    return; // 入力の誤りなので、キーは記録しない
+  }
+  const error = validate(input);
+  if (error !== '') {
+    sendJson(res, 422, { error: error });
+    return; // 入力の誤りなので、キーは記録しない
+  }
+
+  // 追加: 待つ（setTimeout）「前に」処理中の印を付ける。
+  //   ここで印を付けないと、保存を待っている間に届いた同じキーのリクエストも、記録が無いので処理されてしまう
+  if (key !== undefined) {
+    records.set(key, { state: 'processing', body: body });
+  }
+
+  setTimeout(() => {
+    const task = { id: nextId, title: input.title.trim(), done: false };
+    nextId++;
+    tasks.push(task);
+    console.log(`  → 保存しました: id ${task.id}「${task.title}」`);
+    if (key !== undefined) {
+      records.set(key, { state: 'done', body: body, task: task }); // 追加: 結果を記録する
+    }
+    res.setHeader('Location', '/api/tasks/' + task.id);
+    sendJson(res, 201, task);
+  }, DELAY_MS);
+}
+
+// 追加: キーが付いた POST の処理
+function createWithKey(res, body, key) {
+  if (!isValidKey(key)) {
+    sendJson(res, 400, { error: 'Idempotency-Key は、空白を含まない 1〜255 文字の ASCII にしてください' });
+    return;
+  }
+
+  const record = records.get(key);
+  if (record === undefined) {
+    createTask(res, body, key); // 1回目
+    return;
+  }
+  if (record.body !== body) {
+    sendJson(res, 422, { error: 'この Idempotency-Key は、別の内容のリクエストで使われています' });
+    return;
+  }
+  if (record.state === 'processing') {
+    sendJson(res, 409, { error: '同じ Idempotency-Key のリクエストを処理中です。少し待ってから送り直してください' });
+    return;
+  }
+  // 2回目以降: 処理をせず、1回目の結果をそのまま返す
+  res.setHeader('Idempotent-Replayed', 'true');
+  res.setHeader('Location', '/api/tasks/' + record.task.id);
+  sendJson(res, 201, record.task);
+}
+
+const server = http.createServer((req, res) => {
+  const key = req.headers['idempotency-key'];
+  console.log(req.method, req.url, key || '');
+
+  if (req.url !== '/api/tasks') {
+    sendJson(res, 404, { error: '見つかりません' });
+    return;
+  }
+  if (req.method === 'GET') {
+    sendJson(res, 200, tasks);
+    return;
+  }
+  if (req.method !== 'POST') {
+    res.setHeader('Allow', 'GET, POST');
+    sendJson(res, 405, { error: 'このメソッドは使えません' });
+    return;
+  }
+
+  let body = '';
+  req.on('data', (chunk) => {
+    body += chunk;
+  });
+  req.on('end', () => {
+    if (key === undefined) {
+      createTask(res, body, undefined); // キーが無ければ、今までどおり（毎回作る）
+    } else {
+      createWithKey(res, body, key);
+    }
+  });
+});
+
+server.listen(port, '127.0.0.1', () => console.log(`冪等キーに対応した API（保存に ${DELAY_MS}ms）: http://localhost:${port}/api/tasks`));</script>
+
+<!--@ before heading: s7-2 -->
+<div class="fig" id="prg-lab">
+  <div class="fig-title">試す: 再読み込みで、フォームがもう一度送られるか</div>
+  <p class="fig-note">本物の <code>samples/mini-mpa.mjs</code> をページの中で動かし、ブラウザの「履歴」と「再読み込み」をまねています。「200 で一覧を返す」は、7.1節のように2行を書き換えたものです。</p>
+  <div class="row">
+    <button class="chip" type="button" data-prg="303" aria-pressed="true">303 で一覧へ（PRG）</button>
+    <button class="chip" type="button" data-prg="200" aria-pressed="false">200 で一覧を返す（7.1節の書き換え）</button>
+  </div>
+  <div class="prg-browser">
+    <div class="prg-bar"><button class="btn" type="button" id="prg-back" aria-label="戻る">←</button><button class="btn" type="button" id="prg-reload" aria-label="再読み込み">⟳ ⌘ + R</button><span class="prg-addr" id="prg-addr"></span></div>
+    <div class="prg-page">
+      <div class="row"><input class="input" id="prg-text" value="みかん" aria-label="メモ" style="width:140px" autocomplete="off"><button class="btn primary" type="button" id="prg-add">追加</button></div>
+      <ul id="prg-list"></ul>
+    </div>
+  </div>
+  <div class="lab-grid">
+    <div><div class="lab-h">ブラウザが送ったもの</div><ol class="lab-log" id="prg-log" aria-live="polite"></ol></div>
+    <div><div class="lab-h">履歴（下が今のページ）</div><ol class="lab-log" id="prg-hist"></ol></div>
+  </div>
+</div>
+<script type="text/plain" id="mini-mpa-src">// 第10章 2節・7節で書く、いちばん小さな MPA（メモ帳）の完成形
+// 使い方: node samples/mini-mpa.mjs   → http://localhost:8505/
+//   サーバが HTML を丸ごと作って返す。フォームの送信は PRG（POST → 303 → GET）。
+//   メモはメモリの中にだけあるので、サーバを止めると元に戻る。
+import http from 'node:http';
+
+const memos = ['牛乳を買う'];
+
+// HTML の中で特別な意味を持つ文字を、文字として表示される形に置き換える
+function escapeHtml(text) {
+  return text
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;');
+}
+
+// 一覧のページの HTML を作る
+function page() {
+  let items = '';
+  for (const memo of memos) {
+    items += `<li>${escapeHtml(memo)}</li>\n`;
+  }
+  return `<!doctype html>
+<html lang="ja">
+<head><meta charset="utf-8"><title>メモ（MPA）</title></head>
+<body>
+<h1>メモ（MPA）</h1>
+<form method="post" action="/memos">
+  <input name="text">
+  <button>追加</button>
+</form>
+<ul>
+${items}</ul>
+</body>
+</html>
+`;
+}
+
+const server = http.createServer((req, res) => {
+  console.log(req.method, req.url);
+
+  if (req.method === 'GET' && req.url === '/') {
+    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+    res.end(page());
+    return;
+  }
+
+  if (req.method === 'POST' && req.url === '/memos') {
+    let body = '';
+    req.on('data', (chunk) => {
+      body += chunk;
+    });
+    req.on('end', () => {
+      const text = new URLSearchParams(body).get('text');
+      memos.push(text);
+      // PRG: 結果の HTML を直接返さず、一覧へ 303 でリダイレクトする
+      res.writeHead(303, { Location: '/' });
+      res.end();
+    });
+    return;
+  }
+
+  res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+  res.end('見つかりません\n');
+});
+
+server.listen(8505, () => console.log('MPA のメモ: http://localhost:8505/'));</script>
+
+<!--@ before heading: s9 -->
+<div class="fig" id="ms-fig">
+  <div class="fig-title">図: 同じ操作で、MPA と SPA が送るリクエスト</div>
+  <p class="fig-note">8節の表を、操作ごとに並べたものです（<code>todo-mpa.mjs</code> と <code>todo-spa.mjs</code> を Chromium で操作した結果）。</p>
+  <div class="row" id="ms-ops"></div>
+  <div class="lab-grid" style="margin-top:8px">
+    <div><div class="lab-h">MPA（todo-mpa.mjs）</div><ol class="lab-log" id="ms-mpa"></ol></div>
+    <div><div class="lab-h">SPA（todo-spa.mjs）</div><ol class="lab-log" id="ms-spa"></ol></div>
+  </div>
+</div>

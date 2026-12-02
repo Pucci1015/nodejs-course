@@ -360,7 +360,7 @@ if (typeof module !== 'undefined') module.exports = GlobModel;
       $('#glob-out', root).innerHTML = `<b class="bad">${esc(r.error)}</b>あてはまるファイルが無いので、zsh は <code>echo</code> を動かしません。bash なら、そのままの文字が渡ります（上の bash を押して比べてください）。`;
       return;
     }
-    $('#glob-out', root).innerHTML = `<b>echo に渡る引数は ${r.args.length} 個</b><span class="t-out">${esc(r.args.join(' ')) || '（空の行）'}</span><br><span class="fig-note">echo は、受け取った引数を空白1つでつないで表示するだけです。枠の数と区切りは、表示からは分かりません。</span>`;
+    $('#glob-out', root).innerHTML = `<b>echo に渡る引数は ${r.args.length} 個</b><span class="t-out">${esc(r.args.join(' ')) || '（空の行）'}</span><span class="fig-note">echo は、受け取った引数を空白1つでつないで表示するだけです。枠の数と区切りは、表示からは分かりません。</span>`;
   }
   for (const b of $$('[data-sh]', root)) b.addEventListener('click', () => {
     sh = b.dataset.sh;

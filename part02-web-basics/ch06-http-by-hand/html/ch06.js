@@ -125,7 +125,7 @@ Course.init({ key: 'ch06', sims: SIMS, glossary: GLOSSARY });
     for (const ch of body) {
       const b = new TextEncoder().encode(ch);
       const cells = [...b].map((x) => { const i = k++; return `<span class="${i < n ? 'in' : 'cut'}">${x.toString(16).padStart(2, '0')}</span>`; }).join('');
-      html += `<span class="ch"><span class="g">${ch === '\n' ? '\\n' : esc(ch)}</span><span class="bs">${cells}</span></span>`;
+      html += `<span class="ch"><span class="g">${ch === '\n' ? '\\n' : ch === ' ' ? '␣' : esc(ch)}</span><span class="bs">${cells}</span></span>`;
     }
     $('#len-bytes', root).innerHTML = html;
     const got = new TextDecoder().decode(bytes.slice(0, n));
