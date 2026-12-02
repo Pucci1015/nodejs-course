@@ -1,0 +1,1 @@
+- 図: Server Component と Client Component の境界で、何がブラウザに届くか（3.2節の後。1つずつ進める）

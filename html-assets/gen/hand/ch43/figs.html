@@ -1,0 +1,59 @@
+<!--@ before heading: s2-4 -->
+<div class="fig stepper" id="race-fig">
+  <div class="fig-title"><span>競争: 後から届いた古い応答で、画面を書き換えない</span><span class="steps"></span></div>
+  <div class="lanes">
+    <div class="lane"><div class="lane-h">PlainList（選ぶ欄）</div>
+      <span class="ev c" data-s="1">「未着手」を選ぶ → Effect ①</span>
+      <span class="ev c" data-s="2">すぐに「完了」を選ぶ → ① の後片付け（abort）→ Effect ②</span>
+      <span class="ev good" data-s="4">② の応答（完了の一覧）を出す</span>
+      <span class="ev good" data-s="5">filter と結果の条件が同じなので、そのまま出す</span>
+    </div>
+    <div class="lane"><div class="lane-h">fetch</div>
+      <span class="ev s" data-s="1">① GET /api/tasks?status=todo</span>
+      <span class="ev bad" data-s="2">① は止められて AbortError（エラーにしない）</span>
+      <span class="ev s" data-s="2">② GET /api/tasks?status=done</span>
+      <span class="ev s" data-s="4">② の応答が届く</span>
+    </div>
+    <div class="lane"><div class="lane-h">止めなかったら</div>
+      <span class="ev bad" data-s="3">② の後に ① の応答が届くと、「完了」を選んでいるのに未着手の一覧が出る</span>
+    </div>
+  </div>
+  <div class="caption"></div>
+  <ol class="caps" hidden>
+    <li><code>API_DELAY_MS=1500</code> で、応答が 1.5 秒遅い API です。「未着手」を選ぶと、Effect ① が <code>?status=todo</code> を読み始めます。</li>
+    <li>応答を待たずに「完了」を選びます。React は、次の Effect の前に ① の後片付けを呼ぶので、<code>controller.abort()</code> で ① の fetch が止まります。止められた fetch は <code>AbortError</code> で失敗しますが、それはエラーとして出しません。</li>
+    <li>止めなかったら、応答の届く順は決まっていません。後から届いた ① の応答で書き換えると、選ぶ欄と一覧が食い違います（競争、race condition）。</li>
+    <li>② の応答が届き、完了の一覧を出します。</li>
+    <li>さらに、結果には条件（<code>filter</code>）を付けて覚えています。描画のときに今の <code>filter</code> と違えば「読み込み中」として扱うので、古い結果が出ることはありません。</li>
+  </ol>
+</div>
+<!--@ before heading: s5 -->
+<div class="fig stepper" id="optimistic-fig">
+  <div class="fig-title"><span>楽観的な更新: 先に画面を変え、失敗したら戻す</span><span class="steps"></span></div>
+  <div class="lanes">
+    <div class="lane"><div class="lane-h">画面（チェックボックス）</div>
+      <span class="ev c" data-s="1">押す</span>
+      <span class="ev good" data-s="2">すぐにチェックが付く</span>
+      <span class="ev bad" data-s="4">失敗: チェックが外れる（元に戻る）</span>
+      <span class="ev good" data-s="5">サーバの本当の値で描き直す</span>
+    </div>
+    <div class="lane"><div class="lane-h">キャッシュ（TanStack Query）</div>
+      <span class="ev s" data-s="2">onMutate: cancelQueries・今の値を覚える・setQueryData で変える</span>
+      <span class="ev s" data-s="4">onError: 覚えた値で元に戻す</span>
+      <span class="ev s" data-s="5">onSettled: invalidateQueries で読み直す</span>
+    </div>
+    <div class="lane"><div class="lane-h">API（9500）</div>
+      <span class="ev p" data-s="3">PATCH /api/tasks/1（1.5 秒かかる）</span>
+      <span class="ev p" data-s="4">たとえば 412 や 500 で失敗</span>
+      <span class="ev p" data-s="5">GET で今の一覧を返す</span>
+    </div>
+  </div>
+  <div class="caption"></div>
+  <ol class="caps" hidden>
+    <li>チェックボックスを押すと、<code>useToggleDone</code> の <code>mutate</code> が呼ばれます。</li>
+    <li><code>mutationFn</code> の前に <code>onMutate</code> が動きます。読み込みの途中なら止め、今のキャッシュを覚えてから、キャッシュを書き換えます。画面はキャッシュから描くので、応答を待たずにチェックが付きます。</li>
+    <li>それから <code>mutationFn</code> が PATCH を送ります。遅い回線でも、利用者は「押せた」と分かります。</li>
+    <li>失敗したときは、<code>onError</code> が <code>onMutate</code> の返した値（覚えたキャッシュ）で元に戻します。チェックが外れます。</li>
+    <li>成功でも失敗でも、最後に <code>onSettled</code> で読み直し、サーバの本当の値に合わせます。お金を払う・メールを送るのような、戻せない操作には使いません。</li>
+  </ol>
+</div>

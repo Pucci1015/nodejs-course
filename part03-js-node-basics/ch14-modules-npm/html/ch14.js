@@ -363,7 +363,6 @@ function satisfies(version, range) {
 function maxSatisfying(versions, range) {
   return versions.filter((ver) => satisfies(ver, range)).sort(compare).at(-1) ?? null;
 }
-
 return { parse, compare, parseRange, satisfies, maxSatisfying };
 })();
 

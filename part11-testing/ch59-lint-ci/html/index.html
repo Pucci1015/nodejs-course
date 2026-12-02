@@ -1,0 +1,2014 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<!-- この HTML は ch59-lint-ci の README.md・exercises・solutions・samples から作ったものです。
+     中身を直すときは、まず Markdown とコードを直し、HTML にも同じ変更を入れてください（html/README.md）。
+     共通の見た目と動きは ../../../html-assets/、この章だけのものは ch59.css・ch59.js にあります。 -->
+<title>第59章 静的解析と CI</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+JP:wght@400;500;700&family=JetBrains+Mono:wght@400;600&display=swap">
+
+<link rel="stylesheet" href="../../../html-assets/course.css">
+<link rel="stylesheet" href="ch59.css">
+</head>
+<body>
+<header class="top">
+  <div class="top-inner">
+    <div class="crumb">第11部 テストとコード品質 ／ ch59-lint-ci</div>
+    <div class="title-row">
+      <h1>第59章 静的解析と CI</h1>
+      <div class="progress" title="「やった」「できた」に付けた印の数（このブラウザにだけ保存されます）">
+        <span class="bar"><i id="prog-bar"></i></span><span id="prog-text">0 / 0</span>
+      </div>
+    </div>
+    <nav class="tabs" aria-label="ページの切り替え">
+      <a href="#text" data-tab="text">本文</a>
+      <a href="#exercises" data-tab="exercises">練習問題と解答</a>
+      <a href="#samples" data-tab="samples">サンプルのコード</a>
+    </nav>
+  </div>
+</header>
+
+<div class="wrap">
+  <div class="toc-col">
+    <button class="btn toc-toggle" id="toc-toggle" aria-expanded="false" aria-controls="toc">目次を開く</button>
+    <nav class="toc" id="toc" aria-label="目次"><ol id="toc-list"></ol></nav>
+  </div>
+  <main>
+<section class="view" id="view-text" data-view="text">
+<article>
+<h2 id="intro" data-toc="はじめに">はじめに</h2>
+<p class="lead">テストは、動かして確かめます。この章では、<strong>動かさずに</strong>コードを読んで間違いを見つける道具（<strong>静的解析</strong>: 型の確かめ・ESLint・Prettier・<code>npm audit</code>）を使いこなし、それをテストと一緒に、GitHub に push するたびに自動で動かす <strong>CI</strong>（継続的インテグレーション）を作ります。ESLint の設定を1行ずつ読み、ルールを足し、自分でルールを作り、GitHub Actions のワークフローを書きます。</p>
+<div class="tbl"><table><tr><th>項目</th><th>内容</th></tr><tr><td>所要時間の目安</td><td>4〜5時間</td></tr><tr><td>前提</td><td>第56〜58章、第1部 第3章（Git・GitHub・プルリクエスト）・第4章（VS Code の ESLint・Prettier）、第3部 第13章（ReDoS）・第14章（npm scripts・<code>npm ci</code>）、第7部 第37章（ESLint と typescript-eslint）</td></tr><tr><td>この章のゴール</td><td>ESLint の指摘を読み、ルールを止めずに直せる / 設定ファイルにルールとプラグインを足し、場所ごとに変えられる / 小さな ESLint のルールを書いて、RuleTester で確かめられる / Prettier と ESLint を役割で分けて使える / <code>npm run check</code> で全部を1回で確かめられる / GitHub Actions のワークフローを読み書きできる / Dependabot・ブランチの保護で、壊れたものが main に入らないようにできる</td></tr></table></div>
+<div class="tbl"><table><tr><th>フォルダ</th><th>中身</th></tr><tr><td><a href="#samples">samples/</a></td><td>練習用の小さなプロジェクト（<code>demo/</code> と完成形の <code>finished/</code>）、ワークフローの見本（<code>github/</code>）</td></tr><tr><td><a href="#exercises">exercises/</a></td><td>練習問題（テストで確かめる）</td></tr><tr><td><a href="#exercises">solutions/</a></td><td>模範解答</td></tr></table></div>
+<div class="note">
+<span class="note-title">このページの使い方</span>
+<ul>
+<li>このページは、章の <code>README.md</code>・練習問題・模範解答・サンプルを1つにまとめ、<strong>動く図</strong>、<strong>試せる部品</strong>、<strong>実行結果の再生</strong>を足したものです。黒い枠の「ターミナル」は、<b>▶ 動かす</b>を押すと、コマンドを打って結果が出る様子を再生します。本物ではないので、<strong>実際の Mac のターミナルでも必ず打ってください</strong>。</li>
+<li>「手を動かす」と練習問題には印（<b>やった</b> / <b>できた</b>）を付けられます。印はこのブラウザにだけ保存されます。</li>
+<li>「式と結果」の表は、<b>予想してから押す</b>で結果が出ます。先に自分で予想するか、REPL に打ってから押してください。</li>
+<li>点線が付いた語に触れると、短い説明が出ます。上のタブの「用語集」で一覧を見られます。</li>
+<li>広い画面では、タブの右の<b>本文と並べて見る</b>で、左に本文、右に練習問題を並べられます。</li>
+</ul>
+</div>
+<div class="note tip"><span class="note-title">読み方</span><ul><li>この章のコマンドは、<code>~/dev/part11/ch59-lint-ci/</code> で実行します。
+<pre class="code sh">$ cd ~/dev/part11/ch59-lint-ci</pre></li><li>2.1節で <code>samples/demo</code> を <code>demo/</code> にコピーし、6節まで <code>demo/</code> の中で直していきます。</li><li>7・8節の GitHub Actions は、GitHub のリポジトリに push して初めて動きます。この章ではワークフローを書いて読み、実際に動かすのは成果物（<code>~/dev/task-api</code>）で行います。執筆の環境からは GitHub で動かせなかったので、YAML として正しく読めることと、各コマンドが手元で通ることだけを確かめました。</li><li>ポートは使いません。</li></ul></div>
+<h3 id="later">この章で学ぶことを、後でどこで使うか</h3>
+<div class="tbl"><table><tr><th>この章で学ぶこと</th><th>後で使う場面</th></tr><tr><td>ESLint の設定とルール（2〜4節）</td><td>成果物（task-api の設定を整える）、第13部（自分の題材）</td></tr><tr><td>Prettier と <code>npm run check</code>（5・6節）</td><td>成果物、この教材のすべてのプロジェクト</td></tr><tr><td>GitHub Actions（7節）</td><td>成果物（テストと E2E を CI で）、第12部（デプロイを自動に）</td></tr><tr><td>Dependabot・<code>npm audit</code>・ブランチの保護（8節）</td><td>成果物、第12部・第13部</td></tr></table></div>
+<h2 id="s1" data-toc="1. 動かさずに見つける">1. 動かさずに見つける</h2>
+<div class="tbl"><table><tr><th>道具</th><th>見つけるもの</th><th>例</th></tr><tr><td><code>tsc</code>（型の確かめ。第7部）</td><td>型の合わない値、無いプロパティ</td><td><code>task.titel</code>、<code>string</code> に <code>null</code> を入れる</td></tr><tr><td><strong>ESLint</strong>（リンター）</td><td>間違いやすい書き方、決まりに合わない書き方</td><td>待っていない Promise、<code>==</code>、使っていない変数、ReDoS になる正規表現</td></tr><tr><td><strong>Prettier</strong>（フォーマッタ）</td><td>見た目のそろっていない所（間違いではない）</td><td>引用符、インデント、1行の長さ</td></tr><tr><td><code>npm audit</code>（第10部 第55章）</td><td>脆弱性の知られている依存パッケージ</td><td>古い版の <code>minimatch</code></td></tr></table></div>
+<p>テストは「書いた場合」しか確かめませんが、静的解析は、すべてのファイルのすべての行を、同じ決まりで見ます。速く（数秒）、テストを書いていない所の間違いも見つけます。一方、「合計が正しいか」のような中身の正しさは分かりません。テストと静的解析は、役割が違います。</p>
+<p><strong>Flask では</strong>: Python では、flake8 や Ruff（リンター）、Black や Ruff format（フォーマッタ）、mypy（型の確かめ）がこの役割です。<code>pyproject.toml</code> や <code>setup.cfg</code> に設定を書き、CI で <code>ruff check .</code>・<code>mypy .</code>・<code>pytest</code> を順に動かします。この章の ESLint・Prettier・<code>tsc</code>・<code>npm run check</code> が、それにあたります。</p>
+<h2 id="s2" data-toc="2. ESLint の設定と、指摘の読み方">2. ESLint の設定と、指摘の読み方</h2>
+<h3 id="s2-1">2.1 手を動かす: 練習用のプロジェクトを lint する</h3>
+<div class="sim" data-sim="te-s2-1-1"></div>
+<p>（出力のパスは、実際には <code>/Users/alice/dev/…</code> のように全部出ます。ここでは <code>~</code> で短くしました）</p>
+<div class="tbl"><table><tr><th>列</th><th>意味</th></tr><tr><td><code>21:3</code></td><td>21 行目の 3 文字目</td></tr><tr><td><code>error</code></td><td>重さ。<code>error</code> か <code>warning</code></td></tr><tr><td>文</td><td>何がよくないか</td></tr><tr><td><code>@typescript-eslint/no-floating-promises</code></td><td>ルールの名前。<code>/</code> の前はプラグインの名前（無ければ ESLint そのもののルール）</td></tr></table></div>
+<p>ルールの名前で検索すると、公式のページ（なぜだめか、どう直すか、正しい例と間違った例）が見つかります。ESLint の終了コードは、error が1つでもあれば 1、なければ 0 です。</p>
+<p><code>demo/eslint.config.js</code> は、次の形です（第7部 第37章と同じ形）。</p>
+<pre class="code js">import js from &#x27;@eslint/js&#x27;;
+import { defineConfig } from &#x27;eslint/config&#x27;;
+import tseslint from &#x27;typescript-eslint&#x27;;
+
+export default defineConfig({
+  files: [&#x27;**/*.ts&#x27;],
+  extends: [js.configs.recommended, tseslint.configs.recommendedTypeChecked],
+  languageOptions: {
+    parserOptions: { projectService: true, tsconfigRootDir: import.meta.dirname },
+  },
+});</pre>
+<div class="tbl"><table><tr><th>書いたもの</th><th>意味</th></tr><tr><td><code>defineConfig(…)</code></td><td>設定のオブジェクトの並び（<strong>フラットな設定</strong>）を作る。後に書いたものほど強い</td></tr><tr><td><code>files</code></td><td>このオブジェクトを当てるファイル。<code>**/*.ts</code> は、どのフォルダの <code>.ts</code> でも</td></tr><tr><td><code>extends</code></td><td>決まったルールの組を、まとめて読み込む。<code>js.configs.recommended</code> は JavaScript のおすすめ、<code>recommendedTypeChecked</code> は型の情報を使う TypeScript のおすすめ</td></tr><tr><td><code>languageOptions.parserOptions</code></td><td>TypeScript を読む部品の設定。<code>projectService: true</code> は、ファイルにいちばん近い <code>tsconfig.json</code> から型の情報を読む</td></tr></table></div>
+<p>ESLint 10 は、lint するファイルのフォルダから上にたどって、いちばん近い <code>eslint.config.js</code> を使います。<code>demo/</code> に設定があるので、部のフォルダ（<code>~/dev/part11</code>）の設定ではなく、こちらが使われます。</p>
+<h3 id="s2-2">2.2 手を動かす: ルールを止めずに直す</h3>
+<p>指摘は、ルールを止めて消すのではなく、コードを直して消します。<code>orders.ts</code> を、次のように直します。</p>
+<pre class="code js" data-cap="TypeScript">// 第59章 2節: 注文の合計（ESLint の指摘を、1つずつ直す）
+import { z } from &#x27;zod&#x27;;
+
+export interface Order {
+  id: number;
+  items: { price: number; qty: number }[];
+  coupon?: string;
+}
+
+const OrderSchema = z.object({
+  id: z.number().int(),
+  items: z.array(z.object({ price: z.number(), qty: z.number().int() })),
+  coupon: z.string().optional(),
+});
+
+export function total(order: Order): number {
+  let sum = 0;
+  for (const item of order.items) {
+    sum += item.price * item.qty;
+  }
+  if (order.coupon == &#x27;HALF&#x27;) {
+    sum = sum / 2;
+  }
+  return sum;
+}
+
+export async function saveOrder(order: Order): Promise&lt;void&gt; {
+  await fetch(&#x27;/api/orders&#x27;, { method: &#x27;POST&#x27;, body: JSON.stringify(order) });
+}
+
+export function parseOrder(text: string): Order {
+  return OrderSchema.parse(JSON.parse(text));
+}</pre>
+<div class="tbl"><table><tr><th>指摘</th><th>直し方</th><th>なぜ</th></tr><tr><td><code>no-unused-vars</code>（TAX）</td><td>消す</td><td>使っていない値は、書きかけか、消し忘れ</td></tr><tr><td><code>no-floating-promises</code>・<code>require-await</code></td><td><code>await fetch(…)</code></td><td>待たないと、失敗が呼んだ側に届かない（第3部 第12章）</td></tr><tr><td><code>no-unsafe-return</code></td><td>Zod で確かめてから返す</td><td><code>JSON.parse</code> の結果は <code>any</code>。型を付けても中身は確かめていない（第7部 第38章）</td></tr></table></div>
+<div class="sim" data-sim="te-s2-2-1"></div>
+<p>残ったのは、テストの <code>test(…)</code> です。node:test の <code>test()</code> は Promise を返しますが、テストの道具が待つので、待たなくてかまいません。これは、ルールの設定（次の節）で例外にします。</p>
+<h3 id="s2-3">2.3 手を動かす: ルールを足す・設定を変える</h3>
+<p><code>eslint.config.js</code> に <code>rules</code> を足します。</p>
+<pre class="code js">export default defineConfig({
+  files: [&#x27;**/*.ts&#x27;],
+  extends: [js.configs.recommended, tseslint.configs.recommendedTypeChecked],
+  languageOptions: {
+    parserOptions: { projectService: true, tsconfigRootDir: import.meta.dirname },
+  },
+  rules: {
+    eqeqeq: &#x27;error&#x27;,
+    &#x27;@typescript-eslint/no-floating-promises&#x27;: [
+      &#x27;error&#x27;,
+      { allowForKnownSafeCalls: [{ from: &#x27;package&#x27;, package: &#x27;node:test&#x27;, name: [&#x27;test&#x27;, &#x27;it&#x27;, &#x27;describe&#x27;, &#x27;suite&#x27;] }] },
+    ],
+  },
+});</pre>
+<div class="tbl"><table><tr><th>書き方</th><th>意味</th></tr><tr><td><code>eqeqeq: &#x27;error&#x27;</code></td><td>ルールを error で使う。<code>&#x27;warn&#x27;</code> なら warning、<code>&#x27;off&#x27;</code> なら使わない</td></tr><tr><td><code>[重さ, オプション]</code></td><td>ルールのオプションを渡す。オプションは、ルールの公式のページに書いてある</td></tr><tr><td><code>allowForKnownSafeCalls</code></td><td>「このパッケージのこの関数は、待たなくてよい」と教える</td></tr></table></div>
+<div class="sim" data-sim="te-s2-3-1"></div>
+<p><code>==</code> は、比べる前に型を変えます（<code>0 == &#x27;&#x27;</code> が <code>true</code>）。<code>===</code> に直します。<code>orders.test.ts</code> の 10 行目は <code>test.only(…)</code> で、<code>test</code> ではないので、まだ指摘されています。これは4節で扱います。</p>
+<div class="tbl"><table><tr><th>重さ</th><th>ESLint の終了コード</th><th>使う所</th></tr><tr><td><code>&#x27;error&#x27;</code></td><td>1（失敗）</td><td>必ず直すもの</td></tr><tr><td><code>&#x27;warn&#x27;</code></td><td>0（成功）。ただし <code>--max-warnings 0</code> を付けると 1</td><td>移るまでの間だけ（下を読む）</td></tr><tr><td><code>&#x27;off&#x27;</code></td><td></td><td>使わない</td></tr></table></div>
+<p>warning は、CI を止めないので、だんだん増えて誰も読まなくなります。この教材では、ルールは <code>error</code> か <code>off</code> にし、CI では <code>--max-warnings 0</code> を付けて、warning も失敗にします（練習問題4）。<code>npx eslint . --fix</code> は、直し方が決まっている指摘（<code>prefer-const</code> など）を、自動で直します。</p>
+<h3 id="s2-4">2.4 手を動かす: 設定のオブジェクトを並べる</h3>
+<p>1つのプロジェクトの中でも、場所によって決まりを変えたいことがあります。アプリのコードでは <code>console.log</code> を禁止し、手で動かす道具（<code>scripts/</code>）では許す、道具が作ったファイル（<code>generated/</code>）は lint しない、などです。<code>samples/layers</code> は、そのための小さな JavaScript のプロジェクトです。</p>
+<div class="sim" data-sim="te-s2-4-1"></div>
+<p><code>no-undef</code> は「どこにも宣言されていない変数」を見つけるルールです。ESLint は、Node.js で動かすのかブラウザで動かすのかを知らないので、<code>console</code> を知らない変数だと考えます（TypeScript のファイルでは、型の情報で分かるので、<code>recommendedTypeChecked</code> がこのルールを止めています）。<code>layers/eslint.config.js</code> を、オブジェクトを並べる形に書き直します。</p>
+<pre class="code js">export default defineConfig(
+  { ignores: [&#x27;generated/**&#x27;] },
+  {
+    files: [&#x27;**/*.js&#x27;],
+    extends: [js.configs.recommended],
+    languageOptions: { globals: { console: &#x27;readonly&#x27; } },
+    rules: { &#x27;no-console&#x27;: &#x27;error&#x27; },
+  },
+  { files: [&#x27;scripts/**&#x27;], rules: { &#x27;no-console&#x27;: &#x27;off&#x27; } },
+);</pre>
+<div class="tbl"><table><tr><th>書いたもの</th><th>意味</th></tr><tr><td><code>{ ignores: [...] }</code></td><td><code>files</code> を書かずに <code>ignores</code> だけのオブジェクトは、<strong>全体</strong>から外す（lint しない）。<code>node_modules</code> と <code>.git</code> は、書かなくても外れる</td></tr><tr><td><code>languageOptions.globals</code></td><td>宣言しなくても使える変数を教える。<code>&#x27;readonly&#x27;</code> は「読むだけ（代入しない）」</td></tr><tr><td><code>{ files: [&#x27;scripts/**&#x27;], rules: … }</code></td><td><code>scripts/</code> の中だけ、ルールを変える。後に書いたものほど強いので、前の <code>&#x27;error&#x27;</code> を <code>&#x27;off&#x27;</code> で上書きする</td></tr></table></div>
+<div class="sim" data-sim="te-s2-4-2"></div>
+<p><code>src/</code> では禁止のまま、<code>scripts/</code> では使えるようになり、<code>generated/</code> は見られなくなりました。完成形は <code>samples/finished/layers/eslint.config.js</code> です。うまく動かないときは比べてください（練習問題2）。</p>
+<h3 id="s2-5">2.5 どうしても止めるとき</h3>
+<p>ルールが合わない1か所だけを止めるには、コメントを書きます。</p>
+<pre class="code js" data-cap="TypeScript">// eslint-disable-next-line @typescript-eslint/no-unsafe-return -- 外の型定義が any を返すが、ここでは中身を確かめ済み</pre>
+<div class="tbl"><table><tr><th>書き方</th><th>意味</th></tr><tr><td><code>eslint-disable-next-line ルール</code></td><td>次の1行だけ、そのルールを止める</td></tr><tr><td><code>-- 理由</code></td><td>なぜ止めたかを書く（ESLint は読まないが、人が読む）</td></tr></table></div>
+<p>ルールの名前を書かずに止めたり、ファイル全体を止めたりはしません。止めた所が要らなくなると、ESLint が「使われていない disable」として知らせてくれます（<code>linterOptions.reportUnusedDisableDirectives</code>。執筆時点の既定は warning）。</p>
+<h2 id="s3" data-toc="3. 正規表現の落とし穴を見つける（eslint-plugin-regexp）">3. 正規表現の落とし穴を見つける（eslint-plugin-regexp）</h2>
+<p>第3部 第13章で、正規表現の書き方によっては、合わない文字列で試す数が爆発して、サーバが止まること（<strong>ReDoS</strong>）を見ました。<strong>eslint-plugin-regexp</strong> は、正規表現を読んで、そうなる書き方を見つけるプラグインです（第11部で <code>eslint-plugin-regexp</code> 3.3.3 を入れてあります）。</p>
+<h3 id="s3-1">3.1 手を動かす: プラグインを足す</h3>
+<pre class="code js">import js from &#x27;@eslint/js&#x27;;
+import { defineConfig } from &#x27;eslint/config&#x27;;
+import regexp from &#x27;eslint-plugin-regexp&#x27;;
+import tseslint from &#x27;typescript-eslint&#x27;;
+
+export default defineConfig({
+  files: [&#x27;**/*.ts&#x27;],
+  extends: [js.configs.recommended, tseslint.configs.recommendedTypeChecked, regexp.configs[&#x27;flat/recommended&#x27;]],
+  // …（languageOptions・rules はそのまま）
+});</pre>
+<div class="sim" data-sim="te-s3-1-1"></div>
+<p><code>/^([a-z0-9]+-?)*[a-z0-9]+$/</code> は、<code>-</code> が無くてもよいので、<code>aaaa</code> を「<code>aa</code>+<code>aa</code>」「<code>a</code>+<code>aaa</code>」…と何通りにも分けられます。合わない文字列（最後に <code>!</code> が付いたものなど）では、その分け方をすべて試します。執筆の環境で、<code>a</code> を並べて最後に <code>!</code> を付けた文字列で時間を測ると、20 文字で 85ms、28 文字で 2.5 秒でした。</p>
+<p>「<code>-</code> の後には必ず1文字以上」の形に書き直します。</p>
+<pre class="code js" data-cap="TypeScript">const SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;</pre>
+<div class="tbl"><table><tr><th>書き方</th><th>意味</th></tr><tr><td><code>(?:…)</code></td><td>まとめるだけで、取り出さない（キャプチャしない）かっこ。<code>no-unused-capturing-group</code> の指摘も消える</td></tr><tr><td><code>(?:-[a-z0-9]+)*</code></td><td>「<code>-</code> と1文字以上」を0回以上。分け方が1通りに決まる</td></tr></table></div>
+<h2 id="s4" data-toc="4. 自分でルールを作る">4. 自分でルールを作る</h2>
+<p>チームで決めたこと（「テストに <code>.only</code> を残さない」など）は、ルールにすれば、レビューで毎回言わなくても ESLint が見張ってくれます。</p>
+<p><code>test.only</code> は、Vitest や Playwright では、<strong>ほかのテストを黙って飛ばします</strong>。手元で1つだけ動かすときに付けて、消し忘れたまま push すると、CI でもほとんどのテストが動かないまま「成功」になります（Vitest は、環境変数 <code>CI</code> があると <code>.only</code> を失敗にしてくれますが、node:test・Playwright の設定しだいでは通ってしまいます）。</p>
+<h3 id="s4-1">4.1 ESLint はコードを木として読む</h3>
+<p>ESLint は、コードを <strong>AST</strong>（抽象構文木）という木に変えてから、ルールに見せます。<code>test.only(&#x27;a&#x27;, fn)</code> は、次の木になります。</p>
+<pre class="code sh">CallExpression（関数の呼び出し）
+├─ callee: MemberExpression（○○.△△）
+│   ├─ object: Identifier（name: &quot;test&quot;）
+│   └─ property: Identifier（name: &quot;only&quot;）
+└─ arguments: [Literal（&quot;a&quot;）, ArrowFunctionExpression]</pre>
+<p>ルールは、「この種類の部品（<code>CallExpression</code> など）を見つけたら、この関数を呼んで」と ESLint に渡します。木の形は、AST explorer（<a href="https://astexplorer.net/" target="_blank" rel="noopener">https://astexplorer.net/</a> 。パーサに <code>espree</code> か <code>@typescript-eslint/parser</code> を選ぶ）にコードを貼ると見られます。</p>
+<h3 id="s4-2">4.2 手を動かす: ルールを書く</h3>
+<p><code>demo/rules/no-focused-tests.ts</code> を作ります。</p>
+<pre class="code js" data-cap="TypeScript">import type { Rule } from &#x27;eslint&#x27;;
+
+const TEST_FUNCTIONS = new Set([&#x27;test&#x27;, &#x27;it&#x27;, &#x27;describe&#x27;, &#x27;suite&#x27;]);
+
+const rule: Rule.RuleModule = {
+  meta: {
+    type: &#x27;problem&#x27;,
+    docs: { description: &#x27;test.only・describe.only などを残さない&#x27; },
+    messages: { focused: &#x27;{{name}}.only が残っています。ほかのテストが動かなくなります&#x27; },
+    schema: [],
+  },
+  create(context) {
+    return {
+      CallExpression(node) {
+        const callee = node.callee;
+        if (
+          callee.type === &#x27;MemberExpression&#x27; &amp;&amp;
+          callee.object.type === &#x27;Identifier&#x27; &amp;&amp;
+          TEST_FUNCTIONS.has(callee.object.name) &amp;&amp;
+          callee.property.type === &#x27;Identifier&#x27; &amp;&amp;
+          callee.property.name === &#x27;only&#x27;
+        ) {
+          context.report({ node: callee.property, messageId: &#x27;focused&#x27;, data: { name: callee.object.name } });
+        }
+      },
+    };
+  },
+};
+
+export default rule;</pre>
+<div class="tbl"><table><tr><th>書いたもの</th><th>意味</th></tr><tr><td><code>meta.type</code></td><td><code>problem</code>（間違い）・<code>suggestion</code>（よりよい書き方）・<code>layout</code>（見た目）</td></tr><tr><td><code>meta.messages</code></td><td>出す文。<code>{{name}}</code> に <code>data</code> の値が入る</td></tr><tr><td><code>meta.schema: []</code></td><td>オプションを受け取らない</td></tr><tr><td><code>create(context)</code></td><td>ファイルごとに呼ばれ、「部品の種類 → 関数」のオブジェクトを返す</td></tr><tr><td><code>callee.type === &#x27;MemberExpression&#x27;</code></td><td>型の絞り込み（第7部 第36章）。ここから先は <code>callee.object</code> が使える</td></tr><tr><td><code>context.report({ node, messageId, data })</code></td><td>指摘する。<code>node</code> の場所（行・列）が出る</td></tr></table></div>
+<p>ルールの中で、ほかに使える道具です（練習問題5・8で使います）。</p>
+<div class="tbl"><table><tr><th>書き方</th><th>意味</th></tr><tr><td><code>callee.type === &#x27;Identifier&#x27;</code></td><td><code>getByTestId(…)</code> のように、名前をそのまま呼んでいる。<code>callee.name</code> が名前</td></tr><tr><td><code>NewExpression</code></td><td><code>new Promise(…)</code> のような <code>new</code>。<code>node.callee</code> がクラスの名前、<code>node.arguments</code> が引数</td></tr><tr><td><code>ArrowFunctionExpression</code>・<code>FunctionExpression</code></td><td><code>() =&gt; …</code> と <code>function () { … }</code></td></tr><tr><td><code>context.sourceCode.getText(node)</code></td><td>その部品の、ソースの文字列（<code>DELAY</code> や <code>50</code>）</td></tr><tr><td><code>context.sourceCode.getAncestors(node)</code></td><td>その部品を囲む部品の配列。いちばん外（ファイル全体）から順に並ぶ</td></tr></table></div>
+<div class="fig stepper" id="rule-fig">
+  <div class="fig-title"><span>no-focused-tests が test.only を見つけるまで</span><span class="steps"></span></div>
+  <div class="lanes">
+    <div class="lane"><div class="lane-h">ESLint</div>
+      <span class="ev s" data-s="1">ファイルを読んで AST にする</span>
+      <span class="ev s" data-s="2">create(context) を呼び、{ CallExpression } を受け取る</span>
+      <span class="ev s" data-s="3">木をたどり、CallExpression のたびに関数を呼ぶ</span>
+      <span class="ev bad" data-s="5">10:6 error test.only が残っています</span>
+    </div>
+    <div class="lane"><div class="lane-h">ルール（no-focused-tests.ts）</div>
+      <span class="ev c" data-s="3">expect(x).toBe(1) → callee は MemberExpression だが object が呼び出し → 何もしない</span>
+      <span class="ev c" data-s="4">test.only('a', fn) → object は test、property は only</span>
+      <span class="ev c" data-s="5">context.report({ node: callee.property, … })</span>
+    </div>
+  </div>
+  <div class="caption"></div>
+  <ol class="caps" hidden>
+    <li>ESLint は、ファイルをまず AST（抽象構文木）に変えます。ルールは文字列ではなく、この木を見ます。</li>
+    <li>ファイルごとに、ルールの <code>create(context)</code> を呼びます。返ってくるのは「部品の種類 → 関数」のオブジェクトで、このルールは <code>CallExpression</code>（関数の呼び出し）だけを見たいと伝えています。</li>
+    <li>ESLint が木をたどり、関数の呼び出しのたびに、その関数を呼びます。<code>expect(x).toBe(1)</code> の <code>callee</code> も <code>MemberExpression</code> ですが、<code>object</code> が <code>Identifier</code> ではない（<code>expect(x)</code> という呼び出し）ので、何もしません。</li>
+    <li><code>test.only('a', fn)</code> では、<code>callee.object</code> が名前 <code>test</code>、<code>callee.property</code> が名前 <code>only</code> です。条件がすべて合います。</li>
+    <li><code>context.report</code> で指摘すると、渡した <code>node</code>（ここでは <code>only</code>）の行と列が付いて、ESLint の出力に出ます。<code>error</code> なら、<code>npm run lint</code> が失敗します。</li>
+  </ol>
+</div>
+<h3 id="s4-3">4.3 手を動かす: ルールをテストする</h3>
+<p>ルールもテストします。ESLint の <strong>RuleTester</strong> は、「指摘されないはずのコード（<code>valid</code>）」と「指摘されるはずのコードと、その中身（<code>invalid</code>）」を並べると、1つずつテストにしてくれます。<code>demo/rules/no-focused-tests.test.ts</code> を作ります。</p>
+<pre class="code js" data-cap="TypeScript">import { describe, it } from &#x27;node:test&#x27;;
+import { RuleTester } from &#x27;eslint&#x27;;
+import rule from &#x27;./no-focused-tests.ts&#x27;;
+
+RuleTester.describe = describe;
+RuleTester.it = it;
+RuleTester.itOnly = it.only;
+
+const tester = new RuleTester();
+
+tester.run(&#x27;no-focused-tests&#x27;, rule, {
+  valid: [&quot;test(&#x27;a&#x27;, () =&gt; {});&quot;, &quot;describe(&#x27;a&#x27;, () =&gt; {});&quot;, &#x27;only();&#x27;, &quot;list.only(&#x27;a&#x27;);&quot;, &quot;test.skip(&#x27;a&#x27;, () =&gt; {});&quot;],
+  invalid: [
+    { code: &quot;test.only(&#x27;a&#x27;, () =&gt; {});&quot;, errors: [{ messageId: &#x27;focused&#x27;, data: { name: &#x27;test&#x27; } }] },
+    { code: &quot;describe.only(&#x27;a&#x27;, () =&gt; {});&quot;, errors: [{ messageId: &#x27;focused&#x27;, data: { name: &#x27;describe&#x27; } }] },
+    { code: &quot;it.only(&#x27;a&#x27;, () =&gt; {});&quot;, errors: [{ messageId: &#x27;focused&#x27;, data: { name: &#x27;it&#x27; }, line: 1, column: 4 }] },
+  ],
+});</pre>
+<div class="sim" data-sim="te-s4-3-1"></div>
+<div class="tbl"><table><tr><th>書いたもの</th><th>意味</th></tr><tr><td><code>RuleTester.describe = describe</code> など</td><td>RuleTester に、node:test の <code>describe</code>・<code>it</code> を使わせる（既定では Mocha 形式のグローバル関数を探す）</td></tr><tr><td><code>valid</code> の <code>&quot;list.only(&#x27;a&#x27;);&quot;</code></td><td><code>.only</code> でも、テストの関数でなければ指摘しない、ことを確かめる</td></tr><tr><td><code>errors</code> の <code>line</code>・<code>column</code></td><td>指摘の場所（<code>only</code> の所の 4 文字目）まで確かめる</td></tr></table></div>
+<h3 id="s4-4">4.4 手を動かす: 設定に登録する</h3>
+<pre class="code js">import noFocusedTests from &#x27;./rules/no-focused-tests.ts&#x27;;
+
+export default defineConfig({
+  // …
+  plugins: { local: { rules: { &#x27;no-focused-tests&#x27;: noFocusedTests } } },
+  rules: {
+    eqeqeq: &#x27;error&#x27;,
+    &#x27;local/no-focused-tests&#x27;: &#x27;error&#x27;,
+    // …
+  },
+});</pre>
+<div class="sim" data-sim="te-s4-4-1"></div>
+<p><code>plugins: { local: … }</code> は、「<code>local</code> という名前のプラグイン」として、自分のルールを登録します。ルールの名前は <code>プラグインの名前/ルールの名前</code> です。<code>eslint.config.js</code> は JavaScript ですが、Node.js が型を取り除いて動かすので、<code>.ts</code> のルールを <code>import</code> できます。<code>test.only</code> を <code>test</code> に直すと、2つとも消えます。</p>
+<h2 id="s5" data-toc="5. 見た目は Prettier に任せる">5. 見た目は Prettier に任せる</h2>
+<p>インデントや引用符のような見た目を、人がレビューで直し合うのは時間の無駄です。<strong>Prettier</strong> は、決まった形にコードを書き直します。設定はほとんどありません（あえて少なくしてある）。</p>
+<h3 id="s5-1">5.1 手を動かす: 整える</h3>
+<p><code>demo/.prettierrc.json</code> を作ります。</p>
+<pre class="code js" data-cap="JSON">{
+  &quot;singleQuote&quot;: true,
+  &quot;printWidth&quot;: 120
+}</pre>
+<div class="tbl"><table><tr><th>設定</th><th>意味</th></tr><tr><td><code>singleQuote</code></td><td>文字列を <code>&#x27;</code> で囲む（この教材の書き方）</td></tr><tr><td><code>printWidth</code></td><td>1行をこの文字数に収めるように折り返す（既定は 80）</td></tr></table></div>
+<div class="sim" data-sim="te-s5-1-1"></div>
+<div class="tbl"><table><tr><th>オプション</th><th>意味</th></tr><tr><td><code>--check</code></td><td>整っていないファイルを挙げるだけ（書き換えない）。あれば終了コード 1。CI で使う</td></tr><tr><td><code>--write</code></td><td>書き換える</td></tr></table></div>
+<p><code>npx prettier --write .</code> で全部を整えてから、<code>--check</code> が通ることを確かめます。整えないファイル（<code>package-lock.json</code> など）は、<code>.prettierignore</code> に書きます。VS Code では、保存したときに Prettier で整えるように設定できます（第1部 第4章）。</p>
+<h3 id="s5-2">5.2 ESLint とぶつからないようにする</h3>
+<p>ESLint にも、見た目のルール（引用符、セミコロンなど）があります。Prettier と違う決まりのルールが有効だと、片方で直すともう片方が怒る、を繰り返します（練習問題4）。<strong>eslint-config-prettier</strong> は、Prettier とぶつかる ESLint のルールを、すべて <code>off</code> にする設定です。<code>extends</code> の<strong>最後</strong>に置きます（後に書いたものほど強いので、前のおすすめの設定が on にした見た目のルールを、最後に off にする）。</p>
+<pre class="code js">import prettier from &#x27;eslint-config-prettier/flat&#x27;;
+// …
+    extends: [
+      js.configs.recommended,
+      tseslint.configs.recommendedTypeChecked,
+      regexp.configs[&#x27;flat/recommended&#x27;],
+      prettier,
+    ],</pre>
+<p>役割を分けます。<strong>見た目は Prettier、間違いは ESLint</strong>。</p>
+<h2 id="s6" data-toc="6. npm scripts で、1回で全部を確かめる">6. npm scripts で、1回で全部を確かめる</h2>
+<p>型・lint・見た目・テストを、毎回別々に打つのは手間で、忘れます。<code>demo/package.json</code> を作り、<code>check</code> で全部を順に動かします（第3部 第14章）。</p>
+<pre class="code js" data-cap="JSON">{
+  &quot;name&quot;: &quot;ch59-demo&quot;,
+  &quot;private&quot;: true,
+  &quot;type&quot;: &quot;module&quot;,
+  &quot;scripts&quot;: {
+    &quot;typecheck&quot;: &quot;tsc&quot;,
+    &quot;lint&quot;: &quot;eslint . --max-warnings 0&quot;,
+    &quot;format&quot;: &quot;prettier --write .&quot;,
+    &quot;format:check&quot;: &quot;prettier --check .&quot;,
+    &quot;test&quot;: &quot;node --test \&quot;**/*.test.ts\&quot;&quot;,
+    &quot;check&quot;: &quot;npm run typecheck &amp;&amp; npm run lint &amp;&amp; npm run format:check &amp;&amp; npm test&quot;
+  }
+}</pre>
+<div class="tbl"><table><tr><th>書いたもの</th><th>意味</th></tr><tr><td><code>--max-warnings 0</code></td><td>warning が1つでもあれば失敗にする（2.3節）</td></tr><tr><td><code>&quot;**/*.test.ts&quot;</code></td><td>node:test に、どのファイルをテストにするかを渡す。<code>\&quot;</code> は JSON の中の <code>&quot;</code></td></tr><tr><td><code>&amp;&amp;</code></td><td>前が成功（終了コード 0）したときだけ、次を動かす。失敗したらそこで止まり、<code>check</code> も失敗</td></tr><tr><td>順番</td><td>速くて、見つけたときに直しやすいものから</td></tr></table></div>
+<p>この <code>package.json</code> には <code>dependencies</code> がありません。ESLint などは、部のフォルダ（<code>~/dev/part11/node_modules</code>）に入っているものを使います（npm scripts は、上のフォルダの <code>node_modules/.bin</code> も探します）。</p>
+<div class="sim" data-sim="te-s6-1"></div>
+<p>わざと <code>===</code> を <code>==</code> に戻して動かすと、lint で止まり、テストは動きません。</p>
+<div class="sim" data-sim="te-s6-2"></div>
+<p>完成形は <a href="#f-samples-finished-eslint-config-js">samples/finished/</a> です。<strong>push する前に <code>npm run check</code></strong>、を習慣にします。CI は、それを忘れたときの安全網です。</p>
+<h2 id="s7" data-toc="7. GitHub Actions で、push のたびに確かめる">7. GitHub Actions で、push のたびに確かめる</h2>
+<p><strong>CI</strong>（継続的インテグレーション）は、変更をリポジトリに入れるたびに、自動で確かめる仕組みです。<strong>GitHub Actions</strong> は、GitHub の CI です。リポジトリの直下の <code>.github/workflows/</code> に YAML のファイル（<strong>ワークフロー</strong>）を置くと、GitHub が読み、決めた出来事（push・プルリクエストなど）のたびに、GitHub のマシンで動かします。結果は、プルリクエストの画面に ✓ か ✗ で出ます。</p>
+<div class="tbl"><table><tr><th>言葉</th><th>意味</th></tr><tr><td>ワークフロー</td><td><code>.github/workflows/*.yml</code> の1つのファイル</td></tr><tr><td>イベント（<code>on</code>）</td><td>いつ動かすか</td></tr><tr><td>ジョブ（<code>jobs</code>）</td><td>1台のマシンで、順に動かす手順のまとまり。ジョブどうしは、決めない限り同時に動く</td></tr><tr><td>ステップ（<code>steps</code>）</td><td>ジョブの中の1つの手順。コマンド（<code>run</code>）か、アクション（<code>uses</code>）</td></tr><tr><td>ランナー（<code>runs-on</code>）</td><td>ジョブを動かすマシン。<code>ubuntu-latest</code> は GitHub が用意する Linux</td></tr><tr><td>アクション</td><td>よく使う手順を部品にしたもの。<code>actions/checkout</code> など</td></tr></table></div>
+<p>公開リポジトリでは GitHub のランナーを無料で使えます。非公開リポジトリには、毎月の無料の時間があります（量は変わるので、必ず GitHub の公式の「About billing for GitHub Actions」で確認してください）。</p>
+<h3 id="s7-1">7.1 YAML の読み方</h3>
+<p>ワークフローは <strong>YAML</strong> で書きます。JSON と同じく、値・オブジェクト・配列を書く書き方です。</p>
+<div class="tbl"><table><tr><th>YAML</th><th>JSON にすると</th><th>決まり</th></tr><tr><td><code>name: CI</code></td><td><code>{&quot;name&quot;: &quot;CI&quot;}</code></td><td><code>キー: 値</code></td></tr><tr><td><code>on:</code>&lt;br&gt;<code>  push:</code></td><td><code>{&quot;on&quot;: {&quot;push&quot;: …}}</code></td><td>字下げ（<strong>スペース</strong>。タブは使えない）で、中に入れる</td></tr><tr><td><code>steps:</code>&lt;br&gt;<code>  - run: npm ci</code></td><td><code>{&quot;steps&quot;: [{&quot;run&quot;: &quot;npm ci&quot;}]}</code></td><td><code>- </code> で始まる行が、配列の1つ</td></tr><tr><td><code>branches: [main]</code></td><td><code>{&quot;branches&quot;: [&quot;main&quot;]}</code></td><td><code>[ ]</code> でも配列を書ける</td></tr><tr><td><code>node-version: 24</code></td><td><code>{&quot;node-version&quot;: 24}</code></td><td>数は数、<code>true</code>・<code>false</code> は真偽値。文字にしたいときは <code>&#x27;24&#x27;</code> と囲む</td></tr><tr><td><code># コメント</code></td><td>（無し）</td><td><code>#</code> から行の終わりまで</td></tr></table></div>
+<p>字下げの数がずれると、別の所に入ってしまいます。VS Code の拡張機能「YAML」（Red Hat）を入れると、GitHub Actions のワークフローの書き間違いを教えてくれます。</p>
+<h3 id="s7-2">7.2 手を動かす: ワークフローを読む</h3>
+<p><a href="#f-samples-github-workflows-ci-yml">samples/github/workflows/ci.yml</a> を、1行ずつ読みます。</p>
+<pre class="code sh-file" data-cap="yaml">name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - run: npm run check
+      - run: npm audit --omit=dev --audit-level=high</pre>
+<div class="tbl"><table><tr><th>書いたもの</th><th>意味</th></tr><tr><td><code>on.push.branches: [main]</code></td><td>main に push されたとき</td></tr><tr><td><code>on.pull_request:</code></td><td>プルリクエストを作ったとき・そのブランチに push したとき（値は空でよい）</td></tr><tr><td><code>permissions: contents: read</code></td><td>ワークフローに渡る鍵（<code>GITHUB_TOKEN</code>）に、リポジトリを読むことだけを許す。書く必要のないものに、書く力を渡さない</td></tr><tr><td><code>concurrency</code></td><td>同じ <code>group</code> のものは1つだけ動かす。<code>cancel-in-progress</code> で、同じブランチの古い実行を止める（続けて push したとき、最後のものだけ確かめる）</td></tr><tr><td><code>${{ github.ref }}</code></td><td><strong>式</strong>。GitHub が値を入れる。<code>github.ref</code> は <code>refs/heads/ブランチ名</code> など</td></tr><tr><td><code>timeout-minutes: 10</code></td><td>止まったままのジョブを、10 分で打ち切る（既定は 360 分）</td></tr><tr><td><code>actions/checkout@v5</code></td><td>リポジトリの中身を、ランナーに取ってくる。<code>@v5</code> はアクションの版</td></tr><tr><td><code>actions/setup-node@v5</code> の <code>with</code></td><td>Node.js 24 を入れる。<code>cache: npm</code> で、npm がダウンロードしたもの（<code>~/.npm</code>）を覚えておき、<code>package-lock.json</code> が変わらなければ使い回す</td></tr><tr><td><code>npm ci --ignore-scripts</code></td><td>ロックファイルのとおりに入れる。install scripts は動かさない（第3部 第14章、第10部 第55章）</td></tr><tr><td><code>npm run check</code></td><td>6節の全部。失敗すると、ジョブが ✗ になり、そこで止まる</td></tr><tr><td><code>npm audit --omit=dev --audit-level=high</code></td><td>本番で使うパッケージに、high 以上の脆弱性が知られていれば失敗（8節）</td></tr></table></div>
+<p><code>@v5</code> のような版は、執筆時点のものです。使う前に、それぞれのリポジトリ（github.com/actions/checkout など）で、今の版を確かめてください。版を <code>@</code> の後ろにコミットのハッシュ（40 文字）で書くと、版の名前を付け替えられても中身が変わらない、より固い指定になります。</p>
+<h3 id="s7-3">7.3 データベースと、ジョブの順番</h3>
+<p>テストに PostgreSQL が要るときは、<strong>サービスコンテナ</strong>で、ジョブのそばに動かします。第6部の <code>compose.yaml</code> と同じ設定にします。</p>
+<pre class="code sh-file" data-cap="yaml">jobs:
+  check:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: app
+          POSTGRES_PASSWORD: dev-only-password
+          POSTGRES_DB: taskapi
+        ports:
+          - &#x27;5433:5432&#x27;
+        options: &gt;-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgres://app:dev-only-password@127.0.0.1:5433/taskapi</pre>
+<div class="tbl"><table><tr><th>書いたもの</th><th>意味</th></tr><tr><td><code>services.postgres.image</code></td><td>Docker のイメージ（第6部 第32章）</td></tr><tr><td><code>ports: [&#x27;5433:5432&#x27;]</code></td><td>ランナーの 5433 番を、コンテナの 5432 番につなぐ（手元と同じ番号にする）</td></tr><tr><td><code>options: &gt;-</code> と続く行</td><td><code>&gt;-</code> は「次の行からを、1行の文字にまとめる」。<code>--health-cmd pg_isready</code> で、起動しきるまで手順を始めない</td></tr><tr><td>ジョブの <code>env</code></td><td>そのジョブのすべての手順で使える環境変数</td></tr></table></div>
+<p><code>dev-only-password</code> は、CI の中だけで使う、使い捨てのパスワードです。本物の秘密（デプロイの鍵など）は、ワークフローに書かず、リポジトリの Settings → Secrets に入れて <code>${{ secrets.名前 }}</code> で読みます（第12部）。フォークからのプルリクエストのワークフローには、秘密は渡りません。</p>
+<p>E2E のテストは遅いので、別のジョブにして、<code>needs</code> で順番を決めます。</p>
+<pre class="code sh-file" data-cap="yaml">  e2e:
+    needs: check
+    runs-on: ubuntu-latest
+    steps:
+      # …（checkout・setup-node・npm ci）
+      - run: npx playwright install --with-deps chromium
+      - run: npx playwright test
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: playwright-results
+          path: test-results
+          retention-days: 7</pre>
+<div class="tbl"><table><tr><th>書いたもの</th><th>意味</th></tr><tr><td><code>needs: check</code></td><td>check が成功してから動く（失敗したら動かない）</td></tr><tr><td><code>--with-deps</code></td><td>ブラウザが要る Linux のライブラリも入れる（Mac では要らない）</td></tr><tr><td><code>actions/upload-artifact</code></td><td>ファイルを、ワークフローの結果の画面からダウンロードできるように残す（<strong>アーティファクト</strong>）</td></tr><tr><td><code>if: failure()</code></td><td>前の手順が失敗したときだけ動かす。失敗したテストのトレース（第58章 8.5節）を、手元で <code>npx playwright show-trace</code> で開ける</td></tr></table></div>
+<p>全部を1つにしたものは、練習問題6で書きます。</p>
+<div class="fig stepper" id="ci-fig">
+  <div class="fig-title"><span>プルリクエストに push してから、✓ か ✗ が出るまで</span><span class="steps"></span></div>
+  <div class="lanes">
+    <div class="lane"><div class="lane-h">あなた</div>
+      <span class="ev c" data-s="1">ブランチに git push（プルリクエストがある）</span>
+      <span class="ev good" data-s="6">✓ ならマージできる</span>
+      <span class="ev bad" data-s="6">✗ ならログとトレースを読む</span>
+    </div>
+    <div class="lane"><div class="lane-h">GitHub Actions: ジョブ check</div>
+      <span class="ev s" data-s="2">ランナーを用意し、サービスの postgres を起動</span>
+      <span class="ev s" data-s="2">pg_isready が通るまで待つ</span>
+      <span class="ev s" data-s="3">checkout → setup-node → npm ci → npm run check → npm audit</span>
+    </div>
+    <div class="lane"><div class="lane-h">GitHub Actions: ジョブ e2e</div>
+      <span class="ev p" data-s="4">needs: check（check の ✓ を待つ）</span>
+      <span class="ev p" data-s="5">playwright install --with-deps → playwright test</span>
+      <span class="ev bad" data-s="5">失敗したときだけ upload-artifact</span>
+    </div>
+  </div>
+  <div class="caption"></div>
+  <ol class="caps" hidden>
+    <li>プルリクエストのブランチに push すると、<code>on.pull_request</code> のワークフローが動き始めます。同じブランチの古い実行は <code>concurrency</code> で止まります。</li>
+    <li>ジョブ <code>check</code> のランナー（GitHub の Linux のマシン）に、サービスコンテナの PostgreSQL が起動します。<code>--health-cmd pg_isready</code> が通るまで、手順は始まりません。</li>
+    <li>リポジトリを取ってきて、Node.js を入れ、ロックファイルのとおりにパッケージを入れ、<code>npm run check</code>（型・lint・見た目・テスト）と <code>npm audit</code> を動かします。どれかが失敗すると、そこで ✗ です。</li>
+    <li>ジョブ <code>e2e</code> は <code>needs: check</code> なので、<code>check</code> が ✓ になってから動きます。<code>check</code> が ✗ なら、E2E は動きません（遅いテストを無駄に動かさない）。</li>
+    <li>ブラウザを入れて E2E を動かします。失敗したときだけ、<code>if: failure()</code> の手順が <code>test-results</code>（トレース）をアーティファクトとして残します。</li>
+    <li>結果がプルリクエストの画面に出ます。ブランチの保護で <code>check</code> を必須にしていれば、✗ のままではマージのボタンが押せません。</li>
+  </ol>
+</div>
+<h2 id="s8" data-toc="8. 依存パッケージと main を守る">8. 依存パッケージと main を守る</h2>
+<h3 id="s8-1">8.1 npm audit と Dependabot</h3>
+<p><code>npm audit</code> は、入っているパッケージの版に、知られている脆弱性があるかを調べます（第10部 第55章）。CI で毎回動かすと、新しく見つかった脆弱性に、次の push で気づけます。</p>
+<div class="tbl"><table><tr><th>オプション</th><th>意味</th></tr><tr><td><code>--omit=dev</code></td><td>本番で使うもの（<code>dependencies</code>）だけを見る。開発の道具（ESLint など）は、利用者に届かない</td></tr><tr><td><code>--audit-level=high</code></td><td>high 以上があるときだけ、失敗にする</td></tr></table></div>
+<p>直すには、パッケージの版を上げます。<strong>Dependabot</strong> は、GitHub が依存パッケージの新しい版を見つけて、版を上げるプルリクエストを作ってくれる機能です。リポジトリの直下の <code>.github/dependabot.yml</code> に書きます（<a href="#f-samples-github-dependabot-yml">samples/github/dependabot.yml</a>）。</p>
+<pre class="code sh-file" data-cap="yaml">version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      minor-and-patch:
+        update-types: [minor, patch]
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly</pre>
+<div class="tbl"><table><tr><th>書いたもの</th><th>意味</th></tr><tr><td><code>package-ecosystem: npm</code></td><td><code>package.json</code> を見る。<code>github-actions</code> はワークフローの <code>uses:</code> の版を見る</td></tr><tr><td><code>schedule.interval: weekly</code></td><td>週に1回調べる</td></tr><tr><td><code>cooldown.default-days: 7</code></td><td>出てから 7 日たっていない版は、まだ提案しない（出たばかりの版の事故や、乗っ取られた版を避ける。第3部 第14章）</td></tr><tr><td><code>groups</code></td><td>小さな更新（minor・patch）を、1つのプルリクエストにまとめる</td></tr></table></div>
+<p>Dependabot のプルリクエストにも CI が動くので、テストが通れば、安心してマージできます。これが「テストと CI を整える」いちばんの見返りです。項目の名前は変わることがあるので、必ず GitHub の公式の「Dependabot options reference」で確認してください。</p>
+<h3 id="s8-2">8.2 ブランチの保護</h3>
+<p>CI が ✗ でも、マージのボタンは押せてしまいます。GitHub のリポジトリの設定で、<strong>main に入れる前に CI が通っていること</strong>を必須にします。執筆時点では、リポジトリの Settings → Rules → Rulesets（または Settings → Branches）で、次を選びます（画面は変わることがあるので、必ず GitHub の公式の「About rulesets」で確認してください）。</p>
+<div class="tbl"><table><tr><th>設定</th><th>意味</th></tr><tr><td>対象のブランチ: <code>main</code></td><td></td></tr><tr><td>Require a pull request before merging</td><td>main に直接 push させない</td></tr><tr><td>Require status checks to pass（<code>check</code> を選ぶ）</td><td>ジョブ <code>check</code> が ✓ でないと、マージできない</td></tr></table></div>
+<p>これで、「テストを壊した変更は main に入らない」が、人の注意ではなく、仕組みで守られます。</p>
+<h2 id="s9" data-toc="9. CI の結果を読みやすくする">9. CI の結果を読みやすくする</h2>
+<p>CI が失敗したら、GitHub の Actions の画面で、失敗した手順のログを読みます。ESLint のような道具は、ログに<strong>注釈</strong>（annotation）の形で書くと、プルリクエストの「Files changed」の、その行のそばに出せます。GitHub Actions は、手順が標準出力に次の形の行を書くと、注釈として読みます（<strong>ワークフローコマンド</strong>）。</p>
+<pre class="code sh">::error file=src/orders.ts,line=21,col=20,title=eqeqeq::Expected &#x27;===&#x27; and instead saw &#x27;==&#x27;.</pre>
+<div class="tbl"><table><tr><th>部分</th><th>意味</th></tr><tr><td><code>::error</code></td><td>重さ。<code>::warning</code>・<code>::notice</code> もある</td></tr><tr><td><code>file=…,line=…,col=…</code></td><td>どのファイル（リポジトリの直下から数えた場所）の、どこか</td></tr><tr><td><code>title=…</code></td><td>見出し</td></tr><tr><td><code>::</code> の後ろ</td><td>文。<code>%</code>・改行は <code>%25</code>・<code>%0D</code>・<code>%0A</code> に書き換える</td></tr></table></div>
+<p>ESLint の結果は、<code>--format json</code> で JSON として受け取れます。</p>
+<pre class="code sh">$ npx eslint . --format json --output-file eslint.json</pre>
+<p>この JSON から注釈の行を作る道具を、練習問題7で書きます。</p>
+<h2 id="s10" data-toc="10. Flask（Python）との対応">10. Flask（Python）との対応</h2>
+<div class="tbl"><table><tr><th>Flask・Python</th><th>この章</th></tr><tr><td>flake8・Ruff（リンター）</td><td>ESLint</td></tr><tr><td><code># noqa: E501</code></td><td><code>// eslint-disable-next-line ルール -- 理由</code></td></tr><tr><td>flake8 のプラグイン・Ruff のルールの選択</td><td>ESLint のプラグイン・<code>rules</code></td></tr><tr><td>Black・Ruff format</td><td>Prettier</td></tr><tr><td>mypy</td><td><code>tsc</code></td></tr><tr><td><code>pyproject.toml</code> の <code>[tool.ruff]</code></td><td><code>eslint.config.js</code>・<code>.prettierrc.json</code></td></tr><tr><td><code>Makefile</code> や tox・nox で <code>lint</code> と <code>test</code> をまとめる</td><td>npm scripts の <code>check</code></td></tr><tr><td><code>pip-audit</code></td><td><code>npm audit</code></td></tr><tr><td>GitHub Actions の <code>actions/setup-python</code></td><td><code>actions/setup-node</code></td></tr></table></div>
+<h2 id="summary" data-toc="まとめ">まとめ</h2>
+<ul><li>静的解析は、動かさずに全部の行を同じ決まりで見る。テストとは役割が違い、両方使う。</li><li>ESLint の指摘は、ルールの名前で調べ、ルールを止めずにコードを直す。止めるときは1行だけ、理由を書く。</li><li>設定はフラットな設定。<code>files</code> で場所を決め、<code>extends</code> でルールの組を読み、<code>rules</code> で重さとオプションを変える。後に書いたものが勝つ。CI では <code>--max-warnings 0</code>。</li><li>チームの決まりは、自分でルールにできる。AST の形を見て書き、RuleTester で確かめる。</li><li>見た目は Prettier、間違いは ESLint。eslint-config-prettier を最後に置いて、ぶつからないようにする。</li><li><code>npm run check</code> で全部を確かめ、GitHub Actions で push のたびに同じものを動かす。権限は最小に、時間には上限を。</li><li>Dependabot と <code>npm audit</code> で依存パッケージを見張り、ブランチの保護で、CI が通らないものを main に入れない。</li></ul>
+<h2 id="practice" data-toc="練習問題へ">練習問題</h2>
+<p><a href="#exercises">exercises/README.md</a> にあります。8問です。</p>
+<h2 id="refs" data-toc="参考資料">参考資料</h2>
+<ul><li>ESLint Docs「Configuration Files」「Rules」「Custom Rules」「RuleTester」: <a href="https://eslint.org/docs/latest/use/configure/configuration-files" target="_blank" rel="noopener">https://eslint.org/docs/latest/use/configure/configuration-files</a> ・ <a href="https://eslint.org/docs/latest/rules/" target="_blank" rel="noopener">https://eslint.org/docs/latest/rules/</a> ・ <a href="https://eslint.org/docs/latest/extend/custom-rules" target="_blank" rel="noopener">https://eslint.org/docs/latest/extend/custom-rules</a></li><li>typescript-eslint「Linting with Type Information」: <a href="https://typescript-eslint.io/getting-started/typed-linting" target="_blank" rel="noopener">https://typescript-eslint.io/getting-started/typed-linting</a></li><li>eslint-plugin-regexp: <a href="https://ota-meshi.github.io/eslint-plugin-regexp/" target="_blank" rel="noopener">https://ota-meshi.github.io/eslint-plugin-regexp/</a></li><li>Prettier Docs「Options」「Integrating with Linters」: <a href="https://prettier.io/docs/options" target="_blank" rel="noopener">https://prettier.io/docs/options</a> ・ <a href="https://prettier.io/docs/integrating-with-linters" target="_blank" rel="noopener">https://prettier.io/docs/integrating-with-linters</a></li><li>GitHub Docs「Workflow syntax for GitHub Actions」「Workflow commands」「Creating PostgreSQL service containers」「Storing and sharing data from a workflow」: <a href="https://docs.github.com/actions/reference/workflows-and-actions/workflow-syntax" target="_blank" rel="noopener">https://docs.github.com/actions/reference/workflows-and-actions/workflow-syntax</a> ・ <a href="https://docs.github.com/actions/reference/workflows-and-actions/workflow-commands" target="_blank" rel="noopener">https://docs.github.com/actions/reference/workflows-and-actions/workflow-commands</a></li><li>GitHub Docs「Dependabot options reference」「About rulesets」: <a href="https://docs.github.com/code-security/dependabot" target="_blank" rel="noopener">https://docs.github.com/code-security/dependabot</a> ・ <a href="https://docs.github.com/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/about-rulesets" target="_blank" rel="noopener">https://docs.github.com/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/about-rulesets</a></li><li>AST explorer: <a href="https://astexplorer.net/" target="_blank" rel="noopener">https://astexplorer.net/</a></li></ul>
+<p>第11部の目次: <a href="../../README.md">../README.md</a> ／ 前の章: <a href="../../ch58-frontend-testing/html/index.html">第58章 フロントエンドのテスト</a> ／ 次: <a href="../../project-task-quality/html/index.html">成果物 テストと CI が整ったアプリ</a></p>
+
+</article>
+</section>
+<section class="view" id="view-exercises" data-view="exercises" hidden>
+<article>
+<h2 id="ex-top" data-toc="問題の一覧">第59章 練習問題</h2>
+<p>本文（<a href="#text">../README.md</a>）の「手を動かす」を終えてから取り組んでください。模範解答は <a href="#exercises">../solutions/README.md</a> にあります。
+この練習問題は <code>~/dev/part11/ch59-lint-ci/exercises/</code> で行います。最初に <code>cd exercises</code> で移動してください。</p>
+<div class="tbl"><table class="ex-table"><tr><th>問題</th><th>種類</th><th>テーマ</th><th>本文の節</th></tr><tr><td><a href="#ex1">1</a></td><td><span class="badge b-basic">基本</span></td><td>ESLint の指摘を、ルールを止めずに直す</td><td>2・3</td></tr><tr><td><a href="#ex2">2</a></td><td><span class="badge b-basic">基本</span></td><td>場所ごとに決まりを変える ESLint の設定</td><td>2.3・2.4</td></tr><tr><td><a href="#ex3">3</a></td><td><span class="badge b-basic">基本</span></td><td>GitHub Actions のワークフロー</td><td>7.1・7.2</td></tr><tr><td><a href="#ex4">4</a></td><td><span class="badge b-basic">基本</span></td><td>考えて答える</td><td>2・5・6・7</td></tr><tr><td><a href="#ex5">5</a></td><td><span class="badge b-app">応用</span></td><td><code>…ByTestId</code> を見つける ESLint のルール</td><td>4</td></tr><tr><td><a href="#ex6">6</a></td><td><span class="badge b-app">応用</span></td><td>PostgreSQL と E2E のジョブを足したワークフロー</td><td>7.3</td></tr><tr><td><a href="#ex7">7</a></td><td><span class="badge b-app">応用</span></td><td>ESLint の結果を、GitHub の注釈に変える</td><td>9</td></tr><tr><td><a href="#ex8">8</a></td><td><span class="badge b-adv">発展</span></td><td>「決まった時間だけ待つ」を見つけるルール</td><td>4、第58章 7節</td></tr></table></div>
+<p><strong>発展</strong>（8）は、少し長めの問題です。できなくても次に進んでかまいません。</p>
+<ul><li>どの問題も、<code>node --test ○○.test.ts</code> で、すべて通れば完成です（問題4を除く）。テストのファイルは書き換えません。</li><li>模範解答は <code>MODULE=../solutions/… node --test ○○.test.ts</code> で試せます（第56章と同じ）。</li><li>直す前（ひな形のまま）に失敗する数は、問題1が 6 個のうち 5 個、問題2が 4 個のうち 3 個、問題3が 5 個のうち 4 個、問題5が 11 個のうち 6 個、問題6が 8 個すべて、問題7が 6 個すべて、問題8が 11 個のうち 5 個です。</li><li>問題3・6のワークフローは、テストが YAML として読んで形を確かめるだけで、GitHub で動かすわけではありません。自分のリポジトリで動かしてみるのは、成果物（<a href="../../project-task-quality/html/index.html">../../project-task-quality/README.md</a>）で行います。</li></ul>
+<h3 id="ex-check" data-toc="模範解答の確かめ方">模範解答の確かめ方</h3>
+<p>問題文は <a href="#exercises">../exercises/README.md</a> です。確かめるときは、<code>exercises</code> のフォルダで打ちます。</p>
+<div class="tbl"><table><tr><th>問題</th><th>解答のファイル</th><th>確かめ方（<code>exercises</code> で）</th></tr><tr><td>1</td><td><a href="#f-solutions-lint-me-lint-me-ts">lint-me/lint-me.ts</a></td><td><code>MODULE=../solutions/lint-me/lint-me.ts node --test lint-me.test.ts</code></td></tr><tr><td>2</td><td><a href="#f-solutions-config-practice-eslint-config-js">config-practice/eslint.config.js</a></td><td><code>MODULE=../solutions/config-practice/eslint.config.js node --test config-practice.test.ts</code></td></tr><tr><td>3</td><td><a href="#f-solutions-ci-yml">ci.yml</a></td><td><code>MODULE=../solutions/ci.yml node --test ci.test.ts</code></td></tr><tr><td>4</td><td>この README</td><td></td></tr><tr><td>5</td><td><a href="#f-solutions-rules-prefer-role-query-ts">rules/prefer-role-query.ts</a></td><td><code>MODULE=../solutions/rules/prefer-role-query.ts node --test prefer-role-query.test.ts</code></td></tr><tr><td>6</td><td><a href="#f-solutions-ci-full-yml">ci-full.yml</a></td><td><code>MODULE=../solutions/ci-full.yml node --test ci-full.test.ts</code></td></tr><tr><td>7</td><td><a href="#f-solutions-annotate-ts">annotate.ts</a></td><td><code>MODULE=../solutions/annotate.ts node --test annotate.test.ts</code></td></tr><tr><td>8</td><td><a href="#f-solutions-rules-no-fixed-wait-ts">rules/no-fixed-wait.ts</a></td><td><code>MODULE=../solutions/rules/no-fixed-wait.ts node --test no-fixed-wait.test.ts</code></td></tr></table></div>
+<p>どの解答も、執筆の環境（Node.js 24.22、ESLint 10.13.0）で、テストがすべて通ることを確かめました。直した所には <code>// 修正:</code>、足した所には <code>// 追加:</code> のコメントがあります。</p>
+<div class="toolbar"><button class="btn" id="open-all">解答をすべて開く</button><button class="btn" id="close-all">解答をすべて閉じる</button></div>
+<div class="ex" id="ex1">
+<h3 data-toc="1 ESLint の指摘を、ルールを止めずに直す"><span class="badge b-basic">基本</span>問題1 ESLint の指摘を、ルールを止めずに直す<label class="check"><input type="checkbox" data-done="ex1">できた</label></h3>
+<div class="meta">本文 2・3 ／ 使うファイル: <a href="#f-exercises-lint-me-lint-me-ts">lint-me/lint-me.ts</a>、<a href="#f-exercises-lint-me-test-ts">lint-me.test.ts</a></div>
+<p><a href="#f-exercises-lint-me-lint-me-ts">lint-me/lint-me.ts</a> には、ESLint の指摘が7個あります。まず、指摘を見てください。</p>
+<div class="sim" data-sim="ex-ex1-1"></div>
+<p>要件:</p>
+<ul><li>指摘を0個にする。<code>eslint-disable</code> のコメントは使わない。ESLint の設定（<code>lint-me/eslint.config.js</code>）は書き換えない</li><li>関数の動きは次のとおりにする</li></ul>
+<div class="tbl"><table><tr><th>関数</th><th>動き</th></tr><tr><td><code>isTag(text)</code></td><td><code>node-24</code> のような「小文字が1文字以上、<code>-</code>、数字が1文字以上」なら <code>true</code>。<code>-24</code>・<code>node</code>・<code>Node-24</code> は <code>false</code>。合わない長い文字列（<code>a</code> を 28 個並べて <code>!</code>）でも、すぐ（100ms 未満で）答える</td></tr><tr><td><code>ageLabel(member)</code></td><td><code>age</code> が <code>null</code> なら「年齢なし」。<code>0</code> なら「0 歳」</td></tr><tr><td><code>parseMembers(text)</code></td><td>JSON を読み、<code>MemberSchema</code> の配列として確かめて返す。形が合わなければ例外</td></tr><tr><td><code>sendMember(member)</code></td><td>送り終わるまで待つ。<code>fetch</code> の失敗は、呼んだ側に届く（<code>await mod.sendMember(…)</code> が例外になる）</td></tr></table></div>
+<pre class="code sh">$ node --test lint-me.test.ts</pre>
+<details class="hint"><summary>ヒント</summary><div class="inner"><p> 本文 2.2節（<code>any</code> を Zod で確かめる、<code>await</code> を付ける）、2.3節（<code>eqeqeq</code>）、3節（<code>(?:…)</code> と、分け方が1通りに決まる書き方）。正規表現は、<code>([a-z]+)*</code> のくり返しが要るかを考えてみてください。「1文字以上の小文字」は <code>[a-z]+</code> だけで書けます。</p></div></details>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<div class="sim" data-sim="so-ex1-1"></div>
+<div class="tbl"><table><tr><th>指摘</th><th>直し方</th><th>なぜ</th></tr><tr><td><code>regexp/no-super-linear-backtracking</code>・<code>no-unused-capturing-group</code></td><td><code>/^([a-z]+)*-\d+$/</code> → <code>/^[a-z]+-\d+$/</code></td><td><code>([a-z]+)*</code> は <code>aaaa</code> を何通りにも分けられ、合わない文字列で時間がかかる（ReDoS）。しかも <code>*</code> は0回でもよいので、<code>-24</code> にも合ってしまう（テストの <code>isTag(&#x27;-24&#x27;)</code> が <code>true</code> になる）。1回だけの <code>[a-z]+</code> で足りる</td></tr><tr><td><code>eqeqeq</code></td><td><code>== null</code> → <code>=== null</code></td><td><code>== null</code> は <code>undefined</code> にも合う。型は <code>number \| null</code> なので、<code>=== null</code> で意味は変わらない</td></tr><tr><td><code>no-unused-vars</code></td><td><code>unused</code> を消す</td><td>使わない変数は、書きかけか消し忘れ</td></tr><tr><td><code>no-unsafe-return</code></td><td><code>z.array(MemberSchema).parse(JSON.parse(text))</code></td><td><code>JSON.parse</code> は <code>any</code> を返す。そのまま返すと、形の違う値が <code>Member[]</code> として出ていく（第7部 第38章）。<code>MemberSchema</code> はひな形で書いてあったのに使っていなかった</td></tr><tr><td><code>require-await</code>・<code>no-floating-promises</code></td><td><code>fetch(…)</code> に <code>await</code> を付ける</td><td>待たないと、送り終わる前に関数が終わり、失敗が呼んだ側に届かない（テストの <code>assert.rejects</code> が失敗する）</td></tr></table></div>
+<p>つまずきやすい所:</p>
+<ul><li><code>no-floating-promises</code> を <code>void fetch(…)</code> で消すこともできますが、それは「待たなくてよい」と宣言する書き方です。この関数は「送り終わるまで待つ」ので、<code>await</code> が正しい直し方です。指摘を消すことではなく、<strong>指摘の理由</strong>を直します。</li><li><code>isTag</code> の正規表現を <code>/^[a-z]*-\d+$/</code> にすると、ReDoS は消えますが、<code>-24</code> に合ってしまいます。ESLint はそこまでは見ないので、動きはテストで確かめます。</li></ul>
+<div class="ans-file" id="f-solutions-lint-me-lint-me-ts"><pre class="code js" data-cap="solutions/lint-me/lint-me.ts">// 練習問題1の模範解答: ESLint の指摘を、ルールを止めずに直したもの
+// 確かめ方（exercises で）: MODULE=../solutions/lint-me/lint-me.ts node --test lint-me.test.ts
+import { z } from &#x27;zod&#x27;;
+
+export interface Member {
+  name: string;
+  email: string;
+  age: number | null;
+}
+
+const MemberSchema = z.object({ name: z.string(), email: z.string(), age: z.number().int().nullable() });
+
+/** 「タグ名-数字」の形（例: node-24）か */
+// 修正: ([a-z]+)* は、同じ文字列を何通りにも分けられ（ReDoS）、0回のくり返しで &#x27;-24&#x27; にも合ってしまう。
+//       「1文字以上の小文字」を1回だけ書けば足りる
+const TAG = /^[a-z]+-\d+$/;
+export function isTag(text: string): boolean {
+  return TAG.test(text);
+}
+
+/** 年齢が分からない人は「年齢なし」 */
+export function ageLabel(member: Member): string {
+  // 修正: == null は undefined にも合う。型は number | null なので === null で比べる（eqeqeq）
+  if (member.age === null) return &#x27;年齢なし&#x27;;
+  return `${member.age} 歳`;
+}
+
+/** JSON の文字列から、メンバーの一覧を読む */
+export function parseMembers(text: string): Member[] {
+  // 修正: 使っていない変数を消し、any をそのまま返さずに Zod で確かめる
+  return z.array(MemberSchema).parse(JSON.parse(text));
+}
+
+/** メンバーを送る。送り終わるまで待つ */
+export async function sendMember(member: Member): Promise&lt;void&gt; {
+  // 修正: await を付ける（付けないと、失敗が呼んだ側に届かない）
+  await fetch(&#x27;/api/members&#x27;, { method: &#x27;POST&#x27;, body: JSON.stringify(member) });
+}</pre></div>
+</div></details>
+</div>
+<div class="ex" id="ex2">
+<h3 data-toc="2 場所ごとに決まりを変える ESLint の設定"><span class="badge b-basic">基本</span>問題2 場所ごとに決まりを変える ESLint の設定<label class="check"><input type="checkbox" data-done="ex2">できた</label></h3>
+<div class="meta">本文 2.3・2.4 ／ 使うファイル: <a href="#f-exercises-config-practice-eslint-config-js">config-practice/eslint.config.js</a>、<a href="#f-exercises-config-practice-test-ts">config-practice.test.ts</a></div>
+<p><a href="#f-exercises-config-practice-eslint-config-js">config-practice/</a> は、JavaScript の小さなプロジェクトです。<a href="#f-exercises-config-practice-eslint-config-js">config-practice/eslint.config.js</a> を、次の決まりになるように書いてください。lint される側のファイル（<code>src/</code>・<code>scripts/</code>・<code>generated/</code>）は書き換えません。</p>
+<div class="tbl"><table><tr><th>決まり</th><th></th></tr><tr><td>すべての <code>.js</code></td><td>JavaScript のおすすめのルール（<code>js.configs.recommended</code>）を使う</td></tr><tr><td>すべての <code>.js</code></td><td><code>eqeqeq</code> と <code>no-console</code> は error、<code>prefer-const</code> は warn</td></tr><tr><td>すべての <code>.js</code></td><td><code>console</code> を、読むだけのグローバル変数として教える（<code>no-undef</code> にならないように）</td></tr><tr><td><code>scripts/</code> の中</td><td><code>no-console</code> を止める</td></tr><tr><td><code>generated/</code> の中</td><td>lint しない</td></tr></table></div>
+<p>テストは、あなたの設定で lint して、ファイルごとに出た指摘（ルールの名前と重さ）を比べます。</p>
+<div class="tbl"><table><tr><th>ファイル</th><th>出るはずの指摘（重さは 2 = error、1 = warn）</th></tr><tr><td><code>src/app.js</code></td><td><code>eqeqeq:2</code>、<code>no-console:2</code>、<code>prefer-const:1</code></td></tr><tr><td><code>src/unused.js</code></td><td><code>no-unused-vars:2</code></td></tr><tr><td><code>scripts/seed.js</code></td><td>なし</td></tr><tr><td><code>generated/api.js</code></td><td>lint されない</td></tr></table></div>
+<pre class="code sh">$ node --test config-practice.test.ts
+$ cd config-practice &amp;&amp; npx eslint .     # 指摘を自分の目で見るとき</pre>
+<details class="hint"><summary>ヒント</summary><div class="inner"><p> 本文 2.4節の <code>layers</code> とほぼ同じ形です。<code>defineConfig(…)</code> に、オブジェクトを3つ並べます。</p></div></details>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<div class="sim" data-sim="so-ex2-1"></div>
+<p>設定のオブジェクトを3つ並べます（本文 2.4節）。</p>
+<div class="tbl"><table><tr><th>オブジェクト</th><th>役割</th></tr><tr><td><code>{ ignores: [&#x27;generated/**&#x27;] }</code></td><td><code>files</code> の無い <code>ignores</code> だけのものは、全体から外す</td></tr><tr><td><code>{ files: [&#x27;**/*.js&#x27;], extends, languageOptions, rules }</code></td><td>すべての <code>.js</code> の決まり</td></tr><tr><td><code>{ files: [&#x27;scripts/**&#x27;], rules: { &#x27;no-console&#x27;: &#x27;off&#x27; } }</code></td><td>後ろに書いたので、前の <code>&#x27;error&#x27;</code> に勝つ</td></tr></table></div>
+<p>つまずきやすい所:</p>
+<ul><li><code>ignores</code> を、2つ目のオブジェクト（<code>files</code> のあるもの）の中に書いても、このテストは通ります。その書き方は「このオブジェクトの決まりを、<code>generated/</code> には当てない」の意味で、<code>generated/api.js</code> に当てる設定が1つも無くなるので、結果として lint されません。ただし、後で <code>files</code> の広い設定（<code>**/*</code> など）を足すと、また lint され始めます。「全体から外す」と決めたものは、<code>ignores</code> だけのオブジェクトに書くほうが、意図がはっきりします。</li><li><code>scripts/</code> のオブジェクトを2つ目より<strong>前</strong>に書くと、後ろの <code>&#x27;no-console&#x27;: &#x27;error&#x27;</code> が勝ち、<code>scripts/seed.js</code> に指摘が出ます。</li><li><code>globals</code> を書かないと、<code>console</code> が <code>no-undef</code>（error）になります。<code>no-console</code> を止めた <code>scripts/seed.js</code> でも、<code>no-undef</code> は残ります。</li></ul>
+<div class="ans-file" id="f-solutions-config-practice-eslint-config-js"><pre class="code js" data-cap="solutions/config-practice/eslint.config.js">// 練習問題2の模範解答: 決まりどおりの ESLint の設定
+// 確かめ方（exercises で）: MODULE=../solutions/config-practice/eslint.config.js node --test config-practice.test.ts
+import js from &#x27;@eslint/js&#x27;;
+import { defineConfig } from &#x27;eslint/config&#x27;;
+
+export default defineConfig(
+  // 追加: 道具が作ったファイルは lint しない（files の無い ignores だけのオブジェクトは、全体から外す）
+  { ignores: [&#x27;generated/**&#x27;] },
+  {
+    files: [&#x27;**/*.js&#x27;],
+    // 追加: JavaScript のおすすめのルール（no-unused-vars・no-undef など）
+    extends: [js.configs.recommended],
+    // 追加: console を「読むだけのグローバル変数」として知らせる（知らせないと no-undef になる）
+    languageOptions: { globals: { console: &#x27;readonly&#x27; } },
+    rules: {
+      eqeqeq: &#x27;error&#x27;,
+      &#x27;no-console&#x27;: &#x27;error&#x27;,
+      &#x27;prefer-const&#x27;: &#x27;warn&#x27;,
+    },
+  },
+  // 追加: 後に書いた設定が勝つ。scripts/ だけ no-console を止める
+  {
+    files: [&#x27;scripts/**&#x27;],
+    rules: { &#x27;no-console&#x27;: &#x27;off&#x27; },
+  },
+);</pre></div>
+</div></details>
+</div>
+<div class="ex" id="ex3">
+<h3 data-toc="3 GitHub Actions のワークフロー"><span class="badge b-basic">基本</span>問題3 GitHub Actions のワークフロー<label class="check"><input type="checkbox" data-done="ex3">できた</label></h3>
+<div class="meta">本文 7.1・7.2 ／ 使うファイル: <a href="#f-exercises-ci-yml">ci.yml</a>、<a href="#f-exercises-ci-test-ts">ci.test.ts</a></div>
+<p><a href="#f-exercises-ci-yml">ci.yml</a> に、次のワークフローを書いてください。</p>
+<div class="tbl"><table><tr><th>項目</th><th>決まり</th></tr><tr><td>名前</td><td><code>CI</code></td></tr><tr><td>動くとき</td><td><code>main</code> への push と、プルリクエスト</td></tr><tr><td><code>GITHUB_TOKEN</code> の権限</td><td><code>contents: read</code> だけ</td></tr><tr><td>ジョブ</td><td>名前は <code>check</code>。<code>ubuntu-latest</code> で動かし、10 分で打ち切る</td></tr><tr><td>手順</td><td><code>actions/checkout@v5</code> → <code>actions/setup-node@v5</code>（Node.js 24、npm のキャッシュ）→ <code>npm ci --ignore-scripts</code> → <code>npm run check</code></td></tr></table></div>
+<pre class="code sh">$ node --test ci.test.ts</pre>
+<details class="hint"><summary>ヒント</summary><div class="inner"><p> 本文 7.2節の <code>samples/github/workflows/ci.yml</code> から、<code>concurrency</code> と <code>npm audit</code> の手順を除いた形です。YAML のインデントはスペース2個で、タブは使えません（7.1節）。</p></div></details>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<div class="sim" data-sim="so-ex3-1"></div>
+<p>本文 7.2節の見本から、<code>concurrency</code> と <code>npm audit</code> を除いた形です。</p>
+<p>つまずきやすい所:</p>
+<ul><li><code>on:</code> の下の <code>pull_request:</code> は、値を書かずに <code>:</code> で終わります。YAML では、これは「値が <code>null</code> のキー」で、GitHub は「すべてのプルリクエスト」と読みます。</li><li><code>node-version: 24</code> は数、<code>node-version: &#x27;24&#x27;</code> は文字列です。GitHub はどちらでも動きますが、テストは数で比べています。</li><li>インデントにタブを使うと、YAML として読めません。</li></ul>
+<div class="ans-file" id="f-solutions-ci-yml"><pre class="code sh-file" data-cap="solutions/ci.yml"># 練習問題3の模範解答: GitHub Actions のワークフロー
+# 確かめ方（exercises で）: MODULE=../solutions/ci.yml node --test ci.test.ts
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - run: npm run check</pre></div>
+</div></details>
+</div>
+<div class="ex" id="ex4">
+<h3 data-toc="4 考えて答える"><span class="badge b-basic">基本</span>問題4 考えて答える<label class="check"><input type="checkbox" data-done="ex4">できた</label></h3>
+<div class="meta">本文 2・5・6・7 ／ 使うファイル: <a href="#f-exercises-predict-md">predict.md</a></div>
+<p><a href="#f-exercises-predict-md">predict.md</a> の問いに答えてください。終了コードは、<code>echo $?</code> で確かめられます。</p>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<h5>問1 warning と終了コード</h5>
+<div class="sim" data-sim="so-ex4-1"></div>
+<ol><li><strong>0</strong>（成功）。warning は、終了コードを変えません。</li><li><strong>1</strong>。<code>--max-warnings 0</code> は「warning が 0 個より多ければ失敗」の意味です。</li><li>CI では <code>--max-warnings 0</code> を付けます。付けないと、warning は CI を止めないので、誰も直さずに増えていき、大事な warning が埋もれます（本文 2.3節）。</li></ol>
+<h5>問2 &amp;&amp; と ;</h5>
+<ol><li><code>&amp;&amp;</code> の書き方では、<code>lint</code> が失敗した所で止まるので、テストは<strong>動きません</strong>。<code>;</code> の書き方では、前の結果にかかわらず次を動かすので、テストは<strong>動きます</strong>。</li><li><code>&amp;&amp;</code> では 0 以外（<code>lint</code> の失敗の終了コード）。<code>;</code> では、<strong>最後のコマンド（<code>npm test</code>）の終了コード</strong>になるので、テストが通れば 0 です。</li><li>lint が失敗しているのに、<code>npm run check</code> が 0 で終わるので、CI が<strong>緑（成功）</strong>になります。失敗を見逃します。CI は終了コードだけを見ます（本文6節）。</li></ol>
+<h5>問3 ESLint と Prettier がぶつかると</h5>
+<p>執筆の環境で、<code>.prettierrc.json</code> が <code>{ &quot;singleQuote&quot;: true }</code>、ESLint の設定が <code>quotes: [&#x27;error&#x27;, &#x27;double&#x27;]</code> で確かめました。</p>
+<div class="sim" data-sim="so-ex4-2"></div>
+<ol><li>Prettier が <code>&#x27;</code> にした文字列を、ESLint が error にします。</li><li>ESLint が <code>&quot;</code> に直した文字列を、Prettier が「整っていない」とします。片方を直すともう片方が失敗し、<code>npm run check</code> がいつまでも通りません。</li><li><code>eslint-config-prettier</code> は、見た目のルールを <code>off</code> にする設定です。設定は<strong>後に書いたものほど強い</strong>ので、最後に置くと、前のおすすめの設定が on にした見た目のルールを、確実に off にできます。途中に置くと、後ろの設定がまた on にすることがあります（本文 5.2節）。なお、この問いのように自分の <code>rules</code> に書いたルールは、<code>extends</code> より強いので、<code>eslint-config-prettier</code> でも止まりません。見た目のルールは、自分でも書かないようにします。</li></ol>
+<h5>問4 CI のあれこれ</h5>
+<ol><li><code>npm ci</code> は、<code>package-lock.json</code> のとおりの版を入れ、<code>package.json</code> と食い違えば失敗します。始める前に <code>node_modules</code> を消すので、前の残りに左右されません。<code>npm install</code> は、範囲の中で版を選び直し、ロックファイルを書き換えることがあります（第3部 第14章）。CI では「手元と同じものを入れたか」を確かめたいので <code>npm ci</code> です。</li><li>npm がダウンロードしたパッケージを置いておく場所（<code>~/.npm</code>）を覚えておきます。<code>node_modules</code> ではありません。キーは <code>package-lock.json</code> の中身から作られるので、ロックファイルが変わらない間は、次の実行でダウンロードを省けます（<code>npm ci</code> は、それでも <code>node_modules</code> を毎回作り直します）。</li><li><code>GITHUB_TOKEN</code> に、リポジトリの設定（Settings → Actions → General の Workflow permissions）の既定の権限が付きます。古いリポジトリや組織の設定によっては、書き込みの権限が付いていることがあり、ワークフローの中で動くもの（依存パッケージの install scripts など）にその権限を使われる恐れがあります。必要な権限だけを書いておけば、設定に左右されません（本文 7.2節）。</li></ol>
+
+</div></details>
+</div>
+<div class="ex" id="ex5">
+<h3 data-toc="5 …ByTestId を見つける ESLint のルール"><span class="badge b-app">応用</span>問題5 …ByTestId を見つける ESLint のルール<label class="check"><input type="checkbox" data-done="ex5">できた</label></h3>
+<div class="meta">本文 4 ／ 使うファイル: <a href="#f-exercises-rules-prefer-role-query-ts">rules/prefer-role-query.ts</a>、<a href="#f-exercises-prefer-role-query-test-ts">prefer-role-query.test.ts</a></div>
+<p>第58章で、テストでは「役割と名前で探す（<code>getByRole</code>）」を使い、<code>data-testid</code> で探すのは最後の手段にしました。<a href="#f-exercises-rules-prefer-role-query-ts">rules/prefer-role-query.ts</a> に、<code>…ByTestId</code> で探している所を指摘するルールを書いてください。</p>
+<p>要件:</p>
+<ul><li>関数を<strong>呼び出している</strong>所で、名前が <code>getByTestId</code>・<code>queryByTestId</code>・<code>findByTestId</code> と、それぞれの <code>All</code> 付き（<code>getAllByTestId</code> など）のものを指摘する</li><li><code>getByTestId(…)</code> のような直接の呼び出しも、<code>screen.getByTestId(…)</code>・<code>page.getByTestId(…)</code>・<code>within(list).getAllByTestId(…)</code> のような <code>.</code> の後ろの呼び出しも指摘する</li><li>指摘は <code>messageId: &#x27;preferRole&#x27;</code>、<code>data: { name: 関数の名前 }</code>。場所（<code>node</code>）は関数の名前の部分（<code>screen.getByTestId</code> なら <code>getByTestId</code> の所。8 文字目から）</li><li>呼び出していないもの（<code>const getByTestId = 1;</code>）や、名前が違うもの（<code>getByTestIdOrRole</code>）は指摘しない</li></ul>
+<pre class="code sh">$ node --test prefer-role-query.test.ts</pre>
+<details class="hint"><summary>ヒント</summary><div class="inner"><p> 本文 4.2節の <code>no-focused-tests</code> と同じく <code>CallExpression</code> を見ます。<code>callee</code> は、直接の呼び出しなら <code>Identifier</code>、<code>.</code> の後ろなら <code>MemberExpression</code>（その <code>property</code> が名前）です（4.2節の後の表）。名前は、正規表現 <code>/^(?:get|query|find)(?:All)?ByTestId$/</code> で調べられます。</p></div></details>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<div class="sim" data-sim="so-ex5-1"></div>
+<p><code>callee</code> が <code>Identifier</code> なら名前そのもの、<code>MemberExpression</code> なら <code>property</code> を、名前の部品（<code>target</code>）として取り出し、正規表現で調べます。<code>context.report</code> の <code>node</code> を <code>target</code> にしたので、<code>screen.getByTestId(…)</code> では 8 文字目（<code>getByTestId</code> の所）が指摘されます。</p>
+<p>つまずきやすい所:</p>
+<ul><li><code>Identifier</code> を見るルール（<code>Identifier(node) { … }</code>）にすると、<code>const getByTestId = 1;</code> の変数の名前まで指摘してしまいます。<strong>呼び出し</strong>（<code>CallExpression</code>）から始めます。</li><li>名前を <code>name.endsWith(&#x27;ByTestId&#x27;)</code> で調べても、テストは通ります。正規表現にすると、<code>getByTestIdOrRole</code> のような名前を確実に外せて、どの名前を指摘するかが一目で分かります。</li><li><code>callee.property.type === &#x27;Identifier&#x27;</code> を確かめないと、<code>obj[&#x27;getByTestId&#x27;]()</code> のような書き方（<code>property</code> が <code>Literal</code>）で <code>name</code> が無く、型のエラーになります。</li></ul>
+<div class="ans-file" id="f-solutions-rules-prefer-role-query-ts"><pre class="code js" data-cap="solutions/rules/prefer-role-query.ts">// 練習問題5の模範解答: 「…ByTestId で探す」を見つけて、役割と名前で探すように促す ESLint のルール
+// 確かめ方（exercises で）: MODULE=../solutions/rules/prefer-role-query.ts node --test prefer-role-query.test.ts
+import type { Rule } from &#x27;eslint&#x27;;
+
+// 追加: get・query・find、All があってもなくても、ByTestId で終わる名前
+const TEST_ID_QUERY = /^(?:get|query|find)(?:All)?ByTestId$/;
+
+const rule: Rule.RuleModule = {
+  meta: {
+    type: &#x27;suggestion&#x27;,
+    docs: { description: &#x27;…ByTestId ではなく、役割と名前で探す&#x27; },
+    messages: { preferRole: &#x27;{{name}} ではなく、役割と名前で探す（getByRole など）を使ってください&#x27; },
+    schema: [],
+  },
+  create(context) {
+    return {
+      CallExpression(node) {
+        // 追加: getByTestId(…) なら関数の名前そのもの、screen.getByTestId(…) なら . の後ろの名前を見る
+        const callee = node.callee;
+        const target =
+          callee.type === &#x27;Identifier&#x27;
+            ? callee
+            : callee.type === &#x27;MemberExpression&#x27; &amp;&amp; callee.property.type === &#x27;Identifier&#x27;
+              ? callee.property
+              : undefined;
+        if (target &amp;&amp; TEST_ID_QUERY.test(target.name)) {
+          context.report({ node: target, messageId: &#x27;preferRole&#x27;, data: { name: target.name } });
+        }
+      },
+    };
+  },
+};
+
+export default rule;</pre></div>
+</div></details>
+</div>
+<div class="ex" id="ex6">
+<h3 data-toc="6 PostgreSQL と E2E のジョブを足したワークフロー"><span class="badge b-app">応用</span>問題6 PostgreSQL と E2E のジョブを足したワークフロー<label class="check"><input type="checkbox" data-done="ex6">できた</label></h3>
+<div class="meta">本文 7.3 ／ 使うファイル: <a href="#f-exercises-ci-full-yml">ci-full.yml</a>、<a href="#f-exercises-ci-full-test-ts">ci-full.test.ts</a></div>
+<p>問題3の <code>ci.yml</code> の中身を <a href="#f-exercises-ci-full-yml">ci-full.yml</a> にコピーしてから、次のものを足してください。</p>
+<div class="tbl"><table><tr><th>足すもの</th><th>決まり</th></tr><tr><td><code>concurrency</code></td><td><code>group: ci-${{ github.ref }}</code>、<code>cancel-in-progress: true</code></td></tr><tr><td><code>check</code> のサービス</td><td>名前は <code>postgres</code>。イメージ <code>postgres:18</code>、環境変数 <code>POSTGRES_USER: app</code>・<code>POSTGRES_PASSWORD: dev-only-password</code>・<code>POSTGRES_DB: taskapi</code>、ポート <code>&#x27;5433:5432&#x27;</code>、<code>options</code> に <code>--health-cmd pg_isready</code> を含める</td></tr><tr><td><code>check</code> の環境変数</td><td><code>DATABASE_URL: postgres://app:dev-only-password@127.0.0.1:5433/taskapi</code>（ジョブの <code>env</code>）</td></tr><tr><td>ジョブ <code>e2e</code></td><td><code>check</code> が通ってから動く。<code>ubuntu-latest</code>、15 分で打ち切る</td></tr><tr><td><code>e2e</code> の手順</td><td>checkout → setup-node（<code>check</code> と同じ）→ <code>npm ci --ignore-scripts</code> → <code>npx playwright install --with-deps chromium</code> → <code>npx playwright test</code> → 失敗したときだけ <code>actions/upload-artifact@v4</code>（<code>name: playwright-results</code>、<code>path: test-results</code>、<code>retention-days: 7</code>）</td></tr></table></div>
+<pre class="code sh">$ node --test ci-full.test.ts</pre>
+<details class="hint"><summary>ヒント</summary><div class="inner"><p> 本文 7.3節。パスワードは練習用の <code>dev-only-password</code> なのでそのまま書いていますが、本物の秘密の値はワークフローに書かず、GitHub の Secrets に入れます（本文 7.3節の注意）。</p></div></details>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<div class="sim" data-sim="so-ex6-1"></div>
+<p>本文 7.3節の2つの部品（<code>services</code> と <code>needs</code>）を組み合わせた形です。</p>
+<p>つまずきやすい所:</p>
+<ul><li><code>ports</code> の <code>&#x27;5433:5432&#x27;</code> は、引用符で囲みます。YAML 1.1 の読み方をする道具では、<code>&#x27;22:22&#x27;</code> のように <code>:</code> で区切った数（後ろが 60 未満）が、60進数の1つの数として読まれることがあります。ポートの組は、いつも引用符で囲む、と決めておくと安全です（Docker Compose の説明も同じことを勧めています）。</li><li><code>options: &gt;-</code> は、「次の行から、改行を空白にしてつなげた1つの文字列」の意味です（YAML の折り返し）。<code>--health-cmd pg_isready</code> などを、読みやすく行に分けて書けます。</li><li><code>if: failure()</code> が無いと、前の手順が失敗した時点でジョブが止まり、アップロードの手順は動きません。「失敗したときだけ動かす」には、<code>if: failure()</code> が要ります。</li></ul>
+<div class="ans-file" id="f-solutions-ci-full-yml"><pre class="code sh-file" data-cap="solutions/ci-full.yml"># 練習問題6の模範解答: PostgreSQL と E2E のジョブを足したワークフロー
+# 確かめ方（exercises で）: MODULE=../solutions/ci-full.yml node --test ci-full.test.ts
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+# 追加: 同じブランチ（github.ref）で新しく動いたら、古いほうを止める
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # 追加: ジョブのそばで動かすコンテナ。第6部の compose.yaml と同じ設定にする
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: app
+          POSTGRES_PASSWORD: dev-only-password
+          POSTGRES_DB: taskapi
+        ports:
+          - &#x27;5433:5432&#x27;
+        # 起動しきるまで、手順を始めない
+        options: &gt;-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    # 追加: このジョブのすべての手順で使える環境変数
+    env:
+      DATABASE_URL: postgres://app:dev-only-password@127.0.0.1:5433/taskapi
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - run: npm run check
+
+  # 追加: E2E は遅いので別のジョブにし、check が通ってから動かす
+  e2e:
+    needs: check
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --ignore-scripts
+      # ブラウザと、ブラウザが要る Linux のライブラリを入れる
+      - run: npx playwright install --with-deps chromium
+      - run: npx playwright test
+      # 失敗したときだけ、トレースなどをダウンロードできるように残す
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: playwright-results
+          path: test-results
+          retention-days: 7</pre></div>
+</div></details>
+</div>
+<div class="ex" id="ex7">
+<h3 data-toc="7 ESLint の結果を、GitHub の注釈に変える"><span class="badge b-app">応用</span>問題7 ESLint の結果を、GitHub の注釈に変える<label class="check"><input type="checkbox" data-done="ex7">できた</label></h3>
+<div class="meta">本文 9 ／ 使うファイル: <a href="#f-exercises-annotate-ts">annotate.ts</a>、<a href="#f-exercises-annotate-test-ts">annotate.test.ts</a></div>
+<p>本文9節の「注釈の行」（<code>::error file=…,line=…,col=…,title=…::文</code>）を、ESLint の JSON の結果から作るコマンドを、<a href="#f-exercises-annotate-ts">annotate.ts</a> に書いてください。コマンドとして動かす部分（<code>import.meta.main</code> の所）と、JSON を確かめる Zod のスキーマは書いてあります。書くのは2つの関数です。</p>
+<div class="tbl"><table><tr><th>関数</th><th>決まり</th></tr><tr><td><code>toAnnotations(results, cwd)</code></td><td>指摘1つを1行にする。severity が 2 なら <code>::error</code>、1 なら <code>::warning</code>。<code>file</code> は <code>cwd</code> から数えた場所で、区切りは <code>/</code>。<code>title</code> はルールの名前（<code>ruleId</code> が <code>null</code> なら <code>ESLint</code>）。指摘の無いファイルは何も出さない</td></tr><tr><td>（書き換え）</td><td><code>::</code> の後ろの文では、<code>%</code> → <code>%25</code>、<code>\r</code> → <code>%0D</code>、<code>\n</code> → <code>%0A</code>。<code>file</code> と <code>title</code> の値では、さらに <code>:</code> → <code>%3A</code>、<code>,</code> → <code>%2C</code></td></tr><tr><td><code>summarize(results)</code></td><td><code>{ errors, warnings }</code>（severity 2 と 1 の数）</td></tr></table></div>
+<pre class="code sh">$ node --test annotate.test.ts</pre>
+<p>できたら、問題1のひな形で試してみます（<code>lint-me</code> は直す前の形に戻しておくか、別の所にコピーして試します）。</p>
+<div class="sim" data-sim="ex-ex7-1"></div>
+<details class="hint"><summary>ヒント</summary><div class="inner"><p> 場所は <code>path.relative(cwd, filePath)</code>（第3部 第15章）。書き換えは <code>replaceAll</code>。<code>%</code> を<strong>最初に</strong>書き換えないと、後で足した <code>%0A</code> の <code>%</code> まで書き換えてしまいます。</p></div></details>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<div class="sim" data-sim="so-ex7-1"></div>
+<p>問題1のひな形で動かした結果です（執筆の環境で確かめました。ESLint の文の最後には <code>.</code> が付きます）。</p>
+<div class="sim" data-sim="so-ex7-2"></div>
+<p>つまずきやすい所:</p>
+<ul><li><code>%</code> を最後に書き換えると、先に足した <code>%0A</code> が <code>%250A</code> になります。<code>%</code> を最初に書き換えます。</li><li><code>file</code> の値に <code>,</code> があると、GitHub は <code>,</code> を次の項目との区切りと読みます。値の中の <code>,</code> と <code>:</code> は書き換えます。<code>::</code> の後ろの文には区切りが無いので、<code>,</code> と <code>:</code> はそのままです。</li><li><code>path.relative</code> は、Windows では <code>\</code> で区切ります。GitHub はリポジトリの中の場所を <code>/</code> で書くので、<code>split(path.sep).join(&#x27;/&#x27;)</code> で直しておきます（Mac と Linux では何も変わりません）。</li><li>コマンドとして動かす部分は、外から来た JSON を Zod で確かめてから使っています（第7部 第38章）。ESLint の版で JSON の形が変わっても、黙って間違った行を出すのではなく、例外で止まります。</li></ul>
+<div class="ans-file" id="f-solutions-annotate-ts"><pre class="code js" data-cap="solutions/annotate.ts">// 練習問題7の模範解答: ESLint の結果（JSON）を、GitHub Actions の「注釈」の行に変える
+// 確かめ方（exercises で）: MODULE=../solutions/annotate.ts node --test annotate.test.ts
+import { readFile } from &#x27;node:fs/promises&#x27;;
+import path from &#x27;node:path&#x27;;
+import { z } from &#x27;zod&#x27;;
+
+export interface LintMessage {
+  ruleId: string | null;
+  /** 1 = warn、2 = error */
+  severity: number;
+  message: string;
+  line: number;
+  column: number;
+}
+
+export interface LintResult {
+  filePath: string;
+  messages: LintMessage[];
+}
+
+/** 結果を、注釈の行（::error file=…::…）の配列にする。ファイルの場所は cwd から数えた形にする */
+export function toAnnotations(results: LintResult[], cwd: string): string[] {
+  const lines: string[] = [];
+  for (const result of results) {
+    // 追加: GitHub は、リポジトリの直下から数えた場所で、どのファイルかを知る
+    const file = path.relative(cwd, result.filePath).split(path.sep).join(&#x27;/&#x27;);
+    for (const m of result.messages) {
+      const level = m.severity === 2 ? &#x27;error&#x27; : &#x27;warning&#x27;;
+      const props = `file=${escapeProperty(file)},line=${m.line},col=${m.column},title=${escapeProperty(m.ruleId ?? &#x27;ESLint&#x27;)}`;
+      lines.push(`::${level} ${props}::${escapeData(m.message)}`);
+    }
+  }
+  return lines;
+}
+
+// 追加: :: の後ろ（メッセージ）では、% と改行を書き換える。% を最初に（後で足した % を書き換えないように）
+function escapeData(text: string): string {
+  return text.replaceAll(&#x27;%&#x27;, &#x27;%25&#x27;).replaceAll(&#x27;\r&#x27;, &#x27;%0D&#x27;).replaceAll(&#x27;\n&#x27;, &#x27;%0A&#x27;);
+}
+
+// 追加: file=…,title=… の値では、区切りに使う , と : も書き換える
+function escapeProperty(text: string): string {
+  return escapeData(text).replaceAll(&#x27;:&#x27;, &#x27;%3A&#x27;).replaceAll(&#x27;,&#x27;, &#x27;%2C&#x27;);
+}
+
+/** error と warning の数 */
+export function summarize(results: LintResult[]): { errors: number; warnings: number } {
+  const all = results.flatMap((r) =&gt; r.messages);
+  return {
+    errors: all.filter((m) =&gt; m.severity === 2).length,
+    warnings: all.filter((m) =&gt; m.severity === 1).length,
+  };
+}
+
+// ESLint の JSON のうち、使う所だけ（外から読むものは Zod で確かめる）
+const Results = z.array(
+  z.object({
+    filePath: z.string(),
+    messages: z.array(
+      z.object({
+        ruleId: z.string().nullable(),
+        severity: z.number(),
+        message: z.string(),
+        line: z.number().default(1),
+        column: z.number().default(1),
+      }),
+    ),
+  }),
+);
+
+// コマンドとして動かしたとき（書き換えなくてよい）
+if (import.meta.main) {
+  const file = process.argv[2];
+  if (file === undefined) {
+    console.error(&#x27;使い方: node annotate.ts &lt;eslint の JSON のファイル&gt;&#x27;);
+    process.exitCode = 2;
+  } else {
+    const results = Results.parse(JSON.parse(await readFile(file, &#x27;utf8&#x27;)));
+    for (const line of toAnnotations(results, process.cwd())) console.log(line);
+    const { errors, warnings } = summarize(results);
+    console.log(`error ${errors} 個、warning ${warnings} 個`);
+    if (errors &gt; 0) process.exitCode = 1;
+  }
+}</pre></div>
+</div></details>
+</div>
+<div class="ex" id="ex8">
+<h3 data-toc="8 「決まった時間だけ待つ」を見つけるルール"><span class="badge b-adv">発展</span>問題8 「決まった時間だけ待つ」を見つけるルール<label class="check"><input type="checkbox" data-done="ex8">できた</label></h3>
+<div class="meta">本文 4, 第58章 7節 ／ 使うファイル: <a href="#f-exercises-rules-no-fixed-wait-ts">rules/no-fixed-wait.ts</a>、<a href="#f-exercises-no-fixed-wait-test-ts">no-fixed-wait.test.ts</a></div>
+<p>第58章 7節で、テストの中で決まった時間だけ待つ（<code>await new Promise((r) =&gt; setTimeout(r, 50))</code>）と、遅いマシンではときどき失敗し、速いマシンでは無駄に遅くなる、と学びました。<a href="#f-exercises-rules-no-fixed-wait-ts">rules/no-fixed-wait.ts</a> に、それを見つけるルールを書いてください。</p>
+<p>要件:</p>
+<div class="tbl"><table><tr><th>指摘するもの</th><th>messageId</th><th>場所（<code>node</code>）</th></tr><tr><td><code>new Promise(関数)</code> の、その関数の中で<strong>直接</strong>呼んだ <code>setTimeout(…)</code></td><td><code>sleep</code>（<code>data: { ms }</code>。<code>ms</code> は2つ目の引数のソースの文字列。無ければ <code>&#x27;0&#x27;</code>）</td><td><code>new Promise(…)</code> の部品（<code>await new Promise…</code> なら 7 文字目から）</td></tr><tr><td><code>○○.waitForTimeout(…)</code>（Playwright）</td><td><code>waitForTimeout</code></td><td>呼び出しの部品</td></tr></table></div>
+<p>指摘しないもの:</p>
+<ul><li>Promise の外の <code>setTimeout(done, 100)</code>（タイマーそのものを試すテストなど）</li><li><code>new Promise</code> の関数の中の、<strong>さらに別の関数の中</strong>の <code>setTimeout</code>（<code>emitter.on(&#x27;ready&#x27;, () =&gt; { setTimeout(resolve, 0); })</code> は、いつ呼ばれるか分からない）</li><li><code>new Thing((resolve) =&gt; setTimeout(resolve, 50))</code> のように、<code>Promise</code> ではない <code>new</code></li></ul>
+<pre class="code sh">$ node --test no-fixed-wait.test.ts</pre>
+<details class="hint"><summary>ヒント</summary><div class="inner"><p> <code>setTimeout</code> の <code>CallExpression</code> を見つけたら、<code>context.sourceCode.getAncestors(node)</code> で囲む部品をたどり、<strong>いちばん近い</strong>関数（<code>ArrowFunctionExpression</code> か <code>FunctionExpression</code>）を探します（配列は外から順なので、後ろから探す <code>findLast</code> が使えます）。その関数のすぐ外が <code>NewExpression</code> で、<code>callee</code> が <code>Promise</code> という名前の <code>Identifier</code>、1つ目の引数がその関数なら、指摘します。<code>ms</code> は <code>context.sourceCode.getText(引数)</code>（本文 4.2節の後の表）。</p></div></details>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<div class="sim" data-sim="so-ex8-1"></div>
+<p><code>setTimeout(r, 50)</code> から外へ、次の順で調べます。</p>
+<div class="tbl"><table><tr><th>調べること</th><th><code>await new Promise((r) =&gt; setTimeout(r, 50))</code> では</th></tr><tr><td><code>getAncestors</code> の中で、いちばん近い関数</td><td><code>(r) =&gt; setTimeout(r, 50)</code></td></tr><tr><td>そのすぐ外の部品</td><td><code>new Promise(…)</code>（<code>NewExpression</code>）</td></tr><tr><td><code>callee</code> が <code>Promise</code> という名前か</td><td>はい</td></tr><tr><td>1つ目の引数が、その関数か</td><td>はい → 指摘する</td></tr></table></div>
+<p>つまずきやすい所:</p>
+<ul><li><code>findLast</code> ではなく <code>find</code>（前から探す）にすると、<strong>いちばん外側</strong>の関数が見つかります。<code>new Promise((resolve) =&gt; { emitter.on(&#x27;ready&#x27;, () =&gt; { setTimeout(resolve, 0); }); })</code> では、外側の <code>(resolve) =&gt; …</code> が見つかって指摘してしまいます。いちばん近い関数を見るので、後ろから探します。</li><li>「<code>setTimeout</code> の祖先のどこかに <code>new Promise</code> があれば指摘」にすると、同じ理由で、別の関数の中の <code>setTimeout</code> まで指摘します。</li><li><code>parent.arguments[0] === fn</code> は、部品が<strong>同じもの</strong>かを比べています（同じ形の別のものではない）。AST の部品はオブジェクトなので、<code>===</code> で比べられます。</li><li><code>ms</code> の <code>data</code> は文字列なので、<code>50</code> ではなく <code>&#x27;50&#x27;</code>、変数なら <code>&#x27;DELAY&#x27;</code> です。引数が無いときの <code>setTimeout(r)</code> は、ブラウザも Node.js も 0ms（実際には 1ms 以上）として扱うので、<code>&#x27;0&#x27;</code> にします。</li></ul>
+<p>別解: <code>NewExpression</code> から始めて、<code>callee</code> が <code>Promise</code> なら、1つ目の引数の関数の本体を調べる書き方もあります。ただし、本体の中の文をたどって <code>setTimeout</code> を探す（さらに別の関数の中には入らない）処理を自分で書くことになるので、<code>setTimeout</code> から外へたどるほうが短く書けます。</p>
+<div class="ans-file" id="f-solutions-rules-no-fixed-wait-ts"><pre class="code js" data-cap="solutions/rules/no-fixed-wait.ts">// 練習問題8の模範解答: テストの中の「決まった時間だけ待つ」を見つける ESLint のルール
+// 確かめ方（exercises で）: MODULE=../solutions/rules/no-fixed-wait.ts node --test no-fixed-wait.test.ts
+import type { Rule } from &#x27;eslint&#x27;;
+
+const rule: Rule.RuleModule = {
+  meta: {
+    type: &#x27;problem&#x27;,
+    docs: { description: &#x27;テストの中で、決まった時間だけ待たない&#x27; },
+    messages: {
+      sleep: &#x27;決まった時間（{{ms}}ms）待つ代わりに、findBy… や await expect(…) のように、そうなるまで待つ書き方にしてください&#x27;,
+      waitForTimeout: &#x27;page.waitForTimeout は使わず、await expect(ロケーター)… で、そうなるまで待ってください&#x27;,
+    },
+    schema: [],
+  },
+  create(context) {
+    return {
+      CallExpression(node) {
+        const callee = node.callee;
+
+        // 追加: page.waitForTimeout(…)（Playwright の、決まった時間待つ関数）
+        if (callee.type === &#x27;MemberExpression&#x27; &amp;&amp; callee.property.type === &#x27;Identifier&#x27; &amp;&amp; callee.property.name === &#x27;waitForTimeout&#x27;) {
+          context.report({ node, messageId: &#x27;waitForTimeout&#x27; });
+          return;
+        }
+
+        // 追加: setTimeout(…) を見つけたら、いちばん近い外側の関数を探す
+        if (callee.type !== &#x27;Identifier&#x27; || callee.name !== &#x27;setTimeout&#x27;) return;
+        const ancestors = context.sourceCode.getAncestors(node);
+        const fn = ancestors.findLast((a) =&gt; a.type === &#x27;ArrowFunctionExpression&#x27; || a.type === &#x27;FunctionExpression&#x27;);
+        if (fn === undefined) return;
+
+        // 追加: その関数が new Promise(…) の1つ目の引数（executor）なら、「決まった時間だけ待つ Promise」
+        const parent = ancestors[ancestors.indexOf(fn) - 1];
+        if (
+          parent?.type === &#x27;NewExpression&#x27; &amp;&amp;
+          parent.callee.type === &#x27;Identifier&#x27; &amp;&amp;
+          parent.callee.name === &#x27;Promise&#x27; &amp;&amp;
+          parent.arguments[0] === fn
+        ) {
+          const delay = node.arguments[1];
+          const ms = delay === undefined ? &#x27;0&#x27; : context.sourceCode.getText(delay);
+          context.report({ node: parent, messageId: &#x27;sleep&#x27;, data: { ms } });
+        }
+      },
+    };
+  },
+};
+
+export default rule;</pre></div>
+</div></details>
+</div>
+<div class="pager"><a href="#text">← 本文に戻る</a><span></span></div>
+</article>
+</section>
+<section class="view" id="view-samples" data-view="samples" hidden>
+<article>
+<h2 id="samples-top" data-toc="サンプルの一覧">第59章 サンプル</h2>
+<div class="tbl"><table><tr><th>フォルダ</th><th>本文の節</th><th>中身</th></tr><tr><td><a href="#f-samples-demo-eslint-config-js">demo/</a></td><td>2〜6</td><td>練習用の小さなプロジェクトの、始めの形（わざと ESLint の指摘が出る）。<code>demo/</code> にコピーして直す</td></tr><tr><td><a href="#f-samples-layers-eslint-config-js">layers/</a></td><td>2.4</td><td>設定のオブジェクトを並べる練習用の、小さな JavaScript のプロジェクト（始めの形）。<code>layers/</code> にコピーして直す</td></tr><tr><td><a href="#f-samples-finished-eslint-config-js">finished/</a></td><td>2〜6</td><td><code>demo</code> と <code>layers</code> の完成形。<code>demo</code> の完成形は <code>npm run check</code> が通る</td></tr><tr><td><a href="#f-samples-github-dependabot-yml">github/</a></td><td>7・8</td><td>GitHub Actions のワークフロー（<code>ci.yml</code>）と Dependabot の設定の見本</td></tr></table></div>
+<p>ポートは使いません。部のフォルダ（<code>~/dev/part11</code>）の直下で <code>npx eslint .</code> を動かすと、<code>samples/demo/</code>・<code>samples/layers/</code> と練習問題1のひな形（<code>exercises/lint-me/</code>）の指摘が出ます。どちらも、わざと直す前の形にしてあるものです。</p>
+<h3 id="grp-samples" data-toc="samples/ のファイル">samples/ のファイル</h3>
+<div class="sample" id="f-samples-demo-eslint-config-js"><h4>samples/demo/eslint.config.js</h4><pre class="code js" data-cap="samples/demo/eslint.config.js">// 第59章 2節: 練習用の ESLint の設定（ここから、ルールを足していく）
+import js from &#x27;@eslint/js&#x27;;
+import { defineConfig } from &#x27;eslint/config&#x27;;
+import tseslint from &#x27;typescript-eslint&#x27;;
+
+export default defineConfig({
+  files: [&#x27;**/*.ts&#x27;],
+  extends: [js.configs.recommended, tseslint.configs.recommendedTypeChecked],
+  languageOptions: {
+    parserOptions: { projectService: true, tsconfigRootDir: import.meta.dirname },
+  },
+});</pre></div>
+<div class="sample" id="f-samples-demo-messy-ts"><h4>samples/demo/messy.ts</h4><pre class="code js" data-cap="samples/demo/messy.ts">// 第59章 5節: 書き方のそろっていないファイル（Prettier で整える）
+export const   colors = {red:&quot;#c00&quot;,green : &#x27;#0a0&#x27; ,
+  blue:&#x27;#00c&#x27;}
+export function pick( name:keyof typeof colors ){ return colors[ name ] }</pre></div>
+<div class="sample" id="f-samples-demo-orders-test-ts"><h4>samples/demo/orders.test.ts</h4><pre class="code js" data-cap="samples/demo/orders.test.ts">// 第59章 4節: 注文の合計のテスト（test.only が残っている）
+import { test } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import { total } from &#x27;./orders.ts&#x27;;
+
+test(&#x27;合計は、値段 × 数を足したもの&#x27;, () =&gt; {
+  assert.equal(total({ id: 1, items: [{ price: 100, qty: 2 }, { price: 50, qty: 1 }] }), 250);
+});
+
+test.only(&#x27;クーポン HALF なら半分&#x27;, () =&gt; {
+  assert.equal(total({ id: 1, items: [{ price: 100, qty: 2 }], coupon: &#x27;HALF&#x27; }), 100);
+});</pre></div>
+<div class="sample" id="f-samples-demo-orders-ts"><h4>samples/demo/orders.ts</h4><pre class="code js" data-cap="samples/demo/orders.ts">// 第59章 2節: 注文の合計（ESLint の指摘を、1つずつ直す）
+export interface Order {
+  id: number;
+  items: { price: number; qty: number }[];
+  coupon?: string;
+}
+
+export function total(order: Order): number {
+  const TAX = 1.1;
+  let sum = 0;
+  for (const item of order.items) {
+    sum += item.price * item.qty;
+  }
+  if (order.coupon == &#x27;HALF&#x27;) {
+    sum = sum / 2;
+  }
+  return sum;
+}
+
+export async function saveOrder(order: Order): Promise&lt;void&gt; {
+  fetch(&#x27;/api/orders&#x27;, { method: &#x27;POST&#x27;, body: JSON.stringify(order) });
+}
+
+export function parseOrder(text: string): Order {
+  return JSON.parse(text);
+}</pre></div>
+<div class="sample" id="f-samples-demo-slug-ts"><h4>samples/demo/slug.ts</h4><pre class="code js" data-cap="samples/demo/slug.ts">// 第59章 3節: URL に使う短い名前（スラッグ）か確かめる（第3部 第13章 練習問題6の正規表現）
+const SLUG = /^([a-z0-9]+-?)*[a-z0-9]+$/;
+
+export function isSlug(text: string): boolean {
+  return SLUG.test(text);
+}</pre></div>
+<div class="sample" id="f-samples-demo-tsconfig-json"><h4>samples/demo/tsconfig.json</h4><pre class="code js" data-cap="samples/demo/tsconfig.json">{
+  // 第59章 練習用の小さなプロジェクトの TypeScript の設定（部の直下の tsconfig.base.json と同じ中身。
+  // このフォルダを demo/ などにコピーしても動くように、extends を使わずに書いた）
+  &quot;compilerOptions&quot;: {
+    &quot;target&quot;: &quot;es2024&quot;,
+    &quot;lib&quot;: [&quot;es2024&quot;],
+    &quot;module&quot;: &quot;nodenext&quot;,
+    &quot;types&quot;: [&quot;node&quot;],
+    &quot;moduleDetection&quot;: &quot;force&quot;,
+    &quot;strict&quot;: true,
+    &quot;noUncheckedIndexedAccess&quot;: true,
+    &quot;noFallthroughCasesInSwitch&quot;: true,
+    &quot;erasableSyntaxOnly&quot;: true,
+    &quot;verbatimModuleSyntax&quot;: true,
+    &quot;allowImportingTsExtensions&quot;: true,
+    &quot;noEmit&quot;: true,
+    &quot;skipLibCheck&quot;: true
+  },
+  &quot;include&quot;: [&quot;**/*.ts&quot;]
+}</pre></div>
+<div class="sample" id="f-samples-finished-prettierignore"><h4>samples/finished/.prettierignore</h4><pre class="code sh-file" data-cap="samples/finished/.prettierignore"># Prettier で整えないもの
+coverage
+package-lock.json</pre></div>
+<div class="sample" id="f-samples-finished-prettierrc-json"><h4>samples/finished/.prettierrc.json</h4><pre class="code js" data-cap="samples/finished/.prettierrc.json">{
+  &quot;singleQuote&quot;: true,
+  &quot;printWidth&quot;: 120
+}</pre></div>
+<div class="sample" id="f-samples-finished-eslint-config-js"><h4>samples/finished/eslint.config.js</h4><pre class="code js" data-cap="samples/finished/eslint.config.js">// 第59章: 練習用の ESLint の設定の完成形
+import js from &#x27;@eslint/js&#x27;;
+import { defineConfig } from &#x27;eslint/config&#x27;;
+import prettier from &#x27;eslint-config-prettier/flat&#x27;;
+import regexp from &#x27;eslint-plugin-regexp&#x27;;
+import tseslint from &#x27;typescript-eslint&#x27;;
+import noFocusedTests from &#x27;./rules/no-focused-tests.ts&#x27;;
+
+export default defineConfig(
+  // lint しないフォルダ
+  { ignores: [&#x27;coverage/**&#x27;] },
+  {
+    files: [&#x27;**/*.ts&#x27;],
+    extends: [
+      js.configs.recommended,
+      tseslint.configs.recommendedTypeChecked,
+      // 3節: 正規表現の間違いと、ReDoS になる書き方を見つける
+      regexp.configs[&#x27;flat/recommended&#x27;],
+      // 5節: Prettier とぶつかる、書き方（見た目）のルールを止める。いちばん最後に置く
+      prettier,
+    ],
+    languageOptions: {
+      parserOptions: { projectService: true, tsconfigRootDir: import.meta.dirname },
+    },
+    // 4節: 自分で作ったルールを「local」という名前のプラグインとして登録する
+    plugins: { local: { rules: { &#x27;no-focused-tests&#x27;: noFocusedTests } } },
+    rules: {
+      // 2.3節: == と != を使わない
+      eqeqeq: &#x27;error&#x27;,
+      // 2.3節: node:test の test() は Promise を返すが、待たなくてよい（テストの道具が待つ）
+      &#x27;@typescript-eslint/no-floating-promises&#x27;: [
+        &#x27;error&#x27;,
+        {
+          allowForKnownSafeCalls: [
+            { from: &#x27;package&#x27;, package: &#x27;node:test&#x27;, name: [&#x27;test&#x27;, &#x27;it&#x27;, &#x27;describe&#x27;, &#x27;suite&#x27;] },
+          ],
+        },
+      ],
+      // 4節
+      &#x27;local/no-focused-tests&#x27;: &#x27;error&#x27;,
+    },
+  },
+);</pre></div>
+<div class="sample" id="f-samples-finished-messy-ts"><h4>samples/finished/messy.ts</h4><pre class="code js" data-cap="samples/finished/messy.ts">// 第59章 5節: 書き方のそろっていないファイル（Prettier で整えた完成形）
+export const colors = { red: &#x27;#c00&#x27;, green: &#x27;#0a0&#x27;, blue: &#x27;#00c&#x27; };
+export function pick(name: keyof typeof colors) {
+  return colors[name];
+}</pre></div>
+<div class="sample" id="f-samples-finished-orders-test-ts"><h4>samples/finished/orders.test.ts</h4><pre class="code js" data-cap="samples/finished/orders.test.ts">// 第59章 4節: 注文の合計のテスト（test.only を消した完成形）
+import { test } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import { total } from &#x27;./orders.ts&#x27;;
+
+test(&#x27;合計は、値段 × 数を足したもの&#x27;, () =&gt; {
+  assert.equal(
+    total({
+      id: 1,
+      items: [
+        { price: 100, qty: 2 },
+        { price: 50, qty: 1 },
+      ],
+    }),
+    250,
+  );
+});
+
+// 修正: test.only を test に戻した（残すと、ほかのテストが動かない）
+test(&#x27;クーポン HALF なら半分&#x27;, () =&gt; {
+  assert.equal(total({ id: 1, items: [{ price: 100, qty: 2 }], coupon: &#x27;HALF&#x27; }), 100);
+});</pre></div>
+<div class="sample" id="f-samples-finished-orders-ts"><h4>samples/finished/orders.ts</h4><pre class="code js" data-cap="samples/finished/orders.ts">// 第59章 2節: 注文の合計（ESLint の指摘を直した完成形）
+import { z } from &#x27;zod&#x27;;
+
+export interface Order {
+  id: number;
+  items: { price: number; qty: number }[];
+  coupon?: string;
+}
+
+// 修正: JSON.parse の結果（any）を、そのまま Order として返さない。Zod で確かめる（第7部 第38章）
+const OrderSchema = z.object({
+  id: z.number().int(),
+  items: z.array(z.object({ price: z.number(), qty: z.number().int() })),
+  coupon: z.string().optional(),
+});
+
+export function total(order: Order): number {
+  // 修正: 使っていない TAX を消した
+  let sum = 0;
+  for (const item of order.items) {
+    sum += item.price * item.qty;
+  }
+  // 修正: == は型を変えて比べる。=== で比べる（eqeqeq）
+  if (order.coupon === &#x27;HALF&#x27;) {
+    sum = sum / 2;
+  }
+  return sum;
+}
+
+export async function saveOrder(order: Order): Promise&lt;void&gt; {
+  // 修正: 送り終わるまで待つ。失敗したら、呼んだ側に例外が届く
+  await fetch(&#x27;/api/orders&#x27;, { method: &#x27;POST&#x27;, body: JSON.stringify(order) });
+}
+
+export function parseOrder(text: string): Order {
+  return OrderSchema.parse(JSON.parse(text));
+}</pre></div>
+<div class="sample" id="f-samples-finished-package-json"><h4>samples/finished/package.json</h4><pre class="code js" data-cap="samples/finished/package.json">{
+  &quot;name&quot;: &quot;ch59-demo&quot;,
+  &quot;private&quot;: true,
+  &quot;type&quot;: &quot;module&quot;,
+  &quot;scripts&quot;: {
+    &quot;typecheck&quot;: &quot;tsc&quot;,
+    &quot;lint&quot;: &quot;eslint . --max-warnings 0&quot;,
+    &quot;format&quot;: &quot;prettier --write .&quot;,
+    &quot;format:check&quot;: &quot;prettier --check .&quot;,
+    &quot;test&quot;: &quot;node --test \&quot;**/*.test.ts\&quot;&quot;,
+    &quot;check&quot;: &quot;npm run typecheck &amp;&amp; npm run lint &amp;&amp; npm run format:check &amp;&amp; npm test&quot;
+  }
+}</pre></div>
+<div class="sample" id="f-samples-finished-slug-ts"><h4>samples/finished/slug.ts</h4><pre class="code js" data-cap="samples/finished/slug.ts">// 第59章 3節: URL に使う短い名前（スラッグ）か確かめる（eslint-plugin-regexp の指摘を直した完成形）
+// 修正: 「[a-z0-9]+ の後に - があってもなくてもよい」を * でくり返すと、同じ文字列の分け方が何通りもでき、
+//       合わない文字列で、試す数が爆発する（ReDoS。第3部 第13章）。「- の後には必ず1文字以上」の形に書き直した
+const SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+
+export function isSlug(text: string): boolean {
+  return SLUG.test(text);
+}</pre></div>
+<div class="sample" id="f-samples-finished-tsconfig-json"><h4>samples/finished/tsconfig.json</h4><pre class="code js" data-cap="samples/finished/tsconfig.json">{
+  // 第59章 練習用の小さなプロジェクトの TypeScript の設定（部の直下の tsconfig.base.json と同じ中身。
+  // このフォルダを demo/ などにコピーしても動くように、extends を使わずに書いた）
+  &quot;compilerOptions&quot;: {
+    &quot;target&quot;: &quot;es2024&quot;,
+    &quot;lib&quot;: [&quot;es2024&quot;],
+    &quot;module&quot;: &quot;nodenext&quot;,
+    &quot;types&quot;: [&quot;node&quot;],
+    &quot;moduleDetection&quot;: &quot;force&quot;,
+    &quot;strict&quot;: true,
+    &quot;noUncheckedIndexedAccess&quot;: true,
+    &quot;noFallthroughCasesInSwitch&quot;: true,
+    &quot;erasableSyntaxOnly&quot;: true,
+    &quot;verbatimModuleSyntax&quot;: true,
+    &quot;allowImportingTsExtensions&quot;: true,
+    &quot;noEmit&quot;: true,
+    &quot;skipLibCheck&quot;: true
+  },
+  &quot;include&quot;: [&quot;**/*.ts&quot;]
+}</pre></div>
+<div class="sample" id="f-samples-finished-layers-eslint-config-js"><h4>samples/finished/layers/eslint.config.js</h4><pre class="code js" data-cap="samples/finished/layers/eslint.config.js">// 第59章 2.4節: 設定のオブジェクトを並べた完成形（samples/layers にコピーして試す）
+import js from &#x27;@eslint/js&#x27;;
+import { defineConfig } from &#x27;eslint/config&#x27;;
+
+export default defineConfig(
+  // 道具が作ったファイルは lint しない
+  { ignores: [&#x27;generated/**&#x27;] },
+  {
+    files: [&#x27;**/*.js&#x27;],
+    extends: [js.configs.recommended],
+    // console は Node.js が用意する変数だと教える
+    languageOptions: { globals: { console: &#x27;readonly&#x27; } },
+    rules: { &#x27;no-console&#x27;: &#x27;error&#x27; },
+  },
+  // 後に書いたものほど強い。scripts/ だけ no-console を止める
+  { files: [&#x27;scripts/**&#x27;], rules: { &#x27;no-console&#x27;: &#x27;off&#x27; } },
+);</pre></div>
+<div class="sample" id="f-samples-finished-rules-no-focused-tests-test-ts"><h4>samples/finished/rules/no-focused-tests.test.ts</h4><pre class="code js" data-cap="samples/finished/rules/no-focused-tests.test.ts">// 第59章 4節: ルールのテスト。ESLint の RuleTester を、node:test の describe・it で動かす
+import { describe, it } from &#x27;node:test&#x27;;
+import { RuleTester } from &#x27;eslint&#x27;;
+import rule from &#x27;./no-focused-tests.ts&#x27;;
+
+// RuleTester は、テストの道具の describe・it を使って、1つの例を1つのテストにする
+RuleTester.describe = describe;
+RuleTester.it = it;
+RuleTester.itOnly = it.only;
+
+const tester = new RuleTester();
+
+tester.run(&#x27;no-focused-tests&#x27;, rule, {
+  // 指摘されないはずのコード
+  valid: [
+    &quot;test(&#x27;a&#x27;, () =&gt; {});&quot;,
+    &quot;describe(&#x27;a&#x27;, () =&gt; {});&quot;,
+    &#x27;only();&#x27;,
+    &quot;list.only(&#x27;a&#x27;);&quot;,
+    &quot;test.skip(&#x27;a&#x27;, () =&gt; {});&quot;,
+  ],
+  // 指摘されるはずのコードと、指摘の中身
+  invalid: [
+    { code: &quot;test.only(&#x27;a&#x27;, () =&gt; {});&quot;, errors: [{ messageId: &#x27;focused&#x27;, data: { name: &#x27;test&#x27; } }] },
+    { code: &quot;describe.only(&#x27;a&#x27;, () =&gt; {});&quot;, errors: [{ messageId: &#x27;focused&#x27;, data: { name: &#x27;describe&#x27; } }] },
+    { code: &quot;it.only(&#x27;a&#x27;, () =&gt; {});&quot;, errors: [{ messageId: &#x27;focused&#x27;, data: { name: &#x27;it&#x27; }, line: 1, column: 4 }] },
+  ],
+});</pre></div>
+<div class="sample" id="f-samples-finished-rules-no-focused-tests-ts"><h4>samples/finished/rules/no-focused-tests.ts</h4><pre class="code js" data-cap="samples/finished/rules/no-focused-tests.ts">// 第59章 4節: 自分で作る ESLint のルール。test.only・describe.only などを残さない
+// node:test では、--test-only を付けないと .only は効かないが、Vitest・Playwright では、ほかのテストが黙って飛ばされる
+import type { Rule } from &#x27;eslint&#x27;;
+
+const TEST_FUNCTIONS = new Set([&#x27;test&#x27;, &#x27;it&#x27;, &#x27;describe&#x27;, &#x27;suite&#x27;]);
+
+const rule: Rule.RuleModule = {
+  meta: {
+    type: &#x27;problem&#x27;,
+    docs: { description: &#x27;test.only・describe.only などを残さない&#x27; },
+    messages: { focused: &#x27;{{name}}.only が残っています。ほかのテストが動かなくなります&#x27; },
+    schema: [],
+  },
+  create(context) {
+    return {
+      // 関数の呼び出し（CallExpression）を見つけるたびに呼ばれる
+      CallExpression(node) {
+        const callee = node.callee;
+        if (
+          callee.type === &#x27;MemberExpression&#x27; &amp;&amp;
+          callee.object.type === &#x27;Identifier&#x27; &amp;&amp;
+          TEST_FUNCTIONS.has(callee.object.name) &amp;&amp;
+          callee.property.type === &#x27;Identifier&#x27; &amp;&amp;
+          callee.property.name === &#x27;only&#x27;
+        ) {
+          context.report({ node: callee.property, messageId: &#x27;focused&#x27;, data: { name: callee.object.name } });
+        }
+      },
+    };
+  },
+};
+
+export default rule;</pre></div>
+<div class="sample" id="f-samples-github-dependabot-yml"><h4>samples/github/dependabot.yml</h4><pre class="code sh-file" data-cap="samples/github/dependabot.yml"># 第59章 8節: Dependabot の設定
+# リポジトリの直下の .github/dependabot.yml に置く。依存パッケージと Actions の新しい版を、プルリクエストで知らせてくれる
+version: 2
+updates:
+  # package.json（npm）
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    # 出てから 7 日たっていない版は、まだ提案しない（出たばかりの版の事故を避ける）
+    cooldown:
+      default-days: 7
+    # 小さな更新はまとめて1つのプルリクエストに
+    groups:
+      minor-and-patch:
+        update-types: [minor, patch]
+  # .github/workflows の uses: actions/…@v5
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly</pre></div>
+<div class="sample" id="f-samples-github-workflows-ci-yml"><h4>samples/github/workflows/ci.yml</h4><pre class="code sh-file" data-cap="samples/github/workflows/ci.yml"># 第59章 7節: GitHub Actions のワークフロー
+# リポジトリの直下の .github/workflows/ci.yml に置くと、GitHub が読む（このフォルダに置いても動かない）
+# package.json と package-lock.json がリポジトリの直下にあり、npm run check がある、プロジェクトのためのもの
+# actions/… の版（@v5 など）は執筆時点のもの。使う前に、それぞれのリポジトリ（github.com/actions/…）で確かめる
+name: CI
+
+# いつ動かすか: main への push と、プルリクエスト（作った・push した）
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+# このワークフローの中の GITHUB_TOKEN に許すこと: リポジトリを読むだけ
+permissions:
+  contents: read
+
+# 同じブランチで新しく動いたら、古いほうを止める
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    # GitHub が用意する Linux のマシンで動かす
+    runs-on: ubuntu-latest
+    # 止まったままにならないように、10 分で打ち切る
+    timeout-minutes: 10
+    steps:
+      # リポジトリの中身を取ってくる
+      - uses: actions/checkout@v5
+      # Node.js を入れ、npm のダウンロードを覚えておく（package-lock.json が変わらなければ使い回す）
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+      # ロックファイルのとおりに入れる。install scripts は動かさない（第3部 第14章）
+      - run: npm ci --ignore-scripts
+      # 型 → lint → 書き方 → テスト
+      - run: npm run check
+      # 本番で使うパッケージに、high 以上の脆弱性が無いか（第10部 第55章）
+      - run: npm audit --omit=dev --audit-level=high</pre></div>
+<div class="sample" id="f-samples-layers-eslint-config-js"><h4>samples/layers/eslint.config.js</h4><pre class="code js" data-cap="samples/layers/eslint.config.js">// 第59章 2.4節: 設定のオブジェクトを並べる練習（始めの形）
+import js from &#x27;@eslint/js&#x27;;
+import { defineConfig } from &#x27;eslint/config&#x27;;
+
+export default defineConfig({
+  files: [&#x27;**/*.js&#x27;],
+  extends: [js.configs.recommended],
+  rules: { &#x27;no-console&#x27;: &#x27;error&#x27; },
+});</pre></div>
+<div class="sample" id="f-samples-layers-generated-report-data-js"><h4>samples/layers/generated/report-data.js</h4><pre class="code js" data-cap="samples/layers/generated/report-data.js">// 第59章 2.4節: 道具が作ったファイルの代わり（lint しない）
+var unusedFromTool = 1;</pre></div>
+<div class="sample" id="f-samples-layers-scripts-report-js"><h4>samples/layers/scripts/report.js</h4><pre class="code js" data-cap="samples/layers/scripts/report.js">// 第59章 2.4節: 手で動かす道具（console.log を使ってよい）
+const count = 3;
+console.log(`${count} 件のタスクがあります`);</pre></div>
+<div class="sample" id="f-samples-layers-src-app-js"><h4>samples/layers/src/app.js</h4><pre class="code js" data-cap="samples/layers/src/app.js">// 第59章 2.4節: アプリのコード（console.log を使ってはいけない）
+export function total(prices) {
+  console.log(&#x27;合計を計算します&#x27;);
+  return prices.reduce((sum, price) =&gt; sum + price, 0);
+}</pre></div>
+<h3 id="grp-exercises" data-toc="exercises/ のファイル（練習問題で使う）">exercises/ のファイル（練習問題で使う）</h3>
+<div class="sample" id="f-exercises-annotate-test-ts"><h4>exercises/annotate.test.ts</h4><details class="code-fold"><summary>コードを見る（78 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/annotate.test.ts">// 練習問題7のテスト（書き換えなくてよい）: node --test annotate.test.ts
+import { test } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import { execFile } from &#x27;node:child_process&#x27;;
+import { mkdtemp, rm, writeFile } from &#x27;node:fs/promises&#x27;;
+import os from &#x27;node:os&#x27;;
+import path from &#x27;node:path&#x27;;
+import { pathToFileURL } from &#x27;node:url&#x27;;
+import type { LintResult } from &#x27;./annotate.ts&#x27;;
+
+const file = path.resolve(import.meta.dirname, process.env.MODULE ?? &#x27;./annotate.ts&#x27;);
+const { toAnnotations, summarize }: typeof import(&#x27;./annotate.ts&#x27;) = await import(pathToFileURL(file).href);
+
+const CWD = &#x27;/Users/alice/dev/app&#x27;;
+const results: LintResult[] = [
+  {
+    filePath: &#x27;/Users/alice/dev/app/src/orders.ts&#x27;,
+    messages: [
+      { ruleId: &#x27;eqeqeq&#x27;, severity: 2, message: &quot;Expected &#x27;===&#x27; and instead saw &#x27;==&#x27;.&quot;, line: 21, column: 20 },
+      { ruleId: &#x27;prefer-const&#x27;, severity: 1, message: &quot;&#x27;sum&#x27; is never reassigned.&quot;, line: 3, column: 7 },
+    ],
+  },
+  { filePath: &#x27;/Users/alice/dev/app/src/ok.ts&#x27;, messages: [] },
+];
+
+test(&#x27;error と warning を、それぞれの行にする&#x27;, () =&gt; {
+  assert.deepEqual(toAnnotations(results, CWD), [
+    &quot;::error file=src/orders.ts,line=21,col=20,title=eqeqeq::Expected &#x27;===&#x27; and instead saw &#x27;==&#x27;.&quot;,
+    &quot;::warning file=src/orders.ts,line=3,col=7,title=prefer-const::&#x27;sum&#x27; is never reassigned.&quot;,
+  ]);
+});
+
+test(&#x27;ルールの無い指摘（構文のエラー）は、title=ESLint&#x27;, () =&gt; {
+  const lines = toAnnotations(
+    [{ filePath: &#x27;/Users/alice/dev/app/a.ts&#x27;, messages: [{ ruleId: null, severity: 2, message: &#x27;Parsing error&#x27;, line: 1, column: 1 }] }],
+    CWD,
+  );
+  assert.deepEqual(lines, [&#x27;::error file=a.ts,line=1,col=1,title=ESLint::Parsing error&#x27;]);
+});
+
+test(&#x27;メッセージの % と改行は %25・%0D・%0A にする&#x27;, () =&gt; {
+  const lines = toAnnotations(
+    [{ filePath: &#x27;/Users/alice/dev/app/a.ts&#x27;, messages: [{ ruleId: &#x27;r&#x27;, severity: 1, message: &#x27;100%\r\n次の行&#x27;, line: 2, column: 3 }] }],
+    CWD,
+  );
+  assert.deepEqual(lines, [&#x27;::warning file=a.ts,line=2,col=3,title=r::100%25%0D%0A次の行&#x27;]);
+});
+
+test(&#x27;file と title の , と : も %2C・%3A にする（区切りと間違えないように）&#x27;, () =&gt; {
+  const lines = toAnnotations(
+    [{ filePath: &#x27;/Users/alice/dev/app/a,b.ts&#x27;, messages: [{ ruleId: &#x27;local:x&#x27;, severity: 2, message: &#x27;a, b: c&#x27;, line: 1, column: 1 }] }],
+    CWD,
+  );
+  assert.deepEqual(lines, [&#x27;::error file=a%2Cb.ts,line=1,col=1,title=local%3Ax::a, b: c&#x27;]);
+});
+
+test(&#x27;summarize: error と warning の数&#x27;, () =&gt; {
+  assert.deepEqual(summarize(results), { errors: 1, warnings: 1 });
+  assert.deepEqual(summarize([]), { errors: 0, warnings: 0 });
+});
+
+test(&#x27;コマンド: 行を出し、error があれば終了コード 1&#x27;, async (t) =&gt; {
+  const dir = await mkdtemp(path.join(os.tmpdir(), &#x27;annotate-&#x27;));
+  t.after(() =&gt; rm(dir, { recursive: true, force: true }));
+  const json = path.join(dir, &#x27;eslint.json&#x27;);
+  await writeFile(json, JSON.stringify([{ ...results[0], filePath: path.join(dir, &#x27;src/orders.ts&#x27;) }]));
+
+  const { code, stdout } = await new Promise&lt;{ code: number | null; stdout: string }&gt;((resolve) =&gt; {
+    execFile(process.execPath, [file, json], { cwd: dir }, (err, out) =&gt; resolve({ code: err ? (err.code as number) : 0, stdout: out }));
+  });
+
+  assert.equal(code, 1);
+  assert.deepEqual(stdout.trimEnd().split(&#x27;\n&#x27;), [
+    &quot;::error file=src/orders.ts,line=21,col=20,title=eqeqeq::Expected &#x27;===&#x27; and instead saw &#x27;==&#x27;.&quot;,
+    &quot;::warning file=src/orders.ts,line=3,col=7,title=prefer-const::&#x27;sum&#x27; is never reassigned.&quot;,
+    &#x27;error 1 個、warning 1 個&#x27;,
+  ]);
+});</pre></div></details></div>
+<div class="sample" id="f-exercises-annotate-ts"><h4>exercises/annotate.ts</h4><details class="code-fold"><summary>コードを見る（65 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/annotate.ts">// 練習問題7: ESLint の結果（JSON）を、GitHub Actions の「注釈」の行に変える
+// 使い方: npx eslint . --format json --output-file eslint.json; node annotate.ts eslint.json
+// 確かめ方（exercises で）: node --test annotate.test.ts
+import { readFile } from &#x27;node:fs/promises&#x27;;
+import { z } from &#x27;zod&#x27;;
+
+export interface LintMessage {
+  ruleId: string | null;
+  /** 1 = warn、2 = error */
+  severity: number;
+  message: string;
+  line: number;
+  column: number;
+}
+
+export interface LintResult {
+  filePath: string;
+  messages: LintMessage[];
+}
+
+/** 結果を、注釈の行（::error file=…::…）の配列にする。ファイルの場所は cwd から数えた形にする */
+export function toAnnotations(results: LintResult[], cwd: string): string[] {
+  // ここを書く
+  void results;
+  void cwd;
+  throw new Error(&#x27;まだ書いていません&#x27;);
+}
+
+/** error と warning の数 */
+export function summarize(results: LintResult[]): { errors: number; warnings: number } {
+  // ここを書く
+  void results;
+  throw new Error(&#x27;まだ書いていません&#x27;);
+}
+
+// ESLint の JSON のうち、使う所だけ（外から読むものは Zod で確かめる）
+const Results = z.array(
+  z.object({
+    filePath: z.string(),
+    messages: z.array(
+      z.object({
+        ruleId: z.string().nullable(),
+        severity: z.number(),
+        message: z.string(),
+        line: z.number().default(1),
+        column: z.number().default(1),
+      }),
+    ),
+  }),
+);
+
+// コマンドとして動かしたとき（書き換えなくてよい）
+if (import.meta.main) {
+  const file = process.argv[2];
+  if (file === undefined) {
+    console.error(&#x27;使い方: node annotate.ts &lt;eslint の JSON のファイル&gt;&#x27;);
+    process.exitCode = 2;
+  } else {
+    const results = Results.parse(JSON.parse(await readFile(file, &#x27;utf8&#x27;)));
+    for (const line of toAnnotations(results, process.cwd())) console.log(line);
+    const { errors, warnings } = summarize(results);
+    console.log(`error ${errors} 個、warning ${warnings} 個`);
+    if (errors &gt; 0) process.exitCode = 1;
+  }
+}</pre></div></details></div>
+<div class="sample" id="f-exercises-ci-full-test-ts"><h4>exercises/ci-full.test.ts</h4><details class="code-fold"><summary>コードを見る（80 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/ci-full.test.ts">// 練習問題6のテスト（書き換えなくてよい）: node --test ci-full.test.ts
+import { test } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import { readFile } from &#x27;node:fs/promises&#x27;;
+import path from &#x27;node:path&#x27;;
+import { parse } from &#x27;yaml&#x27;;
+
+const file = path.resolve(import.meta.dirname, process.env.MODULE ?? &#x27;./ci-full.yml&#x27;);
+const doc: unknown = parse(await readFile(file, &#x27;utf8&#x27;));
+
+function at(value: unknown, route: string): unknown {
+  let current = value;
+  for (const key of route.split(&#x27;.&#x27;)) {
+    if (current === null || typeof current !== &#x27;object&#x27; || !(key in current)) return undefined;
+    current = (current as Record&lt;string, unknown&gt;)[key];
+  }
+  return current;
+}
+
+/** ジョブの手順を、uses か run の文字列の配列にする */
+function stepNames(job: string): unknown[] {
+  const steps = at(doc, `jobs.${job}.steps`);
+  assert.ok(Array.isArray(steps), `jobs.${job}.steps が配列ではありません`);
+  return steps.map((s) =&gt; at(s, &#x27;uses&#x27;) ?? at(s, &#x27;run&#x27;));
+}
+
+test(&#x27;問題3と同じ: push・プルリクエストで動き、読むことだけを許す&#x27;, () =&gt; {
+  assert.deepEqual(at(doc, &#x27;on.push&#x27;), { branches: [&#x27;main&#x27;] });
+  assert.deepEqual(at(doc, &#x27;permissions&#x27;), { contents: &#x27;read&#x27; });
+});
+
+test(&#x27;同じブランチで新しく動いたら、古いほうを止める&#x27;, () =&gt; {
+  assert.deepEqual(at(doc, &#x27;concurrency&#x27;), { group: &#x27;ci-${{ github.ref }}&#x27;, &#x27;cancel-in-progress&#x27;: true });
+});
+
+test(&#x27;check: PostgreSQL 18 をサービスとして動かす&#x27;, () =&gt; {
+  assert.equal(at(doc, &#x27;jobs.check.services.postgres.image&#x27;), &#x27;postgres:18&#x27;);
+  assert.deepEqual(at(doc, &#x27;jobs.check.services.postgres.env&#x27;), {
+    POSTGRES_USER: &#x27;app&#x27;,
+    POSTGRES_PASSWORD: &#x27;dev-only-password&#x27;,
+    POSTGRES_DB: &#x27;taskapi&#x27;,
+  });
+  assert.deepEqual(at(doc, &#x27;jobs.check.services.postgres.ports&#x27;), [&#x27;5433:5432&#x27;]);
+  const options = at(doc, &#x27;jobs.check.services.postgres.options&#x27;);
+  assert.ok(typeof options === &#x27;string&#x27; &amp;&amp; options.includes(&#x27;--health-cmd pg_isready&#x27;), &#x27;options に --health-cmd pg_isready がありません&#x27;);
+});
+
+test(&#x27;check: ジョブの環境変数 DATABASE_URL で、テストに PostgreSQL の場所を渡す&#x27;, () =&gt; {
+  assert.equal(at(doc, &#x27;jobs.check.env.DATABASE_URL&#x27;), &#x27;postgres://app:dev-only-password@127.0.0.1:5433/taskapi&#x27;);
+});
+
+test(&#x27;check: 手順は問題3と同じ&#x27;, () =&gt; {
+  assert.deepEqual(stepNames(&#x27;check&#x27;), [&#x27;actions/checkout@v5&#x27;, &#x27;actions/setup-node@v5&#x27;, &#x27;npm ci --ignore-scripts&#x27;, &#x27;npm run check&#x27;]);
+});
+
+test(&#x27;e2e: check が通ってから動き、15 分で打ち切る&#x27;, () =&gt; {
+  const needs = at(doc, &#x27;jobs.e2e.needs&#x27;);
+  assert.ok(needs === &#x27;check&#x27; || (Array.isArray(needs) &amp;&amp; needs.includes(&#x27;check&#x27;)), &#x27;e2e の needs に check がありません&#x27;);
+  assert.equal(at(doc, &#x27;jobs.e2e.runs-on&#x27;), &#x27;ubuntu-latest&#x27;);
+  assert.equal(at(doc, &#x27;jobs.e2e.timeout-minutes&#x27;), 15);
+});
+
+test(&#x27;e2e: ブラウザを入れてから Playwright のテストを動かす&#x27;, () =&gt; {
+  assert.deepEqual(stepNames(&#x27;e2e&#x27;).slice(0, 5), [
+    &#x27;actions/checkout@v5&#x27;,
+    &#x27;actions/setup-node@v5&#x27;,
+    &#x27;npm ci --ignore-scripts&#x27;,
+    &#x27;npx playwright install --with-deps chromium&#x27;,
+    &#x27;npx playwright test&#x27;,
+  ]);
+});
+
+test(&#x27;e2e: 失敗したときだけ、test-results を 7 日間残す&#x27;, () =&gt; {
+  const steps = at(doc, &#x27;jobs.e2e.steps&#x27;);
+  assert.ok(Array.isArray(steps));
+  const upload = steps.find((s) =&gt; at(s, &#x27;uses&#x27;) === &#x27;actions/upload-artifact@v4&#x27;);
+  assert.ok(upload !== undefined, &#x27;actions/upload-artifact@v4 の手順がありません&#x27;);
+  assert.ok([&#x27;failure()&#x27;, &#x27;${{ failure() }}&#x27;].includes(String(at(upload, &#x27;if&#x27;))), &#x27;if: failure() がありません&#x27;);
+  assert.deepEqual(at(upload, &#x27;with&#x27;), { name: &#x27;playwright-results&#x27;, path: &#x27;test-results&#x27;, &#x27;retention-days&#x27;: 7 });
+});</pre></div></details></div>
+<div class="sample" id="f-exercises-ci-full-yml"><h4>exercises/ci-full.yml</h4><pre class="code sh-file" data-cap="exercises/ci-full.yml"># 練習問題6: PostgreSQL と E2E のジョブを足したワークフロー
+# 問題3の ci.yml の中身をここにコピーしてから、足していく
+# 確かめ方（exercises で）: node --test ci-full.test.ts
+name: CI
+# ここを書く</pre></div>
+<div class="sample" id="f-exercises-ci-test-ts"><h4>exercises/ci.test.ts</h4><details class="code-fold"><summary>コードを見る（49 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/ci.test.ts">// 練習問題3のテスト（書き換えなくてよい）: node --test ci.test.ts
+// ci.yml を YAML として読み、決まりどおりの形かを確かめる（GitHub で動かすわけではない）
+import { test } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import { readFile } from &#x27;node:fs/promises&#x27;;
+import path from &#x27;node:path&#x27;;
+import { parse } from &#x27;yaml&#x27;;
+
+const file = path.resolve(import.meta.dirname, process.env.MODULE ?? &#x27;./ci.yml&#x27;);
+const doc: unknown = parse(await readFile(file, &#x27;utf8&#x27;));
+
+/** &#x27;jobs.check.steps&#x27; のような道をたどって、値を取り出す */
+function at(value: unknown, route: string): unknown {
+  let current = value;
+  for (const key of route.split(&#x27;.&#x27;)) {
+    if (current === null || typeof current !== &#x27;object&#x27; || !(key in current)) return undefined;
+    current = (current as Record&lt;string, unknown&gt;)[key];
+  }
+  return current;
+}
+
+test(&#x27;名前は CI&#x27;, () =&gt; {
+  assert.equal(at(doc, &#x27;name&#x27;), &#x27;CI&#x27;);
+});
+
+test(&#x27;main への push と、プルリクエストで動く&#x27;, () =&gt; {
+  assert.deepEqual(at(doc, &#x27;on.push&#x27;), { branches: [&#x27;main&#x27;] });
+  const on = at(doc, &#x27;on&#x27;);
+  assert.ok(on !== null &amp;&amp; typeof on === &#x27;object&#x27; &amp;&amp; &#x27;pull_request&#x27; in on, &#x27;on に pull_request がありません&#x27;);
+});
+
+test(&#x27;GITHUB_TOKEN には、読むことだけを許す&#x27;, () =&gt; {
+  assert.deepEqual(at(doc, &#x27;permissions&#x27;), { contents: &#x27;read&#x27; });
+});
+
+test(&#x27;ジョブ check は ubuntu-latest で、10 分で打ち切る&#x27;, () =&gt; {
+  assert.equal(at(doc, &#x27;jobs.check.runs-on&#x27;), &#x27;ubuntu-latest&#x27;);
+  assert.equal(at(doc, &#x27;jobs.check.timeout-minutes&#x27;), 10);
+});
+
+test(&#x27;手順は checkout → setup-node → npm ci → npm run check&#x27;, () =&gt; {
+  const steps = at(doc, &#x27;jobs.check.steps&#x27;);
+  assert.ok(Array.isArray(steps), &#x27;jobs.check.steps が配列ではありません&#x27;);
+  assert.deepEqual(
+    steps.map((s) =&gt; at(s, &#x27;uses&#x27;) ?? at(s, &#x27;run&#x27;)),
+    [&#x27;actions/checkout@v5&#x27;, &#x27;actions/setup-node@v5&#x27;, &#x27;npm ci --ignore-scripts&#x27;, &#x27;npm run check&#x27;],
+  );
+  assert.deepEqual(at(steps[1], &#x27;with&#x27;), { &#x27;node-version&#x27;: 24, cache: &#x27;npm&#x27; });
+});</pre></div></details></div>
+<div class="sample" id="f-exercises-ci-yml"><h4>exercises/ci.yml</h4><pre class="code sh-file" data-cap="exercises/ci.yml"># 練習問題3: GitHub Actions のワークフローを書く
+# 確かめ方（exercises で）: node --test ci.test.ts
+name: CI
+# ここを書く</pre></div>
+<div class="sample" id="f-exercises-config-practice-test-ts"><h4>exercises/config-practice.test.ts</h4><pre class="code js" data-cap="exercises/config-practice.test.ts">// 練習問題2のテスト（書き換えなくてよい）: node --test config-practice.test.ts
+// config-practice/ を、あなたの eslint.config.js で lint して、出た指摘を比べる
+import { test } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import path from &#x27;node:path&#x27;;
+import { ESLint } from &#x27;eslint&#x27;;
+
+const dir = path.resolve(import.meta.dirname, &#x27;config-practice&#x27;);
+const configFile = path.resolve(import.meta.dirname, process.env.MODULE ?? &#x27;./config-practice/eslint.config.js&#x27;);
+
+/** ファイルごとに「ルール:重さ」の一覧を作る（重さは 1 = warn、2 = error） */
+async function lintAll(): Promise&lt;Record&lt;string, string[]&gt;&gt; {
+  const eslint = new ESLint({ cwd: dir, overrideConfigFile: configFile });
+  const results = await eslint.lintFiles([&#x27;.&#x27;]);
+  const found: Record&lt;string, string[]&gt; = {};
+  for (const r of results) {
+    const rel = path.relative(dir, r.filePath);
+    if (rel === &#x27;eslint.config.js&#x27;) continue;
+    found[rel] = r.messages.map((m) =&gt; `${m.ruleId ?? &#x27;(構文)&#x27;}:${m.severity}`).sort();
+  }
+  return found;
+}
+
+test(&#x27;src/app.js: eqeqeq と no-console は error、prefer-const は warn&#x27;, async () =&gt; {
+  const found = await lintAll();
+  assert.deepEqual(found[&#x27;src/app.js&#x27;], [&#x27;eqeqeq:2&#x27;, &#x27;no-console:2&#x27;, &#x27;prefer-const:1&#x27;]);
+});
+
+test(&#x27;src/unused.js: おすすめのルール（no-unused-vars）が効いている&#x27;, async () =&gt; {
+  const found = await lintAll();
+  assert.deepEqual(found[&#x27;src/unused.js&#x27;], [&#x27;no-unused-vars:2&#x27;]);
+});
+
+test(&#x27;scripts/seed.js: console.log を使ってよい。console が「無い変数」にならない&#x27;, async () =&gt; {
+  const found = await lintAll();
+  assert.deepEqual(found[&#x27;scripts/seed.js&#x27;], []);
+});
+
+test(&#x27;generated/ は lint しない&#x27;, async () =&gt; {
+  const found = await lintAll();
+  assert.equal(found[&#x27;generated/api.js&#x27;], undefined);
+});</pre></div>
+<div class="sample" id="f-exercises-lint-me-test-ts"><h4>exercises/lint-me.test.ts</h4><details class="code-fold"><summary>コードを見る（51 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/lint-me.test.ts">// 練習問題1のテスト（書き換えなくてよい）: node --test lint-me.test.ts
+// 動き（関数の結果）と、ESLint の指摘が0個であること、eslint-disable で止めていないことを確かめる
+import { test } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import { readFile } from &#x27;node:fs/promises&#x27;;
+import path from &#x27;node:path&#x27;;
+import { pathToFileURL } from &#x27;node:url&#x27;;
+import { ESLint } from &#x27;eslint&#x27;;
+
+const file = path.resolve(import.meta.dirname, process.env.MODULE ?? &#x27;./lint-me/lint-me.ts&#x27;);
+const mod: typeof import(&#x27;./lint-me/lint-me.ts&#x27;) = await import(pathToFileURL(file).href);
+
+test(&#x27;isTag: 決まった形だけ true&#x27;, () =&gt; {
+  assert.equal(mod.isTag(&#x27;node-24&#x27;), true);
+  assert.equal(mod.isTag(&#x27;react-19&#x27;), true);
+  assert.equal(mod.isTag(&#x27;node&#x27;), false);
+  assert.equal(mod.isTag(&#x27;-24&#x27;), false);
+  assert.equal(mod.isTag(&#x27;Node-24&#x27;), false);
+});
+
+test(&#x27;isTag: 合わない長い文字列でも、すぐ答える&#x27;, () =&gt; {
+  const started = performance.now();
+  assert.equal(mod.isTag(`${&#x27;a&#x27;.repeat(28)}!`), false);
+  assert.ok(performance.now() - started &lt; 100, &#x27;100ms 以上かかりました（ReDoS）&#x27;);
+});
+
+test(&#x27;ageLabel: null なら「年齢なし」。0 歳は 0 歳&#x27;, () =&gt; {
+  assert.equal(mod.ageLabel({ name: &#x27;alice&#x27;, email: &#x27;alice@example.com&#x27;, age: null }), &#x27;年齢なし&#x27;);
+  assert.equal(mod.ageLabel({ name: &#x27;bob&#x27;, email: &#x27;bob@example.com&#x27;, age: 0 }), &#x27;0 歳&#x27;);
+});
+
+test(&#x27;parseMembers: 形の合わない JSON は例外&#x27;, () =&gt; {
+  const ok = mod.parseMembers(&#x27;[{&quot;name&quot;:&quot;alice&quot;,&quot;email&quot;:&quot;alice@example.com&quot;,&quot;age&quot;:30}]&#x27;);
+  assert.deepEqual(ok, [{ name: &#x27;alice&#x27;, email: &#x27;alice@example.com&#x27;, age: 30 }]);
+  assert.throws(() =&gt; mod.parseMembers(&#x27;[{&quot;name&quot;:&quot;alice&quot;}]&#x27;));
+});
+
+test(&#x27;sendMember: 送り終わるまで待ち、失敗は呼んだ側に届く&#x27;, async (t) =&gt; {
+  const fetchMock = t.mock.method(globalThis, &#x27;fetch&#x27;, () =&gt; Promise.reject(new Error(&#x27;つながりません&#x27;)));
+  await assert.rejects(mod.sendMember({ name: &#x27;alice&#x27;, email: &#x27;alice@example.com&#x27;, age: null }), /つながりません/);
+  assert.equal(fetchMock.mock.callCount(), 1);
+});
+
+test(&#x27;ESLint の指摘が0個で、eslint-disable を使っていない&#x27;, async () =&gt; {
+  const eslint = new ESLint({ cwd: path.dirname(file) });
+  const [result] = await eslint.lintFiles([file]);
+  const messages = (result?.messages ?? []).map((m) =&gt; `${m.line}:${m.column} ${m.ruleId ?? &#x27;&#x27;} ${m.message}`);
+  assert.deepEqual(messages, []);
+  const source = await readFile(file, &#x27;utf8&#x27;);
+  assert.doesNotMatch(source, /eslint-disable/);
+});</pre></div></details></div>
+<div class="sample" id="f-exercises-no-fixed-wait-test-ts"><h4>exercises/no-fixed-wait.test.ts</h4><pre class="code js" data-cap="exercises/no-fixed-wait.test.ts">// 練習問題8のテスト（書き換えなくてよい）: node --test no-fixed-wait.test.ts
+import { describe, it } from &#x27;node:test&#x27;;
+import path from &#x27;node:path&#x27;;
+import { pathToFileURL } from &#x27;node:url&#x27;;
+import { RuleTester } from &#x27;eslint&#x27;;
+
+const file = path.resolve(import.meta.dirname, process.env.MODULE ?? &#x27;./rules/no-fixed-wait.ts&#x27;);
+const { default: rule }: typeof import(&#x27;./rules/no-fixed-wait.ts&#x27;) = await import(pathToFileURL(file).href);
+
+RuleTester.describe = describe;
+RuleTester.it = it;
+RuleTester.itOnly = it.only;
+
+new RuleTester().run(&#x27;no-fixed-wait&#x27;, rule, {
+  valid: [
+    &quot;await screen.findByText(&#x27;牛乳を買う&#x27;);&quot;,
+    // Promise の外の setTimeout（タイマーそのもののテストなど）は指摘しない
+    &#x27;setTimeout(done, 100);&#x27;,
+    &#x27;new Promise((resolve) =&gt; resolve(1));&#x27;,
+    // Promise の中でも、さらに別の関数の中の setTimeout は指摘しない（すぐ呼ばれるとは限らない）
+    &#x27;new Promise((resolve) =&gt; { emitter.on(&quot;ready&quot;, () =&gt; { setTimeout(resolve, 0); }); });&#x27;,
+    &#x27;page.waitForURL(&quot;/tasks&quot;);&#x27;,
+    // Promise ではない new
+    &#x27;new Thing((resolve) =&gt; setTimeout(resolve, 50));&#x27;,
+  ],
+  invalid: [
+    {
+      code: &#x27;await new Promise((resolve) =&gt; setTimeout(resolve, 50));&#x27;,
+      errors: [{ messageId: &#x27;sleep&#x27;, data: { ms: &#x27;50&#x27; }, line: 1, column: 7 }],
+    },
+    {
+      code: &#x27;await new Promise(function (r) { setTimeout(r, 1000); });&#x27;,
+      errors: [{ messageId: &#x27;sleep&#x27;, data: { ms: &#x27;1000&#x27; } }],
+    },
+    {
+      code: &#x27;await new Promise((r) =&gt; setTimeout(() =&gt; r(1), DELAY));&#x27;,
+      errors: [{ messageId: &#x27;sleep&#x27;, data: { ms: &#x27;DELAY&#x27; } }],
+    },
+    // 待つ時間を書かないと 0ms
+    { code: &#x27;await new Promise((r) =&gt; setTimeout(r));&#x27;, errors: [{ messageId: &#x27;sleep&#x27;, data: { ms: &#x27;0&#x27; } }] },
+    { code: &#x27;await page.waitForTimeout(500);&#x27;, errors: [{ messageId: &#x27;waitForTimeout&#x27; }] },
+  ],
+});</pre></div>
+<div class="sample" id="f-exercises-predict-md"><h4>exercises/predict.md</h4><pre class="code sh-file" data-cap="exercises/predict.md"># 練習問題4 考えて答える
+
+答えを書いてから、動かして確かめられるものは確かめてください。答えは [../solutions/README.md](../solutions/README.md) の問題4にあります。
+
+## 問1 warning と終了コード
+
+設定が `rules: { &#x27;prefer-const&#x27;: &#x27;warn&#x27; }` だけのとき、`let a = 1; export { a };` と書いたファイルを lint しました。
+
+1. `npx eslint .` の終了コード（`echo $?` で出る数）は、いくつでしょう
+2. `npx eslint . --max-warnings 0` ではどうでしょう
+3. CI で lint するとき、どちらで動かすべきでしょう。なぜでしょう
+
+## 問2 &amp;&amp; と ;
+
+`package.json` の `check` を、次の2通りで書きました。`lint` で ESLint が error を出したとします（ほかは通る）。
+
+```json
+&quot;check&quot;: &quot;npm run typecheck &amp;&amp; npm run lint &amp;&amp; npm run format:check &amp;&amp; npm test&quot;
+```
+
+```json
+&quot;check&quot;: &quot;npm run typecheck; npm run lint; npm run format:check; npm test&quot;
+```
+
+1. それぞれ、テスト（`npm test`）は動くでしょうか
+2. それぞれ、`npm run check` の終了コードは 0 でしょうか、0 以外でしょうか
+3. CI で `run: npm run check` としたとき、2つ目の書き方では何が困るでしょう
+
+## 問3 ESLint と Prettier がぶつかると
+
+Prettier の設定は `&quot;singleQuote&quot;: true` です。ESLint の設定に、`eslint-config-prettier` を入れずに、`quotes: [&#x27;error&#x27;, &#x27;double&#x27;]`（文字列は `&quot;` で囲む）というルールを足しました。
+
+1. `npx prettier --write .` の後に `npx eslint .` を動かすと、どうなるでしょう
+2. `npx eslint . --fix` の後に `npx prettier --check .` を動かすと、どうなるでしょう
+3. `eslint-config-prettier` を `extends` の**最後**に置くのは、なぜでしょう
+
+## 問4 CI のあれこれ
+
+1. CI では `npm install` ではなく `npm ci` を使います。違いは何でしょう（第3部 第14章）
+2. `actions/setup-node` の `cache: npm` は、何を覚えておき、いつ使い直すでしょう。`node_modules` を覚えておくのでしょうか
+3. ワークフローの先頭に `permissions: contents: read` と書きました。書かないと、どうなることがあるでしょう</pre></div>
+<div class="sample" id="f-exercises-prefer-role-query-test-ts"><h4>exercises/prefer-role-query.test.ts</h4><pre class="code js" data-cap="exercises/prefer-role-query.test.ts">// 練習問題5のテスト（書き換えなくてよい）: node --test prefer-role-query.test.ts
+import { describe, it } from &#x27;node:test&#x27;;
+import path from &#x27;node:path&#x27;;
+import { pathToFileURL } from &#x27;node:url&#x27;;
+import { RuleTester } from &#x27;eslint&#x27;;
+
+const file = path.resolve(import.meta.dirname, process.env.MODULE ?? &#x27;./rules/prefer-role-query.ts&#x27;);
+const { default: rule }: typeof import(&#x27;./rules/prefer-role-query.ts&#x27;) = await import(pathToFileURL(file).href);
+
+RuleTester.describe = describe;
+RuleTester.it = it;
+RuleTester.itOnly = it.only;
+
+new RuleTester().run(&#x27;prefer-role-query&#x27;, rule, {
+  valid: [
+    &quot;screen.getByRole(&#x27;button&#x27;, { name: &#x27;追加&#x27; });&quot;,
+    &quot;getByLabelText(&#x27;名前&#x27;);&quot;,
+    &quot;page.getByRole(&#x27;link&#x27;);&quot;,
+    // 呼び出していない（名前を書いただけ）のは、指摘しない
+    &#x27;const getByTestId = 1;&#x27;,
+    // 名前が違う
+    &quot;screen.getByTestIdOrRole(&#x27;a&#x27;);&quot;,
+  ],
+  invalid: [
+    {
+      code: &quot;screen.getByTestId(&#x27;save&#x27;);&quot;,
+      errors: [{ messageId: &#x27;preferRole&#x27;, data: { name: &#x27;getByTestId&#x27; }, line: 1, column: 8 }],
+    },
+    { code: &quot;queryByTestId(&#x27;row&#x27;);&quot;, errors: [{ messageId: &#x27;preferRole&#x27;, data: { name: &#x27;queryByTestId&#x27; } }] },
+    { code: &quot;await screen.findAllByTestId(&#x27;row&#x27;);&quot;, errors: [{ messageId: &#x27;preferRole&#x27;, data: { name: &#x27;findAllByTestId&#x27; } }] },
+    { code: &quot;within(list).getAllByTestId(&#x27;item&#x27;);&quot;, errors: [{ messageId: &#x27;preferRole&#x27;, data: { name: &#x27;getAllByTestId&#x27; } }] },
+    // Playwright のロケーターも同じ
+    { code: &quot;await page.getByTestId(&#x27;save&#x27;).click();&quot;, errors: [{ messageId: &#x27;preferRole&#x27;, data: { name: &#x27;getByTestId&#x27; } }] },
+    {
+      code: &quot;getByTestId(&#x27;a&#x27;); screen.queryAllByTestId(&#x27;b&#x27;);&quot;,
+      errors: [
+        { messageId: &#x27;preferRole&#x27;, data: { name: &#x27;getByTestId&#x27; } },
+        { messageId: &#x27;preferRole&#x27;, data: { name: &#x27;queryAllByTestId&#x27; } },
+      ],
+    },
+  ],
+});</pre></div>
+<div class="sample" id="f-exercises-tsconfig-json"><h4>exercises/tsconfig.json</h4><pre class="code js" data-cap="exercises/tsconfig.json">{
+  // 第59章 練習問題・模範解答の TypeScript の設定。npx tsc で型を確かめる（lint-me/ は、そのフォルダの tsconfig.json で）
+  &quot;extends&quot;: &quot;../../tsconfig.base.json&quot;,
+  &quot;include&quot;: [&quot;*.ts&quot;, &quot;rules/*.ts&quot;]
+}</pre></div>
+<div class="sample" id="f-exercises-config-practice-eslint-config-js"><h4>exercises/config-practice/eslint.config.js</h4><pre class="code js" data-cap="exercises/config-practice/eslint.config.js">// 練習問題2: 決まりどおりに ESLint を設定する
+// 確かめ方（exercises で）: node --test config-practice.test.ts
+import js from &#x27;@eslint/js&#x27;;
+import { defineConfig } from &#x27;eslint/config&#x27;;
+
+export default defineConfig(
+  // ここを書く
+  { files: [&#x27;**/*.js&#x27;] },
+);</pre></div>
+<div class="sample" id="f-exercises-config-practice-generated-api-js"><h4>exercises/config-practice/generated/api.js</h4><pre class="code js" data-cap="exercises/config-practice/generated/api.js">// 練習問題2で lint されないはずのファイル（道具が作ったもの、という設定。書き換えなくてよい）
+var x = 1;
+if (x == 1) console.log(x);</pre></div>
+<div class="sample" id="f-exercises-config-practice-scripts-seed-js"><h4>exercises/config-practice/scripts/seed.js</h4><pre class="code js" data-cap="exercises/config-practice/scripts/seed.js">// 練習問題2で lint されるファイル（書き換えなくてよい）。手で動かす道具なので、console.log を使ってよい
+const count = 3;
+console.log(`${count} 件のデータを入れました`);</pre></div>
+<div class="sample" id="f-exercises-config-practice-src-app-js"><h4>exercises/config-practice/src/app.js</h4><pre class="code js" data-cap="exercises/config-practice/src/app.js">// 練習問題2で lint されるファイル（書き換えなくてよい）
+export function greet(name) {
+  let message = `こんにちは、${name}さん`;
+  if (name == &#x27;&#x27;) {
+    console.log(&#x27;名前がありません&#x27;);
+  }
+  return message;
+}</pre></div>
+<div class="sample" id="f-exercises-config-practice-src-unused-js"><h4>exercises/config-practice/src/unused.js</h4><pre class="code js" data-cap="exercises/config-practice/src/unused.js">// 練習問題2で lint されるファイル（書き換えなくてよい）
+const unused = 1;
+export const used = 2;</pre></div>
+<div class="sample" id="f-exercises-lint-me-eslint-config-js"><h4>exercises/lint-me/eslint.config.js</h4><pre class="code js" data-cap="exercises/lint-me/eslint.config.js">// 練習問題1の ESLint の設定（書き換えなくてよい）
+import js from &#x27;@eslint/js&#x27;;
+import { defineConfig } from &#x27;eslint/config&#x27;;
+import regexp from &#x27;eslint-plugin-regexp&#x27;;
+import tseslint from &#x27;typescript-eslint&#x27;;
+
+export default defineConfig({
+  files: [&#x27;**/*.ts&#x27;],
+  extends: [js.configs.recommended, tseslint.configs.recommendedTypeChecked, regexp.configs[&#x27;flat/recommended&#x27;]],
+  languageOptions: {
+    parserOptions: { projectService: true, tsconfigRootDir: import.meta.dirname },
+  },
+  rules: {
+    eqeqeq: &#x27;error&#x27;,
+  },
+});</pre></div>
+<div class="sample" id="f-exercises-lint-me-lint-me-ts"><h4>exercises/lint-me/lint-me.ts</h4><pre class="code js" data-cap="exercises/lint-me/lint-me.ts">// 練習問題1: ESLint の指摘を、ルールを止めずに直す
+// 確かめ方（exercises で）: node --test lint-me.test.ts
+import { z } from &#x27;zod&#x27;;
+
+export interface Member {
+  name: string;
+  email: string;
+  age: number | null;
+}
+
+const MemberSchema = z.object({ name: z.string(), email: z.string(), age: z.number().int().nullable() });
+
+/** 「タグ名-数字」の形（例: node-24）か */
+const TAG = /^([a-z]+)*-\d+$/;
+export function isTag(text: string): boolean {
+  return TAG.test(text);
+}
+
+/** 年齢が分からない人は「年齢なし」 */
+export function ageLabel(member: Member): string {
+  if (member.age == null) return &#x27;年齢なし&#x27;;
+  return `${member.age} 歳`;
+}
+
+/** JSON の文字列から、メンバーの一覧を読む */
+export function parseMembers(text: string): Member[] {
+  const unused = text.length;
+  return JSON.parse(text);
+}
+
+/** メンバーを送る。送り終わるまで待つ */
+export async function sendMember(member: Member): Promise&lt;void&gt; {
+  fetch(&#x27;/api/members&#x27;, { method: &#x27;POST&#x27;, body: JSON.stringify(member) });
+}
+
+void MemberSchema;</pre></div>
+<div class="sample" id="f-exercises-lint-me-tsconfig-json"><h4>exercises/lint-me/tsconfig.json</h4><pre class="code js" data-cap="exercises/lint-me/tsconfig.json">{
+  // 第59章 練習用の小さなプロジェクトの TypeScript の設定（部の直下の tsconfig.base.json と同じ中身。
+  // このフォルダを demo/ などにコピーしても動くように、extends を使わずに書いた）
+  &quot;compilerOptions&quot;: {
+    &quot;target&quot;: &quot;es2024&quot;,
+    &quot;lib&quot;: [&quot;es2024&quot;],
+    &quot;module&quot;: &quot;nodenext&quot;,
+    &quot;types&quot;: [&quot;node&quot;],
+    &quot;moduleDetection&quot;: &quot;force&quot;,
+    &quot;strict&quot;: true,
+    &quot;noUncheckedIndexedAccess&quot;: true,
+    &quot;noFallthroughCasesInSwitch&quot;: true,
+    &quot;erasableSyntaxOnly&quot;: true,
+    &quot;verbatimModuleSyntax&quot;: true,
+    &quot;allowImportingTsExtensions&quot;: true,
+    &quot;noEmit&quot;: true,
+    &quot;skipLibCheck&quot;: true
+  },
+  &quot;include&quot;: [&quot;**/*.ts&quot;]
+}</pre></div>
+<div class="sample" id="f-exercises-rules-no-fixed-wait-ts"><h4>exercises/rules/no-fixed-wait.ts</h4><pre class="code js" data-cap="exercises/rules/no-fixed-wait.ts">// 練習問題8: テストの中の「決まった時間だけ待つ」を見つける ESLint のルールを書く
+// 確かめ方（exercises で）: node --test no-fixed-wait.test.ts
+import type { Rule } from &#x27;eslint&#x27;;
+
+const rule: Rule.RuleModule = {
+  meta: {
+    type: &#x27;problem&#x27;,
+    docs: { description: &#x27;テストの中で、決まった時間だけ待たない&#x27; },
+    messages: {
+      sleep: &#x27;決まった時間（{{ms}}ms）待つ代わりに、findBy… や await expect(…) のように、そうなるまで待つ書き方にしてください&#x27;,
+      waitForTimeout: &#x27;page.waitForTimeout は使わず、await expect(ロケーター)… で、そうなるまで待ってください&#x27;,
+    },
+    schema: [],
+  },
+  create(context) {
+    // ここを書く
+    void context;
+    return {};
+  },
+};
+
+export default rule;</pre></div>
+<div class="sample" id="f-exercises-rules-prefer-role-query-ts"><h4>exercises/rules/prefer-role-query.ts</h4><pre class="code js" data-cap="exercises/rules/prefer-role-query.ts">// 練習問題5: 「…ByTestId で探す」を見つけて、役割と名前で探すように促す ESLint のルールを書く
+// 確かめ方（exercises で）: node --test prefer-role-query.test.ts
+import type { Rule } from &#x27;eslint&#x27;;
+
+const rule: Rule.RuleModule = {
+  meta: {
+    type: &#x27;suggestion&#x27;,
+    docs: { description: &#x27;…ByTestId ではなく、役割と名前で探す&#x27; },
+    messages: { preferRole: &#x27;{{name}} ではなく、役割と名前で探す（getByRole など）を使ってください&#x27; },
+    schema: [],
+  },
+  create(context) {
+    // ここを書く
+    void context;
+    return {};
+  },
+};
+
+export default rule;</pre></div>
+</article>
+</section>
+  </main>
+</div>
+
+<script src="../../../html-assets/course.js"></script>
+<script src="ch59.js"></script>
+</body>
+</html>

@@ -1,0 +1,2 @@
+- 動かす: `samples/pkce.ts` でログインのリンク（state・nonce・PKCE）を作る（3.1節の後）。`randomBytes`・`createHash('sha256')` は、このページのための写し
+- 図: 認可コードフロー（PKCE つき）を、ブラウザ・アプリ・IdP に分けて1つずつ進める（3節の後）

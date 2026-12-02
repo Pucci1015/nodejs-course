@@ -1,0 +1,2687 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<!-- この HTML は ch32-docker-postgres の README.md・exercises・solutions・samples から作ったものです。
+     中身を直すときは、まず Markdown とコードを直し、HTML にも同じ変更を入れてください（html/README.md）。
+     共通の見た目と動きは ../../../html-assets/、この章だけのものは ch32.css・ch32.js にあります。 -->
+<title>第32章 Docker と PostgreSQL</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+JP:wght@400;500;700&family=JetBrains+Mono:wght@400;600&display=swap">
+
+<link rel="stylesheet" href="../../../html-assets/course.css">
+<link rel="stylesheet" href="ch32.css">
+</head>
+<body>
+<header class="top">
+  <div class="top-inner">
+    <div class="crumb">第6部 データベース ／ ch32-docker-postgres</div>
+    <div class="title-row">
+      <h1>第32章 Docker と PostgreSQL</h1>
+      <div class="progress" title="「やった」「できた」に付けた印の数（このブラウザにだけ保存されます）">
+        <span class="bar"><i id="prog-bar"></i></span><span id="prog-text">0 / 0</span>
+      </div>
+    </div>
+    <nav class="tabs" aria-label="ページの切り替え">
+      <a href="#text" data-tab="text">本文</a>
+      <a href="#exercises" data-tab="exercises">練習問題と解答</a>
+      <a href="#samples" data-tab="samples">サンプルのコード</a>
+    </nav>
+  </div>
+</header>
+
+<div class="wrap">
+  <div class="toc-col">
+    <button class="btn toc-toggle" id="toc-toggle" aria-expanded="false" aria-controls="toc">目次を開く</button>
+    <nav class="toc" id="toc" aria-label="目次"><ol id="toc-list"></ol></nav>
+  </div>
+  <main>
+<section class="view" id="view-text" data-view="text">
+<article>
+<h2 id="intro" data-toc="はじめに">はじめに</h2>
+<p class="lead">第29〜31章では、Node.js に入っている SQLite を使いました。SQLite は手軽ですが、Web のサービスでは、別のプロセス（サーバ）として動くデータベースを使うのがふつうです。この章では、その代表の <strong>PostgreSQL</strong> を、<strong>Docker</strong> を使って Mac の中で動かし、Node.js から <code>pg</code> というパッケージで使います。
+第31章で作ったタスクの API を、データベースの所だけ取り替えて、PostgreSQL に保存するようにするのが、この章のゴールです。</p>
+<div class="tbl"><table><tr><th>項目</th><th>内容</th></tr><tr><td>所要時間の目安</td><td>6〜7時間（Docker を入れる時間を含む）</td></tr><tr><td>前提</td><td>第29〜31章（SQL、<code>?</code> で渡す、リポジトリ、トランザクションの関数、マイグレーション、制約のエラー）、第3部 第12章（async/await、<code>Promise.all</code>）</td></tr><tr><td>この章のゴール</td><td>Docker のイメージ・コンテナ・ボリュームを説明できる / Compose で PostgreSQL を動かし、止め、データを消せる / psql で表を見られる / <code>pg</code> の <code>Pool</code> で SQL を送り、<code>$1</code> で値を渡せる / PostgreSQL の型が JavaScript の何になるかを知り、日付の落とし穴を避けられる / 接続を借りて必ず返し、トランザクションとロックを使える / エラーコードで制約のエラーを見分けられる</td></tr></table></div>
+<div class="tbl"><table><tr><th>フォルダ</th><th>中身</th></tr><tr><td><a href="#samples">samples/</a></td><td>本文で書くプログラムの完成形と部品（<code>db.mjs</code>・<code>schema.sql</code>・<code>first-pg.mjs</code>・<code>types.mjs</code>・<code>pool.mjs</code>・<code>with-transaction.mjs</code>・<code>pg-tx.mjs</code>・<code>lock.mjs</code>・<code>pg-errors.mjs</code>・<code>errors-try.mjs</code>・<code>migrate.mjs</code>・<code>migrations/</code>・<code>pg-task-repo.mjs</code>・<code>server.mjs</code>）</td></tr><tr><td><a href="#exercises">exercises/</a></td><td>練習問題（テストは PostgreSQL を使う）</td></tr><tr><td><a href="#exercises">solutions/</a></td><td>模範解答</td></tr><tr><td><a href="../../compose.yaml">../compose.yaml</a></td><td>第6部で使う PostgreSQL と Redis（第34章）を動かす設定。第6部のフォルダの直下にある</td></tr></table></div>
+<div class="note">
+<span class="note-title">このページの使い方</span>
+<ul>
+<li>このページは、章の <code>README.md</code>・練習問題・模範解答・サンプルを1つにまとめ、<strong>動く図</strong>、<strong>試せる部品</strong>、<strong>実行結果の再生</strong>を足したものです。黒い枠の「ターミナル」は、<b>▶ 動かす</b>を押すと、コマンドを打って結果が出る様子を再生します。本物ではないので、<strong>実際の Mac のターミナルでも必ず打ってください</strong>。</li>
+<li>「手を動かす」と練習問題には印（<b>やった</b> / <b>できた</b>）を付けられます。印はこのブラウザにだけ保存されます。</li>
+<li>「式と結果」の表は、<b>予想してから押す</b>で結果が出ます。先に自分で予想するか、REPL に打ってから押してください。</li>
+<li>点線が付いた語に触れると、短い説明が出ます。上のタブの「用語集」で一覧を見られます。</li>
+<li>広い画面では、タブの右の<b>本文と並べて見る</b>で、左に本文、右に練習問題を並べられます。</li>
+</ul>
+</div>
+<div class="note tip"><span class="note-title">読み方</span><ul><li>この章のコマンドは、<code>~/dev/part06/ch32-docker-postgres/</code> で実行します。<code>docker compose</code> のコマンドは、<code>compose.yaml</code> のある <code>~/dev/part06</code> でも、その中のフォルダでも動きます（今いるフォルダに無ければ、上のフォルダを探すため）。
+<pre class="code sh">$ cd ~/dev/part06/ch32-docker-postgres</pre></li><li>1節で Docker を入れます。数 GB のダウンロードがあるので、時間のあるときに始めてください。</li><li>8節で、ポート <strong>9437</strong> でサーバを動かします。PostgreSQL は <strong>5433</strong>、Redis は <strong>6380</strong> で待ちます（Mac に別の PostgreSQL・Redis が入っていても、ぶつからない番号にしました）。</li><li>パスワード <code>dev-only-password</code> は、この Mac の中だけで使う、開発用の仮のものです。本番では使いません（第12部）。</li></ul></div>
+<h3 id="later">この章で学ぶことを、後でどこで使うか</h3>
+<div class="tbl"><table><tr><th>この章で学ぶこと</th><th>後で使う場面</th></tr><tr><td>Docker・Compose（1・2節）</td><td>第34章（同じ <code>compose.yaml</code> で Redis）、第12部 第61章（自分のアプリをコンテナにする）</td></tr><tr><td><code>pg</code> の <code>Pool</code> と <code>$1</code>（4・5節）</td><td>第33章（Drizzle は <code>pg</code> の上で動く）、成果物、第10部</td></tr><tr><td>型と日付の落とし穴（4.2節）</td><td>成果物（締め切りの日付）、第8部（画面に日付を出す）</td></tr><tr><td>トランザクションとロック（6節）</td><td>成果物、第12部 第64章（仕事の列、<code>SKIP LOCKED</code>）</td></tr><tr><td>エラーコード（7節）</td><td>成果物（409・422）</td></tr><tr><td>SQL のファイルでマイグレーション（8.1節）</td><td>第33章（drizzle-kit が作る SQL のファイル）、成果物</td></tr></table></div>
+<h2 id="s0" data-toc="0. なぜ PostgreSQL か">0. なぜ PostgreSQL か</h2>
+<div class="tbl"><table><tr><th></th><th>SQLite（第29〜31章）</th><th>PostgreSQL（この章から）</th></tr><tr><td>動き方</td><td>アプリの中に組み込む。データは1つのファイル</td><td>別のプロセス（サーバ）。アプリはネットワークでつなぐ</td></tr><tr><td>同時に書く</td><td>書き込みは1つずつ</td><td>何人もが同時に書ける（行ごとのロック）</td></tr><tr><td>何台のアプリから</td><td>同じ Mac の中から</td><td>何台のサーバからでも（第12部で、アプリを複数台にする）</td></tr><tr><td>Node.js から</td><td>同期（SQL の間、イベントループが止まる）</td><td>非同期（<code>await</code>。待っている間、ほかのリクエストを扱える）</td></tr><tr><td>型</td><td>少ない（真偽値・日時の型が無い）</td><td>多い（<code>boolean</code>・<code>date</code>・<code>timestamptz</code>・<code>jsonb</code>・配列 など）</td></tr><tr><td>向いている所</td><td>スマホのアプリ、小さな道具、テスト</td><td>Web のサービスのデータベース</td></tr></table></div>
+<p>SQL の大部分は、そのまま使えます。違いは、この章で1つずつ見ていきます。</p>
+<h2 id="s1" data-toc="1. Docker を入れる">1. Docker を入れる</h2>
+<p>PostgreSQL を Mac に直接入れることもできますが、この教材では <strong>Docker</strong> を使います。</p>
+<h3 id="s1-1">1.1 イメージ・コンテナ・ボリューム</h3>
+<div class="tbl"><table><tr><th>言葉</th><th>意味</th><th>たとえ</th></tr><tr><td><strong>イメージ</strong></td><td>あるソフト（PostgreSQL など）と、それが動くのに要るもの一式を、まとめて固めたもの。<code>postgres:18</code> のように「名前:版」で呼ぶ</td><td>アプリのインストーラ</td></tr><tr><td><strong>コンテナ</strong></td><td>イメージから作って動かしている、1つの小さな、閉じた環境。中のソフトは、Mac から切り離されて動く</td><td>インストールして動かしているアプリ</td></tr><tr><td><strong>ボリューム</strong></td><td>コンテナを消しても残る、データの置き場所</td><td>アプリの書類フォルダ</td></tr><tr><td><strong>Compose</strong></td><td>何個かのコンテナの設定を <code>compose.yaml</code> に書いておき、1つのコマンドで動かす・止める道具</td><td>起動の手順書</td></tr></table></div>
+<p>Docker を使うと、次のことがうれしくなります。</p>
+<ul><li>PostgreSQL の版を、プロジェクトごとに決められます（<code>postgres:18</code>）。Mac に入っているほかのものと、ぶつかりません。</li><li>いらなくなったら、コンテナとボリュームを消すだけで、Mac に何も残りません。</li><li>本番のサーバでも、同じイメージを使えます（第12部）。</li></ul>
+<p>Docker のコンテナは Linux の上で動くので、Mac では、Docker Desktop などのアプリが、裏で小さな Linux（仮想マシン）を動かしています。Apple Silicon の Mac では、Apple Silicon（arm64）用のイメージが選ばれます。この章で使う <code>postgres</code> と <code>redis</code> のイメージは、arm64 用もあります。</p>
+<h3 id="s1-2">1.2 Docker Desktop を入れる</h3>
+<p>次のどちらか1つを入れます。迷ったら Docker Desktop にしてください。</p>
+<div class="tbl"><table><tr><th>アプリ</th><th>入れ方</th><th>備考</th></tr><tr><td><strong>Docker Desktop</strong></td><td><a href="https://www.docker.com/products/docker-desktop/" target="_blank" rel="noopener">https://www.docker.com/products/docker-desktop/</a> から「Download for Mac – Apple Silicon」を選び、<code>.dmg</code> を開いて、Docker のアイコンを「アプリケーション」フォルダにドラッグする</td><td>Docker の公式。個人・学習・小さな会社は無料（大きな会社で使うときは有料のプランが要る）</td></tr><tr><td><strong>OrbStack</strong></td><td><code>brew install --cask orbstack</code>（Homebrew で入れる。第1部 第2章）</td><td>軽くて速い。個人の利用は無料。<code>docker</code> のコマンドはそのまま使える</td></tr></table></div>
+<p>入れたら、アプリケーションフォルダから起動します（メニューバーにクジラか OrbStack のアイコンが出ます）。最初の起動では、利用規約への同意や、設定の質問があります。アカウントの登録はしなくても使えます。</p>
+<p>ターミナルで、使えるかを確かめます。</p>
+<div class="sim" data-sim="te-s1-2-1"></div>
+<p>（数字は、入れた時期によって変わります。どちらも何かの版が出れば大丈夫です。）<code>command not found</code> と出たら、Docker Desktop が起動しているかを確かめ、ターミナルを開き直してください。</p>
+<h3 id="s1-3">1.3 手を動かす: 最初のコンテナ</h3>
+<div class="sim" data-sim="te-s1-3-1"></div>
+<div class="tbl"><table><tr><th>書いたもの</th><th>意味</th></tr><tr><td><code>docker run イメージ</code></td><td>イメージからコンテナを作って動かす。手元に無いイメージは、Docker Hub（イメージの置き場）からダウンロードする</td></tr><tr><td><code>--rm</code></td><td>終わったら、コンテナを消す</td></tr></table></div>
+<p>1回目は「手元に無いので、ダウンロードする（Pulling）」が出ます。もう一度動かすと、ダウンロードはせずに、すぐ動きます。</p>
+<h2 id="s2" data-toc="2. Compose で PostgreSQL と Redis を動かす">2. Compose で PostgreSQL と Redis を動かす</h2>
+<h3 id="s2-1">2.1 <code>compose.yaml</code> を読む</h3>
+<p>第6部のフォルダの直下に、<a href="../../compose.yaml">compose.yaml</a> があります。YAML（ヤムル）は、字下げで入れ子を表す、設定を書くための形式です。<code>#</code> から行の終わりはコメントです。</p>
+<pre class="code sh-file" data-cap="yaml"># 第6部で使う PostgreSQL（第32章から）と Redis（第34章）。開発用です
+# 使い方（part06 のフォルダで）:
+#   docker compose up -d --wait    動かす（動き始めるまで待つ）
+#   docker compose ps              様子を見る
+#   docker compose stop            止める（データは残る）
+#   docker compose down            止めて、コンテナを消す（データは残る）
+#   docker compose down -v         止めて、データ（ボリューム）も消す。元に戻せない
+# パスワードは、この PC の中だけで使う開発用の仮のものです。本番では使わないでください
+name: nodejs-course-part06
+
+services:
+  postgres:
+    image: postgres:18
+    environment:
+      POSTGRES_USER: app
+      POSTGRES_PASSWORD: dev-only-password
+      POSTGRES_DB: app
+    ports:
+      - &quot;127.0.0.1:5433:5432&quot; # この PC からだけ、5433 番でつなげる（Mac に別の PostgreSQL があっても、ぶつからない）
+    volumes:
+      - pgdata:/var/lib/postgresql # データを、コンテナを消しても残る場所（ボリューム）に置く
+      - ./docker/postgres-init:/docker-entrypoint-initdb.d:ro # 最初に1回だけ動かす SQL
+    healthcheck:
+      test: [&quot;CMD-SHELL&quot;, &quot;pg_isready -U app -d app&quot;]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+
+  redis:
+    image: redis:8
+    ports:
+      - &quot;127.0.0.1:6380:6379&quot;
+    healthcheck:
+      test: [&quot;CMD&quot;, &quot;redis-cli&quot;, &quot;ping&quot;]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+
+volumes:
+  pgdata:</pre>
+<div class="tbl"><table><tr><th>書いたもの</th><th>意味</th></tr><tr><td><code>name: nodejs-course-part06</code></td><td>このまとまりの名前。コンテナやボリュームの名前の頭に付く</td></tr><tr><td><code>services:</code></td><td>動かすコンテナの一覧。ここでは <code>postgres</code> と <code>redis</code> の2つ</td></tr><tr><td><code>image: postgres:18</code></td><td>PostgreSQL の 18 の版のイメージを使う</td></tr><tr><td><code>environment:</code></td><td>コンテナに渡す環境変数。<code>postgres</code> のイメージは、最初に起動したとき、これを見て、ユーザー <code>app</code>・パスワード・データベース <code>app</code> を作る</td></tr><tr><td><code>ports: &quot;127.0.0.1:5433:5432&quot;</code></td><td>Mac の 127.0.0.1 の 5433 番を、コンテナの 5432 番（PostgreSQL の決まった番号）につなぐ。<code>127.0.0.1:</code> を付けたので、ほかの PC からはつなげない</td></tr><tr><td><code>volumes: pgdata:/var/lib/postgresql</code></td><td><code>pgdata</code> というボリュームを、コンテナの中のデータの場所につなぐ。コンテナを消しても、データは残る</td></tr><tr><td><code>./docker/postgres-init:/docker-entrypoint-initdb.d:ro</code></td><td>Mac のフォルダ <code>docker/postgres-init</code> を、コンテナの中に読み取り専用（<code>ro</code>）で見せる。ここに置いた SQL は、データが空のときに1回だけ動く（第33章・成果物用のデータベース <code>ch33</code>・<code>taskapi</code> を作る）</td></tr><tr><td><code>healthcheck:</code></td><td>コンテナの中で、2 秒ごとに <code>pg_isready</code>（PostgreSQL が受け付けているかを調べるコマンド）を動かす。動いていれば「healthy」</td></tr><tr><td><code>volumes: pgdata:</code>（最後）</td><td>ボリューム <code>pgdata</code> を作る、という宣言</td></tr></table></div>
+<h3 id="s2-2">2.2 手を動かす: 動かす・見る・止める</h3>
+<div class="sim" data-sim="te-s2-2-1"></div>
+<p>1回目は、イメージのダウンロードで少し時間がかかります（表示は、Docker の版によって少し違います）。</p>
+<div class="tbl"><table><tr><th>コマンド</th><th>意味</th></tr><tr><td><code>docker compose up -d --wait</code></td><td><code>compose.yaml</code> のコンテナを作って動かす。<code>-d</code> は裏で動かす（ターミナルを返す）、<code>--wait</code> は healthy になるまで待つ</td></tr><tr><td><code>docker compose ps</code></td><td>コンテナの様子。<code>STATUS</code> が <code>Up … (healthy)</code> なら動いている</td></tr><tr><td><code>docker compose logs postgres</code></td><td><code>postgres</code> のコンテナが出したログ。<code>-f</code> を付けると、出るたびに表示し続ける（Ctrl+C で抜ける）</td></tr><tr><td><code>docker compose stop</code></td><td>止める。コンテナもデータも残る。<code>docker compose up -d</code> で、また動く</td></tr><tr><td><code>docker compose down</code></td><td>止めて、コンテナを消す。<strong>ボリューム（データ）は残る</strong></td></tr><tr><td><code>docker compose down -v</code></td><td>止めて、コンテナと<strong>ボリュームも消す</strong>。データは元に戻せない。データベースを最初からやり直したいときに使う</td></tr></table></div>
+<ul><li>Mac を再起動した後は、Docker Desktop を起動してから、<code>docker compose up -d --wait</code> で動かします。</li><li><code>docker/postgres-init</code> の SQL は、ボリュームが空のときにしか動きません。<code>ch33</code> のデータベースが無いと言われたら、<code>docker compose down -v</code> してから <code>up</code> し直します（データは消えます）。</li></ul>
+<h2 id="s3" data-toc="3. psql で PostgreSQL に触る">3. psql で PostgreSQL に触る</h2>
+<p><strong>psql</strong> は、PostgreSQL に SQL を打ち込むための、ターミナルの道具です。コンテナの中に入っているので、Mac に入れなくても使えます。</p>
+<h3 id="s3-1">3.1 手を動かす: 表を作って見る</h3>
+<p>まず、タスクの表を作ります。<a href="#f-samples-schema-sql">samples/schema.sql</a> を psql に流し込みます。</p>
+<div class="sim" data-sim="te-s3-1-1"></div>
+<div class="tbl"><table><tr><th>書いたもの</th><th>意味</th></tr><tr><td><code>docker compose exec postgres コマンド</code></td><td>動いている <code>postgres</code> のコンテナの中で、コマンドを動かす</td></tr><tr><td><code>-T</code></td><td>端末（キーボードの入力）をつながない。<code>&lt;</code> でファイルを流し込むときに付ける</td></tr><tr><td><code>psql -U app -d app</code></td><td>ユーザー <code>app</code> で、データベース <code>app</code> につなぐ</td></tr><tr><td><code>&lt; samples/schema.sql</code></td><td>ファイルの中身を、コマンドの入力として流し込む（第1部 第1章のリダイレクト）</td></tr></table></div>
+<p>中身は、第31章の <code>tasks</code> を PostgreSQL の型で書いたものです。</p>
+<pre class="code sql" data-cap="SQL">-- 第32章 3節で、psql に流し込んで、タスクのテーブルを作り直す SQL
+-- 使い方（~/dev/part06 で）: docker compose exec -T postgres psql -U app -d app &lt; ch32-docker-postgres/samples/schema.sql
+-- 注意: tasks を消してから作るので、tasks に入れたデータは消える
+
+DROP TABLE IF EXISTS tasks;
+
+CREATE TABLE tasks (
+  id           integer     GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  title        text        NOT NULL CHECK (length(title) BETWEEN 1 AND 100),
+  status       text        NOT NULL DEFAULT &#x27;todo&#x27; CHECK (status IN (&#x27;todo&#x27;, &#x27;doing&#x27;, &#x27;done&#x27;)),
+  due_date     date,
+  created_at   timestamptz NOT NULL DEFAULT now(),
+  updated_at   timestamptz NOT NULL DEFAULT now(),
+  completed_at timestamptz,
+  version      integer     NOT NULL DEFAULT 1
+);
+CREATE UNIQUE INDEX tasks_open_title ON tasks (title) WHERE status &lt;&gt; &#x27;done&#x27;;
+
+INSERT INTO tasks (title, status, due_date, created_at, updated_at, completed_at, version) VALUES
+  (&#x27;牛乳を買う&#x27;,       &#x27;done&#x27;,  &#x27;2026-11-01&#x27;, &#x27;2026-11-01T00:00:00Z&#x27;, &#x27;2026-11-01T03:00:00Z&#x27;, &#x27;2026-11-01T03:00:00Z&#x27;, 2),
+  (&#x27;本を返す&#x27;,         &#x27;todo&#x27;,  &#x27;2026-11-12&#x27;, &#x27;2026-11-02T00:00:00Z&#x27;, &#x27;2026-11-02T00:00:00Z&#x27;, NULL, 1),
+  (&#x27;部屋の掃除&#x27;,       &#x27;doing&#x27;, &#x27;2026-11-15&#x27;, &#x27;2026-11-03T00:00:00Z&#x27;, &#x27;2026-11-04T00:00:00Z&#x27;, NULL, 2),
+  (&#x27;Let&#x27;&#x27;s ストレッチ&#x27;, &#x27;todo&#x27;, NULL,         &#x27;2026-11-05T00:00:00Z&#x27;, &#x27;2026-11-05T00:00:00Z&#x27;, NULL, 1),
+  (&#x27;報告書を書く&#x27;,     &#x27;todo&#x27;,  &#x27;2026-11-10&#x27;, &#x27;2026-11-06T00:00:00Z&#x27;, &#x27;2026-11-06T00:00:00Z&#x27;, NULL, 1);</pre>
+<div class="tbl"><table><tr><th>PostgreSQL の書き方</th><th>意味</th><th>SQLite では</th></tr><tr><td><code>integer GENERATED ALWAYS AS IDENTITY</code></td><td>1, 2, 3, … と自動で番号を付ける列。<code>ALWAYS</code> なので、自分で値を入れようとするとエラーになる</td><td><code>INTEGER PRIMARY KEY</code></td></tr><tr><td><code>text</code></td><td>文字列（長さの上限なし）</td><td><code>TEXT</code></td></tr><tr><td><code>date</code></td><td>日付（時刻なし）</td><td>無い（<code>TEXT</code> で <code>&#x27;2026-11-12&#x27;</code>）</td></tr><tr><td><code>timestamptz</code></td><td>時刻（タイムゾーンつき。中では UTC で持つ）</td><td>無い（<code>TEXT</code> で ISO 8601）</td></tr><tr><td><code>DEFAULT now()</code></td><td>書かなければ、今の時刻</td><td>無い（アプリで入れた）</td></tr><tr><td><code>boolean</code></td><td>真偽値 <code>true</code>・<code>false</code></td><td>無い（0・1）</td></tr><tr><td><code>&#x27;Let&#x27;&#x27;s&#x27;</code></td><td>文字列の中の <code>&#x27;</code> は、2つ重ねる（SQLite も同じ）</td><td>同じ</td></tr></table></div>
+<p>続けて、psql の中に入って、表を見ます。</p>
+<div class="sim" data-sim="te-s3-1-2"></div>
+<div class="tbl"><table><tr><th>psql のコマンド</th><th>意味</th></tr><tr><td><code>\dt</code></td><td>表の一覧</td></tr><tr><td><code>\d tasks</code></td><td><code>tasks</code> の列・インデックス・制約</td></tr><tr><td><code>\l</code></td><td>データベースの一覧（<code>app</code>・<code>ch33</code>・<code>taskapi</code> など）</td></tr><tr><td><code>\q</code></td><td>psql を終わる</td></tr><tr><td><code>SELECT …;</code></td><td>SQL は、最後の <code>;</code> で送られる。<code>;</code> を忘れると、続きの入力を待つ（<code>app-#</code> になる）ので、<code>;</code> を打って Enter</td></tr></table></div>
+<p><code>\</code> で始まるのは psql の道具のコマンドで、SQL ではありません。結果が長くて画面に収まらないときは、<code>less</code> と同じく、<code>q</code> で抜けます（第1部 第1章）。</p>
+<h2 id="s4" data-toc="4. Node.js から PostgreSQL を使う">4. Node.js から PostgreSQL を使う</h2>
+<p>Node.js から PostgreSQL を使うパッケージは <strong>pg</strong>（node-postgres）です。<code>setup-part06.sh</code> で、<code>~/dev/part06/node_modules</code> に入っています。</p>
+<h3 id="s4-1">4.1 手を動かす: SQL を送る</h3>
+<p>まず、つなぎ方をまとめた部品 <code>db.mjs</code> を作ります（完成形は <a href="#f-samples-db-mjs">samples/db.mjs</a>）。</p>
+<pre class="code js">import pg from &#x27;pg&#x27;;
+
+// DATE 型（締め切りなど、時刻の無い日付）は、JavaScript の Date にせず、&#x27;2026-11-12&#x27; の文字列のまま受け取る（4.2節）
+pg.types.setTypeParser(pg.types.builtins.DATE, (value) =&gt; value);
+
+// つなぎ先。環境変数 DATABASE_URL があればそれを、無ければ compose.yaml の PostgreSQL を使う
+export const DATABASE_URL = process.env.DATABASE_URL ?? &#x27;postgres://app:dev-only-password@127.0.0.1:5433/app&#x27;;
+
+export function createPool(options = {}) {
+  return new pg.Pool({ connectionString: DATABASE_URL, ...options });
+}</pre>
+<p><code>first-pg.mjs</code> を作ります（完成形は <a href="#f-samples-first-pg-mjs">samples/first-pg.mjs</a>）。</p>
+<pre class="code js">import { createPool } from &#x27;./db.mjs&#x27;;
+
+const pool = createPool();
+
+const version = await pool.query(&#x27;SELECT version()&#x27;);
+console.log(version.rows[0].version.split(&#x27; on &#x27;)[0]);
+
+// 値は $1, $2, … で渡す（SQLite の ? と同じ役目。番号で、どの値かを指す）
+const todo = await pool.query(&#x27;SELECT id, title, due_date FROM tasks WHERE status = $1 ORDER BY id&#x27;, [&#x27;todo&#x27;]);
+console.log(`todo は ${todo.rowCount} 件:`);
+console.table(todo.rows);
+
+const inserted = await pool.query(
+  &#x27;INSERT INTO tasks (title, due_date) VALUES ($1, $2) RETURNING id, title, created_at&#x27;,
+  [&#x27;花に水をやる&#x27;, &#x27;2026-12-01&#x27;],
+);
+console.log(&#x27;足した行:&#x27;, inserted.rows[0]);
+
+const removed = await pool.query(&#x27;DELETE FROM tasks WHERE id = $1&#x27;, [inserted.rows[0].id]);
+console.log(&#x27;消した行の数:&#x27;, removed.rowCount);
+
+await pool.end(); // つなぎっぱなしの接続を閉じる。これが無いと、プログラムが終わらない</pre>
+<div class="sim" data-sim="te-s4-1-1"></div>
+<div class="tbl"><table><tr><th>書いたもの</th><th>意味</th></tr><tr><td><code>postgres://app:dev-only-password@127.0.0.1:5433/app</code></td><td>つなぎ先の URL。<code>postgres://ユーザー:パスワード@ホスト:ポート/データベース</code></td></tr><tr><td><code>process.env.DATABASE_URL ?? …</code></td><td>環境変数があればそちら。本番では、パスワードをコードに書かず、環境変数で渡す（第5部 第26章）</td></tr><tr><td><code>new pg.Pool({ connectionString })</code></td><td>接続のプール（5節）を作る。この時点では、まだつながない</td></tr><tr><td><code>await pool.query(SQL, [値, …])</code></td><td>SQL を送り、結果を待つ。<code>$1</code> には配列の1つ目、<code>$2</code> には2つ目が入る</td></tr><tr><td><code>result.rows</code></td><td>結果の行の配列。行は、ふつうのオブジェクト（<code>null prototype</code> ではない）</td></tr><tr><td><code>result.rowCount</code></td><td>返った行の数。UPDATE・DELETE では、変わった行の数（SQLite の <code>changes</code>）</td></tr><tr><td><code>await pool.end()</code></td><td>プールの接続を全部閉じる。開いた接続があると、Node.js のプログラムは終わらない</td></tr></table></div>
+<ul><li><code>$1</code>・<code>$2</code> は、SQLite の <code>?</code> と同じ役目です。値は SQL の文字列に書き込まず、配列で渡します（第31章 1節）。番号で指すので、同じ値を2回使うときは <code>$1</code> を2回書けます。</li><li>結果の列の名前は、<code>due_date</code> のままです。変換は、第31章と同じく、リポジトリの <code>toTask</code> でします（8.2節）。</li></ul>
+<h3 id="s4-2">4.2 手を動かす: 型が何になるか</h3>
+<p><code>types.mjs</code> を作ります（完成形は <a href="#f-samples-types-mjs">samples/types.mjs</a>）。ここでは <code>db.mjs</code> を使わず、<code>pg</code> の元のままの動きを見ます。</p>
+<pre class="code js">import pg from &#x27;pg&#x27;;
+
+const DATABASE_URL = process.env.DATABASE_URL ?? &#x27;postgres://app:dev-only-password@127.0.0.1:5433/app&#x27;;
+const sql = `
+  SELECT count(*)            AS count_all,
+         count(*)::int       AS count_int,
+         now()               AS now,
+         DATE &#x27;2026-11-12&#x27;   AS due,
+         12.5::numeric       AS price,
+         true                AS flag,
+         &#x27;{&quot;tags&quot;: [&quot;家&quot;]}&#x27;::jsonb AS meta
+`;
+
+const client = new pg.Client({ connectionString: DATABASE_URL });
+await client.connect();
+
+const row = (await client.query(sql)).rows[0];
+for (const [name, value] of Object.entries(row)) {
+  const kind = value !== null &amp;&amp; typeof value === &#x27;object&#x27; ? value.constructor.name : typeof value;
+  console.log(name.padEnd(9), kind.padEnd(7), value);
+}
+console.log(&#x27;due を JSON にすると:&#x27;, JSON.stringify({ due: row.due }));
+
+// DATE は、文字列のまま受け取るように変える（db.mjs と同じ設定）
+pg.types.setTypeParser(pg.types.builtins.DATE, (value) =&gt; value);
+console.log(&#x27;setTypeParser の後の due:&#x27;, (await client.query(sql)).rows[0].due);
+
+await client.end();</pre>
+<div class="sim" data-sim="te-s4-2-1"></div>
+<div class="tbl"><table><tr><th>PostgreSQL の型</th><th>JavaScript では</th><th>気を付けること</th></tr><tr><td><code>integer</code></td><td>number</td><td></td></tr><tr><td><code>bigint</code>（<code>count(*)</code> の結果も）</td><td><strong>string</strong></td><td>JavaScript の number では、大きな整数を正しく表せないことがあるため。<code>count(*)::int</code> で <code>integer</code> にしてから受け取るか、<code>Number(…)</code> で直す</td></tr><tr><td><code>numeric</code>（お金など、小数を正しく持つ型）</td><td><strong>string</strong></td><td>同じ理由。計算するなら、気を付けて直す</td></tr><tr><td><code>boolean</code></td><td>boolean</td><td></td></tr><tr><td><code>timestamptz</code></td><td>Date</td><td>JSON にすると <code>toISOString()</code> の形（UTC）になる</td></tr><tr><td><code>date</code></td><td><strong>Date（この PC の時刻の 0 時）</strong></td><td>下の「日付の落とし穴」</td></tr><tr><td><code>jsonb</code></td><td>オブジェクト・配列</td><td><code>JSON.parse</code> 済み</td></tr><tr><td><code>text[]</code>（配列）</td><td>配列</td><td>練習問題5の <code>array_agg</code></td></tr></table></div>
+<ul><li><code>::int</code> は、PostgreSQL の「型を変える」書き方です（<code>CAST(count(*) AS integer)</code> と同じ）。</li></ul>
+<p><strong>日付の落とし穴</strong>: <code>date</code> 型の <code>2026-11-12</code> を、<code>pg</code> は「この Mac の時刻で 2026-11-12 の 0 時」の Date にします。日本の 0 時は、UTC では前の日の 15 時です。そのまま JSON にすると <code>&quot;2026-11-11T15:00:00.000Z&quot;</code> になり、画面には <strong>1日前の日付</strong>が出てしまいます。サーバの時刻の設定が変わると、結果も変わります。
+そこで、<code>db.mjs</code> では、<code>pg.types.setTypeParser</code> で「<code>date</code> は文字列のまま受け取る」と決めました。締め切りのような「時刻の無い日付」は、<code>&#x27;2026-11-12&#x27;</code> の文字列で扱うのが、いちばん間違えません。</p>
+<div class="tbl"><table><tr><th>書いたもの</th><th>意味</th></tr><tr><td><code>pg.types.setTypeParser(型の番号, 関数)</code></td><td>その型の値を、文字列から JavaScript の値に直す関数を決める。このプログラムの全部の接続に効く</td></tr><tr><td><code>pg.types.builtins.DATE</code></td><td><code>date</code> 型の番号（1082）</td></tr></table></div>
+<h2 id="s5" data-toc="5. 接続のプール">5. 接続のプール</h2>
+<h3 id="s5-1">5.1 なぜプールを使うか</h3>
+<p>PostgreSQL につなぐ（接続を1本作る）には、ネットワークのやり取りとパスワードの確認があり、数ミリ秒から数十ミリ秒かかります。リクエストのたびにつないでいては遅く、同時に1000 本つなぐと PostgreSQL の方が困ります（接続ごとにプロセスを1つ作るので）。
+<strong>プール</strong>（Pool）は、接続を何本か作っておき、使い回す仕組みです。</p>
+<pre class="code sh-file" data-cap="text">リクエスト A ─┐                ┌─ 接続 1 ─┐
+リクエスト B ─┼─ pool.query ─→ ├─ 接続 2 ─┼─→ PostgreSQL
+リクエスト C ─┤   （空いた接続を │ 接続 3 ─┘
+リクエスト D ─┘    貸し、終われば └ 空くまで待つ: D
+                   返してもらう）</pre>
+<div class="fig" id="pool-lab">
+  <div class="fig-title">試す: プールの接続の数と、待ち時間（模型）</div>
+  <p class="fig-note">5.2節の <code>pool.mjs</code> と同じく、0.2 秒かかる SQL を同時にいくつか送ります。本物の PostgreSQL ではなく、ページの中の<b>模型</b>です（つなぐ時間やネットワークの時間は入れていません）。<code>max</code>（同時に使う接続の数）と、送る SQL の数を変えて、終わるまでの時間と「待ち」の数を見てください。</p>
+  <div class="row">
+    <label>送る SQL の数 <input type="number" id="pool-n" value="9" min="1" max="30" style="width:4em"></label>
+    <label><code>max</code> <input type="number" id="pool-max" value="3" min="1" max="10" style="width:4em"></label>
+    <button class="btn primary" type="button" id="pool-run">送る</button>
+  </div>
+  <div class="verdict" id="pool-out" aria-live="polite"></div>
+  <div id="pool-bars" class="pool-bars"></div>
+</div>
+<h3 id="s5-2">5.2 手を動かす: プールの働きを見る</h3>
+<p><code>pool.mjs</code> を作ります（完成形は <a href="#f-samples-pool-mjs">samples/pool.mjs</a>）。</p>
+<pre class="code js">import { createPool } from &#x27;./db.mjs&#x27;;
+
+const pool = createPool({ max: 3 }); // 同時に使う接続は 3 つまで
+const show = (label) =&gt; console.log(`${label}: 接続 ${pool.totalCount} 本（空き ${pool.idleCount}）、待ち ${pool.waitingCount}`);
+
+// 0.2 秒かかる SQL を、9 つ同時に送る
+const start = performance.now();
+const jobs = Array.from({ length: 9 }, (_, i) =&gt; pool.query(&#x27;SELECT pg_sleep(0.2), $1::int AS n&#x27;, [i]));
+show(&#x27;送った直後&#x27;);
+await Promise.all(jobs);
+console.log(`9 つ終わるまで ${Math.round(performance.now() - start)} ms（3 本で 3 回に分けて動いた）`);
+show(&#x27;終わった後&#x27;);
+
+// 接続を1本借りて、同じ接続で続けて SQL を送る。使い終わったら、必ず返す（release）
+const client = await pool.connect();
+try {
+  await client.query(&#x27;SET application_name = $$pool-demo$$&#x27;);
+  const r = await client.query(&#x27;SELECT pg_backend_pid() AS pid, current_setting($1) AS app&#x27;, [&#x27;application_name&#x27;]);
+  console.log(&#x27;借りた接続:&#x27;, r.rows[0]);
+  show(&#x27;借りている間&#x27;);
+} finally {
+  client.release();
+}
+show(&#x27;返した後&#x27;);
+
+await pool.end();</pre>
+<div class="sim" data-sim="te-s5-2-1"></div>
+<div class="tbl"><table><tr><th>書いたもの</th><th>意味</th></tr><tr><td><code>createPool({ max: 3 })</code></td><td>同時に使う接続を 3 本までにする（<code>pg</code> の既定は 10）</td></tr><tr><td><code>pool.query(…)</code></td><td>空いた接続を借りて SQL を送り、終わったら自動で返す。1つの SQL なら、これで足りる</td></tr><tr><td><code>pool.totalCount</code>・<code>idleCount</code>・<code>waitingCount</code></td><td>今ある接続の数・空いている数・空くのを待っている数</td></tr><tr><td><code>pg_sleep(0.2)</code></td><td>0.2 秒待つ、PostgreSQL の関数</td></tr><tr><td><code>const client = await pool.connect()</code></td><td>接続を1本借りる。同じ接続で、続けて何回も SQL を送りたいとき（トランザクション、<code>SET</code>）に使う</td></tr><tr><td><code>client.release()</code></td><td>借りた接続を返す。<strong>必ず <code>finally</code> で返す</strong></td></tr><tr><td><code>$$pool-demo$$</code></td><td><code>&#x27;pool-demo&#x27;</code> と同じ文字列。<code>SET</code> は <code>$1</code> を使えないので、この書き方で値を書いた</td></tr></table></div>
+<ul><li><code>client.release()</code> を忘れると、その接続はずっと「使用中」のままです。何回か続くと、プールの接続が全部使用中になり、次の <code>pool.query</code> が、いつまでも待たされます（サーバが固まったように見えます）。<code>try { … } finally { client.release(); }</code> の形を崩さないでください。</li><li>アプリ全体で、プールは1つだけ作ります。リクエストのたびに <code>new pg.Pool()</code> すると、プールの意味がありません。</li></ul>
+<h2 id="s6" data-toc="6. トランザクションとロック">6. トランザクションとロック</h2>
+<h3 id="s6-1">6.1 手を動かす: 接続を借りてトランザクション</h3>
+<p><code>pool.query</code> は、呼ぶたびに、空いている<strong>どれかの</strong>接続を使います。<code>BEGIN</code> と <code>COMMIT</code> が別の接続に行ってしまうと、トランザクションになりません。トランザクションは、接続を1本借りて、その接続で全部を送ります。</p>
+<p><code>with-transaction.mjs</code> を作ります（完成形は <a href="#f-samples-with-transaction-mjs">samples/with-transaction.mjs</a>）。第31章 4節の <code>withTransaction</code> の、PostgreSQL 版です。</p>
+<pre class="code js">
+// プールから接続を1本借り、その接続で BEGIN → fn(client) → COMMIT。fn が例外を投げたら ROLLBACK して投げ直す
+// fn の中では、必ず渡された client を使う（pool.query は別の接続に行くので、トランザクションの外になる）
+export async function withTransaction(pool, fn) {
+  const client = await pool.connect();
+  try {
+    await client.query(&#x27;BEGIN&#x27;);
+    const result = await fn(client);
+    await client.query(&#x27;COMMIT&#x27;);
+    return result;
+  } catch (err) {
+    await client.query(&#x27;ROLLBACK&#x27;);
+    throw err;
+  } finally {
+    client.release(); // 成功しても失敗しても、接続をプールに返す
+  }
+}</pre>
+<p>第30章のポイントの移動を、PostgreSQL でします。<code>pg-tx.mjs</code> を作ります（完成形は <a href="#f-samples-pg-tx-mjs">samples/pg-tx.mjs</a>）。</p>
+<pre class="code js">import { createPool } from &#x27;./db.mjs&#x27;;
+import { withTransaction } from &#x27;./with-transaction.mjs&#x27;;
+
+const pool = createPool();
+await pool.query(`
+  DROP TABLE IF EXISTS points;
+  CREATE TABLE points (
+    name    text PRIMARY KEY,
+    balance integer NOT NULL CHECK (balance &gt;= 0)
+  );
+  INSERT INTO points (name, balance) VALUES (&#x27;alice&#x27;, 100), (&#x27;bob&#x27;, 0);
+`);
+
+async function transfer(from, to, amount) {
+  try {
+    await withTransaction(pool, async (client) =&gt; {
+      await client.query(&#x27;UPDATE points SET balance = balance + $1 WHERE name = $2&#x27;, [amount, to]);
+      await client.query(&#x27;UPDATE points SET balance = balance - $1 WHERE name = $2&#x27;, [amount, from]);
+    });
+    console.log(`OK  ${from} → ${to} ${amount}`);
+  } catch (err) {
+    console.log(`NG  ${from} → ${to} ${amount}: ${err.message}`);
+  }
+}
+
+await transfer(&#x27;alice&#x27;, &#x27;bob&#x27;, 30);
+await transfer(&#x27;alice&#x27;, &#x27;bob&#x27;, 500);
+console.table((await pool.query(&#x27;SELECT * FROM points ORDER BY name&#x27;)).rows);
+await pool.query(&#x27;DROP TABLE points&#x27;);
+await pool.end();</pre>
+<div class="sim" data-sim="te-s6-1-1"></div>
+<ul><li>第31章の SQLite 版と違い、<code>fn</code> は <code>async</code> の関数です。<code>DatabaseSync</code> と違い、ほかのリクエストの SQL は別の接続に行くので、<code>await</code> をはさんでも混ざりません。</li><li><code>fn</code> の中で <code>pool.query</code> を使うと、その SQL は別の接続で、トランザクションの<strong>外</strong>で動きます。ROLLBACK しても取り消されません。<code>fn</code> の中では、必ず渡された <code>client</code> を使います。</li><li><code>pool.query</code> に、<code>;</code> で区切った SQL をいくつも渡すと、まとめて動きます（<code>$1</code> を使わないときだけ）。<code>pg-tx.mjs</code> の最初の、表を作る所がそうです。</li></ul>
+<h3 id="s6-2">6.2 手を動かす: 同時に書くと、数が合わなくなる</h3>
+<p>PostgreSQL では、何本もの接続が、同時に同じ行を読み書きできます。そのときに何が起きるかを確かめます。<code>lock.mjs</code> を作ります（完成形は <a href="#f-samples-lock-mjs">samples/lock.mjs</a>）。</p>
+<pre class="code js">import { createPool } from &#x27;./db.mjs&#x27;;
+import { withTransaction } from &#x27;./with-transaction.mjs&#x27;;
+
+const pool = createPool({ max: 10 });
+const reset = () =&gt; pool.query(`DROP TABLE IF EXISTS counters; CREATE TABLE counters (name text PRIMARY KEY, n integer NOT NULL); INSERT INTO counters VALUES (&#x27;views&#x27;, 0);`);
+const views = async () =&gt; (await pool.query(`SELECT n FROM counters WHERE name = &#x27;views&#x27;`)).rows[0].n;
+const tenAtOnce = (fn) =&gt; Promise.all(Array.from({ length: 10 }, fn));
+
+// 1. 読んでから、JavaScript で 1 足して書く
+await reset();
+await tenAtOnce(() =&gt;
+  withTransaction(pool, async (client) =&gt; {
+    const { n } = (await client.query(`SELECT n FROM counters WHERE name = &#x27;views&#x27;`)).rows[0];
+    await client.query(`UPDATE counters SET n = $1 WHERE name = &#x27;views&#x27;`, [n + 1]);
+  }),
+);
+console.log(&#x27;1. 読んでから書く:          &#x27;, await views());
+
+// 2. 足すことを、データベースに1つの SQL で頼む
+await reset();
+await tenAtOnce(() =&gt; pool.query(`UPDATE counters SET n = n + 1 WHERE name = &#x27;views&#x27;`));
+console.log(&#x27;2. n = n + 1:               &#x27;, await views());
+
+// 3. 読むときに、行をロックする（FOR UPDATE）。ほかのトランザクションは、COMMIT まで待たされる
+await reset();
+await tenAtOnce(() =&gt;
+  withTransaction(pool, async (client) =&gt; {
+    const { n } = (await client.query(`SELECT n FROM counters WHERE name = &#x27;views&#x27; FOR UPDATE`)).rows[0];
+    await client.query(`UPDATE counters SET n = $1 WHERE name = &#x27;views&#x27;`, [n + 1]);
+  }),
+);
+console.log(&#x27;3. SELECT … FOR UPDATE:     &#x27;, await views());
+
+await pool.query(&#x27;DROP TABLE counters&#x27;);
+await pool.end();</pre>
+<div class="sim" data-sim="te-s6-2-1"></div>
+<p>（1. の数は、動かすたびに変わります。10 より小さくなります。）</p>
+<ol><li>は、10 本の接続が、ほぼ同時に <code>n</code> を読みます。みんな <code>0</code> を読み、<code>1</code> を書くので、10 回足したのに、数が合いません。トランザクションの中でも起きます（トランザクションは「全部か、何もしないか」を守りますが、「ほかの人が同じ行を読むこと」は止めません）。第30章 5節の「上書きの事故」と同じです。</li></ol>
+<div class="tbl"><table><tr><th>防ぎ方</th><th>書き方</th><th>向いている所</th></tr><tr><td>1つの SQL で頼む</td><td><code>UPDATE … SET n = n + 1</code></td><td>足す・引くなど、SQL で書けること。いちばん簡単で速い</td></tr><tr><td>読むときにロックする</td><td><code>SELECT … FOR UPDATE</code>（トランザクションの中で）</td><td>読んだ値を JavaScript で調べてから書きたいとき。ほかの人の <code>FOR UPDATE</code> や <code>UPDATE</code> は、COMMIT まで待たされる</td></tr><tr><td>version で確かめる</td><td><code>UPDATE … WHERE version = $2</code>（第30章 5節）</td><td>人が画面で編集するなど、読んでから書くまでが長いとき。待たせずに 409 で断る</td></tr></table></div>
+<p><strong><code>FOR UPDATE SKIP LOCKED</code></strong>: <code>FOR UPDATE</code> に <code>SKIP LOCKED</code> を付けると、ほかの人がロックしている行は、待たずに<strong>飛ばして</strong>次の行を選びます。何人もの作業者が「まだ誰も取っていない仕事を1つ取る」ときに使います（練習問題6、第12部 第64章）。</p>
+<pre class="code sql" data-cap="SQL">SELECT id FROM jobs WHERE status = &#x27;waiting&#x27; ORDER BY id LIMIT 1 FOR UPDATE SKIP LOCKED;</pre>
+<div class="fig stepper" id="race-fig">
+  <div class="fig-title"><span>読んでから書くと、足した数が消える</span><span class="steps"></span></div>
+  <div class="lanes">
+    <div class="lane"><div class="lane-h">接続 1</div>
+      <span class="ev c" data-s="1">SELECT n → 0</span>
+      <span class="ev c" data-s="3">UPDATE … SET n = 1</span>
+      <span class="ev good" data-s="5">SELECT n FOR UPDATE → 0（ロックを取る）</span>
+      <span class="ev good" data-s="6">UPDATE … SET n = 1、COMMIT（ロックを放す）</span>
+    </div>
+    <div class="lane"><div class="lane-h">データベースの n</div>
+      <span class="ev p" data-s="1">0</span>
+      <span class="ev p" data-s="3">1</span>
+      <span class="ev bad" data-s="4">1（2回足したのに）</span>
+      <span class="ev p" data-s="5">0</span>
+      <span class="ev p" data-s="6">1</span>
+      <span class="ev good" data-s="7">2</span>
+    </div>
+    <div class="lane"><div class="lane-h">接続 2</div>
+      <span class="ev s" data-s="2">SELECT n → 0（まだ 0）</span>
+      <span class="ev bad" data-s="4">UPDATE … SET n = 1</span>
+      <span class="ev s" data-s="5">SELECT n FOR UPDATE → 待たされる</span>
+      <span class="ev good" data-s="7">→ 1 を読む。SET n = 2、COMMIT</span>
+    </div>
+  </div>
+  <div class="caption"></div>
+  <ol class="caps" hidden>
+    <li>6.2節の 1. を、接続 2 本で見ます。最初、<code>n</code> は 0 です。接続 1 が <code>n</code> を読みます（0）。</li>
+    <li>接続 1 が書く前に、接続 2 も <code>n</code> を読みます。まだ 0 です。トランザクションの中でも、ほかの接続が読むのは止まりません。</li>
+    <li>接続 1 が、JavaScript で 0 + 1 をして、<code>n = 1</code> を書きます。</li>
+    <li>接続 2 も、自分が読んだ 0 に 1 を足して、<code>n = 1</code> を書きます。2回足したのに 1 です（第30章 5節の「上書きの事故」）。</li>
+    <li>3. の <code>FOR UPDATE</code> では、接続 1 が読むときに行をロックします。接続 2 の <code>FOR UPDATE</code> は、接続 1 が COMMIT するまで待たされます。</li>
+    <li>接続 1 が 1 を書いて COMMIT すると、ロックが放されます。</li>
+    <li>待っていた接続 2 は、新しい値 1 を読み、2 を書きます。数が合います。<code>UPDATE … SET n = n + 1</code> なら、読むことと足すことをデータベースが1回で行うので、ロックを書かなくても合います。</li>
+  </ol>
+</div>
+<h2 id="s7" data-toc="7. エラーコードで見分ける">7. エラーコードで見分ける</h2>
+<h3 id="s7-1">7.1 手を動かす: エラーの中身を見る</h3>
+<p>PostgreSQL のエラーには、5 文字の<strong>エラーコード</strong>（SQLSTATE）が <code>err.code</code> に入っています。SQLite の <code>errcode</code> と違い、データベースの種類をまたいで、ほぼ同じ番号です。読み替える部品 <code>pg-errors.mjs</code> を作ります（完成形は <a href="#f-samples-pg-errors-mjs">samples/pg-errors.mjs</a>）。</p>
+<pre class="code js">
+// PostgreSQL のエラーには、5 文字のエラーコード（SQLSTATE）が err.code に入っている
+export const PG = {
+  UNIQUE_VIOLATION: &#x27;23505&#x27;,
+  FOREIGN_KEY_VIOLATION: &#x27;23503&#x27;,
+  NOT_NULL_VIOLATION: &#x27;23502&#x27;,
+  CHECK_VIOLATION: &#x27;23514&#x27;,
+  INVALID_TEXT_REPRESENTATION: &#x27;22P02&#x27;, // &#x27;2026-13-45&#x27; を date に、&#x27;abc&#x27; を integer に、など
+  INVALID_DATETIME_FORMAT: &#x27;22007&#x27;,
+  DATETIME_FIELD_OVERFLOW: &#x27;22008&#x27;,
+};
+
+// 利用者が送った値のせいで起きたエラーなら、返すべきステータスコード。それ以外は null（500 にする）
+export function statusForPgError(err) {
+  switch (err?.code) {
+    case PG.UNIQUE_VIOLATION:
+      return 409;
+    case PG.FOREIGN_KEY_VIOLATION:
+    case PG.NOT_NULL_VIOLATION:
+    case PG.CHECK_VIOLATION:
+    case PG.INVALID_TEXT_REPRESENTATION:
+    case PG.INVALID_DATETIME_FORMAT:
+    case PG.DATETIME_FIELD_OVERFLOW:
+      return 422;
+    default:
+      return null;
+  }
+}</pre>
+<p>試す <code>errors-try.mjs</code> を作ります（完成形は <a href="#f-samples-errors-try-mjs">samples/errors-try.mjs</a>）。3節の <code>schema.sql</code> で作った <code>tasks</code> を使います。</p>
+<pre class="code js">import { createPool } from &#x27;./db.mjs&#x27;;
+import { statusForPgError } from &#x27;./pg-errors.mjs&#x27;;
+
+const pool = createPool();
+const insert = &#x27;INSERT INTO tasks (title, status, due_date) VALUES ($1, $2, $3)&#x27;;
+const tries = [
+  [&#x27;本を返す&#x27;, &#x27;todo&#x27;, null], // 終わっていない「本を返す」がもうある
+  [&#x27;昼寝&#x27;, &#x27;sleeping&#x27;, null], // 決まっていない status
+  [null, &#x27;todo&#x27;, null], // 題名が無い
+  [&#x27;昼寝&#x27;, &#x27;todo&#x27;, &#x27;2026-13-45&#x27;], // ありえない日付
+];
+for (const params of tries) {
+  try {
+    await pool.query(insert, params);
+    console.log(&#x27;OK&#x27;);
+  } catch (err) {
+    console.log(`${statusForPgError(err)}  code=${err.code}  constraint=${err.constraint}  column=${err.column}`);
+    console.log(`     message: ${err.message}`);
+  }
+}
+await pool.end();</pre>
+<div class="sim" data-sim="te-s7-1-1"></div>
+<div class="tbl"><table><tr><th>項目</th><th>意味</th></tr><tr><td><code>err.code</code></td><td>エラーコード。<code>23</code> で始まるのは制約のエラー、<code>22</code> で始まるのは値の形のエラー</td></tr><tr><td><code>err.constraint</code></td><td>断った制約の名前。名前を書かずに作った制約には、<code>表_列_check</code> のような名前が自動で付く（<code>\d tasks</code> で見られる）</td></tr><tr><td><code>err.column</code></td><td>NOT NULL で断られた列の名前</td></tr><tr><td><code>err.detail</code></td><td>詳しい説明。<code>Key (title)=(本を返す) already exists.</code> のように、<strong>値が入っている</strong>ので、利用者に見せない</td></tr></table></div>
+<ul><li>SQLite と違い、PostgreSQL は <code>date</code> の列に <code>&#x27;2026-13-45&#x27;</code> や <code>&#x27;あした&#x27;</code> を入れようとすると、エラーにします（22008・22007）。<code>integer</code> の列に <code>&#x27;abc&#x27;</code> も断ります（22P02）。これらも、利用者が送った値のせいなので 422 です。</li><li>制約の名前で見分けられるので、「同じ題名」のような分かりやすい文を、確かに選べます（練習問題7）。</li></ul>
+<h2 id="s8" data-toc="8. タスクの API を PostgreSQL に">8. タスクの API を PostgreSQL に</h2>
+<p>第31章の <code>server.mjs</code> を、PostgreSQL に取り替えます。替えるのは、データベースにつながる所（プール）、マイグレーション、リポジトリ、エラーの読み替えの4つです。</p>
+<h3 id="s8-1">8.1 手を動かす: SQL のファイルでマイグレーション</h3>
+<p>第31章では、手順を JavaScript の配列に書きました。ここでは、手順を1つずつ SQL のファイルにし、<code>migrations/</code> のフォルダに、名前の順に並べます。済んだファイルの名前は、<code>schema_migrations</code> という表に覚えます。</p>
+<pre class="code sh-file" data-cap="text">samples/migrations/
+├── 001_create_tasks.sql
+├── 002_open_title_unique.sql
+└── 003_add_completed_at.sql</pre>
+<p><code>migrate.mjs</code> を作ります（完成形は <a href="#f-samples-migrate-mjs">samples/migrate.mjs</a>）。<code>migrations/</code> の3つのファイルは、<a href="#f-samples-migrations-001-create-tasks-sql">samples/migrations/</a> からコピーします（<code>cp -r samples/migrations .</code>。<code>-r</code> はフォルダごとコピーするオプション）。</p>
+<pre class="code js">import fs from &#x27;node:fs/promises&#x27;;
+import path from &#x27;node:path&#x27;;
+import { withTransaction } from &#x27;./with-transaction.mjs&#x27;;
+
+// dir の中の *.sql を名前の順に読み、まだ動かしていないものだけを、1つずつトランザクションの中で動かす
+// 動かしたファイルの名前は、schema_migrations の表に覚えておく（SQLite の user_version の代わり）
+export async function migrate(pool, dir) {
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS schema_migrations (
+      name       text PRIMARY KEY,
+      applied_at timestamptz NOT NULL DEFAULT now()
+    )
+  `);
+  const done = new Set((await pool.query(&#x27;SELECT name FROM schema_migrations&#x27;)).rows.map((r) =&gt; r.name));
+  const files = (await fs.readdir(dir)).filter((f) =&gt; f.endsWith(&#x27;.sql&#x27;)).sort();
+  const applied = [];
+  for (const file of files) {
+    if (done.has(file)) continue;
+    const sql = await fs.readFile(path.join(dir, file), &#x27;utf8&#x27;);
+    await withTransaction(pool, async (client) =&gt; {
+      await client.query(sql); // PostgreSQL では、CREATE TABLE なども ROLLBACK で取り消せる
+      await client.query(&#x27;INSERT INTO schema_migrations (name) VALUES ($1)&#x27;, [file]);
+    });
+    applied.push(file);
+  }
+  return applied;
+}
+
+// node samples/migrate.mjs で直接動かしたときだけ、ここを動かす（import されたときは動かない）
+if (import.meta.main) {
+  const { createPool } = await import(&#x27;./db.mjs&#x27;);
+  const pool = createPool();
+  const applied = await migrate(pool, path.join(import.meta.dirname, &#x27;migrations&#x27;));
+  console.log(applied.length === 0 ? &#x27;もう最新です&#x27; : `動かしました: ${applied.join(&#x27;, &#x27;)}`);
+  await pool.end();
+}</pre>
+<div class="tbl"><table><tr><th>書いたもの</th><th>意味</th></tr><tr><td><code>CREATE TABLE IF NOT EXISTS schema_migrations</code></td><td>済んだ手順の表。無ければ作る</td></tr><tr><td><code>new Set(配列)</code></td><td>重なりの無い値の集まり。<code>has(値)</code> で、入っているかがすぐ分かる</td></tr><tr><td><code>fs.readdir(dir)</code></td><td>フォルダの中の名前の配列（第3部 第15章）</td></tr><tr><td><code>.sort()</code></td><td>文字列の順に並べる。<code>001_</code>・<code>002_</code> と数を 0 で埋めておくと、<code>010_</code> でも順番が崩れない</td></tr><tr><td><code>if (import.meta.main)</code></td><td>このファイルを <code>node migrate.mjs</code> で直接動かしたときだけ <code>true</code>。ほかのファイルから <code>import</code> したときは <code>false</code></td></tr><tr><td><code>await import(&#x27;./db.mjs&#x27;)</code></td><td>必要になったときに、モジュールを読み込む</td></tr></table></div>
+<p>3節で <code>schema.sql</code> から作った <code>tasks</code> は、マイグレーションと関係なく作ったものなので、消してから動かします。</p>
+<div class="sim" data-sim="te-s8-1-1"></div>
+<p>（<code>psql -c &#x27;SQL&#x27;</code> は、SQL を1つ動かして、すぐ終わります。）</p>
+<ul><li>PostgreSQL では、<code>CREATE TABLE</code>・<code>ALTER TABLE</code> もトランザクションの中で動き、失敗すれば取り消されます。手順の途中で失敗しても、「半分だけ作った表」は残りません。</li><li>サーバを2台同時に起動すると、2台が同時に <code>migrate</code> を動かし、同じファイルを2回動かそうとしてエラーになることがあります。PostgreSQL の<strong>アドバイザリロック</strong>（<code>SELECT pg_advisory_lock(番号)</code>。自分で決めた番号でかける、表とは関係の無いロック）を使うと、「<code>migrate</code> を動かせるのは、同時に1つだけ」にできます（練習問題8）。</li></ul>
+<h3 id="s8-2">8.2 手を動かす: リポジトリの PostgreSQL 版</h3>
+<p><code>pg-task-repo.mjs</code> を作ります（完成形は <a href="#f-samples-pg-task-repo-mjs">samples/pg-task-repo.mjs</a>）。第31章の <code>task-repo.mjs</code> と見比べてください。</p>
+<pre class="code js">
+const COLUMNS = {
+  title: &#x27;title&#x27;,
+  status: &#x27;status&#x27;,
+  dueDate: &#x27;due_date&#x27;,
+  createdAt: &#x27;created_at&#x27;,
+  updatedAt: &#x27;updated_at&#x27;,
+  completedAt: &#x27;completed_at&#x27;,
+  version: &#x27;version&#x27;,
+};
+
+function column(key) {
+  if (!Object.hasOwn(COLUMNS, key)) throw new Error(`知らない項目です: ${key}`);
+  return COLUMNS[key];
+}
+
+// timestamptz は Date で来るので、第5部と同じ ISO 8601 の文字列にする。date は db.mjs の設定で文字列のまま来る
+const iso = (d) =&gt; (d === null ? null : d.toISOString());
+
+function toTask(row) {
+  if (!row) return null;
+  return {
+    id: row.id,
+    title: row.title,
+    status: row.status,
+    dueDate: row.due_date,
+    createdAt: iso(row.created_at),
+    updatedAt: iso(row.updated_at),
+    completedAt: iso(row.completed_at),
+    version: row.version,
+  };
+}
+
+// db には pool か、withTransaction が渡す client のどちらを渡してもよい（どちらも query を持っている）
+export function createPgTaskRepo(db) {
+  return {
+    async list() {
+      return (await db.query(&#x27;SELECT * FROM tasks ORDER BY id&#x27;)).rows.map(toTask);
+    },
+
+    async get(id) {
+      return toTask((await db.query(&#x27;SELECT * FROM tasks WHERE id = $1&#x27;, [id])).rows[0]);
+    },
+
+    async insert(fields) {
+      const keys = Object.keys(fields);
+      const cols = keys.map(column).join(&#x27;, &#x27;);
+      const marks = keys.map((_, i) =&gt; `$${i + 1}`).join(&#x27;, &#x27;); // 項目が3つなら &#x27;$1, $2, $3&#x27;
+      const { rows } = await db.query(
+        `INSERT INTO tasks (${cols}) VALUES (${marks}) RETURNING *`,
+        keys.map((k) =&gt; fields[k]),
+      );
+      return toTask(rows[0]);
+    },
+
+    async update(id, fields, { expectedVersion } = {}) {
+      const keys = Object.keys(fields).filter((k) =&gt; k !== &#x27;id&#x27;);
+      if (keys.length === 0) return this.get(id);
+      const values = keys.map((k) =&gt; fields[k]);
+      const sets = keys.map((k, i) =&gt; `${column(k)} = $${i + 1}`).join(&#x27;, &#x27;);
+      values.push(id);
+      let sql = `UPDATE tasks SET ${sets} WHERE id = $${values.length}`;
+      if (expectedVersion !== undefined) {
+        values.push(expectedVersion);
+        sql += ` AND version = $${values.length}`;
+      }
+      const { rows } = await db.query(`${sql} RETURNING *`, values);
+      return toTask(rows[0]);
+    },
+
+    async remove(id, { expectedVersion } = {}) {
+      const r =
+        expectedVersion === undefined
+          ? await db.query(&#x27;DELETE FROM tasks WHERE id = $1&#x27;, [id])
+          : await db.query(&#x27;DELETE FROM tasks WHERE id = $1 AND version = $2&#x27;, [id, expectedVersion]);
+      return r.rowCount &gt; 0;
+    },
+  };
+}</pre>
+<p>第31章の SQLite 版から変わった所は、次の4つだけです。</p>
+<div class="tbl"><table><tr><th>変わった所</th><th>SQLite 版</th><th>PostgreSQL 版</th></tr><tr><td>値の印</td><td><code>?</code></td><td><code>$1</code>・<code>$2</code>…。<code>keys.map((_, i) =&gt; \</code>$${i + 1}\<code>)</code> で番号を付ける</td></tr><tr><td>呼び方</td><td><code>stmt.get(…)</code>（同期）</td><td><code>await db.query(…)</code></td></tr><tr><td>結果</td><td><code>get()</code> の行、<code>run()</code> の <code>changes</code></td><td><code>rows[0]</code>、<code>rowCount</code></td></tr><tr><td>日時</td><td>文字列で入れて、文字列で出る</td><td><code>timestamptz</code> は Date で出るので、<code>toISOString()</code> で文字列に</td></tr></table></div>
+<ul><li><code>`$${i + 1}`</code> は、テンプレート文字列の中で、<code>$</code> という文字の後に <code>${i + 1}</code> の値を続けたものです。<code>i</code> が 0 なら <code>$1</code> になります。</li><li><code>createPgTaskRepo(db)</code> の <code>db</code> には、プールでも、<code>withTransaction</code> が渡す <code>client</code> でも渡せます。どちらも <code>query</code> を持っているからです。トランザクションの中でリポジトリを使いたいときは、<code>createPgTaskRepo(client)</code> と、その場で作ります。</li></ul>
+<h3 id="s8-3">8.3 手を動かす: PostgreSQL に保存するタスクの API</h3>
+<p><code>server.mjs</code> を作ります（完成形は <a href="#f-samples-server-mjs">samples/server.mjs</a>）。第31章の <code>server.mjs</code> と、ほとんど同じです。</p>
+<pre class="code js">import http from &#x27;node:http&#x27;;
+import path from &#x27;node:path&#x27;;
+import express from &#x27;express&#x27;;
+import { createPool } from &#x27;./db.mjs&#x27;;
+import { migrate } from &#x27;./migrate.mjs&#x27;;
+import { createPgTaskRepo } from &#x27;./pg-task-repo.mjs&#x27;;
+import { statusForPgError } from &#x27;./pg-errors.mjs&#x27;;
+
+const PORT = 9437;
+const pool = createPool({ max: 10 });
+const applied = await migrate(pool, path.join(import.meta.dirname, &#x27;migrations&#x27;));
+if (applied.length &gt; 0) console.log(`マイグレーションを動かしました: ${applied.join(&#x27;, &#x27;)}`);
+const repo = createPgTaskRepo(pool);
+
+class HttpError extends Error {
+  constructor(status, detail) {
+    super(detail);
+    this.status = status;
+  }
+}
+const parseId = (s) =&gt; (/^[1-9]\d{0,8}$/.test(s) ? Number(s) : null);
+
+function mustBeString(value, name, { nullable = false } = {}) {
+  if (typeof value === &#x27;string&#x27; || (nullable &amp;&amp; value === null)) return value;
+  throw new HttpError(422, `${name} は文字列で送ってください`);
+}
+
+const app = express();
+app.disable(&#x27;x-powered-by&#x27;);
+app.use(express.json());
+
+app.get(&#x27;/api/tasks&#x27;, async (req, res) =&gt; {
+  res.json(await repo.list());
+});
+
+app.get(&#x27;/api/tasks/:id&#x27;, async (req, res) =&gt; {
+  const task = await repo.get(parseId(req.params.id));
+  if (!task) throw new HttpError(404, `タスク ${req.params.id} はありません`);
+  res.json(task);
+});
+
+app.post(&#x27;/api/tasks&#x27;, async (req, res) =&gt; {
+  const title = mustBeString(req.body?.title, &#x27;title&#x27;);
+  const dueDate = mustBeString(req.body?.dueDate ?? null, &#x27;dueDate&#x27;, { nullable: true });
+  // created_at・updated_at・status・version は、テーブルの DEFAULT に任せる
+  const task = await repo.insert({ title, dueDate });
+  res.status(201).location(`/api/tasks/${task.id}`).json(task);
+});
+
+app.patch(&#x27;/api/tasks/:id&#x27;, async (req, res) =&gt; {
+  const id = parseId(req.params.id);
+  const { version, title, status } = req.body ?? {};
+  if (!Number.isInteger(version)) throw new HttpError(400, &#x27;version（読んだときの版）を送ってください&#x27;);
+  const now = new Date();
+  const fields = { updatedAt: now, version: version + 1 }; // pg は Date を timestamptz として渡せる
+  if (title !== undefined) fields.title = mustBeString(title, &#x27;title&#x27;);
+  if (status !== undefined) {
+    fields.status = mustBeString(status, &#x27;status&#x27;);
+    fields.completedAt = status === &#x27;done&#x27; ? now : null;
+  }
+  const task = await repo.update(id, fields, { expectedVersion: version });
+  if (task) return res.json(task);
+  if (!(await repo.get(id))) throw new HttpError(404, `タスク ${req.params.id} はありません`);
+  throw new HttpError(409, &#x27;ほかの人が先に変えました。読み直してください&#x27;);
+});
+
+app.delete(&#x27;/api/tasks/:id&#x27;, async (req, res) =&gt; {
+  if (!(await repo.remove(parseId(req.params.id)))) throw new HttpError(404, `タスク ${req.params.id} はありません`);
+  res.sendStatus(204);
+});
+
+const DB_DETAIL = {
+  409: &#x27;ほかのデータとぶつかりました（同じ題名の、終わっていないタスクがあります）&#x27;,
+  422: &#x27;送られた値が決まりに合いません（題名は 1〜100 文字、status は todo・doing・done、dueDate は YYYY-MM-DD）&#x27;,
+};
+app.use((err, req, res, next) =&gt; {
+  const dbStatus = statusForPgError(err);
+  const known = err instanceof HttpError || err.expose === true;
+  const status = known ? err.status : (dbStatus ?? 500);
+  if (status === 500) console.error(err);
+  res.status(status).type(&#x27;application/problem+json&#x27;).json({
+    type: &#x27;about:blank&#x27;,
+    title: http.STATUS_CODES[status],
+    status,
+    detail: known ? err.message : (DB_DETAIL[dbStatus] ?? &#x27;サーバの中でエラーが起きました&#x27;),
+  });
+});
+
+const server = app.listen(PORT, &#x27;127.0.0.1&#x27;, () =&gt; console.log(`http://127.0.0.1:${PORT}/api/tasks で待っています（Ctrl+C で止める）`));
+
+// Ctrl+C で止めるときに、受け付けをやめ、プールの接続を全部閉じてから終わる
+process.on(&#x27;SIGINT&#x27;, () =&gt; {
+  server.close(async () =&gt; {
+    await pool.end();
+    process.exit(0);
+  });
+});</pre>
+<div class="sim" data-sim="te-s8-3-1"></div>
+<p>別のターミナルで試します（<code>cd ~/dev/part06/ch32-docker-postgres</code> してから）。</p>
+<div class="sim" data-sim="te-s8-3-2"></div>
+<p>psql でも、入ったことを確かめられます。</p>
+<pre class="code sh">$ docker compose exec postgres psql -U app -d app -c &#x27;SELECT id, title, status, version FROM tasks&#x27;</pre>
+<p>第31章の版との違い:</p>
+<ul><li><code>insert</code> に渡す項目が、<code>title</code> と <code>dueDate</code> だけになりました。<code>created_at</code>・<code>status</code>・<code>version</code> は、テーブルの <code>DEFAULT</code> が入れます。</li><li>PATCH の <code>updatedAt</code> に、<code>Date</code> をそのまま渡しています。<code>pg</code> は <code>Date</code> を <code>timestamptz</code> として正しく渡します（SQLite と違います）。</li><li>止めるときは、<code>pool.end()</code> で、プールの接続を全部閉じます。</li></ul>
+<h2 id="s9" data-toc="9. Flask との対応">9. Flask との対応</h2>
+<div class="tbl"><table><tr><th>やりたいこと</th><th>Flask（Python）</th><th>この章</th></tr><tr><td>PostgreSQL のドライバ</td><td>psycopg（<code>psycopg.connect(url)</code>）</td><td>pg（<code>new pg.Pool({ connectionString })</code>）</td></tr><tr><td>値を渡す</td><td><code>cur.execute(&#x27;… WHERE id = %s&#x27;, (id,))</code></td><td><code>pool.query(&#x27;… WHERE id = $1&#x27;, [id])</code></td></tr><tr><td>接続のプール</td><td>Flask-SQLAlchemy の <code>SQLALCHEMY_ENGINE_OPTIONS = {&#x27;pool_size&#x27;: 5}</code>（SQLAlchemy が持つ）</td><td><code>new pg.Pool({ max: 5 })</code></td></tr><tr><td>つなぎ先</td><td><code>SQLALCHEMY_DATABASE_URI = &#x27;postgresql+psycopg://…&#x27;</code></td><td><code>DATABASE_URL = &#x27;postgres://…&#x27;</code></td></tr><tr><td>トランザクション</td><td><code>with conn.transaction():</code>・<code>db.session.commit()</code></td><td><code>withTransaction(pool, async (client) =&gt; …)</code></td></tr><tr><td>制約のエラー</td><td><code>psycopg.errors.UniqueViolation</code>（エラーコード 23505 のクラス）</td><td><code>err.code === &#x27;23505&#x27;</code></td></tr><tr><td>ローカルで動かす</td><td><code>docker compose up</code>（同じ）</td><td><code>docker compose up -d --wait</code></td></tr></table></div>
+<p>psycopg は <code>%s</code> で値を渡しますが、<code>%</code> で文字列を組み立てているわけではなく、<code>?</code>・<code>$1</code> と同じく、値を別に渡しています。</p>
+<h2 id="summary" data-toc="まとめ">まとめ</h2>
+<ul><li>Docker のイメージ（固めたもの）からコンテナ（動いているもの）を作り、データはボリュームに置く。<code>docker compose up -d --wait</code> で動かし、<code>down</code> で消す（<code>-v</code> を付けるとデータも消える）。</li><li>psql は <code>docker compose exec postgres psql -U app -d app</code> で使う。<code>\dt</code>・<code>\d 表</code>・<code>\q</code>。</li><li><code>pg</code> の <code>Pool</code> を1つ作り、<code>pool.query(SQL, [値])</code> で送る。値は <code>$1</code>・<code>$2</code> で渡す。</li><li><code>count(*)</code>・<code>bigint</code>・<code>numeric</code> は文字列で来る。<code>date</code> は文字列で受け取る設定にする（1日ずれる落とし穴を避ける）。<code>timestamptz</code> は Date。</li><li>同じ接続で続けて送るときは <code>pool.connect()</code> で借り、<code>finally</code> で必ず <code>release()</code> する。トランザクションは、借りた <code>client</code> で行う。</li><li>同時に同じ行を書くときは、<code>n = n + 1</code> の1つの SQL、<code>FOR UPDATE</code>、version のどれかで守る。仕事を取り合うときは <code>FOR UPDATE SKIP LOCKED</code>。</li><li>エラーは <code>err.code</code>（23505 → 409、23514・23502・23503・22P02 など → 422）と <code>err.constraint</code> で見分ける。<code>err.detail</code> は見せない。</li></ul>
+<h2 id="practice" data-toc="練習問題へ">練習問題</h2>
+<p><a href="#exercises">exercises/README.md</a> に9問あります（基本4問・応用3問・発展2問）。テストは PostgreSQL を使うので、先に <code>docker compose up -d --wait</code> で動かしておきます。解答は <a href="#exercises">solutions/README.md</a> です。</p>
+<h2 id="refs" data-toc="参考資料">参考資料</h2>
+<ul><li>Docker 公式「Install Docker Desktop on Mac」: <a href="https://docs.docker.com/desktop/setup/install/mac-install/" target="_blank" rel="noopener">https://docs.docker.com/desktop/setup/install/mac-install/</a></li><li>Docker 公式「Docker Compose」: <a href="https://docs.docker.com/compose/" target="_blank" rel="noopener">https://docs.docker.com/compose/</a></li><li>OrbStack: <a href="https://orbstack.dev/" target="_blank" rel="noopener">https://orbstack.dev/</a></li><li>Docker Hub「postgres」（環境変数・初期化の SQL）: <a href="https://hub.docker.com/_/postgres" target="_blank" rel="noopener">https://hub.docker.com/_/postgres</a></li><li>node-postgres 公式: <a href="https://node-postgres.com/" target="_blank" rel="noopener">https://node-postgres.com/</a> （「Pooling」「Transactions」「Data Types」）</li><li>PostgreSQL 公式ドキュメント（日本語）「データ型」: <a href="https://www.postgresql.jp/docs/current/datatype.html" target="_blank" rel="noopener">https://www.postgresql.jp/docs/current/datatype.html</a></li><li>PostgreSQL 公式ドキュメント（日本語）「エラーコード」: <a href="https://www.postgresql.jp/docs/current/errcodes-appendix.html" target="_blank" rel="noopener">https://www.postgresql.jp/docs/current/errcodes-appendix.html</a></li><li>PostgreSQL 公式ドキュメント（日本語）「明示的ロック」: <a href="https://www.postgresql.jp/docs/current/explicit-locking.html" target="_blank" rel="noopener">https://www.postgresql.jp/docs/current/explicit-locking.html</a></li></ul>
+<div class="pager"><a href="../../ch31-node-db/html/index.html">← 前: 第31章 Node.js からデータベースを使う</a><a href="../../README.md">次: 第6部 データベース →</a></div>
+</article>
+</section>
+<section class="view" id="view-exercises" data-view="exercises" hidden>
+<article>
+<h2 id="ex-top" data-toc="問題の一覧">第32章 練習問題</h2>
+<p>本文（<a href="#text">../README.md</a>）の「手を動かす」を終えてから取り組んでください。模範解答は <a href="#exercises">../solutions/README.md</a> にあります。
+この練習問題は <code>~/dev/part06/ch32-docker-postgres/exercises/</code> で行います。最初に <code>cd exercises</code> で移動してください。</p>
+<div class="tbl"><table class="ex-table"><tr><th>問題</th><th>種類</th><th>テーマ</th><th>本文の節</th></tr><tr><td><a href="#ex1">1</a></td><td><span class="badge b-basic">基本</span></td><td><code>$1</code> で値を渡して探す</td><td>4</td></tr><tr><td><a href="#ex2">2</a></td><td><span class="badge b-basic">基本</span></td><td>PostgreSQL の型で表を作る</td><td>3</td></tr><tr><td><a href="#ex3">3</a></td><td><span class="badge b-basic">基本</span></td><td>接続を借りて必ず返す</td><td>5, 6.1</td></tr><tr><td><a href="#ex4">4</a></td><td><span class="badge b-basic">基本</span></td><td>Docker と Compose（調べる問題）</td><td>1, 2</td></tr><tr><td><a href="#ex5">5</a></td><td><span class="badge b-app">応用</span></td><td>タスクにタグを付ける（多対多・配列）</td><td>4.2, 6.1</td></tr><tr><td><a href="#ex6">6</a></td><td><span class="badge b-app">応用</span></td><td>仕事を取り合わない列（<code>SKIP LOCKED</code>）</td><td>6.2</td></tr><tr><td><a href="#ex7">7</a></td><td><span class="badge b-app">応用</span></td><td>エラーを、制約の名前で分かる文に</td><td>7</td></tr><tr><td><a href="#ex8">8</a></td><td><span class="badge b-adv">発展</span></td><td>同時に起動しても安全なマイグレーション</td><td>8.1</td></tr><tr><td><a href="#ex9">9</a></td><td><span class="badge b-adv">発展</span></td><td>PostgreSQL を使う関数のバグを直す</td><td>4〜6</td></tr></table></div>
+<p><strong>発展</strong>（8・9）は、少し長めの問題です。できなくても次の章に進んでかまいません。</p>
+<ul><li>テストは PostgreSQL を使います。先に <code>docker compose up -d --wait</code> で動かしておきます（<code>docker compose ps</code> で <code>healthy</code> なら大丈夫です）。動いていないと、<code>PostgreSQL につながりません</code> というエラーになります。</li><li>テストは、テストごとに PostgreSQL の中に新しい<strong>スキーマ</strong>（テーブルを入れる箱。<code>test_</code> で始まる名前）を作り、そこに本文3節と同じ5つのタスクを入れてから、関数を呼びます。テストが終わると、スキーマごと消します。本文で作った <code>tasks</code> には触りません（<a href="#f-exercises-pg-test-mjs">pg-test.mjs</a>。書き換えなくてよいファイルです）。</li><li>問題4以外は、<code>○○.mjs</code> の「ここを書く」を埋め（問題9はバグを直し）、<code>node --test ○○.test.mjs</code> ですべてのテストが通れば完成です。</li><li><a href="#f-exercises-with-transaction-mjs">with-transaction.mjs</a>（本文6.1節）と <a href="#f-exercises-pg-errors-mjs">pg-errors.mjs</a>（本文7節）は、本文と同じ部品です。</li></ul>
+<h3 id="ex-check" data-toc="模範解答の確かめ方">模範解答の確かめ方</h3>
+<div class="tbl"><table><tr><th>問題</th><th>解答のファイル</th><th>確かめ方（<code>~/dev/part06/ch32-docker-postgres/exercises</code> で実行）</th></tr><tr><td>1</td><td><a href="#f-solutions-pg-queries-mjs">pg-queries.mjs</a></td><td><code>MODULE=../solutions/pg-queries.mjs node --test pg-queries.test.mjs</code></td></tr><tr><td>2</td><td><a href="#f-solutions-comments-sql-mjs">comments-sql.mjs</a></td><td><code>MODULE=../solutions/comments-sql.mjs node --test comments-sql.test.mjs</code></td></tr><tr><td>3</td><td><a href="#f-solutions-with-client-mjs">with-client.mjs</a></td><td><code>MODULE=../solutions/with-client.mjs node --test with-client.test.mjs</code></td></tr><tr><td>4</td><td>このページ</td><td>—</td></tr><tr><td>5</td><td><a href="#f-solutions-task-tags-mjs">task-tags.mjs</a></td><td><code>MODULE=../solutions/task-tags.mjs node --test task-tags.test.mjs</code></td></tr><tr><td>6</td><td><a href="#f-solutions-job-queue-mjs">job-queue.mjs</a></td><td><code>MODULE=../solutions/job-queue.mjs node --test job-queue.test.mjs</code></td></tr><tr><td>7</td><td><a href="#f-solutions-pg-problem-mjs">pg-problem.mjs</a></td><td><code>MODULE=../solutions/pg-problem.mjs node --test pg-problem.test.mjs</code></td></tr><tr><td>8</td><td><a href="#f-solutions-safe-migrate-mjs">safe-migrate.mjs</a></td><td><code>MODULE=../solutions/safe-migrate.mjs node --test safe-migrate.test.mjs</code></td></tr><tr><td>9</td><td><a href="#f-solutions-store-mjs">store.mjs</a></td><td><code>MODULE=../solutions/store.mjs node --test buggy-store.test.mjs</code></td></tr></table></div>
+<p><code>MODULE=ファイル</code> を前に付けると、テストが読み込むファイルを、自分のものから模範解答に切り替えられます。どのテストも、先に <code>docker compose up -d --wait</code> で PostgreSQL を動かしておきます。<code>with-transaction.mjs</code>・<code>pg-errors.mjs</code>・<code>pg-test.mjs</code> は、解答が <code>import</code> するので、<code>exercises/</code> と同じものを置いてあります。</p>
+<div class="toolbar"><button class="btn" id="open-all">解答をすべて開く</button><button class="btn" id="close-all">解答をすべて閉じる</button></div>
+<div class="ex" id="ex1">
+<h3 data-toc="1 $1 で値を渡して探す"><span class="badge b-basic">基本</span>問題1 $1 で値を渡して探す<label class="check"><input type="checkbox" data-done="ex1">できた</label></h3>
+<div class="meta">本文 4 ／ 使うファイル: <a href="#f-exercises-pg-queries-mjs">pg-queries.mjs</a>、<a href="#f-exercises-pg-queries-test-mjs">pg-queries.test.mjs</a></div>
+<p><a href="#f-exercises-pg-queries-mjs">pg-queries.mjs</a> に、タスクを探す関数を4つ書いてください（本文4節）。第31章の練習問題1を、PostgreSQL で書き直す問題です。どの関数も <code>async</code> で、<code>pool.query</code> を使います。</p>
+<div class="tbl"><table><tr><th>関数</th><th>返すもの</th></tr><tr><td><code>findByStatus(pool, status)</code></td><td><code>status</code> が同じタスクの <code>title</code> の配列（<code>id</code> の順）</td></tr><tr><td><code>searchTitle(pool, word)</code></td><td><code>title</code> に <code>word</code> を含むタスクの <code>{ id, title }</code> の配列（<code>id</code> の順）。英字の大文字と小文字は区別しない（<code>&#x27;let&#x27;</code> で <code>Let&#x27;s ストレッチ</code> が見つかる）</td></tr><tr><td><code>countByStatus(pool)</code></td><td><code>{ todo: 数, doing: 数, done: 数 }</code>。数は number。1つも無い status も <code>0</code></td></tr><tr><td><code>overdue(pool, { date, limit })</code></td><td>終わっていなくて、<code>due_date</code> が <code>date</code> より前のタスクの <code>title</code> の配列（<code>due_date</code> の順に、<code>limit</code> 個まで）</td></tr></table></div>
+<div class="sim" data-sim="ex-ex1-1"></div>
+<details class="hint"><summary>ヒント</summary><div class="inner"><ul><li>PostgreSQL の <code>LIKE</code> は、英字の大文字と小文字を<strong>区別します</strong>（SQLite とは違います）。区別しないで探すのは <code>ILIKE</code> です。使い方は <code>LIKE</code> と同じです。</li><li><code>count(*)</code> は文字列で返ってきます（本文4.2節）。<code>count(*)::int</code> にします。</li><li><code>pool.query</code> の結果の行は、ふつうのオブジェクトなので、<code>rows</code> をそのまま返せます。</li></ul></div></details>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<pre class="code js">export async function findByStatus(pool, status) {
+  const { rows } = await pool.query(&#x27;SELECT title FROM tasks WHERE status = $1 ORDER BY id&#x27;, [status]);
+  return rows.map((r) =&gt; r.title);
+}
+
+export async function searchTitle(pool, word) {
+  // ILIKE は、英字の大文字と小文字を区別しない LIKE（PostgreSQL の LIKE は区別する）
+  const { rows } = await pool.query(&#x27;SELECT id, title FROM tasks WHERE title ILIKE $1 ORDER BY id&#x27;, [`%${word}%`]);
+  return rows;
+}
+
+export async function countByStatus(pool) {
+  // count(*) は bigint なので、pg は文字列で返す。::int で整数にしてから受け取る
+  const { rows } = await pool.query(&#x27;SELECT status, count(*)::int AS n FROM tasks GROUP BY status&#x27;);
+  const counts = { todo: 0, doing: 0, done: 0 };
+  for (const r of rows) counts[r.status] = r.n;
+  return counts;
+}
+
+export async function overdue(pool, { date, limit }) {
+  const { rows } = await pool.query(
+    `SELECT title FROM tasks
+     WHERE status &lt;&gt; &#x27;done&#x27; AND due_date &lt; $1
+     ORDER BY due_date, id
+     LIMIT $2`,
+    [date, limit],
+  );
+  return rows.map((r) =&gt; r.title);
+}</pre>
+<ul><li>第31章（SQLite）との違いは、<code>?</code> が <code>$1</code>・<code>$2</code> になること、<code>await</code> が要ること、<code>LIKE</code> が <code>ILIKE</code> になること、<code>count(*)</code> に <code>::int</code> が要ることの4つです。</li><li><code>countByStatus</code> で <code>::int</code> を忘れると、<code>{ todo: &#x27;3&#x27;, … }</code> のように文字列になり、テストの <code>deepEqual</code> で失敗します。<code>Number(r.n)</code> で直す書き方でもかまいません。</li><li><code>ILIKE</code> は PostgreSQL だけの書き方です。ほかのデータベースでも動く書き方は <code>lower(title) LIKE lower($1)</code> です。</li></ul>
+<div class="ans-file" id="f-solutions-pg-queries-mjs"><pre class="code js" data-cap="solutions/pg-queries.mjs">// 練習問題1 の模範解答
+
+export async function findByStatus(pool, status) {
+  const { rows } = await pool.query(&#x27;SELECT title FROM tasks WHERE status = $1 ORDER BY id&#x27;, [status]);
+  return rows.map((r) =&gt; r.title);
+}
+
+export async function searchTitle(pool, word) {
+  // ILIKE は、英字の大文字と小文字を区別しない LIKE（PostgreSQL の LIKE は区別する）
+  const { rows } = await pool.query(&#x27;SELECT id, title FROM tasks WHERE title ILIKE $1 ORDER BY id&#x27;, [`%${word}%`]);
+  return rows;
+}
+
+export async function countByStatus(pool) {
+  // count(*) は bigint なので、pg は文字列で返す。::int で整数にしてから受け取る
+  const { rows } = await pool.query(&#x27;SELECT status, count(*)::int AS n FROM tasks GROUP BY status&#x27;);
+  const counts = { todo: 0, doing: 0, done: 0 };
+  for (const r of rows) counts[r.status] = r.n;
+  return counts;
+}
+
+export async function overdue(pool, { date, limit }) {
+  const { rows } = await pool.query(
+    `SELECT title FROM tasks
+     WHERE status &lt;&gt; &#x27;done&#x27; AND due_date &lt; $1
+     ORDER BY due_date, id
+     LIMIT $2`,
+    [date, limit],
+  );
+  return rows.map((r) =&gt; r.title);
+}</pre></div>
+</div></details>
+</div>
+<div class="ex" id="ex2">
+<h3 data-toc="2 PostgreSQL の型で表を作る"><span class="badge b-basic">基本</span>問題2 PostgreSQL の型で表を作る<label class="check"><input type="checkbox" data-done="ex2">できた</label></h3>
+<div class="meta">本文 3 ／ 使うファイル: <a href="#f-exercises-comments-sql-mjs">comments-sql.mjs</a>、<a href="#f-exercises-comments-sql-test-mjs">comments-sql.test.mjs</a></div>
+<p>タスクに付けるコメントの表 <code>comments</code> を作る SQL を、<a href="#f-exercises-comments-sql-mjs">comments-sql.mjs</a> の <code>COMMENTS_SQL</code> に書いてください（本文3節）。テストは、<code>tasks</code> がある所で、この SQL を動かします。</p>
+<div class="tbl"><table><tr><th>列</th><th>決まり</th></tr><tr><td><code>id</code></td><td>1, 2, 3, … と自動で付く主キー</td></tr><tr><td><code>task_id</code></td><td><code>tasks</code> の <code>id</code> を指す外部キー。<code>NULL</code> は不可。タスクを消したら、そのコメントも消える</td></tr><tr><td><code>body</code></td><td>文字列。<code>NULL</code> は不可。1〜500 文字</td></tr><tr><td><code>created_at</code></td><td>タイムゾーンつきの時刻。<code>NULL</code> は不可。書かなければ今の時刻</td></tr></table></div>
+<p>加えて、「あるタスクのコメントを、古い順に」読むためのインデックスを、<code>(task_id, created_at)</code> の順で作ってください。</p>
+<div class="sim" data-sim="ex-ex2-1"></div>
+<details class="hint"><summary>ヒント</summary><div class="inner"><ul><li>本文3.1節の <code>schema.sql</code> と、第29章 6節の外部キー（<code>REFERENCES … ON DELETE CASCADE</code>）を組み合わせます。PostgreSQL では、外部キーは最初から守られます（SQLite の <code>PRAGMA foreign_keys = ON</code> は要りません）。</li><li>文を2つ書くので、それぞれの終わりに <code>;</code> を付けます。</li><li>テストは、断られたときのエラーコード（<code>23503</code>・<code>23514</code>・<code>23502</code>）も確かめます（本文7節の表）。</li></ul></div></details>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<pre class="code js">export const COMMENTS_SQL = `
+  CREATE TABLE comments (
+    id         integer     GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    task_id    integer     NOT NULL REFERENCES tasks (id) ON DELETE CASCADE,
+    body       text        NOT NULL CHECK (length(body) BETWEEN 1 AND 500),
+    created_at timestamptz NOT NULL DEFAULT now()
+  );
+  CREATE INDEX comments_task_id_created_at ON comments (task_id, created_at);
+`;</pre>
+<ul><li><code>REFERENCES tasks (id) ON DELETE CASCADE</code> で、タスクを消すとコメントも消えます。<code>ON DELETE CASCADE</code> を書かないと、コメントのあるタスクは消せなくなります（<code>23503</code>）。どちらにするかは、アプリの決まりで選びます。</li><li>外部キーの列（<code>task_id</code>）には、インデックスが自動では作られません（第30章 3.1節）。<code>(task_id, created_at)</code> のインデックスは、「あるタスクのコメントを古い順に」探すのにも、タスクを消したときに、消すコメントを探すのにも使われます。</li><li><code>length(body)</code> は、PostgreSQL では文字の数です（バイトの数ではありません）。日本語の 500 文字も通ります。</li></ul>
+<div class="ans-file" id="f-solutions-comments-sql-mjs"><pre class="code js" data-cap="solutions/comments-sql.mjs">// 練習問題2 の模範解答
+
+export const COMMENTS_SQL = `
+  CREATE TABLE comments (
+    id         integer     GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    task_id    integer     NOT NULL REFERENCES tasks (id) ON DELETE CASCADE,
+    body       text        NOT NULL CHECK (length(body) BETWEEN 1 AND 500),
+    created_at timestamptz NOT NULL DEFAULT now()
+  );
+  CREATE INDEX comments_task_id_created_at ON comments (task_id, created_at);
+`;</pre></div>
+</div></details>
+</div>
+<div class="ex" id="ex3">
+<h3 data-toc="3 接続を借りて必ず返す"><span class="badge b-basic">基本</span>問題3 接続を借りて必ず返す<label class="check"><input type="checkbox" data-done="ex3">できた</label></h3>
+<div class="meta">本文 5, 6.1 ／ 使うファイル: <a href="#f-exercises-with-client-mjs">with-client.mjs</a>、<a href="#f-exercises-with-client-test-mjs">with-client.test.mjs</a></div>
+<p><a href="#f-exercises-with-client-mjs">with-client.mjs</a> に、2つの関数を書いてください（本文5・6.1節）。</p>
+<div class="tbl"><table><tr><th>関数</th><th>すること</th></tr><tr><td><code>withClient(pool, fn)</code></td><td>プールから接続を1本借りて <code>fn(client)</code> を呼び、その戻り値を返す。<code>fn</code> が成功しても失敗しても（例外を投げても）、接続を返す</td></tr><tr><td><code>withTransaction(pool, fn)</code></td><td><code>withClient</code> を使って接続を借り、<code>BEGIN</code> → <code>fn(client)</code> → <code>COMMIT</code>。<code>fn</code> が失敗したら <code>ROLLBACK</code> して、同じ例外を投げ直す。<code>fn</code> の戻り値を返す</td></tr></table></div>
+<div class="sim" data-sim="ex-ex3-1"></div>
+<details class="hint"><summary>ヒント</summary><div class="inner"><ul><li>本文の <code>with-transaction.mjs</code> を、「借りて返す」所（<code>withClient</code>）と「トランザクション」の所に分ける問題です。</li><li><code>return fn(client)</code> と <code>return await fn(client)</code> は、<code>try … finally</code> の中では意味が違います。<code>await</code> が無いと、<code>fn</code> が終わる前に <code>finally</code> に進み、使っている途中の接続を返してしまいます。テストの3つ目が、それを確かめます。</li><li>テストは、接続が1本しかないプールで、失敗の後にもう一度借りられるか（返し忘れていないか）を確かめます。</li></ul></div></details>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<pre class="code js">export async function withClient(pool, fn) {
+  const client = await pool.connect();
+  try {
+    return await fn(client); // await を付けないと、fn が終わる前に finally に進み、使っている途中の接続を返してしまう
+  } finally {
+    client.release();
+  }
+}
+
+export async function withTransaction(pool, fn) {
+  return withClient(pool, async (client) =&gt; {
+    await client.query(&#x27;BEGIN&#x27;);
+    try {
+      const result = await fn(client);
+      await client.query(&#x27;COMMIT&#x27;);
+      return result;
+    } catch (err) {
+      await client.query(&#x27;ROLLBACK&#x27;);
+      throw err;
+    }
+  });
+}</pre>
+<ul><li><code>withClient</code> の <code>return await fn(client)</code> の <code>await</code> が大事です。<code>await</code> が無いと、<code>return</code> した時点（<code>fn</code> の Promise ができた時点）で <code>finally</code> が動き、<code>fn</code> がまだ SQL を送っている接続を、プールに返してしまいます。ほかのリクエストが同じ接続を借りると、2つの処理の SQL が混ざります。</li><li><code>withTransaction</code> は、<code>withClient</code> に「BEGIN から COMMIT・ROLLBACK まで」の関数を渡しています。接続を返すことは <code>withClient</code> に任せたので、<code>finally</code> を書かなくて済みます。</li></ul>
+<div class="ans-file" id="f-solutions-with-client-mjs"><pre class="code js" data-cap="solutions/with-client.mjs">// 練習問題3 の模範解答
+
+export async function withClient(pool, fn) {
+  const client = await pool.connect();
+  try {
+    return await fn(client); // await を付けないと、fn が終わる前に finally に進み、使っている途中の接続を返してしまう
+  } finally {
+    client.release();
+  }
+}
+
+export async function withTransaction(pool, fn) {
+  return withClient(pool, async (client) =&gt; {
+    await client.query(&#x27;BEGIN&#x27;);
+    try {
+      const result = await fn(client);
+      await client.query(&#x27;COMMIT&#x27;);
+      return result;
+    } catch (err) {
+      await client.query(&#x27;ROLLBACK&#x27;);
+      throw err;
+    }
+  });
+}</pre></div>
+</div></details>
+</div>
+<div class="ex" id="ex4">
+<h3 data-toc="4 Docker と Compose"><span class="badge b-basic">基本</span>問題4 Docker と Compose（調べる問題）<label class="check"><input type="checkbox" data-done="ex4">できた</label></h3>
+<div class="meta">本文 1, 2 ／ 使うファイル: このページ</div>
+<p>次の問いに、文章で答えてください（本文1・2節）。<a href="../../compose.yaml">../../compose.yaml</a> を見ながら考えます。</p>
+<ol><li><code>docker compose stop</code>・<code>docker compose down</code>・<code>docker compose down -v</code> を、それぞれ動かした後、<code>docker compose up -d --wait</code> で動かし直しました。本文3節で作った <code>tasks</code> の行は、それぞれ残っていますか。理由も書いてください。</li><li><code>ports:</code> を <code>&quot;5433:5432&quot;</code>（<code>127.0.0.1:</code> を付けない）にすると、何が変わりますか。パスワードが <code>dev-only-password</code> のままだと、どんな心配がありますか。</li><li><code>docker/postgres-init/01-databases.sql</code> に、<code>CREATE DATABASE ch35 OWNER app;</code> の行を足して <code>docker compose up -d --wait</code> しましたが、<code>\l</code> に <code>ch35</code> が出ません。なぜでしょうか。<code>ch35</code> を作るには、どうすればよいでしょうか（データを消さない方法と、消す方法の2つ）。</li><li>Node.js のプログラムは <code>127.0.0.1:5433</code> につなぎますが、PostgreSQL はコンテナの中で <code>5432</code> 番で待っています。どこで番号が変わっていますか。</li><li><code>compose.yaml</code> に <code>healthcheck</code> が無いと、<code>docker compose up -d</code> の直後に <code>node first-pg.mjs</code> を動かしたとき、何が起きることがありますか。<code>--wait</code> は何を待っていますか。</li></ol>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<ol><li><code>stop</code> の後は<strong>残っています</strong>。コンテナは止まっただけで、消えていません。<code>down</code> の後も<strong>残っています</strong>。コンテナは消えますが、データはボリューム <code>pgdata</code> に置いてあり、ボリュームは消えないからです。<code>up</code> で作り直したコンテナが、同じボリュームをつなぎます。<code>down -v</code> の後は<strong>残っていません</strong>。<code>-v</code> でボリュームも消したので、PostgreSQL は空のデータから始めます（<code>docker/postgres-init</code> の SQL も、もう一度動きます）。</li><li><code>127.0.0.1:</code> を付けないと、Mac のすべてのネットワークの口（Wi-Fi など）で 5433 番を待ちます。同じ Wi-Fi（カフェなど）にいるほかの人の PC からも、PostgreSQL につなげるようになります。パスワードは <code>compose.yaml</code> に書いてあり、だれでも分かる <code>dev-only-password</code> なので、つながれたら、データを読まれたり消されたりします。開発用のデータベースは、<code>127.0.0.1</code> だけで待たせます。</li><li><code>docker-entrypoint-initdb.d</code> の SQL は、<strong>データ（ボリューム）が空のとき</strong>に1回だけ動きます。もうデータがあるので、足した行は動きません。データを消さずに作るなら、<code>docker compose exec postgres psql -U app -d app -c &#x27;CREATE DATABASE ch35 OWNER app&#x27;</code> のように、自分で SQL を動かします。消してよいなら、<code>docker compose down -v</code> の後に <code>docker compose up -d --wait</code> すると、全部の SQL が最初から動きます。</li><li><code>compose.yaml</code> の <code>ports: &quot;127.0.0.1:5433:5432&quot;</code> で変わっています。左が Mac の側（127.0.0.1 の 5433 番）、右がコンテナの側（5432 番）で、Docker が、Mac の 5433 番に来たつなぎを、コンテナの 5432 番に送ります。</li><li><code>docker compose up -d</code> は、コンテナを<strong>起動した</strong>時点で戻ります。PostgreSQL は、起動してから受け付けられるようになるまで（特に最初の起動では、データの準備で）数秒かかるので、その間に <code>node first-pg.mjs</code> を動かすと、<code>ECONNREFUSED</code> や <code>the database system is starting up</code> で失敗することがあります。<code>--wait</code> は、すべてのコンテナが <code>healthy</code>（<code>healthcheck</code> の <code>pg_isready</code> が成功した状態）になるまで待ちます。<code>healthcheck</code> が無いと、<code>--wait</code> は「起動した」ことしか待てません。</li></ol>
+
+</div></details>
+</div>
+<div class="ex" id="ex5">
+<h3 data-toc="5 タスクにタグを付ける（多対多・配列）"><span class="badge b-app">応用</span>問題5 タスクにタグを付ける（多対多・配列）<label class="check"><input type="checkbox" data-done="ex5">できた</label></h3>
+<div class="meta">本文 4.2, 6.1 ／ 使うファイル: <a href="#f-exercises-task-tags-mjs">task-tags.mjs</a>、<a href="#f-exercises-task-tags-test-mjs">task-tags.test.mjs</a></div>
+<p><a href="#f-exercises-task-tags-mjs">task-tags.mjs</a> に、タスクにタグを付ける関数を3つ書いてください（本文4.2・6.1節、第29章 6節、第30章 1・5節）。テストは、<code>TAGS_SQL</code>（書いてあります。<code>tags</code> と <code>task_tags</code> の表）を動かしてから呼びます。</p>
+<div class="tbl"><table><tr><th>関数</th><th>すること</th></tr><tr><td><code>setTags(pool, taskId, names)</code></td><td>タスク <code>taskId</code> のタグを <code>names</code> に<strong>置き換える</strong>（前のタグは外す）。無いタグは <code>tags</code> に作る。同じ名前が2回あっても1つにする。付いたタグの名前の配列（名前の順）を返す。タスクが無ければ、例外（<code>23503</code>）を投げ、タグも作らない</td></tr><tr><td><code>tagsOf(pool, taskId)</code></td><td>タスク <code>taskId</code> のタグの名前の配列（名前の順）。無ければ <code>[]</code></td></tr><tr><td><code>tasksWithTags(pool)</code></td><td>全部のタスクの <code>{ id, title, tags }</code> の配列（<code>id</code> の順）。<code>tags</code> は名前の配列（名前の順）。タグが無ければ <code>[]</code></td></tr></table></div>
+<div class="sim" data-sim="ex-ex5-1"></div>
+<details class="hint"><summary>ヒント</summary><div class="inner"><ul><li><code>setTags</code> は、<code>withTransaction</code> の中で「<code>task_tags</code> からこのタスクの行を消す → 名前ごとに、<code>tags</code> に無ければ作り（<code>INSERT … ON CONFLICT (name) DO NOTHING</code>。第30章 5節）、<code>task_tags</code> に組を入れる」とします。組を入れる所は、<code>INSERT INTO task_tags (task_id, tag_id) SELECT $1, id FROM tags WHERE name = $2</code> のように、<code>VALUES</code> の代わりに <code>SELECT</code> の結果を入れられます。</li><li>重なりを除くのは <code>[...new Set(names)]</code> です（<code>Set</code> は本文8.1節）。</li><li><code>tasksWithTags</code> は、2通りの書き方があります。
+<ul><li>SQL で: PostgreSQL の <code>array_agg(列 ORDER BY 列)</code> は、<code>GROUP BY</code> でまとめた行の値を、<strong>配列</strong>にします。<code>pg</code> は、それを JavaScript の配列で返します。タグの無いタスクは、LEFT JOIN で名前が <code>NULL</code> の1行になるので、<code>array_agg(g.name ORDER BY g.name) FILTER (WHERE g.name IS NOT NULL)</code> で <code>NULL</code> を除きます。何も残らないと <code>NULL</code> になるので、<code>coalesce(…, &#x27;{}&#x27;)</code>（<code>&#x27;{}&#x27;</code> は空の配列）で囲みます。</li><li>JavaScript で: LEFT JOIN の結果の行（タスク1つにつき、タグの数だけ行がある）を、<code>id</code> ごとにまとめます。</li></ul></li></ul></div></details>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<pre class="code js">export async function setTags(pool, taskId, names) {
+  const unique = [...new Set(names)]; // 同じ名前が2回あっても1つに
+  await withTransaction(pool, async (client) =&gt; {
+    await client.query(&#x27;DELETE FROM task_tags WHERE task_id = $1&#x27;, [taskId]);
+    for (const name of unique) {
+      // 無ければ作る。あれば何もしない（第30章 5節の ON CONFLICT）
+      await client.query(&#x27;INSERT INTO tags (name) VALUES ($1) ON CONFLICT (name) DO NOTHING&#x27;, [name]);
+      // タスクが無ければ、ここで外部キーのエラー（23503）になり、全部取り消される
+      await client.query(&#x27;INSERT INTO task_tags (task_id, tag_id) SELECT $1, id FROM tags WHERE name = $2&#x27;, [taskId, name]);
+    }
+  });
+  return tagsOf(pool, taskId);
+}
+
+export async function tagsOf(pool, taskId) {
+  const { rows } = await pool.query(
+    `SELECT g.name
+     FROM task_tags AS tt
+     JOIN tags AS g ON g.id = tt.tag_id
+     WHERE tt.task_id = $1
+     ORDER BY g.name`,
+    [taskId],
+  );
+  return rows.map((r) =&gt; r.name);
+}
+
+export async function tasksWithTags(pool) {
+  // array_agg で、まとめた行の値を配列にする。タグの無いタスクは、LEFT JOIN で g.name が NULL の1行になるので、
+  // FILTER で NULL を除き、何も残らなければ coalesce で空の配列 &#x27;{}&#x27; にする
+  const { rows } = await pool.query(`
+    SELECT t.id, t.title,
+           coalesce(array_agg(g.name ORDER BY g.name) FILTER (WHERE g.name IS NOT NULL), &#x27;{}&#x27;) AS tags
+    FROM tasks AS t
+    LEFT JOIN task_tags AS tt ON tt.task_id = t.id
+    LEFT JOIN tags AS g ON g.id = tt.tag_id
+    GROUP BY t.id
+    ORDER BY t.id
+  `);
+  return rows;
+}</pre>
+<ul><li><code>setTags</code> の最後の <code>tagsOf(pool, taskId)</code> は、トランザクションの外（COMMIT の後）で読んでいます。<code>withTransaction</code> の中で <code>client</code> を使って読んでもかまいません。</li><li>タスクが無いと、<code>task_tags</code> に入れる所で外部キーのエラー（<code>23503</code>）になり、<code>withTransaction</code> が ROLLBACK するので、その前に <code>tags</code> に作ったタグも取り消されます。テストの「タグも作らない」は、それを確かめています。</li><li><code>ON CONFLICT (name) DO NOTHING</code> の代わりに、先に <code>SELECT</code> で調べてから <code>INSERT</code> すると、2人が同時に同じ新しいタグを付けたとき、両方が「無い」と読んで <code>INSERT</code> し、片方が <code>23505</code> で失敗します。<code>ON CONFLICT</code> は、調べることと入れることを1つの SQL でします。</li><li><code>tasksWithTags</code> を JavaScript でまとめる書き方は、次のとおりです。
+<pre class="code js">const { rows } = await pool.query(`
+  SELECT t.id, t.title, g.name
+  FROM tasks AS t
+  LEFT JOIN task_tags AS tt ON tt.task_id = t.id
+  LEFT JOIN tags AS g ON g.id = tt.tag_id
+  ORDER BY t.id, g.name
+`);
+const byId = new Map();
+for (const r of rows) {
+  if (!byId.has(r.id)) byId.set(r.id, { id: r.id, title: r.title, tags: [] });
+  if (r.name !== null) byId.get(r.id).tags.push(r.name);
+}
+return [...byId.values()];</pre></li></ul>
+<div class="ans-file" id="f-solutions-task-tags-mjs"><pre class="code js" data-cap="solutions/task-tags.mjs">// 練習問題5 の模範解答
+import { withTransaction } from &#x27;./with-transaction.mjs&#x27;;
+
+export const TAGS_SQL = `
+  CREATE TABLE tags (
+    id   integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    name text    NOT NULL UNIQUE
+  );
+  CREATE TABLE task_tags (
+    task_id integer NOT NULL REFERENCES tasks (id) ON DELETE CASCADE,
+    tag_id  integer NOT NULL REFERENCES tags (id) ON DELETE CASCADE,
+    PRIMARY KEY (task_id, tag_id)
+  );
+`;
+
+export async function setTags(pool, taskId, names) {
+  const unique = [...new Set(names)]; // 同じ名前が2回あっても1つに
+  await withTransaction(pool, async (client) =&gt; {
+    await client.query(&#x27;DELETE FROM task_tags WHERE task_id = $1&#x27;, [taskId]);
+    for (const name of unique) {
+      // 無ければ作る。あれば何もしない（第30章 5節の ON CONFLICT）
+      await client.query(&#x27;INSERT INTO tags (name) VALUES ($1) ON CONFLICT (name) DO NOTHING&#x27;, [name]);
+      // タスクが無ければ、ここで外部キーのエラー（23503）になり、全部取り消される
+      await client.query(&#x27;INSERT INTO task_tags (task_id, tag_id) SELECT $1, id FROM tags WHERE name = $2&#x27;, [taskId, name]);
+    }
+  });
+  return tagsOf(pool, taskId);
+}
+
+export async function tagsOf(pool, taskId) {
+  const { rows } = await pool.query(
+    `SELECT g.name
+     FROM task_tags AS tt
+     JOIN tags AS g ON g.id = tt.tag_id
+     WHERE tt.task_id = $1
+     ORDER BY g.name`,
+    [taskId],
+  );
+  return rows.map((r) =&gt; r.name);
+}
+
+export async function tasksWithTags(pool) {
+  // array_agg で、まとめた行の値を配列にする。タグの無いタスクは、LEFT JOIN で g.name が NULL の1行になるので、
+  // FILTER で NULL を除き、何も残らなければ coalesce で空の配列 &#x27;{}&#x27; にする
+  const { rows } = await pool.query(`
+    SELECT t.id, t.title,
+           coalesce(array_agg(g.name ORDER BY g.name) FILTER (WHERE g.name IS NOT NULL), &#x27;{}&#x27;) AS tags
+    FROM tasks AS t
+    LEFT JOIN task_tags AS tt ON tt.task_id = t.id
+    LEFT JOIN tags AS g ON g.id = tt.tag_id
+    GROUP BY t.id
+    ORDER BY t.id
+  `);
+  return rows;
+}</pre></div>
+</div></details>
+</div>
+<div class="ex" id="ex6">
+<h3 data-toc="6 仕事を取り合わない列（SKIP LOCKED）"><span class="badge b-app">応用</span>問題6 仕事を取り合わない列（SKIP LOCKED）<label class="check"><input type="checkbox" data-done="ex6">できた</label></h3>
+<div class="meta">本文 6.2 ／ 使うファイル: <a href="#f-exercises-job-queue-mjs">job-queue.mjs</a>、<a href="#f-exercises-job-queue-test-mjs">job-queue.test.mjs</a></div>
+<p>メールの送信のような、時間のかかる仕事を、表に「待ち」として入れておき、何人もの作業者（ワーカー）が1つずつ取って片付ける仕組みを、<strong>仕事の列</strong>（ジョブキュー）と呼びます。<a href="#f-exercises-job-queue-mjs">job-queue.mjs</a> に、3つの関数を書いてください（本文6.2節）。テストは <code>JOBS_SQL</code>（書いてあります）で表を作ってから呼びます。</p>
+<div class="tbl"><table><tr><th>関数</th><th>すること</th></tr><tr><td><code>enqueue(pool, kind)</code></td><td>仕事を1つ足し、<code>id</code> を返す（<code>status</code> は <code>waiting</code>）</td></tr><tr><td><code>claimNext(pool, worker)</code></td><td><code>waiting</code> の仕事のうち、<code>id</code> のいちばん小さいものを1つ取り、<code>status</code> を <code>running</code>、<code>worker</code> を <code>worker</code> にして、<code>{ id, kind }</code> を返す。無ければ <code>null</code>。<strong>何人が同時に呼んでも、同じ仕事を2人に渡さない</strong></td></tr><tr><td><code>finish(pool, id)</code></td><td><code>running</code> の仕事を <code>done</code> にし、<code>finished_at</code> を今の時刻にして <code>true</code>。<code>running</code> でなければ（無い・待ち・もう終わった）<code>false</code></td></tr></table></div>
+<div class="sim" data-sim="ex-ex6-1"></div>
+<details class="hint"><summary>ヒント</summary><div class="inner"><ul><li><code>claimNext</code> は、<code>withTransaction</code> の中で「<code>SELECT … FOR UPDATE SKIP LOCKED</code> で1行選んでロック → <code>UPDATE</code> で <code>running</code> に」とします。本文6.2節の最後の SQL です。</li><li><code>FOR UPDATE</code> を付けないと、2人が同時に同じ行を選び、同じ仕事を2回してしまいます。テストの3つ目（8人が同時に取る）が、それを確かめます。</li><li>今の時刻は、SQL の <code>now()</code> で入れられます。</li><li><code>finish</code> は1つの <code>UPDATE … WHERE id = $1 AND status = &#x27;running&#x27;</code> で書け、<code>rowCount</code> で変わったかが分かります。</li></ul></div></details>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<pre class="code js">export async function enqueue(pool, kind) {
+  const { rows } = await pool.query(&#x27;INSERT INTO jobs (kind) VALUES ($1) RETURNING id&#x27;, [kind]);
+  return rows[0].id;
+}
+
+export async function claimNext(pool, worker) {
+  return withTransaction(pool, async (client) =&gt; {
+    // FOR UPDATE で行をロックし、SKIP LOCKED で、ほかの人がロック中の行は飛ばして次を見る
+    const { rows } = await client.query(`
+      SELECT id, kind FROM jobs
+      WHERE status = &#x27;waiting&#x27;
+      ORDER BY id
+      LIMIT 1
+      FOR UPDATE SKIP LOCKED
+    `);
+    if (rows.length === 0) return null;
+    await client.query(`UPDATE jobs SET status = &#x27;running&#x27;, worker = $1 WHERE id = $2`, [worker, rows[0].id]);
+    return rows[0];
+  });
+}
+
+export async function finish(pool, id) {
+  const r = await pool.query(`UPDATE jobs SET status = &#x27;done&#x27;, finished_at = now() WHERE id = $1 AND status = &#x27;running&#x27;`, [id]);
+  return r.rowCount === 1;
+}</pre>
+<ul><li><code>FOR UPDATE</code> だけ（<code>SKIP LOCKED</code> なし）でも、同じ仕事を2回渡すことはありません。ただし、2人目は1人目の COMMIT を待たされ、待った後に「その行はもう <code>waiting</code> ではない」と分かると、0 行が返ります（PostgreSQL は、待った後に条件を確かめ直すため）。まだ仕事が残っているのに、<code>null</code> を返してしまうことがあります。<code>SKIP LOCKED</code> なら、ロック中の行を飛ばして次の行を取るので、待たされず、取りこぼしもありません。</li><li><code>claimNext</code> を <code>UPDATE jobs SET status = &#x27;running&#x27;, worker = $1 WHERE id = (SELECT id FROM jobs WHERE status = &#x27;waiting&#x27; ORDER BY id LIMIT 1 FOR UPDATE SKIP LOCKED) RETURNING id, kind</code> のように、1つの SQL で書くこともできます。トランザクションの関数が要らなくなります。</li><li>本物の仕事の列では、作業者が途中で落ちたときのために、「<code>running</code> のまま長い時間が過ぎたものを <code>waiting</code> に戻す」仕組みも要ります。第12部 第64章で、Redis を使う BullMQ で扱います。</li></ul>
+<div class="ans-file" id="f-solutions-job-queue-mjs"><pre class="code js" data-cap="solutions/job-queue.mjs">// 練習問題6 の模範解答
+import { withTransaction } from &#x27;./with-transaction.mjs&#x27;;
+
+export const JOBS_SQL = `
+  CREATE TABLE jobs (
+    id          integer     GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    kind        text        NOT NULL,
+    status      text        NOT NULL DEFAULT &#x27;waiting&#x27; CHECK (status IN (&#x27;waiting&#x27;, &#x27;running&#x27;, &#x27;done&#x27;)),
+    worker      text,
+    created_at  timestamptz NOT NULL DEFAULT now(),
+    finished_at timestamptz
+  );
+`;
+
+export async function enqueue(pool, kind) {
+  const { rows } = await pool.query(&#x27;INSERT INTO jobs (kind) VALUES ($1) RETURNING id&#x27;, [kind]);
+  return rows[0].id;
+}
+
+export async function claimNext(pool, worker) {
+  return withTransaction(pool, async (client) =&gt; {
+    // FOR UPDATE で行をロックし、SKIP LOCKED で、ほかの人がロック中の行は飛ばして次を見る
+    const { rows } = await client.query(`
+      SELECT id, kind FROM jobs
+      WHERE status = &#x27;waiting&#x27;
+      ORDER BY id
+      LIMIT 1
+      FOR UPDATE SKIP LOCKED
+    `);
+    if (rows.length === 0) return null;
+    await client.query(`UPDATE jobs SET status = &#x27;running&#x27;, worker = $1 WHERE id = $2`, [worker, rows[0].id]);
+    return rows[0];
+  });
+}
+
+export async function finish(pool, id) {
+  const r = await pool.query(`UPDATE jobs SET status = &#x27;done&#x27;, finished_at = now() WHERE id = $1 AND status = &#x27;running&#x27;`, [id]);
+  return r.rowCount === 1;
+}</pre></div>
+</div></details>
+</div>
+<div class="ex" id="ex7">
+<h3 data-toc="7 エラーを、制約の名前で分かる文に"><span class="badge b-app">応用</span>問題7 エラーを、制約の名前で分かる文に<label class="check"><input type="checkbox" data-done="ex7">できた</label></h3>
+<div class="meta">本文 7 ／ 使うファイル: <a href="#f-exercises-pg-problem-mjs">pg-problem.mjs</a>、<a href="#f-exercises-pg-problem-test-mjs">pg-problem.test.mjs</a></div>
+<p><a href="#f-exercises-pg-problem-mjs">pg-problem.mjs</a> の <code>toProblem(err)</code> を書いてください（本文7節）。第31章の練習問題7の、PostgreSQL 版です。PostgreSQL のエラーは、制約の名前（<code>err.constraint</code>）や列の名前（<code>err.column</code>）が分かれて入っているので、エラーの文を探さずに見分けられます。</p>
+<div class="tbl"><table><tr><th>エラー</th><th>戻り値</th></tr><tr><td><code>23505</code> で、制約が <code>tasks_open_title</code></td><td><code>{ status: 409, detail: &#x27;同じ題名の、終わっていないタスクがあります&#x27; }</code></td></tr><tr><td><code>23505</code>（ほか）</td><td><code>{ status: 409, detail: &#x27;ほかのデータとぶつかりました&#x27; }</code></td></tr><tr><td><code>23514</code> で、制約が <code>tasks_title_check</code></td><td><code>{ status: 422, detail: &#x27;title は 1〜100 文字です&#x27; }</code></td></tr><tr><td><code>23514</code> で、制約が <code>tasks_status_check</code></td><td><code>{ status: 422, detail: &#x27;status は todo・doing・done のどれかです&#x27; }</code></td></tr><tr><td><code>23514</code>（ほか）</td><td><code>{ status: 422, detail: &#x27;送られた値が決まりに合いません&#x27; }</code></td></tr><tr><td><code>23502</code></td><td><code>{ status: 422, detail: &#x27;列 は必ず送ってください&#x27; }</code>（<code>列</code> は <code>err.column</code>）</td></tr><tr><td><code>23503</code></td><td><code>{ status: 422, detail: &#x27;つながる先のデータがありません&#x27; }</code></td></tr><tr><td><code>22P02</code>・<code>22007</code>・<code>22008</code></td><td><code>{ status: 422, detail: &#x27;値の形が違います（日付は YYYY-MM-DD）&#x27; }</code></td></tr><tr><td>ほかの PostgreSQL のエラー</td><td><code>{ status: 500, detail: &#x27;サーバの中でエラーが起きました&#x27; }</code></td></tr><tr><td>PostgreSQL のエラーでない</td><td><code>null</code></td></tr></table></div>
+<div class="sim" data-sim="ex-ex7-1"></div>
+<details class="hint"><summary>ヒント</summary><div class="inner"><ul><li>「PostgreSQL のエラーか」は、<code>err instanceof pg.DatabaseError</code> で調べます（<code>instanceof</code> は、そのクラスから作られたかを調べる演算子。第3部 第11章）。<code>err.code</code> だけで調べると、<code>code</code> を持つほかのエラー（<code>ECONNREFUSED</code> など）や、自分で <code>code</code> を付けたエラーを取り違えます。テストは、それも確かめます。</li><li>エラーコードは、<a href="#f-exercises-pg-errors-mjs">pg-errors.mjs</a> の <code>PG</code> にあります（<code>PG.UNIQUE_VIOLATION</code> など）。</li><li>制約の名前から文を引く表（<code>{ tasks_open_title: &#x27;…&#x27; }</code>）を作り、<code>表[err.constraint] ?? &#x27;…&#x27;</code> とすると、<code>switch</code> が短くなります。</li></ul></div></details>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<pre class="code js">// 制約の名前 → 利用者に見せる文。制約の名前は、テーブルを作ったときに決まる（名前を書かなければ、表_列_check のように自動で付く）
+const UNIQUE_DETAIL = {
+  tasks_open_title: &#x27;同じ題名の、終わっていないタスクがあります&#x27;,
+};
+const CHECK_DETAIL = {
+  tasks_title_check: &#x27;title は 1〜100 文字です&#x27;,
+  tasks_status_check: &#x27;status は todo・doing・done のどれかです&#x27;,
+};
+
+export function toProblem(err) {
+  if (!(err instanceof pg.DatabaseError)) return null;
+  switch (err.code) {
+    case PG.UNIQUE_VIOLATION:
+      return { status: 409, detail: UNIQUE_DETAIL[err.constraint] ?? &#x27;ほかのデータとぶつかりました&#x27; };
+    case PG.CHECK_VIOLATION:
+      return { status: 422, detail: CHECK_DETAIL[err.constraint] ?? &#x27;送られた値が決まりに合いません&#x27; };
+    case PG.NOT_NULL_VIOLATION:
+      return { status: 422, detail: `${err.column} は必ず送ってください` };
+    case PG.FOREIGN_KEY_VIOLATION:
+      return { status: 422, detail: &#x27;つながる先のデータがありません&#x27; };
+    case PG.INVALID_TEXT_REPRESENTATION:
+    case PG.INVALID_DATETIME_FORMAT:
+    case PG.DATETIME_FIELD_OVERFLOW:
+      return { status: 422, detail: &#x27;値の形が違います（日付は YYYY-MM-DD）&#x27; };
+    default:
+      return { status: 500, detail: &#x27;サーバの中でエラーが起きました&#x27; };
+  }
+}</pre>
+<ul><li>制約の名前は、<code>CREATE TABLE</code> の中で <code>CONSTRAINT tasks_title_length CHECK (…)</code> のように、自分で付けることもできます。名前を付けておくと、<code>toProblem</code> の表が読みやすくなり、テーブルを作り直しても名前が変わりません。</li><li><code>err.detail</code>（<code>Key (title)=(本を返す) already exists.</code>）には送られた値が入っているので、<code>detail</code> には使いません。</li></ul>
+<div class="ans-file" id="f-solutions-pg-problem-mjs"><pre class="code js" data-cap="solutions/pg-problem.mjs">// 練習問題7 の模範解答
+import pg from &#x27;pg&#x27;;
+import { PG } from &#x27;./pg-errors.mjs&#x27;;
+
+// 制約の名前 → 利用者に見せる文。制約の名前は、テーブルを作ったときに決まる（名前を書かなければ、表_列_check のように自動で付く）
+const UNIQUE_DETAIL = {
+  tasks_open_title: &#x27;同じ題名の、終わっていないタスクがあります&#x27;,
+};
+const CHECK_DETAIL = {
+  tasks_title_check: &#x27;title は 1〜100 文字です&#x27;,
+  tasks_status_check: &#x27;status は todo・doing・done のどれかです&#x27;,
+};
+
+export function toProblem(err) {
+  if (!(err instanceof pg.DatabaseError)) return null;
+  switch (err.code) {
+    case PG.UNIQUE_VIOLATION:
+      return { status: 409, detail: UNIQUE_DETAIL[err.constraint] ?? &#x27;ほかのデータとぶつかりました&#x27; };
+    case PG.CHECK_VIOLATION:
+      return { status: 422, detail: CHECK_DETAIL[err.constraint] ?? &#x27;送られた値が決まりに合いません&#x27; };
+    case PG.NOT_NULL_VIOLATION:
+      return { status: 422, detail: `${err.column} は必ず送ってください` };
+    case PG.FOREIGN_KEY_VIOLATION:
+      return { status: 422, detail: &#x27;つながる先のデータがありません&#x27; };
+    case PG.INVALID_TEXT_REPRESENTATION:
+    case PG.INVALID_DATETIME_FORMAT:
+    case PG.DATETIME_FIELD_OVERFLOW:
+      return { status: 422, detail: &#x27;値の形が違います（日付は YYYY-MM-DD）&#x27; };
+    default:
+      return { status: 500, detail: &#x27;サーバの中でエラーが起きました&#x27; };
+  }
+}</pre></div>
+</div></details>
+</div>
+<div class="ex" id="ex8">
+<h3 data-toc="8 同時に起動しても安全なマイグレーション"><span class="badge b-adv">発展</span>問題8 同時に起動しても安全なマイグレーション<label class="check"><input type="checkbox" data-done="ex8">できた</label></h3>
+<div class="meta">本文 8.1 ／ 使うファイル: <a href="#f-exercises-safe-migrate-mjs">safe-migrate.mjs</a>、<a href="#f-exercises-safe-migrate-test-mjs">safe-migrate.test.mjs</a></div>
+<p>本文8.1節の <code>migrate</code> には、2つの弱い所があります。</p>
+<ul><li>サーバを2台同時に起動すると、2台が同時に同じファイルを動かそうとして、エラーになります。</li><li>動かした後でファイルを書き換えても、気付きません（第31章 5節「配った手順は書き換えない」）。</li></ul>
+<p><a href="#f-exercises-safe-migrate-mjs">safe-migrate.mjs</a> の <code>migrate(pool, dir)</code> を、次のように書いてください。</p>
+<div class="tbl"><table><tr><th>決まり</th><th>内容</th></tr><tr><td>動かすもの</td><td><code>dir</code> の中の <code>.sql</code> のファイルを名前の順に。まだ動かしていないものだけ。動かしたファイルの名前の配列を返す</td></tr><tr><td>1つずつトランザクション</td><td>ファイルごとに <code>BEGIN</code>・<code>COMMIT</code>。失敗したら <code>ROLLBACK</code> し、ファイルの名前を入れたメッセージの例外を投げる（それより前のファイルは残る）</td></tr><tr><td>同時に1つだけ</td><td>最初から最後まで、アドバイザリロック（<code>pg_advisory_lock</code>）を持つ。ほかの <code>migrate</code> は、終わるまで待つ</td></tr><tr><td>書き換えに気付く</td><td><code>schema_migrations</code> に、ファイルの名前と一緒に、中身のハッシュ（<code>checksum</code> の列）を覚える。動かしたファイルの中身が変わっていたら、何も動かさずに、ファイルの名前を入れたメッセージの例外を投げる</td></tr><tr><td>片付け</td><td>成功しても失敗しても、ロックを外し、接続を返す</td></tr></table></div>
+<div class="sim" data-sim="ex-ex8-1"></div>
+<details class="hint"><summary>ヒント</summary><div class="inner"><ul><li>アドバイザリロックは、<strong>接続ごと</strong>に持ちます。<code>pool.query(&#x27;SELECT pg_advisory_lock(1)&#x27;)</code> では、ロックを取った接続がすぐプールに返され、その後の SQL は別の接続で動くかもしれません。<code>pool.connect()</code> で1本借りて、最初から最後まで、その接続で SQL を送ります。外すのは <code>SELECT pg_advisory_unlock(同じ番号)</code> です。番号は、自分で決めた整数（例: <code>320008</code>）にします。</li><li>ロックを取ってから <code>CREATE TABLE IF NOT EXISTS schema_migrations</code> をします。ロックの前にすると、同時に2つが表を作ろうとして、エラーになることがあります。</li><li>ハッシュは <code>crypto.createHash(&#x27;sha256&#x27;).update(文字列).digest(&#x27;hex&#x27;)</code> で作れます（第3部 第15章）。同じ中身なら、いつも同じ 64 文字になり、1文字でも違えば、まったく違う文字列になります。</li><li>「書き換えたファイルがあれば何も動かさない」ために、先に全部のファイルを読んでハッシュを比べ、問題が無いと分かってから動かし始めます。</li><li>ロックと接続の片付けは、<code>try … finally</code> を2つ重ねると、取りこぼしません（外側で <code>release</code>、内側で <code>unlock</code>）。</li></ul></div></details>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<pre class="code js">import crypto from &#x27;node:crypto&#x27;;
+import fs from &#x27;node:fs/promises&#x27;;
+import path from &#x27;node:path&#x27;;
+
+// アドバイザリロックの番号。同じデータベースを使うほかのプログラムと重ならない数なら、何でもよい
+const LOCK_KEY = 32_0008;
+
+const sha256 = (text) =&gt; crypto.createHash(&#x27;sha256&#x27;).update(text).digest(&#x27;hex&#x27;);
+
+export async function migrate(pool, dir) {
+  // ロックは「接続ごと」に持つので、最初から最後まで、同じ接続を使う
+  const client = await pool.connect();
+  try {
+    // ほかのプロセスが migrate の途中なら、終わるまでここで待つ
+    await client.query(&#x27;SELECT pg_advisory_lock($1)&#x27;, [LOCK_KEY]);
+    try {
+      await client.query(`
+        CREATE TABLE IF NOT EXISTS schema_migrations (
+          name       text PRIMARY KEY,
+          checksum   text NOT NULL,
+          applied_at timestamptz NOT NULL DEFAULT now()
+        )
+      `);
+      const done = new Map((await client.query(&#x27;SELECT name, checksum FROM schema_migrations&#x27;)).rows.map((r) =&gt; [r.name, r.checksum]));
+      const files = (await fs.readdir(dir)).filter((f) =&gt; f.endsWith(&#x27;.sql&#x27;)).sort();
+
+      // 先に全部を読み、動かした後で書き換えられたファイルが無いかを確かめる（1つでもあれば、何も動かさない）
+      const todo = [];
+      for (const file of files) {
+        const sql = await fs.readFile(path.join(dir, file), &#x27;utf8&#x27;);
+        const sum = sha256(sql);
+        if (done.has(file)) {
+          if (done.get(file) !== sum) throw new Error(`${file} は、動かした後で書き換えられています`);
+        } else {
+          todo.push({ file, sql, sum });
+        }
+      }
+
+      const applied = [];
+      for (const { file, sql, sum } of todo) {
+        await client.query(&#x27;BEGIN&#x27;);
+        try {
+          await client.query(sql);
+          await client.query(&#x27;INSERT INTO schema_migrations (name, checksum) VALUES ($1, $2)&#x27;, [file, sum]);
+          await client.query(&#x27;COMMIT&#x27;);
+        } catch (err) {
+          await client.query(&#x27;ROLLBACK&#x27;);
+          throw new Error(`${file} に失敗しました: ${err.message}`, { cause: err });
+        }
+        applied.push(file);
+      }
+      return applied;
+    } finally {
+      await client.query(&#x27;SELECT pg_advisory_unlock($1)&#x27;, [LOCK_KEY]);
+    }
+  } finally {
+    client.release();
+  }
+}</pre>
+<ul><li>アドバイザリロックは、取った接続が切れると自動で外れます。それでも <code>finally</code> で外すのは、接続をプールに返した後も、その接続はプールの中でつながったままなので、ロックが残ってしまうからです。</li><li>ロックの代わりに、全部を1つのトランザクションにして <code>pg_advisory_xact_lock</code>（COMMIT・ROLLBACK で自動で外れるロック）を使う方法もあります。その場合、途中のファイルが失敗すると、前のファイルもまとめて取り消されます。問題の決まり（前のファイルは残る）とは違うので、ここではファイルごとにトランザクションにしました。</li><li><code>checksum</code> で「書き換えられた」と分かったら、どう直すかは人が決めます。ふつうは、書き換えたファイルを元に戻し、直したい内容を新しいファイル（<code>004_…sql</code>）にします。</li></ul>
+<div class="ans-file" id="f-solutions-safe-migrate-mjs"><pre class="code js" data-cap="solutions/safe-migrate.mjs">// 練習問題8 の模範解答
+import crypto from &#x27;node:crypto&#x27;;
+import fs from &#x27;node:fs/promises&#x27;;
+import path from &#x27;node:path&#x27;;
+
+// アドバイザリロックの番号。同じデータベースを使うほかのプログラムと重ならない数なら、何でもよい
+const LOCK_KEY = 32_0008;
+
+const sha256 = (text) =&gt; crypto.createHash(&#x27;sha256&#x27;).update(text).digest(&#x27;hex&#x27;);
+
+export async function migrate(pool, dir) {
+  // ロックは「接続ごと」に持つので、最初から最後まで、同じ接続を使う
+  const client = await pool.connect();
+  try {
+    // ほかのプロセスが migrate の途中なら、終わるまでここで待つ
+    await client.query(&#x27;SELECT pg_advisory_lock($1)&#x27;, [LOCK_KEY]);
+    try {
+      await client.query(`
+        CREATE TABLE IF NOT EXISTS schema_migrations (
+          name       text PRIMARY KEY,
+          checksum   text NOT NULL,
+          applied_at timestamptz NOT NULL DEFAULT now()
+        )
+      `);
+      const done = new Map((await client.query(&#x27;SELECT name, checksum FROM schema_migrations&#x27;)).rows.map((r) =&gt; [r.name, r.checksum]));
+      const files = (await fs.readdir(dir)).filter((f) =&gt; f.endsWith(&#x27;.sql&#x27;)).sort();
+
+      // 先に全部を読み、動かした後で書き換えられたファイルが無いかを確かめる（1つでもあれば、何も動かさない）
+      const todo = [];
+      for (const file of files) {
+        const sql = await fs.readFile(path.join(dir, file), &#x27;utf8&#x27;);
+        const sum = sha256(sql);
+        if (done.has(file)) {
+          if (done.get(file) !== sum) throw new Error(`${file} は、動かした後で書き換えられています`);
+        } else {
+          todo.push({ file, sql, sum });
+        }
+      }
+
+      const applied = [];
+      for (const { file, sql, sum } of todo) {
+        await client.query(&#x27;BEGIN&#x27;);
+        try {
+          await client.query(sql);
+          await client.query(&#x27;INSERT INTO schema_migrations (name, checksum) VALUES ($1, $2)&#x27;, [file, sum]);
+          await client.query(&#x27;COMMIT&#x27;);
+        } catch (err) {
+          await client.query(&#x27;ROLLBACK&#x27;);
+          throw new Error(`${file} に失敗しました: ${err.message}`, { cause: err });
+        }
+        applied.push(file);
+      }
+      return applied;
+    } finally {
+      await client.query(&#x27;SELECT pg_advisory_unlock($1)&#x27;, [LOCK_KEY]);
+    }
+  } finally {
+    client.release();
+  }
+}</pre></div>
+</div></details>
+</div>
+<div class="ex" id="ex9">
+<h3 data-toc="9 PostgreSQL を使う関数のバグを直す"><span class="badge b-adv">発展</span>問題9 PostgreSQL を使う関数のバグを直す<label class="check"><input type="checkbox" data-done="ex9">できた</label></h3>
+<div class="meta">本文 4〜6 ／ 使うファイル: <a href="#f-exercises-buggy-store-mjs">buggy-store.mjs</a>、<a href="#f-exercises-buggy-store-test-mjs">buggy-store.test.mjs</a></div>
+<p><a href="#f-exercises-buggy-store-mjs">buggy-store.mjs</a> の <code>createTaskStore(pool)</code> には、合わせて 5 か所のバグがあります。次の仕様に合わせて直してください（本文4〜6節）。</p>
+<div class="tbl"><table><tr><th>メソッド</th><th>仕様</th></tr><tr><td><code>countOpen()</code></td><td>終わっていないタスクの数（number）</td></tr><tr><td><code>search(word)</code></td><td><code>title</code> に <code>word</code> を含むタスクの <code>id</code> の配列（<code>id</code> の順）。英字の大文字と小文字は区別しない</td></tr><tr><td><code>rename(id, title, expectedVersion)</code></td><td>version が合えば題名を変えて version を 1 増やし、<code>{ id, title, version }</code>。合わなければ <code>null</code></td></tr><tr><td><code>completeMany(ids)</code></td><td>全部を <code>done</code> にして数を返す。1つでも失敗したら、全部取り消して例外</td></tr><tr><td><code>firstTodo()</code></td><td><code>todo</code> のタスクのうち <code>id</code> のいちばん小さいものの <code>{ id, title }</code>。無ければ <code>null</code>。何回呼んでも、接続を返す</td></tr></table></div>
+<div class="sim" data-sim="ex-ex9-1"></div>
+<details class="hint"><summary>ヒント</summary><div class="inner"><ul><li>テストの失敗のメッセージ（<code>&#x27;4&#x27; !== 4</code>、<code>bind message supplies 3 parameters, but prepared statement &quot;&quot; requires 2</code>、<code>timeout exceeded when trying to connect</code> など）が、本文のどの節の話かを考えます。</li><li><code>completeMany</code> は、本文6.1節の「<code>fn</code> の中で使う接続」を読み直してください。</li></ul></div></details>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<pre class="code js">export function createTaskStore(pool) {
+  return {
+    async countOpen() {
+      // 直した所1: count(*) は bigint なので、pg は文字列 &#x27;4&#x27; で返す。::int で整数にする
+      const { rows } = await pool.query(`SELECT count(*)::int AS n FROM tasks WHERE status &lt;&gt; &#x27;done&#x27;`);
+      return rows[0].n;
+    },
+
+    async search(word) {
+      // 直した所2: PostgreSQL の LIKE は、英字の大文字と小文字を区別する。区別しないのは ILIKE
+      const { rows } = await pool.query(&#x27;SELECT id FROM tasks WHERE title ILIKE $1 ORDER BY id&#x27;, [`%${word}%`]);
+      return rows.map((r) =&gt; r.id);
+    },
+
+    async rename(id, title, expectedVersion) {
+      const { rows } = await pool.query(
+        // 直した所3: $ の番号が、値の配列の位置と合っていなかった（id は 2 番目、expectedVersion は 3 番目）
+        &#x27;UPDATE tasks SET title = $1, version = version + 1 WHERE id = $2 AND version = $3 RETURNING id, title, version&#x27;,
+        [title, id, expectedVersion],
+      );
+      return rows[0] ?? null;
+    },
+
+    async completeMany(ids) {
+      return withTransaction(pool, async (client) =&gt; {
+        for (const id of ids) {
+          // 直した所4: pool.query は別の接続で動くので、トランザクションの外になる。渡された client を使う
+          const r = await client.query(`UPDATE tasks SET status = &#x27;done&#x27;, completed_at = now() WHERE id = $1 AND status &lt;&gt; &#x27;done&#x27;`, [id]);
+          if (r.rowCount === 0) throw new Error(`タスク ${id} は無いか、もう終わっています`);
+        }
+        return ids.length;
+      });
+    },
+
+    async firstTodo() {
+      // 直した所5: 早く return すると release されず、接続がプールに戻らなかった。finally で必ず返す
+      // （1つの SQL だけなら、pool.query を使えば、借りて返すことを pg がしてくれる）
+      const client = await pool.connect();
+      try {
+        const { rows } = await client.query(`SELECT id, title FROM tasks WHERE status = &#x27;todo&#x27; ORDER BY id LIMIT 1`);
+        return rows[0] ?? null;
+      } finally {
+        client.release();
+      }
+    },
+  };
+}</pre>
+<div class="tbl"><table><tr><th>メソッド</th><th>バグ</th><th>起きていたこと</th></tr><tr><td><code>countOpen</code></td><td><code>count(*)</code> をそのまま返した</td><td><code>&#x27;4&#x27;</code>（文字列）</td></tr><tr><td><code>search</code></td><td><code>LIKE</code> を使った</td><td><code>&#x27;let&#x27;</code> で <code>Let&#x27;s ストレッチ</code> が見つからない</td></tr><tr><td><code>rename</code></td><td><code>$</code> の番号が、値の配列と合っていなかった</td><td><code>bind message supplies 3 parameters, but prepared statement &quot;&quot; requires 2</code></td></tr><tr><td><code>completeMany</code></td><td>トランザクションの中で <code>pool.query</code> を使った</td><td>別の接続で動くので、失敗しても 2 と 3 が done のまま残った</td></tr><tr><td><code>firstTodo</code></td><td>早い <code>return</code> で <code>release</code> を飛ばした</td><td>接続がプールに戻らず、接続 1 本のプールでは、次の呼び出しが <code>timeout exceeded when trying to connect</code></td></tr></table></div>
+<div class="ans-file" id="f-solutions-store-mjs"><pre class="code js" data-cap="solutions/store.mjs">// 練習問題9 の模範解答: buggy-store.mjs の 5 か所を直したもの
+// 確かめ方（exercises で）: MODULE=../solutions/store.mjs node --test buggy-store.test.mjs
+import { withTransaction } from &#x27;./with-transaction.mjs&#x27;;
+
+export function createTaskStore(pool) {
+  return {
+    async countOpen() {
+      // 直した所1: count(*) は bigint なので、pg は文字列 &#x27;4&#x27; で返す。::int で整数にする
+      const { rows } = await pool.query(`SELECT count(*)::int AS n FROM tasks WHERE status &lt;&gt; &#x27;done&#x27;`);
+      return rows[0].n;
+    },
+
+    async search(word) {
+      // 直した所2: PostgreSQL の LIKE は、英字の大文字と小文字を区別する。区別しないのは ILIKE
+      const { rows } = await pool.query(&#x27;SELECT id FROM tasks WHERE title ILIKE $1 ORDER BY id&#x27;, [`%${word}%`]);
+      return rows.map((r) =&gt; r.id);
+    },
+
+    async rename(id, title, expectedVersion) {
+      const { rows } = await pool.query(
+        // 直した所3: $ の番号が、値の配列の位置と合っていなかった（id は 2 番目、expectedVersion は 3 番目）
+        &#x27;UPDATE tasks SET title = $1, version = version + 1 WHERE id = $2 AND version = $3 RETURNING id, title, version&#x27;,
+        [title, id, expectedVersion],
+      );
+      return rows[0] ?? null;
+    },
+
+    async completeMany(ids) {
+      return withTransaction(pool, async (client) =&gt; {
+        for (const id of ids) {
+          // 直した所4: pool.query は別の接続で動くので、トランザクションの外になる。渡された client を使う
+          const r = await client.query(`UPDATE tasks SET status = &#x27;done&#x27;, completed_at = now() WHERE id = $1 AND status &lt;&gt; &#x27;done&#x27;`, [id]);
+          if (r.rowCount === 0) throw new Error(`タスク ${id} は無いか、もう終わっています`);
+        }
+        return ids.length;
+      });
+    },
+
+    async firstTodo() {
+      // 直した所5: 早く return すると release されず、接続がプールに戻らなかった。finally で必ず返す
+      // （1つの SQL だけなら、pool.query を使えば、借りて返すことを pg がしてくれる）
+      const client = await pool.connect();
+      try {
+        const { rows } = await client.query(`SELECT id, title FROM tasks WHERE status = &#x27;todo&#x27; ORDER BY id LIMIT 1`);
+        return rows[0] ?? null;
+      } finally {
+        client.release();
+      }
+    },
+  };
+}</pre></div>
+</div></details>
+</div>
+<div class="pager"><a href="#text">← 本文に戻る</a><a href="../../README.md">次: 第6部 データベース →</a></div>
+</article>
+</section>
+<section class="view" id="view-samples" data-view="samples" hidden>
+<article>
+<h2 id="samples-top" data-toc="サンプルの一覧">第32章 サンプル</h2>
+<h3>本文の「手を動かす」で書くプログラムの完成形</h3>
+<div class="tbl"><table><tr><th>ファイル</th><th>内容</th><th>本文の節</th></tr><tr><td><a href="#f-samples-schema-sql">schema.sql</a></td><td>psql に流し込んで、<code>tasks</code> を作り直す SQL（5つのタスク入り）</td><td>3.1</td></tr><tr><td><a href="#f-samples-db-mjs">db.mjs</a></td><td>部品: <code>createPool()</code>・<code>DATABASE_URL</code>。<code>date</code> を文字列で受け取る設定</td><td>4.1</td></tr><tr><td><a href="#f-samples-first-pg-mjs">first-pg.mjs</a></td><td><code>pool.query</code> と <code>$1</code>、<code>rows</code>・<code>rowCount</code>、<code>pool.end()</code></td><td>4.1</td></tr><tr><td><a href="#f-samples-types-mjs">types.mjs</a></td><td>PostgreSQL の型が JavaScript の何になるか。<code>date</code> の1日ずれる落とし穴</td><td>4.2</td></tr><tr><td><a href="#f-samples-pool-mjs">pool.mjs</a></td><td>プールの接続の数と待ち。<code>pool.connect()</code> と <code>release()</code></td><td>5.2</td></tr><tr><td><a href="#f-samples-with-transaction-mjs">with-transaction.mjs</a></td><td>部品: <code>withTransaction(pool, async (client) =&gt; …)</code></td><td>6.1</td></tr><tr><td><a href="#f-samples-pg-tx-mjs">pg-tx.mjs</a></td><td><code>withTransaction</code> でポイントを移す</td><td>6.1</td></tr><tr><td><a href="#f-samples-lock-mjs">lock.mjs</a></td><td>同時に数を増やすと合わなくなること。<code>n = n + 1</code> と <code>FOR UPDATE</code></td><td>6.2</td></tr><tr><td><a href="#f-samples-pg-errors-mjs">pg-errors.mjs</a></td><td>部品: <code>PG</code>（エラーコード）と <code>statusForPgError(err)</code></td><td>7.1</td></tr><tr><td><a href="#f-samples-errors-try-mjs">errors-try.mjs</a></td><td>エラーの <code>code</code>・<code>constraint</code>・<code>column</code> を見る</td><td>7.1</td></tr><tr><td><a href="#f-samples-migrate-mjs">migrate.mjs</a></td><td>部品: <code>migrate(pool, dir)</code>。<code>migrations/</code> の SQL のファイルを順に動かす。単独でも動く</td><td>8.1</td></tr><tr><td><a href="#f-samples-migrations-001-create-tasks-sql">migrations/</a></td><td>マイグレーションの SQL のファイル（3つ）</td><td>8.1</td></tr><tr><td><a href="#f-samples-pg-task-repo-mjs">pg-task-repo.mjs</a></td><td>部品: <code>createPgTaskRepo(db)</code>。第31章と同じ形のリポジトリ</td><td>8.2</td></tr><tr><td><a href="#f-samples-server-mjs">server.mjs</a></td><td>タスクを PostgreSQL に保存する Express の API（ポート 9437）</td><td>8.3</td></tr></table></div>
+<h3>動かし方</h3>
+<p>先に、PostgreSQL を動かしておきます（<code>~/dev/part06</code> か、その中のフォルダで）。</p>
+<pre class="code sh">$ cd ~/dev/part06/ch32-docker-postgres
+$ docker compose up -d --wait
+$ docker compose exec -T postgres psql -U app -d app &lt; samples/schema.sql   # tasks を作り直す
+$ node samples/first-pg.mjs</pre>
+<ul><li><code>server.mjs</code> と <code>migrate.mjs</code> は、マイグレーションで <code>tasks</code> を作ります。<code>schema.sql</code> で作った <code>tasks</code> が残っていると <code>relation &quot;tasks&quot; already exists</code> で失敗するので、先に <code>docker compose exec postgres psql -U app -d app -c &#x27;DROP TABLE tasks&#x27;</code> で消します（本文8.1節）</li><li>逆に、マイグレーションで作った後に <code>schema.sql</code> を流すと、<code>tasks</code> は作り直されますが、<code>schema_migrations</code> は残ります。最初からやり直すときは <code>docker compose exec postgres psql -U app -d app -c &#x27;DROP TABLE IF EXISTS tasks, schema_migrations&#x27;</code> で両方消します</li><li>つなぎ先は、環境変数 <code>DATABASE_URL</code> で変えられます</li></ul>
+<h3 id="grp-samples" data-toc="samples/ のファイル">samples/ のファイル</h3>
+<div class="sample" id="f-samples-db-mjs"><h4>samples/db.mjs</h4><pre class="code js" data-cap="samples/db.mjs">// 第32章のサンプルで使う、PostgreSQL につなぐ部品
+// 使い方: import { createPool } from &#x27;./db.mjs&#x27;;  const pool = createPool();
+import pg from &#x27;pg&#x27;;
+
+// DATE 型（締め切りなど、時刻の無い日付）は、JavaScript の Date にせず、&#x27;2026-11-12&#x27; の文字列のまま受け取る（4.2節）
+pg.types.setTypeParser(pg.types.builtins.DATE, (value) =&gt; value);
+
+// つなぎ先。環境変数 DATABASE_URL があればそれを、無ければ compose.yaml の PostgreSQL を使う
+export const DATABASE_URL = process.env.DATABASE_URL ?? &#x27;postgres://app:dev-only-password@127.0.0.1:5433/app&#x27;;
+
+export function createPool(options = {}) {
+  return new pg.Pool({ connectionString: DATABASE_URL, ...options });
+}</pre></div>
+<div class="sample" id="f-samples-errors-try-mjs"><h4>samples/errors-try.mjs</h4><pre class="code js" data-cap="samples/errors-try.mjs">// 第32章 7節で書く、PostgreSQL のエラーの中身を見るプログラムの完成形
+// 使い方（~/dev/part06/ch32-docker-postgres で）: node samples/errors-try.mjs
+//   先に、3節の schema.sql で tasks を作っておく
+import { createPool } from &#x27;./db.mjs&#x27;;
+import { statusForPgError } from &#x27;./pg-errors.mjs&#x27;;
+
+const pool = createPool();
+const insert = &#x27;INSERT INTO tasks (title, status, due_date) VALUES ($1, $2, $3)&#x27;;
+const tries = [
+  [&#x27;本を返す&#x27;, &#x27;todo&#x27;, null], // 終わっていない「本を返す」がもうある
+  [&#x27;昼寝&#x27;, &#x27;sleeping&#x27;, null], // 決まっていない status
+  [null, &#x27;todo&#x27;, null], // 題名が無い
+  [&#x27;昼寝&#x27;, &#x27;todo&#x27;, &#x27;2026-13-45&#x27;], // ありえない日付
+];
+for (const params of tries) {
+  try {
+    await pool.query(insert, params);
+    console.log(&#x27;OK&#x27;);
+  } catch (err) {
+    console.log(`${statusForPgError(err)}  code=${err.code}  constraint=${err.constraint}  column=${err.column}`);
+    console.log(`     message: ${err.message}`);
+  }
+}
+await pool.end();</pre></div>
+<div class="sample" id="f-samples-first-pg-mjs"><h4>samples/first-pg.mjs</h4><pre class="code js" data-cap="samples/first-pg.mjs">// 第32章 4.1節で書く、Node.js から PostgreSQL に SQL を送るプログラムの完成形
+// 使い方（~/dev/part06/ch32-docker-postgres で）: node samples/first-pg.mjs
+//   先に、3節の schema.sql で tasks を作っておく
+import { createPool } from &#x27;./db.mjs&#x27;;
+
+const pool = createPool();
+
+const version = await pool.query(&#x27;SELECT version()&#x27;);
+console.log(version.rows[0].version.split(&#x27; on &#x27;)[0]);
+
+// 値は $1, $2, … で渡す（SQLite の ? と同じ役目。番号で、どの値かを指す）
+const todo = await pool.query(&#x27;SELECT id, title, due_date FROM tasks WHERE status = $1 ORDER BY id&#x27;, [&#x27;todo&#x27;]);
+console.log(`todo は ${todo.rowCount} 件:`);
+console.table(todo.rows);
+
+const inserted = await pool.query(
+  &#x27;INSERT INTO tasks (title, due_date) VALUES ($1, $2) RETURNING id, title, created_at&#x27;,
+  [&#x27;花に水をやる&#x27;, &#x27;2026-12-01&#x27;],
+);
+console.log(&#x27;足した行:&#x27;, inserted.rows[0]);
+
+const removed = await pool.query(&#x27;DELETE FROM tasks WHERE id = $1&#x27;, [inserted.rows[0].id]);
+console.log(&#x27;消した行の数:&#x27;, removed.rowCount);
+
+await pool.end(); // つなぎっぱなしの接続を閉じる。これが無いと、プログラムが終わらない</pre></div>
+<div class="sample" id="f-samples-lock-mjs"><h4>samples/lock.mjs</h4><pre class="code js" data-cap="samples/lock.mjs">// 第32章 6.2節で書く、同時に数を増やすと数が合わなくなることと、その防ぎ方を確かめるプログラムの完成形
+// 使い方（~/dev/part06/ch32-docker-postgres で）: node samples/lock.mjs
+import { createPool } from &#x27;./db.mjs&#x27;;
+import { withTransaction } from &#x27;./with-transaction.mjs&#x27;;
+
+const pool = createPool({ max: 10 });
+const reset = () =&gt; pool.query(`DROP TABLE IF EXISTS counters; CREATE TABLE counters (name text PRIMARY KEY, n integer NOT NULL); INSERT INTO counters VALUES (&#x27;views&#x27;, 0);`);
+const views = async () =&gt; (await pool.query(`SELECT n FROM counters WHERE name = &#x27;views&#x27;`)).rows[0].n;
+const tenAtOnce = (fn) =&gt; Promise.all(Array.from({ length: 10 }, fn));
+
+// 1. 読んでから、JavaScript で 1 足して書く
+await reset();
+await tenAtOnce(() =&gt;
+  withTransaction(pool, async (client) =&gt; {
+    const { n } = (await client.query(`SELECT n FROM counters WHERE name = &#x27;views&#x27;`)).rows[0];
+    await client.query(`UPDATE counters SET n = $1 WHERE name = &#x27;views&#x27;`, [n + 1]);
+  }),
+);
+console.log(&#x27;1. 読んでから書く:          &#x27;, await views());
+
+// 2. 足すことを、データベースに1つの SQL で頼む
+await reset();
+await tenAtOnce(() =&gt; pool.query(`UPDATE counters SET n = n + 1 WHERE name = &#x27;views&#x27;`));
+console.log(&#x27;2. n = n + 1:               &#x27;, await views());
+
+// 3. 読むときに、行をロックする（FOR UPDATE）。ほかのトランザクションは、COMMIT まで待たされる
+await reset();
+await tenAtOnce(() =&gt;
+  withTransaction(pool, async (client) =&gt; {
+    const { n } = (await client.query(`SELECT n FROM counters WHERE name = &#x27;views&#x27; FOR UPDATE`)).rows[0];
+    await client.query(`UPDATE counters SET n = $1 WHERE name = &#x27;views&#x27;`, [n + 1]);
+  }),
+);
+console.log(&#x27;3. SELECT … FOR UPDATE:     &#x27;, await views());
+
+await pool.query(&#x27;DROP TABLE counters&#x27;);
+await pool.end();</pre></div>
+<div class="sample" id="f-samples-migrate-mjs"><h4>samples/migrate.mjs</h4><pre class="code js" data-cap="samples/migrate.mjs">// 第32章 8.1節で書く、SQL のファイルでマイグレーションをする部品の完成形
+// 使い方: import { migrate } from &#x27;./migrate.mjs&#x27;;  await migrate(pool, &#x27;migrations のフォルダ&#x27;);
+//   単独でも動かせる（~/dev/part06/ch32-docker-postgres で）: node samples/migrate.mjs
+import fs from &#x27;node:fs/promises&#x27;;
+import path from &#x27;node:path&#x27;;
+import { withTransaction } from &#x27;./with-transaction.mjs&#x27;;
+
+// dir の中の *.sql を名前の順に読み、まだ動かしていないものだけを、1つずつトランザクションの中で動かす
+// 動かしたファイルの名前は、schema_migrations の表に覚えておく（SQLite の user_version の代わり）
+export async function migrate(pool, dir) {
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS schema_migrations (
+      name       text PRIMARY KEY,
+      applied_at timestamptz NOT NULL DEFAULT now()
+    )
+  `);
+  const done = new Set((await pool.query(&#x27;SELECT name FROM schema_migrations&#x27;)).rows.map((r) =&gt; r.name));
+  const files = (await fs.readdir(dir)).filter((f) =&gt; f.endsWith(&#x27;.sql&#x27;)).sort();
+  const applied = [];
+  for (const file of files) {
+    if (done.has(file)) continue;
+    const sql = await fs.readFile(path.join(dir, file), &#x27;utf8&#x27;);
+    await withTransaction(pool, async (client) =&gt; {
+      await client.query(sql); // PostgreSQL では、CREATE TABLE なども ROLLBACK で取り消せる
+      await client.query(&#x27;INSERT INTO schema_migrations (name) VALUES ($1)&#x27;, [file]);
+    });
+    applied.push(file);
+  }
+  return applied;
+}
+
+// node samples/migrate.mjs で直接動かしたときだけ、ここを動かす（import されたときは動かない）
+if (import.meta.main) {
+  const { createPool } = await import(&#x27;./db.mjs&#x27;);
+  const pool = createPool();
+  const applied = await migrate(pool, path.join(import.meta.dirname, &#x27;migrations&#x27;));
+  console.log(applied.length === 0 ? &#x27;もう最新です&#x27; : `動かしました: ${applied.join(&#x27;, &#x27;)}`);
+  await pool.end();
+}</pre></div>
+<div class="sample" id="f-samples-pg-errors-mjs"><h4>samples/pg-errors.mjs</h4><pre class="code js" data-cap="samples/pg-errors.mjs">// 第32章 7節で書く、PostgreSQL のエラーを HTTP のステータスコードに読み替える部品の完成形
+// 使い方: import { statusForPgError } from &#x27;./pg-errors.mjs&#x27;;
+
+// PostgreSQL のエラーには、5 文字のエラーコード（SQLSTATE）が err.code に入っている
+export const PG = {
+  UNIQUE_VIOLATION: &#x27;23505&#x27;,
+  FOREIGN_KEY_VIOLATION: &#x27;23503&#x27;,
+  NOT_NULL_VIOLATION: &#x27;23502&#x27;,
+  CHECK_VIOLATION: &#x27;23514&#x27;,
+  INVALID_TEXT_REPRESENTATION: &#x27;22P02&#x27;, // &#x27;2026-13-45&#x27; を date に、&#x27;abc&#x27; を integer に、など
+  INVALID_DATETIME_FORMAT: &#x27;22007&#x27;,
+  DATETIME_FIELD_OVERFLOW: &#x27;22008&#x27;,
+};
+
+// 利用者が送った値のせいで起きたエラーなら、返すべきステータスコード。それ以外は null（500 にする）
+export function statusForPgError(err) {
+  switch (err?.code) {
+    case PG.UNIQUE_VIOLATION:
+      return 409;
+    case PG.FOREIGN_KEY_VIOLATION:
+    case PG.NOT_NULL_VIOLATION:
+    case PG.CHECK_VIOLATION:
+    case PG.INVALID_TEXT_REPRESENTATION:
+    case PG.INVALID_DATETIME_FORMAT:
+    case PG.DATETIME_FIELD_OVERFLOW:
+      return 422;
+    default:
+      return null;
+  }
+}</pre></div>
+<div class="sample" id="f-samples-pg-task-repo-mjs"><h4>samples/pg-task-repo.mjs</h4><details class="code-fold"><summary>コードを見る（82 行）</summary><div class="inner"><pre class="code js" data-cap="samples/pg-task-repo.mjs">// 第32章 8.2節で書く、タスクのリポジトリの PostgreSQL 版の完成形
+// 第31章の SQLite 版と同じ形（list・get・insert・update・remove）。違いは $1 の番号、await、日時の型だけ
+// 使い方: import { createPgTaskRepo } from &#x27;./pg-task-repo.mjs&#x27;;  const repo = createPgTaskRepo(pool);
+
+const COLUMNS = {
+  title: &#x27;title&#x27;,
+  status: &#x27;status&#x27;,
+  dueDate: &#x27;due_date&#x27;,
+  createdAt: &#x27;created_at&#x27;,
+  updatedAt: &#x27;updated_at&#x27;,
+  completedAt: &#x27;completed_at&#x27;,
+  version: &#x27;version&#x27;,
+};
+
+function column(key) {
+  if (!Object.hasOwn(COLUMNS, key)) throw new Error(`知らない項目です: ${key}`);
+  return COLUMNS[key];
+}
+
+// timestamptz は Date で来るので、第5部と同じ ISO 8601 の文字列にする。date は db.mjs の設定で文字列のまま来る
+const iso = (d) =&gt; (d === null ? null : d.toISOString());
+
+function toTask(row) {
+  if (!row) return null;
+  return {
+    id: row.id,
+    title: row.title,
+    status: row.status,
+    dueDate: row.due_date,
+    createdAt: iso(row.created_at),
+    updatedAt: iso(row.updated_at),
+    completedAt: iso(row.completed_at),
+    version: row.version,
+  };
+}
+
+// db には pool か、withTransaction が渡す client のどちらを渡してもよい（どちらも query を持っている）
+export function createPgTaskRepo(db) {
+  return {
+    async list() {
+      return (await db.query(&#x27;SELECT * FROM tasks ORDER BY id&#x27;)).rows.map(toTask);
+    },
+
+    async get(id) {
+      return toTask((await db.query(&#x27;SELECT * FROM tasks WHERE id = $1&#x27;, [id])).rows[0]);
+    },
+
+    async insert(fields) {
+      const keys = Object.keys(fields);
+      const cols = keys.map(column).join(&#x27;, &#x27;);
+      const marks = keys.map((_, i) =&gt; `$${i + 1}`).join(&#x27;, &#x27;); // 項目が3つなら &#x27;$1, $2, $3&#x27;
+      const { rows } = await db.query(
+        `INSERT INTO tasks (${cols}) VALUES (${marks}) RETURNING *`,
+        keys.map((k) =&gt; fields[k]),
+      );
+      return toTask(rows[0]);
+    },
+
+    async update(id, fields, { expectedVersion } = {}) {
+      const keys = Object.keys(fields).filter((k) =&gt; k !== &#x27;id&#x27;);
+      if (keys.length === 0) return this.get(id);
+      const values = keys.map((k) =&gt; fields[k]);
+      const sets = keys.map((k, i) =&gt; `${column(k)} = $${i + 1}`).join(&#x27;, &#x27;);
+      values.push(id);
+      let sql = `UPDATE tasks SET ${sets} WHERE id = $${values.length}`;
+      if (expectedVersion !== undefined) {
+        values.push(expectedVersion);
+        sql += ` AND version = $${values.length}`;
+      }
+      const { rows } = await db.query(`${sql} RETURNING *`, values);
+      return toTask(rows[0]);
+    },
+
+    async remove(id, { expectedVersion } = {}) {
+      const r =
+        expectedVersion === undefined
+          ? await db.query(&#x27;DELETE FROM tasks WHERE id = $1&#x27;, [id])
+          : await db.query(&#x27;DELETE FROM tasks WHERE id = $1 AND version = $2&#x27;, [id, expectedVersion]);
+      return r.rowCount &gt; 0;
+    },
+  };
+}</pre></div></details></div>
+<div class="sample" id="f-samples-pg-tx-mjs"><h4>samples/pg-tx.mjs</h4><pre class="code js" data-cap="samples/pg-tx.mjs">// 第32章 6.1節で書く、withTransaction でポイントを移すプログラムの完成形
+// 使い方（~/dev/part06/ch32-docker-postgres で）: node samples/pg-tx.mjs
+import { createPool } from &#x27;./db.mjs&#x27;;
+import { withTransaction } from &#x27;./with-transaction.mjs&#x27;;
+
+const pool = createPool();
+await pool.query(`
+  DROP TABLE IF EXISTS points;
+  CREATE TABLE points (
+    name    text PRIMARY KEY,
+    balance integer NOT NULL CHECK (balance &gt;= 0)
+  );
+  INSERT INTO points (name, balance) VALUES (&#x27;alice&#x27;, 100), (&#x27;bob&#x27;, 0);
+`);
+
+async function transfer(from, to, amount) {
+  try {
+    await withTransaction(pool, async (client) =&gt; {
+      await client.query(&#x27;UPDATE points SET balance = balance + $1 WHERE name = $2&#x27;, [amount, to]);
+      await client.query(&#x27;UPDATE points SET balance = balance - $1 WHERE name = $2&#x27;, [amount, from]);
+    });
+    console.log(`OK  ${from} → ${to} ${amount}`);
+  } catch (err) {
+    console.log(`NG  ${from} → ${to} ${amount}: ${err.message}`);
+  }
+}
+
+await transfer(&#x27;alice&#x27;, &#x27;bob&#x27;, 30);
+await transfer(&#x27;alice&#x27;, &#x27;bob&#x27;, 500);
+console.table((await pool.query(&#x27;SELECT * FROM points ORDER BY name&#x27;)).rows);
+await pool.query(&#x27;DROP TABLE points&#x27;);
+await pool.end();</pre></div>
+<div class="sample" id="f-samples-pool-mjs"><h4>samples/pool.mjs</h4><pre class="code js" data-cap="samples/pool.mjs">// 第32章 5節で書く、接続のプール（Pool）の働きを確かめるプログラムの完成形
+// 使い方（~/dev/part06/ch32-docker-postgres で）: node samples/pool.mjs
+import { createPool } from &#x27;./db.mjs&#x27;;
+
+const pool = createPool({ max: 3 }); // 同時に使う接続は 3 つまで
+const show = (label) =&gt; console.log(`${label}: 接続 ${pool.totalCount} 本（空き ${pool.idleCount}）、待ち ${pool.waitingCount}`);
+
+// 0.2 秒かかる SQL を、9 つ同時に送る
+const start = performance.now();
+const jobs = Array.from({ length: 9 }, (_, i) =&gt; pool.query(&#x27;SELECT pg_sleep(0.2), $1::int AS n&#x27;, [i]));
+show(&#x27;送った直後&#x27;);
+await Promise.all(jobs);
+console.log(`9 つ終わるまで ${Math.round(performance.now() - start)} ms（3 本で 3 回に分けて動いた）`);
+show(&#x27;終わった後&#x27;);
+
+// 接続を1本借りて、同じ接続で続けて SQL を送る。使い終わったら、必ず返す（release）
+const client = await pool.connect();
+try {
+  await client.query(&#x27;SET application_name = $$pool-demo$$&#x27;);
+  const r = await client.query(&#x27;SELECT pg_backend_pid() AS pid, current_setting($1) AS app&#x27;, [&#x27;application_name&#x27;]);
+  console.log(&#x27;借りた接続:&#x27;, r.rows[0]);
+  show(&#x27;借りている間&#x27;);
+} finally {
+  client.release();
+}
+show(&#x27;返した後&#x27;);
+
+await pool.end();</pre></div>
+<div class="sample" id="f-samples-schema-sql"><h4>samples/schema.sql</h4><pre class="code sql" data-cap="samples/schema.sql">-- 第32章 3節で、psql に流し込んで、タスクのテーブルを作り直す SQL
+-- 使い方（~/dev/part06 で）: docker compose exec -T postgres psql -U app -d app &lt; ch32-docker-postgres/samples/schema.sql
+-- 注意: tasks を消してから作るので、tasks に入れたデータは消える
+
+DROP TABLE IF EXISTS tasks;
+
+CREATE TABLE tasks (
+  id           integer     GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  title        text        NOT NULL CHECK (length(title) BETWEEN 1 AND 100),
+  status       text        NOT NULL DEFAULT &#x27;todo&#x27; CHECK (status IN (&#x27;todo&#x27;, &#x27;doing&#x27;, &#x27;done&#x27;)),
+  due_date     date,
+  created_at   timestamptz NOT NULL DEFAULT now(),
+  updated_at   timestamptz NOT NULL DEFAULT now(),
+  completed_at timestamptz,
+  version      integer     NOT NULL DEFAULT 1
+);
+CREATE UNIQUE INDEX tasks_open_title ON tasks (title) WHERE status &lt;&gt; &#x27;done&#x27;;
+
+INSERT INTO tasks (title, status, due_date, created_at, updated_at, completed_at, version) VALUES
+  (&#x27;牛乳を買う&#x27;,       &#x27;done&#x27;,  &#x27;2026-11-01&#x27;, &#x27;2026-11-01T00:00:00Z&#x27;, &#x27;2026-11-01T03:00:00Z&#x27;, &#x27;2026-11-01T03:00:00Z&#x27;, 2),
+  (&#x27;本を返す&#x27;,         &#x27;todo&#x27;,  &#x27;2026-11-12&#x27;, &#x27;2026-11-02T00:00:00Z&#x27;, &#x27;2026-11-02T00:00:00Z&#x27;, NULL, 1),
+  (&#x27;部屋の掃除&#x27;,       &#x27;doing&#x27;, &#x27;2026-11-15&#x27;, &#x27;2026-11-03T00:00:00Z&#x27;, &#x27;2026-11-04T00:00:00Z&#x27;, NULL, 2),
+  (&#x27;Let&#x27;&#x27;s ストレッチ&#x27;, &#x27;todo&#x27;, NULL,         &#x27;2026-11-05T00:00:00Z&#x27;, &#x27;2026-11-05T00:00:00Z&#x27;, NULL, 1),
+  (&#x27;報告書を書く&#x27;,     &#x27;todo&#x27;,  &#x27;2026-11-10&#x27;, &#x27;2026-11-06T00:00:00Z&#x27;, &#x27;2026-11-06T00:00:00Z&#x27;, NULL, 1);</pre></div>
+<div class="sample" id="f-samples-server-mjs"><h4>samples/server.mjs</h4><details class="code-fold"><summary>コードを見る（101 行）</summary><div class="inner"><pre class="code js" data-cap="samples/server.mjs">// 第32章 8.3節で書く、タスクを PostgreSQL に保存する Express の API の完成形
+// 第31章の server.mjs から、データベースの所（プール・マイグレーション・リポジトリ・エラーの読み替え）だけを取り替えた
+// 使い方（~/dev/part06/ch32-docker-postgres で）: node samples/server.mjs
+//   別のターミナルで: curl -i http://127.0.0.1:9437/api/tasks
+import http from &#x27;node:http&#x27;;
+import path from &#x27;node:path&#x27;;
+import express from &#x27;express&#x27;;
+import { createPool } from &#x27;./db.mjs&#x27;;
+import { migrate } from &#x27;./migrate.mjs&#x27;;
+import { createPgTaskRepo } from &#x27;./pg-task-repo.mjs&#x27;;
+import { statusForPgError } from &#x27;./pg-errors.mjs&#x27;;
+
+const PORT = 9437;
+const pool = createPool({ max: 10 });
+const applied = await migrate(pool, path.join(import.meta.dirname, &#x27;migrations&#x27;));
+if (applied.length &gt; 0) console.log(`マイグレーションを動かしました: ${applied.join(&#x27;, &#x27;)}`);
+const repo = createPgTaskRepo(pool);
+
+class HttpError extends Error {
+  constructor(status, detail) {
+    super(detail);
+    this.status = status;
+  }
+}
+const parseId = (s) =&gt; (/^[1-9]\d{0,8}$/.test(s) ? Number(s) : null);
+
+function mustBeString(value, name, { nullable = false } = {}) {
+  if (typeof value === &#x27;string&#x27; || (nullable &amp;&amp; value === null)) return value;
+  throw new HttpError(422, `${name} は文字列で送ってください`);
+}
+
+const app = express();
+app.disable(&#x27;x-powered-by&#x27;);
+app.use(express.json());
+
+app.get(&#x27;/api/tasks&#x27;, async (req, res) =&gt; {
+  res.json(await repo.list());
+});
+
+app.get(&#x27;/api/tasks/:id&#x27;, async (req, res) =&gt; {
+  const task = await repo.get(parseId(req.params.id));
+  if (!task) throw new HttpError(404, `タスク ${req.params.id} はありません`);
+  res.json(task);
+});
+
+app.post(&#x27;/api/tasks&#x27;, async (req, res) =&gt; {
+  const title = mustBeString(req.body?.title, &#x27;title&#x27;);
+  const dueDate = mustBeString(req.body?.dueDate ?? null, &#x27;dueDate&#x27;, { nullable: true });
+  // created_at・updated_at・status・version は、テーブルの DEFAULT に任せる
+  const task = await repo.insert({ title, dueDate });
+  res.status(201).location(`/api/tasks/${task.id}`).json(task);
+});
+
+app.patch(&#x27;/api/tasks/:id&#x27;, async (req, res) =&gt; {
+  const id = parseId(req.params.id);
+  const { version, title, status } = req.body ?? {};
+  if (!Number.isInteger(version)) throw new HttpError(400, &#x27;version（読んだときの版）を送ってください&#x27;);
+  const now = new Date();
+  const fields = { updatedAt: now, version: version + 1 }; // pg は Date を timestamptz として渡せる
+  if (title !== undefined) fields.title = mustBeString(title, &#x27;title&#x27;);
+  if (status !== undefined) {
+    fields.status = mustBeString(status, &#x27;status&#x27;);
+    fields.completedAt = status === &#x27;done&#x27; ? now : null;
+  }
+  const task = await repo.update(id, fields, { expectedVersion: version });
+  if (task) return res.json(task);
+  if (!(await repo.get(id))) throw new HttpError(404, `タスク ${req.params.id} はありません`);
+  throw new HttpError(409, &#x27;ほかの人が先に変えました。読み直してください&#x27;);
+});
+
+app.delete(&#x27;/api/tasks/:id&#x27;, async (req, res) =&gt; {
+  if (!(await repo.remove(parseId(req.params.id)))) throw new HttpError(404, `タスク ${req.params.id} はありません`);
+  res.sendStatus(204);
+});
+
+const DB_DETAIL = {
+  409: &#x27;ほかのデータとぶつかりました（同じ題名の、終わっていないタスクがあります）&#x27;,
+  422: &#x27;送られた値が決まりに合いません（題名は 1〜100 文字、status は todo・doing・done、dueDate は YYYY-MM-DD）&#x27;,
+};
+app.use((err, req, res, next) =&gt; {
+  const dbStatus = statusForPgError(err);
+  const known = err instanceof HttpError || err.expose === true;
+  const status = known ? err.status : (dbStatus ?? 500);
+  if (status === 500) console.error(err);
+  res.status(status).type(&#x27;application/problem+json&#x27;).json({
+    type: &#x27;about:blank&#x27;,
+    title: http.STATUS_CODES[status],
+    status,
+    detail: known ? err.message : (DB_DETAIL[dbStatus] ?? &#x27;サーバの中でエラーが起きました&#x27;),
+  });
+});
+
+const server = app.listen(PORT, &#x27;127.0.0.1&#x27;, () =&gt; console.log(`http://127.0.0.1:${PORT}/api/tasks で待っています（Ctrl+C で止める）`));
+
+// Ctrl+C で止めるときに、受け付けをやめ、プールの接続を全部閉じてから終わる
+process.on(&#x27;SIGINT&#x27;, () =&gt; {
+  server.close(async () =&gt; {
+    await pool.end();
+    process.exit(0);
+  });
+});</pre></div></details></div>
+<div class="sample" id="f-samples-types-mjs"><h4>samples/types.mjs</h4><pre class="code js" data-cap="samples/types.mjs">// 第32章 4.2節で書く、PostgreSQL の型が JavaScript の何になるかを確かめるプログラムの完成形
+// 使い方（~/dev/part06/ch32-docker-postgres で）: node samples/types.mjs
+// db.mjs は使わない（db.mjs がする DATE の設定の前と後を比べるため）
+import pg from &#x27;pg&#x27;;
+
+const DATABASE_URL = process.env.DATABASE_URL ?? &#x27;postgres://app:dev-only-password@127.0.0.1:5433/app&#x27;;
+const sql = `
+  SELECT count(*)            AS count_all,
+         count(*)::int       AS count_int,
+         now()               AS now,
+         DATE &#x27;2026-11-12&#x27;   AS due,
+         12.5::numeric       AS price,
+         true                AS flag,
+         &#x27;{&quot;tags&quot;: [&quot;家&quot;]}&#x27;::jsonb AS meta
+`;
+
+const client = new pg.Client({ connectionString: DATABASE_URL });
+await client.connect();
+
+const row = (await client.query(sql)).rows[0];
+for (const [name, value] of Object.entries(row)) {
+  const kind = value !== null &amp;&amp; typeof value === &#x27;object&#x27; ? value.constructor.name : typeof value;
+  console.log(name.padEnd(9), kind.padEnd(7), value);
+}
+console.log(&#x27;due を JSON にすると:&#x27;, JSON.stringify({ due: row.due }));
+
+// DATE は、文字列のまま受け取るように変える（db.mjs と同じ設定）
+pg.types.setTypeParser(pg.types.builtins.DATE, (value) =&gt; value);
+console.log(&#x27;setTypeParser の後の due:&#x27;, (await client.query(sql)).rows[0].due);
+
+await client.end();</pre></div>
+<div class="sample" id="f-samples-with-transaction-mjs"><h4>samples/with-transaction.mjs</h4><pre class="code js" data-cap="samples/with-transaction.mjs">// 第32章 6.1節で書く、PostgreSQL 用のトランザクションの関数 withTransaction の完成形
+// 使い方: const result = await withTransaction(pool, async (client) =&gt; { … client.query(…) … });
+
+// プールから接続を1本借り、その接続で BEGIN → fn(client) → COMMIT。fn が例外を投げたら ROLLBACK して投げ直す
+// fn の中では、必ず渡された client を使う（pool.query は別の接続に行くので、トランザクションの外になる）
+export async function withTransaction(pool, fn) {
+  const client = await pool.connect();
+  try {
+    await client.query(&#x27;BEGIN&#x27;);
+    const result = await fn(client);
+    await client.query(&#x27;COMMIT&#x27;);
+    return result;
+  } catch (err) {
+    await client.query(&#x27;ROLLBACK&#x27;);
+    throw err;
+  } finally {
+    client.release(); // 成功しても失敗しても、接続をプールに返す
+  }
+}</pre></div>
+<div class="sample" id="f-samples-migrations-001-create-tasks-sql"><h4>samples/migrations/001_create_tasks.sql</h4><pre class="code sql" data-cap="samples/migrations/001_create_tasks.sql">-- 1: タスクのテーブル
+CREATE TABLE tasks (
+  id         integer     GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  title      text        NOT NULL CHECK (length(title) BETWEEN 1 AND 100),
+  status     text        NOT NULL DEFAULT &#x27;todo&#x27; CHECK (status IN (&#x27;todo&#x27;, &#x27;doing&#x27;, &#x27;done&#x27;)),
+  due_date   date,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  version    integer     NOT NULL DEFAULT 1
+);</pre></div>
+<div class="sample" id="f-samples-migrations-002-open-title-unique-sql"><h4>samples/migrations/002_open_title_unique.sql</h4><pre class="code sql" data-cap="samples/migrations/002_open_title_unique.sql">-- 2: 終わっていないタスクの中では、題名が重ならない
+CREATE UNIQUE INDEX tasks_open_title ON tasks (title) WHERE status &lt;&gt; &#x27;done&#x27;;</pre></div>
+<div class="sample" id="f-samples-migrations-003-add-completed-at-sql"><h4>samples/migrations/003_add_completed_at.sql</h4><pre class="code sql" data-cap="samples/migrations/003_add_completed_at.sql">-- 3: 終わった時刻の列を足す
+ALTER TABLE tasks ADD COLUMN completed_at timestamptz;</pre></div>
+<h3 id="grp-exercises" data-toc="exercises/ のファイル（練習問題で使う）">exercises/ のファイル（練習問題で使う）</h3>
+<div class="sample" id="f-exercises-buggy-store-mjs"><h4>exercises/buggy-store.mjs</h4><pre class="code js" data-cap="exercises/buggy-store.mjs">// 練習問題9: PostgreSQL を使う関数に、バグが 5 か所あります。README の仕様に合わせて直してください。
+// 確かめ方: node --test buggy-store.test.mjs
+import { withTransaction } from &#x27;./with-transaction.mjs&#x27;;
+
+export function createTaskStore(pool) {
+  return {
+    async countOpen() {
+      const { rows } = await pool.query(`SELECT count(*) AS n FROM tasks WHERE status &lt;&gt; &#x27;done&#x27;`);
+      return rows[0].n;
+    },
+
+    async search(word) {
+      const { rows } = await pool.query(&#x27;SELECT id FROM tasks WHERE title LIKE $1 ORDER BY id&#x27;, [`%${word}%`]);
+      return rows.map((r) =&gt; r.id);
+    },
+
+    async rename(id, title, expectedVersion) {
+      const { rows } = await pool.query(
+        &#x27;UPDATE tasks SET title = $1, version = version + 1 WHERE id = $1 AND version = $2 RETURNING id, title, version&#x27;,
+        [title, id, expectedVersion],
+      );
+      return rows[0] ?? null;
+    },
+
+    async completeMany(ids) {
+      return withTransaction(pool, async (client) =&gt; {
+        for (const id of ids) {
+          const r = await pool.query(`UPDATE tasks SET status = &#x27;done&#x27;, completed_at = now() WHERE id = $1 AND status &lt;&gt; &#x27;done&#x27;`, [id]);
+          if (r.rowCount === 0) throw new Error(`タスク ${id} は無いか、もう終わっています`);
+        }
+        return ids.length;
+      });
+    },
+
+    async firstTodo() {
+      const client = await pool.connect();
+      const { rows } = await client.query(`SELECT id, title FROM tasks WHERE status = &#x27;todo&#x27; ORDER BY id LIMIT 1`);
+      if (rows.length === 0) return null;
+      client.release();
+      return rows[0];
+    },
+  };
+}</pre></div>
+<div class="sample" id="f-exercises-buggy-store-test-mjs"><h4>exercises/buggy-store.test.mjs</h4><details class="code-fold"><summary>コードを見る（47 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/buggy-store.test.mjs">// 練習問題9 用: buggy-store.mjs のテスト（PostgreSQL が動いている必要がある）
+// 使い方: node --test buggy-store.test.mjs
+//   模範解答を試す: MODULE=../solutions/store.mjs node --test buggy-store.test.mjs
+import { test } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import path from &#x27;node:path&#x27;;
+import { pathToFileURL } from &#x27;node:url&#x27;;
+import { createTestPool } from &#x27;./pg-test.mjs&#x27;;
+
+const { createTaskStore } = await import(pathToFileURL(path.resolve(import.meta.dirname, process.env.MODULE ?? &#x27;./buggy-store.mjs&#x27;)).href);
+
+const statuses = async (pool) =&gt; (await pool.query(&#x27;SELECT status FROM tasks ORDER BY id&#x27;)).rows.map((r) =&gt; r.status);
+
+test(&#x27;countOpen: 終わっていないタスクの数（number）&#x27;, async (t) =&gt; {
+  const pool = await createTestPool(t);
+  assert.equal(await createTaskStore(pool).countOpen(), 4);
+});
+
+test(&#x27;search: 英字の大文字・小文字を区別せずに探す&#x27;, async (t) =&gt; {
+  const store = createTaskStore(await createTestPool(t));
+  assert.deepEqual(await store.search(&#x27;let&#x27;), [4]);
+  assert.deepEqual(await store.search(&#x27;を&#x27;), [1, 2, 5]);
+});
+
+test(&#x27;rename: version が合えば変えて { id, title, version }。違えば null&#x27;, async (t) =&gt; {
+  const store = createTaskStore(await createTestPool(t));
+  assert.deepEqual(await store.rename(2, &#x27;図書館に本を返す&#x27;, 1), { id: 2, title: &#x27;図書館に本を返す&#x27;, version: 2 });
+  assert.equal(await store.rename(2, &#x27;別の題名&#x27;, 1), null);
+});
+
+test(&#x27;completeMany: 1つでも失敗したら、全部取り消す&#x27;, async (t) =&gt; {
+  const pool = await createTestPool(t);
+  const store = createTaskStore(pool);
+  await assert.rejects(store.completeMany([2, 3, 1])); // 1 はもう done
+  assert.deepEqual(await statuses(pool), [&#x27;done&#x27;, &#x27;todo&#x27;, &#x27;doing&#x27;, &#x27;todo&#x27;, &#x27;todo&#x27;], &#x27;2 と 3 が done のまま残っています&#x27;);
+  assert.equal(await store.completeMany([2, 3]), 2);
+});
+
+test(&#x27;firstTodo: todo が無くても、接続を返す（接続 1 本のプールで、何回呼んでも待たされない）&#x27;, async (t) =&gt; {
+  const pool = await createTestPool(t, { max: 1, connectionTimeoutMillis: 1000 });
+  const store = createTaskStore(pool);
+  assert.deepEqual(await store.firstTodo(), { id: 2, title: &#x27;本を返す&#x27; });
+  await pool.query(`UPDATE tasks SET status = &#x27;done&#x27;`);
+  assert.equal(await store.firstTodo(), null);
+  assert.equal(await store.firstTodo(), null);
+  assert.equal(pool.idleCount, 1, &#x27;接続が返されていません&#x27;);
+});</pre></div></details></div>
+<div class="sample" id="f-exercises-comments-sql-mjs"><h4>exercises/comments-sql.mjs</h4><pre class="code js" data-cap="exercises/comments-sql.mjs">// 練習問題2: タスクに付けるコメントのテーブルを作る SQL を、PostgreSQL の型で書いてください。
+// 要件は README にあります。
+// 確かめ方: node --test comments-sql.test.mjs
+
+export const COMMENTS_SQL = `
+  -- ここを書く
+`;</pre></div>
+<div class="sample" id="f-exercises-comments-sql-test-mjs"><h4>exercises/comments-sql.test.mjs</h4><details class="code-fold"><summary>コードを見る（59 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/comments-sql.test.mjs">// 練習問題2 用: comments-sql.mjs のテスト（PostgreSQL が動いている必要がある）
+// 使い方: node --test comments-sql.test.mjs
+//   模範解答を試す: MODULE=../solutions/comments-sql.mjs node --test comments-sql.test.mjs
+import { test } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import path from &#x27;node:path&#x27;;
+import { pathToFileURL } from &#x27;node:url&#x27;;
+import { createTestPool } from &#x27;./pg-test.mjs&#x27;;
+
+const { COMMENTS_SQL } = await import(pathToFileURL(path.resolve(import.meta.dirname, process.env.MODULE ?? &#x27;./comments-sql.mjs&#x27;)).href);
+
+async function setup(t) {
+  const pool = await createTestPool(t);
+  await pool.query(COMMENTS_SQL);
+  return pool;
+}
+const add = (pool, taskId, body) =&gt; pool.query(&#x27;INSERT INTO comments (task_id, body) VALUES ($1, $2) RETURNING *&#x27;, [taskId, body]);
+
+test(&#x27;コメントを足すと、id は 1, 2, … と付き、created_at には今の時刻（Date）が入る&#x27;, async (t) =&gt; {
+  const pool = await setup(t);
+  const before = Date.now();
+  const { rows } = await add(pool, 2, &#x27;図書館は 18 時まで&#x27;);
+  assert.equal(rows[0].id, 1);
+  assert.equal(rows[0].task_id, 2);
+  assert.ok(rows[0].created_at instanceof Date, &#x27;created_at が Date ではありません（timestamptz にする）&#x27;);
+  assert.ok(Math.abs(rows[0].created_at.getTime() - before) &lt; 60_000, &#x27;created_at が今の時刻ではありません&#x27;);
+  assert.equal((await add(pool, 2, &#x27;2冊&#x27;)).rows[0].id, 2);
+});
+
+test(&#x27;無いタスクへのコメントは、外部キーで断る（23503）&#x27;, async (t) =&gt; {
+  const pool = await setup(t);
+  await assert.rejects(add(pool, 99, &#x27;x&#x27;), { code: &#x27;23503&#x27; });
+  await assert.rejects(pool.query(&#x27;INSERT INTO comments (body) VALUES ($1)&#x27;, [&#x27;x&#x27;]), { code: &#x27;23502&#x27; });
+});
+
+test(&#x27;本文は 1〜500 文字（23514）。NULL は断る（23502）&#x27;, async (t) =&gt; {
+  const pool = await setup(t);
+  await add(pool, 2, &#x27;x&#x27;.repeat(500));
+  await assert.rejects(add(pool, 2, &#x27;&#x27;), { code: &#x27;23514&#x27; });
+  await assert.rejects(add(pool, 2, &#x27;x&#x27;.repeat(501)), { code: &#x27;23514&#x27; });
+  await assert.rejects(add(pool, 2, null), { code: &#x27;23502&#x27; });
+});
+
+test(&#x27;タスクを消すと、そのコメントも消える&#x27;, async (t) =&gt; {
+  const pool = await setup(t);
+  await add(pool, 2, &#x27;a&#x27;);
+  await add(pool, 3, &#x27;b&#x27;);
+  await pool.query(&#x27;DELETE FROM tasks WHERE id = 2&#x27;);
+  assert.deepEqual((await pool.query(&#x27;SELECT task_id FROM comments&#x27;)).rows, [{ task_id: 3 }]);
+});
+
+test(&#x27;task_id と created_at の順のインデックスがある&#x27;, async (t) =&gt; {
+  const pool = await setup(t);
+  const { rows } = await pool.query(`SELECT indexdef FROM pg_indexes WHERE tablename = &#x27;comments&#x27; AND schemaname = current_schema()`);
+  assert.ok(
+    rows.some((r) =&gt; /\(task_id, created_at\)/.test(r.indexdef)),
+    `(task_id, created_at) のインデックスがありません: ${rows.map((r) =&gt; r.indexdef).join(&#x27; / &#x27;)}`,
+  );
+});</pre></div></details></div>
+<div class="sample" id="f-exercises-job-queue-mjs"><h4>exercises/job-queue.mjs</h4><pre class="code js" data-cap="exercises/job-queue.mjs">// 練習問題6: 何人もの作業者が、同じ仕事を2回しないように、仕事を1つずつ取る関数を書いてください。
+// 要件は README にあります。テストは JOBS_SQL（書いてあります）でテーブルを作ってから呼びます。
+// 確かめ方: node --test job-queue.test.mjs
+import { withTransaction } from &#x27;./with-transaction.mjs&#x27;;
+
+export const JOBS_SQL = `
+  CREATE TABLE jobs (
+    id          integer     GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    kind        text        NOT NULL,
+    status      text        NOT NULL DEFAULT &#x27;waiting&#x27; CHECK (status IN (&#x27;waiting&#x27;, &#x27;running&#x27;, &#x27;done&#x27;)),
+    worker      text,
+    created_at  timestamptz NOT NULL DEFAULT now(),
+    finished_at timestamptz
+  );
+`;
+
+// 仕事を1つ足し、id を返す
+export async function enqueue(pool, kind) {
+  // ここを書く
+}
+
+// waiting の仕事のうち、いちばん古い（id の小さい）ものを1つ取り、running にして worker を書き込み、{ id, kind } を返す。
+// 無ければ null。同時に何人が呼んでも、同じ仕事を2人に渡さない
+export async function claimNext(pool, worker) {
+  // ここを書く
+}
+
+// running の仕事を done にし、finished_at を今にする。running でなければ（無い・終わっている）false
+export async function finish(pool, id) {
+  // ここを書く
+}</pre></div>
+<div class="sample" id="f-exercises-job-queue-test-mjs"><h4>exercises/job-queue.test.mjs</h4><details class="code-fold"><summary>コードを見る（60 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/job-queue.test.mjs">// 練習問題6 用: job-queue.mjs のテスト（PostgreSQL が動いている必要がある）
+// 使い方: node --test job-queue.test.mjs
+//   模範解答を試す: MODULE=../solutions/job-queue.mjs node --test job-queue.test.mjs
+import { test } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import path from &#x27;node:path&#x27;;
+import { pathToFileURL } from &#x27;node:url&#x27;;
+import { createTestPool } from &#x27;./pg-test.mjs&#x27;;
+
+const q = await import(pathToFileURL(path.resolve(import.meta.dirname, process.env.MODULE ?? &#x27;./job-queue.mjs&#x27;)).href);
+
+async function setup(t, options) {
+  const pool = await createTestPool(t, { seed: false, ...options });
+  await pool.query(q.JOBS_SQL);
+  return pool;
+}
+
+test(&#x27;enqueue と claimNext: 古い順に1つずつ取れ、running になって worker が入る。無ければ null&#x27;, async (t) =&gt; {
+  const pool = await setup(t);
+  assert.equal(await q.enqueue(pool, &#x27;mail&#x27;), 1);
+  assert.equal(await q.enqueue(pool, &#x27;report&#x27;), 2);
+  assert.deepEqual(await q.claimNext(pool, &#x27;w1&#x27;), { id: 1, kind: &#x27;mail&#x27; });
+  assert.deepEqual(await q.claimNext(pool, &#x27;w2&#x27;), { id: 2, kind: &#x27;report&#x27; });
+  assert.equal(await q.claimNext(pool, &#x27;w1&#x27;), null);
+  const { rows } = await pool.query(&#x27;SELECT id, status, worker FROM jobs ORDER BY id&#x27;);
+  assert.deepEqual(rows, [
+    { id: 1, status: &#x27;running&#x27;, worker: &#x27;w1&#x27; },
+    { id: 2, status: &#x27;running&#x27;, worker: &#x27;w2&#x27; },
+  ]);
+});
+
+test(&#x27;finish: running なら done にして true。もう一度は false。無い id も false&#x27;, async (t) =&gt; {
+  const pool = await setup(t);
+  await q.enqueue(pool, &#x27;mail&#x27;);
+  assert.equal(await q.finish(pool, 1), false, &#x27;waiting のものは終わらせない&#x27;);
+  await q.claimNext(pool, &#x27;w1&#x27;);
+  assert.equal(await q.finish(pool, 1), true);
+  assert.equal(await q.finish(pool, 1), false);
+  assert.equal(await q.finish(pool, 99), false);
+  const { rows } = await pool.query(&#x27;SELECT status, finished_at FROM jobs&#x27;);
+  assert.equal(rows[0].status, &#x27;done&#x27;);
+  assert.ok(rows[0].finished_at instanceof Date);
+});
+
+test(&#x27;8 人が同時に 20 回ずつ取っても、同じ仕事を2回渡さず、20 個全部が1回ずつ取られる&#x27;, async (t) =&gt; {
+  const pool = await setup(t, { max: 10 });
+  for (let i = 0; i &lt; 20; i++) await q.enqueue(pool, `job-${i}`);
+  const got = [];
+  await Promise.all(
+    Array.from({ length: 8 }, async (_, w) =&gt; {
+      for (;;) {
+        const job = await q.claimNext(pool, `w${w}`);
+        if (!job) break;
+        got.push(job.id);
+      }
+    }),
+  );
+  assert.equal(got.length, 20, `取った数が ${got.length} です（同じ仕事を2回取っていませんか）`);
+  assert.deepEqual([...new Set(got)].sort((a, b) =&gt; a - b), Array.from({ length: 20 }, (_, i) =&gt; i + 1));
+});</pre></div></details></div>
+<div class="sample" id="f-exercises-pg-errors-mjs"><h4>exercises/pg-errors.mjs</h4><pre class="code js" data-cap="exercises/pg-errors.mjs">// 第32章 7節で書く、PostgreSQL のエラーを HTTP のステータスコードに読み替える部品の完成形
+// 使い方: import { statusForPgError } from &#x27;./pg-errors.mjs&#x27;;
+
+// PostgreSQL のエラーには、5 文字のエラーコード（SQLSTATE）が err.code に入っている
+export const PG = {
+  UNIQUE_VIOLATION: &#x27;23505&#x27;,
+  FOREIGN_KEY_VIOLATION: &#x27;23503&#x27;,
+  NOT_NULL_VIOLATION: &#x27;23502&#x27;,
+  CHECK_VIOLATION: &#x27;23514&#x27;,
+  INVALID_TEXT_REPRESENTATION: &#x27;22P02&#x27;, // &#x27;2026-13-45&#x27; を date に、&#x27;abc&#x27; を integer に、など
+  INVALID_DATETIME_FORMAT: &#x27;22007&#x27;,
+  DATETIME_FIELD_OVERFLOW: &#x27;22008&#x27;,
+};
+
+// 利用者が送った値のせいで起きたエラーなら、返すべきステータスコード。それ以外は null（500 にする）
+export function statusForPgError(err) {
+  switch (err?.code) {
+    case PG.UNIQUE_VIOLATION:
+      return 409;
+    case PG.FOREIGN_KEY_VIOLATION:
+    case PG.NOT_NULL_VIOLATION:
+    case PG.CHECK_VIOLATION:
+    case PG.INVALID_TEXT_REPRESENTATION:
+    case PG.INVALID_DATETIME_FORMAT:
+    case PG.DATETIME_FIELD_OVERFLOW:
+      return 422;
+    default:
+      return null;
+  }
+}</pre></div>
+<div class="sample" id="f-exercises-pg-problem-mjs"><h4>exercises/pg-problem.mjs</h4><pre class="code js" data-cap="exercises/pg-problem.mjs">// 練習問題7: PostgreSQL のエラーを、利用者に見せてよい { status, detail } に直す関数を書いてください。
+// 要件は README にあります。
+// 確かめ方: node --test pg-problem.test.mjs
+import pg from &#x27;pg&#x27;;
+import { PG } from &#x27;./pg-errors.mjs&#x27;;
+
+export function toProblem(err) {
+  // ここを書く（PostgreSQL のエラー（pg.DatabaseError）でなければ null）
+}</pre></div>
+<div class="sample" id="f-exercises-pg-problem-test-mjs"><h4>exercises/pg-problem.test.mjs</h4><details class="code-fold"><summary>コードを見る（62 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/pg-problem.test.mjs">// 練習問題7 用: pg-problem.mjs のテスト（PostgreSQL が動いている必要がある）
+// 使い方: node --test pg-problem.test.mjs
+//   模範解答を試す: MODULE=../solutions/pg-problem.mjs node --test pg-problem.test.mjs
+import { test } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import path from &#x27;node:path&#x27;;
+import { pathToFileURL } from &#x27;node:url&#x27;;
+import { createTestPool } from &#x27;./pg-test.mjs&#x27;;
+
+const { toProblem } = await import(pathToFileURL(path.resolve(import.meta.dirname, process.env.MODULE ?? &#x27;./pg-problem.mjs&#x27;)).href);
+
+async function errorOf(pool, sql, params) {
+  try {
+    await pool.query(sql, params);
+  } catch (err) {
+    return err;
+  }
+  throw new Error(&#x27;エラーが起きませんでした&#x27;);
+}
+const insert = &#x27;INSERT INTO tasks (title, status, due_date) VALUES ($1, $2, $3)&#x27;;
+
+test(&#x27;UNIQUE: 制約の名前で文を変える（23505 → 409）&#x27;, async (t) =&gt; {
+  const pool = await createTestPool(t);
+  assert.deepEqual(toProblem(await errorOf(pool, insert, [&#x27;本を返す&#x27;, &#x27;todo&#x27;, null])), { status: 409, detail: &#x27;同じ題名の、終わっていないタスクがあります&#x27; });
+  await pool.query(&#x27;CREATE TABLE codes (code text PRIMARY KEY)&#x27;);
+  await pool.query(`INSERT INTO codes VALUES (&#x27;a&#x27;)`);
+  assert.deepEqual(toProblem(await errorOf(pool, &#x27;INSERT INTO codes VALUES ($1)&#x27;, [&#x27;a&#x27;])), { status: 409, detail: &#x27;ほかのデータとぶつかりました&#x27; });
+});
+
+test(&#x27;CHECK: 制約の名前で文を変える（23514 → 422）&#x27;, async (t) =&gt; {
+  const pool = await createTestPool(t);
+  assert.deepEqual(toProblem(await errorOf(pool, insert, [&#x27;&#x27;, &#x27;todo&#x27;, null])), { status: 422, detail: &#x27;title は 1〜100 文字です&#x27; });
+  assert.deepEqual(toProblem(await errorOf(pool, insert, [&#x27;昼寝&#x27;, &#x27;sleeping&#x27;, null])), { status: 422, detail: &#x27;status は todo・doing・done のどれかです&#x27; });
+  await pool.query(&#x27;ALTER TABLE tasks ADD COLUMN minutes integer CHECK (minutes &gt; 0)&#x27;);
+  assert.deepEqual(toProblem(await errorOf(pool, &#x27;INSERT INTO tasks (title, minutes) VALUES ($1, $2)&#x27;, [&#x27;昼寝&#x27;, 0])), { status: 422, detail: &#x27;送られた値が決まりに合いません&#x27; });
+});
+
+test(&#x27;NOT NULL: 列の名前を入れる（23502 → 422）&#x27;, async (t) =&gt; {
+  const pool = await createTestPool(t);
+  assert.deepEqual(toProblem(await errorOf(pool, insert, [null, &#x27;todo&#x27;, null])), { status: 422, detail: &#x27;title は必ず送ってください&#x27; });
+  assert.deepEqual(toProblem(await errorOf(pool, insert, [&#x27;昼寝&#x27;, null, null])), { status: 422, detail: &#x27;status は必ず送ってください&#x27; });
+});
+
+test(&#x27;外部キー（23503）と、値の形の間違い（22P02・22007・22008）→ 422&#x27;, async (t) =&gt; {
+  const pool = await createTestPool(t);
+  await pool.query(&#x27;CREATE TABLE notes (task_id integer REFERENCES tasks (id))&#x27;);
+  assert.deepEqual(toProblem(await errorOf(pool, &#x27;INSERT INTO notes VALUES ($1)&#x27;, [99])), { status: 422, detail: &#x27;つながる先のデータがありません&#x27; });
+  const shape = { status: 422, detail: &#x27;値の形が違います（日付は YYYY-MM-DD）&#x27; };
+  assert.deepEqual(toProblem(await errorOf(pool, insert, [&#x27;昼寝&#x27;, &#x27;todo&#x27;, &#x27;2026-13-45&#x27;])), shape);
+  assert.deepEqual(toProblem(await errorOf(pool, insert, [&#x27;昼寝&#x27;, &#x27;todo&#x27;, &#x27;あした&#x27;])), shape);
+  assert.deepEqual(toProblem(await errorOf(pool, &#x27;SELECT * FROM tasks WHERE id = $1&#x27;, [&#x27;abc&#x27;])), shape);
+});
+
+test(&#x27;ほかのデータベースのエラー → 500。PostgreSQL のエラーでなければ null&#x27;, async (t) =&gt; {
+  const pool = await createTestPool(t);
+  const p = toProblem(await errorOf(pool, &#x27;SELECT * FROM taskz&#x27;));
+  assert.deepEqual(p, { status: 500, detail: &#x27;サーバの中でエラーが起きました&#x27; });
+  assert.equal(toProblem(new Error(&#x27;ふつうのエラー&#x27;)), null);
+  assert.equal(toProblem(Object.assign(new Error(&#x27;つながらない&#x27;), { code: &#x27;ECONNREFUSED&#x27; })), null);
+  assert.equal(toProblem(Object.assign(new Error(&#x27;偽物&#x27;), { code: &#x27;23505&#x27; })), null, &#x27;code だけを見ていませんか&#x27;);
+  assert.equal(toProblem(undefined), null);
+});</pre></div></details></div>
+<div class="sample" id="f-exercises-pg-queries-mjs"><h4>exercises/pg-queries.mjs</h4><pre class="code js" data-cap="exercises/pg-queries.mjs">// 練習問題1: PostgreSQL に $1 で値を渡して、タスクを探す関数を4つ書いてください。
+// 要件は README にあります。どの関数も async で、pool.query を使います。
+// 確かめ方: node --test pg-queries.test.mjs
+
+// status が同じタスクの title の配列（id の順）
+export async function findByStatus(pool, status) {
+  // ここを書く
+}
+
+// title に word を含むタスクの { id, title } の配列（id の順）。英字の大文字と小文字は区別しない
+export async function searchTitle(pool, word) {
+  // ここを書く
+}
+
+// status ごとの数。{ todo: 数, doing: 数, done: 数 }（数は number。無い status も 0）
+export async function countByStatus(pool) {
+  // ここを書く
+}
+
+// 終わっていなくて、due_date が date より前のタスクの title の配列（due_date の順に、limit 個まで）
+export async function overdue(pool, { date, limit }) {
+  // ここを書く
+}</pre></div>
+<div class="sample" id="f-exercises-pg-queries-test-mjs"><h4>exercises/pg-queries.test.mjs</h4><pre class="code js" data-cap="exercises/pg-queries.test.mjs">// 練習問題1 用: pg-queries.mjs のテスト（PostgreSQL が動いている必要がある。docker compose up -d --wait）
+// 使い方: node --test pg-queries.test.mjs
+//   模範解答を試す: MODULE=../solutions/pg-queries.mjs node --test pg-queries.test.mjs
+import { test } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import path from &#x27;node:path&#x27;;
+import { pathToFileURL } from &#x27;node:url&#x27;;
+import { createTestPool } from &#x27;./pg-test.mjs&#x27;;
+
+const q = await import(pathToFileURL(path.resolve(import.meta.dirname, process.env.MODULE ?? &#x27;./pg-queries.mjs&#x27;)).href);
+
+test(&#x27;findByStatus: status が同じタスクの title を、id の順に&#x27;, async (t) =&gt; {
+  const pool = await createTestPool(t);
+  assert.deepEqual(await q.findByStatus(pool, &#x27;todo&#x27;), [&#x27;本を返す&#x27;, &quot;Let&#x27;s ストレッチ&quot;, &#x27;報告書を書く&#x27;]);
+  assert.deepEqual(await q.findByStatus(pool, &#x27;paused&#x27;), []);
+});
+
+test(&quot;searchTitle: word を含むタスク。&#x27; があっても、大文字・小文字が違っても見つかる&quot;, async (t) =&gt; {
+  const pool = await createTestPool(t);
+  assert.deepEqual(await q.searchTitle(pool, &quot;let&#x27;s&quot;), [{ id: 4, title: &quot;Let&#x27;s ストレッチ&quot; }]);
+  assert.deepEqual(await q.searchTitle(pool, &#x27;LET&#x27;), [{ id: 4, title: &quot;Let&#x27;s ストレッチ&quot; }]);
+  assert.deepEqual(
+    (await q.searchTitle(pool, &#x27;を&#x27;)).map((r) =&gt; r.id),
+    [1, 2, 5],
+  );
+  assert.deepEqual(await q.searchTitle(pool, &#x27;昼寝&#x27;), []);
+});
+
+test(&#x27;countByStatus: 数は number。無い status も 0&#x27;, async (t) =&gt; {
+  const pool = await createTestPool(t);
+  assert.deepEqual(await q.countByStatus(pool), { todo: 3, doing: 1, done: 1 });
+  await pool.query(&#x27;DELETE FROM tasks WHERE status = $1&#x27;, [&#x27;doing&#x27;]);
+  assert.deepEqual(await q.countByStatus(pool), { todo: 3, doing: 0, done: 1 });
+});
+
+test(&#x27;overdue: 終わっていなくて、date より前が締め切りのものを、締め切りの順に limit 個まで&#x27;, async (t) =&gt; {
+  const pool = await createTestPool(t);
+  assert.deepEqual(await q.overdue(pool, { date: &#x27;2026-11-13&#x27;, limit: 10 }), [&#x27;報告書を書く&#x27;, &#x27;本を返す&#x27;]);
+  assert.deepEqual(await q.overdue(pool, { date: &#x27;2026-11-13&#x27;, limit: 1 }), [&#x27;報告書を書く&#x27;]);
+});</pre></div>
+<div class="sample" id="f-exercises-pg-test-mjs"><h4>exercises/pg-test.mjs</h4><details class="code-fold"><summary>コードを見る（71 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/pg-test.mjs">// 練習問題のテストで使う部品（書き換えなくてよい）
+// テストごとに、PostgreSQL の中に新しいスキーマ（テーブルを入れる箱）を作り、そこに tasks と5つのタスクを作る。
+// テストが終わったら、スキーマごと消す。ほかの章や、自分で作った public の tasks には触らない
+import pg from &#x27;pg&#x27;;
+
+pg.types.setTypeParser(pg.types.builtins.DATE, (value) =&gt; value);
+
+export const DATABASE_URL = process.env.DATABASE_URL ?? &#x27;postgres://app:dev-only-password@127.0.0.1:5433/app&#x27;;
+
+export const TASKS_SQL = `
+  CREATE TABLE tasks (
+    id           integer     GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    title        text        NOT NULL CHECK (length(title) BETWEEN 1 AND 100),
+    status       text        NOT NULL DEFAULT &#x27;todo&#x27; CHECK (status IN (&#x27;todo&#x27;, &#x27;doing&#x27;, &#x27;done&#x27;)),
+    due_date     date,
+    created_at   timestamptz NOT NULL DEFAULT now(),
+    updated_at   timestamptz NOT NULL DEFAULT now(),
+    completed_at timestamptz,
+    version      integer     NOT NULL DEFAULT 1
+  );
+  CREATE UNIQUE INDEX tasks_open_title ON tasks (title) WHERE status &lt;&gt; &#x27;done&#x27;;
+  INSERT INTO tasks (title, status, due_date, created_at, updated_at, completed_at, version) VALUES
+    (&#x27;牛乳を買う&#x27;,       &#x27;done&#x27;,  &#x27;2026-11-01&#x27;, &#x27;2026-11-01T00:00:00Z&#x27;, &#x27;2026-11-01T03:00:00Z&#x27;, &#x27;2026-11-01T03:00:00Z&#x27;, 2),
+    (&#x27;本を返す&#x27;,         &#x27;todo&#x27;,  &#x27;2026-11-12&#x27;, &#x27;2026-11-02T00:00:00Z&#x27;, &#x27;2026-11-02T00:00:00Z&#x27;, NULL, 1),
+    (&#x27;部屋の掃除&#x27;,       &#x27;doing&#x27;, &#x27;2026-11-15&#x27;, &#x27;2026-11-03T00:00:00Z&#x27;, &#x27;2026-11-04T00:00:00Z&#x27;, NULL, 2),
+    (&#x27;Let&#x27;&#x27;s ストレッチ&#x27;, &#x27;todo&#x27;, NULL,         &#x27;2026-11-05T00:00:00Z&#x27;, &#x27;2026-11-05T00:00:00Z&#x27;, NULL, 1),
+    (&#x27;報告書を書く&#x27;,     &#x27;todo&#x27;,  &#x27;2026-11-10&#x27;, &#x27;2026-11-06T00:00:00Z&#x27;, &#x27;2026-11-06T00:00:00Z&#x27;, NULL, 1);
+`;
+
+async function admin(sql) {
+  const client = new pg.Client({ connectionString: DATABASE_URL });
+  try {
+    await client.connect();
+  } catch (err) {
+    throw new Error(
+      `PostgreSQL につながりません（${DATABASE_URL.replace(/:[^:@/]*@/, &#x27;:***@&#x27;)}）。` +
+        &#x27;~/dev/part06 で docker compose up -d --wait を動かしてから、もう一度試してください&#x27;,
+      { cause: err },
+    );
+  }
+  try {
+    await client.query(sql);
+  } finally {
+    await client.end();
+  }
+}
+
+/**
+ * テスト用のプールを作る。t（テストの文脈）を渡すと、テストの後で片付ける
+ * @param {import(&#x27;node:test&#x27;).TestContext} t
+ * @param {{ seed?: boolean, max?: number, connectionTimeoutMillis?: number }} [options]
+ */
+export async function createTestPool(t, { seed = true, max = 5, connectionTimeoutMillis = 2000 } = {}) {
+  const schema = `test_${process.pid}_${Math.random().toString(36).slice(2, 8)}`;
+  await admin(`CREATE SCHEMA ${schema}`);
+  // options の search_path で、このプールの SQL は、作ったスキーマのテーブルを使う
+  const pool = new pg.Pool({ connectionString: DATABASE_URL, max, connectionTimeoutMillis, options: `-c search_path=${schema}` });
+  const clients = new Set();
+  pool.on(&#x27;connect&#x27;, (client) =&gt; clients.add(client));
+  t.after(async () =&gt; {
+    // 返されていない接続があると pool.end() は終わらないので、1 秒待っても終わらなければ、接続を1本ずつ切る
+    const ended = pool.end();
+    const timer = new Promise((resolve) =&gt; setTimeout(resolve, 1000, &#x27;timeout&#x27;));
+    if ((await Promise.race([ended, timer])) === &#x27;timeout&#x27;) {
+      await Promise.all([...clients].map((c) =&gt; c.end().catch(() =&gt; {})));
+    }
+    await admin(`DROP SCHEMA ${schema} CASCADE`);
+  });
+  if (seed) await pool.query(TASKS_SQL);
+  return pool;
+}</pre></div></details></div>
+<div class="sample" id="f-exercises-safe-migrate-mjs"><h4>exercises/safe-migrate.mjs</h4><pre class="code js" data-cap="exercises/safe-migrate.mjs">// 練習問題8: 本文8.1節の migrate を、2つのサーバが同時に起動しても、ファイルが書き換えられても安全なものにしてください。
+// 要件は README にあります。
+// 確かめ方: node --test safe-migrate.test.mjs
+import crypto from &#x27;node:crypto&#x27;;
+import fs from &#x27;node:fs/promises&#x27;;
+import path from &#x27;node:path&#x27;;
+
+export async function migrate(pool, dir) {
+  // ここを書く（動かしたファイルの名前の配列を返す）
+}</pre></div>
+<div class="sample" id="f-exercises-safe-migrate-test-mjs"><h4>exercises/safe-migrate.test.mjs</h4><details class="code-fold"><summary>コードを見る（65 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/safe-migrate.test.mjs">// 練習問題8 用: safe-migrate.mjs のテスト（PostgreSQL が動いている必要がある）
+// 使い方: node --test safe-migrate.test.mjs
+//   模範解答を試す: MODULE=../solutions/safe-migrate.mjs node --test safe-migrate.test.mjs
+import { test } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import fs from &#x27;node:fs/promises&#x27;;
+import os from &#x27;node:os&#x27;;
+import path from &#x27;node:path&#x27;;
+import { pathToFileURL } from &#x27;node:url&#x27;;
+import { createTestPool } from &#x27;./pg-test.mjs&#x27;;
+
+const { migrate } = await import(pathToFileURL(path.resolve(import.meta.dirname, process.env.MODULE ?? &#x27;./safe-migrate.mjs&#x27;)).href);
+
+// 一時フォルダに、SQL のファイルを書く
+async function makeDir(t, files) {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), &#x27;ch32-migrate-&#x27;));
+  t.after(() =&gt; fs.rm(dir, { recursive: true, force: true }));
+  for (const [name, sql] of Object.entries(files)) await fs.writeFile(path.join(dir, name), sql);
+  return dir;
+}
+const FILES = {
+  &#x27;001_notes.sql&#x27;: &#x27;CREATE TABLE notes (id integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY, body text NOT NULL);&#x27;,
+  &#x27;002_add_pinned.sql&#x27;: &#x27;ALTER TABLE notes ADD COLUMN pinned boolean NOT NULL DEFAULT false;&#x27;,
+  &#x27;README.md&#x27;: &#x27;SQL ではないファイルは、動かさない&#x27;,
+};
+const names = async (pool) =&gt; (await pool.query(&#x27;SELECT name FROM schema_migrations ORDER BY name&#x27;)).rows.map((r) =&gt; r.name);
+
+test(&#x27;名前の順に動かし、動かしたファイルの名前を返す。2回目は何もしない&#x27;, async (t) =&gt; {
+  const pool = await createTestPool(t, { seed: false });
+  const dir = await makeDir(t, FILES);
+  assert.deepEqual(await migrate(pool, dir), [&#x27;001_notes.sql&#x27;, &#x27;002_add_pinned.sql&#x27;]);
+  assert.deepEqual(await migrate(pool, dir), []);
+  assert.deepEqual(await names(pool), [&#x27;001_notes.sql&#x27;, &#x27;002_add_pinned.sql&#x27;]);
+  await pool.query(&#x27;INSERT INTO notes (body) VALUES ($1)&#x27;, [&#x27;x&#x27;]);
+});
+
+test(&#x27;3つ同時に動かしても、どのファイルも1回だけ動く（エラーにならない）&#x27;, async (t) =&gt; {
+  const pool = await createTestPool(t, { seed: false, max: 6 });
+  const dir = await makeDir(t, FILES);
+  const results = await Promise.all([migrate(pool, dir), migrate(pool, dir), migrate(pool, dir)]);
+  assert.deepEqual(results.flat().sort(), [&#x27;001_notes.sql&#x27;, &#x27;002_add_pinned.sql&#x27;]);
+  assert.deepEqual(await names(pool), [&#x27;001_notes.sql&#x27;, &#x27;002_add_pinned.sql&#x27;]);
+});
+
+test(&#x27;動かした後で書き換えたファイルがあれば例外。新しいファイルも動かさない&#x27;, async (t) =&gt; {
+  const pool = await createTestPool(t, { seed: false });
+  const dir = await makeDir(t, FILES);
+  await migrate(pool, dir);
+  await fs.writeFile(path.join(dir, &#x27;001_notes.sql&#x27;), FILES[&#x27;001_notes.sql&#x27;].replace(&#x27;body text&#x27;, &#x27;body varchar(10)&#x27;));
+  await fs.writeFile(path.join(dir, &#x27;003_more.sql&#x27;), &#x27;ALTER TABLE notes ADD COLUMN color text;&#x27;);
+  await assert.rejects(migrate(pool, dir), /001_notes\.sql/);
+  assert.deepEqual(await names(pool), [&#x27;001_notes.sql&#x27;, &#x27;002_add_pinned.sql&#x27;]);
+});
+
+test(&#x27;途中のファイルが失敗したら、その前までは残り、失敗したファイルは何も残さない。直せば続きから動く&#x27;, async (t) =&gt; {
+  const pool = await createTestPool(t, { seed: false, max: 2, connectionTimeoutMillis: 2000 });
+  const dir = await makeDir(t, { ...FILES, &#x27;003_bad.sql&#x27;: &#x27;ALTER TABLE notes ADD COLUMN color text; ALTER TABLE nope ADD COLUMN x int;&#x27; });
+  await assert.rejects(migrate(pool, dir), /003_bad\.sql/);
+  assert.deepEqual(await names(pool), [&#x27;001_notes.sql&#x27;, &#x27;002_add_pinned.sql&#x27;]);
+  const cols = (await pool.query(`SELECT column_name FROM information_schema.columns WHERE table_name = &#x27;notes&#x27; AND table_schema = current_schema()`)).rows.map((r) =&gt; r.column_name);
+  assert.ok(!cols.includes(&#x27;color&#x27;), &#x27;失敗したファイルの前半（color の列）が残っています&#x27;);
+  await fs.writeFile(path.join(dir, &#x27;003_bad.sql&#x27;), &#x27;ALTER TABLE notes ADD COLUMN color text;&#x27;);
+  assert.deepEqual(await migrate(pool, dir), [&#x27;003_bad.sql&#x27;], &#x27;ロックか接続が返されていないかもしれません&#x27;);
+  assert.equal(pool.idleCount, pool.totalCount, &#x27;接続が返されていません&#x27;);
+});</pre></div></details></div>
+<div class="sample" id="f-exercises-task-tags-mjs"><h4>exercises/task-tags.mjs</h4><pre class="code js" data-cap="exercises/task-tags.mjs">// 練習問題5: タスクにタグを付ける関数を3つ書いてください（多対多、トランザクション、配列）。
+// 要件は README にあります。テストは TAGS_SQL（書いてあります）でテーブルを作ってから呼びます。
+// 確かめ方: node --test task-tags.test.mjs
+import { withTransaction } from &#x27;./with-transaction.mjs&#x27;;
+
+export const TAGS_SQL = `
+  CREATE TABLE tags (
+    id   integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    name text    NOT NULL UNIQUE
+  );
+  CREATE TABLE task_tags (
+    task_id integer NOT NULL REFERENCES tasks (id) ON DELETE CASCADE,
+    tag_id  integer NOT NULL REFERENCES tags (id) ON DELETE CASCADE,
+    PRIMARY KEY (task_id, tag_id)
+  );
+`;
+
+// タスク taskId のタグを、names（タグの名前の配列）に置き換える。無いタグは作る。付いたタグの名前を、名前の順に返す
+export async function setTags(pool, taskId, names) {
+  // ここを書く
+}
+
+// タスク taskId のタグの名前の配列（名前の順）
+export async function tagsOf(pool, taskId) {
+  // ここを書く
+}
+
+// 全部のタスクの { id, title, tags } の配列（id の順）。tags はタグの名前の配列（名前の順）。タグが無ければ []
+export async function tasksWithTags(pool) {
+  // ここを書く
+}</pre></div>
+<div class="sample" id="f-exercises-task-tags-test-mjs"><h4>exercises/task-tags.test.mjs</h4><details class="code-fold"><summary>コードを見る（58 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/task-tags.test.mjs">// 練習問題5 用: task-tags.mjs のテスト（PostgreSQL が動いている必要がある）
+// 使い方: node --test task-tags.test.mjs
+//   模範解答を試す: MODULE=../solutions/task-tags.mjs node --test task-tags.test.mjs
+import { test } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import path from &#x27;node:path&#x27;;
+import { pathToFileURL } from &#x27;node:url&#x27;;
+import { createTestPool } from &#x27;./pg-test.mjs&#x27;;
+
+const m = await import(pathToFileURL(path.resolve(import.meta.dirname, process.env.MODULE ?? &#x27;./task-tags.mjs&#x27;)).href);
+
+async function setup(t, options) {
+  const pool = await createTestPool(t, options);
+  await pool.query(m.TAGS_SQL);
+  return pool;
+}
+const tagCount = async (pool) =&gt; (await pool.query(&#x27;SELECT count(*)::int AS n FROM tags&#x27;)).rows[0].n;
+
+test(&#x27;setTags: 無いタグは作り、付いたタグの名前を、名前の順に返す&#x27;, async (t) =&gt; {
+  const pool = await setup(t);
+  assert.deepEqual(await m.setTags(pool, 2, [&#x27;家&#x27;, &#x27;急ぎ&#x27;]), [&#x27;家&#x27;, &#x27;急ぎ&#x27;]);
+  assert.deepEqual(await m.setTags(pool, 3, [&#x27;家&#x27;]), [&#x27;家&#x27;]);
+  assert.equal(await tagCount(pool), 2, &#x27;「家」が2つ作られています&#x27;);
+});
+
+test(&#x27;setTags: 置き換える（前のタグは外れる）。同じ名前が2回あっても1つ&#x27;, async (t) =&gt; {
+  const pool = await setup(t);
+  await m.setTags(pool, 2, [&#x27;家&#x27;, &#x27;急ぎ&#x27;]);
+  assert.deepEqual(await m.setTags(pool, 2, [&#x27;仕事&#x27;, &#x27;仕事&#x27;]), [&#x27;仕事&#x27;]);
+  assert.deepEqual(await m.setTags(pool, 2, []), []);
+});
+
+test(&#x27;setTags: 無いタスクなら例外で、タグも作らない&#x27;, async (t) =&gt; {
+  const pool = await setup(t, { max: 2, connectionTimeoutMillis: 1000 });
+  await assert.rejects(m.setTags(pool, 99, [&#x27;家&#x27;]), { code: &#x27;23503&#x27; });
+  assert.equal(await tagCount(pool), 0);
+  assert.equal(pool.waitingCount, 0);
+});
+
+test(&#x27;tagsOf: そのタスクのタグの名前を、名前の順に。無ければ []&#x27;, async (t) =&gt; {
+  const pool = await setup(t);
+  await m.setTags(pool, 5, [&#x27;急ぎ&#x27;, &#x27;仕事&#x27;]);
+  assert.deepEqual(await m.tagsOf(pool, 5), [&#x27;仕事&#x27;, &#x27;急ぎ&#x27;]);
+  assert.deepEqual(await m.tagsOf(pool, 1), []);
+});
+
+test(&#x27;tasksWithTags: 全部のタスクと、そのタグの配列&#x27;, async (t) =&gt; {
+  const pool = await setup(t);
+  await m.setTags(pool, 2, [&#x27;家&#x27;]);
+  await m.setTags(pool, 5, [&#x27;急ぎ&#x27;, &#x27;仕事&#x27;]);
+  assert.deepEqual(await m.tasksWithTags(pool), [
+    { id: 1, title: &#x27;牛乳を買う&#x27;, tags: [] },
+    { id: 2, title: &#x27;本を返す&#x27;, tags: [&#x27;家&#x27;] },
+    { id: 3, title: &#x27;部屋の掃除&#x27;, tags: [] },
+    { id: 4, title: &quot;Let&#x27;s ストレッチ&quot;, tags: [] },
+    { id: 5, title: &#x27;報告書を書く&#x27;, tags: [&#x27;仕事&#x27;, &#x27;急ぎ&#x27;] },
+  ]);
+});</pre></div></details></div>
+<div class="sample" id="f-exercises-with-client-mjs"><h4>exercises/with-client.mjs</h4><pre class="code js" data-cap="exercises/with-client.mjs">// 練習問題3: 接続を借りて必ず返す withClient と、それを使う withTransaction を書いてください。
+// 要件は README にあります。
+// 確かめ方: node --test with-client.test.mjs
+
+// プールから接続を1本借り、fn(client) を呼び、その戻り値を返す。成功しても失敗しても、接続を返す
+export async function withClient(pool, fn) {
+  // ここを書く
+}
+
+// withClient を使って、fn(client) をトランザクションの中で呼ぶ。失敗したら ROLLBACK して投げ直す
+export async function withTransaction(pool, fn) {
+  // ここを書く
+}</pre></div>
+<div class="sample" id="f-exercises-with-client-test-mjs"><h4>exercises/with-client.test.mjs</h4><details class="code-fold"><summary>コードを見る（60 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/with-client.test.mjs">// 練習問題3 用: with-client.mjs のテスト（PostgreSQL が動いている必要がある）
+// 使い方: node --test with-client.test.mjs
+//   模範解答を試す: MODULE=../solutions/with-client.mjs node --test with-client.test.mjs
+import { test } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import path from &#x27;node:path&#x27;;
+import { pathToFileURL } from &#x27;node:url&#x27;;
+import { createTestPool } from &#x27;./pg-test.mjs&#x27;;
+
+const { withClient, withTransaction } = await import(pathToFileURL(path.resolve(import.meta.dirname, process.env.MODULE ?? &#x27;./with-client.mjs&#x27;)).href);
+
+const pid = async (c) =&gt; (await c.query(&#x27;SELECT pg_backend_pid() AS pid&#x27;)).rows[0].pid;
+const count = async (pool) =&gt; (await pool.query(&#x27;SELECT count(*)::int AS n FROM tasks&#x27;)).rows[0].n;
+
+test(&#x27;withClient: fn の戻り値を返す。fn の中は、ずっと同じ接続&#x27;, async (t) =&gt; {
+  const pool = await createTestPool(t);
+  const [a, b] = await withClient(pool, async (client) =&gt; [await pid(client), await pid(client)]);
+  assert.equal(typeof a, &#x27;number&#x27;);
+  assert.equal(a, b);
+});
+
+test(&#x27;withClient: fn が失敗しても接続を返す（接続 1 本のプールで、次の withClient が待たされない）&#x27;, async (t) =&gt; {
+  const pool = await createTestPool(t, { max: 1, connectionTimeoutMillis: 1000 });
+  await assert.rejects(withClient(pool, async () =&gt; { throw new Error(&#x27;わざと&#x27;); }), /わざと/);
+  assert.equal(await withClient(pool, async (client) =&gt; (await client.query(&#x27;SELECT 1 AS one&#x27;)).rows[0].one), 1);
+  assert.equal(pool.idleCount, 1, &#x27;接続が返されていません&#x27;);
+});
+
+test(&#x27;withClient: fn が終わるまで、接続を返さない&#x27;, async (t) =&gt; {
+  const pool = await createTestPool(t, { max: 1 });
+  await withClient(pool, async (client) =&gt; {
+    await new Promise((resolve) =&gt; setTimeout(resolve, 50));
+    assert.equal(pool.idleCount, 0, &#x27;fn の途中で、接続が返されています（await を忘れていませんか）&#x27;);
+    await client.query(&#x27;SELECT 1&#x27;);
+  });
+});
+
+test(&#x27;withTransaction: 成功したら COMMIT、戻り値を返す&#x27;, async (t) =&gt; {
+  const pool = await createTestPool(t);
+  const id = await withTransaction(pool, async (client) =&gt; {
+    const { rows } = await client.query(&#x27;INSERT INTO tasks (title) VALUES ($1) RETURNING id&#x27;, [&#x27;窓を拭く&#x27;]);
+    await client.query(&#x27;INSERT INTO tasks (title) VALUES ($1)&#x27;, [&#x27;靴を洗う&#x27;]);
+    return rows[0].id;
+  });
+  assert.equal(id, 6);
+  assert.equal(await count(pool), 7);
+});
+
+test(&#x27;withTransaction: 失敗したら ROLLBACK して投げ直し、接続も返す&#x27;, async (t) =&gt; {
+  const pool = await createTestPool(t, { max: 1, connectionTimeoutMillis: 1000 });
+  await assert.rejects(
+    withTransaction(pool, async (client) =&gt; {
+      await client.query(&#x27;INSERT INTO tasks (title) VALUES ($1)&#x27;, [&#x27;窓を拭く&#x27;]);
+      await client.query(&#x27;INSERT INTO tasks (title) VALUES ($1)&#x27;, [&#x27;本を返す&#x27;]); // 題名が重なる
+    }),
+    { code: &#x27;23505&#x27; },
+  );
+  assert.equal(await count(pool), 5);
+  assert.equal(pool.idleCount, 1, &#x27;接続が返されていません&#x27;);
+});</pre></div></details></div>
+<div class="sample" id="f-exercises-with-transaction-mjs"><h4>exercises/with-transaction.mjs</h4><pre class="code js" data-cap="exercises/with-transaction.mjs">// 第32章 6.1節で書く、PostgreSQL 用のトランザクションの関数 withTransaction の完成形
+// 使い方: const result = await withTransaction(pool, async (client) =&gt; { … client.query(…) … });
+
+// プールから接続を1本借り、その接続で BEGIN → fn(client) → COMMIT。fn が例外を投げたら ROLLBACK して投げ直す
+// fn の中では、必ず渡された client を使う（pool.query は別の接続に行くので、トランザクションの外になる）
+export async function withTransaction(pool, fn) {
+  const client = await pool.connect();
+  try {
+    await client.query(&#x27;BEGIN&#x27;);
+    const result = await fn(client);
+    await client.query(&#x27;COMMIT&#x27;);
+    return result;
+  } catch (err) {
+    await client.query(&#x27;ROLLBACK&#x27;);
+    throw err;
+  } finally {
+    client.release(); // 成功しても失敗しても、接続をプールに返す
+  }
+}</pre></div>
+</article>
+</section>
+  </main>
+</div>
+
+<script src="../../../html-assets/course.js"></script>
+<script src="ch32.js"></script>
+</body>
+</html>

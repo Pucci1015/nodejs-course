@@ -1,0 +1,2 @@
+- 動かす: 完成例の `lib/filters.ts` に Next.js の `searchParams` の形を渡す（3.4節の後。出力は Node.js と同じ）
+- 図: 「作りました」を URL で渡す、Post/Redirect/Get の流れ（3.6節の後。1つずつ進める）

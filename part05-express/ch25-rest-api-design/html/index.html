@@ -1,0 +1,2588 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<!-- この HTML は ch25-rest-api-design の README.md・exercises・solutions・samples から作ったものです。
+     中身を直すときは、まず Markdown とコードを直し、HTML にも同じ変更を入れてください（html/README.md）。
+     共通の見た目と動きは ../../../html-assets/、この章だけのものは ch25.css・ch25.js にあります。 -->
+<title>第25章 REST API の設計</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+JP:wght@400;500;700&family=JetBrains+Mono:wght@400;600&display=swap">
+
+<link rel="stylesheet" href="../../../html-assets/course.css">
+<link rel="stylesheet" href="ch25.css">
+</head>
+<body>
+<header class="top">
+  <div class="top-inner">
+    <div class="crumb">第5部 Express とサーバサイドの設計 ／ ch25-rest-api-design</div>
+    <div class="title-row">
+      <h1>第25章 REST API の設計</h1>
+      <div class="progress" title="「やった」「できた」に付けた印の数（このブラウザにだけ保存されます）">
+        <span class="bar"><i id="prog-bar"></i></span><span id="prog-text">0 / 0</span>
+      </div>
+    </div>
+    <nav class="tabs" aria-label="ページの切り替え">
+      <a href="#text" data-tab="text">本文</a>
+      <a href="#exercises" data-tab="exercises">練習問題と解答</a>
+      <a href="#samples" data-tab="samples">サンプルのコード</a>
+    </nav>
+  </div>
+</header>
+
+<div class="wrap">
+  <div class="toc-col">
+    <button class="btn toc-toggle" id="toc-toggle" aria-expanded="false" aria-controls="toc">目次を開く</button>
+    <nav class="toc" id="toc" aria-label="目次"><ol id="toc-list"></ol></nav>
+  </div>
+  <main>
+<section class="view" id="view-text" data-view="text">
+<article>
+<h2 id="intro" data-toc="はじめに">はじめに</h2>
+<p class="lead">第23・24章で、Express でルートとミドルウェアを書けるようになりました。この章では「何を書くか」、つまり API の<strong>設計</strong>を学びます。URL の決め方、メソッドとステータスコードの使い分け、エラーの形、入力の確かめ、ページ分け、同時の書き換え、送り直し——どれも、決めごとを1つ間違えると、使う人（画面を作る人、別のサーバ、未来の自分）が困ります。しかも、コードは「動いている」ので、間違いに気づきにくいところです。</p>
+<p>この章のルールの多くは、HTTP の仕様（RFC 9110 など）に書かれています。「みんながそう書くから」ではなく、「ブラウザ・キャッシュ・プロキシ・ライブラリが、その約束を前提に動いているから」守る、という見方で読んでください。</p>
+<div class="tbl"><table><tr><th>項目</th><th>内容</th></tr><tr><td>所要時間の目安</td><td>5〜6時間</td></tr><tr><td>前提</td><td>第23・24章、第2部 第6〜7章（HTTP のメソッド・ステータス・キャッシュ・ETag）、第4部 第20章（ボディと入力の確かめ）、第22章（署名）</td></tr><tr><td>この章のゴール</td><td>リソースと URL を設計できる / メソッドの「安全」「冪等」と、ステータスコードの使い分けを説明できる / エラーを Problem Details の形にそろえられる / zod で入力を確かめ、確かめた後の値だけを使える / オフセットとカーソルのページ分けの違いを説明し、カーソルで書ける / ETag と If-Match で同時の書き換えを見つけられる / 冪等キーで POST の送り直しに備えられる</td></tr></table></div>
+<div class="tbl"><table><tr><th>フォルダ</th><th>中身</th></tr><tr><td><a href="#samples">samples/</a></td><td>本文で書くプログラムの完成形（<code>problem-api.mjs</code>・<code>zod-try.mjs</code>・<code>etag-lock.mjs</code>）と、Problem Details、zod、<code>validate</code> ミドルウェア、ページ分け、ETag、冪等キーを確かめるプログラム</td></tr><tr><td><a href="#exercises">exercises/</a></td><td>練習問題</td></tr><tr><td><a href="#exercises">solutions/</a></td><td>模範解答（問題5の <code>problemHandler</code>、問題7の <code>paginate</code>、問題6の <code>parseListQuery</code> は、成果物でも使います）</td></tr></table></div>
+<div class="note">
+<span class="note-title">このページの使い方</span>
+<ul>
+<li>このページは、章の <code>README.md</code>・練習問題・模範解答・サンプルを1つにまとめ、<strong>動く図</strong>、<strong>試せる部品</strong>、<strong>実行結果の再生</strong>を足したものです。黒い枠の「ターミナル」は、<b>▶ 動かす</b>を押すと、コマンドを打って結果が出る様子を再生します。本物ではないので、<strong>実際の Mac のターミナルでも必ず打ってください</strong>。</li>
+<li>「手を動かす」と練習問題には印（<b>やった</b> / <b>できた</b>）を付けられます。印はこのブラウザにだけ保存されます。</li>
+<li>「式と結果」の表は、<b>予想してから押す</b>で結果が出ます。先に自分で予想するか、REPL に打ってから押してください。</li>
+<li>点線が付いた語に触れると、短い説明が出ます。上のタブの「用語集」で一覧を見られます。</li>
+<li>広い画面では、タブの右の<b>本文と並べて見る</b>で、左に本文、右に練習問題を並べられます。</li>
+</ul>
+</div>
+<div class="note tip"><span class="note-title">読み方</span><ul><li>この章のコマンドは、すべて <code>~/dev/part05/ch25-rest-api-design/</code> で実行します（第23章で <code>setup-part05.sh</code> を動かして、<code>~/dev/part05</code> を作ってあります）。
+<pre class="code sh">$ cd ~/dev/part05/ch25-rest-api-design</pre></li><li>「<strong>手を動かす</strong>」の所は、新しいファイルに書いて動かしてください。ファイルの完成形は <code>samples/</code> にあります。「中身は読まなくてよい」と書いたサンプルは、動かして結果を見るだけで十分です。</li><li>「手を動かす」のサーバは 9327 番を使います。次のサーバを動かす前に <code>Ctrl+C</code> で止めてください。<code>curl</code> は別のターミナルで打ちます。</li></ul></div>
+<h3 id="later">この章で学ぶことを、後でどこで使うか</h3>
+<div class="tbl"><table><tr><th>この章で学ぶこと</th><th>後で使う場面</th></tr><tr><td>URL・メソッド・ステータスコードの決め方（2・3節）</td><td>成果物のタスク API、第7部（TypeScript で API を書く）</td></tr><tr><td>Problem Details（4節）</td><td>第26章からすべての API、成果物</td></tr><tr><td>zod で入力を確かめる（5節）</td><td>第7部 第38章（型と共有する）、成果物</td></tr><tr><td>カーソルのページ分け（6節）</td><td>第6部（データベースで同じことをする）、成果物</td></tr><tr><td>ETag と If-Match、冪等キー（7・8節）</td><td>成果物、第6部 第30章、第12部 第64章</td></tr></table></div>
+<h2 id="s1" data-toc="1. Flask で書いていた API">1. Flask で書いていた API</h2>
+<p>Flask で JSON を返す API を書くと、たとえば次のようになります。</p>
+<pre class="code sh-file" data-cap="python">@app.get(&#x27;/api/tasks/&lt;int:task_id&gt;&#x27;)
+def get_task(task_id):
+    task = db.get(task_id)
+    if task is None:
+        abort(404)                       # 例外を投げて、404 の応答にしてもらう
+    return jsonify(task)                 # 辞書を JSON にして、200 で返す
+
+@app.post(&#x27;/api/tasks&#x27;)
+def create_task():
+    data = request.get_json()            # ボディの JSON を辞書にする（形が違えば 400 や 415）
+    if not data.get(&#x27;title&#x27;):
+        return jsonify(error=&#x27;title がありません&#x27;), 400   # (本文, ステータス) の組で返す
+    task = db.create(data[&#x27;title&#x27;])
+    return jsonify(task), 201</pre>
+<ul><li><code>&lt;int:task_id&gt;</code> は、URL の一部を整数として受け取る書き方です。数字でなければ、Flask が 404 を返します</li><li><code>abort(404)</code> は「このステータスで終わりにする」ための例外です。何も設定しなければ、Flask は<strong>HTML の</strong>エラーページを返します</li><li><code>return 本文, ステータス</code> で、ステータスを決めます。書かなければ 200 です</li><li>入力の確かめは、Flask 自体にはありません。<code>if</code> で書くか、marshmallow や pydantic などのライブラリを使います</li></ul>
+<p>Flask も Express も、「どの URL に、どのメソッドで、何を返すか」は<strong>書く人が決める</strong>ものです。フレームワークは、決めたものを書きやすくするだけです。だから、同じ Flask や Express でも、使いやすい API と、使いにくい API ができます。この章では、その「決め方」を扱います。</p>
+<h2 id="s2" data-toc="2. リソースと URL">2. リソースと URL</h2>
+<h3 id="s2-1">2.1 URL は「もの」、メソッドは「すること」</h3>
+<p>REST の考え方では、API が扱うものを<strong>リソース</strong>と呼び、1つ1つに URL を付けます。することは、URL ではなくメソッドで表します。</p>
+<div class="tbl"><table><tr><th>したいこと</th><th>よくない例</th><th>よい例</th></tr><tr><td>一覧を見る</td><td><code>GET /getTasks</code></td><td><code>GET /tasks</code></td></tr><tr><td>1件を見る</td><td><code>GET /getTask?id=3</code></td><td><code>GET /tasks/3</code></td></tr><tr><td>作る</td><td><code>POST /createTask</code></td><td><code>POST /tasks</code></td></tr><tr><td>一部を変える</td><td><code>POST /updateTask</code></td><td><code>PATCH /tasks/3</code></td></tr><tr><td>消す</td><td><code>GET /deleteTask?id=3</code></td><td><code>DELETE /tasks/3</code></td></tr></table></div>
+<ul><li>集まり（コレクション）は複数形の名詞（<code>/tasks</code>）、1件はその下に id（<code>/tasks/3</code>）にします</li><li>URL は小文字とハイフン（<code>/task-lists</code>）にそろえることが多いです。JSON の項目名（<code>dueDate</code>）とは別の決めごとです</li><li>拡張子（<code>.json</code>）は付けません。形は <code>Content-Type</code> と <code>Accept</code> で伝えます</li></ul>
+<h3 id="s2-2">2.2 入れ子は1段まで</h3>
+<p>「タスク 3 のコメント」は <code>/tasks/3/comments</code> と書けます。でも、<code>/users/5/projects/2/tasks/3/comments/7</code> のように深くすると、コメント 7 を見るのに、途中の id を全部知っている必要があります。コメントの id だけで1件に決まるなら、<code>/comments/7</code> で十分です。</p>
+<ul><li>一覧と作る: <code>GET /tasks/3/comments</code>、<code>POST /tasks/3/comments</code>（どのタスクの下か、が意味を持つ）</li><li>1件: <code>GET /comments/7</code>、<code>DELETE /comments/7</code></li></ul>
+<h3 id="s2-3">2.3 動詞がどうしても要るとき</h3>
+<p>「完了にする」は <code>PATCH /tasks/3</code> に <code>{ &quot;status&quot;: &quot;done&quot; }</code> で書けます。一方、「メールを送り直す」「計算を始める」のように、リソースの状態を変えるだけでは表せない操作もあります。そのときは <code>POST /tasks/3/reminders</code> のように「作られるもの」を名詞にするか、<code>POST /tasks/3/send-reminder</code> のように動詞の URL を作ります。動詞の URL は例外として、数を少なくします。</p>
+<h3 id="s2-4">2.4 絞り込み・並べ替え・ページはクエリで</h3>
+<p>一覧の絞り込みは、別の URL を作らず、一覧の URL のクエリで書きます。</p>
+<pre class="code sh-file" data-cap="text">GET /tasks?status=todo,doing&amp;sort=-dueDate&amp;limit=20&amp;cursor=…</pre>
+<p><code>/tasks/search</code> や <code>/tasks/todo</code> のような URL を作ると、組み合わせ（「todo で、締め切りの順で、2ページ目」）が書けなくなります。</p>
+<h2 id="s3" data-toc="3. メソッドとステータスコード">3. メソッドとステータスコード</h2>
+<h3 id="s3-1">3.1 安全と冪等</h3>
+<p>HTTP のメソッドには、2つの大事な性質があります（RFC 9110 9.2）。</p>
+<div class="tbl"><table><tr><th>メソッド</th><th>安全（何も変えない）</th><th>冪等（何回送っても、1回と同じ結果）</th><th>この API での使い方</th></tr><tr><td>GET・HEAD</td><td>○</td><td>○</td><td>見る</td></tr><tr><td>PUT</td><td>×</td><td>○</td><td>全部を置き換える（無ければ作る）</td></tr><tr><td>DELETE</td><td>×</td><td>○</td><td>消す</td></tr><tr><td>PATCH</td><td>×</td><td>×（書き方による）</td><td>一部を変える</td></tr><tr><td>POST</td><td>×</td><td>×</td><td>作る、ほかのどれにもあてはまらない操作</td></tr></table></div>
+<p>この性質は、HTTP の周りの仕組みが前提にしています。</p>
+<ul><li><strong>安全</strong>: ブラウザの先読み、検索エンジンのクローラ、チャットのリンクのプレビューは、GET を勝手に送ります。<code>GET /deleteTask?id=3</code> は、誰かが URL を貼っただけで消えてしまいます</li><li><strong>冪等</strong>: 通信が途中で切れたとき、HTTP のクライアントやプロキシは、冪等なリクエストなら送り直してよいと考えます。DELETE を2回送っても、消えている状態は同じです（2回目の応答は 404 でもかまいません。「状態」が同じなら冪等です）。POST は2回送ると2つできるので、勝手には送り直されません（8節）</li></ul>
+<p>PUT と PATCH の違いも、ここから分かります。PUT は「この URL を、送った内容そのものにする」なので、何回送っても同じです。PATCH は「この変更をあてる」で、<code>{ &quot;count&quot;: &quot;+1&quot; }</code> のような変更なら、送るたびに変わります。この教材の PATCH は「送った項目だけを、その値にする」（JSON Merge Patch、RFC 7396 の考え方）なので、冪等になります。</p>
+<h3 id="s3-2">3.2 ステータスコードの使い分け</h3>
+<p>よく使うものだけを挙げます。</p>
+<div class="tbl"><table><tr><th>ステータス</th><th>意味</th><th>この API で使う場面</th></tr><tr><td>200 OK</td><td>成功。本文あり</td><td>GET、PATCH（変えた後のもの）</td></tr><tr><td>201 Created</td><td>作った</td><td>POST。<code>Location</code> に、できたものの URL</td></tr><tr><td>204 No Content</td><td>成功。本文なし</td><td>DELETE</td></tr><tr><td>304 Not Modified</td><td>変わっていない</td><td><code>If-None-Match</code> があてはまった GET（7節）</td></tr><tr><td>400 Bad Request</td><td>リクエストの形がおかしい</td><td>壊れた JSON、クエリやパスの値の間違い</td></tr><tr><td>401 Unauthorized</td><td>誰か分からない</td><td>ログインしていない、トークンが無い（第10部）</td></tr><tr><td>403 Forbidden</td><td>誰かは分かるが、許されていない</td><td>他の人のタスクを消そうとした（第10部）</td></tr><tr><td>404 Not Found</td><td>無い</td><td>無い id、どのルートにもないパス</td></tr><tr><td>409 Conflict</td><td>今の状態では、できない</td><td>同じ名前がもうある、完了したものは変えられない</td></tr><tr><td>412 Precondition Failed</td><td>送ってきた条件があてはまらない</td><td><code>If-Match</code> の ETag が古い（7節）</td></tr><tr><td>413 Content Too Large</td><td>ボディが大きすぎる</td><td><code>express.json()</code> の上限を超えた</td></tr><tr><td>415 Unsupported Media Type</td><td>ボディの形を受け付けない</td><td>JSON を待っているのに <code>text/plain</code></td></tr><tr><td>422 Unprocessable Content</td><td>形は正しいが、中身が正しくない</td><td><code>title</code> が空、日付が <code>2026-13-01</code></td></tr><tr><td>428 Precondition Required</td><td>条件を付けて送ってほしい</td><td><code>If-Match</code> の無い PATCH（7節）</td></tr><tr><td>429 Too Many Requests</td><td>送りすぎ</td><td>第24章の <code>rateLimit</code></td></tr><tr><td>500 Internal Server Error</td><td>サーバの失敗</td><td>予想していない例外</td></tr></table></div>
+<p>大事なのは、<strong>いつも 200 で返して、本文の <code>success: false</code> で失敗を知らせる</strong>、という書き方をしないことです。<code>fetch</code> の <code>res.ok</code>、監視のツール、アクセスログの集計、リトライの仕組み、キャッシュは、どれもステータスを見ます。200 で失敗を返すと、全部が「成功」と思ってしまいます。</p>
+<h3 id="s3-3">3.3 400 と 422</h3>
+<p>どちらも「客の間違い」ですが、この教材では次のように分けます。</p>
+<ul><li><strong>400</strong>: リクエストそのものが読めない、または URL の部分（クエリ・パス）が間違っている。壊れた JSON、<code>?limit=abc</code></li><li><strong>422</strong>: ボディは JSON として読めたが、中身が決まりに合わない。<code>{ &quot;title&quot;: &quot;&quot; }</code></li></ul>
+<p>422 は、もとは WebDAV のためのステータスでしたが、今は RFC 9110 に入っています。400 にまとめる API もあり、どちらが正しいというものではありません。大事なのは、<strong>API の中で1つに決めて、説明書に書く</strong>ことです。</p>
+<h3 id="s3-4">3.4 201 と Location、204</h3>
+<p>作ったら、201 と一緒に <code>Location</code> ヘッダで、できたものの URL を返します。id はサーバが決めるので、使う人はこれで「どこにできたか」を知ります。本文には、できたもの（サーバが足した <code>id</code>・<code>createdAt</code> など）を入れておくと、もう一度 GET しなくて済みます。</p>
+<pre class="code js">app.post(&#x27;/api/tasks&#x27;, (req, res) =&gt; {
+  const task = tasks.create(data);
+  res.status(201).location(`/api/tasks/${task.id}`).json(task);
+});</pre>
+<p>DELETE のように返すものが無いときは 204 にして、本文を送りません。<code>res.status(204).json({ deleted: true })</code> と書いても、Express は本文を捨てます（204 には本文を付けられないため）。<code>res.sendStatus(204)</code> か <code>res.status(204).end()</code> と書きます。</p>
+<h3 id="s3-5">3.5 Express が決めないこと</h3>
+<p>Express 5 は、次のことを自分ではしません（第23章で確かめました）。</p>
+<ul><li>知らないメソッド（<code>DELETE /api/tasks</code> で、DELETE のルートが無い）は、405 ではなく 404 になる。405 が要るなら、自分で書く</li><li><code>express.json()</code> は、<code>Content-Type</code> が JSON でないボディを読まずに飛ばす（<code>req.body</code> は <code>undefined</code>）。415 が要るなら、自分で書く</li><li>エラーと 404 の既定の応答は HTML。JSON の API なら、自分で書く（4節）</li></ul>
+<h2 id="s4" data-toc="4. エラーの形をそろえる">4. エラーの形をそろえる</h2>
+<h3 id="s4-1">4.1 Problem Details（RFC 9457）</h3>
+<p>エラーの本文の形がルートごとに違うと、使う人は、ルートごとに読み方を書かないといけません。</p>
+<pre class="code js" data-cap="JSON">{ &quot;error&quot;: &quot;not found&quot; }
+{ &quot;message&quot;: &quot;title is required&quot;, &quot;code&quot;: 1001 }
+{ &quot;errors&quot;: [&quot;...&quot;] }</pre>
+<p>HTTP の API のエラーの形には、<strong>Problem Details</strong>（RFC 9457。前の版は RFC 7807）という標準があります。<code>Content-Type</code> を <code>application/problem+json</code> にして、次の項目を返します。</p>
+<pre class="code sh-file" data-cap="http">HTTP/1.1 404 Not Found
+Content-Type: application/problem+json
+
+{
+  &quot;type&quot;: &quot;about:blank&quot;,
+  &quot;title&quot;: &quot;Not Found&quot;,
+  &quot;status&quot;: 404,
+  &quot;detail&quot;: &quot;タスク 99 はありません&quot;,
+  &quot;instance&quot;: &quot;/api/tasks/99&quot;
+}</pre>
+<div class="tbl"><table><tr><th>項目</th><th>意味</th></tr><tr><td><code>type</code></td><td>エラーの種類を表す URI。決まった種類が無ければ <code>about:blank</code>（そのときは <code>title</code> をステータスの名前にする）</td></tr><tr><td><code>title</code></td><td>種類の短い説明。同じ <code>type</code> なら、いつも同じ文</td></tr><tr><td><code>status</code></td><td>HTTP のステータス（本文だけを保存したときのため）</td></tr><tr><td><code>detail</code></td><td>今回のエラーについての、人が読む説明</td></tr><tr><td><code>instance</code></td><td>今回のエラーが起きた場所（この教材では URL）</td></tr></table></div>
+<p>これ以外の項目を足してもかまいません。この教材では、入力の間違いを <code>errors</code> に並べます。</p>
+<pre class="code js" data-cap="JSON">{
+  &quot;type&quot;: &quot;about:blank&quot;,
+  &quot;title&quot;: &quot;Unprocessable Content&quot;,
+  &quot;status&quot;: 422,
+  &quot;instance&quot;: &quot;/api/tasks&quot;,
+  &quot;errors&quot;: [
+    { &quot;pointer&quot;: &quot;#/title&quot;, &quot;detail&quot;: &quot;title を入力してください&quot; },
+    { &quot;pointer&quot;: &quot;#/tags/1&quot;, &quot;detail&quot;: &quot;空のタグは使えません&quot; }
+  ]
+}</pre>
+<p>ボディの中の場所は、JSON Pointer（RFC 6901）で示します。<code>#/tags/1</code> は「<code>tags</code> の2番目（0から数える）」です。クエリやパスの間違いは、<code>{ &quot;parameter&quot;: &quot;limit&quot;, &quot;detail&quot;: &quot;…&quot; }</code> のように名前で示します。どちらも RFC 9457 の例で使われている書き方です。</p>
+<p>次のサンプルで確かめます（中身は読まなくてよい）。</p>
+<pre class="code sh">$ node samples/problem-demo.mjs
+$ curl -si http://127.0.0.1:9320/api/tasks/99
+$ curl -si -X POST -H &#x27;Content-Type: application/json&#x27; -d &#x27;{&quot;title&quot;:&#x27; http://127.0.0.1:9320/api/tasks</pre>
+<div class="try" id="try-s4-1"><p><span class="hands">手を動かす</span>201・204 と、Problem Details のエラーを返す <code>problem-api.mjs</code> を作ります（完成形は <a href="#f-samples-problem-api-mjs">samples/problem-api.mjs</a>）。</p><label class="check"><input type="checkbox" data-done="s4-1">やった</label></div>
+<pre class="code js">import http from &#x27;node:http&#x27;;
+import express from &#x27;express&#x27;;
+
+const PORT = 9327;
+const app = express();
+app.disable(&#x27;x-powered-by&#x27;);
+app.use(express.json());
+
+const tasks = new Map([[1, { id: 1, title: &#x27;牛乳を買う&#x27; }]]);
+let nextId = 2;
+
+// エラーを Problem Details（application/problem+json）で返す
+function sendProblem(res, status, detail) {
+  res.status(status).type(&#x27;application/problem+json&#x27;).json({
+    type: &#x27;about:blank&#x27;,
+    title: http.STATUS_CODES[status], // 404 → &#x27;Not Found&#x27;
+    status,
+    detail,
+    instance: res.req.originalUrl,
+  });
+}
+
+app.get(&#x27;/api/tasks/:id&#x27;, (req, res) =&gt; {
+  const task = tasks.get(Number(req.params.id));
+  if (!task) return sendProblem(res, 404, `タスク ${req.params.id} はありません`);
+  res.json(task);
+});
+
+app.post(&#x27;/api/tasks&#x27;, (req, res) =&gt; {
+  const title = typeof req.body?.title === &#x27;string&#x27; ? req.body.title.trim() : &#x27;&#x27;;
+  if (title === &#x27;&#x27;) return sendProblem(res, 422, &#x27;title を入力してください&#x27;);
+  const task = { id: nextId++, title };
+  tasks.set(task.id, task);
+  res.status(201).location(`/api/tasks/${task.id}`).json(task); // 作ったら 201 と Location
+});
+
+app.delete(&#x27;/api/tasks/:id&#x27;, (req, res) =&gt; {
+  if (!tasks.delete(Number(req.params.id))) return sendProblem(res, 404, `タスク ${req.params.id} はありません`);
+  res.sendStatus(204); // 消したら、本文なしの 204
+});
+
+app.listen(PORT, &#x27;127.0.0.1&#x27;, () =&gt; console.log(`http://127.0.0.1:${PORT}/ で待っています（Ctrl+C で止める）`));</pre>
+<div class="sim" data-sim="te-s4-1-1"></div>
+<ul><li><code>http.STATUS_CODES</code> は、Node.js が持っている「ステータス → 名前」の表です。422 の名前は、古い呼び方の <code>Unprocessable Entity</code> になっています（RFC 9110 では <code>Unprocessable Content</code>）。</li><li><code>res.type(&#x27;application/problem+json&#x27;)</code> で Content-Type を決めてから <code>json</code> を呼ぶと、その Content-Type のまま JSON を返します。</li><li><code>res.req</code> は、その応答のリクエストです。<code>instance</code> に元の URL を入れています。</li><li><code>res.sendStatus(204)</code> は、本文なしで 204 を返します。</li></ul>
+<h3 id="s4-2">4.2 1か所にまとめる</h3>
+<p>エラーの形は、ルートごとに書かず、<strong>最後のエラーハンドラ1つ</strong>で作ります（第24章 3節）。ルートでは、ステータスと説明を持った例外を投げるだけにします。</p>
+<pre class="code js">export class HttpProblem extends Error {
+  constructor(status, { title, detail, errors, headers } = {}) {
+    super(detail ?? title ?? `HTTP ${status}`);
+    Object.assign(this, { status, title, detail, errors, headers });
+  }
+}
+
+app.get(&#x27;/api/tasks/:id&#x27;, (req, res) =&gt; {
+  const task = tasks.get(Number(req.params.id));
+  if (!task) throw new HttpProblem(404, { detail: `タスク ${req.params.id} はありません` });
+  res.json(task);
+});
+
+app.use(notFound());        // どのルートにもないもの
+app.use(problemHandler());  // HttpProblem・ZodError・body-parser のエラー・それ以外を、problem+json にする</pre>
+<p><code>problemHandler</code> の中では、エラーの種類ごとにステータスを決めます。</p>
+<div class="tbl"><table><tr><th>来たもの</th><th>返すもの</th></tr><tr><td><code>HttpProblem</code></td><td>そのステータスと説明</td></tr><tr><td>zod の <code>ZodError</code></td><td>422 と <code>errors</code></td></tr><tr><td><code>express.json()</code> の失敗（<code>err.type</code>）</td><td>壊れた JSON は 400、大きすぎると 413、知らない文字コードは 415</td></tr><tr><td>ほかの 400 番台（Express が付けたもの）</td><td>そのステータス。<code>detail</code> は出さない</td></tr><tr><td>それ以外</td><td>500。<code>detail</code> は出さず、ログに書く</td></tr></table></div>
+<p><strong>500 のときは、例外の文を客に見せません。</strong> 例外の文には、データベースの接続先、ファイルの場所、SQL の文などが入っていることがあります。客には決めた文だけを返し、詳しいことはサーバのログに書きます（第26章で、ログに <code>instance</code> やリクエストの id を書いて、客の問い合わせとつなげる方法を扱います）。</p>
+<p>これを、きちんと作るのが練習問題5です。</p>
+<h2 id="s5" data-toc="5. 入力を確かめる（zod）">5. 入力を確かめる（zod）</h2>
+<h3 id="s5-1">5.1 なぜライブラリを使うか</h3>
+<p>第4部 第20章では、入力の確かめを <code>if</code> で書きました。項目が増えると、<code>if</code> の列は長くなり、次のことを全部書き続けるのは大変です。</p>
+<ul><li>型（文字列か、数か、配列か）、長さ、形（日付、メール）、選べる値（<code>todo</code>・<code>doing</code>・<code>done</code>）</li><li>知らない項目が来たら断る</li><li>間違いを、最初の1つで止めずに、全部集める</li><li>前後の空白を取る、足りないものに既定の値を入れる</li></ul>
+<p><strong>zod</strong> は、入力の「形」をスキーマとして書き、それに合うかを確かめるライブラリです。Python の pydantic に近いものです（pydantic を使ったことが無くても大丈夫です。「形を先に書いておき、データがそれに合うかを確かめる」という考え方だけ押さえてください）。</p>
+<pre class="code js">import { z } from &#x27;zod&#x27;;
+z.config(z.locales.ja()); // 既定の文を日本語にする
+
+const CreateTask = z.strictObject({
+  title: z.string().trim().min(1, &#x27;title を入力してください&#x27;).max(100),
+  status: z.enum([&#x27;todo&#x27;, &#x27;doing&#x27;, &#x27;done&#x27;]).default(&#x27;todo&#x27;),
+  dueDate: z.iso.date().optional(),          // &#x27;YYYY-MM-DD&#x27;
+  tags: z.array(z.string().trim().min(1)).max(5).default([]),
+});
+
+const r = CreateTask.safeParse(req.body);
+if (r.success) {
+  r.data; // 確かめた後の「新しい値」（空白を取り、既定の値を入れたもの）
+} else {
+  r.error.issues; // [{ path: [&#x27;title&#x27;], code: &#x27;too_small&#x27;, message: &#x27;title を入力してください&#x27; }, …]
+}</pre>
+<ul><li><code>parse</code> は合わなければ <code>ZodError</code> を投げ、<code>safeParse</code> は投げずに <code>{ success, data | error }</code> を返します</li><li><code>strictObject</code> は、知らない項目があると間違いにします。ふつうの <code>z.object</code> は、知らない項目を<strong>黙って取り除きます</strong></li><li>型も取り出せます（<code>z.infer&lt;typeof CreateTask&gt;</code>）。第7部 第38章で、TypeScript の型と共有します</li></ul>
+<p>次のサンプルで確かめます（中身は読まなくてよい）。</p>
+<pre class="code sh">$ node samples/zod-demo.mjs</pre>
+<div class="try" id="try-s5-1"><p><span class="hands">手を動かす</span>zod で入力を確かめる <code>zod-try.mjs</code> を作ります。サーバは起動しません（完成形は <a href="#f-samples-zod-try-mjs">samples/zod-try.mjs</a>）。</p><label class="check"><input type="checkbox" data-done="s5-1">やった</label></div>
+<pre class="code js">import { z } from &#x27;zod&#x27;;
+
+z.config(z.locales.ja()); // 既定の文を日本語にする
+
+const CreateTask = z.strictObject({
+  title: z.string().trim().min(1, &#x27;title を入力してください&#x27;).max(100),
+  status: z.enum([&#x27;todo&#x27;, &#x27;doing&#x27;, &#x27;done&#x27;]).default(&#x27;todo&#x27;),
+  tags: z.array(z.string().trim().min(1)).max(5).default([]),
+});
+
+const inputs = [
+  { title: &#x27;  牛乳を買う &#x27; },
+  { title: &#x27;&#x27;, status: &#x27;later&#x27; },
+  { title: &#x27;x&#x27;, owner: &#x27;alice&#x27; },
+];
+for (const input of inputs) {
+  const r = CreateTask.safeParse(input);
+  if (r.success) {
+    console.log(&#x27;OK  &#x27;, JSON.stringify(input), &#x27;→&#x27;, JSON.stringify(r.data));
+  } else {
+    console.log(&#x27;NG  &#x27;, JSON.stringify(input));
+    for (const issue of r.error.issues) console.log(&#x27;     &#x27;, issue.path.join(&#x27;.&#x27;) || &#x27;(全体)&#x27;, issue.message);
+  }
+}
+
+// クエリは文字列で届く。形を決めてから数にする
+const Limit = z.string().regex(/^[1-9][0-9]{0,2}$/, &#x27;1〜100 の整数&#x27;).transform(Number).pipe(z.number().max(100));
+for (const text of [&#x27;20&#x27;, &#x27;2e1&#x27;, &#x27;500&#x27;]) {
+  const r = Limit.safeParse(text);
+  console.log(&#x27;limit&#x27;, JSON.stringify(text), &#x27;→&#x27;, r.success ? r.data : r.error.issues[0].message);
+}</pre>
+<div class="sim" data-sim="te-s5-1-1"></div>
+<ul><li><code>safeParse</code> の結果の <code>data</code> には、空白を取った <code>title</code> と、既定の <code>status</code>・<code>tags</code> が入りました。</li><li>間違いは、最初の1つで止まらずに、全部が <code>issues</code> に入ります。<code>issue.path</code> は場所（<code>[&#x27;title&#x27;]</code>）で、<code>join(&#x27;.&#x27;)</code> で文字にしています。</li><li><code>Limit</code> は 5.2節で説明します。<code>transform(Number)</code> で数に変え、<code>pipe(…)</code> で、変えた後の値をもう一度確かめています。</li></ul>
+<div class="fig" id="zod-run">
+  <div class="fig-title">動かす: zod で入力を確かめる</div>
+  <p class="fig-note">教材と同じ zod 4.6.7 をページに入れて、<code>samples/zod-try.mjs</code> をそのまま動かします（<code>import</code> の行だけ除いています）。出力は Node.js で動かしたものと同じです。<code>inputs</code> を書き換えて試してください。最後に出る HTTP の形は、練習問題5の解答 <code>problemHandler</code> に、同じ <code>ZodError</code> を渡したときの 422 の本文です。</p>
+  <div class="runner" data-name="zod-try.mjs"><textarea aria-label="zod を試すコード">// 第25章 5節で書く、zod で入力を確かめるプログラムの完成形
+// 使い方（~/dev/part05/ch25-rest-api-design で）: node samples/zod-try.mjs   （サーバは使わない）
+
+z.config(z.locales.ja()); // 既定の文を日本語にする
+
+const CreateTask = z.strictObject({
+  title: z.string().trim().min(1, 'title を入力してください').max(100),
+  status: z.enum(['todo', 'doing', 'done']).default('todo'),
+  tags: z.array(z.string().trim().min(1)).max(5).default([]),
+});
+
+const inputs = [
+  { title: '  牛乳を買う ' },
+  { title: '', status: 'later' },
+  { title: 'x', owner: 'alice' },
+];
+for (const input of inputs) {
+  const r = CreateTask.safeParse(input);
+  if (r.success) {
+    console.log('OK  ', JSON.stringify(input), '→', JSON.stringify(r.data));
+  } else {
+    console.log('NG  ', JSON.stringify(input));
+    for (const issue of r.error.issues) console.log('     ', issue.path.join('.') || '(全体)', issue.message);
+  }
+}
+
+// クエリは文字列で届く。形を決めてから数にする
+const Limit = z.string().regex(/^[1-9][0-9]{0,2}$/, '1〜100 の整数').transform(Number).pipe(z.number().max(100));
+for (const text of ['20', '2e1', '500']) {
+  const r = Limit.safeParse(text);
+  console.log('limit', JSON.stringify(text), '→', r.success ? r.data : r.error.issues[0].message);
+}
+// 4節: ZodError を、練習問題5の problemHandler で problem+json にする
+const bad = CreateTask.safeParse({ title: ' ', tags: ['a', ''] });
+console.log(problemBody(bad.error));</textarea><script type="text/plain" class="prelude">const { ZodError } = z;
+// 練習問題5の模範解答: エラーを Problem Details（RFC 9457）の形にそろえる
+
+const TITLES = {
+  400: 'Bad Request',
+  401: 'Unauthorized',
+  403: 'Forbidden',
+  404: 'Not Found',
+  405: 'Method Not Allowed',
+  409: 'Conflict',
+  412: 'Precondition Failed',
+  413: 'Content Too Large',
+  415: 'Unsupported Media Type',
+  422: 'Unprocessable Content',
+  428: 'Precondition Required',
+  429: 'Too Many Requests',
+  500: 'Internal Server Error',
+};
+
+class HttpProblem extends Error {
+  constructor(status, { type = 'about:blank', title, detail, errors, headers } = {}) {
+    // 追加: 成功のステータスや、ありえない値で作れないようにする
+    if (!Number.isInteger(status) || status < 400 || status > 599) throw new RangeError(`HttpProblem の status は 400〜599 です: ${status}`);
+    super(detail ?? title ?? `HTTP ${status}`);
+    this.name = 'HttpProblem';
+    this.status = status;
+    this.type = type;
+    this.title = title;
+    this.detail = detail;
+    this.errors = errors;
+    this.headers = headers;
+  }
+}
+
+/** zod の path（['tags', 1]）を JSON Pointer（#/tags/1）にする。~ と / はエスケープ（RFC 6901） */
+function toPointer(path) {
+  return `#${path.map((p) => `/${String(p).replaceAll('~', '~0').replaceAll('/', '~1')}`).join('')}`;
+}
+
+/** 本文を作って送る。undefined の項目は出さない */
+function send(res, status, { type = 'about:blank', title, detail, instance, errors } = {}) {
+  const body = { type, title: title ?? TITLES[status] ?? 'Error', status };
+  if (detail !== undefined) body.detail = detail;
+  if (instance !== undefined) body.instance = instance;
+  if (errors !== undefined) body.errors = errors;
+  res.status(status).type('application/problem+json').send(JSON.stringify(body));
+}
+
+// body-parser（express.json の中身）のエラーの種類と、返すもの
+const BODY_ERRORS = {
+  'entity.parse.failed': [400, 'JSON の形が正しくありません'],
+  'entity.too.large': [413, 'ボディが大きすぎます'],
+  'charset.unsupported': [415, 'この文字コードは使えません。UTF-8 で送ってください'],
+  'encoding.unsupported': [415, 'この Content-Encoding は使えません'],
+  'request.aborted': [400, 'リクエストが途中で切れました'],
+};
+
+function notFound() {
+  return (req, res) => send(res, 404, { detail: `${req.method} ${req.path} はありません`, instance: req.originalUrl });
+}
+
+function problemHandler({ log = console.error } = {}) {
+  return (err, req, res, next) => {
+    if (res.headersSent) return next(err); // 追加: 途中まで送った後は、Express に任せて接続を切る
+    const instance = req.originalUrl;
+
+    if (err instanceof HttpProblem) {
+      if (err.headers) res.set(err.headers);
+      return send(res, err.status, { type: err.type, title: err.title, detail: err.detail, instance, errors: err.errors });
+    }
+    if (err instanceof ZodError) {
+      const errors = err.issues.map((i) => ({ pointer: toPointer(i.path), detail: i.message }));
+      return send(res, 422, { instance, errors });
+    }
+    if (BODY_ERRORS[err.type]) {
+      const [status, detail] = BODY_ERRORS[err.type];
+      return send(res, status, { detail, instance });
+    }
+    // Express やパッケージが付けた 400 番台（壊れた %xx の 400 など）。文は自分で書いたものではないので出さない
+    const status = err.status ?? err.statusCode;
+    if (Number.isInteger(status) && status >= 400 && status < 500) return send(res, status, { instance });
+
+    log(err); // 500 だけをログに書く
+    send(res, 500, { instance });
+  };
+}
+
+{ ZodError };
+function problemBody(err, url = '/api/tasks') {
+  let out = '';
+  const res = {
+    headersSent: false,
+    status(s) { out += `HTTP/1.1 ${s}\n`; return this; },
+    type(t) { out += `Content-Type: ${t}\n`; return this; },
+    set() { return this; },
+    send(body) { out += '\n' + JSON.stringify(JSON.parse(body), null, 2); return this; },
+  };
+  problemHandler({ log: () => {} })(err, { originalUrl: url, method: 'POST', path: url }, res, () => {});
+  return out;
+}
+</script></div>
+</div>
+<h3 id="s5-2">5.2 クエリは文字列で届く</h3>
+<p>クエリの値は、いつも文字列（か、その配列）です。<code>?limit=20</code> の <code>20</code> も文字列です。数にするために <code>z.coerce.number()</code> を使いたくなりますが、これは <code>Number()</code> と同じ変え方をするので、思わない値も通ります。</p>
+<div class="tbl"><table><tr><th>送られた値</th><th><code>z.coerce.number()</code></th><th>形を決めてから数にする</th></tr><tr><td><code>&#x27;20&#x27;</code></td><td>20</td><td>20</td></tr><tr><td><code>&#x27; 20 &#x27;</code></td><td>20</td><td>間違い</td></tr><tr><td><code>&#x27;2e1&#x27;</code>・<code>&#x27;0x14&#x27;</code></td><td>20</td><td>間違い</td></tr><tr><td><code>&#x27;&#x27;</code></td><td>0</td><td>間違い</td></tr><tr><td><code>[&#x27;1&#x27;, &#x27;2&#x27;]</code>（<code>?limit=1&amp;limit=2</code>）</td><td>間違い（<code>NaN</code>）</td><td>間違い</td></tr></table></div>
+<p>「URL に書いてあった文字」と「使った値」が違うと、キャッシュのキー、ログ、使う人の思っていることが、実際の動きとずれます。先に正規表現で形を決めてから、数にします。</p>
+<pre class="code js">const Limit = z.string().regex(/^[1-9][0-9]{0,2}$/, &#x27;1〜100 の整数&#x27;).transform(Number).pipe(z.number().max(100));</pre>
+<p>Express 5 のクエリの読み方（<code>simple</code>）では、<code>?a[b]=1</code> は <code>{ &#x27;a[b]&#x27;: &#x27;1&#x27; }</code> という名前の文字列で、入れ子のオブジェクトにはなりません（第23章）。それでも、同じ名前を2回書くと配列になるので、「1回だけ」も確かめます。これをまとめて書くのが練習問題6です。</p>
+<h3 id="s5-3">5.3 ミドルウェアにする</h3>
+<p>ルートごとに <code>safeParse</code> を書く代わりに、スキーマを受け取るミドルウェアにできます。</p>
+<pre class="code js">function validate(schemas) {
+  return (req, res, next) =&gt; {
+    req.valid = {};
+    for (const where of [&#x27;params&#x27;, &#x27;query&#x27;, &#x27;body&#x27;]) {
+      if (!schemas[where]) continue;
+      const r = schemas[where].safeParse(req[where] ?? {});
+      if (!r.success) return next(toProblem(where, r.error)); // ボディは 422、クエリとパスは 400
+      req.valid[where] = r.data;
+    }
+    next();
+  };
+}
+
+app.post(&#x27;/api/tasks&#x27;, validate({ body: CreateTask }), (req, res) =&gt; {
+  const task = tasks.create(req.valid.body); // 確かめた後の値だけを使う
+  res.status(201).location(`/api/tasks/${task.id}`).json(task);
+});</pre>
+<p>Express 5 の <code>req.query</code> は、読むたびに URL から作り直す値で、書き換えられません。確かめた後の値は <code>req.valid</code> のような別の場所に入れます。</p>
+<p>次のサンプルで確かめます（中身は読まなくてよい）。</p>
+<pre class="code sh">$ node samples/validate-demo.mjs
+$ curl -s -X POST -H &#x27;Content-Type: application/json&#x27; -d &#x27;{&quot;title&quot;:&quot;&quot;,&quot;dueDate&quot;:&quot;明日&quot;,&quot;owner&quot;:1}&#x27; http://127.0.0.1:9321/api/tasks</pre>
+<h3 id="s5-4">5.4 確かめた後の値だけを使う</h3>
+<p>いちばん大事な決まりは、<strong>確かめた後は <code>req.body</code> に戻らない</strong>ことです。</p>
+<pre class="code js">const r = UpdateTask.safeParse(req.body);
+if (!r.success) throw …;
+tasks.update(id, req.body); // ← 確かめたのに、確かめる前の値を使っている</pre>
+<p><code>z.object</code> は知らない項目を取り除いた <code>r.data</code> を返しますが、<code>req.body</code> には <code>id</code> や <code>createdAt</code> が残ったままです。これで、客が <code>{&quot;id&quot;: 1}</code> を送るだけで、別のタスクの id を書き換えられてしまいます（練習問題9の確認14・15）。項目を1つずつ選んで代入する書き方（<code>Object.assign(task, req.body)</code> の代わりに <code>task.title = data.title</code>）も、同じ理由で安全です。</p>
+<h2 id="s6" data-toc="6. ページ分け・絞り込み・並べ替え">6. ページ分け・絞り込み・並べ替え</h2>
+<h3 id="s6-1">6.1 上限を決める</h3>
+<p>一覧は、必ず件数の上限を決めます。タスクが 10 万件になったとき、<code>GET /tasks</code> で全部を返すと、サーバのメモリも、通信も、画面も困ります。<code>limit</code> の既定（20）と最大（100）を決めて、最大を超えたら 400 にします（黙って 100 にする API もありますが、使う人が「100 件しか来ない」ことに気づけるよう、この教材では断ります）。</p>
+<h3 id="s6-2">6.2 オフセットとカーソル</h3>
+<p>ページの分け方は、大きく2つあります。</p>
+<div class="tbl"><table><tr><th></th><th>オフセット</th><th>カーソル（キーセット）</th></tr><tr><td>書き方</td><td><code>?limit=20&amp;offset=40</code>（先頭から 40 件飛ばす）</td><td><code>?limit=20&amp;cursor=…</code>（前のページの最後より後ろ）</td></tr><tr><td>好きなページへ飛ぶ</td><td>できる（「5ページ目」）</td><td>できない（前から順に）</td></tr><tr><td>読んでいる間に増えたり消えたりすると</td><td>重なる・抜ける</td><td>ずれない</td></tr><tr><td>後ろのページの速さ</td><td>遅くなる（飛ばす分も数える）</td><td>変わらない（索引で探せる）</td></tr></table></div>
+<p>オフセットのずれは、サンプルで確かめられます。1ページ目を読んだ後に、新しいタスクが先頭に1つ増えると、2ページ目の最初に、1ページ目の最後と同じものがもう一度出ます。</p>
+<p>次のサンプルで確かめます（中身は読まなくてよい）。</p>
+<pre class="code sh">$ node samples/pagination-demo.mjs
+$ curl -s &#x27;http://127.0.0.1:9322/offset?limit=3&amp;offset=0&#x27;
+$ curl -s -X POST http://127.0.0.1:9322/add
+$ curl -s &#x27;http://127.0.0.1:9322/offset?limit=3&amp;offset=3&#x27;</pre>
+<p>カーソルは「前のページの最後の項目の、並べ替えの値」を覚えておき、次のページは「その値より後ろ」から始めます。</p>
+<pre class="code sh-file" data-cap="text">並べ方: createdAt の新しい順、同じなら id の大きい順
+1ページ目の最後: (createdAt: &#x27;2026-11-05T09:00:00Z&#x27;, id: 42)
+2ページ目: createdAt &lt; &#x27;…09:00:00Z&#x27;、または (createdAt が同じで id &lt; 42) のもの</pre>
+<ul><li><strong>並べ方を1通りに決める</strong>: <code>createdAt</code> が同じものがあると、どちらが先かが決まらず、境目で重なったり抜けたりします。最後に <code>id</code> で並べると、どの2つも順番が決まります</li><li><strong>カーソルの中身は客に作らせない</strong>: カーソルは、サーバが作って渡す「しおり」です。中身を読めても困りませんが、作り変えられると思わない条件になるので、第22章の署名を付けます</li><li><strong>次があるか</strong>: <code>limit + 1</code> 件を取ってみて、1件多ければ次のページがあります。次が無ければ <code>nextCursor</code> は <code>null</code> にします</li></ul>
+<p>データベースでは、この条件を <code>WHERE (created_at, id) &lt; ($1, $2) ORDER BY created_at DESC, id DESC LIMIT 21</code> と書き、索引を使って速く探せます（第6部 第30章）。メモリの配列で、これを書くのが練習問題7です。</p>
+<h3 id="s6-3">6.3 次のページの知らせ方</h3>
+<p>次のページの場所は、本文に入れるか、<code>Link</code> ヘッダ（RFC 8288）で知らせます。</p>
+<pre class="code sh-file" data-cap="http">HTTP/1.1 200 OK
+Link: &lt;/api/tasks?limit=20&amp;cursor=eyJ2Ijo…&gt;; rel=&quot;next&quot;
+Content-Type: application/json
+
+{ &quot;items&quot;: [ … ], &quot;nextCursor&quot;: &quot;eyJ2Ijo…&quot; }</pre>
+<p>この教材の成果物では、本文の <code>nextCursor</code> を使います（画面のコードから読みやすいため）。<code>Link</code> は GitHub の API などで使われている書き方です。</p>
+<h3 id="s6-4">6.4 絞り込みと並べ替え</h3>
+<ul><li>絞り込みの値は、選べるものを決めます（<code>status</code> は <code>todo</code>・<code>doing</code>・<code>done</code>）</li><li>並べ替えは <code>sort=-dueDate</code> のように、項目の名前と向き（<code>-</code> で逆順）にして、<strong>選べる項目を決めた表の中からだけ</strong>選ばせます。客が送った文字を SQL の <code>ORDER BY</code> にそのまま入れると、SQL インジェクション（第6部 第31章）になります</li><li>知らない名前のクエリ（打ち間違いの <code>?stauts=todo</code>）は、黙って無視せずに 400 にします。無視すると、使う人は「絞り込みが効かない」と悩みます</li></ul>
+<h2 id="s7" data-toc="7. ETag と If-Match（同時の書き換え）">7. ETag と If-Match（同時の書き換え）</h2>
+<h3 id="s7-1">7.1 後から書いた人が勝つ問題</h3>
+<p>A さんと B さんが、同じタスクを画面で開いたとします。A さんが題名を変えて保存し、その後に B さんが（A さんの変更を知らずに）締め切りを変えて保存すると、B さんの画面が持っていた古い題名で、A さんの変更が消えることがあります。第4部 第15章で見た「同時に書き直すと片方が消える」と同じ問題です。</p>
+<h3 id="s7-2">7.2 楽観的ロック</h3>
+<p>HTTP には、これを見つける仕組みがあります。</p>
+<ol><li>GET の応答に、今の版を表す <code>ETag</code> を付ける（第2部 第7章）</li><li>変えるときは、見ていた版を <code>If-Match</code> に入れて送ってもらう</li><li>サーバは、今の版と <code>If-Match</code> が違えば 412 を返し、変えない</li></ol>
+<pre class="code sh-file" data-cap="http">GET /api/tasks/1                           → 200, ETag: &quot;1&quot;
+PATCH /api/tasks/1, If-Match: &quot;1&quot;          → 200, ETag: &quot;2&quot;（A さん）
+PATCH /api/tasks/1, If-Match: &quot;1&quot;          → 412（B さん。誰かが先に変えた）
+PATCH /api/tasks/1（If-Match なし）         → 428（どの版を見たのか、送ってほしい）</pre>
+<p>「ぶつかることは少ないので、先にロックせず、ぶつかったときに断る」ので、<strong>楽観的ロック</strong>と呼びます。B さんの画面は、412 を受け取ったら読み直して、「他の人が先に変更しました」と知らせます。</p>
+<p>次のサンプルで確かめます（中身は読まなくてよい）。</p>
+<pre class="code sh">$ node samples/etag-demo.mjs
+$ curl -si http://127.0.0.1:9323/api/tasks/1 | grep -iE &#x27;^(etag|HTTP)&#x27;</pre>
+<div class="try" id="try-s7-2"><p><span class="hands">手を動かす</span>版の数から ETag を作り、<code>If-Match</code> を確かめる <code>etag-lock.mjs</code> を作ります（完成形は <a href="#f-samples-etag-lock-mjs">samples/etag-lock.mjs</a>）。</p><label class="check"><input type="checkbox" data-done="s7-2">やった</label></div>
+<pre class="code js">import express from &#x27;express&#x27;;
+
+const PORT = 9327;
+const app = express();
+app.disable(&#x27;x-powered-by&#x27;);
+app.set(&#x27;etag&#x27;, false); // Express の自動の（弱い）ETag を止めて、自分で付ける
+app.use(express.json());
+
+const task = { id: 1, title: &#x27;牛乳を買う&#x27;, version: 1 };
+const etagOf = (t) =&gt; `&quot;${t.version}&quot;`; // 強い ETag
+
+app.get(&#x27;/api/tasks/1&#x27;, (req, res) =&gt; {
+  res.set(&#x27;ETag&#x27;, etagOf(task)).json(task);
+});
+
+app.patch(&#x27;/api/tasks/1&#x27;, (req, res) =&gt; {
+  const ifMatch = req.get(&#x27;if-match&#x27;);
+  if (ifMatch === undefined) {
+    return res.status(428).json({ error: &#x27;If-Match を付けてください&#x27; });
+  }
+  if (ifMatch !== etagOf(task)) {
+    return res.status(412).json({ error: &#x27;他の人が先に変えました。読み直してください&#x27; });
+  }
+  if (typeof req.body?.title === &#x27;string&#x27;) task.title = req.body.title;
+  task.version += 1;
+  res.set(&#x27;ETag&#x27;, etagOf(task)).json(task);
+});
+
+app.listen(PORT, &#x27;127.0.0.1&#x27;, () =&gt; console.log(`http://127.0.0.1:${PORT}/ で待っています（Ctrl+C で止める）`));</pre>
+<div class="sim" data-sim="te-s7-2-1"></div>
+<ul><li>2回目の PATCH は、A さんと B さんの B さんです。古い版 <code>&quot;1&quot;</code> を見ていたので 412 になり、A さんの変更は消えません。</li><li><code>curl -X PATCH</code> は、メソッドを PATCH にして送るオプションです。</li><li>ここでは <code>If-Match</code> を「文字列が同じか」で比べています。仕様どおりの比べ方（<code>*</code> や、いくつも並べたもの）は、練習問題8で作ります。</li></ul>
+<h3 id="s7-3">7.3 ETag の作り方</h3>
+<ul><li>Express は、本文のハッシュから<strong>弱い ETag</strong>（<code>W/&quot;…&quot;</code>）を自動で付けます。キャッシュの確かめ（<code>If-None-Match</code> と 304）には使えますが、<code>If-Match</code> には強い ETag が要ります（RFC 9110 13.1.1）</li><li>この教材では、タスクに <code>version</code>（変えるたびに 1 増える数）を持たせ、<code>&quot;3&quot;</code> のような強い ETag を自分で作ります。<code>app.set(&#x27;etag&#x27;, false)</code> で自動の ETag を止めます</li><li>データベースでは、<code>UPDATE tasks SET …, version = version + 1 WHERE id = $1 AND version = $2</code> のように、「確かめて変える」を1つの SQL で書きます（第6部 第30章）。確かめてから変えるまでの間に、別の人が変えることを防ぐためです</li></ul>
+<h3 id="s7-4">7.4 If-None-Match と 304</h3>
+<p><code>If-None-Match</code> に ETag を入れた GET は、変わっていなければ 304（本文なし）になります。画面が「前に読んだものから変わったか」を安く確かめられます。</p>
+<p><code>If-Match</code> と <code>If-None-Match</code> を、仕様どおりに（ETag の並び、<code>*</code>、強い比べ方と弱い比べ方、確かめる順番）書くのが練習問題8です。</p>
+<div class="fig" id="pre-lab">
+  <div class="fig-title">試す: If-Match と If-None-Match</div>
+  <p class="fig-note">練習問題8の解答 <code>evaluatePreconditions</code>（RFC 9110 13.2.2 の順番で確かめる）をそのまま動かします。今のタスクの ETag は <code>"3"</code> とします。ヘッダの欄を空にすると「送らない」です。</p>
+  <div class="kv">
+    <label for="pre-method">メソッド</label>
+    <select class="input" id="pre-method"><option>PATCH</option><option>GET</option><option>HEAD</option><option>PUT</option><option>DELETE</option></select>
+    <label for="pre-im">If-Match</label><input class="input" id="pre-im" value='"2"' spellcheck="false" autocomplete="off">
+    <label for="pre-inm">If-None-Match</label><input class="input" id="pre-inm" value="" spellcheck="false" autocomplete="off">
+  </div>
+  <div class="row">
+    <label><input type="checkbox" id="pre-exists" checked> タスクがある（ETag "3"）</label>
+    <label><input type="checkbox" id="pre-req" checked> If-Match を必ず求める（requireIfMatch）</label>
+  </div>
+  <div class="row">
+    <button class="chip" type="button" data-p='PATCH|"3"|'>今の版で PATCH</button>
+    <button class="chip" type="button" data-p='PATCH|"2"|'>古い版で PATCH</button>
+    <button class="chip" type="button" data-p='PATCH|W/"3"|'>W/"3" で PATCH</button>
+    <button class="chip" type="button" data-p='PATCH||'>何も付けずに PATCH</button>
+    <button class="chip" type="button" data-p='GET||W/"3"'>GET と If-None-Match</button>
+    <button class="chip" type="button" data-p='PUT||*'>PUT と If-None-Match: *</button>
+    <button class="chip" type="button" data-p='DELETE|"1", "3"|'>並べた If-Match</button>
+  </div>
+  <div class="verdict" id="pre-out" aria-live="polite"></div>
+</div>
+<h2 id="s8" data-toc="8. 冪等キー（POST の送り直し）">8. 冪等キー（POST の送り直し）</h2>
+<h3 id="s8-1">8.1 送り直すと二重にできる</h3>
+<p>スマホの電波が悪いところで「作る」を押すと、リクエストはサーバに届いて、タスクができたのに、応答が届かないことがあります。画面からは、成功したのか失敗したのか分かりません。もう一度送ると、2つできます。POST は冪等ではないので、HTTP のクライアントも勝手には送り直しません。</p>
+<h3 id="s8-2">8.2 Idempotency-Key</h3>
+<p>これを防ぐために、画面は「作る」ボタンを押したときに乱数のキーを作り、<code>Idempotency-Key</code> ヘッダに入れて送ります。送り直すときは、同じキーを使います。</p>
+<pre class="code sh-file" data-cap="http">POST /api/tasks
+Idempotency-Key: 5f0c2c1e-8a8b-4c1e-9a77-3e0b1a2f6d10
+Content-Type: application/json
+
+{ &quot;title&quot;: &quot;牛乳&quot; }</pre>
+<p>サーバは、キーごとに「1回目の応答」を覚えておきます。</p>
+<div class="tbl"><table><tr><th>来たもの</th><th>返すもの</th></tr><tr><td>初めてのキー</td><td>ふつうに作り、応答を覚える</td></tr><tr><td>覚えているキー、同じ中身</td><td>作らずに、覚えている応答をもう一度返す（<code>Idempotent-Replayed: true</code>）</td></tr><tr><td>覚えているキー、別の中身</td><td>422（キーの取り違え）</td></tr><tr><td>1回目をまだ処理中</td><td>409</td></tr></table></div>
+<ul><li>「同じ中身か」は、メソッド・URL・ボディをまとめたハッシュ（SHA-256）で比べます</li><li>サーバの失敗（500）や、入力の間違い（422）は覚えません。送り直して、やり直せるようにするためです</li><li>覚えておく期間を決めます（24 時間など）。本物は、データベースに、期限つきで置きます（第6部 第30章）。Stripe などの決済の API が、この方法を使っています</li><li><code>Idempotency-Key</code> ヘッダは、IETF で標準にするための案が話し合われています</li></ul>
+<p>次のサンプルで確かめます（中身は読まなくてよい）。</p>
+<pre class="code sh">$ node samples/idempotency-demo.mjs</pre>
+<p>第12部 第64章のバックグラウンドジョブでも、「二重に実行されても困らない作り方」として、同じ考え方を使います。</p>
+<h2 id="s9" data-toc="9. バージョンと API の説明書">9. バージョンと API の説明書</h2>
+<h3 id="s9-1">9.1 壊さずに変える</h3>
+<p>一度公開した API を使っている画面やサーバがあると、形を変えるだけで、それらが壊れます。</p>
+<ul><li><strong>壊さない変更</strong>: 項目を足す、選べる値を足す（ただし、使う側が「知らない値」に備えているとき）、新しいエンドポイントを足す</li><li><strong>壊す変更</strong>: 項目の名前を変える、消す、型を変える、ステータスを変える、必須の入力を足す</li></ul>
+<p>壊す変更が要るときは、新しい版を作り、古い版をしばらく残します。URL に版を入れる（<code>/v1/tasks</code>）のが、いちばん分かりやすい方法です。ほかに、ヘッダ（<code>Accept: application/vnd.example.v2+json</code>）で選ぶ方法もあります。この教材の成果物は、画面と API を自分で両方作るので、版は入れずに進めます。</p>
+<h3 id="s9-2">9.2 OpenAPI</h3>
+<p>API の説明書を、決まった形（YAML か JSON）で書く方法に <strong>OpenAPI</strong> があります。</p>
+<pre class="code sh-file" data-cap="yaml">paths:
+  /tasks/{id}:
+    get:
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer, minimum: 1 } }
+      responses:
+        &#x27;200&#x27;: { description: タスク, content: { application/json: { schema: { $ref: &#x27;#/components/schemas/Task&#x27; } } } }
+        &#x27;404&#x27;: { description: 無い, content: { application/problem+json: { schema: { $ref: &#x27;#/components/schemas/Problem&#x27; } } } }</pre>
+<p>OpenAPI の説明書から、画面を作る人が試せるページ（Swagger UI など）を作ったり、呼ぶ側のコードや型を作ったりできます。zod のスキーマから OpenAPI を作るライブラリもあります。この章では書き方を見るだけにして、第28章で、スキーマから説明書を作るフレームワーク（Fastify など）と比べます。</p>
+<h2 id="s10" data-toc="10. 第4部の部品・Flask との対応">10. 第4部の部品・Flask との対応</h2>
+<div class="tbl"><table><tr><th>やりたいこと</th><th>Flask</th><th>第4部</th><th>この章（Express）</th></tr><tr><td>ステータスを決める</td><td><code>return body, 201</code></td><td><code>send(res, 201, …)</code></td><td><code>res.status(201).json(…)</code></td></tr><tr><td>作った場所を知らせる</td><td><code>return body, 201, {&#x27;Location&#x27;: url}</code></td><td><code>res.setHeader(&#x27;Location&#x27;, …)</code></td><td><code>res.location(url)</code></td></tr><tr><td>エラーを投げて止める</td><td><code>abort(404)</code></td><td><code>throw new HttpError(404)</code></td><td><code>throw new HttpProblem(404, …)</code></td></tr><tr><td>エラーの形をそろえる</td><td><code>@app.errorhandler(HTTPException)</code></td><td><code>createApp</code> の <code>catch</code></td><td><code>problemHandler()</code>（problem+json）</td></tr><tr><td>入力の確かめ</td><td><code>if</code> か pydantic・marshmallow</td><td><code>if</code> の列（第20章）</td><td>zod の <code>safeParse</code></td></tr><tr><td>クエリを読む</td><td><code>request.args.get(&#x27;limit&#x27;, type=int)</code></td><td><code>URLSearchParams</code></td><td><code>req.query</code> を zod で確かめる</td></tr><tr><td>ページ分け</td><td>Flask-SQLAlchemy の <code>paginate()</code>（オフセット）</td><td>—</td><td>カーソル（<code>paginate</code> と署名）</td></tr><tr><td>ETag</td><td><code>response.set_etag()</code>、<code>make_conditional()</code></td><td>第19章の静的ファイル</td><td>自分で <code>version</code> から作る</td></tr></table></div>
+<p><code>request.args.get(&#x27;limit&#x27;, type=int)</code> は、<code>int()</code> で変えられなければ、黙って既定の値（<code>None</code>）を返します。間違いを知らせないので、<code>z.coerce.number()</code> と同じ注意が要ります。</p>
+<h2 id="summary" data-toc="まとめ">まとめ</h2>
+<ul><li>URL は「もの」（複数形の名詞と id）、することはメソッドで表す。入れ子は1段まで。絞り込み・並べ替え・ページはクエリ。</li><li>GET は安全、PUT・DELETE は冪等。この約束を、ブラウザやプロキシが前提にしている。GET で何かを変えない。</li><li>成功も失敗も、ステータスで伝える。作ったら 201 と <code>Location</code>、本文が無ければ 204、URL の間違いは 400、中身の間違いは 422。</li><li>エラーは <code>application/problem+json</code>（RFC 9457）にそろえ、最後のエラーハンドラ1つで作る。500 では中の文を見せない。</li><li>入力は zod で確かめ、確かめた後の値（<code>r.data</code>）だけを使う。クエリは文字列で届くので、形を決めてから数にする。知らない名前は断る。</li><li>一覧には上限を決める。カーソルでページを分けると、読んでいる間に増えてもずれない。並べ方は id で1通りに決め、カーソルには署名を付ける。</li><li>同時の書き換えは、強い ETag と <code>If-Match</code> で見つけ、412 で断る。条件が無ければ 428。</li><li>POST の送り直しには <code>Idempotency-Key</code>。1回目の応答を覚えて、同じものを返す。</li></ul>
+<h2 id="practice" data-toc="練習問題へ">練習問題</h2>
+<p><a href="#exercises">exercises/README.md</a> に9問あります（基本4問・応用2問・発展3問）。解答は <a href="#exercises">solutions/README.md</a> です。</p>
+<h2 id="refs" data-toc="参考資料">参考資料</h2>
+<ul><li>RFC 9110「HTTP Semantics」（メソッドの性質 9.2、条件つきリクエスト 13、ステータス 15）: <a href="https://www.rfc-editor.org/rfc/rfc9110" target="_blank" rel="noopener">https://www.rfc-editor.org/rfc/rfc9110</a></li><li>RFC 9457「Problem Details for HTTP APIs」: <a href="https://www.rfc-editor.org/rfc/rfc9457" target="_blank" rel="noopener">https://www.rfc-editor.org/rfc/rfc9457</a></li><li>RFC 6901「JSON Pointer」: <a href="https://www.rfc-editor.org/rfc/rfc6901" target="_blank" rel="noopener">https://www.rfc-editor.org/rfc/rfc6901</a></li><li>RFC 6585（428・429）: <a href="https://www.rfc-editor.org/rfc/rfc6585" target="_blank" rel="noopener">https://www.rfc-editor.org/rfc/rfc6585</a></li><li>RFC 8288「Web Linking」（Link ヘッダ）: <a href="https://www.rfc-editor.org/rfc/rfc8288" target="_blank" rel="noopener">https://www.rfc-editor.org/rfc/rfc8288</a></li><li>RFC 7396「JSON Merge Patch」: <a href="https://www.rfc-editor.org/rfc/rfc7396" target="_blank" rel="noopener">https://www.rfc-editor.org/rfc/rfc7396</a></li><li>IETF「The Idempotency-Key HTTP Header Field」（案）: <a href="https://datatracker.ietf.org/doc/draft-ietf-httpapi-idempotency-key-header/" target="_blank" rel="noopener">https://datatracker.ietf.org/doc/draft-ietf-httpapi-idempotency-key-header/</a></li><li>zod 公式: <a href="https://zod.dev/" target="_blank" rel="noopener">https://zod.dev/</a></li><li>OpenAPI Specification: <a href="https://spec.openapis.org/oas/latest.html" target="_blank" rel="noopener">https://spec.openapis.org/oas/latest.html</a></li><li>MDN「HTTP レスポンスステータスコード」: <a href="https://developer.mozilla.org/ja/docs/Web/HTTP/Status" target="_blank" rel="noopener">https://developer.mozilla.org/ja/docs/Web/HTTP/Status</a></li><li>MDN「If-Match」: <a href="https://developer.mozilla.org/ja/docs/Web/HTTP/Headers/If-Match" target="_blank" rel="noopener">https://developer.mozilla.org/ja/docs/Web/HTTP/Headers/If-Match</a></li><li>Stripe「Idempotent requests」: <a href="https://docs.stripe.com/api/idempotent_requests" target="_blank" rel="noopener">https://docs.stripe.com/api/idempotent_requests</a></li><li>Flask「Handling Application Errors」: <a href="https://flask.palletsprojects.com/en/stable/errorhandling/" target="_blank" rel="noopener">https://flask.palletsprojects.com/en/stable/errorhandling/</a></li></ul>
+<div class="pager"><a href="../../ch24-middleware/html/index.html">← 前: 第24章 ミドルウェア</a><a href="../../ch26-app-structure/html/index.html">次: 第26章 アプリケーションの構成 →</a></div>
+</article>
+</section>
+<section class="view" id="view-exercises" data-view="exercises" hidden>
+<article>
+<h2 id="ex-top" data-toc="問題の一覧">第25章 練習問題</h2>
+<p>本文（<a href="#text">../README.md</a>）の「手を動かす」を終えてから取り組んでください。模範解答は <a href="#exercises">../solutions/README.md</a> にあります。
+この練習問題は <code>~/dev/part05/ch25-rest-api-design/exercises/</code> で行います。最初に <code>cd exercises</code> で移動してください（<code>cd ~/dev/part05/ch25-rest-api-design/exercises</code> と打っても構いません）。</p>
+<div class="tbl"><table class="ex-table"><tr><th>問題</th><th>種類</th><th>テーマ</th><th>本文の節</th></tr><tr><td><a href="#ex1">1</a></td><td><span class="badge b-basic">基本</span></td><td>Problem Details の本文を作る</td><td>4</td></tr><tr><td><a href="#ex2">2</a></td><td><span class="badge b-basic">基本</span></td><td>タスクを作るときの入力を zod で書く</td><td>5</td></tr><tr><td><a href="#ex3">3</a></td><td><span class="badge b-basic">基本</span></td><td><code>limit</code> を確かめ、次のページの URL を作る</td><td>5.2, 6</td></tr><tr><td><a href="#ex4">4</a></td><td><span class="badge b-basic">基本</span></td><td>API の設計をレビューして、直す（調べる問題）</td><td>2, 3, 4</td></tr><tr><td><a href="#ex5">5</a></td><td><span class="badge b-app">応用</span></td><td>エラーを Problem Details の形にそろえる <code>problemHandler</code></td><td>4</td></tr><tr><td><a href="#ex6">6</a></td><td><span class="badge b-app">応用</span></td><td>一覧のクエリを zod で確かめる <code>parseListQuery</code></td><td>5, 6</td></tr><tr><td><a href="#ex7">7</a></td><td><span class="badge b-adv">発展</span></td><td>カーソルでページを分ける <code>paginate</code></td><td>6</td></tr><tr><td><a href="#ex8">8</a></td><td><span class="badge b-adv">発展</span></td><td><code>If-Match</code>・<code>If-None-Match</code> を正しく確かめる</td><td>7</td></tr><tr><td><a href="#ex9">9</a></td><td><span class="badge b-adv">発展</span></td><td>ステータスコードと応答の形のバグを直す</td><td>3, 4, 5</td></tr></table></div>
+<p><strong>発展</strong>（7〜9）は、少し長めの問題です。できなくても次の章に進んでかまいません。</p>
+<ul><li>問題1〜3・5〜8: <code>○○.mjs</code> の「ここを書く」を埋め、<code>node --test ○○.test.mjs</code> ですべてのテストが通れば完成です。最初は、問題5が 12 個中 11 個、問題6が 10 個中 9 個、問題7が 9 個すべて、問題8が 12 個中 9 個失敗します。</li><li>問題9は <code>bash check-design.sh</code> で確かめます（最初は 20 個中 17 個失敗）。</li><li>問題6・9は、<code>../samples/http-problem.mjs</code> と <code>../samples/tasks-db.mjs</code> を使います。問題7は、第4部で作った <code>../../lib/signed.mjs</code> を使います。</li></ul>
+<h3 id="ex-check" data-toc="模範解答の確かめ方">模範解答の確かめ方</h3>
+<div class="tbl"><table><tr><th>問題</th><th>解答のファイル</th><th>確かめ方（<code>~/dev/part05/ch25-rest-api-design/exercises</code> で実行）</th></tr><tr><td>1</td><td><a href="#f-solutions-problem-json-mjs">problem-json.mjs</a></td><td><code>MODULE=../solutions/problem-json.mjs node --test problem-json.test.mjs</code></td></tr><tr><td>2</td><td><a href="#f-solutions-task-schema-mjs">task-schema.mjs</a></td><td><code>MODULE=../solutions/task-schema.mjs node --test task-schema.test.mjs</code></td></tr><tr><td>3</td><td><a href="#f-solutions-limit-mjs">limit.mjs</a></td><td><code>MODULE=../solutions/limit.mjs node --test limit.test.mjs</code></td></tr><tr><td>4</td><td>このページ</td><td>—</td></tr><tr><td>5</td><td><a href="#f-solutions-problem-mjs">problem.mjs</a></td><td><code>MODULE=../solutions/problem.mjs node --test problem.test.mjs</code></td></tr><tr><td>6</td><td><a href="#f-solutions-query-mjs">query.mjs</a></td><td><code>MODULE=../solutions/query.mjs node --test query.test.mjs</code></td></tr><tr><td>7</td><td><a href="#f-solutions-cursor-mjs">cursor.mjs</a></td><td><code>MODULE=../solutions/cursor.mjs node --test cursor.test.mjs</code></td></tr><tr><td>8</td><td><a href="#f-solutions-preconditions-mjs">preconditions.mjs</a></td><td><code>MODULE=../solutions/preconditions.mjs node --test preconditions.test.mjs</code></td></tr><tr><td>9</td><td><a href="#f-solutions-design-api-mjs">design-api.mjs</a></td><td><code>bash check-design.sh ../solutions/design-api.mjs</code></td></tr></table></div>
+<p><code>MODULE=ファイル</code> を前に付けると、テストが読み込むファイルを、自分のものから模範解答に切り替えられます。</p>
+<div class="toolbar"><button class="btn" id="open-all">解答をすべて開く</button><button class="btn" id="close-all">解答をすべて閉じる</button></div>
+<div class="ex" id="ex1">
+<h3 data-toc="1 Problem Details の本文を作る"><span class="badge b-basic">基本</span>問題1 Problem Details の本文を作る<label class="check"><input type="checkbox" data-done="ex1">できた</label></h3>
+<div class="meta">本文 4 ／ 使うファイル: <a href="#f-exercises-problem-json-mjs">problem-json.mjs</a>、<a href="#f-exercises-problem-json-test-mjs">problem-json.test.mjs</a></div>
+<p><a href="#f-exercises-problem-json-mjs">problem-json.mjs</a> に、2つの関数を作ってください（本文4.1節）。</p>
+<ul><li><strong><code>problem(status, { detail, instance })</code></strong>: Problem Details の本文のオブジェクトを返す
+<ul><li><code>problem(404)</code> → <code>{ type: &#x27;about:blank&#x27;, title: &#x27;Not Found&#x27;, status: 404 }</code></li><li><code>title</code> はステータスの名前（<code>http.STATUS_CODES[status]</code>）</li><li><code>detail</code>・<code>instance</code> は、渡されたときだけ入れる（無ければキーごと入れない）</li></ul></li><li><strong><code>toErrors(issues)</code></strong>: zod の <code>issues</code>（<code>[{ path: [&#x27;tags&#x27;, 1], message: &#x27;…&#x27; }, …]</code>）を、<code>[{ pointer: &#x27;#/tags/1&#x27;, detail: &#x27;…&#x27; }, …]</code> にする
+<ul><li><code>pointer</code> は <code>&#x27;#/&#x27;</code> の後に、<code>path</code> を <code>/</code> でつないだもの</li></ul></li></ul>
+<div class="sim" data-sim="ex-ex1-1"></div>
+<details class="hint"><summary>ヒント</summary><div class="inner"><ul><li>本文4節の <code>problem-api.mjs</code> の <code>sendProblem</code> の中身を、オブジェクトを返す関数にしたものです。</li><li>配列を <code>/</code> でつなぐのは <code>path.join(&#x27;/&#x27;)</code>、配列の1つずつを変えるのは <code>map</code> です。</li></ul></div></details>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<pre class="code js">import http from &#x27;node:http&#x27;;
+
+export function problem(status, { detail, instance } = {}) {
+  const body = { type: &#x27;about:blank&#x27;, title: http.STATUS_CODES[status] ?? &#x27;Error&#x27;, status };
+  if (detail !== undefined) body.detail = detail;
+  if (instance !== undefined) body.instance = instance;
+  return body;
+}
+
+export function toErrors(issues) {
+  return issues.map((issue) =&gt; ({
+    pointer: &#x27;#/&#x27; + issue.path.join(&#x27;/&#x27;),
+    detail: issue.message,
+  }));
+}</pre>
+<ul><li><code>{ detail, instance } = {}</code> は、2つ目の引数が無いときに <code>{}</code> を使い、その中から <code>detail</code> と <code>instance</code> を取り出す書き方です。</li><li><code>detail: undefined</code> のままキーを入れても、<code>JSON.stringify</code> は出しません。それでもキーを入れないのは、テストや画面のコードで「キーがあるか」を見たときに迷わないためです。</li><li>名前に <code>/</code> や <code>~</code> を含むときの正しい書き方（<code>~1</code>・<code>~0</code>）は、問題5で扱います。</li></ul>
+<div class="ans-file" id="f-solutions-problem-json-mjs"><pre class="code js" data-cap="solutions/problem-json.mjs">// 練習問題1 の模範解答
+import http from &#x27;node:http&#x27;;
+
+export function problem(status, { detail, instance } = {}) {
+  const body = { type: &#x27;about:blank&#x27;, title: http.STATUS_CODES[status] ?? &#x27;Error&#x27;, status };
+  if (detail !== undefined) body.detail = detail;
+  if (instance !== undefined) body.instance = instance;
+  return body;
+}
+
+export function toErrors(issues) {
+  return issues.map((issue) =&gt; ({
+    pointer: &#x27;#/&#x27; + issue.path.join(&#x27;/&#x27;),
+    detail: issue.message,
+  }));
+}</pre></div>
+</div></details>
+</div>
+<div class="ex" id="ex2">
+<h3 data-toc="2 タスクを作るときの入力を zod で書く"><span class="badge b-basic">基本</span>問題2 タスクを作るときの入力を zod で書く<label class="check"><input type="checkbox" data-done="ex2">できた</label></h3>
+<div class="meta">本文 5 ／ 使うファイル: <a href="#f-exercises-task-schema-mjs">task-schema.mjs</a>、<a href="#f-exercises-task-schema-test-mjs">task-schema.test.mjs</a></div>
+<p><code>POST /api/tasks</code> の入力の形を、zod のスキーマ <code>CreateTask</code> にして、<a href="#f-exercises-task-schema-mjs">task-schema.mjs</a> から <code>export</code> してください（本文5.1節）。</p>
+<div class="tbl"><table><tr><th>項目</th><th>決まり</th></tr><tr><td><code>title</code></td><td>文字列。前後の空白を取って 1〜100 文字。空のときの文は <code>title を入力してください</code></td></tr><tr><td><code>status</code></td><td><code>todo</code>・<code>doing</code>・<code>done</code> のどれか。無ければ <code>todo</code></td></tr><tr><td><code>dueDate</code></td><td>無くてよい。あれば <code>YYYY-MM-DD</code> の正しい日付</td></tr><tr><td><code>tags</code></td><td>空でない文字列の配列で、5 個まで。前後の空白は取る。無ければ <code>[]</code></td></tr><tr><td>ほかの項目</td><td>間違い（知らない項目は断る）</td></tr></table></div>
+<div class="sim" data-sim="ex-ex2-1"></div>
+<details class="hint"><summary>ヒント</summary><div class="inner"><ul><li>本文5節の <code>zod-try.mjs</code> の <code>CreateTask</code> に、<code>dueDate</code> を足したものです。</li><li>日付は <code>z.iso.date()</code>、無くてよいものは <code>.optional()</code>、既定の値は <code>.default(値)</code> です。</li><li>知らない項目を断るので、<code>z.object</code> ではなく <code>z.strictObject</code> を使います。</li></ul></div></details>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<pre class="code js">import { z } from &#x27;zod&#x27;;
+
+export const CreateTask = z.strictObject({
+  title: z.string().trim().min(1, &#x27;title を入力してください&#x27;).max(100, &#x27;title は 100 文字までです&#x27;),
+  status: z.enum([&#x27;todo&#x27;, &#x27;doing&#x27;, &#x27;done&#x27;]).default(&#x27;todo&#x27;),
+  dueDate: z.iso.date().optional(),
+  tags: z.array(z.string().trim().min(1)).max(5).default([]),
+});</pre>
+<ul><li><code>.trim()</code> は確かめる<strong>前</strong>に空白を取ります。だから <code>&#x27;   &#x27;</code> は空になり、<code>min(1)</code> で断られます。</li><li><code>z.iso.date()</code> は形（<code>YYYY-MM-DD</code>）だけでなく、<code>2026-13-01</code> のような無い日付も断ります。</li><li>確かめた後は、<code>safeParse</code> の <code>data</code>（空白を取り、既定の値を入れたもの）だけを使います（本文5.4節）。</li></ul>
+<div class="ans-file" id="f-solutions-task-schema-mjs"><pre class="code js" data-cap="solutions/task-schema.mjs">// 練習問題2 の模範解答
+import { z } from &#x27;zod&#x27;;
+
+export const CreateTask = z.strictObject({
+  title: z.string().trim().min(1, &#x27;title を入力してください&#x27;).max(100, &#x27;title は 100 文字までです&#x27;),
+  status: z.enum([&#x27;todo&#x27;, &#x27;doing&#x27;, &#x27;done&#x27;]).default(&#x27;todo&#x27;),
+  dueDate: z.iso.date().optional(),
+  tags: z.array(z.string().trim().min(1)).max(5).default([]),
+});</pre></div>
+</div></details>
+</div>
+<div class="ex" id="ex3">
+<h3 data-toc="3 limit を確かめ、次のページの URL を作る"><span class="badge b-basic">基本</span>問題3 limit を確かめ、次のページの URL を作る<label class="check"><input type="checkbox" data-done="ex3">できた</label></h3>
+<div class="meta">本文 5.2, 6 ／ 使うファイル: <a href="#f-exercises-limit-mjs">limit.mjs</a>、<a href="#f-exercises-limit-test-mjs">limit.test.mjs</a></div>
+<p>一覧の API で使う2つの関数を、<a href="#f-exercises-limit-mjs">limit.mjs</a> に作ってください（本文5.2節・6節）。</p>
+<ul><li><strong><code>parseLimit(value)</code></strong>: <code>req.query.limit</code> を確かめる
+<ul><li>無い（<code>undefined</code>）なら <code>{ ok: true, value: 20 }</code></li><li><code>&#x27;1&#x27;</code>〜<code>&#x27;100&#x27;</code> の整数の形なら <code>{ ok: true, value: 数 }</code></li><li>それ以外（<code>&#x27;0&#x27;</code>、<code>&#x27;101&#x27;</code>、<code>&#x27;&#x27;</code>、<code>&#x27; 20&#x27;</code>、<code>&#x27;2e1&#x27;</code>、<code>&#x27;05&#x27;</code>、配列など）は <code>{ ok: false }</code></li></ul></li><li><strong><code>nextLink(pathname, query, nextCursor)</code></strong>: 次のページの URL を作る
+<ul><li><code>nextCursor</code> が <code>null</code> なら <code>null</code>（次のページが無い）</li><li>それ以外は、今のクエリ（<code>query</code>）を残したまま、<code>cursor</code> を <code>nextCursor</code> にした URL</li><li><code>nextLink(&#x27;/api/tasks&#x27;, { status: &#x27;todo&#x27;, limit: &#x27;20&#x27; }, &#x27;abc&#x27;)</code> → <code>&#x27;/api/tasks?status=todo&amp;limit=20&amp;cursor=abc&#x27;</code></li></ul></li></ul>
+<div class="sim" data-sim="ex-ex3-1"></div>
+<details class="hint"><summary>ヒント</summary><div class="inner"><ul><li><code>parseLimit</code> の形は、本文5.2節の正規表現 <code>/^[1-9][0-9]{0,2}$/</code> で確かめてから <code>Number</code> にし、100 以下かを見ます。</li><li><code>new URLSearchParams(query)</code> でオブジェクトからクエリを作り、<code>set(&#x27;cursor&#x27;, 値)</code> で入れ（あれば置き換え）ます。<code>`${params}`</code> で <code>a=1&amp;b=2</code> の形の文字列になり、値は URL 用にエンコードされます。</li></ul></div></details>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<pre class="code js">export function parseLimit(value) {
+  if (value === undefined) return { ok: true, value: 20 };
+  if (typeof value !== &#x27;string&#x27; || !/^[1-9][0-9]{0,2}$/.test(value)) return { ok: false };
+  const n = Number(value);
+  return n &lt;= 100 ? { ok: true, value: n } : { ok: false };
+}
+
+export function nextLink(pathname, query, nextCursor) {
+  if (nextCursor === null) return null;
+  const params = new URLSearchParams(query);
+  params.set(&#x27;cursor&#x27;, nextCursor);
+  return `${pathname}?${params}`;
+}</pre>
+<ul><li><code>typeof value !== &#x27;string&#x27;</code> で、<code>?limit=1&amp;limit=2</code> の配列も断れます。</li><li><code>params.set</code> は、同じ名前があれば置き換え、無ければ後ろに足します。<code>append</code> だと、古い <code>cursor</code> も残って2つになります。</li><li>問題6の <code>parseListQuery</code> は、同じことを zod のスキーマで、ほかのクエリといっしょに確かめます。</li></ul>
+<div class="ans-file" id="f-solutions-limit-mjs"><pre class="code js" data-cap="solutions/limit.mjs">// 練習問題3 の模範解答
+export function parseLimit(value) {
+  if (value === undefined) return { ok: true, value: 20 };
+  if (typeof value !== &#x27;string&#x27; || !/^[1-9][0-9]{0,2}$/.test(value)) return { ok: false };
+  const n = Number(value);
+  return n &lt;= 100 ? { ok: true, value: n } : { ok: false };
+}
+
+export function nextLink(pathname, query, nextCursor) {
+  if (nextCursor === null) return null;
+  const params = new URLSearchParams(query);
+  params.set(&#x27;cursor&#x27;, nextCursor);
+  return `${pathname}?${params}`;
+}</pre></div>
+</div></details>
+</div>
+<div class="ex" id="ex4">
+<h3 data-toc="4 API の設計をレビューして、直す"><span class="badge b-basic">基本</span>問題4 API の設計をレビューして、直す（調べる問題）<label class="check"><input type="checkbox" data-done="ex4">できた</label></h3>
+<div class="meta">本文 2, 3, 4 ／ 使うファイル: <a href="#f-exercises-review-api-md">review-api.md</a></div>
+<p><a href="#f-exercises-review-api-md">review-api.md</a> は、ある人が書いた「タスク管理 API」の設計書です。コードを書く前に、設計だけを読んで問題を見つけます。</p>
+<ol><li>問題点を、少なくとも 10 個挙げてください。それぞれ「何が困るのか」（使う人・ブラウザ・キャッシュ・プロキシ・セキュリティのどれにとって）も書きます</li><li>直した設計を、同じ表の形で書いてください。メソッド・URL・成功のときのステータス・主なエラーのステータスを入れます</li><li>エラーの本文の例を、Problem Details（本文 4節）の形で1つ書いてください</li></ol>
+<details class="hint"><summary>ヒント</summary><div class="inner"><p> 本文 2節（リソースと URL）、3節（メソッドとステータスコード）、4節（エラーの形）の表を見ながら、1行ずつ確かめます。特に <code>GET /deleteTask</code> は、「誰が、いつ、そのリクエストを送るか」を考えてみてください。</p></div></details>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<h5>問題点</h5>
+<div class="tbl"><table><tr><th>#</th><th>問題</th><th>何が困るか</th></tr><tr><td>1</td><td>いつも 200 で、成功かどうかは <code>success</code></td><td>監視・ログ・プロキシ・<code>fetch</code> の <code>res.ok</code>・リトライの仕組みが、失敗に気づけない。キャッシュがエラーを「成功」として覚えることもある</td></tr><tr><td>2</td><td>URL が動詞（<code>/getTasks</code>・<code>/createTask</code>）</td><td>することはメソッドで表すので、URL は「もの（リソース）」にする。動詞にすると、エンドポイントの数がふくらみ、使う人が名前を覚えないといけない</td></tr><tr><td>3</td><td><code>GET /deleteTask</code></td><td>GET は「安全」（何も変えない）という約束。ブラウザの先読み、クローラ、リンクのプレビュー、<code>&lt;img src&gt;</code> が、勝手に消してしまう。CSRF（第2部 第9章）もしやすくなる</td></tr><tr><td>4</td><td><code>POST /updateTask</code> で、送らなかった項目を空にする</td><td>一部だけ変えたい人が、全部を送らないといけない。古い画面から送ると、他の人の変更を消す。部分の変更は PATCH、全部の置き換えは PUT にする</td></tr><tr><td>5</td><td>id を作る側が決める</td><td>同じ id がぶつかる。数を推測されて、他人の id を使われる。サーバが決めて、<code>201</code> と <code>Location</code> で知らせる</td></tr><tr><td>6</td><td><code>done: &quot;yes&quot;</code></td><td>文字列だと <code>&quot;Yes&quot;</code>・<code>&quot;true&quot;</code>・<code>&quot;1&quot;</code> も来る。真偽なら <code>true</code>／<code>false</code>。この API なら <code>status: &quot;todo&quot; \| &quot;doing&quot; \| &quot;done&quot;</code></td></tr><tr><td>7</td><td><code>sort</code> に SQL をそのまま書く</td><td>SQL インジェクション（第6部 第31章）。並べられる項目は、決めたもの（<code>title</code>・<code>-title</code> など）の中から選ばせる</td></tr><tr><td>8</td><td><code>page</code> で 50 件ずつ（オフセット）</td><td>読んでいる間に増えると、重なりや抜けが出る。件数が多いと、後ろのページほど遅い。カーソルにする（本文 6節）。件数の上限（<code>limit</code> の最大）も決める</td></tr><tr><td>9</td><td>日付が <code>&quot;2026/11/5 9:00&quot;</code>（日本時間）</td><td>タイムゾーンが分からない。並べ替えや比べるのが難しい。ISO 8601（<code>2026-11-05T00:00:00Z</code>）にする</td></tr><tr><td>10</td><td>URL の入れ子が深い（<code>/users/5/projects/2/tasks/3/comments/7</code>）</td><td>コメントの id だけで1件に決まるなら、<code>/comments/7</code> でよい。深いと、途中の id を全部知らないと呼べない。入れ子は1段（<code>/tasks/3/comments</code>）までが目安</td></tr><tr><td>11</td><td>エラーに <code>NullPointerException at …</code></td><td>サーバの作り（言語、ファイル名、行番号）が外に見える。攻撃の手がかりになる。客には決めた形の文だけを返し、詳しいことはログに書く</td></tr><tr><td>12</td><td><code>POST /tasks/3/complete</code> だけ、ほかと書き方が違う</td><td>書き方がそろっていない。「完了にする」は <code>PATCH /tasks/3</code> で <code>{ &quot;status&quot;: &quot;done&quot; }</code> で書ける。どうしても動詞が要るもの（「送信する」など）だけ、<code>POST /tasks/3/complete</code> のような形にする</td></tr><tr><td>13</td><td>検索だけ <code>/tasks/search</code></td><td>一覧の絞り込みは、一覧の URL のクエリ（<code>GET /tasks?q=牛乳</code>）で書ける</td></tr><tr><td>14</td><td>バージョンの決めごとが無い</td><td>後で形を変えたいとき、使っている人を壊してしまう（本文 9節）</td></tr></table></div>
+<h5>直した設計</h5>
+<div class="tbl"><table><tr><th>#</th><th>メソッドと URL</th><th>成功</th><th>主なエラー</th></tr><tr><td>1</td><td><code>GET /v1/tasks?status=todo&amp;sort=-createdAt&amp;limit=20&amp;cursor=…</code></td><td>200 <code>{ items, nextCursor }</code></td><td>400（クエリの間違い）</td></tr><tr><td>2</td><td><code>GET /v1/tasks/3</code></td><td>200（<code>ETag</code> 付き）</td><td>404</td></tr><tr><td>3</td><td><code>POST /v1/tasks</code> ボディ <code>{ &quot;title&quot;: &quot;…&quot;, &quot;dueDate&quot;: &quot;2026-11-30&quot; }</code></td><td>201、<code>Location: /v1/tasks/10</code></td><td>415、422</td></tr><tr><td>4</td><td><code>PATCH /v1/tasks/3</code> ボディ <code>{ &quot;status&quot;: &quot;done&quot; }</code>、<code>If-Match: &quot;4&quot;</code></td><td>200（新しい <code>ETag</code>）</td><td>404、412、415、422、428</td></tr><tr><td>5</td><td><code>DELETE /v1/tasks/3</code></td><td>204</td><td>404</td></tr><tr><td>6</td><td>（4 の <code>PATCH</code> で <code>status: &quot;done&quot;</code>）</td><td></td><td></td></tr><tr><td>7</td><td><code>GET /v1/tasks?q=牛乳&amp;sort=-title</code></td><td>200</td><td>400（<code>sort</code> が決めたものでない）</td></tr><tr><td>8</td><td><code>GET /v1/comments/7</code>、一覧は <code>GET /v1/tasks/3/comments</code></td><td>200</td><td>404</td></tr></table></div>
+<p>日付はすべて ISO 8601 の UTC（<code>&quot;2026-11-05T00:00:00.000Z&quot;</code>）、締め切りのような「日付だけ」は <code>&quot;2026-11-30&quot;</code> にします。</p>
+<h5>エラーの本文の例</h5>
+<pre class="code sh-file" data-cap="http">HTTP/1.1 422 Unprocessable Content
+Content-Type: application/problem+json
+
+{
+  &quot;type&quot;: &quot;about:blank&quot;,
+  &quot;title&quot;: &quot;Unprocessable Content&quot;,
+  &quot;status&quot;: 422,
+  &quot;instance&quot;: &quot;/v1/tasks&quot;,
+  &quot;errors&quot;: [
+    { &quot;pointer&quot;: &quot;#/title&quot;, &quot;detail&quot;: &quot;title を入力してください&quot; },
+    { &quot;pointer&quot;: &quot;#/dueDate&quot;, &quot;detail&quot;: &quot;日付は YYYY-MM-DD の形です&quot; }
+  ]
+}</pre>
+
+</div></details>
+</div>
+<div class="ex" id="ex5">
+<h3 data-toc="5 エラーを Problem Details の形にそろえる"><span class="badge b-app">応用</span>問題5 エラーを Problem Details の形にそろえる<label class="check"><input type="checkbox" data-done="ex5">できた</label></h3>
+<div class="meta">本文 4 ／ 使うファイル: <a href="#f-exercises-problem-mjs">problem.mjs</a>、<a href="#f-exercises-problem-test-mjs">problem.test.mjs</a></div>
+<p><a href="#f-exercises-problem-mjs">problem.mjs</a> の <code>HttpProblem</code>・<code>notFound</code>・<code>problemHandler</code> を完成させて、どんなエラーも <code>application/problem+json</code>（RFC 9457）で返すようにしてください。サンプルの <a href="#f-samples-http-problem-mjs">http-problem.mjs</a> は簡単な形なので、それを、実際に使える形にします。</p>
+<ul><li>本文は <code>{ type, title, status, detail?, instance, errors? }</code>。<code>type</code> の既定は <code>about:blank</code>、<code>title</code> の既定はステータスの名前（表に無ければ <code>Error</code>）、<code>instance</code> は <code>req.originalUrl</code>。値の無い項目は出さない</li><li><code>HttpProblem</code> の <code>status</code> は 400〜599 の整数だけ。それ以外は作る時点で <code>RangeError</code>。<code>headers</code> を渡したら、応答に付ける</li><li><code>notFound()</code> は、どのルートにもないリクエストに 404 を返すミドルウェア。<code>detail</code> は <code>GET /nothing はありません</code> の形</li><li>zod の <code>ZodError</code> は 422。<code>errors</code> を <code>[{ pointer, detail }]</code> にする。<code>pointer</code> は JSON Pointer（RFC 6901）で、<code>[&#x27;tags&#x27;, 1]</code> なら <code>#/tags/1</code>。名前の中の <code>~</code> は <code>~0</code>、<code>/</code> は <code>~1</code> にする</li><li><code>express.json()</code> の失敗は <code>err.type</code> で見分ける: 壊れた JSON は 400、大きすぎると 413、知らない charset は 415</li><li>Express やパッケージが付けた 400 番台（壊れた <code>%xx</code> など）は、そのステータスで返す。ただし、文は自分で書いたものではないので <code>detail</code> に出さない</li><li>それ以外の例外は 500。<code>detail</code> を出さない。<code>log(err)</code> に渡すのは 500 のときだけ（客の間違いでログをうめない）</li><li>もう途中まで送っていたら、自分で返さずに <code>next(err)</code>（Express が接続を切る）</li></ul>
+<pre class="code sh">$ node --test problem.test.mjs</pre>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<p><a href="#f-solutions-problem-mjs">problem.mjs</a> を見てください。</p>
+<ul><li><strong><code>HttpProblem</code> の確かめ</strong>: <code>new HttpProblem(200)</code> のような間違いを、その場で見つけます。投げた後で 200 のエラーが返ると、原因を探しにくくなります</li><li><strong>値の無い項目は出さない</strong>: <code>detail: undefined</code> を <code>JSON.stringify</code> すると消えますが、<code>null</code> は残ります。そろえるために、<code>send</code> で1つずつ足しています</li><li><strong>zod は 422、body-parser は <code>err.type</code></strong>: Express は <code>express.json()</code> の失敗に <code>status</code>（400・413・415）を付けますが、<code>type</code>（<code>entity.parse.failed</code> など）で見分けると、日本語の <code>detail</code> を自分で決められます</li><li><strong>知らない 400 番台の <code>detail</code> を出さない</strong>: パッケージの例外の文には、中の作りや、客が送った値がそのまま入っていることがあります。<code>title</code>（<code>Bad Request</code>）だけで十分です</li><li><strong>500 だけをログに</strong>: 400 番台は客の間違いなので、ログに全部書くと、本当の失敗が埋もれます。数を知りたいなら、第26章のアクセスログ（ステータスつき）で数えます</li><li><strong><code>headersSent</code></strong>: 途中まで送った後に、別の本文を返すことはできません。<code>next(err)</code> で Express に渡すと、接続を切ります（第24章 練習問題7の <code>done</code> と同じ）</li></ul>
+<div class="ans-file" id="f-solutions-problem-mjs"><pre class="code js" data-cap="solutions/problem.mjs">// 練習問題5の模範解答: エラーを Problem Details（RFC 9457）の形にそろえる
+import { ZodError } from &#x27;zod&#x27;;
+
+export const TITLES = {
+  400: &#x27;Bad Request&#x27;,
+  401: &#x27;Unauthorized&#x27;,
+  403: &#x27;Forbidden&#x27;,
+  404: &#x27;Not Found&#x27;,
+  405: &#x27;Method Not Allowed&#x27;,
+  409: &#x27;Conflict&#x27;,
+  412: &#x27;Precondition Failed&#x27;,
+  413: &#x27;Content Too Large&#x27;,
+  415: &#x27;Unsupported Media Type&#x27;,
+  422: &#x27;Unprocessable Content&#x27;,
+  428: &#x27;Precondition Required&#x27;,
+  429: &#x27;Too Many Requests&#x27;,
+  500: &#x27;Internal Server Error&#x27;,
+};
+
+export class HttpProblem extends Error {
+  constructor(status, { type = &#x27;about:blank&#x27;, title, detail, errors, headers } = {}) {
+    // 追加: 成功のステータスや、ありえない値で作れないようにする
+    if (!Number.isInteger(status) || status &lt; 400 || status &gt; 599) throw new RangeError(`HttpProblem の status は 400〜599 です: ${status}`);
+    super(detail ?? title ?? `HTTP ${status}`);
+    this.name = &#x27;HttpProblem&#x27;;
+    this.status = status;
+    this.type = type;
+    this.title = title;
+    this.detail = detail;
+    this.errors = errors;
+    this.headers = headers;
+  }
+}
+
+/** zod の path（[&#x27;tags&#x27;, 1]）を JSON Pointer（#/tags/1）にする。~ と / はエスケープ（RFC 6901） */
+export function toPointer(path) {
+  return `#${path.map((p) =&gt; `/${String(p).replaceAll(&#x27;~&#x27;, &#x27;~0&#x27;).replaceAll(&#x27;/&#x27;, &#x27;~1&#x27;)}`).join(&#x27;&#x27;)}`;
+}
+
+/** 本文を作って送る。undefined の項目は出さない */
+function send(res, status, { type = &#x27;about:blank&#x27;, title, detail, instance, errors } = {}) {
+  const body = { type, title: title ?? TITLES[status] ?? &#x27;Error&#x27;, status };
+  if (detail !== undefined) body.detail = detail;
+  if (instance !== undefined) body.instance = instance;
+  if (errors !== undefined) body.errors = errors;
+  res.status(status).type(&#x27;application/problem+json&#x27;).send(JSON.stringify(body));
+}
+
+// body-parser（express.json の中身）のエラーの種類と、返すもの
+const BODY_ERRORS = {
+  &#x27;entity.parse.failed&#x27;: [400, &#x27;JSON の形が正しくありません&#x27;],
+  &#x27;entity.too.large&#x27;: [413, &#x27;ボディが大きすぎます&#x27;],
+  &#x27;charset.unsupported&#x27;: [415, &#x27;この文字コードは使えません。UTF-8 で送ってください&#x27;],
+  &#x27;encoding.unsupported&#x27;: [415, &#x27;この Content-Encoding は使えません&#x27;],
+  &#x27;request.aborted&#x27;: [400, &#x27;リクエストが途中で切れました&#x27;],
+};
+
+export function notFound() {
+  return (req, res) =&gt; send(res, 404, { detail: `${req.method} ${req.path} はありません`, instance: req.originalUrl });
+}
+
+export function problemHandler({ log = console.error } = {}) {
+  return (err, req, res, next) =&gt; {
+    if (res.headersSent) return next(err); // 追加: 途中まで送った後は、Express に任せて接続を切る
+    const instance = req.originalUrl;
+
+    if (err instanceof HttpProblem) {
+      if (err.headers) res.set(err.headers);
+      return send(res, err.status, { type: err.type, title: err.title, detail: err.detail, instance, errors: err.errors });
+    }
+    if (err instanceof ZodError) {
+      const errors = err.issues.map((i) =&gt; ({ pointer: toPointer(i.path), detail: i.message }));
+      return send(res, 422, { instance, errors });
+    }
+    if (BODY_ERRORS[err.type]) {
+      const [status, detail] = BODY_ERRORS[err.type];
+      return send(res, status, { detail, instance });
+    }
+    // Express やパッケージが付けた 400 番台（壊れた %xx の 400 など）。文は自分で書いたものではないので出さない
+    const status = err.status ?? err.statusCode;
+    if (Number.isInteger(status) &amp;&amp; status &gt;= 400 &amp;&amp; status &lt; 500) return send(res, status, { instance });
+
+    log(err); // 500 だけをログに書く
+    send(res, 500, { instance });
+  };
+}
+
+export { ZodError };</pre></div>
+</div></details>
+</div>
+<div class="ex" id="ex6">
+<h3 data-toc="6 一覧のクエリを zod で確かめる"><span class="badge b-app">応用</span>問題6 一覧のクエリを zod で確かめる<label class="check"><input type="checkbox" data-done="ex6">できた</label></h3>
+<div class="meta">本文 5, 6 ／ 使うファイル: <a href="#f-exercises-query-mjs">query.mjs</a>、<a href="#f-exercises-query-test-mjs">query.test.mjs</a></div>
+<p><a href="#f-exercises-query-mjs">query.mjs</a> の <code>ListQuery</code> と <code>parseListQuery(query)</code> を直して、<code>GET /api/tasks?status=todo,doing&amp;sort=-dueDate&amp;limit=50&amp;due_before=2026-11-30</code> のようなクエリを、安全に読めるようにしてください。</p>
+<div class="tbl"><table><tr><th>名前</th><th>形</th><th>既定</th><th>返す値</th></tr><tr><td><code>status</code></td><td><code>todo</code>・<code>doing</code>・<code>done</code> をカンマで区切る（同じものは1つに）</td><td>なし</td><td><code>[&#x27;todo&#x27;, &#x27;doing&#x27;]</code></td></tr><tr><td><code>sort</code></td><td><code>createdAt</code>・<code>dueDate</code>・<code>title</code>（前に <code>-</code> で逆順）</td><td><code>-createdAt</code></td><td><code>{ field: &#x27;createdAt&#x27;, desc: true }</code></td></tr><tr><td><code>limit</code></td><td>1〜100 の、数字だけの文字列（<code>020</code>・<code>2e1</code>・<code> 20</code> はだめ）</td><td>20</td><td><code>50</code></td></tr><tr><td><code>cursor</code></td><td>1〜512 文字</td><td>なし</td><td>そのまま</td></tr><tr><td><code>due_before</code></td><td><code>YYYY-MM-DD</code></td><td>なし</td><td><code>dueBefore: &#x27;2026-11-30&#x27;</code></td></tr></table></div>
+<ul><li>知らない名前は 400。名前ごとに1つずつ <code>{ parameter, detail }</code> を入れる</li><li><code>?limit=1&amp;limit=2</code> のように同じ名前が2回あると、Express 5 では配列になる。これも 400</li><li>間違いは最初の1つで止めず、すべて集めてから、まとめて <code>HttpProblem(400, { errors })</code> を投げる</li></ul>
+<pre class="code sh">$ node --test query.test.mjs</pre>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<p><a href="#f-solutions-query-mjs">query.mjs</a> を見てください。</p>
+<ul><li><strong><code>z.coerce.number()</code> を使わない</strong>: <code>Number(&#x27;&#x27;)</code> は 0、<code>Number(&#x27; 20 &#x27;)</code> は 20、<code>Number(&#x27;2e1&#x27;)</code> と <code>Number(&#x27;0x14&#x27;)</code> も 20 です。「URL に書いてあった文字」と「使った値」が違うと、キャッシュのキーやログと、実際の動きがずれます。先に正規表現で形を決めてから、数にします</li><li><strong>配列を断る</strong>: Express 5 の <code>req.query</code> の値は、文字列か配列です。<code>?limit=1&amp;limit=2</code> を考えずに <code>Number([&#x27;1&#x27;,&#x27;2&#x27;])</code> とすると <code>NaN</code>、<code>String([&#x27;a&#x27;,&#x27;b&#x27;])</code> は <code>&#x27;a,b&#x27;</code> になります。<code>z.string()</code> の前に確かめて、「1回だけ指定してください」と返します</li><li><strong><code>strictObject</code></strong>: <code>?pgae=2</code> のような打ち間違いを、黙って無視しないためです。黙って無視すると、使う人は「2ページ目が出ない」と悩みます</li><li><strong>名前を分ける</strong>: URL では <code>due_before</code>、コードでは <code>dueBefore</code> にしました。URL の名前は公開した約束で変えにくいので、コードの中の都合と分けておきます</li><li><strong>同じ文を1つに</strong>: <code>status=x,y</code> では、<code>x</code> と <code>y</code> のそれぞれで同じ文が出ます。1つにまとめて返します</li></ul>
+<div class="ans-file" id="f-solutions-query-mjs"><pre class="code js" data-cap="solutions/query.mjs">// 練習問題6の模範解答: 一覧のクエリを zod で確かめる
+import { z } from &#x27;zod&#x27;;
+import { HttpProblem } from &#x27;../samples/http-problem.mjs&#x27;;
+
+z.config(z.locales.ja());
+
+export const SORTS = [&#x27;createdAt&#x27;, &#x27;-createdAt&#x27;, &#x27;dueDate&#x27;, &#x27;-dueDate&#x27;, &#x27;title&#x27;, &#x27;-title&#x27;];
+const STATUSES = [&#x27;todo&#x27;, &#x27;doing&#x27;, &#x27;done&#x27;];
+
+// 修正: Express 5 の req.query の値は「文字列か配列」。?limit=1&amp;limit=2 は配列になるので、1回だけにする
+const one = (schema) =&gt; z.string({ error: (i) =&gt; (Array.isArray(i.input) ? &#x27;1回だけ指定してください&#x27; : &#x27;文字列で指定してください&#x27;) }).pipe(schema);
+
+export const ListQuery = z
+  .strictObject({
+    // 修正: カンマで区切った値を、1つずつ確かめる。同じものは1つにまとめる
+    status: one(
+      z
+        .string()
+        .transform((s) =&gt; s.split(&#x27;,&#x27;))
+        .pipe(z.array(z.enum(STATUSES, { error: `status は ${STATUSES.join(&#x27;・&#x27;)} のどれか（カンマで区切って複数）` })))
+        .transform((list) =&gt; [...new Set(list)]),
+    ).optional(),
+    // 修正: 並べる項目は、決めたものの中からだけ（データベースの列の名前をそのまま客に選ばせない）
+    sort: one(z.enum(SORTS, { error: `sort は ${SORTS.join(&#x27;・&#x27;)} のどれか` })).default(&#x27;-createdAt&#x27;),
+    // 修正: z.coerce.number() は &#x27;&#x27;→0、&#x27; 20 &#x27;→20、&#x27;2e1&#x27;→20 にしてしまう。数字だけの文字列に限る
+    limit: one(z.string().regex(/^[1-9][0-9]{0,2}$/, &#x27;limit は 1〜100 の整数&#x27;).transform(Number).pipe(z.number().max(100, &#x27;limit は 1〜100 の整数&#x27;))).default(20),
+    cursor: one(z.string().min(1).max(512)).optional(),
+    due_before: one(z.iso.date({ error: &#x27;due_before は YYYY-MM-DD の日付&#x27; })).optional(),
+  })
+  .transform(({ status, sort, limit, cursor, due_before }) =&gt; ({
+    status,
+    sort: { field: sort.replace(/^-/, &#x27;&#x27;), desc: sort.startsWith(&#x27;-&#x27;) },
+    limit,
+    cursor,
+    dueBefore: due_before, // 追加: URL の書き方（snake_case）と、コードの中の名前を分ける
+  }));
+
+/** req.query を確かめて、使える形にする。間違いはすべて集めて 400 */
+export function parseListQuery(query) {
+  const r = ListQuery.safeParse(query ?? {});
+  if (r.success) return r.data;
+  const errors = [];
+  for (const issue of r.error.issues) {
+    // 修正: 知らない名前（strictObject の unrecognized_keys）は、名前ごとに1つずつ
+    if (issue.code === &#x27;unrecognized_keys&#x27;) {
+      for (const key of issue.keys) errors.push({ parameter: key, detail: `${key} という名前は使えません` });
+    } else {
+      const e = { parameter: String(issue.path[0] ?? &#x27;&#x27;), detail: issue.message };
+      // &#x27;todo,x,y&#x27; のように、同じ名前で同じ文が何回も出るものは1つにする
+      if (!errors.some((x) =&gt; x.parameter === e.parameter &amp;&amp; x.detail === e.detail)) errors.push(e);
+    }
+  }
+  throw new HttpProblem(400, { title: &#x27;クエリが正しくありません&#x27;, errors });
+}</pre></div>
+</div></details>
+</div>
+<div class="ex" id="ex7">
+<h3 data-toc="7 カーソルでページを分ける"><span class="badge b-adv">発展</span>問題7 カーソルでページを分ける<label class="check"><input type="checkbox" data-done="ex7">できた</label></h3>
+<div class="meta">本文 6 ／ 使うファイル: <a href="#f-exercises-cursor-mjs">cursor.mjs</a>、<a href="#f-exercises-cursor-test-mjs">cursor.test.mjs</a></div>
+<p><a href="#f-exercises-cursor-mjs">cursor.mjs</a> の <code>paginate(items, { sort, limit, cursor, secret })</code> を、キーセット・ページネーション（本文 6.2節）にしてください。今のひな形は「先頭から <code>limit</code> 件」を返すだけです。</p>
+<ul><li><code>sort</code> は <code>&#x27;-createdAt&#x27;</code>（新しい順）・<code>&#x27;createdAt&#x27;</code>（古い順）・<code>&#x27;title&#x27;</code> のように、項目の名前と向き。値が同じものは <code>id</code> で並べる（向きは <code>sort</code> と同じ）</li><li>返すものは <code>{ items, nextCursor }</code>。次のページが無ければ <code>nextCursor</code> は <code>null</code>。ちょうど割り切れるときに、空のページを作らない</li><li>カーソルには「前のページの最後の項目の、並べ替えの値と <code>id</code>」と <code>sort</code> を入れ、<code>lib/signed.mjs</code> の <code>signJson</code> で署名する。次のページは「その値より後ろ」から始める（位置ではなく値で探すので、前に増えても、その項目が消されても、ずれない）</li><li>書き換えたカーソル、別の鍵のカーソル、別の <code>sort</code> で作ったカーソルは <code>CursorError</code></li><li><code>limit</code> は 1〜100 の整数。それ以外は <code>RangeError</code>。元の配列を並べ替えない</li></ul>
+<pre class="code sh">$ node --test cursor.test.mjs</pre>
+<p>考えてみてください: カーソルに署名をしないと、何が起きますか。カーソルの中身は客に見られても困りませんが、作り変えられると困るのはなぜでしょう（データベースを使う第6部では、カーソルの値がそのまま SQL の条件になります）。</p>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<p><a href="#f-solutions-cursor-mjs">cursor.mjs</a> を見てください。</p>
+<ul><li><strong>並べ方を1通りに決める</strong>: <code>createdAt</code> が同じものがあると、<code>sort</code> の結果の順番が決まらず、ページの境目で重なりや抜けが出ます。最後に <code>id</code> で並べると、どの2つも順番が決まります。SQL でも <code>ORDER BY created_at DESC, id DESC</code> と書きます</li><li><strong>位置ではなく値で探す</strong>: 「<code>id</code> 5 の次から」を <code>findIndex</code> で探すと、<code>id</code> 5 が消されたときに見つかりません。<code>(値, id)</code> より後ろのものを <code>filter</code> で探すので、消されていても続きから読めます。SQL では <code>WHERE (created_at, id) &lt; ($1, $2)</code> で、索引を使って速く探せます（第6部 第30章）</li><li><strong>1件多く見る</strong>: <code>rest.length &gt; limit</code> で、次のページがあるかが分かります。SQL なら <code>LIMIT limit + 1</code> で取って、1件多ければ次があります</li><li><strong>署名</strong>: カーソルの中身（値と id）は見られても困りませんが、作り変えられると、たとえば別の並べ方の値を混ぜて、思わない条件を作られます。署名をしておけば、自分が作ったカーソルだけを受け付けられます。<code>s</code>（sort）を入れておくのは、<code>sort=title</code> のカーソルを <code>sort=-createdAt</code> で使われると、値の意味が変わるからです</li></ul>
+<div class="ans-file" id="f-solutions-cursor-mjs"><pre class="code js" data-cap="solutions/cursor.mjs">// 練習問題7の模範解答: カーソルでページを分ける（キーセット・ページネーション）
+// 考え方: 「前のページの最後の項目の (並べ替えの値, id)」をカーソルに入れ、次のページは「それより後ろ」から始める。
+//         SQL なら WHERE (created_at, id) &lt; ($1, $2) ORDER BY created_at DESC, id DESC LIMIT $3 にあたる（第6部 第30章）
+import { signJson, unsignJson } from &#x27;../../lib/signed.mjs&#x27;;
+
+export class CursorError extends Error {
+  constructor(message = &#x27;cursor が正しくありません&#x27;) {
+    super(message);
+    this.name = &#x27;CursorError&#x27;;
+  }
+}
+
+const cmp = (a, b) =&gt; (a &lt; b ? -1 : a &gt; b ? 1 : 0);
+
+/**
+ * @param {{ sort?: string, limit?: number, cursor?: string, secret: string }} options
+ */
+export function paginate(items, { sort = &#x27;-createdAt&#x27;, limit = 20, cursor, secret }) {
+  if (!Number.isInteger(limit) || limit &lt; 1 || limit &gt; 100) throw new RangeError(&#x27;limit は 1〜100 の整数です&#x27;); // 追加
+  const desc = sort.startsWith(&#x27;-&#x27;);
+  const field = desc ? sort.slice(1) : sort;
+  const dir = desc ? -1 : 1;
+  // 修正: 値が同じなら id で並べる。並べ方が1通りに決まらないと、ページの境目で重なりや抜けが出る
+  const order = (a, b) =&gt; dir * (cmp(a[field], b[field]) || cmp(a.id, b.id));
+  const sorted = [...items].sort(order); // 追加: 元の配列は並べ替えない
+
+  let rest = sorted;
+  if (cursor !== undefined) {
+    // 追加: 署名を確かめて読む。作り変えたカーソルや、別の鍵のカーソルは null になる
+    const pos = unsignJson(cursor, secret);
+    if (!pos || typeof pos !== &#x27;object&#x27; || !(&#x27;v&#x27; in pos) || !Number.isInteger(pos.id)) throw new CursorError();
+    if (pos.s !== sort) throw new CursorError(&#x27;このカーソルは、別の並べ方で作られたものです&#x27;);
+    const last = { [field]: pos.v, id: pos.id };
+    // 修正: 「最後の項目の位置」ではなく「最後の項目の値より後ろ」を探す。
+    //       その項目が消されていても、新しい項目が前に増えていても、続きから読める
+    rest = sorted.filter((x) =&gt; order(x, last) &gt; 0);
+  }
+
+  // 追加: 1件多く取ってみて、次のページがあるかを知る（空のページを作らない）
+  const page = rest.slice(0, limit);
+  const hasMore = rest.length &gt; limit;
+  const tail = page.at(-1);
+  const nextCursor = hasMore ? signJson({ s: sort, v: tail[field], id: tail.id }, secret) : null;
+  return { items: page, nextCursor };
+}</pre></div>
+</div></details>
+</div>
+<div class="ex" id="ex8">
+<h3 data-toc="8 If-Match・If-None-Match を正しく確かめる"><span class="badge b-adv">発展</span>問題8 If-Match・If-None-Match を正しく確かめる<label class="check"><input type="checkbox" data-done="ex8">できた</label></h3>
+<div class="meta">本文 7 ／ 使うファイル: <a href="#f-exercises-preconditions-mjs">preconditions.mjs</a>、<a href="#f-exercises-preconditions-test-mjs">preconditions.test.mjs</a></div>
+<p>サンプルの <a href="#f-samples-etag-demo-mjs">etag-demo.mjs</a> は、<code>If-Match</code> を「文字列が同じか」で比べました。ふつうの使い方では動きますが、HTTP の仕様（RFC 9110 13.1・13.2.2）どおりではありません。<a href="#f-exercises-preconditions-mjs">preconditions.mjs</a> の2つの関数を、仕様どおりにしてください。</p>
+<ul><li><code>parseEntityTags(header)</code>: <code>&#x27;&quot;a&quot;, W/&quot;b&quot;&#x27;</code> を <code>[{ weak: false, tag: &#x27;a&#x27; }, { weak: true, tag: &#x27;b&#x27; }]</code> に、<code>&#x27;*&#x27;</code> を <code>&#x27;*&#x27;</code> にする。ETag の中には <code>,</code> を書けるので、<code>split(&#x27;,&#x27;)</code> では読めない。形の正しくないものは入れない</li><li><code>evaluatePreconditions({ method, ifMatch, ifNoneMatch, etag, exists, requireIfMatch })</code> は <code>&#x27;proceed&#x27;</code>・<code>304</code>・<code>412</code>・<code>428</code> のどれかを返す
+<ol><li><code>requireIfMatch</code> で、GET・HEAD 以外なのに <code>If-Match</code> も <code>If-None-Match</code> も無ければ 428</li><li><code>If-Match</code> があれば、<strong>強い比べ方</strong>（<code>W/</code> が付いたものは、どちらにあってもあてはまらない）で、どれか1つが今の ETag と同じなら進む。<code>*</code> は「今あるなら」。あてはまらなければ 412</li><li><code>If-None-Match</code> があれば、<strong>弱い比べ方</strong>（<code>W/</code> を気にしない）で比べる。<code>*</code> は「今あるなら」。あてはまったら、GET・HEAD は 304、それ以外は 412</li><li>どれにも引っかからなければ <code>&#x27;proceed&#x27;</code></li></ol></li></ul>
+<pre class="code sh">$ node --test preconditions.test.mjs</pre>
+<p>考えてみてください: <code>PUT /api/tasks/7</code> を「まだ無いときだけ作る」には、どのヘッダを送ればよいでしょう。また、Express の自動の ETag（本文から作る弱い ETag）を <code>If-Match</code> に使えないのはなぜでしょう。</p>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<p><a href="#f-solutions-preconditions-mjs">preconditions.mjs</a> を見てください。</p>
+<ul><li><strong>ETag の並びの読み方</strong>: ETag の <code>&quot;…&quot;</code> の中には、<code>&quot;</code> と空白と制御文字以外の、見える文字を書けます。<code>,</code> も書けるので、<code>split(&#x27;,&#x27;)</code> では <code>&quot;a,b&quot;</code> が2つに割れます。正規表現の <code>y</code>（sticky）フラグで、前から1つずつ取り出しました</li><li><strong>強い比べ方と弱い比べ方</strong>: 弱い ETag（<code>W/&quot;…&quot;</code>）は「意味としては同じ」という印で、バイトまで同じとは限りません。書き換えの前の確かめ（<code>If-Match</code>）には、バイトまで同じことを保証する強い ETag だけを使います。キャッシュの確かめ（<code>If-None-Match</code>）は、意味が同じなら十分なので、弱い比べ方です</li><li><strong>Express の自動の ETag</strong>: 本文のハッシュから作った弱い ETag（<code>W/&quot;…&quot;</code>）です。強い比べ方ではあてはまらないので、<code>If-Match</code> には使えません。サンプルのように <code>app.set(&#x27;etag&#x27;, false)</code> にして、<code>version</code> から強い ETag を自分で作ります</li><li><strong><code>If-None-Match: *</code> で「無いときだけ作る」</strong>: <code>PUT /api/tasks/7</code> に <code>If-None-Match: *</code> を付けると、もう 7 があれば 412 になり、他の人が作ったものを上書きしません</li><li><strong>順番</strong>: RFC 9110 13.2.2 の順番は「<code>If-Match</code> → <code>If-Unmodified-Since</code> → <code>If-None-Match</code> → <code>If-Modified-Since</code>」です。この解答は ETag の2つだけを扱いました。日時の2つは、ETag のヘッダがあるときは見ない、と決まっています</li><li><strong>412 と 409 の違い</strong>: 412 は「送ってきた条件（見ていた版）があてはまらない」、409 は「今の状態では、その変更ができない」（たとえば「完了したタスクは、締め切りを変えられない」）です</li></ul>
+<div class="ans-file" id="f-solutions-preconditions-mjs"><pre class="code js" data-cap="solutions/preconditions.mjs">// 練習問題8の模範解答: If-Match・If-None-Match を、RFC 9110 13.2.2 の順番どおりに確かめる
+
+/**
+ * ETag の並び（&#x27;&quot;a&quot;, W/&quot;b&quot;, *&#x27;）を読む。
+ * 返すもの: &#x27;*&#x27; か、[{ weak, tag }] の配列。形の正しくないものは入れない（どれにもあてはまらない）
+ * opaque-tag の中には , を書けるので、split(&#x27;,&#x27;) では読めない
+ */
+export function parseEntityTags(header) {
+  if (header === undefined || header === null) return [];
+  const s = String(header).trim();
+  if (s === &#x27;*&#x27;) return &#x27;*&#x27;;
+  const list = [];
+  // 修正: 「W/ があるかもしれない &quot;…&quot;」を前から1つずつ取り出す。&quot; の中には &quot; 以外の見える文字が入る
+  const re = /\s*(W\/)?&quot;([\x21\x23-\x7e\x80-\xff]*)&quot;\s*(?:,|$)/y;
+  let m;
+  while (re.lastIndex &lt; s.length &amp;&amp; (m = re.exec(s))) list.push({ weak: Boolean(m[1]), tag: m[2] });
+  return list;
+}
+
+/** 強い比べ方: どちらも強い ETag で、中身が同じ（If-Match で使う） */
+const strongMatch = (a, b) =&gt; !a.weak &amp;&amp; !b.weak &amp;&amp; a.tag === b.tag;
+/** 弱い比べ方: W/ を気にせず、中身が同じ（If-None-Match で使う） */
+const weakMatch = (a, b) =&gt; a.tag === b.tag;
+
+/**
+ * 条件つきリクエストを確かめる。
+ * @param {{ method: string, ifMatch?: string, ifNoneMatch?: string, etag?: string, exists: boolean, requireIfMatch?: boolean }} o
+ *   etag は今のものの ETag（&#x27;&quot;3&quot;&#x27; の形）。exists が false なら、まだ無い
+ * @returns {&#x27;proceed&#x27; | 304 | 412 | 428}
+ */
+export function evaluatePreconditions({ method, ifMatch, ifNoneMatch, etag, exists, requireIfMatch = false }) {
+  const current = exists &amp;&amp; etag ? parseEntityTags(etag)[0] : undefined;
+  const safe = method === &#x27;GET&#x27; || method === &#x27;HEAD&#x27;;
+
+  // 追加: 変えるリクエストで If-Match も If-None-Match も無いなら 428（「どの版を見たか」を送ってもらう）
+  if (requireIfMatch &amp;&amp; !safe &amp;&amp; ifMatch === undefined &amp;&amp; ifNoneMatch === undefined) return 428;
+
+  // 1. If-Match（RFC 9110 13.2.2 の手順1）
+  if (ifMatch !== undefined) {
+    const tags = parseEntityTags(ifMatch);
+    // 修正: * は「何かあれば」。無いものに * は 412
+    const ok = tags === &#x27;*&#x27; ? exists : current !== undefined &amp;&amp; tags.some((t) =&gt; strongMatch(t, current));
+    if (!ok) return 412;
+  }
+
+  // 3. If-None-Match（手順3）。If-Match があっても確かめる
+  if (ifNoneMatch !== undefined) {
+    const tags = parseEntityTags(ifNoneMatch);
+    const matched = tags === &#x27;*&#x27; ? exists : current !== undefined &amp;&amp; tags.some((t) =&gt; weakMatch(t, current));
+    // 修正: あてはまったとき、GET・HEAD は 304、それ以外（PUT で上書きしない、など）は 412
+    if (matched) return safe ? 304 : 412;
+  }
+  return &#x27;proceed&#x27;;
+}</pre></div>
+</div></details>
+</div>
+<div class="ex" id="ex9">
+<h3 data-toc="9 ステータスコードと応答の形のバグを直す"><span class="badge b-adv">発展</span>問題9 ステータスコードと応答の形のバグを直す<label class="check"><input type="checkbox" data-done="ex9">できた</label></h3>
+<div class="meta">本文 3, 4, 5 ／ 使うファイル: <a href="#f-exercises-buggy-api-mjs">buggy-api.mjs</a>、<a href="#f-exercises-check-design-sh">check-design.sh</a></div>
+<p><a href="#f-exercises-buggy-api-mjs">buggy-api.mjs</a> は、タスクの API です。どのルートも「動く」のですが、HTTP の決まりごととしては 9 か所が間違っています（足りないものも含みます）。次の仕様に合わせて直してください。</p>
+<div class="tbl"><table><tr><th>メソッドと URL</th><th>成功</th><th>主なエラー</th></tr><tr><td><code>GET /api/tasks?limit=1〜100</code></td><td>200 <code>{ items }</code></td><td>400（limit の間違い）</td></tr><tr><td><code>GET /api/tasks/:id</code></td><td>200</td><td>404</td></tr><tr><td><code>POST /api/tasks</code></td><td>201、<code>Location: /api/tasks/:id</code></td><td>415（JSON でない）、422（中身の間違い）</td></tr><tr><td><code>PATCH /api/tasks/:id</code></td><td>200</td><td>404、415、422（知らない項目、値の間違い）</td></tr><tr><td><code>DELETE /api/tasks/:id</code></td><td>204（本文なし）</td><td>404</td></tr><tr><td>どれにもないパス</td><td>—</td><td>404</td></tr></table></div>
+<ul><li>エラーはすべて <code>application/problem+json</code>。本文の <code>status</code> は、HTTP のステータスと同じ</li><li>422 の <code>errors</code> は <code>[{ pointer: &#x27;#/title&#x27;, detail }]</code> の形</li><li>500 のときも、サーバの中の文（例外の文や、zod の中の言葉）を客に見せない</li><li>問題5の解答（<code>../solutions/problem.mjs</code>）や、自分で書いた <code>problem.mjs</code> を使ってかまいません</li></ul>
+<pre class="code sh">$ bash check-design.sh</pre>
+<p>確認14・15を特によく見てください。<code>PATCH</code> で <code>{&quot;id&quot;:1}</code> を送ると、何が起きていたでしょう。zod で確かめたのに、なぜ防げなかったのでしょう。</p>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<p><a href="#f-solutions-design-api-mjs">design-api.mjs</a> を見てください。直したところには <code>// 修正:</code>・<code>// 追加:</code> を付けました。</p>
+<div class="tbl"><table><tr><th>バグ</th><th>起きていたこと</th><th>通る確認</th></tr><tr><td><code>limit</code> を確かめていない</td><td><code>abc</code> は <code>NaN</code> で空の 200、<code>1000</code> で全部を返す</td><td>1, 2</td></tr><tr><td>無いタスクの GET が <code>res.json(null)</code></td><td>200 で本文が <code>null</code></td><td>4, 5, 6</td></tr><tr><td>POST が <code>res.json</code> だけ</td><td>200 で、<code>Location</code> が無い</td><td>7, 8</td></tr><tr><td><code>CreateTask.parse</code> の <code>ZodError</code> を、エラーハンドラが 500 にしていた</td><td>入力の間違いが 500。しかも zod の中の文を見せていた</td><td>9, 10, 12</td></tr><tr><td><code>Content-Type</code> を確かめていない</td><td><code>text/plain</code> のボディは <code>express.json()</code> に飛ばされ、<code>req.body</code> が <code>undefined</code> で 500</td><td>11, 12</td></tr><tr><td>PATCH で、確かめた後の値ではなく <code>req.body</code> を使っていた</td><td><code>z.object</code> は知らない項目を取り除いた値を返すが、それを使っていない。<code>{&quot;id&quot;:1}</code> でタスク 2 の id が 1 になり、タスク 2 が見えなくなった</td><td>14, 15</td></tr><tr><td>PATCH の中身の間違いが 400</td><td>URL ではなく、送った中身の間違いなので 422</td><td>16</td></tr><tr><td>DELETE がいつも 200 <code>{ deleted: true }</code></td><td>無いものを消しても成功に見える。本文が要らないので 204</td><td>18, 19</td></tr><tr><td>エラーハンドラが <code>application/json</code> で <code>err.message</code>、404 の受け皿が無い</td><td>エラーの形がそろわない。中の文が見える。どこにもないパスは HTML</td><td>5, 12, 20</td></tr></table></div>
+<ul><li>確認14・15が大事です。zod で確かめていても、<strong>確かめた後の値を使わなければ</strong>意味がありません。<code>safeParse</code> の <code>r.data</code> だけを使い、<code>req.body</code> には戻らない、を決まりにします。<code>strictObject</code> にしておけば、知らない項目が来た時点で 422 になり、送った人も間違いに気づけます</li><li>確認11: <code>express.json()</code> は、<code>Content-Type</code> が JSON でないボディを読まずに次へ進みます（第23章）。ボディが要るルートでは、自分で 415 を返します。<code>requireJson</code> を <code>app.use</code> ではなくルートに付けたのは、GET や DELETE（ボディの無いリクエスト）を断らないためです</li><li>確認3・13・17は、直す前から通ります。正しく動いている部分を壊していないかを確かめるためのものです</li></ul>
+<div class="ans-file" id="f-solutions-design-api-mjs"><pre class="code js" data-cap="solutions/design-api.mjs">// 練習問題9の模範解答: ステータスコードと応答の形を直したもの
+// 確かめ方（exercises の中で）: bash check-design.sh ../solutions/design-api.mjs
+import express from &#x27;express&#x27;;
+import { z } from &#x27;zod&#x27;;
+import { createTasks } from &#x27;../samples/tasks-db.mjs&#x27;;
+import { HttpProblem, notFound, problemHandler } from &#x27;./problem.mjs&#x27;; // 追加: 問題5で作ったもの
+
+z.config(z.locales.ja());
+
+const PORT = Number(process.env.PORT ?? 9329);
+const tasks = createTasks(30);
+
+const CreateTask = z.strictObject({
+  title: z.string().trim().min(1, &#x27;title を入力してください&#x27;).max(100),
+  dueDate: z.iso.date().optional(),
+});
+// 修正: 知らない項目（id・createdAt など）を黙って受け取らず、422 にする
+const UpdateTask = z.strictObject({
+  title: z.string().trim().min(1).max(100).optional(),
+  status: z.enum([&#x27;todo&#x27;, &#x27;doing&#x27;, &#x27;done&#x27;]).optional(),
+  dueDate: z.iso.date().optional(),
+});
+// 追加: limit は 1〜100 の整数だけ（練習問題6と同じ考え方）
+const Limit = z.string().regex(/^[1-9][0-9]{0,2}$/).transform(Number).pipe(z.number().max(100));
+
+/** パスの :id を数にする。数字でなければ、そのタスクは無いので 404 */
+function findTask(req) {
+  const id = /^[1-9][0-9]{0,8}$/.test(req.params.id) ? Number(req.params.id) : NaN;
+  const task = Number.isNaN(id) ? null : tasks.get(id);
+  if (!task) throw new HttpProblem(404, { detail: `タスク ${req.params.id} はありません` });
+  return task;
+}
+
+// 追加: ボディのあるリクエストは JSON だけ。ほかの形は 415（express.json は知らない形を読まずに飛ばすため）
+function requireJson(req, res, next) {
+  if (!req.is(&#x27;application/json&#x27;)) return next(new HttpProblem(415, { detail: &#x27;Content-Type: application/json で送ってください&#x27; }));
+  next();
+}
+
+const app = express();
+app.disable(&#x27;x-powered-by&#x27;);
+app.use(express.json());
+
+app.get(&#x27;/api/tasks&#x27;, (req, res) =&gt; {
+  // 修正: abc（NaN）や 1000 を、そのまま使わない
+  const r = Limit.safeParse(req.query.limit ?? &#x27;20&#x27;);
+  if (!r.success) throw new HttpProblem(400, { errors: [{ parameter: &#x27;limit&#x27;, detail: &#x27;limit は 1〜100 の整数です&#x27; }] });
+  res.json({ items: tasks.all().slice(0, r.data) });
+});
+
+app.get(&#x27;/api/tasks/:id&#x27;, (req, res) =&gt; {
+  res.json(findTask(req)); // 修正: 無いときに 200 の null を返さない
+});
+
+app.post(&#x27;/api/tasks&#x27;, requireJson, (req, res) =&gt; {
+  const data = CreateTask.parse(req.body); // ZodError は problemHandler が 422 にする
+  const task = tasks.create(data);
+  // 修正: 作ったら 201 と、できたものの URL（Location）
+  res.status(201).location(`/api/tasks/${task.id}`).json(task);
+});
+
+app.patch(&#x27;/api/tasks/:id&#x27;, requireJson, (req, res) =&gt; {
+  const current = findTask(req);
+  const data = UpdateTask.parse(req.body); // 修正: 中身の間違いは 400 ではなく 422
+  res.json(tasks.update(current.id, data)); // 修正: 確かめた後の値（data）を使う。req.body をそのまま渡さない
+});
+
+app.delete(&#x27;/api/tasks/:id&#x27;, (req, res) =&gt; {
+  const current = findTask(req); // 修正: 無いものは 404
+  tasks.remove(current.id);
+  res.status(204).end(); // 修正: 返す本文が無いので 204
+});
+
+app.use(notFound()); // 追加: どのルートにもないパスも problem+json の 404
+app.use(problemHandler()); // 修正: problem+json にそろえ、500 では中の文を見せない
+
+app.listen(PORT, &#x27;127.0.0.1&#x27;, () =&gt; {
+  console.log(`http://127.0.0.1:${PORT}/ で待っています（Ctrl+C で止める）`);
+});</pre></div>
+</div></details>
+</div>
+<div class="pager"><a href="#text">← 本文に戻る</a><a href="../../ch26-app-structure/html/index.html">次: 第26章 アプリケーションの構成 →</a></div>
+</article>
+</section>
+<section class="view" id="view-samples" data-view="samples" hidden>
+<article>
+<h2 id="samples-top" data-toc="サンプルの一覧">第25章 サンプル</h2>
+<div class="tbl"><table><tr><th>ファイル</th><th>内容</th><th>本文の節</th><th>ポート</th></tr><tr><td><a href="#f-samples-problem-api-mjs">problem-api.mjs</a></td><td>「手を動かす」の完成形。201 と Location、204、Problem Details のエラー</td><td>3, 4</td><td>9327</td></tr><tr><td><a href="#f-samples-zod-try-mjs">zod-try.mjs</a></td><td>「手を動かす」の完成形。zod の <code>safeParse</code> で入力とクエリを確かめる（サーバは起動しない）</td><td>5</td><td>—</td></tr><tr><td><a href="#f-samples-etag-lock-mjs">etag-lock.mjs</a></td><td>「手を動かす」の完成形。版から強い ETag を作り、<code>If-Match</code> が無ければ 428、違えば 412</td><td>7</td><td>9327</td></tr><tr><td><a href="#f-samples-http-problem-mjs">http-problem.mjs</a></td><td>エラーを Problem Details（RFC 9457）で返す小さな部品: <code>HttpProblem</code>・<code>sendProblem</code>・<code>problemHandler</code>（ほかのサンプルが使う）</td><td>4</td><td>—</td></tr><tr><td><a href="#f-samples-tasks-db-mjs">tasks-db.mjs</a></td><td>メモリの中のタスク。<code>version</code> は変えるたびに 1 増える（ほかのサンプルと練習問題9が使う）</td><td>—</td><td>—</td></tr><tr><td><a href="#f-samples-problem-demo-mjs">problem-demo.mjs</a></td><td>404・壊れた JSON・入力の間違い・500 を、problem+json で返す</td><td>4</td><td>9320</td></tr><tr><td><a href="#f-samples-zod-demo-mjs">zod-demo.mjs</a></td><td>zod の基本: <code>strictObject</code>、<code>safeParse</code> の issue、<code>z.coerce.number()</code> の落とし穴</td><td>5</td><td>—</td></tr><tr><td><a href="#f-samples-validate-demo-mjs">validate-demo.mjs</a></td><td>ボディ・クエリ・パスを zod で確かめる <code>validate</code> ミドルウェア（ボディは 422、URL は 400）</td><td>5</td><td>9321</td></tr><tr><td><a href="#f-samples-pagination-demo-mjs">pagination-demo.mjs</a></td><td>オフセットとカーソルのページ分けを比べる。<code>Link</code> ヘッダ</td><td>6</td><td>9322</td></tr><tr><td><a href="#f-samples-etag-demo-mjs">etag-demo.mjs</a></td><td>ETag と <code>If-Match</code> で、同時の書き換えを見つける（412・428）。<code>If-None-Match</code> で 304</td><td>7</td><td>9323</td></tr><tr><td><a href="#f-samples-idempotency-demo-mjs">idempotency-demo.mjs</a></td><td><code>Idempotency-Key</code> で、POST を送り直しても二重に作らない</td><td>8</td><td>9324</td></tr></table></div>
+<h3>動かし方</h3>
+<p><code>~/dev/part05/ch25-rest-api-design</code> で動かします。「手を動かす」の完成形ではないサンプルは、中身は読まなくてよいです。</p>
+<pre class="code sh">$ cd ~/dev/part05/ch25-rest-api-design
+$ node samples/zod-demo.mjs               # サーバではないので、出力を読むだけ
+$ node samples/problem-demo.mjs           # 別のターミナルで curl -si http://127.0.0.1:9320/api/tasks/99</pre>
+<ul><li>各ファイルの先頭のコメントに、試す <code>curl</code> を書いてあります</li><li><code>curl -si</code> の <code>-i</code> は、ステータスとヘッダも見せるためです。この章では、本文よりもステータスやヘッダ（<code>Location</code>・<code>ETag</code>・<code>Link</code> など）を見ることが多くなります</li><li><code>idempotency-demo.mjs</code> の <code>uuidgen</code> は macOS に入っています。無ければ <code>node -e &quot;console.log(crypto.randomUUID())&quot;</code> で作れます</li><li>どのサンプルも、データはメモリの中だけです。止めると消えます（データベースは第6部）</li></ul>
+<h3 id="grp-samples" data-toc="samples/ のファイル">samples/ のファイル</h3>
+<div class="sample" id="f-samples-etag-demo-mjs"><h4>samples/etag-demo.mjs</h4><pre class="code js" data-cap="samples/etag-demo.mjs">// ETag と If-Match で、同時の書き換えを見つける（楽観的ロック。第25章 7節）
+//   $ node samples/etag-demo.mjs
+//   別のターミナルで:
+//     curl -si http://127.0.0.1:9323/api/tasks/1 | grep -iE &#x27;^(etag|HTTP)&#x27;           ← ETag: &quot;1&quot;
+//     curl -si -X PATCH -H &#x27;Content-Type: application/json&#x27; -H &#x27;If-Match: &quot;1&quot;&#x27; -d &#x27;{&quot;title&quot;:&quot;A さんの変更&quot;}&#x27; http://127.0.0.1:9323/api/tasks/1 | grep -iE &#x27;^(etag|HTTP)&#x27;
+//     curl -si -X PATCH -H &#x27;Content-Type: application/json&#x27; -H &#x27;If-Match: &quot;1&quot;&#x27; -d &#x27;{&quot;title&quot;:&quot;B さんの変更&quot;}&#x27; http://127.0.0.1:9323/api/tasks/1 | head -1   ← 412
+//     curl -si -X PATCH -H &#x27;Content-Type: application/json&#x27; -d &#x27;{&quot;title&quot;:&quot;If-Match なし&quot;}&#x27; http://127.0.0.1:9323/api/tasks/1 | head -1   ← 428
+//     curl -si -H &#x27;If-None-Match: &quot;2&quot;&#x27; http://127.0.0.1:9323/api/tasks/1 | head -1   ← 304
+import express from &#x27;express&#x27;;
+import { HttpProblem, problemHandler } from &#x27;./http-problem.mjs&#x27;;
+import { createTasks } from &#x27;./tasks-db.mjs&#x27;;
+
+const db = createTasks(3);
+const etagOf = (task) =&gt; `&quot;${task.version}&quot;`; // 強い ETag。version は変えるたびに 1 増える
+
+const app = express();
+app.disable(&#x27;x-powered-by&#x27;);
+app.set(&#x27;etag&#x27;, false); // Express の自動の ETag（本文から作る弱い ETag）を止めて、自分で付ける
+app.use(express.json());
+
+app.get(&#x27;/api/tasks/:id&#x27;, (req, res) =&gt; {
+  const task = db.get(Number(req.params.id));
+  if (!task) throw new HttpProblem(404);
+  res.set(&#x27;ETag&#x27;, etagOf(task));
+  if (req.get(&#x27;if-none-match&#x27;) === etagOf(task)) return res.sendStatus(304); // 変わっていなければ本文を送らない
+  res.json(task);
+});
+
+app.patch(&#x27;/api/tasks/:id&#x27;, (req, res) =&gt; {
+  const task = db.get(Number(req.params.id));
+  if (!task) throw new HttpProblem(404);
+  const ifMatch = req.get(&#x27;if-match&#x27;);
+  // If-Match が無ければ 428: 「どの版を見て変えようとしているのか」を必ず送ってもらう（RFC 6585）
+  if (!ifMatch) throw new HttpProblem(428, { detail: &#x27;If-Match ヘッダに、GET で受け取った ETag を入れてください&#x27; });
+  // 見ていた版と今の版が違えば 412: 誰かが先に変えた（RFC 9110 13.1.1）
+  if (ifMatch !== etagOf(task)) throw new HttpProblem(412, { detail: &#x27;他の人が先に変更しました。読み直してから変更してください&#x27; });
+  const updated = db.update(task.id, { title: String(req.body?.title ?? task.title) });
+  res.set(&#x27;ETag&#x27;, etagOf(updated)).json(updated);
+});
+
+app.use(problemHandler());
+
+app.listen(9323, &#x27;127.0.0.1&#x27;, () =&gt; {
+  console.log(&#x27;http://127.0.0.1:9323/ で待っています（Ctrl+C で止める）&#x27;);
+});</pre></div>
+<div class="sample" id="f-samples-etag-lock-mjs"><h4>samples/etag-lock.mjs</h4><pre class="code js" data-cap="samples/etag-lock.mjs">// 第25章 7節で書く、ETag と If-Match で同時の書き換えを見つける API の完成形
+// 使い方（~/dev/part05/ch25-rest-api-design で）: node samples/etag-lock.mjs
+//   curl で: curl -i http://127.0.0.1:9327/api/tasks/1
+import express from &#x27;express&#x27;;
+
+const PORT = 9327;
+const app = express();
+app.disable(&#x27;x-powered-by&#x27;);
+app.set(&#x27;etag&#x27;, false); // Express の自動の（弱い）ETag を止めて、自分で付ける
+app.use(express.json());
+
+const task = { id: 1, title: &#x27;牛乳を買う&#x27;, version: 1 };
+const etagOf = (t) =&gt; `&quot;${t.version}&quot;`; // 強い ETag
+
+app.get(&#x27;/api/tasks/1&#x27;, (req, res) =&gt; {
+  res.set(&#x27;ETag&#x27;, etagOf(task)).json(task);
+});
+
+app.patch(&#x27;/api/tasks/1&#x27;, (req, res) =&gt; {
+  const ifMatch = req.get(&#x27;if-match&#x27;);
+  if (ifMatch === undefined) {
+    return res.status(428).json({ error: &#x27;If-Match を付けてください&#x27; });
+  }
+  if (ifMatch !== etagOf(task)) {
+    return res.status(412).json({ error: &#x27;他の人が先に変えました。読み直してください&#x27; });
+  }
+  if (typeof req.body?.title === &#x27;string&#x27;) task.title = req.body.title;
+  task.version += 1;
+  res.set(&#x27;ETag&#x27;, etagOf(task)).json(task);
+});
+
+app.listen(PORT, &#x27;127.0.0.1&#x27;, () =&gt; console.log(`http://127.0.0.1:${PORT}/ で待っています（Ctrl+C で止める）`));</pre></div>
+<div class="sample" id="f-samples-http-problem-mjs"><h4>samples/http-problem.mjs</h4><pre class="code js" data-cap="samples/http-problem.mjs">// サンプルで使う、エラーを RFC 9457（Problem Details）の形で返す小さな部品（第25章 4節）
+// 練習問題5では、これをもっときちんとした problemHandler にします。
+
+export class HttpProblem extends Error {
+  /**
+   * @param {number} status
+   * @param {{ title?: string, detail?: string, type?: string, errors?: Array&lt;{ pointer?: string, parameter?: string, detail: string }&gt;, headers?: object }} [fields]
+   */
+  constructor(status, { title, detail, type = &#x27;about:blank&#x27;, errors, headers } = {}) {
+    super(detail ?? title ?? `HTTP ${status}`);
+    this.status = status;
+    this.title = title;
+    this.detail = detail;
+    this.type = type;
+    this.errors = errors;
+    this.headers = headers;
+  }
+}
+
+const TITLES = { 400: &#x27;Bad Request&#x27;, 404: &#x27;Not Found&#x27;, 409: &#x27;Conflict&#x27;, 412: &#x27;Precondition Failed&#x27;, 415: &#x27;Unsupported Media Type&#x27;, 422: &#x27;Unprocessable Content&#x27;, 428: &#x27;Precondition Required&#x27;, 500: &#x27;Internal Server Error&#x27; };
+
+/** problem+json を返す */
+export function sendProblem(res, status, fields = {}) {
+  const body = { type: fields.type ?? &#x27;about:blank&#x27;, title: fields.title ?? TITLES[status] ?? &#x27;Error&#x27;, status };
+  if (fields.detail) body.detail = fields.detail;
+  if (fields.instance) body.instance = fields.instance;
+  if (fields.errors) body.errors = fields.errors;
+  res.status(status).type(&#x27;application/problem+json&#x27;).send(JSON.stringify(body));
+}
+
+/** 最後に置くエラーハンドラ（サンプル用の簡単なもの） */
+export function problemHandler() {
+  // eslint-disable-next-line no-unused-vars
+  return (err, req, res, next) =&gt; {
+    if (err instanceof HttpProblem) {
+      if (err.headers) res.set(err.headers);
+      return sendProblem(res, err.status, { ...err, instance: req.originalUrl });
+    }
+    if (err.type === &#x27;entity.parse.failed&#x27;) return sendProblem(res, 400, { detail: &#x27;JSON の形が正しくありません&#x27;, instance: req.originalUrl });
+    console.error(err);
+    sendProblem(res, 500, { instance: req.originalUrl });
+  };
+}</pre></div>
+<div class="sample" id="f-samples-idempotency-demo-mjs"><h4>samples/idempotency-demo.mjs</h4><details class="code-fold"><summary>コードを見る（63 行）</summary><div class="inner"><pre class="code js" data-cap="samples/idempotency-demo.mjs">// Idempotency-Key で、POST を送り直しても二重に作らない（第25章 8節）
+//   $ node samples/idempotency-demo.mjs
+//   別のターミナルで（同じキーで2回送る）:
+//     KEY=$(uuidgen)
+//     curl -si -X POST -H &#x27;Content-Type: application/json&#x27; -H &quot;Idempotency-Key: $KEY&quot; -d &#x27;{&quot;title&quot;:&quot;牛乳&quot;}&#x27; http://127.0.0.1:9324/api/tasks | grep -iE &#x27;^(HTTP|idempotent-replayed)|^\{&#x27;
+//     curl -si -X POST -H &#x27;Content-Type: application/json&#x27; -H &quot;Idempotency-Key: $KEY&quot; -d &#x27;{&quot;title&quot;:&quot;牛乳&quot;}&#x27; http://127.0.0.1:9324/api/tasks | grep -iE &#x27;^(HTTP|idempotent-replayed)|^\{&#x27;
+//     curl -si -X POST -H &#x27;Content-Type: application/json&#x27; -H &quot;Idempotency-Key: $KEY&quot; -d &#x27;{&quot;title&quot;:&quot;卵&quot;}&#x27; http://127.0.0.1:9324/api/tasks | head -1   ← 422（同じキーで別の中身）
+//     curl -s http://127.0.0.1:9324/api/tasks       ← 1件だけ
+import crypto from &#x27;node:crypto&#x27;;
+import express from &#x27;express&#x27;;
+import { HttpProblem, problemHandler } from &#x27;./http-problem.mjs&#x27;;
+import { createTasks } from &#x27;./tasks-db.mjs&#x27;;
+
+const db = createTasks(0);
+// キー → { fingerprint, status: &#x27;running&#x27; | &#x27;done&#x27;, response }。本物は DB に、期限付きで置く（第6部 第30章）
+const seen = new Map();
+const KEY_RE = /^[A-Za-z0-9-]{8,64}$/;
+
+function idempotent() {
+  return (req, res, next) =&gt; {
+    const key = req.get(&#x27;idempotency-key&#x27;);
+    if (key === undefined) return next(); // キーが無ければ、ふつうに動かす（必須にするかは API の方針）
+    if (!KEY_RE.test(key)) return next(new HttpProblem(400, { detail: &#x27;Idempotency-Key の形が正しくありません&#x27; }));
+    // 同じキーで「別の中身」を送られたら、取り違えなので断る
+    const fingerprint = crypto.createHash(&#x27;sha256&#x27;).update(`${req.method} ${req.originalUrl} ${JSON.stringify(req.body)}`).digest(&#x27;hex&#x27;);
+    const prev = seen.get(key);
+    if (prev) {
+      if (prev.fingerprint !== fingerprint) return next(new HttpProblem(422, { detail: &#x27;この Idempotency-Key は、別の内容で使われています&#x27; }));
+      if (prev.status === &#x27;running&#x27;) return next(new HttpProblem(409, { detail: &#x27;同じリクエストを処理中です&#x27; }));
+      res.set(&#x27;Idempotent-Replayed&#x27;, &#x27;true&#x27;);
+      return res.status(prev.response.status).json(prev.response.body); // 1回目と同じ応答を返す
+    }
+    seen.set(key, { fingerprint, status: &#x27;running&#x27; });
+    // res.json を通らずに終わったとき（エラーハンドラが返した 422 など）は、覚えたキーを消す。消さないと、ずっと 409 になる
+    res.on(&#x27;close&#x27;, () =&gt; {
+      if (seen.get(key)?.status === &#x27;running&#x27;) seen.delete(key);
+    });
+    // 応答を覚えるために res.json を包む
+    const json = res.json.bind(res);
+    res.json = (body) =&gt; {
+      if (res.statusCode &lt; 500) seen.set(key, { fingerprint, status: &#x27;done&#x27;, response: { status: res.statusCode, body } });
+      else seen.delete(key); // サーバの失敗は覚えない（送り直せば、やり直せるように）
+      return json(body);
+    };
+    next();
+  };
+}
+
+const app = express();
+app.disable(&#x27;x-powered-by&#x27;);
+app.use(express.json());
+app.get(&#x27;/api/tasks&#x27;, (req, res) =&gt; res.json(db.all()));
+app.post(&#x27;/api/tasks&#x27;, idempotent(), (req, res) =&gt; {
+  const title = String(req.body?.title ?? &#x27;&#x27;).trim();
+  if (!title) throw new HttpProblem(422, { detail: &#x27;title を入力してください&#x27; });
+  const task = db.create({ title });
+  res.status(201).location(`/api/tasks/${task.id}`).json(task);
+});
+app.use(problemHandler());
+
+app.listen(9324, &#x27;127.0.0.1&#x27;, () =&gt; {
+  console.log(&#x27;http://127.0.0.1:9324/ で待っています（Ctrl+C で止める）&#x27;);
+});</pre></div></details></div>
+<div class="sample" id="f-samples-pagination-demo-mjs"><h4>samples/pagination-demo.mjs</h4><details class="code-fold"><summary>コードを見る（52 行）</summary><div class="inner"><pre class="code js" data-cap="samples/pagination-demo.mjs">// オフセットとカーソルのページ分けを比べる（第25章 6節）
+//   $ node samples/pagination-demo.mjs
+//   別のターミナルで:
+//     curl -s &#x27;http://127.0.0.1:9322/offset?limit=3&amp;offset=0&#x27;
+//     curl -s -X POST http://127.0.0.1:9322/add          ← 新しいタスクを1つ足す（新しい順の先頭に入る）
+//     curl -s &#x27;http://127.0.0.1:9322/offset?limit=3&amp;offset=3&#x27;   ← 1ページ目の最後と同じものが、また出る
+//     curl -si &#x27;http://127.0.0.1:9322/cursor?limit=3&#x27; | grep -iE &#x27;^(link|x-next)|^\[&#x27;
+//     （出てきた cursor を次に渡す: curl -s &#x27;http://127.0.0.1:9322/cursor?limit=3&amp;cursor=…&#x27;）
+import express from &#x27;express&#x27;;
+import { createTasks } from &#x27;./tasks-db.mjs&#x27;;
+
+let t = Date.parse(&#x27;2026-11-05T00:00:00.000Z&#x27;);
+const db = createTasks(10, { now: () =&gt; new Date((t += 60_000)) });
+// 新しい順（createdAt の大きい順。同じなら id の大きい順）
+const newestFirst = () =&gt; db.all().sort((a, b) =&gt; b.createdAt.localeCompare(a.createdAt) || b.id - a.id);
+const brief = (x) =&gt; ({ id: x.id, title: x.title, createdAt: x.createdAt });
+
+const app = express();
+
+app.post(&#x27;/add&#x27;, (req, res) =&gt; res.status(201).json(brief(db.create({ title: &#x27;後から足したタスク&#x27; }))));
+
+// オフセット: 「先頭から何件飛ばすか」。分かりやすいが、途中で足したり消したりすると、ずれる
+app.get(&#x27;/offset&#x27;, (req, res) =&gt; {
+  const limit = Number(req.query.limit ?? 3);
+  const offset = Number(req.query.offset ?? 0);
+  res.json(newestFirst().slice(offset, offset + limit).map(brief));
+});
+
+// カーソル: 「前のページの最後のもの（の並べ替えのキー）より後」。途中で足しても、ずれない。
+// サンプルなので、カーソルは base64url の JSON にしただけ（練習問題7では署名を付ける）
+app.get(&#x27;/cursor&#x27;, (req, res) =&gt; {
+  const limit = Number(req.query.limit ?? 3);
+  let list = newestFirst();
+  if (req.query.cursor) {
+    const after = JSON.parse(Buffer.from(String(req.query.cursor), &#x27;base64url&#x27;).toString());
+    list = list.filter((x) =&gt; x.createdAt &lt; after.createdAt || (x.createdAt === after.createdAt &amp;&amp; x.id &lt; after.id));
+  }
+  const page = list.slice(0, limit);
+  const hasMore = list.length &gt; limit;
+  if (hasMore) {
+    const last = page.at(-1);
+    const cursor = Buffer.from(JSON.stringify({ createdAt: last.createdAt, id: last.id })).toString(&#x27;base64url&#x27;);
+    // 次のページの URL を Link ヘッダで知らせる（RFC 8288）
+    res.set(&#x27;Link&#x27;, `&lt;/cursor?limit=${limit}&amp;cursor=${cursor}&gt;; rel=&quot;next&quot;`);
+    res.set(&#x27;X-Next-Cursor&#x27;, cursor);
+  }
+  res.json(page.map(brief));
+});
+
+app.listen(9322, &#x27;127.0.0.1&#x27;, () =&gt; {
+  console.log(&#x27;http://127.0.0.1:9322/ で待っています（Ctrl+C で止める）&#x27;);
+});</pre></div></details></div>
+<div class="sample" id="f-samples-problem-api-mjs"><h4>samples/problem-api.mjs</h4><pre class="code js" data-cap="samples/problem-api.mjs">// 第25章 3・4節で書く、ステータスコードと Problem Details を返す API の完成形
+// 使い方（~/dev/part05/ch25-rest-api-design で）: node samples/problem-api.mjs
+//   curl で: curl -i http://127.0.0.1:9327/api/tasks/99
+import http from &#x27;node:http&#x27;;
+import express from &#x27;express&#x27;;
+
+const PORT = 9327;
+const app = express();
+app.disable(&#x27;x-powered-by&#x27;);
+app.use(express.json());
+
+const tasks = new Map([[1, { id: 1, title: &#x27;牛乳を買う&#x27; }]]);
+let nextId = 2;
+
+// エラーを Problem Details（application/problem+json）で返す
+function sendProblem(res, status, detail) {
+  res.status(status).type(&#x27;application/problem+json&#x27;).json({
+    type: &#x27;about:blank&#x27;,
+    title: http.STATUS_CODES[status], // 404 → &#x27;Not Found&#x27;
+    status,
+    detail,
+    instance: res.req.originalUrl,
+  });
+}
+
+app.get(&#x27;/api/tasks/:id&#x27;, (req, res) =&gt; {
+  const task = tasks.get(Number(req.params.id));
+  if (!task) return sendProblem(res, 404, `タスク ${req.params.id} はありません`);
+  res.json(task);
+});
+
+app.post(&#x27;/api/tasks&#x27;, (req, res) =&gt; {
+  const title = typeof req.body?.title === &#x27;string&#x27; ? req.body.title.trim() : &#x27;&#x27;;
+  if (title === &#x27;&#x27;) return sendProblem(res, 422, &#x27;title を入力してください&#x27;);
+  const task = { id: nextId++, title };
+  tasks.set(task.id, task);
+  res.status(201).location(`/api/tasks/${task.id}`).json(task); // 作ったら 201 と Location
+});
+
+app.delete(&#x27;/api/tasks/:id&#x27;, (req, res) =&gt; {
+  if (!tasks.delete(Number(req.params.id))) return sendProblem(res, 404, `タスク ${req.params.id} はありません`);
+  res.sendStatus(204); // 消したら、本文なしの 204
+});
+
+app.listen(PORT, &#x27;127.0.0.1&#x27;, () =&gt; console.log(`http://127.0.0.1:${PORT}/ で待っています（Ctrl+C で止める）`));</pre></div>
+<div class="sample" id="f-samples-problem-demo-mjs"><h4>samples/problem-demo.mjs</h4><pre class="code js" data-cap="samples/problem-demo.mjs">// エラーを Problem Details（RFC 9457）の形で返す（第25章 4節）
+//   $ node samples/problem-demo.mjs
+//   別のターミナルで:
+//     curl -si http://127.0.0.1:9320/api/tasks/99
+//     curl -si -X POST -H &#x27;Content-Type: application/json&#x27; -d &#x27;{&quot;title&quot;:&#x27; http://127.0.0.1:9320/api/tasks
+//     curl -si -X POST -H &#x27;Content-Type: application/json&#x27; -d &#x27;{&quot;title&quot;:&quot;&quot;}&#x27; http://127.0.0.1:9320/api/tasks
+//     curl -si http://127.0.0.1:9320/api/boom
+import express from &#x27;express&#x27;;
+import { HttpProblem, problemHandler, sendProblem } from &#x27;./http-problem.mjs&#x27;;
+
+const app = express();
+app.disable(&#x27;x-powered-by&#x27;);
+app.use(express.json());
+
+app.get(&#x27;/api/tasks/:id&#x27;, (req, res) =&gt; {
+  throw new HttpProblem(404, { detail: `タスク ${req.params.id} はありません` });
+});
+
+app.post(&#x27;/api/tasks&#x27;, (req, res) =&gt; {
+  if (typeof req.body?.title !== &#x27;string&#x27; || req.body.title.trim() === &#x27;&#x27;) {
+    throw new HttpProblem(422, {
+      type: &#x27;https://example.com/problems/validation&#x27;, // 自分の API の「エラーの種類」を表す URI（開けば説明が読めるとよい）
+      title: &#x27;入力が正しくありません&#x27;,
+      errors: [{ pointer: &#x27;#/title&#x27;, detail: &#x27;title を入力してください&#x27; }],
+    });
+  }
+  res.status(201).json({ id: 1, title: req.body.title.trim() });
+});
+
+app.get(&#x27;/api/boom&#x27;, () =&gt; {
+  throw new Error(&#x27;DB の接続が切れた（この文は客に見せない）&#x27;);
+});
+
+app.use((req, res) =&gt; sendProblem(res, 404, { detail: `${req.method} ${req.path} はありません`, instance: req.originalUrl }));
+app.use(problemHandler());
+
+app.listen(9320, &#x27;127.0.0.1&#x27;, () =&gt; {
+  console.log(&#x27;http://127.0.0.1:9320/ で待っています（Ctrl+C で止める）&#x27;);
+});</pre></div>
+<div class="sample" id="f-samples-tasks-db-mjs"><h4>samples/tasks-db.mjs</h4><pre class="code js" data-cap="samples/tasks-db.mjs">// サンプルで使う、メモリの中のタスク（第25章）。version は、変えるたびに 1 増える（7節の ETag に使う）
+export function createTasks(count = 0, { now = () =&gt; new Date() } = {}) {
+  const tasks = [];
+  let nextId = 1;
+  const base = Date.parse(&#x27;2026-11-01T00:00:00.000Z&#x27;);
+  for (let i = 0; i &lt; count; i++) {
+    tasks.push({ id: nextId++, title: `タスク ${i + 1}`, status: &#x27;todo&#x27;, createdAt: new Date(base + i * 60_000).toISOString(), version: 1 });
+  }
+  return {
+    all: () =&gt; tasks.map((t) =&gt; ({ ...t })),
+    get: (id) =&gt; {
+      const t = tasks.find((x) =&gt; x.id === id);
+      return t ? { ...t } : null;
+    },
+    create(fields) {
+      const t = { id: nextId++, status: &#x27;todo&#x27;, ...fields, createdAt: now().toISOString(), version: 1 };
+      tasks.push(t);
+      return { ...t };
+    },
+    update(id, changes) {
+      const t = tasks.find((x) =&gt; x.id === id);
+      if (!t) return null;
+      Object.assign(t, changes, { version: t.version + 1 });
+      return { ...t };
+    },
+    remove(id) {
+      const i = tasks.findIndex((x) =&gt; x.id === id);
+      if (i === -1) return false;
+      tasks.splice(i, 1);
+      return true;
+    },
+  };
+}</pre></div>
+<div class="sample" id="f-samples-validate-demo-mjs"><h4>samples/validate-demo.mjs</h4><details class="code-fold"><summary>コードを見る（62 行）</summary><div class="inner"><pre class="code js" data-cap="samples/validate-demo.mjs">// zod のスキーマで、ボディ・クエリ・パスパラメータを確かめるミドルウェア（第25章 5節）
+//   $ node samples/validate-demo.mjs
+//   別のターミナルで:
+//     curl -s -X POST -H &#x27;Content-Type: application/json&#x27; -d &#x27;{&quot;title&quot;:&quot;牛乳&quot;,&quot;dueDate&quot;:&quot;2026-11-30&quot;}&#x27; http://127.0.0.1:9321/api/tasks
+//     curl -s -X POST -H &#x27;Content-Type: application/json&#x27; -d &#x27;{&quot;title&quot;:&quot;&quot;,&quot;dueDate&quot;:&quot;明日&quot;,&quot;owner&quot;:1}&#x27; http://127.0.0.1:9321/api/tasks
+//     curl -s &#x27;http://127.0.0.1:9321/api/tasks?limit=abc&amp;status=later&#x27;
+//     curl -s http://127.0.0.1:9321/api/tasks/01
+import express from &#x27;express&#x27;;
+import { z } from &#x27;zod&#x27;;
+import { HttpProblem, problemHandler } from &#x27;./http-problem.mjs&#x27;;
+
+z.config(z.locales.ja());
+
+/** zod の issue の path（[&#x27;tags&#x27;, 1]）を、JSON Pointer（/tags/1）にする（RFC 6901。~ と / はエスケープ） */
+const toPointer = (path) =&gt; path.map((p) =&gt; `/${String(p).replaceAll(&#x27;~&#x27;, &#x27;~0&#x27;).replaceAll(&#x27;/&#x27;, &#x27;~1&#x27;)}`).join(&#x27;&#x27;);
+
+/**
+ * validate({ body, query, params }) — 渡したスキーマで確かめ、確かめた後の値を req.valid に入れる。
+ * 間違いは、場所ごとに 400（クエリ・パス）か 422（ボディ）にまとめて返す
+ */
+function validate(schemas) {
+  return (req, res, next) =&gt; {
+    req.valid = {};
+    for (const where of [&#x27;params&#x27;, &#x27;query&#x27;, &#x27;body&#x27;]) {
+      if (!schemas[where]) continue;
+      const r = schemas[where].safeParse(req[where] ?? {});
+      if (!r.success) {
+        const status = where === &#x27;body&#x27; ? 422 : 400; // URL の間違いは 400、送った中身の間違いは 422（3.3節）
+        // ボディの場所は JSON Pointer（#/title）、クエリとパスは名前（parameter）で示す（RFC 9457 の例と同じ書き方）
+        const errors = r.error.issues.map((i) =&gt;
+          where === &#x27;body&#x27; ? { pointer: `#${toPointer(i.path)}`, detail: i.message } : { parameter: String(i.path[0] ?? &#x27;&#x27;), detail: i.message },
+        );
+        return next(new HttpProblem(status, { title: &#x27;入力が正しくありません&#x27;, errors }));
+      }
+      req.valid[where] = r.data; // Express 5 の req.query は書き換えられないので、別の場所に入れる
+    }
+    next();
+  };
+}
+
+const Id = z.strictObject({ id: z.string().regex(/^[1-9][0-9]{0,8}$/, &#x27;id は正の整数です&#x27;).transform(Number) });
+const ListQuery = z.strictObject({
+  status: z.enum([&#x27;todo&#x27;, &#x27;doing&#x27;, &#x27;done&#x27;]).optional(),
+  limit: z.string().regex(/^[1-9][0-9]{0,2}$/, &#x27;limit は 1〜100&#x27;).transform(Number).pipe(z.number().max(100, &#x27;limit は 1〜100&#x27;)).default(20),
+});
+const CreateTask = z.strictObject({
+  title: z.string().trim().min(1, &#x27;title を入力してください&#x27;).max(100),
+  dueDate: z.iso.date().optional(),
+});
+
+const app = express();
+app.disable(&#x27;x-powered-by&#x27;);
+app.use(express.json());
+
+app.get(&#x27;/api/tasks&#x27;, validate({ query: ListQuery }), (req, res) =&gt; res.json({ query: req.valid.query }));
+app.get(&#x27;/api/tasks/:id&#x27;, validate({ params: Id }), (req, res) =&gt; res.json({ id: req.valid.params.id }));
+app.post(&#x27;/api/tasks&#x27;, validate({ body: CreateTask }), (req, res) =&gt; res.status(201).json(req.valid.body));
+app.use(problemHandler());
+
+app.listen(9321, &#x27;127.0.0.1&#x27;, () =&gt; {
+  console.log(&#x27;http://127.0.0.1:9321/ で待っています（Ctrl+C で止める）&#x27;);
+});</pre></div></details></div>
+<div class="sample" id="f-samples-zod-demo-mjs"><h4>samples/zod-demo.mjs</h4><pre class="code js" data-cap="samples/zod-demo.mjs">// zod で入力を確かめる（第25章 5節）
+//   $ node samples/zod-demo.mjs
+import { z } from &#x27;zod&#x27;;
+
+z.config(z.locales.ja()); // 既定の文を日本語にする（自分で書いた文は、そのまま）
+
+// 1. ボディの形（知らない項目は断る strictObject）
+const CreateTask = z.strictObject({
+  title: z.string().trim().min(1, &#x27;title を入力してください&#x27;).max(100, &#x27;title は100文字以内にしてください&#x27;),
+  status: z.enum([&#x27;todo&#x27;, &#x27;doing&#x27;, &#x27;done&#x27;]).default(&#x27;todo&#x27;),
+  dueDate: z.iso.date().optional(), // &#x27;YYYY-MM-DD&#x27;
+  tags: z.array(z.string().trim().min(1)).max(5).default([]),
+});
+
+console.log(&#x27;--- 1. 正しい入力: 前後の空白を取り、足りないものに既定の値を入れた「新しい値」が返る&#x27;);
+console.log(CreateTask.parse({ title: &#x27;  牛乳を買う &#x27; }));
+
+console.log(&#x27;\n--- 2. 間違った入力: safeParse は投げずに、すべての問題をまとめて返す&#x27;);
+const bad = CreateTask.safeParse({ title: &#x27;   &#x27;, status: &#x27;later&#x27;, dueDate: &#x27;2026-13-01&#x27;, tags: [&#x27;a&#x27;, &#x27;&#x27;], owner: &#x27;x&#x27; });
+for (const issue of bad.error.issues) console.log(`  [${issue.path.join(&#x27;.&#x27;) || &#x27;(全体)&#x27;}] ${issue.code}: ${issue.message}`);
+
+console.log(&#x27;\n--- 3. クエリは文字列で届く。z.coerce.number() は Number() と同じに変えるので、思わない値も通る&#x27;);
+const Limit = z.coerce.number().int().min(1).max(100);
+for (const v of [&#x27;20&#x27;, &#x27; 20 &#x27;, &#x27;2e1&#x27;, &#x27;&#x27;, &#x27;0x14&#x27;, &#x27;abc&#x27;, [&#x27;1&#x27;, &#x27;2&#x27;]]) {
+  const r = Limit.safeParse(v);
+  console.log(`  ${JSON.stringify(v).padEnd(12)} → ${r.success ? r.data : `失敗（${r.error.issues[0].message}）`}`);
+}
+
+console.log(&#x27;\n--- 4. 文字列の形を決めてから、数に変えるほうが確か&#x27;);
+const StrictLimit = z
+  .string()
+  .regex(/^[1-9][0-9]{0,2}$/, &#x27;1〜100 の整数で指定してください&#x27;)
+  .transform(Number)
+  .pipe(z.number().max(100, &#x27;1〜100 の整数で指定してください&#x27;));
+for (const v of [&#x27;20&#x27;, &#x27; 20 &#x27;, &#x27;2e1&#x27;, &#x27;&#x27;, &#x27;100&#x27;, &#x27;101&#x27;]) {
+  const r = StrictLimit.safeParse(v);
+  console.log(`  ${JSON.stringify(v).padEnd(12)} → ${r.success ? r.data : `失敗（${r.error.issues[0].message}）`}`);
+}
+
+console.log(&#x27;\n--- 5. 型を取り出す（第7部の TypeScript で使う）: z.infer&lt;typeof CreateTask&gt;&#x27;);
+console.log(&#x27;  （JavaScript では型は見えないが、スキーマが「入力の決まり」の1か所の定義になる）&#x27;);</pre></div>
+<div class="sample" id="f-samples-zod-try-mjs"><h4>samples/zod-try.mjs</h4><pre class="code js" data-cap="samples/zod-try.mjs">// 第25章 5節で書く、zod で入力を確かめるプログラムの完成形
+// 使い方（~/dev/part05/ch25-rest-api-design で）: node samples/zod-try.mjs   （サーバは使わない）
+import { z } from &#x27;zod&#x27;;
+
+z.config(z.locales.ja()); // 既定の文を日本語にする
+
+const CreateTask = z.strictObject({
+  title: z.string().trim().min(1, &#x27;title を入力してください&#x27;).max(100),
+  status: z.enum([&#x27;todo&#x27;, &#x27;doing&#x27;, &#x27;done&#x27;]).default(&#x27;todo&#x27;),
+  tags: z.array(z.string().trim().min(1)).max(5).default([]),
+});
+
+const inputs = [
+  { title: &#x27;  牛乳を買う &#x27; },
+  { title: &#x27;&#x27;, status: &#x27;later&#x27; },
+  { title: &#x27;x&#x27;, owner: &#x27;alice&#x27; },
+];
+for (const input of inputs) {
+  const r = CreateTask.safeParse(input);
+  if (r.success) {
+    console.log(&#x27;OK  &#x27;, JSON.stringify(input), &#x27;→&#x27;, JSON.stringify(r.data));
+  } else {
+    console.log(&#x27;NG  &#x27;, JSON.stringify(input));
+    for (const issue of r.error.issues) console.log(&#x27;     &#x27;, issue.path.join(&#x27;.&#x27;) || &#x27;(全体)&#x27;, issue.message);
+  }
+}
+
+// クエリは文字列で届く。形を決めてから数にする
+const Limit = z.string().regex(/^[1-9][0-9]{0,2}$/, &#x27;1〜100 の整数&#x27;).transform(Number).pipe(z.number().max(100));
+for (const text of [&#x27;20&#x27;, &#x27;2e1&#x27;, &#x27;500&#x27;]) {
+  const r = Limit.safeParse(text);
+  console.log(&#x27;limit&#x27;, JSON.stringify(text), &#x27;→&#x27;, r.success ? r.data : r.error.issues[0].message);
+}</pre></div>
+<h3 id="grp-exercises" data-toc="exercises/ のファイル（練習問題で使う）">exercises/ のファイル（練習問題で使う）</h3>
+<div class="sample" id="f-exercises-buggy-api-mjs"><h4>exercises/buggy-api.mjs</h4><details class="code-fold"><summary>コードを見る（63 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/buggy-api.mjs">// 練習問題9: ステータスコードと応答の形のバグを直す（9か所）
+// 仕様は exercises/README.md の問題9です。確かめ方:
+//   $ bash check-design.sh
+// どのルートも「動く」のですが、HTTP の決まりごととしては、あちこち間違っています。
+import express from &#x27;express&#x27;;
+import { z } from &#x27;zod&#x27;;
+import { createTasks } from &#x27;../samples/tasks-db.mjs&#x27;;
+
+z.config(z.locales.ja());
+
+const PORT = Number(process.env.PORT ?? 9329);
+const tasks = createTasks(30);
+
+const CreateTask = z.object({
+  title: z.string().trim().min(1, &#x27;title を入力してください&#x27;).max(100),
+  dueDate: z.iso.date().optional(),
+});
+const UpdateTask = z.object({
+  title: z.string().trim().min(1).max(100).optional(),
+  status: z.enum([&#x27;todo&#x27;, &#x27;doing&#x27;, &#x27;done&#x27;]).optional(),
+  dueDate: z.iso.date().optional(),
+});
+
+const app = express();
+app.disable(&#x27;x-powered-by&#x27;);
+app.use(express.json());
+
+app.get(&#x27;/api/tasks&#x27;, (req, res) =&gt; {
+  const limit = Number(req.query.limit ?? 20);
+  res.json({ items: tasks.all().slice(0, limit) });
+});
+
+app.get(&#x27;/api/tasks/:id&#x27;, (req, res) =&gt; {
+  res.json(tasks.get(Number(req.params.id)));
+});
+
+app.post(&#x27;/api/tasks&#x27;, (req, res) =&gt; {
+  const data = CreateTask.parse(req.body);
+  const task = tasks.create(data);
+  res.json(task);
+});
+
+app.patch(&#x27;/api/tasks/:id&#x27;, (req, res) =&gt; {
+  const r = UpdateTask.safeParse(req.body);
+  if (!r.success) return res.status(400).json({ error: r.error.issues[0].message });
+  const task = tasks.update(Number(req.params.id), req.body);
+  if (!task) return res.status(404).json({ error: &#x27;not found&#x27; });
+  res.json(task);
+});
+
+app.delete(&#x27;/api/tasks/:id&#x27;, (req, res) =&gt; {
+  tasks.remove(Number(req.params.id));
+  res.json({ deleted: true });
+});
+
+// eslint-disable-next-line no-unused-vars
+app.use((err, req, res, next) =&gt; {
+  res.status(500).json({ error: err.message });
+});
+
+app.listen(PORT, &#x27;127.0.0.1&#x27;, () =&gt; {
+  console.log(`http://127.0.0.1:${PORT}/ で待っています（Ctrl+C で止める）`);
+});</pre></div></details></div>
+<div class="sample" id="f-exercises-check-design-sh"><h4>exercises/check-design.sh</h4><details class="code-fold"><summary>コードを見る（96 行）</summary><div class="inner"><pre class="code sh-file" data-cap="exercises/check-design.sh">#!/usr/bin/env bash
+# 練習問題9の確認スクリプト。サーバを 127.0.0.1:9329 で起動して確かめ、最後に止める
+# 使い方: bash check-design.sh [確かめるファイル]   （既定は buggy-api.mjs）
+#         bash check-design.sh ../solutions/design-api.mjs
+set -uo pipefail
+
+if [ -n &quot;${1:-}&quot; ]; then
+  SERVER=&quot;$(cd &quot;$(dirname &quot;$1&quot;)&quot; &amp;&amp; pwd)/$(basename &quot;$1&quot;)&quot;
+else
+  SERVER=&quot;$(cd &quot;$(dirname &quot;$0&quot;)&quot; &amp;&amp; pwd)/buggy-api.mjs&quot;
+fi
+PORT=9329
+URL=&quot;http://127.0.0.1:$PORT&quot;
+LOG=&quot;$(mktemp)&quot;
+PID=&quot;&quot;
+trap &#x27;kill &quot;$PID&quot; 2&gt; /dev/null; rm -f &quot;$LOG&quot;&#x27; EXIT
+
+failed=0
+check() { # check 名前 期待 実際
+  if [ &quot;$2&quot; = &quot;$3&quot; ]; then
+    echo &quot;[OK] $1&quot;
+  else
+    echo &quot;[NG] $1&quot;
+    echo &quot;     期待: $2&quot;
+    echo &quot;     実際: $3&quot;
+    failed=$((failed + 1))
+  fi
+}
+
+env -u NODE_ENV PORT=$PORT node &quot;$SERVER&quot; &gt;&gt; &quot;$LOG&quot; 2&gt;&amp;1 &amp;
+PID=$!
+for _ in $(seq 1 50); do
+  curl -s -o /dev/null &quot;$URL/api/tasks&quot; &amp;&amp; break
+  sleep 0.1
+done
+curl -s -o /dev/null &quot;$URL/api/tasks&quot; || { echo &quot;サーバが起動しませんでした:&quot;; cat &quot;$LOG&quot;; exit 1; }
+
+code() { curl -s -o /dev/null -w &#x27;%{http_code}&#x27; --max-time 2 &quot;$@&quot;; }
+body() { curl -s --max-time 2 &quot;$@&quot;; }
+header() { curl -s -D - -o /dev/null --max-time 2 &quot;${@:2}&quot; | tr -d &#x27;\r&#x27; | grep -i &quot;^$1:&quot; | head -1 | cut -d&#x27; &#x27; -f2-; }
+ctype() { header Content-Type &quot;$@&quot; | cut -d&#x27;;&#x27; -f1; }
+# jget &#x27;errors.0.pointer&#x27; — 標準入力の JSON から、点で区切った場所の値を取り出す
+jget() {
+  node -e &#x27;
+    let s = &quot;&quot;;
+    process.stdin.on(&quot;data&quot;, (d) =&gt; (s += d)).on(&quot;end&quot;, () =&gt; {
+      let v;
+      try { v = JSON.parse(s); } catch { return console.log(&quot;(JSON ではない)&quot;); }
+      for (const k of process.argv[1].split(&quot;.&quot;).filter(Boolean)) v = v?.[k];
+      console.log(typeof v === &quot;object&quot; &amp;&amp; v !== null ? JSON.stringify(v) : String(v));
+    });&#x27; &quot;$1&quot;
+}
+JSONH=(-H &#x27;Content-Type: application/json&#x27;)
+
+echo &quot;--- 一覧&quot;
+check &quot;1. ?limit=abc は 400&quot; 400 &quot;$(code &quot;$URL/api/tasks?limit=abc&quot;)&quot;
+check &quot;2. ?limit=1000 は 400（上限なしに返さない）&quot; 400 &quot;$(code &quot;$URL/api/tasks?limit=1000&quot;)&quot;
+check &quot;3. ?limit=5 は 5 件&quot; 5 &quot;$(body &quot;$URL/api/tasks?limit=5&quot; | jget items.length)&quot;
+
+echo &quot;--- 1件&quot;
+check &quot;4. GET /api/tasks/999 は 404&quot; 404 &quot;$(code &quot;$URL/api/tasks/999&quot;)&quot;
+check &quot;5. その 404 は application/problem+json&quot; application/problem+json &quot;$(ctype &quot;$URL/api/tasks/999&quot;)&quot;
+check &quot;6. 本文の status も 404&quot; 404 &quot;$(body &quot;$URL/api/tasks/999&quot; | jget status)&quot;
+
+echo &quot;--- 作る&quot;
+created=&quot;$(curl -s -D - --max-time 2 &quot;${JSONH[@]}&quot; -d &#x27;{&quot;title&quot;:&quot;卵を買う&quot;}&#x27; &quot;$URL/api/tasks&quot; | tr -d &#x27;\r&#x27;)&quot;
+check &quot;7. POST /api/tasks は 201&quot; 201 &quot;$(echo &quot;$created&quot; | head -1 | cut -d&#x27; &#x27; -f2)&quot;
+newid=&quot;$(echo &quot;$created&quot; | sed &#x27;1,/^$/d&#x27; | jget id)&quot;
+check &quot;8. Location はできたタスクの URL&quot; &quot;/api/tasks/$newid&quot; &quot;$(echo &quot;$created&quot; | grep -i &#x27;^location:&#x27; | cut -d&#x27; &#x27; -f2-)&quot;
+check &quot;9. title が無ければ 422&quot; 422 &quot;$(code &quot;${JSONH[@]}&quot; -d &#x27;{}&#x27; &quot;$URL/api/tasks&quot;)&quot;
+check &quot;10. 422 の errors で、間違った場所を示す&quot; &#x27;#/title&#x27; &quot;$(body &quot;${JSONH[@]}&quot; -d &#x27;{}&#x27; &quot;$URL/api/tasks&quot; | jget errors.0.pointer)&quot;
+check &quot;11. JSON でないボディは 415&quot; 415 &quot;$(code -H &#x27;Content-Type: text/plain&#x27; -d &#x27;title=卵&#x27; &quot;$URL/api/tasks&quot;)&quot;
+leak=&quot;$( (body &quot;${JSONH[@]}&quot; -d &#x27;{}&#x27; &quot;$URL/api/tasks&quot;; body -H &#x27;Content-Type: text/plain&#x27; -d &#x27;x&#x27; &quot;$URL/api/tasks&quot;) | grep -c -E &#x27;ZodError|Cannot read|invalid_type|&quot;expected&quot;&#x27;)&quot;
+check &quot;12. 間違いの本文に、サーバの中の文が出ない&quot; 0 &quot;$leak&quot;
+
+echo &quot;--- 変える&quot;
+check &quot;13. PATCH {status: done} は 200 で done になる&quot; &quot;200 done&quot; &quot;$(code -X PATCH &quot;${JSONH[@]}&quot; -d &#x27;{&quot;status&quot;:&quot;done&quot;}&#x27; &quot;$URL/api/tasks/1&quot;) $(body &quot;$URL/api/tasks/1&quot; | jget status)&quot;
+check &quot;14. PATCH で id を送ると 422&quot; 422 &quot;$(code -X PATCH &quot;${JSONH[@]}&quot; -d &#x27;{&quot;id&quot;:1}&#x27; &quot;$URL/api/tasks/2&quot;)&quot;
+check &quot;15. その後も、タスク 2 は id 2 のまま&quot; &quot;200 2&quot; &quot;$(code &quot;$URL/api/tasks/2&quot;) $(body &quot;$URL/api/tasks/2&quot; | jget id)&quot;
+check &quot;16. PATCH の値の間違い（status: later）は 422&quot; 422 &quot;$(code -X PATCH &quot;${JSONH[@]}&quot; -d &#x27;{&quot;status&quot;:&quot;later&quot;}&#x27; &quot;$URL/api/tasks/1&quot;)&quot;
+check &quot;17. 無いタスクの PATCH は 404&quot; 404 &quot;$(code -X PATCH &quot;${JSONH[@]}&quot; -d &#x27;{&quot;status&quot;:&quot;done&quot;}&#x27; &quot;$URL/api/tasks/999&quot;)&quot;
+
+echo &quot;--- 消す&quot;
+check &quot;18. DELETE は 204 で本文なし&quot; &quot;204 0&quot; &quot;$(curl -s -o /dev/null -w &#x27;%{http_code} %{size_download}&#x27; --max-time 2 -X DELETE &quot;$URL/api/tasks/3&quot;)&quot;
+check &quot;19. もう一度 DELETE すると 404&quot; 404 &quot;$(code -X DELETE &quot;$URL/api/tasks/3&quot;)&quot;
+
+echo &quot;--- そのほか&quot;
+check &quot;20. どのルートにもないパスも problem+json の 404&quot; &quot;404 application/problem+json&quot; &quot;$(code &quot;$URL/api/nothing&quot;) $(ctype &quot;$URL/api/nothing&quot;)&quot;
+
+echo
+if [ &quot;$failed&quot; -eq 0 ]; then
+  echo &quot;すべて成功しました&quot;
+else
+  echo &quot;$failed 個の確認が失敗しました&quot;
+  exit 1
+fi</pre></div></details></div>
+<div class="sample" id="f-exercises-cursor-mjs"><h4>exercises/cursor.mjs</h4><pre class="code js" data-cap="exercises/cursor.mjs">// 練習問題7: カーソルでページを分ける（キーセット・ページネーション）
+// 要件は exercises/README.md の問題7です。確かめ方:
+//   $ node --test cursor.test.mjs
+import { signJson, unsignJson } from &#x27;../../lib/signed.mjs&#x27;;
+
+export class CursorError extends Error {
+  constructor(message = &#x27;cursor が正しくありません&#x27;) {
+    super(message);
+    this.name = &#x27;CursorError&#x27;;
+  }
+}
+
+/**
+ * @template T
+ * @param {T[]} items                 すべての項目（id を持つ）
+ * @param {{ sort?: string, limit?: number, cursor?: string, secret: string }} options
+ *        sort は &#x27;createdAt&#x27;（古い順）や &#x27;-createdAt&#x27;（新しい順）のように、項目の名前と向き
+ * @returns {{ items: T[], nextCursor: string | null }}
+ */
+export function paginate(items, { sort = &#x27;-createdAt&#x27;, limit = 20, cursor, secret }) {
+  // 今はオフセットのように「先頭から limit 件」を返すだけ。cursor を使っていない
+  // ここを書く
+  const desc = sort.startsWith(&#x27;-&#x27;);
+  const field = desc ? sort.slice(1) : sort;
+  const sorted = [...items].sort((a, b) =&gt; (a[field] &lt; b[field] ? -1 : a[field] &gt; b[field] ? 1 : 0) * (desc ? -1 : 1));
+  return { items: sorted.slice(0, limit), nextCursor: null };
+}
+
+export { signJson, unsignJson };</pre></div>
+<div class="sample" id="f-exercises-cursor-test-mjs"><h4>exercises/cursor.test.mjs</h4><details class="code-fold"><summary>コードを見る（89 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/cursor.test.mjs">// 練習問題7のテスト
+// 使い方: node --test cursor.test.mjs
+//         MODULE=../solutions/cursor.mjs node --test cursor.test.mjs   （解答例で確かめる）
+import { test } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import path from &#x27;node:path&#x27;;
+import { pathToFileURL } from &#x27;node:url&#x27;;
+
+const { paginate, CursorError } = await import(pathToFileURL(path.resolve(import.meta.dirname, process.env.MODULE ?? &#x27;./cursor.mjs&#x27;)).href);
+
+const secret = &#x27;test-only-secret-for-cursor-0123456789&#x27;; // テストのためだけの値
+const at = (min) =&gt; new Date(Date.parse(&#x27;2026-11-05T00:00:00.000Z&#x27;) + min * 60_000).toISOString();
+// createdAt が同じものを含む 7 件（id 3・4・5 が同じ時刻）
+const base = () =&gt; [
+  { id: 1, title: &#x27;c&#x27;, createdAt: at(1) },
+  { id: 2, title: &#x27;a&#x27;, createdAt: at(2) },
+  { id: 3, title: &#x27;b&#x27;, createdAt: at(3) },
+  { id: 4, title: &#x27;b&#x27;, createdAt: at(3) },
+  { id: 5, title: &#x27;e&#x27;, createdAt: at(3) },
+  { id: 6, title: &#x27;d&#x27;, createdAt: at(4) },
+  { id: 7, title: &#x27;f&#x27;, createdAt: at(5) },
+];
+
+/** すべてのページをたどって、id の配列の配列にする */
+function walk(items, options) {
+  const pages = [];
+  let cursor;
+  for (let i = 0; i &lt; 20; i++) {
+    const r = paginate(items, { ...options, cursor, secret });
+    pages.push(r.items.map((x) =&gt; x.id));
+    if (!r.nextCursor) return pages;
+    cursor = r.nextCursor;
+  }
+  throw new Error(&#x27;終わらない&#x27;);
+}
+
+test(&#x27;1. 新しい順（-createdAt）で、同じ時刻は id の大きい順。最後のページの nextCursor は null&#x27;, () =&gt; {
+  assert.deepEqual(walk(base(), { sort: &#x27;-createdAt&#x27;, limit: 3 }), [[7, 6, 5], [4, 3, 2], [1]]);
+});
+
+test(&#x27;2. 古い順（createdAt）で、同じ時刻は id の小さい順&#x27;, () =&gt; {
+  assert.deepEqual(walk(base(), { sort: &#x27;createdAt&#x27;, limit: 2 }), [[1, 2], [3, 4], [5, 6], [7]]);
+});
+
+test(&#x27;3. 文字列の項目（title）でも並べられる&#x27;, () =&gt; {
+  assert.deepEqual(walk(base(), { sort: &#x27;title&#x27;, limit: 3 }), [[2, 3, 4], [1, 6, 5], [7]]);
+});
+
+test(&#x27;4. ちょうど割り切れるときは、空のページを作らない（3件ずつで6件なら2ページ）&#x27;, () =&gt; {
+  const six = base().slice(0, 6);
+  assert.deepEqual(walk(six, { sort: &#x27;createdAt&#x27;, limit: 3 }), [[1, 2, 3], [4, 5, 6]]);
+});
+
+test(&#x27;5. 1ページ目を読んだ後に新しいものが増えても、2ページ目に重なりも抜けも出ない&#x27;, () =&gt; {
+  const items = base();
+  const p1 = paginate(items, { sort: &#x27;-createdAt&#x27;, limit: 3, secret });
+  items.push({ id: 8, title: &#x27;new&#x27;, createdAt: at(10) }, { id: 9, title: &#x27;new2&#x27;, createdAt: at(11) });
+  const p2 = paginate(items, { sort: &#x27;-createdAt&#x27;, limit: 3, cursor: p1.nextCursor, secret });
+  assert.deepEqual(p2.items.map((x) =&gt; x.id), [4, 3, 2]);
+});
+
+test(&#x27;6. カーソルが指していたもの自体が消されても、続きから読める&#x27;, () =&gt; {
+  const items = base();
+  const p1 = paginate(items, { sort: &#x27;-createdAt&#x27;, limit: 3, secret });
+  items.splice(items.findIndex((x) =&gt; x.id === 5), 1);
+  const p2 = paginate(items, { sort: &#x27;-createdAt&#x27;, limit: 3, cursor: p1.nextCursor, secret });
+  assert.deepEqual(p2.items.map((x) =&gt; x.id), [4, 3, 2]);
+});
+
+test(&#x27;7. 書き換えたカーソル・別の鍵のカーソル・ただの文字は CursorError&#x27;, () =&gt; {
+  const { nextCursor } = paginate(base(), { sort: &#x27;-createdAt&#x27;, limit: 3, secret });
+  const tampered = `${nextCursor.slice(0, 5)}${nextCursor[5] === &#x27;A&#x27; ? &#x27;B&#x27; : &#x27;A&#x27;}${nextCursor.slice(6)}`;
+  assert.throws(() =&gt; paginate(base(), { sort: &#x27;-createdAt&#x27;, cursor: tampered, secret }), CursorError);
+  assert.throws(() =&gt; paginate(base(), { sort: &#x27;-createdAt&#x27;, cursor: nextCursor, secret: &#x27;another-secret-for-test-0123456789ab&#x27; }), CursorError);
+  assert.throws(() =&gt; paginate(base(), { sort: &#x27;-createdAt&#x27;, cursor: &#x27;abc&#x27;, secret }), CursorError);
+});
+
+test(&#x27;8. 別の並べ方で作ったカーソルは使えない（CursorError）&#x27;, () =&gt; {
+  const { nextCursor } = paginate(base(), { sort: &#x27;-createdAt&#x27;, limit: 3, secret });
+  assert.throws(() =&gt; paginate(base(), { sort: &#x27;title&#x27;, cursor: nextCursor, secret }), CursorError);
+});
+
+test(&#x27;9. limit は 1〜100 の整数（それ以外は RangeError）。元の配列は並べ替えない&#x27;, () =&gt; {
+  for (const limit of [0, 101, 1.5, &#x27;3&#x27;]) assert.throws(() =&gt; paginate(base(), { limit, secret }), RangeError, String(limit));
+  const items = base().reverse();
+  const before = items.map((x) =&gt; x.id);
+  paginate(items, { sort: &#x27;createdAt&#x27;, limit: 3, secret });
+  assert.deepEqual(items.map((x) =&gt; x.id), before);
+});</pre></div></details></div>
+<div class="sample" id="f-exercises-limit-mjs"><h4>exercises/limit.mjs</h4><pre class="code js" data-cap="exercises/limit.mjs">// 練習問題3: 一覧の limit を確かめる関数と、次のページの URL を作る関数を作ってください。
+// 要件は README にあります。
+// 確かめ方: node --test limit.test.mjs
+
+export function parseLimit(value) {
+  // ここを書く
+}
+
+export function nextLink(pathname, query, nextCursor) {
+  // ここを書く
+}</pre></div>
+<div class="sample" id="f-exercises-limit-test-mjs"><h4>exercises/limit.test.mjs</h4><pre class="code js" data-cap="exercises/limit.test.mjs">// 練習問題3 用: limit.mjs のテスト
+// 使い方: node --test limit.test.mjs
+//   模範解答を試す: MODULE=../solutions/limit.mjs node --test limit.test.mjs
+import { test } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import path from &#x27;node:path&#x27;;
+import { pathToFileURL } from &#x27;node:url&#x27;;
+
+const m = await import(pathToFileURL(path.resolve(import.meta.dirname, process.env.MODULE ?? &#x27;./limit.mjs&#x27;)).href);
+
+test(&#x27;parseLimit: 無ければ 20&#x27;, () =&gt; {
+  assert.deepEqual(m.parseLimit(undefined), { ok: true, value: 20 });
+});
+
+test(&#x27;parseLimit: 1〜100 の整数の形なら数にする&#x27;, () =&gt; {
+  assert.deepEqual(m.parseLimit(&#x27;1&#x27;), { ok: true, value: 1 });
+  assert.deepEqual(m.parseLimit(&#x27;50&#x27;), { ok: true, value: 50 });
+  assert.deepEqual(m.parseLimit(&#x27;100&#x27;), { ok: true, value: 100 });
+});
+
+test(&#x27;parseLimit: 範囲の外・形の違うもの・2つ送られたものは ok: false&#x27;, () =&gt; {
+  for (const v of [&#x27;0&#x27;, &#x27;101&#x27;, &#x27;1000&#x27;, &#x27;&#x27;, &#x27; 20&#x27;, &#x27;2e1&#x27;, &#x27;0x14&#x27;, &#x27;05&#x27;, &#x27;-1&#x27;, [&#x27;1&#x27;, &#x27;2&#x27;]]) {
+    assert.deepEqual(m.parseLimit(v), { ok: false }, JSON.stringify(v));
+  }
+});
+
+test(&#x27;nextLink: 次が無ければ null&#x27;, () =&gt; {
+  assert.equal(m.nextLink(&#x27;/api/tasks&#x27;, { limit: &#x27;20&#x27; }, null), null);
+});
+
+test(&#x27;nextLink: 今のクエリを残して cursor を足す&#x27;, () =&gt; {
+  assert.equal(m.nextLink(&#x27;/api/tasks&#x27;, { status: &#x27;todo&#x27;, limit: &#x27;20&#x27; }, &#x27;abc&#x27;), &#x27;/api/tasks?status=todo&amp;limit=20&amp;cursor=abc&#x27;);
+});
+
+test(&#x27;nextLink: 前の cursor は新しいものに置き換える。値はエンコードする&#x27;, () =&gt; {
+  assert.equal(m.nextLink(&#x27;/api/tasks&#x27;, { cursor: &#x27;old&#x27;, q: &#x27;a b&#x27; }, &#x27;x/y=&#x27;), &#x27;/api/tasks?cursor=x%2Fy%3D&amp;q=a+b&#x27;);
+});</pre></div>
+<div class="sample" id="f-exercises-preconditions-mjs"><h4>exercises/preconditions.mjs</h4><pre class="code js" data-cap="exercises/preconditions.mjs">// 練習問題8: If-Match・If-None-Match を、RFC 9110 13.2.2 の順番どおりに確かめる
+// 要件は exercises/README.md の問題8です。確かめ方:
+//   $ node --test preconditions.test.mjs
+// 今のひな形は、サンプルの etag-demo.mjs と同じ「文字列が同じか」だけで比べています。
+
+/** ETag の並び（&#x27;&quot;a&quot;, W/&quot;b&quot;, *&#x27;）を読む。&#x27;*&#x27; か [{ weak, tag }] を返す */
+export function parseEntityTags(header) {
+  if (header === undefined || header === null) return [];
+  const s = String(header).trim();
+  if (s === &#x27;*&#x27;) return &#x27;*&#x27;;
+  // ここを書く: これでは &#x27;&quot;a,b&quot;&#x27;（, を含む ETag）や W/ を正しく読めない
+  return s.split(&#x27;,&#x27;).map((x) =&gt; ({ weak: false, tag: x.trim().replaceAll(&#x27;&quot;&#x27;, &#x27;&#x27;) }));
+}
+
+/**
+ * @returns {&#x27;proceed&#x27; | 304 | 412 | 428}
+ */
+export function evaluatePreconditions({ method, ifMatch, ifNoneMatch, etag, exists, requireIfMatch = false }) {
+  // ここを書く: 428、If-Match（強い比べ方、*）、If-None-Match（弱い比べ方、*、GET・HEAD なら 304）
+  if (ifMatch !== undefined &amp;&amp; ifMatch !== etag) return 412;
+  if (ifNoneMatch !== undefined &amp;&amp; ifNoneMatch === etag) return 304;
+  return &#x27;proceed&#x27;;
+}</pre></div>
+<div class="sample" id="f-exercises-preconditions-test-mjs"><h4>exercises/preconditions.test.mjs</h4><details class="code-fold"><summary>コードを見る（89 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/preconditions.test.mjs">// 練習問題8のテスト
+// 使い方: node --test preconditions.test.mjs
+//         MODULE=../solutions/preconditions.mjs node --test preconditions.test.mjs   （解答例で確かめる）
+import { test } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import path from &#x27;node:path&#x27;;
+import { pathToFileURL } from &#x27;node:url&#x27;;
+
+const { parseEntityTags, evaluatePreconditions } = await import(pathToFileURL(path.resolve(import.meta.dirname, process.env.MODULE ?? &#x27;./preconditions.mjs&#x27;)).href);
+
+const ev = (o) =&gt; evaluatePreconditions({ exists: true, etag: &#x27;&quot;3&quot;&#x27;, ...o });
+
+test(&#x27;1. ETag の並びを読む&#x27;, () =&gt; {
+  assert.deepEqual(parseEntityTags(&#x27;&quot;a&quot;, W/&quot;b&quot; ,&quot;c&quot;&#x27;), [
+    { weak: false, tag: &#x27;a&#x27; },
+    { weak: true, tag: &#x27;b&#x27; },
+    { weak: false, tag: &#x27;c&#x27; },
+  ]);
+  assert.equal(parseEntityTags(&#x27; * &#x27;), &#x27;*&#x27;);
+  assert.deepEqual(parseEntityTags(undefined), []);
+});
+
+test(&#x27;2. ETag の中の , は区切りではない&#x27;, () =&gt; {
+  assert.deepEqual(parseEntityTags(&#x27;&quot;a,b&quot;, &quot;c&quot;&#x27;), [
+    { weak: false, tag: &#x27;a,b&#x27; },
+    { weak: false, tag: &#x27;c&#x27; },
+  ]);
+});
+
+test(&#x27;3. 形の正しくないものは、どれにもあてはまらない&#x27;, () =&gt; {
+  assert.deepEqual(parseEntityTags(&#x27;3&#x27;), []); // &quot; が無い
+  assert.equal(ev({ method: &#x27;PATCH&#x27;, ifMatch: &#x27;3&#x27; }), 412);
+});
+
+test(&#x27;4. If-Match: 同じなら進む、違えば 412&#x27;, () =&gt; {
+  assert.equal(ev({ method: &#x27;PATCH&#x27;, ifMatch: &#x27;&quot;3&quot;&#x27; }), &#x27;proceed&#x27;);
+  assert.equal(ev({ method: &#x27;PATCH&#x27;, ifMatch: &#x27;&quot;2&quot;&#x27; }), 412);
+  assert.equal(ev({ method: &#x27;PATCH&#x27;, ifMatch: &#x27;&quot;1&quot;, &quot;3&quot;&#x27; }), &#x27;proceed&#x27;); // どれか1つでよい
+});
+
+test(&#x27;5. If-Match は強い比べ方（W/ はあてはまらない）&#x27;, () =&gt; {
+  assert.equal(ev({ method: &#x27;PATCH&#x27;, ifMatch: &#x27;W/&quot;3&quot;&#x27; }), 412);
+  assert.equal(ev({ method: &#x27;PATCH&#x27;, ifMatch: &#x27;&quot;3&quot;&#x27;, etag: &#x27;W/&quot;3&quot;&#x27; }), 412);
+});
+
+test(&#x27;6. If-Match: * は「何かあれば」&#x27;, () =&gt; {
+  assert.equal(ev({ method: &#x27;PUT&#x27;, ifMatch: &#x27;*&#x27; }), &#x27;proceed&#x27;);
+  assert.equal(ev({ method: &#x27;PUT&#x27;, ifMatch: &#x27;*&#x27;, exists: false, etag: undefined }), 412);
+});
+
+test(&#x27;7. If-None-Match: GET であてはまれば 304、弱い比べ方&#x27;, () =&gt; {
+  assert.equal(ev({ method: &#x27;GET&#x27;, ifNoneMatch: &#x27;&quot;3&quot;&#x27; }), 304);
+  assert.equal(ev({ method: &#x27;HEAD&#x27;, ifNoneMatch: &#x27;W/&quot;3&quot;&#x27; }), 304);
+  assert.equal(ev({ method: &#x27;GET&#x27;, ifNoneMatch: &#x27;&quot;2&quot;&#x27; }), &#x27;proceed&#x27;);
+});
+
+test(&#x27;8. If-None-Match: * で「まだ無いときだけ作る」&#x27;, () =&gt; {
+  assert.equal(ev({ method: &#x27;PUT&#x27;, ifNoneMatch: &#x27;*&#x27;, exists: false, etag: undefined }), &#x27;proceed&#x27;);
+  assert.equal(ev({ method: &#x27;PUT&#x27;, ifNoneMatch: &#x27;*&#x27; }), 412); // もうあるので上書きしない
+});
+
+test(&#x27;9. GET 以外であてはまった If-None-Match は 412&#x27;, () =&gt; {
+  assert.equal(ev({ method: &#x27;DELETE&#x27;, ifNoneMatch: &#x27;&quot;3&quot;&#x27; }), 412);
+});
+
+test(&#x27;10. If-Match が先。If-Match で 412 なら、If-None-Match は見ない&#x27;, () =&gt; {
+  assert.equal(ev({ method: &#x27;GET&#x27;, ifMatch: &#x27;&quot;2&quot;&#x27;, ifNoneMatch: &#x27;&quot;3&quot;&#x27; }), 412);
+  assert.equal(ev({ method: &#x27;GET&#x27;, ifMatch: &#x27;&quot;3&quot;&#x27;, ifNoneMatch: &#x27;&quot;3&quot;&#x27; }), 304);
+});
+
+test(&#x27;11. requireIfMatch: 変えるリクエストに条件が無ければ 428&#x27;, () =&gt; {
+  assert.equal(ev({ method: &#x27;PATCH&#x27;, requireIfMatch: true }), 428);
+  assert.equal(ev({ method: &#x27;GET&#x27;, requireIfMatch: true }), &#x27;proceed&#x27;);
+  assert.equal(ev({ method: &#x27;PATCH&#x27;, requireIfMatch: false }), &#x27;proceed&#x27;);
+});
+
+test(&#x27;12. 二人が同じ版から変えようとすると、後の人だけ 412&#x27;, () =&gt; {
+  let version = 1;
+  const tryUpdate = (seen) =&gt; {
+    const r = evaluatePreconditions({ method: &#x27;PATCH&#x27;, ifMatch: seen, etag: `&quot;${version}&quot;`, exists: true, requireIfMatch: true });
+    if (r === &#x27;proceed&#x27;) version++;
+    return r;
+  };
+  const a = &#x27;&quot;1&quot;&#x27;; // A さんが GET で見た ETag
+  const b = &#x27;&quot;1&quot;&#x27;; // B さんも同じものを見た
+  assert.equal(tryUpdate(a), &#x27;proceed&#x27;);
+  assert.equal(tryUpdate(b), 412);
+  assert.equal(tryUpdate(`&quot;${version}&quot;`), &#x27;proceed&#x27;); // B さんが読み直してから
+});</pre></div></details></div>
+<div class="sample" id="f-exercises-problem-json-mjs"><h4>exercises/problem-json.mjs</h4><pre class="code js" data-cap="exercises/problem-json.mjs">// 練習問題1: Problem Details（RFC 9457）の本文を作る関数を作ってください。
+// 要件は README にあります。
+// 確かめ方: node --test problem-json.test.mjs
+import http from &#x27;node:http&#x27;;
+
+export function problem(status, { detail, instance } = {}) {
+  // ここを書く
+}
+
+export function toErrors(issues) {
+  // ここを書く
+}</pre></div>
+<div class="sample" id="f-exercises-problem-json-test-mjs"><h4>exercises/problem-json.test.mjs</h4><pre class="code js" data-cap="exercises/problem-json.test.mjs">// 練習問題1 用: problem-json.mjs のテスト
+// 使い方: node --test problem-json.test.mjs
+//   模範解答を試す: MODULE=../solutions/problem-json.mjs node --test problem-json.test.mjs
+import { test } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import path from &#x27;node:path&#x27;;
+import { pathToFileURL } from &#x27;node:url&#x27;;
+
+const m = await import(pathToFileURL(path.resolve(import.meta.dirname, process.env.MODULE ?? &#x27;./problem-json.mjs&#x27;)).href);
+
+test(&#x27;problem: type・title・status を入れる&#x27;, () =&gt; {
+  assert.deepEqual(m.problem(404), { type: &#x27;about:blank&#x27;, title: &#x27;Not Found&#x27;, status: 404 });
+});
+
+test(&#x27;problem: title はステータスの名前&#x27;, () =&gt; {
+  assert.equal(m.problem(409).title, &#x27;Conflict&#x27;);
+  assert.equal(m.problem(500).title, &#x27;Internal Server Error&#x27;);
+});
+
+test(&#x27;problem: detail と instance があれば入れる&#x27;, () =&gt; {
+  assert.deepEqual(m.problem(404, { detail: &#x27;タスク 99 はありません&#x27;, instance: &#x27;/api/tasks/99&#x27; }), {
+    type: &#x27;about:blank&#x27;, title: &#x27;Not Found&#x27;, status: 404, detail: &#x27;タスク 99 はありません&#x27;, instance: &#x27;/api/tasks/99&#x27;,
+  });
+});
+
+test(&#x27;problem: 無いものは、キーごと入れない&#x27;, () =&gt; {
+  const body = m.problem(400, { detail: &#x27;x&#x27; });
+  assert.equal(Object.hasOwn(body, &#x27;instance&#x27;), false);
+});
+
+test(&#x27;toErrors: zod の issues を { pointer, detail } の配列にする&#x27;, () =&gt; {
+  const issues = [
+    { path: [&#x27;title&#x27;], message: &#x27;title を入力してください&#x27; },
+    { path: [&#x27;tags&#x27;, 1], message: &#x27;空のタグは使えません&#x27; },
+  ];
+  assert.deepEqual(m.toErrors(issues), [
+    { pointer: &#x27;#/title&#x27;, detail: &#x27;title を入力してください&#x27; },
+    { pointer: &#x27;#/tags/1&#x27;, detail: &#x27;空のタグは使えません&#x27; },
+  ]);
+});
+
+test(&#x27;toErrors: 場所の無い間違いは #/。空なら空の配列&#x27;, () =&gt; {
+  assert.deepEqual(m.toErrors([{ path: [], message: &#x27;知らない項目があります&#x27; }]), [{ pointer: &#x27;#/&#x27;, detail: &#x27;知らない項目があります&#x27; }]);
+  assert.deepEqual(m.toErrors([]), []);
+});</pre></div>
+<div class="sample" id="f-exercises-problem-mjs"><h4>exercises/problem.mjs</h4><details class="code-fold"><summary>コードを見る（53 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/problem.mjs">// 練習問題5: エラーを Problem Details（RFC 9457）の形にそろえる
+// 要件は exercises/README.md の問題5です。確かめ方:
+//   $ node --test problem.test.mjs
+import { ZodError } from &#x27;zod&#x27;;
+
+export const TITLES = {
+  400: &#x27;Bad Request&#x27;,
+  401: &#x27;Unauthorized&#x27;,
+  403: &#x27;Forbidden&#x27;,
+  404: &#x27;Not Found&#x27;,
+  405: &#x27;Method Not Allowed&#x27;,
+  409: &#x27;Conflict&#x27;,
+  412: &#x27;Precondition Failed&#x27;,
+  413: &#x27;Content Too Large&#x27;,
+  415: &#x27;Unsupported Media Type&#x27;,
+  422: &#x27;Unprocessable Content&#x27;,
+  428: &#x27;Precondition Required&#x27;,
+  429: &#x27;Too Many Requests&#x27;,
+  500: &#x27;Internal Server Error&#x27;,
+};
+
+export class HttpProblem extends Error {
+  constructor(status, { type = &#x27;about:blank&#x27;, title, detail, errors, headers } = {}) {
+    super(detail ?? title ?? `HTTP ${status}`);
+    // ここを書く: status の確かめ
+    this.status = status;
+    this.type = type;
+    this.title = title;
+    this.detail = detail;
+    this.errors = errors;
+    this.headers = headers;
+  }
+}
+
+/** どのルートにもあてはまらなかったとき */
+export function notFound() {
+  return (req, res) =&gt; {
+    // ここを書く
+    res.status(404).json({ error: &#x27;not_found&#x27; });
+  };
+}
+
+/** いちばん最後に置くエラーハンドラ */
+export function problemHandler({ log = console.error } = {}) {
+  // eslint-disable-next-line no-unused-vars
+  return (err, req, res, next) =&gt; {
+    // ここを書く
+    log(err);
+    res.status(err.status ?? 500).json({ error: err.message });
+  };
+}
+
+export { ZodError };</pre></div></details></div>
+<div class="sample" id="f-exercises-problem-test-mjs"><h4>exercises/problem.test.mjs</h4><details class="code-fold"><summary>コードを見る（193 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/problem.test.mjs">// 練習問題5のテスト
+// 使い方: node --test problem.test.mjs
+//         MODULE=../solutions/problem.mjs node --test problem.test.mjs   （解答例で確かめる）
+import { test, before, after, beforeEach } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import path from &#x27;node:path&#x27;;
+import { pathToFileURL } from &#x27;node:url&#x27;;
+import express from &#x27;express&#x27;;
+import { z } from &#x27;zod&#x27;;
+
+const m = await import(pathToFileURL(path.resolve(import.meta.dirname, process.env.MODULE ?? &#x27;./problem.mjs&#x27;)).href);
+
+const logged = [];
+const app = express();
+app.set(&#x27;env&#x27;, &#x27;test&#x27;);
+app.use(express.json({ limit: &#x27;1kb&#x27; }));
+app.get(&#x27;/p/404&#x27;, () =&gt; {
+  throw new m.HttpProblem(404, { detail: &#x27;タスク 9 はありません&#x27; });
+});
+app.get(&#x27;/p/custom&#x27;, () =&gt; {
+  throw new m.HttpProblem(409, {
+    type: &#x27;https://example.com/problems/duplicate&#x27;,
+    title: &#x27;同じ題名のタスクがあります&#x27;,
+    detail: &#x27;「牛乳」はもうあります&#x27;,
+    headers: { &#x27;Retry-After&#x27;: &#x27;5&#x27; },
+  });
+});
+app.post(&#x27;/zod&#x27;, (req, res) =&gt; {
+  z.strictObject({ title: z.string().min(1, &#x27;title を入力&#x27;), tags: z.array(z.string().min(1, &#x27;空のタグ&#x27;)) }).parse(req.body);
+  res.sendStatus(204);
+});
+app.get(&#x27;/boom&#x27;, () =&gt; {
+  throw new Error(&#x27;secret: postgres://app:dev-only@db&#x27;);
+});
+app.get(&#x27;/half&#x27;, (req, res) =&gt; {
+  res.write(&#x27;途中まで&#x27;);
+  throw new Error(&#x27;途中で失敗&#x27;);
+});
+app.get(&#x27;/u/:id&#x27;, (req, res) =&gt; res.send(req.params.id));
+app.use(m.notFound());
+app.use(m.problemHandler({ log: (e) =&gt; logged.push(e) }));
+
+let server;
+let base;
+before(async () =&gt; {
+  await new Promise((resolve) =&gt; {
+    server = app.listen(0, &#x27;127.0.0.1&#x27;, resolve);
+  });
+  base = `http://127.0.0.1:${server.address().port}`;
+});
+after(() =&gt; {
+  server.closeAllConnections();
+  server.close();
+});
+beforeEach(() =&gt; {
+  logged.length = 0;
+});
+
+async function call(method, url, { body, type = &#x27;application/json&#x27; } = {}) {
+  const res = await fetch(base + url, { method, body, headers: body ? { &#x27;content-type&#x27;: type } : {}, signal: AbortSignal.timeout(2000) });
+  const text = await res.text();
+  let json;
+  try {
+    json = JSON.parse(text);
+  } catch {
+    json = undefined;
+  }
+  return { status: res.status, type: res.headers.get(&#x27;content-type&#x27;) ?? &#x27;&#x27;, headers: res.headers, json, text };
+}
+
+test(&#x27;1. HttpProblem は problem+json で、type・title・status・detail・instance を返す&#x27;, async () =&gt; {
+  const r = await call(&#x27;GET&#x27;, &#x27;/p/404?x=1&#x27;);
+  assert.equal(r.status, 404);
+  assert.equal(r.type, &#x27;application/problem+json; charset=utf-8&#x27;);
+  assert.deepEqual(r.json, { type: &#x27;about:blank&#x27;, title: &#x27;Not Found&#x27;, status: 404, detail: &#x27;タスク 9 はありません&#x27;, instance: &#x27;/p/404?x=1&#x27; });
+});
+
+test(&#x27;2. type と title を自分で決められる。headers も付ける&#x27;, async () =&gt; {
+  const r = await call(&#x27;GET&#x27;, &#x27;/p/custom&#x27;);
+  assert.equal(r.status, 409);
+  assert.equal(r.json.type, &#x27;https://example.com/problems/duplicate&#x27;);
+  assert.equal(r.json.title, &#x27;同じ題名のタスクがあります&#x27;);
+  assert.equal(r.headers.get(&#x27;retry-after&#x27;), &#x27;5&#x27;);
+});
+
+test(&#x27;3. どのルートにもないパスは 404 の problem（detail に メソッド と パス）&#x27;, async () =&gt; {
+  const r = await call(&#x27;DELETE&#x27;, &#x27;/nothing?q=1&#x27;);
+  assert.equal(r.status, 404);
+  assert.ok(r.type.startsWith(&#x27;application/problem+json&#x27;));
+  assert.equal(r.json.title, &#x27;Not Found&#x27;);
+  assert.equal(r.json.detail, &#x27;DELETE /nothing はありません&#x27;);
+  assert.equal(r.json.instance, &#x27;/nothing?q=1&#x27;);
+});
+
+test(&#x27;4. ZodError は 422。errors に JSON Pointer（#/tags/1）と detail&#x27;, async () =&gt; {
+  const r = await call(&#x27;POST&#x27;, &#x27;/zod&#x27;, { body: JSON.stringify({ title: &#x27;&#x27;, tags: [&#x27;a&#x27;, &#x27;&#x27;], extra: 1 }) });
+  assert.equal(r.status, 422);
+  assert.equal(r.json.title, &#x27;Unprocessable Content&#x27;);
+  assert.deepEqual(r.json.errors, [
+    { pointer: &#x27;#/title&#x27;, detail: &#x27;title を入力&#x27; },
+    { pointer: &#x27;#/tags/1&#x27;, detail: &#x27;空のタグ&#x27; },
+    { pointer: &#x27;#&#x27;, detail: r.json.errors[2].detail },
+  ]);
+  assert.match(r.json.errors[2].detail, /extra/);
+});
+
+test(&#x27;5. JSON Pointer では ~ を ~0、/ を ~1 にする&#x27;, async () =&gt; {
+  const app2 = express();
+  app2.get(&#x27;/&#x27;, () =&gt; {
+    z.object({ &#x27;a/b&#x27;: z.object({ &#x27;c~d&#x27;: z.string() }) }).parse({ &#x27;a/b&#x27;: { &#x27;c~d&#x27;: 1 } });
+  });
+  app2.use(m.problemHandler({ log() {} }));
+  const s = await new Promise((resolve) =&gt; {
+    const srv = app2.listen(0, &#x27;127.0.0.1&#x27;, () =&gt; resolve(srv));
+  });
+  try {
+    const res = await fetch(`http://127.0.0.1:${s.address().port}/`, { signal: AbortSignal.timeout(2000) });
+    const json = await res.json();
+    assert.equal(json.errors[0].pointer, &#x27;#/a~1b/c~0d&#x27;);
+  } finally {
+    s.closeAllConnections();
+    s.close();
+  }
+});
+
+test(&#x27;6. express.json() の失敗: 壊れた JSON は 400、大きすぎると 413、知らない charset は 415&#x27;, async () =&gt; {
+  const a = await call(&#x27;POST&#x27;, &#x27;/zod&#x27;, { body: &#x27;{&quot;title&quot;:&#x27; });
+  assert.equal(a.status, 400);
+  assert.equal(a.json.title, &#x27;Bad Request&#x27;);
+  assert.equal(typeof a.json.detail, &#x27;string&#x27;);
+  const b = await call(&#x27;POST&#x27;, &#x27;/zod&#x27;, { body: JSON.stringify({ t: &#x27;a&#x27;.repeat(2000) }) });
+  assert.equal(b.status, 413);
+  assert.equal(b.json.title, &#x27;Content Too Large&#x27;);
+  const c = await call(&#x27;POST&#x27;, &#x27;/zod&#x27;, { body: &#x27;{}&#x27;, type: &#x27;application/json; charset=shift_jis&#x27; });
+  assert.equal(c.status, 415);
+  assert.ok(c.type.startsWith(&#x27;application/problem+json&#x27;));
+});
+
+test(&#x27;7. Express の 400（壊れた %xx）も problem にする&#x27;, async () =&gt; {
+  const r = await call(&#x27;GET&#x27;, &#x27;/u/%zz&#x27;);
+  assert.equal(r.status, 400);
+  assert.ok(r.type.startsWith(&#x27;application/problem+json&#x27;));
+});
+
+test(&#x27;8. 予想していない例外は 500。detail を出さず、log に渡す&#x27;, async () =&gt; {
+  const r = await call(&#x27;GET&#x27;, &#x27;/boom&#x27;);
+  assert.equal(r.status, 500);
+  assert.deepEqual(Object.keys(r.json).sort(), [&#x27;instance&#x27;, &#x27;status&#x27;, &#x27;title&#x27;, &#x27;type&#x27;]);
+  assert.ok(!r.text.includes(&#x27;secret&#x27;));
+  assert.equal(logged.length, 1);
+  assert.match(logged[0].message, /secret/);
+});
+
+test(&#x27;9. 400 番台は log に渡さない（客の間違いで、ログをうめない）&#x27;, async () =&gt; {
+  await call(&#x27;GET&#x27;, &#x27;/p/404&#x27;);
+  await call(&#x27;POST&#x27;, &#x27;/zod&#x27;, { body: &#x27;{&quot;title&quot;:&#x27; });
+  assert.equal(logged.length, 0);
+});
+
+test(&#x27;10. 途中まで送った後のエラーは、接続を切る&#x27;, async () =&gt; {
+  await assert.rejects(async () =&gt; {
+    const res = await fetch(`${base}/half`, { signal: AbortSignal.timeout(2000) });
+    await res.text();
+  });
+});
+
+test(&#x27;11. HttpProblem の status は 400〜599 の整数だけ（それ以外は RangeError）&#x27;, () =&gt; {
+  assert.throws(() =&gt; new m.HttpProblem(200), RangeError);
+  assert.throws(() =&gt; new m.HttpProblem(404.5), RangeError);
+  assert.throws(() =&gt; new m.HttpProblem(&#x27;404&#x27;), RangeError);
+  assert.equal(new m.HttpProblem(418).status, 418);
+});
+
+test(&#x27;12. 表に無いステータスの title は「Error」&#x27;, async () =&gt; {
+  const app2 = express();
+  app2.get(&#x27;/&#x27;, () =&gt; {
+    throw new m.HttpProblem(418);
+  });
+  app2.use(m.problemHandler({ log() {} }));
+  const s = await new Promise((resolve) =&gt; {
+    const srv = app2.listen(0, &#x27;127.0.0.1&#x27;, () =&gt; resolve(srv));
+  });
+  try {
+    const res = await fetch(`http://127.0.0.1:${s.address().port}/`, { signal: AbortSignal.timeout(2000) });
+    const json = await res.json();
+    assert.equal(res.status, 418);
+    assert.equal(json.title, &#x27;Error&#x27;);
+    assert.equal(json.detail, undefined);
+  } finally {
+    s.closeAllConnections();
+    s.close();
+  }
+});</pre></div></details></div>
+<div class="sample" id="f-exercises-query-mjs"><h4>exercises/query.mjs</h4><pre class="code js" data-cap="exercises/query.mjs">// 練習問題6: 一覧のクエリを zod で確かめる
+// 要件は exercises/README.md の問題6です。確かめ方:
+//   $ node --test query.test.mjs
+// 今のひな形は「とりあえず動く」ものです。テストを読んで、足りないところを直してください。
+import { z } from &#x27;zod&#x27;;
+import { HttpProblem } from &#x27;../samples/http-problem.mjs&#x27;;
+
+z.config(z.locales.ja());
+
+export const SORTS = [&#x27;createdAt&#x27;, &#x27;-createdAt&#x27;, &#x27;dueDate&#x27;, &#x27;-dueDate&#x27;, &#x27;title&#x27;, &#x27;-title&#x27;];
+
+// ここを書く: ?limit=1&amp;limit=2 のように配列で来たときの扱い
+export const ListQuery = z
+  .object({ // ここを書く: 知らない名前を断る
+    status: z.string().optional(), // ここを書く: カンマで区切った todo・doing・done
+    sort: z.string().default(&#x27;-createdAt&#x27;), // ここを書く: SORTS の中からだけ
+    limit: z.coerce.number().default(20), // ここを書く: 1〜100 の整数だけ
+    cursor: z.string().optional(),
+    due_before: z.string().optional(), // ここを書く: YYYY-MM-DD
+  })
+  .transform(({ status, sort, limit, cursor, due_before }) =&gt; ({
+    status: status ? status.split(&#x27;,&#x27;) : undefined,
+    sort: { field: sort.replace(/^-/, &#x27;&#x27;), desc: sort.startsWith(&#x27;-&#x27;) },
+    limit,
+    cursor,
+    dueBefore: due_before,
+  }));
+
+export function parseListQuery(query) {
+  const r = ListQuery.safeParse(query ?? {});
+  if (r.success) return r.data;
+  // ここを書く: issue を { parameter, detail } にする（知らない名前は、名前ごとに1つ）
+  throw new HttpProblem(400, { title: &#x27;クエリが正しくありません&#x27; });
+}</pre></div>
+<div class="sample" id="f-exercises-query-test-mjs"><h4>exercises/query.test.mjs</h4><details class="code-fold"><summary>コードを見る（74 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/query.test.mjs">// 練習問題6のテスト
+// 使い方: node --test query.test.mjs
+//         MODULE=../solutions/query.mjs node --test query.test.mjs   （解答例で確かめる）
+import { test } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import path from &#x27;node:path&#x27;;
+import { pathToFileURL } from &#x27;node:url&#x27;;
+
+const { parseListQuery } = await import(pathToFileURL(path.resolve(import.meta.dirname, process.env.MODULE ?? &#x27;./query.mjs&#x27;)).href);
+
+/** 400 になることと、errors の parameter の一覧を確かめる */
+function fails(query, parameters) {
+  let err;
+  try {
+    parseListQuery(query);
+  } catch (e) {
+    err = e;
+  }
+  assert.ok(err, `${JSON.stringify(query)} は 400 になるはず`);
+  assert.equal(err.status, 400);
+  assert.ok(Array.isArray(err.errors), &#x27;errors が配列であること&#x27;);
+  assert.deepEqual(err.errors.map((e) =&gt; e.parameter).sort(), [...parameters].sort());
+  for (const e of err.errors) assert.equal(typeof e.detail, &#x27;string&#x27;);
+  return err;
+}
+
+test(&#x27;1. 何も無ければ既定の値&#x27;, () =&gt; {
+  assert.deepEqual(parseListQuery({}), { status: undefined, sort: { field: &#x27;createdAt&#x27;, desc: true }, limit: 20, cursor: undefined, dueBefore: undefined });
+});
+
+test(&#x27;2. すべて正しく指定したとき&#x27;, () =&gt; {
+  const q = parseListQuery({ status: &#x27;todo,doing,todo&#x27;, sort: &#x27;dueDate&#x27;, limit: &#x27;100&#x27;, cursor: &#x27;abc&#x27;, due_before: &#x27;2026-11-30&#x27; });
+  assert.deepEqual(q, { status: [&#x27;todo&#x27;, &#x27;doing&#x27;], sort: { field: &#x27;dueDate&#x27;, desc: false }, limit: 100, cursor: &#x27;abc&#x27;, dueBefore: &#x27;2026-11-30&#x27; });
+});
+
+test(&#x27;3. limit は 1〜100 の、数字だけの文字列&#x27;, () =&gt; {
+  for (const limit of [&#x27;0&#x27;, &#x27;101&#x27;, &#x27;-1&#x27;, &#x27;1.5&#x27;, &#x27;abc&#x27;, &#x27;&#x27;, &#x27; 20&#x27;, &#x27;2e1&#x27;, &#x27;0x14&#x27;, &#x27;020&#x27;]) fails({ limit }, [&#x27;limit&#x27;]);
+  assert.equal(parseListQuery({ limit: &#x27;1&#x27; }).limit, 1);
+});
+
+test(&#x27;4. sort は決めたものの中からだけ&#x27;, () =&gt; {
+  for (const sort of [&#x27;id&#x27;, &#x27;createdAt;DROP&#x27;, &#x27;password&#x27;, &#x27;+title&#x27;, &#x27;&#x27;]) fails({ sort }, [&#x27;sort&#x27;]);
+  assert.deepEqual(parseListQuery({ sort: &#x27;-title&#x27; }).sort, { field: &#x27;title&#x27;, desc: true });
+});
+
+test(&#x27;5. status は todo・doing・done をカンマで区切る&#x27;, () =&gt; {
+  fails({ status: &#x27;todo,later&#x27; }, [&#x27;status&#x27;]);
+  fails({ status: &#x27;&#x27; }, [&#x27;status&#x27;]);
+  fails({ status: &#x27;todo,&#x27; }, [&#x27;status&#x27;]);
+  assert.deepEqual(parseListQuery({ status: &#x27;done&#x27; }).status, [&#x27;done&#x27;]);
+});
+
+test(&#x27;6. due_before は YYYY-MM-DD&#x27;, () =&gt; {
+  for (const d of [&#x27;2026-13-01&#x27;, &#x27;2026/11/30&#x27;, &#x27;明日&#x27;, &#x27;2026-11-30T00:00:00Z&#x27;]) fails({ due_before: d }, [&#x27;due_before&#x27;]);
+});
+
+test(&#x27;7. 知らない名前は、名前ごとに 400&#x27;, () =&gt; {
+  fails({ page: &#x27;2&#x27;, dueBefore: &#x27;2026-11-30&#x27; }, [&#x27;page&#x27;, &#x27;dueBefore&#x27;]);
+});
+
+test(&#x27;8. 同じ名前を2回（配列）は 400&#x27;, () =&gt; {
+  fails({ limit: [&#x27;1&#x27;, &#x27;2&#x27;] }, [&#x27;limit&#x27;]);
+  fails({ sort: [&#x27;title&#x27;, &#x27;-title&#x27;] }, [&#x27;sort&#x27;]);
+});
+
+test(&#x27;9. 間違いはすべて集める&#x27;, () =&gt; {
+  const err = fails({ limit: &#x27;0&#x27;, sort: &#x27;id&#x27;, extra: &#x27;x&#x27; }, [&#x27;limit&#x27;, &#x27;sort&#x27;, &#x27;extra&#x27;]);
+  assert.equal(err.errors.length, 3);
+});
+
+test(&#x27;10. a[b] の形の名前も、ただの知らない名前&#x27;, () =&gt; {
+  // Express 5 の既定（simple）のクエリの読み方では、limit[gt] はそういう名前の文字列
+  fails({ &#x27;limit[gt]&#x27;: &#x27;5&#x27; }, [&#x27;limit[gt]&#x27;]);
+});</pre></div></details></div>
+<div class="sample" id="f-exercises-review-api-md"><h4>exercises/review-api.md</h4><pre class="code sh-file" data-cap="exercises/review-api.md"># 練習問題4: レビューする API の設計書（わざと問題を入れてあります）
+
+ある人が書いた「タスク管理 API」の設計書です。問題4では、この設計の問題点を見つけて、直した設計を書きます。
+
+## 共通
+
+- すべてのレスポンスは `200 OK` で返し、成功したかどうかは本文の `success` で知らせる
+
+```json
+{ &quot;success&quot;: false, &quot;error&quot;: &quot;タスクが見つかりません&quot; }
+```
+
+- 日付は `&quot;2026/11/5 9:00&quot;` の形（日本時間）
+
+## エンドポイント
+
+| # | メソッドと URL | 内容 |
+| --- | --- | --- |
+| 1 | `GET /getTasks?page=2` | タスクの一覧。1ページ 50 件で、`page` で選ぶ |
+| 2 | `GET /getTask?id=3` | タスクを1件 |
+| 3 | `POST /createTask` | タスクを作る。ボディは `{ &quot;title&quot;: &quot;…&quot;, &quot;id&quot;: 10 }`（id は作る側が決める） |
+| 4 | `POST /updateTask` | タスクを変える。ボディは `{ &quot;id&quot;: 3, &quot;title&quot;: &quot;…&quot;, &quot;done&quot;: &quot;yes&quot; }`。送らなかった項目は空にする |
+| 5 | `GET /deleteTask?id=3` | タスクを消す |
+| 6 | `POST /tasks/3/complete` | タスクを完了にする |
+| 7 | `GET /tasks/search?keyword=牛乳&amp;sort=title desc` | 題名で探す。`sort` には SQL の `ORDER BY` に入れる文字をそのまま書く |
+| 8 | `GET /users/5/projects/2/tasks/3/comments/7` | タスクのコメントを1件 |
+
+## 例
+
+```sh
+$ curl &#x27;https://api.example.com/deleteTask?id=3&#x27;
+{&quot;success&quot;:true}
+$ curl &#x27;https://api.example.com/getTask?id=3&#x27;
+{&quot;success&quot;:false,&quot;error&quot;:&quot;java.lang.NullPointerException at TaskService.find(TaskService.java:42)&quot;}
+```</pre></div>
+<div class="sample" id="f-exercises-task-schema-mjs"><h4>exercises/task-schema.mjs</h4><pre class="code js" data-cap="exercises/task-schema.mjs">// 練習問題2: タスクを作るときの入力の形を、zod のスキーマで書いてください。
+// 要件は README にあります。
+// 確かめ方: node --test task-schema.test.mjs
+import { z } from &#x27;zod&#x27;;
+
+// ここを書く（z.strictObject({ … }) にする）
+export const CreateTask = z.any();</pre></div>
+<div class="sample" id="f-exercises-task-schema-test-mjs"><h4>exercises/task-schema.test.mjs</h4><details class="code-fold"><summary>コードを見る（52 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/task-schema.test.mjs">// 練習問題2 用: task-schema.mjs のテスト
+// 使い方: node --test task-schema.test.mjs
+//   模範解答を試す: MODULE=../solutions/task-schema.mjs node --test task-schema.test.mjs
+import { test } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import path from &#x27;node:path&#x27;;
+import { pathToFileURL } from &#x27;node:url&#x27;;
+
+const { CreateTask } = await import(pathToFileURL(path.resolve(import.meta.dirname, process.env.MODULE ?? &#x27;./task-schema.mjs&#x27;)).href);
+
+const ok = (input) =&gt; {
+  const r = CreateTask.safeParse(input);
+  assert.equal(r.success, true, JSON.stringify(r.error?.issues));
+  return r.data;
+};
+const ng = (input) =&gt; {
+  const r = CreateTask.safeParse(input);
+  assert.equal(r.success, false, JSON.stringify(input));
+  return r.error.issues.map((i) =&gt; i.path.join(&#x27;.&#x27;));
+};
+
+test(&#x27;title だけでよい。status は todo、tags は [] になる&#x27;, () =&gt; {
+  assert.deepEqual(ok({ title: &#x27;牛乳を買う&#x27; }), { title: &#x27;牛乳を買う&#x27;, status: &#x27;todo&#x27;, tags: [] });
+});
+
+test(&#x27;title の前後の空白を取る。全部そろったものも通す&#x27;, () =&gt; {
+  assert.deepEqual(ok({ title: &#x27;  卵 &#x27;, status: &#x27;doing&#x27;, dueDate: &#x27;2026-12-01&#x27;, tags: [&#x27;買い物&#x27;] }),
+    { title: &#x27;卵&#x27;, status: &#x27;doing&#x27;, dueDate: &#x27;2026-12-01&#x27;, tags: [&#x27;買い物&#x27;] });
+});
+
+test(&#x27;title が無い・空白だけ・文字列でない・101 文字以上は間違い&#x27;, () =&gt; {
+  for (const title of [undefined, &#x27;   &#x27;, 1, &#x27;あ&#x27;.repeat(101)]) assert.deepEqual(ng({ title }), [&#x27;title&#x27;], String(title));
+  ok({ title: &#x27;あ&#x27;.repeat(100) });
+});
+
+test(&#x27;title が空のときの文は「title を入力してください」&#x27;, () =&gt; {
+  const r = CreateTask.safeParse({ title: &#x27; &#x27; });
+  assert.equal(r.error.issues[0].message, &#x27;title を入力してください&#x27;);
+});
+
+test(&#x27;status は todo・doing・done だけ。dueDate は YYYY-MM-DD の日付&#x27;, () =&gt; {
+  assert.deepEqual(ng({ title: &#x27;a&#x27;, status: &#x27;later&#x27; }), [&#x27;status&#x27;]);
+  assert.deepEqual(ng({ title: &#x27;a&#x27;, dueDate: &#x27;明日&#x27; }), [&#x27;dueDate&#x27;]);
+  assert.deepEqual(ng({ title: &#x27;a&#x27;, dueDate: &#x27;2026-13-01&#x27; }), [&#x27;dueDate&#x27;]);
+});
+
+test(&#x27;tags は空でない文字列を 5 個まで。知らない項目は間違い&#x27;, () =&gt; {
+  assert.deepEqual(ng({ title: &#x27;a&#x27;, tags: [&#x27;x&#x27;, &#x27; &#x27;] }), [&#x27;tags.1&#x27;]);
+  assert.deepEqual(ng({ title: &#x27;a&#x27;, tags: [&#x27;1&#x27;, &#x27;2&#x27;, &#x27;3&#x27;, &#x27;4&#x27;, &#x27;5&#x27;, &#x27;6&#x27;] }), [&#x27;tags&#x27;]);
+  assert.equal(ng({ title: &#x27;a&#x27;, owner: &#x27;alice&#x27; }).length, 1);
+  ng(&#x27;文字列&#x27;);
+});</pre></div></details></div>
+</article>
+</section>
+  </main>
+</div>
+
+<script src="../../../html-assets/course.js"></script>
+<script src="../../../html-assets/vendor/zod.js"></script>
+<script src="../../../html-assets/js-lab.js"></script>
+<script src="ch25.js"></script>
+</body>
+</html>

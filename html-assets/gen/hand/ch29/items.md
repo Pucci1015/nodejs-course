@@ -1,0 +1,1 @@
+- 動かす: SELECT・制約・外部キー（3・5・6節）。ページの中で SQLite を動かし（sql.js 1.16.0。Node.js 24 の `node:sqlite` と同じ SQLite 3.54.1。`html-assets/vendor/sql-wasm.js` と、`node:sqlite` の `DatabaseSync` を写した `html-assets/node-sqlite.js`）、`samples/select.mjs`・`constraints.mjs`・`foreign-key.mjs` をそのまま動かします。出力は Node.js で動かしたものと同じであることを確かめました（`check/sqlite-compare.js`）

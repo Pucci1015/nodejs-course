@@ -35,6 +35,7 @@ $ bash （ここに Finder から part09-nextjs フォルダの中の setup-part
 | `samples/` | 「手を動かす」で書くプログラムの完成形（`samples/README.md` に一覧と動かし方） |
 | `exercises/` | 練習問題（`README.md`）と、問題で使うファイル |
 | `solutions/` | 模範解答（`README.md`）と、解答のファイル |
+| `html/` | HTML 版（`index.html` を Finder でダブルクリックして開く）。本文・練習問題と解答・サンプルを1つのページにまとめ、1つずつ進める図、ページの中で TypeScript を動かす「▶ 動かす」（成果物）、用語の説明を足したもの |
 
 - 章の「手を動かす」では、章のフォルダの中に `web/` を作り、そこを1つの Next.js のアプリにして育てます（第47章 2節）
 - 練習問題は、**Vitest** のテストで確かめます。ページのテストは、テストが練習用の API と Next.js の開発サーバを別のポートで起動し、ページを読んで確かめます（[tools/servers.ts](tools/servers.ts)）。部品のテストは、第8部と同じく jsdom で描きます。模範解答は、`APP=../solutions npx vitest run app.test.ts` や `MODULE=../solutions/components/○○.tsx npx vitest run ○○.test.tsx` のように指定して確かめられます

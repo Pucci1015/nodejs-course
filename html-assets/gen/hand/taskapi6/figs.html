@@ -1,0 +1,31 @@
+<!--@ before heading: s3-6 -->
+<div class="fig stepper" id="idem-fig">
+  <div class="fig-title"><span>2台のサーバに、同じ冪等キーが同時に来たら</span><span class="steps"></span></div>
+  <div class="lanes">
+    <div class="lane"><div class="lane-h">サーバ A</div>
+      <span class="ev c" data-s="1">POST /api/tasks、Idempotency-Key: k1</span>
+      <span class="ev bad" data-s="2">store.get(k1) → 無い</span>
+      <span class="ev good" data-s="4">INSERT … ON CONFLICT DO NOTHING RETURNING key → 1行（自分のもの）</span>
+      <span class="ev good" data-s="6">タスクを作り、応答を表に覚えて 201</span>
+    </div>
+    <div class="lane"><div class="lane-h">PostgreSQL の idempotency_keys</div>
+      <span class="ev p" data-s="1">k1 は無い</span>
+      <span class="ev p" data-s="4">k1: running（A が入れた）</span>
+      <span class="ev p" data-s="6">k1: done（覚えた応答つき）</span>
+    </div>
+    <div class="lane"><div class="lane-h">サーバ B</div>
+      <span class="ev s" data-s="1">POST /api/tasks、Idempotency-Key: k1（同じもの）</span>
+      <span class="ev bad" data-s="3">store.get(k1) → 無い。両方が作ってしまう</span>
+      <span class="ev good" data-s="5">同じ INSERT → 0 行（もうだれかのもの）。SELECT で読んで 409</span>
+    </div>
+  </div>
+  <div class="caption"></div>
+  <ol class="caps" hidden>
+    <li>3.5節の話です。同じ冪等キーの POST が、2台のサーバに同時に届きました（テスト 29）。</li>
+    <li>第5部の形（<code>get</code> で探してから <code>set</code>）のままだと、A が「無い」と読み……</li>
+    <li>……A が書く前に、B も「無い」と読みます。両方がタスクを作ってしまいます（第30章 5節の上書きの事故と同じ形）。</li>
+    <li>「無ければ自分のものにする」を1つの SQL にします。A の INSERT は1行入り、<code>RETURNING</code> で1行返るので、A のものです。</li>
+    <li>B の同じ INSERT は、主キーがぶつかるので何もせず（<code>DO NOTHING</code>）、0 行返ります。B は <code>SELECT</code> で読み、まだ <code>running</code> なので 409 にします。</li>
+    <li>A は仕事を終えて、応答を表に覚えます。この後に同じキーで送り直されたら、どちらのサーバでも、覚えた応答を返します。</li>
+  </ol>
+</div>

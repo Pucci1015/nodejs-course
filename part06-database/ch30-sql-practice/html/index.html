@@ -1,0 +1,2104 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<!-- この HTML は ch30-sql-practice の README.md・exercises・solutions・samples から作ったものです。
+     中身を直すときは、まず Markdown とコードを直し、HTML にも同じ変更を入れてください（html/README.md）。
+     共通の見た目と動きは ../../../html-assets/、この章だけのものは ch30.css・ch30.js にあります。 -->
+<title>第30章 SQL の実践</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+JP:wght@400;500;700&family=JetBrains+Mono:wght@400;600&display=swap">
+
+<link rel="stylesheet" href="../../../html-assets/course.css">
+<link rel="stylesheet" href="ch30.css">
+</head>
+<body>
+<header class="top">
+  <div class="top-inner">
+    <div class="crumb">第6部 データベース ／ ch30-sql-practice</div>
+    <div class="title-row">
+      <h1>第30章 SQL の実践</h1>
+      <div class="progress" title="「やった」「できた」に付けた印の数（このブラウザにだけ保存されます）">
+        <span class="bar"><i id="prog-bar"></i></span><span id="prog-text">0 / 0</span>
+      </div>
+    </div>
+    <nav class="tabs" aria-label="ページの切り替え">
+      <a href="#text" data-tab="text">本文</a>
+      <a href="#exercises" data-tab="exercises">練習問題と解答</a>
+      <a href="#samples" data-tab="samples">サンプルのコード</a>
+    </nav>
+  </div>
+</header>
+
+<div class="wrap">
+  <div class="toc-col">
+    <button class="btn toc-toggle" id="toc-toggle" aria-expanded="false" aria-controls="toc">目次を開く</button>
+    <nav class="toc" id="toc" aria-label="目次"><ol id="toc-list"></ol></nav>
+  </div>
+  <main>
+<section class="view" id="view-text" data-view="text">
+<article>
+<h2 id="intro" data-toc="はじめに">はじめに</h2>
+<p class="lead">第29章では、1つのテーブルから選び、変えました。実際のアプリでは、「タスクと、その持ち主の名前」「人ごとの、残りの作業時間」のように、いくつものテーブルをつないだり、まとめたりして読みます。また、2人が同時に同じタスクを変えたり、途中で失敗したりしても、データが壊れないようにする必要があります。
+この章では、そのための SQL（JOIN・GROUP BY・インデックス・トランザクション）と、Web の API でよく使う守り方（version で上書きを防ぐ、同じ注文を2回作らない、カーソルでページを分ける）を、<code>node:sqlite</code> で手を動かしながら学びます。</p>
+<div class="tbl"><table><tr><th>項目</th><th>内容</th></tr><tr><td>所要時間の目安</td><td>5〜6時間</td></tr><tr><td>前提</td><td>第29章（SELECT・INSERT・UPDATE・DELETE、<code>?</code>、制約、外部キー、多対多）、第5部 第25章（ETag と <code>If-Match</code>、冪等キー、カーソルでページを分ける）</td></tr><tr><td>この章のゴール</td><td>JOIN と LEFT JOIN の違いを説明し、つないで読める / GROUP BY・HAVING で数え、足せる。WHERE と HAVING を使い分けられる / インデックスの役目を説明し、<code>EXPLAIN QUERY PLAN</code> で使われたかを確かめられる / トランザクションで「全部か、何もしないか」にできる / version と冪等キーで、上書きと二重作成を防げる / カーソルでページを分けられる</td></tr></table></div>
+<div class="tbl"><table><tr><th>フォルダ</th><th>中身</th></tr><tr><td><a href="#samples">samples/</a></td><td>本文で書くプログラムの完成形（<code>join.mjs</code>・<code>group.mjs</code>・<code>index.mjs</code>・<code>transaction.mjs</code>・<code>version-lock.mjs</code>・<code>keyset.mjs</code>）と、タスク管理のテーブルを作る部品 <code>tasks-db.mjs</code></td></tr><tr><td><a href="#exercises">exercises/</a></td><td>練習問題。SQL を試す道具 <code>run-query.mjs</code> 付き</td></tr><tr><td><a href="#exercises">solutions/</a></td><td>模範解答</td></tr></table></div>
+<div class="note">
+<span class="note-title">このページの使い方</span>
+<ul>
+<li>このページは、章の <code>README.md</code>・練習問題・模範解答・サンプルを1つにまとめ、<strong>動く図</strong>、<strong>試せる部品</strong>、<strong>実行結果の再生</strong>を足したものです。黒い枠の「ターミナル」は、<b>▶ 動かす</b>を押すと、コマンドを打って結果が出る様子を再生します。本物ではないので、<strong>実際の Mac のターミナルでも必ず打ってください</strong>。</li>
+<li>「手を動かす」と練習問題には印（<b>やった</b> / <b>できた</b>）を付けられます。印はこのブラウザにだけ保存されます。</li>
+<li>「式と結果」の表は、<b>予想してから押す</b>で結果が出ます。先に自分で予想するか、REPL に打ってから押してください。</li>
+<li>点線が付いた語に触れると、短い説明が出ます。上のタブの「用語集」で一覧を見られます。</li>
+<li>広い画面では、タブの右の<b>本文と並べて見る</b>で、左に本文、右に練習問題を並べられます。</li>
+</ul>
+</div>
+<div class="note tip"><span class="note-title">読み方</span><ul><li>この章のコマンドは、すべて <code>~/dev/part06/ch30-sql-practice/</code> で実行します（第29章の最初に <code>setup-part06.sh</code> でコピーしたフォルダです）。
+<pre class="code sh">$ cd ~/dev/part06/ch30-sql-practice</pre></li><li>「<strong>手を動かす</strong>」の所は、新しいファイルに書いて動かしてください。ファイルの完成形は <code>samples/</code> にあります。</li><li>この章でも、サーバは動かしません。npm のパッケージも使いません。</li></ul></div>
+<h3 id="later">この章で学ぶことを、後でどこで使うか</h3>
+<div class="tbl"><table><tr><th>この章で学ぶこと</th><th>後で使う場面</th></tr><tr><td>JOIN・LEFT JOIN（1節）</td><td>第32・33章（タスクとタグ、N+1 の問題）、第10部（ユーザーとタスク）</td></tr><tr><td>GROUP BY・HAVING（2節）</td><td>第33章（Drizzle の <code>count()</code> と <code>groupBy</code>）、第10部（ダッシュボードの数字）</td></tr><tr><td>インデックス（3節）</td><td>第32章（PostgreSQL の <code>EXPLAIN</code>）、第33章（スキーマにインデックスを書く）</td></tr><tr><td>トランザクション（4節）</td><td>第31章（トランザクションの関数を作る）、第32章（PostgreSQL のトランザクション）、成果物</td></tr><tr><td>version と冪等キー（5節）</td><td>第31章（更新を 409 で断る）、成果物（<code>If-Match</code> と <code>Idempotency-Key</code> をデータベースで）</td></tr><tr><td>カーソルでページを分ける（6節）</td><td>成果物（一覧 API の <code>?cursor=</code>）、第10部（無限スクロール）</td></tr></table></div>
+<h2 id="s0" data-toc="0. この章で使うテーブル">0. この章で使うテーブル</h2>
+<p><a href="#f-samples-tasks-db-mjs">samples/tasks-db.mjs</a> の <code>createTasksDb()</code> が、メモリの中に、次の4つのテーブルを作ります。第29章の問題6で作った形と、ほぼ同じです。</p>
+<pre class="code sh-file" data-cap="text">users           tasks                          task_tags            tags
+┌────┬───────┐  ┌────┬─────────┬──────────┐   ┌─────────┬────────┐  ┌────┬────────┐
+│ id │ name  │  │ id │ user_id │ title …  │   │ task_id │ tag_id │  │ id │ name   │
+└────┴───────┘  └────┴─────────┴──────────┘   └─────────┴────────┘  └────┴────────┘
+      ↑ 1人に         │ 多くのタスク                 ↑ 組で、多対多
+      └───────────────┘</pre>
+<p><strong>users</strong>（4人。dave はタスクを1つも持っていません）</p>
+<div class="tbl"><table><tr><th>id</th><th>name</th></tr><tr><td>1</td><td>alice</td></tr><tr><td>2</td><td>bob</td></tr><tr><td>3</td><td>carol</td></tr><tr><td>4</td><td>dave</td></tr></table></div>
+<p><strong>tasks</strong>（8個。<code>status</code> は <code>todo</code>・<code>doing</code>・<code>done</code> のどれか。<code>minutes</code> は見積もりの分。<code>version</code> は5節で使い、最初はどれも 1）</p>
+<div class="tbl"><table><tr><th>id</th><th>user_id</th><th>title</th><th>status</th><th>due_date</th><th>minutes</th></tr><tr><td>1</td><td>1</td><td>牛乳を買う</td><td>done</td><td>2026-11-01</td><td>10</td></tr><tr><td>2</td><td>1</td><td>本を返す</td><td>todo</td><td>2026-11-12</td><td>20</td></tr><tr><td>3</td><td>1</td><td>部屋の掃除</td><td>doing</td><td>2026-11-15</td><td>60</td></tr><tr><td>4</td><td>2</td><td>報告書を書く</td><td>doing</td><td>2026-11-10</td><td>120</td></tr><tr><td>5</td><td>2</td><td>歯医者の予約</td><td>todo</td><td>NULL</td><td>5</td></tr><tr><td>6</td><td>2</td><td>洗濯</td><td>done</td><td>2026-11-02</td><td>30</td></tr><tr><td>7</td><td>3</td><td>旅行の計画</td><td>todo</td><td>2026-12-01</td><td>90</td></tr><tr><td>8</td><td>3</td><td>年賀状</td><td>todo</td><td>2026-12-20</td><td>45</td></tr></table></div>
+<p><strong>tags</strong> と <strong>task_tags</strong>（どのタスクに、どのタグが付いているか）</p>
+<div class="tbl"><table><tr><th>tags.id</th><th>tags.name</th><th>付いているタスク（task_tags）</th></tr><tr><td>1</td><td>買い物</td><td>1</td></tr><tr><td>2</td><td>家</td><td>2, 3, 6, 8</td></tr><tr><td>3</td><td>仕事</td><td>4</td></tr><tr><td>4</td><td>急ぎ</td><td>4, 5</td></tr></table></div>
+<p>手を動かす前に、部品を今のフォルダにコピーしておきます。</p>
+<pre class="code sh">$ cp samples/tasks-db.mjs .</pre>
+<h2 id="s1" data-toc="1. JOIN でテーブルをつなぐ">1. JOIN でテーブルをつなぐ</h2>
+<p><code>tasks</code> には持ち主の <code>user_id</code> しかありません。名前を出すには、<code>users</code> の行と「<code>tasks.user_id = users.id</code>」でつなぎます。これが <strong>JOIN</strong> です。</p>
+<h3 id="s1-1">1.1 手を動かす: つないで読む</h3>
+<p><code>join.mjs</code> を作ります（完成形は <a href="#f-samples-join-mjs">samples/join.mjs</a>）。</p>
+<pre class="code js">import { createTasksDb } from &#x27;./tasks-db.mjs&#x27;;
+
+const db = createTasksDb();
+
+console.log(&#x27;--- タスクと、その持ち主の名前（INNER JOIN）&#x27;);
+console.table(db.prepare(`
+  SELECT t.id, t.title, u.name
+  FROM tasks AS t
+  JOIN users AS u ON u.id = t.user_id
+  WHERE t.status &lt;&gt; &#x27;done&#x27;
+  ORDER BY t.id
+`).all());
+
+console.log(&#x27;--- 人と、その人のタスク（LEFT JOIN。タスクの無い人も出る）&#x27;);
+console.table(db.prepare(`
+  SELECT u.name, t.title
+  FROM users AS u
+  LEFT JOIN tasks AS t ON t.user_id = u.id AND t.status = &#x27;doing&#x27;
+  ORDER BY u.id
+`).all());
+
+console.log(&#x27;--- 「家」のタグが付いたタスク（多対多を2回の JOIN で）&#x27;);
+console.table(db.prepare(`
+  SELECT t.id, t.title
+  FROM tasks AS t
+  JOIN task_tags AS tt ON tt.task_id = t.id
+  JOIN tags AS g ON g.id = tt.tag_id
+  WHERE g.name = &#x27;家&#x27;
+  ORDER BY t.id
+`).all());
+
+db.close();</pre>
+<div class="sim" data-sim="te-s1-1-1"></div>
+<div class="tbl"><table><tr><th>書き方</th><th>意味</th></tr><tr><td><code>FROM tasks AS t</code></td><td><code>tasks</code> に <code>t</code> という短い別名を付ける。以後 <code>t.title</code> のように「表.列」で書ける</td></tr><tr><td><code>JOIN users AS u ON u.id = t.user_id</code></td><td><code>tasks</code> の各行に、<code>ON</code> の条件に合う <code>users</code> の行をつなげて、1行にする。合う相手が無い行は<strong>消える</strong>（<code>INNER JOIN</code> とも書く）</td></tr><tr><td><code>LEFT JOIN … ON …</code></td><td>左（<code>FROM</code> に書いた表）の行は、合う相手が無くても<strong>全部残す</strong>。相手の列は <code>NULL</code> になる</td></tr><tr><td><code>JOIN task_tags … JOIN tags …</code></td><td>JOIN は何回でも続けられる。多対多は、間の組のテーブルを通って2回つなぐ</td></tr></table></div>
+<ul><li>両方の表に同じ名前の列（<code>id</code> など）があるので、「どちらの表の列か」を <code>t.id</code>・<code>u.id</code> のように書き分けます。</li><li>JOIN は、頭の中で「左の表の1行ごとに、右の表から <code>ON</code> に合う行を探して、横に並べる」と考えると分かりやすくなります。合う行が2つあれば、左の行は2行になります（2.3節で大事になります）。</li></ul>
+<h3 id="s1-2">1.2 LEFT JOIN の条件は、ON と WHERE で意味が違う</h3>
+<p>2つ目の SELECT では、<code>t.status = &#x27;doing&#x27;</code> を <code>ON</code> に書きました。これを <code>WHERE</code> に書くと、結果が変わります。<code>run-query.mjs</code>（第29章と同じ道具で、こちらは <code>tasks-db.mjs</code> のテーブルに SQL を投げます）で比べてみます。</p>
+<div class="sim" data-sim="te-s1-2-1"></div>
+<p>carol と dave が消えました。SQL は、<strong>まず JOIN で行を作り、その後で WHERE で絞ります</strong>。dave の行は JOIN の後で <code>t.status</code> が <code>NULL</code> なので、<code>WHERE t.status = &#x27;doing&#x27;</code> で落とされます。</p>
+<div class="tbl"><table><tr><th>条件を書く所</th><th>意味</th></tr><tr><td><code>ON</code></td><td>「どの相手とつなぐか」。合う相手が無くても、LEFT JOIN なら左の行は残る</td></tr><tr><td><code>WHERE</code></td><td>つないだ後の行を絞る。右の表の列で絞ると、相手の無い行（<code>NULL</code>）は消える</td></tr></table></div>
+<p>逆に、この性質を使うと「相手が1つも無い行」を探せます。LEFT JOIN でつなぎ、<code>WHERE 右の表.id IS NULL</code> で、相手の無かった行だけを残します。</p>
+<div class="sim" data-sim="te-s1-2-2"></div>
+<div class="fig" id="join-run">
+  <div class="fig-title">動かす: JOIN と LEFT JOIN</div>
+  <p class="fig-note">第29章と同じく、ページの中の SQLite（Node.js と同じ 3.54.1）で動かします。出力は Node.js と同じです。<code>samples/tasks-db.mjs</code> の <code>createTasksDb()</code> を前に入れて、<code>samples/join.mjs</code> をそのまま動かします。<code>ON</code> に書いた条件を <code>WHERE</code> に移すと、dave の行がどうなるかを確かめてください（1.2節）。</p>
+  <div class="runner" data-name="join.mjs"><textarea aria-label="JOIN と LEFT JOINを試すコード">// 第30章 1節で書く、JOIN でテーブルをつないで読むプログラムの完成形
+// 使い方（~/dev/part06/ch30-sql-practice で）: node samples/join.mjs
+
+const db = createTasksDb();
+
+console.log('--- タスクと、その持ち主の名前（INNER JOIN）');
+console.table(db.prepare(`
+  SELECT t.id, t.title, u.name
+  FROM tasks AS t
+  JOIN users AS u ON u.id = t.user_id
+  WHERE t.status &lt;&gt; 'done'
+  ORDER BY t.id
+`).all());
+
+console.log('--- 人と、その人のタスク（LEFT JOIN。タスクの無い人も出る）');
+console.table(db.prepare(`
+  SELECT u.name, t.title
+  FROM users AS u
+  LEFT JOIN tasks AS t ON t.user_id = u.id AND t.status = 'doing'
+  ORDER BY u.id
+`).all());
+
+console.log('--- 「家」のタグが付いたタスク（多対多を2回の JOIN で）');
+console.table(db.prepare(`
+  SELECT t.id, t.title
+  FROM tasks AS t
+  JOIN task_tags AS tt ON tt.task_id = t.id
+  JOIN tags AS g ON g.id = tt.tag_id
+  WHERE g.name = '家'
+  ORDER BY t.id
+`).all());
+
+db.close();</textarea><script type="text/plain" class="prelude">const { DatabaseSync } = await NodeSqlite.load();
+// 第30章のサンプルと練習問題で使う、タスク管理のテーブルを作る部品
+// createTasksDb() で、メモリの中に users・tasks・tags・task_tags と、少しのデータを作って返す
+
+const TASKS_SQL = `
+  CREATE TABLE users (
+    id   INTEGER PRIMARY KEY,
+    name TEXT NOT NULL UNIQUE
+  );
+  CREATE TABLE tasks (
+    id       INTEGER PRIMARY KEY,
+    user_id  INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+    title    TEXT    NOT NULL,
+    status   TEXT    NOT NULL DEFAULT 'todo' CHECK (status IN ('todo', 'doing', 'done')),
+    due_date TEXT,
+    minutes  INTEGER NOT NULL CHECK (minutes > 0),
+    version  INTEGER NOT NULL DEFAULT 1
+  );
+  CREATE TABLE tags (
+    id   INTEGER PRIMARY KEY,
+    name TEXT NOT NULL UNIQUE
+  );
+  CREATE TABLE task_tags (
+    task_id INTEGER NOT NULL REFERENCES tasks (id) ON DELETE CASCADE,
+    tag_id  INTEGER NOT NULL REFERENCES tags (id) ON DELETE CASCADE,
+    PRIMARY KEY (task_id, tag_id)
+  );
+
+  INSERT INTO users (id, name) VALUES (1, 'alice'), (2, 'bob'), (3, 'carol'), (4, 'dave');
+  INSERT INTO tasks (id, user_id, title, status, due_date, minutes) VALUES
+    (1, 1, '牛乳を買う',   'done',  '2026-11-01', 10),
+    (2, 1, '本を返す',     'todo',  '2026-11-12', 20),
+    (3, 1, '部屋の掃除',   'doing', '2026-11-15', 60),
+    (4, 2, '報告書を書く', 'doing', '2026-11-10', 120),
+    (5, 2, '歯医者の予約', 'todo',  NULL,         5),
+    (6, 2, '洗濯',         'done',  '2026-11-02', 30),
+    (7, 3, '旅行の計画',   'todo',  '2026-12-01', 90),
+    (8, 3, '年賀状',       'todo',  '2026-12-20', 45);
+  INSERT INTO tags (id, name) VALUES (1, '買い物'), (2, '家'), (3, '仕事'), (4, '急ぎ');
+  INSERT INTO task_tags (task_id, tag_id) VALUES (1, 1), (2, 2), (3, 2), (4, 3), (4, 4), (5, 4), (6, 2), (8, 2);
+`;
+
+function createTasksDb() {
+  const db = new DatabaseSync(':memory:');
+  db.exec('PRAGMA foreign_keys = ON');
+  db.exec(TASKS_SQL);
+  return db;
+}
+</script></div>
+</div>
+<h2 id="s2" data-toc="2. GROUP BY でまとめる">2. GROUP BY でまとめる</h2>
+<p>「status ごとの数」「人ごとの合計」のように、行をまとめて数えたり足したりするのが <strong>GROUP BY</strong> です。</p>
+<h3 id="s2-1">2.1 手を動かす: 数える・足す</h3>
+<p><code>group.mjs</code> を作ります（完成形は <a href="#f-samples-group-mjs">samples/group.mjs</a>）。</p>
+<pre class="code js">import { createTasksDb } from &#x27;./tasks-db.mjs&#x27;;
+
+const db = createTasksDb();
+
+console.log(&#x27;--- status ごとの数&#x27;);
+console.table(db.prepare(`
+  SELECT status, count(*) AS n
+  FROM tasks
+  GROUP BY status
+  ORDER BY status
+`).all());
+
+console.log(&#x27;--- 人ごとの、終わっていないタスクの数と、見積もりの合計（タスクの無い人も 0 で）&#x27;);
+console.table(db.prepare(`
+  SELECT u.name, count(t.id) AS open_tasks, coalesce(sum(t.minutes), 0) AS minutes
+  FROM users AS u
+  LEFT JOIN tasks AS t ON t.user_id = u.id AND t.status &lt;&gt; &#x27;done&#x27;
+  GROUP BY u.id
+  ORDER BY u.id
+`).all());
+
+console.log(&#x27;--- 終わっていないタスクが 2 つ以上ある人（HAVING）&#x27;);
+console.table(db.prepare(`
+  SELECT u.name, count(*) AS n
+  FROM users AS u
+  JOIN tasks AS t ON t.user_id = u.id
+  WHERE t.status &lt;&gt; &#x27;done&#x27;
+  GROUP BY u.id
+  HAVING count(*) &gt;= 2
+  ORDER BY u.id
+`).all());
+
+db.close();</pre>
+<div class="sim" data-sim="te-s2-1-1"></div>
+<div class="tbl"><table><tr><th>書き方</th><th>意味</th></tr><tr><td><code>GROUP BY status</code></td><td><code>status</code> が同じ行を、1つのグループ（結果の1行）にまとめる</td></tr><tr><td><code>GROUP BY u.id</code></td><td>人ごとにまとめる。名前ではなく id でまとめると、同じ名前の人がいても混ざらない</td></tr><tr><td><code>count(*)</code></td><td>グループの行の数</td></tr><tr><td><code>count(t.id)</code></td><td>グループの中で、<code>t.id</code> が <code>NULL</code> でない行の数</td></tr><tr><td><code>sum(t.minutes)</code></td><td>足した値。足すものが1つも無い（全部 <code>NULL</code>）と、0 ではなく <code>NULL</code> になる</td></tr><tr><td><code>coalesce(a, b)</code></td><td><code>a</code> が <code>NULL</code> なら <code>b</code>、そうでなければ <code>a</code>。<code>coalesce(sum(…), 0)</code> で、<code>NULL</code> を 0 にする</td></tr><tr><td><code>HAVING count(*) &gt;= 2</code></td><td>まとめた後のグループを絞る</td></tr><tr><td><code>ORDER BY n DESC</code></td><td><code>AS</code> で付けた名前で並べられる</td></tr></table></div>
+<p>ほかに、<code>avg(列)</code>（平均）・<code>min(列)</code>・<code>max(列)</code> も同じように使えます。</p>
+<h3 id="s2-2">2.2 SQL が動く順番と、WHERE・HAVING・count の使い分け</h3>
+<p>SQL は書く順番と、動く順番が違います。</p>
+<pre class="code sh-file" data-cap="text">1. FROM と JOIN   … 表をつないで、行を作る
+2. WHERE          … 1行ずつ絞る
+3. GROUP BY       … まとめる
+4. HAVING         … まとめたグループを絞る
+5. SELECT         … 出す列を作る（count・sum を計算し、AS の名前を付ける）
+6. ORDER BY       … 並べる（AS の名前が使える）
+7. LIMIT          … 先頭の何行か</pre>
+<p>ここから、次の使い分けが出てきます。</p>
+<div class="tbl"><table><tr><th>したいこと</th><th>書く所</th><th>理由</th></tr><tr><td>1行ごとの条件（<code>status &lt;&gt; &#x27;done&#x27;</code>）</td><td><code>WHERE</code>（LEFT JOIN なら <code>ON</code>）</td><td>まとめる前に、行を選ぶ</td></tr><tr><td>まとめた結果の条件（<code>count(*) &gt;= 2</code>）</td><td><code>HAVING</code></td><td><code>count</code> は、まとめた後でないと分からない。<code>WHERE count(*) &gt;= 2</code> はエラーになる</td></tr><tr><td>LEFT JOIN で、相手の無い人を 0 と数える</td><td><code>count(t.id)</code></td><td>相手の無い人も1行あるので、<code>count(*)</code> だと 1 になる</td></tr></table></div>
+<p><code>group.mjs</code> の2つ目で <code>count(*)</code> にすると、dave の <code>open_tasks</code> が 1 になります。試してみてください。</p>
+<h3 id="s2-3">2.3 JOIN で行が増えると、合計も増える</h3>
+<p>1.1節で見たように、JOIN は、合う相手が2つあると、左の行を2行にします。タスク 4（報告書を書く、120 分）には「仕事」と「急ぎ」の2つのタグがあるので、<code>task_tags</code> とつなぐと2行になります。この状態で <code>sum(t.minutes)</code> を取ると、120 を2回足してしまいます。</p>
+<div class="sim" data-sim="te-s2-3-1"></div>
+<p>「タグがあるかどうか」だけを知りたいときは、JOIN でつながずに、<code>IN</code>（かっこの中の SELECT の結果に含まれるか）で調べると、行が増えません。</p>
+<div class="sim" data-sim="te-s2-3-2"></div>
+<p>かっこの中の SELECT を<strong>サブクエリ</strong>と呼びます。<code>id IN (1, 2, 3)</code> のように値を並べて書くこともできます。集計の結果がおかしいときは、<code>GROUP BY</code> を外して、まとめる前の行を見ると、原因が見つかります。</p>
+<div class="fig" id="group-run">
+  <div class="fig-title">動かす: GROUP BY でまとめる</div>
+  <p class="fig-note"><code>samples/group.mjs</code> をそのまま動かします。<code>HAVING</code> の条件や、<code>count(*)</code> と <code>count(列)</code> の違いを試してください。</p>
+  <div class="runner" data-name="group.mjs"><textarea aria-label="GROUP BY でまとめるを試すコード">// 第30章 2節で書く、GROUP BY で数える・足すプログラムの完成形
+// 使い方（~/dev/part06/ch30-sql-practice で）: node samples/group.mjs
+
+const db = createTasksDb();
+
+console.log('--- status ごとの数');
+console.table(db.prepare(`
+  SELECT status, count(*) AS n
+  FROM tasks
+  GROUP BY status
+  ORDER BY status
+`).all());
+
+console.log('--- 人ごとの、終わっていないタスクの数と、見積もりの合計（タスクの無い人も 0 で）');
+console.table(db.prepare(`
+  SELECT u.name, count(t.id) AS open_tasks, coalesce(sum(t.minutes), 0) AS minutes
+  FROM users AS u
+  LEFT JOIN tasks AS t ON t.user_id = u.id AND t.status &lt;&gt; 'done'
+  GROUP BY u.id
+  ORDER BY u.id
+`).all());
+
+console.log('--- 終わっていないタスクが 2 つ以上ある人（HAVING）');
+console.table(db.prepare(`
+  SELECT u.name, count(*) AS n
+  FROM users AS u
+  JOIN tasks AS t ON t.user_id = u.id
+  WHERE t.status &lt;&gt; 'done'
+  GROUP BY u.id
+  HAVING count(*) &gt;= 2
+  ORDER BY u.id
+`).all());
+
+db.close();</textarea><script type="text/plain" class="prelude">const { DatabaseSync } = await NodeSqlite.load();
+// 第30章のサンプルと練習問題で使う、タスク管理のテーブルを作る部品
+// createTasksDb() で、メモリの中に users・tasks・tags・task_tags と、少しのデータを作って返す
+
+const TASKS_SQL = `
+  CREATE TABLE users (
+    id   INTEGER PRIMARY KEY,
+    name TEXT NOT NULL UNIQUE
+  );
+  CREATE TABLE tasks (
+    id       INTEGER PRIMARY KEY,
+    user_id  INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+    title    TEXT    NOT NULL,
+    status   TEXT    NOT NULL DEFAULT 'todo' CHECK (status IN ('todo', 'doing', 'done')),
+    due_date TEXT,
+    minutes  INTEGER NOT NULL CHECK (minutes > 0),
+    version  INTEGER NOT NULL DEFAULT 1
+  );
+  CREATE TABLE tags (
+    id   INTEGER PRIMARY KEY,
+    name TEXT NOT NULL UNIQUE
+  );
+  CREATE TABLE task_tags (
+    task_id INTEGER NOT NULL REFERENCES tasks (id) ON DELETE CASCADE,
+    tag_id  INTEGER NOT NULL REFERENCES tags (id) ON DELETE CASCADE,
+    PRIMARY KEY (task_id, tag_id)
+  );
+
+  INSERT INTO users (id, name) VALUES (1, 'alice'), (2, 'bob'), (3, 'carol'), (4, 'dave');
+  INSERT INTO tasks (id, user_id, title, status, due_date, minutes) VALUES
+    (1, 1, '牛乳を買う',   'done',  '2026-11-01', 10),
+    (2, 1, '本を返す',     'todo',  '2026-11-12', 20),
+    (3, 1, '部屋の掃除',   'doing', '2026-11-15', 60),
+    (4, 2, '報告書を書く', 'doing', '2026-11-10', 120),
+    (5, 2, '歯医者の予約', 'todo',  NULL,         5),
+    (6, 2, '洗濯',         'done',  '2026-11-02', 30),
+    (7, 3, '旅行の計画',   'todo',  '2026-12-01', 90),
+    (8, 3, '年賀状',       'todo',  '2026-12-20', 45);
+  INSERT INTO tags (id, name) VALUES (1, '買い物'), (2, '家'), (3, '仕事'), (4, '急ぎ');
+  INSERT INTO task_tags (task_id, tag_id) VALUES (1, 1), (2, 2), (3, 2), (4, 3), (4, 4), (5, 4), (6, 2), (8, 2);
+`;
+
+function createTasksDb() {
+  const db = new DatabaseSync(':memory:');
+  db.exec('PRAGMA foreign_keys = ON');
+  db.exec(TASKS_SQL);
+  return db;
+}
+</script></div>
+</div>
+<h2 id="s3" data-toc="3. インデックスで速く探す">3. インデックスで速く探す</h2>
+<p><code>WHERE user_id = ?</code> で探すとき、データベースは、何も工夫が無ければ、表の行を最初から最後まで全部見ます（<strong>SCAN</strong>）。本で言えば、1ページ目から全部めくって探すことです。<strong>インデックス</strong>は、本の巻末の索引のように、「この値の行はここ」をまとめた別の表で、これがあると、すぐに目当ての行へ飛べます（<strong>SEARCH</strong>）。</p>
+<h3 id="s3-1">3.1 手を動かす: インデックスの有り無しを比べる</h3>
+<p><code>index.mjs</code> を作ります（完成形は <a href="#f-samples-index-mjs">samples/index.mjs</a>）。20 万行の表を作り、同じ SELECT を 200 回動かす時間を比べます。</p>
+<pre class="code js">import { DatabaseSync } from &#x27;node:sqlite&#x27;;
+
+const db = new DatabaseSync(&#x27;:memory:&#x27;);
+db.exec(&#x27;CREATE TABLE events (id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL, kind TEXT NOT NULL)&#x27;);
+
+// 20 万行を足す（BEGIN と COMMIT で1つにまとめると速い。4節）
+const insert = db.prepare(&#x27;INSERT INTO events (user_id, kind) VALUES (?, ?)&#x27;);
+db.exec(&#x27;BEGIN&#x27;);
+for (let i = 0; i &lt; 200_000; i++) insert.run(i % 5000, i % 3 === 0 ? &#x27;login&#x27; : &#x27;view&#x27;);
+db.exec(&#x27;COMMIT&#x27;);
+
+const sql = &#x27;SELECT count(*) AS n FROM events WHERE user_id = ?&#x27;;
+
+function measure(label) {
+  const stmt = db.prepare(sql);
+  const start = performance.now();
+  for (let i = 0; i &lt; 200; i++) stmt.get(i);
+  const ms = performance.now() - start;
+  const plan = db.prepare(`EXPLAIN QUERY PLAN ${sql}`).all(1).map((r) =&gt; r.detail);
+  console.log(`${label}: 200 回で ${ms.toFixed(1)} ms  計画: ${plan.join(&#x27; / &#x27;)}`);
+}
+
+measure(&#x27;インデックスなし&#x27;);
+db.exec(&#x27;CREATE INDEX events_user_id ON events (user_id)&#x27;);
+measure(&#x27;インデックスあり&#x27;);
+
+db.close();</pre>
+<div class="sim" data-sim="te-s3-1-1"></div>
+<p>（時間は、Mac によって変わります。）</p>
+<div class="tbl"><table><tr><th>書き方</th><th>意味</th></tr><tr><td><code>CREATE INDEX events_user_id ON events (user_id)</code></td><td><code>events</code> の <code>user_id</code> の列に、<code>events_user_id</code> という名前のインデックスを作る</td></tr><tr><td><code>EXPLAIN QUERY PLAN SELECT …</code></td><td>SELECT を動かさずに、「どう探すつもりか」（計画）を返す。<code>detail</code> の列に説明が入る</td></tr><tr><td><code>SCAN events</code></td><td>表を全部見る</td></tr><tr><td><code>SEARCH events USING INDEX …</code></td><td>インデックスを使って探す。<code>COVERING INDEX</code> は「インデックスだけで答えが出せたので、表を見なかった」</td></tr><tr><td><code>performance.now()</code></td><td>今の時刻をミリ秒で返す（小数まで）。前後の差で、かかった時間が分かる</td></tr></table></div>
+<ul><li>インデックスは、<code>PRIMARY KEY</code> と <code>UNIQUE</code> の列には、自動で作られます。外部キーの列（<code>user_id</code> など）には自動では作られないので、よく探す列には自分で作ります。</li><li>インデックスは、ただではありません。行を足す・変えるたびにインデックスも直すので、書き込みが少し遅くなり、ファイルも大きくなります。「よく探す列」にだけ作ります。</li><li>20 万行を足す所で <code>BEGIN</code> と <code>COMMIT</code> を使っています。4節で説明します。</li></ul>
+<h3 id="s3-2">3.2 複数の列のインデックスと、範囲</h3>
+<p><code>WHERE user_id = ? AND status = ?</code> のように2つの列で探すなら、2つの列を並べたインデックスを作れます。</p>
+<pre class="code sql" data-cap="SQL">CREATE INDEX tasks_user_id_status ON tasks (user_id, status);</pre>
+<p>このインデックスは、電話帳の「名字、名前」の順の並びのようなものです。<code>user_id</code> だけで探すときにも使えますが、<code>status</code> だけで探すときには使えません（名前だけでは電話帳を引けないのと同じです）。左の列から順に使われます。</p>
+<p><code>WHERE due_date BETWEEN &#x27;2026-11-01&#x27; AND &#x27;2026-11-30&#x27;</code>（<code>BETWEEN a AND b</code> は「<code>a</code> 以上 <code>b</code> 以下」）や <code>due_date &lt; ?</code> のような範囲の条件にも、その列のインデックスが使われます。インデックスの中は値の順に並んでいるので、範囲の始まりに飛んで、終わりまで読めばよいからです。</p>
+<p>本当に使われるかは、<code>EXPLAIN QUERY PLAN</code> で確かめます。</p>
+<div class="sim" data-sim="te-s3-2-1"></div>
+<p>（<code>run-query.mjs</code> は <code>EXPLAIN</code> も表で出します。見るのは <code>detail</code> の列です。）</p>
+<h2 id="s4" data-toc="4. トランザクション: 全部か、何もしないか">4. トランザクション: 全部か、何もしないか</h2>
+<p>「alice から bob へ 30 ポイント移す」には、「bob を 30 増やす」と「alice を 30 減らす」の2つの UPDATE が要ります。1つ目の後でエラーが起きると、bob だけが増えて、ポイントが勝手に生まれてしまいます。
+<strong>トランザクション</strong>は、いくつかの SQL を1つにまとめ、「全部成功したら確定（<strong>COMMIT</strong>）、途中で失敗したら全部取り消す（<strong>ROLLBACK</strong>）」にする仕組みです。</p>
+<h3 id="s4-1">4.1 手を動かす: ポイントを移す</h3>
+<p><code>transaction.mjs</code> を作ります（完成形は <a href="#f-samples-transaction-mjs">samples/transaction.mjs</a>）。</p>
+<pre class="code js">import { DatabaseSync } from &#x27;node:sqlite&#x27;;
+
+const db = new DatabaseSync(&#x27;:memory:&#x27;);
+db.exec(`
+  CREATE TABLE points (
+    name    TEXT PRIMARY KEY,
+    balance INTEGER NOT NULL CHECK (balance &gt;= 0)
+  );
+  INSERT INTO points (name, balance) VALUES (&#x27;alice&#x27;, 100), (&#x27;bob&#x27;, 0);
+`);
+
+const add = db.prepare(&#x27;UPDATE points SET balance = balance + ? WHERE name = ?&#x27;);
+
+// from から to へ、amount ポイント移す。途中で失敗したら、全部なかったことにする
+function transfer(from, to, amount) {
+  db.exec(&#x27;BEGIN&#x27;);
+  try {
+    add.run(amount, to); // 先に増やす
+    add.run(-amount, from); // 減らす（足りなければ CHECK で失敗する）
+    db.exec(&#x27;COMMIT&#x27;);
+    console.log(`OK  ${from} → ${to} ${amount}`);
+  } catch (err) {
+    db.exec(&#x27;ROLLBACK&#x27;);
+    console.log(`NG  ${from} → ${to} ${amount}: ${err.message}`);
+  }
+}
+
+transfer(&#x27;alice&#x27;, &#x27;bob&#x27;, 30);
+transfer(&#x27;alice&#x27;, &#x27;bob&#x27;, 500); // alice は 70 しか持っていない
+console.table(db.prepare(&#x27;SELECT * FROM points ORDER BY name&#x27;).all());
+db.close();</pre>
+<div class="sim" data-sim="te-s4-1-1"></div>
+<p>2回目は、bob を 500 増やした後で、alice を減らす所で <code>CHECK</code> に断られました。ROLLBACK したので、先に増やした bob の 500 も取り消され、bob は 30 のままです。</p>
+<div class="tbl"><table><tr><th>書き方</th><th>意味</th></tr><tr><td><code>BEGIN</code></td><td>トランザクションを始める</td></tr><tr><td><code>COMMIT</code></td><td>ここまでの変更を確定する。確定した後は、プログラムが落ちても残る</td></tr><tr><td><code>ROLLBACK</code></td><td><code>BEGIN</code> からの変更を、全部取り消す</td></tr><tr><td><code>try { … } catch (err) { … }</code></td><td><code>try</code> の中で例外が起きたら、<code>catch</code> に飛ぶ（第3部 第11章 9節）</td></tr></table></div>
+<p>トランザクションの関数は、いつも次の形で書きます。</p>
+<pre class="code js">db.exec(&#x27;BEGIN&#x27;);
+try {
+  // ここに、まとめたい SQL を書く。失敗させたいときは throw する
+  db.exec(&#x27;COMMIT&#x27;);
+} catch (err) {
+  db.exec(&#x27;ROLLBACK&#x27;);
+  throw err; // 呼んだ側にも、失敗を伝える
+}</pre>
+<ul><li><code>ROLLBACK</code> を忘れると、トランザクションが開いたままになり、次の <code>BEGIN</code> が「もう始まっている」というエラーになります。</li><li><code>catch</code> で <code>throw err</code> し直すと、呼んだ側が失敗を知れます。<code>transfer</code> は練習のため <code>console.log</code> で終えていますが、ふつうは投げ直します。</li><li>自分の都合で取り消したいとき（「タスクが見つからない」など）は、<code>throw new Error(&#x27;…&#x27;)</code> で <code>catch</code> に飛ばします。</li><li>3.1節で <code>BEGIN</code> と <code>COMMIT</code> を使ったのは、速さのためです。トランザクションの外では、1つの INSERT ごとに確定（ファイルへの書き込み）が起きますが、まとめると確定は最後の1回で済みます。</li></ul>
+<p>データベースの決まりでは、トランザクションは「全部か、何もしないか」（<strong>原子性</strong>）のほかに、「制約を破った状態で確定しない」（一貫性）、「同時に動くほかのトランザクションに、途中の状態を見せない」（独立性）、「確定したら消えない」（永続性）を守ります。4つの頭文字を取って <strong>ACID</strong> と呼びます。</p>
+<div class="fig" id="tx-run">
+  <div class="fig-title">動かす: トランザクション</div>
+  <p class="fig-note"><code>samples/transaction.mjs</code> をそのまま動かします。途中で失敗したとき、<code>ROLLBACK</code> で両方の変更が取り消されることを確かめてください。</p>
+  <div class="runner" data-name="transaction.mjs"><textarea aria-label="トランザクションを試すコード">// 第30章 4節で書く、トランザクションで「全部か、何もしないか」にするプログラムの完成形
+// 使い方（~/dev/part06/ch30-sql-practice で）: node samples/transaction.mjs
+
+const db = new DatabaseSync(':memory:');
+db.exec(`
+  CREATE TABLE points (
+    name    TEXT PRIMARY KEY,
+    balance INTEGER NOT NULL CHECK (balance &gt;= 0)
+  );
+  INSERT INTO points (name, balance) VALUES ('alice', 100), ('bob', 0);
+`);
+
+const add = db.prepare('UPDATE points SET balance = balance + ? WHERE name = ?');
+
+// from から to へ、amount ポイント移す。途中で失敗したら、全部なかったことにする
+function transfer(from, to, amount) {
+  db.exec('BEGIN');
+  try {
+    add.run(amount, to); // 先に増やす
+    add.run(-amount, from); // 減らす（足りなければ CHECK で失敗する）
+    db.exec('COMMIT');
+    console.log(`OK  ${from} → ${to} ${amount}`);
+  } catch (err) {
+    db.exec('ROLLBACK');
+    console.log(`NG  ${from} → ${to} ${amount}: ${err.message}`);
+  }
+}
+
+transfer('alice', 'bob', 30);
+transfer('alice', 'bob', 500); // alice は 70 しか持っていない
+console.table(db.prepare('SELECT * FROM points ORDER BY name').all());
+db.close();</textarea><script type="text/plain" class="prelude">const { DatabaseSync } = await NodeSqlite.load();
+</script></div>
+</div>
+<h2 id="s5" data-toc="5. 同時に変える事故を防ぐ">5. 同時に変える事故を防ぐ</h2>
+<p>Web のアプリでは、同じデータを、何人もが、何回も変えます。トランザクションだけでは防げない、よくある事故が2つあります。</p>
+<div class="tbl"><table><tr><th>事故</th><th>例</th></tr><tr><td><strong>上書きの事故</strong>（lost update）</td><td>A さんと B さんが、同じタスクの編集画面を開く。A さんが題名を直して保存し、その後で B さんが、古い題名のまま別の所を直して保存すると、A さんの直しが消える</td></tr><tr><td><strong>二重作成の事故</strong></td><td>「作る」を押した後、通信が切れて返事が来なかったので、もう一度押す。実は1回目も届いていて、同じタスクが2つできる</td></tr></table></div>
+<h3 id="s5-1">5.1 手を動かす: version と冪等キー</h3>
+<p><code>version-lock.mjs</code> を作ります（完成形は <a href="#f-samples-version-lock-mjs">samples/version-lock.mjs</a>）。</p>
+<pre class="code js">import { createTasksDb } from &#x27;./tasks-db.mjs&#x27;;
+
+const db = createTasksDb();
+
+// 読んだときの version と同じときだけ変え、version を 1 増やす。変えた行を RETURNING で受け取る
+const rename = db.prepare(`
+  UPDATE tasks SET title = ?, version = version + 1
+  WHERE id = ? AND version = ?
+  RETURNING id, title, version
+`);
+
+const seenByA = db.prepare(&#x27;SELECT version FROM tasks WHERE id = 2&#x27;).get().version; // A さんが読む
+const seenByB = db.prepare(&#x27;SELECT version FROM tasks WHERE id = 2&#x27;).get().version; // B さんも読む
+
+console.log(&#x27;A:&#x27;, rename.get(&#x27;図書館に本を返す&#x27;, 2, seenByA)); // 先に変える → 変わる
+console.log(&#x27;B:&#x27;, rename.get(&#x27;本を2冊返す&#x27;, 2, seenByB)); // 古い version のまま → 変わらない（undefined）
+
+// 同じキーの2回目を断る: 冪等キーの表に、ON CONFLICT DO NOTHING で入れる
+db.exec(&#x27;CREATE TABLE idempotency_keys (key TEXT PRIMARY KEY, task_id INTEGER NOT NULL)&#x27;);
+const remember = db.prepare(&#x27;INSERT INTO idempotency_keys (key, task_id) VALUES (?, ?) ON CONFLICT (key) DO NOTHING&#x27;);
+console.log(&#x27;1回目:&#x27;, remember.run(&#x27;key-abc&#x27;, 2).changes); // 1: 入った
+console.log(&#x27;2回目:&#x27;, remember.run(&#x27;key-abc&#x27;, 3).changes); // 0: もうあったので何もしない
+
+db.close();</pre>
+<div class="sim" data-sim="te-s5-1-1"></div>
+<p><strong>上書きの事故を防ぐ: version</strong>（楽観的ロック）</p>
+<ul><li>タスクに <code>version</code> の列を持たせ、変えるたびに 1 増やします。</li><li>変えるときは、「自分が読んだときの version」を <code>WHERE id = ? AND version = ?</code> に入れます。その間にほかの人が変えていれば version が増えているので、1行も合わず、何も変わりません。</li><li>B さんには「ほかの人が先に変えました。読み直してください」と伝えます。第25章では、ETag と <code>If-Match</code> を比べて <strong>412</strong> で断りました。データベースの version は、その ETag の元になる値です（version が変われば ETag も変わる）。<code>If-Match</code> を使わない API では、ボディに <code>version</code> を入れてもらい、合わなければ <strong>409 Conflict</strong> で返します。</li></ul>
+<div class="tbl"><table><tr><th>書き方</th><th>意味</th></tr><tr><td><code>SET version = version + 1</code></td><td>今の値に 1 を足す。<code>=</code> の右に、その列の今の値を使える</td></tr><tr><td><code>RETURNING id, title, version</code></td><td>変えた後の行を、SELECT のように返す。<code>get()</code> で受け取り、1行も変わらなければ <code>undefined</code></td></tr><tr><td><code>run(…).changes</code></td><td><code>RETURNING</code> を使わないなら、変わった行の数で「変わったか」が分かる</td></tr></table></div>
+<ul><li>1行も変わらなかったとき、それが「タスクが無い」からか「version が違う」からかは、<code>UPDATE</code> の結果だけでは分かりません。もう一度 <code>SELECT 1 FROM tasks WHERE id = ?</code> で、行があるかを調べます（<code>SELECT 1</code> は、列の中身は要らず、行があるかだけを知りたいときの書き方です）。</li></ul>
+<p><strong>二重作成の事故を防ぐ: 冪等キー</strong></p>
+<ul><li><strong>冪等</strong>（べきとう）は、「1回しても何回しても、結果が同じ」ことです。</li><li>頼む側が、注文ごとに、ばらばらな文字列（<strong>冪等キー</strong>）を作ってリクエストに付けます（第25章の <code>Idempotency-Key</code> ヘッダ。第25章ではメモリの <code>Map</code> に覚えましたが、ここではデータベースに覚えます）。もう一度送るときも、同じキーを付けます。</li><li>サーバは、キーを <code>PRIMARY KEY</code> の表に覚えておき、2回目に同じキーが来たら、作らずに、1回目に作ったものを返します。</li></ul>
+<div class="tbl"><table><tr><th>書き方</th><th>意味</th></tr><tr><td><code>INSERT … ON CONFLICT (key) DO NOTHING</code></td><td><code>key</code> が <code>PRIMARY KEY</code>・<code>UNIQUE</code> とぶつかったら、エラーにせず、何もしない（<code>changes</code> が 0）</td></tr><tr><td><code>INSERT … RETURNING id</code></td><td>足した行の <code>id</code> を受け取る。<code>run()</code> の <code>lastInsertRowid</code> と同じ値を、行として受け取れる</td></tr></table></div>
+<ul><li>「キーを調べる」「タスクを作る」「キーを覚える」は、1つのトランザクションにまとめます。途中で失敗したのにキーだけ残ると、次に同じキーで頼まれたとき、タスクが無いのに「もう作った」と答えてしまいます。</li></ul>
+<div class="fig" id="version-run">
+  <div class="fig-title">動かす: version と冪等キー</div>
+  <p class="fig-note"><code>samples/version-lock.mjs</code> をそのまま動かします。</p>
+  <div class="runner" data-name="version-lock.mjs"><textarea aria-label="version と冪等キーを試すコード">// 第30章 5節で書く、version で「上書きの事故」を防ぐプログラムの完成形
+// 使い方（~/dev/part06/ch30-sql-practice で）: node samples/version-lock.mjs
+
+const db = createTasksDb();
+
+// 読んだときの version と同じときだけ変え、version を 1 増やす。変えた行を RETURNING で受け取る
+const rename = db.prepare(`
+  UPDATE tasks SET title = ?, version = version + 1
+  WHERE id = ? AND version = ?
+  RETURNING id, title, version
+`);
+
+const seenByA = db.prepare('SELECT version FROM tasks WHERE id = 2').get().version; // A さんが読む
+const seenByB = db.prepare('SELECT version FROM tasks WHERE id = 2').get().version; // B さんも読む
+
+console.log('A:', rename.get('図書館に本を返す', 2, seenByA)); // 先に変える → 変わる
+console.log('B:', rename.get('本を2冊返す', 2, seenByB)); // 古い version のまま → 変わらない（undefined）
+
+// 同じキーの2回目を断る: 冪等キーの表に、ON CONFLICT DO NOTHING で入れる
+db.exec('CREATE TABLE idempotency_keys (key TEXT PRIMARY KEY, task_id INTEGER NOT NULL)');
+const remember = db.prepare('INSERT INTO idempotency_keys (key, task_id) VALUES (?, ?) ON CONFLICT (key) DO NOTHING');
+console.log('1回目:', remember.run('key-abc', 2).changes); // 1: 入った
+console.log('2回目:', remember.run('key-abc', 3).changes); // 0: もうあったので何もしない
+
+db.close();</textarea><script type="text/plain" class="prelude">const { DatabaseSync } = await NodeSqlite.load();
+// 第30章のサンプルと練習問題で使う、タスク管理のテーブルを作る部品
+// createTasksDb() で、メモリの中に users・tasks・tags・task_tags と、少しのデータを作って返す
+
+const TASKS_SQL = `
+  CREATE TABLE users (
+    id   INTEGER PRIMARY KEY,
+    name TEXT NOT NULL UNIQUE
+  );
+  CREATE TABLE tasks (
+    id       INTEGER PRIMARY KEY,
+    user_id  INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+    title    TEXT    NOT NULL,
+    status   TEXT    NOT NULL DEFAULT 'todo' CHECK (status IN ('todo', 'doing', 'done')),
+    due_date TEXT,
+    minutes  INTEGER NOT NULL CHECK (minutes > 0),
+    version  INTEGER NOT NULL DEFAULT 1
+  );
+  CREATE TABLE tags (
+    id   INTEGER PRIMARY KEY,
+    name TEXT NOT NULL UNIQUE
+  );
+  CREATE TABLE task_tags (
+    task_id INTEGER NOT NULL REFERENCES tasks (id) ON DELETE CASCADE,
+    tag_id  INTEGER NOT NULL REFERENCES tags (id) ON DELETE CASCADE,
+    PRIMARY KEY (task_id, tag_id)
+  );
+
+  INSERT INTO users (id, name) VALUES (1, 'alice'), (2, 'bob'), (3, 'carol'), (4, 'dave');
+  INSERT INTO tasks (id, user_id, title, status, due_date, minutes) VALUES
+    (1, 1, '牛乳を買う',   'done',  '2026-11-01', 10),
+    (2, 1, '本を返す',     'todo',  '2026-11-12', 20),
+    (3, 1, '部屋の掃除',   'doing', '2026-11-15', 60),
+    (4, 2, '報告書を書く', 'doing', '2026-11-10', 120),
+    (5, 2, '歯医者の予約', 'todo',  NULL,         5),
+    (6, 2, '洗濯',         'done',  '2026-11-02', 30),
+    (7, 3, '旅行の計画',   'todo',  '2026-12-01', 90),
+    (8, 3, '年賀状',       'todo',  '2026-12-20', 45);
+  INSERT INTO tags (id, name) VALUES (1, '買い物'), (2, '家'), (3, '仕事'), (4, '急ぎ');
+  INSERT INTO task_tags (task_id, tag_id) VALUES (1, 1), (2, 2), (3, 2), (4, 3), (4, 4), (5, 4), (6, 2), (8, 2);
+`;
+
+function createTasksDb() {
+  const db = new DatabaseSync(':memory:');
+  db.exec('PRAGMA foreign_keys = ON');
+  db.exec(TASKS_SQL);
+  return db;
+}
+</script></div>
+</div>
+<h2 id="s6" data-toc="6. カーソルでページを分ける">6. カーソルでページを分ける</h2>
+<p>第29章では、<code>LIMIT 10 OFFSET 20</code>（20 行飛ばして 10 行）でページを分けました。この方法には、2つの弱点があります。</p>
+<ul><li><strong>遅くなる</strong>: <code>OFFSET 100000</code> は、10 万行を読んでから捨てます。後ろのページほど遅くなります。</li><li><strong>ずれる</strong>: 1ページ目を見ている間に、前の方に1行増えると、2ページ目の最初に、1ページ目の最後の行がもう一度出ます（行が消えると、逆に1行抜けます）。</li></ul>
+<p>そこで、「何行飛ばすか」ではなく、「<strong>最後に見た行より後</strong>」を <code>WHERE</code> で選びます。最後に見た行を表すものを<strong>カーソル</strong>と呼びます（キーセット方式とも呼びます）。第25章の <code>paginate</code> は、メモリの配列で同じことをしました。ここでは、それを SQL でします。</p>
+<h3 id="s6-1">6.1 手を動かす: 締め切りの順にページを分ける</h3>
+<p><code>keyset.mjs</code> を作ります（完成形は <a href="#f-samples-keyset-mjs">samples/keyset.mjs</a>）。</p>
+<pre class="code js">import { createTasksDb } from &#x27;./tasks-db.mjs&#x27;;
+
+const db = createTasksDb();
+
+// 締め切りの早い順、同じ締め切りなら id の順。「最後に見た行より後」を WHERE で選ぶ
+const firstPage = db.prepare(`
+  SELECT id, due_date, title FROM tasks
+  WHERE due_date IS NOT NULL
+  ORDER BY due_date, id
+  LIMIT ?
+`);
+const nextPage = db.prepare(`
+  SELECT id, due_date, title FROM tasks
+  WHERE due_date IS NOT NULL
+    AND (due_date, id) &gt; (?, ?)
+  ORDER BY due_date, id
+  LIMIT ?
+`);
+
+let rows = firstPage.all(3);
+let page = 1;
+while (rows.length &gt; 0) {
+  console.log(`--- ${page} ページ目`);
+  console.table(rows);
+  const last = rows.at(-1); // 最後に見た行
+  rows = nextPage.all(last.due_date, last.id, 3);
+  page += 1;
+}
+
+db.close();</pre>
+<div class="sim" data-sim="te-s6-1-1"></div>
+<div class="tbl"><table><tr><th>書き方</th><th>意味</th></tr><tr><td><code>ORDER BY due_date, id</code></td><td>締め切りの順。同じ締め切りなら id の順。<strong>最後に、重ならない列（id）を必ず入れる</strong>。入れないと、同じ締め切りの行の順が決まらず、ページの境目で重なったり抜けたりする</td></tr><tr><td><code>(due_date, id) &gt; (?, ?)</code></td><td>2つの値の組を、辞書のように比べる。「<code>due_date</code> が大きい。または、<code>due_date</code> が同じで <code>id</code> が大きい」と同じ意味</td></tr><tr><td><code>rows.at(-1)</code></td><td>配列の最後の要素。<code>rows[rows.length - 1]</code> と同じ</td></tr></table></div>
+<ul><li>日付を <code>&#x27;2026-11-01&#x27;</code> の形の文字列で持つと、文字列の順と日付の順が同じになるので、<code>&lt;</code>・<code>&gt;</code>・<code>ORDER BY</code> がそのまま使えます。</li><li><code>due_date</code> が <code>NULL</code> のタスク（歯医者の予約）は、<code>&gt;</code> で比べられないので、<code>WHERE due_date IS NOT NULL</code> で外しています。</li><li><code>ORDER BY</code> と同じ並びのインデックス（<code>(due_date, id)</code>）があれば、どのページも、カーソルの位置に飛んで読み始めるだけなので、後ろのページでも遅くなりません。</li></ul>
+<p><strong>次のページがあるかを知る</strong>: <code>keyset.mjs</code> は、空のページが来るまで読みました。API では、「次のページがあるか」を、最後のページで知らせたいことがあります。そのときは、<code>LIMIT</code> に「欲しい数 + 1」を渡します。返ってきた行が欲しい数より多ければ、次のページがあります（余った1行は返さず、捨てます）。</p>
+<pre class="code sh-file" data-cap="text">欲しい数 3 → LIMIT 4 で読む
+  4 行来た → 3 行を返し、「次がある」（カーソルは 3 行目）
+  3 行以下 → 全部返し、「次は無い」</pre>
+<div class="fig" id="keyset-run">
+  <div class="fig-title">動かす: カーソルでページを分ける</div>
+  <p class="fig-note"><code>samples/keyset.mjs</code> をそのまま動かします。</p>
+  <div class="runner" data-name="keyset.mjs"><textarea aria-label="カーソルでページを分けるを試すコード">// 第30章 6節で書く、カーソル（最後に見た行）でページを分けるプログラムの完成形
+// 使い方（~/dev/part06/ch30-sql-practice で）: node samples/keyset.mjs
+
+const db = createTasksDb();
+
+// 締め切りの早い順、同じ締め切りなら id の順。「最後に見た行より後」を WHERE で選ぶ
+const firstPage = db.prepare(`
+  SELECT id, due_date, title FROM tasks
+  WHERE due_date IS NOT NULL
+  ORDER BY due_date, id
+  LIMIT ?
+`);
+const nextPage = db.prepare(`
+  SELECT id, due_date, title FROM tasks
+  WHERE due_date IS NOT NULL
+    AND (due_date, id) &gt; (?, ?)
+  ORDER BY due_date, id
+  LIMIT ?
+`);
+
+let rows = firstPage.all(3);
+let page = 1;
+while (rows.length &gt; 0) {
+  console.log(`--- ${page} ページ目`);
+  console.table(rows);
+  const last = rows.at(-1); // 最後に見た行
+  rows = nextPage.all(last.due_date, last.id, 3);
+  page += 1;
+}
+
+db.close();</textarea><script type="text/plain" class="prelude">const { DatabaseSync } = await NodeSqlite.load();
+// 第30章のサンプルと練習問題で使う、タスク管理のテーブルを作る部品
+// createTasksDb() で、メモリの中に users・tasks・tags・task_tags と、少しのデータを作って返す
+
+const TASKS_SQL = `
+  CREATE TABLE users (
+    id   INTEGER PRIMARY KEY,
+    name TEXT NOT NULL UNIQUE
+  );
+  CREATE TABLE tasks (
+    id       INTEGER PRIMARY KEY,
+    user_id  INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+    title    TEXT    NOT NULL,
+    status   TEXT    NOT NULL DEFAULT 'todo' CHECK (status IN ('todo', 'doing', 'done')),
+    due_date TEXT,
+    minutes  INTEGER NOT NULL CHECK (minutes > 0),
+    version  INTEGER NOT NULL DEFAULT 1
+  );
+  CREATE TABLE tags (
+    id   INTEGER PRIMARY KEY,
+    name TEXT NOT NULL UNIQUE
+  );
+  CREATE TABLE task_tags (
+    task_id INTEGER NOT NULL REFERENCES tasks (id) ON DELETE CASCADE,
+    tag_id  INTEGER NOT NULL REFERENCES tags (id) ON DELETE CASCADE,
+    PRIMARY KEY (task_id, tag_id)
+  );
+
+  INSERT INTO users (id, name) VALUES (1, 'alice'), (2, 'bob'), (3, 'carol'), (4, 'dave');
+  INSERT INTO tasks (id, user_id, title, status, due_date, minutes) VALUES
+    (1, 1, '牛乳を買う',   'done',  '2026-11-01', 10),
+    (2, 1, '本を返す',     'todo',  '2026-11-12', 20),
+    (3, 1, '部屋の掃除',   'doing', '2026-11-15', 60),
+    (4, 2, '報告書を書く', 'doing', '2026-11-10', 120),
+    (5, 2, '歯医者の予約', 'todo',  NULL,         5),
+    (6, 2, '洗濯',         'done',  '2026-11-02', 30),
+    (7, 3, '旅行の計画',   'todo',  '2026-12-01', 90),
+    (8, 3, '年賀状',       'todo',  '2026-12-20', 45);
+  INSERT INTO tags (id, name) VALUES (1, '買い物'), (2, '家'), (3, '仕事'), (4, '急ぎ');
+  INSERT INTO task_tags (task_id, tag_id) VALUES (1, 1), (2, 2), (3, 2), (4, 3), (4, 4), (5, 4), (6, 2), (8, 2);
+`;
+
+function createTasksDb() {
+  const db = new DatabaseSync(':memory:');
+  db.exec('PRAGMA foreign_keys = ON');
+  db.exec(TASKS_SQL);
+  return db;
+}
+</script></div>
+</div>
+<h2 id="s7" data-toc="7. Flask との対応">7. Flask との対応</h2>
+<div class="tbl"><table><tr><th>やりたいこと</th><th>Flask（sqlite3 / SQLAlchemy）</th><th>この章</th></tr><tr><td>つないで読む</td><td><code>JOIN</code> を書いた SQL / <code>db.session.query(Task, User).join(User)</code></td><td><code>JOIN … ON …</code> を書いた SQL</td></tr><tr><td>まとめる</td><td><code>GROUP BY</code> を書いた SQL / <code>func.count(Task.id)</code> と <code>.group_by(User.id)</code></td><td><code>GROUP BY</code>・<code>count</code>・<code>sum</code></td></tr><tr><td>トランザクション</td><td><code>with conn:</code>（sqlite3。抜けるとき COMMIT か ROLLBACK）/ <code>db.session.commit()</code>・<code>db.session.rollback()</code></td><td><code>BEGIN</code>・<code>COMMIT</code>・<code>ROLLBACK</code> を自分で</td></tr><tr><td>version で上書きを防ぐ</td><td>SQLAlchemy の <code>version_id_col</code>（裏で <code>WHERE version = ?</code> を付ける）</td><td><code>WHERE id = ? AND version = ?</code> を自分で</td></tr><tr><td>ページ分け</td><td>Flask-SQLAlchemy の <code>paginate()</code>（裏では <code>LIMIT</code>・<code>OFFSET</code>）</td><td>カーソル（<code>(due_date, id) &gt; (?, ?)</code>）</td></tr></table></div>
+<p>Flask-SQLAlchemy では、<code>db.session</code> に変更をためておき、<code>db.session.commit()</code> で確定します。これは、セッションが裏で <code>BEGIN</code> し、<code>commit()</code> で <code>COMMIT</code> を送っているからです。この章では、それを自分で書きました。第31章では、この形を関数にまとめ、何度も書かずに済むようにします。</p>
+<h2 id="summary" data-toc="まとめ">まとめ</h2>
+<ul><li><code>JOIN … ON …</code> で、外部キーをたどってテーブルをつなぐ。相手の無い行も残したいときは <code>LEFT JOIN</code>。LEFT JOIN の右の表の条件は <code>ON</code> に書く（<code>WHERE</code> に書くと、相手の無い行が消える）。</li><li><code>GROUP BY</code> でまとめ、<code>count</code>・<code>sum</code> で数える・足す。1行ずつの条件は <code>WHERE</code>、まとめた結果の条件は <code>HAVING</code>。相手の無い行を 0 と数えるなら <code>count(列)</code>、<code>sum</code> の <code>NULL</code> は <code>coalesce</code> で 0 に。</li><li>JOIN で行が増えると、合計も増える。「あるかどうか」だけなら <code>IN (SELECT …)</code>。</li><li>よく探す列には <code>CREATE INDEX</code>。使われたかは <code>EXPLAIN QUERY PLAN</code> で、<code>SCAN</code> ではなく <code>SEARCH</code> になっているかを見る。</li><li>一緒に成功させたい SQL は、<code>BEGIN</code>・<code>COMMIT</code>、失敗したら <code>ROLLBACK</code>（そして投げ直す）。</li><li>上書きの事故は <code>WHERE version = ?</code> で防ぎ、409 で知らせる。二重作成は冪等キーで防ぐ。</li><li>大きな一覧は、<code>OFFSET</code> ではなく、カーソル（最後に見た行）でページを分ける。<code>ORDER BY</code> の最後に id を入れる。</li></ul>
+<h2 id="practice" data-toc="練習問題へ">練習問題</h2>
+<p><a href="#exercises">exercises/README.md</a> に8問あります（基本4問・応用2問・発展2問）。解答は <a href="#exercises">solutions/README.md</a> です。</p>
+<h2 id="refs" data-toc="参考資料">参考資料</h2>
+<ul><li>SQLite 公式「SELECT」（JOIN・GROUP BY・HAVING）: <a href="https://www.sqlite.org/lang_select.html" target="_blank" rel="noopener">https://www.sqlite.org/lang_select.html</a></li><li>SQLite 公式「EXPLAIN QUERY PLAN」: <a href="https://www.sqlite.org/eqp.html" target="_blank" rel="noopener">https://www.sqlite.org/eqp.html</a></li><li>SQLite 公式「Transaction」: <a href="https://www.sqlite.org/lang_transaction.html" target="_blank" rel="noopener">https://www.sqlite.org/lang_transaction.html</a></li><li>SQLite 公式「UPSERT」（<code>ON CONFLICT</code>）: <a href="https://www.sqlite.org/lang_upsert.html" target="_blank" rel="noopener">https://www.sqlite.org/lang_upsert.html</a></li><li>SQLite 公式「RETURNING」: <a href="https://www.sqlite.org/lang_returning.html" target="_blank" rel="noopener">https://www.sqlite.org/lang_returning.html</a></li><li>SQLite 公式「Row Values」（<code>(a, b) &gt; (?, ?)</code>）: <a href="https://www.sqlite.org/rowvalue.html" target="_blank" rel="noopener">https://www.sqlite.org/rowvalue.html</a></li><li>PostgreSQL 公式ドキュメント（日本語）「テーブル間を結合」: <a href="https://www.postgresql.jp/docs/current/tutorial-join.html" target="_blank" rel="noopener">https://www.postgresql.jp/docs/current/tutorial-join.html</a></li></ul>
+<div class="pager"><a href="../../ch29-sql-basics/html/index.html">← 前: 第29章 リレーショナル DB と SQL</a><a href="../../README.md">次: 第6部 データベース →</a></div>
+</article>
+</section>
+<section class="view" id="view-exercises" data-view="exercises" hidden>
+<article>
+<h2 id="ex-top" data-toc="問題の一覧">第30章 練習問題</h2>
+<p>本文（<a href="#text">../README.md</a>）の「手を動かす」を終えてから取り組んでください。模範解答は <a href="#exercises">../solutions/README.md</a> にあります。
+この練習問題は <code>~/dev/part06/ch30-sql-practice/exercises/</code> で行います。最初に <code>cd exercises</code> で移動してください（<code>cd ~/dev/part06/ch30-sql-practice/exercises</code> と打っても構いません）。</p>
+<div class="tbl"><table class="ex-table"><tr><th>問題</th><th>種類</th><th>テーマ</th><th>本文の節</th></tr><tr><td><a href="#ex1">1</a></td><td><span class="badge b-basic">基本</span></td><td>JOIN でつないで読む</td><td>1</td></tr><tr><td><a href="#ex2">2</a></td><td><span class="badge b-basic">基本</span></td><td>GROUP BY で数える・足す</td><td>2</td></tr><tr><td><a href="#ex3">3</a></td><td><span class="badge b-basic">基本</span></td><td>インデックスを作る</td><td>3</td></tr><tr><td><a href="#ex4">4</a></td><td><span class="badge b-basic">基本</span></td><td>結果の行の数を予想する（調べる問題）</td><td>1, 2</td></tr><tr><td><a href="#ex5">5</a></td><td><span class="badge b-app">応用</span></td><td>タスクを終わらせて記録を残す（トランザクション）</td><td>4</td></tr><tr><td><a href="#ex6">6</a></td><td><span class="badge b-app">応用</span></td><td>カーソルでページを分ける関数</td><td>6</td></tr><tr><td><a href="#ex7">7</a></td><td><span class="badge b-adv">発展</span></td><td>上書きと二重作成を防ぐ関数</td><td>4, 5</td></tr><tr><td><a href="#ex8">8</a></td><td><span class="badge b-adv">発展</span></td><td>集計の関数のバグを直す</td><td>1, 2</td></tr></table></div>
+<p><strong>発展</strong>（7・8）は、少し長めの問題です。できなくても次の章に進んでかまいません。</p>
+<ul><li>問題4以外は、<code>○○.mjs</code> の「ここを書く」を埋め（問題8はバグを直し）、<code>node --test ○○.test.mjs</code> ですべてのテストが通れば完成です。最初は、どのテストもほぼすべて失敗します。</li><li>問題1〜3は、SQL を JavaScript の文字列（<code>`…`</code>）の中に書きます。<code>-- ここを書く</code> の行は SQL のコメントなので、消して SQL を書いてください。</li><li>問題1・2の SQL は、テストの前に <a href="#f-exercises-run-query-mjs">run-query.mjs</a> で試せます。<code>node run-query.mjs join-queries.mjs openWithOwner</code> のように、ファイルと名前を渡すと、そのファイルの中の SQL を動かして、結果を表で見せます。<code>node run-query.mjs &quot;SELECT …&quot;</code> で、SQL を直接試すこともできます。</li><li>テーブルは、どのテストでも、本文0節の users・tasks・tags・task_tags から始まります（<a href="#f-exercises-tasks-db-mjs">tasks-db.mjs</a>。書き換えなくてよいファイルです）。</li></ul>
+<h3 id="ex-check" data-toc="模範解答の確かめ方">模範解答の確かめ方</h3>
+<div class="tbl"><table><tr><th>問題</th><th>解答のファイル</th><th>確かめ方（<code>~/dev/part06/ch30-sql-practice/exercises</code> で実行）</th></tr><tr><td>1</td><td><a href="#f-solutions-join-queries-mjs">join-queries.mjs</a></td><td><code>MODULE=../solutions/join-queries.mjs node --test join-queries.test.mjs</code></td></tr><tr><td>2</td><td><a href="#f-solutions-group-queries-mjs">group-queries.mjs</a></td><td><code>MODULE=../solutions/group-queries.mjs node --test group-queries.test.mjs</code></td></tr><tr><td>3</td><td><a href="#f-solutions-index-sql-mjs">index-sql.mjs</a></td><td><code>MODULE=../solutions/index-sql.mjs node --test index-sql.test.mjs</code></td></tr><tr><td>4</td><td>このページ</td><td>—</td></tr><tr><td>5</td><td><a href="#f-solutions-complete-task-mjs">complete-task.mjs</a></td><td><code>MODULE=../solutions/complete-task.mjs node --test complete-task.test.mjs</code></td></tr><tr><td>6</td><td><a href="#f-solutions-keyset-page-mjs">keyset-page.mjs</a></td><td><code>MODULE=../solutions/keyset-page.mjs node --test keyset-page.test.mjs</code></td></tr><tr><td>7</td><td><a href="#f-solutions-safe-update-mjs">safe-update.mjs</a></td><td><code>MODULE=../solutions/safe-update.mjs node --test safe-update.test.mjs</code></td></tr><tr><td>8</td><td><a href="#f-solutions-report-mjs">report.mjs</a></td><td><code>MODULE=../solutions/report.mjs node --test buggy-report.test.mjs</code></td></tr></table></div>
+<p><code>MODULE=ファイル</code> を前に付けると、テストが読み込むファイルを、自分のものから模範解答に切り替えられます。</p>
+<div class="toolbar"><button class="btn" id="open-all">解答をすべて開く</button><button class="btn" id="close-all">解答をすべて閉じる</button></div>
+<div class="ex" id="ex1">
+<h3 data-toc="1 JOIN でつないで読む"><span class="badge b-basic">基本</span>問題1 JOIN でつないで読む<label class="check"><input type="checkbox" data-done="ex1">できた</label></h3>
+<div class="meta">本文 1 ／ 使うファイル: <a href="#f-exercises-join-queries-mjs">join-queries.mjs</a>、<a href="#f-exercises-join-queries-test-mjs">join-queries.test.mjs</a></div>
+<p><a href="#f-exercises-join-queries-mjs">join-queries.mjs</a> に、SELECT を3つ書いてください（本文1節）。</p>
+<div class="tbl"><table><tr><th>名前</th><th>選ぶもの</th><th>取り出す列</th><th>並べ方</th></tr><tr><td><code>openWithOwner</code></td><td>終わっていない（<code>status</code> が <code>done</code> でない）タスクと、その持ち主</td><td>タスクの <code>title</code>、人の <code>name</code></td><td>タスクの <code>id</code> の順</td></tr><tr><td><code>usersWithoutTasks</code></td><td>タスクを1つも持っていない人</td><td><code>name</code></td><td>決めなくてよい</td></tr><tr><td><code>tagsOfTask4</code></td><td>タスク 4（報告書を書く）に付いているタグ</td><td>タグの <code>name</code></td><td><code>name</code> の順</td></tr></table></div>
+<div class="sim" data-sim="ex-ex1-1"></div>
+<details class="hint"><summary>ヒント</summary><div class="inner"><ul><li><code>openWithOwner</code> は、本文の <code>join.mjs</code> の1つ目とほぼ同じです。取り出す列だけが違います。</li><li><code>usersWithoutTasks</code> は、本文1.2節の最後の形です。テストは、タスクを全部消した人も出るかを確かめます。</li><li><code>tagsOfTask4</code> は、<code>task_tags</code> と <code>tags</code> の2つをつなげば足ります（<code>tasks</code> は要りません）。</li></ul></div></details>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<pre class="code js">export const openWithOwner = `
+  SELECT t.title, u.name
+  FROM tasks AS t
+  JOIN users AS u ON u.id = t.user_id
+  WHERE t.status &lt;&gt; &#x27;done&#x27;
+  ORDER BY t.id
+`;
+
+export const usersWithoutTasks = `
+  SELECT u.name
+  FROM users AS u
+  LEFT JOIN tasks AS t ON t.user_id = u.id
+  WHERE t.id IS NULL
+`;
+
+export const tagsOfTask4 = `
+  SELECT g.name
+  FROM task_tags AS tt
+  JOIN tags AS g ON g.id = tt.tag_id
+  WHERE tt.task_id = 4
+  ORDER BY g.name
+`;</pre>
+<ul><li><code>usersWithoutTasks</code> を <code>JOIN</code>（INNER JOIN）で書くと、dave の行は JOIN の時点で消えるので、1行も出ません。相手の無い行を探すときは、必ず <code>LEFT JOIN … WHERE 右の表.id IS NULL</code> です。</li><li><code>WHERE t.id IS NULL</code> の <code>t.id</code> は、<code>t.user_id</code> や <code>t.title</code> でも同じ結果になります。ただ、<code>title</code> に <code>NULL</code> を許す表だと「タスクはあるが題名が無い」行も選んでしまうので、<code>NOT NULL</code> が決まっている主キーで調べるのが確実です。</li><li>「無い人」は、<code>WHERE id NOT IN (SELECT user_id FROM tasks)</code>（本文2.3節のサブクエリ）でも書けます。</li></ul>
+<div class="ans-file" id="f-solutions-join-queries-mjs"><pre class="code js" data-cap="solutions/join-queries.mjs">// 練習問題1 の模範解答
+
+export const openWithOwner = `
+  SELECT t.title, u.name
+  FROM tasks AS t
+  JOIN users AS u ON u.id = t.user_id
+  WHERE t.status &lt;&gt; &#x27;done&#x27;
+  ORDER BY t.id
+`;
+
+export const usersWithoutTasks = `
+  SELECT u.name
+  FROM users AS u
+  LEFT JOIN tasks AS t ON t.user_id = u.id
+  WHERE t.id IS NULL
+`;
+
+export const tagsOfTask4 = `
+  SELECT g.name
+  FROM task_tags AS tt
+  JOIN tags AS g ON g.id = tt.tag_id
+  WHERE tt.task_id = 4
+  ORDER BY g.name
+`;</pre></div>
+</div></details>
+</div>
+<div class="ex" id="ex2">
+<h3 data-toc="2 GROUP BY で数える・足す"><span class="badge b-basic">基本</span>問題2 GROUP BY で数える・足す<label class="check"><input type="checkbox" data-done="ex2">できた</label></h3>
+<div class="meta">本文 2 ／ 使うファイル: <a href="#f-exercises-group-queries-mjs">group-queries.mjs</a>、<a href="#f-exercises-group-queries-test-mjs">group-queries.test.mjs</a></div>
+<p><a href="#f-exercises-group-queries-mjs">group-queries.mjs</a> に、SELECT を3つ書いてください（本文2節）。</p>
+<div class="tbl"><table><tr><th>名前</th><th>1行に出すもの</th><th>出す人・タグ</th><th>並べ方</th></tr><tr><td><code>countByUser</code></td><td><code>name</code> と、その人の全部のタスクの数 <code>n</code></td><td>タスクのある人だけ（dave は出なくてよい）</td><td>人の <code>id</code> の順</td></tr><tr><td><code>minutesByUser</code></td><td><code>name</code> と、その人の終わっていない（todo か doing の）タスクの <code>minutes</code> の合計 <code>minutes</code></td><td>全員。タスクの無い人も、全部終わった人も <code>0</code></td><td>人の <code>id</code> の順</td></tr><tr><td><code>popularTags</code></td><td>タグの <code>name</code> と、付いているタスクの数 <code>n</code></td><td>2つ以上のタスクに付いたタグだけ</td><td><code>n</code> の多い順。同じなら <code>name</code> の順</td></tr></table></div>
+<div class="sim" data-sim="ex-ex2-1"></div>
+<details class="hint"><summary>ヒント</summary><div class="inner"><ul><li><code>minutesByUser</code> は、本文の <code>group.mjs</code> の2つ目から、要る列だけを残した形です。テストは、全部のタスクを done にしても <code>0</code>（<code>null</code> ではない）になるかを確かめます。</li><li><code>popularTags</code> の「2つ以上」は、まとめた後の条件なので <code>HAVING</code> です。</li></ul></div></details>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<pre class="code js">export const countByUser = `
+  SELECT u.name, count(*) AS n
+  FROM users AS u
+  JOIN tasks AS t ON t.user_id = u.id
+  GROUP BY u.id
+  ORDER BY u.id
+`;
+
+export const minutesByUser = `
+  SELECT u.name, coalesce(sum(t.minutes), 0) AS minutes
+  FROM users AS u
+  LEFT JOIN tasks AS t ON t.user_id = u.id AND t.status &lt;&gt; &#x27;done&#x27;
+  GROUP BY u.id
+  ORDER BY u.id
+`;
+
+export const popularTags = `
+  SELECT g.name, count(*) AS n
+  FROM tags AS g
+  JOIN task_tags AS tt ON tt.tag_id = g.id
+  GROUP BY g.id
+  HAVING count(*) &gt;= 2
+  ORDER BY n DESC, g.name
+`;</pre>
+<ul><li><code>countByUser</code> は INNER JOIN なので、dave は出ません。dave も 0 で出したいなら、<code>LEFT JOIN</code> と <code>count(t.id)</code> にします（問題8の <code>tasksPerUser</code>）。</li><li><code>minutesByUser</code> で <code>t.status &lt;&gt; &#x27;done&#x27;</code> を <code>WHERE</code> に書くと、dave と「全部終わった人」が消えます（本文1.2節）。<code>coalesce</code> を忘れると、その人たちが <code>null</code> になります。</li><li><code>popularTags</code> の <code>ORDER BY n DESC, g.name</code> は、<code>SELECT</code> で付けた <code>n</code> という名前で並べています。<code>ORDER BY</code> は <code>SELECT</code> の後で動くので、名前が使えます（本文2.2節）。<code>HAVING n &gt;= 2</code> も SQLite では動きますが、PostgreSQL では動かないので、<code>HAVING count(*) &gt;= 2</code> と書くのが安全です。</li></ul>
+<div class="ans-file" id="f-solutions-group-queries-mjs"><pre class="code js" data-cap="solutions/group-queries.mjs">// 練習問題2 の模範解答
+
+export const countByUser = `
+  SELECT u.name, count(*) AS n
+  FROM users AS u
+  JOIN tasks AS t ON t.user_id = u.id
+  GROUP BY u.id
+  ORDER BY u.id
+`;
+
+export const minutesByUser = `
+  SELECT u.name, coalesce(sum(t.minutes), 0) AS minutes
+  FROM users AS u
+  LEFT JOIN tasks AS t ON t.user_id = u.id AND t.status &lt;&gt; &#x27;done&#x27;
+  GROUP BY u.id
+  ORDER BY u.id
+`;
+
+export const popularTags = `
+  SELECT g.name, count(*) AS n
+  FROM tags AS g
+  JOIN task_tags AS tt ON tt.tag_id = g.id
+  GROUP BY g.id
+  HAVING count(*) &gt;= 2
+  ORDER BY n DESC, g.name
+`;</pre></div>
+</div></details>
+</div>
+<div class="ex" id="ex3">
+<h3 data-toc="3 インデックスを作る"><span class="badge b-basic">基本</span>問題3 インデックスを作る<label class="check"><input type="checkbox" data-done="ex3">できた</label></h3>
+<div class="meta">本文 3 ／ 使うファイル: <a href="#f-exercises-index-sql-mjs">index-sql.mjs</a>、<a href="#f-exercises-index-sql-test-mjs">index-sql.test.mjs</a></div>
+<p><a href="#f-exercises-index-sql-mjs">index-sql.mjs</a> の <code>createIndexes</code> に、<code>CREATE INDEX</code> の文を書いてください（本文3節）。次の2つの SELECT が、どちらもインデックスを使う（<code>EXPLAIN QUERY PLAN</code> が <code>SCAN tasks</code> ではなく <code>SEARCH tasks USING … INDEX</code> になる）ようにします。</p>
+<pre class="code sql" data-cap="SQL">SELECT id FROM tasks WHERE user_id = ? AND status = ?
+SELECT id FROM tasks WHERE due_date BETWEEN ? AND ?</pre>
+<ul><li>1つ目は、<code>user_id</code> と <code>status</code> の<strong>両方</strong>でインデックスを使って絞ってください（計画に <code>(user_id=? AND status=?)</code> と出ます）。</li><li>文を2つ書くときは、それぞれの終わりに <code>;</code> を付けます。インデックスの名前は自由です。</li></ul>
+<div class="sim" data-sim="ex-ex3-1"></div>
+<details class="hint"><summary>ヒント</summary><div class="inner"><ul><li><code>run-query.mjs</code> は、毎回、インデックスの無いテーブルから始めます。作った後の計画は、テストの失敗のメッセージで見られます。</li><li>本文3.2節の「電話帳」の話を読み直してください。</li></ul></div></details>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<pre class="code js">export const createIndexes = `
+  CREATE INDEX tasks_user_id_status ON tasks (user_id, status);
+  CREATE INDEX tasks_due_date ON tasks (due_date);
+`;</pre>
+<ul><li><code>(user_id, status)</code> の順にしたので、<code>WHERE user_id = ?</code> だけの SELECT にも、このインデックスが使えます。<code>(status, user_id)</code> の順でも問題のテストは通りますが、「ある人のタスク」を探すことの方が多いので、<code>user_id</code> を先にしました。</li><li><code>user_id</code> だけのインデックスを作っても、1つ目の SELECT はインデックスを使います。ただし計画は <code>(user_id=?)</code> になり、<code>status</code> は、見つけた行を1つずつ見て絞ります。テストは、両方の列で絞れているかを見ています。</li><li>8 行しかない表では、インデックスが無くても一瞬で終わります。インデックスは、行が多くなってから効きます（本文3.1節）。</li></ul>
+<div class="ans-file" id="f-solutions-index-sql-mjs"><pre class="code js" data-cap="solutions/index-sql.mjs">// 練習問題3 の模範解答
+
+export const createIndexes = `
+  CREATE INDEX tasks_user_id_status ON tasks (user_id, status);
+  CREATE INDEX tasks_due_date ON tasks (due_date);
+`;</pre></div>
+</div></details>
+</div>
+<div class="ex" id="ex4">
+<h3 data-toc="4 結果の行の数を予想する"><span class="badge b-basic">基本</span>問題4 結果の行の数を予想する（調べる問題）<label class="check"><input type="checkbox" data-done="ex4">できた</label></h3>
+<div class="meta">本文 1, 2 ／ 使うファイル: このページ</div>
+<p>次の SQL を動かす<strong>前に</strong>、結果が何行になるか、<code>count</code> の値が何になるかを、本文0節の表を見て予想し、理由を書いてください。予想を書いた後で、<code>node run-query.mjs &quot;…&quot;</code> で動かして確かめます（本文1・2節）。</p>
+<pre class="code sql" data-cap="SQL">-- (1)
+SELECT u.name, t.title FROM users AS u JOIN tasks AS t ON t.user_id = u.id;
+-- (2)
+SELECT u.name, t.title FROM users AS u LEFT JOIN tasks AS t ON t.user_id = u.id;
+-- (3)
+SELECT t.title, g.name FROM tasks AS t LEFT JOIN task_tags AS tt ON tt.task_id = t.id LEFT JOIN tags AS g ON g.id = tt.tag_id;
+-- (4)
+SELECT u.name, count(*) AS a, count(t.id) AS b FROM users AS u LEFT JOIN tasks AS t ON t.user_id = u.id AND t.status = &#x27;todo&#x27; GROUP BY u.id;
+-- (5)
+SELECT u.name, count(*) AS n FROM users AS u LEFT JOIN tasks AS t ON t.user_id = u.id WHERE t.status = &#x27;todo&#x27; GROUP BY u.id;</pre>
+<ol><li>(1) と (2) は、それぞれ何行ですか。1行の違いは、誰の行ですか。</li><li>(3) は何行ですか。タスクは 8 個なのに、8 行にならない理由を書いてください。</li><li>(4) で、<code>a</code> と <code>b</code> が違う値になる人は誰で、それぞれ何になりますか。</li><li>(5) は (4) と何が違い、結果の人数はどうなりますか。(4) と同じ結果にするには、どこを直しますか。</li></ol>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<ol><li>(1) は <strong>8 行</strong>、(2) は <strong>9 行</strong>です。(1) の INNER JOIN では、タスクの無い dave は消えます。(2) の LEFT JOIN では、dave が <code>title</code> が <code>null</code> の1行で残ります。</li><li>(3) は <strong>9 行</strong>です。タスク 4（報告書を書く）にはタグが2つあるので、2行になります（+1）。タスク 7（旅行の計画）にはタグが無いので、LEFT JOIN で <code>name</code> が <code>null</code> の1行として残ります（INNER JOIN なら消えて 8 行になり、たまたまタスクの数と同じになります）。「行の数がタスクの数と同じだから正しい」とは限らない、という例です。</li><li><strong>dave</strong> だけが違い、<code>a</code> は <strong>1</strong>、<code>b</code> は <strong>0</strong> です。LEFT JOIN で相手の無い dave も1行あるので <code>count(*)</code> は 1 ですが、その行の <code>t.id</code> は <code>NULL</code> なので <code>count(t.id)</code> は 0 です。ほかの人は todo のタスクが1つ以上あるので、<code>a</code> と <code>b</code> は同じです（alice 1、bob 1、carol 2）。</li><li>(5) は、<code>t.status = &#x27;todo&#x27;</code> を <code>WHERE</code> に書いています。JOIN の後で絞るので、todo のタスクが無い dave の行（<code>t.status</code> が <code>NULL</code>）が消え、<strong>3 人</strong>（alice 1、bob 1、carol 2）になります。(4) と同じにするには、条件を <code>ON t.user_id = u.id AND t.status = &#x27;todo&#x27;</code> に移し、<code>count(*)</code> を <code>count(t.id)</code> にします。</li></ol>
+
+</div></details>
+</div>
+<div class="ex" id="ex5">
+<h3 data-toc="5 タスクを終わらせて記録を残す（トランザクション）"><span class="badge b-app">応用</span>問題5 タスクを終わらせて記録を残す（トランザクション）<label class="check"><input type="checkbox" data-done="ex5">できた</label></h3>
+<div class="meta">本文 4 ／ 使うファイル: <a href="#f-exercises-complete-task-mjs">complete-task.mjs</a>、<a href="#f-exercises-complete-task-test-mjs">complete-task.test.mjs</a></div>
+<p><a href="#f-exercises-complete-task-mjs">complete-task.mjs</a> の <code>completeTask(db, id, at)</code> を書いてください（本文4節）。<code>EVENTS_SQL</code>（書いてあります）は、タスクに起きたことの記録の表 <code>task_events</code> を作ります。テストは、この表を作ってから関数を呼びます。</p>
+<p><code>completeTask(db, id, at)</code> は、次の2つを、<strong>1つのトランザクションで</strong>します。</p>
+<ol><li>タスク <code>id</code> の <code>status</code> を <code>&#x27;done&#x27;</code> にし、<code>version</code> を 1 増やす。</li><li><code>task_events</code> に、<code>task_id</code> が <code>id</code>、<code>kind</code> が <code>&#x27;completed&#x27;</code>、<code>at</code> が引数の <code>at</code> の行を1つ足す。</li></ol>
+<ul><li>タスクが無いときと、もう <code>done</code> のときは、例外を投げ、何も変えない。</li><li><ol start="2"><li>が失敗したら（テストは、<code>task_events</code> の表を消して失敗させます）、1. も取り消して、例外を投げる。</li></ol></li><li>失敗した後も、次の <code>completeTask</code> が使える（トランザクションが開いたまま残らない）。</li></ul>
+<div class="sim" data-sim="ex-ex5-1"></div>
+<details class="hint"><summary>ヒント</summary><div class="inner"><ul><li>本文4.1節の最後の「いつもの形」を使います。<code>catch</code> では <code>ROLLBACK</code> してから、受け取った例外を投げ直します。</li><li>「無い」と「もう done」は、<code>UPDATE … WHERE id = ? AND status &lt;&gt; &#x27;done&#x27;</code> の <code>changes</code> が 0 かどうかで、まとめて分かります。0 なら <code>throw new Error(&#x27;…&#x27;)</code> で <code>catch</code> に飛ばします。</li></ul></div></details>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<pre class="code js">export const EVENTS_SQL = `
+  CREATE TABLE task_events (
+    id      INTEGER PRIMARY KEY,
+    task_id INTEGER NOT NULL REFERENCES tasks (id) ON DELETE CASCADE,
+    kind    TEXT    NOT NULL,
+    at      TEXT    NOT NULL
+  )
+`;
+
+export function completeTask(db, id, at) {
+  db.exec(&#x27;BEGIN&#x27;);
+  try {
+    const r = db
+      .prepare(`UPDATE tasks SET status = &#x27;done&#x27;, version = version + 1 WHERE id = ? AND status &lt;&gt; &#x27;done&#x27;`)
+      .run(id);
+    if (r.changes === 0) throw new Error(`タスク ${id} は無いか、もう終わっています`);
+    db.prepare(`INSERT INTO task_events (task_id, kind, at) VALUES (?, &#x27;completed&#x27;, ?)`).run(id, at);
+    db.exec(&#x27;COMMIT&#x27;);
+  } catch (err) {
+    db.exec(&#x27;ROLLBACK&#x27;);
+    throw err;
+  }
+}</pre>
+<ul><li>先に <code>SELECT</code> でタスクを調べてから <code>UPDATE</code> するより、<code>UPDATE … WHERE … AND status &lt;&gt; &#x27;done&#x27;</code> の <code>changes</code> を見る方が、SQL が1回で済み、調べてから変えるまでの間に、ほかの人に変えられる心配もありません。</li><li><code>task_events</code> が無いと、<code>db.prepare(&#x27;INSERT INTO task_events …&#x27;)</code> の時点で例外になります。<code>catch</code> で <code>ROLLBACK</code> するので、先にした <code>UPDATE</code> も取り消されます。</li><li><code>throw err</code> を書き忘れると、失敗したのに呼んだ側は成功したと思います。テストの「無いタスクは例外を投げる」が失敗します。</li></ul>
+<div class="ans-file" id="f-solutions-complete-task-mjs"><pre class="code js" data-cap="solutions/complete-task.mjs">// 練習問題5 の模範解答
+
+export const EVENTS_SQL = `
+  CREATE TABLE task_events (
+    id      INTEGER PRIMARY KEY,
+    task_id INTEGER NOT NULL REFERENCES tasks (id) ON DELETE CASCADE,
+    kind    TEXT    NOT NULL,
+    at      TEXT    NOT NULL
+  )
+`;
+
+export function completeTask(db, id, at) {
+  db.exec(&#x27;BEGIN&#x27;);
+  try {
+    const r = db
+      .prepare(`UPDATE tasks SET status = &#x27;done&#x27;, version = version + 1 WHERE id = ? AND status &lt;&gt; &#x27;done&#x27;`)
+      .run(id);
+    if (r.changes === 0) throw new Error(`タスク ${id} は無いか、もう終わっています`);
+    db.prepare(`INSERT INTO task_events (task_id, kind, at) VALUES (?, &#x27;completed&#x27;, ?)`).run(id, at);
+    db.exec(&#x27;COMMIT&#x27;);
+  } catch (err) {
+    db.exec(&#x27;ROLLBACK&#x27;);
+    throw err;
+  }
+}</pre></div>
+</div></details>
+</div>
+<div class="ex" id="ex6">
+<h3 data-toc="6 カーソルでページを分ける関数"><span class="badge b-app">応用</span>問題6 カーソルでページを分ける関数<label class="check"><input type="checkbox" data-done="ex6">できた</label></h3>
+<div class="meta">本文 6 ／ 使うファイル: <a href="#f-exercises-keyset-page-mjs">keyset-page.mjs</a>、<a href="#f-exercises-keyset-page-test-mjs">keyset-page.test.mjs</a></div>
+<p><a href="#f-exercises-keyset-page-mjs">keyset-page.mjs</a> の <code>listByDueDate(db, { limit, after })</code> を書いてください（本文6節）。締め切り（<code>due_date</code>）のあるタスクを、締め切りの早い順（同じなら <code>id</code> の順）に、<code>limit</code> 個ずつ返します。</p>
+<div class="tbl"><table><tr><th>引数・戻り値</th><th>内容</th></tr><tr><td><code>limit</code></td><td>1ページの数</td></tr><tr><td><code>after</code></td><td>前のページの <code>next</code>。1ページ目では <code>null</code>（書かなければ <code>null</code>）</td></tr><tr><td>戻り値 <code>items</code></td><td><code>{ id, title, dueDate }</code> の配列（列の名前 <code>due_date</code> を <code>dueDate</code> にする）</td></tr><tr><td>戻り値 <code>next</code></td><td>次のページがあれば、このページの最後のタスクの <code>{ dueDate, id }</code>。無ければ <code>null</code></td></tr></table></div>
+<pre class="code js">listByDueDate(db, { limit: 3 });
+// → { items: [{ id: 1, title: &#x27;牛乳を買う&#x27;, dueDate: &#x27;2026-11-01&#x27; }, { id: 6, … }, { id: 4, … }],
+//     next: { dueDate: &#x27;2026-11-10&#x27;, id: 4 } }
+listByDueDate(db, { limit: 3, after: { dueDate: &#x27;2026-11-10&#x27;, id: 4 } });
+// → items は id 2, 3, 7。next は { dueDate: &#x27;2026-12-01&#x27;, id: 7 }</pre>
+<div class="sim" data-sim="ex-ex6-1"></div>
+<details class="hint"><summary>ヒント</summary><div class="inner"><ul><li>本文の <code>keyset.mjs</code> の2つの SELECT を使い、<code>after</code> が <code>null</code> かどうかで使い分けます。</li><li>「次のページがあるか」は、本文6.1節の最後の「<code>LIMIT</code> に欲しい数 + 1」で調べます。7 個を <code>limit: 7</code> で読むと、<code>next</code> は <code>null</code> です（空の2ページ目を作らない）。</li><li>テストは、同じ締め切りのタスクを足しても、ページの境目で重ならず抜けないかも確かめます。</li></ul></div></details>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<pre class="code js">export function listByDueDate(db, { limit, after = null }) {
+  // limit より1つ多く取り、余りがあれば「次のページがある」と分かる
+  const rows = after
+    ? db
+        .prepare(
+          `SELECT id, title, due_date FROM tasks
+           WHERE due_date IS NOT NULL AND (due_date, id) &gt; (?, ?)
+           ORDER BY due_date, id
+           LIMIT ?`,
+        )
+        .all(after.dueDate, after.id, limit + 1)
+    : db
+        .prepare(
+          `SELECT id, title, due_date FROM tasks
+           WHERE due_date IS NOT NULL
+           ORDER BY due_date, id
+           LIMIT ?`,
+        )
+        .all(limit + 1);
+
+  const items = rows.slice(0, limit).map((r) =&gt; ({ id: r.id, title: r.title, dueDate: r.due_date }));
+  const last = items.at(-1);
+  const next = rows.length &gt; limit ? { dueDate: last.dueDate, id: last.id } : null;
+  return { items, next };
+}</pre>
+<ul><li><code>rows.slice(0, limit)</code> で、余分に読んだ1行を捨てます。<code>next</code> を作るのは、捨てた後の最後の行（このページの最後）です。</li><li><code>after</code> があるときと無いときで SQL を2つに分けました。1つにまとめるなら、<code>after</code> が無いときに「どの行よりも前」を表す値（<code>(&#x27;&#x27;, 0)</code> など）を渡す方法もありますが、2つに分けた方が読みやすくなります。</li><li>行が足されてもずれないのは、「何行飛ばすか」ではなく「どの行の後か」で続きを読むからです（本文6節）。</li></ul>
+<div class="ans-file" id="f-solutions-keyset-page-mjs"><pre class="code js" data-cap="solutions/keyset-page.mjs">// 練習問題6 の模範解答
+
+export function listByDueDate(db, { limit, after = null }) {
+  // limit より1つ多く取り、余りがあれば「次のページがある」と分かる
+  const rows = after
+    ? db
+        .prepare(
+          `SELECT id, title, due_date FROM tasks
+           WHERE due_date IS NOT NULL AND (due_date, id) &gt; (?, ?)
+           ORDER BY due_date, id
+           LIMIT ?`,
+        )
+        .all(after.dueDate, after.id, limit + 1)
+    : db
+        .prepare(
+          `SELECT id, title, due_date FROM tasks
+           WHERE due_date IS NOT NULL
+           ORDER BY due_date, id
+           LIMIT ?`,
+        )
+        .all(limit + 1);
+
+  const items = rows.slice(0, limit).map((r) =&gt; ({ id: r.id, title: r.title, dueDate: r.due_date }));
+  const last = items.at(-1);
+  const next = rows.length &gt; limit ? { dueDate: last.dueDate, id: last.id } : null;
+  return { items, next };
+}</pre></div>
+</div></details>
+</div>
+<div class="ex" id="ex7">
+<h3 data-toc="7 上書きと二重作成を防ぐ関数"><span class="badge b-adv">発展</span>問題7 上書きと二重作成を防ぐ関数<label class="check"><input type="checkbox" data-done="ex7">できた</label></h3>
+<div class="meta">本文 4, 5 ／ 使うファイル: <a href="#f-exercises-safe-update-mjs">safe-update.mjs</a>、<a href="#f-exercises-safe-update-test-mjs">safe-update.test.mjs</a></div>
+<p><a href="#f-exercises-safe-update-mjs">safe-update.mjs</a> に、2つの関数を書いてください（本文4・5節）。<code>KEYS_SQL</code>（書いてあります）は、冪等キーの表 <code>idempotency_keys</code> を作ります。</p>
+<p><strong><code>renameTask(db, id, title, expectedVersion)</code></strong>: タスクの題名を変える。</p>
+<div class="tbl"><table><tr><th>場合</th><th>戻り値</th></tr><tr><td>タスクがあり、<code>version</code> が <code>expectedVersion</code> と同じ</td><td>題名を変え、<code>version</code> を 1 増やし、<code>{ ok: true, task: { id, title, version } }</code>（変えた後の値）</td></tr><tr><td>タスクはあるが、<code>version</code> が違う</td><td>何も変えず、<code>{ ok: false, reason: &#x27;conflict&#x27; }</code></td></tr><tr><td>タスクが無い</td><td><code>{ ok: false, reason: &#x27;not_found&#x27; }</code></td></tr></table></div>
+<p><strong><code>createTaskOnce(db, key, { userId, title, minutes })</code></strong>: 冪等キー <code>key</code> を使って、タスクを1つ作る。</p>
+<div class="tbl"><table><tr><th>場合</th><th>戻り値</th></tr><tr><td>初めてのキー</td><td>タスクを作り、キーとタスクの id を <code>idempotency_keys</code> に覚え、<code>{ id, created: true }</code></td></tr><tr><td>前に使ったキー</td><td>作らずに、そのとき作ったタスクの id で <code>{ id, created: false }</code></td></tr></table></div>
+<ul><li>タスクが作れなかったとき（テストは <code>minutes: 0</code> で <code>CHECK</code> に失敗させます）は、例外を投げ、キーも残さない（次に同じキーで、正しい値なら作れる）。</li></ul>
+<div class="sim" data-sim="ex-ex7-1"></div>
+<details class="hint"><summary>ヒント</summary><div class="inner"><ul><li><code>renameTask</code> は、本文の <code>version-lock.mjs</code> の UPDATE をそのまま使えます。<code>get()</code> が <code>undefined</code> のときだけ、<code>SELECT 1 FROM tasks WHERE id = ?</code> で、無いのか version が違うのかを調べます（本文5.1節）。</li><li><code>RETURNING</code> で受け取った行は <code>[Object: null prototype]</code> なので、テストの <code>deepEqual</code> に合わせるには <code>{ ...行 }</code> でふつうのオブジェクトにします（第29章の解答と同じです）。</li><li><code>createTaskOnce</code> は、「キーを探す → 無ければタスクを作る（<code>INSERT … RETURNING id</code>）→ キーを覚える」を1つのトランザクションにします。前に使ったキーのときは、<code>COMMIT</code> してから返します（<code>BEGIN</code> したままにしない）。</li></ul></div></details>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<pre class="code js">export const KEYS_SQL = `
+  CREATE TABLE idempotency_keys (
+    key     TEXT PRIMARY KEY,
+    task_id INTEGER NOT NULL REFERENCES tasks (id) ON DELETE CASCADE
+  )
+`;
+
+export function renameTask(db, id, title, expectedVersion) {
+  const task = db
+    .prepare(
+      `UPDATE tasks SET title = ?, version = version + 1
+       WHERE id = ? AND version = ?
+       RETURNING id, title, version`,
+    )
+    .get(title, id, expectedVersion);
+  if (task) return { ok: true, task: { ...task } };
+  // 変わらなかった理由を、後から調べる（無いのか、version が違うのか）
+  const exists = db.prepare(&#x27;SELECT 1 FROM tasks WHERE id = ?&#x27;).get(id);
+  return { ok: false, reason: exists ? &#x27;conflict&#x27; : &#x27;not_found&#x27; };
+}
+
+export function createTaskOnce(db, key, { userId, title, minutes }) {
+  db.exec(&#x27;BEGIN&#x27;);
+  try {
+    const seen = db.prepare(&#x27;SELECT task_id FROM idempotency_keys WHERE key = ?&#x27;).get(key);
+    if (seen) {
+      db.exec(&#x27;COMMIT&#x27;);
+      return { id: seen.task_id, created: false };
+    }
+    const { id } = db
+      .prepare(&#x27;INSERT INTO tasks (user_id, title, minutes) VALUES (?, ?, ?) RETURNING id&#x27;)
+      .get(userId, title, minutes);
+    db.prepare(&#x27;INSERT INTO idempotency_keys (key, task_id) VALUES (?, ?)&#x27;).run(key, id);
+    db.exec(&#x27;COMMIT&#x27;);
+    return { id, created: true };
+  } catch (err) {
+    db.exec(&#x27;ROLLBACK&#x27;);
+    throw err;
+  }
+}</pre>
+<ul><li><code>renameTask</code> の UPDATE は、1つの SQL なので、トランザクションに入れなくても「調べて変える」の間に割り込まれることはありません。<code>WHERE version = ?</code> が、調べることと変えることを1回で済ませています。</li><li>失敗の理由を調べる <code>SELECT</code> は、UPDATE の後なので、その間に消されることもあります。それでも「失敗した」ことは正しく伝わるので、困りません。</li><li><code>createTaskOnce</code> で、キーを覚える <code>INSERT</code> を先にし、タスクを後で作る順にもできます。どちらの順でも、同じトランザクションの中なら、途中で失敗すれば両方取り消されます。</li><li>本当に2つのリクエストが同時に来たときは、2つとも「キーが無い」と読む可能性があります。SQLite は書き込みを1つずつしか通さないので、ここでは起きませんが、PostgreSQL では、<code>idempotency_keys</code> の <code>PRIMARY KEY</code> が2つ目の <code>INSERT</code> を断ってくれます（第32章で、その失敗を見分ける方法を学びます）。</li></ul>
+<div class="ans-file" id="f-solutions-safe-update-mjs"><pre class="code js" data-cap="solutions/safe-update.mjs">// 練習問題7 の模範解答
+
+export const KEYS_SQL = `
+  CREATE TABLE idempotency_keys (
+    key     TEXT PRIMARY KEY,
+    task_id INTEGER NOT NULL REFERENCES tasks (id) ON DELETE CASCADE
+  )
+`;
+
+export function renameTask(db, id, title, expectedVersion) {
+  const task = db
+    .prepare(
+      `UPDATE tasks SET title = ?, version = version + 1
+       WHERE id = ? AND version = ?
+       RETURNING id, title, version`,
+    )
+    .get(title, id, expectedVersion);
+  if (task) return { ok: true, task: { ...task } };
+  // 変わらなかった理由を、後から調べる（無いのか、version が違うのか）
+  const exists = db.prepare(&#x27;SELECT 1 FROM tasks WHERE id = ?&#x27;).get(id);
+  return { ok: false, reason: exists ? &#x27;conflict&#x27; : &#x27;not_found&#x27; };
+}
+
+export function createTaskOnce(db, key, { userId, title, minutes }) {
+  db.exec(&#x27;BEGIN&#x27;);
+  try {
+    const seen = db.prepare(&#x27;SELECT task_id FROM idempotency_keys WHERE key = ?&#x27;).get(key);
+    if (seen) {
+      db.exec(&#x27;COMMIT&#x27;);
+      return { id: seen.task_id, created: false };
+    }
+    const { id } = db
+      .prepare(&#x27;INSERT INTO tasks (user_id, title, minutes) VALUES (?, ?, ?) RETURNING id&#x27;)
+      .get(userId, title, minutes);
+    db.prepare(&#x27;INSERT INTO idempotency_keys (key, task_id) VALUES (?, ?)&#x27;).run(key, id);
+    db.exec(&#x27;COMMIT&#x27;);
+    return { id, created: true };
+  } catch (err) {
+    db.exec(&#x27;ROLLBACK&#x27;);
+    throw err;
+  }
+}</pre></div>
+</div></details>
+</div>
+<div class="ex" id="ex8">
+<h3 data-toc="8 集計の関数のバグを直す"><span class="badge b-adv">発展</span>問題8 集計の関数のバグを直す<label class="check"><input type="checkbox" data-done="ex8">できた</label></h3>
+<div class="meta">本文 1, 2 ／ 使うファイル: <a href="#f-exercises-buggy-report-mjs">buggy-report.mjs</a>、<a href="#f-exercises-buggy-report-test-mjs">buggy-report.test.mjs</a></div>
+<p><a href="#f-exercises-buggy-report-mjs">buggy-report.mjs</a> の4つの関数には、合わせて 5 か所のバグがあります。次の仕様に合わせて直してください（本文1・2節）。どの関数も、<code>{ name, … }</code> の配列（または名前の配列）を、人の <code>id</code> の順に返します。</p>
+<div class="tbl"><table><tr><th>関数</th><th>仕様</th></tr><tr><td><code>tasksPerUser(db)</code></td><td>全員の <code>{ name, n }</code>。<code>n</code> はタスクの数で、無い人は <code>0</code></td></tr><tr><td><code>openMinutes(db)</code></td><td>全員の <code>{ name, minutes }</code>。<code>minutes</code> は終わっていないタスクの <code>minutes</code> の合計で、無い人は <code>0</code></td></tr><tr><td><code>busyUsers(db, min)</code></td><td>終わっていないタスクが <code>min</code> 個以上ある人の <code>name</code> の配列</td></tr><tr><td><code>taggedMinutes(db)</code></td><td>タグが1つ以上付いたタスクの <code>minutes</code> の合計 <code>{ name, minutes }</code>。そういうタスクのある人だけ。タグが2つあっても、そのタスクの <code>minutes</code> は1回だけ足す</td></tr></table></div>
+<div class="sim" data-sim="ex-ex8-1"></div>
+<details class="hint"><summary>ヒント</summary><div class="inner"><ul><li>本文2.2節の表（<code>WHERE</code> と <code>HAVING</code>、<code>count(*)</code> と <code>count(列)</code>）と、2.1節の <code>coalesce</code>、2.3節（JOIN で行が増える）を読み直してください。</li><li><code>openMinutes</code> には、バグが2つあります。1つ直すと、テストの失敗のメッセージが変わります。</li><li>関数の SQL を <code>node run-query.mjs &quot;…&quot;</code> で動かし、<code>GROUP BY</code> を外して、まとめる前の行を見ると、どこで数がずれるかが分かります。</li></ul></div></details>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<pre class="code js">// 直した所1: LEFT JOIN で相手が無い行も、count(*) は 1 と数える。t.id を数える（NULL は数えない）
+export function tasksPerUser(db) {
+  return db
+    .prepare(`
+      SELECT u.name, count(t.id) AS n
+      FROM users AS u
+      LEFT JOIN tasks AS t ON t.user_id = u.id
+      GROUP BY u.id
+      ORDER BY u.id
+    `)
+    .all()
+    .map((r) =&gt; ({ ...r }));
+}
+
+// 直した所2: WHERE で t の列を絞ると、t が NULL の行（dave）が消える。条件を ON に移す
+// 直した所3: 足すものが無いと sum は NULL。coalesce で 0 にする
+export function openMinutes(db) {
+  return db
+    .prepare(`
+      SELECT u.name, coalesce(sum(t.minutes), 0) AS minutes
+      FROM users AS u
+      LEFT JOIN tasks AS t ON t.user_id = u.id AND t.status &lt;&gt; &#x27;done&#x27;
+      GROUP BY u.id
+      ORDER BY u.id
+    `)
+    .all()
+    .map((r) =&gt; ({ ...r }));
+}
+
+// 直した所4: 1行ずつの条件は WHERE（まとめる前）、まとめた結果の条件は HAVING（まとめた後）
+export function busyUsers(db, min) {
+  return db
+    .prepare(`
+      SELECT u.name
+      FROM users AS u
+      JOIN tasks AS t ON t.user_id = u.id
+      WHERE t.status &lt;&gt; &#x27;done&#x27;
+      GROUP BY u.id
+      HAVING count(*) &gt;= ?
+      ORDER BY u.id
+    `)
+    .all(min)
+    .map((r) =&gt; r.name);
+}
+
+// 直した所5: task_tags と JOIN すると、タグが2つのタスクは2行になり、minutes を2回足す。
+// 「タグがあるか」は IN（サブクエリ）で調べ、行を増やさない
+export function taggedMinutes(db) {
+  return db
+    .prepare(`
+      SELECT u.name, sum(t.minutes) AS minutes
+      FROM users AS u
+      JOIN tasks AS t ON t.user_id = u.id
+      WHERE t.id IN (SELECT task_id FROM task_tags)
+      GROUP BY u.id
+      ORDER BY u.id
+    `)
+    .all()
+    .map((r) =&gt; ({ ...r }));
+}</pre>
+<div class="tbl"><table><tr><th>関数</th><th>バグ</th><th>起きていたこと</th></tr><tr><td><code>tasksPerUser</code></td><td>LEFT JOIN なのに <code>count(*)</code></td><td>dave が 0 ではなく 1</td></tr><tr><td><code>openMinutes</code></td><td>右の表の条件を <code>WHERE</code> に書いた</td><td>dave の行が消えた</td></tr><tr><td><code>openMinutes</code></td><td><code>sum</code> を <code>coalesce</code> で囲んでいない</td><td>上を直すと、dave が <code>null</code></td></tr><tr><td><code>busyUsers</code></td><td>1行ずつの条件 <code>t.status &lt;&gt; &#x27;done&#x27;</code> を <code>HAVING</code> に書いた</td><td>グループの中の「どれか1行」の status で判断し、done のタスクも数えた</td></tr><tr><td><code>taggedMinutes</code></td><td><code>task_tags</code> と JOIN して <code>sum</code></td><td>タグが2つのタスク 4 の 120 分を2回足し、bob が 275</td></tr></table></div>
+<ul><li><code>busyUsers</code> の <code>HAVING t.status &lt;&gt; &#x27;done&#x27;</code> は、SQLite ではエラーになりませんが、まとめた後のグループには <code>status</code> が1つに決まらないので、SQLite はグループの中のどれか1行の値を使います。PostgreSQL では「<code>status</code> は GROUP BY に無い」というエラーになります。エラーにならないから正しい、とは限りません。</li><li><code>taggedMinutes</code> は、<code>sum(DISTINCT t.minutes)</code> では直りません。「同じ値の minutes」を1回にしてしまうので、違うタスクがたまたま同じ分数だと、足りなくなります。</li></ul>
+<div class="ans-file" id="f-solutions-report-mjs"><pre class="code js" data-cap="solutions/report.mjs">// 練習問題8 の模範解答: buggy-report.mjs の 5 か所を直したもの
+// 確かめ方（exercises で）: MODULE=../solutions/report.mjs node --test buggy-report.test.mjs
+
+// 直した所1: LEFT JOIN で相手が無い行も、count(*) は 1 と数える。t.id を数える（NULL は数えない）
+export function tasksPerUser(db) {
+  return db
+    .prepare(`
+      SELECT u.name, count(t.id) AS n
+      FROM users AS u
+      LEFT JOIN tasks AS t ON t.user_id = u.id
+      GROUP BY u.id
+      ORDER BY u.id
+    `)
+    .all()
+    .map((r) =&gt; ({ ...r }));
+}
+
+// 直した所2: WHERE で t の列を絞ると、t が NULL の行（dave）が消える。条件を ON に移す
+// 直した所3: 足すものが無いと sum は NULL。coalesce で 0 にする
+export function openMinutes(db) {
+  return db
+    .prepare(`
+      SELECT u.name, coalesce(sum(t.minutes), 0) AS minutes
+      FROM users AS u
+      LEFT JOIN tasks AS t ON t.user_id = u.id AND t.status &lt;&gt; &#x27;done&#x27;
+      GROUP BY u.id
+      ORDER BY u.id
+    `)
+    .all()
+    .map((r) =&gt; ({ ...r }));
+}
+
+// 直した所4: 1行ずつの条件は WHERE（まとめる前）、まとめた結果の条件は HAVING（まとめた後）
+export function busyUsers(db, min) {
+  return db
+    .prepare(`
+      SELECT u.name
+      FROM users AS u
+      JOIN tasks AS t ON t.user_id = u.id
+      WHERE t.status &lt;&gt; &#x27;done&#x27;
+      GROUP BY u.id
+      HAVING count(*) &gt;= ?
+      ORDER BY u.id
+    `)
+    .all(min)
+    .map((r) =&gt; r.name);
+}
+
+// 直した所5: task_tags と JOIN すると、タグが2つのタスクは2行になり、minutes を2回足す。
+// 「タグがあるか」は IN（サブクエリ）で調べ、行を増やさない
+export function taggedMinutes(db) {
+  return db
+    .prepare(`
+      SELECT u.name, sum(t.minutes) AS minutes
+      FROM users AS u
+      JOIN tasks AS t ON t.user_id = u.id
+      WHERE t.id IN (SELECT task_id FROM task_tags)
+      GROUP BY u.id
+      ORDER BY u.id
+    `)
+    .all()
+    .map((r) =&gt; ({ ...r }));
+}</pre></div>
+</div></details>
+</div>
+<div class="pager"><a href="#text">← 本文に戻る</a><a href="../../README.md">次: 第6部 データベース →</a></div>
+</article>
+</section>
+<section class="view" id="view-samples" data-view="samples" hidden>
+<article>
+<h2 id="samples-top" data-toc="サンプルの一覧">第30章 サンプル</h2>
+<h3>本文の「手を動かす」で書くプログラムの完成形</h3>
+<div class="tbl"><table><tr><th>ファイル</th><th>内容</th><th>本文の節</th></tr><tr><td><a href="#f-samples-join-mjs">join.mjs</a></td><td><code>JOIN</code>・<code>LEFT JOIN</code>、多対多を2回の JOIN でつなぐ</td><td>1.1</td></tr><tr><td><a href="#f-samples-group-mjs">group.mjs</a></td><td><code>GROUP BY</code>・<code>count</code>・<code>sum</code>・<code>coalesce</code>・<code>HAVING</code></td><td>2.1</td></tr><tr><td><a href="#f-samples-index-mjs">index.mjs</a></td><td>20 万行の表で、インデックスの有り無しの速さと <code>EXPLAIN QUERY PLAN</code> を比べる</td><td>3.1</td></tr><tr><td><a href="#f-samples-transaction-mjs">transaction.mjs</a></td><td><code>BEGIN</code>・<code>COMMIT</code>・<code>ROLLBACK</code> で、ポイントを「全部か、何もしないか」で移す</td><td>4.1</td></tr><tr><td><a href="#f-samples-version-lock-mjs">version-lock.mjs</a></td><td><code>WHERE version = ?</code> と <code>RETURNING</code> で上書きを防ぐ。<code>ON CONFLICT DO NOTHING</code> で冪等キー</td><td>5.1</td></tr><tr><td><a href="#f-samples-keyset-mjs">keyset.mjs</a></td><td><code>(due_date, id) &gt; (?, ?)</code> で、最後に見た行の続きからページを読む</td><td>6.1</td></tr></table></div>
+<h3>部品</h3>
+<div class="tbl"><table><tr><th>ファイル</th><th>内容</th></tr><tr><td><a href="#f-samples-tasks-db-mjs">tasks-db.mjs</a></td><td><code>createTasksDb()</code>: メモリの中に、users・tasks・tags・task_tags と少しのデータを作って返す（本文0節の表。<code>index.mjs</code>・<code>transaction.mjs</code> 以外が使う）</td></tr></table></div>
+<h3>動かし方</h3>
+<p><code>~/dev/part06/ch30-sql-practice</code> で動かします。</p>
+<pre class="code sh">$ cd ~/dev/part06/ch30-sql-practice
+$ node samples/join.mjs
+$ node samples/index.mjs        # 20 万行を作るので、数秒かかる</pre>
+<ul><li>サーバは動かしません。どれも、結果を出して終わります</li><li>どれもメモリの中のデータベースを使うので、ファイルは作りません</li></ul>
+<h3 id="grp-samples" data-toc="samples/ のファイル">samples/ のファイル</h3>
+<div class="sample" id="f-samples-group-mjs"><h4>samples/group.mjs</h4><pre class="code js" data-cap="samples/group.mjs">// 第30章 2節で書く、GROUP BY で数える・足すプログラムの完成形
+// 使い方（~/dev/part06/ch30-sql-practice で）: node samples/group.mjs
+import { createTasksDb } from &#x27;./tasks-db.mjs&#x27;;
+
+const db = createTasksDb();
+
+console.log(&#x27;--- status ごとの数&#x27;);
+console.table(db.prepare(`
+  SELECT status, count(*) AS n
+  FROM tasks
+  GROUP BY status
+  ORDER BY status
+`).all());
+
+console.log(&#x27;--- 人ごとの、終わっていないタスクの数と、見積もりの合計（タスクの無い人も 0 で）&#x27;);
+console.table(db.prepare(`
+  SELECT u.name, count(t.id) AS open_tasks, coalesce(sum(t.minutes), 0) AS minutes
+  FROM users AS u
+  LEFT JOIN tasks AS t ON t.user_id = u.id AND t.status &lt;&gt; &#x27;done&#x27;
+  GROUP BY u.id
+  ORDER BY u.id
+`).all());
+
+console.log(&#x27;--- 終わっていないタスクが 2 つ以上ある人（HAVING）&#x27;);
+console.table(db.prepare(`
+  SELECT u.name, count(*) AS n
+  FROM users AS u
+  JOIN tasks AS t ON t.user_id = u.id
+  WHERE t.status &lt;&gt; &#x27;done&#x27;
+  GROUP BY u.id
+  HAVING count(*) &gt;= 2
+  ORDER BY u.id
+`).all());
+
+db.close();</pre></div>
+<div class="sample" id="f-samples-index-mjs"><h4>samples/index.mjs</h4><pre class="code js" data-cap="samples/index.mjs">// 第30章 3節で書く、インデックスで探すのを速くするプログラムの完成形
+// 使い方（~/dev/part06/ch30-sql-practice で）: node samples/index.mjs
+import { DatabaseSync } from &#x27;node:sqlite&#x27;;
+
+const db = new DatabaseSync(&#x27;:memory:&#x27;);
+db.exec(&#x27;CREATE TABLE events (id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL, kind TEXT NOT NULL)&#x27;);
+
+// 20 万行を足す（BEGIN と COMMIT で1つにまとめると速い。4節）
+const insert = db.prepare(&#x27;INSERT INTO events (user_id, kind) VALUES (?, ?)&#x27;);
+db.exec(&#x27;BEGIN&#x27;);
+for (let i = 0; i &lt; 200_000; i++) insert.run(i % 5000, i % 3 === 0 ? &#x27;login&#x27; : &#x27;view&#x27;);
+db.exec(&#x27;COMMIT&#x27;);
+
+const sql = &#x27;SELECT count(*) AS n FROM events WHERE user_id = ?&#x27;;
+
+function measure(label) {
+  const stmt = db.prepare(sql);
+  const start = performance.now();
+  for (let i = 0; i &lt; 200; i++) stmt.get(i);
+  const ms = performance.now() - start;
+  const plan = db.prepare(`EXPLAIN QUERY PLAN ${sql}`).all(1).map((r) =&gt; r.detail);
+  console.log(`${label}: 200 回で ${ms.toFixed(1)} ms  計画: ${plan.join(&#x27; / &#x27;)}`);
+}
+
+measure(&#x27;インデックスなし&#x27;);
+db.exec(&#x27;CREATE INDEX events_user_id ON events (user_id)&#x27;);
+measure(&#x27;インデックスあり&#x27;);
+
+db.close();</pre></div>
+<div class="sample" id="f-samples-join-mjs"><h4>samples/join.mjs</h4><pre class="code js" data-cap="samples/join.mjs">// 第30章 1節で書く、JOIN でテーブルをつないで読むプログラムの完成形
+// 使い方（~/dev/part06/ch30-sql-practice で）: node samples/join.mjs
+import { createTasksDb } from &#x27;./tasks-db.mjs&#x27;;
+
+const db = createTasksDb();
+
+console.log(&#x27;--- タスクと、その持ち主の名前（INNER JOIN）&#x27;);
+console.table(db.prepare(`
+  SELECT t.id, t.title, u.name
+  FROM tasks AS t
+  JOIN users AS u ON u.id = t.user_id
+  WHERE t.status &lt;&gt; &#x27;done&#x27;
+  ORDER BY t.id
+`).all());
+
+console.log(&#x27;--- 人と、その人のタスク（LEFT JOIN。タスクの無い人も出る）&#x27;);
+console.table(db.prepare(`
+  SELECT u.name, t.title
+  FROM users AS u
+  LEFT JOIN tasks AS t ON t.user_id = u.id AND t.status = &#x27;doing&#x27;
+  ORDER BY u.id
+`).all());
+
+console.log(&#x27;--- 「家」のタグが付いたタスク（多対多を2回の JOIN で）&#x27;);
+console.table(db.prepare(`
+  SELECT t.id, t.title
+  FROM tasks AS t
+  JOIN task_tags AS tt ON tt.task_id = t.id
+  JOIN tags AS g ON g.id = tt.tag_id
+  WHERE g.name = &#x27;家&#x27;
+  ORDER BY t.id
+`).all());
+
+db.close();</pre></div>
+<div class="sample" id="f-samples-keyset-mjs"><h4>samples/keyset.mjs</h4><pre class="code js" data-cap="samples/keyset.mjs">// 第30章 6節で書く、カーソル（最後に見た行）でページを分けるプログラムの完成形
+// 使い方（~/dev/part06/ch30-sql-practice で）: node samples/keyset.mjs
+import { createTasksDb } from &#x27;./tasks-db.mjs&#x27;;
+
+const db = createTasksDb();
+
+// 締め切りの早い順、同じ締め切りなら id の順。「最後に見た行より後」を WHERE で選ぶ
+const firstPage = db.prepare(`
+  SELECT id, due_date, title FROM tasks
+  WHERE due_date IS NOT NULL
+  ORDER BY due_date, id
+  LIMIT ?
+`);
+const nextPage = db.prepare(`
+  SELECT id, due_date, title FROM tasks
+  WHERE due_date IS NOT NULL
+    AND (due_date, id) &gt; (?, ?)
+  ORDER BY due_date, id
+  LIMIT ?
+`);
+
+let rows = firstPage.all(3);
+let page = 1;
+while (rows.length &gt; 0) {
+  console.log(`--- ${page} ページ目`);
+  console.table(rows);
+  const last = rows.at(-1); // 最後に見た行
+  rows = nextPage.all(last.due_date, last.id, 3);
+  page += 1;
+}
+
+db.close();</pre></div>
+<div class="sample" id="f-samples-tasks-db-mjs"><h4>samples/tasks-db.mjs</h4><details class="code-fold"><summary>コードを見る（48 行）</summary><div class="inner"><pre class="code js" data-cap="samples/tasks-db.mjs">// 第30章のサンプルと練習問題で使う、タスク管理のテーブルを作る部品
+// createTasksDb() で、メモリの中に users・tasks・tags・task_tags と、少しのデータを作って返す
+import { DatabaseSync } from &#x27;node:sqlite&#x27;;
+
+export const TASKS_SQL = `
+  CREATE TABLE users (
+    id   INTEGER PRIMARY KEY,
+    name TEXT NOT NULL UNIQUE
+  );
+  CREATE TABLE tasks (
+    id       INTEGER PRIMARY KEY,
+    user_id  INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+    title    TEXT    NOT NULL,
+    status   TEXT    NOT NULL DEFAULT &#x27;todo&#x27; CHECK (status IN (&#x27;todo&#x27;, &#x27;doing&#x27;, &#x27;done&#x27;)),
+    due_date TEXT,
+    minutes  INTEGER NOT NULL CHECK (minutes &gt; 0),
+    version  INTEGER NOT NULL DEFAULT 1
+  );
+  CREATE TABLE tags (
+    id   INTEGER PRIMARY KEY,
+    name TEXT NOT NULL UNIQUE
+  );
+  CREATE TABLE task_tags (
+    task_id INTEGER NOT NULL REFERENCES tasks (id) ON DELETE CASCADE,
+    tag_id  INTEGER NOT NULL REFERENCES tags (id) ON DELETE CASCADE,
+    PRIMARY KEY (task_id, tag_id)
+  );
+
+  INSERT INTO users (id, name) VALUES (1, &#x27;alice&#x27;), (2, &#x27;bob&#x27;), (3, &#x27;carol&#x27;), (4, &#x27;dave&#x27;);
+  INSERT INTO tasks (id, user_id, title, status, due_date, minutes) VALUES
+    (1, 1, &#x27;牛乳を買う&#x27;,   &#x27;done&#x27;,  &#x27;2026-11-01&#x27;, 10),
+    (2, 1, &#x27;本を返す&#x27;,     &#x27;todo&#x27;,  &#x27;2026-11-12&#x27;, 20),
+    (3, 1, &#x27;部屋の掃除&#x27;,   &#x27;doing&#x27;, &#x27;2026-11-15&#x27;, 60),
+    (4, 2, &#x27;報告書を書く&#x27;, &#x27;doing&#x27;, &#x27;2026-11-10&#x27;, 120),
+    (5, 2, &#x27;歯医者の予約&#x27;, &#x27;todo&#x27;,  NULL,         5),
+    (6, 2, &#x27;洗濯&#x27;,         &#x27;done&#x27;,  &#x27;2026-11-02&#x27;, 30),
+    (7, 3, &#x27;旅行の計画&#x27;,   &#x27;todo&#x27;,  &#x27;2026-12-01&#x27;, 90),
+    (8, 3, &#x27;年賀状&#x27;,       &#x27;todo&#x27;,  &#x27;2026-12-20&#x27;, 45);
+  INSERT INTO tags (id, name) VALUES (1, &#x27;買い物&#x27;), (2, &#x27;家&#x27;), (3, &#x27;仕事&#x27;), (4, &#x27;急ぎ&#x27;);
+  INSERT INTO task_tags (task_id, tag_id) VALUES (1, 1), (2, 2), (3, 2), (4, 3), (4, 4), (5, 4), (6, 2), (8, 2);
+`;
+
+export function createTasksDb() {
+  const db = new DatabaseSync(&#x27;:memory:&#x27;);
+  db.exec(&#x27;PRAGMA foreign_keys = ON&#x27;);
+  db.exec(TASKS_SQL);
+  return db;
+}</pre></div></details></div>
+<div class="sample" id="f-samples-transaction-mjs"><h4>samples/transaction.mjs</h4><pre class="code js" data-cap="samples/transaction.mjs">// 第30章 4節で書く、トランザクションで「全部か、何もしないか」にするプログラムの完成形
+// 使い方（~/dev/part06/ch30-sql-practice で）: node samples/transaction.mjs
+import { DatabaseSync } from &#x27;node:sqlite&#x27;;
+
+const db = new DatabaseSync(&#x27;:memory:&#x27;);
+db.exec(`
+  CREATE TABLE points (
+    name    TEXT PRIMARY KEY,
+    balance INTEGER NOT NULL CHECK (balance &gt;= 0)
+  );
+  INSERT INTO points (name, balance) VALUES (&#x27;alice&#x27;, 100), (&#x27;bob&#x27;, 0);
+`);
+
+const add = db.prepare(&#x27;UPDATE points SET balance = balance + ? WHERE name = ?&#x27;);
+
+// from から to へ、amount ポイント移す。途中で失敗したら、全部なかったことにする
+function transfer(from, to, amount) {
+  db.exec(&#x27;BEGIN&#x27;);
+  try {
+    add.run(amount, to); // 先に増やす
+    add.run(-amount, from); // 減らす（足りなければ CHECK で失敗する）
+    db.exec(&#x27;COMMIT&#x27;);
+    console.log(`OK  ${from} → ${to} ${amount}`);
+  } catch (err) {
+    db.exec(&#x27;ROLLBACK&#x27;);
+    console.log(`NG  ${from} → ${to} ${amount}: ${err.message}`);
+  }
+}
+
+transfer(&#x27;alice&#x27;, &#x27;bob&#x27;, 30);
+transfer(&#x27;alice&#x27;, &#x27;bob&#x27;, 500); // alice は 70 しか持っていない
+console.table(db.prepare(&#x27;SELECT * FROM points ORDER BY name&#x27;).all());
+db.close();</pre></div>
+<div class="sample" id="f-samples-version-lock-mjs"><h4>samples/version-lock.mjs</h4><pre class="code js" data-cap="samples/version-lock.mjs">// 第30章 5節で書く、version で「上書きの事故」を防ぐプログラムの完成形
+// 使い方（~/dev/part06/ch30-sql-practice で）: node samples/version-lock.mjs
+import { createTasksDb } from &#x27;./tasks-db.mjs&#x27;;
+
+const db = createTasksDb();
+
+// 読んだときの version と同じときだけ変え、version を 1 増やす。変えた行を RETURNING で受け取る
+const rename = db.prepare(`
+  UPDATE tasks SET title = ?, version = version + 1
+  WHERE id = ? AND version = ?
+  RETURNING id, title, version
+`);
+
+const seenByA = db.prepare(&#x27;SELECT version FROM tasks WHERE id = 2&#x27;).get().version; // A さんが読む
+const seenByB = db.prepare(&#x27;SELECT version FROM tasks WHERE id = 2&#x27;).get().version; // B さんも読む
+
+console.log(&#x27;A:&#x27;, rename.get(&#x27;図書館に本を返す&#x27;, 2, seenByA)); // 先に変える → 変わる
+console.log(&#x27;B:&#x27;, rename.get(&#x27;本を2冊返す&#x27;, 2, seenByB)); // 古い version のまま → 変わらない（undefined）
+
+// 同じキーの2回目を断る: 冪等キーの表に、ON CONFLICT DO NOTHING で入れる
+db.exec(&#x27;CREATE TABLE idempotency_keys (key TEXT PRIMARY KEY, task_id INTEGER NOT NULL)&#x27;);
+const remember = db.prepare(&#x27;INSERT INTO idempotency_keys (key, task_id) VALUES (?, ?) ON CONFLICT (key) DO NOTHING&#x27;);
+console.log(&#x27;1回目:&#x27;, remember.run(&#x27;key-abc&#x27;, 2).changes); // 1: 入った
+console.log(&#x27;2回目:&#x27;, remember.run(&#x27;key-abc&#x27;, 3).changes); // 0: もうあったので何もしない
+
+db.close();</pre></div>
+<h3 id="grp-exercises" data-toc="exercises/ のファイル（練習問題で使う）">exercises/ のファイル（練習問題で使う）</h3>
+<div class="sample" id="f-exercises-buggy-report-mjs"><h4>exercises/buggy-report.mjs</h4><details class="code-fold"><summary>コードを見る（62 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/buggy-report.mjs">// 練習問題8: 集計の関数に、バグが 5 か所あります。README の仕様に合わせて直してください。
+// 試す: node -e &quot;import(&#x27;./buggy-report.mjs&#x27;).then(async (r) =&gt; console.log(r.tasksPerUser((await import(&#x27;./tasks-db.mjs&#x27;)).createTasksDb())))&quot;
+// 確かめ方: node --test buggy-report.test.mjs
+
+// 全員の、タスクの数（タスクの無い人は 0）
+export function tasksPerUser(db) {
+  return db
+    .prepare(`
+      SELECT u.name, count(*) AS n
+      FROM users AS u
+      LEFT JOIN tasks AS t ON t.user_id = u.id
+      GROUP BY u.id
+      ORDER BY u.id
+    `)
+    .all()
+    .map((r) =&gt; ({ ...r }));
+}
+
+// 全員の、終わっていないタスクの minutes の合計（無い人は 0）
+export function openMinutes(db) {
+  return db
+    .prepare(`
+      SELECT u.name, sum(t.minutes) AS minutes
+      FROM users AS u
+      LEFT JOIN tasks AS t ON t.user_id = u.id
+      WHERE t.status &lt;&gt; &#x27;done&#x27;
+      GROUP BY u.id
+      ORDER BY u.id
+    `)
+    .all()
+    .map((r) =&gt; ({ ...r }));
+}
+
+// 終わっていないタスクが min 個以上ある人の名前
+export function busyUsers(db, min) {
+  return db
+    .prepare(`
+      SELECT u.name
+      FROM users AS u
+      JOIN tasks AS t ON t.user_id = u.id
+      GROUP BY u.id
+      HAVING t.status &lt;&gt; &#x27;done&#x27; AND count(*) &gt;= ?
+      ORDER BY u.id
+    `)
+    .all(min)
+    .map((r) =&gt; r.name);
+}
+
+// 人ごとの、タグが1つ以上付いたタスクの minutes の合計（そういうタスクがある人だけ）
+export function taggedMinutes(db) {
+  return db
+    .prepare(`
+      SELECT u.name, sum(t.minutes) AS minutes
+      FROM users AS u
+      JOIN tasks AS t ON t.user_id = u.id
+      JOIN task_tags AS tt ON tt.task_id = t.id
+      GROUP BY u.id
+      ORDER BY u.id
+    `)
+    .all()
+    .map((r) =&gt; ({ ...r }));
+}</pre></div></details></div>
+<div class="sample" id="f-exercises-buggy-report-test-mjs"><h4>exercises/buggy-report.test.mjs</h4><pre class="code js" data-cap="exercises/buggy-report.test.mjs">// 練習問題8 用: buggy-report.mjs のテスト
+// 使い方: node --test buggy-report.test.mjs
+//   模範解答を試す: MODULE=../solutions/report.mjs node --test buggy-report.test.mjs
+import { test } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import path from &#x27;node:path&#x27;;
+import { pathToFileURL } from &#x27;node:url&#x27;;
+import { createTasksDb } from &#x27;./tasks-db.mjs&#x27;;
+
+const r = await import(pathToFileURL(path.resolve(import.meta.dirname, process.env.MODULE ?? &#x27;./buggy-report.mjs&#x27;)).href);
+
+test(&#x27;tasksPerUser: 全員の、タスクの数（無い人は 0）&#x27;, () =&gt; {
+  assert.deepEqual(r.tasksPerUser(createTasksDb()), [
+    { name: &#x27;alice&#x27;, n: 3 },
+    { name: &#x27;bob&#x27;, n: 3 },
+    { name: &#x27;carol&#x27;, n: 2 },
+    { name: &#x27;dave&#x27;, n: 0 },
+  ]);
+});
+
+test(&#x27;openMinutes: 全員の、終わっていないタスクの minutes の合計（無い人は 0）&#x27;, () =&gt; {
+  assert.deepEqual(r.openMinutes(createTasksDb()), [
+    { name: &#x27;alice&#x27;, minutes: 80 },
+    { name: &#x27;bob&#x27;, minutes: 125 },
+    { name: &#x27;carol&#x27;, minutes: 135 },
+    { name: &#x27;dave&#x27;, minutes: 0 },
+  ]);
+});
+
+test(&#x27;busyUsers: 終わっていないタスクが min 個以上ある人&#x27;, () =&gt; {
+  const db = createTasksDb();
+  assert.deepEqual(r.busyUsers(db, 2), [&#x27;alice&#x27;, &#x27;bob&#x27;, &#x27;carol&#x27;]);
+  assert.deepEqual(r.busyUsers(db, 3), []);
+  db.exec(`INSERT INTO tasks (user_id, title, status, minutes) VALUES (1, &#x27;新しい用事&#x27;, &#x27;todo&#x27;, 15)`);
+  assert.deepEqual(r.busyUsers(db, 3), [&#x27;alice&#x27;]);
+});
+
+test(&#x27;taggedMinutes: タグが付いたタスクの minutes の合計（タグが2つでも1回だけ足す）&#x27;, () =&gt; {
+  assert.deepEqual(r.taggedMinutes(createTasksDb()), [
+    { name: &#x27;alice&#x27;, minutes: 90 },
+    { name: &#x27;bob&#x27;, minutes: 155 },
+    { name: &#x27;carol&#x27;, minutes: 45 },
+  ]);
+});</pre></div>
+<div class="sample" id="f-exercises-complete-task-mjs"><h4>exercises/complete-task.mjs</h4><pre class="code js" data-cap="exercises/complete-task.mjs">// 練習問題5: タスクを終わらせて、記録も残す関数を、トランザクションで書いてください。
+// 要件は README にあります。
+// 確かめ方: node --test complete-task.test.mjs
+
+export const EVENTS_SQL = `
+  CREATE TABLE task_events (
+    id      INTEGER PRIMARY KEY,
+    task_id INTEGER NOT NULL REFERENCES tasks (id) ON DELETE CASCADE,
+    kind    TEXT    NOT NULL,
+    at      TEXT    NOT NULL
+  )
+`;
+
+export function completeTask(db, id, at) {
+  // ここを書く
+}</pre></div>
+<div class="sample" id="f-exercises-complete-task-test-mjs"><h4>exercises/complete-task.test.mjs</h4><details class="code-fold"><summary>コードを見る（53 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/complete-task.test.mjs">// 練習問題5 用: complete-task.mjs のテスト
+// 使い方: node --test complete-task.test.mjs
+//   模範解答を試す: MODULE=../solutions/complete-task.mjs node --test complete-task.test.mjs
+import { test } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import path from &#x27;node:path&#x27;;
+import { pathToFileURL } from &#x27;node:url&#x27;;
+import { createTasksDb } from &#x27;./tasks-db.mjs&#x27;;
+
+const { EVENTS_SQL, completeTask } = await import(pathToFileURL(path.resolve(import.meta.dirname, process.env.MODULE ?? &#x27;./complete-task.mjs&#x27;)).href);
+
+function freshDb() {
+  const db = createTasksDb();
+  db.exec(EVENTS_SQL);
+  return db;
+}
+const task = (db, id) =&gt; ({ ...db.prepare(&#x27;SELECT status, version FROM tasks WHERE id = ?&#x27;).get(id) });
+const events = (db) =&gt; db.prepare(&#x27;SELECT task_id, kind, at FROM task_events ORDER BY id&#x27;).all().map((r) =&gt; ({ ...r }));
+
+test(&#x27;done にし、version を 1 増やし、task_events に completed を1行足す&#x27;, () =&gt; {
+  const db = freshDb();
+  completeTask(db, 2, &#x27;2026-11-11T09:00:00Z&#x27;);
+  assert.deepEqual(task(db, 2), { status: &#x27;done&#x27;, version: 2 });
+  assert.deepEqual(events(db), [{ task_id: 2, kind: &#x27;completed&#x27;, at: &#x27;2026-11-11T09:00:00Z&#x27; }]);
+});
+
+test(&#x27;無いタスクは例外を投げ、何も変えない&#x27;, () =&gt; {
+  const db = freshDb();
+  assert.throws(() =&gt; completeTask(db, 99, &#x27;2026-11-11T09:00:00Z&#x27;));
+  assert.deepEqual(events(db), []);
+});
+
+test(&#x27;もう終わっているタスクは例外を投げ、version も記録も変えない&#x27;, () =&gt; {
+  const db = freshDb();
+  assert.throws(() =&gt; completeTask(db, 1, &#x27;2026-11-11T09:00:00Z&#x27;));
+  assert.deepEqual(task(db, 1), { status: &#x27;done&#x27;, version: 1 });
+  assert.deepEqual(events(db), []);
+});
+
+test(&#x27;記録が書けなかったら、タスクも done にならない（全部か、何もしないか）&#x27;, () =&gt; {
+  const db = freshDb();
+  db.exec(&#x27;DROP TABLE task_events&#x27;); // 記録のテーブルを消して、2つ目の書き込みを失敗させる
+  assert.throws(() =&gt; completeTask(db, 3, &#x27;2026-11-11T09:00:00Z&#x27;));
+  assert.deepEqual(task(db, 3), { status: &#x27;doing&#x27;, version: 1 });
+});
+
+test(&#x27;失敗した後でも、次の呼び出しは成功する（トランザクションが開いたまま残らない）&#x27;, () =&gt; {
+  const db = freshDb();
+  assert.throws(() =&gt; completeTask(db, 99, &#x27;x&#x27;));
+  completeTask(db, 2, &#x27;2026-11-11T09:00:00Z&#x27;);
+  assert.equal(task(db, 2).status, &#x27;done&#x27;);
+  assert.equal(db.isTransaction, false);
+});</pre></div></details></div>
+<div class="sample" id="f-exercises-group-queries-mjs"><h4>exercises/group-queries.mjs</h4><pre class="code js" data-cap="exercises/group-queries.mjs">// 練習問題2: GROUP BY で数える・足す SELECT を、3つ書いてください。
+// 要件は README にあります。
+// 試す: node run-query.mjs group-queries.mjs minutesByUser
+// 確かめ方: node --test group-queries.test.mjs
+
+// 人ごとの、全部のタスクの数（タスクの無い人は出なくてよい）
+export const countByUser = `
+  -- ここを書く
+`;
+
+// 人ごとの、まだ終わっていない（todo か doing の）タスクの minutes の合計。タスクの無い人も 0 で
+export const minutesByUser = `
+  -- ここを書く
+`;
+
+// タグごとの、付いているタスクの数。2 つ以上のタスクに付いたタグだけ
+export const popularTags = `
+  -- ここを書く
+`;</pre></div>
+<div class="sample" id="f-exercises-group-queries-test-mjs"><h4>exercises/group-queries.test.mjs</h4><pre class="code js" data-cap="exercises/group-queries.test.mjs">// 練習問題2 用: group-queries.mjs のテスト
+// 使い方: node --test group-queries.test.mjs
+//   模範解答を試す: MODULE=../solutions/group-queries.mjs node --test group-queries.test.mjs
+import { test } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import path from &#x27;node:path&#x27;;
+import { pathToFileURL } from &#x27;node:url&#x27;;
+import { createTasksDb } from &#x27;./tasks-db.mjs&#x27;;
+
+const q = await import(pathToFileURL(path.resolve(import.meta.dirname, process.env.MODULE ?? &#x27;./group-queries.mjs&#x27;)).href);
+const run = (sql, db = createTasksDb()) =&gt; db.prepare(sql).all().map((row) =&gt; ({ ...row }));
+
+test(&#x27;countByUser: { name, n } を、人の id の順に&#x27;, () =&gt; {
+  assert.deepEqual(run(q.countByUser), [
+    { name: &#x27;alice&#x27;, n: 3 },
+    { name: &#x27;bob&#x27;, n: 3 },
+    { name: &#x27;carol&#x27;, n: 2 },
+  ]);
+});
+
+test(&#x27;minutesByUser: 終わっていないタスクの minutes の合計 { name, minutes }。タスクの無い人も 0&#x27;, () =&gt; {
+  assert.deepEqual(run(q.minutesByUser), [
+    { name: &#x27;alice&#x27;, minutes: 80 },
+    { name: &#x27;bob&#x27;, minutes: 125 },
+    { name: &#x27;carol&#x27;, minutes: 135 },
+    { name: &#x27;dave&#x27;, minutes: 0 },
+  ]);
+});
+
+test(&#x27;minutesByUser: 全部終わった人も 0 になる（NULL ではない）&#x27;, () =&gt; {
+  const db = createTasksDb();
+  db.exec(`UPDATE tasks SET status = &#x27;done&#x27; WHERE user_id = 3`);
+  assert.deepEqual(run(q.minutesByUser, db).find((r) =&gt; r.name === &#x27;carol&#x27;), { name: &#x27;carol&#x27;, minutes: 0 });
+});
+
+test(&#x27;popularTags: 2 つ以上のタスクに付いたタグ { name, n } を、n の多い順（同じなら name の順）に&#x27;, () =&gt; {
+  assert.deepEqual(run(q.popularTags), [
+    { name: &#x27;家&#x27;, n: 4 },
+    { name: &#x27;急ぎ&#x27;, n: 2 },
+  ]);
+});</pre></div>
+<div class="sample" id="f-exercises-index-sql-mjs"><h4>exercises/index-sql.mjs</h4><pre class="code js" data-cap="exercises/index-sql.mjs">// 練習問題3: 次の2つの SELECT が、どちらもインデックスを使うように、CREATE INDEX を書いてください。
+// 要件は README にあります。
+// 確かめ方: node --test index-sql.test.mjs
+
+export const createIndexes = `
+  -- ここを書く
+`;</pre></div>
+<div class="sample" id="f-exercises-index-sql-test-mjs"><h4>exercises/index-sql.test.mjs</h4><pre class="code js" data-cap="exercises/index-sql.test.mjs">// 練習問題3 用: index-sql.mjs のテスト。EXPLAIN QUERY PLAN で、インデックスを使うかを見る
+// 使い方: node --test index-sql.test.mjs
+//   模範解答を試す: MODULE=../solutions/index-sql.mjs node --test index-sql.test.mjs
+import { test } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import path from &#x27;node:path&#x27;;
+import { pathToFileURL } from &#x27;node:url&#x27;;
+import { createTasksDb } from &#x27;./tasks-db.mjs&#x27;;
+
+const { createIndexes } = await import(pathToFileURL(path.resolve(import.meta.dirname, process.env.MODULE ?? &#x27;./index-sql.mjs&#x27;)).href);
+
+function plan(sql, ...params) {
+  const db = createTasksDb();
+  db.exec(createIndexes);
+  return db.prepare(`EXPLAIN QUERY PLAN ${sql}`).all(...params).map((r) =&gt; r.detail).join(&#x27; / &#x27;);
+}
+
+test(&#x27;インデックスを作る SQL が、エラーにならずに動く&#x27;, () =&gt; {
+  const db = createTasksDb();
+  db.exec(createIndexes);
+  const n = db.prepare(`SELECT count(*) AS n FROM sqlite_schema WHERE type = &#x27;index&#x27; AND tbl_name = &#x27;tasks&#x27; AND sql IS NOT NULL`).get().n;
+  assert.ok(n &gt;= 1, &#x27;tasks にインデックスが1つもありません&#x27;);
+});
+
+test(&#x27;人と status で探す SELECT が、インデックスを使う（SCAN tasks にならない）&#x27;, () =&gt; {
+  const p = plan(&#x27;SELECT id FROM tasks WHERE user_id = ? AND status = ?&#x27;, 1, &#x27;todo&#x27;);
+  assert.match(p, /SEARCH tasks USING (COVERING )?INDEX/);
+  assert.match(p, /user_id=\? AND status=\?/, `両方の列で絞れていません: ${p}`);
+});
+
+test(&#x27;締め切りの範囲で探す SELECT が、インデックスを使う&#x27;, () =&gt; {
+  const p = plan(&#x27;SELECT id FROM tasks WHERE due_date BETWEEN ? AND ?&#x27;, &#x27;2026-11-01&#x27;, &#x27;2026-11-30&#x27;);
+  assert.match(p, /SEARCH tasks USING (COVERING )?INDEX .*due_date/);
+});
+
+test(&#x27;作った後も、データの中身は変わらない&#x27;, () =&gt; {
+  const db = createTasksDb();
+  db.exec(createIndexes);
+  assert.equal(db.prepare(&#x27;SELECT count(*) AS n FROM tasks&#x27;).get().n, 8);
+});</pre></div>
+<div class="sample" id="f-exercises-join-queries-mjs"><h4>exercises/join-queries.mjs</h4><pre class="code js" data-cap="exercises/join-queries.mjs">// 練習問題1: テーブルをつないで読む SELECT を、3つ書いてください。
+// 要件は README にあります。
+// 試す: node run-query.mjs join-queries.mjs openWithOwner
+// 確かめ方: node --test join-queries.test.mjs
+
+// 終わっていないタスクの title と、持ち主の name を、タスクの id の順に
+export const openWithOwner = `
+  -- ここを書く
+`;
+
+// タスクを1つも持っていない人の name
+export const usersWithoutTasks = `
+  -- ここを書く
+`;
+
+// タスク 4（報告書を書く）に付いているタグの name を、name の順に
+export const tagsOfTask4 = `
+  -- ここを書く
+`;</pre></div>
+<div class="sample" id="f-exercises-join-queries-test-mjs"><h4>exercises/join-queries.test.mjs</h4><pre class="code js" data-cap="exercises/join-queries.test.mjs">// 練習問題1 用: join-queries.mjs のテスト
+// 使い方: node --test join-queries.test.mjs
+//   模範解答を試す: MODULE=../solutions/join-queries.mjs node --test join-queries.test.mjs
+import { test } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import path from &#x27;node:path&#x27;;
+import { pathToFileURL } from &#x27;node:url&#x27;;
+import { createTasksDb } from &#x27;./tasks-db.mjs&#x27;;
+
+const q = await import(pathToFileURL(path.resolve(import.meta.dirname, process.env.MODULE ?? &#x27;./join-queries.mjs&#x27;)).href);
+const run = (sql) =&gt; createTasksDb().prepare(sql).all().map((row) =&gt; ({ ...row }));
+
+test(&#x27;openWithOwner: 終わっていないタスクの title と持ち主の name を、id の順に&#x27;, () =&gt; {
+  assert.deepEqual(run(q.openWithOwner), [
+    { title: &#x27;本を返す&#x27;, name: &#x27;alice&#x27; },
+    { title: &#x27;部屋の掃除&#x27;, name: &#x27;alice&#x27; },
+    { title: &#x27;報告書を書く&#x27;, name: &#x27;bob&#x27; },
+    { title: &#x27;歯医者の予約&#x27;, name: &#x27;bob&#x27; },
+    { title: &#x27;旅行の計画&#x27;, name: &#x27;carol&#x27; },
+    { title: &#x27;年賀状&#x27;, name: &#x27;carol&#x27; },
+  ]);
+});
+
+test(&#x27;usersWithoutTasks: タスクを1つも持っていない人（dave だけ）&#x27;, () =&gt; {
+  assert.deepEqual(run(q.usersWithoutTasks), [{ name: &#x27;dave&#x27; }]);
+});
+
+test(&#x27;usersWithoutTasks: carol のタスクを全部消すと、carol も出る&#x27;, () =&gt; {
+  const db = createTasksDb();
+  db.exec(&#x27;DELETE FROM tasks WHERE user_id = 3&#x27;);
+  const names = db.prepare(q.usersWithoutTasks).all().map((r) =&gt; r.name).sort();
+  assert.deepEqual(names, [&#x27;carol&#x27;, &#x27;dave&#x27;]);
+});
+
+test(&#x27;tagsOfTask4: タスク 4 のタグの name を、name の順に&#x27;, () =&gt; {
+  assert.deepEqual(run(q.tagsOfTask4), [{ name: &#x27;仕事&#x27; }, { name: &#x27;急ぎ&#x27; }]);
+});</pre></div>
+<div class="sample" id="f-exercises-keyset-page-mjs"><h4>exercises/keyset-page.mjs</h4><pre class="code js" data-cap="exercises/keyset-page.mjs">// 練習問題6: 締め切りのあるタスクを、カーソルでページに分ける関数を書いてください。
+// 要件は README にあります。
+// 確かめ方: node --test keyset-page.test.mjs
+
+export function listByDueDate(db, { limit, after = null }) {
+  // ここを書く（{ items: [{ id, title, dueDate }, …], next: { dueDate, id } か null } を返す）
+}</pre></div>
+<div class="sample" id="f-exercises-keyset-page-test-mjs"><h4>exercises/keyset-page.test.mjs</h4><details class="code-fold"><summary>コードを見る（64 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/keyset-page.test.mjs">// 練習問題6 用: keyset-page.mjs のテスト
+// 使い方: node --test keyset-page.test.mjs
+//   模範解答を試す: MODULE=../solutions/keyset-page.mjs node --test keyset-page.test.mjs
+import { test } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import path from &#x27;node:path&#x27;;
+import { pathToFileURL } from &#x27;node:url&#x27;;
+import { createTasksDb } from &#x27;./tasks-db.mjs&#x27;;
+
+const { listByDueDate } = await import(pathToFileURL(path.resolve(import.meta.dirname, process.env.MODULE ?? &#x27;./keyset-page.mjs&#x27;)).href);
+
+test(&#x27;1 ページ目: 締め切りの早い順に limit 個と、次のページのカーソル&#x27;, () =&gt; {
+  const page = listByDueDate(createTasksDb(), { limit: 3 });
+  assert.deepEqual(page, {
+    items: [
+      { id: 1, title: &#x27;牛乳を買う&#x27;, dueDate: &#x27;2026-11-01&#x27; },
+      { id: 6, title: &#x27;洗濯&#x27;, dueDate: &#x27;2026-11-02&#x27; },
+      { id: 4, title: &#x27;報告書を書く&#x27;, dueDate: &#x27;2026-11-10&#x27; },
+    ],
+    next: { dueDate: &#x27;2026-11-10&#x27;, id: 4 },
+  });
+});
+
+test(&#x27;カーソルを渡すと、その続きから。最後のページの next は null&#x27;, () =&gt; {
+  const db = createTasksDb();
+  const p2 = listByDueDate(db, { limit: 3, after: { dueDate: &#x27;2026-11-10&#x27;, id: 4 } });
+  assert.deepEqual(p2.items.map((t) =&gt; t.id), [2, 3, 7]);
+  assert.deepEqual(p2.next, { dueDate: &#x27;2026-12-01&#x27;, id: 7 });
+  const p3 = listByDueDate(db, { limit: 3, after: p2.next });
+  assert.deepEqual(p3, { items: [{ id: 8, title: &#x27;年賀状&#x27;, dueDate: &#x27;2026-12-20&#x27; }], next: null });
+});
+
+test(&#x27;ちょうど割り切れるときも、空のページを作らない（最後のページの next は null）&#x27;, () =&gt; {
+  const db = createTasksDb();
+  const p1 = listByDueDate(db, { limit: 7 });
+  assert.equal(p1.items.length, 7);
+  assert.equal(p1.next, null);
+});
+
+test(&#x27;締め切りの無いタスク（歯医者の予約）は出ない&#x27;, () =&gt; {
+  const p = listByDueDate(createTasksDb(), { limit: 100 });
+  assert.ok(!p.items.some((t) =&gt; t.id === 5));
+});
+
+test(&#x27;同じ締め切りが並んでも、重ならず、抜けない（id で順を決める）&#x27;, () =&gt; {
+  const db = createTasksDb();
+  db.exec(`INSERT INTO tasks (id, user_id, title, due_date, minutes) VALUES (9, 4, &#x27;同じ日 A&#x27;, &#x27;2026-11-10&#x27;, 5), (10, 4, &#x27;同じ日 B&#x27;, &#x27;2026-11-10&#x27;, 5)`);
+  const seen = [];
+  let after = null;
+  do {
+    const p = listByDueDate(db, { limit: 2, after });
+    seen.push(...p.items.map((t) =&gt; t.id));
+    after = p.next;
+  } while (after);
+  assert.deepEqual(seen, [1, 6, 4, 9, 10, 2, 3, 7, 8]);
+});
+
+test(&#x27;ページを読んでいる途中で、前のページに行が足されても、重ならない&#x27;, () =&gt; {
+  const db = createTasksDb();
+  const p1 = listByDueDate(db, { limit: 3 });
+  db.exec(`INSERT INTO tasks (user_id, title, due_date, minutes) VALUES (4, &#x27;割り込み&#x27;, &#x27;2026-10-01&#x27;, 5)`);
+  const p2 = listByDueDate(db, { limit: 3, after: p1.next });
+  assert.deepEqual(p2.items.map((t) =&gt; t.id), [2, 3, 7]);
+});</pre></div></details></div>
+<div class="sample" id="f-exercises-run-query-mjs"><h4>exercises/run-query.mjs</h4><pre class="code js" data-cap="exercises/run-query.mjs">// タスク管理のテーブル（tasks-db.mjs）に SQL を投げて、結果を表で見る道具（書き換えなくてよい）
+// 使い方（exercises フォルダで）:
+//   node run-query.mjs &quot;SELECT title FROM tasks WHERE status = &#x27;todo&#x27;&quot;
+//   node run-query.mjs join-queries.mjs openWithOwner     ← ファイルの中の openWithOwner を動かす
+import path from &#x27;node:path&#x27;;
+import { pathToFileURL } from &#x27;node:url&#x27;;
+import { createTasksDb } from &#x27;./tasks-db.mjs&#x27;;
+
+const [first, name] = process.argv.slice(2);
+if (!first) {
+  console.error(&#x27;使い方: node run-query.mjs &quot;SQL&quot;  または  node run-query.mjs ファイル.mjs 名前&#x27;);
+  process.exit(2);
+}
+
+let sql = first;
+if (first.endsWith(&#x27;.mjs&#x27;)) {
+  const mod = await import(pathToFileURL(path.resolve(first)).href);
+  sql = mod[name];
+  if (typeof sql !== &#x27;string&#x27;) {
+    console.error(`${first} に ${name} という名前の SQL（文字列）がありません`);
+    process.exit(2);
+  }
+}
+
+const db = createTasksDb();
+try {
+  const stmt = db.prepare(sql);
+  if (/^\s*(SELECT|WITH|EXPLAIN)\b/i.test(sql)) {
+    console.table(stmt.all());
+  } else {
+    console.log(stmt.run());
+    console.log(&#x27;実行した後の tasks:&#x27;);
+    console.table(db.prepare(&#x27;SELECT * FROM tasks&#x27;).all());
+  }
+} catch (err) {
+  console.error(&#x27;エラー:&#x27;, err.message);
+  process.exitCode = 1;
+}</pre></div>
+<div class="sample" id="f-exercises-safe-update-mjs"><h4>exercises/safe-update.mjs</h4><pre class="code js" data-cap="exercises/safe-update.mjs">// 練習問題7: 上書きの事故と、二重に作る事故を防ぐ関数を書いてください。
+// 要件は README にあります。
+// 確かめ方: node --test safe-update.test.mjs
+
+export const KEYS_SQL = `
+  CREATE TABLE idempotency_keys (
+    key     TEXT PRIMARY KEY,
+    task_id INTEGER NOT NULL REFERENCES tasks (id) ON DELETE CASCADE
+  )
+`;
+
+export function renameTask(db, id, title, expectedVersion) {
+  // ここを書く（{ ok: true, task: { id, title, version } } か { ok: false, reason: &#x27;not_found&#x27; か &#x27;conflict&#x27; }）
+}
+
+export function createTaskOnce(db, key, { userId, title, minutes }) {
+  // ここを書く（{ id, created: true か false }）
+}</pre></div>
+<div class="sample" id="f-exercises-safe-update-test-mjs"><h4>exercises/safe-update.test.mjs</h4><details class="code-fold"><summary>コードを見る（55 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/safe-update.test.mjs">// 練習問題7 用: safe-update.mjs のテスト
+// 使い方: node --test safe-update.test.mjs
+//   模範解答を試す: MODULE=../solutions/safe-update.mjs node --test safe-update.test.mjs
+import { test } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import path from &#x27;node:path&#x27;;
+import { pathToFileURL } from &#x27;node:url&#x27;;
+import { createTasksDb } from &#x27;./tasks-db.mjs&#x27;;
+
+const { KEYS_SQL, renameTask, createTaskOnce } = await import(pathToFileURL(path.resolve(import.meta.dirname, process.env.MODULE ?? &#x27;./safe-update.mjs&#x27;)).href);
+
+function freshDb() {
+  const db = createTasksDb();
+  db.exec(KEYS_SQL);
+  return db;
+}
+const count = (db) =&gt; db.prepare(&#x27;SELECT count(*) AS n FROM tasks&#x27;).get().n;
+
+test(&#x27;renameTask: version が合えば変えて、version を 1 増やした { id, title, version } を返す&#x27;, () =&gt; {
+  const db = freshDb();
+  assert.deepEqual(renameTask(db, 2, &#x27;図書館に本を返す&#x27;, 1), { ok: true, task: { id: 2, title: &#x27;図書館に本を返す&#x27;, version: 2 } });
+});
+
+test(&#x27;renameTask: 古い version なら conflict で、何も変えない&#x27;, () =&gt; {
+  const db = freshDb();
+  renameTask(db, 2, &#x27;A さんの題名&#x27;, 1);
+  assert.deepEqual(renameTask(db, 2, &#x27;B さんの題名&#x27;, 1), { ok: false, reason: &#x27;conflict&#x27; });
+  assert.equal(db.prepare(&#x27;SELECT title FROM tasks WHERE id = 2&#x27;).get().title, &#x27;A さんの題名&#x27;);
+});
+
+test(&#x27;renameTask: 無いタスクは not_found&#x27;, () =&gt; {
+  assert.deepEqual(renameTask(freshDb(), 99, &#x27;x&#x27;, 1), { ok: false, reason: &#x27;not_found&#x27; });
+});
+
+test(&#x27;createTaskOnce: 初めてのキーなら作って { id, created: true }&#x27;, () =&gt; {
+  const db = freshDb();
+  assert.deepEqual(createTaskOnce(db, &#x27;key-1&#x27;, { userId: 4, title: &#x27;散歩&#x27;, minutes: 30 }), { id: 9, created: true });
+  assert.equal(db.prepare(&#x27;SELECT title FROM tasks WHERE id = 9&#x27;).get().title, &#x27;散歩&#x27;);
+});
+
+test(&#x27;createTaskOnce: 同じキーの2回目は作らず、1回目の id と created: false&#x27;, () =&gt; {
+  const db = freshDb();
+  createTaskOnce(db, &#x27;key-1&#x27;, { userId: 4, title: &#x27;散歩&#x27;, minutes: 30 });
+  assert.deepEqual(createTaskOnce(db, &#x27;key-1&#x27;, { userId: 4, title: &#x27;散歩&#x27;, minutes: 30 }), { id: 9, created: false });
+  assert.equal(count(db), 9);
+  assert.deepEqual(createTaskOnce(db, &#x27;key-2&#x27;, { userId: 4, title: &#x27;散歩&#x27;, minutes: 30 }), { id: 10, created: true });
+});
+
+test(&#x27;createTaskOnce: タスクが作れなかったら、キーも残らない（次に同じキーで作れる）&#x27;, () =&gt; {
+  const db = freshDb();
+  assert.throws(() =&gt; createTaskOnce(db, &#x27;key-1&#x27;, { userId: 4, title: &#x27;散歩&#x27;, minutes: 0 })); // minutes &gt; 0 の CHECK
+  assert.equal(db.prepare(&#x27;SELECT count(*) AS n FROM idempotency_keys&#x27;).get().n, 0);
+  assert.deepEqual(createTaskOnce(db, &#x27;key-1&#x27;, { userId: 4, title: &#x27;散歩&#x27;, minutes: 30 }), { id: 9, created: true });
+  assert.equal(db.isTransaction, false);
+});</pre></div></details></div>
+<div class="sample" id="f-exercises-tasks-db-mjs"><h4>exercises/tasks-db.mjs</h4><details class="code-fold"><summary>コードを見る（48 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/tasks-db.mjs">// 第30章の練習問題で使う、タスク管理のテーブルを作る部品（samples/tasks-db.mjs と同じもの。書き換えなくてよい）
+// createTasksDb() で、メモリの中に users・tasks・tags・task_tags と、少しのデータを作って返す
+import { DatabaseSync } from &#x27;node:sqlite&#x27;;
+
+export const TASKS_SQL = `
+  CREATE TABLE users (
+    id   INTEGER PRIMARY KEY,
+    name TEXT NOT NULL UNIQUE
+  );
+  CREATE TABLE tasks (
+    id       INTEGER PRIMARY KEY,
+    user_id  INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+    title    TEXT    NOT NULL,
+    status   TEXT    NOT NULL DEFAULT &#x27;todo&#x27; CHECK (status IN (&#x27;todo&#x27;, &#x27;doing&#x27;, &#x27;done&#x27;)),
+    due_date TEXT,
+    minutes  INTEGER NOT NULL CHECK (minutes &gt; 0),
+    version  INTEGER NOT NULL DEFAULT 1
+  );
+  CREATE TABLE tags (
+    id   INTEGER PRIMARY KEY,
+    name TEXT NOT NULL UNIQUE
+  );
+  CREATE TABLE task_tags (
+    task_id INTEGER NOT NULL REFERENCES tasks (id) ON DELETE CASCADE,
+    tag_id  INTEGER NOT NULL REFERENCES tags (id) ON DELETE CASCADE,
+    PRIMARY KEY (task_id, tag_id)
+  );
+
+  INSERT INTO users (id, name) VALUES (1, &#x27;alice&#x27;), (2, &#x27;bob&#x27;), (3, &#x27;carol&#x27;), (4, &#x27;dave&#x27;);
+  INSERT INTO tasks (id, user_id, title, status, due_date, minutes) VALUES
+    (1, 1, &#x27;牛乳を買う&#x27;,   &#x27;done&#x27;,  &#x27;2026-11-01&#x27;, 10),
+    (2, 1, &#x27;本を返す&#x27;,     &#x27;todo&#x27;,  &#x27;2026-11-12&#x27;, 20),
+    (3, 1, &#x27;部屋の掃除&#x27;,   &#x27;doing&#x27;, &#x27;2026-11-15&#x27;, 60),
+    (4, 2, &#x27;報告書を書く&#x27;, &#x27;doing&#x27;, &#x27;2026-11-10&#x27;, 120),
+    (5, 2, &#x27;歯医者の予約&#x27;, &#x27;todo&#x27;,  NULL,         5),
+    (6, 2, &#x27;洗濯&#x27;,         &#x27;done&#x27;,  &#x27;2026-11-02&#x27;, 30),
+    (7, 3, &#x27;旅行の計画&#x27;,   &#x27;todo&#x27;,  &#x27;2026-12-01&#x27;, 90),
+    (8, 3, &#x27;年賀状&#x27;,       &#x27;todo&#x27;,  &#x27;2026-12-20&#x27;, 45);
+  INSERT INTO tags (id, name) VALUES (1, &#x27;買い物&#x27;), (2, &#x27;家&#x27;), (3, &#x27;仕事&#x27;), (4, &#x27;急ぎ&#x27;);
+  INSERT INTO task_tags (task_id, tag_id) VALUES (1, 1), (2, 2), (3, 2), (4, 3), (4, 4), (5, 4), (6, 2), (8, 2);
+`;
+
+export function createTasksDb() {
+  const db = new DatabaseSync(&#x27;:memory:&#x27;);
+  db.exec(&#x27;PRAGMA foreign_keys = ON&#x27;);
+  db.exec(TASKS_SQL);
+  return db;
+}</pre></div></details></div>
+</article>
+</section>
+  </main>
+</div>
+
+<script src="../../../html-assets/course.js"></script>
+<script src="../../../html-assets/vendor/sql-wasm.js"></script>
+<script src="../../../html-assets/node-sqlite.js"></script>
+<script src="../../../html-assets/js-lab.js"></script>
+<script src="ch30.js"></script>
+</body>
+</html>

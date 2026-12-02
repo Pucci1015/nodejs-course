@@ -35,6 +35,7 @@ $ bash （ここに Finder から part07-typescript フォルダの中の setup-
 | `samples/` | 「手を動かす」で書くプログラムの完成形（`samples/README.md` に一覧と動かし方） |
 | `exercises/` | 練習問題（`README.md`）と、問題で使うファイル |
 | `solutions/` | 模範解答（`README.md`）と、解答のファイル |
+| `html/` | HTML 版（`index.html` を Finder でダブルクリックして開く）。本文・練習問題と解答・サンプルを1つのページにまとめ、ページの中で TypeScript を動かす「▶ 動かす」「tsc で確かめる」、ターミナルの再生、用語の説明を足したもの |
 
 - 練習問題の多くは、**テスト**（`node --test ○○.test.ts`）で確かめます。テストは、動きだけでなく型も確かめます（「型: tsc のエラーが無い」というテストが、`○○.ts` と `○○.check.ts` を tsc で確かめる。第35章 9節）。最初はほとんど失敗し、すべて成功すれば完成です。模範解答は `MODULE=../solutions/○○.ts node --test ○○.test.ts` で確かめられます
 - `.ts` のファイルは、ビルドせずに `node ○○.ts` で動かします（Node.js の型の除去。第35章 1節）。型を確かめるのは `npx tsc` です。**`node` は型が間違っていても動かす**ので、動いたからといって型が正しいとは限りません

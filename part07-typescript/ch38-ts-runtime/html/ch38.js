@@ -1,0 +1,45 @@
+/* 第38章の HTML 版だけで使うもの: ターミナルの再生の中身（SIMS）、用語集（GLOSSARY）、図と実験室の動き。
+   html-assets/gen/ のスクリプトが hand/ch38/（glossary.txt・lab.js）から作ったもの。直すときは、そちらを直して作り直す。
+   共通の動き（コードの色付け・再生・ステップの図・用語の説明・タブ・並べて見る）は ../../../html-assets/course.js */
+(() => {
+'use strict';
+const { $, $$, esc, wait, reduceMotion } = Course;
+
+/* ------------------------------------------------------------ ターミナルの再生の中身 */
+const AUTO_SIMS = {"te-s1-1-1": {"label": "1.1節 npx tsc", "panes": ["ターミナル"], "steps": [[0, "$", "npx tsc"], [0, "w", 250], [0, "$", "node lie.ts"], [0, "w", 250], [0, "o", "71"], [0, "o", "牛乳を買う"], [0, "o", "file:///Users/alice/dev/part07/ch38-ts-runtime/lie.ts:10"], [0, "o", "console.log(task.tags.length); // tags は無い。ここで TypeError"], [0, "o", "                      ^"], [0, "o", ""], [0, "e", "TypeError: Cannot read properties of undefined (reading 'length')"]]},
+  "te-s2-1-1": {"label": "2.1節 npx tsc", "panes": ["ターミナル"], "steps": [[0, "$", "npx tsc"], [0, "w", 250], [0, "$", "node infer.ts"], [0, "w", 250], [0, "o", "1"], [0, "e", "✖ 無効な入力: 数値が期待されましたが、stringが入力されました"], [0, "o", "  → at id"], [0, "e", "✖ 無効な選択: \"todo\"、\"doing\"、\"done\"のいずれかである必要があります"], [0, "o", "  → at status"], [0, "e", "✖ 無効な入力: stringが期待されましたが、undefinedが入力されました"], [0, "o", "  → at dueDate"], [0, "e", "✖ 無効な入力: 配列が期待されましたが、undefinedが入力されました"], [0, "o", "  → at tags"], [0, "o", "{ title: '本を返す', status: 'todo', tags: [], dueDate: null }"]]},
+  "te-s4-2-1": {"label": "4.2節 node api.ts", "panes": ["ターミナル"], "steps": [[0, "$", "node api.ts"], [0, "w", 250], [0, "o", "http://127.0.0.1:9480/api/tasks で待っています"]]},
+  "te-s4-2-2": {"label": "4.2節 curl -s -X POST -H 'content-type: application/json' -d '{\"title\":\"  牛乳を買う \"}' http://127.0.0.1:9480/api/tasks", "panes": ["ターミナル"], "steps": [[0, "$", "curl -s -X POST -H 'content-type: application/json' -d '{\"title\":\"  牛乳を買う \"}' http://127.0.0.1:9480/api/tasks"], [0, "w", 250], [0, "o", "{\"id\":1,\"title\":\"牛乳を買う\",\"status\":\"todo\",\"createdAt\":\"2026-11-11T13:11:24.410Z\"}"], [0, "$", "curl -s -X POST -H 'content-type: application/json' -d '{\"title\":\"\",\"status\":\"waiting\",\"id\":5}' http://127.0.0.1:9480/api/tasks"], [0, "w", 250], [0, "o", "{\"type\":\"about:blank\",\"title\":\"Unprocessable Content\",\"status\":422,\"detail\":\"入力が正しくありません\",\"errors\":[{\"pointer\":\"/title\",\"detail\":\"小さすぎる値: stringは1文字以上である必要があります\"},{\"pointer\":\"/status\",\"detail\":\"無効な選択: \\\"todo\\\"、\\\"doing\\\"、\\\"done\\\"のいずれかである必要があります\"},{\"pointer\":\"\",\"detail\":\"認識されていないキー: \\\"id\\\"\"}]}"], [0, "$", "curl -s 'http://127.0.0.1:9480/api/tasks?limit=0&sort=id'"], [0, "w", 250], [0, "o", "{\"type\":\"about:blank\",\"title\":\"Bad Request\",\"status\":400,\"detail\":\"入力が正しくありません\",\"errors\":[{\"pointer\":\"/limit\",\"detail\":\"小さすぎる値: numberは1以上である必要があります\"},{\"pointer\":\"\",\"detail\":\"認識されていないキー: \\\"sort\\\"\"}]}"], [0, "$", "curl -s http://127.0.0.1:9480/api/tasks/abc"], [0, "w", 250], [0, "o", "{\"type\":\"about:blank\",\"title\":\"Not Found\",\"status\":404,\"detail\":\"タスクが見つかりません\"}"]]},
+  "te-s4-3-1": {"label": "4.3節 npx tsc", "panes": ["ターミナル"], "steps": [[0, "$", "npx tsc"], [0, "w", 250], [0, "$", "node conditional.ts"], [0, "w", 250], [0, "o", "ねこ { id: 1 } 1 こんにちは undefined"]]},
+  "te-s5-1-1": {"label": "5.1節 node upstream.ts", "panes": ["ターミナル"], "steps": [[0, "$", "node upstream.ts"], [0, "w", 250], [0, "o", "1人: alice"], [0, "o", "/users の応答の形が違います"], [0, "e", "✖ 無効な入力: 数値が期待されましたが、stringが入力されました"], [0, "o", "  → at [1].id"], [0, "o", "/users/9 が 404 を返しました"]]},
+  "te-s6-1-1": {"label": "6.1節 node env.ts", "panes": ["ターミナル"], "steps": [[0, "$", "node env.ts"], [0, "w", 250], [0, "o", "{"], [0, "o", "  port: 9480,"], [0, "o", "  logLevel: 'info',"], [0, "o", "  env: 'development',"], [0, "o", "  databaseUrl: null,"], [0, "o", "  featureSse: false"], [0, "o", "}"], [0, "$", "PORT=8080 FEATURE_SSE=yes node env.ts"], [0, "w", 250], [0, "o", "{"], [0, "o", "  port: 8080,"], [0, "o", "  logLevel: 'info',"], [0, "o", "  env: 'development',"], [0, "o", "  databaseUrl: null,"], [0, "o", "  featureSse: true"], [0, "o", "}"], [0, "$", "NODE_ENV=production node env.ts"], [0, "w", 250], [0, "o", "（略）"], [0, "o", "Error: 設定が正しくありません"], [0, "o", "DATABASE_URL: production では必須です"], [0, "o", "（略）"], [0, "$", "PORT=abc NODE_ENV=production node env.ts"], [0, "w", 250], [0, "o", "（略）"], [0, "o", "Error: 設定が正しくありません"], [0, "o", "PORT: 無効な文字列: パターン/^[0-9]{1,5}$/に一致する必要があります"], [0, "o", "（略）"]]},
+  "te-s7-1-1": {"label": "7.1節 npx tsc", "panes": ["ターミナル"], "steps": [[0, "$", "npx tsc"], [0, "w", 250], [0, "$", "node brand.ts"], [0, "w", 250], [0, "o", "タスク 3 を、利用者 42 に割り当てました"], [0, "o", "タスク 42 を、利用者 3 に割り当てました"], [0, "o", "タスク 3 を、利用者 42 に割り当てました"], [0, "o", "4"]]},
+  "te-s8-1-1": {"label": "8.1節 node json-schema.ts", "panes": ["ターミナル"], "steps": [[0, "$", "node json-schema.ts"], [0, "w", 250], [0, "o", "{"], [0, "o", "  \"$schema\": \"https://json-schema.org/draft/2020-12/schema\","], [0, "o", "  \"type\": \"object\","], [0, "o", "  \"properties\": {"], [0, "o", "    \"title\": {"], [0, "o", "      \"type\": \"string\","], [0, "o", "      \"minLength\": 1,"], [0, "o", "      \"maxLength\": 100"], [0, "o", "    },"], [0, "o", "    \"status\": {"], [0, "o", "      \"default\": \"todo\","], [0, "o", "      \"type\": \"string\","], [0, "o", "      \"enum\": ["], [0, "o", "        \"todo\","], [0, "o", "        \"doing\","], [0, "o", "        \"done\""], [0, "o", "      ]"], [0, "o", "    },"], [0, "o", "    \"dueDate\": {"], [0, "o", "      \"default\": null,"], [0, "o", "      \"anyOf\": ["], [0, "o", "        （略）"], [0, "o", "      ]"], [0, "o", "    }"], [0, "o", "  },"], [0, "o", "  \"required\": ["], [0, "o", "    \"title\""], [0, "o", "  ],"], [0, "o", "  \"additionalProperties\": false"], [0, "o", "}"]]},
+  "ex-ex1-1": {"label": "問題1 node --test schemas.test.ts", "panes": ["ターミナル"], "steps": [[0, "$", "node --test schemas.test.ts"], [0, "w", 250], [0, "o", "ℹ pass 6"], [0, "o", "ℹ fail 0"]]},
+  "ex-ex2-1": {"label": "問題2 node --test config.test.ts", "panes": ["ターミナル"], "steps": [[0, "$", "node --test config.test.ts"], [0, "w", 250], [0, "o", "ℹ pass 7"], [0, "o", "ℹ fail 0"]]},
+  "ex-ex3-1": {"label": "問題3 node --test query.test.ts", "panes": ["ターミナル"], "steps": [[0, "$", "node --test query.test.ts"], [0, "w", 250], [0, "o", "ℹ pass 6"], [0, "o", "ℹ fail 0"]]},
+  "ex-ex5-1": {"label": "問題5 node --test problem.test.ts", "panes": ["ターミナル"], "steps": [[0, "$", "node --test problem.test.ts"], [0, "w", 250], [0, "o", "ℹ pass 6"], [0, "o", "ℹ fail 0"]]},
+  "ex-ex6-1": {"label": "問題6 node --test route.test.ts", "panes": ["ターミナル"], "steps": [[0, "$", "node --test route.test.ts"], [0, "w", 250], [0, "o", "ℹ pass 7"], [0, "o", "ℹ fail 0"]]},
+  "ex-ex7-1": {"label": "問題7 node --test client.test.ts", "panes": ["ターミナル"], "steps": [[0, "$", "node --test client.test.ts"], [0, "w", 250], [0, "o", "ℹ pass 7"], [0, "o", "ℹ fail 0"]]},
+  "ex-ex8-1": {"label": "問題8 node --test app.test.ts", "panes": ["ターミナル"], "steps": [[0, "$", "node --test app.test.ts"], [0, "w", 250], [0, "o", "ℹ pass 12"], [0, "o", "ℹ fail 0"]]}};
+const SIMS = { ...AUTO_SIMS };
+
+/* ------------------------------------------------------------ 用語集（本文の順） */
+const GLOSSARY = [
+  {"id": "boundary", "term": "境界", "en": "boundary", "match": ["境界"], "mark": false, "ref": "#s1-2", "refLabel": "1.2節", "short": "プログラムの外から値が入る所（リクエスト・ファイル・環境変数・ほかのサービスの応答）。ここで確かめ、中では型を信じる。 |"},
+  {"id": "zinfer", "term": "z.infer", "match": ["z.infer"], "ref": "#s2-1", "refLabel": "2.1節", "short": "Zod のスキーマから TypeScript の型を取り出す書き方。型を2回書かずに済む。 |"},
+  {"id": "zinput", "term": "z.input と z.output", "en": "z.input, z.output", "match": ["z.input"], "ref": "#s2-2", "refLabel": "2.2節", "short": "スキーマに入れてよい値の型と、出てくる値の型。<code>default</code> や <code>transform</code> があると違う。 |"},
+  {"id": "conditional", "term": "条件型", "en": "conditional type", "match": ["条件型"], "ref": "#s4-3", "refLabel": "4.3節", "short": "<code>T extends X ? A : B</code>。T が X の形に合うかで型を選ぶ。 |"},
+  {"id": "infer", "term": "infer", "match": ["infer"], "ref": "#s4-3", "refLabel": "4.3節", "short": "条件型の中で <code>infer U</code> と書くと、合った形の一部を取り出して U と呼べる。 |"},
+  {"id": "preprocess", "term": "z.preprocess", "match": ["preprocess"], "ref": "#s6-1", "refLabel": "6.1節", "short": "スキーマで確かめる前に、値を関数で変える。 |"},
+  {"id": "refine", "term": "refine", "match": ["refine"], "ref": "#s6-1", "refLabel": "6.1節", "short": "スキーマに、自分で書いた確かめを足す。ほかの項目が全部通った後で動く。 |"},
+  {"id": "brand", "term": "ブランド型", "en": "branded type", "match": ["ブランド型"], "ref": "#s7", "refLabel": "7節", "short": "同じ number でも、<code>TaskId</code> と <code>UserId</code> を取り違えないように、型にだけ印を付ける書き方。 |"},
+  {"id": "jsonschema", "term": "JSON Schema", "match": ["JSON Schema"], "ref": "#s8", "refLabel": "8節", "short": "JSON の形を JSON で書く決まり。API の説明書（OpenAPI）などで使う。<code>z.toJSONSchema</code> で作れる。 |"}
+];
+
+Course.init({ key: 'ch38', sims: SIMS, glossary: GLOSSARY });
+JsLab.setup();
+
+/* ------------------------------------------------------------ 図と実験室 */
+
+})();

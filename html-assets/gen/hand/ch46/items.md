@@ -1,0 +1,2 @@
+- 動かす: `App.tsx` を、ページの中の React の `renderToString` で HTML の文字にする（2.3節の後。出力は Node.js と同じ）
+- 図: SSR とハイドレーションの流れ（3.1節の後。1つずつ進める）

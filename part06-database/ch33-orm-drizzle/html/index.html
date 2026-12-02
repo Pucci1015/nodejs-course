@@ -1,0 +1,2918 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<!-- この HTML は ch33-orm-drizzle の README.md・exercises・solutions・samples から作ったものです。
+     中身を直すときは、まず Markdown とコードを直し、HTML にも同じ変更を入れてください（html/README.md）。
+     共通の見た目と動きは ../../../html-assets/、この章だけのものは ch33.css・ch33.js にあります。 -->
+<title>第33章 ORM とマイグレーション（Drizzle）</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+JP:wght@400;500;700&family=JetBrains+Mono:wght@400;600&display=swap">
+
+<link rel="stylesheet" href="../../../html-assets/course.css">
+<link rel="stylesheet" href="ch33.css">
+</head>
+<body>
+<header class="top">
+  <div class="top-inner">
+    <div class="crumb">第6部 データベース ／ ch33-orm-drizzle</div>
+    <div class="title-row">
+      <h1>第33章 ORM とマイグレーション（Drizzle）</h1>
+      <div class="progress" title="「やった」「できた」に付けた印の数（このブラウザにだけ保存されます）">
+        <span class="bar"><i id="prog-bar"></i></span><span id="prog-text">0 / 0</span>
+      </div>
+    </div>
+    <nav class="tabs" aria-label="ページの切り替え">
+      <a href="#text" data-tab="text">本文</a>
+      <a href="#exercises" data-tab="exercises">練習問題と解答</a>
+      <a href="#samples" data-tab="samples">サンプルのコード</a>
+    </nav>
+  </div>
+</header>
+
+<div class="wrap">
+  <div class="toc-col">
+    <button class="btn toc-toggle" id="toc-toggle" aria-expanded="false" aria-controls="toc">目次を開く</button>
+    <nav class="toc" id="toc" aria-label="目次"><ol id="toc-list"></ol></nav>
+  </div>
+  <main>
+<section class="view" id="view-text" data-view="text">
+<article>
+<h2 id="intro" data-toc="はじめに">はじめに</h2>
+<p class="lead">第31・32章では、SQL を文字列で書き、行（<code>due_date</code>）とオブジェクト（<code>dueDate</code>）の変換も自分で書きました。この章では、その部分を <strong>ORM</strong>（Object-Relational Mapping。表の行と JavaScript のオブジェクトを対応づける道具）に任せます。使うのは <strong>Drizzle ORM</strong> と、マイグレーションの SQL を作る <strong>drizzle-kit</strong> です。
+第32章のタスクの API を、データベースの所だけ Drizzle に取り替えるのが、この章のゴールです。</p>
+<div class="tbl"><table><tr><th>項目</th><th>内容</th></tr><tr><td>所要時間の目安</td><td>5〜6時間</td></tr><tr><td>前提</td><td>第32章（PostgreSQL、<code>pg</code> の <code>Pool</code>、<code>$1</code>、トランザクション、エラーコード、SQL のファイルでマイグレーション）、第30章（JOIN、GROUP BY、version）</td></tr><tr><td>この章のゴール</td><td>ORM の良い所と気をつける所を説明できる / Drizzle でスキーマ（表の形）を書ける / drizzle-kit でマイグレーションを作って当てられる / クエリビルダで選ぶ・足す・変える・消すを書ける / <code>toSQL()</code> と <code>SQL_LOG=1</code> で、送る SQL を確かめられる / N+1 に気づき、JOIN か <code>db.query</code> の <code>with</code> で直せる / Drizzle のトランザクションを使い、包まれたエラーを <code>err.cause</code> で見分けられる</td></tr></table></div>
+<div class="tbl"><table><tr><th>フォルダ</th><th>中身</th></tr><tr><td><a href="#samples">samples/</a></td><td>本文で書くプログラムの完成形（<code>schema.mjs</code>・<code>drizzle.config.js</code>・<code>drizzle/</code>・<code>db.mjs</code>・<code>seed.mjs</code>・<code>queries.mjs</code>・<code>relations.mjs</code>・<code>tx.mjs</code>・<code>drizzle-task-repo.mjs</code>・<code>pg-errors.mjs</code>・<code>server.mjs</code>）</td></tr><tr><td><a href="#exercises">exercises/</a></td><td>練習問題（テストは PostgreSQL を使う）</td></tr><tr><td><a href="#exercises">solutions/</a></td><td>模範解答</td></tr></table></div>
+<div class="note">
+<span class="note-title">このページの使い方</span>
+<ul>
+<li>このページは、章の <code>README.md</code>・練習問題・模範解答・サンプルを1つにまとめ、<strong>動く図</strong>、<strong>試せる部品</strong>、<strong>実行結果の再生</strong>を足したものです。黒い枠の「ターミナル」は、<b>▶ 動かす</b>を押すと、コマンドを打って結果が出る様子を再生します。本物ではないので、<strong>実際の Mac のターミナルでも必ず打ってください</strong>。</li>
+<li>「手を動かす」と練習問題には印（<b>やった</b> / <b>できた</b>）を付けられます。印はこのブラウザにだけ保存されます。</li>
+<li>「式と結果」の表は、<b>予想してから押す</b>で結果が出ます。先に自分で予想するか、REPL に打ってから押してください。</li>
+<li>点線が付いた語に触れると、短い説明が出ます。上のタブの「用語集」で一覧を見られます。</li>
+<li>広い画面では、タブの右の<b>本文と並べて見る</b>で、左に本文、右に練習問題を並べられます。</li>
+</ul>
+</div>
+<div class="note tip"><span class="note-title">読み方</span><ul><li>この章のコマンドは、<code>~/dev/part06/ch33-orm-drizzle/</code> で実行します。手を動かして作るファイルは、このフォルダの直下に置きます。
+<pre class="code sh">$ cd ~/dev/part06/ch33-orm-drizzle</pre></li><li>PostgreSQL を先に動かしておきます（<code>docker compose up -d --wait</code>。第32章 2節）。</li><li>この章は、データベース <strong>ch33</strong> を使います。<code>compose.yaml</code> が、最初に PostgreSQL を動かしたときに作ってあります（<a href="../../docker/postgres-init/01-databases.sql">../docker/postgres-init/01-databases.sql</a>）。第32章の <code>app</code> とは別なので、<code>tasks</code> の名前がぶつかりません。</li><li>7節で、ポート <strong>9447</strong> でサーバを動かします。</li></ul></div>
+<h3 id="later">この章で学ぶことを、後でどこで使うか</h3>
+<div class="tbl"><table><tr><th>この章で学ぶこと</th><th>後で使う場面</th></tr><tr><td>Drizzle のスキーマと drizzle-kit（2・3節）</td><td>第6部の成果物では使わない（<code>pg</code> のまま）。第10部（認証のユーザーの表）、自分のアプリ</td></tr><tr><td>クエリビルダと <code>toSQL()</code>（4節）</td><td>第10部、第12部（遅い SQL を探す）</td></tr><tr><td>N+1（5節）</td><td>第8部（画面に一覧を出す API）、第12部 第63章（性能を測る）</td></tr><tr><td>トランザクションと <code>err.cause</code>（6節）</td><td>第10部、成果物（409・422 の読み替え）</td></tr><tr><td>リポジトリの形をそろえる（7節）</td><td>成果物（リポジトリを取り替えても、API はそのまま）、第11部 第57章（テストで取り替える）</td></tr></table></div>
+<h2 id="s0" data-toc="0. ORM とは">0. ORM とは</h2>
+<p>第32章の <code>pg-task-repo.mjs</code> では、次のことを全部、自分で書きました。</p>
+<ul><li>SQL の文字列（<code>&#x27;UPDATE tasks SET … WHERE id = $3&#x27;</code>）と、<code>$1</code>・<code>$2</code> の番号合わせ</li><li>列の名前の変換（<code>due_date</code> ↔ <code>dueDate</code>）</li><li>使ってよい列の名前の一覧（<code>COLUMNS</code>）</li></ul>
+<p>ORM を使うと、表の形を JavaScript で一度書けば、こうしたことを ORM がしてくれます。</p>
+<pre class="code js">// 第32章（pg）
+await pool.query(&#x27;SELECT title FROM tasks WHERE status = $1 ORDER BY id&#x27;, [&#x27;todo&#x27;]);
+// この章（Drizzle）
+await db.select({ title: tasks.title }).from(tasks).where(eq(tasks.status, &#x27;todo&#x27;)).orderBy(asc(tasks.id));</pre>
+<div class="tbl"><table><tr><th></th><th>SQL を文字列で書く（第31・32章）</th><th>ORM（この章）</th></tr><tr><td>書きまちがい</td><td>実行するまで分からない（<code>titel</code> と書いても、動かすまでエラーにならない）</td><td>列は <code>tasks.title</code> のような JavaScript の値なので、エディタが候補を出し、まちがいに気づきやすい</td></tr><tr><td>列の名前の変換</td><td>自分で書く</td><td>ORM がする（<code>dueDate</code> で書けば、SQL では <code>due_date</code>）</td></tr><tr><td>条件を組み合わせる</td><td>文字列をつなぐので、まちがえやすい</td><td><code>and(…)</code> に条件を足していくだけ</td></tr><tr><td>複雑な SQL</td><td>そのまま書ける</td><td>ORM の関数に無いものは、<code>sql</code> という部品で SQL を混ぜる</td></tr><tr><td>送られる SQL</td><td>見たまま</td><td>見えにくい。<strong><code>toSQL()</code> やログで、必ず確かめる</strong></td></tr></table></div>
+<p>ORM は「SQL を知らなくてよくする道具」ではありません。ORM が作る SQL を読めないと、遅い SQL や、思っていないデータの変え方に気づけません。第29〜32章の SQL の知識は、この章でもそのまま使います。</p>
+<p>Node.js の ORM はいくつかあります（Prisma・TypeORM・Sequelize・MikroORM など）。この教材では、SQL に近い書き方で、送る SQL を想像しやすい <strong>Drizzle</strong> を使います。</p>
+<h2 id="s1" data-toc="1. Drizzle の部品">1. Drizzle の部品</h2>
+<div class="tbl"><table><tr><th>部品</th><th>何をするか</th><th>いつ動くか</th></tr><tr><td><code>drizzle-orm</code></td><td>クエリビルダ（<code>db.select()…</code>）。中で <code>pg</code> を使って SQL を送る</td><td>アプリが動いている間</td></tr><tr><td><code>drizzle-kit</code></td><td>スキーマ（表の形を書いた JavaScript）を読んで、マイグレーションの SQL のファイルを作る道具（コマンド）</td><td>開発中に、表の形を変えたとき</td></tr></table></div>
+<pre class="code sh-file" data-cap="text">schema.mjs（表の形）──drizzle-kit generate──▶ drizzle/0000_….sql（マイグレーション）
+                                                     │
+                                  drizzle-kit migrate か、アプリの migrate()
+                                                     ▼
+                                               PostgreSQL の表</pre>
+<p>どちらも <code>setup-part06.sh</code> で、<code>~/dev/part06/node_modules</code> に入っています。</p>
+<p><code>~/dev/part06</code> で <code>npm audit</code>（入れたパッケージに、知られた弱点が無いかを調べるコマンド）を動かすと、<code>drizzle-kit</code> が中で使う <code>esbuild</code>（JavaScript のファイルを変換してまとめる道具）について「moderate」の知らせが出ます。これは「開発用のサーバを動かしたときに、ほかのサイトから中身を読まれる」という種類のものです。drizzle-kit は、開発中に手元でコマンドとして動かすだけで、アプリと一緒に本番に出すものではないので、この教材ではそのままにします。<code>npm audit fix --force</code> は、版を大きく変えて動かなくなることがあるので、動かさないでください。</p>
+<h2 id="s2" data-toc="2. スキーマを書く">2. スキーマを書く</h2>
+<h3 id="s2-1">2.1 手を動かす: 表の形を JavaScript で書く</h3>
+<p>第32章の <code>tasks</code> と、タグの表 <code>tags</code>・<code>task_tags</code> を、Drizzle のスキーマで書きます。<code>schema.mjs</code> を作ります（完成形は <a href="#f-samples-schema-mjs">samples/schema.mjs</a>）。</p>
+<pre class="code js">import { relations, sql } from &#x27;drizzle-orm&#x27;;
+import { check, date, integer, pgTable, primaryKey, text, timestamp, uniqueIndex } from &#x27;drizzle-orm/pg-core&#x27;;
+
+// pgTable(&#x27;表の名前&#x27;, { JavaScript の名前: 列の型(&#x27;列の名前&#x27;) … }, (表) =&gt; [制約・インデックス])
+export const tasks = pgTable(
+  &#x27;tasks&#x27;,
+  {
+    id: integer().primaryKey().generatedAlwaysAsIdentity(),
+    title: text().notNull(),
+    status: text().notNull().default(&#x27;todo&#x27;),
+    dueDate: date(&#x27;due_date&#x27;), // date は &#x27;2026-11-12&#x27; の文字列のまま（第32章 4.2節の落とし穴が無い）
+    createdAt: timestamp(&#x27;created_at&#x27;, { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp(&#x27;updated_at&#x27;, { withTimezone: true }).notNull().defaultNow(),
+    completedAt: timestamp(&#x27;completed_at&#x27;, { withTimezone: true }),
+    version: integer().notNull().default(1),
+  },
+  (t) =&gt; [
+    check(&#x27;tasks_title_check&#x27;, sql`length(${t.title}) BETWEEN 1 AND 100`),
+    check(&#x27;tasks_status_check&#x27;, sql`${t.status} IN (&#x27;todo&#x27;, &#x27;doing&#x27;, &#x27;done&#x27;)`),
+    uniqueIndex(&#x27;tasks_open_title&#x27;).on(t.title).where(sql`${t.status} &lt;&gt; &#x27;done&#x27;`),
+  ],
+);
+
+export const tags = pgTable(&#x27;tags&#x27;, {
+  id: integer().primaryKey().generatedAlwaysAsIdentity(),
+  name: text().notNull().unique(),
+});
+
+export const taskTags = pgTable(
+  &#x27;task_tags&#x27;,
+  {
+    taskId: integer(&#x27;task_id&#x27;)
+      .notNull()
+      .references(() =&gt; tasks.id, { onDelete: &#x27;cascade&#x27; }),
+    tagId: integer(&#x27;tag_id&#x27;)
+      .notNull()
+      .references(() =&gt; tags.id, { onDelete: &#x27;cascade&#x27; }),
+  },
+  (t) =&gt; [primaryKey({ columns: [t.taskId, t.tagId] })],
+);
+
+// 表どうしのつながり（5節の db.query の with で使う）。SQL の外部キーとは別に、Drizzle に教える
+export const tasksRelations = relations(tasks, ({ many }) =&gt; ({
+  taskTags: many(taskTags),
+}));
+export const tagsRelations = relations(tags, ({ many }) =&gt; ({
+  taskTags: many(taskTags),
+}));
+export const taskTagsRelations = relations(taskTags, ({ one }) =&gt; ({
+  task: one(tasks, { fields: [taskTags.taskId], references: [tasks.id] }),
+  tag: one(tags, { fields: [taskTags.tagId], references: [tags.id] }),
+}));</pre>
+<div class="tbl"><table><tr><th>書いたもの</th><th>意味（SQL では）</th></tr><tr><td><code>pgTable(&#x27;tasks&#x27;, { … }, (t) =&gt; [ … ])</code></td><td><code>CREATE TABLE tasks (…)</code>。2つ目は列、3つ目は制約とインデックス</td></tr><tr><td><code>id: integer().primaryKey().generatedAlwaysAsIdentity()</code></td><td><code>id integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY</code></td></tr><tr><td><code>title: text().notNull()</code></td><td><code>title text NOT NULL</code>。列の名前を書かなければ、JavaScript の名前（<code>title</code>）がそのまま列の名前になる</td></tr><tr><td><code>dueDate: date(&#x27;due_date&#x27;)</code></td><td><code>due_date date</code>。JavaScript では <code>dueDate</code>、SQL では <code>due_date</code></td></tr><tr><td><code>.default(&#x27;todo&#x27;)</code>・<code>.defaultNow()</code></td><td><code>DEFAULT &#x27;todo&#x27;</code>・<code>DEFAULT now()</code></td></tr><tr><td><code>timestamp(&#x27;created_at&#x27;, { withTimezone: true })</code></td><td><code>created_at timestamptz</code></td></tr><tr><td><code>check(&#x27;名前&#x27;, sql\</code>…\<code>)</code></td><td><code>CONSTRAINT 名前 CHECK (…)</code>。<code>sql</code> は、SQL をそのまま書く部品。<code>${t.title}</code> は列の名前になる</td></tr><tr><td><code>uniqueIndex(&#x27;名前&#x27;).on(t.title).where(…)</code></td><td><code>CREATE UNIQUE INDEX 名前 ON tasks (title) WHERE …</code>（第31章 3節の、部分ユニークインデックス）</td></tr><tr><td><code>.unique()</code></td><td><code>UNIQUE</code></td></tr><tr><td><code>.references(() =&gt; tasks.id, { onDelete: &#x27;cascade&#x27; })</code></td><td><code>REFERENCES tasks (id) ON DELETE CASCADE</code>。<code>() =&gt;</code> と関数にするのは、まだ書いていない表も指せるように</td></tr><tr><td><code>primaryKey({ columns: [ … ] })</code></td><td><code>PRIMARY KEY (task_id, tag_id)</code>（2つの列を合わせた主キー）</td></tr><tr><td><code>relations(…)</code></td><td>「タスクは task_tags をたくさん持つ」のような、表どうしのつながりを Drizzle に教える（5節で使う）。表は変わらない</td></tr></table></div>
+<ul><li>制約に名前を付けておく（<code>tasks_title_check</code>）と、エラーの <code>err.constraint</code> で見分けられます（第32章 7節）。</li><li><code>date</code> の列は、Drizzle では <code>&#x27;2026-11-12&#x27;</code> の文字列のままです。第32章 4.2節の「1日ずれる」落とし穴はありません。</li></ul>
+<h2 id="s3" data-toc="3. drizzle-kit でマイグレーションを作る">3. drizzle-kit でマイグレーションを作る</h2>
+<h3 id="s3-1">3.1 手を動かす: 設定を書いて generate</h3>
+<p>drizzle-kit の設定 <code>drizzle.config.js</code> を、章のフォルダの直下に作ります（完成形は <a href="#f-samples-drizzle-config-js">samples/drizzle.config.js</a>。完成形は <code>samples/</code> の中を指していますが、自分で書くものは次のとおりです）。</p>
+<pre class="code js">import { defineConfig } from &#x27;drizzle-kit&#x27;;
+
+export default defineConfig({
+  dialect: &#x27;postgresql&#x27;,
+  schema: &#x27;./schema.mjs&#x27;,
+  out: &#x27;./drizzle&#x27;,
+  dbCredentials: {
+    url: process.env.DATABASE_URL ?? &#x27;postgres://app:dev-only-password@127.0.0.1:5433/ch33&#x27;,
+  },
+});</pre>
+<div class="tbl"><table><tr><th>書いたもの</th><th>意味</th></tr><tr><td><code>dialect: &#x27;postgresql&#x27;</code></td><td>PostgreSQL 用の SQL を作る</td></tr><tr><td><code>schema</code></td><td>スキーマのファイル。パスは「コマンドを打ったフォルダ」から数える</td></tr><tr><td><code>out</code></td><td>マイグレーションのファイルを置くフォルダ</td></tr><tr><td><code>dbCredentials.url</code></td><td><code>migrate</code> のときのつなぎ先（データベース ch33）</td></tr></table></div>
+<div class="sim" data-sim="te-s3-1-1"></div>
+<div class="tbl"><table><tr><th>コマンド</th><th>意味</th></tr><tr><td><code>npx drizzle-kit</code></td><td><code>node_modules</code> に入った drizzle-kit を動かす（<code>npx</code> は、入れたパッケージのコマンドを動かす道具）</td></tr><tr><td><code>generate</code></td><td>スキーマと、前に作ったときの形（<code>drizzle/meta/</code> に覚えている）を比べて、違いを SQL のファイルにする</td></tr><tr><td><code>--name create_tasks</code></td><td>ファイルの名前の後ろの部分。付けないと、でたらめな英単語になる</td></tr></table></div>
+<p>設定のファイルを指定しないと、今のフォルダの <code>drizzle.config.js</code> が読まれます。できたファイルを見てみます。</p>
+<pre class="code sh">$ cat drizzle/0000_create_tasks.sql</pre>
+<pre class="code sql" data-cap="SQL">CREATE TABLE &quot;tags&quot; (
+	&quot;id&quot; integer PRIMARY KEY GENERATED ALWAYS AS IDENTITY (sequence name &quot;tags_id_seq&quot; INCREMENT BY 1 MINVALUE 1 MAXVALUE 2147483647 START WITH 1 CACHE 1),
+	&quot;name&quot; text NOT NULL,
+	CONSTRAINT &quot;tags_name_unique&quot; UNIQUE(&quot;name&quot;)
+);
+--&gt; statement-breakpoint
+CREATE TABLE &quot;task_tags&quot; (
+	&quot;task_id&quot; integer NOT NULL,
+	&quot;tag_id&quot; integer NOT NULL,
+	CONSTRAINT &quot;task_tags_task_id_tag_id_pk&quot; PRIMARY KEY(&quot;task_id&quot;,&quot;tag_id&quot;)
+);
+--&gt; statement-breakpoint
+CREATE TABLE &quot;tasks&quot; (
+	&quot;id&quot; integer PRIMARY KEY GENERATED ALWAYS AS IDENTITY (sequence name &quot;tasks_id_seq&quot; INCREMENT BY 1 MINVALUE 1 MAXVALUE 2147483647 START WITH 1 CACHE 1),
+	&quot;title&quot; text NOT NULL,
+	&quot;status&quot; text DEFAULT &#x27;todo&#x27; NOT NULL,
+	&quot;due_date&quot; date,
+	&quot;created_at&quot; timestamp with time zone DEFAULT now() NOT NULL,
+	&quot;updated_at&quot; timestamp with time zone DEFAULT now() NOT NULL,
+	&quot;completed_at&quot; timestamp with time zone,
+	&quot;version&quot; integer DEFAULT 1 NOT NULL,
+	CONSTRAINT &quot;tasks_title_check&quot; CHECK (length(&quot;tasks&quot;.&quot;title&quot;) BETWEEN 1 AND 100),
+	CONSTRAINT &quot;tasks_status_check&quot; CHECK (&quot;tasks&quot;.&quot;status&quot; IN (&#x27;todo&#x27;, &#x27;doing&#x27;, &#x27;done&#x27;))
+);
+--&gt; statement-breakpoint
+ALTER TABLE &quot;task_tags&quot; ADD CONSTRAINT &quot;task_tags_task_id_tasks_id_fk&quot; FOREIGN KEY (&quot;task_id&quot;) REFERENCES &quot;public&quot;.&quot;tasks&quot;(&quot;id&quot;) ON DELETE cascade ON UPDATE no action;--&gt; statement-breakpoint
+ALTER TABLE &quot;task_tags&quot; ADD CONSTRAINT &quot;task_tags_tag_id_tags_id_fk&quot; FOREIGN KEY (&quot;tag_id&quot;) REFERENCES &quot;public&quot;.&quot;tags&quot;(&quot;id&quot;) ON DELETE cascade ON UPDATE no action;--&gt; statement-breakpoint
+CREATE UNIQUE INDEX &quot;tasks_open_title&quot; ON &quot;tasks&quot; USING btree (&quot;title&quot;) WHERE &quot;tasks&quot;.&quot;status&quot; &lt;&gt; &#x27;done&#x27;;</pre>
+<ul><li>第32章で手で書いた SQL と、ほぼ同じものができています。drizzle-kit は SQL を<strong>作る</strong>だけで、<strong>中身は自分で読んで確かめます</strong>。</li><li><code>--&gt; statement-breakpoint</code> は、SQL の区切りの印です。</li><li><code>drizzle/meta/</code> には、今の形（<code>0000_snapshot.json</code>）と、マイグレーションの一覧（<code>_journal.json</code>）が入ります。次に <code>generate</code> したとき、この形と比べます。<strong>手で書き換えないでください。</strong></li></ul>
+<h3 id="s3-2">3.2 手を動かす: migrate で当てる</h3>
+<div class="sim" data-sim="te-s3-2-1"></div>
+<p><code>tags</code>・<code>task_tags</code>・<code>tasks</code> の3つの表ができています。済んだマイグレーションは、<code>drizzle</code> というスキーマの <code>__drizzle_migrations</code> の表に覚えています（第32章 8.1節の <code>schema_migrations</code> と同じ役目です）。</p>
+<pre class="code sh">$ docker compose exec postgres psql -U app -d ch33 -c &#x27;SELECT id, created_at FROM drizzle.__drizzle_migrations&#x27;</pre>
+<h3 id="s3-3">3.3 表の形を変えるときの手順</h3>
+<ol><li><code>schema.mjs</code> を書き換える（列を足す、など）。</li><li><code>npx drizzle-kit generate --name 何をしたか</code> で、新しい SQL のファイルを作る。</li><li>できた SQL を読んで確かめる。</li><li><code>npx drizzle-kit migrate</code>（か、アプリの起動のときの <code>migrate()</code>。7.2節）で当てる。</li><li>スキーマと <code>drizzle/</code> を、一緒に Git にコミットする。</li></ol>
+<p>第32章 8.1節と同じく、<strong>一度当てたマイグレーションのファイルは、書き換えません</strong>。直したいときは、新しいマイグレーションを足します（練習問題8）。</p>
+<div class="note"><p><code>npx drizzle-kit push</code> という、ファイルを作らずにデータベースを直接スキーマに合わせるコマンドもあります。試しに作るときには便利ですが、何をしたかが残らないので、この教材では使いません。</p></div>
+<h2 id="s4" data-toc="4. 読み書きする">4. 読み書きする</h2>
+<h3 id="s4-1">4.1 手を動かす: つないで、行を入れる</h3>
+<p><code>db.mjs</code> を作ります（完成形は <a href="#f-samples-db-mjs">samples/db.mjs</a>）。</p>
+<pre class="code js">import { drizzle } from &#x27;drizzle-orm/node-postgres&#x27;;
+import * as schema from &#x27;./schema.mjs&#x27;;
+
+// 第33章は、compose.yaml が作ったデータベース ch33 を使う（第32章の app とは別。tasks の名前がぶつからないように）
+export const DATABASE_URL = process.env.DATABASE_URL ?? &#x27;postgres://app:dev-only-password@127.0.0.1:5433/ch33&#x27;;
+
+// SQL_LOG=1 を付けて動かすと、Drizzle が送った SQL を表示する
+export const db = drizzle(DATABASE_URL, { schema, logger: process.env.SQL_LOG === &#x27;1&#x27; });
+
+// 中で使っている pg のプールを閉じる
+export const closeDb = () =&gt; db.$client.end();</pre>
+<div class="tbl"><table><tr><th>書いたもの</th><th>意味</th></tr><tr><td><code>drizzle(URL, { schema, logger })</code></td><td>中で <code>pg</code> のプール（第32章 5節）を作り、Drizzle の <code>db</code> を返す。<code>schema</code> は 5節の <code>db.query</code> で使う</td></tr><tr><td><code>logger: true</code></td><td>送った SQL を表示する。ここでは、<code>SQL_LOG=1</code> を付けて動かしたときだけ</td></tr><tr><td><code>db.$client</code></td><td>中の <code>pg</code> のプール。<code>end()</code> で接続を閉じる</td></tr></table></div>
+<p><code>seed.mjs</code> を作ります（完成形は <a href="#f-samples-seed-mjs">samples/seed.mjs</a>）。</p>
+<pre class="code js">import { sql } from &#x27;drizzle-orm&#x27;;
+import { closeDb, db } from &#x27;./db.mjs&#x27;;
+import { tags, taskTags, tasks } from &#x27;./schema.mjs&#x27;;
+
+// 全部消して、id の番号も 1 に戻してから入れる。Drizzle の関数に無い SQL は、db.execute(sql`…`) で送れる
+await db.execute(sql`TRUNCATE tasks, tags RESTART IDENTITY CASCADE`);
+
+const inserted = await db
+  .insert(tasks)
+  .values([
+    { title: &#x27;牛乳を買う&#x27;, status: &#x27;done&#x27;, dueDate: &#x27;2026-11-01&#x27;, completedAt: new Date(&#x27;2026-11-01T03:00:00Z&#x27;), version: 2 },
+    { title: &#x27;本を返す&#x27;, dueDate: &#x27;2026-11-12&#x27; },
+    { title: &#x27;部屋の掃除&#x27;, status: &#x27;doing&#x27;, dueDate: &#x27;2026-11-15&#x27;, version: 2 },
+    { title: &quot;Let&#x27;s ストレッチ&quot; },
+    { title: &#x27;報告書を書く&#x27;, dueDate: &#x27;2026-11-10&#x27; },
+  ])
+  .returning({ id: tasks.id, title: tasks.title });
+console.log(&#x27;タスク:&#x27;, inserted);
+
+const [home, urgent] = await db.insert(tags).values([{ name: &#x27;家&#x27; }, { name: &#x27;急ぎ&#x27; }]).returning();
+await db.insert(taskTags).values([
+  { taskId: inserted[1].id, tagId: home.id },
+  { taskId: inserted[2].id, tagId: home.id },
+  { taskId: inserted[4].id, tagId: urgent.id },
+]);
+console.log(&#x27;タグ:&#x27;, [home, urgent]);
+
+await closeDb();</pre>
+<div class="sim" data-sim="te-s4-1-1"></div>
+<div class="tbl"><table><tr><th>書いたもの</th><th>SQL では</th></tr><tr><td><code>db.insert(tasks).values({ … })</code></td><td><code>INSERT INTO tasks (…) VALUES (…)</code>。配列を渡すと、何行も1回で</td></tr><tr><td><code>.returning()</code></td><td><code>RETURNING *</code>。<code>.returning({ id: tasks.id })</code> なら、その列だけ</td></tr><tr><td><code>db.execute(sql\</code>…\<code>)</code></td><td>Drizzle の関数に無い SQL を、そのまま送る</td></tr></table></div>
+<ul><li>渡さなかった列（<code>status</code>・<code>createdAt</code> など）は、表の <code>DEFAULT</code> が入ります。</li><li>渡す値は、Drizzle が <code>$1</code>・<code>$2</code> にして送ります。<code>&quot;Let&#x27;s ストレッチ&quot;</code> の <code>&#x27;</code> も、そのまま入ります。</li></ul>
+<h3 id="s4-2">4.2 手を動かす: 選ぶ・変える</h3>
+<p><code>queries.mjs</code> を作ります（完成形は <a href="#f-samples-queries-mjs">samples/queries.mjs</a>）。</p>
+<pre class="code js">import { and, asc, count, desc, eq, ilike, isNotNull, lt, ne, sql } from &#x27;drizzle-orm&#x27;;
+import { closeDb, db } from &#x27;./db.mjs&#x27;;
+import { tasks } from &#x27;./schema.mjs&#x27;;
+
+// SELECT title, due_date FROM tasks WHERE status &lt;&gt; &#x27;done&#x27; AND due_date IS NOT NULL ORDER BY due_date
+const open = await db
+  .select({ title: tasks.title, dueDate: tasks.dueDate })
+  .from(tasks)
+  .where(and(ne(tasks.status, &#x27;done&#x27;), isNotNull(tasks.dueDate)))
+  .orderBy(asc(tasks.dueDate));
+console.log(&#x27;締め切りのある、終わっていないタスク:&#x27;, open);
+
+// 組み立てたクエリは、await する前なら .toSQL() で SQL を見られる
+const query = db.select().from(tasks).where(ilike(tasks.title, &#x27;%let%&#x27;)).limit(5);
+console.log(&#x27;toSQL:&#x27;, query.toSQL());
+console.log(&#x27;結果:&#x27;, await query);
+
+// GROUP BY と count()
+console.log(&#x27;status ごと:&#x27;, await db.select({ status: tasks.status, n: count() }).from(tasks).groupBy(tasks.status).orderBy(desc(count())));
+
+// UPDATE … WHERE id = ? AND version = ? RETURNING …（第30章 5節の version）
+const [first] = await db.select().from(tasks).where(eq(tasks.title, &#x27;本を返す&#x27;));
+const renamed = await db
+  .update(tasks)
+  .set({ title: &#x27;図書館に本を返す&#x27;, version: sql`${tasks.version} + 1`, updatedAt: new Date() })
+  .where(and(eq(tasks.id, first.id), eq(tasks.version, first.version)))
+  .returning({ id: tasks.id, title: tasks.title, version: tasks.version });
+console.log(&#x27;変えた:&#x27;, renamed);
+
+// 同じ version でもう一度 → 1行も合わないので []
+console.log(&#x27;古い version で:&#x27;, await db.update(tasks).set({ title: &#x27;別の題名&#x27; }).where(and(eq(tasks.id, first.id), eq(tasks.version, first.version))).returning());
+
+// 締め切りが 2026-11-11 より前で、終わっていないもの
+console.log(&#x27;期限切れ:&#x27;, await db.select({ title: tasks.title }).from(tasks).where(and(lt(tasks.dueDate, &#x27;2026-11-11&#x27;), ne(tasks.status, &#x27;done&#x27;))));
+
+// 元に戻す
+await db.update(tasks).set({ title: &#x27;本を返す&#x27; }).where(eq(tasks.id, first.id));
+await closeDb();</pre>
+<div class="sim" data-sim="te-s4-2-1"></div>
+<div class="tbl"><table><tr><th>Drizzle</th><th>SQL</th></tr><tr><td><code>db.select().from(tasks)</code></td><td><code>SELECT * FROM tasks</code>（列は全部、JavaScript の名前で返る）</td></tr><tr><td><code>db.select({ title: tasks.title })</code></td><td><code>SELECT title</code>。結果のキーの名前は、自分で付けた <code>title</code></td></tr><tr><td><code>.where(eq(tasks.status, &#x27;todo&#x27;))</code></td><td><code>WHERE status = $1</code></td></tr><tr><td><code>ne</code>・<code>lt</code>・<code>gt</code>・<code>lte</code>・<code>gte</code></td><td><code>&lt;&gt;</code>・<code>&lt;</code>・<code>&gt;</code>・<code>&lt;=</code>・<code>&gt;=</code></td></tr><tr><td><code>isNull(列)</code>・<code>isNotNull(列)</code></td><td><code>IS NULL</code>・<code>IS NOT NULL</code></td></tr><tr><td><code>like(列, &#x27;%x%&#x27;)</code>・<code>ilike(列, &#x27;%x%&#x27;)</code></td><td><code>LIKE</code>・<code>ILIKE</code>（大文字と小文字を区別しない。第32章 練習問題1）</td></tr><tr><td><code>inArray(列, [ … ])</code></td><td><code>IN (…)</code></td></tr><tr><td><code>and(条件, 条件)</code>・<code>or(条件, 条件)</code></td><td><code>AND</code>・<code>OR</code></td></tr><tr><td><code>.orderBy(asc(列), desc(列))</code></td><td><code>ORDER BY 列 ASC, 列 DESC</code></td></tr><tr><td><code>.limit(5)</code></td><td><code>LIMIT 5</code></td></tr><tr><td><code>count()</code>・<code>.groupBy(列)</code></td><td><code>count(*)</code>・<code>GROUP BY</code>。Drizzle の <code>count()</code> は <strong>number</strong> で返る（第32章の <code>::int</code> が要らない）</td></tr><tr><td><code>db.update(tasks).set({ … }).where(…)</code></td><td><code>UPDATE tasks SET … WHERE …</code></td></tr><tr><td><code>sql\</code>${tasks.version} + 1``</td><td><code>version + 1</code>（データベースの中で計算する。第32章 6.2節）</td></tr><tr><td><code>db.delete(tasks).where(…)</code></td><td><code>DELETE FROM tasks WHERE …</code></td></tr><tr><td><code>クエリ.toSQL()</code></td><td><code>await</code> する前のクエリから、送る SQL と値を取り出す（送らない）</td></tr></table></div>
+<p>送った SQL を全部見たいときは、<code>SQL_LOG=1</code> を前に付けて動かします（<code>db.mjs</code> の <code>logger</code>）。</p>
+<div class="sim" data-sim="te-s4-2-2"></div>
+<p><strong>気をつけること</strong>（練習問題4で確かめます）:</p>
+<ul><li><code>db.update(tasks).set({ … })</code> に <code>.where()</code> を付け忘れると、<strong>全部の行</strong>が変わります。<code>db.delete(tasks)</code> も同じです。Drizzle は止めてくれません。</li><li><code>.where(undefined)</code> は「条件なし」になります。<code>and()</code> に1つも条件を渡さないと <code>undefined</code> が返るので、条件を組み立てるときは気をつけます。</li><li><code>.set({ titel: &#x27;x&#x27; })</code> のように、無い列の名前を渡しても、Drizzle はエラーにせず、<strong>黙って捨てます</strong>。</li></ul>
+<div class="fig" id="tosql-run">
+  <div class="fig-title">動かす: クエリを組み立てて、送る SQL を見る</div>
+  <p class="fig-note">教材と同じ drizzle-orm 0.45.4 を、ページの中で動かします。データベースにはつながず（<code>drizzle.mock()</code>）、<code>toSQL()</code> で「送るはずの SQL と値」だけを見ます。<code>samples/schema.mjs</code> を前に入れてあるので、<code>tasks</code>・<code>tags</code>・<code>taskTags</code> と、<code>eq</code>・<code>and</code> などはそのまま使えます。3. と 4. で、Drizzle が止めてくれない書き方も確かめてください（4.2節の注意）。</p>
+  <div class="runner" data-name="tosql.mjs"><textarea aria-label="toSQL を試すコード">// データベースにつながない db（drizzle.mock()）で、クエリを組み立てて toSQL() で見る
+const db = drizzle.mock({ schema });
+const show = (label, query) =&gt; console.log(label, query.toSQL());
+
+// 4.2節: 締め切りのある、終わっていないタスク
+show('1.', db.select({ title: tasks.title, dueDate: tasks.dueDate })
+  .from(tasks)
+  .where(and(ne(tasks.status, 'done'), isNotNull(tasks.dueDate)))
+  .orderBy(asc(tasks.dueDate)));
+
+// 4.2節: version を確かめて変える
+show('2.', db.update(tasks)
+  .set({ title: '図書館に本を返す', version: sql`${tasks.version} + 1` })
+  .where(and(eq(tasks.id, 2), eq(tasks.version, 1)))
+  .returning({ id: tasks.id, version: tasks.version }));
+
+// 4.2節の注意: 無い列の名前（titel）は黙って捨てられる
+show('3.', db.update(tasks).set({ titel: 'x', version: 2 }).where(eq(tasks.id, 2)));
+
+// 4.2節の注意: and() に条件が1つも無いと undefined。where(undefined) は WHERE なし
+const filters = [];
+show('4.', db.delete(tasks).where(and(...filters)));
+
+// 5節: db.query の with は、つながった表も 1 つの SQL で読む
+show('5.', db.query.tasks.findMany({ columns: { title: true }, with: { taskTags: { with: { tag: true } } } }));</textarea><script type="text/plain" class="prelude">const { and, asc, count, desc, eq, ilike, isNotNull, lt, ne, sql, relations, getTableColumns, drizzle } = Drizzle;
+const { check, date, integer, pgTable, primaryKey, text, timestamp, uniqueIndex } = Drizzle.pgCore;
+// 第33章 2節で書く、Drizzle のスキーマ（テーブルの形を JavaScript で書いたもの）の完成形
+// 使い方: import { tasks, tags, taskTags } from './schema.mjs';
+
+// pgTable('表の名前', { JavaScript の名前: 列の型('列の名前') … }, (表) => [制約・インデックス])
+const tasks = pgTable(
+  'tasks',
+  {
+    id: integer().primaryKey().generatedAlwaysAsIdentity(),
+    title: text().notNull(),
+    status: text().notNull().default('todo'),
+    dueDate: date('due_date'), // date は '2026-11-12' の文字列のまま（第32章 4.2節の落とし穴が無い）
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+    completedAt: timestamp('completed_at', { withTimezone: true }),
+    version: integer().notNull().default(1),
+  },
+  (t) => [
+    check('tasks_title_check', sql`length(${t.title}) BETWEEN 1 AND 100`),
+    check('tasks_status_check', sql`${t.status} IN ('todo', 'doing', 'done')`),
+    uniqueIndex('tasks_open_title').on(t.title).where(sql`${t.status} <> 'done'`),
+  ],
+);
+
+const tags = pgTable('tags', {
+  id: integer().primaryKey().generatedAlwaysAsIdentity(),
+  name: text().notNull().unique(),
+});
+
+const taskTags = pgTable(
+  'task_tags',
+  {
+    taskId: integer('task_id')
+      .notNull()
+      .references(() => tasks.id, { onDelete: 'cascade' }),
+    tagId: integer('tag_id')
+      .notNull()
+      .references(() => tags.id, { onDelete: 'cascade' }),
+  },
+  (t) => [primaryKey({ columns: [t.taskId, t.tagId] })],
+);
+
+// 表どうしのつながり（5節の db.query の with で使う）。SQL の外部キーとは別に、Drizzle に教える
+const tasksRelations = relations(tasks, ({ many }) => ({
+  taskTags: many(taskTags),
+}));
+const tagsRelations = relations(tags, ({ many }) => ({
+  taskTags: many(taskTags),
+}));
+const taskTagsRelations = relations(taskTags, ({ one }) => ({
+  task: one(tasks, { fields: [taskTags.taskId], references: [tasks.id] }),
+  tag: one(tags, { fields: [taskTags.tagId], references: [tags.id] }),
+}));
+const schema = { tasks, tags, taskTags, tasksRelations, tagsRelations, taskTagsRelations };
+</script></div>
+</div>
+<h2 id="s5" data-toc="5. つながった表と N+1">5. つながった表と N+1</h2>
+<h3 id="s5-1">5.1 手を動かす: SQL を何回送っているか数える</h3>
+<p>「全部のタスクと、そのタグ」を、3つのやり方で読みます。<code>relations.mjs</code> を作ります（完成形は <a href="#f-samples-relations-mjs">samples/relations.mjs</a>）。</p>
+<pre class="code js">import { drizzle } from &#x27;drizzle-orm/node-postgres&#x27;;
+import { asc, eq } from &#x27;drizzle-orm&#x27;;
+import { DATABASE_URL } from &#x27;./db.mjs&#x27;;
+import * as schema from &#x27;./schema.mjs&#x27;;
+import { tags, taskTags, tasks } from &#x27;./schema.mjs&#x27;;
+
+// 送った SQL の数を数える logger
+let queries = 0;
+const db = drizzle(DATABASE_URL, { schema, logger: { logQuery: () =&gt; queries++ } });
+async function measure(label, fn) {
+  queries = 0;
+  const result = await fn();
+  console.log(`${label}: SQL ${queries} 回`, JSON.stringify(result));
+}
+
+// 1. タスクを読んでから、タスクごとにタグを読む（タスクが N 個なら、1 + N 回）
+await measure(&#x27;1. タスクごとに読む &#x27;, async () =&gt; {
+  const list = await db.select({ id: tasks.id, title: tasks.title }).from(tasks).orderBy(asc(tasks.id));
+  for (const t of list) {
+    const rows = await db.select({ name: tags.name }).from(taskTags).innerJoin(tags, eq(tags.id, taskTags.tagId)).where(eq(taskTags.taskId, t.id));
+    t.tags = rows.map((r) =&gt; r.name);
+  }
+  return list;
+});
+
+// 2. JOIN で1回に読み、JavaScript でまとめる
+await measure(&#x27;2. JOIN で1回      &#x27;, async () =&gt; {
+  const rows = await db
+    .select({ id: tasks.id, title: tasks.title, tag: tags.name })
+    .from(tasks)
+    .leftJoin(taskTags, eq(taskTags.taskId, tasks.id))
+    .leftJoin(tags, eq(tags.id, taskTags.tagId))
+    .orderBy(asc(tasks.id), asc(tags.name));
+  const byId = new Map();
+  for (const r of rows) {
+    if (!byId.has(r.id)) byId.set(r.id, { id: r.id, title: r.title, tags: [] });
+    if (r.tag !== null) byId.get(r.id).tags.push(r.tag);
+  }
+  return [...byId.values()];
+});
+
+// 3. relations を使う db.query（Drizzle が1つの SQL にしてくれる）
+await measure(&#x27;3. db.query の with &#x27;, async () =&gt; {
+  const list = await db.query.tasks.findMany({
+    columns: { id: true, title: true },
+    with: { taskTags: { columns: {}, with: { tag: { columns: { name: true } } } } },
+    orderBy: (t, { asc }) =&gt; [asc(t.id)],
+  });
+  return list.map((t) =&gt; ({ id: t.id, title: t.title, tags: t.taskTags.map((x) =&gt; x.tag.name) }));
+});
+
+await db.$client.end();</pre>
+<div class="sim" data-sim="te-s5-1-1"></div>
+<p>結果は同じですが、1つ目は SQL を 6 回送っています。タスクの一覧で1回、タスクごとに1回ずつ（5回）です。タスクが N 個なら 1 + N 回になるので、これを <strong>N+1 の問題</strong>と呼びます。</p>
+<ul><li>1回の SQL には、ネットワークの往復の時間がかかります（同じ Mac の中でも 0.1〜1 ミリ秒、別のサーバなら数ミリ秒）。タスクが 1000 個なら 1001 回です。</li><li>ORM を使うと、<code>for</code> の中で <code>await db.select()…</code> を書きやすいので、N+1 が起きやすくなります。「<code>for</code> の中に <code>await db.</code>」を見たら、疑ってください。</li></ul>
+<div class="tbl"><table><tr><th>直し方</th><th>書き方</th></tr><tr><td>JOIN で1回に読み、JavaScript でまとめる</td><td><code>.leftJoin(表, eq(…))</code>。<code>LEFT JOIN</code> なので、タグの無いタスクも残る（第30章 1節）</td></tr><tr><td>relations を使う <code>db.query</code></td><td><code>db.query.tasks.findMany({ with: { taskTags: { with: { tag: true } } } })</code>。Drizzle が1つの SQL にする</td></tr><tr><td><code>inArray</code> でまとめて読む</td><td>一覧の id を集め、<code>where(inArray(taskTags.taskId, ids))</code> で1回に（SQL は 2 回）</td></tr></table></div>
+<p><code>db.query</code> は、2節で書いた <code>relations</code> を使います。<code>columns</code> で欲しい列を選び、<code>with</code> でつながった表を付けます。</p>
+<h2 id="s6" data-toc="6. トランザクションとエラー">6. トランザクションとエラー</h2>
+<h3 id="s6-1">6.1 手を動かす: db.transaction と err.cause</h3>
+<p><code>tx.mjs</code> を作ります（完成形は <a href="#f-samples-tx-mjs">samples/tx.mjs</a>）。</p>
+<pre class="code js">import { count, eq } from &#x27;drizzle-orm&#x27;;
+import { closeDb, db } from &#x27;./db.mjs&#x27;;
+import { tags, taskTags, tasks } from &#x27;./schema.mjs&#x27;;
+
+const countTasks = async () =&gt; (await db.select({ n: count() }).from(tasks))[0].n;
+console.log(&#x27;最初:&#x27;, await countTasks());
+
+// db.transaction(async (tx) =&gt; { … }) の中では、db の代わりに tx を使う。例外を投げると ROLLBACK
+try {
+  await db.transaction(async (tx) =&gt; {
+    const [t] = await tx.insert(tasks).values({ title: &#x27;窓を拭く&#x27; }).returning();
+    const [g] = await tx.insert(tags).values({ name: &#x27;掃除&#x27; }).onConflictDoNothing().returning();
+    console.log(&#x27;トランザクションの中:&#x27;, t.id, g);
+    await tx.insert(tasks).values({ title: &#x27;本を返す&#x27; }); // 終わっていない「本を返す」がもうある → 23505
+  });
+} catch (err) {
+  // Drizzle は、pg のエラーを DrizzleQueryError で包む。元のエラーは err.cause
+  console.log(&#x27;失敗:&#x27;, err.constructor.name);
+  console.log(&#x27;  err.cause.code:&#x27;, err.cause?.code, &#x27; err.cause.constraint:&#x27;, err.cause?.constraint);
+}
+console.log(&#x27;取り消された後:&#x27;, await countTasks(), &#x27; タグ「掃除」:&#x27;, await db.select().from(tags).where(eq(tags.name, &#x27;掃除&#x27;)));
+
+// 自分の判断で取り消すときは tx.rollback()（例外を投げて抜ける）
+try {
+  await db.transaction(async (tx) =&gt; {
+    await tx.delete(taskTags);
+    const left = (await tx.select({ n: count() }).from(taskTags))[0].n;
+    if (left === 0) tx.rollback(); // やっぱりやめる
+  });
+} catch (err) {
+  console.log(&#x27;rollback():&#x27;, err.constructor.name);
+}
+console.log(&#x27;task_tags:&#x27;, (await db.select({ n: count() }).from(taskTags))[0].n, &#x27;行（消えていない）&#x27;);
+await closeDb();</pre>
+<div class="sim" data-sim="te-s6-1-1"></div>
+<div class="tbl"><table><tr><th>書いたもの</th><th>意味</th></tr><tr><td><code>db.transaction(async (tx) =&gt; { … })</code></td><td>プールから接続を1本借りて <code>BEGIN</code>。関数が終われば <code>COMMIT</code>、例外なら <code>ROLLBACK</code> して投げ直す。最後に接続を返す（第32章 6.1節の <code>withTransaction</code> と同じ）</td></tr><tr><td><code>tx.insert(…)</code></td><td>中では、<code>db</code> の代わりに <strong><code>tx</code></strong> を使う。<code>db</code> を使うと、別の接続で、トランザクションの外で動いてしまう</td></tr><tr><td><code>.onConflictDoNothing()</code></td><td><code>ON CONFLICT DO NOTHING</code>（もうあれば、何もしない）</td></tr><tr><td><code>err.cause</code></td><td>Drizzle は、<code>pg</code> のエラーを <code>DrizzleQueryError</code> で包んで投げる。元のエラー（<code>code</code>・<code>constraint</code> がある）は <code>err.cause</code></td></tr><tr><td><code>tx.rollback()</code></td><td>自分の判断で取り消す。<code>TransactionRollbackError</code> を投げて抜ける</td></tr></table></div>
+<ul><li><code>err.code</code> を見ても、<code>undefined</code> です。<strong><code>err.cause?.code</code></strong> で見分けます。第32章の <code>statusForPgError</code> には、<code>err.cause ?? err</code> を渡します（7.2節）。</li><li><code>err.message</code> には、送った SQL と値が入っています。利用者に見せないでください（第32章 7節の <code>err.detail</code> と同じ）。</li></ul>
+<h2 id="s7" data-toc="7. タスクの API を Drizzle に">7. タスクの API を Drizzle に</h2>
+<h3 id="s7-1">7.1 手を動かす: リポジトリの Drizzle 版</h3>
+<p><code>drizzle-task-repo.mjs</code> を作ります（完成形は <a href="#f-samples-drizzle-task-repo-mjs">samples/drizzle-task-repo.mjs</a>）。第32章の <code>pg-task-repo.mjs</code> と見比べてください。</p>
+<pre class="code js">import { and, asc, eq, getTableColumns } from &#x27;drizzle-orm&#x27;;
+import { tasks } from &#x27;./schema.mjs&#x27;;
+
+// timestamptz は Date で来るので、第5部と同じ ISO 8601 の文字列にする
+const iso = (d) =&gt; (d === null ? null : d.toISOString());
+
+function toTask(row) {
+  if (!row) return null;
+  return { ...row, createdAt: iso(row.createdAt), updatedAt: iso(row.updatedAt), completedAt: iso(row.completedAt) };
+}
+
+// tasks の列の JavaScript の名前（id は除く）。Drizzle は、知らない名前を黙って捨てるので、ここで断る
+const COLUMN_KEYS = Object.keys(getTableColumns(tasks)).filter((k) =&gt; k !== &#x27;id&#x27;);
+function pickColumns(fields) {
+  const out = {};
+  for (const [k, v] of Object.entries(fields)) {
+    if (k === &#x27;id&#x27;) continue;
+    if (!COLUMN_KEYS.includes(k)) throw new Error(`知らない項目です: ${k}`);
+    out[k] = v;
+  }
+  return out;
+}
+
+// db には、drizzle() の戻り値か、db.transaction が渡す tx のどちらを渡してもよい
+export function createDrizzleTaskRepo(db) {
+  return {
+    async list() {
+      return (await db.select().from(tasks).orderBy(asc(tasks.id))).map(toTask);
+    },
+
+    async get(id) {
+      const [row] = await db.select().from(tasks).where(eq(tasks.id, id));
+      return toTask(row);
+    },
+
+    async insert(fields) {
+      const [row] = await db.insert(tasks).values(pickColumns(fields)).returning();
+      return toTask(row);
+    },
+
+    async update(id, fields, { expectedVersion } = {}) {
+      const values = pickColumns(fields);
+      if (Object.keys(values).length === 0) return this.get(id);
+      const where = expectedVersion === undefined ? eq(tasks.id, id) : and(eq(tasks.id, id), eq(tasks.version, expectedVersion));
+      const [row] = await db.update(tasks).set(values).where(where).returning();
+      return toTask(row);
+    },
+
+    async remove(id, { expectedVersion } = {}) {
+      const where = expectedVersion === undefined ? eq(tasks.id, id) : and(eq(tasks.id, id), eq(tasks.version, expectedVersion));
+      const deleted = await db.delete(tasks).where(where).returning({ id: tasks.id });
+      return deleted.length &gt; 0;
+    },
+  };
+}</pre>
+<ul><li>関数の名前と、渡すもの・返すもの（<code>list</code>・<code>get</code>・<code>insert</code>・<code>update</code>・<code>remove</code>）は、第31・32章と同じです。リポジトリの形をそろえておくと、中身を取り替えても、API のプログラムは変えなくて済みます。</li><li><code>$1</code> の番号合わせ、<code>due_date</code> ↔ <code>dueDate</code> の変換が無くなりました。</li><li><code>getTableColumns(tasks)</code> は、表の列の <code>{ JavaScript の名前: 列 }</code> を返します。Drizzle は知らない名前を黙って捨てる（4.2節）ので、ここで断ります。</li><li><code>timestamptz</code> は <code>Date</code> で返るので、<code>toTask</code> で ISO 8601 の文字列にします（第32章と同じ）。</li></ul>
+<h3 id="s7-2">7.2 手を動かす: Drizzle に保存するタスクの API</h3>
+<p><code>server.mjs</code> を作ります。第32章の <code>server.mjs</code> から、上の方（つなぐ所・マイグレーション・リポジトリ）と、エラーの読み替えの1行だけを変えます（完成形は <a href="#f-samples-server-mjs">samples/server.mjs</a>。<code>pg-errors.mjs</code> は第32章と同じものを <a href="#f-samples-pg-errors-mjs">samples/pg-errors.mjs</a> からコピーします）。</p>
+<pre class="code js">import http from &#x27;node:http&#x27;;
+import path from &#x27;node:path&#x27;;
+import express from &#x27;express&#x27;;
+import { migrate } from &#x27;drizzle-orm/node-postgres/migrator&#x27;;
+import { db, closeDb } from &#x27;./db.mjs&#x27;;
+import { createDrizzleTaskRepo } from &#x27;./drizzle-task-repo.mjs&#x27;;
+import { statusForPgError } from &#x27;./pg-errors.mjs&#x27;;
+
+const PORT = 9447;
+// drizzle-kit generate で作った SQL のファイルを、まだなら動かす（済んだものは drizzle.__drizzle_migrations に覚える）
+await migrate(db, { migrationsFolder: path.join(import.meta.dirname, &#x27;drizzle&#x27;) });
+const repo = createDrizzleTaskRepo(db);
+
+class HttpError extends Error {
+  constructor(status, detail) {
+    super(detail);
+    this.status = status;
+  }
+}
+const parseId = (s) =&gt; (/^[1-9]\d{0,8}$/.test(s) ? Number(s) : null);
+
+function mustBeString(value, name, { nullable = false } = {}) {
+  if (typeof value === &#x27;string&#x27; || (nullable &amp;&amp; value === null)) return value;
+  throw new HttpError(422, `${name} は文字列で送ってください`);
+}
+
+const app = express();
+app.disable(&#x27;x-powered-by&#x27;);
+app.use(express.json());
+
+app.get(&#x27;/api/tasks&#x27;, async (req, res) =&gt; {
+  res.json(await repo.list());
+});
+
+app.get(&#x27;/api/tasks/:id&#x27;, async (req, res) =&gt; {
+  const id = parseId(req.params.id);
+  const task = id &amp;&amp; (await repo.get(id));
+  if (!task) throw new HttpError(404, `タスク ${req.params.id} はありません`);
+  res.json(task);
+});
+
+app.post(&#x27;/api/tasks&#x27;, async (req, res) =&gt; {
+  const title = mustBeString(req.body?.title, &#x27;title&#x27;);
+  const dueDate = mustBeString(req.body?.dueDate ?? null, &#x27;dueDate&#x27;, { nullable: true });
+  const task = await repo.insert({ title, dueDate });
+  res.status(201).location(`/api/tasks/${task.id}`).json(task);
+});
+
+app.patch(&#x27;/api/tasks/:id&#x27;, async (req, res) =&gt; {
+  const id = parseId(req.params.id);
+  const { version, title, status } = req.body ?? {};
+  if (!Number.isInteger(version)) throw new HttpError(400, &#x27;version（読んだときの版）を送ってください&#x27;);
+  const now = new Date();
+  const fields = { updatedAt: now, version: version + 1 };
+  if (title !== undefined) fields.title = mustBeString(title, &#x27;title&#x27;);
+  if (status !== undefined) {
+    fields.status = mustBeString(status, &#x27;status&#x27;);
+    fields.completedAt = status === &#x27;done&#x27; ? now : null;
+  }
+  const task = id &amp;&amp; (await repo.update(id, fields, { expectedVersion: version }));
+  if (task) return res.json(task);
+  if (!(id &amp;&amp; (await repo.get(id)))) throw new HttpError(404, `タスク ${req.params.id} はありません`);
+  throw new HttpError(409, &#x27;ほかの人が先に変えました。読み直してください&#x27;);
+});
+
+app.delete(&#x27;/api/tasks/:id&#x27;, async (req, res) =&gt; {
+  const id = parseId(req.params.id);
+  if (!(id &amp;&amp; (await repo.remove(id)))) throw new HttpError(404, `タスク ${req.params.id} はありません`);
+  res.sendStatus(204);
+});
+
+const DB_DETAIL = {
+  409: &#x27;ほかのデータとぶつかりました（同じ題名の、終わっていないタスクがあります）&#x27;,
+  422: &#x27;送られた値が決まりに合いません（題名は 1〜100 文字、status は todo・doing・done、dueDate は YYYY-MM-DD）&#x27;,
+};
+app.use((err, req, res, next) =&gt; {
+  // Drizzle は pg のエラーを DrizzleQueryError で包むので、元のエラー（err.cause）で見分ける
+  const dbStatus = statusForPgError(err.cause ?? err);
+  const known = err instanceof HttpError || err.expose === true;
+  const status = known ? err.status : (dbStatus ?? 500);
+  if (status === 500) console.error(err);
+  res.status(status).type(&#x27;application/problem+json&#x27;).json({
+    type: &#x27;about:blank&#x27;,
+    title: http.STATUS_CODES[status],
+    status,
+    detail: known ? err.message : (DB_DETAIL[dbStatus] ?? &#x27;サーバの中でエラーが起きました&#x27;),
+  });
+});
+
+const server = app.listen(PORT, &#x27;127.0.0.1&#x27;, () =&gt; console.log(`http://127.0.0.1:${PORT}/api/tasks で待っています（Ctrl+C で止める）`));
+
+process.on(&#x27;SIGINT&#x27;, () =&gt; {
+  server.close(async () =&gt; {
+    await closeDb();
+    process.exit(0);
+  });
+});</pre>
+<div class="tbl"><table><tr><th>変えた所</th><th>第32章</th><th>この章</th></tr><tr><td>つなぐ</td><td><code>createPool({ max: 10 })</code></td><td><code>db.mjs</code> の <code>db</code></td></tr><tr><td>マイグレーション</td><td>自分で書いた <code>migrate(pool, &#x27;migrations&#x27;)</code></td><td>Drizzle の <code>migrate(db, { migrationsFolder })</code>。3節の <code>drizzle/</code> を、まだなら当てる</td></tr><tr><td>リポジトリ</td><td><code>createPgTaskRepo(pool)</code></td><td><code>createDrizzleTaskRepo(db)</code></td></tr><tr><td>エラーの読み替え</td><td><code>statusForPgError(err)</code></td><td><code>statusForPgError(err.cause ?? err)</code></td></tr><tr><td>止める</td><td><code>pool.end()</code></td><td><code>closeDb()</code></td></tr></table></div>
+<div class="sim" data-sim="te-s7-2-1"></div>
+<p>別のターミナルで、第32章 8.3節と同じことを試します。</p>
+<div class="sim" data-sim="te-s7-2-2"></div>
+<p>（4.2節の <code>queries.mjs</code> で「本を返す」の version が 2 になっています。<code>node seed.mjs</code> で入れ直すと 1 に戻ります。）</p>
+<h2 id="s8" data-toc="8. ORM を使うか、SQL を書くか">8. ORM を使うか、SQL を書くか</h2>
+<div class="tbl"><table><tr><th>場面</th><th>向いているもの</th></tr><tr><td>ふつうの読み書き（1つの表、JOIN、条件の組み合わせ）</td><td>クエリビルダ。列の名前のまちがいに気づきやすく、条件を組み立てやすい</td></tr><tr><td>つながった表をまとめて読む</td><td><code>db.query</code> の <code>with</code>、か JOIN</td></tr><tr><td>ウィンドウ関数・<code>FOR UPDATE SKIP LOCKED</code>・複雑な集計</td><td><code>sql\</code>…\<code>` を混ぜる、か </code>db.execute(sql\<code>…\</code>)`。無理に ORM の関数で書かない</td></tr><tr><td>表の形を変える</td><td>drizzle-kit の <code>generate</code>（できた SQL は必ず読む）</td></tr></table></div>
+<p><code>sql\</code>…\<code>` の中の </code>${値}<code> も、文字列に埋め込まれず、</code>$1<code> として送られます。ただし、</code>sql.raw(文字列)` は、文字列をそのまま SQL に入れる（第31章 1節の、危ない書き方と同じ）ので、利用者から来た値には使いません。</p>
+<p>この教材の第6部の成果物は、第32章の <code>pg</code> のまま作ります（SQL を直接読み書きできることを優先）。Drizzle は、第10部以降で使う場面があります。</p>
+<h2 id="s9" data-toc="9. Flask との対応">9. Flask との対応</h2>
+<div class="tbl"><table><tr><th>やりたいこと</th><th>Flask（Python）</th><th>この章</th></tr><tr><td>ORM</td><td>SQLAlchemy（Flask-SQLAlchemy）</td><td>Drizzle ORM</td></tr><tr><td>表の形を書く</td><td><code>class Task(db.Model): title = db.Column(db.Text, nullable=False)</code></td><td><code>pgTable(&#x27;tasks&#x27;, { title: text().notNull() })</code></td></tr><tr><td>マイグレーションを作る</td><td>Alembic（Flask-Migrate）の <code>flask db migrate -m &quot;…&quot;</code></td><td><code>npx drizzle-kit generate --name …</code></td></tr><tr><td>マイグレーションを当てる</td><td><code>flask db upgrade</code></td><td><code>npx drizzle-kit migrate</code>、か <code>migrate(db, { migrationsFolder })</code></td></tr><tr><td>選ぶ</td><td><code>db.session.execute(db.select(Task).where(Task.status == &#x27;todo&#x27;))</code></td><td><code>db.select().from(tasks).where(eq(tasks.status, &#x27;todo&#x27;))</code></td></tr><tr><td>つながった表</td><td><code>relationship()</code>、<code>selectinload(Task.tags)</code>（N+1 を避ける）</td><td><code>relations()</code>、<code>db.query.tasks.findMany({ with: … })</code></td></tr><tr><td>トランザクション</td><td><code>db.session.commit()</code>・<code>rollback()</code></td><td><code>db.transaction(async (tx) =&gt; …)</code></td></tr><tr><td>送った SQL を見る</td><td><code>SQLALCHEMY_ECHO = True</code></td><td><code>logger: true</code></td></tr></table></div>
+<p>SQLAlchemy は、行を Python のオブジェクトにして、そのオブジェクトを書き換えると <code>commit()</code> で UPDATE を送る、という作りです（Unit of Work）。Drizzle は、そうした「オブジェクトの変化を見張る」仕組みを持たず、<code>db.update()</code> を呼んだときに UPDATE を送ります。送る SQL が見えやすいのが Drizzle、Python のオブジェクトとして扱いやすいのが SQLAlchemy です。</p>
+<h2 id="summary" data-toc="まとめ">まとめ</h2>
+<ul><li>ORM は、表の形を一度 JavaScript で書けば、SQL の組み立てと、列の名前の変換をしてくれる。ただし、送る SQL は <code>toSQL()</code> や <code>SQL_LOG=1</code> で確かめる。</li><li>スキーマは <code>pgTable(&#x27;表&#x27;, { 列 }, (t) =&gt; [制約])</code>。制約には名前を付ける。</li><li><code>npx drizzle-kit generate --name …</code> で SQL のファイルを作り、読んで確かめてから <code>migrate</code> で当てる。当てたファイルと <code>drizzle/meta/</code> は書き換えない。</li><li><code>db.select().from().where().orderBy()</code>・<code>db.insert().values().returning()</code>・<code>db.update().set().where()</code>・<code>db.delete().where()</code>。<code>where</code> の付け忘れ、<code>where(undefined)</code>、無い列の名前は、Drizzle が止めてくれない。</li><li><code>for</code> の中の <code>await db.…</code> は N+1。JOIN か <code>db.query</code> の <code>with</code> で、SQL の回数を減らす。</li><li><code>db.transaction(async (tx) =&gt; …)</code> の中では <code>tx</code> を使う。エラーは <code>DrizzleQueryError</code> に包まれるので、<code>err.cause.code</code> で見分ける。</li></ul>
+<h2 id="practice" data-toc="練習問題へ">練習問題</h2>
+<p><a href="#exercises">exercises/README.md</a> に8問あります（基本4問・応用3問・発展1問）。テストは PostgreSQL を使うので、先に <code>docker compose up -d --wait</code> で動かしておきます。解答は <a href="#exercises">solutions/README.md</a> です。</p>
+<h2 id="refs" data-toc="参考資料">参考資料</h2>
+<ul><li>Drizzle ORM 公式: <a href="https://orm.drizzle.team/docs/overview" target="_blank" rel="noopener">https://orm.drizzle.team/docs/overview</a> （「Schema」「Select」「Insert」「Update」「Delete」「Joins」「Query」「Transactions」）</li><li>Drizzle 公式「Migrations」: <a href="https://orm.drizzle.team/docs/migrations" target="_blank" rel="noopener">https://orm.drizzle.team/docs/migrations</a></li><li>Drizzle 公式「drizzle-kit generate」: <a href="https://orm.drizzle.team/docs/drizzle-kit-generate" target="_blank" rel="noopener">https://orm.drizzle.team/docs/drizzle-kit-generate</a></li><li>Drizzle 公式「Relational queries」: <a href="https://orm.drizzle.team/docs/rqb" target="_blank" rel="noopener">https://orm.drizzle.team/docs/rqb</a></li><li>SQLAlchemy 公式「ORM Quick Start」: <a href="https://docs.sqlalchemy.org/en/20/orm/quickstart.html" target="_blank" rel="noopener">https://docs.sqlalchemy.org/en/20/orm/quickstart.html</a></li><li>Alembic 公式「Tutorial」: <a href="https://alembic.sqlalchemy.org/en/latest/tutorial.html" target="_blank" rel="noopener">https://alembic.sqlalchemy.org/en/latest/tutorial.html</a></li></ul>
+<div class="pager"><a href="../../ch32-docker-postgres/html/index.html">← 前: 第32章 Docker と PostgreSQL</a><a href="../../README.md">次: 第6部 データベース →</a></div>
+</article>
+</section>
+<section class="view" id="view-exercises" data-view="exercises" hidden>
+<article>
+<h2 id="ex-top" data-toc="問題の一覧">第33章 練習問題</h2>
+<p>本文（<a href="#text">../README.md</a>）の「手を動かす」を終えてから取り組んでください。模範解答は <a href="#exercises">../solutions/README.md</a> にあります。
+この練習問題は <code>~/dev/part06/ch33-orm-drizzle/exercises/</code> で行います。最初に <code>cd exercises</code> で移動してください。</p>
+<div class="tbl"><table class="ex-table"><tr><th>問題</th><th>種類</th><th>テーマ</th><th>本文の節</th></tr><tr><td><a href="#ex1">1</a></td><td><span class="badge b-basic">基本</span></td><td>コメントの表のスキーマを書く</td><td>2</td></tr><tr><td><a href="#ex2">2</a></td><td><span class="badge b-basic">基本</span></td><td>クエリビルダで探す</td><td>4.2</td></tr><tr><td><a href="#ex3">3</a></td><td><span class="badge b-basic">基本</span></td><td>あるものだけ条件を付ける</td><td>4.2</td></tr><tr><td><a href="#ex4">4</a></td><td><span class="badge b-basic">基本</span></td><td>Drizzle が止めてくれないこと（調べる問題）</td><td>4.2, 5</td></tr><tr><td><a href="#ex5">5</a></td><td><span class="badge b-app">応用</span></td><td>タスクにタグを付ける（トランザクション・<code>with</code>）</td><td>5, 6</td></tr><tr><td><a href="#ex6">6</a></td><td><span class="badge b-app">応用</span></td><td>N+1 を直す</td><td>5</td></tr><tr><td><a href="#ex7">7</a></td><td><span class="badge b-app">応用</span></td><td>ページ分け・完了・題名の変更</td><td>4.2, 6</td></tr><tr><td><a href="#ex8">8</a></td><td><span class="badge b-adv">発展</span></td><td>列を足すマイグレーションを作る</td><td>3</td></tr></table></div>
+<p><strong>発展</strong>（8）は、少し長めの問題です。できなくても次の章に進んでかまいません。</p>
+<ul><li>テストは PostgreSQL を使います。先に <code>docker compose up -d --wait</code> で動かしておきます。動いていないと、<code>PostgreSQL につながりません</code> というエラーになります。</li><li>テストは、テストごとに PostgreSQL の中に新しい<strong>スキーマ</strong>（<code>test_</code> で始まる名前）を作り、そこに <code>tasks</code>・<code>tags</code>・<code>task_tags</code> と、本文 4.1節と同じ5つのタスク・2つのタグ（タスク 2・3 に「家」、5 に「急ぎ」）を入れてから、関数を呼びます。終わるとスキーマごと消します。本文で作った表には触りません（<a href="#f-exercises-drizzle-test-mjs">drizzle-test.mjs</a>。書き換えなくてよいファイルです）。</li><li>テストが渡す <code>db</code> は、本文 4.1節の <code>db</code> と同じように使えます（<code>db.select()</code>・<code>db.transaction()</code>・<code>db.query.tasks</code> …）。</li><li>表の形は、本文2節と同じ <a href="#f-exercises-schema-mjs">schema.mjs</a> を <code>import</code> して使います。<a href="#f-exercises-pg-errors-mjs">pg-errors.mjs</a> は、本文7.2節と同じ部品です。</li><li>問題4以外は、<code>○○.mjs</code> の「ここを書く」を埋め（問題8は手順に従い）、<code>node --test ○○.test.mjs</code> ですべてのテストが通れば完成です。</li></ul>
+<h3 id="ex-check" data-toc="模範解答の確かめ方">模範解答の確かめ方</h3>
+<div class="tbl"><table><tr><th>問題</th><th>解答のファイル</th><th>確かめ方（<code>~/dev/part06/ch33-orm-drizzle/exercises</code> で実行）</th></tr><tr><td>1</td><td><a href="#f-solutions-comments-schema-mjs">comments-schema.mjs</a></td><td><code>MODULE=../solutions/comments-schema.mjs node --test comments-schema.test.mjs</code></td></tr><tr><td>2</td><td><a href="#f-solutions-builder-queries-mjs">builder-queries.mjs</a></td><td><code>MODULE=../solutions/builder-queries.mjs node --test builder-queries.test.mjs</code></td></tr><tr><td>3</td><td><a href="#f-solutions-list-query-mjs">list-query.mjs</a></td><td><code>MODULE=../solutions/list-query.mjs node --test list-query.test.mjs</code></td></tr><tr><td>4</td><td>このページ</td><td>—</td></tr><tr><td>5</td><td><a href="#f-solutions-task-tags-mjs">task-tags.mjs</a></td><td><code>MODULE=../solutions/task-tags.mjs node --test task-tags.test.mjs</code></td></tr><tr><td>6</td><td><a href="#f-solutions-tag-report-mjs">tag-report.mjs</a></td><td><code>MODULE=../solutions/tag-report.mjs node --test tag-report.test.mjs</code></td></tr><tr><td>7</td><td><a href="#f-solutions-task-actions-mjs">task-actions.mjs</a></td><td><code>MODULE=../solutions/task-actions.mjs node --test task-actions.test.mjs</code></td></tr><tr><td>8</td><td><a href="#f-solutions-app-schema-mjs">app-schema.mjs</a>、<a href="#f-solutions-drizzle-0000-create-tasks-sql">drizzle/</a></td><td><code>MODULE=../solutions/app-schema.mjs node --test app-schema.test.mjs</code></td></tr></table></div>
+<p><code>MODULE=ファイル</code> を前に付けると、テストが読み込むファイルを、自分のものから模範解答に切り替えられます。どのテストも、先に <code>docker compose up -d --wait</code> で PostgreSQL を動かしておきます。<code>schema.mjs</code>・<code>pg-errors.mjs</code>・<code>drizzle-test.mjs</code> は、解答が <code>import</code> するので、<code>exercises/</code> と同じものを置いてあります。</p>
+<div class="toolbar"><button class="btn" id="open-all">解答をすべて開く</button><button class="btn" id="close-all">解答をすべて閉じる</button></div>
+<div class="ex" id="ex1">
+<h3 data-toc="1 コメントの表のスキーマを書く"><span class="badge b-basic">基本</span>問題1 コメントの表のスキーマを書く<label class="check"><input type="checkbox" data-done="ex1">できた</label></h3>
+<div class="meta">本文 2 ／ 使うファイル: <a href="#f-exercises-comments-schema-mjs">comments-schema.mjs</a>、<a href="#f-exercises-comments-schema-test-mjs">comments-schema.test.mjs</a></div>
+<p>第32章の練習問題2で SQL で書いた <code>comments</code> の表を、Drizzle のスキーマで <a href="#f-exercises-comments-schema-mjs">comments-schema.mjs</a> に書いてください（本文2節）。<code>export const comments = pgTable(…)</code> にします。</p>
+<div class="tbl"><table><tr><th>JavaScript の名前</th><th>列の名前</th><th>決まり</th></tr><tr><td><code>id</code></td><td><code>id</code></td><td>1, 2, 3, … と自動で付く主キー</td></tr><tr><td><code>taskId</code></td><td><code>task_id</code></td><td>整数。空にできない。<code>tasks</code> の <code>id</code> を指す。タスクを消すと、そのコメントも消える</td></tr><tr><td><code>body</code></td><td><code>body</code></td><td>文字列。空にできない。1〜500 文字（制約の名前は <code>comments_body_check</code>）</td></tr><tr><td><code>createdAt</code></td><td><code>created_at</code></td><td>タイムゾーン付きの日時。空にできない。入れなければ今の時刻</td></tr></table></div>
+<div class="sim" data-sim="ex-ex1-1"></div>
+<details class="hint"><summary>ヒント</summary><div class="inner"><ul><li>テストは、書いたスキーマから drizzle-kit に <code>CREATE TABLE</code> の SQL を作らせ、テスト用のスキーマで動かしてから、行を入れて確かめます。</li><li>本文2節の <code>taskTags</code> の <code>taskId</code> が、ほぼそのまま使えます。</li></ul></div></details>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<pre class="code js">export const comments = pgTable(
+  &#x27;comments&#x27;,
+  {
+    id: integer().primaryKey().generatedAlwaysAsIdentity(),
+    // references の中は「関数」にする（() =&gt; tasks.id）。表どうしが、どちらが先に書かれていても指せるように
+    taskId: integer(&#x27;task_id&#x27;)
+      .notNull()
+      .references(() =&gt; tasks.id, { onDelete: &#x27;cascade&#x27; }),
+    body: text().notNull(),
+    createdAt: timestamp(&#x27;created_at&#x27;, { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) =&gt; [check(&#x27;comments_body_check&#x27;, sql`length(${t.body}) BETWEEN 1 AND 500`)],
+);</pre>
+<ul><li><code>references(() =&gt; tasks.id, …)</code> は、外部キーの制約になります。drizzle-kit は、<code>comments_task_id_tasks_id_fk</code> という名前を付けます。</li><li><code>check</code> の中の <code>${t.body}</code> は、<code>&quot;comments&quot;.&quot;body&quot;</code> という列の名前になります。値ではないので、<code>$1</code> にはなりません。</li></ul>
+<div class="ans-file" id="f-solutions-comments-schema-mjs"><pre class="code js" data-cap="solutions/comments-schema.mjs">// 練習問題1 の模範解答
+import { sql } from &#x27;drizzle-orm&#x27;;
+import { check, integer, pgTable, text, timestamp } from &#x27;drizzle-orm/pg-core&#x27;;
+import { tasks } from &#x27;./schema.mjs&#x27;;
+
+export const comments = pgTable(
+  &#x27;comments&#x27;,
+  {
+    id: integer().primaryKey().generatedAlwaysAsIdentity(),
+    // references の中は「関数」にする（() =&gt; tasks.id）。表どうしが、どちらが先に書かれていても指せるように
+    taskId: integer(&#x27;task_id&#x27;)
+      .notNull()
+      .references(() =&gt; tasks.id, { onDelete: &#x27;cascade&#x27; }),
+    body: text().notNull(),
+    createdAt: timestamp(&#x27;created_at&#x27;, { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) =&gt; [check(&#x27;comments_body_check&#x27;, sql`length(${t.body}) BETWEEN 1 AND 500`)],
+);</pre></div>
+</div></details>
+</div>
+<div class="ex" id="ex2">
+<h3 data-toc="2 クエリビルダで探す"><span class="badge b-basic">基本</span>問題2 クエリビルダで探す<label class="check"><input type="checkbox" data-done="ex2">できた</label></h3>
+<div class="meta">本文 4.2 ／ 使うファイル: <a href="#f-exercises-builder-queries-mjs">builder-queries.mjs</a>、<a href="#f-exercises-builder-queries-test-mjs">builder-queries.test.mjs</a></div>
+<p>第32章の練習問題1の4つの関数を、<a href="#f-exercises-builder-queries-mjs">builder-queries.mjs</a> に、Drizzle のクエリビルダで書いてください（本文4.2節）。SQL を文字列で書かず、<code>sql</code> のタグ付きテンプレートや <code>db.execute</code> も使いません。</p>
+<div class="tbl"><table><tr><th>関数</th><th>返すもの</th></tr><tr><td><code>findByStatus(db, status)</code></td><td><code>status</code> が同じタスクの <code>title</code> の配列（<code>id</code> の順）</td></tr><tr><td><code>searchTitle(db, word)</code></td><td><code>title</code> に <code>word</code> を含むタスクの <code>{ id, title }</code> の配列（<code>id</code> の順）。英字の大文字と小文字は区別しない</td></tr><tr><td><code>countByStatus(db)</code></td><td><code>{ todo: 数, doing: 数, done: 数 }</code>。数は number。1つも無い status も <code>0</code></td></tr><tr><td><code>overdue(db, { date, limit })</code></td><td>終わっていなくて、<code>dueDate</code> が <code>date</code>（<code>&#x27;2026-11-13&#x27;</code> のような文字列）より前のタスクの <code>title</code> の配列（<code>dueDate</code> の順に、<code>limit</code> 個まで）</td></tr></table></div>
+<div class="sim" data-sim="ex-ex2-1"></div>
+<details class="hint"><summary>ヒント</summary><div class="inner"><ul><li><code>db.select({ title: tasks.title })</code> の結果は <code>[{ title: … }, …]</code> なので、<code>.map((r) =&gt; r.title)</code> で配列にします。</li><li>本文4.2節の表の <code>ilike</code>・<code>count()</code>・<code>groupBy</code>・<code>and</code>・<code>ne</code>・<code>lt</code>・<code>limit</code> を使います。</li></ul></div></details>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<pre class="code js">export async function findByStatus(db, status) {
+  const rows = await db.select({ title: tasks.title }).from(tasks).where(eq(tasks.status, status)).orderBy(asc(tasks.id));
+  return rows.map((r) =&gt; r.title);
+}
+
+export async function searchTitle(db, word) {
+  // ilike に渡す値も、Drizzle が $1 にして送る（「&#x27;」が入っていても大丈夫）
+  return db.select({ id: tasks.id, title: tasks.title }).from(tasks).where(ilike(tasks.title, `%${word}%`)).orderBy(asc(tasks.id));
+}
+
+export async function countByStatus(db) {
+  // Drizzle の count() は number で返る（第32章の ::int が要らない）
+  const rows = await db.select({ status: tasks.status, n: count() }).from(tasks).groupBy(tasks.status);
+  const counts = { todo: 0, doing: 0, done: 0 };
+  for (const r of rows) counts[r.status] = r.n;
+  return counts;
+}
+
+export async function overdue(db, { date, limit }) {
+  const rows = await db
+    .select({ title: tasks.title })
+    .from(tasks)
+    .where(and(ne(tasks.status, &#x27;done&#x27;), lt(tasks.dueDate, date)))
+    .orderBy(asc(tasks.dueDate))
+    .limit(limit);
+  return rows.map((r) =&gt; r.title);
+}</pre>
+<ul><li><code>searchTitle</code> は、<code>db.select()…</code> のクエリをそのまま <code>return</code> しています。<code>async</code> の関数の中で、<code>await</code> が付いていなくても、返したクエリは呼んだ側の <code>await</code> で送られます（Drizzle のクエリは <code>then</code> を持っているため）。</li><li><code>overdue</code> の <code>lt(tasks.dueDate, date)</code> は、<code>dueDate</code> が <code>NULL</code> の行では「分からない」になり、選ばれません（第29章）。</li></ul>
+<div class="ans-file" id="f-solutions-builder-queries-mjs"><pre class="code js" data-cap="solutions/builder-queries.mjs">// 練習問題2 の模範解答
+import { and, asc, count, eq, ilike, lt, ne } from &#x27;drizzle-orm&#x27;;
+import { tasks } from &#x27;./schema.mjs&#x27;;
+
+export async function findByStatus(db, status) {
+  const rows = await db.select({ title: tasks.title }).from(tasks).where(eq(tasks.status, status)).orderBy(asc(tasks.id));
+  return rows.map((r) =&gt; r.title);
+}
+
+export async function searchTitle(db, word) {
+  // ilike に渡す値も、Drizzle が $1 にして送る（「&#x27;」が入っていても大丈夫）
+  return db.select({ id: tasks.id, title: tasks.title }).from(tasks).where(ilike(tasks.title, `%${word}%`)).orderBy(asc(tasks.id));
+}
+
+export async function countByStatus(db) {
+  // Drizzle の count() は number で返る（第32章の ::int が要らない）
+  const rows = await db.select({ status: tasks.status, n: count() }).from(tasks).groupBy(tasks.status);
+  const counts = { todo: 0, doing: 0, done: 0 };
+  for (const r of rows) counts[r.status] = r.n;
+  return counts;
+}
+
+export async function overdue(db, { date, limit }) {
+  const rows = await db
+    .select({ title: tasks.title })
+    .from(tasks)
+    .where(and(ne(tasks.status, &#x27;done&#x27;), lt(tasks.dueDate, date)))
+    .orderBy(asc(tasks.dueDate))
+    .limit(limit);
+  return rows.map((r) =&gt; r.title);
+}</pre></div>
+</div></details>
+</div>
+<div class="ex" id="ex3">
+<h3 data-toc="3 あるものだけ条件を付ける"><span class="badge b-basic">基本</span>問題3 あるものだけ条件を付ける<label class="check"><input type="checkbox" data-done="ex3">できた</label></h3>
+<div class="meta">本文 4.2 ／ 使うファイル: <a href="#f-exercises-list-query-mjs">list-query.mjs</a>、<a href="#f-exercises-list-query-test-mjs">list-query.test.mjs</a></div>
+<p>一覧の API で、URL の <code>?status=todo&amp;q=本&amp;sort=dueDate</code> のように、来た条件だけで絞り込むことがよくあります。<a href="#f-exercises-list-query-mjs">list-query.mjs</a> の <code>listQuery(db, options)</code> を書いてください（本文4.2節）。</p>
+<ul><li>返すのは、<strong><code>await</code> する前のクエリ</strong>です（関数は <code>async</code> にしません）。テストは、返ったものを <code>await</code> して結果を見たり、<code>.toSQL()</code> で SQL を見たりします。</li><li>結果の行は <code>{ id, title, status, dueDate }</code> です。</li></ul>
+<div class="tbl"><table><tr><th><code>options</code></th><th>意味</th><th>渡されなければ</th></tr><tr><td><code>status</code></td><td><code>status</code> が同じもの</td><td>絞らない</td></tr><tr><td><code>q</code></td><td><code>title</code> に <code>q</code> を含むもの（大文字と小文字を区別しない）</td><td>絞らない</td></tr><tr><td><code>dueBefore</code></td><td><code>dueDate</code> が <code>dueBefore</code> より前のもの</td><td>絞らない</td></tr><tr><td><code>sort</code></td><td>並べる列。<code>SORTABLE</code>（書いてあります）の名前だけ使える。同じ値なら <code>id</code> の順</td><td><code>&#x27;id&#x27;</code></td></tr><tr><td><code>order</code></td><td><code>&#x27;asc&#x27;</code>（小さい順）か <code>&#x27;desc&#x27;</code>（大きい順）</td><td><code>&#x27;asc&#x27;</code></td></tr><tr><td><code>limit</code></td><td>1〜100 の整数</td><td><code>20</code></td></tr></table></div>
+<ul><li>何も渡されなければ、SQL に <code>WHERE</code> を付けません。</li><li><code>sort</code>・<code>order</code>・<code>limit</code> が決まりに合わなければ、データベースに何も送らずに <code>RangeError</code> を投げます。<code>sort</code> が <code>&#x27;toString&#x27;</code> のときも <code>RangeError</code> です。</li></ul>
+<div class="sim" data-sim="ex-ex3-1"></div>
+<details class="hint"><summary>ヒント</summary><div class="inner"><ul><li>条件を配列に1つずつ <code>push</code> し、<code>.where(and(...conditions))</code> に渡します。<code>and()</code> は、条件が1つも無ければ <code>undefined</code> を返し、<code>.where(undefined)</code> は <code>WHERE</code> を付けません（本文4.2節の「気をつけること」）。</li><li><code>asc</code> と <code>desc</code> は関数なので、<code>const direction = order === &#x27;asc&#x27; ? asc : desc;</code> のように、変数に入れて呼べます。</li><li><code>SORTABLE[sort]</code> を使う前に、<code>Object.hasOwn(SORTABLE, sort)</code> で、その名前を自分で書いたかを確かめます（<code>&#x27;toString&#x27;</code> は、どのオブジェクトも元から持っている名前です）。</li><li><code>.orderBy()</code> には、いくつでも並べ方を渡せます。</li></ul></div></details>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<pre class="code js">const SORTABLE = {
+  id: tasks.id,
+  title: tasks.title,
+  dueDate: tasks.dueDate,
+  createdAt: tasks.createdAt,
+};
+
+export function listQuery(db, { status, q, dueBefore, sort = &#x27;id&#x27;, order = &#x27;asc&#x27;, limit = 20 } = {}) {
+  // Object.hasOwn で調べる（SORTABLE[&#x27;toString&#x27;] のような、元から持っている名前を通さない）
+  if (!Object.hasOwn(SORTABLE, sort)) throw new RangeError(`並べ替えに使えない名前です: ${sort}`);
+  if (order !== &#x27;asc&#x27; &amp;&amp; order !== &#x27;desc&#x27;) throw new RangeError(`order は asc か desc です: ${order}`);
+  if (!Number.isInteger(limit) || limit &lt; 1 || limit &gt; 100) throw new RangeError(`limit は 1〜100 の整数です: ${limit}`);
+
+  // 条件は、渡されたものだけを配列に入れる。and() は、undefined を飛ばし、空なら WHERE を付けない
+  const conditions = [];
+  if (status !== undefined) conditions.push(eq(tasks.status, status));
+  if (q !== undefined) conditions.push(ilike(tasks.title, `%${q}%`));
+  if (dueBefore !== undefined) conditions.push(lt(tasks.dueDate, dueBefore));
+
+  const direction = order === &#x27;asc&#x27; ? asc : desc;
+  return db
+    .select({ id: tasks.id, title: tasks.title, status: tasks.status, dueDate: tasks.dueDate })
+    .from(tasks)
+    .where(and(...conditions))
+    .orderBy(direction(SORTABLE[sort]), asc(tasks.id)) // 同じ値のときの順を決めるため、最後に id
+    .limit(limit);
+}</pre>
+<ul><li>並べる列は、利用者から来た文字列を SQL に入れず、<code>SORTABLE</code> に自分で書いた列だけを使います（第31章 練習問題2と同じ考え方）。<code>Object.hasOwn</code> を使わずに <code>SORTABLE[sort]</code> だけで調べると、<code>&#x27;toString&#x27;</code> のような、どのオブジェクトも元から持っている名前が通ってしまいます。</li><li><code>limit</code> の確かめは、Drizzle の <code>.limit()</code> に変な値を渡さないためです。<code>&#x27;10&#x27;</code>（文字列）も断ります。</li></ul>
+<div class="ans-file" id="f-solutions-list-query-mjs"><pre class="code js" data-cap="solutions/list-query.mjs">// 練習問題3 の模範解答
+import { and, asc, desc, eq, ilike, lt } from &#x27;drizzle-orm&#x27;;
+import { tasks } from &#x27;./schema.mjs&#x27;;
+
+const SORTABLE = {
+  id: tasks.id,
+  title: tasks.title,
+  dueDate: tasks.dueDate,
+  createdAt: tasks.createdAt,
+};
+
+export function listQuery(db, { status, q, dueBefore, sort = &#x27;id&#x27;, order = &#x27;asc&#x27;, limit = 20 } = {}) {
+  // Object.hasOwn で調べる（SORTABLE[&#x27;toString&#x27;] のような、元から持っている名前を通さない）
+  if (!Object.hasOwn(SORTABLE, sort)) throw new RangeError(`並べ替えに使えない名前です: ${sort}`);
+  if (order !== &#x27;asc&#x27; &amp;&amp; order !== &#x27;desc&#x27;) throw new RangeError(`order は asc か desc です: ${order}`);
+  if (!Number.isInteger(limit) || limit &lt; 1 || limit &gt; 100) throw new RangeError(`limit は 1〜100 の整数です: ${limit}`);
+
+  // 条件は、渡されたものだけを配列に入れる。and() は、undefined を飛ばし、空なら WHERE を付けない
+  const conditions = [];
+  if (status !== undefined) conditions.push(eq(tasks.status, status));
+  if (q !== undefined) conditions.push(ilike(tasks.title, `%${q}%`));
+  if (dueBefore !== undefined) conditions.push(lt(tasks.dueDate, dueBefore));
+
+  const direction = order === &#x27;asc&#x27; ? asc : desc;
+  return db
+    .select({ id: tasks.id, title: tasks.title, status: tasks.status, dueDate: tasks.dueDate })
+    .from(tasks)
+    .where(and(...conditions))
+    .orderBy(direction(SORTABLE[sort]), asc(tasks.id)) // 同じ値のときの順を決めるため、最後に id
+    .limit(limit);
+}</pre></div>
+</div></details>
+</div>
+<div class="ex" id="ex4">
+<h3 data-toc="4 Drizzle が止めてくれないこと"><span class="badge b-basic">基本</span>問題4 Drizzle が止めてくれないこと（調べる問題）<label class="check"><input type="checkbox" data-done="ex4">できた</label></h3>
+<div class="meta">本文 4.2, 5 ／ 使うファイル: このページ</div>
+<p>次の問いに、文章で答えてください（本文4.2・5節）。確かめるときは、クエリに <code>.toSQL()</code> を付けて、<strong>送らずに</strong> SQL を見ます。<code>~/dev/part06/ch33-orm-drizzle</code> に、次のようなファイル <code>try4.mjs</code> を作って動かします。</p>
+<pre class="code js">import { and, eq } from &#x27;drizzle-orm&#x27;;
+import { closeDb, db } from &#x27;./db.mjs&#x27;;
+import { tasks } from &#x27;./schema.mjs&#x27;;
+
+console.log(db.update(tasks).set({ title: &#x27;x&#x27; }).toSQL());
+// ここに、確かめたいクエリを足す（await しない。.toSQL() を付ける）
+await closeDb();</pre>
+<ol><li><code>db.update(tasks).set({ title: &#x27;x&#x27; })</code> を <code>await</code> すると、何が起きますか。<code>toSQL()</code> の SQL を見て答えてください。</li><li>次の関数で、<code>ids</code> に <code>[]</code> が渡されると、何が起きますか。直すには、どうすればよいでしょうか。
+<pre class="code js">async function removeMany(db, ids) {
+  const conditions = ids.map((id) =&gt; eq(tasks.id, id));
+  await db.delete(tasks).where(or(...conditions)); // or も and と同じく、空なら undefined を返す
+}</pre></li><li><code>db.update(tasks).set({ titel: &#x27;図書館に本を返す&#x27; }).where(eq(tasks.id, 2))</code> の <code>toSQL()</code> は、どうなりますか。本文7.1節のリポジトリで <code>pickColumns</code> を書いたのはなぜですか。</li><li>本文5節の <code>relations.mjs</code> の1つ目の書き方で、タスクが 1000 個、1回の SQL の往復に 2 ミリ秒かかるとき、一覧を作るのに SQL の往復だけで何秒かかりますか。2つ目の書き方ならどうですか。</li><li><code>db.transaction(async (tx) =&gt; { … })</code> の中で、うっかり <code>tx</code> ではなく <code>db</code> を使って INSERT すると、トランザクションが ROLLBACK したとき、その行はどうなりますか。理由も書いてください。</li></ol>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<ol><li><code>toSQL()</code> は <code>{ sql: &#x27;update &quot;tasks&quot; set &quot;title&quot; = $1&#x27;, params: [ &#x27;x&#x27; ] }</code> で、<code>WHERE</code> がありません。<code>await</code> すると、<strong>全部のタスク</strong>の題名を <code>x</code> に変えようとします。この表では、終わっていないタスクの題名が重なるので <code>tasks_open_title</code>（23505）で失敗し、1つの SQL なので全部取り消されますが、その制約が無い表なら、全部の行が書き換わります。<code>update</code> と <code>delete</code> には、必ず <code>where</code> を付けます。</li><li><code>or()</code> は条件が1つも無いと <code>undefined</code> を返し、<code>.where(undefined)</code> は <code>WHERE</code> を付けないので、<code>DELETE FROM tasks</code> になり、<strong>全部のタスクが消えます</strong>（<code>task_tags</code> も <code>ON DELETE CASCADE</code> で消えます）。直し方は、先に <code>if (ids.length === 0) return;</code> で抜けるか、<code>inArray(tasks.id, ids)</code> を使うことです。Drizzle の <code>inArray</code> は、空の配列なら <code>where false</code>（1行も選ばない）にします。</li><li><code>{ sql: &#x27;update &quot;tasks&quot; set  where &quot;tasks&quot;.&quot;id&quot; = $1&#x27;, params: [ 2 ] }</code> になります。無い列の名前は黙って捨てられ、<code>SET</code> の後ろが空の SQL になります（送ると、文法のエラー）。<code>{ title: &#x27;a&#x27;, titel: &#x27;b&#x27; }</code> のように正しい名前と混ざっていると、エラーにもならず、<code>titel</code> だけが黙って無視されます。リポジトリの <code>pickColumns</code> は、知らない名前が来たら例外にして、このまちがいに気づけるようにしています。</li><li>1つ目は 1 + 1000 = 1001 回なので、1001 × 2 ミリ秒 = 約 2 秒です。2つ目は 1 回なので約 0.002 秒です（送る行の量が増える分は、ずっと小さい）。API の応答が 2 秒かかると、使う人は「遅い」と感じます。</li><li><code>db</code> で送った INSERT は、プールの<strong>別の接続</strong>で、トランザクションの外で動き、すぐに確定します。<code>tx</code> のトランザクションが ROLLBACK しても、その行は<strong>残ります</strong>。さらに、プールの接続が1本しか無いと、<code>tx</code> が接続を持ったまま <code>db</code> が空きを待ち続け、止まってしまうこともあります（第32章 5節）。</li></ol>
+
+</div></details>
+</div>
+<div class="ex" id="ex5">
+<h3 data-toc="5 タスクにタグを付ける"><span class="badge b-app">応用</span>問題5 タスクにタグを付ける<label class="check"><input type="checkbox" data-done="ex5">できた</label></h3>
+<div class="meta">本文 5, 6 ／ 使うファイル: <a href="#f-exercises-task-tags-mjs">task-tags.mjs</a>、<a href="#f-exercises-task-tags-test-mjs">task-tags.test.mjs</a></div>
+<p>第32章の練習問題5の3つの関数を、<a href="#f-exercises-task-tags-mjs">task-tags.mjs</a> に、Drizzle で書いてください（本文5・6節）。テストの表には、最初からタグ「家」「急ぎ」があります。</p>
+<div class="tbl"><table><tr><th>関数</th><th>仕様</th></tr><tr><td><code>setTags(db, taskId, names)</code></td><td>タスク <code>taskId</code> のタグを、<code>names</code>（タグの名前の配列）に<strong>置き換える</strong>。無いタグは作る。同じ名前が2回あっても1つ。付いたタグの名前を、名前の順に返す。無いタスクなら例外を投げ、タグも作らない</td></tr><tr><td><code>tagsOf(db, taskId)</code></td><td>タスク <code>taskId</code> のタグの名前の配列（名前の順）。無ければ <code>[]</code></td></tr><tr><td><code>tasksWithTags(db)</code></td><td>全部のタスクの <code>{ id, title, tags }</code> の配列（<code>id</code> の順）。<code>tags</code> はタグの名前の配列（名前の順）。<strong>SQL は 2 回まで</strong></td></tr></table></div>
+<div class="sim" data-sim="ex-ex5-1"></div>
+<details class="hint"><summary>ヒント</summary><div class="inner"><ul><li><code>setTags</code> は <code>db.transaction(async (tx) =&gt; { … })</code> の中で、<code>tx</code> を使って書きます。手順は「今のタグを外す（<code>task_tags</code> から消す）→ タグを作る（<code>.onConflictDoNothing()</code>）→ 名前でタグを読む（<code>inArray</code>）→ <code>task_tags</code> に入れる」です。無いタスクなら、最後の INSERT が外部キーのエラー（23503）になり、全部取り消されます。</li><li>重なりを除くのは <code>[...new Set(names)]</code> です。<code>names</code> が空なら、外すだけで <code>[]</code> を返します（空の配列を <code>values()</code> に渡すとエラーになります）。</li><li><code>tasksWithTags</code> は、本文5節の3つ目（<code>db.query.tasks.findMany</code> の <code>with</code>）か、2つ目（JOIN）を使います。</li></ul></div></details>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<pre class="code js">export async function setTags(db, taskId, names) {
+  const unique = [...new Set(names)];
+  // 途中で失敗したら（無いタスクなど）、作ったタグも消えるように、全部を1つのトランザクションで
+  return db.transaction(async (tx) =&gt; {
+    await tx.delete(taskTags).where(eq(taskTags.taskId, taskId));
+    if (unique.length === 0) return [];
+    // もうあるタグは作らない（ON CONFLICT DO NOTHING）
+    await tx
+      .insert(tags)
+      .values(unique.map((name) =&gt; ({ name })))
+      .onConflictDoNothing();
+    const rows = await tx.select().from(tags).where(inArray(tags.name, unique)).orderBy(asc(tags.name));
+    await tx.insert(taskTags).values(rows.map((tag) =&gt; ({ taskId, tagId: tag.id })));
+    return rows.map((tag) =&gt; tag.name);
+  });
+}
+
+export async function tagsOf(db, taskId) {
+  const rows = await db
+    .select({ name: tags.name })
+    .from(taskTags)
+    .innerJoin(tags, eq(tags.id, taskTags.tagId))
+    .where(eq(taskTags.taskId, taskId))
+    .orderBy(asc(tags.name));
+  return rows.map((r) =&gt; r.name);
+}
+
+export async function tasksWithTags(db) {
+  // relations を使う db.query は、with の分もまとめて1つの SQL にする
+  const list = await db.query.tasks.findMany({
+    columns: { id: true, title: true },
+    with: { taskTags: { columns: {}, with: { tag: { columns: { name: true } } } } },
+    orderBy: (t, { asc }) =&gt; [asc(t.id)],
+  });
+  return list.map((t) =&gt; ({ id: t.id, title: t.title, tags: t.taskTags.map((x) =&gt; x.tag.name).sort() }));
+}</pre>
+<ul><li><code>setTags</code> が無いタスクで失敗したとき、トランザクションの中で作ったタグ（<code>新しいタグ</code>）も、ROLLBACK で消えます。</li><li><code>tasksWithTags</code> の <code>db.query</code> は、<code>with</code> の分も合わせて SQL を1回だけ送ります。<code>with</code> の中の行の順は決まっていないので、JavaScript の <code>sort()</code> で名前の順にしています。</li></ul>
+<div class="ans-file" id="f-solutions-task-tags-mjs"><pre class="code js" data-cap="solutions/task-tags.mjs">// 練習問題5 の模範解答
+import { asc, eq, inArray } from &#x27;drizzle-orm&#x27;;
+import { tags, taskTags, tasks } from &#x27;./schema.mjs&#x27;;
+
+export async function setTags(db, taskId, names) {
+  const unique = [...new Set(names)];
+  // 途中で失敗したら（無いタスクなど）、作ったタグも消えるように、全部を1つのトランザクションで
+  return db.transaction(async (tx) =&gt; {
+    await tx.delete(taskTags).where(eq(taskTags.taskId, taskId));
+    if (unique.length === 0) return [];
+    // もうあるタグは作らない（ON CONFLICT DO NOTHING）
+    await tx
+      .insert(tags)
+      .values(unique.map((name) =&gt; ({ name })))
+      .onConflictDoNothing();
+    const rows = await tx.select().from(tags).where(inArray(tags.name, unique)).orderBy(asc(tags.name));
+    await tx.insert(taskTags).values(rows.map((tag) =&gt; ({ taskId, tagId: tag.id })));
+    return rows.map((tag) =&gt; tag.name);
+  });
+}
+
+export async function tagsOf(db, taskId) {
+  const rows = await db
+    .select({ name: tags.name })
+    .from(taskTags)
+    .innerJoin(tags, eq(tags.id, taskTags.tagId))
+    .where(eq(taskTags.taskId, taskId))
+    .orderBy(asc(tags.name));
+  return rows.map((r) =&gt; r.name);
+}
+
+export async function tasksWithTags(db) {
+  // relations を使う db.query は、with の分もまとめて1つの SQL にする
+  const list = await db.query.tasks.findMany({
+    columns: { id: true, title: true },
+    with: { taskTags: { columns: {}, with: { tag: { columns: { name: true } } } } },
+    orderBy: (t, { asc }) =&gt; [asc(t.id)],
+  });
+  return list.map((t) =&gt; ({ id: t.id, title: t.title, tags: t.taskTags.map((x) =&gt; x.tag.name).sort() }));
+}</pre></div>
+</div></details>
+</div>
+<div class="ex" id="ex6">
+<h3 data-toc="6 N+1 を直す"><span class="badge b-app">応用</span>問題6 N+1 を直す<label class="check"><input type="checkbox" data-done="ex6">できた</label></h3>
+<div class="meta">本文 5 ／ 使うファイル: <a href="#f-exercises-tag-report-mjs">tag-report.mjs</a>、<a href="#f-exercises-tag-report-test-mjs">tag-report.test.mjs</a></div>
+<p><a href="#f-exercises-tag-report-mjs">tag-report.mjs</a> の <code>slowReport(db)</code> は、タグごとに、付いているタスクの数と、終わっていないタスクの題名を返します。正しく動きますが、タグが N 個あると SQL を 1 + N 回送ります。同じ結果を返す <code>fastReport(db)</code> を、<strong>SQL 2 回まで</strong>で書いてください（本文5節）。</p>
+<pre class="code js">[
+  { tag: &#x27;家&#x27;, total: 2, open: [&#x27;本を返す&#x27;, &#x27;部屋の掃除&#x27;] },
+  { tag: &#x27;急ぎ&#x27;, total: 1, open: [&#x27;報告書を書く&#x27;] },
+]</pre>
+<ul><li>タグの名前の順。<code>open</code> は、タスクの <code>id</code> の順です。</li><li>タスクの付いていないタグも、<code>{ tag: &#x27;空&#x27;, total: 0, open: [] }</code> のように入ります。</li><li><code>slowReport</code> は書き換えないでください（テストが、答え合わせに使います）。</li></ul>
+<div class="sim" data-sim="ex-ex6-1"></div>
+<details class="hint"><summary>ヒント</summary><div class="inner"><ul><li><code>tags</code> から <code>leftJoin</code> で <code>task_tags</code>、<code>tasks</code> とつなぎ、1回で読みます。タスクの付いていないタグは、<code>title</code> と <code>status</code> が <code>null</code> の行が1つ来ます（第30章 1節）。</li><li>読んだ行を、<code>Map</code>（タグの名前 → <code>{ tag, total, open }</code>）にまとめます。<code>Map</code> は入れた順を覚えているので、SQL でタグの名前の順に並べておけば、<code>[...map.values()]</code> もその順になります。</li></ul></div></details>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<pre class="code js">export async function fastReport(db) {
+  // tags から LEFT JOIN でつなぐ（タスクの付いていないタグも1行残る。そのとき title と status は null）
+  const rows = await db
+    .select({ tag: tags.name, title: tasks.title, status: tasks.status })
+    .from(tags)
+    .leftJoin(taskTags, eq(taskTags.tagId, tags.id))
+    .leftJoin(tasks, eq(tasks.id, taskTags.taskId))
+    .orderBy(asc(tags.name), asc(tasks.id));
+  // 1回で読んだ行を、タグごとにまとめる（Map は入れた順を保つので、タグの名前の順のまま）
+  const byTag = new Map();
+  for (const r of rows) {
+    if (!byTag.has(r.tag)) byTag.set(r.tag, { tag: r.tag, total: 0, open: [] });
+    if (r.title === null) continue;
+    const entry = byTag.get(r.tag);
+    entry.total += 1;
+    if (r.status !== &#x27;done&#x27;) entry.open.push(r.title);
+  }
+  return [...byTag.values()];
+}</pre>
+<ul><li>SQL は1回です。<code>tags</code> から <code>leftJoin</code> しているので、タスクの付いていないタグ「空」も、<code>title</code> が <code>null</code> の1行として来ます。</li><li><code>orderBy(asc(tags.name), asc(tasks.id))</code> で、タグの名前の順と、タグの中のタスクの <code>id</code> の順を、SQL で決めています。</li></ul>
+<div class="ans-file" id="f-solutions-tag-report-mjs"><pre class="code js" data-cap="solutions/tag-report.mjs">// 練習問題6 の模範解答（slowReport は問題と同じ）
+import { asc, eq } from &#x27;drizzle-orm&#x27;;
+import { tags, taskTags, tasks } from &#x27;./schema.mjs&#x27;;
+
+// タグごとに { tag: タグの名前, total: 付いているタスクの数, open: 終わっていないタスクの title の配列（id の順） }
+// タグの名前の順。タスクが付いていないタグも total: 0、open: [] で入る
+// タグが N 個あると、SQL を 1 + N 回送る
+export async function slowReport(db) {
+  const allTags = await db.select().from(tags).orderBy(asc(tags.name));
+  const report = [];
+  for (const tag of allTags) {
+    const rows = await db
+      .select({ title: tasks.title, status: tasks.status })
+      .from(taskTags)
+      .innerJoin(tasks, eq(tasks.id, taskTags.taskId))
+      .where(eq(taskTags.tagId, tag.id))
+      .orderBy(asc(tasks.id));
+    report.push({ tag: tag.name, total: rows.length, open: rows.filter((r) =&gt; r.status !== &#x27;done&#x27;).map((r) =&gt; r.title) });
+  }
+  return report;
+}
+
+export async function fastReport(db) {
+  // tags から LEFT JOIN でつなぐ（タスクの付いていないタグも1行残る。そのとき title と status は null）
+  const rows = await db
+    .select({ tag: tags.name, title: tasks.title, status: tasks.status })
+    .from(tags)
+    .leftJoin(taskTags, eq(taskTags.tagId, tags.id))
+    .leftJoin(tasks, eq(tasks.id, taskTags.taskId))
+    .orderBy(asc(tags.name), asc(tasks.id));
+  // 1回で読んだ行を、タグごとにまとめる（Map は入れた順を保つので、タグの名前の順のまま）
+  const byTag = new Map();
+  for (const r of rows) {
+    if (!byTag.has(r.tag)) byTag.set(r.tag, { tag: r.tag, total: 0, open: [] });
+    if (r.title === null) continue;
+    const entry = byTag.get(r.tag);
+    entry.total += 1;
+    if (r.status !== &#x27;done&#x27;) entry.open.push(r.title);
+  }
+  return [...byTag.values()];
+}</pre></div>
+</div></details>
+</div>
+<div class="ex" id="ex7">
+<h3 data-toc="7 ページ分け・完了・題名の変更"><span class="badge b-app">応用</span>問題7 ページ分け・完了・題名の変更<label class="check"><input type="checkbox" data-done="ex7">できた</label></h3>
+<div class="meta">本文 4.2, 6 ／ 使うファイル: <a href="#f-exercises-task-actions-mjs">task-actions.mjs</a>、<a href="#f-exercises-task-actions-test-mjs">task-actions.test.mjs</a></div>
+<p><a href="#f-exercises-task-actions-mjs">task-actions.mjs</a> に、3つの関数を書いてください（本文4.2・6節）。</p>
+<div class="tbl"><table><tr><th>関数</th><th>仕様</th></tr><tr><td><code>listPage(db, { after = 0, limit })</code></td><td><code>id</code> が <code>after</code> より大きいタスクの <code>{ id, title }</code> を、<code>id</code> の順に <code>limit</code> 個。返すのは <code>{ items, next }</code>。続きがあれば <code>next</code> は <code>items</code> の最後の <code>id</code>、無ければ <code>null</code>。SQL は 1 回</td></tr><tr><td><code>complete(db, id, { expectedVersion })</code></td><td>version が <code>expectedVersion</code> のときだけ、<code>status</code> を <code>&#x27;done&#x27;</code>、<code>completedAt</code> と <code>updatedAt</code> を今の時刻にし、version を 1 増やす。変えたら <code>{ id, status, version, completedAt }</code>（<code>completedAt</code> は Date）、version が違う・タスクが無いなら <code>null</code></td></tr><tr><td><code>rename(db, id, title)</code></td><td>題名を変える。変えたら <code>{ ok: true, task: { id, title } }</code>。タスクが無ければ <code>{ ok: false, reason: &#x27;not-found&#x27; }</code>、終わっていない同じ題名があれば <code>&#x27;duplicate&#x27;</code>、題名が決まり（1〜100 文字）に合わなければ <code>&#x27;invalid&#x27;</code>。ほかのエラーは投げ直す</td></tr></table></div>
+<div class="sim" data-sim="ex-ex7-1"></div>
+<details class="hint"><summary>ヒント</summary><div class="inner"><ul><li><code>listPage</code> は、第30章 6節（キーセット）と同じく、<code>limit + 1</code> 個読んで、あふれたら続きがあると分かります。</li><li>version を 1 増やすのは、本文4.2節の <code>sql\</code>${tasks.version} + 1`` です。</li><li><code>rename</code> のエラーは <code>DrizzleQueryError</code> に包まれています。<code>err.cause?.code</code> を、<code>pg-errors.mjs</code> の <code>PG.UNIQUE_VIOLATION</code>・<code>PG.CHECK_VIOLATION</code> と比べます（本文6節）。</li></ul></div></details>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<pre class="code js">export async function listPage(db, { after = 0, limit }) {
+  // limit より1つ多く読み、あふれたら「続きがある」（第30章 6節）
+  const rows = await db
+    .select({ id: tasks.id, title: tasks.title })
+    .from(tasks)
+    .where(gt(tasks.id, after))
+    .orderBy(asc(tasks.id))
+    .limit(limit + 1);
+  const items = rows.slice(0, limit);
+  const next = rows.length &gt; limit ? items.at(-1).id : null;
+  return { items, next };
+}
+
+export async function complete(db, id, { expectedVersion }) {
+  const now = new Date();
+  const [row] = await db
+    .update(tasks)
+    // version + 1 はデータベースの中で計算させる（読んでから足すと、同時に動いたときに数え漏れる）
+    .set({ status: &#x27;done&#x27;, completedAt: now, updatedAt: now, version: sql`${tasks.version} + 1` })
+    .where(and(eq(tasks.id, id), eq(tasks.version, expectedVersion)))
+    .returning({ id: tasks.id, status: tasks.status, version: tasks.version, completedAt: tasks.completedAt });
+  return row ?? null;
+}
+
+export async function rename(db, id, title) {
+  try {
+    const [row] = await db.update(tasks).set({ title }).where(eq(tasks.id, id)).returning({ id: tasks.id, title: tasks.title });
+    return row ? { ok: true, task: row } : { ok: false, reason: &#x27;not-found&#x27; };
+  } catch (err) {
+    // Drizzle は pg のエラーを包んで投げる。元のエラー（code が入っている）は err.cause
+    const code = err.cause?.code;
+    if (code === PG.UNIQUE_VIOLATION) return { ok: false, reason: &#x27;duplicate&#x27; };
+    if (code === PG.CHECK_VIOLATION) return { ok: false, reason: &#x27;invalid&#x27; };
+    throw err; // 知らないエラーは、握りつぶさずに投げ直す
+  }
+}</pre>
+<ul><li><code>listPage</code> は、<code>count(*)</code> を別に数えずに、<code>limit + 1</code> 個読むだけで「続きがあるか」が分かります（第30章 6節）。</li><li><code>rename</code> で知らないエラー（たとえば <code>title</code> が <code>null</code> のときの 23502）を <code>{ ok: false }</code> にしてしまうと、バグに気づけなくなります。分かるものだけを読み替え、ほかは投げ直します。</li></ul>
+<div class="ans-file" id="f-solutions-task-actions-mjs"><pre class="code js" data-cap="solutions/task-actions.mjs">// 練習問題7 の模範解答
+import { and, asc, eq, gt, sql } from &#x27;drizzle-orm&#x27;;
+import { tasks } from &#x27;./schema.mjs&#x27;;
+import { PG } from &#x27;./pg-errors.mjs&#x27;;
+
+export async function listPage(db, { after = 0, limit }) {
+  // limit より1つ多く読み、あふれたら「続きがある」（第30章 6節）
+  const rows = await db
+    .select({ id: tasks.id, title: tasks.title })
+    .from(tasks)
+    .where(gt(tasks.id, after))
+    .orderBy(asc(tasks.id))
+    .limit(limit + 1);
+  const items = rows.slice(0, limit);
+  const next = rows.length &gt; limit ? items.at(-1).id : null;
+  return { items, next };
+}
+
+export async function complete(db, id, { expectedVersion }) {
+  const now = new Date();
+  const [row] = await db
+    .update(tasks)
+    // version + 1 はデータベースの中で計算させる（読んでから足すと、同時に動いたときに数え漏れる）
+    .set({ status: &#x27;done&#x27;, completedAt: now, updatedAt: now, version: sql`${tasks.version} + 1` })
+    .where(and(eq(tasks.id, id), eq(tasks.version, expectedVersion)))
+    .returning({ id: tasks.id, status: tasks.status, version: tasks.version, completedAt: tasks.completedAt });
+  return row ?? null;
+}
+
+export async function rename(db, id, title) {
+  try {
+    const [row] = await db.update(tasks).set({ title }).where(eq(tasks.id, id)).returning({ id: tasks.id, title: tasks.title });
+    return row ? { ok: true, task: row } : { ok: false, reason: &#x27;not-found&#x27; };
+  } catch (err) {
+    // Drizzle は pg のエラーを包んで投げる。元のエラー（code が入っている）は err.cause
+    const code = err.cause?.code;
+    if (code === PG.UNIQUE_VIOLATION) return { ok: false, reason: &#x27;duplicate&#x27; };
+    if (code === PG.CHECK_VIOLATION) return { ok: false, reason: &#x27;invalid&#x27; };
+    throw err; // 知らないエラーは、握りつぶさずに投げ直す
+  }
+}</pre></div>
+</div></details>
+</div>
+<div class="ex" id="ex8">
+<h3 data-toc="8 列を足すマイグレーションを作る"><span class="badge b-adv">発展</span>問題8 列を足すマイグレーションを作る<label class="check"><input type="checkbox" data-done="ex8">できた</label></h3>
+<div class="meta">本文 3 ／ 使うファイル: <a href="#f-exercises-app-schema-mjs">app-schema.mjs</a>、<a href="#f-exercises-app-schema-test-mjs">app-schema.test.mjs</a>、<a href="#f-exercises-drizzle-config-js">drizzle.config.js</a>、<a href="#f-exercises-drizzle-0000-create-tasks-sql">drizzle/</a></div>
+<p><a href="#f-exercises-app-schema-mjs">app-schema.mjs</a> には、<code>tasks</code> の表のスキーマがあり、<a href="#f-exercises-drizzle-0000-create-tasks-sql">drizzle/</a> には、それを作る最初のマイグレーション <code>0000_create_tasks.sql</code> があります（本番のデータベースに、もう当ててあるつもりで考えます）。この表に<strong>優先度</strong>の列を足し、drizzle-kit でマイグレーションを作ってください（本文3節）。</p>
+<div class="tbl"><table><tr><th>JavaScript の名前</th><th>列の名前</th><th>決まり</th></tr><tr><td><code>priority</code></td><td><code>priority</code></td><td>整数。空にできない。入れなければ <code>2</code>。1〜3 だけ（制約の名前は <code>tasks_priority_check</code>）</td></tr></table></div>
+<p>手順:</p>
+<ol><li><code>app-schema.mjs</code> の「ここに … を足す」の2か所を書きます。</li><li><code>exercises/</code> で、次のコマンドを打ちます。<code>exercises/</code> の <a href="#f-exercises-drizzle-config-js">drizzle.config.js</a> が読まれます（この問題では、データベースにはつなぎません）。
+<div class="sim" data-sim="ex-ex8-1"></div></li><li>できた <code>drizzle/0001_add_priority.sql</code> を読み、何をする SQL かを確かめます。</li><li>テストを動かします。テストは、<code>0000</code> を当てて行を入れてから <code>0001</code> を当て、今ある行の <code>priority</code> が <code>2</code> になることも確かめます。</li></ol>
+<div class="sim" data-sim="ex-ex8-2"></div>
+<ul><li><code>drizzle/</code> の中のファイルは、手で書き換えないでください。</li><li>まちがえて作ってしまったとき（名前を付け忘れた、2回作った など）は、<code>npx drizzle-kit drop</code> で、最後に作ったマイグレーションを選んで消してから、作り直します（<code>drop</code> は、ファイルと <code>drizzle/meta/</code> の記録を一緒に消すコマンドです。まだどこにも当てていないものにだけ使います）。</li></ul>
+<details class="hint"><summary>ヒント</summary><div class="inner"><ul><li><code>NOT NULL</code> の列を、行がもうある表に足すときは、<code>DEFAULT</code> が要ります。無いと、今ある行に入れる値が無いので、<code>ALTER TABLE</code> が失敗します。</li><li>制約は、本文2節の <code>check(&#x27;名前&#x27;, sql\</code>…\<code>)</code> です。<code>BETWEEN 1 AND 3</code> が使えます。</li><li>テストの「スキーマを最後に変えた後で generate してある」は、スキーマを書き換えた後に <code>generate</code> を忘れると失敗します。</li></ul></div></details>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<p><code>app-schema.mjs</code> に足すもの:</p>
+<pre class="code js">    // NOT NULL の列を、行がもうある表に足すときは、DEFAULT が要る（今ある行に入れる値）
+    priority: integer().notNull().default(2),</pre>
+<pre class="code js">    check(&#x27;tasks_priority_check&#x27;, sql`${t.priority} BETWEEN 1 AND 3`),</pre>
+<p><code>npx drizzle-kit generate --name add_priority</code> で作った <a href="#f-solutions-drizzle-0001-add-priority-sql">drizzle/0001_add_priority.sql</a>:</p>
+<pre class="code sql" data-cap="SQL">ALTER TABLE &quot;tasks&quot; ADD COLUMN &quot;priority&quot; integer DEFAULT 2 NOT NULL;--&gt; statement-breakpoint
+ALTER TABLE &quot;tasks&quot; ADD CONSTRAINT &quot;tasks_priority_check&quot; CHECK (&quot;tasks&quot;.&quot;priority&quot; BETWEEN 1 AND 3);</pre>
+<ul><li><code>ALTER TABLE … ADD COLUMN … DEFAULT 2 NOT NULL</code> で、今ある行には <code>2</code> が入ります。<code>DEFAULT</code> が無いと、今ある行の <code>priority</code> が <code>NULL</code> になり、<code>NOT NULL</code> に合わないので失敗します。</li><li><code>drizzle/meta/_journal.json</code> に <code>0001_add_priority</code> が足され、<code>0001_snapshot.json</code> に、足した後の形が入ります。次に <code>generate</code> するときは、この形と比べます。</li><li>模範解答の <code>drizzle/</code> は、<code>solutions/</code> で <code>npx drizzle-kit generate --name add_priority</code> を動かして作りました（<code>solutions/drizzle.config.js</code> を使います）。</li></ul>
+<div class="ans-file" id="f-solutions-app-schema-mjs"><pre class="code js" data-cap="solutions/app-schema.mjs">// 練習問題8 の模範解答（スキーマ）。drizzle/0001_add_priority.sql は、これを書いてから drizzle-kit generate で作った
+import { sql } from &#x27;drizzle-orm&#x27;;
+import { check, integer, pgTable, text, timestamp } from &#x27;drizzle-orm/pg-core&#x27;;
+
+export const tasks = pgTable(
+  &#x27;tasks&#x27;,
+  {
+    id: integer().primaryKey().generatedAlwaysAsIdentity(),
+    title: text().notNull(),
+    status: text().notNull().default(&#x27;todo&#x27;),
+    createdAt: timestamp(&#x27;created_at&#x27;, { withTimezone: true }).notNull().defaultNow(),
+    // NOT NULL の列を、行がもうある表に足すときは、DEFAULT が要る（今ある行に入れる値）
+    priority: integer().notNull().default(2),
+  },
+  (t) =&gt; [
+    check(&#x27;tasks_title_check&#x27;, sql`length(${t.title}) BETWEEN 1 AND 100`),
+    check(&#x27;tasks_status_check&#x27;, sql`${t.status} IN (&#x27;todo&#x27;, &#x27;doing&#x27;, &#x27;done&#x27;)`),
+    check(&#x27;tasks_priority_check&#x27;, sql`${t.priority} BETWEEN 1 AND 3`),
+  ],
+);</pre></div><div class="ans-file" id="f-solutions-drizzle-0000-create-tasks-sql"><pre class="code sql" data-cap="solutions/drizzle/0000_create_tasks.sql">CREATE TABLE &quot;tasks&quot; (
+	&quot;id&quot; integer PRIMARY KEY GENERATED ALWAYS AS IDENTITY (sequence name &quot;tasks_id_seq&quot; INCREMENT BY 1 MINVALUE 1 MAXVALUE 2147483647 START WITH 1 CACHE 1),
+	&quot;title&quot; text NOT NULL,
+	&quot;status&quot; text DEFAULT &#x27;todo&#x27; NOT NULL,
+	&quot;created_at&quot; timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT &quot;tasks_title_check&quot; CHECK (length(&quot;tasks&quot;.&quot;title&quot;) BETWEEN 1 AND 100),
+	CONSTRAINT &quot;tasks_status_check&quot; CHECK (&quot;tasks&quot;.&quot;status&quot; IN (&#x27;todo&#x27;, &#x27;doing&#x27;, &#x27;done&#x27;))
+);</pre></div><div class="ans-file" id="f-solutions-drizzle-0001-add-priority-sql"><pre class="code sql" data-cap="solutions/drizzle/0001_add_priority.sql">ALTER TABLE &quot;tasks&quot; ADD COLUMN &quot;priority&quot; integer DEFAULT 2 NOT NULL;--&gt; statement-breakpoint
+ALTER TABLE &quot;tasks&quot; ADD CONSTRAINT &quot;tasks_priority_check&quot; CHECK (&quot;tasks&quot;.&quot;priority&quot; BETWEEN 1 AND 3);</pre></div><div class="ans-file" id="f-solutions-drizzle-meta-0000-snapshot-json"><pre class="code js" data-cap="solutions/drizzle/meta/0000_snapshot.json">{
+  &quot;id&quot;: &quot;59a92647-94ab-4755-8975-47d6a84d9641&quot;,
+  &quot;prevId&quot;: &quot;00000000-0000-0000-0000-000000000000&quot;,
+  &quot;version&quot;: &quot;7&quot;,
+  &quot;dialect&quot;: &quot;postgresql&quot;,
+  &quot;tables&quot;: {
+    &quot;public.tasks&quot;: {
+      &quot;name&quot;: &quot;tasks&quot;,
+      &quot;schema&quot;: &quot;&quot;,
+      &quot;columns&quot;: {
+        &quot;id&quot;: {
+          &quot;name&quot;: &quot;id&quot;,
+          &quot;type&quot;: &quot;integer&quot;,
+          &quot;primaryKey&quot;: true,
+          &quot;notNull&quot;: true,
+          &quot;identity&quot;: {
+            &quot;type&quot;: &quot;always&quot;,
+            &quot;name&quot;: &quot;tasks_id_seq&quot;,
+            &quot;schema&quot;: &quot;public&quot;,
+            &quot;increment&quot;: &quot;1&quot;,
+            &quot;startWith&quot;: &quot;1&quot;,
+            &quot;minValue&quot;: &quot;1&quot;,
+            &quot;maxValue&quot;: &quot;2147483647&quot;,
+            &quot;cache&quot;: &quot;1&quot;,
+            &quot;cycle&quot;: false
+          }
+        },
+        &quot;title&quot;: {
+          &quot;name&quot;: &quot;title&quot;,
+          &quot;type&quot;: &quot;text&quot;,
+          &quot;primaryKey&quot;: false,
+          &quot;notNull&quot;: true
+        },
+        &quot;status&quot;: {
+          &quot;name&quot;: &quot;status&quot;,
+          &quot;type&quot;: &quot;text&quot;,
+          &quot;primaryKey&quot;: false,
+          &quot;notNull&quot;: true,
+          &quot;default&quot;: &quot;&#x27;todo&#x27;&quot;
+        },
+        &quot;created_at&quot;: {
+          &quot;name&quot;: &quot;created_at&quot;,
+          &quot;type&quot;: &quot;timestamp with time zone&quot;,
+          &quot;primaryKey&quot;: false,
+          &quot;notNull&quot;: true,
+          &quot;default&quot;: &quot;now()&quot;
+        }
+      },
+      &quot;indexes&quot;: {},
+      &quot;foreignKeys&quot;: {},
+      &quot;compositePrimaryKeys&quot;: {},
+      &quot;uniqueConstraints&quot;: {},
+      &quot;policies&quot;: {},
+      &quot;checkConstraints&quot;: {
+        &quot;tasks_title_check&quot;: {
+          &quot;name&quot;: &quot;tasks_title_check&quot;,
+          &quot;value&quot;: &quot;length(\&quot;tasks\&quot;.\&quot;title\&quot;) BETWEEN 1 AND 100&quot;
+        },
+        &quot;tasks_status_check&quot;: {
+          &quot;name&quot;: &quot;tasks_status_check&quot;,
+          &quot;value&quot;: &quot;\&quot;tasks\&quot;.\&quot;status\&quot; IN (&#x27;todo&#x27;, &#x27;doing&#x27;, &#x27;done&#x27;)&quot;
+        }
+      },
+      &quot;isRLSEnabled&quot;: false
+    }
+  },
+  &quot;enums&quot;: {},
+  &quot;schemas&quot;: {},
+  &quot;sequences&quot;: {},
+  &quot;roles&quot;: {},
+  &quot;policies&quot;: {},
+  &quot;views&quot;: {},
+  &quot;_meta&quot;: {
+    &quot;columns&quot;: {},
+    &quot;schemas&quot;: {},
+    &quot;tables&quot;: {}
+  }
+}</pre></div><div class="ans-file" id="f-solutions-drizzle-meta-0001-snapshot-json"><pre class="code js" data-cap="solutions/drizzle/meta/0001_snapshot.json">{
+  &quot;id&quot;: &quot;ebec319f-c1a0-420e-806d-7a880ffa2560&quot;,
+  &quot;prevId&quot;: &quot;59a92647-94ab-4755-8975-47d6a84d9641&quot;,
+  &quot;version&quot;: &quot;7&quot;,
+  &quot;dialect&quot;: &quot;postgresql&quot;,
+  &quot;tables&quot;: {
+    &quot;public.tasks&quot;: {
+      &quot;name&quot;: &quot;tasks&quot;,
+      &quot;schema&quot;: &quot;&quot;,
+      &quot;columns&quot;: {
+        &quot;id&quot;: {
+          &quot;name&quot;: &quot;id&quot;,
+          &quot;type&quot;: &quot;integer&quot;,
+          &quot;primaryKey&quot;: true,
+          &quot;notNull&quot;: true,
+          &quot;identity&quot;: {
+            &quot;type&quot;: &quot;always&quot;,
+            &quot;name&quot;: &quot;tasks_id_seq&quot;,
+            &quot;schema&quot;: &quot;public&quot;,
+            &quot;increment&quot;: &quot;1&quot;,
+            &quot;startWith&quot;: &quot;1&quot;,
+            &quot;minValue&quot;: &quot;1&quot;,
+            &quot;maxValue&quot;: &quot;2147483647&quot;,
+            &quot;cache&quot;: &quot;1&quot;,
+            &quot;cycle&quot;: false
+          }
+        },
+        &quot;title&quot;: {
+          &quot;name&quot;: &quot;title&quot;,
+          &quot;type&quot;: &quot;text&quot;,
+          &quot;primaryKey&quot;: false,
+          &quot;notNull&quot;: true
+        },
+        &quot;status&quot;: {
+          &quot;name&quot;: &quot;status&quot;,
+          &quot;type&quot;: &quot;text&quot;,
+          &quot;primaryKey&quot;: false,
+          &quot;notNull&quot;: true,
+          &quot;default&quot;: &quot;&#x27;todo&#x27;&quot;
+        },
+        &quot;created_at&quot;: {
+          &quot;name&quot;: &quot;created_at&quot;,
+          &quot;type&quot;: &quot;timestamp with time zone&quot;,
+          &quot;primaryKey&quot;: false,
+          &quot;notNull&quot;: true,
+          &quot;default&quot;: &quot;now()&quot;
+        },
+        &quot;priority&quot;: {
+          &quot;name&quot;: &quot;priority&quot;,
+          &quot;type&quot;: &quot;integer&quot;,
+          &quot;primaryKey&quot;: false,
+          &quot;notNull&quot;: true,
+          &quot;default&quot;: 2
+        }
+      },
+      &quot;indexes&quot;: {},
+      &quot;foreignKeys&quot;: {},
+      &quot;compositePrimaryKeys&quot;: {},
+      &quot;uniqueConstraints&quot;: {},
+      &quot;policies&quot;: {},
+      &quot;checkConstraints&quot;: {
+        &quot;tasks_title_check&quot;: {
+          &quot;name&quot;: &quot;tasks_title_check&quot;,
+          &quot;value&quot;: &quot;length(\&quot;tasks\&quot;.\&quot;title\&quot;) BETWEEN 1 AND 100&quot;
+        },
+        &quot;tasks_status_check&quot;: {
+          &quot;name&quot;: &quot;tasks_status_check&quot;,
+          &quot;value&quot;: &quot;\&quot;tasks\&quot;.\&quot;status\&quot; IN (&#x27;todo&#x27;, &#x27;doing&#x27;, &#x27;done&#x27;)&quot;
+        },
+        &quot;tasks_priority_check&quot;: {
+          &quot;name&quot;: &quot;tasks_priority_check&quot;,
+          &quot;value&quot;: &quot;\&quot;tasks\&quot;.\&quot;priority\&quot; BETWEEN 1 AND 3&quot;
+        }
+      },
+      &quot;isRLSEnabled&quot;: false
+    }
+  },
+  &quot;enums&quot;: {},
+  &quot;schemas&quot;: {},
+  &quot;sequences&quot;: {},
+  &quot;roles&quot;: {},
+  &quot;policies&quot;: {},
+  &quot;views&quot;: {},
+  &quot;_meta&quot;: {
+    &quot;columns&quot;: {},
+    &quot;schemas&quot;: {},
+    &quot;tables&quot;: {}
+  }
+}</pre></div><div class="ans-file" id="f-solutions-drizzle-meta-journal-json"><pre class="code js" data-cap="solutions/drizzle/meta/_journal.json">{
+  &quot;version&quot;: &quot;7&quot;,
+  &quot;dialect&quot;: &quot;postgresql&quot;,
+  &quot;entries&quot;: [
+    {
+      &quot;idx&quot;: 0,
+      &quot;version&quot;: &quot;7&quot;,
+      &quot;when&quot;: 1794387658587,
+      &quot;tag&quot;: &quot;0000_create_tasks&quot;,
+      &quot;breakpoints&quot;: true
+    },
+    {
+      &quot;idx&quot;: 1,
+      &quot;version&quot;: &quot;7&quot;,
+      &quot;when&quot;: 1794387668209,
+      &quot;tag&quot;: &quot;0001_add_priority&quot;,
+      &quot;breakpoints&quot;: true
+    }
+  ]
+}</pre></div>
+</div></details>
+</div>
+<div class="pager"><a href="#text">← 本文に戻る</a><a href="../../README.md">次: 第6部 データベース →</a></div>
+</article>
+</section>
+<section class="view" id="view-samples" data-view="samples" hidden>
+<article>
+<h2 id="samples-top" data-toc="サンプルの一覧">第33章 サンプル</h2>
+<h3>本文の「手を動かす」で書くプログラムの完成形</h3>
+<div class="tbl"><table><tr><th>ファイル</th><th>内容</th><th>本文の節</th></tr><tr><td><a href="#f-samples-schema-mjs">schema.mjs</a></td><td>部品: Drizzle のスキーマ（<code>tasks</code>・<code>tags</code>・<code>taskTags</code> と relations）</td><td>2.1</td></tr><tr><td><a href="#f-samples-drizzle-config-js">drizzle.config.js</a></td><td>drizzle-kit の設定（<code>samples/</code> の中を指している。本文で書くものは章のフォルダに置く）</td><td>3.1</td></tr><tr><td><a href="#f-samples-drizzle-0000-create-tasks-sql">drizzle/</a></td><td><code>drizzle-kit generate</code> で作ったマイグレーション（<code>0000_create_tasks.sql</code> と <code>meta/</code>）</td><td>3.1</td></tr><tr><td><a href="#f-samples-db-mjs">db.mjs</a></td><td>部品: <code>db</code>・<code>closeDb()</code>・<code>DATABASE_URL</code>（データベース ch33）。<code>SQL_LOG=1</code> で SQL を表示</td><td>4.1</td></tr><tr><td><a href="#f-samples-seed-mjs">seed.mjs</a></td><td>5つのタスクと2つのタグを入れ直す。<code>insert</code>・<code>returning</code>・<code>db.execute</code></td><td>4.1</td></tr><tr><td><a href="#f-samples-queries-mjs">queries.mjs</a></td><td><code>select</code>・<code>where</code>・<code>orderBy</code>・<code>count</code>・<code>update</code>・<code>toSQL()</code></td><td>4.2</td></tr><tr><td><a href="#f-samples-relations-mjs">relations.mjs</a></td><td>N+1 と、JOIN・<code>db.query</code> の <code>with</code> での直し方。SQL の回数を数える</td><td>5.1</td></tr><tr><td><a href="#f-samples-tx-mjs">tx.mjs</a></td><td><code>db.transaction</code>・<code>tx.rollback()</code>・<code>err.cause</code></td><td>6.1</td></tr><tr><td><a href="#f-samples-drizzle-task-repo-mjs">drizzle-task-repo.mjs</a></td><td>部品: <code>createDrizzleTaskRepo(db)</code>。第31・32章と同じ形のリポジトリ</td><td>7.1</td></tr><tr><td><a href="#f-samples-pg-errors-mjs">pg-errors.mjs</a></td><td>部品: 第32章 7節と同じ <code>PG</code>・<code>statusForPgError(err)</code></td><td>7.2</td></tr><tr><td><a href="#f-samples-server-mjs">server.mjs</a></td><td>タスクの API の Drizzle 版（ポート 9447）</td><td>7.2</td></tr></table></div>
+<h3>動かし方</h3>
+<p>先に、PostgreSQL を動かしておきます（<code>~/dev/part06</code> か、その中のフォルダで）。</p>
+<pre class="code sh">$ cd ~/dev/part06/ch33-orm-drizzle
+$ docker compose up -d --wait
+$ npx drizzle-kit migrate --config samples/drizzle.config.js   # samples/drizzle/ のマイグレーションで表を作る
+$ node samples/seed.mjs
+$ node samples/queries.mjs</pre>
+<ul><li><code>--config samples/drizzle.config.js</code> は、使う設定のファイルを指定するオプションです。付けないと、今のフォルダの <code>drizzle.config.js</code>（本文3.1節で自分で書いたもの）が読まれます。</li><li>本文3節で自分の <code>drizzle/</code> から表をもう作ってあれば、<code>migrate</code> は要りません（<code>samples/server.mjs</code> も、起動のときに <code>samples/drizzle/</code> を当てようとしますが、表がもうあれば何もしません）。</li><li>表を全部消して最初からやり直すときは <code>docker compose exec postgres psql -U app -d ch33 -c &#x27;DROP TABLE IF EXISTS task_tags, tags, tasks; DROP SCHEMA IF EXISTS drizzle CASCADE&#x27;</code> を動かします（<code>drizzle</code> のスキーマには、済んだマイグレーションの記録があります）。</li><li>つなぎ先は、環境変数 <code>DATABASE_URL</code> で変えられます。</li></ul>
+<h3 id="grp-samples" data-toc="samples/ のファイル">samples/ のファイル</h3>
+<div class="sample" id="f-samples-db-mjs"><h4>samples/db.mjs</h4><pre class="code js" data-cap="samples/db.mjs">// 第33章 4節で書く、Drizzle でデータベースにつなぐ部品の完成形
+// 使い方: import { db, closeDb } from &#x27;./db.mjs&#x27;;
+import { drizzle } from &#x27;drizzle-orm/node-postgres&#x27;;
+import * as schema from &#x27;./schema.mjs&#x27;;
+
+// 第33章は、compose.yaml が作ったデータベース ch33 を使う（第32章の app とは別。tasks の名前がぶつからないように）
+export const DATABASE_URL = process.env.DATABASE_URL ?? &#x27;postgres://app:dev-only-password@127.0.0.1:5433/ch33&#x27;;
+
+// SQL_LOG=1 を付けて動かすと、Drizzle が送った SQL を表示する
+export const db = drizzle(DATABASE_URL, { schema, logger: process.env.SQL_LOG === &#x27;1&#x27; });
+
+// 中で使っている pg のプールを閉じる
+export const closeDb = () =&gt; db.$client.end();</pre></div>
+<div class="sample" id="f-samples-drizzle-task-repo-mjs"><h4>samples/drizzle-task-repo.mjs</h4><details class="code-fold"><summary>コードを見る（58 行）</summary><div class="inner"><pre class="code js" data-cap="samples/drizzle-task-repo.mjs">// 第33章 7.1節で書く、タスクのリポジトリの Drizzle 版の完成形
+// 第31・32章と同じ形（list・get・insert・update・remove）。SQL の文字列を組み立てる所が無くなった
+// 使い方: import { createDrizzleTaskRepo } from &#x27;./drizzle-task-repo.mjs&#x27;;  const repo = createDrizzleTaskRepo(db);
+import { and, asc, eq, getTableColumns } from &#x27;drizzle-orm&#x27;;
+import { tasks } from &#x27;./schema.mjs&#x27;;
+
+// timestamptz は Date で来るので、第5部と同じ ISO 8601 の文字列にする
+const iso = (d) =&gt; (d === null ? null : d.toISOString());
+
+function toTask(row) {
+  if (!row) return null;
+  return { ...row, createdAt: iso(row.createdAt), updatedAt: iso(row.updatedAt), completedAt: iso(row.completedAt) };
+}
+
+// tasks の列の JavaScript の名前（id は除く）。Drizzle は、知らない名前を黙って捨てるので、ここで断る
+const COLUMN_KEYS = Object.keys(getTableColumns(tasks)).filter((k) =&gt; k !== &#x27;id&#x27;);
+function pickColumns(fields) {
+  const out = {};
+  for (const [k, v] of Object.entries(fields)) {
+    if (k === &#x27;id&#x27;) continue;
+    if (!COLUMN_KEYS.includes(k)) throw new Error(`知らない項目です: ${k}`);
+    out[k] = v;
+  }
+  return out;
+}
+
+// db には、drizzle() の戻り値か、db.transaction が渡す tx のどちらを渡してもよい
+export function createDrizzleTaskRepo(db) {
+  return {
+    async list() {
+      return (await db.select().from(tasks).orderBy(asc(tasks.id))).map(toTask);
+    },
+
+    async get(id) {
+      const [row] = await db.select().from(tasks).where(eq(tasks.id, id));
+      return toTask(row);
+    },
+
+    async insert(fields) {
+      const [row] = await db.insert(tasks).values(pickColumns(fields)).returning();
+      return toTask(row);
+    },
+
+    async update(id, fields, { expectedVersion } = {}) {
+      const values = pickColumns(fields);
+      if (Object.keys(values).length === 0) return this.get(id);
+      const where = expectedVersion === undefined ? eq(tasks.id, id) : and(eq(tasks.id, id), eq(tasks.version, expectedVersion));
+      const [row] = await db.update(tasks).set(values).where(where).returning();
+      return toTask(row);
+    },
+
+    async remove(id, { expectedVersion } = {}) {
+      const where = expectedVersion === undefined ? eq(tasks.id, id) : and(eq(tasks.id, id), eq(tasks.version, expectedVersion));
+      const deleted = await db.delete(tasks).where(where).returning({ id: tasks.id });
+      return deleted.length &gt; 0;
+    },
+  };
+}</pre></div></details></div>
+<div class="sample" id="f-samples-drizzle-config-js"><h4>samples/drizzle.config.js</h4><pre class="code js" data-cap="samples/drizzle.config.js">// 第33章 3節で書く、drizzle-kit の設定の完成形
+// drizzle-kit は、この設定の schema を読んで、out のフォルダにマイグレーションの SQL を作る
+// 使い方（~/dev/part06/ch33-orm-drizzle で）: npx drizzle-kit generate --config samples/drizzle.config.js
+//   本文で自分で書く drizzle.config.js（章のフォルダに置く）では、schema は &#x27;./schema.mjs&#x27;、out は &#x27;./drizzle&#x27; にする
+//   （drizzle-kit は、パスを「コマンドを打ったフォルダ」から数えるため。ここは samples/ の中のものを指している）
+import { defineConfig } from &#x27;drizzle-kit&#x27;;
+
+export default defineConfig({
+  dialect: &#x27;postgresql&#x27;,
+  schema: &#x27;./samples/schema.mjs&#x27;,
+  out: &#x27;./samples/drizzle&#x27;,
+  dbCredentials: {
+    url: process.env.DATABASE_URL ?? &#x27;postgres://app:dev-only-password@127.0.0.1:5433/ch33&#x27;,
+  },
+});</pre></div>
+<div class="sample" id="f-samples-pg-errors-mjs"><h4>samples/pg-errors.mjs</h4><pre class="code js" data-cap="samples/pg-errors.mjs">// 第32章 7節の、PostgreSQL のエラーを HTTP のステータスコードに読み替える部品（第33章でも使うので、コピーした）
+// 使い方: import { statusForPgError } from &#x27;./pg-errors.mjs&#x27;;
+
+// PostgreSQL のエラーには、5 文字のエラーコード（SQLSTATE）が err.code に入っている
+export const PG = {
+  UNIQUE_VIOLATION: &#x27;23505&#x27;,
+  FOREIGN_KEY_VIOLATION: &#x27;23503&#x27;,
+  NOT_NULL_VIOLATION: &#x27;23502&#x27;,
+  CHECK_VIOLATION: &#x27;23514&#x27;,
+  INVALID_TEXT_REPRESENTATION: &#x27;22P02&#x27;, // &#x27;2026-13-45&#x27; を date に、&#x27;abc&#x27; を integer に、など
+  INVALID_DATETIME_FORMAT: &#x27;22007&#x27;,
+  DATETIME_FIELD_OVERFLOW: &#x27;22008&#x27;,
+};
+
+// 利用者が送った値のせいで起きたエラーなら、返すべきステータスコード。それ以外は null（500 にする）
+export function statusForPgError(err) {
+  switch (err?.code) {
+    case PG.UNIQUE_VIOLATION:
+      return 409;
+    case PG.FOREIGN_KEY_VIOLATION:
+    case PG.NOT_NULL_VIOLATION:
+    case PG.CHECK_VIOLATION:
+    case PG.INVALID_TEXT_REPRESENTATION:
+    case PG.INVALID_DATETIME_FORMAT:
+    case PG.DATETIME_FIELD_OVERFLOW:
+      return 422;
+    default:
+      return null;
+  }
+}</pre></div>
+<div class="sample" id="f-samples-queries-mjs"><h4>samples/queries.mjs</h4><pre class="code js" data-cap="samples/queries.mjs">// 第33章 4.2節で書く、Drizzle で選ぶ・変えるプログラムの完成形
+// 使い方（~/dev/part06/ch33-orm-drizzle で）: node samples/queries.mjs   （先に node samples/seed.mjs）
+//   送った SQL も見るなら: SQL_LOG=1 node samples/queries.mjs
+import { and, asc, count, desc, eq, ilike, isNotNull, lt, ne, sql } from &#x27;drizzle-orm&#x27;;
+import { closeDb, db } from &#x27;./db.mjs&#x27;;
+import { tasks } from &#x27;./schema.mjs&#x27;;
+
+// SELECT title, due_date FROM tasks WHERE status &lt;&gt; &#x27;done&#x27; AND due_date IS NOT NULL ORDER BY due_date
+const open = await db
+  .select({ title: tasks.title, dueDate: tasks.dueDate })
+  .from(tasks)
+  .where(and(ne(tasks.status, &#x27;done&#x27;), isNotNull(tasks.dueDate)))
+  .orderBy(asc(tasks.dueDate));
+console.log(&#x27;締め切りのある、終わっていないタスク:&#x27;, open);
+
+// 組み立てたクエリは、await する前なら .toSQL() で SQL を見られる
+const query = db.select().from(tasks).where(ilike(tasks.title, &#x27;%let%&#x27;)).limit(5);
+console.log(&#x27;toSQL:&#x27;, query.toSQL());
+console.log(&#x27;結果:&#x27;, await query);
+
+// GROUP BY と count()
+console.log(&#x27;status ごと:&#x27;, await db.select({ status: tasks.status, n: count() }).from(tasks).groupBy(tasks.status).orderBy(desc(count())));
+
+// UPDATE … WHERE id = ? AND version = ? RETURNING …（第30章 5節の version）
+const [first] = await db.select().from(tasks).where(eq(tasks.title, &#x27;本を返す&#x27;));
+const renamed = await db
+  .update(tasks)
+  .set({ title: &#x27;図書館に本を返す&#x27;, version: sql`${tasks.version} + 1`, updatedAt: new Date() })
+  .where(and(eq(tasks.id, first.id), eq(tasks.version, first.version)))
+  .returning({ id: tasks.id, title: tasks.title, version: tasks.version });
+console.log(&#x27;変えた:&#x27;, renamed);
+
+// 同じ version でもう一度 → 1行も合わないので []
+console.log(&#x27;古い version で:&#x27;, await db.update(tasks).set({ title: &#x27;別の題名&#x27; }).where(and(eq(tasks.id, first.id), eq(tasks.version, first.version))).returning());
+
+// 締め切りが 2026-11-11 より前で、終わっていないもの
+console.log(&#x27;期限切れ:&#x27;, await db.select({ title: tasks.title }).from(tasks).where(and(lt(tasks.dueDate, &#x27;2026-11-11&#x27;), ne(tasks.status, &#x27;done&#x27;))));
+
+// 元に戻す
+await db.update(tasks).set({ title: &#x27;本を返す&#x27; }).where(eq(tasks.id, first.id));
+await closeDb();</pre></div>
+<div class="sample" id="f-samples-relations-mjs"><h4>samples/relations.mjs</h4><details class="code-fold"><summary>コードを見る（54 行）</summary><div class="inner"><pre class="code js" data-cap="samples/relations.mjs">// 第33章 5節で書く、N+1 の問題と、その直し方を確かめるプログラムの完成形
+// 使い方（~/dev/part06/ch33-orm-drizzle で）: node samples/relations.mjs   （先に node samples/seed.mjs）
+import { drizzle } from &#x27;drizzle-orm/node-postgres&#x27;;
+import { asc, eq } from &#x27;drizzle-orm&#x27;;
+import { DATABASE_URL } from &#x27;./db.mjs&#x27;;
+import * as schema from &#x27;./schema.mjs&#x27;;
+import { tags, taskTags, tasks } from &#x27;./schema.mjs&#x27;;
+
+// 送った SQL の数を数える logger
+let queries = 0;
+const db = drizzle(DATABASE_URL, { schema, logger: { logQuery: () =&gt; queries++ } });
+async function measure(label, fn) {
+  queries = 0;
+  const result = await fn();
+  console.log(`${label}: SQL ${queries} 回`, JSON.stringify(result));
+}
+
+// 1. タスクを読んでから、タスクごとにタグを読む（タスクが N 個なら、1 + N 回）
+await measure(&#x27;1. タスクごとに読む &#x27;, async () =&gt; {
+  const list = await db.select({ id: tasks.id, title: tasks.title }).from(tasks).orderBy(asc(tasks.id));
+  for (const t of list) {
+    const rows = await db.select({ name: tags.name }).from(taskTags).innerJoin(tags, eq(tags.id, taskTags.tagId)).where(eq(taskTags.taskId, t.id));
+    t.tags = rows.map((r) =&gt; r.name);
+  }
+  return list;
+});
+
+// 2. JOIN で1回に読み、JavaScript でまとめる
+await measure(&#x27;2. JOIN で1回      &#x27;, async () =&gt; {
+  const rows = await db
+    .select({ id: tasks.id, title: tasks.title, tag: tags.name })
+    .from(tasks)
+    .leftJoin(taskTags, eq(taskTags.taskId, tasks.id))
+    .leftJoin(tags, eq(tags.id, taskTags.tagId))
+    .orderBy(asc(tasks.id), asc(tags.name));
+  const byId = new Map();
+  for (const r of rows) {
+    if (!byId.has(r.id)) byId.set(r.id, { id: r.id, title: r.title, tags: [] });
+    if (r.tag !== null) byId.get(r.id).tags.push(r.tag);
+  }
+  return [...byId.values()];
+});
+
+// 3. relations を使う db.query（Drizzle が1つの SQL にしてくれる）
+await measure(&#x27;3. db.query の with &#x27;, async () =&gt; {
+  const list = await db.query.tasks.findMany({
+    columns: { id: true, title: true },
+    with: { taskTags: { columns: {}, with: { tag: { columns: { name: true } } } } },
+    orderBy: (t, { asc }) =&gt; [asc(t.id)],
+  });
+  return list.map((t) =&gt; ({ id: t.id, title: t.title, tags: t.taskTags.map((x) =&gt; x.tag.name) }));
+});
+
+await db.$client.end();</pre></div></details></div>
+<div class="sample" id="f-samples-schema-mjs"><h4>samples/schema.mjs</h4><details class="code-fold"><summary>コードを見る（54 行）</summary><div class="inner"><pre class="code js" data-cap="samples/schema.mjs">// 第33章 2節で書く、Drizzle のスキーマ（テーブルの形を JavaScript で書いたもの）の完成形
+// 使い方: import { tasks, tags, taskTags } from &#x27;./schema.mjs&#x27;;
+import { relations, sql } from &#x27;drizzle-orm&#x27;;
+import { check, date, integer, pgTable, primaryKey, text, timestamp, uniqueIndex } from &#x27;drizzle-orm/pg-core&#x27;;
+
+// pgTable(&#x27;表の名前&#x27;, { JavaScript の名前: 列の型(&#x27;列の名前&#x27;) … }, (表) =&gt; [制約・インデックス])
+export const tasks = pgTable(
+  &#x27;tasks&#x27;,
+  {
+    id: integer().primaryKey().generatedAlwaysAsIdentity(),
+    title: text().notNull(),
+    status: text().notNull().default(&#x27;todo&#x27;),
+    dueDate: date(&#x27;due_date&#x27;), // date は &#x27;2026-11-12&#x27; の文字列のまま（第32章 4.2節の落とし穴が無い）
+    createdAt: timestamp(&#x27;created_at&#x27;, { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp(&#x27;updated_at&#x27;, { withTimezone: true }).notNull().defaultNow(),
+    completedAt: timestamp(&#x27;completed_at&#x27;, { withTimezone: true }),
+    version: integer().notNull().default(1),
+  },
+  (t) =&gt; [
+    check(&#x27;tasks_title_check&#x27;, sql`length(${t.title}) BETWEEN 1 AND 100`),
+    check(&#x27;tasks_status_check&#x27;, sql`${t.status} IN (&#x27;todo&#x27;, &#x27;doing&#x27;, &#x27;done&#x27;)`),
+    uniqueIndex(&#x27;tasks_open_title&#x27;).on(t.title).where(sql`${t.status} &lt;&gt; &#x27;done&#x27;`),
+  ],
+);
+
+export const tags = pgTable(&#x27;tags&#x27;, {
+  id: integer().primaryKey().generatedAlwaysAsIdentity(),
+  name: text().notNull().unique(),
+});
+
+export const taskTags = pgTable(
+  &#x27;task_tags&#x27;,
+  {
+    taskId: integer(&#x27;task_id&#x27;)
+      .notNull()
+      .references(() =&gt; tasks.id, { onDelete: &#x27;cascade&#x27; }),
+    tagId: integer(&#x27;tag_id&#x27;)
+      .notNull()
+      .references(() =&gt; tags.id, { onDelete: &#x27;cascade&#x27; }),
+  },
+  (t) =&gt; [primaryKey({ columns: [t.taskId, t.tagId] })],
+);
+
+// 表どうしのつながり（5節の db.query の with で使う）。SQL の外部キーとは別に、Drizzle に教える
+export const tasksRelations = relations(tasks, ({ many }) =&gt; ({
+  taskTags: many(taskTags),
+}));
+export const tagsRelations = relations(tags, ({ many }) =&gt; ({
+  taskTags: many(taskTags),
+}));
+export const taskTagsRelations = relations(taskTags, ({ one }) =&gt; ({
+  task: one(tasks, { fields: [taskTags.taskId], references: [tasks.id] }),
+  tag: one(tags, { fields: [taskTags.tagId], references: [tags.id] }),
+}));</pre></div></details></div>
+<div class="sample" id="f-samples-seed-mjs"><h4>samples/seed.mjs</h4><pre class="code js" data-cap="samples/seed.mjs">// 第33章 4.1節で書く、Drizzle で行を足すプログラムの完成形（第32章と同じ5つのタスクとタグを入れ直す）
+// 使い方（~/dev/part06/ch33-orm-drizzle で）: node samples/seed.mjs
+//   先に、3節のマイグレーションで表を作っておく
+import { sql } from &#x27;drizzle-orm&#x27;;
+import { closeDb, db } from &#x27;./db.mjs&#x27;;
+import { tags, taskTags, tasks } from &#x27;./schema.mjs&#x27;;
+
+// 全部消して、id の番号も 1 に戻してから入れる。Drizzle の関数に無い SQL は、db.execute(sql`…`) で送れる
+await db.execute(sql`TRUNCATE tasks, tags RESTART IDENTITY CASCADE`);
+
+const inserted = await db
+  .insert(tasks)
+  .values([
+    { title: &#x27;牛乳を買う&#x27;, status: &#x27;done&#x27;, dueDate: &#x27;2026-11-01&#x27;, completedAt: new Date(&#x27;2026-11-01T03:00:00Z&#x27;), version: 2 },
+    { title: &#x27;本を返す&#x27;, dueDate: &#x27;2026-11-12&#x27; },
+    { title: &#x27;部屋の掃除&#x27;, status: &#x27;doing&#x27;, dueDate: &#x27;2026-11-15&#x27;, version: 2 },
+    { title: &quot;Let&#x27;s ストレッチ&quot; },
+    { title: &#x27;報告書を書く&#x27;, dueDate: &#x27;2026-11-10&#x27; },
+  ])
+  .returning({ id: tasks.id, title: tasks.title });
+console.log(&#x27;タスク:&#x27;, inserted);
+
+const [home, urgent] = await db.insert(tags).values([{ name: &#x27;家&#x27; }, { name: &#x27;急ぎ&#x27; }]).returning();
+await db.insert(taskTags).values([
+  { taskId: inserted[1].id, tagId: home.id },
+  { taskId: inserted[2].id, tagId: home.id },
+  { taskId: inserted[4].id, tagId: urgent.id },
+]);
+console.log(&#x27;タグ:&#x27;, [home, urgent]);
+
+await closeDb();</pre></div>
+<div class="sample" id="f-samples-server-mjs"><h4>samples/server.mjs</h4><details class="code-fold"><summary>コードを見る（101 行）</summary><div class="inner"><pre class="code js" data-cap="samples/server.mjs">// 第33章 7.2節で書く、タスクの API の Drizzle 版の完成形
+// 第32章の server.mjs から、プール・マイグレーション・リポジトリの所だけを Drizzle のものに取り替えた
+// 使い方（~/dev/part06/ch33-orm-drizzle で）: node samples/server.mjs
+//   別のターミナルで: curl -i http://127.0.0.1:9447/api/tasks
+import http from &#x27;node:http&#x27;;
+import path from &#x27;node:path&#x27;;
+import express from &#x27;express&#x27;;
+import { migrate } from &#x27;drizzle-orm/node-postgres/migrator&#x27;;
+import { db, closeDb } from &#x27;./db.mjs&#x27;;
+import { createDrizzleTaskRepo } from &#x27;./drizzle-task-repo.mjs&#x27;;
+import { statusForPgError } from &#x27;./pg-errors.mjs&#x27;;
+
+const PORT = 9447;
+// drizzle-kit generate で作った SQL のファイルを、まだなら動かす（済んだものは drizzle.__drizzle_migrations に覚える）
+await migrate(db, { migrationsFolder: path.join(import.meta.dirname, &#x27;drizzle&#x27;) });
+const repo = createDrizzleTaskRepo(db);
+
+class HttpError extends Error {
+  constructor(status, detail) {
+    super(detail);
+    this.status = status;
+  }
+}
+const parseId = (s) =&gt; (/^[1-9]\d{0,8}$/.test(s) ? Number(s) : null);
+
+function mustBeString(value, name, { nullable = false } = {}) {
+  if (typeof value === &#x27;string&#x27; || (nullable &amp;&amp; value === null)) return value;
+  throw new HttpError(422, `${name} は文字列で送ってください`);
+}
+
+const app = express();
+app.disable(&#x27;x-powered-by&#x27;);
+app.use(express.json());
+
+app.get(&#x27;/api/tasks&#x27;, async (req, res) =&gt; {
+  res.json(await repo.list());
+});
+
+app.get(&#x27;/api/tasks/:id&#x27;, async (req, res) =&gt; {
+  const id = parseId(req.params.id);
+  const task = id &amp;&amp; (await repo.get(id));
+  if (!task) throw new HttpError(404, `タスク ${req.params.id} はありません`);
+  res.json(task);
+});
+
+app.post(&#x27;/api/tasks&#x27;, async (req, res) =&gt; {
+  const title = mustBeString(req.body?.title, &#x27;title&#x27;);
+  const dueDate = mustBeString(req.body?.dueDate ?? null, &#x27;dueDate&#x27;, { nullable: true });
+  const task = await repo.insert({ title, dueDate });
+  res.status(201).location(`/api/tasks/${task.id}`).json(task);
+});
+
+app.patch(&#x27;/api/tasks/:id&#x27;, async (req, res) =&gt; {
+  const id = parseId(req.params.id);
+  const { version, title, status } = req.body ?? {};
+  if (!Number.isInteger(version)) throw new HttpError(400, &#x27;version（読んだときの版）を送ってください&#x27;);
+  const now = new Date();
+  const fields = { updatedAt: now, version: version + 1 };
+  if (title !== undefined) fields.title = mustBeString(title, &#x27;title&#x27;);
+  if (status !== undefined) {
+    fields.status = mustBeString(status, &#x27;status&#x27;);
+    fields.completedAt = status === &#x27;done&#x27; ? now : null;
+  }
+  const task = id &amp;&amp; (await repo.update(id, fields, { expectedVersion: version }));
+  if (task) return res.json(task);
+  if (!(id &amp;&amp; (await repo.get(id)))) throw new HttpError(404, `タスク ${req.params.id} はありません`);
+  throw new HttpError(409, &#x27;ほかの人が先に変えました。読み直してください&#x27;);
+});
+
+app.delete(&#x27;/api/tasks/:id&#x27;, async (req, res) =&gt; {
+  const id = parseId(req.params.id);
+  if (!(id &amp;&amp; (await repo.remove(id)))) throw new HttpError(404, `タスク ${req.params.id} はありません`);
+  res.sendStatus(204);
+});
+
+const DB_DETAIL = {
+  409: &#x27;ほかのデータとぶつかりました（同じ題名の、終わっていないタスクがあります）&#x27;,
+  422: &#x27;送られた値が決まりに合いません（題名は 1〜100 文字、status は todo・doing・done、dueDate は YYYY-MM-DD）&#x27;,
+};
+app.use((err, req, res, next) =&gt; {
+  // Drizzle は pg のエラーを DrizzleQueryError で包むので、元のエラー（err.cause）で見分ける
+  const dbStatus = statusForPgError(err.cause ?? err);
+  const known = err instanceof HttpError || err.expose === true;
+  const status = known ? err.status : (dbStatus ?? 500);
+  if (status === 500) console.error(err);
+  res.status(status).type(&#x27;application/problem+json&#x27;).json({
+    type: &#x27;about:blank&#x27;,
+    title: http.STATUS_CODES[status],
+    status,
+    detail: known ? err.message : (DB_DETAIL[dbStatus] ?? &#x27;サーバの中でエラーが起きました&#x27;),
+  });
+});
+
+const server = app.listen(PORT, &#x27;127.0.0.1&#x27;, () =&gt; console.log(`http://127.0.0.1:${PORT}/api/tasks で待っています（Ctrl+C で止める）`));
+
+process.on(&#x27;SIGINT&#x27;, () =&gt; {
+  server.close(async () =&gt; {
+    await closeDb();
+    process.exit(0);
+  });
+});</pre></div></details></div>
+<div class="sample" id="f-samples-tx-mjs"><h4>samples/tx.mjs</h4><pre class="code js" data-cap="samples/tx.mjs">// 第33章 6節で書く、Drizzle のトランザクションと、エラーの中身を確かめるプログラムの完成形
+// 使い方（~/dev/part06/ch33-orm-drizzle で）: node samples/tx.mjs   （先に node samples/seed.mjs）
+import { count, eq } from &#x27;drizzle-orm&#x27;;
+import { closeDb, db } from &#x27;./db.mjs&#x27;;
+import { tags, taskTags, tasks } from &#x27;./schema.mjs&#x27;;
+
+const countTasks = async () =&gt; (await db.select({ n: count() }).from(tasks))[0].n;
+console.log(&#x27;最初:&#x27;, await countTasks());
+
+// db.transaction(async (tx) =&gt; { … }) の中では、db の代わりに tx を使う。例外を投げると ROLLBACK
+try {
+  await db.transaction(async (tx) =&gt; {
+    const [t] = await tx.insert(tasks).values({ title: &#x27;窓を拭く&#x27; }).returning();
+    const [g] = await tx.insert(tags).values({ name: &#x27;掃除&#x27; }).onConflictDoNothing().returning();
+    console.log(&#x27;トランザクションの中:&#x27;, t.id, g);
+    await tx.insert(tasks).values({ title: &#x27;本を返す&#x27; }); // 終わっていない「本を返す」がもうある → 23505
+  });
+} catch (err) {
+  // Drizzle は、pg のエラーを DrizzleQueryError で包む。元のエラーは err.cause
+  console.log(&#x27;失敗:&#x27;, err.constructor.name);
+  console.log(&#x27;  err.cause.code:&#x27;, err.cause?.code, &#x27; err.cause.constraint:&#x27;, err.cause?.constraint);
+}
+console.log(&#x27;取り消された後:&#x27;, await countTasks(), &#x27; タグ「掃除」:&#x27;, await db.select().from(tags).where(eq(tags.name, &#x27;掃除&#x27;)));
+
+// 自分の判断で取り消すときは tx.rollback()（例外を投げて抜ける）
+try {
+  await db.transaction(async (tx) =&gt; {
+    await tx.delete(taskTags);
+    const left = (await tx.select({ n: count() }).from(taskTags))[0].n;
+    if (left === 0) tx.rollback(); // やっぱりやめる
+  });
+} catch (err) {
+  console.log(&#x27;rollback():&#x27;, err.constructor.name);
+}
+console.log(&#x27;task_tags:&#x27;, (await db.select({ n: count() }).from(taskTags))[0].n, &#x27;行（消えていない）&#x27;);
+await closeDb();</pre></div>
+<div class="sample" id="f-samples-drizzle-0000-create-tasks-sql"><h4>samples/drizzle/0000_create_tasks.sql</h4><pre class="code sql" data-cap="samples/drizzle/0000_create_tasks.sql">CREATE TABLE &quot;tags&quot; (
+	&quot;id&quot; integer PRIMARY KEY GENERATED ALWAYS AS IDENTITY (sequence name &quot;tags_id_seq&quot; INCREMENT BY 1 MINVALUE 1 MAXVALUE 2147483647 START WITH 1 CACHE 1),
+	&quot;name&quot; text NOT NULL,
+	CONSTRAINT &quot;tags_name_unique&quot; UNIQUE(&quot;name&quot;)
+);
+--&gt; statement-breakpoint
+CREATE TABLE &quot;task_tags&quot; (
+	&quot;task_id&quot; integer NOT NULL,
+	&quot;tag_id&quot; integer NOT NULL,
+	CONSTRAINT &quot;task_tags_task_id_tag_id_pk&quot; PRIMARY KEY(&quot;task_id&quot;,&quot;tag_id&quot;)
+);
+--&gt; statement-breakpoint
+CREATE TABLE &quot;tasks&quot; (
+	&quot;id&quot; integer PRIMARY KEY GENERATED ALWAYS AS IDENTITY (sequence name &quot;tasks_id_seq&quot; INCREMENT BY 1 MINVALUE 1 MAXVALUE 2147483647 START WITH 1 CACHE 1),
+	&quot;title&quot; text NOT NULL,
+	&quot;status&quot; text DEFAULT &#x27;todo&#x27; NOT NULL,
+	&quot;due_date&quot; date,
+	&quot;created_at&quot; timestamp with time zone DEFAULT now() NOT NULL,
+	&quot;updated_at&quot; timestamp with time zone DEFAULT now() NOT NULL,
+	&quot;completed_at&quot; timestamp with time zone,
+	&quot;version&quot; integer DEFAULT 1 NOT NULL,
+	CONSTRAINT &quot;tasks_title_check&quot; CHECK (length(&quot;tasks&quot;.&quot;title&quot;) BETWEEN 1 AND 100),
+	CONSTRAINT &quot;tasks_status_check&quot; CHECK (&quot;tasks&quot;.&quot;status&quot; IN (&#x27;todo&#x27;, &#x27;doing&#x27;, &#x27;done&#x27;))
+);
+--&gt; statement-breakpoint
+ALTER TABLE &quot;task_tags&quot; ADD CONSTRAINT &quot;task_tags_task_id_tasks_id_fk&quot; FOREIGN KEY (&quot;task_id&quot;) REFERENCES &quot;public&quot;.&quot;tasks&quot;(&quot;id&quot;) ON DELETE cascade ON UPDATE no action;--&gt; statement-breakpoint
+ALTER TABLE &quot;task_tags&quot; ADD CONSTRAINT &quot;task_tags_tag_id_tags_id_fk&quot; FOREIGN KEY (&quot;tag_id&quot;) REFERENCES &quot;public&quot;.&quot;tags&quot;(&quot;id&quot;) ON DELETE cascade ON UPDATE no action;--&gt; statement-breakpoint
+CREATE UNIQUE INDEX &quot;tasks_open_title&quot; ON &quot;tasks&quot; USING btree (&quot;title&quot;) WHERE &quot;tasks&quot;.&quot;status&quot; &lt;&gt; &#x27;done&#x27;;</pre></div>
+<div class="sample" id="f-samples-drizzle-meta-0000-snapshot-json"><h4>samples/drizzle/meta/0000_snapshot.json</h4><details class="code-fold"><summary>コードを見る（225 行）</summary><div class="inner"><pre class="code js" data-cap="samples/drizzle/meta/0000_snapshot.json">{
+  &quot;id&quot;: &quot;5a3ac0e4-b68b-40f4-9848-24999b1ad789&quot;,
+  &quot;prevId&quot;: &quot;00000000-0000-0000-0000-000000000000&quot;,
+  &quot;version&quot;: &quot;7&quot;,
+  &quot;dialect&quot;: &quot;postgresql&quot;,
+  &quot;tables&quot;: {
+    &quot;public.tags&quot;: {
+      &quot;name&quot;: &quot;tags&quot;,
+      &quot;schema&quot;: &quot;&quot;,
+      &quot;columns&quot;: {
+        &quot;id&quot;: {
+          &quot;name&quot;: &quot;id&quot;,
+          &quot;type&quot;: &quot;integer&quot;,
+          &quot;primaryKey&quot;: true,
+          &quot;notNull&quot;: true,
+          &quot;identity&quot;: {
+            &quot;type&quot;: &quot;always&quot;,
+            &quot;name&quot;: &quot;tags_id_seq&quot;,
+            &quot;schema&quot;: &quot;public&quot;,
+            &quot;increment&quot;: &quot;1&quot;,
+            &quot;startWith&quot;: &quot;1&quot;,
+            &quot;minValue&quot;: &quot;1&quot;,
+            &quot;maxValue&quot;: &quot;2147483647&quot;,
+            &quot;cache&quot;: &quot;1&quot;,
+            &quot;cycle&quot;: false
+          }
+        },
+        &quot;name&quot;: {
+          &quot;name&quot;: &quot;name&quot;,
+          &quot;type&quot;: &quot;text&quot;,
+          &quot;primaryKey&quot;: false,
+          &quot;notNull&quot;: true
+        }
+      },
+      &quot;indexes&quot;: {},
+      &quot;foreignKeys&quot;: {},
+      &quot;compositePrimaryKeys&quot;: {},
+      &quot;uniqueConstraints&quot;: {
+        &quot;tags_name_unique&quot;: {
+          &quot;name&quot;: &quot;tags_name_unique&quot;,
+          &quot;nullsNotDistinct&quot;: false,
+          &quot;columns&quot;: [
+            &quot;name&quot;
+          ]
+        }
+      },
+      &quot;policies&quot;: {},
+      &quot;checkConstraints&quot;: {},
+      &quot;isRLSEnabled&quot;: false
+    },
+    &quot;public.task_tags&quot;: {
+      &quot;name&quot;: &quot;task_tags&quot;,
+      &quot;schema&quot;: &quot;&quot;,
+      &quot;columns&quot;: {
+        &quot;task_id&quot;: {
+          &quot;name&quot;: &quot;task_id&quot;,
+          &quot;type&quot;: &quot;integer&quot;,
+          &quot;primaryKey&quot;: false,
+          &quot;notNull&quot;: true
+        },
+        &quot;tag_id&quot;: {
+          &quot;name&quot;: &quot;tag_id&quot;,
+          &quot;type&quot;: &quot;integer&quot;,
+          &quot;primaryKey&quot;: false,
+          &quot;notNull&quot;: true
+        }
+      },
+      &quot;indexes&quot;: {},
+      &quot;foreignKeys&quot;: {
+        &quot;task_tags_task_id_tasks_id_fk&quot;: {
+          &quot;name&quot;: &quot;task_tags_task_id_tasks_id_fk&quot;,
+          &quot;tableFrom&quot;: &quot;task_tags&quot;,
+          &quot;tableTo&quot;: &quot;tasks&quot;,
+          &quot;columnsFrom&quot;: [
+            &quot;task_id&quot;
+          ],
+          &quot;columnsTo&quot;: [
+            &quot;id&quot;
+          ],
+          &quot;onDelete&quot;: &quot;cascade&quot;,
+          &quot;onUpdate&quot;: &quot;no action&quot;
+        },
+        &quot;task_tags_tag_id_tags_id_fk&quot;: {
+          &quot;name&quot;: &quot;task_tags_tag_id_tags_id_fk&quot;,
+          &quot;tableFrom&quot;: &quot;task_tags&quot;,
+          &quot;tableTo&quot;: &quot;tags&quot;,
+          &quot;columnsFrom&quot;: [
+            &quot;tag_id&quot;
+          ],
+          &quot;columnsTo&quot;: [
+            &quot;id&quot;
+          ],
+          &quot;onDelete&quot;: &quot;cascade&quot;,
+          &quot;onUpdate&quot;: &quot;no action&quot;
+        }
+      },
+      &quot;compositePrimaryKeys&quot;: {
+        &quot;task_tags_task_id_tag_id_pk&quot;: {
+          &quot;name&quot;: &quot;task_tags_task_id_tag_id_pk&quot;,
+          &quot;columns&quot;: [
+            &quot;task_id&quot;,
+            &quot;tag_id&quot;
+          ]
+        }
+      },
+      &quot;uniqueConstraints&quot;: {},
+      &quot;policies&quot;: {},
+      &quot;checkConstraints&quot;: {},
+      &quot;isRLSEnabled&quot;: false
+    },
+    &quot;public.tasks&quot;: {
+      &quot;name&quot;: &quot;tasks&quot;,
+      &quot;schema&quot;: &quot;&quot;,
+      &quot;columns&quot;: {
+        &quot;id&quot;: {
+          &quot;name&quot;: &quot;id&quot;,
+          &quot;type&quot;: &quot;integer&quot;,
+          &quot;primaryKey&quot;: true,
+          &quot;notNull&quot;: true,
+          &quot;identity&quot;: {
+            &quot;type&quot;: &quot;always&quot;,
+            &quot;name&quot;: &quot;tasks_id_seq&quot;,
+            &quot;schema&quot;: &quot;public&quot;,
+            &quot;increment&quot;: &quot;1&quot;,
+            &quot;startWith&quot;: &quot;1&quot;,
+            &quot;minValue&quot;: &quot;1&quot;,
+            &quot;maxValue&quot;: &quot;2147483647&quot;,
+            &quot;cache&quot;: &quot;1&quot;,
+            &quot;cycle&quot;: false
+          }
+        },
+        &quot;title&quot;: {
+          &quot;name&quot;: &quot;title&quot;,
+          &quot;type&quot;: &quot;text&quot;,
+          &quot;primaryKey&quot;: false,
+          &quot;notNull&quot;: true
+        },
+        &quot;status&quot;: {
+          &quot;name&quot;: &quot;status&quot;,
+          &quot;type&quot;: &quot;text&quot;,
+          &quot;primaryKey&quot;: false,
+          &quot;notNull&quot;: true,
+          &quot;default&quot;: &quot;&#x27;todo&#x27;&quot;
+        },
+        &quot;due_date&quot;: {
+          &quot;name&quot;: &quot;due_date&quot;,
+          &quot;type&quot;: &quot;date&quot;,
+          &quot;primaryKey&quot;: false,
+          &quot;notNull&quot;: false
+        },
+        &quot;created_at&quot;: {
+          &quot;name&quot;: &quot;created_at&quot;,
+          &quot;type&quot;: &quot;timestamp with time zone&quot;,
+          &quot;primaryKey&quot;: false,
+          &quot;notNull&quot;: true,
+          &quot;default&quot;: &quot;now()&quot;
+        },
+        &quot;updated_at&quot;: {
+          &quot;name&quot;: &quot;updated_at&quot;,
+          &quot;type&quot;: &quot;timestamp with time zone&quot;,
+          &quot;primaryKey&quot;: false,
+          &quot;notNull&quot;: true,
+          &quot;default&quot;: &quot;now()&quot;
+        },
+        &quot;completed_at&quot;: {
+          &quot;name&quot;: &quot;completed_at&quot;,
+          &quot;type&quot;: &quot;timestamp with time zone&quot;,
+          &quot;primaryKey&quot;: false,
+          &quot;notNull&quot;: false
+        },
+        &quot;version&quot;: {
+          &quot;name&quot;: &quot;version&quot;,
+          &quot;type&quot;: &quot;integer&quot;,
+          &quot;primaryKey&quot;: false,
+          &quot;notNull&quot;: true,
+          &quot;default&quot;: 1
+        }
+      },
+      &quot;indexes&quot;: {
+        &quot;tasks_open_title&quot;: {
+          &quot;name&quot;: &quot;tasks_open_title&quot;,
+          &quot;columns&quot;: [
+            {
+              &quot;expression&quot;: &quot;title&quot;,
+              &quot;isExpression&quot;: false,
+              &quot;asc&quot;: true,
+              &quot;nulls&quot;: &quot;last&quot;
+            }
+          ],
+          &quot;isUnique&quot;: true,
+          &quot;where&quot;: &quot;\&quot;tasks\&quot;.\&quot;status\&quot; &lt;&gt; &#x27;done&#x27;&quot;,
+          &quot;concurrently&quot;: false,
+          &quot;method&quot;: &quot;btree&quot;,
+          &quot;with&quot;: {}
+        }
+      },
+      &quot;foreignKeys&quot;: {},
+      &quot;compositePrimaryKeys&quot;: {},
+      &quot;uniqueConstraints&quot;: {},
+      &quot;policies&quot;: {},
+      &quot;checkConstraints&quot;: {
+        &quot;tasks_title_check&quot;: {
+          &quot;name&quot;: &quot;tasks_title_check&quot;,
+          &quot;value&quot;: &quot;length(\&quot;tasks\&quot;.\&quot;title\&quot;) BETWEEN 1 AND 100&quot;
+        },
+        &quot;tasks_status_check&quot;: {
+          &quot;name&quot;: &quot;tasks_status_check&quot;,
+          &quot;value&quot;: &quot;\&quot;tasks\&quot;.\&quot;status\&quot; IN (&#x27;todo&#x27;, &#x27;doing&#x27;, &#x27;done&#x27;)&quot;
+        }
+      },
+      &quot;isRLSEnabled&quot;: false
+    }
+  },
+  &quot;enums&quot;: {},
+  &quot;schemas&quot;: {},
+  &quot;sequences&quot;: {},
+  &quot;roles&quot;: {},
+  &quot;policies&quot;: {},
+  &quot;views&quot;: {},
+  &quot;_meta&quot;: {
+    &quot;columns&quot;: {},
+    &quot;schemas&quot;: {},
+    &quot;tables&quot;: {}
+  }
+}</pre></div></details></div>
+<div class="sample" id="f-samples-drizzle-meta-journal-json"><h4>samples/drizzle/meta/_journal.json</h4><pre class="code js" data-cap="samples/drizzle/meta/_journal.json">{
+  &quot;version&quot;: &quot;7&quot;,
+  &quot;dialect&quot;: &quot;postgresql&quot;,
+  &quot;entries&quot;: [
+    {
+      &quot;idx&quot;: 0,
+      &quot;version&quot;: &quot;7&quot;,
+      &quot;when&quot;: 1794387243183,
+      &quot;tag&quot;: &quot;0000_create_tasks&quot;,
+      &quot;breakpoints&quot;: true
+    }
+  ]
+}</pre></div>
+<h3 id="grp-exercises" data-toc="exercises/ のファイル（練習問題で使う）">exercises/ のファイル（練習問題で使う）</h3>
+<div class="sample" id="f-exercises-app-schema-mjs"><h4>exercises/app-schema.mjs</h4><pre class="code js" data-cap="exercises/app-schema.mjs">// 練習問題8: この表に、優先度の列 priority を足し、drizzle-kit でマイグレーションを作ってください。
+// 要件と手順は README にあります。drizzle/ の中のファイルは、手で書き換えないでください（drizzle-kit に作らせます）。
+// 確かめ方: node --test app-schema.test.mjs
+import { sql } from &#x27;drizzle-orm&#x27;;
+import { check, integer, pgTable, text, timestamp } from &#x27;drizzle-orm/pg-core&#x27;;
+
+export const tasks = pgTable(
+  &#x27;tasks&#x27;,
+  {
+    id: integer().primaryKey().generatedAlwaysAsIdentity(),
+    title: text().notNull(),
+    status: text().notNull().default(&#x27;todo&#x27;),
+    createdAt: timestamp(&#x27;created_at&#x27;, { withTimezone: true }).notNull().defaultNow(),
+    // ここに priority を足す
+  },
+  (t) =&gt; [
+    check(&#x27;tasks_title_check&#x27;, sql`length(${t.title}) BETWEEN 1 AND 100`),
+    check(&#x27;tasks_status_check&#x27;, sql`${t.status} IN (&#x27;todo&#x27;, &#x27;doing&#x27;, &#x27;done&#x27;)`),
+    // ここに tasks_priority_check を足す
+  ],
+);</pre></div>
+<div class="sample" id="f-exercises-app-schema-test-mjs"><h4>exercises/app-schema.test.mjs</h4><details class="code-fold"><summary>コードを見る（80 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/app-schema.test.mjs">// 練習問題8 用: app-schema.mjs と、drizzle-kit が作った drizzle/ のテスト（PostgreSQL が動いている必要がある）
+// 使い方: node --test app-schema.test.mjs
+//   模範解答を試す: MODULE=../solutions/app-schema.mjs node --test app-schema.test.mjs
+//   （マイグレーションは、MODULE のファイルと同じフォルダの drizzle/ を見る）
+import { test } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import fs from &#x27;node:fs/promises&#x27;;
+import path from &#x27;node:path&#x27;;
+import { pathToFileURL } from &#x27;node:url&#x27;;
+import { getTableConfig } from &#x27;drizzle-orm/pg-core&#x27;;
+import { migrate } from &#x27;drizzle-orm/node-postgres/migrator&#x27;;
+import { generateDrizzleJson, generateMigration } from &#x27;drizzle-kit/api&#x27;;
+import { createTestDb } from &#x27;./drizzle-test.mjs&#x27;;
+
+const file = path.resolve(import.meta.dirname, process.env.MODULE ?? &#x27;./app-schema.mjs&#x27;);
+const m = await import(pathToFileURL(file).href);
+const dir = path.join(path.dirname(file), &#x27;drizzle&#x27;);
+
+const readJournal = async () =&gt; JSON.parse(await fs.readFile(path.join(dir, &#x27;meta&#x27;, &#x27;_journal.json&#x27;), &#x27;utf8&#x27;));
+const readSql = async (tag) =&gt; fs.readFile(path.join(dir, `${tag}.sql`), &#x27;utf8&#x27;);
+// drizzle-kit は、1つのファイルの中の SQL の区切りに --&gt; statement-breakpoint と書く
+const statements = (text) =&gt; text.split(&#x27;--&gt; statement-breakpoint&#x27;).map((s) =&gt; s.trim()).filter(Boolean);
+
+test(&#x27;スキーマ: priority は integer・NOT NULL・DEFAULT 2。tasks_priority_check がある&#x27;, () =&gt; {
+  const config = getTableConfig(m.tasks);
+  const priority = config.columns.find((c) =&gt; c.name === &#x27;priority&#x27;);
+  assert.ok(priority, &#x27;priority の列がありません&#x27;);
+  assert.equal(m.tasks.priority, priority, &#x27;JavaScript の名前も priority に&#x27;);
+  assert.equal(priority.getSQLType(), &#x27;integer&#x27;);
+  assert.equal(priority.notNull, true);
+  assert.equal(priority.default, 2);
+  assert.ok(config.checks.some((c) =&gt; c.name === &#x27;tasks_priority_check&#x27;), &#x27;tasks_priority_check がありません&#x27;);
+});
+
+test(&#x27;drizzle/: マイグレーションが2つ。2つ目は add_priority&#x27;, async () =&gt; {
+  const journal = await readJournal();
+  const tags = journal.entries.map((e) =&gt; e.tag);
+  assert.equal(tags.length, 2, `マイグレーションが ${tags.length} 個あります: ${tags.join(&#x27;, &#x27;)}（作り直すときは README を見てください）`);
+  assert.equal(tags[0], &#x27;0000_create_tasks&#x27;);
+  assert.equal(tags[1], &#x27;0001_add_priority&#x27;, &#x27;npx drizzle-kit generate --name add_priority で作ってください&#x27;);
+  assert.doesNotMatch(await readSql(tags[0]), /priority/, &#x27;0000 は書き換えない（一度動かしたマイグレーションは変えない）&#x27;);
+  const added = await readSql(tags[1]);
+  assert.match(added, /ADD COLUMN &quot;priority&quot; integer DEFAULT 2 NOT NULL/);
+  assert.match(added, /tasks_priority_check/);
+});
+
+test(&#x27;drizzle/: スキーマを最後に変えた後で generate してある（作り忘れが無い）&#x27;, async () =&gt; {
+  const journal = await readJournal();
+  const last = journal.entries.at(-1);
+  const snapshot = JSON.parse(await fs.readFile(path.join(dir, &#x27;meta&#x27;, `${String(last.idx).padStart(4, &#x27;0&#x27;)}_snapshot.json`), &#x27;utf8&#x27;));
+  const pending = await generateMigration(snapshot, generateDrizzleJson({ tasks: m.tasks }));
+  assert.deepEqual(pending, [], &#x27;スキーマに、まだマイグレーションになっていない変更があります。npx drizzle-kit generate を動かしてください&#x27;);
+});
+
+test(&#x27;今ある行には 2 が入り、1〜3 の外は入らない&#x27;, async (t) =&gt; {
+  const { pool } = await createTestDb(t, { tables: false });
+  const [first, second] = (await readJournal()).entries.map((e) =&gt; e.tag);
+  for (const s of statements(await readSql(first))) await pool.query(s);
+  // 0001 を動かす前に、もう行がある（本番のデータベースの気持ちで）
+  await pool.query(&quot;INSERT INTO tasks (title) VALUES (&#x27;本を返す&#x27;), (&#x27;部屋の掃除&#x27;)&quot;);
+  for (const s of statements(await readSql(second))) await pool.query(s);
+  assert.deepEqual((await pool.query(&#x27;SELECT title, priority FROM tasks ORDER BY id&#x27;)).rows, [
+    { title: &#x27;本を返す&#x27;, priority: 2 },
+    { title: &#x27;部屋の掃除&#x27;, priority: 2 },
+  ]);
+  await pool.query(&quot;INSERT INTO tasks (title, priority) VALUES (&#x27;急ぐ&#x27;, 1), (&#x27;いつか&#x27;, 3)&quot;);
+  for (const bad of [0, 4]) {
+    await assert.rejects(pool.query(&#x27;INSERT INTO tasks (title, priority) VALUES ($1, $2)&#x27;, [&#x27;x&#x27;, bad]), { constraint: &#x27;tasks_priority_check&#x27; });
+  }
+});
+
+test(&#x27;Drizzle の migrate() で、空のデータベースに2つとも当てられる&#x27;, async (t) =&gt; {
+  const { db, pool, schemaName } = await createTestDb(t, { tables: false });
+  // 記録の表（__drizzle_migrations）も、テスト用のスキーマに作る
+  await migrate(db, { migrationsFolder: dir, migrationsSchema: schemaName });
+  const [row] = await db.insert(m.tasks).values({ title: &#x27;窓を拭く&#x27; }).returning();
+  assert.equal(row.priority, 2);
+  assert.equal((await pool.query(&#x27;SELECT count(*)::int AS n FROM __drizzle_migrations&#x27;)).rows[0].n, 2);
+  await migrate(db, { migrationsFolder: dir, migrationsSchema: schemaName }); // 2回目は何もしない
+});</pre></div></details></div>
+<div class="sample" id="f-exercises-builder-queries-mjs"><h4>exercises/builder-queries.mjs</h4><pre class="code js" data-cap="exercises/builder-queries.mjs">// 練習問題2: 第32章の練習問題1の4つの関数を、Drizzle のクエリビルダで書き直してください。
+// 要件は README にあります。SQL を文字列で書かずに（sql というタグ付きテンプレートも使わずに）書きます。
+// 確かめ方: node --test builder-queries.test.mjs
+import { and, asc, count, eq, ilike, lt, ne } from &#x27;drizzle-orm&#x27;;
+import { tasks } from &#x27;./schema.mjs&#x27;;
+
+// status が同じタスクの title の配列（id の順）
+export async function findByStatus(db, status) {
+  // ここを書く
+}
+
+// title に word を含むタスクの { id, title } の配列（id の順）。英字の大文字と小文字は区別しない
+export async function searchTitle(db, word) {
+  // ここを書く
+}
+
+// { todo: 数, doing: 数, done: 数 }。1つも無い status も 0
+export async function countByStatus(db) {
+  // ここを書く
+}
+
+// 終わっていなくて、due_date が date より前のタスクの title の配列（due_date の順に、limit 個まで）
+export async function overdue(db, { date, limit }) {
+  // ここを書く
+}</pre></div>
+<div class="sample" id="f-exercises-builder-queries-test-mjs"><h4>exercises/builder-queries.test.mjs</h4><details class="code-fold"><summary>コードを見る（49 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/builder-queries.test.mjs">// 練習問題2 用: builder-queries.mjs のテスト（PostgreSQL が動いている必要がある）
+// 使い方: node --test builder-queries.test.mjs
+//   模範解答を試す: MODULE=../solutions/builder-queries.mjs node --test builder-queries.test.mjs
+import { test } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import fs from &#x27;node:fs/promises&#x27;;
+import path from &#x27;node:path&#x27;;
+import { pathToFileURL } from &#x27;node:url&#x27;;
+import { createTestDb } from &#x27;./drizzle-test.mjs&#x27;;
+
+const file = path.resolve(import.meta.dirname, process.env.MODULE ?? &#x27;./builder-queries.mjs&#x27;);
+const m = await import(pathToFileURL(file).href);
+
+test(&#x27;SQL を文字列で書いていない（sql のタグ付きテンプレートも db.execute も使わない）&#x27;, async () =&gt; {
+  const source = await fs.readFile(file, &#x27;utf8&#x27;);
+  assert.doesNotMatch(source, /sql`|\.execute\(|\$client/, &#x27;クエリビルダ（select・where・orderBy …）だけで書いてください&#x27;);
+});
+
+test(&#x27;findByStatus: title の配列を id の順に&#x27;, async (t) =&gt; {
+  const { db } = await createTestDb(t);
+  assert.deepEqual(await m.findByStatus(db, &#x27;todo&#x27;), [&#x27;本を返す&#x27;, &quot;Let&#x27;s ストレッチ&quot;, &#x27;報告書を書く&#x27;]);
+  assert.deepEqual(await m.findByStatus(db, &#x27;doing&#x27;), [&#x27;部屋の掃除&#x27;]);
+  assert.deepEqual(await m.findByStatus(db, &#x27;nothing&#x27;), []);
+});
+
+test(&#x27;searchTitle: 大文字と小文字を区別しない。「\&#x27;」が入っていても大丈夫&#x27;, async (t) =&gt; {
+  const { db } = await createTestDb(t);
+  assert.deepEqual(await m.searchTitle(db, &#x27;let&#x27;), [{ id: 4, title: &quot;Let&#x27;s ストレッチ&quot; }]);
+  assert.deepEqual(await m.searchTitle(db, &quot;LET&#x27;S&quot;), [{ id: 4, title: &quot;Let&#x27;s ストレッチ&quot; }]);
+  assert.deepEqual(await m.searchTitle(db, &#x27;を&#x27;), [
+    { id: 1, title: &#x27;牛乳を買う&#x27; },
+    { id: 2, title: &#x27;本を返す&#x27; },
+    { id: 5, title: &#x27;報告書を書く&#x27; },
+  ]);
+});
+
+test(&#x27;countByStatus: 数は number。無い status も 0&#x27;, async (t) =&gt; {
+  const { db } = await createTestDb(t);
+  assert.deepEqual(await m.countByStatus(db), { todo: 3, doing: 1, done: 1 });
+  const { db: empty } = await createTestDb(t, { seed: false });
+  assert.deepEqual(await m.countByStatus(empty), { todo: 0, doing: 0, done: 0 });
+});
+
+test(&#x27;overdue: 終わっていなくて期限切れのものを due_date の順に、limit 個まで&#x27;, async (t) =&gt; {
+  const { db } = await createTestDb(t);
+  assert.deepEqual(await m.overdue(db, { date: &#x27;2026-11-13&#x27;, limit: 10 }), [&#x27;報告書を書く&#x27;, &#x27;本を返す&#x27;]);
+  assert.deepEqual(await m.overdue(db, { date: &#x27;2026-11-13&#x27;, limit: 1 }), [&#x27;報告書を書く&#x27;]);
+  assert.deepEqual(await m.overdue(db, { date: &#x27;2026-11-02&#x27;, limit: 10 }), [], &#x27;終わった「牛乳を買う」は入らない&#x27;);
+});</pre></div></details></div>
+<div class="sample" id="f-exercises-comments-schema-mjs"><h4>exercises/comments-schema.mjs</h4><pre class="code js" data-cap="exercises/comments-schema.mjs">// 練習問題1: タスクに付けるコメントの表 comments を、Drizzle のスキーマで書いてください。
+// 要件は README にあります。
+// 確かめ方: node --test comments-schema.test.mjs
+import { sql } from &#x27;drizzle-orm&#x27;;
+import { check, integer, pgTable, text, timestamp } from &#x27;drizzle-orm/pg-core&#x27;;
+import { tasks } from &#x27;./schema.mjs&#x27;;
+
+// ここを書く（export const comments = pgTable(&#x27;comments&#x27;, { … }, (t) =&gt; [ … ]);）
+export const comments = undefined;</pre></div>
+<div class="sample" id="f-exercises-comments-schema-test-mjs"><h4>exercises/comments-schema.test.mjs</h4><details class="code-fold"><summary>コードを見る（71 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/comments-schema.test.mjs">// 練習問題1 用: comments-schema.mjs のテスト（PostgreSQL が動いている必要がある）
+// 使い方: node --test comments-schema.test.mjs
+//   模範解答を試す: MODULE=../solutions/comments-schema.mjs node --test comments-schema.test.mjs
+// テストは、書いたスキーマから drizzle-kit に CREATE TABLE の SQL を作らせ、テスト用のスキーマで動かしてから確かめる
+import { test } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import path from &#x27;node:path&#x27;;
+import { pathToFileURL } from &#x27;node:url&#x27;;
+import { eq } from &#x27;drizzle-orm&#x27;;
+import { getTableConfig } from &#x27;drizzle-orm/pg-core&#x27;;
+import { generateDrizzleJson, generateMigration } from &#x27;drizzle-kit/api&#x27;;
+import { createTestDb } from &#x27;./drizzle-test.mjs&#x27;;
+import { tasks } from &#x27;./schema.mjs&#x27;;
+
+const m = await import(pathToFileURL(path.resolve(import.meta.dirname, process.env.MODULE ?? &#x27;./comments-schema.mjs&#x27;)).href);
+
+async function setup(t) {
+  assert.ok(m.comments, &#x27;comments を export してください&#x27;);
+  const ctx = await createTestDb(t);
+  const statements = await generateMigration(generateDrizzleJson({ tasks }), generateDrizzleJson({ tasks, comments: m.comments }));
+  // drizzle-kit は &quot;public&quot;.&quot;tasks&quot; と書くので、テスト用のスキーマの tasks を指すように &quot;public&quot;. を外す
+  for (const s of statements) await ctx.pool.query(s.replaceAll(&#x27;&quot;public&quot;.&#x27;, &#x27;&#x27;));
+  return ctx;
+}
+
+test(&#x27;表の名前と列の名前・型&#x27;, () =&gt; {
+  assert.ok(m.comments, &#x27;comments を export してください&#x27;);
+  const config = getTableConfig(m.comments);
+  assert.equal(config.name, &#x27;comments&#x27;);
+  const cols = Object.fromEntries(config.columns.map((c) =&gt; [c.name, c]));
+  assert.deepEqual(Object.keys(cols).sort(), [&#x27;body&#x27;, &#x27;created_at&#x27;, &#x27;id&#x27;, &#x27;task_id&#x27;]);
+  assert.equal(cols.id.primary, true, &#x27;id を主キーに&#x27;);
+  assert.equal(cols.task_id.getSQLType(), &#x27;integer&#x27;);
+  assert.equal(cols.body.getSQLType(), &#x27;text&#x27;);
+  assert.equal(cols.created_at.getSQLType(), &#x27;timestamp with time zone&#x27;);
+});
+
+test(&#x27;JavaScript の名前は taskId・body・createdAt&#x27;, () =&gt; {
+  assert.ok(m.comments, &#x27;comments を export してください&#x27;);
+  assert.equal(m.comments.taskId?.name, &#x27;task_id&#x27;);
+  assert.equal(m.comments.body?.name, &#x27;body&#x27;);
+  assert.equal(m.comments.createdAt?.name, &#x27;created_at&#x27;);
+});
+
+test(&#x27;入れると、id と created_at が自動で入る&#x27;, async (t) =&gt; {
+  const { db } = await setup(t);
+  const [row] = await db.insert(m.comments).values({ taskId: 2, body: &#x27;明日返す&#x27; }).returning();
+  assert.equal(row.id, 1);
+  assert.equal(row.taskId, 2);
+  assert.ok(row.createdAt instanceof Date, &#x27;createdAt は Date で返る&#x27;);
+});
+
+test(&#x27;task_id と body は空にできない。body は 1〜500 文字&#x27;, async (t) =&gt; {
+  const { db } = await setup(t);
+  await assert.rejects(db.insert(m.comments).values({ body: &#x27;x&#x27; }), (err) =&gt; err.cause?.code === &#x27;23502&#x27;);
+  await assert.rejects(db.insert(m.comments).values({ taskId: 2 }), (err) =&gt; err.cause?.code === &#x27;23502&#x27;);
+  await assert.rejects(db.insert(m.comments).values({ taskId: 2, body: &#x27;&#x27; }), (err) =&gt; err.cause?.constraint === &#x27;comments_body_check&#x27;);
+  await assert.rejects(db.insert(m.comments).values({ taskId: 2, body: &#x27;あ&#x27;.repeat(501) }), (err) =&gt; err.cause?.constraint === &#x27;comments_body_check&#x27;);
+  await db.insert(m.comments).values({ taskId: 2, body: &#x27;あ&#x27;.repeat(500) });
+});
+
+test(&#x27;無いタスクには付けられない。タスクを消すと、そのコメントも消える&#x27;, async (t) =&gt; {
+  const { db } = await setup(t);
+  await assert.rejects(db.insert(m.comments).values({ taskId: 99, body: &#x27;x&#x27; }), (err) =&gt; err.cause?.code === &#x27;23503&#x27;);
+  await db.insert(m.comments).values([
+    { taskId: 2, body: &#x27;a&#x27; },
+    { taskId: 3, body: &#x27;b&#x27; },
+  ]);
+  await db.delete(tasks).where(eq(tasks.id, 2));
+  assert.deepEqual((await db.select({ taskId: m.comments.taskId }).from(m.comments)), [{ taskId: 3 }]);
+});</pre></div></details></div>
+<div class="sample" id="f-exercises-drizzle-test-mjs"><h4>exercises/drizzle-test.mjs</h4><details class="code-fold"><summary>コードを見る（89 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/drizzle-test.mjs">// 練習問題のテストで使う部品（書き換えなくてよい）
+// テストごとに、PostgreSQL の中に新しいスキーマ（テーブルを入れる箱）を作り、そこに tasks・tags・task_tags と、
+// 本文 4.1節（seed.mjs）と同じ5つのタスクと2つのタグを作る。テストが終わったら、スキーマごと消す
+import pg from &#x27;pg&#x27;;
+import { drizzle } from &#x27;drizzle-orm/node-postgres&#x27;;
+import * as schema from &#x27;./schema.mjs&#x27;;
+
+export const DATABASE_URL = process.env.DATABASE_URL ?? &#x27;postgres://app:dev-only-password@127.0.0.1:5433/ch33&#x27;;
+
+export const TABLES_SQL = `
+  CREATE TABLE tasks (
+    id           integer     GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    title        text        NOT NULL CONSTRAINT tasks_title_check CHECK (length(title) BETWEEN 1 AND 100),
+    status       text        NOT NULL DEFAULT &#x27;todo&#x27; CONSTRAINT tasks_status_check CHECK (status IN (&#x27;todo&#x27;, &#x27;doing&#x27;, &#x27;done&#x27;)),
+    due_date     date,
+    created_at   timestamptz NOT NULL DEFAULT now(),
+    updated_at   timestamptz NOT NULL DEFAULT now(),
+    completed_at timestamptz,
+    version      integer     NOT NULL DEFAULT 1
+  );
+  CREATE UNIQUE INDEX tasks_open_title ON tasks (title) WHERE status &lt;&gt; &#x27;done&#x27;;
+  CREATE TABLE tags (
+    id   integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    name text    NOT NULL CONSTRAINT tags_name_unique UNIQUE
+  );
+  CREATE TABLE task_tags (
+    task_id integer NOT NULL REFERENCES tasks (id) ON DELETE CASCADE,
+    tag_id  integer NOT NULL REFERENCES tags (id) ON DELETE CASCADE,
+    PRIMARY KEY (task_id, tag_id)
+  );
+`;
+
+export const SEED_SQL = `
+  INSERT INTO tasks (title, status, due_date, created_at, updated_at, completed_at, version) VALUES
+    (&#x27;牛乳を買う&#x27;,       &#x27;done&#x27;,  &#x27;2026-11-01&#x27;, &#x27;2026-11-01T00:00:00Z&#x27;, &#x27;2026-11-01T03:00:00Z&#x27;, &#x27;2026-11-01T03:00:00Z&#x27;, 2),
+    (&#x27;本を返す&#x27;,         &#x27;todo&#x27;,  &#x27;2026-11-12&#x27;, &#x27;2026-11-02T00:00:00Z&#x27;, &#x27;2026-11-02T00:00:00Z&#x27;, NULL, 1),
+    (&#x27;部屋の掃除&#x27;,       &#x27;doing&#x27;, &#x27;2026-11-15&#x27;, &#x27;2026-11-03T00:00:00Z&#x27;, &#x27;2026-11-04T00:00:00Z&#x27;, NULL, 2),
+    (&#x27;Let&#x27;&#x27;s ストレッチ&#x27;, &#x27;todo&#x27;, NULL,         &#x27;2026-11-05T00:00:00Z&#x27;, &#x27;2026-11-05T00:00:00Z&#x27;, NULL, 1),
+    (&#x27;報告書を書く&#x27;,     &#x27;todo&#x27;,  &#x27;2026-11-10&#x27;, &#x27;2026-11-06T00:00:00Z&#x27;, &#x27;2026-11-06T00:00:00Z&#x27;, NULL, 1);
+  INSERT INTO tags (name) VALUES (&#x27;家&#x27;), (&#x27;急ぎ&#x27;);
+  INSERT INTO task_tags (task_id, tag_id) VALUES (2, 1), (3, 1), (5, 2);
+`;
+
+async function admin(sql) {
+  const client = new pg.Client({ connectionString: DATABASE_URL });
+  try {
+    await client.connect();
+  } catch (err) {
+    throw new Error(
+      `PostgreSQL につながりません（${DATABASE_URL.replace(/:[^:@/]*@/, &#x27;:***@&#x27;)}）。` +
+        &#x27;~/dev/part06 で docker compose up -d --wait を動かしてから、もう一度試してください&#x27;,
+      { cause: err },
+    );
+  }
+  try {
+    await client.query(sql);
+  } finally {
+    await client.end();
+  }
+}
+
+/**
+ * テスト用の db を作る。t（テストの文脈）を渡すと、テストの後で片付ける
+ * 戻り値: { db, pool, schemaName, queries }。queries には、db が送った SQL の文字列が順にたまる（数を数えるのに使う）
+ * @param {import(&#x27;node:test&#x27;).TestContext} t
+ * @param {{ tables?: boolean, seed?: boolean, max?: number }} [options]
+ */
+export async function createTestDb(t, { tables = true, seed = true, max = 5 } = {}) {
+  const schemaName = `test_${process.pid}_${Math.random().toString(36).slice(2, 8)}`;
+  await admin(`CREATE SCHEMA ${schemaName}`);
+  // options の search_path で、このプールの SQL は、作ったスキーマのテーブルを使う
+  const pool = new pg.Pool({ connectionString: DATABASE_URL, max, connectionTimeoutMillis: 2000, options: `-c search_path=${schemaName}` });
+  const clients = new Set();
+  pool.on(&#x27;connect&#x27;, (client) =&gt; clients.add(client));
+  t.after(async () =&gt; {
+    // 返されていない接続があると pool.end() は終わらないので、1 秒待っても終わらなければ、接続を1本ずつ切る
+    const ended = pool.end();
+    const timer = new Promise((resolve) =&gt; setTimeout(resolve, 1000, &#x27;timeout&#x27;));
+    if ((await Promise.race([ended, timer])) === &#x27;timeout&#x27;) {
+      await Promise.all([...clients].map((c) =&gt; c.end().catch(() =&gt; {})));
+    }
+    await admin(`DROP SCHEMA ${schemaName} CASCADE`);
+  });
+  if (tables) await pool.query(TABLES_SQL);
+  if (tables &amp;&amp; seed) await pool.query(SEED_SQL);
+  const queries = [];
+  const db = drizzle(pool, { schema, logger: { logQuery: (query) =&gt; queries.push(query) } });
+  return { db, pool, schemaName, queries };
+}</pre></div></details></div>
+<div class="sample" id="f-exercises-drizzle-config-js"><h4>exercises/drizzle.config.js</h4><pre class="code js" data-cap="exercises/drizzle.config.js">// 練習問題8 で使う、drizzle-kit の設定（書き換えなくてよい）
+// exercises/ で npx drizzle-kit generate を打つと、この設定が読まれる（パスは exercises/ から数える）
+// この問題では、データベースにはつながない（generate は、スキーマのファイルと drizzle/ の中だけを見る）
+import { defineConfig } from &#x27;drizzle-kit&#x27;;
+
+export default defineConfig({
+  dialect: &#x27;postgresql&#x27;,
+  schema: &#x27;./app-schema.mjs&#x27;,
+  out: &#x27;./drizzle&#x27;,
+});</pre></div>
+<div class="sample" id="f-exercises-list-query-mjs"><h4>exercises/list-query.mjs</h4><pre class="code js" data-cap="exercises/list-query.mjs">// 練習問題3: 一覧の検索条件（あるものだけ付ける）と並べ替えを、クエリビルダで組み立ててください。
+// 要件は README にあります。この関数は async にせず、await する前のクエリを返します（テストが .toSQL() で中身を見るため）。
+// 確かめ方: node --test list-query.test.mjs
+import { and, asc, desc, eq, ilike, lt } from &#x27;drizzle-orm&#x27;;
+import { tasks } from &#x27;./schema.mjs&#x27;;
+
+// 並べ替えに使ってよい名前と、その列
+const SORTABLE = {
+  id: tasks.id,
+  title: tasks.title,
+  dueDate: tasks.dueDate,
+  createdAt: tasks.createdAt,
+};
+
+export function listQuery(db, { status, q, dueBefore, sort = &#x27;id&#x27;, order = &#x27;asc&#x27;, limit = 20 } = {}) {
+  // ここを書く
+}</pre></div>
+<div class="sample" id="f-exercises-list-query-test-mjs"><h4>exercises/list-query.test.mjs</h4><details class="code-fold"><summary>コードを見る（52 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/list-query.test.mjs">// 練習問題3 用: list-query.mjs のテスト（PostgreSQL が動いている必要がある）
+// 使い方: node --test list-query.test.mjs
+//   模範解答を試す: MODULE=../solutions/list-query.mjs node --test list-query.test.mjs
+import { test } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import path from &#x27;node:path&#x27;;
+import { pathToFileURL } from &#x27;node:url&#x27;;
+import { createTestDb } from &#x27;./drizzle-test.mjs&#x27;;
+
+const m = await import(pathToFileURL(path.resolve(import.meta.dirname, process.env.MODULE ?? &#x27;./list-query.mjs&#x27;)).href);
+const ids = (rows) =&gt; rows.map((r) =&gt; r.id);
+
+test(&#x27;何も渡さなければ、全部を id の順に。WHERE は付かない&#x27;, async (t) =&gt; {
+  const { db } = await createTestDb(t);
+  const query = m.listQuery(db);
+  assert.ok(query &amp;&amp; typeof query.toSQL === &#x27;function&#x27;, &#x27;await する前のクエリを返してください（async にしない）&#x27;);
+  assert.doesNotMatch(query.toSQL().sql, /where/i);
+  const rows = await query;
+  assert.deepEqual(ids(rows), [1, 2, 3, 4, 5]);
+  assert.deepEqual(rows[1], { id: 2, title: &#x27;本を返す&#x27;, status: &#x27;todo&#x27;, dueDate: &#x27;2026-11-12&#x27; });
+});
+
+test(&#x27;渡した条件だけが付く&#x27;, async (t) =&gt; {
+  const { db } = await createTestDb(t);
+  assert.deepEqual(ids(await m.listQuery(db, { status: &#x27;todo&#x27; })), [2, 4, 5]);
+  assert.deepEqual(ids(await m.listQuery(db, { q: &#x27;を&#x27; })), [1, 2, 5]);
+  assert.deepEqual(ids(await m.listQuery(db, { dueBefore: &#x27;2026-11-13&#x27; })), [1, 2, 5]);
+  assert.deepEqual(ids(await m.listQuery(db, { status: &#x27;todo&#x27;, q: &#x27;を&#x27;, dueBefore: &#x27;2026-11-11&#x27; })), [5]);
+});
+
+test(&#x27;検索の言葉は SQL に入らず、値（params）として送られる&#x27;, async (t) =&gt; {
+  const { db } = await createTestDb(t);
+  const { sql, params } = m.listQuery(db, { q: &quot;Let&#x27;s&quot; }).toSQL();
+  assert.doesNotMatch(sql, /Let&#x27;s/);
+  assert.ok(params.includes(&quot;%Let&#x27;s%&quot;), `params: ${JSON.stringify(params)}`);
+  assert.deepEqual(ids(await m.listQuery(db, { q: &quot;let&#x27;s&quot; })), [4]);
+});
+
+test(&#x27;sort と order。同じ値なら id の順&#x27;, async (t) =&gt; {
+  const { db } = await createTestDb(t);
+  assert.deepEqual(ids(await m.listQuery(db, { sort: &#x27;id&#x27;, order: &#x27;desc&#x27; })), [5, 4, 3, 2, 1]);
+  assert.deepEqual(ids(await m.listQuery(db, { sort: &#x27;dueDate&#x27; })), [1, 5, 2, 3, 4], &#x27;due_date が NULL のものは最後&#x27;);
+  assert.deepEqual(ids(await m.listQuery(db, { sort: &#x27;createdAt&#x27;, order: &#x27;desc&#x27;, limit: 2 })), [5, 4]);
+});
+
+test(&#x27;決まりに合わない sort・order・limit は RangeError（データベースに送る前に）&#x27;, async (t) =&gt; {
+  const { db, queries } = await createTestDb(t);
+  for (const bad of [{ sort: &#x27;version&#x27; }, { sort: &#x27;toString&#x27; }, { sort: &#x27;id; DROP&#x27; }, { order: &#x27;up&#x27; }, { limit: 0 }, { limit: 101 }, { limit: 2.5 }, { limit: &#x27;10&#x27; }]) {
+    assert.throws(() =&gt; m.listQuery(db, bad), RangeError, JSON.stringify(bad));
+  }
+  assert.equal(queries.length, 0);
+});</pre></div></details></div>
+<div class="sample" id="f-exercises-pg-errors-mjs"><h4>exercises/pg-errors.mjs</h4><pre class="code js" data-cap="exercises/pg-errors.mjs">// 第32章 7節の、PostgreSQL のエラーを HTTP のステータスコードに読み替える部品（第33章でも使うので、コピーした）
+// 使い方: import { statusForPgError } from &#x27;./pg-errors.mjs&#x27;;
+
+// PostgreSQL のエラーには、5 文字のエラーコード（SQLSTATE）が err.code に入っている
+export const PG = {
+  UNIQUE_VIOLATION: &#x27;23505&#x27;,
+  FOREIGN_KEY_VIOLATION: &#x27;23503&#x27;,
+  NOT_NULL_VIOLATION: &#x27;23502&#x27;,
+  CHECK_VIOLATION: &#x27;23514&#x27;,
+  INVALID_TEXT_REPRESENTATION: &#x27;22P02&#x27;, // &#x27;2026-13-45&#x27; を date に、&#x27;abc&#x27; を integer に、など
+  INVALID_DATETIME_FORMAT: &#x27;22007&#x27;,
+  DATETIME_FIELD_OVERFLOW: &#x27;22008&#x27;,
+};
+
+// 利用者が送った値のせいで起きたエラーなら、返すべきステータスコード。それ以外は null（500 にする）
+export function statusForPgError(err) {
+  switch (err?.code) {
+    case PG.UNIQUE_VIOLATION:
+      return 409;
+    case PG.FOREIGN_KEY_VIOLATION:
+    case PG.NOT_NULL_VIOLATION:
+    case PG.CHECK_VIOLATION:
+    case PG.INVALID_TEXT_REPRESENTATION:
+    case PG.INVALID_DATETIME_FORMAT:
+    case PG.DATETIME_FIELD_OVERFLOW:
+      return 422;
+    default:
+      return null;
+  }
+}</pre></div>
+<div class="sample" id="f-exercises-schema-mjs"><h4>exercises/schema.mjs</h4><details class="code-fold"><summary>コードを見る（54 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/schema.mjs">// 練習問題で使う、第33章 2節と同じスキーマ（書き換えなくてよい）
+// 使い方: import { tasks, tags, taskTags } from &#x27;./schema.mjs&#x27;;
+import { relations, sql } from &#x27;drizzle-orm&#x27;;
+import { check, date, integer, pgTable, primaryKey, text, timestamp, uniqueIndex } from &#x27;drizzle-orm/pg-core&#x27;;
+
+// pgTable(&#x27;表の名前&#x27;, { JavaScript の名前: 列の型(&#x27;列の名前&#x27;) … }, (表) =&gt; [制約・インデックス])
+export const tasks = pgTable(
+  &#x27;tasks&#x27;,
+  {
+    id: integer().primaryKey().generatedAlwaysAsIdentity(),
+    title: text().notNull(),
+    status: text().notNull().default(&#x27;todo&#x27;),
+    dueDate: date(&#x27;due_date&#x27;), // date は &#x27;2026-11-12&#x27; の文字列のまま（第32章 4.2節の落とし穴が無い）
+    createdAt: timestamp(&#x27;created_at&#x27;, { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp(&#x27;updated_at&#x27;, { withTimezone: true }).notNull().defaultNow(),
+    completedAt: timestamp(&#x27;completed_at&#x27;, { withTimezone: true }),
+    version: integer().notNull().default(1),
+  },
+  (t) =&gt; [
+    check(&#x27;tasks_title_check&#x27;, sql`length(${t.title}) BETWEEN 1 AND 100`),
+    check(&#x27;tasks_status_check&#x27;, sql`${t.status} IN (&#x27;todo&#x27;, &#x27;doing&#x27;, &#x27;done&#x27;)`),
+    uniqueIndex(&#x27;tasks_open_title&#x27;).on(t.title).where(sql`${t.status} &lt;&gt; &#x27;done&#x27;`),
+  ],
+);
+
+export const tags = pgTable(&#x27;tags&#x27;, {
+  id: integer().primaryKey().generatedAlwaysAsIdentity(),
+  name: text().notNull().unique(),
+});
+
+export const taskTags = pgTable(
+  &#x27;task_tags&#x27;,
+  {
+    taskId: integer(&#x27;task_id&#x27;)
+      .notNull()
+      .references(() =&gt; tasks.id, { onDelete: &#x27;cascade&#x27; }),
+    tagId: integer(&#x27;tag_id&#x27;)
+      .notNull()
+      .references(() =&gt; tags.id, { onDelete: &#x27;cascade&#x27; }),
+  },
+  (t) =&gt; [primaryKey({ columns: [t.taskId, t.tagId] })],
+);
+
+// 表どうしのつながり（5節の db.query の with で使う）。SQL の外部キーとは別に、Drizzle に教える
+export const tasksRelations = relations(tasks, ({ many }) =&gt; ({
+  taskTags: many(taskTags),
+}));
+export const tagsRelations = relations(tags, ({ many }) =&gt; ({
+  taskTags: many(taskTags),
+}));
+export const taskTagsRelations = relations(taskTags, ({ one }) =&gt; ({
+  task: one(tasks, { fields: [taskTags.taskId], references: [tasks.id] }),
+  tag: one(tags, { fields: [taskTags.tagId], references: [tags.id] }),
+}));</pre></div></details></div>
+<div class="sample" id="f-exercises-tag-report-mjs"><h4>exercises/tag-report.mjs</h4><pre class="code js" data-cap="exercises/tag-report.mjs">// 練習問題6: slowReport と同じ結果を返す fastReport を、SQL 2 回までで書いてください（N+1 を直す）。
+// 要件は README にあります。slowReport は書き換えないでください（テストが、答え合わせに使います）。
+// 確かめ方: node --test tag-report.test.mjs
+import { asc, eq } from &#x27;drizzle-orm&#x27;;
+import { tags, taskTags, tasks } from &#x27;./schema.mjs&#x27;;
+
+// タグごとに { tag: タグの名前, total: 付いているタスクの数, open: 終わっていないタスクの title の配列（id の順） }
+// タグの名前の順。タスクが付いていないタグも total: 0、open: [] で入る
+// タグが N 個あると、SQL を 1 + N 回送る
+export async function slowReport(db) {
+  const allTags = await db.select().from(tags).orderBy(asc(tags.name));
+  const report = [];
+  for (const tag of allTags) {
+    const rows = await db
+      .select({ title: tasks.title, status: tasks.status })
+      .from(taskTags)
+      .innerJoin(tasks, eq(tasks.id, taskTags.taskId))
+      .where(eq(taskTags.tagId, tag.id))
+      .orderBy(asc(tasks.id));
+    report.push({ tag: tag.name, total: rows.length, open: rows.filter((r) =&gt; r.status !== &#x27;done&#x27;).map((r) =&gt; r.title) });
+  }
+  return report;
+}
+
+export async function fastReport(db) {
+  // ここを書く
+}</pre></div>
+<div class="sample" id="f-exercises-tag-report-test-mjs"><h4>exercises/tag-report.test.mjs</h4><details class="code-fold"><summary>コードを見る（50 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/tag-report.test.mjs">// 練習問題6 用: tag-report.mjs のテスト（PostgreSQL が動いている必要がある）
+// 使い方: node --test tag-report.test.mjs
+//   模範解答を試す: MODULE=../solutions/tag-report.mjs node --test tag-report.test.mjs
+import { test } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import path from &#x27;node:path&#x27;;
+import { pathToFileURL } from &#x27;node:url&#x27;;
+import { createTestDb } from &#x27;./drizzle-test.mjs&#x27;;
+
+const m = await import(pathToFileURL(path.resolve(import.meta.dirname, process.env.MODULE ?? &#x27;./tag-report.mjs&#x27;)).href);
+
+// タグとタスクを増やす（タスクの付いていないタグ「空」と、終わったタスクに付いたタグも作る）
+const MORE_SQL = `
+  INSERT INTO tasks (title, status) VALUES (&#x27;窓を拭く&#x27;, &#x27;todo&#x27;), (&#x27;靴を洗う&#x27;, &#x27;done&#x27;), (&#x27;資料を送る&#x27;, &#x27;doing&#x27;);
+  INSERT INTO tags (name) VALUES (&#x27;空&#x27;), (&#x27;仕事&#x27;);
+  INSERT INTO task_tags (task_id, tag_id) VALUES (1, 1), (6, 1), (7, 1), (5, 4), (8, 4), (8, 2);
+`;
+
+test(&#x27;最初のデータで、slowReport と同じ結果&#x27;, async (t) =&gt; {
+  const { db, queries } = await createTestDb(t);
+  const expected = await m.slowReport(db);
+  queries.length = 0;
+  assert.deepEqual(await m.fastReport(db), expected);
+  assert.deepEqual(expected, [
+    { tag: &#x27;家&#x27;, total: 2, open: [&#x27;本を返す&#x27;, &#x27;部屋の掃除&#x27;] },
+    { tag: &#x27;急ぎ&#x27;, total: 1, open: [&#x27;報告書を書く&#x27;] },
+  ]);
+});
+
+test(&#x27;タグを増やしても同じ結果で、SQL は 2 回まで&#x27;, async (t) =&gt; {
+  const { db, pool, queries } = await createTestDb(t);
+  await pool.query(MORE_SQL);
+  queries.length = 0;
+  const expected = await m.slowReport(db);
+  assert.equal(queries.length, 5, &#x27;slowReport は 1 + タグの数 回&#x27;);
+  queries.length = 0;
+  const actual = await m.fastReport(db);
+  assert.deepEqual(actual, expected);
+  assert.ok(queries.length &lt;= 2, `SQL を ${queries.length} 回送りました`);
+  assert.deepEqual(
+    actual.find((r) =&gt; r.tag === &#x27;空&#x27;),
+    { tag: &#x27;空&#x27;, total: 0, open: [] },
+    &#x27;タスクの付いていないタグも入れる&#x27;,
+  );
+});
+
+test(&#x27;タグが1つも無ければ []&#x27;, async (t) =&gt; {
+  const { db } = await createTestDb(t, { seed: false });
+  assert.deepEqual(await m.fastReport(db), []);
+});</pre></div></details></div>
+<div class="sample" id="f-exercises-task-actions-mjs"><h4>exercises/task-actions.mjs</h4><pre class="code js" data-cap="exercises/task-actions.mjs">// 練習問題7: 一覧のページ分け・完了にする・題名を変える、の3つの関数を Drizzle で書いてください。
+// 要件は README にあります。
+// 確かめ方: node --test task-actions.test.mjs
+import { and, asc, eq, gt, sql } from &#x27;drizzle-orm&#x27;;
+import { tasks } from &#x27;./schema.mjs&#x27;;
+import { PG } from &#x27;./pg-errors.mjs&#x27;;
+
+// id が after より大きいタスクの { id, title } を id の順に limit 個。{ items, next }。続きがあれば next は最後の id、無ければ null
+export async function listPage(db, { after = 0, limit }) {
+  // ここを書く
+}
+
+// version が expectedVersion のときだけ、status を &#x27;done&#x27; にして completedAt・updatedAt を今に、version を 1 増やす
+// 変えたら { id, status, version, completedAt } を、version が違う（か、タスクが無い）なら null を返す
+export async function complete(db, id, { expectedVersion }) {
+  // ここを書く
+}
+
+// 題名を変える。結果は { ok: true, task: { id, title } } か { ok: false, reason: &#x27;not-found&#x27; | &#x27;duplicate&#x27; | &#x27;invalid&#x27; }
+export async function rename(db, id, title) {
+  // ここを書く
+}</pre></div>
+<div class="sample" id="f-exercises-task-actions-test-mjs"><h4>exercises/task-actions.test.mjs</h4><details class="code-fold"><summary>コードを見る（61 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/task-actions.test.mjs">// 練習問題7 用: task-actions.mjs のテスト（PostgreSQL が動いている必要がある）
+// 使い方: node --test task-actions.test.mjs
+//   模範解答を試す: MODULE=../solutions/task-actions.mjs node --test task-actions.test.mjs
+import { test } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import path from &#x27;node:path&#x27;;
+import { pathToFileURL } from &#x27;node:url&#x27;;
+import { createTestDb } from &#x27;./drizzle-test.mjs&#x27;;
+
+const m = await import(pathToFileURL(path.resolve(import.meta.dirname, process.env.MODULE ?? &#x27;./task-actions.mjs&#x27;)).href);
+
+test(&#x27;listPage: limit 個ずつ。最後のページの next は null&#x27;, async (t) =&gt; {
+  const { db, queries } = await createTestDb(t);
+  queries.length = 0;
+  const p1 = await m.listPage(db, { limit: 2 });
+  assert.deepEqual(p1, { items: [{ id: 1, title: &#x27;牛乳を買う&#x27; }, { id: 2, title: &#x27;本を返す&#x27; }], next: 2 });
+  assert.equal(queries.length, 1, &#x27;count(*) を別に数えずに、1回で&#x27;);
+  const p2 = await m.listPage(db, { after: p1.next, limit: 2 });
+  assert.deepEqual(p2.items.map((x) =&gt; x.id), [3, 4]);
+  assert.equal(p2.next, 4);
+  const p3 = await m.listPage(db, { after: p2.next, limit: 2 });
+  assert.deepEqual(p3, { items: [{ id: 5, title: &#x27;報告書を書く&#x27; }], next: null });
+  assert.deepEqual(await m.listPage(db, { after: 3, limit: 2 }), { items: [{ id: 4, title: &quot;Let&#x27;s ストレッチ&quot; }, { id: 5, title: &#x27;報告書を書く&#x27; }], next: null }, &#x27;ちょうど終わるときも null&#x27;);
+});
+
+test(&#x27;complete: version が合えば完了にして、version を 1 増やす&#x27;, async (t) =&gt; {
+  const { db } = await createTestDb(t);
+  const before = Date.now();
+  const done = await m.complete(db, 3, { expectedVersion: 2 });
+  assert.equal(done.id, 3);
+  assert.equal(done.status, &#x27;done&#x27;);
+  assert.equal(done.version, 3);
+  assert.ok(done.completedAt instanceof Date &amp;&amp; done.completedAt.getTime() &gt;= before - 5000, &#x27;completedAt は今の時刻（Date）&#x27;);
+});
+
+test(&#x27;complete: version が違えば null で、何も変えない。無いタスクも null&#x27;, async (t) =&gt; {
+  const { db, pool } = await createTestDb(t);
+  assert.equal(await m.complete(db, 3, { expectedVersion: 1 }), null);
+  const { rows } = await pool.query(&#x27;SELECT status, version FROM tasks WHERE id = 3&#x27;);
+  assert.deepEqual(rows[0], { status: &#x27;doing&#x27;, version: 2 });
+  assert.equal(await m.complete(db, 99, { expectedVersion: 1 }), null);
+});
+
+test(&#x27;rename: 変えられたら ok: true&#x27;, async (t) =&gt; {
+  const { db } = await createTestDb(t);
+  assert.deepEqual(await m.rename(db, 2, &#x27;図書館に本を返す&#x27;), { ok: true, task: { id: 2, title: &#x27;図書館に本を返す&#x27; } });
+  assert.deepEqual(await m.rename(db, 2, &#x27;牛乳を買う&#x27;), { ok: true, task: { id: 2, title: &#x27;牛乳を買う&#x27; } }, &#x27;終わったタスクと同じ題名はよい&#x27;);
+});
+
+test(&#x27;rename: 無い・ぶつかる・決まりに合わない&#x27;, async (t) =&gt; {
+  const { db } = await createTestDb(t);
+  assert.deepEqual(await m.rename(db, 99, &#x27;x&#x27;), { ok: false, reason: &#x27;not-found&#x27; });
+  assert.deepEqual(await m.rename(db, 2, &#x27;部屋の掃除&#x27;), { ok: false, reason: &#x27;duplicate&#x27; });
+  assert.deepEqual(await m.rename(db, 2, &#x27;&#x27;), { ok: false, reason: &#x27;invalid&#x27; });
+  assert.deepEqual(await m.rename(db, 2, &#x27;あ&#x27;.repeat(101)), { ok: false, reason: &#x27;invalid&#x27; });
+});
+
+test(&#x27;rename: 知らないエラーは投げ直す&#x27;, async (t) =&gt; {
+  const { db } = await createTestDb(t);
+  await assert.rejects(m.rename(db, 2, null), (err) =&gt; (err.cause ?? err).code === &#x27;23502&#x27;);
+});</pre></div></details></div>
+<div class="sample" id="f-exercises-task-tags-mjs"><h4>exercises/task-tags.mjs</h4><pre class="code js" data-cap="exercises/task-tags.mjs">// 練習問題5: タスクにタグを付ける関数を3つ、Drizzle で書いてください（第32章の練習問題5の Drizzle 版）。
+// 要件は README にあります。テストの表には、最初からタグ「家」「急ぎ」があり、タスク 2・3 に「家」、5 に「急ぎ」が付いています。
+// 確かめ方: node --test task-tags.test.mjs
+import { asc, eq, inArray } from &#x27;drizzle-orm&#x27;;
+import { tags, taskTags, tasks } from &#x27;./schema.mjs&#x27;;
+
+// タスク taskId のタグを、names（タグの名前の配列）に置き換える。無いタグは作る。付いたタグの名前を、名前の順に返す
+export async function setTags(db, taskId, names) {
+  // ここを書く
+}
+
+// タスク taskId のタグの名前の配列（名前の順）
+export async function tagsOf(db, taskId) {
+  // ここを書く
+}
+
+// 全部のタスクの { id, title, tags } の配列（id の順）。tags はタグの名前の配列（名前の順）。SQL は 2 回まで
+export async function tasksWithTags(db) {
+  // ここを書く
+}</pre></div>
+<div class="sample" id="f-exercises-task-tags-test-mjs"><h4>exercises/task-tags.test.mjs</h4><details class="code-fold"><summary>コードを見る（56 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/task-tags.test.mjs">// 練習問題5 用: task-tags.mjs のテスト（PostgreSQL が動いている必要がある）
+// 使い方: node --test task-tags.test.mjs
+//   模範解答を試す: MODULE=../solutions/task-tags.mjs node --test task-tags.test.mjs
+import { test } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import path from &#x27;node:path&#x27;;
+import { pathToFileURL } from &#x27;node:url&#x27;;
+import { count } from &#x27;drizzle-orm&#x27;;
+import { createTestDb } from &#x27;./drizzle-test.mjs&#x27;;
+import { tags } from &#x27;./schema.mjs&#x27;;
+
+const m = await import(pathToFileURL(path.resolve(import.meta.dirname, process.env.MODULE ?? &#x27;./task-tags.mjs&#x27;)).href);
+const tagCount = async (db) =&gt; (await db.select({ n: count() }).from(tags))[0].n;
+
+test(&#x27;setTags: 無いタグは作り、付いたタグの名前を、名前の順に返す&#x27;, async (t) =&gt; {
+  const { db } = await createTestDb(t);
+  assert.deepEqual(await m.setTags(db, 4, [&#x27;急ぎ&#x27;, &#x27;体&#x27;]), [&#x27;体&#x27;, &#x27;急ぎ&#x27;]);
+  assert.deepEqual(await m.setTags(db, 1, [&#x27;体&#x27;]), [&#x27;体&#x27;]);
+  assert.equal(await tagCount(db), 3, &#x27;「体」が2つ作られています&#x27;);
+});
+
+test(&#x27;setTags: 置き換える（前のタグは外れる）。同じ名前が2回あっても1つ&#x27;, async (t) =&gt; {
+  const { db } = await createTestDb(t);
+  assert.deepEqual(await m.setTags(db, 2, [&#x27;仕事&#x27;, &#x27;仕事&#x27;]), [&#x27;仕事&#x27;]);
+  assert.deepEqual(await m.tagsOf(db, 2), [&#x27;仕事&#x27;]);
+  assert.deepEqual(await m.setTags(db, 2, []), []);
+  assert.deepEqual(await m.tagsOf(db, 2), []);
+});
+
+test(&#x27;setTags: 無いタスクなら例外で、タグも作らない（トランザクション）&#x27;, async (t) =&gt; {
+  const { db } = await createTestDb(t);
+  await assert.rejects(m.setTags(db, 99, [&#x27;新しいタグ&#x27;]), (err) =&gt; (err.cause ?? err).code === &#x27;23503&#x27;);
+  assert.equal(await tagCount(db), 2);
+});
+
+test(&#x27;tagsOf: そのタスクのタグの名前を、名前の順に。無ければ []&#x27;, async (t) =&gt; {
+  const { db } = await createTestDb(t);
+  assert.deepEqual(await m.tagsOf(db, 3), [&#x27;家&#x27;]);
+  await m.setTags(db, 5, [&#x27;急ぎ&#x27;, &#x27;仕事&#x27;]);
+  assert.deepEqual(await m.tagsOf(db, 5), [&#x27;仕事&#x27;, &#x27;急ぎ&#x27;]);
+  assert.deepEqual(await m.tagsOf(db, 1), []);
+});
+
+test(&#x27;tasksWithTags: 全部のタスクと、そのタグの配列。SQL は 2 回まで&#x27;, async (t) =&gt; {
+  const { db, queries } = await createTestDb(t);
+  await m.setTags(db, 5, [&#x27;急ぎ&#x27;, &#x27;仕事&#x27;]);
+  queries.length = 0;
+  assert.deepEqual(await m.tasksWithTags(db), [
+    { id: 1, title: &#x27;牛乳を買う&#x27;, tags: [] },
+    { id: 2, title: &#x27;本を返す&#x27;, tags: [&#x27;家&#x27;] },
+    { id: 3, title: &#x27;部屋の掃除&#x27;, tags: [&#x27;家&#x27;] },
+    { id: 4, title: &quot;Let&#x27;s ストレッチ&quot;, tags: [] },
+    { id: 5, title: &#x27;報告書を書く&#x27;, tags: [&#x27;仕事&#x27;, &#x27;急ぎ&#x27;] },
+  ]);
+  assert.ok(queries.length &lt;= 2, `SQL を ${queries.length} 回送りました（タスクごとに読むと N+1 になります）`);
+});</pre></div></details></div>
+<div class="sample" id="f-exercises-drizzle-0000-create-tasks-sql"><h4>exercises/drizzle/0000_create_tasks.sql</h4><pre class="code sql" data-cap="exercises/drizzle/0000_create_tasks.sql">CREATE TABLE &quot;tasks&quot; (
+	&quot;id&quot; integer PRIMARY KEY GENERATED ALWAYS AS IDENTITY (sequence name &quot;tasks_id_seq&quot; INCREMENT BY 1 MINVALUE 1 MAXVALUE 2147483647 START WITH 1 CACHE 1),
+	&quot;title&quot; text NOT NULL,
+	&quot;status&quot; text DEFAULT &#x27;todo&#x27; NOT NULL,
+	&quot;created_at&quot; timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT &quot;tasks_title_check&quot; CHECK (length(&quot;tasks&quot;.&quot;title&quot;) BETWEEN 1 AND 100),
+	CONSTRAINT &quot;tasks_status_check&quot; CHECK (&quot;tasks&quot;.&quot;status&quot; IN (&#x27;todo&#x27;, &#x27;doing&#x27;, &#x27;done&#x27;))
+);</pre></div>
+<div class="sample" id="f-exercises-drizzle-meta-0000-snapshot-json"><h4>exercises/drizzle/meta/0000_snapshot.json</h4><details class="code-fold"><summary>コードを見る（78 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/drizzle/meta/0000_snapshot.json">{
+  &quot;id&quot;: &quot;59a92647-94ab-4755-8975-47d6a84d9641&quot;,
+  &quot;prevId&quot;: &quot;00000000-0000-0000-0000-000000000000&quot;,
+  &quot;version&quot;: &quot;7&quot;,
+  &quot;dialect&quot;: &quot;postgresql&quot;,
+  &quot;tables&quot;: {
+    &quot;public.tasks&quot;: {
+      &quot;name&quot;: &quot;tasks&quot;,
+      &quot;schema&quot;: &quot;&quot;,
+      &quot;columns&quot;: {
+        &quot;id&quot;: {
+          &quot;name&quot;: &quot;id&quot;,
+          &quot;type&quot;: &quot;integer&quot;,
+          &quot;primaryKey&quot;: true,
+          &quot;notNull&quot;: true,
+          &quot;identity&quot;: {
+            &quot;type&quot;: &quot;always&quot;,
+            &quot;name&quot;: &quot;tasks_id_seq&quot;,
+            &quot;schema&quot;: &quot;public&quot;,
+            &quot;increment&quot;: &quot;1&quot;,
+            &quot;startWith&quot;: &quot;1&quot;,
+            &quot;minValue&quot;: &quot;1&quot;,
+            &quot;maxValue&quot;: &quot;2147483647&quot;,
+            &quot;cache&quot;: &quot;1&quot;,
+            &quot;cycle&quot;: false
+          }
+        },
+        &quot;title&quot;: {
+          &quot;name&quot;: &quot;title&quot;,
+          &quot;type&quot;: &quot;text&quot;,
+          &quot;primaryKey&quot;: false,
+          &quot;notNull&quot;: true
+        },
+        &quot;status&quot;: {
+          &quot;name&quot;: &quot;status&quot;,
+          &quot;type&quot;: &quot;text&quot;,
+          &quot;primaryKey&quot;: false,
+          &quot;notNull&quot;: true,
+          &quot;default&quot;: &quot;&#x27;todo&#x27;&quot;
+        },
+        &quot;created_at&quot;: {
+          &quot;name&quot;: &quot;created_at&quot;,
+          &quot;type&quot;: &quot;timestamp with time zone&quot;,
+          &quot;primaryKey&quot;: false,
+          &quot;notNull&quot;: true,
+          &quot;default&quot;: &quot;now()&quot;
+        }
+      },
+      &quot;indexes&quot;: {},
+      &quot;foreignKeys&quot;: {},
+      &quot;compositePrimaryKeys&quot;: {},
+      &quot;uniqueConstraints&quot;: {},
+      &quot;policies&quot;: {},
+      &quot;checkConstraints&quot;: {
+        &quot;tasks_title_check&quot;: {
+          &quot;name&quot;: &quot;tasks_title_check&quot;,
+          &quot;value&quot;: &quot;length(\&quot;tasks\&quot;.\&quot;title\&quot;) BETWEEN 1 AND 100&quot;
+        },
+        &quot;tasks_status_check&quot;: {
+          &quot;name&quot;: &quot;tasks_status_check&quot;,
+          &quot;value&quot;: &quot;\&quot;tasks\&quot;.\&quot;status\&quot; IN (&#x27;todo&#x27;, &#x27;doing&#x27;, &#x27;done&#x27;)&quot;
+        }
+      },
+      &quot;isRLSEnabled&quot;: false
+    }
+  },
+  &quot;enums&quot;: {},
+  &quot;schemas&quot;: {},
+  &quot;sequences&quot;: {},
+  &quot;roles&quot;: {},
+  &quot;policies&quot;: {},
+  &quot;views&quot;: {},
+  &quot;_meta&quot;: {
+    &quot;columns&quot;: {},
+    &quot;schemas&quot;: {},
+    &quot;tables&quot;: {}
+  }
+}</pre></div></details></div>
+<div class="sample" id="f-exercises-drizzle-meta-journal-json"><h4>exercises/drizzle/meta/_journal.json</h4><pre class="code js" data-cap="exercises/drizzle/meta/_journal.json">{
+  &quot;version&quot;: &quot;7&quot;,
+  &quot;dialect&quot;: &quot;postgresql&quot;,
+  &quot;entries&quot;: [
+    {
+      &quot;idx&quot;: 0,
+      &quot;version&quot;: &quot;7&quot;,
+      &quot;when&quot;: 1794387658587,
+      &quot;tag&quot;: &quot;0000_create_tasks&quot;,
+      &quot;breakpoints&quot;: true
+    }
+  ]
+}</pre></div>
+</article>
+</section>
+  </main>
+</div>
+
+<script src="../../../html-assets/course.js"></script>
+<script src="../../../html-assets/vendor/drizzle.js"></script>
+<script src="../../../html-assets/js-lab.js"></script>
+<script src="ch33.js"></script>
+</body>
+</html>

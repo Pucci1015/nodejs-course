@@ -1,0 +1,137 @@
+<!--@ after block: "$ node blocking-loop.mjs" -->
+<div class="fig">
+  <div class="fig-title">試す: blocking-loop.mjs をこのページで動かす</div>
+  <p class="fig-note">ブラウザのページも、JavaScript を実行するスレッドは1つです。▶ 動かす を押すと、計算している 500ms の間、このページ全体が固まります（ボタンもスクロールも反応しない）。数字を 2000 に変えて、固まる長さを確かめてください。</p>
+  <div class="runner" data-name="blocking-loop.mjs"><textarea aria-label="blocking-loop.mjs のコード">const start = Date.now();
+const t = () =&gt; `${String(Date.now() - start).padStart(4)}ms`;
+
+setTimeout(() =&gt; console.log(t(), 'タイマーが呼ばれた（10ms 後のはず）'), 10);
+
+console.log(t(), '500ms かかる計算を始める');
+let count = 0;
+while (Date.now() - start &lt; 500) {
+  count++;
+}
+console.log(t(), `計算が終わった（${count} 回まわった）`);</textarea></div>
+</div>
+
+<!--@ replace block: "Node.js のプロセス" -->
+<div class="fig" id="uv-fig">
+  <div class="fig-title">Node.js のプロセスの中の分業</div>
+  <div class="uv">
+    <div class="uv-js">
+      <div class="uv-h">JavaScript のスレッド（1つ）</div>
+      <div class="uv-row">
+        <div class="uv-box stack">コールスタック<small>今実行している関数</small></div>
+        <div class="uv-arrow" aria-hidden="true">←</div>
+        <div class="uv-box loop">イベントループ<small>「次に実行するもの」を待ち行列から取り出す</small></div>
+      </div>
+    </div>
+    <div class="uv-up" aria-hidden="true">↑ 終わったら知らせる</div>
+    <div class="uv-lib">
+      <div class="uv-h">libuv（Node.js の中の C のライブラリ）</div>
+      <div class="uv-row two">
+        <div class="uv-box os">OS の仕組み<small>Mac は kqueue、Linux は epoll。ネットワークのソケットを、まとめて見張る</small></div>
+        <div class="uv-box pool">スレッドプール（既定で4本）
+          <span class="threads"><i></i><i></i><i></i><i></i></span>
+          <small>ファイル、DNS の名前解決、重い crypto、zlib</small></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!--@ after block: "$ node order-basic.mjs" -->
+<div class="fig" id="el-fig">
+  <div class="fig-title"><span>order-basic.mjs を1歩ずつ: コールスタック・マイクロタスク・タスク</span><span class="steps" id="el-steps"></span></div>
+  <div class="el">
+    <pre class="el-code" id="el-code"></pre>
+    <div class="el-col"><div class="el-h">コールスタック</div><div class="el-q stack" id="el-stack"></div></div>
+    <div class="el-col"><div class="el-h">マイクロタスク</div><div class="el-q micro" id="el-micro"></div></div>
+    <div class="el-col"><div class="el-h">タスク</div><div class="el-q task" id="el-task"></div></div>
+    <div class="el-col out"><div class="el-h">出力</div><div class="el-out" id="el-out"></div></div>
+  </div>
+  <div class="caption" id="el-cap"></div>
+</div>
+<div class="fig">
+  <div class="fig-title">試す: order-basic.mjs をこのページで動かす</div>
+  <p class="fig-note">行の順番を入れ替えたり、<code>then</code> の中でさらに <code>then</code> を足したりして、予想してから動かしてみてください。</p>
+  <div class="runner" data-name="order-basic.mjs"><textarea aria-label="order-basic.mjs のコード">console.log('A 同期');
+setTimeout(() =&gt; console.log('B setTimeout 0'), 0);
+Promise.resolve().then(() =&gt; console.log('C then'));
+queueMicrotask(() =&gt; console.log('D queueMicrotask'));
+console.log('E 同期');</textarea></div>
+</div>
+
+<!--@ replace block: "pending callbacks" -->
+<div class="fig" id="phase-fig">
+  <div class="fig-title"><span>Node.js のイベントループの1周</span><span class="steps" id="ph-steps"></span></div>
+  <div class="ph">
+    <ol class="ph-ring" id="ph-ring">
+      <li data-ph="0"><b>timers</b><span>時間が来た setTimeout・setInterval</span></li>
+      <li data-ph="1"><b>pending callbacks</b><span>前の周に回された、一部の I/O のエラーなど</span></li>
+      <li data-ph="2" class="dim"><b>idle, prepare</b><span>（内部で使う）</span></li>
+      <li data-ph="3"><b>poll</b><span>I/O の完了を受け取り、コールバックを呼ぶ。何も無ければ、ここで I/O を待つ</span></li>
+      <li data-ph="4"><b>check</b><span>setImmediate</span></li>
+      <li data-ph="5"><b>close callbacks</b><span>socket.on('close') など</span></li>
+    </ol>
+    <div class="ph-back" aria-hidden="true">↻ timers に戻る</div>
+  </div>
+  <div class="ph-micro">どのフェーズでも、コールバックを1つ実行するたびに <b>process.nextTick の待ち行列 → マイクロタスク</b> を空にする</div>
+  <div class="caption" id="ph-cap"></div>
+</div>
+
+<!--@ after block: "UV_THREADPOOL_SIZE=2 node samples/threadpool-demo.mjs" -->
+<div class="fig" id="pool-lab">
+  <div class="fig-title">模型: スレッドプールの大きさと、メインのスレッドのタイマー</div>
+  <p class="fig-note">考え方を見るための模型です。<code>pbkdf2</code> 1回を 150ms とし、8回を頼みます。下の緑の点は、メインのスレッドの 50ms ごとのタイマーが動いた所です。本物の時間は CPU のコアの数や、ほかの仕事によって変わります（本文の例では、4本で 400ms）。</p>
+  <div class="row" role="group" aria-label="スレッドプールの大きさ" id="pool-modes">
+    <button class="btn" data-pool="1">UV_THREADPOOL_SIZE=1</button>
+    <button class="btn" data-pool="2">=2</button>
+    <button class="btn" data-pool="4" aria-pressed="true">4（既定）</button>
+    <button class="btn" data-pool="8">=8</button>
+    <button class="btn" data-pool="sync">pbkdf2Sync（同期版）</button>
+  </div>
+  <div class="pool" id="pool-view"></div>
+  <div class="verdict" id="pool-out" aria-live="polite"></div>
+</div>
+
+<!--@ after block: "0.001042秒" -->
+<div class="fig" id="block-lab">
+  <div class="fig-title">試す: このページのスレッドで、/slow と /wait を比べる</div>
+  <p class="fig-note">ブラウザのページも、JavaScript のスレッドは1つです。下のボタンは、0ms に「重い処理」（/slow なら計算、/wait なら待つだけ）を始め、300ms に「/fast」を受け付ける予約をして、/fast がいつ返事をもらえたかを測ります。/slow を押すと、1.5秒の間このページが固まります。</p>
+  <div class="row">
+    <button class="btn" data-blk="slow">/slow（1.5秒計算する）</button>
+    <button class="btn" data-blk="wait">/wait（1.5秒待つ）</button>
+    <button class="btn" data-blk="chunk">/slow を小分け（50ms ずつ計算して譲る）</button>
+  </div>
+  <div class="tl" id="blk-tl"></div>
+  <div class="verdict" id="blk-out" aria-live="polite">ボタンを押すと、ここに結果が出ます。</div>
+</div>
+
+<!--@ after block: "$ node yield-loop.mjs" -->
+<div class="fig">
+  <div class="fig-title">試す: yield-loop.mjs をこのページで動かす</div>
+  <p class="fig-note"><code>await nextTask();</code> を <code>await Promise.resolve();</code> に変えると、タイマーが1回も表示されなくなることを確かめてください（2.2節）。ブラウザには <code>setImmediate</code> が無いので、同じ働きのものを見えない所に用意してあります。</p>
+  <div class="runner" data-name="yield-loop.mjs"><textarea aria-label="yield-loop.mjs のコード">const start = Date.now();
+const t = () =&gt; `${String(Date.now() - start).padStart(4)}ms`;
+
+function busy(ms) {
+  const end = Date.now() + ms;
+  while (Date.now() &lt; end) {
+    // 重い計算の代わり
+  }
+}
+
+const nextTask = () =&gt; new Promise((resolve) =&gt; setImmediate(resolve));
+
+const timer = setInterval(() =&gt; console.log(t(), 'タイマー（100ms ごと）'), 100);
+
+for (let i = 0; i &lt; 10; i++) {
+  busy(50);
+  await nextTask();
+}
+console.log(t(), '計算が終わった');
+clearInterval(timer);</textarea>
+  <script type="text/plain" class="prelude">// ブラウザには setImmediate が無いので、同じく「タスクの待ち行列に入れる」ものを用意した
+const setImmediate = (fn) => { const ch = new MessageChannel(); ch.port1.onmessage = () => { ch.port1.close(); fn(); }; ch.port2.postMessage(0); };</script></div>
+</div>

@@ -1,0 +1,104 @@
+<!--@ before heading: s4 -->
+<div class="fig" id="types-run">
+  <div class="fig-title">動かす: types.ts の型で守られること</div>
+  <p class="fig-note">完成例の <code>src/types.ts</code> に、ページで試すための数行（3.4節の <code>SORT_SQL</code> の表と、3.5節の冪等キーの使い方）を足したものです。第35章と同じく、TypeScript 6.0.3 をページの中で動かします。「tsc で確かめる」は第7部の設定で型を確かめます（このファイルは何も import しないので、本物の <code>npx tsc</code> と同じ結果になります）。</p>
+  <div class="runner" data-name="types.ts"><textarea aria-label="types.ts を試すコード">// 追加（第7部）: タスクと、層と層の間でやりとりする形の型。データの層の形は interface で決める（第37章 4節）
+// どの層もこのファイルの型を import する。このファイルは、ほかのファイルを import しない
+
+export const STATUSES = ['todo', 'doing', 'done'] as const;
+export type Status = (typeof STATUSES)[number]; // 'todo' | 'doing' | 'done'（第36章 7節）
+
+/** API が返すタスクの形（第5部の成果物と同じ） */
+export type Task = {
+  id: number;
+  title: string;
+  status: Status;
+  dueDate: string | null; // 'YYYY-MM-DD'
+  createdAt: string; // ISO 8601
+  updatedAt: string;
+  completedAt: string | null;
+  version: number;
+};
+
+/** データの層に入れる・変える項目（id はデータベースが付ける） */
+export type TaskFields = Omit&lt;Task, 'id'&gt;;
+
+/** 並べ方（?sort=）。- が付いていれば大きい順 */
+export const SORTS = ['createdAt', '-createdAt', 'dueDate', '-dueDate', 'title', '-title'] as const;
+export type Sort = (typeof SORTS)[number];
+
+/** カーソルが指す「前のページの最後」。v は並べ替えの値（日時・日付・題名の文字列か null） */
+export type CursorPosition = { v: string | null; id: number };
+
+/** 一覧の1ページを頼むときに渡すもの */
+export type ListPageQuery = {
+  statuses?: Status[] | undefined;
+  dueBefore?: string | undefined;
+  sort: Sort;
+  limit: number;
+  after?: CursorPosition | undefined;
+};
+
+export type Page&lt;T&gt; = { items: T[]; hasMore: boolean };
+
+/** 版を確かめるときに渡すもの */
+export type VersionCheck = { expectedVersion?: number | undefined };
+
+/** データの層（タスク）の形。PostgreSQL でも、メモリでも、この形にそろえる */
+export interface TaskRepo {
+  listPage(q: ListPageQuery): Promise&lt;Page&lt;Task&gt;&gt;;
+  /** 無ければ null */
+  get(id: number): Promise&lt;Task | null&gt;;
+  /** 終わっていないタスクのうち、題名が title のもの（exceptId のタスクは除く）。無ければ null */
+  findOpenByTitle(title: string, exceptId?: number | null): Promise&lt;Task | null&gt;;
+  countByStatus(status: Status): Promise&lt;number&gt;;
+  insert(fields: TaskFields): Promise&lt;Task&gt;;
+  /** expectedVersion が今の version と違えば（か、無ければ）null */
+  update(id: number, fields: Partial&lt;TaskFields&gt;, options?: VersionCheck): Promise&lt;Task | null&gt;;
+  /** 消したら true */
+  remove(id: number, options?: VersionCheck): Promise&lt;boolean&gt;;
+}
+
+/** Idempotency-Key で覚える応答 */
+export type StoredResponse = { status: number; headers: Record&lt;string, string&gt;; body: unknown };
+
+/** 覚えているもの。status が running なら、まだ応答が無い */
+export type IdempotencyRecord =
+  | { fingerprint: string; status: 'running'; response?: null | undefined }
+  | { fingerprint: string; status: 'done'; response: StoredResponse };
+
+/** 冪等キーを覚える場所の形。メモリでも、データベースの表でも、この形にそろえる */
+export interface IdempotencyStore {
+  /** キーが無ければ running で覚えて null。あれば、覚えているもの */
+  claim(key: string, fingerprint: string): Promise&lt;IdempotencyRecord | null&gt;;
+  complete(key: string, response: StoredResponse): Promise&lt;void&gt;;
+  delete(key: string): Promise&lt;void&gt;;
+  /** 期限の切れたものを消す。消した数を返す */
+  purgeExpired(): Promise&lt;number&gt;;
+}
+
+/** 起きたこと（SSE で配る） */
+export type TaskEventType = 'task.created' | 'task.updated' | 'task.deleted';
+export type Publish = (type: TaskEventType, task: Task) =&gt; void;
+
+// ---- ここから下は、ページで試すために足したもの（完成例の types.ts には無い） ----
+// 3.5節: 判別できるユニオンにすると、status を確かめた後でだけ response が使える
+function replay(prev: IdempotencyRecord): string {
+  if (prev.status === 'running') return '409 同じリクエストを処理中です';
+  return `${prev.response.status} を送り直す`; // ここでは prev は 'done' のほう
+}
+console.log(replay({ fingerprint: 'a', status: 'running' }));
+console.log(replay({ fingerprint: 'a', status: 'done', response: { status: 201, headers: {}, body: { id: 1 } } }));
+
+// 3.4節（pg-tasks.ts の表）: Sort に無い並べ方を足したり、1つ消したりすると、satisfies でエラーになる（下の // を外して「tsc で確かめる」）
+const SORT_SQL = {
+  createdAt: ['created_at', false],
+  '-createdAt': ['created_at', true],
+  dueDate: ['due_date', false],
+  '-dueDate': ['due_date', true],
+  title: ['title COLLATE "C"', false],
+  '-title': ['title COLLATE "C"', true],
+  // priority: ['priority', false],
+} as const satisfies Record&lt;Sort, readonly [string, boolean]&gt;;
+console.log(Object.keys(SORT_SQL).length, '通りの並べ方');</textarea></div>
+</div>

@@ -1,0 +1,2650 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<!-- この HTML は ch26-app-structure の README.md・exercises・solutions・samples から作ったものです。
+     中身を直すときは、まず Markdown とコードを直し、HTML にも同じ変更を入れてください（html/README.md）。
+     共通の見た目と動きは ../../../html-assets/、この章だけのものは ch26.css・ch26.js にあります。 -->
+<title>第26章 アプリケーションの構成</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+JP:wght@400;500;700&family=JetBrains+Mono:wght@400;600&display=swap">
+
+<link rel="stylesheet" href="../../../html-assets/course.css">
+<link rel="stylesheet" href="ch26.css">
+</head>
+<body>
+<header class="top">
+  <div class="top-inner">
+    <div class="crumb">第5部 Express とサーバサイドの設計 ／ ch26-app-structure</div>
+    <div class="title-row">
+      <h1>第26章 アプリケーションの構成</h1>
+      <div class="progress" title="「やった」「できた」に付けた印の数（このブラウザにだけ保存されます）">
+        <span class="bar"><i id="prog-bar"></i></span><span id="prog-text">0 / 0</span>
+      </div>
+    </div>
+    <nav class="tabs" aria-label="ページの切り替え">
+      <a href="#text" data-tab="text">本文</a>
+      <a href="#exercises" data-tab="exercises">練習問題と解答</a>
+      <a href="#samples" data-tab="samples">サンプルのコード</a>
+    </nav>
+  </div>
+</header>
+
+<div class="wrap">
+  <div class="toc-col">
+    <button class="btn toc-toggle" id="toc-toggle" aria-expanded="false" aria-controls="toc">目次を開く</button>
+    <nav class="toc" id="toc" aria-label="目次"><ol id="toc-list"></ol></nav>
+  </div>
+  <main>
+<section class="view" id="view-text" data-view="text">
+<article>
+<h2 id="intro" data-toc="はじめに">はじめに</h2>
+<p class="lead">第25章までで、ルートの書き方と API の決めごとが分かりました。でも、ルートの数が増えると、1つのファイルに確かめ・決まり・データ・ログが全部入って、読むのもテストするのも大変になります。この章では、アプリを<strong>層</strong>に分け、使うものを<strong>外から渡す</strong>形にします。あわせて、本番で動かすときに必ず要る「設定と環境変数」「ログ」「ヘルスチェック」「きれいな止め方」を扱います。</p>
+<p>ここで作る形は、第5部の成果物から第12部まで、ずっと使い続けます。第6部でデータの置き場所をメモリから PostgreSQL に変えるときも、ルートとサービスは、ほとんど変えずに済みます。</p>
+<div class="tbl"><table><tr><th>項目</th><th>内容</th></tr><tr><td>所要時間の目安</td><td>5〜6時間</td></tr><tr><td>前提</td><td>第23〜25章、第3部 第15章（<code>process</code>・環境変数・シグナル）、第4部 第17章（<code>server.close</code>）</td></tr><tr><td>この章のゴール</td><td>ルート・サービス・データの層の役目を説明し、分けて書ける / 使うもの（データ・時計・設定）を外から渡し、テストで偽物に差し替えられる / 設定を環境変数から読み、起動するときに確かめられる / 1行1つの JSON のログを、秘密を隠して書ける / ヘルスチェックを作り、SIGTERM できれいに止められる</td></tr></table></div>
+<div class="tbl"><table><tr><th>フォルダ</th><th>中身</th></tr><tr><td><a href="#samples">samples/</a></td><td>本文で書くプログラムの完成形（<code>service-split.mjs</code>・<code>config-check.mjs</code>・<code>pino-log.mjs</code>・<code>graceful.mjs</code>）と、1つに全部書いた例、層に分けた例、設定、ログ、止め方を確かめるプログラム</td></tr><tr><td><a href="#exercises">exercises/</a></td><td>練習問題</td></tr><tr><td><a href="#exercises">solutions/</a></td><td>模範解答（問題5〜8は、成果物でも使います）</td></tr></table></div>
+<div class="note">
+<span class="note-title">このページの使い方</span>
+<ul>
+<li>このページは、章の <code>README.md</code>・練習問題・模範解答・サンプルを1つにまとめ、<strong>動く図</strong>、<strong>試せる部品</strong>、<strong>実行結果の再生</strong>を足したものです。黒い枠の「ターミナル」は、<b>▶ 動かす</b>を押すと、コマンドを打って結果が出る様子を再生します。本物ではないので、<strong>実際の Mac のターミナルでも必ず打ってください</strong>。</li>
+<li>「手を動かす」と練習問題には印（<b>やった</b> / <b>できた</b>）を付けられます。印はこのブラウザにだけ保存されます。</li>
+<li>「式と結果」の表は、<b>予想してから押す</b>で結果が出ます。先に自分で予想するか、REPL に打ってから押してください。</li>
+<li>点線が付いた語に触れると、短い説明が出ます。上のタブの「用語集」で一覧を見られます。</li>
+<li>広い画面では、タブの右の<b>本文と並べて見る</b>で、左に本文、右に練習問題を並べられます。</li>
+</ul>
+</div>
+<div class="note tip"><span class="note-title">読み方</span><ul><li>この章のコマンドは、すべて <code>~/dev/part05/ch26-app-structure/</code> で実行します（第23章で <code>setup-part05.sh</code> を動かして、<code>~/dev/part05</code> を作ってあります）。
+<pre class="code sh">$ cd ~/dev/part05/ch26-app-structure</pre></li><li>「<strong>手を動かす</strong>」の所は、新しいファイルに書いて動かしてください。ファイルの完成形は <code>samples/</code> にあります。「中身は読まなくてよい」と書いたサンプルは、動かして結果を見るだけで十分です。</li><li>「手を動かす」のサーバは 9337 番を使います。次のサーバを動かす前に <code>Ctrl+C</code> で止めてください。<code>curl</code> は別のターミナルで打ちます。</li></ul></div>
+<h3 id="later">この章で学ぶことを、後でどこで使うか</h3>
+<div class="tbl"><table><tr><th>この章で学ぶこと</th><th>後で使う場面</th></tr><tr><td>ルート・サービス・データの層（2・3節）</td><td>成果物のタスク API、第6部（データの層を PostgreSQL に変える）</td></tr><tr><td>使うものを外から渡す（4節）</td><td>第5部からのすべてのテスト、成果物</td></tr><tr><td>設定と環境変数（5節）</td><td>成果物、第10部（秘密の扱い）、第12部 第60章（本番の設定）</td></tr><tr><td>JSON のログ（6節）</td><td>成果物、第12部 第66章（ログを集める）</td></tr><tr><td>ヘルスチェックと止め方（7・8節）</td><td>成果物、第12部（Docker・PaaS で動かす）</td></tr></table></div>
+<h2 id="s1" data-toc="1. Flask ではどう分けていたか">1. Flask ではどう分けていたか</h2>
+<p>Flask で少し大きなアプリを作ると、次のような形にすることが多いです。</p>
+<pre class="code sh-file" data-cap="python"># app/__init__.py
+def create_app(config_name=&#x27;development&#x27;):
+    app = Flask(__name__)
+    app.config.from_object(config[config_name])   # 設定をクラスから読む
+    db.init_app(app)                              # 拡張（データベースなど）をつなぐ
+    from .tasks import bp as tasks_bp
+    app.register_blueprint(tasks_bp, url_prefix=&#x27;/api/tasks&#x27;)   # ルートのまとまりを登録
+    return app</pre>
+<ul><li><strong>アプリファクトリ</strong>（<code>create_app</code>）は、アプリを作って返す関数です。モジュールを読み込んだだけでアプリができるのではなく、呼ぶたびに新しいアプリを作ります。テストでは、テスト用の設定で <code>create_app(&#x27;testing&#x27;)</code> を呼べます</li><li><strong>Blueprint</strong> は、ルートのまとまりです（Express の <code>Router</code> にあたります。第24章 7節）</li><li><strong><code>app.config</code></strong> は、設定を入れる辞書です。クラスや環境変数から読みます</li><li>Flask 自体には「サービスの層」という決まりはありません。ビュー関数の中に決まりを書くことも、別のモジュールに出すこともできます</li></ul>
+<p>この章の Express の形も、考え方は同じです。<code>createApp({ service })</code> がアプリファクトリ、<code>createTasksRouter</code> が Blueprint にあたります。違うのは、データベースなどを「拡張としてアプリにつなぐ」のではなく、<strong>関数の引数で渡す</strong>ところです。</p>
+<h2 id="s2" data-toc="2. 1つのハンドラに全部書くと">2. 1つのハンドラに全部書くと</h2>
+<p><a href="#f-samples-fat-route-mjs">samples/fat-route.mjs</a> は、タスクを作るハンドラに、何もかも書いた例です。</p>
+<pre class="code js">const tasks = [];                                       // データ
+app.post(&#x27;/api/tasks&#x27;, (req, res) =&gt; {
+  const limit = Number(process.env.MAX_TASKS ?? 100);   // 設定
+  const title = req.body.title.trim();                  // 形の確かめ
+  if (title === &#x27;&#x27; || title.length &gt; 100) return res.status(422)…;   // 決まりと HTTP
+  const today = new Date().toISOString().slice(0, 10);  // 時刻
+  if (tasks.some((t) =&gt; t.title === title)) return res.status(409)…; // 決まり
+  tasks.push(task);                                     // データ
+  console.log(`作りました ${req.get(&#x27;authorization&#x27;)}`); // ログ
+  res.status(201)…;                                     // HTTP
+});</pre>
+<p>動きは正しいのですが、次のことが難しくなります。</p>
+<ul><li><strong>テスト</strong>: 時刻（<code>new Date()</code>）、データ（モジュールの変数）、設定（<code>process.env</code>）を、テストから決められません。「締め切りが今日なら通る」を試すにも、サーバを起動して <code>fetch</code> するしかありません</li><li><strong>使い回し</strong>: 「同じ題名は作れない」という決まりを、CSV を読み込むコマンドや、第12部のバックグラウンドジョブから使えません。決まりが <code>req</code> と <code>res</code> の中にあるからです</li><li><strong>差し替え</strong>: データの置き場所を PostgreSQL に変えると、決まりの行と、データの行が混ざっているので、全部を読み直すことになります</li></ul>
+<p>これをほどくのが、次の2節です。練習問題4で、1行ずつ「どの仕事か」を分けてみます。</p>
+<h2 id="s3" data-toc="3. 3つの層に分ける">3. 3つの層に分ける</h2>
+<p><a href="#f-samples-layered-app-mjs">samples/layered/</a> は、同じものを3つの層に分けたものです。</p>
+<pre class="code sh-file" data-cap="text">HTTP のリクエスト
+   │
+   ▼
+ルート（routes/）        req を読んで形を確かめる → サービスを呼ぶ → 応答の形にする
+   │  service.create({ title, dueDate })
+   ▼
+サービス（services/）    仕事の決まり（題名が重ならない、締め切り、上限）
+   │  repo.list()、repo.insert(…)
+   ▼
+データ（repositories/）  どう覚えるか（メモリの Map、後で PostgreSQL）</pre>
+<div class="tbl"><table><tr><th>層</th><th>知っていること</th><th>知らないこと</th></tr><tr><td>ルート</td><td>HTTP（<code>req</code>・<code>res</code>・ステータス・ヘッダ）、ボディやクエリの形</td><td>仕事の決まり、データの置き場所</td></tr><tr><td>サービス</td><td>仕事の決まり</td><td>HTTP、データの置き場所</td></tr><tr><td>データ</td><td>覚え方（SQL、<code>Map</code>）</td><td>仕事の決まり、HTTP</td></tr></table></div>
+<p>決まりごとは2つです。</p>
+<ul><li><strong>依存は上から下への一方向</strong>: ルートはサービスを呼び、サービスはデータの層を呼びます。逆は呼びません。サービスのファイルは <code>express</code> を import しません</li><li><strong>サービスのエラーは仕事の言葉で</strong>: サービスは「404」ではなく「<code>NotFoundError</code>（無い）」を投げます。HTTP のステータスに読み替えるのは、ルートの側（エラーハンドラ）の1か所だけです</li></ul>
+<pre class="code js">// services/task-service.mjs
+if (all.some((x) =&gt; x.title === t &amp;&amp; x.status !== &#x27;done&#x27;)) throw new ConflictError(&#x27;同じ題名の、終わっていないタスクがあります&#x27;);
+
+// app.mjs（読み替えはここだけ）
+if (err instanceof ConflictError) return res.status(409).json({ error: &#x27;conflict&#x27;, detail: err.message });</pre>
+<p><strong>形と決まりの境目</strong>: 「<code>title</code> は文字列か」「知らない項目は無いか」は HTTP の形の話なので、ルートで確かめます。「<code>title</code> は空白を取って 1〜100 文字」は仕事の決まりなので、サービスで確かめます。コマンドから呼ばれても、同じ決まりが守られるようにするためです。</p>
+<p>層の名前は、本や会社によって違います（コントローラ・ユースケース・モデル・リポジトリ・ドメインなど）。大事なのは名前ではなく、「HTTP」「決まり」「覚え方」が混ざらないことです。小さなアプリなら2つの層（ルートとサービス）でも十分です。</p>
+<div class="fig stepper" id="layers-fig">
+  <div class="fig-title"><span>同じ題名のタスクを作ろうとしたら</span><span class="steps"></span></div>
+  <div class="lanes">
+    <div class="lane"><div class="lane-h">ルート（HTTP を知る）</div>
+      <span class="ev c" data-s="1">POST /api/tasks { "title": " 牛乳 " }。title が文字列かを確かめる</span>
+      <span class="ev bad" data-s="5">エラーハンドラ: ConflictError → 409 { "error": "conflict" }</span>
+    </div>
+    <div class="lane"><div class="lane-h">サービス（仕事の決まり）</div>
+      <span class="ev s" data-s="2">service.create({ title })。空白を取って「牛乳」</span>
+      <span class="ev bad" data-s="4">同じ題名の、終わっていないものがある → throw new ConflictError(…)</span>
+    </div>
+    <div class="lane"><div class="lane-h">データ（覚え方）</div>
+      <span class="ev p" data-s="3">repo.list() → [{ title: '牛乳', status: 'todo' }, …]</span>
+    </div>
+  </div>
+  <div class="caption"></div>
+  <ol class="caps" hidden>
+    <li><code>samples/layered/</code> の3つの層を、1つのリクエストが通る順に見ます。同じ題名の、終わっていないタスクが、もうあるとします。</li>
+    <li>① ルートは HTTP の形（ボディの <code>title</code> が文字列か、知らない項目が無いか）だけを確かめ、サービスを呼びます。</li>
+    <li>② サービスは仕事の決まり（空白を取って 1〜100 文字）を確かめます。<code>req</code> も <code>res</code> も知りません。</li>
+    <li>③ データの層は、覚えているタスクを返すだけです。メモリの <code>Map</code> か PostgreSQL かは、サービスからは見えません。</li>
+    <li>④ サービスは、HTTP のステータスではなく「重なっている」という仕事の言葉（<code>ConflictError</code>）で失敗を知らせます。</li>
+    <li>⑤ それを 409 に読み替えるのは、ルートの側のエラーハンドラ1か所だけです。コマンドからサービスを呼んでも、同じ決まりが守られます。</li>
+  </ol>
+</div>
+<h2 id="s4" data-toc="4. 使うものを外から渡す">4. 使うものを外から渡す</h2>
+<h3 id="s4-1">4.1 引数で受け取る</h3>
+<p>サービスは、データの層と時計を、自分で作らずに<strong>引数で受け取ります</strong>。</p>
+<pre class="code js">export function createTaskService({ repo, clock, maxTasks = 100 }) {
+  return {
+    async create({ title, dueDate }) {
+      const today = clock().toISOString().slice(0, 10);   // new Date() ではなく clock()
+      …
+      return repo.insert({ …, createdAt: clock().toISOString() });
+    },
+  };
+}</pre>
+<p>これを<strong>依存性の注入</strong>（dependency injection）と呼びます。難しい名前ですが、していることは「使うものを引数で渡す」だけです。Express のアプリも同じように、サービスを受け取って作ります。</p>
+<pre class="code js">// app.mjs — listen しない。アプリを作って返すだけ
+export function createApp({ service }) { … }
+
+// server.mjs — ここだけが「本物」を選んで、つなぐ
+const repo = createMemoryTaskRepo();
+const service = createTaskService({ repo, clock: () =&gt; new Date(), maxTasks: config.maxTasks });
+createApp({ service }).listen(config.port, config.host);</pre>
+<p>本物を選んでつなぐ場所（<code>server.mjs</code>）を、<strong>コンポジションルート</strong>と呼びます。<code>process.env</code> を読むのも、<code>new Date</code> を渡すのも、ここだけにします。</p>
+<div class="try" id="try-s4-1"><p><span class="hands">手を動かす</span>データの層とサービスの層を分け、使うもの（<code>repo</code> と <code>now</code>）を外から渡す <code>service-split.mjs</code> を作ります。サーバは起動しません（完成形は <a href="#f-samples-service-split-mjs">samples/service-split.mjs</a>）。</p><label class="check"><input type="checkbox" data-done="s4-1">やった</label></div>
+<pre class="code js">
+// データの層: 保存だけをする。ここではメモリの Map
+function createMemoryRepo() {
+  const rows = new Map();
+  let nextId = 1;
+  return {
+    insert(task) {
+      const row = { id: nextId++, ...task };
+      rows.set(row.id, row);
+      return row;
+    },
+    findById(id) {
+      return rows.get(id) ?? null;
+    },
+  };
+}
+
+// サービスの層: 決まり（題名の長さ、作った時刻）を書く。HTTP も Express も知らない
+function createTaskService({ repo, now }) {
+  return {
+    create(title) {
+      const t = title.trim();
+      if (t === &#x27;&#x27; || t.length &gt; 100) throw new Error(&#x27;title は 1〜100 文字です&#x27;);
+      return repo.insert({ title: t, createdAt: now().toISOString() });
+    },
+    get(id) {
+      return repo.findById(id);
+    },
+  };
+}
+
+// 使うもの（repo と now）を外から渡す
+const service = createTaskService({
+  repo: createMemoryRepo(),
+  now: () =&gt; new Date(&#x27;2026-11-09T09:00:00Z&#x27;), // 決まった時刻にすると、結果がいつも同じ
+});
+
+console.log(service.create(&#x27;  牛乳を買う &#x27;));
+console.log(service.get(1));
+try {
+  service.create(&#x27;   &#x27;);
+} catch (err) {
+  console.log(&#x27;間違い:&#x27;, err.message);
+}</pre>
+<div class="sim" data-sim="te-s4-1-1"></div>
+<ul><li><code>createTaskService</code> は、<code>repo</code> と <code>now</code> を引数で受け取ります。中で <code>new Map()</code> や <code>new Date()</code> を書いていません。</li><li><code>now</code> に決まった時刻を返す関数を渡したので、何回動かしても <code>createdAt</code> が同じになります。テストで偽物を渡すのと同じ考え方です。</li><li><code>...task</code> は、<code>task</code> の中身をそのまま新しいオブジェクトに入れる書き方です（第3部 第11章）。</li><li>サービスは <code>Error</code> を投げるだけで、ステータスコードを知りません。HTTP に直すのはルートの仕事です（練習問題8）。</li></ul>
+<h3 id="s4-2">4.2 テストで偽物を渡す</h3>
+<p>外から渡せるので、テストでは偽物を渡せます。</p>
+<pre class="code js">const clock = () =&gt; new Date(&#x27;2026-11-05T09:00:00.000Z&#x27;);   // 止まった時計
+const service = createTaskService({ repo: createMemoryTaskRepo(), clock, maxTasks: 2 });
+await assert.rejects(service.create({ title: &#x27;a&#x27;, dueDate: &#x27;2026-11-04&#x27; }), ValidationError);</pre>
+<ul><li>サービスのテストは、HTTP もサーバも使わないので速く、失敗したときに場所がすぐ分かります（<a href="#f-samples-layered-task-service-test-mjs">layered/task-service.test.mjs</a>）</li><li>ルートのテストは、「呼ばれ方を覚える偽物のサービス」を渡して、HTTP の形だけを確かめます（練習問題8）</li><li>全部をつないだテスト（本物のサービスとデータの層で、HTTP から）も、少しは書きます。成果物のテストがそれです</li></ul>
+<p>Flask では、<code>unittest.mock.patch</code> で <code>datetime.now</code> などを差し替えることが多いと思います。JavaScript でも、<code>node:test</code> の <code>mock.timers</code> で <code>Date</code> を差し替えられます。ただ、引数で渡す形にしておくと、差し替えの仕組みを使わずに済み、「このサービスは時計を使う」ことが引数を見るだけで分かります。</p>
+<h2 id="s5" data-toc="5. 設定と環境変数">5. 設定と環境変数</h2>
+<h3 id="s5-1">5.1 設定は環境変数で渡す</h3>
+<p>ポート、ログのレベル、データベースの接続先、秘密の鍵のように、<strong>動かす場所によって変わる値</strong>は、コードに書かずに環境変数で渡します（The Twelve-Factor App という考え方の1つです）。</p>
+<ul><li>同じコード（同じ Docker のイメージ）を、開発・テスト・本番で、設定だけ変えて動かせる</li><li>秘密の値（鍵、パスワード）を Git に入れずに済む</li></ul>
+<h3 id="s5-2">5.2 起動するときに1回だけ確かめる</h3>
+<p><code>process.env</code> の値は、いつも<strong>文字列か <code>undefined</code></strong> です。あちこちで <code>Number(process.env.PORT) || 3000</code> と書くと、次のことが起きます。</p>
+<ul><li><code>PORT=abc</code> の打ち間違いが、黙って 3000 になる</li><li><code>SESSION_SECRET</code> を本番で設定し忘れても、<code>|| &#x27;secret&#x27;</code> の既定の値で動いてしまう</li><li>どの環境変数を使っているのかが、コード全体を探さないと分からない</li></ul>
+<p>そこで、起動するときに1回だけ、zod でまとめて確かめます（<a href="#f-samples-config-demo-mjs">samples/config-demo.mjs</a>。<code>node samples/config-demo.mjs</code> で動かします。中身は読まなくてよい）。</p>
+<pre class="code js">const Env = z.object({
+  NODE_ENV: z.enum([&#x27;development&#x27;, &#x27;test&#x27;, &#x27;production&#x27;]).default(&#x27;development&#x27;),
+  PORT: z.string().regex(/^[0-9]{1,5}$/).transform(Number).pipe(z.number().max(65535)).default(3000),
+  SESSION_SECRET: z.string().min(32).optional(),
+});
+
+export function loadConfig(env = process.env) {
+  const r = Env.safeParse(env);
+  if (!r.success) throw new ConfigError(…);   // 名前と理由だけ。値は書かない
+  return Object.freeze({ env: r.data.NODE_ENV, port: r.data.PORT, … });
+}</pre>
+<ul><li><strong>間違っていたら起動しない</strong>（fail fast）。動いてから変なことが起きるより、起動の時点で止まるほうが、原因がすぐ分かります</li><li><strong>エラーに値を書かない</strong>。秘密の値が、ログや CI の画面に残らないようにします</li><li><strong>秘密には既定の値を持たせない</strong>。開発では無くてもよく、本番では必須、のように決めます</li><li>設定は <code>loadConfig</code> の戻り値として、コンポジションルートから各部品に渡します。サービスやルートの中で <code>process.env</code> を読みません</li></ul>
+<div class="sim" data-sim="te-s5-2-1"></div>
+<div class="try" id="try-s5-2"><p><span class="hands">手を動かす</span>環境変数を1回だけ確かめる <code>config-check.mjs</code> を作ります。サーバは起動しません（完成形は <a href="#f-samples-config-check-mjs">samples/config-check.mjs</a>）。</p><label class="check"><input type="checkbox" data-done="s5-2">やった</label></div>
+<pre class="code js">import { z } from &#x27;zod&#x27;;
+
+z.config(z.locales.ja()); // 既定の文を日本語にする
+
+const Env = z.object({
+  PORT: z.string().regex(/^[0-9]{1,5}$/, &#x27;0〜65535 の整数&#x27;).transform(Number).pipe(z.number().max(65535)).default(3000),
+  LOG_LEVEL: z.enum([&#x27;error&#x27;, &#x27;warn&#x27;, &#x27;info&#x27;, &#x27;debug&#x27;]).default(&#x27;info&#x27;),
+});
+
+const r = Env.safeParse(process.env);
+if (!r.success) {
+  console.error(&#x27;設定が正しくありません:&#x27;);
+  for (const issue of r.error.issues) {
+    console.error(`  ${issue.path.join(&#x27;.&#x27;)}: ${issue.message}`); // 名前と理由だけ。値は書かない
+  }
+  process.exitCode = 1;
+} else {
+  const config = Object.freeze({ port: r.data.PORT, logLevel: r.data.LOG_LEVEL });
+  console.log(&#x27;設定:&#x27;, config);
+}</pre>
+<div class="sim" data-sim="te-s5-2-2"></div>
+<ul><li><code>PORT=abc LOG_LEVEL=loud node …</code> のように、コマンドの前に <code>名前=値</code> を並べると、そのコマンドの間だけ環境変数が決まります（第3部 第15章）。</li><li>何も決めなければ <code>.default(…)</code> の値になります。<code>PORT</code> の既定は、文字列ではなく数の <code>3000</code> です。</li><li>エラーの文には、<code>abc</code> や <code>loud</code> という値を入れていません。秘密の値を間違えたときに、画面やログに残らないようにするためです。</li><li><code>process.exitCode = 1</code> で、終了コードを 1（失敗）にしています。<code>echo $?</code> で確かめられます。</li></ul>
+<div class="fig" id="cfg-lab">
+  <div class="fig-title">試す: 環境変数を起動するときに確かめる</div>
+  <p class="fig-note">練習問題5の解答 <code>loadConfig</code> を、教材と同じ zod 4.6.7 でそのまま動かします。1行に1つ <code>名前=値</code> で書いてください（<code>.env</code> のファイルと同じ形）。エラーの文に値が出ないことも確かめてください。</p>
+  <div class="lab-grid">
+    <textarea class="input" id="cfg-env" rows="7" spellcheck="false" aria-label="環境変数">NODE_ENV=production
+PORT=abc
+LOG_LEVEL=loud
+CORS_ORIGINS=http://localhost:5173/
+SESSION_SECRET=dev-only-short</textarea>
+    <div class="verdict" id="cfg-out" aria-live="polite"></div>
+  </div>
+  <div class="row">
+    <button class="chip" type="button" data-env="">何も無い（開発の既定）</button>
+    <button class="chip" type="button" data-env="NODE_ENV=production">本番で SESSION_SECRET なし</button>
+    <button class="chip" type="button" data-env="NODE_ENV=test&#10;PORT=0">テスト</button>
+    <button class="chip" type="button" data-env="PORT=&#10;CORS_ORIGINS=http://localhost:5173, http://127.0.0.1:5173">PORT= と2つのオリジン</button>
+  </div>
+</div>
+<h3 id="s5-3">5.3 .env ファイルと <code>--env-file</code></h3>
+<p>開発のときに毎回 <code>PORT=… node …</code> と打つのは大変なので、<code>.env</code> ファイルに書いておき、Node.js の <code>--env-file</code> で読みます（Node.js 20.6 から。Flask の <code>python-dotenv</code> や <code>.flaskenv</code> にあたります）。</p>
+<pre class="code sh">$ node --env-file=.env server.mjs</pre>
+<div class="tbl"><table><tr><th>ファイル</th><th>中身</th><th>Git に入れるか</th></tr><tr><td><code>.env.example</code></td><td>使う名前の一覧と、開発用の見本の値</td><td>入れる</td></tr><tr><td><code>.env</code></td><td>自分の Mac での本物の値</td><td>入れない（<code>.gitignore</code> に書く）</td></tr></table></div>
+<ul><li>本番では <code>.env</code> ファイルを使わず、PaaS の設定画面や、秘密を入れておく仕組みから環境変数で渡します（第12部 第60章）</li><li><code>--env-file</code> で読んだ値より、シェルで先に設定してある環境変数のほうが優先されます</li><li><code>dotenv</code> というパッケージも広く使われています。Node.js 20.6 より前からある方法です</li></ul>
+<h2 id="s6" data-toc="6. ログ">6. ログ</h2>
+<h3 id="s6-1">6.1 1行1つの JSON</h3>
+<p><code>console.log(&#x27;タスクを作りました&#x27;, id)</code> のような文のログは、人が1行ずつ読むには便利ですが、本番では次のことができません。</p>
+<ul><li>「このリクエストのログだけ」を集める</li><li>「500 が1分に何回あったか」を数える</li><li>「1秒以上かかったリクエスト」を探す</li></ul>
+<p>そこで、ログを<strong>1行1つの JSON</strong>（構造化ログ）で書き、ログを集める仕組み（第12部 第66章）で探したり数えたりします。Node.js では <strong>pino</strong> がよく使われます。</p>
+<pre class="code js">import pino from &#x27;pino&#x27;;
+const logger = pino({ level: config.logLevel, redact: [&#x27;req.headers.authorization&#x27;, &#x27;req.headers.cookie&#x27;] });
+
+logger.info({ port: 9332 }, &#x27;起動しました&#x27;);
+// {&quot;level&quot;:30,&quot;time&quot;:1793907891438,&quot;pid&quot;:4077,&quot;hostname&quot;:&quot;mac&quot;,&quot;port&quot;:9332,&quot;msg&quot;:&quot;起動しました&quot;}</pre>
+<div class="tbl"><table><tr><th>レベル</th><th>使う場面</th></tr><tr><td><code>fatal</code>（60）</td><td>続けられないので、終わる</td></tr><tr><td><code>error</code>（50）</td><td>失敗した（500、つながらない）。誰かが見るべき</td></tr><tr><td><code>warn</code>（40）</td><td>客の間違い（4xx）、気になること</td></tr><tr><td><code>info</code>（30）</td><td>ふつうの出来事（起動、リクエスト）</td></tr><tr><td><code>debug</code>（20）</td><td>調べるときだけ見たいこと</td></tr></table></div>
+<p><code>level</code> より低いものは書かれません。本番は <code>info</code>、調べるときだけ <code>debug</code> にします。</p>
+<h3 id="s6-2">6.2 リクエストごとの id と子のロガー</h3>
+<p>1つのリクエストの中で、ルート・サービス・データの層がそれぞれログを書くと、どれが同じリクエストのものか分からなくなります。リクエストごとに id を決め、<strong>子のロガー</strong>に持たせます（<a href="#f-samples-logging-demo-mjs">samples/logging-demo.mjs</a>。<code>node samples/logging-demo.mjs</code> で動かします。中身は読まなくてよい）。</p>
+<pre class="code js">app.use((req, res, next) =&gt; {
+  req.id = validId(req.get(&#x27;x-request-id&#x27;)) ?? crypto.randomUUID();
+  res.set(&#x27;X-Request-Id&#x27;, req.id);              // 客にも返す。問い合わせのときの手がかり
+  req.log = logger.child({ reqId: req.id });    // ここから書くログには、いつも reqId が付く
+  res.once(&#x27;close&#x27;, () =&gt; req.log.info({ status: res.statusCode, … }, &#x27;request&#x27;));   // 応答の後に1行
+  next();
+});</pre>
+<p>500 の応答の本文に <code>requestId</code> を入れておくと、客から「このエラーが出ました」と言われたときに、その id でログを探せます。第25章で「500 では中の文を見せない」とした分、ログで追えるようにしておきます。</p>
+<div class="try" id="try-s6-2"><p><span class="hands">手を動かす</span>pino で、リクエストごとの id を付けたログを書く <code>pino-log.mjs</code> を作ります（完成形は <a href="#f-samples-pino-log-mjs">samples/pino-log.mjs</a>）。</p><label class="check"><input type="checkbox" data-done="s6-2">やった</label></div>
+<pre class="code js">import crypto from &#x27;node:crypto&#x27;;
+import express from &#x27;express&#x27;;
+import pino from &#x27;pino&#x27;;
+
+const PORT = 9337;
+const logger = pino({ level: &#x27;info&#x27; });
+const app = express();
+app.disable(&#x27;x-powered-by&#x27;);
+
+app.use((req, res, next) =&gt; {
+  req.id = crypto.randomUUID();
+  res.set(&#x27;X-Request-Id&#x27;, req.id);
+  req.log = logger.child({ reqId: req.id }); // ここから書くログには、いつも reqId が付く
+  const start = performance.now();
+  res.once(&#x27;close&#x27;, () =&gt; {
+    req.log.info({ method: req.method, path: req.path, status: res.statusCode, ms: Math.round(performance.now() - start) }, &#x27;request&#x27;);
+  });
+  next();
+});
+
+app.get(&#x27;/hello&#x27;, (req, res) =&gt; {
+  req.log.debug(&#x27;debug は level が info なので書かれない&#x27;);
+  req.log.info({ name: &#x27;alice&#x27; }, &#x27;あいさつします&#x27;);
+  res.json({ message: &#x27;こんにちは&#x27; });
+});
+
+app.listen(PORT, &#x27;127.0.0.1&#x27;, () =&gt; logger.info({ port: PORT }, &#x27;起動しました&#x27;));</pre>
+<div class="sim" data-sim="te-s6-2-1"></div>
+<p>サーバのターミナルには、次のように出ます（<code>time</code> と id は毎回違います）。</p>
+<pre class="code sh-file" data-cap="text">{&quot;level&quot;:30,&quot;time&quot;:1794251104865,&quot;pid&quot;:18656,&quot;hostname&quot;:&quot;mac&quot;,&quot;port&quot;:9337,&quot;msg&quot;:&quot;起動しました&quot;}
+{&quot;level&quot;:30,&quot;time&quot;:1794251105771,&quot;pid&quot;:18656,&quot;hostname&quot;:&quot;mac&quot;,&quot;reqId&quot;:&quot;e18de592-5e48-4d1a-8c7b-5fd4bc916f73&quot;,&quot;name&quot;:&quot;alice&quot;,&quot;msg&quot;:&quot;あいさつします&quot;}
+{&quot;level&quot;:30,&quot;time&quot;:1794251105777,&quot;pid&quot;:18656,&quot;hostname&quot;:&quot;mac&quot;,&quot;reqId&quot;:&quot;e18de592-5e48-4d1a-8c7b-5fd4bc916f73&quot;,&quot;method&quot;:&quot;GET&quot;,&quot;path&quot;:&quot;/hello&quot;,&quot;status&quot;:200,&quot;ms&quot;:6,&quot;msg&quot;:&quot;request&quot;}</pre>
+<ul><li>2行目と3行目は、同じ <code>reqId</code> を持っています。<code>logger.child({ reqId })</code> で作った子のロガーで書いたからです。</li><li><code>req.log.debug(…)</code> の行は出ていません。<code>level: &#x27;info&#x27;</code> より低いからです。</li><li><code>crypto.randomUUID()</code> は、ぶつからない id（UUID）を作ります。</li><li>ログの1つ目の引数（オブジェクト）が JSON の項目になり、2つ目の引数（文字列）が <code>msg</code> になります。</li></ul>
+<h3 id="s6-3">6.3 ログに書かないもの</h3>
+<ul><li>パスワード、トークン、Cookie、<code>Authorization</code> ヘッダ、セッションの ID</li><li>URL のクエリに入った秘密（パスワードの再設定の <code>token</code> など。第24章 練習問題6）</li><li>必要以上の個人の情報（メールアドレス、住所）</li></ul>
+<p>pino の <code>redact</code> は、決めた場所の値を、書く前に置き換えます。ログは多くの人が読める場所に長く残るので、「書いてから消す」ことはできないと考えます。</p>
+<h2 id="s7" data-toc="7. ヘルスチェック">7. ヘルスチェック</h2>
+<p>ロードバランサや PaaS は、アプリが元気かを、決まった URL に定期的にリクエストを送って確かめます。</p>
+<div class="tbl"><table><tr><th>URL</th><th>意味</th><th>失敗したら</th></tr><tr><td><code>/healthz</code>（liveness）</td><td>プロセスが動いていて、返事ができるか</td><td>プロセスを作り直す</td></tr><tr><td><code>/readyz</code>（readiness）</td><td>新しいリクエストを受けてよいか</td><td>そのプロセスには送らない（作り直しはしない）</td></tr></table></div>
+<ul><li><code>/healthz</code> は、ほかのもの（データベース）を確かめません。データベースが止まっただけで、全部のプロセスが作り直されると、かえって困るからです</li><li><code>/readyz</code> は、止める途中や、データベースにつながっていないときに 503 を返します</li><li>名前の最後の <code>z</code> は、ほかの URL とぶつからないための、Kubernetes などでよく使われる慣習です。<code>/health</code> でもかまいません</li><li>ヘルスチェックはとても多く呼ばれるので、アクセスログから外すこともあります</li></ul>
+<h2 id="s8" data-toc="8. きれいに止める（graceful shutdown）">8. きれいに止める（graceful shutdown）</h2>
+<h3 id="s8-1">8.1 SIGTERM</h3>
+<p>PaaS や Docker は、新しい版を出すときや、台数を減らすときに、古いプロセスに <strong>SIGTERM</strong> というシグナルを送ります（第3部 第15章）。何も書かなければ、Node.js は SIGTERM ですぐに終わり、処理中のリクエストは途中で切れます。<code>process.on(&#x27;SIGTERM&#x27;, () =&gt; process.exit(0))</code> と書いても同じです。</p>
+<p>きれいに止めるには、次の順番にします（<a href="#f-samples-shutdown-demo-mjs">samples/shutdown-demo.mjs</a>。<code>node samples/shutdown-demo.mjs</code> で動かします。中身は読まなくてよい）。</p>
+<pre class="code sh-file" data-cap="text">SIGTERM
+  │ 1. /readyz を 503 にする（ロードバランサが、新しいリクエストを送らなくなる）
+  │ 2. 少し待つ（ロードバランサが気づくまでの間も、リクエストは来る）
+  │ 3. server.close() — 新しい接続を断る。処理中のリクエストは最後まで返す
+  │ 4. 全部終わったら、データベースなどを閉じて、終了コード 0 で終わる
+  └ 5. それでも決めた時間内に終わらなければ、あきらめて終了コード 1</pre>
+<pre class="code js">function shutdown(signal) {
+  if (stopping) return;
+  stopping = true;
+  ready = false;
+  setTimeout(() =&gt; process.exit(1), config.shutdownDelayMs + config.shutdownTimeoutMs).unref();
+  setTimeout(() =&gt; {
+    server.close(() =&gt; {
+      // ここで DB の接続などを閉じる
+      process.exitCode = 0;
+    });
+  }, config.shutdownDelayMs);
+}
+process.on(&#x27;SIGTERM&#x27;, () =&gt; shutdown(&#x27;SIGTERM&#x27;));
+process.on(&#x27;SIGINT&#x27;, () =&gt; shutdown(&#x27;SIGINT&#x27;));   // Ctrl+C</pre>
+<ul><li><code>server.close()</code> は、新しい接続を断り、処理中のものが全部終わったらコールバックを呼びます。Node.js 19 からは、何もしていない keep-alive の接続も自分で切ります</li><li>時間切れのタイマーは <code>unref()</code> します。そうしないと、そのタイマー自体が、プロセスを終わらせなくしてしまいます</li><li><code>process.exit()</code> は、書きかけのログを捨てることがあります。ふだんは <code>process.exitCode</code> を決めて、自然に終わるのを待ちます</li></ul>
+<div class="try" id="try-s8-1"><p><span class="hands">手を動かす</span>Ctrl+C（SIGINT）や SIGTERM を受け取ったら、処理中のリクエストを返し終えてから止まる <code>graceful.mjs</code> を作ります（完成形は <a href="#f-samples-graceful-mjs">samples/graceful.mjs</a>）。</p><label class="check"><input type="checkbox" data-done="s8-1">やった</label></div>
+<pre class="code js">import express from &#x27;express&#x27;;
+
+const PORT = 9337;
+const app = express();
+app.disable(&#x27;x-powered-by&#x27;);
+
+let ready = true;
+app.get(&#x27;/readyz&#x27;, (req, res) =&gt; res.status(ready ? 200 : 503).json({ ready }));
+app.get(&#x27;/slow&#x27;, async (req, res) =&gt; {
+  await new Promise((resolve) =&gt; setTimeout(resolve, 3000));
+  res.json({ message: &#x27;3秒かかる処理が終わりました&#x27; });
+});
+
+const server = app.listen(PORT, &#x27;127.0.0.1&#x27;, () =&gt; console.log(`http://127.0.0.1:${PORT}/ で待っています（Ctrl+C で止める）`));
+
+let stopping = false;
+function shutdown(signal) {
+  if (stopping) return;
+  stopping = true;
+  ready = false;
+  console.log(`${signal} を受け取りました。処理中のリクエストが終わるのを待ちます`);
+  setTimeout(() =&gt; {
+    console.log(&#x27;時間切れなので、あきらめて止めます&#x27;);
+    process.exit(1);
+  }, 10_000).unref();
+  server.close(() =&gt; {
+    console.log(&#x27;すべて終わったので止めます&#x27;);
+    process.exitCode = 0;
+  });
+}
+process.on(&#x27;SIGTERM&#x27;, () =&gt; shutdown(&#x27;SIGTERM&#x27;));
+process.on(&#x27;SIGINT&#x27;, () =&gt; shutdown(&#x27;SIGINT&#x27;));</pre>
+<div class="sim" data-sim="te-s8-1-1"></div>
+<p>サーバのターミナルには、次のように出ます。</p>
+<pre class="code sh-file" data-cap="text">SIGINT を受け取りました。処理中のリクエストが終わるのを待ちます
+すべて終わったので止めます</pre>
+<p>curl には <code>{&quot;message&quot;:&quot;3秒かかる処理が終わりました&quot;}</code> が返り、その後でサーバが止まります。</p>
+<ul><li>Ctrl+C を押しても、すぐには止まりません。<code>server.close()</code> が、処理中の <code>/slow</code> が返し終わるのを待つからです。</li><li>止める途中で <code>curl http://127.0.0.1:9337/readyz</code> を打っても、もう新しい接続は受けません。本物では、止める前に少し待って、<code>/readyz</code> の 503 をロードバランサに見せます（上の手順の2）。</li><li><code>10_000</code> は <code>10000</code> と同じです。<code>_</code> は、けたを読みやすくするための区切りです。</li></ul>
+<h3 id="s8-2">8.2 Flask では</h3>
+<p>本番で Flask を動かすときに使う gunicorn は、SIGTERM を受け取ると、ワーカーに「今のリクエストが終わったら止まって」と伝え、決めた時間（gunicorn の <code>--graceful-timeout</code>）を過ぎたら強く止めます。この仕事をするのは gunicorn で、Flask のアプリのコードは何もしません。Node.js では、サーバとアプリが同じプロセスなので、アプリのコードの中に書きます。</p>
+<h2 id="s9" data-toc="9. フォルダの形">9. フォルダの形</h2>
+<p>成果物（<a href="../../project-task-api">../project-task-api/</a>）は、次の形にします。</p>
+<pre class="code sh-file" data-cap="text">task-api/
+├── package.json
+├── .env.example
+├── src/
+│   ├── server.mjs          起動（コンポジションルート）: loadConfig → logger → repo → service → app → listen → shutdown
+│   ├── app.mjs             createApp({ service, logger, config })
+│   ├── config.mjs          loadConfig（練習問題5）
+│   ├── errors.mjs          NotFoundError など
+│   ├── routes/tasks.mjs    createTasksRouter（練習問題8）
+│   ├── services/tasks.mjs  createTaskService（練習問題6）
+│   ├── repositories/memory-tasks.mjs
+│   └── middleware/         requestLogger（練習問題7）、problem（第25章）など
+└── test/</pre>
+<p>フォルダを「層」で分ける（<code>routes/</code>・<code>services/</code>）か、「機能」で分ける（<code>tasks/routes.mjs</code>・<code>tasks/service.mjs</code>、<code>users/…</code>）かは、好みとアプリの大きさで選びます。機能が増えてきたら、機能で分けるほうが、1つの変更で触るファイルが近くにまとまります。</p>
+<h2 id="s10" data-toc="10. 第4部・Flask との対応">10. 第4部・Flask との対応</h2>
+<div class="tbl"><table><tr><th>やりたいこと</th><th>Flask</th><th>第4部</th><th>この章（Express）</th></tr><tr><td>アプリを作る関数</td><td><code>create_app()</code></td><td><code>createApp(handler)</code></td><td><code>createApp({ service })</code></td></tr><tr><td>ルートのまとまり</td><td>Blueprint</td><td>Router</td><td><code>express.Router()</code>、<code>createTasksRouter({ service })</code></td></tr><tr><td>設定</td><td><code>app.config.from_object</code>、<code>.flaskenv</code></td><td><code>process.env</code> を直接</td><td><code>loadConfig(process.env)</code> と zod、<code>--env-file</code></td></tr><tr><td>ログ</td><td><code>logging</code>、<code>app.logger</code></td><td><code>console.log</code></td><td>pino、<code>req.log</code></td></tr><tr><td>リクエストの id</td><td>Flask-Request-ID などの拡張</td><td>—</td><td><code>X-Request-Id</code> と <code>logger.child</code></td></tr><tr><td>止め方</td><td>gunicorn がする</td><td><code>server.close()</code>（第17章）</td><td>SIGTERM → readyz → <code>server.close</code> → 時間切れ</td></tr><tr><td>時刻の差し替え</td><td><code>unittest.mock.patch</code>、freezegun</td><td>—</td><td><code>clock</code> を引数で渡す</td></tr></table></div>
+<h2 id="summary" data-toc="まとめ">まとめ</h2>
+<ul><li>アプリを「ルート（HTTP）」「サービス（仕事の決まり）」「データ（覚え方）」に分ける。依存は上から下への一方向。サービスは HTTP を知らず、エラーは仕事の言葉（<code>NotFoundError</code> など）で投げる。</li><li>形はルートで、決まりはサービスで確かめる。同じことを2か所に書かない。</li><li>使うもの（データの層、時計、設定）は引数で渡す。本物を選んでつなぐのは <code>server.mjs</code> だけ。テストでは偽物を渡す。</li><li>設定は環境変数で渡し、起動するときに1回だけ zod で確かめる。間違っていたら起動しない。秘密に既定の値を持たせず、エラーに値を書かない。</li><li>ログは1行1つの JSON。リクエストごとの id を子のロガーに持たせ、応答の後にステータスつきで1行書く。秘密は書く前に隠す。</li><li><code>/healthz</code> はプロセスが元気か、<code>/readyz</code> は受けてよいか。</li><li>SIGTERM では、ready を下げ、少し待ち、<code>server.close()</code> で処理中のものを返し終えてから終わる。時間切れの仕組みも用意する。</li></ul>
+<h2 id="practice" data-toc="練習問題へ">練習問題</h2>
+<p><a href="#exercises">exercises/README.md</a> に9問あります（基本4問・応用2問・発展3問）。解答は <a href="#exercises">solutions/README.md</a> です。</p>
+<h2 id="refs" data-toc="参考資料">参考資料</h2>
+<ul><li>Node.js 公式「Command-line API: --env-file」: <a href="https://nodejs.org/api/cli.html#--env-fileconfig" target="_blank" rel="noopener">https://nodejs.org/api/cli.html#--env-fileconfig</a></li><li>Node.js 公式「server.close()」: <a href="https://nodejs.org/api/http.html#serverclosecallback" target="_blank" rel="noopener">https://nodejs.org/api/http.html#serverclosecallback</a></li><li>Node.js 公式「Signal events」: <a href="https://nodejs.org/api/process.html#signal-events" target="_blank" rel="noopener">https://nodejs.org/api/process.html#signal-events</a></li><li>pino: <a href="https://getpino.io/" target="_blank" rel="noopener">https://getpino.io/</a></li><li>pino「Redaction」: <a href="https://getpino.io/#/docs/redaction" target="_blank" rel="noopener">https://getpino.io/#/docs/redaction</a></li><li>The Twelve-Factor App（日本語）「III. 設定」「XI. ログ」「IX. 廃棄容易性」: <a href="https://12factor.net/ja/" target="_blank" rel="noopener">https://12factor.net/ja/</a></li><li>Kubernetes「Liveness, Readiness, and Startup Probes」: <a href="https://kubernetes.io/docs/concepts/configuration/liveness-readiness-startup-probes/" target="_blank" rel="noopener">https://kubernetes.io/docs/concepts/configuration/liveness-readiness-startup-probes/</a></li><li>OWASP「Logging Cheat Sheet」: <a href="https://cheatsheetseries.owasp.org/cheatsheets/Logging_Cheat_Sheet.html" target="_blank" rel="noopener">https://cheatsheetseries.owasp.org/cheatsheets/Logging_Cheat_Sheet.html</a></li><li>Flask「Application Factories」: <a href="https://flask.palletsprojects.com/en/stable/patterns/appfactories/" target="_blank" rel="noopener">https://flask.palletsprojects.com/en/stable/patterns/appfactories/</a></li><li>gunicorn「Signal Handling」: <a href="https://docs.gunicorn.org/en/stable/signals.html" target="_blank" rel="noopener">https://docs.gunicorn.org/en/stable/signals.html</a></li></ul>
+<div class="pager"><a href="../../ch25-rest-api-design/html/index.html">← 前: 第25章 REST API の設計</a><a href="../../ch27-realtime/html/index.html">次: 第27章 リアルタイム通信 →</a></div>
+</article>
+</section>
+<section class="view" id="view-exercises" data-view="exercises" hidden>
+<article>
+<h2 id="ex-top" data-toc="問題の一覧">第26章 練習問題</h2>
+<p>本文（<a href="#text">../README.md</a>）の「手を動かす」を終えてから取り組んでください。模範解答は <a href="#exercises">../solutions/README.md</a> にあります。
+この練習問題は <code>~/dev/part05/ch26-app-structure/exercises/</code> で行います。最初に <code>cd exercises</code> で移動してください（<code>cd ~/dev/part05/ch26-app-structure/exercises</code> と打っても構いません）。</p>
+<div class="tbl"><table class="ex-table"><tr><th>問題</th><th>種類</th><th>テーマ</th><th>本文の節</th></tr><tr><td><a href="#ex1">1</a></td><td><span class="badge b-basic">基本</span></td><td>環境変数の値を確かめる <code>readPort</code>・<code>readLogLevel</code></td><td>5</td></tr><tr><td><a href="#ex2">2</a></td><td><span class="badge b-basic">基本</span></td><td>ヘルスチェックの Router</td><td>7</td></tr><tr><td><a href="#ex3">3</a></td><td><span class="badge b-basic">基本</span></td><td>ログに書く URL の秘密を隠す <code>maskQuery</code></td><td>6.3</td></tr><tr><td><a href="#ex4">4</a></td><td><span class="badge b-basic">基本</span></td><td>1つのハンドラを、層に分けて考える（調べる問題）</td><td>2, 3</td></tr><tr><td><a href="#ex5">5</a></td><td><span class="badge b-app">応用</span></td><td>設定を読んで確かめる <code>loadConfig</code></td><td>5</td></tr><tr><td><a href="#ex6">6</a></td><td><span class="badge b-app">応用</span></td><td>サービスの層 <code>createTaskService</code></td><td>3, 4</td></tr><tr><td><a href="#ex7">7</a></td><td><span class="badge b-adv">発展</span></td><td>リクエストのログのミドルウェア <code>requestLogger</code></td><td>6</td></tr><tr><td><a href="#ex8">8</a></td><td><span class="badge b-adv">発展</span></td><td>ルートの層 <code>createTasksRouter</code> と、エラーの読み替え</td><td>3, 4</td></tr><tr><td><a href="#ex9">9</a></td><td><span class="badge b-adv">発展</span></td><td>設定・ログ・止め方のバグを直す</td><td>5〜8</td></tr></table></div>
+<p><strong>発展</strong>（7〜9）は、少し長めの問題です。できなくても次の章に進んでかまいません。</p>
+<ul><li>問題1〜3・5〜8: <code>○○.mjs</code> の「ここを書く」を埋め、<code>node --test ○○.test.mjs</code> ですべてのテストが通れば完成です。最初は、問題5が 10 個中 9 個、問題6が 12 個すべて、問題7が 8 個すべて、問題8が 10 個すべて失敗します。</li><li>問題9は <code>bash check-server.sh</code> で確かめます（最初は 14 個中 10 個失敗。サーバを何回か起動するので、20 秒ほどかかります）。</li><li>問題6・8のテストは、確かめるファイルと同じフォルダの <code>errors.mjs</code>（と <code>memory-task-repo.mjs</code>）を使います。この2つは書き換えなくてよいファイルです。</li><li>問題8は、第25章 練習問題5の解答（<code>../../lib/problem.mjs</code> にコピーがあります）を使います。</li></ul>
+<h3 id="ex-check" data-toc="模範解答の確かめ方">模範解答の確かめ方</h3>
+<p><code>MODULE=ファイル</code> を前に付けると、テストが読み込むファイルを、自分のものから模範解答に切り替えられます。</p>
+<div class="toolbar"><button class="btn" id="open-all">解答をすべて開く</button><button class="btn" id="close-all">解答をすべて閉じる</button></div>
+<div class="ex" id="ex1">
+<h3 data-toc="1 環境変数の値を確かめる readPort・readLogLevel"><span class="badge b-basic">基本</span>問題1 環境変数の値を確かめる readPort・readLogLevel<label class="check"><input type="checkbox" data-done="ex1">できた</label></h3>
+<div class="meta">本文 5 ／ 使うファイル: <a href="#f-exercises-env-values-mjs">env-values.mjs</a>、<a href="#f-exercises-env-values-test-mjs">env-values.test.mjs</a></div>
+<p>環境変数の値（文字列か <code>undefined</code>）を確かめる2つの関数を、<a href="#f-exercises-env-values-mjs">env-values.mjs</a> に作ってください（本文5.2節）。どちらも <code>{ ok: true, value }</code> か <code>{ ok: false, error: 説明 }</code> を返します。</p>
+<ul><li><strong><code>readPort(text)</code></strong>: 無ければ <code>3000</code>。<code>0</code>〜<code>65535</code> の整数の形（数字だけ、5 けたまで）なら数。それ以外は <code>ok: false</code></li><li><strong><code>readLogLevel(text)</code></strong>: 無ければ <code>&#x27;info&#x27;</code>。<code>fatal</code>・<code>error</code>・<code>warn</code>・<code>info</code>・<code>debug</code>・<code>trace</code> のどれかならそのまま。それ以外（大文字も）は <code>ok: false</code></li><li><code>error</code> の説明には、送られた値を入れない（名前と決まりだけ）</li></ul>
+<div class="sim" data-sim="ex-ex1-1"></div>
+<details class="hint"><summary>ヒント</summary><div class="inner"><ul><li><code>readPort</code> は、正規表現 <code>/^[0-9]{1,5}$/</code> で形を確かめてから <code>Number</code> にし、<code>65535</code> 以下かを見ます。</li><li><code>readLogLevel</code> は、決まった値の配列を作り、<code>includes(text)</code> で入っているかを調べます。</li><li>本文5節の <code>config-check.mjs</code> は、同じことを zod でまとめて書いています。問題5の <code>loadConfig</code> も zod で書きます。</li></ul></div></details>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<pre class="code js">const LEVELS = [&#x27;fatal&#x27;, &#x27;error&#x27;, &#x27;warn&#x27;, &#x27;info&#x27;, &#x27;debug&#x27;, &#x27;trace&#x27;];
+
+export function readPort(text) {
+  if (text === undefined) return { ok: true, value: 3000 };
+  if (!/^[0-9]{1,5}$/.test(text)) return { ok: false, error: &#x27;PORT は 0〜65535 の整数です&#x27; };
+  const port = Number(text);
+  if (port &gt; 65535) return { ok: false, error: &#x27;PORT は 0〜65535 の整数です&#x27; };
+  return { ok: true, value: port };
+}
+
+export function readLogLevel(text) {
+  if (text === undefined) return { ok: true, value: &#x27;info&#x27; };
+  if (!LEVELS.includes(text)) return { ok: false, error: `LOG_LEVEL は ${LEVELS.join(&#x27;・&#x27;)} のどれかです` };
+  return { ok: true, value: text };
+}</pre>
+<ul><li><code>Number(text) || 3000</code> と書くと、<code>PORT=abc</code> が黙って 3000 になります。間違いは間違いとして返し、起動を止めます（本文5.2節）。</li><li>説明に値を入れないのは、同じ書き方を <code>SESSION_SECRET</code> のような秘密にも使うためです。</li></ul>
+<div class="ans-file" id="f-solutions-env-values-mjs"><pre class="code js" data-cap="solutions/env-values.mjs">// 練習問題1 の模範解答
+const LEVELS = [&#x27;fatal&#x27;, &#x27;error&#x27;, &#x27;warn&#x27;, &#x27;info&#x27;, &#x27;debug&#x27;, &#x27;trace&#x27;];
+
+export function readPort(text) {
+  if (text === undefined) return { ok: true, value: 3000 };
+  if (!/^[0-9]{1,5}$/.test(text)) return { ok: false, error: &#x27;PORT は 0〜65535 の整数です&#x27; };
+  const port = Number(text);
+  if (port &gt; 65535) return { ok: false, error: &#x27;PORT は 0〜65535 の整数です&#x27; };
+  return { ok: true, value: port };
+}
+
+export function readLogLevel(text) {
+  if (text === undefined) return { ok: true, value: &#x27;info&#x27; };
+  if (!LEVELS.includes(text)) return { ok: false, error: `LOG_LEVEL は ${LEVELS.join(&#x27;・&#x27;)} のどれかです` };
+  return { ok: true, value: text };
+}</pre></div>
+</div></details>
+</div>
+<div class="ex" id="ex2">
+<h3 data-toc="2 ヘルスチェックの Router"><span class="badge b-basic">基本</span>問題2 ヘルスチェックの Router<label class="check"><input type="checkbox" data-done="ex2">できた</label></h3>
+<div class="meta">本文 7 ／ 使うファイル: <a href="#f-exercises-health-mjs">health.mjs</a>、<a href="#f-exercises-health-test-mjs">health.test.mjs</a></div>
+<p><a href="#f-exercises-health-mjs">health.mjs</a> の <code>createHealthRouter({ isReady })</code> に、2つのルートを作ってください（本文7節）。テストは <code>app.use(createHealthRouter(…))</code> で付けて確かめます。</p>
+<div class="tbl"><table><tr><th>リクエスト</th><th>返すもの</th></tr><tr><td><code>GET /healthz</code></td><td>いつも 200 と <code>{ &quot;status&quot;: &quot;ok&quot; }</code></td></tr><tr><td><code>GET /readyz</code></td><td><code>isReady()</code> が <code>true</code> なら 200 と <code>{ &quot;status&quot;: &quot;ready&quot; }</code>、<code>false</code> なら 503 と <code>{ &quot;status&quot;: &quot;not_ready&quot; }</code></td></tr></table></div>
+<ul><li>どちらも <code>Cache-Control: no-store</code> を付ける（途中のキャッシュに、古い答えを覚えさせない）</li><li><code>isReady</code> は、<strong>リクエストのたびに呼ぶ</strong>（止める途中で <code>false</code> に変わるため）</li></ul>
+<div class="sim" data-sim="ex-ex2-1"></div>
+<details class="hint"><summary>ヒント</summary><div class="inner"><ul><li>本文8節の <code>graceful.mjs</code> の <code>/readyz</code> を、<code>isReady</code> を外から受け取る形にしたものです。</li><li><code>res.set(&#x27;Cache-Control&#x27;, &#x27;no-store&#x27;).json(…)</code> のように続けて書けます。</li></ul></div></details>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<pre class="code js">import express from &#x27;express&#x27;;
+
+export function createHealthRouter({ isReady }) {
+  const router = express.Router();
+
+  router.get(&#x27;/healthz&#x27;, (req, res) =&gt; {
+    res.set(&#x27;Cache-Control&#x27;, &#x27;no-store&#x27;).json({ status: &#x27;ok&#x27; });
+  });
+
+  router.get(&#x27;/readyz&#x27;, (req, res) =&gt; {
+    res.set(&#x27;Cache-Control&#x27;, &#x27;no-store&#x27;);
+    if (isReady()) return res.json({ status: &#x27;ready&#x27; });
+    res.status(503).json({ status: &#x27;not_ready&#x27; });
+  });
+
+  return router;
+}</pre>
+<ul><li><code>isReady</code> を値（<code>true</code>）ではなく関数で受け取るので、止める途中で変わった状態を、そのときに読めます。</li><li><code>/healthz</code> は何も確かめません。データベースが止まっただけで、プロセスが作り直されないようにするためです（本文7節）。</li></ul>
+<div class="ans-file" id="f-solutions-health-mjs"><pre class="code js" data-cap="solutions/health.mjs">// 練習問題2 の模範解答
+import express from &#x27;express&#x27;;
+
+export function createHealthRouter({ isReady }) {
+  const router = express.Router();
+
+  router.get(&#x27;/healthz&#x27;, (req, res) =&gt; {
+    res.set(&#x27;Cache-Control&#x27;, &#x27;no-store&#x27;).json({ status: &#x27;ok&#x27; });
+  });
+
+  router.get(&#x27;/readyz&#x27;, (req, res) =&gt; {
+    res.set(&#x27;Cache-Control&#x27;, &#x27;no-store&#x27;);
+    if (isReady()) return res.json({ status: &#x27;ready&#x27; });
+    res.status(503).json({ status: &#x27;not_ready&#x27; });
+  });
+
+  return router;
+}</pre></div>
+</div></details>
+</div>
+<div class="ex" id="ex3">
+<h3 data-toc="3 ログに書く URL の秘密を隠す maskQuery"><span class="badge b-basic">基本</span>問題3 ログに書く URL の秘密を隠す maskQuery<label class="check"><input type="checkbox" data-done="ex3">できた</label></h3>
+<div class="meta">本文 6.3 ／ 使うファイル: <a href="#f-exercises-mask-url-mjs">mask-url.mjs</a>、<a href="#f-exercises-mask-url-test-mjs">mask-url.test.mjs</a></div>
+<p>ログに URL を書くとき、クエリに入った秘密（パスワードの再設定の <code>token</code> など）を隠す関数 <code>maskQuery(url, names)</code> を、<a href="#f-exercises-mask-url-mjs">mask-url.mjs</a> に作ってください（本文6.3節）。</p>
+<pre class="code js">maskQuery(&#x27;/reset?token=dev-only-abc&#x27;);                 // → &#x27;/reset?token=***&#x27;
+maskQuery(&#x27;/login?user=alice&amp;password=dev-only&#x27;);      // → &#x27;/login?user=alice&amp;password=***&#x27;
+maskQuery(&#x27;/a?code=123&amp;token=x&#x27;, [&#x27;code&#x27;]);            // → &#x27;/a?code=***&amp;token=x&#x27;</pre>
+<ul><li><code>names</code> の既定は <code>[&#x27;token&#x27;, &#x27;password&#x27;]</code>。名前の大文字・小文字は区別しない</li><li>隠す値は <code>***</code> にする。同じ名前が2つあれば両方。ほかの値と順番は変えない</li><li>クエリが無ければ、そのまま返す</li><li>結果は <code>URLSearchParams</code> で作り直した形でよい（<code>a%20b</code> は <code>a+b</code> になる）</li></ul>
+<div class="sim" data-sim="ex-ex3-1"></div>
+<details class="hint"><summary>ヒント</summary><div class="inner"><ul><li><code>url.indexOf(&#x27;?&#x27;)</code> でパスとクエリに分けます。</li><li><code>for (const [name, value] of new URLSearchParams(クエリ))</code> で、名前と値を順に取り出せます。新しい <code>URLSearchParams</code> に <code>append(name, 値)</code> で入れ直し、<code>`${パス}?${新しいもの}`</code> にします。</li></ul></div></details>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<pre class="code js">export function maskQuery(url, names = [&#x27;token&#x27;, &#x27;password&#x27;]) {
+  const i = url.indexOf(&#x27;?&#x27;);
+  if (i === -1) return url;
+  const params = new URLSearchParams(url.slice(i + 1));
+  const hide = names.map((n) =&gt; n.toLowerCase());
+  const out = new URLSearchParams();
+  for (const [name, value] of params) {
+    out.append(name, hide.includes(name.toLowerCase()) ? &#x27;***&#x27; : value);
+  }
+  return `${url.slice(0, i)}?${out}`;
+}</pre>
+<ul><li><code>url.replace(/token=[^&amp;]*/, &#x27;token=***&#x27;)</code> のような書き方は、<code>xtoken=</code> まで隠したり、<code>%74oken=</code>（<code>t</code> をエンコードしたもの）を見逃したりします。<code>URLSearchParams</code> で名前と値に分けてから比べます。</li><li>問題7の <code>requestLogger</code> は、同じ考え方で URL を隠してからログに書きます。</li></ul>
+<div class="ans-file" id="f-solutions-mask-url-mjs"><pre class="code js" data-cap="solutions/mask-url.mjs">// 練習問題3 の模範解答
+export function maskQuery(url, names = [&#x27;token&#x27;, &#x27;password&#x27;]) {
+  const i = url.indexOf(&#x27;?&#x27;);
+  if (i === -1) return url;
+  const params = new URLSearchParams(url.slice(i + 1));
+  const hide = names.map((n) =&gt; n.toLowerCase());
+  const out = new URLSearchParams();
+  for (const [name, value] of params) {
+    out.append(name, hide.includes(name.toLowerCase()) ? &#x27;***&#x27; : value);
+  }
+  return `${url.slice(0, i)}?${out}`;
+}</pre></div>
+</div></details>
+</div>
+<div class="ex" id="ex4">
+<h3 data-toc="4 1つのハンドラを、層に分けて考える"><span class="badge b-basic">基本</span>問題4 1つのハンドラを、層に分けて考える（調べる問題）<label class="check"><input type="checkbox" data-done="ex4">できた</label></h3>
+<div class="meta">本文 2, 3 ／ 使うファイル: <a href="#f-samples-fat-route-mjs">../samples/fat-route.mjs</a></div>
+<p><a href="#f-samples-fat-route-mjs">fat-route.mjs</a> の <code>POST /api/tasks</code> には、[1]〜[12] の印が付いています。コードは書かずに、次のことを考えて、紙かファイルに書いてください。</p>
+<ol><li>それぞれの印の行は、「ルート（HTTP）」「サービス（仕事の決まり）」「データ（覚え方）」「起動・設定」「ログ」のどれの仕事ですか</li><li>このハンドラのテストを書こうとすると、困ることを3つ挙げてください。たとえば「締め切りの確かめを、日付を決めて試したい」とき、どうすればよいでしょう</li><li>「同じ題名のタスクは作れない」という決まりを、Web の画面からだけでなく、CSV を読み込むコマンド（第3部 第16章のような CLI）からも使いたくなりました。このままのコードで困ることは何ですか</li><li>[11] のログには、問題が2つあります。何でしょう</li></ol>
+<p><a href="#f-samples-layered-app-mjs">layered/</a> と比べながら考えてもかまいません。</p>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<h5>1. それぞれの行の仕事</h5>
+<div class="tbl"><table><tr><th>印</th><th>していること</th><th>層</th></tr><tr><td>[1]</td><td>タスクを、モジュールの変数（配列）に覚える</td><td>データ</td></tr><tr><td>[2]</td><td>上限の数を、環境変数からその場で読む</td><td>起動・設定（起動のときに1回読んで、サービスに渡す）</td></tr><tr><td>[3]</td><td>ボディから <code>title</code> を取り出し、型を確かめる</td><td>ルート（形）とサービス（空白を取る、は決まり）</td></tr><tr><td>[4]</td><td>「1〜100 文字」の決まりと、422 の応答</td><td>決まりはサービス、422 という番号はルート（エラーハンドラ）</td></tr><tr><td>[5]</td><td>「今日」を <code>new Date()</code> で決める</td><td>サービス。ただし時刻は外から受け取る（<code>clock</code>）</td></tr><tr><td>[6]</td><td>締め切りの決まりと、422 の応答</td><td>決まりはサービス、番号はルート</td></tr><tr><td>[7]</td><td>同じ題名の、終わっていないタスクがあるか</td><td>サービス（決まり）。探すのはデータの層に頼む</td></tr><tr><td>[8]</td><td>上限の数を超えていないか</td><td>サービス</td></tr><tr><td>[9]</td><td>id・時刻を足して、タスクの形を作る</td><td>サービス（時刻は <code>clock</code>）。id を決めるのはデータの層</td></tr><tr><td>[10]</td><td>覚える</td><td>データ</td></tr><tr><td>[11]</td><td>ログを書く</td><td>ログ（<code>req.log</code>）</td></tr><tr><td>[12]</td><td>201・<code>Location</code>・JSON で返す</td><td>ルート</td></tr></table></div>
+<h5>2. テストを書くときに困ること</h5>
+<ul><li><strong>時刻を決められない</strong>: [5] と [9] が <code>new Date()</code> を直接呼んでいるので、「締め切りが今日なら通る」「昨日ならだめ」を試すには、テストを動かす日付に合わせて値を書き換えるしかありません。夜中の 0 時をまたぐと、結果が変わることもあります</li><li><strong>状態をリセットできない</strong>: [1] の配列はモジュールの中にあるので、テストごとに空にできません。前のテストで作ったタスクが残り、順番によって結果が変わります</li><li><strong>HTTP を通さないと試せない</strong>: 決まりがハンドラの中にあるので、「同じ題名はだめ」を試すだけで、サーバを起動して <code>fetch</code> しないといけません。遅く、失敗したときにどこが悪いのか分かりにくくなります</li><li><strong>設定を変えられない</strong>: [2] は <code>process.env</code> を直接読むので、上限を 2 にして試すには、テストの中で <code>process.env</code> を書き換えることになります。ほかのテストにも影響します</li></ul>
+<h5>3. CSV を読み込むコマンドから使いたいとき</h5>
+<p>決まり（[4]・[6]・[7]・[8]）が <code>req</code> と <code>res</code> の中にあるので、HTTP の無いところからは呼べません。コマンドの中に同じ決まりをもう一度書くと、片方だけ直したときに、Web とコマンドで決まりがずれます。サービスの層に出しておけば、Web のルートもコマンドも、同じ <code>service.create()</code> を呼べます。サービスが <code>HttpProblem</code> ではなく <code>ValidationError</code> を投げるのも、このためです（コマンドに「422」は意味がありません）。</p>
+<h5>4. [11] のログの問題</h5>
+<ul><li><strong>秘密が残る</strong>: <code>Authorization</code> ヘッダ（トークン）をそのままログに書いています。ログは多くの人が読める場所に長く残るので、ログを読める人が、そのトークンでなりすませてしまいます</li><li><strong>読めない・探せない</strong>: ただの文なので、「どのリクエストのログか」（リクエストの id）、「いつ」「どのくらいかかったか」を、後から機械で探したり数えたりできません。1行1つの JSON にして、決まった名前（<code>reqId</code>・<code>status</code>・<code>ms</code>）で書きます</li></ul>
+
+</div></details>
+</div>
+<div class="ex" id="ex5">
+<h3 data-toc="5 設定を読んで確かめる"><span class="badge b-app">応用</span>問題5 設定を読んで確かめる<label class="check"><input type="checkbox" data-done="ex5">できた</label></h3>
+<div class="meta">本文 5 ／ 使うファイル: <a href="#f-exercises-config-mjs">config.mjs</a>、<a href="#f-exercises-config-test-mjs">config.test.mjs</a></div>
+<p><a href="#f-exercises-config-mjs">config.mjs</a> の <code>loadConfig(env)</code> は、<code>Number(env.PORT) || 3000</code> のような「とりあえず動く」書き方です。間違った値を黙って既定の値にしてしまうので、zod で確かめる形に直してください。</p>
+<div class="tbl"><table><tr><th>環境変数</th><th>形</th><th>既定</th><th>返す名前</th></tr><tr><td><code>NODE_ENV</code></td><td><code>development</code>・<code>test</code>・<code>production</code></td><td><code>development</code></td><td><code>env</code></td></tr><tr><td><code>HOST</code></td><td>1文字以上</td><td><code>127.0.0.1</code></td><td><code>host</code></td></tr><tr><td><code>PORT</code></td><td>0〜65535 の、数字だけの文字列</td><td>3000</td><td><code>port</code></td></tr><tr><td><code>LOG_LEVEL</code></td><td><code>fatal</code>・<code>error</code>・<code>warn</code>・<code>info</code>・<code>debug</code>・<code>trace</code>・<code>silent</code></td><td><code>test</code> のときは <code>silent</code>、それ以外は <code>info</code></td><td><code>logLevel</code></td></tr><tr><td><code>CORS_ORIGINS</code></td><td>カンマで区切ったオリジン（<code>http(s)://ホスト[:ポート]</code>。パスや最後の <code>/</code> は付けない）</td><td>なし（<code>[]</code>）</td><td><code>corsOrigins</code></td></tr><tr><td><code>SESSION_SECRET</code></td><td>32 文字以上。<code>production</code> では必須</td><td>なし</td><td><code>sessionSecret</code></td></tr><tr><td><code>SHUTDOWN_DELAY_MS</code></td><td>0〜60000 の整数</td><td>0</td><td><code>shutdownDelayMs</code></td></tr><tr><td><code>SHUTDOWN_TIMEOUT_MS</code></td><td>0〜60000 の整数</td><td>10000</td><td><code>shutdownTimeoutMs</code></td></tr></table></div>
+<ul><li>空の文字列（<code>.env</code> に <code>PORT=</code> と書いたとき）は、書かなかったのと同じにする。表に無い名前（<code>PATH</code> など）は気にしない</li><li>間違いは、すべて集めてから <code>ConfigError</code> を投げる。<code>issues</code> は <code>[{ name, message }]</code>。<strong>エラーの文と <code>issues</code> に、値そのものを書かない</strong></li><li>返す設定は <code>Object.freeze</code> して、後から書き換えられないようにする（<code>corsOrigins</code> の配列も）</li></ul>
+<pre class="code sh">$ node --test config.test.mjs</pre>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<p><a href="#f-solutions-config-mjs">config.mjs</a> を見てください。</p>
+<ul><li><strong><code>||</code> の害</strong>: <code>Number(&#x27;abc&#x27;) || 3000</code> は 3000、<code>Number(&#x27;0&#x27;) || 3000</code> も 3000 です。打ち間違いに気づけないうえに、正しい値（0）まで捨ててしまいます。<code>env.SESSION_SECRET || &#x27;secret&#x27;</code> は、本番で設定を忘れても、誰でも知っている鍵で動いてしまいます。「間違っていたら起動しない」ほうが、気づくのが早く、安全です</li><li><strong>値を書かない</strong>: <code>SESSION_SECRET=short</code> のエラーの文に値を書くと、ログやターミナルの履歴、CI の画面に秘密が残ります。名前と理由だけで、直すのには十分です</li><li><strong>空の文字列</strong>: <code>.env</code> の <code>PORT=</code> や、<code>PORT= node server.mjs</code> は、<code>&#x27;&#x27;</code> になります。「書いていない」と同じにしないと、<code>&#x27;&#x27;</code> は <code>^[0-9]+$</code> に合わないのでエラーになり、驚かせます</li><li><strong>本番だけの決まり</strong>: zod の <code>refine</code> でも書けますが、ほかの項目が全部正しいときにしか動きません（<code>NODE_ENV</code> が間違っているときは、そもそも本番かどうかが分かりません）。この解答では、<code>safeParse</code> の後に自分で足しました</li><li><strong><code>Object.freeze</code></strong>: 設定を、途中で誰かが書き換えると、どこで変わったのかを探すのが大変です。凍らせておけば、書き換えようとした所で（strict モードなら）<code>TypeError</code> になります。ES Modules は、いつも strict モードです</li></ul>
+<div class="ans-file" id="f-solutions-config-mjs"><pre class="code js" data-cap="solutions/config.mjs">// 練習問題5の模範解答: 設定を環境変数から読み、起動するときに1回だけ確かめる
+import { z } from &#x27;zod&#x27;;
+
+z.config(z.locales.ja());
+
+export class ConfigError extends Error {
+  /** @param {{ name: string, message: string }[]} issues */
+  constructor(issues) {
+    // 修正: 値は書かない。名前と理由だけ（秘密の値が、ログやターミナルに残らないように）
+    super(`設定が正しくありません: ${issues.map((i) =&gt; `${i.name}（${i.message}）`).join(&#x27;、&#x27;)}`);
+    this.name = &#x27;ConfigError&#x27;;
+    this.issues = issues;
+  }
+}
+
+const int = (min, max) =&gt;
+  z
+    .string()
+    .regex(/^[0-9]{1,9}$/, `${min}〜${max} の整数`)
+    .transform(Number)
+    .pipe(z.number().min(min, `${min}〜${max} の整数`).max(max, `${min}〜${max} の整数`));
+
+/** &#x27;http://localhost:5173&#x27; のような、オリジンだけの URL か（パスや最後の / があればだめ） */
+const isOrigin = (s) =&gt; {
+  try {
+    const u = new URL(s);
+    return (u.protocol === &#x27;http:&#x27; || u.protocol === &#x27;https:&#x27;) &amp;&amp; u.origin === s;
+  } catch {
+    return false;
+  }
+};
+
+const Env = z.object({
+  NODE_ENV: z.enum([&#x27;development&#x27;, &#x27;test&#x27;, &#x27;production&#x27;]).default(&#x27;development&#x27;),
+  HOST: z.string().min(1).default(&#x27;127.0.0.1&#x27;),
+  PORT: int(0, 65535).default(3000), // 0 は「空いている番号を OS に選んでもらう」（テストで使う）
+  LOG_LEVEL: z.enum([&#x27;fatal&#x27;, &#x27;error&#x27;, &#x27;warn&#x27;, &#x27;info&#x27;, &#x27;debug&#x27;, &#x27;trace&#x27;, &#x27;silent&#x27;]).optional(),
+  CORS_ORIGINS: z
+    .string()
+    .transform((s) =&gt; s.split(&#x27;,&#x27;).map((x) =&gt; x.trim()).filter(Boolean))
+    .pipe(z.array(z.string().refine(isOrigin, &#x27;http(s)://ホスト[:ポート] の形（パスや最後の / は付けない）&#x27;)))
+    .default([]),
+  SESSION_SECRET: z.string().min(32, &#x27;32 文字以上&#x27;).optional(),
+  SHUTDOWN_DELAY_MS: int(0, 60_000).default(0), // 止める合図から、新しい接続を断るまで（ロードバランサが気づくのを待つ）
+  SHUTDOWN_TIMEOUT_MS: int(0, 60_000).default(10_000), // それでも終わらないとき、あきらめるまで
+});
+
+/**
+ * @param {Record&lt;string, string | undefined&gt;} env  ふつうは process.env
+ */
+export function loadConfig(env = process.env) {
+  // 追加: .env に「PORT=」と書いたときの &#x27;&#x27; は、書かなかったのと同じにする
+  const input = Object.fromEntries(Object.entries(env).filter(([, v]) =&gt; v !== undefined &amp;&amp; v !== &#x27;&#x27;));
+  const r = Env.safeParse(input);
+  const issues = r.success ? [] : r.error.issues.map((i) =&gt; ({ name: String(i.path[0]), message: i.message }));
+  // 追加: 本番だけの決まり。秘密の値は既定の値を持たない
+  if (r.success &amp;&amp; r.data.NODE_ENV === &#x27;production&#x27; &amp;&amp; r.data.SESSION_SECRET === undefined) {
+    issues.push({ name: &#x27;SESSION_SECRET&#x27;, message: &#x27;本番では必須&#x27; });
+  }
+  if (issues.length &gt; 0) throw new ConfigError(issues);
+
+  const e = r.data;
+  return Object.freeze({
+    env: e.NODE_ENV,
+    host: e.HOST,
+    port: e.PORT,
+    // 追加: テストのときは、ログで出力をうめない
+    logLevel: e.LOG_LEVEL ?? (e.NODE_ENV === &#x27;test&#x27; ? &#x27;silent&#x27; : &#x27;info&#x27;),
+    corsOrigins: Object.freeze(e.CORS_ORIGINS),
+    sessionSecret: e.SESSION_SECRET,
+    shutdownDelayMs: e.SHUTDOWN_DELAY_MS,
+    shutdownTimeoutMs: e.SHUTDOWN_TIMEOUT_MS,
+  });
+}</pre></div>
+</div></details>
+</div>
+<div class="ex" id="ex6">
+<h3 data-toc="6 サービスの層"><span class="badge b-app">応用</span>問題6 サービスの層<label class="check"><input type="checkbox" data-done="ex6">できた</label></h3>
+<div class="meta">本文 3, 4 ／ 使うファイル: <a href="#f-exercises-task-service-mjs">task-service.mjs</a>、<a href="#f-exercises-task-service-test-mjs">task-service.test.mjs</a>、<a href="#f-exercises-memory-task-repo-mjs">memory-task-repo.mjs</a>、<a href="#f-exercises-errors-mjs">errors.mjs</a></div>
+<p><a href="#f-exercises-task-service-mjs">task-service.mjs</a> の <code>createTaskService({ repo, clock, maxDoing, timeZone })</code> に、タスクの決まりを書いてください。<code>repo</code> は <a href="#f-exercises-memory-task-repo-mjs">memory-task-repo.mjs</a>（<code>list</code>・<code>get</code>・<code>insert</code>・<code>update</code>・<code>remove</code>）、<code>clock</code> は「今の時刻の <code>Date</code> を返す関数」です。サービスは HTTP を知らないので、エラーは <a href="#f-exercises-errors-mjs">errors.mjs</a> の <code>NotFoundError</code>・<code>ConflictError</code>・<code>ValidationError</code> で投げます。</p>
+<ul><li><code>create({ title, dueDate })</code>: <code>title</code> は前後の空白を取って 1〜100 文字。<code>dueDate</code> は <code>YYYY-MM-DD</code> か <code>null</code> で、「今日」より前はだめ。<strong>今日は <code>timeZone</code>（既定は <code>Asia/Tokyo</code>）の日付</strong>。終わっていない（<code>done</code> でない）タスクと同じ題名はだめ。<code>createdAt</code>・<code>updatedAt</code> は <code>clock()</code>、<code>completedAt</code> は <code>null</code>、<code>version</code> は 1</li><li><code>update(id, changes)</code>: <code>changes</code> は <code>title</code>・<code>status</code>・<code>dueDate</code> のどれか
+<ul><li>変えたら <code>updatedAt</code> を <code>clock()</code> にし、<code>version</code> を 1 増やす。何も変わらなければ、そのまま返す</li><li><code>status</code> は <code>todo</code>・<code>doing</code>・<code>done</code>。<code>done</code> にしたら <code>completedAt</code> に <code>clock()</code>、<code>done</code> から戻したら <code>null</code></li><li><code>doing</code> は同時に <code>maxDoing</code> 個（既定 3）まで</li><li><code>done</code> のタスクは、<code>status</code> を戻すとき以外は変えられない（<code>ConflictError</code>）</li><li><code>dueDate</code> は、値が変わるときだけ確かめる（締め切りを過ぎたタスクでも、題名は変えられるように）</li></ul></li><li><code>get</code>・<code>update</code>・<code>remove</code> で無いものは <code>NotFoundError</code>。<code>list({ status })</code> は絞り込んで <code>id</code> の順</li></ul>
+<pre class="code sh">$ node --test task-service.test.mjs</pre>
+<p>テストを読むと、<code>clock</code> に「進められる時計」を渡しています。本物の <code>new Date()</code> を使うと、このテストはどうなるでしょう（「今日」が毎日変わります）。</p>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<p><a href="#f-solutions-task-service-mjs">task-service.mjs</a> を見てください。</p>
+<ul><li><strong>「今日」は日本の日付で</strong>: <code>clock().toISOString().slice(0, 10)</code> は UTC の日付です。日本の 11 月 6 日の朝 5 時は、UTC ではまだ 11 月 5 日の 20 時なので、「昨日の締め切り」を受け付けてしまいます。<code>Intl.DateTimeFormat</code> に <code>timeZone</code> を渡して、その場所の日付を出します。<code>en-CA</code> を使うのは、その書き方が <code>YYYY-MM-DD</code> だからです</li><li><strong>時刻は1回の操作で1回読む、とは限らない</strong>: この解答は <code>clock()</code> を何回か呼んでいますが、テストの時計は止まっているので同じ値です。本物の時計では、ミリ秒がずれることがあります。そろえたいときは、最初に <code>const now = clock()</code> と1回だけ読みます</li><li><strong>何も変わらなければ version を上げない</strong>: 第25章 7節の ETag は <code>version</code> から作ります。同じ値を送っただけで version が上がると、他の人の <code>If-Match</code> が 412 になってしまいます</li><li><strong>WIP 制限</strong>: 「作業中は 3 つまで」は、データの置き場所や HTTP とは関係のない、この仕事の決まりです。こういう決まりこそ、サービスの層に置きます。第6部でデータベースにしたとき、「数えてから変える」の間に別のリクエストが入らないように、トランザクションを使います（第30章）</li></ul>
+<div class="ans-file" id="f-solutions-task-service-mjs"><pre class="code js" data-cap="solutions/task-service.mjs">// 練習問題6の模範解答: タスクの決まりを、HTTP からもデータの置き場所からも切り離して書く
+import { ConflictError, NotFoundError, ValidationError } from &#x27;./errors.mjs&#x27;;
+
+const STATUSES = [&#x27;todo&#x27;, &#x27;doing&#x27;, &#x27;done&#x27;];
+
+/** その時刻が、timeZone で何日か（&#x27;YYYY-MM-DD&#x27;） */
+function dateIn(timeZone, date) {
+  // 修正: toISOString().slice(0, 10) は UTC の日付。日本の朝 9 時より前は、前の日になってしまう
+  // en-CA の書き方は YYYY-MM-DD
+  return new Intl.DateTimeFormat(&#x27;en-CA&#x27;, { timeZone, year: &#x27;numeric&#x27;, month: &#x27;2-digit&#x27;, day: &#x27;2-digit&#x27; }).format(date);
+}
+
+/**
+ * @param {{ repo: object, clock: () =&gt; Date, maxDoing?: number, timeZone?: string }} deps
+ */
+export function createTaskService({ repo, clock, maxDoing = 3, timeZone = &#x27;Asia/Tokyo&#x27; }) {
+  const today = () =&gt; dateIn(timeZone, clock());
+
+  function checkTitle(title) {
+    const t = typeof title === &#x27;string&#x27; ? title.trim() : &#x27;&#x27;;
+    if (t.length &lt; 1 || t.length &gt; 100) throw new ValidationError(&#x27;title は 1〜100 文字です&#x27;, &#x27;title&#x27;);
+    return t;
+  }
+  function checkDueDate(dueDate) {
+    if (dueDate === null || dueDate === undefined) return null;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(dueDate)) throw new ValidationError(&#x27;dueDate は YYYY-MM-DD です&#x27;, &#x27;dueDate&#x27;);
+    if (dueDate &lt; today()) throw new ValidationError(&#x27;締め切りが過ぎています&#x27;, &#x27;dueDate&#x27;);
+    return dueDate;
+  }
+  async function checkUniqueTitle(title, exceptId) {
+    const all = await repo.list();
+    if (all.some((x) =&gt; x.id !== exceptId &amp;&amp; x.status !== &#x27;done&#x27; &amp;&amp; x.title === title)) {
+      throw new ConflictError(&#x27;同じ題名の、終わっていないタスクがあります&#x27;);
+    }
+  }
+  async function mustGet(id) {
+    const task = await repo.get(id);
+    if (!task) throw new NotFoundError(`タスク ${id} はありません`);
+    return task;
+  }
+
+  return {
+    async list({ status } = {}) {
+      const all = await repo.list();
+      const items = status ? all.filter((t) =&gt; t.status === status) : all;
+      return items.sort((a, b) =&gt; a.id - b.id);
+    },
+
+    get: mustGet,
+
+    async create({ title, dueDate } = {}) {
+      const t = checkTitle(title);
+      const d = checkDueDate(dueDate);
+      await checkUniqueTitle(t);
+      const now = clock().toISOString();
+      return repo.insert({ title: t, status: &#x27;todo&#x27;, dueDate: d, createdAt: now, updatedAt: now, completedAt: null, version: 1 });
+    },
+
+    async update(id, changes = {}) {
+      const current = await mustGet(id);
+      const next = {};
+      const has = (k) =&gt; Object.hasOwn(changes, k);
+
+      // 追加: 終わったタスクは、status を戻す（やり直す）こと以外は変えられない
+      if (current.status === &#x27;done&#x27; &amp;&amp; (has(&#x27;title&#x27;) || has(&#x27;dueDate&#x27;)) &amp;&amp; !(has(&#x27;status&#x27;) &amp;&amp; changes.status !== &#x27;done&#x27;)) {
+        throw new ConflictError(&#x27;完了したタスクは変えられません。先に status を戻してください&#x27;);
+      }
+      if (has(&#x27;title&#x27;)) {
+        const t = checkTitle(changes.title);
+        if (t !== current.title) {
+          await checkUniqueTitle(t, id);
+          next.title = t;
+        }
+      }
+      if (has(&#x27;dueDate&#x27;) &amp;&amp; changes.dueDate !== current.dueDate) next.dueDate = checkDueDate(changes.dueDate); // 同じ値なら確かめない（昨日の締め切りのまま、題名だけ変えられるように）
+      if (has(&#x27;status&#x27;) &amp;&amp; changes.status !== current.status) {
+        if (!STATUSES.includes(changes.status)) throw new ValidationError(`status は ${STATUSES.join(&#x27;・&#x27;)} のどれかです`, &#x27;status&#x27;);
+        // 追加: 「作業中」は同時に maxDoing 個まで（WIP 制限）
+        if (changes.status === &#x27;doing&#x27;) {
+          const doing = (await repo.list()).filter((t) =&gt; t.status === &#x27;doing&#x27;).length;
+          if (doing &gt;= maxDoing) throw new ConflictError(`作業中のタスクは ${maxDoing} 個までです`);
+        }
+        // やり直したタスクの題名が、別の終わっていないタスクと重なることもある
+        if (current.status === &#x27;done&#x27;) await checkUniqueTitle(next.title ?? current.title, id);
+        next.status = changes.status;
+        next.completedAt = changes.status === &#x27;done&#x27; ? clock().toISOString() : null;
+      }
+      if (Object.keys(next).length === 0) return current; // 何も変わらないなら、version も上げない
+      return repo.update(id, { ...next, updatedAt: clock().toISOString(), version: current.version + 1 });
+    },
+
+    async remove(id) {
+      await mustGet(id);
+      await repo.remove(id);
+    },
+  };
+}</pre></div><div class="ans-file" id="f-solutions-errors-mjs"><pre class="code js" data-cap="solutions/errors.mjs">// 練習問題6・8の模範解答で使う、サービスの層のエラー（exercises/errors.mjs と同じもの）
+// HTTP のステータスは知らない。「無い」「今の状態ではできない」「決まりに合わない」を表す
+export class NotFoundError extends Error {
+  name = &#x27;NotFoundError&#x27;;
+}
+export class ConflictError extends Error {
+  name = &#x27;ConflictError&#x27;;
+}
+export class ValidationError extends Error {
+  name = &#x27;ValidationError&#x27;;
+  /** @param {string} message @param {string} [field] 間違っている項目の名前 */
+  constructor(message, field) {
+    super(message);
+    this.field = field;
+  }
+}</pre></div><div class="ans-file" id="f-solutions-memory-task-repo-mjs"><pre class="code js" data-cap="solutions/memory-task-repo.mjs">// 練習問題6の模範解答で使う、データの層（exercises/memory-task-repo.mjs と同じもの）
+// 「どう覚えるか」だけを知っている。決まり（題名が重ならない、など）は、サービスの層で書く
+export function createMemoryTaskRepo(initial = []) {
+  const rows = new Map(initial.map((t) =&gt; [t.id, { ...t }]));
+  let nextId = Math.max(0, ...rows.keys()) + 1;
+  const copy = (t) =&gt; (t ? { ...t } : null);
+  return {
+    async list() {
+      return [...rows.values()].map(copy);
+    },
+    async get(id) {
+      return copy(rows.get(id));
+    },
+    async insert(fields) {
+      const task = { ...fields, id: nextId++ };
+      rows.set(task.id, task);
+      return copy(task);
+    },
+    async update(id, fields) {
+      const t = rows.get(id);
+      if (!t) return null;
+      Object.assign(t, fields, { id }); // id だけは変えさせない
+      return copy(t);
+    },
+    async remove(id) {
+      return rows.delete(id);
+    },
+  };
+}</pre></div>
+</div></details>
+</div>
+<div class="ex" id="ex7">
+<h3 data-toc="7 リクエストのログのミドルウェア"><span class="badge b-adv">発展</span>問題7 リクエストのログのミドルウェア<label class="check"><input type="checkbox" data-done="ex7">できた</label></h3>
+<div class="meta">本文 6 ／ 使うファイル: <a href="#f-exercises-request-logger-mjs">request-logger.mjs</a>、<a href="#f-exercises-request-logger-test-mjs">request-logger.test.mjs</a></div>
+<p><a href="#f-exercises-request-logger-mjs">request-logger.mjs</a> の <code>requestLogger({ logger, now, genId })</code> を、<a href="#f-samples-logging-demo-mjs">logging-demo.mjs</a> と同じ考え方で完成させてください。<code>logger</code> は pino のロガー（<code>child</code> を持つもの）です。テストでは、書いたものを覚えるだけの偽物を渡します。</p>
+<ul><li><code>X-Request-Id</code> が <code>[A-Za-z0-9._-]</code> の 1〜64 文字なら、それを <code>req.id</code> にする。無いか形が違えば <code>genId()</code>。応答の <code>X-Request-Id</code> にも入れる</li><li><code>req.log</code> に <code>logger.child({ reqId })</code> を入れる（ハンドラの中でも、<code>req.log.info(…)</code> で書けるように）</li><li>応答が終わったら1回だけ、<code>req.log</code> に <code>({ method, url, status, ms }, &#x27;request&#x27;)</code> を書く
+<ul><li><code>url</code> は <code>req.originalUrl</code> で、クエリの <code>token</code>・<code>password</code>・<code>secret</code>・<code>code</code>・<code>key</code>（大文字・小文字を区別しないで、完全に同じ名前）の値を <code>[redacted]</code> にする（<code>redactUrl</code>）</li><li><code>status</code> は返したステータス。客が先に切ったら <code>&#x27;aborted&#x27;</code></li><li><code>ms</code> は <code>now()</code> の差を四捨五入したもの</li><li>5xx と <code>aborted</code> は <code>error</code>、4xx は <code>warn</code>、それ以外は <code>info</code> で書く</li></ul></li></ul>
+<pre class="code sh">$ node --test request-logger.test.mjs</pre>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<p><a href="#f-solutions-request-logger-mjs">request-logger.mjs</a> を見てください。</p>
+<ul><li><strong><code>X-Request-Id</code> を確かめる</strong>: 前のプロキシ（ロードバランサなど）が付けた id を引き継ぐと、プロキシのログとアプリのログをつなげられます。ただし、客も好きな値を送れるので、形と長さを決めておきます。改行や制御文字が入ると、テキストのログでは偽の行を作られることがあります（JSON のログなら、改行はエスケープされます）</li><li><strong>子のロガー</strong>: <code>logger.child({ reqId })</code> で作ったロガーは、何を書いても <code>reqId</code> が付きます。ハンドラやサービスの中のログを、リクエストごとに集められます</li><li><strong>close で書く</strong>: 第24章 練習問題6と同じです。<code>finish</code> は客が先に切ると来ないので、<code>close</code> で書き、<code>res.writableFinished</code> で見分けます</li><li><strong>レベルを分ける</strong>: 監視のツールは「error の行が1分に何行」で知らせを出すことが多いので、客の間違い（4xx）を error にすると、知らせがうるさくなりすぎます</li><li>本物のアプリでは、<code>pino-http</code> というパッケージが、ほぼ同じことをしてくれます。成果物では、この章の解答を使います</li></ul>
+<div class="ans-file" id="f-solutions-request-logger-mjs"><pre class="code js" data-cap="solutions/request-logger.mjs">// 練習問題7の模範解答: リクエストごとのログを、応答の後に1行だけ書くミドルウェア
+import crypto from &#x27;node:crypto&#x27;;
+
+const ID_RE = /^[A-Za-z0-9._-]{1,64}$/;
+const SECRET_QUERY = new Set([&#x27;token&#x27;, &#x27;password&#x27;, &#x27;secret&#x27;, &#x27;code&#x27;, &#x27;key&#x27;]);
+
+/** クエリの秘密の値を [redacted] にした URL */
+export function redactUrl(originalUrl) {
+  const q = originalUrl.indexOf(&#x27;?&#x27;);
+  if (q === -1) return originalUrl;
+  const params = new URLSearchParams(originalUrl.slice(q + 1));
+  for (const name of new Set(params.keys())) {
+    if (SECRET_QUERY.has(name.toLowerCase())) params.set(name, &#x27;[redacted]&#x27;); // set は同じ名前のものを1つにまとめる
+  }
+  return `${originalUrl.slice(0, q)}?${params.toString().replaceAll(&#x27;%5Bredacted%5D&#x27;, &#x27;[redacted]&#x27;)}`;
+}
+
+/**
+ * @param {{ logger: { child(bindings: object): any }, now?: () =&gt; number, genId?: () =&gt; string }} options
+ *   logger は pino のロガー（child を持つもの）
+ */
+export function requestLogger({ logger, now = () =&gt; performance.now(), genId = () =&gt; crypto.randomUUID() }) {
+  if (!logger || typeof logger.child !== &#x27;function&#x27;) throw new TypeError(&#x27;logger には child を持つロガー（pino など）を渡してください&#x27;);
+  return (req, res, next) =&gt; {
+    const start = now();
+    // 修正: 前のプロキシが付けた id は、形を確かめてから使う（ログに好きな文字や、長い文字を入れさせない）
+    const given = req.get(&#x27;x-request-id&#x27;);
+    req.id = given !== undefined &amp;&amp; ID_RE.test(given) ? given : genId();
+    res.setHeader(&#x27;X-Request-Id&#x27;, req.id);
+    // 追加: このリクエストの中で書くログには、いつも reqId が付く
+    req.log = logger.child({ reqId: req.id });
+
+    // 修正: リクエストが来た時点ではなく、応答が終わった後に1回だけ書く（ステータスと時間が分かる）
+    res.once(&#x27;close&#x27;, () =&gt; {
+      const status = res.writableFinished ? res.statusCode : &#x27;aborted&#x27;;
+      // 追加: 5xx と切れたものは error、4xx は warn。数えたり、知らせを出したりしやすくする
+      const level = status === &#x27;aborted&#x27; || status &gt;= 500 ? &#x27;error&#x27; : status &gt;= 400 ? &#x27;warn&#x27; : &#x27;info&#x27;;
+      req.log[level]({ method: req.method, url: redactUrl(req.originalUrl), status, ms: Math.round(now() - start) }, &#x27;request&#x27;);
+    });
+    next();
+  };
+}</pre></div>
+</div></details>
+</div>
+<div class="ex" id="ex8">
+<h3 data-toc="8 ルートの層と、エラーの読み替え"><span class="badge b-adv">発展</span>問題8 ルートの層と、エラーの読み替え<label class="check"><input type="checkbox" data-done="ex8">できた</label></h3>
+<div class="meta">本文 3, 4 ／ 使うファイル: <a href="#f-exercises-tasks-routes-mjs">tasks-routes.mjs</a>、<a href="#f-exercises-tasks-routes-test-mjs">tasks-routes.test.mjs</a></div>
+<p><a href="#f-exercises-tasks-routes-mjs">tasks-routes.mjs</a> に、問題6のサービスを HTTP につなぐルートを書いてください。テストは、本物のサービスの代わりに「呼ばれ方を覚える偽物」を渡すので、ルートの層だけを確かめられます。</p>
+<div class="tbl"><table><tr><th>メソッドと URL</th><th>サービス</th><th>成功</th></tr><tr><td><code>GET /?status=…</code></td><td><code>list({ status })</code></td><td>200 <code>{ items }</code></td></tr><tr><td><code>GET /:id</code></td><td><code>get(id)</code></td><td>200</td></tr><tr><td><code>POST /</code></td><td><code>create(body)</code></td><td>201、<code>Location: {baseUrl}/{id}</code></td></tr><tr><td><code>PATCH /:id</code></td><td><code>update(id, body)</code></td><td>200</td></tr><tr><td><code>DELETE /:id</code></td><td><code>remove(id)</code></td><td>204</td></tr></table></div>
+<ul><li>ルートで確かめるのは<strong>形だけ</strong>（型、知らない項目、<code>status</code> の値、<code>id</code> が正の整数か）。長さや締め切りなどの決まりは、サービスに任せる（同じことを2か所に書かない）</li><li>形の間違いは、サービスを呼ばずに 400（クエリ）・404（<code>id</code>）・415（JSON でない）・422（ボディ）</li><li><code>mapDomainErrors()</code> は、サービスのエラーを <code>HttpProblem</code> に読み替えるエラーハンドラ。<code>NotFoundError</code> は 404、<code>ConflictError</code> は 409（<code>detail</code> はサービスの文）、<code>ValidationError</code> は 422 で <code>errors: [{ pointer: &#x27;#/&#x27; + field, detail }]</code>。ほかのエラーは、そのまま <code>next(err)</code></li></ul>
+<pre class="code sh">$ node --test tasks-routes.test.mjs</pre>
+<p>考えてみてください: サービスの <code>ValidationError</code> を、なぜサービスの中で <code>HttpProblem(422)</code> にしないのでしょう。問題4の3番（CSV を読み込むコマンド）を思い出してください。</p>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<p><a href="#f-solutions-tasks-routes-mjs">tasks-routes.mjs</a> を見てください。</p>
+<ul><li><strong>形と決まりを分ける</strong>: ルートの zod は <code>z.string()</code> だけで、長さは見ていません。長さは「仕事の決まり」なので、サービスにあります。ルートにも書くと、片方だけ変えたときに、ルートは通すのにサービスは断る（またはその逆）、が起きます。ルートで確かめるのは「サービスに渡せる形か」（文字列か、知らない項目は無いか）だけです</li><li><strong>読み替えは1か所で</strong>: <code>mapDomainErrors</code> は、<code>problemHandler</code> の前に置くエラーハンドラです。サービスのエラーを <code>HttpProblem</code> にして、<code>next</code> で渡します。ルートの中で <code>try</code>／<code>catch</code> を書かなくてよくなります</li><li><strong>形の違う id は 404</strong>: <code>/api/tasks/abc</code> は「そういうタスクは無い」ので 404 です（400 にする API もあります。第25章 3.3節のとおり、どちらかに決めて説明書に書きます）。サービスは呼びません</li></ul>
+<div class="ans-file" id="f-solutions-tasks-routes-mjs"><pre class="code js" data-cap="solutions/tasks-routes.mjs">// 練習問題8の模範解答: ルートの層。HTTP を読んで確かめ、サービスを呼び、応答の形にする
+import express from &#x27;express&#x27;;
+import { z } from &#x27;zod&#x27;;
+import { HttpProblem } from &#x27;../../lib/problem.mjs&#x27;;
+import { ConflictError, NotFoundError, ValidationError } from &#x27;./errors.mjs&#x27;;
+
+z.config(z.locales.ja());
+
+const Id = z.string().regex(/^[1-9][0-9]{0,8}$/).transform(Number);
+const ListQuery = z.strictObject({ status: z.enum([&#x27;todo&#x27;, &#x27;doing&#x27;, &#x27;done&#x27;]).optional() });
+// ここで確かめるのは「形」（型・知らない項目）だけ。長さや締め切りなどの決まりは、サービスが確かめる
+const CreateBody = z.strictObject({
+  title: z.string(),
+  dueDate: z.string().nullable().optional(),
+});
+const UpdateBody = z.strictObject({
+  title: z.string().optional(),
+  status: z.string().optional(),
+  dueDate: z.string().nullable().optional(),
+});
+
+/** パスの id を数にする。形が違えば、そのタスクは無い（404）。サービスは呼ばない */
+function parseId(req) {
+  const r = Id.safeParse(req.params.id);
+  if (!r.success) throw new HttpProblem(404, { detail: `タスク ${req.params.id} はありません` });
+  return r.data;
+}
+
+/** JSON のボディだけを受け付ける */
+function requireJson(req, res, next) {
+  if (!req.is(&#x27;application/json&#x27;)) return next(new HttpProblem(415, { detail: &#x27;Content-Type: application/json で送ってください&#x27; }));
+  next();
+}
+
+/** @param {{ service: ReturnType&lt;import(&#x27;./task-service.mjs&#x27;).createTaskService&gt; }} deps */
+export function createTasksRouter({ service }) {
+  const router = express.Router();
+
+  router.get(&#x27;/&#x27;, async (req, res) =&gt; {
+    const q = ListQuery.safeParse(req.query);
+    if (!q.success) {
+      throw new HttpProblem(400, { errors: q.error.issues.map((i) =&gt; ({ parameter: String(i.path[0] ?? i.keys?.[0] ?? &#x27;&#x27;), detail: i.message })) });
+    }
+    res.json({ items: await service.list(q.data) });
+  });
+
+  router.get(&#x27;/:id&#x27;, async (req, res) =&gt; {
+    res.json(await service.get(parseId(req)));
+  });
+
+  router.post(&#x27;/&#x27;, requireJson, async (req, res) =&gt; {
+    const body = CreateBody.parse(req.body); // ZodError は problemHandler が 422 にする
+    const task = await service.create(body);
+    res.status(201).location(`${req.baseUrl}/${task.id}`).json(task);
+  });
+
+  router.patch(&#x27;/:id&#x27;, requireJson, async (req, res) =&gt; {
+    const id = parseId(req);
+    const body = UpdateBody.parse(req.body);
+    res.json(await service.update(id, body));
+  });
+
+  router.delete(&#x27;/:id&#x27;, async (req, res) =&gt; {
+    await service.remove(parseId(req));
+    res.sendStatus(204);
+  });
+
+  return router;
+}
+
+/**
+ * サービスのエラー（仕事の言葉）を、HTTP の言葉（HttpProblem）に読み替えるエラーハンドラ。
+ * problemHandler の前に置く。知らないエラーは、そのまま次へ
+ */
+export function mapDomainErrors() {
+  return (err, req, res, next) =&gt; {
+    if (err instanceof NotFoundError) return next(new HttpProblem(404, { detail: err.message }));
+    if (err instanceof ConflictError) return next(new HttpProblem(409, { detail: err.message }));
+    if (err instanceof ValidationError) {
+      const errors = [{ ...(err.field ? { pointer: `#/${err.field}` } : {}), detail: err.message }];
+      return next(new HttpProblem(422, { errors }));
+    }
+    next(err);
+  };
+}</pre></div>
+</div></details>
+</div>
+<div class="ex" id="ex9">
+<h3 data-toc="9 設定・ログ・止め方のバグを直す"><span class="badge b-adv">発展</span>問題9 設定・ログ・止め方のバグを直す<label class="check"><input type="checkbox" data-done="ex9">できた</label></h3>
+<div class="meta">本文 5〜8 ／ 使うファイル: <a href="#f-exercises-buggy-server-mjs">buggy-server.mjs</a>、<a href="#f-exercises-check-server-sh">check-server.sh</a></div>
+<p><a href="#f-exercises-buggy-server-mjs">buggy-server.mjs</a> は、ふだん curl で試すぶんには問題なく動きます。でも、本番で起動したり、止めたりするときに困るバグが 7 か所あります。次の仕様に合わせて直してください。問題5の <code>loadConfig</code> と問題7の <code>requestLogger</code>、pino を使ってかまいません。</p>
+<ul><li>設定が間違っていたら、起動せずに終了コード 1。何が間違っていたか（名前）をログに書く。値は書かない</li><li>ログは1行1つの JSON。<code>Authorization</code> の値を書かない。リクエストのログには、返したステータスを入れる</li><li><code>SIGTERM</code> を受け取ったら
+<ol><li><code>/readyz</code> を 503 にする</li><li><code>SHUTDOWN_DELAY_MS</code> 待ってから、新しい接続を断る</li><li>来ていたリクエストが全部終わったら、終了コード 0 で終わる</li><li><code>SHUTDOWN_DELAY_MS + SHUTDOWN_TIMEOUT_MS</code> たっても終わらなければ、終了コード 1 で終わる</li></ol></li></ul>
+<pre class="code sh">$ bash check-server.sh</pre>
+<p>確認11を特によく見てください。<code>process.exit(0)</code> で止めると、ちょうど処理していたリクエストは、どうなるでしょう。PaaS や Docker は、新しい版を出すたびに古いプロセスへ <code>SIGTERM</code> を送ります（第12部 第61〜62章）。</p>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<p><a href="#f-solutions-server-mjs">server.mjs</a> を見てください。</p>
+<div class="tbl"><table><tr><th>バグ</th><th>起きていたこと</th><th>通る確認</th></tr><tr><td><code>Number(process.env.PORT) \|\| 3000</code></td><td><code>PORT=abc</code> でも、黙って 3000 で起動する</td><td>1</td></tr><tr><td><code>SESSION_SECRET \|\| &#x27;secret&#x27;</code></td><td>本番で設定を忘れても、誰でも知っている鍵で動く</td><td>2, 3</td></tr><tr><td>ヘッダを全部ログに書く</td><td>トークンや Cookie がログに残る</td><td>7</td></tr><tr><td><code>console.log</code> の文のログ</td><td>機械で探せない</td><td>8</td></tr><tr><td>リクエストが来た時点でログを書く</td><td>ステータスがいつも 200（まだ決まっていない）</td><td>9, 13</td></tr><tr><td><code>SIGTERM</code> で <code>process.exit(0)</code></td><td>処理中のリクエストが途中で切れる</td><td>11</td></tr><tr><td><code>/readyz</code> がいつも 200</td><td>止める途中なのに、ロードバランサが新しいリクエストを送り続ける</td><td>10</td></tr><tr><td>時間切れの仕組みが無い（<code>process.exit</code> をやめただけだと）</td><td>終わらないリクエストが1つあると、いつまでも止まらない</td><td>14</td></tr></table></div>
+<ul><li><strong>止める順番</strong>: 「ready を下げる → 少し待つ → 新しい接続を断る（<code>server.close</code>）→ 終わるのを待つ → 終わる」です。待つ（<code>SHUTDOWN_DELAY_MS</code>）のは、ロードバランサが <code>/readyz</code> の 503 に気づくまでの間も、リクエストが送られてくるからです。この間に接続を断ると、その客はエラーになります</li><li><strong><code>process.exitCode</code> と <code>process.exit()</code></strong>: <code>process.exit()</code> は、書きかけのログ（バッファにあるもの）を捨てて、すぐに終わります。<code>process.exitCode</code> を決めて、やることが無くなって自然に終わるのを待つほうが安全です。時間切れのときだけ <code>process.exit(1)</code> を使います</li><li><strong><code>unref()</code></strong>: 時間切れのタイマーが残っていると、それだけでプロセスが終わらなくなります。<code>unref()</code> で「このタイマーのためには、プロセスを残さない」と伝えます</li><li><strong>keep-alive の接続</strong>: Node.js 19 から、<code>server.close()</code> は何もしていない keep-alive の接続を自分で切ります。それより前の版では <code>server.closeIdleConnections()</code> を自分で呼ぶ必要がありました。処理中の接続は、応答を返した後に切られます</li><li>確認12は、直す前から通ります。<code>process.exit(0)</code> は終了コード 0 だからです。「0 で終わった」だけでは、リクエストを切ったかどうかは分かりません（確認11）</li></ul>
+<div class="ans-file" id="f-solutions-server-mjs"><pre class="code js" data-cap="solutions/server.mjs">// 練習問題9の模範解答: 設定・ログ・止め方を直したサーバ
+// 確かめ方（exercises の中で）: bash check-server.sh ../solutions/server.mjs
+import express from &#x27;express&#x27;;
+import pino from &#x27;pino&#x27;;
+import { loadConfig } from &#x27;./config.mjs&#x27;; // 練習問題5
+import { requestLogger } from &#x27;./request-logger.mjs&#x27;; // 練習問題7
+
+// 修正: 設定は起動するときに1回だけ確かめる。間違っていたら、理由（名前だけ）を書いて終了コード 1
+let config;
+try {
+  config = loadConfig(process.env);
+} catch (e) {
+  console.error(JSON.stringify({ level: 60, msg: e.message })); // ロガーを作る前なので、同じ形の JSON を自分で書く
+  process.exit(1);
+}
+
+// 修正: ログは1行1つの JSON。秘密のヘッダは書く前に隠す
+const logger = pino({ level: config.logLevel, redact: { paths: [&#x27;req.headers.authorization&#x27;, &#x27;req.headers.cookie&#x27;], censor: &#x27;[redacted]&#x27; } });
+
+let ready = true;
+const app = express();
+app.disable(&#x27;x-powered-by&#x27;);
+app.use(requestLogger({ logger })); // 修正: 応答の後に、ステータスつきで1行
+
+app.get(&#x27;/healthz&#x27;, (req, res) =&gt; res.json({ status: &#x27;ok&#x27; }));
+// 修正: 止める途中は 503（ロードバランサに「もう送らないで」と知らせる）
+app.get(&#x27;/readyz&#x27;, (req, res) =&gt; (ready ? res.json({ status: &#x27;ready&#x27; }) : res.status(503).json({ status: &#x27;shutting_down&#x27; })));
+app.get(&#x27;/api/me&#x27;, (req, res) =&gt; res.json({ loggedIn: req.get(&#x27;authorization&#x27;) !== undefined, secretLength: config.sessionSecret?.length ?? 0 }));
+app.get(&#x27;/slow&#x27;, async (req, res) =&gt; {
+  await new Promise((r) =&gt; setTimeout(r, 1500));
+  res.json({ done: true });
+});
+app.get(&#x27;/hang&#x27;, () =&gt; {});
+
+const server = app.listen(config.port, config.host, () =&gt; {
+  logger.info({ port: server.address().port }, &#x27;listening&#x27;);
+});
+// 追加: 起動の失敗（ポートが使われている、など）もログに書いて、終了コード 1
+server.on(&#x27;error&#x27;, (err) =&gt; {
+  logger.fatal({ err }, &#x27;起動できませんでした&#x27;);
+  process.exit(1);
+});
+
+let stopping = false;
+function shutdown(signal) {
+  if (stopping) return;
+  stopping = true;
+  ready = false;
+  logger.info({ signal }, &#x27;shutting down&#x27;);
+
+  // 追加: 時間内に終わらなければ、あきらめて終了コード 1。unref() で、このタイマーのためにプロセスを残さない
+  setTimeout(() =&gt; {
+    logger.error({ timeoutMs: config.shutdownTimeoutMs }, &#x27;時間内に終わらなかったので終了します&#x27;);
+    process.exit(1);
+  }, config.shutdownDelayMs + config.shutdownTimeoutMs).unref();
+
+  // 修正: すぐに process.exit() しない。新しい接続を断り、今のリクエストが終わるのを待つ
+  setTimeout(() =&gt; {
+    server.close(() =&gt; {
+      logger.info(&#x27;stopped&#x27;);
+      process.exitCode = 0;
+    });
+  }, config.shutdownDelayMs);
+}
+process.on(&#x27;SIGTERM&#x27;, () =&gt; shutdown(&#x27;SIGTERM&#x27;));
+process.on(&#x27;SIGINT&#x27;, () =&gt; shutdown(&#x27;SIGINT&#x27;));</pre></div>
+</div></details>
+</div>
+<div class="pager"><a href="#text">← 本文に戻る</a><a href="../../ch27-realtime/html/index.html">次: 第27章 リアルタイム通信 →</a></div>
+</article>
+</section>
+<section class="view" id="view-samples" data-view="samples" hidden>
+<article>
+<h2 id="samples-top" data-toc="サンプルの一覧">第26章 サンプル</h2>
+<h3>本文の「手を動かす」で書くプログラムの完成形</h3>
+<div class="tbl"><table><tr><th>ファイル</th><th>内容</th><th>本文の節</th><th>ポート</th></tr><tr><td><a href="#f-samples-service-split-mjs">service-split.mjs</a></td><td>データの層とサービスの層を分け、使うもの（<code>repo</code>・<code>now</code>）を外から渡す</td><td>3, 4</td><td>—</td></tr><tr><td><a href="#f-samples-config-check-mjs">config-check.mjs</a></td><td>起動するときに、環境変数を zod で1回だけ確かめる</td><td>5</td><td>—</td></tr><tr><td><a href="#f-samples-pino-log-mjs">pino-log.mjs</a></td><td>pino で1行1つの JSON のログ。リクエストごとの id と子のロガー</td><td>6</td><td>9337</td></tr><tr><td><a href="#f-samples-graceful-mjs">graceful.mjs</a></td><td>SIGINT・SIGTERM で、処理中のリクエストを返し終えてから止まる</td><td>8</td><td>9337</td></tr></table></div>
+<h3>確かめるためのプログラム（中身は読まなくてよい。ただし <code>fat-route.mjs</code> は練習問題4で読みます）</h3>
+<div class="tbl"><table><tr><th>ファイル</th><th>内容</th><th>本文の節</th><th>ポート</th></tr><tr><td><a href="#f-samples-fat-route-mjs">fat-route.mjs</a></td><td>1つのハンドラに、確かめ・決まり・データ・ログを全部書いた例（練習問題4で使う）</td><td>2</td><td>9330</td></tr><tr><td><a href="#f-samples-layered-app-mjs">layered/</a></td><td>同じものを、ルート・サービス・データの3つの層に分け、使うものを外から渡す形にしたもの</td><td>3, 4</td><td>9331</td></tr><tr><td><a href="#f-samples-config-demo-mjs">config-demo.mjs</a>、<a href="#f-samples-env-example">.env.example</a></td><td>設定を環境変数から読み、zod で1回だけ確かめる。<code>node --env-file</code></td><td>5</td><td>—</td></tr><tr><td><a href="#f-samples-logging-demo-mjs">logging-demo.mjs</a></td><td>pino で1行1つの JSON のログ。リクエストの id、子のロガー、秘密の値を隠す</td><td>6</td><td>9332</td></tr><tr><td><a href="#f-samples-shutdown-demo-mjs">shutdown-demo.mjs</a></td><td><code>/healthz</code>・<code>/readyz</code> と、SIGTERM できれいに止める</td><td>7, 8</td><td>9333</td></tr></table></div>
+<h3>動かし方</h3>
+<p><code>~/dev/part05/ch26-app-structure</code> で動かします。</p>
+<pre class="code sh">$ cd ~/dev/part05/ch26-app-structure
+$ node samples/service-split.mjs
+$ node samples/config-demo.mjs
+$ node --env-file=samples/.env.example samples/config-demo.mjs
+$ node samples/logging-demo.mjs        # 別のターミナルで curl -s http://127.0.0.1:9332/api/tasks
+$ node --test samples/layered/task-service.test.mjs</pre>
+<ul><li><code>.env.example</code> は、<code>ls</code> では見えません（<code>.</code> で始まる名前のため）。<code>ls -a samples</code> で見えます。<code>-a</code> は「隠れたものも全部」のオプションです</li><li><code>--env-file=ファイル</code> は、ファイルに書いた <code>名前=値</code> を環境変数として読みます（Node.js 20.6 から）。ファイルが無いとエラーで止まります</li><li><code>logging-demo.mjs</code> のログは、1行が長い JSON です。読みやすくしたいときは、<code>node samples/logging-demo.mjs | npx pino-pretty</code> で整えて見られます。<code>|</code> は、左のコマンドの出力を右のコマンドに渡す記号です。<code>npx</code> は、パッケージをその場で取ってきて動かすコマンドなので、ネットにつながっている必要があります</li><li><code>shutdown-demo.mjs</code> は、起動したときに出る pid（プロセスの番号）を使って、別のターミナルで <code>kill -TERM pid</code> と打って止めます。<code>kill -TERM</code> は、そのプロセスに SIGTERM を送るコマンドです。Ctrl+C（SIGINT）でも、同じように止まります</li></ul>
+<h3 id="grp-samples" data-toc="samples/ のファイル">samples/ のファイル</h3>
+<div class="sample" id="f-samples-env-example"><h4>samples/.env.example</h4><pre class="code sh-file" data-cap="samples/.env.example"># config-demo.mjs のための、環境変数の例（第26章 5節）
+# このファイルは Git に入れてよい「見本」です。本物の値は .env に書き、.env は Git に入れません。
+NODE_ENV=development
+HOST=127.0.0.1
+PORT=9334
+LOG_LEVEL=debug
+CORS_ORIGINS=http://localhost:5173, http://127.0.0.1:5173
+# 開発用の値。本番では、その場で作った乱数を、サーバの設定画面などから渡す（第12部 第60章）
+SESSION_SECRET=dev-only-session-secret-0123456789abcdef</pre></div>
+<div class="sample" id="f-samples-config-check-mjs"><h4>samples/config-check.mjs</h4><pre class="code js" data-cap="samples/config-check.mjs">// 第26章 5節で書く、起動するときに環境変数を1回だけ確かめるプログラムの完成形
+// 使い方（~/dev/part05/ch26-app-structure で）: node samples/config-check.mjs
+//   PORT=abc LOG_LEVEL=loud node samples/config-check.mjs
+import { z } from &#x27;zod&#x27;;
+
+z.config(z.locales.ja()); // 既定の文を日本語にする
+
+const Env = z.object({
+  PORT: z.string().regex(/^[0-9]{1,5}$/, &#x27;0〜65535 の整数&#x27;).transform(Number).pipe(z.number().max(65535)).default(3000),
+  LOG_LEVEL: z.enum([&#x27;error&#x27;, &#x27;warn&#x27;, &#x27;info&#x27;, &#x27;debug&#x27;]).default(&#x27;info&#x27;),
+});
+
+const r = Env.safeParse(process.env);
+if (!r.success) {
+  console.error(&#x27;設定が正しくありません:&#x27;);
+  for (const issue of r.error.issues) {
+    console.error(`  ${issue.path.join(&#x27;.&#x27;)}: ${issue.message}`); // 名前と理由だけ。値は書かない
+  }
+  process.exitCode = 1;
+} else {
+  const config = Object.freeze({ port: r.data.PORT, logLevel: r.data.LOG_LEVEL });
+  console.log(&#x27;設定:&#x27;, config);
+}</pre></div>
+<div class="sample" id="f-samples-config-demo-mjs"><h4>samples/config-demo.mjs</h4><details class="code-fold"><summary>コードを見る（51 行）</summary><div class="inner"><pre class="code js" data-cap="samples/config-demo.mjs">// 設定を環境変数から読み、起動するときに1回だけ確かめる（第26章 5節）
+//   $ node samples/config-demo.mjs                                  ← 既定の値で動く（開発のとき）
+//   $ node --env-file=samples/.env.example samples/config-demo.mjs          ← .env.example の値を読む
+//   $ PORT=abc LOG_LEVEL=loud node config-demo.mjs          ← 間違いを全部まとめて知らせ、終了コード 1
+//   $ NODE_ENV=production node config-demo.mjs              ← 本番では SESSION_SECRET が無いと起動しない
+import { z } from &#x27;zod&#x27;;
+
+z.config(z.locales.ja());
+
+const Env = z
+  .object({
+    NODE_ENV: z.enum([&#x27;development&#x27;, &#x27;test&#x27;, &#x27;production&#x27;]).default(&#x27;development&#x27;),
+    HOST: z.string().default(&#x27;127.0.0.1&#x27;),
+    PORT: z.string().regex(/^[0-9]{1,5}$/, &#x27;0〜65535 の整数&#x27;).transform(Number).pipe(z.number().max(65535, &#x27;0〜65535 の整数&#x27;)).default(3000),
+    LOG_LEVEL: z.enum([&#x27;fatal&#x27;, &#x27;error&#x27;, &#x27;warn&#x27;, &#x27;info&#x27;, &#x27;debug&#x27;, &#x27;trace&#x27;, &#x27;silent&#x27;]).default(&#x27;info&#x27;),
+    // カンマで区切った URL の並び。&#x27;&#x27; なら空の配列
+    CORS_ORIGINS: z
+      .string()
+      .default(&#x27;&#x27;)
+      .transform((s) =&gt; s.split(&#x27;,&#x27;).map((x) =&gt; x.trim()).filter(Boolean))
+      .pipe(z.array(z.url({ protocol: /^https?$/ }))),
+    SESSION_SECRET: z.string().min(32, &#x27;32 文字以上&#x27;).optional(),
+  })
+  // 本番だけの決まり: 秘密の値は既定の値を持たない。無ければ起動しない
+  .refine((e) =&gt; e.NODE_ENV !== &#x27;production&#x27; || e.SESSION_SECRET !== undefined, { path: [&#x27;SESSION_SECRET&#x27;], message: &#x27;本番では必須&#x27; });
+
+function loadConfig(env) {
+  const r = Env.safeParse(env); // env は process.env 全体。知らない名前（PATH など）は z.object が取り除く
+  if (!r.success) {
+    // 値そのものは書かない（秘密の値が、ログやターミナルの履歴に残らないように）。名前と理由だけ
+    const lines = r.error.issues.map((i) =&gt; `  ${i.path.join(&#x27;.&#x27;)}: ${i.message}`);
+    throw new Error(`設定が正しくありません:\n${lines.join(&#x27;\n&#x27;)}`);
+  }
+  return Object.freeze({
+    env: r.data.NODE_ENV,
+    host: r.data.HOST,
+    port: r.data.PORT,
+    logLevel: r.data.LOG_LEVEL,
+    corsOrigins: Object.freeze(r.data.CORS_ORIGINS),
+    sessionSecret: r.data.SESSION_SECRET,
+  });
+}
+
+try {
+  const config = loadConfig(process.env);
+  // 秘密の値は、あるかどうかだけを見せる
+  console.log({ ...config, sessionSecret: config.sessionSecret ? &#x27;(設定済み)&#x27; : &#x27;(なし)&#x27; });
+} catch (e) {
+  console.error(e.message);
+  process.exitCode = 1;
+}</pre></div></details></div>
+<div class="sample" id="f-samples-fat-route-mjs"><h4>samples/fat-route.mjs</h4><pre class="code js" data-cap="samples/fat-route.mjs">// 1つのハンドラに、何もかも書いてしまった例（第26章 2節。練習問題4で使う）
+//   $ node samples/fat-route.mjs
+//   別のターミナルで:
+//     curl -si -X POST -H &#x27;Content-Type: application/json&#x27; -d &#x27;{&quot;title&quot;:&quot;牛乳&quot;,&quot;dueDate&quot;:&quot;2026-12-01&quot;}&#x27; http://127.0.0.1:9330/api/tasks
+//     curl -si -X POST -H &#x27;Content-Type: application/json&#x27; -d &#x27;{&quot;title&quot;:&quot;牛乳&quot;}&#x27; http://127.0.0.1:9330/api/tasks   ← 409（同じ題名）
+// 動きは正しいのですが、テストを書こうとすると困ります。どこが困るか、[1]〜[12] の印を見ながら考えてください。
+import express from &#x27;express&#x27;;
+
+const tasks = []; // [1]
+let nextId = 1;
+
+const app = express();
+app.use(express.json());
+
+app.post(&#x27;/api/tasks&#x27;, (req, res) =&gt; {
+  const limit = Number(process.env.MAX_TASKS ?? 100); // [2]
+  const title = typeof req.body?.title === &#x27;string&#x27; ? req.body.title.trim() : &#x27;&#x27;; // [3]
+  if (title === &#x27;&#x27; || title.length &gt; 100) {
+    return res.status(422).json({ error: &#x27;title は 1〜100 文字です&#x27; }); // [4]
+  }
+  const today = new Date().toISOString().slice(0, 10); // [5]
+  const dueDate = req.body.dueDate;
+  if (dueDate !== undefined &amp;&amp; (!/^\d{4}-\d{2}-\d{2}$/.test(dueDate) || dueDate &lt; today)) {
+    return res.status(422).json({ error: &#x27;dueDate は今日より後の YYYY-MM-DD です&#x27; }); // [6]
+  }
+  if (tasks.some((t) =&gt; t.title === title &amp;&amp; t.status !== &#x27;done&#x27;)) {
+    return res.status(409).json({ error: &#x27;同じ題名の、終わっていないタスクがあります&#x27; }); // [7]
+  }
+  if (tasks.length &gt;= limit) {
+    return res.status(409).json({ error: `タスクは ${limit} 個までです` }); // [8]
+  }
+  const task = { id: nextId++, title, status: &#x27;todo&#x27;, dueDate: dueDate ?? null, createdAt: new Date().toISOString() }; // [9]
+  tasks.push(task); // [10]
+  console.log(`タスクを作りました: ${task.id} ${task.title} (${req.get(&#x27;authorization&#x27;)})`); // [11]
+  res.status(201).location(`/api/tasks/${task.id}`).json(task); // [12]
+});
+
+app.listen(9330, &#x27;127.0.0.1&#x27;, () =&gt; {
+  console.log(&#x27;http://127.0.0.1:9330/ で待っています（Ctrl+C で止める）&#x27;);
+});</pre></div>
+<div class="sample" id="f-samples-graceful-mjs"><h4>samples/graceful.mjs</h4><pre class="code js" data-cap="samples/graceful.mjs">// 第26章 8節で書く、SIGTERM・Ctrl+C できれいに止まるサーバの完成形
+// 使い方（~/dev/part05/ch26-app-structure で）: node samples/graceful.mjs
+//   別のターミナルで curl -s http://127.0.0.1:9337/slow を打ち、すぐにサーバのターミナルで Ctrl+C を押す
+import express from &#x27;express&#x27;;
+
+const PORT = 9337;
+const app = express();
+app.disable(&#x27;x-powered-by&#x27;);
+
+let ready = true;
+app.get(&#x27;/readyz&#x27;, (req, res) =&gt; res.status(ready ? 200 : 503).json({ ready }));
+app.get(&#x27;/slow&#x27;, async (req, res) =&gt; {
+  await new Promise((resolve) =&gt; setTimeout(resolve, 3000));
+  res.json({ message: &#x27;3秒かかる処理が終わりました&#x27; });
+});
+
+const server = app.listen(PORT, &#x27;127.0.0.1&#x27;, () =&gt; console.log(`http://127.0.0.1:${PORT}/ で待っています（Ctrl+C で止める）`));
+
+let stopping = false;
+function shutdown(signal) {
+  if (stopping) return;
+  stopping = true;
+  ready = false;
+  console.log(`${signal} を受け取りました。処理中のリクエストが終わるのを待ちます`);
+  setTimeout(() =&gt; {
+    console.log(&#x27;時間切れなので、あきらめて止めます&#x27;);
+    process.exit(1);
+  }, 10_000).unref();
+  server.close(() =&gt; {
+    console.log(&#x27;すべて終わったので止めます&#x27;);
+    process.exitCode = 0;
+  });
+}
+process.on(&#x27;SIGTERM&#x27;, () =&gt; shutdown(&#x27;SIGTERM&#x27;));
+process.on(&#x27;SIGINT&#x27;, () =&gt; shutdown(&#x27;SIGINT&#x27;));</pre></div>
+<div class="sample" id="f-samples-logging-demo-mjs"><h4>samples/logging-demo.mjs</h4><details class="code-fold"><summary>コードを見る（74 行）</summary><div class="inner"><pre class="code js" data-cap="samples/logging-demo.mjs">// pino で、1行1つの JSON のログを書く（第26章 6節）
+//   $ node samples/logging-demo.mjs
+//   別のターミナルで:
+//     curl -s http://127.0.0.1:9332/api/tasks
+//     curl -s -H &#x27;X-Request-Id: my-test-001&#x27; -H &#x27;Authorization: Bearer dev-only-token&#x27; &#x27;http://127.0.0.1:9332/api/tasks?token=abc&#x27;
+//     curl -s http://127.0.0.1:9332/api/nothing
+//     curl -s http://127.0.0.1:9332/api/boom
+//   サーバのターミナルに出る JSON の行を見てください。Authorization と token の値は [redacted] になります
+import crypto from &#x27;node:crypto&#x27;;
+import express from &#x27;express&#x27;;
+import pino from &#x27;pino&#x27;;
+
+// ロガーは1つだけ作り、アプリ全体で使う
+const logger = pino({
+  level: process.env.LOG_LEVEL ?? &#x27;info&#x27;,
+  // ログに残してはいけない値（トークン、Cookie、パスワード）は、書く前に置き換える
+  redact: { paths: [&#x27;req.headers.authorization&#x27;, &#x27;req.headers.cookie&#x27;, &#x27;*.password&#x27;], censor: &#x27;[redacted]&#x27; },
+});
+
+const SECRET_QUERY = new Set([&#x27;token&#x27;, &#x27;password&#x27;, &#x27;secret&#x27;, &#x27;code&#x27;, &#x27;key&#x27;]);
+/** クエリの秘密の値を隠した URL（第24章 練習問題6と同じ考え方） */
+function safeUrl(originalUrl) {
+  const u = new URL(originalUrl, &#x27;http://x&#x27;);
+  for (const name of [...u.searchParams.keys()]) if (SECRET_QUERY.has(name.toLowerCase())) u.searchParams.set(name, &#x27;[redacted]&#x27;);
+  try {
+    return decodeURIComponent(u.pathname + u.search); // 読みやすくするために %xx を戻す
+  } catch {
+    return u.pathname + u.search; // 壊れた %xx のときは、そのまま（ここで例外を出すと、プロセスが落ちる）
+  }
+}
+
+/** リクエストごとに id を決め、子のロガーを req.log に入れ、応答の後に1行書く */
+function requestLogger() {
+  return (req, res, next) =&gt; {
+    // 前のプロキシが付けた id があれば使う（形を確かめる。ログに好きな文字を入れさせない）
+    const given = req.get(&#x27;x-request-id&#x27;);
+    req.id = given &amp;&amp; /^[A-Za-z0-9._-]{1,64}$/.test(given) ? given : crypto.randomUUID();
+    res.set(&#x27;X-Request-Id&#x27;, req.id); // 客にも返す。問い合わせのときに、この id でログを探せる
+    req.log = logger.child({ reqId: req.id }); // このリクエストの中で書くログには、いつも reqId が付く
+    const start = process.hrtime.bigint();
+    res.once(&#x27;close&#x27;, () =&gt; {
+      const ms = Number(process.hrtime.bigint() - start) / 1e6;
+      const status = res.writableFinished ? res.statusCode : &#x27;aborted&#x27;;
+      const level = status === &#x27;aborted&#x27; || status &gt;= 500 ? &#x27;error&#x27; : status &gt;= 400 ? &#x27;warn&#x27; : &#x27;info&#x27;;
+      req.log[level](
+        { req: { method: req.method, url: safeUrl(req.originalUrl), headers: req.headers }, status, ms: Math.round(ms * 10) / 10 },
+        &#x27;リクエストを処理しました&#x27;,
+      );
+    });
+    next();
+  };
+}
+
+const app = express();
+app.disable(&#x27;x-powered-by&#x27;);
+app.use(requestLogger());
+
+app.get(&#x27;/api/tasks&#x27;, (req, res) =&gt; {
+  req.log.debug({ count: 2 }, &#x27;タスクを読みました&#x27;); // LOG_LEVEL=debug のときだけ出る
+  res.json({ items: [{ id: 1, title: &#x27;牛乳&#x27; }, { id: 2, title: &#x27;卵&#x27; }] });
+});
+app.get(&#x27;/api/boom&#x27;, () =&gt; {
+  throw new Error(&#x27;DB の接続が切れた&#x27;);
+});
+app.use((req, res) =&gt; res.status(404).json({ error: &#x27;not_found&#x27; }));
+// eslint-disable-next-line no-unused-vars
+app.use((err, req, res, next) =&gt; {
+  req.log.error({ err }, &#x27;予想していないエラー&#x27;); // err は pino が type・message・stack に分けて書く
+  res.status(500).json({ error: &#x27;internal&#x27;, requestId: req.id });
+});
+
+app.listen(9332, &#x27;127.0.0.1&#x27;, () =&gt; {
+  logger.info({ port: 9332 }, &#x27;起動しました&#x27;);
+});</pre></div></details></div>
+<div class="sample" id="f-samples-pino-log-mjs"><h4>samples/pino-log.mjs</h4><pre class="code js" data-cap="samples/pino-log.mjs">// 第26章 6節で書く、pino で1行1つの JSON のログを書くアプリの完成形
+// 使い方（~/dev/part05/ch26-app-structure で）: node samples/pino-log.mjs → curl -i http://127.0.0.1:9337/hello
+import crypto from &#x27;node:crypto&#x27;;
+import express from &#x27;express&#x27;;
+import pino from &#x27;pino&#x27;;
+
+const PORT = 9337;
+const logger = pino({ level: &#x27;info&#x27; });
+const app = express();
+app.disable(&#x27;x-powered-by&#x27;);
+
+app.use((req, res, next) =&gt; {
+  req.id = crypto.randomUUID();
+  res.set(&#x27;X-Request-Id&#x27;, req.id);
+  req.log = logger.child({ reqId: req.id }); // ここから書くログには、いつも reqId が付く
+  const start = performance.now();
+  res.once(&#x27;close&#x27;, () =&gt; {
+    req.log.info({ method: req.method, path: req.path, status: res.statusCode, ms: Math.round(performance.now() - start) }, &#x27;request&#x27;);
+  });
+  next();
+});
+
+app.get(&#x27;/hello&#x27;, (req, res) =&gt; {
+  req.log.debug(&#x27;debug は level が info なので書かれない&#x27;);
+  req.log.info({ name: &#x27;alice&#x27; }, &#x27;あいさつします&#x27;);
+  res.json({ message: &#x27;こんにちは&#x27; });
+});
+
+app.listen(PORT, &#x27;127.0.0.1&#x27;, () =&gt; logger.info({ port: PORT }, &#x27;起動しました&#x27;));</pre></div>
+<div class="sample" id="f-samples-service-split-mjs"><h4>samples/service-split.mjs</h4><details class="code-fold"><summary>コードを見る（46 行）</summary><div class="inner"><pre class="code js" data-cap="samples/service-split.mjs">// 第26章 3・4節で書く、サービスの層と、使うものを外から渡す形の完成形
+// 使い方（~/dev/part05/ch26-app-structure で）: node samples/service-split.mjs   （サーバは使わない）
+
+// データの層: 保存だけをする。ここではメモリの Map
+function createMemoryRepo() {
+  const rows = new Map();
+  let nextId = 1;
+  return {
+    insert(task) {
+      const row = { id: nextId++, ...task };
+      rows.set(row.id, row);
+      return row;
+    },
+    findById(id) {
+      return rows.get(id) ?? null;
+    },
+  };
+}
+
+// サービスの層: 決まり（題名の長さ、作った時刻）を書く。HTTP も Express も知らない
+function createTaskService({ repo, now }) {
+  return {
+    create(title) {
+      const t = title.trim();
+      if (t === &#x27;&#x27; || t.length &gt; 100) throw new Error(&#x27;title は 1〜100 文字です&#x27;);
+      return repo.insert({ title: t, createdAt: now().toISOString() });
+    },
+    get(id) {
+      return repo.findById(id);
+    },
+  };
+}
+
+// 使うもの（repo と now）を外から渡す
+const service = createTaskService({
+  repo: createMemoryRepo(),
+  now: () =&gt; new Date(&#x27;2026-11-09T09:00:00Z&#x27;), // 決まった時刻にすると、結果がいつも同じ
+});
+
+console.log(service.create(&#x27;  牛乳を買う &#x27;));
+console.log(service.get(1));
+try {
+  service.create(&#x27;   &#x27;);
+} catch (err) {
+  console.log(&#x27;間違い:&#x27;, err.message);
+}</pre></div></details></div>
+<div class="sample" id="f-samples-shutdown-demo-mjs"><h4>samples/shutdown-demo.mjs</h4><details class="code-fold"><summary>コードを見る（55 行）</summary><div class="inner"><pre class="code js" data-cap="samples/shutdown-demo.mjs">// ヘルスチェックと、きれいな止め方（graceful shutdown。第26章 7・8節）
+//   $ node samples/shutdown-demo.mjs
+//   別のターミナルで:
+//     curl -s http://127.0.0.1:9333/healthz ; curl -s http://127.0.0.1:9333/readyz
+//     curl -s http://127.0.0.1:9333/slow &amp;  sleep 0.5 ; kill -TERM &lt;起動したときに出た pid&gt;
+//   /slow は止める合図の後も最後まで返り、その後でプロセスが終わります（終了コード 0）
+import express from &#x27;express&#x27;;
+
+const SHUTDOWN_DELAY_MS = 1000; // 止める合図から、新しい接続を断るまでの待ち時間（ロードバランサが気づくまで）
+const FORCE_EXIT_MS = 10_000; // それでも終わらないときに、あきらめて終わるまでの時間
+
+let shuttingDown = false;
+const app = express();
+app.disable(&#x27;x-powered-by&#x27;);
+
+// liveness: プロセスが動いていて、返事ができるか。ここが失敗したら、作り直してもらう
+app.get(&#x27;/healthz&#x27;, (req, res) =&gt; res.json({ status: &#x27;ok&#x27; }));
+// readiness: 新しいリクエストを受けてよいか。止める途中や、DB につながっていないときは 503
+app.get(&#x27;/readyz&#x27;, (req, res) =&gt; {
+  if (shuttingDown) return res.status(503).json({ status: &#x27;shutting_down&#x27; });
+  res.json({ status: &#x27;ready&#x27; });
+});
+app.get(&#x27;/slow&#x27;, async (req, res) =&gt; {
+  await new Promise((r) =&gt; setTimeout(r, 2000)); // 時間のかかる処理のつもり
+  res.json({ done: true });
+});
+
+const server = app.listen(9333, &#x27;127.0.0.1&#x27;, () =&gt; {
+  console.log(`http://127.0.0.1:9333/ で待っています（pid ${process.pid}。止めるには kill -TERM ${process.pid} か Ctrl+C）`);
+});
+
+function shutdown(signal) {
+  if (shuttingDown) return; // 2回目の合図は無視（Ctrl+C を何回も押したとき）
+  shuttingDown = true;
+  console.log(`${signal} を受け取りました。/readyz を 503 にして、${SHUTDOWN_DELAY_MS}ms 待ちます`);
+
+  // あきらめて終わるためのタイマー。unref() で「このタイマーのためにプロセスを残す」ことはしない
+  setTimeout(() =&gt; {
+    console.error(&#x27;時間内に終わらなかったので、終了します&#x27;);
+    process.exit(1);
+  }, FORCE_EXIT_MS).unref();
+
+  setTimeout(() =&gt; {
+    // 新しい接続を断り、今のリクエストが全部終わったらコールバックが呼ばれる。
+    // 何もしていない keep-alive の接続は、Node 19 以降は close() が自分で切る
+    server.close((err) =&gt; {
+      console.log(&#x27;すべてのリクエストが終わりました。終了します&#x27;);
+      // ここで DB の接続なども閉じる（第6部）
+      process.exitCode = err ? 1 : 0; // process.exit() を呼ばず、やることが無くなって自然に終わるのを待つ
+    });
+  }, SHUTDOWN_DELAY_MS);
+}
+
+process.on(&#x27;SIGTERM&#x27;, () =&gt; shutdown(&#x27;SIGTERM&#x27;)); // kill、Docker の docker stop、PaaS の再起動
+process.on(&#x27;SIGINT&#x27;, () =&gt; shutdown(&#x27;SIGINT&#x27;)); // Ctrl+C</pre></div></details></div>
+<div class="sample" id="f-samples-layered-app-mjs"><h4>samples/layered/app.mjs</h4><pre class="code js" data-cap="samples/layered/app.mjs">// アプリを組み立てる（第26章 4節）。使うもの（service）を受け取って、Express のアプリを返す。
+// listen はしない。テストは createApp に偽物の service を渡して、listen(0) で動かせる
+import express from &#x27;express&#x27;;
+import { ZodError } from &#x27;zod&#x27;;
+import { ConflictError, NotFoundError, ValidationError } from &#x27;./errors.mjs&#x27;;
+import { createTasksRouter } from &#x27;./routes/tasks-routes.mjs&#x27;;
+
+export function createApp({ service }) {
+  const app = express();
+  app.disable(&#x27;x-powered-by&#x27;);
+  app.use(express.json());
+  app.use(&#x27;/api/tasks&#x27;, createTasksRouter({ service }));
+  app.use((req, res) =&gt; res.status(404).json({ error: &#x27;not_found&#x27; }));
+
+  // サービスのエラー（仕事の言葉）を、HTTP のステータスに読み替えるのは、ここだけ
+  // eslint-disable-next-line no-unused-vars
+  app.use((err, req, res, next) =&gt; {
+    if (err instanceof NotFoundError) return res.status(404).json({ error: &#x27;not_found&#x27;, detail: err.message });
+    if (err instanceof ConflictError) return res.status(409).json({ error: &#x27;conflict&#x27;, detail: err.message });
+    if (err instanceof ValidationError) return res.status(422).json({ error: &#x27;invalid&#x27;, field: err.field, detail: err.message });
+    if (err instanceof ZodError) return res.status(422).json({ error: &#x27;invalid&#x27;, issues: err.issues.map((i) =&gt; i.path.join(&#x27;.&#x27;)) });
+    if (err.type === &#x27;entity.parse.failed&#x27;) return res.status(400).json({ error: &#x27;bad_json&#x27; });
+    console.error(err);
+    res.status(500).json({ error: &#x27;internal&#x27; });
+  });
+  return app;
+}</pre></div>
+<div class="sample" id="f-samples-layered-errors-mjs"><h4>samples/layered/errors.mjs</h4><pre class="code js" data-cap="samples/layered/errors.mjs">// サービスの層が投げるエラー（第26章 3節）。HTTP のステータスは知らない。
+// 「無い」「今の状態ではできない」「決まりに合わない」という、仕事の言葉で表す
+export class NotFoundError extends Error {
+  name = &#x27;NotFoundError&#x27;;
+}
+export class ConflictError extends Error {
+  name = &#x27;ConflictError&#x27;;
+}
+export class ValidationError extends Error {
+  name = &#x27;ValidationError&#x27;;
+  /** @param {string} message @param {string} [field] 間違っている項目 */
+  constructor(message, field) {
+    super(message);
+    this.field = field;
+  }
+}</pre></div>
+<div class="sample" id="f-samples-layered-server-mjs"><h4>samples/layered/server.mjs</h4><pre class="code js" data-cap="samples/layered/server.mjs">// 起動する場所（第26章 4節）。ここだけが「本物」を選んで、つなぐ（コンポジションルート）
+//   $ node server.mjs
+//   別のターミナルで:
+//     curl -si -X POST -H &#x27;Content-Type: application/json&#x27; -d &#x27;{&quot;title&quot;:&quot;牛乳&quot;}&#x27; http://127.0.0.1:9331/api/tasks
+//     curl -s http://127.0.0.1:9331/api/tasks
+//     curl -si -X POST -H &#x27;Content-Type: application/json&#x27; -d &#x27;{&quot;title&quot;:&quot;牛乳&quot;}&#x27; http://127.0.0.1:9331/api/tasks   ← 409
+import { createApp } from &#x27;./app.mjs&#x27;;
+import { createMemoryTaskRepo } from &#x27;./repositories/memory-task-repo.mjs&#x27;;
+import { createTaskService } from &#x27;./services/task-service.mjs&#x27;;
+
+const repo = createMemoryTaskRepo();
+const service = createTaskService({ repo, clock: () =&gt; new Date(), maxTasks: 100 });
+const app = createApp({ service });
+
+app.listen(9331, &#x27;127.0.0.1&#x27;, () =&gt; {
+  console.log(&#x27;http://127.0.0.1:9331/ で待っています（Ctrl+C で止める）&#x27;);
+});</pre></div>
+<div class="sample" id="f-samples-layered-task-service-test-mjs"><h4>samples/layered/task-service.test.mjs</h4><pre class="code js" data-cap="samples/layered/task-service.test.mjs">// サービスの層だけを確かめるテスト（第26章 4節）。HTTP もサーバも使わない
+//   $ node --test task-service.test.mjs
+import { test } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import { ConflictError, ValidationError } from &#x27;./errors.mjs&#x27;;
+import { createMemoryTaskRepo } from &#x27;./repositories/memory-task-repo.mjs&#x27;;
+import { createTaskService } from &#x27;./services/task-service.mjs&#x27;;
+
+/** 時計を決めたサービスを作る。本物の new Date() を使わないので、いつ動かしても同じ結果になる */
+function setup({ now = &#x27;2026-11-05T09:00:00.000Z&#x27;, maxTasks } = {}) {
+  const repo = createMemoryTaskRepo();
+  const service = createTaskService({ repo, clock: () =&gt; new Date(now), maxTasks });
+  return { repo, service };
+}
+
+test(&#x27;作ると、時計の時刻が createdAt に入る&#x27;, async () =&gt; {
+  const { service } = setup();
+  const t = await service.create({ title: &#x27;  牛乳 &#x27; });
+  assert.deepEqual(t, { id: 1, title: &#x27;牛乳&#x27;, status: &#x27;todo&#x27;, dueDate: null, createdAt: &#x27;2026-11-05T09:00:00.000Z&#x27; });
+});
+
+test(&#x27;締め切りが昨日なら ValidationError、今日ならよい&#x27;, async () =&gt; {
+  const { service } = setup();
+  await assert.rejects(service.create({ title: &#x27;a&#x27;, dueDate: &#x27;2026-11-04&#x27; }), ValidationError);
+  assert.equal((await service.create({ title: &#x27;b&#x27;, dueDate: &#x27;2026-11-05&#x27; })).dueDate, &#x27;2026-11-05&#x27;);
+});
+
+test(&#x27;同じ題名の、終わっていないタスクは ConflictError&#x27;, async () =&gt; {
+  const { service } = setup();
+  await service.create({ title: &#x27;牛乳&#x27; });
+  await assert.rejects(service.create({ title: &#x27;牛乳&#x27; }), ConflictError);
+});
+
+test(&#x27;上限の数を超えると ConflictError（上限は外から渡せる）&#x27;, async () =&gt; {
+  const { service } = setup({ maxTasks: 2 });
+  await service.create({ title: &#x27;a&#x27; });
+  await service.create({ title: &#x27;b&#x27; });
+  await assert.rejects(service.create({ title: &#x27;c&#x27; }), /2 個まで/);
+});</pre></div>
+<div class="sample" id="f-samples-layered-repositories-memory-task-repo-mjs"><h4>samples/layered/repositories/memory-task-repo.mjs</h4><pre class="code js" data-cap="samples/layered/repositories/memory-task-repo.mjs">// データの層: タスクをメモリに置く（第26章 3節）
+// 「どう覚えるか」だけを知っている。題名が重なってよいか、などの決まりは知らない。
+// 第6部では、同じ形（list・get・insert）で PostgreSQL に置くものに差し替える
+export function createMemoryTaskRepo() {
+  const rows = new Map();
+  let nextId = 1;
+  const copy = (t) =&gt; (t ? { ...t } : null); // 中のものを、外から書き換えられないように
+  return {
+    async list() {
+      return [...rows.values()].map(copy);
+    },
+    async get(id) {
+      return copy(rows.get(id));
+    },
+    async insert(fields) {
+      const task = { id: nextId++, ...fields };
+      rows.set(task.id, task);
+      return copy(task);
+    },
+  };
+}</pre></div>
+<div class="sample" id="f-samples-layered-routes-tasks-routes-mjs"><h4>samples/layered/routes/tasks-routes.mjs</h4><pre class="code js" data-cap="samples/layered/routes/tasks-routes.mjs">// ルートの層: HTTP とサービスをつなぐ（第26章 3節）
+// することは「リクエストを読んで確かめる → サービスを呼ぶ → 応答の形にする」だけ。決まりは書かない
+import express from &#x27;express&#x27;;
+import { z } from &#x27;zod&#x27;;
+
+const Id = z.string().regex(/^[1-9][0-9]{0,8}$/).transform(Number);
+const CreateBody = z.strictObject({
+  title: z.string().min(1).max(100),
+  dueDate: z.iso.date().optional(),
+});
+
+/** @param {{ service: ReturnType&lt;import(&#x27;../services/task-service.mjs&#x27;).createTaskService&gt; }} deps */
+export function createTasksRouter({ service }) {
+  const router = express.Router();
+
+  router.get(&#x27;/&#x27;, async (req, res) =&gt; {
+    res.json({ items: await service.list() });
+  });
+
+  router.get(&#x27;/:id&#x27;, async (req, res) =&gt; {
+    const id = Id.safeParse(req.params.id);
+    if (!id.success) return res.status(404).json({ error: &#x27;not_found&#x27; });
+    res.json(await service.get(id.data)); // NotFoundError は app.mjs のエラーハンドラが 404 にする
+  });
+
+  router.post(&#x27;/&#x27;, async (req, res) =&gt; {
+    const body = CreateBody.parse(req.body); // 形の間違い（ZodError）は 422
+    const task = await service.create(body);
+    res.status(201).location(`${req.baseUrl}/${task.id}`).json(task);
+  });
+
+  return router;
+}</pre></div>
+<div class="sample" id="f-samples-layered-services-task-service-mjs"><h4>samples/layered/services/task-service.mjs</h4><pre class="code js" data-cap="samples/layered/services/task-service.mjs">// サービスの層: タスクの決まり（第26章 3節）
+// HTTP（req・res・ステータス）も、データの置き場所（Map・SQL）も知らない。
+// 使うもの（repo・clock・maxTasks）は、外から受け取る（4節）
+import { ConflictError, NotFoundError, ValidationError } from &#x27;../errors.mjs&#x27;;
+
+/**
+ * @param {{ repo: ReturnType&lt;import(&#x27;../repositories/memory-task-repo.mjs&#x27;).createMemoryTaskRepo&gt;, clock: () =&gt; Date, maxTasks?: number }} deps
+ */
+export function createTaskService({ repo, clock, maxTasks = 100 }) {
+  return {
+    list: () =&gt; repo.list(),
+
+    async get(id) {
+      const task = await repo.get(id);
+      if (!task) throw new NotFoundError(`タスク ${id} はありません`);
+      return task;
+    },
+
+    async create({ title, dueDate }) {
+      const t = title.trim();
+      if (t === &#x27;&#x27; || t.length &gt; 100) throw new ValidationError(&#x27;title は 1〜100 文字です&#x27;, &#x27;title&#x27;); // ルートで確かめていても、ここでも守る
+      const today = clock().toISOString().slice(0, 10); // 「今日」は clock から。テストで日付を決められる
+      if (dueDate !== undefined &amp;&amp; dueDate &lt; today) throw new ValidationError(&#x27;締め切りが過ぎています&#x27;, &#x27;dueDate&#x27;);
+      const all = await repo.list();
+      if (all.some((x) =&gt; x.title === t &amp;&amp; x.status !== &#x27;done&#x27;)) throw new ConflictError(&#x27;同じ題名の、終わっていないタスクがあります&#x27;);
+      if (all.length &gt;= maxTasks) throw new ConflictError(`タスクは ${maxTasks} 個までです`);
+      return repo.insert({ title: t, status: &#x27;todo&#x27;, dueDate: dueDate ?? null, createdAt: clock().toISOString() });
+    },
+  };
+}</pre></div>
+<h3 id="grp-exercises" data-toc="exercises/ のファイル（練習問題で使う）">exercises/ のファイル（練習問題で使う）</h3>
+<div class="sample" id="f-exercises-buggy-server-mjs"><h4>exercises/buggy-server.mjs</h4><pre class="code js" data-cap="exercises/buggy-server.mjs">// 練習問題9: 設定・ログ・止め方のバグを直す（7か所）
+// 仕様は exercises/README.md の問題9です。確かめ方:
+//   $ bash check-server.sh
+// ふだん curl で試すぶんには、何の問題もなく動きます。
+import express from &#x27;express&#x27;;
+
+const PORT = Number(process.env.PORT) || 3000;
+const SESSION_SECRET = process.env.SESSION_SECRET || &#x27;secret&#x27;;
+
+const app = express();
+app.disable(&#x27;x-powered-by&#x27;);
+
+app.use((req, res, next) =&gt; {
+  console.log(new Date().toISOString(), req.method, req.url, res.statusCode, JSON.stringify(req.headers));
+  next();
+});
+
+app.get(&#x27;/healthz&#x27;, (req, res) =&gt; res.json({ status: &#x27;ok&#x27; }));
+app.get(&#x27;/readyz&#x27;, (req, res) =&gt; res.json({ status: &#x27;ready&#x27; }));
+app.get(&#x27;/api/me&#x27;, (req, res) =&gt; res.json({ loggedIn: req.get(&#x27;authorization&#x27;) !== undefined, secretLength: SESSION_SECRET.length }));
+app.get(&#x27;/slow&#x27;, async (req, res) =&gt; {
+  await new Promise((r) =&gt; setTimeout(r, 1500)); // 時間のかかる処理のつもり
+  res.json({ done: true });
+});
+app.get(&#x27;/hang&#x27;, () =&gt; {}); // いつまでも返らない（バグのある処理のつもり）
+
+app.listen(PORT, &#x27;127.0.0.1&#x27;, () =&gt; {
+  console.log(`listening on ${PORT}`);
+});
+
+process.on(&#x27;SIGTERM&#x27;, () =&gt; {
+  console.log(&#x27;bye&#x27;);
+  process.exit(0);
+});</pre></div>
+<div class="sample" id="f-exercises-check-server-sh"><h4>exercises/check-server.sh</h4><details class="code-fold"><summary>コードを見る（132 行）</summary><div class="inner"><pre class="code sh-file" data-cap="exercises/check-server.sh">#!/usr/bin/env bash
+# 練習問題9の確認スクリプト。サーバを何回か起動して、起動・ログ・止め方を確かめる
+# 使い方: bash check-server.sh [確かめるファイル]   （既定は buggy-server.mjs）
+#         bash check-server.sh ../solutions/server.mjs
+set -uo pipefail
+
+if [ -n &quot;${1:-}&quot; ]; then
+  SERVER=&quot;$(cd &quot;$(dirname &quot;$1&quot;)&quot; &amp;&amp; pwd)/$(basename &quot;$1&quot;)&quot;
+else
+  SERVER=&quot;$(cd &quot;$(dirname &quot;$0&quot;)&quot; &amp;&amp; pwd)/buggy-server.mjs&quot;
+fi
+PORT=9339
+URL=&quot;http://127.0.0.1:$PORT&quot;
+TOKEN=dev-only-token-for-log-check
+SECRET=dev-only-session-secret-for-check-0123456789
+LOG=&quot;$(mktemp)&quot;
+OUT=&quot;$(mktemp)&quot;
+PID=&quot;&quot;
+trap &#x27;kill -9 &quot;$PID&quot; 2&gt; /dev/null; rm -f &quot;$LOG&quot; &quot;$OUT&quot;&#x27; EXIT
+
+failed=0
+check() { # check 名前 期待 実際
+  if [ &quot;$2&quot; = &quot;$3&quot; ]; then
+    echo &quot;[OK] $1&quot;
+  else
+    echo &quot;[NG] $1&quot;
+    echo &quot;     期待: $2&quot;
+    echo &quot;     実際: $3&quot;
+    failed=$((failed + 1))
+  fi
+}
+code() { curl -s -o /dev/null -w &#x27;%{http_code}&#x27; --max-time 3 &quot;$@&quot;; }
+
+# start 環境変数…  — サーバを後ろで起動する（ログは $LOG）
+start() {
+  : &gt; &quot;$LOG&quot;
+  env -u NODE_ENV -u PORT -u SESSION_SECRET -u LOG_LEVEL &quot;$@&quot; node &quot;$SERVER&quot; &gt; &quot;$LOG&quot; 2&gt;&amp;1 &amp;
+  PID=$!
+}
+# wait_exit 秒 — 終わるのを待って、終了コードを RESULT に入れる。時間内に終わらなければ running にして止める
+wait_exit() {
+  local i
+  for i in $(seq 1 $(($1 * 10))); do
+    if ! kill -0 &quot;$PID&quot; 2&gt; /dev/null; then
+      wait &quot;$PID&quot; 2&gt; /dev/null
+      RESULT=$?
+      return
+    fi
+    sleep 0.1
+  done
+  kill -9 &quot;$PID&quot; 2&gt; /dev/null
+  wait &quot;$PID&quot; 2&gt; /dev/null
+  RESULT=running
+}
+# logged パス ステータス — そのパスの行に、そのステータスが書かれた JSON の行があれば yes
+logged() {
+  node -e &#x27;
+    const [file, p, status] = process.argv.slice(1);
+    const lines = require(&quot;node:fs&quot;).readFileSync(file, &quot;utf8&quot;).split(&quot;\n&quot;).filter(Boolean);
+    const hit = lines.some((l) =&gt; {
+      try {
+        const j = JSON.parse(l);
+        return String(j.status) === status &amp;&amp; String(j.url ?? j.req?.url ?? &quot;&quot;).startsWith(p);
+      } catch {
+        return false;
+      }
+    });
+    console.log(hit ? &quot;yes&quot; : &quot;no&quot;);&#x27; &quot;$LOG&quot; &quot;$1&quot; &quot;$2&quot;
+}
+wait_up() {
+  for _ in $(seq 1 50); do
+    curl -s -o /dev/null &quot;$URL/healthz&quot; &amp;&amp; return 0
+    kill -0 &quot;$PID&quot; 2&gt; /dev/null || break
+    sleep 0.1
+  done
+  echo &quot;サーバが起動しませんでした:&quot;; cat &quot;$LOG&quot;; exit 1
+}
+
+echo &quot;--- 起動のときの設定&quot;
+start PORT=abc SESSION_SECRET=$SECRET
+wait_exit 3
+check &quot;1. PORT=abc なら起動せず、終了コード 1。PORT が悪いと分かる&quot; &quot;1 yes&quot; &quot;$RESULT $(grep -q PORT &quot;$LOG&quot; &amp;&amp; echo yes || echo no)&quot;
+start NODE_ENV=production PORT=$PORT
+wait_exit 3
+check &quot;2. 本番で SESSION_SECRET が無ければ起動せず、終了コード 1&quot; &quot;1 yes&quot; &quot;$RESULT $(grep -q SESSION_SECRET &quot;$LOG&quot; &amp;&amp; echo yes || echo no)&quot;
+start NODE_ENV=production PORT=$PORT SESSION_SECRET=short-dev-only
+wait_exit 3
+check &quot;3. 短い SESSION_SECRET も起動しない。その値をログに書かない&quot; &quot;1 no&quot; &quot;$RESULT $(grep -q short-dev-only &quot;$LOG&quot; &amp;&amp; echo yes || echo no)&quot;
+
+echo &quot;--- ログ&quot;
+start PORT=$PORT SESSION_SECRET=$SECRET SHUTDOWN_DELAY_MS=700 SHUTDOWN_TIMEOUT_MS=1500
+wait_up
+check &quot;4. /healthz は 200&quot; 200 &quot;$(code &quot;$URL/healthz&quot;)&quot;
+check &quot;5. /readyz は 200&quot; 200 &quot;$(code &quot;$URL/readyz&quot;)&quot;
+check &quot;6. /api/me は 200&quot; 200 &quot;$(code -H &quot;Authorization: Bearer $TOKEN&quot; &quot;$URL/api/me&quot;)&quot;
+sleep 0.2
+check &quot;7. Authorization の値をログに書かない&quot; no &quot;$(grep -q &quot;$TOKEN&quot; &quot;$LOG&quot; &amp;&amp; echo yes || echo no)&quot;
+check &quot;8. ログは、どの行も JSON&quot; yes &quot;$(node -e &#x27;
+  const lines = require(&quot;node:fs&quot;).readFileSync(process.argv[1], &quot;utf8&quot;).split(&quot;\n&quot;).filter(Boolean);
+  console.log(lines.length &gt; 0 &amp;&amp; lines.every((l) =&gt; { try { return typeof JSON.parse(l) === &quot;object&quot;; } catch { return false; } }) ? &quot;yes&quot; : &quot;no&quot;);&#x27; &quot;$LOG&quot;)&quot;
+check &quot;9. /api/me のログの行に、返したステータス（200）がある&quot; yes &quot;$(logged /api/me 200)&quot;
+
+echo &quot;--- 止め方&quot;
+curl -s -o &quot;$OUT&quot; -w &#x27;%{http_code}&#x27; --max-time 5 &quot;$URL/slow&quot; &gt; &quot;$OUT.code&quot; &amp;
+CURL=$!
+sleep 0.3
+kill -TERM &quot;$PID&quot;
+sleep 0.2
+check &quot;10. 止める合図の後、/readyz は 503&quot; 503 &quot;$(code &quot;$URL/readyz&quot;)&quot;
+wait &quot;$CURL&quot;
+check &quot;11. 合図の前に来ていた /slow は、最後まで 200 で返る&quot; 200 &quot;$(cat &quot;$OUT.code&quot;)&quot;
+rm -f &quot;$OUT.code&quot;
+wait_exit 4
+check &quot;12. その後、終了コード 0 で終わる&quot; 0 &quot;$RESULT&quot;
+check &quot;13. 止める途中で終わった /slow も、ステータスつきでログに書かれる&quot; yes &quot;$(logged /slow 200)&quot;
+
+start PORT=$PORT SESSION_SECRET=$SECRET SHUTDOWN_DELAY_MS=0 SHUTDOWN_TIMEOUT_MS=1000
+wait_up
+curl -s -o /dev/null --max-time 6 &quot;$URL/hang&quot; &amp;
+sleep 0.3
+kill -TERM &quot;$PID&quot;
+sleep 0.5
+wait_exit 3
+check &quot;14. 終わらないリクエストがあっても、時間（SHUTDOWN_TIMEOUT_MS）が来たら終了コード 1 で終わる&quot; 1 &quot;$RESULT&quot;
+
+echo
+if [ &quot;$failed&quot; -eq 0 ]; then
+  echo &quot;すべて成功しました&quot;
+else
+  echo &quot;$failed 個の確認が失敗しました&quot;
+  exit 1
+fi</pre></div></details></div>
+<div class="sample" id="f-exercises-config-mjs"><h4>exercises/config.mjs</h4><pre class="code js" data-cap="exercises/config.mjs">// 練習問題5: 設定を環境変数から読み、起動するときに1回だけ確かめる
+// 要件は exercises/README.md の問題5です。確かめ方:
+//   $ node --test config.test.mjs
+// 今のひな形は、よく見る「とりあえず動く」書き方です。間違った値を黙って既定の値にしてしまいます。
+
+export class ConfigError extends Error {
+  constructor(issues) {
+    super(`設定が正しくありません: ${JSON.stringify(issues)}`);
+    this.name = &#x27;ConfigError&#x27;;
+    this.issues = issues;
+  }
+}
+
+export function loadConfig(env = process.env) {
+  // ここを書く: zod で確かめ、間違いをすべて集めて ConfigError を投げる
+  return {
+    env: env.NODE_ENV || &#x27;development&#x27;,
+    host: env.HOST || &#x27;127.0.0.1&#x27;,
+    port: Number(env.PORT) || 3000,
+    logLevel: env.LOG_LEVEL || &#x27;info&#x27;,
+    corsOrigins: (env.CORS_ORIGINS || &#x27;&#x27;).split(&#x27;,&#x27;),
+    sessionSecret: env.SESSION_SECRET || &#x27;secret&#x27;,
+    shutdownDelayMs: Number(env.SHUTDOWN_DELAY_MS) || 0,
+    shutdownTimeoutMs: Number(env.SHUTDOWN_TIMEOUT_MS) || 10000,
+  };
+}</pre></div>
+<div class="sample" id="f-exercises-config-test-mjs"><h4>exercises/config.test.mjs</h4><details class="code-fold"><summary>コードを見る（102 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/config.test.mjs">// 練習問題5のテスト
+// 使い方: node --test config.test.mjs
+//         MODULE=../solutions/config.mjs node --test config.test.mjs   （解答例で確かめる）
+import { test } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import path from &#x27;node:path&#x27;;
+import { pathToFileURL } from &#x27;node:url&#x27;;
+
+const { loadConfig, ConfigError } = await import(pathToFileURL(path.resolve(import.meta.dirname, process.env.MODULE ?? &#x27;./config.mjs&#x27;)).href);
+
+const SECRET = &#x27;dev-only-secret-for-config-test-0123456789&#x27;;
+
+/** ConfigError になることと、間違っている名前の一覧を確かめる */
+function fails(env, names) {
+  let err;
+  try {
+    loadConfig(env);
+  } catch (e) {
+    err = e;
+  }
+  assert.ok(err instanceof ConfigError, `${JSON.stringify(env)} は ConfigError になるはず`);
+  assert.deepEqual([...new Set(err.issues.map((i) =&gt; i.name))].sort(), [...names].sort());
+  return err;
+}
+
+test(&#x27;1. 何も無ければ、開発のときの既定の値&#x27;, () =&gt; {
+  assert.deepEqual({ ...loadConfig({}) }, {
+    env: &#x27;development&#x27;,
+    host: &#x27;127.0.0.1&#x27;,
+    port: 3000,
+    logLevel: &#x27;info&#x27;,
+    corsOrigins: [],
+    sessionSecret: undefined,
+    shutdownDelayMs: 0,
+    shutdownTimeoutMs: 10000,
+  });
+});
+
+test(&#x27;2. 正しい値を読む。知らない名前（PATH など）は気にしない&#x27;, () =&gt; {
+  const c = loadConfig({
+    NODE_ENV: &#x27;production&#x27;,
+    HOST: &#x27;0.0.0.0&#x27;,
+    PORT: &#x27;8080&#x27;,
+    LOG_LEVEL: &#x27;warn&#x27;,
+    CORS_ORIGINS: &#x27;https://tasks.example.com, http://localhost:5173&#x27;,
+    SESSION_SECRET: SECRET,
+    SHUTDOWN_DELAY_MS: &#x27;3000&#x27;,
+    SHUTDOWN_TIMEOUT_MS: &#x27;5000&#x27;,
+    PATH: &#x27;/usr/bin&#x27;,
+    HOME: &#x27;/Users/alice&#x27;,
+  });
+  assert.equal(c.port, 8080);
+  assert.equal(c.logLevel, &#x27;warn&#x27;);
+  assert.deepEqual([...c.corsOrigins], [&#x27;https://tasks.example.com&#x27;, &#x27;http://localhost:5173&#x27;]);
+  assert.equal(c.shutdownDelayMs, 3000);
+  assert.equal(c.shutdownTimeoutMs, 5000);
+});
+
+test(&#x27;3. PORT は 0〜65535 の、数字だけの文字列&#x27;, () =&gt; {
+  for (const PORT of [&#x27;abc&#x27;, &#x27;-1&#x27;, &#x27;65536&#x27;, &#x27;80.5&#x27;, &#x27;0x50&#x27;, &#x27; 80&#x27;, &#x27;1e3&#x27;]) fails({ PORT }, [&#x27;PORT&#x27;]);
+  assert.equal(loadConfig({ PORT: &#x27;0&#x27; }).port, 0); // 0 は「空いている番号」（テストで使う）
+});
+
+test(&#x27;4. 間違いは、すべて集めてから投げる&#x27;, () =&gt; {
+  fails({ PORT: &#x27;abc&#x27;, LOG_LEVEL: &#x27;loud&#x27;, NODE_ENV: &#x27;prod&#x27;, SHUTDOWN_TIMEOUT_MS: &#x27;99999999&#x27; }, [&#x27;PORT&#x27;, &#x27;LOG_LEVEL&#x27;, &#x27;NODE_ENV&#x27;, &#x27;SHUTDOWN_TIMEOUT_MS&#x27;]);
+});
+
+test(&#x27;5. 本番では SESSION_SECRET が必須。開発では無くてよい&#x27;, () =&gt; {
+  fails({ NODE_ENV: &#x27;production&#x27; }, [&#x27;SESSION_SECRET&#x27;]);
+  assert.equal(loadConfig({ NODE_ENV: &#x27;development&#x27; }).sessionSecret, undefined);
+});
+
+test(&#x27;6. SESSION_SECRET は 32 文字以上。エラーの文に、値そのものを書かない&#x27;, () =&gt; {
+  const err = fails({ SESSION_SECRET: &#x27;short-secret-value&#x27; }, [&#x27;SESSION_SECRET&#x27;]);
+  assert.ok(!err.message.includes(&#x27;short-secret-value&#x27;), &#x27;エラーの文に秘密の値が入っている&#x27;);
+  assert.ok(!JSON.stringify(err.issues).includes(&#x27;short-secret-value&#x27;), &#x27;issues に秘密の値が入っている&#x27;);
+  assert.ok(err.message.includes(&#x27;SESSION_SECRET&#x27;), &#x27;エラーの文に名前が無い&#x27;);
+});
+
+test(&#x27;7. CORS_ORIGINS はオリジンだけ（パス・最後の /・http(s) 以外はだめ）&#x27;, () =&gt; {
+  for (const CORS_ORIGINS of [&#x27;http://localhost:5173/&#x27;, &#x27;https://example.com/app&#x27;, &#x27;ftp://example.com&#x27;, &#x27;localhost:5173&#x27;, &#x27;*&#x27;]) {
+    fails({ CORS_ORIGINS }, [&#x27;CORS_ORIGINS&#x27;]);
+  }
+  assert.deepEqual([...loadConfig({ CORS_ORIGINS: &#x27; , http://localhost:5173 ,&#x27; }).corsOrigins], [&#x27;http://localhost:5173&#x27;]);
+});
+
+test(&#x27;8. 空の文字列（.env の「PORT=」）は、書かなかったのと同じ&#x27;, () =&gt; {
+  const c = loadConfig({ PORT: &#x27;&#x27;, LOG_LEVEL: &#x27;&#x27;, CORS_ORIGINS: &#x27;&#x27; });
+  assert.equal(c.port, 3000);
+  assert.equal(c.logLevel, &#x27;info&#x27;);
+});
+
+test(&#x27;9. LOG_LEVEL の既定は、テストのときだけ silent&#x27;, () =&gt; {
+  assert.equal(loadConfig({ NODE_ENV: &#x27;test&#x27; }).logLevel, &#x27;silent&#x27;);
+  assert.equal(loadConfig({ NODE_ENV: &#x27;test&#x27;, LOG_LEVEL: &#x27;debug&#x27; }).logLevel, &#x27;debug&#x27;);
+});
+
+test(&#x27;10. 返す設定は、後から書き換えられない&#x27;, () =&gt; {
+  const c = loadConfig({ CORS_ORIGINS: &#x27;http://localhost:5173&#x27; });
+  assert.ok(Object.isFrozen(c));
+  assert.ok(Object.isFrozen(c.corsOrigins));
+});</pre></div></details></div>
+<div class="sample" id="f-exercises-env-values-mjs"><h4>exercises/env-values.mjs</h4><pre class="code js" data-cap="exercises/env-values.mjs">// 練習問題1: 環境変数の値を確かめる関数を作ってください。
+// 要件は README にあります。
+// 確かめ方: node --test env-values.test.mjs
+
+export function readPort(text) {
+  // ここを書く
+}
+
+export function readLogLevel(text) {
+  // ここを書く
+}</pre></div>
+<div class="sample" id="f-exercises-env-values-test-mjs"><h4>exercises/env-values.test.mjs</h4><details class="code-fold"><summary>コードを見る（46 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/env-values.test.mjs">// 練習問題1 用: env-values.mjs のテスト
+// 使い方: node --test env-values.test.mjs
+//   模範解答を試す: MODULE=../solutions/env-values.mjs node --test env-values.test.mjs
+import { test } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import path from &#x27;node:path&#x27;;
+import { pathToFileURL } from &#x27;node:url&#x27;;
+
+const m = await import(pathToFileURL(path.resolve(import.meta.dirname, process.env.MODULE ?? &#x27;./env-values.mjs&#x27;)).href);
+
+test(&#x27;readPort: 無ければ 3000&#x27;, () =&gt; {
+  assert.deepEqual(m.readPort(undefined), { ok: true, value: 3000 });
+});
+
+test(&#x27;readPort: 0〜65535 の整数の形なら数にする&#x27;, () =&gt; {
+  assert.deepEqual(m.readPort(&#x27;9337&#x27;), { ok: true, value: 9337 });
+  assert.deepEqual(m.readPort(&#x27;0&#x27;), { ok: true, value: 0 });
+  assert.deepEqual(m.readPort(&#x27;65535&#x27;), { ok: true, value: 65535 });
+});
+
+test(&#x27;readPort: それ以外は ok: false と、値を入れない説明&#x27;, () =&gt; {
+  for (const text of [&#x27;abc&#x27;, &#x27;&#x27;, &#x27;65536&#x27;, &#x27;99999&#x27;, &#x27;-1&#x27;, &#x27;80.5&#x27;, &#x27; 80&#x27;, &#x27;123456&#x27;]) {
+    const r = m.readPort(text);
+    assert.equal(r.ok, false, text);
+    assert.equal(typeof r.error, &#x27;string&#x27;, text);
+    if (text.trim() !== &#x27;&#x27;) assert.ok(!r.error.includes(text), `説明に値（${text}）を書かない`);
+  }
+});
+
+test(&#x27;readLogLevel: 無ければ info&#x27;, () =&gt; {
+  assert.deepEqual(m.readLogLevel(undefined), { ok: true, value: &#x27;info&#x27; });
+});
+
+test(&#x27;readLogLevel: fatal・error・warn・info・debug・trace はそのまま&#x27;, () =&gt; {
+  for (const level of [&#x27;fatal&#x27;, &#x27;error&#x27;, &#x27;warn&#x27;, &#x27;info&#x27;, &#x27;debug&#x27;, &#x27;trace&#x27;]) {
+    assert.deepEqual(m.readLogLevel(level), { ok: true, value: level });
+  }
+});
+
+test(&#x27;readLogLevel: 知らないもの・大文字は ok: false&#x27;, () =&gt; {
+  for (const text of [&#x27;loud&#x27;, &#x27;INFO&#x27;, &#x27;&#x27;, &#x27;information&#x27;]) {
+    const r = m.readLogLevel(text);
+    assert.equal(r.ok, false, text);
+    assert.equal(typeof r.error, &#x27;string&#x27;);
+  }
+});</pre></div></details></div>
+<div class="sample" id="f-exercises-errors-mjs"><h4>exercises/errors.mjs</h4><pre class="code js" data-cap="exercises/errors.mjs">// 練習問題6・8で使う、サービスの層のエラー（書き換えなくてよい）
+// HTTP のステータスは知らない。「無い」「今の状態ではできない」「決まりに合わない」を表す
+export class NotFoundError extends Error {
+  name = &#x27;NotFoundError&#x27;;
+}
+export class ConflictError extends Error {
+  name = &#x27;ConflictError&#x27;;
+}
+export class ValidationError extends Error {
+  name = &#x27;ValidationError&#x27;;
+  /** @param {string} message @param {string} [field] 間違っている項目の名前 */
+  constructor(message, field) {
+    super(message);
+    this.field = field;
+  }
+}</pre></div>
+<div class="sample" id="f-exercises-health-mjs"><h4>exercises/health.mjs</h4><pre class="code js" data-cap="exercises/health.mjs">// 練習問題2: ヘルスチェックの Router を作ってください。
+// 要件は README にあります。
+// 確かめ方: node --test health.test.mjs
+import express from &#x27;express&#x27;;
+
+export function createHealthRouter({ isReady }) {
+  const router = express.Router();
+  // ここを書く
+  return router;
+}</pre></div>
+<div class="sample" id="f-exercises-health-test-mjs"><h4>exercises/health.test.mjs</h4><details class="code-fold"><summary>コードを見る（67 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/health.test.mjs">// 練習問題2 用: health.mjs のテスト。アプリに組み込んで、fetch で確かめる
+// 使い方: node --test health.test.mjs
+//   模範解答を試す: MODULE=../solutions/health.mjs node --test health.test.mjs
+import { test, before, after } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import path from &#x27;node:path&#x27;;
+import { pathToFileURL } from &#x27;node:url&#x27;;
+import express from &#x27;express&#x27;;
+
+const { createHealthRouter } = await import(pathToFileURL(path.resolve(import.meta.dirname, process.env.MODULE ?? &#x27;./health.mjs&#x27;)).href);
+
+let ready = true;
+const app = express();
+app.set(&#x27;env&#x27;, &#x27;test&#x27;);
+app.use(createHealthRouter({ isReady: () =&gt; ready }));
+
+let server;
+let base;
+before(async () =&gt; {
+  await new Promise((resolve) =&gt; { server = app.listen(0, &#x27;127.0.0.1&#x27;, resolve); });
+  base = `http://127.0.0.1:${server.address().port}`;
+});
+after(async () =&gt; {
+  server.closeAllConnections();
+  await new Promise((resolve) =&gt; server.close(resolve));
+});
+
+const get = (url) =&gt; fetch(base + url, { signal: AbortSignal.timeout(2000) });
+
+test(&#x27;GET /healthz: 200 と { status: &quot;ok&quot; }&#x27;, async () =&gt; {
+  const res = await get(&#x27;/healthz&#x27;);
+  assert.equal(res.status, 200);
+  assert.deepEqual(await res.json(), { status: &#x27;ok&#x27; });
+});
+
+test(&#x27;GET /readyz: 準備ができていれば 200 と { status: &quot;ready&quot; }&#x27;, async () =&gt; {
+  ready = true;
+  const res = await get(&#x27;/readyz&#x27;);
+  assert.equal(res.status, 200);
+  assert.deepEqual(await res.json(), { status: &#x27;ready&#x27; });
+});
+
+test(&#x27;GET /readyz: 準備ができていなければ 503 と { status: &quot;not_ready&quot; }&#x27;, async () =&gt; {
+  ready = false;
+  const res = await get(&#x27;/readyz&#x27;);
+  assert.equal(res.status, 503);
+  assert.deepEqual(await res.json(), { status: &#x27;not_ready&#x27; });
+  ready = true;
+});
+
+test(&#x27;isReady はリクエストのたびに呼ぶ（作ったときの値で決めない）&#x27;, async () =&gt; {
+  ready = false;
+  assert.equal((await get(&#x27;/readyz&#x27;)).status, 503);
+  ready = true;
+  assert.equal((await get(&#x27;/readyz&#x27;)).status, 200);
+});
+
+test(&#x27;GET /healthz は、準備ができていなくても 200&#x27;, async () =&gt; {
+  ready = false;
+  assert.equal((await get(&#x27;/healthz&#x27;)).status, 200);
+  ready = true;
+});
+
+test(&#x27;どちらも Cache-Control: no-store を付ける&#x27;, async () =&gt; {
+  assert.equal((await get(&#x27;/healthz&#x27;)).headers.get(&#x27;cache-control&#x27;), &#x27;no-store&#x27;);
+  assert.equal((await get(&#x27;/readyz&#x27;)).headers.get(&#x27;cache-control&#x27;), &#x27;no-store&#x27;);
+});</pre></div></details></div>
+<div class="sample" id="f-exercises-mask-url-mjs"><h4>exercises/mask-url.mjs</h4><pre class="code js" data-cap="exercises/mask-url.mjs">// 練習問題3: ログに書く URL から、クエリの秘密の値を隠す関数を作ってください。
+// 要件は README にあります。
+// 確かめ方: node --test mask-url.test.mjs
+
+export function maskQuery(url, names = [&#x27;token&#x27;, &#x27;password&#x27;]) {
+  // ここを書く
+}</pre></div>
+<div class="sample" id="f-exercises-mask-url-test-mjs"><h4>exercises/mask-url.test.mjs</h4><pre class="code js" data-cap="exercises/mask-url.test.mjs">// 練習問題3 用: mask-url.mjs のテスト
+// 使い方: node --test mask-url.test.mjs
+//   模範解答を試す: MODULE=../solutions/mask-url.mjs node --test mask-url.test.mjs
+import { test } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import path from &#x27;node:path&#x27;;
+import { pathToFileURL } from &#x27;node:url&#x27;;
+
+const { maskQuery } = await import(pathToFileURL(path.resolve(import.meta.dirname, process.env.MODULE ?? &#x27;./mask-url.mjs&#x27;)).href);
+
+test(&#x27;クエリが無ければ、そのまま&#x27;, () =&gt; {
+  assert.equal(maskQuery(&#x27;/api/tasks&#x27;), &#x27;/api/tasks&#x27;);
+});
+
+test(&#x27;token と password の値を *** にする&#x27;, () =&gt; {
+  assert.equal(maskQuery(&#x27;/reset?token=dev-only-abc&#x27;), &#x27;/reset?token=***&#x27;);
+  assert.equal(maskQuery(&#x27;/login?user=alice&amp;password=dev-only&#x27;), &#x27;/login?user=alice&amp;password=***&#x27;);
+});
+
+test(&#x27;ほかの値と順番は変えない&#x27;, () =&gt; {
+  assert.equal(maskQuery(&#x27;/a?x=1&amp;token=t&amp;y=2&#x27;), &#x27;/a?x=1&amp;token=***&amp;y=2&#x27;);
+});
+
+test(&#x27;同じ名前が2つあれば、両方隠す。名前の大文字・小文字は区別しない&#x27;, () =&gt; {
+  assert.equal(maskQuery(&#x27;/a?token=1&amp;TOKEN=2&#x27;), &#x27;/a?token=***&amp;TOKEN=***&#x27;);
+});
+
+test(&#x27;隠す名前を渡せる&#x27;, () =&gt; {
+  assert.equal(maskQuery(&#x27;/a?code=123&amp;token=x&#x27;, [&#x27;code&#x27;]), &#x27;/a?code=***&amp;token=x&#x27;);
+});
+
+test(&#x27;エンコードされた値でも隠す。結果の文字は URL として正しい&#x27;, () =&gt; {
+  assert.equal(maskQuery(&#x27;/a?q=a%20b&amp;password=%E3%81%AD&#x27;), &#x27;/a?q=a+b&amp;password=***&#x27;);
+});</pre></div>
+<div class="sample" id="f-exercises-memory-task-repo-mjs"><h4>exercises/memory-task-repo.mjs</h4><pre class="code js" data-cap="exercises/memory-task-repo.mjs">// 練習問題6で使う、データの層（書き換えなくてよい）
+// 「どう覚えるか」だけを知っている。決まり（題名が重ならない、など）は、サービスの層で書く
+export function createMemoryTaskRepo(initial = []) {
+  const rows = new Map(initial.map((t) =&gt; [t.id, { ...t }]));
+  let nextId = Math.max(0, ...rows.keys()) + 1;
+  const copy = (t) =&gt; (t ? { ...t } : null);
+  return {
+    async list() {
+      return [...rows.values()].map(copy);
+    },
+    async get(id) {
+      return copy(rows.get(id));
+    },
+    async insert(fields) {
+      const task = { ...fields, id: nextId++ };
+      rows.set(task.id, task);
+      return copy(task);
+    },
+    async update(id, fields) {
+      const t = rows.get(id);
+      if (!t) return null;
+      Object.assign(t, fields, { id }); // id だけは変えさせない
+      return copy(t);
+    },
+    async remove(id) {
+      return rows.delete(id);
+    },
+  };
+}</pre></div>
+<div class="sample" id="f-exercises-request-logger-mjs"><h4>exercises/request-logger.mjs</h4><pre class="code js" data-cap="exercises/request-logger.mjs">// 練習問題7: リクエストごとのログを、応答の後に1行だけ書くミドルウェア
+// 要件は exercises/README.md の問題7です。確かめ方:
+//   $ node --test request-logger.test.mjs
+import crypto from &#x27;node:crypto&#x27;;
+
+/** クエリの秘密の値を [redacted] にした URL */
+export function redactUrl(originalUrl) {
+  return originalUrl; // ここを書く
+}
+
+export function requestLogger({ logger, now = () =&gt; performance.now(), genId = () =&gt; crypto.randomUUID() }) {
+  return (req, res, next) =&gt; {
+    // ここを書く: 今は、リクエストが来た時点で書いている。id も、子のロガーも無い
+    req.id = req.get(&#x27;x-request-id&#x27;) ?? genId();
+    logger.info({ method: req.method, url: req.originalUrl, status: res.statusCode }, &#x27;request&#x27;);
+    next();
+  };
+}</pre></div>
+<div class="sample" id="f-exercises-request-logger-test-mjs"><h4>exercises/request-logger.test.mjs</h4><details class="code-fold"><summary>コードを見る（128 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/request-logger.test.mjs">// 練習問題7のテスト
+// 使い方: node --test request-logger.test.mjs
+//         MODULE=../solutions/request-logger.mjs node --test request-logger.test.mjs   （解答例で確かめる）
+import { test, before, after, beforeEach } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import http from &#x27;node:http&#x27;;
+import path from &#x27;node:path&#x27;;
+import { pathToFileURL } from &#x27;node:url&#x27;;
+import express from &#x27;express&#x27;;
+
+const { requestLogger, redactUrl } = await import(pathToFileURL(path.resolve(import.meta.dirname, process.env.MODULE ?? &#x27;./request-logger.mjs&#x27;)).href);
+
+/** pino の代わりの、書いたものを覚えるだけのロガー */
+const records = [];
+function fakeLogger(bindings = {}) {
+  const write = (level) =&gt; (obj, msg) =&gt; records.push({ level, bindings, obj, msg });
+  return { child: (b) =&gt; fakeLogger({ ...bindings, ...b }), info: write(&#x27;info&#x27;), warn: write(&#x27;warn&#x27;), error: write(&#x27;error&#x27;), debug: write(&#x27;debug&#x27;) };
+}
+let clock = 0; // now() が返す値。ハンドラの中で進める
+
+const app = express();
+app.set(&#x27;env&#x27;, &#x27;test&#x27;);
+app.use(requestLogger({ logger: fakeLogger({ app: &#x27;test&#x27; }), now: () =&gt; clock, genId: () =&gt; &#x27;generated-id&#x27; }));
+app.get(&#x27;/ok&#x27;, (req, res) =&gt; {
+  clock += 12.4;
+  req.log.info({ step: 1 }, &#x27;ハンドラの中&#x27;);
+  res.json({ id: req.id });
+});
+app.get(&#x27;/missing&#x27;, (req, res) =&gt; res.status(404).json({ error: &#x27;not_found&#x27; }));
+app.get(&#x27;/boom&#x27;, () =&gt; {
+  throw new Error(&#x27;boom&#x27;);
+});
+app.get(&#x27;/hang&#x27;, (req, res) =&gt; res.write(&#x27;途中まで&#x27;)); // 終わらない
+const api = express.Router();
+api.get(&#x27;/x&#x27;, (req, res) =&gt; res.send(&#x27;x&#x27;));
+app.use(&#x27;/api&#x27;, api);
+// eslint-disable-next-line no-unused-vars
+app.use((err, req, res, next) =&gt; res.status(500).json({ error: &#x27;internal&#x27; }));
+
+let server;
+let base;
+before(async () =&gt; {
+  await new Promise((r) =&gt; {
+    server = app.listen(0, &#x27;127.0.0.1&#x27;, r);
+  });
+  base = `http://127.0.0.1:${server.address().port}`;
+});
+after(() =&gt; {
+  server.closeAllConnections();
+  server.close();
+});
+beforeEach(() =&gt; {
+  records.length = 0;
+  clock = 0;
+});
+
+const get = (url, headers = {}) =&gt; fetch(base + url, { headers, signal: AbortSignal.timeout(2000) });
+/** close の後に書かれるので、少し待ってから見る */
+const settle = () =&gt; new Promise((r) =&gt; setTimeout(r, 50));
+const requestLines = () =&gt; records.filter((r) =&gt; r.msg === &#x27;request&#x27;);
+
+test(&#x27;1. 応答の後に1行だけ。status と ms（四捨五入）&#x27;, async () =&gt; {
+  await (await get(&#x27;/ok&#x27;)).text();
+  await settle();
+  const lines = requestLines();
+  assert.equal(lines.length, 1);
+  assert.deepEqual(lines[0].obj, { method: &#x27;GET&#x27;, url: &#x27;/ok&#x27;, status: 200, ms: 12 });
+  assert.equal(lines[0].level, &#x27;info&#x27;);
+});
+
+test(&#x27;2. id が無ければ作り、X-Request-Id で返す。ログの bindings に reqId&#x27;, async () =&gt; {
+  const res = await get(&#x27;/ok&#x27;);
+  assert.equal(res.headers.get(&#x27;x-request-id&#x27;), &#x27;generated-id&#x27;);
+  assert.deepEqual(await res.json(), { id: &#x27;generated-id&#x27; });
+  await settle();
+  assert.deepEqual(requestLines()[0].bindings, { app: &#x27;test&#x27;, reqId: &#x27;generated-id&#x27; });
+});
+
+test(&#x27;3. 形の正しい X-Request-Id は使い、正しくないものは作り直す&#x27;, async () =&gt; {
+  assert.equal((await get(&#x27;/ok&#x27;, { &#x27;x-request-id&#x27;: &#x27;abc-123_x.y&#x27; })).headers.get(&#x27;x-request-id&#x27;), &#x27;abc-123_x.y&#x27;);
+  for (const bad of [&#x27;a b&#x27;, &#x27;x&#x27;.repeat(65), &#x27;&lt;script&gt;&#x27;, &#x27;&#x27;]) {
+    assert.equal((await get(&#x27;/ok&#x27;, { &#x27;x-request-id&#x27;: bad })).headers.get(&#x27;x-request-id&#x27;), &#x27;generated-id&#x27;, `「${bad}」`);
+  }
+});
+
+test(&#x27;4. ハンドラの中の req.log にも reqId が付く&#x27;, async () =&gt; {
+  await (await get(&#x27;/ok&#x27;, { &#x27;x-request-id&#x27;: &#x27;req-4&#x27; })).text();
+  const inner = records.find((r) =&gt; r.msg === &#x27;ハンドラの中&#x27;);
+  assert.ok(inner, &#x27;req.log が無い&#x27;);
+  assert.equal(inner.bindings.reqId, &#x27;req-4&#x27;);
+});
+
+test(&#x27;5. 4xx は warn、5xx は error&#x27;, async () =&gt; {
+  await (await get(&#x27;/missing&#x27;)).text();
+  await (await get(&#x27;/boom&#x27;)).text();
+  await settle();
+  assert.deepEqual(requestLines().map((r) =&gt; [r.obj.status, r.level]), [
+    [404, &#x27;warn&#x27;],
+    [500, &#x27;error&#x27;],
+  ]);
+});
+
+test(&#x27;6. 客が先に切ったら status は aborted（error）&#x27;, async () =&gt; {
+  await new Promise((resolve) =&gt; {
+    const req = http.get(`${base}/hang`, (res) =&gt; {
+      res.once(&#x27;data&#x27;, () =&gt; {
+        req.destroy();
+        resolve();
+      });
+    });
+  });
+  await settle();
+  const line = requestLines()[0];
+  assert.equal(line?.obj.status, &#x27;aborted&#x27;);
+  assert.equal(line.level, &#x27;error&#x27;);
+});
+
+test(&#x27;7. url は originalUrl で、秘密のクエリは隠す&#x27;, async () =&gt; {
+  await (await get(&#x27;/api/x?token=abc&amp;q=1&amp;Password=p&#x27;)).text();
+  await settle();
+  assert.equal(requestLines()[0].obj.url, &#x27;/api/x?token=[redacted]&amp;q=1&amp;Password=[redacted]&#x27;);
+});
+
+test(&#x27;8. redactUrl: クエリの無い URL、同じ名前が2回、名前が完全に同じものだけ&#x27;, () =&gt; {
+  assert.equal(redactUrl(&#x27;/a/b&#x27;), &#x27;/a/b&#x27;);
+  assert.equal(redactUrl(&#x27;/a?code=1&amp;code=2&#x27;), &#x27;/a?code=[redacted]&#x27;);
+  assert.equal(redactUrl(&#x27;/a?tokens=1&amp;mykey=2&#x27;), &#x27;/a?tokens=1&amp;mykey=2&#x27;);
+});</pre></div></details></div>
+<div class="sample" id="f-exercises-task-service-mjs"><h4>exercises/task-service.mjs</h4><pre class="code js" data-cap="exercises/task-service.mjs">// 練習問題6: タスクの決まりを、HTTP からもデータの置き場所からも切り離して書く
+// 要件は exercises/README.md の問題6です。確かめ方:
+//   $ node --test task-service.test.mjs
+// 今のひな形は、create と get だけが、決まりを確かめずに動きます。
+import { ConflictError, NotFoundError, ValidationError } from &#x27;./errors.mjs&#x27;;
+
+export function createTaskService({ repo, clock, maxDoing = 3, timeZone = &#x27;Asia/Tokyo&#x27; }) {
+  return {
+    async list({ status } = {}) {
+      return repo.list(); // ここを書く: status で絞り込み、id の順に並べる
+    },
+
+    async get(id) {
+      return repo.get(id); // ここを書く: 無ければ NotFoundError
+    },
+
+    async create({ title, dueDate } = {}) {
+      // ここを書く: title・dueDate の確かめ、同じ題名、時刻は clock() から
+      const now = new Date().toISOString();
+      return repo.insert({ title, status: &#x27;todo&#x27;, dueDate: dueDate ?? null, createdAt: now, updatedAt: now, completedAt: null, version: 1 });
+    },
+
+    async update(id, changes = {}) {
+      // ここを書く
+      throw new Error(&#x27;まだ作っていません&#x27;);
+    },
+
+    async remove(id) {
+      // ここを書く
+      throw new Error(&#x27;まだ作っていません&#x27;);
+    },
+  };
+}
+
+export { ConflictError, NotFoundError, ValidationError };</pre></div>
+<div class="sample" id="f-exercises-task-service-test-mjs"><h4>exercises/task-service.test.mjs</h4><details class="code-fold"><summary>コードを見る（135 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/task-service.test.mjs">// 練習問題6のテスト。HTTP もサーバも使わず、サービスの層だけを確かめる
+// 使い方: node --test task-service.test.mjs
+//         MODULE=../solutions/task-service.mjs node --test task-service.test.mjs   （解答例で確かめる）
+import { test } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import path from &#x27;node:path&#x27;;
+import { pathToFileURL } from &#x27;node:url&#x27;;
+
+const dir = path.dirname(path.resolve(import.meta.dirname, process.env.MODULE ?? &#x27;./task-service.mjs&#x27;));
+const { createTaskService } = await import(pathToFileURL(path.resolve(import.meta.dirname, process.env.MODULE ?? &#x27;./task-service.mjs&#x27;)).href);
+const { createMemoryTaskRepo } = await import(pathToFileURL(path.join(dir, &#x27;memory-task-repo.mjs&#x27;)).href);
+const { ConflictError, NotFoundError, ValidationError } = await import(pathToFileURL(path.join(dir, &#x27;errors.mjs&#x27;)).href);
+
+/** 進められる時計。本物の時刻を使わないので、いつ動かしても同じ結果になる */
+function fakeClock(iso) {
+  let t = Date.parse(iso);
+  const clock = () =&gt; new Date(t);
+  clock.advance = (ms) =&gt; {
+    t += ms;
+  };
+  return clock;
+}
+
+function setup({ now = &#x27;2026-11-05T03:00:00.000Z&#x27;, maxDoing } = {}) {
+  const repo = createMemoryTaskRepo();
+  const clock = fakeClock(now);
+  return { repo, clock, service: createTaskService({ repo, clock, maxDoing }) };
+}
+
+test(&#x27;1. 作る: 空白を取り、時刻は clock から。version は 1&#x27;, async () =&gt; {
+  const { service } = setup();
+  const t = await service.create({ title: &#x27;  牛乳  &#x27; });
+  assert.deepEqual(t, {
+    id: 1,
+    title: &#x27;牛乳&#x27;,
+    status: &#x27;todo&#x27;,
+    dueDate: null,
+    createdAt: &#x27;2026-11-05T03:00:00.000Z&#x27;,
+    updatedAt: &#x27;2026-11-05T03:00:00.000Z&#x27;,
+    completedAt: null,
+    version: 1,
+  });
+});
+
+test(&#x27;2. title は 1〜100 文字（ValidationError と field）&#x27;, async () =&gt; {
+  const { service } = setup();
+  for (const title of [&#x27;&#x27;, &#x27;   &#x27;, &#x27;あ&#x27;.repeat(101), undefined, 5]) {
+    await assert.rejects(service.create({ title }), (e) =&gt; e instanceof ValidationError &amp;&amp; e.field === &#x27;title&#x27;);
+  }
+});
+
+test(&#x27;3. 締め切りの「今日」は日本の日付（UTC の 20 時は、日本では次の日の朝 5 時）&#x27;, async () =&gt; {
+  const { service } = setup({ now: &#x27;2026-11-05T20:00:00.000Z&#x27; }); // 日本は 11 月 6 日
+  await assert.rejects(service.create({ title: &#x27;a&#x27;, dueDate: &#x27;2026-11-05&#x27; }), (e) =&gt; e instanceof ValidationError &amp;&amp; e.field === &#x27;dueDate&#x27;);
+  assert.equal((await service.create({ title: &#x27;b&#x27;, dueDate: &#x27;2026-11-06&#x27; })).dueDate, &#x27;2026-11-06&#x27;);
+});
+
+test(&#x27;4. 同じ題名の、終わっていないタスクは ConflictError。終わったものとは重なってよい&#x27;, async () =&gt; {
+  const { service } = setup();
+  const a = await service.create({ title: &#x27;牛乳&#x27; });
+  await assert.rejects(service.create({ title: &#x27;牛乳&#x27; }), ConflictError);
+  await service.update(a.id, { status: &#x27;done&#x27; });
+  assert.equal((await service.create({ title: &#x27;牛乳&#x27; })).id, 2);
+});
+
+test(&#x27;5. 無いものは NotFoundError（get・update・remove）&#x27;, async () =&gt; {
+  const { service } = setup();
+  await assert.rejects(service.get(9), NotFoundError);
+  await assert.rejects(service.update(9, { title: &#x27;x&#x27; }), NotFoundError);
+  await assert.rejects(service.remove(9), NotFoundError);
+});
+
+test(&#x27;6. 変える: updatedAt と version が進む。何も変わらなければ、そのまま&#x27;, async () =&gt; {
+  const { service, clock } = setup();
+  const t = await service.create({ title: &#x27;牛乳&#x27; });
+  clock.advance(60_000);
+  const u = await service.update(t.id, { title: &#x27;豆乳&#x27; });
+  assert.equal(u.title, &#x27;豆乳&#x27;);
+  assert.equal(u.version, 2);
+  assert.equal(u.updatedAt, &#x27;2026-11-05T03:01:00.000Z&#x27;);
+  assert.equal(u.createdAt, &#x27;2026-11-05T03:00:00.000Z&#x27;);
+  const same = await service.update(t.id, { title: &#x27;豆乳&#x27; });
+  assert.equal(same.version, 2);
+});
+
+test(&#x27;7. done にすると completedAt が入り、戻すと null&#x27;, async () =&gt; {
+  const { service, clock } = setup();
+  const t = await service.create({ title: &#x27;a&#x27; });
+  clock.advance(5_000);
+  assert.equal((await service.update(t.id, { status: &#x27;done&#x27; })).completedAt, &#x27;2026-11-05T03:00:05.000Z&#x27;);
+  assert.equal((await service.update(t.id, { status: &#x27;todo&#x27; })).completedAt, null);
+});
+
+test(&#x27;8. 完了したタスクは、status を戻すとき以外は変えられない&#x27;, async () =&gt; {
+  const { service } = setup();
+  const t = await service.create({ title: &#x27;a&#x27; });
+  await service.update(t.id, { status: &#x27;done&#x27; });
+  await assert.rejects(service.update(t.id, { title: &#x27;b&#x27; }), ConflictError);
+  const reopened = await service.update(t.id, { status: &#x27;todo&#x27;, title: &#x27;b&#x27; });
+  assert.equal(reopened.title, &#x27;b&#x27;);
+});
+
+test(&#x27;9. 作業中（doing）は同時に maxDoing 個まで&#x27;, async () =&gt; {
+  const { service } = setup({ maxDoing: 2 });
+  const ids = [];
+  for (const title of [&#x27;a&#x27;, &#x27;b&#x27;, &#x27;c&#x27;]) ids.push((await service.create({ title })).id);
+  await service.update(ids[0], { status: &#x27;doing&#x27; });
+  await service.update(ids[1], { status: &#x27;doing&#x27; });
+  await assert.rejects(service.update(ids[2], { status: &#x27;doing&#x27; }), ConflictError);
+  await service.update(ids[0], { status: &#x27;done&#x27; });
+  assert.equal((await service.update(ids[2], { status: &#x27;doing&#x27; })).status, &#x27;doing&#x27;);
+});
+
+test(&#x27;10. status の値の間違いは ValidationError&#x27;, async () =&gt; {
+  const { service } = setup();
+  const t = await service.create({ title: &#x27;a&#x27; });
+  await assert.rejects(service.update(t.id, { status: &#x27;later&#x27; }), (e) =&gt; e instanceof ValidationError &amp;&amp; e.field === &#x27;status&#x27;);
+});
+
+test(&#x27;11. 締め切りを過ぎたタスクも、締め切りを変えなければ題名を変えられる&#x27;, async () =&gt; {
+  const { service, clock } = setup();
+  const t = await service.create({ title: &#x27;a&#x27;, dueDate: &#x27;2026-11-05&#x27; });
+  clock.advance(2 * 24 * 60 * 60_000); // 2日後
+  assert.equal((await service.update(t.id, { title: &#x27;b&#x27;, dueDate: &#x27;2026-11-05&#x27; })).title, &#x27;b&#x27;);
+  await assert.rejects(service.update(t.id, { dueDate: &#x27;2026-11-06&#x27; }), ValidationError); // 過去の日付に変えるのはだめ
+});
+
+test(&#x27;12. 一覧: status で絞り込み、id の順。消すと一覧から消える&#x27;, async () =&gt; {
+  const { service } = setup();
+  for (const title of [&#x27;a&#x27;, &#x27;b&#x27;, &#x27;c&#x27;]) await service.create({ title });
+  await service.update(2, { status: &#x27;done&#x27; });
+  assert.deepEqual((await service.list({ status: &#x27;todo&#x27; })).map((t) =&gt; t.id), [1, 3]);
+  await service.remove(1);
+  assert.deepEqual((await service.list()).map((t) =&gt; t.id), [2, 3]);
+});</pre></div></details></div>
+<div class="sample" id="f-exercises-tasks-routes-mjs"><h4>exercises/tasks-routes.mjs</h4><pre class="code js" data-cap="exercises/tasks-routes.mjs">// 練習問題8: ルートの層。HTTP を読んで確かめ、サービスを呼び、応答の形にする
+// 要件は exercises/README.md の問題8です。確かめ方:
+//   $ node --test tasks-routes.test.mjs
+// 今は一覧だけを、確かめずに書いてあります。
+import express from &#x27;express&#x27;;
+import { z } from &#x27;zod&#x27;;
+import { HttpProblem } from &#x27;../../lib/problem.mjs&#x27;;
+import { ConflictError, NotFoundError, ValidationError } from &#x27;./errors.mjs&#x27;;
+
+z.config(z.locales.ja());
+
+export function createTasksRouter({ service }) {
+  const router = express.Router();
+
+  router.get(&#x27;/&#x27;, async (req, res) =&gt; {
+    res.json({ items: await service.list(req.query) }); // ここを書く: クエリを確かめる
+  });
+
+  // ここを書く: GET /:id、POST /、PATCH /:id、DELETE /:id
+
+  return router;
+}
+
+export function mapDomainErrors() {
+  // ここを書く: NotFoundError → 404、ConflictError → 409、ValidationError → 422
+  return (err, req, res, next) =&gt; next(err);
+}
+
+export { HttpProblem, ConflictError, NotFoundError, ValidationError, z };</pre></div>
+<div class="sample" id="f-exercises-tasks-routes-test-mjs"><h4>exercises/tasks-routes.test.mjs</h4><details class="code-fold"><summary>コードを見る（155 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/tasks-routes.test.mjs">// 練習問題8のテスト。本物のサービスの代わりに、呼ばれ方を覚える偽物を渡す
+// 使い方: node --test tasks-routes.test.mjs
+//         MODULE=../solutions/tasks-routes.mjs node --test tasks-routes.test.mjs   （解答例で確かめる）
+import { test, before, after, beforeEach } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import path from &#x27;node:path&#x27;;
+import { pathToFileURL } from &#x27;node:url&#x27;;
+import express from &#x27;express&#x27;;
+import { notFound, problemHandler } from &#x27;../../lib/problem.mjs&#x27;;
+
+const file = path.resolve(import.meta.dirname, process.env.MODULE ?? &#x27;./tasks-routes.mjs&#x27;);
+const { createTasksRouter, mapDomainErrors } = await import(pathToFileURL(file).href);
+const { ConflictError, NotFoundError, ValidationError } = await import(pathToFileURL(path.join(path.dirname(file), &#x27;errors.mjs&#x27;)).href);
+
+/** 偽物のサービス。calls に呼ばれ方を覚え、next に入れたものを返す（Error なら投げる） */
+const calls = [];
+let next;
+const task = { id: 7, title: &#x27;牛乳&#x27;, status: &#x27;todo&#x27; };
+const service = Object.fromEntries(
+  [&#x27;list&#x27;, &#x27;get&#x27;, &#x27;create&#x27;, &#x27;update&#x27;, &#x27;remove&#x27;].map((name) =&gt; [
+    name,
+    async (...args) =&gt; {
+      calls.push([name, ...args]);
+      if (next instanceof Error) throw next;
+      return next;
+    },
+  ]),
+);
+
+const app = express();
+app.set(&#x27;env&#x27;, &#x27;test&#x27;);
+app.use(express.json());
+app.use(&#x27;/api/tasks&#x27;, createTasksRouter({ service }));
+app.use(notFound());
+app.use(mapDomainErrors());
+app.use(problemHandler({ log: () =&gt; {} }));
+
+let server;
+let base;
+before(async () =&gt; {
+  await new Promise((r) =&gt; {
+    server = app.listen(0, &#x27;127.0.0.1&#x27;, r);
+  });
+  base = `http://127.0.0.1:${server.address().port}`;
+});
+after(() =&gt; {
+  server.closeAllConnections();
+  server.close();
+});
+beforeEach(() =&gt; {
+  calls.length = 0;
+  next = undefined;
+});
+
+async function call(method, url, body, type = &#x27;application/json&#x27;) {
+  const res = await fetch(base + url, {
+    method,
+    body: body === undefined ? undefined : typeof body === &#x27;string&#x27; ? body : JSON.stringify(body),
+    headers: body === undefined ? {} : { &#x27;content-type&#x27;: type },
+    signal: AbortSignal.timeout(2000),
+  });
+  const text = await res.text();
+  let json;
+  try {
+    json = JSON.parse(text);
+  } catch {}
+  return { status: res.status, type: (res.headers.get(&#x27;content-type&#x27;) ?? &#x27;&#x27;).split(&#x27;;&#x27;)[0], location: res.headers.get(&#x27;location&#x27;), json, text };
+}
+
+test(&#x27;1. 一覧: status をサービスに渡す。知らない名前・値は 400 で、サービスを呼ばない&#x27;, async () =&gt; {
+  next = [task];
+  const r = await call(&#x27;GET&#x27;, &#x27;/api/tasks?status=done&#x27;);
+  assert.equal(r.status, 200);
+  assert.deepEqual(r.json, { items: [task] });
+  assert.deepEqual(calls, [[&#x27;list&#x27;, { status: &#x27;done&#x27; }]]);
+  calls.length = 0;
+  assert.equal((await call(&#x27;GET&#x27;, &#x27;/api/tasks?status=later&#x27;)).status, 400);
+  assert.equal((await call(&#x27;GET&#x27;, &#x27;/api/tasks?stauts=done&#x27;)).status, 400);
+  assert.deepEqual(calls, []);
+});
+
+test(&#x27;2. 1件: id を数にして渡す。形の違う id は 404 で、サービスを呼ばない&#x27;, async () =&gt; {
+  next = task;
+  assert.equal((await call(&#x27;GET&#x27;, &#x27;/api/tasks/7&#x27;)).status, 200);
+  assert.deepEqual(calls, [[&#x27;get&#x27;, 7]]);
+  calls.length = 0;
+  for (const id of [&#x27;abc&#x27;, &#x27;0&#x27;, &#x27;01&#x27;, &#x27;1.5&#x27;]) assert.equal((await call(&#x27;GET&#x27;, `/api/tasks/${id}`)).status, 404, id);
+  assert.deepEqual(calls, []);
+});
+
+test(&#x27;3. 作る: 201 と Location。確かめた後の値を渡す&#x27;, async () =&gt; {
+  next = task;
+  const r = await call(&#x27;POST&#x27;, &#x27;/api/tasks&#x27;, { title: &#x27;牛乳&#x27;, dueDate: null });
+  assert.equal(r.status, 201);
+  assert.equal(r.location, &#x27;/api/tasks/7&#x27;);
+  assert.deepEqual(calls, [[&#x27;create&#x27;, { title: &#x27;牛乳&#x27;, dueDate: null }]]);
+});
+
+test(&#x27;4. 形の間違い（型・知らない項目）は 422 で、サービスを呼ばない&#x27;, async () =&gt; {
+  for (const body of [{ title: 5 }, { title: &#x27;a&#x27;, id: 1 }, { title: &#x27;a&#x27;, owner: &#x27;x&#x27; }, []]) {
+    const r = await call(&#x27;POST&#x27;, &#x27;/api/tasks&#x27;, body);
+    assert.equal(r.status, 422, JSON.stringify(body));
+    assert.equal(r.type, &#x27;application/problem+json&#x27;);
+  }
+  assert.deepEqual(calls, []);
+});
+
+test(&#x27;5. 決まりの確かめ（空白だけの title）はサービスに任せる。ValidationError は 422 と pointer&#x27;, async () =&gt; {
+  next = new ValidationError(&#x27;title は 1〜100 文字です&#x27;, &#x27;title&#x27;);
+  const r = await call(&#x27;POST&#x27;, &#x27;/api/tasks&#x27;, { title: &#x27;   &#x27; });
+  assert.deepEqual(calls, [[&#x27;create&#x27;, { title: &#x27;   &#x27; }]]);
+  assert.equal(r.status, 422);
+  assert.deepEqual(r.json.errors, [{ pointer: &#x27;#/title&#x27;, detail: &#x27;title は 1〜100 文字です&#x27; }]);
+});
+
+test(&#x27;6. JSON でないボディは 415（POST・PATCH）&#x27;, async () =&gt; {
+  assert.equal((await call(&#x27;POST&#x27;, &#x27;/api/tasks&#x27;, &#x27;title=a&#x27;, &#x27;application/x-www-form-urlencoded&#x27;)).status, 415);
+  assert.equal((await call(&#x27;PATCH&#x27;, &#x27;/api/tasks/7&#x27;, &#x27;x&#x27;, &#x27;text/plain&#x27;)).status, 415);
+  assert.deepEqual(calls, []);
+});
+
+test(&#x27;7. 変える: id と、確かめた後の変更を渡す&#x27;, async () =&gt; {
+  next = { ...task, status: &#x27;done&#x27; };
+  const r = await call(&#x27;PATCH&#x27;, &#x27;/api/tasks/7&#x27;, { status: &#x27;done&#x27; });
+  assert.equal(r.status, 200);
+  assert.deepEqual(calls, [[&#x27;update&#x27;, 7, { status: &#x27;done&#x27; }]]);
+  calls.length = 0;
+  assert.equal((await call(&#x27;PATCH&#x27;, &#x27;/api/tasks/7&#x27;, { version: 9 })).status, 422);
+  assert.deepEqual(calls, []);
+});
+
+test(&#x27;8. 消す: 204 で本文なし&#x27;, async () =&gt; {
+  const r = await call(&#x27;DELETE&#x27;, &#x27;/api/tasks/7&#x27;);
+  assert.equal(r.status, 204);
+  assert.equal(r.text, &#x27;&#x27;);
+  assert.deepEqual(calls, [[&#x27;remove&#x27;, 7]]);
+});
+
+test(&#x27;9. NotFoundError は 404、ConflictError は 409（detail はサービスの文）&#x27;, async () =&gt; {
+  next = new NotFoundError(&#x27;タスク 7 はありません&#x27;);
+  let r = await call(&#x27;GET&#x27;, &#x27;/api/tasks/7&#x27;);
+  assert.equal(r.status, 404);
+  assert.equal(r.json.detail, &#x27;タスク 7 はありません&#x27;);
+  next = new ConflictError(&#x27;作業中のタスクは 3 個までです&#x27;);
+  r = await call(&#x27;PATCH&#x27;, &#x27;/api/tasks/7&#x27;, { status: &#x27;doing&#x27; });
+  assert.equal(r.status, 409);
+  assert.equal(r.json.detail, &#x27;作業中のタスクは 3 個までです&#x27;);
+});
+
+test(&#x27;10. 知らないエラーは 500 で、中の文を見せない&#x27;, async () =&gt; {
+  next = new Error(&#x27;DB の接続が切れた&#x27;);
+  const r = await call(&#x27;DELETE&#x27;, &#x27;/api/tasks/7&#x27;);
+  assert.equal(r.status, 500);
+  assert.ok(!r.text.includes(&#x27;DB の接続&#x27;), r.text);
+});</pre></div></details></div>
+</article>
+</section>
+  </main>
+</div>
+
+<script src="../../../html-assets/course.js"></script>
+<script src="../../../html-assets/vendor/zod.js"></script>
+<script src="ch26.js"></script>
+</body>
+</html>

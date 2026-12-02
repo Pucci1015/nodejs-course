@@ -1,0 +1,1 @@
+- 動かす: タスクの決まりを、サービスだけで試す（2.2節）。完成例の `services/tasks.mjs`・`repositories/memory-tasks.mjs`・`errors.mjs` をそのまま動かし、題名の重なり・締め切り・版の確かめ・`doing` の上限を確かめます。出力は、同じコードを Node.js で動かしたものと同じであることを確かめました

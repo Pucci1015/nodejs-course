@@ -6,7 +6,11 @@
 | --- | --- |
 | `course.css` | 色（ライト・ダーク）、上の帯とタブ、目次、表・囲み・コード・ターミナル・図・練習問題・解答の見た目、「並べて見る」、用語の点線と説明 |
 | `course.js` | コードの色付けとコピー、ターミナルの再生、ステップで進む図、「手を動かす」の囲み、予想してから結果を出す表、用語の説明と用語集、「やった」「できた」の印、タブ・目次・「並べて見る」 |
-| `js-lab.js` | JavaScript をブラウザの中で動かす部品（第3部から）。Node.js と同じ形の表示（`inspect`）、ブラウザの中の REPL、コードを書き換えて動かす「▶ 動かす」 |
+| `js-lab.js` | JavaScript をブラウザの中で動かす部品（第3部から）。Node.js と同じ形の表示（`inspect`・`console.table`）、ブラウザの中の REPL、コードを書き換えて動かす「▶ 動かす」 |
+| `ts-lab.js` | TypeScript をページの中で動かす部品（第7部から）。`.ts` の「▶ 動かす」は Node.js の型の除去と同じく型を消してから動かし（enum などは Node.js と同じ SyntaxError）、「tsc で確かめる」は第7部の `tsconfig.base.json` と同じ設定で `npx tsc` と同じ形のエラーを出す。`.tsx` は第8部の設定（DOM の型・`react-jsx`・bundler）で確かめ、JSX は `React.createElement` にして動かす。`vendor/typescript.js`・`vendor/ts-libs.js`（と、使うパッケージの `vendor/ts-types-*.js`）の後、`js-lab.js` の前に読む |
+| `node-sqlite.js` | `node:sqlite` の `DatabaseSync` をブラウザで動かす写し（第29〜31章）。中身は `vendor/sql-wasm.js`。コードの中で `const { DatabaseSync } = await NodeSqlite.load();` |
+| `vendor/` | 教材が使う npm のパッケージ（zod・hono・drizzle-orm・sql.js・TypeScript・React）を、ブラウザで動く1つのファイルにしたもの（`vendor/README.md`） |
+| `gen/` | 章の Markdown から HTML 版を作るスクリプトと、手で書いた図・実験室・用語集（`gen/README.md`） |
 
 ## 章の側に置くもの
 
@@ -70,6 +74,9 @@ Course.init({ key: 'chNN', sims: SIMS, glossary: GLOSSARY });
 | ▶ 動かす | `<div class="runner" data-name="x.mjs"><textarea>コード</textarea></div>` | 「▶ 動かす」「元に戻す」と出力を作る。コードは `'use strict'` の async 関数として動かし、`console.log` などを左に経過時間を付けて出す。受け取られなかった例外・unhandled rejection も表示する |
 | 前に足すコード | `.runner` の中に `<script type="text/plain" class="prelude">…</script>` | コードの前に足して動かす（表示しない）。ブラウザに無いもの（`setImmediate`、小さな `EventEmitter` など）を用意する。中身は HTML としてエスケープしない |
 | `import` の行 | コードの中の `import { … } from 'node:…';` | ブラウザでは書けないので、動かす前に外す。使うものは前に足すコードで用意する |
+| パッケージの import | `.runner` に `data-libs="zod"` か `data-libs="react=React react-dom/client=ReactDOMClient"` | 名前だけなら、その import の行を外す（`vendor/` で先に読んだものを使う）。`名前=グローバル` なら、`import { useState } from 'react'` を `const { useState } = React;` に変える |
+| いくつものファイル | `.runner` の中に `<textarea data-file="src/App.tsx">` を並べる | ファイルのタブを作り、最後の（か `data-entry` の）ファイルから動かす。`./` の import と export は、ページの中でつなぐ。「tsc で確かめる」は全部のファイルをまとめて確かめる |
+| 画面 | `.runner` に `data-dom`（と、あれば中に `<template class="dom">` の HTML） | 出力の上に画面の場所を作る。コードの中の `document.getElementById('root')` はその場所を返す。もう一度動かすと、前の React の画面は `unmount` してから作り直す。`data-cmd` は出力の1行目に出すコマンド |
 | 関数 | `JsLab.inspect(値)`・`JsLab.logFormat([引数...])` | 章の実験室で、値を Node.js と同じ形で表示する |
 
 ## 並べて見る

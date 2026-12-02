@@ -1,0 +1,2003 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<!-- この HTML は ch61-docker の README.md・exercises・solutions・samples から作ったものです。
+     中身を直すときは、まず Markdown とコードを直し、HTML にも同じ変更を入れてください（html/README.md）。
+     共通の見た目と動きは ../../../html-assets/、この章だけのものは ch61.css・ch61.js にあります。 -->
+<title>第61章 Docker でコンテナ化</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+JP:wght@400;500;700&family=JetBrains+Mono:wght@400;600&display=swap">
+
+<link rel="stylesheet" href="../../../html-assets/course.css">
+<link rel="stylesheet" href="ch61.css">
+</head>
+<body>
+<header class="top">
+  <div class="top-inner">
+    <div class="crumb">第12部 デプロイと運用 ／ ch61-docker</div>
+    <div class="title-row">
+      <h1>第61章 Docker でコンテナ化</h1>
+      <div class="progress" title="「やった」「できた」に付けた印の数（このブラウザにだけ保存されます）">
+        <span class="bar"><i id="prog-bar"></i></span><span id="prog-text">0 / 0</span>
+      </div>
+    </div>
+    <nav class="tabs" aria-label="ページの切り替え">
+      <a href="#text" data-tab="text">本文</a>
+      <a href="#exercises" data-tab="exercises">練習問題と解答</a>
+      <a href="#samples" data-tab="samples">サンプルのコード</a>
+    </nav>
+  </div>
+</header>
+
+<div class="wrap">
+  <div class="toc-col">
+    <button class="btn toc-toggle" id="toc-toggle" aria-expanded="false" aria-controls="toc">目次を開く</button>
+    <nav class="toc" id="toc" aria-label="目次"><ol id="toc-list"></ol></nav>
+  </div>
+  <main>
+<section class="view" id="view-text" data-view="text">
+<article>
+<h2 id="intro" data-toc="はじめに">はじめに</h2>
+<p class="lead">第6部 第32章では、PostgreSQL と Redis を Docker で動かしました。この章では、<strong>自分のアプリ</strong>をコンテナのイメージにします。イメージにすると、「自分の Mac では動くのに、サーバでは動かない」が減り、同じものを手元でもクラウドでも動かせます。Dockerfile を少しずつ直しながら、レイヤーとキャッシュ、マルチステージ、<code>docker stop</code> とシグナル、root で動かさないこと、ヘルスチェック、秘密の値をイメージに入れないこと、CPU の種類の違い、Compose でデータベースと一緒に動かす方法を、手を動かして確かめます。</p>
+<div class="tbl"><table><tr><th>項目</th><th>内容</th></tr><tr><td>所要時間の目安</td><td>5〜6時間</td></tr><tr><td>前提</td><td>第60章、第6部 第32章（Docker Desktop・<code>docker compose</code>・<code>psql</code>）、第3部 第16章（シグナルと終了コード）</td></tr><tr><td>この章のゴール</td><td>Dockerfile を書いて、自分のアプリのイメージを作り、動かせる / コンテナの中では <code>0.0.0.0</code> で待つ理由を説明できる / キャッシュが効く順番に Dockerfile を書ける / マルチステージで、型を確かめ、本番で要るものだけのイメージにできる / exec の形の <code>CMD</code> で、<code>docker stop</code> がすぐ終わるようにできる / <code>USER</code>・<code>HEALTHCHECK</code> を付け、秘密の値をイメージに入れない / Compose でアプリとデータベースを一緒に動かせる</td></tr></table></div>
+<div class="tbl"><table><tr><th>フォルダ</th><th>中身</th></tr><tr><td><a href="#samples">samples/</a></td><td>コンテナにする小さな API（<code>app/</code>）、途中の Dockerfile（<code>steps/</code>）、<code>compose.yaml</code></td></tr><tr><td><a href="#exercises">exercises/</a></td><td>練習問題（テストで確かめる）</td></tr><tr><td><a href="#exercises">solutions/</a></td><td>模範解答</td></tr></table></div>
+<div class="note">
+<span class="note-title">このページの使い方</span>
+<ul>
+<li>このページは、章の <code>README.md</code>・練習問題・模範解答・サンプルを1つにまとめ、<strong>動く図</strong>、<strong>試せる部品</strong>、<strong>実行結果の再生</strong>を足したものです。黒い枠の「ターミナル」は、<b>▶ 動かす</b>を押すと、コマンドを打って結果が出る様子を再生します。本物ではないので、<strong>実際の Mac のターミナルでも必ず打ってください</strong>。</li>
+<li>「手を動かす」と練習問題には印（<b>やった</b> / <b>できた</b>）を付けられます。印はこのブラウザにだけ保存されます。</li>
+<li>「式と結果」の表は、<b>予想してから押す</b>で結果が出ます。先に自分で予想するか、REPL に打ってから押してください。</li>
+<li>点線が付いた語に触れると、短い説明が出ます。上のタブの「用語集」で一覧を見られます。</li>
+<li>広い画面では、タブの右の<b>本文と並べて見る</b>で、左に本文、右に練習問題を並べられます。</li>
+</ul>
+</div>
+<div class="note tip"><span class="note-title">読み方</span><ul><li>この章のコマンドは、<code>~/dev/part12/ch61-docker/</code> で実行します。最初に、コンテナにするアプリを、章のフォルダにコピーします。以降の <code>docker build</code> は、コピーした <code>app/</code> の中で打ちます。
+<pre class="code sh">$ cd ~/dev/part12/ch61-docker
+$ cp -R samples/app app
+$ rm app/Dockerfile app/.dockerignore     # この2つは、自分で書く
+$ cd app
+$ npm ci</pre></li><li>Docker Desktop（か OrbStack）を、第6部 第32章 2節の手順で入れて、動かしておきます。<code>docker version</code> で、Client と Server の両方の版が出れば準備できています。</li><li>アプリはポート <strong>9817</strong> で待ちます（コンテナの中も外も）。9節の Compose の PostgreSQL は、ポートを Mac に出さないので、第6部の PostgreSQL（5433）とはぶつかりません。</li><li>本文の出力は、執筆の環境（x86_64 の Linux）のものです。Mac（Apple Silicon）では、<code>arch</code> が <code>arm64</code>、イメージの大きさが少し違うなど、数字が変わります（8節）。</li></ul></div>
+<h3 id="later">この章で学ぶことを、後でどこで使うか</h3>
+<div class="tbl"><table><tr><th>この章で学ぶこと</th><th>後で使う場面</th></tr><tr><td>Dockerfile・<code>.dockerignore</code>・マルチステージ（2〜4節）</td><td>第62章（PaaS がこの Dockerfile で build する）、成果物（API と画面を1つのイメージに）</td></tr><tr><td>exec の形の <code>CMD</code>・PID 1・<code>docker stop</code>（5節）</td><td>第62章（デプロイのたびに止められる）、第64章（ワーカーのコンテナ）</td></tr><tr><td><code>USER</code>・<code>HEALTHCHECK</code>・秘密の値を入れない（6・7節）</td><td>第62章、成果物</td></tr><tr><td>CPU の種類（8節）</td><td>第62章（Mac で作り、amd64 のサーバで動かす）</td></tr><tr><td>Compose でまとめて動かす（9節）</td><td>第64章（ワーカーと Redis）、第66章（複数のアプリとロードバランサ）、成果物（本番に近い環境で E2E）</td></tr></table></div>
+<h2 id="s1" data-toc="1. コンテナとイメージ">1. コンテナとイメージ</h2>
+<p>第6部 第32章 1節の復習です。</p>
+<div class="tbl"><table><tr><th>言葉</th><th>意味</th><th>たとえ</th></tr><tr><td><strong>イメージ</strong>（image）</td><td>アプリを動かすのに要るもの（OS の小さな部分、Node.js、パッケージ、自分のコード）を固めたもの。読むだけで、変わらない</td><td>料理のレシピと材料を1箱にしたもの</td></tr><tr><td><strong>コンテナ</strong>（container）</td><td>イメージから起動した、動いているもの。1つのイメージから、いくつでも起動できる</td><td>箱から作った料理</td></tr><tr><td><strong>Dockerfile</strong></td><td>イメージの作り方を書いたテキスト</td><td>レシピ</td></tr><tr><td><strong>レイヤー</strong>（layer）</td><td>Dockerfile の命令ごとにできる、ファイルの差分。積み重ねて1つのイメージになる</td><td>料理の手順ごとの途中の状態</td></tr><tr><td><strong>レジストリ</strong>（registry）</td><td>イメージを置いておく場所（Docker Hub、GitHub Container Registry など）</td><td>箱の倉庫</td></tr></table></div>
+<p><strong>Flask では</strong>: Python の venv は、プロジェクトごとに <strong>Python のパッケージだけ</strong>を分けました。Python そのものや、OS のライブラリ（<code>libpq</code> など）は、その PC のものを使います。だから「自分の Mac では動くのに、サーバでは動かない」が起きます。コンテナは、<strong>OS の小さな部分から Node.js・パッケージ・コードまで</strong>を丸ごと固めるので、どこでも同じものが動きます。</p>
+<p>コンテナは、<strong>仮想マシン</strong>（VM。PC の中にもう1台の PC を作るもの）とは違い、Linux のカーネル（OS の中心）を、動かしている機械と共有します。だから軽く、1秒もかからずに起動します。Mac は Linux ではないので、Docker Desktop は、Mac の中に小さな Linux の VM を1つ作り、その中でコンテナを動かしています。</p>
+<h2 id="s2" data-toc="2. 最初のイメージ">2. 最初のイメージ</h2>
+<h3 id="s2-1">2.1 コンテナにするアプリ</h3>
+<p><code>app/</code> は、第60章の <code>health.ts</code> を少し広げた小さな API です。中身はもう読めるはずなので、どんな動きかだけを表にします。</p>
+<div class="tbl"><table><tr><th>頼み</th><th>答え</th></tr><tr><td><code>GET /</code></td><td>あいさつと、Node.js の版・CPU の種類（<code>arch</code>）・ホスト名・ユーザー・pid・<code>NODE_ENV</code></td></tr><tr><td><code>GET /healthz</code></td><td><code>{&quot;status&quot;:&quot;ok&quot;}</code></td></tr><tr><td><code>GET /readyz</code></td><td>環境変数 <code>DATABASE_URL</code>・<code>REDIS_URL</code> があれば、届くかを確かめる（第60章 8節）</td></tr></table></div>
+<div class="tbl"><table><tr><th>環境変数</th><th>意味</th><th>既定</th></tr><tr><td><code>HOST</code>・<code>PORT</code></td><td>待つアドレスとポート</td><td><code>127.0.0.1</code>・<code>9817</code></td></tr><tr><td><code>DATABASE_URL</code>・<code>REDIS_URL</code></td><td><code>/readyz</code> で確かめるつなぎ先</td><td>無し（確かめない）</td></tr><tr><td><code>APP_VERSION</code></td><td><code>/</code> で見せる版</td><td><code>dev</code></td></tr></table></div>
+<p>まず、コンテナにせずに、Mac でそのまま動かしてみます。</p>
+<div class="sim" data-sim="te-s2-1-1"></div>
+<p>別のターミナルで <code>curl http://127.0.0.1:9817/</code> と打つと、<code>&quot;arch&quot;:&quot;arm64&quot;</code>、<code>&quot;user&quot;:&quot;alice&quot;</code> のように、Mac の情報が返ります。確かめたら <code>Ctrl+C</code> で止めます。</p>
+<h3 id="s2-2">2.2 手を動かす: Dockerfile を書いて build する</h3>
+<p><code>app/</code> に <code>Dockerfile</code> を作ります。</p>
+<pre class="code sh-file" data-cap="dockerfile">FROM node:24-bookworm-slim
+WORKDIR /app
+COPY . .
+RUN npm ci
+CMD [&quot;node&quot;, &quot;src/server.ts&quot;]</pre>
+<div class="tbl"><table><tr><th>命令</th><th>意味</th></tr><tr><td><code>FROM node:24-bookworm-slim</code></td><td>土台にするイメージ。Node.js の公式のイメージの、24 の版、Debian 12（bookworm）の、小さい（slim）もの</td></tr><tr><td><code>WORKDIR /app</code></td><td>これから先の命令を、コンテナの中の <code>/app</code> で行う（無ければ作る）。<code>cd</code> のようなもの</td></tr><tr><td><code>COPY . .</code></td><td>build に渡したフォルダ（<strong>ビルドコンテキスト</strong>）の中身を、コンテナの今のフォルダ（<code>/app</code>）にコピーする</td></tr><tr><td><code>RUN npm ci</code></td><td>イメージを作るときに、コマンドを動かす（第3部 第14章の <code>npm ci</code>）</td></tr><tr><td><code>CMD [&quot;node&quot;, &quot;src/server.ts&quot;]</code></td><td>コンテナを起動したときに動かすコマンド</td></tr></table></div>
+<p>イメージを作ります。</p>
+<div class="sim" data-sim="te-s2-2-1"></div>
+<p>（出力の一部です。行の右の時間は省きました）</p>
+<div class="tbl"><table><tr><th>オプション</th><th>意味</th></tr><tr><td><code>docker build</code></td><td>Dockerfile からイメージを作る</td></tr><tr><td><code>-t ch61-app:v1</code></td><td>できたイメージに、名前（<code>ch61-app</code>）と<strong>タグ</strong>（<code>v1</code>。版の名札）を付ける</td></tr><tr><td>最後の <code>.</code></td><td>ビルドコンテキスト。今いるフォルダ（<code>app/</code>）の中身を Docker に渡す</td></tr></table></div>
+<p><code>[1/4]</code> のような番号が、Dockerfile の命令に1つずつ対応しています。これがレイヤーです。<code>transferring context: 37.59MB</code> は、ビルドコンテキストとして Docker に送った大きさです。中身のほとんどは、Mac で <code>npm ci</code> した <code>node_modules</code> です（3.2節で直します）。</p>
+<h3 id="s2-3">2.3 手を動かす: 起動する（<code>0.0.0.0</code> で待つ理由）</h3>
+<p>作ったイメージから、コンテナを起動します。</p>
+<div class="sim" data-sim="te-s2-3-1"></div>
+<div class="tbl"><table><tr><th>オプション</th><th>意味</th></tr><tr><td><code>docker run イメージ</code></td><td>イメージから、コンテナを1つ起動する</td></tr><tr><td><code>--rm</code></td><td>コンテナが終わったら、コンテナを消す（練習で、止めたものがたまらないように）</td></tr><tr><td><code>-p 127.0.0.1:9817:9817</code></td><td>Mac の <code>127.0.0.1</code> の 9817 番に来た通信を、コンテナの 9817 番に渡す（<code>Mac 側:コンテナ側</code>）。<code>127.0.0.1:</code> を付けると、Mac の中からだけ届く</td></tr></table></div>
+<p>別のターミナルで頼むと、つながりません。</p>
+<div class="sim" data-sim="te-s2-3-2"></div>
+<p>コンテナは、自分専用の<strong>網</strong>（ネットワーク）を持っています。コンテナの中の <code>127.0.0.1</code> は「コンテナ自身」で、Mac の <code>127.0.0.1</code> とは別物です。<code>-p</code> で渡された通信は、コンテナの外側の口（コンテナの網のアドレス）に届くので、<code>127.0.0.1</code> だけで待っているアプリには届きません。</p>
+<p><code>Ctrl+C</code> で止め（止まらなければ、別のターミナルで <code>docker ps</code> で名前を見て <code>docker stop 名前</code>）、今度は <code>-e</code>（環境変数を渡すオプション）で <code>HOST=0.0.0.0</code> を渡します。<code>0.0.0.0</code> は「どの口に来たものも受ける」です。</p>
+<div class="sim" data-sim="te-s2-3-3"></div>
+<div class="sim" data-sim="te-s2-3-4"></div>
+<div class="tbl"><table><tr><th>見えたもの</th><th>意味</th></tr><tr><td><code>pid: 1</code></td><td>コンテナの中では、アプリが最初のプロセス（<strong>PID 1</strong>）。5節で大事になる</td></tr><tr><td><code>hostname</code></td><td>コンテナの ID の頭。コンテナごとに違う</td></tr><tr><td><code>user: root</code></td><td>コンテナの中の管理者で動いている。6節で直す</td></tr><tr><td><code>env: (なし)</code></td><td><code>NODE_ENV</code> が無い。第60章 1節のとおり、本番では付ける</td></tr></table></div>
+<p>この教材の決まり「サーバは <code>127.0.0.1</code> で待つ」は、<strong>Mac の上で</strong>動かすときの決まりです。コンテナの中では <code>0.0.0.0</code> で待ち、外にどこまで出すかは <code>-p 127.0.0.1:…</code> で決めます。</p>
+<p><code>Ctrl+C</code> で止めておきます。</p>
+<h2 id="s3" data-toc="3. レイヤーとキャッシュ">3. レイヤーとキャッシュ</h2>
+<h3 id="s3-1">3.1 手を動かす: ソースを1行変えて build し直す</h3>
+<p><code>src/server.ts</code> の最後に、コメントを1行足して（<code>// 1行足した</code>）、もう一度 build します。<code>--progress=plain</code> は、途中の様子を省かずに全部出すオプションです。</p>
+<div class="sim" data-sim="te-s3-1-1"></div>
+<p><code>WORKDIR</code> は <code>CACHED</code>（前に作ったレイヤーを使い回した）ですが、<code>COPY . .</code> から先は作り直しになり、<code>npm ci</code> がもう一度動きました。Docker は、命令ごとに「前と同じ材料か」を調べ、<strong>1つ変わったら、そこから先は全部作り直す</strong>からです。<code>COPY . .</code> の材料には <code>src/server.ts</code> も入っているので、1行変えただけで、パッケージを入れ直すことになりました。</p>
+<p>変わりにくいもの（<code>package.json</code>・<code>package-lock.json</code>）を先にコピーして <code>npm ci</code> し、変わりやすいもの（<code>src/</code>）を後でコピーします。Dockerfile を次のように直します。</p>
+<pre class="code sh-file" data-cap="dockerfile">FROM node:24-bookworm-slim
+WORKDIR /app
+COPY package.json package-lock.json ./
+RUN npm ci
+COPY src ./src
+CMD [&quot;node&quot;, &quot;src/server.ts&quot;]</pre>
+<p>一度 build してから、また <code>src/server.ts</code> を1行変えて build します。</p>
+<div class="sim" data-sim="te-s3-1-2"></div>
+<p><code>npm ci</code> が <code>CACHED</code> になり、build は1秒ほどで終わります。<code>&gt;&gt;</code> は、ファイルの最後に書き足す記号です（第1部 第1章）。足した行は、エディタで消しておきます。</p>
+<div class="tbl"><table><tr><th>命令の順番の決まり</th><th>理由</th></tr><tr><td>変わりにくいものを上に、変わりやすいものを下に</td><td>変わった所から下だけが作り直しになる</td></tr><tr><td><code>package.json</code> と <code>package-lock.json</code> だけを先にコピーして <code>npm ci</code></td><td>パッケージを変えない限り、<code>npm ci</code> を使い回せる</td></tr></table></div>
+<div class="fig" id="layer-lab">
+  <div class="fig-title">試す: どのファイルを変えると、どの命令から作り直しになるか</div>
+  <p class="fig-note">3.1節の2つの Dockerfile で、変えるファイルを選ぶと、<code>docker build --progress=plain</code> の各命令が <code>CACHED</code>（前のレイヤーを使い回す）か、作り直し（<code>DONE</code>）かが出ます。決まりは「命令ごとに材料が前と同じかを調べ、1つ変わったら、そこから先は全部作り直す」だけです。src/server.ts を変えたときの結果は、3.1節の本物の出力と同じです。</p>
+  <div class="row">
+    <label>Dockerfile <select id="layer-df"><option value="v1">直す前（COPY . . の後で npm ci）</option><option value="v2">直した後（package*.json を先に）</option></select></label>
+    <label>変えたファイル <select id="layer-change"><option value="src">src/server.ts を1行</option><option value="pkg">package.json（パッケージを足した）</option><option value="none">何も変えない</option></select></label>
+  </div>
+  <div class="verdict" id="layer-out" aria-live="polite" style="white-space: pre-wrap; font-family: var(--font-mono); font-size: 13px;"></div>
+</div>
+<h3 id="s3-2">3.2 手を動かす: <code>.dockerignore</code></h3>
+<p><code>docker build .</code> は、<code>.</code>（<code>app/</code> の中身）を全部 Docker に送ります。Mac で <code>npm ci</code> した <code>node_modules</code> も送られます。これには3つの問題があります。</p>
+<ul><li>送るのに時間がかかる（<code>node_modules</code> は数十 MB〜数百 MB）</li><li><code>COPY . .</code> のときに、Mac 用のファイルがイメージに入る（C++ で書かれたパッケージは、Mac 用と Linux 用で中身が違う。8節）</li><li><code>.env</code> のような秘密のファイルが、イメージに入る（7節）</li></ul>
+<p><code>app/</code> に <code>.dockerignore</code> を作り、送らないものを書きます。書き方は <code>.gitignore</code>（第1部 第3章）に似ています。</p>
+<pre class="code sh-file" data-cap="text"># Mac で入れた node_modules（CPU や OS が違う。イメージの中で npm ci する）
+node_modules
+# 秘密の値（イメージに入れない）
+.env
+.env.*
+!.env.example
+# Git の履歴、テストやビルドが作るもの
+.git
+coverage
+dist
+**/*.log
+# Dockerfile そのもの（変えても、アプリの層を作り直さないように）
+Dockerfile
+.dockerignore</pre>
+<div class="tbl"><table><tr><th>書き方</th><th>意味</th></tr><tr><td><code>node_modules</code></td><td>その名前のファイルかフォルダ（中身も全部）を送らない</td></tr><tr><td><code>.env.*</code></td><td><code>*</code> は <code>/</code> 以外の0文字以上。<code>.env.local</code>・<code>.env.production</code> など</td></tr><tr><td><code>!.env.example</code></td><td><code>!</code> は「やっぱり送る」。前の行で除いたものを戻す</td></tr><tr><td><code>**/*.log</code></td><td><code>**</code> は、どの深さのフォルダでも。<code>*.log</code> だけだと、いちばん上のフォルダのものだけ</td></tr></table></div>
+<p><code>.gitignore</code> と違い、<code>*.log</code> は<strong>いちばん上だけ</strong>に当てはまります（Docker の決まり）。深い所まで除くときは <code>**/</code> を付けます。</p>
+<h2 id="s4" data-toc="4. マルチステージ">4. マルチステージ</h2>
+<p>v2 のイメージには、本番で要らないもの（TypeScript・型定義）が入っています（第60章 3節）。かといって、<code>npm ci --omit=dev</code> にすると、build の中で型を確かめられません。<strong>マルチステージ</strong>（multi-stage）の build では、1つの Dockerfile に <code>FROM</code> を何回も書き、前の段階で作ったものから、必要なものだけを次の段階にコピーします。</p>
+<h3 id="s4-1">4.1 手を動かす: 型を確かめて、要るものだけを残す</h3>
+<p><code>Dockerfile</code> を次のように書き直します。</p>
+<pre class="code sh-file" data-cap="dockerfile"># 1つ目の段階（build）: 全部のパッケージを入れて、型を確かめ、本番で要らないものを消す
+FROM node:24-bookworm-slim AS build
+WORKDIR /app
+COPY package.json package-lock.json ./
+RUN npm ci
+COPY tsconfig.json ./
+COPY src ./src
+RUN npm run typecheck
+RUN npm prune --omit=dev
+
+# 2つ目の段階（本番）: 動かすのに要るものだけを、build からコピーする
+FROM node:24-bookworm-slim
+ENV NODE_ENV=production
+WORKDIR /app
+COPY --from=build /app/package.json ./
+COPY --from=build /app/node_modules ./node_modules
+COPY --from=build /app/src ./src
+USER node
+ENV HOST=0.0.0.0 PORT=9817
+EXPOSE 9817
+HEALTHCHECK --interval=10s --timeout=3s --start-period=5s --retries=3 \
+  CMD [&quot;node&quot;, &quot;-e&quot;, &quot;fetch(&#x27;http://127.0.0.1:9817/healthz&#x27;).then((r) =&gt; process.exit(r.ok ? 0 : 1), () =&gt; process.exit(1))&quot;]
+CMD [&quot;node&quot;, &quot;src/server.ts&quot;]</pre>
+<div class="tbl"><table><tr><th>命令</th><th>意味</th></tr><tr><td><code>FROM … AS build</code></td><td>段階に <code>build</code> という名前を付ける</td></tr><tr><td><code>RUN npm run typecheck</code></td><td><code>tsc</code> で型を確かめる。エラーがあれば、build がそこで失敗する（壊れたイメージを作らない）</td></tr><tr><td><code>RUN npm prune --omit=dev</code></td><td><code>node_modules</code> から、<code>devDependencies</code> を消す</td></tr><tr><td><code>COPY --from=build …</code></td><td>前の段階の中のファイルをコピーする。最後の段階には、build の段階の <code>npm</code> のキャッシュや TypeScript は入らない</td></tr><tr><td><code>ENV NODE_ENV=production</code></td><td>環境変数を、イメージに書いておく（第60章 1節）。秘密でない値だけ（7節）</td></tr><tr><td><code>USER node</code>・<code>HEALTHCHECK</code>・<code>EXPOSE</code></td><td>6節で説明します</td></tr></table></div>
+<div class="sim" data-sim="te-s4-1-1"></div>
+<p><code>docker image ls</code> は、イメージの一覧を出すコマンドです。v3 は、TypeScript と npm のキャッシュが無い分、小さくなりました。大きさの多くは、土台の <code>node:24-bookworm-slim</code>（約 330 MB）です。小さいイメージは、レジストリへの送り受けが速く、入っているもの（脆弱性が見つかるかもしれないもの）も少なくなります。</p>
+<p><strong>BuildKit は、使わない段階を build しない</strong>ことにも気をつけます。最後の段階が <code>COPY --from=build</code> を1つも持たなければ、build の段階（型の確かめ）は飛ばされ、型のエラーがあってもイメージができてしまいます。練習問題8で、これを確かめます。</p>
+<h2 id="s5" data-toc="5. docker stop とシグナル">5. <code>docker stop</code> とシグナル</h2>
+<h3 id="s5-1">5.1 手を動かす: 止めるのにかかる時間を比べる</h3>
+<p><code>docker stop</code> は、コンテナの PID 1 に <code>SIGTERM</code> を送り、10 秒待っても終わらなければ <code>SIGKILL</code> を送ります（第60章 5節の流れの、Docker の部分）。<code>CMD</code> の書き方で、何が PID 1 になるかが変わります。<a href="#f-samples-steps-dockerfile-npm">steps/</a> の Dockerfile で比べます（<code>-f</code> は、使う Dockerfile を指定するオプション。<code>-d</code> は、コンテナを後ろで動かすオプション。<code>--name</code> は、コンテナに名前を付ける）。</p>
+<div class="sim" data-sim="te-s5-1-1"></div>
+<p><code>docker top</code> は、コンテナの中のプロセスを出すコマンドです（<code>-o pid,args</code> は出す列）。<code>time</code> は、後ろのコマンドにかかった時間を測ります（<code>total</code> が実際の時間）。<code>docker inspect --format</code> は、コンテナの情報から1つを取り出します。同じことを、ほかの2つでも行うと、次の表のようになりました。</p>
+<div class="tbl"><table><tr><th><code>CMD</code> の書き方</th><th>PID 1</th><th><code>docker stop</code></th><th>終了コード</th><th>アプリのログ</th></tr><tr><td><code>CMD node src/server.ts</code>（シェルの形）</td><td><code>/bin/sh</code></td><td>10.2 秒</td><td>137</td><td>何も出ない</td></tr><tr><td><code>CMD [&quot;npm&quot;, &quot;start&quot;]</code></td><td><code>npm</code></td><td>0.7 秒</td><td>1</td><td><code>npm error signal SIGTERM</code></td></tr><tr><td><code>CMD [&quot;node&quot;, &quot;src/server.ts&quot;]</code>（exec の形）</td><td><code>node</code></td><td>0.3 秒</td><td>0</td><td><code>SIGTERM を受け取りました。止めます</code>・<code>止まりました</code></td></tr></table></div>
+<div class="tbl"><table><tr><th>分かったこと</th><th>理由</th></tr><tr><td>シェルの形は、<code>sh</code> が PID 1 になり、<code>SIGTERM</code> を子に伝えない</td><td>アプリは止まる準備ができず、10 秒後に <code>SIGKILL</code>（137 = 128 + 9）で殺される。処理中のリクエストは切れる</td></tr><tr><td><code>npm start</code> は、npm が合図を伝えるが、エラーとして終わる</td><td>正しく止めても終了コードが 1 になり、ログにエラーが出る。npm を間に入れる理由が無い</td></tr><tr><td>exec の形で <code>node</code> を直接動かすと、アプリが <code>SIGTERM</code> を受け取る</td><td>第60章で書いた止め方（処理中を終えて、片付けて、終了コード 0）が、そのまま効く</td></tr></table></div>
+<p>確かめたら、<code>docker rm s-shell</code>（止めたコンテナを消す）で片付けます。</p>
+<h3 id="s5-2">5.2 PID 1 は特別</h3>
+<p>Linux では、PID 1 のプロセスは特別扱いされ、<strong>合図を受け取る処理（<code>process.on(&#x27;SIGTERM&#x27;, …)</code>）を書いていないと、<code>SIGTERM</code> で終わりません</strong>。ふつうのプロセスなら、受け取る処理が無ければ終わるのと違います。</p>
+<div class="sim" data-sim="te-s5-2-1"></div>
+<div class="tbl"><table><tr><th>やり方</th><th>意味</th></tr><tr><td>アプリで <code>SIGTERM</code> を受け取る（この章の <code>app/</code>）</td><td>いちばんよい。止め方を自分で決められる</td></tr><tr><td><code>docker run --init</code>（Compose では <code>init: true</code>）</td><td>小さな見張り役（tini）を PID 1 にして、合図を子に伝えさせる。受け取る処理が無いアプリにも効く</td></tr></table></div>
+<h2 id="s6" data-toc="6. 本番のイメージの決まり">6. 本番のイメージの決まり</h2>
+<p>4.1節の Dockerfile の、残りの命令です。</p>
+<div class="tbl"><table><tr><th>命令</th><th>意味</th><th>理由</th></tr><tr><td><code>USER node</code></td><td>これから先の命令と、コンテナの中のアプリを、<code>node</code> というユーザーで動かす（Node.js の公式のイメージに用意されている）</td><td>root で動かすと、アプリの弱点を突かれたときに、コンテナの中で何でもできてしまう。<code>/app</code> のファイルも書き換えられない</td></tr><tr><td><code>EXPOSE 9817</code></td><td>「このイメージは 9817 番で待つ」というメモ。これだけでは外に出ない（出すのは <code>-p</code>）</td><td>使う人と道具（PaaS）への説明</td></tr><tr><td><code>HEALTHCHECK … CMD …</code></td><td>Docker が、決まった間隔でこのコマンドを動かし、終了コード 0 なら healthy</td><td>第60章 8節。slim のイメージには <code>curl</code> が無いので、<code>node -e</code> と <code>fetch</code> で書く</td></tr></table></div>
+<p><code>HEALTHCHECK</code> のオプションは、<code>--interval</code>（何秒ごと）、<code>--timeout</code>（何秒で失敗とみなす）、<code>--start-period</code>（起動してから何秒は失敗を数えない）、<code>--retries</code>（何回続けて失敗したら unhealthy）です。</p>
+<h3 id="s6-1">6.1 手を動かす: healthy になるのを見る</h3>
+<div class="sim" data-sim="te-s6-1-1"></div>
+<div class="tbl"><table><tr><th>コマンド</th><th>意味</th></tr><tr><td><code>docker ps</code></td><td>動いているコンテナの一覧。<code>--format</code> で、出す項目を決める</td></tr><tr><td><code>docker exec コンテナ コマンド</code></td><td>動いているコンテナの中で、コマンドを動かす（<code>docker exec -it h3 sh</code> なら、中でシェルを使える）</td></tr></table></div>
+<p><code>user</code> が <code>node</code>、<code>env</code> が <code>production</code> になりました。<code>docker ps</code> の <code>(healthy)</code> は、ヘルスチェックが通っているという意味です。Docker（Compose を含む）は、unhealthy になっても<strong>起動し直しはしません</strong>。印を付けるだけです。印を見て動くのは、Compose の <code>depends_on</code>（9節）や、PaaS（第62章）です。</p>
+<h2 id="s7" data-toc="7. 秘密の値をイメージに入れない">7. 秘密の値をイメージに入れない</h2>
+<h3 id="s7-1">7.1 手を動かす: イメージから秘密の値を読む</h3>
+<p>やってはいけない例を、わざと作って確かめます。<a href="#f-samples-steps-dockerfile-secret">steps/Dockerfile.secret</a> は、<code>ARG</code>（build のときだけ渡す値）と <code>ENV</code> に、秘密の値を入れています。</p>
+<pre class="code sh-file" data-cap="dockerfile">FROM node:24-bookworm-slim
+ARG NPM_TOKEN
+ENV SESSION_SECRET=dev-only-session-secret-baked-into-image
+RUN echo &quot;token の長さ: ${#NPM_TOKEN}&quot;
+CMD [&quot;node&quot;, &quot;-e&quot;, &quot;console.log(&#x27;動きました&#x27;)&quot;]</pre>
+<div class="sim" data-sim="te-s7-1-1"></div>
+<div class="tbl"><table><tr><th>コマンド</th><th>意味</th></tr><tr><td><code>--build-arg 名前=値</code></td><td><code>ARG</code> に値を渡す</td></tr><tr><td><code>docker image inspect</code></td><td>イメージの設定を見る。<code>ENV</code> はここに残る</td></tr><tr><td><code>docker history --no-trunc</code></td><td>イメージのレイヤーを、作った命令ごとに出す（<code>--no-trunc</code> は、長くても省かない）。<code>ARG</code> の値も残る</td></tr></table></div>
+<p>イメージを手に入れた人（レジストリを読める人、イメージを書き出した人）は、だれでもこの値を読めます。後の段階で <code>ENV SESSION_SECRET=</code> と消しても、前のレイヤーには残っています。</p>
+<div class="tbl"><table><tr><th>秘密の値</th><th>渡し方</th></tr><tr><td>アプリが動くときに使う値（<code>SESSION_SECRETS</code>・<code>DATABASE_URL</code>）</td><td>コンテナを起動するときに <code>-e 名前=値</code>・<code>--env-file .env</code>（<code>.env</code> は Mac にだけ置き、<code>.dockerignore</code> でイメージに入れない）、Compose の <code>environment</code>、PaaS の環境変数（第62章）</td></tr><tr><td>build のときだけ使う値（私的なパッケージのトークン）</td><td><code>docker build --secret</code>（BuildKit の機能。レイヤーに残らない。この教材では使わない）</td></tr></table></div>
+<p>確かめたら、<code>docker image rm ch61-secret</code> で、このイメージを消しておきます。</p>
+<h2 id="s8" data-toc="8. Apple Silicon と CPU の種類">8. Apple Silicon と CPU の種類</h2>
+<p>イメージの中身は、<strong>CPU の種類</strong>（アーキテクチャ）ごとに違います。Apple Silicon の Mac は <code>arm64</code>（<code>aarch64</code> とも書く）、多くのサーバと Intel の Mac は <code>amd64</code>（<code>x86_64</code>・<code>x64</code> とも書く）です。</p>
+<div class="sim" data-sim="te-s8-1"></div>
+<p>執筆の環境は <code>amd64</code> だったので、こう出ました。Apple Silicon の Mac で build すると、<code>linux/arm64</code> になります。<code>/</code> の応答の <code>arch</code> も、<code>arm64</code> になります。</p>
+<div class="tbl"><table><tr><th>場面</th><th>起きること</th><th>どうするか</th></tr><tr><td>Node.js の公式のイメージ</td><td><code>arm64</code>・<code>amd64</code> の両方が用意されていて、build する機械に合うものが選ばれる</td><td>そのままでよい</td></tr><tr><td>Mac（arm64）で作ったイメージを、amd64 のサーバで動かす</td><td><code>exec format error</code> などで動かない</td><td><code>docker build --platform linux/amd64</code> で作る。Docker Desktop が CPU の違いを真似して動かすので、build が遅くなる</td></tr><tr><td>PaaS が、リポジトリから build する（第62章）</td><td>PaaS の機械（多くは amd64）で build される</td><td>Mac の CPU は関係ない。こちらがふつう</td></tr><tr><td>C++ で書かれた部分を持つパッケージ（<strong>ネイティブアドオン</strong>。画像の処理、一部のハッシュ関数など）</td><td>Mac 用・Linux 用、arm64 用・amd64 用で、中身が違う</td><td>Mac の <code>node_modules</code> をイメージに入れない（3.2節の <code>.dockerignore</code>）。イメージの中で <code>npm ci</code> する</td></tr></table></div>
+<p>この章のアプリ（express・pg・redis）は、どれも JavaScript だけで書かれているので、CPU の違いの影響を受けません。執筆の環境は x86_64 の Linux で、arm64 のイメージは作っていません。Apple Silicon の Mac では、<code>--platform</code> を付けない build で arm64 のイメージができ、そのまま動くはずです（Docker の公式の説明による）。</p>
+<h2 id="s9" data-toc="9. Compose でまとめて動かす">9. Compose でまとめて動かす</h2>
+<p>本番に近い形で試すには、アプリとデータベースを一緒に動かします。第6部 第32章で使った <strong>Compose</strong> に、自分のアプリの build を書きます。</p>
+<h3 id="s9-1">9.1 手を動かす: アプリと PostgreSQL</h3>
+<p>章のフォルダ（<code>~/dev/part12/ch61-docker</code>。<code>app/</code> の1つ上）に <code>compose.yaml</code> を作ります。</p>
+<pre class="code sh-file" data-cap="yaml">name: ch61
+services:
+  db:
+    image: postgres:18
+    environment:
+      POSTGRES_USER: app
+      POSTGRES_PASSWORD: dev-only-password
+      POSTGRES_DB: app
+    # ports を書かない: データベースは、同じ Compose の中（app）からだけ届く
+    healthcheck:
+      test: [&#x27;CMD&#x27;, &#x27;pg_isready&#x27;, &#x27;-U&#x27;, &#x27;app&#x27;, &#x27;-d&#x27;, &#x27;app&#x27;]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+  app:
+    build: ./app
+    environment:
+      # ホスト名 db は、上のサービスの名前。Compose が、同じ網の中で名前を引けるようにする
+      DATABASE_URL: postgres://app:dev-only-password@db:5432/app
+      APP_VERSION: compose
+    ports:
+      - &#x27;127.0.0.1:9817:9817&#x27;
+    depends_on:
+      db:
+        condition: service_healthy # db の healthcheck が通るまで、app を起動しない
+    restart: unless-stopped # 落ちたら起動し直す（docker compose stop で止めたときは、起動し直さない）</pre>
+<div class="tbl"><table><tr><th>書いたもの</th><th>意味</th></tr><tr><td><code>build: ./app</code></td><td>イメージを持ってくる（<code>image:</code>）代わりに、<code>./app</code> の Dockerfile で build する</td></tr><tr><td><code>db:5432</code></td><td>Compose は、サービスごとに名前（<code>db</code>・<code>app</code>）を付け、同じ網の中では、その名前で相手に届く。ポートは、コンテナの中の 5432</td></tr><tr><td><code>db</code> に <code>ports</code> が無い</td><td>Mac からはデータベースに届かない。届くのは <code>app</code> だけ（本番に近い）</td></tr><tr><td><code>depends_on</code> の <code>condition: service_healthy</code></td><td>db の <code>healthcheck</code> が通ってから app を起動する。起動の順番の問題（データベースがまだ準備中）を防ぐ</td></tr><tr><td><code>restart: unless-stopped</code></td><td>第60章 4.3節の見張り役。プロセスが終われば、Docker が起動し直す</td></tr></table></div>
+<div class="sim" data-sim="te-s9-1-1"></div>
+<div class="tbl"><table><tr><th>オプション</th><th>意味</th></tr><tr><td><code>up -d</code></td><td>全部のサービスを、後ろで起動する</td></tr><tr><td><code>--build</code></td><td><code>build:</code> のサービスのイメージを、作り直してから起動する</td></tr><tr><td><code>--wait</code></td><td>全部が running（healthcheck があれば healthy）になるまで待つ</td></tr></table></div>
+<h3 id="s9-2">9.2 手を動かす: データベースを止めてみる</h3>
+<div class="sim" data-sim="te-s9-2-1"></div>
+<p><code>docker compose logs</code> は、サービスの出力（ログ）を出すコマンドです（<code>--no-log-prefix</code> は、行の頭のサービス名を省く。<code>tail -1</code> は最後の1行だけ）。db が止まっている間、<code>/readyz</code> は 503 になり、アプリそのもの（<code>/healthz</code>）は動き続けました。db が戻ると、何もしなくても <code>/readyz</code> が ok に戻ります（プールが新しい接続を作る）。第60章 8節の「生きているか」と「準備ができているか」を分けた効き目です。</p>
+<p><code>docker compose down</code> は、コンテナと網を消します。ボリュームを書いていないので、データベースの中身も消えます（第6部の <code>compose.yaml</code> は、ボリュームでデータを残していました。練習問題7で足します）。</p>
+<h2 id="s10" data-toc="10. Flask との対応">10. Flask との対応</h2>
+<div class="tbl"><table><tr><th>Flask（Python）</th><th>この章（Node.js）</th></tr><tr><td><code>FROM python:3.13-slim</code></td><td><code>FROM node:24-bookworm-slim</code></td></tr><tr><td><code>COPY requirements.txt .</code> → <code>RUN pip install -r requirements.txt</code></td><td><code>COPY package.json package-lock.json ./</code> → <code>RUN npm ci</code></td></tr><tr><td><code>CMD [&quot;gunicorn&quot;, &quot;-b&quot;, &quot;0.0.0.0:8000&quot;, &quot;app:app&quot;]</code></td><td><code>CMD [&quot;node&quot;, &quot;src/server.ts&quot;]</code>（Node.js は本番のサーバを取り替えない。第60章 1節）</td></tr><tr><td>gunicorn が <code>SIGTERM</code> を受けて、ワーカーを止める</td><td>アプリが自分で <code>SIGTERM</code> を受けて止まる（5節）</td></tr><tr><td><code>.dockerignore</code> に <code>venv</code>・<code>__pycache__</code></td><td><code>.dockerignore</code> に <code>node_modules</code></td></tr></table></div>
+<h2 id="summary" data-toc="まとめ">まとめ</h2>
+<ul><li>イメージは、OS の小さな部分から Node.js・パッケージ・コードまでを固めたもの。Dockerfile の命令ごとにレイヤーができ、1つ変わると、そこから下は作り直しになる。</li><li>コンテナの中では <code>0.0.0.0</code> で待ち、外にどこまで出すかは <code>-p 127.0.0.1:…</code> で決める。</li><li><code>package.json</code> と <code>package-lock.json</code> を先にコピーして <code>npm ci</code> し、ソースは後で。<code>.dockerignore</code> で <code>node_modules</code>・<code>.env</code>・<code>.git</code> を送らない。</li><li>マルチステージで、前の段階で型を確かめ、最後の段階には本番で要るものだけをコピーする。使わない段階は build されない。</li><li><code>CMD</code> は exec の形で <code>node</code> を直接動かす。PID 1 は <code>SIGTERM</code> の受け取りを書かないと止まらない（<code>--init</code> でも防げる）。</li><li><code>USER node</code> で root で動かさない。<code>HEALTHCHECK</code> は <code>node -e</code> と <code>fetch</code> で。秘密の値は <code>ARG</code>・<code>ENV</code> に入れず、起動のときに渡す。</li><li>イメージは CPU の種類ごとに違う。Mac の <code>node_modules</code> を入れない。Compose で、アプリとデータベースを、healthcheck を待ってから起動する。</li></ul>
+<h2 id="practice" data-toc="練習問題へ">練習問題</h2>
+<p><a href="#exercises">exercises/README.md</a> にあります。8問です。</p>
+<h2 id="refs" data-toc="参考資料">参考資料</h2>
+<ul><li>Docker Docs「Dockerfile reference」: <a href="https://docs.docker.com/reference/dockerfile/" target="_blank" rel="noopener">https://docs.docker.com/reference/dockerfile/</a></li><li>Docker Docs「Building best practices」: <a href="https://docs.docker.com/build/building/best-practices/" target="_blank" rel="noopener">https://docs.docker.com/build/building/best-practices/</a></li><li>Docker Docs「Multi-stage builds」: <a href="https://docs.docker.com/build/building/multi-stage/" target="_blank" rel="noopener">https://docs.docker.com/build/building/multi-stage/</a></li><li>Docker Docs「Build context」（<code>.dockerignore</code>）: <a href="https://docs.docker.com/build/concepts/context/" target="_blank" rel="noopener">https://docs.docker.com/build/concepts/context/</a></li><li>Docker Docs「Multi-platform builds」: <a href="https://docs.docker.com/build/building/multi-platform/" target="_blank" rel="noopener">https://docs.docker.com/build/building/multi-platform/</a></li><li>Docker Docs「Compose file reference」: <a href="https://docs.docker.com/reference/compose-file/" target="_blank" rel="noopener">https://docs.docker.com/reference/compose-file/</a></li><li>Docker Docs「Build secrets」: <a href="https://docs.docker.com/build/building/secrets/" target="_blank" rel="noopener">https://docs.docker.com/build/building/secrets/</a></li><li>Node.js の公式のイメージ（Docker Hub）: <a href="https://hub.docker.com/_/node" target="_blank" rel="noopener">https://hub.docker.com/_/node</a></li><li>nodejs/docker-node「Docker and Node.js Best Practices」: <a href="https://github.com/nodejs/docker-node/blob/main/docs/BestPractices.md" target="_blank" rel="noopener">https://github.com/nodejs/docker-node/blob/main/docs/BestPractices.md</a></li></ul>
+<div class="pager"><a href="../../ch60-production/html/index.html">← 前: 第60章 本番環境の考え方</a><a href="../../ch62-cloud-deploy/html/index.html">次: 第62章 クラウドへのデプロイ →</a></div>
+</article>
+</section>
+<section class="view" id="view-exercises" data-view="exercises" hidden>
+<article>
+<h2 id="ex-top" data-toc="問題の一覧">第61章 練習問題</h2>
+<p>本文（<a href="#text">../README.md</a>）の「手を動かす」を終えてから取り組んでください。模範解答は <a href="#exercises">../solutions/README.md</a> にあります。
+この練習問題は <code>~/dev/part12/ch61-docker/exercises/</code> で行います。最初に <code>cd exercises</code> で移動してください。</p>
+<div class="tbl"><table class="ex-table"><tr><th>問題</th><th>種類</th><th>テーマ</th><th>本文の節</th></tr><tr><td><a href="#ex1">1</a></td><td><span class="badge b-basic">基本</span></td><td><code>.dockerignore</code> を書く</td><td>3.2</td></tr><tr><td><a href="#ex2">2</a></td><td><span class="badge b-basic">基本</span></td><td>Dockerfile を直す</td><td>2〜6</td></tr><tr><td><a href="#ex3">3</a></td><td><span class="badge b-basic">基本</span></td><td><code>HEALTHCHECK</code> で動かすコマンド</td><td>6</td></tr><tr><td><a href="#ex4">4</a></td><td><span class="badge b-basic">基本</span></td><td>考えて答える（調べる問題）</td><td>2〜8</td></tr><tr><td><a href="#ex5">5</a></td><td><span class="badge b-app">応用</span></td><td>Dockerfile を読む</td><td>2〜5</td></tr><tr><td><a href="#ex6">6</a></td><td><span class="badge b-app">応用</span></td><td>Dockerfile を点検する</td><td>3〜7</td></tr><tr><td><a href="#ex7">7</a></td><td><span class="badge b-app">応用</span></td><td>Compose でアプリ・PostgreSQL・Redis</td><td>9</td></tr><tr><td><a href="#ex8">8</a></td><td><span class="badge b-adv">発展</span></td><td>3つの段階の Dockerfile</td><td>4〜6</td></tr></table></div>
+<p><strong>発展</strong>（8）は、少し長めの問題です。できなくても次に進んでかまいません。</p>
+<p>問題4以外は、ファイルを書いて（直して）、<code>node --test ○○.test.ts</code> ですべてのテストが通れば完成です。直す前に失敗するテストの数は、それぞれの問題に書いてあります。</p>
+<ul><li>模範解答で試すには、<code>MODULE=../solutions/○○</code> を付けます（問題ごとに書いてあります）。</li><li>問題2・7・8のテストは、ふだんは Dockerfile や compose.yaml の<strong>中身だけ</strong>を確かめます。<code>DOCKER=1</code> を付けると、本当に build して動かして確かめます（Docker Desktop を動かしてから。数分かかります）。</li><li><a href="#f-exercises-typecheck-ts">typecheck.ts</a>・<a href="#f-exercises-dockerignore-match-ts">dockerignore-match.ts</a>・<a href="#f-exercises-dockerfile-text-ts">dockerfile-text.ts</a> は、テストの部品です。書き換えなくてかまいません。</li><li><a href="#f-exercises-app-image-test-ts">app/</a> と <a href="#f-exercises-broken-dockerfile">broken/</a> は、本文の <code>samples/app</code> と同じアプリです。<code>src/</code> は書き換えません。</li></ul>
+<div class="toolbar"><button class="btn" id="open-all">解答をすべて開く</button><button class="btn" id="close-all">解答をすべて閉じる</button></div>
+<div class="ex" id="ex1">
+<h3 data-toc="1 .dockerignore を書く"><span class="badge b-basic">基本</span>問題1 .dockerignore を書く<label class="check"><input type="checkbox" data-done="ex1">できた</label></h3>
+<div class="meta">本文 3.2 ／ 使うファイル: <a href="#f-exercises-app-image-test-ts">app/</a>、<a href="#f-exercises-dockerignore-test-ts">dockerignore.test.ts</a></div>
+<p><a href="#f-exercises-app-image-test-ts">app/</a> に <code>.dockerignore</code> を作ってください。次のものを送らず（イメージに入れず）、ほかは送ります。</p>
+<div class="tbl"><table><tr><th>送らない</th><th>送る</th></tr><tr><td><code>node_modules</code>（中身も）</td><td><code>package.json</code>・<code>package-lock.json</code>・<code>tsconfig.json</code></td></tr><tr><td><code>.env</code>・<code>.env.local</code>・<code>.env.production</code>（<code>.env</code> で始まるもの）</td><td><code>src/</code> の中身</td></tr><tr><td><code>.git</code>（中身も）</td><td><code>.env.example</code>（例のファイルだけは送る）</td></tr><tr><td><code>coverage</code>・<code>dist</code> の中身</td><td></td></tr><tr><td>どの深さのフォルダでも、<code>.log</code> で終わるファイル（<code>npm-debug.log</code>・<code>logs/app.log</code>）</td><td></td></tr></table></div>
+<pre class="code sh">$ node --test dockerignore.test.ts     # 書く前は 12 個が失敗
+$ MODULE=../solutions/app/.dockerignore node --test dockerignore.test.ts</pre>
+<details class="hint"><summary>ヒント</summary><div class="inner"><p> 本文 3.2節の表を見てください。<code>*.log</code> は、いちばん上のフォルダにしか当てはまりません。</p></div></details>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<pre class="code sh-file" data-cap="text">node_modules
+.env
+.env.*
+!.env.example
+.git
+coverage
+dist
+**/*.log
+Dockerfile
+.dockerignore</pre>
+<ul><li><code>.env</code> と <code>.env.*</code> の2行が要ります。<code>.env*</code> の1行でも <code>.env</code> と <code>.env.local</code> の両方に当てはまりますが、<code>.envrc</code> のような別のファイルまで除いてしまいます。</li><li><code>!.env.example</code> は、<code>.env.*</code> の<strong>後に</strong>書きます。後に書いた行が勝つからです。</li><li><code>*.log</code> だと <code>logs/app.log</code> を除けません。<code>.gitignore</code> の <code>*.log</code> はどの深さにも当てはまるので、ここが違います（Docker は Go 言語の <code>filepath.Match</code> という決まりで比べます）。</li><li><code>Dockerfile</code> と <code>.dockerignore</code> を除いても、<code>docker build</code> は困りません。Dockerfile は、ビルドコンテキストとは別に Docker に渡されます。除いておくと、Dockerfile のコメントを直しただけで <code>COPY . .</code> の層が作り直しになる、ということが起きません。</li></ul>
+<div class="ans-file" id="f-solutions-app-dockerignore"><pre class="code sh-file" data-cap="solutions/app/.dockerignore"># 第61章 練習問題1の模範解答
+# Mac で入れた node_modules（イメージの中で npm ci する）
+node_modules
+# 秘密の値。例のファイルだけは送る
+.env
+.env.*
+!.env.example
+# Git の履歴、テストやビルドが作るもの、ログ
+.git
+coverage
+dist
+**/*.log
+# Dockerfile そのもの
+Dockerfile
+.dockerignore</pre></div>
+</div></details>
+</div>
+<div class="ex" id="ex2">
+<h3 data-toc="2 Dockerfile を直す"><span class="badge b-basic">基本</span>問題2 Dockerfile を直す<label class="check"><input type="checkbox" data-done="ex2">できた</label></h3>
+<div class="meta">本文 2〜6 ／ 使うファイル: <a href="#f-exercises-broken-dockerfile">broken/Dockerfile</a>、<a href="#f-exercises-broken-test-ts">broken.test.ts</a></div>
+<p><a href="#f-exercises-broken-dockerfile">broken/Dockerfile</a> は、build も run もできますが、本番には出せません。次のようになるように直してください（1つの段階のままでかまいません）。</p>
+<ul><li><code>FROM</code> は <code>node:24-bookworm-slim</code></li><li><code>package.json</code> と <code>package-lock.json</code> を先にコピーしてから <code>npm ci</code>、その後で <code>src</code> をコピーする（<code>COPY . .</code> は使わない）</li><li><code>npm install</code> ではなく <code>npm ci --omit=dev</code></li><li><code>ENV</code> で <code>NODE_ENV=production</code> と <code>HOST=0.0.0.0</code></li><li><code>CMD</code> より前に <code>USER node</code></li><li><code>CMD</code> は exec の形で <code>[&quot;node&quot;, &quot;src/server.ts&quot;]</code></li></ul>
+<pre class="code sh">$ node --test broken.test.ts            # 直す前は 6 個が失敗（DOCKER=1 のテストは飛ばされる）
+$ DOCKER=1 node --test broken.test.ts   # 本当に build して、node ユーザー・production で答え、docker stop がすぐ終わるかを見る
+$ MODULE=../solutions/broken/Dockerfile node --test broken.test.ts</pre>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<pre class="code sh-file" data-cap="dockerfile">FROM node:24-bookworm-slim
+ENV NODE_ENV=production HOST=0.0.0.0
+WORKDIR /app
+COPY package.json package-lock.json ./
+RUN npm ci --omit=dev
+COPY src ./src
+EXPOSE 9817
+USER node
+CMD [&quot;node&quot;, &quot;src/server.ts&quot;]</pre>
+<div class="tbl"><table><tr><th>直す前</th><th>直した後</th><th>理由</th></tr><tr><td><code>FROM node</code></td><td><code>FROM node:24-bookworm-slim</code></td><td>版が無いと <code>latest</code>。build する日によって Node.js の版が変わる。slim は小さい</td></tr><tr><td><code>COPY . .</code> → <code>RUN npm install</code></td><td><code>COPY package*.json</code> → <code>RUN npm ci --omit=dev</code> → <code>COPY src</code></td><td>キャッシュが効く順番。<code>npm ci</code> はロックファイルのとおりに入れる（第3部 第14章）</td></tr><tr><td><code>NODE_ENV</code>・<code>HOST</code> 無し</td><td><code>ENV NODE_ENV=production HOST=0.0.0.0</code></td><td>本番の動き（第60章 1節）、コンテナの外から届く（本文 2.3節）</td></tr><tr><td><code>USER</code> 無し</td><td><code>USER node</code></td><td>root で動かさない（本文 6節）</td></tr><tr><td><code>CMD npm start</code></td><td><code>CMD [&quot;node&quot;, &quot;src/server.ts&quot;]</code></td><td>node が PID 1 になり、<code>SIGTERM</code> が届く（本文 5節）</td></tr></table></div>
+<ul><li>1つの段階なので、<code>npm ci --omit=dev</code> にしました。型の確かめは、CI（第11部 第59章）か、問題8のマルチステージで行います。</li><li><code>ENV</code> を <code>WORKDIR</code> より前に書いても後に書いても、動きは同じです。変わらないものなので、上のほうに書きました。</li></ul>
+<div class="ans-file" id="f-solutions-broken-dockerfile"><pre class="code sh-file" data-cap="solutions/broken/Dockerfile"># 第61章 練習問題2の模範解答
+# 修正: 版を決める（node だけだと latest。いつ build したかで中身が変わる）。slim は小さい
+FROM node:24-bookworm-slim
+# 修正: 本番の動きにする（第60章 1節）。コンテナの中では、外から届くように 0.0.0.0 で待つ
+ENV NODE_ENV=production HOST=0.0.0.0
+WORKDIR /app
+# 修正: 変わりにくいものを先にコピーする（ソースを変えても、npm ci の層を使い回せる）
+COPY package.json package-lock.json ./
+# 修正: ロックファイルのとおりに入れる npm ci。本番で要らないものは入れない
+RUN npm ci --omit=dev
+COPY src ./src
+EXPOSE 9817
+# 修正: root で動かさない（node イメージに用意されているユーザー）
+USER node
+# 修正: exec の形で、node を PID 1 にする（SIGTERM が届く）
+CMD [&quot;node&quot;, &quot;src/server.ts&quot;]</pre></div>
+</div></details>
+</div>
+<div class="ex" id="ex3">
+<h3 data-toc="3 HEALTHCHECK で動かすコマンド"><span class="badge b-basic">基本</span>問題3 HEALTHCHECK で動かすコマンド<label class="check"><input type="checkbox" data-done="ex3">できた</label></h3>
+<div class="meta">本文 6 ／ 使うファイル: <a href="#f-exercises-healthcheck-ts">healthcheck.ts</a>、<a href="#f-exercises-healthcheck-test-ts">healthcheck.test.ts</a></div>
+<p>本文 6節の <code>HEALTHCHECK</code> は、<code>node -e</code> の1行に詰め込んでいました。長くなると読みにくいので、ファイルにします。<a href="#f-exercises-healthcheck-ts">healthcheck.ts</a> の2か所を書いてください。</p>
+<ul><li><code>check(url, timeoutMs)</code>: <code>fetch</code> で GET し、状態コードが 2xx なら <code>{ ok: true }</code>、それ以外は <code>{ ok: false, reason: &#x27;状態コード 503&#x27; }</code> のように返す
+<ul><li>リダイレクトはたどらない（<code>redirect: &#x27;manual&#x27;</code>。302 は ok ではない）</li><li><code>timeoutMs</code> で打ち切る（<code>AbortSignal.timeout</code>）</li><li>つながらない・時間切れのときも、例外を投げずに <code>{ ok: false, reason: 理由 }</code> を返す</li></ul></li><li><code>import.meta.main</code> の中: URL は引数（<code>process.argv[2]</code>）、無ければ <code>http://127.0.0.1:${PORT ?? 9817}/healthz</code>。時間切れは環境変数 <code>HEALTHCHECK_TIMEOUT_MS</code>（既定 2000）。ok なら何も書かずに終了コード 0、ok でなければ、標準エラー出力に理由を書いて終了コード 1</li></ul>
+<pre class="code sh">$ node --test healthcheck.test.ts      # 書く前は 8 個が失敗</pre>
+<p>書けたら、Dockerfile では次のように使えます（イメージに <code>healthcheck.ts</code> をコピーしておく）。</p>
+<pre class="code sh-file" data-cap="dockerfile">HEALTHCHECK --interval=10s --timeout=3s CMD [&quot;node&quot;, &quot;healthcheck.ts&quot;]</pre>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<pre class="code js" data-cap="TypeScript">export async function check(url: string, timeoutMs: number): Promise&lt;{ ok: boolean; reason?: string }&gt; {
+  try {
+    const res = await fetch(url, { signal: AbortSignal.timeout(timeoutMs), redirect: &#x27;manual&#x27; });
+    await res.arrayBuffer();
+    if (res.status &gt;= 200 &amp;&amp; res.status &lt; 300) return { ok: true };
+    return { ok: false, reason: `状態コード ${res.status}` };
+  } catch (err) {
+    const reason = err instanceof Error ? `${err.name}: ${err.message}` : String(err);
+    return { ok: false, reason };
+  }
+}</pre>
+<ul><li><code>res.ok</code> も「2xx か」を表しますが、<code>redirect: &#x27;manual&#x27;</code> のときの 302 は <code>ok</code> が <code>false</code>、<code>status</code> が 302 になります。どちらで書いてもかまいません。</li><li><code>await res.arrayBuffer()</code> で本文を読み切ります。読まずに終わると、接続が後ろに残ることがあります（コマンドはすぐ終わるので大きな害はありませんが、習慣にしておきます）。</li><li>時間切れのときの <code>err.name</code> は <code>TimeoutError</code>、つながらないときは <code>TypeError</code>（<code>fetch failed</code>）です。どちらも理由として書いておくと、<code>docker inspect</code> の <code>State.Health.Log</code> で何が起きたかが分かります。</li><li>Docker の <code>HEALTHCHECK --timeout</code> は、コマンドそのものを打ち切る時間です。コマンドの中の時間切れ（<code>HEALTHCHECK_TIMEOUT_MS</code>）は、それより短くしておきます。</li></ul>
+<div class="ans-file" id="f-solutions-healthcheck-ts"><pre class="code js" data-cap="solutions/healthcheck.ts">// 第61章 練習問題3の模範解答: HEALTHCHECK で動かす、ヘルスチェックのコマンド（本文6節）
+// 使い方: node healthcheck.ts [URL]
+//   URL を省くと http://127.0.0.1:${PORT ?? 9817}/healthz
+//   終了コード: 0 = 元気（2xx）、1 = 元気でない（2xx 以外・つながらない・時間切れ）
+//   時間切れ: 環境変数 HEALTHCHECK_TIMEOUT_MS（既定 2000）
+
+export async function check(url: string, timeoutMs: number): Promise&lt;{ ok: boolean; reason?: string }&gt; {
+  try {
+    // redirect: &#x27;manual&#x27; で、リダイレクトをたどらない（/healthz が別の所へ送るのは、何かがおかしい）
+    const res = await fetch(url, { signal: AbortSignal.timeout(timeoutMs), redirect: &#x27;manual&#x27; });
+    // 本文を読み切る（読まずに終わると、接続が残ることがある）
+    await res.arrayBuffer();
+    if (res.status &gt;= 200 &amp;&amp; res.status &lt; 300) return { ok: true };
+    return { ok: false, reason: `状態コード ${res.status}` };
+  } catch (err) {
+    // 時間切れ（TimeoutError）も、つながらない（TypeError: fetch failed）も、ここに来る
+    const reason = err instanceof Error ? `${err.name}: ${err.message}` : String(err);
+    return { ok: false, reason };
+  }
+}
+
+if (import.meta.main) {
+  const url = process.argv[2] ?? `http://127.0.0.1:${process.env.PORT ?? 9817}/healthz`;
+  const timeoutMs = Number(process.env.HEALTHCHECK_TIMEOUT_MS ?? 2000);
+  const r = await check(url, timeoutMs);
+  if (!r.ok) console.error(`元気ではありません: ${url}（${r.reason}）`);
+  process.exitCode = r.ok ? 0 : 1;
+}</pre></div>
+</div></details>
+</div>
+<div class="ex" id="ex4">
+<h3 data-toc="4 考えて答える"><span class="badge b-basic">基本</span>問題4 考えて答える<label class="check"><input type="checkbox" data-done="ex4">できた</label></h3>
+<div class="meta">本文 2〜8 ／ 使うファイル: <a href="#f-exercises-predict-md">predict.md</a></div>
+<p><a href="#f-exercises-predict-md">predict.md</a> の6つの問いに答えてください。</p>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<p><strong>問1</strong>: <code>-p 9817:9817</code> は、Mac の<strong>すべての口</strong>（Wi-Fi の IP アドレスを含む）の 9817 番を、コンテナにつなぎます。同じ Wi-Fi にいるほかの人が、<code>http://あなたの Mac の IP アドレス:9817/</code> でアプリに届いてしまいます。開発中のアプリは、認証が無かったり、<code>dev-only-…</code> の鍵を使っていたりするので危険です。<code>-p 127.0.0.1:9817:9817</code> と書けば、Mac の中からだけ届きます。Compose でも同じです（本文 9.1節、第6部の <code>compose.yaml</code>）。macOS のファイアウォールを有効にしていても、Docker Desktop が開けた口は外から届くことがあるので、<code>127.0.0.1:</code> を付けるのが確実です。</p>
+<p><strong>問2</strong>:</p>
+<ol><li><code>src/server.ts</code> を変えた: <code>COPY src ./src</code> から先だけが作り直し（<code>npm ci</code> は <code>CACHED</code>）</li><li>パッケージを足した: <code>COPY package.json package-lock.json ./</code> から先が作り直し（<code>npm ci</code> が動く）。正しい動きです</li><li>何も変えない: 全部 <code>CACHED</code>。build は一瞬で終わる</li></ol>
+<p><strong>問3</strong>: <code>.dockerignore</code> が無いと、Mac の <code>node_modules</code>（数十 MB 以上）がビルドコンテキストとして送られ、<code>COPY . .</code> でイメージに入ります。その後の <code>npm ci</code> は「まず <code>node_modules</code> を消してから入れ直す」ので、動くイメージはできます。ただし、送るのが遅く、ソースを変えるたびに大きな <code>COPY</code> の層ができ直します。<code>npm install</code> だった場合は、<code>node_modules</code> を消さずに、足りないものだけを入れようとします。ネイティブアドオン（C++ の部分を持つパッケージ）があると、Mac 用（<code>darwin</code>・<code>arm64</code>）のファイルがそのまま残り、Linux のコンテナで動かすときに <code>invalid ELF header</code> や <code>exec format error</code> のようなエラーで落ちることがあります。</p>
+<p><strong>問4</strong>: 137 = 128 + 9 で、9 は <code>SIGKILL</code> の番号です。「<code>SIGKILL</code> で強制的に終わらされた」という意味です（第3部 第16章の 130 = 128 + 2（<code>SIGINT</code>）と同じ考え）。アプリは <code>SIGTERM</code> を受け取っていない（<code>sh</code> が伝えなかった）ので、処理中のリクエストは途中で切れ、データベースのプールも閉じられずに、接続はデータベースの側でしばらくしてから切れます。</p>
+<p><strong>問5</strong>: arm64 のイメージを amd64 のサーバで動かすと、<code>exec format error</code>（この CPU では動かせない形式）で起動しません。Docker は、イメージの CPU の種類と、動かす機械の CPU の種類が違うと、警告を出します。ネイティブアドオンの場合: <code>.dockerignore</code> に <code>node_modules</code> が無いと、Mac の <code>node_modules</code> がイメージに入ります。<code>npm ci</code> が入れ直せば Linux 用になりますが、<code>COPY . .</code> を <code>npm ci</code> の後に書いていると（問題6で見つけるもの）、Mac 用のファイルが Linux 用のものを上書きし、起動のときに落ちます。</p>
+<p><strong>問6</strong>: アプリは起動しているので、<code>docker ps</code> では最初 <code>(health: starting)</code>、<code>--start-period</code> が過ぎて <code>--retries</code> 回続けて失敗すると <code>(unhealthy)</code> になります。Docker は<strong>起動し直しません</strong>（本文 6.1節）。<code>restart: unless-stopped</code> も、プロセスが終わったときにだけ効きます。unhealthy を見て何かをするのは、Compose の <code>depends_on</code>（後のサービスが起動しない）や、PaaS（新しい版に切り替えない。第62章）です。</p>
+
+</div></details>
+</div>
+<div class="ex" id="ex5">
+<h3 data-toc="5 Dockerfile を読む"><span class="badge b-app">応用</span>問題5 Dockerfile を読む<label class="check"><input type="checkbox" data-done="ex5">できた</label></h3>
+<div class="meta">本文 2〜5 ／ 使うファイル: <a href="#f-exercises-dockerfile-ts">dockerfile.ts</a>、<a href="#f-exercises-dockerfile-test-ts">dockerfile.test.ts</a></div>
+<p>問題6で Dockerfile を点検する道具を作るために、まず Dockerfile を命令に分ける関数を書きます。<a href="#f-exercises-dockerfile-ts">dockerfile.ts</a> に、2つの関数を書いてください。</p>
+<p><code>parseDockerfile(text)</code> は、<code>Instruction</code> の配列を返します。</p>
+<div class="tbl"><table><tr><th>決まり</th><th>例</th></tr><tr><td>1つの命令は <code>{ line, keyword, args, stage }</code>。<code>line</code> は命令が始まる行（1 から）、<code>keyword</code> は大文字にそろえる</td><td><code>from node:24</code> → <code>{ line: 1, keyword: &#x27;FROM&#x27;, args: &#x27;node:24&#x27;, stage: 0 }</code></td></tr><tr><td><code>#</code> で始まる行（前に空白があってもよい）と空の行は捨てる。行の番号は数え続ける</td><td></td></tr><tr><td>行の最後の <code>\</code> で次の行に続く。続きの途中のコメントの行も捨てる。空白は1つにまとめる</td><td><code>RUN a \</code>（改行）<code>  &amp;&amp; b</code> → <code>args: &#x27;a &amp;&amp; b&#x27;</code></td></tr><tr><td><code>stage</code> は、最初の <code>FROM</code> から 0、<code>FROM</code> が来るたびに 1 増える</td><td></td></tr><tr><td><code>RUN</code>・<code>CMD</code>・<code>ENTRYPOINT</code> の <code>args</code> が JSON の文字列の配列なら、<code>exec</code> にその配列を入れる。読めなければ <code>exec</code> を付けない</td><td><code>CMD [&quot;node&quot;, &quot;a.ts&quot;]</code> → <code>exec: [&#x27;node&#x27;, &#x27;a.ts&#x27;]</code></td></tr></table></div>
+<p><code>parseEnv(args)</code> は、<code>ENV</code> の後ろの文字列を <code>[名前, 値]</code> の配列にします。</p>
+<div class="tbl"><table><tr><th>形</th><th>例</th><th>結果</th></tr><tr><td><code>名前=値</code> を空白で並べる</td><td><code>NODE_ENV=production HOST=0.0.0.0</code></td><td><code>[[&#x27;NODE_ENV&#x27;, &#x27;production&#x27;], [&#x27;HOST&#x27;, &#x27;0.0.0.0&#x27;]]</code></td></tr><tr><td><code>&quot;…&quot;</code> で囲んだ値（空白を含む・空）</td><td><code>GREETING=&quot;こんにちは 世界&quot; EMPTY=&quot;&quot;</code></td><td><code>[[&#x27;GREETING&#x27;, &#x27;こんにちは 世界&#x27;], [&#x27;EMPTY&#x27;, &#x27;&#x27;]]</code></td></tr><tr><td>古い形 <code>名前 値</code>（最初の言葉に <code>=</code> が無い。残り全部が値）</td><td><code>MESSAGE hello world</code></td><td><code>[[&#x27;MESSAGE&#x27;, &#x27;hello world&#x27;]]</code></td></tr></table></div>
+<pre class="code sh">$ node --test dockerfile.test.ts       # 書く前は 10 個が失敗</pre>
+<details class="hint"><summary>ヒント</summary><div class="inner"><p> 行ごとに見ていき、「今つないでいる途中の命令」を変数に持ちます。<code>\</code> で終わらない行が来たら、その命令を仕上げて配列に入れます。<code>parseEnv</code> の <code>名前=値</code> は、文字列の <code>matchAll</code> で、左から順に取り出せます。<code>for (const m of args.matchAll(/(\w+)=(\S*)/g)) { … }</code> と書くと、当てはまる所ごとに <code>m</code> が来て、<code>m[1]</code> が1つ目のかっこ（名前）、<code>m[2]</code> が2つ目のかっこ（値）です（<code>g</code> は「全部探す」の印。<code>&quot;…&quot;</code> の形は、かっこを足して自分で考えてください）。</p></div></details>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<p><a href="#f-solutions-dockerfile-ts">dockerfile.ts</a> の中心は、「今つないでいる途中の命令」を持つ変数 <code>current</code> です。</p>
+<pre class="code js" data-cap="TypeScript">for (const [i, raw] of lines.entries()) {
+  const trimmed = raw.trim();
+  if (trimmed === &#x27;&#x27; || trimmed.startsWith(&#x27;#&#x27;)) continue;
+  const continues = trimmed.endsWith(&#x27;\\&#x27;);
+  const body = continues ? trimmed.slice(0, -1) : trimmed;
+  if (current === undefined) current = { line: i + 1, parts: [] };
+  current.parts.push(body);
+  if (!continues) finish();
+}
+finish();</pre>
+<ul><li>命令の始まりの行の番号は、<code>current</code> を作るときに覚えます。続きの行で <code>current</code> が既にあれば、そのまま足していきます。</li><li><code>finish()</code> で、つないだ文字列を <code>/^(\S+)\s*(.*)$/</code> で「最初の言葉」と「残り」に分けます。<code>FROM</code> なら、段階の番号を1つ増やしてから入れます。</li><li><code>exec</code> は、<code>JSON.parse</code> が成功して、文字列だけの配列のときだけ付けます。Docker も、JSON として読めない <code>[&#x27;node&#x27;, &#x27;x.ts&#x27;]</code>（<code>&#x27;</code> で囲んだもの）を、シェルの形として扱います。問題6で <code>CMD [&#x27;node&#x27;, …]</code> を見つけられるのは、このためです。</li><li><code>parseEnv</code> の <code>&quot;…&quot;</code> の中の <code>\&quot;</code> は、<code>(?:[^&quot;\\]|\\.)*</code> で「<code>&quot;</code> と <code>\</code> 以外の文字、または <code>\</code> と次の1文字」を繰り返して読みます。</li></ul>
+<p>本物の Dockerfile の読み方には、ほかにも決まりがあります（<code># syntax=</code> の行、<code>\</code> の代わりの文字を変える <code># escape=</code>、ヒアドキュメント <code>&lt;&lt;EOF</code>）。この練習では扱いません。</p>
+<div class="ans-file" id="f-solutions-dockerfile-ts"><pre class="code js" data-cap="solutions/dockerfile.ts">// 第61章 練習問題5の模範解答: Dockerfile を読む（命令に分ける）
+
+export type Instruction = {
+  /** 命令が始まる行の番号（1 から） */
+  line: number;
+  /** 命令の名前（大文字にそろえる。from → FROM） */
+  keyword: string;
+  /** 命令の後ろの文字列（続きの行をつなぎ、空白を1つにまとめたもの） */
+  args: string;
+  /** 何番目の段階か（最初の FROM から 0、次の FROM で 1、…） */
+  stage: number;
+  /** RUN・CMD・ENTRYPOINT が [&quot;…&quot;, &quot;…&quot;] の形（exec の形）なら、その配列 */
+  exec?: string[];
+};
+
+const EXEC_KEYWORDS = new Set([&#x27;RUN&#x27;, &#x27;CMD&#x27;, &#x27;ENTRYPOINT&#x27;]);
+
+/** JSON の文字列の配列として読めれば、その配列。読めなければ undefined */
+function execForm(args: string): string[] | undefined {
+  if (!args.startsWith(&#x27;[&#x27;)) return undefined;
+  try {
+    const v: unknown = JSON.parse(args);
+    return Array.isArray(v) &amp;&amp; v.every((x) =&gt; typeof x === &#x27;string&#x27;) ? v : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+export function parseDockerfile(text: string): Instruction[] {
+  const result: Instruction[] = [];
+  const lines = text.split(/\r?\n/);
+  let stage = -1;
+  let current: { line: number; parts: string[] } | undefined;
+
+  const finish = () =&gt; {
+    if (current === undefined) return;
+    const joined = current.parts.join(&#x27; &#x27;).replace(/\s+/g, &#x27; &#x27;).trim();
+    const m = /^(\S+)\s*(.*)$/.exec(joined);
+    const keyword = (m?.[1] ?? &#x27;&#x27;).toUpperCase();
+    const args = m?.[2] ?? &#x27;&#x27;;
+    if (keyword === &#x27;FROM&#x27;) stage += 1;
+    const instruction: Instruction = { line: current.line, keyword, args, stage: Math.max(stage, 0) };
+    const exec = EXEC_KEYWORDS.has(keyword) ? execForm(args) : undefined;
+    if (exec !== undefined) instruction.exec = exec;
+    result.push(instruction);
+    current = undefined;
+  };
+
+  for (const [i, raw] of lines.entries()) {
+    const trimmed = raw.trim();
+    // コメントの行と空の行は、命令の途中でも捨てる
+    if (trimmed === &#x27;&#x27; || trimmed.startsWith(&#x27;#&#x27;)) continue;
+    const continues = trimmed.endsWith(&#x27;\\&#x27;);
+    const body = continues ? trimmed.slice(0, -1) : trimmed;
+    if (current === undefined) current = { line: i + 1, parts: [] };
+    current.parts.push(body);
+    if (!continues) finish();
+  }
+  finish(); // 最後の行が \ で終わっていたとき
+  return result;
+}
+
+export function parseEnv(args: string): [string, string][] {
+  // 古い形: 最初の空白までに = が無ければ「名前 値（残り全部）」
+  const firstWord = /^\S+/.exec(args)?.[0] ?? &#x27;&#x27;;
+  if (!firstWord.includes(&#x27;=&#x27;)) {
+    const rest = args.slice(firstWord.length).trim();
+    return [[firstWord, rest]];
+  }
+  const pairs: [string, string][] = [];
+  // 名前=値 か 名前=&quot;…&quot; を、左から順に取り出す
+  const re = /([A-Za-z_][A-Za-z0-9_]*)=(?:&quot;((?:[^&quot;\\]|\\.)*)&quot;|(\S*))/g;
+  for (const m of args.matchAll(re)) {
+    pairs.push([m[1] ?? &#x27;&#x27;, m[2] !== undefined ? m[2].replace(/\\(.)/g, &#x27;$1&#x27;) : (m[3] ?? &#x27;&#x27;)]);
+  }
+  return pairs;
+}</pre></div>
+</div></details>
+</div>
+<div class="ex" id="ex6">
+<h3 data-toc="6 Dockerfile を点検する"><span class="badge b-app">応用</span>問題6 Dockerfile を点検する<label class="check"><input type="checkbox" data-done="ex6">できた</label></h3>
+<div class="meta">本文 3〜7 ／ 使うファイル: <a href="#f-exercises-lint-dockerfile-ts">lint-dockerfile.ts</a>、<a href="#f-exercises-lint-dockerfile-test-ts">lint-dockerfile.test.ts</a></div>
+<p><a href="#f-exercises-lint-dockerfile-ts">lint-dockerfile.ts</a> の <code>lintDockerfile(text)</code> を書いてください。問題5の <code>parseDockerfile</code> を使い、次のことを見つけて、<code>{ line, message }</code> の配列を<strong>行の番号の順</strong>に返します（同じ行なら、表の順）。</p>
+<div class="tbl"><table><tr><th>見つけること</th><th><code>line</code></th><th><code>message</code></th></tr><tr><td><code>FROM</code> のイメージに版が無い・<code>:latest</code>（前の段階の名前・<code>@sha256:…</code> はよい）</td><td>その FROM</td><td><code>FROM のイメージに版（タグ）を付けてください</code></td></tr><tr><td>最後の段階の、最後の <code>USER</code> が無い・<code>root</code></td><td>最後の段階の FROM</td><td><code>最後の段階に USER がありません（root で動きます）</code></td></tr><tr><td><code>CMD</code>・<code>ENTRYPOINT</code> がシェルの形</td><td>その行</td><td><code>CMD は [&quot;node&quot;, &quot;…&quot;] の形（exec の形）で書いてください</code>（ENTRYPOINT なら <code>ENTRYPOINT は …</code>）</td></tr><tr><td>同じ段階で、<code>COPY . …</code> の後に <code>npm ci</code>・<code>npm install</code></td><td>その RUN</td><td><code>package.json だけを先にコピーしてから npm ci してください（キャッシュが効きません）</code></td></tr><tr><td><code>RUN</code> で <code>npm install</code>（<code>npm i</code>）を使う</td><td>その RUN</td><td><code>npm install ではなく npm ci を使ってください</code></td></tr><tr><td><code>ENV</code>・<code>ARG</code> の名前に <code>SECRET</code>・<code>PASSWORD</code>・<code>TOKEN</code>・<code>KEY</code> を含む（大文字小文字を問わない）</td><td>その行</td><td><code>秘密の値（名前）をイメージに入れないでください</code></td></tr></table></div>
+<pre class="code sh">$ node --test lint-dockerfile.test.ts  # 書く前は 9 個が失敗（問題5ができていないと、全部失敗）</pre>
+<p>書けたら、コマンドとしても使えます。</p>
+<div class="sim" data-sim="ex-ex6-1"></div>
+<p>本物の道具では、hadolint という Dockerfile の点検の道具がよく使われています（この教材では使いません）。</p>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<p><a href="#f-solutions-lint-dockerfile-ts">lint-dockerfile.ts</a> は、命令を1つずつ見ながら、段階ごとの様子（<code>COPY .</code> をしたか）と、段階の名前を覚えていきます。</p>
+<pre class="code js" data-cap="TypeScript">if (keyword === &#x27;FROM&#x27;) {
+  const [image = &#x27;&#x27;, as, name] = args.split(&#x27; &#x27;).filter((s) =&gt; !s.startsWith(&#x27;--&#x27;));
+  if (as?.toUpperCase() === &#x27;AS&#x27; &amp;&amp; name !== undefined) stageNames.add(name);
+  if (!stageNames.has(image) || image === name) {
+    const pinned = image.includes(&#x27;@sha256:&#x27;) || (/:[^/]+$/.test(image) &amp;&amp; !image.endsWith(&#x27;:latest&#x27;));
+    if (!pinned) problems.push({ line, message: &#x27;FROM のイメージに版（タグ）を付けてください&#x27; });
+  }
+}</pre>
+<ul><li><code>FROM --platform=linux/amd64 node:24</code> のようなオプションは、<code>--</code> で始まるので除きます。</li><li><code>/:[^/]+$/</code> は「最後の <code>/</code> より後ろに <code>:</code> がある」です。<code>localhost:5000/app</code>（レジストリのポート）のように、<code>:</code> が名前の途中にあっても、版とは数えません。</li><li><code>USER</code> は、最後にまとめて調べます。段階の中で <code>USER node</code> の後に <code>USER root</code> があれば、最後の <code>USER</code> は root です。</li><li>見つけたものは、最後に <code>sort</code> で行の番号の順に並べます。JavaScript の <code>sort</code> は<strong>安定</strong>（同じ値のものは、元の順を保つ）なので、同じ行の中では見つけた順のままです。</li></ul>
+<div class="ans-file" id="f-solutions-lint-dockerfile-ts"><pre class="code js" data-cap="solutions/lint-dockerfile.ts">// 第61章 練習問題6の模範解答: Dockerfile の点検（問題5の parseDockerfile を使う）
+// 使い方: node lint-dockerfile.ts Dockerfile   → 見つけたことを1行ずつ書き、あれば終了コード 1
+import { readFile } from &#x27;node:fs/promises&#x27;;
+import { type Instruction, parseDockerfile, parseEnv } from &#x27;./dockerfile.ts&#x27;;
+
+export type Problem = { line: number; message: string };
+export type { Instruction };
+
+const SECRET_NAME = /SECRET|PASSWORD|TOKEN|KEY/i;
+
+export function lintDockerfile(text: string): Problem[] {
+  const instructions = parseDockerfile(text);
+  const problems: Problem[] = [];
+  const stageNames = new Set&lt;string&gt;(); // FROM … AS 名前 で付けた名前（後の FROM で使ってよい）
+  const copiedAll = new Set&lt;number&gt;(); // COPY . … をした段階の番号
+
+  for (const ins of instructions) {
+    const { line, keyword, args, stage } = ins;
+    if (keyword === &#x27;FROM&#x27;) {
+      const [image = &#x27;&#x27;, as, name] = args.split(&#x27; &#x27;).filter((s) =&gt; !s.startsWith(&#x27;--&#x27;));
+      if (as?.toUpperCase() === &#x27;AS&#x27; &amp;&amp; name !== undefined) stageNames.add(name);
+      if (!stageNames.has(image) || image === name) {
+        const pinned = image.includes(&#x27;@sha256:&#x27;) || (/:[^/]+$/.test(image) &amp;&amp; !image.endsWith(&#x27;:latest&#x27;));
+        if (!pinned) problems.push({ line, message: &#x27;FROM のイメージに版（タグ）を付けてください&#x27; });
+      }
+    }
+    if ((keyword === &#x27;CMD&#x27; || keyword === &#x27;ENTRYPOINT&#x27;) &amp;&amp; ins.exec === undefined) {
+      problems.push({ line, message: `${keyword} は [&quot;node&quot;, &quot;…&quot;] の形（exec の形）で書いてください` });
+    }
+    if (keyword === &#x27;COPY&#x27; &amp;&amp; /^(?:--\S+ )*\. /.test(args)) copiedAll.add(stage);
+    if (keyword === &#x27;RUN&#x27;) {
+      if (/\bnpm (?:ci|install|i)\b/.test(args) &amp;&amp; copiedAll.has(stage)) {
+        problems.push({ line, message: &#x27;package.json だけを先にコピーしてから npm ci してください（キャッシュが効きません）&#x27; });
+      }
+      if (/\bnpm (?:install|i)\b/.test(args)) problems.push({ line, message: &#x27;npm install ではなく npm ci を使ってください&#x27; });
+    }
+    if (keyword === &#x27;ENV&#x27; || keyword === &#x27;ARG&#x27;) {
+      // ARG は「名前」か「名前=既定の値」。ENV は parseEnv で名前を取り出す
+      const names = keyword === &#x27;ARG&#x27; ? [args.split(&#x27;=&#x27;)[0] ?? &#x27;&#x27;] : parseEnv(args).map(([n]) =&gt; n);
+      for (const n of names) {
+        if (SECRET_NAME.test(n)) problems.push({ line, message: `秘密の値（${n}）をイメージに入れないでください` });
+      }
+    }
+  }
+
+  // 最後の段階の、最後の USER が root 以外か
+  const lastStage = Math.max(0, ...instructions.map((i) =&gt; i.stage));
+  const users = instructions.filter((i) =&gt; i.stage === lastStage &amp;&amp; i.keyword === &#x27;USER&#x27;);
+  const lastUser = users.at(-1)?.args;
+  if (lastUser === undefined || lastUser === &#x27;root&#x27; || lastUser === &#x27;0&#x27;) {
+    const from = instructions.find((i) =&gt; i.stage === lastStage &amp;&amp; i.keyword === &#x27;FROM&#x27;);
+    problems.push({ line: from?.line ?? 1, message: &#x27;最後の段階に USER がありません（root で動きます）&#x27; });
+  }
+  // 行の番号の順に並べる（同じ行なら、見つけた順のまま。sort は安定）
+  return problems.sort((a, b) =&gt; a.line - b.line);
+}
+
+if (import.meta.main) {
+  const file = process.argv[2] ?? &#x27;Dockerfile&#x27;;
+  const problems = lintDockerfile(await readFile(file, &#x27;utf8&#x27;));
+  for (const p of problems) console.log(`${file}:${p.line}: ${p.message}`);
+  process.exitCode = problems.length &gt; 0 ? 1 : 0;
+}</pre></div>
+</div></details>
+</div>
+<div class="ex" id="ex7">
+<h3 data-toc="7 Compose でアプリ・PostgreSQL・Redis"><span class="badge b-app">応用</span>問題7 Compose でアプリ・PostgreSQL・Redis<label class="check"><input type="checkbox" data-done="ex7">できた</label></h3>
+<div class="meta">本文 9 ／ 使うファイル: compose.yaml（自分で作る）、<a href="#f-exercises-compose-test-ts">compose.test.ts</a></div>
+<p><code>exercises/</code> に <code>compose.yaml</code> を作ってください。本文 9.1節の <code>compose.yaml</code> に、Redis とデータの保存を足したものです。</p>
+<ul><li><code>name: ch61-exercise</code>。サービスは <code>db</code>・<code>redis</code>・<code>app</code> の3つ</li><li><code>db</code>: <code>postgres:18</code>、ユーザー <code>app</code>・パスワード <code>dev-only-password</code>・データベース <code>app</code>、<code>pg_isready</code> の healthcheck、<code>ports</code> は書かない、ボリューム <code>pgdata</code> を <code>/var/lib/postgresql</code> に（いちばん下の <code>volumes:</code> にも <code>pgdata:</code> を書く）</li><li><code>redis</code>: <code>redis:8</code>、<code>redis-cli ping</code> の healthcheck（第6部の <code>compose.yaml</code> と同じ）、<code>ports</code> は書かない</li><li><code>app</code>: <code>build: ./app</code>、ポートは <code>127.0.0.1:9817:9817</code> だけ、<code>DATABASE_URL</code> は <code>postgres://app:dev-only-password@db:5432/app</code>、<code>REDIS_URL</code> は <code>redis://redis:6379</code>、<code>db</code> と <code>redis</code> の両方が healthy になってから起動、<code>restart: unless-stopped</code></li></ul>
+<pre class="code sh">$ node --test compose.test.ts          # 書く前は 7 個が失敗
+$ DOCKER=1 node --test compose.test.ts # 問題8の app/Dockerfile ができてから。本当に起動して /readyz を見る
+$ MODULE=../solutions/compose.yaml node --test compose.test.ts</pre>
+<p><code>DOCKER=1</code> で動かすと、<code>/readyz</code> が <code>{&quot;status&quot;:&quot;ok&quot;,&quot;db&quot;:&quot;ok&quot;,&quot;redis&quot;:&quot;ok&quot;}</code> になります（アプリは <code>REDIS_URL</code> があると、Redis にも <code>PING</code> します）。</p>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<p><a href="#f-solutions-compose-yaml">compose.yaml</a> の、本文から足したところです。</p>
+<pre class="code sh-file" data-cap="yaml">  db:
+    volumes:
+      - pgdata:/var/lib/postgresql
+  redis:
+    image: redis:8
+    healthcheck:
+      test: [&#x27;CMD&#x27;, &#x27;redis-cli&#x27;, &#x27;ping&#x27;]
+  app:
+    environment:
+      REDIS_URL: redis://redis:6379
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+volumes:
+  pgdata:</pre>
+<ul><li><code>pgdata:/var/lib/postgresql</code> は、<strong>名前付きボリューム</strong>（Docker が管理する保存場所）を、コンテナの中のパスに付けます。<code>docker compose down</code> ではデータが残り、<code>docker compose down -v</code> で消えます（第6部 第32章 3節）。PostgreSQL 18 のイメージは、<code>/var/lib/postgresql</code> の下に版ごとのフォルダを作るので、ここに付けます（第6部の <code>compose.yaml</code> と同じ）。</li><li><code>db</code> と <code>redis</code> に <code>ports</code> を書かないので、Mac からは届きません。アプリ（同じ Compose の網の中）からは、サービスの名前で届きます。本番の PaaS でも、データベースは外に出さないのがふつうです（第62章 4節）。</li><li><code>depends_on</code> を、<code>condition</code> 無しのリスト（<code>- db</code>）で書くと、「db のコンテナが起動したら」で app を起動します。PostgreSQL は、起動してから接続を受けられるまで数秒かかるので、<code>service_healthy</code> で待ちます。</li></ul>
+<div class="ans-file" id="f-solutions-compose-yaml"><pre class="code sh-file" data-cap="solutions/compose.yaml"># 第61章 練習問題7の模範解答（exercises/ に置いて使う。app は ./app の Dockerfile で build する）
+# パスワードは、この PC の中だけで使う開発用の仮のものです
+name: ch61-exercise
+services:
+  db:
+    image: postgres:18
+    environment:
+      POSTGRES_USER: app
+      POSTGRES_PASSWORD: dev-only-password
+      POSTGRES_DB: app
+    volumes:
+      - pgdata:/var/lib/postgresql # コンテナを消しても、データは残る（docker compose down -v で消える）
+    healthcheck:
+      test: [&#x27;CMD&#x27;, &#x27;pg_isready&#x27;, &#x27;-U&#x27;, &#x27;app&#x27;, &#x27;-d&#x27;, &#x27;app&#x27;]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+  redis:
+    image: redis:8
+    healthcheck:
+      test: [&#x27;CMD&#x27;, &#x27;redis-cli&#x27;, &#x27;ping&#x27;]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+  app:
+    build: ./app
+    environment:
+      DATABASE_URL: postgres://app:dev-only-password@db:5432/app
+      REDIS_URL: redis://redis:6379
+    ports:
+      - &#x27;127.0.0.1:9817:9817&#x27;
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+volumes:
+  pgdata:</pre></div>
+</div></details>
+</div>
+<div class="ex" id="ex8">
+<h3 data-toc="8 3つの段階の Dockerfile"><span class="badge b-adv">発展</span>問題8 3つの段階の Dockerfile<label class="check"><input type="checkbox" data-done="ex8">できた</label></h3>
+<div class="meta">本文 4〜6 ／ 使うファイル: app/Dockerfile（自分で作る）、<a href="#f-exercises-app-image-test-ts">app-image.test.ts</a></div>
+<p><a href="#f-exercises-app-image-test-ts">app/</a> に <code>Dockerfile</code> を作ってください。本文 4.1節の Dockerfile を、次のように変えたものです。</p>
+<ul><li>段階は3つ以上。どれも <code>FROM node:24-bookworm-slim</code></li><li>本番で要るパッケージだけを入れる段階（<code>npm ci --omit=dev</code>）と、全部のパッケージで型を確かめる段階（<code>npm ci</code> → <code>npm run typecheck</code>）を分ける。型を確かめる段階には <code>FROM … AS 名前</code> で名前を付ける</li><li>最後の段階は、型を確かめた段階から、<code>COPY --from=名前</code> で何かをコピーする（本文 4.1節の最後の段落）</li><li>最後の段階: <code>ENV</code> で <code>NODE_ENV=production</code>・<code>HOST=0.0.0.0</code>、<code>ARG APP_VERSION</code> を受け取って <code>ENV APP_VERSION=${APP_VERSION}</code>、<code>HEALTHCHECK</code> で <code>/healthz</code>、<code>USER node</code>、<code>CMD [&quot;node&quot;, &quot;src/server.ts&quot;]</code></li></ul>
+<div class="sim" data-sim="ex-ex8-1"></div>
+<details class="hint"><summary>ヒント</summary><div class="inner"><p> <code>ARG</code> で受け取った値は、同じ段階の中で <code>${名前}</code> と書いて使えます。<code>ARG</code> は、それを書いた段階の中だけで使えるので、最後の段階に書きます。版のような秘密でない値は <code>ARG</code> から <code>ENV</code> に入れてかまいません（本文 7節の秘密の値とは違います）。</p></div></details>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<p><a href="#f-solutions-app-dockerfile">app/Dockerfile</a> の、最後の段階です。</p>
+<pre class="code sh-file" data-cap="dockerfile">FROM node:24-bookworm-slim
+ARG APP_VERSION=dev
+ENV NODE_ENV=production HOST=0.0.0.0 PORT=9817 APP_VERSION=${APP_VERSION}
+WORKDIR /app
+COPY --from=deps /app/node_modules ./node_modules
+COPY package.json ./
+COPY --from=check /app/src ./src
+USER node
+…
+CMD [&quot;node&quot;, &quot;src/server.ts&quot;]</pre>
+<ul><li><code>deps</code>（本番のパッケージ）と <code>check</code>（型の確かめ）を分けたので、2つの段階は<strong>同時に</strong> build されます。本文 4.1節の形（1つの段階で <code>npm ci</code> → 確かめ → <code>npm prune</code>）より、速くなることがあります。</li><li><code>src</code> を <code>check</code> の段階からコピーしているのがポイントです。ビルドコンテキストから <code>COPY src ./src</code> と書くと、<code>check</code> の段階はどこからも使われないので、BuildKit が飛ばし、型のエラーがあっても build が通ってしまいます（執筆の環境で、型のエラーのある <code>src</code> で build が通ることを確かめました）。</li><li><code>ARG APP_VERSION=dev</code> の <code>=dev</code> は、<code>--build-arg</code> を付けなかったときの既定の値です。CI（第62章 7節）では、Git のコミットの ID を <code>--build-arg APP_VERSION=…</code> で渡すと、動いている版が <code>/</code> で分かります。</li><li>テストの <code>DOCKER=1</code> では、<code>require.resolve(&#x27;typescript&#x27;)</code> が失敗すること（本番のイメージに TypeScript が無いこと）、<code>docker inspect</code> の <code>State.Health.Status</code> が <code>healthy</code> になることも確かめています。</li></ul>
+<div class="ans-file" id="f-solutions-app-dockerfile"><pre class="code sh-file" data-cap="solutions/app/Dockerfile"># 第61章 練習問題8の模範解答: 3つの段階に分ける
+
+# 段階1（deps）: 本番で要るパッケージだけを入れる
+FROM node:24-bookworm-slim AS deps
+WORKDIR /app
+COPY package.json package-lock.json ./
+RUN npm ci --omit=dev
+
+# 段階2（check）: 全部のパッケージを入れて、型を確かめる。失敗したら build も失敗する
+FROM node:24-bookworm-slim AS check
+WORKDIR /app
+COPY package.json package-lock.json ./
+RUN npm ci
+COPY tsconfig.json ./
+COPY src ./src
+RUN npm run typecheck
+
+# 段階3（本番）: deps の node_modules と、check で確かめた src だけを持つ
+FROM node:24-bookworm-slim
+ARG APP_VERSION=dev
+ENV NODE_ENV=production HOST=0.0.0.0 PORT=9817 APP_VERSION=${APP_VERSION}
+WORKDIR /app
+COPY --from=deps /app/node_modules ./node_modules
+COPY package.json ./
+# check の段階から src をコピーする。こうしないと、BuildKit は「使われない段階」として check を build しない
+COPY --from=check /app/src ./src
+USER node
+EXPOSE 9817
+HEALTHCHECK --interval=10s --timeout=3s --start-period=5s --retries=3 \
+  CMD [&quot;node&quot;, &quot;-e&quot;, &quot;fetch(&#x27;http://127.0.0.1:9817/healthz&#x27;).then((r) =&gt; process.exit(r.ok ? 0 : 1), () =&gt; process.exit(1))&quot;]
+CMD [&quot;node&quot;, &quot;src/server.ts&quot;]</pre></div>
+</div></details>
+</div>
+<div class="pager"><a href="#text">← 本文に戻る</a><a href="../../ch62-cloud-deploy/html/index.html">次: 第62章 クラウドへのデプロイ →</a></div>
+</article>
+</section>
+<section class="view" id="view-samples" data-view="samples" hidden>
+<article>
+<h2 id="samples-top" data-toc="サンプルの一覧">第61章 サンプル</h2>
+<p>本文で使うものの完成形です。うまく動かないときは、自分で書いたものと比べてください。</p>
+<div class="tbl"><table><tr><th>ファイル・フォルダ</th><th>本文の節</th><th>中身</th></tr><tr><td><a href="#f-samples-app-dockerfile">app/</a></td><td>2〜9</td><td>コンテナにする小さな API（ポート 9817）。完成形の <a href="#f-samples-app-dockerfile">Dockerfile</a>（マルチステージ）と <a href="#f-samples-app-dockerignore">.dockerignore</a> 付き</td></tr><tr><td><a href="#f-samples-steps-dockerfile-npm">steps/</a></td><td>2.2・3.1・5.1・7</td><td>本文の途中の Dockerfile（v1・v2・シェルの形・npm start・やってはいけない秘密の値の例）</td></tr><tr><td><a href="#f-samples-compose-yaml">compose.yaml</a></td><td>9</td><td><code>app/</code> と PostgreSQL を一緒に動かす</td></tr></table></div>
+<p><code>app/</code> は、本文の「読み方」のとおり、章のフォルダに <code>cp -R samples/app app</code> でコピーしてから使います。完成形のまま動かすときは、次のようにします。</p>
+<pre class="code sh">$ cd ~/dev/part12/ch61-docker/samples/app
+$ docker build -t ch61-app:v3 .
+$ docker run --rm -p 127.0.0.1:9817:9817 ch61-app:v3     # 別のターミナルで curl http://127.0.0.1:9817/
+$ cd ..
+$ docker compose up -d --build --wait                    # curl http://127.0.0.1:9817/readyz
+$ docker compose down</pre>
+<h3 id="grp-samples" data-toc="samples/ のファイル">samples/ のファイル</h3>
+<div class="sample" id="f-samples-compose-yaml"><h4>samples/compose.yaml</h4><pre class="code sh-file" data-cap="samples/compose.yaml"># 第61章 9節: アプリ（app/ の Dockerfile）と PostgreSQL を一緒に動かす
+# 使い方（samples のフォルダで）: docker compose up -d --build --wait → curl http://127.0.0.1:9817/readyz → docker compose down
+# パスワードは、この PC の中だけで使う開発用の仮のものです
+name: ch61
+services:
+  db:
+    image: postgres:18
+    environment:
+      POSTGRES_USER: app
+      POSTGRES_PASSWORD: dev-only-password
+      POSTGRES_DB: app
+    # ports を書かない: データベースは、同じ Compose の中（app）からだけ届く
+    healthcheck:
+      test: [&#x27;CMD&#x27;, &#x27;pg_isready&#x27;, &#x27;-U&#x27;, &#x27;app&#x27;, &#x27;-d&#x27;, &#x27;app&#x27;]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+  app:
+    build: ./app
+    environment:
+      # ホスト名 db は、上のサービスの名前。Compose が、同じ網の中で名前を引けるようにする
+      DATABASE_URL: postgres://app:dev-only-password@db:5432/app
+      APP_VERSION: compose
+    ports:
+      - &#x27;127.0.0.1:9817:9817&#x27;
+    depends_on:
+      db:
+        condition: service_healthy # db の healthcheck が通るまで、app を起動しない
+    restart: unless-stopped # 落ちたら起動し直す（docker compose stop で止めたときは、起動し直さない）</pre></div>
+<div class="sample" id="f-samples-app-dockerignore"><h4>samples/app/.dockerignore</h4><pre class="code sh-file" data-cap="samples/app/.dockerignore"># 第61章 3.2節: docker build のときに、送らない（COPY されない）もの
+# Mac で入れた node_modules（CPU や OS が違う。イメージの中で npm ci する）
+node_modules
+# 秘密の値（イメージに入れない）
+.env
+.env.*
+!.env.example
+# Git の履歴、テストやビルドが作るもの
+.git
+coverage
+dist
+**/*.log
+# Dockerfile そのもの（変えても、アプリの層を作り直さないように）
+Dockerfile
+.dockerignore</pre></div>
+<div class="sample" id="f-samples-app-dockerfile"><h4>samples/app/Dockerfile</h4><pre class="code sh-file" data-cap="samples/app/Dockerfile"># 第61章 4節: マルチステージのビルド
+
+# 1つ目の段階（build）: 全部のパッケージを入れて、型を確かめ、本番で要らないものを消す
+FROM node:24-bookworm-slim AS build
+WORKDIR /app
+COPY package.json package-lock.json ./
+RUN npm ci
+COPY tsconfig.json ./
+COPY src ./src
+RUN npm run typecheck
+RUN npm prune --omit=dev
+
+# 2つ目の段階（本番）: 動かすのに要るものだけを、build からコピーする
+FROM node:24-bookworm-slim
+ENV NODE_ENV=production
+WORKDIR /app
+COPY --from=build /app/package.json ./
+COPY --from=build /app/node_modules ./node_modules
+COPY --from=build /app/src ./src
+USER node
+ENV HOST=0.0.0.0 PORT=9817
+EXPOSE 9817
+HEALTHCHECK --interval=10s --timeout=3s --start-period=5s --retries=3 \
+  CMD [&quot;node&quot;, &quot;-e&quot;, &quot;fetch(&#x27;http://127.0.0.1:9817/healthz&#x27;).then((r) =&gt; process.exit(r.ok ? 0 : 1), () =&gt; process.exit(1))&quot;]
+CMD [&quot;node&quot;, &quot;src/server.ts&quot;]</pre></div>
+<div class="sample" id="f-samples-app-package-json"><h4>samples/app/package.json</h4><pre class="code js" data-cap="samples/app/package.json">{
+  &quot;name&quot;: &quot;ch61-app&quot;,
+  &quot;version&quot;: &quot;1.0.0&quot;,
+  &quot;private&quot;: true,
+  &quot;description&quot;: &quot;第61章でコンテナにする、小さな API&quot;,
+  &quot;type&quot;: &quot;module&quot;,
+  &quot;engines&quot;: {
+    &quot;node&quot;: &quot;&gt;=24&quot;
+  },
+  &quot;scripts&quot;: {
+    &quot;start&quot;: &quot;node src/server.ts&quot;,
+    &quot;typecheck&quot;: &quot;tsc&quot;
+  },
+  &quot;dependencies&quot;: {
+    &quot;express&quot;: &quot;5.3.0&quot;,
+    &quot;pg&quot;: &quot;8.23.1&quot;,
+    &quot;redis&quot;: &quot;6.3.1&quot;
+  },
+  &quot;devDependencies&quot;: {
+    &quot;@types/express&quot;: &quot;5.0.6&quot;,
+    &quot;@types/node&quot;: &quot;24.19.2&quot;,
+    &quot;@types/pg&quot;: &quot;8.23.1&quot;,
+    &quot;typescript&quot;: &quot;6.0.3&quot;
+  }
+}</pre></div>
+<div class="sample" id="f-samples-app-tsconfig-json"><h4>samples/app/tsconfig.json</h4><pre class="code js" data-cap="samples/app/tsconfig.json">{
+  // 第61章の小さな API の TypeScript の設定（部の tsconfig.base.json と同じ中身。コピーして別の場所でも動くように、extends を使わない）
+  &quot;compilerOptions&quot;: {
+    &quot;target&quot;: &quot;es2024&quot;,
+    &quot;lib&quot;: [&quot;es2024&quot;],
+    &quot;module&quot;: &quot;nodenext&quot;,
+    &quot;types&quot;: [&quot;node&quot;],
+    &quot;moduleDetection&quot;: &quot;force&quot;,
+    &quot;strict&quot;: true,
+    &quot;noUncheckedIndexedAccess&quot;: true,
+    &quot;erasableSyntaxOnly&quot;: true,
+    &quot;verbatimModuleSyntax&quot;: true,
+    &quot;allowImportingTsExtensions&quot;: true,
+    &quot;noEmit&quot;: true,
+    &quot;skipLibCheck&quot;: true
+  },
+  &quot;include&quot;: [&quot;src&quot;]
+}</pre></div>
+<div class="sample" id="f-samples-app-src-server-ts"><h4>samples/app/src/server.ts</h4><details class="code-fold"><summary>コードを見る（77 行）</summary><div class="inner"><pre class="code js" data-cap="samples/app/src/server.ts">// 第61章でコンテナにする、小さな API
+// 動かし方: node src/server.ts（このフォルダで）
+// 環境変数: HOST（既定 127.0.0.1。コンテナの中では 0.0.0.0）、PORT（既定 9817）、APP_VERSION
+//   DATABASE_URL・REDIS_URL（あれば、/readyz で届くかを確かめる）
+import os from &#x27;node:os&#x27;;
+import express from &#x27;express&#x27;;
+import pg from &#x27;pg&#x27;;
+import { createClient } from &#x27;redis&#x27;;
+
+const host = process.env.HOST ?? &#x27;127.0.0.1&#x27;;
+const port = Number(process.env.PORT ?? 9817);
+const pool = process.env.DATABASE_URL === undefined ? undefined : new pg.Pool({ connectionString: process.env.DATABASE_URL, connectionTimeoutMillis: 1000 });
+pool?.on(&#x27;error&#x27;, () =&gt; {});
+const redis = process.env.REDIS_URL === undefined ? undefined : createClient({ url: process.env.REDIS_URL });
+redis?.on(&#x27;error&#x27;, () =&gt; {}); // つながらない間のエラーで、プロセスを落とさない（第6部 第34章）
+void redis?.connect().catch(() =&gt; {}); // 待たない（届かなくても、起動はする。/readyz が 503 になる）
+
+let stopping = false;
+const app = express();
+app.get(&#x27;/&#x27;, (_req, res) =&gt; {
+  res.json({
+    message: &#x27;こんにちは、コンテナから&#x27;,
+    version: process.env.APP_VERSION ?? &#x27;dev&#x27;,
+    node: process.version,
+    arch: process.arch, // CPU の種類（arm64・x64）
+    hostname: os.hostname(), // コンテナの中では、コンテナの ID の頭
+    user: os.userInfo().username,
+    pid: process.pid,
+    env: process.env.NODE_ENV ?? &#x27;(なし)&#x27;,
+  });
+});
+app.get(&#x27;/healthz&#x27;, (_req, res) =&gt; {
+  res.json({ status: &#x27;ok&#x27; });
+});
+app.get(&#x27;/readyz&#x27;, async (_req, res) =&gt; {
+  if (stopping) {
+    res.status(503).json({ status: &#x27;stopping&#x27; });
+    return;
+  }
+  const checks: Record&lt;string, string&gt; = {};
+  if (pool !== undefined) {
+    try {
+      await pool.query(&#x27;SELECT 1&#x27;);
+      checks.db = &#x27;ok&#x27;;
+    } catch (err) {
+      console.error(&#x27;readyz: db:&#x27;, err instanceof Error ? err.message : err);
+      checks.db = &#x27;error&#x27;;
+    }
+  }
+  if (redis !== undefined) {
+    try {
+      if (!redis.isReady) throw new Error(&#x27;つながっていません&#x27;);
+      await redis.ping();
+      checks.redis = &#x27;ok&#x27;;
+    } catch (err) {
+      console.error(&#x27;readyz: redis:&#x27;, err instanceof Error ? err.message : err);
+      checks.redis = &#x27;error&#x27;;
+    }
+  }
+  const ok = Object.values(checks).every((v) =&gt; v === &#x27;ok&#x27;);
+  res.status(ok ? 200 : 503).json({ status: ok ? &#x27;ok&#x27; : &#x27;error&#x27;, ...checks });
+});
+
+const server = app.listen(port, host, () =&gt; {
+  console.log(`pid ${process.pid}: http://${host}:${port}/ で待っています`);
+});
+
+function shutdown(signal: string) {
+  if (stopping) return;
+  stopping = true;
+  console.log(`${signal} を受け取りました。止めます`);
+  server.close(() =&gt; {
+    void Promise.allSettled([pool?.end(), redis?.close()]).finally(() =&gt; console.log(&#x27;止まりました&#x27;));
+  });
+}
+process.on(&#x27;SIGTERM&#x27;, () =&gt; shutdown(&#x27;SIGTERM&#x27;));
+process.on(&#x27;SIGINT&#x27;, () =&gt; shutdown(&#x27;SIGINT&#x27;));</pre></div></details></div>
+<div class="sample" id="f-samples-steps-dockerfile-npm"><h4>samples/steps/Dockerfile.npm</h4><pre class="code sh-file" data-cap="samples/steps/Dockerfile.npm"># 第61章 5.1節: npm start で起動する（npm が PID 1 になる）
+FROM node:24-bookworm-slim
+WORKDIR /app
+COPY package.json package-lock.json ./
+RUN npm ci
+COPY src ./src
+ENV HOST=0.0.0.0
+CMD [&quot;npm&quot;, &quot;start&quot;]</pre></div>
+<div class="sample" id="f-samples-steps-dockerfile-secret"><h4>samples/steps/Dockerfile.secret</h4><pre class="code sh-file" data-cap="samples/steps/Dockerfile.secret"># 第61章 7節: やってはいけない例。秘密の値をイメージに入れると、イメージを持つ人にだれでも読める
+FROM node:24-bookworm-slim
+ARG NPM_TOKEN
+ENV SESSION_SECRET=dev-only-session-secret-baked-into-image
+RUN echo &quot;token の長さ: ${#NPM_TOKEN}&quot;
+CMD [&quot;node&quot;, &quot;-e&quot;, &quot;console.log(&#x27;動きました&#x27;)&quot;]</pre></div>
+<div class="sample" id="f-samples-steps-dockerfile-shell"><h4>samples/steps/Dockerfile.shell</h4><pre class="code sh-file" data-cap="samples/steps/Dockerfile.shell"># 第61章 5.1節: シェルの形の CMD（sh が PID 1 になり、SIGTERM を子に伝えない）
+FROM node:24-bookworm-slim
+WORKDIR /app
+COPY package.json package-lock.json ./
+RUN npm ci
+COPY src ./src
+ENV HOST=0.0.0.0
+CMD node src/server.ts</pre></div>
+<div class="sample" id="f-samples-steps-dockerfile-v1"><h4>samples/steps/Dockerfile.v1</h4><pre class="code sh-file" data-cap="samples/steps/Dockerfile.v1"># 第61章 2.2節: 最初の Dockerfile（まだ直すところがある）
+FROM node:24-bookworm-slim
+WORKDIR /app
+COPY . .
+RUN npm ci
+CMD [&quot;node&quot;, &quot;src/server.ts&quot;]</pre></div>
+<div class="sample" id="f-samples-steps-dockerfile-v2"><h4>samples/steps/Dockerfile.v2</h4><pre class="code sh-file" data-cap="samples/steps/Dockerfile.v2"># 第61章 3.1節: 変わりにくいものを先にコピーして、npm ci の層を使い回す
+FROM node:24-bookworm-slim
+WORKDIR /app
+COPY package.json package-lock.json ./
+RUN npm ci
+COPY src ./src
+CMD [&quot;node&quot;, &quot;src/server.ts&quot;]</pre></div>
+<h3 id="grp-exercises" data-toc="exercises/ のファイル（練習問題で使う）">exercises/ のファイル（練習問題で使う）</h3>
+<div class="sample" id="f-exercises-app-image-test-ts"><h4>exercises/app-image.test.ts</h4><details class="code-fold"><summary>コードを見る（118 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/app-image.test.ts">// 練習問題8 のテスト: app/Dockerfile（マルチステージ）を確かめる
+// 使い方: node --test app-image.test.ts                 → Dockerfile の中身だけを確かめる
+//         DOCKER=1 node --test app-image.test.ts        → 本当に build して動かす（Docker を動かしてから。数分かかる）
+//   模範解答を試す: MODULE=../solutions/app/Dockerfile node --test app-image.test.ts
+import { test } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import { execFile } from &#x27;node:child_process&#x27;;
+import { cp, mkdtemp, readFile, rm, writeFile } from &#x27;node:fs/promises&#x27;;
+import os from &#x27;node:os&#x27;;
+import path from &#x27;node:path&#x27;;
+import { promisify } from &#x27;node:util&#x27;;
+import { instructions } from &#x27;./dockerfile-text.ts&#x27;;
+
+const file = path.resolve(import.meta.dirname, process.env.MODULE ?? &#x27;./app/Dockerfile&#x27;);
+const text = await readFile(file, &#x27;utf8&#x27;).catch(() =&gt; &#x27;&#x27;);
+const lines = instructions(text);
+const fromIndexes = lines.flatMap((l, i) =&gt; (l.keyword === &#x27;FROM&#x27; ? [i] : []));
+const lastFrom = fromIndexes.at(-1) ?? 0;
+const finalStage = lines.slice(lastFrom);
+const earlier = lines.slice(0, lastFrom);
+
+test(&#x27;段階が2つ以上ある&#x27;, () =&gt; {
+  assert.ok(fromIndexes.length &gt;= 2, `FROM が ${fromIndexes.length} 個です`);
+  for (const i of fromIndexes) assert.match(lines[i]?.args ?? &#x27;&#x27;, /^node:24-bookworm-slim\b/);
+});
+
+test(&#x27;前の段階で npm ci と npm run typecheck（型の確かめに失敗したら build も失敗する）&#x27;, () =&gt; {
+  assert.ok(earlier.some((l) =&gt; l.keyword === &#x27;RUN&#x27; &amp;&amp; /\bnpm ci\b/.test(l.args)));
+  assert.ok(earlier.some((l) =&gt; l.keyword === &#x27;RUN&#x27; &amp;&amp; /\bnpm run typecheck\b/.test(l.args)));
+});
+
+test(&#x27;型を確かめる段階を、最後の段階が COPY --from で使っている（使わない段階は build されない）&#x27;, () =&gt; {
+  // typecheck を動かす段階の名前
+  let stageName: string | undefined;
+  let current: string | undefined;
+  for (const l of earlier) {
+    if (l.keyword === &#x27;FROM&#x27;) current = /\bAS\s+(\S+)/i.exec(l.args)?.[1];
+    if (l.keyword === &#x27;RUN&#x27; &amp;&amp; /\bnpm run typecheck\b/.test(l.args)) stageName = current;
+  }
+  assert.ok(stageName !== undefined, &#x27;typecheck を動かす段階に、FROM … AS 名前 で名前を付けてください&#x27;);
+  assert.ok(
+    finalStage.some((l) =&gt; l.keyword === &#x27;COPY&#x27; &amp;&amp; l.args.includes(`--from=${stageName}`)),
+    `最後の段階に COPY --from=${stageName} がありません`,
+  );
+});
+
+test(&#x27;最後の段階: 本番で要るパッケージだけ（--omit=dev か npm prune）&#x27;, () =&gt; {
+  assert.ok(lines.some((l) =&gt; l.keyword === &#x27;RUN&#x27; &amp;&amp; /--omit=dev/.test(l.args)));
+  assert.ok(!finalStage.some((l) =&gt; l.keyword === &#x27;RUN&#x27; &amp;&amp; /\bnpm ci\b(?!.*--omit=dev)/.test(l.args)), &#x27;最後の段階で、devDependencies まで入れています&#x27;);
+});
+
+test(&#x27;最後の段階: NODE_ENV=production、HOST=0.0.0.0、USER node、CMD は exec の形&#x27;, () =&gt; {
+  const env = finalStage.filter((l) =&gt; l.keyword === &#x27;ENV&#x27;).map((l) =&gt; l.args).join(&#x27; &#x27;);
+  assert.match(env, /\bNODE_ENV=production\b/);
+  assert.match(env, /\bHOST=0\.0\.0\.0\b/);
+  assert.equal(finalStage.filter((l) =&gt; l.keyword === &#x27;USER&#x27;).at(-1)?.args, &#x27;node&#x27;);
+  const cmd = finalStage.filter((l) =&gt; l.keyword === &#x27;CMD&#x27;).at(-1)?.args ?? &#x27;&#x27;;
+  assert.deepEqual(JSON.parse(cmd), [&#x27;node&#x27;, &#x27;src/server.ts&#x27;]);
+});
+
+test(&#x27;最後の段階: ARG APP_VERSION を ENV APP_VERSION に入れる&#x27;, () =&gt; {
+  assert.ok(finalStage.some((l) =&gt; l.keyword === &#x27;ARG&#x27; &amp;&amp; /^APP_VERSION\b/.test(l.args)));
+  assert.match(finalStage.filter((l) =&gt; l.keyword === &#x27;ENV&#x27;).map((l) =&gt; l.args).join(&#x27; &#x27;), /\bAPP_VERSION=\$\{?APP_VERSION\}?/);
+});
+
+test(&#x27;最後の段階: HEALTHCHECK で /healthz を確かめる&#x27;, () =&gt; {
+  const hc = finalStage.find((l) =&gt; l.keyword === &#x27;HEALTHCHECK&#x27;);
+  assert.ok(hc !== undefined, &#x27;HEALTHCHECK がありません&#x27;);
+  assert.match(hc.args, /\/healthz/);
+});
+
+const docker = process.env.DOCKER === &#x27;1&#x27;;
+const run = promisify(execFile);
+const context = path.join(import.meta.dirname, &#x27;app&#x27;);
+
+test(&#x27;（DOCKER=1）build して動かす: 版・ユーザー・NODE_ENV・healthy・TypeScript が入っていない・すぐ止まる&#x27;, { skip: !docker &amp;&amp; &#x27;DOCKER=1 のときだけ&#x27;, timeout: 600_000 }, async () =&gt; {
+  const tag = &#x27;ch61-exercise-app:test&#x27;;
+  await run(&#x27;docker&#x27;, [&#x27;build&#x27;, &#x27;-q&#x27;, &#x27;-f&#x27;, file, &#x27;--build-arg&#x27;, &#x27;APP_VERSION=1.2.3&#x27;, &#x27;-t&#x27;, tag, context], { timeout: 600_000 });
+  const { stdout: ts } = await run(&#x27;docker&#x27;, [&#x27;run&#x27;, &#x27;--rm&#x27;, tag, &#x27;node&#x27;, &#x27;-e&#x27;, &quot;try{require.resolve(&#x27;typescript&#x27;);console.log(&#x27;あり&#x27;)}catch{console.log(&#x27;なし&#x27;)}&quot;]);
+  assert.equal(ts.trim(), &#x27;なし&#x27;, &#x27;本番のイメージに typescript が入っています&#x27;);
+  const { stdout: id } = await run(&#x27;docker&#x27;, [&#x27;run&#x27;, &#x27;-d&#x27;, &#x27;-p&#x27;, &#x27;127.0.0.1::9817&#x27;, tag]);
+  const container = id.trim();
+  try {
+    const { stdout: portLine } = await run(&#x27;docker&#x27;, [&#x27;port&#x27;, container, &#x27;9817&#x27;]);
+    const port = /:(\d+)\s*$/.exec(portLine.trim().split(&#x27;\n&#x27;)[0] ?? &#x27;&#x27;)?.[1];
+    let body: { user?: string; env?: string; version?: string } = {};
+    for (let i = 0; i &lt; 50 &amp;&amp; body.user === undefined; i += 1) {
+      body = await fetch(`http://127.0.0.1:${port}/`).then(
+        (r) =&gt; r.json() as Promise&lt;typeof body&gt;,
+        async () =&gt; (await new Promise((r) =&gt; setTimeout(r, 200)), {}),
+      );
+    }
+    assert.deepEqual([body.user, body.env, body.version], [&#x27;node&#x27;, &#x27;production&#x27;, &#x27;1.2.3&#x27;]);
+    let health = &#x27;&#x27;;
+    for (let i = 0; i &lt; 40 &amp;&amp; health !== &#x27;healthy&#x27;; i += 1) {
+      health = (await run(&#x27;docker&#x27;, [&#x27;inspect&#x27;, &#x27;--format&#x27;, &#x27;{{.State.Health.Status}}&#x27;, container])).stdout.trim();
+      if (health !== &#x27;healthy&#x27;) await new Promise((r) =&gt; setTimeout(r, 500));
+    }
+    assert.equal(health, &#x27;healthy&#x27;);
+    const started = Date.now();
+    await run(&#x27;docker&#x27;, [&#x27;stop&#x27;, container]);
+    assert.ok(Date.now() - started &lt; 5000, &#x27;docker stop に 5 秒以上かかりました&#x27;);
+  } finally {
+    await run(&#x27;docker&#x27;, [&#x27;rm&#x27;, &#x27;-f&#x27;, container]).catch(() =&gt; {});
+  }
+});
+
+test(&#x27;（DOCKER=1）型のエラーがあると build が失敗する&#x27;, { skip: !docker &amp;&amp; &#x27;DOCKER=1 のときだけ&#x27;, timeout: 600_000 }, async () =&gt; {
+  const dir = await mkdtemp(path.join(os.tmpdir(), &#x27;ch61-typeerror-&#x27;));
+  try {
+    await cp(context, dir, { recursive: true, filter: (src) =&gt; !src.includes(&#x27;node_modules&#x27;) });
+    const server = path.join(dir, &#x27;src/server.ts&#x27;);
+    await writeFile(server, `${await readFile(server, &#x27;utf8&#x27;)}\nconst n: number = &#x27;これは数ではない&#x27;;\nconsole.log(n);\n`);
+    await assert.rejects(run(&#x27;docker&#x27;, [&#x27;build&#x27;, &#x27;-q&#x27;, &#x27;-f&#x27;, file, dir], { timeout: 600_000 }));
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});</pre></div></details></div>
+<div class="sample" id="f-exercises-broken-test-ts"><h4>exercises/broken.test.ts</h4><details class="code-fold"><summary>コードを見る（82 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/broken.test.ts">// 練習問題2 のテスト: broken/Dockerfile を確かめる
+// 使い方: node --test broken.test.ts
+//   模範解答を試す: MODULE=../solutions/broken/Dockerfile node --test broken.test.ts
+//   本当に build して動かして確かめるときは、Docker を動かしてから DOCKER=1 node --test broken.test.ts
+import { test } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import { execFile } from &#x27;node:child_process&#x27;;
+import { readFile } from &#x27;node:fs/promises&#x27;;
+import path from &#x27;node:path&#x27;;
+import { promisify } from &#x27;node:util&#x27;;
+import { instructions } from &#x27;./dockerfile-text.ts&#x27;;
+
+const file = path.resolve(import.meta.dirname, process.env.MODULE ?? &#x27;./broken/Dockerfile&#x27;);
+const lines = instructions(await readFile(file, &#x27;utf8&#x27;));
+const indexOf = (pred: (l: { keyword: string; args: string }) =&gt; boolean) =&gt; lines.findIndex(pred);
+
+test(&#x27;FROM は版を決めたイメージ（node:24-bookworm-slim）&#x27;, () =&gt; {
+  assert.deepEqual(lines.filter((l) =&gt; l.keyword === &#x27;FROM&#x27;).map((l) =&gt; l.args), [&#x27;node:24-bookworm-slim&#x27;]);
+});
+
+test(&#x27;package.json と package-lock.json を先にコピーしてから npm ci（キャッシュが効く順番）&#x27;, () =&gt; {
+  const copyPkg = indexOf((l) =&gt; l.keyword === &#x27;COPY&#x27; &amp;&amp; /package\.json/.test(l.args) &amp;&amp; /package-lock\.json|package\*\.json/.test(l.args));
+  const ci = indexOf((l) =&gt; l.keyword === &#x27;RUN&#x27; &amp;&amp; /\bnpm ci\b/.test(l.args));
+  const copySrc = indexOf((l) =&gt; l.keyword === &#x27;COPY&#x27; &amp;&amp; /^src\b/.test(l.args));
+  assert.ok(copyPkg &gt;= 0, &#x27;package.json と package-lock.json をコピーする COPY がありません&#x27;);
+  assert.ok(ci &gt; copyPkg, &#x27;npm ci が、package.json のコピーの後にありません&#x27;);
+  assert.ok(copySrc &gt; ci, &#x27;src のコピー（COPY src …）が、npm ci の後にありません&#x27;);
+  assert.equal(indexOf((l) =&gt; l.keyword === &#x27;COPY&#x27; &amp;&amp; /^\.\s/.test(l.args)), -1, &#x27;COPY . . は使わない（ソースを変えるたびに npm ci し直しになる）&#x27;);
+});
+
+test(&#x27;npm install ではなく npm ci。本番で要らないパッケージは入れない（--omit=dev）&#x27;, () =&gt; {
+  assert.equal(indexOf((l) =&gt; l.keyword === &#x27;RUN&#x27; &amp;&amp; /\bnpm (install|i)\b/.test(l.args)), -1);
+  assert.ok(indexOf((l) =&gt; l.keyword === &#x27;RUN&#x27; &amp;&amp; /\bnpm ci\b/.test(l.args) &amp;&amp; /--omit=dev/.test(l.args)) &gt;= 0);
+});
+
+test(&#x27;NODE_ENV=production と HOST=0.0.0.0 を ENV で決める&#x27;, () =&gt; {
+  const env = lines.filter((l) =&gt; l.keyword === &#x27;ENV&#x27;).map((l) =&gt; l.args).join(&#x27; &#x27;);
+  assert.match(env, /\bNODE_ENV=production\b/);
+  assert.match(env, /\bHOST=0\.0\.0\.0\b/);
+});
+
+test(&#x27;USER node（root で動かさない）を CMD より前に&#x27;, () =&gt; {
+  const user = indexOf((l) =&gt; l.keyword === &#x27;USER&#x27; &amp;&amp; l.args === &#x27;node&#x27;);
+  assert.ok(user &gt;= 0, &#x27;USER node がありません&#x27;);
+  assert.ok(user &lt; indexOf((l) =&gt; l.keyword === &#x27;CMD&#x27;));
+});
+
+test(&#x27;CMD は exec の形で node を直接動かす&#x27;, () =&gt; {
+  const cmd = lines.filter((l) =&gt; l.keyword === &#x27;CMD&#x27;).map((l) =&gt; l.args);
+  assert.equal(cmd.length, 1);
+  const args: unknown = JSON.parse(cmd[0] ?? &#x27;&#x27;);
+  assert.deepEqual(args, [&#x27;node&#x27;, &#x27;src/server.ts&#x27;]);
+});
+
+const docker = process.env.DOCKER === &#x27;1&#x27;;
+test(&#x27;（DOCKER=1 のとき）build して動かすと、node ユーザー・production で答え、docker stop がすぐ終わる&#x27;, { skip: !docker &amp;&amp; &#x27;DOCKER=1 のときだけ&#x27; }, async () =&gt; {
+  const run = promisify(execFile);
+  const tag = &#x27;ch61-exercise-broken:test&#x27;;
+  await run(&#x27;docker&#x27;, [&#x27;build&#x27;, &#x27;-q&#x27;, &#x27;-f&#x27;, file, &#x27;-t&#x27;, tag, path.join(import.meta.dirname, &#x27;broken&#x27;)], { timeout: 300_000 });
+  const { stdout: id } = await run(&#x27;docker&#x27;, [&#x27;run&#x27;, &#x27;-d&#x27;, &#x27;-p&#x27;, &#x27;127.0.0.1::9817&#x27;, tag]);
+  const container = id.trim();
+  try {
+    const { stdout: portLine } = await run(&#x27;docker&#x27;, [&#x27;port&#x27;, container, &#x27;9817&#x27;]);
+    const port = /:(\d+)\s*$/.exec(portLine.trim().split(&#x27;\n&#x27;)[0] ?? &#x27;&#x27;)?.[1];
+    let body: { user?: string; env?: string } = {};
+    for (let i = 0; i &lt; 50; i += 1) {
+      try {
+        body = (await (await fetch(`http://127.0.0.1:${port}/`)).json()) as typeof body;
+        break;
+      } catch {
+        await new Promise((r) =&gt; setTimeout(r, 200));
+      }
+    }
+    assert.equal(body.user, &#x27;node&#x27;);
+    assert.equal(body.env, &#x27;production&#x27;);
+    const started = Date.now();
+    await run(&#x27;docker&#x27;, [&#x27;stop&#x27;, container]);
+    assert.ok(Date.now() - started &lt; 5000, &#x27;docker stop に 5 秒以上かかりました（SIGTERM が node に届いていない）&#x27;);
+  } finally {
+    await run(&#x27;docker&#x27;, [&#x27;rm&#x27;, &#x27;-f&#x27;, container]).catch(() =&gt; {});
+  }
+});</pre></div></details></div>
+<div class="sample" id="f-exercises-compose-test-ts"><h4>exercises/compose.test.ts</h4><details class="code-fold"><summary>コードを見る（86 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/compose.test.ts">// 練習問題7 のテスト: compose.yaml を確かめる
+// 使い方: node --test compose.test.ts
+//   模範解答を試す: MODULE=../solutions/compose.yaml node --test compose.test.ts
+//   本当に動かして確かめるときは、Docker を動かしてから DOCKER=1 node --test compose.test.ts（練習問題8の Dockerfile も要る）
+import { test } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import { execFile } from &#x27;node:child_process&#x27;;
+import { readFile } from &#x27;node:fs/promises&#x27;;
+import path from &#x27;node:path&#x27;;
+import { promisify } from &#x27;node:util&#x27;;
+import { parse } from &#x27;yaml&#x27;;
+
+const file = path.resolve(import.meta.dirname, process.env.MODULE ?? &#x27;./compose.yaml&#x27;);
+const text = await readFile(file, &#x27;utf8&#x27;).catch(() =&gt; &#x27;&#x27;);
+type Service = {
+  image?: string;
+  build?: unknown;
+  environment?: Record&lt;string, string&gt; | string[];
+  ports?: string[];
+  depends_on?: Record&lt;string, { condition?: string }&gt; | string[];
+  healthcheck?: { test?: unknown };
+  restart?: string;
+  volumes?: string[];
+};
+const doc = (parse(text) ?? {}) as { name?: string; services?: Record&lt;string, Service&gt;; volumes?: Record&lt;string, unknown&gt; };
+const services = doc.services ?? {};
+const env = (s: Service | undefined): Record&lt;string, string&gt; =&gt;
+  Array.isArray(s?.environment)
+    ? Object.fromEntries(s.environment.map((e) =&gt; [e.split(&#x27;=&#x27;)[0] ?? &#x27;&#x27;, e.slice(e.indexOf(&#x27;=&#x27;) + 1)]))
+    : (s?.environment ?? {});
+
+test(&#x27;name は ch61-exercise、サービスは db・redis・app の3つ&#x27;, () =&gt; {
+  assert.equal(doc.name, &#x27;ch61-exercise&#x27;);
+  assert.deepEqual(Object.keys(services).sort(), [&#x27;app&#x27;, &#x27;db&#x27;, &#x27;redis&#x27;]);
+});
+
+test(&#x27;db: postgres:18、pg_isready の healthcheck、ports を書かない（外に出さない）&#x27;, () =&gt; {
+  const db = services.db;
+  assert.equal(db?.image, &#x27;postgres:18&#x27;);
+  assert.match(JSON.stringify(db?.healthcheck?.test ?? &#x27;&#x27;), /pg_isready/);
+  assert.equal(db?.ports, undefined);
+  assert.equal(env(db).POSTGRES_PASSWORD, &#x27;dev-only-password&#x27;);
+});
+
+test(&#x27;db: データをボリューム pgdata（/var/lib/postgresql）に置く&#x27;, () =&gt; {
+  assert.ok((services.db?.volumes ?? []).includes(&#x27;pgdata:/var/lib/postgresql&#x27;));
+  assert.ok(doc.volumes !== undefined &amp;&amp; &#x27;pgdata&#x27; in doc.volumes);
+});
+
+test(&#x27;redis: redis:8、redis-cli ping の healthcheck、ports を書かない&#x27;, () =&gt; {
+  const redis = services.redis;
+  assert.equal(redis?.image, &#x27;redis:8&#x27;);
+  assert.match(JSON.stringify(redis?.healthcheck?.test ?? &#x27;&#x27;), /redis-cli.*ping/);
+  assert.equal(redis?.ports, undefined);
+});
+
+test(&#x27;app: build は ./app、ポートは 127.0.0.1:9817 だけ&#x27;, () =&gt; {
+  const app = services.app;
+  assert.equal(app?.build, &#x27;./app&#x27;);
+  assert.deepEqual(app?.ports, [&#x27;127.0.0.1:9817:9817&#x27;]);
+});
+
+test(&#x27;app: DATABASE_URL と REDIS_URL は、サービスの名前（db・redis）でつなぐ&#x27;, () =&gt; {
+  const e = env(services.app);
+  assert.equal(e.DATABASE_URL, &#x27;postgres://app:dev-only-password@db:5432/app&#x27;);
+  assert.equal(e.REDIS_URL, &#x27;redis://redis:6379&#x27;);
+});
+
+test(&#x27;app: db と redis の healthcheck が通ってから起動。落ちたら起動し直す&#x27;, () =&gt; {
+  const app = services.app;
+  assert.deepEqual(app?.depends_on, { db: { condition: &#x27;service_healthy&#x27; }, redis: { condition: &#x27;service_healthy&#x27; } });
+  assert.equal(app?.restart, &#x27;unless-stopped&#x27;);
+});
+
+const docker = process.env.DOCKER === &#x27;1&#x27;;
+test(&#x27;（DOCKER=1 のとき）docker compose up で、/readyz が ok&#x27;, { skip: !docker &amp;&amp; &#x27;DOCKER=1 のときだけ&#x27; }, async () =&gt; {
+  const run = promisify(execFile);
+  const opts = { cwd: path.dirname(file), timeout: 600_000 };
+  try {
+    await run(&#x27;docker&#x27;, [&#x27;compose&#x27;, &#x27;-f&#x27;, file, &#x27;up&#x27;, &#x27;-d&#x27;, &#x27;--build&#x27;, &#x27;--wait&#x27;], opts);
+    const res = await fetch(&#x27;http://127.0.0.1:9817/readyz&#x27;);
+    assert.equal(res.status, 200);
+  } finally {
+    await run(&#x27;docker&#x27;, [&#x27;compose&#x27;, &#x27;-f&#x27;, file, &#x27;down&#x27;, &#x27;-v&#x27;], opts).catch(() =&gt; {});
+  }
+});</pre></div></details></div>
+<div class="sample" id="f-exercises-dockerfile-text-ts"><h4>exercises/dockerfile-text.ts</h4><pre class="code js" data-cap="exercises/dockerfile-text.ts">// テストの部品: Dockerfile の文字列を、命令の行に分ける（書き換えなくてよいファイル）
+// 「\」で続く行は1行につなぎ、# で始まる行と空の行は捨てる。練習問題5で、これより詳しいものを自分で書きます
+export type Line = { keyword: string; args: string };
+
+export function instructions(text: string): Line[] {
+  const joined = text.replace(/\\\r?\n/g, &#x27; &#x27;);
+  return joined
+    .split(/\r?\n/)
+    .map((l) =&gt; l.trim())
+    .filter((l) =&gt; l !== &#x27;&#x27; &amp;&amp; !l.startsWith(&#x27;#&#x27;))
+    .map((l) =&gt; {
+      const m = /^(\S+)\s*(.*)$/.exec(l);
+      return { keyword: (m?.[1] ?? &#x27;&#x27;).toUpperCase(), args: (m?.[2] ?? &#x27;&#x27;).replace(/\s+/g, &#x27; &#x27;).trim() };
+    });
+}</pre></div>
+<div class="sample" id="f-exercises-dockerfile-test-ts"><h4>exercises/dockerfile.test.ts</h4><details class="code-fold"><summary>コードを見る（85 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/dockerfile.test.ts">// 練習問題5 のテスト
+// 使い方: node --test dockerfile.test.ts
+//   模範解答を試す: MODULE=../solutions/dockerfile.ts node --test dockerfile.test.ts
+import { test } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import path from &#x27;node:path&#x27;;
+import { pathToFileURL } from &#x27;node:url&#x27;;
+import { typeErrors } from &#x27;./typecheck.ts&#x27;;
+
+const file = path.resolve(import.meta.dirname, process.env.MODULE ?? &#x27;./dockerfile.ts&#x27;);
+const { parseDockerfile, parseEnv }: typeof import(&#x27;./dockerfile.ts&#x27;) = await import(pathToFileURL(file).href);
+
+test(&#x27;1行に1つの命令。名前は大文字に、行の番号は 1 から&#x27;, () =&gt; {
+  assert.deepEqual(parseDockerfile(&#x27;from node:24-bookworm-slim\nWORKDIR /app\n&#x27;), [
+    { line: 1, keyword: &#x27;FROM&#x27;, args: &#x27;node:24-bookworm-slim&#x27;, stage: 0 },
+    { line: 2, keyword: &#x27;WORKDIR&#x27;, args: &#x27;/app&#x27;, stage: 0 },
+  ]);
+});
+
+test(&#x27;# で始まる行と空の行は捨てる（行の番号は数え続ける）&#x27;, () =&gt; {
+  const r = parseDockerfile(&#x27;# コメント\n\nFROM node:24\n  # 字下げしたコメント\nUSER node\n&#x27;);
+  assert.deepEqual(
+    r.map((i) =&gt; [i.line, i.keyword]),
+    [
+      [3, &#x27;FROM&#x27;],
+      [5, &#x27;USER&#x27;],
+    ],
+  );
+});
+
+test(&#x27;行の最後の \\ で、次の行に続く。空白は1つにまとめる&#x27;, () =&gt; {
+  const r = parseDockerfile(&#x27;FROM node:24\nRUN apt-get update \\\n    &amp;&amp; apt-get install -y curl \\\n    &amp;&amp; rm -rf /var/lib/apt/lists/*\nUSER node\n&#x27;);
+  assert.deepEqual(r[1], { line: 2, keyword: &#x27;RUN&#x27;, args: &#x27;apt-get update &amp;&amp; apt-get install -y curl &amp;&amp; rm -rf /var/lib/apt/lists/*&#x27;, stage: 0 });
+  assert.deepEqual(r[2], { line: 5, keyword: &#x27;USER&#x27;, args: &#x27;node&#x27;, stage: 0 });
+});
+
+test(&#x27;続きの行の途中のコメントの行は捨てる&#x27;, () =&gt; {
+  const r = parseDockerfile(&#x27;RUN echo a \\\n# ここはコメント\n  &amp;&amp; echo b\n&#x27;);
+  assert.equal(r[0]?.args, &#x27;echo a &amp;&amp; echo b&#x27;);
+});
+
+test(&#x27;FROM ごとに stage が増える&#x27;, () =&gt; {
+  const r = parseDockerfile(&#x27;FROM node:24 AS build\nRUN npm ci\nFROM node:24-slim\nCOPY --from=build /app /app\n&#x27;);
+  assert.deepEqual(
+    r.map((i) =&gt; i.stage),
+    [0, 0, 1, 1],
+  );
+});
+
+test(&#x27;RUN・CMD・ENTRYPOINT の exec の形は、exec に配列を入れる&#x27;, () =&gt; {
+  const r = parseDockerfile(&#x27;CMD [&quot;node&quot;, &quot;src/server.ts&quot;]\nENTRYPOINT [&quot;tini&quot;, &quot;--&quot;]\nRUN [&quot;npm&quot;, &quot;ci&quot;]\nCMD node src/server.ts\nCOPY [&quot;a b&quot;, &quot;/app/&quot;]\n&#x27;);
+  assert.deepEqual(r[0]?.exec, [&#x27;node&#x27;, &#x27;src/server.ts&#x27;]);
+  assert.deepEqual(r[1]?.exec, [&#x27;tini&#x27;, &#x27;--&#x27;]);
+  assert.deepEqual(r[2]?.exec, [&#x27;npm&#x27;, &#x27;ci&#x27;]);
+  assert.equal(r[3]?.exec, undefined); // シェルの形
+  assert.equal(r[4]?.exec, undefined); // COPY には付けない
+});
+
+test(&#x27;[ で始まっても JSON として読めなければ、シェルの形&#x27;, () =&gt; {
+  const r = parseDockerfile(&quot;CMD [&#x27;node&#x27;, &#x27;x.ts&#x27;]\n&quot;);
+  assert.equal(r[0]?.exec, undefined);
+});
+
+test(&#x27;parseEnv: 名前=値 を並べた形&#x27;, () =&gt; {
+  assert.deepEqual(parseEnv(&#x27;NODE_ENV=production HOST=0.0.0.0 PORT=9817&#x27;), [
+    [&#x27;NODE_ENV&#x27;, &#x27;production&#x27;],
+    [&#x27;HOST&#x27;, &#x27;0.0.0.0&#x27;],
+    [&#x27;PORT&#x27;, &#x27;9817&#x27;],
+  ]);
+});
+
+test(&#x27;parseEnv: &quot;…&quot; で囲んだ値（空白を含む・空）&#x27;, () =&gt; {
+  assert.deepEqual(parseEnv(&#x27;GREETING=&quot;こんにちは 世界&quot; EMPTY=&quot;&quot;&#x27;), [
+    [&#x27;GREETING&#x27;, &#x27;こんにちは 世界&#x27;],
+    [&#x27;EMPTY&#x27;, &#x27;&#x27;],
+  ]);
+});
+
+test(&#x27;parseEnv: 古い形「名前 値」（= が無い。残り全部が値）&#x27;, () =&gt; {
+  assert.deepEqual(parseEnv(&#x27;MESSAGE hello world&#x27;), [[&#x27;MESSAGE&#x27;, &#x27;hello world&#x27;]]);
+});
+
+test(&#x27;型: tsc のエラーが無い&#x27;, () =&gt; {
+  assert.deepEqual(typeErrors([file]), []);
+});</pre></div></details></div>
+<div class="sample" id="f-exercises-dockerfile-ts"><h4>exercises/dockerfile.ts</h4><pre class="code js" data-cap="exercises/dockerfile.ts">// 第61章 練習問題5: Dockerfile を読む（命令に分ける）
+
+export type Instruction = {
+  /** 命令が始まる行の番号（1 から） */
+  line: number;
+  /** 命令の名前（大文字にそろえる。from → FROM） */
+  keyword: string;
+  /** 命令の後ろの文字列（続きの行をつなぎ、空白を1つにまとめたもの） */
+  args: string;
+  /** 何番目の段階か（最初の FROM から 0、次の FROM で 1、…） */
+  stage: number;
+  /** RUN・CMD・ENTRYPOINT が [&quot;…&quot;, &quot;…&quot;] の形（exec の形）なら、その配列 */
+  exec?: string[];
+};
+
+export function parseDockerfile(text: string): Instruction[] {
+  // ここを書く
+  throw new Error(`まだ書いていません: ${text.length}`);
+}
+
+export function parseEnv(args: string): [string, string][] {
+  // ここを書く
+  throw new Error(`まだ書いていません: ${args}`);
+}</pre></div>
+<div class="sample" id="f-exercises-dockerignore-match-ts"><h4>exercises/dockerignore-match.ts</h4><pre class="code js" data-cap="exercises/dockerignore-match.ts">// テストの部品: .dockerignore の決まりで、パスが「送らない」になるかを調べる（書き換えなくてよいファイル）
+// Docker の決まりを、この練習で使う分だけ写したもの:
+//   1行に1つ。# で始まる行と空の行は無視。先頭の / は取る。! で始まる行は「やっぱり送る」
+//   * は / 以外の0文字以上、? は / 以外の1文字、** は / を含む0文字以上
+//   フォルダに当てはまれば、その中のファイルも当てはまる。後に書いた行が勝つ
+
+function toRegExp(pattern: string): RegExp {
+  let re = &#x27;&#x27;;
+  for (let i = 0; i &lt; pattern.length; i += 1) {
+    const c = pattern[i] ?? &#x27;&#x27;;
+    if (c === &#x27;*&#x27; &amp;&amp; pattern[i + 1] === &#x27;*&#x27;) {
+      re += &#x27;.*&#x27;;
+      i += 1;
+      if (pattern[i + 1] === &#x27;/&#x27;) i += 1;
+    } else if (c === &#x27;*&#x27;) re += &#x27;[^/]*&#x27;;
+    else if (c === &#x27;?&#x27;) re += &#x27;[^/]&#x27;;
+    else re += c.replace(/[.+^${}()|[\]\\]/g, &#x27;\\$&amp;&#x27;);
+  }
+  return new RegExp(`^${re}(?:/.*)?$`);
+}
+
+export function isIgnored(dockerignore: string, filePath: string): boolean {
+  let ignored = false;
+  for (const raw of dockerignore.split(&#x27;\n&#x27;)) {
+    const line = raw.trim();
+    if (line === &#x27;&#x27; || line.startsWith(&#x27;#&#x27;)) continue;
+    const negate = line.startsWith(&#x27;!&#x27;);
+    const pattern = (negate ? line.slice(1) : line).replace(/^\/+/, &#x27;&#x27;).replace(/\/+$/, &#x27;&#x27;);
+    if (toRegExp(pattern).test(filePath)) ignored = !negate;
+  }
+  return ignored;
+}</pre></div>
+<div class="sample" id="f-exercises-dockerignore-test-ts"><h4>exercises/dockerignore.test.ts</h4><pre class="code js" data-cap="exercises/dockerignore.test.ts">// 練習問題1 のテスト: app/.dockerignore を確かめる
+// 使い方: node --test dockerignore.test.ts
+//   模範解答を試す: MODULE=../solutions/app/.dockerignore node --test dockerignore.test.ts
+import { test } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import { readFile } from &#x27;node:fs/promises&#x27;;
+import path from &#x27;node:path&#x27;;
+import { isIgnored } from &#x27;./dockerignore-match.ts&#x27;;
+
+const file = path.resolve(import.meta.dirname, process.env.MODULE ?? &#x27;./app/.dockerignore&#x27;);
+const text = await readFile(file, &#x27;utf8&#x27;).catch(() =&gt; &#x27;&#x27;);
+
+test(&#x27;.dockerignore がある&#x27;, () =&gt; {
+  assert.notEqual(text.trim(), &#x27;&#x27;, `${file} がありません（または空です）`);
+});
+
+const ignored = [
+  &#x27;node_modules&#x27;,
+  &#x27;node_modules/express/package.json&#x27;,
+  &#x27;.env&#x27;,
+  &#x27;.env.local&#x27;,
+  &#x27;.env.production&#x27;,
+  &#x27;.git&#x27;,
+  &#x27;.git/HEAD&#x27;,
+  &#x27;coverage/index.html&#x27;,
+  &#x27;dist/server.js&#x27;,
+  &#x27;npm-debug.log&#x27;,
+  &#x27;logs/app.log&#x27;,
+];
+const kept = [&#x27;package.json&#x27;, &#x27;package-lock.json&#x27;, &#x27;tsconfig.json&#x27;, &#x27;src/server.ts&#x27;, &#x27;.env.example&#x27;];
+
+for (const p of ignored) {
+  test(`送らない: ${p}`, () =&gt; {
+    assert.equal(isIgnored(text, p), true);
+  });
+}
+for (const p of kept) {
+  test(`送る: ${p}`, () =&gt; {
+    assert.equal(isIgnored(text, p), false);
+  });
+}</pre></div>
+<div class="sample" id="f-exercises-healthcheck-test-ts"><h4>exercises/healthcheck.test.ts</h4><details class="code-fold"><summary>コードを見る（102 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/healthcheck.test.ts">// 練習問題3 のテスト
+// 使い方: node --test healthcheck.test.ts
+//   模範解答を試す: MODULE=../solutions/healthcheck.ts node --test healthcheck.test.ts
+import { test, before, after } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import { execFile } from &#x27;node:child_process&#x27;;
+import http from &#x27;node:http&#x27;;
+import type { AddressInfo } from &#x27;node:net&#x27;;
+import path from &#x27;node:path&#x27;;
+import { pathToFileURL } from &#x27;node:url&#x27;;
+import { promisify } from &#x27;node:util&#x27;;
+import { typeErrors } from &#x27;./typecheck.ts&#x27;;
+
+const file = path.resolve(import.meta.dirname, process.env.MODULE ?? &#x27;./healthcheck.ts&#x27;);
+const { check }: typeof import(&#x27;./healthcheck.ts&#x27;) = await import(pathToFileURL(file).href);
+const run = promisify(execFile);
+
+// /ok は 200、/sick は 503、/slow は答えない、/redirect は 302
+let server: http.Server;
+let base = &#x27;&#x27;;
+let port = 0;
+before(async () =&gt; {
+  server = http.createServer((req, res) =&gt; {
+    if (req.url === &#x27;/ok&#x27; || req.url === &#x27;/healthz&#x27;) res.end(&#x27;{&quot;status&quot;:&quot;ok&quot;}&#x27;);
+    else if (req.url === &#x27;/sick&#x27;) res.writeHead(503).end(&#x27;{&quot;status&quot;:&quot;error&quot;}&#x27;);
+    else if (req.url === &#x27;/redirect&#x27;) res.writeHead(302, { location: &#x27;/ok&#x27; }).end();
+    // /slow は何も返さない
+  });
+  await new Promise&lt;void&gt;((resolve) =&gt; server.listen(0, &#x27;127.0.0.1&#x27;, resolve));
+  port = (server.address() as AddressInfo).port;
+  base = `http://127.0.0.1:${port}`;
+});
+after(() =&gt; {
+  server.closeAllConnections();
+  server.close();
+});
+
+/** コマンドを動かして、終了コードと標準エラー出力を返す */
+async function cli(args: string[], env: Record&lt;string, string&gt; = {}) {
+  try {
+    const r = await run(process.execPath, [file, ...args], { env: { ...env }, timeout: 10_000 });
+    return { code: 0, stderr: r.stderr };
+  } catch (err) {
+    const e = err as { code: number; stderr: string };
+    return { code: e.code, stderr: e.stderr };
+  }
+}
+
+test(&#x27;check: 2xx なら ok&#x27;, async () =&gt; {
+  assert.deepEqual(await check(`${base}/ok`, 1000), { ok: true });
+});
+
+test(&#x27;check: 2xx 以外は ok ではなく、理由に状態コード&#x27;, async () =&gt; {
+  const r = await check(`${base}/sick`, 1000);
+  assert.equal(r.ok, false);
+  assert.match(r.reason ?? &#x27;&#x27;, /503/);
+});
+
+test(&#x27;check: リダイレクトをたどらない（302 は ok ではない）&#x27;, async () =&gt; {
+  const r = await check(`${base}/redirect`, 1000);
+  assert.equal(r.ok, false);
+  assert.match(r.reason ?? &#x27;&#x27;, /302/);
+});
+
+test(&#x27;check: 答えなければ timeoutMs で打ち切る&#x27;, async () =&gt; {
+  const started = performance.now();
+  const r = await check(`${base}/slow`, 300);
+  assert.equal(r.ok, false);
+  assert.ok(performance.now() - started &lt; 1500);
+});
+
+test(&#x27;check: つながらなければ ok ではない（例外を投げない）&#x27;, async () =&gt; {
+  const r = await check(&#x27;http://127.0.0.1:1/healthz&#x27;, 1000);
+  assert.equal(r.ok, false);
+  assert.ok((r.reason ?? &#x27;&#x27;).length &gt; 0);
+});
+
+test(&#x27;コマンド: 元気なら終了コード 0 で、何も書かない&#x27;, async () =&gt; {
+  const r = await cli([`${base}/ok`]);
+  assert.deepEqual(r, { code: 0, stderr: &#x27;&#x27; });
+});
+
+test(&#x27;コマンド: URL を省くと PORT の /healthz&#x27;, async () =&gt; {
+  assert.equal((await cli([], { PORT: String(port) })).code, 0);
+});
+
+test(&#x27;コマンド: 元気でなければ終了コード 1 と理由&#x27;, async () =&gt; {
+  const r = await cli([`${base}/sick`]);
+  assert.equal(r.code, 1);
+  assert.match(r.stderr, /503/);
+});
+
+test(&#x27;コマンド: HEALTHCHECK_TIMEOUT_MS で時間切れを決める&#x27;, async () =&gt; {
+  const started = performance.now();
+  const r = await cli([`${base}/slow`], { HEALTHCHECK_TIMEOUT_MS: &#x27;300&#x27; });
+  assert.equal(r.code, 1);
+  assert.ok(performance.now() - started &lt; 3000);
+});
+
+test(&#x27;型: tsc のエラーが無い&#x27;, () =&gt; {
+  assert.deepEqual(typeErrors([file]), []);
+});</pre></div></details></div>
+<div class="sample" id="f-exercises-healthcheck-ts"><h4>exercises/healthcheck.ts</h4><pre class="code js" data-cap="exercises/healthcheck.ts">// 第61章 練習問題3: HEALTHCHECK で動かす、ヘルスチェックのコマンド（本文6節）
+// 使い方: node healthcheck.ts [URL]
+//   URL を省くと http://127.0.0.1:${PORT ?? 9817}/healthz
+//   終了コード: 0 = 元気（2xx）、1 = 元気でない（2xx 以外・つながらない・時間切れ）
+//   時間切れ: 環境変数 HEALTHCHECK_TIMEOUT_MS（既定 2000）
+
+export async function check(url: string, timeoutMs: number): Promise&lt;{ ok: boolean; reason?: string }&gt; {
+  // ここを書く
+  throw new Error(`まだ書いていません: ${url} ${timeoutMs}`);
+}
+
+if (import.meta.main) {
+  // ここを書く（check を呼び、失敗なら理由を標準エラー出力に書いて、終了コードを決める）
+  console.error(&#x27;まだ書いていません&#x27;);
+  process.exitCode = 1;
+}</pre></div>
+<div class="sample" id="f-exercises-lint-dockerfile-test-ts"><h4>exercises/lint-dockerfile.test.ts</h4><details class="code-fold"><summary>コードを見る（91 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/lint-dockerfile.test.ts">// 練習問題6 のテスト（問題5の dockerfile.ts を先に書いてください）
+// 使い方: node --test lint-dockerfile.test.ts
+//   模範解答を試す: MODULE=../solutions/lint-dockerfile.ts node --test lint-dockerfile.test.ts
+import { test } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import { readFile } from &#x27;node:fs/promises&#x27;;
+import path from &#x27;node:path&#x27;;
+import { pathToFileURL } from &#x27;node:url&#x27;;
+import { typeErrors } from &#x27;./typecheck.ts&#x27;;
+
+const file = path.resolve(import.meta.dirname, process.env.MODULE ?? &#x27;./lint-dockerfile.ts&#x27;);
+const { lintDockerfile }: typeof import(&#x27;./lint-dockerfile.ts&#x27;) = await import(pathToFileURL(file).href);
+
+const GOOD = `FROM node:24-bookworm-slim AS build
+WORKDIR /app
+COPY package.json package-lock.json ./
+RUN npm ci
+COPY src ./src
+RUN npm prune --omit=dev
+
+FROM node:24-bookworm-slim
+ENV NODE_ENV=production
+WORKDIR /app
+COPY --from=build /app ./
+USER node
+CMD [&quot;node&quot;, &quot;src/server.ts&quot;]
+`;
+
+test(&#x27;問題の無い Dockerfile は []&#x27;, () =&gt; {
+  assert.deepEqual(lintDockerfile(GOOD), []);
+});
+
+test(&#x27;FROM に版が無い・latest&#x27;, () =&gt; {
+  assert.deepEqual(lintDockerfile(&#x27;FROM node\nUSER node\nCMD [&quot;node&quot;, &quot;a.ts&quot;]\n&#x27;), [{ line: 1, message: &#x27;FROM のイメージに版（タグ）を付けてください&#x27; }]);
+  assert.deepEqual(lintDockerfile(&#x27;FROM node:latest AS x\nUSER node\nCMD [&quot;node&quot;, &quot;a.ts&quot;]\n&#x27;), [{ line: 1, message: &#x27;FROM のイメージに版（タグ）を付けてください&#x27; }]);
+  // 前の段階の名前を使う FROM と、@sha256: で決めたものはよい
+  assert.deepEqual(lintDockerfile(&#x27;FROM node:24 AS build\nFROM build\nUSER node\nCMD [&quot;node&quot;, &quot;a.ts&quot;]\n&#x27;), []);
+  assert.deepEqual(lintDockerfile(&#x27;FROM node@sha256:abc\nUSER node\nCMD [&quot;node&quot;, &quot;a.ts&quot;]\n&#x27;), []);
+});
+
+test(&#x27;最後の段階に USER が無い・USER root&#x27;, () =&gt; {
+  assert.deepEqual(lintDockerfile(&#x27;FROM node:24 AS build\nUSER node\nFROM node:24\nCMD [&quot;node&quot;, &quot;a.ts&quot;]\n&#x27;), [
+    { line: 3, message: &#x27;最後の段階に USER がありません（root で動きます）&#x27; },
+  ]);
+  assert.deepEqual(lintDockerfile(&#x27;FROM node:24\nUSER node\nUSER root\nCMD [&quot;node&quot;, &quot;a.ts&quot;]\n&#x27;), [
+    { line: 1, message: &#x27;最後の段階に USER がありません（root で動きます）&#x27; },
+  ]);
+});
+
+test(&#x27;CMD・ENTRYPOINT がシェルの形&#x27;, () =&gt; {
+  assert.deepEqual(lintDockerfile(&#x27;FROM node:24\nUSER node\nCMD npm start\n&#x27;), [{ line: 3, message: &#x27;CMD は [&quot;node&quot;, &quot;…&quot;] の形（exec の形）で書いてください&#x27; }]);
+  assert.deepEqual(lintDockerfile(&#x27;FROM node:24\nUSER node\nENTRYPOINT node a.ts\n&#x27;), [
+    { line: 3, message: &#x27;ENTRYPOINT は [&quot;node&quot;, &quot;…&quot;] の形（exec の形）で書いてください&#x27; },
+  ]);
+});
+
+test(&#x27;同じ段階で、COPY . の後に npm ci・npm install&#x27;, () =&gt; {
+  const r = lintDockerfile(&#x27;FROM node:24\nWORKDIR /app\nCOPY . .\nRUN npm ci\nUSER node\nCMD [&quot;node&quot;, &quot;a.ts&quot;]\n&#x27;);
+  assert.deepEqual(r, [{ line: 4, message: &#x27;package.json だけを先にコピーしてから npm ci してください（キャッシュが効きません）&#x27; }]);
+});
+
+test(&#x27;npm install を使っている&#x27;, () =&gt; {
+  const r = lintDockerfile(&#x27;FROM node:24\nCOPY package.json ./\nRUN npm install --omit=dev\nUSER node\nCMD [&quot;node&quot;, &quot;a.ts&quot;]\n&#x27;);
+  assert.deepEqual(r, [{ line: 3, message: &#x27;npm install ではなく npm ci を使ってください&#x27; }]);
+});
+
+test(&#x27;ENV・ARG に秘密らしい名前（SECRET・PASSWORD・TOKEN・KEY を含む）&#x27;, () =&gt; {
+  const r = lintDockerfile(&#x27;FROM node:24\nARG NPM_TOKEN\nENV NODE_ENV=production SESSION_SECRET=x\nENV API_KEY abc\nUSER node\nCMD [&quot;node&quot;, &quot;a.ts&quot;]\n&#x27;);
+  assert.deepEqual(r, [
+    { line: 2, message: &#x27;秘密の値（NPM_TOKEN）をイメージに入れないでください&#x27; },
+    { line: 3, message: &#x27;秘密の値（SESSION_SECRET）をイメージに入れないでください&#x27; },
+    { line: 4, message: &#x27;秘密の値（API_KEY）をイメージに入れないでください&#x27; },
+  ]);
+});
+
+test(&#x27;見つけたものは、行の番号の順&#x27;, () =&gt; {
+  const r = lintDockerfile(&#x27;FROM node\nCOPY . .\nRUN npm install\nENV DB_PASSWORD=x\nCMD npm start\n&#x27;);
+  assert.deepEqual(
+    r.map((p) =&gt; p.line),
+    [1, 1, 3, 3, 4, 5],
+  );
+});
+
+test(&#x27;本文の Dockerfile（../samples/app/Dockerfile）には何も見つからない&#x27;, async () =&gt; {
+  const text = await readFile(path.join(import.meta.dirname, &#x27;../samples/app/Dockerfile&#x27;), &#x27;utf8&#x27;);
+  assert.deepEqual(lintDockerfile(text), []);
+});
+
+test(&#x27;型: tsc のエラーが無い&#x27;, () =&gt; {
+  assert.deepEqual(typeErrors([file]), []);
+});</pre></div></details></div>
+<div class="sample" id="f-exercises-lint-dockerfile-ts"><h4>exercises/lint-dockerfile.ts</h4><pre class="code js" data-cap="exercises/lint-dockerfile.ts">// 第61章 練習問題6: Dockerfile の点検（問題5の parseDockerfile を使う）
+// 使い方: node lint-dockerfile.ts Dockerfile   → 見つけたことを1行ずつ書き、あれば終了コード 1
+import { readFile } from &#x27;node:fs/promises&#x27;;
+import { type Instruction, parseDockerfile, parseEnv } from &#x27;./dockerfile.ts&#x27;;
+
+export type Problem = { line: number; message: string };
+
+// 使ってよい: parseDockerfile、parseEnv、Instruction の型
+void parseEnv;
+export type { Instruction };
+
+export function lintDockerfile(text: string): Problem[] {
+  const instructions = parseDockerfile(text);
+  // ここを書く
+  throw new Error(`まだ書いていません: ${instructions.length}`);
+}
+
+if (import.meta.main) {
+  const file = process.argv[2] ?? &#x27;Dockerfile&#x27;;
+  const problems = lintDockerfile(await readFile(file, &#x27;utf8&#x27;));
+  for (const p of problems) console.log(`${file}:${p.line}: ${p.message}`);
+  process.exitCode = problems.length &gt; 0 ? 1 : 0;
+}</pre></div>
+<div class="sample" id="f-exercises-predict-md"><h4>exercises/predict.md</h4><pre class="code sh-file" data-cap="exercises/predict.md"># 第61章 練習問題4: 考えて答える
+
+本文を読み返しながら、次の問いに答えてください。Docker で試せるものは、試して確かめてもかまいません。答えは [../solutions/README.md](../solutions/README.md) の問題4にあります。
+
+## 問1
+
+本文 2.3節で、コンテナの中のアプリが `HOST=127.0.0.1`（既定）で待っていると、`docker run -p 127.0.0.1:9817:9817` で起動しても、Mac の `curl` が `Connection reset by peer` になりました。では、`docker run -p 9817:9817 -e HOST=0.0.0.0`（`127.0.0.1:` を付けない）で起動すると、何が変わりますか。カフェの Wi-Fi につないでいるときに、困ることは何ですか。
+
+## 問2
+
+本文 3.1節の [Dockerfile.v2](../samples/steps/Dockerfile.v2) で、次の3つを1つずつ行い、そのたびに `docker build` しました。それぞれ、どの命令から先が作り直されますか（`CACHED` にならないのは、どれからですか）。
+
+1. `src/server.ts` の1行を変えた
+2. `npm install --save zod` でパッケージを1つ足した（`package.json` と `package-lock.json` が変わる）
+3. 何も変えずに、もう一度 `docker build` した
+
+## 問3
+
+ある人が、`.dockerignore` を作らずに、Mac で `npm install` したフォルダで `docker build` しました。Dockerfile は [Dockerfile.v1](../samples/steps/Dockerfile.v1) です（`COPY . .` の後に `npm ci`）。このとき、何が起きるでしょうか。`npm ci` が「`node_modules` を消してから入れ直す」ことを思い出して答えてください。また、`npm ci` を `npm install` にしていたら、どんな困ったことが起きえますか。
+
+## 問4
+
+本文 5節の表で、`CMD node src/server.ts`（シェルの形）のコンテナを `docker stop` すると、10 秒かかって終了コード 137 になりました。137 は何を表していますか（ヒント: 128 + シグナルの番号。第3部 第16章）。このとき、アプリの処理中のリクエストや、データベースのプールはどうなりましたか。
+
+## 問5
+
+本文 8節で、Apple Silicon の Mac で作ったイメージ（`linux/arm64`）を、そのまま `linux/amd64` のサーバで動かそうとすると、どうなりますか。また、このアプリの依存パッケージ（express・pg・redis）が、もし C++ で書かれた部分を持つパッケージ（ネイティブアドオン）だったら、`.dockerignore` に `node_modules` を書き忘れたときに何が起きますか。
+
+## 問6
+
+`HEALTHCHECK` を付けたイメージを、`docker run -d` で起動しました。アプリは起動したものの、`/healthz` を返すルートの書き間違いで、いつも 404 を返します。`docker ps` の STATUS はどうなりますか。Docker は、このコンテナを起動し直しますか。</pre></div>
+<div class="sample" id="f-exercises-tsconfig-json"><h4>exercises/tsconfig.json</h4><pre class="code js" data-cap="exercises/tsconfig.json">{
+  &quot;extends&quot;: &quot;../../tsconfig.base.json&quot;,
+  &quot;include&quot;: [&quot;.&quot;],
+  &quot;exclude&quot;: [&quot;app&quot;, &quot;broken&quot;]
+}</pre></div>
+<div class="sample" id="f-exercises-typecheck-ts"><h4>exercises/typecheck.ts</h4><pre class="code js" data-cap="exercises/typecheck.ts">// テストの部品: TypeScript の型の確かめ（tsc と同じもの）を、テストの中から動かす。書き換えなくてよいファイル
+// typeErrors([ファイル, …]) は、そのファイル（と、そこから import しているファイル）の型のエラーを、文字列の配列で返す
+// 設定は、ファイルのフォルダから上にたどって最初に見つかった tsconfig.json を使う
+import path from &#x27;node:path&#x27;;
+import ts from &#x27;typescript&#x27;;
+
+export function typeErrors(files: string[]): string[] {
+  const dir = path.dirname(files[0] ?? &#x27;.&#x27;);
+  const configPath = ts.findConfigFile(dir, ts.sys.fileExists);
+  if (configPath === undefined) throw new Error(`tsconfig.json が見つかりません: ${dir}`);
+  const { config } = ts.readConfigFile(configPath, ts.sys.readFile);
+  const { options } = ts.parseJsonConfigFileContent(config, ts.sys, path.dirname(configPath));
+  const program = ts.createProgram(files, options);
+  return ts.getPreEmitDiagnostics(program).map((d) =&gt; {
+    const message = ts.flattenDiagnosticMessageText(d.messageText, &#x27;\n&#x27;);
+    if (d.file === undefined || d.start === undefined) return `error TS${d.code}: ${message}`;
+    const { line, character } = d.file.getLineAndCharacterOfPosition(d.start);
+    const name = path.relative(process.cwd(), d.file.fileName);
+    return `${name}(${line + 1},${character + 1}): error TS${d.code}: ${message}`;
+  });
+}
+
+/** basics.ts → 同じフォルダの basics.check.ts */
+export function checkFileOf(file: string): string {
+  return file.replace(/\.ts$/, &#x27;.check.ts&#x27;);
+}</pre></div>
+<div class="sample" id="f-exercises-app-package-json"><h4>exercises/app/package.json</h4><pre class="code js" data-cap="exercises/app/package.json">{
+  &quot;name&quot;: &quot;ch61-app&quot;,
+  &quot;version&quot;: &quot;1.0.0&quot;,
+  &quot;private&quot;: true,
+  &quot;description&quot;: &quot;第61章でコンテナにする、小さな API&quot;,
+  &quot;type&quot;: &quot;module&quot;,
+  &quot;engines&quot;: {
+    &quot;node&quot;: &quot;&gt;=24&quot;
+  },
+  &quot;scripts&quot;: {
+    &quot;start&quot;: &quot;node src/server.ts&quot;,
+    &quot;typecheck&quot;: &quot;tsc&quot;
+  },
+  &quot;dependencies&quot;: {
+    &quot;express&quot;: &quot;5.3.0&quot;,
+    &quot;pg&quot;: &quot;8.23.1&quot;,
+    &quot;redis&quot;: &quot;6.3.1&quot;
+  },
+  &quot;devDependencies&quot;: {
+    &quot;@types/express&quot;: &quot;5.0.6&quot;,
+    &quot;@types/node&quot;: &quot;24.19.2&quot;,
+    &quot;@types/pg&quot;: &quot;8.23.1&quot;,
+    &quot;typescript&quot;: &quot;6.0.3&quot;
+  }
+}</pre></div>
+<div class="sample" id="f-exercises-app-tsconfig-json"><h4>exercises/app/tsconfig.json</h4><pre class="code js" data-cap="exercises/app/tsconfig.json">{
+  // 第61章の小さな API の TypeScript の設定（部の tsconfig.base.json と同じ中身。コピーして別の場所でも動くように、extends を使わない）
+  &quot;compilerOptions&quot;: {
+    &quot;target&quot;: &quot;es2024&quot;,
+    &quot;lib&quot;: [&quot;es2024&quot;],
+    &quot;module&quot;: &quot;nodenext&quot;,
+    &quot;types&quot;: [&quot;node&quot;],
+    &quot;moduleDetection&quot;: &quot;force&quot;,
+    &quot;strict&quot;: true,
+    &quot;noUncheckedIndexedAccess&quot;: true,
+    &quot;erasableSyntaxOnly&quot;: true,
+    &quot;verbatimModuleSyntax&quot;: true,
+    &quot;allowImportingTsExtensions&quot;: true,
+    &quot;noEmit&quot;: true,
+    &quot;skipLibCheck&quot;: true
+  },
+  &quot;include&quot;: [&quot;src&quot;]
+}</pre></div>
+<div class="sample" id="f-exercises-app-src-server-ts"><h4>exercises/app/src/server.ts</h4><details class="code-fold"><summary>コードを見る（77 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/app/src/server.ts">// 第61章でコンテナにする、小さな API
+// 動かし方: node src/server.ts（このフォルダで）
+// 環境変数: HOST（既定 127.0.0.1。コンテナの中では 0.0.0.0）、PORT（既定 9817）、APP_VERSION
+//   DATABASE_URL・REDIS_URL（あれば、/readyz で届くかを確かめる）
+import os from &#x27;node:os&#x27;;
+import express from &#x27;express&#x27;;
+import pg from &#x27;pg&#x27;;
+import { createClient } from &#x27;redis&#x27;;
+
+const host = process.env.HOST ?? &#x27;127.0.0.1&#x27;;
+const port = Number(process.env.PORT ?? 9817);
+const pool = process.env.DATABASE_URL === undefined ? undefined : new pg.Pool({ connectionString: process.env.DATABASE_URL, connectionTimeoutMillis: 1000 });
+pool?.on(&#x27;error&#x27;, () =&gt; {});
+const redis = process.env.REDIS_URL === undefined ? undefined : createClient({ url: process.env.REDIS_URL });
+redis?.on(&#x27;error&#x27;, () =&gt; {}); // つながらない間のエラーで、プロセスを落とさない（第6部 第34章）
+void redis?.connect().catch(() =&gt; {}); // 待たない（届かなくても、起動はする。/readyz が 503 になる）
+
+let stopping = false;
+const app = express();
+app.get(&#x27;/&#x27;, (_req, res) =&gt; {
+  res.json({
+    message: &#x27;こんにちは、コンテナから&#x27;,
+    version: process.env.APP_VERSION ?? &#x27;dev&#x27;,
+    node: process.version,
+    arch: process.arch, // CPU の種類（arm64・x64）
+    hostname: os.hostname(), // コンテナの中では、コンテナの ID の頭
+    user: os.userInfo().username,
+    pid: process.pid,
+    env: process.env.NODE_ENV ?? &#x27;(なし)&#x27;,
+  });
+});
+app.get(&#x27;/healthz&#x27;, (_req, res) =&gt; {
+  res.json({ status: &#x27;ok&#x27; });
+});
+app.get(&#x27;/readyz&#x27;, async (_req, res) =&gt; {
+  if (stopping) {
+    res.status(503).json({ status: &#x27;stopping&#x27; });
+    return;
+  }
+  const checks: Record&lt;string, string&gt; = {};
+  if (pool !== undefined) {
+    try {
+      await pool.query(&#x27;SELECT 1&#x27;);
+      checks.db = &#x27;ok&#x27;;
+    } catch (err) {
+      console.error(&#x27;readyz: db:&#x27;, err instanceof Error ? err.message : err);
+      checks.db = &#x27;error&#x27;;
+    }
+  }
+  if (redis !== undefined) {
+    try {
+      if (!redis.isReady) throw new Error(&#x27;つながっていません&#x27;);
+      await redis.ping();
+      checks.redis = &#x27;ok&#x27;;
+    } catch (err) {
+      console.error(&#x27;readyz: redis:&#x27;, err instanceof Error ? err.message : err);
+      checks.redis = &#x27;error&#x27;;
+    }
+  }
+  const ok = Object.values(checks).every((v) =&gt; v === &#x27;ok&#x27;);
+  res.status(ok ? 200 : 503).json({ status: ok ? &#x27;ok&#x27; : &#x27;error&#x27;, ...checks });
+});
+
+const server = app.listen(port, host, () =&gt; {
+  console.log(`pid ${process.pid}: http://${host}:${port}/ で待っています`);
+});
+
+function shutdown(signal: string) {
+  if (stopping) return;
+  stopping = true;
+  console.log(`${signal} を受け取りました。止めます`);
+  server.close(() =&gt; {
+    void Promise.allSettled([pool?.end(), redis?.close()]).finally(() =&gt; console.log(&#x27;止まりました&#x27;));
+  });
+}
+process.on(&#x27;SIGTERM&#x27;, () =&gt; shutdown(&#x27;SIGTERM&#x27;));
+process.on(&#x27;SIGINT&#x27;, () =&gt; shutdown(&#x27;SIGINT&#x27;));</pre></div></details></div>
+<div class="sample" id="f-exercises-broken-dockerfile"><h4>exercises/broken/Dockerfile</h4><pre class="code sh-file" data-cap="exercises/broken/Dockerfile"># 第61章 練習問題2: 直す Dockerfile（このまま build も run もできるが、直すところが7つある）
+FROM node
+WORKDIR /app
+COPY . .
+RUN npm install
+EXPOSE 9817
+CMD npm start</pre></div>
+<div class="sample" id="f-exercises-broken-package-json"><h4>exercises/broken/package.json</h4><pre class="code js" data-cap="exercises/broken/package.json">{
+  &quot;name&quot;: &quot;ch61-app&quot;,
+  &quot;version&quot;: &quot;1.0.0&quot;,
+  &quot;private&quot;: true,
+  &quot;description&quot;: &quot;第61章でコンテナにする、小さな API&quot;,
+  &quot;type&quot;: &quot;module&quot;,
+  &quot;engines&quot;: {
+    &quot;node&quot;: &quot;&gt;=24&quot;
+  },
+  &quot;scripts&quot;: {
+    &quot;start&quot;: &quot;node src/server.ts&quot;,
+    &quot;typecheck&quot;: &quot;tsc&quot;
+  },
+  &quot;dependencies&quot;: {
+    &quot;express&quot;: &quot;5.3.0&quot;,
+    &quot;pg&quot;: &quot;8.23.1&quot;,
+    &quot;redis&quot;: &quot;6.3.1&quot;
+  },
+  &quot;devDependencies&quot;: {
+    &quot;@types/express&quot;: &quot;5.0.6&quot;,
+    &quot;@types/node&quot;: &quot;24.19.2&quot;,
+    &quot;@types/pg&quot;: &quot;8.23.1&quot;,
+    &quot;typescript&quot;: &quot;6.0.3&quot;
+  }
+}</pre></div>
+<div class="sample" id="f-exercises-broken-tsconfig-json"><h4>exercises/broken/tsconfig.json</h4><pre class="code js" data-cap="exercises/broken/tsconfig.json">{
+  // 第61章の小さな API の TypeScript の設定（部の tsconfig.base.json と同じ中身。コピーして別の場所でも動くように、extends を使わない）
+  &quot;compilerOptions&quot;: {
+    &quot;target&quot;: &quot;es2024&quot;,
+    &quot;lib&quot;: [&quot;es2024&quot;],
+    &quot;module&quot;: &quot;nodenext&quot;,
+    &quot;types&quot;: [&quot;node&quot;],
+    &quot;moduleDetection&quot;: &quot;force&quot;,
+    &quot;strict&quot;: true,
+    &quot;noUncheckedIndexedAccess&quot;: true,
+    &quot;erasableSyntaxOnly&quot;: true,
+    &quot;verbatimModuleSyntax&quot;: true,
+    &quot;allowImportingTsExtensions&quot;: true,
+    &quot;noEmit&quot;: true,
+    &quot;skipLibCheck&quot;: true
+  },
+  &quot;include&quot;: [&quot;src&quot;]
+}</pre></div>
+<div class="sample" id="f-exercises-broken-src-server-ts"><h4>exercises/broken/src/server.ts</h4><details class="code-fold"><summary>コードを見る（77 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/broken/src/server.ts">// 第61章でコンテナにする、小さな API
+// 動かし方: node src/server.ts（このフォルダで）
+// 環境変数: HOST（既定 127.0.0.1。コンテナの中では 0.0.0.0）、PORT（既定 9817）、APP_VERSION
+//   DATABASE_URL・REDIS_URL（あれば、/readyz で届くかを確かめる）
+import os from &#x27;node:os&#x27;;
+import express from &#x27;express&#x27;;
+import pg from &#x27;pg&#x27;;
+import { createClient } from &#x27;redis&#x27;;
+
+const host = process.env.HOST ?? &#x27;127.0.0.1&#x27;;
+const port = Number(process.env.PORT ?? 9817);
+const pool = process.env.DATABASE_URL === undefined ? undefined : new pg.Pool({ connectionString: process.env.DATABASE_URL, connectionTimeoutMillis: 1000 });
+pool?.on(&#x27;error&#x27;, () =&gt; {});
+const redis = process.env.REDIS_URL === undefined ? undefined : createClient({ url: process.env.REDIS_URL });
+redis?.on(&#x27;error&#x27;, () =&gt; {}); // つながらない間のエラーで、プロセスを落とさない（第6部 第34章）
+void redis?.connect().catch(() =&gt; {}); // 待たない（届かなくても、起動はする。/readyz が 503 になる）
+
+let stopping = false;
+const app = express();
+app.get(&#x27;/&#x27;, (_req, res) =&gt; {
+  res.json({
+    message: &#x27;こんにちは、コンテナから&#x27;,
+    version: process.env.APP_VERSION ?? &#x27;dev&#x27;,
+    node: process.version,
+    arch: process.arch, // CPU の種類（arm64・x64）
+    hostname: os.hostname(), // コンテナの中では、コンテナの ID の頭
+    user: os.userInfo().username,
+    pid: process.pid,
+    env: process.env.NODE_ENV ?? &#x27;(なし)&#x27;,
+  });
+});
+app.get(&#x27;/healthz&#x27;, (_req, res) =&gt; {
+  res.json({ status: &#x27;ok&#x27; });
+});
+app.get(&#x27;/readyz&#x27;, async (_req, res) =&gt; {
+  if (stopping) {
+    res.status(503).json({ status: &#x27;stopping&#x27; });
+    return;
+  }
+  const checks: Record&lt;string, string&gt; = {};
+  if (pool !== undefined) {
+    try {
+      await pool.query(&#x27;SELECT 1&#x27;);
+      checks.db = &#x27;ok&#x27;;
+    } catch (err) {
+      console.error(&#x27;readyz: db:&#x27;, err instanceof Error ? err.message : err);
+      checks.db = &#x27;error&#x27;;
+    }
+  }
+  if (redis !== undefined) {
+    try {
+      if (!redis.isReady) throw new Error(&#x27;つながっていません&#x27;);
+      await redis.ping();
+      checks.redis = &#x27;ok&#x27;;
+    } catch (err) {
+      console.error(&#x27;readyz: redis:&#x27;, err instanceof Error ? err.message : err);
+      checks.redis = &#x27;error&#x27;;
+    }
+  }
+  const ok = Object.values(checks).every((v) =&gt; v === &#x27;ok&#x27;);
+  res.status(ok ? 200 : 503).json({ status: ok ? &#x27;ok&#x27; : &#x27;error&#x27;, ...checks });
+});
+
+const server = app.listen(port, host, () =&gt; {
+  console.log(`pid ${process.pid}: http://${host}:${port}/ で待っています`);
+});
+
+function shutdown(signal: string) {
+  if (stopping) return;
+  stopping = true;
+  console.log(`${signal} を受け取りました。止めます`);
+  server.close(() =&gt; {
+    void Promise.allSettled([pool?.end(), redis?.close()]).finally(() =&gt; console.log(&#x27;止まりました&#x27;));
+  });
+}
+process.on(&#x27;SIGTERM&#x27;, () =&gt; shutdown(&#x27;SIGTERM&#x27;));
+process.on(&#x27;SIGINT&#x27;, () =&gt; shutdown(&#x27;SIGINT&#x27;));</pre></div></details></div>
+</article>
+</section>
+  </main>
+</div>
+
+<script src="../../../html-assets/course.js"></script>
+<script src="ch61.js"></script>
+</body>
+</html>

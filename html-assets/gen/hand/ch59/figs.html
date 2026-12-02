@@ -1,0 +1,56 @@
+<!--@ before heading: s4-3 -->
+<div class="fig stepper" id="rule-fig">
+  <div class="fig-title"><span>no-focused-tests が test.only を見つけるまで</span><span class="steps"></span></div>
+  <div class="lanes">
+    <div class="lane"><div class="lane-h">ESLint</div>
+      <span class="ev s" data-s="1">ファイルを読んで AST にする</span>
+      <span class="ev s" data-s="2">create(context) を呼び、{ CallExpression } を受け取る</span>
+      <span class="ev s" data-s="3">木をたどり、CallExpression のたびに関数を呼ぶ</span>
+      <span class="ev bad" data-s="5">10:6 error test.only が残っています</span>
+    </div>
+    <div class="lane"><div class="lane-h">ルール（no-focused-tests.ts）</div>
+      <span class="ev c" data-s="3">expect(x).toBe(1) → callee は MemberExpression だが object が呼び出し → 何もしない</span>
+      <span class="ev c" data-s="4">test.only('a', fn) → object は test、property は only</span>
+      <span class="ev c" data-s="5">context.report({ node: callee.property, … })</span>
+    </div>
+  </div>
+  <div class="caption"></div>
+  <ol class="caps" hidden>
+    <li>ESLint は、ファイルをまず AST（抽象構文木）に変えます。ルールは文字列ではなく、この木を見ます。</li>
+    <li>ファイルごとに、ルールの <code>create(context)</code> を呼びます。返ってくるのは「部品の種類 → 関数」のオブジェクトで、このルールは <code>CallExpression</code>（関数の呼び出し）だけを見たいと伝えています。</li>
+    <li>ESLint が木をたどり、関数の呼び出しのたびに、その関数を呼びます。<code>expect(x).toBe(1)</code> の <code>callee</code> も <code>MemberExpression</code> ですが、<code>object</code> が <code>Identifier</code> ではない（<code>expect(x)</code> という呼び出し）ので、何もしません。</li>
+    <li><code>test.only('a', fn)</code> では、<code>callee.object</code> が名前 <code>test</code>、<code>callee.property</code> が名前 <code>only</code> です。条件がすべて合います。</li>
+    <li><code>context.report</code> で指摘すると、渡した <code>node</code>（ここでは <code>only</code>）の行と列が付いて、ESLint の出力に出ます。<code>error</code> なら、<code>npm run lint</code> が失敗します。</li>
+  </ol>
+</div>
+
+<!--@ before heading: s8 -->
+<div class="fig stepper" id="ci-fig">
+  <div class="fig-title"><span>プルリクエストに push してから、✓ か ✗ が出るまで</span><span class="steps"></span></div>
+  <div class="lanes">
+    <div class="lane"><div class="lane-h">あなた</div>
+      <span class="ev c" data-s="1">ブランチに git push（プルリクエストがある）</span>
+      <span class="ev good" data-s="6">✓ ならマージできる</span>
+      <span class="ev bad" data-s="6">✗ ならログとトレースを読む</span>
+    </div>
+    <div class="lane"><div class="lane-h">GitHub Actions: ジョブ check</div>
+      <span class="ev s" data-s="2">ランナーを用意し、サービスの postgres を起動</span>
+      <span class="ev s" data-s="2">pg_isready が通るまで待つ</span>
+      <span class="ev s" data-s="3">checkout → setup-node → npm ci → npm run check → npm audit</span>
+    </div>
+    <div class="lane"><div class="lane-h">GitHub Actions: ジョブ e2e</div>
+      <span class="ev p" data-s="4">needs: check（check の ✓ を待つ）</span>
+      <span class="ev p" data-s="5">playwright install --with-deps → playwright test</span>
+      <span class="ev bad" data-s="5">失敗したときだけ upload-artifact</span>
+    </div>
+  </div>
+  <div class="caption"></div>
+  <ol class="caps" hidden>
+    <li>プルリクエストのブランチに push すると、<code>on.pull_request</code> のワークフローが動き始めます。同じブランチの古い実行は <code>concurrency</code> で止まります。</li>
+    <li>ジョブ <code>check</code> のランナー（GitHub の Linux のマシン）に、サービスコンテナの PostgreSQL が起動します。<code>--health-cmd pg_isready</code> が通るまで、手順は始まりません。</li>
+    <li>リポジトリを取ってきて、Node.js を入れ、ロックファイルのとおりにパッケージを入れ、<code>npm run check</code>（型・lint・見た目・テスト）と <code>npm audit</code> を動かします。どれかが失敗すると、そこで ✗ です。</li>
+    <li>ジョブ <code>e2e</code> は <code>needs: check</code> なので、<code>check</code> が ✓ になってから動きます。<code>check</code> が ✗ なら、E2E は動きません（遅いテストを無駄に動かさない）。</li>
+    <li>ブラウザを入れて E2E を動かします。失敗したときだけ、<code>if: failure()</code> の手順が <code>test-results</code>（トレース）をアーティファクトとして残します。</li>
+    <li>結果がプルリクエストの画面に出ます。ブランチの保護で <code>check</code> を必須にしていれば、✗ のままではマージのボタンが押せません。</li>
+  </ol>
+</div>

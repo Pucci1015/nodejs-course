@@ -1,0 +1,1 @@
+- 動かす: `samples/authorize.ts`（認可の関数 `can`）を、ページの中の TypeScript で動かす（7節の後。出力は Node.js と同じ）

@@ -1,0 +1,2 @@
+- 動かす: `samples/cc.ts`（Cache-Control を名前と値に分ける）を、ページの中の TypeScript で動かす（2節の後。出力は Node.js と同じ）
+- 試す: URL と、2回目の頼みまでの秒数を選び、`X-Cache` が HIT・STALE・REVALIDATED・MISS のどれになるかを見る（3.4節の後）。`tools/mini-cdn.ts` の決まりを書き写したもので、本物の mini-cdn と `samples/origin.ts` で7通りを確かめ、同じ結果になった

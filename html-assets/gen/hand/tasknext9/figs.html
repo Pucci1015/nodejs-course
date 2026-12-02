@@ -1,0 +1,122 @@
+<!--@ before heading: s3-5 -->
+<div class="fig" id="filters-run">
+  <div class="fig-title">動かす: searchParams から条件を読む（lib/filters.ts）</div>
+  <p class="fig-note">完成例の <code>lib/filters.ts</code>（と <code>lib/schemas.ts</code>）を、ページの中の TypeScript 6.0.3 と zod 4.6.7 で動かします。<code>lib/filters-demo.ts</code> は、このページのために足したファイルで、Next.js が <code>searchParams</code> に入れる形（文字・文字の配列）を渡しています。<code>?status=todo,doing</code> と、チェックボックスのフォームを送った <code>?status=todo&amp;status=doing</code> が同じ条件になることを確かめてください。出力は Node.js（<code>node filters-demo.ts</code>）と同じです。</p>
+  <div class="runner" data-libs="zod"><textarea data-file="lib/schemas.ts" aria-label="lib/schemas.ts">// API の応答の形と、フォームの入力の形（第8部の成果物と同じ。サーバでもブラウザでも使う）
+import { z } from 'zod';
+
+z.config(z.locales.ja());
+
+export const STATUSES = ['todo', 'doing', 'done'] as const;
+export type Status = (typeof STATUSES)[number];
+export const STATUS_LABELS: Record&lt;Status, string&gt; = { todo: '未着手', doing: '作業中', done: '完了' };
+
+// 第7部の API の types.ts の Task と同じ形
+export const TaskSchema = z.object({
+  id: z.number(),
+  title: z.string(),
+  status: z.enum(STATUSES),
+  dueDate: z.string().nullable(),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+  completedAt: z.string().nullable(),
+  version: z.number(),
+});
+export type Task = z.infer&lt;typeof TaskSchema&gt;;
+
+export const PageSchema = z.object({ items: z.array(TaskSchema), nextCursor: z.string().nullable() });
+export type Page = z.infer&lt;typeof PageSchema&gt;;
+
+// フォームの決まり（API と同じ: 題名は前後の空白を除いて 1〜100 文字、締め切りは YYYY-MM-DD か無し）
+export const TaskInputSchema = z.object({
+  title: z.string().trim().min(1, '題名を入れてください').max(100, '題名は 100 文字までです'),
+  dueDate: z
+    .string()
+    .transform((s) =&gt; (s === '' ? null : s))
+    .pipe(z.iso.date('締め切りは YYYY-MM-DD の日付です').nullable()),
+});
+export type TaskFormValues = z.input&lt;typeof TaskInputSchema&gt;;
+export type TaskInput = z.output&lt;typeof TaskInputSchema&gt;;
+
+export type TaskPatch = Partial&lt;{ title: string; status: Status; dueDate: string | null }&gt;;</textarea><textarea data-file="lib/filters.ts" aria-label="lib/filters.ts">// 一覧の条件と、URL の検索パラメータの行き来（第8部の成果物の filters.ts を、Next.js の searchParams に合わせたもの）
+import { STATUSES, type Status } from './schemas.ts';
+
+export const SORTS = { dueDate: '締め切りが近い順', '-createdAt': '新しい順', createdAt: '古い順', title: '題名順' } as const;
+export type SortKey = keyof typeof SORTS;
+export type Filters = { statuses: Status[]; sort: SortKey; q: string };
+
+export const DEFAULT_FILTERS: Filters = { statuses: [], sort: 'dueDate', q: '' };
+
+/** Next.js の searchParams の値（文字・文字の配列・無し） */
+type Param = string | string[] | undefined;
+type SearchParams = Record&lt;string, Param&gt;;
+
+const first = (v: Param) =&gt; (Array.isArray(v) ? v[0] : v);
+const isSort = (v: string | undefined): v is SortKey =&gt; v !== undefined &amp;&amp; Object.hasOwn(SORTS, v);
+
+/**
+ * URL の条件を読む。状態は ?status=todo,doing（第8部の形）でも、
+ * ?status=todo&amp;status=doing（チェックボックスのフォームを送った形）でもよい
+ */
+export function parseFilters(params: SearchParams): Filters {
+  const raw = [params.status ?? []].flat().flatMap((s) =&gt; s.split(','));
+  const sort = first(params.sort);
+  return {
+    statuses: STATUSES.filter((s) =&gt; raw.includes(s)),
+    sort: isSort(sort) ? sort : DEFAULT_FILTERS.sort,
+    q: first(params.q) ?? '',
+  };
+}
+
+/** 条件を URL の検索パラメータにする（既定の値は書かない） */
+export function toSearchParams(f: Filters, cursor?: string): URLSearchParams {
+  const p = new URLSearchParams();
+  if (f.statuses.length &gt; 0) p.set('status', f.statuses.join(','));
+  if (f.sort !== DEFAULT_FILTERS.sort) p.set('sort', f.sort);
+  if (f.q !== '') p.set('q', f.q);
+  if (cursor !== undefined) p.set('cursor', cursor);
+  return p;
+}
+
+export const cursorOf = (params: SearchParams) =&gt; first(params.cursor);</textarea><textarea data-file="lib/filters-demo.ts" aria-label="lib/filters-demo.ts">// 成果物 3.4節: Next.js の searchParams（文字・文字の配列・無し）から条件を読み、URL に戻す（ページで動かす用）
+import { parseFilters, toSearchParams } from './filters.ts';
+
+// Next.js が page の searchParams に入れる形（/tasks?… を開いたとき）
+const examples = [
+  {}, // /tasks
+  { status: 'todo,doing' }, // 第8部の形
+  { status: ['todo', 'doing'] }, // チェックボックスのフォームを GET で送った形
+  { status: ['done', 'xyz'], sort: 'title', q: '牛乳' },
+  { sort: ['-createdAt', 'title'], cursor: 'abc' },
+];
+
+for (const params of examples) {
+  const filters = parseFilters(params);
+  console.log(params, '→', filters, '→', `?${toSearchParams(filters).toString()}`);
+}</textarea><script type="text/plain" class="prelude">
+</script></div>
+</div>
+<!--@ before heading: s3-7 -->
+<div class="fig stepper" id="prg-fig">
+  <div class="fig-title"><span>「作りました」を URL で渡す（Post/Redirect/Get）</span><span class="steps"></span></div>
+  <div class="lanes">
+    <div class="lane"><div class="lane-h">ブラウザ</div>
+      <span class="ev c" data-s="1">/tasks/new で「作る」</span>
+      <span class="ev c" data-s="3">GET /tasks/6?created=1</span>
+      <span class="ev good" data-s="4">「作りました」が role="status" で出る</span>
+      <span class="ev c" data-s="5">再読み込みしても、もう一度は作られない</span>
+    </div>
+    <div class="lane"><div class="lane-h">Next.js のサーバ</div>
+      <span class="ev s" data-s="2">createTaskAction → API に POST → redirect('/tasks/6?created=1')</span>
+      <span class="ev s" data-s="4">page.tsx が searchParams.created を見て、知らせの &lt;p&gt; を出す</span>
+    </div>
+  </div>
+  <div class="caption"></div>
+  <ol class="caps" hidden>
+    <li>作るページのフォームで「作る」を押します（Server Action）。</li>
+    <li>サーバで API に POST し、作れたら <code>redirect</code> で、作ったタスクのページへ移します。知らせを URL の <code>?created=1</code> に入れます。</li>
+    <li>移った先のページは、サーバが新しく作ります。第8部のように、Client Component の state で知らせを渡すことはできません。</li>
+    <li>ページは <code>searchParams</code> を見て、<code>&lt;p role="status"&gt;</code> に「作りました」を出します。Flask の <code>flash</code> と同じ考え方です。</li>
+    <li>最後のページは GET なので、再読み込みしても POST は送られません（PRG: Post/Redirect/Get）。</li>
+  </ol>
+</div>

@@ -1,0 +1,2630 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<!-- この HTML は ch38-ts-runtime の README.md・exercises・solutions・samples から作ったものです。
+     中身を直すときは、まず Markdown とコードを直し、HTML にも同じ変更を入れてください（html/README.md）。
+     共通の見た目と動きは ../../../html-assets/、この章だけのものは ch38.css・ch38.js にあります。 -->
+<title>第38章 型と実行時の境界</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+JP:wght@400;500;700&family=JetBrains+Mono:wght@400;600&display=swap">
+
+<link rel="stylesheet" href="../../../html-assets/course.css">
+<link rel="stylesheet" href="ch38.css">
+</head>
+<body>
+<header class="top">
+  <div class="top-inner">
+    <div class="crumb">第7部 TypeScript ／ ch38-ts-runtime</div>
+    <div class="title-row">
+      <h1>第38章 型と実行時の境界</h1>
+      <div class="progress" title="「やった」「できた」に付けた印の数（このブラウザにだけ保存されます）">
+        <span class="bar"><i id="prog-bar"></i></span><span id="prog-text">0 / 0</span>
+      </div>
+    </div>
+    <nav class="tabs" aria-label="ページの切り替え">
+      <a href="#text" data-tab="text">本文</a>
+      <a href="#exercises" data-tab="exercises">練習問題と解答</a>
+      <a href="#samples" data-tab="samples">サンプルのコード</a>
+    </nav>
+  </div>
+</header>
+
+<div class="wrap">
+  <div class="toc-col">
+    <button class="btn toc-toggle" id="toc-toggle" aria-expanded="false" aria-controls="toc">目次を開く</button>
+    <nav class="toc" id="toc" aria-label="目次"><ol id="toc-list"></ol></nav>
+  </div>
+  <main>
+<section class="view" id="view-text" data-view="text">
+<article>
+<h2 id="intro" data-toc="はじめに">はじめに</h2>
+<p class="lead">TypeScript の型は、tsc が確かめた後、<strong>消えます</strong>（第35章 1節）。動いているプログラムの中には、型はありません。そのため、外から来たデータ（リクエストのボディ・クエリ・環境変数・ほかのサービスの応答・ファイル）は、型を付けても守れません。「この形のはず」と書くだけで、だれも確かめていないからです。
+この章では、外とつながる所（<strong>境界</strong>）で Zod を使って確かめ、確かめた後の値にだけ型を付ける書き方を学びます。Zod は第5部 第25章で使いました。この章では、Zod の<strong>スキーマから型を作る</strong>ことで、「実行時の確かめ」と「tsc の型」を1か所にまとめます。</p>
+<div class="tbl"><table><tr><th>項目</th><th>内容</th></tr><tr><td>所要時間の目安</td><td>5〜6時間</td></tr><tr><td>前提</td><td>第35〜37章、第5部 第25章（Zod・problem+json）・第26章（設定）</td></tr><tr><td>この章のゴール</td><td>型が実行時に無いことと、<code>as</code> が何も確かめないことを説明できる / Zod のスキーマから <code>z.infer</code>・<code>z.input</code>・<code>z.output</code> で型を作れる / 境界がどこかを挙げ、境界で確かめた値だけを中に入れられる / ジェネリクスで「スキーマを渡すと、確かめた後の型が返る」関数を書ける / 環境変数・ほかのサービスの応答を Zod で確かめられる / ブランド型で、同じ number の取り違えを防げる</td></tr></table></div>
+<div class="tbl"><table><tr><th>フォルダ</th><th>中身</th></tr><tr><td><a href="#samples">samples/</a></td><td>本文で書くプログラムの完成形</td></tr><tr><td><a href="#exercises">exercises/</a></td><td>練習問題（テストで型も確かめる）</td></tr><tr><td><a href="#exercises">solutions/</a></td><td>模範解答</td></tr></table></div>
+<div class="note">
+<span class="note-title">このページの使い方</span>
+<ul>
+<li>このページは、章の <code>README.md</code>・練習問題・模範解答・サンプルを1つにまとめ、<strong>動く図</strong>、<strong>試せる部品</strong>、<strong>実行結果の再生</strong>を足したものです。黒い枠の「ターミナル」は、<b>▶ 動かす</b>を押すと、コマンドを打って結果が出る様子を再生します。本物ではないので、<strong>実際の Mac のターミナルでも必ず打ってください</strong>。</li>
+<li>「手を動かす」と練習問題には印（<b>やった</b> / <b>できた</b>）を付けられます。印はこのブラウザにだけ保存されます。</li>
+<li>「式と結果」の表は、<b>予想してから押す</b>で結果が出ます。先に自分で予想するか、REPL に打ってから押してください。</li>
+<li>点線が付いた語に触れると、短い説明が出ます。上のタブの「用語集」で一覧を見られます。</li>
+<li>広い画面では、タブの右の<b>本文と並べて見る</b>で、左に本文、右に練習問題を並べられます。</li>
+</ul>
+</div>
+<div class="note tip"><span class="note-title">読み方</span><ul><li>この章のコマンドは、<code>~/dev/part07/ch38-ts-runtime/</code> で実行します。手を動かして作るファイルは、このフォルダの直下に作ります。
+<pre class="code sh">$ cd ~/dev/part07/ch38-ts-runtime</pre></li><li>4節でポート <strong>9480</strong>、5節でポート <strong>9481</strong> を使います。</li><li>Zod の書き方（<code>z.object</code>・<code>safeParse</code>・<code>strictObject</code>・<code>z.config(z.locales.ja())</code>）は、第5部 第25章 5節のとおりです。忘れていたら、先に読み返してください。</li></ul></div>
+<h3 id="later">この章で学ぶことを、後でどこで使うか</h3>
+<div class="tbl"><table><tr><th>この章で学ぶこと</th><th>後で使う場面</th></tr><tr><td>スキーマから型を作る（2節）</td><td>成果物（一覧のクエリの型 <code>ListQuery</code> をスキーマから作る）、第8部（フォームの入力の型）、第9部（Server Actions の入力）</td></tr><tr><td>境界で確かめる（3〜5節）</td><td>成果物、第8部（API の応答を確かめる）、第10部（トークンの中身・外の認証サービスの応答）</td></tr><tr><td><code>parse</code> のジェネリクス（4節）</td><td>成果物の「もっとやるなら」（ルートを <code>route(schemas, handler)</code> の形にする）、第9部</td></tr><tr><td>環境変数（6節）</td><td>成果物（<code>loadConfig</code>）、第12部（本番の設定）</td></tr><tr><td>ブランド型（7節）</td><td>成果物の「もっとやるなら」（<code>TaskId</code>）、第10部（<code>UserId</code> と取り違えない）</td></tr><tr><td>1つのスキーマから JSON Schema（8節）</td><td>第8部（サーバとブラウザでスキーマを共有する）、第13部</td></tr></table></div>
+<h2 id="s1" data-toc="1. 型は実行時には無い">1. 型は実行時には無い</h2>
+<h3 id="s1-1">1.1 手を動かす: as は何も確かめない</h3>
+<p><code>lie.ts</code> を作ります。</p>
+<pre class="code js" data-cap="TypeScript">type Task = { id: number; title: string; tags: string[] };
+
+// 外から来た JSON（ファイル・リクエストのボディ・ほかの API の応答）だと思ってください
+const text = &#x27;{&quot;id&quot;: &quot;7&quot;, &quot;title&quot;: &quot;牛乳を買う&quot;}&#x27;;
+
+const task = JSON.parse(text) as Task; // tsc は信じる。Node.js は型を消すだけ
+
+console.log(task.id + 1); // number のつもりが、文字列の &quot;7&quot; + 1
+console.log(task.title.toUpperCase());
+console.log(task.tags.length); // tags は無い。ここで TypeError</pre>
+<div class="sim" data-sim="te-s1-1-1"></div>
+<ul><li><code>npx tsc</code> は、エラーを出しません。<code>as Task</code> と書いたので、tsc は「<code>task</code> は <code>Task</code> だ」と信じます（第35章 6節）。</li><li>動かすと、<code>task.id + 1</code> は <code>8</code> ではなく <code>71</code>（文字列の <code>&quot;7&quot;</code> と <code>1</code> をつないだもの）です。<code>tags</code> は無いので、<code>task.tags.length</code> で TypeError になります。</li><li><strong>間違いが見つかる場所が、データが入ってきた場所（<code>JSON.parse</code>）ではなく、使った場所（10行目）</strong>です。本当のプログラムでは、使う場所はずっと後の、別のファイルかもしれません。何が悪かったのかを探すのが大変になります。</li></ul>
+<p><code>JSON.parse</code> の戻り値は <code>any</code> です（第35章 6節）。<code>as</code> を書かなくても、<code>const task: Task = JSON.parse(text);</code> で同じことが起きます。Express の <code>req.body</code> も any でした（第37章 5.1節）。</p>
+<div class="fig" id="lie-run">
+  <div class="fig-title">動かす: as は何も確かめない</div>
+  <p class="fig-note">第35章と同じく TypeScript 6.0.3 を、教材と同じ zod 4.6.7 といっしょに、ページの中で動かします（「tsc で確かめる」も zod の型を使います）。「▶ 動かす」の出力は Node.js と同じです。「tsc で確かめる」ではエラー 0 個なのに、「▶ 動かす」では止まることを確かめてください。</p>
+  <div class="runner" data-name="lie.ts" data-libs="zod"><textarea aria-label="as は何も確かめないのコード">// 1節: 型は実行時には無い。as で言い切った型は、だれも確かめない
+type Task = { id: number; title: string; tags: string[] };
+
+// 外から来た JSON（ファイル・リクエストのボディ・ほかの API の応答）だと思ってください
+const text = '{"id": "7", "title": "牛乳を買う"}';
+
+const task = JSON.parse(text) as Task; // tsc は信じる。Node.js は型を消すだけ
+
+console.log(task.id + 1); // number のつもりが、文字列の "7" + 1
+console.log(task.title.toUpperCase());
+console.log(task.tags.length); // tags は無い。ここで TypeError</textarea><script type="text/plain" class="prelude">
+</script></div>
+</div>
+<h3 id="s1-2">1.2 境界で確かめ、中では型を信じる</h3>
+<p>外から来たデータを、そのまま型の付いた変数に入れてはいけません。</p>
+<pre class="code sh-file" data-cap="text"> 外（形が分からない）          境界                    中（型を信じてよい）
+ リクエストのボディ  ──→  Zod で確かめる  ──→  Task 型の値だけが入る
+ 環境変数            ──→  だめなら、ここで止める
+ ほかのサービスの応答</pre>
+<ul><li>境界で<strong>1回</strong>確かめれば、中の関数は、型を信じて書けます。中の関数ごとに <code>if (typeof task.id !== &#x27;number&#x27;)</code> と確かめ直す必要はありません。</li><li>確かめた結果は、<code>boolean</code>（合っているか）ではなく、<strong>確かめた後の値</strong>として受け取ります。Zod の <code>parse</code> が返すのは、型の付いた新しい値です。この考え方は「Parse, don&#x27;t validate（確かめるだけでなく、型の付いた値に変える）」と呼ばれます。第36章の型ガードも、確かめた結果を型に残す道具でした。</li></ul>
+<h2 id="s2" data-toc="2. スキーマから型を作る">2. スキーマから型を作る</h2>
+<h3 id="s2-1">2.1 手を動かす: z.infer</h3>
+<p>第5部では、Zod のスキーマを JavaScript で書きました。TypeScript では、スキーマから<strong>型を取り出せます</strong>。<code>infer.ts</code> を作ります。</p>
+<pre class="code js" data-cap="TypeScript">import { z } from &#x27;zod&#x27;;
+
+z.config(z.locales.ja()); // 間違いの文を日本語にする（第5部 第25章）
+
+// スキーマ（実行時に確かめるもの）を1回だけ書く
+export const Status = z.enum([&#x27;todo&#x27;, &#x27;doing&#x27;, &#x27;done&#x27;]);
+export const Task = z.object({
+  id: z.number().int().positive(),
+  title: z.string().min(1).max(100),
+  status: Status,
+  dueDate: z.iso.date().nullable(), // &#x27;YYYY-MM-DD&#x27; か null
+  tags: z.array(z.string()),
+});
+
+// 型は、スキーマから取り出す（同じ名前でよい。値と型は別の世界なので、ぶつからない）
+export type Status = z.infer&lt;typeof Status&gt;; // &#x27;todo&#x27; | &#x27;doing&#x27; | &#x27;done&#x27;
+export type Task = z.infer&lt;typeof Task&gt;;
+
+const text = &#x27;{&quot;id&quot;: 7, &quot;title&quot;: &quot;牛乳を買う&quot;, &quot;status&quot;: &quot;todo&quot;, &quot;dueDate&quot;: null, &quot;tags&quot;: [&quot;家&quot;]}&#x27;;
+const task: Task = Task.parse(JSON.parse(text)); // 形が違えば ZodError を投げる。通れば Task
+console.log(task.tags.length);
+
+const bad = Task.safeParse(JSON.parse(&#x27;{&quot;id&quot;: &quot;7&quot;, &quot;title&quot;: &quot;牛乳を買う&quot;}&#x27;));
+if (!bad.success) console.log(z.prettifyError(bad.error));
+
+// 入る型と出る型が違うスキーマ: default と transform
+export const NewTask = z.object({
+  title: z.string().trim().min(1).max(100),
+  status: Status.default(&#x27;todo&#x27;),
+  tags: z.array(z.string()).default([]),
+  dueDate: z.iso.date().nullable().default(null),
+});
+export type NewTaskInput = z.input&lt;typeof NewTask&gt;; // 送る側: status・tags・dueDate は省略できる
+export type NewTask = z.output&lt;typeof NewTask&gt;; // 確かめた後: 全部そろっている（z.infer と同じ）
+
+const input: NewTaskInput = { title: &#x27;  本を返す &#x27; };
+const created: NewTask = NewTask.parse(input);
+console.log(created);</pre>
+<div class="sim" data-sim="te-s2-1-1"></div>
+<div class="tbl"><table><tr><th>書き方</th><th>意味</th></tr><tr><td><code>z.infer&lt;typeof Task&gt;</code></td><td>スキーマ <code>Task</code> が「通した後に返す値」の型。<code>typeof Task</code> は「値 <code>Task</code> の型」（第36章 7節）</td></tr><tr><td><code>export const Task = …</code> と <code>export type Task = …</code></td><td>値（スキーマ）と型に同じ名前を付けてよい。値の世界と型の世界は別なので、ぶつからない。使う側は <code>import { Task }</code> の1つで両方を受け取れる</td></tr><tr><td><code>Task.parse(値)</code></td><td>合えば、型の付いた値を返す。合わなければ <code>ZodError</code> を投げる</td></tr><tr><td><code>Task.safeParse(値)</code></td><td>投げずに <code>{ success: true, data }</code> か <code>{ success: false, error }</code> を返す。<code>success</code> で絞り込むと <code>data</code> か <code>error</code> が使える（第36章 2節の判別できるユニオン）</td></tr><tr><td><code>z.prettifyError(error)</code></td><td><code>ZodError</code> を、人が読みやすい文にする</td></tr></table></div>
+<p>エディタで <code>Task</code> の型（<code>export type Task</code> の <code>Task</code>）の上にマウスを置くと、次のように見えます。</p>
+<pre class="code js" data-cap="TypeScript">type Task = {
+  id: number;
+  title: string;
+  status: &quot;todo&quot; | &quot;doing&quot; | &quot;done&quot;;
+  dueDate: string | null;
+  tags: string[];
+}</pre>
+<p><strong>型を2回書かない</strong>のが、この書き方の一番の利点です。型（<code>type Task = { … }</code>）とスキーマ（<code>z.object({ … })</code>）を別々に書くと、項目を足すときに片方を忘れ、「tsc は通るのに、実行時に確かめていない」ずれが生まれます。スキーマを元にすれば、ずれようがありません。</p>
+<h3 id="s2-2">2.2 入る型と出る型: z.input と z.output</h3>
+<p><code>default</code> や <code>trim</code>・<code>transform</code>（第5部 第25章）を使うと、スキーマに<strong>入れてよい値</strong>と、<strong>出てくる値</strong>の形が変わります。</p>
+<div class="tbl"><table><tr><th>型</th><th><code>NewTask</code> の場合</th><th>使う場面</th></tr><tr><td><code>z.input&lt;typeof NewTask&gt;</code></td><td><code>{ title: string; status?: …; tags?: string[]; dueDate?: string \| null }</code></td><td>送る側（API を呼ぶ側、フォーム）が作る値の型</td></tr><tr><td><code>z.output&lt;typeof NewTask&gt;</code></td><td><code>{ title: string; status: …; tags: string[]; dueDate: string \| null }</code></td><td>確かめた後の値の型。<code>z.infer</code> と同じ</td></tr></table></div>
+<p><code>infer.ts</code> の最後では、<code>title</code> だけの <code>input</code> を <code>NewTask.parse</code> に通すと、決まりの値で全部がそろった値が返っています。型も、その動きのとおりに変わります。</p>
+<div class="fig" id="infer-run">
+  <div class="fig-title">動かす: z.infer・z.input・z.output</div>
+  <p class="fig-note">第35章と同じく TypeScript 6.0.3 を、教材と同じ zod 4.6.7 といっしょに、ページの中で動かします（「tsc で確かめる」も zod の型を使います）。「▶ 動かす」の出力は Node.js と同じです。スキーマの項目を変えると、<code>z.infer</code> で作った型も変わることを、「tsc で確かめる」で確かめてください。</p>
+  <div class="runner" data-name="infer.ts" data-libs="zod"><textarea aria-label="z.infer・z.input・z.outputのコード">// 2節: スキーマから型を作る。z.infer・z.input・z.output
+import { z } from 'zod';
+
+z.config(z.locales.ja()); // 間違いの文を日本語にする（第5部 第25章）
+
+// スキーマ（実行時に確かめるもの）を1回だけ書く
+export const Status = z.enum(['todo', 'doing', 'done']);
+export const Task = z.object({
+  id: z.number().int().positive(),
+  title: z.string().min(1).max(100),
+  status: Status,
+  dueDate: z.iso.date().nullable(), // 'YYYY-MM-DD' か null
+  tags: z.array(z.string()),
+});
+
+// 型は、スキーマから取り出す（同じ名前でよい。値と型は別の世界なので、ぶつからない）
+export type Status = z.infer&lt;typeof Status&gt;; // 'todo' | 'doing' | 'done'
+export type Task = z.infer&lt;typeof Task&gt;;
+
+const text = '{"id": 7, "title": "牛乳を買う", "status": "todo", "dueDate": null, "tags": ["家"]}';
+const task: Task = Task.parse(JSON.parse(text)); // 形が違えば ZodError を投げる。通れば Task
+console.log(task.tags.length);
+
+const bad = Task.safeParse(JSON.parse('{"id": "7", "title": "牛乳を買う"}'));
+if (!bad.success) console.log(z.prettifyError(bad.error));
+
+// 入る型と出る型が違うスキーマ: default と transform
+export const NewTask = z.object({
+  title: z.string().trim().min(1).max(100),
+  status: Status.default('todo'),
+  tags: z.array(z.string()).default([]),
+  dueDate: z.iso.date().nullable().default(null),
+});
+export type NewTaskInput = z.input&lt;typeof NewTask&gt;; // 送る側: status・tags・dueDate は省略できる
+export type NewTask = z.output&lt;typeof NewTask&gt;; // 確かめた後: 全部そろっている（z.infer と同じ）
+
+const input: NewTaskInput = { title: '  本を返す ' };
+const created: NewTask = NewTask.parse(input);
+console.log(created);</textarea><script type="text/plain" class="prelude">
+</script></div>
+</div>
+<h2 id="s3" data-toc="3. 境界はどこか">3. 境界はどこか</h2>
+<p>境界は、「自分のプログラムの外から値が入ってくる所」です。</p>
+<div class="tbl"><table><tr><th>境界</th><th>入ってくる値</th><th>型</th><th>この教材で確かめる所</th></tr><tr><td>リクエストのボディ</td><td><code>req.body</code></td><td>any</td><td>4節、練習問題6・8</td></tr><tr><td>クエリ・パスの引数</td><td><code>req.query</code>・<code>req.params</code></td><td>文字列か、その配列</td><td>4節、練習問題3</td></tr><tr><td>環境変数</td><td><code>process.env</code></td><td><code>string \| undefined</code></td><td>6節、練習問題2</td></tr><tr><td>ほかのサービスの応答</td><td><code>await res.json()</code></td><td>unknown</td><td>5節、練習問題7</td></tr><tr><td>ファイル・JSON の文字列</td><td><code>JSON.parse(…)</code></td><td>any</td><td>1節、練習問題4</td></tr><tr><td>データベースの行</td><td><code>pool.query&lt;Row&gt;(…)</code> の <code>rows</code></td><td>書いた <code>Row</code> を信じるだけ</td><td>下の表</td></tr><tr><td>ブラウザの保存先・URL</td><td><code>localStorage</code>・<code>location.search</code></td><td>文字列</td><td>第8部</td></tr></table></div>
+<p>データベースは、自分で作った表なので、ほかの境界ほど危なくはありません。ただし、<code>pool.query&lt;TaskRow&gt;</code> の <code>TaskRow</code> は tsc が信じるだけで、だれも確かめていません（第37章 4.3節）。列の名前を変えたのにコードを直し忘れると、ずれます。どこまで確かめるかは、次のように決めます。</p>
+<div class="tbl"><table><tr><th>データの出どころ</th><th>確かめ方</th></tr><tr><td>利用者・ほかのサービス（信じられない）</td><td>いつも Zod で確かめる。だめなら 400・422 などで断る</td></tr><tr><td>自分の表（だいたい信じられる）</td><td>型を書くだけにするか、行を Zod で確かめる。確かめて合わなければ、それはこちらのバグなので 500</td></tr><tr><td>ORM が型を作る（第6部 第33章の Drizzle）</td><td>表の定義から型が作られるので、ずれにくい</td></tr></table></div>
+<p>出ていくデータも、確かめることがあります。データの層が返したオブジェクトをそのまま <code>res.json</code> すると、外に出してはいけない項目（内部のメモ・パスワードのハッシュなど）まで出てしまいます。出す形をスキーマにして通すと、知らない項目は取り除かれます（<code>z.object</code> は知らない項目を取り除く。第5部 第25章 5.1節）。練習問題8で書きます。</p>
+<h2 id="s4" data-toc="4. Express の境界で確かめる">4. Express の境界で確かめる</h2>
+<h3 id="s4-1">4.1 手を動かす: スキーマを渡すと、確かめた後の型が返る</h3>
+<p><code>api.ts</code> を作ります。</p>
+<pre class="code js" data-cap="TypeScript">import express, { type ErrorRequestHandler, type Request, type Response } from &#x27;express&#x27;;
+import { z } from &#x27;zod&#x27;;
+
+z.config(z.locales.ja());
+
+// ---- スキーマと型（1か所に書く） ----
+const Status = z.enum([&#x27;todo&#x27;, &#x27;doing&#x27;, &#x27;done&#x27;]);
+const NewTask = z.strictObject({
+  title: z.string().trim().min(1).max(100),
+  status: Status.default(&#x27;todo&#x27;),
+});
+const ListQuery = z.strictObject({
+  status: Status.optional(),
+  // クエリは文字列で届く。数字だけの文字列か確かめてから数にする（第5部 第25章 5.2節）
+  limit: z.string().regex(/^[0-9]{1,3}$/).transform(Number).pipe(z.number().int().min(1).max(100)).default(20),
+});
+const IdParams = z.object({ id: z.string().regex(/^[1-9][0-9]{0,8}$/).transform(Number) });
+
+type Task = { id: number; title: string; status: z.infer&lt;typeof Status&gt;; createdAt: string };
+
+// ---- problem+json のエラー（第5部 第25章） ----
+type FieldError = { pointer: string; detail: string };
+const TITLES: Record&lt;number, string&gt; = { 400: &#x27;Bad Request&#x27;, 404: &#x27;Not Found&#x27;, 422: &#x27;Unprocessable Content&#x27;, 500: &#x27;Internal Server Error&#x27; };
+
+class HttpProblem extends Error {
+  readonly status: number;
+  readonly errors: FieldError[] | undefined;
+  constructor(status: number, detail: string, errors?: FieldError[]) {
+    super(detail);
+    this.status = status;
+    this.errors = errors;
+  }
+}
+
+/** schema で value を確かめる。だめなら status の HttpProblem を投げる。通れば、確かめた後の型の値を返す */
+function parse&lt;S extends z.ZodType&gt;(schema: S, value: unknown, status: number): z.output&lt;S&gt; {
+  const result = schema.safeParse(value);
+  if (result.success) return result.data;
+  const errors = result.error.issues.map((issue) =&gt; ({
+    pointer: issue.path.map((p) =&gt; `/${String(p)}`).join(&#x27;&#x27;),
+    detail: issue.message,
+  }));
+  throw new HttpProblem(status, &#x27;入力が正しくありません&#x27;, errors);
+}
+
+// ---- アプリ ----
+export function createApp(): express.Express {
+  const app = express();
+  app.use(express.json());
+  const tasks: Task[] = [];
+  let nextId = 1;
+
+  app.get(&#x27;/api/tasks&#x27;, (req: Request, res: Response&lt;Task[]&gt;) =&gt; {
+    const query = parse(ListQuery, req.query, 400); // { status?: &#x27;todo&#x27; | &#x27;doing&#x27; | &#x27;done&#x27;; limit: number }
+    const found = tasks.filter((t) =&gt; query.status === undefined || t.status === query.status);
+    res.json(found.slice(0, query.limit));
+  });
+
+  app.get(&#x27;/api/tasks/:id&#x27;, (req: Request, res: Response&lt;Task&gt;) =&gt; {
+    const params = IdParams.safeParse(req.params); // 形が違う id は「無い」と同じ 404 にする
+    if (!params.success) throw new HttpProblem(404, &#x27;タスクが見つかりません&#x27;);
+    const task = tasks.find((t) =&gt; t.id === params.data.id); // params.data.id: number
+    if (task === undefined) throw new HttpProblem(404, &#x27;タスクが見つかりません&#x27;);
+    res.json(task);
+  });
+
+  app.post(&#x27;/api/tasks&#x27;, (req: Request, res: Response&lt;Task&gt;) =&gt; {
+    const input = parse(NewTask, req.body, 422); // req.body は any。input は { title: string; status: … }
+    const task: Task = { id: nextId++, ...input, createdAt: new Date().toISOString() };
+    tasks.push(task);
+    res.status(201).location(`/api/tasks/${task.id}`).json(task);
+  });
+
+  const onError: ErrorRequestHandler = (err: unknown, _req, res, _next) =&gt; {
+    let problem: HttpProblem;
+    if (err instanceof HttpProblem) problem = err;
+    else if (err instanceof SyntaxError &amp;&amp; &#x27;status&#x27; in err &amp;&amp; err.status === 400) problem = new HttpProblem(400, &#x27;JSON として読めません&#x27;);
+    else problem = new HttpProblem(500, &#x27;サーバでエラーが起きました&#x27;);
+    if (problem.status === 500) console.error(err);
+    res
+      .status(problem.status)
+      .type(&#x27;application/problem+json&#x27;)
+      .json({ type: &#x27;about:blank&#x27;, title: TITLES[problem.status], status: problem.status, detail: problem.message, errors: problem.errors });
+  };
+  app.use(onError);
+  return app;
+}
+
+if (import.meta.main) {
+  const port = 9480;
+  createApp().listen(port, &#x27;127.0.0.1&#x27;, () =&gt; console.log(`http://127.0.0.1:${port}/api/tasks で待っています`));
+}</pre>
+<p>一番大事なのは、<code>parse</code> 関数の型です。</p>
+<pre class="code js" data-cap="TypeScript">function parse&lt;S extends z.ZodType&gt;(schema: S, value: unknown, status: number): z.output&lt;S&gt;</pre>
+<div class="tbl"><table><tr><th>部分</th><th>意味</th></tr><tr><td><code>&lt;S extends z.ZodType&gt;</code></td><td><code>S</code> は「何かの Zod のスキーマの型」（第36章 4節のジェネリクスと制約）</td></tr><tr><td><code>schema: S</code></td><td>渡したスキーマから、<code>S</code> が推論される。<code>parse(NewTask, …)</code> なら <code>S</code> は <code>typeof NewTask</code></td></tr><tr><td><code>value: unknown</code></td><td>何でも受け取る。確かめる前なので unknown</td></tr><tr><td><code>: z.output&lt;S&gt;</code></td><td>戻り値は「<code>S</code> が通した後の型」。<code>parse(NewTask, req.body, 422)</code> の戻り値は <code>{ title: string; status: … }</code></td></tr></table></div>
+<p>これで、ハンドラの中では、<strong><code>req.body</code>（any）を直接使わず、<code>parse</code> が返した値だけを使えば</strong>、全部に型が付きます。<code>input.titel</code> と書き間違えれば、tsc のエラーになります。</p>
+<div class="tbl"><table><tr><th>ハンドラ</th><th>確かめるもの</th><th>だめなとき</th></tr><tr><td><code>GET /api/tasks</code></td><td><code>req.query</code>（<code>status</code>・<code>limit</code>。知らない名前は断る）</td><td>400</td></tr><tr><td><code>GET /api/tasks/:id</code></td><td><code>req.params.id</code>（1 以上の整数の形）</td><td>404（形の違う id は「無い」と同じ）</td></tr><tr><td><code>POST /api/tasks</code></td><td><code>req.body</code></td><td>422</td></tr></table></div>
+<ul><li>エラーの形は、第5部 第25章の problem+json です。<code>errors[].pointer</code> は、間違いの場所を <code>/title</code> のような形で指します（JSON Pointer。<code>issue.path</code> の <code>[&#x27;tags&#x27;, 1]</code> なら <code>/tags/1</code>）。</li><li><code>if (import.meta.main)</code> は、「このファイルを <code>node api.ts</code> で直接動かしたときだけ」という意味です（第35章 練習問題8）。テストから <code>import</code> したときは、サーバを起動しません。</li></ul>
+<h3 id="s4-2">4.2 手を動かす: 動かす</h3>
+<div class="sim" data-sim="te-s4-2-1"></div>
+<p>別のターミナルで試します。</p>
+<div class="sim" data-sim="te-s4-2-2"></div>
+<ul><li><code>-s</code> は、進み具合を出さない curl のオプションです（第2部 第6章）。<code>-X POST</code> はメソッド、<code>-H</code> はヘッダ、<code>-d</code> はボディです。</li><li>知らない項目（<code>id</code>・<code>sort</code>）の間違いは、<code>pointer</code> が <code>&quot;&quot;</code>（ボディ全体）になっています。どの項目かを <code>pointer</code> で指すように直すのは、練習問題5です。</li></ul>
+<p>止めるときは Ctrl+C です。</p>
+<div class="note"><p><strong>ミドルウェアにしないのはなぜか</strong>: 第5部 第25章 5.3節では、<code>validate(schema)</code> をミドルウェアにして、確かめた値を <code>req.body</code> に入れ直しました。TypeScript では、ミドルウェアが <code>req.body</code> を入れ直しても、<strong>次のハンドラの <code>req.body</code> の型は any のまま</strong>です（Express の型は、前のミドルウェアが何をしたかを知りません）。そこで、ハンドラの中で <code>parse</code> を呼んで、戻り値で型を受け取ります。ハンドラ全体を包んで型を付ける書き方（<code>route(スキーマ, ハンドラ)</code>）は、練習問題6で書きます。</p></div>
+<h3 id="s4-3">4.3 手を動かす: 条件で型を選ぶ（条件型と infer）</h3>
+<p>練習問題6では、「スキーマがあれば、それを通した後の型。無ければ undefined」という型を作ります。そのための書き方を見ておきます。<code>conditional.ts</code> を作ります。</p>
+<pre class="code js" data-cap="TypeScript">import { z } from &#x27;zod&#x27;;
+
+// T が配列なら、その要素の型。そうでなければ never
+type ElementOf&lt;T&gt; = T extends (infer E)[] ? E : never;
+const a: ElementOf&lt;string[]&gt; = &#x27;ねこ&#x27;; // string
+const b: ElementOf&lt;{ id: number }[]&gt; = { id: 1 }; // { id: number }
+// @ts-expect-error ElementOf&lt;number&gt; は never なので、何も入れられない
+const c: ElementOf&lt;number&gt; = 1;
+
+// オブジェクトに body という項目があり、それが Zod のスキーマなら、通した後の型。無ければ undefined
+type BodyOf&lt;S&gt; = S extends { body: infer B extends z.ZodType } ? z.output&lt;B&gt; : undefined;
+const d: BodyOf&lt;{ body: z.ZodString }&gt; = &#x27;こんにちは&#x27;; // string
+const e: BodyOf&lt;{ query: z.ZodString }&gt; = undefined; // body が無いので undefined
+
+console.log(a, b, c, d, e);</pre>
+<div class="sim" data-sim="te-s4-3-1"></div>
+<div class="tbl"><table><tr><th>書き方</th><th>意味</th></tr><tr><td><code>T extends X ? A : B</code></td><td><strong>条件型</strong>（conditional type）。<code>T</code> が <code>X</code> の形に合えば <code>A</code>、合わなければ <code>B</code>。型の上の if（三項演算子）です</td></tr><tr><td><code>infer E</code></td><td><code>extends</code> の右側の中でだけ書ける。「ここに来る型を <code>E</code> と呼ぶ」と、合わせた型の一部を取り出す</td></tr><tr><td><code>infer B extends z.ZodType</code></td><td>取り出した型が <code>z.ZodType</code> であることも、合わせて確かめる</td></tr><tr><td><code>never</code></td><td>「値が1つも無い型」。何も入れられない</td></tr></table></div>
+<ul><li><code>ElementOf&lt;string[]&gt;</code> は、<code>string[]</code> が <code>(infer E)[]</code> の形に合い、<code>E</code> が <code>string</code> になるので、<code>string</code> です。</li><li><code>BodyOf&lt;{ query: z.ZodString }&gt;</code> は、<code>body</code> の項目が無いので形に合わず、<code>undefined</code> になります。</li><li>実行すると、<code>@ts-expect-error</code> を付けた <code>c</code> にも <code>1</code> が入っています。型は実行時には何もしない、の例がもう1つ増えました。</li></ul>
+<p>条件型は、<code>z.infer</code>・<code>z.output</code> の中でも使われています（Zod の型定義の中を読む必要はありません）。</p>
+<div class="fig" id="conditional-run">
+  <div class="fig-title">動かす: 条件型と infer</div>
+  <p class="fig-note">第35章と同じく TypeScript 6.0.3 を、教材と同じ zod 4.6.7 といっしょに、ページの中で動かします（「tsc で確かめる」も zod の型を使います）。「▶ 動かす」の出力は Node.js と同じです。</p>
+  <div class="runner" data-name="conditional.ts" data-libs="zod"><textarea aria-label="条件型と inferのコード">// 4.3節: 条件型（T extends X ? A : B）と infer。型の上の if
+import { z } from 'zod';
+
+// T が配列なら、その要素の型。そうでなければ never
+type ElementOf&lt;T&gt; = T extends (infer E)[] ? E : never;
+const a: ElementOf&lt;string[]&gt; = 'ねこ'; // string
+const b: ElementOf&lt;{ id: number }[]&gt; = { id: 1 }; // { id: number }
+// @ts-expect-error ElementOf&lt;number&gt; は never なので、何も入れられない
+const c: ElementOf&lt;number&gt; = 1;
+
+// オブジェクトに body という項目があり、それが Zod のスキーマなら、通した後の型。無ければ undefined
+type BodyOf&lt;S&gt; = S extends { body: infer B extends z.ZodType } ? z.output&lt;B&gt; : undefined;
+const d: BodyOf&lt;{ body: z.ZodString }&gt; = 'こんにちは'; // string
+const e: BodyOf&lt;{ query: z.ZodString }&gt; = undefined; // body が無いので undefined
+
+console.log(a, b, c, d, e);</textarea><script type="text/plain" class="prelude">
+</script></div>
+</div>
+<h2 id="s5" data-toc="5. ほかのサービスの応答">5. ほかのサービスの応答</h2>
+<h3 id="s5-1">5.1 手を動かす: fetch の応答を確かめる</h3>
+<p>ほかのサービス（別のチームの API、外の会社の API）の応答も、外から来たデータです。相手が仕様を変えたり、バグがあったりすると、思った形で返ってきません。<code>upstream.ts</code> を作ります。練習のために、このファイルの中で「ほかのサービス」の小さなサーバ（ポート 9481）も動かします。</p>
+<pre class="code js" data-cap="TypeScript">import http from &#x27;node:http&#x27;;
+import { z } from &#x27;zod&#x27;;
+
+z.config(z.locales.ja());
+
+// ---- 練習のための「ほかのチームのサービス」（ポート 9481）。2人目の id が、なぜか文字列で返ってくる ----
+const upstream = http.createServer((req, res) =&gt; {
+  res.setHeader(&#x27;content-type&#x27;, &#x27;application/json&#x27;);
+  if (req.url === &#x27;/users&#x27;) res.end(&#x27;[{&quot;id&quot;: 1, &quot;name&quot;: &quot;alice&quot;}, {&quot;id&quot;: &quot;2&quot;, &quot;name&quot;: &quot;bob&quot;}]&#x27;);
+  else if (req.url === &#x27;/users/1&#x27;) res.end(&#x27;{&quot;id&quot;: 1, &quot;name&quot;: &quot;alice&quot;}&#x27;);
+  else {
+    res.statusCode = 404;
+    res.end(&#x27;{&quot;error&quot;: &quot;not found&quot;}&#x27;);
+  }
+});
+await new Promise&lt;void&gt;((resolve) =&gt; upstream.listen(9481, &#x27;127.0.0.1&#x27;, resolve));
+
+// ---- ここから、呼ぶ側のコード ----
+const User = z.object({ id: z.number().int(), name: z.string() });
+type User = z.infer&lt;typeof User&gt;;
+
+/** ほかのサービスが、思った応答を返さなかった */
+class UpstreamError extends Error {
+  constructor(message: string, options?: { cause?: unknown }) {
+    super(message, options);
+    this.name = &#x27;UpstreamError&#x27;;
+  }
+}
+
+const BASE = &#x27;http://127.0.0.1:9481&#x27;;
+
+async function getJson&lt;S extends z.ZodType&gt;(path: string, schema: S): Promise&lt;z.output&lt;S&gt;&gt; {
+  const res = await fetch(`${BASE}${path}`);
+  if (!res.ok) throw new UpstreamError(`${path} が ${res.status} を返しました`);
+  const body: unknown = await res.json(); // res.json() は Promise&lt;unknown&gt;。確かめるまで使えない
+  const result = schema.safeParse(body);
+  if (!result.success) throw new UpstreamError(`${path} の応答の形が違います`, { cause: result.error });
+  return result.data;
+}
+
+const alice: User = await getJson(&#x27;/users/1&#x27;, User);
+console.log(&#x27;1人:&#x27;, alice.name);
+
+for (const path of [&#x27;/users&#x27;, &#x27;/users/9&#x27;]) {
+  try {
+    await getJson(path, z.array(User));
+  } catch (err) {
+    if (!(err instanceof UpstreamError)) throw err;
+    console.log(err.message);
+    if (err.cause instanceof z.ZodError) console.log(z.prettifyError(err.cause));
+  }
+}
+
+upstream.close();</pre>
+<div class="sim" data-sim="te-s5-1-1"></div>
+<ul><li><code>res.json()</code> の戻り値は <code>Promise&lt;unknown&gt;</code> です（第37章 5.1節。<code>req.body</code> と違って、any ではありません）。確かめるまで、中身を使えません。</li><li><code>getJson</code> も、4節の <code>parse</code> と同じ「スキーマを渡すと、確かめた後の型が返る」ジェネリクスです。<code>getJson(&#x27;/users/1&#x27;, User)</code> の戻り値は <code>User</code>、<code>getJson(&#x27;/users&#x27;, z.array(User))</code> は <code>User[]</code> です。</li><li>形が違うときは、自分で決めたエラー（<code>UpstreamError</code>）にして投げます。<code>{ cause: result.error }</code> は、元のエラー（<code>ZodError</code>）を <code>cause</code> として付けておく書き方です（第3部 第11章）。ログを見る人が、どこが違ったのかを調べられます。</li><li>相手が返した <code>ZodError</code> の中身（どの項目が違ったか）は、ログには書いてよいですが、自分の API の応答には入れません。相手のサービスの都合は、自分の API の利用者には関係ないからです。自分の API としては 502（Bad Gateway）などを返します。</li></ul>
+<h2 id="s6" data-toc="6. 環境変数を確かめる">6. 環境変数を確かめる</h2>
+<h3 id="s6-1">6.1 手を動かす: 設定の型もスキーマから</h3>
+<p>第37章の練習問題2では、環境変数を読む <code>loadConfig</code> を手で書きました。第5部 第26章では、Zod で書きました。ここでは、<strong><code>Config</code> の型もスキーマから作ります</strong>。<code>env.ts</code> を作ります。</p>
+<pre class="code js" data-cap="TypeScript">import { z } from &#x27;zod&#x27;;
+
+z.config(z.locales.ja());
+
+// 環境変数は、いつも文字列か、無い。空の文字列（PORT=）も「無い」と同じにする
+const blankToUndefined = (v: unknown) =&gt; (v === &#x27;&#x27; ? undefined : v);
+
+const Env = z
+  .object({
+    PORT: z.preprocess(blankToUndefined, z.string().regex(/^[0-9]{1,5}$/).transform(Number).pipe(z.number().min(1).max(65535)).default(9480)),
+    LOG_LEVEL: z.preprocess(blankToUndefined, z.enum([&#x27;debug&#x27;, &#x27;info&#x27;, &#x27;warn&#x27;, &#x27;error&#x27;]).default(&#x27;info&#x27;)),
+    NODE_ENV: z.preprocess(blankToUndefined, z.enum([&#x27;development&#x27;, &#x27;test&#x27;, &#x27;production&#x27;]).default(&#x27;development&#x27;)),
+    DATABASE_URL: z.preprocess(blankToUndefined, z.string().optional()),
+    FEATURE_SSE: z.preprocess(blankToUndefined, z.stringbool().default(false)), // &#x27;true&#x27;・&#x27;1&#x27;・&#x27;yes&#x27;・&#x27;on&#x27; など
+  })
+  // 項目をまたぐ決まりは refine で書く
+  .refine((env) =&gt; env.NODE_ENV !== &#x27;production&#x27; || env.DATABASE_URL !== undefined, {
+    path: [&#x27;DATABASE_URL&#x27;],
+    error: &#x27;production では必須です&#x27;,
+  })
+  // アプリの中で使う形（camelCase）に変える
+  .transform((env) =&gt; ({
+    port: env.PORT,
+    logLevel: env.LOG_LEVEL,
+    env: env.NODE_ENV,
+    databaseUrl: env.DATABASE_URL ?? null,
+    featureSse: env.FEATURE_SSE,
+  }));
+
+export type Config = z.infer&lt;typeof Env&gt;;
+
+export function loadConfig(source: NodeJS.ProcessEnv): Config {
+  const result = Env.safeParse(source);
+  if (result.success) return result.data;
+  // 値そのものは書かない（パスワードが入っているかもしれない。第5部 第26章）
+  const names = result.error.issues.map((issue) =&gt; `${issue.path.join(&#x27;.&#x27;)}: ${issue.message}`);
+  throw new Error(`設定が正しくありません\n${names.join(&#x27;\n&#x27;)}`);
+}
+
+console.log(loadConfig(process.env));</pre>
+<div class="sim" data-sim="te-s6-1-1"></div>
+<div class="tbl"><table><tr><th>書き方</th><th>意味</th></tr><tr><td><code>z.preprocess(関数, スキーマ)</code></td><td>スキーマで確かめる<strong>前に</strong>、値を関数で変える。ここでは <code>&#x27;&#x27;</code> を <code>undefined</code> にして、<code>default</code> が効くようにしている</td></tr><tr><td><code>z.stringbool()</code></td><td><code>&#x27;true&#x27;</code>・<code>&#x27;1&#x27;</code>・<code>&#x27;yes&#x27;</code>・<code>&#x27;on&#x27;</code> を true、<code>&#x27;false&#x27;</code>・<code>&#x27;0&#x27;</code>・<code>&#x27;no&#x27;</code>・<code>&#x27;off&#x27;</code> を false にする。ほかの文字列は間違い</td></tr><tr><td><code>.refine(関数, { path, error })</code></td><td>項目をまたぐ決まり。関数が false を返したら、<code>path</code> の項目の間違いにする</td></tr><tr><td><code>.transform(関数)</code></td><td>通った後の値を変える。ここでは、環境変数の名前（<code>PORT</code>）を、アプリで使う名前（<code>port</code>）に変えている</td></tr><tr><td><code>type Config = z.infer&lt;typeof Env&gt;</code></td><td>transform の<strong>後</strong>の形が型になる。<code>{ port: number; logLevel: &#x27;debug&#x27; \| …; … }</code></td></tr></table></div>
+<ul><li>最後の例では、<code>NODE_ENV=production</code> なのに DATABASE_URL の間違いが出ていません。<code>refine</code> は、<strong>ほかの項目が全部通った後で</strong>動くからです。PORT を直してもう一度動かすと、DATABASE_URL の間違いが出ます。</li><li>間違いの文には、値そのもの（<code>abc</code>）を書いていません。DATABASE_URL などには、パスワードが入っていることがあるからです（第5部 第26章）。Zod の既定の文も、値を含めません。</li></ul>
+<div class="note"><p><strong>z.coerce.boolean() を使わない</strong>: <code>z.coerce.boolean()</code> は <code>Boolean(値)</code> と同じ変え方なので、<code>&#x27;false&#x27;</code> も <code>&#x27;0&#x27;</code> も true になります（空でない文字列は true）。環境変数の真偽は <code>z.stringbool()</code> で読みます。練習問題4で確かめます。</p></div>
+<h2 id="s7" data-toc="7. ブランド型: 同じ number を取り違えない">7. ブランド型: 同じ number を取り違えない</h2>
+<h3 id="s7-1">7.1 手を動かす: TaskId と UserId</h3>
+<p>タスクの id も、利用者の id も、型は <code>number</code> です。引数の順番を間違えて <code>assignTask(userId, taskId)</code> と書いても、tsc は気づきません（形で比べる型なので。第35章 4節）。<code>brand.ts</code> を作ります。</p>
+<pre class="code js" data-cap="TypeScript">import { z } from &#x27;zod&#x27;;
+
+const TaskId = z.number().int().positive().brand&lt;&#x27;TaskId&#x27;&gt;();
+const UserId = z.number().int().positive().brand&lt;&#x27;UserId&#x27;&gt;();
+type TaskId = z.infer&lt;typeof TaskId&gt;; // number &amp; z.$brand&lt;&#x27;TaskId&#x27;&gt;
+type UserId = z.infer&lt;typeof UserId&gt;;
+
+function assignTask(taskId: TaskId, userId: UserId): string {
+  return `タスク ${taskId} を、利用者 ${userId} に割り当てました`;
+}
+
+const taskId = TaskId.parse(3); // 確かめて通った値だけが TaskId になる
+const userId = UserId.parse(42);
+
+console.log(assignTask(taskId, userId));
+// @ts-expect-error 順番を取り違えると、tsc のエラーになる
+console.log(assignTask(userId, taskId));
+// @ts-expect-error ただの number も渡せない（確かめていないので）
+console.log(assignTask(3, 42));
+console.log(taskId + 1); // 計算には、ふつうの number として使える（結果はただの number）</pre>
+<div class="sim" data-sim="te-s7-1-1"></div>
+<ul><li><code>.brand&lt;&#x27;TaskId&#x27;&gt;()</code> を付けると、通した後の型が <code>number &amp; z.$brand&lt;&#x27;TaskId&#x27;&gt;</code> になります。中身は number のままですが、型の上では「<code>TaskId</code> の印（ブランド）が付いた number」です。印の違う <code>UserId</code> や、印の無いただの <code>number</code> は渡せません。</li><li><code>npx tsc</code> は、エラーを出しません。2か所の <code>// @ts-expect-error</code>（第35章 9節）が、「次の行はエラーになるはず」を確かめています。コメントを消すと、2つのエラーが出ます。</li><li><code>node brand.ts</code> は、取り違えた2行目と3行目も、そのまま動いています。ブランドも型なので、<strong>実行時には何もしません</strong>。印が付くのは、<code>TaskId.parse</code> を通った値だけ、という約束を tsc が守らせるだけです。</li><li>境界（パスの <code>:id</code> を確かめる所）で <code>TaskId</code> にしておけば、中の関数は <code>TaskId</code> を受け取るように書けます。データの層の関数に、間違って利用者の id を渡す事故を、tsc が見つけます。</li></ul>
+<p>ブランド型は、Zod を使わなくても <code>type TaskId = number &amp; { readonly __brand: &#x27;TaskId&#x27; }</code> のように書けます。ただし、その型の値を作るには、どこかで <code>as TaskId</code> と言い切る必要があります。Zod の <code>.brand()</code> なら、確かめた所でだけ印が付くので、<code>as</code> が要りません。</p>
+<div class="fig" id="brand-run">
+  <div class="fig-title">動かす: ブランド型</div>
+  <p class="fig-note">第35章と同じく TypeScript 6.0.3 を、教材と同じ zod 4.6.7 といっしょに、ページの中で動かします（「tsc で確かめる」も zod の型を使います）。「▶ 動かす」の出力は Node.js と同じです。<code>TaskId</code> を渡す所に <code>UserId</code> を渡すと、「tsc で確かめる」でエラーになります。</p>
+  <div class="runner" data-name="brand.ts" data-libs="zod"><textarea aria-label="ブランド型のコード">// 7節: ブランド型。同じ number でも、タスクの id と利用者の id を取り違えないようにする
+import { z } from 'zod';
+
+const TaskId = z.number().int().positive().brand&lt;'TaskId'&gt;();
+const UserId = z.number().int().positive().brand&lt;'UserId'&gt;();
+type TaskId = z.infer&lt;typeof TaskId&gt;; // number &amp; z.$brand&lt;'TaskId'&gt;
+type UserId = z.infer&lt;typeof UserId&gt;;
+
+function assignTask(taskId: TaskId, userId: UserId): string {
+  return `タスク ${taskId} を、利用者 ${userId} に割り当てました`;
+}
+
+const taskId = TaskId.parse(3); // 確かめて通った値だけが TaskId になる
+const userId = UserId.parse(42);
+
+console.log(assignTask(taskId, userId));
+// @ts-expect-error 順番を取り違えると、tsc のエラーになる
+console.log(assignTask(userId, taskId));
+// @ts-expect-error ただの number も渡せない（確かめていないので）
+console.log(assignTask(3, 42));
+console.log(taskId + 1); // 計算には、ふつうの number として使える（結果はただの number）</textarea><script type="text/plain" class="prelude">
+</script></div>
+</div>
+<h2 id="s8" data-toc="8. 1つのスキーマから、型・確かめ・説明書">8. 1つのスキーマから、型・確かめ・説明書</h2>
+<h3 id="s8-1">8.1 手を動かす: JSON Schema を作る</h3>
+<p>Zod のスキーマは、JSON Schema（JSON の形を決める、言語に関係のない書き方）にも変えられます。<code>json-schema.ts</code> を作ります。</p>
+<pre class="code js" data-cap="TypeScript">import { z } from &#x27;zod&#x27;;
+
+const NewTask = z.strictObject({
+  title: z.string().trim().min(1).max(100),
+  status: z.enum([&#x27;todo&#x27;, &#x27;doing&#x27;, &#x27;done&#x27;]).default(&#x27;todo&#x27;),
+  dueDate: z.iso.date().nullable().default(null),
+});
+
+// io: &#x27;input&#x27; は「送る側が送ってよい形」（default のある項目は省略できる）
+console.log(JSON.stringify(z.toJSONSchema(NewTask, { io: &#x27;input&#x27; }), null, 2));</pre>
+<div class="sim" data-sim="te-s8-1-1"></div>
+<ul><li><code>{ io: &#x27;input&#x27; }</code> で、送る側から見た形（<code>z.input</code>）にしています。<code>default</code> のある <code>status</code>・<code>dueDate</code> は、<code>required</code> に入っていません。</li><li>JSON Schema は、API の説明書 OpenAPI（第5部 第25章 9.2節）の部品です。Fastify（第5部 第28章 3節）は、ルートに JSON Schema を書くと、入力の確かめと説明書を作ります。</li></ul>
+<p>1つのスキーマから、次のものが全部作れます。</p>
+<pre class="code sh-file" data-cap="text">                    ┌─→ z.infer  … tsc の型（サーバのコード）
+ Zod のスキーマ ────┼─→ parse    … 実行時の確かめ（境界）
+                    ├─→ z.toJSONSchema … API の説明書（OpenAPI）
+                    └─→ 同じファイルを import … ブラウザのフォームの確かめ（第8部）</pre>
+<p>第8部では、同じスキーマのファイルを、サーバとブラウザ（React）の両方から <code>import</code> して、フォームの確かめにも使います。</p>
+<div class="fig" id="json-schema-run">
+  <div class="fig-title">動かす: JSON Schema を作る</div>
+  <p class="fig-note">第35章と同じく TypeScript 6.0.3 を、教材と同じ zod 4.6.7 といっしょに、ページの中で動かします（「tsc で確かめる」も zod の型を使います）。「▶ 動かす」の出力は Node.js と同じです。</p>
+  <div class="runner" data-name="json-schema.ts" data-libs="zod"><textarea aria-label="JSON Schema を作るのコード">// 8節: 1つのスキーマから、型・実行時の確かめ・JSON Schema（API の説明書の部品）を作る
+import { z } from 'zod';
+
+const NewTask = z.strictObject({
+  title: z.string().trim().min(1).max(100),
+  status: z.enum(['todo', 'doing', 'done']).default('todo'),
+  dueDate: z.iso.date().nullable().default(null),
+});
+
+// io: 'input' は「送る側が送ってよい形」（default のある項目は省略できる）
+console.log(JSON.stringify(z.toJSONSchema(NewTask, { io: 'input' }), null, 2));</textarea><script type="text/plain" class="prelude">
+</script></div>
+</div>
+<h2 id="s9" data-toc="9. Python と比べる">9. Python と比べる</h2>
+<div class="tbl"><table><tr><th></th><th>Python（Flask）</th><th>Node.js（TypeScript）</th></tr><tr><td>型は実行時にあるか</td><td>型ヒントは実行時に読めるが、Python は確かめない</td><td>消える。確かめない</td></tr><tr><td>境界で確かめる道具</td><td>pydantic</td><td>Zod</td></tr><tr><td>スキーマの書き方</td><td><code>class NewTask(BaseModel): title: str</code></td><td><code>const NewTask = z.object({ title: z.string() })</code></td></tr><tr><td>確かめる</td><td><code>NewTask.model_validate(data)</code>（だめなら <code>ValidationError</code>）</td><td><code>NewTask.parse(data)</code>（だめなら <code>ZodError</code>）・<code>safeParse</code></td></tr><tr><td>型の取り出し</td><td>クラスそのものが型</td><td><code>z.infer&lt;typeof NewTask&gt;</code></td></tr><tr><td>環境変数</td><td>pydantic-settings の <code>BaseSettings</code></td><td>6節の <code>loadConfig</code></td></tr><tr><td>JSON Schema</td><td><code>NewTask.model_json_schema()</code></td><td><code>z.toJSONSchema(NewTask)</code></td></tr><tr><td>ブランド型</td><td><code>typing.NewType(&#x27;TaskId&#x27;, int)</code></td><td><code>.brand&lt;&#x27;TaskId&#x27;&gt;()</code></td></tr></table></div>
+<p>pydantic は、クラスを書くと「型」と「確かめ」が同時にできます。Zod は逆に、スキーマ（値）を書いて、型を取り出します。どちらも「型を2回書かない」ための工夫です。FastAPI（Python のフレームワーク）は、pydantic のクラスから入力の確かめと説明書を作ります。8節の Fastify と同じ考え方です。</p>
+<h2 id="summary" data-toc="まとめ">まとめ</h2>
+<ul><li>型は実行時に消える。<code>as</code> や <code>JSON.parse</code> の any は、何も確かめない。間違いは、使った所で（遅れて）見つかる。</li><li>外から来た値（ボディ・クエリ・環境変数・ほかのサービスの応答・ファイル）は、境界で Zod で確かめ、確かめた後の値だけを中に入れる。中では型を信じる。</li><li>型はスキーマから作る（<code>z.infer</code>・<code>z.output</code>・<code>z.input</code>）。型とスキーマを2回書かない。</li><li><code>function parse&lt;S extends z.ZodType&gt;(schema: S, value: unknown): z.output&lt;S&gt;</code> の形のジェネリクスで、「スキーマを渡すと、確かめた後の型が返る」関数が書ける。</li><li>環境変数は、<code>preprocess</code>・<code>stringbool</code>・<code>refine</code>・<code>transform</code> で読み、<code>Config</code> の型もスキーマから作る。</li><li>ブランド型で、同じ number の取り違えを tsc に見つけさせる。ブランドも実行時には何もしない。</li><li>1つのスキーマから、型・実行時の確かめ・JSON Schema が作れる。</li></ul>
+<h2 id="practice" data-toc="練習問題へ">練習問題</h2>
+<p><a href="#exercises">exercises/README.md</a> に8問あります（基本4問・応用3問・発展1問）。解答は <a href="#exercises">solutions/README.md</a> です。</p>
+<h2 id="refs" data-toc="参考資料">参考資料</h2>
+<ul><li>Zod 公式: <a href="https://zod.dev/" target="_blank" rel="noopener">https://zod.dev/</a></li><li>Zod 公式「Basic usage」「Defining schemas」（<code>z.infer</code>・<code>z.input</code>・<code>z.output</code>・<code>.brand()</code>・<code>z.stringbool()</code>）: <a href="https://zod.dev/basics" target="_blank" rel="noopener">https://zod.dev/basics</a> ・ <a href="https://zod.dev/api" target="_blank" rel="noopener">https://zod.dev/api</a></li><li>Zod 公式「JSON Schema」: <a href="https://zod.dev/json-schema" target="_blank" rel="noopener">https://zod.dev/json-schema</a></li><li>Alexis King「Parse, don&#x27;t validate」（英語）: <a href="https://lexi-lambda.github.io/blog/2019/11/05/parse-don-t-validate/" target="_blank" rel="noopener">https://lexi-lambda.github.io/blog/2019/11/05/parse-don-t-validate/</a></li><li>RFC 6901（JSON Pointer）: <a href="https://www.rfc-editor.org/rfc/rfc6901" target="_blank" rel="noopener">https://www.rfc-editor.org/rfc/rfc6901</a></li><li>pydantic 公式: <a href="https://docs.pydantic.dev/" target="_blank" rel="noopener">https://docs.pydantic.dev/</a></li></ul>
+<div class="pager"><a href="../../ch37-ts-node/html/index.html">← 前: 第37章 Node.js プロジェクトでの TypeScript</a><a href="../../README.md">次: 第7部 TypeScript →</a></div>
+</article>
+</section>
+<section class="view" id="view-exercises" data-view="exercises" hidden>
+<article>
+<h2 id="ex-top" data-toc="問題の一覧">第38章 練習問題</h2>
+<p>本文（<a href="#text">../README.md</a>）の「手を動かす」を終えてから取り組んでください。模範解答は <a href="#exercises">../solutions/README.md</a> にあります。
+この練習問題は <code>~/dev/part07/ch38-ts-runtime/exercises/</code> で行います。最初に <code>cd exercises</code> で移動してください。</p>
+<div class="tbl"><table class="ex-table"><tr><th>問題</th><th>種類</th><th>テーマ</th><th>本文の節</th></tr><tr><td><a href="#ex1">1</a></td><td><span class="badge b-basic">基本</span></td><td>タスクのスキーマと型</td><td>2</td></tr><tr><td><a href="#ex2">2</a></td><td><span class="badge b-basic">基本</span></td><td>環境変数を Zod で読む</td><td>6</td></tr><tr><td><a href="#ex3">3</a></td><td><span class="badge b-basic">基本</span></td><td>一覧のクエリを確かめる</td><td>3・4</td></tr><tr><td><a href="#ex4">4</a></td><td><span class="badge b-basic">基本</span></td><td>Zod の動きを予想する（調べる問題）</td><td>2・6</td></tr><tr><td><a href="#ex5">5</a></td><td><span class="badge b-app">応用</span></td><td>ZodError を problem+json にする</td><td>4</td></tr><tr><td><a href="#ex6">6</a></td><td><span class="badge b-app">応用</span></td><td>型の付いたハンドラを作る <code>route</code></td><td>4.1・4.3</td></tr><tr><td><a href="#ex7">7</a></td><td><span class="badge b-app">応用</span></td><td>応答を確かめるクライアント</td><td>5</td></tr><tr><td><a href="#ex8">8</a></td><td><span class="badge b-adv">発展</span></td><td>Zod で書く API</td><td>3・4、第37章 練習問題8</td></tr></table></div>
+<p><strong>発展</strong>（8）は、少し長めの問題です。できなくても次に進んでかまいません。</p>
+<p>第35〜37章と同じです。問題4以外は、<code>○○.ts</code> を書き、<code>node --test ○○.test.ts</code> ですべてのテストが通れば完成です。「型: tsc のエラーが無い」のテストは、<code>○○.ts</code>（と、あれば <code>○○.check.ts</code>）を tsc で確かめます。</p>
+<p>この章の問題は、どれも <code>any</code> を使わずに書きます。<code>as</code> は、問題6で1回だけ使ってよく、ほかの問題では使いません（テストが確かめます）。<strong>型はスキーマから作り</strong>、同じ形を <code>type</code> で2回書かないようにします。</p>
+<p>Zod の間違いの文を日本語にするには、ファイルの最初で <code>z.config(z.locales.ja());</code> を呼びます（本文2節）。テストは、間違いの文の中身は確かめないので、呼ばなくてもかまいません。</p>
+<h3 id="ex-check" data-toc="模範解答の確かめ方">模範解答の確かめ方</h3>
+<div class="tbl"><table><tr><th>問題</th><th>解答のファイル</th><th>確かめ方（<code>~/dev/part07/ch38-ts-runtime/exercises</code> で実行）</th></tr><tr><td>1</td><td><a href="#f-solutions-schemas-ts">schemas.ts</a></td><td><code>MODULE=../solutions/schemas.ts node --test schemas.test.ts</code></td></tr><tr><td>2</td><td><a href="#f-solutions-config-ts">config.ts</a></td><td><code>MODULE=../solutions/config.ts node --test config.test.ts</code></td></tr><tr><td>3</td><td><a href="#f-solutions-query-ts">query.ts</a></td><td><code>MODULE=../solutions/query.ts node --test query.test.ts</code></td></tr><tr><td>4</td><td>このページ</td><td>—</td></tr><tr><td>5</td><td><a href="#f-solutions-problem-ts">problem.ts</a></td><td><code>MODULE=../solutions/problem.ts node --test problem.test.ts</code></td></tr><tr><td>6</td><td><a href="#f-solutions-route-ts">route.ts</a></td><td><code>MODULE=../solutions/route.ts node --test route.test.ts</code></td></tr><tr><td>7</td><td><a href="#f-solutions-client-ts">client.ts</a></td><td><code>MODULE=../solutions/client.ts node --test client.test.ts</code></td></tr><tr><td>8</td><td><a href="#f-solutions-app-ts">app.ts</a></td><td><code>MODULE=../solutions/app.ts node --test app.test.ts</code></td></tr></table></div>
+<p><code>MODULE=ファイル</code> を前に付けると、テストが読み込むファイルを、自分のものから模範解答に切り替えられます。<code>task-repo.ts</code>・<code>fake-repo.ts</code>・<code>○○.check.ts</code>・<code>typecheck.ts</code>・<code>type-assert.ts</code> は <code>exercises/</code> と同じものです。</p>
+<p>解答のコードが長い問題は、このページには要点だけを書きます。全体は、それぞれのファイルを読んでください。</p>
+<div class="toolbar"><button class="btn" id="open-all">解答をすべて開く</button><button class="btn" id="close-all">解答をすべて閉じる</button></div>
+<div class="ex" id="ex1">
+<h3 data-toc="1 タスクのスキーマと型"><span class="badge b-basic">基本</span>問題1 タスクのスキーマと型<label class="check"><input type="checkbox" data-done="ex1">できた</label></h3>
+<div class="meta">本文 2 ／ 使うファイル: <a href="#f-exercises-schemas-ts">schemas.ts</a>、<a href="#f-exercises-schemas-test-ts">schemas.test.ts</a></div>
+<p><a href="#f-exercises-schemas-ts">schemas.ts</a> に、3つのスキーマと、そこから作る型を書いてください（本文2節）。<code>Status</code> は書いてあります。</p>
+<div class="tbl"><table><tr><th>スキーマ</th><th>項目</th><th>決まり</th></tr><tr><td><code>Task</code>（<code>z.object</code>）</td><td><code>id</code></td><td>1 以上の整数</td></tr><tr><td></td><td><code>title</code></td><td>1〜100文字の文字列</td></tr><tr><td></td><td><code>status</code></td><td><code>Status</code></td></tr><tr><td></td><td><code>dueDate</code></td><td><code>YYYY-MM-DD</code> の日付（<code>z.iso.date()</code>）か null</td></tr><tr><td></td><td><code>tags</code></td><td>文字列の配列</td></tr><tr><td></td><td><code>createdAt</code></td><td>ISO 8601 の日時（<code>z.iso.datetime()</code>。<code>&#x27;2026-11-11T09:00:00.000Z&#x27;</code>）</td></tr><tr><td><code>NewTask</code>（<code>z.strictObject</code>）</td><td><code>title</code></td><td>前後の空白を除いて、1〜100文字。必須</td></tr><tr><td></td><td><code>status</code></td><td>省略なら <code>&#x27;todo&#x27;</code></td></tr><tr><td></td><td><code>dueDate</code></td><td>日付か null。省略なら null</td></tr><tr><td></td><td><code>tags</code></td><td>前後の空白を除いて 1〜20文字の文字列を、5個まで。省略なら <code>[]</code></td></tr><tr><td><code>TaskPatch</code>（<code>z.strictObject</code>）</td><td><code>title</code>・<code>status</code>・<code>dueDate</code></td><td><code>NewTask</code> と同じ決まり。どれも省略できる（決まりの値は無い）。<code>title: null</code> は間違い</td></tr><tr><td></td><td>（全体）</td><td>項目が1つも無ければ、<code>&#x27;変える項目が1つもありません&#x27;</code> の間違い</td></tr></table></div>
+<p>型:</p>
+<div class="tbl"><table><tr><th>型</th><th>作り方</th></tr><tr><td><code>Task</code></td><td><code>Task</code> の通した後の型</td></tr><tr><td><code>NewTaskInput</code></td><td><code>NewTask</code> に入れてよい型（<code>z.input</code>）</td></tr><tr><td><code>NewTask</code></td><td><code>NewTask</code> の通した後の型（<code>z.output</code>）</td></tr><tr><td><code>TaskPatch</code></td><td><code>TaskPatch</code> の通した後の型</td></tr></table></div>
+<div class="sim" data-sim="ex-ex1-1"></div>
+<details class="hint"><summary>ヒント</summary><div class="inner"><ul><li>「前後の空白を除いて 1文字以上」は、<code>z.string().trim().min(1)</code> です。<code>trim()</code> が先なので、空白だけの <code>&#x27;   &#x27;</code> は空と同じになります。</li><li>全体の決まりは、<code>.refine((patch) =&gt; 条件, { error: &#x27;文&#x27; })</code> です（本文6節）。項目が1つも無いかは、<code>Object.keys(patch).length</code> で数えられます。</li></ul></div></details>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<pre class="code js" data-cap="TypeScript">export const NewTask = z.strictObject({
+  title: z.string().trim().min(1).max(100),
+  status: Status.default(&#x27;todo&#x27;),
+  dueDate: z.iso.date().nullable().default(null),
+  tags: z.array(z.string().trim().min(1).max(20)).max(5).default([]),
+});
+
+export const TaskPatch = z
+  .strictObject({
+    title: z.string().trim().min(1).max(100).optional(),
+    status: Status.optional(),
+    dueDate: z.iso.date().nullable().optional(),
+  })
+  .refine((patch) =&gt; Object.keys(patch).length &gt; 0, { error: &#x27;変える項目が1つもありません&#x27; });
+
+export type NewTaskInput = z.input&lt;typeof NewTask&gt;;
+export type NewTask = z.output&lt;typeof NewTask&gt;;
+export type TaskPatch = z.infer&lt;typeof TaskPatch&gt;;</pre>
+<ul><li><code>z.array(…).max(5)</code> は配列の長さ、<code>z.string().max(20)</code> は1つ1つの文字列の長さです。書く場所で意味が変わります。</li><li><code>TaskPatch</code> の <code>dueDate</code> は <code>.nullable().optional()</code> です。「無い」（変えない）と「<code>null</code>」（締め切りを消す）は、別の意味です。<code>nullish()</code> でも同じ型になりますが、2つの意味を分けて書いた方が読みやすくなります。</li><li><code>TaskPatch</code> に <code>default</code> を書いてはいけません。<code>status: Status.default(&#x27;todo&#x27;)</code> と書くと、PATCH で status を送らなかったときに、<code>todo</code> に戻してしまいます。</li><li><code>refine</code> は、ほかの項目が全部通った後で動きます（本文6節）。<code>{}</code> は項目が全部通るので、<code>refine</code> まで来て間違いになります。</li></ul>
+<div class="ans-file" id="f-solutions-schemas-ts"><pre class="code js" data-cap="solutions/schemas.ts">// 練習問題1 の模範解答
+import { z } from &#x27;zod&#x27;;
+
+export const Status = z.enum([&#x27;todo&#x27;, &#x27;doing&#x27;, &#x27;done&#x27;]);
+
+export const Task = z.object({
+  id: z.number().int().positive(),
+  title: z.string().min(1).max(100),
+  status: Status,
+  dueDate: z.iso.date().nullable(),
+  tags: z.array(z.string()),
+  createdAt: z.iso.datetime(),
+});
+
+export const NewTask = z.strictObject({
+  title: z.string().trim().min(1).max(100),
+  status: Status.default(&#x27;todo&#x27;),
+  dueDate: z.iso.date().nullable().default(null),
+  tags: z.array(z.string().trim().min(1).max(20)).max(5).default([]),
+});
+
+export const TaskPatch = z
+  .strictObject({
+    title: z.string().trim().min(1).max(100).optional(),
+    status: Status.optional(),
+    dueDate: z.iso.date().nullable().optional(),
+  })
+  .refine((patch) =&gt; Object.keys(patch).length &gt; 0, { error: &#x27;変える項目が1つもありません&#x27; });
+
+export type Status = z.infer&lt;typeof Status&gt;;
+export type Task = z.infer&lt;typeof Task&gt;;
+export type NewTaskInput = z.input&lt;typeof NewTask&gt;;
+export type NewTask = z.output&lt;typeof NewTask&gt;;
+export type TaskPatch = z.infer&lt;typeof TaskPatch&gt;;</pre></div>
+</div></details>
+</div>
+<div class="ex" id="ex2">
+<h3 data-toc="2 環境変数を Zod で読む"><span class="badge b-basic">基本</span>問題2 環境変数を Zod で読む<label class="check"><input type="checkbox" data-done="ex2">できた</label></h3>
+<div class="meta">本文 6 ／ 使うファイル: <a href="#f-exercises-config-ts">config.ts</a>、<a href="#f-exercises-config-test-ts">config.test.ts</a></div>
+<p><a href="#f-exercises-config-ts">config.ts</a> の <code>loadConfig(env)</code> を、Zod で書いてください（本文6節）。読む環境変数は、第37章の練習問題2と同じです（ポートの決まりの値だけ <code>9480</code> に変えました）。</p>
+<div class="tbl"><table><tr><th>環境変数</th><th>設定の項目</th><th>無いとき</th><th>正しい値</th></tr><tr><td><code>PORT</code></td><td><code>port</code></td><td><code>9480</code></td><td>1〜65535 の整数（数字だけ）</td></tr><tr><td><code>HOST</code></td><td><code>host</code></td><td><code>&#x27;127.0.0.1&#x27;</code></td><td>何でもよい</td></tr><tr><td><code>LOG_LEVEL</code></td><td><code>logLevel</code></td><td><code>&#x27;info&#x27;</code></td><td><code>debug</code>・<code>info</code>・<code>warn</code>・<code>error</code></td></tr><tr><td><code>NODE_ENV</code></td><td><code>env</code></td><td><code>&#x27;development&#x27;</code></td><td><code>development</code>・<code>test</code>・<code>production</code></td></tr><tr><td><code>DATABASE_URL</code></td><td><code>databaseUrl</code></td><td><code>null</code></td><td>何でもよい。ただし <code>env</code> が <code>production</code> なら必須</td></tr></table></div>
+<ul><li>空の文字列（<code>PORT=</code>）は、「無い」と同じに扱います。</li><li>正しくない値があれば、<code>ConfigError</code> を投げます。<code>problems</code> には、<strong>間違っている環境変数の名前</strong>を、スキーマに書いた順に入れます（例: <code>[&#x27;PORT&#x27;, &#x27;LOG_LEVEL&#x27;, &#x27;NODE_ENV&#x27;]</code>）。値そのものは、エラーの文に入れません。</li><li><code>Config</code> の型は、スキーマから作ります（<code>config.check.ts</code> が形を確かめます）。</li></ul>
+<div class="sim" data-sim="ex-ex2-1"></div>
+<details class="hint"><summary>ヒント</summary><div class="inner"><p> 本文6節の <code>env.ts</code> に、<code>HOST</code> を足し、<code>FEATURE_SSE</code> を除いた形です。<code>problems</code> は、<code>result.error.issues</code> の <code>path</code> から作ります。</p></div></details>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<pre class="code js" data-cap="TypeScript">const blank = (v: unknown) =&gt; (v === &#x27;&#x27; ? undefined : v);
+
+const Env = z
+  .object({
+    PORT: z.preprocess(blank, z.string().regex(/^[0-9]{1,5}$/).transform(Number).pipe(z.number().min(1).max(65535)).default(9480)),
+    HOST: z.preprocess(blank, z.string().default(&#x27;127.0.0.1&#x27;)),
+    // LOG_LEVEL・NODE_ENV・DATABASE_URL は solutions/config.ts
+  })
+  .refine((env) =&gt; env.NODE_ENV !== &#x27;production&#x27; || env.DATABASE_URL !== undefined, { path: [&#x27;DATABASE_URL&#x27;], error: &#x27;production では必須です&#x27; })
+  .transform((env) =&gt; ({ port: env.PORT, host: env.HOST, /* … */ databaseUrl: env.DATABASE_URL ?? null }));
+
+export type Config = z.infer&lt;typeof Env&gt;;
+
+export function loadConfig(env: NodeJS.ProcessEnv): Config {
+  const result = Env.safeParse(env);
+  if (result.success) return result.data;
+  const names = result.error.issues.map((issue) =&gt; issue.path.join(&#x27;.&#x27;));
+  throw new ConfigError([...new Set(names)]);
+}</pre>
+<ul><li>第37章の練習問題2では、型ガードを2つ、<code>if</code> を5つほど書きました。Zod では、環境変数1つにつき1行です。しかも <code>Config</code> の型を手で書いていないので、項目を足すときに直す所は1か所です。</li><li><code>[...new Set(names)]</code> は、同じ名前を1回にまとめる書き方です（<code>Set</code> は同じ値を1つしか持たない）。1つの環境変数について、いくつかの決まりが間違いを出しても、名前は1回だけにするためです。</li><li><code>&#x27;1.5&#x27;</code>・<code>&#x27;-1&#x27;</code>・<code>&#x27;80 &#x27;</code> は、<code>regex(/^[0-9]{1,5}$/)</code> の時点で間違いになります。数字だけの文字列であることを先に確かめているので、<code>Number</code> が思わぬ値を作りません。</li></ul>
+<div class="ans-file" id="f-solutions-config-ts"><pre class="code js" data-cap="solutions/config.ts">// 練習問題2 の模範解答
+import { z } from &#x27;zod&#x27;;
+
+/** 空の文字列（PORT=）は「無い」と同じにする */
+const blank = (v: unknown) =&gt; (v === &#x27;&#x27; ? undefined : v);
+
+const Env = z
+  .object({
+    PORT: z.preprocess(blank, z.string().regex(/^[0-9]{1,5}$/).transform(Number).pipe(z.number().min(1).max(65535)).default(9480)),
+    HOST: z.preprocess(blank, z.string().default(&#x27;127.0.0.1&#x27;)),
+    LOG_LEVEL: z.preprocess(blank, z.enum([&#x27;debug&#x27;, &#x27;info&#x27;, &#x27;warn&#x27;, &#x27;error&#x27;]).default(&#x27;info&#x27;)),
+    NODE_ENV: z.preprocess(blank, z.enum([&#x27;development&#x27;, &#x27;test&#x27;, &#x27;production&#x27;]).default(&#x27;development&#x27;)),
+    DATABASE_URL: z.preprocess(blank, z.string().optional()),
+  })
+  .refine((env) =&gt; env.NODE_ENV !== &#x27;production&#x27; || env.DATABASE_URL !== undefined, { path: [&#x27;DATABASE_URL&#x27;], error: &#x27;production では必須です&#x27; })
+  .transform((env) =&gt; ({
+    port: env.PORT,
+    host: env.HOST,
+    logLevel: env.LOG_LEVEL,
+    env: env.NODE_ENV,
+    databaseUrl: env.DATABASE_URL ?? null,
+  }));
+
+export type Config = z.infer&lt;typeof Env&gt;;
+
+export class ConfigError extends Error {
+  readonly problems: string[];
+
+  constructor(problems: string[]) {
+    super(`設定が正しくありません: ${problems.join(&#x27;, &#x27;)}`);
+    this.name = &#x27;ConfigError&#x27;;
+    this.problems = problems;
+  }
+}
+
+export function loadConfig(env: NodeJS.ProcessEnv): Config {
+  const result = Env.safeParse(env);
+  if (result.success) return result.data;
+  // 値は書かず、間違っている環境変数の名前だけを集める（同じ名前は1回）
+  const names = result.error.issues.map((issue) =&gt; issue.path.join(&#x27;.&#x27;));
+  throw new ConfigError([...new Set(names)]);
+}</pre></div>
+</div></details>
+</div>
+<div class="ex" id="ex3">
+<h3 data-toc="3 一覧のクエリを確かめる"><span class="badge b-basic">基本</span>問題3 一覧のクエリを確かめる<label class="check"><input type="checkbox" data-done="ex3">できた</label></h3>
+<div class="meta">本文 3・4 ／ 使うファイル: <a href="#f-exercises-query-ts">query.ts</a>、<a href="#f-exercises-query-test-ts">query.test.ts</a></div>
+<p><a href="#f-exercises-query-ts">query.ts</a> の <code>parseListQuery(query)</code> を書いてください（本文3・4節）。<code>query</code> には、Express の <code>req.query</code> のようなオブジェクトが渡されます（値は文字列か、<code>?a=1&amp;a=2</code> なら配列）。</p>
+<div class="tbl"><table><tr><th>名前</th><th>決まり</th><th>無いとき</th></tr><tr><td><code>status</code></td><td><code>todo</code>・<code>doing</code>・<code>done</code></td><td>無いまま</td></tr><tr><td><code>dueBefore</code></td><td><code>YYYY-MM-DD</code> の日付</td><td>無いまま</td></tr><tr><td><code>limit</code></td><td>1〜100 の整数（数字だけの文字列）</td><td><code>20</code></td></tr><tr><td><code>offset</code></td><td>0〜10000 の整数（数字だけの文字列）</td><td><code>0</code></td></tr></table></div>
+<ul><li>合っていれば <code>{ ok: true, value: { status?, dueBefore?, limit, offset } }</code> を返します（<code>limit</code>・<code>offset</code> は数）。</li><li>間違いがあれば <code>{ ok: false, errors: [{ parameter: &#x27;名前&#x27;, detail: &#x27;文&#x27; }, …] }</code> を返します。間違いは全部集めます。</li><li>知らない名前（<code>?sort=id</code>）も、2回の指定（<code>?status=todo&amp;status=done</code>）も間違いです。知らない名前の <code>parameter</code> は、その名前にします。</li><li><code>z.coerce</code> は使いません（<code>&#x27;&#x27;</code> や <code>&#x27; 5&#x27;</code> も数にしてしまうため。第5部 第25章 5.2節、問題4）。</li><li><code>ListQuery</code> の型は、スキーマから作ります。</li></ul>
+<div class="sim" data-sim="ex-ex3-1"></div>
+<details class="hint"><summary>ヒント</summary><div class="inner"><ul><li>数字だけの文字列を数にするのは、本文4節の <code>api.ts</code> の <code>limit</code> と同じ書き方です（<code>regex</code> → <code>transform(Number)</code> → <code>pipe</code>）。</li><li><code>z.strictObject</code> の知らない名前の間違いは、1つの issue にまとまっています。<code>issue.code === &#x27;unrecognized_keys&#x27;</code> のとき、<code>issue.path</code> は <code>[]</code> で、名前は <code>issue.keys</code>（文字列の配列）に入っています。<code>issue.code</code> で絞り込むと、<code>issue.keys</code> が使えるようになります（第36章 2節の判別できるユニオン）。</li></ul></div></details>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<pre class="code js" data-cap="TypeScript">const digits = (min: number, max: number) =&gt; z.string().regex(/^[0-9]{1,5}$/).transform(Number).pipe(z.number().min(min).max(max));
+
+const ListQuerySchema = z.strictObject({
+  status: z.enum([&#x27;todo&#x27;, &#x27;doing&#x27;, &#x27;done&#x27;]).optional(),
+  dueBefore: z.iso.date().optional(),
+  limit: digits(1, 100).default(20),
+  offset: digits(0, 10000).default(0),
+});</pre>
+<ul><li>同じ形のスキーマ（数字だけの文字列 → 範囲の決まった数）を、関数 <code>digits</code> で作っています。スキーマは値なので、関数で作れます。</li><li><code>?status=todo&amp;status=done</code> の <code>status</code> は配列です。<code>z.enum</code> は文字列しか通さないので、何も書かなくても間違いになります。</li><li>知らない名前は、1つの issue（<code>code: &#x27;unrecognized_keys&#x27;</code>）にまとまっています。<code>if (issue.code === &#x27;unrecognized_keys&#x27;)</code> で絞り込むと、<code>issue.keys</code> が <code>string[]</code> として使えます。issue の型は、<code>code</code> で見分けられる判別できるユニオンになっているからです（第36章 2節）。</li></ul>
+<div class="ans-file" id="f-solutions-query-ts"><pre class="code js" data-cap="solutions/query.ts">// 練習問題3 の模範解答
+import { z } from &#x27;zod&#x27;;
+
+/** 数字だけの文字列を数にする（z.coerce は &#x27;&#x27; や &#x27; 1&#x27; も通すので使わない。第5部 第25章 5.2節） */
+const digits = (min: number, max: number) =&gt; z.string().regex(/^[0-9]{1,5}$/).transform(Number).pipe(z.number().min(min).max(max));
+
+const ListQuerySchema = z.strictObject({
+  status: z.enum([&#x27;todo&#x27;, &#x27;doing&#x27;, &#x27;done&#x27;]).optional(),
+  dueBefore: z.iso.date().optional(),
+  limit: digits(1, 100).default(20),
+  offset: digits(0, 10000).default(0),
+});
+
+export type ListQuery = z.output&lt;typeof ListQuerySchema&gt;;
+export type QueryError = { parameter: string; detail: string };
+export type ListQueryResult = { ok: true; value: ListQuery } | { ok: false; errors: QueryError[] };
+
+export function parseListQuery(query: unknown): ListQueryResult {
+  const result = ListQuerySchema.safeParse(query);
+  if (result.success) return { ok: true, value: result.data };
+  const errors: QueryError[] = [];
+  for (const issue of result.error.issues) {
+    if (issue.code === &#x27;unrecognized_keys&#x27;) {
+      // 知らない名前は path が [] で、名前は keys に入っている。1つずつの間違いにする
+      for (const key of issue.keys) errors.push({ parameter: key, detail: &#x27;知らない名前です&#x27; });
+    } else {
+      errors.push({ parameter: issue.path.map(String).join(&#x27;.&#x27;), detail: issue.message });
+    }
+  }
+  return { ok: false, errors };
+}</pre></div>
+</div></details>
+</div>
+<div class="ex" id="ex4">
+<h3 data-toc="4 Zod の動きを予想する"><span class="badge b-basic">基本</span>問題4 Zod の動きを予想する（調べる問題）<label class="check"><input type="checkbox" data-done="ex4">できた</label></h3>
+<div class="meta">本文 2・6 ／ 使うファイル: <a href="#f-exercises-predict-ts">predict.ts</a></div>
+<p><a href="#f-exercises-predict-ts">predict.ts</a> を読んで、<code>node predict.ts</code> が①〜⑧で何と出力するかを、<strong>動かす前に</strong>紙に書いてください。それから動かして、答え合わせをします。⑨〜⑪は、動かさずに、エディタで型を見ます。答えと説明は <a href="#exercises">../solutions/README.md</a> にあります。</p>
+<pre class="code sh">$ node predict.ts</pre>
+<ol><li>①と②の違いは何ですか。API のボディを確かめるときは、どちらを使うのがよいでしょうか。</li><li>③④で、<code>z.coerce.number()</code> が数にした文字列と、間違いにした文字列を分けてください。クエリの <code>limit</code> に使うと、何が困りますか。</li><li>⑤⑥で、<code>z.coerce.boolean()</code> と <code>z.stringbool()</code> の結果が違うのは、どの文字列ですか。</li><li>⑦⑧で、<code>default</code> が使われたのはどの値ですか。<code>null</code> のときに使われないのはなぜですか。</li><li>⑨の <code>Opt</code> の型で、<code>optional()</code>・<code>nullable()</code>・<code>nullish()</code> は、それぞれ何を許しますか。</li><li>⑩⑪の <code>LenIn</code> と <code>LenOut</code> は、それぞれ何の型ですか。</li></ol>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<pre class="code sh-file" data-cap="text">① {&quot;name&quot;:&quot;alice&quot;}
+② 間違い（unrecognized_keys）
+③ [12,0,0,1000,16]
+④ 間違い（invalid_type）
+⑤ [true,true,true,false]
+⑥ [true,false,false,true]
+⑦ [20,5]
+⑧ 間違い（invalid_type）</pre>
+<p><strong>1.</strong> ①の <code>z.object</code> は、知らない項目（<code>admin</code>）を<strong>黙って取り除きます</strong>。②の <code>z.strictObject</code> は、知らない項目を間違いにします。API のボディには <code>strictObject</code> がよいでしょう。送る側の書き間違い（<code>titel</code>）や、送ってはいけない項目（<code>id</code>・<code>admin</code>）に気づけます（第5部 第25章 5.1節）。ただし、ほかのサービスの応答を読むとき（練習問題7）は <code>z.object</code> にします。相手が項目を足しただけで、こちらが壊れないようにするためです。</p>
+<p><strong>2.</strong> <code>z.coerce.number()</code> は <code>Number(値)</code> と同じです。<code>&#x27;12&#x27;</code> → 12 はよいとして、<code>&#x27;&#x27;</code>（空）と <code>&#x27; &#x27;</code>（空白）は <strong>0</strong>、<code>&#x27;1e3&#x27;</code> は 1000、<code>&#x27;0x10&#x27;</code> は 16（16進数）になります。間違いになったのは、<code>Number(&#x27;abc&#x27;)</code> が <code>NaN</code> になる④だけです。クエリの <code>?limit=</code> を「送らなかった」つもりの空の値が、0 として通ってしまいます。数字だけの文字列を確かめてから数にする書き方（問題3）が安全です。</p>
+<p><strong>3.</strong> <code>&#x27;false&#x27;</code> と <code>&#x27;0&#x27;</code> です。<code>z.coerce.boolean()</code> は <code>Boolean(値)</code> と同じで、空でない文字列は全部 true です（⑤では <code>&#x27;&#x27;</code> だけが false）。<code>z.stringbool()</code> は、<code>&#x27;false&#x27;</code>・<code>&#x27;0&#x27;</code>・<code>&#x27;no&#x27;</code>・<code>&#x27;off&#x27;</code> を false にし、決まった文字列以外は間違いにします。</p>
+<p><strong>4.</strong> ⑦の <code>undefined</code> だけです。<code>default</code> は「値が無い（<code>undefined</code>）とき」に使われます。<code>null</code> は「値が無い」ではなく「<code>null</code> という値がある」なので、<code>z.number()</code> の確かめに進み、数でないので間違いになります（⑧）。JSON で <code>&quot;limit&quot;: null</code> と送られたときも、決まりの値にはなりません。</p>
+<p><strong>5.</strong> ⑨の <code>Opt</code> の型は、次のとおりです。</p>
+<pre class="code js" data-cap="TypeScript">type Opt = {
+  a?: string | undefined;         // optional(): 無くてよい（undefined）
+  b: string | null;               // nullable(): null でよい。ただし項目は必須
+  c?: string | null | undefined;  // nullish(): 無くても null でもよい
+};</pre>
+<p><strong>6.</strong> <code>LenIn</code> は <code>string</code>（入れてよい値）、<code>LenOut</code> は <code>number</code>（<code>transform</code> の後の値）です。<code>z.infer</code> は <code>z.output</code> と同じなので、<code>number</code> になります。</p>
+
+</div></details>
+</div>
+<div class="ex" id="ex5">
+<h3 data-toc="5 ZodError を problem+json にする"><span class="badge b-app">応用</span>問題5 ZodError を problem+json にする<label class="check"><input type="checkbox" data-done="ex5">できた</label></h3>
+<div class="meta">本文 4 ／ 使うファイル: <a href="#f-exercises-problem-ts">problem.ts</a>、<a href="#f-exercises-problem-test-ts">problem.test.ts</a></div>
+<p><a href="#f-exercises-problem-ts">problem.ts</a> に、3つの関数を書いてください（本文4節）。型は書いてあります（<code>parseOrProblem</code> だけは、引数と戻り値の型も自分で書きます）。</p>
+<div class="tbl"><table><tr><th>関数</th><th>仕様</th></tr><tr><td><code>toPointer(path)</code></td><td><code>issue.path</code> を JSON Pointer にする。<code>[]</code> → <code>&#x27;&#x27;</code>、<code>[&#x27;tags&#x27;, 1]</code> → <code>&#x27;/tags/1&#x27;</code>。名前の中の <code>~</code> は <code>~0</code>、<code>/</code> は <code>~1</code> にする（<code>[&#x27;a/b&#x27;]</code> → <code>&#x27;/a~1b&#x27;</code>）。<code>~</code> を先に変える</td></tr><tr><td><code>toProblem(error, status)</code></td><td><code>ZodError</code> を <code>Problem</code> にする。<code>type</code> は <code>&#x27;about:blank&#x27;</code>、<code>title</code> は 400 なら <code>&#x27;Bad Request&#x27;</code>・422 なら <code>&#x27;Unprocessable Content&#x27;</code>、<code>detail</code> は <code>&#x27;入力が正しくありません&#x27;</code>。<code>errors</code> は issue ごとに <code>{ pointer, detail: issue.message }</code>。ただし知らない項目（<code>unrecognized_keys</code>）は、<strong>項目ごとに</strong> <code>{ pointer: その項目の場所, detail: &#x27;知らない項目です&#x27; }</code> にする</td></tr><tr><td><code>parseOrProblem(schema, value, status)</code></td><td><code>schema</code> で <code>value</code> を確かめ、通れば <code>{ ok: true, value: 確かめた後の値 }</code>、だめなら <code>{ ok: false, error: Problem }</code>。<code>status</code> は 400 か 422 で、省略なら 422</td></tr></table></div>
+<p><code>parseOrProblem</code> の型の要件（<code>problem.check.ts</code> が確かめます）:</p>
+<pre class="code js" data-cap="TypeScript">parseOrProblem(z.object({ title: z.string() }), {})  // → Result&lt;{ title: string }, Problem&gt;
+parseOrProblem(z.string().transform((s) =&gt; s.length), &#x27;abc&#x27;, 400)  // → Result&lt;number, Problem&gt;
+parseOrProblem(NewTask, {}, 500)  // tsc のエラー</pre>
+<div class="sim" data-sim="ex-ex5-1"></div>
+<details class="hint"><summary>ヒント</summary><div class="inner"><ul><li>知らない項目の場所は、<code>issue.path</code>（その項目を持つオブジェクトの場所）の後ろに、項目の名前を足したものです。<code>{ meta: { a: &#x27;ok&#x27;, b: 1 } }</code> の <code>b</code> なら <code>/meta/b</code> です。</li><li><code>parseOrProblem</code> は、本文4節の <code>parse</code> と同じ形のジェネリクスです。戻り値は <code>Result&lt;z.output&lt;S&gt;, Problem&gt;</code> です。</li><li><code>String(key)</code> で、数も文字列にできます。文字列の中の文字を全部置き換えるのは <code>replaceAll</code> です。</li></ul></div></details>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<pre class="code js" data-cap="TypeScript">export function toPointer(path: readonly PropertyKey[]): string {
+  return path.map((key) =&gt; `/${String(key).replaceAll(&#x27;~&#x27;, &#x27;~0&#x27;).replaceAll(&#x27;/&#x27;, &#x27;~1&#x27;)}`).join(&#x27;&#x27;);
+}
+
+export function parseOrProblem&lt;S extends z.ZodType&gt;(schema: S, value: unknown, status: 400 | 422 = 422): Result&lt;z.output&lt;S&gt;, Problem&gt; {
+  const result = schema.safeParse(value);
+  return result.success ? { ok: true, value: result.data } : { ok: false, error: toProblem(result.error, status) };
+}</pre>
+<ul><li><code>~</code> を先に変えるのは、<code>/</code> を <code>~1</code> に変えた後で <code>~</code> を変えると、作ったばかりの <code>~1</code> の <code>~</code> まで <code>~0</code> にしてしまうからです（<code>&#x27;/&#x27;</code> → <code>&#x27;~1&#x27;</code> → <code>&#x27;~01&#x27;</code> になってしまう）。</li><li><code>issue.path</code> の型は <code>PropertyKey[]</code>（<code>string | number | symbol</code> の配列）です。<code>String(key)</code> で文字列にします。</li><li>知らない項目の pointer は <code>toPointer([...issue.path, key])</code> です。<code>issue.path</code> は「知らない項目を持っていたオブジェクト」の場所なので、その後ろに項目の名前を足します。</li><li><code>status: 400 | 422 = 422</code> と、リテラル型のユニオンに決まりの値を付けています。<code>500</code> を渡すと tsc のエラーになります。</li></ul>
+<div class="ans-file" id="f-solutions-problem-ts"><pre class="code js" data-cap="solutions/problem.ts">// 練習問題5 の模範解答
+import { z } from &#x27;zod&#x27;;
+
+export type FieldError = { pointer: string; detail: string };
+export type Problem = { type: &#x27;about:blank&#x27;; title: string; status: 400 | 422; detail: string; errors: FieldError[] };
+export type Result&lt;T, E&gt; = { ok: true; value: T } | { ok: false; error: E };
+
+/** [&#x27;tags&#x27;, 1] → &#x27;/tags/1&#x27;。~ は ~0、/ は ~1 にする（JSON Pointer、RFC 6901） */
+export function toPointer(path: readonly PropertyKey[]): string {
+  return path.map((key) =&gt; `/${String(key).replaceAll(&#x27;~&#x27;, &#x27;~0&#x27;).replaceAll(&#x27;/&#x27;, &#x27;~1&#x27;)}`).join(&#x27;&#x27;);
+}
+
+const TITLES = { 400: &#x27;Bad Request&#x27;, 422: &#x27;Unprocessable Content&#x27; } as const;
+
+export function toProblem(error: z.ZodError, status: 400 | 422): Problem {
+  const errors: FieldError[] = [];
+  for (const issue of error.issues) {
+    if (issue.code === &#x27;unrecognized_keys&#x27;) {
+      // 知らない項目は、issue の path ではなく、その項目の場所を指す
+      for (const key of issue.keys) errors.push({ pointer: toPointer([...issue.path, key]), detail: &#x27;知らない項目です&#x27; });
+    } else {
+      errors.push({ pointer: toPointer(issue.path), detail: issue.message });
+    }
+  }
+  return { type: &#x27;about:blank&#x27;, title: TITLES[status], status, detail: &#x27;入力が正しくありません&#x27;, errors };
+}
+
+/** schema で確かめる。通れば確かめた後の値、だめなら Problem */
+export function parseOrProblem&lt;S extends z.ZodType&gt;(schema: S, value: unknown, status: 400 | 422 = 422): Result&lt;z.output&lt;S&gt;, Problem&gt; {
+  const result = schema.safeParse(value);
+  return result.success ? { ok: true, value: result.data } : { ok: false, error: toProblem(result.error, status) };
+}</pre></div>
+</div></details>
+</div>
+<div class="ex" id="ex6">
+<h3 data-toc="6 型の付いたハンドラを作る route"><span class="badge b-app">応用</span>問題6 型の付いたハンドラを作る route<label class="check"><input type="checkbox" data-done="ex6">できた</label></h3>
+<div class="meta">本文 4.1・4.3 ／ 使うファイル: <a href="#f-exercises-route-ts">route.ts</a>、<a href="#f-exercises-route-test-ts">route.test.ts</a></div>
+<p>本文4節の <code>parse</code> は、ハンドラの中で1つずつ呼ぶ必要がありました。<a href="#f-exercises-route-ts">route.ts</a> に、スキーマとハンドラを受け取って、<strong>確かめてからハンドラを呼ぶ</strong> Express のハンドラを作る関数 <code>route</code> を書いてください。</p>
+<pre class="code js" data-cap="TypeScript">app.post(&#x27;/items&#x27;, route({ body: NewItem }, async ({ body }) =&gt; {
+  // body は NewItem を通した後の型
+  return { status: 201, body: { …body }, headers: { location: &#x27;/items/7&#x27; } };
+}));</pre>
+<div class="tbl"><table><tr><th>決まり</th><th>内容</th></tr><tr><td>スキーマ</td><td><code>{ params?, query?, body? }</code>。どれも省略できる</td></tr><tr><td>ハンドラが受け取るもの</td><td><code>{ params, query, body }</code>。スキーマがあるものは確かめた後の値、無いものは <code>undefined</code>。2つ目の引数に <code>req</code></td></tr><tr><td>確かめる順</td><td>params → query → body。だめなら、そこで problem+json を返し、ハンドラは呼ばない</td></tr><tr><td>だめなとき</td><td>params は 404（<code>title: &#x27;Not Found&#x27;</code>、<code>errors</code> は付けない）、query は 400（<code>&#x27;Bad Request&#x27;</code>）、body は 422（<code>&#x27;Unprocessable Content&#x27;</code>）。400・422 は <code>errors: [{ pointer, detail }]</code> を付ける（<code>pointer</code> は <code>/name</code>・<code>/tags/0</code> の形）</td></tr><tr><td>ハンドラが返すもの</td><td><code>{ status, body?, headers? }</code>。<code>headers</code> があれば付け、<code>body</code> が <code>undefined</code> ならボディ無し（<code>res.end()</code>）、あれば <code>res.json(body)</code></td></tr><tr><td>ハンドラが投げたエラー</td><td>Express のエラーのミドルウェアに渡す（async の関数を返せば、Express 5 が渡す）</td></tr></table></div>
+<p><strong>型が一番大事です</strong>。<code>Input&lt;S&gt;</code> の型を、「<code>S</code> に <code>params</code> のスキーマがあれば、それを通した後の型、無ければ <code>undefined</code>」になるように書き直してください（<code>route.check.ts</code> が確かめます）。</p>
+<div class="sim" data-sim="ex-ex6-1"></div>
+<details class="hint"><summary>ヒント</summary><div class="inner"><ul><li>「<code>S</code> が <code>{ params: スキーマ }</code> の形なら、そのスキーマを取り出す」は、<code>S extends { params: infer P extends z.ZodType } ? z.output&lt;P&gt; : undefined</code> と書けます（本文4.3節の条件型と <code>infer</code>）。</li><li>params・query・body の3つは、同じ手順の繰り返しです。<code>[[&#x27;params&#x27;, 404, req.params], …] as const</code> のような配列を作って回すと、短く書けます。</li><li>確かめた値を集めたオブジェクトを <code>Input&lt;S&gt;</code> としてハンドラに渡す所では、tsc に「キーごとに違う型」を追いかけさせるのが難しいので、<strong>1回だけ <code>as Input&lt;S&gt;</code> を使ってかまいません</strong>。ジェネリクスの部品の中に閉じ込めた <code>as</code> は、使う側には見えません。</li></ul></div></details>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<pre class="code js" data-cap="TypeScript">type Out&lt;S, K extends keyof Schemas&gt; = S extends { [P in K]: infer T extends z.ZodType } ? z.output&lt;T&gt; : undefined;
+
+export type Input&lt;S extends Schemas&gt; = { params: Out&lt;S, &#x27;params&#x27;&gt;; query: Out&lt;S, &#x27;query&#x27;&gt;; body: Out&lt;S, &#x27;body&#x27;&gt; };</pre>
+<ul><li><code>{ [P in K]: … }</code> は、マップ型（第36章 5.2節）で「キー <code>K</code> の項目を持つオブジェクト」を書いています。<code>K</code> が <code>&#x27;params&#x27;</code> なら <code>{ params: … }</code> です。3つの項目に同じ条件型を書かずに済むように、キーを引数にしました。ヒントの書き方を3回書いても正解です。</li><li>本体は、<code>[[&#x27;params&#x27;, 404, req.params], [&#x27;query&#x27;, 400, req.query], [&#x27;body&#x27;, 422, req.body]] as const</code> を回して、スキーマのあるものだけ <code>safeParse</code> します。だめなら problem+json を返して <code>return</code>、通れば <code>values[key] = result.data</code> で集めます。</li><li>最後に、集めた値を <code>as Input&lt;S&gt;</code> でハンドラに渡します。ここは、tsc に「<code>values.params</code> は <code>S</code> の params のスキーマを通した値だ」と追いかけさせるのが難しい所です。<code>as</code> は、ジェネリクスの部品の中の1か所だけに閉じ込めます。使う側（<code>route({ body: NewItem }, async ({ body }) =&gt; …)</code>）には <code>as</code> が無く、<code>body</code> に正しい型が付きます。第37章のテストの <code>as AddressInfo</code> と同じく、「自分の方が tsc より詳しいと言い切れる」使い方です。</li><li><code>route</code> が返すのは async の関数です。Express 5 は、ハンドラが返した Promise が reject されると、エラーのミドルウェアに渡します。ハンドラが投げたエラーを、自分で <code>try … catch</code> しなくても済みます。</li></ul>
+<div class="ans-file" id="f-solutions-route-ts"><pre class="code js" data-cap="solutions/route.ts">// 練習問題6 の模範解答
+import type { Request, RequestHandler } from &#x27;express&#x27;;
+import { z } from &#x27;zod&#x27;;
+
+/** 確かめるもの。どれも省略できる */
+export type Schemas = { params?: z.ZodType; query?: z.ZodType; body?: z.ZodType };
+
+/** スキーマがあれば、確かめた後の型。無ければ undefined */
+type Out&lt;S, K extends keyof Schemas&gt; = S extends { [P in K]: infer T extends z.ZodType } ? z.output&lt;T&gt; : undefined;
+
+/** ハンドラが受け取るもの */
+export type Input&lt;S extends Schemas&gt; = { params: Out&lt;S, &#x27;params&#x27;&gt;; query: Out&lt;S, &#x27;query&#x27;&gt;; body: Out&lt;S, &#x27;body&#x27;&gt; };
+
+/** ハンドラが返すもの。body が undefined なら、ボディ無しで返す */
+export type Reply = { status: number; body?: unknown; headers?: Record&lt;string, string&gt; };
+
+type FieldError = { pointer: string; detail: string };
+
+const TITLES: Record&lt;number, string&gt; = { 400: &#x27;Bad Request&#x27;, 404: &#x27;Not Found&#x27;, 422: &#x27;Unprocessable Content&#x27; };
+
+function toErrors(error: z.ZodError): FieldError[] {
+  return error.issues.map((issue) =&gt; ({ pointer: issue.path.map((p) =&gt; `/${String(p)}`).join(&#x27;&#x27;), detail: issue.message }));
+}
+
+/**
+ * 確かめてからハンドラを呼ぶ、Express のハンドラを作る。
+ * params がだめなら 404、query がだめなら 400、body がだめなら 422（problem+json）
+ */
+export function route&lt;S extends Schemas&gt;(schemas: S, handler: (input: Input&lt;S&gt;, req: Request) =&gt; Promise&lt;Reply&gt;): RequestHandler {
+  return async (req, res) =&gt; {
+    const checks = [
+      [&#x27;params&#x27;, 404, req.params],
+      [&#x27;query&#x27;, 400, req.query],
+      [&#x27;body&#x27;, 422, req.body],
+    ] as const;
+    const values: Record&lt;string, unknown&gt; = {};
+    for (const [key, status, value] of checks) {
+      const schema = schemas[key];
+      if (schema === undefined) continue;
+      const result = schema.safeParse(value);
+      if (!result.success) {
+        res
+          .status(status)
+          .type(&#x27;application/problem+json&#x27;)
+          .json({
+            type: &#x27;about:blank&#x27;,
+            title: TITLES[status],
+            status,
+            detail: status === 404 ? &#x27;見つかりません&#x27; : &#x27;入力が正しくありません&#x27;,
+            ...(status === 404 ? {} : { errors: toErrors(result.error) }),
+          });
+        return;
+      }
+      values[key] = result.data;
+    }
+    // values の中身は、上で schemas[key] で確かめたもの。ただし、キーごとに違う型になることを、tsc は追いかけられない。
+    // ジェネリクスの部品の中で1か所だけ、as で言い切る（第35章 6節。使う側には、正しい型だけが見える）
+    const input = { params: values.params, query: values.query, body: values.body } as Input&lt;S&gt;;
+    const reply = await handler(input, req);
+    if (reply.headers !== undefined) res.set(reply.headers);
+    res.status(reply.status);
+    if (reply.body === undefined) res.end();
+    else res.json(reply.body);
+  };
+}</pre></div>
+</div></details>
+</div>
+<div class="ex" id="ex7">
+<h3 data-toc="7 応答を確かめるクライアント"><span class="badge b-app">応用</span>問題7 応答を確かめるクライアント<label class="check"><input type="checkbox" data-done="ex7">できた</label></h3>
+<div class="meta">本文 5 ／ 使うファイル: <a href="#f-exercises-client-ts">client.ts</a>、<a href="#f-exercises-client-test-ts">client.test.ts</a></div>
+<p><a href="#f-exercises-client-ts">client.ts</a> に、タスクの API を呼ぶクライアントを書いてください（本文5節）。</p>
+<ol><li><code>Task</code> のスキーマを書き、型をスキーマから作ります。</li></ol>
+<div class="tbl"><table><tr><th>項目</th><th>決まり</th></tr><tr><td><code>id</code></td><td>1 以上の整数</td></tr><tr><td><code>title</code></td><td>文字列</td></tr><tr><td><code>status</code></td><td><code>Status</code></td></tr><tr><td><code>dueDate</code></td><td><code>YYYY-MM-DD</code> の日付か null</td></tr><tr><td><code>createdAt</code></td><td>ISO 8601 の日時</td></tr></table></div>
+<ol start="2"><li><code>createTaskClient(baseUrl, fetchFn)</code> が、3つのメソッドを持つオブジェクトを返すようにします。<code>fetchFn</code> は、ふだんは <code>fetch</code> です（テストでは偽物を渡します）。</li></ol>
+<div class="tbl"><table><tr><th>メソッド</th><th>送るもの</th><th>返すもの</th></tr><tr><td><code>getTask(id: number)</code></td><td><code>GET 〈baseUrl〉/api/tasks/〈id〉</code></td><td>200 なら確かめた <code>Task</code>。404 なら <code>null</code></td></tr><tr><td><code>listTasks(status?: Status)</code></td><td><code>GET 〈baseUrl〉/api/tasks</code>（<code>status</code> があれば <code>?status=〈status〉</code>）</td><td>200 なら確かめた <code>Task[]</code></td></tr><tr><td><code>createTask(input: NewTaskInput)</code></td><td><code>POST 〈baseUrl〉/api/tasks</code>。ボディは <code>JSON.stringify(input)</code>、<code>content-type: application/json</code></td><td>201 なら確かめた <code>Task</code></td></tr></table></div>
+<ol start="3"><li>うまくいかないときは、書いてある <code>UpstreamError</code> を投げます。</li></ol>
+<div class="tbl"><table><tr><th>場合</th><th><code>kind</code></th><th><code>status</code></th><th><code>cause</code></th></tr><tr><td><code>fetchFn</code> が投げた（つながらない）</td><td><code>&#x27;network&#x27;</code></td><td><code>null</code></td><td><code>fetchFn</code> が投げたエラー</td></tr><tr><td>思った状態コードでない（上の表以外）</td><td><code>&#x27;status&#x27;</code></td><td>応答の状態コード</td><td>—</td></tr><tr><td>JSON として読めない・形が違う</td><td><code>&#x27;shape&#x27;</code></td><td>応答の状態コード</td><td>形が違うなら <code>ZodError</code></td></tr></table></div>
+<ul><li>応答に知らない項目があっても、取り除いて返します（<code>z.object</code> の動き）。</li></ul>
+<div class="sim" data-sim="ex-ex7-1"></div>
+<details class="hint"><summary>ヒント</summary><div class="inner"><ul><li>本文5節の <code>getJson</code> のように、「<code>fetchFn</code> を呼ぶ」「ボディを読んで確かめる」を小さな関数に分けると、3つのメソッドで使い回せます。</li><li><code>await res.json()</code> は、JSON として読めないとき、エラーを投げます。<code>try … catch</code> で受けて <code>&#x27;shape&#x27;</code> にします。</li><li>戻り値の型が <code>never</code> の関数（必ず投げる関数）を作ると、<code>if (!res.ok) fail(res);</code> の後で、tsc は「ここから先は <code>res.ok</code> が true」と分かります（第36章 2節の <code>assertNever</code> と同じ考え方）。</li></ul></div></details>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<pre class="code js" data-cap="TypeScript">async function read&lt;S extends z.ZodType&gt;(res: Response, schema: S): Promise&lt;z.output&lt;S&gt;&gt; {
+  let body: unknown;
+  try {
+    body = await res.json();
+  } catch (err) {
+    throw new UpstreamError(&#x27;shape&#x27;, res.status, &#x27;応答が JSON ではありません&#x27;, { cause: err });
+  }
+  const result = schema.safeParse(body);
+  if (!result.success) throw new UpstreamError(&#x27;shape&#x27;, res.status, &#x27;応答の形が違います&#x27;, { cause: result.error });
+  return result.data;
+}
+
+function fail(res: Response): never {
+  throw new UpstreamError(&#x27;status&#x27;, res.status, `${res.status} が返りました`);
+}</pre>
+<ul><li><code>send</code>（<code>fetchFn</code> を呼び、投げたら <code>&#x27;network&#x27;</code>）・<code>read</code>（確かめる）・<code>fail</code>（<code>&#x27;status&#x27;</code>）の3つの部品を作り、3つのメソッドはそれを組み合わせるだけにしました。</li><li><code>read</code> も、本文4節の <code>parse</code> と同じ形のジェネリクスです。<code>read(res, Task)</code> は <code>Task</code>、<code>read(res, z.array(Task))</code> は <code>Task[]</code> を返します。</li><li><code>fail</code> の戻り値は <code>never</code>（必ず投げる）です。<code>if (!res.ok) fail(res);</code> の後ろは「<code>res.ok</code> が true のときだけ来る」と tsc に分かります。</li><li><code>createTaskClient</code> の戻り値の型は書いていません。返すオブジェクトから推論されます。メソッドの戻り値の型（<code>Promise&lt;Task | null&gt;</code> など）は書いておくと、<code>client.check.ts</code> の要件がそのまま読めます。</li></ul>
+<div class="ans-file" id="f-solutions-client-ts"><pre class="code js" data-cap="solutions/client.ts">// 練習問題7 の模範解答
+import { z } from &#x27;zod&#x27;;
+
+export const Status = z.enum([&#x27;todo&#x27;, &#x27;doing&#x27;, &#x27;done&#x27;]);
+export const Task = z.object({
+  id: z.number().int().positive(),
+  title: z.string(),
+  status: Status,
+  dueDate: z.iso.date().nullable(),
+  createdAt: z.iso.datetime(),
+});
+export type Status = z.infer&lt;typeof Status&gt;;
+export type Task = z.infer&lt;typeof Task&gt;;
+export type NewTaskInput = { title: string; status?: Status; dueDate?: string | null };
+
+export type UpstreamErrorKind = &#x27;network&#x27; | &#x27;status&#x27; | &#x27;shape&#x27;;
+
+/** タスクの API が、思った応答を返さなかった */
+export class UpstreamError extends Error {
+  readonly kind: UpstreamErrorKind;
+  readonly status: number | null;
+
+  constructor(kind: UpstreamErrorKind, status: number | null, message: string, options?: { cause?: unknown }) {
+    super(message, options);
+    this.name = &#x27;UpstreamError&#x27;;
+    this.kind = kind;
+    this.status = status;
+  }
+}
+
+export function createTaskClient(baseUrl: string, fetchFn: typeof fetch = fetch) {
+  /** 送って応答を受け取る。つながらなければ network */
+  async function send(path: string, init?: RequestInit): Promise&lt;Response&gt; {
+    try {
+      return await fetchFn(`${baseUrl}${path}`, init);
+    } catch (err) {
+      throw new UpstreamError(&#x27;network&#x27;, null, `${path} につながりません`, { cause: err });
+    }
+  }
+
+  /** 応答のボディを schema で確かめる。JSON として読めない・形が違うなら shape */
+  async function read&lt;S extends z.ZodType&gt;(res: Response, schema: S): Promise&lt;z.output&lt;S&gt;&gt; {
+    let body: unknown;
+    try {
+      body = await res.json();
+    } catch (err) {
+      throw new UpstreamError(&#x27;shape&#x27;, res.status, &#x27;応答が JSON ではありません&#x27;, { cause: err });
+    }
+    const result = schema.safeParse(body);
+    if (!result.success) throw new UpstreamError(&#x27;shape&#x27;, res.status, &#x27;応答の形が違います&#x27;, { cause: result.error });
+    return result.data;
+  }
+
+  function fail(res: Response): never {
+    throw new UpstreamError(&#x27;status&#x27;, res.status, `${res.status} が返りました`);
+  }
+
+  return {
+    async getTask(id: number): Promise&lt;Task | null&gt; {
+      const res = await send(`/api/tasks/${id}`);
+      if (res.status === 404) return null;
+      if (!res.ok) fail(res);
+      return read(res, Task);
+    },
+
+    async listTasks(status?: Status): Promise&lt;Task[]&gt; {
+      const res = await send(status === undefined ? &#x27;/api/tasks&#x27; : `/api/tasks?status=${status}`);
+      if (!res.ok) fail(res);
+      return read(res, z.array(Task));
+    },
+
+    async createTask(input: NewTaskInput): Promise&lt;Task&gt; {
+      const res = await send(&#x27;/api/tasks&#x27;, {
+        method: &#x27;POST&#x27;,
+        headers: { &#x27;content-type&#x27;: &#x27;application/json&#x27; },
+        body: JSON.stringify(input),
+      });
+      if (res.status !== 201) fail(res);
+      return read(res, Task);
+    },
+  };
+}</pre></div>
+</div></details>
+</div>
+<div class="ex" id="ex8">
+<h3 data-toc="8 Zod で書く API"><span class="badge b-adv">発展</span>問題8 Zod で書く API<label class="check"><input type="checkbox" data-done="ex8">できた</label></h3>
+<div class="meta">本文 3・4, 第37章 練習問題8 ／ 使うファイル: <a href="#f-exercises-app-ts">app.ts</a>、<a href="#f-exercises-app-test-ts">app.test.ts</a></div>
+<p><a href="#f-exercises-app-ts">app.ts</a> の <code>createApp(repo)</code> に、第37章の練習問題8の API を、Zod を使って書いてください。ルート・状態コード・problem+json・ETag・If-Match の決まりは、<a href="../../ch37-ts-node/exercises/README.md">第37章の練習問題8</a> と同じです。<a href="#f-exercises-task-repo-ts">task-repo.ts</a>・<a href="#f-exercises-fake-repo-ts">fake-repo.ts</a> も第37章と同じものです。</p>
+<p>第37章から変わる所:</p>
+<div class="tbl"><table><tr><th>所</th><th>第37章</th><th>この問題</th></tr><tr><td>入力の確かめ</td><td>手で書いた <code>if</code> と型ガード</td><td>Zod のスキーマ（<code>from &#x27;zod&#x27;</code> を使うことを、テストが確かめる）</td></tr><tr><td><code>GET /api/tasks</code> のクエリ</td><td><code>status</code>・<code>dueBefore</code></td><td><code>limit</code>（1〜100、無ければ 20）と <code>offset</code>（0〜10000、無ければ 0）を足す。問題3と同じ決まり。<code>repo.list</code> には <code>status</code>・<code>dueBefore</code> だけを渡し、結果を <code>offset</code> から <code>limit</code> 件に切り出す</td></tr><tr><td>クエリの間違い（400）</td><td><code>errors</code> 無し</td><td><code>errors: [{ parameter, detail }]</code>。知らない名前（<code>?sort=id</code>）も間違い</td></tr><tr><td>ボディの間違い（422）</td><td><code>errors: [{ field, message }]</code></td><td><code>errors: [{ pointer, detail }]</code>（問題5と同じ。知らない項目は <code>/memo</code> のように、その場所を指す）</td></tr><tr><td>出ていくデータ</td><td>そのまま返す</td><td>外に出す形のスキーマを通してから返す。データの層が知らない項目を付けて返しても、外には出さない。形が違えば（題名が空など）、こちらのバグなので 500</td></tr></table></div>
+<p>500 のとき、<code>ZodError</code> の中身（どの項目が違ったか）も、応答には入れません。</p>
+<div class="sim" data-sim="ex-ex8-1"></div>
+<details class="hint"><summary>ヒント</summary><div class="inner"><ul><li><code>parseBody</code>（422・<code>pointer</code>）と <code>parseQuery</code>（400・<code>parameter</code>）の2つの関数を、本文4節の <code>parse</code> の形で作ると、ハンドラが短くなります。</li><li>出ていくデータのスキーマは、<code>z.object</code> で書きます（<code>strictObject</code> だと、知らない項目で間違いになってしまいます）。<code>TaskOut.parse(task)</code> が投げた <code>ZodError</code> は、エラーのミドルウェアで 500 になります。</li><li><code>If-Match</code> も、<code>z.string().regex(/^&quot;[0-9]{1,9}&quot;$/)</code> のようなスキーマで確かめられます。</li></ul></div></details>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<p>第37章の模範解答と比べて、変わった所だけを書きます。</p>
+<pre class="code js" data-cap="TypeScript">/** 外に出すタスクの形。知らない項目は取り除く */
+const TaskOut = z.object({
+  id: z.number().int().positive(),
+  title: z.string().min(1).max(100),
+  status: Status,
+  dueDate: DueDate,
+  createdAt: z.string(),
+  updatedAt: z.string(),
+  version: z.number(),
+});
+const out = (value: unknown): TaskOut =&gt; TaskOut.parse(value);
+
+app.get(&#x27;/api/tasks&#x27;, async (req: Request, res: Response&lt;TaskOut[]&gt;) =&gt; {
+  const { limit, offset, ...filter } = parseQuery(ListQuery, req.query);
+  const tasks = await repo.list(filter);
+  res.json(tasks.slice(offset, offset + limit).map(out));
+});</pre>
+<ul><li>第37章の <code>parseFields</code>（型ガードと <code>if</code> で約30行）が、<code>NewTask</code>・<code>TaskPatch</code> のスキーマの数行になりました。POST で「title がある」ことも <code>NewTask</code> の型（<code>z.output</code>）に残るので、第37章でしていた「<code>fields.title === undefined</code> をもう一度確かめて組み立て直す」も要りません。</li><li><code>const { limit, offset, ...filter } = …</code> は、<code>limit</code> と <code>offset</code> を取り出し、残りを <code>filter</code> に集める書き方です（第3部 第11章の分割代入と残り）。<code>filter</code> の型は <code>{ status?: …; dueBefore?: string }</code> になり、そのまま <code>repo.list</code> に渡せます。</li><li>出ていくデータは、全部 <code>out</code> を通します。<code>TaskOut.parse</code> は <code>z.object</code> なので、知らない項目（<code>internalNote</code>）を取り除きます。題名が空のような「作れないはずの値」は <code>ZodError</code> を投げ、エラーのミドルウェアの「思っていなかったエラー」として 500 になります。<code>ZodError</code> の中身はログにだけ書きます。</li><li><code>parseBody</code>（422・<code>pointer</code>）と <code>parseQuery</code>（400・<code>parameter</code>）は、問題5の <code>toProblem</code> と同じ考え方です。2つの違いは、<code>errors</code> の項目の名前（<code>pointer</code> と <code>parameter</code>）と、状態コードだけです。</li></ul>
+<div class="ans-file" id="f-solutions-app-ts"><pre class="code js" data-cap="solutions/app.ts">// 練習問題8 の模範解答
+import express, { type ErrorRequestHandler, type Request, type Response } from &#x27;express&#x27;;
+import { z } from &#x27;zod&#x27;;
+import type { TaskRepo } from &#x27;./task-repo.ts&#x27;;
+
+z.config(z.locales.ja());
+
+// ---- スキーマ ----
+const Status = z.enum([&#x27;todo&#x27;, &#x27;doing&#x27;, &#x27;done&#x27;]);
+const Title = z.string().trim().min(1).max(100);
+const DueDate = z.iso.date().nullable();
+const digits = (min: number, max: number) =&gt; z.string().regex(/^[0-9]{1,5}$/).transform(Number).pipe(z.number().min(min).max(max));
+
+const ListQuery = z.strictObject({
+  status: Status.optional(),
+  dueBefore: z.iso.date().optional(),
+  limit: digits(1, 100).default(20),
+  offset: digits(0, 10000).default(0),
+});
+const NewTask = z.strictObject({ title: Title, status: Status.optional(), dueDate: DueDate.optional() });
+const TaskPatch = z
+  .strictObject({ title: Title.optional(), status: Status.optional(), dueDate: DueDate.optional() })
+  .refine((p) =&gt; Object.keys(p).length &gt; 0, { error: &#x27;変える項目が1つもありません&#x27; });
+const IdParam = z.string().regex(/^[1-9][0-9]{0,8}$/).transform(Number);
+const IfMatch = z.string().regex(/^&quot;[0-9]{1,9}&quot;$/).transform((s) =&gt; Number(s.slice(1, -1)));
+
+/** 外に出すタスクの形。知らない項目（データの層の都合の項目など）は取り除く */
+const TaskOut = z.object({
+  id: z.number().int().positive(),
+  title: z.string().min(1).max(100),
+  status: Status,
+  dueDate: DueDate,
+  createdAt: z.string(),
+  updatedAt: z.string(),
+  version: z.number(),
+});
+type TaskOut = z.output&lt;typeof TaskOut&gt;;
+
+// ---- problem+json ----
+type FieldError = { pointer: string; detail: string } | { parameter: string; detail: string };
+
+export class HttpProblem extends Error {
+  readonly status: number;
+  readonly errors: FieldError[] | undefined;
+
+  constructor(status: number, detail: string, errors?: FieldError[]) {
+    super(detail);
+    this.name = &#x27;HttpProblem&#x27;;
+    this.status = status;
+    this.errors = errors;
+  }
+}
+
+const TITLES: Record&lt;number, string&gt; = {
+  400: &#x27;Bad Request&#x27;,
+  404: &#x27;Not Found&#x27;,
+  412: &#x27;Precondition Failed&#x27;,
+  422: &#x27;Unprocessable Content&#x27;,
+  500: &#x27;Internal Server Error&#x27;,
+};
+
+const pointerOf = (path: readonly PropertyKey[]) =&gt; path.map((p) =&gt; `/${String(p)}`).join(&#x27;&#x27;);
+
+/** ボディを確かめる。だめなら 422。知らない項目は、その項目の場所を指す */
+function parseBody&lt;S extends z.ZodType&gt;(schema: S, body: unknown): z.output&lt;S&gt; {
+  const r = schema.safeParse(body);
+  if (r.success) return r.data;
+  const errors = r.error.issues.flatMap((issue) =&gt;
+    issue.code === &#x27;unrecognized_keys&#x27;
+      ? issue.keys.map((key) =&gt; ({ pointer: pointerOf([...issue.path, key]), detail: &#x27;知らない項目です&#x27; }))
+      : [{ pointer: pointerOf(issue.path), detail: issue.message }],
+  );
+  throw new HttpProblem(422, &#x27;入力が正しくありません&#x27;, errors);
+}
+
+/** クエリを確かめる。だめなら 400。errors は parameter（名前）で指す */
+function parseQuery&lt;S extends z.ZodType&gt;(schema: S, query: unknown): z.output&lt;S&gt; {
+  const r = schema.safeParse(query);
+  if (r.success) return r.data;
+  const errors = r.error.issues.flatMap((issue) =&gt;
+    issue.code === &#x27;unrecognized_keys&#x27;
+      ? issue.keys.map((key) =&gt; ({ parameter: key, detail: &#x27;知らない名前です&#x27; }))
+      : [{ parameter: issue.path.map(String).join(&#x27;.&#x27;), detail: issue.message }],
+  );
+  throw new HttpProblem(400, &#x27;クエリが正しくありません&#x27;, errors);
+}
+
+function parseId(text: string): number {
+  const r = IdParam.safeParse(text);
+  if (!r.success) throw new HttpProblem(404, &#x27;タスクが見つかりません&#x27;);
+  return r.data;
+}
+
+/** 外に出す前に確かめる。データの層が変な値を返したら、それはこちらのバグなので 500（パースの失敗をそのまま投げる） */
+const out = (value: unknown): TaskOut =&gt; TaskOut.parse(value);
+const etag = (t: TaskOut) =&gt; `&quot;${t.version}&quot;`;
+
+export function createApp(repo: TaskRepo): express.Express {
+  const app = express();
+  app.use(express.json({ limit: &#x27;16kb&#x27; }));
+
+  app.get(&#x27;/api/tasks&#x27;, async (req: Request, res: Response&lt;TaskOut[]&gt;) =&gt; {
+    const { limit, offset, ...filter } = parseQuery(ListQuery, req.query);
+    const tasks = await repo.list(filter);
+    res.json(tasks.slice(offset, offset + limit).map(out));
+  });
+
+  app.get(&#x27;/api/tasks/:id&#x27;, async (req: Request&lt;{ id: string }&gt;, res: Response&lt;TaskOut&gt;) =&gt; {
+    const found = await repo.get(parseId(req.params.id));
+    if (found === null) throw new HttpProblem(404, &#x27;タスクが見つかりません&#x27;);
+    const task = out(found);
+    res.set(&#x27;ETag&#x27;, etag(task)).json(task);
+  });
+
+  app.post(&#x27;/api/tasks&#x27;, async (req: Request, res: Response&lt;TaskOut&gt;) =&gt; {
+    const input = parseBody(NewTask, req.body);
+    const task = out(await repo.create(input));
+    res.status(201).location(`/api/tasks/${task.id}`).set(&#x27;ETag&#x27;, etag(task)).json(task);
+  });
+
+  app.patch(&#x27;/api/tasks/:id&#x27;, async (req: Request&lt;{ id: string }&gt;, res: Response&lt;TaskOut&gt;) =&gt; {
+    const id = parseId(req.params.id);
+    const header = req.get(&#x27;if-match&#x27;);
+    let expectedVersion: number | undefined;
+    if (header !== undefined) {
+      const r = IfMatch.safeParse(header);
+      if (!r.success) throw new HttpProblem(412, &#x27;If-Match の形が正しくありません&#x27;);
+      expectedVersion = r.data;
+    }
+    const patch = parseBody(TaskPatch, req.body);
+    const updated = await repo.update(id, patch, expectedVersion === undefined ? {} : { expectedVersion });
+    if (updated === null) {
+      if ((await repo.get(id)) === null) throw new HttpProblem(404, &#x27;タスクが見つかりません&#x27;);
+      throw new HttpProblem(412, &#x27;ほかの人が先に変えました。読み直してください&#x27;);
+    }
+    const task = out(updated);
+    res.set(&#x27;ETag&#x27;, etag(task)).json(task);
+  });
+
+  app.delete(&#x27;/api/tasks/:id&#x27;, async (req: Request&lt;{ id: string }&gt;, res) =&gt; {
+    if (!(await repo.remove(parseId(req.params.id)))) throw new HttpProblem(404, &#x27;タスクが見つかりません&#x27;);
+    res.status(204).end();
+  });
+
+  app.use(() =&gt; {
+    throw new HttpProblem(404, &#x27;そのURLはありません&#x27;);
+  });
+
+  const problemHandler: ErrorRequestHandler = (err: unknown, _req, res, _next) =&gt; {
+    let problem: HttpProblem;
+    if (err instanceof HttpProblem) problem = err;
+    else if (err instanceof SyntaxError &amp;&amp; &#x27;status&#x27; in err &amp;&amp; err.status === 400) problem = new HttpProblem(400, &#x27;JSON として読めません&#x27;);
+    else {
+      console.error(err); // TaskOut.parse の失敗（ZodError）もここ。中身はログにだけ書く
+      problem = new HttpProblem(500, &#x27;サーバでエラーが起きました&#x27;);
+    }
+    res
+      .status(problem.status)
+      .type(&#x27;application/problem+json&#x27;)
+      .json({
+        type: &#x27;about:blank&#x27;,
+        title: TITLES[problem.status] ?? &#x27;Error&#x27;,
+        status: problem.status,
+        detail: problem.message,
+        ...(problem.errors === undefined ? {} : { errors: problem.errors }),
+      });
+  };
+  app.use(problemHandler);
+  return app;
+}</pre></div>
+</div></details>
+</div>
+<div class="pager"><a href="#text">← 本文に戻る</a><a href="../../README.md">次: 第7部 TypeScript →</a></div>
+</article>
+</section>
+<section class="view" id="view-samples" data-view="samples" hidden>
+<article>
+<h2 id="samples-top" data-toc="サンプルの一覧">第38章 サンプル</h2>
+<h3>本文の「手を動かす」で書くプログラムの完成形</h3>
+<div class="tbl"><table><tr><th>ファイル</th><th>内容</th><th>本文の節</th></tr><tr><td><a href="#f-samples-lie-ts">lie.ts</a></td><td><code>as</code> で言い切った型は、だれも確かめない（わざと TypeError で止まる）</td><td>1</td></tr><tr><td><a href="#f-samples-infer-ts">infer.ts</a></td><td>スキーマから型を作る（<code>z.infer</code>・<code>z.input</code>・<code>z.output</code>）</td><td>2</td></tr><tr><td><a href="#f-samples-api-ts">api.ts</a></td><td>Express の境界で確かめる。<code>parse&lt;S extends z.ZodType&gt;</code> で確かめた後の型を受け取る（ポート 9480）</td><td>4</td></tr><tr><td><a href="#f-samples-conditional-ts">conditional.ts</a></td><td>条件型（<code>T extends X ? A : B</code>）と <code>infer</code></td><td>4.3</td></tr><tr><td><a href="#f-samples-upstream-ts">upstream.ts</a></td><td>ほかのサービスの応答を確かめる。練習用のサービスもこのファイルの中で動かす（ポート 9481）</td><td>5</td></tr><tr><td><a href="#f-samples-env-ts">env.ts</a></td><td>環境変数をスキーマで読む（<code>preprocess</code>・<code>stringbool</code>・<code>refine</code>・<code>transform</code>）</td><td>6</td></tr><tr><td><a href="#f-samples-brand-ts">brand.ts</a></td><td>ブランド型（<code>TaskId</code> と <code>UserId</code>）</td><td>7</td></tr><tr><td><a href="#f-samples-json-schema-ts">json-schema.ts</a></td><td>スキーマから JSON Schema を作る</td><td>8</td></tr></table></div>
+<h3>動かし方</h3>
+<pre class="code sh">$ cd ~/dev/part07/ch38-ts-runtime/samples
+$ node infer.ts
+$ node api.ts            # Ctrl+C で止める
+$ npx tsc                # samples の中を全部確かめる（エラーは出ない）</pre>
+<h3 id="grp-samples" data-toc="samples/ のファイル">samples/ のファイル</h3>
+<div class="sample" id="f-samples-api-ts"><h4>samples/api.ts</h4><details class="code-fold"><summary>コードを見る（93 行）</summary><div class="inner"><pre class="code js" data-cap="samples/api.ts">// 4節: Express の境界で Zod を使う。確かめた後の値には、スキーマから作った型が付く
+import express, { type ErrorRequestHandler, type Request, type Response } from &#x27;express&#x27;;
+import { z } from &#x27;zod&#x27;;
+
+z.config(z.locales.ja());
+
+// ---- スキーマと型（1か所に書く） ----
+const Status = z.enum([&#x27;todo&#x27;, &#x27;doing&#x27;, &#x27;done&#x27;]);
+const NewTask = z.strictObject({
+  title: z.string().trim().min(1).max(100),
+  status: Status.default(&#x27;todo&#x27;),
+});
+const ListQuery = z.strictObject({
+  status: Status.optional(),
+  // クエリは文字列で届く。数字だけの文字列か確かめてから数にする（第5部 第25章 5.2節）
+  limit: z.string().regex(/^[0-9]{1,3}$/).transform(Number).pipe(z.number().int().min(1).max(100)).default(20),
+});
+const IdParams = z.object({ id: z.string().regex(/^[1-9][0-9]{0,8}$/).transform(Number) });
+
+type Task = { id: number; title: string; status: z.infer&lt;typeof Status&gt;; createdAt: string };
+
+// ---- problem+json のエラー（第5部 第25章） ----
+type FieldError = { pointer: string; detail: string };
+const TITLES: Record&lt;number, string&gt; = { 400: &#x27;Bad Request&#x27;, 404: &#x27;Not Found&#x27;, 422: &#x27;Unprocessable Content&#x27;, 500: &#x27;Internal Server Error&#x27; };
+
+class HttpProblem extends Error {
+  readonly status: number;
+  readonly errors: FieldError[] | undefined;
+  constructor(status: number, detail: string, errors?: FieldError[]) {
+    super(detail);
+    this.status = status;
+    this.errors = errors;
+  }
+}
+
+/** schema で value を確かめる。だめなら status の HttpProblem を投げる。通れば、確かめた後の型の値を返す */
+function parse&lt;S extends z.ZodType&gt;(schema: S, value: unknown, status: number): z.output&lt;S&gt; {
+  const result = schema.safeParse(value);
+  if (result.success) return result.data;
+  const errors = result.error.issues.map((issue) =&gt; ({
+    pointer: issue.path.map((p) =&gt; `/${String(p)}`).join(&#x27;&#x27;),
+    detail: issue.message,
+  }));
+  throw new HttpProblem(status, &#x27;入力が正しくありません&#x27;, errors);
+}
+
+// ---- アプリ ----
+export function createApp(): express.Express {
+  const app = express();
+  app.use(express.json());
+  const tasks: Task[] = [];
+  let nextId = 1;
+
+  app.get(&#x27;/api/tasks&#x27;, (req: Request, res: Response&lt;Task[]&gt;) =&gt; {
+    const query = parse(ListQuery, req.query, 400); // { status?: &#x27;todo&#x27; | &#x27;doing&#x27; | &#x27;done&#x27;; limit: number }
+    const found = tasks.filter((t) =&gt; query.status === undefined || t.status === query.status);
+    res.json(found.slice(0, query.limit));
+  });
+
+  app.get(&#x27;/api/tasks/:id&#x27;, (req: Request, res: Response&lt;Task&gt;) =&gt; {
+    const params = IdParams.safeParse(req.params); // 形が違う id は「無い」と同じ 404 にする
+    if (!params.success) throw new HttpProblem(404, &#x27;タスクが見つかりません&#x27;);
+    const task = tasks.find((t) =&gt; t.id === params.data.id); // params.data.id: number
+    if (task === undefined) throw new HttpProblem(404, &#x27;タスクが見つかりません&#x27;);
+    res.json(task);
+  });
+
+  app.post(&#x27;/api/tasks&#x27;, (req: Request, res: Response&lt;Task&gt;) =&gt; {
+    const input = parse(NewTask, req.body, 422); // req.body は any。input は { title: string; status: … }
+    const task: Task = { id: nextId++, ...input, createdAt: new Date().toISOString() };
+    tasks.push(task);
+    res.status(201).location(`/api/tasks/${task.id}`).json(task);
+  });
+
+  const onError: ErrorRequestHandler = (err: unknown, _req, res, _next) =&gt; {
+    let problem: HttpProblem;
+    if (err instanceof HttpProblem) problem = err;
+    else if (err instanceof SyntaxError &amp;&amp; &#x27;status&#x27; in err &amp;&amp; err.status === 400) problem = new HttpProblem(400, &#x27;JSON として読めません&#x27;);
+    else problem = new HttpProblem(500, &#x27;サーバでエラーが起きました&#x27;);
+    if (problem.status === 500) console.error(err);
+    res
+      .status(problem.status)
+      .type(&#x27;application/problem+json&#x27;)
+      .json({ type: &#x27;about:blank&#x27;, title: TITLES[problem.status], status: problem.status, detail: problem.message, errors: problem.errors });
+  };
+  app.use(onError);
+  return app;
+}
+
+if (import.meta.main) {
+  const port = 9480;
+  createApp().listen(port, &#x27;127.0.0.1&#x27;, () =&gt; console.log(`http://127.0.0.1:${port}/api/tasks で待っています`));
+}</pre></div></details></div>
+<div class="sample" id="f-samples-brand-ts"><h4>samples/brand.ts</h4><pre class="code js" data-cap="samples/brand.ts">// 7節: ブランド型。同じ number でも、タスクの id と利用者の id を取り違えないようにする
+import { z } from &#x27;zod&#x27;;
+
+const TaskId = z.number().int().positive().brand&lt;&#x27;TaskId&#x27;&gt;();
+const UserId = z.number().int().positive().brand&lt;&#x27;UserId&#x27;&gt;();
+type TaskId = z.infer&lt;typeof TaskId&gt;; // number &amp; z.$brand&lt;&#x27;TaskId&#x27;&gt;
+type UserId = z.infer&lt;typeof UserId&gt;;
+
+function assignTask(taskId: TaskId, userId: UserId): string {
+  return `タスク ${taskId} を、利用者 ${userId} に割り当てました`;
+}
+
+const taskId = TaskId.parse(3); // 確かめて通った値だけが TaskId になる
+const userId = UserId.parse(42);
+
+console.log(assignTask(taskId, userId));
+// @ts-expect-error 順番を取り違えると、tsc のエラーになる
+console.log(assignTask(userId, taskId));
+// @ts-expect-error ただの number も渡せない（確かめていないので）
+console.log(assignTask(3, 42));
+console.log(taskId + 1); // 計算には、ふつうの number として使える（結果はただの number）</pre></div>
+<div class="sample" id="f-samples-conditional-ts"><h4>samples/conditional.ts</h4><pre class="code js" data-cap="samples/conditional.ts">// 4.3節: 条件型（T extends X ? A : B）と infer。型の上の if
+import { z } from &#x27;zod&#x27;;
+
+// T が配列なら、その要素の型。そうでなければ never
+type ElementOf&lt;T&gt; = T extends (infer E)[] ? E : never;
+const a: ElementOf&lt;string[]&gt; = &#x27;ねこ&#x27;; // string
+const b: ElementOf&lt;{ id: number }[]&gt; = { id: 1 }; // { id: number }
+// @ts-expect-error ElementOf&lt;number&gt; は never なので、何も入れられない
+const c: ElementOf&lt;number&gt; = 1;
+
+// オブジェクトに body という項目があり、それが Zod のスキーマなら、通した後の型。無ければ undefined
+type BodyOf&lt;S&gt; = S extends { body: infer B extends z.ZodType } ? z.output&lt;B&gt; : undefined;
+const d: BodyOf&lt;{ body: z.ZodString }&gt; = &#x27;こんにちは&#x27;; // string
+const e: BodyOf&lt;{ query: z.ZodString }&gt; = undefined; // body が無いので undefined
+
+console.log(a, b, c, d, e);</pre></div>
+<div class="sample" id="f-samples-env-ts"><h4>samples/env.ts</h4><pre class="code js" data-cap="samples/env.ts">// 6節: 環境変数をスキーマで読む。Config の型は、スキーマから作る
+import { z } from &#x27;zod&#x27;;
+
+z.config(z.locales.ja());
+
+// 環境変数は、いつも文字列か、無い。空の文字列（PORT=）も「無い」と同じにする
+const blankToUndefined = (v: unknown) =&gt; (v === &#x27;&#x27; ? undefined : v);
+
+const Env = z
+  .object({
+    PORT: z.preprocess(blankToUndefined, z.string().regex(/^[0-9]{1,5}$/).transform(Number).pipe(z.number().min(1).max(65535)).default(9480)),
+    LOG_LEVEL: z.preprocess(blankToUndefined, z.enum([&#x27;debug&#x27;, &#x27;info&#x27;, &#x27;warn&#x27;, &#x27;error&#x27;]).default(&#x27;info&#x27;)),
+    NODE_ENV: z.preprocess(blankToUndefined, z.enum([&#x27;development&#x27;, &#x27;test&#x27;, &#x27;production&#x27;]).default(&#x27;development&#x27;)),
+    DATABASE_URL: z.preprocess(blankToUndefined, z.string().optional()),
+    FEATURE_SSE: z.preprocess(blankToUndefined, z.stringbool().default(false)), // &#x27;true&#x27;・&#x27;1&#x27;・&#x27;yes&#x27;・&#x27;on&#x27; など
+  })
+  // 項目をまたぐ決まりは refine で書く
+  .refine((env) =&gt; env.NODE_ENV !== &#x27;production&#x27; || env.DATABASE_URL !== undefined, {
+    path: [&#x27;DATABASE_URL&#x27;],
+    error: &#x27;production では必須です&#x27;,
+  })
+  // アプリの中で使う形（camelCase）に変える
+  .transform((env) =&gt; ({
+    port: env.PORT,
+    logLevel: env.LOG_LEVEL,
+    env: env.NODE_ENV,
+    databaseUrl: env.DATABASE_URL ?? null,
+    featureSse: env.FEATURE_SSE,
+  }));
+
+export type Config = z.infer&lt;typeof Env&gt;;
+
+export function loadConfig(source: NodeJS.ProcessEnv): Config {
+  const result = Env.safeParse(source);
+  if (result.success) return result.data;
+  // 値そのものは書かない（パスワードが入っているかもしれない。第5部 第26章）
+  const names = result.error.issues.map((issue) =&gt; `${issue.path.join(&#x27;.&#x27;)}: ${issue.message}`);
+  throw new Error(`設定が正しくありません\n${names.join(&#x27;\n&#x27;)}`);
+}
+
+console.log(loadConfig(process.env));</pre></div>
+<div class="sample" id="f-samples-infer-ts"><h4>samples/infer.ts</h4><pre class="code js" data-cap="samples/infer.ts">// 2節: スキーマから型を作る。z.infer・z.input・z.output
+import { z } from &#x27;zod&#x27;;
+
+z.config(z.locales.ja()); // 間違いの文を日本語にする（第5部 第25章）
+
+// スキーマ（実行時に確かめるもの）を1回だけ書く
+export const Status = z.enum([&#x27;todo&#x27;, &#x27;doing&#x27;, &#x27;done&#x27;]);
+export const Task = z.object({
+  id: z.number().int().positive(),
+  title: z.string().min(1).max(100),
+  status: Status,
+  dueDate: z.iso.date().nullable(), // &#x27;YYYY-MM-DD&#x27; か null
+  tags: z.array(z.string()),
+});
+
+// 型は、スキーマから取り出す（同じ名前でよい。値と型は別の世界なので、ぶつからない）
+export type Status = z.infer&lt;typeof Status&gt;; // &#x27;todo&#x27; | &#x27;doing&#x27; | &#x27;done&#x27;
+export type Task = z.infer&lt;typeof Task&gt;;
+
+const text = &#x27;{&quot;id&quot;: 7, &quot;title&quot;: &quot;牛乳を買う&quot;, &quot;status&quot;: &quot;todo&quot;, &quot;dueDate&quot;: null, &quot;tags&quot;: [&quot;家&quot;]}&#x27;;
+const task: Task = Task.parse(JSON.parse(text)); // 形が違えば ZodError を投げる。通れば Task
+console.log(task.tags.length);
+
+const bad = Task.safeParse(JSON.parse(&#x27;{&quot;id&quot;: &quot;7&quot;, &quot;title&quot;: &quot;牛乳を買う&quot;}&#x27;));
+if (!bad.success) console.log(z.prettifyError(bad.error));
+
+// 入る型と出る型が違うスキーマ: default と transform
+export const NewTask = z.object({
+  title: z.string().trim().min(1).max(100),
+  status: Status.default(&#x27;todo&#x27;),
+  tags: z.array(z.string()).default([]),
+  dueDate: z.iso.date().nullable().default(null),
+});
+export type NewTaskInput = z.input&lt;typeof NewTask&gt;; // 送る側: status・tags・dueDate は省略できる
+export type NewTask = z.output&lt;typeof NewTask&gt;; // 確かめた後: 全部そろっている（z.infer と同じ）
+
+const input: NewTaskInput = { title: &#x27;  本を返す &#x27; };
+const created: NewTask = NewTask.parse(input);
+console.log(created);</pre></div>
+<div class="sample" id="f-samples-json-schema-ts"><h4>samples/json-schema.ts</h4><pre class="code js" data-cap="samples/json-schema.ts">// 8節: 1つのスキーマから、型・実行時の確かめ・JSON Schema（API の説明書の部品）を作る
+import { z } from &#x27;zod&#x27;;
+
+const NewTask = z.strictObject({
+  title: z.string().trim().min(1).max(100),
+  status: z.enum([&#x27;todo&#x27;, &#x27;doing&#x27;, &#x27;done&#x27;]).default(&#x27;todo&#x27;),
+  dueDate: z.iso.date().nullable().default(null),
+});
+
+// io: &#x27;input&#x27; は「送る側が送ってよい形」（default のある項目は省略できる）
+console.log(JSON.stringify(z.toJSONSchema(NewTask, { io: &#x27;input&#x27; }), null, 2));</pre></div>
+<div class="sample" id="f-samples-lie-ts"><h4>samples/lie.ts</h4><pre class="code js" data-cap="samples/lie.ts">// 1節: 型は実行時には無い。as で言い切った型は、だれも確かめない
+type Task = { id: number; title: string; tags: string[] };
+
+// 外から来た JSON（ファイル・リクエストのボディ・ほかの API の応答）だと思ってください
+const text = &#x27;{&quot;id&quot;: &quot;7&quot;, &quot;title&quot;: &quot;牛乳を買う&quot;}&#x27;;
+
+const task = JSON.parse(text) as Task; // tsc は信じる。Node.js は型を消すだけ
+
+console.log(task.id + 1); // number のつもりが、文字列の &quot;7&quot; + 1
+console.log(task.title.toUpperCase());
+console.log(task.tags.length); // tags は無い。ここで TypeError</pre></div>
+<div class="sample" id="f-samples-tsconfig-json"><h4>samples/tsconfig.json</h4><pre class="code js" data-cap="samples/tsconfig.json">{
+  &quot;extends&quot;: &quot;../../tsconfig.base.json&quot;,
+  &quot;include&quot;: [&quot;.&quot;]
+}</pre></div>
+<div class="sample" id="f-samples-upstream-ts"><h4>samples/upstream.ts</h4><details class="code-fold"><summary>コードを見る（55 行）</summary><div class="inner"><pre class="code js" data-cap="samples/upstream.ts">// 5節: ほかのサービスの応答も「外から来たデータ」。fetch の応答を Zod で確かめる
+import http from &#x27;node:http&#x27;;
+import { z } from &#x27;zod&#x27;;
+
+z.config(z.locales.ja());
+
+// ---- 練習のための「ほかのチームのサービス」（ポート 9481）。2人目の id が、なぜか文字列で返ってくる ----
+const upstream = http.createServer((req, res) =&gt; {
+  res.setHeader(&#x27;content-type&#x27;, &#x27;application/json&#x27;);
+  if (req.url === &#x27;/users&#x27;) res.end(&#x27;[{&quot;id&quot;: 1, &quot;name&quot;: &quot;alice&quot;}, {&quot;id&quot;: &quot;2&quot;, &quot;name&quot;: &quot;bob&quot;}]&#x27;);
+  else if (req.url === &#x27;/users/1&#x27;) res.end(&#x27;{&quot;id&quot;: 1, &quot;name&quot;: &quot;alice&quot;}&#x27;);
+  else {
+    res.statusCode = 404;
+    res.end(&#x27;{&quot;error&quot;: &quot;not found&quot;}&#x27;);
+  }
+});
+await new Promise&lt;void&gt;((resolve) =&gt; upstream.listen(9481, &#x27;127.0.0.1&#x27;, resolve));
+
+// ---- ここから、呼ぶ側のコード ----
+const User = z.object({ id: z.number().int(), name: z.string() });
+type User = z.infer&lt;typeof User&gt;;
+
+/** ほかのサービスが、思った応答を返さなかった */
+class UpstreamError extends Error {
+  constructor(message: string, options?: { cause?: unknown }) {
+    super(message, options);
+    this.name = &#x27;UpstreamError&#x27;;
+  }
+}
+
+const BASE = &#x27;http://127.0.0.1:9481&#x27;;
+
+async function getJson&lt;S extends z.ZodType&gt;(path: string, schema: S): Promise&lt;z.output&lt;S&gt;&gt; {
+  const res = await fetch(`${BASE}${path}`);
+  if (!res.ok) throw new UpstreamError(`${path} が ${res.status} を返しました`);
+  const body: unknown = await res.json(); // res.json() は Promise&lt;unknown&gt;。確かめるまで使えない
+  const result = schema.safeParse(body);
+  if (!result.success) throw new UpstreamError(`${path} の応答の形が違います`, { cause: result.error });
+  return result.data;
+}
+
+const alice: User = await getJson(&#x27;/users/1&#x27;, User);
+console.log(&#x27;1人:&#x27;, alice.name);
+
+for (const path of [&#x27;/users&#x27;, &#x27;/users/9&#x27;]) {
+  try {
+    await getJson(path, z.array(User));
+  } catch (err) {
+    if (!(err instanceof UpstreamError)) throw err;
+    console.log(err.message);
+    if (err.cause instanceof z.ZodError) console.log(z.prettifyError(err.cause));
+  }
+}
+
+upstream.close();</pre></div></details></div>
+<h3 id="grp-exercises" data-toc="exercises/ のファイル（練習問題で使う）">exercises/ のファイル（練習問題で使う）</h3>
+<div class="sample" id="f-exercises-app-test-ts"><h4>exercises/app.test.ts</h4><details class="code-fold"><summary>コードを見る（177 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/app.test.ts">// 練習問題8 のテスト。空いているポートで起動して、fetch で確かめる
+// 使い方: node --test app.test.ts
+//   模範解答を試す: MODULE=../solutions/app.ts node --test app.test.ts
+import { test } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import { readFileSync } from &#x27;node:fs&#x27;;
+import type { AddressInfo } from &#x27;node:net&#x27;;
+import path from &#x27;node:path&#x27;;
+import { pathToFileURL } from &#x27;node:url&#x27;;
+import type { TaskRepo } from &#x27;./task-repo.ts&#x27;;
+import { createFakeRepo, task } from &#x27;./fake-repo.ts&#x27;;
+import { typeErrors } from &#x27;./typecheck.ts&#x27;;
+
+const file = path.resolve(import.meta.dirname, process.env.MODULE ?? &#x27;./app.ts&#x27;);
+const m = await import(pathToFileURL(file).href);
+
+/** 応答の JSON。テストでは中の形を自由に確かめたいので、any として受け取る */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const readJson = (res: Response): Promise&lt;any&gt; =&gt; res.json();
+
+async function start(t: test.TestContext, repo: TaskRepo = createFakeRepo([task(1), task(2, { status: &#x27;done&#x27;, dueDate: &#x27;2026-11-10&#x27; }), task(3, { version: 4 })])) {
+  const server = m.createApp(repo).listen(0, &#x27;127.0.0.1&#x27;);
+  await new Promise((resolve) =&gt; server.once(&#x27;listening&#x27;, resolve));
+  t.after(() =&gt; server.close());
+  const { port } = server.address() as AddressInfo;
+  const base = `http://127.0.0.1:${port}`;
+  const send = (method: string, url: string, body?: unknown, headers: Record&lt;string, string&gt; = {}) =&gt;
+    fetch(`${base}${url}`, {
+      method,
+      headers: body === undefined ? headers : { &#x27;content-type&#x27;: &#x27;application/json&#x27;, ...headers },
+      body: body === undefined ? undefined : typeof body === &#x27;string&#x27; ? body : JSON.stringify(body),
+    });
+  return { send, repo };
+}
+
+async function problem(res: Response, status: number) {
+  assert.equal(res.status, status);
+  assert.match(res.headers.get(&#x27;content-type&#x27;) ?? &#x27;&#x27;, /^application\/problem\+json/);
+  const body = await readJson(res);
+  assert.equal(body.status, status);
+  assert.equal(body.type, &#x27;about:blank&#x27;);
+  return body;
+}
+
+test(&#x27;GET 一覧: 絞り込み・limit・offset&#x27;, async (t) =&gt; {
+  const { send, repo } = await start(t);
+  const ids = async (url: string) =&gt; (await readJson(await send(&#x27;GET&#x27;, url))).map((x: { id: number }) =&gt; x.id);
+  assert.deepEqual(await ids(&#x27;/api/tasks&#x27;), [1, 2, 3]);
+  assert.deepEqual(await ids(&#x27;/api/tasks?status=done&#x27;), [2]);
+  assert.deepEqual(await ids(&#x27;/api/tasks?dueBefore=2026-11-11&#x27;), [2]);
+  assert.deepEqual((repo as unknown as { calls: unknown[][] }).calls.at(-1), [&#x27;list&#x27;, { dueBefore: &#x27;2026-11-11&#x27; }], &#x27;limit と offset はデータの層に渡さない&#x27;);
+  assert.deepEqual(await ids(&#x27;/api/tasks?limit=2&#x27;), [1, 2]);
+  assert.deepEqual(await ids(&#x27;/api/tasks?limit=1&amp;offset=1&#x27;), [2]);
+  assert.deepEqual(await ids(&#x27;/api/tasks?offset=5&#x27;), []);
+});
+
+test(&#x27;GET 一覧: クエリの間違いは 400 と errors[].parameter&#x27;, async (t) =&gt; {
+  const { send } = await start(t);
+  const body = await problem(await send(&#x27;GET&#x27;, &#x27;/api/tasks?status=waiting&amp;limit=0&#x27;), 400);
+  assert.equal(body.title, &#x27;Bad Request&#x27;);
+  assert.deepEqual(body.errors.map((e: { parameter: string }) =&gt; e.parameter).toSorted(), [&#x27;limit&#x27;, &#x27;status&#x27;]);
+  assert.equal(typeof body.errors[0].detail, &#x27;string&#x27;);
+  for (const q of [&#x27;dueBefore=11/11&#x27;, &#x27;limit=101&#x27;, &#x27;limit=abc&#x27;, &#x27;offset=-1&#x27;, &#x27;status=todo&amp;status=done&#x27;]) await problem(await send(&#x27;GET&#x27;, `/api/tasks?${q}`), 400);
+  const unknown = await problem(await send(&#x27;GET&#x27;, &#x27;/api/tasks?sort=id&#x27;), 400);
+  assert.deepEqual(unknown.errors.map((e: { parameter: string }) =&gt; e.parameter), [&#x27;sort&#x27;]);
+});
+
+test(&#x27;GET 1件は ETag 付き。無ければ 404&#x27;, async (t) =&gt; {
+  const { send } = await start(t);
+  const res = await send(&#x27;GET&#x27;, &#x27;/api/tasks/3&#x27;);
+  assert.equal(res.status, 200);
+  assert.equal(res.headers.get(&#x27;etag&#x27;), &#x27;&quot;4&quot;&#x27;);
+  assert.equal((await problem(await send(&#x27;GET&#x27;, &#x27;/api/tasks/9&#x27;), 404)).title, &#x27;Not Found&#x27;);
+  await problem(await send(&#x27;GET&#x27;, &#x27;/api/tasks/abc&#x27;), 404);
+  await problem(await send(&#x27;GET&#x27;, &#x27;/api/nothing&#x27;), 404);
+});
+
+test(&#x27;POST: 201・Location・ETag。題名は前後の空白を除く&#x27;, async (t) =&gt; {
+  const { send, repo } = await start(t);
+  const res = await send(&#x27;POST&#x27;, &#x27;/api/tasks&#x27;, { title: &#x27;  本を返す &#x27;, dueDate: &#x27;2026-11-20&#x27; });
+  assert.equal(res.status, 201);
+  assert.equal(res.headers.get(&#x27;location&#x27;), &#x27;/api/tasks/4&#x27;);
+  assert.equal(res.headers.get(&#x27;etag&#x27;), &#x27;&quot;1&quot;&#x27;);
+  const body = await readJson(res);
+  assert.equal(body.title, &#x27;本を返す&#x27;);
+  assert.equal(body.dueDate, &#x27;2026-11-20&#x27;);
+  assert.deepEqual((repo as unknown as { calls: unknown[][] }).calls.at(-1), [&#x27;create&#x27;, { title: &#x27;本を返す&#x27;, dueDate: &#x27;2026-11-20&#x27; }]);
+});
+
+test(&#x27;POST: 間違いを全部集めて 422 と errors[].pointer&#x27;, async (t) =&gt; {
+  const { send } = await start(t);
+  const body = await problem(await send(&#x27;POST&#x27;, &#x27;/api/tasks&#x27;, { title: &#x27;&#x27;, status: &#x27;waiting&#x27;, dueDate: &#x27;2026/11/20&#x27;, memo: &#x27;x&#x27; }), 422);
+  assert.equal(body.title, &#x27;Unprocessable Content&#x27;);
+  assert.deepEqual(body.errors.map((e: { pointer: string }) =&gt; e.pointer).toSorted(), [&#x27;/dueDate&#x27;, &#x27;/memo&#x27;, &#x27;/status&#x27;, &#x27;/title&#x27;]);
+  const b2 = await problem(await send(&#x27;POST&#x27;, &#x27;/api/tasks&#x27;, {}), 422);
+  assert.deepEqual(b2.errors.map((e: { pointer: string }) =&gt; e.pointer), [&#x27;/title&#x27;]);
+  await problem(await send(&#x27;POST&#x27;, &#x27;/api/tasks&#x27;, [1, 2]), 422);
+  await problem(await send(&#x27;POST&#x27;, &#x27;/api/tasks&#x27;, { title: &#x27;あ&#x27;.repeat(101) }), 422);
+});
+
+test(&#x27;POST: 読めない JSON は 400&#x27;, async (t) =&gt; {
+  const { send } = await start(t);
+  await problem(await send(&#x27;POST&#x27;, &#x27;/api/tasks&#x27;, &#x27;{&quot;title&quot;: &#x27;), 400);
+});
+
+test(&#x27;PATCH: If-Match で守る（無い 404、版が違う 412）&#x27;, async (t) =&gt; {
+  const { send } = await start(t);
+  const ok = await send(&#x27;PATCH&#x27;, &#x27;/api/tasks/3&#x27;, { status: &#x27;doing&#x27; }, { &#x27;if-match&#x27;: &#x27;&quot;4&quot;&#x27; });
+  assert.equal(ok.status, 200);
+  assert.equal(ok.headers.get(&#x27;etag&#x27;), &#x27;&quot;5&quot;&#x27;);
+  assert.equal((await readJson(ok)).status, &#x27;doing&#x27;);
+  assert.equal((await problem(await send(&#x27;PATCH&#x27;, &#x27;/api/tasks/3&#x27;, { status: &#x27;done&#x27; }, { &#x27;if-match&#x27;: &#x27;&quot;4&quot;&#x27; }), 412)).title, &#x27;Precondition Failed&#x27;);
+  await problem(await send(&#x27;PATCH&#x27;, &#x27;/api/tasks/3&#x27;, { status: &#x27;done&#x27; }, { &#x27;if-match&#x27;: &#x27;5&#x27; }), 412);
+  await problem(await send(&#x27;PATCH&#x27;, &#x27;/api/tasks/9&#x27;, { status: &#x27;done&#x27; }), 404);
+  await problem(await send(&#x27;PATCH&#x27;, &#x27;/api/tasks/1&#x27;, {}), 422);
+  await problem(await send(&#x27;PATCH&#x27;, &#x27;/api/tasks/1&#x27;, { title: null }), 422);
+  const noMatch = await send(&#x27;PATCH&#x27;, &#x27;/api/tasks/1&#x27;, { dueDate: null });
+  assert.equal(noMatch.status, 200, &#x27;If-Match が無ければ、版を確かめずに変える&#x27;);
+});
+
+test(&#x27;DELETE&#x27;, async (t) =&gt; {
+  const { send } = await start(t);
+  assert.equal((await send(&#x27;DELETE&#x27;, &#x27;/api/tasks/1&#x27;)).status, 204);
+  await problem(await send(&#x27;DELETE&#x27;, &#x27;/api/tasks/1&#x27;), 404);
+});
+
+test(&#x27;出ていくデータも確かめる: 知らない項目は出さず、形が違えば 500&#x27;, async (t) =&gt; {
+  const repo = createFakeRepo([task(1)]);
+  const inner = repo.get.bind(repo);
+  // データの層が、外に出してはいけない項目を足して返す（例えば、内部のメモ）
+  repo.get = async (id) =&gt; {
+    const found = await inner(id);
+    return found === null ? null : Object.assign({ internalNote: &#x27;dev-only-秘密のメモ&#x27; }, found);
+  };
+  repo.list = async () =&gt; [{ ...task(1), title: &#x27;&#x27; }, task(2)]; // 空の題名は、作れないはずの値
+  const original = console.error;
+  console.error = () =&gt; {};
+  t.after(() =&gt; {
+    console.error = original;
+  });
+  const { send } = await start(t, repo);
+  const text = await (await send(&#x27;GET&#x27;, &#x27;/api/tasks/1&#x27;)).text();
+  assert.doesNotMatch(text, /internalNote|秘密/);
+  assert.deepEqual(Object.keys(JSON.parse(text)).toSorted(), [&#x27;createdAt&#x27;, &#x27;dueDate&#x27;, &#x27;id&#x27;, &#x27;status&#x27;, &#x27;title&#x27;, &#x27;updatedAt&#x27;, &#x27;version&#x27;]);
+  const listed = await send(&#x27;GET&#x27;, &#x27;/api/tasks&#x27;);
+  assert.equal(listed.status, 500);
+  assert.doesNotMatch(await listed.text(), /too_small|小さすぎ|errors/, &#x27;ZodError の中身は見せない&#x27;);
+});
+
+test(&#x27;思っていなかったエラーは 500。中身は見せない&#x27;, async (t) =&gt; {
+  const broken = createFakeRepo([]);
+  broken.list = async () =&gt; {
+    throw new Error(&#x27;秘密の接続文字列 postgres://app:dev-only-password@db&#x27;);
+  };
+  const original = console.error;
+  console.error = () =&gt; {}; // テストの出力を汚さないように、このテストの間だけ黙らせる
+  t.after(() =&gt; {
+    console.error = original;
+  });
+  const { send } = await start(t, broken);
+  const res = await send(&#x27;GET&#x27;, &#x27;/api/tasks&#x27;);
+  const text = await res.text();
+  assert.equal(res.status, 500);
+  assert.doesNotMatch(text, /秘密|postgres|password/);
+  assert.equal(JSON.parse(text).title, &#x27;Internal Server Error&#x27;);
+});
+
+test(&#x27;型: tsc のエラーが無い&#x27;, () =&gt; {
+  assert.deepEqual(typeErrors([file]), []);
+});
+
+test(&#x27;ルール: Zod で確かめる。any と as を使っていない&#x27;, () =&gt; {
+  const code = readFileSync(file, &#x27;utf8&#x27;).replace(/\/\/.*$/gm, &#x27;&#x27;);
+  assert.match(code, /from &#x27;zod&#x27;/);
+  assert.doesNotMatch(code, /\bany\b/);
+  assert.doesNotMatch(code, /\bas\s+(?!const\b)[A-Za-z]/);
+});</pre></div></details></div>
+<div class="sample" id="f-exercises-app-ts"><h4>exercises/app.ts</h4><pre class="code js" data-cap="exercises/app.ts">// 練習問題8（発展）: 第37章の練習問題8の API を、Zod で書き直してください。要件は README にあります。
+// 確かめ方: node --test app.test.ts
+import express from &#x27;express&#x27;;
+import { z } from &#x27;zod&#x27;;
+import type { TaskRepo } from &#x27;./task-repo.ts&#x27;;
+
+export function createApp(repo: TaskRepo): express.Express {
+  const app = express();
+  // ここを書く
+  return app;
+}</pre></div>
+<div class="sample" id="f-exercises-client-check-ts"><h4>exercises/client.check.ts</h4><pre class="code js" data-cap="exercises/client.check.ts">// 練習問題7 の型の確かめ（書き換えない）
+import type { Equal, Expect } from &#x27;./type-assert.ts&#x27;;
+import { createTaskClient, type NewTaskInput, type Task } from &#x27;./client.ts&#x27;;
+
+const client = createTaskClient(&#x27;http://127.0.0.1:9480&#x27;);
+export type Checks = [
+  Expect&lt;Equal&lt;Task, { id: number; title: string; status: &#x27;todo&#x27; | &#x27;doing&#x27; | &#x27;done&#x27;; dueDate: string | null; createdAt: string }&gt;&gt;,
+  Expect&lt;Equal&lt;Parameters&lt;typeof client.getTask&gt;, [id: number]&gt;&gt;,
+  Expect&lt;Equal&lt;ReturnType&lt;typeof client.getTask&gt;, Promise&lt;Task | null&gt;&gt;&gt;,
+  Expect&lt;Equal&lt;ReturnType&lt;typeof client.listTasks&gt;, Promise&lt;Task[]&gt;&gt;&gt;,
+  Expect&lt;Equal&lt;Parameters&lt;typeof client.createTask&gt;, [input: NewTaskInput]&gt;&gt;,
+  Expect&lt;Equal&lt;ReturnType&lt;typeof client.createTask&gt;, Promise&lt;Task&gt;&gt;&gt;,
+];
+
+// @ts-expect-error 知らない status は渡せない
+void client.listTasks(&#x27;waiting&#x27;);</pre></div>
+<div class="sample" id="f-exercises-client-test-ts"><h4>exercises/client.test.ts</h4><details class="code-fold"><summary>コードを見る（99 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/client.test.ts">// 練習問題7 のテスト
+// 使い方: node --test client.test.ts
+//   模範解答を試す: MODULE=../solutions/client.ts node --test client.test.ts
+import { test } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import { readFileSync } from &#x27;node:fs&#x27;;
+import path from &#x27;node:path&#x27;;
+import { pathToFileURL } from &#x27;node:url&#x27;;
+import { checkFileOf, typeErrors } from &#x27;./typecheck.ts&#x27;;
+
+const file = path.resolve(import.meta.dirname, process.env.MODULE ?? &#x27;./client.ts&#x27;);
+const m = await import(pathToFileURL(file).href);
+/** コメントを除いたソース（ルールを確かめるため） */
+const code = readFileSync(file, &#x27;utf8&#x27;).replace(/\/\/.*$/gm, &#x27;&#x27;).replace(/\/\*[\s\S]*?\*\//g, &#x27;&#x27;);
+
+const task = { id: 1, title: &#x27;牛乳を買う&#x27;, status: &#x27;todo&#x27;, dueDate: null, createdAt: &#x27;2026-11-11T09:00:00.000Z&#x27; };
+const json = (status: number, body: unknown) =&gt; new Response(JSON.stringify(body), { status, headers: { &#x27;content-type&#x27;: &#x27;application/json&#x27; } });
+
+/** 決まった応答を順に返す fetch の偽物。呼ばれた URL と init を calls に残す */
+function fakeFetch(...replies: (Response | Error)[]) {
+  const calls: { url: string; init: RequestInit | undefined }[] = [];
+  const fn = async (url: string | URL | Request, init?: RequestInit): Promise&lt;Response&gt; =&gt; {
+    calls.push({ url: String(url), init });
+    const reply = replies.shift();
+    if (reply === undefined) throw new Error(&#x27;応答を用意していません&#x27;);
+    if (reply instanceof Error) throw reply;
+    return reply;
+  };
+  return { fn, calls };
+}
+
+const BASE = &#x27;http://upstream.test&#x27;;
+
+/** UpstreamError を投げることを確かめ、kind と status を返す */
+async function upstreamError(p: Promise&lt;unknown&gt;): Promise&lt;[string, number | null, unknown]&gt; {
+  try {
+    await p;
+  } catch (err) {
+    assert.ok(err instanceof m.UpstreamError, `UpstreamError のはず: ${String(err)}`);
+    const e = err as { kind: string; status: number | null; cause: unknown };
+    return [e.kind, e.status, e.cause];
+  }
+  assert.fail(&#x27;投げるはず&#x27;);
+}
+
+test(&#x27;getTask: 確かめたタスク。404 なら null&#x27;, async () =&gt; {
+  const { fn, calls } = fakeFetch(json(200, { ...task, extra: &#x27;x&#x27; }), json(404, { title: &#x27;Not Found&#x27; }));
+  const client = m.createTaskClient(BASE, fn);
+  assert.deepEqual(await client.getTask(1), task, &#x27;知らない項目は取り除く&#x27;);
+  assert.equal(await client.getTask(9), null);
+  assert.deepEqual(calls.map((c) =&gt; c.url), [`${BASE}/api/tasks/1`, `${BASE}/api/tasks/9`]);
+});
+
+test(&#x27;listTasks: 配列を確かめる。status で絞り込む&#x27;, async () =&gt; {
+  const { fn, calls } = fakeFetch(json(200, [task, { ...task, id: 2, status: &#x27;done&#x27; }]), json(200, []));
+  const client = m.createTaskClient(BASE, fn);
+  assert.equal((await client.listTasks()).length, 2);
+  assert.deepEqual(await client.listTasks(&#x27;done&#x27;), []);
+  assert.deepEqual(calls.map((c) =&gt; c.url), [`${BASE}/api/tasks`, `${BASE}/api/tasks?status=done`]);
+});
+
+test(&#x27;createTask: JSON で POST し、201 のタスクを返す&#x27;, async () =&gt; {
+  const { fn, calls } = fakeFetch(json(201, task));
+  const client = m.createTaskClient(BASE, fn);
+  assert.deepEqual(await client.createTask({ title: &#x27;牛乳を買う&#x27; }), task);
+  const init = calls[0]?.init;
+  assert.equal(init?.method, &#x27;POST&#x27;);
+  assert.equal(new Headers(init?.headers).get(&#x27;content-type&#x27;), &#x27;application/json&#x27;);
+  assert.deepEqual(JSON.parse(String(init?.body)), { title: &#x27;牛乳を買う&#x27; });
+});
+
+test(&#x27;形の違う応答は shape（cause に ZodError）&#x27;, async () =&gt; {
+  const { fn } = fakeFetch(json(200, { ...task, id: &#x27;1&#x27; }), json(200, [task, { ...task, status: &#x27;waiting&#x27; }]), new Response(&#x27;&lt;html&gt;&#x27;, { status: 200 }));
+  const client = m.createTaskClient(BASE, fn);
+  const [kind, status, cause] = await upstreamError(client.getTask(1));
+  assert.deepEqual([kind, status], [&#x27;shape&#x27;, 200]);
+  assert.ok(cause instanceof Error &amp;&amp; cause.name === &#x27;ZodError&#x27;, &#x27;cause は ZodError&#x27;);
+  assert.deepEqual((await upstreamError(client.listTasks())).slice(0, 2), [&#x27;shape&#x27;, 200]);
+  assert.deepEqual((await upstreamError(client.getTask(1))).slice(0, 2), [&#x27;shape&#x27;, 200], &#x27;JSON でない&#x27;);
+});
+
+test(&#x27;思った状態コードでなければ status。つながらなければ network&#x27;, async () =&gt; {
+  const down = new TypeError(&#x27;fetch failed&#x27;);
+  const { fn } = fakeFetch(json(500, {}), json(200, task), json(503, {}), down);
+  const client = m.createTaskClient(BASE, fn);
+  assert.deepEqual((await upstreamError(client.getTask(1))).slice(0, 2), [&#x27;status&#x27;, 500]);
+  assert.deepEqual((await upstreamError(client.createTask({ title: &#x27;a&#x27; }))).slice(0, 2), [&#x27;status&#x27;, 200], &#x27;POST は 201 だけ&#x27;);
+  assert.deepEqual((await upstreamError(client.listTasks())).slice(0, 2), [&#x27;status&#x27;, 503]);
+  assert.deepEqual(await upstreamError(client.listTasks()), [&#x27;network&#x27;, null, down]);
+});
+
+test(&#x27;型: tsc のエラーが無い（client.check.ts の確かめを含む）&#x27;, () =&gt; {
+  assert.deepEqual(typeErrors([file, checkFileOf(file)]), []);
+});
+
+test(&#x27;ルール: any と as を使っていない&#x27;, () =&gt; {
+  assert.doesNotMatch(code, /\bany\b/);
+  assert.doesNotMatch(code, /\bas\s+(?!const\b)[A-Za-z]/);
+});</pre></div></details></div>
+<div class="sample" id="f-exercises-client-ts"><h4>exercises/client.ts</h4><pre class="code js" data-cap="exercises/client.ts">// 練習問題7: タスクの API を呼ぶクライアントを、応答を Zod で確かめて書いてください。要件は README にあります。
+// 確かめ方: node --test client.test.ts
+import { z } from &#x27;zod&#x27;;
+
+export const Status = z.enum([&#x27;todo&#x27;, &#x27;doing&#x27;, &#x27;done&#x27;]);
+// ここに Task のスキーマを書く
+
+export type Status = z.infer&lt;typeof Status&gt;;
+// ここに Task の型を書く（スキーマから作る）
+export type NewTaskInput = { title: string; status?: Status; dueDate?: string | null };
+
+export type UpstreamErrorKind = &#x27;network&#x27; | &#x27;status&#x27; | &#x27;shape&#x27;;
+
+/** タスクの API が、思った応答を返さなかった */
+export class UpstreamError extends Error {
+  readonly kind: UpstreamErrorKind;
+  readonly status: number | null;
+
+  constructor(kind: UpstreamErrorKind, status: number | null, message: string, options?: { cause?: unknown }) {
+    super(message, options);
+    this.name = &#x27;UpstreamError&#x27;;
+    this.kind = kind;
+    this.status = status;
+  }
+}
+
+export function createTaskClient(baseUrl: string, fetchFn: typeof fetch = fetch) {
+  // ここを書く。getTask・listTasks・createTask を持つオブジェクトを返す
+  throw new Error(&#x27;まだ書いていません&#x27;);
+}</pre></div>
+<div class="sample" id="f-exercises-config-check-ts"><h4>exercises/config.check.ts</h4><pre class="code js" data-cap="exercises/config.check.ts">// 練習問題2 の型の確かめ（書き換えない）
+import type { Equal, Expect } from &#x27;./type-assert.ts&#x27;;
+import { type Config, loadConfig } from &#x27;./config.ts&#x27;;
+
+export type Checks = [
+  Expect&lt;
+    Equal&lt;
+      Config,
+      {
+        port: number;
+        host: string;
+        logLevel: &#x27;debug&#x27; | &#x27;info&#x27; | &#x27;warn&#x27; | &#x27;error&#x27;;
+        env: &#x27;development&#x27; | &#x27;test&#x27; | &#x27;production&#x27;;
+        databaseUrl: string | null;
+      }
+    &gt;
+  &gt;,
+  Expect&lt;Equal&lt;Parameters&lt;typeof loadConfig&gt;, [env: NodeJS.ProcessEnv]&gt;&gt;,
+];</pre></div>
+<div class="sample" id="f-exercises-config-test-ts"><h4>exercises/config.test.ts</h4><details class="code-fold"><summary>コードを見る（65 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/config.test.ts">// 練習問題2 のテスト
+// 使い方: node --test config.test.ts
+//   模範解答を試す: MODULE=../solutions/config.ts node --test config.test.ts
+import { test } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import { readFileSync } from &#x27;node:fs&#x27;;
+import path from &#x27;node:path&#x27;;
+import { pathToFileURL } from &#x27;node:url&#x27;;
+import { checkFileOf, typeErrors } from &#x27;./typecheck.ts&#x27;;
+
+const file = path.resolve(import.meta.dirname, process.env.MODULE ?? &#x27;./config.ts&#x27;);
+const m = await import(pathToFileURL(file).href);
+/** コメントを除いたソース（ルールを確かめるため） */
+const code = readFileSync(file, &#x27;utf8&#x27;).replace(/\/\/.*$/gm, &#x27;&#x27;).replace(/\/\*[\s\S]*?\*\//g, &#x27;&#x27;);
+
+test(&#x27;何も無ければ決まりの値&#x27;, () =&gt; {
+  assert.deepEqual(m.loadConfig({}), { port: 9480, host: &#x27;127.0.0.1&#x27;, logLevel: &#x27;info&#x27;, env: &#x27;development&#x27;, databaseUrl: null });
+});
+
+test(&#x27;全部を読む。知らない環境変数は無視する&#x27;, () =&gt; {
+  assert.deepEqual(
+    m.loadConfig({ PORT: &#x27;8080&#x27;, HOST: &#x27;0.0.0.0&#x27;, LOG_LEVEL: &#x27;debug&#x27;, NODE_ENV: &#x27;production&#x27;, DATABASE_URL: &#x27;postgres://db/app&#x27;, OTHER: &#x27;x&#x27; }),
+    { port: 8080, host: &#x27;0.0.0.0&#x27;, logLevel: &#x27;debug&#x27;, env: &#x27;production&#x27;, databaseUrl: &#x27;postgres://db/app&#x27; },
+  );
+});
+
+test(&#x27;空の文字列は「無い」と同じ&#x27;, () =&gt; {
+  assert.deepEqual(m.loadConfig({ PORT: &#x27;&#x27;, HOST: &#x27;&#x27;, LOG_LEVEL: &#x27;&#x27;, NODE_ENV: &#x27;&#x27;, DATABASE_URL: &#x27;&#x27; }), m.loadConfig({}));
+});
+
+/** loadConfig が投げた ConfigError の problems */
+function problemsOf(env: Record&lt;string, string&gt;): string[] {
+  try {
+    m.loadConfig(env);
+  } catch (err) {
+    assert.ok(err instanceof m.ConfigError, &#x27;ConfigError を投げる&#x27;);
+    return (err as { problems: string[] }).problems;
+  }
+  assert.fail(&#x27;投げるはず&#x27;);
+}
+
+test(&#x27;間違っている環境変数の名前を、全部集めて ConfigError&#x27;, () =&gt; {
+  assert.deepEqual(problemsOf({ PORT: &#x27;99999&#x27;, LOG_LEVEL: &#x27;verbose&#x27;, NODE_ENV: &#x27;staging&#x27; }), [&#x27;PORT&#x27;, &#x27;LOG_LEVEL&#x27;, &#x27;NODE_ENV&#x27;]);
+  for (const port of [&#x27;0&#x27;, &#x27;1.5&#x27;, &#x27;abc&#x27;, &#x27;-1&#x27;, &#x27;80 &#x27;, &#x27;123456&#x27;]) assert.deepEqual(problemsOf({ PORT: port }), [&#x27;PORT&#x27;], port);
+});
+
+test(&#x27;production では DATABASE_URL が必須。値はエラーの文に書かない&#x27;, () =&gt; {
+  assert.deepEqual(problemsOf({ NODE_ENV: &#x27;production&#x27; }), [&#x27;DATABASE_URL&#x27;]);
+  try {
+    m.loadConfig({ PORT: &#x27;dev-only-password&#x27; });
+  } catch (err) {
+    assert.doesNotMatch(String(err), /dev-only-password/);
+  }
+});
+
+test(&#x27;型: tsc のエラーが無い（config.check.ts の確かめを含む）&#x27;, () =&gt; {
+  assert.deepEqual(typeErrors([file, checkFileOf(file)]), []);
+});
+
+test(&#x27;ルール: Zod で確かめ、型はスキーマから作る。any と as を使っていない&#x27;, () =&gt; {
+  assert.match(code, /from &#x27;zod&#x27;/);
+  assert.match(code, /z\.infer|z\.output/);
+  assert.doesNotMatch(code, /\bany\b/);
+  assert.doesNotMatch(code, /\bas\s+(?!const\b)[A-Za-z]/);
+});</pre></div></details></div>
+<div class="sample" id="f-exercises-config-ts"><h4>exercises/config.ts</h4><pre class="code js" data-cap="exercises/config.ts">// 練習問題2: 第37章の練習問題2の loadConfig を、Zod で書き直してください。要件は README にあります。
+// 確かめ方: node --test config.test.ts
+import { z } from &#x27;zod&#x27;;
+
+// ここに環境変数のスキーマを書く
+
+// Config の型は、スキーマから作る（z.infer）
+export type Config = unknown;
+
+export class ConfigError extends Error {
+  readonly problems: string[];
+
+  constructor(problems: string[]) {
+    super(`設定が正しくありません: ${problems.join(&#x27;, &#x27;)}`);
+    this.name = &#x27;ConfigError&#x27;;
+    this.problems = problems;
+  }
+}
+
+export function loadConfig(env: NodeJS.ProcessEnv): Config {
+  throw new Error(&#x27;まだ書いていません&#x27;);
+}</pre></div>
+<div class="sample" id="f-exercises-fake-repo-ts"><h4>exercises/fake-repo.ts</h4><details class="code-fold"><summary>コードを見る（57 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/fake-repo.ts">// テストの部品: 決まったタスクを返すだけの TaskRepo（練習問題8 のテストが使う）。書き換えなくてよいファイル
+import type { Task, TaskRepo } from &#x27;./task-repo.ts&#x27;;
+
+export function task(id: number, fields: Partial&lt;Task&gt; = {}): Task {
+  return {
+    id,
+    title: `タスク${id}`,
+    status: &#x27;todo&#x27;,
+    dueDate: null,
+    createdAt: &#x27;2026-11-11T00:00:00.000Z&#x27;,
+    updatedAt: &#x27;2026-11-11T00:00:00.000Z&#x27;,
+    version: 1,
+    ...fields,
+  };
+}
+
+/** tasks を持つだけの簡単なリポジトリ。calls に、呼ばれたメソッドと引数を記録する */
+export function createFakeRepo(initial: Task[]): TaskRepo &amp; { calls: unknown[][]; tasks: Task[] } {
+  const tasks = [...initial];
+  const calls: unknown[][] = [];
+  let nextId = Math.max(0, ...tasks.map((t) =&gt; t.id)) + 1;
+  return {
+    tasks,
+    calls,
+    async list(filter = {}) {
+      calls.push([&#x27;list&#x27;, filter]);
+      return tasks.filter((t) =&gt; (filter.status === undefined || t.status === filter.status) &amp;&amp; (filter.dueBefore === undefined || (t.dueDate !== null &amp;&amp; t.dueDate &lt; filter.dueBefore)));
+    },
+    async get(id) {
+      calls.push([&#x27;get&#x27;, id]);
+      return tasks.find((t) =&gt; t.id === id) ?? null;
+    },
+    async create(input) {
+      calls.push([&#x27;create&#x27;, input]);
+      const t = task(nextId++, { title: input.title, status: input.status ?? &#x27;todo&#x27;, dueDate: input.dueDate ?? null });
+      tasks.push(t);
+      return t;
+    },
+    async update(id, patch, options = {}) {
+      calls.push([&#x27;update&#x27;, id, patch, options]);
+      const i = tasks.findIndex((t) =&gt; t.id === id);
+      const current = tasks[i];
+      if (current === undefined) return null;
+      if (options.expectedVersion !== undefined &amp;&amp; options.expectedVersion !== current.version) return null;
+      const next: Task = { ...current, ...patch, version: current.version + 1, updatedAt: &#x27;2026-11-12T00:00:00.000Z&#x27; };
+      tasks[i] = next;
+      return next;
+    },
+    async remove(id) {
+      calls.push([&#x27;remove&#x27;, id]);
+      const i = tasks.findIndex((t) =&gt; t.id === id);
+      if (i === -1) return false;
+      tasks.splice(i, 1);
+      return true;
+    },
+  };
+}</pre></div></details></div>
+<div class="sample" id="f-exercises-predict-ts"><h4>exercises/predict.ts</h4><pre class="code js" data-cap="exercises/predict.ts">// 練習問題4（調べる問題）: 動かす前に、①〜⑧が何と出力されるかを予想してください。README の問いに答えます
+// 確かめ方: node predict.ts
+import { z } from &#x27;zod&#x27;;
+
+const show = (label: string, schema: z.ZodType, value: unknown) =&gt; {
+  const r = schema.safeParse(value);
+  console.log(label, r.success ? JSON.stringify(r.data) : `間違い（${r.error.issues.map((i) =&gt; i.code).join(&#x27;, &#x27;)}）`);
+};
+
+const User = z.object({ name: z.string() });
+show(&#x27;①&#x27;, User, { name: &#x27;alice&#x27;, admin: true });
+show(&#x27;②&#x27;, z.strictObject({ name: z.string() }), { name: &#x27;alice&#x27;, admin: true });
+
+const Num = z.coerce.number();
+show(&#x27;③&#x27;, z.array(Num), [&#x27;12&#x27;, &#x27;&#x27;, &#x27; &#x27;, &#x27;1e3&#x27;, &#x27;0x10&#x27;]);
+show(&#x27;④&#x27;, Num, &#x27;abc&#x27;);
+
+show(&#x27;⑤&#x27;, z.array(z.coerce.boolean()), [&#x27;true&#x27;, &#x27;false&#x27;, &#x27;0&#x27;, &#x27;&#x27;]);
+show(&#x27;⑥&#x27;, z.array(z.stringbool()), [&#x27;true&#x27;, &#x27;false&#x27;, &#x27;0&#x27;, &#x27;yes&#x27;]);
+
+const Limit = z.number().default(20);
+show(&#x27;⑦&#x27;, z.array(Limit), [undefined, 5]);
+show(&#x27;⑧&#x27;, Limit, null);
+
+// ⑨〜⑪ は動かさずに、エディタで型を見る（変数の名前の上にマウスを置く）
+export const Opt = z.object({ a: z.string().optional(), b: z.string().nullable(), c: z.string().nullish() });
+type Opt = z.infer&lt;typeof Opt&gt;; // ⑨
+
+export const Len = z.string().transform((s) =&gt; s.length);
+type LenIn = z.input&lt;typeof Len&gt;; // ⑩
+type LenOut = z.output&lt;typeof Len&gt;; // ⑪
+
+export type Answers = [Opt, LenIn, LenOut];</pre></div>
+<div class="sample" id="f-exercises-problem-check-ts"><h4>exercises/problem.check.ts</h4><pre class="code js" data-cap="exercises/problem.check.ts">// 練習問題5 の型の確かめ（書き換えない）
+import { z } from &#x27;zod&#x27;;
+import type { Equal, Expect } from &#x27;./type-assert.ts&#x27;;
+import { type Problem, type Result, parseOrProblem, toPointer, toProblem } from &#x27;./problem.ts&#x27;;
+
+const NewTask = z.object({ title: z.string(), tags: z.array(z.string()).default([]) });
+export const r = parseOrProblem(NewTask, {});
+export const r2 = parseOrProblem(z.string().transform((s) =&gt; s.length), &#x27;abc&#x27;, 400);
+
+export type Checks = [
+  Expect&lt;Equal&lt;typeof r, Result&lt;{ title: string; tags: string[] }, Problem&gt;&gt;&gt;,
+  Expect&lt;Equal&lt;typeof r2, Result&lt;number, Problem&gt;&gt;&gt;,
+  Expect&lt;Equal&lt;ReturnType&lt;typeof toPointer&gt;, string&gt;&gt;,
+  Expect&lt;Equal&lt;ReturnType&lt;typeof toProblem&gt;, Problem&gt;&gt;,
+];
+
+// @ts-expect-error status は 400 か 422 だけ
+parseOrProblem(NewTask, {}, 500);</pre></div>
+<div class="sample" id="f-exercises-problem-test-ts"><h4>exercises/problem.test.ts</h4><details class="code-fold"><summary>コードを見る（67 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/problem.test.ts">// 練習問題5 のテスト
+// 使い方: node --test problem.test.ts
+//   模範解答を試す: MODULE=../solutions/problem.ts node --test problem.test.ts
+import { test } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import { readFileSync } from &#x27;node:fs&#x27;;
+import path from &#x27;node:path&#x27;;
+import { pathToFileURL } from &#x27;node:url&#x27;;
+import { checkFileOf, typeErrors } from &#x27;./typecheck.ts&#x27;;
+
+const file = path.resolve(import.meta.dirname, process.env.MODULE ?? &#x27;./problem.ts&#x27;);
+const m = await import(pathToFileURL(file).href);
+/** コメントを除いたソース（ルールを確かめるため） */
+const code = readFileSync(file, &#x27;utf8&#x27;).replace(/\/\/.*$/gm, &#x27;&#x27;).replace(/\/\*[\s\S]*?\*\//g, &#x27;&#x27;);
+import { z } from &#x27;zod&#x27;;
+
+z.config(z.locales.ja());
+
+test(&#x27;toPointer&#x27;, () =&gt; {
+  assert.equal(m.toPointer([]), &#x27;&#x27;);
+  assert.equal(m.toPointer([&#x27;title&#x27;]), &#x27;/title&#x27;);
+  assert.equal(m.toPointer([&#x27;tags&#x27;, 1]), &#x27;/tags/1&#x27;);
+  assert.equal(m.toPointer([&#x27;a/b&#x27;, &#x27;x~y&#x27;]), &#x27;/a~1b/x~0y&#x27;);
+  assert.equal(m.toPointer([&#x27;~1&#x27;]), &#x27;/~01&#x27;, &#x27;~ を先に変える&#x27;);
+});
+
+const NewTask = z.strictObject({ title: z.string().min(1), tags: z.array(z.string().min(1)).default([]) });
+
+test(&#x27;toProblem: 422。issue ごとに pointer と detail&#x27;, () =&gt; {
+  const r = NewTask.safeParse({ title: &#x27;&#x27;, tags: [&#x27;a&#x27;, &#x27;&#x27;] });
+  assert.equal(r.success, false);
+  const p = m.toProblem(r.error, 422);
+  assert.deepEqual(
+    { ...p, errors: undefined },
+    { type: &#x27;about:blank&#x27;, title: &#x27;Unprocessable Content&#x27;, status: 422, detail: &#x27;入力が正しくありません&#x27;, errors: undefined },
+  );
+  assert.deepEqual(p.errors.map((e: { pointer: string }) =&gt; e.pointer), [&#x27;/title&#x27;, &#x27;/tags/1&#x27;]);
+  assert.equal(p.errors[0].detail, r.error.issues[0]?.message, &#x27;detail は issue の message&#x27;);
+});
+
+test(&#x27;toProblem: 知らない項目は、1つずつその場所を指す。400 の title&#x27;, () =&gt; {
+  const r = z.object({ meta: z.strictObject({ a: z.string() }) }).strict().safeParse({ x: 1, meta: { a: &#x27;ok&#x27;, b: 1, c: 2 } });
+  assert.equal(r.success, false);
+  const p = m.toProblem(r.error, 400);
+  assert.equal(p.title, &#x27;Bad Request&#x27;);
+  assert.equal(p.status, 400);
+  assert.deepEqual(p.errors.map((e: { pointer: string }) =&gt; e.pointer).toSorted(), [&#x27;/meta/b&#x27;, &#x27;/meta/c&#x27;, &#x27;/x&#x27;]);
+  assert.ok(p.errors.every((e: { detail: string }) =&gt; e.detail === &#x27;知らない項目です&#x27;));
+});
+
+test(&#x27;parseOrProblem&#x27;, () =&gt; {
+  assert.deepEqual(m.parseOrProblem(NewTask, { title: &#x27;a&#x27; }), { ok: true, value: { title: &#x27;a&#x27;, tags: [] } });
+  const bad = m.parseOrProblem(NewTask, null);
+  assert.equal(bad.ok, false);
+  assert.equal(bad.error.status, 422, &#x27;決まりは 422&#x27;);
+  assert.deepEqual(bad.error.errors.map((e: { pointer: string }) =&gt; e.pointer), [&#x27;&#x27;]);
+  assert.equal(m.parseOrProblem(z.number(), &#x27;x&#x27;, 400).error.status, 400);
+});
+
+test(&#x27;型: tsc のエラーが無い（problem.check.ts の確かめを含む）&#x27;, () =&gt; {
+  assert.deepEqual(typeErrors([file, checkFileOf(file)]), []);
+});
+
+test(&#x27;ルール: any と as を使っていない&#x27;, () =&gt; {
+  assert.doesNotMatch(code, /\bany\b/);
+  assert.doesNotMatch(code, /\bas\s+(?!const\b)[A-Za-z]/);
+});</pre></div></details></div>
+<div class="sample" id="f-exercises-problem-ts"><h4>exercises/problem.ts</h4><pre class="code js" data-cap="exercises/problem.ts">// 練習問題5: ZodError を problem+json にする関数と、確かめた後の型を返すジェネリクスの関数を書いてください。要件は README にあります。
+// 確かめ方: node --test problem.test.ts
+import { z } from &#x27;zod&#x27;;
+
+export type FieldError = { pointer: string; detail: string };
+export type Problem = { type: &#x27;about:blank&#x27;; title: string; status: 400 | 422; detail: string; errors: FieldError[] };
+export type Result&lt;T, E&gt; = { ok: true; value: T } | { ok: false; error: E };
+
+export function toPointer(path: readonly PropertyKey[]): string {
+  throw new Error(&#x27;まだ書いていません&#x27;);
+}
+
+export function toProblem(error: z.ZodError, status: 400 | 422): Problem {
+  throw new Error(&#x27;まだ書いていません&#x27;);
+}
+
+// ここに parseOrProblem を書く（引数と戻り値の型も自分で書く）</pre></div>
+<div class="sample" id="f-exercises-query-check-ts"><h4>exercises/query.check.ts</h4><pre class="code js" data-cap="exercises/query.check.ts">// 練習問題3 の型の確かめ（書き換えない）
+import type { Equal, Expect } from &#x27;./type-assert.ts&#x27;;
+import { type ListQuery, type ListQueryResult, parseListQuery } from &#x27;./query.ts&#x27;;
+
+export type Checks = [
+  Expect&lt;Equal&lt;ListQuery, { status?: &#x27;todo&#x27; | &#x27;doing&#x27; | &#x27;done&#x27; | undefined; dueBefore?: string | undefined; limit: number; offset: number }&gt;&gt;,
+  Expect&lt;Equal&lt;Parameters&lt;typeof parseListQuery&gt;, [query: unknown]&gt;&gt;,
+  Expect&lt;Equal&lt;ReturnType&lt;typeof parseListQuery&gt;, ListQueryResult&gt;&gt;,
+];
+
+declare const r: ListQueryResult;
+if (r.ok) {
+  const limit: number = r.value.limit;
+  console.log(limit);
+} else {
+  const names: string[] = r.errors.map((e) =&gt; e.parameter);
+  console.log(names);
+}</pre></div>
+<div class="sample" id="f-exercises-query-test-ts"><h4>exercises/query.test.ts</h4><details class="code-fold"><summary>コードを見る（69 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/query.test.ts">// 練習問題3 のテスト
+// 使い方: node --test query.test.ts
+//   模範解答を試す: MODULE=../solutions/query.ts node --test query.test.ts
+import { test } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import { readFileSync } from &#x27;node:fs&#x27;;
+import path from &#x27;node:path&#x27;;
+import { pathToFileURL } from &#x27;node:url&#x27;;
+import { checkFileOf, typeErrors } from &#x27;./typecheck.ts&#x27;;
+
+const file = path.resolve(import.meta.dirname, process.env.MODULE ?? &#x27;./query.ts&#x27;);
+const m = await import(pathToFileURL(file).href);
+/** コメントを除いたソース（ルールを確かめるため） */
+const code = readFileSync(file, &#x27;utf8&#x27;).replace(/\/\/.*$/gm, &#x27;&#x27;).replace(/\/\*[\s\S]*?\*\//g, &#x27;&#x27;);
+
+/** Express と同じように、URL のクエリを読む（?a=1&amp;a=2 は配列になる） */
+function q(text: string): Record&lt;string, string | string[]&gt; {
+  const out: Record&lt;string, string | string[]&gt; = {};
+  for (const [k, v] of new URLSearchParams(text)) {
+    const prev = out[k];
+    out[k] = prev === undefined ? v : [...(Array.isArray(prev) ? prev : [prev]), v];
+  }
+  return out;
+}
+
+const params = (text: string) =&gt; {
+  const r = m.parseListQuery(q(text));
+  assert.equal(r.ok, false, `${text} は間違いのはず`);
+  return r.errors.map((e: { parameter: string; detail: string }) =&gt; {
+    assert.equal(typeof e.detail, &#x27;string&#x27;);
+    return e.parameter;
+  });
+};
+
+test(&#x27;何も無ければ limit 20・offset 0&#x27;, () =&gt; {
+  assert.deepEqual(m.parseListQuery({}), { ok: true, value: { limit: 20, offset: 0 } });
+});
+
+test(&#x27;全部を読む。数は数にする&#x27;, () =&gt; {
+  assert.deepEqual(m.parseListQuery(q(&#x27;status=done&amp;dueBefore=2026-12-01&amp;limit=5&amp;offset=10&#x27;)), {
+    ok: true,
+    value: { status: &#x27;done&#x27;, dueBefore: &#x27;2026-12-01&#x27;, limit: 5, offset: 10 },
+  });
+  assert.deepEqual(m.parseListQuery(q(&#x27;limit=100&amp;offset=0&#x27;)), { ok: true, value: { limit: 100, offset: 0 } });
+});
+
+test(&#x27;形の違う値は、その名前の間違い&#x27;, () =&gt; {
+  assert.deepEqual(params(&#x27;status=waiting&#x27;), [&#x27;status&#x27;]);
+  assert.deepEqual(params(&#x27;dueBefore=11/11&#x27;), [&#x27;dueBefore&#x27;]);
+  for (const v of [&#x27;0&#x27;, &#x27;101&#x27;, &#x27;abc&#x27;, &#x27;&#x27;, &#x27; 5&#x27;, &#x27;1.5&#x27;, &#x27;-1&#x27;, &#x27;1e2&#x27;]) assert.deepEqual(params(`limit=${encodeURIComponent(v)}`), [&#x27;limit&#x27;], v);
+  assert.deepEqual(params(&#x27;offset=10001&#x27;), [&#x27;offset&#x27;]);
+});
+
+test(&#x27;2回の指定（配列）と知らない名前も間違い。間違いは全部集める&#x27;, () =&gt; {
+  assert.deepEqual(params(&#x27;status=todo&amp;status=done&#x27;), [&#x27;status&#x27;]);
+  assert.deepEqual(params(&#x27;sort=id&amp;page=2&#x27;).toSorted(), [&#x27;page&#x27;, &#x27;sort&#x27;]);
+  assert.deepEqual(params(&#x27;limit=0&amp;status=x&amp;sort=id&#x27;).toSorted(), [&#x27;limit&#x27;, &#x27;sort&#x27;, &#x27;status&#x27;]);
+});
+
+test(&#x27;型: tsc のエラーが無い（query.check.ts の確かめを含む）&#x27;, () =&gt; {
+  assert.deepEqual(typeErrors([file, checkFileOf(file)]), []);
+});
+
+test(&#x27;ルール: Zod で確かめる。z.coerce・any・as を使っていない&#x27;, () =&gt; {
+  assert.match(code, /from &#x27;zod&#x27;/);
+  assert.doesNotMatch(code, /z\.coerce/);
+  assert.doesNotMatch(code, /\bany\b/);
+  assert.doesNotMatch(code, /\bas\s+(?!const\b)[A-Za-z]/);
+});</pre></div></details></div>
+<div class="sample" id="f-exercises-query-ts"><h4>exercises/query.ts</h4><pre class="code js" data-cap="exercises/query.ts">// 練習問題3: 一覧の API のクエリを Zod で確かめる関数を書いてください。要件は README にあります。
+// 確かめ方: node --test query.test.ts
+import { z } from &#x27;zod&#x27;;
+
+// ここにクエリのスキーマを書く
+
+/** 確かめた後のクエリ。スキーマから作る（z.output） */
+export type ListQuery = unknown;
+export type QueryError = { parameter: string; detail: string };
+export type ListQueryResult = { ok: true; value: ListQuery } | { ok: false; errors: QueryError[] };
+
+export function parseListQuery(query: unknown): ListQueryResult {
+  throw new Error(&#x27;まだ書いていません&#x27;);
+}</pre></div>
+<div class="sample" id="f-exercises-route-check-ts"><h4>exercises/route.check.ts</h4><pre class="code js" data-cap="exercises/route.check.ts">// 練習問題6 の型の確かめ（書き換えない）
+import type { RequestHandler } from &#x27;express&#x27;;
+import { z } from &#x27;zod&#x27;;
+import type { Equal, Expect } from &#x27;./type-assert.ts&#x27;;
+import { route } from &#x27;./route.ts&#x27;;
+
+const Id = z.object({ id: z.string().regex(/^[0-9]+$/).transform(Number) });
+const Body = z.object({ title: z.string(), tags: z.array(z.string()).default([]) });
+
+export const h1: RequestHandler = route({ params: Id, body: Body }, async ({ params, query, body }) =&gt; {
+  type _ = [
+    Expect&lt;Equal&lt;typeof params, { id: number }&gt;&gt;,
+    Expect&lt;Equal&lt;typeof query, undefined&gt;&gt;,
+    Expect&lt;Equal&lt;typeof body, { title: string; tags: string[] }&gt;&gt;,
+  ];
+  return { status: 201, body: { id: params.id, ...body }, headers: { location: `/x/${params.id}` } };
+});
+
+export const h2 = route({}, async ({ params, body }, req) =&gt; {
+  type _ = [Expect&lt;Equal&lt;typeof params, undefined&gt;&gt;, Expect&lt;Equal&lt;typeof body, undefined&gt;&gt;];
+  return { status: 204, headers: { &#x27;x-path&#x27;: req.path } };
+});
+
+// @ts-expect-error ハンドラは Reply（status が要る）の Promise を返す
+export const h3 = route({}, async () =&gt; ({ body: 1 }));</pre></div>
+<div class="sample" id="f-exercises-route-test-ts"><h4>exercises/route.test.ts</h4><details class="code-fold"><summary>コードを見る（122 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/route.test.ts">// 練習問題6 のテスト
+// 使い方: node --test route.test.ts
+//   模範解答を試す: MODULE=../solutions/route.ts node --test route.test.ts
+import { test } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import { readFileSync } from &#x27;node:fs&#x27;;
+import type { AddressInfo } from &#x27;node:net&#x27;;
+import path from &#x27;node:path&#x27;;
+import { pathToFileURL } from &#x27;node:url&#x27;;
+import { checkFileOf, typeErrors } from &#x27;./typecheck.ts&#x27;;
+
+const file = path.resolve(import.meta.dirname, process.env.MODULE ?? &#x27;./route.ts&#x27;);
+const m = await import(pathToFileURL(file).href);
+/** コメントを除いたソース（ルールを確かめるため） */
+const code = readFileSync(file, &#x27;utf8&#x27;).replace(/\/\/.*$/gm, &#x27;&#x27;).replace(/\/\*[\s\S]*?\*\//g, &#x27;&#x27;);
+import express, { type ErrorRequestHandler } from &#x27;express&#x27;;
+import { z } from &#x27;zod&#x27;;
+
+/** 応答の JSON。テストでは中の形を自由に確かめたいので、any として受け取る */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const readJson = (res: Response): Promise&lt;any&gt; =&gt; res.json();
+
+const Id = z.object({ id: z.string().regex(/^[1-9][0-9]*$/).transform(Number) });
+const ListQuery = z.strictObject({ limit: z.string().regex(/^[0-9]+$/).transform(Number).pipe(z.number().max(100)).default(20) });
+const NewItem = z.strictObject({ name: z.string().min(1), tags: z.array(z.string()).default([]) });
+
+async function start(t: test.TestContext) {
+  const calls: unknown[] = [];
+  const app = express();
+  app.use(express.json());
+  app.get(&#x27;/items&#x27;, m.route({ query: ListQuery }, async (input: unknown) =&gt; {
+    calls.push(input);
+    return { status: 200, body: input };
+  }));
+  app.get(&#x27;/items/:id&#x27;, m.route({ params: Id }, async (input: unknown) =&gt; {
+    calls.push(input);
+    return { status: 200, body: input };
+  }));
+  app.post(&#x27;/items&#x27;, m.route({ body: NewItem }, async (input: { body: { name: string } }) =&gt; {
+    calls.push(input);
+    if (input.body.name === &#x27;boom&#x27;) throw new Error(&#x27;こわれた&#x27;);
+    return { status: 201, body: input.body, headers: { location: &#x27;/items/7&#x27;, etag: &#x27;&quot;1&quot;&#x27; } };
+  }));
+  app.delete(&#x27;/items/:id&#x27;, m.route({ params: Id }, async () =&gt; ({ status: 204 })));
+  const onError: ErrorRequestHandler = (_err, _req, res, _next) =&gt; {
+    res.status(500).json({ error: &#x27;こわれた&#x27; });
+  };
+  app.use(onError);
+  const server = app.listen(0, &#x27;127.0.0.1&#x27;);
+  await new Promise((resolve) =&gt; server.once(&#x27;listening&#x27;, resolve));
+  t.after(() =&gt; server.close());
+  const { port } = server.address() as AddressInfo;
+  const base = `http://127.0.0.1:${port}`;
+  const post = (body: unknown) =&gt; fetch(`${base}/items`, { method: &#x27;POST&#x27;, headers: { &#x27;content-type&#x27;: &#x27;application/json&#x27; }, body: JSON.stringify(body) });
+  return { base, post, calls };
+}
+
+async function problem(res: Response, status: number) {
+  assert.equal(res.status, status);
+  assert.match(res.headers.get(&#x27;content-type&#x27;) ?? &#x27;&#x27;, /^application\/problem\+json/);
+  const body = await readJson(res);
+  assert.equal(body.type, &#x27;about:blank&#x27;);
+  assert.equal(body.status, status);
+  return body;
+}
+
+test(&#x27;params: 確かめた後の値（数）をハンドラに渡す。だめなら 404（errors 無し）&#x27;, async (t) =&gt; {
+  const { base, calls } = await start(t);
+  const res = await fetch(`${base}/items/12`);
+  assert.equal(res.status, 200);
+  assert.deepEqual(await readJson(res), { params: { id: 12 } }, &#x27;スキーマの無いもの（query・body）は undefined なので、JSON には出ない&#x27;);
+  const bad = await problem(await fetch(`${base}/items/abc`), 404);
+  assert.equal(bad.title, &#x27;Not Found&#x27;);
+  assert.equal(bad.errors, undefined);
+  assert.equal(calls.length, 1, &#x27;だめなときは、ハンドラを呼ばない&#x27;);
+});
+
+test(&#x27;query: 決まりの値も入る。だめなら 400 と errors&#x27;, async (t) =&gt; {
+  const { base } = await start(t);
+  assert.deepEqual(await readJson(await fetch(`${base}/items`)), { query: { limit: 20 } });
+  assert.deepEqual(await readJson(await fetch(`${base}/items?limit=5`)), { query: { limit: 5 } });
+  const bad = await problem(await fetch(`${base}/items?limit=500`), 400);
+  assert.equal(bad.title, &#x27;Bad Request&#x27;);
+  assert.deepEqual(bad.errors.map((e: { pointer: string }) =&gt; e.pointer), [&#x27;/limit&#x27;]);
+  assert.equal(typeof bad.errors[0].detail, &#x27;string&#x27;);
+});
+
+test(&#x27;body: 201・ヘッダ・ボディ。だめなら 422 と errors&#x27;, async (t) =&gt; {
+  const { post, calls } = await start(t);
+  const res = await post({ name: &#x27;ねじ&#x27; });
+  assert.equal(res.status, 201);
+  assert.equal(res.headers.get(&#x27;location&#x27;), &#x27;/items/7&#x27;);
+  assert.equal(res.headers.get(&#x27;etag&#x27;), &#x27;&quot;1&quot;&#x27;);
+  assert.deepEqual(await readJson(res), { name: &#x27;ねじ&#x27;, tags: [] });
+  assert.deepEqual(calls.at(-1), { params: undefined, query: undefined, body: { name: &#x27;ねじ&#x27;, tags: [] } });
+  const bad = await problem(await post({ name: &#x27;&#x27;, tags: [1] }), 422);
+  assert.equal(bad.title, &#x27;Unprocessable Content&#x27;);
+  assert.deepEqual(bad.errors.map((e: { pointer: string }) =&gt; e.pointer), [&#x27;/name&#x27;, &#x27;/tags/0&#x27;]);
+});
+
+test(&#x27;body が undefined なら、ボディ無し&#x27;, async (t) =&gt; {
+  const { base } = await start(t);
+  const res = await fetch(`${base}/items/1`, { method: &#x27;DELETE&#x27; });
+  assert.equal(res.status, 204);
+  assert.equal(await res.text(), &#x27;&#x27;);
+});
+
+test(&#x27;ハンドラが投げたエラーは、エラーのミドルウェアに渡る&#x27;, async (t) =&gt; {
+  const { post } = await start(t);
+  const res = await post({ name: &#x27;boom&#x27; });
+  assert.equal(res.status, 500);
+  assert.deepEqual(await readJson(res), { error: &#x27;こわれた&#x27; });
+});
+
+test(&#x27;型: tsc のエラーが無い（route.check.ts の確かめを含む）&#x27;, () =&gt; {
+  assert.deepEqual(typeErrors([file, checkFileOf(file)]), []);
+});
+
+test(&#x27;ルール: any を使っていない。as は1回まで&#x27;, () =&gt; {
+  assert.doesNotMatch(code, /\bany\b/);
+  assert.ok((code.match(/\bas\s+(?!const\b)[A-Za-z]/g) ?? []).length &lt;= 1, &#x27;as は1回まで&#x27;);
+});</pre></div></details></div>
+<div class="sample" id="f-exercises-route-ts"><h4>exercises/route.ts</h4><pre class="code js" data-cap="exercises/route.ts">// 練習問題6: スキーマで確かめてからハンドラを呼ぶ、型の付いた Express のハンドラを作る関数 route を書いてください。要件は README にあります。
+// 確かめ方: node --test route.test.ts
+import type { Request, RequestHandler } from &#x27;express&#x27;;
+import { z } from &#x27;zod&#x27;;
+
+/** 確かめるもの。どれも省略できる */
+export type Schemas = { params?: z.ZodType; query?: z.ZodType; body?: z.ZodType };
+
+/** ハンドラが受け取るもの。ここを書く（スキーマがあれば確かめた後の型、無ければ undefined） */
+export type Input&lt;S extends Schemas&gt; = { params: unknown; query: unknown; body: unknown };
+
+/** ハンドラが返すもの。body が undefined なら、ボディ無しで返す */
+export type Reply = { status: number; body?: unknown; headers?: Record&lt;string, string&gt; };
+
+export function route&lt;S extends Schemas&gt;(schemas: S, handler: (input: Input&lt;S&gt;, req: Request) =&gt; Promise&lt;Reply&gt;): RequestHandler {
+  throw new Error(&#x27;まだ書いていません&#x27;);
+}</pre></div>
+<div class="sample" id="f-exercises-schemas-check-ts"><h4>exercises/schemas.check.ts</h4><pre class="code js" data-cap="exercises/schemas.check.ts">// 練習問題1 の型の確かめ（書き換えない）
+import type { Equal, Expect } from &#x27;./type-assert.ts&#x27;;
+import type { NewTask, NewTaskInput, Status, Task, TaskPatch } from &#x27;./schemas.ts&#x27;;
+
+export type Checks = [
+  Expect&lt;Equal&lt;Status, &#x27;todo&#x27; | &#x27;doing&#x27; | &#x27;done&#x27;&gt;&gt;,
+  Expect&lt;
+    Equal&lt;Task, { id: number; title: string; status: &#x27;todo&#x27; | &#x27;doing&#x27; | &#x27;done&#x27;; dueDate: string | null; tags: string[]; createdAt: string }&gt;
+  &gt;,
+  Expect&lt;Equal&lt;NewTaskInput, { title: string; status?: &#x27;todo&#x27; | &#x27;doing&#x27; | &#x27;done&#x27; | undefined; dueDate?: string | null | undefined; tags?: string[] | undefined }&gt;&gt;,
+  Expect&lt;Equal&lt;NewTask, { title: string; status: &#x27;todo&#x27; | &#x27;doing&#x27; | &#x27;done&#x27;; dueDate: string | null; tags: string[] }&gt;&gt;,
+  Expect&lt;Equal&lt;TaskPatch, { title?: string | undefined; status?: &#x27;todo&#x27; | &#x27;doing&#x27; | &#x27;done&#x27; | undefined; dueDate?: string | null | undefined }&gt;&gt;,
+];</pre></div>
+<div class="sample" id="f-exercises-schemas-test-ts"><h4>exercises/schemas.test.ts</h4><details class="code-fold"><summary>コードを見る（71 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/schemas.test.ts">// 練習問題1 のテスト
+// 使い方: node --test schemas.test.ts
+//   模範解答を試す: MODULE=../solutions/schemas.ts node --test schemas.test.ts
+import { test } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import { readFileSync } from &#x27;node:fs&#x27;;
+import path from &#x27;node:path&#x27;;
+import { pathToFileURL } from &#x27;node:url&#x27;;
+import { checkFileOf, typeErrors } from &#x27;./typecheck.ts&#x27;;
+
+const file = path.resolve(import.meta.dirname, process.env.MODULE ?? &#x27;./schemas.ts&#x27;);
+const m = await import(pathToFileURL(file).href);
+/** コメントを除いたソース（ルールを確かめるため） */
+const code = readFileSync(file, &#x27;utf8&#x27;).replace(/\/\/.*$/gm, &#x27;&#x27;).replace(/\/\*[\s\S]*?\*\//g, &#x27;&#x27;);
+
+/** safeParse の間違いの場所（path）の一覧 */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const paths = (schema: any, value: unknown): unknown[][] =&gt; {
+  const r = schema.safeParse(value);
+  return r.success ? [] : r.error.issues.map((i: { path: unknown[] }) =&gt; i.path);
+};
+
+const goodTask = { id: 1, title: &#x27;牛乳を買う&#x27;, status: &#x27;todo&#x27;, dueDate: null, tags: [&#x27;家&#x27;], createdAt: &#x27;2026-11-11T09:00:00.000Z&#x27; };
+
+test(&#x27;Task&#x27;, () =&gt; {
+  assert.deepEqual(m.Task.parse(goodTask), goodTask);
+  assert.deepEqual(m.Task.parse({ ...goodTask, dueDate: &#x27;2026-11-20&#x27;, extra: 1 }), { ...goodTask, dueDate: &#x27;2026-11-20&#x27; }, &#x27;知らない項目は取り除く&#x27;);
+  assert.deepEqual(paths(m.Task, { ...goodTask, id: &#x27;1&#x27; }), [[&#x27;id&#x27;]]);
+  assert.deepEqual(paths(m.Task, { ...goodTask, id: 0, title: &#x27;&#x27; }), [[&#x27;id&#x27;], [&#x27;title&#x27;]]);
+  assert.deepEqual(paths(m.Task, { ...goodTask, dueDate: &#x27;2026/11/20&#x27;, createdAt: &#x27;2026-11-11&#x27; }), [[&#x27;dueDate&#x27;], [&#x27;createdAt&#x27;]]);
+  assert.deepEqual(paths(m.Task, { ...goodTask, status: &#x27;waiting&#x27;, tags: [&#x27;a&#x27;, 1] }), [[&#x27;status&#x27;], [&#x27;tags&#x27;, 1]]);
+  assert.deepEqual(paths(m.Status, &#x27;done&#x27;), []);
+});
+
+test(&#x27;NewTask: 省略したものは決まりの値。前後の空白を除く&#x27;, () =&gt; {
+  assert.deepEqual(m.NewTask.parse({ title: &#x27;  本を返す &#x27; }), { title: &#x27;本を返す&#x27;, status: &#x27;todo&#x27;, dueDate: null, tags: [] });
+  assert.deepEqual(m.NewTask.parse({ title: &#x27;a&#x27;, status: &#x27;doing&#x27;, dueDate: &#x27;2026-11-20&#x27;, tags: [&#x27; 家 &#x27;, &#x27;急ぎ&#x27;] }), {
+    title: &#x27;a&#x27;, status: &#x27;doing&#x27;, dueDate: &#x27;2026-11-20&#x27;, tags: [&#x27;家&#x27;, &#x27;急ぎ&#x27;],
+  });
+});
+
+test(&#x27;NewTask: 間違い&#x27;, () =&gt; {
+  assert.deepEqual(paths(m.NewTask, {}), [[&#x27;title&#x27;]]);
+  assert.deepEqual(paths(m.NewTask, { title: &#x27;   &#x27; }), [[&#x27;title&#x27;]], &#x27;空白だけは空と同じ&#x27;);
+  assert.deepEqual(paths(m.NewTask, { title: &#x27;あ&#x27;.repeat(101) }), [[&#x27;title&#x27;]]);
+  assert.deepEqual(paths(m.NewTask, { title: &#x27;a&#x27;, tags: [&#x27;a&#x27;, &#x27; &#x27;] }), [[&#x27;tags&#x27;, 1]]);
+  assert.deepEqual(paths(m.NewTask, { title: &#x27;a&#x27;, tags: [&#x27;あ&#x27;.repeat(21)] }), [[&#x27;tags&#x27;, 0]]);
+  assert.deepEqual(paths(m.NewTask, { title: &#x27;a&#x27;, tags: [&#x27;1&#x27;, &#x27;2&#x27;, &#x27;3&#x27;, &#x27;4&#x27;, &#x27;5&#x27;, &#x27;6&#x27;] }), [[&#x27;tags&#x27;]]);
+  assert.deepEqual(paths(m.NewTask, { title: &#x27;a&#x27;, id: 5 }), [[]], &#x27;知らない項目は間違い（path は []）&#x27;);
+});
+
+test(&#x27;TaskPatch&#x27;, () =&gt; {
+  assert.deepEqual(m.TaskPatch.parse({ dueDate: null }), { dueDate: null });
+  assert.deepEqual(m.TaskPatch.parse({ title: &#x27; b &#x27; }), { title: &#x27;b&#x27; });
+  assert.deepEqual(paths(m.TaskPatch, { title: null }), [[&#x27;title&#x27;]]);
+  assert.deepEqual(paths(m.TaskPatch, { title: &#x27;a&#x27;, version: 2 }), [[]]);
+  const r = m.TaskPatch.safeParse({});
+  assert.equal(r.success, false);
+  assert.equal(r.error.issues[0].message, &#x27;変える項目が1つもありません&#x27;);
+});
+
+test(&#x27;型: tsc のエラーが無い（schemas.check.ts の確かめを含む）&#x27;, () =&gt; {
+  assert.deepEqual(typeErrors([file, checkFileOf(file)]), []);
+});
+
+test(&#x27;ルール: 型はスキーマから作る。any と as を使っていない&#x27;, () =&gt; {
+  assert.match(code, /z\.infer|z\.output/);
+  assert.match(code, /z\.input/);
+  assert.doesNotMatch(code, /\bany\b/);
+  assert.doesNotMatch(code, /\bas\s+(?!const\b)[A-Za-z]/);
+});</pre></div></details></div>
+<div class="sample" id="f-exercises-schemas-ts"><h4>exercises/schemas.ts</h4><pre class="code js" data-cap="exercises/schemas.ts">// 練習問題1: タスクのスキーマを Zod で書き、型をスキーマから作ってください。要件は README にあります。
+// 確かめ方: node --test schemas.test.ts
+import { z } from &#x27;zod&#x27;;
+
+export const Status = z.enum([&#x27;todo&#x27;, &#x27;doing&#x27;, &#x27;done&#x27;]);
+
+// ここに Task・NewTask・TaskPatch のスキーマを書く
+
+export type Status = z.infer&lt;typeof Status&gt;;
+// ここに Task・NewTaskInput・NewTask・TaskPatch の型を書く</pre></div>
+<div class="sample" id="f-exercises-task-repo-ts"><h4>exercises/task-repo.ts</h4><pre class="code js" data-cap="exercises/task-repo.ts">// 練習問題8 で使う、タスクとデータの層（リポジトリ）の型。第37章と同じもの。書き換えなくてよいファイル
+export type Status = &#x27;todo&#x27; | &#x27;doing&#x27; | &#x27;done&#x27;;
+
+export type Task = {
+  id: number;
+  title: string;
+  status: Status;
+  dueDate: string | null; // &#x27;YYYY-MM-DD&#x27;
+  createdAt: string; // ISO 8601（&#x27;2026-11-11T09:00:00.000Z&#x27;）
+  updatedAt: string;
+  version: number;
+};
+
+/** 作るときに渡すもの。status と dueDate は省略できる（&#x27;todo&#x27; と null になる） */
+export type NewTask = { title: string; status?: Status; dueDate?: string | null };
+
+/** 変えるときに渡すもの。渡した項目だけ変える */
+export type TaskPatch = Partial&lt;Pick&lt;Task, &#x27;title&#x27; | &#x27;status&#x27; | &#x27;dueDate&#x27;&gt;&gt;;
+
+/** 一覧の絞り込み。dueBefore は「締め切りがこの日より前」（締め切りの無いものは入らない） */
+export type TaskFilter = { status?: Status; dueBefore?: string };
+
+/** データの層の形。メモリでも PostgreSQL でも、この形にそろえる */
+export interface TaskRepo {
+  /** id の小さい順 */
+  list(filter?: TaskFilter): Promise&lt;Task[]&gt;;
+  /** 無ければ null */
+  get(id: number): Promise&lt;Task | null&gt;;
+  create(input: NewTask): Promise&lt;Task&gt;;
+  /** 無いか、expectedVersion が今の version と違えば null。変えたら version を 1 増やし、updatedAt を今に */
+  update(id: number, patch: TaskPatch, options?: { expectedVersion?: number }): Promise&lt;Task | null&gt;;
+  /** 消したら true、無ければ false */
+  remove(id: number): Promise&lt;boolean&gt;;
+}</pre></div>
+<div class="sample" id="f-exercises-tsconfig-json"><h4>exercises/tsconfig.json</h4><pre class="code js" data-cap="exercises/tsconfig.json">{
+  &quot;extends&quot;: &quot;../../tsconfig.base.json&quot;,
+  &quot;include&quot;: [&quot;.&quot;]
+}</pre></div>
+<div class="sample" id="f-exercises-type-assert-ts"><h4>exercises/type-assert.ts</h4><pre class="code js" data-cap="exercises/type-assert.ts">// 型を確かめる部品（練習問題の *.check.ts が使う）。中身は読まなくてよい
+// Equal&lt;X, Y&gt;: X と Y がまったく同じ型なら true、違えば false
+export type Equal&lt;X, Y&gt; = (&lt;T&gt;() =&gt; T extends X ? 1 : 2) extends &lt;T&gt;() =&gt; T extends Y ? 1 : 2 ? true : false;
+// Expect&lt;T&gt;: T が true でなければ、tsc のエラーになる
+export type Expect&lt;T extends true&gt; = T;</pre></div>
+<div class="sample" id="f-exercises-typecheck-ts"><h4>exercises/typecheck.ts</h4><pre class="code js" data-cap="exercises/typecheck.ts">// テストの部品: TypeScript の型の確かめ（tsc と同じもの）を、テストの中から動かす。書き換えなくてよいファイル
+// typeErrors([ファイル, …]) は、そのファイル（と、そこから import しているファイル）の型のエラーを、文字列の配列で返す
+// 設定は、ファイルのフォルダから上にたどって最初に見つかった tsconfig.json を使う
+import path from &#x27;node:path&#x27;;
+import ts from &#x27;typescript&#x27;;
+
+export function typeErrors(files: string[]): string[] {
+  const dir = path.dirname(files[0] ?? &#x27;.&#x27;);
+  const configPath = ts.findConfigFile(dir, ts.sys.fileExists);
+  if (configPath === undefined) throw new Error(`tsconfig.json が見つかりません: ${dir}`);
+  const { config } = ts.readConfigFile(configPath, ts.sys.readFile);
+  const { options } = ts.parseJsonConfigFileContent(config, ts.sys, path.dirname(configPath));
+  const program = ts.createProgram(files, options);
+  return ts.getPreEmitDiagnostics(program).map((d) =&gt; {
+    const message = ts.flattenDiagnosticMessageText(d.messageText, &#x27;\n&#x27;);
+    if (d.file === undefined || d.start === undefined) return `error TS${d.code}: ${message}`;
+    const { line, character } = d.file.getLineAndCharacterOfPosition(d.start);
+    const name = path.relative(process.cwd(), d.file.fileName);
+    return `${name}(${line + 1},${character + 1}): error TS${d.code}: ${message}`;
+  });
+}
+
+/** basics.ts → 同じフォルダの basics.check.ts */
+export function checkFileOf(file: string): string {
+  return file.replace(/\.ts$/, &#x27;.check.ts&#x27;);
+}</pre></div>
+</article>
+</section>
+  </main>
+</div>
+
+<script src="../../../html-assets/course.js"></script>
+<script src="../../../html-assets/vendor/zod.js"></script>
+<script src="../../../html-assets/vendor/typescript.js"></script>
+<script src="../../../html-assets/vendor/ts-libs.js"></script>
+<script src="../../../html-assets/vendor/ts-types-zod.js"></script>
+<script src="../../../html-assets/ts-lab.js"></script>
+<script src="../../../html-assets/js-lab.js"></script>
+<script src="ch38.js"></script>
+</body>
+</html>

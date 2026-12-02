@@ -1,0 +1,1956 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<!-- この HTML は ch62-cloud-deploy の README.md・exercises・solutions・samples から作ったものです。
+     中身を直すときは、まず Markdown とコードを直し、HTML にも同じ変更を入れてください（html/README.md）。
+     共通の見た目と動きは ../../../html-assets/、この章だけのものは ch62.css・ch62.js にあります。 -->
+<title>第62章 クラウドへのデプロイ</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+JP:wght@400;500;700&family=JetBrains+Mono:wght@400;600&display=swap">
+
+<link rel="stylesheet" href="../../../html-assets/course.css">
+<link rel="stylesheet" href="ch62.css">
+</head>
+<body>
+<header class="top">
+  <div class="top-inner">
+    <div class="crumb">第12部 デプロイと運用 ／ ch62-cloud-deploy</div>
+    <div class="title-row">
+      <h1>第62章 クラウドへのデプロイ</h1>
+      <div class="progress" title="「やった」「できた」に付けた印の数（このブラウザにだけ保存されます）">
+        <span class="bar"><i id="prog-bar"></i></span><span id="prog-text">0 / 0</span>
+      </div>
+    </div>
+    <nav class="tabs" aria-label="ページの切り替え">
+      <a href="#text" data-tab="text">本文</a>
+      <a href="#exercises" data-tab="exercises">練習問題と解答</a>
+      <a href="#samples" data-tab="samples">サンプルのコード</a>
+    </nav>
+  </div>
+</header>
+
+<div class="wrap">
+  <div class="toc-col">
+    <button class="btn toc-toggle" id="toc-toggle" aria-expanded="false" aria-controls="toc">目次を開く</button>
+    <nav class="toc" id="toc" aria-label="目次"><ol id="toc-list"></ol></nav>
+  </div>
+  <main>
+<section class="view" id="view-text" data-view="text">
+<article>
+<h2 id="intro" data-toc="はじめに">はじめに</h2>
+<p class="lead">第61章で、アプリをコンテナのイメージにしました。この章では、それを<strong>インターネットから使える場所</strong>で動かす方法を学びます。中心にするのは <strong>PaaS</strong>（Render・Fly.io など。アプリを置くだけで、サーバの管理を任せられるサービス）です。HTTPS を終わらせるプロキシ、マネージドのデータベースへの接続、独自ドメイン、止めずに新しい版へ入れ替えること、GitHub Actions からのデプロイを、まず自分の Mac の中で小さく作って確かめ、それから本物の PaaS の設定に当てはめます。</p>
+<div class="tbl"><table><tr><th>項目</th><th>内容</th></tr><tr><td>所要時間の目安</td><td>4〜6時間（本物の PaaS に出す8節を除く）</td></tr><tr><td>前提</td><td>第60章（設定・<code>trust proxy</code>・<code>/healthz</code>・<code>SIGTERM</code>）、第61章（Dockerfile）、第2部 第5章（DNS）・第8章（HTTPS と証明書）、第11部 第59章（GitHub Actions）</td></tr><tr><td>この章のゴール</td><td>PaaS がアプリに求めること（<code>PORT</code>・<code>SIGTERM</code>・ヘルスチェック・ディスクに残さない）を説明できる / HTTPS をプロキシで終わらせたとき、アプリが <code>https</code> で来たと分かる仕組みを、手元で確かめられる / <code>DATABASE_URL</code> の <code>sslmode</code> と、接続の数の予算を決められる / 古い版と新しい版が同時に動いても壊れないマイグレーションを書ける / 止めずに新しい版へ入れ替え、だめなら戻せる / テストが通ったら、GitHub Actions からデプロイし、新しい版が動くまで待てる</td></tr></table></div>
+<div class="tbl"><table><tr><th>フォルダ</th><th>中身</th></tr><tr><td><a href="#samples">samples/</a></td><td>PaaS で動かす形のアプリ、HTTPS を終わらせるプロキシ、切り替えるプロキシ、<code>render.yaml</code>・<code>fly.toml</code>・<code>deploy.yml</code> の例</td></tr><tr><td><a href="#exercises">exercises/</a></td><td>練習問題（テストで確かめる）</td></tr><tr><td><a href="#exercises">solutions/</a></td><td>模範解答</td></tr></table></div>
+<div class="note">
+<span class="note-title">このページの使い方</span>
+<ul>
+<li>このページは、章の <code>README.md</code>・練習問題・模範解答・サンプルを1つにまとめ、<strong>動く図</strong>、<strong>試せる部品</strong>、<strong>実行結果の再生</strong>を足したものです。黒い枠の「ターミナル」は、<b>▶ 動かす</b>を押すと、コマンドを打って結果が出る様子を再生します。本物ではないので、<strong>実際の Mac のターミナルでも必ず打ってください</strong>。</li>
+<li>「手を動かす」と練習問題には印（<b>やった</b> / <b>できた</b>）を付けられます。印はこのブラウザにだけ保存されます。</li>
+<li>「式と結果」の表は、<b>予想してから押す</b>で結果が出ます。先に自分で予想するか、REPL に打ってから押してください。</li>
+<li>点線が付いた語に触れると、短い説明が出ます。上のタブの「用語集」で一覧を見られます。</li>
+<li>広い画面では、タブの右の<b>本文と並べて見る</b>で、左に本文、右に練習問題を並べられます。</li>
+</ul>
+</div>
+<div class="note tip"><span class="note-title">読み方</span><ul><li>この章のコマンドは、<code>~/dev/part12/ch62-cloud-deploy/</code> で実行します（<code>cd ~/dev/part12/ch62-cloud-deploy</code>）。</li><li>使うポート: アプリ <strong>9827</strong>、HTTPS のプロキシ <strong>9828</strong>（http は <strong>9829</strong>）、6節の切り替えのプロキシ <strong>9820</strong>、古い版と新しい版 <strong>9821</strong>・<strong>9822</strong>、2節の練習 <strong>9826</strong>。</li><li>4節は、第6部の <code>compose.yaml</code> の PostgreSQL（127.0.0.1:5433）を使います（<code>(cd ~/dev/part06 &amp;&amp; docker compose up -d --wait)</code>）。</li><li>本物の PaaS（Render）に出す8節は、<strong>お金がかかることがあり、アカウントが要る</strong>ので、読むだけでもかまいません。執筆の環境からは、Render・Fly.io・GitHub Actions を動かしていません。手元で確かめたのは、1〜7節の「手を動かす」と、YAML として読めることだけです。PaaS の画面・項目の名前・値段は変わりやすいので、<strong>必ず公式で確認</strong>してください。</li></ul></div>
+<h3 id="later">この章で学ぶことを、後でどこで使うか</h3>
+<div class="tbl"><table><tr><th>この章で学ぶこと</th><th>後で使う場面</th></tr><tr><td>PaaS がアプリに求めること（2節）</td><td>第64章（ワーカーを別のサービスとして置く）、成果物</td></tr><tr><td>HTTPS をプロキシで終わらせる・<code>__Host-</code>・HSTS（3節）</td><td>第65章（CDN も同じ形のプロキシ）、成果物（本番の Cookie）</td></tr><tr><td><code>DATABASE_URL</code>・接続の予算・足してから消すマイグレーション（4節）</td><td>第66章（台数を増やす）、成果物（マイグレーション 005）</td></tr><tr><td>止めずに入れ替える・戻す（6節）</td><td>第66章（ロードバランサ）、成果物</td></tr><tr><td>GitHub Actions でデプロイ（7節）</td><td>成果物（<code>deploy.yml</code>）、第13部</td></tr></table></div>
+<h2 id="s1" data-toc="1. PaaS とデプロイの流れ">1. PaaS とデプロイの流れ</h2>
+<p><strong>デプロイ</strong>（deploy）は、新しい版のアプリを、本番で動かすことです。置き場所には、大きく3つの選び方があります。</p>
+<div class="tbl"><table><tr><th>置き場所</th><th>自分ですること</th><th>例（執筆時点）</th></tr><tr><td>仮想マシン（VM）</td><td>OS の更新、Node.js を入れる、見張り役、HTTPS の証明書、ファイアウォール…全部</td><td>AWS EC2、さくらの VPS</td></tr><tr><td><strong>PaaS</strong>（Platform as a Service）</td><td>アプリ（か Dockerfile）を渡す。動かす・HTTPS・ログ・起動し直しは任せる</td><td>Render、Fly.io、Railway、Heroku、Google Cloud Run</td></tr><tr><td>サーバーレスの関数</td><td>1つの頼みを処理する関数を渡す。プロセスを動かし続けない</td><td>AWS Lambda、Vercel Functions</td></tr></table></div>
+<p>この教材のアプリは、プロセスを動かし続け（SSE やキューのワーカー）、PostgreSQL と Redis を使うので、<strong>PaaS</strong> で動かします。</p>
+<p><strong>Flask では</strong>: Heroku の時代から、リポジトリに <code>Procfile</code> という1行のファイル（<code>web: gunicorn app:app</code>）を置くと、Heroku がそれを読んで、gunicorn（Python の本番のサーバ）を起動しました。今の PaaS も考え方は同じで、「何を build して、何を起動するか」を渡すと、あとは PaaS が動かします。Node.js では、<code>Procfile</code> の代わりに Dockerfile（第61章）を渡すのがいちばん確かです（どこでも同じイメージになるため）。</p>
+<p>PaaS のデプロイは、どれもおおよそ次の流れです。</p>
+<div class="tbl"><table><tr><th>段階</th><th>すること</th><th>この章の節</th></tr><tr><td><strong>build</strong></td><td>リポジトリから、イメージを作る（<code>docker build</code>）。秘密の値は使わない</td><td>第61章</td></tr><tr><td><strong>release</strong></td><td>イメージと設定（環境変数）を組み合わせる。マイグレーションを1回だけ流す</td><td>4.3節</td></tr><tr><td><strong>run</strong></td><td>コンテナを起動し、ヘルスチェックが通ったら、客の頼みを回す。古い版に <code>SIGTERM</code> を送る</td><td>2・6節</td></tr></table></div>
+<p>build と run を分けるのは、<strong>同じイメージを、設定だけ変えて</strong>ステージングと本番で動かせるようにするためです（第60章 2節の「設定は環境変数から」）。</p>
+<h2 id="s2" data-toc="2. PaaS がアプリに求めること">2. PaaS がアプリに求めること</h2>
+<p>PaaS は、たくさんの客のアプリを、同じ機械で動かします。だから、アプリにいくつかの約束を求めます。</p>
+<div class="tbl"><table><tr><th>約束</th><th>なぜ</th><th>このアプリでは</th></tr><tr><td>環境変数 <code>PORT</code> の番号で待つ</td><td>待つ番号は PaaS が決める</td><td><code>Number(process.env.PORT ?? 9827)</code></td></tr><tr><td><code>0.0.0.0</code> で待つ</td><td>プロキシは、コンテナの外から来る（第61章 2.3節）</td><td>Dockerfile の <code>ENV HOST=0.0.0.0</code></td></tr><tr><td><code>SIGTERM</code> で、処理中の頼みを終えてから止まる</td><td>デプロイのたび、台数を減らすたびに止められる（第60章 5節）</td><td><code>process.on(&#x27;SIGTERM&#x27;, …)</code></td></tr><tr><td>ヘルスチェックに答える</td><td>新しい版に客を回してよいかを決める（6節）</td><td><code>/healthz</code>・<code>/readyz</code>（第60章 8節）</td></tr><tr><td><strong>ディスクに残さない</strong></td><td>コンテナは、デプロイのたびに新しく作られる。前のコンテナに書いたファイルは消える</td><td>アップロードはオブジェクトストレージへ（第63章）</td></tr><tr><td>ログは標準出力へ</td><td>PaaS がまとめて見せる（第66章）</td><td>pino（第5部 第26章）</td></tr></table></div>
+<p>最後の2つは、<strong>ステートレス</strong>（stateless。プロセスの中にも、ディスクにも、なくして困るものを持たない）と呼ばれます。メモリのセッション（第10部の MemoryStore）も、台数を増やすと困るので、PostgreSQL や Redis に置きます。</p>
+<h3 id="s2-1">2.1 手を動かす: <code>PORT</code> で待つ</h3>
+<p><a href="#f-samples-app-ts">samples/app.ts</a> は、この章で使う小さなアプリです。まず <code>PORT</code> を変えて起動してみます。</p>
+<div class="sim" data-sim="te-s2-1-1"></div>
+<p>別のターミナルで:</p>
+<div class="sim" data-sim="te-s2-1-2"></div>
+<p><code>Ctrl+C</code> で止めます。アプリの中心は、次の数行です。</p>
+<pre class="code js" data-cap="TypeScript">const production = process.env.NODE_ENV === &#x27;production&#x27;;
+const port = Number(process.env.PORT ?? 9827);
+const host = process.env.HOST ?? &#x27;127.0.0.1&#x27;;
+// Render は、build したコミットを RENDER_GIT_COMMIT に入れて渡す（執筆時点。7節）
+const version = process.env.APP_VERSION ?? process.env.RENDER_GIT_COMMIT ?? &#x27;dev&#x27;;
+
+if (production &amp;&amp; (process.env.SESSION_SECRET ?? &#x27;&#x27;).length &lt; 32) {
+  console.error(&#x27;設定の間違い: SESSION_SECRET がありません（32 文字以上）&#x27;);
+  process.exit(1);
+}</pre>
+<div class="tbl"><table><tr><th>行</th><th>意味</th></tr><tr><td><code>process.env.PORT ?? 9827</code></td><td>PaaS が <code>PORT</code> を渡せばその番号、無ければ開発の番号</td></tr><tr><td><code>process.env.HOST ?? &#x27;127.0.0.1&#x27;</code></td><td>開発では Mac の中だけ。コンテナでは Dockerfile で <code>0.0.0.0</code> にする</td></tr><tr><td><code>APP_VERSION ?? RENDER_GIT_COMMIT</code></td><td>今どの版が動いているかを、<code>/version</code> で答える（6・7節で使う）</td></tr><tr><td><code>SESSION_SECRET</code> が無ければ <code>exit(1)</code></td><td>本番で必須の値が無ければ起動しない（第60章 2.2節）。6.3節で、わざと起動しない版を作るのに使う</td></tr></table></div>
+<h2 id="s3" data-toc="3. HTTPS はプロキシで終わる">3. HTTPS はプロキシで終わる</h2>
+<p>PaaS では、ブラウザとの HTTPS は、PaaS の<strong>ロードバランサ</strong>（たくさんのアプリの前に立つリバースプロキシ）が終わらせます。証明書を持つのもロードバランサで、アプリには、ほどいた後の HTTP で渡されます（第60章 7節）。</p>
+<pre class="code sh">ブラウザ ──HTTPS──▶ PaaS のロードバランサ ──HTTP + X-Forwarded-Proto: https──▶ アプリ（PORT）</pre>
+<p>この節では、ロードバランサの代わりを <a href="#f-samples-tls-proxy-ts">samples/tls-proxy.ts</a> で作り、アプリから何が見えるかを確かめます。</p>
+<h3 id="s3-1">3.1 手を動かす: 練習用の証明書を作る</h3>
+<p>第2部 第8章 5.1節と同じく、<strong>openssl</strong>（証明書や鍵を扱うコマンド。Mac に最初から入っている）で、自分で署名した証明書を作ります。オプションの意味は、<a href="#f-samples-make-cert-sh">samples/make-cert.sh</a> のコメントに書いてあります。</p>
+<div class="sim" data-sim="te-s3-1-1"></div>
+<p><code>certs/key.pem</code> は秘密鍵です。練習用でも、Git に入れません（<code>.gitignore</code> に <code>certs/</code> を書きます）。</p>
+<h3 id="s3-2">3.2 手を動かす: HTTPS のプロキシの後ろでアプリを動かす</h3>
+<p>ターミナルを3つ使います。1つ目でアプリを、本番のつもりで起動します。</p>
+<div class="sim" data-sim="te-s3-2-1"></div>
+<p>2つ目でプロキシを起動します。</p>
+<div class="sim" data-sim="te-s3-2-2"></div>
+<p>3つ目で、まず http に送ってみます。</p>
+<div class="sim" data-sim="te-s3-2-3"></div>
+<p>http で来たものは、<code>308</code> で https へ送り直されます。308 は、301 と違い、<strong>メソッドとボディをそのままにして</strong>送り直させる番号です（第2部 第7章 4節）。次に https へ送ります。</p>
+<div class="sim" data-sim="te-s3-2-4"></div>
+<div class="tbl"><table><tr><th>オプション</th><th>意味</th></tr><tr><td><code>--cacert certs/cert.pem</code></td><td>この証明書を「信じてよい発行元」として使う。付けないと、自分で署名した証明書なので <code>curl: (60) SSL certificate problem: self-signed certificate</code> で断られる</td></tr></table></div>
+<p><code>strict-transport-security</code>（<strong>HSTS</strong>。第2部 第8章 7.2節）が付きました。アプリは、HTTPS で来たときだけ、これを付けます。ヘッダの名前が小文字なのは、プロキシの <code>res.writeHead(…, up.headers)</code> が、Node.js が小文字にした名前で書き直すためです（HTTP のヘッダの名前は、大文字と小文字を区別しません）。</p>
+<p>ログインのつもりで POST します。</p>
+<div class="sim" data-sim="te-s3-2-5"></div>
+<p>アプリへ届いたのは HTTP なのに、<code>req.secure</code> が <code>true</code>、<code>req.protocol</code> が <code>https</code> です。<code>trust proxy</code> を 1 にしているので、Express がプロキシの付けた <code>X-Forwarded-Proto: https</code> を信じたからです（第60章 7.1節）。Cookie は <code>__Host-sid</code>（<code>Secure</code> が必須で、<code>Path=/</code> だけ、<code>Domain</code> を付けられない名前。第4部 第22章 2.2節）になりました。</p>
+<p>最後に、プロキシを通さず、アプリへ直接 POST します。</p>
+<div class="sim" data-sim="te-s3-2-6"></div>
+<p>直接来たので <code>secure</code> は <code>false</code> で、HSTS も付きません。PaaS では、アプリの番号はロードバランサからしか届かないので、こうはなりません。<strong>アプリの番号を、外に出さない</strong>ことが、<code>trust proxy</code> を信じてよい前提です。</p>
+<div class="tbl"><table><tr><th>確かめたこと</th><th>本番で、だれがするか</th></tr><tr><td>http → https の 308</td><td>PaaS の設定（Render は自動。Fly.io は <code>force_https = true</code>）</td></tr><tr><td>証明書と HTTPS</td><td>PaaS のロードバランサ（5節で、独自ドメインの証明書も自動で作る）</td></tr><tr><td><code>X-Forwarded-Proto</code> を付ける</td><td>PaaS のロードバランサ</td></tr><tr><td><code>trust proxy</code>・<code>Secure</code>・<code>__Host-</code>・HSTS</td><td><strong>アプリ</strong>（自分で書く）</td></tr></table></div>
+<p>HSTS の <code>max-age=300</code> は5分です。最初は短くして、HTTPS で全部動くことを確かめてから、1年（<code>31536000</code>）に延ばします。長くしてから http に戻す必要が出ると、ブラウザが覚えている間、その客は入れなくなるからです。</p>
+<p>確かめたら、アプリとプロキシを <code>Ctrl+C</code> で止めます。</p>
+<h2 id="s4" data-toc="4. マネージドのデータベース">4. マネージドのデータベース</h2>
+<p>PaaS には、たいてい<strong>マネージドのデータベース</strong>（PostgreSQL の起動・バックアップ・更新を任せられるもの）もあります。アプリには、つなぎ先が1つの URL（<code>DATABASE_URL</code>）で渡されます。</p>
+<pre class="code sh">postgres://ユーザー:パスワード@ホスト:5432/データベース?sslmode=verify-full</pre>
+<h3 id="s4-1">4.1 手を動かす: <code>sslmode</code> で何が変わるか</h3>
+<p>マネージドのデータベースは、たいてい暗号化（TLS）した接続しか受け付けません。暗号化するかは、URL の <strong><code>sslmode</code></strong> で決めます。<a href="#f-samples-db-check-ts">samples/db-check.ts</a> で、手元の PostgreSQL（暗号化に対応していない）につないでみます。</p>
+<div class="sim" data-sim="te-s4-1-1"></div>
+<p>URL を <code>&#x27;…&#x27;</code> で囲むのは、<code>?</code> を zsh に特別な文字として読まれないようにするためです。<code>sslmode=require</code> も試します。</p>
+<div class="sim" data-sim="te-s4-1-2"></div>
+<div class="tbl"><table><tr><th><code>sslmode</code></th><th>pg 8.23 での意味（執筆時点）</th></tr><tr><td>書かない・<code>disable</code></td><td>暗号化しない。手元の開発用</td></tr><tr><td><code>prefer</code>・<code>require</code>・<code>verify-ca</code></td><td>今は <code>verify-full</code> と同じ。<strong>pg 9 で弱い意味（相手の証明書を確かめない）に変わる</strong>と警告が出る</td></tr><tr><td><code>verify-full</code></td><td>暗号化し、相手の証明書が信じてよい発行元のもので、名前もホストと合うかを確かめる。本番はこれ</td></tr><tr><td><code>no-verify</code></td><td>暗号化するが、証明書を確かめない（pg だけの書き方）。中間者攻撃を防げない</td></tr></table></div>
+<p>マネージドのデータベースの証明書が、Node.js が最初から信じている発行元のものでなければ、PaaS が配る CA の証明書を <code>NODE_EXTRA_CA_CERTS</code>（第2部 第8章 5.4節）で渡します。PaaS の中の道（Render の「内部の URL」など）でつなぐときは、暗号化が要らないこともあります。どれを使うかは、<strong>必ず PaaS の説明で確認</strong>します。</p>
+<h3 id="s4-2">4.2 接続の数の予算</h3>
+<p>PostgreSQL が受け付ける接続の数には上限（<code>max_connections</code>）があり、小さなプランでは 100 より少ないこともあります。アプリの <code>Pool</code> の <code>max</code>（第6部 第32章 5節）は、この上限から逆算します。</p>
+<pre class="code sh">1 プロセスの Pool の max ≦ （上限 − 管理用に残す数 − ほかで使う数） ÷ （台数 × 1台のプロセスの数）</pre>
+<p>デプロイの間は、<strong>古い版と新しい版が同時に動く</strong>（6節）ので、台数が2倍あるとして数えます。上限 100、管理用 3、マイグレーションや psql で 5、アプリ 2 台なら、ふだんは 46、デプロイの重なりを入れると 23 までです。台数を増やすほど、1台の <code>max</code> は小さくなります（練習問題3）。足りなくなったら、データベースのプランを上げるか、PgBouncer のような<strong>接続をまとめるもの</strong>を前に置きます（PaaS のプランに付いていることもあります）。</p>
+<h3 id="s4-3">4.3 マイグレーションは、いつ流すか</h3>
+<p>マイグレーション（第6部 第32章 8.1節）は、新しい版が動き始める<strong>前に、1回だけ</strong>流します。</p>
+<div class="tbl"><table><tr><th>流し方</th><th>良い・悪い</th></tr><tr><td>アプリの起動のたびに流す</td><td>台数が増えると、同時に何台も流そうとする（第6部の成果物は、アドバイザリロックで1台ずつにしている）</td></tr><tr><td><strong>release の段階で1回</strong>（Render の <code>preDeployCommand</code>、Fly.io の <code>release_command</code>）</td><td>新しい版を起動する前に流れ、失敗したらデプロイが止まる。ふつうはこれ</td></tr></table></div>
+<p>ここで大事なのは、マイグレーションが流れた後、<strong>新しい版に入れ替わるまでの間、古い版が新しい表で動く</strong>ことです（6節）。だから、マイグレーションは「古い版でも、新しい版でも動く」形にします。列の名前を <code>title</code> から <code>name</code> に変えたいなら、1回のデプロイで <code>RENAME</code> せず、何回かに分けます。</p>
+<div class="tbl"><table><tr><th>回</th><th>マイグレーション</th><th>アプリ</th></tr><tr><td>1（<strong>足す</strong>: expand）</td><td><code>ADD COLUMN name text</code>（NULL を許す）</td><td><code>title</code> と <code>name</code> の両方に書き、<code>title</code> から読む</td></tr><tr><td>2（<strong>移す</strong>）</td><td><code>UPDATE tasks SET name = title WHERE name IS NULL</code></td><td><code>name</code> から読む</td></tr><tr><td>3（<strong>消す</strong>: contract）</td><td><code>DROP COLUMN title</code></td><td><code>name</code> だけを使う</td></tr></table></div>
+<p>どの回でも、1つ前の版のアプリが、新しい表で動きます。だめだったときに1つ前の版に<strong>戻す</strong>（6.4節）こともできます。ほかにも、止めずにデプロイできない書き方があります。</p>
+<div class="tbl"><table><tr><th>書き方</th><th>何が起きるか</th><th>代わりに</th></tr><tr><td><code>DROP COLUMN</code>・<code>DROP TABLE</code></td><td>古い版が、まだその列を使っている</td><td>使わなくなった版を出した後のデプロイで消す</td></tr><tr><td><code>RENAME</code></td><td>古い版は古い名前を使っている</td><td>上の3回に分ける</td></tr><tr><td><code>ADD COLUMN … NOT NULL</code>（<code>DEFAULT</code> なし）</td><td>古い版の <code>INSERT</code> が、その列を書かないので失敗する</td><td><code>DEFAULT</code> を付けるか、NULL を許して足す</td></tr><tr><td><code>ALTER COLUMN … TYPE</code></td><td>表を書き直す間、読み書きが止まる</td><td>新しい列を足して移す</td></tr><tr><td><code>CREATE INDEX</code></td><td>作り終わるまで、書き込みが止まる</td><td><code>CREATE INDEX CONCURRENTLY</code>（トランザクションの中では使えないので、そのマイグレーションだけトランザクションの外で流す）</td></tr></table></div>
+<p>この表を、プログラムで点検するのが練習問題7です。</p>
+<h2 id="s5" data-toc="5. 独自ドメイン">5. 独自ドメイン</h2>
+<p>PaaS は、最初に <code>task-app.onrender.com</code> のような名前をくれます。自分のドメイン（<code>app.example.com</code>）で公開するには、<strong>DNS</strong>（第2部 第5章）に、その名前を PaaS に向けるレコードを足します。</p>
+<div class="tbl"><table><tr><th>レコード</th><th>書くもの</th><th>使う場面</th></tr><tr><td><code>CNAME</code></td><td>別の名前（<code>task-app.onrender.com</code>）</td><td><code>app.example.com</code> のようなサブドメイン。PaaS 側で IP アドレスが変わっても追いかけられる</td></tr><tr><td><code>A</code>・<code>AAAA</code></td><td>IPv4・IPv6 のアドレス</td><td><code>example.com</code> そのもの（<strong>apex</strong>。DNS の決まりで CNAME を置けない）。PaaS が教えるアドレスを書く。DNS のサービスによっては、apex にも CNAME のように書ける「ALIAS」「ANAME」がある</td></tr><tr><td><code>TXT</code></td><td>文字列</td><td>ドメインの持ち主であることを PaaS に示す（PaaS が値を教える）</td></tr></table></div>
+<p>設定した後は、<code>dig</code>（第2部 第5章 5節）で確かめます。次は、架空の名前とアドレスでの<strong>出力例</strong>です。</p>
+<div class="sim" data-sim="te-s5-1"></div>
+<p>DNS が向いたら、PaaS は、<strong>ACME</strong>（Let&#x27;s Encrypt などが使う、証明書を自動で発行する仕組み）で、そのドメインの証明書を自動で作り、期限の前に自動で更新します。自分で証明書を買ったり、置いたりはしません。</p>
+<p>HSTS の <code>preload</code>（ブラウザに最初から「このドメインは HTTPS だけ」と組み込んでもらう登録）は、取り消すのに何か月もかかります。サブドメインも含めて全部が HTTPS で動くと確かめるまで、申し込みません。</p>
+<h2 id="s6" data-toc="6. 止めずに新しい版へ入れ替える">6. 止めずに新しい版へ入れ替える</h2>
+<p>デプロイのたびにアプリを止めると、その間の客の頼みは失敗します。PaaS は、次の順で入れ替えます（<strong>ブルーグリーン</strong>や<strong>ローリング</strong>と呼ばれるやり方の、いちばん簡単な形）。</p>
+<ol><li>古い版を動かしたまま、新しい版を起動する</li><li>新しい版のヘルスチェックが通るまで待つ。通らなければ、ここでやめる（古い版のまま）</li><li>客の頼みを、新しい版に回し始める</li><li>古い版に <code>SIGTERM</code> を送る。古い版は、処理中の頼みを終えてから止まる</li></ol>
+<p>ここでは、ロードバランサの代わりに <a href="#f-samples-switch-ts">samples/switch.ts</a> を使い、手で入れ替えてみます。<code>switch.ts</code> は、9820 で受けた頼みを、今の行き先（最初は 9821）へ渡すだけのプロキシで、<code>POST /__switch/9822</code> で行き先を替えます。</p>
+<h3 id="s6-1">6.1 手を動かす: 止めてから起動すると</h3>
+<p>ターミナルを4つ使います。1つ目で古い版（v1）を、2つ目で <code>switch.ts</code> を起動します（それぞれ別のターミナルで）。</p>
+<pre class="code sh">$ PORT=9821 APP_VERSION=v1 node samples/app.ts
+$ node samples/switch.ts</pre>
+<p>3つ目で <a href="#f-samples-poll-ts">samples/poll.ts</a> を動かします。客の代わりに、<code>/version</code> を 50 ミリ秒ごとに聞き続け、1秒ごとに「どの版が何回・失敗が何回」を書きます。</p>
+<div class="sim" data-sim="te-s6-1-1"></div>
+<p>まず、止めてから起動するやり方を試します。1つ目のターミナルで <code>Ctrl+C</code> を押して v1 を止め、すぐに同じ番号で v2 を起動します。</p>
+<pre class="code sh">$ PORT=9821 APP_VERSION=v2 node samples/app.ts</pre>
+<p><code>poll.ts</code> には、こう出ました。</p>
+<pre class="code sh">14:04:53 v1=2 失敗502=4 v2=12
+14:04:54 v2=20</pre>
+<p>止めてから v2 が待ち始めるまでの間に、4回失敗しました（<code>switch.ts</code> が、つながらないので 502 を返した）。起動に時間がかかるアプリほど、失敗は増えます。</p>
+<h3 id="s6-2">6.2 手を動かす: 起動してから切り替えると</h3>
+<p>最初からやり直します。1つ目のターミナルの v2 を <code>Ctrl+C</code> で止め、v1 を 9821 でもう一度起動します（<code>switch.ts</code> と <code>poll.ts</code> は動かしたままでかまいません）。</p>
+<pre class="code sh">$ PORT=9821 APP_VERSION=v1 node samples/app.ts</pre>
+<p>今度は v1 を動かしたまま、4つ目のターミナルで、新しい版 v2 を<strong>別の番号</strong> 9822 で起動します。</p>
+<pre class="code sh">$ PORT=9822 APP_VERSION=v2 node samples/app.ts</pre>
+<p>新しい版のヘルスチェックを確かめてから、行き先を替えます。</p>
+<div class="sim" data-sim="te-s6-2-1"></div>
+<p>最後に、古い版（1つ目のターミナル）を <code>Ctrl+C</code> で止めます。PaaS なら <code>SIGTERM</code> を送るところです（<code>Ctrl+C</code> は <code>SIGINT</code> ですが、<code>app.ts</code> を止めるのは、どちらも同じ）。<code>poll.ts</code> には、こう出ました。</p>
+<pre class="code sh">14:04:59 v1=19
+14:05:00 v1=3 v2=16
+14:05:01 v2=19</pre>
+<p>失敗は 0 回です。切り替えの途中で処理中だった頼みも、古い版が最後まで答えます（<code>server.close()</code> は、処理中の頼みを待つ。第4部 第17章 7節）。</p>
+<div class="fig stepper" id="switch-fig">
+  <div class="fig-title"><span>起動してから切り替える（6.2節）</span><span class="steps"></span></div>
+  <div class="lanes">
+    <div class="lane"><div class="lane-h">客（poll.ts）</div>
+      <span class="ev c" data-s="1">v1 が答える</span>
+      <span class="ev c" data-s="3">v1 が答える（v2 はまだ使わない）</span>
+      <span class="ev good" data-s="4">v2 が答える。失敗 0 回</span>
+    </div>
+    <div class="lane"><div class="lane-h">switch.ts（9820）</div>
+      <span class="ev s" data-s="1">行き先: 9821</span>
+      <span class="ev s" data-s="4">POST /__switch/9822 → 行き先: 9822</span>
+    </div>
+    <div class="lane"><div class="lane-h">古い版 v1（9821）</div>
+      <span class="ev p" data-s="1">動いている</span>
+      <span class="ev p" data-s="5">SIGTERM（Ctrl+C）→ 処理中を終えて止まる</span>
+    </div>
+    <div class="lane"><div class="lane-h">新しい版 v2（9822）</div>
+      <span class="ev p" data-s="2">別の番号で起動</span>
+      <span class="ev good" data-s="3">/healthz が {"status":"ok"}</span>
+    </div>
+  </div>
+  <div class="caption"></div>
+  <ol class="caps" hidden>
+    <li>客の頼みは、<code>switch.ts</code>（ロードバランサの代わり）を通って、古い版 v1 に届いています。</li>
+    <li>v1 を動かしたまま、新しい版 v2 を<strong>別の番号</strong>（9822）で起動します。</li>
+    <li>v2 のヘルスチェックが通るのを確かめます。通らなければ、ここでやめます（6.3節。客は v1 のまま）。</li>
+    <li>行き先を 9822 に替えます。これから届く頼みは v2 が答えます。</li>
+    <li>最後に v1 を止めます。<code>server.close()</code> は処理中の頼みを待つので、切り替えの途中の頼みも v1 が最後まで答えます。PaaS は、この順番を自動でします。</li>
+  </ol>
+</div>
+<h3 id="s6-3">6.3 手を動かす: 新しい版が起動しないとき</h3>
+<p>新しい版に設定の付け忘れがあったら、どうなるでしょう。今は 9822 の v2 に客が回っていて、9821 は空いています。<code>SESSION_SECRET</code> を渡さずに、本番の版 v3 を 9821 で起動してみます。</p>
+<div class="sim" data-sim="te-s6-3-1"></div>
+<p>ヘルスチェックが通らないので、切り替えません。客は v2 のまま、何も気づきません（<code>poll.ts</code> は <code>v2=…</code> を出し続けます）。第60章 2.2節で「必須の値が無ければ、起動のときに落ちる」ようにしたのは、このためです。起動した後でしばらくしてから落ちる版だと、切り替えた後に壊れます。</p>
+<p>確かめたら、全部 <code>Ctrl+C</code> で止めます。</p>
+<h3 id="s6-4">6.4 戻す（ロールバック）</h3>
+<p>切り替えた後で、新しい版にバグが見つかったら、<strong>1つ前の版に戻します</strong>。PaaS には、前のデプロイを選んで戻すボタン（Render の Rollback など）があります。戻すのは、前の版のイメージで、同じ入れ替えをするだけです。</p>
+<p>戻せるかどうかは、データベースで決まります。4.3節の「足す → 移す → 消す」で書いていれば、1つ前の版は新しい表でも動くので、すぐ戻せます。<code>DROP COLUMN</code> を新しい版と一緒に出していると、戻した版が消えた列を探して落ちます。</p>
+<h2 id="s7" data-toc="7. GitHub Actions でデプロイする">7. GitHub Actions でデプロイする</h2>
+<p>第11部 第59章で、push のたびにテストを動かしました。ここでは、<strong>main に入って、テストが通ったら、デプロイする</strong>ようにします。<a href="#f-samples-github-deploy-yml">samples/github/deploy.yml</a> の大事な所です。</p>
+<pre class="code sh-file" data-cap="yaml">concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+jobs:
+  test:
+    # …npm ci と npm run check
+  deploy:
+    needs: test
+    environment:
+      name: production
+      url: https://app.example.com
+    steps:
+      # …
+      - name: Render にデプロイを頼む
+        run: curl -fsS -X POST &quot;$RENDER_DEPLOY_HOOK_URL&quot; &gt; /dev/null
+        env:
+          RENDER_DEPLOY_HOOK_URL: ${{ secrets.RENDER_DEPLOY_HOOK_URL }}
+      - name: 新しい版が動くまで待つ
+        run: node scripts/wait-for-version.ts https://app.example.com/version &quot;$GITHUB_SHA&quot; --timeout 600</pre>
+<div class="tbl"><table><tr><th>書き方</th><th>意味</th></tr><tr><td><code>concurrency</code> の <code>cancel-in-progress: false</code></td><td>2つのデプロイを同時に走らせない。後から来たものは、前のものが終わるまで待つ。デプロイを途中で取り消すと、半分だけ入れ替わった状態が残りうるので、取り消さない</td></tr><tr><td><code>needs: test</code></td><td>テストのジョブが成功したときだけ動く</td></tr><tr><td><code>environment: production</code></td><td>GitHub の「環境」。その環境に置いた Secrets だけを使え、「だれかが承認してから動かす」設定もできる</td></tr><tr><td><code>${{ secrets.… }}</code> を <code>env:</code> で渡す</td><td>Secrets は、GitHub の Settings → Secrets and variables → Actions に置く。ログには <code>***</code> と出る。<code>run:</code> の中に <code>${{ … }}</code> を直接書くと、値がスクリプトの文字に埋め込まれる（第11部 第59章）ので、環境変数で渡す</td></tr><tr><td><strong>デプロイフック</strong>（deploy hook）</td><td>PaaS が発行する「この URL に POST されたらデプロイする」URL。URL そのものが合言葉なので、Secrets に置く</td></tr><tr><td><code>curl -fsS</code></td><td><code>-f</code> は 400 以上で失敗にする、<code>-s</code> は進み具合を出さない、<code>-S</code> はエラーは出す（第1部 第2章）</td></tr><tr><td><code>GITHUB_SHA</code></td><td>この実行のコミットの ID。GitHub Actions が環境変数で渡す</td></tr><tr><td><code>wait-for-version.ts</code></td><td><code>/version</code> がこのコミットを返すまで待つ（練習問題6）。来なければ、ジョブを失敗にして気づかせる</td></tr></table></div>
+<p>Render は、build したコミットを、アプリに <code>RENDER_GIT_COMMIT</code> で渡します（執筆時点）。だから <code>app.ts</code> は <code>/version</code> でそれを返し、<code>wait-for-version.ts</code> は「新しい版が動いた」と分かります。</p>
+<p>PaaS に Dockerfile から build させる代わりに、GitHub Actions でイメージを作り、<strong>GitHub Container Registry</strong>（GHCR。<code>ghcr.io</code>）に置いて、PaaS にそのイメージを動かさせるやり方もあります。テストしたイメージと、本番で動くイメージが同じになるのが良い所です。どちらでもかまいませんが、この教材では、手順の少ない「PaaS が build する」で進めます。</p>
+<h2 id="s8" data-toc="8. Render で動かす（読むだけでもよい）">8. Render で動かす（読むだけでもよい）</h2>
+<p>ここからは本物の PaaS です。執筆の環境からは動かしていないので、画面の名前などは、<strong>必ず Render の公式の説明で確認</strong>してください。費用がかかることもあります（10節）。</p>
+<h3 id="s8-1">8.1 画面で作る</h3>
+<ol><li>Render にサインアップし、GitHub と連携する（リポジトリを読む権限を渡す）</li><li><strong>New → Postgres</strong> でデータベースを作る。リージョンは、アプリと同じ所（日本から近いなら Singapore）</li><li><strong>New → Web Service</strong> で、リポジトリを選び、Runtime に <strong>Docker</strong> を選ぶ（Dockerfile は第61章のもの）</li><li><strong>Environment</strong> に、<code>NODE_ENV=production</code>・<code>DATABASE_URL</code>（2 の「Internal Database URL」）・<code>SESSION_SECRET</code> などを入れる。値は画面にだけ入れ、リポジトリには書かない</li><li><strong>Health Check Path</strong> に <code>/readyz</code> を入れる</li><li>デプロイが終わったら、<code>https://（名前）.onrender.com/version</code> を開く</li><li>独自ドメインは <strong>Settings → Custom Domains</strong> で足し、教えられた CNAME を DNS に書く（5節）</li></ol>
+<h3 id="s8-2">8.2 設定をファイルにする（Blueprint）</h3>
+<p>画面で作ると、何をどう設定したかが、自分の記憶にしか残りません。Render の <strong>Blueprint</strong>（<code>render.yaml</code>）を使うと、サービス・データベース・環境変数の<strong>名前</strong>を、リポジトリに書いておけます。<a href="#f-samples-render-yaml">samples/render.yaml</a> の大事な所です。</p>
+<div class="tbl"><table><tr><th>項目</th><th>意味</th></tr><tr><td><code>runtime: docker</code></td><td>リポジトリの Dockerfile で build する</td></tr><tr><td><code>autoDeployTrigger: &#x27;off&#x27;</code></td><td>push しただけではデプロイしない。テストの後で GitHub Actions がフックで頼む（7節）</td></tr><tr><td><code>healthCheckPath: /readyz</code></td><td>これが 200 になってから、新しい版に客を回す（6節）</td></tr><tr><td><code>preDeployCommand</code></td><td>新しい版に回す前に1回だけ動かす（4.3節のマイグレーション）</td></tr><tr><td><code>fromDatabase</code></td><td>作ったデータベースの URL を、環境変数に入れる</td></tr><tr><td><code>generateValue: true</code></td><td>Render が乱数で値を作る（<code>SESSION_SECRETS</code> のような鍵）</td></tr><tr><td><code>sync: false</code></td><td>値はダッシュボードで入れる（<code>SMTP_PASS</code> のような、外から来る秘密）</td></tr></table></div>
+<p>比べるため、Fly.io の設定の例も <a href="#f-samples-fly-toml">samples/fly.toml</a> に置きました。<code>internal_port</code>（= <code>PORT</code>）、<code>force_https</code>、<code>release_command</code>（= <code>preDeployCommand</code>）、<code>http_service.checks</code>（= <code>healthCheckPath</code>）と、名前は違っても、同じことを決めています。</p>
+<h2 id="s9" data-toc="9. Next.js をデプロイする">9. Next.js をデプロイする</h2>
+<p>第9部の Next.js のアプリも、考え方は同じです。</p>
+<div class="tbl"><table><tr><th>やり方</th><th>すること</th></tr><tr><td>PaaS でコンテナ</td><td><code>next.config.ts</code> に <code>output: &#x27;standalone&#x27;</code> を書くと、<code>next build</code> が、動かすのに要るファイルだけを <code>.next/standalone/</code> に集める。Dockerfile の最後の段階でそれをコピーし、<code>node server.js</code> で起動する（<code>PORT</code>・<code>HOSTNAME</code> を読む）</td></tr><tr><td>Vercel</td><td>Next.js を作っている会社の PaaS。リポジトリをつなぐだけで、ページごとに静的・動的を分けて配る。Server Actions・<code>&#x27;use cache&#x27;</code> もそのまま動く</td></tr></table></div>
+<p>どちらでも、<code>API_URL</code> などは環境変数で渡します。<code>NEXT_PUBLIC_</code> で始まる値は、<strong>build のときに</strong>ブラウザ用のファイルに埋め込まれる（第9部 第48章 4節）ので、ステージングと本番で別の値にするなら、別々に build します。</p>
+<h2 id="s10" data-toc="10. お金と後片付け">10. お金と後片付け</h2>
+<div class="tbl"><table><tr><th>気をつけること</th><th>理由</th></tr><tr><td>無料のプランの制限を読む</td><td>しばらく使わないと止まる（最初の頼みが遅い）、データベースに期限がある、など。執筆時点の値は、必ず公式で確認</td></tr><tr><td>予算の通知を設定する</td><td>台数を増やす設定を間違えると、請求が増える</td></tr><tr><td>使い終わったら消す</td><td>Web Service・データベース・Redis は、それぞれ別に消す。データベースを消す前に、要るならバックアップを取る</td></tr><tr><td>デプロイフックの URL・API キーを取り替える</td><td>練習で画面に貼ったり、ログに出したりしたものは、漏れたものとして扱う（第60章 6節）</td></tr></table></div>
+<h2 id="s11" data-toc="11. Flask との対応">11. Flask との対応</h2>
+<div class="tbl"><table><tr><th>Flask（Python）</th><th>この章（Node.js）</th></tr><tr><td><code>Procfile</code> に <code>web: gunicorn -b 0.0.0.0:$PORT app:app</code></td><td>Dockerfile の <code>CMD</code>、アプリが <code>process.env.PORT</code> を読む</td></tr><tr><td>Werkzeug の <code>ProxyFix(app.wsgi_app, x_for=1, x_proto=1)</code> で、<code>X-Forwarded-…</code> を信じる</td><td><code>app.set(&#x27;trust proxy&#x27;, 1)</code></td></tr><tr><td><code>SESSION_COOKIE_SECURE = True</code>、<code>SESSION_COOKIE_NAME = &#x27;__Host-session&#x27;</code></td><td><code>res.cookie(&#x27;__Host-sid&#x27;, …, { secure: true })</code></td></tr><tr><td>Heroku の release フェーズで <code>flask db upgrade</code></td><td>Render の <code>preDeployCommand</code>、Fly.io の <code>release_command</code></td></tr><tr><td><code>SQLALCHEMY_DATABASE_URI</code> に <code>?sslmode=require</code></td><td><code>DATABASE_URL</code> に <code>?sslmode=verify-full</code></td></tr></table></div>
+<h2 id="summary" data-toc="まとめ">まとめ</h2>
+<ul><li>PaaS は build → release → run の順にデプロイする。アプリは <code>PORT</code> で待ち、<code>SIGTERM</code> で止まり、ヘルスチェックに答え、なくして困るものをディスクやメモリに持たない。</li><li>HTTPS は PaaS のロードバランサが終わらせ、<code>X-Forwarded-Proto</code> で知らせる。アプリは <code>trust proxy</code> を段の数で設定し、<code>Secure</code>・<code>__Host-</code>・HSTS を付ける。アプリの番号を外に出さない。</li><li><code>DATABASE_URL</code> は <code>sslmode=verify-full</code>（pg 8 では <code>require</code> も同じだが、pg 9 で弱くなる）。<code>Pool</code> の <code>max</code> は、上限から、台数とデプロイの重なりを入れて逆算する。</li><li>マイグレーションは release で1回。古い版も新しい表で動くよう、「足す → 移す → 消す」に分ける。<code>DROP</code>・<code>RENAME</code>・<code>NOT NULL</code>・<code>CREATE INDEX</code> に気をつける。</li><li>新しい版を起動し、ヘルスチェックが通ってから切り替え、古い版を <code>SIGTERM</code> で止める。起動しない版には切り替えない。だめなら1つ前の版に戻す。</li><li>GitHub Actions は、テストが通ったら、Secrets のデプロイフックでデプロイを頼み、<code>/version</code> が新しいコミットになるまで待つ。デプロイは同時に走らせない。</li><li>独自ドメインは CNAME（apex は A・ALIAS）。証明書は PaaS が ACME で自動で作る。HSTS の preload は急がない。</li></ul>
+<h2 id="practice" data-toc="練習問題へ">練習問題</h2>
+<p><a href="#exercises">exercises/README.md</a> にあります。8問です。</p>
+<h2 id="refs" data-toc="参考資料">参考資料</h2>
+<ul><li>The Twelve-Factor App（日本語訳あり）: <a href="https://12factor.net/ja/" target="_blank" rel="noopener">https://12factor.net/ja/</a></li><li>Render Docs「Deploying on Render」「Blueprint YAML Reference」「Deploy Hooks」「Custom Domains」: <a href="https://render.com/docs" target="_blank" rel="noopener">https://render.com/docs</a></li><li>Fly.io Docs「App configuration (fly.toml)」: <a href="https://fly.io/docs/reference/configuration/" target="_blank" rel="noopener">https://fly.io/docs/reference/configuration/</a></li><li>GitHub Docs「Using secrets in GitHub Actions」「Managing environments for deployment」: <a href="https://docs.github.com/actions" target="_blank" rel="noopener">https://docs.github.com/actions</a></li><li>node-postgres「SSL」: <a href="https://node-postgres.com/features/ssl" target="_blank" rel="noopener">https://node-postgres.com/features/ssl</a></li><li>PostgreSQL「libpq の SSL のモード」: <a href="https://www.postgresql.org/docs/current/libpq-ssl.html" target="_blank" rel="noopener">https://www.postgresql.org/docs/current/libpq-ssl.html</a></li><li>PostgreSQL「CREATE INDEX（CONCURRENTLY）」: <a href="https://www.postgresql.org/docs/current/sql-createindex.html" target="_blank" rel="noopener">https://www.postgresql.org/docs/current/sql-createindex.html</a></li><li>Express「Express behind proxies」: <a href="https://expressjs.com/en/guide/behind-proxies.html" target="_blank" rel="noopener">https://expressjs.com/en/guide/behind-proxies.html</a></li><li>Next.js「Deploying」（<code>output: &#x27;standalone&#x27;</code>）: <a href="https://nextjs.org/docs/app/getting-started/deploying" target="_blank" rel="noopener">https://nextjs.org/docs/app/getting-started/deploying</a></li><li>Let&#x27;s Encrypt「How It Works」（ACME）: <a href="https://letsencrypt.org/how-it-works/" target="_blank" rel="noopener">https://letsencrypt.org/how-it-works/</a></li><li>hstspreload.org（HSTS の preload の注意）: <a href="https://hstspreload.org/" target="_blank" rel="noopener">https://hstspreload.org/</a></li></ul>
+<div class="pager"><a href="../../ch61-docker/html/index.html">← 前: 第61章 Docker でコンテナ化</a><a href="../../ch63-file-storage/html/index.html">次: 第63章 ファイルの保存 →</a></div>
+</article>
+</section>
+<section class="view" id="view-exercises" data-view="exercises" hidden>
+<article>
+<h2 id="ex-top" data-toc="問題の一覧">第62章 練習問題</h2>
+<p>本文（<a href="#text">../README.md</a>）の「手を動かす」を終えてから取り組んでください。模範解答は <a href="#exercises">../solutions/README.md</a> にあります。
+この練習問題は <code>~/dev/part12/ch62-cloud-deploy/exercises/</code> で行います。最初に <code>cd exercises</code> で移動してください。</p>
+<div class="tbl"><table class="ex-table"><tr><th>問題</th><th>種類</th><th>テーマ</th><th>本文の節</th></tr><tr><td><a href="#ex1">1</a></td><td><span class="badge b-basic">基本</span></td><td><code>DATABASE_URL</code> を確かめる</td><td>4.1</td></tr><tr><td><a href="#ex2">2</a></td><td><span class="badge b-basic">基本</span></td><td>http の頼みを https へ</td><td>3</td></tr><tr><td><a href="#ex3">3</a></td><td><span class="badge b-basic">基本</span></td><td>接続の数の予算</td><td>4.2</td></tr><tr><td><a href="#ex4">4</a></td><td><span class="badge b-basic">基本</span></td><td>考えて答える（調べる問題）</td><td>2〜7</td></tr><tr><td><a href="#ex5">5</a></td><td><span class="badge b-app">応用</span></td><td>デプロイのワークフロー</td><td>7</td></tr><tr><td><a href="#ex6">6</a></td><td><span class="badge b-app">応用</span></td><td>新しい版が動くまで待つコマンド</td><td>6・7</td></tr><tr><td><a href="#ex7">7</a></td><td><span class="badge b-app">応用</span></td><td>止めずにデプロイできないマイグレーションを見つける</td><td>4.3</td></tr><tr><td><a href="#ex8">8</a></td><td><span class="badge b-adv">発展</span></td><td>合言葉とヘルスチェックつきの、切り替えるプロキシ</td><td>6</td></tr></table></div>
+<p><strong>発展</strong>（8）は、少し長めの問題です。できなくても次に進んでかまいません。</p>
+<p>問題4以外は、ファイルを書いて、<code>node --test ○○.test.ts</code> ですべてのテストが通れば完成です。書く前に失敗するテストの数は、それぞれの問題に書いてあります。模範解答で試すには、<code>MODULE=../solutions/○○.ts</code> を付けます（例: <code>MODULE=../solutions/db-url.ts node --test db-url.test.ts</code>）。<a href="#f-exercises-typecheck-ts">typecheck.ts</a> は、テストの部品です。書き換えなくてかまいません。</p>
+<h3 id="ex-check" data-toc="模範解答の確かめ方">模範解答の確かめ方</h3>
+<p>練習問題（<a href="#exercises">../exercises/README.md</a>）の模範解答です。自分の答えと見比べてください。動かすときは、<code>exercises/</code> で <code>MODULE=../solutions/○○</code> を付けてテストを動かします。</p>
+<div class="toolbar"><button class="btn" id="open-all">解答をすべて開く</button><button class="btn" id="close-all">解答をすべて閉じる</button></div>
+<div class="ex" id="ex1">
+<h3 data-toc="1 DATABASE_URL を確かめる"><span class="badge b-basic">基本</span>問題1 DATABASE_URL を確かめる<label class="check"><input type="checkbox" data-done="ex1">できた</label></h3>
+<div class="meta">本文 4.1 ／ 使うファイル: <a href="#f-exercises-db-url-ts">db-url.ts</a>、<a href="#f-exercises-db-url-test-ts">db-url.test.ts</a></div>
+<p><a href="#f-exercises-db-url-ts">db-url.ts</a> に、<code>inspectDatabaseUrl(url)</code> を書いてください。デプロイの前に、本番の <code>DATABASE_URL</code> の書き間違いを見つけるための関数です。<code>{ redacted, problems }</code> を返します。</p>
+<ul><li><code>redacted</code>: パスワードを <code>***</code> に替えた URL（パスワードが無ければ、そのまま）</li><li><code>problems</code>: 本番で困る所を、下の文で、この順に入れた配列（無ければ <code>[]</code>）</li></ul>
+<div class="tbl"><table><tr><th>調べること</th><th>文</th></tr><tr><td><code>new URL</code> で読めない</td><td><code>URL として読めません</code>（このときだけ <code>redacted</code> は <code>(読めません)</code>。ほかは調べない）</td></tr><tr><td><code>postgres:</code> でも <code>postgresql:</code> でもない</td><td><code>postgres:// か postgresql:// で始まっていません</code></td></tr><tr><td>ホストが <code>localhost</code>・<code>127.0.0.1</code>・<code>[::1]</code></td><td><code>このコンピュータ（localhost）を指しています</code></td></tr><tr><td>パスワードが無い</td><td><code>パスワードがありません</code></td></tr><tr><td>パスが <code>/</code>（データベースの名前が無い）</td><td><code>データベースの名前がありません</code></td></tr><tr><td><code>sslmode</code> が無い・<code>disable</code>・<code>allow</code>・<code>prefer</code></td><td><code>暗号化しない設定です（sslmode=verify-full にします）</code></td></tr><tr><td><code>sslmode</code> が <code>require</code>・<code>verify-ca</code></td><td><code>sslmode=（その値） は pg 9 で意味が変わります（verify-full と書きます）</code></td></tr></table></div>
+<pre class="code sh">$ node --test db-url.test.ts      # 書く前は 8 個が失敗</pre>
+<details class="hint"><summary>ヒント</summary><div class="inner"><p> <code>new URL(url)</code> の <code>protocol</code>（<code>postgres:</code> のように <code>:</code> が付く）・<code>hostname</code>（IPv6 は <code>[::1]</code> のように角かっこが付く）・<code>password</code>・<code>pathname</code>・<code>searchParams.get(&#x27;sslmode&#x27;)</code> を使います。<code>password</code> に <code>&#x27;***&#x27;</code> を代入すると、<code>href</code> が書き換わります。</p></div></details>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<pre class="code js" data-cap="TypeScript">let u: URL;
+try {
+  u = new URL(url);
+} catch {
+  return { redacted: &#x27;(読めません)&#x27;, problems: [&#x27;URL として読めません&#x27;] };
+}
+// …調べる
+if (u.password !== &#x27;&#x27;) u.password = &#x27;***&#x27;;
+return { redacted: u.href, problems };</pre>
+<ul><li>読めない URL を <code>redacted</code> にそのまま返さないのは、その文字列にパスワードが入っているかもしれないからです。ログに出す値は、いつも「中身を見せない」側に倒します。</li><li><code>hostname</code> は、IPv6 のアドレスを <code>[::1]</code> のように角かっこ付きで返します。<code>&#x27;::1&#x27;</code> と比べると当たりません。</li><li><code>password</code> に <code>&#x27;***&#x27;</code> を代入すると、<code>URL</code> が <code>href</code> を作り直してくれます。文字列の <code>replace</code> で消すと、パスワードに <code>@</code> などの記号が入っているとき（URL では <code>%40</code> になる）に、うまく消せないことがあります。</li><li>本番の設定を起動のときに確かめる <code>loadConfig</code>（第60章 練習問題1）から呼んで、<code>problems</code> があれば起動しない、という使い方ができます。ただし、PaaS の中の道（内部の URL）を使うときは、暗号化しないのが正しいこともあるので、<code>sslmode</code> の決まりは警告にとどめるのも1つの手です。</li></ul>
+<div class="ans-file" id="f-solutions-db-url-ts"><pre class="code js" data-cap="solutions/db-url.ts">// 第62章 練習問題1: DATABASE_URL を確かめる（本文4.1節）
+
+export type DatabaseUrlReport = {
+  /** パスワードを *** に替えた URL。読めない URL なら &#x27;(読めません)&#x27; */
+  redacted: string;
+  /** 本番で困るところ（無ければ空の配列） */
+  problems: string[];
+};
+
+const LOCAL_HOSTS = [&#x27;localhost&#x27;, &#x27;127.0.0.1&#x27;, &#x27;[::1]&#x27;];
+
+export function inspectDatabaseUrl(url: string): DatabaseUrlReport {
+  let u: URL;
+  try {
+    u = new URL(url);
+  } catch {
+    // 読めない文字列は、パスワードを含んでいるかもしれないので、そのまま返さない
+    return { redacted: &#x27;(読めません)&#x27;, problems: [&#x27;URL として読めません&#x27;] };
+  }
+  const problems: string[] = [];
+  if (u.protocol !== &#x27;postgres:&#x27; &amp;&amp; u.protocol !== &#x27;postgresql:&#x27;) {
+    problems.push(&#x27;postgres:// か postgresql:// で始まっていません&#x27;);
+  }
+  if (LOCAL_HOSTS.includes(u.hostname)) problems.push(&#x27;このコンピュータ（localhost）を指しています&#x27;);
+  if (u.password === &#x27;&#x27;) problems.push(&#x27;パスワードがありません&#x27;);
+  if (u.pathname === &#x27;/&#x27; || u.pathname === &#x27;&#x27;) problems.push(&#x27;データベースの名前がありません&#x27;);
+
+  const mode = u.searchParams.get(&#x27;sslmode&#x27;);
+  if (mode === null || mode === &#x27;disable&#x27; || mode === &#x27;allow&#x27; || mode === &#x27;prefer&#x27;) {
+    problems.push(&#x27;暗号化しない設定です（sslmode=verify-full にします）&#x27;);
+  } else if (mode === &#x27;require&#x27; || mode === &#x27;verify-ca&#x27;) {
+    problems.push(`sslmode=${mode} は pg 9 で意味が変わります（verify-full と書きます）`);
+  }
+
+  if (u.password !== &#x27;&#x27;) u.password = &#x27;***&#x27;;
+  return { redacted: u.href, problems };
+}</pre></div>
+</div></details>
+</div>
+<div class="ex" id="ex2">
+<h3 data-toc="2 http の頼みを https へ"><span class="badge b-basic">基本</span>問題2 http の頼みを https へ<label class="check"><input type="checkbox" data-done="ex2">できた</label></h3>
+<div class="meta">本文 3 ／ 使うファイル: <a href="#f-exercises-https-only-ts">https-only.ts</a>、<a href="#f-exercises-https-only-test-ts">https-only.test.ts</a></div>
+<p><a href="#f-exercises-https-only-ts">https-only.ts</a> に、Express のミドルウェアを返す <code>httpsOnly({ enabled, exempt })</code> を書いてください（本文 3節）。アプリは <code>trust proxy</code> を設定している前提です。</p>
+<div class="tbl"><table><tr><th>頼み</th><th>すること</th></tr><tr><td><code>enabled</code> が <code>false</code>、<code>req.secure</code> が <code>true</code>、パスが <code>exempt</code>（既定 <code>[&#x27;/healthz&#x27;, &#x27;/readyz&#x27;]</code>）にある</td><td><code>next()</code></td></tr><tr><td>http の <code>GET</code>・<code>HEAD</code></td><td><code>308</code> で <code>https://（req.hostname）（req.originalUrl）</code> へ</td></tr><tr><td>http のそれ以外（<code>POST</code> など）</td><td><code>400</code>、本文 <code>HTTPS で送ってください\n</code>（<code>text/plain</code>）</td></tr></table></div>
+<pre class="code sh">$ node --test https-only.test.ts  # 書く前は 8 個が失敗</pre>
+<p>POST を送り直させないのは、送り直させても、最初のボディはもう暗号化されずに届いてしまっているからです。間違った作りの画面に、400 で早く気づかせます。</p>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<pre class="code js" data-cap="TypeScript">return (req, res, next) =&gt; {
+  if (!options.enabled || req.secure || exempt.includes(req.path)) {
+    next();
+    return;
+  }
+  if (req.method === &#x27;GET&#x27; || req.method === &#x27;HEAD&#x27;) {
+    res.redirect(308, `https://${req.hostname}${req.originalUrl}`);
+    return;
+  }
+  res.status(400).type(&#x27;text/plain&#x27;).send(&#x27;HTTPS で送ってください\n&#x27;);
+};</pre>
+<ul><li><code>req.secure</code>・<code>req.hostname</code> は、<code>trust proxy</code> を設定しているときは <code>X-Forwarded-Proto</code>・<code>X-Forwarded-Host</code> を見ます（第60章 7.1節）。<code>trust proxy</code> を付け忘れると、PaaS では<strong>いつも</strong> http に見えるので、https で来ても 308 を返し続け、ブラウザは「リダイレクトが多すぎます」で止まります。</li><li><code>req.path</code> はクエリを含まないパス、<code>req.originalUrl</code> はクエリを含むもとの URL です（ルーターの中でも <code>originalUrl</code> は変わりません）。</li><li><code>/healthz</code> を除くのは、PaaS のヘルスチェックは、ロードバランサの内側から http で来ることがあるからです。除かないと、308 を「失敗」と見られて、デプロイが終わりません。</li><li>実際の PaaS は、たいてい http → https の送り直しを自分でしてくれます（本文 3.2節の表）。このミドルウェアは、「そうでない場所に置いたときの保険」です。</li></ul>
+<div class="ans-file" id="f-solutions-https-only-ts"><pre class="code js" data-cap="solutions/https-only.ts">// 第62章 練習問題2: http で来た頼みを https へ（本文3節）
+import type { RequestHandler } from &#x27;express&#x27;;
+
+export type HttpsOnlyOptions = {
+  /** false なら何もしない（開発とテスト） */
+  enabled: boolean;
+  /** http のままでよいパス（PaaS のヘルスチェック）。既定は [&#x27;/healthz&#x27;, &#x27;/readyz&#x27;] */
+  exempt?: string[];
+};
+
+export function httpsOnly(options: HttpsOnlyOptions): RequestHandler {
+  const exempt = options.exempt ?? [&#x27;/healthz&#x27;, &#x27;/readyz&#x27;];
+  return (req, res, next) =&gt; {
+    // req.secure は、trust proxy のときは X-Forwarded-Proto を見る（第60章 7.1節）
+    if (!options.enabled || req.secure || exempt.includes(req.path)) {
+      next();
+      return;
+    }
+    if (req.method === &#x27;GET&#x27; || req.method === &#x27;HEAD&#x27;) {
+      // req.hostname も、trust proxy のときは X-Forwarded-Host を見る。originalUrl にはクエリも入っている
+      res.redirect(308, `https://${req.hostname}${req.originalUrl}`);
+      return;
+    }
+    // POST などを送り直させると、間違った作りの画面が気づかないまま、ボディを暗号化せずに送り続ける
+    res.status(400).type(&#x27;text/plain&#x27;).send(&#x27;HTTPS で送ってください\n&#x27;);
+  };
+}</pre></div>
+</div></details>
+</div>
+<div class="ex" id="ex3">
+<h3 data-toc="3 接続の数の予算"><span class="badge b-basic">基本</span>問題3 接続の数の予算<label class="check"><input type="checkbox" data-done="ex3">できた</label></h3>
+<div class="meta">本文 4.2 ／ 使うファイル: <a href="#f-exercises-pool-budget-ts">pool-budget.ts</a>、<a href="#f-exercises-pool-budget-test-ts">pool-budget.test.ts</a></div>
+<p><a href="#f-exercises-pool-budget-ts">pool-budget.ts</a> に、2つの関数を書いてください（本文 4.2節）。</p>
+<div class="tbl"><table><tr><th>関数</th><th>返すもの</th></tr><tr><td><code>poolMax(budget)</code></td><td><code>(maxConnections − reserved − others) ÷ (instances × processesPerInstance × 重なり)</code> の切り捨て。重なりは、<code>overlapDuringDeploy</code> が <code>true</code> なら 2、ほかは 1。1 に満たなければ、<code>足りません</code> を含む文で例外</td></tr><tr><td><code>maxInstances(budget, poolSize)</code></td><td><code>(maxConnections − reserved − others) ÷ (poolSize × processesPerInstance × 重なり)</code> の切り捨て。0 より小さくならない</td></tr></table></div>
+<pre class="code sh">$ node --test pool-budget.test.ts # 書く前は 7 個が失敗</pre>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<pre class="code js" data-cap="TypeScript">function available(b) { return b.maxConnections - b.reserved - b.others; }
+function processesPer(b) { return b.processesPerInstance * (b.overlapDuringDeploy ? 2 : 1); }
+
+export function poolMax(budget) {
+  const n = Math.floor(available(budget) / (budget.instances * processesPer(budget)));
+  if (n &lt; 1) throw new Error(&#x27;接続が足りません（台数を減らすか、データベースを大きくします）&#x27;);
+  return n;
+}</pre>
+<ul><li>2つの関数で同じ計算を使うので、「使ってよい数」と「同時に動くプロセスの数」を小さな関数に分けました。</li><li><code>maxInstances</code> の <code>Math.max(0, …)</code> は、<code>maxConnections</code> が <code>reserved + others</code> より小さいとき、負の数を返さないためです。</li><li>本文の例（上限 100・管理 3・ほか 5・2 台）は、ふだん 46、デプロイの重なりを入れると 23 です。<code>Pool</code> の <code>max</code> は「同時に使える最大」で、ふだんは、もっと少ない接続しか開きません（第6部 第32章 5節）。それでも、混んだ時とデプロイが重なると最大まで開くので、最大で数えます。</li></ul>
+<div class="ans-file" id="f-solutions-pool-budget-ts"><pre class="code js" data-cap="solutions/pool-budget.ts">// 第62章 練習問題3: 接続の数の予算（本文4.2節）
+
+export type Budget = {
+  /** データベースが受け付ける接続の数（PostgreSQL の max_connections） */
+  maxConnections: number;
+  /** 管理のために残しておく数（PostgreSQL の superuser_reserved_connections など） */
+  reserved: number;
+  /** アプリのほかに使う数（マイグレーション、psql、ワーカーなど） */
+  others: number;
+  /** アプリのインスタンス（コンテナ）の数 */
+  instances: number;
+  /** 1つのインスタンスの中のプロセスの数 */
+  processesPerInstance: number;
+  /** デプロイの間、古い版と新しい版が同時に動くなら true */
+  overlapDuringDeploy: boolean;
+};
+
+/** アプリが使ってよい接続の数 */
+function available(b: Omit&lt;Budget, &#x27;instances&#x27;&gt;): number {
+  return b.maxConnections - b.reserved - b.others;
+}
+
+/** 同時に動くプロセスの数（1台あたり） */
+function processesPer(b: Omit&lt;Budget, &#x27;instances&#x27;&gt;): number {
+  return b.processesPerInstance * (b.overlapDuringDeploy ? 2 : 1);
+}
+
+/** 1つのプロセスの Pool の max にしてよい数 */
+export function poolMax(budget: Budget): number {
+  const n = Math.floor(available(budget) / (budget.instances * processesPer(budget)));
+  if (n &lt; 1) throw new Error(&#x27;接続が足りません（台数を減らすか、データベースを大きくします）&#x27;);
+  return n;
+}
+
+/** Pool の max を poolSize にしたとき、インスタンスをいくつまで増やせるか */
+export function maxInstances(budget: Omit&lt;Budget, &#x27;instances&#x27;&gt;, poolSize: number): number {
+  return Math.max(0, Math.floor(available(budget) / (poolSize * processesPer(budget))));
+}</pre></div>
+</div></details>
+</div>
+<div class="ex" id="ex4">
+<h3 data-toc="4 考えて答える"><span class="badge b-basic">基本</span>問題4 考えて答える<label class="check"><input type="checkbox" data-done="ex4">できた</label></h3>
+<div class="meta">本文 2〜7 ／ 使うファイル: <a href="#f-exercises-predict-md">predict.md</a></div>
+<p><a href="#f-exercises-predict-md">predict.md</a> の6つの問いに答えてください。</p>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<ol><li>PaaS のヘルスチェックは、コンテナの<strong>外</strong>（ロードバランサ）から来ます。<code>127.0.0.1</code> で待つと、コンテナの中からしか届きません（第61章 2.3節）。<code>HOST=0.0.0.0</code> を Dockerfile の <code>ENV</code> か PaaS の環境変数で渡します。<code>PORT</code> の <code>10000</code> は PaaS が渡した値なので、そのままでよいです。</li><li>客が、アプリの番号に直接、<code>X-Forwarded-For: 好きなアドレス</code>・<code>X-Forwarded-Proto: https</code> を付けて送れます。<code>trust proxy</code> が 1 なので、アプリはそれを信じ、<code>req.ip</code> が客の書いたアドレスになります。回数の制限（第10部 第51章）を、アドレスを変えながら逃れられ、ログのアドレスも当てになりません。<code>trust proxy</code> は「前にプロキシがいて、それ以外からは届かない」ことが前提です。</li><li>ふだんは 4 × 20 = 80 で上限の内です。デプロイの間は、古い 4 台と新しい 4 台が同時に動くので、最大 160 になり、上限を超えます。<code>Pool</code> の <code>max</code> を <code>poolMax</code> で計算し直して（上限 100・管理 3・ほか 5 なら、92 ÷ 8 = 11）、11 にします。データベースのプランを上げる、接続をまとめるもの（PgBouncer）を使う、も手です。</li><li>マイグレーションが流れた瞬間から、まだ動いている古い版が <code>due_date</code> を読み書きしようとして、<code>column &quot;due_date&quot; does not exist</code> で失敗します（新しい版に入れ替わるまでの間、タスクの一覧も作成もエラーになる）。止めずにするには、1回目で <code>ADD COLUMN due_on date</code> を足して両方に書く版を出し、2回目で <code>UPDATE</code> で移して <code>due_on</code> から読む版を出し、3回目で <code>DROP COLUMN due_date</code> します（本文 4.3節）。</li><li><code>poll.ts</code> は、答えを受け取ってから 50 ミリ秒待つので、1秒に 18〜19 回聞いていました。つながらないときは、答えをすぐ受け取る（502 か、接続を断られる）ので、1秒に 20 回くらいになります。5秒なら、<strong>およそ 90〜100 回</strong>失敗します。起動が遅いアプリほど、止めてから起動するやり方は困ります。</li><li>1つ目のコミットのデプロイの途中で、2つ目のコミットの実行が始まると、1つ目のジョブが取り消されます。デプロイフックをもう呼んだ後なら、PaaS の側ではデプロイが進んでいるのに、<code>wait-for-version.ts</code> の確かめは行われません。マイグレーションが半分だけ流れた状態や、どちらの版が動いているか分からない状態が生まれえます。デプロイは順に1つずつ、最後まで終えるほうが安全なので <code>false</code> にします。</li></ol>
+
+</div></details>
+</div>
+<div class="ex" id="ex5">
+<h3 data-toc="5 デプロイのワークフロー"><span class="badge b-app">応用</span>問題5 デプロイのワークフロー<label class="check"><input type="checkbox" data-done="ex5">できた</label></h3>
+<div class="meta">本文 7 ／ 使うファイル: deploy.yml（自分で作る）、<a href="#f-exercises-deploy-yml-test-ts">deploy-yml.test.ts</a></div>
+<p><code>exercises/</code> に <code>deploy.yml</code> を作ってください。本文の <a href="#f-samples-github-deploy-yml">../samples/github/deploy.yml</a> をコピーしてから、次のように直します。</p>
+<pre class="code sh">$ cp ../samples/github/deploy.yml deploy.yml
+$ node --test deploy-yml.test.ts  # コピーしただけでは 2 個が失敗（ファイルが無ければ 7 個）</pre>
+<ul><li>main への push に加えて、Actions の画面から手で動かせるようにする（<code>on:</code> に <code>workflow_dispatch:</code> を足す）</li><li><code>deploy</code> のジョブは、手で動かすときに別のブランチを選んでもデプロイしないよう、<code>if: github.ref == &#x27;refs/heads/main&#x27;</code> を付ける</li><li><code>deploy</code> のジョブに、<code>timeout-minutes</code> を 15 以下で付ける</li><li>ほかの決まり（<code>concurrency</code>・<code>permissions</code>・<code>needs: test</code>・<code>environment: production</code>・Secrets は <code>env:</code> で渡す・フックの後で <code>wait-for-version.ts</code>）は、そのまま守る</li></ul>
+<p>テストは YAML を読んで形を確かめるだけで、GitHub では動かしません。</p>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<p><a href="#f-solutions-deploy-yml">deploy.yml</a> は、本文の例に3か所（<code># 追加:</code> のコメント）を足したものです。</p>
+<ul><li><code>workflow_dispatch:</code> は、値の無いキーです。YAML では <code>workflow_dispatch:</code> と書くと、値が <code>null</code> のキーになり、GitHub はそれを「手で動かせる」と読みます。</li><li><code>if: github.ref == &#x27;refs/heads/main&#x27;</code> の <code>github.ref</code> は、<code>refs/heads/ブランチ名</code> の形です。手で動かす画面では、ブランチを選べるので、main 以外を選んだときにデプロイしないよう、ジョブに条件を付けます。</li><li><code>timeout-minutes</code> の既定は 360 分（6時間）です（執筆時点）。デプロイを待つジョブが止まると、6時間、<code>concurrency</code> で次のデプロイも待たされます。</li><li>テストは、<code>run:</code> の中に <code>${{ secrets.</code> が無いことも確かめます。<code>run: curl -X POST ${{ secrets.RENDER_DEPLOY_HOOK_URL }}</code> と書くと、GitHub は値をスクリプトの文字に埋め込んでから動かすので、値によってはスクリプトとして読まれてしまいます（第11部 第59章）。<code>env:</code> で渡し、スクリプトの中では <code>&quot;$名前&quot;</code> で読みます。</li></ul>
+<p>執筆の環境からは GitHub で動かしていません。YAML として読めることと、形だけを確かめました。</p>
+<div class="ans-file" id="f-solutions-deploy-yml"><pre class="code sh-file" data-cap="solutions/deploy.yml"># 第62章 練習問題5: テストが通ったら Render にデプロイし、新しい版を待つ
+# 執筆の環境からは GitHub で動かしていません（YAML として読めることと、形だけを確かめた）
+name: deploy
+
+on:
+  push:
+    branches: [main]
+  # 追加: Actions の画面から、手でも動かせる（やり直したいとき）
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run check
+
+  deploy:
+    needs: test
+    # 追加: 手で動かすときに別のブランチを選んでも、main 以外はデプロイしない
+    if: github.ref == &#x27;refs/heads/main&#x27;
+    # 追加: 止まったままのジョブが、いつまでも残らないように
+    timeout-minutes: 15
+    runs-on: ubuntu-latest
+    environment:
+      name: production
+      url: https://app.example.com
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - name: Render にデプロイを頼む
+        run: curl -fsS -X POST &quot;$RENDER_DEPLOY_HOOK_URL&quot; &gt; /dev/null
+        env:
+          RENDER_DEPLOY_HOOK_URL: ${{ secrets.RENDER_DEPLOY_HOOK_URL }}
+      - name: 新しい版が動くまで待つ
+        run: node scripts/wait-for-version.ts https://app.example.com/version &quot;$GITHUB_SHA&quot; --timeout 600</pre></div>
+</div></details>
+</div>
+<div class="ex" id="ex6">
+<h3 data-toc="6 新しい版が動くまで待つコマンド"><span class="badge b-app">応用</span>問題6 新しい版が動くまで待つコマンド<label class="check"><input type="checkbox" data-done="ex6">できた</label></h3>
+<div class="meta">本文 6・7 ／ 使うファイル: <a href="#f-exercises-wait-for-version-ts">wait-for-version.ts</a>、<a href="#f-exercises-wait-for-version-test-ts">wait-for-version.test.ts</a></div>
+<p><a href="#f-exercises-wait-for-version-ts">wait-for-version.ts</a> の <code>main(argv)</code> を書いて、次のコマンドを作ってください（本文 7節の <code>deploy.yml</code> の最後で使うもの）。</p>
+<pre class="code sh">$ node wait-for-version.ts &lt;URL&gt; &lt;版&gt; [--timeout 秒] [--interval 秒]</pre>
+<ul><li><code>--timeout</code> の既定は 300、<code>--interval</code> の既定は 5。どちらも小数を受け付ける（テストは <code>0.05</code> 秒で動かす）</li><li>URL に GET し、応答が 200 で、JSON の <code>version</code> が <code>&lt;版&gt;</code> と同じなら、<code>新しい版 （版） が動いています（N 回目）</code> と書いて終了コード 0</li><li>違えば、理由を書いて <code>--interval</code> 秒待ち、また聞く。理由は、<code>待っています: 今の版は （今の版）（N 回目）</code>、200 以外なら <code>待っています: 応答 （状態）（N 回目）</code>、つながらない・JSON でないなら <code>待っています: つながりません（N 回目）</code></li><li>次に聞く時刻が <code>--timeout</code> 秒を過ぎるなら、待たずに、標準エラー出力に <code>時間切れ: （timeout） 秒たっても版 （版） になりません</code> と書いて終了コード 1</li><li>URL と版がそろっていない、知らないオプション、秒が 0 より大きい数でない、ときは、標準エラー出力に、理由と <code>使い方: node wait-for-version.ts &lt;URL&gt; &lt;版&gt; [--timeout 秒] [--interval 秒]</code> を書いて終了コード 2</li><li>1回の <code>fetch</code> は <code>AbortSignal.timeout(5000)</code> で打ち切る</li></ul>
+<pre class="code sh">$ node --test wait-for-version.test.ts   # 書く前は 5 個が失敗</pre>
+<details class="hint"><summary>ヒント</summary><div class="inner"><p> オプションは <code>util.parseArgs</code>（第3部 第16章）で、<code>type: &#x27;string&#x27;</code> で受けて <code>Number()</code> にします。<code>Number(&#x27;abc&#x27;)</code> は <code>NaN</code> で、<code>NaN &gt; 0</code> は <code>false</code> なので、<code>!(n &gt; 0)</code> で「0 より大きい数でない」を1回で調べられます。</p></div></details>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<pre class="code js" data-cap="TypeScript">const deadline = Date.now() + timeoutSec * 1000;
+for (let n = 1; ; n += 1) {
+  const r = await ask(url);
+  if (&#x27;version&#x27; in r &amp;&amp; r.version === want) {
+    console.log(`新しい版 ${want} が動いています（${n} 回目）`);
+    return 0;
+  }
+  console.log(`待っています: ${&#x27;version&#x27; in r ? `今の版は ${r.version}` : r.reason}（${n} 回目）`);
+  if (Date.now() + intervalSec * 1000 &gt; deadline) break;
+  await new Promise((resolve) =&gt; setTimeout(resolve, intervalSec * 1000));
+}
+console.error(`時間切れ: ${timeoutSec} 秒たっても版 ${want} になりません`);
+return 1;</pre>
+<ul><li>1回聞く部分 <code>ask</code> は、「版が分かった」か「待つ理由」のどちらかを返すようにしました（判別できるユニオン。第7部 第36章）。<code>&#x27;version&#x27; in r</code> で、どちらかを見分けます。</li><li><code>fetch</code> の失敗（つながらない・時間切れ）と、<code>res.json()</code> の失敗（JSON でない）は、どちらも <code>catch</code> で「つながりません」にしました。</li><li>締め切りは「次に聞く時刻が過ぎるなら、待たずに終わる」で調べます。「待ってから過ぎていたら終わる」にすると、<code>--timeout 0.5 --interval 10</code> で 10 秒も待ってしまいます。</li><li>終了コードを <code>process.exit()</code> ではなく <code>process.exitCode</code> で返すのは、パイプに書いた出力が切れないようにするためです（第3部 第16章）。</li><li>デプロイの後で待つほかに、6節の切り替えの前に「新しい版が起動した」ことを確かめるのにも使えます（<code>http://127.0.0.1:9822/version v2</code>）。</li></ul>
+<div class="ans-file" id="f-solutions-wait-for-version-ts"><pre class="code js" data-cap="solutions/wait-for-version.ts">// 第62章 練習問題6: 新しい版が動くまで待つコマンド（本文7節）
+// 使い方: node wait-for-version.ts &lt;URL&gt; &lt;版&gt; [--timeout 秒] [--interval 秒]
+import { parseArgs } from &#x27;node:util&#x27;;
+
+const USAGE = &#x27;使い方: node wait-for-version.ts &lt;URL&gt; &lt;版&gt; [--timeout 秒] [--interval 秒]&#x27;;
+
+/** 1 回聞いて、版の文字列か、待つ理由（&#x27;応答 502&#x27; など）を返す */
+async function ask(url: string): Promise&lt;{ version: string } | { reason: string }&gt; {
+  try {
+    const res = await fetch(url, { signal: AbortSignal.timeout(5000), headers: { &#x27;cache-control&#x27;: &#x27;no-cache&#x27; } });
+    if (!res.ok) return { reason: `応答 ${res.status}` };
+    const body: unknown = await res.json();
+    if (typeof body === &#x27;object&#x27; &amp;&amp; body !== null &amp;&amp; &#x27;version&#x27; in body &amp;&amp; typeof body.version === &#x27;string&#x27;) {
+      return { version: body.version };
+    }
+    return { reason: &#x27;版が書かれていません&#x27; };
+  } catch {
+    // つながらない・時間切れ・JSON でない
+    return { reason: &#x27;つながりません&#x27; };
+  }
+}
+
+/** コマンドの本体。終了コードを返す（0: 来た、1: 時間切れ、2: 使い方の間違い） */
+export async function main(argv: string[]): Promise&lt;number&gt; {
+  let url: string, want: string, timeoutSec: number, intervalSec: number;
+  try {
+    const { values, positionals } = parseArgs({
+      args: argv,
+      allowPositionals: true,
+      options: { timeout: { type: &#x27;string&#x27;, default: &#x27;300&#x27; }, interval: { type: &#x27;string&#x27;, default: &#x27;5&#x27; } },
+    });
+    if (positionals.length !== 2) throw new Error(&#x27;URL と版を渡してください&#x27;);
+    [url, want] = positionals as [string, string];
+    timeoutSec = Number(values.timeout);
+    intervalSec = Number(values.interval);
+    if (!(timeoutSec &gt; 0) || !(intervalSec &gt; 0)) throw new Error(&#x27;秒は 0 より大きい数で&#x27;);
+  } catch (err) {
+    console.error(`${err instanceof Error ? err.message : String(err)}\n${USAGE}`);
+    return 2;
+  }
+
+  const deadline = Date.now() + timeoutSec * 1000;
+  for (let n = 1; ; n += 1) {
+    const r = await ask(url);
+    if (&#x27;version&#x27; in r &amp;&amp; r.version === want) {
+      console.log(`新しい版 ${want} が動いています（${n} 回目）`);
+      return 0;
+    }
+    console.log(`待っています: ${&#x27;version&#x27; in r ? `今の版は ${r.version}` : r.reason}（${n} 回目）`);
+    // 次に聞く時刻が締め切りを過ぎるなら、待たずに終わる
+    if (Date.now() + intervalSec * 1000 &gt; deadline) break;
+    await new Promise((resolve) =&gt; setTimeout(resolve, intervalSec * 1000));
+  }
+  console.error(`時間切れ: ${timeoutSec} 秒たっても版 ${want} になりません`);
+  return 1;
+}
+
+if (import.meta.main) {
+  process.exitCode = await main(process.argv.slice(2));
+}</pre></div>
+</div></details>
+</div>
+<div class="ex" id="ex7">
+<h3 data-toc="7 止めずにデプロイできないマイグレーションを見つける"><span class="badge b-app">応用</span>問題7 止めずにデプロイできないマイグレーションを見つける<label class="check"><input type="checkbox" data-done="ex7">できた</label></h3>
+<div class="meta">本文 4.3 ／ 使うファイル: <a href="#f-exercises-migration-check-ts">migration-check.ts</a>、<a href="#f-exercises-migration-check-test-ts">migration-check.test.ts</a></div>
+<p><a href="#f-exercises-migration-check-ts">migration-check.ts</a> に、<code>checkMigration(sql)</code> を書いてください。マイグレーションの SQL のファイルの中身を受け取り、本文 4.3節の表の書き方を見つけて、<code>N 文目: 文</code> の形の配列で返します。</p>
+<ol><li><code>--</code> から行の終わりまでを捨てる（注釈）</li><li><code>;</code> で文に分け、前後の空白を除き、空の文は捨てる。小文字にし、続いた空白（改行も）を1つの空白にする</li><li>それぞれの文に、下の表の決まりを上から順に当て、当てはまったものを全部、文の番号（1 から）と一緒に入れる</li></ol>
+<div class="tbl"><table><tr><th>見つけるもの</th><th>文</th></tr><tr><td><code>drop column</code></td><td><code>DROP COLUMN: 古い版がまだ使っています（後のデプロイで消します）</code></td></tr><tr><td><code>rename</code></td><td><code>RENAME: 古い版は古い名前を使っています（足す → 移す → 消す に分けます）</code></td></tr><tr><td><code>add column</code> の後ろ（次の <code>,</code> まで）に <code>not null</code> があって <code>default</code> が無い</td><td><code>NOT NULL の列を DEFAULT なしで足すと、古い版の INSERT が失敗します</code></td></tr><tr><td><code>alter column 列名 type</code> か <code>alter column 列名 set data type</code></td><td><code>列の型を変えると、表を書き直す間、読み書きが止まります</code></td></tr><tr><td><code>create index</code>・<code>create unique index</code> で、<code>concurrently</code> が無い</td><td><code>CREATE INDEX は、作り終わるまで書き込みを止めます（CONCURRENTLY を付けます）</code></td></tr><tr><td><code>drop table</code></td><td><code>DROP TABLE: 古い版がまだ使っています（後のデプロイで消します）</code></td></tr></table></div>
+<pre class="code sh">$ node --test migration-check.test.ts    # 書く前は 8 個が失敗</pre>
+<details class="hint"><summary>ヒント</summary><div class="inner"><p> 正規表現（第4部 第18章）の書き方を3つ足します。</p></div></details>
+<div class="tbl"><table><tr><th>書き方</th><th>意味</th></tr><tr><td><code>\b</code></td><td>単語の境目。<code>/\bdrop\s+column\b/</code> は <code>dropcolumn</code> や <code>xdrop column</code> に当たらない</td></tr><tr><td><code>\s+</code></td><td>1つ以上の空白（改行も）</td></tr><tr><td><code>/--.*$/gm</code></td><td><code>m</code> を付けると、<code>$</code> が「各行の終わり」に当たる。<code>g</code> と合わせて <code>replace</code> すると、全部の行の注釈を消せる</td></tr></table></div>
+<p><code>add column</code> の決まりは、<code>[...stmt.matchAll(/\badd\s+column\b[^,]*/g)]</code> で「<code>add column</code> から次の <code>,</code> の前まで」を全部取り出し、それぞれに <code>not null</code> があって <code>default</code> が無いかを調べます（<code>matchAll</code> は第61章の練習問題5で使った、当たった所を順に取り出すものです）。</p>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<pre class="code js" data-cap="TypeScript">const statements = sql
+  .replace(/--.*$/gm, &#x27;&#x27;)
+  .split(&#x27;;&#x27;)
+  .map((s) =&gt; s.trim().toLowerCase().replace(/\s+/g, &#x27; &#x27;))
+  .filter((s) =&gt; s !== &#x27;&#x27;);</pre>
+<ul><li>先に小文字にして空白をそろえておくと、決まりの正規表現を短く書けます。</li><li>決まりを <code>{ test, message }</code> の配列にして、上から順に当てています。決まりを足すときは、配列に1つ足すだけです。</li><li><code>--</code> の注釈を先に消すのは、注釈の中の <code>drop column</code> を見つけないためです。ただし、この作りは、<code>&#x27;--&#x27;</code> を含む文字列の値（<code>INSERT … VALUES (&#x27;a--b&#x27;)</code>）の後ろも消してしまいます。完全に正しく分けるには、SQL を字句に分ける（文字列の中かどうかを覚えながら読む）必要があります。マイグレーションの点検なら、このくらいの割り切りで役に立ちます。</li><li>本物の道具には、Squawk（PostgreSQL のマイグレーションの点検）などがあります。CI で、新しいマイグレーションのファイルにだけ動かすと、レビューで見落としにくくなります（第11部 第59章）。</li></ul>
+<div class="ans-file" id="f-solutions-migration-check-ts"><pre class="code js" data-cap="solutions/migration-check.ts">// 第62章 練習問題7: 止めずにデプロイできないマイグレーションを見つける（本文4.3節）
+
+/** 調べる決まり。上から順に試し、当てはまったものを全部返す */
+const RULES: { test: (stmt: string) =&gt; boolean; message: string }[] = [
+  {
+    test: (s) =&gt; /\bdrop\s+column\b/.test(s),
+    message: &#x27;DROP COLUMN: 古い版がまだ使っています（後のデプロイで消します）&#x27;,
+  },
+  {
+    test: (s) =&gt; /\brename\b/.test(s),
+    message: &#x27;RENAME: 古い版は古い名前を使っています（足す → 移す → 消す に分けます）&#x27;,
+  },
+  {
+    // ADD COLUMN から、次の , か文の終わりまでを1つの列の定義として見る
+    test: (s) =&gt; [...s.matchAll(/\badd\s+column\b[^,]*/g)].some(([def]) =&gt; /\bnot\s+null\b/.test(def) &amp;&amp; !/\bdefault\b/.test(def)),
+    message: &#x27;NOT NULL の列を DEFAULT なしで足すと、古い版の INSERT が失敗します&#x27;,
+  },
+  {
+    test: (s) =&gt; /\balter\s+column\s+\S+\s+(set\s+data\s+)?type\b/.test(s),
+    message: &#x27;列の型を変えると、表を書き直す間、読み書きが止まります&#x27;,
+  },
+  {
+    test: (s) =&gt; /\bcreate\s+(unique\s+)?index\b/.test(s) &amp;&amp; !/\bconcurrently\b/.test(s),
+    message: &#x27;CREATE INDEX は、作り終わるまで書き込みを止めます（CONCURRENTLY を付けます）&#x27;,
+  },
+  {
+    test: (s) =&gt; /\bdrop\s+table\b/.test(s),
+    message: &#x27;DROP TABLE: 古い版がまだ使っています（後のデプロイで消します）&#x27;,
+  },
+];
+
+/**
+ * SQL のファイルの中身を受け取り、気をつける所を「N 文目: 文」の形の配列で返す。
+ * 文は ; で分け、空の文は数えない。-- から行の終わりまでは注釈として捨てる。
+ */
+export function checkMigration(sql: string): string[] {
+  const statements = sql
+    .replace(/--.*$/gm, &#x27;&#x27;) // 注釈を捨てる（m で、$ が各行の終わりに当たる）
+    .split(&#x27;;&#x27;)
+    .map((s) =&gt; s.trim().toLowerCase().replace(/\s+/g, &#x27; &#x27;))
+    .filter((s) =&gt; s !== &#x27;&#x27;);
+  const found: string[] = [];
+  statements.forEach((stmt, i) =&gt; {
+    for (const rule of RULES) {
+      if (rule.test(stmt)) found.push(`${i + 1} 文目: ${rule.message}`);
+    }
+  });
+  return found;
+}</pre></div>
+</div></details>
+</div>
+<div class="ex" id="ex8">
+<h3 data-toc="8 合言葉とヘルスチェックつきの、切り替えるプロキシ"><span class="badge b-adv">発展</span>問題8 合言葉とヘルスチェックつきの、切り替えるプロキシ<label class="check"><input type="checkbox" data-done="ex8">できた</label></h3>
+<div class="meta">本文 6 ／ 使うファイル: <a href="#f-exercises-switch-proxy-ts">switch-proxy.ts</a>、<a href="#f-exercises-switch-proxy-test-ts">switch-proxy.test.ts</a></div>
+<p><a href="#f-exercises-switch-proxy-ts">switch-proxy.ts</a> に、<code>createSwitchProxy(options)</code> を書いてください。本文 6節の <code>switch.ts</code> を、本番で使えるように守ったものです。まだ <code>listen</code> していない <code>http.Server</code> を返します。</p>
+<div class="tbl"><table><tr><th>頼み</th><th>応答</th></tr><tr><td><code>/__deploy/</code> で始まり、<code>Authorization</code> が <code>Bearer （token）</code> でない</td><td>401 JSON <code>{ &quot;error&quot;: &quot;…&quot; }</code></td></tr><tr><td><code>GET /__deploy/status</code></td><td>200 JSON <code>{ &quot;active&quot;: &quot;今の名前&quot;, &quot;upstreams&quot;: [&quot;名前&quot;, …] }</code></td></tr><tr><td><code>POST /__deploy/switch</code>、ボディ <code>{ &quot;to&quot;: &quot;名前&quot; }</code> で、名前が <code>upstreams</code> に無い・ボディが JSON でない</td><td>400 JSON <code>{ &quot;error&quot;: &quot;…&quot; }</code></td></tr><tr><td>同じで、行き先の <code>healthPath</code>（既定 <code>/healthz</code>）が <code>healthTimeoutMs</code>（既定 2000）以内に 200 を返さない（つながらないも）</td><td>409 JSON <code>{ &quot;error&quot;: &quot;…&quot; }</code>。切り替えない</td></tr><tr><td>同じで、行き先が 200 を返した</td><td>切り替えて、200 JSON <code>{ &quot;active&quot;: &quot;新しい名前&quot;, &quot;previous&quot;: &quot;前の名前&quot; }</code></td></tr><tr><td>それ以外</td><td>今の行き先（<code>127.0.0.1</code> の、その名前のポート）へ、メソッド・パス・ヘッダ・ボディをそのまま渡し、状態・ヘッダ・ボディをそのまま返す。つながらなければ 502</td></tr></table></div>
+<ul><li>合言葉は <code>timingSafeEqual</code> で比べる（長さが違うと例外になるので、両方を <code>sha256</code> のハッシュにしてから比べる。第10部 第52章）</li><li>切り替えの途中に処理中だった頼みは、もとの行き先のまま最後まで終える（頼みが来たときに、行き先のポートを決めておく）</li><li>応答の JSON には <code>Cache-Control: no-store</code> を付ける</li></ul>
+<pre class="code sh">$ node --test switch-proxy.test.ts       # 書く前は 9 個が失敗</pre>
+<details class="hint"><summary>ヒント</summary><div class="inner"><p> 渡す部分は、本文の <code>switch.ts</code> の <code>http.request</code> と <code>pipe</code> をそのまま使えます。<code>switch</code> のボディは、<code>req.on(&#x27;data&#x27;)</code> と <code>req.on(&#x27;end&#x27;)</code> で読みます（第4部 第20章）。</p></div></details>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<p>大事な所は3つです。</p>
+<pre class="code js" data-cap="TypeScript">function sameToken(given: string, expected: string): boolean {
+  const a = createHash(&#x27;sha256&#x27;).update(given).digest();
+  const b = createHash(&#x27;sha256&#x27;).update(expected).digest();
+  return timingSafeEqual(a, b);
+}</pre>
+<ul><li>合言葉を <code>===</code> で比べると、合っている文字が多いほど少しだけ時間がかかり、それを測って1文字ずつ当てられる恐れがあります。<code>timingSafeEqual</code> は、長さが同じなら、どこで違っても同じ時間で比べます。長さが違うと例外を投げるので、両方を同じ長さ（32 バイト）のハッシュにしてから比べます。</li></ul>
+<pre class="code js" data-cap="TypeScript">function forward(req, res) {
+  const port = options.upstreams[active]!; // 頼みが来たときの行き先を、ここで決める
+  const upstream = http.request({ host: &#x27;127.0.0.1&#x27;, port, … }, …);
+  …
+}</pre>
+<ul><li>行き先のポートを、頼みが来た時に変数に取っておくので、その後で <code>active</code> が変わっても、この頼みは最後まで同じ行き先で終わります。テストの「処理中だった頼み」は、これを確かめています。</li></ul>
+<pre class="code js" data-cap="TypeScript">if (!(await healthy(options.upstreams[to]!))) {
+  sendJson(res, 409, { error: `${to} の ${healthPath} が 200 になりません。切り替えません` });
+  return;
+}</pre>
+<ul><li>切り替える前に、行き先のヘルスチェックを <code>AbortSignal.timeout</code> 付きで確かめます。本文 6.3節の「起動しない新しい版」には切り替えません。</li><li>状態 409（Conflict）は、「頼みの形は正しいが、今の状態では受けられない」の意味で使いました。</li><li><code>Object.hasOwn</code> で名前を調べるのは、<code>{&quot;to&quot;:&quot;toString&quot;}</code> のような、オブジェクトがもともと持っている名前を「ある」と見ないためです（第4部 第19章）。</li><li>切り替えの API は、合言葉があっても、外に出さないのがいちばんです。本物では、<code>/__deploy/</code> を別のポートで待つか、Mac（サーバ）の中からだけ届くようにします。</li></ul>
+<div class="ans-file" id="f-solutions-switch-proxy-ts"><pre class="code js" data-cap="solutions/switch-proxy.ts">// 第62章 練習問題8: 合言葉とヘルスチェックつきの、切り替えるプロキシ（本文6節）
+import http from &#x27;node:http&#x27;;
+import { createHash, timingSafeEqual } from &#x27;node:crypto&#x27;;
+
+export type SwitchProxyOptions = {
+  /** 名前 → ポート（例: { blue: 9821, green: 9822 }）。行き先はどれも 127.0.0.1 */
+  upstreams: Record&lt;string, number&gt;;
+  /** 最初の行き先の名前 */
+  active: string;
+  /** 切り替えの API の合言葉（Authorization: Bearer …） */
+  token: string;
+  /** 切り替える前に確かめるパス。既定は &#x27;/healthz&#x27; */
+  healthPath?: string;
+  /** ヘルスチェックを待つ時間。既定は 2000 */
+  healthTimeoutMs?: number;
+};
+
+/** 長さが違っても例外にならないよう、ハッシュにしてから比べる（第10部 第52章） */
+function sameToken(given: string, expected: string): boolean {
+  const a = createHash(&#x27;sha256&#x27;).update(given).digest();
+  const b = createHash(&#x27;sha256&#x27;).update(expected).digest();
+  return timingSafeEqual(a, b);
+}
+
+function sendJson(res: http.ServerResponse, status: number, body: unknown) {
+  res.writeHead(status, { &#x27;content-type&#x27;: &#x27;application/json; charset=utf-8&#x27;, &#x27;cache-control&#x27;: &#x27;no-store&#x27; });
+  res.end(JSON.stringify(body));
+}
+
+function readBody(req: http.IncomingMessage): Promise&lt;string&gt; {
+  return new Promise((resolve, reject) =&gt; {
+    let body = &#x27;&#x27;;
+    req.on(&#x27;data&#x27;, (c: Buffer) =&gt; {
+      body += c.toString();
+      if (body.length &gt; 1024) req.destroy(new Error(&#x27;大きすぎます&#x27;));
+    });
+    req.on(&#x27;end&#x27;, () =&gt; resolve(body));
+    req.on(&#x27;error&#x27;, reject);
+  });
+}
+
+/** まだ listen していない http.Server を返す */
+export function createSwitchProxy(options: SwitchProxyOptions): http.Server {
+  const healthPath = options.healthPath ?? &#x27;/healthz&#x27;;
+  const healthTimeoutMs = options.healthTimeoutMs ?? 2000;
+  let active = options.active;
+
+  async function healthy(port: number): Promise&lt;boolean&gt; {
+    try {
+      const res = await fetch(`http://127.0.0.1:${port}${healthPath}`, { signal: AbortSignal.timeout(healthTimeoutMs) });
+      return res.status === 200;
+    } catch {
+      return false;
+    }
+  }
+
+  async function admin(req: http.IncomingMessage, res: http.ServerResponse) {
+    if (!sameToken(req.headers.authorization ?? &#x27;&#x27;, `Bearer ${options.token}`)) {
+      sendJson(res, 401, { error: &#x27;合言葉が違います&#x27; });
+      return;
+    }
+    if (req.method === &#x27;GET&#x27; &amp;&amp; req.url === &#x27;/__deploy/status&#x27;) {
+      sendJson(res, 200, { active, upstreams: Object.keys(options.upstreams) });
+      return;
+    }
+    if (req.method === &#x27;POST&#x27; &amp;&amp; req.url === &#x27;/__deploy/switch&#x27;) {
+      let to: unknown;
+      try {
+        const parsed: unknown = JSON.parse(await readBody(req));
+        to = typeof parsed === &#x27;object&#x27; &amp;&amp; parsed !== null &amp;&amp; &#x27;to&#x27; in parsed ? parsed.to : undefined;
+      } catch {
+        to = undefined;
+      }
+      if (typeof to !== &#x27;string&#x27; || !Object.hasOwn(options.upstreams, to)) {
+        sendJson(res, 400, { error: &#x27;行き先の名前が違います&#x27; });
+        return;
+      }
+      if (!(await healthy(options.upstreams[to]!))) {
+        sendJson(res, 409, { error: `${to} の ${healthPath} が 200 になりません。切り替えません` });
+        return;
+      }
+      const previous = active;
+      active = to;
+      sendJson(res, 200, { active, previous });
+      return;
+    }
+    sendJson(res, 404, { error: &#x27;知らない操作です&#x27; });
+  }
+
+  function forward(req: http.IncomingMessage, res: http.ServerResponse) {
+    // 頼みが来たときの行き先を、ここで決める。後で active が変わっても、この頼みはこのまま
+    const port = options.upstreams[active]!;
+    const upstream = http.request(
+      { host: &#x27;127.0.0.1&#x27;, port, method: req.method, path: req.url, headers: req.headers },
+      (up) =&gt; {
+        res.writeHead(up.statusCode ?? 502, up.headers);
+        up.pipe(res);
+      },
+    );
+    upstream.on(&#x27;error&#x27;, () =&gt; {
+      if (!res.headersSent) res.writeHead(502, { &#x27;content-type&#x27;: &#x27;text/plain; charset=utf-8&#x27; });
+      res.end(&#x27;アプリにつながりません\n&#x27;);
+    });
+    req.pipe(upstream);
+  }
+
+  return http.createServer((req, res) =&gt; {
+    if ((req.url ?? &#x27;&#x27;).startsWith(&#x27;/__deploy/&#x27;)) {
+      admin(req, res).catch(() =&gt; {
+        if (!res.headersSent) sendJson(res, 500, { error: &#x27;失敗しました&#x27; });
+      });
+      return;
+    }
+    forward(req, res);
+  });
+}</pre></div>
+</div></details>
+</div>
+<div class="pager"><a href="#text">← 本文に戻る</a><a href="../../ch63-file-storage/html/index.html">次: 第63章 ファイルの保存 →</a></div>
+</article>
+</section>
+<section class="view" id="view-samples" data-view="samples" hidden>
+<article>
+<h2 id="samples-top" data-toc="サンプルの一覧">第62章 サンプル</h2>
+<p>本文の「手を動かす」で使うプログラムと、PaaS・GitHub Actions の設定の例です。動かすときは、章のフォルダ（<code>~/dev/part12/ch62-cloud-deploy</code>）で <code>node samples/○○.ts</code> と打ちます（<code>Ctrl+C</code> で止める）。</p>
+<div class="tbl"><table><tr><th>ファイル</th><th>本文の節</th><th>ポート</th><th>中身</th></tr><tr><td><a href="#f-samples-app-ts">app.ts</a></td><td>2・3・6</td><td><code>PORT</code>（既定 9827）</td><td>PaaS で動かす形の小さなアプリ。<code>/healthz</code>・<code>/version</code>・<code>POST /login</code>。本番では <code>trust proxy</code>・<code>__Host-sid</code>・HSTS。本番で <code>SESSION_SECRET</code> が無ければ終了コード 1</td></tr><tr><td><a href="#f-samples-make-cert-sh">make-cert.sh</a></td><td>3.1</td><td></td><td>練習用の自己署名の証明書を <code>certs/</code> に作る（あれば何もしない）</td></tr><tr><td><a href="#f-samples-tls-proxy-ts">tls-proxy.ts</a></td><td>3.2</td><td>9828・9829</td><td>HTTPS を終わらせて 9827 へ渡すプロキシ。http（9829）は https へ 308</td></tr><tr><td><a href="#f-samples-db-check-ts">db-check.ts</a></td><td>4.1</td><td></td><td><code>DATABASE_URL</code> でつないでみる（パスワードは <code>***</code> で表示）</td></tr><tr><td><a href="#f-samples-switch-ts">switch.ts</a></td><td>6</td><td>9820</td><td>9821 か 9822 へ渡すプロキシ。<code>POST /__switch/番号</code> で行き先を替える（練習用なので合言葉なし）</td></tr><tr><td><a href="#f-samples-poll-ts">poll.ts</a></td><td>6</td><td></td><td><code>/version</code> を聞き続け、1秒ごとに版と失敗の回数を書く</td></tr><tr><td><a href="#f-samples-github-deploy-yml">github/deploy.yml</a></td><td>7</td><td></td><td>テスト → Render のデプロイフック → 新しい版を待つ、の GitHub Actions</td></tr><tr><td><a href="#f-samples-render-yaml">render.yaml</a></td><td>8.2</td><td></td><td>Render の Blueprint の例</td></tr><tr><td><a href="#f-samples-fly-toml">fly.toml</a></td><td>8.2</td><td></td><td>Fly.io の設定の例（比べるため）</td></tr><tr><td><a href="#f-samples-tsconfig-json">tsconfig.json</a></td><td></td><td></td><td>このフォルダを <code>npx tsc</code> で確かめる設定</td></tr></table></div>
+<p><code>deploy.yml</code>・<code>render.yaml</code>・<code>fly.toml</code> は、執筆の環境から GitHub・Render・Fly.io で動かしていません。YAML（TOML）として読めることだけを確かめました。項目の名前は変わることがあるので、使う前に、必ず公式の説明で確認してください。</p>
+<h3 id="grp-samples" data-toc="samples/ のファイル">samples/ のファイル</h3>
+<div class="sample" id="f-samples-app-ts"><h4>samples/app.ts</h4><details class="code-fold"><summary>コードを見る（54 行）</summary><div class="inner"><pre class="code js" data-cap="samples/app.ts">// 第62章 2・3節: PaaS で動かす形の小さなアプリ
+// - 待つポートは環境変数 PORT（PaaS が決めて渡す）。無ければ 9827
+// - 本番（NODE_ENV=production）では、プロキシを 1 段信じ、Cookie を __Host-sid・Secure にし、HSTS を付ける
+// - 本番で SESSION_SECRET が無ければ、起動せずに終了コード 1（第60章 2.2節。6.3節で、起動しない新しい版を作るのに使う）
+// - /version で、動いている版（APP_VERSION）を返す（6節の切り替えと、7節のデプロイの後の確かめで使う）
+// 動かし方（章のフォルダで）: node samples/app.ts
+//   本番のつもりで: NODE_ENV=production SESSION_SECRET=dev-only-session-secret-0123456789ab node samples/app.ts
+import express from &#x27;express&#x27;;
+
+const production = process.env.NODE_ENV === &#x27;production&#x27;;
+const port = Number(process.env.PORT ?? 9827);
+const host = process.env.HOST ?? &#x27;127.0.0.1&#x27;;
+// Render は、build したコミットを RENDER_GIT_COMMIT に入れて渡す（執筆時点。7節）
+const version = process.env.APP_VERSION ?? process.env.RENDER_GIT_COMMIT ?? &#x27;dev&#x27;;
+
+if (production &amp;&amp; (process.env.SESSION_SECRET ?? &#x27;&#x27;).length &lt; 32) {
+  console.error(&#x27;設定の間違い: SESSION_SECRET がありません（32 文字以上）&#x27;);
+  process.exit(1);
+}
+
+const app = express();
+app.disable(&#x27;x-powered-by&#x27;);
+if (production) app.set(&#x27;trust proxy&#x27;, 1); // 前にプロキシ（PaaS のロードバランサ）が 1 段ある
+
+app.use((req, res, next) =&gt; {
+  // HTTPS で来たときだけ HSTS を付ける（http の応答に付けても、ブラウザは無視する）
+  if (production &amp;&amp; req.secure) res.set(&#x27;Strict-Transport-Security&#x27;, &#x27;max-age=300; includeSubDomains&#x27;);
+  next();
+});
+
+app.get(&#x27;/healthz&#x27;, (_req, res) =&gt; {
+  res.set(&#x27;Cache-Control&#x27;, &#x27;no-store&#x27;).json({ status: &#x27;ok&#x27; });
+});
+
+app.get(&#x27;/version&#x27;, (_req, res) =&gt; {
+  res.set(&#x27;Cache-Control&#x27;, &#x27;no-store&#x27;).json({ version });
+});
+
+app.post(&#x27;/login&#x27;, (req, res) =&gt; {
+  // 本物のログインは第10部。ここでは、本番の Cookie の形だけを見る
+  const name = production ? &#x27;__Host-sid&#x27; : &#x27;sid&#x27;;
+  res.cookie(name, &#x27;dev-only-session-id&#x27;, { httpOnly: true, secure: production, sameSite: &#x27;lax&#x27;, path: &#x27;/&#x27; });
+  res.json({ secure: req.secure, protocol: req.protocol, ip: req.ip });
+});
+
+const server = app.listen(port, host, () =&gt; {
+  console.log(`http://${host}:${port}/ で待っています（版: ${version}、本番: ${production}）`);
+});
+
+// デプロイのたびに、PaaS は古い版に SIGTERM を送る（第60章 5節、第61章 5節）
+process.on(&#x27;SIGTERM&#x27;, () =&gt; {
+  console.log(`版 ${version}: SIGTERM を受けたので、受け付けをやめて、処理中の頼みを終えてから止まります`);
+  server.close(() =&gt; process.exit(0));
+});</pre></div></details></div>
+<div class="sample" id="f-samples-db-check-ts"><h4>samples/db-check.ts</h4><pre class="code js" data-cap="samples/db-check.ts">// 第62章 4.1節: DATABASE_URL でつないでみる。sslmode で何が変わるかを見る
+// 動かし方（章のフォルダで）: node samples/db-check.ts &#x27;postgres://…?sslmode=…&#x27;
+// パスワードは画面に出さない（URL を書くときは *** に替える。第6部の決まり）
+import pg from &#x27;pg&#x27;;
+
+const url = process.argv[2];
+if (url === undefined) {
+  console.error(&#x27;使い方: node samples/db-check.ts &lt;DATABASE_URL&gt;&#x27;);
+  process.exit(2);
+}
+const shown = new URL(url);
+if (shown.password !== &#x27;&#x27;) shown.password = &#x27;***&#x27;;
+console.log(`つなぐ先: ${shown.href}`);
+
+const pool = new pg.Pool({ connectionString: url, max: 1, connectionTimeoutMillis: 5000 });
+try {
+  const { rows } = await pool.query&lt;{ ssl: boolean }&gt;(&#x27;SELECT ssl FROM pg_stat_ssl WHERE pid = pg_backend_pid()&#x27;);
+  console.log(`つながりました（暗号化: ${rows[0]?.ssl ? &#x27;あり&#x27; : &#x27;なし&#x27;}）`);
+} catch (err) {
+  console.log(`つながりません: ${err instanceof Error ? err.message : String(err)}`);
+  process.exitCode = 1;
+} finally {
+  await pool.end();
+}</pre></div>
+<div class="sample" id="f-samples-fly-toml"><h4>samples/fly.toml</h4><pre class="code sh-file" data-cap="samples/fly.toml"># 第62章 8節: Fly.io の設定の例（比べるため）
+# 執筆の環境からは Fly.io で動かしていません。必ず公式（https://fly.io/docs/reference/configuration/）で確認してください。
+app = &quot;task-app-example&quot;
+primary_region = &quot;nrt&quot;
+
+[build]
+  dockerfile = &quot;Dockerfile&quot;
+
+[deploy]
+  release_command = &quot;node src/db/migrate.ts&quot;
+  strategy = &quot;rolling&quot;
+
+[env]
+  NODE_ENV = &quot;production&quot;
+  PORT = &quot;8080&quot;
+
+[http_service]
+  internal_port = 8080
+  force_https = true
+  auto_stop_machines = &quot;stop&quot;
+  auto_start_machines = true
+  min_machines_running = 1
+
+  [[http_service.checks]]
+    method = &quot;GET&quot;
+    path = &quot;/readyz&quot;
+    interval = &quot;15s&quot;
+    timeout = &quot;3s&quot;
+    grace_period = &quot;10s&quot;</pre></div>
+<div class="sample" id="f-samples-make-cert-sh"><h4>samples/make-cert.sh</h4><pre class="code sh-file" data-cap="samples/make-cert.sh">#!/usr/bin/env bash
+# 第62章 3.1節: 練習用の自己署名の証明書を作る（第2部 第8章 5節と同じもの）
+# 使い方: bash samples/make-cert.sh [作成先のフォルダ]   （既定は certs）
+# 作成先に cert.pem があれば、何もせずに終わる（上書きしない）
+set -euo pipefail
+
+dir=&quot;${1:-certs}&quot;
+if [ -e &quot;$dir/cert.pem&quot; ]; then
+  echo &quot;$dir/cert.pem はもうあります。何もしません&quot;
+  exit 0
+fi
+mkdir -p &quot;$dir&quot;
+
+# req -x509: 証明書の申請ではなく、自分で署名した証明書をすぐ作る
+# -newkey ec ... : 新しい鍵（楕円曲線 P-256）を一緒に作る
+# -nodes: 秘密鍵をパスワードで暗号化しない（練習用。本物の鍵はこうしない）
+# -days 30: 30 日で期限切れ
+# -subj: 証明書の名前（CN）。-addext: 名前（SAN）に localhost と 127.0.0.1 を入れる
+openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes \
+  -keyout &quot;$dir/key.pem&quot; -out &quot;$dir/cert.pem&quot; -days 30 \
+  -subj &quot;/CN=localhost&quot; -addext &quot;subjectAltName=DNS:localhost,IP:127.0.0.1&quot; 2&gt;/dev/null
+chmod 600 &quot;$dir/key.pem&quot; # 秘密鍵は自分だけが読める
+echo &quot;$dir/cert.pem と $dir/key.pem を作りました（30 日で期限切れ）&quot;</pre></div>
+<div class="sample" id="f-samples-poll-ts"><h4>samples/poll.ts</h4><pre class="code js" data-cap="samples/poll.ts">// 第62章 6節: /version を 50 ミリ秒ごとに聞き続け、1秒ごとに「どの版が何回・失敗が何回」を書く
+// デプロイの間に、客から見て失敗があったかを数える
+// 動かし方（章のフォルダで）: node samples/poll.ts [URL]   （既定は http://127.0.0.1:9820/version。Ctrl+C で止める）
+const url = process.argv[2] ?? &#x27;http://127.0.0.1:9820/version&#x27;;
+let counts = new Map&lt;string, number&gt;();
+
+function add(key: string) {
+  counts.set(key, (counts.get(key) ?? 0) + 1);
+}
+
+setInterval(() =&gt; {
+  const line = [...counts].map(([k, n]) =&gt; `${k}=${n}`).join(&#x27; &#x27;);
+  console.log(`${new Date().toISOString().slice(11, 19)} ${line || &#x27;(応答なし)&#x27;}`);
+  counts = new Map();
+}, 1000);
+
+for (;;) {
+  try {
+    const res = await fetch(url, { signal: AbortSignal.timeout(2000) });
+    if (res.ok) {
+      const body = (await res.json()) as { version?: string };
+      add(String(body.version));
+    } else {
+      add(`失敗${res.status}`);
+    }
+  } catch {
+    add(&#x27;つながらない&#x27;);
+  }
+  await new Promise((r) =&gt; setTimeout(r, 50));
+}</pre></div>
+<div class="sample" id="f-samples-render-yaml"><h4>samples/render.yaml</h4><pre class="code sh-file" data-cap="samples/render.yaml"># 第62章 8節: Render の Blueprint（設定をコードにしたもの）の例
+# 置き場所: リポジトリのいちばん上の render.yaml
+# 執筆の環境からは Render で動かしていません。項目の名前・プラン・リージョン・版は変わることがあるので、
+# 必ず公式（https://render.com/docs/blueprint-spec）で確認してください。
+services:
+  - type: web
+    name: task-app
+    runtime: docker # リポジトリの Dockerfile で build する
+    dockerfilePath: ./Dockerfile
+    region: singapore
+    plan: starter
+    autoDeployTrigger: &#x27;off&#x27; # push しただけではデプロイしない。GitHub Actions がテストの後で頼む（7節）
+    healthCheckPath: /readyz # これが 200 になってから、新しい版に客を回す
+    preDeployCommand: node src/db/migrate.ts # 新しい版に回す前に、マイグレーションを1回だけ
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: DATABASE_URL
+        fromDatabase:
+          name: task-db
+          property: connectionString # Render の中の道（内部の URL）
+      - key: REDIS_URL
+        fromService:
+          type: keyvalue
+          name: task-redis
+          property: connectionString
+      - key: SESSION_SECRETS
+        generateValue: true # Render が乱数で作る。リポジトリには書かない
+      - key: SMTP_PASS
+        sync: false # 値はダッシュボードで入れる（このファイルには書かない）
+
+  - type: keyvalue # Redis と同じ使い方ができる入れ物
+    name: task-redis
+    region: singapore
+    plan: starter
+    ipAllowList: [] # Render の中からだけつなげる
+
+databases:
+  - name: task-db
+    region: singapore
+    plan: basic-256mb
+    databaseName: taskapi
+    user: app
+    postgresMajorVersion: &#x27;18&#x27;
+    ipAllowList: [] # Render の中からだけつなげる</pre></div>
+<div class="sample" id="f-samples-switch-ts"><h4>samples/switch.ts</h4><pre class="code js" data-cap="samples/switch.ts">// 第62章 6節: 2つの版を切り替えるプロキシ（ブルーグリーンデプロイの小さな形）
+// - http://127.0.0.1:9820 で受けて、今の行き先（最初は 9821）へ渡す
+// - 別のターミナルから `curl -X POST http://127.0.0.1:9820/__switch/9822` で、行き先を 9822 に替える
+//   （練習用なので、だれでも切り替えられる。本物は合言葉で守る。練習問題8）
+// 動かし方（章のフォルダで）: node samples/switch.ts
+import http from &#x27;node:http&#x27;;
+
+let active = 9821;
+
+const server = http.createServer((req, res) =&gt; {
+  const m = /^\/__switch\/(\d+)$/.exec(req.url ?? &#x27;&#x27;);
+  if (req.method === &#x27;POST&#x27; &amp;&amp; m) {
+    active = Number(m[1]);
+    console.log(`行き先を ${active} に替えました`);
+    res.end(`行き先: ${active}\n`);
+    return;
+  }
+  // 頼みが来た時の行き先に渡す。切り替えの途中の頼みも、最後まで同じ行き先で終わる
+  const upstream = http.request(
+    { host: &#x27;127.0.0.1&#x27;, port: active, method: req.method, path: req.url, headers: req.headers },
+    (up) =&gt; {
+      res.writeHead(up.statusCode ?? 502, up.headers);
+      up.pipe(res);
+    },
+  );
+  upstream.on(&#x27;error&#x27;, () =&gt; {
+    res.writeHead(502, { &#x27;content-type&#x27;: &#x27;text/plain; charset=utf-8&#x27; }).end(&#x27;アプリにつながりません\n&#x27;);
+  });
+  req.pipe(upstream);
+});
+
+server.listen(9820, &#x27;127.0.0.1&#x27;, () =&gt; {
+  console.log(`http://127.0.0.1:9820/ で受けて、今は ${active} へ渡します`);
+});</pre></div>
+<div class="sample" id="f-samples-tls-proxy-ts"><h4>samples/tls-proxy.ts</h4><details class="code-fold"><summary>コードを見る（51 行）</summary><div class="inner"><pre class="code js" data-cap="samples/tls-proxy.ts">// 第62章 3節: HTTPS を終わらせるプロキシ（PaaS のロードバランサの代わり）
+// - https://localhost:9828 で受けて、HTTPS をほどき、http://127.0.0.1:9827 のアプリへ渡す
+// - そのとき X-Forwarded-For・X-Forwarded-Proto: https・X-Forwarded-Host を付ける
+// - http://localhost:9829 に来たものは、https へ 308 で送り直す
+// 動かし方（章のフォルダで）: node samples/tls-proxy.ts    （先に bash samples/make-cert.sh で certs/ を作る）
+import fs from &#x27;node:fs&#x27;;
+import http from &#x27;node:http&#x27;;
+import https from &#x27;node:https&#x27;;
+
+const target = { host: &#x27;127.0.0.1&#x27;, port: Number(process.env.TARGET_PORT ?? 9827) };
+
+function forward(req: http.IncomingMessage, res: http.ServerResponse) {
+  const prior = req.headers[&#x27;x-forwarded-for&#x27;];
+  const ip = req.socket.remoteAddress ?? &#x27;&#x27;;
+  const upstream = http.request(
+    {
+      ...target,
+      method: req.method,
+      path: req.url,
+      headers: {
+        ...req.headers,
+        &#x27;x-forwarded-for&#x27;: prior === undefined ? ip : `${String(prior)}, ${ip}`,
+        &#x27;x-forwarded-proto&#x27;: &#x27;https&#x27;,
+        &#x27;x-forwarded-host&#x27;: req.headers.host ?? &#x27;&#x27;,
+      },
+    },
+    (up) =&gt; {
+      res.writeHead(up.statusCode ?? 502, up.headers);
+      up.pipe(res);
+    },
+  );
+  upstream.on(&#x27;error&#x27;, () =&gt; {
+    res.writeHead(502, { &#x27;content-type&#x27;: &#x27;text/plain; charset=utf-8&#x27; }).end(&#x27;アプリにつながりません\n&#x27;);
+  });
+  req.pipe(upstream);
+}
+
+const tls = { key: fs.readFileSync(&#x27;certs/key.pem&#x27;), cert: fs.readFileSync(&#x27;certs/cert.pem&#x27;) };
+https.createServer(tls, forward).listen(9828, &#x27;127.0.0.1&#x27;, () =&gt; {
+  console.log(`https://localhost:9828/ で受けて、http://${target.host}:${target.port}/ へ渡します`);
+});
+
+// http で来たら、同じ場所の https へ。308 はメソッドとボディをそのままにして送り直させる
+http
+  .createServer((req, res) =&gt; {
+    const hostname = (req.headers.host ?? &#x27;localhost&#x27;).replace(/:\d+$/, &#x27;&#x27;);
+    res.writeHead(308, { location: `https://${hostname}:9828${req.url ?? &#x27;/&#x27;}` }).end();
+  })
+  .listen(9829, &#x27;127.0.0.1&#x27;, () =&gt; {
+    console.log(&#x27;http://localhost:9829/ に来たものは、https へ送り直します&#x27;);
+  });</pre></div></details></div>
+<div class="sample" id="f-samples-tsconfig-json"><h4>samples/tsconfig.json</h4><pre class="code js" data-cap="samples/tsconfig.json">{
+  &quot;extends&quot;: &quot;../../tsconfig.base.json&quot;,
+  &quot;include&quot;: [&quot;.&quot;]
+}</pre></div>
+<div class="sample" id="f-samples-github-deploy-yml"><h4>samples/github/deploy.yml</h4><details class="code-fold"><summary>コードを見る（51 行）</summary><div class="inner"><pre class="code sh-file" data-cap="samples/github/deploy.yml"># 第62章 7節: main に push されて、テストが通ったら、Render にデプロイし、新しい版が動くまで待つ
+# 置き場所: リポジトリの .github/workflows/deploy.yml
+# 執筆の環境からは GitHub と Render で動かしていません。YAML として読めることだけを確かめました。
+# 書き方は変わることがあるので、必ず公式（GitHub Actions・Render のドキュメント）で確認してください。
+name: deploy
+
+on:
+  push:
+    branches: [main]
+
+# 同じ時に2つのデプロイを走らせない。後から来たほうは、前のものが終わるのを待つ（途中で取り消さない）
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+# GITHUB_TOKEN にできることを、リポジトリを読むことだけにする（第11部 第59章）
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run check
+
+  deploy:
+    needs: test # test が成功したときだけ動く
+    runs-on: ubuntu-latest
+    # 「production」の環境の Secrets だけを使える。GitHub の設定で「だれかが承認してから動かす」にもできる
+    environment:
+      name: production
+      url: https://app.example.com
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - name: Render にデプロイを頼む
+        # デプロイフックの URL は合言葉と同じ。Secrets に置き、ログに出さない（-s で進み具合も出さない）
+        run: curl -fsS -X POST &quot;$RENDER_DEPLOY_HOOK_URL&quot; &gt; /dev/null
+        env:
+          RENDER_DEPLOY_HOOK_URL: ${{ secrets.RENDER_DEPLOY_HOOK_URL }}
+      - name: 新しい版が動くまで待つ
+        # /version が、このコミット（GITHUB_SHA）を返すまで待つ。10分で来なければ失敗にする
+        run: node scripts/wait-for-version.ts https://app.example.com/version &quot;$GITHUB_SHA&quot; --timeout 600</pre></div></details></div>
+<h3 id="grp-exercises" data-toc="exercises/ のファイル（練習問題で使う）">exercises/ のファイル（練習問題で使う）</h3>
+<div class="sample" id="f-exercises-db-url-test-ts"><h4>exercises/db-url.test.ts</h4><details class="code-fold"><summary>コードを見る（75 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/db-url.test.ts">// 練習問題1 のテスト
+// 使い方: node --test db-url.test.ts
+//   模範解答を試す: MODULE=../solutions/db-url.ts node --test db-url.test.ts
+import { test } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import path from &#x27;node:path&#x27;;
+import { pathToFileURL } from &#x27;node:url&#x27;;
+import { typeErrors } from &#x27;./typecheck.ts&#x27;;
+
+const file = path.resolve(import.meta.dirname, process.env.MODULE ?? &#x27;./db-url.ts&#x27;);
+const { inspectDatabaseUrl }: typeof import(&#x27;./db-url.ts&#x27;) = await import(pathToFileURL(file).href);
+
+const good = &#x27;postgres://app:dev-only-password@db.example.com:5432/taskapi?sslmode=verify-full&#x27;;
+
+test(&#x27;問題の無い URL: パスワードを *** にして、problems は空&#x27;, () =&gt; {
+  assert.deepEqual(inspectDatabaseUrl(good), {
+    redacted: &#x27;postgres://app:***@db.example.com:5432/taskapi?sslmode=verify-full&#x27;,
+    problems: [],
+  });
+});
+
+test(&#x27;postgresql:// でもよい。sslmode=no-verify もよい&#x27;, () =&gt; {
+  const r = inspectDatabaseUrl(&#x27;postgresql://app:dev-only-password@db.example.com/taskapi?sslmode=no-verify&#x27;);
+  assert.deepEqual(r.problems, []);
+});
+
+test(&#x27;読めない URL は、中身を見せない&#x27;, () =&gt; {
+  assert.deepEqual(inspectDatabaseUrl(&#x27;postgres://app:dev-only-password@ db/taskapi&#x27;), {
+    redacted: &#x27;(読めません)&#x27;,
+    problems: [&#x27;URL として読めません&#x27;],
+  });
+});
+
+test(&#x27;postgres:// で始まらない&#x27;, () =&gt; {
+  const r = inspectDatabaseUrl(&#x27;mysql://app:dev-only-password@db.example.com/taskapi?sslmode=verify-full&#x27;);
+  assert.deepEqual(r.problems, [&#x27;postgres:// か postgresql:// で始まっていません&#x27;]);
+});
+
+test(&#x27;localhost を指している・パスワードが無い・データベースの名前が無い&#x27;, () =&gt; {
+  assert.deepEqual(inspectDatabaseUrl(&#x27;postgres://app@localhost:5433/?sslmode=verify-full&#x27;), {
+    redacted: &#x27;postgres://app@localhost:5433/?sslmode=verify-full&#x27;,
+    problems: [
+      &#x27;このコンピュータ（localhost）を指しています&#x27;,
+      &#x27;パスワードがありません&#x27;,
+      &#x27;データベースの名前がありません&#x27;,
+    ],
+  });
+  for (const host of [&#x27;127.0.0.1&#x27;, &#x27;[::1]&#x27;]) {
+    const r = inspectDatabaseUrl(`postgres://app:x@${host}/taskapi?sslmode=verify-full`);
+    assert.deepEqual(r.problems, [&#x27;このコンピュータ（localhost）を指しています&#x27;], host);
+  }
+});
+
+test(&#x27;sslmode が無い・暗号化しない&#x27;, () =&gt; {
+  for (const q of [&#x27;&#x27;, &#x27;?sslmode=disable&#x27;, &#x27;?sslmode=allow&#x27;, &#x27;?sslmode=prefer&#x27;]) {
+    const r = inspectDatabaseUrl(`postgres://app:x@db.example.com/taskapi${q}`);
+    assert.deepEqual(r.problems, [&#x27;暗号化しない設定です（sslmode=verify-full にします）&#x27;], q);
+  }
+});
+
+test(&#x27;sslmode=require・verify-ca は、書き直すよう勧める&#x27;, () =&gt; {
+  for (const mode of [&#x27;require&#x27;, &#x27;verify-ca&#x27;]) {
+    const r = inspectDatabaseUrl(`postgres://app:x@db.example.com/taskapi?sslmode=${mode}`);
+    assert.deepEqual(r.problems, [`sslmode=${mode} は pg 9 で意味が変わります（verify-full と書きます）`], mode);
+  }
+});
+
+test(&#x27;パスワードに記号があっても *** になる&#x27;, () =&gt; {
+  const r = inspectDatabaseUrl(&#x27;postgres://app:p%40ss%2Fw0rd@db.example.com/taskapi?sslmode=verify-full&#x27;);
+  assert.equal(r.redacted, &#x27;postgres://app:***@db.example.com/taskapi?sslmode=verify-full&#x27;);
+});
+
+test(&#x27;型: tsc のエラーが無い&#x27;, () =&gt; {
+  assert.deepEqual(typeErrors([file]), []);
+});</pre></div></details></div>
+<div class="sample" id="f-exercises-db-url-ts"><h4>exercises/db-url.ts</h4><pre class="code js" data-cap="exercises/db-url.ts">// 第62章 練習問題1: DATABASE_URL を確かめる（本文4.1節）
+
+export type DatabaseUrlReport = {
+  /** パスワードを *** に替えた URL。読めない URL なら &#x27;(読めません)&#x27; */
+  redacted: string;
+  /** 本番で困るところ（無ければ空の配列） */
+  problems: string[];
+};
+
+export function inspectDatabaseUrl(url: string): DatabaseUrlReport {
+  // ここを書く
+  throw new Error(`まだ書いていません: ${url.length}`);
+}</pre></div>
+<div class="sample" id="f-exercises-deploy-yml-test-ts"><h4>exercises/deploy-yml.test.ts</h4><details class="code-fold"><summary>コードを見る（88 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/deploy-yml.test.ts">// 練習問題5 のテスト: 自分で書いた deploy.yml の形を確かめる（GitHub で動かすわけではない）
+// 使い方: node --test deploy-yml.test.ts
+//   模範解答を試す: MODULE=../solutions/deploy.yml node --test deploy-yml.test.ts
+import { test } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import fs from &#x27;node:fs&#x27;;
+import path from &#x27;node:path&#x27;;
+import { parse } from &#x27;yaml&#x27;;
+
+const file = path.resolve(import.meta.dirname, process.env.MODULE ?? &#x27;./deploy.yml&#x27;);
+
+type Step = { name?: string; uses?: string; run?: string; env?: Record&lt;string, string&gt;; with?: Record&lt;string, unknown&gt; };
+type Job = {
+  needs?: string | string[];
+  if?: string;
+  &#x27;timeout-minutes&#x27;?: number;
+  environment?: string | { name?: string; url?: string };
+  permissions?: Record&lt;string, string&gt;;
+  steps?: Step[];
+};
+type Workflow = {
+  on?: { push?: { branches?: string[] }; workflow_dispatch?: unknown };
+  concurrency?: { group?: string; &#x27;cancel-in-progress&#x27;?: boolean };
+  permissions?: Record&lt;string, string&gt;;
+  jobs?: Record&lt;string, Job&gt;;
+};
+
+function load(): Workflow {
+  if (!fs.existsSync(file)) assert.fail(`${path.basename(file)} がありません`);
+  return parse(fs.readFileSync(file, &#x27;utf8&#x27;)) as Workflow;
+}
+
+function stepsOf(job: Job | undefined): Step[] {
+  return job?.steps ?? [];
+}
+
+test(&#x27;main への push と、手で動かす（workflow_dispatch）で動く&#x27;, () =&gt; {
+  const wf = load();
+  assert.deepEqual(wf.on?.push?.branches, [&#x27;main&#x27;]);
+  assert.ok(wf.on &amp;&amp; &#x27;workflow_dispatch&#x27; in wf.on, &#x27;workflow_dispatch がありません&#x27;);
+});
+
+test(&#x27;デプロイを同時に走らせず、途中で取り消さない&#x27;, () =&gt; {
+  const wf = load();
+  assert.equal(typeof wf.concurrency?.group, &#x27;string&#x27;);
+  assert.equal(wf.concurrency?.[&#x27;cancel-in-progress&#x27;], false);
+});
+
+test(&#x27;GITHUB_TOKEN は読むだけ&#x27;, () =&gt; {
+  assert.deepEqual(load().permissions, { contents: &#x27;read&#x27; });
+});
+
+test(&#x27;test のジョブ: npm ci と npm run check&#x27;, () =&gt; {
+  const runs = stepsOf(load().jobs?.test).map((s) =&gt; s.run ?? &#x27;&#x27;);
+  assert.ok(runs.includes(&#x27;npm ci&#x27;), &#x27;npm ci がありません&#x27;);
+  assert.ok(runs.includes(&#x27;npm run check&#x27;), &#x27;npm run check がありません&#x27;);
+});
+
+test(&#x27;deploy のジョブ: test の後で、main のときだけ、production の環境、15 分以内&#x27;, () =&gt; {
+  const job = load().jobs?.deploy;
+  assert.ok(job, &#x27;deploy のジョブがありません&#x27;);
+  const needs = Array.isArray(job.needs) ? job.needs : [job.needs];
+  assert.ok(needs.includes(&#x27;test&#x27;), &#x27;needs に test がありません&#x27;);
+  assert.equal(job.if?.replace(/\s+/g, &#x27; &#x27;).trim(), &quot;github.ref == &#x27;refs/heads/main&#x27;&quot;);
+  const env = typeof job.environment === &#x27;string&#x27; ? job.environment : job.environment?.name;
+  assert.equal(env, &#x27;production&#x27;);
+  assert.ok(typeof job[&#x27;timeout-minutes&#x27;] === &#x27;number&#x27; &amp;&amp; job[&#x27;timeout-minutes&#x27;] &lt;= 15, &#x27;timeout-minutes を 15 以下に&#x27;);
+});
+
+test(&#x27;デプロイフックの URL は Secrets から env で渡し、run の中に ${{ secrets. }} を書かない&#x27;, () =&gt; {
+  const wf = load();
+  const steps = Object.values(wf.jobs ?? {}).flatMap(stepsOf);
+  for (const s of steps) {
+    assert.ok(!(s.run ?? &#x27;&#x27;).includes(&#x27;${{ secrets.&#x27;), `run の中に secrets があります: ${s.run}`);
+  }
+  const hook = stepsOf(wf.jobs?.deploy).find((s) =&gt; s.env?.RENDER_DEPLOY_HOOK_URL !== undefined);
+  assert.ok(hook, &#x27;env に RENDER_DEPLOY_HOOK_URL を持つステップがありません&#x27;);
+  assert.equal(hook.env?.RENDER_DEPLOY_HOOK_URL?.replace(/\s+/g, &#x27;&#x27;), &#x27;${{secrets.RENDER_DEPLOY_HOOK_URL}}&#x27;);
+  assert.match(hook.run ?? &#x27;&#x27;, /curl .*&quot;\$RENDER_DEPLOY_HOOK_URL&quot;/);
+});
+
+test(&#x27;デプロイを頼んだ後で、wait-for-version.ts で新しい版を待つ&#x27;, () =&gt; {
+  const steps = stepsOf(load().jobs?.deploy);
+  const hookAt = steps.findIndex((s) =&gt; s.env?.RENDER_DEPLOY_HOOK_URL !== undefined);
+  const waitAt = steps.findIndex((s) =&gt; /node \S*wait-for-version\.ts .*\$GITHUB_SHA/.test(s.run ?? &#x27;&#x27;));
+  assert.ok(waitAt &gt;= 0, &#x27;wait-for-version.ts を $GITHUB_SHA で動かすステップがありません&#x27;);
+  assert.ok(hookAt &lt; waitAt, &#x27;デプロイを頼む前に待っています&#x27;);
+});</pre></div></details></div>
+<div class="sample" id="f-exercises-https-only-test-ts"><h4>exercises/https-only.test.ts</h4><details class="code-fold"><summary>コードを見る（105 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/https-only.test.ts">// 練習問題2 のテスト
+// 使い方: node --test https-only.test.ts
+//   模範解答を試す: MODULE=../solutions/https-only.ts node --test https-only.test.ts
+import { test, before, after } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import type { AddressInfo } from &#x27;node:net&#x27;;
+import type { Server } from &#x27;node:http&#x27;;
+import path from &#x27;node:path&#x27;;
+import { pathToFileURL } from &#x27;node:url&#x27;;
+import express from &#x27;express&#x27;;
+import { typeErrors } from &#x27;./typecheck.ts&#x27;;
+
+const file = path.resolve(import.meta.dirname, process.env.MODULE ?? &#x27;./https-only.ts&#x27;);
+const { httpsOnly }: typeof import(&#x27;./https-only.ts&#x27;) = await import(pathToFileURL(file).href);
+
+// enabled: true のアプリと false のアプリを、空いているポートで起動する
+const servers: Server[] = [];
+const bases: Record&lt;string, string&gt; = {};
+
+function start(name: string, enabled: boolean, exempt?: string[]) {
+  const app = express();
+  app.set(&#x27;trust proxy&#x27;, 1);
+  app.use(httpsOnly(exempt === undefined ? { enabled } : { enabled, exempt }));
+  app.all(&#x27;/{*rest}&#x27;, (req, res) =&gt; {
+    res.json({ path: req.originalUrl });
+  });
+  return new Promise&lt;void&gt;((resolve) =&gt; {
+    const s = app.listen(0, &#x27;127.0.0.1&#x27;, () =&gt; {
+      bases[name] = `http://127.0.0.1:${(s.address() as AddressInfo).port}`;
+      resolve();
+    });
+    servers.push(s);
+  });
+}
+
+before(async () =&gt; {
+  await start(&#x27;on&#x27;, true);
+  await start(&#x27;off&#x27;, false);
+  await start(&#x27;custom&#x27;, true, [&#x27;/ping&#x27;]);
+});
+after(() =&gt; {
+  for (const s of servers) s.close();
+});
+
+function call(base: string, p: string, init: { method?: string; proto?: string; host?: string } = {}) {
+  const headers: Record&lt;string, string&gt; = {};
+  if (init.proto) headers[&#x27;x-forwarded-proto&#x27;] = init.proto;
+  if (init.host) headers[&#x27;x-forwarded-host&#x27;] = init.host;
+  return fetch(`${base}${p}`, {
+    method: init.method ?? &#x27;GET&#x27;,
+    headers,
+    redirect: &#x27;manual&#x27;,
+    signal: AbortSignal.timeout(3000),
+  });
+}
+
+test(&#x27;https で来たら、そのまま次へ&#x27;, async () =&gt; {
+  const res = await call(bases.on!, &#x27;/tasks?page=2&#x27;, { proto: &#x27;https&#x27; });
+  assert.equal(res.status, 200);
+  assert.deepEqual(await res.json(), { path: &#x27;/tasks?page=2&#x27; });
+});
+
+test(&#x27;http の GET は、同じ場所の https へ 308（クエリも残す）&#x27;, async () =&gt; {
+  const res = await call(bases.on!, &#x27;/tasks?page=2&#x27;, { proto: &#x27;http&#x27;, host: &#x27;app.example.com&#x27; });
+  assert.equal(res.status, 308);
+  assert.equal(res.headers.get(&#x27;location&#x27;), &#x27;https://app.example.com/tasks?page=2&#x27;);
+});
+
+test(&#x27;http の HEAD も 308&#x27;, async () =&gt; {
+  const res = await call(bases.on!, &#x27;/&#x27;, { method: &#x27;HEAD&#x27;, proto: &#x27;http&#x27;, host: &#x27;app.example.com&#x27; });
+  assert.equal(res.status, 308);
+  assert.equal(res.headers.get(&#x27;location&#x27;), &#x27;https://app.example.com/&#x27;);
+});
+
+test(&#x27;http の POST・DELETE は送り直させず 400（ボディはもう暗号化されずに届いている）&#x27;, async () =&gt; {
+  for (const method of [&#x27;POST&#x27;, &#x27;DELETE&#x27;]) {
+    const res = await call(bases.on!, &#x27;/tasks&#x27;, { method, proto: &#x27;http&#x27;, host: &#x27;app.example.com&#x27; });
+    assert.equal(res.status, 400, method);
+    assert.equal(res.headers.get(&#x27;location&#x27;), null, method);
+    assert.equal(await res.text(), &#x27;HTTPS で送ってください\n&#x27;, method);
+  }
+});
+
+test(&#x27;/healthz と /readyz は、http のままでよい（既定）&#x27;, async () =&gt; {
+  for (const p of [&#x27;/healthz&#x27;, &#x27;/readyz&#x27;]) {
+    const res = await call(bases.on!, p, { proto: &#x27;http&#x27; });
+    assert.equal(res.status, 200, p);
+  }
+  const res = await call(bases.on!, &#x27;/healthz/more&#x27;, { proto: &#x27;http&#x27;, host: &#x27;app.example.com&#x27; });
+  assert.equal(res.status, 308, &#x27;/healthz/more はパスが違うので送り直す&#x27;);
+});
+
+test(&#x27;exempt を渡したら、そのパスだけ&#x27;, async () =&gt; {
+  assert.equal((await call(bases.custom!, &#x27;/ping&#x27;, { proto: &#x27;http&#x27; })).status, 200);
+  assert.equal((await call(bases.custom!, &#x27;/healthz&#x27;, { proto: &#x27;http&#x27;, host: &#x27;app.example.com&#x27; })).status, 308);
+});
+
+test(&#x27;enabled: false なら、http でも何もしない&#x27;, async () =&gt; {
+  const res = await call(bases.off!, &#x27;/tasks&#x27;, { method: &#x27;POST&#x27;, proto: &#x27;http&#x27; });
+  assert.equal(res.status, 200);
+});
+
+test(&#x27;型: tsc のエラーが無い&#x27;, () =&gt; {
+  assert.deepEqual(typeErrors([file]), []);
+});</pre></div></details></div>
+<div class="sample" id="f-exercises-https-only-ts"><h4>exercises/https-only.ts</h4><pre class="code js" data-cap="exercises/https-only.ts">// 第62章 練習問題2: http で来た頼みを https へ（本文3節）
+import type { RequestHandler } from &#x27;express&#x27;;
+
+export type HttpsOnlyOptions = {
+  /** false なら何もしない（開発とテスト） */
+  enabled: boolean;
+  /** http のままでよいパス（PaaS のヘルスチェック）。既定は [&#x27;/healthz&#x27;, &#x27;/readyz&#x27;] */
+  exempt?: string[];
+};
+
+export function httpsOnly(options: HttpsOnlyOptions): RequestHandler {
+  // ここを書く
+  throw new Error(`まだ書いていません: ${JSON.stringify(options)}`);
+}</pre></div>
+<div class="sample" id="f-exercises-migration-check-test-ts"><h4>exercises/migration-check.test.ts</h4><details class="code-fold"><summary>コードを見る（85 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/migration-check.test.ts">// 練習問題7 のテスト
+// 使い方: node --test migration-check.test.ts
+//   模範解答を試す: MODULE=../solutions/migration-check.ts node --test migration-check.test.ts
+import { test } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import path from &#x27;node:path&#x27;;
+import { pathToFileURL } from &#x27;node:url&#x27;;
+import { typeErrors } from &#x27;./typecheck.ts&#x27;;
+
+const file = path.resolve(import.meta.dirname, process.env.MODULE ?? &#x27;./migration-check.ts&#x27;);
+const { checkMigration }: typeof import(&#x27;./migration-check.ts&#x27;) = await import(pathToFileURL(file).href);
+
+const M = {
+  drop: &#x27;DROP COLUMN: 古い版がまだ使っています（後のデプロイで消します）&#x27;,
+  rename: &#x27;RENAME: 古い版は古い名前を使っています（足す → 移す → 消す に分けます）&#x27;,
+  notNull: &#x27;NOT NULL の列を DEFAULT なしで足すと、古い版の INSERT が失敗します&#x27;,
+  type: &#x27;列の型を変えると、表を書き直す間、読み書きが止まります&#x27;,
+  index: &#x27;CREATE INDEX は、作り終わるまで書き込みを止めます（CONCURRENTLY を付けます）&#x27;,
+  table: &#x27;DROP TABLE: 古い版がまだ使っています（後のデプロイで消します）&#x27;,
+};
+
+test(&#x27;足すだけの安全なマイグレーションは、空の配列&#x27;, () =&gt; {
+  const sql = `
+    -- 列を足す（NULL を許す）
+    ALTER TABLE tasks ADD COLUMN priority integer;
+    ALTER TABLE tasks ADD COLUMN note text NOT NULL DEFAULT &#x27;&#x27;;
+    CREATE INDEX CONCURRENTLY tasks_priority ON tasks (priority);
+    CREATE TABLE attachments (id bigserial PRIMARY KEY);
+  `;
+  assert.deepEqual(checkMigration(sql), []);
+});
+
+test(&#x27;DROP COLUMN と DROP TABLE&#x27;, () =&gt; {
+  assert.deepEqual(checkMigration(&#x27;ALTER TABLE tasks DROP COLUMN note; DROP TABLE old_tasks;&#x27;), [
+    `1 文目: ${M.drop}`,
+    `2 文目: ${M.table}`,
+  ]);
+});
+
+test(&#x27;RENAME（列も表も）&#x27;, () =&gt; {
+  assert.deepEqual(
+    checkMigration(&#x27;ALTER TABLE tasks RENAME COLUMN title TO name;\nALTER TABLE tasks RENAME TO todos;&#x27;),
+    [`1 文目: ${M.rename}`, `2 文目: ${M.rename}`],
+  );
+});
+
+test(&#x27;NOT NULL の列を DEFAULT なしで足す&#x27;, () =&gt; {
+  assert.deepEqual(checkMigration(&#x27;ALTER TABLE tasks ADD COLUMN owner_id bigint NOT NULL;&#x27;), [`1 文目: ${M.notNull}`]);
+});
+
+test(&#x27;列の型を変える（ALTER COLUMN … TYPE と SET DATA TYPE）&#x27;, () =&gt; {
+  assert.deepEqual(
+    checkMigration(&#x27;ALTER TABLE tasks ALTER COLUMN title TYPE varchar(200); ALTER TABLE tasks ALTER COLUMN id SET DATA TYPE bigint&#x27;),
+    [`1 文目: ${M.type}`, `2 文目: ${M.type}`],
+  );
+});
+
+test(&#x27;CONCURRENTLY の無い CREATE INDEX（UNIQUE も）&#x27;, () =&gt; {
+  assert.deepEqual(
+    checkMigration(&#x27;CREATE INDEX tasks_due ON tasks (due_date);\nCREATE UNIQUE INDEX tasks_title ON tasks (title);&#x27;),
+    [`1 文目: ${M.index}`, `2 文目: ${M.index}`],
+  );
+});
+
+test(&#x27;小文字・改行・余分な空白でも見つける。注釈の中の言葉は見ない&#x27;, () =&gt; {
+  const sql = `
+    -- drop column は次のデプロイで
+    alter table tasks
+      drop   column note;
+    ;
+    create index tasks_x on tasks(x) -- concurrently を忘れた
+  `;
+  assert.deepEqual(checkMigration(sql), [`1 文目: ${M.drop}`, `2 文目: ${M.index}`]);
+});
+
+test(&#x27;1つの文に2つあれば、両方（表の順）&#x27;, () =&gt; {
+  assert.deepEqual(checkMigration(&#x27;ALTER TABLE tasks DROP COLUMN a, ADD COLUMN b int NOT NULL;&#x27;), [
+    `1 文目: ${M.drop}`,
+    `1 文目: ${M.notNull}`,
+  ]);
+});
+
+test(&#x27;型: tsc のエラーが無い&#x27;, () =&gt; {
+  assert.deepEqual(typeErrors([file]), []);
+});</pre></div></details></div>
+<div class="sample" id="f-exercises-migration-check-ts"><h4>exercises/migration-check.ts</h4><pre class="code js" data-cap="exercises/migration-check.ts">// 第62章 練習問題7: 止めずにデプロイできないマイグレーションを見つける（本文4.3節）
+
+/**
+ * SQL のファイルの中身を受け取り、気をつける所を「N 文目: 文」の形の配列で返す。
+ * 文は ; で分け、空の文は数えない。-- から行の終わりまでは注釈として捨てる。
+ */
+export function checkMigration(sql: string): string[] {
+  // ここを書く
+  throw new Error(`まだ書いていません: ${sql.length}`);
+}</pre></div>
+<div class="sample" id="f-exercises-pool-budget-test-ts"><h4>exercises/pool-budget.test.ts</h4><details class="code-fold"><summary>コードを見る（48 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/pool-budget.test.ts">// 練習問題3 のテスト
+// 使い方: node --test pool-budget.test.ts
+//   模範解答を試す: MODULE=../solutions/pool-budget.ts node --test pool-budget.test.ts
+import { test } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import path from &#x27;node:path&#x27;;
+import { pathToFileURL } from &#x27;node:url&#x27;;
+import { typeErrors } from &#x27;./typecheck.ts&#x27;;
+
+const file = path.resolve(import.meta.dirname, process.env.MODULE ?? &#x27;./pool-budget.ts&#x27;);
+const { poolMax, maxInstances }: typeof import(&#x27;./pool-budget.ts&#x27;) = await import(pathToFileURL(file).href);
+
+const base = { maxConnections: 100, reserved: 3, others: 5, processesPerInstance: 1, overlapDuringDeploy: false };
+
+test(&#x27;poolMax: (100 - 3 - 5) / 2 = 46&#x27;, () =&gt; {
+  assert.equal(poolMax({ ...base, instances: 2 }), 46);
+});
+
+test(&#x27;poolMax: 割り切れなければ切り捨て&#x27;, () =&gt; {
+  assert.equal(poolMax({ ...base, instances: 3 }), 30); // 92 / 3 = 30.66…
+  assert.equal(poolMax({ ...base, instances: 2, processesPerInstance: 4 }), 11); // 92 / 8 = 11.5
+});
+
+test(&#x27;poolMax: デプロイの間に古い版も動くなら、インスタンスが2倍あるとして数える&#x27;, () =&gt; {
+  assert.equal(poolMax({ ...base, instances: 2, overlapDuringDeploy: true }), 23);
+});
+
+test(&#x27;poolMax: 1 に満たないなら例外（台数を減らすか、データベースを大きくする）&#x27;, () =&gt; {
+  assert.throws(() =&gt; poolMax({ ...base, maxConnections: 25, reserved: 3, others: 5, instances: 20 }), /足りません/);
+  assert.throws(() =&gt; poolMax({ ...base, maxConnections: 5, instances: 1 }), /足りません/);
+});
+
+test(&#x27;maxInstances: Pool を 10 にしたら、9 台まで&#x27;, () =&gt; {
+  assert.equal(maxInstances(base, 10), 9); // 92 / 10 = 9.2
+});
+
+test(&#x27;maxInstances: プロセスの数とデプロイの重なりも数える&#x27;, () =&gt; {
+  assert.equal(maxInstances({ ...base, processesPerInstance: 2 }, 10), 4); // 92 / 20
+  assert.equal(maxInstances({ ...base, overlapDuringDeploy: true }, 10), 4); // 92 / 20
+});
+
+test(&#x27;maxInstances: 1 台も置けないなら 0&#x27;, () =&gt; {
+  assert.equal(maxInstances({ ...base, maxConnections: 20 }, 25), 0);
+});
+
+test(&#x27;型: tsc のエラーが無い&#x27;, () =&gt; {
+  assert.deepEqual(typeErrors([file]), []);
+});</pre></div></details></div>
+<div class="sample" id="f-exercises-pool-budget-ts"><h4>exercises/pool-budget.ts</h4><pre class="code js" data-cap="exercises/pool-budget.ts">// 第62章 練習問題3: 接続の数の予算（本文4.2節）
+
+export type Budget = {
+  /** データベースが受け付ける接続の数（PostgreSQL の max_connections） */
+  maxConnections: number;
+  /** 管理のために残しておく数（PostgreSQL の superuser_reserved_connections など） */
+  reserved: number;
+  /** アプリのほかに使う数（マイグレーション、psql、ワーカーなど） */
+  others: number;
+  /** アプリのインスタンス（コンテナ）の数 */
+  instances: number;
+  /** 1つのインスタンスの中のプロセスの数 */
+  processesPerInstance: number;
+  /** デプロイの間、古い版と新しい版が同時に動くなら true */
+  overlapDuringDeploy: boolean;
+};
+
+/** 1つのプロセスの Pool の max にしてよい数 */
+export function poolMax(budget: Budget): number {
+  // ここを書く
+  throw new Error(`まだ書いていません: ${JSON.stringify(budget)}`);
+}
+
+/** Pool の max を poolSize にしたとき、インスタンスをいくつまで増やせるか */
+export function maxInstances(budget: Omit&lt;Budget, &#x27;instances&#x27;&gt;, poolSize: number): number {
+  // ここを書く
+  throw new Error(`まだ書いていません: ${JSON.stringify(budget)} ${poolSize}`);
+}</pre></div>
+<div class="sample" id="f-exercises-predict-md"><h4>exercises/predict.md</h4><pre class="code sh-file" data-cap="exercises/predict.md"># 第62章 練習問題4: 考えて答える
+
+本文を見ながら、答えを書いてください。動かして確かめられるものは、確かめてかまいません。答えは [../solutions/README.md](../solutions/README.md) の問題4にあります。
+
+1. PaaS で動かしたアプリが、ローカルでは動くのに「ヘルスチェックが通らない」ままデプロイに失敗します。ログには `http://127.0.0.1:10000/ で待っています` と出ていました。何が原因で、どう直しますか（2節）。
+
+2. 本文 3.2節で、プロキシを通さずアプリに直接 POST したとき、`Set-Cookie` に `Secure` が付いていたのに、`req.secure` は `false` でした。本番でアプリの番号を外に出してしまうと、`trust proxy` を 1 にしていることで、どんな困ったことが起きますか（3節、第60章 7節）。
+
+3. 上限 100 の PostgreSQL に、`Pool` の `max` を 20 にしたアプリを 4 台で動かしています。ふだんは動いているのに、デプロイのたびに `sorry, too many clients already` が出ます。なぜですか。どう直しますか（4.2節）。
+
+4. 次のマイグレーションを、新しい版と一緒にデプロイしました。release の段階で流れた後、新しい版に入れ替わるまでの数十秒の間に、何が起きますか。止めずにデプロイするには、どう分けますか（4.3節）。
+
+   ```sql
+   ALTER TABLE tasks RENAME COLUMN due_date TO due_on;
+   ```
+
+5. 本文 6.1節で、止めてから起動したときに `失敗502=4` が出ました。アプリの起動に 5 秒かかるとしたら、失敗は何回くらいになりそうですか（`poll.ts` は、およそ何ミリ秒ごとに聞いていますか）。
+
+6. `deploy.yml` で `concurrency` の `cancel-in-progress` を `true` にすると、2つのコミットを続けて main に入れたときに、何が起こりえますか（7節）。</pre></div>
+<div class="sample" id="f-exercises-switch-proxy-test-ts"><h4>exercises/switch-proxy.test.ts</h4><details class="code-fold"><summary>コードを見る（130 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/switch-proxy.test.ts">// 練習問題8 のテスト
+// 使い方: node --test switch-proxy.test.ts
+//   模範解答を試す: MODULE=../solutions/switch-proxy.ts node --test switch-proxy.test.ts
+import { test, before, after } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import http from &#x27;node:http&#x27;;
+import type { AddressInfo } from &#x27;node:net&#x27;;
+import path from &#x27;node:path&#x27;;
+import { pathToFileURL } from &#x27;node:url&#x27;;
+import { typeErrors } from &#x27;./typecheck.ts&#x27;;
+
+const file = path.resolve(import.meta.dirname, process.env.MODULE ?? &#x27;./switch-proxy.ts&#x27;);
+const { createSwitchProxy }: typeof import(&#x27;./switch-proxy.ts&#x27;) = await import(pathToFileURL(file).href);
+
+const TOKEN = &#x27;dev-only-deploy-token&#x27;;
+const servers: http.Server[] = [];
+let healthOk = { blue: true, green: true, sick: false };
+
+// 版の名前を返す偽のアプリ。/slow は 300ms 後に返す。/healthz は healthOk で変わる
+async function fakeApp(name: &#x27;blue&#x27; | &#x27;green&#x27; | &#x27;sick&#x27;): Promise&lt;number&gt; {
+  const s = http.createServer((req, res) =&gt; {
+    if (req.url === &#x27;/healthz&#x27;) {
+      res.writeHead(healthOk[name] ? 200 : 503).end();
+      return;
+    }
+    let body = &#x27;&#x27;;
+    req.on(&#x27;data&#x27;, (c: Buffer) =&gt; (body += c.toString()));
+    req.on(&#x27;end&#x27;, () =&gt; {
+      const send = () =&gt;
+        res
+          .writeHead(201, { &#x27;content-type&#x27;: &#x27;application/json&#x27;, &#x27;x-app&#x27;: name })
+          .end(JSON.stringify({ name, method: req.method, url: req.url, body }));
+      if (req.url === &#x27;/slow&#x27;) setTimeout(send, 300);
+      else send();
+    });
+  });
+  servers.push(s);
+  await new Promise&lt;void&gt;((r) =&gt; s.listen(0, &#x27;127.0.0.1&#x27;, r));
+  return (s.address() as AddressInfo).port;
+}
+
+let base = &#x27;&#x27;;
+let ports: Record&lt;string, number&gt; = {};
+before(async () =&gt; {
+  ports = { blue: await fakeApp(&#x27;blue&#x27;), green: await fakeApp(&#x27;green&#x27;), sick: await fakeApp(&#x27;sick&#x27;), gone: 1 };
+  const proxy = createSwitchProxy({ upstreams: ports, active: &#x27;blue&#x27;, token: TOKEN, healthTimeoutMs: 500 });
+  servers.push(proxy);
+  await new Promise&lt;void&gt;((r) =&gt; proxy.listen(0, &#x27;127.0.0.1&#x27;, r));
+  base = `http://127.0.0.1:${(proxy.address() as AddressInfo).port}`;
+});
+after(() =&gt; {
+  for (const s of servers) s.close();
+});
+
+function get(p: string, init: RequestInit = {}) {
+  return fetch(`${base}${p}`, { ...init, signal: AbortSignal.timeout(3000) });
+}
+function switchTo(to: unknown, token = TOKEN) {
+  return get(&#x27;/__deploy/switch&#x27;, {
+    method: &#x27;POST&#x27;,
+    headers: { authorization: `Bearer ${token}`, &#x27;content-type&#x27;: &#x27;application/json&#x27; },
+    body: JSON.stringify({ to }),
+  });
+}
+
+test(&#x27;今の行き先へ渡す（メソッド・パス・ボディ・状態・ヘッダもそのまま）&#x27;, async () =&gt; {
+  const res = await get(&#x27;/tasks?x=1&#x27;, { method: &#x27;POST&#x27;, body: &#x27;hello&#x27; });
+  assert.equal(res.status, 201);
+  assert.equal(res.headers.get(&#x27;x-app&#x27;), &#x27;blue&#x27;);
+  assert.deepEqual(await res.json(), { name: &#x27;blue&#x27;, method: &#x27;POST&#x27;, url: &#x27;/tasks?x=1&#x27;, body: &#x27;hello&#x27; });
+});
+
+test(&#x27;status: 合言葉があれば、今の行き先と名前の一覧&#x27;, async () =&gt; {
+  const res = await get(&#x27;/__deploy/status&#x27;, { headers: { authorization: `Bearer ${TOKEN}` } });
+  assert.equal(res.status, 200);
+  assert.deepEqual(await res.json(), { active: &#x27;blue&#x27;, upstreams: [&#x27;blue&#x27;, &#x27;green&#x27;, &#x27;sick&#x27;, &#x27;gone&#x27;] });
+});
+
+test(&#x27;合言葉が無い・違うと 401（行き先は変わらない）&#x27;, async () =&gt; {
+  assert.equal((await get(&#x27;/__deploy/status&#x27;)).status, 401);
+  assert.equal((await switchTo(&#x27;green&#x27;, &#x27;wrong&#x27;)).status, 401);
+  assert.equal((await switchTo(&#x27;green&#x27;, `${TOKEN}x`)).status, 401);
+  assert.equal((await get(&#x27;/&#x27;)).headers.get(&#x27;x-app&#x27;), &#x27;blue&#x27;);
+});
+
+test(&#x27;知らない名前・形の違うボディは 400&#x27;, async () =&gt; {
+  assert.equal((await switchTo(&#x27;purple&#x27;)).status, 400);
+  assert.equal((await switchTo(42)).status, 400);
+  const res = await get(&#x27;/__deploy/switch&#x27;, { method: &#x27;POST&#x27;, headers: { authorization: `Bearer ${TOKEN}` }, body: &#x27;{&#x27; });
+  assert.equal(res.status, 400);
+});
+
+test(&#x27;ヘルスチェックが 200 でない・つながらない行き先へは、切り替えずに 409&#x27;, async () =&gt; {
+  for (const to of [&#x27;sick&#x27;, &#x27;gone&#x27;]) {
+    const res = await switchTo(to);
+    assert.equal(res.status, 409, to);
+    const body = (await res.json()) as { error?: unknown };
+    assert.equal(typeof body.error, &#x27;string&#x27;, to);
+  }
+  assert.equal((await get(&#x27;/&#x27;)).headers.get(&#x27;x-app&#x27;), &#x27;blue&#x27;);
+});
+
+test(&#x27;切り替える: 200 で前と今の名前を返し、その後は新しい行き先へ&#x27;, async () =&gt; {
+  const res = await switchTo(&#x27;green&#x27;);
+  assert.equal(res.status, 200);
+  assert.deepEqual(await res.json(), { active: &#x27;green&#x27;, previous: &#x27;blue&#x27; });
+  assert.equal((await get(&#x27;/&#x27;)).headers.get(&#x27;x-app&#x27;), &#x27;green&#x27;);
+});
+
+test(&#x27;切り替えの途中に処理中だった頼みは、もとの行き先で最後まで終わる&#x27;, async () =&gt; {
+  const slow = get(&#x27;/slow&#x27;); // 今は green
+  await new Promise((r) =&gt; setTimeout(r, 50));
+  assert.equal((await switchTo(&#x27;blue&#x27;)).status, 200);
+  const res = await slow;
+  assert.equal(res.headers.get(&#x27;x-app&#x27;), &#x27;green&#x27;);
+  assert.equal((await get(&#x27;/&#x27;)).headers.get(&#x27;x-app&#x27;), &#x27;blue&#x27;);
+});
+
+test(&#x27;行き先が落ちていたら 502&#x27;, async () =&gt; {
+  healthOk = { ...healthOk, green: true };
+  const proxy = createSwitchProxy({ upstreams: { gone: 1 }, active: &#x27;gone&#x27;, token: TOKEN });
+  servers.push(proxy);
+  await new Promise&lt;void&gt;((r) =&gt; proxy.listen(0, &#x27;127.0.0.1&#x27;, r));
+  const res = await fetch(`http://127.0.0.1:${(proxy.address() as AddressInfo).port}/`, { signal: AbortSignal.timeout(3000) });
+  assert.equal(res.status, 502);
+});
+
+test(&#x27;型: tsc のエラーが無い&#x27;, () =&gt; {
+  assert.deepEqual(typeErrors([file]), []);
+});</pre></div></details></div>
+<div class="sample" id="f-exercises-switch-proxy-ts"><h4>exercises/switch-proxy.ts</h4><pre class="code js" data-cap="exercises/switch-proxy.ts">// 第62章 練習問題8: 合言葉とヘルスチェックつきの、切り替えるプロキシ（本文6節）
+import http from &#x27;node:http&#x27;;
+
+export type SwitchProxyOptions = {
+  /** 名前 → ポート（例: { blue: 9821, green: 9822 }）。行き先はどれも 127.0.0.1 */
+  upstreams: Record&lt;string, number&gt;;
+  /** 最初の行き先の名前 */
+  active: string;
+  /** 切り替えの API の合言葉（Authorization: Bearer …） */
+  token: string;
+  /** 切り替える前に確かめるパス。既定は &#x27;/healthz&#x27; */
+  healthPath?: string;
+  /** ヘルスチェックを待つ時間。既定は 2000 */
+  healthTimeoutMs?: number;
+};
+
+/** まだ listen していない http.Server を返す */
+export function createSwitchProxy(options: SwitchProxyOptions): http.Server {
+  // ここを書く
+  throw new Error(`まだ書いていません: ${JSON.stringify(Object.keys(options))} ${typeof http}`);
+}</pre></div>
+<div class="sample" id="f-exercises-tsconfig-json"><h4>exercises/tsconfig.json</h4><pre class="code js" data-cap="exercises/tsconfig.json">{
+  &quot;extends&quot;: &quot;../../tsconfig.base.json&quot;,
+  &quot;include&quot;: [&quot;.&quot;]
+}</pre></div>
+<div class="sample" id="f-exercises-typecheck-ts"><h4>exercises/typecheck.ts</h4><pre class="code js" data-cap="exercises/typecheck.ts">// テストの部品: TypeScript の型の確かめ（tsc と同じもの）を、テストの中から動かす。書き換えなくてよいファイル
+// typeErrors([ファイル, …]) は、そのファイル（と、そこから import しているファイル）の型のエラーを、文字列の配列で返す
+// 設定は、ファイルのフォルダから上にたどって最初に見つかった tsconfig.json を使う
+import path from &#x27;node:path&#x27;;
+import ts from &#x27;typescript&#x27;;
+
+export function typeErrors(files: string[]): string[] {
+  const dir = path.dirname(files[0] ?? &#x27;.&#x27;);
+  const configPath = ts.findConfigFile(dir, ts.sys.fileExists);
+  if (configPath === undefined) throw new Error(`tsconfig.json が見つかりません: ${dir}`);
+  const { config } = ts.readConfigFile(configPath, ts.sys.readFile);
+  const { options } = ts.parseJsonConfigFileContent(config, ts.sys, path.dirname(configPath));
+  const program = ts.createProgram(files, options);
+  return ts.getPreEmitDiagnostics(program).map((d) =&gt; {
+    const message = ts.flattenDiagnosticMessageText(d.messageText, &#x27;\n&#x27;);
+    if (d.file === undefined || d.start === undefined) return `error TS${d.code}: ${message}`;
+    const { line, character } = d.file.getLineAndCharacterOfPosition(d.start);
+    const name = path.relative(process.cwd(), d.file.fileName);
+    return `${name}(${line + 1},${character + 1}): error TS${d.code}: ${message}`;
+  });
+}
+
+/** basics.ts → 同じフォルダの basics.check.ts */
+export function checkFileOf(file: string): string {
+  return file.replace(/\.ts$/, &#x27;.check.ts&#x27;);
+}</pre></div>
+<div class="sample" id="f-exercises-wait-for-version-test-ts"><h4>exercises/wait-for-version.test.ts</h4><details class="code-fold"><summary>コードを見る（105 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/wait-for-version.test.ts">// 練習問題6 のテスト: コマンドを子プロセスとして動かし、出力と終了コードを確かめる
+// 使い方: node --test wait-for-version.test.ts
+//   模範解答を試す: MODULE=../solutions/wait-for-version.ts node --test wait-for-version.test.ts
+import { test, after } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import http from &#x27;node:http&#x27;;
+import type { AddressInfo } from &#x27;node:net&#x27;;
+import { execFile } from &#x27;node:child_process&#x27;;
+import path from &#x27;node:path&#x27;;
+import { typeErrors } from &#x27;./typecheck.ts&#x27;;
+
+const file = path.resolve(import.meta.dirname, process.env.MODULE ?? &#x27;./wait-for-version.ts&#x27;);
+
+// 応答を、頼まれた順に replies から1つずつ返す偽のアプリ（最後のものを繰り返す）
+// &#x27;down&#x27; は接続をすぐ切る、数字はその状態の空の応答、文字列はその版
+function fakeApp(replies: (string | number)[]) {
+  let i = 0;
+  const server = http.createServer((_req, res) =&gt; {
+    const r = replies[Math.min(i, replies.length - 1)]!;
+    i += 1;
+    if (r === &#x27;down&#x27;) {
+      res.socket?.destroy();
+    } else if (typeof r === &#x27;number&#x27;) {
+      res.writeHead(r).end();
+    } else {
+      res.writeHead(200, { &#x27;content-type&#x27;: &#x27;application/json&#x27; }).end(JSON.stringify({ version: r }));
+    }
+  });
+  server.listen(0, &#x27;127.0.0.1&#x27;);
+  return server;
+}
+const servers: http.Server[] = [];
+after(() =&gt; {
+  for (const s of servers) s.close();
+});
+
+async function urlOf(replies: (string | number)[]) {
+  const s = fakeApp(replies);
+  servers.push(s);
+  await new Promise((r) =&gt; s.once(&#x27;listening&#x27;, r));
+  return `http://127.0.0.1:${(s.address() as AddressInfo).port}/version`;
+}
+
+function run(args: string[]): Promise&lt;{ code: number; stdout: string; stderr: string }&gt; {
+  return new Promise((resolve) =&gt; {
+    execFile(process.execPath, [file, ...args], { timeout: 10_000 }, (err, stdout, stderr) =&gt; {
+      const code = err === null ? 0 : typeof err.code === &#x27;number&#x27; ? err.code : -1;
+      resolve({ code, stdout, stderr });
+    });
+  });
+}
+
+test(&#x27;すぐに新しい版なら、1 回目で終了コード 0&#x27;, async () =&gt; {
+  const url = await urlOf([&#x27;abc123&#x27;]);
+  const r = await run([url, &#x27;abc123&#x27;, &#x27;--interval&#x27;, &#x27;0.05&#x27;]);
+  assert.equal(r.code, 0);
+  assert.equal(r.stdout, &#x27;新しい版 abc123 が動いています（1 回目）\n&#x27;);
+});
+
+test(&#x27;古い版・失敗の応答・つながらない を待って、4 回目で来る&#x27;, async () =&gt; {
+  const url = await urlOf([&#x27;old999&#x27;, 502, &#x27;down&#x27;, &#x27;abc123&#x27;]);
+  const r = await run([url, &#x27;abc123&#x27;, &#x27;--interval&#x27;, &#x27;0.05&#x27;]);
+  assert.equal(r.code, 0);
+  assert.equal(
+    r.stdout,
+    [
+      &#x27;待っています: 今の版は old999（1 回目）&#x27;,
+      &#x27;待っています: 応答 502（2 回目）&#x27;,
+      &#x27;待っています: つながりません（3 回目）&#x27;,
+      &#x27;新しい版 abc123 が動いています（4 回目）&#x27;,
+      &#x27;&#x27;,
+    ].join(&#x27;\n&#x27;),
+  );
+});
+
+test(&#x27;時間切れなら終了コード 1&#x27;, async () =&gt; {
+  const url = await urlOf([&#x27;old999&#x27;]);
+  const started = Date.now();
+  const r = await run([url, &#x27;abc123&#x27;, &#x27;--interval&#x27;, &#x27;0.1&#x27;, &#x27;--timeout&#x27;, &#x27;0.5&#x27;]);
+  const took = Date.now() - started;
+  assert.equal(r.code, 1);
+  assert.match(r.stdout, /^待っています: 今の版は old999（1 回目）\n/);
+  assert.match(r.stderr, /^時間切れ: 0\.5 秒たっても版 abc123 になりません\n$/);
+  assert.ok(took &lt; 3000, `時間がかかりすぎです: ${took}ms`);
+});
+
+test(&#x27;404 も「待つ」（まだ /version の無い古い版）&#x27;, async () =&gt; {
+  const url = await urlOf([404, &#x27;abc123&#x27;]);
+  const r = await run([url, &#x27;abc123&#x27;, &#x27;--interval&#x27;, &#x27;0.05&#x27;]);
+  assert.equal(r.code, 0);
+  assert.equal(r.stdout.split(&#x27;\n&#x27;)[0], &#x27;待っています: 応答 404（1 回目）&#x27;);
+});
+
+test(&#x27;使い方の間違いは、標準エラー出力に書いて終了コード 2&#x27;, async () =&gt; {
+  for (const args of [[], [&#x27;http://127.0.0.1:1/version&#x27;], [&#x27;http://x/&#x27;, &#x27;v1&#x27;, &#x27;--timeout&#x27;, &#x27;abc&#x27;], [&#x27;http://x/&#x27;, &#x27;v1&#x27;, &#x27;--nope&#x27;]]) {
+    const r = await run(args);
+    assert.equal(r.code, 2, args.join(&#x27; &#x27;));
+    assert.equal(r.stdout, &#x27;&#x27;, args.join(&#x27; &#x27;));
+    assert.match(r.stderr, /使い方: node wait-for-version\.ts &lt;URL&gt; &lt;版&gt; \[--timeout 秒\] \[--interval 秒\]/, args.join(&#x27; &#x27;));
+  }
+});
+
+test(&#x27;型: tsc のエラーが無い&#x27;, () =&gt; {
+  assert.deepEqual(typeErrors([file]), []);
+});</pre></div></details></div>
+<div class="sample" id="f-exercises-wait-for-version-ts"><h4>exercises/wait-for-version.ts</h4><pre class="code js" data-cap="exercises/wait-for-version.ts">// 第62章 練習問題6: 新しい版が動くまで待つコマンド（本文7節）
+// 使い方: node wait-for-version.ts &lt;URL&gt; &lt;版&gt; [--timeout 秒] [--interval 秒]
+import { parseArgs } from &#x27;node:util&#x27;;
+
+/** コマンドの本体。終了コードを返す（0: 来た、1: 時間切れ、2: 使い方の間違い） */
+export async function main(argv: string[]): Promise&lt;number&gt; {
+  // ここを書く
+  console.error(`まだ書いていません: ${argv.join(&#x27; &#x27;)} ${typeof parseArgs}`);
+  return 2;
+}
+
+if (import.meta.main) {
+  process.exitCode = await main(process.argv.slice(2));
+}</pre></div>
+</article>
+</section>
+  </main>
+</div>
+
+<script src="../../../html-assets/course.js"></script>
+<script src="ch62.js"></script>
+</body>
+</html>

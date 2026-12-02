@@ -1,0 +1,2301 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<!-- この HTML は ch18-routing の README.md・exercises・solutions・samples から作ったものです。
+     中身を直すときは、まず Markdown とコードを直し、HTML にも同じ変更を入れてください（html/README.md）。
+     共通の見た目と動きは ../../../html-assets/、この章だけのものは ch18.css・ch18.js にあります。 -->
+<title>第18章 ルーティングを自作する</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+JP:wght@400;500;700&family=JetBrains+Mono:wght@400;600&display=swap">
+
+<link rel="stylesheet" href="../../../html-assets/course.css">
+<link rel="stylesheet" href="ch18.css">
+</head>
+<body>
+<header class="top">
+  <div class="top-inner">
+    <div class="crumb">第4部 フレームワークなしで Web サーバを作る ／ ch18-routing</div>
+    <div class="title-row">
+      <h1>第18章 ルーティングを自作する</h1>
+      <div class="progress" title="「やった」「できた」に付けた印の数（このブラウザにだけ保存されます）">
+        <span class="bar"><i id="prog-bar"></i></span><span id="prog-text">0 / 0</span>
+      </div>
+    </div>
+    <nav class="tabs" aria-label="ページの切り替え">
+      <a href="#text" data-tab="text">本文</a>
+      <a href="#exercises" data-tab="exercises">練習問題と解答</a>
+      <a href="#samples" data-tab="samples">サンプルのコード</a>
+    </nav>
+  </div>
+</header>
+
+<div class="wrap">
+  <div class="toc-col">
+    <button class="btn toc-toggle" id="toc-toggle" aria-expanded="false" aria-controls="toc">目次を開く</button>
+    <nav class="toc" id="toc" aria-label="目次"><ol id="toc-list"></ol></nav>
+  </div>
+  <main>
+<section class="view" id="view-text" data-view="text">
+<article>
+<h2 id="intro" data-toc="はじめに">はじめに</h2>
+<p class="lead">第17章のサーバは、どの URL を開いても同じハンドラが呼ばれました。実際のアプリでは、<code>GET /api/tasks</code> なら一覧、<code>DELETE /api/tasks/3</code> なら3番を消す、というように、<strong>メソッドとパスで呼ぶ関数を選びます</strong>。これをルーティングと言います。
+この章では、ルーティングを自分で作ります。作りながら、<code>req.url</code> をどう分解するか、あてはまらないときに何を返すか（404 か 405 か）、どのルートを優先するか、そして<strong>パスの書き方を変えるだけで、チェックをすり抜けられてしまう</strong>問題を確かめます。</p>
+<div class="tbl"><table><tr><th>項目</th><th>内容</th></tr><tr><td>所要時間の目安</td><td>4〜5時間</td></tr><tr><td>前提</td><td>第17章（<code>createApp</code>・<code>HttpError</code>・<code>send.mjs</code>）、第2部 第9章（URL の各部分）、第10章5節（REST の慣習、405 と Allow）</td></tr><tr><td>この章のゴール</td><td><code>req.url</code> を <code>URL</code> で安全に分解できる / <code>/users/:id</code> のようなパターンを自分で照らし合わせられる / 404・405・HEAD・OPTIONS を正しく返せる / どのルートを優先するかを決められる / 生の <code>req.url</code> で権限を調べると危ない理由を説明できる / クエリの値を確かめて 400 を返せる / ミドルウェアの考え方を説明できる</td></tr></table></div>
+<div class="tbl"><table><tr><th>フォルダ</th><th>中身</th></tr><tr><td><a href="#samples">samples/</a></td><td>本文で書くプログラムの完成形（<code>tasks-if.mjs</code>・<code>parse-url.mjs</code>・<code>routes-table.mjs</code>・<code>mw.mjs</code>）と、if 文のルーティング、URL の分解、簡単な Router、URLPattern、ミドルウェアを確かめるプログラム</td></tr><tr><td><a href="#exercises">exercises/</a></td><td>練習問題</td></tr><tr><td><a href="#exercises">solutions/</a></td><td>模範解答（問題6の <code>router.mjs</code> は、第19章からも使います）</td></tr></table></div>
+<div class="note">
+<span class="note-title">このページの使い方</span>
+<ul>
+<li>このページは、章の <code>README.md</code>・練習問題・模範解答・サンプルを1つにまとめ、<strong>動く図</strong>、<strong>試せる部品</strong>、<strong>実行結果の再生</strong>を足したものです。黒い枠の「ターミナル」は、<b>▶ 動かす</b>を押すと、コマンドを打って結果が出る様子を再生します。本物ではないので、<strong>実際の Mac のターミナルでも必ず打ってください</strong>。</li>
+<li>「手を動かす」と練習問題には印（<b>やった</b> / <b>できた</b>）を付けられます。印はこのブラウザにだけ保存されます。</li>
+<li>「式と結果」の表は、<b>予想してから押す</b>で結果が出ます。先に自分で予想するか、REPL に打ってから押してください。</li>
+<li>点線が付いた語に触れると、短い説明が出ます。上のタブの「用語集」で一覧を見られます。</li>
+<li>広い画面では、タブの右の<b>本文と並べて見る</b>で、左に本文、右に練習問題を並べられます。</li>
+</ul>
+</div>
+<div class="note tip"><span class="note-title">読み方</span><ul><li>この章のコマンドは、<code>~/dev/part04/ch18-routing/</code> で実行します（第17章で第4部のフォルダを <code>~/dev/part04</code> にコピーしてあります）。
+<pre class="code sh">$ cd ~/dev/part04/ch18-routing</pre></li><li>「<strong>手を動かす</strong>」の所は、新しいファイルに書いて動かしてください。ファイルの完成形は <code>samples/</code> にあります。「中身は読まなくてよい」と書いたサンプルは、動かして結果を見るだけで十分です。</li><li>サーバを動かしたら、<code>curl</code> は別のターミナルで打ちます。「手を動かす」のサーバは、どれも 9183 番を使うので、次のサーバを動かす前に <code>Ctrl+C</code> で止めてください。</li><li><code>curl -X DELETE URL</code> の <code>-X</code> は、使うメソッドを決めるオプションです（何も付けなければ GET）。</li><li>サンプルと練習問題の一部は、第17章の模範解答（<code>createApp</code>・<code>HttpError</code>・<code>sendJson</code> など）を <code>import</code> して使います。外部のパッケージは使わないので、<code>npm install</code> は不要です。</li></ul></div>
+<h3 id="later">この章で学ぶことを、後でどこで使うか</h3>
+<div class="tbl"><table><tr><th>この章で学ぶこと</th><th>後で使う場面</th></tr><tr><td><code>req.url</code> を <code>URL</code> で分解する（3節）</td><td>第19章（静的ファイルのパス）、第4部の成果物</td></tr><tr><td>ルートの表、404 と 405（4〜5節）</td><td>第19〜22章のサーバ（問題6の <code>Router</code> を使う）。第5部の Express の <code>app.get(...)</code></td></tr><tr><td>チェックと選ぶ処理で、同じパスを見る（3.3節）</td><td>第19章のパストラバーサル、第10部のアクセス制御</td></tr><tr><td>クエリの値を確かめて 400（9節）</td><td>第5部で、zod などでリクエストを確かめるとき</td></tr><tr><td>ミドルウェア（10節）</td><td>第5部の Express（ミドルウェアが中心の作り）</td></tr></table></div>
+<h2 id="s1" data-toc="1. Flask のルーティングは何をしていたか">1. Flask のルーティングは何をしていたか</h2>
+<p>Flask では、関数の上に <code>@app.route</code> を書きました。</p>
+<pre class="code sh-file" data-cap="python">@app.route(&#x27;/api/tasks/&lt;int:task_id&gt;&#x27;, methods=[&#x27;GET&#x27;])
+def get_task(task_id):
+    ...</pre>
+<p><code>@app.route(...)</code> は「デコレータ」という Python の書き方で、ここでは「この URL の規則と、この関数を組にして、Flask の表に登録する」という意味です。Flask は、アプリを起動するときにこの表を作っておき、リクエストが来るたびに次のことをしています。</p>
+<ol><li>リクエストのパス（<code>/api/tasks/3</code>）を、表の規則と照らし合わせる</li><li><code>&lt;int:task_id&gt;</code> の部分を取り出し、整数に変えて、関数の引数 <code>task_id</code> に渡す（<code>abc</code> のように整数でなければ、その規則にはあてはまらない）</li><li>パスにあてはまる規則はあるが、メソッドが <code>methods</code> に無ければ、<strong>405 Method Not Allowed</strong> を返す。どの規則にもあてはまらなければ <strong>404</strong></li><li>HEAD は GET と同じ関数で、OPTIONS は自動で答える</li></ol>
+<p>この章で作る Router は、これと同じことをします。作ってみると、1〜4 のそれぞれに、気をつけることがあると分かります。</p>
+<h2 id="s2" data-toc="2. if 文を並べる">2. if 文を並べる</h2>
+<p>いちばん素直なのは、if 文を並べる書き方です。</p>
+<div class="try" id="try-s2"><p><span class="hands">手を動かす</span><code>tasks-if.mjs</code> を作ります（完成形は <a href="#f-samples-tasks-if-mjs">samples/tasks-if.mjs</a>）。</p><label class="check"><input type="checkbox" data-done="s2">やった</label></div>
+<pre class="code js">import http from &#x27;node:http&#x27;;
+
+const PORT = 9183;
+const tasks = [
+  { id: 1, title: &#x27;牛乳を買う&#x27; },
+  { id: 2, title: &#x27;第18章を読む&#x27; },
+];
+
+function sendJson(res, status, value) {
+  const body = JSON.stringify(value);
+  res.writeHead(status, {
+    &#x27;Content-Type&#x27;: &#x27;application/json; charset=utf-8&#x27;,
+    &#x27;Content-Length&#x27;: Buffer.byteLength(body),
+  });
+  res.end(body);
+}
+
+const server = http.createServer((req, res) =&gt; {
+  const { pathname } = new URL(`http://localhost${req.url}`);
+
+  if (req.method === &#x27;GET&#x27; &amp;&amp; pathname === &#x27;/api/tasks&#x27;) {
+    return sendJson(res, 200, tasks);
+  }
+  const m = /^\/api\/tasks\/(\d+)$/.exec(pathname); // ^ と $ で、全体があてはまることを求める
+  if (req.method === &#x27;GET&#x27; &amp;&amp; m) {
+    const task = tasks.find((t) =&gt; t.id === Number(m[1]));
+    return task ? sendJson(res, 200, task) : sendJson(res, 404, { error: &#x27;ありません&#x27; });
+  }
+  return sendJson(res, 404, { error: &#x27;ありません&#x27; });
+});
+
+server.listen(PORT, &#x27;127.0.0.1&#x27;, () =&gt; console.log(`http://127.0.0.1:${PORT}/api/tasks で待っています（Ctrl+C で止める）`));</pre>
+<div class="sim" data-sim="te-s2-1"></div>
+<ul><li><code>/^\/api\/tasks\/(\d+)$/</code> は正規表現です。<code>\/</code> は <code>/</code> という文字、<code>(\d+)</code> は「数字が1文字以上」で、<code>( )</code> の中は取り出せます。<code>.exec(文字列)</code> は、あてはまれば配列（<code>m[1]</code> に取り出した <code>&#x27;2&#x27;</code>）を、あてはまらなければ <code>null</code> を返します。</li><li><code>return sendJson(...)</code> のように <code>return</code> を付けると、返した後に下へ進みません。</li><li>最後の DELETE は、パスはあるのにメソッドが違うので、本当は 404 ではなく 405 にしたい所です。</li></ul>
+<p>同じ形で書いたサンプル <a href="#f-samples-if-router-mjs">samples/if-router.mjs</a>（ポート 9180）もあります（中身は読まなくてよい）。</p>
+<p>ルートが3つや4つなら、これで十分です。第2部 第10章のサンプルもこの形でした。ただ、ルートが増えると、次のことが起きます。</p>
+<ul><li><code>DELETE /api/tasks/1</code> のように「パスはあるが、メソッドが違う」ものも、最後の 404 に落ちる。正しくは 405 と <code>Allow</code> ヘッダ</li><li>正規表現の <code>^</code> や <code>$</code> を1つ忘れると、<code>/api/tasks/1/comments</code> が「タスク 1」になる</li><li>どこかで <code>return</code> を忘れると、2回返そうとする（第17章4.2節）</li><li><code>/api/tasks/me</code> と <code>/api/tasks/:id</code> のように重なるルートは、if 文の順番で決まる。並べ替えると、動きが変わる</li></ul>
+<p>そこで、「メソッド・パターン・ハンドラ」の組を表にして、表を引く部品（Router）を1つ作ります。その前に、引く対象の <code>req.url</code> をきちんと分解する方法を確かめます。</p>
+<h2 id="s3" data-toc="3. req.url を分解する">3. <code>req.url</code> を分解する</h2>
+<h3 id="s3-1">3.1 URL で読む</h3>
+<p><code>req.url</code> は、リクエストの1行目のパスとクエリの部分が、そのまま文字列で入っています（第17章2節）。分解には、組み込みの <code>URL</code> を使います。</p>
+<div class="try" id="try-s3-1"><p><span class="hands">手を動かす</span><code>parse-url.mjs</code> を作り、いくつかの <code>req.url</code> を分解してみます。サーバは起動しません（完成形は <a href="#f-samples-parse-url-mjs">samples/parse-url.mjs</a>）。</p><label class="check"><input type="checkbox" data-done="s3-1">やった</label></div>
+<pre class="code js">const examples = [&#x27;/api/tasks?page=2&amp;tag=js&amp;tag=node&#x27;, &#x27;/a/b/../c&#x27;, &#x27;/search?q=a+b&amp;page=&#x27;, &#x27;//evil.example/admin&#x27;];
+
+for (const reqUrl of examples) {
+  const url = new URL(`http://localhost${reqUrl}`); // 文字列をつないでから読む（3.2節）
+  console.log(reqUrl);
+  console.log(&#x27;  pathname:&#x27;, url.pathname);
+  console.log(&#x27;  page    :&#x27;, url.searchParams.get(&#x27;page&#x27;));
+  console.log(&#x27;  tag     :&#x27;, url.searchParams.getAll(&#x27;tag&#x27;));
+  console.log(&#x27;  q       :&#x27;, url.searchParams.get(&#x27;q&#x27;));
+}</pre>
+<div class="sim" data-sim="te-s3-1-1"></div>
+<ul><li><code>url.pathname</code> はパスだけ、<code>url.searchParams.get(&#x27;page&#x27;)</code> はクエリの <code>page</code> の値です。無ければ <code>null</code>、<code>page=</code> のように空なら <code>&#x27;&#x27;</code> です。</li><li><code>getAll(&#x27;tag&#x27;)</code> は、同じ名前の値を全部、配列で返します。</li><li><code>/a/b/../c</code> は <code>/a/c</code> に直り、クエリの <code>a+b</code> は <code>a b</code>（空白）になりました。</li></ul>
+<p>もっと多くの例を確かめるサンプルです（中身は読まなくてよい）。</p>
+<div class="sim" data-sim="te-s3-1-2"></div>
+<ul><li><code>pathname</code> はパスだけ、<code>search</code> は <code>?</code> から後ろ、<code>searchParams</code> はクエリを読む道具です</li><li><code>..</code> と <code>.</code>（<code>%2e%2e</code> と書いても同じ）は、URL の決まりにしたがって<strong>取り除かれます</strong>。<code>/a/b/../c</code> は <code>/a/c</code> です</li><li><code>%xx</code> の形のまま残ります。<code>%2F</code>（<code>/</code> そのもの）も、区切りの <code>/</code> とは別のものとして残ります</li></ul>
+<h3 id="s3-2">3.2 <code>//</code> で始まる <code>req.url</code> に気をつける</h3>
+<p>第17章では <code>new URL(req.url, &#x27;http://localhost&#x27;)</code> と書きましたが、これには落とし穴があります。<code>req.url</code> が <code>//evil.example/admin</code> のように <code>//</code> で始まると、<code>URL</code> はこれを「<strong>別のホスト</strong>の <code>/admin</code>」と読みます（スキーム相対 URL。第2部 第9章）。結果の <code>pathname</code> は <code>/admin</code> になり、元の <code>req.url</code> とは違うパスに見えます。</p>
+<p>ブラウザはこんな URL を送りませんが、<code>curl --path-as-is</code> や自分で書いたプログラムなら、どんなバイト列でも送れます。Node.js のサーバは、<code>//evil.example/admin</code> も <code>http://other.example/p</code> も <code>*</code> も、そのまま <code>req.url</code> に入れて渡してきます（Node 26 で確かめた動き）。</p>
+<p>この教材では、次のように読みます。</p>
+<pre class="code js">if (!req.url.startsWith(&#x27;/&#x27;)) throw new HttpError(400, &#x27;リクエストの対象が正しくありません&#x27;);
+const url = new URL(`http://localhost${req.url}`); // 文字列をつないでから読む
+// &quot;//evil.example/admin&quot; → pathname は &quot;//evil.example/admin&quot; のまま。どのルートにもあてはまらない</pre>
+<div class="fig" id="url-lab">
+  <div class="fig-title">試す: req.url を分解する</div>
+  <p class="fig-note">サーバに届いた <code>req.url</code> を打つと、2つの読み方の結果と、セグメントごとに <code>%xx</code> を戻した結果、クエリの中身を並べます。ブラウザの <code>URL</code> は Node.js と同じ決まり（WHATWG URL）で、下の例は Node.js 22 でも同じ結果になります。</p>
+  <div class="row">
+    <label for="url-in" class="fig-note">req.url</label>
+    <input class="input" id="url-in" value="/api/tasks?status=done&amp;status=open" autocomplete="off" spellcheck="false">
+  </div>
+  <div class="row">
+    <button class="chip" type="button" data-u="/api/tasks?status=done&amp;status=open">同じ名前のクエリ</button>
+    <button class="chip" type="button" data-u="//evil.example/admin">// で始まる</button>
+    <button class="chip" type="button" data-u="/admin/../public/x">..</button>
+    <button class="chip" type="button" data-u="/files/a%2Fb.txt">%2F</button>
+    <button class="chip" type="button" data-u="/users/caf%C3%A9">%C3%A9</button>
+    <button class="chip" type="button" data-u="/users/%E0%A4%A">壊れた %xx</button>
+    <button class="chip" type="button" data-u="/search?q=a+b&amp;q2=a%20b">+ と %20</button>
+    <button class="chip" type="button" data-u="*">*</button>
+  </div>
+  <div id="url-out" aria-live="polite"></div>
+</div>
+<h3 id="s3-3">3.3 チェックと選ぶ処理で、違う文字列を見てはいけない</h3>
+<p>3.1・3.2 節から、<strong>同じパスにも、いろいろな書き方がある</strong>ことが分かりました。<code>/admin/stats</code>・<code>/./admin/stats</code>・<code>/x/../admin/stats</code> は、どれも <code>pathname</code> が <code>/admin/stats</code> になります。</p>
+<p>ここで、権限のチェックを生の <code>req.url</code> で、ルートを選ぶのを <code>pathname</code> で、と別々の文字列で行うと、チェックだけをすり抜けられます。</p>
+<pre class="code js">if (req.url.startsWith(&#x27;/admin&#x27;) &amp;&amp; !isAdmin(req)) return sendJson(res, 403, ...); // 生の文字列でチェック
+const { pathname } = new URL(req.url, &#x27;http://localhost&#x27;);                        // 直した文字列で選ぶ
+if (pathname === &#x27;/admin/stats&#x27;) ...                                               // /./admin/stats でもここに来る</pre>
+<p><code>/./admin/stats</code> は <code>/admin</code> で始まらないのでチェックを通り抜け、<code>pathname</code> は <code>/admin/stats</code> なので管理用のページが返ります。練習問題9で、自分の Mac の中で動かしたサーバで確かめます。</p>
+<p>守ることは1つです。<strong>チェックも、ルートを選ぶのも、同じ1つの「直した後のパス」で行う。</strong> いちばん確かなのは、チェックを「選ばれたルート」に付けることです（練習問題9の解答の <code>requireAdmin</code>）。第19章のパストラバーサル、第10部のアクセス制御でも、同じ考え方が出てきます。</p>
+<h3 id="s3-4">3.4 クエリの読み方の注意</h3>
+<div class="predict"><div class="predict-head"><span>式と結果（REPL に打って確かめる）</span><button type="button" class="btn reveal-all">結果をすべて見る</button></div><div class="tbl"><table><tr><td><code>get(&#x27;q&#x27;)</code></td><td><button type="button" class="reveal" aria-expanded="false">予想してから押す</button><code class="answer" hidden>&quot;a b&quot;（最初の1つ）</code></td></tr><tr><td><code>getAll(&#x27;q&#x27;)</code></td><td><button type="button" class="reveal" aria-expanded="false">予想してから押す</button><code class="answer" hidden>[&quot;a b&quot;,&quot;あ&quot;]</code></td></tr><tr><td><code>get(&#x27;page&#x27;)</code></td><td><button type="button" class="reveal" aria-expanded="false">予想してから押す</button><code class="answer" hidden>&quot;&quot;（= はあるが値が空）</code></td></tr><tr><td><code>get(&#x27;nothing&#x27;)</code></td><td><button type="button" class="reveal" aria-expanded="false">予想してから押す</button><code class="answer" hidden>null（そもそも無い）</code></td></tr><tr><td><code>Number(&#x27;&#x27;)</code></td><td><button type="button" class="reveal" aria-expanded="false">予想してから押す</button><code class="answer" hidden>0（空の文字列は 0 になってしまう）</code></td></tr><tr><td><code>Object.fromEntries</code></td><td><button type="button" class="reveal" aria-expanded="false">予想してから押す</button><code class="answer" hidden>{&quot;q&quot;:&quot;あ&quot;,&quot;page&quot;:&quot;&quot;,&quot;empty&quot;:&quot;&quot;}（同じキーは最後の1つだけ残る）</code></td></tr></table></div></div>
+<ul><li>クエリの <code>+</code> は空白です（<code>a+b</code> → <code>a b</code>）。<strong>パスの <code>+</code> は <code>+</code> のまま</strong>です。<code>decodeURIComponent(&#x27;a+b&#x27;)</code> は <code>a+b</code> です</li><li>同じキーは何回でも来ます。<code>get</code> は最初の1つ、<code>getAll</code> は全部です</li><li>値はいつも文字列です。<code>Number(searchParams.get(&#x27;page&#x27;))</code> は、<code>?page=</code> で <code>0</code>、<code>?page=abc</code> で <code>NaN</code>、<code>?page=1e3</code> で <code>1000</code> になります。Flask の <code>request.args.get(&#x27;page&#x27;, type=int)</code> は、整数にできないときに既定の値を返してくれますが、Node.js では自分で確かめます（9節、練習問題7）</li></ul>
+<h3 id="s3-5">3.5 <code>%xx</code> を戻す</h3>
+<p><code>decodeURIComponent(&#x27;caf%C3%A9&#x27;)</code> は <code>café</code> です。ただし、<code>%E0%A4%A</code> のように形が壊れていると <strong>URIError</strong> を投げます。ハンドラの中で捕まえなければ、第17章5節のとおりサーバが落ちます（<code>createApp</code> で包んでいれば 500）。客の送ったものが悪いので、本当は <strong>400</strong> です。</p>
+<p>また、<strong>先に <code>/</code> で分けてから、セグメントごとに戻します。</strong> 先に全体を戻すと、<code>/files/a%2Fb.txt</code> が <code>/files/a/b.txt</code> になり、1つのセグメントだったものが2つに見えてしまいます。</p>
+<h2 id="s4" data-toc="4. ルートの表を作る">4. ルートの表を作る</h2>
+<div class="try" id="try-s4"><p><span class="hands">手を動かす</span>まず、パラメータ（<code>:id</code>）の無い小さな表で作ります。<code>routes-table.mjs</code> を作ってください（完成形は <a href="#f-samples-routes-table-mjs">samples/routes-table.mjs</a>）。</p><label class="check"><input type="checkbox" data-done="s4">やった</label></div>
+<pre class="code js">import http from &#x27;node:http&#x27;;
+
+const PORT = 9183;
+
+function sendText(res, status, text, headers = {}) {
+  res.writeHead(status, {
+    &#x27;Content-Type&#x27;: &#x27;text/plain; charset=utf-8&#x27;,
+    &#x27;Content-Length&#x27;: Buffer.byteLength(text),
+    ...headers,
+  });
+  res.end(text);
+}
+
+// メソッド・パス・ハンドラの組の表
+const routes = [
+  { method: &#x27;GET&#x27;, path: &#x27;/&#x27;, handler: (req, res) =&gt; sendText(res, 200, &#x27;トップです\n&#x27;) },
+  { method: &#x27;GET&#x27;, path: &#x27;/hello&#x27;, handler: (req, res) =&gt; sendText(res, 200, &#x27;こんにちは\n&#x27;) },
+  { method: &#x27;POST&#x27;, path: &#x27;/echo&#x27;, handler: (req, res) =&gt; sendText(res, 200, &#x27;POST を受け取りました\n&#x27;) },
+];
+
+const server = http.createServer((req, res) =&gt; {
+  const { pathname } = new URL(`http://localhost${req.url}`);
+  const samePath = routes.filter((r) =&gt; r.path === pathname); // パスがあてはまるルート
+  if (samePath.length === 0) {
+    return sendText(res, 404, &#x27;見つかりません\n&#x27;);
+  }
+  const route = samePath.find((r) =&gt; r.method === req.method);
+  if (!route) {
+    const allow = samePath.map((r) =&gt; r.method).join(&#x27;, &#x27;);
+    return sendText(res, 405, &#x27;このメソッドは使えません\n&#x27;, { Allow: allow });
+  }
+  route.handler(req, res);
+});
+
+server.listen(PORT, &#x27;127.0.0.1&#x27;, () =&gt; console.log(`http://127.0.0.1:${PORT}/ で待っています（Ctrl+C で止める）`));</pre>
+<div class="sim" data-sim="te-s4-1"></div>
+<ul><li><code>routes</code> は、メソッド・パス・ハンドラの組を並べた配列（表）です。ルートを足すときは、表に1行足すだけです。</li><li>先に「パスがあうか」で絞り（<code>filter</code>）、その中で「メソッドがあうか」を探す（<code>find</code>）ので、404 と 405 を分けられます。<code>Allow</code> には、そのパスで使えるメソッドを並べます（5節）。</li></ul>
+<p>パスにパラメータ（<code>/users/:id</code>）があるときは、パターンを正規表現に変えて照らし合わせます。<a href="#f-samples-router-mjs">samples/router.mjs</a> の <code>SimpleRouter</code> は、パターンを正規表現に変えて、登録した順に試します。</p>
+<pre class="code js">// &quot;/users/:id&quot; → { regex: /^\/users\/([^/]+)$/, keys: [&#x27;id&#x27;] }
+export function compile(pattern) {
+  const keys = [];
+  const source = pattern
+    .split(&#x27;/&#x27;)
+    .map((seg) =&gt; {
+      if (seg.startsWith(&#x27;:&#x27;)) {
+        keys.push(seg.slice(1));
+        return &#x27;([^/]+)&#x27;; // / 以外の 1 文字以上 = 1つのセグメント
+      }
+      return escapeRegExp(seg); // &quot;v1.0&quot; の &quot;.&quot; を、ただの文字にする
+    })
+    .join(&#x27;/&#x27;);
+  return { regex: new RegExp(`^${source}$`), keys };
+}</pre>
+<p>正規表現に変えるときのポイントは3つです。</p>
+<ul><li><strong><code>^</code> と <code>$</code> で、全体があてはまることを求める</strong>（2節の <code>/api/tasks/1/comments</code> の問題）</li><li><strong>パラメータは <code>[^/]+</code></strong>。<code>.+</code> にすると <code>/</code> もまたいでしまい、<code>/users/1/2</code> が <code>id = &quot;1/2&quot;</code> になる</li><li><strong>パターンの文字はエスケープする</strong>。<code>/v1.0/items</code> の <code>.</code> は、正規表現では「何でも1文字」なので、<code>/v1x0/items</code> にもあてはまってしまう</li></ul>
+<div class="sim" data-sim="te-s4-2"></div>
+<p>ハンドラが投げた <code>HttpError</code> は、第17章の <code>createApp</code> が JSON にして返します。Router は「選ぶ」ことだけをして、「返す」ことと「失敗を 500 にする」ことは、ほかの部品にまかせています。部品ごとに仕事を分けると、それぞれを小さく保てて、テストも書きやすくなります。</p>
+<h2 id="s5" data-toc="5. 404 と 405、HEAD と OPTIONS">5. 404 と 405、HEAD と OPTIONS</h2>
+<div class="tbl"><table><tr><th>状況</th><th>返すもの</th></tr><tr><td>どのルートのパスにもあてはまらない</td><td>404 Not Found</td></tr><tr><td>パスにあてはまるルートはあるが、メソッドが違う</td><td>405 Method Not Allowed と、使えるメソッドを並べた <code>Allow</code> ヘッダ</td></tr><tr><td>HEAD で、HEAD のルートは無いが GET のルートがある</td><td>GET のハンドラで答える。本文は Node.js が捨てる（第17章4.3節）</td></tr><tr><td>OPTIONS で、OPTIONS のルートは無いが、パスにあてはまるルートがある</td><td>204 と <code>Allow</code></td></tr></table></div>
+<p>405 と <code>Allow</code> は、第2部 第10章5節で見た REST の慣習です。404 と 405 を区別すると、API を使う人は「URL を間違えた」のか「メソッドを間違えた」のかがすぐ分かります。</p>
+<div class="note"><p>OPTIONS は、ブラウザが CORS のプリフライト（第2部 第9章5節）で送ってくるメソッドでもあります。CORS のプリフライトに答えるには <code>Access-Control-Allow-*</code> のヘッダも必要なので、それは別の部品で扱います（第5部）。</p></div>
+<h2 id="s6" data-toc="6. どのルートを選ぶか">6. どのルートを選ぶか</h2>
+<p><code>/api/tasks/me</code>（自分のタスク）と <code>/api/tasks/:id</code> の両方を登録すると、<code>/api/tasks/me</code> はどちらにもあてはまります。選び方は2つあります。</p>
+<div class="tbl"><table><tr><th>選び方</th><th>例</th><th>良いところ</th><th>困るところ</th></tr><tr><td>登録した順</td><td><code>SimpleRouter</code>、Express（第5部）</td><td>決まりが単純</td><td>書く順番を間違えると、<code>me</code> が <code>:id</code> に食われる。ファイルを分けると順番が分かりにくい</td></tr><tr><td>具体的な順</td><td>練習問題6の <code>Router</code></td><td>書く順番を気にしなくてよい</td><td>「具体的」の決まりを覚える必要がある</td></tr></table></div>
+<p>練習問題6の決まりは、「前のセグメントから比べて、<strong>静的な文字 → パラメータ → <code>*</code></strong> の順に優先する」です。Flask（中で使っている Werkzeug というライブラリ）も、静的な部分が多い規則を先に試すように並べ替えています。どちらにしても、「重なるルートを作ったら、両方のテストを書く」ことが大事です。</p>
+<h2 id="s7" data-toc="7. 最後の / とリダイレクト">7. 最後の <code>/</code> とリダイレクト</h2>
+<p><code>/api/tasks</code> と <code>/api/tasks/</code> は、別の URL です。どちらか一方だけにルートを作り、もう一方で来たら <strong>308 Permanent Redirect</strong> で正しい方へ案内すると、使う人が迷いません。308 は、301 と違い、メソッドとボディを変えずにもう一度送らせるリダイレクトです（第2部 第7章）。POST でも POST のまま送り直されます。</p>
+<p>Flask も同じような動きをします。<code>@app.route(&#x27;/projects/&#x27;)</code> のように最後に <code>/</code> を付けた規則に <code>/projects</code> で来ると、<code>/projects/</code> へリダイレクトします。逆に、<code>/about</code> の規則に <code>/about/</code> で来ると 404 です。</p>
+<div class="note"><p>リダイレクトの <code>Location</code> に、客の送ったパスを使うときは注意が要ります。<code>//evil.example/</code> から最後の <code>/</code> を取った <code>//evil.example</code> を <code>Location</code> に入れると、ブラウザは <strong>evil.example という別のサイト</strong>へ移ります（オープンリダイレクト。第2部 第9章の <code>safeRedirectPath()</code>）。練習問題6の Router は、<code>//</code> で始まる案内先を作りません。</p></div>
+<div class="fig" id="router-lab">
+  <div class="fig-title">試す: どのルートが選ばれるか</div>
+  <p class="fig-note">練習問題6の解答の <code>Router</code>（中で練習問題5の <code>parsePattern</code>・<code>matchPath</code>・<code>comparePatterns</code> を使う）を、そのまま動かしています。登録したルートは次の7つです。</p>
+<pre class="code js" data-cap="登録したルート（書いた順）">router.get('/api/tasks', 一覧);
+router.post('/api/tasks', 作る);
+router.get('/api/tasks/new', 新しいタスクのフォーム);
+router.get('/api/tasks/:id', 1つ);
+router.patch('/api/tasks/:id', 直す);
+router.delete('/api/tasks/:id', 消す);
+router.get('/files/*', ファイル);</pre>
+  <div class="row">
+    <select class="input" id="rt-method" aria-label="メソッド">
+      <option>GET</option><option>HEAD</option><option>POST</option><option>PUT</option><option>PATCH</option><option>DELETE</option><option>OPTIONS</option>
+    </select>
+    <input class="input" id="rt-url" value="/api/tasks/3" aria-label="req.url" autocomplete="off" spellcheck="false">
+  </div>
+  <div class="row">
+    <button class="chip" type="button" data-r="GET /api/tasks/3">GET /api/tasks/3</button>
+    <button class="chip" type="button" data-r="GET /api/tasks/new">GET /api/tasks/new</button>
+    <button class="chip" type="button" data-r="PUT /api/tasks/3">PUT /api/tasks/3</button>
+    <button class="chip" type="button" data-r="OPTIONS /api/tasks">OPTIONS /api/tasks</button>
+    <button class="chip" type="button" data-r="HEAD /api/tasks">HEAD /api/tasks</button>
+    <button class="chip" type="button" data-r="GET /api/tasks/">GET /api/tasks/</button>
+    <button class="chip" type="button" data-r="GET /files/img/logo.png">GET /files/img/logo.png</button>
+    <button class="chip" type="button" data-r="GET /api/tasks/%E0%A4%A">壊れた %xx</button>
+    <button class="chip" type="button" data-r="GET /nai">GET /nai</button>
+  </div>
+  <div class="verdict" id="rt-out" aria-live="polite"></div>
+</div>
+<h2 id="s8" data-toc="8. 組み込みの URLPattern">8. 組み込みの URLPattern</h2>
+<p>Node.js には、ブラウザと同じ決まりのパターン <code>URLPattern</code> が組み込まれていて、<code>import</code> せずに使えます（Node 26 で確かめた）。</p>
+<div class="sim" data-sim="te-s8-1"></div>
+<p><code>:id(\\d+)</code> のように、パラメータの形を正規表現で絞れるのが便利です。ただし、取り出した値は <code>%xx</code> のままなので、自分で <code>decodeURIComponent</code> します（壊れていれば URIError）。また、URLPattern が教えてくれるのは「1つのパターンにあてはまるか」だけです。404 と 405 の区別、優先順位、HEAD は、やはり Router の仕事です。この章では仕組みを知るために自分で照らし合わせを書きますが、実際のアプリで URLPattern を使うのも良い選択です。</p>
+<h2 id="s9" data-toc="9. クエリの値を確かめる">9. クエリの値を確かめる</h2>
+<p><code>GET /api/tasks?page=2&amp;sort=old&amp;tag=js&amp;tag=node</code> のようなクエリは、使う前に形を確かめます。</p>
+<pre class="code js">const q = parseQuery(req.query, {
+  page: { type: &#x27;int&#x27;, default: 1, min: 1, max: 1000 },
+  sort: { type: &#x27;enum&#x27;, values: [&#x27;new&#x27;, &#x27;old&#x27;], default: &#x27;new&#x27; },
+  tag: { type: &#x27;string&#x27;, multiple: true, maxLength: 30 },
+});
+// q = { page: 2, sort: &#x27;old&#x27;, tag: [&#x27;js&#x27;, &#x27;node&#x27;] }
+// ?page=abc なら、400 と「page は整数で指定してください」</pre>
+<p>確かめないで使うと、<code>?page=abc</code> で <code>NaN</code> ページ目を探したり、<code>?page=99999999</code> でとても大きな配列を作ったり、<code>?sort=</code> に知らない値が来たりします。間違いは 400 で、<strong>何が間違っていたかを全部まとめて</strong>返すと、使う人が1回で直せます。この <code>parseQuery</code> を作るのが練習問題7です。第5部では、同じことを zod などのライブラリで、ボディにも使います。</p>
+<h2 id="s10" data-toc="10. ミドルウェア">10. ミドルウェア</h2>
+<p>アクセスログ、ヘッダの追加、ログインしているかの確認のように、<strong>多くのルートに共通の処理</strong>があります。それぞれのハンドラに書くかわりに、ハンドラの前後にはさむ関数を作ります。これを<strong>ミドルウェア</strong>と呼びます。</p>
+<pre class="code js">// ミドルウェアは (req, res, next) を受け取る。next() を呼ぶと、次のミドルウェア（最後はハンドラ）が動く
+const timing = async (req, res, next) =&gt; {
+  const start = performance.now();
+  await next(); // 後ろが全部終わるまで待つ
+  console.log(`${req.method} ${req.url} ${res.statusCode} ${(performance.now() - start).toFixed(1)}ms`);
+};
+
+const auth = (req, res, next) =&gt; {
+  if (req.pathname !== &#x27;/private&#x27; &amp;&amp; !req.pathname.startsWith(&#x27;/private/&#x27;)) return next();
+  if (req.headers.authorization !== &#x27;Bearer demo&#x27;) {
+    sendJson(res, 401, { error: &#x27;ログインが必要です&#x27; }); // next を呼ばない = ここで終わり
+    return;
+  }
+  req.user = &#x27;demo&#x27;;
+  return next();
+};</pre>
+<div class="try" id="try-s10"><p><span class="hands">手を動かす</span><code>mw.mjs</code> を作り、ミドルウェアを順に呼ぶ仕組みを自分で書きます（完成形は <a href="#f-samples-mw-mjs">samples/mw.mjs</a>）。</p><label class="check"><input type="checkbox" data-done="s10">やった</label></div>
+<pre class="code js">import http from &#x27;node:http&#x27;;
+
+const PORT = 9183;
+
+// ミドルウェア: (req, res, next) を受け取る。next() で次へ進む
+const logger = async (req, res, next) =&gt; {
+  const start = performance.now();
+  console.log(&#x27;前:&#x27;, req.method, req.url);
+  await next(); // 後ろが全部終わるまで待つ
+  console.log(&#x27;後:&#x27;, res.statusCode, `${(performance.now() - start).toFixed(1)}ms`);
+};
+
+const addHeader = async (req, res, next) =&gt; {
+  res.setHeader(&#x27;X-Powered-By&#x27;, &#x27;my-own-server&#x27;);
+  await next();
+};
+
+const handler = async (req, res) =&gt; {
+  res.setHeader(&#x27;Content-Type&#x27;, &#x27;text/plain; charset=utf-8&#x27;);
+  res.end(&#x27;ハンドラの返事です\n&#x27;);
+};
+
+// list を前から1つずつ呼ぶ。i 番目の next() は、i + 1 番目を呼ぶ
+function run(list, req, res, i = 0) {
+  if (i === list.length) return;
+  return list[i](req, res, () =&gt; run(list, req, res, i + 1));
+}
+
+const server = http.createServer((req, res) =&gt; run([logger, addHeader, handler], req, res));
+
+server.listen(PORT, &#x27;127.0.0.1&#x27;, () =&gt; console.log(`http://127.0.0.1:${PORT}/ で待っています（Ctrl+C で止める）`));</pre>
+<div class="sim" data-sim="te-s10-1"></div>
+<p>サーバのターミナル:</p>
+<pre class="code sh">前: GET /
+後: 200 2.7ms</pre>
+<ul><li><code>run</code> は、<code>list[i]</code> を呼ぶときに、3つ目の引数に「<code>i + 1</code> 番目を呼ぶ関数」を渡します。これが <code>next</code> です。</li><li><code>logger</code> の <code>await next()</code> の前は、ハンドラより<strong>前</strong>に、後ろはハンドラより<strong>後</strong>に動きました。後ろでは <code>res.statusCode</code> が分かります。</li></ul>
+<p>ログインの確認も入れたサンプルです（中身は読まなくてよい）。</p>
+<div class="sim" data-sim="te-s10-2"></div>
+<p><code>await next()</code> の前に書いたことはハンドラの前に、後に書いたことはハンドラの後に動きます。玉ねぎの皮のように、外側のミドルウェアが内側を包む形です。<code>next()</code> を呼ばなければ、そこで終わりです。</p>
+<p>Flask では、<code>@app.before_request</code> を付けた関数がハンドラの前に、<code>@app.after_request</code> を付けた関数がハンドラの後に呼ばれます。Node.js のミドルウェアは、この2つを1つの関数で書けます。第5部の Express は、このミドルウェアを中心にした作りです。練習問題8で、ミドルウェアをつなぐ <code>compose</code> を作ります。</p>
+<div class="fig">
+  <div class="fig-title">動かす: ミドルウェアの順番</div>
+  <p class="fig-note"><code>mw.mjs</code> の <code>run</code> と同じ仕組みを、サーバの代わりに作り物の <code>req</code>・<code>res</code> で動かします。▶ 動かす を押して、表示の順番を確かめてください。次に、<code>authorization</code> の行を消して動かすと、<code>auth</code> が <code>next()</code> を呼ばないので、<code>handler</code> が動かないことが分かります。<code>[logger, auth, handler]</code> の順番を入れ替えても試せます。</p>
+  <div class="runner" data-name="mw-order.mjs"><textarea aria-label="ミドルウェアのコード">const logger = async (req, res, next) =&gt; {
+  console.log('logger: 前', req.method, req.url);
+  await next(); // 後ろが全部終わるまで待つ
+  console.log('logger: 後', res.statusCode);
+};
+
+const auth = async (req, res, next) =&gt; {
+  if (req.headers.authorization !== 'Bearer demo') {
+    res.statusCode = 401;
+    console.log('auth: 401 を返す（next を呼ばない）');
+    return;
+  }
+  console.log('auth: 通す');
+  await next();
+};
+
+const handler = async (req, res) =&gt; {
+  console.log('handler: 返事を書く');
+  res.statusCode = 200;
+};
+
+// list を前から1つずつ呼ぶ。i 番目の next() は、i + 1 番目を呼ぶ
+function run(list, req, res, i = 0) {
+  if (i === list.length) return;
+  return list[i](req, res, () =&gt; run(list, req, res, i + 1));
+}
+
+const req = { method: 'GET', url: '/private', headers: { authorization: 'Bearer demo' } };
+const res = { statusCode: 0 };
+await run([logger, auth, handler], req, res);</textarea></div>
+</div>
+<h2 id="s11" data-toc="11. Flask との対応">11. Flask との対応</h2>
+<div class="tbl"><table><tr><th>やりたいこと</th><th>Flask</th><th>この章</th></tr><tr><td>ルートを登録する</td><td><code>@app.route(&#x27;/tasks&#x27;, methods=[&#x27;GET&#x27;])</code></td><td><code>router.get(&#x27;/tasks&#x27;, handler)</code></td></tr><tr><td>パラメータ</td><td><code>&lt;task_id&gt;</code>、<code>&lt;int:task_id&gt;</code></td><td><code>:id</code>（文字列。数かどうかはハンドラで確かめる）、URLPattern の <code>:id(\\d+)</code></td></tr><tr><td>残り全部</td><td><code>&lt;path:rest&gt;</code></td><td><code>*</code></td></tr><tr><td>クエリ</td><td><code>request.args.get(&#x27;q&#x27;)</code>、<code>request.args.getlist(&#x27;tag&#x27;)</code></td><td><code>req.query.get(&#x27;q&#x27;)</code>、<code>req.query.getAll(&#x27;tag&#x27;)</code></td></tr><tr><td>型を付けて読む</td><td><code>request.args.get(&#x27;page&#x27;, 1, type=int)</code></td><td><code>parseQuery</code>（練習問題7）</td></tr><tr><td>405 と Allow</td><td>Flask がしてくれる</td><td>Router がする（練習問題6）</td></tr><tr><td>最後の <code>/</code></td><td>規則に <code>/</code> があれば、無い方からリダイレクト</td><td>308 で案内する（練習問題6）</td></tr><tr><td>ハンドラの前後の処理</td><td><code>@app.before_request</code>・<code>@app.after_request</code></td><td>ミドルウェアと <code>compose</code>（練習問題8）</td></tr><tr><td>ルートを分ける</td><td>Blueprint</td><td>Router を複数作って、つなぐ（第5部の Express の Router）</td></tr></table></div>
+<h2 id="summary" data-toc="まとめ">まとめ</h2>
+<ul><li><code>req.url</code> は、<code>/</code> で始まることを確かめてから、<code>new URL(&#x27;http://localhost&#x27; + req.url)</code> で読む。<code>//</code> で始まると、別のホストとして読まれてしまう。</li><li><code>.</code> と <code>..</code> は URL が取り除く。<code>%xx</code> は、<code>/</code> で分けてからセグメントごとに戻す。壊れた <code>%xx</code> は 400。</li><li>権限のチェックとルートの選択は、同じ「直した後のパス」で行う。いちばん確かなのは、選ばれたルートにチェックを付けること。</li><li>パターンを正規表現にするなら、<code>^</code>・<code>$</code>、<code>[^/]+</code>、エスケープ。</li><li>パスが無ければ 404。パスはあるがメソッドが違えば 405 と <code>Allow</code>。HEAD は GET で答え、OPTIONS は <code>Allow</code> を返す。</li><li>重なるルートは、登録順か具体的な順で選ぶ。どちらにしても両方のテストを書く。</li><li>クエリの値は文字列。形を確かめ、間違いはまとめて 400 で返す。</li><li>共通の処理は、ハンドラの前後にはさむミドルウェアにする。</li></ul>
+<h2 id="practice" data-toc="練習問題へ">練習問題</h2>
+<p><a href="#exercises">exercises/README.md</a> に9問あります（基本4問・応用3問・発展2問）。解答は <a href="#exercises">solutions/README.md</a> です。</p>
+<h2 id="refs" data-toc="参考資料">参考資料</h2>
+<ul><li>MDN「URL」: <a href="https://developer.mozilla.org/ja/docs/Web/API/URL" target="_blank" rel="noopener">https://developer.mozilla.org/ja/docs/Web/API/URL</a></li><li>MDN「URLSearchParams」: <a href="https://developer.mozilla.org/ja/docs/Web/API/URLSearchParams" target="_blank" rel="noopener">https://developer.mozilla.org/ja/docs/Web/API/URLSearchParams</a></li><li>MDN「URLPattern」: <a href="https://developer.mozilla.org/en-US/docs/Web/API/URLPattern" target="_blank" rel="noopener">https://developer.mozilla.org/en-US/docs/Web/API/URLPattern</a></li><li>MDN「405 Method Not Allowed」: <a href="https://developer.mozilla.org/ja/docs/Web/HTTP/Status/405" target="_blank" rel="noopener">https://developer.mozilla.org/ja/docs/Web/HTTP/Status/405</a></li><li>MDN「308 Permanent Redirect」: <a href="https://developer.mozilla.org/ja/docs/Web/HTTP/Status/308" target="_blank" rel="noopener">https://developer.mozilla.org/ja/docs/Web/HTTP/Status/308</a></li><li>WHATWG「URL Standard」（<code>.</code> と <code>..</code> の扱い）: <a href="https://url.spec.whatwg.org/" target="_blank" rel="noopener">https://url.spec.whatwg.org/</a></li><li>RFC 3986「URI Generic Syntax」5.2.4 節（Remove Dot Segments）: <a href="https://www.rfc-editor.org/rfc/rfc3986#section-5.2.4" target="_blank" rel="noopener">https://www.rfc-editor.org/rfc/rfc3986#section-5.2.4</a></li><li>OWASP「Path Traversal」: <a href="https://owasp.org/www-community/attacks/Path_Traversal" target="_blank" rel="noopener">https://owasp.org/www-community/attacks/Path_Traversal</a></li><li>Flask「Quickstart: Routing」「Unique URLs / Redirection Behavior」: <a href="https://flask.palletsprojects.com/en/stable/quickstart/#routing" target="_blank" rel="noopener">https://flask.palletsprojects.com/en/stable/quickstart/#routing</a></li></ul>
+<div class="pager"><a href="../../ch17-minimal-server/html/index.html">← 前: 第17章 node:http で最小のサーバ</a><a href="../../ch19-static-files/html/index.html">次: 第19章 静的ファイル配信 →</a></div>
+</article>
+</section>
+<section class="view" id="view-exercises" data-view="exercises" hidden>
+<article>
+<h2 id="ex-top" data-toc="問題の一覧">第18章 練習問題</h2>
+<p>本文（<a href="#text">../README.md</a>）の「手を動かす」を終えてから取り組んでください。模範解答は <a href="#exercises">../solutions/README.md</a> にあります。
+この練習問題は <code>~/dev/part04/ch18-routing/exercises/</code> で行います。最初に <code>cd exercises</code> で移動してください（<code>cd ~/dev/part04/ch18-routing/exercises</code> と打っても構いません）。</p>
+<div class="tbl"><table class="ex-table"><tr><th>問題</th><th>種類</th><th>テーマ</th><th>本文の節</th></tr><tr><td><a href="#ex1">1</a></td><td><span class="badge b-basic">基本</span></td><td>パスをセグメントに分けて <code>%xx</code> を戻す</td><td>3.5</td></tr><tr><td><a href="#ex2">2</a></td><td><span class="badge b-basic">基本</span></td><td>ルートの表を引く <code>findRoute</code>（404・405・HEAD）</td><td>4, 5</td></tr><tr><td><a href="#ex3">3</a></td><td><span class="badge b-basic">基本</span></td><td>クエリの <code>page</code> と <code>sort</code> を確かめて読む</td><td>3.4, 9</td></tr><tr><td><a href="#ex4">4</a></td><td><span class="badge b-basic">基本</span></td><td>URL と URLSearchParams の結果を予想する（調べる問題）</td><td>3</td></tr><tr><td><a href="#ex5">5</a></td><td><span class="badge b-app">応用</span></td><td>パターンの照らし合わせ <code>matchPath</code> と優先順位</td><td>3.5, 4, 6</td></tr><tr><td><a href="#ex6">6</a></td><td><span class="badge b-app">応用</span></td><td>Router（404・405・HEAD・OPTIONS・優先順位・最後の <code>/</code>）</td><td>3, 5, 6, 7</td></tr><tr><td><a href="#ex7">7</a></td><td><span class="badge b-app">応用</span></td><td>クエリを決めた形で読む <code>parseQuery</code></td><td>3.4, 9</td></tr><tr><td><a href="#ex8">8</a></td><td><span class="badge b-adv">発展</span></td><td>ミドルウェアをつなぐ <code>compose</code></td><td>10</td></tr><tr><td><a href="#ex9">9</a></td><td><span class="badge b-adv">発展</span></td><td>if 文のタスク API のバグを直す（管理用のページのすり抜けも）</td><td>2, 3.3</td></tr></table></div>
+<p><strong>発展</strong>（8・9）は、少し長めの問題です。できなくても次の章に進んでかまいません。</p>
+<ul><li>問題1〜3・5〜8: <code>○○.mjs</code> の「ここを書く」を埋め、<code>node --test ○○.test.mjs</code> ですべてのテストが通れば完成です。</li><li>問題6は、問題5の <code>pattern.mjs</code> を使います。問題5を先に解いてください。</li><li>問題9は <code>bash check-tasks.sh</code> で確かめます。サーバの起動と停止は、確認スクリプトがします。</li></ul>
+<h3 id="ex-check" data-toc="模範解答の確かめ方">模範解答の確かめ方</h3>
+<p>模範解答は、<code>~/dev/part04/ch18-routing/exercises</code> で次のように確かめられます。<code>MODULE=ファイル</code> を前に付けると、テストが読み込むファイルを、自分のものから模範解答に切り替えられます。</p>
+<pre class="code sh">$ MODULE=../solutions/split-path.mjs node --test split-path.test.mjs
+$ MODULE=../solutions/find-route.mjs node --test find-route.test.mjs
+$ MODULE=../solutions/read-query.mjs node --test read-query.test.mjs
+$ MODULE=../solutions/pattern.mjs node --test pattern.test.mjs
+$ MODULE=../solutions/router.mjs node --test router.test.mjs
+$ MODULE=../solutions/query.mjs node --test query.test.mjs
+$ MODULE=../solutions/compose.mjs node --test compose.test.mjs
+$ bash check-tasks.sh ../solutions/tasks.mjs</pre>
+<div class="toolbar"><button class="btn" id="open-all">解答をすべて開く</button><button class="btn" id="close-all">解答をすべて閉じる</button></div>
+<div class="ex" id="ex1">
+<h3 data-toc="1 パスをセグメントに分けて %xx を戻す"><span class="badge b-basic">基本</span>問題1 パスをセグメントに分けて %xx を戻す<label class="check"><input type="checkbox" data-done="ex1">できた</label></h3>
+<div class="meta">本文 3.5 ／ 使うファイル: <a href="#f-exercises-split-path-mjs">split-path.mjs</a>、<a href="#f-exercises-split-path-test-mjs">split-path.test.mjs</a></div>
+<p><a href="#f-exercises-split-path-mjs">split-path.mjs</a> に、URL のパス（<code>pathname</code>）を <code>/</code> で分けて、それぞれの <code>%xx</code> を戻した配列を返す関数 <code>splitPath(pathname)</code> を作ってください。</p>
+<div class="tbl"><table><tr><th>入力</th><th>返す値</th></tr><tr><td><code>&#x27;/api/tasks/42&#x27;</code></td><td><code>[&#x27;api&#x27;, &#x27;tasks&#x27;, &#x27;42&#x27;]</code></td></tr><tr><td><code>&#x27;/&#x27;</code></td><td><code>[]</code></td></tr><tr><td><code>&#x27;/users/42/&#x27;</code>・<code>&#x27;/a//b&#x27;</code></td><td><code>[&#x27;users&#x27;, &#x27;42&#x27;]</code>・<code>[&#x27;a&#x27;, &#x27;b&#x27;]</code>（空の部分は入れない）</td></tr><tr><td><code>&#x27;/tags/%E3%81%AD%E3%81%93&#x27;</code></td><td><code>[&#x27;tags&#x27;, &#x27;ねこ&#x27;]</code></td></tr><tr><td><code>&#x27;/files/a%2Fb.txt&#x27;</code></td><td><code>[&#x27;files&#x27;, &#x27;a/b.txt&#x27;]</code>（<code>%2F</code> は分けた後で戻すので、1つのまま）</td></tr><tr><td><code>&#x27;/c/a+b&#x27;</code></td><td><code>[&#x27;c&#x27;, &#x27;a+b&#x27;]</code>（パスの <code>+</code> は <code>+</code> のまま）</td></tr><tr><td><code>&#x27;/bad/%E0%A4%A&#x27;</code></td><td><code>null</code>（<code>%xx</code> の形が壊れている。例外は投げない）</td></tr></table></div>
+<div class="sim" data-sim="ex-ex1-1"></div>
+<details class="hint"><summary>ヒント</summary><div class="inner"><ul><li><code>pathname.split(&#x27;/&#x27;)</code> で分け、<code>for...of</code> で1つずつ見ます。空の文字列（<code>&#x27;&#x27;</code>）は飛ばします（<code>continue</code>）。</li><li>戻すのは <code>decodeURIComponent(seg)</code> です（本文3.5節）。形が壊れていると <code>URIError</code> を投げるので、<code>try</code>/<code>catch</code> で受け止めて <code>return null;</code> にします。</li><li>先に全体を <code>decodeURIComponent</code> してから分けると、<code>%2F</code> が <code>/</code> になって2つに分かれてしまいます。</li></ul></div></details>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<pre class="code js">export function splitPath(pathname) {
+  const result = [];
+  for (const seg of pathname.split(&#x27;/&#x27;)) {
+    if (seg === &#x27;&#x27;) continue;
+    try {
+      result.push(decodeURIComponent(seg));
+    } catch {
+      return null;
+    }
+  }
+  return result;
+}</pre>
+<ul><li><code>&#x27;/api/tasks/42&#x27;.split(&#x27;/&#x27;)</code> は <code>[&#x27;&#x27;, &#x27;api&#x27;, &#x27;tasks&#x27;, &#x27;42&#x27;]</code> です。先頭の <code>/</code> の前に空の文字列ができるので、<code>continue</code> で飛ばします。</li><li><code>catch {</code> のように <code>(err)</code> を書かないと、例外の中身を使わずに受け止められます。</li><li>壊れた <code>%xx</code> は、客の送ったものが悪いので、サーバでは 400 にします。<code>null</code> を返しておくと、呼んだ側が 400 にするかどうかを決められます。</li></ul>
+<div class="ans-file" id="f-solutions-split-path-mjs"><pre class="code js" data-cap="solutions/split-path.mjs">// 練習問題1 の模範解答
+export function splitPath(pathname) {
+  const result = [];
+  for (const seg of pathname.split(&#x27;/&#x27;)) {
+    if (seg === &#x27;&#x27;) continue; // 先頭・最後・続いた / の間の空の部分は捨てる
+    try {
+      result.push(decodeURIComponent(seg)); // 分けてから、セグメントごとに戻す
+    } catch {
+      return null; // %xx の形が壊れている
+    }
+  }
+  return result;
+}</pre></div>
+</div></details>
+</div>
+<div class="ex" id="ex2">
+<h3 data-toc="2 ルートの表を引く findRoute"><span class="badge b-basic">基本</span>問題2 ルートの表を引く findRoute<label class="check"><input type="checkbox" data-done="ex2">できた</label></h3>
+<div class="meta">本文 4, 5 ／ 使うファイル: <a href="#f-exercises-find-route-mjs">find-route.mjs</a>、<a href="#f-exercises-find-route-test-mjs">find-route.test.mjs</a></div>
+<p>本文4節の <code>routes-table.mjs</code> の「表を引く」部分を、関数にします。<a href="#f-exercises-find-route-mjs">find-route.mjs</a> に <code>findRoute(routes, method, pathname)</code> を作ってください。<code>routes</code> は <code>{ method, path, handler }</code> の配列です（<code>path</code> はパラメータの無い、決まった文字列）。</p>
+<div class="tbl"><table><tr><th>状況</th><th>返す値</th></tr><tr><td><code>method</code> と <code>path</code> があうルートがある</td><td><code>{ status: 200, handler: そのルートのハンドラ }</code></td></tr><tr><td><code>method</code> が <code>HEAD</code> で、HEAD のルートは無いが GET のルートがある</td><td><code>{ status: 200, handler: GET のハンドラ }</code></td></tr><tr><td><code>path</code> があうルートはあるが、メソッドが違う</td><td><code>{ status: 405, allow: &#x27;GET, HEAD, POST&#x27; }</code>（使えるメソッドを、アルファベット順に <code>, </code> でつなぐ。GET があれば HEAD も入れる。同じものは1回だけ）</td></tr><tr><td><code>path</code> があうルートが無い</td><td><code>{ status: 404 }</code></td></tr></table></div>
+<div class="sim" data-sim="ex-ex2-1"></div>
+<details class="hint"><summary>ヒント</summary><div class="inner"><ul><li>まず <code>routes.filter((r) =&gt; r.path === pathname)</code> で、パスがあうルートだけを集めます。0個なら 404 です。</li><li>その中から <code>find</code> でメソッドがあうものを探します。</li><li>重ならないように集めるには <code>new Set(配列)</code> が使えます。<code>set.add(&#x27;HEAD&#x27;)</code> で足し、<code>[...set].sort().join(&#x27;, &#x27;)</code> で、並べた文字列にします。</li></ul></div></details>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<pre class="code js">export function findRoute(routes, method, pathname) {
+  const samePath = routes.filter((r) =&gt; r.path === pathname);
+  if (samePath.length === 0) {
+    return { status: 404 };
+  }
+
+  const route = samePath.find((r) =&gt; r.method === method);
+  if (route) {
+    return { status: 200, handler: route.handler };
+  }
+
+  if (method === &#x27;HEAD&#x27;) {
+    const get = samePath.find((r) =&gt; r.method === &#x27;GET&#x27;);
+    if (get) return { status: 200, handler: get.handler };
+  }
+
+  const methods = new Set(samePath.map((r) =&gt; r.method));
+  if (methods.has(&#x27;GET&#x27;)) methods.add(&#x27;HEAD&#x27;);
+  return { status: 405, allow: [...methods].sort().join(&#x27;, &#x27;) };
+}</pre>
+<ul><li>先に「パスがあうか」、次に「メソッドがあうか」の順に調べるので、404 と 405 を分けられます。メソッドで先に絞ると、「パスはあるがメソッドが違う」が分からなくなります。</li><li><code>Allow</code> に HEAD を入れるのは、HEAD を GET のハンドラで答えるからです（本文5節）。</li><li>問題6の <code>Router</code> は、これにパラメータ（<code>:id</code>）と優先順位、最後の <code>/</code> を足したものです。</li></ul>
+<div class="ans-file" id="f-solutions-find-route-mjs"><pre class="code js" data-cap="solutions/find-route.mjs">// 練習問題2 の模範解答
+export function findRoute(routes, method, pathname) {
+  const samePath = routes.filter((r) =&gt; r.path === pathname);
+  if (samePath.length === 0) {
+    return { status: 404 };
+  }
+
+  const route = samePath.find((r) =&gt; r.method === method);
+  if (route) {
+    return { status: 200, handler: route.handler };
+  }
+
+  // HEAD は、GET のルートで答える
+  if (method === &#x27;HEAD&#x27;) {
+    const get = samePath.find((r) =&gt; r.method === &#x27;GET&#x27;);
+    if (get) return { status: 200, handler: get.handler };
+  }
+
+  // 使えるメソッドを、アルファベット順に並べる。GET があれば HEAD も使える。重ならないように Set を使う
+  const methods = new Set(samePath.map((r) =&gt; r.method));
+  if (methods.has(&#x27;GET&#x27;)) methods.add(&#x27;HEAD&#x27;);
+  return { status: 405, allow: [...methods].sort().join(&#x27;, &#x27;) };
+}</pre></div>
+</div></details>
+</div>
+<div class="ex" id="ex3">
+<h3 data-toc="3 クエリの page と sort を確かめて読む"><span class="badge b-basic">基本</span>問題3 クエリの page と sort を確かめて読む<label class="check"><input type="checkbox" data-done="ex3">できた</label></h3>
+<div class="meta">本文 3.4, 9 ／ 使うファイル: <a href="#f-exercises-read-query-mjs">read-query.mjs</a>、<a href="#f-exercises-read-query-test-mjs">read-query.test.mjs</a></div>
+<p>一覧の API の <code>?page=2&amp;sort=old</code> を、確かめてから使うための関数を <a href="#f-exercises-read-query-mjs">read-query.mjs</a> に作ってください（本文9節の <code>parseQuery</code> の小さな版です）。</p>
+<ul><li><strong><code>readPage(value)</code></strong>: <code>value</code> は <code>searchParams.get(&#x27;page&#x27;)</code> の値（文字列か <code>null</code>）。<code>null</code> なら <code>1</code>。1〜1000 の整数の形（<code>/^[1-9]\d*$/</code>）なら、その数。それ以外（<code>&#x27;&#x27;</code>・<code>&#x27;0&#x27;</code>・<code>&#x27;1.5&#x27;</code>・<code>&#x27;abc&#x27;</code>・<code>&#x27;1e3&#x27;</code>・<code>&#x27; 3&#x27;</code>・<code>&#x27;007&#x27;</code>・<code>&#x27;1001&#x27;</code> など）は <code>null</code></li><li><strong><code>readSort(value)</code></strong>: <code>null</code> なら <code>&#x27;new&#x27;</code>。<code>&#x27;new&#x27;</code> か <code>&#x27;old&#x27;</code> ならそのまま。それ以外は <code>null</code></li><li><strong><code>readListQuery(searchParams)</code></strong>: 上の2つを使い、両方正しければ <code>{ ok: true, page, sort }</code>。間違いがあれば <code>{ ok: false, errors: [...] }</code>。<code>errors</code> には、間違っているものの文を<strong>全部</strong>入れる（<code>&#x27;page は 1〜1000 の整数で指定してください&#x27;</code>、<code>&#x27;sort は new か old で指定してください&#x27;</code> の順）</li></ul>
+<div class="sim" data-sim="ex-ex3-1"></div>
+<details class="hint"><summary>ヒント</summary><div class="inner"><ul><li><code>Number(&#x27;&#x27;)</code> は <code>0</code>、<code>Number(&#x27;1e3&#x27;)</code> は <code>1000</code> になってしまうので、先に正規表現で形を確かめてから <code>Number</code> にします（第16章と同じ考え方です）。</li><li><code>errors</code> は空の配列から始め、間違いを見つけるたびに <code>errors.push(文)</code> します。最後に <code>errors.length &gt; 0</code> で分けます。</li></ul></div></details>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<pre class="code js">export function readPage(value) {
+  if (value === null) return 1;
+  if (!/^[1-9]\d*$/.test(value)) return null;
+  const n = Number(value);
+  return n &lt;= 1000 ? n : null;
+}
+
+export function readSort(value) {
+  if (value === null) return &#x27;new&#x27;;
+  return value === &#x27;new&#x27; || value === &#x27;old&#x27; ? value : null;
+}
+
+export function readListQuery(searchParams) {
+  const page = readPage(searchParams.get(&#x27;page&#x27;));
+  const sort = readSort(searchParams.get(&#x27;sort&#x27;));
+  const errors = [];
+  if (page === null) errors.push(&#x27;page は 1〜1000 の整数で指定してください&#x27;);
+  if (sort === null) errors.push(&#x27;sort は new か old で指定してください&#x27;);
+  if (errors.length &gt; 0) return { ok: false, errors };
+  return { ok: true, page, sort };
+}</pre>
+<ul><li><code>?page=</code>（空）と <code>page</code> が無いのは違います。<code>get</code> は、空なら <code>&#x27;&#x27;</code>、無ければ <code>null</code> を返します（本文3.4節）。無いときだけ既定の値にし、空は間違いにします。</li><li>上限（1000）を決めておくと、<code>?page=99999999</code> のような値で、とても大きな配列を作ったり、遅い問い合わせをしたりするのを防げます。</li><li>間違いを1つ見つけたらすぐ返すのではなく、全部集めて返すと、使う人が1回で直せます。問題7の <code>parseQuery</code> は、これを好きなキーに使えるようにしたものです。</li></ul>
+<div class="ans-file" id="f-solutions-read-query-mjs"><pre class="code js" data-cap="solutions/read-query.mjs">// 練習問題3 の模範解答
+export function readPage(value) {
+  if (value === null) return 1; // 書かれていなければ既定の 1
+  if (!/^[1-9]\d*$/.test(value)) return null; // 1以上の整数の形でなければ間違い
+  const n = Number(value);
+  return n &lt;= 1000 ? n : null;
+}
+
+export function readSort(value) {
+  if (value === null) return &#x27;new&#x27;;
+  return value === &#x27;new&#x27; || value === &#x27;old&#x27; ? value : null;
+}
+
+export function readListQuery(searchParams) {
+  const page = readPage(searchParams.get(&#x27;page&#x27;));
+  const sort = readSort(searchParams.get(&#x27;sort&#x27;));
+  const errors = [];
+  if (page === null) errors.push(&#x27;page は 1〜1000 の整数で指定してください&#x27;);
+  if (sort === null) errors.push(&#x27;sort は new か old で指定してください&#x27;);
+  if (errors.length &gt; 0) return { ok: false, errors };
+  return { ok: true, page, sort };
+}</pre></div>
+</div></details>
+</div>
+<div class="ex" id="ex4">
+<h3 data-toc="4 URL と URLSearchParams の結果を予想する"><span class="badge b-basic">基本</span>問題4 URL と URLSearchParams の結果を予想する（調べる問題）<label class="check"><input type="checkbox" data-done="ex4">できた</label></h3>
+<div class="meta">本文 3 ／ 使うファイル: <a href="#f-exercises-predict-url-mjs">predict-url.mjs</a></div>
+<p><a href="#f-exercises-predict-url-mjs">predict-url.mjs</a> に 15 個の式があります。<strong>実行する前に</strong>結果を予想して書き出してから、<code>node predict-url.mjs</code> で確かめてください。</p>
+<p>特に、次の3つは理由を説明してください。</p>
+<ul><li>3番と4番: どちらも <code>a+b</code> に見える値が、違う結果になるのはなぜか</li><li>9番と10番: <code>..</code> や <code>%2e%2e</code> が消えるのは、誰がしているのか。第19章で「公開するフォルダ」の中のファイルを返すときに、これで安全になったと言えるか（ヒント: パスの中の <code>%2F</code> や、<code>\</code> はどうなるか）</li><li>13〜15番: <code>//evil.example/admin</code> を <code>new URL(t, base)</code> で読むと、何が起きているのか</li></ul>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<div class="sim" data-sim="so-ex4-1"></div>
+<ul><li><strong>3番と4番</strong>: クエリ（<code>application/x-www-form-urlencoded</code> の決まり）では、<code>+</code> は空白です。本当の <code>+</code> を送りたいときは <code>%2B</code> と書きます。HTML のフォームを送ったときも同じ決まりで、第20章でもう一度出てきます</li><li><strong>9番と10番</strong>: <code>URL</code> が、URL の決まり（WHATWG URL Standard）にしたがって <code>.</code> と <code>..</code> を取り除いています。<code>%2e</code> も <code>.</code> と同じに扱われます。ただし、これで「公開するフォルダの外に出られない」とは言えません。<code>/files/..%2F..%2Fetc</code> の <code>%2F</code> は区切りではないので取り除かれず、<code>pathname</code> は <code>/files/..%2F..%2Fetc</code> のまま残ります。これを <code>decodeURIComponent</code> すると <code>../../etc</code> になります。第19章では、<strong>戻した後の値</strong>でフォルダの外を指していないかを確かめます</li><li><strong>13〜15番</strong>: <code>//evil.example/admin</code> は「スキームは同じで、ホストは evil.example」という URL（スキーム相対 URL）として読まれました。<code>pathname</code> だけを見ると <code>/admin</code> で、元の文字列と違います。文字列をつないでから読む（15番）と、<code>//evil.example/admin</code> という、どのルートにもあてはまらないパスのままになります</li></ul>
+
+</div></details>
+</div>
+<div class="ex" id="ex5">
+<h3 data-toc="5 パターンの照らし合わせ"><span class="badge b-app">応用</span>問題5 パターンの照らし合わせ<label class="check"><input type="checkbox" data-done="ex5">できた</label></h3>
+<div class="meta">本文 3.5, 4, 6 ／ 使うファイル: <a href="#f-exercises-pattern-mjs">pattern.mjs</a>、<a href="#f-exercises-pattern-test-mjs">pattern.test.mjs</a></div>
+<p><a href="#f-exercises-pattern-mjs">pattern.mjs</a> に3つの関数を作ってください。問題6の Router の部品です。</p>
+<p><strong>パターンの書き方</strong></p>
+<div class="tbl"><table><tr><th>書き方</th><th>あてはまるもの</th></tr><tr><td><code>/users</code></td><td>ふつうの文字（静的なセグメント）。完全に同じときだけ。大文字と小文字は区別する</td></tr><tr><td><code>:名前</code></td><td>1つのセグメント（<code>/</code> を含まない、空でないもの）。名前は英字か <code>_</code> で始まり、英数字と <code>_</code> だけ</td></tr><tr><td><code>*</code></td><td>最後にだけ書ける。残り全部（<code>/</code> を含んでよい。空でもよい）。パラメータの名前は <code>&#x27;*&#x27;</code></td></tr></table></div>
+<p><strong><code>parsePattern(pattern)</code></strong>: パターンを <code>[{ type: &#x27;static&#x27;, value }, { type: &#x27;param&#x27;, name }, { type: &#x27;rest&#x27; }]</code> の配列にする。<code>/</code> で始まらない、空のセグメントがある（<code>//</code> や最後の <code>/</code>。ただし <code>/</code> だけは空の配列）、<code>*</code> が最後でない、名前が正しくない、ときは <code>TypeError</code>。</p>
+<p><strong><code>matchPath(pattern, pathname)</code></strong>: <code>pattern</code> は文字列か、<code>parsePattern</code> の結果。<code>pathname</code> は URL の <code>pathname</code>（<code>%xx</code> のまま）。あてはまればパラメータのオブジェクト、あてはまらなければ <code>null</code> を返す。</p>
+<ul><li><code>/</code> で分けてから、セグメントごとに <code>decodeURIComponent</code> する。壊れた <code>%xx</code> なら <code>URIError</code> をそのまま投げる</li><li>静的なセグメントも、戻した値と比べる（<code>/café</code> のパターンは <code>/caf%C3%A9</code> にあてはまる）</li><li>パターンの <code>.</code> や <code>+</code> は、ただの文字</li><li>空のセグメント（<code>/users//</code> など）には、<code>:名前</code> はあてはまらない</li><li><code>/files/*</code> は <code>/files/</code> と <code>/files/a/b</code> にあてはまり、<code>/files</code> にはあてはまらない</li><li>パラメータの名前が <code>constructor</code> や <code>__proto__</code> でも、正しく値を入れられるようにする（ヒント: <code>Object.create(null)</code>）</li></ul>
+<p><strong><code>comparePatterns(a, b)</code></strong>: <code>sort</code> に渡すと、具体的なパターンが先に並ぶ比べ方。前のセグメントから比べて「静的 → <code>:名前</code> → <code>*</code>」の順。最後まで同じなら、セグメントの多い方が先。</p>
+<p><a href="#f-exercises-pattern-mjs">pattern.mjs</a> の <code>matchPath</code> には、よく見る正規表現の書き方が入っています。いくつかのテストは通りますが、まちがいがあります。</p>
+<pre class="code sh">$ node --test pattern.test.mjs</pre>
+<p>最初は 11 個のうち 7 個が失敗します。すべて通れば完成です。</p>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<p><a href="#f-solutions-pattern-mjs">pattern.mjs</a> は、正規表現を使わず、セグメントごとに比べる形にしました。</p>
+<pre class="code js">const parts = pathname === &#x27;/&#x27; ? [] : pathname.slice(1).split(&#x27;/&#x27;);
+for (let i = 0; i &lt; segments.length; i++) {
+  ...
+  const value = decodeURIComponent(part); // 分けてから戻す
+  if (seg.type === &#x27;static&#x27;) { if (value !== seg.value) return null; }
+  else params[seg.name] = value;
+}
+return parts.length === segments.length ? params : null;</pre>
+<p>最初に入っていた正規表現の書き方の、まちがいは次のとおりです。</p>
+<div class="tbl"><table><tr><th>まちがい</th><th>何が起きるか</th></tr><tr><td>パターンの文字をエスケープしていない</td><td><code>/v1.0/items</code> が <code>/v1x0/items</code> にもあてはまる。<code>/a+b</code> は「a が1回以上と b」になる</td></tr><tr><td>パラメータが <code>(.+)</code></td><td><code>/</code> もまたぐので、<code>/users/1/2</code> が <code>id = &quot;1/2&quot;</code> になる</td></tr><tr><td>全体を先に <code>decodeURIComponent</code> している</td><td><code>%2F</code> が区切りの <code>/</code> に見える。<code>/tags/a%2Fb</code> に <code>/tags/:a/:b</code> があてはまってしまう</td></tr><tr><td><code>params = {}</code></td><td>パラメータの名前が <code>__proto__</code> だと、値が入らない（ふつうのオブジェクトでは、<code>__proto__</code> への代入は特別な意味を持つ）</td></tr></table></div>
+<p>セグメントごとに比べる書き方なら、エスケープも <code>[^/]+</code> も要りません。本文4節の <code>SimpleRouter</code> のように正規表現に変える書き方も、まちがいを直せば正しく動きます。どちらを選んでもかまいません。</p>
+<p><code>comparePatterns</code> は、セグメントの種類に <code>static: 0</code>・<code>param: 1</code>・<code>rest: 2</code> の点を付けて、前から比べています。</p>
+<div class="ans-file" id="f-solutions-pattern-mjs"><pre class="code js" data-cap="solutions/pattern.mjs">// 練習問題5 解答例: パスのパターン（/users/:id など）と、実際のパスを照らし合わせる
+//
+// パターンの書き方:
+//   /users        ふつうの文字（静的なセグメント）
+//   /users/:id    &quot;:名前&quot; は 1つのセグメント（/ を含まない、空でない）にあてはまる
+//   /files/*      &quot;*&quot; は最後にだけ書ける。残り全部（/ を含んでよい。空でもよい）にあてはまる
+
+const NAME_RE = /^[A-Za-z_][A-Za-z0-9_]*$/;
+
+/** パターンを、セグメントの配列に分ける。書き方が間違っていたら TypeError */
+export function parsePattern(pattern) {
+  if (typeof pattern !== &#x27;string&#x27; || !pattern.startsWith(&#x27;/&#x27;)) {
+    throw new TypeError(`パターンは / で始めてください: ${pattern}`);
+  }
+  if (pattern === &#x27;/&#x27;) return [];
+  const segments = pattern.slice(1).split(&#x27;/&#x27;);
+  return segments.map((s, i) =&gt; {
+    if (s === &#x27;&#x27;) throw new TypeError(`空のセグメントがあります（// や、最後の /）: ${pattern}`);
+    if (s === &#x27;*&#x27;) {
+      if (i !== segments.length - 1) throw new TypeError(`* は最後にだけ書けます: ${pattern}`);
+      return { type: &#x27;rest&#x27; };
+    }
+    if (s.startsWith(&#x27;:&#x27;)) {
+      const name = s.slice(1);
+      if (!NAME_RE.test(name)) throw new TypeError(`パラメータの名前が正しくありません: ${s}`);
+      return { type: &#x27;param&#x27;, name };
+    }
+    return { type: &#x27;static&#x27;, value: s };
+  });
+}
+
+/**
+ * pathname（URL の pathname。%xx のままのもの）がパターンにあてはまれば、パラメータのオブジェクトを返す。
+ * あてはまらなければ null。%xx の形が壊れていたら URIError を投げる
+ */
+export function matchPath(pattern, pathname) {
+  const segments = typeof pattern === &#x27;string&#x27; ? parsePattern(pattern) : pattern;
+  // 先に / で分けてから、セグメントごとに %xx を戻す。
+  // 先に戻すと、%2F（/ そのもの）が区切りに見えてしまう
+  const parts = pathname === &#x27;/&#x27; ? [] : pathname.slice(1).split(&#x27;/&#x27;);
+  const params = Object.create(null); // __proto__ などの名前でも安全なように、プロトタイプの無いオブジェクト
+
+  for (let i = 0; i &lt; segments.length; i++) {
+    const seg = segments[i];
+    if (seg.type === &#x27;rest&#x27;) {
+      if (parts.length &lt;= i) return null; // /files/* は /files にはあてはまらない（/files/ にはあてはまる）
+      params[&#x27;*&#x27;] = parts.slice(i).map(decodeURIComponent).join(&#x27;/&#x27;);
+      return params;
+    }
+    const part = parts[i];
+    if (part === undefined || part === &#x27;&#x27;) return null; // 足りない、または // のような空のセグメント
+    const value = decodeURIComponent(part); // 壊れた %xx なら URIError
+    if (seg.type === &#x27;static&#x27;) {
+      if (value !== seg.value) return null;
+    } else {
+      params[seg.name] = value;
+    }
+  }
+  return parts.length === segments.length ? params : null;
+}
+
+const RANK = { static: 0, param: 1, rest: 2 };
+
+/**
+ * どちらのパターンが「より具体的」か。sort に渡すと、具体的なものが先に並ぶ。
+ * 前のセグメントから比べて、静的 → パラメータ → * の順。全部同じなら、長い方が先
+ */
+export function comparePatterns(a, b) {
+  const sa = typeof a === &#x27;string&#x27; ? parsePattern(a) : a;
+  const sb = typeof b === &#x27;string&#x27; ? parsePattern(b) : b;
+  for (let i = 0; i &lt; Math.min(sa.length, sb.length); i++) {
+    const d = RANK[sa[i].type] - RANK[sb[i].type];
+    if (d !== 0) return d;
+  }
+  return sb.length - sa.length;
+}</pre></div>
+</div></details>
+</div>
+<div class="ex" id="ex6">
+<h3 data-toc="6 Router"><span class="badge b-app">応用</span>問題6 Router<label class="check"><input type="checkbox" data-done="ex6">できた</label></h3>
+<div class="meta">本文 3, 5, 6, 7 ／ 使うファイル: <a href="#f-exercises-router-mjs">router.mjs</a>、<a href="#f-exercises-router-test-mjs">router.test.mjs</a></div>
+<p><a href="#f-exercises-router-mjs">router.mjs</a> の <code>Router</code> の <code>handle</code> を完成させてください。<code>router.get(&#x27;/users/:id&#x27;, (req, res, params) =&gt; ...)</code> のように登録し、<code>createApp(router.handle)</code> でサーバにします。</p>
+<p>仕様:</p>
+<ol><li><code>req.url</code> が <code>/</code> で始まらなければ、<code>HttpError(400)</code> を投げる。<code>new URL(&#x27;http://localhost&#x27; + req.url)</code> で読み、<code>req.pathname</code>（<code>pathname</code>）と <code>req.query</code>（<code>searchParams</code>）に入れる</li><li>ルートは、<strong>登録した順ではなく、具体的な順</strong>（問題5の <code>comparePatterns</code>）に試す。同じ具体さなら登録順</li><li>メソッドが同じで、パスがあてはまるルートのうち、いちばん具体的なものを選び、<code>handler(req, res, params)</code> を <code>await</code> する。<code>req.params</code> にも <code>params</code> を入れる。ハンドラの失敗は、そのまま外に伝える（<code>createApp</code> が 500 にする）</li><li>HEAD で、HEAD のルートが無ければ、GET のルートを使う</li><li>パスがあてはまるルートはあるが、メソッドがどれとも違うときは <code>Allow</code> ヘッダを作る。あてはまったルートのメソッドに、GET があれば HEAD を、そして OPTIONS を足し、<code>GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS</code> の順に並べる
+<ul><li>OPTIONS なら、204 と <code>Allow</code> を返す</li><li>それ以外は <code>HttpError(405, ..., { headers: { Allow } })</code> を投げる</li></ul></li><li>どのルートにもあてはまらないとき、最後の <code>/</code> を付けた（または取った）パスがどれかにあてはまるなら、<strong>308</strong> で <code>Location: そのパス + クエリ</code> を返す。ただし、<code>//</code> で始まる案内先は作らない。それも無ければ <code>HttpError(404)</code></li><li>壊れた <code>%xx</code>（<code>URIError</code>）は <code>HttpError(400)</code></li></ol>
+<pre class="code sh">$ node --test router.test.mjs</pre>
+<p>最初は 14 個のうち 10 個が失敗します。すべて通れば完成です。テストは、第17章の <code>createApp</code> と <code>send.mjs</code> の模範解答を使います。</p>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<p><a href="#f-solutions-router-mjs">router.mjs</a> のポイント:</p>
+<ul><li><strong><code>handle</code> をアロー関数のフィールドにした。</strong> <code>createApp(router.handle)</code> と渡しても <code>this</code> が失われません（第3部 第11章の <code>this</code>）</li><li>ルートを登録するたびに <code>comparePatterns</code> で並べ替える。<code>Array.prototype.sort</code> は安定なので、同じ具体さなら登録順のまま</li><li>まず、パスがあてはまるルートを<strong>メソッドに関係なく全部</strong>集める。そこから、メソッドが同じものを選ぶ。1つも無ければ、集めたもののメソッドで <code>Allow</code> を作る。こうすると、<code>GET /users/me</code> と <code>DELETE /users/:id</code> を登録したとき、<code>DELETE /users/me</code> は <code>/users/:id</code> の DELETE に届きます（テストの「同じパスでも、メソッドで選ぶ」）</li><li>308 の案内先が <code>//</code> で始まるときは作らない。<code>matchPath</code> は空のセグメントにあてはまらないので、<code>//evil.example</code> があてはまるルートはそもそもありませんが、オープンリダイレクトは危ないので、はっきり書いておきます</li></ul>
+<p>第5部の Express では、<code>app.get(...)</code> が同じ役目です。ただし Express は登録した順に試し、405 は自動では返しません（第5部で確かめます）。</p>
+<div class="ans-file" id="f-solutions-router-mjs"><pre class="code js" data-cap="solutions/router.mjs">// 練習問題6 解答例: メソッドとパスで、ハンドラを選ぶ Router
+// 第19章からも、この Router を使います
+import { HttpError } from &#x27;../../ch17-minimal-server/solutions/app.mjs&#x27;;
+import { comparePatterns, matchPath, parsePattern } from &#x27;./pattern.mjs&#x27;;
+
+// Allow ヘッダに並べる順番
+const ORDER = [&#x27;GET&#x27;, &#x27;HEAD&#x27;, &#x27;POST&#x27;, &#x27;PUT&#x27;, &#x27;PATCH&#x27;, &#x27;DELETE&#x27;, &#x27;OPTIONS&#x27;];
+
+export class Router {
+  #routes = [];
+
+  /** ルートを1つ登録する。handler は (req, res, params) で呼ばれる */
+  add(method, pattern, handler) {
+    const route = { method: method.toUpperCase(), pattern, segments: parsePattern(pattern), handler };
+    this.#routes.push(route);
+    // 登録した順ではなく、具体的なものが先になるように並べ直す（sort は安定なので、同じなら登録順）
+    this.#routes.sort((a, b) =&gt; comparePatterns(a.segments, b.segments));
+    return this;
+  }
+  get(pattern, handler) { return this.add(&#x27;GET&#x27;, pattern, handler); }
+  post(pattern, handler) { return this.add(&#x27;POST&#x27;, pattern, handler); }
+  put(pattern, handler) { return this.add(&#x27;PUT&#x27;, pattern, handler); }
+  patch(pattern, handler) { return this.add(&#x27;PATCH&#x27;, pattern, handler); }
+  delete(pattern, handler) { return this.add(&#x27;DELETE&#x27;, pattern, handler); }
+
+  /** pathname にあてはまるルートを、[route, params] の配列で返す（具体的な順） */
+  #matchAll(pathname) {
+    const found = [];
+    for (const route of this.#routes) {
+      let params;
+      try {
+        params = matchPath(route.segments, pathname);
+      } catch (err) {
+        if (err instanceof URIError) throw new HttpError(400, &#x27;URL の %xx の形が正しくありません&#x27;);
+        throw err;
+      }
+      if (params) found.push([route, params]);
+    }
+    return found;
+  }
+
+  /** http.createServer（または createApp）に渡す関数 */
+  handle = async (req, res) =&gt; {
+    // req.url は、ふつうは &quot;/&quot; で始まる。&quot;//evil.com/x&quot; や &quot;http://...&quot; や &quot;*&quot; も届くことがある
+    if (!req.url.startsWith(&#x27;/&#x27;)) throw new HttpError(400, &#x27;リクエストの対象が正しくありません&#x27;);
+    // new URL(req.url, base) だと &quot;//evil.com/x&quot; が別のホストとして読まれるので、文字列をつないでから読む
+    const url = new URL(`http://localhost${req.url}`);
+    req.pathname = url.pathname;
+    req.query = url.searchParams;
+
+    const matched = this.#matchAll(url.pathname);
+    if (matched.length === 0) {
+      // 最後の / の有る無しだけが違うなら、正しい方へ 308 で案内する
+      const alt = url.pathname.endsWith(&#x27;/&#x27;) ? url.pathname.slice(0, -1) : `${url.pathname}/`;
+      // &quot;//evil.com&quot; のような Location は、別のサイトへのリダイレクトになるので使わない
+      if (alt !== &#x27;&#x27; &amp;&amp; !alt.startsWith(&#x27;//&#x27;) &amp;&amp; this.#matchAll(alt).length &gt; 0) {
+        res.writeHead(308, { Location: alt + url.search, &#x27;Content-Length&#x27;: 0 });
+        res.end();
+        return;
+      }
+      throw new HttpError(404, &#x27;ありません&#x27;);
+    }
+
+    const method = req.method;
+    const pick = (m) =&gt; matched.find(([route]) =&gt; route.method === m);
+    let hit = pick(method);
+    if (!hit &amp;&amp; method === &#x27;HEAD&#x27;) hit = pick(&#x27;GET&#x27;); // HEAD は GET と同じハンドラで答える（本文は Node.js が捨てる）
+
+    if (!hit) {
+      const methods = new Set(matched.map(([route]) =&gt; route.method));
+      if (methods.has(&#x27;GET&#x27;)) methods.add(&#x27;HEAD&#x27;);
+      methods.add(&#x27;OPTIONS&#x27;);
+      const allow = ORDER.filter((m) =&gt; methods.has(m)).join(&#x27;, &#x27;);
+      if (method === &#x27;OPTIONS&#x27;) {
+        res.writeHead(204, { Allow: allow });
+        res.end();
+        return;
+      }
+      throw new HttpError(405, &#x27;このメソッドは使えません&#x27;, { headers: { Allow: allow } });
+    }
+
+    const [route, params] = hit;
+    req.params = params;
+    await route.handler(req, res, params);
+  };
+}</pre></div>
+</div></details>
+</div>
+<div class="ex" id="ex7">
+<h3 data-toc="7 クエリを決めた形で読む"><span class="badge b-app">応用</span>問題7 クエリを決めた形で読む<label class="check"><input type="checkbox" data-done="ex7">できた</label></h3>
+<div class="meta">本文 3.4, 9 ／ 使うファイル: <a href="#f-exercises-query-mjs">query.mjs</a>、<a href="#f-exercises-query-test-mjs">query.test.mjs</a></div>
+<p><a href="#f-exercises-query-mjs">query.mjs</a> の <code>parseQuery(searchParams, schema, { strict })</code> を作ってください。</p>
+<pre class="code js">parseQuery(req.query, {
+  page: { type: &#x27;int&#x27;, default: 1, min: 1, max: 1000 },
+  sort: { type: &#x27;enum&#x27;, values: [&#x27;new&#x27;, &#x27;old&#x27;], default: &#x27;new&#x27; },
+  done: { type: &#x27;bool&#x27; },
+  tag: { type: &#x27;string&#x27;, multiple: true, maxLength: 30 },
+});</pre>
+<p><strong>スキーマの書き方</strong></p>
+<div class="tbl"><table><tr><th>キー</th><th>意味</th></tr><tr><td><code>type</code></td><td><code>&#x27;int&#x27;</code>（<code>-?</code> と数字だけ。安全な整数の範囲）・<code>&#x27;bool&#x27;</code>（<code>true</code>・<code>false</code>・<code>1</code>・<code>0</code>）・<code>&#x27;enum&#x27;</code>（<code>values</code> のどれか）・<code>&#x27;string&#x27;</code></td></tr><tr><td><code>default</code></td><td>無いときの値。<code>default</code> も無ければ、結果にそのキーを作らない（<code>multiple</code> なら空の配列）</td></tr><tr><td><code>required</code></td><td><code>true</code> なら、無いときに間違い</td></tr><tr><td><code>min</code>・<code>max</code></td><td><code>int</code> の範囲</td></tr><tr><td><code>maxLength</code></td><td><code>string</code> の最大の文字数（絵文字も1文字。ヒント: <code>[...s].length</code>）</td></tr><tr><td><code>multiple</code></td><td><code>true</code> なら <code>getAll</code> で全部読んで配列にする。<code>false</code> なら、2つ以上あれば間違い</td></tr></table></div>
+<ul><li><code>?page=</code> のように値が空なのは「指定した」ことになる。<code>int</code> なら間違い</li><li>間違いは<strong>全部集めてから</strong>、<code>QueryError</code>（400 の <code>HttpError</code>。もう書いてあります）で投げる。<code>err.errors</code> は <code>[{ key, message }]</code></li><li><code>strict: true</code> なら、スキーマに無いキーも間違いにする（<code>pgae=2</code> のような打ち間違いに気付ける）</li></ul>
+<pre class="code sh">$ node --test query.test.mjs</pre>
+<p><a href="#f-exercises-query-mjs">query.mjs</a> には、よく見る書き方が入っていますが、テストは1つも通りません（10 個すべて失敗）。すべて通れば完成です。</p>
+<p>考えてみてください: <code>Number(raw) || rule.default</code> は、どんな値で困るでしょう（<code>?page=0</code> と <code>?page=abc</code> を比べてください）。</p>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<p><a href="#f-solutions-query-mjs">query.mjs</a> のポイント:</p>
+<ul><li>整数は <code>/^-?\d+$/</code> で形を確かめてから <code>Number</code> にする。<code>Number(&#x27;&#x27;)</code> は <code>0</code>、<code>Number(&#x27; 3&#x27;)</code> は <code>3</code>、<code>Number(&#x27;1e3&#x27;)</code> は <code>1000</code>、<code>Number(&#x27;0x10&#x27;)</code> は <code>16</code> です。<code>Number.isSafeInteger</code> で、大きすぎて正確に表せない数も断ります</li><li>最初に入っていた <code>Number(raw) || rule.default</code> は、<code>?page=abc</code>（<code>NaN</code>）でも <code>?page=0</code>（<code>0</code>）でも既定の <code>1</code> になります。<code>0</code> は「間違い」として 400 にしたいのに、黙って <code>1</code> にしてしまうので、使う人は間違いに気付けません</li><li><code>Boolean(&#x27;false&#x27;)</code> は <code>true</code> です（空でない文字列は全部 <code>true</code>。第3部 第11章）</li><li>間違いは配列に集めて、最後に1回だけ投げる</li></ul>
+<div class="ans-file" id="f-solutions-query-mjs"><pre class="code js" data-cap="solutions/query.mjs">// 練習問題7 解答例: クエリ文字列を、決めた形（スキーマ）に合わせて読む
+import { HttpError } from &#x27;../../ch17-minimal-server/solutions/app.mjs&#x27;;
+
+/** クエリの間違い。400 番台の HttpError なので、createApp がメッセージを客に返す */
+export class QueryError extends HttpError {
+  constructor(errors) {
+    super(400, errors.map((e) =&gt; e.message).join(&#x27;、&#x27;));
+    this.name = &#x27;QueryError&#x27;;
+    this.errors = errors;
+  }
+}
+
+const INT_RE = /^-?\d+$/; // Number() だと &#x27;&#x27;・&#x27; 3&#x27;・&#x27;1e3&#x27;・&#x27;0x10&#x27; も数になってしまう
+
+function convert(key, raw, rule) {
+  switch (rule.type) {
+    case &#x27;int&#x27;: {
+      if (!INT_RE.test(raw)) return { error: `${key} は整数で指定してください` };
+      const n = Number(raw);
+      if (!Number.isSafeInteger(n)) return { error: `${key} が大きすぎます` };
+      if (rule.min !== undefined &amp;&amp; n &lt; rule.min) return { error: `${key} は ${rule.min} 以上にしてください` };
+      if (rule.max !== undefined &amp;&amp; n &gt; rule.max) return { error: `${key} は ${rule.max} 以下にしてください` };
+      return { value: n };
+    }
+    case &#x27;bool&#x27;:
+      if (raw === &#x27;true&#x27; || raw === &#x27;1&#x27;) return { value: true };
+      if (raw === &#x27;false&#x27; || raw === &#x27;0&#x27;) return { value: false };
+      return { error: `${key} は true か false で指定してください` };
+    case &#x27;enum&#x27;:
+      if (!rule.values.includes(raw)) return { error: `${key} は ${rule.values.join(&#x27;・&#x27;)} のどれかにしてください` };
+      return { value: raw };
+    case &#x27;string&#x27;:
+      // 文字の数は、絵文字なども1文字と数える
+      if (rule.maxLength !== undefined &amp;&amp; [...raw].length &gt; rule.maxLength) {
+        return { error: `${key} は ${rule.maxLength} 文字以内にしてください` };
+      }
+      return { value: raw };
+    default:
+      throw new TypeError(`知らない type です: ${rule.type}`);
+  }
+}
+
+/**
+ * @param {URLSearchParams} searchParams
+ * @param {Record&lt;string, object&gt;} schema
+ * @param {{ strict?: boolean }} [options]
+ */
+export function parseQuery(searchParams, schema, { strict = false } = {}) {
+  const result = {};
+  const errors = [];
+  const fail = (key, message) =&gt; errors.push({ key, message });
+
+  for (const [key, rule] of Object.entries(schema)) {
+    const raws = searchParams.getAll(key);
+    if (rule.multiple) {
+      const values = [];
+      for (const raw of raws) {
+        const r = convert(key, raw, rule);
+        if (r.error) fail(key, r.error);
+        else values.push(r.value);
+      }
+      if (raws.length === 0 &amp;&amp; rule.required) fail(key, `${key} を指定してください`);
+      result[key] = raws.length === 0 &amp;&amp; rule.default !== undefined ? rule.default : values;
+      continue;
+    }
+    if (raws.length &gt; 1) {
+      fail(key, `${key} は1つだけ指定してください`);
+      continue;
+    }
+    if (raws.length === 0) {
+      if (rule.required) fail(key, `${key} を指定してください`);
+      else if (rule.default !== undefined) result[key] = rule.default;
+      continue;
+    }
+    const r = convert(key, raws[0], rule);
+    if (r.error) fail(key, r.error);
+    else result[key] = r.value;
+  }
+
+  if (strict) {
+    for (const key of new Set(searchParams.keys())) {
+      if (!Object.hasOwn(schema, key)) fail(key, `知らないパラメータです: ${key}`);
+    }
+  }
+  if (errors.length &gt; 0) throw new QueryError(errors);
+  return result;
+}</pre></div>
+</div></details>
+</div>
+<div class="ex" id="ex8">
+<h3 data-toc="8 ミドルウェアをつなぐ compose"><span class="badge b-adv">発展</span>問題8 ミドルウェアをつなぐ compose<label class="check"><input type="checkbox" data-done="ex8">できた</label></h3>
+<div class="meta">本文 10 ／ 使うファイル: <a href="#f-exercises-compose-mjs">compose.mjs</a>、<a href="#f-exercises-compose-test-mjs">compose.test.mjs</a></div>
+<p>本文10節のミドルウェアを、何個でもつなげる <code>compose(...middlewares)</code> を <a href="#f-exercises-compose-mjs">compose.mjs</a> に作ってください。</p>
+<pre class="code js">const app = compose(timing, poweredBy, auth);
+await app(req, res, handler); // 最後に handler を呼ぶ</pre>
+<p>仕様:</p>
+<ol><li>返り値は <code>(req, res, last?) =&gt; Promise</code>。ミドルウェアを前から順に <code>(req, res, next)</code> で呼ぶ</li><li><code>next()</code> は Promise を返し、<strong>後ろのミドルウェア（と <code>last</code>）が全部終わってから</strong>解決される</li><li><code>next()</code> を呼ばなければ、後ろは動かない</li><li>最後のミドルウェアが <code>next()</code> を呼んだら <code>last(req, res)</code> を呼ぶ（<code>last</code> が無ければ何もしない）</li><li>ミドルウェアの失敗（同期の <code>throw</code> も）は、返り値の Promise の rejected になる。外側のミドルウェアは <code>try { await next() } catch</code> で受け取れる</li><li>1つのミドルウェアの中で <code>next()</code> を2回呼んだら、<code>Error(&#x27;next() が2回呼ばれました&#x27;)</code> で失敗する</li><li><code>compose</code> の結果を、別の <code>compose</code> の中でミドルウェアとして使える。同じ結果を、同時に何回呼んでもよい</li><li>関数でないものを渡したら、<code>compose</code> を呼んだときに <code>TypeError</code></li></ol>
+<pre class="code sh">$ node --test compose.test.mjs</pre>
+<p><a href="#f-exercises-compose-mjs">compose.mjs</a> には、<code>next</code> を待たない書き方が入っています。最初は 11 個のうち 7 個が失敗します。すべて通れば完成です。</p>
+<p>考えてみてください: 仕様の 6 が無いと、どんなことが起きるでしょう（ヒント: 2回目の <code>next()</code> で、ハンドラがもう一度動くと、レスポンスは？）。</p>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<p><a href="#f-solutions-compose-mjs">compose.mjs</a> は、Koa というフレームワークの koa-compose と同じ形です。</p>
+<pre class="code js">async function dispatch(i) {
+  if (i &lt;= called) throw new Error(&#x27;next() が2回呼ばれました&#x27;);
+  called = i;
+  const fn = i === middlewares.length ? last : middlewares[i];
+  if (!fn) return;
+  await fn(req, res, () =&gt; dispatch(i + 1));
+}
+return dispatch(0);</pre>
+<ul><li><code>next</code> は <code>() =&gt; dispatch(i + 1)</code>。<code>dispatch</code> は async 関数なので、後ろが全部終わってから解決される Promise を返します</li><li><code>dispatch</code> が async 関数なので、ミドルウェアが同期で <code>throw</code> しても、rejected の Promise になります</li><li><code>called</code> は、<code>composed</code> を呼ぶたびに新しく作ります。<code>compose</code> の外に置くと、同時に2つのリクエストを処理したときに、お互いの番号が混ざってしまいます（テストの「同時に使える」）</li></ul>
+<p><strong>仕様 6 が無いと</strong>: ミドルウェアのまちがいで <code>next()</code> を2回呼ぶと、後ろのハンドラが2回動き、2回目の <code>res.end</code> が <code>ERR_STREAM_WRITE_AFTER_END</code> になります（第17章4.2節）。データを追加するハンドラなら、2件追加されます。早く、はっきり失敗させる方が、原因を見つけやすくなります。</p>
+<p>第5部の Express のミドルウェアも <code>(req, res, next)</code> ですが、Express の <code>next</code> は、後ろが終わるのを待つための Promise を返しません。そのため、<code>await next()</code> の後に「ハンドラが終わった後の処理」を書く、という使い方はできません（アクセスログは <code>res.on(&#x27;finish&#x27;)</code> などで書きます）。違いは第5部で確かめます。</p>
+<div class="ans-file" id="f-solutions-compose-mjs"><pre class="code js" data-cap="solutions/compose.mjs">// 練習問題8 解答例: ミドルウェアをつなぐ compose
+// ミドルウェアは (req, res, next) を受け取る関数。await next() で、後ろのミドルウェアを全部動かす
+
+/**
+ * @param {...Function} middlewares
+ * @returns {(req, res, last?) =&gt; Promise&lt;void&gt;} last は、最後に呼ぶ関数（無ければ何もしない）
+ */
+export function compose(...middlewares) {
+  for (const fn of middlewares) {
+    if (typeof fn !== &#x27;function&#x27;) throw new TypeError(&#x27;ミドルウェアは関数にしてください&#x27;);
+  }
+  return function composed(req, res, last) {
+    let called = -1; // いちばん後ろまで進んだ番号
+    async function dispatch(i) {
+      // 同じミドルウェアの中で next() を2回呼ぶと、後ろが2回動いてしまう
+      if (i &lt;= called) throw new Error(&#x27;next() が2回呼ばれました&#x27;);
+      called = i;
+      const fn = i === middlewares.length ? last : middlewares[i];
+      if (!fn) return;
+      // async 関数の中で呼ぶので、fn が同期で例外を投げても rejected になる
+      await fn(req, res, () =&gt; dispatch(i + 1));
+    }
+    return dispatch(0);
+  };
+}</pre></div>
+</div></details>
+</div>
+<div class="ex" id="ex9">
+<h3 data-toc="9 if 文のタスク API のバグを直す"><span class="badge b-adv">発展</span>問題9 if 文のタスク API のバグを直す<label class="check"><input type="checkbox" data-done="ex9">できた</label></h3>
+<div class="meta">本文 2, 3.3 ／ 使うファイル: <a href="#f-exercises-buggy-tasks-mjs">buggy-tasks.mjs</a>、<a href="#f-exercises-check-tasks-sh">check-tasks.sh</a></div>
+<p><a href="#f-exercises-buggy-tasks-mjs">buggy-tasks.mjs</a> は、if 文でルーティングしているタスクの API です。確認スクリプトを動かすと、21 個のうち 13 個が失敗します。</p>
+<pre class="code sh">$ bash check-tasks.sh</pre>
+<div class="tbl"><table><tr><th>メソッドとパス</th><th>返すもの</th></tr><tr><td><code>GET /api/tasks</code></td><td>一覧。<code>?done=true</code>・<code>?done=false</code> で絞れる</td></tr><tr><td><code>GET /api/tasks/:id</code></td><td>1件。無ければ 404</td></tr><tr><td><code>DELETE /api/tasks/:id</code></td><td>消して 204</td></tr><tr><td><code>GET /api/tags/:name</code></td><td>そのタグが付いたタスクの一覧</td></tr><tr><td><code>GET /admin/stats</code></td><td>件数。<code>X-Admin-Token: dev-only-token</code> ヘッダが無ければ 403</td></tr></table></div>
+<p>あわせて、405 と <code>Allow</code>、HEAD、最後の <code>/</code> の 308、壊れた <code>%xx</code> の 400 も確かめます。</p>
+<p>直し方は自由です。if 文のまま直してもよいし、問題6の Router で書き直してもかまいません（模範解答は Router で書き直しています）。</p>
+<p><strong>管理用のページの確かめ方について</strong>: 確認スクリプトの 18・19 は、<code>curl --path-as-is</code> で <code>/./admin/stats</code> と <code>//x/admin/stats</code> を送り、トークンが無いのに管理用のページが返ってしまわないかを確かめます。本文3.3節の「チェックと選ぶ処理で違う文字列を見ている」問題です。このような確かめ方は、<strong>自分の Mac の中で動かしている、自分のサーバ</strong>だけに使ってください。</p>
+<p><code>dev-only-token</code> は練習用の決まった値です。本物のアプリでは、トークンをコードに書かず、比べ方にも気をつけます（第10部）。</p>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<div class="tbl"><table><tr><th>失敗していた確認</th><th>原因</th><th>直し方</th></tr><tr><td>2・3</td><td><code>req.url === &#x27;/api/tasks&#x27;</code> は、クエリが付くと一致しない</td><td><code>pathname</code> で比べる（Router がする）</td></tr><tr><td>4</td><td><code>req.method === &#x27;GET&#x27;</code> だけなので、HEAD が 404</td><td>HEAD は GET で答える（Router がする）</td></tr><tr><td>5・6</td><td>最後の <code>/</code> が付くと 404</td><td>308 で案内する（Router がする）</td></tr><tr><td>8・9</td><td>正規表現に <code>^</code> と <code>$</code> が無い</td><td>パターンで書く</td></tr><tr><td>10・11</td><td>DELETE 以外のメソッドが全部 GET として扱われる</td><td>メソッドごとにルートを登録する。違えば 405 と <code>Allow</code></td></tr><tr><td>14・15</td><td><code>decodeURIComponent</code> の URIError でプロセスが終わる</td><td>Router が 400 にする。ハンドラ全体は <code>createApp</code> で包む</td></tr><tr><td>18・19</td><td>権限のチェックは生の <code>req.url</code>、ルートの選択は <code>pathname</code> で、別の文字列を見ている</td><td>チェックを、選ばれたルートに付ける（<code>requireAdmin</code>）</td></tr></table></div>
+<p>18・19 の直し方が大事です。<code>req.url.startsWith(&#x27;/admin&#x27;)</code> を <code>pathname.startsWith(&#x27;/admin&#x27;)</code> に変えるだけでも、この2つの確認は通ります。ただ、<code>/administrator</code> も <code>/admin</code> で始まる、<code>/Admin</code> は別のパスになる、など、文字列で調べる限り、新しい書き方が見つかるたびに直すことになります。<strong>「このルートを動かすには、このチェックが要る」と、ルートそのものにチェックを付ける</strong>と、パスの書き方に関係なく、そのハンドラが動く前には必ずチェックが通ります。</p>
+<div class="ans-file" id="f-solutions-tasks-mjs"><pre class="code js" data-cap="solutions/tasks.mjs">// 練習問題9 解答例: タスクの API を、Router（問題6）で書き直したもの
+// 使い方: node tasks.mjs   → http://127.0.0.1:9184/api/tasks
+import http from &#x27;node:http&#x27;;
+import { createApp, HttpError } from &#x27;../../ch17-minimal-server/solutions/app.mjs&#x27;;
+import { noContent, sendJson } from &#x27;../../ch17-minimal-server/solutions/send.mjs&#x27;;
+import { Router } from &#x27;./router.mjs&#x27;;
+
+const PORT = Number(process.env.PORT ?? 9184);
+// 練習用の決まった値です。本物のアプリでは、トークンをコードに書きません（第10部）
+const ADMIN_TOKEN = process.env.ADMIN_TOKEN ?? &#x27;dev-only-token&#x27;;
+
+let tasks = [
+  { id: 1, title: &#x27;牛乳を買う&#x27;, done: false, tags: [&#x27;買い物&#x27;] },
+  { id: 2, title: &#x27;第18章を読む&#x27;, done: true, tags: [&#x27;勉強&#x27;, &#x27;node&#x27;] },
+  { id: 3, title: &#x27;ルータを書く&#x27;, done: false, tags: [&#x27;node&#x27;] },
+];
+
+// 修正: :id が数字でなければ 404（/api/tasks/abc は「そんなタスクは無い」）
+function findTask(params) {
+  const task = /^\d+$/.test(params.id) ? tasks.find((t) =&gt; t.id === Number(params.id)) : undefined;
+  if (!task) throw new HttpError(404, &#x27;ありません&#x27;);
+  return task;
+}
+
+// 修正: 管理用かどうかは、Router が選んだルートで決める。
+// 生の req.url の文字列で調べると、/./admin や //x/admin のように「書き方を変えた同じパス」を見逃す
+function requireAdmin(handler) {
+  return (req, res, params) =&gt; {
+    // 比べ方（timingSafeEqual）は第10部で見直します
+    if (req.headers[&#x27;x-admin-token&#x27;] !== ADMIN_TOKEN) throw new HttpError(403, &#x27;管理用のトークンが必要です&#x27;);
+    return handler(req, res, params);
+  };
+}
+
+const router = new Router()
+  .get(&#x27;/api/tasks&#x27;, (req, res) =&gt; {
+    // 修正: req.url ではなく、pathname で選ぶ（Router がする）。クエリは req.query
+    const done = req.query.get(&#x27;done&#x27;);
+    sendJson(res, 200, done === null ? tasks : tasks.filter((t) =&gt; String(t.done) === done));
+  })
+  .get(&#x27;/api/tasks/:id&#x27;, (req, res, params) =&gt; sendJson(res, 200, findTask(params)))
+  .delete(&#x27;/api/tasks/:id&#x27;, (req, res, params) =&gt; {
+    const task = findTask(params);
+    tasks = tasks.filter((t) =&gt; t !== task);
+    noContent(res);
+  })
+  // 修正: 壊れた %xx は Router が 400 にする（decodeURIComponent の URIError で落ちない）
+  .get(&#x27;/api/tags/:name&#x27;, (req, res, params) =&gt; sendJson(res, 200, tasks.filter((t) =&gt; t.tags.includes(params.name))))
+  .get(&#x27;/admin/stats&#x27;, requireAdmin((req, res) =&gt; {
+    sendJson(res, 200, { count: tasks.length, done: tasks.filter((t) =&gt; t.done).length });
+  }));
+
+const server = http.createServer(createApp(router.handle));
+server.listen(PORT, &#x27;127.0.0.1&#x27;, () =&gt; console.log(`http://127.0.0.1:${PORT}/ で待っています`));</pre></div>
+</div></details>
+</div>
+<div class="pager"><a href="#text">← 本文に戻る</a><a href="../../ch19-static-files/html/index.html">次: 第19章 静的ファイル配信 →</a></div>
+</article>
+</section>
+<section class="view" id="view-samples" data-view="samples" hidden>
+<article>
+<h2 id="samples-top" data-toc="サンプルの一覧">第18章 サンプル</h2>
+<div class="tbl"><table><tr><th>ファイル</th><th>内容</th><th>本文の節</th><th>ポート</th></tr><tr><td><a href="#f-samples-tasks-if-mjs">tasks-if.mjs</a></td><td>「手を動かす」の完成形。if 文を並べたタスクの API</td><td>2</td><td>9183</td></tr><tr><td><a href="#f-samples-parse-url-mjs">parse-url.mjs</a></td><td>「手を動かす」の完成形。<code>req.url</code> を <code>URL</code> で分解する（サーバは起動しない）</td><td>3.1</td><td>—</td></tr><tr><td><a href="#f-samples-routes-table-mjs">routes-table.mjs</a></td><td>「手を動かす」の完成形。ルートの表を引き、404 と 405 を分ける</td><td>4, 5</td><td>9183</td></tr><tr><td><a href="#f-samples-mw-mjs">mw.mjs</a></td><td>「手を動かす」の完成形。ミドルウェアを <code>next</code> で順に呼ぶ</td><td>10</td><td>9183</td></tr><tr><td><a href="#f-samples-if-router-mjs">if-router.mjs</a></td><td>if 文を並べたルーティング。DELETE も 404 になってしまう</td><td>2</td><td>9180</td></tr><tr><td><a href="#f-samples-url-parts-mjs">url-parts.mjs</a></td><td><code>req.url</code> の例を <code>URL</code> で分解する。<code>//</code> で始まるとき、<code>.</code>・<code>..</code>・<code>%xx</code>、<code>searchParams</code> の注意</td><td>3</td><td>—</td></tr><tr><td><a href="#f-samples-router-mjs">router.mjs</a></td><td>いちばん簡単な Router（<code>SimpleRouter</code>）。パターンを正規表現に変え、登録した順に試す。404 と 405</td><td>4</td><td>—</td></tr><tr><td><a href="#f-samples-router-demo-mjs">router-demo.mjs</a></td><td><code>SimpleRouter</code> と第17章の <code>createApp</code> で書いたタスクの API</td><td>4, 6</td><td>9181</td></tr><tr><td><a href="#f-samples-urlpattern-demo-mjs">urlpattern-demo.mjs</a></td><td>組み込みの <code>URLPattern</code></td><td>8</td><td>—</td></tr><tr><td><a href="#f-samples-middleware-demo-mjs">middleware-demo.mjs</a></td><td>ミドルウェア（時間を測る、ヘッダを足す、ログインの確認）</td><td>10</td><td>9182</td></tr></table></div>
+<p>外部のパッケージは使わないので、<code>npm install</code> は不要です。<code>~/dev/part04/ch18-routing/samples</code> で（<code>cd samples</code> で移ってから）、次のように動かします。サーバのサンプルは、第17章の模範解答（<code>../../ch17-minimal-server/solutions/</code>）を <code>import</code> しています。</p>
+<pre class="code sh">$ node url-parts.mjs
+$ node urlpattern-demo.mjs
+$ node router-demo.mjs        # 別のターミナルで curl -i http://127.0.0.1:9181/api/tasks/1
+$ node middleware-demo.mjs    # 別のターミナルで curl -i http://127.0.0.1:9182/private</pre>
+<ul><li>各ファイルの先頭のコメントに、試す <code>curl</code> を書いてあります</li><li><code>//</code> で始まるパスや <code>/./</code> を含むパスを、そのまま送りたいときは <code>curl --path-as-is</code> を使います（curl は、ふつうは送る前に直してしまいます）</li><li><code>middleware-demo.mjs</code> の <code>Bearer demo</code> は、練習用の決まった値です。本物のログインの仕組みは第10部で扱います</li></ul>
+<h3 id="grp-samples" data-toc="samples/ のファイル">samples/ のファイル</h3>
+<div class="sample" id="f-samples-if-router-mjs"><h4>samples/if-router.mjs</h4><pre class="code js" data-cap="samples/if-router.mjs">// if 文を並べたルーティング（第18章 2節）
+// 使い方: node if-router.mjs   → curl -i http://127.0.0.1:9180/api/tasks
+// 小さいうちは読みやすいが、ルートが増えると、順番・メソッド・404 と 405 の区別が崩れていく
+import http from &#x27;node:http&#x27;;
+import { sendJson, sendText } from &#x27;../../ch17-minimal-server/solutions/send.mjs&#x27;;
+
+const PORT = 9180;
+const tasks = [
+  { id: 1, title: &#x27;牛乳を買う&#x27; },
+  { id: 2, title: &#x27;第18章を読む&#x27; },
+];
+
+const server = http.createServer((req, res) =&gt; {
+  const { pathname } = new URL(`http://localhost${req.url}`);
+  console.log(`${req.method} ${pathname}`);
+
+  if (req.method === &#x27;GET&#x27; &amp;&amp; pathname === &#x27;/&#x27;) {
+    return sendText(res, 200, &#x27;タスクの API です。/api/tasks を開いてください\n&#x27;);
+  }
+  if (req.method === &#x27;GET&#x27; &amp;&amp; pathname === &#x27;/api/tasks&#x27;) {
+    return sendJson(res, 200, tasks);
+  }
+  // 正規表現で id を取り出す。^ と $ を忘れると、/api/tasks/1/xxx にもあてはまる
+  const m = /^\/api\/tasks\/(\d+)$/.exec(pathname);
+  if (req.method === &#x27;GET&#x27; &amp;&amp; m) {
+    const task = tasks.find((t) =&gt; t.id === Number(m[1]));
+    return task ? sendJson(res, 200, task) : sendJson(res, 404, { error: &#x27;ありません&#x27; });
+  }
+  // ここまで来たら全部 404。でも DELETE /api/tasks/1 は「パスはあるがメソッドが違う」ので、本当は 405
+  return sendJson(res, 404, { error: &#x27;ありません&#x27; });
+});
+
+server.listen(PORT, &#x27;127.0.0.1&#x27;, () =&gt; console.log(`http://127.0.0.1:${PORT}/ で待っています`));</pre></div>
+<div class="sample" id="f-samples-middleware-demo-mjs"><h4>samples/middleware-demo.mjs</h4><details class="code-fold"><summary>コードを見る（56 行）</summary><div class="inner"><pre class="code js" data-cap="samples/middleware-demo.mjs">// ミドルウェア: ハンドラの前後に、共通の処理をはさむ（第18章 8節）
+// 使い方: node middleware-demo.mjs
+//   curl -i http://127.0.0.1:9182/hello
+//   curl -i http://127.0.0.1:9182/private                          → 401
+//   curl -i -H &#x27;Authorization: Bearer demo&#x27; http://127.0.0.1:9182/private
+import http from &#x27;node:http&#x27;;
+import { sendJson, sendText } from &#x27;../../ch17-minimal-server/solutions/send.mjs&#x27;;
+
+const PORT = 9182;
+
+// ミドルウェアは (req, res, next) を受け取る。next() を呼ぶと、次のミドルウェア（最後はハンドラ）が動く
+const timing = async (req, res, next) =&gt; {
+  const start = performance.now();
+  await next(); // 後ろが全部終わるまで待つ
+  console.log(`${req.method} ${req.url} ${res.statusCode} ${(performance.now() - start).toFixed(1)}ms`);
+};
+
+const poweredBy = (req, res, next) =&gt; {
+  res.setHeader(&#x27;X-Powered-By&#x27;, &#x27;handmade&#x27;); // 後ろのハンドラが返す前に、ヘッダを足しておく
+  return next();
+};
+
+// 練習用の決まった値。本物の認証は第10部で
+// 生の req.url ではなく、URL で直した pathname で調べる（練習問題9の //x/admin のような書き方で、すり抜けられないように）
+const auth = (req, res, next) =&gt; {
+  if (req.pathname !== &#x27;/private&#x27; &amp;&amp; !req.pathname.startsWith(&#x27;/private/&#x27;)) return next();
+  if (req.headers.authorization !== &#x27;Bearer demo&#x27;) {
+    sendJson(res, 401, { error: &#x27;ログインが必要です&#x27; }); // next を呼ばない = ここで終わり
+    return;
+  }
+  req.user = &#x27;demo&#x27;;
+  return next();
+};
+
+const handler = (req, res) =&gt; {
+  if (req.pathname === &#x27;/private&#x27;) return sendText(res, 200, `${req.user} さんの秘密のページ\n`);
+  return sendText(res, 200, &#x27;こんにちは\n&#x27;);
+};
+
+// いちばん簡単なつなぎ方。練習問題8で、ちゃんとした compose を作る
+const middlewares = [timing, poweredBy, auth];
+function run(req, res, i = 0) {
+  if (i === middlewares.length) return handler(req, res);
+  return middlewares[i](req, res, () =&gt; run(req, res, i + 1));
+}
+
+const server = http.createServer(async (req, res) =&gt; {
+  req.pathname = new URL(`http://localhost${req.url}`).pathname;
+  try {
+    await run(req, res);
+  } catch (err) {
+    console.error(err);
+    if (!res.headersSent) sendJson(res, 500, { error: &#x27;Internal Server Error&#x27; });
+  }
+});
+server.listen(PORT, &#x27;127.0.0.1&#x27;, () =&gt; console.log(`http://127.0.0.1:${PORT}/ で待っています`));</pre></div></details></div>
+<div class="sample" id="f-samples-mw-mjs"><h4>samples/mw.mjs</h4><pre class="code js" data-cap="samples/mw.mjs">// 第18章 10節で書く、ミドルウェアを順に呼ぶサーバの完成形
+// 使い方（~/dev/part04/ch18-routing で）: node samples/mw.mjs
+//   別のターミナルで: curl -i http://127.0.0.1:9183/
+import http from &#x27;node:http&#x27;;
+
+const PORT = 9183;
+
+// ミドルウェア: (req, res, next) を受け取る。next() で次へ進む
+const logger = async (req, res, next) =&gt; {
+  const start = performance.now();
+  console.log(&#x27;前:&#x27;, req.method, req.url);
+  await next(); // 後ろが全部終わるまで待つ
+  console.log(&#x27;後:&#x27;, res.statusCode, `${(performance.now() - start).toFixed(1)}ms`);
+};
+
+const addHeader = async (req, res, next) =&gt; {
+  res.setHeader(&#x27;X-Powered-By&#x27;, &#x27;my-own-server&#x27;);
+  await next();
+};
+
+const handler = async (req, res) =&gt; {
+  res.setHeader(&#x27;Content-Type&#x27;, &#x27;text/plain; charset=utf-8&#x27;);
+  res.end(&#x27;ハンドラの返事です\n&#x27;);
+};
+
+// list を前から1つずつ呼ぶ。i 番目の next() は、i + 1 番目を呼ぶ
+function run(list, req, res, i = 0) {
+  if (i === list.length) return;
+  return list[i](req, res, () =&gt; run(list, req, res, i + 1));
+}
+
+const server = http.createServer((req, res) =&gt; run([logger, addHeader, handler], req, res));
+
+server.listen(PORT, &#x27;127.0.0.1&#x27;, () =&gt; console.log(`http://127.0.0.1:${PORT}/ で待っています（Ctrl+C で止める）`));</pre></div>
+<div class="sample" id="f-samples-parse-url-mjs"><h4>samples/parse-url.mjs</h4><pre class="code js" data-cap="samples/parse-url.mjs">// 第18章 3節で書く、req.url を URL で分解するプログラムの完成形（サーバは起動しない）
+// 使い方（~/dev/part04/ch18-routing で）: node samples/parse-url.mjs
+const examples = [&#x27;/api/tasks?page=2&amp;tag=js&amp;tag=node&#x27;, &#x27;/a/b/../c&#x27;, &#x27;/search?q=a+b&amp;page=&#x27;, &#x27;//evil.example/admin&#x27;];
+
+for (const reqUrl of examples) {
+  const url = new URL(`http://localhost${reqUrl}`); // 文字列をつないでから読む（3.2節）
+  console.log(reqUrl);
+  console.log(&#x27;  pathname:&#x27;, url.pathname);
+  console.log(&#x27;  page    :&#x27;, url.searchParams.get(&#x27;page&#x27;));
+  console.log(&#x27;  tag     :&#x27;, url.searchParams.getAll(&#x27;tag&#x27;));
+  console.log(&#x27;  q       :&#x27;, url.searchParams.get(&#x27;q&#x27;));
+}</pre></div>
+<div class="sample" id="f-samples-router-demo-mjs"><h4>samples/router-demo.mjs</h4><pre class="code js" data-cap="samples/router-demo.mjs">// SimpleRouter でタスクの API を書く（第18章 4節）
+// 使い方: node router-demo.mjs
+//   curl -i http://127.0.0.1:9181/api/tasks/1
+//   curl -i -X DELETE http://127.0.0.1:9181/api/tasks/1
+//   curl -i -X PUT http://127.0.0.1:9181/api/tasks/1      → 405 と Allow
+//   curl -i http://127.0.0.1:9181/api/tasks/me             → :id より先に登録したので、me のルート
+import http from &#x27;node:http&#x27;;
+import { createApp, HttpError } from &#x27;../../ch17-minimal-server/solutions/app.mjs&#x27;;
+import { noContent, sendJson } from &#x27;../../ch17-minimal-server/solutions/send.mjs&#x27;;
+import { SimpleRouter } from &#x27;./router.mjs&#x27;;
+
+const PORT = 9181;
+let tasks = [
+  { id: 1, title: &#x27;牛乳を買う&#x27;, owner: &#x27;alice&#x27; },
+  { id: 2, title: &#x27;第18章を読む&#x27;, owner: &#x27;alice&#x27; },
+];
+
+function findTask(id) {
+  const task = tasks.find((t) =&gt; String(t.id) === id);
+  if (!task) throw new HttpError(404, &#x27;ありません&#x27;);
+  return task;
+}
+
+const router = new SimpleRouter()
+  .add(&#x27;GET&#x27;, &#x27;/api/tasks&#x27;, (req, res) =&gt; sendJson(res, 200, tasks))
+  // SimpleRouter は登録した順に試すので、/api/tasks/me は /api/tasks/:id より先に書く必要がある
+  .add(&#x27;GET&#x27;, &#x27;/api/tasks/me&#x27;, (req, res) =&gt; sendJson(res, 200, tasks.filter((t) =&gt; t.owner === &#x27;alice&#x27;)))
+  .add(&#x27;GET&#x27;, &#x27;/api/tasks/:id&#x27;, (req, res, { id }) =&gt; sendJson(res, 200, findTask(id)))
+  .add(&#x27;DELETE&#x27;, &#x27;/api/tasks/:id&#x27;, (req, res, { id }) =&gt; {
+    const task = findTask(id);
+    tasks = tasks.filter((t) =&gt; t !== task);
+    noContent(res);
+  });
+
+// 第17章の createApp で包む。HttpError（404・405）は JSON になり、それ以外の失敗は 500
+const server = http.createServer(createApp(router.handle));
+server.listen(PORT, &#x27;127.0.0.1&#x27;, () =&gt; console.log(`http://127.0.0.1:${PORT}/ で待っています`));</pre></div>
+<div class="sample" id="f-samples-router-mjs"><h4>samples/router.mjs</h4><details class="code-fold"><summary>コードを見る（50 行）</summary><div class="inner"><pre class="code js" data-cap="samples/router.mjs">// いちばん簡単な Router（第18章 4節）
+// パターンを正規表現に変えて、登録した順に試す。練習問題5・6で、足りないところを直していく
+import { HttpError } from &#x27;../../ch17-minimal-server/solutions/app.mjs&#x27;;
+
+// 正規表現で特別な意味を持つ文字を、ただの文字にする（&quot;v1.0&quot; の &quot;.&quot; が「何でも1文字」にならないように）
+const escapeRegExp = (s) =&gt; s.replace(/[.*+?^${}()|[\]\\]/g, &#x27;\\$&amp;&#x27;);
+
+/** &quot;/users/:id&quot; → { regex: /^\/users\/([^/]+)$/, keys: [&#x27;id&#x27;] } */
+export function compile(pattern) {
+  const keys = [];
+  const source = pattern
+    .split(&#x27;/&#x27;)
+    .map((seg) =&gt; {
+      if (seg.startsWith(&#x27;:&#x27;)) {
+        keys.push(seg.slice(1));
+        return &#x27;([^/]+)&#x27;; // / 以外の 1 文字以上 = 1つのセグメント
+      }
+      return escapeRegExp(seg);
+    })
+    .join(&#x27;/&#x27;);
+  return { regex: new RegExp(`^${source}$`), keys };
+}
+
+export class SimpleRouter {
+  routes = [];
+
+  add(method, pattern, handler) {
+    this.routes.push({ method, pattern, ...compile(pattern), handler });
+    return this;
+  }
+
+  handle = async (req, res) =&gt; {
+    const url = new URL(`http://localhost${req.url}`);
+    const allowed = new Set();
+    for (const route of this.routes) {
+      const m = route.regex.exec(url.pathname);
+      if (!m) continue;
+      if (route.method !== req.method) {
+        allowed.add(route.method); // パスはあてはまったが、メソッドが違う
+        continue;
+      }
+      const params = {};
+      route.keys.forEach((key, i) =&gt; (params[key] = decodeURIComponent(m[i + 1])));
+      req.query = url.searchParams;
+      return route.handler(req, res, params);
+    }
+    if (allowed.size &gt; 0) throw new HttpError(405, &#x27;このメソッドは使えません&#x27;, { headers: { Allow: [...allowed].join(&#x27;, &#x27;) } });
+    throw new HttpError(404, &#x27;ありません&#x27;);
+  };
+}</pre></div></details></div>
+<div class="sample" id="f-samples-routes-table-mjs"><h4>samples/routes-table.mjs</h4><pre class="code js" data-cap="samples/routes-table.mjs">// 第18章 4〜5節で書く、ルートを表にして引くサーバの完成形
+// 使い方（~/dev/part04/ch18-routing で）: node samples/routes-table.mjs
+//   別のターミナルで: curl -i http://127.0.0.1:9183/hello
+//                     curl -i -X POST http://127.0.0.1:9183/hello   → 405 と Allow: GET
+//                     curl -i http://127.0.0.1:9183/nai            → 404
+import http from &#x27;node:http&#x27;;
+
+const PORT = 9183;
+
+function sendText(res, status, text, headers = {}) {
+  res.writeHead(status, {
+    &#x27;Content-Type&#x27;: &#x27;text/plain; charset=utf-8&#x27;,
+    &#x27;Content-Length&#x27;: Buffer.byteLength(text),
+    ...headers,
+  });
+  res.end(text);
+}
+
+// メソッド・パス・ハンドラの組の表
+const routes = [
+  { method: &#x27;GET&#x27;, path: &#x27;/&#x27;, handler: (req, res) =&gt; sendText(res, 200, &#x27;トップです\n&#x27;) },
+  { method: &#x27;GET&#x27;, path: &#x27;/hello&#x27;, handler: (req, res) =&gt; sendText(res, 200, &#x27;こんにちは\n&#x27;) },
+  { method: &#x27;POST&#x27;, path: &#x27;/echo&#x27;, handler: (req, res) =&gt; sendText(res, 200, &#x27;POST を受け取りました\n&#x27;) },
+];
+
+const server = http.createServer((req, res) =&gt; {
+  const { pathname } = new URL(`http://localhost${req.url}`);
+  const samePath = routes.filter((r) =&gt; r.path === pathname); // パスがあてはまるルート
+  if (samePath.length === 0) {
+    return sendText(res, 404, &#x27;見つかりません\n&#x27;);
+  }
+  const route = samePath.find((r) =&gt; r.method === req.method);
+  if (!route) {
+    const allow = samePath.map((r) =&gt; r.method).join(&#x27;, &#x27;);
+    return sendText(res, 405, &#x27;このメソッドは使えません\n&#x27;, { Allow: allow });
+  }
+  route.handler(req, res);
+});
+
+server.listen(PORT, &#x27;127.0.0.1&#x27;, () =&gt; console.log(`http://127.0.0.1:${PORT}/ で待っています（Ctrl+C で止める）`));</pre></div>
+<div class="sample" id="f-samples-tasks-if-mjs"><h4>samples/tasks-if.mjs</h4><pre class="code js" data-cap="samples/tasks-if.mjs">// 第18章 2節で書く、if 文を並べたタスクの API の完成形
+// 使い方（~/dev/part04/ch18-routing で）: node samples/tasks-if.mjs
+//   別のターミナルで: curl -i http://127.0.0.1:9183/api/tasks
+//                     curl -i http://127.0.0.1:9183/api/tasks/2
+//                     curl -i -X DELETE http://127.0.0.1:9183/api/tasks/2   → 404（本当は 405 にしたい）
+import http from &#x27;node:http&#x27;;
+
+const PORT = 9183;
+const tasks = [
+  { id: 1, title: &#x27;牛乳を買う&#x27; },
+  { id: 2, title: &#x27;第18章を読む&#x27; },
+];
+
+function sendJson(res, status, value) {
+  const body = JSON.stringify(value);
+  res.writeHead(status, {
+    &#x27;Content-Type&#x27;: &#x27;application/json; charset=utf-8&#x27;,
+    &#x27;Content-Length&#x27;: Buffer.byteLength(body),
+  });
+  res.end(body);
+}
+
+const server = http.createServer((req, res) =&gt; {
+  const { pathname } = new URL(`http://localhost${req.url}`);
+
+  if (req.method === &#x27;GET&#x27; &amp;&amp; pathname === &#x27;/api/tasks&#x27;) {
+    return sendJson(res, 200, tasks);
+  }
+  const m = /^\/api\/tasks\/(\d+)$/.exec(pathname); // ^ と $ で、全体があてはまることを求める
+  if (req.method === &#x27;GET&#x27; &amp;&amp; m) {
+    const task = tasks.find((t) =&gt; t.id === Number(m[1]));
+    return task ? sendJson(res, 200, task) : sendJson(res, 404, { error: &#x27;ありません&#x27; });
+  }
+  return sendJson(res, 404, { error: &#x27;ありません&#x27; });
+});
+
+server.listen(PORT, &#x27;127.0.0.1&#x27;, () =&gt; console.log(`http://127.0.0.1:${PORT}/api/tasks で待っています（Ctrl+C で止める）`));</pre></div>
+<div class="sample" id="f-samples-url-parts-mjs"><h4>samples/url-parts.mjs</h4><pre class="code js" data-cap="samples/url-parts.mjs">// req.url を、URL で分解する（第18章 3節）
+// 使い方: node url-parts.mjs
+// サーバに届く req.url の例を並べて、new URL の2つの書き方の結果を比べる
+const base = &#x27;http://localhost&#x27;;
+
+const targets = [
+  &#x27;/users/42?tab=posts#top&#x27;,
+  &#x27;/search?q=a+b&amp;q=%E3%81%82&amp;page=&#x27;,
+  &#x27;/a/b/../c/./d&#x27;,
+  &#x27;/%2e%2e/%2e%2e/etc/passwd&#x27;,
+  &#x27;/files/a%2Fb.txt&#x27;,
+  &#x27;/tags/%E0%A4%A&#x27;,
+  &#x27;/Users/&#x27;,
+  &#x27;//evil.example/admin&#x27;,
+];
+
+console.log(&#x27;--- new URL(req.url, base) と new URL(base + req.url)&#x27;);
+for (const t of targets) {
+  const a = new URL(t, base);
+  const b = new URL(base + t);
+  console.log(JSON.stringify(t));
+  console.log(`  URL(req.url, base): host=${a.host} pathname=${a.pathname} search=${a.search}`);
+  if (a.href !== b.href) console.log(`  URL(base + req.url): host=${b.host} pathname=${b.pathname} search=${b.search}   ← 違う`);
+}
+
+console.log(&#x27;\n--- searchParams&#x27;);
+const sp = new URL(&#x27;/search?q=a+b&amp;q=%E3%81%82&amp;page=&amp;empty&#x27;, base).searchParams;
+console.log(`get(&#x27;q&#x27;)       → ${JSON.stringify(sp.get(&#x27;q&#x27;))}（最初の1つ）`);
+console.log(`getAll(&#x27;q&#x27;)    → ${JSON.stringify(sp.getAll(&#x27;q&#x27;))}`);
+console.log(`get(&#x27;page&#x27;)    → ${JSON.stringify(sp.get(&#x27;page&#x27;))}（= はあるが値が空）`);
+console.log(`get(&#x27;empty&#x27;)   → ${JSON.stringify(sp.get(&#x27;empty&#x27;))}（= も無い）`);
+console.log(`get(&#x27;nothing&#x27;) → ${JSON.stringify(sp.get(&#x27;nothing&#x27;))}（そもそも無い）`);
+console.log(`Number(&#x27;&#x27;)     → ${Number(&#x27;&#x27;)}（空の文字列は 0 になってしまう）`);
+console.log(`Object.fromEntries → ${JSON.stringify(Object.fromEntries(sp))}（同じキーは最後の1つだけ残る）`);
+
+console.log(&#x27;\n--- パスの %xx を戻す&#x27;);
+for (const s of [&#x27;caf%C3%A9&#x27;, &#x27;a%2Fb&#x27;, &#x27;a+b&#x27;, &#x27;%E0%A4%A&#x27;]) {
+  try {
+    console.log(`decodeURIComponent(${JSON.stringify(s)}) → ${JSON.stringify(decodeURIComponent(s))}`);
+  } catch (err) {
+    console.log(`decodeURIComponent(${JSON.stringify(s)}) → ${err.name}: ${err.message}`);
+  }
+}</pre></div>
+<div class="sample" id="f-samples-urlpattern-demo-mjs"><h4>samples/urlpattern-demo.mjs</h4><pre class="code js" data-cap="samples/urlpattern-demo.mjs">// 組み込みの URLPattern（第18章 7節）
+// 使い方: node urlpattern-demo.mjs
+// URLPattern はブラウザと同じ決まりの、URL のパターン。Node.js でも import せずに使える（Node 26 で確かめた）
+const user = new URLPattern({ pathname: &#x27;/users/:id&#x27; });
+console.log(&quot;new URLPattern({ pathname: &#x27;/users/:id&#x27; })&quot;);
+for (const p of [&#x27;/users/42&#x27;, &#x27;/users/42/&#x27;, &#x27;/users&#x27;, &#x27;/users/a%2Fb&#x27;]) {
+  const m = user.exec({ pathname: p });
+  console.log(`  ${p.padEnd(14)} → ${m ? JSON.stringify(m.pathname.groups) : &#x27;null&#x27;}`);
+}
+
+// :名前(正規表現) で、あてはまる形を絞れる
+const numeric = new URLPattern({ pathname: &#x27;/tasks/:id(\\d+)&#x27; });
+console.log(&quot;new URLPattern({ pathname: &#x27;/tasks/:id(\\\\d+)&#x27; })&quot;);
+for (const p of [&#x27;/tasks/7&#x27;, &#x27;/tasks/abc&#x27;]) {
+  console.log(`  ${p.padEnd(14)} → ${numeric.test({ pathname: p })}`);
+}
+
+// * は残り全部。:名前? は、あっても無くてもよい
+const files = new URLPattern({ pathname: &#x27;/files/*&#x27; });
+console.log(`/files/* と /files/a/b.txt → ${JSON.stringify(files.exec({ pathname: &#x27;/files/a/b.txt&#x27; }).pathname.groups)}`);
+const opt = new URLPattern({ pathname: &#x27;/posts/:page?&#x27; });
+console.log(`/posts/:page? と /posts → ${JSON.stringify(opt.exec({ pathname: &#x27;/posts&#x27; }).pathname.groups)}`);
+
+// 注意: グループの値は %xx のまま。自分で decodeURIComponent する
+const tag = new URLPattern({ pathname: &#x27;/tags/:name&#x27; }).exec({ pathname: &#x27;/tags/%E6%97%A5%E6%9C%AC&#x27; });
+console.log(`/tags/%E6%97%A5%E6%9C%AC → ${JSON.stringify(tag.pathname.groups)} → decodeURIComponent で ${decodeURIComponent(tag.pathname.groups.name)}`);</pre></div>
+<h3 id="grp-exercises" data-toc="exercises/ のファイル（練習問題で使う）">exercises/ のファイル（練習問題で使う）</h3>
+<div class="sample" id="f-exercises-buggy-tasks-mjs"><h4>exercises/buggy-tasks.mjs</h4><details class="code-fold"><summary>コードを見る（68 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/buggy-tasks.mjs">// 練習問題9: タスクの API。if 文を並べたルーティングに、バグがたくさんあります
+// 確かめる: bash check-tasks.sh
+// 使い方: node buggy-tasks.mjs   → http://127.0.0.1:9184/api/tasks
+//   管理用: curl -H &#x27;X-Admin-Token: dev-only-token&#x27; http://127.0.0.1:9184/admin/stats
+import http from &#x27;node:http&#x27;;
+
+const PORT = Number(process.env.PORT ?? 9184);
+// 練習用の決まった値です。本物のアプリでは、トークンをコードに書きません（第10部）
+const ADMIN_TOKEN = process.env.ADMIN_TOKEN ?? &#x27;dev-only-token&#x27;;
+
+let tasks = [
+  { id: 1, title: &#x27;牛乳を買う&#x27;, done: false, tags: [&#x27;買い物&#x27;] },
+  { id: 2, title: &#x27;第18章を読む&#x27;, done: true, tags: [&#x27;勉強&#x27;, &#x27;node&#x27;] },
+  { id: 3, title: &#x27;ルータを書く&#x27;, done: false, tags: [&#x27;node&#x27;] },
+];
+
+function sendJson(res, status, data, headers = {}) {
+  const body = JSON.stringify(data);
+  res.writeHead(status, { &#x27;Content-Type&#x27;: &#x27;application/json; charset=utf-8&#x27;, &#x27;Content-Length&#x27;: Buffer.byteLength(body), ...headers });
+  res.end(body);
+}
+
+const server = http.createServer((req, res) =&gt; {
+  // 管理用のページは、トークンが無ければ断る
+  if (req.url.startsWith(&#x27;/admin&#x27;) &amp;&amp; req.headers[&#x27;x-admin-token&#x27;] !== ADMIN_TOKEN) {
+    sendJson(res, 403, { error: &#x27;管理用のトークンが必要です&#x27; });
+    return;
+  }
+
+  const { pathname, searchParams } = new URL(req.url, &#x27;http://localhost&#x27;);
+
+  if (pathname === &#x27;/admin/stats&#x27;) {
+    sendJson(res, 200, { count: tasks.length, done: tasks.filter((t) =&gt; t.done).length });
+    return;
+  }
+
+  if (req.url === &#x27;/api/tasks&#x27; &amp;&amp; req.method === &#x27;GET&#x27;) {
+    const done = searchParams.get(&#x27;done&#x27;);
+    sendJson(res, 200, done === null ? tasks : tasks.filter((t) =&gt; String(t.done) === done));
+    return;
+  }
+
+  const m = /\/api\/tasks\/(\d+)/.exec(pathname);
+  if (m) {
+    const id = Number(m[1]);
+    if (req.method === &#x27;DELETE&#x27;) {
+      tasks = tasks.filter((t) =&gt; t.id !== id);
+      res.writeHead(204);
+      res.end();
+      return;
+    }
+    const task = tasks.find((t) =&gt; t.id === id);
+    if (task) sendJson(res, 200, task);
+    else sendJson(res, 404, { error: &#x27;ありません&#x27; });
+    return;
+  }
+
+  const t = /^\/api\/tags\/(.+)$/.exec(pathname);
+  if (t &amp;&amp; req.method === &#x27;GET&#x27;) {
+    const name = decodeURIComponent(t[1]);
+    sendJson(res, 200, tasks.filter((x) =&gt; x.tags.includes(name)));
+    return;
+  }
+
+  sendJson(res, 404, { error: &#x27;ありません&#x27; });
+});
+
+server.listen(PORT, &#x27;127.0.0.1&#x27;, () =&gt; console.log(`http://127.0.0.1:${PORT}/ で待っています`));</pre></div></details></div>
+<div class="sample" id="f-exercises-check-tasks-sh"><h4>exercises/check-tasks.sh</h4><details class="code-fold"><summary>コードを見る（92 行）</summary><div class="inner"><pre class="code sh-file" data-cap="exercises/check-tasks.sh">#!/usr/bin/env bash
+# 練習問題9の確認スクリプト。サーバを 127.0.0.1:9184 で起動して確かめ、最後に止める
+# 使い方: bash check-tasks.sh [確かめるファイル]   （既定は buggy-tasks.mjs）
+#         bash check-tasks.sh ../solutions/tasks.mjs
+set -uo pipefail
+
+if [ -n &quot;${1:-}&quot; ]; then
+  SERVER=&quot;$(cd &quot;$(dirname &quot;$1&quot;)&quot; &amp;&amp; pwd)/$(basename &quot;$1&quot;)&quot;
+else
+  SERVER=&quot;$(cd &quot;$(dirname &quot;$0&quot;)&quot; &amp;&amp; pwd)/buggy-tasks.mjs&quot;
+fi
+PORT=9184
+URL=&quot;http://127.0.0.1:$PORT&quot;
+TOKEN=dev-only-token
+LOG=&quot;$(mktemp)&quot;
+PID=&quot;&quot;
+trap &#x27;kill &quot;$PID&quot; 2&gt; /dev/null; rm -f &quot;$LOG&quot;&#x27; EXIT
+
+failed=0
+check() { # check 名前 期待 実際
+  if [ &quot;$2&quot; = &quot;$3&quot; ]; then
+    echo &quot;[OK] $1&quot;
+  else
+    echo &quot;[NG] $1&quot;
+    echo &quot;     期待: $2&quot;
+    echo &quot;     実際: $3&quot;
+    failed=$((failed + 1))
+  fi
+}
+
+start() {
+  PORT=$PORT ADMIN_TOKEN=$TOKEN node &quot;$SERVER&quot; &gt;&gt; &quot;$LOG&quot; 2&gt;&amp;1 &amp;
+  PID=$!
+  for _ in $(seq 1 50); do
+    curl -s -o /dev/null &quot;$URL/&quot; &amp;&amp; return
+    sleep 0.1
+  done
+  echo &quot;サーバが起動しませんでした:&quot;; cat &quot;$LOG&quot;; exit 1
+}
+alive() { kill -0 &quot;$PID&quot; 2&gt; /dev/null &amp;&amp; echo yes || echo no; }
+restart_if_dead() { [ &quot;$(alive)&quot; = yes ] || { wait &quot;$PID&quot; 2&gt; /dev/null; start; }; }
+
+# --path-as-is: curl に、/./ や // を直さずにそのまま送らせる
+code() { curl -s --path-as-is -o /dev/null -w &#x27;%{http_code}&#x27; --max-time 2 &quot;$@&quot;; }
+body() { curl -s --path-as-is --max-time 2 &quot;$@&quot;; }
+header() { curl -s --path-as-is -D - -o /dev/null --max-time 2 &quot;${@:2}&quot; | tr -d &#x27;\r&#x27; | grep -i &quot;^$1:&quot; | head -1 | cut -d&#x27; &#x27; -f2-; }
+count() { node -e &#x27;let s=&quot;&quot;;process.stdin.on(&quot;data&quot;,d=&gt;s+=d).on(&quot;end&quot;,()=&gt;{try{const a=JSON.parse(s);console.log(Array.isArray(a)?a.length:&quot;配列ではない&quot;)}catch{console.log(&quot;JSON ではない&quot;)}})&#x27;; }
+
+start
+
+echo &quot;--- 一覧とクエリ&quot;
+check &quot;1. GET /api/tasks は 200&quot; 200 &quot;$(code &quot;$URL/api/tasks&quot;)&quot;
+check &quot;2. GET /api/tasks?done=true は 200&quot; 200 &quot;$(code &quot;$URL/api/tasks?done=true&quot;)&quot;
+check &quot;3. ?done=true は完了したものだけ（1件）&quot; 1 &quot;$(body &quot;$URL/api/tasks?done=true&quot; | count)&quot;
+check &quot;4. HEAD /api/tasks は 200&quot; 200 &quot;$(code -I &quot;$URL/api/tasks&quot;)&quot;
+check &quot;5. GET /api/tasks/ は 308&quot; 308 &quot;$(code &quot;$URL/api/tasks/&quot;)&quot;
+check &quot;6. その Location は /api/tasks&quot; /api/tasks &quot;$(header Location &quot;$URL/api/tasks/&quot;)&quot;
+
+echo &quot;--- 1件&quot;
+check &quot;7. GET /api/tasks/1 は 200&quot; 200 &quot;$(code &quot;$URL/api/tasks/1&quot;)&quot;
+check &quot;8. GET /api/tasks/1/comments は 404（タスク 1 ではない）&quot; 404 &quot;$(code &quot;$URL/api/tasks/1/comments&quot;)&quot;
+check &quot;9. GET /old/api/tasks/1 は 404&quot; 404 &quot;$(code &quot;$URL/old/api/tasks/1&quot;)&quot;
+check &quot;10. PUT /api/tasks/1 は 405&quot; 405 &quot;$(code -X PUT &quot;$URL/api/tasks/1&quot;)&quot;
+check &quot;11. 405 の Allow&quot; &quot;GET, HEAD, DELETE, OPTIONS&quot; &quot;$(header Allow -X PUT &quot;$URL/api/tasks/1&quot;)&quot;
+
+echo &quot;--- タグ&quot;
+check &quot;12. GET /api/tags/node は 2件&quot; 2 &quot;$(body &quot;$URL/api/tags/node&quot; | count)&quot;
+check &quot;13. GET /api/tags/%E5%8B%89%E5%BC%B7（勉強）は 1件&quot; 1 &quot;$(body &quot;$URL/api/tags/%E5%8B%89%E5%BC%B7&quot; | count)&quot;
+check &quot;14. 壊れた %xx（/api/tags/%E0%A4%A）は 400&quot; 400 &quot;$(code &quot;$URL/api/tags/%E0%A4%A&quot;)&quot;
+check &quot;15. その後もサーバが動いている&quot; yes &quot;$(sleep 0.2; alive)&quot;
+restart_if_dead
+
+echo &quot;--- 管理用のページ&quot;
+check &quot;16. トークンがあれば 200&quot; 200 &quot;$(code -H &quot;X-Admin-Token: $TOKEN&quot; &quot;$URL/admin/stats&quot;)&quot;
+check &quot;17. トークンが無ければ 403&quot; 403 &quot;$(code &quot;$URL/admin/stats&quot;)&quot;
+check &quot;18. /./admin/stats でも、トークンが無ければ 200 にならない&quot; no &quot;$([ &quot;$(code &quot;$URL/./admin/stats&quot;)&quot; = 200 ] &amp;&amp; echo yes || echo no)&quot;
+check &quot;19. //x/admin/stats でも、トークンが無ければ 200 にならない&quot; no &quot;$([ &quot;$(code &quot;$URL//x/admin/stats&quot;)&quot; = 200 ] &amp;&amp; echo yes || echo no)&quot;
+
+echo &quot;--- 消す（最後に）&quot;
+check &quot;20. DELETE /api/tasks/2 は 204&quot; 204 &quot;$(code -X DELETE &quot;$URL/api/tasks/2&quot;)&quot;
+check &quot;21. その後の GET /api/tasks/2 は 404&quot; 404 &quot;$(code &quot;$URL/api/tasks/2&quot;)&quot;
+
+echo
+echo &quot;----- サーバの出力&quot;
+cat &quot;$LOG&quot;
+echo
+if [ &quot;$failed&quot; -eq 0 ]; then
+  echo &quot;すべて成功しました&quot;
+else
+  echo &quot;$failed 件失敗しました&quot;
+  exit 1
+fi</pre></div></details></div>
+<div class="sample" id="f-exercises-compose-mjs"><h4>exercises/compose.mjs</h4><pre class="code js" data-cap="exercises/compose.mjs">// 練習問題8: ミドルウェアをつなぐ compose
+// 仕様は README の練習問題8を見てください。
+// 確かめる: node --test compose.test.mjs
+
+export function compose(...middlewares) {
+  // ここを書く（下は、後ろのミドルウェアを待たない書き方です）
+  return async function composed(req, res, last) {
+    for (const fn of middlewares) {
+      fn(req, res, () =&gt; {});
+    }
+    if (last) await last(req, res);
+  };
+}</pre></div>
+<div class="sample" id="f-exercises-compose-test-mjs"><h4>exercises/compose.test.mjs</h4><details class="code-fold"><summary>コードを見る（120 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/compose.test.mjs">// 練習問題8のテスト。サーバは使わず、偽の req・res で確かめる
+// 使い方: node --test compose.test.mjs
+//         MODULE=../solutions/compose.mjs node --test compose.test.mjs   （解答例で確かめる）
+import { test } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import path from &#x27;node:path&#x27;;
+import { setTimeout as sleep } from &#x27;node:timers/promises&#x27;;
+import { pathToFileURL } from &#x27;node:url&#x27;;
+
+const { compose } = await import(pathToFileURL(path.resolve(import.meta.dirname, process.env.MODULE ?? &#x27;./compose.mjs&#x27;)).href);
+
+const req = {};
+const res = {};
+
+test(&#x27;前から順に動き、await next() の後は、後ろから順に戻ってくる（玉ねぎの形）&#x27;, async () =&gt; {
+  const log = [];
+  const mw = (name) =&gt; async (req, res, next) =&gt; {
+    log.push(`${name} 前`);
+    await next();
+    log.push(`${name} 後`);
+  };
+  const app = compose(mw(&#x27;a&#x27;), mw(&#x27;b&#x27;), mw(&#x27;c&#x27;));
+  await app(req, res);
+  assert.deepEqual(log, [&#x27;a 前&#x27;, &#x27;b 前&#x27;, &#x27;c 前&#x27;, &#x27;c 後&#x27;, &#x27;b 後&#x27;, &#x27;a 後&#x27;]);
+});
+
+test(&#x27;next は、後ろが async で終わるまで待つ&#x27;, async () =&gt; {
+  const log = [];
+  const app = compose(
+    async (req, res, next) =&gt; { await next(); log.push(&#x27;外&#x27;); },
+    async () =&gt; { await sleep(20); log.push(&#x27;中&#x27;); },
+  );
+  await app(req, res);
+  assert.deepEqual(log, [&#x27;中&#x27;, &#x27;外&#x27;]);
+});
+
+test(&#x27;req と res は、全員で同じものを使う&#x27;, async () =&gt; {
+  const r = {};
+  const app = compose(
+    (req, res, next) =&gt; { req.user = &#x27;alice&#x27;; return next(); },
+    (req) =&gt; { req.seen = req.user; },
+  );
+  await app(r, res);
+  assert.equal(r.seen, &#x27;alice&#x27;);
+});
+
+test(&#x27;next を呼ばなければ、そこで止まる（後ろは動かない）&#x27;, async () =&gt; {
+  const log = [];
+  const app = compose(
+    (req, res, next) =&gt; { log.push(&#x27;a&#x27;); },
+    () =&gt; { log.push(&#x27;b&#x27;); },
+  );
+  await app(req, res);
+  assert.deepEqual(log, [&#x27;a&#x27;]);
+});
+
+test(&#x27;last: 最後に呼ぶ関数。全員が next を呼んだときだけ動く&#x27;, async () =&gt; {
+  const log = [];
+  const app = compose((req, res, next) =&gt; next());
+  await app(req, res, () =&gt; log.push(&#x27;last&#x27;));
+  assert.deepEqual(log, [&#x27;last&#x27;]);
+  await compose()(req, res, () =&gt; log.push(&#x27;空でも&#x27;));
+  assert.deepEqual(log, [&#x27;last&#x27;, &#x27;空でも&#x27;]);
+});
+
+test(&#x27;失敗は呼んだ側に伝わる。同期の throw も rejected になる&#x27;, async () =&gt; {
+  const app = compose(() =&gt; { throw new Error(&#x27;同期&#x27;); });
+  const p = app(req, res); // ここで throw されてはいけない
+  assert.ok(p instanceof Promise);
+  await assert.rejects(p, /同期/);
+  await assert.rejects(compose(async () =&gt; { throw new Error(&#x27;非同期&#x27;); })(req, res), /非同期/);
+});
+
+test(&#x27;外側のミドルウェアは、try で内側の失敗を受け取れる&#x27;, async () =&gt; {
+  let caught;
+  const app = compose(
+    async (req, res, next) =&gt; {
+      try {
+        await next();
+      } catch (err) {
+        caught = err.message;
+      }
+    },
+    async () =&gt; { await sleep(5); throw new Error(&#x27;内側&#x27;); },
+  );
+  await app(req, res);
+  assert.equal(caught, &#x27;内側&#x27;);
+});
+
+test(&#x27;next を2回呼ぶと失敗する&#x27;, async () =&gt; {
+  let count = 0;
+  const app = compose(
+    async (req, res, next) =&gt; { await next(); await next(); },
+    () =&gt; { count++; },
+  );
+  await assert.rejects(app(req, res), /2回/);
+  assert.equal(count, 1);
+});
+
+test(&#x27;compose したものを、別の compose の中で使える&#x27;, async () =&gt; {
+  const log = [];
+  const inner = compose(
+    (req, res, next) =&gt; { log.push(&#x27;inner1&#x27;); return next(); },
+    (req, res, next) =&gt; { log.push(&#x27;inner2&#x27;); return next(); },
+  );
+  const app = compose((req, res, next) =&gt; { log.push(&#x27;outer&#x27;); return next(); }, inner, () =&gt; { log.push(&#x27;end&#x27;); });
+  await app(req, res);
+  assert.deepEqual(log, [&#x27;outer&#x27;, &#x27;inner1&#x27;, &#x27;inner2&#x27;, &#x27;end&#x27;]);
+});
+
+test(&#x27;関数でないものは、compose したときに TypeError&#x27;, () =&gt; {
+  assert.throws(() =&gt; compose(() =&gt; {}, &#x27;abc&#x27;), TypeError);
+});
+
+test(&#x27;同じ compose の結果を、何回も（同時に）使える&#x27;, async () =&gt; {
+  const app = compose(async (req, res, next) =&gt; { await sleep(5); await next(); }, (req) =&gt; { req.done = true; });
+  const a = {}, b = {};
+  await Promise.all([app(a, res), app(b, res)]);
+  assert.ok(a.done &amp;&amp; b.done);
+});</pre></div></details></div>
+<div class="sample" id="f-exercises-find-route-mjs"><h4>exercises/find-route.mjs</h4><pre class="code js" data-cap="exercises/find-route.mjs">// 練習問題2: ルートの表から、メソッドとパスにあうルートを探す関数 findRoute を作ってください。
+// 要件は README にあります。
+// 確かめ方: node --test find-route.test.mjs
+
+export function findRoute(routes, method, pathname) {
+  // ここを書く
+}</pre></div>
+<div class="sample" id="f-exercises-find-route-test-mjs"><h4>exercises/find-route.test.mjs</h4><details class="code-fold"><summary>コードを見る（53 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/find-route.test.mjs">// 練習問題2 用: find-route.mjs のテスト
+// 使い方: node --test find-route.test.mjs
+//   模範解答を試す: MODULE=../solutions/find-route.mjs node --test find-route.test.mjs
+import { test } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import path from &#x27;node:path&#x27;;
+import { pathToFileURL } from &#x27;node:url&#x27;;
+
+const { findRoute } = await import(pathToFileURL(path.resolve(import.meta.dirname, process.env.MODULE ?? &#x27;./find-route.mjs&#x27;)).href);
+
+const list = () =&gt; &#x27;list&#x27;;
+const create = () =&gt; &#x27;create&#x27;;
+const about = () =&gt; &#x27;about&#x27;;
+const routes = [
+  { method: &#x27;GET&#x27;, path: &#x27;/api/tasks&#x27;, handler: list },
+  { method: &#x27;POST&#x27;, path: &#x27;/api/tasks&#x27;, handler: create },
+  { method: &#x27;GET&#x27;, path: &#x27;/about&#x27;, handler: about },
+];
+
+test(&#x27;メソッドとパスがあえば、status 200 とそのハンドラ&#x27;, () =&gt; {
+  assert.deepEqual(findRoute(routes, &#x27;GET&#x27;, &#x27;/api/tasks&#x27;), { status: 200, handler: list });
+  assert.deepEqual(findRoute(routes, &#x27;POST&#x27;, &#x27;/api/tasks&#x27;), { status: 200, handler: create });
+});
+
+test(&#x27;どのルートのパスにもあわなければ、status 404&#x27;, () =&gt; {
+  assert.deepEqual(findRoute(routes, &#x27;GET&#x27;, &#x27;/nai&#x27;), { status: 404 });
+  assert.deepEqual(findRoute(routes, &#x27;GET&#x27;, &#x27;/api/tasks/1&#x27;), { status: 404 });
+});
+
+test(&#x27;パスはあうがメソッドが違えば、status 405 と allow&#x27;, () =&gt; {
+  assert.deepEqual(findRoute(routes, &#x27;DELETE&#x27;, &#x27;/api/tasks&#x27;), { status: 405, allow: &#x27;GET, HEAD, POST&#x27; });
+});
+
+test(&#x27;HEAD は、GET のルートのハンドラで答える&#x27;, () =&gt; {
+  assert.deepEqual(findRoute(routes, &#x27;HEAD&#x27;, &#x27;/about&#x27;), { status: 200, handler: about });
+});
+
+test(&#x27;allow はアルファベット順。GET があれば HEAD も入れる。同じメソッドは2回入れない&#x27;, () =&gt; {
+  const r = [
+    { method: &#x27;GET&#x27;, path: &#x27;/x&#x27;, handler: list },
+    { method: &#x27;GET&#x27;, path: &#x27;/x&#x27;, handler: about },
+  ];
+  assert.deepEqual(findRoute(r, &#x27;PUT&#x27;, &#x27;/x&#x27;), { status: 405, allow: &#x27;GET, HEAD&#x27; });
+});
+
+test(&#x27;GET が無いパスに HEAD が来たら 405&#x27;, () =&gt; {
+  const r = [{ method: &#x27;POST&#x27;, path: &#x27;/only-post&#x27;, handler: create }];
+  assert.deepEqual(findRoute(r, &#x27;HEAD&#x27;, &#x27;/only-post&#x27;), { status: 405, allow: &#x27;POST&#x27; });
+});
+
+test(&#x27;表が空なら 404&#x27;, () =&gt; {
+  assert.deepEqual(findRoute([], &#x27;GET&#x27;, &#x27;/&#x27;), { status: 404 });
+});</pre></div></details></div>
+<div class="sample" id="f-exercises-pattern-mjs"><h4>exercises/pattern.mjs</h4><pre class="code js" data-cap="exercises/pattern.mjs">// 練習問題5: パスのパターン（/users/:id など）と、実際のパスを照らし合わせる
+// 仕様は README の練習問題5を見てください。
+// 確かめる: node --test pattern.test.mjs
+
+/** パターンを、セグメントの配列に分ける。書き方が間違っていたら TypeError */
+export function parsePattern(pattern) {
+  // ここを書く
+}
+
+/**
+ * pathname（%xx のままのもの）がパターンにあてはまれば、パラメータのオブジェクトを返す。
+ * あてはまらなければ null。%xx の形が壊れていたら URIError を投げる
+ */
+export function matchPath(pattern, pathname) {
+  // 下は、よくある書き方です。いくつかのテストは通りますが、まちがいがあります。直すか、書き直してください
+  const names = [];
+  const source = pattern.replace(/:(\w+)/g, (_, name) =&gt; {
+    names.push(name);
+    return &#x27;(.+)&#x27;;
+  });
+  const m = new RegExp(`^${source}$`).exec(decodeURIComponent(pathname));
+  if (!m) return null;
+  const params = {};
+  names.forEach((name, i) =&gt; (params[name] = m[i + 1]));
+  return params;
+}
+
+/** どちらのパターンが「より具体的」か。sort に渡すと、具体的なものが先に並ぶ */
+export function comparePatterns(a, b) {
+  // ここを書く
+  return 0;
+}</pre></div>
+<div class="sample" id="f-exercises-pattern-test-mjs"><h4>exercises/pattern.test.mjs</h4><details class="code-fold"><summary>コードを見る（92 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/pattern.test.mjs">// 練習問題5のテスト
+// 使い方: node --test pattern.test.mjs
+//         MODULE=../solutions/pattern.mjs node --test pattern.test.mjs   （解答例で確かめる）
+import { test } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import path from &#x27;node:path&#x27;;
+import { pathToFileURL } from &#x27;node:url&#x27;;
+
+const { parsePattern, matchPath, comparePatterns } = await import(pathToFileURL(path.resolve(import.meta.dirname, process.env.MODULE ?? &#x27;./pattern.mjs&#x27;)).href);
+
+// プロトタイプの無いオブジェクトでも比べられるように、ふつうのオブジェクトにしてから比べる
+const m = (p, s) =&gt; {
+  const r = matchPath(p, s);
+  return r === null ? null : { ...r };
+};
+
+test(&#x27;parsePattern: セグメントの種類&#x27;, () =&gt; {
+  assert.deepEqual(parsePattern(&#x27;/&#x27;), []);
+  assert.deepEqual(parsePattern(&#x27;/users/:id/posts/*&#x27;), [
+    { type: &#x27;static&#x27;, value: &#x27;users&#x27; },
+    { type: &#x27;param&#x27;, name: &#x27;id&#x27; },
+    { type: &#x27;static&#x27;, value: &#x27;posts&#x27; },
+    { type: &#x27;rest&#x27; },
+  ]);
+});
+
+test(&#x27;parsePattern: 書き方の間違いは TypeError&#x27;, () =&gt; {
+  for (const bad of [&#x27;users&#x27;, &#x27;/users/&#x27;, &#x27;/a//b&#x27;, &#x27;/files/*/x&#x27;, &#x27;/users/:&#x27;, &#x27;/users/:1d&#x27;, &#x27;/users/:a-b&#x27;]) {
+    assert.throws(() =&gt; parsePattern(bad), TypeError, bad);
+  }
+});
+
+test(&#x27;静的なパターン: 完全に同じときだけ&#x27;, () =&gt; {
+  assert.deepEqual(m(&#x27;/&#x27;, &#x27;/&#x27;), {});
+  assert.deepEqual(m(&#x27;/users&#x27;, &#x27;/users&#x27;), {});
+  assert.equal(m(&#x27;/users&#x27;, &#x27;/users/&#x27;), null);
+  assert.equal(m(&#x27;/users&#x27;, &#x27;/users/1&#x27;), null);
+  assert.equal(m(&#x27;/users&#x27;, &#x27;/Users&#x27;), null); // 大文字と小文字は区別する
+  assert.equal(m(&#x27;/users&#x27;, &#x27;/&#x27;), null);
+  assert.equal(m(&#x27;/&#x27;, &#x27;/users&#x27;), null);
+});
+
+test(&#x27;正規表現の記号も、ただの文字として扱う&#x27;, () =&gt; {
+  assert.deepEqual(m(&#x27;/v1.0/items&#x27;, &#x27;/v1.0/items&#x27;), {});
+  assert.equal(m(&#x27;/v1.0/items&#x27;, &#x27;/v1x0/items&#x27;), null);
+  assert.deepEqual(m(&#x27;/a+b&#x27;, &#x27;/a+b&#x27;), {});
+  assert.equal(m(&#x27;/a+b&#x27;, &#x27;/aab&#x27;), null);
+});
+
+test(&#x27;:name は 1つのセグメント&#x27;, () =&gt; {
+  assert.deepEqual(m(&#x27;/users/:id&#x27;, &#x27;/users/42&#x27;), { id: &#x27;42&#x27; });
+  assert.deepEqual(m(&#x27;/users/:id/posts/:postId&#x27;, &#x27;/users/7/posts/abc&#x27;), { id: &#x27;7&#x27;, postId: &#x27;abc&#x27; });
+  assert.equal(m(&#x27;/users/:id&#x27;, &#x27;/users&#x27;), null);
+  assert.equal(m(&#x27;/users/:id&#x27;, &#x27;/users/&#x27;), null); // 空のセグメントにはあてはまらない
+  assert.equal(m(&#x27;/users/:id&#x27;, &#x27;/users/1/2&#x27;), null);
+  assert.equal(m(&#x27;/users/:id&#x27;, &#x27;/users//&#x27;), null);
+});
+
+test(&#x27;:name の値は %xx を戻す。%2F は / に戻すが、区切りにはしない&#x27;, () =&gt; {
+  assert.deepEqual(m(&#x27;/tags/:name&#x27;, &#x27;/tags/%E6%97%A5%E6%9C%AC&#x27;), { name: &#x27;日本&#x27; });
+  assert.deepEqual(m(&#x27;/tags/:name&#x27;, &#x27;/tags/a%2Fb&#x27;), { name: &#x27;a/b&#x27; });
+  assert.deepEqual(m(&#x27;/tags/:name&#x27;, &#x27;/tags/a+b&#x27;), { name: &#x27;a+b&#x27; }); // パスの + は空白ではない
+});
+
+test(&#x27;静的なセグメントも、%xx を戻してから比べる&#x27;, () =&gt; {
+  assert.deepEqual(m(&#x27;/café&#x27;, &#x27;/caf%C3%A9&#x27;), {});
+});
+
+test(&#x27;壊れた %xx は URIError&#x27;, () =&gt; {
+  assert.throws(() =&gt; matchPath(&#x27;/tags/:name&#x27;, &#x27;/tags/%E0%A4%A&#x27;), URIError);
+});
+
+test(&#x27;* は残り全部&#x27;, () =&gt; {
+  assert.deepEqual(m(&#x27;/files/*&#x27;, &#x27;/files/a/b/c.txt&#x27;), { &#x27;*&#x27;: &#x27;a/b/c.txt&#x27; });
+  assert.deepEqual(m(&#x27;/files/*&#x27;, &#x27;/files/&#x27;), { &#x27;*&#x27;: &#x27;&#x27; });
+  assert.deepEqual(m(&#x27;/files/*&#x27;, &#x27;/files/%E3%81%82.txt&#x27;), { &#x27;*&#x27;: &#x27;あ.txt&#x27; });
+  assert.equal(m(&#x27;/files/*&#x27;, &#x27;/files&#x27;), null);
+  assert.equal(m(&#x27;/files/*&#x27;, &#x27;/other/a&#x27;), null);
+});
+
+test(&#x27;パラメータの名前が __proto__ や constructor でも安全&#x27;, () =&gt; {
+  const r = matchPath(&#x27;/x/:constructor&#x27;, &#x27;/x/1&#x27;);
+  assert.equal(r.constructor, &#x27;1&#x27;);
+  const r2 = matchPath(&#x27;/x/:__proto__&#x27;, &#x27;/x/2&#x27;);
+  assert.equal(Object.keys(r2).length, 1);
+  assert.equal(r2.__proto__, &#x27;2&#x27;);
+});
+
+test(&#x27;comparePatterns: 具体的なものが先&#x27;, () =&gt; {
+  const sorted = [&#x27;/users/*&#x27;, &#x27;/users/:id&#x27;, &#x27;/users/me&#x27;, &#x27;/:a/:b&#x27;, &#x27;/users/:id/posts&#x27;].sort(comparePatterns);
+  assert.deepEqual(sorted, [&#x27;/users/me&#x27;, &#x27;/users/:id/posts&#x27;, &#x27;/users/:id&#x27;, &#x27;/users/*&#x27;, &#x27;/:a/:b&#x27;]);
+});</pre></div></details></div>
+<div class="sample" id="f-exercises-predict-url-mjs"><h4>exercises/predict-url.mjs</h4><pre class="code js" data-cap="exercises/predict-url.mjs">// 練習問題4: URL と URLSearchParams の結果を予想する
+// 実行する前に、15 個の結果を予想して書き出してから: node predict-url.mjs
+const base = &#x27;http://localhost&#x27;;
+const u = (target) =&gt; new URL(target, base);
+
+const items = [
+  () =&gt; u(&#x27;/users/42?tab=posts&#x27;).pathname,
+  () =&gt; u(&#x27;/users/42?tab=posts&#x27;).search,
+  () =&gt; u(&#x27;/search?q=a+b&#x27;).searchParams.get(&#x27;q&#x27;),
+  () =&gt; u(&#x27;/search?q=a%2Bb&#x27;).searchParams.get(&#x27;q&#x27;),
+  () =&gt; u(&#x27;/search?tag=js&amp;tag=node&#x27;).searchParams.get(&#x27;tag&#x27;),
+  () =&gt; u(&#x27;/search?tag=js&amp;tag=node&#x27;).searchParams.getAll(&#x27;tag&#x27;),
+  () =&gt; u(&#x27;/search?page=&#x27;).searchParams.get(&#x27;page&#x27;),
+  () =&gt; u(&#x27;/search&#x27;).searchParams.get(&#x27;page&#x27;),
+  () =&gt; u(&#x27;/a/b/../c/./d&#x27;).pathname,
+  () =&gt; u(&#x27;/%2e%2e/%2e%2e/etc/passwd&#x27;).pathname,
+  () =&gt; u(&#x27;/files/a%2Fb&#x27;).pathname,
+  () =&gt; u(&#x27;/日本語&#x27;).pathname,
+  () =&gt; u(&#x27;//evil.example/admin&#x27;).pathname,
+  () =&gt; u(&#x27;//evil.example/admin&#x27;).host,
+  () =&gt; new URL(base + &#x27;//evil.example/admin&#x27;).pathname,
+];
+
+items.forEach((f, i) =&gt; {
+  let out;
+  try {
+    out = JSON.stringify(f());
+  } catch (err) {
+    out = `${err.name}: ${err.message}`;
+  }
+  console.log(`${String(i + 1).padStart(2)}: ${out}`);
+});</pre></div>
+<div class="sample" id="f-exercises-query-mjs"><h4>exercises/query.mjs</h4><pre class="code js" data-cap="exercises/query.mjs">// 練習問題7: クエリ文字列を、決めた形（スキーマ）に合わせて読む
+// 仕様は README の練習問題7を見てください。
+// 確かめる: node --test query.test.mjs
+import { HttpError } from &#x27;../../ch17-minimal-server/solutions/app.mjs&#x27;;
+
+/** クエリの間違い。400 番台の HttpError なので、createApp がメッセージを客に返す */
+export class QueryError extends HttpError {
+  constructor(errors) {
+    super(400, errors.map((e) =&gt; e.message).join(&#x27;、&#x27;));
+    this.name = &#x27;QueryError&#x27;;
+    this.errors = errors; // [{ key, message }, ...]
+  }
+}
+
+export function parseQuery(searchParams, schema, { strict = false } = {}) {
+  // ここを書く（下は、よく見る書き方です。動きますが、まちがいだらけで、テストは1つも通りません）
+  const result = {};
+  for (const [key, rule] of Object.entries(schema)) {
+    const raw = searchParams.get(key);
+    if (raw === null) {
+      if (rule.default !== undefined) result[key] = rule.default;
+      continue;
+    }
+    if (rule.type === &#x27;int&#x27;) result[key] = Number(raw) || rule.default;
+    else if (rule.type === &#x27;bool&#x27;) result[key] = Boolean(raw);
+    else result[key] = raw;
+  }
+  return result;
+}</pre></div>
+<div class="sample" id="f-exercises-query-test-mjs"><h4>exercises/query.test.mjs</h4><details class="code-fold"><summary>コードを見る（96 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/query.test.mjs">// 練習問題7のテスト
+// 使い方: node --test query.test.mjs
+//         MODULE=../solutions/query.mjs node --test query.test.mjs   （解答例で確かめる）
+import { test } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import path from &#x27;node:path&#x27;;
+import { pathToFileURL } from &#x27;node:url&#x27;;
+
+const { parseQuery, QueryError } = await import(pathToFileURL(path.resolve(import.meta.dirname, process.env.MODULE ?? &#x27;./query.mjs&#x27;)).href);
+
+const schema = {
+  page: { type: &#x27;int&#x27;, default: 1, min: 1, max: 1000 },
+  sort: { type: &#x27;enum&#x27;, values: [&#x27;new&#x27;, &#x27;old&#x27;], default: &#x27;new&#x27; },
+  done: { type: &#x27;bool&#x27; },
+  tag: { type: &#x27;string&#x27;, multiple: true, maxLength: 5 },
+  q: { type: &#x27;string&#x27;, default: &#x27;&#x27; },
+};
+const parse = (qs, s = schema, o) =&gt; parseQuery(new URLSearchParams(qs), s, o);
+// 失敗したときの、間違いがあったキーの一覧
+function errorKeys(qs, s = schema, o) {
+  try {
+    parse(qs, s, o);
+  } catch (err) {
+    assert.ok(err instanceof QueryError, `QueryError ではありません: ${err}`);
+    return err.errors.map((e) =&gt; e.key).sort();
+  }
+  assert.fail(&#x27;QueryError になりませんでした&#x27;);
+}
+
+test(&#x27;何も無ければ既定の値。multiple は空の配列。既定も無ければキーを作らない&#x27;, () =&gt; {
+  assert.deepEqual(parse(&#x27;&#x27;), { page: 1, sort: &#x27;new&#x27;, tag: [], q: &#x27;&#x27; });
+});
+
+test(&#x27;ふつうに読める&#x27;, () =&gt; {
+  assert.deepEqual(parse(&#x27;page=3&amp;sort=old&amp;done=true&amp;tag=js&amp;tag=node&amp;q=a+b&#x27;), {
+    page: 3, sort: &#x27;old&#x27;, done: true, tag: [&#x27;js&#x27;, &#x27;node&#x27;], q: &#x27;a b&#x27;,
+  });
+  assert.equal(parse(&#x27;done=0&#x27;).done, false);
+  assert.equal(parse(&#x27;done=1&#x27;).done, true);
+});
+
+test(&#x27;int: Number() なら数になってしまう書き方も、間違いにする&#x27;, () =&gt; {
+  for (const bad of [&#x27;&#x27;, &#x27;abc&#x27;, &#x27;1.5&#x27;, &#x27;1e3&#x27;, &#x27;0x10&#x27;, &#x27; 3&#x27;, &#x27;3 &#x27;, &#x27;12abc&#x27;]) {
+    assert.deepEqual(errorKeys(`page=${encodeURIComponent(bad)}`), [&#x27;page&#x27;], JSON.stringify(bad));
+  }
+  assert.equal(parse(&#x27;page=007&#x27;).page, 7);
+});
+
+test(&#x27;int: min と max、大きすぎる数&#x27;, () =&gt; {
+  assert.deepEqual(errorKeys(&#x27;page=0&#x27;), [&#x27;page&#x27;]);
+  assert.deepEqual(errorKeys(&#x27;page=1001&#x27;), [&#x27;page&#x27;]);
+  assert.deepEqual(errorKeys(&#x27;page=99999999999999999999&#x27;, { page: { type: &#x27;int&#x27; } }), [&#x27;page&#x27;]);
+  assert.equal(parse(&#x27;page=1000&#x27;).page, 1000);
+});
+
+test(&#x27;enum と bool&#x27;, () =&gt; {
+  assert.deepEqual(errorKeys(&#x27;sort=random&#x27;), [&#x27;sort&#x27;]);
+  assert.deepEqual(errorKeys(&#x27;done=yes&#x27;), [&#x27;done&#x27;]);
+  assert.deepEqual(errorKeys(&#x27;done=&#x27;), [&#x27;done&#x27;]);
+});
+
+test(&#x27;multiple でないキーが2つ以上あれば間違い&#x27;, () =&gt; {
+  assert.deepEqual(errorKeys(&#x27;page=1&amp;page=2&#x27;), [&#x27;page&#x27;]);
+});
+
+test(&#x27;string の maxLength は文字の数（絵文字も1文字）&#x27;, () =&gt; {
+  assert.deepEqual(parse(&#x27;tag=%F0%9F%8D%A3%F0%9F%8D%A3%F0%9F%8D%A3%F0%9F%8D%A3%F0%9F%8D%A3&#x27;).tag, [&#x27;🍣🍣🍣🍣🍣&#x27;]);
+  assert.deepEqual(errorKeys(&#x27;tag=abcdef&#x27;), [&#x27;tag&#x27;]);
+});
+
+test(&#x27;required&#x27;, () =&gt; {
+  const s = { id: { type: &#x27;int&#x27;, required: true }, ids: { type: &#x27;int&#x27;, multiple: true, required: true } };
+  assert.deepEqual(errorKeys(&#x27;&#x27;, s), [&#x27;id&#x27;, &#x27;ids&#x27;]);
+  assert.deepEqual(parse(&#x27;id=1&amp;ids=2&amp;ids=3&#x27;, s), { id: 1, ids: [2, 3] });
+});
+
+test(&#x27;間違いは全部まとめて返す。QueryError は 400 の HttpError で、メッセージに全部入る&#x27;, () =&gt; {
+  let err;
+  try {
+    parse(&#x27;page=0&amp;sort=x&amp;done=maybe&#x27;);
+  } catch (e) {
+    err = e;
+  }
+  assert.ok(err instanceof QueryError);
+  assert.equal(err.status, 400);
+  assert.deepEqual(err.errors.map((e) =&gt; e.key).sort(), [&#x27;done&#x27;, &#x27;page&#x27;, &#x27;sort&#x27;]);
+  for (const e of err.errors) {
+    assert.equal(typeof e.message, &#x27;string&#x27;);
+    assert.ok(err.message.includes(e.message));
+  }
+});
+
+test(&#x27;strict: 知らないキーを間違いにする。strict でなければ無視する&#x27;, () =&gt; {
+  assert.deepEqual(parse(&#x27;pgae=2&#x27;), { page: 1, sort: &#x27;new&#x27;, tag: [], q: &#x27;&#x27; });
+  assert.deepEqual(errorKeys(&#x27;pgae=2&#x27;, schema, { strict: true }), [&#x27;pgae&#x27;]);
+});</pre></div></details></div>
+<div class="sample" id="f-exercises-read-query-mjs"><h4>exercises/read-query.mjs</h4><pre class="code js" data-cap="exercises/read-query.mjs">// 練習問題3: クエリの page と sort を、決まった形で読む関数を作ってください。
+// 要件は README にあります。
+// 確かめ方: node --test read-query.test.mjs
+
+export function readPage(value) {
+  // ここを書く
+}
+
+export function readSort(value) {
+  // ここを書く
+}
+
+export function readListQuery(searchParams) {
+  // ここを書く
+}</pre></div>
+<div class="sample" id="f-exercises-read-query-test-mjs"><h4>exercises/read-query.test.mjs</h4><details class="code-fold"><summary>コードを見る（47 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/read-query.test.mjs">// 練習問題3 用: read-query.mjs のテスト
+// 使い方: node --test read-query.test.mjs
+//   模範解答を試す: MODULE=../solutions/read-query.mjs node --test read-query.test.mjs
+import { test } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import path from &#x27;node:path&#x27;;
+import { pathToFileURL } from &#x27;node:url&#x27;;
+
+const m = await import(pathToFileURL(path.resolve(import.meta.dirname, process.env.MODULE ?? &#x27;./read-query.mjs&#x27;)).href);
+const q = (s) =&gt; new URLSearchParams(s);
+
+test(&#x27;readPage: 書かれていなければ 1&#x27;, () =&gt; {
+  assert.equal(m.readPage(null), 1);
+});
+
+test(&#x27;readPage: 1〜1000 の整数なら、その数&#x27;, () =&gt; {
+  assert.equal(m.readPage(&#x27;1&#x27;), 1);
+  assert.equal(m.readPage(&#x27;25&#x27;), 25);
+  assert.equal(m.readPage(&#x27;1000&#x27;), 1000);
+});
+
+test(&#x27;readPage: それ以外は null&#x27;, () =&gt; {
+  for (const bad of [&#x27;&#x27;, &#x27;0&#x27;, &#x27;-1&#x27;, &#x27;1.5&#x27;, &#x27;abc&#x27;, &#x27;1e3&#x27;, &#x27; 3&#x27;, &#x27;007&#x27;, &#x27;1001&#x27;]) {
+    assert.equal(m.readPage(bad), null, JSON.stringify(bad));
+  }
+});
+
+test(&#x27;readSort: 書かれていなければ new。new と old はそのまま。それ以外は null&#x27;, () =&gt; {
+  assert.equal(m.readSort(null), &#x27;new&#x27;);
+  assert.equal(m.readSort(&#x27;new&#x27;), &#x27;new&#x27;);
+  assert.equal(m.readSort(&#x27;old&#x27;), &#x27;old&#x27;);
+  assert.equal(m.readSort(&#x27;&#x27;), null);
+  assert.equal(m.readSort(&#x27;NEW&#x27;), null);
+});
+
+test(&#x27;readListQuery: 正しければ ok: true と値&#x27;, () =&gt; {
+  assert.deepEqual(m.readListQuery(q(&#x27;page=2&amp;sort=old&#x27;)), { ok: true, page: 2, sort: &#x27;old&#x27; });
+  assert.deepEqual(m.readListQuery(q(&#x27;&#x27;)), { ok: true, page: 1, sort: &#x27;new&#x27; });
+});
+
+test(&#x27;readListQuery: 間違いは ok: false と、全部の間違いの文&#x27;, () =&gt; {
+  assert.deepEqual(m.readListQuery(q(&#x27;page=abc&#x27;)), { ok: false, errors: [&#x27;page は 1〜1000 の整数で指定してください&#x27;] });
+  assert.deepEqual(m.readListQuery(q(&#x27;page=0&amp;sort=x&#x27;)), {
+    ok: false,
+    errors: [&#x27;page は 1〜1000 の整数で指定してください&#x27;, &#x27;sort は new か old で指定してください&#x27;],
+  });
+});</pre></div></details></div>
+<div class="sample" id="f-exercises-router-mjs"><h4>exercises/router.mjs</h4><pre class="code js" data-cap="exercises/router.mjs">// 練習問題6: メソッドとパスで、ハンドラを選ぶ Router
+// 仕様は README の練習問題6を見てください。問題5の pattern.mjs を使います。
+// 確かめる: node --test router.test.mjs
+import { HttpError } from &#x27;../../ch17-minimal-server/solutions/app.mjs&#x27;;
+import { comparePatterns, matchPath, parsePattern } from &#x27;./pattern.mjs&#x27;;
+
+export class Router {
+  #routes = [];
+
+  /** ルートを1つ登録する。handler は (req, res, params) で呼ばれる */
+  add(method, pattern, handler) {
+    this.#routes.push({ method: method.toUpperCase(), pattern, handler });
+    return this;
+  }
+  get(pattern, handler) { return this.add(&#x27;GET&#x27;, pattern, handler); }
+  post(pattern, handler) { return this.add(&#x27;POST&#x27;, pattern, handler); }
+  put(pattern, handler) { return this.add(&#x27;PUT&#x27;, pattern, handler); }
+  patch(pattern, handler) { return this.add(&#x27;PATCH&#x27;, pattern, handler); }
+  delete(pattern, handler) { return this.add(&#x27;DELETE&#x27;, pattern, handler); }
+
+  /**
+   * http.createServer（または createApp）に渡す関数。
+   * アロー関数のフィールドにしてあるので、router.handle をそのまま渡しても this が失われない
+   */
+  handle = async (req, res) =&gt; {
+    // ここを書く（今は、登録した順に、メソッドと req.url が完全に同じものを探すだけ）
+    const route = this.#routes.find((r) =&gt; r.method === req.method &amp;&amp; r.pattern === req.url);
+    if (!route) throw new HttpError(404, &#x27;ありません&#x27;);
+    await route.handler(req, res, {});
+  };
+}</pre></div>
+<div class="sample" id="f-exercises-router-test-mjs"><h4>exercises/router.test.mjs</h4><details class="code-fold"><summary>コードを見る（138 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/router.test.mjs">// 練習問題6のテスト。Router を第17章の createApp で包んでサーバを起動し、fetch で確かめる
+// 使い方: node --test router.test.mjs
+//         MODULE=../solutions/router.mjs node --test router.test.mjs   （解答例で確かめる）
+import { test } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import http from &#x27;node:http&#x27;;
+import net from &#x27;node:net&#x27;;
+import path from &#x27;node:path&#x27;;
+import { pathToFileURL } from &#x27;node:url&#x27;;
+import { createApp } from &#x27;../../ch17-minimal-server/solutions/app.mjs&#x27;;
+import { sendJson, sendText } from &#x27;../../ch17-minimal-server/solutions/send.mjs&#x27;;
+
+const { Router } = await import(pathToFileURL(path.resolve(import.meta.dirname, process.env.MODULE ?? &#x27;./router.mjs&#x27;)).href);
+
+const calls = [];
+const router = new Router()
+  .get(&#x27;/&#x27;, (req, res) =&gt; sendText(res, 200, &#x27;トップ&#x27;))
+  .get(&#x27;/users/:id&#x27;, (req, res, params) =&gt; sendJson(res, 200, { route: &#x27;user&#x27;, params: { ...params }, reqParams: { ...req.params } }))
+  .get(&#x27;/users/me&#x27;, (req, res) =&gt; sendJson(res, 200, { route: &#x27;me&#x27; })) // 後から登録しても、:id より先に選ばれる
+  .delete(&#x27;/users/:id&#x27;, (req, res, params) =&gt; sendJson(res, 200, { route: &#x27;delete&#x27;, id: params.id }))
+  .get(&#x27;/files/*&#x27;, (req, res, params) =&gt; sendJson(res, 200, { rest: params[&#x27;*&#x27;] }))
+  .get(&#x27;/search&#x27;, (req, res) =&gt; sendJson(res, 200, { pathname: req.pathname, q: req.query.getAll(&#x27;q&#x27;) }))
+  .post(&#x27;/items&#x27;, (req, res) =&gt; { calls.push(&#x27;post&#x27;); sendJson(res, 201, { ok: true }); })
+  .get(&#x27;/items&#x27;, (req, res) =&gt; sendJson(res, 200, []))
+  .get(&#x27;/head-check&#x27;, (req, res) =&gt; { calls.push(req.method); sendText(res, 200, &#x27;body&#x27;); })
+  .get(&#x27;/boom&#x27;, async () =&gt; { throw new Error(&#x27;ハンドラの中の失敗&#x27;); });
+
+const quiet = { info() {}, error() {} };
+const server = http.createServer(createApp(router.handle, { logger: quiet }));
+await new Promise((r) =&gt; server.listen(0, &#x27;127.0.0.1&#x27;, r));
+const port = server.address().port;
+const base = `http://127.0.0.1:${port}`;
+test.after(() =&gt; { server.closeAllConnections(); server.close(); });
+
+const get = (p, init = {}) =&gt; fetch(base + p, { redirect: &#x27;manual&#x27;, signal: AbortSignal.timeout(2000), ...init });
+
+// fetch は &quot;//evil.com&quot; のようなパスを送れないので、生のバイト列で送る
+function raw(target, method = &#x27;GET&#x27;) {
+  return new Promise((resolve, reject) =&gt; {
+    const sock = net.connect(port, &#x27;127.0.0.1&#x27;, () =&gt; sock.write(`${method} ${target} HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n`));
+    let data = &#x27;&#x27;;
+    sock.setTimeout(2000, () =&gt; sock.destroy(new Error(&#x27;返事がありません&#x27;)));
+    sock.on(&#x27;data&#x27;, (d) =&gt; (data += d));
+    sock.on(&#x27;error&#x27;, reject);
+    sock.on(&#x27;close&#x27;, () =&gt; {
+      const [head, body] = data.split(&#x27;\r\n\r\n&#x27;);
+      const [status, ...lines] = head.split(&#x27;\r\n&#x27;);
+      const headers = Object.fromEntries(lines.map((l) =&gt; [l.slice(0, l.indexOf(&#x27;:&#x27;)).toLowerCase(), l.slice(l.indexOf(&#x27;:&#x27;) + 1).trim()]));
+      resolve({ status: Number(status.split(&#x27; &#x27;)[1]), headers, body });
+    });
+  });
+}
+
+test(&#x27;静的なパスと、パラメータ。params は引数と req.params の両方で読める&#x27;, async () =&gt; {
+  assert.equal(await (await get(&#x27;/&#x27;)).text(), &#x27;トップ&#x27;);
+  assert.deepEqual(await (await get(&#x27;/users/42&#x27;)).json(), { route: &#x27;user&#x27;, params: { id: &#x27;42&#x27; }, reqParams: { id: &#x27;42&#x27; } });
+});
+
+test(&#x27;登録した順ではなく、具体的なものが選ばれる&#x27;, async () =&gt; {
+  assert.deepEqual(await (await get(&#x27;/users/me&#x27;)).json(), { route: &#x27;me&#x27; });
+});
+
+test(&#x27;同じパスでも、メソッドで選ぶ&#x27;, async () =&gt; {
+  assert.deepEqual(await (await get(&#x27;/users/me&#x27;, { method: &#x27;DELETE&#x27; })).json(), { route: &#x27;delete&#x27;, id: &#x27;me&#x27; });
+  const r = await get(&#x27;/items&#x27;, { method: &#x27;POST&#x27; });
+  assert.equal(r.status, 201);
+});
+
+test(&#x27;* とクエリ。req.pathname と req.query&#x27;, async () =&gt; {
+  assert.deepEqual(await (await get(&#x27;/files/a/b.txt&#x27;)).json(), { rest: &#x27;a/b.txt&#x27; });
+  assert.deepEqual(await (await get(&#x27;/search?q=a+b&amp;q=%E3%81%82&#x27;)).json(), { pathname: &#x27;/search&#x27;, q: [&#x27;a b&#x27;, &#x27;あ&#x27;] });
+});
+
+test(&#x27;どれにもあてはまらなければ 404&#x27;, async () =&gt; {
+  const r = await get(&#x27;/nothing&#x27;);
+  assert.equal(r.status, 404);
+  assert.match(r.headers.get(&#x27;content-type&#x27;), /application\/json/);
+});
+
+test(&#x27;パスはあるがメソッドが違えば 405 と Allow&#x27;, async () =&gt; {
+  const r = await get(&#x27;/users/42&#x27;, { method: &#x27;PUT&#x27; });
+  assert.equal(r.status, 405);
+  assert.equal(r.headers.get(&#x27;allow&#x27;), &#x27;GET, HEAD, DELETE, OPTIONS&#x27;);
+  const r2 = await get(&#x27;/items&#x27;, { method: &#x27;DELETE&#x27; });
+  assert.equal(r2.headers.get(&#x27;allow&#x27;), &#x27;GET, HEAD, POST, OPTIONS&#x27;);
+});
+
+test(&#x27;HEAD は GET のハンドラで答える。本文は無い&#x27;, async () =&gt; {
+  calls.length = 0;
+  const r = await get(&#x27;/head-check&#x27;, { method: &#x27;HEAD&#x27; });
+  assert.equal(r.status, 200);
+  assert.equal(await r.text(), &#x27;&#x27;);
+  assert.deepEqual(calls, [&#x27;HEAD&#x27;]);
+});
+
+test(&#x27;OPTIONS は、ハンドラが無くても 204 と Allow を返す&#x27;, async () =&gt; {
+  const r = await get(&#x27;/items&#x27;, { method: &#x27;OPTIONS&#x27; });
+  assert.equal(r.status, 204);
+  assert.equal(r.headers.get(&#x27;allow&#x27;), &#x27;GET, HEAD, POST, OPTIONS&#x27;);
+  assert.equal((await get(&#x27;/nothing&#x27;, { method: &#x27;OPTIONS&#x27; })).status, 404);
+});
+
+test(&#x27;最後の / だけが違うなら 308 で案内する。クエリは残す&#x27;, async () =&gt; {
+  const r = await get(&#x27;/items/?page=2&#x27;);
+  assert.equal(r.status, 308);
+  assert.equal(r.headers.get(&#x27;location&#x27;), &#x27;/items?page=2&#x27;);
+  const r2 = await get(&#x27;/files&#x27;);
+  assert.equal(r2.status, 308);
+  assert.equal(r2.headers.get(&#x27;location&#x27;), &#x27;/files/&#x27;);
+});
+
+test(&#x27;壊れた %xx は 400&#x27;, async () =&gt; {
+  const r = await get(&#x27;/users/%E0%A4%A&#x27;);
+  assert.equal(r.status, 400);
+});
+
+test(&#x27;&quot;//evil.com/...&quot; を別のホストとして読まない。別のサイトへ案内しない&#x27;, async () =&gt; {
+  const r = await raw(&#x27;//evil.com/users/me&#x27;);
+  assert.equal(r.status, 404); // /users/me として扱わない
+  const r2 = await raw(&#x27;//evil.com/&#x27;);
+  assert.notEqual(r2.status, 308);
+  assert.equal(r2.headers.location, undefined);
+});
+
+test(&#x27;&quot;/&quot; で始まらない対象（http://... や *）は 400&#x27;, async () =&gt; {
+  assert.equal((await raw(&#x27;http://localhost/users/me&#x27;)).status, 400);
+  assert.equal((await raw(&#x27;*&#x27;, &#x27;OPTIONS&#x27;)).status, 400);
+});
+
+test(&#x27;/a/../users/me のような書き方は、URL の決まりどおりに直してから選ぶ&#x27;, async () =&gt; {
+  const r = await raw(&#x27;/a/../users/me&#x27;);
+  assert.equal(r.status, 200);
+  assert.deepEqual(JSON.parse(r.body), { route: &#x27;me&#x27; });
+});
+
+test(&#x27;ハンドラの失敗は、そのまま外に伝わる（createApp が 500 にする）&#x27;, async () =&gt; {
+  assert.equal((await get(&#x27;/boom&#x27;)).status, 500);
+});</pre></div></details></div>
+<div class="sample" id="f-exercises-split-path-mjs"><h4>exercises/split-path.mjs</h4><pre class="code js" data-cap="exercises/split-path.mjs">// 練習問題1: パスをセグメントに分けて、%xx を戻す関数 splitPath を作ってください。
+// 要件は README にあります。
+// 確かめ方: node --test split-path.test.mjs
+
+export function splitPath(pathname) {
+  // ここを書く
+}</pre></div>
+<div class="sample" id="f-exercises-split-path-test-mjs"><h4>exercises/split-path.test.mjs</h4><pre class="code js" data-cap="exercises/split-path.test.mjs">// 練習問題1 用: split-path.mjs のテスト
+// 使い方: node --test split-path.test.mjs
+//   模範解答を試す: MODULE=../solutions/split-path.mjs node --test split-path.test.mjs
+import { test } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import path from &#x27;node:path&#x27;;
+import { pathToFileURL } from &#x27;node:url&#x27;;
+
+const { splitPath } = await import(pathToFileURL(path.resolve(import.meta.dirname, process.env.MODULE ?? &#x27;./split-path.mjs&#x27;)).href);
+
+test(&#x27;/ で分けた配列を返す&#x27;, () =&gt; {
+  assert.deepEqual(splitPath(&#x27;/api/tasks/42&#x27;), [&#x27;api&#x27;, &#x27;tasks&#x27;, &#x27;42&#x27;]);
+});
+
+test(&#x27;/ だけなら空の配列&#x27;, () =&gt; {
+  assert.deepEqual(splitPath(&#x27;/&#x27;), []);
+});
+
+test(&#x27;最後の / や、続いた // の間の空の部分は入れない&#x27;, () =&gt; {
+  assert.deepEqual(splitPath(&#x27;/users/42/&#x27;), [&#x27;users&#x27;, &#x27;42&#x27;]);
+  assert.deepEqual(splitPath(&#x27;/a//b&#x27;), [&#x27;a&#x27;, &#x27;b&#x27;]);
+});
+
+test(&#x27;%xx をセグメントごとに戻す&#x27;, () =&gt; {
+  assert.deepEqual(splitPath(&#x27;/tags/%E3%81%AD%E3%81%93&#x27;), [&#x27;tags&#x27;, &#x27;ねこ&#x27;]);
+  assert.deepEqual(splitPath(&#x27;/q/a%20b&#x27;), [&#x27;q&#x27;, &#x27;a b&#x27;]);
+});
+
+test(&#x27;%2F は、分けた後で戻すので、1つのセグメントのまま&#x27;, () =&gt; {
+  assert.deepEqual(splitPath(&#x27;/files/a%2Fb.txt&#x27;), [&#x27;files&#x27;, &#x27;a/b.txt&#x27;]);
+});
+
+test(&#x27;パスの + は + のまま&#x27;, () =&gt; {
+  assert.deepEqual(splitPath(&#x27;/c/a+b&#x27;), [&#x27;c&#x27;, &#x27;a+b&#x27;]);
+});
+
+test(&#x27;%xx の形が壊れていたら null（例外を投げない）&#x27;, () =&gt; {
+  assert.equal(splitPath(&#x27;/bad/%E0%A4%A&#x27;), null);
+  assert.equal(splitPath(&#x27;/bad/%zz&#x27;), null);
+});</pre></div>
+</article>
+</section>
+  </main>
+</div>
+
+<script src="../../../html-assets/course.js"></script>
+<script src="../../../html-assets/js-lab.js"></script>
+<script src="ch18.js"></script>
+</body>
+</html>

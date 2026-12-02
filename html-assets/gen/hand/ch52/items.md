@@ -1,0 +1,2 @@
+- 図: セッション固定と、ログインのときの `regenerate`（3節の後。1つずつ進める）
+- 動かす: `samples/jwt.ts`・`try-jwt.ts` を、ページの中の TypeScript で動かす（6.1節の後）。`createHmac`・`timingSafeEqual`・`Buffer` の base64url は、このページのための写し（300 通りの入力で Node.js と同じ結果になることを確かめた）。出力は Node.js と同じ

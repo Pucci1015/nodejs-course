@@ -1,0 +1,1 @@
+- 動かす: クエリを組み立てて `toSQL()` で送る SQL を見る（4節の後）。教材と同じ drizzle-orm 0.45.4 をページの中で動かし（`html-assets/vendor/drizzle.js`）、データベースにはつながない `drizzle.mock()` を使います。出力は Node.js で動かしたものと同じであることを確かめました

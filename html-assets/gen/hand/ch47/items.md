@@ -1,0 +1,1 @@
+- 図: `/tasks` を開いたときに、`layout.tsx`・`loading.tsx`・`page.tsx` が組み合わさって流れる順（5節の後。1つずつ進める）

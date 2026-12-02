@@ -1,0 +1,2325 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<!-- この HTML は ch52-session-token の README.md・exercises・solutions・samples から作ったものです。
+     中身を直すときは、まず Markdown とコードを直し、HTML にも同じ変更を入れてください（html/README.md）。
+     共通の見た目と動きは ../../../html-assets/、この章だけのものは ch52.css・ch52.js にあります。 -->
+<title>第52章 セッションとトークン</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+JP:wght@400;500;700&family=JetBrains+Mono:wght@400;600&display=swap">
+
+<link rel="stylesheet" href="../../../html-assets/course.css">
+<link rel="stylesheet" href="ch52.css">
+</head>
+<body>
+<header class="top">
+  <div class="top-inner">
+    <div class="crumb">第10部 認証とセキュリティ ／ ch52-session-token</div>
+    <div class="title-row">
+      <h1>第52章 セッションとトークン</h1>
+      <div class="progress" title="「やった」「できた」に付けた印の数（このブラウザにだけ保存されます）">
+        <span class="bar"><i id="prog-bar"></i></span><span id="prog-text">0 / 0</span>
+      </div>
+    </div>
+    <nav class="tabs" aria-label="ページの切り替え">
+      <a href="#text" data-tab="text">本文</a>
+      <a href="#exercises" data-tab="exercises">練習問題と解答</a>
+      <a href="#samples" data-tab="samples">サンプルのコード</a>
+    </nav>
+  </div>
+</header>
+
+<div class="wrap">
+  <div class="toc-col">
+    <button class="btn toc-toggle" id="toc-toggle" aria-expanded="false" aria-controls="toc">目次を開く</button>
+    <nav class="toc" id="toc" aria-label="目次"><ol id="toc-list"></ol></nav>
+  </div>
+  <main>
+<section class="view" id="view-text" data-view="text">
+<article>
+<h2 id="intro" data-toc="はじめに">はじめに</h2>
+<p class="lead">第51章で、パスワードを確かめられるようになりました。でも HTTP は、前のリクエストを覚えていません。ログインした後のリクエストで「この人は alice だ」と分かるようにするには、ブラウザに何かを持たせて、毎回送ってもらう必要があります。この章では、その2つのやり方、<strong>サーバのセッション</strong>（Cookie には ID だけ）と<strong>トークン</strong>（JWT。中身を署名して持たせる）を、自分で動かして比べます。あわせて、Cookie の属性、セッション固定、CSRF への備えを確かめます。</p>
+<div class="tbl"><table><tr><th>項目</th><th>内容</th></tr><tr><td>所要時間の目安</td><td>5〜6時間</td></tr><tr><td>前提</td><td>第51章、第4部 第22章（Cookie とセッションを自作）、第2部 第7章（Cookie の属性）・第8章（HMAC）、第5部 第24章（express-session の設定）、第6部 第34章（セッションを Redis に）</td></tr><tr><td>この章のゴール</td><td>サーバのセッションとトークンの違いを、保存場所・取り消し・大きさで説明できる / express-session でログイン・ログアウトを書き、<code>curl</code> で Cookie の動きを確かめられる / <code>HttpOnly</code>・<code>Secure</code>・<code>SameSite</code>・<code>__Host-</code> の役目を説明できる / ログインのときにセッションの ID を作り直す理由を説明できる / <code>SameSite</code> と <code>Origin</code> の確かめで CSRF に備えられる / JWT の3つの部分を読み、HS256 の署名を自分で作って確かめられる / JWT を使うときの注意（alg、期限、取り消せない、置き場所）を説明できる</td></tr></table></div>
+<div class="tbl"><table><tr><th>フォルダ</th><th>中身</th></tr><tr><td><a href="#samples">samples/</a></td><td>本文で書くプログラムの完成形</td></tr><tr><td><a href="#exercises">exercises/</a></td><td>練習問題（テストで確かめる）</td></tr><tr><td><a href="#exercises">solutions/</a></td><td>模範解答</td></tr></table></div>
+<div class="note">
+<span class="note-title">このページの使い方</span>
+<ul>
+<li>このページは、章の <code>README.md</code>・練習問題・模範解答・サンプルを1つにまとめ、<strong>動く図</strong>、<strong>試せる部品</strong>、<strong>実行結果の再生</strong>を足したものです。黒い枠の「ターミナル」は、<b>▶ 動かす</b>を押すと、コマンドを打って結果が出る様子を再生します。本物ではないので、<strong>実際の Mac のターミナルでも必ず打ってください</strong>。</li>
+<li>「手を動かす」と練習問題には印（<b>やった</b> / <b>できた</b>）を付けられます。印はこのブラウザにだけ保存されます。</li>
+<li>「式と結果」の表は、<b>予想してから押す</b>で結果が出ます。先に自分で予想するか、REPL に打ってから押してください。</li>
+<li>点線が付いた語に触れると、短い説明が出ます。上のタブの「用語集」で一覧を見られます。</li>
+<li>広い画面では、タブの右の<b>本文と並べて見る</b>で、左に本文、右に練習問題を並べられます。</li>
+</ul>
+</div>
+<div class="note tip"><span class="note-title">読み方</span><ul><li>この章のコマンドは、<code>~/dev/part10/ch52-session-token/</code> で実行します（第10部のフォルダのコピーは、第51章の最初に作りました）。手を動かして作るファイルは、このフォルダの直下に作ります。
+<pre class="code sh">$ cd ~/dev/part10/ch52-session-token</pre></li><li>ポート <strong>9627</strong> を使います（2・5・8節。同時には1つだけ動かします）。</li><li>2節の <code>session-app.ts</code> は、第51章 3節の <code>password.ts</code> を使います。このフォルダの直下にコピーしてから始めます: <code>cp samples/password.ts .</code></li><li>6・7節の JWT は、ほかの節と離れています。時間が無ければ、6節の「手を動かす」と7節の表だけを読んでもかまいません。</li></ul></div>
+<h3 id="later">この章で学ぶことを、後でどこで使うか</h3>
+<div class="tbl"><table><tr><th>この章で学ぶこと</th><th>後で使う場面</th></tr><tr><td>express-session でログイン・ログアウト（2節）</td><td>第53章（メールの確認の後にログイン）、成果物（ログインの API）</td></tr><tr><td>Cookie の属性とセッション固定（3節）</td><td>第55章（総点検）、第12部（HTTPS の本番で <code>Secure</code>・<code>trust proxy</code>）</td></tr><tr><td><code>requireAuth</code> とセッションの終わり（4節）</td><td>成果物（<code>/api/tasks</code> をログインした人だけに）</td></tr><tr><td>CSRF への備え（5節）</td><td>第54章（OAuth の <code>state</code>）、第55章、成果物</td></tr><tr><td>JWT の作りと確かめ方（6・7節）</td><td>第54章（OpenID Connect の ID トークンは JWT）</td></tr><tr><td>ほかの端末のセッションを消す（8節）</td><td>第53章（パスワードの再設定の後）、成果物</td></tr></table></div>
+<h2 id="s1" data-toc="1. ログインした状態を、どこに置くか">1. ログインした状態を、どこに置くか</h2>
+<p>HTTP のリクエストは、1つずつ独立しています（第2部 第6章）。ログインした後のリクエストで「だれか」を分かるようにするには、ログインのときに、ブラウザに何かを渡して、次から毎回送ってもらいます。渡すものには、大きく2つの考え方があります。</p>
+<div class="tbl"><table><tr><th></th><th>サーバのセッション</th><th>トークン（JWT など）</th></tr><tr><td>ブラウザが持つもの</td><td>ランダムな <strong>ID</strong> だけ（と、改ざんを防ぐ署名）</td><td>「だれか・いつまで有効か」の<strong>中身</strong>と、その署名</td></tr><tr><td>中身の置き場所</td><td>サーバ（メモリ・Redis・データベース）</td><td>トークンの中</td></tr><tr><td>サーバが毎回すること</td><td>ID で保存場所を引く</td><td>署名と期限を計算で確かめる（保存場所を引かない）</td></tr><tr><td>ログアウト・取り消し</td><td>保存場所から消せば、その時点で使えない</td><td>期限まで使える（消す仕組みを別に作る必要がある）</td></tr><tr><td>向いている所</td><td>ブラウザの画面とその API（この教材のアプリ）</td><td>別の会社・別のサービスに「だれか」を伝える（第54章の ID トークン）、サービスの間の呼び出し</td></tr></table></div>
+<p>第4部 第22章では、サーバのセッションを <code>node:http</code> だけで自作しました（<code>SessionStore</code>・<code>withSession</code>）。この章では、同じことを <strong>express-session</strong> でします。</p>
+<p><strong>Flask では</strong>: Flask の <code>session</code> は、中身（辞書）を JSON にして署名し、Cookie にそのまま入れます（itsdangerous というライブラリが署名します）。サーバには何も保存しません。つまり、上の表の「トークン」に近い作りです。中身は base64 なのでだれでも読めますが、署名があるので書き換えられません。Flask-Login は、この <code>session</code> にユーザーの id を入れて、ログインした状態を覚えます。サーバに保存したいときは、Flask-Session という拡張を使います。</p>
+<h2 id="s2" data-toc="2. express-session でログインを覚える">2. express-session でログインを覚える</h2>
+<h3 id="s2-1">2.1 手を動かす: ログインと「自分」を返す API</h3>
+<p><code>session-app.ts</code> を作ります。第51章 5節の登録・ログインの API から、ログインだけを取り出して、セッションを足したものです。まず、セッションを使う準備と、ログインまで書きます。</p>
+<pre class="code js" data-cap="TypeScript">import express from &#x27;express&#x27;;
+import session from &#x27;express-session&#x27;;
+import { z } from &#x27;zod&#x27;;
+import { hashPassword, verifyPassword } from &#x27;./password.ts&#x27;;
+
+// req.session に入れる値の型を、express-session の型に足す（宣言のマージ。第7部 第37章 5.2節）
+declare module &#x27;express-session&#x27; {
+  interface SessionData {
+    userId: number;
+  }
+}
+
+const Credentials = z.object({
+  email: z.string().trim().toLowerCase().pipe(z.email()),
+  password: z.string().min(1).max(256),
+});
+const DUMMY_HASH = await hashPassword(&#x27;dev-only-dummy-password&#x27;);
+
+// 試しやすいように、alice を最初から登録しておく
+const users = new Map([
+  [&#x27;alice@example.com&#x27;, { id: 1, email: &#x27;alice@example.com&#x27;, passwordHash: await hashPassword(&#x27;neko-to-inu-to-tori&#x27;) }],
+]);
+
+const app = express();
+app.use(express.json());
+app.use(
+  session({
+    name: &#x27;sid&#x27;,
+    secret: process.env.SESSION_SECRET ?? &#x27;dev-only-session-secret-change-me&#x27;,
+    resave: false,
+    saveUninitialized: false,
+    cookie: { httpOnly: true, sameSite: &#x27;lax&#x27;, secure: process.env.NODE_ENV === &#x27;production&#x27;, maxAge: 7 * 24 * 60 * 60 * 1000 },
+  }),
+);
+
+app.post(&#x27;/api/login&#x27;, async (req, res) =&gt; {
+  const parsed = Credentials.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ detail: &#x27;email と password を送ってください&#x27; });
+  const user = users.get(parsed.data.email);
+  const ok = await verifyPassword(user?.passwordHash ?? DUMMY_HASH, parsed.data.password);
+  if (user === undefined || !ok) return res.status(401).json({ detail: &#x27;メールアドレスかパスワードが違います&#x27; });
+
+  // ログインの前に、セッションの ID を作り直す（3.2節）
+  req.session.regenerate((err) =&gt; {
+    if (err) return res.status(500).json({ detail: &#x27;ログインできませんでした&#x27; });
+    req.session.userId = user.id;
+    res.json({ id: user.id, email: user.email });
+  });
+});</pre>
+<p><code>session({...})</code> の設定を1つずつ見ます（第5部 第24章でも見ました）。</p>
+<div class="tbl"><table><tr><th>設定</th><th>意味</th><th>なぜこの値か</th></tr><tr><td><code>name: &#x27;sid&#x27;</code></td><td>Cookie の名前</td><td>既定の <code>connect.sid</code> は「Express を使っている」と教えてしまう</td></tr><tr><td><code>secret</code></td><td>Cookie に付ける署名の鍵</td><td>ID を書き換えられないように。本番では環境変数から、32文字以上のランダムな値（第4部 第22章）</td></tr><tr><td><code>resave: false</code></td><td>中身が変わっていなければ、保存し直さない</td><td>同時のリクエストで、片方の書き込みが消えるのを防ぐ</td></tr><tr><td><code>saveUninitialized: false</code></td><td>何も入れていないセッションは作らない</td><td>ログインするまで Cookie を出さない。見るだけの人の分を保存しない</td></tr><tr><td><code>cookie</code></td><td>Cookie の属性</td><td>3節</td></tr></table></div>
+<p><code>req.session</code> は、リクエストごとにサーバが保存場所から読み出した「その人の箱」です。値を入れると、応答を返すときに express-session が保存します。</p>
+<p>続けて、「自分」を返す API とログアウトを足し、最後に起動します。</p>
+<pre class="code js" data-cap="TypeScript">app.get(&#x27;/api/me&#x27;, (req, res) =&gt; {
+  if (req.session.userId === undefined) return res.status(401).json({ detail: &#x27;ログインしてください&#x27; });
+  const user = [...users.values()].find((u) =&gt; u.id === req.session.userId);
+  res.json({ id: user?.id, email: user?.email });
+});
+
+app.post(&#x27;/api/logout&#x27;, (req, res) =&gt; {
+  // サーバのセッションを消し、ブラウザの Cookie も消してもらう
+  req.session.destroy((err) =&gt; {
+    if (err) return res.status(500).json({ detail: &#x27;ログアウトできませんでした&#x27; });
+    res.clearCookie(&#x27;sid&#x27;);
+    res.status(204).end();
+  });
+});
+
+app.listen(9627, &#x27;127.0.0.1&#x27;, () =&gt; console.log(&#x27;http://127.0.0.1:9627&#x27;));</pre>
+<div class="sim" data-sim="te-s2-1-1"></div>
+<p>（完成形は <a href="#f-samples-session-app-ts">samples/session-app.ts</a> です。4節の <code>requireAuth</code> を先に入れた形になっています。うまく動かないときは比べてください。）</p>
+<h3 id="s2-2">2.2 手を動かす: curl に Cookie を覚えさせる</h3>
+<p>ブラウザの代わりに、<code>curl</code> で試します。別のターミナルを開きます。<code>curl</code> の新しいオプションは2つです。</p>
+<div class="tbl"><table><tr><th>オプション</th><th>意味</th></tr><tr><td><code>-c ファイル</code></td><td>応答の <code>Set-Cookie</code> を、ファイルに書き出す（cookie jar）</td></tr><tr><td><code>-b ファイル</code></td><td>ファイルの Cookie を、リクエストの <code>Cookie</code> ヘッダに付けて送る</td></tr></table></div>
+<p>ほかは前に使ったものです（<code>-s</code> 進み具合を出さない、<code>-i</code> 応答のヘッダも出す、<code>-H</code> ヘッダを足す、<code>-d</code> ボディを送る（POST になる）、<code>-X</code> メソッドを決める）。</p>
+<div class="sim" data-sim="te-s2-2-1"></div>
+<p>（<code>\</code> は「次の行に続く」の印です。ID・日時は、毎回違います。）</p>
+<p><code>Set-Cookie</code> の値を読みます。<code>%3A</code> は <code>:</code> を URL の形にしたものです。</p>
+<div class="tbl"><table><tr><th>部分</th><th>意味</th></tr><tr><td><code>s:</code></td><td>「署名付き」の印</td></tr><tr><td><code>n3ogbMB6URCuit05-1Y62tZno2c--hvD</code></td><td>セッションの ID（ランダムな 24 バイト）。サーバの保存場所を引くキー</td></tr><tr><td><code>.FA8Xiy…</code></td><td>ID の HMAC-SHA256 の署名（<code>secret</code> で計算。第4部 第22章の <code>sign</code> と同じ考え方）</td></tr><tr><td><code>Expires=…</code></td><td><code>maxAge</code> の 7 日後。これが無い Cookie は、ブラウザを閉じると消える</td></tr></table></div>
+<p><code>cookies.txt</code> も見てみます（<code>cat</code> はファイルの中身を出すコマンド）。</p>
+<div class="sim" data-sim="te-s2-2-2"></div>
+<p>Cookie の中には、alice のメールアドレスも、ユーザーの id も入っていません。<strong>ID だけ</strong>です。<code>userId: 1</code> は、サーバのメモリの中にあります。</p>
+<h3 id="s2-3">2.3 手を動かす: ログアウトした後の Cookie</h3>
+<p>ログアウトする前の Cookie を <code>old.txt</code> に取っておき、ログアウトしてから、取っておいた Cookie で試します（<code>cp</code> はファイルをコピーするコマンド）。</p>
+<div class="sim" data-sim="te-s2-3-1"></div>
+<ul><li><code>clearCookie</code> は、値が空で、期限が過去（1970年）の <code>Set-Cookie</code> を送ります。ブラウザは、これを見て Cookie を消します。</li><li>大事なのは2つ目です。盗まれた Cookie（<code>old.txt</code>）を送っても、<strong>サーバの保存場所から消えている</strong>ので、ログインした状態に戻りません。これがサーバのセッションの強みです（7節で JWT と比べます）。</li></ul>
+<p><code>Ctrl+C</code> でサーバを止めます。</p>
+<div class="note"><p><strong>MemoryStore は開発用です。</strong> express-session の既定の保存場所（MemoryStore）は、プロセスのメモリです。再起動すると全員がログアウトし、サーバを2台にすると共有できず、古いセッションを消す仕組みも弱いので、本番では使いません（起動するとき、本番では警告が出ます）。本番では Redis（connect-redis。第6部 第34章 5節で自作したものと同じ考え方）や、PostgreSQL（connect-pg-simple、または自分で書く store）を使います。成果物では PostgreSQL の表に保存します。</p></div>
+<h2 id="s3" data-toc="3. Cookie の属性とセッション固定">3. Cookie の属性とセッション固定</h2>
+<h3 id="s3-1">3.1 属性の意味</h3>
+<p>2.2節の <code>Set-Cookie</code> に付いていた属性と、本番で足すものです（第2部 第7章、第4部 第22章）。</p>
+<div class="tbl"><table><tr><th>属性</th><th>意味</th><th>何を防ぐか</th></tr><tr><td><code>HttpOnly</code></td><td>JavaScript（<code>document.cookie</code>）から読めない</td><td>ページに XSS（第55章）があっても、Cookie の値を盗まれにくい</td></tr><tr><td><code>Secure</code></td><td>HTTPS のときだけ送る</td><td>途中の通信から Cookie を読まれる。開発の <code>http://127.0.0.1</code> では付けない（付けるとブラウザが送らない）</td></tr><tr><td><code>SameSite=Lax</code></td><td>ほかのサイトから始まった POST などには付けない。リンクで来た GET には付ける</td><td>CSRF（5節）の多く</td></tr><tr><td><code>Path=/</code></td><td>どのパスに送るか</td><td></td></tr><tr><td><code>Expires</code>・<code>Max-Age</code></td><td>いつまで覚えるか</td><td>無ければ、ブラウザを閉じるまで</td></tr><tr><td>名前の <code>__Host-</code></td><td>「<code>Secure</code>・<code>Path=/</code>・<code>Domain</code> なし」のときだけ受け取る</td><td>ほかのサブドメインから、同じ名前の Cookie を上書きされる</td></tr></table></div>
+<p><code>SameSite</code> の3つの値も表にします。</p>
+<div class="tbl"><table><tr><th>値</th><th>ほかのサイトからのリンク（GET）</th><th>ほかのサイトからのフォームの POST・<code>fetch</code></th><th>使う所</th></tr><tr><td><code>Strict</code></td><td>送らない（リンクで来ると、ログインしていない画面になる）</td><td>送らない</td><td>銀行の振込のように、特に大事な Cookie</td></tr><tr><td><code>Lax</code></td><td>送る</td><td>送らない</td><td>ログインのセッション（ふつうはこれ。今のブラウザの既定）</td></tr><tr><td><code>None</code></td><td>送る</td><td>送る（<code>Secure</code> が必要）</td><td>ほかのサイトに埋め込まれる部品</td></tr></table></div>
+<h3 id="s3-2">3.2 セッション固定と <code>regenerate</code></h3>
+<p><strong>セッション固定</strong>（session fixation）は、攻撃する人が、自分の知っている ID を、相手のブラウザに持たせておく攻撃です。相手がその ID のままログインすると、攻撃する人も同じ ID で「ログインした相手」になれます。</p>
+<p>防ぎ方は、<strong>ログインしたら、ID を新しく作り直す</strong>ことです。<code>req.session.regenerate</code> は、今のセッションを消して、新しい ID のセッションを作ります。</p>
+<h3 id="s3-3">3.3 手を動かす: ID が変わることを確かめる</h3>
+<p>もう一度 <code>node session-app.ts</code> で起動し、別のターミナルで、1回目のログインの Cookie（<code>a.txt</code>）を持ったまま、もう1回ログインして（<code>b.txt</code>）、ID を比べます。</p>
+<div class="sim" data-sim="te-s3-3-1"></div>
+<p>（<code>grep 文字列 ファイル</code> は、その文字列を含む行だけを出すコマンドです。第1部 第1章。長い所は <code>…</code> で省略しています。）</p>
+<p>前の ID を送っても、ログインした後は別の ID になりました。<code>regenerate</code> を消して試すと、同じ ID のままになります（試したら、元に戻してください）。</p>
+<div class="note"><p>同じ理由で、<strong>権限が変わるとき</strong>（管理者の画面に入る、パスワードを変える）にも、ID を作り直します。</p></div>
+<div class="fig stepper" id="fixation-fig">
+  <div class="fig-title"><span>セッション固定を、ログインのときの regenerate で防ぐ</span><span class="steps"></span></div>
+  <div class="lanes">
+    <div class="lane"><div class="lane-h">ブラウザ（alice）</div>
+      <span class="ev c" data-s="1">Cookie sid=A を持っている（ログインの前）</span>
+      <span class="ev c" data-s="2">POST /login（正しいパスワード）</span>
+      <span class="ev good" data-s="4">Set-Cookie: sid=B を受け取る</span>
+    </div>
+    <div class="lane"><div class="lane-h">サーバ（express-session）</div>
+      <span class="ev s" data-s="3">req.session.regenerate() → A を消し、新しい B を作る</span>
+      <span class="ev s" data-s="4">B に userId を入れて save</span>
+      <span class="ev bad" data-s="5">A で来たリクエスト → 知らない ID なのでログインしていない</span>
+    </div>
+    <div class="lane"><div class="lane-h">regenerate しなかったら</div>
+      <span class="ev bad" data-s="5">A のまま userId が入り、A を知っている人もログインした状態になる</span>
+    </div>
+  </div>
+  <div class="caption"></div>
+  <ol class="caps" hidden>
+    <li>ログインの前から、ブラウザはセッションの ID（ここでは A）を持っていることがあります。A は、ほかの人が前もって決めて、持たせたものかもしれません。</li>
+    <li>alice が正しいパスワードでログインします。</li>
+    <li>サーバは、ログインに成功したら <code>req.session.regenerate()</code> で、今のセッションを消して新しい ID（B）を作ります。</li>
+    <li>新しいセッション B にユーザーの id を入れて保存し、<code>Set-Cookie</code> で B を渡します。</li>
+    <li>A はもう使えません。もし作り直さなければ、A を知っている人も alice としてログインした状態になります（セッション固定）。</li>
+  </ol>
+</div>
+<h2 id="s4" data-toc="4. ログインしている人だけを通す">4. ログインしている人だけを通す</h2>
+<h3 id="s4-1">4.1 手を動かす: <code>requireAuth</code></h3>
+<p>ログインが必要な API ごとに <code>if (req.session.userId === undefined)</code> を書くと、書き忘れが起きます。ミドルウェア（第5部 第24章）にまとめます。<code>session-app.ts</code> に足します。</p>
+<pre class="code js" data-cap="TypeScript">import type { RequestHandler } from &#x27;express&#x27;; // ファイルの先頭の import に足す
+
+/** ログインしていなければ 401 で止める */
+export const requireAuth: RequestHandler = (req, res, next) =&gt; {
+  if (req.session.userId === undefined) {
+    res.status(401).json({ detail: &#x27;ログインしてください&#x27; });
+    return;
+  }
+  next();
+};</pre>
+<p><code>/api/me</code> を <code>app.get(&#x27;/api/me&#x27;, requireAuth, (req, res) =&gt; { … })</code> に変え、中の <code>if</code> を消します。動きは同じです。</p>
+<p>ミドルウェアで見つけた値を、後の処理に渡したいときは、<code>res.locals</code> を使います。<code>res.locals</code> は、1つのリクエストの間だけ使える、何でも入れてよいオブジェクトです。たとえば、<code>requireAuth</code> の中でユーザーを探して <code>res.locals.user = user</code> と入れておけば、後の処理は <code>res.locals.user</code> で読めます（練習問題3）。成果物では、<code>/api/tasks</code> の Router の前に <code>requireAuth</code> を置き、タスクの API をまとめてログインした人だけにします。</p>
+<h3 id="s4-2">4.2 セッションをいつ終わらせるか</h3>
+<p><code>maxAge</code> は「ブラウザが Cookie をいつまで覚えるか」です。サーバの側でも、次の2つの時間で、セッションを終わらせます。</p>
+<div class="tbl"><table><tr><th>時間</th><th>意味</th><th>目安（OWASP）</th></tr><tr><td>使っていない時間（idle timeout）</td><td>最後のリクエストから、どれだけたったか</td><td>大事なアプリは 2〜5 分、ふつうは 15〜30 分</td></tr><tr><td>ログインしてからの時間（absolute timeout）</td><td>使い続けていても、ログインし直してもらうまで</td><td>4〜8 時間〜数日（アプリによる）</td></tr></table></div>
+<p>express-session の <code>rolling: true</code> は、リクエストのたびに Cookie の期限を延ばします（使っていない時間の Cookie 版）。ログインしてからの時間は、express-session には無いので、ログインの時刻を <code>req.session</code> に入れて、自分で確かめます（練習問題7）。</p>
+<h2 id="s5" data-toc="5. CSRF に備える">5. CSRF に備える</h2>
+<h3 id="s5-1">5.1 CSRF とは</h3>
+<p><strong>CSRF</strong>（Cross-Site Request Forgery）は、ログインしている人のブラウザに、ほかのサイトから、リクエストを送らせる攻撃です（第2部 第10章 6.1節、第4部 第22章）。ブラウザは、行き先のサイトの Cookie を自動で付けるので、サーバからは「本人が送った」ように見えます。</p>
+<div class="tbl"><table><tr><th>備え</th><th>何をするか</th><th>この教材</th></tr><tr><td>GET で書き換えない</td><td>状態を変えるのは POST・PATCH・DELETE だけにする</td><td>第2部から</td></tr><tr><td><code>SameSite=Lax</code></td><td>ほかのサイトから始まった POST には Cookie を付けない</td><td>3節</td></tr><tr><td><code>Origin</code> を確かめる</td><td>書き換えのリクエストの <code>Origin</code> ヘッダが、自分のサイトか確かめる</td><td>この節</td></tr><tr><td>CSRF トークン</td><td>フォームに、セッションと結びついたランダムな値を入れて確かめる</td><td>第4部 第22章</td></tr></table></div>
+<p><code>SameSite=Lax</code> だけでは、足りない場面があります。「サイト」は <code>example.com</code> のような登録できるドメインの単位なので、同じサイトの別のサブドメイン（<code>blog.example.com</code>）からのリクエストには Cookie が付きます。また、古いブラウザは <code>SameSite</code> を知りません。そこで、2つ目の備えとして <code>Origin</code> を確かめます。</p>
+<p>ブラウザは、POST などのリクエストに <code>Origin</code> ヘッダ（<code>https://example.com</code> のような、送ったページのオリジン）を付けます。ページの JavaScript は、この値を書き換えられません。</p>
+<h3 id="s5-2">5.2 手を動かす: <code>Origin</code> を確かめるミドルウェア</h3>
+<p><code>same-origin.ts</code> を作ります。</p>
+<pre class="code js" data-cap="TypeScript">import type { RequestHandler } from &#x27;express&#x27;;
+
+const SAFE = new Set([&#x27;GET&#x27;, &#x27;HEAD&#x27;, &#x27;OPTIONS&#x27;]);
+
+export function requireSameOrigin(allowed: readonly string[]): RequestHandler {
+  return (req, res, next) =&gt; {
+    if (SAFE.has(req.method)) return next();
+    const origin = req.get(&#x27;Origin&#x27;);
+    if (origin === undefined || !allowed.includes(origin)) {
+      res.status(403).json({ detail: &#x27;このサイトからのリクエストは受け付けません&#x27; });
+      return;
+    }
+    next();
+  };
+}</pre>
+<p>試すための小さなアプリ <code>csrf-check.ts</code> を作ります。</p>
+<pre class="code js" data-cap="TypeScript">import express from &#x27;express&#x27;;
+import { requireSameOrigin } from &#x27;./same-origin.ts&#x27;;
+
+const app = express();
+app.use(express.json());
+app.use(requireSameOrigin([&#x27;http://127.0.0.1:9627&#x27;, &#x27;http://localhost:5173&#x27;]));
+
+app.get(&#x27;/api/tasks&#x27;, (_req, res) =&gt; {
+  res.json([{ id: 1, title: &#x27;牛乳を買う&#x27; }]);
+});
+app.post(&#x27;/api/tasks&#x27;, (_req, res) =&gt; {
+  res.status(201).json({ id: 2, title: &#x27;新しいタスク&#x27; });
+});
+
+app.listen(9627, &#x27;127.0.0.1&#x27;, () =&gt; console.log(&#x27;http://127.0.0.1:9627&#x27;));</pre>
+<p><code>node csrf-check.ts</code> で起動し、別のターミナルで試します。<code>curl</code> はブラウザではないので、<code>Origin</code> を付けません。<code>-H &#x27;Origin: …&#x27;</code> で、ブラウザの代わりに付けます。</p>
+<div class="sim" data-sim="te-s5-2-1"></div>
+<div class="tbl"><table><tr><th>リクエスト</th><th>結果</th><th>理由</th></tr><tr><td>GET</td><td>通る</td><td>読むだけ（書き換えない）なので確かめない</td></tr><tr><td>POST、<code>Origin</code> なし</td><td>403</td><td>だれが送ったか分からないものは断る</td></tr><tr><td>POST、ほかのオリジン</td><td>403</td><td>自分のサイトではない</td></tr><tr><td>POST、自分のオリジン</td><td>201</td><td></td></tr></table></div>
+<ul><li><code>curl</code> のように <code>Origin</code> を付けないプログラムも、これで断られます。スマートフォンのアプリなど、ブラウザ以外から呼ぶ API は、Cookie ではなくトークン（6節）で認証し、このチェックを通さない別の道にします。</li><li><code>Origin</code> を付けない古いブラウザや、プライバシーの設定で <code>Origin</code> が <code>null</code> になる場面もあります。そのときは <code>Referer</code> ヘッダ（送ったページの URL）のオリジンで確かめる、という方法があります（練習問題5）。</li><li>今のブラウザは <code>Sec-Fetch-Site</code>（<code>same-origin</code>・<code>same-site</code>・<code>cross-site</code>）というヘッダも付けます。第55章で見ます。</li></ul>
+<div class="note"><p>第8部の画面（<code>localhost:5173</code>）は、Vite のプロキシ（第8部 第40章 5節）で API を呼びます。ブラウザから見ると同じオリジンなので、<code>Origin: http://localhost:5173</code> が付き、<code>allowed</code> に入れておけば通ります。</p></div>
+<h2 id="s6" data-toc="6. JWT（JSON Web Token）">6. JWT（JSON Web Token）</h2>
+<h3 id="s6-1">6.1 手を動かす: JWT を作って、中を見る</h3>
+<p><strong>JWT</strong>（JSON Web Token、RFC 7519）は、「中身（だれ・いつまで）」に署名を付けて、1つの文字列にしたものです。サーバのセッションと違い、サーバは何も保存しません。どう作られているかを見るために、<code>node:crypto</code> だけで作ります（本物のアプリでは、jose などのよく使われているライブラリを使います）。</p>
+<p><code>jwt.ts</code> を作ります。まず、作る側です。</p>
+<pre class="code js" data-cap="TypeScript">import { createHmac, timingSafeEqual } from &#x27;node:crypto&#x27;;
+
+/** 1つ目（ヘッダ）と2つ目（中身）は、ただの base64url の JSON。だれでも読める */
+const encode = (value: unknown) =&gt; Buffer.from(JSON.stringify(value)).toString(&#x27;base64url&#x27;);
+
+function signature(data: string, secret: string): Buffer {
+  return createHmac(&#x27;sha256&#x27;, secret).update(data).digest();
+}
+
+/** 中身に、発行した時刻（iat）と期限（exp）を足して、署名した文字列を作る */
+export function signJwt(payload: Record&lt;string, unknown&gt;, secret: string, { expiresInSec = 900, now = Date.now() } = {}) {
+  const iat = Math.floor(now / 1000);
+  const data = `${encode({ alg: &#x27;HS256&#x27;, typ: &#x27;JWT&#x27; })}.${encode({ ...payload, iat, exp: iat + expiresInSec })}`;
+  return `${data}.${signature(data, secret).toString(&#x27;base64url&#x27;)}`;
+}</pre>
+<ul><li><strong>base64url</strong> は、base64 の <code>+</code> <code>/</code> を <code>-</code> <code>_</code> に変え、最後の <code>=</code> を取ったものです。URL やヘッダにそのまま入れられます。<code>Buffer</code> の <code>toString(&#x27;base64url&#x27;)</code> で作れます。</li><li>時刻は、ミリ秒ではなく<strong>秒</strong>（UNIX 時間）で書く決まりです。</li><li><code>HS256</code> は「HMAC-SHA256 で署名した」という意味です。同じ鍵（<code>secret</code>）で作り、同じ鍵で確かめます。</li></ul>
+<p>続けて、確かめる側です。</p>
+<pre class="code js" data-cap="TypeScript">/** 確かめた中身を返す。おかしければ例外を投げる */
+export function verifyJwt(token: string, secret: string, { now = Date.now() } = {}): Record&lt;string, unknown&gt; {
+  const parts = token.split(&#x27;.&#x27;);
+  if (parts.length !== 3) throw new Error(&#x27;JWT の形ではありません&#x27;);
+  const [h = &#x27;&#x27;, p = &#x27;&#x27;, s = &#x27;&#x27;] = parts;
+  const header: unknown = JSON.parse(Buffer.from(h, &#x27;base64url&#x27;).toString());
+  // ヘッダの alg は、送ってきた人が書いたもの。信じずに、こちらが決めた HS256 だけを受け付ける
+  if (typeof header !== &#x27;object&#x27; || header === null || !(&#x27;alg&#x27; in header) || header.alg !== &#x27;HS256&#x27;) {
+    throw new Error(&#x27;alg が HS256 ではありません&#x27;);
+  }
+  const expected = signature(`${h}.${p}`, secret);
+  const actual = Buffer.from(s, &#x27;base64url&#x27;);
+  if (actual.length !== expected.length || !timingSafeEqual(actual, expected)) throw new Error(&#x27;署名が合いません&#x27;);
+  const payload: unknown = JSON.parse(Buffer.from(p, &#x27;base64url&#x27;).toString());
+  if (typeof payload !== &#x27;object&#x27; || payload === null) throw new Error(&#x27;中身がオブジェクトではありません&#x27;);
+  const claims = payload as Record&lt;string, unknown&gt;;
+  if (typeof claims.exp !== &#x27;number&#x27; || claims.exp &lt;= Math.floor(now / 1000)) throw new Error(&#x27;期限が切れています&#x27;);
+  return claims;
+}</pre>
+<p>（最後の <code>as</code> は、「オブジェクトである」ことを確かめた直後なので使っています。練習問題6では、<code>as</code> を使わない形と、失敗の理由を例外ではなく値で返す形にします。）</p>
+<p>試すファイル <code>try-jwt.ts</code> を作ります。時刻は、結果が毎回同じになるように決めた値（<code>Date.UTC</code>）を渡します。</p>
+<pre class="code js" data-cap="TypeScript">import { signJwt, verifyJwt } from &#x27;./jwt.ts&#x27;;
+
+const SECRET = &#x27;dev-only-jwt-secret-at-least-32-bytes!&#x27;;
+const token = signJwt({ sub: &#x27;1&#x27;, email: &#x27;alice@example.com&#x27; }, SECRET, { now: Date.UTC(2026, 10, 18, 9, 0, 0) });
+console.log(token);
+
+// 2つ目の部分は、鍵が無くても読める
+const [, payload = &#x27;&#x27;] = token.split(&#x27;.&#x27;);
+console.log(Buffer.from(payload, &#x27;base64url&#x27;).toString());
+
+// 確かめる（期限の前）
+console.log(verifyJwt(token, SECRET, { now: Date.UTC(2026, 10, 18, 9, 5, 0) }));</pre>
+<div class="sim" data-sim="te-s6-1-1"></div>
+<p><code>.</code> で区切られた3つの部分です。</p>
+<div class="tbl"><table><tr><th>部分</th><th>中身</th><th>読めるか</th></tr><tr><td>1つ目（ヘッダ）</td><td><code>{&quot;alg&quot;:&quot;HS256&quot;,&quot;typ&quot;:&quot;JWT&quot;}</code></td><td>だれでも読める</td></tr><tr><td>2つ目（中身、<strong>クレーム</strong>）</td><td><code>sub</code>（だれ）・<code>iat</code>（発行した時刻）・<code>exp</code>（期限）など</td><td><strong>だれでも読める</strong>。秘密は入れない</td></tr><tr><td>3つ目（署名）</td><td>1つ目と2つ目を <code>.</code> でつないだ文字列の HMAC</td><td>鍵が無いと作れない</td></tr></table></div>
+<p>決まった名前のクレームの例です（RFC 7519 4.1節）。</p>
+<div class="tbl"><table><tr><th>名前</th><th>意味</th></tr><tr><td><code>sub</code></td><td>だれのトークンか（subject。ユーザーの id など。文字列にする）</td></tr><tr><td><code>iat</code></td><td>発行した時刻（issued at）</td></tr><tr><td><code>exp</code></td><td>期限（expiration）。この時刻から使えない</td></tr><tr><td><code>nbf</code></td><td>この時刻より前は使えない（not before）</td></tr><tr><td><code>iss</code></td><td>だれが発行したか（issuer）</td></tr><tr><td><code>aud</code></td><td>だれに向けたものか（audience）。受け取る側は、自分あてか確かめる</td></tr></table></div>
+<div class="fig" id="jwt-run">
+  <div class="fig-title">動かす: JWT を作って、読んで、確かめる</div>
+  <p class="fig-note">本文の <code>samples/jwt.ts</code> と <code>try-jwt.ts</code> を、ページの中の TypeScript 6.0.3 で動かします。ブラウザには <code>node:crypto</code> と <code>Buffer</code> が無いので、このページでは、<code>jwt.ts</code> が使う <code>createHmac('sha256', …)</code>・<code>timingSafeEqual</code>・<code>Buffer</code> の base64url だけを JavaScript で書き写したものを、前に足しています（300 通りの鍵と中身で、Node.js の結果と同じになることを確かめました）。出力は <code>node samples/try-jwt.ts</code> と同じです。<code>try-jwt.ts</code> の中身や鍵を変えて、署名がどう変わるかを見てください。</p>
+  <div class="runner"><textarea data-file="samples/jwt.ts" aria-label="samples/jwt.ts">// 6節: JWT（HS256）を、node:crypto だけで作る・確かめる
+// 本物のアプリでは、jose などのよく使われているライブラリを使う。ここでは、中で何をしているかを見るために自分で書く
+import { createHmac, timingSafeEqual } from 'node:crypto';
+
+/** 1つ目（ヘッダ）と2つ目（中身）は、ただの base64url の JSON。だれでも読める */
+const encode = (value: unknown) =&gt; Buffer.from(JSON.stringify(value)).toString('base64url');
+
+function signature(data: string, secret: string): Buffer {
+  return createHmac('sha256', secret).update(data).digest();
+}
+
+/** 中身に、発行した時刻（iat）と期限（exp）を足して、署名した文字列を作る */
+export function signJwt(payload: Record&lt;string, unknown&gt;, secret: string, { expiresInSec = 900, now = Date.now() } = {}) {
+  const iat = Math.floor(now / 1000);
+  const data = `${encode({ alg: 'HS256', typ: 'JWT' })}.${encode({ ...payload, iat, exp: iat + expiresInSec })}`;
+  return `${data}.${signature(data, secret).toString('base64url')}`;
+}
+
+/** 確かめた中身を返す。おかしければ例外を投げる */
+export function verifyJwt(token: string, secret: string, { now = Date.now() } = {}): Record&lt;string, unknown&gt; {
+  const parts = token.split('.');
+  if (parts.length !== 3) throw new Error('JWT の形ではありません');
+  const [h = '', p = '', s = ''] = parts;
+  const header: unknown = JSON.parse(Buffer.from(h, 'base64url').toString());
+  // ヘッダの alg は、送ってきた人が書いたもの。信じずに、こちらが決めた HS256 だけを受け付ける
+  if (typeof header !== 'object' || header === null || !('alg' in header) || header.alg !== 'HS256') {
+    throw new Error('alg が HS256 ではありません');
+  }
+  const expected = signature(`${h}.${p}`, secret);
+  const actual = Buffer.from(s, 'base64url');
+  if (actual.length !== expected.length || !timingSafeEqual(actual, expected)) throw new Error('署名が合いません');
+  const payload: unknown = JSON.parse(Buffer.from(p, 'base64url').toString());
+  if (typeof payload !== 'object' || payload === null) throw new Error('中身がオブジェクトではありません');
+  const claims = payload as Record&lt;string, unknown&gt;;
+  if (typeof claims.exp !== 'number' || claims.exp &lt;= Math.floor(now / 1000)) throw new Error('期限が切れています');
+  return claims;
+}</textarea><textarea data-file="samples/try-jwt.ts" aria-label="samples/try-jwt.ts">// 6.1節: JWT を作って、中を見て、確かめる
+import { signJwt, verifyJwt } from './jwt.ts';
+
+const SECRET = 'dev-only-jwt-secret-at-least-32-bytes!';
+const token = signJwt({ sub: '1', email: 'alice@example.com' }, SECRET, { now: Date.UTC(2026, 10, 18, 9, 0, 0) });
+console.log(token);
+
+// 2つ目の部分は、鍵が無くても読める
+const [, payload = ''] = token.split('.');
+console.log(Buffer.from(payload, 'base64url').toString());
+
+// 確かめる（期限の前）
+console.log(verifyJwt(token, SECRET, { now: Date.UTC(2026, 10, 18, 9, 5, 0) }));
+
+// 違う鍵・期限の後・中身を書き換えたもの
+const tries: [string, () =&gt; unknown][] = [
+  ['違う鍵', () =&gt; verifyJwt(token, 'dev-only-another-secret-32-bytes!!', { now: Date.UTC(2026, 10, 18, 9, 5, 0) })],
+  ['期限の後', () =&gt; verifyJwt(token, SECRET, { now: Date.UTC(2026, 10, 18, 9, 20, 0) })],
+  [
+    '中身を書き換えた',
+    () =&gt; {
+      const [h, , s] = token.split('.');
+      const changed = Buffer.from(JSON.stringify({ sub: '2', email: 'bob@example.com', exp: 9999999999 })).toString('base64url');
+      return verifyJwt(`${h}.${changed}.${s}`, SECRET, { now: Date.UTC(2026, 10, 18, 9, 5, 0) });
+    },
+  ],
+];
+for (const [label, fn] of tries) {
+  try {
+    fn();
+    console.log(label, '→ 通ってしまった');
+  } catch (err) {
+    console.log(label, '→', err instanceof Error ? err.message : err);
+  }
+}</textarea><script type="text/plain" class="prelude">// ページで動かすための、Buffer と node:crypto の一部の写し（第52章の jwt.ts・第54章の pkce.ts などが使うものだけ）。
+// 「▶ 動かす」の prelude に入れる（hand/<key>/conf.json の embed で "../../shared/crypto-lite.js"）。
+// SHA-256・HMAC は FIPS 180-4・RFC 2104 のとおりに書いたもの。出力は Node.js と同じことを確かめた
+const __K256 = new Uint32Array([
+  0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5, 0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3,
+  0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174, 0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+  0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967, 0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13,
+  0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85, 0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+  0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3, 0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208,
+  0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
+]);
+function __sha256(bytes) {
+  const len = bytes.length, total = Math.ceil((len + 9) / 64) * 64;
+  const m = new Uint8Array(total); m.set(bytes); m[len] = 0x80;
+  const dv = new DataView(m.buffer); dv.setUint32(total - 4, len * 8); dv.setUint32(total - 8, Math.floor(len / 0x20000000));
+  const H = new Uint32Array([0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19]);
+  const W = new Uint32Array(64), r = (x, n) => (x >>> n) | (x << (32 - n));
+  for (let o = 0; o < total; o += 64) {
+    for (let i = 0; i < 16; i++) W[i] = dv.getUint32(o + i * 4);
+    for (let i = 16; i < 64; i++) {
+      const s0 = r(W[i - 15], 7) ^ r(W[i - 15], 18) ^ (W[i - 15] >>> 3), s1 = r(W[i - 2], 17) ^ r(W[i - 2], 19) ^ (W[i - 2] >>> 10);
+      W[i] = (W[i - 16] + s0 + W[i - 7] + s1) >>> 0;
+    }
+    let [a, b, c, d, e, f, g, h] = H;
+    for (let i = 0; i < 64; i++) {
+      const t1 = (h + (r(e, 6) ^ r(e, 11) ^ r(e, 25)) + ((e & f) ^ (~e & g)) + __K256[i] + W[i]) >>> 0;
+      const t2 = ((r(a, 2) ^ r(a, 13) ^ r(a, 22)) + ((a & b) ^ (a & c) ^ (b & c))) >>> 0;
+      h = g; g = f; f = e; e = (d + t1) >>> 0; d = c; c = b; b = a; a = (t1 + t2) >>> 0;
+    }
+    [a, b, c, d, e, f, g, h].forEach((v, i) => { H[i] = (H[i] + v) >>> 0; });
+  }
+  const out = new Uint8Array(32); const od = new DataView(out.buffer); H.forEach((v, i) => od.setUint32(i * 4, v)); return out;
+}
+class Buffer extends Uint8Array {
+  static from(data, enc = 'utf8') {
+    if (typeof data !== 'string') return new Buffer(data);
+    if (enc === 'base64url' || enc === 'base64') {
+      const bin = atob(data.replace(/-/g, '+').replace(/_/g, '/').replace(/[^A-Za-z0-9+/]/g, '').padEnd(Math.ceil(data.length / 4) * 4, '='));
+      return new Buffer([...bin].map((ch) => ch.charCodeAt(0)));
+    }
+    return new Buffer(new TextEncoder().encode(data));
+  }
+  toString(enc = 'utf8') {
+    if (enc === 'base64url' || enc === 'base64') {
+      const b = btoa(String.fromCharCode(...this));
+      return enc === 'base64' ? b : b.replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+    }
+    if (enc === 'hex') return [...this].map((x) => x.toString(16).padStart(2, '0')).join('');
+    return new TextDecoder().decode(this);
+  }
+}
+function createHmac(alg, key) {
+  if (alg !== 'sha256') throw new Error('このページの写しは sha256 だけです');
+  let k = typeof key === 'string' ? Buffer.from(key) : key;
+  if (k.length > 64) k = __sha256(k);
+  const pad = (x) => { const p = new Uint8Array(64).fill(x); k.forEach((v, i) => { p[i] ^= v; }); return p; };
+  const parts = [];
+  return {
+    update(d) { parts.push(typeof d === 'string' ? Buffer.from(d) : d); return this; },
+    digest(enc) {
+      const msg = new Uint8Array(parts.reduce((n, p) => n + p.length, 0)); let o = 0; for (const p of parts) { msg.set(p, o); o += p.length; }
+      const inner = __sha256(new Uint8Array([...pad(0x36), ...msg]));
+      const out = new Buffer(__sha256(new Uint8Array([...pad(0x5c), ...inner])));
+      return enc ? out.toString(enc) : out;
+    },
+  };
+}
+function timingSafeEqual(a, b) {
+  if (a.length !== b.length) throw new RangeError('Input buffers must have the same byte length');
+  let d = 0; for (let i = 0; i < a.length; i++) d |= a[i] ^ b[i]; return d === 0;
+}
+function createHash(alg) {
+  if (alg !== 'sha256') throw new Error('このページの写しは sha256 だけです');
+  const parts = [];
+  return {
+    update(d) { parts.push(typeof d === 'string' ? Buffer.from(d) : d); return this; },
+    digest(enc) {
+      const msg = new Uint8Array(parts.reduce((n, p) => n + p.length, 0)); let o = 0; for (const p of parts) { msg.set(p, o); o += p.length; }
+      const out = new Buffer(__sha256(msg));
+      return enc ? out.toString(enc) : out;
+    },
+  };
+}
+// 乱数は、ブラウザの crypto.getRandomValues（Node.js の randomBytes と同じく、暗号に使える乱数）
+const randomBytes = (n) => new Buffer(crypto.getRandomValues(new Uint8Array(n)));
+const randomUUID = () => crypto.randomUUID();
+</script></div>
+</div>
+<h3 id="s6-2">6.2 手を動かす: 書き換えると、どうなるか</h3>
+<p><code>try-jwt.ts</code> に足します。違う鍵、期限の後、中身を書き換えたもの、の3つを試します。</p>
+<pre class="code js" data-cap="TypeScript">const tries: [string, () =&gt; unknown][] = [
+  [&#x27;違う鍵&#x27;, () =&gt; verifyJwt(token, &#x27;dev-only-another-secret-32-bytes!!&#x27;, { now: Date.UTC(2026, 10, 18, 9, 5, 0) })],
+  [&#x27;期限の後&#x27;, () =&gt; verifyJwt(token, SECRET, { now: Date.UTC(2026, 10, 18, 9, 20, 0) })],
+  [
+    &#x27;中身を書き換えた&#x27;,
+    () =&gt; {
+      const [h, , s] = token.split(&#x27;.&#x27;);
+      const changed = Buffer.from(JSON.stringify({ sub: &#x27;2&#x27;, email: &#x27;bob@example.com&#x27;, exp: 9999999999 })).toString(&#x27;base64url&#x27;);
+      return verifyJwt(`${h}.${changed}.${s}`, SECRET, { now: Date.UTC(2026, 10, 18, 9, 5, 0) });
+    },
+  ],
+];
+for (const [label, fn] of tries) {
+  try {
+    fn();
+    console.log(label, &#x27;→ 通ってしまった&#x27;);
+  } catch (err) {
+    console.log(label, &#x27;→&#x27;, err instanceof Error ? err.message : err);
+  }
+}</pre>
+<div class="sim" data-sim="te-s6-2-1"></div>
+<p>中身はだれでも読めますが、書き換えると署名が合わなくなります。完成形は <a href="#f-samples-jwt-ts">samples/jwt.ts</a>・<a href="#f-samples-try-jwt-ts">samples/try-jwt.ts</a> です。</p>
+<h2 id="s7" data-toc="7. JWT を使うときの注意">7. JWT を使うときの注意</h2>
+<h3 id="s7-1">7.1 よくある間違い</h3>
+<div class="tbl"><table><tr><th>間違い</th><th>何が起きるか</th><th>守り方</th></tr><tr><td>ヘッダの <code>alg</code> を信じる</td><td><code>alg</code> を <code>none</code>（署名なし）や別の方式に書き換えたトークンが通る、という事故が、昔のライブラリで何度も起きた</td><td>確かめる側が、受け付ける方式を決めておく（6.1節の <code>verifyJwt</code>、jose の <code>algorithms</code> の設定）</td></tr><tr><td>短い・推測できる鍵</td><td>1つのトークンから、鍵を総当たりで見つけられる</td><td>HS256 なら、32 バイト以上のランダムな値（<code>randomBytes(32)</code>）</td></tr><tr><td>期限が無い・長い</td><td>漏れたトークンが、いつまでも使える</td><td><code>exp</code> を必ず入れ、短く（数分〜1時間）</td></tr><tr><td>中身に秘密を入れる</td><td>だれでも読める（6.1節）</td><td>id など、見られてよいものだけ</td></tr><tr><td><code>iss</code>・<code>aud</code> を見ない</td><td>別のサービスあてのトークンが、こちらでも通る</td><td>発行した人と、あて先を確かめる（練習問題6、第54章）</td></tr></table></div>
+<h3 id="s7-2">7.2 取り消せない</h3>
+<p>JWT の一番大きな性質は、<strong>サーバが何も保存しないので、期限まで取り消せない</strong>ことです。2.3節のように、ログアウトした後の値を送っても、署名と期限が合っていれば通ります。</p>
+<p>取り消したいときによく使う形が、2つのトークンに分けるやり方です。</p>
+<div class="tbl"><table><tr><th>トークン</th><th>期限</th><th>置き場所の例</th><th>確かめ方</th></tr><tr><td>アクセストークン（JWT）</td><td>短い（5〜15分）</td><td>アプリのメモリ</td><td>署名と期限だけ（速い）</td></tr><tr><td>リフレッシュトークン</td><td>長い（数日〜）</td><td><code>HttpOnly</code> の Cookie</td><td>サーバの表を引く（消せる）</td></tr></table></div>
+<p>でも、これは「リフレッシュトークンをサーバに保存して、消せるようにする」ことなので、結局サーバのセッションと同じ仕組みが要ります。</p>
+<h3 id="s7-3">7.3 ブラウザのどこに置くか</h3>
+<div class="tbl"><table><tr><th>置き場所</th><th>XSS（第55章）があったとき</th><th>CSRF</th></tr><tr><td><code>localStorage</code></td><td>JavaScript から読めるので、<strong>盗まれて、ほかの場所から使われる</strong></td><td>自動では送られないので起きない</td></tr><tr><td><code>HttpOnly</code> の Cookie</td><td>読めない（でも、そのページの中からリクエストは送れる）</td><td>起きうるので、5節の備えが要る</td></tr></table></div>
+<h3 id="s7-4">7.4 どちらを使うか</h3>
+<p>この教材のアプリ（自分の画面から、自分の API を呼ぶ）では、<strong>サーバのセッション + <code>HttpOnly</code> の Cookie</strong> を使います。理由をまとめます。</p>
+<div class="tbl"><table><tr><th></th><th>サーバのセッション</th><th>JWT</th></tr><tr><td>ログアウト・パスワードの変更で、すぐ使えなくする</td><td>できる（8節）</td><td>期限まで待つか、拒否のリストを作る</td></tr><tr><td>毎回の確かめ</td><td>保存場所を引く（Redis なら 1ms ほど）</td><td>計算だけ</td></tr><tr><td>サーバが複数台</td><td>保存場所を共有する（Redis・DB）</td><td>鍵を共有するだけ</td></tr><tr><td>ほかのサービスに「だれか」を伝える</td><td>できない</td><td>できる</td></tr></table></div>
+<p>JWT が活きるのは、「発行するサーバ」と「確かめるサーバ」が別のときです。第54章の OpenID Connect では、ログインを担当するサービス（GitHub など）が JWT の <strong>ID トークン</strong>を発行し、こちらのアプリが確かめます。そのときは、HS256（同じ鍵）ではなく、RS256（秘密鍵で署名し、公開鍵で確かめる。第2部 第8章）を使います。</p>
+<h2 id="s8" data-toc="8. サーバのセッションの強み: ほかの端末のセッションも消す">8. サーバのセッションの強み: ほかの端末のセッションも消す</h2>
+<p>パスワードを変えたとき、「ほかの端末からはログアウトさせる」ことがよくあります。パスワードが盗まれていたなら、攻撃する人のセッションも消したいからです。サーバのセッションなら、保存場所から消すだけです。</p>
+<h3 id="s8-1">8.1 手を動かす: ある人のセッションをすべて消す</h3>
+<p>express-session に、保存場所（store）を自分で作って渡すと、後から <code>store.destroy(ID, コールバック)</code> で、好きなセッションを消せます。今のリクエストのセッションの ID は <code>req.sessionID</code> です。<code>store-demo.ts</code> を作ります（パスワードは確かめず、store の使い方だけを見ます）。</p>
+<pre class="code js" data-cap="TypeScript">import express from &#x27;express&#x27;;
+import session from &#x27;express-session&#x27;;
+
+declare module &#x27;express-session&#x27; {
+  interface SessionData {
+    name: string;
+  }
+}
+
+// 保存場所を自分で作って、session() に渡す。こうすると、後で store.destroy を呼べる
+const store = new session.MemoryStore();
+/** 名前 → その人のセッションの ID の集まり */
+const sessionsOf = new Map&lt;string, Set&lt;string&gt;&gt;();
+
+const app = express();
+app.use(session({ name: &#x27;sid&#x27;, secret: &#x27;dev-only-session-secret-change-me&#x27;, store, resave: false, saveUninitialized: false }));
+
+app.post(&#x27;/login/:name&#x27;, (req, res) =&gt; {
+  req.session.regenerate((err) =&gt; {
+    if (err) return res.status(500).end();
+    const name = req.params.name;
+    req.session.name = name;
+    // req.sessionID は、今のセッションの ID（Cookie に署名を付けて入っている値）
+    const set = sessionsOf.get(name) ?? new Set&lt;string&gt;();
+    set.add(req.sessionID);
+    sessionsOf.set(name, set);
+    res.json({ name, sessions: set.size });
+  });
+});
+
+app.get(&#x27;/me&#x27;, (req, res) =&gt; {
+  if (req.session.name === undefined) return res.status(401).json({ detail: &#x27;ログインしてください&#x27; });
+  res.json({ name: req.session.name });
+});</pre>
+<p><code>store.destroy</code> は、コールバックの形の関数です。<code>await</code> で待てるように、Promise に包みます（第3部 第12章）。</p>
+<pre class="code js" data-cap="TypeScript">/** store.destroy はコールバックの形なので、Promise に包む（第3部 第12章） */
+function destroySid(sid: string) {
+  return new Promise&lt;void&gt;((resolve, reject) =&gt; {
+    store.destroy(sid, (err: unknown) =&gt; {
+      if (err) reject(err instanceof Error ? err : new Error(&#x27;セッションを消せませんでした&#x27;));
+      else resolve();
+    });
+  });
+}
+
+// その人のセッションを、すべて消す（ほかの端末からも、ログアウトさせる）
+app.post(&#x27;/kick/:name&#x27;, async (req, res) =&gt; {
+  const set = sessionsOf.get(req.params.name) ?? new Set&lt;string&gt;();
+  for (const sid of set) await destroySid(sid);
+  sessionsOf.delete(req.params.name);
+  res.json({ destroyed: set.size });
+});
+
+app.listen(9627, &#x27;127.0.0.1&#x27;, () =&gt; console.log(&#x27;http://127.0.0.1:9627&#x27;));</pre>
+<p><code>node store-demo.ts</code> で起動し、「パソコン」（<code>pc.txt</code>）と「スマートフォン」（<code>phone.txt</code>）の2つの Cookie でログインしてから、まとめて消します。</p>
+<div class="sim" data-sim="te-s8-1-1"></div>
+<p>両方の Cookie が、その場で使えなくなりました。JWT では、こうはいきません（7.2節）。</p>
+<ul><li>この <code>/kick/:name</code> は、だれでも呼べるので、試すためだけのものです。練習問題8で、ログインした本人だけが「すべての端末からログアウト」できる形と、パスワードを変えたら<strong>ほかの</strong>端末を消す形を書きます。</li><li>成果物では、セッションを PostgreSQL の表に <code>user_id</code> の列と一緒に保存するので、<code>DELETE FROM sessions WHERE user_id = $1</code> の1行で消せます。</li></ul>
+<h2 id="s9" data-toc="9. Next.js では">9. Next.js では</h2>
+<p>Next.js（第9部）のアプリでも、考え方は同じです。</p>
+<div class="tbl"><table><tr><th>この章</th><th>Next.js</th></tr><tr><td><code>req.session</code>・<code>res.cookie</code></td><td><code>cookies()</code>（<code>next/headers</code>）で読む。書く・消すのは Server Action か Route Handler の中だけ</td></tr><tr><td><code>requireAuth</code></td><td>ページ・Server Action・Route Handler の<strong>それぞれ</strong>で、Cookie からだれかを確かめる（Server Action は、ブラウザから直接呼べる URL なので、ページで確かめただけでは足りない。第9部 第49章 4節）</td></tr><tr><td><code>requireSameOrigin</code></td><td>Server Action は、Next.js が <code>Origin</code> と <code>Host</code> を比べて、違えば断る（<code>serverActions.allowedOrigins</code> で足せる）。Route Handler は自分で確かめる</td></tr><tr><td>express-session</td><td>標準には無い。執筆時点では、Auth.js や、自分でセッションの表と Cookie を書く方法がよく使われる（必ず公式の説明で確認）</td></tr></table></div>
+<h2 id="s10" data-toc="10. Flask との対応">10. Flask との対応</h2>
+<div class="tbl"><table><tr><th>この章</th><th>Flask</th></tr><tr><td>express-session（ID だけを Cookie に、中身はサーバ）</td><td>Flask-Session。標準の <code>session</code> は中身ごと署名して Cookie に入れる（1節）</td></tr><tr><td><code>secret</code></td><td><code>app.secret_key</code>（<code>SECRET_KEY</code>）</td></tr><tr><td><code>cookie: { httpOnly, secure, sameSite, maxAge }</code></td><td><code>SESSION_COOKIE_HTTPONLY</code>・<code>SESSION_COOKIE_SECURE</code>・<code>SESSION_COOKIE_SAMESITE</code>・<code>PERMANENT_SESSION_LIFETIME</code></td></tr><tr><td><code>req.session.regenerate</code></td><td>標準の <code>session</code> は ID が無いので不要（中身が変わると値も変わる）。Flask-Login は <code>session_protection</code> で関連する対策をする</td></tr><tr><td><code>req.session.destroy</code></td><td><code>session.clear()</code></td></tr><tr><td><code>requireAuth</code></td><td>Flask-Login の <code>@login_required</code></td></tr><tr><td><code>requireSameOrigin</code>・CSRF トークン</td><td>Flask-WTF の <code>CSRFProtect</code></td></tr><tr><td>自作の <code>signJwt</code>・<code>verifyJwt</code></td><td>PyJWT（<code>jwt.encode</code>・<code>jwt.decode(…, algorithms=[&quot;HS256&quot;])</code>）、Flask-JWT-Extended</td></tr></table></div>
+<h2 id="summary" data-toc="まとめ">まとめ</h2>
+<ul><li>HTTP は覚えていないので、ログインの状態はブラウザに持たせて毎回送ってもらう。サーバのセッションは ID だけを、JWT は署名した中身を持たせる。</li><li>express-session では、<code>saveUninitialized: false</code>・<code>resave: false</code>・名前の変更・環境変数の <code>secret</code> にし、Cookie は <code>HttpOnly</code>・<code>SameSite=Lax</code>・本番で <code>Secure</code>（と <code>__Host-</code>）にする。</li><li>ログインしたら <code>regenerate</code> で ID を作り直す（セッション固定を防ぐ）。ログアウトでは <code>destroy</code> と <code>clearCookie</code>。</li><li>ログインが必要な API は <code>requireAuth</code> でまとめて守る。使っていない時間と、ログインしてからの時間でセッションを終わらせる。</li><li>書き換えは GET でしない。<code>SameSite=Lax</code> に加えて、<code>Origin</code> が自分のサイトかを確かめる。</li><li>JWT の中身はだれでも読める。確かめる側が <code>alg</code> を決め、<code>exp</code>・<code>iss</code>・<code>aud</code> を確かめる。期限まで取り消せない。</li><li>自分の画面と自分の API なら、サーバのセッションを使う。保存場所から消せるので、ほかの端末のログアウトもできる。</li></ul>
+<h2 id="practice" data-toc="練習問題へ">練習問題</h2>
+<p><a href="#exercises">exercises/README.md</a> にあります。8問です。</p>
+<h2 id="refs" data-toc="参考資料">参考資料</h2>
+<ul><li>OWASP Cheat Sheet「Session Management」: <a href="https://cheatsheetseries.owasp.org/cheatsheets/Session_Management_Cheat_Sheet.html" target="_blank" rel="noopener">https://cheatsheetseries.owasp.org/cheatsheets/Session_Management_Cheat_Sheet.html</a></li><li>OWASP Cheat Sheet「Cross-Site Request Forgery Prevention」: <a href="https://cheatsheetseries.owasp.org/cheatsheets/Cross-Site_Request_Forgery_Prevention_Cheat_Sheet.html" target="_blank" rel="noopener">https://cheatsheetseries.owasp.org/cheatsheets/Cross-Site_Request_Forgery_Prevention_Cheat_Sheet.html</a></li><li>OWASP Cheat Sheet「JSON Web Token for Java」（言語によらない注意が多い）: <a href="https://cheatsheetseries.owasp.org/cheatsheets/JSON_Web_Token_for_Java_Cheat_Sheet.html" target="_blank" rel="noopener">https://cheatsheetseries.owasp.org/cheatsheets/JSON_Web_Token_for_Java_Cheat_Sheet.html</a></li><li>express-session: <a href="https://github.com/expressjs/session" target="_blank" rel="noopener">https://github.com/expressjs/session</a></li><li>MDN「Set-Cookie」: <a href="https://developer.mozilla.org/ja/docs/Web/HTTP/Reference/Headers/Set-Cookie" target="_blank" rel="noopener">https://developer.mozilla.org/ja/docs/Web/HTTP/Reference/Headers/Set-Cookie</a></li><li>MDN「Origin」: <a href="https://developer.mozilla.org/ja/docs/Web/HTTP/Reference/Headers/Origin" target="_blank" rel="noopener">https://developer.mozilla.org/ja/docs/Web/HTTP/Reference/Headers/Origin</a></li><li>RFC 7519「JSON Web Token (JWT)」: <a href="https://www.rfc-editor.org/rfc/rfc7519" target="_blank" rel="noopener">https://www.rfc-editor.org/rfc/rfc7519</a></li><li>RFC 8725「JSON Web Token Best Current Practices」: <a href="https://www.rfc-editor.org/rfc/rfc8725" target="_blank" rel="noopener">https://www.rfc-editor.org/rfc/rfc8725</a></li><li>RFC 6265bis（Cookie の新しい決まりの案。<code>SameSite</code>・<code>__Host-</code>）: <a href="https://datatracker.ietf.org/doc/draft-ietf-httpbis-rfc6265bis/" target="_blank" rel="noopener">https://datatracker.ietf.org/doc/draft-ietf-httpbis-rfc6265bis/</a></li><li>Next.js Docs「Authentication」: <a href="https://nextjs.org/docs/app/guides/authentication" target="_blank" rel="noopener">https://nextjs.org/docs/app/guides/authentication</a></li></ul>
+<div class="pager"><a href="../../ch51-auth-basics/html/index.html">← 前: 第51章 認証の基礎</a><a href="../../ch53-email/html/index.html">次: 第53章 メール送信と本人確認 →</a></div>
+</article>
+</section>
+<section class="view" id="view-exercises" data-view="exercises" hidden>
+<article>
+<h2 id="ex-top" data-toc="問題の一覧">第52章 練習問題</h2>
+<p>本文（<a href="#text">../README.md</a>）の「手を動かす」を終えてから取り組んでください。模範解答は <a href="#exercises">../solutions/README.md</a> にあります。
+この練習問題は <code>~/dev/part10/ch52-session-token/exercises/</code> で行います。最初に <code>cd exercises</code> で移動してください。</p>
+<div class="tbl"><table class="ex-table"><tr><th>問題</th><th>種類</th><th>テーマ</th><th>本文の節</th></tr><tr><td><a href="#ex1">1</a></td><td><span class="badge b-basic">基本</span></td><td>環境変数から Cookie の設定を作る</td><td>2・3</td></tr><tr><td><a href="#ex2">2</a></td><td><span class="badge b-basic">基本</span></td><td>base64url の JSON を作る・読む</td><td>6.1</td></tr><tr><td><a href="#ex3">3</a></td><td><span class="badge b-basic">基本</span></td><td>ログインしている人を探すミドルウェア</td><td>2.3・4.1</td></tr><tr><td><a href="#ex4">4</a></td><td><span class="badge b-basic">基本</span></td><td>考えて答える（調べる問題）</td><td>1〜7</td></tr><tr><td><a href="#ex5">5</a></td><td><span class="badge b-app">応用</span></td><td><code>Origin</code> が無いときは <code>Referer</code> で</td><td>5</td></tr><tr><td><a href="#ex6">6</a></td><td><span class="badge b-app">応用</span></td><td>JWT を確かめて、理由を値で返す</td><td>6・7</td></tr><tr><td><a href="#ex7">7</a></td><td><span class="badge b-app">応用</span></td><td>使っていない時間・ログインしてからの時間</td><td>4.2</td></tr><tr><td><a href="#ex8">8</a></td><td><span class="badge b-adv">発展</span></td><td>すべての端末からログアウト</td><td>2・8</td></tr></table></div>
+<p><strong>発展</strong>（8）は、少し長めの問題です。できなくても次に進んでかまいません。</p>
+<p>第51章と同じです。問題4以外は、<code>○○.ts</code> の <code>// ここを書く</code> の所を書き、<code>node --test ○○.test.ts</code> ですべてのテストが通れば完成です。最初は、「型: tsc のエラーが無い」以外のテストが失敗します。</p>
+<pre class="code sh">$ node --test cookie-options.test.ts</pre>
+<ul><li>書きかけの関数は <code>throw new Error(&#x27;まだ書いていません…&#x27;)</code> になっています。書くときに、この行を消してください。<code>void x;</code> の行は、書き終えたら消してかまいません。</li><li>模範解答で試すには <code>MODULE=../solutions/cookie-options.ts node --test cookie-options.test.ts</code> のように、<code>MODULE</code> に模範解答のファイルを指定します。</li><li><a href="#f-exercises-client-ts">client.ts</a> は、テストの部品です。アプリを空いているポートで起動し、ブラウザの代わりに Cookie を覚えて送ります（本文2.2節の <code>curl -c</code>・<code>-b</code> と同じこと）。書き換えなくてかまいません。</li><li><a href="#f-exercises-password-ts">password.ts</a> は、第51章 3節の <code>password.ts</code> のコピーです。問題8で使います。</li><li><a href="#f-exercises-typecheck-ts">typecheck.ts</a> は、テストの中から tsc を動かす部品です（第7部と同じ）。</li></ul>
+<h3 id="ex-check" data-toc="模範解答の確かめ方">模範解答の確かめ方</h3>
+<p>問題8の解答は、<code>../exercises/password.ts</code> を import しています。</p>
+<div class="toolbar"><button class="btn" id="open-all">解答をすべて開く</button><button class="btn" id="close-all">解答をすべて閉じる</button></div>
+<div class="ex" id="ex1">
+<h3 data-toc="1 環境変数から Cookie の設定を作る"><span class="badge b-basic">基本</span>問題1 環境変数から Cookie の設定を作る<label class="check"><input type="checkbox" data-done="ex1">できた</label></h3>
+<div class="meta">本文 2・3 ／ 使うファイル: <a href="#f-exercises-cookie-options-ts">cookie-options.ts</a>、<a href="#f-exercises-cookie-options-test-ts">cookie-options.test.ts</a></div>
+<p><a href="#f-exercises-cookie-options-ts">cookie-options.ts</a> に、<code>cookieOptions(env)</code> を書いてください。<code>env</code> は <code>process.env</code> と同じ形（名前 → 文字列か <code>undefined</code>）です。<code>{ name, cookie }</code> を返し、<code>session({ name, cookie, … })</code> にそのまま渡せる形にします。</p>
+<div class="tbl"><table><tr><th>項目</th><th>値</th></tr><tr><td><code>name</code></td><td><code>NODE_ENV</code> が <code>production</code> なら <code>__Host-sid</code>、それ以外（無い・<code>test</code>・<code>development</code>）は <code>sid</code></td></tr><tr><td><code>cookie.httpOnly</code></td><td><code>true</code></td></tr><tr><td><code>cookie.sameSite</code></td><td><code>&#x27;lax&#x27;</code></td></tr><tr><td><code>cookie.secure</code></td><td><code>NODE_ENV</code> が <code>production</code> のときだけ <code>true</code></td></tr><tr><td><code>cookie.path</code></td><td><code>&#x27;/&#x27;</code></td></tr><tr><td><code>cookie.maxAge</code></td><td><code>SESSION_DAYS</code> 日（ミリ秒）。無ければ 7 日</td></tr></table></div>
+<ul><li><code>SESSION_DAYS</code> が 1〜30 の整数を表す文字列（<code>&#x27;1&#x27;</code>〜<code>&#x27;30&#x27;</code>）でなければ、メッセージに <code>SESSION_DAYS</code> を含む <code>Error</code> を投げる。<code>&#x27;&#x27;</code>・<code>&#x27; 3&#x27;</code>・<code>&#x27;1.5&#x27;</code>・<code>&#x27;1e1&#x27;</code>・<code>&#x27;-2&#x27;</code> も断る</li><li>なぜ本番だけ <code>__Host-</code> にするのか、ファイルのコメントに1行で書く（本文3.1節）</li></ul>
+<pre class="code sh">$ node --test cookie-options.test.ts</pre>
+<details class="hint"><summary>ヒント</summary><div class="inner"><p> <code>Number(&#x27;&#x27;)</code> は <code>0</code>、<code>Number(&#x27; 3 &#x27;)</code> は <code>3</code>、<code>Number(&#x27;1e1&#x27;)</code> は <code>10</code> です。先に <code>/^[0-9]+$/</code> で「数字だけか」を確かめてから <code>Number</code> にします。</p></div></details>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<pre class="code js" data-cap="TypeScript">const DAY_MS = 24 * 60 * 60 * 1000;
+
+export function cookieOptions(env: Env): SessionCookie {
+  const production = env.NODE_ENV === &#x27;production&#x27;;
+  const daysText = env.SESSION_DAYS ?? &#x27;7&#x27;;
+  if (!/^[0-9]+$/.test(daysText)) throw new Error(&#x27;SESSION_DAYS は 1〜30 の整数にしてください&#x27;);
+  const days = Number(daysText);
+  if (days &lt; 1 || days &gt; 30) throw new Error(&#x27;SESSION_DAYS は 1〜30 の整数にしてください&#x27;);
+  return {
+    // __Host- の名前は「Secure・Path=/・Domain なし」のときだけブラウザが受け取る。HTTPS の本番だけで使う
+    name: production ? &#x27;__Host-sid&#x27; : &#x27;sid&#x27;,
+    cookie: { httpOnly: true, sameSite: &#x27;lax&#x27;, secure: production, path: &#x27;/&#x27;, maxAge: days * DAY_MS },
+  };
+}</pre>
+<ul><li>開発（<code>http://127.0.0.1</code>）で <code>__Host-sid</code> にすると、<code>Secure</code> が付けられないので、ブラウザがその Cookie を受け取りません。ログインしても、次のリクエストでログインしていないことになります。だから、本番だけにします。</li><li>正規表現 <code>/^[0-9]+$/</code> は、「最初（<code>^</code>）から最後（<code>$</code>）まで、数字（<code>[0-9]</code>）が1つ以上（<code>+</code>）」です。<code>&#x27; 3&#x27;</code>・<code>&#x27;1.5&#x27;</code>・<code>&#x27;-2&#x27;</code>・<code>&#x27;1e1&#x27;</code>・<code>&#x27;&#x27;</code> はどれも当てはまりません。</li><li>設定の誤りは、起動したときに例外で止めます（第5部 第26章の <code>loadConfig</code> と同じ考え方）。間違った値のまま動き続けるより、すぐに気付けます。</li></ul>
+<p><strong>つまずきやすい所</strong>: <code>Number(env.SESSION_DAYS)</code> だけで書くと、<code>&#x27;&#x27;</code> が <code>0</code>、<code>&#x27;1e1&#x27;</code> が <code>10</code> になり、<code>Number.isInteger</code> でも見分けられません。<code>parseInt(&#x27; 3&#x27;)</code> も <code>3</code> を返します。</p>
+<div class="ans-file" id="f-solutions-cookie-options-ts"><pre class="code js" data-cap="solutions/cookie-options.ts">// 第52章 練習問題1 の模範解答: 環境変数から、セッションの Cookie の名前と属性を決める（本文3節）
+
+export type Env = Record&lt;string, string | undefined&gt;;
+
+export type SessionCookie = {
+  name: string;
+  cookie: { httpOnly: true; sameSite: &#x27;lax&#x27;; secure: boolean; path: &#x27;/&#x27;; maxAge: number };
+};
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+export function cookieOptions(env: Env): SessionCookie {
+  const production = env.NODE_ENV === &#x27;production&#x27;;
+  const daysText = env.SESSION_DAYS ?? &#x27;7&#x27;;
+  // Number(&#x27;&#x27;) は 0、Number(&#x27; 3 &#x27;) は 3、Number(&#x27;1e1&#x27;) は 10 になるので、先に「数字だけか」を確かめる
+  if (!/^[0-9]+$/.test(daysText)) throw new Error(&#x27;SESSION_DAYS は 1〜30 の整数にしてください&#x27;);
+  const days = Number(daysText);
+  if (days &lt; 1 || days &gt; 30) throw new Error(&#x27;SESSION_DAYS は 1〜30 の整数にしてください&#x27;);
+  return {
+    // __Host- の名前は「Secure・Path=/・Domain なし」のときだけブラウザが受け取る（第4部 第22章 2.2節）。
+    // HTTPS の本番だけで使う（開発の http://127.0.0.1 では、ブラウザが受け取らない）
+    name: production ? &#x27;__Host-sid&#x27; : &#x27;sid&#x27;,
+    cookie: { httpOnly: true, sameSite: &#x27;lax&#x27;, secure: production, path: &#x27;/&#x27;, maxAge: days * DAY_MS },
+  };
+}</pre></div>
+</div></details>
+</div>
+<div class="ex" id="ex2">
+<h3 data-toc="2 base64url の JSON を作る・読む"><span class="badge b-basic">基本</span>問題2 base64url の JSON を作る・読む<label class="check"><input type="checkbox" data-done="ex2">できた</label></h3>
+<div class="meta">本文 6.1 ／ 使うファイル: <a href="#f-exercises-base64url-ts">base64url.ts</a>、<a href="#f-exercises-base64url-test-ts">base64url.test.ts</a></div>
+<p><a href="#f-exercises-base64url-ts">base64url.ts</a> に、JWT の1つ目と2つ目の部分を作る・読む関数を書いてください（本文6.1節）。</p>
+<div class="tbl"><table><tr><th>関数</th><th>すること</th></tr><tr><td><code>encodePart(value)</code></td><td>オブジェクトを JSON にして、base64url の文字列にする</td></tr><tr><td><code>decodePart(text)</code></td><td><code>encodePart</code> の逆。オブジェクト（配列でない）を返す。次のどれかなら <code>null</code></td></tr></table></div>
+<p><code>decodePart</code> が <code>null</code> を返すもの:</p>
+<ul><li>空の文字列、または <code>A</code>〜<code>Z</code>・<code>a</code>〜<code>z</code>・<code>0</code>〜<code>9</code>・<code>-</code>・<code>_</code> 以外の文字（<code>=</code>・<code>+</code>・<code>/</code>・空白など）がある。<code>Buffer.from(text, &#x27;base64url&#x27;)</code> は知らない文字を黙って飛ばすので、先に確かめます</li><li>長さを 4 で割って 1 余る（base64url は 4 文字で 3 バイトを表すので、この長さはどのバイト列からも作られない）</li><li>JSON として読めない</li><li>読めたが、オブジェクトでない（配列・数・<code>null</code>・文字列）</li></ul>
+<pre class="code sh">$ node --test base64url.test.ts</pre>
+<details class="hint"><summary>ヒント</summary><div class="inner"><p> 戻り値の型を <code>Record&lt;string, unknown&gt;</code> にするには、<code>as</code> ではなく型ガード（第7部 第36章 3節）を書きます。</p></div></details>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<pre class="code js" data-cap="TypeScript">export function encodePart(value: Record&lt;string, unknown&gt;): string {
+  return Buffer.from(JSON.stringify(value)).toString(&#x27;base64url&#x27;);
+}
+
+export function decodePart(text: string): Record&lt;string, unknown&gt; | null {
+  if (!/^[A-Za-z0-9_-]+$/.test(text)) return null;
+  if (text.length % 4 === 1) return null;
+  let value: unknown;
+  try {
+    value = JSON.parse(Buffer.from(text, &#x27;base64url&#x27;).toString(&#x27;utf8&#x27;));
+  } catch {
+    return null;
+  }
+  return isRecord(value) ? value : null;
+}
+
+function isRecord(value: unknown): value is Record&lt;string, unknown&gt; {
+  return typeof value === &#x27;object&#x27; &amp;&amp; value !== null &amp;&amp; !Array.isArray(value);
+}</pre>
+<ul><li><code>Buffer.from(&#x27;eyJhIjoxfQ=&#x27;, &#x27;base64url&#x27;)</code> のように知らない文字（<code>=</code>）があっても、Node.js は例外を投げずに飛ばして読みます。「読めた」から正しい、とは言えないので、先に文字の種類を確かめます。</li><li><code>JSON.parse</code> の戻り値は <code>any</code> です。<code>let value: unknown</code> に入れて、型ガードで確かめてから返します（第7部 第38章 1節）。</li><li><code>typeof [] === &#x27;object&#x27;</code>、<code>typeof null === &#x27;object&#x27;</code> なので、配列と <code>null</code> は別に除きます。</li></ul>
+<p><strong>つまずきやすい所</strong>: テストの <code>&#x27;eyJuYW1lIjoi44Gt44GTPz4-In0&#x27;</code> のように、日本語や <code>?&gt;</code> を含むと、base64 では <code>+</code>・<code>/</code> が出る所に、base64url では <code>-</code>・<code>_</code> が出ます。<code>toString(&#x27;base64&#x27;)</code> を使うと、このテストで失敗します。</p>
+<div class="ans-file" id="f-solutions-base64url-ts"><pre class="code js" data-cap="solutions/base64url.ts">// 第52章 練習問題2 の模範解答: JWT の1つ目・2つ目の部分（base64url の JSON）を作る・読む（本文6節）
+
+/** オブジェクトを JSON にして、base64url にする */
+export function encodePart(value: Record&lt;string, unknown&gt;): string {
+  return Buffer.from(JSON.stringify(value)).toString(&#x27;base64url&#x27;);
+}
+
+/** encodePart の逆。読めない・オブジェクトでなければ null */
+export function decodePart(text: string): Record&lt;string, unknown&gt; | null {
+  // Buffer.from(…, &#x27;base64url&#x27;) は、知らない文字を黙って飛ばすので、先に文字の種類を確かめる
+  if (!/^[A-Za-z0-9_-]+$/.test(text)) return null;
+  // 4文字で3バイト。4で割って1余る長さは、どんなバイト列からも作られない
+  if (text.length % 4 === 1) return null;
+  let value: unknown;
+  try {
+    value = JSON.parse(Buffer.from(text, &#x27;base64url&#x27;).toString(&#x27;utf8&#x27;));
+  } catch {
+    return null;
+  }
+  return isRecord(value) ? value : null;
+}
+
+/** 型ガード（第7部 第36章 3節）。配列と null も typeof は &#x27;object&#x27; なので、別に除く */
+function isRecord(value: unknown): value is Record&lt;string, unknown&gt; {
+  return typeof value === &#x27;object&#x27; &amp;&amp; value !== null &amp;&amp; !Array.isArray(value);
+}</pre></div>
+</div></details>
+</div>
+<div class="ex" id="ex3">
+<h3 data-toc="3 ログインしている人を探すミドルウェア"><span class="badge b-basic">基本</span>問題3 ログインしている人を探すミドルウェア<label class="check"><input type="checkbox" data-done="ex3">できた</label></h3>
+<div class="meta">本文 2.3・4.1 ／ 使うファイル: <a href="#f-exercises-require-auth-ts">require-auth.ts</a>、<a href="#f-exercises-require-auth-test-ts">require-auth.test.ts</a></div>
+<p><a href="#f-exercises-require-auth-ts">require-auth.ts</a> に、本文4.1節の <code>requireAuth</code> を広げた <code>requireAuth(findUser)</code> を書いてください。<code>findUser</code> は「id からユーザーを探す関数」で、見つからなければ <code>undefined</code> を返します。<code>requireAuth(findUser)</code> は、ミドルウェアを返します。</p>
+<ul><li><code>req.session.userId</code> が無ければ、401 と <code>{ &quot;detail&quot;: &quot;ログインしてください&quot; }</code></li><li><code>findUser(userId)</code> が <code>undefined</code>（ユーザーが消された）なら、<code>req.session.destroy</code> でセッションを消し、<code>res.clearCookie(&#x27;sid&#x27;)</code> をして、同じ 401 を返す</li><li>見つかれば、<code>res.locals.user</code> にユーザーを入れて <code>next()</code></li></ul>
+<pre class="code sh">$ node --test require-auth.test.ts</pre>
+<p>テストは、本物の express-session を使う小さなアプリ（テストの中の <code>makeApp</code>）に、あなたの <code>requireAuth</code> をつないで確かめます。「消されたセッションの Cookie は、ユーザーが戻っても使えない」のテストは、セッションを消し忘れると失敗します。</p>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<pre class="code js" data-cap="TypeScript">export function requireAuth(findUser: (id: number) =&gt; User | undefined): RequestHandler {
+  return (req, res, next) =&gt; {
+    const id = req.session.userId;
+    if (id === undefined) {
+      res.status(401).json(UNAUTHORIZED);
+      return;
+    }
+    const user = findUser(id);
+    if (user === undefined) {
+      req.session.destroy((err) =&gt; {
+        if (err) {
+          next(err);
+          return;
+        }
+        res.clearCookie(&#x27;sid&#x27;);
+        res.status(401).json(UNAUTHORIZED);
+      });
+      return;
+    }
+    res.locals.user = user;
+    next();
+  };
+}</pre>
+<ul><li><code>requireAuth(findUser)</code> は「ミドルウェアを作る関数」です（第5部 第24章の <code>requireKey</code> と同じ形）。<code>findUser</code> を引数にしたので、メモリの <code>Map</code> でも、データベースでも、同じミドルウェアが使えます。</li><li>ユーザーが消されたのにセッションを残すと、同じ id のユーザーがまた作られたとき、前のセッションで新しい人としてログインできてしまいます。テストの「ユーザーが戻っても使えない」は、それを確かめています。</li><li><code>destroy</code> のコールバックの中で応答を返します。<code>destroy</code> を呼んだ直後に <code>res.status(401)</code> を書くと、消し終わる前に応答が出ます（第3部 第12章のコールバックの順番）。</li><li>ファイルの先頭の <code>import &#x27;express-session&#x27;;</code> は、<code>req.session</code> の型を読み込むための行です。この行が無いと、<code>declare module &#x27;express-session&#x27;</code> の相手が見つからず、tsc が <code>Invalid module name in augmentation</code> と言います。</li></ul>
+<div class="ans-file" id="f-solutions-require-auth-ts"><pre class="code js" data-cap="solutions/require-auth.ts">// 第52章 練習問題3 の模範解答: ログインしている人を探して res.locals.user に入れる（本文4節）
+import type { RequestHandler } from &#x27;express&#x27;;
+import &#x27;express-session&#x27;; // req.session の型を読み込む（下の宣言のマージの相手）
+
+declare module &#x27;express-session&#x27; {
+  interface SessionData {
+    userId: number;
+  }
+}
+
+export type User = { id: number; email: string };
+
+const UNAUTHORIZED = { detail: &#x27;ログインしてください&#x27; };
+
+export function requireAuth(findUser: (id: number) =&gt; User | undefined): RequestHandler {
+  return (req, res, next) =&gt; {
+    const id = req.session.userId;
+    if (id === undefined) {
+      res.status(401).json(UNAUTHORIZED);
+      return;
+    }
+    const user = findUser(id);
+    if (user === undefined) {
+      // セッションはあるのに、ユーザーがもういない（消された）。セッションを残しておく理由がないので消す
+      req.session.destroy((err) =&gt; {
+        if (err) {
+          next(err);
+          return;
+        }
+        res.clearCookie(&#x27;sid&#x27;);
+        res.status(401).json(UNAUTHORIZED);
+      });
+      return;
+    }
+    res.locals.user = user;
+    next();
+  };
+}</pre></div>
+</div></details>
+</div>
+<div class="ex" id="ex4">
+<h3 data-toc="4 考えて答える"><span class="badge b-basic">基本</span>問題4 考えて答える<label class="check"><input type="checkbox" data-done="ex4">できた</label></h3>
+<div class="meta">本文 1〜7 ／ 使うファイル: <a href="#f-exercises-predict-md">predict.md</a></div>
+<p><a href="#f-exercises-predict-md">predict.md</a> の6つの問いに答えてください。Cookie の中身、<code>saveUninitialized</code>、<code>SameSite</code>、JWT の中身と取り消し、401 と 403 についての問いです。</p>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<p><strong>(1)</strong> Cookie には、ランダムなセッションの ID と、その署名だけが入っています。サーバは、署名を確かめてから、その ID で保存場所（メモリ・Redis）を引き、<code>userId: 1</code> を見つけます。<code>SESSION_SECRET</code> を変えると、前の Cookie の署名が合わなくなるので、express-session は「セッションが無い」として扱い、全員がログアウトした状態になります。全員をログアウトさせずに鍵を替えたいときは、<code>secret: [新しい鍵, 古い鍵]</code> のように配列にします（新しい鍵で署名し、どちらの鍵でも確かめる。第4部 第22章の鍵の取り替えと同じ）。</p>
+<p><strong>(2)</strong> 3回とも 401 ですが、毎回 <code>Set-Cookie: sid=…</code> が付き、違う ID のセッションが保存場所に3つ増えます（<code>curl</code> は Cookie を覚えないので、毎回新しいセッションになる）。見るだけの人やボットのたびにセッションが増えて、メモリや Redis を使い続けます。また、同意を取る前に Cookie を出すことになります。</p>
+<div class="sim" data-sim="so-ex4-1"></div>
+<p><strong>(3)</strong></p>
+<div class="tbl"><table><tr><th></th><th>送るか</th><th>理由</th></tr><tr><td>a</td><td>送る</td><td><code>Lax</code> は、ほかのサイトからのリンク（ページの移動の GET）には付ける。付けないと、メールのリンクから来たときにログインしていない画面になる</td></tr><tr><td>b</td><td>送らない</td><td>ほかのサイトから始まった POST には付けない。CSRF のいちばんよくある形を防げる</td></tr><tr><td>c</td><td>送る</td><td><code>blog.example.com</code> と <code>app.example.com</code> は、オリジンは違うが、<strong>同じサイト</strong>（<code>example.com</code>）。<code>SameSite</code> はサイトで判断するので付く</td></tr></table></div>
+<p>c のように、同じサイトの別のサブドメインのページ（だれかが書いたブログ、古いキャンペーンのページなど）から送られた POST は、<code>SameSite</code> では止まりません。<code>Origin</code>（<code>https://blog.example.com</code>）はオリジンの単位なので、<code>allowed</code> に入っていなければ止められます。</p>
+<p><strong>(4)</strong> JWT の2つ目の部分は、base64url で、だれでも読めます。パスワードのハッシュが見えると、それを手元で総当たりできます（第51章 2節）。トークンを盗まれないようにしても、トークンは<strong>本人のブラウザ</strong>に渡すものなので、本人（や、本人のパソコンの拡張機能、ログ、画面の共有）からは見えます。JWT には、見られてよいもの（<code>sub</code> など）だけを入れます。</p>
+<p><strong>(5)</strong> 署名も期限も合っているので、<strong>通ります</strong>。ブラウザから消しても、サーバはそのトークンを覚えていないので、取り消せません（本文7.2節）。サーバのセッションなら、ログアウトのときに保存場所から消すので、コピーした Cookie を送っても 401 になります（本文2.3節の <code>old.txt</code>）。</p>
+<p><strong>(6)</strong> <code>requireAuth</code> は「だれか分からない」ので 401（ログインすれば通るかもしれない）。<code>requireSameOrigin</code> は、ログインしているかどうかに関係なく「この送り方は受け付けない」ので 403（ログインし直しても変わらない）。画面は 401 を見たらログインのページに移るので、<code>Origin</code> の失敗を 401 にすると、ログインしても同じ所に戻ってくるだけになります。</p>
+
+</div></details>
+</div>
+<div class="ex" id="ex5">
+<h3 data-toc="5 Origin が無いときは Referer で"><span class="badge b-app">応用</span>問題5 Origin が無いときは Referer で<label class="check"><input type="checkbox" data-done="ex5">できた</label></h3>
+<div class="meta">本文 5 ／ 使うファイル: <a href="#f-exercises-origin-check-ts">origin-check.ts</a>、<a href="#f-exercises-origin-check-test-ts">origin-check.test.ts</a></div>
+<p><a href="#f-exercises-origin-check-ts">origin-check.ts</a> に、本文5.2節の <code>requireSameOrigin</code> を広げたものを書いてください。判断の部分は、テストしやすいように、ふつうの関数 <code>isAllowedRequest(method, headers, allowed)</code> に分けます。</p>
+<p><code>isAllowedRequest</code> の決まり:</p>
+<ol><li>メソッドが <code>GET</code>・<code>HEAD</code>・<code>OPTIONS</code> なら <code>true</code>（小文字で来ても同じに扱う）</li><li><code>headers.origin</code> があれば、それが <code>allowed</code> に入っているかだけで決める（<code>Referer</code> は見ない）</li><li><code>headers.origin</code> が無く、<code>headers.referer</code> があれば、その URL のオリジン（<code>new URL(…).origin</code>。第2部 第9章）が <code>allowed</code> に入っているかで決める。URL として読めなければ <code>false</code></li><li>どちらも無ければ <code>false</code></li></ol>
+<p><code>requireSameOrigin(allowed)</code> は、<code>req.get(&#x27;Origin&#x27;)</code>・<code>req.get(&#x27;Referer&#x27;)</code> を <code>isAllowedRequest</code> に渡し、<code>false</code> なら 403 と <code>{ &quot;detail&quot;: &quot;このサイトからのリクエストは受け付けません&quot; }</code> を返すミドルウェアです。</p>
+<pre class="code sh">$ node --test origin-check.test.ts</pre>
+<div class="note"><p><code>Referer</code> の前方一致（<code>startsWith(&#x27;http://localhost:5173&#x27;)</code>）で比べると、<code>http://localhost:5173.other.example/</code> も通ってしまいます。テストに、この例が入っています。</p></div>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<pre class="code js" data-cap="TypeScript">export function isAllowedRequest(method: string, headers: FromHeaders, allowed: readonly string[]): boolean {
+  if (SAFE.has(method.toUpperCase())) return true;
+  if (headers.origin !== undefined) return allowed.includes(headers.origin);
+  if (headers.referer === undefined) return false;
+  try {
+    return allowed.includes(new URL(headers.referer).origin);
+  } catch {
+    return false;
+  }
+}</pre>
+<ul><li><code>Origin</code> があるときに <code>Referer</code> を見に行かないのは、<code>Origin</code> のほうが確かだからです。片方でも通れば OK、にすると、ほかのサイトの <code>Origin</code> と、何かの方法で作った <code>Referer</code> の組み合わせで通るかもしれません。</li><li><code>Origin: null</code> は、<code>allowed</code> に <code>&#x27;null&#x27;</code> が入っていないので、そのまま断られます。</li><li><code>new URL(…).origin</code> は、<code>http://localhost:5173.other.example/</code> から <code>http://localhost:5173.other.example</code> を取り出すので、前方一致の間違い（<code>startsWith</code>）を避けられます。</li><li>判断を <code>isAllowedRequest</code> に分けたので、テストの多くは、サーバを起動せずに関数を呼ぶだけで書けました。</li></ul>
+<div class="ans-file" id="f-solutions-origin-check-ts"><pre class="code js" data-cap="solutions/origin-check.ts">// 第52章 練習問題5 の模範解答: Origin が無いときは Referer で確かめる（本文5節）
+import type { RequestHandler } from &#x27;express&#x27;;
+
+export type FromHeaders = { origin?: string | undefined; referer?: string | undefined };
+
+const SAFE = new Set([&#x27;GET&#x27;, &#x27;HEAD&#x27;, &#x27;OPTIONS&#x27;]);
+
+export function isAllowedRequest(method: string, headers: FromHeaders, allowed: readonly string[]): boolean {
+  if (SAFE.has(method.toUpperCase())) return true;
+  // Origin があれば、それだけで決める（&quot;null&quot; は allowed に入っていないので断られる）
+  if (headers.origin !== undefined) return allowed.includes(headers.origin);
+  if (headers.referer === undefined) return false;
+  // Referer は URL 全体なので、オリジンの部分だけを取り出す。URL でなければ断る
+  try {
+    return allowed.includes(new URL(headers.referer).origin);
+  } catch {
+    return false;
+  }
+}
+
+export function requireSameOrigin(allowed: readonly string[]): RequestHandler {
+  return (req, res, next) =&gt; {
+    if (isAllowedRequest(req.method, { origin: req.get(&#x27;Origin&#x27;), referer: req.get(&#x27;Referer&#x27;) }, allowed)) {
+      next();
+      return;
+    }
+    res.status(403).json({ detail: &#x27;このサイトからのリクエストは受け付けません&#x27; });
+  };
+}</pre></div>
+</div></details>
+</div>
+<div class="ex" id="ex6">
+<h3 data-toc="6 JWT を確かめて、理由を値で返す"><span class="badge b-app">応用</span>問題6 JWT を確かめて、理由を値で返す<label class="check"><input type="checkbox" data-done="ex6">できた</label></h3>
+<div class="meta">本文 6・7 ／ 使うファイル: <a href="#f-exercises-verify-jwt-ts">verify-jwt.ts</a>、<a href="#f-exercises-verify-jwt-test-ts">verify-jwt.test.ts</a></div>
+<p><a href="#f-exercises-verify-jwt-ts">verify-jwt.ts</a> に、本文6.1節の <code>verifyJwt</code> を、次のように変えたものを書いてください。</p>
+<ul><li>例外を投げずに、<code>{ ok: true, claims }</code> か <code>{ ok: false, error }</code> を返す（第7部 第36章 6節の Result 型）</li><li><code>options</code> で <code>now</code>（ミリ秒）・<code>issuer</code>・<code>audience</code>・<code>leewaySec</code>（時計のずれとして許す秒。既定 0）を受け取る</li></ul>
+<p>上から順に確かめ、最初に当てはまった理由を <code>error</code> にします。</p>
+<div class="tbl"><table><tr><th><code>error</code></th><th>当てはまるとき</th></tr><tr><td><code>malformed</code></td><td><code>.</code> で3つに分かれない。1つ目・2つ目が問題2の <code>decodePart</code> で読めない。3つ目が空か、base64url で使わない文字がある</td></tr><tr><td><code>alg</code></td><td>ヘッダの <code>alg</code> が <code>HS256</code> でない（無いときも）</td></tr><tr><td><code>signature</code></td><td>署名が合わない（<code>timingSafeEqual</code> で比べる）</td></tr><tr><td><code>claim</code></td><td><code>exp</code> が無い・数でない。<code>nbf</code> があって数でない</td></tr><tr><td><code>expired</code></td><td><code>exp + leewaySec</code> が今の秒以下</td></tr><tr><td><code>not_yet_valid</code></td><td><code>nbf - leewaySec</code> が今の秒より大きい</td></tr><tr><td><code>claim</code></td><td><code>issuer</code> を指定したのに <code>iss</code> が違う。<code>audience</code> を指定したのに <code>aud</code> が違う（<code>aud</code> は文字列か、文字列の配列。配列なら、その中にあればよい）</td></tr></table></div>
+<p>（表の <code>claim</code> は2か所にあります。<code>exp</code> を見る前と、<code>nbf</code> の後です。）</p>
+<pre class="code sh">$ node --test verify-jwt.test.ts</pre>
+<details class="hint"><summary>ヒント</summary><div class="inner"><p> 問題2の <code>decodePart</code> を、このファイルにコピーして使ってかまいません。署名が合うまでは、中身（<code>exp</code> など）を見ないようにします。</p></div></details>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<p><a href="#f-solutions-verify-jwt-ts">verify-jwt.ts</a> を見てください。順番が大事です。</p>
+<ol><li>形（<code>malformed</code>）→ 2. <code>alg</code> → 3. 署名 → 4. 中身（<code>exp</code>・<code>nbf</code>・<code>iss</code>・<code>aud</code>）</li></ol>
+<ul><li><strong>署名を確かめる前に、中身を信じない</strong>。たとえば <code>exp</code> を先に見て <code>expired</code> を返すと、だれでも作れる偽のトークンで「期限の判断」が動きます。害は小さくても、確かめていない値で分岐しない、という習慣にします。</li><li>戻り値を <code>{ ok: true; claims } | { ok: false; error }</code>（判別できるユニオン）にしたので、呼ぶ側は <code>if (!result.ok)</code> の後で <code>result.error</code> を、<code>else</code> で <code>result.claims</code> を、<code>as</code> なしで使えます。</li><li><code>leewaySec</code> は、発行したサーバと確かめるサーバの時計が少しずれていても困らないための幅です。大きくしすぎると、期限の意味が薄れます（数十秒まで）。</li><li><code>aud</code> は、文字列のことも配列のこともあります（RFC 7519 4.1.3）。<code>Array.isArray(aud) &amp;&amp; aud.includes(audience)</code> で両方を扱います。</li></ul>
+<p><strong>つまずきやすい所</strong>: <code>exp</code> の判定を <code>claims.exp &lt; nowSec</code> にすると、ちょうど期限の秒（<code>exp === nowSec</code>）で通ってしまいます。RFC 7519 は「<code>exp</code> の時刻<strong>以降</strong>は受け付けない」と決めているので、<code>&lt;=</code> で比べます。</p>
+<div class="ans-file" id="f-solutions-verify-jwt-ts"><pre class="code js" data-cap="solutions/verify-jwt.ts">// 第52章 練習問題6 の模範解答: JWT を確かめて、失敗の理由を Result 型で返す（本文6・7節）
+import { createHmac, timingSafeEqual } from &#x27;node:crypto&#x27;;
+
+export type JwtError = &#x27;malformed&#x27; | &#x27;alg&#x27; | &#x27;signature&#x27; | &#x27;expired&#x27; | &#x27;not_yet_valid&#x27; | &#x27;claim&#x27;;
+export type VerifyResult = { ok: true; claims: Record&lt;string, unknown&gt; } | { ok: false; error: JwtError };
+export type VerifyOptions = { now?: number; issuer?: string; audience?: string; leewaySec?: number };
+
+function isRecord(value: unknown): value is Record&lt;string, unknown&gt; {
+  return typeof value === &#x27;object&#x27; &amp;&amp; value !== null &amp;&amp; !Array.isArray(value);
+}
+
+/** 練習問題2 の decodePart と同じ */
+function decodePart(text: string): Record&lt;string, unknown&gt; | null {
+  if (!/^[A-Za-z0-9_-]+$/.test(text) || text.length % 4 === 1) return null;
+  try {
+    const value: unknown = JSON.parse(Buffer.from(text, &#x27;base64url&#x27;).toString(&#x27;utf8&#x27;));
+    return isRecord(value) ? value : null;
+  } catch {
+    return null;
+  }
+}
+
+export function verifyJwt(token: string, secret: string, options: VerifyOptions = {}): VerifyResult {
+  const { now = Date.now(), issuer, audience, leewaySec = 0 } = options;
+  const parts = token.split(&#x27;.&#x27;);
+  if (parts.length !== 3) return { ok: false, error: &#x27;malformed&#x27; };
+  const [h = &#x27;&#x27;, p = &#x27;&#x27;, s = &#x27;&#x27;] = parts;
+  const header = decodePart(h);
+  const claims = decodePart(p);
+  if (header === null || claims === null || !/^[A-Za-z0-9_-]+$/.test(s)) return { ok: false, error: &#x27;malformed&#x27; };
+
+  // alg はこちらが決める。ヘッダに書かれた値は「合っているか」を見るだけ
+  if (header.alg !== &#x27;HS256&#x27;) return { ok: false, error: &#x27;alg&#x27; };
+
+  const expected = createHmac(&#x27;sha256&#x27;, secret).update(`${h}.${p}`).digest();
+  const actual = Buffer.from(s, &#x27;base64url&#x27;);
+  if (actual.length !== expected.length || !timingSafeEqual(actual, expected)) return { ok: false, error: &#x27;signature&#x27; };
+
+  // ここから下は、署名が合った（こちらが作った）中身だけを見る
+  const nowSec = Math.floor(now / 1000);
+  if (typeof claims.exp !== &#x27;number&#x27;) return { ok: false, error: &#x27;claim&#x27; };
+  if (claims.exp + leewaySec &lt;= nowSec) return { ok: false, error: &#x27;expired&#x27; };
+  if (claims.nbf !== undefined) {
+    if (typeof claims.nbf !== &#x27;number&#x27;) return { ok: false, error: &#x27;claim&#x27; };
+    if (claims.nbf - leewaySec &gt; nowSec) return { ok: false, error: &#x27;not_yet_valid&#x27; };
+  }
+  if (issuer !== undefined &amp;&amp; claims.iss !== issuer) return { ok: false, error: &#x27;claim&#x27; };
+  if (audience !== undefined) {
+    const aud = claims.aud;
+    const okAud = aud === audience || (Array.isArray(aud) &amp;&amp; aud.includes(audience));
+    if (!okAud) return { ok: false, error: &#x27;claim&#x27; };
+  }
+  return { ok: true, claims };
+}</pre></div>
+</div></details>
+</div>
+<div class="ex" id="ex7">
+<h3 data-toc="7 使っていない時間・ログインしてからの時間"><span class="badge b-app">応用</span>問題7 使っていない時間・ログインしてからの時間<label class="check"><input type="checkbox" data-done="ex7">できた</label></h3>
+<div class="meta">本文 4.2 ／ 使うファイル: <a href="#f-exercises-timeout-ts">timeout.ts</a>、<a href="#f-exercises-timeout-test-ts">timeout.test.ts</a></div>
+<p><a href="#f-exercises-timeout-ts">timeout.ts</a> に、本文4.2節の2つの時間でセッションを終わらせる部品を書いてください。ログインの処理が、<code>req.session.createdAt</code>・<code>req.session.lastSeenAt</code> にログインした時刻（ミリ秒）を入れている前提です。</p>
+<div class="tbl"><table><tr><th>関数</th><th>すること</th></tr><tr><td><code>checkTimes(times, now, { idleMs, absoluteMs })</code></td><td><code>now - createdAt</code> が <code>absoluteMs</code> 以上なら <code>&#x27;absolute&#x27;</code>、そうでなく <code>now - lastSeenAt</code> が <code>idleMs</code> 以上なら <code>&#x27;idle&#x27;</code>、どちらでもなければ <code>&#x27;ok&#x27;</code></td></tr><tr><td><code>sessionTimeouts({ idleMs, absoluteMs, now })</code></td><td>ミドルウェアを返す。<code>now</code> は今の時刻を返す関数（既定 <code>Date.now</code>。テストで時計を進めるため）</td></tr></table></div>
+<p><code>sessionTimeouts</code> のミドルウェアの決まり:</p>
+<ul><li>ログインしていない（<code>req.session.userId</code> が無い）なら、何もせずに <code>next()</code></li><li><code>createdAt</code>・<code>lastSeenAt</code> が無ければ、今の時刻とみなす</li><li><code>checkTimes</code> が <code>&#x27;ok&#x27;</code> でなければ、セッションを消し、<code>res.clearCookie(&#x27;sid&#x27;)</code> をして、401 と <code>{ &quot;detail&quot;: &quot;もう一度ログインしてください&quot; }</code></li><li><code>&#x27;ok&#x27;</code> なら、<code>lastSeenAt</code> を今の時刻にして（<code>createdAt</code> が無かったら、それも入れて）<code>next()</code></li></ul>
+<pre class="code sh">$ node --test timeout.test.ts</pre>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<pre class="code js" data-cap="TypeScript">export function checkTimes(times: Times, now: number, { idleMs, absoluteMs }: Limits): TimeState {
+  if (now - times.createdAt &gt;= absoluteMs) return &#x27;absolute&#x27;;
+  if (now - times.lastSeenAt &gt;= idleMs) return &#x27;idle&#x27;;
+  return &#x27;ok&#x27;;
+}</pre>
+<p>ミドルウェアは <a href="#f-solutions-timeout-ts">timeout.ts</a> を見てください。</p>
+<ul><li><code>absolute</code> を先に見るのは、両方が切れていたら、より強い理由（「どれだけ使っていても、いつかはログインし直す」）を返すためです。画面で「長い間ログインしたままでした」と出し分けるときに使えます。</li><li>時計を引数（<code>now</code>）にしたので、テストで <code>Date.now</code> を待たずに、時間を進められます（第51章 練習問題6と同じ）。</li><li><code>lastSeenAt</code> を毎回書き換えるので、<code>resave: false</code> でも、リクエストのたびにセッションが保存されます。Redis のように速い保存場所なら問題ありませんが、データベースの表に保存するときは「1分に1回だけ書き換える」のように間引くこともあります。</li></ul>
+<div class="ans-file" id="f-solutions-timeout-ts"><pre class="code js" data-cap="solutions/timeout.ts">// 第52章 練習問題7 の模範解答: 使っていない時間と、ログインしてからの時間で、セッションを終わらせる（本文4節）
+import type { RequestHandler } from &#x27;express&#x27;;
+import &#x27;express-session&#x27;; // req.session の型を読み込む（下の宣言のマージの相手）
+
+declare module &#x27;express-session&#x27; {
+  interface SessionData {
+    userId: number;
+    createdAt: number;
+    lastSeenAt: number;
+  }
+}
+
+export type Times = { createdAt: number; lastSeenAt: number };
+export type Limits = { idleMs: number; absoluteMs: number };
+export type TimeState = &#x27;ok&#x27; | &#x27;idle&#x27; | &#x27;absolute&#x27;;
+
+export function checkTimes(times: Times, now: number, { idleMs, absoluteMs }: Limits): TimeState {
+  // 両方が切れていたら absolute（使い続けていても、いつかはログインし直してもらう、のほうが強い理由）
+  if (now - times.createdAt &gt;= absoluteMs) return &#x27;absolute&#x27;;
+  if (now - times.lastSeenAt &gt;= idleMs) return &#x27;idle&#x27;;
+  return &#x27;ok&#x27;;
+}
+
+export function sessionTimeouts({ idleMs, absoluteMs, now = Date.now }: Limits &amp; { now?: () =&gt; number }): RequestHandler {
+  return (req, res, next) =&gt; {
+    // ログインしていないセッションは、見ない
+    if (req.session.userId === undefined) {
+      next();
+      return;
+    }
+    const t = now();
+    const createdAt = req.session.createdAt ?? t;
+    const lastSeenAt = req.session.lastSeenAt ?? t;
+    if (checkTimes({ createdAt, lastSeenAt }, t, { idleMs, absoluteMs }) !== &#x27;ok&#x27;) {
+      req.session.destroy((err) =&gt; {
+        if (err) {
+          next(err);
+          return;
+        }
+        res.clearCookie(&#x27;sid&#x27;);
+        res.status(401).json({ detail: &#x27;もう一度ログインしてください&#x27; });
+      });
+      return;
+    }
+    req.session.createdAt = createdAt;
+    req.session.lastSeenAt = t;
+    next();
+  };
+}</pre></div>
+</div></details>
+</div>
+<div class="ex" id="ex8">
+<h3 data-toc="8 すべての端末からログアウト"><span class="badge b-adv">発展</span>問題8 すべての端末からログアウト<label class="check"><input type="checkbox" data-done="ex8">できた</label></h3>
+<div class="meta">本文 2・8 ／ 使うファイル: <a href="#f-exercises-logout-all-ts">logout-all.ts</a>、<a href="#f-exercises-logout-all-test-ts">logout-all.test.ts</a></div>
+<p><a href="#f-exercises-logout-all-ts">logout-all.ts</a> の <code>createApp()</code> に、次の API を書いてください。alice（<code>neko-to-inu-to-tori</code>）と bob（<code>inu-to-saru-to-kiji</code>）は、最初から登録されています。セッションの保存場所 <code>store</code> は、本文8.1節と同じく自分で作って渡してあります。</p>
+<div class="tbl"><table><tr><th>API</th><th>すること</th></tr><tr><td><code>POST /api/login</code></td><td><code>{ email, password }</code>。本文2.1節と同じ（形が違えば 400、違えば 401、合えば <code>regenerate</code> して <code>userId</code> を入れ、200 と <code>{ id, email }</code>）。メールアドレスは前後の空白を除いて小文字にそろえる</td></tr><tr><td><code>GET /api/me</code></td><td>ログインしていれば 200 と <code>{ id, email }</code>、していなければ 401</td></tr><tr><td><code>POST /api/logout</code></td><td>今のセッションを消して 204（本文2.1節）</td></tr><tr><td><code>POST /api/logout-all</code></td><td>ログインしている人の<strong>すべての</strong>セッション（今の端末も含む）を消して 204。ログインしていなければ 401</td></tr><tr><td><code>POST /api/password</code></td><td><code>{ currentPassword, newPassword }</code>。ログインしていなければ 401、形が違えば（<code>newPassword</code> が 12 文字未満など）400、<code>currentPassword</code> が違えば 401。合えば新しいハッシュを保存し、<strong>今の端末以外の</strong>セッションを消して 204</td></tr></table></div>
+<ul><li>どの人がどのセッションを持っているかは、本文8.1節と同じく <code>Map&lt;ユーザーの id, Set&lt;セッションの ID&gt;&gt;</code> で覚えます。ID は <code>regenerate</code> の<strong>後</strong>の <code>req.sessionID</code> です</li><li>ログアウトしたセッションは、<code>Set</code> から除いておきます（除かなくても、消えているセッションを <code>store.destroy</code> しても失敗はしません）</li><li>失敗した変更（401・400）では、どのセッションも消さない</li></ul>
+<pre class="code sh">$ node --test logout-all.test.ts</pre>
+<details class="hint"><summary>ヒント</summary><div class="inner"><p> <code>store.destroy</code> を Promise に包む関数（本文8.1節の <code>destroySid</code>）を作り、<code>for … of</code> と <code>await</code> で1つずつ消します。<code>/api/logout-all</code> では、<code>store</code> から消した後に、今のリクエストの <code>req.session.destroy</code> も呼びます。<code>store</code> から消しても、今のリクエストの <code>req.session</code> はメモリに残っていて、中身を変えると、応答を返すときに保存し直されてしまうからです。<code>req.session.destroy</code> は、それを止めて、Cookie を消す準備をします。</p></div></details>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<p><a href="#f-solutions-logout-all-ts">logout-all.ts</a> を見てください。要点です。</p>
+<pre class="code js" data-cap="TypeScript">const store = new session.MemoryStore();
+const sessionsOf = new Map&lt;number, Set&lt;string&gt;&gt;();
+
+async function destroyAllOf(userId: number, keep?: string) {
+  const set = sessionsOf.get(userId) ?? new Set&lt;string&gt;();
+  for (const sid of set) {
+    if (sid === keep) continue;
+    await destroySid(sid);
+    set.delete(sid);
+  }
+}</pre>
+<ul><li>ログインでは、<code>regenerate</code> の<strong>コールバックの中</strong>で <code>req.sessionID</code> を覚えます。<code>regenerate</code> の前の ID は、すぐに消えるものなので、覚えても意味がありません。</li><li><code>/api/logout-all</code> は、自分も含めて消します。<code>/api/password</code> は、<code>keep</code> に今の <code>req.sessionID</code> を渡して、今の端末だけ残します。パスワードを変えた本人まで、ログインし直しになると不便だからです。</li><li>失敗した変更（400・401）では、何も消しません。テストの最後の問題で、ほかの端末が 200 のままであることを確かめています。</li><li><code>for … of</code> の中で <code>Set</code> から <code>delete</code> しても、JavaScript の <code>Set</code> は、まだ見ていない要素を正しくたどります（消した要素は飛ばすだけ）。</li><li><code>MemoryStore</code> の代わりに Redis の store（connect-redis）やデータベースの store を使っても、<code>store.destroy(sid, コールバック)</code> は同じ形です（express-session の store の決まり）。成果物では、セッションの表に <code>user_id</code> の列を持たせて、<code>Map</code> を使わずに <code>DELETE FROM sessions WHERE user_id = $1 AND sid &lt;&gt; $2</code> の1行で消します。</li></ul>
+<p><strong>つまずきやすい所</strong>: <code>/api/logout-all</code> で <code>store</code> から消しただけで <code>req.session.destroy</code> を呼ばないと、今のリクエストの <code>req.session</code> はまだメモリにあるので、後で中身を変えると保存し直されます。また、<code>clearCookie</code> をしないと、ブラウザは消えたセッションの Cookie を送り続けます（害はありませんが、無駄です）。</p>
+<div class="ans-file" id="f-solutions-logout-all-ts"><pre class="code js" data-cap="solutions/logout-all.ts">// 第52章 練習問題8 の模範解答: ほかの端末のセッションも消す（本文8節）
+import express from &#x27;express&#x27;;
+import session from &#x27;express-session&#x27;;
+import { z } from &#x27;zod&#x27;;
+import { hashPassword, verifyPassword } from &#x27;../exercises/password.ts&#x27;;
+
+declare module &#x27;express-session&#x27; {
+  interface SessionData {
+    userId: number;
+  }
+}
+
+type User = { id: number; email: string; passwordHash: string };
+
+const Login = z.object({ email: z.string().trim().toLowerCase(), password: z.string().min(1).max(256) });
+const ChangePassword = z.object({ currentPassword: z.string().min(1).max(256), newPassword: z.string().min(12).max(128) });
+
+export async function createApp() {
+  const users = new Map&lt;number, User&gt;([
+    [1, { id: 1, email: &#x27;alice@example.com&#x27;, passwordHash: await hashPassword(&#x27;neko-to-inu-to-tori&#x27;) }],
+    [2, { id: 2, email: &#x27;bob@example.com&#x27;, passwordHash: await hashPassword(&#x27;inu-to-saru-to-kiji&#x27;) }],
+  ]);
+  const store = new session.MemoryStore();
+  /** ユーザーの id → そのユーザーのセッションの ID の集まり */
+  const sessionsOf = new Map&lt;number, Set&lt;string&gt;&gt;();
+
+  function remember(userId: number, sid: string) {
+    const set = sessionsOf.get(userId) ?? new Set&lt;string&gt;();
+    set.add(sid);
+    sessionsOf.set(userId, set);
+  }
+
+  /** store.destroy はコールバックの形なので、Promise にして待てるようにする */
+  function destroySid(sid: string) {
+    return new Promise&lt;void&gt;((resolve, reject) =&gt; {
+      store.destroy(sid, (err: unknown) =&gt; {
+        if (err) reject(err instanceof Error ? err : new Error(&#x27;セッションを消せませんでした&#x27;));
+        else resolve();
+      });
+    });
+  }
+
+  /** そのユーザーのセッションを、keep 以外すべて消す */
+  async function destroyAllOf(userId: number, keep?: string) {
+    const set = sessionsOf.get(userId) ?? new Set&lt;string&gt;();
+    for (const sid of set) {
+      if (sid === keep) continue;
+      await destroySid(sid);
+      set.delete(sid);
+    }
+  }
+
+  const app = express();
+  app.use(express.json());
+  app.use(
+    session({
+      name: &#x27;sid&#x27;,
+      secret: &#x27;dev-only-session-secret-change-me&#x27;,
+      store,
+      resave: false,
+      saveUninitialized: false,
+      cookie: { httpOnly: true, sameSite: &#x27;lax&#x27; },
+    }),
+  );
+
+  const currentUser = (req: express.Request) =&gt; (req.session.userId === undefined ? undefined : users.get(req.session.userId));
+
+  app.post(&#x27;/api/login&#x27;, async (req, res) =&gt; {
+    const parsed = Login.safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ detail: &#x27;email と password を送ってください&#x27; });
+    const user = [...users.values()].find((u) =&gt; u.email === parsed.data.email);
+    const ok = user !== undefined &amp;&amp; (await verifyPassword(user.passwordHash, parsed.data.password));
+    if (user === undefined || !ok) return res.status(401).json({ detail: &#x27;メールアドレスかパスワードが違います&#x27; });
+    req.session.regenerate((err) =&gt; {
+      if (err) return res.status(500).json({ detail: &#x27;ログインできませんでした&#x27; });
+      req.session.userId = user.id;
+      // regenerate の後の新しい ID を覚える
+      remember(user.id, req.sessionID);
+      res.json({ id: user.id, email: user.email });
+    });
+  });
+
+  app.get(&#x27;/api/me&#x27;, (req, res) =&gt; {
+    const user = currentUser(req);
+    if (user === undefined) return res.status(401).json({ detail: &#x27;ログインしてください&#x27; });
+    res.json({ id: user.id, email: user.email });
+  });
+
+  app.post(&#x27;/api/logout&#x27;, (req, res) =&gt; {
+    const userId = req.session.userId;
+    if (userId !== undefined) sessionsOf.get(userId)?.delete(req.sessionID);
+    req.session.destroy((err) =&gt; {
+      if (err) return res.status(500).json({ detail: &#x27;ログアウトできませんでした&#x27; });
+      res.clearCookie(&#x27;sid&#x27;);
+      res.status(204).end();
+    });
+  });
+
+  app.post(&#x27;/api/logout-all&#x27;, async (req, res) =&gt; {
+    const user = currentUser(req);
+    if (user === undefined) return res.status(401).json({ detail: &#x27;ログインしてください&#x27; });
+    // 自分のセッションも含めて消す。req.session はメモリの中に残っているので、保存させないように destroy も呼ぶ
+    await destroyAllOf(user.id);
+    req.session.destroy((err) =&gt; {
+      if (err) return res.status(500).json({ detail: &#x27;ログアウトできませんでした&#x27; });
+      res.clearCookie(&#x27;sid&#x27;);
+      res.status(204).end();
+    });
+  });
+
+  app.post(&#x27;/api/password&#x27;, async (req, res) =&gt; {
+    const user = currentUser(req);
+    if (user === undefined) return res.status(401).json({ detail: &#x27;ログインしてください&#x27; });
+    const parsed = ChangePassword.safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ detail: &#x27;currentPassword と newPassword（12文字以上）を送ってください&#x27; });
+    if (!(await verifyPassword(user.passwordHash, parsed.data.currentPassword))) {
+      return res.status(401).json({ detail: &#x27;今のパスワードが違います&#x27; });
+    }
+    user.passwordHash = await hashPassword(parsed.data.newPassword);
+    // パスワードを変えたら、ほかの端末のセッションは消す（盗まれていたかもしれないので）。今の端末は残す
+    await destroyAllOf(user.id, req.sessionID);
+    res.status(204).end();
+  });
+
+  return app;
+}</pre></div>
+</div></details>
+</div>
+<div class="pager"><a href="#text">← 本文に戻る</a><a href="../../ch53-email/html/index.html">次: 第53章 メール送信と本人確認 →</a></div>
+</article>
+</section>
+<section class="view" id="view-samples" data-view="samples" hidden>
+<article>
+<h2 id="samples-top" data-toc="サンプルの一覧">第52章 サンプル</h2>
+<p>本文の「手を動かす」で書くプログラムの完成形です。うまく動かないときは、自分で書いたものと比べてください。動かすときは、章のフォルダ（<code>~/dev/part10/ch52-session-token</code>）で <code>node samples/○○.ts</code> と打ちます。サーバのサンプルは、どれもポート 9627 を使うので、1つずつ動かします。</p>
+<div class="tbl"><table><tr><th>ファイル</th><th>本文の節</th><th>ポート</th><th>中身</th></tr><tr><td><a href="#f-samples-password-ts">password.ts</a></td><td>2.1</td><td></td><td>第51章 3節の <code>hashPassword</code>・<code>verifyPassword</code> のコピー</td></tr><tr><td><a href="#f-samples-session-app-ts">session-app.ts</a></td><td>2・3・4.1</td><td>9627</td><td>express-session でログイン・<code>/api/me</code>・ログアウト。<code>requireAuth</code></td></tr><tr><td><a href="#f-samples-same-origin-ts">same-origin.ts</a></td><td>5.2</td><td></td><td><code>Origin</code> を確かめるミドルウェア <code>requireSameOrigin</code></td></tr><tr><td><a href="#f-samples-csrf-check-ts">csrf-check.ts</a></td><td>5.2</td><td>9627</td><td><code>requireSameOrigin</code> を試す小さなアプリ</td></tr><tr><td><a href="#f-samples-jwt-ts">jwt.ts</a></td><td>6.1</td><td></td><td><code>node:crypto</code> だけで作る HS256 の JWT（<code>signJwt</code>・<code>verifyJwt</code>）</td></tr><tr><td><a href="#f-samples-try-jwt-ts">try-jwt.ts</a></td><td>6.1・6.2</td><td></td><td>JWT を作り、中を読み、違う鍵・期限の後・書き換えを試す</td></tr><tr><td><a href="#f-samples-store-demo-ts">store-demo.ts</a></td><td>8.1</td><td>9627</td><td>store を自分で持ち、ある人のセッションをすべて消す</td></tr><tr><td><a href="#f-samples-tsconfig-json">tsconfig.json</a></td><td></td><td></td><td>このフォルダを <code>npx tsc</code> で確かめる設定</td></tr></table></div>
+<pre class="code sh">$ cd ~/dev/part10/ch52-session-token
+$ node samples/try-jwt.ts
+$ node samples/session-app.ts       # Ctrl+C で止める</pre>
+<h3 id="grp-samples" data-toc="samples/ のファイル">samples/ のファイル</h3>
+<div class="sample" id="f-samples-csrf-check-ts"><h4>samples/csrf-check.ts</h4><pre class="code js" data-cap="samples/csrf-check.ts">// 5.2節: requireSameOrigin を試す小さなアプリ
+// 動かし方: node samples/csrf-check.ts   → http://127.0.0.1:9627
+import express from &#x27;express&#x27;;
+import { requireSameOrigin } from &#x27;./same-origin.ts&#x27;;
+
+const app = express();
+app.use(express.json());
+app.use(requireSameOrigin([&#x27;http://127.0.0.1:9627&#x27;, &#x27;http://localhost:5173&#x27;]));
+
+app.get(&#x27;/api/tasks&#x27;, (_req, res) =&gt; {
+  res.json([{ id: 1, title: &#x27;牛乳を買う&#x27; }]);
+});
+app.post(&#x27;/api/tasks&#x27;, (_req, res) =&gt; {
+  res.status(201).json({ id: 2, title: &#x27;新しいタスク&#x27; });
+});
+
+app.listen(9627, &#x27;127.0.0.1&#x27;, () =&gt; console.log(&#x27;http://127.0.0.1:9627&#x27;));</pre></div>
+<div class="sample" id="f-samples-jwt-ts"><h4>samples/jwt.ts</h4><pre class="code js" data-cap="samples/jwt.ts">// 6節: JWT（HS256）を、node:crypto だけで作る・確かめる
+// 本物のアプリでは、jose などのよく使われているライブラリを使う。ここでは、中で何をしているかを見るために自分で書く
+import { createHmac, timingSafeEqual } from &#x27;node:crypto&#x27;;
+
+/** 1つ目（ヘッダ）と2つ目（中身）は、ただの base64url の JSON。だれでも読める */
+const encode = (value: unknown) =&gt; Buffer.from(JSON.stringify(value)).toString(&#x27;base64url&#x27;);
+
+function signature(data: string, secret: string): Buffer {
+  return createHmac(&#x27;sha256&#x27;, secret).update(data).digest();
+}
+
+/** 中身に、発行した時刻（iat）と期限（exp）を足して、署名した文字列を作る */
+export function signJwt(payload: Record&lt;string, unknown&gt;, secret: string, { expiresInSec = 900, now = Date.now() } = {}) {
+  const iat = Math.floor(now / 1000);
+  const data = `${encode({ alg: &#x27;HS256&#x27;, typ: &#x27;JWT&#x27; })}.${encode({ ...payload, iat, exp: iat + expiresInSec })}`;
+  return `${data}.${signature(data, secret).toString(&#x27;base64url&#x27;)}`;
+}
+
+/** 確かめた中身を返す。おかしければ例外を投げる */
+export function verifyJwt(token: string, secret: string, { now = Date.now() } = {}): Record&lt;string, unknown&gt; {
+  const parts = token.split(&#x27;.&#x27;);
+  if (parts.length !== 3) throw new Error(&#x27;JWT の形ではありません&#x27;);
+  const [h = &#x27;&#x27;, p = &#x27;&#x27;, s = &#x27;&#x27;] = parts;
+  const header: unknown = JSON.parse(Buffer.from(h, &#x27;base64url&#x27;).toString());
+  // ヘッダの alg は、送ってきた人が書いたもの。信じずに、こちらが決めた HS256 だけを受け付ける
+  if (typeof header !== &#x27;object&#x27; || header === null || !(&#x27;alg&#x27; in header) || header.alg !== &#x27;HS256&#x27;) {
+    throw new Error(&#x27;alg が HS256 ではありません&#x27;);
+  }
+  const expected = signature(`${h}.${p}`, secret);
+  const actual = Buffer.from(s, &#x27;base64url&#x27;);
+  if (actual.length !== expected.length || !timingSafeEqual(actual, expected)) throw new Error(&#x27;署名が合いません&#x27;);
+  const payload: unknown = JSON.parse(Buffer.from(p, &#x27;base64url&#x27;).toString());
+  if (typeof payload !== &#x27;object&#x27; || payload === null) throw new Error(&#x27;中身がオブジェクトではありません&#x27;);
+  const claims = payload as Record&lt;string, unknown&gt;;
+  if (typeof claims.exp !== &#x27;number&#x27; || claims.exp &lt;= Math.floor(now / 1000)) throw new Error(&#x27;期限が切れています&#x27;);
+  return claims;
+}</pre></div>
+<div class="sample" id="f-samples-password-ts"><h4>samples/password.ts</h4><details class="code-fold"><summary>コードを見る（46 行）</summary><div class="inner"><pre class="code js" data-cap="samples/password.ts">// 第51章 3節の password.ts のコピー（session-app.ts で使う）
+// 保存する形（PHC 文字列）: $argon2id$v=19$m=19456,t=2,p=1$&lt;ソルト&gt;$&lt;ハッシュ&gt;
+import { argon2, randomBytes, timingSafeEqual } from &#x27;node:crypto&#x27;;
+import { promisify } from &#x27;node:util&#x27;;
+
+const argon2Async = promisify(argon2);
+
+/** 計算の重さ。m はメモリ（KiB）、t は繰り返しの回数、p は並列の数（OWASP のおすすめの値） */
+export const PARAMS = { m: 19456, t: 2, p: 1 };
+
+type Params = { m: number; t: number; p: number };
+
+/** PHC 文字列の中の base64 は、最後の = を付けない */
+const b64 = (buf: Buffer) =&gt; buf.toString(&#x27;base64&#x27;).replace(/=+$/, &#x27;&#x27;);
+
+function derive(password: string, salt: Buffer, params: Params): Promise&lt;Buffer&gt; {
+  return argon2Async(&#x27;argon2id&#x27;, {
+    message: password,
+    nonce: salt,
+    memory: params.m,
+    passes: params.t,
+    parallelism: params.p,
+    tagLength: 32,
+  });
+}
+
+/** パスワードを PHC 文字列にする。同じパスワードでも、毎回違う文字列になる（ソルトが毎回違うので） */
+export async function hashPassword(password: string): Promise&lt;string&gt; {
+  const salt = randomBytes(16);
+  const hash = await derive(password, salt, PARAMS);
+  return `$argon2id$v=19$m=${PARAMS.m},t=${PARAMS.t},p=${PARAMS.p}$${b64(salt)}$${b64(hash)}`;
+}
+
+const PHC = /^\$argon2id\$v=19\$m=(\d+),t=(\d+),p=(\d+)\$([A-Za-z0-9+/]+)\$([A-Za-z0-9+/]+)$/;
+
+/** PHC 文字列とパスワードが合うか。形がおかしい文字列なら false */
+export async function verifyPassword(stored: string, password: string): Promise&lt;boolean&gt; {
+  const m = PHC.exec(stored);
+  if (m === null) return false;
+  const params = { m: Number(m[1]), t: Number(m[2]), p: Number(m[3]) };
+  const salt = Buffer.from(m[4] ?? &#x27;&#x27;, &#x27;base64&#x27;);
+  const expected = Buffer.from(m[5] ?? &#x27;&#x27;, &#x27;base64&#x27;);
+  const actual = await derive(password, salt, params);
+  // 長さが違うと timingSafeEqual は例外を投げるので、先に比べる。比べる時間は、どこまで合っているかによらない
+  return actual.length === expected.length &amp;&amp; timingSafeEqual(actual, expected);
+}</pre></div></details></div>
+<div class="sample" id="f-samples-same-origin-ts"><h4>samples/same-origin.ts</h4><pre class="code js" data-cap="samples/same-origin.ts">// 5節: 書き換えのリクエストは、自分のサイトから来たものだけを受け付ける（CSRF への備え）
+import type { RequestHandler } from &#x27;express&#x27;;
+
+const SAFE = new Set([&#x27;GET&#x27;, &#x27;HEAD&#x27;, &#x27;OPTIONS&#x27;]);
+
+/**
+ * GET などの読むだけのリクエストは通す。POST・PATCH・DELETE などは、
+ * ブラウザが付ける Origin ヘッダが allowed のどれかと同じときだけ通す
+ */
+export function requireSameOrigin(allowed: readonly string[]): RequestHandler {
+  return (req, res, next) =&gt; {
+    if (SAFE.has(req.method)) return next();
+    const origin = req.get(&#x27;Origin&#x27;);
+    if (origin === undefined || !allowed.includes(origin)) {
+      res.status(403).json({ detail: &#x27;このサイトからのリクエストは受け付けません&#x27; });
+      return;
+    }
+    next();
+  };
+}</pre></div>
+<div class="sample" id="f-samples-session-app-ts"><h4>samples/session-app.ts</h4><details class="code-fold"><summary>コードを見る（96 行）</summary><div class="inner"><pre class="code js" data-cap="samples/session-app.ts">// 2〜4節: express-session でログインした状態を覚える
+// 動かし方: node samples/session-app.ts   → http://127.0.0.1:9627
+import express, { type ErrorRequestHandler, type RequestHandler } from &#x27;express&#x27;;
+import session from &#x27;express-session&#x27;;
+import { z } from &#x27;zod&#x27;;
+import { hashPassword, verifyPassword } from &#x27;./password.ts&#x27;;
+
+// req.session に入れる値の型を、express-session の型に足す（宣言のマージ。第7部 第37章 5.2節）
+declare module &#x27;express-session&#x27; {
+  interface SessionData {
+    userId: number;
+  }
+}
+
+type User = { id: number; email: string; passwordHash: string };
+
+const Credentials = z.object({
+  email: z.string().trim().toLowerCase().pipe(z.email()),
+  password: z.string().min(1).max(256),
+});
+
+const DUMMY_HASH = await hashPassword(&#x27;dev-only-dummy-password&#x27;);
+
+/** ログインしていなければ 401 で止める */
+export const requireAuth: RequestHandler = (req, res, next) =&gt; {
+  if (req.session.userId === undefined) {
+    res.status(401).json({ detail: &#x27;ログインしてください&#x27; });
+    return;
+  }
+  next();
+};
+
+export async function createSessionApp() {
+  // 試しやすいように、alice を最初から登録しておく（パスワードは neko-to-inu-to-tori）
+  const users = new Map&lt;string, User&gt;([
+    [&#x27;alice@example.com&#x27;, { id: 1, email: &#x27;alice@example.com&#x27;, passwordHash: await hashPassword(&#x27;neko-to-inu-to-tori&#x27;) }],
+  ]);
+
+  const app = express();
+  app.use(express.json());
+  app.use(
+    session({
+      name: &#x27;sid&#x27;, // Cookie の名前（既定の connect.sid は、Express を使っていることが分かるので変える）
+      secret: process.env.SESSION_SECRET ?? &#x27;dev-only-session-secret-change-me&#x27;, // Cookie の署名の鍵
+      resave: false, // 中身が変わっていなければ、保存し直さない
+      saveUninitialized: false, // 何も入れていないセッションは作らない（ログインするまで Cookie を出さない）
+      cookie: {
+        httpOnly: true, // JavaScript（document.cookie）から読めない
+        sameSite: &#x27;lax&#x27;, // ほかのサイトからの POST などには付けない
+        secure: process.env.NODE_ENV === &#x27;production&#x27;, // 本番では HTTPS のときだけ送る
+        maxAge: 7 * 24 * 60 * 60 * 1000, // 7日（ミリ秒）
+      },
+    }),
+  );
+
+  app.post(&#x27;/api/login&#x27;, async (req, res) =&gt; {
+    const parsed = Credentials.safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ detail: &#x27;email と password を送ってください&#x27; });
+    const user = users.get(parsed.data.email);
+    const ok = await verifyPassword(user?.passwordHash ?? DUMMY_HASH, parsed.data.password);
+    if (user === undefined || !ok) return res.status(401).json({ detail: &#x27;メールアドレスかパスワードが違います&#x27; });
+
+    // ログインの前に、セッションの ID を作り直す（セッション固定攻撃を防ぐ。3節）
+    req.session.regenerate((err) =&gt; {
+      if (err) return res.status(500).json({ detail: &#x27;ログインできませんでした&#x27; });
+      req.session.userId = user.id;
+      res.json({ id: user.id, email: user.email });
+    });
+  });
+
+  app.get(&#x27;/api/me&#x27;, requireAuth, (req, res) =&gt; {
+    const user = [...users.values()].find((u) =&gt; u.id === req.session.userId);
+    res.json({ id: user?.id, email: user?.email });
+  });
+
+  app.post(&#x27;/api/logout&#x27;, (req, res) =&gt; {
+    // サーバのセッションを消し、ブラウザの Cookie も消してもらう
+    req.session.destroy((err) =&gt; {
+      if (err) return res.status(500).json({ detail: &#x27;ログアウトできませんでした&#x27; });
+      res.clearCookie(&#x27;sid&#x27;);
+      res.status(204).end();
+    });
+  });
+
+  const onError: ErrorRequestHandler = (err, _req, res, _next) =&gt; {
+    console.error(err);
+    res.status(500).json({ detail: &#x27;サーバの中で失敗しました&#x27; });
+  };
+  app.use(onError);
+  return app;
+}
+
+if (import.meta.main) {
+  const app = await createSessionApp();
+  app.listen(9627, &#x27;127.0.0.1&#x27;, () =&gt; console.log(&#x27;http://127.0.0.1:9627&#x27;));
+}</pre></div></details></div>
+<div class="sample" id="f-samples-store-demo-ts"><h4>samples/store-demo.ts</h4><details class="code-fold"><summary>コードを見る（57 行）</summary><div class="inner"><pre class="code js" data-cap="samples/store-demo.ts">// 8.1節: セッションの保存場所（store）を自分で持って、ある人のセッションをすべて消す
+// 動かし方: node samples/store-demo.ts   → http://127.0.0.1:9627
+// パスワードは確かめない（store の使い方だけを見るため）。本物のログインは session-app.ts
+import express from &#x27;express&#x27;;
+import session from &#x27;express-session&#x27;;
+
+declare module &#x27;express-session&#x27; {
+  interface SessionData {
+    name: string;
+  }
+}
+
+// 保存場所を自分で作って、session() に渡す。こうすると、後で store.destroy を呼べる
+const store = new session.MemoryStore();
+/** 名前 → その人のセッションの ID の集まり */
+const sessionsOf = new Map&lt;string, Set&lt;string&gt;&gt;();
+
+const app = express();
+app.use(session({ name: &#x27;sid&#x27;, secret: &#x27;dev-only-session-secret-change-me&#x27;, store, resave: false, saveUninitialized: false }));
+
+app.post(&#x27;/login/:name&#x27;, (req, res) =&gt; {
+  req.session.regenerate((err) =&gt; {
+    if (err) return res.status(500).end();
+    const name = req.params.name;
+    req.session.name = name;
+    // req.sessionID は、今のセッションの ID（Cookie に署名を付けて入っている値）
+    const set = sessionsOf.get(name) ?? new Set&lt;string&gt;();
+    set.add(req.sessionID);
+    sessionsOf.set(name, set);
+    res.json({ name, sessions: set.size });
+  });
+});
+
+app.get(&#x27;/me&#x27;, (req, res) =&gt; {
+  if (req.session.name === undefined) return res.status(401).json({ detail: &#x27;ログインしてください&#x27; });
+  res.json({ name: req.session.name });
+});
+
+/** store.destroy はコールバックの形なので、Promise に包む（第3部 第12章） */
+function destroySid(sid: string) {
+  return new Promise&lt;void&gt;((resolve, reject) =&gt; {
+    store.destroy(sid, (err: unknown) =&gt; {
+      if (err) reject(err instanceof Error ? err : new Error(&#x27;セッションを消せませんでした&#x27;));
+      else resolve();
+    });
+  });
+}
+
+// その人のセッションを、すべて消す（ほかの端末からも、ログアウトさせる）
+app.post(&#x27;/kick/:name&#x27;, async (req, res) =&gt; {
+  const set = sessionsOf.get(req.params.name) ?? new Set&lt;string&gt;();
+  for (const sid of set) await destroySid(sid);
+  sessionsOf.delete(req.params.name);
+  res.json({ destroyed: set.size });
+});
+
+app.listen(9627, &#x27;127.0.0.1&#x27;, () =&gt; console.log(&#x27;http://127.0.0.1:9627&#x27;));</pre></div></details></div>
+<div class="sample" id="f-samples-try-jwt-ts"><h4>samples/try-jwt.ts</h4><pre class="code js" data-cap="samples/try-jwt.ts">// 6.1節: JWT を作って、中を見て、確かめる
+import { signJwt, verifyJwt } from &#x27;./jwt.ts&#x27;;
+
+const SECRET = &#x27;dev-only-jwt-secret-at-least-32-bytes!&#x27;;
+const token = signJwt({ sub: &#x27;1&#x27;, email: &#x27;alice@example.com&#x27; }, SECRET, { now: Date.UTC(2026, 10, 18, 9, 0, 0) });
+console.log(token);
+
+// 2つ目の部分は、鍵が無くても読める
+const [, payload = &#x27;&#x27;] = token.split(&#x27;.&#x27;);
+console.log(Buffer.from(payload, &#x27;base64url&#x27;).toString());
+
+// 確かめる（期限の前）
+console.log(verifyJwt(token, SECRET, { now: Date.UTC(2026, 10, 18, 9, 5, 0) }));
+
+// 違う鍵・期限の後・中身を書き換えたもの
+const tries: [string, () =&gt; unknown][] = [
+  [&#x27;違う鍵&#x27;, () =&gt; verifyJwt(token, &#x27;dev-only-another-secret-32-bytes!!&#x27;, { now: Date.UTC(2026, 10, 18, 9, 5, 0) })],
+  [&#x27;期限の後&#x27;, () =&gt; verifyJwt(token, SECRET, { now: Date.UTC(2026, 10, 18, 9, 20, 0) })],
+  [
+    &#x27;中身を書き換えた&#x27;,
+    () =&gt; {
+      const [h, , s] = token.split(&#x27;.&#x27;);
+      const changed = Buffer.from(JSON.stringify({ sub: &#x27;2&#x27;, email: &#x27;bob@example.com&#x27;, exp: 9999999999 })).toString(&#x27;base64url&#x27;);
+      return verifyJwt(`${h}.${changed}.${s}`, SECRET, { now: Date.UTC(2026, 10, 18, 9, 5, 0) });
+    },
+  ],
+];
+for (const [label, fn] of tries) {
+  try {
+    fn();
+    console.log(label, &#x27;→ 通ってしまった&#x27;);
+  } catch (err) {
+    console.log(label, &#x27;→&#x27;, err instanceof Error ? err.message : err);
+  }
+}</pre></div>
+<div class="sample" id="f-samples-tsconfig-json"><h4>samples/tsconfig.json</h4><pre class="code js" data-cap="samples/tsconfig.json">{
+  &quot;extends&quot;: &quot;../../tsconfig.base.json&quot;,
+  &quot;include&quot;: [&quot;.&quot;]
+}</pre></div>
+<h3 id="grp-exercises" data-toc="exercises/ のファイル（練習問題で使う）">exercises/ のファイル（練習問題で使う）</h3>
+<div class="sample" id="f-exercises-base64url-test-ts"><h4>exercises/base64url.test.ts</h4><details class="code-fold"><summary>コードを見る（48 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/base64url.test.ts">// 練習問題2 のテスト
+// 使い方: node --test base64url.test.ts
+//   模範解答を試す: MODULE=../solutions/base64url.ts node --test base64url.test.ts
+import { test } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import path from &#x27;node:path&#x27;;
+import { pathToFileURL } from &#x27;node:url&#x27;;
+import { typeErrors } from &#x27;./typecheck.ts&#x27;;
+
+const file = path.resolve(import.meta.dirname, process.env.MODULE ?? &#x27;./base64url.ts&#x27;);
+const { encodePart, decodePart }: typeof import(&#x27;./base64url.ts&#x27;) = await import(pathToFileURL(file).href);
+
+test(&#x27;encodePart: JWT のヘッダと同じ文字列になる&#x27;, () =&gt; {
+  assert.equal(encodePart({ alg: &#x27;HS256&#x27;, typ: &#x27;JWT&#x27; }), &#x27;eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9&#x27;);
+});
+
+test(&#x27;encodePart: = が付かず、+ / の代わりに - _ を使う&#x27;, () =&gt; {
+  const text = encodePart({ name: &#x27;ねこ?&gt;&gt;&#x27; });
+  assert.doesNotMatch(text, /[=+/]/);
+  assert.equal(text, &#x27;eyJuYW1lIjoi44Gt44GTPz4-In0&#x27;);
+});
+
+test(&#x27;decodePart: encodePart の逆（日本語も）&#x27;, () =&gt; {
+  const value = { sub: &#x27;1&#x27;, email: &#x27;alice@example.com&#x27;, name: &#x27;ねこ&#x27;, n: 3 };
+  assert.deepEqual(decodePart(encodePart(value)), value);
+});
+
+test(&#x27;decodePart: base64url で使わない文字（= + / 空白）があれば null&#x27;, () =&gt; {
+  const good = encodePart({ a: 1 });
+  for (const bad of [`${good}=`, good.replace(&#x27;e&#x27;, &#x27;+&#x27;), good.replace(&#x27;e&#x27;, &#x27;/&#x27;), ` ${good}`, &#x27;&#x27;]) {
+    assert.equal(decodePart(bad), null, JSON.stringify(bad));
+  }
+});
+
+test(&#x27;decodePart: 長さが 4 で割って 1 余るなら null&#x27;, () =&gt; {
+  assert.equal(decodePart(&#x27;eyJhIjoxfQA&#x27;.slice(0, 9)), null);
+});
+
+test(&#x27;decodePart: JSON でない・オブジェクトでない（配列・数・null・文字列）なら null&#x27;, () =&gt; {
+  const enc = (s: string) =&gt; Buffer.from(s).toString(&#x27;base64url&#x27;);
+  for (const s of [&#x27;not json&#x27;, &#x27;[1,2]&#x27;, &#x27;42&#x27;, &#x27;null&#x27;, &#x27;&quot;text&quot;&#x27;]) {
+    assert.equal(decodePart(enc(s)), null, s);
+  }
+});
+
+test(&#x27;型: tsc のエラーが無い&#x27;, () =&gt; {
+  assert.deepEqual(typeErrors([file]), []);
+});</pre></div></details></div>
+<div class="sample" id="f-exercises-base64url-ts"><h4>exercises/base64url.ts</h4><pre class="code js" data-cap="exercises/base64url.ts">// 第52章 練習問題2: JWT の1つ目・2つ目の部分（base64url の JSON）を作る・読む（本文6節）
+
+/** オブジェクトを JSON にして、base64url にする */
+export function encodePart(value: Record&lt;string, unknown&gt;): string {
+  // ここを書く
+  throw new Error(`まだ書いていません: ${JSON.stringify(value)}`);
+}
+
+/** encodePart の逆。読めない・オブジェクトでなければ null */
+export function decodePart(text: string): Record&lt;string, unknown&gt; | null {
+  // ここを書く
+  throw new Error(`まだ書いていません: ${text}`);
+}</pre></div>
+<div class="sample" id="f-exercises-client-ts"><h4>exercises/client.ts</h4><details class="code-fold"><summary>コードを見る（51 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/client.ts">// テストの部品: Express のアプリを空いているポートで起動し、Cookie を覚える小さなクライアントを作る。書き換えなくてよいファイル
+// ブラウザの代わりに「Set-Cookie で来た値を覚えて、次のリクエストに Cookie で付ける」だけをする
+import type { TestContext } from &#x27;node:test&#x27;;
+import type { Express } from &#x27;express&#x27;;
+import type { AddressInfo } from &#x27;node:net&#x27;;
+
+export type Res = { status: number; json: unknown; setCookie: string[] };
+
+export async function startApp(t: TestContext, app: Express) {
+  const server = app.listen(0, &#x27;127.0.0.1&#x27;);
+  await new Promise((resolve) =&gt; server.once(&#x27;listening&#x27;, resolve));
+  t.after(() =&gt; server.close());
+  const { port } = server.address() as AddressInfo;
+
+  /** ブラウザ1つ分（Cookie の入れ物を1つ持つ） */
+  function browser() {
+    const jar = new Map&lt;string, string&gt;();
+    async function send(method: string, url: string, body?: unknown, headers: Record&lt;string, string&gt; = {}): Promise&lt;Res&gt; {
+      const cookie = [...jar].map(([k, v]) =&gt; `${k}=${v}`).join(&#x27;; &#x27;);
+      const res = await fetch(`http://127.0.0.1:${port}${url}`, {
+        method,
+        headers: {
+          ...(body === undefined ? {} : { &#x27;content-type&#x27;: &#x27;application/json&#x27; }),
+          ...(cookie === &#x27;&#x27; ? {} : { cookie }),
+          ...headers,
+        },
+        body: body === undefined ? undefined : JSON.stringify(body),
+        signal: AbortSignal.timeout(5000),
+      });
+      const setCookie = res.headers.getSetCookie();
+      for (const line of setCookie) {
+        const [pair = &#x27;&#x27;] = line.split(&#x27;;&#x27;);
+        const eq = pair.indexOf(&#x27;=&#x27;);
+        const name = pair.slice(0, eq);
+        const value = pair.slice(eq + 1);
+        // 値が空、または期限が過去の Cookie は「消して」の意味
+        if (value === &#x27;&#x27; || /Expires=Thu, 01 Jan 1970/i.test(line)) jar.delete(name);
+        else jar.set(name, value);
+      }
+      const text = await res.text();
+      return { status: res.status, json: text === &#x27;&#x27; ? null : (JSON.parse(text) as unknown), setCookie };
+    }
+    return {
+      get: (url: string, headers?: Record&lt;string, string&gt;) =&gt; send(&#x27;GET&#x27;, url, undefined, headers),
+      post: (url: string, body?: unknown, headers?: Record&lt;string, string&gt;) =&gt; send(&#x27;POST&#x27;, url, body ?? {}, headers),
+      /** 今覚えている Cookie（テストで中身を見るため） */
+      cookies: () =&gt; new Map(jar),
+    };
+  }
+  return { browser, port };
+}</pre></div></details></div>
+<div class="sample" id="f-exercises-cookie-options-test-ts"><h4>exercises/cookie-options.test.ts</h4><details class="code-fold"><summary>コードを見る（48 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/cookie-options.test.ts">// 練習問題1 のテスト
+// 使い方: node --test cookie-options.test.ts
+//   模範解答を試す: MODULE=../solutions/cookie-options.ts node --test cookie-options.test.ts
+import { test } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import path from &#x27;node:path&#x27;;
+import { pathToFileURL } from &#x27;node:url&#x27;;
+import { typeErrors } from &#x27;./typecheck.ts&#x27;;
+
+const file = path.resolve(import.meta.dirname, process.env.MODULE ?? &#x27;./cookie-options.ts&#x27;);
+const { cookieOptions }: typeof import(&#x27;./cookie-options.ts&#x27;) = await import(pathToFileURL(file).href);
+
+const DAY = 24 * 60 * 60 * 1000;
+
+test(&#x27;開発（NODE_ENV が無い）: 名前は sid、Secure なし、7日&#x27;, () =&gt; {
+  assert.deepEqual(cookieOptions({}), {
+    name: &#x27;sid&#x27;,
+    cookie: { httpOnly: true, sameSite: &#x27;lax&#x27;, secure: false, path: &#x27;/&#x27;, maxAge: 7 * DAY },
+  });
+});
+
+test(&#x27;本番: 名前は __Host-sid、Secure あり&#x27;, () =&gt; {
+  const { name, cookie } = cookieOptions({ NODE_ENV: &#x27;production&#x27; });
+  assert.equal(name, &#x27;__Host-sid&#x27;);
+  assert.equal(cookie.secure, true);
+  assert.equal(cookie.path, &#x27;/&#x27;);
+  assert.equal(cookie.httpOnly, true);
+});
+
+test(&#x27;NODE_ENV が production 以外（test・development）なら開発と同じ&#x27;, () =&gt; {
+  assert.equal(cookieOptions({ NODE_ENV: &#x27;test&#x27; }).name, &#x27;sid&#x27;);
+  assert.equal(cookieOptions({ NODE_ENV: &#x27;development&#x27; }).cookie.secure, false);
+});
+
+test(&#x27;SESSION_DAYS で日数を変えられる（1〜30）&#x27;, () =&gt; {
+  assert.equal(cookieOptions({ SESSION_DAYS: &#x27;1&#x27; }).cookie.maxAge, DAY);
+  assert.equal(cookieOptions({ SESSION_DAYS: &#x27;30&#x27; }).cookie.maxAge, 30 * DAY);
+});
+
+test(&#x27;SESSION_DAYS が 1〜30 の整数でなければ例外&#x27;, () =&gt; {
+  for (const v of [&#x27;0&#x27;, &#x27;31&#x27;, &#x27;&#x27;, &#x27; 3&#x27;, &#x27;1.5&#x27;, &#x27;1e1&#x27;, &#x27;-2&#x27;, &#x27;seven&#x27;]) {
+    assert.throws(() =&gt; cookieOptions({ SESSION_DAYS: v }), /SESSION_DAYS/, `SESSION_DAYS=${JSON.stringify(v)}`);
+  }
+});
+
+test(&#x27;型: tsc のエラーが無い&#x27;, () =&gt; {
+  assert.deepEqual(typeErrors([file]), []);
+});</pre></div></details></div>
+<div class="sample" id="f-exercises-cookie-options-ts"><h4>exercises/cookie-options.ts</h4><pre class="code js" data-cap="exercises/cookie-options.ts">// 第52章 練習問題1: 環境変数から、セッションの Cookie の名前と属性を決める（本文3節）
+
+export type Env = Record&lt;string, string | undefined&gt;;
+
+export type SessionCookie = {
+  name: string;
+  cookie: { httpOnly: true; sameSite: &#x27;lax&#x27;; secure: boolean; path: &#x27;/&#x27;; maxAge: number };
+};
+
+export function cookieOptions(env: Env): SessionCookie {
+  // ここを書く
+  void env;
+  throw new Error(&#x27;まだ書いていません&#x27;);
+}</pre></div>
+<div class="sample" id="f-exercises-logout-all-test-ts"><h4>exercises/logout-all.test.ts</h4><details class="code-fold"><summary>コードを見る（92 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/logout-all.test.ts">// 練習問題8 のテスト
+// 使い方: node --test logout-all.test.ts
+//   模範解答を試す: MODULE=../solutions/logout-all.ts node --test logout-all.test.ts
+import { test } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import path from &#x27;node:path&#x27;;
+import { pathToFileURL } from &#x27;node:url&#x27;;
+import { startApp } from &#x27;./client.ts&#x27;;
+import { typeErrors } from &#x27;./typecheck.ts&#x27;;
+
+const file = path.resolve(import.meta.dirname, process.env.MODULE ?? &#x27;./logout-all.ts&#x27;);
+const { createApp }: typeof import(&#x27;./logout-all.ts&#x27;) = await import(pathToFileURL(file).href);
+
+const alice = { email: &#x27;alice@example.com&#x27;, password: &#x27;neko-to-inu-to-tori&#x27; };
+const bob = { email: &#x27;bob@example.com&#x27;, password: &#x27;inu-to-saru-to-kiji&#x27; };
+
+async function setup(t: import(&#x27;node:test&#x27;).TestContext) {
+  const { browser } = await startApp(t, await createApp());
+  return browser;
+}
+
+test(&#x27;ログイン・/api/me・ログアウト（第52章の session-app.ts と同じ動き）&#x27;, async (t) =&gt; {
+  const browser = await setup(t);
+  const b = browser();
+  assert.equal((await b.get(&#x27;/api/me&#x27;)).status, 401);
+  assert.equal((await b.post(&#x27;/api/login&#x27;, { ...alice, password: &#x27;wrong-password&#x27; })).status, 401);
+  const login = await b.post(&#x27;/api/login&#x27;, alice);
+  assert.equal(login.status, 200);
+  assert.deepEqual(login.json, { id: 1, email: &#x27;alice@example.com&#x27; });
+  assert.deepEqual((await b.get(&#x27;/api/me&#x27;)).json, { id: 1, email: &#x27;alice@example.com&#x27; });
+  assert.equal((await b.post(&#x27;/api/logout&#x27;)).status, 204);
+  assert.equal((await b.get(&#x27;/api/me&#x27;)).status, 401);
+});
+
+test(&#x27;logout-all: 同じ人のほかの端末のセッションも消える。ほかの人は消えない&#x27;, async (t) =&gt; {
+  const browser = await setup(t);
+  const pc = browser();
+  const phone = browser();
+  const bobPc = browser();
+  await pc.post(&#x27;/api/login&#x27;, alice);
+  await phone.post(&#x27;/api/login&#x27;, alice);
+  await bobPc.post(&#x27;/api/login&#x27;, bob);
+  assert.equal((await pc.post(&#x27;/api/logout-all&#x27;)).status, 204);
+  assert.equal((await pc.get(&#x27;/api/me&#x27;)).status, 401, &#x27;自分のセッション&#x27;);
+  assert.equal((await phone.get(&#x27;/api/me&#x27;)).status, 401, &#x27;ほかの端末のセッション&#x27;);
+  assert.equal((await bobPc.get(&#x27;/api/me&#x27;)).status, 200, &#x27;bob のセッションは消さない&#x27;);
+});
+
+test(&#x27;logout-all: ログインしていなければ 401&#x27;, async (t) =&gt; {
+  const browser = await setup(t);
+  assert.equal((await browser().post(&#x27;/api/logout-all&#x27;)).status, 401);
+});
+
+test(&#x27;password: 変えたら、ほかの端末は 401、今の端末は使い続けられる&#x27;, async (t) =&gt; {
+  const browser = await setup(t);
+  const pc = browser();
+  const phone = browser();
+  await pc.post(&#x27;/api/login&#x27;, alice);
+  await phone.post(&#x27;/api/login&#x27;, alice);
+  const res = await pc.post(&#x27;/api/password&#x27;, { currentPassword: alice.password, newPassword: &#x27;tori-to-sakana-to-kame&#x27; });
+  assert.equal(res.status, 204);
+  assert.equal((await pc.get(&#x27;/api/me&#x27;)).status, 200, &#x27;今の端末&#x27;);
+  assert.equal((await phone.get(&#x27;/api/me&#x27;)).status, 401, &#x27;ほかの端末&#x27;);
+  assert.equal((await browser().post(&#x27;/api/login&#x27;, alice)).status, 401, &#x27;古いパスワード&#x27;);
+  assert.equal((await browser().post(&#x27;/api/login&#x27;, { ...alice, password: &#x27;tori-to-sakana-to-kame&#x27; })).status, 200, &#x27;新しいパスワード&#x27;);
+});
+
+test(&#x27;password: 今のパスワードが違えば 401、形が違えば 400、ログインしていなければ 401。どれもセッションは消さない&#x27;, async (t) =&gt; {
+  const browser = await setup(t);
+  const pc = browser();
+  const phone = browser();
+  await pc.post(&#x27;/api/login&#x27;, alice);
+  await phone.post(&#x27;/api/login&#x27;, alice);
+  assert.equal((await pc.post(&#x27;/api/password&#x27;, { currentPassword: &#x27;wrong-password&#x27;, newPassword: &#x27;tori-to-sakana-to-kame&#x27; })).status, 401);
+  assert.equal((await pc.post(&#x27;/api/password&#x27;, { currentPassword: alice.password, newPassword: &#x27;short&#x27; })).status, 400);
+  assert.equal((await browser().post(&#x27;/api/password&#x27;, { currentPassword: alice.password, newPassword: &#x27;tori-to-sakana-to-kame&#x27; })).status, 401);
+  assert.equal((await phone.get(&#x27;/api/me&#x27;)).status, 200);
+});
+
+test(&#x27;ログアウトした後に logout-all を別の端末で呼んでも、失敗しない&#x27;, async (t) =&gt; {
+  const browser = await setup(t);
+  const pc = browser();
+  const phone = browser();
+  await pc.post(&#x27;/api/login&#x27;, alice);
+  await phone.post(&#x27;/api/login&#x27;, alice);
+  await pc.post(&#x27;/api/logout&#x27;);
+  assert.equal((await phone.post(&#x27;/api/logout-all&#x27;)).status, 204);
+});
+
+test(&#x27;型: tsc のエラーが無い&#x27;, () =&gt; {
+  assert.deepEqual(typeErrors([file]), []);
+});</pre></div></details></div>
+<div class="sample" id="f-exercises-logout-all-ts"><h4>exercises/logout-all.ts</h4><pre class="code js" data-cap="exercises/logout-all.ts">// 第52章 練習問題8: ほかの端末のセッションも消す（本文8節）
+import express from &#x27;express&#x27;;
+import session from &#x27;express-session&#x27;;
+import { z } from &#x27;zod&#x27;;
+import { hashPassword, verifyPassword } from &#x27;./password.ts&#x27;;
+
+declare module &#x27;express-session&#x27; {
+  interface SessionData {
+    userId: number;
+  }
+}
+
+type User = { id: number; email: string; passwordHash: string };
+
+export async function createApp() {
+  // 最初から2人を登録しておく
+  const users = new Map&lt;number, User&gt;([
+    [1, { id: 1, email: &#x27;alice@example.com&#x27;, passwordHash: await hashPassword(&#x27;neko-to-inu-to-tori&#x27;) }],
+    [2, { id: 2, email: &#x27;bob@example.com&#x27;, passwordHash: await hashPassword(&#x27;inu-to-saru-to-kiji&#x27;) }],
+  ]);
+  // セッションの保存場所を自分で作って、session() に渡す（後で store.destroy(ID, コールバック) を呼べるように）
+  const store = new session.MemoryStore();
+
+  const app = express();
+  app.use(express.json());
+  app.use(
+    session({
+      name: &#x27;sid&#x27;,
+      secret: &#x27;dev-only-session-secret-change-me&#x27;,
+      store,
+      resave: false,
+      saveUninitialized: false,
+      cookie: { httpOnly: true, sameSite: &#x27;lax&#x27; },
+    }),
+  );
+
+  // ここを書く: POST /api/login・GET /api/me・POST /api/logout・POST /api/logout-all・POST /api/password
+  void users;
+  void z;
+  void verifyPassword;
+
+  return app;
+}</pre></div>
+<div class="sample" id="f-exercises-origin-check-test-ts"><h4>exercises/origin-check.test.ts</h4><details class="code-fold"><summary>コードを見る（60 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/origin-check.test.ts">// 練習問題5 のテスト
+// 使い方: node --test origin-check.test.ts
+//   模範解答を試す: MODULE=../solutions/origin-check.ts node --test origin-check.test.ts
+import { test } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import path from &#x27;node:path&#x27;;
+import { pathToFileURL } from &#x27;node:url&#x27;;
+import express from &#x27;express&#x27;;
+import { startApp } from &#x27;./client.ts&#x27;;
+import { typeErrors } from &#x27;./typecheck.ts&#x27;;
+
+const file = path.resolve(import.meta.dirname, process.env.MODULE ?? &#x27;./origin-check.ts&#x27;);
+const { isAllowedRequest, requireSameOrigin }: typeof import(&#x27;./origin-check.ts&#x27;) = await import(pathToFileURL(file).href);
+
+const allowed = [&#x27;http://localhost:5173&#x27;, &#x27;http://127.0.0.1:9627&#x27;];
+
+test(&#x27;GET・HEAD・OPTIONS は、ヘッダが無くても通す（小文字の get も）&#x27;, () =&gt; {
+  for (const m of [&#x27;GET&#x27;, &#x27;HEAD&#x27;, &#x27;OPTIONS&#x27;, &#x27;get&#x27;]) assert.equal(isAllowedRequest(m, {}, allowed), true, m);
+});
+
+test(&#x27;POST: Origin が allowed にあれば通し、無ければ断る&#x27;, () =&gt; {
+  assert.equal(isAllowedRequest(&#x27;POST&#x27;, { origin: &#x27;http://localhost:5173&#x27; }, allowed), true);
+  assert.equal(isAllowedRequest(&#x27;POST&#x27;, { origin: &#x27;http://localhost:5174&#x27; }, allowed), false);
+  assert.equal(isAllowedRequest(&#x27;DELETE&#x27;, { origin: &#x27;https://other.example&#x27; }, allowed), false);
+  assert.equal(isAllowedRequest(&#x27;PATCH&#x27;, { origin: &#x27;null&#x27; }, allowed), false);
+});
+
+test(&#x27;POST: Origin があれば Referer は見ない&#x27;, () =&gt; {
+  const headers = { origin: &#x27;https://other.example&#x27;, referer: &#x27;http://localhost:5173/tasks&#x27; };
+  assert.equal(isAllowedRequest(&#x27;POST&#x27;, headers, allowed), false);
+});
+
+test(&#x27;POST: Origin が無ければ Referer のオリジンで決める&#x27;, () =&gt; {
+  assert.equal(isAllowedRequest(&#x27;POST&#x27;, { referer: &#x27;http://localhost:5173/tasks?page=2&#x27; }, allowed), true);
+  assert.equal(isAllowedRequest(&#x27;POST&#x27;, { referer: &#x27;http://localhost:5173.other.example/&#x27; }, allowed), false);
+  assert.equal(isAllowedRequest(&#x27;POST&#x27;, { referer: &#x27;not a url&#x27; }, allowed), false);
+});
+
+test(&#x27;POST: Origin も Referer も無ければ断る&#x27;, () =&gt; {
+  assert.equal(isAllowedRequest(&#x27;POST&#x27;, {}, allowed), false);
+});
+
+test(&#x27;requireSameOrigin: 断るときは 403 と { detail }、通すときは次へ&#x27;, async (t) =&gt; {
+  const app = express();
+  app.use(requireSameOrigin(allowed));
+  app.post(&#x27;/api/x&#x27;, (_req, res) =&gt; {
+    res.json({ ok: true });
+  });
+  const { browser } = await startApp(t, app);
+  const b = browser();
+  const ng = await b.post(&#x27;/api/x&#x27;, {}, { origin: &#x27;https://other.example&#x27; });
+  assert.equal(ng.status, 403);
+  assert.deepEqual(ng.json, { detail: &#x27;このサイトからのリクエストは受け付けません&#x27; });
+  const ok = await b.post(&#x27;/api/x&#x27;, {}, { referer: &#x27;http://127.0.0.1:9627/&#x27; });
+  assert.equal(ok.status, 200);
+});
+
+test(&#x27;型: tsc のエラーが無い&#x27;, () =&gt; {
+  assert.deepEqual(typeErrors([file]), []);
+});</pre></div></details></div>
+<div class="sample" id="f-exercises-origin-check-ts"><h4>exercises/origin-check.ts</h4><pre class="code js" data-cap="exercises/origin-check.ts">// 第52章 練習問題5: Origin が無いときは Referer で確かめる（本文5節）
+import type { RequestHandler } from &#x27;express&#x27;;
+
+export type FromHeaders = { origin?: string | undefined; referer?: string | undefined };
+
+export function isAllowedRequest(method: string, headers: FromHeaders, allowed: readonly string[]): boolean {
+  // ここを書く
+  throw new Error(`まだ書いていません: ${method} ${JSON.stringify(headers)} ${allowed.join(&#x27;,&#x27;)}`);
+}
+
+export function requireSameOrigin(allowed: readonly string[]): RequestHandler {
+  return (_req, _res, _next) =&gt; {
+    // ここを書く（isAllowedRequest を使う）
+    throw new Error(`まだ書いていません: ${allowed.join(&#x27;,&#x27;)}`);
+  };
+}</pre></div>
+<div class="sample" id="f-exercises-password-ts"><h4>exercises/password.ts</h4><details class="code-fold"><summary>コードを見る（46 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/password.ts">// 第51章 3節の password.ts のコピー（練習問題8で使う。書き換えなくてよい）
+// 保存する形（PHC 文字列）: $argon2id$v=19$m=19456,t=2,p=1$&lt;ソルト&gt;$&lt;ハッシュ&gt;
+import { argon2, randomBytes, timingSafeEqual } from &#x27;node:crypto&#x27;;
+import { promisify } from &#x27;node:util&#x27;;
+
+const argon2Async = promisify(argon2);
+
+/** 計算の重さ。m はメモリ（KiB）、t は繰り返しの回数、p は並列の数（OWASP のおすすめの値） */
+export const PARAMS = { m: 19456, t: 2, p: 1 };
+
+type Params = { m: number; t: number; p: number };
+
+/** PHC 文字列の中の base64 は、最後の = を付けない */
+const b64 = (buf: Buffer) =&gt; buf.toString(&#x27;base64&#x27;).replace(/=+$/, &#x27;&#x27;);
+
+function derive(password: string, salt: Buffer, params: Params): Promise&lt;Buffer&gt; {
+  return argon2Async(&#x27;argon2id&#x27;, {
+    message: password,
+    nonce: salt,
+    memory: params.m,
+    passes: params.t,
+    parallelism: params.p,
+    tagLength: 32,
+  });
+}
+
+/** パスワードを PHC 文字列にする。同じパスワードでも、毎回違う文字列になる（ソルトが毎回違うので） */
+export async function hashPassword(password: string): Promise&lt;string&gt; {
+  const salt = randomBytes(16);
+  const hash = await derive(password, salt, PARAMS);
+  return `$argon2id$v=19$m=${PARAMS.m},t=${PARAMS.t},p=${PARAMS.p}$${b64(salt)}$${b64(hash)}`;
+}
+
+const PHC = /^\$argon2id\$v=19\$m=(\d+),t=(\d+),p=(\d+)\$([A-Za-z0-9+/]+)\$([A-Za-z0-9+/]+)$/;
+
+/** PHC 文字列とパスワードが合うか。形がおかしい文字列なら false */
+export async function verifyPassword(stored: string, password: string): Promise&lt;boolean&gt; {
+  const m = PHC.exec(stored);
+  if (m === null) return false;
+  const params = { m: Number(m[1]), t: Number(m[2]), p: Number(m[3]) };
+  const salt = Buffer.from(m[4] ?? &#x27;&#x27;, &#x27;base64&#x27;);
+  const expected = Buffer.from(m[5] ?? &#x27;&#x27;, &#x27;base64&#x27;);
+  const actual = await derive(password, salt, params);
+  // 長さが違うと timingSafeEqual は例外を投げるので、先に比べる。比べる時間は、どこまで合っているかによらない
+  return actual.length === expected.length &amp;&amp; timingSafeEqual(actual, expected);
+}</pre></div></details></div>
+<div class="sample" id="f-exercises-predict-md"><h4>exercises/predict.md</h4><details class="code-fold"><summary>コードを見る（47 行）</summary><div class="inner"><pre class="code sh-file" data-cap="exercises/predict.md"># 練習問題4 考えて答える
+
+本文を読み返しながら、それぞれ2〜4行で答えてください。答えは、このファイルの「答え:」の後に書いてかまいません。確かめられるものは、本文のサンプルを動かして確かめてください。模範解答は [../solutions/README.md](../solutions/README.md) の「問題4」にあります。
+
+## (1) Cookie に id が無いのに
+
+2.2節の Cookie には、alice の id もメールアドレスも入っていませんでした。では、サーバはどうやって、次のリクエストが alice のものだと分かるのでしょう。また、セッションを Redis に保存しているアプリで、`SESSION_SECRET` を別の値に変えて起動し直すと、ログインしていた人はどうなるでしょう。
+
+答え:
+
+## (2) `saveUninitialized: true` にすると
+
+`session-app.ts` の `saveUninitialized` を `true` にして起動し、`curl -s -i http://127.0.0.1:9627/api/me` を3回打つと、応答のヘッダと、サーバの保存場所はどうなるでしょう。困ることを1つ挙げてください。
+
+答え:
+
+## (3) `SameSite=Lax` の Cookie は送られるか
+
+`app.example.com` のセッションの Cookie が `SameSite=Lax` のとき、次のそれぞれで、ブラウザはその Cookie を付けて送るでしょうか。
+
+| | リクエスト | 送るか |
+| --- | --- | --- |
+| a | `other.example` のページのリンクから、`https://app.example.com/tasks` を開く（GET） | |
+| b | `other.example` のページのフォームから、`https://app.example.com/api/tasks` に POST する | |
+| c | `blog.example.com` のページの `fetch`（`credentials: &#x27;include&#x27;`）で、`https://app.example.com/api/tasks` に POST する | |
+
+c の答えから、5節の `Origin` の確かめが要る理由を説明してください。
+
+答え:
+
+## (4) JWT に入れてよいもの
+
+JWT の2つ目の部分に `{&quot;sub&quot;:&quot;1&quot;,&quot;email&quot;:&quot;alice@example.com&quot;,&quot;passwordHash&quot;:&quot;$argon2id$…&quot;}` と入れたアプリがあります。何が問題でしょう。また、トークンを盗まれないようにしても、まだ問題が残る理由を書いてください。
+
+答え:
+
+## (5) ログアウトした後のトークン
+
+6節の `signJwt` で作った、期限 15 分のトークンを使うアプリがあります。ログアウトのボタンで、ブラウザからトークンを消しました。ログアウトする前に、このトークンをコピーしていた人が、5分後にそれを送ると、どうなるでしょう。サーバのセッション（2.3節）と比べてください。
+
+答え:
+
+## (6) 401 と 403
+
+`requireAuth`（4節）は 401、`requireSameOrigin`（5節）は 403 を返します。それぞれ、なぜその番号なのでしょう（第51章 1節の表）。
+
+答え:</pre></div></details></div>
+<div class="sample" id="f-exercises-require-auth-test-ts"><h4>exercises/require-auth.test.ts</h4><details class="code-fold"><summary>コードを見る（77 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/require-auth.test.ts">// 練習問題3 のテスト。express-session を使う小さなアプリに requireAuth をつないで確かめる
+// 使い方: node --test require-auth.test.ts
+//   模範解答を試す: MODULE=../solutions/require-auth.ts node --test require-auth.test.ts
+import { test } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import path from &#x27;node:path&#x27;;
+import { pathToFileURL } from &#x27;node:url&#x27;;
+import express from &#x27;express&#x27;;
+import session from &#x27;express-session&#x27;;
+import { startApp } from &#x27;./client.ts&#x27;;
+import { typeErrors } from &#x27;./typecheck.ts&#x27;;
+
+const file = path.resolve(import.meta.dirname, process.env.MODULE ?? &#x27;./require-auth.ts&#x27;);
+const { requireAuth }: typeof import(&#x27;./require-auth.ts&#x27;) = await import(pathToFileURL(file).href);
+
+const alice = { id: 1, email: &#x27;alice@example.com&#x27; };
+
+function makeApp(users = new Map([[1, alice]])) {
+  const app = express();
+  app.use(session({ name: &#x27;sid&#x27;, secret: &#x27;dev-only-test-secret&#x27;, resave: false, saveUninitialized: false }));
+  // テストのためだけの「ログイン」。本物のアプリでは、パスワードを確かめてから入れる
+  app.post(&#x27;/test/login/:id&#x27;, (req, res) =&gt; {
+    req.session.userId = Number(req.params.id);
+    res.status(204).end();
+  });
+  app.get(&#x27;/api/me&#x27;, requireAuth((id) =&gt; users.get(id)), (_req, res) =&gt; {
+    res.json(res.locals.user);
+  });
+  return app;
+}
+
+test(&#x27;ログインしていなければ 401 と { detail: &quot;ログインしてください&quot; }&#x27;, async (t) =&gt; {
+  const { browser } = await startApp(t, makeApp());
+  const res = await browser().get(&#x27;/api/me&#x27;);
+  assert.equal(res.status, 401);
+  assert.deepEqual(res.json, { detail: &#x27;ログインしてください&#x27; });
+});
+
+test(&#x27;ログインしていれば、res.locals.user にユーザーが入る&#x27;, async (t) =&gt; {
+  const { browser } = await startApp(t, makeApp());
+  const b = browser();
+  await b.post(&#x27;/test/login/1&#x27;);
+  const res = await b.get(&#x27;/api/me&#x27;);
+  assert.equal(res.status, 200);
+  assert.deepEqual(res.json, { id: 1, email: &#x27;alice@example.com&#x27; });
+});
+
+test(&#x27;セッションのユーザーが見つからなければ 401 にして、セッションと Cookie を消す&#x27;, async (t) =&gt; {
+  const { browser } = await startApp(t, makeApp());
+  const b = browser();
+  await b.post(&#x27;/test/login/99&#x27;);
+  const first = await b.get(&#x27;/api/me&#x27;);
+  assert.equal(first.status, 401);
+  assert.deepEqual(first.json, { detail: &#x27;ログインしてください&#x27; });
+  assert.ok(
+    first.setCookie.some((line) =&gt; line.startsWith(&#x27;sid=;&#x27;)),
+    `Cookie を消す Set-Cookie がありません: ${JSON.stringify(first.setCookie)}`,
+  );
+});
+
+test(&#x27;消されたセッションの Cookie は、ユーザーが戻っても使えない&#x27;, async (t) =&gt; {
+  const users = new Map([[1, alice]]);
+  const { browser } = await startApp(t, makeApp(users));
+  const b = browser();
+  await b.post(&#x27;/test/login/1&#x27;);
+  const saved = b.cookies().get(&#x27;sid&#x27;) ?? &#x27;&#x27;;
+  users.delete(1); // alice が消された
+  assert.equal((await b.get(&#x27;/api/me&#x27;)).status, 401);
+  users.set(1, alice); // 同じ id のユーザーがまたできた
+  // 消した後も、前の Cookie をわざと送る
+  const again = await browser().get(&#x27;/api/me&#x27;, { cookie: `sid=${saved}` });
+  assert.equal(again.status, 401, &#x27;セッションが消されていません&#x27;);
+});
+
+test(&#x27;型: tsc のエラーが無い&#x27;, () =&gt; {
+  assert.deepEqual(typeErrors([file]), []);
+});</pre></div></details></div>
+<div class="sample" id="f-exercises-require-auth-ts"><h4>exercises/require-auth.ts</h4><pre class="code js" data-cap="exercises/require-auth.ts">// 第52章 練習問題3: ログインしている人を探して res.locals.user に入れる（本文4節）
+import type { RequestHandler } from &#x27;express&#x27;;
+import &#x27;express-session&#x27;; // req.session の型を読み込む（下の宣言のマージの相手）
+
+declare module &#x27;express-session&#x27; {
+  interface SessionData {
+    userId: number;
+  }
+}
+
+export type User = { id: number; email: string };
+
+export function requireAuth(findUser: (id: number) =&gt; User | undefined): RequestHandler {
+  return (_req, _res, _next) =&gt; {
+    // ここを書く
+    void findUser;
+    throw new Error(&#x27;まだ書いていません&#x27;);
+  };
+}</pre></div>
+<div class="sample" id="f-exercises-timeout-test-ts"><h4>exercises/timeout.test.ts</h4><details class="code-fold"><summary>コードを見る（99 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/timeout.test.ts">// 練習問題7 のテスト
+// 使い方: node --test timeout.test.ts
+//   模範解答を試す: MODULE=../solutions/timeout.ts node --test timeout.test.ts
+import { test } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import path from &#x27;node:path&#x27;;
+import { pathToFileURL } from &#x27;node:url&#x27;;
+import express from &#x27;express&#x27;;
+import session from &#x27;express-session&#x27;;
+import { startApp } from &#x27;./client.ts&#x27;;
+import { typeErrors } from &#x27;./typecheck.ts&#x27;;
+
+const file = path.resolve(import.meta.dirname, process.env.MODULE ?? &#x27;./timeout.ts&#x27;);
+const { checkTimes, sessionTimeouts }: typeof import(&#x27;./timeout.ts&#x27;) = await import(pathToFileURL(file).href);
+
+const limits = { idleMs: 1000, absoluteMs: 5000 };
+
+test(&#x27;checkTimes: どちらも切れていなければ ok&#x27;, () =&gt; {
+  assert.equal(checkTimes({ createdAt: 0, lastSeenAt: 3000 }, 3999, limits), &#x27;ok&#x27;);
+});
+
+test(&#x27;checkTimes: 最後に使ってから idleMs たてば idle（ちょうども）&#x27;, () =&gt; {
+  assert.equal(checkTimes({ createdAt: 0, lastSeenAt: 1000 }, 2000, limits), &#x27;idle&#x27;);
+});
+
+test(&#x27;checkTimes: ログインしてから absoluteMs たてば absolute（両方切れていても absolute）&#x27;, () =&gt; {
+  assert.equal(checkTimes({ createdAt: 0, lastSeenAt: 4900 }, 5000, limits), &#x27;absolute&#x27;);
+  assert.equal(checkTimes({ createdAt: 0, lastSeenAt: 0 }, 9000, limits), &#x27;absolute&#x27;);
+});
+
+function makeApp(now: () =&gt; number) {
+  const app = express();
+  app.use(session({ name: &#x27;sid&#x27;, secret: &#x27;dev-only-test-secret&#x27;, resave: false, saveUninitialized: false }));
+  app.use(sessionTimeouts({ ...limits, now }));
+  // テストのためだけの「ログイン」。ログインした時刻を createdAt と lastSeenAt に入れる
+  app.post(&#x27;/test/login&#x27;, (req, res) =&gt; {
+    req.session.userId = 1;
+    req.session.createdAt = now();
+    req.session.lastSeenAt = now();
+    res.status(204).end();
+  });
+  app.get(&#x27;/api/me&#x27;, (req, res) =&gt; {
+    if (req.session.userId === undefined) {
+      res.status(401).json({ detail: &#x27;ログインしてください&#x27; });
+      return;
+    }
+    res.json({ id: req.session.userId });
+  });
+  return app;
+}
+
+test(&#x27;sessionTimeouts: 使い続けていれば idleMs をこえても続く&#x27;, async (t) =&gt; {
+  let now = 0;
+  const { browser } = await startApp(t, makeApp(() =&gt; now));
+  const b = browser();
+  await b.post(&#x27;/test/login&#x27;);
+  for (let i = 0; i &lt; 4; i++) {
+    now += 900;
+    assert.equal((await b.get(&#x27;/api/me&#x27;)).status, 200, `${now}ms`);
+  }
+});
+
+test(&#x27;sessionTimeouts: idleMs 使わなければ 401 { detail: &quot;もう一度ログインしてください&quot; } で、Cookie を消す&#x27;, async (t) =&gt; {
+  let now = 0;
+  const { browser } = await startApp(t, makeApp(() =&gt; now));
+  const b = browser();
+  await b.post(&#x27;/test/login&#x27;);
+  now += 1000;
+  const res = await b.get(&#x27;/api/me&#x27;);
+  assert.equal(res.status, 401);
+  assert.deepEqual(res.json, { detail: &#x27;もう一度ログインしてください&#x27; });
+  assert.ok(res.setCookie.some((line) =&gt; line.startsWith(&#x27;sid=;&#x27;)), JSON.stringify(res.setCookie));
+  assert.deepEqual((await b.get(&#x27;/api/me&#x27;)).json, { detail: &#x27;ログインしてください&#x27; }, &#x27;セッションが消されていません&#x27;);
+});
+
+test(&#x27;sessionTimeouts: 使い続けていても absoluteMs で終わる&#x27;, async (t) =&gt; {
+  let now = 0;
+  const { browser } = await startApp(t, makeApp(() =&gt; now));
+  const b = browser();
+  await b.post(&#x27;/test/login&#x27;);
+  while (now &lt; 4500) {
+    now += 500;
+    assert.equal((await b.get(&#x27;/api/me&#x27;)).status, 200, `${now}ms`);
+  }
+  now += 500; // ログインから 5000ms
+  assert.equal((await b.get(&#x27;/api/me&#x27;)).status, 401);
+});
+
+test(&#x27;sessionTimeouts: ログインしていないセッションには何もしない&#x27;, async (t) =&gt; {
+  let now = 0;
+  const { browser } = await startApp(t, makeApp(() =&gt; now));
+  now += 99_999;
+  const res = await browser().get(&#x27;/api/me&#x27;);
+  assert.deepEqual(res.json, { detail: &#x27;ログインしてください&#x27; });
+});
+
+test(&#x27;型: tsc のエラーが無い&#x27;, () =&gt; {
+  assert.deepEqual(typeErrors([file]), []);
+});</pre></div></details></div>
+<div class="sample" id="f-exercises-timeout-ts"><h4>exercises/timeout.ts</h4><pre class="code js" data-cap="exercises/timeout.ts">// 第52章 練習問題7: 使っていない時間と、ログインしてからの時間で、セッションを終わらせる（本文4節）
+import type { RequestHandler } from &#x27;express&#x27;;
+import &#x27;express-session&#x27;; // req.session の型を読み込む（下の宣言のマージの相手）
+
+declare module &#x27;express-session&#x27; {
+  interface SessionData {
+    userId: number;
+    createdAt: number;
+    lastSeenAt: number;
+  }
+}
+
+export type Times = { createdAt: number; lastSeenAt: number };
+export type Limits = { idleMs: number; absoluteMs: number };
+export type TimeState = &#x27;ok&#x27; | &#x27;idle&#x27; | &#x27;absolute&#x27;;
+
+export function checkTimes(times: Times, now: number, limits: Limits): TimeState {
+  // ここを書く
+  throw new Error(`まだ書いていません: ${JSON.stringify({ times, now, limits })}`);
+}
+
+export function sessionTimeouts({ idleMs, absoluteMs, now = Date.now }: Limits &amp; { now?: () =&gt; number }): RequestHandler {
+  return (_req, _res, _next) =&gt; {
+    // ここを書く
+    void now;
+    throw new Error(`まだ書いていません: ${idleMs} ${absoluteMs}`);
+  };
+}</pre></div>
+<div class="sample" id="f-exercises-tsconfig-json"><h4>exercises/tsconfig.json</h4><pre class="code js" data-cap="exercises/tsconfig.json">{
+  &quot;extends&quot;: &quot;../../tsconfig.base.json&quot;,
+  &quot;include&quot;: [&quot;.&quot;]
+}</pre></div>
+<div class="sample" id="f-exercises-typecheck-ts"><h4>exercises/typecheck.ts</h4><pre class="code js" data-cap="exercises/typecheck.ts">// テストの部品: TypeScript の型の確かめ（tsc と同じもの）を、テストの中から動かす。書き換えなくてよいファイル
+// typeErrors([ファイル, …]) は、そのファイル（と、そこから import しているファイル）の型のエラーを、文字列の配列で返す
+// 設定は、ファイルのフォルダから上にたどって最初に見つかった tsconfig.json を使う
+import path from &#x27;node:path&#x27;;
+import ts from &#x27;typescript&#x27;;
+
+export function typeErrors(files: string[]): string[] {
+  const dir = path.dirname(files[0] ?? &#x27;.&#x27;);
+  const configPath = ts.findConfigFile(dir, ts.sys.fileExists);
+  if (configPath === undefined) throw new Error(`tsconfig.json が見つかりません: ${dir}`);
+  const { config } = ts.readConfigFile(configPath, ts.sys.readFile);
+  const { options } = ts.parseJsonConfigFileContent(config, ts.sys, path.dirname(configPath));
+  const program = ts.createProgram(files, options);
+  return ts.getPreEmitDiagnostics(program).map((d) =&gt; {
+    const message = ts.flattenDiagnosticMessageText(d.messageText, &#x27;\n&#x27;);
+    if (d.file === undefined || d.start === undefined) return `error TS${d.code}: ${message}`;
+    const { line, character } = d.file.getLineAndCharacterOfPosition(d.start);
+    const name = path.relative(process.cwd(), d.file.fileName);
+    return `${name}(${line + 1},${character + 1}): error TS${d.code}: ${message}`;
+  });
+}
+
+/** basics.ts → 同じフォルダの basics.check.ts */
+export function checkFileOf(file: string): string {
+  return file.replace(/\.ts$/, &#x27;.check.ts&#x27;);
+}</pre></div>
+<div class="sample" id="f-exercises-verify-jwt-test-ts"><h4>exercises/verify-jwt.test.ts</h4><details class="code-fold"><summary>コードを見る（93 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/verify-jwt.test.ts">// 練習問題6 のテスト
+// 使い方: node --test verify-jwt.test.ts
+//   模範解答を試す: MODULE=../solutions/verify-jwt.ts node --test verify-jwt.test.ts
+import { test } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import { createHmac } from &#x27;node:crypto&#x27;;
+import path from &#x27;node:path&#x27;;
+import { pathToFileURL } from &#x27;node:url&#x27;;
+import { typeErrors } from &#x27;./typecheck.ts&#x27;;
+
+const file = path.resolve(import.meta.dirname, process.env.MODULE ?? &#x27;./verify-jwt.ts&#x27;);
+const { verifyJwt }: typeof import(&#x27;./verify-jwt.ts&#x27;) = await import(pathToFileURL(file).href);
+
+const SECRET = &#x27;dev-only-jwt-secret-at-least-32-bytes!&#x27;;
+const NOW = Date.UTC(2026, 10, 18, 9, 0, 0);
+const NOW_SEC = NOW / 1000;
+
+/** テスト用に、好きなヘッダと中身で JWT を作る */
+function make(payload: Record&lt;string, unknown&gt;, header: Record&lt;string, unknown&gt; = { alg: &#x27;HS256&#x27;, typ: &#x27;JWT&#x27; }, secret = SECRET) {
+  const enc = (v: unknown) =&gt; Buffer.from(JSON.stringify(v)).toString(&#x27;base64url&#x27;);
+  const data = `${enc(header)}.${enc(payload)}`;
+  return `${data}.${createHmac(&#x27;sha256&#x27;, secret).update(data).digest(&#x27;base64url&#x27;)}`;
+}
+
+const base = { sub: &#x27;1&#x27;, iat: NOW_SEC, exp: NOW_SEC + 900 };
+
+test(&#x27;正しいトークン: { ok: true, claims }&#x27;, () =&gt; {
+  assert.deepEqual(verifyJwt(make(base), SECRET, { now: NOW }), { ok: true, claims: base });
+});
+
+test(&#x27;malformed: 3つに分かれていない・JSON でない・オブジェクトでない&#x27;, () =&gt; {
+  const good = make(base);
+  const [h = &#x27;&#x27;, p = &#x27;&#x27;, s = &#x27;&#x27;] = good.split(&#x27;.&#x27;);
+  const bad = [
+    &#x27;abc&#x27;,
+    `${h}.${p}`,
+    `${good}.x`,
+    `${h}.${Buffer.from(&#x27;not json&#x27;).toString(&#x27;base64url&#x27;)}.${s}`,
+    `${h}.${Buffer.from(&#x27;[1]&#x27;).toString(&#x27;base64url&#x27;)}.${s}`,
+    `${h}.${p}.`,
+    `${h}=.${p}.${s}`,
+  ];
+  for (const token of bad) assert.deepEqual(verifyJwt(token, SECRET, { now: NOW }), { ok: false, error: &#x27;malformed&#x27; }, token);
+});
+
+test(&#x27;alg: HS256 以外（none・HS512・無い）は断る&#x27;, () =&gt; {
+  for (const header of [{ alg: &#x27;none&#x27; }, { alg: &#x27;HS512&#x27; }, { typ: &#x27;JWT&#x27; }]) {
+    assert.deepEqual(verifyJwt(make(base, header), SECRET, { now: NOW }), { ok: false, error: &#x27;alg&#x27; }, JSON.stringify(header));
+  }
+});
+
+test(&#x27;signature: 違う鍵・中身を変えた&#x27;, () =&gt; {
+  assert.deepEqual(verifyJwt(make(base, undefined, &#x27;dev-only-another-secret-32-bytes!!&#x27;), SECRET, { now: NOW }), {
+    ok: false,
+    error: &#x27;signature&#x27;,
+  });
+  const [h, , s] = make(base).split(&#x27;.&#x27;);
+  const changed = Buffer.from(JSON.stringify({ ...base, sub: &#x27;2&#x27; })).toString(&#x27;base64url&#x27;);
+  assert.deepEqual(verifyJwt(`${h}.${changed}.${s}`, SECRET, { now: NOW }), { ok: false, error: &#x27;signature&#x27; });
+});
+
+test(&#x27;expired: exp の時刻ちょうどから切れている。leewaySec だけ許す&#x27;, () =&gt; {
+  const token = make(base);
+  assert.deepEqual(verifyJwt(token, SECRET, { now: (NOW_SEC + 899) * 1000 }).ok, true);
+  assert.deepEqual(verifyJwt(token, SECRET, { now: (NOW_SEC + 900) * 1000 }), { ok: false, error: &#x27;expired&#x27; });
+  assert.equal(verifyJwt(token, SECRET, { now: (NOW_SEC + 920) * 1000, leewaySec: 30 }).ok, true);
+});
+
+test(&#x27;claim: exp が無い・数でない&#x27;, () =&gt; {
+  assert.deepEqual(verifyJwt(make({ sub: &#x27;1&#x27; }), SECRET, { now: NOW }), { ok: false, error: &#x27;claim&#x27; });
+  assert.deepEqual(verifyJwt(make({ sub: &#x27;1&#x27;, exp: &#x27;later&#x27; }), SECRET, { now: NOW }), { ok: false, error: &#x27;claim&#x27; });
+});
+
+test(&#x27;not_yet_valid: nbf より前は使えない（leewaySec だけ許す）&#x27;, () =&gt; {
+  const token = make({ ...base, nbf: NOW_SEC + 60 });
+  assert.deepEqual(verifyJwt(token, SECRET, { now: NOW }), { ok: false, error: &#x27;not_yet_valid&#x27; });
+  assert.equal(verifyJwt(token, SECRET, { now: NOW, leewaySec: 60 }).ok, true);
+  assert.equal(verifyJwt(token, SECRET, { now: NOW + 60_000 }).ok, true);
+});
+
+test(&#x27;claim: issuer・audience を指定したら、iss・aud が合わなければ断る（aud は配列でもよい）&#x27;, () =&gt; {
+  const token = make({ ...base, iss: &#x27;https://api.example.test&#x27;, aud: [&#x27;task-web&#x27;, &#x27;task-cli&#x27;] });
+  assert.equal(verifyJwt(token, SECRET, { now: NOW, issuer: &#x27;https://api.example.test&#x27;, audience: &#x27;task-cli&#x27; }).ok, true);
+  assert.deepEqual(verifyJwt(token, SECRET, { now: NOW, issuer: &#x27;https://other.example.test&#x27; }), { ok: false, error: &#x27;claim&#x27; });
+  assert.deepEqual(verifyJwt(token, SECRET, { now: NOW, audience: &#x27;admin&#x27; }), { ok: false, error: &#x27;claim&#x27; });
+  const one = make({ ...base, aud: &#x27;task-web&#x27; });
+  assert.equal(verifyJwt(one, SECRET, { now: NOW, audience: &#x27;task-web&#x27; }).ok, true);
+  assert.deepEqual(verifyJwt(make(base), SECRET, { now: NOW, audience: &#x27;task-web&#x27; }), { ok: false, error: &#x27;claim&#x27; });
+});
+
+test(&#x27;型: tsc のエラーが無い&#x27;, () =&gt; {
+  assert.deepEqual(typeErrors([file]), []);
+});</pre></div></details></div>
+<div class="sample" id="f-exercises-verify-jwt-ts"><h4>exercises/verify-jwt.ts</h4><pre class="code js" data-cap="exercises/verify-jwt.ts">// 第52章 練習問題6: JWT を確かめて、失敗の理由を Result 型で返す（本文6・7節）
+import { createHmac, timingSafeEqual } from &#x27;node:crypto&#x27;;
+
+export type JwtError = &#x27;malformed&#x27; | &#x27;alg&#x27; | &#x27;signature&#x27; | &#x27;expired&#x27; | &#x27;not_yet_valid&#x27; | &#x27;claim&#x27;;
+export type VerifyResult = { ok: true; claims: Record&lt;string, unknown&gt; } | { ok: false; error: JwtError };
+export type VerifyOptions = { now?: number; issuer?: string; audience?: string; leewaySec?: number };
+
+export function verifyJwt(token: string, secret: string, options: VerifyOptions = {}): VerifyResult {
+  // ここを書く（練習問題2 の decodePart を、このファイルにコピーして使ってよい）
+  void createHmac;
+  void timingSafeEqual;
+  void secret;
+  void options;
+  throw new Error(`まだ書いていません: ${token}`);
+}</pre></div>
+</article>
+</section>
+  </main>
+</div>
+
+<script src="../../../html-assets/course.js"></script>
+<script src="../../../html-assets/vendor/typescript.js"></script>
+<script src="../../../html-assets/vendor/ts-libs.js"></script>
+<script src="../../../html-assets/ts-lab.js"></script>
+<script src="../../../html-assets/js-lab.js"></script>
+<script src="ch52.js"></script>
+</body>
+</html>

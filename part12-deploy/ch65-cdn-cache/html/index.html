@@ -1,0 +1,1659 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<!-- この HTML は ch65-cdn-cache の README.md・exercises・solutions・samples から作ったものです。
+     中身を直すときは、まず Markdown とコードを直し、HTML にも同じ変更を入れてください（html/README.md）。
+     共通の見た目と動きは ../../../html-assets/、この章だけのものは ch65.css・ch65.js にあります。 -->
+<title>第65章 CDN とキャッシュ</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+JP:wght@400;500;700&family=JetBrains+Mono:wght@400;600&display=swap">
+
+<link rel="stylesheet" href="../../../html-assets/course.css">
+<link rel="stylesheet" href="ch65.css">
+</head>
+<body>
+<header class="top">
+  <div class="top-inner">
+    <div class="crumb">第12部 デプロイと運用 ／ ch65-cdn-cache</div>
+    <div class="title-row">
+      <h1>第65章 CDN とキャッシュ</h1>
+      <div class="progress" title="「やった」「できた」に付けた印の数（このブラウザにだけ保存されます）">
+        <span class="bar"><i id="prog-bar"></i></span><span id="prog-text">0 / 0</span>
+      </div>
+    </div>
+    <nav class="tabs" aria-label="ページの切り替え">
+      <a href="#text" data-tab="text">本文</a>
+      <a href="#exercises" data-tab="exercises">練習問題と解答</a>
+      <a href="#samples" data-tab="samples">サンプルのコード</a>
+    </nav>
+  </div>
+</header>
+
+<div class="wrap">
+  <div class="toc-col">
+    <button class="btn toc-toggle" id="toc-toggle" aria-expanded="false" aria-controls="toc">目次を開く</button>
+    <nav class="toc" id="toc" aria-label="目次"><ol id="toc-list"></ol></nav>
+  </div>
+  <main>
+<section class="view" id="view-text" data-view="text">
+<article>
+<h2 id="intro" data-toc="はじめに">はじめに</h2>
+<p class="lead">公開したアプリの画面（JS・CSS・画像）は、利用者が開くたびに、遠くのサーバから届きます。<strong>CDN</strong>（Content Delivery Network）は、世界中に置いたサーバに応答を覚えさせ、利用者の近くから返す仕組みです。速くなり、アプリのサーバの負担も減ります。ただし、覚えさせ方を間違えると、古い画面が消えなかったり、<strong>ある人の情報が別の人に見えたり</strong>します。この章では、練習用の小さな CDN をアプリの前に置き、<code>Cache-Control</code> の書き方で何が変わるかを、手を動かして確かめます。</p>
+<div class="tbl"><table><tr><th>項目</th><th>内容</th></tr><tr><td>所要時間の目安</td><td>3〜4時間</td></tr><tr><td>前提</td><td>第2部 第7章 5節（<code>Cache-Control</code>・ETag・304）・6.2節（<code>Vary</code>）、第8部 第40章（ハッシュ付きのファイル名）、第62章</td></tr><tr><td>この章のゴール</td><td>CDN が、何を・いつまで覚え、いつ確かめ直すかを説明できる / <code>s-maxage</code>・<code>stale-while-revalidate</code>・<code>private</code>・<code>no-store</code>・<code>immutable</code> を使い分けられる / ハッシュ付きのファイルと <code>index.html</code> を、違う決まりで配れる / 画面の中の URL に <code>index.html</code> を返し、無いファイルや API には 404 を返せる / 変わったものを、URL や印（タグ）で CDN から消せる / 人ごとの応答を CDN に覚えさせない書き方を守れる</td></tr></table></div>
+<div class="tbl"><table><tr><th>フォルダ</th><th>中身</th></tr><tr><td><a href="#samples">samples/</a></td><td>CDN の後ろに置くオリジン（<code>origin.ts</code>）、<code>Cache-Control</code> を分ける・ハッシュの名前を作る例、ビルドした画面を配る Express のサーバ</td></tr><tr><td><a href="#exercises">exercises/</a></td><td>練習問題（テストで確かめる）</td></tr><tr><td><a href="#exercises">solutions/</a></td><td>模範解答</td></tr></table></div>
+<div class="note">
+<span class="note-title">このページの使い方</span>
+<ul>
+<li>このページは、章の <code>README.md</code>・練習問題・模範解答・サンプルを1つにまとめ、<strong>動く図</strong>、<strong>試せる部品</strong>、<strong>実行結果の再生</strong>を足したものです。黒い枠の「ターミナル」は、<b>▶ 動かす</b>を押すと、コマンドを打って結果が出る様子を再生します。本物ではないので、<strong>実際の Mac のターミナルでも必ず打ってください</strong>。</li>
+<li>「手を動かす」と練習問題には印（<b>やった</b> / <b>できた</b>）を付けられます。印はこのブラウザにだけ保存されます。</li>
+<li>「式と結果」の表は、<b>予想してから押す</b>で結果が出ます。先に自分で予想するか、REPL に打ってから押してください。</li>
+<li>点線が付いた語に触れると、短い説明が出ます。上のタブの「用語集」で一覧を見られます。</li>
+<li>広い画面では、タブの右の<b>本文と並べて見る</b>で、左に本文、右に練習問題を並べられます。</li>
+</ul>
+</div>
+<div class="note tip"><span class="note-title">読み方</span><ul><li>この章のコマンドは、<code>~/dev/part12/ch65-cdn-cache/</code> で実行します（<code>cd ~/dev/part12/ch65-cdn-cache</code>）。</li><li>3節からは、ターミナルを3つ使います。1つ目でオリジン（<code>node samples/origin.ts</code>、<strong>9857</strong>）、2つ目で練習用の CDN（<code>cd ~/dev/part12 &amp;&amp; npm run cdn</code>、<strong>9858</strong>）、3つ目で <code>curl</code> を打ちます。CDN の中身（<a href="../../tools/mini-cdn.ts">../tools/mini-cdn.ts</a>）は読まなくてかまいません。</li><li>6節の画面のサーバは <strong>9856</strong> で待ちます。</li><li>本物の CDN（Cloudflare、Amazon CloudFront など）は使いません。9節で、選び方だけを説明します。</li></ul></div>
+<h3 id="later">この章で学ぶことを、後でどこで使うか</h3>
+<div class="tbl"><table><tr><th>この章で学ぶこと</th><th>後で使う場面</th></tr><tr><td><code>Cache-Control</code> の設計（2・4節）</td><td>成果物（画面・API・添付ファイルに、それぞれの決まり）</td></tr><tr><td>ビルドした画面を配る（5・6節）</td><td>成果物（API と同じサーバから <code>web/dist</code> を配る）</td></tr><tr><td>キャッシュを消す（7節）</td><td>成果物（デプロイの後）、第13部</td></tr><tr><td>人ごとの応答を覚えさせない（8節）</td><td>成果物、第66章（見張る）、第13部</td></tr></table></div>
+<h2 id="s1" data-toc="1. CDN は何をするか">1. CDN は何をするか</h2>
+<pre class="code sh">利用者（東京） ── 近い ──▶ CDN のサーバ（東京） ── 遠い ──▶ アプリのサーバ（オリジン。米国）
+                              │
+                              └ 覚えていれば、ここで返す（HIT）。オリジンまで行かない</pre>
+<div class="tbl"><table><tr><th>言葉</th><th>意味</th></tr><tr><td><strong>オリジン</strong>（origin）</td><td>本当の応答を作る、自分のアプリのサーバ。第9章のオリジン（スキーム + ホスト + ポート）とは別の意味</td></tr><tr><td><strong>エッジ</strong>（edge）</td><td>CDN の、利用者の近くにあるサーバ。世界中に数百ある</td></tr><tr><td><strong>HIT</strong>・<strong>MISS</strong></td><td>覚えていたので返した・覚えていなかったのでオリジンに取りに行った</td></tr><tr><td><strong>共有キャッシュ</strong>（shared cache）</td><td>多くの人の応答を覚える場所（CDN、会社のプロキシ）。ブラウザのキャッシュは、その人だけの<strong>個人のキャッシュ</strong>（private cache）</td></tr></table></div>
+<p>CDN は、ブラウザと同じく HTTP のキャッシュ（第2部 第7章 5節）です。違うのは<strong>共有</strong>であることです。ブラウザが間違えて覚えても困るのはその人だけですが、CDN が間違えて覚えると、全員に同じものが返ります。</p>
+<h2 id="s2" data-toc="2. 共有キャッシュに向けた Cache-Control">2. 共有キャッシュに向けた Cache-Control</h2>
+<h3 id="s2-1">2.1 第7章に足すもの</h3>
+<p>第2部 第7章 5節の表（<code>max-age</code>・<code>no-cache</code>・<code>no-store</code>・<code>private</code>・<code>public</code>・<code>immutable</code>）に、共有キャッシュのための指示を足します。</p>
+<div class="tbl"><table><tr><th>Cache-Control</th><th>意味</th></tr><tr><td><code>s-maxage=60</code></td><td><strong>共有キャッシュだけ</strong>、60 秒新鮮とする。あれば <code>max-age</code> より優先する。ブラウザは見ない</td></tr><tr><td><code>max-age=0, s-maxage=60</code></td><td>ブラウザは毎回聞き直し、CDN は 60 秒覚える。「CDN だけに覚えさせたい」ときの形</td></tr><tr><td><code>stale-while-revalidate=300</code></td><td>新鮮でなくなってから 300 秒までは、<strong>古いものをすぐ返し、後ろで取り直す</strong>。待たせない</td></tr><tr><td><code>private</code></td><td>共有キャッシュは覚えてはいけない（ブラウザは覚えてよい）</td></tr></table></div>
+<h3 id="s2-2">2.2 手を動かす: Cache-Control を分ける</h3>
+<p>値は「名前」か「名前=値」をカンマでつないだものです。<code>samples/cc.ts</code> を作って、分けてみます。</p>
+<pre class="code js" data-cap="TypeScript">function parse(value: string): Map&lt;string, string&gt; {
+  const out = new Map&lt;string, string&gt;();
+  for (const part of value.split(&#x27;,&#x27;)) {
+    const [name = &#x27;&#x27;, arg = &#x27;&#x27;] = part.trim().split(&#x27;=&#x27;);
+    out.set(name.toLowerCase(), arg);
+  }
+  return out;
+}
+
+for (const v of [
+  &#x27;public, max-age=31536000, immutable&#x27;,
+  &#x27;public, max-age=0, s-maxage=60, stale-while-revalidate=300&#x27;,
+  &#x27;private, no-store&#x27;,
+]) {
+  const cc = parse(v);
+  const shared = cc.get(&#x27;s-maxage&#x27;) ?? cc.get(&#x27;max-age&#x27;);
+  console.log(JSON.stringify(Object.fromEntries(cc)));
+  console.log(`  → CDN が覚えてよい秒数: ${cc.has(&#x27;private&#x27;) || cc.has(&#x27;no-store&#x27;) ? &#x27;なし&#x27; : shared}`);
+}</pre>
+<div class="sim" data-sim="te-s2-2-1"></div>
+<div class="tbl"><table><tr><th>書き方</th><th>意味</th></tr><tr><td><code>const [name = &#x27;&#x27;, arg = &#x27;&#x27;] = …split(&#x27;=&#x27;)</code></td><td>分割代入（第3部 第11章）。<code>=</code> が無いときは <code>arg</code> が無いので、既定の <code>&#x27;&#x27;</code> になる</td></tr><tr><td><code>toLowerCase()</code></td><td>名前は大文字・小文字を区別しない（<code>Max-Age</code> も同じ）</td></tr><tr><td><code>cc.get(&#x27;s-maxage&#x27;) ?? cc.get(&#x27;max-age&#x27;)</code></td><td>共有キャッシュは <code>s-maxage</code> を先に見る</td></tr><tr><td><code>Object.fromEntries(cc)</code></td><td><code>Map</code> を、ふつうのオブジェクトにする（表示のため）</td></tr></table></div>
+<p>この分け方は、<code>&quot;…&quot;</code> で囲んだ値の中のカンマ（<code>no-cache=&quot;Set-Cookie, X-Foo&quot;</code> のような書き方）には対応していません。練習問題2で直します。うまく動かないときは、<a href="#f-samples-cc-ts">samples/cc.ts</a> と比べてください。</p>
+<div class="fig" id="cc-run">
+  <div class="fig-title">動かす: Cache-Control を分ける</div>
+  <p class="fig-note">本文の <code>samples/cc.ts</code> を、ページの中の TypeScript 6.0.3 で動かします（<code>node samples/cc.ts</code> と同じ出力）。配列に <code>'public, max-age=60'</code> や <code>'no-cache'</code> を足して、CDN が覚えてよい秒数がどうなるかを確かめてください。</p>
+  <div class="runner" data-name="cc.ts" data-cmd="$ node samples/cc.ts"><textarea aria-label="cc.ts のコード">// 第65章 2.2節: Cache-Control の値を、名前と値の組に分ける
+// 動かし方（章のフォルダで）: node samples/cc.ts
+function parse(value: string): Map&lt;string, string&gt; {
+  const out = new Map&lt;string, string&gt;();
+  for (const part of value.split(',')) {
+    const [name = '', arg = ''] = part.trim().split('=');
+    out.set(name.toLowerCase(), arg);
+  }
+  return out;
+}
+
+for (const v of [
+  'public, max-age=31536000, immutable',
+  'public, max-age=0, s-maxage=60, stale-while-revalidate=300',
+  'private, no-store',
+]) {
+  const cc = parse(v);
+  const shared = cc.get('s-maxage') ?? cc.get('max-age');
+  console.log(JSON.stringify(Object.fromEntries(cc)));
+  console.log(`  → CDN が覚えてよい秒数: ${cc.has('private') || cc.has('no-store') ? 'なし' : shared}`);
+}</textarea></div>
+</div>
+<h2 id="s3" data-toc="3. 小さな CDN を動かす">3. 小さな CDN を動かす</h2>
+<h3 id="s3-1">3.1 オリジンと CDN を起動する</h3>
+<p><a href="#f-samples-origin-ts">samples/origin.ts</a> は、CDN の後ろに置くアプリです。頼みが来るたびに、<code>origin: GET /api/stats</code> のように1行出すので、<strong>オリジンまで届いたか</strong>が分かります。</p>
+<div class="tbl"><table><tr><th>パス</th><th>Cache-Control</th><th>中身</th></tr><tr><td><code>/</code></td><td><code>no-cache</code> + ETag</td><td>HTML。ハッシュ付きの JS を読む</td></tr><tr><td><code>/assets/app.（ハッシュ）.js</code></td><td><code>public, max-age=31536000, immutable</code></td><td>JS</td></tr><tr><td><code>/api/stats</code></td><td><code>public, max-age=0, s-maxage=10, stale-while-revalidate=30</code>、<code>Cache-Tag: stats</code></td><td>みんなに同じ数。作るのに 0.5 秒かかる。<code>generated</code> は作った回数</td></tr><tr><td><code>/api/tasks/1</code></td><td><code>public, max-age=0, s-maxage=60</code>、<code>Cache-Tag: task-1, tasks</code></td><td>1つのタスク。<code>PUT</code> で題名を変える（7節）</td></tr><tr><td><code>/api/greeting</code></td><td><code>public, max-age=0, s-maxage=60</code>、<code>Vary: Accept-Language</code></td><td>言語ごとのあいさつ（8.2節）</td></tr><tr><td><code>/api/me</code></td><td><code>private, no-store</code></td><td>Cookie の <code>user</code> の名前（8.1節）</td></tr></table></div>
+<p>1つ目のターミナルでオリジン、2つ目で CDN を起動します。</p>
+<div class="sim" data-sim="te-s3-1-1"></div>
+<div class="sim" data-sim="te-s3-1-2"></div>
+<p>練習用の CDN は、9858 で受けた頼みを 9857 に中継し、応答に <strong><code>X-Cache</code></strong>（HIT・MISS など。本物の CDN でも、似た名前のヘッダで返すものが多い）と <strong><code>Age</code></strong>（覚えてから何秒たったか。HTTP の標準のヘッダ）を付けます。</p>
+<h3 id="s3-2">3.2 手を動かす: HIT と MISS と Age</h3>
+<p>3つ目のターミナルで、同じ <code>curl</code> を、間をあけて3回打ちます。</p>
+<div class="sim" data-sim="te-s3-2-1"></div>
+<div class="tbl"><table><tr><th>書き方</th><th>意味</th></tr><tr><td><code>W=&#x27;…&#x27;</code></td><td>シェルの変数に、<code>-w</code> の書式を入れておく（毎回打たなくてよいように）。<code>&quot;$W&quot;</code> で使う</td></tr><tr><td><code>-w &#x27;%{http_code}&#x27;</code></td><td>ステータスコードを出す（第2部 第6章）</td></tr><tr><td><code>%header{x-cache}</code></td><td>応答のヘッダの値を出す（curl 7.84 以降。Mac の curl で使える）</td></tr></table></div>
+<p>1回目は MISS（オリジンの1つ目のターミナルに <code>origin: GET /api/stats</code> が出る）、2回目からは HIT で、オリジンには何も出ません。最初の応答は 0.5 秒かかりましたが、HIT は一瞬です。<code>generated</code> も 1 のままです。</p>
+<h3 id="s3-3">3.3 手を動かす: 古くなったら確かめる（REVALIDATED）</h3>
+<p><code>/</code> は <code>no-cache</code> なので、CDN は覚えますが、<strong>使う前に毎回オリジンに確かめます</strong>。</p>
+<div class="sim" data-sim="te-s3-3-1"></div>
+<p>オリジンには、こう出ます。</p>
+<pre class="code sh">origin: GET /
+origin: GET /（If-None-Match 付き）</pre>
+<p>2回目は、CDN が覚えた ETag を <code>If-None-Match</code> に付けて聞き、オリジンは 304（ボディなし）を返しました。CDN は覚えていた HTML を返します。第7章 5.3節でブラウザがしていたことを、CDN がしています。HTML が大きくても、オリジンから CDN へは、ヘッダだけが流れます。</p>
+<h3 id="s3-4">3.4 手を動かす: 古いものをすぐ返す（STALE）</h3>
+<p><code>/api/stats</code> は <code>s-maxage=10, stale-while-revalidate=30</code> です。最後の MISS から 10 秒より後、40 秒より前に打ちます。</p>
+<div class="sim" data-sim="te-s3-4-1"></div>
+<p>1回目は、古い（<code>generated: 1</code>）ものを<strong>すぐに</strong>返し、後ろでオリジンに取り直しに行きました。2回目は、取り直した新しいもの（<code>generated: 2</code>）の HIT です。だれも 0.5 秒待っていません。40 秒を過ぎてから打つと、古いものは使えず、待って取り直します。</p>
+<div class="tbl"><table><tr><th>指示</th><th>古くなった後の、最初の1人</th></tr><tr><td><code>s-maxage=10</code> だけ</td><td>オリジンの応答を待つ（遅い人が出る）</td></tr><tr><td><code>s-maxage=10, stale-while-revalidate=30</code></td><td>古いものをすぐ受け取る（少し古いことがある）</td></tr></table></div>
+<p>「少し古くてよいか」は、データによります。全体の数・ランキング・記事の一覧ならよく、在庫の数・自分の注文の状態なら、よくありません。</p>
+<div class="fig" id="cdn-lab">
+  <div class="fig-title">試す: 2回目の頼みは HIT・STALE・REVALIDATED・MISS のどれか</div>
+  <p class="fig-note">URL と、1回目から2回目までの秒数を選ぶと、2回目の <code>X-Cache</code> が出ます。<code>samples/origin.ts</code> が返す <code>Cache-Control</code> と、<code>tools/mini-cdn.ts</code> の決まり（新鮮な間は HIT、<code>stale-while-revalidate</code> の間は STALE、それより後は <code>If-None-Match</code> で確かめる）を書き写したものです。本物の mini-cdn で、<code>/api/stats</code> の 0・3・12・41 秒後、<code>/</code>・<code>/api/tasks/1</code>・<code>/api/me</code> のすぐ後を確かめ、同じ結果になりました。<code>/api/stats</code> は取り直すたびに <code>generated</code> が増えるので、確かめても中身が変わっています。</p>
+  <div class="row">
+    <label>URL <select id="cdn-url"><option>/api/stats</option><option>/</option><option>/api/tasks/1</option><option>/api/me</option></select></label>
+    <label>2回目 <input id="cdn-age" type="range" min="0" max="70" step="1" value="3"> <span id="cdn-age-v"></span></label>
+  </div>
+  <div class="verdict" id="cdn-out" aria-live="polite" style="white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--font-mono); font-size: 13px;"></div>
+</div>
+<h3 id="s3-5">3.5 手を動かす: 同時の MISS をまとめる（COLLAPSED）</h3>
+<p>覚えていたものが消えた直後に、たくさんの人が同時に来ると、全員の頼みがオリジンに届き、オリジンが止まることがあります（<strong>thundering herd</strong>）。CDN は、同じ URL を取りに行っている最中なら、ほかの頼みを<strong>待たせて、1つの応答を分けます</strong>。</p>
+<p>まず、CDN の <code>/__purge</code>（7節）で覚えたものを消し、<code>&amp;</code> で5つの <code>curl</code> を同時に動かします。</p>
+<div class="sim" data-sim="te-s3-5-1"></div>
+<div class="tbl"><table><tr><th>書き方</th><th>意味</th></tr><tr><td><code>--json &#x27;…&#x27;</code></td><td>ボディを JSON で POST する（<code>Content-Type: application/json</code> も付く。curl 7.82 以降）</td></tr><tr><td><code>for i in 1 2 3 4 5; do …; done</code></td><td>5 回繰り返す（第1部 第1章）</td></tr><tr><td><code>コマンド &amp;</code></td><td>終わるのを待たずに、次へ進む（後ろで動かす）</td></tr><tr><td><code>wait</code></td><td>後ろで動かしたものが、全部終わるまで待つ</td></tr></table></div>
+<p>オリジンには <code>origin: GET /api/stats</code> が1行だけ出ます。5人の頼みが、1回の取りに行きになりました。</p>
+<h2 id="s4" data-toc="4. 何を、どれだけ覚えさせるか">4. 何を、どれだけ覚えさせるか</h2>
+<h3 id="s4-1">4.1 応答の種類ごとの決まり</h3>
+<p>第7章 5.4節の表を、CDN を前に置いた形に広げます。</p>
+<div class="tbl"><table><tr><th>応答</th><th>Cache-Control</th><th>理由</th></tr><tr><td>ハッシュ付きの JS・CSS・フォント</td><td><code>public, max-age=31536000, immutable</code></td><td>中身が変われば名前が変わる（5節）。1年覚えて、再読み込みでも確かめない</td></tr><tr><td><code>index.html</code></td><td><code>no-cache</code> + ETag</td><td>どのハッシュの JS を読むかが書いてある。毎回確かめて、デプロイをすぐ届ける</td></tr><tr><td>名前の変わらない静的ファイル（<code>robots.txt</code>、<code>favicon.ico</code>）</td><td><code>public, max-age=0</code>（か短い時間）+ ETag</td><td>変えたときに届かないと困る</td></tr><tr><td>みんなに同じ API（公開の一覧・数）</td><td><code>public, max-age=0, s-maxage=60, stale-while-revalidate=300</code></td><td>ブラウザは毎回聞き、CDN が受け止める。少し古くてよいものだけ</td></tr><tr><td>ログインした人の API・ページ</td><td><code>private, no-store</code>（か <code>private, no-cache</code>）</td><td>CDN に覚えさせない（8節）</td></tr><tr><td>エラー（500 など）、書き換え（POST・PUT・DELETE）の応答</td><td><code>no-store</code></td><td>覚えたエラーを返し続けない</td></tr></table></div>
+<h3 id="s4-2">4.2 CDN が覚えない応答</h3>
+<p><code>Cache-Control</code> のほかにも、CDN が覚えない（覚えるべきでない）条件があります。練習用の CDN は、次のものを覚えません（本物の CDN は、設定で変えられるものが多い。執筆時点）。</p>
+<div class="tbl"><table><tr><th>条件</th><th>理由</th></tr><tr><td>GET 以外</td><td>書き換えの頼みは、毎回オリジンへ</td></tr><tr><td><code>no-store</code>・<code>private</code></td><td>書いたとおり</td></tr><tr><td><code>Set-Cookie</code> がある</td><td>人ごとの Cookie を、全員に配ってしまう</td></tr><tr><td><code>Vary: *</code></td><td>「頼みごとに違う」という意味なので、使い回せない</td></tr><tr><td><code>Authorization</code> 付きの頼みで、<code>public</code>・<code>s-maxage</code> が無い</td><td>HTTP の決まり（RFC 9111 3.5節）。ログインした人の応答とみなす</td></tr><tr><td>新鮮な時間（<code>s-maxage</code>・<code>max-age</code>）も <code>no-cache</code> も書いていない</td><td>練習用の CDN は、書いていないものを覚えない。本物の CDN やブラウザは、<code>Last-Modified</code> から時間を<strong>推測</strong>して覚えることがあるので、いつも書く</td></tr></table></div>
+<p>練習用の CDN のターミナルには、覚えなかった理由が出ます（<code>覚えない: no-store</code> など）。</p>
+<h2 id="s5" data-toc="5. ハッシュ付きのファイル名">5. ハッシュ付きのファイル名</h2>
+<h3 id="s5-1">5.1 手を動かす: 中身から名前を作る</h3>
+<p>「1年覚えてよい」と言えるのは、<strong>中身が変われば名前が変わる</strong>からです。第8部 第40章で Vite が作った <code>index-C4mP8sLa.js</code> のような名前の仕組みを、自分で作ってみます。<code>samples/hash-name.ts</code> を作ります。</p>
+<pre class="code js" data-cap="TypeScript">import crypto from &#x27;node:crypto&#x27;;
+import path from &#x27;node:path&#x27;;
+
+function hashedName(fileName: string, content: string): string {
+  const hash = crypto.createHash(&#x27;sha256&#x27;).update(content).digest(&#x27;hex&#x27;).slice(0, 8);
+  const ext = path.extname(fileName); // &#x27;.js&#x27;
+  return `${path.basename(fileName, ext)}.${hash}${ext}`;
+}
+
+console.log(hashedName(&#x27;app.js&#x27;, &#x27;console.log(1);\n&#x27;));
+console.log(hashedName(&#x27;app.js&#x27;, &#x27;console.log(1);\n&#x27;));
+console.log(hashedName(&#x27;app.js&#x27;, &#x27;console.log(2);\n&#x27;));
+console.log(hashedName(&#x27;style.css&#x27;, &#x27;body { color: black; }\n&#x27;));</pre>
+<div class="sim" data-sim="te-s5-1-1"></div>
+<div class="tbl"><table><tr><th>書き方</th><th>意味</th></tr><tr><td><code>createHash(&#x27;sha256&#x27;).update(…).digest(&#x27;hex&#x27;)</code></td><td>中身のハッシュ（第2部 第7章 5.3節）</td></tr><tr><td><code>.slice(0, 8)</code></td><td>先頭の 8 文字だけ使う。名前としては十分にぶつからない</td></tr><tr><td><code>path.extname(&#x27;app.js&#x27;)</code></td><td>拡張子 <code>&#x27;.js&#x27;</code>（第3部 第15章）</td></tr><tr><td><code>path.basename(&#x27;app.js&#x27;, &#x27;.js&#x27;)</code></td><td>拡張子を除いた名前 <code>&#x27;app&#x27;</code></td></tr></table></div>
+<p>同じ中身なら同じ名前、1文字違えば別の名前になりました。HTML は <code>/assets/app.881ba83e.js</code> を読むように書き換えます（これをビルドの道具がします。練習問題6で自分で書きます）。うまく動かないときは、<a href="#f-samples-hash-name-ts">samples/hash-name.ts</a> と比べてください。</p>
+<h3 id="s5-2">5.2 デプロイの間の古いファイル</h3>
+<p>新しい版をデプロイした瞬間に、古い <code>index.html</code> を開いていた人がいます。その人の画面は、古い JS（<code>app.b603d946.js</code>）を、後から（画面の移動で <code>import()</code> したときなど。第8部 第40章 7節）読みに来ます。</p>
+<div class="tbl"><table><tr><th>置き方</th><th>古い JS を読みに来たとき</th></tr><tr><td>新しい版のファイルだけ</td><td>404。画面が壊れる</td></tr><tr><td>古い版のファイルも、しばらく残す</td><td>読める。CDN が1年覚えているので、たいていオリジンまで来ない</td></tr></table></div>
+<p>コンテナのイメージ（第61章）には新しい版のファイルしか入らないので、古いファイルを残したいときは、ビルドした <code>assets/</code> をオブジェクトストレージ（第63章）に<strong>足していき</strong>、CDN はそこから配る、という形にします。成果物では簡単のために、API と同じサーバから配り、古いファイルは残しません。</p>
+<h2 id="s6" data-toc="6. ビルドした画面を配る">6. ビルドした画面を配る</h2>
+<h3 id="s6-1">6.1 手を動かす: Express で dist を配る</h3>
+<p>第8部の画面は、<code>vite build</code> で <code>dist/</code> にできた HTML・JS・CSS です。本番では、これを API と同じサーバか、静的ファイル用のサービスから配ります。<a href="../samples/dist">samples/dist/</a> に、ビルドの結果のつもりのファイルを置きました。<code>samples/spa-server.ts</code> を作ります。</p>
+<pre class="code js" data-cap="TypeScript">import path from &#x27;node:path&#x27;;
+import express from &#x27;express&#x27;;
+
+const dist = path.join(import.meta.dirname, &#x27;dist&#x27;);
+const app = express();
+
+// 1. ハッシュ付きのファイル: 1年、確かめずに使ってよい。無ければ 404（index.html を返さない）
+app.use(&#x27;/assets&#x27;, express.static(path.join(dist, &#x27;assets&#x27;), { immutable: true, maxAge: &#x27;1y&#x27;, fallthrough: false }));
+
+// 2. API は、無ければ JSON の 404（index.html を返さない）
+app.use(&#x27;/api&#x27;, (_req, res) =&gt; {
+  res.status(404).json({ title: &#x27;Not Found&#x27; });
+});
+
+// 3. ほかのファイル（robots.txt など）: 名前が変わらないので、毎回確かめる
+app.use(express.static(dist, { index: false, maxAge: 0 }));
+
+// 4. 残りの GET（/tasks/12 など、画面の中の URL）: index.html を返す。拡張子のある名前は 404
+app.get(&#x27;/{*rest}&#x27;, (req, res) =&gt; {
+  if (path.extname(req.path) !== &#x27;&#x27;) {
+    res.status(404).type(&#x27;text/plain&#x27;).send(&#x27;見つかりません\n&#x27;);
+    return;
+  }
+  res.setHeader(&#x27;Cache-Control&#x27;, &#x27;no-cache&#x27;);
+  res.sendFile(path.join(dist, &#x27;index.html&#x27;));
+});
+
+// express.static の fallthrough: false が出す 404 などを、短い文で返す
+app.use((err: { status?: number }, _req: express.Request, res: express.Response, _next: express.NextFunction) =&gt; {
+  res.status(err.status ?? 500).type(&#x27;text/plain&#x27;).send(err.status === 404 ? &#x27;見つかりません\n&#x27; : &#x27;エラー\n&#x27;);
+});
+
+app.listen(9856, &#x27;127.0.0.1&#x27;, () =&gt; {
+  console.log(&#x27;http://127.0.0.1:9856/ で待っています&#x27;);
+});</pre>
+<div class="tbl"><table><tr><th>書き方</th><th>意味</th></tr><tr><td><code>express.static(フォルダ, { immutable, maxAge: &#x27;1y&#x27; })</code></td><td><code>Cache-Control: public, max-age=31536000, immutable</code> を付けて配る</td></tr><tr><td><code>fallthrough: false</code></td><td>ファイルが無ければ、次に進まず 404 のエラーにする（4 の <code>index.html</code> に落ちない）</td></tr><tr><td><code>index: false</code></td><td><code>/</code> に <code>index.html</code> を自動で返さない（4 で <code>no-cache</code> を付けて返すため）</td></tr><tr><td><code>&#x27;/{*rest}&#x27;</code></td><td>残りのすべてのパス（Express 5 の書き方。第8部 第46章）</td></tr><tr><td><code>res.sendFile(ファイル)</code></td><td>ファイルを、ETag と <code>Last-Modified</code> 付きで返す。先に <code>Cache-Control</code> を書いておくと、それを使う</td></tr><tr><td>エラーのミドルウェア</td><td><code>fallthrough: false</code> の 404 は <code>next(err)</code> で来るので、ここで短い文にする（第5部 第24章）</td></tr></table></div>
+<pre class="code sh">$ node samples/spa-server.ts</pre>
+<p>別のターミナルで、<code>-D -</code>（ヘッダを出す。第2部 第6章）と <code>grep -iE</code>（大文字・小文字を区別せず、どれかの形に合う行だけ）で、要る行だけを見ます。</p>
+<div class="sim" data-sim="te-s6-1-1"></div>
+<p>ブラウザで <code>http://127.0.0.1:9856/tasks/12</code> を開くと、「この画面のパスは /tasks/12 です」と出ます。うまく動かないときは、<a href="#f-samples-spa-server-ts">samples/spa-server.ts</a> と比べてください。</p>
+<h3 id="s6-2">6.2 なぜ 404 を分けるか</h3>
+<p>画面の中の URL（<code>/tasks/12</code>）は、サーバにはファイルが無いので、<code>index.html</code> を返して、画面（React Router。第8部 第44章）に決めさせます（<strong>SPA のフォールバック</strong>）。ただし、何でも <code>index.html</code> を返すと困ります。</p>
+<div class="tbl"><table><tr><th>何でも <code>index.html</code> を返すと</th><th>困ること</th></tr><tr><td>無い JS（<code>/assets/index-OLD.js</code>）にも 200 の HTML</td><td>ブラウザは HTML を JS として読もうとして、分かりにくいエラーになる。CDN が「200 の HTML」を1年覚えると、直らない</td></tr><tr><td>無い API（<code>/api/nothing</code>）にも 200 の HTML</td><td>画面の <code>fetch</code> が、JSON のつもりで HTML を受け取る</td></tr><tr><td>検索エンジン</td><td>無いページが 200 になる（ソフト 404。第8部 第46章）</td></tr></table></div>
+<p>404 の応答には <code>Cache-Control</code> を書いていないので、練習用の CDN は覚えません（4.2節）。本物の CDN は 404 を短い間覚えることがあるので、デプロイの直後に古い 404 が残らないよう、<code>no-store</code> を付けることもあります。</p>
+<h2 id="s7" data-toc="7. キャッシュを消す">7. キャッシュを消す</h2>
+<h3 id="s7-1">7.1 消し方の種類</h3>
+<div class="tbl"><table><tr><th>やり方</th><th>向いているもの</th></tr><tr><td><strong>名前を変える</strong>（5節）</td><td>JS・CSS・画像。消さなくてよいので、いちばん確か</td></tr><tr><td>短い時間 + <code>stale-while-revalidate</code></td><td>少し古くてよい API。消さなくても、すぐ入れ替わる</td></tr><tr><td><strong>URL を指定して消す</strong>（パージ）</td><td>名前を変えられないもの（<code>robots.txt</code> など）</td></tr><tr><td><strong>印（タグ）を指定して消す</strong></td><td>1つのデータが、いくつもの URL に出るもの（タスクの詳細・一覧・数）</td></tr></table></div>
+<p>本物の CDN にも、消す API があります（Cloudflare の Purge by URL・Cache-Tag、Fastly の Surrogate-Key など。印の名前やヘッダは CDN ごとに違い、プランによって使えないものもある。執筆時点。必ず公式で確認）。消すのは、世界中のエッジに伝わるまで、数秒かかります。</p>
+<h3 id="s7-2">7.2 手を動かす: 書き換えたら印で消す</h3>
+<p>オリジンの <code>/api/tasks/1</code> は <code>Cache-Tag: task-1, tasks</code> を付けて返します。<code>PUT</code> で題名を変えると、オリジンが CDN の <code>/__purge</code> に <code>{&quot;tags&quot;:[&quot;task-1&quot;,&quot;stats&quot;]}</code> を送ります（<a href="#f-samples-origin-ts">samples/origin.ts</a> の <code>PUT</code> の所）。</p>
+<div class="sim" data-sim="te-s7-2-1"></div>
+<p><code>PUT</code> は覚えずにそのまま渡され（PASS）、オリジンが印で消したので、次の GET は MISS になって新しい題名が返りました。<code>curl -s http://127.0.0.1:9858/__cache</code> で、CDN が今覚えているものと印を見られます。</p>
+<div class="tbl"><table><tr><th>書き方</th><th>意味</th></tr><tr><td><code>Cache-Tag: task-1, tasks</code></td><td>オリジンが付ける印。CDN は覚えるときに印も覚え、利用者には渡さない</td></tr><tr><td><code>POST /__purge</code> + <code>Authorization: Bearer …</code></td><td>消す API。合言葉が無いと、だれでもキャッシュを消せてしまう（毎回オリジンまで来るので、負担をかけられる）</td></tr><tr><td><code>{&quot;tags&quot;: [...]}</code>・<code>{&quot;urls&quot;: [...]}</code></td><td>印か URL で消す</td></tr></table></div>
+<p>消すのは、<strong>書き換えのトランザクションが終わった後</strong>にします。先に消すと、消してから書き換えるまでの間に来た頼みが、古いデータを CDN にもう一度覚えさせます。消すのに失敗しても、<code>s-maxage</code> が過ぎれば入れ替わるように、時間は短めにしておきます。</p>
+<h2 id="s8" data-toc="8. 人ごとの応答を覚えさせない">8. 人ごとの応答を覚えさせない</h2>
+<h3 id="s8-1">8.1 手を動かす: 間違えて public にすると</h3>
+<p><code>/api/me</code> は Cookie の <code>user</code> を見て、その人の名前を返します。オリジンを止め（<code>Ctrl+C</code>）、わざと <code>public, max-age=60</code> にする <code>MISTAKE=1</code> を付けて起動し直します。</p>
+<pre class="code sh">$ MISTAKE=1 node samples/origin.ts</pre>
+<p>alice と bob の Cookie で、順に開きます（第2部 第7章 3.2節ではファイルを渡した <code>-b</code> に、<code>-b 名前=値</code> と書くと、その Cookie をそのまま送る）。</p>
+<div class="sim" data-sim="te-s8-1-1"></div>
+<p>bob にも、ログインしていない人にも、<strong>alice の情報</strong>が返りました。CDN は、Cookie が違っても同じ URL なら同じものを返します（Cookie はキャッシュのキーに入らない）。<code>MISTAKE=1</code> を付けずに起動し直すと、<code>private, no-store</code> なので覚えず、毎回 MISS になって、それぞれの名前が返ります。</p>
+<div class="tbl"><table><tr><th>守り方</th><th>やり方</th></tr><tr><td>人ごとの応答には、必ず <code>private, no-store</code>（か <code>private, no-cache</code>）</td><td>Express なら、ログインを確かめるミドルウェア（第10部 第52章の <code>requireAuth</code>）で、まとめて付ける</td></tr><tr><td>何も書かない応答を作らない</td><td>書かないと、CDN の設定や推測で覚えられることがある（4.2節）。既定を <code>no-store</code> にして、覚えてよいものだけ書く</td></tr><tr><td>CDN の設定で、API の道（<code>/api/*</code>）は「<code>Cache-Control</code> に従う」か「覚えない」にする</td><td>「拡張子で決める」設定だと、<code>/api/me.css</code> のような URL で、人ごとの応答が覚えられることがある</td></tr><tr><td>CDN の中でログインを確かめない限り、人ごとの応答は覚えない</td><td><code>Vary: Cookie</code> は、Cookie が少し違うだけで別々に覚えるので、ほとんど HIT しない。覚える意味が無い</td></tr></table></div>
+<h3 id="s8-2">8.2 手を動かす: Vary で分けて覚える</h3>
+<p>言語のように「頼みのヘッダで中身が変わる」ものは、<strong><code>Vary</code></strong> で、どのヘッダで分けるかを伝えます（第2部 第7章 6.2節）。オリジンを、<code>MISTAKE</code> なしで起動し直してから打ちます。</p>
+<div class="sim" data-sim="te-s8-2-1"></div>
+<p><code>Accept-Language</code> の値ごとに、別々に覚えました。実際のブラウザは <code>ja,en-US;q=0.9,en;q=0.8</code> のような長い値を送るので、値の種類が多いと HIT しにくくなります。本物の CDN では、キーに入れる前に値をそろえる（<code>ja</code> か <code>en</code> にする）設定をすることがあります。</p>
+<h2 id="s9" data-toc="9. 本物の CDN">9. 本物の CDN</h2>
+<div class="tbl"><table><tr><th>種類</th><th>例（執筆時点。必ず公式で確認）</th><th>向いている場面</th></tr><tr><td>PaaS に付いている CDN</td><td>Render の Static Site、Vercel、Netlify</td><td>ビルドした画面を配るだけなら、いちばん簡単</td></tr><tr><td>ドメインの前に置く CDN</td><td>Cloudflare（DNS を Cloudflare に任せる）</td><td>独自ドメインのアプリ全体の前に置く。TLS の証明書も CDN が持つ</td></tr><tr><td>クラウドの CDN</td><td>Amazon CloudFront、Google Cloud CDN</td><td>同じクラウドのオブジェクトストレージ（第63章）から配る</td></tr></table></div>
+<p>CDN を前に置くと、アプリから見た客の IP アドレスは CDN のものになります。本当の客の IP は <code>X-Forwarded-For</code> などのヘッダに入るので、Express の <code>trust proxy</code>（第60章 7節）を、CDN の数に合わせて設定します。練習用の CDN も <code>X-Forwarded-For</code> を付けます。</p>
+<p>CDN に任せる前に、まず <code>Cache-Control</code> を正しく書きます。CDN の設定で上書きすることもできますが、アプリが書いた値が「何をしてよいか」の元になるからです。</p>
+<h2 id="s10" data-toc="10. Flask との対応">10. Flask との対応</h2>
+<p>Flask は、<code>static/</code> フォルダのファイルを <code>url_for(&#x27;static&#x27;, filename=&#x27;app.js&#x27;)</code> の URL で配り、<code>SEND_FILE_MAX_AGE_DEFAULT</code>（既定は <code>None</code>。ブラウザに確かめさせる）でキャッシュの時間を決めます。名前にハッシュは入らないので、長く覚えさせるには、Flask-Assets などで名前を変えるか、<code>?v=…</code> を付けます。</p>
+<div class="tbl"><table><tr><th>Flask</th><th>この章（Node.js）</th></tr><tr><td><code>static/</code> と <code>url_for(&#x27;static&#x27;, …)</code></td><td><code>vite build</code> の <code>dist/assets/</code>（名前にハッシュ）と <code>express.static</code></td></tr><tr><td><code>SEND_FILE_MAX_AGE_DEFAULT</code></td><td><code>express.static</code> の <code>maxAge</code>・<code>immutable</code></td></tr><tr><td><code>response.headers[&#x27;Cache-Control&#x27;] = &#x27;private, no-store&#x27;</code></td><td><code>res.setHeader(&#x27;Cache-Control&#x27;, &#x27;private, no-store&#x27;)</code></td></tr><tr><td>本番では nginx や WhiteNoise が <code>static/</code> を配る</td><td>Express か、PaaS の CDN・静的ファイルのサービスが <code>dist/</code> を配る</td></tr><tr><td><code>@app.errorhandler(404)</code> で、どのパスにも同じ 404</td><td>API・ファイルは 404、画面の中の URL だけ <code>index.html</code>（6節）</td></tr></table></div>
+<h2 id="summary" data-toc="まとめ">まとめ</h2>
+<ul><li>CDN は共有キャッシュ。間違えて覚えさせると、全員に同じものが返る。</li><li><code>s-maxage</code> は CDN だけの時間、<code>max-age=0, s-maxage=60</code> で「CDN だけに覚えさせる」。<code>stale-while-revalidate</code> で、古いものをすぐ返して後ろで取り直す。</li><li><code>no-cache</code> は「覚えてよいが、使う前に確かめる」。ETag があれば、確かめるのは 304 で軽い。</li><li>ハッシュ付きのファイルは <code>immutable</code> で1年、<code>index.html</code> は <code>no-cache</code>。画面の中の URL には <code>index.html</code> を返し、無いファイルと API には 404。</li><li>消すのは、名前を変えるのがいちばん確か。変えられないものは URL か印で消す。書き換えが終わった後に消す。</li><li>人ごとの応答には <code>private, no-store</code>。Cookie は CDN のキーに入らない。</li><li>同時の MISS は、CDN がまとめてオリジンを守る。</li></ul>
+<h2 id="practice" data-toc="練習問題へ">練習問題</h2>
+<p><a href="#exercises">exercises/README.md</a> にあります。8問です。</p>
+<h2 id="refs" data-toc="参考資料">参考資料</h2>
+<ul><li>RFC 9111「HTTP Caching」（<code>s-maxage</code> 5.2.2.10節、<code>Authorization</code> 3.5節、<code>Age</code> 5.1節）: <a href="https://www.rfc-editor.org/rfc/rfc9111" target="_blank" rel="noopener">https://www.rfc-editor.org/rfc/rfc9111</a></li><li>RFC 5861「HTTP Cache-Control Extensions for Stale Content」（<code>stale-while-revalidate</code>）: <a href="https://www.rfc-editor.org/rfc/rfc5861" target="_blank" rel="noopener">https://www.rfc-editor.org/rfc/rfc5861</a></li><li>MDN「Cache-Control」: <a href="https://developer.mozilla.org/ja/docs/Web/HTTP/Headers/Cache-Control" target="_blank" rel="noopener">https://developer.mozilla.org/ja/docs/Web/HTTP/Headers/Cache-Control</a></li><li>MDN「HTTP キャッシュ」: <a href="https://developer.mozilla.org/ja/docs/Web/HTTP/Caching" target="_blank" rel="noopener">https://developer.mozilla.org/ja/docs/Web/HTTP/Caching</a></li><li>Express「express.static」（serve-static のオプション）: <a href="https://expressjs.com/en/5x/api.html#express.static" target="_blank" rel="noopener">https://expressjs.com/en/5x/api.html#express.static</a></li><li>Cloudflare Docs「Cache」（Purge・Cache-Tag）: <a href="https://developers.cloudflare.com/cache/" target="_blank" rel="noopener">https://developers.cloudflare.com/cache/</a></li><li>Render Docs「Static Sites」: <a href="https://render.com/docs/static-sites" target="_blank" rel="noopener">https://render.com/docs/static-sites</a></li></ul>
+<div class="pager"><a href="../../ch64-background-jobs/html/index.html">← 前: 第64章 バックグラウンドジョブ</a><a href="../../ch66-monitoring/html/index.html">次: 第66章 監視とパフォーマンス →</a></div>
+</article>
+</section>
+<section class="view" id="view-exercises" data-view="exercises" hidden>
+<article>
+<h2 id="ex-top" data-toc="問題の一覧">第65章 練習問題</h2>
+<p>本文（<a href="#text">../README.md</a>）の「手を動かす」を終えてから取り組んでください。模範解答は <a href="#exercises">../solutions/README.md</a> にあります。
+この練習問題は <code>~/dev/part12/ch65-cdn-cache/exercises/</code> で行います。最初に <code>cd exercises</code> で移動してください。</p>
+<div class="tbl"><table class="ex-table"><tr><th>問題</th><th>種類</th><th>テーマ</th><th>本文の節</th></tr><tr><td><a href="#ex1">1</a></td><td><span class="badge b-basic">基本</span></td><td>応答の種類ごとに Cache-Control を決める</td><td>4.1</td></tr><tr><td><a href="#ex2">2</a></td><td><span class="badge b-basic">基本</span></td><td>Cache-Control を分ける（<code>&quot;…&quot;</code> の中のカンマも）</td><td>2.2</td></tr><tr><td><a href="#ex3">3</a></td><td><span class="badge b-basic">基本</span></td><td>年齢と、新鮮か・古いか</td><td>3.2〜3.4</td></tr><tr><td><a href="#ex4">4</a></td><td><span class="badge b-basic">基本</span></td><td>考えて答える（調べる問題）</td><td>1〜9</td></tr><tr><td><a href="#ex5">5</a></td><td><span class="badge b-app">応用</span></td><td>CDN が覚えてよい応答か</td><td>4.2</td></tr><tr><td><a href="#ex6">6</a></td><td><span class="badge b-app">応用</span></td><td>名前にハッシュを入れて、HTML を書き換える</td><td>5.1</td></tr><tr><td><a href="#ex7">7</a></td><td><span class="badge b-app">応用</span></td><td>ビルドした画面を配るアプリ</td><td>6</td></tr><tr><td><a href="#ex8">8</a></td><td><span class="badge b-adv">発展</span></td><td>印で消せる、アプリの中のキャッシュ</td><td>3・7</td></tr></table></div>
+<p><strong>発展</strong>（8）は、少し長めの問題です。できなくても次に進んでかまいません。</p>
+<p>問題4以外は、ファイルを書いて、<code>node --test ○○.test.ts</code> ですべてのテストが通れば完成です。書く前に失敗するテストの数は、それぞれの問題に書いてあります。模範解答で試すには、<code>MODULE=../solutions/○○.ts</code> を付けます（例: <code>MODULE=../solutions/cache-policy.ts node --test cache-policy.test.ts</code>）。</p>
+<ul><li>どの問題も、オリジンや CDN を起動しておく必要はありません。問題7のテストは、一時フォルダに <code>dist</code> を作り、空いているポートでアプリを動かします。</li><li><a href="#f-exercises-typecheck-ts">typecheck.ts</a> は、テストの部品です。書き換えなくてかまいません。どのテストも最後に、書いたファイルに <code>tsc</code> のエラーが無いことを確かめます。</li></ul>
+<h3 id="ex-check" data-toc="模範解答の確かめ方">模範解答の確かめ方</h3>
+<p>練習問題（<a href="#exercises">../exercises/README.md</a>）の模範解答です。動かすときは、<code>exercises/</code> で <code>MODULE=../solutions/○○.ts</code> を付けてテストを動かします。</p>
+<div class="toolbar"><button class="btn" id="open-all">解答をすべて開く</button><button class="btn" id="close-all">解答をすべて閉じる</button></div>
+<div class="ex" id="ex1">
+<h3 data-toc="1 応答の種類ごとに Cache-Control を決める"><span class="badge b-basic">基本</span>問題1 応答の種類ごとに Cache-Control を決める<label class="check"><input type="checkbox" data-done="ex1">できた</label></h3>
+<div class="meta">本文 4.1 ／ 使うファイル: <a href="#f-exercises-cache-policy-ts">cache-policy.ts</a>、<a href="#f-exercises-cache-policy-test-ts">cache-policy.test.ts</a></div>
+<p><a href="#f-exercises-cache-policy-ts">cache-policy.ts</a> に、<code>cacheControlFor(method, pathname, status)</code> を書いてください。本文 4.1節の表を、関数にします。上から順に調べて、最初に当てはまったものを返します。</p>
+<div class="tbl"><table><tr><th>条件</th><th>返す値</th></tr><tr><td><code>method</code> が <code>GET</code>・<code>HEAD</code> でない</td><td><code>no-store</code></td></tr><tr><td><code>status</code> が 200・304 でない</td><td><code>no-store</code></td></tr><tr><td><code>/assets/</code> で始まり、名前の最後が「<code>-</code> か <code>.</code> + 英数字・<code>_</code>・<code>-</code> が 8 文字 + <code>.js</code>・<code>.css</code>・<code>.woff2</code>・<code>.png</code>・<code>.svg</code>」</td><td><code>public, max-age=31536000, immutable</code></td></tr><tr><td><code>/assets/</code> で始まる、ほかの名前</td><td><code>public, max-age=0</code></td></tr><tr><td><code>/api/public/</code> で始まる</td><td><code>public, max-age=0, s-maxage=60, stale-while-revalidate=300</code></td></tr><tr><td><code>/api</code> か、<code>/api/</code> で始まる</td><td><code>private, no-store</code></td></tr><tr><td>最後の <code>/</code> の後に <code>.</code> が無い（<code>/</code>、<code>/tasks/12</code>）</td><td><code>no-cache</code></td></tr><tr><td>それ以外（<code>/robots.txt</code>、<code>/index.html</code>）</td><td><code>public, max-age=0</code></td></tr></table></div>
+<pre class="code sh">$ node --test cache-policy.test.ts       # 書く前は 7 個が失敗</pre>
+<details class="hint"><summary>ヒント</summary><div class="inner"><p> 「名前の最後が…」は、正規表現 <code>/[.-][A-Za-z0-9_-]{8}\.(js|css|woff2|png|svg)$/</code> の <code>test</code> で調べられます。<code>/api/publicity</code> は <code>/api/public/</code> で始まらない（<code>/</code> まで比べる）ことに気をつけます。</p></div></details>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<pre class="code js" data-cap="TypeScript">if (method !== &#x27;GET&#x27; &amp;&amp; method !== &#x27;HEAD&#x27;) return &#x27;no-store&#x27;;
+if (status !== 200 &amp;&amp; status !== 304) return &#x27;no-store&#x27;;
+if (pathname.startsWith(&#x27;/assets/&#x27;)) {
+  return HASHED.test(pathname) ? &#x27;public, max-age=31536000, immutable&#x27; : &#x27;public, max-age=0&#x27;;
+}
+if (pathname.startsWith(&#x27;/api/public/&#x27;)) return &#x27;public, max-age=0, s-maxage=60, stale-while-revalidate=300&#x27;;
+if (pathname === &#x27;/api&#x27; || pathname.startsWith(&#x27;/api/&#x27;)) return &#x27;private, no-store&#x27;;
+const last = pathname.split(&#x27;/&#x27;).at(-1) ?? &#x27;&#x27;;
+if (!last.includes(&#x27;.&#x27;)) return &#x27;no-cache&#x27;;
+return &#x27;public, max-age=0&#x27;;</pre>
+<ul><li>いちばん大事なのは、<strong>順番</strong>です。エラーと書き換えを最初に <code>no-store</code> にしておくと、後の行で「1年覚えてよい」を付けてしまう心配がありません。</li><li>「覚えてよいもの」を1つずつ足し、分からないものは覚えさせない側に倒しています。<code>/api</code> の下は、<code>/api/public/</code> だけを例外にして、残りは全部 <code>private, no-store</code> です。新しい API を足したときに、書き忘れても人ごとの応答が CDN に覚えられません（本文 8.1節）。</li><li><code>/api/publicity</code> が <code>/api/public/</code> に当たらないよう、最後の <code>/</code> まで比べています。<code>startsWith(&#x27;/api/public&#x27;)</code> だと当たってしまいます。</li><li>301 も <code>no-store</code> にしました。301 は「ずっと移った」なので、ブラウザがとても長く覚えることがあり、間違えたときに直せません。覚えさせたいときだけ、はっきり時間を書きます。</li><li>成果物では、この関数の形で、Express のミドルウェアから <code>Cache-Control</code> を付けます。</li></ul>
+<div class="ans-file" id="f-solutions-cache-policy-ts"><pre class="code js" data-cap="solutions/cache-policy.ts">// 第65章 練習問題1: 応答の種類ごとに、Cache-Control を決める（本文 4.1節）
+
+const HASHED = /[.-][A-Za-z0-9_-]{8}\.(js|css|woff2|png|svg)$/;
+
+/** method・pathname・status から、付ける Cache-Control を返す */
+export function cacheControlFor(method: string, pathname: string, status: number): string {
+  // 1. 書き換え・エラー・200 と 304 以外は、覚えさせない
+  if (method !== &#x27;GET&#x27; &amp;&amp; method !== &#x27;HEAD&#x27;) return &#x27;no-store&#x27;;
+  if (status !== 200 &amp;&amp; status !== 304) return &#x27;no-store&#x27;;
+  // 2. ハッシュ付きのファイルは 1 年
+  if (pathname.startsWith(&#x27;/assets/&#x27;)) {
+    return HASHED.test(pathname) ? &#x27;public, max-age=31536000, immutable&#x27; : &#x27;public, max-age=0&#x27;;
+  }
+  // 3. API: 公開のものだけ CDN に。ほかは人ごとの応答として扱う
+  if (pathname.startsWith(&#x27;/api/public/&#x27;)) return &#x27;public, max-age=0, s-maxage=60, stale-while-revalidate=300&#x27;;
+  if (pathname === &#x27;/api&#x27; || pathname.startsWith(&#x27;/api/&#x27;)) return &#x27;private, no-store&#x27;;
+  // 4. 拡張子の無いパスは画面（index.html）。毎回確かめる
+  const last = pathname.split(&#x27;/&#x27;).at(-1) ?? &#x27;&#x27;;
+  if (!last.includes(&#x27;.&#x27;)) return &#x27;no-cache&#x27;;
+  // 5. 名前の変わらないファイル
+  return &#x27;public, max-age=0&#x27;;
+}</pre></div>
+</div></details>
+</div>
+<div class="ex" id="ex2">
+<h3 data-toc="2 Cache-Control を分ける（&quot;…&quot; の中のカンマも）"><span class="badge b-basic">基本</span>問題2 Cache-Control を分ける（&quot;…&quot; の中のカンマも）<label class="check"><input type="checkbox" data-done="ex2">できた</label></h3>
+<div class="meta">本文 2.2 ／ 使うファイル: <a href="#f-exercises-parse-cache-control-ts">parse-cache-control.ts</a>、<a href="#f-exercises-parse-cache-control-test-ts">parse-cache-control.test.ts</a></div>
+<p><a href="#f-exercises-parse-cache-control-ts">parse-cache-control.ts</a> に、2つの関数を書いてください。本文 2.2節の <code>parse</code> を、正しく直したものです。</p>
+<p><strong><code>parseCacheControl(value)</code></strong>: 名前（小文字）→ 値の <code>Map</code> を返します。</p>
+<ul><li><code>&quot;…&quot;</code> で囲まれた値の中のカンマでは切らない（<code>no-cache=&quot;Set-Cookie, X-Foo&quot;</code>）。値の囲みの <code>&quot;</code> は取る</li><li>名前と値は、<strong>最初の</strong> <code>=</code> で分ける（<code>private=&quot;a=b&quot;</code> の値は <code>a=b</code>）</li><li>名前と値のまわりの空白は取る。値が無ければ <code>&#x27;&#x27;</code></li><li>空の部分（<code>,,</code>）は飛ばす。同じ名前が2回あれば、最初のものを使う</li><li><code>undefined</code> や <code>&#x27;&#x27;</code> なら、空の <code>Map</code></li></ul>
+<p><strong><code>sharedLifetime(value)</code></strong>: CDN が新鮮とみなしてよい秒数を返します。</p>
+<ul><li><code>no-store</code> か <code>private</code> があれば <code>undefined</code>（覚えてはいけない）</li><li><code>no-cache</code> があれば <code>0</code></li><li>それ以外は、<code>s-maxage</code>、無ければ <code>max-age</code> の値を数にしたもの。どちらも無いか、値が数字だけでない（<code>-1</code>、<code>1.5</code>、空）なら、無いものとして扱う</li></ul>
+<pre class="code sh">$ node --test parse-cache-control.test.ts    # 書く前は 7 個が失敗</pre>
+<details class="hint"><summary>ヒント</summary><div class="inner"><p> カンマで切る所は、<code>for (const ch of value)</code> で1文字ずつ見て、<code>&quot;</code> が来るたびに「囲みの中か」を <code>inQuote = !inQuote</code> で切り替え、囲みの外のカンマのときだけ区切ります。最初の <code>=</code> の位置は <code>indexOf(&#x27;=&#x27;)</code> です。「数字だけ」は <code>/^\d+$/.test(v)</code> で調べます。</p></div></details>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<pre class="code js" data-cap="TypeScript">for (const ch of value) {
+  if (ch === &#x27;&quot;&#x27;) inQuote = !inQuote;
+  if (ch === &#x27;,&#x27; &amp;&amp; !inQuote) {
+    parts.push(current);
+    current = &#x27;&#x27;;
+  } else {
+    current += ch;
+  }
+}</pre>
+<ul><li>本文 2.2節の <code>split(&#x27;,&#x27;)</code> は、<code>no-cache=&quot;Set-Cookie, X-Foo&quot;</code> を <code>no-cache=&quot;Set-Cookie</code> と <code> X-Foo&quot;</code> に切ってしまい、<code> x-foo&quot;</code> という名前の指示ができてしまいます。1文字ずつ見て、囲みの中かを覚えておけば、正しく切れます。</li><li><code>split(&#x27;=&#x27;)</code> も、<code>private=&quot;a=b&quot;</code> を3つに切ってしまうので、最初の <code>=</code> の位置（<code>indexOf</code>）で2つに分けました。</li><li>同じ名前が2回あったときの扱いは、HTTP の決まり（RFC 9111）では「どれを使うかは決まっていない、扱いが分かれる」ものです。ここでは「最初のもの」にしましたが、本当は、オリジンが2回書かないようにするのが先です。</li><li><code>sharedLifetime</code> で、数字だけでない値を無いものとして扱うのは、<code>max-age=1.5</code> を <code>Number</code> にすると 1.5 になり、<code>max-age=</code> を <code>Number(&#x27;&#x27;)</code> にすると <strong>0</strong> になるからです。0 は「すぐ古くなる」という意味の、ちゃんとした値なので、書き間違いと区別がつかなくなります。</li><li><code>private</code> を「覚えてはいけない」として <code>undefined</code> にしたのは、この関数が <strong>共有</strong>キャッシュ（CDN）のためだからです。ブラウザなら、<code>private</code> でも覚えてよいです。</li></ul>
+<div class="ans-file" id="f-solutions-parse-cache-control-ts"><pre class="code js" data-cap="solutions/parse-cache-control.ts">// 第65章 練習問題2: Cache-Control を分ける（&quot;…&quot; の中のカンマにも対応）と、CDN が覚えてよい秒数（本文 2節）
+
+/** &quot;…&quot; の外にあるカンマで分ける */
+function splitOutsideQuotes(value: string): string[] {
+  const parts: string[] = [];
+  let current = &#x27;&#x27;;
+  let inQuote = false;
+  for (const ch of value) {
+    if (ch === &#x27;&quot;&#x27;) inQuote = !inQuote;
+    if (ch === &#x27;,&#x27; &amp;&amp; !inQuote) {
+      parts.push(current);
+      current = &#x27;&#x27;;
+    } else {
+      current += ch;
+    }
+  }
+  parts.push(current);
+  return parts;
+}
+
+/** Cache-Control の値を、名前（小文字）→ 値（無ければ &#x27;&#x27;）の Map にする */
+export function parseCacheControl(value: string | undefined): Map&lt;string, string&gt; {
+  const out = new Map&lt;string, string&gt;();
+  for (const part of splitOutsideQuotes(value ?? &#x27;&#x27;)) {
+    const eq = part.indexOf(&#x27;=&#x27;); // 値の中の = で切らないように、最初の = だけで分ける
+    const name = (eq === -1 ? part : part.slice(0, eq)).trim().toLowerCase();
+    let arg = eq === -1 ? &#x27;&#x27; : part.slice(eq + 1).trim();
+    if (arg.length &gt;= 2 &amp;&amp; arg.startsWith(&#x27;&quot;&#x27;) &amp;&amp; arg.endsWith(&#x27;&quot;&#x27;)) arg = arg.slice(1, -1);
+    if (name === &#x27;&#x27; || out.has(name)) continue; // 空と、2 回目は使わない
+    out.set(name, arg);
+  }
+  return out;
+}
+
+function seconds(cc: Map&lt;string, string&gt;, name: string): number | undefined {
+  const v = cc.get(name);
+  return v !== undefined &amp;&amp; /^\d+$/.test(v) ? Number(v) : undefined;
+}
+
+/** 共有キャッシュ（CDN）が新鮮とみなしてよい秒数。覚えてはいけないなら undefined */
+export function sharedLifetime(value: string | undefined): number | undefined {
+  const cc = parseCacheControl(value);
+  if (cc.has(&#x27;no-store&#x27;) || cc.has(&#x27;private&#x27;)) return undefined;
+  if (cc.has(&#x27;no-cache&#x27;)) return 0;
+  return seconds(cc, &#x27;s-maxage&#x27;) ?? seconds(cc, &#x27;max-age&#x27;);
+}</pre></div>
+</div></details>
+</div>
+<div class="ex" id="ex3">
+<h3 data-toc="3 年齢と、新鮮か・古いか"><span class="badge b-basic">基本</span>問題3 年齢と、新鮮か・古いか<label class="check"><input type="checkbox" data-done="ex3">できた</label></h3>
+<div class="meta">本文 3.2〜3.4 ／ 使うファイル: <a href="#f-exercises-freshness-ts">freshness.ts</a>、<a href="#f-exercises-freshness-test-ts">freshness.test.ts</a></div>
+<p><a href="#f-exercises-freshness-ts">freshness.ts</a> に、2つの関数を書いてください（本文 3.2〜3.4節で CDN がしていたこと）。</p>
+<ul><li><code>cacheState({ storedAt, initialAge, lifetime, swr }, now)</code>: <code>{ age, state }</code> を返す
+<ul><li><code>age</code>（秒）= <code>initialAge</code> + 覚えてから過ぎた秒（<code>(now - storedAt) / 1000</code> を切り捨て）。負なら 0</li><li><code>age &lt; lifetime</code> なら <code>&#x27;fresh&#x27;</code>、<code>age &lt; lifetime + swr</code> なら <code>&#x27;stale-while-revalidate&#x27;</code>、それ以外は <code>&#x27;stale&#x27;</code></li></ul></li><li><code>ageHeader(info, now)</code>: 返すときの <code>Age</code> ヘッダの値（<code>age</code> を文字列にしたもの）</li></ul>
+<pre class="code sh">$ node --test freshness.test.ts          # 書く前は 7 個が失敗</pre>
+<p><code>initialAge</code> は、オリジンの応答にもう <code>Age</code> が付いていたとき（オリジンの手前に、もう1つキャッシュがある）の値です。それも足すので、2段のキャッシュでも、合わせて <code>lifetime</code> を超えて新鮮にはなりません。</p>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<pre class="code js" data-cap="TypeScript">function ageOf(info: StoredInfo, now: number): number {
+  return Math.max(0, info.initialAge + Math.floor((now - info.storedAt) / 1000));
+}</pre>
+<ul><li>年齢を秒に切り捨てるのは、<code>Age</code> ヘッダが「秒の整数」だからです（RFC 9111 5.1節）。比べるのも同じ値でしておくと、ヘッダに出した年齢と、新鮮かどうかの判断が食い違いません。</li><li><code>Math.max(0, …)</code> は、サーバの時計が戻った（時刻を合わせ直した）ときに、負の年齢を出さないためです。</li><li>ちょうど <code>lifetime</code> で新鮮でなくなる（<code>&lt;</code> で比べる）のは、<code>max-age=0</code> を「0 秒も新鮮でない」にするためです。<code>&lt;=</code> にすると、<code>max-age=0</code> を、覚えた直後の 1 秒だけ新鮮として扱ってしまいます。</li></ul>
+<div class="ans-file" id="f-solutions-freshness-ts"><pre class="code js" data-cap="solutions/freshness.ts">// 第65章 練習問題3: 覚えた応答の「今の年齢」と、新鮮か・古いけれどすぐ返してよいか・古いか（本文 3.2〜3.4節）
+
+export type StoredInfo = {
+  /** 覚えた時刻（ミリ秒） */
+  storedAt: number;
+  /** オリジンが返した Age ヘッダの値（秒）。無ければ 0 */
+  initialAge: number;
+  /** 新鮮な秒数（s-maxage か max-age） */
+  lifetime: number;
+  /** stale-while-revalidate の秒数。無ければ 0 */
+  swr: number;
+};
+
+export type CacheState = { age: number; state: &#x27;fresh&#x27; | &#x27;stale-while-revalidate&#x27; | &#x27;stale&#x27; };
+
+function ageOf(info: StoredInfo, now: number): number {
+  // オリジン（やその手前のキャッシュ）で過ぎた時間 + ここで過ぎた時間。秒に切り捨てる
+  return Math.max(0, info.initialAge + Math.floor((now - info.storedAt) / 1000));
+}
+
+export function cacheState(info: StoredInfo, now: number): CacheState {
+  const age = ageOf(info, now);
+  if (age &lt; info.lifetime) return { age, state: &#x27;fresh&#x27; };
+  if (age &lt; info.lifetime + info.swr) return { age, state: &#x27;stale-while-revalidate&#x27; };
+  return { age, state: &#x27;stale&#x27; };
+}
+
+/** 返すときの Age ヘッダの値（文字列）。年齢が負なら &#x27;0&#x27; */
+export function ageHeader(info: StoredInfo, now: number): string {
+  return String(ageOf(info, now));
+}</pre></div>
+</div></details>
+</div>
+<div class="ex" id="ex4">
+<h3 data-toc="4 考えて答える"><span class="badge b-basic">基本</span>問題4 考えて答える<label class="check"><input type="checkbox" data-done="ex4">できた</label></h3>
+<div class="meta">本文 1〜9 ／ 使うファイル: <a href="#f-exercises-predict-md">predict.md</a></div>
+<p><a href="#f-exercises-predict-md">predict.md</a> の 6 つの問いに答えてください。問い4は、予想してから、本文の練習用の CDN で試します。</p>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<ol><li>CDN が 600 秒、その後ブラウザがさらに 600 秒覚えるので、いちばん長くて 20 分です（CDN が覚えて 599 秒たったものをブラウザが受け取ると、本当はブラウザは <code>Age: 599</code> を見て残り 1 秒とするので、多くの場合はもっと短くなります。ただし <code>Age</code> を正しく扱わないキャッシュがあると、20 分になります）。<code>public, max-age=0, s-maxage=600</code> なら、ブラウザは毎回聞き直し、CDN だけが 600 秒覚えます。変わったときに CDN から消せば、次に聞いた人から新しい数になります。<strong>消せるのは CDN だけ</strong>で、ブラウザの中のものは消せないので、ブラウザには長く覚えさせないのが基本です。</li><li>ブラウザは、古い <code>index.html</code> を1年間、確かめずに使い続けます。新しい版をデプロイしても、一度開いた人には古い画面が出続けます。古い画面が読む古い JS が消えていれば、画面が壊れます。CDN から消しても、<strong>ブラウザが覚えているものは消えない</strong>ので、直りません（その人がキャッシュを消すか、1年待つしかない）。だから、名前の変わらないもの（<code>index.html</code>）には、決して長い時間を付けません。<code>Clear-Site-Data</code> ヘッダでブラウザに消させる方法もありますが、それを返すには、まずブラウザがサーバに聞いてくれる必要があります。</li><li><code>no-store</code> にすると、ブラウザも CDN も覚えないので、毎回 <code>index.html</code> の全体が届きます。<code>no-cache</code> なら、覚えておいて、変わっていなければ 304（ボディなし）で済みます。<code>index.html</code> は小さいので大きな差ではありませんが、CDN がオリジンに聞くのも、オリジンが毎回本文を返すのも、増えます。秘密の情報が入っていない <code>index.html</code> には、<code>no-cache</code> で十分です。</li><li>5つとも <code>MISS</code> で、オリジンには5回届きます。執筆の環境で試した出力です。
+<pre class="code sh">{&quot;user&quot;:&quot;alice&quot;}
+200 MISS age=
+…（5 回とも同じ）</pre>
+<p>CDN のターミナルには、1つ目の <code>MISS</code> の後に4つの <code>COLLAPSED</code> が出ますが、1つ目の応答が <code>no-store</code> で覚えられないと分かると、<code>まとめられない応答なので、取り直します</code> と出して、4つとも自分でオリジンに取りに行きました。人ごとの応答を、別の人の頼みに分けてしまわないためです。そのぶん、4つは「1つ目を待つ時間」も余計にかかりました。本物の CDN（Varnish・Fastly など）は、「この URL は覚えられない」ことを短い間覚えておき（hit-for-pass）、次からは待たせずに、すぐオリジンに送ります。</p></li><li><code>index.html</code> は、利用者が最初に開く URL（<code>https://app.example.com/</code>）なので、名前を変えられないからです。名前を変えられないので、<code>no-cache</code> で毎回確かめます。その代わり、<code>index.html</code> の中に「今の版の JS・CSS の名前」が書いてあるので、<code>index.html</code> さえ新しければ、ほかのファイルは名前で新しいものに入れ替わります。</li><li>アプリに頼みを送ってくるのが、利用者ではなく CDN のサーバだからです。本当の客の IP アドレスは、CDN が付ける <code>X-Forwarded-For</code>（や CDN ごとのヘッダ）に入ります。このままでは、回数の制限は「CDN のサーバごと」に数えることになり、多くの人をまとめて1人として数えて、すぐ上限に達して全員が 429 になります。Express の <code>trust proxy</code> を CDN の段の数に合わせて設定し（第60章 7節）、<code>req.ip</code> が本当の客を指すようにします。だれでも <code>X-Forwarded-For</code> を書いて送れるので、「信じる段の数」を正しく決めることが大事です。</li></ol>
+
+</div></details>
+</div>
+<div class="ex" id="ex5">
+<h3 data-toc="5 CDN が覚えてよい応答か"><span class="badge b-app">応用</span>問題5 CDN が覚えてよい応答か<label class="check"><input type="checkbox" data-done="ex5">できた</label></h3>
+<div class="meta">本文 4.2 ／ 使うファイル: <a href="#f-exercises-storable-ts">storable.ts</a>、<a href="#f-exercises-storable-test-ts">storable.test.ts</a></div>
+<p><a href="#f-exercises-storable-ts">storable.ts</a> に、<code>whyNotStore(req, res)</code> を書いてください。本文 4.2節の表を関数にします。上から順に調べて、最初に当てはまった理由を返し、どれにも当てはまらなければ <code>undefined</code> を返します。ヘッダの名前は小文字で渡されます。</p>
+<div class="tbl"><table><tr><th>条件</th><th>理由</th></tr><tr><td><code>req.method</code> が <code>GET</code> でない</td><td><code>&#x27;method&#x27;</code></td></tr><tr><td><code>res.status</code> が 200・203・204・300・301・308・404・405・410・414・501 のどれでもない</td><td><code>&#x27;status&#x27;</code></td></tr><tr><td><code>Cache-Control</code> に <code>no-store</code></td><td><code>&#x27;no-store&#x27;</code></td></tr><tr><td><code>Cache-Control</code> に <code>private</code></td><td><code>&#x27;private&#x27;</code></td></tr><tr><td><code>set-cookie</code> がある</td><td><code>&#x27;set-cookie&#x27;</code></td></tr><tr><td><code>vary</code> の中に <code>*</code> がある（<code>Accept-Encoding, *</code> も）</td><td><code>&#x27;vary-star&#x27;</code></td></tr><tr><td>頼みに <code>authorization</code> があり、<code>Cache-Control</code> に <code>public</code> も <code>s-maxage</code> も無い</td><td><code>&#x27;authorization&#x27;</code></td></tr><tr><td><code>Cache-Control</code> に <code>s-maxage</code>・<code>max-age</code>・<code>no-cache</code> のどれも無い</td><td><code>&#x27;no-freshness&#x27;</code></td></tr></table></div>
+<pre class="code sh">$ node --test storable.test.ts           # 書く前は 7 個が失敗</pre>
+<p><code>Cache-Control</code> を分けるのは、本文 2.2節の <code>parse</code> の形で十分です（このテストには <code>&quot;…&quot;</code> の値は出てきません）。</p>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<ul><li>順番に意味があります。たとえば <code>no-store</code> と <code>Set-Cookie</code> の両方があれば <code>&#x27;no-store&#x27;</code> を返します。ログに出す理由として、より根本の理由（オリジンが「覚えるな」と言った）を先にしました。</li><li>覚えてよい状態の番号は、RFC 9110 15.1節の「heuristically cacheable」（時間が書いていなくても推測で覚えてよい）ものです。302・307 は「一時的」なので入っていません。201（作った）・401・500 も入っていません。</li><li><code>Set-Cookie</code> のある応答を覚えないのは、HTTP の決まりではなく、CDN の安全のための方針です。HTTP の決まりでは覚えてよいのですが、覚えると、その Cookie（セッションの ID など）を全員に配ってしまいます。多くの CDN も、既定で同じように扱います（執筆時点）。</li><li><code>HEAD</code> を <code>&#x27;method&#x27;</code> にしたのは、練習用の CDN と同じく、「GET の応答を覚え、HEAD はそのまま通す」形にしたためです。本物のキャッシュは、GET で覚えたものから HEAD に答えることもあります。</li></ul>
+<div class="ans-file" id="f-solutions-storable-ts"><pre class="code js" data-cap="solutions/storable.ts">// 第65章 練習問題5: 共有キャッシュ（CDN）が、この応答を覚えてよいか（本文 4.2節）
+
+/** ヘッダの名前は小文字 */
+export type Headers = Record&lt;string, string | undefined&gt;;
+export type CachedRequest = { method: string; headers: Headers };
+export type CachedResponse = { status: number; headers: Headers };
+
+export type Reason = &#x27;method&#x27; | &#x27;status&#x27; | &#x27;no-store&#x27; | &#x27;private&#x27; | &#x27;set-cookie&#x27; | &#x27;vary-star&#x27; | &#x27;authorization&#x27; | &#x27;no-freshness&#x27;;
+
+/** 覚えてよい状態の番号（RFC 9110 15.1節の「heuristically cacheable」なもの。206 は扱わない） */
+const STORABLE_STATUS = [200, 203, 204, 300, 301, 308, 404, 405, 410, 414, 501];
+
+/** 本文 2.2節の分け方（&quot;…&quot; の中のカンマは考えない） */
+function directives(value: string | undefined): Map&lt;string, string&gt; {
+  const out = new Map&lt;string, string&gt;();
+  for (const part of (value ?? &#x27;&#x27;).split(&#x27;,&#x27;)) {
+    const [name = &#x27;&#x27;, arg = &#x27;&#x27;] = part.trim().split(&#x27;=&#x27;);
+    if (name !== &#x27;&#x27;) out.set(name.toLowerCase(), arg);
+  }
+  return out;
+}
+
+/** 覚えてよければ undefined、だめなら理由 */
+export function whyNotStore(req: CachedRequest, res: CachedResponse): Reason | undefined {
+  const cc = directives(res.headers[&#x27;cache-control&#x27;]);
+  if (req.method !== &#x27;GET&#x27;) return &#x27;method&#x27;;
+  if (!STORABLE_STATUS.includes(res.status)) return &#x27;status&#x27;;
+  if (cc.has(&#x27;no-store&#x27;)) return &#x27;no-store&#x27;;
+  if (cc.has(&#x27;private&#x27;)) return &#x27;private&#x27;;
+  if (res.headers[&#x27;set-cookie&#x27;] !== undefined) return &#x27;set-cookie&#x27;;
+  if (res.headers[&#x27;vary&#x27;]?.split(&#x27;,&#x27;).some((v) =&gt; v.trim() === &#x27;*&#x27;)) return &#x27;vary-star&#x27;;
+  if (req.headers[&#x27;authorization&#x27;] !== undefined &amp;&amp; !cc.has(&#x27;public&#x27;) &amp;&amp; !cc.has(&#x27;s-maxage&#x27;)) return &#x27;authorization&#x27;;
+  if (!cc.has(&#x27;s-maxage&#x27;) &amp;&amp; !cc.has(&#x27;max-age&#x27;) &amp;&amp; !cc.has(&#x27;no-cache&#x27;)) return &#x27;no-freshness&#x27;;
+  return undefined;
+}</pre></div>
+</div></details>
+</div>
+<div class="ex" id="ex6">
+<h3 data-toc="6 名前にハッシュを入れて、HTML を書き換える"><span class="badge b-app">応用</span>問題6 名前にハッシュを入れて、HTML を書き換える<label class="check"><input type="checkbox" data-done="ex6">できた</label></h3>
+<div class="meta">本文 5.1 ／ 使うファイル: <a href="#f-exercises-hash-assets-ts">hash-assets.ts</a>、<a href="#f-exercises-hash-assets-test-ts">hash-assets.test.ts</a></div>
+<p><a href="#f-exercises-hash-assets-ts">hash-assets.ts</a> に、<code>hashAssets(html, assets)</code> を書いてください。本文 5.1節の <code>hashedName</code> を使って、ビルドの道具がしていることを自分で作ります。</p>
+<ul><li><code>assets</code> は <code>{ &#x27;assets/app.js&#x27;: 中身, … }</code>。それぞれ、中身の SHA-256 の先頭 8 文字を、拡張子の前に入れた名前にする（<code>assets/app.b603d946.js</code>）。名前に <code>.</code> がいくつあっても、最後の <code>.</code> の前に入れる（<code>noto.sans.woff2</code> → <code>noto.sans.（8 文字）.woff2</code>）</li><li>戻り値は <code>{ html, files, manifest }</code>
+<ul><li><code>files</code>: 新しい名前 → 中身（HTML で使われていないファイルも入れる）</li><li><code>manifest</code>: 元の名前 → 新しい名前</li><li><code>html</code>: <code>&quot;/assets/app.js&quot;</code>（<code>&quot;</code> で囲まれた、<code>/</code> で始まる、ちょうどその名前）を、すべて <code>&quot;/assets/app.（8 文字）.js&quot;</code> に書き換えたもの。似た名前（<code>&quot;/assets/app.jsx&quot;</code>）や、<code>&quot;</code> で囲まれていない文字はそのまま</li></ul></li></ul>
+<pre class="code sh">$ node --test hash-assets.test.ts        # 書く前は 7 個が失敗</pre>
+<details class="hint"><summary>ヒント</summary><div class="inner"><p> フォルダの部分は <code>path.dirname</code>、つなぐのは <code>path.join</code> です（第3部 第15章）。書き換えは、<code>html.replaceAll(`&quot;/${name}&quot;`, `&quot;/${hashed}&quot;`)</code> のように、<code>&quot;</code> も含めて探すと、似た名前を書き換えません。</p></div></details>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<pre class="code js" data-cap="TypeScript">for (const [name, content] of Object.entries(assets)) {
+  const hashed = hashedName(name, content);
+  files[hashed] = content;
+  manifest[name] = hashed;
+  out = out.replaceAll(`&quot;/${name}&quot;`, `&quot;/${hashed}&quot;`);
+}</pre>
+<ul><li><code>hashedName</code> は、本文 5.1節のものに、フォルダを分けてつなぎ直す所を足しました。<code>path.extname(&#x27;noto.sans.woff2&#x27;)</code> は最後の <code>.</code> から後ろ（<code>.woff2</code>）を返すので、「最後の <code>.</code> の前」に入ります。</li><li>解答では <code>path.posix</code>（いつも <code>/</code> で区切る <code>path</code>）を使いました。Mac では <code>path</code> と同じですが、Windows でビルドしても URL の区切りが <code>\</code> にならないようにするためです。</li><li><code>manifest</code>（元の名前 → 新しい名前）は、Vite も作れます（<code>build.manifest</code>）。サーバ側で HTML を作るとき（第8部 第46章の SSR）に、「今の版の JS の名前」を調べるのに使います。</li><li>本物のビルドの道具は、CSS の中の <code>url(...)</code> や、JS の中の <code>import()</code> の名前も書き換えます。そのため、「A が B を読むなら、B の名前が決まってから A の中身を書き換え、A のハッシュを計算する」という順番が要ります（中身が変われば、ハッシュも変わるため）。この問題では、HTML だけを書き換えるので、順番を考えなくて済みました。</li></ul>
+<div class="ans-file" id="f-solutions-hash-assets-ts"><pre class="code js" data-cap="solutions/hash-assets.ts">// 第65章 練習問題6: ファイルの名前に中身のハッシュを入れ、HTML の中の参照を書き換える（本文 5.1節）
+import crypto from &#x27;node:crypto&#x27;;
+import path from &#x27;node:path&#x27;;
+
+export type HashResult = {
+  /** 書き換えた HTML */
+  html: string;
+  /** 新しい名前 → 中身 */
+  files: Record&lt;string, string&gt;;
+  /** 元の名前 → 新しい名前 */
+  manifest: Record&lt;string, string&gt;;
+};
+
+/** 本文 5.1節の hashedName を、フォルダつきの名前に使えるようにしたもの */
+function hashedName(fileName: string, content: string): string {
+  const hash = crypto.createHash(&#x27;sha256&#x27;).update(content).digest(&#x27;hex&#x27;).slice(0, 8);
+  const ext = path.posix.extname(fileName);
+  const dir = path.posix.dirname(fileName);
+  return path.posix.join(dir, `${path.posix.basename(fileName, ext)}.${hash}${ext}`);
+}
+
+/**
+ * assets は「assets/app.js」のような名前 → 中身。
+ * html の中の &quot;/assets/app.js&quot;（&quot; で囲まれたもの）を、&quot;/assets/app.（8 文字）.js&quot; に書き換える
+ */
+export function hashAssets(html: string, assets: Record&lt;string, string&gt;): HashResult {
+  const files: Record&lt;string, string&gt; = {};
+  const manifest: Record&lt;string, string&gt; = {};
+  let out = html;
+  for (const [name, content] of Object.entries(assets)) {
+    const hashed = hashedName(name, content);
+    files[hashed] = content;
+    manifest[name] = hashed;
+    // &quot; で囲んで探すので、&quot;/assets/app.js&quot; は書き換え、&quot;/assets/app.jsx&quot; は書き換えない
+    out = out.replaceAll(`&quot;/${name}&quot;`, `&quot;/${hashed}&quot;`);
+  }
+  return { html: out, files, manifest };
+}</pre></div>
+</div></details>
+</div>
+<div class="ex" id="ex7">
+<h3 data-toc="7 ビルドした画面を配るアプリ"><span class="badge b-app">応用</span>問題7 ビルドした画面を配るアプリ<label class="check"><input type="checkbox" data-done="ex7">できた</label></h3>
+<div class="meta">本文 6 ／ 使うファイル: <a href="#f-exercises-spa-app-ts">spa-app.ts</a>、<a href="#f-exercises-spa-app-test-ts">spa-app.test.ts</a></div>
+<p><a href="#f-exercises-spa-app-ts">spa-app.ts</a> に、<code>createSpaApp(distDir)</code> を書いてください。本文 6.1節の <code>spa-server.ts</code> を、<code>listen</code> しない関数にして、次を足します。</p>
+<ul><li><code>/assets/</code> のファイル: 本文と同じ（1年・<code>immutable</code>、無ければ 404）</li><li><code>/api</code> の下: JSON の 404</li><li><code>/index.html</code> は <code>/</code> へ <strong>301</strong>（同じページを2つの URL にしない）</li><li>名前の変わらないファイル（<code>robots.txt</code>）: <code>public, max-age=0</code></li><li>画面の中の URL（拡張子なし）: <code>index.html</code> を <code>no-cache</code> で</li><li><strong>404 の応答には、すべて <code>Cache-Control: no-store</code></strong>（<code>/assets</code> の無いファイル、<code>/api</code>、拡張子のある無いファイル）</li><li>すべての応答に <code>X-Content-Type-Options: nosniff</code>（第4部 第19章）。<code>X-Powered-By</code> は出さない（<code>app.disable(&#x27;x-powered-by&#x27;)</code>。第10部 第55章）</li><li>ETag で 304 が返る（<code>express.static</code> と <code>res.sendFile</code> が自分でする）</li></ul>
+<pre class="code sh">$ node --test spa-app.test.ts            # 書く前は 7 個が失敗</pre>
+<details class="hint"><summary>ヒント</summary><div class="inner"><p> すべての応答にヘッダを付けるのは、いちばん最初に置く「<code>res.setHeader</code> して <code>next()</code> を呼ぶ」ミドルウェアです（第5部 第24章）。<code>res.redirect(301, &#x27;/&#x27;)</code> で 301 を返せます。</p></div></details>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<pre class="code js" data-cap="TypeScript">app.use((_req, res, next) =&gt; {
+  res.setHeader(&#x27;X-Content-Type-Options&#x27;, &#x27;nosniff&#x27;);
+  next();
+});
+// …
+app.get(&#x27;/index.html&#x27;, (_req, res) =&gt; {
+  res.redirect(301, &#x27;/&#x27;);
+});</pre>
+<ul><li>404 に <code>no-store</code> を付けるのは、本物の CDN が 404 を短い間覚えることがあるからです。デプロイの途中で、新しい JS がまだ無い一瞬に 404 を覚えられると、新しい版を開いた人の画面が壊れたままになります。</li><li><code>/index.html</code> を <code>/</code> へ送るのは、同じページが2つの URL にならないようにするためです。CDN は URL ごとに覚えるので、2つあると、片方だけが古いまま残ることがあります。</li><li><code>res.sendFile</code> は、<code>Cache-Control</code> を先に書いておけば、それを使います（書いていなければ <code>public, max-age=0</code>）。</li><li>テストで 304 を確かめる所は、<code>fetch</code> ではなく <code>node:http</code> を使いました。<code>fetch</code> は、<code>If-None-Match</code> を自分で付けると、<code>Cache-Control: no-cache</code>（と <code>Pragma: no-cache</code>）も勝手に足します（Fetch の決まり。Node.js 24 で確かめました）。Express は、頼みに <code>Cache-Control: no-cache</code> があると「新しいものが欲しい」と見て、304 ではなく 200 を返します。ブラウザの「強制再読み込み」と同じ扱いです。</li></ul>
+<div class="ans-file" id="f-solutions-spa-app-ts"><pre class="code js" data-cap="solutions/spa-app.ts">// 第65章 練習問題7: ビルドした画面（dist）を配る Express のアプリ（本文 6節）
+import path from &#x27;node:path&#x27;;
+import express from &#x27;express&#x27;;
+
+/** distDir の中の index.html と assets/ を配るアプリを作る（listen はしない） */
+export function createSpaApp(distDir: string): express.Express {
+  const app = express();
+  app.disable(&#x27;x-powered-by&#x27;);
+
+  // 追加: どの応答にも nosniff（HTML を JS として読ませない。第4部 第19章）
+  app.use((_req, res, next) =&gt; {
+    res.setHeader(&#x27;X-Content-Type-Options&#x27;, &#x27;nosniff&#x27;);
+    next();
+  });
+
+  app.use(&#x27;/assets&#x27;, express.static(path.join(distDir, &#x27;assets&#x27;), { immutable: true, maxAge: &#x27;1y&#x27;, fallthrough: false }));
+
+  app.use(&#x27;/api&#x27;, (_req, res) =&gt; {
+    res.status(404).setHeader(&#x27;Cache-Control&#x27;, &#x27;no-store&#x27;).json({ title: &#x27;Not Found&#x27; });
+  });
+
+  // 追加: /index.html は / へ（同じページが 2 つの URL にならないように）
+  app.get(&#x27;/index.html&#x27;, (_req, res) =&gt; {
+    res.redirect(301, &#x27;/&#x27;);
+  });
+
+  app.use(express.static(distDir, { index: false, maxAge: 0 }));
+
+  app.get(&#x27;/{*rest}&#x27;, (req, res) =&gt; {
+    if (path.extname(req.path) !== &#x27;&#x27;) {
+      res.status(404).setHeader(&#x27;Cache-Control&#x27;, &#x27;no-store&#x27;).type(&#x27;text/plain&#x27;).send(&#x27;見つかりません\n&#x27;);
+      return;
+    }
+    res.setHeader(&#x27;Cache-Control&#x27;, &#x27;no-cache&#x27;);
+    res.sendFile(path.join(distDir, &#x27;index.html&#x27;));
+  });
+
+  app.use((err: { status?: number }, _req: express.Request, res: express.Response, _next: express.NextFunction) =&gt; {
+    const status = err.status ?? 500;
+    res.status(status).setHeader(&#x27;Cache-Control&#x27;, &#x27;no-store&#x27;).type(&#x27;text/plain&#x27;).send(status === 404 ? &#x27;見つかりません\n&#x27; : &#x27;エラー\n&#x27;);
+  });
+  return app;
+}</pre></div>
+</div></details>
+</div>
+<div class="ex" id="ex8">
+<h3 data-toc="8 印で消せる、アプリの中のキャッシュ"><span class="badge b-adv">発展</span>問題8 印で消せる、アプリの中のキャッシュ<label class="check"><input type="checkbox" data-done="ex8">できた</label></h3>
+<div class="meta">本文 3・7 ／ 使うファイル: <a href="#f-exercises-tag-cache-ts">tag-cache.ts</a>、<a href="#f-exercises-tag-cache-test-ts">tag-cache.test.ts</a></div>
+<p><a href="#f-exercises-tag-cache-ts">tag-cache.ts</a> に、<code>createTagCache&lt;T&gt;({ now })</code> を書いてください。CDN が本文 3・7節でしていたことを、アプリの中のメモリでします（データベースへの重い問い合わせの結果を覚える、など）。</p>
+<p><code>get(key, load)</code> は、<code>key</code> の値を返します。<code>load()</code> は <code>{ value, ttlMs, swrMs?, tags? }</code> を返す関数です。</p>
+<div class="tbl"><table><tr><th>覚えているものの状態</th><th>すること</th><th>数える</th></tr><tr><td>覚えてから <code>ttlMs</code> 未満</td><td>覚えているものを返す。<code>load</code> は呼ばない</td><td><code>hit</code></td></tr><tr><td><code>ttlMs + swrMs</code> 未満</td><td>覚えているもの（古い）をすぐ返し、後ろで <code>load</code> して覚え直す。後ろの <code>load</code> が失敗しても、外に例外を出さず、古いものを持ち続ける</td><td><code>stale</code></td></tr><tr><td>覚えていない・それより古い</td><td><code>load</code> を待って、覚えて返す。失敗したら、その例外で失敗し、覚えない</td><td><code>miss</code></td></tr></table></div>
+<ul><li><strong>同じ <code>key</code> の <code>load</code> が動いている間は、新しく <code>load</code> を呼ばず、その結果を待つ</strong>（本文 3.5節の COLLAPSED。後ろの取り直しも同じ）</li><li><code>purgeKey(key)</code>・<code>purgeTag(tag)</code>: 覚えているものを消す。<strong>読み込み中に消された <code>key</code> は、その読み込みの結果を覚えない</strong>（待っている人には返す）。消す前に始まった読み込みは、消す前のデータを読んだかもしれないからです</li><li><code>stats()</code>: <code>{ hit, stale, miss }</code> の数</li><li>時刻は <code>now()</code>（既定は <code>Date.now</code>）で読む</li></ul>
+<pre class="code sh">$ node --test tag-cache.test.ts          # 書く前は 7 個が失敗</pre>
+<details class="hint"><summary>ヒント</summary><div class="inner"><ul><li>覚えているものは <code>Map&lt;string, { value, storedAt, ttlMs, swrMs, tags }&gt;</code>、読み込み中のものは <code>Map&lt;string, Promise&lt;T&gt;&gt;</code> に置きます。読み込みが終わったら（<code>finally</code>）、読み込み中の <code>Map</code> から消します。</li><li>「読み込み中に消されたか」は、<code>key</code> ごとの番号（<code>Map&lt;string, number&gt;</code>）を、消すたびに 1 増やしておき、読み込みを始めたときの番号と、終わったときの番号が同じかで分かります。</li></ul></div></details>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<pre class="code js" data-cap="TypeScript">function startLoad(key: string, load: () =&gt; Promise&lt;Loaded&lt;T&gt;&gt;): Promise&lt;T&gt; {
+  const running = loading.get(key);
+  if (running) return running;
+  const gen = genOf(key);
+  const p = load()
+    .then((loaded) =&gt; {
+      if (genOf(key) === gen) entries.set(key, { … });
+      return loaded.value;
+    })
+    .finally(() =&gt; {
+      if (loading.get(key) === p) loading.delete(key);
+    });
+  loading.set(key, p);
+  return p;
+}</pre>
+<ul><li>同時の読み込みをまとめるのは、「読み込み中の <strong>Promise</strong> を覚えておき、2人目からはそれを返す」だけです。Promise は何人が <code>await</code> しても、同じ結果になります。失敗したときも、全員に同じ例外が届きます（テストの5つ目）。</li><li>後ろの取り直しは、<code>startLoad(key, load).catch(() =&gt; {})</code> と、<code>await</code> せずに <code>catch</code> だけ付けました。<code>catch</code> を付けないと、失敗したときに unhandled rejection（第3部 第13章）でプロセスが落ちます。</li><li>「読み込み中に消されたら覚えない」が無いと、次の順で、古いデータが戻ってきます。
+<ol><li>A さんが一覧を読み始める（データベースから、古い題名を読む）</li><li>B さんが題名を変えて、印で消す</li><li>A さんの読み込みが終わり、古い題名を覚える。次の <code>ttlMs</code> の間、全員に古い題名が出る</li></ol>
+<p>消すたびに番号を増やし、読み込みの始めと終わりで番号が違えば覚えない、とすると防げます。本物の CDN でも同じことが起きうるので、7.2節では「書き換えが終わった後に消す」と、短い <code>s-maxage</code> を組み合わせました。</p></li><li><code>finally</code> の中で <code>loading.get(key) === p</code> を確かめるのは、消した後に始まった新しい読み込み（別の Promise）を、古い読み込みの終わりで消してしまわないためです。</li><li>値の型を <code>createTagCache&lt;T&gt;</code> で1つに決めたので、<code>as</code> を使わずに書けました。いろいろな型の値を1つのキャッシュに入れたいなら、型ごとにキャッシュを作ります。</li><li>このキャッシュは、プロセスのメモリにあるので、サーバが2台あると、それぞれが別々に覚え、片方で消しても、もう片方には残ります。台をまたいで消すには、Redis の Pub/Sub（第6部 第34章）で「この印を消して」を全台に知らせるか、Redis そのものをキャッシュにします（第66章）。</li></ul>
+<div class="ans-file" id="f-solutions-tag-cache-ts"><pre class="code js" data-cap="solutions/tag-cache.ts">// 第65章 練習問題8: アプリの中の小さなキャッシュ。古いものをすぐ返して後ろで取り直す・同時の読み込みをまとめる・印で消す（本文 3・7節）
+
+export type Loaded&lt;T&gt; = {
+  value: T;
+  /** 新鮮な時間（ミリ秒） */
+  ttlMs: number;
+  /** 新鮮でなくなってから、古いものを返してよい時間（ミリ秒）。無ければ 0 */
+  swrMs?: number;
+  /** 印 */
+  tags?: string[];
+};
+
+export type TagCache&lt;T&gt; = {
+  /** key の値。無いか古すぎれば load を呼ぶ */
+  get(key: string, load: () =&gt; Promise&lt;Loaded&lt;T&gt;&gt;): Promise&lt;T&gt;;
+  purgeKey(key: string): void;
+  purgeTag(tag: string): void;
+  /** 数えたもの: hit（新鮮）・stale（古いものを返した）・miss（load を待った） */
+  stats(): { hit: number; stale: number; miss: number };
+};
+
+type Entry&lt;T&gt; = { value: T; storedAt: number; ttlMs: number; swrMs: number; tags: string[] };
+
+/** 値の型が T のキャッシュを作る */
+export function createTagCache&lt;T&gt;(options: { now?: () =&gt; number } = {}): TagCache&lt;T&gt; {
+  const now = options.now ?? Date.now;
+  const entries = new Map&lt;string, Entry&lt;T&gt;&gt;();
+  // 読み込み中の Promise。同じ key の読み込みを 1 つにまとめる。
+  // generation は、読み込み中に消された（purge）とき、その結果を覚えないための番号
+  const loading = new Map&lt;string, Promise&lt;T&gt;&gt;();
+  const generation = new Map&lt;string, number&gt;();
+  const counts = { hit: 0, stale: 0, miss: 0 };
+
+  function genOf(key: string): number {
+    return generation.get(key) ?? 0;
+  }
+
+  function startLoad(key: string, load: () =&gt; Promise&lt;Loaded&lt;T&gt;&gt;): Promise&lt;T&gt; {
+    const running = loading.get(key);
+    if (running) return running;
+    const gen = genOf(key);
+    const p = load()
+      .then((loaded) =&gt; {
+        // 読み込んでいる間に消されていなければ、覚える
+        if (genOf(key) === gen) {
+          entries.set(key, {
+            value: loaded.value,
+            storedAt: now(),
+            ttlMs: loaded.ttlMs,
+            swrMs: loaded.swrMs ?? 0,
+            tags: loaded.tags ?? [],
+          });
+        }
+        return loaded.value;
+      })
+      .finally(() =&gt; {
+        if (loading.get(key) === p) loading.delete(key);
+      });
+    loading.set(key, p);
+    return p;
+  }
+
+  function purgeKey(key: string): void {
+    entries.delete(key);
+    generation.set(key, genOf(key) + 1); // 読み込み中のものがあれば、その結果を覚えない
+    loading.delete(key);
+  }
+
+  return {
+    async get(key, load) {
+      const e = entries.get(key);
+      if (e) {
+        const age = now() - e.storedAt;
+        if (age &lt; e.ttlMs) {
+          counts.hit += 1;
+          return e.value;
+        }
+        if (age &lt; e.ttlMs + e.swrMs) {
+          counts.stale += 1;
+          // 後ろで取り直す。失敗しても、古いものを持ち続ける（例外を外に出さない）
+          startLoad(key, load).catch(() =&gt; {});
+          return e.value;
+        }
+      }
+      counts.miss += 1;
+      return startLoad(key, load);
+    },
+    purgeKey,
+    purgeTag(tag) {
+      for (const [key, e] of entries) if (e.tags.includes(tag)) purgeKey(key);
+    },
+    stats() {
+      return { ...counts };
+    },
+  };
+}</pre></div>
+</div></details>
+</div>
+<div class="pager"><a href="#text">← 本文に戻る</a><a href="../../ch66-monitoring/html/index.html">次: 第66章 監視とパフォーマンス →</a></div>
+</article>
+</section>
+<section class="view" id="view-samples" data-view="samples" hidden>
+<article>
+<h2 id="samples-top" data-toc="サンプルの一覧">第65章 サンプル</h2>
+<p>本文の「手を動かす」で書く・動かすプログラムです。うまく動かないときは、自分で書いたものと比べてください。動かすときは、章のフォルダ（<code>~/dev/part12/ch65-cdn-cache</code>）で <code>node samples/○○.ts</code> と打ちます。</p>
+<div class="tbl"><table><tr><th>ファイル</th><th>本文の節</th><th>ポート</th><th>中身</th></tr><tr><td><a href="#f-samples-cc-ts">cc.ts</a></td><td>2.2</td><td></td><td><code>Cache-Control</code> の値を名前と値に分け、CDN が覚えてよい秒数を出す</td></tr><tr><td><a href="#f-samples-origin-ts">origin.ts</a></td><td>3・7・8</td><td>9857</td><td>CDN の後ろに置くオリジン。パスごとに違う <code>Cache-Control</code>・<code>Cache-Tag</code>・<code>Vary</code> を返し、頼みが来るたびに1行出す。<code>PUT /api/tasks/:id</code> で題名を変えて CDN に消すよう頼む。<code>MISTAKE=1</code> で <code>/api/me</code> を間違えて public にする</td></tr><tr><td><a href="#f-samples-hash-name-ts">hash-name.ts</a></td><td>5.1</td><td></td><td>中身の SHA-256 の先頭 8 文字を、ファイルの名前に入れる</td></tr><tr><td><a href="#f-samples-spa-server-ts">spa-server.ts</a></td><td>6.1</td><td>9856</td><td><code>dist/</code> を Express で配る。ハッシュ付きのファイルは 1 年、<code>index.html</code> は <code>no-cache</code>、画面の中の URL には <code>index.html</code>、無いファイルと API には 404</td></tr><tr><td><a href="../samples/dist">dist/</a></td><td>6.1</td><td></td><td>ビルドの結果のつもりのファイル（<code>index.html</code>、<code>assets/index-C4mP8sLa.js</code>・<code>index-B7xQ2k9d.css</code>、<code>robots.txt</code>）。名前のハッシュは、Vite が作ったような見本で、中身から計算したものではない</td></tr><tr><td><a href="#f-samples-tsconfig-json">tsconfig.json</a></td><td></td><td></td><td>このフォルダを <code>npx tsc</code> で確かめる設定</td></tr></table></div>
+<p>練習用の CDN（9858）は、部の <a href="../../tools/mini-cdn.ts">../../tools/mini-cdn.ts</a> です。<code>~/dev/part12</code> で <code>npm run cdn</code> と打って起動します。</p>
+<h3 id="grp-samples" data-toc="samples/ のファイル">samples/ のファイル</h3>
+<div class="sample" id="f-samples-cc-ts"><h4>samples/cc.ts</h4><pre class="code js" data-cap="samples/cc.ts">// 第65章 2.2節: Cache-Control の値を、名前と値の組に分ける
+// 動かし方（章のフォルダで）: node samples/cc.ts
+function parse(value: string): Map&lt;string, string&gt; {
+  const out = new Map&lt;string, string&gt;();
+  for (const part of value.split(&#x27;,&#x27;)) {
+    const [name = &#x27;&#x27;, arg = &#x27;&#x27;] = part.trim().split(&#x27;=&#x27;);
+    out.set(name.toLowerCase(), arg);
+  }
+  return out;
+}
+
+for (const v of [
+  &#x27;public, max-age=31536000, immutable&#x27;,
+  &#x27;public, max-age=0, s-maxage=60, stale-while-revalidate=300&#x27;,
+  &#x27;private, no-store&#x27;,
+]) {
+  const cc = parse(v);
+  const shared = cc.get(&#x27;s-maxage&#x27;) ?? cc.get(&#x27;max-age&#x27;);
+  console.log(JSON.stringify(Object.fromEntries(cc)));
+  console.log(`  → CDN が覚えてよい秒数: ${cc.has(&#x27;private&#x27;) || cc.has(&#x27;no-store&#x27;) ? &#x27;なし&#x27; : shared}`);
+}</pre></div>
+<div class="sample" id="f-samples-hash-name-ts"><h4>samples/hash-name.ts</h4><pre class="code js" data-cap="samples/hash-name.ts">// 第65章 5.1節: 中身のハッシュを、ファイルの名前に入れる
+// 動かし方（章のフォルダで）: node samples/hash-name.ts
+import crypto from &#x27;node:crypto&#x27;;
+import path from &#x27;node:path&#x27;;
+
+function hashedName(fileName: string, content: string): string {
+  const hash = crypto.createHash(&#x27;sha256&#x27;).update(content).digest(&#x27;hex&#x27;).slice(0, 8);
+  const ext = path.extname(fileName); // &#x27;.js&#x27;
+  return `${path.basename(fileName, ext)}.${hash}${ext}`;
+}
+
+console.log(hashedName(&#x27;app.js&#x27;, &#x27;console.log(1);\n&#x27;));
+console.log(hashedName(&#x27;app.js&#x27;, &#x27;console.log(1);\n&#x27;));
+console.log(hashedName(&#x27;app.js&#x27;, &#x27;console.log(2);\n&#x27;));
+console.log(hashedName(&#x27;style.css&#x27;, &#x27;body { color: black; }\n&#x27;));</pre></div>
+<div class="sample" id="f-samples-origin-ts"><h4>samples/origin.ts</h4><details class="code-fold"><summary>コードを見る（118 行）</summary><div class="inner"><pre class="code js" data-cap="samples/origin.ts">// 第65章 2〜6節: CDN の後ろに置くオリジン（アプリ）。頼みが来るたびに、ターミナルに1行出す
+// 動かし方（章のフォルダで）: node samples/origin.ts   → http://127.0.0.1:9857/
+//   MISTAKE=1 を付けると、/api/me を間違えて public にする（6節）
+import http from &#x27;node:http&#x27;;
+import crypto from &#x27;node:crypto&#x27;;
+
+const PORT = 9857;
+const CDN_PURGE_URL = process.env.CDN_PURGE_URL ?? &#x27;http://127.0.0.1:9858/__purge&#x27;;
+const PURGE_TOKEN = process.env.PURGE_TOKEN ?? &#x27;dev-only-purge-token&#x27;;
+
+const appJs = &#x27;document.querySelector(&quot;#out&quot;).textContent = &quot;app.js を読みました&quot;;\n&#x27;;
+const appJsName = `app.${crypto.createHash(&#x27;sha256&#x27;).update(appJs).digest(&#x27;hex&#x27;).slice(0, 8)}.js`;
+const indexHtml = `&lt;!doctype html&gt;
+&lt;meta charset=&quot;utf-8&quot;&gt;
+&lt;title&gt;第65章&lt;/title&gt;
+&lt;p id=&quot;out&quot;&gt;読み込み中&lt;/p&gt;
+&lt;script src=&quot;/assets/${appJsName}&quot;&gt;&lt;/script&gt;
+`;
+const tasks = new Map([
+  [&#x27;1&#x27;, { id: 1, title: &#x27;牛乳を買う&#x27; }],
+  [&#x27;2&#x27;, { id: 2, title: &#x27;第65章を読む&#x27; }],
+]);
+let statsCount = 0;
+
+function etagOf(body: string): string {
+  return `&quot;${crypto.createHash(&#x27;sha256&#x27;).update(body).digest(&#x27;hex&#x27;).slice(0, 16)}&quot;`;
+}
+
+/** 本文と ETag を付けて返す。客が同じ版を持っていれば 304 */
+function sendWithEtag(req: http.IncomingMessage, res: http.ServerResponse, type: string, body: string) {
+  const etag = etagOf(body);
+  res.setHeader(&#x27;ETag&#x27;, etag);
+  res.setHeader(&#x27;Content-Type&#x27;, type);
+  if (req.headers[&#x27;if-none-match&#x27;] === etag) {
+    res.statusCode = 304;
+    res.end();
+    return;
+  }
+  res.end(body);
+}
+
+const sleep = (ms: number) =&gt; new Promise((r) =&gt; setTimeout(r, ms));
+
+const server = http.createServer((req, res) =&gt; {
+  (async () =&gt; {
+    const url = new URL(req.url ?? &#x27;/&#x27;, &#x27;http://localhost&#x27;);
+    console.log(`origin: ${req.method} ${url.pathname}${req.headers[&#x27;if-none-match&#x27;] ? &#x27;（If-None-Match 付き）&#x27; : &#x27;&#x27;}`);
+
+    if (url.pathname === &#x27;/&#x27;) {
+      // HTML: 毎回確かめる。中の JS の名前が変わったら、すぐ分かるように
+      res.setHeader(&#x27;Cache-Control&#x27;, &#x27;no-cache&#x27;);
+      return sendWithEtag(req, res, &#x27;text/html; charset=utf-8&#x27;, indexHtml);
+    }
+    if (url.pathname === `/assets/${appJsName}`) {
+      // 名前に中身のハッシュが入ったファイル: 1年、確かめずに使ってよい
+      res.setHeader(&#x27;Cache-Control&#x27;, &#x27;public, max-age=31536000, immutable&#x27;);
+      return sendWithEtag(req, res, &#x27;text/javascript; charset=utf-8&#x27;, appJs);
+    }
+    if (url.pathname === &#x27;/api/stats&#x27;) {
+      // みんなに同じ。少し古くてもよい。作るのに時間がかかる（0.5 秒）
+      await sleep(500);
+      statsCount += 1;
+      res.setHeader(&#x27;Cache-Control&#x27;, &#x27;public, max-age=0, s-maxage=10, stale-while-revalidate=30&#x27;);
+      res.setHeader(&#x27;Cache-Tag&#x27;, &#x27;stats&#x27;);
+      return sendWithEtag(req, res, &#x27;application/json&#x27;, JSON.stringify({ tasks: tasks.size, generated: statsCount }) + &#x27;\n&#x27;);
+    }
+    if (url.pathname === &#x27;/api/greeting&#x27;) {
+      // 言語ごとに違う。Vary で「Accept-Language ごとに別々に覚えて」と伝える
+      const ja = (req.headers[&#x27;accept-language&#x27;] ?? &#x27;&#x27;).startsWith(&#x27;ja&#x27;);
+      res.setHeader(&#x27;Cache-Control&#x27;, &#x27;public, max-age=0, s-maxage=60&#x27;);
+      res.setHeader(&#x27;Vary&#x27;, &#x27;Accept-Language&#x27;);
+      return sendWithEtag(req, res, &#x27;text/plain; charset=utf-8&#x27;, ja ? &#x27;こんにちは\n&#x27; : &#x27;Hello\n&#x27;);
+    }
+    if (url.pathname === &#x27;/api/me&#x27;) {
+      // 人ごとに違う。CDN に覚えさせてはいけない
+      const user = /(?:^|;\s*)user=(\w+)/.exec(req.headers.cookie ?? &#x27;&#x27;)?.[1] ?? &#x27;ゲスト&#x27;;
+      res.setHeader(&#x27;Cache-Control&#x27;, process.env.MISTAKE === &#x27;1&#x27; ? &#x27;public, max-age=60&#x27; : &#x27;private, no-store&#x27;);
+      return sendWithEtag(req, res, &#x27;application/json&#x27;, JSON.stringify({ user }) + &#x27;\n&#x27;);
+    }
+    const m = /^\/api\/tasks\/(\d+)$/.exec(url.pathname);
+    const task = m ? tasks.get(m[1] ?? &#x27;&#x27;) : undefined;
+    if (m &amp;&amp; task &amp;&amp; req.method === &#x27;GET&#x27;) {
+      // CDN では 1 分覚えてよい。変わったら、印（Cache-Tag）で消す
+      res.setHeader(&#x27;Cache-Control&#x27;, &#x27;public, max-age=0, s-maxage=60&#x27;);
+      res.setHeader(&#x27;Cache-Tag&#x27;, `task-${task.id}, tasks`);
+      return sendWithEtag(req, res, &#x27;application/json&#x27;, JSON.stringify(task) + &#x27;\n&#x27;);
+    }
+    if (m &amp;&amp; task &amp;&amp; req.method === &#x27;PUT&#x27;) {
+      // 題名を変えて、CDN に「この印のものを消して」と頼む
+      const chunks: Buffer[] = [];
+      for await (const c of req) chunks.push(c as Buffer);
+      task.title = Buffer.concat(chunks).toString(&#x27;utf8&#x27;).trim();
+      const r = await fetch(CDN_PURGE_URL, {
+        method: &#x27;POST&#x27;,
+        headers: { Authorization: `Bearer ${PURGE_TOKEN}`, &#x27;Content-Type&#x27;: &#x27;application/json&#x27; },
+        body: JSON.stringify({ tags: [`task-${task.id}`, &#x27;stats&#x27;] }),
+        signal: AbortSignal.timeout(2000),
+      });
+      console.log(`origin: CDN に消すよう頼みました（${r.status}）`);
+      res.setHeader(&#x27;Cache-Control&#x27;, &#x27;no-store&#x27;);
+      res.setHeader(&#x27;Content-Type&#x27;, &#x27;application/json&#x27;);
+      res.end(JSON.stringify(task) + &#x27;\n&#x27;);
+      return;
+    }
+    res.statusCode = 404;
+    res.setHeader(&#x27;Cache-Control&#x27;, &#x27;no-store&#x27;);
+    res.setHeader(&#x27;Content-Type&#x27;, &#x27;text/plain; charset=utf-8&#x27;);
+    res.end(&#x27;見つかりません\n&#x27;);
+  })().catch((err: unknown) =&gt; {
+    console.error(err);
+    if (!res.headersSent) res.writeHead(500);
+    res.end();
+  });
+});
+
+server.listen(PORT, &#x27;127.0.0.1&#x27;, () =&gt; {
+  console.log(`オリジン: http://127.0.0.1:${PORT}/ （JS は /assets/${appJsName}）`);
+});</pre></div></details></div>
+<div class="sample" id="f-samples-spa-server-ts"><h4>samples/spa-server.ts</h4><pre class="code js" data-cap="samples/spa-server.ts">// 第65章 5節: ビルドした画面（dist/）を Express で配る。ハッシュ付きのファイルは長く、index.html は毎回確かめる
+// 動かし方（章のフォルダで）: node samples/spa-server.ts   → http://127.0.0.1:9856/
+import path from &#x27;node:path&#x27;;
+import express from &#x27;express&#x27;;
+
+const dist = path.join(import.meta.dirname, &#x27;dist&#x27;);
+const app = express();
+
+// 1. ハッシュ付きのファイル: 1年、確かめずに使ってよい。無ければ 404（index.html を返さない）
+app.use(&#x27;/assets&#x27;, express.static(path.join(dist, &#x27;assets&#x27;), { immutable: true, maxAge: &#x27;1y&#x27;, fallthrough: false }));
+
+// 2. API は、無ければ JSON の 404（index.html を返さない）
+app.use(&#x27;/api&#x27;, (_req, res) =&gt; {
+  res.status(404).json({ title: &#x27;Not Found&#x27; });
+});
+
+// 3. ほかのファイル（robots.txt など）: 名前が変わらないので、毎回確かめる
+app.use(express.static(dist, { index: false, maxAge: 0 }));
+
+// 4. 残りの GET（/tasks/12 など、画面の中の URL）: index.html を返す。拡張子のある名前は 404
+app.get(&#x27;/{*rest}&#x27;, (req, res) =&gt; {
+  if (path.extname(req.path) !== &#x27;&#x27;) {
+    res.status(404).type(&#x27;text/plain&#x27;).send(&#x27;見つかりません\n&#x27;);
+    return;
+  }
+  res.setHeader(&#x27;Cache-Control&#x27;, &#x27;no-cache&#x27;);
+  res.sendFile(path.join(dist, &#x27;index.html&#x27;));
+});
+
+// express.static の fallthrough: false が出す 404 などを、短い文で返す
+app.use((err: { status?: number }, _req: express.Request, res: express.Response, _next: express.NextFunction) =&gt; {
+  res.status(err.status ?? 500).type(&#x27;text/plain&#x27;).send(err.status === 404 ? &#x27;見つかりません\n&#x27; : &#x27;エラー\n&#x27;);
+});
+
+app.listen(9856, &#x27;127.0.0.1&#x27;, () =&gt; {
+  console.log(&#x27;http://127.0.0.1:9856/ で待っています&#x27;);
+});</pre></div>
+<div class="sample" id="f-samples-tsconfig-json"><h4>samples/tsconfig.json</h4><pre class="code js" data-cap="samples/tsconfig.json">{
+  &quot;extends&quot;: &quot;../../tsconfig.base.json&quot;,
+  &quot;include&quot;: [&quot;.&quot;]
+}</pre></div>
+<h3 id="grp-exercises" data-toc="exercises/ のファイル（練習問題で使う）">exercises/ のファイル（練習問題で使う）</h3>
+<div class="sample" id="f-exercises-cache-policy-test-ts"><h4>exercises/cache-policy.test.ts</h4><details class="code-fold"><summary>コードを見る（57 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/cache-policy.test.ts">// 練習問題1 のテスト
+// 使い方: node --test cache-policy.test.ts
+//   模範解答を試す: MODULE=../solutions/cache-policy.ts node --test cache-policy.test.ts
+import { test } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import path from &#x27;node:path&#x27;;
+import { pathToFileURL } from &#x27;node:url&#x27;;
+import { typeErrors } from &#x27;./typecheck.ts&#x27;;
+
+const file = path.resolve(import.meta.dirname, process.env.MODULE ?? &#x27;./cache-policy.ts&#x27;);
+const { cacheControlFor }: typeof import(&#x27;./cache-policy.ts&#x27;) = await import(pathToFileURL(file).href);
+
+const IMMUTABLE = &#x27;public, max-age=31536000, immutable&#x27;;
+
+test(&#x27;ハッシュ付きのファイル（- か . の後に 8 文字、js・css・woff2・png・svg）は 1 年&#x27;, () =&gt; {
+  for (const p of [&#x27;/assets/index-C4mP8sLa.js&#x27;, &#x27;/assets/index-B7xQ2k9d.css&#x27;, &#x27;/assets/app.a80a786c.js&#x27;, &#x27;/assets/font-Ab_cD-12.woff2&#x27;, &#x27;/assets/logo-12345678.svg&#x27;]) {
+    assert.equal(cacheControlFor(&#x27;GET&#x27;, p, 200), IMMUTABLE, p);
+  }
+});
+
+test(&#x27;/assets/ でも、ハッシュの無い名前は public, max-age=0&#x27;, () =&gt; {
+  for (const p of [&#x27;/assets/app.js&#x27;, &#x27;/assets/index-short.js&#x27;, &#x27;/assets/index-C4mP8sLa.txt&#x27;]) {
+    assert.equal(cacheControlFor(&#x27;GET&#x27;, p, 200), &#x27;public, max-age=0&#x27;, p);
+  }
+});
+
+test(&#x27;画面の URL（拡張子なし）と / は no-cache&#x27;, () =&gt; {
+  for (const p of [&#x27;/&#x27;, &#x27;/tasks&#x27;, &#x27;/tasks/12&#x27;, &#x27;/login&#x27;]) assert.equal(cacheControlFor(&#x27;GET&#x27;, p, 200), &#x27;no-cache&#x27;, p);
+});
+
+test(&#x27;名前の変わらないファイルは public, max-age=0&#x27;, () =&gt; {
+  for (const p of [&#x27;/robots.txt&#x27;, &#x27;/favicon.ico&#x27;, &#x27;/index.html&#x27;]) assert.equal(cacheControlFor(&#x27;GET&#x27;, p, 200), &#x27;public, max-age=0&#x27;, p);
+});
+
+test(&#x27;/api/public/ は CDN に 60 秒、ほかの API は private, no-store&#x27;, () =&gt; {
+  assert.equal(cacheControlFor(&#x27;GET&#x27;, &#x27;/api/public/stats&#x27;, 200), &#x27;public, max-age=0, s-maxage=60, stale-while-revalidate=300&#x27;);
+  for (const p of [&#x27;/api/tasks&#x27;, &#x27;/api/me&#x27;, &#x27;/api&#x27;, &#x27;/api/publicity&#x27;]) {
+    assert.equal(cacheControlFor(&#x27;GET&#x27;, p, 200), &#x27;private, no-store&#x27;, p);
+  }
+});
+
+test(&#x27;HEAD は GET と同じ。304 は 200 と同じ&#x27;, () =&gt; {
+  assert.equal(cacheControlFor(&#x27;HEAD&#x27;, &#x27;/assets/index-C4mP8sLa.js&#x27;, 200), IMMUTABLE);
+  assert.equal(cacheControlFor(&#x27;GET&#x27;, &#x27;/&#x27;, 304), &#x27;no-cache&#x27;);
+});
+
+test(&#x27;GET・HEAD 以外、200・304 以外は no-store&#x27;, () =&gt; {
+  assert.equal(cacheControlFor(&#x27;POST&#x27;, &#x27;/api/public/stats&#x27;, 200), &#x27;no-store&#x27;);
+  assert.equal(cacheControlFor(&#x27;DELETE&#x27;, &#x27;/api/tasks/1&#x27;, 200), &#x27;no-store&#x27;);
+  assert.equal(cacheControlFor(&#x27;GET&#x27;, &#x27;/assets/index-OLD12345.js&#x27;, 404), &#x27;no-store&#x27;);
+  assert.equal(cacheControlFor(&#x27;GET&#x27;, &#x27;/api/public/stats&#x27;, 500), &#x27;no-store&#x27;);
+  assert.equal(cacheControlFor(&#x27;GET&#x27;, &#x27;/old&#x27;, 301), &#x27;no-store&#x27;);
+});
+
+test(&#x27;型: tsc のエラーが無い&#x27;, () =&gt; {
+  assert.deepEqual(typeErrors([file]), []);
+});</pre></div></details></div>
+<div class="sample" id="f-exercises-cache-policy-ts"><h4>exercises/cache-policy.ts</h4><pre class="code js" data-cap="exercises/cache-policy.ts">// 第65章 練習問題1: 応答の種類ごとに、Cache-Control を決める（本文 4.1節）
+
+/** method・pathname・status から、付ける Cache-Control を返す */
+export function cacheControlFor(method: string, pathname: string, status: number): string {
+  // ここを書く
+  throw new Error(`まだ書いていません（${method} ${pathname} ${status}）`);
+}</pre></div>
+<div class="sample" id="f-exercises-freshness-test-ts"><h4>exercises/freshness.test.ts</h4><details class="code-fold"><summary>コードを見る（52 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/freshness.test.ts">// 練習問題3 のテスト
+// 使い方: node --test freshness.test.ts
+//   模範解答を試す: MODULE=../solutions/freshness.ts node --test freshness.test.ts
+import { test } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import path from &#x27;node:path&#x27;;
+import { pathToFileURL } from &#x27;node:url&#x27;;
+import { typeErrors } from &#x27;./typecheck.ts&#x27;;
+
+const file = path.resolve(import.meta.dirname, process.env.MODULE ?? &#x27;./freshness.ts&#x27;);
+const { cacheState, ageHeader }: typeof import(&#x27;./freshness.ts&#x27;) = await import(pathToFileURL(file).href);
+
+const T0 = Date.UTC(2026, 10, 18, 9, 0, 0);
+const info = { storedAt: T0, initialAge: 0, lifetime: 10, swr: 30 };
+
+test(&#x27;年齢は、覚えてから過ぎた秒（切り捨て）&#x27;, () =&gt; {
+  assert.equal(cacheState(info, T0).age, 0);
+  assert.equal(cacheState(info, T0 + 999).age, 0);
+  assert.equal(cacheState(info, T0 + 3500).age, 3);
+});
+
+test(&#x27;lifetime より前は fresh、ちょうど lifetime からは fresh でない&#x27;, () =&gt; {
+  assert.deepEqual(cacheState(info, T0 + 9999), { age: 9, state: &#x27;fresh&#x27; });
+  assert.deepEqual(cacheState(info, T0 + 10_000), { age: 10, state: &#x27;stale-while-revalidate&#x27; });
+});
+
+test(&#x27;lifetime + swr より前は stale-while-revalidate、そこからは stale&#x27;, () =&gt; {
+  assert.deepEqual(cacheState(info, T0 + 39_999), { age: 39, state: &#x27;stale-while-revalidate&#x27; });
+  assert.deepEqual(cacheState(info, T0 + 40_000), { age: 40, state: &#x27;stale&#x27; });
+});
+
+test(&#x27;swr が 0 なら、新鮮でなくなったらすぐ stale&#x27;, () =&gt; {
+  assert.equal(cacheState({ ...info, swr: 0 }, T0 + 10_000).state, &#x27;stale&#x27;);
+});
+
+test(&#x27;lifetime が 0（no-cache）なら、いつも確かめる&#x27;, () =&gt; {
+  assert.equal(cacheState({ ...info, lifetime: 0, swr: 0 }, T0).state, &#x27;stale&#x27;);
+});
+
+test(&#x27;オリジンの Age を足す（オリジンの手前で、もう 8 秒たっていた）&#x27;, () =&gt; {
+  assert.deepEqual(cacheState({ ...info, initialAge: 8 }, T0 + 2000), { age: 10, state: &#x27;stale-while-revalidate&#x27; });
+});
+
+test(&#x27;ageHeader: 文字列。時計が戻っても負にしない&#x27;, () =&gt; {
+  assert.equal(ageHeader(info, T0 + 3500), &#x27;3&#x27;);
+  assert.equal(ageHeader({ ...info, initialAge: 5 }, T0), &#x27;5&#x27;);
+  assert.equal(ageHeader(info, T0 - 5000), &#x27;0&#x27;);
+});
+
+test(&#x27;型: tsc のエラーが無い&#x27;, () =&gt; {
+  assert.deepEqual(typeErrors([file]), []);
+});</pre></div></details></div>
+<div class="sample" id="f-exercises-freshness-ts"><h4>exercises/freshness.ts</h4><pre class="code js" data-cap="exercises/freshness.ts">// 第65章 練習問題3: 覚えた応答の「今の年齢」と、新鮮か・古いけれどすぐ返してよいか・古いか（本文 3.2〜3.4節）
+
+export type StoredInfo = {
+  /** 覚えた時刻（ミリ秒） */
+  storedAt: number;
+  /** オリジンが返した Age ヘッダの値（秒）。無ければ 0 */
+  initialAge: number;
+  /** 新鮮な秒数（s-maxage か max-age） */
+  lifetime: number;
+  /** stale-while-revalidate の秒数。無ければ 0 */
+  swr: number;
+};
+
+export type CacheState = { age: number; state: &#x27;fresh&#x27; | &#x27;stale-while-revalidate&#x27; | &#x27;stale&#x27; };
+
+export function cacheState(info: StoredInfo, now: number): CacheState {
+  // ここを書く
+  throw new Error(`まだ書いていません（${typeof info} ${now}）`);
+}
+
+/** 返すときの Age ヘッダの値（文字列）。年齢が負なら &#x27;0&#x27; */
+export function ageHeader(info: StoredInfo, now: number): string {
+  // ここを書く
+  throw new Error(`まだ書いていません（${typeof info} ${now}）`);
+}</pre></div>
+<div class="sample" id="f-exercises-hash-assets-test-ts"><h4>exercises/hash-assets.test.ts</h4><details class="code-fold"><summary>コードを見る（65 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/hash-assets.test.ts">// 練習問題6 のテスト
+// 使い方: node --test hash-assets.test.ts
+//   模範解答を試す: MODULE=../solutions/hash-assets.ts node --test hash-assets.test.ts
+import { test } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import crypto from &#x27;node:crypto&#x27;;
+import path from &#x27;node:path&#x27;;
+import { pathToFileURL } from &#x27;node:url&#x27;;
+import { typeErrors } from &#x27;./typecheck.ts&#x27;;
+
+const file = path.resolve(import.meta.dirname, process.env.MODULE ?? &#x27;./hash-assets.ts&#x27;);
+const { hashAssets }: typeof import(&#x27;./hash-assets.ts&#x27;) = await import(pathToFileURL(file).href);
+
+const h8 = (s: string) =&gt; crypto.createHash(&#x27;sha256&#x27;).update(s).digest(&#x27;hex&#x27;).slice(0, 8);
+const JS = &#x27;console.log(1);\n&#x27;;
+const CSS = &#x27;body { color: black; }\n&#x27;;
+const html = `&lt;link rel=&quot;stylesheet&quot; href=&quot;/assets/style.css&quot;&gt;\n&lt;script type=&quot;module&quot; src=&quot;/assets/app.js&quot;&gt;&lt;/script&gt;\n`;
+
+test(&#x27;名前に、中身の SHA-256 の先頭 8 文字を入れる（拡張子の前）&#x27;, () =&gt; {
+  const r = hashAssets(html, { &#x27;assets/app.js&#x27;: JS, &#x27;assets/style.css&#x27;: CSS });
+  assert.deepEqual(r.manifest, { &#x27;assets/app.js&#x27;: `assets/app.${h8(JS)}.js`, &#x27;assets/style.css&#x27;: `assets/style.${h8(CSS)}.css` });
+  assert.deepEqual(r.files, { [`assets/app.${h8(JS)}.js`]: JS, [`assets/style.${h8(CSS)}.css`]: CSS });
+});
+
+test(&#x27;HTML の中の参照を書き換える&#x27;, () =&gt; {
+  const r = hashAssets(html, { &#x27;assets/app.js&#x27;: JS, &#x27;assets/style.css&#x27;: CSS });
+  assert.equal(
+    r.html,
+    `&lt;link rel=&quot;stylesheet&quot; href=&quot;/assets/style.${h8(CSS)}.css&quot;&gt;\n&lt;script type=&quot;module&quot; src=&quot;/assets/app.${h8(JS)}.js&quot;&gt;&lt;/script&gt;\n`,
+  );
+});
+
+test(&#x27;同じ中身なら同じ名前、1 文字違えば別の名前&#x27;, () =&gt; {
+  const a = hashAssets(&#x27;&#x27;, { &#x27;assets/app.js&#x27;: JS }).manifest[&#x27;assets/app.js&#x27;];
+  const b = hashAssets(&#x27;&#x27;, { &#x27;assets/app.js&#x27;: JS }).manifest[&#x27;assets/app.js&#x27;];
+  const c = hashAssets(&#x27;&#x27;, { &#x27;assets/app.js&#x27;: &#x27;console.log(2);\n&#x27; }).manifest[&#x27;assets/app.js&#x27;];
+  assert.equal(a, b);
+  assert.notEqual(a, c);
+});
+
+test(&#x27;&quot; で囲まれた、ちょうどその名前だけを書き換える（似た名前・本文の中の文字はそのまま）&#x27;, () =&gt; {
+  const src = `&lt;script src=&quot;/assets/app.jsx&quot;&gt;&lt;/script&gt;&lt;p&gt;/assets/app.js を読みます&lt;/p&gt;&lt;script src=&quot;/assets/app.js&quot;&gt;&lt;/script&gt;`;
+  const r = hashAssets(src, { &#x27;assets/app.js&#x27;: JS });
+  assert.equal(r.html, `&lt;script src=&quot;/assets/app.jsx&quot;&gt;&lt;/script&gt;&lt;p&gt;/assets/app.js を読みます&lt;/p&gt;&lt;script src=&quot;/assets/app.${h8(JS)}.js&quot;&gt;&lt;/script&gt;`);
+});
+
+test(&#x27;同じファイルを2回参照していれば、両方を書き換える&#x27;, () =&gt; {
+  const r = hashAssets(`&quot;/assets/app.js&quot; &quot;/assets/app.js&quot;`, { &#x27;assets/app.js&#x27;: JS });
+  assert.equal(r.html, `&quot;/assets/app.${h8(JS)}.js&quot; &quot;/assets/app.${h8(JS)}.js&quot;`);
+});
+
+test(&#x27;深いフォルダ・名前の中の . も扱える（最後の . の前に入れる）&#x27;, () =&gt; {
+  const r = hashAssets(&#x27;&#x27;, { &#x27;assets/fonts/noto.sans.woff2&#x27;: &#x27;font&#x27; });
+  assert.equal(r.manifest[&#x27;assets/fonts/noto.sans.woff2&#x27;], `assets/fonts/noto.sans.${h8(&#x27;font&#x27;)}.woff2`);
+});
+
+test(&#x27;HTML で参照されていないファイルも、名前を変えて files に入れる&#x27;, () =&gt; {
+  const r = hashAssets(&#x27;&lt;p&gt;なし&lt;/p&gt;&#x27;, { &#x27;assets/lazy.js&#x27;: &#x27;x&#x27; });
+  assert.equal(r.html, &#x27;&lt;p&gt;なし&lt;/p&gt;&#x27;);
+  assert.deepEqual(Object.keys(r.files), [`assets/lazy.${h8(&#x27;x&#x27;)}.js`]);
+});
+
+test(&#x27;型: tsc のエラーが無い&#x27;, () =&gt; {
+  assert.deepEqual(typeErrors([file]), []);
+});</pre></div></details></div>
+<div class="sample" id="f-exercises-hash-assets-ts"><h4>exercises/hash-assets.ts</h4><pre class="code js" data-cap="exercises/hash-assets.ts">// 第65章 練習問題6: ファイルの名前に中身のハッシュを入れ、HTML の中の参照を書き換える（本文 5.1節）
+
+export type HashResult = {
+  /** 書き換えた HTML */
+  html: string;
+  /** 新しい名前 → 中身 */
+  files: Record&lt;string, string&gt;;
+  /** 元の名前 → 新しい名前 */
+  manifest: Record&lt;string, string&gt;;
+};
+
+/**
+ * assets は「assets/app.js」のような名前 → 中身。
+ * html の中の &quot;/assets/app.js&quot;（&quot; で囲まれたもの）を、&quot;/assets/app.（8 文字）.js&quot; に書き換える
+ */
+export function hashAssets(html: string, assets: Record&lt;string, string&gt;): HashResult {
+  // ここを書く
+  throw new Error(`まだ書いていません（${html.length} ${Object.keys(assets).length}）`);
+}</pre></div>
+<div class="sample" id="f-exercises-parse-cache-control-test-ts"><h4>exercises/parse-cache-control.test.ts</h4><details class="code-fold"><summary>コードを見る（55 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/parse-cache-control.test.ts">// 練習問題2 のテスト
+// 使い方: node --test parse-cache-control.test.ts
+//   模範解答を試す: MODULE=../solutions/parse-cache-control.ts node --test parse-cache-control.test.ts
+import { test } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import path from &#x27;node:path&#x27;;
+import { pathToFileURL } from &#x27;node:url&#x27;;
+import { typeErrors } from &#x27;./typecheck.ts&#x27;;
+
+const file = path.resolve(import.meta.dirname, process.env.MODULE ?? &#x27;./parse-cache-control.ts&#x27;);
+const { parseCacheControl, sharedLifetime }: typeof import(&#x27;./parse-cache-control.ts&#x27;) = await import(pathToFileURL(file).href);
+
+const obj = (v: string | undefined) =&gt; Object.fromEntries(parseCacheControl(v));
+
+test(&#x27;名前と値に分ける。名前は小文字、まわりの空白は取る&#x27;, () =&gt; {
+  assert.deepEqual(obj(&#x27;Public,  Max-Age=60 ,immutable&#x27;), { public: &#x27;&#x27;, &#x27;max-age&#x27;: &#x27;60&#x27;, immutable: &#x27;&#x27; });
+});
+
+test(&#x27;&quot;…&quot; で囲んだ値は、囲みを取る。中のカンマで切らない&#x27;, () =&gt; {
+  assert.deepEqual(obj(&#x27;no-cache=&quot;Set-Cookie, X-Foo&quot;, max-age=5&#x27;), { &#x27;no-cache&#x27;: &#x27;Set-Cookie, X-Foo&#x27;, &#x27;max-age&#x27;: &#x27;5&#x27; });
+  assert.deepEqual(obj(&#x27;private=&quot;a=b&quot;&#x27;), { private: &#x27;a=b&#x27; });
+});
+
+test(&#x27;空の部分は飛ばす。同じ名前が2回あれば、最初のものを使う&#x27;, () =&gt; {
+  assert.deepEqual(obj(&#x27; , max-age=10,, max-age=99 ,&#x27;), { &#x27;max-age&#x27;: &#x27;10&#x27; });
+});
+
+test(&#x27;undefined と空の文字列は、空の Map&#x27;, () =&gt; {
+  assert.equal(parseCacheControl(undefined).size, 0);
+  assert.equal(parseCacheControl(&#x27;&#x27;).size, 0);
+});
+
+test(&#x27;sharedLifetime: s-maxage を先に、無ければ max-age&#x27;, () =&gt; {
+  assert.equal(sharedLifetime(&#x27;public, max-age=0, s-maxage=60&#x27;), 60);
+  assert.equal(sharedLifetime(&#x27;max-age=300&#x27;), 300);
+  assert.equal(sharedLifetime(&#x27;S-MaxAge=7&#x27;), 7);
+});
+
+test(&#x27;sharedLifetime: no-store・private は undefined、no-cache は 0、書いていなければ undefined&#x27;, () =&gt; {
+  assert.equal(sharedLifetime(&#x27;private, max-age=60&#x27;), undefined);
+  assert.equal(sharedLifetime(&#x27;no-store&#x27;), undefined);
+  assert.equal(sharedLifetime(&#x27;no-cache&#x27;), 0);
+  assert.equal(sharedLifetime(&#x27;public&#x27;), undefined);
+  assert.equal(sharedLifetime(undefined), undefined);
+});
+
+test(&#x27;sharedLifetime: 数字だけでない値（-1、1.5、空）は、無いものとして扱う&#x27;, () =&gt; {
+  assert.equal(sharedLifetime(&#x27;s-maxage=-1, max-age=30&#x27;), 30);
+  assert.equal(sharedLifetime(&#x27;max-age=1.5&#x27;), undefined);
+  assert.equal(sharedLifetime(&#x27;max-age=&#x27;), undefined);
+});
+
+test(&#x27;型: tsc のエラーが無い&#x27;, () =&gt; {
+  assert.deepEqual(typeErrors([file]), []);
+});</pre></div></details></div>
+<div class="sample" id="f-exercises-parse-cache-control-ts"><h4>exercises/parse-cache-control.ts</h4><pre class="code js" data-cap="exercises/parse-cache-control.ts">// 第65章 練習問題2: Cache-Control を分ける（&quot;…&quot; の中のカンマにも対応）と、CDN が覚えてよい秒数（本文 2節）
+
+/** Cache-Control の値を、名前（小文字）→ 値（無ければ &#x27;&#x27;）の Map にする */
+export function parseCacheControl(value: string | undefined): Map&lt;string, string&gt; {
+  // ここを書く
+  throw new Error(`まだ書いていません（${value}）`);
+}
+
+/** 共有キャッシュ（CDN）が新鮮とみなしてよい秒数。覚えてはいけないなら undefined */
+export function sharedLifetime(value: string | undefined): number | undefined {
+  // ここを書く
+  throw new Error(`まだ書いていません（${value}）`);
+}</pre></div>
+<div class="sample" id="f-exercises-predict-md"><h4>exercises/predict.md</h4><pre class="code sh-file" data-cap="exercises/predict.md"># 第65章 練習問題4: 考えて答える
+
+本文を見ながら、答えを書いてください。答えは [../solutions/README.md](../solutions/README.md) の問題4にあります。
+
+1. 公開の数を返す `/api/stats` に `Cache-Control: public, max-age=600` を付け、CDN を前に置きました。数が変わってから、ある利用者のブラウザに新しい数が出るまで、いちばん長くて何分かかりますか。`public, max-age=0, s-maxage=600` にして、数が変わったら CDN から消す（7節）と、どうなりますか（2.1節）。
+
+2. 間違えて、`index.html` に `public, max-age=31536000, immutable` を付けてデプロイしてしまいました。次に新しい版をデプロイしたとき、何が起きますか。CDN から消せば直りますか（4.1節、5節）。
+
+3. `index.html` に付けるのは `no-cache` です。`no-store` にすると、何が変わりますか。困ることはありますか（3.3節）。
+
+4. 3.5節の「5つ同時」を、`/api/me`（`private, no-store`）で `-b user=alice` を付けて試すと、5つの `X-Cache` は何になり、オリジンには何回頼みが届くと思いますか。予想してから試してください。
+
+   ```sh
+   $ for i in 1 2 3 4 5; do curl -s -b user=alice -w &quot;$W&quot; http://127.0.0.1:9858/api/me &amp; done; wait
+   ```
+
+5. `vite build` は、`assets/` の JS・CSS の名前にはハッシュを入れますが、`index.html` の名前には入れません。なぜですか（5節）。
+
+6. CDN を前に置いたら、Express のアクセスログの客の IP アドレスが、全部同じ（いくつかの決まったもの）になりました。なぜですか。第5部 第24章の回数の制限（同じ IP から 1 分に N 回まで）は、どうなりますか（9節）。</pre></div>
+<div class="sample" id="f-exercises-spa-app-test-ts"><h4>exercises/spa-app.test.ts</h4><details class="code-fold"><summary>コードを見る（109 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/spa-app.test.ts">// 練習問題7 のテスト（一時フォルダに dist を作り、空いているポートでアプリを動かす）
+// 使い方: node --test spa-app.test.ts
+//   模範解答を試す: MODULE=../solutions/spa-app.ts node --test spa-app.test.ts
+import { test, before, after } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import fs from &#x27;node:fs/promises&#x27;;
+import os from &#x27;node:os&#x27;;
+import path from &#x27;node:path&#x27;;
+import type { AddressInfo } from &#x27;node:net&#x27;;
+import http, { type Server } from &#x27;node:http&#x27;;
+import { pathToFileURL } from &#x27;node:url&#x27;;
+import { typeErrors } from &#x27;./typecheck.ts&#x27;;
+
+const file = path.resolve(import.meta.dirname, process.env.MODULE ?? &#x27;./spa-app.ts&#x27;);
+const { createSpaApp }: typeof import(&#x27;./spa-app.ts&#x27;) = await import(pathToFileURL(file).href);
+
+let dir = &#x27;&#x27;;
+let server: Server;
+let base = &#x27;&#x27;;
+before(async () =&gt; {
+  dir = await fs.mkdtemp(path.join(os.tmpdir(), &#x27;spa-&#x27;));
+  await fs.mkdir(path.join(dir, &#x27;assets&#x27;));
+  await fs.writeFile(path.join(dir, &#x27;index.html&#x27;), &#x27;&lt;!doctype html&gt;&lt;title&gt;画面&lt;/title&gt;&lt;div id=&quot;root&quot;&gt;&lt;/div&gt;\n&#x27;);
+  await fs.writeFile(path.join(dir, &#x27;assets&#x27;, &#x27;index-C4mP8sLa.js&#x27;), &#x27;console.log(1);\n&#x27;);
+  await fs.writeFile(path.join(dir, &#x27;robots.txt&#x27;), &#x27;User-agent: *\n&#x27;);
+  server = createSpaApp(dir).listen(0, &#x27;127.0.0.1&#x27;);
+  await new Promise((r) =&gt; server.once(&#x27;listening&#x27;, r));
+  base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+});
+after(async () =&gt; {
+  server.close();
+  await fs.rm(dir, { recursive: true, force: true });
+});
+
+const get = (p: string, init: RequestInit = {}) =&gt; fetch(base + p, { redirect: &#x27;manual&#x27;, signal: AbortSignal.timeout(3000), ...init });
+
+test(&#x27;/ と画面の中の URL は index.html を no-cache で&#x27;, async () =&gt; {
+  for (const p of [&#x27;/&#x27;, &#x27;/tasks/12&#x27;, &#x27;/login&#x27;]) {
+    const r = await get(p);
+    assert.equal(r.status, 200, p);
+    assert.equal(r.headers.get(&#x27;cache-control&#x27;), &#x27;no-cache&#x27;, p);
+    assert.match(r.headers.get(&#x27;content-type&#x27;) ?? &#x27;&#x27;, /^text\/html/, p);
+    assert.match(await r.text(), /&lt;div id=&quot;root&quot;&gt;/, p);
+  }
+});
+
+test(&#x27;ハッシュ付きのファイルは 1 年・immutable&#x27;, async () =&gt; {
+  const r = await get(&#x27;/assets/index-C4mP8sLa.js&#x27;);
+  assert.equal(r.status, 200);
+  assert.equal(r.headers.get(&#x27;cache-control&#x27;), &#x27;public, max-age=31536000, immutable&#x27;);
+  assert.equal(await r.text(), &#x27;console.log(1);\n&#x27;);
+});
+
+test(&#x27;無いファイル（/assets の中も外も）は 404 で no-store。index.html を返さない&#x27;, async () =&gt; {
+  for (const p of [&#x27;/assets/index-OLD12345.js&#x27;, &#x27;/assets/nothing&#x27;, &#x27;/favicon.ico&#x27;, &#x27;/old/page.html&#x27;]) {
+    const r = await get(p);
+    assert.equal(r.status, 404, p);
+    assert.equal(r.headers.get(&#x27;cache-control&#x27;), &#x27;no-store&#x27;, p);
+    assert.doesNotMatch(await r.text(), /&lt;div id=&quot;root&quot;&gt;/, p);
+  }
+});
+
+test(&#x27;/api の下は、無ければ JSON の 404 で no-store&#x27;, async () =&gt; {
+  for (const p of [&#x27;/api&#x27;, &#x27;/api/nothing&#x27;, &#x27;/api/tasks/1&#x27;]) {
+    const r = await get(p);
+    assert.equal(r.status, 404, p);
+    assert.equal(r.headers.get(&#x27;cache-control&#x27;), &#x27;no-store&#x27;, p);
+    assert.match(r.headers.get(&#x27;content-type&#x27;) ?? &#x27;&#x27;, /^application\/json/, p);
+  }
+});
+
+test(&#x27;/index.html は / へ 301&#x27;, async () =&gt; {
+  const r = await get(&#x27;/index.html&#x27;);
+  assert.equal(r.status, 301);
+  assert.equal(r.headers.get(&#x27;location&#x27;), &#x27;/&#x27;);
+});
+
+test(&#x27;robots.txt は public, max-age=0。どの応答にも nosniff、X-Powered-By は無い&#x27;, async () =&gt; {
+  const r = await get(&#x27;/robots.txt&#x27;);
+  assert.equal(r.status, 200);
+  assert.equal(r.headers.get(&#x27;cache-control&#x27;), &#x27;public, max-age=0&#x27;);
+  for (const p of [&#x27;/robots.txt&#x27;, &#x27;/&#x27;, &#x27;/api/x&#x27;, &#x27;/assets/none.js&#x27;]) {
+    const x = await get(p);
+    assert.equal(x.headers.get(&#x27;x-content-type-options&#x27;), &#x27;nosniff&#x27;, p);
+    assert.equal(x.headers.get(&#x27;x-powered-by&#x27;), null, p);
+  }
+});
+
+/** If-None-Match を付けた GET のステータス。fetch は If-None-Match を付けると Cache-Control: no-cache も足すので、node:http で送る */
+function conditionalStatus(p: string, etag: string): Promise&lt;number | undefined&gt; {
+  return new Promise((resolve, reject) =&gt; {
+    http.get(base + p, { headers: { &#x27;If-None-Match&#x27;: etag }, timeout: 3000 }, (res) =&gt; {
+      res.resume();
+      resolve(res.statusCode);
+    }).on(&#x27;error&#x27;, reject);
+  });
+}
+
+test(&#x27;ETag で 304 が返る（index.html とファイル）&#x27;, async () =&gt; {
+  for (const p of [&#x27;/&#x27;, &#x27;/tasks/12&#x27;, &#x27;/assets/index-C4mP8sLa.js&#x27;]) {
+    const etag = (await get(p)).headers.get(&#x27;etag&#x27;);
+    assert.ok(etag, p);
+    assert.equal(await conditionalStatus(p, etag), 304, p);
+  }
+});
+
+test(&#x27;型: tsc のエラーが無い&#x27;, () =&gt; {
+  assert.deepEqual(typeErrors([file]), []);
+});</pre></div></details></div>
+<div class="sample" id="f-exercises-spa-app-ts"><h4>exercises/spa-app.ts</h4><pre class="code js" data-cap="exercises/spa-app.ts">// 第65章 練習問題7: ビルドした画面（dist）を配る Express のアプリ（本文 6節）
+import express from &#x27;express&#x27;;
+
+/** distDir の中の index.html と assets/ を配るアプリを作る（listen はしない） */
+export function createSpaApp(distDir: string): express.Express {
+  const app = express();
+  // ここを書く
+  void distDir;
+  return app;
+}</pre></div>
+<div class="sample" id="f-exercises-storable-test-ts"><h4>exercises/storable.test.ts</h4><details class="code-fold"><summary>コードを見る（61 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/storable.test.ts">// 練習問題5 のテスト
+// 使い方: node --test storable.test.ts
+//   模範解答を試す: MODULE=../solutions/storable.ts node --test storable.test.ts
+import { test } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import path from &#x27;node:path&#x27;;
+import { pathToFileURL } from &#x27;node:url&#x27;;
+import { typeErrors } from &#x27;./typecheck.ts&#x27;;
+
+const file = path.resolve(import.meta.dirname, process.env.MODULE ?? &#x27;./storable.ts&#x27;);
+const { whyNotStore }: typeof import(&#x27;./storable.ts&#x27;) = await import(pathToFileURL(file).href);
+
+const get = (headers: Record&lt;string, string&gt; = {}) =&gt; ({ method: &#x27;GET&#x27;, headers });
+const ok = (headers: Record&lt;string, string&gt;, status = 200) =&gt; ({ status, headers });
+
+test(&#x27;時間が書いてある GET の 200 は覚えてよい（s-maxage・max-age・no-cache のどれか）&#x27;, () =&gt; {
+  assert.equal(whyNotStore(get(), ok({ &#x27;cache-control&#x27;: &#x27;public, max-age=0, s-maxage=60&#x27; })), undefined);
+  assert.equal(whyNotStore(get(), ok({ &#x27;cache-control&#x27;: &#x27;max-age=60&#x27; })), undefined);
+  assert.equal(whyNotStore(get(), ok({ &#x27;cache-control&#x27;: &#x27;no-cache&#x27;, etag: &#x27;&quot;a&quot;&#x27; })), undefined);
+  assert.equal(whyNotStore(get(), ok({ &#x27;cache-control&#x27;: &#x27;Max-Age=60&#x27; })), undefined, &#x27;名前は大文字・小文字を区別しない&#x27;);
+});
+
+test(&#x27;GET 以外は method、覚えない状態は status&#x27;, () =&gt; {
+  assert.equal(whyNotStore({ method: &#x27;POST&#x27;, headers: {} }, ok({ &#x27;cache-control&#x27;: &#x27;max-age=60&#x27; })), &#x27;method&#x27;);
+  assert.equal(whyNotStore({ method: &#x27;HEAD&#x27;, headers: {} }, ok({ &#x27;cache-control&#x27;: &#x27;max-age=60&#x27; })), &#x27;method&#x27;);
+  for (const s of [201, 302, 400, 401, 500, 503]) {
+    assert.equal(whyNotStore(get(), ok({ &#x27;cache-control&#x27;: &#x27;max-age=60&#x27; }, s)), &#x27;status&#x27;, String(s));
+  }
+  for (const s of [301, 404, 410]) assert.equal(whyNotStore(get(), ok({ &#x27;cache-control&#x27;: &#x27;max-age=60&#x27; }, s)), undefined, String(s));
+});
+
+test(&#x27;no-store と private&#x27;, () =&gt; {
+  assert.equal(whyNotStore(get(), ok({ &#x27;cache-control&#x27;: &#x27;no-store, max-age=60&#x27; })), &#x27;no-store&#x27;);
+  assert.equal(whyNotStore(get(), ok({ &#x27;cache-control&#x27;: &#x27;private, max-age=60&#x27; })), &#x27;private&#x27;);
+});
+
+test(&#x27;Set-Cookie がある応答は覚えない&#x27;, () =&gt; {
+  assert.equal(whyNotStore(get(), ok({ &#x27;cache-control&#x27;: &#x27;public, max-age=60&#x27;, &#x27;set-cookie&#x27;: &#x27;sid=abc&#x27; })), &#x27;set-cookie&#x27;);
+});
+
+test(&#x27;Vary: * は覚えない。Vary: Accept-Language は覚えてよい&#x27;, () =&gt; {
+  assert.equal(whyNotStore(get(), ok({ &#x27;cache-control&#x27;: &#x27;max-age=60&#x27;, vary: &#x27;*&#x27; })), &#x27;vary-star&#x27;);
+  assert.equal(whyNotStore(get(), ok({ &#x27;cache-control&#x27;: &#x27;max-age=60&#x27;, vary: &#x27;Accept-Encoding, *&#x27; })), &#x27;vary-star&#x27;);
+  assert.equal(whyNotStore(get(), ok({ &#x27;cache-control&#x27;: &#x27;max-age=60&#x27;, vary: &#x27;Accept-Language&#x27; })), undefined);
+});
+
+test(&#x27;Authorization 付きの頼みは、public か s-maxage があるときだけ覚えてよい&#x27;, () =&gt; {
+  const auth = get({ authorization: &#x27;Bearer dev-only-token&#x27; });
+  assert.equal(whyNotStore(auth, ok({ &#x27;cache-control&#x27;: &#x27;max-age=60&#x27; })), &#x27;authorization&#x27;);
+  assert.equal(whyNotStore(auth, ok({ &#x27;cache-control&#x27;: &#x27;public, max-age=60&#x27; })), undefined);
+  assert.equal(whyNotStore(auth, ok({ &#x27;cache-control&#x27;: &#x27;s-maxage=60&#x27; })), undefined);
+});
+
+test(&#x27;時間が書いていなければ no-freshness&#x27;, () =&gt; {
+  assert.equal(whyNotStore(get(), ok({})), &#x27;no-freshness&#x27;);
+  assert.equal(whyNotStore(get(), ok({ &#x27;cache-control&#x27;: &#x27;public&#x27;, etag: &#x27;&quot;a&quot;&#x27; })), &#x27;no-freshness&#x27;);
+});
+
+test(&#x27;型: tsc のエラーが無い&#x27;, () =&gt; {
+  assert.deepEqual(typeErrors([file]), []);
+});</pre></div></details></div>
+<div class="sample" id="f-exercises-storable-ts"><h4>exercises/storable.ts</h4><pre class="code js" data-cap="exercises/storable.ts">// 第65章 練習問題5: 共有キャッシュ（CDN）が、この応答を覚えてよいか（本文 4.2節）
+
+/** ヘッダの名前は小文字 */
+export type Headers = Record&lt;string, string | undefined&gt;;
+export type CachedRequest = { method: string; headers: Headers };
+export type CachedResponse = { status: number; headers: Headers };
+
+export type Reason = &#x27;method&#x27; | &#x27;status&#x27; | &#x27;no-store&#x27; | &#x27;private&#x27; | &#x27;set-cookie&#x27; | &#x27;vary-star&#x27; | &#x27;authorization&#x27; | &#x27;no-freshness&#x27;;
+
+/** 覚えてよければ undefined、だめなら理由 */
+export function whyNotStore(req: CachedRequest, res: CachedResponse): Reason | undefined {
+  // ここを書く
+  throw new Error(`まだ書いていません（${typeof req} ${typeof res}）`);
+}</pre></div>
+<div class="sample" id="f-exercises-tag-cache-test-ts"><h4>exercises/tag-cache.test.ts</h4><details class="code-fold"><summary>コードを見る（130 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/tag-cache.test.ts">// 練習問題8 のテスト（時計は偽物。load は、呼ばれた回数を数える偽物）
+// 使い方: node --test tag-cache.test.ts
+//   模範解答を試す: MODULE=../solutions/tag-cache.ts node --test tag-cache.test.ts
+import { test } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import path from &#x27;node:path&#x27;;
+import { pathToFileURL } from &#x27;node:url&#x27;;
+import { typeErrors } from &#x27;./typecheck.ts&#x27;;
+
+const file = path.resolve(import.meta.dirname, process.env.MODULE ?? &#x27;./tag-cache.ts&#x27;);
+const { createTagCache }: typeof import(&#x27;./tag-cache.ts&#x27;) = await import(pathToFileURL(file).href);
+
+/** 偽の時計 */
+function clock() {
+  let t = 1_000_000;
+  return { now: () =&gt; t, advance: (ms: number) =&gt; void (t += ms) };
+}
+
+/** 呼ばれるたびに &#x27;v1&#x27;・&#x27;v2&#x27;… を返す load。delayMs だけ待つ */
+function loader(opts: { ttlMs: number; swrMs?: number; tags?: string[]; delayMs?: number; fail?: boolean }) {
+  let calls = 0;
+  return {
+    calls: () =&gt; calls,
+    load: async () =&gt; {
+      calls += 1;
+      const n = calls;
+      if (opts.delayMs) await new Promise((r) =&gt; setTimeout(r, opts.delayMs));
+      if (opts.fail) throw new Error(&#x27;読めません&#x27;);
+      return { value: `v${n}`, ttlMs: opts.ttlMs, swrMs: opts.swrMs, tags: opts.tags };
+    },
+  };
+}
+
+const tick = () =&gt; new Promise((r) =&gt; setTimeout(r, 10));
+
+test(&#x27;新鮮な間は load を呼ばない&#x27;, async () =&gt; {
+  const c = clock();
+  const cache = createTagCache&lt;string&gt;({ now: c.now });
+  const l = loader({ ttlMs: 1000 });
+  assert.equal(await cache.get(&#x27;a&#x27;, l.load), &#x27;v1&#x27;);
+  c.advance(999);
+  assert.equal(await cache.get(&#x27;a&#x27;, l.load), &#x27;v1&#x27;);
+  assert.equal(l.calls(), 1);
+  assert.deepEqual(cache.stats(), { hit: 1, stale: 0, miss: 1 });
+});
+
+test(&#x27;ttl を過ぎて swr も無ければ、load を待って新しいものを返す&#x27;, async () =&gt; {
+  const c = clock();
+  const cache = createTagCache&lt;string&gt;({ now: c.now });
+  const l = loader({ ttlMs: 1000 });
+  await cache.get(&#x27;a&#x27;, l.load);
+  c.advance(1000);
+  assert.equal(await cache.get(&#x27;a&#x27;, l.load), &#x27;v2&#x27;);
+  assert.deepEqual(cache.stats(), { hit: 0, stale: 0, miss: 2 });
+});
+
+test(&#x27;swr の間は古いものをすぐ返し、後ろで取り直す（次は新しいもの）&#x27;, async () =&gt; {
+  const c = clock();
+  const cache = createTagCache&lt;string&gt;({ now: c.now });
+  const l = loader({ ttlMs: 1000, swrMs: 5000 });
+  await cache.get(&#x27;a&#x27;, l.load);
+  c.advance(3000);
+  assert.equal(await cache.get(&#x27;a&#x27;, l.load), &#x27;v1&#x27;);
+  await tick();
+  assert.equal(l.calls(), 2);
+  assert.equal(await cache.get(&#x27;a&#x27;, l.load), &#x27;v2&#x27;);
+  assert.deepEqual(cache.stats(), { hit: 1, stale: 1, miss: 1 });
+});
+
+test(&#x27;swr の取り直しは、同時に何回来ても 1 回。失敗しても古いものを持ち続ける&#x27;, async () =&gt; {
+  const c = clock();
+  const cache = createTagCache&lt;string&gt;({ now: c.now });
+  await cache.get(&#x27;a&#x27;, loader({ ttlMs: 1000, swrMs: 5000 }).load);
+  c.advance(2000);
+  const failing = loader({ ttlMs: 1000, swrMs: 5000, fail: true, delayMs: 20 });
+  const got = await Promise.all([cache.get(&#x27;a&#x27;, failing.load), cache.get(&#x27;a&#x27;, failing.load), cache.get(&#x27;a&#x27;, failing.load)]);
+  assert.deepEqual(got, [&#x27;v1&#x27;, &#x27;v1&#x27;, &#x27;v1&#x27;]);
+  await new Promise((r) =&gt; setTimeout(r, 50));
+  assert.equal(failing.calls(), 1);
+  assert.equal(await cache.get(&#x27;a&#x27;, failing.load), &#x27;v1&#x27;, &#x27;失敗の後も古いもの&#x27;);
+});
+
+test(&#x27;同時の miss は、1 回の load にまとめる。失敗したら全員が失敗し、覚えない&#x27;, async () =&gt; {
+  const cache = createTagCache&lt;string&gt;();
+  const l = loader({ ttlMs: 1000, delayMs: 30 });
+  const got = await Promise.all([cache.get(&#x27;a&#x27;, l.load), cache.get(&#x27;a&#x27;, l.load), cache.get(&#x27;a&#x27;, l.load)]);
+  assert.deepEqual(got, [&#x27;v1&#x27;, &#x27;v1&#x27;, &#x27;v1&#x27;]);
+  assert.equal(l.calls(), 1);
+
+  const bad = loader({ ttlMs: 1000, delayMs: 20, fail: true });
+  const results = await Promise.allSettled([cache.get(&#x27;b&#x27;, bad.load), cache.get(&#x27;b&#x27;, bad.load)]);
+  assert.deepEqual(results.map((r) =&gt; r.status), [&#x27;rejected&#x27;, &#x27;rejected&#x27;]);
+  assert.equal(bad.calls(), 1);
+  const good = loader({ ttlMs: 1000 });
+  assert.equal(await cache.get(&#x27;b&#x27;, good.load), &#x27;v1&#x27;, &#x27;失敗したものは覚えていない&#x27;);
+});
+
+test(&#x27;purgeKey・purgeTag で消す。印の無いもの・ほかの印のものは残る&#x27;, async () =&gt; {
+  const cache = createTagCache&lt;string&gt;();
+  const t1 = loader({ ttlMs: 60_000, tags: [&#x27;task-1&#x27;, &#x27;tasks&#x27;] });
+  const t2 = loader({ ttlMs: 60_000, tags: [&#x27;task-2&#x27;, &#x27;tasks&#x27;] });
+  const st = loader({ ttlMs: 60_000 });
+  await cache.get(&#x27;task:1&#x27;, t1.load);
+  await cache.get(&#x27;task:2&#x27;, t2.load);
+  await cache.get(&#x27;stats&#x27;, st.load);
+  cache.purgeTag(&#x27;task-1&#x27;);
+  assert.equal(await cache.get(&#x27;task:1&#x27;, t1.load), &#x27;v2&#x27;);
+  assert.equal(await cache.get(&#x27;task:2&#x27;, t2.load), &#x27;v1&#x27;);
+  cache.purgeTag(&#x27;tasks&#x27;);
+  assert.equal(await cache.get(&#x27;task:1&#x27;, t1.load), &#x27;v3&#x27;);
+  assert.equal(await cache.get(&#x27;task:2&#x27;, t2.load), &#x27;v2&#x27;);
+  cache.purgeKey(&#x27;stats&#x27;);
+  assert.equal(await cache.get(&#x27;stats&#x27;, st.load), &#x27;v2&#x27;);
+});
+
+test(&#x27;読み込み中に消されたら、その結果は覚えない（古いデータが戻ってこない）&#x27;, async () =&gt; {
+  const cache = createTagCache&lt;string&gt;();
+  const slow = loader({ ttlMs: 60_000, tags: [&#x27;t&#x27;], delayMs: 30 });
+  const p = cache.get(&#x27;a&#x27;, slow.load);
+  await tick();
+  cache.purgeKey(&#x27;a&#x27;);
+  assert.equal(await p, &#x27;v1&#x27;, &#x27;待っていた人には返す&#x27;);
+  const next = loader({ ttlMs: 60_000 });
+  assert.equal(await cache.get(&#x27;a&#x27;, next.load), &#x27;v1&#x27;);
+  assert.equal(next.calls(), 1, &#x27;消した後は、もう一度読む&#x27;);
+});
+
+test(&#x27;型: tsc のエラーが無い&#x27;, () =&gt; {
+  assert.deepEqual(typeErrors([file]), []);
+});</pre></div></details></div>
+<div class="sample" id="f-exercises-tag-cache-ts"><h4>exercises/tag-cache.ts</h4><pre class="code js" data-cap="exercises/tag-cache.ts">// 第65章 練習問題8: アプリの中の小さなキャッシュ。古いものをすぐ返して後ろで取り直す・同時の読み込みをまとめる・印で消す（本文 3・7節）
+
+export type Loaded&lt;T&gt; = {
+  value: T;
+  /** 新鮮な時間（ミリ秒） */
+  ttlMs: number;
+  /** 新鮮でなくなってから、古いものを返してよい時間（ミリ秒）。無ければ 0 */
+  swrMs?: number;
+  /** 印 */
+  tags?: string[];
+};
+
+export type TagCache&lt;T&gt; = {
+  /** key の値。無いか古すぎれば load を呼ぶ */
+  get(key: string, load: () =&gt; Promise&lt;Loaded&lt;T&gt;&gt;): Promise&lt;T&gt;;
+  purgeKey(key: string): void;
+  purgeTag(tag: string): void;
+  /** 数えたもの: hit（新鮮）・stale（古いものを返した）・miss（load を待った） */
+  stats(): { hit: number; stale: number; miss: number };
+};
+
+/** 値の型が T のキャッシュを作る */
+export function createTagCache&lt;T&gt;(options: { now?: () =&gt; number } = {}): TagCache&lt;T&gt; {
+  // ここを書く
+  throw new Error(`まだ書いていません（${typeof options}）`);
+}</pre></div>
+<div class="sample" id="f-exercises-tsconfig-json"><h4>exercises/tsconfig.json</h4><pre class="code js" data-cap="exercises/tsconfig.json">{
+  &quot;extends&quot;: &quot;../../tsconfig.base.json&quot;,
+  &quot;include&quot;: [&quot;.&quot;]
+}</pre></div>
+<div class="sample" id="f-exercises-typecheck-ts"><h4>exercises/typecheck.ts</h4><pre class="code js" data-cap="exercises/typecheck.ts">// テストの部品: TypeScript の型の確かめ（tsc と同じもの）を、テストの中から動かす。書き換えなくてよいファイル
+// typeErrors([ファイル, …]) は、そのファイル（と、そこから import しているファイル）の型のエラーを、文字列の配列で返す
+// 設定は、ファイルのフォルダから上にたどって最初に見つかった tsconfig.json を使う
+import path from &#x27;node:path&#x27;;
+import ts from &#x27;typescript&#x27;;
+
+export function typeErrors(files: string[]): string[] {
+  const dir = path.dirname(files[0] ?? &#x27;.&#x27;);
+  const configPath = ts.findConfigFile(dir, ts.sys.fileExists);
+  if (configPath === undefined) throw new Error(`tsconfig.json が見つかりません: ${dir}`);
+  const { config } = ts.readConfigFile(configPath, ts.sys.readFile);
+  const { options } = ts.parseJsonConfigFileContent(config, ts.sys, path.dirname(configPath));
+  const program = ts.createProgram(files, options);
+  return ts.getPreEmitDiagnostics(program).map((d) =&gt; {
+    const message = ts.flattenDiagnosticMessageText(d.messageText, &#x27;\n&#x27;);
+    if (d.file === undefined || d.start === undefined) return `error TS${d.code}: ${message}`;
+    const { line, character } = d.file.getLineAndCharacterOfPosition(d.start);
+    const name = path.relative(process.cwd(), d.file.fileName);
+    return `${name}(${line + 1},${character + 1}): error TS${d.code}: ${message}`;
+  });
+}
+
+/** basics.ts → 同じフォルダの basics.check.ts */
+export function checkFileOf(file: string): string {
+  return file.replace(/\.ts$/, &#x27;.check.ts&#x27;);
+}</pre></div>
+</article>
+</section>
+  </main>
+</div>
+
+<script src="../../../html-assets/course.js"></script>
+<script src="../../../html-assets/vendor/typescript.js"></script>
+<script src="../../../html-assets/vendor/ts-libs.js"></script>
+<script src="../../../html-assets/ts-lab.js"></script>
+<script src="../../../html-assets/js-lab.js"></script>
+<script src="ch65.js"></script>
+</body>
+</html>
