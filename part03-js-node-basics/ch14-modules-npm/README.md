@@ -32,10 +32,10 @@ Node.js には、古い CommonJS と新しい ES Modules の2つのモジュー�
 | --- | --- |
 | `import`・`export`（2節） | これから書くすべてのファイル。第4部でサーバを複数のファイルに分けるとき |
 | CommonJS と、その混ぜ方（3〜4節） | 古いパッケージや記事を読むとき。第5部で Express（CommonJS のパッケージ）を import するとき |
-| `package.json` と `npm install`（6〜7節） | 第5部の Express、第6部のデータベースのドライバ、第8部の React など、パッケージを使うすべての場面 |
+| `package.json` と `npm install`（6〜7節） | 第5部の Express、第6部のデータベースのドライバ（データベースとやり取りするためのパッケージ）、第8部の React など、パッケージを使うすべての場面 |
 | ロックファイルと `npm ci`（9節） | 第11部の CI、第12部の本番へのデプロイ |
 | npm scripts（10節） | 第5部以降の `npm start`・`npm test`・`npm run dev` |
-| 依存パッケージの危険（12節） | 第10部（安全）、第11部（Dependabot と `npm audit`） |
+| 依存パッケージの危険（12節） | 第10部（安全）、第11部（Dependabot（使っているパッケージの新しい版を知らせてくれる GitHub の機能）と `npm audit`） |
 
 > npm の表示は、この教材の作成時の Node.js 26.13・npm 11.20 のものです。npm は Node.js より速く変わるので、表示や既定の動きが違うときは、`npm help <コマンド>` と公式のドキュメント（参考資料）で確かめてください。
 
@@ -47,7 +47,7 @@ Node.js には、古い CommonJS と新しい ES Modules の2つのモジュー�
 
 - ファイルの中で宣言した変数や関数は、そのファイルの中だけで見える（ファイルごとのスコープ）
 - 外に見せたいものだけを **export** し、使う側は **import** する
-- 何度 import しても、ファイルは**1回だけ**評価され、結果が使い回される
+- 何度 import しても、ファイルは**1回だけ**評価され（中のコードを実行して、export する値を作ること）、結果が使い回される
 
 Python のモジュール（`import os`、`from flask import Flask`）とほぼ同じ考え方です。違いは、Python では「ファイルの中の名前は、`_` で始めない限りすべて外から見える」のに対し、JavaScript では「`export` したものだけが見える」ことです。
 
@@ -225,7 +225,7 @@ $ node main.cjs
 | トップレベル await | 使える | 使えない |
 | `this`（一番外側） | `undefined` | `module.exports` |
 | 厳格モード（strict mode） | いつも | `'use strict'` と書いたときだけ |
-| ブラウザ | 動く | 動かない（バンドラが必要。第8部） |
+| ブラウザ | 動く | 動かない（バンドラ（たくさんのファイルを、ブラウザ用の少ないファイルにまとめる道具）が必要。第8部） |
 
 新しく書くコードは ES Modules にします。CommonJS は「読めればよい」ものです。
 
@@ -426,7 +426,7 @@ $ node app.mjs
 | `type` | `.js` を ES Modules にするか（4.1節） |
 | `scripts` | `npm run 名前` で実行するコマンド（10節） |
 | `dependencies` | 動かすのに必要なパッケージ |
-| `devDependencies` | 開発のときだけ必要なパッケージ（テスト、リンター、ビルドの道具）。`npm install --save-dev` で入れる |
+| `devDependencies` | 開発のときだけ必要なパッケージ（テスト、リンター（ESLint のような、間違いやすい書き方を見つける道具）、ビルドの道具）。`npm install --save-dev` で入れる |
 | `exports`・`imports` | 外に見せる入り口、内部の別名（5節） |
 | `files` | `npm publish` するときにパッケージに入れるファイル（練習問題9） |
 | `engines` | 動く Node.js のバージョン。npm は合わないと警告を出す |
@@ -493,9 +493,9 @@ $ node app.mjs
 
 終わったら `cd ..` で `ch14-modules-npm` に戻ります。`npm install` のとき、裏では次のことが起きています。
 
-1. **レジストリ**（`https://registry.npmjs.org/`）に、`iconv-lite` のバージョンの一覧を問い合わせる
+1. **レジストリ**（パッケージを公開しておく場所。`https://registry.npmjs.org/`）に、`ms` のバージョンの一覧を問い合わせる
 2. `package.json` の範囲（8節の semver）を満たす一番新しいバージョンを選ぶ。そのパッケージが依存するパッケージも、同じように選ぶ
-3. 圧縮されたファイル（tarball）をダウンロードし、ハッシュ（`integrity`）を確かめて、`node_modules` に展開する
+3. 圧縮されたファイル（tarball）をダウンロードし、ハッシュ（`integrity`。中身から計算した値で、1バイトでも違うと変わる）を確かめて、`node_modules` に展開する
 4. `package.json` の `dependencies` に追記し、選んだバージョンをすべて `package-lock.json` に書く
 
 ms は他のパッケージに依存しないので「added 1 package」でした。依存するパッケージがあるものを入れると、頼んだより多く入ります。たとえば練習問題5の iconv-lite は「added 2 packages」で、iconv-lite が依存している `safer-buffer` も入ります。
@@ -554,7 +554,7 @@ semver は「作者がそう約束する」決まりで、守られる保証は�
 | コマンド | 動き | いつ使うか |
 | --- | --- | --- |
 | `npm install` | `package.json` を満たすようにインストールし、必要ならロックファイルを**更新する** | パッケージを足す・消す・更新するとき |
-| `npm ci` | ロックファイルの**とおりに**インストールする。`node_modules` を消してから入れ直す。`package.json` と食い違っていたら**エラーで止まる** | CI（第11部）、本番、他人のプロジェクトを動かすとき |
+| `npm ci` | ロックファイルの**とおりに**インストールする。`node_modules` を消してから入れ直す。`package.json` と食い違っていたら**エラーで止まる** | CI（push するたびに、自動でテストなどを動かす仕組み。第11部）、本番、他人のプロジェクトを動かすとき |
 
 - `package-lock.json` は **Git に入れます**。これが無いと、「同じコード」でも入るものが変わります
 - `integrity` のハッシュで、ダウンロードしたものが記録と同じかを確かめます。途中で中身を差し替えられても気付けます
@@ -603,7 +603,7 @@ $ npm run path
 第1部（第1章8.3節、第2章）で書いたとおり、**`sudo npm install -g` はしてはいけません**。
 
 - `sudo` で実行すると、パッケージの install スクリプト（12.2節）が**管理者の権限で**動きます。Mac のどこでも書き換えられます
-- できたファイルの持ち主が root になり、後で `sudo` 無しでは更新も削除もできなくなります
+- できたファイルの持ち主が root（Mac の管理者のユーザー）になり、後で `sudo` 無しでは更新も削除もできなくなります
 
 mise で入れた Node.js は、自分のホームフォルダの下（`~/.local/share/mise/installs/node/...`）にあるので、そもそも `sudo` は要りません。「Permission denied」が出たら、`sudo` を付けるのではなく、`which node` で Homebrew や公式のインストーラの Node.js を使っていないか確かめてください。
 

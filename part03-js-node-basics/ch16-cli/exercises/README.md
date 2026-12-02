@@ -141,7 +141,7 @@ console.log('out 2');
 process.exitCode = process.argv[2] === 'fail' ? 1 : 0;
 ```
 
-次の11個のコマンドについて、**実行する前に**「画面に何が出るか」「ファイルに何が入るか」を予想して書き出してください。その後、一時フォルダ（`cd "$(mktemp -d)"` して、`streams.mjs` をコピー）で実行して確かめます。
+次の11個のコマンドについて、**実行する前に**「画面に何が出るか」「ファイルに何が入るか」を予想して書き出してください。その後、一時フォルダ（`cd "$(mktemp -d)"` して、`streams.mjs` をコピー）で実行して確かめます。`mktemp -d` は一時フォルダを作ってその場所を出力するコマンドで、`"$(…)"` はその出力を `cd` に渡す書き方です。
 
 ```sh
  1. node streams.mjs > out.txt; cat out.txt
@@ -225,7 +225,7 @@ $ node --test confirm.test.mjs
 ℹ fail 0
 ```
 
-テストでは、本物の端末の代わりに `PassThrough` を使い、`input.isTTY = true` を付けて端末のふりをします。`Ctrl+C` はテストにしていないので、[confirm-demo.mjs](confirm-demo.mjs) を端末で動かして確かめてください。
+テストでは、本物の端末の代わりに `PassThrough`（書いたものがそのまま読める、通り道だけの Stream）を使い、`input.isTTY = true` を付けて端末のふりをします。`Ctrl+C` はテストにしていないので、[confirm-demo.mjs](confirm-demo.mjs) を端末で動かして確かめてください。
 
 ```sh
 $ node confirm-demo.mjs                 # y、n、変な答え、Return だけ、Ctrl+D、Ctrl+C を試す

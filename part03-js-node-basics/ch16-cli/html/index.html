@@ -1,0 +1,2590 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<!-- この HTML は ch16-cli の README.md・exercises・solutions・samples から作ったものです。
+     中身を直すときは、まず Markdown とコードを直し、HTML にも同じ変更を入れてください（html/README.md）。
+     共通の見た目と動きは ../../../html-assets/、この章だけのものは ch16.css・ch16.js にあります。 -->
+<title>第16章 CLI ツールを作る</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+JP:wght@400;500;700&family=JetBrains+Mono:wght@400;600&display=swap">
+
+<link rel="stylesheet" href="../../../html-assets/course.css">
+<link rel="stylesheet" href="ch16.css">
+</head>
+<body>
+<header class="top">
+  <div class="top-inner">
+    <div class="crumb">第3部 モダン JavaScript と Node.js の基礎 ／ ch16-cli</div>
+    <div class="title-row">
+      <h1>第16章 CLI ツールを作る</h1>
+      <div class="progress" title="「やった」「できた」に付けた印の数（このブラウザにだけ保存されます）">
+        <span class="bar"><i id="prog-bar"></i></span><span id="prog-text">0 / 0</span>
+      </div>
+    </div>
+    <nav class="tabs" aria-label="ページの切り替え">
+      <a href="#text" data-tab="text">本文</a>
+      <a href="#exercises" data-tab="exercises">練習問題と解答</a>
+      <a href="#samples" data-tab="samples">サンプルのコード</a>
+    </nav>
+  </div>
+</header>
+
+<div class="wrap">
+  <div class="toc-col">
+    <button class="btn toc-toggle" id="toc-toggle" aria-expanded="false" aria-controls="toc">目次を開く</button>
+    <nav class="toc" id="toc" aria-label="目次"><ol id="toc-list"></ol></nav>
+  </div>
+  <main>
+<section class="view" id="view-text" data-view="text">
+<article>
+<h2 id="intro" data-toc="はじめに">はじめに</h2>
+<p class="lead">この章では、ターミナルで使う<strong>コマンドラインのツール</strong>（CLI）を Node.js で作ります。
+CLI は小さなプログラムですが、シェルのパイプやリダイレクト、終了コード、シグナルの中で動くので、Web アプリにはない決まりがたくさんあります。端末で試すと動いて見えても、<code>| head</code> や <code>&gt; out.txt</code> の中では壊れていることがよくあります。この章では、その「壊れ方」を実際に起こしてから直します。
+ここで身につける「標準出力には結果だけ」「終了コードで成否を伝える」「シグナルを受けたら片付けて終わる」は、第4部以降の Web サーバを本番で動かすときにもそのまま使います。</p>
+<div class="tbl"><table><tr><th>項目</th><th>内容</th></tr><tr><td>所要時間の目安</td><td>4〜5時間</td></tr><tr><td>前提</td><td>第1部 第1章（パイプ・リダイレクト・終了ステータス・PATH）、第14章（<code>package.json</code>、<code>bin</code>）、第15章（<code>fs</code>、<code>process</code>、Stream、<code>readline</code>）</td></tr><tr><td>この章のゴール</td><td>シバン・<code>bin</code>・<code>npm link</code> で自分のコマンドを作れる / <code>parseArgs</code> でサブコマンドとオプションを解析し、間違いには終了コード 2 で答えられる / 標準出力と標準エラー出力を使い分けられる / 端末とパイプで振る舞いを変えられる（入力・色） / <code>process.exit()</code> で出力が切れる理由と、EPIPE を説明できる / シグナルを受けて安全に終われる / 設定の優先順位を決めて実装できる / CLI を子プロセスとして起動してテストできる</td></tr></table></div>
+<div class="tbl"><table><tr><th>フォルダ</th><th>中身</th></tr><tr><td><a href="#samples">samples/</a></td><td>本文で書くプログラムの完成形（<code>hi.mjs</code>・<code>args.mjs</code>・<code>read-stdin.mjs</code>・<code>out-err.mjs</code>・<code>stop-me.mjs</code>）と、<code>bin</code> と <code>npm link</code>、<code>parseArgs</code>、標準入力、色、<code>exit</code> と <code>exitCode</code>、EPIPE、シグナル、設定、CLI のテストを確かめるプログラム</td></tr><tr><td><a href="#exercises">exercises/</a></td><td>練習問題</td></tr><tr><td><a href="#exercises">solutions/</a></td><td>模範解答</td></tr></table></div>
+<div class="note">
+<span class="note-title">このページの使い方</span>
+<ul>
+<li>このページは、章の <code>README.md</code>・練習問題・模範解答・サンプルを1つにまとめ、<strong>動く図</strong>、<strong>試せる部品</strong>、<strong>実行結果の再生</strong>を足したものです。黒い枠の「ターミナル」は、<b>▶ 動かす</b>を押すと、コマンドを打って結果が出る様子を再生します。本物ではないので、<strong>実際の Mac のターミナルでも必ず打ってください</strong>。</li>
+<li>「手を動かす」と練習問題には印（<b>やった</b> / <b>できた</b>）を付けられます。印はこのブラウザにだけ保存されます。</li>
+<li>「式と結果」の表は、<b>予想してから押す</b>で結果が出ます。先に自分で予想するか、REPL に打ってから押してください。</li>
+<li>点線が付いた語に触れると、短い説明が出ます。上のタブの「用語集」で一覧を見られます。</li>
+<li>広い画面では、タブの右の<b>本文と並べて見る</b>で、左に本文、右に練習問題を並べられます。</li>
+</ul>
+</div>
+<div class="note tip"><span class="note-title">読み方</span><ul><li>この章のコマンドは、<code>~/dev/part03/ch16-cli/</code> で実行します（第11章で第3部のフォルダを <code>~/dev/part03</code> にコピーしてあります）。
+<pre class="code sh">$ cd ~/dev/part03/ch16-cli</pre></li><li>「<strong>手を動かす</strong>」の所は、新しいファイルに書いて動かしてください。ファイルの完成形は <code>samples/</code> にあります。「中身は読まなくてよい」と書いたサンプルは、動かして結果を見るだけで十分です。</li><li><code>cd samples/hello-cli</code> のように別のフォルダへ移ったら、終わった後で <code>cd ~/dev/part03/ch16-cli</code> で戻ってください。</li><li>本文に出てくる <code>echo $?</code> は、「直前のコマンドの終了コード」を表示するコマンドです。</li></ul></div>
+<h3 id="later">この章で学ぶことを、後でどこで使うか</h3>
+<div class="tbl"><table><tr><th>この章で学ぶこと</th><th>後で使う場面</th></tr><tr><td>シバン、<code>bin</code>、<code>npm link</code>（2節）</td><td>第3部の成果物の <code>memo</code> コマンド</td></tr><tr><td><code>parseArgs</code>（3節）</td><td>成果物の <code>memo</code> コマンド。自分用の小さな道具を作るとき</td></tr><tr><td>標準出力と標準エラー出力、終了コード（5〜6節）</td><td>第4部以降のサーバのログ、第11部の CI（コードを送るたびにテストなどを自動で動かす仕組み。終了コードで成否を見る）</td></tr><tr><td>シグナルで安全に止まる（8節）</td><td>第4部・第12部で、サーバを止めるとき（処理中のリクエストを終えてから終わる）</td></tr><tr><td>設定の優先順位と環境変数（9節）</td><td>第5部以降の <code>.env</code> と <code>PORT</code> などの環境変数</td></tr><tr><td>CLI を子プロセスとして起動してテストする（10節）</td><td>第11部のテスト</td></tr></table></div>
+<h2 id="s1" data-toc="1. CLI の決まりごと">1. CLI の決まりごと</h2>
+<p>シェルの中で動くプログラムは、ほかのプログラムと<strong>つなげて</strong>使われます（第1部 第1章5節）。つなげても困らないように、次の決まりがあります。</p>
+<div class="tbl"><table><tr><th>決まり</th><th>理由</th></tr><tr><td><strong>標準出力</strong>（stdout）には結果だけを出す</td><td><code>| grep</code>、<code>&gt; out.txt</code> で次のプログラムやファイルに渡るのは標準出力。そこにメッセージが混ざると、受け取った側が壊れる</td></tr><tr><td>エラー、進み具合、質問は<strong>標準エラー出力</strong>（stderr）に出す</td><td>リダイレクトしても画面に残る。人に向けた文字はこちら</td></tr><tr><td><strong>終了コード</strong>で成否を伝える。0 が成功、それ以外は失敗</td><td><code>&amp;&amp;</code>、<code>||</code>、<code>if</code>、CI、<code>make</code>（決まった手順をまとめて動かすコマンド）は終了コードしか見ない</td></tr><tr><td>使い方の間違いは終了コード 2</td><td>多くのコマンド（<code>grep</code>、<code>ls</code>、Python の <code>argparse</code>）の慣習</td></tr><tr><td>端末でなければ、色を付けない・質問しない</td><td>ファイルやパイプの先に人はいない</td></tr><tr><td><code>--help</code> と <code>--version</code> に答える</td><td>使い方を調べる、いつもの方法</td></tr><tr><td><code>Ctrl+C</code> で止まる。止まるときは片付ける</td><td>書きかけのファイルを残さない</td></tr></table></div>
+<p><code>grep</code> は「見つかった 0、見つからない 1、エラー 2」のように、0 以外を使い分けるコマンドもあります。自分の CLI の終了コードは、<code>--help</code> か README に書いておきます。</p>
+<div class="sim" data-sim="te-s1-1"></div>
+<h2 id="s2" data-toc="2. コマンドにする: シバン、chmod、bin、npm link">2. コマンドにする: シバン、chmod、bin、npm link</h2>
+<h3 id="s2-1">2.1 シバンと実行の許可</h3>
+<p><code>node hello.mjs</code> と書かずに <code>./hello.mjs</code> で動かすには、ファイルの1行目に<strong>シバン</strong>（shebang）を書き、実行の許可を付けます（第1部 第1章9節）。</p>
+<pre class="code js">#!/usr/bin/env node
+console.log(&#x27;こんにちは&#x27;);</pre>
+<div class="try" id="try-s2-1"><p><span class="hands">手を動かす</span><code>hi.mjs</code> を作り、<code>node</code> と打たずに動かします（完成形は <a href="#f-samples-hi-mjs">samples/hi.mjs</a>）。</p><label class="check"><input type="checkbox" data-done="s2-1">やった</label></div>
+<pre class="code js">#!/usr/bin/env node
+console.log(&#x27;こんにちは。node と打たずに動きました&#x27;);
+console.log(&#x27;引数:&#x27;, process.argv.slice(2));</pre>
+<div class="sim" data-sim="te-s2-1-1"></div>
+<ul><li>最初は「permission denied」（許可が無い）で動きません。作ったばかりのファイルには、実行の許可が付いていないからです。</li><li><code>chmod</code> は、ファイルの許可を変えるコマンドです。<code>+x</code> は「実行してよい印（x）を付ける」という意味です。<code>ls -l hi.mjs</code> で、左端の <code>-rw-r--r--</code> が <code>-rwxr-xr-x</code> に変わったのが分かります。</li><li><code>./hi.mjs</code> の <code>./</code> は「今のフォルダの」という意味です。<code>./</code> を付けないと、シェルは PATH の中だけを探します。</li></ul>
+<p><code>#!/usr/bin/env node</code> は「PATH の中から <code>node</code> を探して、それにこのファイルを渡す」という意味です。<code>#!/Users/alice/.local/share/mise/installs/node/24.../bin/node</code> のように直接書くと、mise で Node.js のバージョンを変えたときや、ほかの人の Mac で動きません。Node.js はシバンの行を読み飛ばすので、1行目に書いても文法のエラーになりません。</p>
+<p>同じことを、パッケージの形にしたサンプルです（中身は読まなくてよい）。</p>
+<div class="sim" data-sim="te-s2-1-2"></div>
+<h3 id="s2-2">2.2 package.json の bin</h3>
+<p><a href="#f-samples-hello-cli-package-json">samples/hello-cli/package.json</a> には <code>bin</code> が書いてあります。</p>
+<pre class="code js" data-cap="JSON">{
+  &quot;name&quot;: &quot;hello-cli&quot;,
+  &quot;type&quot;: &quot;module&quot;,
+  &quot;bin&quot;: { &quot;hello-cli&quot;: &quot;./bin/hello.mjs&quot; }
+}</pre>
+<p><code>bin</code> は「この名前のコマンドとして、このファイルを使う」という宣言です。このパッケージを <code>npm install</code> すると、npm が <code>node_modules/.bin/hello-cli</code> に<strong>シンボリックリンク</strong>（別の場所のファイルを指す別名。第2章4.3節で <code>ln -s</code> で作りました）を作ります（第14章10節で見た <code>node_modules/.bin</code> です）。</p>
+<h3 id="s2-3">2.3 npm link で自分の Mac に入れる</h3>
+<p>作っている途中の CLI を、どこからでも名前で呼べるようにするのが <code>npm link</code> です。</p>
+<p><code>samples/hello-cli</code> の中で試します（2.1節で <code>cd</code> したままなら、<code>cd</code> は要りません）。</p>
+<div class="sim" data-sim="te-s2-3-1"></div>
+<p><code>npm link</code> はファイルをコピーしないので、<code>bin/hello.mjs</code> を書き換えるとすぐに反映されます。試し終わったら <code>npm unlink -g hello-cli</code> で外し、<code>cd ~/dev/part03/ch16-cli</code> で戻ってください。</p>
+<p>mise で入れた Node.js では、「グローバル」の場所は <strong>Node.js のバージョンごと</strong>のフォルダです（<code>npm prefix -g</code> で確かめられます）。そのため、mise で別のバージョンに切り替えると <code>hello-cli</code> が見つからなくなります。そのときは、使うバージョンでもう一度 <code>npm link</code> します。</p>
+<div class="note warn"><span class="note-title">注意</span><p><code>sudo npm link</code>、<code>sudo npm install -g</code> はしないでください。mise で入れた Node.js はホームフォルダの中にあるので、<code>sudo</code> は要りません。<code>sudo</code> で入れると、ファイルの持ち主が root になり、後で消せなくなります。</p></div>
+<p>シバン付きのファイルを <code>bin</code> から指すとき、拡張子を <code>.mjs</code> にしておくと、<code>package.json</code> の <code>type</code> に関係なく ES Modules として読まれます。<code>bin</code> のファイルには、実行の許可（<code>chmod +x</code>）も必要です。npm は、インストールするときに <code>bin</code> のファイルへ実行の許可を付けますが、git で管理するときは自分で付けて、許可ごとコミットしておきます（<code>git ls-files -s</code> で <code>100755</code> になっていれば付いています）。</p>
+<h2 id="s3" data-toc="3. 引数を解析する: util.parseArgs">3. 引数を解析する: util.parseArgs</h2>
+<h3 id="s3-1">3.1 process.argv</h3>
+<p><code>process.argv</code> は文字列の配列です。最初の2つは <code>node</code> のパスと、スクリプトのパスです（<a href="#f-samples-hello-cli-bin-hello-mjs">samples/hello-cli/bin/hello.mjs</a> で確かめられます）。自分で使うのは <code>process.argv.slice(2)</code> からです。</p>
+<p>引数を自分で <code>for</code> で読むこともできますが、<code>-abc</code>（<code>-a -b -c</code>）、<code>--due=2026-11-05</code> と <code>--due 2026-11-05</code>、<code>--</code> の後ろ、などの決まりを全部正しく扱うのは大変です。Node.js には <code>util.parseArgs</code> があります（執筆時点では Node.js 18.3 から入り、20 で安定版。<a href="https://nodejs.org/api/util.html#utilparseargsconfig" target="_blank" rel="noopener">https://nodejs.org/api/util.html#utilparseargsconfig</a> ）。</p>
+<h3 id="s3-2">3.2 parseArgs の使い方</h3>
+<div class="try" id="try-s3-2"><p><span class="hands">手を動かす</span><code>args.mjs</code> を作り、オプションがどう解析されるかを見ます（完成形は <a href="#f-samples-args-mjs">samples/args.mjs</a>）。</p><label class="check"><input type="checkbox" data-done="s3-2">やった</label></div>
+<pre class="code js">import { parseArgs } from &#x27;node:util&#x27;;
+
+const options = {
+  shout: { type: &#x27;boolean&#x27;, short: &#x27;s&#x27; },
+  times: { type: &#x27;string&#x27;, short: &#x27;t&#x27;, default: &#x27;1&#x27; },
+};
+
+try {
+  const { values, positionals } = parseArgs({ args: process.argv.slice(2), options, allowPositionals: true });
+  console.log(&#x27;values     :&#x27;, values);
+  console.log(&#x27;positionals:&#x27;, positionals);
+} catch (err) {
+  console.error(&#x27;エラー:&#x27;, err.message);
+  process.exitCode = 2; // 使い方の間違い
+}</pre>
+<div class="sim" data-sim="te-s3-2-1"></div>
+<ul><li><code>values</code> にオプション、<code>positionals</code> にオプションでない引数（位置引数）が入ります。<code>-t 2</code> は <code>--times 2</code> と同じです（<code>short</code>）。</li><li><code>--times</code> の値が <code>&#x27;2&#x27;</code>（文字列）なのに注目してください。数として使うときは、自分で確かめてから <code>Number</code> にします（下の表の <code>type</code>）。</li><li>知らないオプションは例外になるので、<code>try</code>/<code>catch</code> で受け止め、終了コード 2（使い方の間違い）にします。</li></ul>
+<p>もっと多くのオプションを使うサンプルです（中身は読まなくてよい）。<a href="#f-samples-args-demo-mjs">samples/args-demo.mjs</a> の <code>options</code> の部分だけ見せます。</p>
+<pre class="code js">import { parseArgs } from &#x27;node:util&#x27;;
+
+const options = {
+  tag: { type: &#x27;string&#x27;, short: &#x27;t&#x27;, multiple: true }, // 何回でも書ける → 配列
+  due: { type: &#x27;string&#x27; },
+  verbose: { type: &#x27;boolean&#x27;, short: &#x27;v&#x27; },
+  help: { type: &#x27;boolean&#x27;, short: &#x27;h&#x27; },
+  limit: { type: &#x27;string&#x27;, default: &#x27;10&#x27; },
+};
+const { values, positionals } = parseArgs({ args: process.argv.slice(2), options, allowPositionals: true });</pre>
+<div class="sim" data-sim="te-s3-2-2"></div>
+<div class="tbl"><table><tr><th>項目</th><th>説明</th></tr><tr><td><code>type</code></td><td><code>&#x27;string&#x27;</code> か <code>&#x27;boolean&#x27;</code> だけ。数も <code>&#x27;string&#x27;</code> で受け取り、自分で確かめて <code>Number</code> にする</td></tr><tr><td><code>short</code></td><td>1文字の別名（<code>-t</code>）</td></tr><tr><td><code>multiple</code></td><td>何回でも書ける。値は配列</td></tr><tr><td><code>default</code></td><td>書かれなかったときの値</td></tr><tr><td><code>strict</code>（既定 <code>true</code>）</td><td>知らないオプション、値の無い <code>--due</code>、<code>boolean</code> に値を付けた <code>--verbose=x</code> を<strong>エラーにする</strong></td></tr><tr><td><code>allowPositionals</code></td><td>オプションでない引数（位置引数）を許す。<code>strict</code> のときの既定は <code>false</code></td></tr><tr><td><code>--</code></td><td>ここから後ろは、<code>-</code> で始まっていても位置引数</td></tr></table></div>
+<div class="fig" id="pa-lab">
+  <div class="fig-title">試す: args-demo.mjs に、好きな引数を渡す</div>
+  <p class="fig-note">上の <code>args-demo.mjs</code> を、このページで動かします。<code>parseArgs</code> は、Node.js と同じ手順・同じエラーメッセージで動くように書き写したものです（ランダムに作った 40 万通りの引数で、Node.js と同じ結果になることを確かめました）。引数の区切りは空白で、<code>'…'</code> か <code>"…"</code> で囲むと空白を含められます。</p>
+  <div class="row">
+    <label class="pa-cmd" for="pa-in"><code>$ node args-demo.mjs</code></label>
+    <input class="input pa-in" id="pa-in" value="add 牛乳を買う --tag 買い物 -t 急ぎ --due 2026-11-05 -v" autocomplete="off" spellcheck="false">
+  </div>
+  <div class="row" style="margin-top:8px">
+    <button class="chip" data-pa="add 牛乳を買う --tag 買い物 -t 急ぎ --due 2026-11-05 -v">本文の例</button>
+    <button class="chip" data-pa="add -x">add -x</button>
+    <button class="chip" data-pa="add -- --これはオプションではない">-- の後ろ</button>
+    <button class="chip" data-pa="add --due">--due だけ</button>
+    <button class="chip" data-pa="add --verbose=x">--verbose=x</button>
+    <button class="chip" data-pa="add -vh -t急ぎ">-vh -t急ぎ</button>
+    <button class="chip" data-pa="add --due -v">--due -v</button>
+    <button class="chip" data-pa="list --limit 0">--limit 0</button>
+  </div>
+  <pre class="pa-out" id="pa-out" aria-live="polite"></pre>
+</div>
+<p><code>values</code> は <code>Object.prototype</code> を持たない（<code>null prototype</code>）オブジェクトです。<code>--constructor</code> のような名前でも、元からあるプロパティと混ざらないようにするためです。</p>
+<p>数の確かめ方には注意がいります。<code>Number(&#x27;&#x27;)</code> は <code>0</code>、<code>Number(&#x27; 3&#x27;)</code> は <code>3</code>、<code>Number(&#x27;1e2&#x27;)</code> は <code>100</code> です。「1以上の整数」を受け付けるなら、<code>/^[1-9]\d*$/</code> で文字列のまま確かめてから <code>Number</code> にするのが確実です。<code>/^[1-9]\d*$/</code> は「1〜9 の数字で始まり、その後に数字（<code>\d</code>）が0個以上続いて終わる」という<strong>正規表現</strong>（文字の並びの型）で、<code>.test(文字列)</code> で当てはまるかを調べます（練習問題1・5）。</p>
+<h3 id="s3-3">3.3 サブコマンド</h3>
+<p><code>git commit</code>、<code>npm install</code> のように、1つ目の位置引数で動作を変える形を<strong>サブコマンド</strong>と呼びます。<code>parseArgs</code> にはサブコマンドの機能はないので、次のように2段階で解析します。</p>
+<ol><li><code>argv[0]</code> を見てサブコマンドを決める（<code>-</code> で始まっていたら、サブコマンドではない）</li><li>サブコマンドごとに決めた <code>options</code> で、残りを <code>parseArgs</code> する</li></ol>
+<p>こうすると、「<code>done</code> には <code>--tag</code> は使えない」のように、サブコマンドごとに正しくエラーにできます。サブコマンドの名前は、<code>COMMANDS[name]</code> で引く前に <code>Object.hasOwn</code> で確かめます。<code>COMMANDS[&#x27;constructor&#x27;]</code> は、何も書いていなくても <code>Object</code> 関数を返すからです（第11章の練習問題4で見たプロトタイプの話です）。</p>
+<h3 id="s3-4">3.4 --help と --version</h3>
+<p><code>--help</code> はどこに書かれていても（ほかの引数が間違っていても）ヘルプを出し、終了コード 0 で終わるのが親切です。ヘルプは<strong>標準出力</strong>に出します。<code>mycli --help | less</code> で読めるようにするためです（<code>less</code> は、長い文字を1画面ずつ読むコマンド。<code>q</code> で終わります）。使い方の間違いのときに出す短い使い方は、エラーなので標準エラー出力です。</p>
+<p><code>--version</code> は、<code>package.json</code> の <code>version</code> を出すのがふつうです。ES Modules では、次のように JSON を読み込めます（執筆時点では Node.js 22 から安定）。</p>
+<pre class="code js">import pkg from &#x27;../package.json&#x27; with { type: &#x27;json&#x27; };
+console.log(pkg.version);</pre>
+<h2 id="s4" data-toc="4. 標準入力: パイプか、人か">4. 標準入力: パイプか、人か</h2>
+<p><code>process.stdin.isTTY</code> は、標準入力が<strong>端末</strong>（TTY）につながっているときだけ <code>true</code> です。パイプやファイルのときは <code>undefined</code> です（<code>false</code> ではありません）。</p>
+<div class="try" id="try-s4"><p><span class="hands">手を動かす</span><code>read-stdin.mjs</code> を作り、パイプで渡された文字を全部読みます（完成形は <a href="#f-samples-read-stdin-mjs">samples/read-stdin.mjs</a>）。</p><label class="check"><input type="checkbox" data-done="s4">やった</label></div>
+<pre class="code js">if (process.stdin.isTTY) {
+  // 端末から直接打たれている（パイプでもファイルでもない）
+  console.error(&#x27;使い方: printf &quot;...\\n&quot; | node read-stdin.mjs（パイプで渡してください）&#x27;);
+  process.exitCode = 2;
+} else {
+  const chunks = [];
+  for await (const chunk of process.stdin) {
+    chunks.push(chunk); // Buffer のまま集める
+  }
+  const text = Buffer.concat(chunks).toString(&#x27;utf8&#x27;);
+  const lines = text.split(&#x27;\n&#x27;).filter((line) =&gt; line !== &#x27;&#x27;);
+  console.log(`${lines.length} 行を読みました。最初の行: ${lines[0]}`);
+}</pre>
+<div class="sim" data-sim="te-s4-1"></div>
+<ul><li><code>printf</code> は、文字を出すコマンドです。<code>\n</code> を改行にしてくれます。<code>|</code>（パイプ）で、その出力を <code>read-stdin.mjs</code> の標準入力に渡しています。</li><li><code>for await</code> で、標準入力のチャンク（届くかたまり）を1つずつ受け取ります。入力が終わると、ループが終わります。</li><li>パイプを付けずに動かすと、標準入力は端末なので、使い方を出して終わります。</li></ul>
+<p>端末なら質問し、パイプなら全部読む、と振る舞いを変えるサンプルです（中身は読まなくてよい）。</p>
+<div class="sim" data-sim="te-s4-2"></div>
+<ul><li>パイプから全部読むときは、チャンクを <code>Buffer</code> のまま集めて、最後に <code>Buffer.concat(...).toString(&#x27;utf8&#x27;)</code> にします。チャンクごとに文字列にすると、境目で文字が壊れます（第15章6節）。行ごとに処理するなら <code>readline</code> に任せます（第15章7.4節）。</li><li>人に質問するときは <code>readline/promises</code> の <code>question</code> を使い、質問は<strong>標準エラー出力</strong>に出します（<code>createInterface({ input: process.stdin, output: process.stderr })</code>）。<code>node stdin-demo.mjs &gt; out.txt</code> としても質問が画面に見えます。</li><li>端末でないのに質問してはいけません。<code>echo y | mycli rm --all</code> のように、パイプから「はい」が流れてくると、確かめたことになりません。端末でなければ断り、<code>--yes</code> を付けたときだけ進めます（練習問題6）。</li></ul>
+<p><code>Ctrl+D</code> は「入力の終わり」（EOF）、<code>Ctrl+C</code> は「止めて」（SIGINT）です。質問の途中で押されたときにどうするか（止まったまま待ち続けないか）も、決めておく必要があります（練習問題6）。</p>
+<h2 id="s5" data-toc="5. 標準出力と標準エラー出力、色">5. 標準出力と標準エラー出力、色</h2>
+<h3 id="s5-1">5.1 どちらに出すか</h3>
+<div class="tbl"><table><tr><th>出すもの</th><th>出す先</th><th>Node.js</th></tr><tr><td>結果（一覧、検索の結果、JSON）</td><td>標準出力</td><td><code>console.log</code>、<code>process.stdout.write</code></td></tr><tr><td>エラー、警告</td><td>標準エラー出力</td><td><code>console.error</code>、<code>console.warn</code></td></tr><tr><td>進み具合（<code>3/10 件</code>）、質問、「完了しました」</td><td>標準エラー出力</td><td><code>console.error</code>、<code>process.stderr.write</code></td></tr></table></div>
+<p>迷ったら「<code>&gt; out.txt</code> したときに、ファイルに入ってほしいか」で決めます。</p>
+<div class="try" id="try-s5-1"><p><span class="hands">手を動かす</span><code>out-err.mjs</code> を作り、結果と進み具合を出し分けます（完成形は <a href="#f-samples-out-err-mjs">samples/out-err.mjs</a>）。</p><label class="check"><input type="checkbox" data-done="s5-1">やった</label></div>
+<pre class="code js">const fruits = [&#x27;りんご&#x27;, &#x27;みかん&#x27;, &#x27;ぶどう&#x27;];
+for (const [i, fruit] of fruits.entries()) {
+  console.error(`処理中… ${i + 1}/${fruits.length}`); // 進み具合 → 標準エラー出力
+  console.log(fruit); // 結果 → 標準出力
+}
+console.error(&#x27;完了しました&#x27;);</pre>
+<div class="sim" data-sim="te-s5-1-1"></div>
+<ul><li><code>&gt; result.txt</code> は標準出力だけをファイルに入れます。進み具合は画面に残り、ファイルには結果だけが入りました。</li><li><code>2&gt; /dev/null</code> は、標準エラー出力（2番）を捨てます。<code>/dev/null</code> は、書いたものを捨てる特別なファイルです。</li><li><code>cat</code> はファイルの中身を表示し、<code>rm</code> はファイルを消すコマンドです。</li></ul>
+<div class="fig" id="rd-lab">
+  <div class="fig-title">試す: 標準出力（1）と標準エラー出力（2）は、どこへ行くか</div>
+  <p class="fig-note"><code>out-err.mjs</code> を、3つの書き方で動かします。コマンドを選んで <strong>▶ 動かす</strong> を押すと、出した順に、1行ずつ行き先へ届きます。</p>
+  <div class="row" role="group" aria-label="コマンド" id="rd-cmds">
+    <button class="btn" data-rd="0" aria-pressed="true"><code>node out-err.mjs</code></button>
+    <button class="btn" data-rd="1"><code>node out-err.mjs &gt; result.txt</code></button>
+    <button class="btn" data-rd="2"><code>node out-err.mjs 2&gt; /dev/null</code></button>
+    <button class="btn primary" id="rd-go">▶ 動かす</button>
+  </div>
+  <div class="rd">
+    <div class="rd-prog"><b>out-err.mjs</b>
+      <div class="rd-fd o">1 標準出力 → <span id="rd-to1">画面</span></div>
+      <div class="rd-fd e">2 標準エラー出力 → <span id="rd-to2">画面</span></div>
+    </div>
+    <div class="rd-dests">
+      <div class="rd-dest" id="rd-screen"><div class="rd-h">画面（端末）</div><div class="rd-lines"></div></div>
+      <div class="rd-dest" id="rd-file"><div class="rd-h">result.txt</div><div class="rd-lines"></div></div>
+      <div class="rd-dest" id="rd-null"><div class="rd-h">/dev/null（捨てる）</div><div class="rd-lines"></div></div>
+    </div>
+  </div>
+</div>
+<p>練習問題4で、リダイレクトとパイプの組み合わせを予想します。</p>
+<h3 id="s5-2">5.2 色を付ける</h3>
+<p>端末の文字の色は、<strong>ANSI エスケープシーケンス</strong>という、目に見えない制御文字で付けます（<code>\x1b[31m</code> で赤、<code>\x1b[39m</code> で元の色）。Node.js では <code>util.styleText</code> を使います（第15章8.1節）。</p>
+<div class="sim" data-sim="te-s5-2-1"></div>
+<p>色の制御文字がファイルやパイプに入ると、<code>grep</code> で探せない、<code>wc -c</code> が合わない、ログが読みにくい、などの問題が起きます。そのため、色は<strong>端末に出すときだけ</strong>付けます。<code>styleText</code> は、既定で出力先が端末かを確かめて、端末でなければ色を付けません。さらに、次の環境変数も見ます。</p>
+<div class="tbl"><table><tr><th>環境変数</th><th>意味</th></tr><tr><td><code>NO_COLOR</code>（空でない値）</td><td>色を付けない。利用者が決める共通の約束（<a href="https://no-color.org/" target="_blank" rel="noopener">https://no-color.org/</a> ）</td></tr><tr><td><code>FORCE_COLOR</code>（<code>1</code>・<code>2</code>・<code>3</code>）</td><td>端末でなくても色を付ける。CI のログに色を付けたいときなど</td></tr></table></div>
+<p><code>grep --color=auto|always|never</code> のように、利用者が選べるオプションを用意することもあります。<code>auto</code> は「端末なら色を付ける」です（練習問題8）。</p>
+<p><code>styleText(format, text, { stream })</code> の <code>stream</code> には、<strong>実際に書く先</strong>を渡します。既定は <code>process.stdout</code> です。標準エラー出力に書く文字なら <code>{ stream: process.stderr }</code> です。<code>stdout</code> だけをファイルにリダイレクトしたとき、<code>stderr</code> はまだ端末だからです。</p>
+<h2 id="s6" data-toc="6. 終了コードと process.exit()">6. 終了コードと process.exit()</h2>
+<h3 id="s6-1">6.1 exit は出力を捨てることがある</h3>
+<p><a href="#f-samples-exit-demo-mjs">samples/exit-demo.mjs</a> は、10,000,000 バイトを書いてから、終わり方を変えます（中身は読まなくてよい）。<code>wc -c</code> は、受け取ったバイト数を数えるコマンドです。</p>
+<div class="sim" data-sim="te-s6-1-1"></div>
+<p><code>process.exit()</code> は<strong>その場で</strong>プロセスを終えます。Mac や Linux では、パイプへの書き込みは非同期で行われるので（<a href="https://nodejs.org/api/process.html#a-note-on-process-io" target="_blank" rel="noopener">https://nodejs.org/api/process.html#a-note-on-process-io</a> ）、まだ書けていない分は捨てられます。パイプの大きさ（64KB）の分だけが届いたのが <code>65536</code> です。ファイルへの書き込みは同期なので切れません。「端末やファイルでは動くのに、パイプにつなぐと切れる」という、見つけにくいバグになります。</p>
+<div class="fig stepper" id="exit-fig">
+  <div class="fig-title"><span>exitCode と exit() で、パイプの先に届く量が変わる</span><span class="steps"></span></div>
+  <div class="xt">
+    <div class="xt-row">
+      <div class="xt-h"><code>process.exitCode = 3</code></div>
+      <div class="xt-flow">
+        <div class="xt-box"><span class="xt-l">Node.js の中で待つ分</span>
+          <b data-only="0 1">9,934,464</b><b data-only="2">3,000,000</b><b data-only="3">0</b></div>
+        <span class="xt-arrow">→</span>
+        <div class="xt-box pipe"><span class="xt-l">パイプ（64KB）</span><b data-only="0 1 2">65,536</b><b data-only="3">0</b></div>
+        <span class="xt-arrow">→</span>
+        <div class="xt-box"><span class="xt-l"><code>wc -c</code> が受け取った</span>
+          <b data-only="0 1">0</b><b data-only="2">6,934,464</b><b class="ok" data-only="3">10,000,000</b></div>
+      </div>
+      <div class="xt-note" data-only="2">スクリプトの最後まで来たが、まだ書く物があるので終わらない</div>
+      <div class="xt-note ok" data-only="3">全部書けたので、自然に終わる（終了コード 3）</div>
+    </div>
+    <div class="xt-row">
+      <div class="xt-h"><code>process.exit(3)</code></div>
+      <div class="xt-flow">
+        <div class="xt-box"><span class="xt-l">Node.js の中で待つ分</span>
+          <b data-only="0 1">9,934,464</b><b class="bad" data-only="2 3">捨てられた</b></div>
+        <span class="xt-arrow">→</span>
+        <div class="xt-box pipe"><span class="xt-l">パイプ（64KB）</span><b data-only="0 1 2">65,536</b><b data-only="3">0</b></div>
+        <span class="xt-arrow">→</span>
+        <div class="xt-box"><span class="xt-l"><code>wc -c</code> が受け取った</span>
+          <b data-only="0 1 2">0</b><b class="bad" data-only="3">65,536</b></div>
+      </div>
+      <div class="xt-note bad" data-only="2">その場でプロセスが終わる（終了コード 3）</div>
+    </div>
+  </div>
+  <div class="caption"></div>
+  <ol class="caps" hidden>
+    <li>番号のボタンで進めます。<code>exit-demo.mjs</code> は 10,000,000 バイトを書いてから、2つの終わり方をします（数は説明のためにそろえたものです）。</li>
+    <li>① <code>write()</code> で 10,000,000 バイトを書きます。パイプには 64KB（65,536 バイト）しか入らないので、残りは Node.js の中で待ちます。パイプへの書き込みは非同期だからです。</li>
+    <li>② ここで終わり方が分かれます。<code>exitCode</code> は「終わるときのコードを決めておく」だけなので、待っている分を書き続けます。<code>exit()</code> は、その場でプロセスを終えるので、待っていた分は捨てられます。</li>
+    <li>③ <code>wc -c</code> が読み終わります。<code>exitCode</code> の側には 10,000,000 バイトが全部届き、<code>exit()</code> の側にはパイプに入っていた 65,536 バイトだけが届きました。本文の出力と同じです。</li>
+  </ol>
+</div>
+<div class="tbl"><table><tr><th>書き方</th><th>意味</th><th>使う場面</th></tr><tr><td><code>process.exitCode = 1</code></td><td>終了コードを決めておく。やることが無くなったら自然に終わる</td><td><strong>ふつうはこれ</strong></td></tr><tr><td><code>process.exit(1)</code></td><td>すぐに終わる。待っている出力、タイマー、<code>finally</code> は捨てる</td><td>何も書いていない最初のうち、2回目の <code>Ctrl+C</code>、EPIPE を受けた後</td></tr></table></div>
+<p>Python の <code>sys.exit()</code> は例外（<code>SystemExit</code>）を投げるだけなので、<code>finally</code> も動き、<strong>バッファ</strong>（書き出す前の出力を溜めておく場所）の中身も書き出されます。Node.js の <code>process.exit()</code> はそれとは違い、本当にその場で止まります。</p>
+<h3 id="s6-2">6.2 終了コードの一覧</h3>
+<div class="tbl"><table><tr><th>コード</th><th>意味</th><th>誰が決めるか</th></tr><tr><td>0</td><td>成功</td><td>自分</td></tr><tr><td>1</td><td>失敗（ふつうのエラー）</td><td>自分。捕まえていない例外でも Node.js が 1 にする</td></tr><tr><td>2</td><td>使い方の間違い</td><td>自分（慣習）</td></tr><tr><td>13</td><td>終わっていない top-level await がある</td><td>Node.js</td></tr><tr><td>130</td><td><code>Ctrl+C</code>（SIGINT）で止まった（128 + 2）</td><td>シェル。自分で受け取ったときも、これにそろえる</td></tr><tr><td>143</td><td>SIGTERM で止まった（128 + 15）</td><td>同上</td></tr></table></div>
+<p>シグナルで止まったプロセスの終了コードを、シェルは「128 + シグナルの番号」で表します（<code>kill -l</code> で番号の一覧が見られます）。</p>
+<h3 id="s6-3">6.3 パイプの終了コード</h3>
+<p><code>a | b</code> の <code>$?</code> は、<strong>最後の</strong> <code>b</code> の終了コードです。<code>a</code> が失敗しても、<code>b</code> が成功すれば 0 です。前のコマンドの終了コードは、zsh では <code>$pipestatus</code>、bash では <code>${PIPESTATUS[@]}</code> で見られます。bash のスクリプトで <code>set -o pipefail</code> を書くのは、パイプのどこかで失敗したら失敗にするためです（この教材の確認スクリプトにも書いてあります）。</p>
+<h2 id="s7" data-toc="7. EPIPE: 読む人が先にいなくなった">7. EPIPE: 読む人が先にいなくなった</h2>
+<p><code>head -3</code> は、最初の3行だけを出すコマンドです。<code>mycli | head -3</code> では、<code>head</code> は3行読んだら終わり、パイプを閉じます。その後に <code>mycli</code> が書こうとすると、OS が <strong>EPIPE</strong>（Broken pipe）を返します。</p>
+<div class="sim" data-sim="te-s7-1"></div>
+<p><code>process.stdout</code> は Stream です。Stream のエラーは <code>&#x27;error&#x27;</code> イベントで届き、リスナーが無いと例外になります（第15章5節）。C や Python のコマンドは、ふつう <strong>SIGPIPE</strong> というシグナルで静かに終わりますが、Node.js は SIGPIPE を無視する設定で動くので、EPIPE がエラーとして届きます。</p>
+<p>直し方は、<code>process.stdout</code> の <code>&#x27;error&#x27;</code> を受け取って、EPIPE なら静かに終わることです。</p>
+<pre class="code js">process.stdout.on(&#x27;error&#x27;, (err) =&gt; {
+  if (err.code === &#x27;EPIPE&#x27;) process.exit(0); // 読む人がいない。もう書けないので exit で良い
+  throw err;
+});</pre>
+<p><code>console.log</code> だけで書いているときは、EPIPE で落ちないことがあります（<code>console</code> は書き込みのエラーを無視します）。ただし、<code>console.log</code> は背圧（第15章7.3節）を気にせずにメモリに溜め続けるので、大きな出力には向きません。大きな出力を <code>process.stdout.write</code> と <code>&#x27;drain&#x27;</code> で書くなら、EPIPE の処理も一緒に書きます（練習問題8）。</p>
+<h2 id="s8" data-toc="8. シグナル: Ctrl+C で止められたとき">8. シグナル: Ctrl+C で止められたとき</h2>
+<h3 id="s8-1">8.1 シグナルを受け取る</h3>
+<p><strong>シグナル</strong>は、OS がプロセスに送る短い知らせです。動いているプロセスには、それぞれ番号（<strong>PID</strong>、プロセス ID）が付いていて、<code>kill &lt;PID&gt;</code> のように番号を指定してシグナルを送ります。</p>
+<div class="tbl"><table><tr><th>シグナル</th><th>番号</th><th>送られるとき</th><th>受け取れるか</th></tr><tr><td>SIGINT</td><td>2</td><td>端末で <code>Ctrl+C</code></td><td>受け取れる</td></tr><tr><td>SIGTERM</td><td>15</td><td><code>kill &lt;PID&gt;</code>（既定）。サーバを止めるとき（第12部の Docker もこれ）</td><td>受け取れる</td></tr><tr><td>SIGKILL</td><td>9</td><td><code>kill -9 &lt;PID&gt;</code></td><td><strong>受け取れない</strong>。すぐに止まる</td></tr><tr><td>SIGHUP</td><td>1</td><td>端末のウィンドウを閉じた</td><td>受け取れる</td></tr></table></div>
+<p>受け取らなければ、Node.js は SIGINT・SIGTERM ですぐに終わります。書きかけのファイルはそのまま残ります。<code>process.on(&#x27;SIGINT&#x27;, ...)</code> を書くと、自分で受け取れます。受け取った後は、<strong>自分で終わらせる</strong>必要があります（何もしないと、<code>Ctrl+C</code> が効かなくなります）。</p>
+<div class="try" id="try-s8-1"><p><span class="hands">手を動かす</span><code>stop-me.mjs</code> を作り、Ctrl+C を受け取ってから終わります（完成形は <a href="#f-samples-stop-me-mjs">samples/stop-me.mjs</a>）。</p><label class="check"><input type="checkbox" data-done="s8-1">やった</label></div>
+<pre class="code js">let count = 0;
+const timer = setInterval(() =&gt; console.log(`作業中… ${++count}`), 500);
+
+let stopping = false;
+process.on(&#x27;SIGINT&#x27;, () =&gt; {
+  if (stopping) process.exit(130); // 2回目の Ctrl+C: すぐに終わる
+  stopping = true;
+  console.error(&#x27;\nCtrl+C を受け取った。片付けてから終わる…&#x27;);
+  clearInterval(timer); // 新しい仕事を始めない
+  setTimeout(() =&gt; {
+    console.error(&#x27;片付けが終わった&#x27;);
+    process.exitCode = 130; // 128 + 2（SIGINT の番号）
+  }, 1000);
+});</pre>
+<div class="sim" data-sim="te-s8-1-1"></div>
+<div class="fig" id="sig-lab">
+  <div class="fig-title">試す: stop-me.mjs に Ctrl+C を送る</div>
+  <p class="fig-note">このページの中に、小さな <code>process</code>（<code>on('SIGINT')</code>・<code>exit()</code>・<code>exitCode</code>、タイマーが無くなったら終わる）を用意した<strong>模型</strong>です。▶ 動かす の後に <strong>Ctrl+C</strong> を押してください。1回押す、素早く2回押す、<code>clearInterval(timer);</code> の行を消して押す、<code>process.on</code> の部分を全部消して押す、を比べてください。</p>
+  <div class="sig">
+    <div class="sig-head">
+      <button type="button" class="btn primary" id="sig-run">▶ 動かす</button>
+      <button type="button" class="btn" id="sig-int" disabled>Ctrl+C</button>
+      <button type="button" class="btn" id="sig-undo">元に戻す</button>
+    </div>
+    <textarea id="sig-code" class="sig-ta" spellcheck="false" aria-label="stop-me.mjs のコード">let count = 0;
+const timer = setInterval(() =&gt; console.log(`作業中… ${++count}`), 500);
+
+let stopping = false;
+process.on('SIGINT', () =&gt; {
+  if (stopping) process.exit(130); // 2回目の Ctrl+C: すぐに終わる
+  stopping = true;
+  console.error('\nCtrl+C を受け取った。片付けてから終わる…');
+  clearInterval(timer); // 新しい仕事を始めない
+  setTimeout(() =&gt; {
+    console.error('片付けが終わった');
+    process.exitCode = 130; // 128 + 2（SIGINT の番号）
+  }, 1000);
+});</textarea>
+    <div class="runner-out sig-out" id="sig-out" aria-live="polite"></div>
+  </div>
+</div>
+<ul><li><code>Ctrl+C</code> を押すと、すぐには止まらず、1秒後に「片付けが終わった」と出て終わります。</li><li><code>process.on(&#x27;SIGINT&#x27;, ...)</code> の中の <code>clearInterval(timer)</code> を消して試すと、Ctrl+C を押しても「作業中…」が止まりません。リスナーを書いたら、止めるのは自分の仕事です（止まらなくなったら、Ctrl+C をもう1回押します）。試したら元に戻してください。</li></ul>
+<p>SIGTERM も受け取り、一時ファイルを片付けるサンプルです（中身は読まなくてよい）。<a href="#f-samples-signal-demo-mjs">samples/signal-demo.mjs</a> の要点だけ見せます。</p>
+<pre class="code js">let stopping = false;
+function shutdown(signal, code) {
+  if (stopping) process.exit(code);   // 2回目: すぐに終わる
+  stopping = true;
+  clearInterval(timer);               // 新しい仕事を始めない
+  setTimeout(() =&gt; {                  // 片付け（本物なら、書きかけのファイルを消す、接続を閉じる）
+    fs.rmSync(tmp, { force: true });
+    process.exitCode = code;          // 128 + シグナルの番号
+  }, 500);
+}
+process.on(&#x27;SIGINT&#x27;, () =&gt; shutdown(&#x27;SIGINT&#x27;, 130));
+process.on(&#x27;SIGTERM&#x27;, () =&gt; shutdown(&#x27;SIGTERM&#x27;, 143));</pre>
+<div class="sim" data-sim="te-s8-1-2"></div>
+<h3 id="s8-2">8.2 安全に止めるための決まり</h3>
+<ul><li>シグナルのリスナーでは「止める」という印を付けるだけにし、実際に止めるのは仕事の切れ目にする。仕事の途中で止めると、データが中途半端になる</li><li>書き出しは一時ファイルに書いて、最後に <code>rename</code> する（第15章3.4節）。途中で止めたら一時ファイルを消すだけで、元のファイルは変わらない</li><li>片付けに時間がかかるとき、<strong>2回目の <code>Ctrl+C</code> ではすぐに終わる</strong>。利用者が「固まった」と思って何度も押すため</li><li>終了コードは 130（SIGINT）、143（SIGTERM）にそろえる。呼び出した側（シェル、CI）が「止められた」と分かる</li></ul>
+<p>練習問題3のカウントダウンでこの形を使い、練習問題9で、時間のかかる書き出しに組み込みます。同じ考え方は、第4部でサーバを止めるとき（受け付けをやめ、処理中のリクエストを終えてから終わる）にも使います。</p>
+<h2 id="s9" data-toc="9. 設定: どこから読み、どれを優先するか">9. 設定: どこから読み、どれを優先するか</h2>
+<p>CLI の設定は、いくつかの場所から読み、<strong>重ねて</strong>使います。後ろのものほど強い（上書きする）のが一般的です。</p>
+<div class="fig" id="cfg-lab">
+  <div class="fig-title">試す: 4つの場所の設定を重ねる（右・下ほど強い）</div>
+  <p class="fig-note">下の <code>config-demo.mjs</code> と同じ重ね方（<code>{ ...defaults, ...fromFile, ...fromEnv, ...fromArgs }</code>）です。印を付けたり外したりして、結果のそれぞれの値が、どこから来たかを見てください。</p>
+  <div class="cfg">
+    <div class="cfg-col" data-layer="defaults"><div class="cfg-h">既定の値</div>
+      <div class="cfg-v">editor: <code>'vi'</code></div><div class="cfg-v">dir: <code>'/Users/alice/memos'</code></div><div class="cfg-v">color: <code>true</code></div></div>
+    <div class="cfg-lt">&lt;</div>
+    <div class="cfg-col" data-layer="fromFile"><div class="cfg-h">設定ファイル</div>
+      <label class="cfg-v"><input type="checkbox" data-cfg="file-editor" checked> <code>{"editor":"code --wait"}</code></label></div>
+    <div class="cfg-lt">&lt;</div>
+    <div class="cfg-col" data-layer="fromEnv"><div class="cfg-h">環境変数</div>
+      <label class="cfg-v"><input type="checkbox" data-cfg="env-editor" checked> <code>DEMO_EDITOR=nano</code></label>
+      <label class="cfg-v"><input type="checkbox" data-cfg="env-color"> <code>NO_COLOR=1</code></label></div>
+    <div class="cfg-lt">&lt;</div>
+    <div class="cfg-col" data-layer="fromArgs"><div class="cfg-h">コマンドラインの引数</div>
+      <label class="cfg-v"><input type="checkbox" data-cfg="arg-dir" checked> <code>--dir /tmp/m</code></label>
+      <label class="cfg-v"><input type="checkbox" data-cfg="arg-editor"> <code>--editor vim</code></label></div>
+  </div>
+  <pre class="cfg-cmd" id="cfg-cmd"></pre>
+  <table class="cfg-res" id="cfg-res"></table>
+</div>
+<p>その場で書いたもの（引数）ほど「今回だけこうしたい」という強い意思なので、優先します。<a href="#f-samples-config-demo-mjs">samples/config-demo.mjs</a> で確かめられます（中身は読まなくてよい）。</p>
+<div class="sim" data-sim="te-s9-1"></div>
+<h3 id="s9-1">9.1 設定ファイルの場所: XDG Base Directory</h3>
+<p>設定ファイルを <code>~/.myclirc</code> のようにホームフォルダの直下に置くと、ホームフォルダが散らかります。最近の CLI の多くは、<strong>XDG Base Directory</strong> という決まりに従い、<code>~/.config/&lt;アプリの名前&gt;/</code> に置きます（git の <code>~/.config/git/config</code>、mise の <code>~/.config/mise/config.toml</code> など）。</p>
+<div class="tbl"><table><tr><th>環境変数</th><th>設定されていないとき</th><th>置くもの</th></tr><tr><td><code>XDG_CONFIG_HOME</code></td><td><code>~/.config</code></td><td>設定</td></tr><tr><td><code>XDG_DATA_HOME</code></td><td><code>~/.local/share</code></td><td>データ（mise の Node.js もここ）</td></tr><tr><td><code>XDG_STATE_HOME</code></td><td><code>~/.local/state</code></td><td>履歴など</td></tr><tr><td><code>XDG_CACHE_HOME</code></td><td><code>~/.cache</code></td><td>消してもよいキャッシュ</td></tr></table></div>
+<p>この決まりでは、<code>XDG_CONFIG_HOME</code> が相対パスなら無視します（<a href="https://specifications.freedesktop.org/basedir-spec/latest/" target="_blank" rel="noopener">https://specifications.freedesktop.org/basedir-spec/latest/</a> ）。Mac の決まりは <code>~/Library/Application Support/</code> ですが、CLI ではこちらがよく使われます。</p>
+<h3 id="s9-2">9.2 よく使う環境変数</h3>
+<div class="tbl"><table><tr><th>環境変数</th><th>意味</th></tr><tr><td><code>EDITOR</code>・<code>VISUAL</code></td><td>利用者が使いたいエディタ（<code>git commit</code> が開くもの）。<code>VISUAL</code> を先に見るのが慣習</td></tr><tr><td><code>NO_COLOR</code>・<code>FORCE_COLOR</code></td><td>色（5.2節）</td></tr><tr><td><code>HOME</code></td><td>ホームフォルダ。<code>os.homedir()</code> はこれを見る</td></tr><tr><td><code>CI</code></td><td>CI の中で動いている。質問しない、色を変える、などの判断に使われる</td></tr></table></div>
+<h3 id="s9-3">9.3 気をつけること</h3>
+<ul><li>設定ファイルが<strong>無い</strong>のは普通のこと（エラーにしない）。<strong>壊れている</strong>のはエラーにし、どのファイルの何が悪いかを書く</li><li>空の環境変数（<code>EDITOR=</code>）は「設定されていない」と扱うことが多い</li><li>設定ファイルの中の相対パスは、「どこから」の相対かを決めておく（ふつうは設定ファイルのあるフォルダから）</li><li><code>~</code> を展開するのはシェルです。<code>&quot;~/memos&quot;</code> と引用符で囲んだ値や、設定ファイルの中の <code>~</code> は、自分で展開する必要があります</li><li>「どの値がどこから来たか」を見せるコマンド（<code>git config --show-origin</code> のようなもの）があると、利用者が困ったときに調べやすい</li></ul>
+<p>練習問題7で、成果物の <code>memo</code> コマンドで使う設定の読み込みを作ります。</p>
+<h2 id="s10" data-toc="10. CLI をテストする">10. CLI をテストする</h2>
+<p>関数を <code>import</code> してテストするだけでは、終了コード、標準出力と標準エラー出力の分け方、標準入力の読み方は確かめられません。CLI は<strong>子プロセスとして起動して</strong>、外から確かめます。<a href="#f-samples-cli-test-demo-count-test-mjs">samples/cli-test-demo/count.test.mjs</a>:</p>
+<pre class="code js">function run(args, { input, cwd, env } = {}) {
+  return new Promise((resolve, reject) =&gt; {
+    const child = spawn(process.execPath, [CLI, ...args], {
+      cwd,
+      env: { PATH: process.env.PATH, HOME: cwd ?? os.tmpdir(), NO_COLOR: &#x27;1&#x27;, ...env },
+    });
+    let stdout = &#x27;&#x27;;
+    let stderr = &#x27;&#x27;;
+    child.stdout.setEncoding(&#x27;utf8&#x27;).on(&#x27;data&#x27;, (s) =&gt; (stdout += s));
+    child.stderr.setEncoding(&#x27;utf8&#x27;).on(&#x27;data&#x27;, (s) =&gt; (stderr += s));
+    child.on(&#x27;error&#x27;, reject);
+    child.on(&#x27;close&#x27;, (code, signal) =&gt; resolve({ code, signal, stdout, stderr }));
+    child.stdin.end(input ?? &#x27;&#x27;);
+  });
+}
+
+test(&#x27;無いファイルは stderr に出して、終了コード 1。残りは続ける&#x27;, async () =&gt; {
+  // ...
+  const r = await run([&#x27;nai.txt&#x27;, &#x27;a.txt&#x27;], { cwd: dir });
+  assert.equal(r.code, 1);
+  assert.equal(r.stdout, &#x27;1\ta.txt\n&#x27;);
+  assert.match(r.stderr, /nai\.txt: ファイルがありません/);
+});</pre>
+<div class="tbl"><table><tr><th>工夫</th><th>理由</th></tr><tr><td><code>process.execPath</code> で起動する</td><td>テストを動かしているのと同じ <code>node</code> を使う。PATH の中の別のバージョンを使わない</td></tr><tr><td><code>env</code> を必要なものだけにする。<code>HOME</code> を一時フォルダにする</td><td>自分の Mac の設定ファイル（<code>~/.config/...</code>）や環境変数でテストの結果が変わらない</td></tr><tr><td>テストごとに <code>mkdtemp</code> で作業フォルダを作り、終わったら消す</td><td>テストどうしが影響しない。教材のフォルダを汚さない</td></tr><tr><td>標準入力を必ず <code>end()</code> する</td><td>閉じないと、CLI が入力を待ち続けてテストが終わらない</td></tr><tr><td>結果は <code>code</code>・<code>stdout</code>・<code>stderr</code> をまとめて確かめる</td><td>「stdout は空で、stderr にメッセージ」のような分け方もテストになる</td></tr></table></div>
+<div class="sim" data-sim="te-s10-1"></div>
+<p>子プロセスの起動には毎回 30〜50ms ほどかかります。細かい場合分け（引数の解析など）は関数として <code>import</code> してテストし、外からのテストは「つなぎ目」の確認に絞ると、テストが速く保てます（練習問題5〜7は関数のテスト、1〜3と8・9は外からのテストです）。テストの考え方は第11部で詳しく学びます。</p>
+<h2 id="s11" data-toc="11. Python との対応">11. Python との対応</h2>
+<div class="tbl"><table><tr><th>やりたいこと</th><th>Python</th><th>Node.js</th></tr><tr><td>引数</td><td><code>sys.argv</code>、<code>argparse</code>、click、typer</td><td><code>process.argv</code>、<code>util.parseArgs</code>（npm には commander、yargs）</td></tr><tr><td>サブコマンド</td><td><code>add_subparsers()</code>、<code>@click.group()</code></td><td>自分で2段階に解析する（3.3節）</td></tr><tr><td>標準入力</td><td><code>sys.stdin.read()</code>、<code>for line in sys.stdin</code></td><td><code>for await (const chunk of process.stdin)</code>、<code>readline</code></td></tr><tr><td>端末か</td><td><code>sys.stdin.isatty()</code></td><td><code>process.stdin.isTTY</code></td></tr><tr><td>質問</td><td><code>input()</code>、<code>click.confirm()</code></td><td><code>readline/promises</code> の <code>question</code></td></tr><tr><td>標準エラー出力</td><td><code>print(..., file=sys.stderr)</code></td><td><code>console.error</code></td></tr><tr><td>色</td><td><code>click.style()</code>、rich</td><td><code>util.styleText</code></td></tr><tr><td>終了コード</td><td><code>sys.exit(2)</code>（例外を投げるだけ）</td><td><code>process.exitCode = 2</code>（<code>process.exit</code> はその場で止まる）</td></tr><tr><td>シグナル</td><td><code>signal.signal(SIGTERM, handler)</code>、<code>KeyboardInterrupt</code></td><td><code>process.on(&#x27;SIGTERM&#x27;, ...)</code></td></tr><tr><td>コマンドにする</td><td><code>pyproject.toml</code> の <code>[project.scripts]</code> + <code>pip install -e .</code></td><td><code>package.json</code> の <code>bin</code> + <code>npm link</code></td></tr><tr><td>テスト</td><td><code>subprocess.run</code>、click の <code>CliRunner</code></td><td><code>child_process.spawn</code>、<code>execFile</code></td></tr></table></div>
+<p>Python では <code>Ctrl+C</code> が <code>KeyboardInterrupt</code> という例外になるので、<code>try</code>/<code>finally</code> で片付けられます。Node.js では例外にはならず、シグナルのイベントとして届きます。<code>finally</code> は動かないので、片付けはシグナルのリスナーから始めます。</p>
+<h2 id="summary" data-toc="まとめ">まとめ</h2>
+<ul><li>標準出力には結果だけ。エラー・進み具合・質問は標準エラー出力。成否は終了コード（0 成功、1 失敗、2 使い方の間違い）で伝える。</li><li>シバン（<code>#!/usr/bin/env node</code>）、<code>chmod +x</code>、<code>package.json</code> の <code>bin</code> でコマンドになる。開発中は <code>npm link</code> で自分の Mac に入れる。</li><li>引数は <code>util.parseArgs</code>（<code>strict</code>）で解析する。サブコマンドは2段階で解析し、数や日付は自分で確かめる。</li><li>端末かどうか（<code>isTTY</code>）で振る舞いを変える。端末でなければ色を付けない・質問しない。<code>NO_COLOR</code> を守る。</li><li><code>process.exit()</code> はパイプへの出力を捨てることがある。ふつうは <code>process.exitCode</code> を使う。<code>| head</code> の EPIPE は受け取って静かに終わる。</li><li>シグナルを受け取ったら印を付け、仕事の切れ目で片付けて 130・143 で終わる。2回目はすぐに終わる。</li><li>設定は「既定 &lt; 設定ファイル（XDG） &lt; 環境変数 &lt; 引数」の順に重ねる。CLI のテストは子プロセスとして起動し、環境を切り離して行う。</li></ul>
+<h2 id="practice" data-toc="練習問題へ">練習問題</h2>
+<p><a href="#exercises">exercises/README.md</a> に9問あります（基本4問・応用3問・発展2問）。解答は <a href="#exercises">solutions/README.md</a> です。
+この章の内容を使って、第3部の成果物 <a href="../../project-memo-cli/html/index.html">project-memo-cli</a> を作ります。</p>
+<h2 id="refs" data-toc="参考資料">参考資料</h2>
+<ul><li>Node.js「util.parseArgs」: <a href="https://nodejs.org/api/util.html#utilparseargsconfig" target="_blank" rel="noopener">https://nodejs.org/api/util.html#utilparseargsconfig</a></li><li>Node.js「util.styleText」: <a href="https://nodejs.org/api/util.html#utilstyletextformat-text-options" target="_blank" rel="noopener">https://nodejs.org/api/util.html#utilstyletextformat-text-options</a></li><li>Node.js「Process」（<code>exitCode</code>・<code>exit</code>・シグナル・入出力の同期と非同期）: <a href="https://nodejs.org/api/process.html" target="_blank" rel="noopener">https://nodejs.org/api/process.html</a></li><li>Node.js「Readline」: <a href="https://nodejs.org/api/readline.html" target="_blank" rel="noopener">https://nodejs.org/api/readline.html</a></li><li>Node.js「TTY」: <a href="https://nodejs.org/api/tty.html" target="_blank" rel="noopener">https://nodejs.org/api/tty.html</a></li><li>npm Docs「package.json の bin」: <a href="https://docs.npmjs.com/cli/configuring-npm/package-json#bin" target="_blank" rel="noopener">https://docs.npmjs.com/cli/configuring-npm/package-json#bin</a></li><li>npm Docs「npm link」: <a href="https://docs.npmjs.com/cli/commands/npm-link" target="_blank" rel="noopener">https://docs.npmjs.com/cli/commands/npm-link</a></li><li>NO_COLOR: <a href="https://no-color.org/" target="_blank" rel="noopener">https://no-color.org/</a></li><li>XDG Base Directory Specification: <a href="https://specifications.freedesktop.org/basedir-spec/latest/" target="_blank" rel="noopener">https://specifications.freedesktop.org/basedir-spec/latest/</a></li><li>Command Line Interface Guidelines（CLI の作り方の指針）: <a href="https://clig.dev/" target="_blank" rel="noopener">https://clig.dev/</a></li><li>GNU Coding Standards「Standards for Command Line Interfaces」: <a href="https://www.gnu.org/prep/standards/html_node/Command_002dLine-Interfaces.html" target="_blank" rel="noopener">https://www.gnu.org/prep/standards/html_node/Command_002dLine-Interfaces.html</a></li><li>Mac のターミナルで <code>man 7 signal</code>（シグナルの一覧）、<code>man grep</code>（EXIT STATUS）</li></ul>
+<div class="pager"><a href="../../ch15-node-api/html/index.html">← 前: 第15章 Node.js の標準 API</a><a href="../../project-memo-cli/html/index.html">次: 成果物 project-memo-cli →</a></div>
+</article>
+</section>
+<section class="view" id="view-exercises" data-view="exercises" hidden>
+<article>
+<h2 id="ex-top" data-toc="問題の一覧">第16章 練習問題</h2>
+<p>本文（<a href="#text">../README.md</a>）の「手を動かす」を終えてから取り組んでください。模範解答は <a href="#exercises">../solutions/README.md</a> にあります。
+この練習問題は <code>~/dev/part03/ch16-cli/exercises/</code> で行います。最初に <code>cd exercises</code> で移動してください（<code>cd ~/dev/part03/ch16-cli/exercises</code> と打っても構いません）。</p>
+<div class="tbl"><table class="ex-table"><tr><th>問題</th><th>種類</th><th>テーマ</th><th>本文の節</th></tr><tr><td><a href="#ex1">1</a></td><td><span class="badge b-basic">基本</span></td><td>あいさつする CLI を parseArgs で作る</td><td>3, 5, 6</td></tr><tr><td><a href="#ex2">2</a></td><td><span class="badge b-basic">基本</span></td><td>標準入力を大文字にして出す CLI</td><td>3, 4</td></tr><tr><td><a href="#ex3">3</a></td><td><span class="badge b-basic">基本</span></td><td>Ctrl+C で止められるカウントダウン</td><td>6, 8</td></tr><tr><td><a href="#ex4">4</a></td><td><span class="badge b-basic">基本</span></td><td>リダイレクトとパイプの結果を予想する（調べる問題）</td><td>1, 5, 6.3</td></tr><tr><td><a href="#ex5">5</a></td><td><span class="badge b-app">応用</span></td><td>サブコマンドのある CLI の引数を解析する</td><td>3</td></tr><tr><td><a href="#ex6">6</a></td><td><span class="badge b-app">応用</span></td><td>「本当に消しますか？」と聞く関数</td><td>4</td></tr><tr><td><a href="#ex7">7</a></td><td><span class="badge b-app">応用</span></td><td>設定を重ねて読み込む</td><td>9</td></tr><tr><td><a href="#ex8">8</a></td><td><span class="badge b-adv">発展</span></td><td>パイプの中で壊れる grep を直す</td><td>4〜7</td></tr><tr><td><a href="#ex9">9</a></td><td><span class="badge b-adv">発展</span></td><td>Ctrl+C で止めても壊れない書き出し</td><td>8</td></tr></table></div>
+<p><strong>発展</strong>（8・9）は、少し長めの問題です。できなくても次の章に進んでかまいません。</p>
+<ul><li>問題1〜3・5〜7: <code>○○.mjs</code> の「ここを書く」を埋め、<code>node --test ○○.test.mjs</code> ですべてのテストが通れば完成です。問題1〜3のテストは、CLI を子プロセスとして起動して、外から確かめます（本文10節）。</li><li>問題8・9: <code>bash check-○○.sh ファイル</code> ですべて OK になれば完成です。<code>bash</code> は、シェルスクリプト（コマンドを並べたファイル）を実行するコマンドです。</li><li>作業用のファイルは OS の一時フォルダに作り、最後に消します。問題6と7で作る関数は、成果物の <a href="../../project-memo-cli/html/index.html">project-memo-cli</a> で使います。</li></ul>
+<h3 id="ex-check" data-toc="模範解答の確かめ方">模範解答の確かめ方</h3>
+<p>模範解答は、<code>~/dev/part03/ch16-cli/exercises</code> で次のように確かめられます。<code>MODULE=ファイル</code> を前に付けると、テストが読み込むファイルを、自分のものから模範解答に切り替えられます。</p>
+<pre class="code sh">$ MODULE=../solutions/greet-cli.mjs node --test greet-cli.test.mjs
+$ MODULE=../solutions/upper.mjs node --test upper.test.mjs
+$ MODULE=../solutions/countdown.mjs node --test countdown.test.mjs
+$ MODULE=../solutions/parse-cli.mjs node --test parse-cli.test.mjs
+$ MODULE=../solutions/confirm.mjs node --test confirm.test.mjs
+$ MODULE=../solutions/confirm.mjs node confirm-demo.mjs
+$ MODULE=../solutions/load-config.mjs node --test load-config.test.mjs
+$ bash check-grep.sh ../solutions/grep.mjs
+$ bash check-long-task.sh ../solutions/long-task.mjs</pre>
+<div class="toolbar"><button class="btn" id="open-all">解答をすべて開く</button><button class="btn" id="close-all">解答をすべて閉じる</button></div>
+<div class="ex" id="ex1">
+<h3 data-toc="1 あいさつする CLI を parseArgs で作る"><span class="badge b-basic">基本</span>問題1 あいさつする CLI を parseArgs で作る<label class="check"><input type="checkbox" data-done="ex1">できた</label></h3>
+<div class="meta">本文 3, 5, 6 ／ 使うファイル: <a href="#f-exercises-greet-cli-mjs">greet-cli.mjs</a>、<a href="#f-exercises-greet-cli-test-mjs">greet-cli.test.mjs</a></div>
+<p><a href="#f-exercises-greet-cli-mjs">greet-cli.mjs</a> を、次のように動く CLI にしてください。</p>
+<div class="sim" data-sim="ex-ex1-1"></div>
+<ul><li>名前（位置引数）を並べると、1人ずつ <code>こんにちは、名前</code> と出す。無ければ <code>world</code></li><li><code>-s</code>・<code>--shout</code>: 英字を大文字にして、最後に <code>！</code> を付ける</li><li><code>-t</code>・<code>--times 回数</code>: 全体をその回数だけ繰り返す（既定は 1）。1以上の整数でなければ（<code>0</code>・<code>-1</code>・<code>abc</code>・<code>1.5</code>・空の文字列）、標準エラー出力にエラーを書いて、終了コード 2</li><li><code>-h</code>・<code>--help</code>: ファイルにある <code>USAGE</code> を<strong>標準出力</strong>に出して、終了コード 0</li><li>知らないオプション（<code>--loud</code> など）: 標準エラー出力にエラーと <code>USAGE</code> を書いて、終了コード 2</li></ul>
+<div class="sim" data-sim="ex-ex1-2"></div>
+<details class="hint"><summary>ヒント</summary><div class="inner"><ul><li>本文3.2節の <code>args.mjs</code> が、ほぼそのまま土台になります。<code>parseArgs</code> は、知らないオプションがあると例外を投げるので、<code>try</code>/<code>catch</code> で受け止めます。</li><li>「1以上の整数」は、<code>/^[1-9]\d*$/.test(values.times)</code> で確かめます（本文3.2節）。</li><li>終わり方は <code>process.exit()</code> ではなく <code>process.exitCode = 2</code> にします（本文6節）。</li><li><code>--help</code> は「頼まれて出す使い方」なので標準出力、エラーのときの使い方は標準エラー出力です（本文5.1節）。</li></ul></div></details>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<pre class="code js">const options = {
+  shout: { type: &#x27;boolean&#x27;, short: &#x27;s&#x27; },
+  times: { type: &#x27;string&#x27;, short: &#x27;t&#x27;, default: &#x27;1&#x27; },
+  help: { type: &#x27;boolean&#x27;, short: &#x27;h&#x27; },
+};
+
+let parsed;
+try {
+  parsed = parseArgs({ args: process.argv.slice(2), options, allowPositionals: true });
+} catch (err) {
+  console.error(`エラー: ${err.message}`);
+  console.error(USAGE);
+  process.exitCode = 2;
+}
+
+if (parsed) {
+  const { values, positionals } = parsed;
+  if (values.help) {
+    console.log(USAGE);
+  } else if (!/^[1-9]\d*$/.test(values.times)) {
+    console.error(`エラー: --times には 1 以上の整数を書いてください: ${values.times}`);
+    process.exitCode = 2;
+  } else {
+    const names = positionals.length &gt; 0 ? positionals : [&#x27;world&#x27;];
+    for (let i = 0; i &lt; Number(values.times); i++) {
+      for (const name of names) {
+        const text = `こんにちは、${name}`;
+        console.log(values.shout ? `${text.toUpperCase()}！` : text);
+      }
+    }
+  }
+}</pre>
+<ul><li><code>times</code> を <code>type: &#x27;string&#x27;</code> にしているのは、<code>parseArgs</code> に数の型が無いからです。文字列のまま正規表現で確かめてから <code>Number</code> にします。<code>Number(&#x27;&#x27;)</code> が <code>0</code>、<code>Number(&#x27;1.5&#x27;)</code> が <code>1.5</code> になるのを避けられます。</li><li><code>--help</code> は他のチェックより先に見ます。「<code>--times 0 --help</code>」でも使い方が出るほうが親切です。</li><li><code>process.exit(2)</code> ではなく <code>process.exitCode = 2</code> にして、<code>if (parsed)</code> で残りを飛ばしています。出力を途中で捨てない書き方です（本文6.1節）。</li></ul>
+<div class="ans-file" id="f-solutions-greet-cli-mjs"><pre class="code js" data-cap="solutions/greet-cli.mjs">// 練習問題1 の模範解答
+import { parseArgs } from &#x27;node:util&#x27;;
+
+const USAGE = &#x27;使い方: node greet-cli.mjs [名前...] [-s|--shout] [-t|--times 回数] [-h|--help]&#x27;;
+
+const options = {
+  shout: { type: &#x27;boolean&#x27;, short: &#x27;s&#x27; },
+  times: { type: &#x27;string&#x27;, short: &#x27;t&#x27;, default: &#x27;1&#x27; },
+  help: { type: &#x27;boolean&#x27;, short: &#x27;h&#x27; },
+};
+
+let parsed;
+try {
+  parsed = parseArgs({ args: process.argv.slice(2), options, allowPositionals: true });
+} catch (err) {
+  console.error(`エラー: ${err.message}`);
+  console.error(USAGE);
+  process.exitCode = 2;
+}
+
+if (parsed) {
+  const { values, positionals } = parsed;
+  if (values.help) {
+    console.log(USAGE); // 頼まれて出す使い方は、標準出力
+  } else if (!/^[1-9]\d*$/.test(values.times)) {
+    console.error(`エラー: --times には 1 以上の整数を書いてください: ${values.times}`);
+    process.exitCode = 2;
+  } else {
+    const names = positionals.length &gt; 0 ? positionals : [&#x27;world&#x27;];
+    for (let i = 0; i &lt; Number(values.times); i++) {
+      for (const name of names) {
+        const text = `こんにちは、${name}`;
+        console.log(values.shout ? `${text.toUpperCase()}！` : text);
+      }
+    }
+  }
+}</pre></div>
+</div></details>
+</div>
+<div class="ex" id="ex2">
+<h3 data-toc="2 標準入力を大文字にして出す CLI"><span class="badge b-basic">基本</span>問題2 標準入力を大文字にして出す CLI<label class="check"><input type="checkbox" data-done="ex2">できた</label></h3>
+<div class="meta">本文 3, 4 ／ 使うファイル: <a href="#f-exercises-upper-mjs">upper.mjs</a>、<a href="#f-exercises-upper-test-mjs">upper.test.mjs</a></div>
+<p><a href="#f-exercises-upper-mjs">upper.mjs</a> を、標準入力を読んで英字を大文字にして出す CLI にしてください。</p>
+<div class="sim" data-sim="ex-ex2-1"></div>
+<ul><li>標準入力を全部読み、1行ずつ <code>toUpperCase()</code> して出す。最後の行に改行が無くても、その行も出す</li><li><code>-n</code>・<code>--number</code>: 行の頭に <code>1: </code> のように番号を付ける</li><li>入力が空なら、何も出さずに終了コード 0</li><li>日本語の文字が、チャンク（届くかたまり）の境目で切れて届いても、文字化けしない</li><li>知らないオプションなら、標準エラー出力にエラーを書いて、終了コード 2</li><li>標準入力が端末（パイプでない）なら、標準エラー出力に使い方を書いて、終了コード 2（テストでは確かめません。<code>node upper.mjs</code> とだけ打って試してください）</li></ul>
+<div class="sim" data-sim="ex-ex2-2"></div>
+<details class="hint"><summary>ヒント</summary><div class="inner"><ul><li>本文4節の <code>read-stdin.mjs</code> と同じく、<code>for await</code> でチャンクを <strong>Buffer のまま</strong>配列に集め、最後に <code>Buffer.concat(chunks).toString(&#x27;utf8&#x27;)</code> で文字列にします。チャンクごとに <code>toString</code> すると、文字の途中で切れたときに化けます。</li><li><code>&#x27;a\nb\n&#x27;.split(&#x27;\n&#x27;)</code> は <code>[&#x27;a&#x27;, &#x27;b&#x27;, &#x27;&#x27;]</code> です。最後の <code>&#x27;&#x27;</code> は行ではないので取り除きます（<code>lines.at(-1) === &#x27;&#x27;</code> なら <code>lines.pop()</code>）。</li><li>番号は <code>lines.forEach((line, i) =&gt; ...)</code> の <code>i + 1</code> です。</li></ul></div></details>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<pre class="code js">let values;
+try {
+  ({ values } = parseArgs({ args: process.argv.slice(2), options: { number: { type: &#x27;boolean&#x27;, short: &#x27;n&#x27; } } }));
+} catch (err) {
+  console.error(`エラー: ${err.message}`);
+  process.exitCode = 2;
+}
+
+if (values) {
+  if (process.stdin.isTTY) {
+    console.error(&#x27;使い方: printf &quot;...\\n&quot; | node upper.mjs [-n]（標準入力をパイプで渡してください）&#x27;);
+    process.exitCode = 2;
+  } else {
+    const chunks = [];
+    for await (const chunk of process.stdin) {
+      chunks.push(chunk);
+    }
+    const text = Buffer.concat(chunks).toString(&#x27;utf8&#x27;);
+    const lines = text.split(&#x27;\n&#x27;);
+    if (lines.at(-1) === &#x27;&#x27;) lines.pop();
+    lines.forEach((line, i) =&gt; {
+      const upper = line.toUpperCase();
+      console.log(values.number ? `${i + 1}: ${upper}` : upper);
+    });
+  }
+}</pre>
+<ul><li><code>chunks.push(chunk.toString())</code> と、チャンクごとに文字列にすると、テスト「日本語が、チャンクの境目で切れて届いても化けない」が失敗します。「あ」は UTF-8 で3バイトなので、1バイト目と残りが別のチャンクで届くと、どちらも文字として読めないからです。Buffer のまま集めて、最後に1回だけ文字列にします。</li><li><code>({ values } = ...)</code> の外側の <code>( )</code> は、<code>let</code> で先に宣言した変数に、分割代入で入れるときの書き方です（<code>{</code> で始まると、ブロックと見なされてしまうため）。</li><li>入力が空のときは、<code>&#x27;&#x27;.split(&#x27;\n&#x27;)</code> が <code>[&#x27;&#x27;]</code> になり、<code>pop</code> で <code>[]</code> になるので、何も出しません。</li></ul>
+<div class="ans-file" id="f-solutions-upper-mjs"><pre class="code js" data-cap="solutions/upper.mjs">// 練習問題2 の模範解答
+import { parseArgs } from &#x27;node:util&#x27;;
+
+let values;
+try {
+  ({ values } = parseArgs({ args: process.argv.slice(2), options: { number: { type: &#x27;boolean&#x27;, short: &#x27;n&#x27; } } }));
+} catch (err) {
+  console.error(`エラー: ${err.message}`);
+  process.exitCode = 2;
+}
+
+if (values) {
+  if (process.stdin.isTTY) {
+    console.error(&#x27;使い方: printf &quot;...\\n&quot; | node upper.mjs [-n]（標準入力をパイプで渡してください）&#x27;);
+    process.exitCode = 2;
+  } else {
+    const chunks = [];
+    for await (const chunk of process.stdin) {
+      chunks.push(chunk); // Buffer のまま集める
+    }
+    const text = Buffer.concat(chunks).toString(&#x27;utf8&#x27;);
+    const lines = text.split(&#x27;\n&#x27;);
+    if (lines.at(-1) === &#x27;&#x27;) lines.pop(); // 最後の改行の後ろの空の要素は、行ではない
+    lines.forEach((line, i) =&gt; {
+      const upper = line.toUpperCase();
+      console.log(values.number ? `${i + 1}: ${upper}` : upper);
+    });
+  }
+}</pre></div>
+</div></details>
+</div>
+<div class="ex" id="ex3">
+<h3 data-toc="3 Ctrl+C で止められるカウントダウン"><span class="badge b-basic">基本</span>問題3 Ctrl+C で止められるカウントダウン<label class="check"><input type="checkbox" data-done="ex3">できた</label></h3>
+<div class="meta">本文 6, 8 ／ 使うファイル: <a href="#f-exercises-countdown-mjs">countdown.mjs</a>、<a href="#f-exercises-countdown-test-mjs">countdown.test.mjs</a></div>
+<p><a href="#f-exercises-countdown-mjs">countdown.mjs</a> を、1秒ごとに数を減らしながら表示し、最後に <code>発射！</code> と出す CLI にしてください。</p>
+<div class="sim" data-sim="ex-ex3-1"></div>
+<ul><li>引数の秒数から 1 まで数える。書かなければ 5 から</li><li>秒数が1以上の整数でなければ、標準エラー出力にエラーを書いて、終了コード 2</li><li>途中で Ctrl+C（SIGINT）を受けたら、タイマーを止めて、標準エラー出力に <code>中止しました</code> と出し、終了コード 130 で終わる（<code>発射！</code> は出さない）</li><li>1回の間隔は、ファイルの先頭にある <code>TICK_MS</code> を使う（テストでは 100ms にして速くします）</li></ul>
+<div class="sim" data-sim="ex-ex3-2"></div>
+<details class="hint"><summary>ヒント</summary><div class="inner"><ul><li>本文8節の <code>stop-me.mjs</code> が土台になります。<code>setInterval</code> で数え、<code>process.on(&#x27;SIGINT&#x27;, ...)</code> の中で <code>clearInterval</code> します。</li><li><code>clearInterval</code> でタイマーが無くなれば、Node.js はやることが無くなって自然に終わります。<code>process.exit()</code> は要りません。<code>process.exitCode = 130</code> だけ設定します（本文6節）。</li><li><code>echo $?</code> は、直前のコマンドの終了コードを表示します。</li></ul></div></details>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<pre class="code js">const arg = process.argv[2] ?? &#x27;5&#x27;;
+if (!/^[1-9]\d*$/.test(arg)) {
+  console.error(`エラー: 秒数には 1 以上の整数を書いてください: ${arg}`);
+  process.exitCode = 2;
+} else {
+  let n = Number(arg);
+  console.log(n);
+  const timer = setInterval(() =&gt; {
+    n--;
+    if (n &gt; 0) {
+      console.log(n);
+    } else {
+      clearInterval(timer);
+      console.log(&#x27;発射！&#x27;);
+    }
+  }, TICK_MS);
+
+  let stopping = false;
+  process.on(&#x27;SIGINT&#x27;, () =&gt; {
+    if (stopping) process.exit(130);
+    stopping = true;
+    clearInterval(timer);
+    console.error(&#x27;中止しました&#x27;);
+    process.exitCode = 130;
+  });
+}</pre>
+<ul><li><code>process.on(&#x27;SIGINT&#x27;, ...)</code> を書くと、Ctrl+C で<strong>勝手には止まらなくなります</strong>。自分で <code>clearInterval</code> しないと、数え続けてしまいます。</li><li>片付けの途中で固まったときのために、2回目の Ctrl+C ではすぐに <code>process.exit(130)</code> で終わります（本文8.2節）。</li><li>130 は「128 + シグナルの番号（SIGINT は 2）」です。シェルは、Ctrl+C で止まったコマンドの終了コードをこの数にします。</li></ul>
+<div class="ans-file" id="f-solutions-countdown-mjs"><pre class="code js" data-cap="solutions/countdown.mjs">// 練習問題3 の模範解答
+const TICK_MS = Number(process.env.TICK_MS ?? 1000);
+
+const arg = process.argv[2] ?? &#x27;5&#x27;;
+if (!/^[1-9]\d*$/.test(arg)) {
+  console.error(`エラー: 秒数には 1 以上の整数を書いてください: ${arg}`);
+  process.exitCode = 2;
+} else {
+  let n = Number(arg);
+  console.log(n);
+  const timer = setInterval(() =&gt; {
+    n--;
+    if (n &gt; 0) {
+      console.log(n);
+    } else {
+      clearInterval(timer);
+      console.log(&#x27;発射！&#x27;);
+    }
+  }, TICK_MS);
+
+  let stopping = false;
+  process.on(&#x27;SIGINT&#x27;, () =&gt; {
+    if (stopping) process.exit(130); // 2回目は、すぐに終わる
+    stopping = true;
+    clearInterval(timer);
+    console.error(&#x27;中止しました&#x27;);
+    process.exitCode = 130;
+  });
+}</pre></div>
+</div></details>
+</div>
+<div class="ex" id="ex4">
+<h3 data-toc="4 リダイレクトとパイプの結果を予想する"><span class="badge b-basic">基本</span>問題4 リダイレクトとパイプの結果を予想する（調べる問題）<label class="check"><input type="checkbox" data-done="ex4">できた</label></h3>
+<div class="meta">本文 1, 5, 6.3 ／ 使うファイル: <a href="#f-exercises-streams-mjs">streams.mjs</a></div>
+<p><a href="#f-exercises-streams-mjs">streams.mjs</a> は、標準出力に <code>out 1</code>・<code>out 2</code>、標準エラー出力に <code>err 1</code> を出します。引数に <code>fail</code> を付けると、終了コード 1 で終わります。</p>
+<pre class="code js">console.log(&#x27;out 1&#x27;);
+console.error(&#x27;err 1&#x27;);
+console.log(&#x27;out 2&#x27;);
+process.exitCode = process.argv[2] === &#x27;fail&#x27; ? 1 : 0;</pre>
+<p>次の11個のコマンドについて、<strong>実行する前に</strong>「画面に何が出るか」「ファイルに何が入るか」を予想して書き出してください。その後、一時フォルダ（<code>cd &quot;$(mktemp -d)&quot;</code> して、<code>streams.mjs</code> をコピー）で実行して確かめます。<code>mktemp -d</code> は一時フォルダを作ってその場所を出力するコマンドで、<code>&quot;$(…)&quot;</code> はその出力を <code>cd</code> に渡す書き方です。</p>
+<pre class="code sh"> 1. node streams.mjs &gt; out.txt; cat out.txt
+ 2. node streams.mjs 2&gt; /dev/null
+ 3. node streams.mjs 2&gt;&amp;1 | wc -l
+ 4. node streams.mjs | wc -l
+ 5. node streams.mjs fail &amp;&amp; echo 成功
+ 6. node streams.mjs fail || echo 失敗
+ 7. node streams.mjs fail; echo $?
+ 8. node streams.mjs fail | wc -l; echo $?
+ 9. node streams.mjs &gt; out.txt 2&gt;&amp;1; echo ---; cat out.txt
+10. node streams.mjs 2&gt;&amp;1 &gt; out.txt; echo ---; cat out.txt
+11. node streams.mjs | grep err; echo $?</pre>
+<p>特に、次の3つは理由を説明してください。</p>
+<ul><li>8番: <code>streams.mjs</code> は失敗したのに、<code>$?</code> が 0 なのはなぜか。<code>streams.mjs</code> の終了コードを知るにはどうするか（zsh と bash で書き方が違います）</li><li>9番と10番: <code>&gt;</code> と <code>2&gt;&amp;1</code> の順番を入れ替えると、結果が変わるのはなぜか</li><li>11番: <code>err 1</code> が画面に出ているのに、<code>grep</code> の終了コードが「見つからなかった」になるのはなぜか</li></ul>
+<div class="note"><p>Mac の <code>wc -l</code> は、数の前に空白を付けて <code> 3</code> のように出します。</p></div>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<pre class="code sh">### 1. node streams.mjs &gt; out.txt; cat out.txt
+err 1          ← 画面（stderr）。ファイルに入らないので、cat より先に出る
+out 1          ← cat out.txt
+out 2
+### 2. node streams.mjs 2&gt; /dev/null
+out 1
+out 2
+### 3. node streams.mjs 2&gt;&amp;1 | wc -l
+3
+### 4. node streams.mjs | wc -l
+err 1          ← stderr はパイプを通らず、画面に出る
+2
+### 5. node streams.mjs fail &amp;&amp; echo 成功
+out 1
+err 1
+out 2          ← 終了コードが 1 なので「成功」は出ない
+### 6. node streams.mjs fail || echo 失敗
+out 1
+err 1
+out 2
+失敗
+### 7. node streams.mjs fail; echo $?
+out 1
+err 1
+out 2
+1
+### 8. node streams.mjs fail | wc -l; echo $?
+err 1
+2
+0
+### 9. node streams.mjs &gt; out.txt 2&gt;&amp;1; echo ---; cat out.txt
+---
+out 1
+err 1
+out 2
+### 10. node streams.mjs 2&gt;&amp;1 &gt; out.txt; echo ---; cat out.txt
+err 1
+---
+out 1
+out 2
+### 11. node streams.mjs | grep err; echo $?
+err 1
+1</pre>
+<p><strong>8番</strong>: パイプ全体の終了コード（<code>$?</code>）は、<strong>最後のコマンド</strong>（<code>wc -l</code>）の終了コードです。<code>wc</code> は成功したので 0 です。<code>streams.mjs</code> の終了コードは、zsh なら <code>echo $pipestatus</code>（<code>1 0</code>）、bash なら <code>echo ${PIPESTATUS[@]}</code>（<code>1 0</code>）で見られます。どちらも、次のコマンドを実行すると上書きされるので、すぐに見ます。スクリプトでは <code>set -o pipefail</code> を書くと、どこかが失敗したらパイプ全体が失敗になります。</p>
+<p><strong>9番と10番</strong>: リダイレクトは<strong>左から順に</strong>、「今の行き先をコピーする」操作です。</p>
+<ul><li>9番: <code>&gt; out.txt</code> で stdout を out.txt に向けてから、<code>2&gt;&amp;1</code> で stderr を「今の stdout の行き先」（out.txt）に向ける。両方がファイルに入る</li><li>10番: 先に <code>2&gt;&amp;1</code> で stderr を「今の stdout の行き先」（画面）に向けてから、<code>&gt; out.txt</code> で stdout だけを out.txt に向ける。stderr は画面のまま</li></ul>
+<p><code>2&gt;&amp;1</code> は「stderr を stdout につなぐ」ではなく、「stderr の行き先を、<strong>今の</strong> stdout の行き先と同じにする」です。</p>
+<p><strong>11番</strong>: <code>err 1</code> は stderr なので、パイプを通らず画面に直接出ています。<code>grep</code> が受け取ったのは <code>out 1</code> と <code>out 2</code> だけで、<code>err</code> を含む行は無いので、終了コード 1（見つからなかった）です。stderr も <code>grep</code> に渡すなら <code>2&gt;&amp;1 |</code>（zsh と bash 4 以降なら <code>|&amp;</code>）です。</p>
+<p>ファイルの中の順番（9番の <code>out 1</code>・<code>err 1</code>・<code>out 2</code>）は、出した順のままです。<code>console.log</code> と <code>console.error</code> は、ファイルに書くときは同期で書かれるからです（本文6.1節）。</p>
+
+</div></details>
+</div>
+<div class="ex" id="ex5">
+<h3 data-toc="5 サブコマンドのある CLI の引数を解析する"><span class="badge b-app">応用</span>問題5 サブコマンドのある CLI の引数を解析する<label class="check"><input type="checkbox" data-done="ex5">できた</label></h3>
+<div class="meta">本文 3 ／ 使うファイル: <a href="#f-exercises-parse-cli-mjs">parse-cli.mjs</a>、<a href="#f-exercises-parse-cli-test-mjs">parse-cli.test.mjs</a></div>
+<p>todo を管理する CLI の引数を解析する関数 <code>parseCli(argv)</code> を、<a href="#f-exercises-parse-cli-mjs">parse-cli.mjs</a> に作ってください。<code>argv</code> は <code>process.argv.slice(2)</code> と同じ形の配列です。使い方が間違っていたら、ファイルにある <code>UsageError</code>（<code>exitCode</code> が 2）を投げます。</p>
+<p><strong>サブコマンド</strong></p>
+<div class="tbl"><table><tr><th>コマンド</th><th>返す値</th></tr><tr><td><code>add &lt;タイトル...&gt; [-t, --tag 名前]... [--due YYYY-MM-DD]</code></td><td><code>{ command: &#x27;add&#x27;, title, tags, due }</code>。<code>title</code> は位置引数を空白1つでつないだもの。<code>tags</code> は書かれなければ <code>[]</code>、<code>due</code> は <code>null</code></td></tr><tr><td><code>list [-t, --tag 名前] [-a, --all] [-n, --limit 件数]</code></td><td><code>{ command: &#x27;list&#x27;, tag, all, limit }</code>。既定は <code>tag: null</code>、<code>all: false</code>、<code>limit: 20</code></td></tr><tr><td><code>done &lt;番号&gt;</code></td><td><code>{ command: &#x27;done&#x27;, id }</code>。<code>id</code> は数</td></tr></table></div>
+<p><strong>要件</strong></p>
+<ul><li><code>--help</code>・<code>-h</code> が（<code>--</code> より前の）どこかにあれば、ほかが間違っていても <code>{ command: &#x27;help&#x27;, topic }</code> を返す。<code>topic</code> は、1つ目の引数が知っているサブコマンドならその名前、そうでなければ <code>null</code></li><li>1つ目の引数が <code>--version</code>・<code>-V</code> なら <code>{ command: &#x27;version&#x27; }</code></li><li>オプションは<strong>サブコマンドごと</strong>に決まる。<code>done 3 --tag x</code> や <code>list --due ...</code> はエラー</li><li><code>--due</code> は <code>YYYY-MM-DD</code> の形で、<strong>実在する日付</strong>だけ（<code>2026-02-30</code> はエラー）</li><li><code>--limit</code> と番号は、1以上の整数だけ。<code>0</code>・<code>-1</code>・<code>1.5</code>・<code>&#x27;&#x27;</code>・<code>1e2</code>・<code>&#x27; 3&#x27;</code> はエラー</li><li><code>add</code> のタイトルが無い、<code>list</code> に位置引数がある、<code>done</code> の番号が1つでない、はエラー</li><li>コマンドが無い、知らないコマンド（メッセージにその名前を入れる）、1つ目が知らないオプション、はエラー</li><li><code>constructor</code> や <code>toString</code> は、知らないコマンドとして扱う</li><li><code>--</code> より後ろは、<code>-</code> で始まっていてもタイトルの一部（<code>add -- -5度の朝</code>）</li></ul>
+<div class="sim" data-sim="ex-ex5-1"></div>
+<details class="hint"><summary>ヒント</summary><div class="inner"><p> <code>parseArgs</code> が投げるエラーも、<code>UsageError</code> に包み直します。日付は <code>Date.UTC</code> で作ってから、年・月・日が元と同じかを確かめると、実在するかが分かります。</p></div></details>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<p><a href="#f-solutions-parse-cli-mjs">parse-cli.mjs</a> の流れは次のとおりです。</p>
+<ol><li><code>--</code> より前だけを見て、<code>--help</code>・<code>-h</code> を探す。あればヘルプ（ほかの間違いより先）</li><li>1つ目の引数が <code>-</code> で始まらなければサブコマンド。<code>Object.hasOwn(COMMANDS, command)</code> で確かめる</li><li>サブコマンドごとの <code>options</code> で <code>parseArgs</code> する。<code>parseArgs</code> のエラーは <code>UsageError</code> に包み直す</li><li>値を確かめて（日付、整数、位置引数の数）、決まった形のオブジェクトを返す</li></ol>
+<pre class="code js">const COMMANDS = {
+  add: { tag: { type: &#x27;string&#x27;, short: &#x27;t&#x27;, multiple: true }, due: { type: &#x27;string&#x27; } },
+  list: { tag: { type: &#x27;string&#x27;, short: &#x27;t&#x27; }, all: { type: &#x27;boolean&#x27;, short: &#x27;a&#x27; }, limit: { type: &#x27;string&#x27;, short: &#x27;n&#x27; } },
+  done: {},
+};</pre>
+<p><strong>つまずきやすいところ</strong></p>
+<ul><li><code>COMMANDS[command]</code> で確かめると、<code>constructor</code> や <code>toString</code> が「ある」ことになります。<code>COMMANDS.constructor</code> は <code>Object</code> 関数だからです。<code>in</code> 演算子も同じです。<code>Object.hasOwn</code> を使うか、<code>Object.create(null)</code> や <code>Map</code> で表を作ります</li><li>整数の確かめ方。<code>Number(s)</code> してから <code>Number.isInteger</code> で確かめると、<code>&#x27;&#x27;</code>（0）、<code>&#x27; 3&#x27;</code>（3）、<code>&#x27;1e2&#x27;</code>（100）、<code>&#x27;0x10&#x27;</code>（16）が通ってしまいます。<strong>文字列のまま</strong>正規表現 <code>/^[1-9]\d*$/</code> で確かめます</li><li>日付の確かめ方。<code>new Date(&#x27;2026-02-30&#x27;)</code> は <code>Invalid Date</code> にならず、3月2日になります。<code>Date.UTC(年, 月 - 1, 日)</code> で作り、<code>getUTCFullYear</code>・<code>getUTCMonth</code>・<code>getUTCDate</code> が元と同じかを比べます（<code>Date.UTC</code> を使うのは、Mac のタイムゾーンで日付がずれないようにするためです）</li><li>ヘルプは、ほかの検査より<strong>先に</strong>探します。<code>done x --nope --help</code> のように間違いがあっても、ヘルプを求めている人にはヘルプを見せます。ただし <code>add -- --help</code> の <code>--help</code> はタイトルなので、<code>--</code> より前だけを見ます</li><li><code>parseArgs</code> の <code>strict</code> を外してはいけません。外すと、<code>--tga</code> のような打ち間違いが黙って無視されます</li></ul>
+<div class="ans-file" id="f-solutions-parse-cli-mjs"><pre class="code js" data-cap="solutions/parse-cli.mjs">// 練習問題5 解答例: サブコマンドのある todo CLI の引数を解析する
+import { parseArgs } from &#x27;node:util&#x27;;
+
+export class UsageError extends Error {
+  constructor(message) {
+    super(message);
+    this.name = &#x27;UsageError&#x27;;
+    this.exitCode = 2; // 使い方の間違い
+  }
+}
+
+// サブコマンドごとに、使えるオプションを決める
+const COMMANDS = {
+  add: { tag: { type: &#x27;string&#x27;, short: &#x27;t&#x27;, multiple: true }, due: { type: &#x27;string&#x27; } },
+  list: { tag: { type: &#x27;string&#x27;, short: &#x27;t&#x27; }, all: { type: &#x27;boolean&#x27;, short: &#x27;a&#x27; }, limit: { type: &#x27;string&#x27;, short: &#x27;n&#x27; } },
+  done: {},
+};
+
+// 実在する日付か（2026-02-30 は NG）
+function isValidDate(s) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s);
+  if (!m) return false;
+  const [y, mo, d] = m.slice(1).map(Number);
+  const date = new Date(Date.UTC(y, mo - 1, d));
+  return date.getUTCFullYear() === y &amp;&amp; date.getUTCMonth() === mo - 1 &amp;&amp; date.getUTCDate() === d;
+}
+
+function positiveInt(s, name) {
+  // Number(&#x27;&#x27;) は 0、Number(&#x27;1e2&#x27;) は 100、Number(&#x27; 3&#x27;) は 3。数字だけかを先に確かめる
+  if (!/^[1-9]\d*$/.test(s)) throw new UsageError(`${name} は1以上の整数にしてください: ${s}`);
+  return Number(s);
+}
+
+export function parseCli(argv) {
+  // -- より後ろは、オプションに見えても値として扱う
+  const dashdash = argv.indexOf(&#x27;--&#x27;);
+  const before = dashdash === -1 ? argv : argv.slice(0, dashdash);
+  const first = argv[0];
+  const command = first !== undefined &amp;&amp; !first.startsWith(&#x27;-&#x27;) ? first : null;
+
+  if (before.includes(&#x27;--help&#x27;) || before.includes(&#x27;-h&#x27;)) {
+    return { command: &#x27;help&#x27;, topic: command &amp;&amp; Object.hasOwn(COMMANDS, command) ? command : null };
+  }
+  if (command === null) {
+    if (first === &#x27;--version&#x27; || first === &#x27;-V&#x27;) return { command: &#x27;version&#x27; };
+    if (first === undefined) throw new UsageError(&#x27;コマンドを指定してください（add, list, done）&#x27;);
+    if (first === &#x27;--&#x27;) throw new UsageError(&#x27;コマンドを指定してください（add, list, done）&#x27;);
+    throw new UsageError(`知らないオプションです: ${first}`);
+  }
+  if (!Object.hasOwn(COMMANDS, command)) {
+    throw new UsageError(`知らないコマンドです: ${command}（add, list, done）`);
+  }
+
+  let values, positionals;
+  try {
+    ({ values, positionals } = parseArgs({ args: argv.slice(1), options: COMMANDS[command], allowPositionals: true, strict: true }));
+  } catch (err) {
+    // parseArgs のエラー（知らないオプション、値が無い など）を、使い方のエラーに変える
+    throw new UsageError(`${command}: ${err.message}`);
+  }
+
+  switch (command) {
+    case &#x27;add&#x27;: {
+      const title = positionals.join(&#x27; &#x27;).trim();
+      if (title === &#x27;&#x27;) throw new UsageError(&#x27;add: タイトルを指定してください&#x27;);
+      if (values.due !== undefined &amp;&amp; !isValidDate(values.due)) {
+        throw new UsageError(`add: --due は YYYY-MM-DD の実在する日付にしてください: ${values.due}`);
+      }
+      return { command, title, tags: values.tag ?? [], due: values.due ?? null };
+    }
+    case &#x27;list&#x27;: {
+      if (positionals.length &gt; 0) throw new UsageError(`list: 余分な引数があります: ${positionals.join(&#x27; &#x27;)}`);
+      return {
+        command,
+        tag: values.tag ?? null,
+        all: values.all ?? false,
+        limit: values.limit === undefined ? 20 : positiveInt(values.limit, &#x27;list: --limit&#x27;),
+      };
+    }
+    case &#x27;done&#x27;: {
+      if (positionals.length !== 1) throw new UsageError(&#x27;done: 番号を1つ指定してください&#x27;);
+      return { command, id: positiveInt(positionals[0], &#x27;done: 番号&#x27;) };
+    }
+  }
+}</pre></div>
+</div></details>
+</div>
+<div class="ex" id="ex6">
+<h3 data-toc="6 「本当に消しますか？」と聞く関数"><span class="badge b-app">応用</span>問題6 「本当に消しますか？」と聞く関数<label class="check"><input type="checkbox" data-done="ex6">できた</label></h3>
+<div class="meta">本文 4 ／ 使うファイル: <a href="#f-exercises-confirm-mjs">confirm.mjs</a>、<a href="#f-exercises-confirm-test-mjs">confirm.test.mjs</a>、<a href="#f-exercises-confirm-demo-mjs">confirm-demo.mjs</a></div>
+<p>メモを消す前に確かめる関数 <code>confirm(message, options)</code> を、<a href="#f-exercises-confirm-mjs">confirm.mjs</a> に作ってください。今の <code>confirm.mjs</code> には最初の版が書いてありますが、テストのうち7個が失敗します。</p>
+<p><strong><code>confirm(message, { input, output, assumeYes, defaultAnswer, maxTries })</code></strong></p>
+<ul><li><code>input</code>（既定 <code>process.stdin</code>）から答えを読み、<code>output</code>（既定 <code>process.stderr</code>）に <code>&quot;&lt;message&gt; [y/N] &quot;</code> と出す。<code>defaultAnswer</code>（既定 <code>false</code>）が <code>true</code> なら <code>[Y/n]</code></li><li><code>y</code>・<code>yes</code>・<code>はい</code> なら <code>true</code>、<code>n</code>・<code>no</code>・<code>いいえ</code> なら <code>false</code>。大文字・小文字、前後の空白は区別しない</li><li>何も打たずに <code>Return</code> なら <code>defaultAnswer</code></li><li>それ以外の答えなら <code>&quot;y か n で答えてください&quot;</code> と出して、もう一度聞く。<code>maxTries</code>（既定 3）回聞いても分からなければ <code>false</code></li><li>答えずに入力が終わったら（<code>Ctrl+D</code>）<code>false</code>。<strong>待ったまま止まらない</strong></li><li><code>assumeYes</code>（<code>--yes</code> を付けたとき）なら、聞かずに <code>true</code>。何も出さず、<code>input</code> も読まない</li><li><code>input.isTTY</code> が <code>true</code> でなければ、<code>NotInteractiveError</code> を投げる（メッセージに <code>--yes</code> を入れる）。パイプから流れてきた答えは使わない</li><li>端末で <code>Ctrl+C</code> が押されたら、<code>CancelledError</code>（<code>exitCode</code> 130）を投げる</li><li>続けて何回呼んでも動く（<code>input</code> を閉じない）</li></ul>
+<div class="sim" data-sim="ex-ex6-1"></div>
+<p>テストでは、本物の端末の代わりに <code>PassThrough</code>（書いたものがそのまま読める、通り道だけの Stream）を使い、<code>input.isTTY = true</code> を付けて端末のふりをします。<code>Ctrl+C</code> はテストにしていないので、<a href="#f-exercises-confirm-demo-mjs">confirm-demo.mjs</a> を端末で動かして確かめてください。</p>
+<div class="sim" data-sim="ex-ex6-2"></div>
+<details class="hint"><summary>ヒント</summary><div class="inner"><p> <code>readline/promises</code> の <code>question</code> は、入力が終わっても答えが来るのを待ち続けることがあります。<code>createInterface</code> の返す <code>rl</code> の <code>&#x27;close&#x27;</code> イベントと、<code>question</code> の <code>{ signal }</code> を組み合わせます。端末のときだけ（<code>input</code> と <code>output</code> の両方が端末のとき）<code>terminal</code> モードにすると、<code>Ctrl+C</code> は <code>rl</code> の <code>&#x27;SIGINT&#x27;</code> イベントとして届きます。</p></div></details>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<pre class="code js">export async function confirm(message, { input = process.stdin, output = process.stderr, assumeYes = false, defaultAnswer = false, maxTries = 3 } = {}) {
+  if (assumeYes) return true;
+  if (!input.isTTY) throw new NotInteractiveError(&#x27;端末ではないので確認できません。確認なしで進めるなら --yes を付けてください&#x27;);
+
+  const rl = createInterface({ input, output, terminal: Boolean(input.isTTY &amp;&amp; output.isTTY) });
+  const ac = new AbortController();
+  let cancelled = false;
+  rl.once(&#x27;close&#x27;, () =&gt; ac.abort());
+  rl.once(&#x27;SIGINT&#x27;, () =&gt; { cancelled = true; ac.abort(); });
+  // ... rl.question(..., { signal: ac.signal }) を maxTries 回まで
+}</pre>
+<p>最初の版の何が足りなかったかを、テストの順に見ます。</p>
+<div class="tbl"><table><tr><th>テスト</th><th>最初の版</th><th>解答</th></tr><tr><td>はいの書き方いろいろ</td><td><code>answer === &#x27;y&#x27;</code> だけ</td><td><code>trim().toLowerCase()</code> してから、<code>Set</code> で引く</td></tr><tr><td>何も打たずに Enter</td><td><code>[y/N]</code> しか出さず、既定の答えも無い</td><td><code>defaultAnswer</code> で <code>[Y/n]</code> と既定の答えを変える</td></tr><tr><td>分からない答え</td><td>1回で終わる</td><td><code>maxTries</code> 回まで聞き直す</td></tr><tr><td>答えずに入力が終わった</td><td><strong>止まったまま</strong>（1秒のタイムアウトで失敗）</td><td><code>rl</code> の <code>&#x27;close&#x27;</code> で <code>AbortController</code> を止め、<code>question</code> を AbortError で終わらせる</td></tr><tr><td>assumeYes</td><td>聞いてしまう</td><td>最初に <code>return true</code></td></tr><tr><td>端末ではない</td><td>パイプの <code>y</code> を答えとして読んでしまう</td><td><code>input.isTTY</code> を見て、<code>NotInteractiveError</code></td></tr></table></div>
+<p><strong>止まったままになる理由</strong>: <code>readline/promises</code> の <code>question</code> は、<code>terminal</code> モードでないときに入力が終わっても、答えを待ち続けます（執筆時点の Node.js 26 で確かめました）。待っている Promise のほかに何もなくなるので、プロセスは終了コード 13（終わっていない top-level await）で終わるか、テストでは止まったままになります。端末で <code>Ctrl+D</code> や <code>Ctrl+C</code> を押したときは、執筆時点では <code>question</code> が <code>AbortError</code>（<code>Aborted with Ctrl+D</code>）で rejected になります。どちらの場合も、自分で <code>&#x27;close&#x27;</code> を受け取っておけば、確実に終われます。</p>
+<p><strong><code>Ctrl+C</code> について</strong>: <code>terminal</code> モードの <code>readline</code> は、端末を「生」のモード（raw mode）にして、1文字ずつ自分で読みます。そのため、<code>Ctrl+C</code> は OS のシグナル（SIGINT）にならず、<code>rl</code> の <code>&#x27;SIGINT&#x27;</code> イベントとして届きます。リスナーが無いと <code>rl</code> が閉じるだけなので、ここで <code>CancelledError</code>（<code>exitCode</code> 130）にして、呼んだ側が「止められた」と分かるようにします。<code>process.on(&#x27;SIGINT&#x27;)</code> では受け取れないことに注意してください。</p>
+<div class="sim" data-sim="so-ex6-1"></div>
+<p><strong>つまずきやすいところ</strong></p>
+<ul><li><code>rl.close()</code> は <code>input</code> を閉じません（一時停止するだけ）。そのため、同じ <code>process.stdin</code> で何度でも聞けます。逆に、<code>input.destroy()</code> や <code>input.end()</code> をすると、2回目が聞けません</li><li><code>output</code> の既定を <code>process.stdout</code> にすると、<code>memo rm 3 &gt; log.txt</code> のときに質問がファイルに入り、画面には何も出ずに止まって見えます</li><li>「端末でなければ断る」のは、<code>yes | memo rm --all</code>（<code>yes</code> は <code>y</code> を出し続けるコマンド）のような使い方で、確かめたことにならないためです。自動で進めたい人には <code>--yes</code> という<strong>はっきりした</strong>方法を用意します</li></ul>
+<div class="ans-file" id="f-solutions-confirm-mjs"><pre class="code js" data-cap="solutions/confirm.mjs">// 練習問題6 解答例: 「本当に消しますか？ [y/N]」と聞く関数
+import { createInterface } from &#x27;node:readline/promises&#x27;;
+
+export class NotInteractiveError extends Error {
+  constructor(message) {
+    super(message);
+    this.name = &#x27;NotInteractiveError&#x27;;
+    this.exitCode = 2;
+  }
+}
+
+export class CancelledError extends Error {
+  constructor(message = &#x27;中止しました&#x27;) {
+    super(message);
+    this.name = &#x27;CancelledError&#x27;;
+    this.exitCode = 130; // Ctrl+C で止めたときと同じ
+  }
+}
+
+const YES = new Set([&#x27;y&#x27;, &#x27;yes&#x27;, &#x27;はい&#x27;]);
+const NO = new Set([&#x27;n&#x27;, &#x27;no&#x27;, &#x27;いいえ&#x27;]);
+
+export async function confirm(
+  message,
+  { input = process.stdin, output = process.stderr, assumeYes = false, defaultAnswer = false, maxTries = 3 } = {},
+) {
+  // --yes のときは聞かない。何も書かず、入力にも触らない
+  if (assumeYes) return true;
+  // パイプやファイルから読んでいるときは、人が答えているとは限らない。勝手に「はい」にしない
+  if (!input.isTTY) {
+    throw new NotInteractiveError(&#x27;端末ではないので確認できません。確認なしで進めるなら --yes を付けてください&#x27;);
+  }
+
+  // 両方が端末のときだけ terminal モード（行の編集・Ctrl+C の受け取り）にする
+  const rl = createInterface({ input, output, terminal: Boolean(input.isTTY &amp;&amp; output.isTTY) });
+  const ac = new AbortController();
+  let cancelled = false;
+  // Ctrl+D などで入力が終わると close になる。question は待ったままになるので、自分で止める
+  rl.once(&#x27;close&#x27;, () =&gt; ac.abort());
+  // terminal モードで Ctrl+C が押されると、rl に SIGINT が来る
+  rl.once(&#x27;SIGINT&#x27;, () =&gt; {
+    cancelled = true;
+    ac.abort();
+  });
+
+  const hint = defaultAnswer ? &#x27;[Y/n]&#x27; : &#x27;[y/N]&#x27;;
+  try {
+    for (let i = 0; i &lt; maxTries; i++) {
+      let answer;
+      try {
+        answer = await rl.question(`${message} ${hint} `, { signal: ac.signal });
+      } catch (err) {
+        if (err.name !== &#x27;AbortError&#x27;) throw err;
+        if (!rl.terminal) output.write(&#x27;\n&#x27;); // terminal モードなら readline が改行を出す
+        if (cancelled) throw new CancelledError();
+        return false; // 答えずに入力が終わった。安全な方（いいえ）にする
+      }
+      const a = answer.trim().toLowerCase();
+      if (a === &#x27;&#x27;) return defaultAnswer;
+      if (YES.has(a)) return true;
+      if (NO.has(a)) return false;
+      output.write(&#x27;y か n で答えてください\n&#x27;);
+    }
+    return false; // 何度聞いても分からなければ、いいえ
+  } finally {
+    rl.close(); // 入力は閉じない（pause するだけ）。続けてもう一度聞ける
+  }
+}</pre></div>
+</div></details>
+</div>
+<div class="ex" id="ex7">
+<h3 data-toc="7 設定を重ねて読み込む"><span class="badge b-app">応用</span>問題7 設定を重ねて読み込む<label class="check"><input type="checkbox" data-done="ex7">できた</label></h3>
+<div class="meta">本文 9 ／ 使うファイル: <a href="#f-exercises-load-config-mjs">load-config.mjs</a>、<a href="#f-exercises-load-config-test-mjs">load-config.test.mjs</a></div>
+<p>成果物の <code>memo</code> コマンドの設定を読み込む関数 <code>loadConfig({ flags, env, home, cwd })</code> を、<a href="#f-exercises-load-config-mjs">load-config.mjs</a> に作ってください。<code>env</code>・<code>home</code>・<code>cwd</code> を引数で受け取るのは、テストで本物のホームフォルダや環境変数を使わないためです。</p>
+<p><strong>設定の項目と既定の値</strong></p>
+<div class="tbl"><table><tr><th>項目</th><th>既定の値</th><th>設定ファイル</th><th>環境変数</th><th>引数（<code>flags</code>）</th></tr><tr><td><code>dir</code>（メモを置くフォルダ）</td><td><code>&lt;home&gt;/memos</code></td><td><code>&quot;dir&quot;</code></td><td><code>MEMO_DIR</code></td><td><code>flags.dir</code></td></tr><tr><td><code>editor</code></td><td><code>vi</code></td><td><code>&quot;editor&quot;</code></td><td><code>MEMO_EDITOR</code> &gt; <code>VISUAL</code> &gt; <code>EDITOR</code></td><td><code>flags.editor</code></td></tr><tr><td><code>color</code></td><td><code>true</code></td><td><code>&quot;color&quot;</code>（<code>true</code>/<code>false</code>）</td><td><code>NO_COLOR</code> があれば <code>false</code></td><td><code>flags.color === false</code> なら <code>false</code></td></tr></table></div>
+<p><strong>要件</strong></p>
+<ul><li>優先順位は、既定の値 &lt; 設定ファイル &lt; 環境変数 &lt; 引数</li><li>設定ファイルは <code>$XDG_CONFIG_HOME/memo/config.json</code>。<code>XDG_CONFIG_HOME</code> が無い・空なら <code>&lt;home&gt;/.config</code>。相対パスなら無視して、<code>warnings</code> に入れる</li><li><code>flags.config</code> があれば、そのファイルを読む（<code>cwd</code> からの相対パス）。そのときは、無ければ <code>ConfigError</code></li><li>既定の場所に設定ファイルが無いのはエラーではない</li><li>壊れた JSON、中身がオブジェクトでない、型の違う値は <code>ConfigError</code>（<code>exitCode</code> 2）。メッセージにファイルの場所や項目の名前を入れる</li><li>知らない項目は、エラーにせず <code>warnings</code> に入れる</li><li>空の環境変数は、設定されていないのと同じ</li><li><code>dir</code> は絶対パスにする。<code>~</code> と <code>~/...</code> はホームフォルダに展開する。相対パスは、設定ファイルの中なら設定ファイルのあるフォルダから、環境変数と引数なら <code>cwd</code> から</li><li><code>env</code> を書き換えない</li><li>返す値は <code>{ config: { dir, editor, color }, sources, configFile, fileLoaded, warnings }</code>。<code>sources</code> は各項目がどこから来たか（<code>&#x27;default&#x27;</code>・<code>&#x27;file&#x27;</code>・<code>&#x27;env&#x27;</code>・<code>&#x27;args&#x27;</code>）</li></ul>
+<div class="sim" data-sim="ex-ex7-1"></div>
+<details class="hint"><summary>ヒント</summary><div class="inner"><p> いきなり全部を1つのオブジェクトに混ぜず、<code>set(key, value, source)</code> のような小さな関数で、値と出どころを一緒に記録しながら重ねていくと、<code>sources</code> が自然に作れます。</p></div></details>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<p><a href="#f-solutions-load-config-mjs">load-config.mjs</a> は、<code>set(key, value, source)</code> で値と出どころを一緒に記録しながら、弱い順に重ねます。</p>
+<pre class="code js">const config = { dir: path.join(home, &#x27;memos&#x27;), editor: &#x27;vi&#x27;, color: true };
+const sources = { dir: &#x27;default&#x27;, editor: &#x27;default&#x27;, color: &#x27;default&#x27; };
+const set = (key, value, source) =&gt; { config[key] = value; sources[key] = source; };
+
+// 1. 設定ファイル → 2. 環境変数 → 3. 引数 の順に set していく</pre>
+<p><strong>つまずきやすいところ</strong></p>
+<ul><li><code>{ ...defaults, ...fromFile, ...fromEnv, ...fromArgs }</code> と混ぜる方法（本文9節のサンプル）でも、値は正しく重なります。ただし、<code>fromFile</code> に <code>undefined</code> の値が入っていると、それで上書きされてしまいます（<code>{ ...{ a: 1 }, ...{ a: undefined } }</code> は <code>{ a: undefined }</code>）。値が「ある」ときだけ入れるように書きます</li><li>空の環境変数を「ある」と扱うと、<code>EDITOR=</code> のときにエディタが空文字列になり、後で <code>spawn(&#x27;&#x27;)</code> が失敗します。<code>??</code> は空文字列を素通りさせるので、空文字列を <code>undefined</code> にしてから <code>??</code> でつなぎます</li><li><code>JSON.parse(&#x27;null&#x27;)</code> は <code>null</code>、<code>JSON.parse(&#x27;[1]&#x27;)</code> は配列です。「正しい JSON」と「設定として正しい」は別なので、オブジェクトかどうかも確かめます</li><li>設定ファイルの <code>dir</code> の相対パスを <code>cwd</code> から解決すると、どのフォルダで <code>memo</code> を実行したかで、メモの場所が変わってしまいます。設定ファイルの中の相対パスは、設定ファイルのあるフォルダから解決します</li><li><code>fs.existsSync</code> で確かめてから読むと、「無い」と「読めない（権限が無い、フォルダだった）」の区別がつきません。読んでみて、<code>err.code</code> で場合分けします（第15章3.3節）</li><li>型の違う値（<code>&quot;color&quot;: &quot;no&quot;</code>）を黙って既定の値にすると、利用者は設定が効かない理由が分かりません。エラーにして、ファイルと項目の名前を出します。逆に、知らない項目（<code>colour</code> の打ち間違い）は、新しい版の設定ファイルを古い版で読むこともあるので、警告にとどめます</li></ul>
+<div class="ans-file" id="f-solutions-load-config-mjs"><pre class="code js" data-cap="solutions/load-config.mjs">// 練習問題7 解答例: 設定を、既定の値 &lt; 設定ファイル &lt; 環境変数 &lt; コマンドラインの引数 の順に重ねる
+import fs from &#x27;node:fs&#x27;;
+import os from &#x27;node:os&#x27;;
+import path from &#x27;node:path&#x27;;
+
+export const APP = &#x27;memo&#x27;;
+
+export class ConfigError extends Error {
+  constructor(message) {
+    super(message);
+    this.name = &#x27;ConfigError&#x27;;
+    this.exitCode = 2;
+  }
+}
+
+// &quot;~&quot; と &quot;~/...&quot; だけを、ホームフォルダに置き換える（&quot;~user&quot; はシェルの機能なので扱わない）
+function expandHome(p, home) {
+  if (p === &#x27;~&#x27;) return home;
+  if (p.startsWith(&#x27;~/&#x27;)) return path.join(home, p.slice(2));
+  return p;
+}
+
+// 空の文字列は「設定されていない」として扱う
+const envValue = (env, name) =&gt; (env[name] === undefined || env[name] === &#x27;&#x27; ? undefined : env[name]);
+
+export function configFilePath({ env = process.env, home = os.homedir() } = {}, warnings = []) {
+  let base = envValue(env, &#x27;XDG_CONFIG_HOME&#x27;);
+  // XDG Base Directory の決まり: 相対パスは無効なので無視する
+  if (base !== undefined &amp;&amp; !path.isAbsolute(base)) {
+    warnings.push(`XDG_CONFIG_HOME が相対パスなので無視します: ${base}`);
+    base = undefined;
+  }
+  return path.join(base ?? path.join(home, &#x27;.config&#x27;), APP, &#x27;config.json&#x27;);
+}
+
+const FILE_KEYS = {
+  dir: (v) =&gt; typeof v === &#x27;string&#x27; &amp;&amp; v !== &#x27;&#x27;,
+  editor: (v) =&gt; typeof v === &#x27;string&#x27; &amp;&amp; v.trim() !== &#x27;&#x27;,
+  color: (v) =&gt; typeof v === &#x27;boolean&#x27;,
+};
+const KEY_HINT = { dir: &#x27;空でない文字列&#x27;, editor: &#x27;空でない文字列&#x27;, color: &#x27;true か false&#x27; };
+
+function readConfigFile(file, required) {
+  let text;
+  try {
+    text = fs.readFileSync(file, &#x27;utf8&#x27;);
+  } catch (err) {
+    if (err.code === &#x27;ENOENT&#x27; &amp;&amp; !required) return null; // 既定の場所に無いのは普通
+    throw new ConfigError(`設定ファイルを読めません: ${file}（${err.code ?? err.message}）`);
+  }
+  let data;
+  try {
+    data = JSON.parse(text);
+  } catch (err) {
+    throw new ConfigError(`設定ファイルが正しい JSON ではありません: ${file}（${err.message}）`);
+  }
+  if (data === null || typeof data !== &#x27;object&#x27; || Array.isArray(data)) {
+    throw new ConfigError(`設定ファイルの中身はオブジェクト（{ ... }）にしてください: ${file}`);
+  }
+  return data;
+}
+
+export function loadConfig({ flags = {}, env = process.env, home = os.homedir(), cwd = process.cwd() } = {}) {
+  const warnings = [];
+  const config = { dir: path.join(home, &#x27;memos&#x27;), editor: &#x27;vi&#x27;, color: true };
+  const sources = { dir: &#x27;default&#x27;, editor: &#x27;default&#x27;, color: &#x27;default&#x27; };
+  const set = (key, value, source) =&gt; {
+    config[key] = value;
+    sources[key] = source;
+  };
+
+  // 1. 設定ファイル
+  const required = flags.config !== undefined;
+  const configFile = required ? path.resolve(cwd, expandHome(flags.config, home)) : configFilePath({ env, home }, warnings);
+  const data = readConfigFile(configFile, required);
+  if (data) {
+    for (const [key, value] of Object.entries(data)) {
+      if (!Object.hasOwn(FILE_KEYS, key)) {
+        warnings.push(`${configFile}: 知らない設定です: ${key}`);
+        continue;
+      }
+      if (!FILE_KEYS[key](value)) throw new ConfigError(`${configFile}: ${key} は${KEY_HINT[key]}にしてください`);
+      // 設定ファイルの中の相対パスは、設定ファイルのあるフォルダから
+      set(key, key === &#x27;dir&#x27; ? path.resolve(path.dirname(configFile), expandHome(value, home)) : value, &#x27;file&#x27;);
+    }
+  }
+
+  // 2. 環境変数
+  const memoDir = envValue(env, &#x27;MEMO_DIR&#x27;);
+  if (memoDir !== undefined) set(&#x27;dir&#x27;, path.resolve(cwd, expandHome(memoDir, home)), &#x27;env&#x27;);
+  const editor = envValue(env, &#x27;MEMO_EDITOR&#x27;) ?? envValue(env, &#x27;VISUAL&#x27;) ?? envValue(env, &#x27;EDITOR&#x27;);
+  if (editor !== undefined) set(&#x27;editor&#x27;, editor, &#x27;env&#x27;);
+  if (envValue(env, &#x27;NO_COLOR&#x27;) !== undefined) set(&#x27;color&#x27;, false, &#x27;env&#x27;);
+
+  // 3. コマンドラインの引数
+  if (flags.dir !== undefined) set(&#x27;dir&#x27;, path.resolve(cwd, expandHome(flags.dir, home)), &#x27;args&#x27;);
+  if (flags.editor !== undefined) set(&#x27;editor&#x27;, flags.editor, &#x27;args&#x27;);
+  if (flags.color === false) set(&#x27;color&#x27;, false, &#x27;args&#x27;);
+
+  return { config, sources, configFile, fileLoaded: data !== null, warnings };
+}</pre></div>
+</div></details>
+</div>
+<div class="ex" id="ex8">
+<h3 data-toc="8 パイプの中で壊れる grep を直す"><span class="badge b-adv">発展</span>問題8 パイプの中で壊れる grep を直す<label class="check"><input type="checkbox" data-done="ex8">できた</label></h3>
+<div class="meta">本文 4〜7 ／ 使うファイル: <a href="#f-exercises-buggy-grep-mjs">buggy-grep.mjs</a>、<a href="#f-exercises-check-grep-sh">check-grep.sh</a></div>
+<p><a href="#f-exercises-buggy-grep-mjs">buggy-grep.mjs</a> は、<code>grep</code> の小さな版です。端末で試すと、ちゃんと動いているように見えます。</p>
+<div class="sim" data-sim="ex-ex8-1"></div>
+<p>ところが、パイプやリダイレクトの中で使うと、おかしなところがたくさんあります。<a href="#f-exercises-check-grep-sh">check-grep.sh</a> で確かめてください。</p>
+<div class="sim" data-sim="ex-ex8-2"></div>
+<p>確認スクリプトの14個のうち、直す前は10個が失敗します（1・2・7・8 だけ成功）。どれも、本文の4〜7節の内容です。<strong><code>buggy-grep.mjs</code> をコピーして <code>grep.mjs</code> を作り</strong>、すべて成功するように直してください（<code>bash check-grep.sh grep.mjs</code>）。</p>
+<p><strong>直した後の仕様</strong></p>
+<ul><li>終了コードは本物の <code>grep</code> と同じ: 1行でも見つかれば 0、見つからなければ 1、エラーがあれば（見つかった行があっても）2</li><li>エラーは標準エラー出力に出す。無いファイルがあっても、残りのファイルは続ける</li><li><code>--color=auto</code>（既定）は、端末のときだけ色を付ける。<code>NO_COLOR</code>・<code>FORCE_COLOR</code> を守る。<code>always</code>・<code>never</code> はいつも付ける・付けない。それ以外の値はエラー</li><li>大きな出力をパイプに出しても、最後まで届く</li><li><code>| head</code> で途中で閉じられたら、エラーを出さずに終了コード 0 で終わる</li><li>標準入力やファイルのチャンクの境目で、行も文字（UTF-8）も壊さない</li></ul>
+<p>それぞれの NG について、「何が起きていたか」を説明してから直してください。特に9番では、20万行のうち足りないのは少しだけです（数行〜数百行。毎回変わることもあります）。本文6.1節の <code>exit-demo.mjs</code> では 10MB のうち 64KB しか届かなかったのに、こちらはなぜ少ししか切れないのかも考えてください（ヒント: <code>buggy-grep.mjs</code> は背圧を守って書いています）。</p>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<p><a href="#f-solutions-grep-mjs">grep.mjs</a> で直したところには <code>// 修正:</code>、足したところには <code>// 追加:</code> を付けています。</p>
+<div class="tbl"><table><tr><th>NG</th><th>何が起きていたか</th><th>直し方</th></tr><tr><td>3, 4a, 5</td><td>最後の <code>process.exit(0)</code> と、エラーのときに <code>return</code> するだけで、終了コードがいつも 0</td><td><code>main</code> が終了コードを返し、<code>process.exitCode</code> に入れる</td></tr><tr><td>4b, 4c, 5</td><td>エラーを <code>console.log</code>（stdout）に出していた。<code>&gt; out.txt</code> するとファイルに混ざる</td><td><code>console.error</code> に出す</td></tr><tr><td>6</td><td><code>\x1b[1;31m</code> を自分で書いていて、出力先を見ていなかった</td><td><code>styleText</code> に任せる（<code>validateStream: true</code>、<code>stream: process.stdout</code>）。<code>always</code> のときだけ <code>validateStream: false</code></td></tr><tr><td>9</td><td><code>process.exit(0)</code> で、まだパイプに書けていない分を捨てていた</td><td><code>process.exitCode</code> にして、書き終わるのを待ってから自然に終わる</td></tr><tr><td>10</td><td><code>head</code> が閉じた後の書き込みで EPIPE。<code>&#x27;error&#x27;</code> のリスナーが無いので落ちた</td><td><code>process.stdout.on(&#x27;error&#x27;)</code> で EPIPE を受け取り、<code>process.exit(0)</code></td></tr><tr><td>11a, 11b</td><td>チャンクごとに <code>toString()</code> して <code>split(&#x27;\n&#x27;)</code> していた。境目で、UTF-8 の文字が切れて <code>�</code>（U+FFFD）になり、行も2つに割れる</td><td><code>readline</code> に任せる（中で <code>StringDecoder</code> を使い、行もつなぐ）</td></tr></table></div>
+<div class="sim" data-sim="so-ex8-1"></div>
+<p><strong>9番が少ししか切れない理由</strong>: <code>buggy-grep.mjs</code> は、<code>write</code> が <code>false</code> を返したら <code>&#x27;drain&#x27;</code> を待つ（背圧を守る）ので、書き終わっていない分は、いつも Stream のバッファ（<code>highWaterMark</code>、16KB）くらいしか溜まっていません。<code>process.exit</code> で捨てられるのはその分だけです。<code>exit-demo.mjs</code> は 10MB を1回の <code>write</code> で渡したので、パイプに入りきらなかったほとんどが捨てられました。どちらにしても、<code>process.exit</code> で終わらせれば何かが切れる可能性がある、ということです。</p>
+<p><strong>EPIPE の後に <code>process.exit(0)</code> を使う理由</strong>: 本文6.1節では「<code>exit</code> ではなく <code>exitCode</code>」でしたが、EPIPE の後は、もう誰も読んでいないので、捨てて困る出力がありません。むしろ <code>exitCode</code> にして続けると、残りのファイルを最後まで読んで、書けない出力を作り続けます。</p>
+<p><strong>つまずきやすいところ</strong></p>
+<ul><li>バグの版では、<code>events.once(process.stdout, &#x27;drain&#x27;)</code> ではなく <code>new Promise((r) =&gt; process.stdout.once(&#x27;drain&#x27;, r))</code> で待っていました。<code>events.once</code> は、待っている間に <code>&#x27;error&#x27;</code> が来ると Promise を rejected にするので、たまたま EPIPE を「受け取って」しまい、落ちずにエラーが握りつぶされることがあります。どちらで待つ場合も、EPIPE は <code>process.stdout.on(&#x27;error&#x27;)</code> で、はっきり扱います</li><li><code>console.log</code> で書いていれば、10番は NG になりません（本文7節。<code>console</code> は書き込みのエラーを無視します）。ただし背圧を守らないので、大きな入力ではメモリを使い続けます</li><li><code>re.test</code> を <code>g</code> フラグ付きの正規表現で繰り返すときは、<code>lastIndex</code> が前の結果を覚えています。行ごとに <code>re.lastIndex = 0</code> にします（第11章）</li><li>本物の <code>grep</code> は、パターンが空文字列にマッチする（<code>grep &#x27;&#x27;</code>）ときも全部の行を出します。<code>highlight</code> でマッチが空のときに色を付けないのは、空の色付き文字列（制御文字だけ）を出さないためです</li><li>確認スクリプトの8番（<code>FORCE_COLOR=1</code>）は、バグの版でも成功しています。いつも色を付けていたからです。直した版では <code>styleText</code> が <code>FORCE_COLOR</code> を見て色を付けます</li></ul>
+<div class="ans-file" id="f-solutions-grep-mjs"><pre class="code js" data-cap="solutions/grep.mjs">// 練習問題8 解答例: grep のような CLI を、パイプの中でも正しく動くように直したもの
+// 使い方: node grep.mjs [-i] [-c] [--color=auto|always|never] &lt;パターン&gt; [ファイル...]
+import fs from &#x27;node:fs&#x27;;
+import { createInterface } from &#x27;node:readline&#x27;;
+import { once } from &#x27;node:events&#x27;;
+import { parseArgs, styleText } from &#x27;node:util&#x27;;
+
+const USAGE = &#x27;使い方: grep [-i] [-c] [--color=auto|always|never] &lt;パターン&gt; [ファイル...]&#x27;;
+
+// 修正: エラーは標準エラー出力へ。標準出力には結果だけを出す
+const fail = (msg) =&gt; console.error(`grep: ${msg}`);
+
+// 追加: 読む人がいなくなったら（| head など）、静かに終わる
+process.stdout.on(&#x27;error&#x27;, (err) =&gt; {
+  if (err.code === &#x27;EPIPE&#x27;) process.exit(0); // もう書けないので、ここでは exit で良い
+  throw err;
+});
+
+// 背圧を守って書く
+async function write(s) {
+  if (!process.stdout.write(s)) await once(process.stdout, &#x27;drain&#x27;);
+}
+
+async function main(argv) {
+  let values, positionals;
+  try {
+    ({ values, positionals } = parseArgs({
+      args: argv,
+      options: {
+        &#x27;ignore-case&#x27;: { type: &#x27;boolean&#x27;, short: &#x27;i&#x27; },
+        count: { type: &#x27;boolean&#x27;, short: &#x27;c&#x27; },
+        color: { type: &#x27;string&#x27;, default: &#x27;auto&#x27; },
+      },
+      allowPositionals: true,
+    }));
+  } catch (err) {
+    fail(`${err.message}\n${USAGE}`);
+    return 2;
+  }
+  if (positionals.length === 0) {
+    fail(`パターンを指定してください\n${USAGE}`);
+    return 2;
+  }
+  if (![&#x27;auto&#x27;, &#x27;always&#x27;, &#x27;never&#x27;].includes(values.color)) {
+    fail(`--color は auto, always, never のどれかです: ${values.color}`);
+    return 2;
+  }
+
+  const [pattern, ...files] = positionals;
+  let re;
+  try {
+    re = new RegExp(pattern, values[&#x27;ignore-case&#x27;] ? &#x27;gi&#x27; : &#x27;g&#x27;);
+  } catch (err) {
+    fail(`パターンが正しくありません: ${err.message}`);
+    return 2; // 修正: エラーは 2
+  }
+
+  // 修正: auto のときは styleText に任せる（端末か、NO_COLOR・FORCE_COLOR を見る）
+  const paint = (s) =&gt;
+    values.color === &#x27;never&#x27; ? s : styleText([&#x27;bold&#x27;, &#x27;red&#x27;], s, { validateStream: values.color === &#x27;auto&#x27;, stream: process.stdout });
+  const highlight = (line) =&gt; line.replace(re, (m) =&gt; (m === &#x27;&#x27; ? m : paint(m)));
+
+  const showName = files.length &gt; 1;
+  let matched = false;
+  let hadError = false;
+
+  async function search(input, name) {
+    // 修正: readline に任せると、チャンクの境目で切れた行や文字（UTF-8 の途中）も正しくつながる
+    const rl = createInterface({ input, crlfDelay: Infinity });
+    let n = 0;
+    for await (const line of rl) {
+      re.lastIndex = 0;
+      if (!re.test(line)) continue;
+      n++;
+      matched = true;
+      if (!values.count) await write(`${showName ? `${name}:` : &#x27;&#x27;}${highlight(line)}\n`);
+    }
+    if (values.count) await write(`${showName ? `${name}:` : &#x27;&#x27;}${n}\n`);
+  }
+
+  if (files.length === 0) {
+    await search(process.stdin, &#x27;(標準入力)&#x27;);
+  } else {
+    for (const file of files) {
+      try {
+        await search(fs.createReadStream(file), file);
+      } catch (err) {
+        fail(`${file}: ${err.code === &#x27;ENOENT&#x27; ? &#x27;ファイルがありません&#x27; : err.message}`);
+        hadError = true; // 修正: 1つ失敗しても、残りのファイルは続ける
+      }
+    }
+  }
+  // 修正: grep と同じ終了コード。エラーがあれば 2、見つかれば 0、見つからなければ 1
+  return hadError ? 2 : matched ? 0 : 1;
+}
+
+// 修正: process.exit() ではなく exitCode。書きかけの出力を捨てない
+process.exitCode = await main(process.argv.slice(2));</pre></div>
+</div></details>
+</div>
+<div class="ex" id="ex9">
+<h3 data-toc="9 Ctrl+C で止めても壊れない書き出し"><span class="badge b-adv">発展</span>問題9 Ctrl+C で止めても壊れない書き出し<label class="check"><input type="checkbox" data-done="ex9">できた</label></h3>
+<div class="meta">本文 8 ／ 使うファイル: <a href="#f-exercises-long-task-mjs">long-task.mjs</a>、<a href="#f-exercises-check-long-task-sh">check-long-task.sh</a></div>
+<p><a href="#f-exercises-long-task-mjs">long-task.mjs</a> は、<code>--items</code> 件を1件ずつ時間をかけて（<code>--delay</code> ミリ秒）出力ファイルに書きます。</p>
+<div class="sim" data-sim="ex-ex9-1"></div>
+<p>途中で <code>Ctrl+C</code> を押すと、出力ファイルは中途半端なまま残ります。前からあったファイルは、もう戻りません。次の要件を満たすように直してください。</p>
+<ul><li>出力ファイルと同じフォルダの一時ファイルに書き、最後まで終わったら <code>rename</code> で置き換える（第15章3.4節）</li><li><code>SIGINT</code> を受け取ったら、<strong>今の1件が終わってから</strong>止める。一時ファイルを消し、出力ファイルは元のまま、<code>中止しました</code> を含むメッセージを標準エラー出力に出して、終了コード 130</li><li><code>SIGTERM</code> も同じ。終了コードは 143</li><li>止めるのを待っている間に、もう一度シグナルを受け取ったら、待たずに<strong>すぐに</strong>終わる（一時ファイルが残ることがあるのは、かまいません）</li><li>最後まで終われば終了コード 0</li></ul>
+<div class="sim" data-sim="ex-ex9-2"></div>
+<p>直す前は13個のうち4個が失敗します。成功している 2a・3a・4a（終了コード 130・143）は、直す前は Node.js が<strong>シグナルで殺されて</strong>いて、シェルがそれを 128 + 番号で表しているだけです。直した後は、自分で <code>process.exitCode</code> を決めて終わります。両者の違いを説明してください。</p>
+<details class="hint"><summary>ヒント</summary><div class="inner"><p> <code>kill -INT</code> は、確認スクリプトの中から送っています。端末で試すときは、<code>node long-task.mjs out.txt --items 50</code> を動かして <code>Ctrl+C</code> を押します（1回、または素早く2回）。</p></div></details>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<p><a href="#f-solutions-long-task-mjs">long-task.mjs</a> の要点は、「シグナルのリスナーでは印を付けるだけ」です。</p>
+<pre class="code js">let stopping = null;
+function onSignal(signal, code) {
+  if (stopping) process.exit(code); // 2回目: すぐ終わる
+  stopping = { signal, code };      // 1回目: 印を付けるだけ
+}
+process.on(&#x27;SIGINT&#x27;, () =&gt; onSignal(&#x27;SIGINT&#x27;, 130));
+process.on(&#x27;SIGTERM&#x27;, () =&gt; onSignal(&#x27;SIGTERM&#x27;, 143));
+
+const tmp = path.join(path.dirname(out), `.${path.basename(out)}.${process.pid}.tmp`);
+const fh = await fs.open(tmp, &#x27;wx&#x27;);
+try {
+  for (let i = 1; i &lt;= items; i++) {
+    if (stopping) break;            // 仕事の切れ目で確かめる
+    await sleep(delay);
+    await fh.write(`item ${i}\n`);
+  }
+  if (!stopping) await fh.sync();
+} finally {
+  await fh.close();
+}
+if (stopping) { await fs.rm(tmp, { force: true }); process.exitCode = stopping.code; }
+else await fs.rename(tmp, out);</pre>
+<div class="sim" data-sim="so-ex9-1"></div>
+<p><strong>直す前に 130・143 が成功していた理由</strong>: シグナルのリスナーが無いとき、Node.js はシグナルで<strong>殺されます</strong>（OS が止める）。シェルは「シグナルで止まった」ことを 128 + 番号で表すので、<code>$?</code> は 130・143 になります。直した後は、Node.js が自分で <code>process.exitCode = 130</code> を決めて<strong>ふつうに</strong>終わります。<code>$?</code> は同じでも、前者は片付けをしておらず、後者は片付けを終えています。呼んだ側からは区別できないので、自分で受け取るときも同じ番号にそろえておくと、「止められた」と正しく伝わります。</p>
+<p><strong>つまずきやすいところ</strong></p>
+<ul><li>リスナーの中で、すぐに一時ファイルを消して <code>process.exit</code> すると、ループがまだ <code>fh.write</code> している途中かもしれません。片付けはループが止まった後、1か所で行います</li><li>一時ファイルは<strong>同じフォルダ</strong>に作ります。<code>os.tmpdir()</code> に作ると、別のディスク（ボリューム）になることがあり、<code>rename</code> が <code>EXDEV</code> で失敗します（第15章3.4節）</li><li>一時ファイルの名前に PID を入れ、<code>wx</code> で開くのは、2つ同時に動かしても、同じ一時ファイルを取り合わないためです</li><li>2回目のシグナルで <code>process.exit</code> したときは、一時ファイルが残ります。名前を <code>.</code> で始めて目立たないようにし、次に動かしたときや、別のコマンドで掃除できるようにしておくのが現実的です</li><li><code>kill -9</code>（SIGKILL）は受け取れません。どんなに丁寧に書いても、一時ファイルが残る可能性はあります。だからこそ「元のファイルを直接書き換えない」ことが大事です</li></ul>
+<div class="ans-file" id="f-solutions-long-task-mjs"><pre class="code js" data-cap="solutions/long-task.mjs">// 練習問題9 解答例: 時間のかかる書き出しを、Ctrl+C（SIGINT）・SIGTERM で安全に止める
+// 使い方: node long-task.mjs &lt;出力ファイル&gt; [--items 件数] [--delay ミリ秒]
+import fs from &#x27;node:fs/promises&#x27;;
+import path from &#x27;node:path&#x27;;
+import { setTimeout as sleep } from &#x27;node:timers/promises&#x27;;
+import { parseArgs } from &#x27;node:util&#x27;;
+
+let opts;
+try {
+  opts = parseArgs({ options: { items: { type: &#x27;string&#x27;, default: &#x27;20&#x27; }, delay: { type: &#x27;string&#x27;, default: &#x27;200&#x27; } }, allowPositionals: true });
+  if (opts.positionals.length !== 1) throw new Error(&#x27;出力ファイルを1つ指定してください&#x27;);
+} catch (err) {
+  console.error(`long-task: ${err.message}\n使い方: long-task &lt;出力ファイル&gt; [--items 件数] [--delay ミリ秒]`);
+  process.exit(2); // まだ何も書いていないので exit で良い
+}
+const out = path.resolve(opts.positionals[0]);
+const items = Number(opts.values.items);
+const delay = Number(opts.values.delay);
+
+// 追加: シグナルを受け取ったら、印を付けるだけ。止めるのはループの側（今の1件が終わってから）
+let stopping = null; // { signal, code }
+function onSignal(signal, code) {
+  if (stopping) {
+    // 2回目: 待たずにすぐ終わる。一時ファイルが残ることがあるが、元のファイルは無事
+    console.error(`\n${signal} をもう一度受け取ったので、すぐに終わります`);
+    process.exit(code);
+  }
+  stopping = { signal, code };
+  console.error(`\n${signal} を受け取りました。今の1件が終わったら止めます（もう一度押すとすぐ終わります）`);
+}
+process.on(&#x27;SIGINT&#x27;, () =&gt; onSignal(&#x27;SIGINT&#x27;, 130));
+process.on(&#x27;SIGTERM&#x27;, () =&gt; onSignal(&#x27;SIGTERM&#x27;, 143));
+
+// 修正: 同じフォルダの一時ファイルに書いて、最後に rename する（第15章 3.4節）
+const tmp = path.join(path.dirname(out), `.${path.basename(out)}.${process.pid}.tmp`);
+const fh = await fs.open(tmp, &#x27;wx&#x27;);
+try {
+  for (let i = 1; i &lt;= items; i++) {
+    if (stopping) break;
+    await sleep(delay); // 1件の処理（途中では止められない、とする）
+    await fh.write(`item ${i}\n`);
+    console.error(`${i}/${items}`);
+  }
+  if (!stopping) await fh.sync();
+} finally {
+  await fh.close();
+}
+
+if (stopping) {
+  await fs.rm(tmp, { force: true });
+  console.error(`中止しました。${path.basename(out)} は変えていません`);
+  process.exitCode = stopping.code; // 128 + シグナルの番号
+} else {
+  await fs.rename(tmp, out);
+  console.error(`${items} 件を ${out} に書きました`);
+}</pre></div>
+</div></details>
+</div>
+<div class="pager"><a href="#text">← 本文に戻る</a><a href="../../project-memo-cli/html/index.html">次: 成果物 project-memo-cli →</a></div>
+</article>
+</section>
+<section class="view" id="view-samples" data-view="samples" hidden>
+<article>
+<h2 id="samples-top" data-toc="サンプルの一覧">第16章 サンプル</h2>
+<div class="tbl"><table><tr><th>ファイル</th><th>内容</th><th>本文の節</th><th>ポート</th></tr><tr><td><a href="#f-samples-hi-mjs">hi.mjs</a></td><td>「手を動かす」の完成形。シバンと <code>chmod +x</code></td><td>2.1</td><td>—</td></tr><tr><td><a href="#f-samples-args-mjs">args.mjs</a></td><td>「手を動かす」の完成形。<code>parseArgs</code> の <code>values</code> と <code>positionals</code></td><td>3.2</td><td>—</td></tr><tr><td><a href="#f-samples-read-stdin-mjs">read-stdin.mjs</a></td><td>「手を動かす」の完成形。標準入力を全部読む</td><td>4</td><td>—</td></tr><tr><td><a href="#f-samples-out-err-mjs">out-err.mjs</a></td><td>「手を動かす」の完成形。結果は標準出力、進み具合は標準エラー出力</td><td>5.1</td><td>—</td></tr><tr><td><a href="#f-samples-stop-me-mjs">stop-me.mjs</a></td><td>「手を動かす」の完成形。Ctrl+C を受け取って片付けてから終わる</td><td>8</td><td>—</td></tr><tr><td><a href="#f-samples-hello-cli-bin-hello-mjs">hello-cli/</a></td><td><code>bin</code> を書いた小さなパッケージ。シバン、<code>chmod +x</code>、<code>npm link</code> を試す</td><td>2</td><td>—</td></tr><tr><td><a href="#f-samples-args-demo-mjs">args-demo.mjs</a></td><td><code>util.parseArgs</code> で引数を解析する。<code>multiple</code>・<code>short</code>・<code>default</code>、エラーのときは終了コード 2</td><td>3</td><td>—</td></tr><tr><td><a href="#f-samples-stdin-demo-mjs">stdin-demo.mjs</a></td><td>パイプなら全部読む、端末なら <code>readline/promises</code> で質問する</td><td>4</td><td>—</td></tr><tr><td><a href="#f-samples-color-demo-mjs">color-demo.mjs</a></td><td><code>styleText</code> と <code>NO_COLOR</code>・<code>FORCE_COLOR</code>、<code>hasColors()</code>・<code>columns</code></td><td>5</td><td>—</td></tr><tr><td><a href="#f-samples-exit-demo-mjs">exit-demo.mjs</a></td><td><code>process.exit()</code> だとパイプへの出力が途中で切れる。<code>process.exitCode</code> との比較</td><td>6</td><td>—</td></tr><tr><td><a href="#f-samples-epipe-demo-mjs">epipe-demo.mjs</a></td><td><code>\| head</code> で出力先が先に閉じたときの EPIPE と、その受け止め方</td><td>7</td><td>—</td></tr><tr><td><a href="#f-samples-signal-demo-mjs">signal-demo.mjs</a></td><td><code>SIGINT</code>・<code>SIGTERM</code> を受け取って片付けてから終わる。2回目はすぐ終わる</td><td>8</td><td>—</td></tr><tr><td><a href="#f-samples-config-demo-mjs">config-demo.mjs</a></td><td>既定の値 &lt; 設定ファイル（XDG） &lt; 環境変数 &lt; 引数 の優先順位</td><td>9</td><td>—</td></tr><tr><td><a href="#f-samples-cli-test-demo-count-mjs">cli-test-demo/</a></td><td>CLI を <code>spawn</code> で起動してテストする</td><td>10</td><td>—</td></tr></table></div>
+<p>外部のパッケージは使わないので、<code>npm install</code> は不要です。<code>~/dev/part03/ch16-cli/samples</code> で、次のように動かします（<code>cd samples</code> で移ってから）。</p>
+<pre class="code sh">$ node args-demo.mjs add 牛乳を買う -t 買い物 --due 2026-11-05
+$ node exit-demo.mjs exit | wc -c
+$ node epipe-demo.mjs crash | head -3
+$ node signal-demo.mjs              # Ctrl+C で止める
+$ cd cli-test-demo &amp;&amp; node --test count.test.mjs</pre>
+<ul><li><code>signal-demo.mjs</code> と <code>config-demo.mjs</code> 以外は、ファイルを作りません（<code>out-err.mjs</code> を <code>&gt; result.txt</code> で動かしたときは、自分で作ったファイルなので <code>rm result.txt</code> で消します）。<code>signal-demo.mjs</code> は OS の一時フォルダに一時ファイルを1つ作り、終わるときに消します</li><li><code>config-demo.mjs</code> は <code>~/.config/demo-cli/config.json</code> を読むだけで、書きません。試すときは <code>XDG_CONFIG_HOME=/tmp/xdg</code> のように、別の場所を指してから作ってください</li></ul>
+<h3 id="grp-samples" data-toc="samples/ のファイル">samples/ のファイル</h3>
+<div class="sample" id="f-samples-args-demo-mjs"><h4>samples/args-demo.mjs</h4><pre class="code js" data-cap="samples/args-demo.mjs">// util.parseArgs でコマンドラインの引数を解析する（第16章 3節）
+// 使い方:
+//   node args-demo.mjs add 牛乳を買う --tag 買い物 -t 急ぎ --due 2026-11-05 -v
+//   node args-demo.mjs --help
+//   node args-demo.mjs add -x            （知らないオプション → エラー）
+//   node args-demo.mjs add -- --これはオプションではない
+import { parseArgs } from &#x27;node:util&#x27;;
+
+const options = {
+  tag: { type: &#x27;string&#x27;, short: &#x27;t&#x27;, multiple: true }, // 何回でも書ける → 配列
+  due: { type: &#x27;string&#x27; },
+  verbose: { type: &#x27;boolean&#x27;, short: &#x27;v&#x27; },
+  help: { type: &#x27;boolean&#x27;, short: &#x27;h&#x27; },
+  limit: { type: &#x27;string&#x27;, default: &#x27;10&#x27; }, // 数でも type は &#x27;string&#x27;。自分で Number にする
+};
+
+try {
+  const { values, positionals } = parseArgs({ args: process.argv.slice(2), options, allowPositionals: true });
+  console.log(&#x27;values     :&#x27;, values);
+  console.log(&#x27;positionals:&#x27;, positionals);
+  const limit = Number(values.limit);
+  if (!Number.isInteger(limit) || limit &lt; 1) throw new Error(`--limit は1以上の整数にしてください: ${values.limit}`);
+} catch (err) {
+  // strict（既定）では、知らないオプションや値の無い --due などはエラーになる
+  console.error(`エラー: ${err.message}`);
+  console.error(&#x27;使い方: node args-demo.mjs &lt;コマンド&gt; [引数...] [--tag 名前]... [--due 日付] [-v]&#x27;);
+  process.exitCode = 2; // 使い方の間違いは 2 にするのが慣習
+}</pre></div>
+<div class="sample" id="f-samples-args-mjs"><h4>samples/args.mjs</h4><pre class="code js" data-cap="samples/args.mjs">// 第16章 3.2節で書く、parseArgs で引数を解析するプログラムの完成形
+// 使い方（~/dev/part03/ch16-cli で）: node samples/args.mjs alice bob --shout -t 2
+import { parseArgs } from &#x27;node:util&#x27;;
+
+const options = {
+  shout: { type: &#x27;boolean&#x27;, short: &#x27;s&#x27; },
+  times: { type: &#x27;string&#x27;, short: &#x27;t&#x27;, default: &#x27;1&#x27; },
+};
+
+try {
+  const { values, positionals } = parseArgs({ args: process.argv.slice(2), options, allowPositionals: true });
+  console.log(&#x27;values     :&#x27;, values);
+  console.log(&#x27;positionals:&#x27;, positionals);
+} catch (err) {
+  console.error(&#x27;エラー:&#x27;, err.message);
+  process.exitCode = 2; // 使い方の間違い
+}</pre></div>
+<div class="sample" id="f-samples-color-demo-mjs"><h4>samples/color-demo.mjs</h4><pre class="code js" data-cap="samples/color-demo.mjs">// 色を付けるのは、端末に出すときだけ（第16章 5節）
+// 使い方:
+//   node color-demo.mjs                 （端末: 色が付く）
+//   node color-demo.mjs | cat           （パイプ: 色が付かない）
+//   NO_COLOR=1 node color-demo.mjs      （NO_COLOR: 色が付かない）
+//   FORCE_COLOR=1 node color-demo.mjs | cat   （FORCE_COLOR: パイプでも色を付ける）
+import { styleText } from &#x27;node:util&#x27;;
+
+// styleText は、既定で「出力先が端末か」と NO_COLOR・FORCE_COLOR を見て、色を付けるか決める
+console.log(styleText(&#x27;green&#x27;, &#x27;✔ 成功&#x27;), styleText([&#x27;bold&#x27;, &#x27;red&#x27;], &#x27;✘ 失敗&#x27;), styleText(&#x27;dim&#x27;, &#x27;（補足）&#x27;));
+
+// 自分で判断するなら
+const useColor = process.stdout.hasColors?.() ?? false; // 端末で、色が使えるか
+console.log(&#x27;stdout.isTTY   :&#x27;, process.stdout.isTTY ?? false);
+console.log(&#x27;hasColors()    :&#x27;, useColor);
+console.log(&#x27;NO_COLOR       :&#x27;, process.env.NO_COLOR ?? &#x27;（未設定）&#x27;);
+console.log(&#x27;端末の幅（columns）:&#x27;, process.stdout.columns ?? &#x27;（端末ではない）&#x27;);
+
+// 色の付いた文字列には、目に見えない制御文字が入っている
+const red = styleText(&#x27;red&#x27;, &#x27;abc&#x27;, { validateStream: false }); // validateStream: false で、いつも色を付ける
+console.log(&#x27;色付きの &quot;abc&quot; の length:&#x27;, red.length, JSON.stringify(red));</pre></div>
+<div class="sample" id="f-samples-config-demo-mjs"><h4>samples/config-demo.mjs</h4><pre class="code js" data-cap="samples/config-demo.mjs">// 設定の優先順位: コマンドラインの引数 &gt; 環境変数 &gt; 設定ファイル &gt; 既定の値（第16章 9節）
+// 使い方:
+//   node config-demo.mjs
+//   DEMO_EDITOR=nano node config-demo.mjs
+//   DEMO_EDITOR=nano node config-demo.mjs --editor vim
+//   XDG_CONFIG_HOME=/tmp/xdg node config-demo.mjs     （設定ファイルを探す場所を変える）
+import fs from &#x27;node:fs&#x27;;
+import os from &#x27;node:os&#x27;;
+import path from &#x27;node:path&#x27;;
+import { parseArgs } from &#x27;node:util&#x27;;
+
+const APP = &#x27;demo-cli&#x27;;
+const defaults = { editor: &#x27;vi&#x27;, dir: path.join(os.homedir(), &#x27;memos&#x27;), color: true };
+
+// XDG Base Directory の決まり: $XDG_CONFIG_HOME が無ければ ~/.config
+const configHome = process.env.XDG_CONFIG_HOME || path.join(os.homedir(), &#x27;.config&#x27;);
+const configFile = path.join(configHome, APP, &#x27;config.json&#x27;);
+let fromFile = {};
+try {
+  fromFile = JSON.parse(fs.readFileSync(configFile, &#x27;utf8&#x27;));
+} catch (err) {
+  if (err.code !== &#x27;ENOENT&#x27;) throw err; // 無いのは普通。壊れているのはエラー
+}
+
+const fromEnv = {};
+if (process.env.DEMO_EDITOR) fromEnv.editor = process.env.DEMO_EDITOR;
+if (process.env.DEMO_DIR) fromEnv.dir = process.env.DEMO_DIR;
+if (process.env.NO_COLOR) fromEnv.color = false;
+
+const { values } = parseArgs({ options: { editor: { type: &#x27;string&#x27; }, dir: { type: &#x27;string&#x27; }, &#x27;no-color&#x27;: { type: &#x27;boolean&#x27; } } });
+const fromArgs = {};
+if (values.editor) fromArgs.editor = values.editor;
+if (values.dir) fromArgs.dir = values.dir;
+if (values[&#x27;no-color&#x27;]) fromArgs.color = false;
+
+// 右に書いたものほど強い
+const config = { ...defaults, ...fromFile, ...fromEnv, ...fromArgs };
+console.log(&#x27;設定ファイル:&#x27;, configFile, fs.existsSync(configFile) ? &#x27;（あった）&#x27; : &#x27;（無い）&#x27;);
+console.log({ defaults, fromFile, fromEnv, fromArgs });
+console.log(&#x27;結果:&#x27;, config);</pre></div>
+<div class="sample" id="f-samples-epipe-demo-mjs"><h4>samples/epipe-demo.mjs</h4><pre class="code js" data-cap="samples/epipe-demo.mjs">// 出力先が先に閉じられたとき（EPIPE）（第16章 7節）
+// 使い方:
+//   node epipe-demo.mjs crash | head -3    （何もしないと、EPIPE のエラーで落ちる）
+//   node epipe-demo.mjs fixed | head -3    （EPIPE を受け取って、静かに終わる）
+// head は3行読んだら終わり、パイプを閉じる。その後に書こうとすると EPIPE（Broken pipe）になる。
+const mode = process.argv[2] ?? &#x27;crash&#x27;;
+
+if (mode === &#x27;fixed&#x27;) {
+  process.stdout.on(&#x27;error&#x27;, (err) =&gt; {
+    if (err.code === &#x27;EPIPE&#x27;) process.exit(0); // 読む人がいなくなった。これ以上書いても無駄なので終わる
+    throw err;
+  });
+}
+
+for (let i = 1; i &lt;= 1_000_000; i++) {
+  // 背圧を守って書く（第15章 7.3節）。console.log で書き続けると、全部をメモリに溜めてしまう
+  if (!process.stdout.write(`line ${i}\n`)) await new Promise((r) =&gt; process.stdout.once(&#x27;drain&#x27;, r));
+}
+console.error(&#x27;最後まで書いた&#x27;);</pre></div>
+<div class="sample" id="f-samples-exit-demo-mjs"><h4>samples/exit-demo.mjs</h4><pre class="code js" data-cap="samples/exit-demo.mjs">// process.exit() は、書きかけの出力を捨てることがある（第16章 6節）
+// 使い方:
+//   node exit-demo.mjs exit | wc -c        （process.exit(): パイプだと途中で切れる）
+//   node exit-demo.mjs exitCode | wc -c    （process.exitCode: 最後まで出る）
+//   node exit-demo.mjs exit &gt; out.txt; wc -c out.txt; rm out.txt   （ファイルなら切れない）
+const mode = process.argv[2] ?? &#x27;exitCode&#x27;;
+const line = `${&#x27;x&#x27;.repeat(99)}\n`;
+process.stdout.write(line.repeat(100_000)); // 100 文字 × 10万行 = 10,000,000 バイト
+
+if (mode === &#x27;exit&#x27;) {
+  // その場でプロセスを終える。パイプへの書き込みは非同期なので、まだ書けていない分は捨てられる
+  process.exit(3);
+} else {
+  // 終了コードだけ決めておき、やることが無くなったら（書き終わったら）自然に終わる
+  process.exitCode = 3;
+}</pre></div>
+<div class="sample" id="f-samples-hi-mjs"><h4>samples/hi.mjs</h4><pre class="code js" data-cap="samples/hi.mjs">#!/usr/bin/env node
+// 第16章 2.1節で書く、シバン付きのファイルの完成形
+// 使い方（~/dev/part03/ch16-cli で）: chmod +x samples/hi.mjs → ./samples/hi.mjs
+console.log(&#x27;こんにちは。node と打たずに動きました&#x27;);
+console.log(&#x27;引数:&#x27;, process.argv.slice(2));</pre></div>
+<div class="sample" id="f-samples-out-err-mjs"><h4>samples/out-err.mjs</h4><pre class="code js" data-cap="samples/out-err.mjs">// 第16章 5.1節で書く、標準出力と標準エラー出力を使い分けるプログラムの完成形
+// 使い方（~/dev/part03/ch16-cli で）: node samples/out-err.mjs &gt; result.txt
+const fruits = [&#x27;りんご&#x27;, &#x27;みかん&#x27;, &#x27;ぶどう&#x27;];
+for (const [i, fruit] of fruits.entries()) {
+  console.error(`処理中… ${i + 1}/${fruits.length}`); // 進み具合は人に向けたもの → 標準エラー出力
+  console.log(fruit); // 結果 → 標準出力
+}
+console.error(&#x27;完了しました&#x27;);</pre></div>
+<div class="sample" id="f-samples-read-stdin-mjs"><h4>samples/read-stdin.mjs</h4><pre class="code js" data-cap="samples/read-stdin.mjs">// 第16章 4節で書く、標準入力を全部読むプログラムの完成形
+// 使い方（~/dev/part03/ch16-cli で）: printf &#x27;りんご\nみかん\n&#x27; | node samples/read-stdin.mjs
+if (process.stdin.isTTY) {
+  // 端末から直接打たれている（パイプでもファイルでもない）
+  console.error(&#x27;使い方: printf &quot;...\\n&quot; | node read-stdin.mjs（パイプで渡してください）&#x27;);
+  process.exitCode = 2;
+} else {
+  const chunks = [];
+  for await (const chunk of process.stdin) {
+    chunks.push(chunk); // Buffer のまま集める（文字の途中で切れていても大丈夫）
+  }
+  const text = Buffer.concat(chunks).toString(&#x27;utf8&#x27;);
+  const lines = text.split(&#x27;\n&#x27;).filter((line) =&gt; line !== &#x27;&#x27;);
+  console.log(`${lines.length} 行を読みました。最初の行: ${lines[0]}`);
+}</pre></div>
+<div class="sample" id="f-samples-signal-demo-mjs"><h4>samples/signal-demo.mjs</h4><pre class="code js" data-cap="samples/signal-demo.mjs">// Ctrl+C（SIGINT）や kill（SIGTERM）を受け取って、片付けてから終わる（第16章 8節）
+// 使い方: node signal-demo.mjs        （実行中に Ctrl+C。もう一度押すとすぐに終わる）
+//         別のターミナルから: kill &lt;表示された PID&gt;   （SIGTERM）
+import fs from &#x27;node:fs&#x27;;
+import os from &#x27;node:os&#x27;;
+import path from &#x27;node:path&#x27;;
+
+const tmp = path.join(os.tmpdir(), `ch16-signal-demo-${process.pid}.tmp`);
+fs.writeFileSync(tmp, &#x27;作業中のファイル\n&#x27;);
+console.error(`PID ${process.pid}。一時ファイル ${tmp} を作った。Ctrl+C で止めてください`);
+
+let stopping = false;
+function shutdown(signal, code) {
+  if (stopping) {
+    console.error(`\n${signal} をもう一度受け取ったので、片付けずにすぐ終わる`);
+    process.exit(code);
+  }
+  stopping = true;
+  console.error(`\n${signal} を受け取った。片付けてから終わる…`);
+  clearInterval(timer);
+  setTimeout(() =&gt; {
+    fs.rmSync(tmp, { force: true }); // 片付け（本物なら、接続を閉じる、書きかけを消す、など）
+    console.error(&#x27;一時ファイルを消した&#x27;);
+    process.exitCode = code; // 128 + シグナルの番号（SIGINT は 2、SIGTERM は 15）
+  }, 500);
+}
+process.on(&#x27;SIGINT&#x27;, () =&gt; shutdown(&#x27;SIGINT&#x27;, 130));
+process.on(&#x27;SIGTERM&#x27;, () =&gt; shutdown(&#x27;SIGTERM&#x27;, 143));
+
+let n = 0;
+const timer = setInterval(() =&gt; console.log(`作業中… ${++n}`), 300);</pre></div>
+<div class="sample" id="f-samples-stdin-demo-mjs"><h4>samples/stdin-demo.mjs</h4><pre class="code js" data-cap="samples/stdin-demo.mjs">// 標準入力: パイプでつながれているか、人が端末で打っているか（第16章 4節）
+// 使い方:
+//   echo &quot;りんご\nみかん&quot; | node stdin-demo.mjs   （パイプ: 全部読んでから処理する）
+//   node stdin-demo.mjs &lt; stdin-demo.mjs           （ファイルから）
+//   node stdin-demo.mjs                            （端末: 質問して答えを待つ）
+import { createInterface } from &#x27;node:readline/promises&#x27;;
+
+if (!process.stdin.isTTY) {
+  // パイプやファイル: 終わりまで読む。チャンクは Buffer で届くので、集めてからまとめて文字列にする（第15章 6節）
+  const chunks = [];
+  for await (const chunk of process.stdin) chunks.push(chunk);
+  const lines = Buffer.concat(chunks).toString(&#x27;utf8&#x27;).split(&#x27;\n&#x27;).filter(Boolean);
+  console.log(`標準入力から ${lines.length} 行を読んだ。最初の行: ${JSON.stringify(lines[0])}`);
+} else {
+  // 端末: 人に聞く。質問は標準エラー出力に出すと、標準出力をファイルにリダイレクトしても質問が見える
+  const rl = createInterface({ input: process.stdin, output: process.stderr });
+  const name = (await rl.question(&#x27;名前は？ &#x27;)).trim();
+  const answer = (await rl.question(`${name || &#x27;名無し&#x27;}さん、続けますか？ [y/N] `)).trim().toLowerCase();
+  rl.close();
+  console.log(answer === &#x27;y&#x27; || answer === &#x27;yes&#x27; ? &#x27;続けます&#x27; : &#x27;やめます&#x27;);
+}
+console.error(`stdin.isTTY: ${process.stdin.isTTY}, stdout.isTTY: ${process.stdout.isTTY}`);</pre></div>
+<div class="sample" id="f-samples-stop-me-mjs"><h4>samples/stop-me.mjs</h4><pre class="code js" data-cap="samples/stop-me.mjs">// 第16章 8節で書く、Ctrl+C を受け取って片付けてから終わるプログラムの完成形
+// 使い方（~/dev/part03/ch16-cli で）: node samples/stop-me.mjs → Ctrl+C → echo $?
+let count = 0;
+const timer = setInterval(() =&gt; console.log(`作業中… ${++count}`), 500);
+
+let stopping = false;
+process.on(&#x27;SIGINT&#x27;, () =&gt; {
+  if (stopping) process.exit(130); // 2回目の Ctrl+C: すぐに終わる
+  stopping = true;
+  console.error(&#x27;\nCtrl+C を受け取った。片付けてから終わる…&#x27;);
+  clearInterval(timer); // 新しい仕事を始めない
+  setTimeout(() =&gt; {
+    console.error(&#x27;片付けが終わった&#x27;);
+    process.exitCode = 130; // 128 + 2（SIGINT の番号）
+  }, 1000);
+});</pre></div>
+<div class="sample" id="f-samples-cli-test-demo-count-mjs"><h4>samples/cli-test-demo/count.mjs</h4><details class="code-fold"><summary>コードを見る（51 行）</summary><div class="inner"><pre class="code js" data-cap="samples/cli-test-demo/count.mjs">#!/usr/bin/env node
+// 行数と文字数を数える小さな CLI。テストの対象（第16章 10節）
+// 使い方: node count.mjs [ファイル...]   ファイルが無ければ標準入力を読む
+//         node count.mjs --help
+import fs from &#x27;node:fs/promises&#x27;;
+import { parseArgs } from &#x27;node:util&#x27;;
+
+const USAGE = &#x27;使い方: count [--chars] [ファイル...]&#x27;;
+
+async function readAll(stream) {
+  const chunks = [];
+  for await (const chunk of stream) chunks.push(chunk);
+  return Buffer.concat(chunks).toString(&#x27;utf8&#x27;);
+}
+
+function count(text) {
+  const lines = text === &#x27;&#x27; ? 0 : text.split(&#x27;\n&#x27;).length - (text.endsWith(&#x27;\n&#x27;) ? 1 : 0);
+  return { lines, chars: [...text].length };
+}
+
+async function main(argv) {
+  let parsed;
+  try {
+    parsed = parseArgs({ args: argv, options: { chars: { type: &#x27;boolean&#x27;, short: &#x27;c&#x27; }, help: { type: &#x27;boolean&#x27;, short: &#x27;h&#x27; } }, allowPositionals: true });
+  } catch (err) {
+    console.error(`count: ${err.message}\n${USAGE}`);
+    return 2; // 使い方の間違い
+  }
+  if (parsed.values.help) {
+    console.log(USAGE);
+    return 0;
+  }
+  const show = (c, name) =&gt; console.log([c.lines, ...(parsed.values.chars ? [c.chars] : []), ...(name ? [name] : [])].join(&#x27;\t&#x27;));
+
+  if (parsed.positionals.length === 0) {
+    show(count(await readAll(process.stdin)));
+    return 0;
+  }
+  let code = 0;
+  for (const file of parsed.positionals) {
+    try {
+      show(count(await fs.readFile(file, &#x27;utf8&#x27;)), file);
+    } catch (err) {
+      console.error(`count: ${file}: ${err.code === &#x27;ENOENT&#x27; ? &#x27;ファイルがありません&#x27; : err.message}`);
+      code = 1; // 1つ失敗しても、残りは続ける。最後に 1 で終わる
+    }
+  }
+  return code;
+}
+
+process.exitCode = await main(process.argv.slice(2));</pre></div></details></div>
+<div class="sample" id="f-samples-cli-test-demo-count-test-mjs"><h4>samples/cli-test-demo/count.test.mjs</h4><details class="code-fold"><summary>コードを見る（80 行）</summary><div class="inner"><pre class="code js" data-cap="samples/cli-test-demo/count.test.mjs">// CLI を「外から」テストする: 子プロセスとして起動し、stdout・stderr・終了コードを確かめる（第16章 10節）
+// 使い方: node --test count.test.mjs
+import { test } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import { spawn } from &#x27;node:child_process&#x27;;
+import fs from &#x27;node:fs/promises&#x27;;
+import os from &#x27;node:os&#x27;;
+import path from &#x27;node:path&#x27;;
+
+const CLI = path.join(import.meta.dirname, &#x27;count.mjs&#x27;);
+
+// CLI を起動して、終わるまで待つ。input を渡すと標準入力に書く
+function run(args, { input, cwd, env } = {}) {
+  return new Promise((resolve, reject) =&gt; {
+    const child = spawn(process.execPath, [CLI, ...args], {
+      cwd,
+      // 自分の環境変数（HOME や設定）に影響されないよう、必要なものだけ渡す
+      env: { PATH: process.env.PATH, HOME: cwd ?? os.tmpdir(), NO_COLOR: &#x27;1&#x27;, ...env },
+    });
+    let stdout = &#x27;&#x27;;
+    let stderr = &#x27;&#x27;;
+    child.stdout.setEncoding(&#x27;utf8&#x27;).on(&#x27;data&#x27;, (s) =&gt; (stdout += s));
+    child.stderr.setEncoding(&#x27;utf8&#x27;).on(&#x27;data&#x27;, (s) =&gt; (stderr += s));
+    child.on(&#x27;error&#x27;, reject);
+    child.on(&#x27;close&#x27;, (code, signal) =&gt; resolve({ code, signal, stdout, stderr }));
+    child.stdin.end(input ?? &#x27;&#x27;); // 何も渡さないときも閉じる。閉じないと CLI が入力を待ち続ける
+  });
+}
+
+// テストごとに空の作業フォルダを作り、終わったら消す
+async function withTmp(fn) {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), &#x27;ch16-count-&#x27;));
+  try {
+    return await fn(dir);
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+}
+
+test(&#x27;標準入力の行数を数える&#x27;, async () =&gt; {
+  const r = await run([], { input: &#x27;あ\nい\nう\n&#x27; });
+  assert.deepEqual(r, { code: 0, signal: null, stdout: &#x27;3\n&#x27;, stderr: &#x27;&#x27; });
+});
+
+test(&#x27;--chars で文字数も出す（バイト数ではない）&#x27;, async () =&gt; {
+  const r = await run([&#x27;--chars&#x27;], { input: &#x27;日本語\n&#x27; });
+  assert.equal(r.stdout, &#x27;1\t4\n&#x27;);
+});
+
+test(&#x27;ファイルを数える。相対パスは cwd から&#x27;, async () =&gt; {
+  await withTmp(async (dir) =&gt; {
+    await fs.writeFile(path.join(dir, &#x27;a.txt&#x27;), &#x27;1\n2\n&#x27;);
+    const r = await run([&#x27;a.txt&#x27;], { cwd: dir });
+    assert.equal(r.code, 0);
+    assert.equal(r.stdout, &#x27;2\ta.txt\n&#x27;);
+  });
+});
+
+test(&#x27;無いファイルは stderr に出して、終了コード 1。残りは続ける&#x27;, async () =&gt; {
+  await withTmp(async (dir) =&gt; {
+    await fs.writeFile(path.join(dir, &#x27;a.txt&#x27;), &#x27;x\n&#x27;);
+    const r = await run([&#x27;nai.txt&#x27;, &#x27;a.txt&#x27;], { cwd: dir });
+    assert.equal(r.code, 1);
+    assert.equal(r.stdout, &#x27;1\ta.txt\n&#x27;); // stdout には結果だけ
+    assert.match(r.stderr, /nai\.txt: ファイルがありません/);
+  });
+});
+
+test(&#x27;知らないオプションは終了コード 2 と使い方&#x27;, async () =&gt; {
+  const r = await run([&#x27;--nope&#x27;]);
+  assert.equal(r.code, 2);
+  assert.equal(r.stdout, &#x27;&#x27;);
+  assert.match(r.stderr, /使い方/);
+});
+
+test(&#x27;--help は stdout に出して、終了コード 0&#x27;, async () =&gt; {
+  const r = await run([&#x27;--help&#x27;]);
+  assert.equal(r.code, 0);
+  assert.match(r.stdout, /^使い方/);
+});</pre></div></details></div>
+<div class="sample" id="f-samples-hello-cli-package-json"><h4>samples/hello-cli/package.json</h4><pre class="code js" data-cap="samples/hello-cli/package.json">{
+  &quot;name&quot;: &quot;hello-cli&quot;,
+  &quot;version&quot;: &quot;1.0.0&quot;,
+  &quot;description&quot;: &quot;bin と npm link を試すための小さな CLI（第16章 2節）&quot;,
+  &quot;private&quot;: true,
+  &quot;type&quot;: &quot;module&quot;,
+  &quot;bin&quot;: {
+    &quot;hello-cli&quot;: &quot;./bin/hello.mjs&quot;
+  },
+  &quot;engines&quot;: {
+    &quot;node&quot;: &quot;&gt;=24&quot;
+  }
+}</pre></div>
+<div class="sample" id="f-samples-hello-cli-bin-hello-mjs"><h4>samples/hello-cli/bin/hello.mjs</h4><pre class="code js" data-cap="samples/hello-cli/bin/hello.mjs">#!/usr/bin/env node
+// npm link すると、どこからでも hello-cli という名前で実行できる（第16章 2節）
+// 使い方: node bin/hello.mjs [名前]  /  ./bin/hello.mjs [名前]  /  （npm link の後）hello-cli [名前]
+const name = process.argv[2] ?? &#x27;世界&#x27;;
+console.log(`こんにちは、${name}`);
+console.log(&#x27;process.argv:&#x27;, process.argv);</pre></div>
+<h3 id="grp-exercises" data-toc="exercises/ のファイル（練習問題で使う）">exercises/ のファイル（練習問題で使う）</h3>
+<div class="sample" id="f-exercises-buggy-grep-mjs"><h4>exercises/buggy-grep.mjs</h4><details class="code-fold"><summary>コードを見る（81 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/buggy-grep.mjs">// 練習問題8: grep のような CLI。端末で試すと動いているように見えますが、
+// パイプやリダイレクトの中で使うと、おかしなところがたくさんあります。
+// 確かめる: bash check-grep.sh buggy-grep.mjs
+// 使い方: node buggy-grep.mjs [-i] [-c] [--color=auto|always|never] &lt;パターン&gt; [ファイル...]
+import fs from &#x27;node:fs&#x27;;
+import { parseArgs } from &#x27;node:util&#x27;;
+
+const USAGE = &#x27;使い方: grep [-i] [-c] [--color=auto|always|never] &lt;パターン&gt; [ファイル...]&#x27;;
+
+const fail = (msg) =&gt; console.log(`grep: ${msg}`);
+
+// 背圧を守って書く
+async function write(s) {
+  if (!process.stdout.write(s)) await new Promise((resolve) =&gt; process.stdout.once(&#x27;drain&#x27;, resolve));
+}
+
+async function main(argv) {
+  let values, positionals;
+  try {
+    ({ values, positionals } = parseArgs({
+      args: argv,
+      options: {
+        &#x27;ignore-case&#x27;: { type: &#x27;boolean&#x27;, short: &#x27;i&#x27; },
+        count: { type: &#x27;boolean&#x27;, short: &#x27;c&#x27; },
+        color: { type: &#x27;string&#x27;, default: &#x27;auto&#x27; },
+      },
+      allowPositionals: true,
+    }));
+  } catch (err) {
+    fail(`${err.message}\n${USAGE}`);
+    return;
+  }
+  if (positionals.length === 0) {
+    fail(`パターンを指定してください\n${USAGE}`);
+    return;
+  }
+
+  const [pattern, ...files] = positionals;
+  let re;
+  try {
+    re = new RegExp(pattern, values[&#x27;ignore-case&#x27;] ? &#x27;gi&#x27; : &#x27;g&#x27;);
+  } catch (err) {
+    fail(`パターンが正しくありません: ${err.message}`);
+    return;
+  }
+
+  const paint = (s) =&gt; (values.color === &#x27;never&#x27; ? s : `\x1b[1;31m${s}\x1b[0m`);
+  const highlight = (line) =&gt; line.replace(re, (m) =&gt; (m === &#x27;&#x27; ? m : paint(m)));
+
+  const showName = files.length &gt; 1;
+
+  async function search(input, name) {
+    let n = 0;
+    for await (const chunk of input) {
+      const lines = chunk.toString().split(&#x27;\n&#x27;);
+      if (lines.at(-1) === &#x27;&#x27;) lines.pop();
+      for (const line of lines) {
+        re.lastIndex = 0;
+        if (!re.test(line)) continue;
+        n++;
+        if (!values.count) await write(`${showName ? `${name}:` : &#x27;&#x27;}${highlight(line)}\n`);
+      }
+    }
+    if (values.count) await write(`${showName ? `${name}:` : &#x27;&#x27;}${n}\n`);
+  }
+
+  if (files.length === 0) {
+    await search(process.stdin, &#x27;(標準入力)&#x27;);
+  } else {
+    for (const file of files) {
+      try {
+        await search(fs.createReadStream(file), file);
+      } catch (err) {
+        fail(`${file}: ${err.code === &#x27;ENOENT&#x27; ? &#x27;ファイルがありません&#x27; : err.message}`);
+      }
+    }
+  }
+}
+
+await main(process.argv.slice(2));
+process.exit(0);</pre></div></details></div>
+<div class="sample" id="f-exercises-check-grep-sh"><h4>exercises/check-grep.sh</h4><details class="code-fold"><summary>コードを見る（80 行）</summary><div class="inner"><pre class="code sh-file" data-cap="exercises/check-grep.sh">#!/usr/bin/env bash
+# 練習問題8の確認スクリプト
+# 使い方: bash check-grep.sh [確かめるファイル]   （既定は buggy-grep.mjs）
+#         bash check-grep.sh ../solutions/grep.mjs
+set -uo pipefail
+
+GREP=&quot;$(cd &quot;$(dirname &quot;$0&quot;)&quot; &amp;&amp; pwd)/$(basename &quot;${1:-buggy-grep.mjs}&quot;)&quot;
+[ -n &quot;${1:-}&quot; ] &amp;&amp; GREP=&quot;$(cd &quot;$(dirname &quot;$1&quot;)&quot; &amp;&amp; pwd)/$(basename &quot;$1&quot;)&quot;
+WORK=&quot;$(mktemp -d)&quot;
+trap &#x27;rm -rf &quot;$WORK&quot;&#x27; EXIT
+cd &quot;$WORK&quot; || exit 1
+
+failed=0
+check() { # check 名前 期待 実際
+  if [ &quot;$2&quot; = &quot;$3&quot; ]; then
+    echo &quot;[OK] $1&quot;
+  else
+    echo &quot;[NG] $1&quot;
+    echo &quot;     期待: $2&quot;
+    echo &quot;     実際: $3&quot;
+    failed=$((failed + 1))
+  fi
+}
+
+printf &#x27;apple\nbanana\nApple pie\n&#x27; &gt; fruits.txt
+ESC=$(printf &#x27;\033&#x27;)
+
+# 1. 見つかった行を出す
+check &quot;1. 見つかった行を出す&quot; &quot;apple|Apple pie&quot; &quot;$(node &quot;$GREP&quot; -i --color=never apple fruits.txt | paste -sd &#x27;|&#x27; -)&quot;
+
+# 2. -c で数を出す
+check &quot;2. -c で数を出す&quot; &quot;2&quot; &quot;$(node &quot;$GREP&quot; -c -i apple fruits.txt)&quot;
+
+# 3. 見つからなければ終了コード 1
+node &quot;$GREP&quot; zzz fruits.txt &gt; /dev/null 2&gt;&amp;1
+check &quot;3. 見つからなければ終了コード 1&quot; &quot;1&quot; &quot;$?&quot;
+
+# 4. 無いファイル: 終了コード 2、メッセージは標準エラー出力、標準出力には結果だけ
+node &quot;$GREP&quot; --color=never an nai.txt fruits.txt &gt; out.txt 2&gt; err.txt
+code=$?
+check &quot;4a. 無いファイルがあれば終了コード 2&quot; &quot;2&quot; &quot;$code&quot;
+check &quot;4b. 標準出力には結果だけ&quot; &quot;fruits.txt:banana&quot; &quot;$(cat out.txt)&quot;
+check &quot;4c. エラーは標準エラー出力に出す&quot; &quot;1&quot; &quot;$(grep -c &#x27;nai.txt&#x27; err.txt)&quot;
+
+# 5. 正しくない正規表現: 終了コード 2、標準出力は空
+node &quot;$GREP&quot; &#x27;(&#x27; fruits.txt &gt; out.txt 2&gt; /dev/null
+code=$?
+check &quot;5. 正しくない正規表現は終了コード 2、標準出力は空&quot; &quot;2:0&quot; &quot;$code:$(wc -c &lt; out.txt | tr -d &#x27; &#x27;)&quot;
+
+# 6. パイプやファイルに出すときは色を付けない
+node &quot;$GREP&quot; an fruits.txt &gt; out.txt
+check &quot;6. パイプやファイルには色を付けない（--color=auto）&quot; &quot;0&quot; &quot;$(grep -c &quot;$ESC&quot; out.txt)&quot;
+
+# 7. --color=always なら色を付ける
+check &quot;7. --color=always なら色を付ける&quot; &quot;1&quot; &quot;$(node &quot;$GREP&quot; --color=always an fruits.txt | grep -c &quot;$ESC&quot;)&quot;
+
+# 8. FORCE_COLOR=1 なら、--color=auto でも色を付ける
+check &quot;8. FORCE_COLOR=1 なら色を付ける&quot; &quot;1&quot; &quot;$(FORCE_COLOR=1 node &quot;$GREP&quot; an fruits.txt 2&gt; /dev/null | grep -c &quot;$ESC&quot;)&quot;
+
+# 9. たくさん出力しても、パイプで途中で切れない
+node -e &#x27;for (let i = 0; i &lt; 200000; i++) console.log(&quot;match &quot; + i)&#x27; &gt; big.txt
+check &quot;9. 20万行をパイプに出しても全部届く&quot; &quot;200000&quot; &quot;$(node &quot;$GREP&quot; match big.txt | wc -l | tr -d &#x27; &#x27;)&quot;
+
+# 10. | head で途中で閉じられても、エラーを出さずに終わる
+node &quot;$GREP&quot; match big.txt 2&gt; err.txt | head -1 &gt; /dev/null
+codes=&quot;${PIPESTATUS[0]}&quot;
+check &quot;10. | head で閉じられても、終了コード 0 でエラーを出さない&quot; &quot;0:0&quot; &quot;$codes:$(wc -c &lt; err.txt | tr -d &#x27; &#x27;)&quot;
+
+# 11. 標準入力から読む。チャンクの境目で、行も文字も壊さない
+node -e &#x27;let s = &quot;&quot;; for (let i = 0; i &lt; 100000; i++) s += &quot;あいうえお&quot; + i + &quot;\n&quot;; process.stdout.write(s)&#x27; &gt; jp.txt
+check &quot;11a. 標準入力の 10万行を全部数える&quot; &quot;100000&quot; &quot;$(cat jp.txt | node &quot;$GREP&quot; -c &#x27;お[0-9]+$&#x27;)&quot;
+check &quot;11b. 文字化け（U+FFFD）が無い&quot; &quot;0&quot; &quot;$(cat jp.txt | node &quot;$GREP&quot; -c $&#x27;�&#x27;)&quot;
+
+echo
+if [ &quot;$failed&quot; -eq 0 ]; then
+  echo &quot;すべて成功しました&quot;
+else
+  echo &quot;$failed 件失敗しました&quot;
+  exit 1
+fi</pre></div></details></div>
+<div class="sample" id="f-exercises-check-long-task-sh"><h4>exercises/check-long-task.sh</h4><details class="code-fold"><summary>コードを見る（82 行）</summary><div class="inner"><pre class="code sh-file" data-cap="exercises/check-long-task.sh">#!/usr/bin/env bash
+# 練習問題9の確認スクリプト
+# 使い方: bash check-long-task.sh [確かめるファイル]   （既定は long-task.mjs）
+#         bash check-long-task.sh ../solutions/long-task.mjs
+set -uo pipefail
+
+if [ -n &quot;${1:-}&quot; ]; then
+  TASK=&quot;$(cd &quot;$(dirname &quot;$1&quot;)&quot; &amp;&amp; pwd)/$(basename &quot;$1&quot;)&quot;
+else
+  TASK=&quot;$(cd &quot;$(dirname &quot;$0&quot;)&quot; &amp;&amp; pwd)/long-task.mjs&quot;
+fi
+WORK=&quot;$(mktemp -d)&quot;
+trap &#x27;rm -rf &quot;$WORK&quot;&#x27; EXIT
+cd &quot;$WORK&quot; || exit 1
+
+failed=0
+check() { # check 名前 期待 実際
+  if [ &quot;$2&quot; = &quot;$3&quot; ]; then
+    echo &quot;[OK] $1&quot;
+  else
+    echo &quot;[NG] $1&quot;
+    echo &quot;     期待: $2&quot;
+    echo &quot;     実際: $3&quot;
+    failed=$((failed + 1))
+  fi
+}
+now_ms() { node -e &#x27;console.log(Date.now())&#x27;; }
+tmp_count() { find . -name &#x27;*.tmp&#x27; | wc -l | tr -d &#x27; &#x27;; }
+
+# 1. 最後まで終われば、全部書いて終了コード 0
+node &quot;$TASK&quot; out.txt --items 5 --delay 20 2&gt; /dev/null
+code=$?
+check &quot;1a. 最後まで終われば終了コード 0&quot; &quot;0&quot; &quot;$code&quot;
+check &quot;1b. 5件すべて書いてある&quot; &quot;5&quot; &quot;$(wc -l &lt; out.txt | tr -d &#x27; &#x27;)&quot;
+check &quot;1c. 一時ファイルが残っていない&quot; &quot;0&quot; &quot;$(tmp_count)&quot;
+
+# 2. 途中で SIGINT（Ctrl+C）: 元のファイルはそのまま、終了コード 130
+echo &quot;前のデータ&quot; &gt; keep.txt
+node &quot;$TASK&quot; keep.txt --items 50 --delay 100 2&gt; err.txt &amp;
+pid=$!
+sleep 0.6
+kill -INT &quot;$pid&quot; 2&gt; /dev/null
+wait &quot;$pid&quot;
+code=$?
+check &quot;2a. SIGINT で終了コード 130&quot; &quot;130&quot; &quot;$code&quot;
+check &quot;2b. 元のファイルが変わっていない&quot; &quot;前のデータ&quot; &quot;$(cat keep.txt)&quot;
+check &quot;2c. 一時ファイルが残っていない&quot; &quot;0&quot; &quot;$(tmp_count)&quot;
+check &quot;2d. 止めたことを標準エラー出力に出す&quot; &quot;1&quot; &quot;$(grep -c &#x27;中止&#x27; err.txt)&quot;
+
+# 3. SIGTERM（kill の既定）: 終了コード 143、元のファイルはそのまま
+node &quot;$TASK&quot; keep.txt --items 50 --delay 100 2&gt; /dev/null &amp;
+pid=$!
+sleep 0.6
+kill -TERM &quot;$pid&quot; 2&gt; /dev/null
+wait &quot;$pid&quot;
+code=$?
+check &quot;3a. SIGTERM で終了コード 143&quot; &quot;143&quot; &quot;$code&quot;
+check &quot;3b. 元のファイルが変わっていない&quot; &quot;前のデータ&quot; &quot;$(cat keep.txt)&quot;
+check &quot;3c. 一時ファイルが残っていない&quot; &quot;0&quot; &quot;$(tmp_count)&quot;
+
+# 4. 1回目の SIGINT では今の1件（1秒）を待つ。待っている間の2回目は、すぐに終わる
+node &quot;$TASK&quot; keep.txt --items 5 --delay 1000 2&gt; /dev/null &amp;
+pid=$!
+sleep 0.3
+kill -INT &quot;$pid&quot; 2&gt; /dev/null
+sleep 0.1
+start=$(now_ms)
+kill -INT &quot;$pid&quot; 2&gt; /dev/null
+wait &quot;$pid&quot;
+code=$?
+elapsed=$(( $(now_ms) - start ))
+check &quot;4a. 2回目の SIGINT でも終了コード 130&quot; &quot;130&quot; &quot;$code&quot;
+check &quot;4b. 2回目の SIGINT から 0.5 秒以内に終わる&quot; &quot;yes&quot; &quot;$([ &quot;$elapsed&quot; -lt 500 ] &amp;&amp; echo yes || echo &quot;no（${elapsed}ms）&quot;)&quot;
+check &quot;4c. 元のファイルが変わっていない&quot; &quot;前のデータ&quot; &quot;$(cat keep.txt)&quot;
+
+echo
+if [ &quot;$failed&quot; -eq 0 ]; then
+  echo &quot;すべて成功しました&quot;
+else
+  echo &quot;$failed 件失敗しました&quot;
+  exit 1
+fi</pre></div></details></div>
+<div class="sample" id="f-exercises-confirm-demo-mjs"><h4>exercises/confirm-demo.mjs</h4><pre class="code js" data-cap="exercises/confirm-demo.mjs">// 練習問題6: confirm() を実際の端末で試す
+// 使い方:
+//   node confirm-demo.mjs                 （端末で答える。Ctrl+C・Ctrl+D も試す）
+//   node confirm-demo.mjs --yes           （聞かずに進む）
+//   echo y | node confirm-demo.mjs        （端末ではないので断る）
+//   MODULE=../solutions/confirm.mjs node confirm-demo.mjs   （解答例で試す）
+import path from &#x27;node:path&#x27;;
+import { pathToFileURL } from &#x27;node:url&#x27;;
+
+const { confirm } = await import(pathToFileURL(path.resolve(import.meta.dirname, process.env.MODULE ?? &#x27;./confirm.mjs&#x27;)).href);
+
+try {
+  const ok = await confirm(&#x27;メモを3件消します。よろしいですか？&#x27;, { assumeYes: process.argv.includes(&#x27;--yes&#x27;) });
+  console.log(ok ? &#x27;消しました（ふり）&#x27; : &#x27;やめました&#x27;);
+} catch (err) {
+  console.error(`エラー: ${err.message}`);
+  process.exitCode = err.exitCode ?? 1;
+}</pre></div>
+<div class="sample" id="f-exercises-confirm-mjs"><h4>exercises/confirm.mjs</h4><pre class="code js" data-cap="exercises/confirm.mjs">// 練習問題6: 「本当に消しますか？ [y/N]」と聞く関数
+// 仕様は README の練習問題6を見てください。
+// 確かめる: node --test confirm.test.mjs   /   動かす: node confirm-demo.mjs
+import { createInterface } from &#x27;node:readline/promises&#x27;;
+
+export class NotInteractiveError extends Error {
+  constructor(message) {
+    super(message);
+    this.name = &#x27;NotInteractiveError&#x27;;
+    this.exitCode = 2;
+  }
+}
+
+export class CancelledError extends Error {
+  constructor(message = &#x27;中止しました&#x27;) {
+    super(message);
+    this.name = &#x27;CancelledError&#x27;;
+    this.exitCode = 130; // Ctrl+C で止めたときと同じ
+  }
+}
+
+export async function confirm(
+  message,
+  { input = process.stdin, output = process.stderr, assumeYes = false, defaultAnswer = false, maxTries = 3 } = {},
+) {
+  // ここを書く
+  // 最初の版（これでは足りません。テストを動かして、何が足りないか確かめてください）:
+  const rl = createInterface({ input, output });
+  const answer = await rl.question(`${message} [y/N] `);
+  rl.close();
+  return answer === &#x27;y&#x27;;
+}</pre></div>
+<div class="sample" id="f-exercises-confirm-test-mjs"><h4>exercises/confirm.test.mjs</h4><details class="code-fold"><summary>コードを見る（101 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/confirm.test.mjs">// 練習問題6のテスト。本物の端末の代わりに PassThrough を使う
+// 使い方: node --test confirm.test.mjs
+//         MODULE=../solutions/confirm.mjs node --test confirm.test.mjs   （解答例で確かめる）
+import { test } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import path from &#x27;node:path&#x27;;
+import { PassThrough } from &#x27;node:stream&#x27;;
+import { pathToFileURL } from &#x27;node:url&#x27;;
+
+const { confirm, NotInteractiveError } = await import(
+  pathToFileURL(path.resolve(import.meta.dirname, process.env.MODULE ?? &#x27;./confirm.mjs&#x27;)).href
+);
+
+// 端末のふりをする入力と、書かれた文字を集める出力。
+// 質問（&quot;] &quot; で終わる）が出るたびに、answers の次の答えを打つ。null なら入力を終える（Ctrl+D）
+function fakeTerminal(answers = [], { tty = true } = {}) {
+  const input = new PassThrough();
+  input.isTTY = tty;
+  const output = new PassThrough();
+  const term = { input, output, text: &#x27;&#x27;, asked: 0 };
+  output.setEncoding(&#x27;utf8&#x27;).on(&#x27;data&#x27;, (s) =&gt; {
+    term.text += s;
+    if (!s.endsWith(&#x27;] &#x27;)) return;
+    term.asked++;
+    const a = answers.shift();
+    if (a === null) input.end();
+    else if (a !== undefined) input.write(`${a}\n`);
+  });
+  return term;
+}
+
+// 終わらないまま止まっていないかも確かめる
+function withTimeout(promise, ms = 1000) {
+  return Promise.race([promise, new Promise((_, rej) =&gt; setTimeout(() =&gt; rej(new Error(`${ms}ms 待っても終わりません`)), ms))]);
+}
+
+test(&#x27;y と答えれば true。質問は output に出す&#x27;, async () =&gt; {
+  const t = fakeTerminal([&#x27;y&#x27;]);
+  assert.equal(await withTimeout(confirm(&#x27;消しますか？&#x27;, t)), true);
+  assert.equal(t.text, &#x27;消しますか？ [y/N] &#x27;);
+});
+
+test(&#x27;はいの書き方いろいろ&#x27;, async () =&gt; {
+  for (const a of [&#x27;Y&#x27;, &#x27;yes&#x27;, &#x27;  YES  &#x27;, &#x27;はい&#x27;]) {
+    assert.equal(await withTimeout(confirm(&#x27;q&#x27;, fakeTerminal([a]))), true, a);
+  }
+});
+
+test(&#x27;いいえの書き方いろいろ&#x27;, async () =&gt; {
+  for (const a of [&#x27;n&#x27;, &#x27;No&#x27;, &#x27;いいえ&#x27;]) {
+    assert.equal(await withTimeout(confirm(&#x27;q&#x27;, fakeTerminal([a]))), false, a);
+  }
+});
+
+test(&#x27;何も打たずに Enter なら既定の答え。既定が「はい」なら [Y/n] と出す&#x27;, async () =&gt; {
+  assert.equal(await withTimeout(confirm(&#x27;q&#x27;, fakeTerminal([&#x27;&#x27;]))), false);
+  const t = fakeTerminal([&#x27;&#x27;]);
+  assert.equal(await withTimeout(confirm(&#x27;q&#x27;, { ...t, defaultAnswer: true })), true);
+  assert.equal(t.text, &#x27;q [Y/n] &#x27;);
+});
+
+test(&#x27;分からない答えなら、もう一度聞く&#x27;, async () =&gt; {
+  const t = fakeTerminal([&#x27;うーん&#x27;, &#x27;y&#x27;]);
+  assert.equal(await withTimeout(confirm(&#x27;q&#x27;, t)), true);
+  assert.equal(t.asked, 2);
+  assert.match(t.text, /y か n で答えてください/);
+});
+
+test(&#x27;3回聞いても分からなければ false&#x27;, async () =&gt; {
+  const t = fakeTerminal([&#x27;a&#x27;, &#x27;b&#x27;, &#x27;c&#x27;, &#x27;y&#x27;]);
+  assert.equal(await withTimeout(confirm(&#x27;q&#x27;, t)), false);
+  assert.equal(t.asked, 3);
+});
+
+test(&#x27;答えずに入力が終わったら（Ctrl+D）false。止まったままにならない&#x27;, async () =&gt; {
+  assert.equal(await withTimeout(confirm(&#x27;q&#x27;, fakeTerminal([null]))), false);
+});
+
+test(&#x27;assumeYes（--yes）なら聞かずに true。何も書かない&#x27;, async () =&gt; {
+  const t = fakeTerminal([], { tty: false });
+  assert.equal(await withTimeout(confirm(&#x27;q&#x27;, { ...t, assumeYes: true })), true);
+  assert.equal(t.text, &#x27;&#x27;);
+});
+
+test(&#x27;端末ではなければ NotInteractiveError。勝手に答えを読まない&#x27;, async () =&gt; {
+  const t = fakeTerminal([&#x27;y&#x27;], { tty: false });
+  t.input.write(&#x27;y\n&#x27;);
+  await assert.rejects(withTimeout(confirm(&#x27;q&#x27;, t)), (err) =&gt; {
+    assert.ok(err instanceof NotInteractiveError, String(err));
+    assert.match(err.message, /--yes/);
+    return true;
+  });
+  assert.equal(t.text, &#x27;&#x27;);
+});
+
+test(&#x27;同じ入力で、続けて2回聞ける（入力を閉じない）&#x27;, async () =&gt; {
+  const t = fakeTerminal([&#x27;y&#x27;, &#x27;n&#x27;]);
+  assert.equal(await withTimeout(confirm(&#x27;1つ目&#x27;, t)), true);
+  assert.equal(await withTimeout(confirm(&#x27;2つ目&#x27;, t)), false);
+  assert.equal(t.text, &#x27;1つ目 [y/N] 2つ目 [y/N] &#x27;);
+});</pre></div></details></div>
+<div class="sample" id="f-exercises-countdown-mjs"><h4>exercises/countdown.mjs</h4><pre class="code js" data-cap="exercises/countdown.mjs">// 練習問題3: カウントダウンする CLI を作ってください。Ctrl+C（SIGINT）で止められたら、片付けて終わります。
+// 要件は README と countdown.test.mjs にあります。
+// 使い方: node countdown.mjs [秒数]     既定: 5
+// 確かめ方: node --test countdown.test.mjs
+
+// テストを速くするため、1回の間隔は環境変数 TICK_MS（ミリ秒）で変えられる。既定は 1000
+const TICK_MS = Number(process.env.TICK_MS ?? 1000);
+
+// ここを書く</pre></div>
+<div class="sample" id="f-exercises-countdown-test-mjs"><h4>exercises/countdown.test.mjs</h4><details class="code-fold"><summary>コードを見る（54 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/countdown.test.mjs">// 練習問題3 用: countdown.mjs のテスト（CLI を子プロセスとして動かし、途中で SIGINT を送る）
+// 使い方: node --test countdown.test.mjs
+//   模範解答を試す: MODULE=../solutions/countdown.mjs node --test countdown.test.mjs
+import { test } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import { spawn } from &#x27;node:child_process&#x27;;
+import path from &#x27;node:path&#x27;;
+
+const CLI = path.resolve(import.meta.dirname, process.env.MODULE ?? &#x27;./countdown.mjs&#x27;);
+
+// stopAfterMs が数なら、その時間の後に SIGINT を送る
+function run(args, { stopAfterMs } = {}) {
+  return new Promise((resolve, reject) =&gt; {
+    const child = spawn(process.execPath, [CLI, ...args], { env: { PATH: process.env.PATH, TICK_MS: &#x27;100&#x27; } });
+    let stdout = &#x27;&#x27;;
+    let stderr = &#x27;&#x27;;
+    child.stdout.setEncoding(&#x27;utf8&#x27;).on(&#x27;data&#x27;, (s) =&gt; (stdout += s));
+    child.stderr.setEncoding(&#x27;utf8&#x27;).on(&#x27;data&#x27;, (s) =&gt; (stderr += s));
+    child.on(&#x27;error&#x27;, reject);
+    const killer = setTimeout(() =&gt; child.kill(&#x27;SIGKILL&#x27;), 5000); // 終わらないときの保険
+    if (stopAfterMs !== undefined) setTimeout(() =&gt; child.kill(&#x27;SIGINT&#x27;), stopAfterMs);
+    child.on(&#x27;close&#x27;, (code, signal) =&gt; {
+      clearTimeout(killer);
+      resolve({ code, signal, stdout, stderr });
+    });
+  });
+}
+
+test(&#x27;秒数から 1 まで数えて、最後に 発射！ と出す&#x27;, async () =&gt; {
+  const r = await run([&#x27;3&#x27;]);
+  assert.deepEqual(r, { code: 0, signal: null, stdout: &#x27;3\n2\n1\n発射！\n&#x27;, stderr: &#x27;&#x27; });
+});
+
+test(&#x27;秒数を書かなければ 5 から&#x27;, async () =&gt; {
+  const r = await run([]);
+  assert.equal(r.stdout, &#x27;5\n4\n3\n2\n1\n発射！\n&#x27;);
+});
+
+test(&#x27;秒数が 1 以上の整数でなければ、標準エラー出力に書いて、終了コード 2&#x27;, async () =&gt; {
+  for (const bad of [&#x27;0&#x27;, &#x27;abc&#x27;, &#x27;-3&#x27;]) {
+    const r = await run([bad]);
+    assert.equal(r.code, 2, `${bad} の終了コード`);
+    assert.equal(r.stdout, &#x27;&#x27;);
+    assert.notEqual(r.stderr, &#x27;&#x27;);
+  }
+});
+
+test(&#x27;途中で Ctrl+C（SIGINT）を受けたら、中止しました を標準エラー出力に出し、終了コード 130&#x27;, async () =&gt; {
+  const r = await run([&#x27;10&#x27;], { stopAfterMs: 450 });
+  assert.equal(r.code, 130, `終了コードが ${r.code}（シグナル ${r.signal}）でした`);
+  assert.match(r.stderr, /中止しました/);
+  assert.doesNotMatch(r.stdout, /発射/);
+  assert.ok(r.stdout.startsWith(&#x27;10\n9\n&#x27;), `表示: ${JSON.stringify(r.stdout)}`);
+});</pre></div></details></div>
+<div class="sample" id="f-exercises-greet-cli-mjs"><h4>exercises/greet-cli.mjs</h4><pre class="code js" data-cap="exercises/greet-cli.mjs">// 練習問題1: parseArgs を使って、あいさつする CLI を作ってください。
+// 要件は README と greet-cli.test.mjs にあります。
+// 使い方: node greet-cli.mjs [名前...] [--shout] [--times 回数] [--help]
+// 確かめ方: node --test greet-cli.test.mjs
+import { parseArgs } from &#x27;node:util&#x27;;
+
+const USAGE = &#x27;使い方: node greet-cli.mjs [名前...] [-s|--shout] [-t|--times 回数] [-h|--help]&#x27;;
+
+// ここを書く</pre></div>
+<div class="sample" id="f-exercises-greet-cli-test-mjs"><h4>exercises/greet-cli.test.mjs</h4><details class="code-fold"><summary>コードを見る（56 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/greet-cli.test.mjs">// 練習問題1 用: greet-cli.mjs のテスト（CLI を子プロセスとして動かして確かめる）
+// 使い方: node --test greet-cli.test.mjs
+//   模範解答を試す: MODULE=../solutions/greet-cli.mjs node --test greet-cli.test.mjs
+import { test } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import { spawnSync } from &#x27;node:child_process&#x27;;
+import path from &#x27;node:path&#x27;;
+
+const CLI = path.resolve(import.meta.dirname, process.env.MODULE ?? &#x27;./greet-cli.mjs&#x27;);
+const run = (...args) =&gt; {
+  const r = spawnSync(process.execPath, [CLI, ...args], { encoding: &#x27;utf8&#x27;, env: { PATH: process.env.PATH, NO_COLOR: &#x27;1&#x27; } });
+  return { code: r.status, stdout: r.stdout, stderr: r.stderr };
+};
+
+test(&#x27;名前が無ければ world にあいさつする&#x27;, () =&gt; {
+  assert.deepEqual(run(), { code: 0, stdout: &#x27;こんにちは、world\n&#x27;, stderr: &#x27;&#x27; });
+});
+
+test(&#x27;名前を並べると、1人ずつあいさつする&#x27;, () =&gt; {
+  assert.deepEqual(run(&#x27;alice&#x27;, &#x27;bob&#x27;), { code: 0, stdout: &#x27;こんにちは、alice\nこんにちは、bob\n&#x27;, stderr: &#x27;&#x27; });
+});
+
+test(&#x27;--shout（-s）で、大文字にして最後に ！ を付ける&#x27;, () =&gt; {
+  assert.equal(run(&#x27;alice&#x27;, &#x27;--shout&#x27;).stdout, &#x27;こんにちは、ALICE！\n&#x27;);
+  assert.equal(run(&#x27;-s&#x27;, &#x27;bob&#x27;).stdout, &#x27;こんにちは、BOB！\n&#x27;);
+});
+
+test(&#x27;--times（-t）で、その回数だけ繰り返す&#x27;, () =&gt; {
+  assert.equal(run(&#x27;alice&#x27;, &#x27;--times&#x27;, &#x27;2&#x27;).stdout, &#x27;こんにちは、alice\nこんにちは、alice\n&#x27;);
+  assert.equal(run(&#x27;-t&#x27;, &#x27;3&#x27;).stdout, &#x27;こんにちは、world\n&#x27;.repeat(3));
+});
+
+test(&#x27;--times が 1 以上の整数でなければ、標準エラー出力に書いて、終了コード 2&#x27;, () =&gt; {
+  for (const bad of [&#x27;0&#x27;, &#x27;-1&#x27;, &#x27;abc&#x27;, &#x27;1.5&#x27;, &#x27;&#x27;]) {
+    const r = run(&#x27;--times&#x27;, bad);
+    assert.equal(r.code, 2, `--times ${JSON.stringify(bad)} の終了コード`);
+    assert.equal(r.stdout, &#x27;&#x27;, &#x27;標準出力には何も出さない&#x27;);
+    assert.match(r.stderr, /--times/);
+  }
+});
+
+test(&#x27;--help（-h）で、使い方を標準出力に出して、終了コード 0&#x27;, () =&gt; {
+  for (const flag of [&#x27;--help&#x27;, &#x27;-h&#x27;]) {
+    const r = run(&#x27;alice&#x27;, flag);
+    assert.equal(r.code, 0);
+    assert.match(r.stdout, /^使い方: /);
+    assert.equal(r.stderr, &#x27;&#x27;);
+  }
+});
+
+test(&#x27;知らないオプションなら、標準エラー出力に使い方を書いて、終了コード 2&#x27;, () =&gt; {
+  const r = run(&#x27;--loud&#x27;);
+  assert.equal(r.code, 2);
+  assert.equal(r.stdout, &#x27;&#x27;);
+  assert.match(r.stderr, /使い方: /);
+});</pre></div></details></div>
+<div class="sample" id="f-exercises-load-config-mjs"><h4>exercises/load-config.mjs</h4><pre class="code js" data-cap="exercises/load-config.mjs">// 練習問題7: 設定を、既定の値 &lt; 設定ファイル &lt; 環境変数 &lt; コマンドラインの引数 の順に重ねる
+// 仕様は README の練習問題7を見てください。
+// 確かめる: node --test load-config.test.mjs
+import fs from &#x27;node:fs&#x27;;
+import os from &#x27;node:os&#x27;;
+import path from &#x27;node:path&#x27;;
+
+export const APP = &#x27;memo&#x27;;
+
+export class ConfigError extends Error {
+  constructor(message) {
+    super(message);
+    this.name = &#x27;ConfigError&#x27;;
+    this.exitCode = 2;
+  }
+}
+
+// flags: コマンドラインの引数を解析したもの { dir, editor, color, config }（無いものは undefined）
+// env・home・cwd: テストで差し替えられるように、引数で受け取る
+export function loadConfig({ flags = {}, env = process.env, home = os.homedir(), cwd = process.cwd() } = {}) {
+  // ここを書く
+  // 返すもの: { config: { dir, editor, color }, sources: { dir, editor, color }, configFile, fileLoaded, warnings }
+  throw new Error(&#x27;まだ書いていません&#x27;);
+}</pre></div>
+<div class="sample" id="f-exercises-load-config-test-mjs"><h4>exercises/load-config.test.mjs</h4><details class="code-fold"><summary>コードを見る（133 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/load-config.test.mjs">// 練習問題7のテスト。本物のホームフォルダや環境変数は使わない
+// 使い方: node --test load-config.test.mjs
+//         MODULE=../solutions/load-config.mjs node --test load-config.test.mjs   （解答例で確かめる）
+import { test, beforeEach, afterEach } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import fs from &#x27;node:fs&#x27;;
+import os from &#x27;node:os&#x27;;
+import path from &#x27;node:path&#x27;;
+import { pathToFileURL } from &#x27;node:url&#x27;;
+
+const { loadConfig, ConfigError } = await import(
+  pathToFileURL(path.resolve(import.meta.dirname, process.env.MODULE ?? &#x27;./load-config.mjs&#x27;)).href
+);
+
+let root, home, cwd;
+beforeEach(() =&gt; {
+  root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), &#x27;ch16-config-&#x27;)));
+  home = path.join(root, &#x27;home&#x27;);
+  cwd = path.join(root, &#x27;work&#x27;);
+  fs.mkdirSync(home);
+  fs.mkdirSync(cwd);
+});
+afterEach(() =&gt; fs.rmSync(root, { recursive: true, force: true }));
+
+function writeConfig(file, data) {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, typeof data === &#x27;string&#x27; ? data : JSON.stringify(data));
+}
+const defaultFile = () =&gt; path.join(home, &#x27;.config&#x27;, &#x27;memo&#x27;, &#x27;config.json&#x27;);
+const load = (opts = {}) =&gt; loadConfig({ flags: {}, env: {}, home, cwd, ...opts });
+
+function configError(fn, re) {
+  assert.throws(fn, (err) =&gt; {
+    assert.ok(err instanceof ConfigError, String(err));
+    assert.equal(err.exitCode, 2);
+    assert.match(err.message, re);
+    return true;
+  });
+}
+
+test(&#x27;何も無ければ既定の値。設定ファイルが無いのはエラーではない&#x27;, () =&gt; {
+  const r = load();
+  assert.deepEqual(r.config, { dir: path.join(home, &#x27;memos&#x27;), editor: &#x27;vi&#x27;, color: true });
+  assert.deepEqual(r.sources, { dir: &#x27;default&#x27;, editor: &#x27;default&#x27;, color: &#x27;default&#x27; });
+  assert.equal(r.configFile, defaultFile());
+  assert.equal(r.fileLoaded, false);
+  assert.deepEqual(r.warnings, []);
+});
+
+test(&#x27;~/.config/memo/config.json を読む&#x27;, () =&gt; {
+  writeConfig(defaultFile(), { editor: &#x27;code --wait&#x27;, color: false });
+  const r = load();
+  assert.deepEqual(r.config, { dir: path.join(home, &#x27;memos&#x27;), editor: &#x27;code --wait&#x27;, color: false });
+  assert.deepEqual(r.sources, { dir: &#x27;default&#x27;, editor: &#x27;file&#x27;, color: &#x27;file&#x27; });
+  assert.equal(r.fileLoaded, true);
+});
+
+test(&#x27;XDG_CONFIG_HOME があれば、そこから探す。相対パスなら無視して警告&#x27;, () =&gt; {
+  const xdg = path.join(root, &#x27;xdg&#x27;);
+  writeConfig(path.join(xdg, &#x27;memo&#x27;, &#x27;config.json&#x27;), { editor: &#x27;nano&#x27; });
+  assert.equal(load({ env: { XDG_CONFIG_HOME: xdg } }).config.editor, &#x27;nano&#x27;);
+
+  writeConfig(defaultFile(), { editor: &#x27;vim&#x27; });
+  const r = load({ env: { XDG_CONFIG_HOME: &#x27;relative/xdg&#x27; } });
+  assert.equal(r.config.editor, &#x27;vim&#x27;);
+  assert.equal(r.configFile, defaultFile());
+  assert.match(r.warnings.join(&#x27;\n&#x27;), /XDG_CONFIG_HOME/);
+});
+
+test(&#x27;設定ファイルの dir: ~ を展開する。相対パスは設定ファイルのフォルダから&#x27;, () =&gt; {
+  writeConfig(defaultFile(), { dir: &#x27;~/notes&#x27; });
+  assert.equal(load().config.dir, path.join(home, &#x27;notes&#x27;));
+  writeConfig(defaultFile(), { dir: &#x27;../data&#x27; });
+  assert.equal(load().config.dir, path.join(home, &#x27;.config&#x27;, &#x27;data&#x27;));
+});
+
+test(&#x27;環境変数: MEMO_DIR、エディタは MEMO_EDITOR &gt; VISUAL &gt; EDITOR、NO_COLOR&#x27;, () =&gt; {
+  writeConfig(defaultFile(), { dir: &#x27;/from/file&#x27;, editor: &#x27;vim&#x27;, color: true });
+  const r = load({ env: { MEMO_DIR: &#x27;m&#x27;, VISUAL: &#x27;code -w&#x27;, EDITOR: &#x27;nano&#x27;, NO_COLOR: &#x27;1&#x27; } });
+  assert.deepEqual(r.config, { dir: path.join(cwd, &#x27;m&#x27;), editor: &#x27;code -w&#x27;, color: false }); // 相対パスは cwd から
+  assert.deepEqual(r.sources, { dir: &#x27;env&#x27;, editor: &#x27;env&#x27;, color: &#x27;env&#x27; });
+  assert.equal(load({ env: { MEMO_EDITOR: &#x27;emacs&#x27;, VISUAL: &#x27;code -w&#x27;, EDITOR: &#x27;nano&#x27; } }).config.editor, &#x27;emacs&#x27;);
+  assert.equal(load({ env: { EDITOR: &#x27;nano&#x27; } }).config.editor, &#x27;nano&#x27;);
+  assert.equal(load({ env: { MEMO_DIR: &#x27;~/x&#x27; } }).config.dir, path.join(home, &#x27;x&#x27;));
+});
+
+test(&#x27;空の環境変数は、設定されていないのと同じ&#x27;, () =&gt; {
+  writeConfig(defaultFile(), { editor: &#x27;vim&#x27; });
+  const r = load({ env: { MEMO_DIR: &#x27;&#x27;, MEMO_EDITOR: &#x27;&#x27;, VISUAL: &#x27;&#x27;, EDITOR: &#x27;&#x27;, NO_COLOR: &#x27;&#x27; } });
+  assert.deepEqual(r.config, { dir: path.join(home, &#x27;memos&#x27;), editor: &#x27;vim&#x27;, color: true });
+});
+
+test(&#x27;引数がいちばん強い&#x27;, () =&gt; {
+  writeConfig(defaultFile(), { dir: &#x27;/from/file&#x27;, editor: &#x27;vim&#x27; });
+  const r = load({ env: { MEMO_DIR: &#x27;/from/env&#x27;, EDITOR: &#x27;nano&#x27; }, flags: { dir: &#x27;here&#x27;, editor: &#x27;ed&#x27;, color: false } });
+  assert.deepEqual(r.config, { dir: path.join(cwd, &#x27;here&#x27;), editor: &#x27;ed&#x27;, color: false });
+  assert.deepEqual(r.sources, { dir: &#x27;args&#x27;, editor: &#x27;args&#x27;, color: &#x27;args&#x27; });
+});
+
+test(&#x27;--config で設定ファイルを指定する。そのときは無ければエラー&#x27;, () =&gt; {
+  writeConfig(path.join(cwd, &#x27;my.json&#x27;), { editor: &#x27;micro&#x27; });
+  const r = load({ flags: { config: &#x27;my.json&#x27; } });
+  assert.equal(r.config.editor, &#x27;micro&#x27;);
+  assert.equal(r.configFile, path.join(cwd, &#x27;my.json&#x27;));
+  configError(() =&gt; load({ flags: { config: &#x27;nai.json&#x27; } }), /nai\.json/);
+});
+
+test(&#x27;壊れた設定ファイルはエラー。ファイルの場所をメッセージに入れる&#x27;, () =&gt; {
+  writeConfig(defaultFile(), &#x27;{ &quot;editor&quot;: &quot;vim&quot;, }&#x27;);
+  configError(() =&gt; load(), /config\.json.*JSON|JSON.*config\.json/s);
+  writeConfig(defaultFile(), &#x27;[&quot;vim&quot;]&#x27;);
+  configError(() =&gt; load(), /オブジェクト/);
+  writeConfig(defaultFile(), &#x27;null&#x27;);
+  configError(() =&gt; load(), /オブジェクト/);
+});
+
+test(&#x27;型の違う値はエラー。知らない設定は警告だけ&#x27;, () =&gt; {
+  writeConfig(defaultFile(), { color: &#x27;no&#x27; });
+  configError(() =&gt; load(), /color/);
+  writeConfig(defaultFile(), { dir: 3 });
+  configError(() =&gt; load(), /dir/);
+  writeConfig(defaultFile(), { colour: false, editor: &#x27;vim&#x27; });
+  const r = load();
+  assert.equal(r.config.editor, &#x27;vim&#x27;);
+  assert.equal(r.config.color, true);
+  assert.match(r.warnings.join(&#x27;\n&#x27;), /colour/);
+});
+
+test(&#x27;process.env を書き換えない&#x27;, () =&gt; {
+  const env = { EDITOR: &#x27;nano&#x27; };
+  load({ env });
+  assert.deepEqual(env, { EDITOR: &#x27;nano&#x27; });
+});</pre></div></details></div>
+<div class="sample" id="f-exercises-long-task-mjs"><h4>exercises/long-task.mjs</h4><pre class="code js" data-cap="exercises/long-task.mjs">// 練習問題9: 時間のかかる書き出し。途中で Ctrl+C すると、出力ファイルが中途半端になる
+// 仕様は README の練習問題9を見てください。
+// 確かめる: bash check-long-task.sh
+// 使い方: node long-task.mjs &lt;出力ファイル&gt; [--items 件数] [--delay ミリ秒]
+import fs from &#x27;node:fs/promises&#x27;;
+import path from &#x27;node:path&#x27;;
+import { setTimeout as sleep } from &#x27;node:timers/promises&#x27;;
+import { parseArgs } from &#x27;node:util&#x27;;
+
+let opts;
+try {
+  opts = parseArgs({ options: { items: { type: &#x27;string&#x27;, default: &#x27;20&#x27; }, delay: { type: &#x27;string&#x27;, default: &#x27;200&#x27; } }, allowPositionals: true });
+  if (opts.positionals.length !== 1) throw new Error(&#x27;出力ファイルを1つ指定してください&#x27;);
+} catch (err) {
+  console.error(`long-task: ${err.message}\n使い方: long-task &lt;出力ファイル&gt; [--items 件数] [--delay ミリ秒]`);
+  process.exit(2);
+}
+const out = path.resolve(opts.positionals[0]);
+const items = Number(opts.values.items);
+const delay = Number(opts.values.delay);
+
+// ここを書き換える
+await fs.writeFile(out, &#x27;&#x27;);
+for (let i = 1; i &lt;= items; i++) {
+  await sleep(delay); // 1件の処理（途中では止められない、とする）
+  await fs.appendFile(out, `item ${i}\n`);
+  console.error(`${i}/${items}`);
+}
+console.error(`${items} 件を ${out} に書きました`);</pre></div>
+<div class="sample" id="f-exercises-parse-cli-mjs"><h4>exercises/parse-cli.mjs</h4><pre class="code js" data-cap="exercises/parse-cli.mjs">// 練習問題5: サブコマンドのある todo CLI の引数を解析する
+// 仕様は README の練習問題5を見てください。
+// 確かめる: node --test parse-cli.test.mjs
+import { parseArgs } from &#x27;node:util&#x27;;
+
+export class UsageError extends Error {
+  constructor(message) {
+    super(message);
+    this.name = &#x27;UsageError&#x27;;
+    this.exitCode = 2; // 使い方の間違い
+  }
+}
+
+// argv は process.argv.slice(2) と同じ形（例: [&#x27;add&#x27;, &#x27;牛乳&#x27;, &#x27;--tag&#x27;, &#x27;買い物&#x27;]）
+export function parseCli(argv) {
+  // ここを書く
+  // ヒント: 1つ目の引数でサブコマンドを決めてから、サブコマンドごとの options で parseArgs を呼ぶ
+  throw new Error(&#x27;まだ書いていません&#x27;);
+}</pre></div>
+<div class="sample" id="f-exercises-parse-cli-test-mjs"><h4>exercises/parse-cli.test.mjs</h4><details class="code-fold"><summary>コードを見る（92 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/parse-cli.test.mjs">// 練習問題5のテスト
+// 使い方: node --test parse-cli.test.mjs
+//         MODULE=../solutions/parse-cli.mjs node --test parse-cli.test.mjs   （解答例で確かめる）
+import { test } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import path from &#x27;node:path&#x27;;
+import { pathToFileURL } from &#x27;node:url&#x27;;
+
+const { parseCli, UsageError } = await import(pathToFileURL(path.resolve(import.meta.dirname, process.env.MODULE ?? &#x27;./parse-cli.mjs&#x27;)).href);
+
+// UsageError が投げられ、exitCode が 2 で、メッセージが re に合うこと
+function usage(argv, re) {
+  assert.throws(
+    () =&gt; parseCli(argv),
+    (err) =&gt; {
+      assert.ok(err instanceof UsageError, `UsageError ではありません: ${err}`);
+      assert.equal(err.exitCode, 2);
+      assert.match(err.message, re);
+      return true;
+    },
+  );
+}
+
+test(&#x27;add: 残りの引数をつないでタイトルにする。--tag は何回でも&#x27;, () =&gt; {
+  assert.deepEqual(parseCli([&#x27;add&#x27;, &#x27;牛乳を&#x27;, &#x27;買う&#x27;, &#x27;-t&#x27;, &#x27;買い物&#x27;, &#x27;--tag&#x27;, &#x27;急ぎ&#x27;, &#x27;--due&#x27;, &#x27;2026-11-05&#x27;]), {
+    command: &#x27;add&#x27;, title: &#x27;牛乳を 買う&#x27;, tags: [&#x27;買い物&#x27;, &#x27;急ぎ&#x27;], due: &#x27;2026-11-05&#x27;,
+  });
+  assert.deepEqual(parseCli([&#x27;add&#x27;, &#x27;散歩&#x27;]), { command: &#x27;add&#x27;, title: &#x27;散歩&#x27;, tags: [], due: null });
+});
+
+test(&#x27;add: -- の後ろは、- で始まっていてもタイトル&#x27;, () =&gt; {
+  assert.deepEqual(parseCli([&#x27;add&#x27;, &#x27;--&#x27;, &#x27;-5度の朝&#x27;, &#x27;--help&#x27;]), { command: &#x27;add&#x27;, title: &#x27;-5度の朝 --help&#x27;, tags: [], due: null });
+});
+
+test(&#x27;add: タイトルが無い・日付が正しくない&#x27;, () =&gt; {
+  usage([&#x27;add&#x27;], /タイトル/);
+  usage([&#x27;add&#x27;, &#x27;--tag&#x27;, &#x27;x&#x27;], /タイトル/);
+  usage([&#x27;add&#x27;, &#x27;a&#x27;, &#x27;--due&#x27;, &#x27;2026/11/05&#x27;], /--due/);
+  usage([&#x27;add&#x27;, &#x27;a&#x27;, &#x27;--due&#x27;, &#x27;2026-02-30&#x27;], /--due/); // 2月30日は無い
+  usage([&#x27;add&#x27;, &#x27;a&#x27;, &#x27;--due&#x27;], /due/); // 値が無い
+});
+
+test(&#x27;list: 既定の値と、オプション&#x27;, () =&gt; {
+  assert.deepEqual(parseCli([&#x27;list&#x27;]), { command: &#x27;list&#x27;, tag: null, all: false, limit: 20 });
+  assert.deepEqual(parseCli([&#x27;list&#x27;, &#x27;-a&#x27;, &#x27;-n&#x27;, &#x27;5&#x27;, &#x27;--tag&#x27;, &#x27;仕事&#x27;]), { command: &#x27;list&#x27;, tag: &#x27;仕事&#x27;, all: true, limit: 5 });
+});
+
+test(&#x27;list: --limit は1以上の整数だけ&#x27;, () =&gt; {
+  for (const bad of [&#x27;0&#x27;, &#x27;-1&#x27;, &#x27;1.5&#x27;, &#x27;abc&#x27;, &#x27;&#x27;, &#x27;1e2&#x27;, &#x27; 3&#x27;]) usage([&#x27;list&#x27;, &#x27;--limit&#x27;, bad], /--limit/);
+});
+
+test(&#x27;list: 余分な引数はエラー&#x27;, () =&gt; {
+  usage([&#x27;list&#x27;, &#x27;foo&#x27;], /余分/);
+});
+
+test(&#x27;done: 番号を1つ&#x27;, () =&gt; {
+  assert.deepEqual(parseCli([&#x27;done&#x27;, &#x27;3&#x27;]), { command: &#x27;done&#x27;, id: 3 });
+  usage([&#x27;done&#x27;], /番号/);
+  usage([&#x27;done&#x27;, &#x27;1&#x27;, &#x27;2&#x27;], /番号/);
+  usage([&#x27;done&#x27;, &#x27;x&#x27;], /番号/);
+});
+
+test(&#x27;オプションはサブコマンドごと。done に --tag は使えない&#x27;, () =&gt; {
+  usage([&#x27;done&#x27;, &#x27;3&#x27;, &#x27;--tag&#x27;, &#x27;x&#x27;], /done/);
+  usage([&#x27;list&#x27;, &#x27;--due&#x27;, &#x27;2026-11-05&#x27;], /list/);
+});
+
+test(&#x27;--help はどこにあってもヘルプ。サブコマンドが分かれば topic に入れる&#x27;, () =&gt; {
+  assert.deepEqual(parseCli([&#x27;--help&#x27;]), { command: &#x27;help&#x27;, topic: null });
+  assert.deepEqual(parseCli([&#x27;-h&#x27;]), { command: &#x27;help&#x27;, topic: null });
+  assert.deepEqual(parseCli([&#x27;add&#x27;, &#x27;--help&#x27;]), { command: &#x27;help&#x27;, topic: &#x27;add&#x27; });
+  assert.deepEqual(parseCli([&#x27;list&#x27;, &#x27;-a&#x27;, &#x27;-h&#x27;]), { command: &#x27;help&#x27;, topic: &#x27;list&#x27; });
+  assert.deepEqual(parseCli([&#x27;done&#x27;, &#x27;x&#x27;, &#x27;--nope&#x27;, &#x27;--help&#x27;]), { command: &#x27;help&#x27;, topic: &#x27;done&#x27; }); // ヘルプが先
+  assert.deepEqual(parseCli([&#x27;oops&#x27;, &#x27;--help&#x27;]), { command: &#x27;help&#x27;, topic: null });
+});
+
+test(&#x27;--version / -V&#x27;, () =&gt; {
+  assert.deepEqual(parseCli([&#x27;--version&#x27;]), { command: &#x27;version&#x27; });
+  assert.deepEqual(parseCli([&#x27;-V&#x27;]), { command: &#x27;version&#x27; });
+});
+
+test(&#x27;コマンドが無い・知らないコマンド・知らないオプション&#x27;, () =&gt; {
+  usage([], /コマンドを指定/);
+  usage([&#x27;remove&#x27;, &#x27;1&#x27;], /知らないコマンド.*remove/);
+  usage([&#x27;--nope&#x27;], /知らないオプション/);
+  usage([&#x27;add&#x27;, &#x27;x&#x27;, &#x27;--nope&#x27;], /add/);
+});
+
+test(&#x27;Object.prototype にある名前はコマンドではない&#x27;, () =&gt; {
+  usage([&#x27;constructor&#x27;], /知らないコマンド/);
+  usage([&#x27;toString&#x27;], /知らないコマンド/);
+});</pre></div></details></div>
+<div class="sample" id="f-exercises-streams-mjs"><h4>exercises/streams.mjs</h4><pre class="code js" data-cap="exercises/streams.mjs">// 練習問題4で使う。標準出力に2行、標準エラー出力に1行を出す。fail を付けると終了コード 1
+// 使い方: node streams.mjs [fail]
+console.log(&#x27;out 1&#x27;);
+console.error(&#x27;err 1&#x27;);
+console.log(&#x27;out 2&#x27;);
+process.exitCode = process.argv[2] === &#x27;fail&#x27; ? 1 : 0;</pre></div>
+<div class="sample" id="f-exercises-upper-mjs"><h4>exercises/upper.mjs</h4><pre class="code js" data-cap="exercises/upper.mjs">// 練習問題2: 標準入力を読んで、英字を大文字にして出す CLI を作ってください。
+// 要件は README と upper.test.mjs にあります。
+// 使い方: printf &#x27;hello\nworld\n&#x27; | node upper.mjs [-n|--number]
+// 確かめ方: node --test upper.test.mjs
+import { parseArgs } from &#x27;node:util&#x27;;
+
+// ここを書く</pre></div>
+<div class="sample" id="f-exercises-upper-test-mjs"><h4>exercises/upper.test.mjs</h4><details class="code-fold"><summary>コードを見る（62 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/upper.test.mjs">// 練習問題2 用: upper.mjs のテスト（CLI を子プロセスとして動かし、標準入力に文字を流す）
+// 使い方: node --test upper.test.mjs
+//   模範解答を試す: MODULE=../solutions/upper.mjs node --test upper.test.mjs
+import { test } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import { spawn } from &#x27;node:child_process&#x27;;
+import path from &#x27;node:path&#x27;;
+
+const CLI = path.resolve(import.meta.dirname, process.env.MODULE ?? &#x27;./upper.mjs&#x27;);
+
+// chunks: 標準入力に流す Buffer の配列（1つずつ、少し間を空けて書く）
+function run(args, chunks) {
+  return new Promise((resolve, reject) =&gt; {
+    const child = spawn(process.execPath, [CLI, ...args], { env: { PATH: process.env.PATH } });
+    let stdout = &#x27;&#x27;;
+    let stderr = &#x27;&#x27;;
+    child.stdout.setEncoding(&#x27;utf8&#x27;).on(&#x27;data&#x27;, (s) =&gt; (stdout += s));
+    child.stderr.setEncoding(&#x27;utf8&#x27;).on(&#x27;data&#x27;, (s) =&gt; (stderr += s));
+    child.on(&#x27;error&#x27;, reject);
+    child.on(&#x27;close&#x27;, (code) =&gt; resolve({ code, stdout, stderr }));
+    (async () =&gt; {
+      for (const c of chunks) {
+        child.stdin.write(c);
+        await new Promise((r) =&gt; setTimeout(r, 20));
+      }
+      child.stdin.end();
+    })();
+  });
+}
+
+test(&#x27;英字を大文字にして、1行ずつ出す&#x27;, async () =&gt; {
+  const r = await run([], [Buffer.from(&#x27;hello\nNode.js\n&#x27;)]);
+  assert.deepEqual(r, { code: 0, stdout: &#x27;HELLO\nNODE.JS\n&#x27;, stderr: &#x27;&#x27; });
+});
+
+test(&#x27;最後の行に改行が無くても、その行も出す&#x27;, async () =&gt; {
+  const r = await run([], [Buffer.from(&#x27;a\nb&#x27;)]);
+  assert.equal(r.stdout, &#x27;A\nB\n&#x27;);
+});
+
+test(&#x27;--number（-n）で、行の番号を付ける&#x27;, async () =&gt; {
+  assert.equal((await run([&#x27;--number&#x27;], [Buffer.from(&#x27;x\ny\n&#x27;)])).stdout, &#x27;1: X\n2: Y\n&#x27;);
+  assert.equal((await run([&#x27;-n&#x27;], [Buffer.from(&#x27;z\n&#x27;)])).stdout, &#x27;1: Z\n&#x27;);
+});
+
+test(&#x27;入力が空なら、何も出さずに終了コード 0&#x27;, async () =&gt; {
+  assert.deepEqual(await run([], []), { code: 0, stdout: &#x27;&#x27;, stderr: &#x27;&#x27; });
+});
+
+test(&#x27;日本語が、チャンクの境目で切れて届いても化けない&#x27;, async () =&gt; {
+  const bytes = Buffer.from(&#x27;あいうabc\n&#x27;);
+  // 「あ」の3バイトの途中で切って、2回に分けて流す
+  const r = await run([], [bytes.subarray(0, 1), bytes.subarray(1)]);
+  assert.equal(r.stdout, &#x27;あいうABC\n&#x27;);
+});
+
+test(&#x27;知らないオプションなら、標準エラー出力に書いて、終了コード 2&#x27;, async () =&gt; {
+  const r = await run([&#x27;--loud&#x27;], [Buffer.from(&#x27;a\n&#x27;)]);
+  assert.equal(r.code, 2);
+  assert.equal(r.stdout, &#x27;&#x27;);
+  assert.notEqual(r.stderr, &#x27;&#x27;);
+});</pre></div></details></div>
+</article>
+</section>
+  </main>
+</div>
+
+<script src="../../../html-assets/course.js"></script>
+<script src="../../../html-assets/js-lab.js"></script>
+<script src="ch16.js"></script>
+</body>
+</html>

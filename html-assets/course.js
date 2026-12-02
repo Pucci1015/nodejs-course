@@ -147,9 +147,30 @@ function setupSim(el, sims) {
   });
 }
 
+/* ------------------------------------------------------------ 式と結果（予想してから開く） */
+// <div class="predict"> の表の <button class="reveal"> を押すと、隣の <code class="answer" hidden> を出す。
+// <button class="reveal-all"> は、その表の結果をすべて出す（もう一度押すと隠す）。
+function setupPredict() {
+  for (const box of $$('.predict')) {
+    const show = (btn, on) => {
+      btn.nextElementSibling.hidden = !on;
+      btn.hidden = on;
+      btn.setAttribute('aria-expanded', String(on));
+    };
+    $$('.reveal', box).forEach((btn) => btn.addEventListener('click', () => show(btn, true)));
+    const all = $('.reveal-all', box);
+    all?.addEventListener('click', () => {
+      const open = all.getAttribute('aria-pressed') !== 'true';
+      $$('.reveal', box).forEach((btn) => show(btn, open));
+      all.setAttribute('aria-pressed', String(open));
+      all.textContent = open ? '結果を隠す' : '結果をすべて見る';
+    });
+  }
+}
+
 /* ------------------------------------------------------------ ステップで進む図 */
 // <div class="fig stepper"> の中の <ol class="caps" hidden> の1つ目が全体の説明、2つ目からが手順 1, 2, ...。
-// data-s="n" は手順 n から見える。data-only="n m" は手順 n と m のときだけ見える。
+// data-s="n" は手順 n から見える。data-only="n m" は手順 n と m のときだけ見える（0 を入れると「全体」でも見える）。
 function setupStepper(fig) {
   const caps = $$('.caps li', fig).map((li) => li.innerHTML);
   const capEl = $('.caption', fig);
@@ -171,7 +192,7 @@ function setupStepper(fig) {
     for (const g of $$('[data-s]', fig)) g.classList.toggle('off', k !== 0 && Number(g.dataset.s) > k);
     for (const g of $$('[data-only]', fig)) {
       const only = g.dataset.only.split(' ').map(Number);
-      const vis = k === 0 ? g.hasAttribute('data-s') : only.includes(k);
+      const vis = k === 0 ? g.hasAttribute('data-s') || only.includes(0) : only.includes(k);
       g.classList.toggle('off', !vis);
       if (g.hasAttribute('data-s') && k !== 0 && !only.includes(k)) g.classList.add('off');
     }
@@ -349,8 +370,11 @@ function linkSectionRefs() {
 }
 
 /* ------------------------------------------------------------ 章の初期化 */
-function init({ key, sims = {}, glossary = [] }) {
+function init({ key, sims = {}, glossary = [], labels = {} }) {
+  // タブの名前を章で変えるとき（成果物など）: labels = { exercises: ['長い名前', '短い名前'] }
+  for (const [k, [long, short]] of Object.entries(labels)) { VIEW_LABEL[k] = long; SHORT_LABEL[k] = short; }
   setupCode();
+  setupPredict();
   linkSectionRefs();
   if (glossary.length) setupGlossary(glossary);
   for (const el of $$('.sim')) setupSim(el, sims);
@@ -517,5 +541,5 @@ function init({ key, sims = {}, glossary = [] }) {
   }
 }
 
-window.Course = { $, $$, wait, esc, store, reduceMotion, init };
+window.Course = { $, $$, wait, esc, store, reduceMotion, init, hlJs };
 })();

@@ -1,0 +1,1927 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<!-- この HTML は ch13-event-loop の README.md・exercises・solutions・samples から作ったものです。
+     中身を直すときは、まず Markdown とコードを直し、HTML にも同じ変更を入れてください（html/README.md）。
+     共通の見た目と動きは ../../../html-assets/、この章だけのものは ch13.css・ch13.js にあります。 -->
+<title>第13章 イベントループ</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+JP:wght@400;500;700&family=JetBrains+Mono:wght@400;600&display=swap">
+
+<link rel="stylesheet" href="../../../html-assets/course.css">
+<link rel="stylesheet" href="ch13.css">
+</head>
+<body>
+<header class="top">
+  <div class="top-inner">
+    <div class="crumb">第3部 モダン JavaScript と Node.js の基礎 ／ ch13-event-loop</div>
+    <div class="title-row">
+      <h1>第13章 イベントループ</h1>
+      <div class="progress" title="「やった」「できた」に付けた印の数（このブラウザにだけ保存されます）">
+        <span class="bar"><i id="prog-bar"></i></span><span id="prog-text">0 / 0</span>
+      </div>
+    </div>
+    <nav class="tabs" aria-label="ページの切り替え">
+      <a href="#text" data-tab="text">本文</a>
+      <a href="#exercises" data-tab="exercises">練習問題と解答</a>
+      <a href="#samples" data-tab="samples">サンプルのコード</a>
+    </nav>
+  </div>
+</header>
+
+<div class="wrap">
+  <div class="toc-col">
+    <button class="btn toc-toggle" id="toc-toggle" aria-expanded="false" aria-controls="toc">目次を開く</button>
+    <nav class="toc" id="toc" aria-label="目次"><ol id="toc-list"></ol></nav>
+  </div>
+  <main>
+<section class="view" id="view-text" data-view="text">
+<article>
+<h2 id="intro" data-toc="はじめに">はじめに</h2>
+<p class="lead">第12章で「Node.js は待っている間に他のことをする」と書きました。では、JavaScript を実行するスレッドは1つしかないのに、どうやって「他のこと」をしているのでしょうか。その仕組みが<strong>イベントループ</strong>です。
+この章では、<code>then</code> のコールバックやタイマーがどの順番で呼ばれるのか、裏で誰がファイルを読んでいるのか、そして「サーバ全体が止まる」のはどういうときか、を実験しながら確かめます。Node.js のサーバを書く人が、いちばん知っておくべき仕組みです。</p>
+<div class="tbl"><table><tr><th>項目</th><th>内容</th></tr><tr><td>所要時間の目安</td><td>4〜5時間</td></tr><tr><td>前提</td><td>第12章（Promise、async/await、AbortSignal）</td></tr><tr><td>この章のゴール</td><td>コールスタック・タスク・マイクロタスクの関係を説明できる / Node.js のイベントループのフェーズと、<code>nextTick</code>・<code>setImmediate</code> の位置を説明できる / libuv のスレッドプールが何をしているか説明できる / イベントループを止めるコードを見つけ、分割・Worker で直せる / イベントループの遅れを測れる / プロセスがいつ終わるかを説明できる</td></tr></table></div>
+<div class="tbl"><table><tr><th>フォルダ</th><th>中身</th></tr><tr><td><a href="#samples">samples/</a></td><td>本文で書くプログラムの完成形と、キューの順番・フェーズ・スレッドプール・Worker・遅れの測定・プロセスの終わり方をまとめて確かめるプログラム</td></tr><tr><td><a href="#exercises">exercises/</a></td><td>練習問題</td></tr><tr><td><a href="#exercises">solutions/</a></td><td>模範解答</td></tr></table></div>
+<div class="note">
+<span class="note-title">このページの使い方</span>
+<ul>
+<li>このページは、章の <code>README.md</code>・練習問題・模範解答・サンプルを1つにまとめ、<strong>動く図</strong>、<strong>試せる部品</strong>、<strong>実行結果の再生</strong>を足したものです。黒い枠の「ターミナル」は、<b>▶ 動かす</b>を押すと、コマンドを打って結果が出る様子を再生します。本物ではないので、<strong>実際の Mac のターミナルでも必ず打ってください</strong>。</li>
+<li>「手を動かす」と練習問題には印（<b>やった</b> / <b>できた</b>）を付けられます。印はこのブラウザにだけ保存されます。</li>
+<li>「式と結果」の表は、<b>予想してから押す</b>で結果が出ます。先に自分で予想するか、REPL に打ってから押してください。</li>
+<li>点線が付いた語に触れると、短い説明が出ます。上のタブの「用語集」で一覧を見られます。</li>
+<li>広い画面では、タブの右の<b>本文と並べて見る</b>で、左に本文、右に練習問題を並べられます。</li>
+</ul>
+</div>
+<div class="note tip"><span class="note-title">読み方</span><ul><li>この章のコマンドは、すべて <code>~/dev/part03/ch13-event-loop/</code> で実行します（第11章で第3部のフォルダを <code>~/dev/part03</code> にコピーしてあります）。
+<pre class="code sh">$ cd ~/dev/part03/ch13-event-loop</pre></li><li>「<strong>手を動かす</strong>」の所は、新しいファイルに書いて動かしてください。ファイルの完成形は <code>samples/</code> にあります。「中身は読まなくてよい」と書いたサンプルは、動かして結果を見るだけで十分です。</li><li>時間の表示は、この教材の作成時に Node.js 26（4コアの Linux）で実行したものです。Apple Silicon の Mac では、計算はもっと速く、コアの数も多いので、数字は変わります。<strong>大事なのは数字そのものではなく、どれが先に終わるか、どれが待たされるか</strong>です。</li></ul></div>
+<h3 id="later">この章で学ぶことを、後でどこで使うか</h3>
+<div class="tbl"><table><tr><th>この章で学ぶこと</th><th>後で使う場面</th></tr><tr><td>処理は最後まで実行され、割り込まれない（1節）</td><td>第4部・第5部で「1つのリクエストの重い処理が、全員を待たせる」のを避けるとき</td></tr><tr><td>マイクロタスクとタスク（2〜3節）</td><td>第15章の Stream や EventEmitter の順番、第8部の React で「画面がいつ更新されるか」を考えるとき</td></tr><tr><td>スレッドプール（4節）</td><td>第10部でパスワードのハッシュ（<code>scrypt</code>）を使うとき</td></tr><tr><td>Worker と小分け（6節）</td><td>重い集計や画像の処理をサーバに入れるとき（第12部のジョブのキュー）</td></tr><tr><td>イベントループの遅れ（7節）</td><td>第12部 第64章・第66章の監視と性能の計測</td></tr><tr><td>プロセスが終わる条件と <code>unref</code>（8節）</td><td>第16章の CLI、第11部のテストが終わらないとき、第12部の正しい止め方</td></tr></table></div>
+<h2 id="s1" data-toc="1. スレッドは1つ、処理は最後まで">1. スレッドは1つ、処理は最後まで</h2>
+<h3 id="s1-1">1.1 コールスタック</h3>
+<p>関数を呼ぶと、その関数は<strong>コールスタック</strong>（呼び出しの積み重ね）に積まれ、<code>return</code> すると取り除かれます。JavaScript のスレッドは、コールスタックが空になるまで、今の処理を<strong>最後まで</strong>実行します。途中で別の処理が割り込むことはありません（run-to-completion）。</p>
+<div class="try" id="try-s1-1"><p><span class="hands">手を動かす</span><code>blocking-loop.mjs</code> を作り、次のように書いて実行します（完成形は <a href="#f-samples-blocking-loop-mjs">samples/blocking-loop.mjs</a>）。10ms 後に呼ぶタイマーを予約してから、500ms かかる計算をします。<code>padStart(4)</code> は、文字列の左を空白で埋めて4文字にするメソッドです（表示をそろえるため）。</p><label class="check"><input type="checkbox" data-done="s1-1">やった</label></div>
+<pre class="code js">const start = Date.now();
+const t = () =&gt; `${String(Date.now() - start).padStart(4)}ms`;
+
+setTimeout(() =&gt; console.log(t(), &#x27;タイマーが呼ばれた（10ms 後のはず）&#x27;), 10);
+
+console.log(t(), &#x27;500ms かかる計算を始める&#x27;);
+let count = 0;
+while (Date.now() - start &lt; 500) {
+  count++;
+}
+console.log(t(), `計算が終わった（${count} 回まわった）`);</pre>
+<div class="sim" data-sim="te-s1-1-1"></div>
+<div class="fig">
+  <div class="fig-title">試す: blocking-loop.mjs をこのページで動かす</div>
+  <p class="fig-note">ブラウザのページも、JavaScript を実行するスレッドは1つです。▶ 動かす を押すと、計算している 500ms の間、このページ全体が固まります（ボタンもスクロールも反応しない）。数字を 2000 に変えて、固まる長さを確かめてください。</p>
+  <div class="runner" data-name="blocking-loop.mjs"><textarea aria-label="blocking-loop.mjs のコード">const start = Date.now();
+const t = () =&gt; `${String(Date.now() - start).padStart(4)}ms`;
+
+setTimeout(() =&gt; console.log(t(), 'タイマーが呼ばれた（10ms 後のはず）'), 10);
+
+console.log(t(), '500ms かかる計算を始める');
+let count = 0;
+while (Date.now() - start &lt; 500) {
+  count++;
+}
+console.log(t(), `計算が終わった（${count} 回まわった）`);</textarea></div>
+</div>
+<p><code>while</code> の行は、「500ms たつまで <code>count++</code> を繰り返す」という意味です（CPU を使い続ける、重い計算の代わり）。タイマーは 10ms で時間が来ていたのに、計算が終わるまで呼ばれませんでした。</p>
+<p>同じことを、コールスタックの深さも含めて確かめるサンプルです（中身は読まなくてよい）。</p>
+<div class="sim" data-sim="te-s1-1-2"></div>
+<p>10ms 後に呼ぶはずのタイマーが、522ms 後に呼ばれました。<code>setTimeout(fn, 10)</code> は「10ms 後に必ず呼ぶ」ではなく、「<strong>早くても</strong> 10ms 後、スレッドが空いたら呼ぶ」という意味です。</p>
+<p>コールスタックの深さには上限があり、再帰が深すぎると <code>RangeError: Maximum call stack size exceeded</code> になります（上限は環境によって変わります）。</p>
+<h3 id="s1-2">1.2 では、待っている間は誰が？</h3>
+<p>スレッドが1つなのに、ファイルを読んでいる間に別のリクエストを処理できるのは、<strong>待つこと自体は JavaScript のスレッドがしていない</strong>からです。</p>
+<p>下の図に出てくる言葉を、先に説明しておきます。<strong>ソケット</strong>は、プログラムがネットワークの通信に使う「接続の口」です（第2部 第5章）。<strong>kqueue</strong>（Mac）と <strong>epoll</strong>（Linux）は、OS が持っている「たくさんのソケットを、まとめて見張る仕組み」です。<strong>crypto</strong> は暗号やハッシュの計算、<strong>zlib</strong> は圧縮と展開をする Node.js の機能です。</p>
+<div class="fig" id="uv-fig">
+  <div class="fig-title">Node.js のプロセスの中の分業</div>
+  <div class="uv">
+    <div class="uv-js">
+      <div class="uv-h">JavaScript のスレッド（1つ）</div>
+      <div class="uv-row">
+        <div class="uv-box stack">コールスタック<small>今実行している関数</small></div>
+        <div class="uv-arrow" aria-hidden="true">←</div>
+        <div class="uv-box loop">イベントループ<small>「次に実行するもの」を待ち行列から取り出す</small></div>
+      </div>
+    </div>
+    <div class="uv-up" aria-hidden="true">↑ 終わったら知らせる</div>
+    <div class="uv-lib">
+      <div class="uv-h">libuv（Node.js の中の C のライブラリ）</div>
+      <div class="uv-row two">
+        <div class="uv-box os">OS の仕組み<small>Mac は kqueue、Linux は epoll。ネットワークのソケットを、まとめて見張る</small></div>
+        <div class="uv-box pool">スレッドプール（既定で4本）
+          <span class="threads"><i></i><i></i><i></i><i></i></span>
+          <small>ファイル、DNS の名前解決、重い crypto、zlib</small></div>
+      </div>
+    </div>
+  </div>
+</div>
+<ul><li><strong>libuv</strong>（エルユーブイ）は、Node.js の中にある C のライブラリです。OS に「このソケットにデータが来たら教えて」と頼んだり、裏のスレッドでファイルを読んだりします</li><li>終わったら、libuv がイベントループに「このコールバックを呼んで」と知らせます</li><li>JavaScript のスレッドは、コールスタックが空になるたびに、イベントループから次の仕事を受け取ります</li></ul>
+<p>つまり、Node.js は「JavaScript を実行するのは1つのスレッド、<strong>待つのは OS とスレッドプール</strong>」という分業をしています。</p>
+<h2 id="s2" data-toc="2. タスクとマイクロタスク">2. タスクとマイクロタスク</h2>
+<h3 id="s2-1">2.1 2種類の待ち行列</h3>
+<p>「次に実行するもの」の待ち行列には、大きく2種類あります。</p>
+<div class="tbl"><table><tr><th>待ち行列</th><th>入るもの</th><th>いつ実行されるか</th></tr><tr><td><strong>マイクロタスク</strong></td><td><code>Promise</code> の <code>then</code>・<code>catch</code>・<code>finally</code>、<code>await</code> の続き、<code>queueMicrotask</code></td><td>今の処理が終わった<strong>直後</strong>。空になるまで全部</td></tr><tr><td><strong>タスク</strong>（マクロタスク）</td><td>タイマー（<code>setTimeout</code>・<code>setInterval</code>）、I/O（入出力。ファイルやネットワークの読み書き）のコールバック、<code>setImmediate</code></td><td>マイクロタスクが空になった後、1つずつ</td></tr></table></div>
+<div class="try" id="try-s2-1"><p><span class="hands">手を動かす</span><code>order-basic.mjs</code> を作り、次の5行を書きます（完成形は <a href="#f-samples-order-basic-mjs">samples/order-basic.mjs</a>）。<code>queueMicrotask(関数)</code> は、関数をマイクロタスクの待ち行列に入れる関数です。<strong>実行する前に</strong>、A〜E がどの順番で表示されるかを予想してから、実行してください。</p><label class="check"><input type="checkbox" data-done="s2-1">やった</label></div>
+<pre class="code js">console.log(&#x27;A 同期&#x27;);
+setTimeout(() =&gt; console.log(&#x27;B setTimeout 0&#x27;), 0);
+Promise.resolve().then(() =&gt; console.log(&#x27;C then&#x27;));
+queueMicrotask(() =&gt; console.log(&#x27;D queueMicrotask&#x27;));
+console.log(&#x27;E 同期&#x27;);</pre>
+<div class="sim" data-sim="te-s2-1-1"></div>
+<div class="fig" id="el-fig">
+  <div class="fig-title"><span>order-basic.mjs を1歩ずつ: コールスタック・マイクロタスク・タスク</span><span class="steps" id="el-steps"></span></div>
+  <div class="el">
+    <pre class="el-code" id="el-code"></pre>
+    <div class="el-col"><div class="el-h">コールスタック</div><div class="el-q stack" id="el-stack"></div></div>
+    <div class="el-col"><div class="el-h">マイクロタスク</div><div class="el-q micro" id="el-micro"></div></div>
+    <div class="el-col"><div class="el-h">タスク</div><div class="el-q task" id="el-task"></div></div>
+    <div class="el-col out"><div class="el-h">出力</div><div class="el-out" id="el-out"></div></div>
+  </div>
+  <div class="caption" id="el-cap"></div>
+</div>
+<div class="fig">
+  <div class="fig-title">試す: order-basic.mjs をこのページで動かす</div>
+  <p class="fig-note">行の順番を入れ替えたり、<code>then</code> の中でさらに <code>then</code> を足したりして、予想してから動かしてみてください。</p>
+  <div class="runner" data-name="order-basic.mjs"><textarea aria-label="order-basic.mjs のコード">console.log('A 同期');
+setTimeout(() =&gt; console.log('B setTimeout 0'), 0);
+Promise.resolve().then(() =&gt; console.log('C then'));
+queueMicrotask(() =&gt; console.log('D queueMicrotask'));
+console.log('E 同期');</textarea></div>
+</div>
+<p>同期のコード（A・E）→ マイクロタスク（C・D）→ タスク（B）の順です。<code>setTimeout</code> の時間が 0 でも、マイクロタスクより後になります。</p>
+<p>もう少し多くの種類を並べたサンプルです（中身は読まなくてよい）。</p>
+<div class="sim" data-sim="te-s2-1-2"></div>
+<ul><li>同期のコードが全部終わってから、マイクロタスクが実行されます</li><li>マイクロタスクの中で足したマイクロタスク（<code>then の中の then</code>）も、タイマーより先に実行されます。<strong>マイクロタスクは、空になるまで続けて実行される</strong>からです</li><li><code>process.nextTick</code> は Node.js だけにある仕組みで、3.3節で説明します</li></ul>
+<h3 id="s2-2">2.2 マイクロタスクでは「譲った」ことにならない</h3>
+<p>マイクロタスクが空になるまでタスクに進まない、ということは、マイクロタスクを足し続けると、<strong>タイマーも I/O も永遠に実行されない</strong>ということです。</p>
+<pre class="code js">// してはいけない: タイマーも、届いたリクエストも、ずっと処理されない
+function loop() {
+  Promise.resolve().then(loop);
+}
+loop();</pre>
+<p>重い処理の途中で「他の処理に順番を譲りたい」とき、<code>await Promise.resolve()</code> では譲れません。タスクの待ち行列に入る <code>setImmediate</code> を使います（6.2節、練習問題1・5）。</p>
+<p>ブラウザも、同じ「タスクとマイクロタスク」の仕組みで動いています。ブラウザでは、タスクとタスクの間に<strong>画面の描画</strong>が入ります。重い処理で画面が固まるのは、描画の順番が来ないからです。</p>
+<h2 id="s3" data-toc="3. Node.js のイベントループのフェーズ">3. Node.js のイベントループのフェーズ</h2>
+<h3 id="s3-1">3.1 6つのフェーズ</h3>
+<p>Node.js のイベントループは、タスクの種類ごとにフェーズ（段階）を分けて、次の順にぐるぐる回ります。</p>
+<div class="fig" id="phase-fig">
+  <div class="fig-title"><span>Node.js のイベントループの1周</span><span class="steps" id="ph-steps"></span></div>
+  <div class="ph">
+    <ol class="ph-ring" id="ph-ring">
+      <li data-ph="0"><b>timers</b><span>時間が来た setTimeout・setInterval</span></li>
+      <li data-ph="1"><b>pending callbacks</b><span>前の周に回された、一部の I/O のエラーなど</span></li>
+      <li data-ph="2" class="dim"><b>idle, prepare</b><span>（内部で使う）</span></li>
+      <li data-ph="3"><b>poll</b><span>I/O の完了を受け取り、コールバックを呼ぶ。何も無ければ、ここで I/O を待つ</span></li>
+      <li data-ph="4"><b>check</b><span>setImmediate</span></li>
+      <li data-ph="5"><b>close callbacks</b><span>socket.on('close') など</span></li>
+    </ol>
+    <div class="ph-back" aria-hidden="true">↻ timers に戻る</div>
+  </div>
+  <div class="ph-micro">どのフェーズでも、コールバックを1つ実行するたびに <b>process.nextTick の待ち行列 → マイクロタスク</b> を空にする</div>
+  <div class="caption" id="ph-cap"></div>
+</div>
+<p>覚えておくべきことは3つです。</p>
+<ol><li><strong>poll</strong> で I/O（ファイル、ネットワーク）の完了を受け取る。やることが無ければ、ここで眠って待つ（CPU を使わない）</li><li><strong>check</strong> は poll の直後。だから <code>setImmediate</code> は「今の I/O の処理が終わったらすぐ」に呼ばれる</li><li>コールバックを1つ実行するたびに、<strong>nextTick とマイクロタスクを空にしてから</strong>次へ進む</li></ol>
+<h3 id="s3-2">3.2 setTimeout(0) と setImmediate</h3>
+<p>次のサンプルを、何度か実行してみてください（中身は読まなくてよい）。</p>
+<div class="sim" data-sim="te-s3-2-1"></div>
+<ul><li><strong>(1) メインのコードから呼んだとき</strong>: どちらが先かは<strong>決まっていません</strong>。<code>setTimeout(fn, 0)</code> は実際には 1ms のタイマーです。イベントループが timers のフェーズに来たときに 1ms たっていれば timeout が先、たっていなければ immediate が先です</li><li><strong>(2) I/O のコールバックの中から呼んだとき</strong>: いつも <strong>immediate が先</strong>です。今は poll のフェーズにいるので、次は check（immediate）、その次の周で timers です</li></ul>
+<p>「すぐ後で実行したい」なら、<code>setTimeout(fn, 0)</code> より <code>setImmediate(fn)</code> の方が意図がはっきりします。</p>
+<h3 id="s3-3">3.3 process.nextTick</h3>
+<p><code>process.nextTick(fn)</code> は、名前に反して「次の周（tick）」ではなく、「<strong>今のコールバックが終わった直後、マイクロタスクよりも先</strong>」に <code>fn</code> を呼びます。Promise が Node.js に入る前からある仕組みで、Node.js の内部やライブラリでよく使われています。</p>
+<p>ただし、ES モジュール（<code>.mjs</code>）の<strong>一番外側</strong>のコードでは、順番が逆になります。</p>
+<div class="sim" data-sim="te-s3-3-1"></div>
+<p>ES モジュールの一番外側のコードは、それ自体が Promise の仕組み（マイクロタスク）の中で実行されているため、「今の処理が終わった直後」に、まずマイクロタスクの待ち行列が処理されるからです。タイマーや I/O のコールバックの中では、ES モジュールでも nextTick が先です（練習問題4）。</p>
+<p>このように順番が場面で変わるので、<strong>自分のコードでは <code>process.nextTick</code> より <code>queueMicrotask</code> を使う</strong>のがおすすめです（Node.js のドキュメントも同じことを勧めています）。</p>
+<h2 id="s4" data-toc="4. libuv のスレッドプール">4. libuv のスレッドプール</h2>
+<h3 id="s4-1">4.1 何が裏のスレッドで動くか</h3>
+<div class="tbl"><table><tr><th>種類</th><th>例</th><th>誰が待つか</th></tr><tr><td>ネットワーク</td><td><code>http</code>、<code>fetch</code>、<code>net</code>、データベースへの接続</td><td><strong>OS</strong>（kqueue・epoll）。スレッドプールは使わない</td></tr><tr><td>ファイル</td><td><code>fs.readFile</code>、<code>fs/promises</code> のほぼすべて</td><td>スレッドプール</td></tr><tr><td>DNS の名前解決</td><td><code>dns.lookup</code>（<code>fetch</code> や <code>http.get</code> が内部で使う）</td><td>スレッドプール</td></tr><tr><td>重い crypto</td><td><code>crypto.pbkdf2</code>、<code>scrypt</code>、<code>randomBytes</code>（非同期版）</td><td>スレッドプール</td></tr><tr><td>圧縮</td><td><code>zlib</code> の非同期版</td><td>スレッドプール</td></tr></table></div>
+<p>ネットワークの待ちは、何千本あっても OS がまとめて見張れます。ファイルの読み書きは、OS によってはそういう仕組みが無い（あっても使いにくい）ため、libuv が自分のスレッドで、普通の（同期の）読み書きをして待っています。</p>
+<h3 id="s4-2">4.2 スレッドプールの大きさ</h3>
+<p>スレッドプールは、既定で <strong>4本</strong>です。環境変数 <code>UV_THREADPOOL_SIZE</code> で変えられます（最大 1024）。</p>
+<p>次のサンプルは、時間のかかる<strong>ハッシュ</strong>の計算（ハッシュは、データから決まった長さの値を作る計算。<code>crypto.pbkdf2</code> は、第10部で使うパスワードのハッシュの一種）を8回同時に頼みます（中身は読まなくてよい）。</p>
+<div class="sim" data-sim="te-s4-2-1"></div>
+<div class="fig" id="pool-lab">
+  <div class="fig-title">模型: スレッドプールの大きさと、メインのスレッドのタイマー</div>
+  <p class="fig-note">考え方を見るための模型です。<code>pbkdf2</code> 1回を 150ms とし、8回を頼みます。下の緑の点は、メインのスレッドの 50ms ごとのタイマーが動いた所です。本物の時間は CPU のコアの数や、ほかの仕事によって変わります（本文の例では、4本で 400ms）。</p>
+  <div class="row" role="group" aria-label="スレッドプールの大きさ" id="pool-modes">
+    <button class="btn" data-pool="1">UV_THREADPOOL_SIZE=1</button>
+    <button class="btn" data-pool="2">=2</button>
+    <button class="btn" data-pool="4" aria-pressed="true">4（既定）</button>
+    <button class="btn" data-pool="8">=8</button>
+    <button class="btn" data-pool="sync">pbkdf2Sync（同期版）</button>
+  </div>
+  <div class="pool" id="pool-view"></div>
+  <div class="verdict" id="pool-out" aria-live="polite"></div>
+</div>
+<ul><li>1行目の「CPU のコア数」の<strong>コア</strong>は、CPU の中で計算を同時に進められる部分の数です（4コアなら、4つの計算を同時に進められる）</li><li>8個を頼んでも、同時に動くのは4個まで。残りは、スレッドが空くのを待ちます</li><li>非同期版の間は、メインのスレッドが空いているので、タイマーが予定どおり動きます</li><li>同期版（<code>pbkdf2Sync</code>）は、メインのスレッドで1つずつ計算するので、その間タイマーは<strong>1回も</strong>動きません</li></ul>
+<p>スレッドプールの大きさは、プロセスの起動時（最初にスレッドプールを使う前）に決まります。プログラムの途中で <code>process.env.UV_THREADPOOL_SIZE</code> を変えても、効かないことがあります。起動するときに環境変数で渡してください。</p>
+<h3 id="s4-3">4.3 スレッドプールが埋まると</h3>
+<p>スレッドプールは、ファイル・DNS・crypto で<strong>共有</strong>です。重い crypto でスレッドが全部埋まると、関係の無いファイルの読み込みや名前解決まで待たされます。練習問題7で、実際に確かめます。</p>
+<h2 id="s5" data-toc="5. イベントループを止める">5. イベントループを止める</h2>
+<h3 id="s5-1">5.1 1つの重いリクエストが、全員を待たせる</h3>
+<div class="try" id="try-s5-1"><p><span class="hands">手を動かす</span><code>block-server.mjs</code> を作り、次のように書きます（完成形は <a href="#f-samples-block-server-mjs">samples/block-server.mjs</a>）。<code>/slow</code> は3秒<strong>計算する</strong>、<code>/wait</code> は3秒<strong>待つ</strong>だけ、それ以外はすぐに返すサーバです。</p><label class="check"><input type="checkbox" data-done="s5-1">やった</label></div>
+<pre class="code js">import http from &#x27;node:http&#x27;;
+
+function busy(ms) {
+  const end = Date.now() + ms;
+  while (Date.now() &lt; end) {
+    // 何もしないで回り続ける（重い計算の代わり）
+  }
+}
+
+const server = http.createServer((req, res) =&gt; {
+  if (req.url === &#x27;/slow&#x27;) {
+    busy(3000);
+    res.end(&#x27;slow: 3秒計算した\n&#x27;);
+    return;
+  }
+  if (req.url === &#x27;/wait&#x27;) {
+    setTimeout(() =&gt; res.end(&#x27;wait: 3秒待った\n&#x27;), 3000);
+    return;
+  }
+  res.end(&#x27;fast\n&#x27;);
+});
+
+server.listen(9133, &#x27;127.0.0.1&#x27;, () =&gt; {
+  console.log(&#x27;http://127.0.0.1:9133/ で待っています（Ctrl+C で止める）&#x27;);
+});</pre>
+<p>ターミナルを2つ使います。ターミナル1でサーバを起動し、ターミナル2で <code>/slow</code> を送った直後に <code>/fast</code> を送ります。</p>
+<div class="sim" data-sim="te-s5-1-1"></div>
+<ul><li>コマンドの最後の <code>&amp;</code> は、「そのコマンドを裏で動かし、終わるのを待たずに次のコマンドを打てるようにする」という意味です。<code>[1] 12345</code> や <code>[1]  + done ...</code> のような行も表示されますが、裏で動かしたコマンドの番号と、それが終わったという知らせです。</li><li><code>-w &#x27;%{time_total}秒\n&#x27;</code> は、curl が「全体でかかった時間」を最後に表示するオプションです（第2部 第7章）。</li></ul>
+<p><code>/fast</code> はすぐに返すはずなのに、約3秒待たされました。<code>/slow</code> の計算が終わるまで、サーバのスレッドが空かないからです。次に <code>/slow</code> を <code>/wait</code> に変えて、同じことをしてみてください。</p>
+<div class="sim" data-sim="te-s5-1-2"></div>
+<div class="fig" id="block-lab">
+  <div class="fig-title">試す: このページのスレッドで、/slow と /wait を比べる</div>
+  <p class="fig-note">ブラウザのページも、JavaScript のスレッドは1つです。下のボタンは、0ms に「重い処理」（/slow なら計算、/wait なら待つだけ）を始め、300ms に「/fast」を受け付ける予約をして、/fast がいつ返事をもらえたかを測ります。/slow を押すと、1.5秒の間このページが固まります。</p>
+  <div class="row">
+    <button class="btn" data-blk="slow">/slow（1.5秒計算する）</button>
+    <button class="btn" data-blk="wait">/wait（1.5秒待つ）</button>
+    <button class="btn" data-blk="chunk">/slow を小分け（50ms ずつ計算して譲る）</button>
+  </div>
+  <div class="tl" id="blk-tl"></div>
+  <div class="verdict" id="blk-out" aria-live="polite">ボタンを押すと、ここに結果が出ます。</div>
+</div>
+<p>今度は <code>/fast</code> がすぐに返りました。<code>/wait</code> は<strong>待っている</strong>だけで、その間スレッドは空いているからです。</p>
+<ul><li><strong>待つ</strong>処理（タイマー、ファイル、ネットワーク）は、他のリクエストを待たせない</li><li><strong>計算する</strong>処理（CPU を使い続ける）は、その間、他のすべてのリクエストを待たせる</li></ul>
+<p>終わったら、ターミナル1で Ctrl+C を押してサーバを止めます。同じことを1つのプログラムで確かめるサンプルもあります（<code>node samples/blocking-demo.mjs</code>。中身は読まなくてよい）。</p>
+<p>Flask を開発用サーバ（スレッドあり）や gunicorn（Flask などの Python のアプリを本番で動かすサーバ）のワーカーを複数立てて動かしていれば、1つのリクエストが重くても、別のスレッドやプロセスが他のリクエストに応えます。Node.js は1つのスレッドで全員に応えるので、<strong>1つのリクエストの重い計算が、全員の待ち時間になります</strong>。</p>
+<h3 id="s5-2">5.2 イベントループを止めるもの</h3>
+<div class="tbl"><table><tr><th>種類</th><th>例</th><th>直し方</th></tr><tr><td>重い計算</td><td>画像の処理、大量のデータの集計、素数を数える</td><td>Worker（6.1節）、小分け（6.2節）、別のサービスに任せる</td></tr><tr><td>同期の I/O</td><td>リクエストの処理の中で <code>fs.readFileSync</code>、<code>execSync</code></td><td>非同期版を使う。起動時に1回だけ読む設定ファイルなら同期でもよい</td></tr><tr><td>大きすぎるデータ</td><td>100MB の <code>JSON.parse</code>・<code>JSON.stringify</code>、巨大な配列の <code>sort</code></td><td>大きさを制限する、ストリームで少しずつ処理する（第15章）</td></tr><tr><td>同期の crypto</td><td><code>pbkdf2Sync</code>、<code>scryptSync</code>、<code>bcrypt</code> の同期版</td><td>非同期版を使う</td></tr><tr><td>正規表現</td><td>ある入力でバックトラック（合わなかったときに戻って、別の合わせ方を試すこと）の回数が爆発する正規表現（ReDoS）</td><td>正規表現を直す、入力の長さを制限する（練習問題6）</td></tr><tr><td>終わらないループ</td><td><code>while (!done) {}</code> で何かを待つ</td><td>ループで待たず、イベントやタイマーを使う</td></tr></table></div>
+<p>特に気を付けたいのは、<strong>利用者が送ってきたデータの大きさや中身によって、処理時間が大きく変わる</strong>ものです。悪意のある人が、わざと重くなるデータを送ってサーバを止める攻撃（DoS、サービス妨害）に使われます。</p>
+<h2 id="s6" data-toc="6. 止めないための方法">6. 止めないための方法</h2>
+<h3 id="s6-1">6.1 worker_threads: 別のスレッドで計算する</h3>
+<p><code>node:worker_threads</code> を使うと、<strong>別のスレッドで、別の JavaScript の実行環境</strong>を動かせます。メインのスレッドとは、メッセージで値をやり取りします。</p>
+<pre class="code js">// 呼ぶ側
+import { Worker } from &#x27;node:worker_threads&#x27;;
+
+const worker = new Worker(new URL(&#x27;./primes-worker.mjs&#x27;, import.meta.url), { workerData: { from: 1, to: 3_000_000 } });
+worker.once(&#x27;message&#x27;, (count) =&gt; console.log(count));
+worker.once(&#x27;error&#x27;, (err) =&gt; console.error(err));</pre>
+<pre class="code js">// primes-worker.mjs（Worker の中）
+import { parentPort, workerData } from &#x27;node:worker_threads&#x27;;
+import { countPrimes } from &#x27;./primes.mjs&#x27;;
+
+parentPort.postMessage(countPrimes(workerData.from, workerData.to));</pre>
+<p><code>new URL(&#x27;./primes-worker.mjs&#x27;, import.meta.url)</code> は、「このファイルと同じフォルダの <code>primes-worker.mjs</code>」という意味です。Worker を使った完成形が、次のサンプルです（中身は読まなくてよい。練習問題2で、同じ形の関数を自分で書きます）。</p>
+<div class="sim" data-sim="te-s6-1-1"></div>
+<ul><li>Worker で計算しても、計算そのものは速くなりません。速くなるのは、<strong>メインのスレッドが空いている</strong>ことです</li><li>範囲を分けて複数の Worker で同時に計算すれば、CPU のコアの数まで速くなります</li><li>Worker を起動するには数十 ms と、数 MB のメモリがかかります。リクエストのたびに起動せず、<strong>起動しておいた Worker を使い回す</strong>（Worker プール）のが一般的です。<code>piscina</code> などのパッケージ（第14章）があります</li><li>Worker とメインのスレッドは、変数を共有しません。<code>postMessage</code> で送った値は<strong>コピー</strong>されます（第11章の <code>structuredClone</code> と同じ仕組み）</li></ul>
+<p>Python では、GIL（グローバルインタプリタロック）のため、スレッドで CPU の計算を並列にしても速くならず、<code>multiprocessing</code> でプロセスを分けるのが定番でした（Python 3.13 からは GIL を外したビルドも選べます）。Node.js の Worker は、それぞれが独立した実行環境なので、スレッドでも並列に計算できます。</p>
+<h3 id="s6-2">6.2 小分けにして、合間に譲る</h3>
+<p>計算を細かく分けて、合間に <code>setImmediate</code> でイベントループに順番を譲る方法もあります。</p>
+<pre class="code js">const yieldToEventLoop = () =&gt; new Promise((resolve) =&gt; setImmediate(resolve));
+
+for (let i = 0; i &lt; items.length; i++) {
+  process(items[i]);
+  if (i % 1000 === 0) await yieldToEventLoop(); // ここで、溜まったリクエストやタイマーが処理される
+}</pre>
+<div class="try" id="try-s6-2"><p><span class="hands">手を動かす</span><code>yield-loop.mjs</code> を作り、次のように書いて実行します（完成形は <a href="#f-samples-yield-loop-mjs">samples/yield-loop.mjs</a>）。500ms の計算を 50ms ずつ10回に分け、その合間に順番を譲ります。100ms ごとのタイマーが、計算の途中でも動くかを見ます。</p><label class="check"><input type="checkbox" data-done="s6-2">やった</label></div>
+<pre class="code js">const start = Date.now();
+const t = () =&gt; `${String(Date.now() - start).padStart(4)}ms`;
+
+function busy(ms) {
+  const end = Date.now() + ms;
+  while (Date.now() &lt; end) {
+    // 重い計算の代わり
+  }
+}
+
+const nextTask = () =&gt; new Promise((resolve) =&gt; setImmediate(resolve));
+
+const timer = setInterval(() =&gt; console.log(t(), &#x27;タイマー（100ms ごと）&#x27;), 100);
+
+for (let i = 0; i &lt; 10; i++) {
+  busy(50);
+  await nextTask();
+}
+console.log(t(), &#x27;計算が終わった&#x27;);
+clearInterval(timer);</pre>
+<div class="sim" data-sim="te-s6-2-1"></div>
+<div class="fig">
+  <div class="fig-title">試す: yield-loop.mjs をこのページで動かす</div>
+  <p class="fig-note"><code>await nextTask();</code> を <code>await Promise.resolve();</code> に変えると、タイマーが1回も表示されなくなることを確かめてください（2.2節）。ブラウザには <code>setImmediate</code> が無いので、同じ働きのものを見えない所に用意してあります。</p>
+  <div class="runner" data-name="yield-loop.mjs"><textarea aria-label="yield-loop.mjs のコード">const start = Date.now();
+const t = () =&gt; `${String(Date.now() - start).padStart(4)}ms`;
+
+function busy(ms) {
+  const end = Date.now() + ms;
+  while (Date.now() &lt; end) {
+    // 重い計算の代わり
+  }
+}
+
+const nextTask = () =&gt; new Promise((resolve) =&gt; setImmediate(resolve));
+
+const timer = setInterval(() =&gt; console.log(t(), 'タイマー（100ms ごと）'), 100);
+
+for (let i = 0; i &lt; 10; i++) {
+  busy(50);
+  await nextTask();
+}
+console.log(t(), '計算が終わった');
+clearInterval(timer);</textarea>
+  <script type="text/plain" class="prelude">// ブラウザには setImmediate が無いので、同じく「タスクの待ち行列に入れる」ものを用意した
+const setImmediate = (fn) => { const ch = new MessageChannel(); ch.port1.onmessage = () => { ch.port1.close(); fn(); }; ch.port2.postMessage(0); };</script></div>
+</div>
+<p>計算の途中でも、タイマーが予定どおり動きました。<code>await nextTask();</code> を <code>await Promise.resolve();</code> に変えて実行すると、タイマーは1回も表示されません（2.2節）。<code>clearInterval(timer)</code> は、<code>setInterval</code> のタイマーを止める関数です。</p>
+<p>Worker より簡単で、データのコピーもいりません。ただし、全体にかかる時間は少し長くなり、その間メインのスレッドの CPU を使っていることに変わりはありません。練習問題1で関数にし、練習問題5で、件数ではなく時間で区切る版を作ります。</p>
+<h3 id="s6-3">6.3 そもそも、Node.js でやらない</h3>
+<p>画像や動画の変換、機械学習のように、ずっと CPU を使う仕事は、Node.js のサーバの中でやらないのも選択肢です。</p>
+<ul><li>別のプロセスに任せる（<code>child_process</code> で専用のプログラムを動かす。第15章）</li><li>ジョブのキューに入れて、別のサーバ（ワーカー）に処理させる（第12部）</li><li>その仕事が得意な言語やサービスを使う</li></ul>
+<p>Node.js が得意なのは「たくさんの I/O を待つ」ことで、苦手なのは「1つの重い計算」です。</p>
+<h2 id="s7" data-toc="7. イベントループの遅れを測る">7. イベントループの遅れを測る</h2>
+<p>サーバが止まっているかどうかは、「タイマーが予定より何 ms 遅れて呼ばれたか」で測れます。Node.js には、そのための <code>perf_hooks.monitorEventLoopDelay</code> があります。</p>
+<p>次のサンプルで、わざと止めたときの遅れを測ります（中身は読まなくてよい）。</p>
+<div class="sim" data-sim="te-s7-1"></div>
+<p><strong>平均だけを見てはいけない</strong>ことが分かります。「1回だけ 300ms 止める」の平均は 15.9ms ですが、その 300ms の間に来たリクエストは、全部 300ms 待たされています。サーバの遅さは、99パーセンタイル（遅い方から1%の値）や最大で見るのが一般的です。</p>
+<p>本番のサーバでは、この値をログや監視の仕組み（第12部）に送り、遅れが大きくなったら知らせるようにします。練習問題9で、簡単な見張りを自分で作ります。</p>
+<p>どこで止まっているかを調べるには、CPU プロファイル（どの関数にどれだけ時間がかかったかの記録）を取ります。<code>node --cpu-prof server.mjs</code> で実行すると、終了時に <code>.cpuprofile</code> ファイルができ、Chrome の DevTools の Performance パネルに読み込んで見られます。第1部 第4章の、DevTools でデバッグする方法（<code>--inspect</code>）からも取れます。</p>
+<h2 id="s8" data-toc="8. プロセスはいつ終わるのか">8. プロセスはいつ終わるのか</h2>
+<p>Node.js のプロセスは、<strong>イベントループに待つものが無くなったら</strong>終わります。「待つもの」とは、まだ動いていないタイマー、開いているソケット（<code>listen</code> 中のサーバを含む）、実行中のファイル操作や子プロセスなどです。</p>
+<div class="try" id="try-s8"><p><span class="hands">手を動かす</span><code>unref-demo.mjs</code> を作り、次の3行を書いて実行します（完成形は <a href="#f-samples-unref-demo-mjs">samples/unref-demo.mjs</a>）。</p><label class="check"><input type="checkbox" data-done="s8">やった</label></div>
+<pre class="code js">const watcher = setInterval(() =&gt; console.log(&#x27;見張り中&#x27;), 300);
+watcher.unref();
+setTimeout(() =&gt; console.log(&#x27;1秒の仕事が終わった&#x27;), 1000);</pre>
+<div class="sim" data-sim="te-s8-1"></div>
+<p>1秒の仕事が終わると、<code>setInterval</code> が残っていてもプロセスが終わりました。次に、<code>watcher.unref();</code> の行を消して実行してみてください。今度は「見張り中」がいつまでも表示され、プロセスが終わりません（Ctrl+C で止めます）。<code>setInterval</code> のタイマーが「待つもの」として残っているからです。</p>
+<p>いくつかの場面をまとめたサンプルです（中身は読まなくてよい）。</p>
+<div class="sim" data-sim="te-s8-2"></div>
+<ul><li><strong><code>unref()</code></strong> したタイマーやソケットは、プロセスを引き止めません。ログを定期的に送る、見張る、といった「それだけのためにプロセスを生かしておきたくない」処理に使います（<code>ref()</code> で元に戻せます）</li><li><strong>Promise はプロセスを引き止めません</strong>。Promise は「結果の入れ物」で、待っているのはタイマーやソケットの方だからです。誰も resolve しない Promise を一番外側で <code>await</code> すると、Node.js は「もう何も起きない」と判断して終了コード 13 で終わります</li><li><code>listen</code> 中のサーバは、<code>server.close()</code> するまでプロセスを引き止めます</li></ul>
+<p>「処理が終わったのに、プロセスが終わらない」ときは、閉じ忘れたタイマー、サーバ、データベースへの接続などが残っています。</p>
+<h2 id="s9" data-toc="9. Flask（WSGI）との比較">9. Flask（WSGI）との比較</h2>
+<div class="tbl"><table><tr><th></th><th>Flask（gunicorn などで動かす）</th><th>Node.js</th></tr><tr><td>同時に来たリクエスト</td><td>スレッドやプロセスを複数用意し、1つのリクエストに1つを割り当てる</td><td>1つのスレッドで、待ち時間の合間に順番に処理する</td></tr><tr><td>待ち時間のある処理（DB・HTTP）</td><td>そのスレッドは待っている間、何もしない（ほかのスレッドが他のリクエストを処理する）</td><td>待っている間に、ほかのリクエストを処理する</td></tr><tr><td>1つの重い計算</td><td>そのスレッド（ワーカー）だけが遅くなる</td><td><strong>サーバ全体が止まる</strong></td></tr><tr><td>同時に1万の接続</td><td>1万のスレッドは重いので難しい</td><td>得意（待つのは OS）</td></tr><tr><td>共有の変数</td><td>スレッドの間で競合する。ロックが必要なことがある</td><td>同期のコードの途中で割り込まれない。ただし <code>await</code> の所では割り込まれる（第2部 第10章の練習問題8）</td></tr><tr><td>CPU のコアを全部使う</td><td>ワーカーのプロセスを複数立てる</td><td>プロセスを複数立てる（第12部）、または Worker</td></tr></table></div>
+<p>Python にも <code>asyncio</code> を使う ASGI（WSGI の非同期版の決まり）のフレームワーク（FastAPI など）があり、こちらは Node.js と同じく「1つのスレッドでイベントループを回す」方式です。<code>async def</code> の中で重い計算や同期の I/O をすると全体が止まる、という注意点もまったく同じです。</p>
+<h2 id="summary" data-toc="まとめ">まとめ</h2>
+<ul><li>JavaScript のスレッドは1つ。今の処理は最後まで実行され、その間はタイマーも I/O のコールバックも動かない。</li><li>待つのは OS（ネットワーク）と libuv のスレッドプール（ファイル・DNS・重い crypto）。終わったらイベントループに知らせる。</li><li>マイクロタスク（Promise）は、今の処理の直後に空になるまで実行される。タスク（タイマー・I/O・<code>setImmediate</code>）は、その後に1つずつ。</li><li>Node.js のイベントループは timers → poll → check … と回る。I/O のコールバックの中からなら、<code>setImmediate</code> はいつもタイマーより先。</li><li>スレッドプールは既定で4本で、ファイル・DNS・crypto で共有している。埋まると関係の無い処理も待たされる。</li><li>重い計算や同期の I/O は、サーバ全体を止める。Worker に移す、小分けにして <code>setImmediate</code> で譲る、別の仕組みに任せる。</li><li>止まっているかは、イベントループの遅れで測る。平均ではなく、99パーセンタイルや最大を見る。</li><li>プロセスは、待つもの（タイマー・ソケットなど）が無くなったら終わる。Promise は引き止めない。<code>unref()</code> で引き止めないようにできる。</li></ul>
+<h2 id="practice" data-toc="練習問題へ">練習問題</h2>
+<p><a href="#exercises">exercises/README.md</a> に9問あります（基本4問・応用3問・発展2問）。解答は <a href="#exercises">solutions/README.md</a> です。</p>
+<h2 id="refs" data-toc="参考資料">参考資料</h2>
+<ul><li>Node.js「The Node.js Event Loop」: <a href="https://nodejs.org/en/learn/asynchronous-work/event-loop-timers-and-nexttick" target="_blank" rel="noopener">https://nodejs.org/en/learn/asynchronous-work/event-loop-timers-and-nexttick</a></li><li>Node.js「Don&#x27;t Block the Event Loop (or the Worker Pool)」: <a href="https://nodejs.org/en/learn/asynchronous-work/dont-block-the-event-loop" target="_blank" rel="noopener">https://nodejs.org/en/learn/asynchronous-work/dont-block-the-event-loop</a></li><li>Node.js「Worker threads」: <a href="https://nodejs.org/api/worker_threads.html" target="_blank" rel="noopener">https://nodejs.org/api/worker_threads.html</a></li><li>Node.js「perf_hooks.monitorEventLoopDelay」: <a href="https://nodejs.org/api/perf_hooks.html#perf_hooksmonitoreventloopdelayoptions" target="_blank" rel="noopener">https://nodejs.org/api/perf_hooks.html#perf_hooksmonitoreventloopdelayoptions</a></li><li>Node.js「UV_THREADPOOL_SIZE」: <a href="https://nodejs.org/api/cli.html#uv_threadpool_sizesize" target="_blank" rel="noopener">https://nodejs.org/api/cli.html#uv_threadpool_sizesize</a></li><li>libuv「Design overview」: <a href="https://docs.libuv.org/en/v1.x/design.html" target="_blank" rel="noopener">https://docs.libuv.org/en/v1.x/design.html</a></li><li>MDN「JavaScript の実行モデル」: <a href="https://developer.mozilla.org/ja/docs/Web/JavaScript/Event_loop" target="_blank" rel="noopener">https://developer.mozilla.org/ja/docs/Web/JavaScript/Event_loop</a></li><li>MDN「queueMicrotask() によるマイクロタスクの使用」: <a href="https://developer.mozilla.org/ja/docs/Web/API/HTML_DOM_API/Microtask_guide" target="_blank" rel="noopener">https://developer.mozilla.org/ja/docs/Web/API/HTML_DOM_API/Microtask_guide</a></li></ul>
+<div class="pager"><a href="../../ch12-async/html/index.html">← 前: 第12章 非同期処理</a><a href="../../ch14-modules-npm/html/index.html">次: 第14章 モジュールとパッケージ管理 →</a></div>
+</article>
+</section>
+<section class="view" id="view-exercises" data-view="exercises" hidden>
+<article>
+<h2 id="ex-top" data-toc="問題の一覧">第13章 練習問題</h2>
+<p>本文（<a href="#text">../README.md</a>）の「手を動かす」を終えてから取り組んでください。模範解答は <a href="#exercises">../solutions/README.md</a> にあります。
+この練習問題は <code>~/dev/part03/ch13-event-loop/exercises/</code> で行います。最初に <code>cd exercises</code> で移動してください（<code>cd ~/dev/part03/ch13-event-loop/exercises</code> と打っても構いません）。</p>
+<div class="tbl"><table class="ex-table"><tr><th>問題</th><th>種類</th><th>テーマ</th><th>本文の節</th></tr><tr><td><a href="#ex1">1</a></td><td><span class="badge b-basic">基本</span></td><td>重い計算を小分けにして、合間に譲る</td><td>2.2, 6.2</td></tr><tr><td><a href="#ex2">2</a></td><td><span class="badge b-basic">基本</span></td><td>計算を Worker に任せる関数を作る</td><td>6.1</td></tr><tr><td><a href="#ex3">3</a></td><td><span class="badge b-basic">基本</span></td><td>プロセスを引き止めない「心拍」を作る</td><td>8</td></tr><tr><td><a href="#ex4">4</a></td><td><span class="badge b-basic">基本</span></td><td>表示される順番を予想する（調べる問題）</td><td>2, 3</td></tr><tr><td><a href="#ex5">5</a></td><td><span class="badge b-app">応用</span></td><td>時間で区切って、合間に譲る <code>processInChunks</code></td><td>2.2, 6.2</td></tr><tr><td><a href="#ex6">6</a></td><td><span class="badge b-app">応用</span></td><td>正規表現でサーバが止まる（ReDoS）</td><td>5.2</td></tr><tr><td><a href="#ex7">7</a></td><td><span class="badge b-app">応用</span></td><td>スレッドプールが埋まると何が待たされるか（調べる問題）</td><td>4</td></tr><tr><td><a href="#ex8">8</a></td><td><span class="badge b-adv">発展</span></td><td>重い計算で止まるサーバを、Worker で直す</td><td>5, 6.1</td></tr><tr><td><a href="#ex9">9</a></td><td><span class="badge b-adv">発展</span></td><td>イベントループの見張りを作る</td><td>7, 8</td></tr></table></div>
+<p><strong>発展</strong>（8・9）は、少し長めの問題です。できなくても次の章に進んでかまいません。</p>
+<p>関数を作る問題は、<code>○○.mjs</code> の「ここを書く」を埋め、<code>node --test ○○.test.mjs</code> ですべてのテストが通れば完成です（第11章と同じです）。この章のテストは時間を測るものが多いので、他の重いアプリ（動画の書き出しなど）を止めてから実行してください。</p>
+<h3 id="ex-check" data-toc="模範解答の確かめ方">模範解答の確かめ方</h3>
+<p>模範解答のテストは、<code>~/dev/part03/ch13-event-loop/exercises</code> で次のように実行できます。<code>MODULE=ファイル</code> を前に付けると、テストが読み込むファイルを、自分のものから模範解答に切り替えられます。</p>
+<pre class="code sh">$ MODULE=../solutions/sum-squares.mjs node --test sum-squares.test.mjs
+$ MODULE=../solutions/worker-count.mjs node --test worker-count.test.mjs
+$ MODULE=../solutions/heartbeat.mjs node --test heartbeat.test.mjs
+$ MODULE=../solutions/chunked.mjs node --test chunked.test.mjs
+$ MODULE=../solutions/slug.mjs node --test slug.test.mjs
+$ node redos-measure.mjs ../solutions/slug.mjs
+$ TARGET=../solutions/report-server.mjs bash check-report-server.sh
+$ MODULE=../solutions/lag-monitor.mjs node --test lag-monitor.test.mjs</pre>
+<div class="toolbar"><button class="btn" id="open-all">解答をすべて開く</button><button class="btn" id="close-all">解答をすべて閉じる</button></div>
+<div class="ex" id="ex1">
+<h3 data-toc="1 重い計算を小分けにして、合間に譲る"><span class="badge b-basic">基本</span>問題1 重い計算を小分けにして、合間に譲る<label class="check"><input type="checkbox" data-done="ex1">できた</label></h3>
+<div class="meta">本文 2.2, 6.2 ／ 使うファイル: <a href="#f-exercises-sum-squares-mjs">sum-squares.mjs</a>、<a href="#f-exercises-sum-squares-test-mjs">sum-squares.test.mjs</a></div>
+<p>本文6.2節の「手を動かす」で書いた <code>yield-loop.mjs</code> と同じ考え方を、関数にします。<a href="#f-exercises-sum-squares-mjs">sum-squares.mjs</a> には、1 から n までの2乗の合計（1² + 2² + … + n²）を求める <code>sumSquares(n)</code> が書いてあります。n が大きいと、計算の間イベントループが止まります。次の2つの関数を完成させてください。</p>
+<ul><li><strong><code>nextTask()</code></strong>: <code>setImmediate</code> で成功する Promise を返す（本文6.2節の <code>nextTask</code> と同じもの）</li><li><strong><code>sumSquaresAsync(n, chunk = 100_000)</code></strong>: <code>sumSquares</code> と同じ計算をする。ただし、<code>chunk</code> 個計算するたびに <code>await nextTask()</code> で順番を譲る</li></ul>
+<div class="sim" data-sim="ex-ex1-1"></div>
+<details class="hint"><summary>ヒント</summary><div class="inner"><p> <code>sumSquares</code> の <code>for</code> の中に、「<code>i</code> が <code>chunk</code> で割り切れたら（<code>i % chunk === 0</code>）譲る」を足します。</p></div></details>
+<p>完成したら、<code>nextTask</code> の中身を <code>return Promise.resolve();</code> に変えて、テストを実行してみてください。どのテストが失敗するでしょうか（本文2.2節）。</p>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<pre class="code js">export function nextTask() {
+  return new Promise((resolve) =&gt; setImmediate(resolve));
+}
+
+export async function sumSquaresAsync(n, chunk = 100_000) {
+  let sum = 0;
+  for (let i = 1; i &lt;= n; i++) {
+    sum += i * i;
+    if (i % chunk === 0) {
+      await nextTask();
+    }
+  }
+  return sum;
+}</pre>
+<ul><li><code>setImmediate(resolve)</code> は、「タスクの待ち行列（check のフェーズ）に順番が来たら <code>resolve</code> を呼ぶ」という意味です。<code>await</code> している関数の続きは、その後に実行されます。その間に、溜まっていたタイマーや I/O のコールバックが実行されます。</li><li><code>nextTask</code> を <code>Promise.resolve()</code> にすると、テスト「先に予約した setImmediate が先に動く」と「計算の途中で、タイマーが動ける」が失敗します。<code>await Promise.resolve()</code> の続きはマイクロタスクなので、タスク（タイマー・<code>setImmediate</code>）に順番が回らないからです（本文2.2節）。</li><li>この方法では、計算の合計時間は変わりません（少し長くなります）。変わるのは、<strong>その間に他の処理が割り込める</strong>ことです。</li></ul>
+<div class="ans-file" id="f-solutions-sum-squares-mjs"><pre class="code js" data-cap="solutions/sum-squares.mjs">// 練習問題1 の模範解答
+export function sumSquares(n) {
+  let sum = 0;
+  for (let i = 1; i &lt;= n; i++) {
+    sum += i * i;
+  }
+  return sum;
+}
+
+export function nextTask() {
+  return new Promise((resolve) =&gt; setImmediate(resolve));
+}
+
+export async function sumSquaresAsync(n, chunk = 100_000) {
+  let sum = 0;
+  for (let i = 1; i &lt;= n; i++) {
+    sum += i * i;
+    if (i % chunk === 0) {
+      await nextTask(); // chunk 個ごとに譲る
+    }
+  }
+  return sum;
+}</pre></div>
+</div></details>
+</div>
+<div class="ex" id="ex2">
+<h3 data-toc="2 計算を Worker に任せる関数を作る"><span class="badge b-basic">基本</span>問題2 計算を Worker に任せる関数を作る<label class="check"><input type="checkbox" data-done="ex2">できた</label></h3>
+<div class="meta">本文 6.1 ／ 使うファイル: <a href="#f-exercises-worker-count-mjs">worker-count.mjs</a>、<a href="#f-exercises-count-worker-mjs">count-worker.mjs</a>、<a href="#f-exercises-worker-count-test-mjs">worker-count.test.mjs</a></div>
+<p><a href="#f-exercises-count-worker-mjs">count-worker.mjs</a> は、Worker の中で動くプログラムです（完成しています）。<code>workerData</code> で受け取った範囲の素数を数えて、メインのスレッドに送ります。範囲が正しくないときは、<code>RangeError</code> を投げます。</p>
+<p><a href="#f-exercises-worker-count-mjs">worker-count.mjs</a> に、このプログラムを Worker で動かして、結果を Promise で返す <code>countPrimesInWorker(from, to)</code> を作ってください。</p>
+<ul><li><code>from</code>〜<code>to</code> の素数の数で成功する Promise を返す</li><li>Worker の中で例外が起きたら、その例外で失敗する</li><li>計算の間も、メインのスレッドは空いている（タイマーが動く）</li></ul>
+<div class="sim" data-sim="ex-ex2-1"></div>
+<details class="hint"><summary>ヒント</summary><div class="inner"><ul><li>第12章の <code>delay</code> と同じく、<code>return new Promise((resolve, reject) =&gt; { ... })</code> の中で Worker を作ります。</li><li>Worker の作り方は、本文6.1節の「呼ぶ側」のとおりです。ファイルの名前を <code>./count-worker.mjs</code> に、<code>workerData</code> を <code>{ from, to }</code> にします。</li><li><code>worker.once(&#x27;message&#x27;, resolve)</code> のように、<code>resolve</code> と <code>reject</code> をそのままイベントに渡せます。</li></ul></div></details>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<pre class="code js">import { Worker } from &#x27;node:worker_threads&#x27;;
+
+export function countPrimesInWorker(from, to) {
+  return new Promise((resolve, reject) =&gt; {
+    const worker = new Worker(new URL(&#x27;./count-worker.mjs&#x27;, import.meta.url), { workerData: { from, to } });
+    worker.once(&#x27;message&#x27;, resolve);
+    worker.once(&#x27;error&#x27;, reject);
+  });
+}</pre>
+<ul><li><code>new URL(&#x27;./count-worker.mjs&#x27;, import.meta.url)</code> は、「<strong>このファイルと同じフォルダの</strong> <code>count-worker.mjs</code>」という意味です。<code>&#x27;./count-worker.mjs&#x27;</code> とだけ書くと、<code>node</code> を実行したフォルダからの位置になり、別のフォルダから実行すると見つかりません。</li><li><code>worker.once(&#x27;message&#x27;, resolve)</code> は、<code>worker.once(&#x27;message&#x27;, (count) =&gt; resolve(count))</code> と同じです。</li><li>Worker の中で投げた <code>RangeError</code> は、コピーされて <code>&#x27;error&#x27;</code> イベントに届きます。名前（<code>RangeError</code>）とメッセージは保たれます。</li><li>第12章の「コールバックを Promise にする」のと同じ形です。イベントで結果を知らせるものも、こうして Promise にすれば <code>await</code> で使えます。問題8の模範解答の <code>report-server.mjs</code> にも、同じ関数があります。</li></ul>
+<div class="ans-file" id="f-solutions-worker-count-mjs"><pre class="code js" data-cap="solutions/worker-count.mjs">// 練習問題2 の模範解答
+import { Worker } from &#x27;node:worker_threads&#x27;;
+
+export function countPrimesInWorker(from, to) {
+  return new Promise((resolve, reject) =&gt; {
+    const worker = new Worker(new URL(&#x27;./count-worker.mjs&#x27;, import.meta.url), { workerData: { from, to } });
+    worker.once(&#x27;message&#x27;, resolve); // 結果が届いたら成功
+    worker.once(&#x27;error&#x27;, reject); // Worker の中の例外は、ここに届く
+  });
+}</pre></div><div class="ans-file" id="f-solutions-count-worker-mjs"><pre class="code js" data-cap="solutions/count-worker.mjs">// 練習問題2 用: Worker の中で動くプログラム。これは完成しています（変えないでください）
+// workerData の { from, to } を受け取り、素数の数を数えて、メインのスレッドに送る
+import { parentPort, workerData } from &#x27;node:worker_threads&#x27;;
+import { countPrimes } from &#x27;./primes.mjs&#x27;;
+
+const { from, to } = workerData;
+if (!Number.isInteger(from) || !Number.isInteger(to) || from &gt; to) {
+  throw new RangeError(`範囲が正しくありません: ${from}〜${to}`); // メインのスレッドでは &#x27;error&#x27; イベントになる
+}
+parentPort.postMessage(countPrimes(from, to));</pre></div>
+</div></details>
+</div>
+<div class="ex" id="ex3">
+<h3 data-toc="3 プロセスを引き止めない「心拍」を作る"><span class="badge b-basic">基本</span>問題3 プロセスを引き止めない「心拍」を作る<label class="check"><input type="checkbox" data-done="ex3">できた</label></h3>
+<div class="meta">本文 8 ／ 使うファイル: <a href="#f-exercises-heartbeat-mjs">heartbeat.mjs</a>、<a href="#f-exercises-heartbeat-test-mjs">heartbeat.test.mjs</a></div>
+<p>サーバの中で「生きています」と定期的に記録する仕組みを、心拍（ハートビート）と呼びます。<a href="#f-exercises-heartbeat-mjs">heartbeat.mjs</a> に <code>startHeartbeat(intervalMs, onBeat)</code> を作ってください。</p>
+<ul><li><code>intervalMs</code> ミリ秒ごとに <code>onBeat(回数)</code> を呼ぶ。回数は 1、2、3 … と増える</li><li>戻り値は、心拍を止める関数（<code>const stop = startHeartbeat(...)</code> → <code>stop()</code>）</li><li>心拍は、<strong>プロセスを引き止めない</strong>。他にすることが無くなったら、心拍が動いていてもプロセスは終わる</li></ul>
+<div class="sim" data-sim="ex-ex3-1"></div>
+<details class="hint"><summary>ヒント</summary><div class="inner"><p> <code>setInterval</code> が返すタイマーを、<code>clearInterval</code> で止めます。プロセスを引き止めないようにするのは、本文8節の <code>unref()</code> です。</p></div></details>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<pre class="code js">export function startHeartbeat(intervalMs, onBeat) {
+  let count = 0;
+  const timer = setInterval(() =&gt; {
+    count++;
+    onBeat(count);
+  }, intervalMs);
+  timer.unref();
+  return () =&gt; clearInterval(timer);
+}</pre>
+<ul><li><code>count</code> は、<code>setInterval</code> に渡した関数が覚えている変数です（第11章のクロージャ）。</li><li><code>timer.unref()</code> を忘れると、テスト「プロセスを引き止めない」が失敗します。このテストは、心拍を始めるだけのプログラムを別のプロセスで動かし、2秒たっても終わらなければ失敗にします。</li><li>戻り値の <code>() =&gt; clearInterval(timer)</code> も、<code>timer</code> を覚えている関数です。</li></ul>
+<div class="ans-file" id="f-solutions-heartbeat-mjs"><pre class="code js" data-cap="solutions/heartbeat.mjs">// 練習問題3 の模範解答
+export function startHeartbeat(intervalMs, onBeat) {
+  let count = 0;
+  const timer = setInterval(() =&gt; {
+    count++;
+    onBeat(count);
+  }, intervalMs);
+  timer.unref(); // 心拍のためだけに、プロセスを生かしておかない
+  return () =&gt; clearInterval(timer);
+}</pre></div>
+</div></details>
+</div>
+<div class="ex" id="ex4">
+<h3 data-toc="4 表示される順番を予想する"><span class="badge b-basic">基本</span>問題4 表示される順番を予想する（調べる問題）<label class="check"><input type="checkbox" data-done="ex4">できた</label></h3>
+<div class="meta">本文 2, 3 ／ 使うファイル: <a href="#f-exercises-predict-loop-mjs">predict-loop.mjs</a></div>
+<p><a href="#f-exercises-predict-loop-mjs">predict-loop.mjs</a> を<strong>実行する前に</strong>読んで、表示される15個の文字（A〜P。G はありません）を順番に書き出してください。その後で <code>node predict-loop.mjs</code> で確かめます。</p>
+<p>全体が <code>fs.readFile</code> のコールバックの中にあることに注意してください。今どのフェーズにいるかで、次に何が実行されるかが決まります（本文3.1節の図）。</p>
+<p>予想と違った所について、次の言葉を使って説明してください: コールスタック、<code>nextTick</code> の待ち行列、マイクロタスク、poll・check・timers のフェーズ。</p>
+<p>追加の問い:</p>
+<ol><li><code>setImmediate</code> のコールバックの中で <code>setImmediate(() =&gt; log(&#x27;G&#x27;))</code> を足すと、<code>G</code> はどこに表示されるでしょうか。何度か実行して、<strong>いつも同じとは限らない</strong>ことを確かめ、その理由を説明してください（ヒント: <code>F</code> のタイマーは 1ms。check のフェーズの次は…）</li><li>全体を <code>fs.readFile</code> のコールバックで包まず、ファイルの一番外側に書いたら、どこが変わるでしょうか（本文3.3節）</li></ol>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<div class="sim" data-sim="so-ex4-1"></div>
+<div class="tbl"><table><tr><th>段階</th><th>表示</th><th>理由</th></tr><tr><td><code>readFile</code> のコールバック（poll のフェーズ）</td><td><code>A</code>、<code>P</code></td><td>同期のコードを最後まで実行する。タイマー・immediate・nextTick・マイクロタスクは予約されるだけ</td></tr><tr><td>コールバックの直後: nextTick の待ち行列</td><td><code>L</code>、<code>N</code></td><td>I/O のコールバックの後は、まず nextTick を空にする。<code>L</code> の中で足した <code>N</code> も、同じ待ち行列なので続けて実行される。<code>L</code> の中で足した <code>M</code> はマイクロタスクなので、後回し</td></tr><tr><td>次にマイクロタスク</td><td><code>I</code>、<code>O</code>、<code>M</code>、<code>K</code></td><td>予約された順に <code>I</code>、<code>O</code>、<code>M</code>。<code>I</code> が終わると、次の <code>then</code>（<code>K</code>）が待ち行列の最後に入る</td></tr><tr><td>マイクロタスクの後、また nextTick</td><td><code>J</code></td><td><code>I</code> の中で足した <code>J</code> は、マイクロタスクを空にした後に、もう一度 nextTick の待ち行列を見たときに実行される</td></tr><tr><td>check のフェーズ</td><td><code>E</code>、<code>H</code></td><td>poll の次は check。<code>E</code> の後、nextTick の <code>H</code></td></tr><tr><td>次の周の timers のフェーズ</td><td><code>B</code>、<code>C</code>、<code>D</code></td><td><code>B</code> の後、nextTick の <code>C</code>、マイクロタスクの <code>D</code>（コールバックの中なので nextTick が先）</td></tr><tr><td>同じか次の timers のフェーズ</td><td><code>F</code></td><td><code>E</code> の中で予約した 1ms のタイマー。<code>B</code> より後に予約したので、<code>B</code> より後</td></tr></table></div>
+<p>いちばん間違えやすいのは <code>L</code>・<code>N</code> と <code>I</code> の順番と、<code>J</code> の位置です。「コールバックが1つ終わるたびに、<strong>nextTick を空にしてから</strong>マイクロタスクを空にし、マイクロタスクの中で nextTick が足されたら、またそれを空にする」と覚えてください。</p>
+<h5>追加の問い1: G の位置</h5>
+<p>20回実行した結果の例です。</p>
+<pre class="code sh">     13 APLNIOMKJEHBCDGF
+      5 APLNIOMKJEHGBCDF
+      2 APLNIOMKJEHBCDFG</pre>
+<p><code>G</code> は <code>E</code> の中で予約した setImmediate なので、<strong>次の周の</strong> check のフェーズで実行されます。一方、<code>B</code> のタイマーは <code>readFile</code> のコールバックの中で予約した 1ms のタイマーです。</p>
+<ul><li>check（<code>E</code>）の後、次の周の timers に来たとき、<code>B</code> の 1ms が<strong>過ぎていれば</strong> <code>B</code> が先に実行され、その周の check で <code>G</code></li><li><strong>まだ過ぎていなければ</strong>、timers では何もせずに poll → check に進むので、<code>G</code> が <code>B</code> より先になる</li></ul>
+<p><code>F</code> と <code>G</code> の順番も同じ理由で変わります。setTimeout と setImmediate の順番は、I/O のコールバックの中で<strong>同時に予約したときだけ</strong>決まっていて、それ以外は時間しだいです。順番が大事な処理を、この違いに頼って書いてはいけません。</p>
+<h5>追加の問い2: 一番外側に書いたら</h5>
+<pre class="code sh">APIOKLJNMEHBCDF   （または APIOKLJNMBCDEHF）</pre>
+<p>2つのことが変わります。</p>
+<ul><li>ES モジュールの一番外側では、<strong>マイクロタスクが nextTick より先</strong>になる（本文3.3節）。<code>I</code>、<code>O</code>、<code>K</code> の後に <code>L</code>、<code>J</code>、<code>N</code>、<code>M</code></li><li>poll のフェーズの中ではないので、<code>B</code>（タイマー）と <code>E</code>（immediate）の順番が決まらない</li></ul>
+
+</div></details>
+</div>
+<div class="ex" id="ex5">
+<h3 data-toc="5 重い処理を小分けにして、合間に譲る"><span class="badge b-app">応用</span>問題5 重い処理を小分けにして、合間に譲る<label class="check"><input type="checkbox" data-done="ex5">できた</label></h3>
+<div class="meta">本文 2.2, 6.2 ／ 使うファイル: <a href="#f-exercises-chunked-mjs">chunked.mjs</a>、<a href="#f-exercises-chunked-test-mjs">chunked.test.mjs</a></div>
+<p><a href="#f-exercises-chunked-mjs">chunked.mjs</a> に <code>processInChunks(items, fn, { budgetMs, signal })</code> を作ってください。<code>items</code> の各要素に<strong>同期の</strong>関数 <code>fn(item, index)</code> を順番に適用し、結果の配列を返します。ただし、続けて <code>budgetMs</code> ミリ秒（既定 10）以上 CPU を使ったら、いったんイベントループに順番を譲ります。</p>
+<ul><li>呼んだ時点では、まだ1つも処理しない（呼んだ側の同期のコードが先に終わる）</li><li><code>fn</code> が例外を投げたら、その例外で rejected になり、残りは処理しない</li><li><code>signal</code> で中止されたら、次に譲ったところで止まり、<code>signal.reason</code> で rejected になる。最初から中止されていたら、1つも処理しない</li><li>件数ではなく<strong>時間</strong>で区切る（<code>fn</code> の重さが要素ごとに違っても、イベントループを止める時間がそろう）</li></ul>
+<div class="sim" data-sim="ex-ex5-1"></div>
+<p>完成したら、「順番を譲る」部分を <code>await Promise.resolve()</code> に変えて、テストを実行してみてください。どのテストが失敗するでしょうか。それはなぜでしょうか（本文2.2節）。</p>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<p><a href="#f-solutions-chunked-mjs">chunked.mjs</a> を見てください。</p>
+<ul><li><strong><code>setImmediate</code> で譲る</strong>: <code>new Promise((resolve) =&gt; setImmediate(resolve))</code> を <code>await</code> すると、続きはタスクの待ち行列に入ります。その前に、溜まっていたタイマーや I/O のコールバックが実行されます</li><li><strong>最初にも譲る</strong>: 「呼んだ時点では処理しない」を満たすためです。<code>async</code> 関数は最初の <code>await</code> までを同期で実行するので（第12章4.2節）、最初に <code>await</code> しないと、1つ目の区切りまでは呼んだ側のコードの中で処理されてしまいます</li><li><strong>時間で区切る</strong>: <code>performance.now()</code> で「この区切りを始めた時刻」を覚え、<code>budgetMs</code> を超えたら譲ります。1000件ごと、のように件数で区切ると、1件が重いときにイベントループを長く止めます</li></ul>
+<p><code>await Promise.resolve()</code> に変えると、次の3つが失敗します。</p>
+<ul><li>「処理の途中でも、タイマーが動ける」: マイクロタスクは、タイマーより先に<strong>すべて</strong>片付けられます。処理が全部終わるまで、タイマーの順番は来ません</li><li>「budgetMs を大きくすると、譲る回数が減る」: 1回も譲っていないので、どちらも 0回になります</li><li>「signal で中止したら…」: 中止するタイマー（30ms 後）が、処理が全部終わるまで動けません</li></ul>
+<p><code>node:timers/promises</code> には、譲るための <code>scheduler.yield()</code> もあります（執筆時点では実験的な機能です。使う前に Node.js のドキュメントで状態を確かめてください）。</p>
+<div class="ans-file" id="f-solutions-chunked-mjs"><pre class="code js" data-cap="solutions/chunked.mjs">// 練習問題5 の解答: 重い処理を小分けにして、合間にイベントループへ順番を譲る
+// 確かめ方: cd ../exercises &amp;&amp; MODULE=../solutions/chunked.mjs node --test chunked.test.mjs
+
+/** イベントループに順番を譲る。タイマーや I/O のコールバックが先に動ける */
+const yieldToEventLoop = () =&gt; new Promise((resolve) =&gt; setImmediate(resolve));
+// 注意: await Promise.resolve() や queueMicrotask では譲ったことにならない。
+//       マイクロタスクは、タイマーや I/O より先に、すべて片付けられてしまうため（本文 2節）
+
+export async function processInChunks(items, fn, { budgetMs = 10, signal } = {}) {
+  // 最初にも1回譲る。こうすると「呼んだ時点では処理しない」が守られ、呼んだ側の同期の処理が先に終わる
+  await yieldToEventLoop();
+  signal?.throwIfAborted();
+
+  const results = [];
+  let index = 0;
+  let sliceStart = performance.now();
+  for (const item of items) {
+    results.push(fn(item, index++)); // 例外はそのまま投げる（async 関数なので rejected になる）
+
+    if (performance.now() - sliceStart &gt;= budgetMs) {
+      await yieldToEventLoop();
+      signal?.throwIfAborted(); // 譲っている間に中止されたかもしれない
+      sliceStart = performance.now();
+    }
+  }
+  return results;
+}</pre></div>
+</div></details>
+</div>
+<div class="ex" id="ex6">
+<h3 data-toc="6 正規表現でサーバが止まる（ReDoS）"><span class="badge b-app">応用</span>問題6 正規表現でサーバが止まる（ReDoS）<label class="check"><input type="checkbox" data-done="ex6">できた</label></h3>
+<div class="meta">本文 5.2 ／ 使うファイル: <a href="#f-exercises-slug-mjs">slug.mjs</a>、<a href="#f-exercises-redos-measure-mjs">redos-measure.mjs</a>、<a href="#f-exercises-slug-test-mjs">slug.test.mjs</a></div>
+<p><a href="#f-exercises-slug-mjs">slug.mjs</a> の <code>isValidSlug</code> は、URL に使う短い名前（スラッグ）が正しい形かを確かめる関数です。正しい入力にも正しくない入力にも、正しい答えを返します。ところが、ある形の入力を渡すと、<strong>答えを返すまでに何秒もかかります</strong>。</p>
+<div class="sim" data-sim="ex-ex6-1"></div>
+<ol><li>実行して、長さが2増えるごとに時間がどう増えるかを確かめてください。長さ 41 の入力なら、およそ何時間かかりそうでしょうか</li><li>なぜこうなるのかを説明してください（ヒント: <code>aaaa</code> を <code>([a-z0-9]+-?)*</code> で表す方法は何通りあるか。最後の <code>!</code> で失敗したとき、正規表現のエンジンは何をするか）</li><li>同じ文字列を受け付け、どんな入力でもすぐに終わるように直してください</li></ol>
+<div class="sim" data-sim="ex-ex6-2"></div>
+<p>直す前は、4個のうち1個（「意地の悪い入力でも、すぐに終わる」）だけが失敗します。このテストは、<code>isValidSlug</code> を Worker の中で実行し、1秒たったら Worker を止めます。メインのスレッドで実行すると、テストそのものが止まってしまうからです。</p>
+<p>この種の弱点は <strong>ReDoS</strong>（Regular expression Denial of Service、正規表現によるサービス妨害）と呼ばれ、実際に広く使われているパッケージでも何度も見つかっています。自分のサーバを、自分の Mac の中で試すだけにしてください。</p>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<ol><li>長さが2増えるごとに、約4倍になります（2倍ずつ増えていく「指数関数的」な増え方です）。長さ 29 で約 3秒なので、長さ 41 なら 3秒 × 4⁶ ≒ 12,000秒、<strong>約3時間半</strong>です。</li><li><code>([a-z0-9]+-?)*</code> は、<code>aaaa</code> を「<code>aaaa</code>」「<code>aaa</code> + <code>a</code>」「<code>aa</code> + <code>aa</code>」「<code>a</code> + <code>a</code> + <code>aa</code>」… のように、何通りにも分けて表せます（ハイフンが省略できるため）。n 文字なら約 2ⁿ 通りあります。最後の <code>!</code> で失敗すると、正規表現のエンジン（JavaScript のエンジンの多くは<strong>バックトラック</strong>方式）は、「分け方を変えれば成功するかもしれない」と考えて、<strong>すべての分け方を試してから</strong>失敗を返します。</li><li><a href="#f-solutions-slug-mjs">slug.mjs</a> の <code>/^[a-z0-9]+(?:-[a-z0-9]+)*$/</code> は、「英数字の並び」の後に「ハイフン + 英数字の並び」が0回以上、という形です。英数字の並びの区切りは<strong>必ずハイフン</strong>なので、文字列の分け方は1通りしかありません。失敗するときも、試すことはほとんどありません。</li></ol>
+<div class="sim" data-sim="so-ex6-1"></div>
+<p>危ない正規表現の見分け方の目安は、「<strong>繰り返しの中に、繰り返しがある</strong>」（<code>(a+)*</code>、<code>(a|aa)+</code>、<code>(\w+\s?)*</code> など）で、しかも「<strong>同じ文字列を、内側と外側のどちらの繰り返しでも表せる</strong>」ものです。</p>
+<p>ほかの対策:</p>
+<ul><li><strong>入力の長さを先に制限する</strong>: 模範解答でも 100 文字で断っています。ただし、上の例では長さ 41 でも何時間もかかるので、長さの制限だけでは守れません</li><li><strong>ESLint のプラグイン</strong>（<code>eslint-plugin-regexp</code> など。第11部）で、危ない正規表現を見つける</li><li><strong>正規表現を使わない</strong>: 単純な形なら、1文字ずつ調べる関数の方が読みやすいこともあります</li><li>V8 には、バックトラックしない正規表現のエンジンを使う実験的なオプション（<code>--enable-experimental-regexp-engine</code> と <code>l</code> フラグ）もあります。執筆時点では実験的な機能なので、使う前にドキュメントで状態を確かめてください</li></ul>
+<div class="ans-file" id="f-solutions-slug-mjs"><pre class="code js" data-cap="solutions/slug.mjs">// 練習問題6 の解答: バックトラックが爆発しない正規表現にしたもの
+// 確かめ方: cd ../exercises &amp;&amp; node redos-measure.mjs ../solutions/slug.mjs
+//           MODULE=../solutions/slug.mjs node --test slug.test.mjs
+
+// 修正: 「英数字の並び」のあとに「ハイフン + 英数字の並び」が0回以上。
+//       どの文字も、どの部分に当てはまるかが1通りに決まるので、失敗するときもすぐに分かる
+const SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+
+export function isValidSlug(s) {
+  // 長さを先に確かめるのも大事。正規表現にかける前に、長すぎる入力を断れる
+  return typeof s === &#x27;string&#x27; &amp;&amp; s.length &lt;= 100 &amp;&amp; SLUG.test(s);
+}</pre></div>
+</div></details>
+</div>
+<div class="ex" id="ex7">
+<h3 data-toc="7 スレッドプールが埋まると何が待たされるか"><span class="badge b-app">応用</span>問題7 スレッドプールが埋まると何が待たされるか（調べる問題）<label class="check"><input type="checkbox" data-done="ex7">できた</label></h3>
+<div class="meta">本文 4 ／ 使うファイル: <a href="#f-exercises-pool-starve-mjs">pool-starve.mjs</a></div>
+<p><a href="#f-exercises-pool-starve-mjs">pool-starve.mjs</a> は、パスワードのハッシュの計算（<code>crypto.pbkdf2</code>）を何件か同時に始め、その直後に「小さなファイルを読む」「<code>localhost</code> の名前を引く」「10ms のタイマー」の3つにかかる時間を測ります。</p>
+<p><strong>実行する前に</strong>、次の4通りで、3つの処理にそれぞれ何 ms かかるかを予想してください。その後で実行し、結果を表にまとめます。</p>
+<pre class="code sh">$ node pool-starve.mjs 3
+$ node pool-starve.mjs 4
+$ node pool-starve.mjs 8
+$ UV_THREADPOOL_SIZE=8 node pool-starve.mjs 4</pre>
+<div class="tbl"><table><tr><th>ハッシュの数</th><th>スレッドプール</th><th>ファイル</th><th>名前解決</th><th>タイマー</th></tr><tr><td>3</td><td>4</td><td></td><td></td><td></td></tr><tr><td>4</td><td>4</td><td></td><td></td><td></td></tr><tr><td>8</td><td>4</td><td></td><td></td><td></td></tr><tr><td>4</td><td>8</td><td></td><td></td><td></td></tr></table></div>
+<p>そのうえで、次の問いに答えてください。</p>
+<ol><li>タイマーだけが、どの場合でも約 10ms で終わるのはなぜか</li><li>ハッシュが 4 件のとき、ファイルの読み込みはなぜ待たされたのか。3 件のときはなぜ待たされないのか</li><li><code>dns.lookup</code> がスレッドプールを使うということは、<code>fetch(&#x27;https://example.com/&#x27;)</code> にどんな影響がありそうか（本文4.1節の表）</li><li>ログインの処理が多いサーバで、この問題を防ぐ方法を2つ以上挙げる。それぞれの欠点も書く</li></ol>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<p>作成時に、4コアの Linux で実行した結果です。Mac では数字が変わりますが、傾向は同じになるはずです。</p>
+<div class="tbl"><table><tr><th>ハッシュの数</th><th>スレッドプール</th><th>ファイル</th><th>名前解決</th><th>タイマー</th></tr><tr><td>3</td><td>4</td><td>3ms</td><td>3ms</td><td>10ms</td></tr><tr><td>4</td><td>4</td><td>508ms</td><td>508ms</td><td>10ms</td></tr><tr><td>8</td><td>4</td><td>947ms</td><td>948ms</td><td>12ms</td></tr><tr><td>4</td><td>8</td><td>19ms</td><td>1ms</td><td>10ms</td></tr></table></div>
+<ol><li><strong>タイマー</strong>は、スレッドプールを使いません。タイマーはイベントループ自身が管理していて、メインのスレッドは空いている（ハッシュは裏のスレッドで計算している）ので、予定どおり動きます</li><li>スレッドプールは4本です。ハッシュが <strong>4件</strong>だと4本とも埋まり、ファイルの読み込みと名前解決は、どれかのハッシュが終わってスレッドが空くまで待たされます。<strong>3件</strong>なら1本空いているので、すぐに処理されます。8件のときは、前の4件が終わった後、ファイルと名前解決が、残りのハッシュ（5〜8件目）と同じ待ち行列に並ぶので、さらに待たされます</li><li><code>fetch</code> は、接続の前に <code>dns.lookup</code> でホスト名を IP アドレスにします。スレッドプールが埋まっていると、<strong>通信そのものは OS が待つのに、名前解決で待たされる</strong>ことになります。「外の API へのリクエストが、なぜか数百 ms 遅い」という症状の原因になります</li><li>防ぐ方法:
+<ul><li><strong><code>UV_THREADPOOL_SIZE</code> を増やす</strong>: 簡単。ただし、CPU のコアの数より多く計算しても速くはならず、メモリも使う。根本的な解決ではない</li><li><strong>ハッシュの計算を Worker や別のプロセスに移す</strong>: ファイルや DNS の処理と、スレッドを取り合わなくなる。ただし、仕組みが複雑になる</li><li><strong>同時に計算するハッシュの数を制限する</strong>（第12章の <code>mapLimit</code> の考え方）: スレッドプールに必ず空きを残せる。ただし、ログインが多いと待ち時間が伸びる</li><li><strong>ログインの回数を制限する</strong>（レート制限。第10部）: 総当たりの攻撃への対策にもなる</li></ul></li></ol>
+
+</div></details>
+</div>
+<div class="ex" id="ex8">
+<h3 data-toc="8 重い計算で止まるサーバを、Worker で直す"><span class="badge b-adv">発展</span>問題8 重い計算で止まるサーバを、Worker で直す<label class="check"><input type="checkbox" data-done="ex8">できた</label></h3>
+<div class="meta">本文 5, 6.1 ／ 使うファイル: <a href="#f-exercises-report-server-mjs">report-server.mjs</a>、<a href="#f-exercises-primes-mjs">primes.mjs</a>、<a href="#f-exercises-check-report-server-sh">check-report-server.sh</a></div>
+<p><a href="#f-exercises-report-server-mjs">report-server.mjs</a> は、<code>/report?n=数</code> で n 以下の素数の数を計算して返すサーバです。計算をメインのスレッドでしているので、計算の間は <code>/health</code>（監視の仕組みが数秒ごとに呼ぶ）にも応えられません。監視の仕組みは「サーバが死んだ」と判断して、再起動してしまうかもしれません。</p>
+<p>まず、問題を体験してください。</p>
+<pre class="code sh"># ターミナル1（~/dev/part03/ch13-event-loop/exercises で）
+$ node report-server.mjs
+
+# ターミナル2（どこでもよい）
+$ curl -s &#x27;http://127.0.0.1:9131/report?n=5000000&#x27; &amp;  curl -s -w &#x27; %{time_total}秒\n&#x27; http://127.0.0.1:9131/health</pre>
+<p><code>curl ... &amp;</code> の <code>&amp;</code> は、そのコマンドを裏で動かして、すぐに次のコマンドへ進む、という意味です（本文5.1節）。</p>
+<p>次に、次の要件を満たすように直してください（<a href="#f-exercises-primes-mjs">primes.mjs</a> は変えずに使います。問題2の <code>countPrimesInWorker</code> の考え方が使えます）。</p>
+<ul><li><code>/report</code> の計算は、<code>worker_threads</code> の Worker で行う。計算の間も <code>/health</code> にすぐ応える</li><li>Worker の中で例外が起きたら、500 を返す（サーバは止めない）</li><li><strong>同時に計算するのは2つまで</strong>。3つ目からは、すぐに <code>503 Service Unavailable</code> と <code>Retry-After: 1</code> ヘッダを返す</li><li>n の確認（400）や、レスポンスの形は今のまま</li></ul>
+<div class="sim" data-sim="ex-ex8-1"></div>
+<p>直す前のファイルでは、7個のうち3個（4・6・7）が失敗します。スクリプトがサーバを起動するので、自分で起動したものは止めてから実行してください。</p>
+<p>考えてみよう: 「同時に2つまで」の代わりに、3つ目からを<strong>順番待ち</strong>にする（キューに入れて、空いたら計算する）設計もあります。断る設計と比べて、良い点と危ない点は何でしょうか。</p>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<p><a href="#f-solutions-report-server-mjs">report-server.mjs</a> と <a href="#f-solutions-report-worker-mjs">report-worker.mjs</a> を見てください。<code>// 修正:</code> と <code>// 追加:</code> のコメントが付いた所が変えた場所です。</p>
+<p>ポイントです。</p>
+<ul><li><strong>Worker を Promise で包む</strong>: <code>message</code> で resolve、<code>error</code> と「<code>message</code> の前の <code>exit</code>」で reject します。<code>resolve</code> と <code>reject</code> は最初の1回だけが有効なので、<code>message</code> の後に来る <code>exit(0)</code> は無視されます</li><li><strong>ハンドラを <code>async</code> にして <code>await</code></strong>: 計算を待っている間、メインのスレッドは空いているので、<code>/health</code> にすぐ応えられます</li><li><strong><code>finally</code> で枠を返す</strong>: 成功しても失敗しても <code>runningJobs--</code> します。<code>try</code> の中だけで減らすと、失敗したときに枠が減らず、やがて全部のリクエストが 503 になります</li><li><strong><code>503</code> と <code>Retry-After</code></strong>: 「今は無理だが、少し後なら大丈夫」という意味です。第12章 練習問題9の <code>retry</code> のようなクライアントは、503 を受け取ったらやり直します</li></ul>
+<p>リクエストのたびに Worker を起動しているので、1回あたり数十 ms の余計な時間がかかります。本番では、起動しておいた Worker を使い回す <strong>Worker プール</strong>（<code>piscina</code> などのパッケージ）を使うのが一般的です。</p>
+<p>「考えてみよう」の答え: 順番待ちにすると、少しの混雑なら全員に答えを返せます。ただし、待ち行列に上限が無いと、混雑が続いたときに待ち行列がどこまでも伸び、メモリを使い果たしたり、クライアントがとっくにあきらめたリクエストを計算し続けたりします。順番待ちにするなら、「待ち行列の長さの上限」と「待ち時間の上限（超えたら 503）」を必ず決めます。これは、第12章の <code>mapLimit</code> を、サーバ全体で共有する形にしたものと考えられます。</p>
+<div class="ans-file" id="f-solutions-report-server-mjs"><pre class="code js" data-cap="solutions/report-server.mjs">// 練習問題8 の解答: 重い計算を worker_threads に移し、イベントループを止めないサーバ
+// 使い方: node report-server.mjs        （http://127.0.0.1:9131）
+// 確かめ方: cd ../exercises &amp;&amp; TARGET=../solutions/report-server.mjs bash check-report-server.sh
+import http from &#x27;node:http&#x27;;
+import { Worker } from &#x27;node:worker_threads&#x27;;
+
+const PORT = Number(process.env.PORT ?? 9131);
+// 追加: 同時に動かす計算の数の上限。超えたら 503 で断る（CPU のコアより多く動かしても速くならない）
+const MAX_JOBS = Number(process.env.MAX_JOBS ?? 2);
+let runningJobs = 0;
+
+function sendJson(res, status, body, headers = {}) {
+  res.writeHead(status, { &#x27;content-type&#x27;: &#x27;application/json; charset=utf-8&#x27;, ...headers });
+  res.end(JSON.stringify(body));
+}
+
+// 追加: Worker で計算し、結果を Promise で返す
+function countPrimesInWorker(from, to) {
+  return new Promise((resolve, reject) =&gt; {
+    const worker = new Worker(new URL(&#x27;./report-worker.mjs&#x27;, import.meta.url), { workerData: { from, to } });
+    worker.once(&#x27;message&#x27;, resolve);
+    worker.once(&#x27;error&#x27;, reject); // Worker の中で例外が投げられた
+    worker.once(&#x27;exit&#x27;, (code) =&gt; {
+      // message の後の exit(0) は正常。message の前に終わったら失敗（resolve 済みなら reject は無視される）
+      if (code !== 0) reject(new Error(`Worker が終了コード ${code} で終わりました`));
+    });
+  });
+}
+
+const server = http.createServer(async (req, res) =&gt; {
+  const url = new URL(req.url, &#x27;http://localhost&#x27;);
+
+  if (url.pathname === &#x27;/health&#x27;) return sendJson(res, 200, { ok: true });
+
+  if (url.pathname === &#x27;/report&#x27;) {
+    const n = Number(url.searchParams.get(&#x27;n&#x27;));
+    if (!Number.isInteger(n) || n &lt; 1 || n &gt; 10_000_000) {
+      return sendJson(res, 400, { error: &#x27;n は 1〜10000000 の整数にしてください&#x27; });
+    }
+    // 追加: 混んでいたら断る。待たせ続けるより、「後でもう一度」と伝える方が親切
+    if (runningJobs &gt;= MAX_JOBS) {
+      return sendJson(res, 503, { error: &#x27;混雑しています。少し待ってからやり直してください&#x27; }, { &#x27;retry-after&#x27;: &#x27;1&#x27; });
+    }
+    runningJobs++;
+    try {
+      // 修正: メインのスレッドで計算せず、Worker に任せて await する。待っている間も他のリクエストに応えられる
+      const primes = await countPrimesInWorker(1, n);
+      sendJson(res, 200, { n, primes });
+    } catch (err) {
+      console.error(err);
+      sendJson(res, 500, { error: &#x27;計算に失敗しました&#x27; });
+    } finally {
+      runningJobs--; // 成功しても失敗しても、枠を返す
+    }
+    return;
+  }
+
+  sendJson(res, 404, { error: &#x27;not found&#x27; });
+});
+
+server.listen(PORT, &#x27;127.0.0.1&#x27;, () =&gt; console.log(`http://127.0.0.1:${PORT}/health`));</pre></div><div class="ans-file" id="f-solutions-report-worker-mjs"><pre class="code js" data-cap="solutions/report-worker.mjs">// 練習問題8 の解答で使う Worker: 範囲を受け取り、素数を数えて送り返す
+import { parentPort, workerData } from &#x27;node:worker_threads&#x27;;
+import { countPrimes } from &#x27;./primes.mjs&#x27;;
+
+parentPort.postMessage(countPrimes(workerData.from, workerData.to));</pre></div><div class="ans-file" id="f-solutions-primes-mjs"><pre class="code js" data-cap="solutions/primes.mjs">// 重い計算の例: from 以上 to 以下の素数を数える（わざと素朴なやり方で、時間がかかるようにしている）
+export function countPrimes(from, to) {
+  let count = 0;
+  for (let n = Math.max(2, from); n &lt;= to; n++) {
+    let prime = true;
+    for (let d = 2; d * d &lt;= n; d++) {
+      if (n % d === 0) {
+        prime = false;
+        break;
+      }
+    }
+    if (prime) count++;
+  }
+  return count;
+}</pre></div>
+</div></details>
+</div>
+<div class="ex" id="ex9">
+<h3 data-toc="9 イベントループの見張りを作る"><span class="badge b-adv">発展</span>問題9 イベントループの見張りを作る<label class="check"><input type="checkbox" data-done="ex9">できた</label></h3>
+<div class="meta">本文 7, 8 ／ 使うファイル: <a href="#f-exercises-lag-monitor-mjs">lag-monitor.mjs</a>、<a href="#f-exercises-lag-monitor-test-mjs">lag-monitor.test.mjs</a></div>
+<p><a href="#f-exercises-lag-monitor-mjs">lag-monitor.mjs</a> に <code>createLagMonitor({ intervalMs, thresholdMs, onLag })</code> を作ってください。<code>monitorEventLoopDelay</code> を使わず、タイマーだけで作ります。</p>
+<ul><li><code>intervalMs</code>（既定 20）ごとに目を覚まし、予定よりどれだけ遅れて呼ばれたかを測る</li><li>遅れが <code>thresholdMs</code>（既定 100）以上なら、<code>onLag({ lagMs, at })</code> を呼ぶ。<code>lagMs</code> はミリ秒の整数、<code>at</code> は <code>Date</code></li><li><code>stats()</code> は、これまでの遅れの最大（ミリ秒の整数）と、<code>onLag</code> を呼んだ回数を <code>{ max, count }</code> で返す</li><li><code>stop()</code> で見張りをやめる</li><li>見張りのタイマーは、<strong>プロセスを引き止めない</strong>（見張りがいるせいでプロセスが終わらない、ということが無いように）</li><li><code>intervalMs</code>・<code>thresholdMs</code> が正の数でなければ <code>RangeError</code></li></ul>
+<div class="sim" data-sim="ex-ex9-1"></div>
+<p>完成したら、問題8の <code>report-server.mjs</code>（直す前のもの）の先頭で <code>createLagMonitor({ onLag: ({ lagMs }) =&gt; console.warn(</code>イベントループが ${lagMs}ms 止まった<code>) })</code> を動かし、<code>/report?n=5000000</code> を送ってみてください。Worker で直した後は、警告が出なくなることも確かめます。</p>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<p><a href="#f-solutions-lag-monitor-mjs">lag-monitor.mjs</a> を見てください。</p>
+<ul><li><code>setInterval</code> のコールバックの中で、前に呼ばれた時刻との差から <code>intervalMs</code> を引いたものが「遅れ」です。イベントループが 200ms 止まると、次のコールバックは約 200ms 遅れて呼ばれます</li><li>時刻には <code>Date.now()</code> ではなく <strong><code>performance.now()</code></strong> を使います。<code>Date.now()</code> は Mac の時計の合わせ直し（NTP）で前後に飛ぶことがありますが、<code>performance.now()</code> はプロセスの起動からの経過時間で、戻ることがありません</li><li><strong><code>timer.unref()</code></strong> で、見張りのタイマーがプロセスを引き止めないようにしています（本文8節）。これが無いと、見張りを入れたプログラムが、<code>stop()</code> を呼ばない限り終わらなくなります</li><li>200ms 止まっても、<code>onLag</code> は1回だけ呼ばれます。止まっている間に予定されていた約10回のコールバックは、止まっている間は呼ばれず、再開したときに<strong>1回だけ</strong>呼ばれるからです（<code>setInterval</code> は、遅れた分をまとめて取り返そうとはしません）</li></ul>
+<p><code>report-server.mjs</code>（直す前）に見張りを入れると、<code>/report?n=5000000</code> のたびに <code>イベントループが 1274ms 止まった</code> のような警告が出ます。Worker で直した後は出ません。本番では、この警告をログに出すだけでなく、数を数えて監視の仕組みに送ります（第12部）。</p>
+<div class="ans-file" id="f-solutions-lag-monitor-mjs"><pre class="code js" data-cap="solutions/lag-monitor.mjs">// 練習問題9 の解答: イベントループが止まったことに気付く見張り
+// 確かめ方: cd ../exercises &amp;&amp; MODULE=../solutions/lag-monitor.mjs node --test lag-monitor.test.mjs
+
+export function createLagMonitor({ intervalMs = 20, thresholdMs = 100, onLag = () =&gt; {} } = {}) {
+  for (const [name, value] of Object.entries({ intervalMs, thresholdMs })) {
+    if (!(typeof value === &#x27;number&#x27; &amp;&amp; value &gt; 0)) throw new RangeError(`${name} は正の数にしてください: ${value}`);
+  }
+
+  let max = 0;
+  let count = 0;
+  let last = performance.now();
+
+  const timer = setInterval(() =&gt; {
+    const now = performance.now();
+    // 予定では intervalMs ごとに呼ばれる。それより遅れた分が、イベントループが止まっていた時間
+    const lag = Math.max(0, now - last - intervalMs);
+    last = now;
+    max = Math.max(max, lag);
+    if (lag &gt;= thresholdMs) {
+      count++;
+      onLag({ lagMs: Math.round(lag), at: new Date() });
+    }
+  }, intervalMs);
+  // 見張りのためだけにプロセスを生かし続けないようにする（本文 8節）
+  timer.unref();
+
+  return {
+    stop: () =&gt; clearInterval(timer),
+    stats: () =&gt; ({ max: Math.round(max), count }),
+  };
+}</pre></div>
+</div></details>
+</div>
+<div class="pager"><a href="#text">← 本文に戻る</a><a href="../../ch14-modules-npm/html/index.html">次: 第14章 モジュールとパッケージ管理 →</a></div>
+</article>
+</section>
+<section class="view" id="view-samples" data-view="samples" hidden>
+<article>
+<h2 id="samples-top" data-toc="サンプルの一覧">第13章 サンプル</h2>
+<p>本文の「手を動かす」で書くプログラムの完成形と、動かして結果を見るだけのプログラム（「中身は読まなくてよい」）があります。どれも <code>~/dev/part03/ch13-event-loop</code> で <code>node samples/ファイル名</code> のように実行します。</p>
+<p><strong>本文で書くプログラムの完成形</strong></p>
+<div class="tbl"><table><tr><th>ファイル</th><th>内容</th><th>本文の節</th><th>ポート</th></tr><tr><td><a href="#f-samples-blocking-loop-mjs">blocking-loop.mjs</a></td><td>500ms の計算が、10ms のタイマーを遅らせる</td><td>1.1</td><td>—</td></tr><tr><td><a href="#f-samples-order-basic-mjs">order-basic.mjs</a></td><td>同期のコード・マイクロタスク・タスクの順番</td><td>2.1</td><td>—</td></tr><tr><td><a href="#f-samples-block-server-mjs">block-server.mjs</a></td><td>計算する <code>/slow</code> と待つだけの <code>/wait</code>。curl で <code>/fast</code> が待たされるかを比べる</td><td>5.1</td><td>9133</td></tr><tr><td><a href="#f-samples-yield-loop-mjs">yield-loop.mjs</a></td><td>計算を小分けにして、合間に <code>setImmediate</code> で順番を譲る</td><td>6.2</td><td>—</td></tr><tr><td><a href="#f-samples-unref-demo-mjs">unref-demo.mjs</a></td><td><code>unref</code> したタイマーは、プロセスを引き止めない</td><td>8</td><td>—</td></tr></table></div>
+<p><strong>動かして結果を見るだけのプログラム（中身は読まなくてよい）</strong></p>
+<div class="tbl"><table><tr><th>ファイル</th><th>内容</th><th>本文の節</th><th>ポート</th></tr><tr><td><a href="#f-samples-stack-demo-mjs">stack-demo.mjs</a></td><td>重い同期の処理がタイマーを遅らせる様子、コールスタックの深さ</td><td>1</td><td>—</td></tr><tr><td><a href="#f-samples-queues-demo-mjs">queues-demo.mjs</a></td><td>同期のコード・マイクロタスク・<code>nextTick</code>・タイマー・<code>setImmediate</code> の順番</td><td>2, 3</td><td>—</td></tr><tr><td><a href="#f-samples-queues-demo-cjs">queues-demo.cjs</a></td><td>上と同じ内容の CommonJS 版（<code>nextTick</code> の順番だけが変わる）</td><td>3.3</td><td>—</td></tr><tr><td><a href="#f-samples-phases-demo-mjs">phases-demo.mjs</a></td><td><code>setTimeout(0)</code> と <code>setImmediate</code> の順番が、呼んだ場所で変わる様子</td><td>3.2</td><td>—</td></tr><tr><td><a href="#f-samples-threadpool-demo-mjs">threadpool-demo.mjs</a></td><td><code>crypto.pbkdf2</code> がスレッドプールで動く様子。<code>UV_THREADPOOL_SIZE</code> を変えて比べる</td><td>4</td><td>—</td></tr><tr><td><a href="#f-samples-blocking-demo-mjs">blocking-demo.mjs</a></td><td>重い計算をするリクエストが、別のリクエストを待たせる様子（サーバを子プロセスで起動する）</td><td>5</td><td>9130</td></tr><tr><td><a href="#f-samples-worker-demo-mjs">worker-demo.mjs</a>、<a href="#f-samples-primes-worker-mjs">primes-worker.mjs</a>、<a href="#f-samples-primes-mjs">primes.mjs</a></td><td>重い計算を <code>worker_threads</code> に移す。複数の Worker で分けて計算する</td><td>6.1</td><td>—</td></tr><tr><td><a href="#f-samples-loop-delay-demo-mjs">loop-delay-demo.mjs</a></td><td><code>monitorEventLoopDelay</code> でイベントループの遅れを測る。平均と最大の違い</td><td>7</td><td>—</td></tr><tr><td><a href="#f-samples-exit-demo-mjs">exit-demo.mjs</a></td><td>プロセスが終わる条件。<code>unref</code>、解決されない Promise、<code>server.close()</code></td><td>8</td><td>9132</td></tr></table></div>
+<p>外部のパッケージは使わないので、<code>npm install</code> は不要です。</p>
+<pre class="code sh">$ node samples/queues-demo.mjs
+$ node samples/threadpool-demo.mjs
+$ UV_THREADPOOL_SIZE=2 node samples/threadpool-demo.mjs
+$ node samples/blocking-demo.mjs
+$ node samples/exit-demo.mjs 2</pre>
+<ul><li>時間を表示するサンプルは、Mac の速さや、そのとき他に動いているアプリによって、数字が変わります。本文に載せた結果と比べるときは、数字そのものではなく「どれが先に終わるか」「どれが待たされるか」を見てください</li><li><code>threadpool-demo.mjs</code> と <code>worker-demo.mjs</code> は、数秒の間 CPU をたくさん使います。ファンが回ることがありますが、問題ありません</li><li><code>phases-demo.mjs</code> は、何度か実行してください。<code>(1)</code> の2行の順番が、実行するたびに変わることがあります</li><li><code>node samples/blocking-demo.mjs server</code> と引数を付けると、サーバだけが起動します。ブラウザで <code>http://127.0.0.1:9130/slow</code> を開き、すぐに別のタブで <code>/fast</code> を開いて、待たされることを確かめられます（Ctrl+C で止めます）</li></ul>
+<h3 id="grp-samples" data-toc="samples/ のファイル">samples/ のファイル</h3>
+<div class="sample" id="f-samples-block-server-mjs"><h4>samples/block-server.mjs</h4><pre class="code js" data-cap="samples/block-server.mjs">// 第13章 5.1節で書く、1つの重いリクエストが全員を待たせるサーバの完成形
+// 使い方（~/dev/part03/ch13-event-loop で）: node samples/block-server.mjs → 別のターミナルで curl
+import http from &#x27;node:http&#x27;;
+
+// ms ミリ秒、CPU を使い続ける（重い計算の代わり）
+function busy(ms) {
+  const end = Date.now() + ms;
+  while (Date.now() &lt; end) {
+    // 何もしないで回り続ける
+  }
+}
+
+const server = http.createServer((req, res) =&gt; {
+  if (req.url === &#x27;/slow&#x27;) {
+    busy(3000); // 3秒「計算する」
+    res.end(&#x27;slow: 3秒計算した\n&#x27;);
+    return;
+  }
+  if (req.url === &#x27;/wait&#x27;) {
+    setTimeout(() =&gt; res.end(&#x27;wait: 3秒待った\n&#x27;), 3000); // 3秒「待つ」だけ
+    return;
+  }
+  res.end(&#x27;fast\n&#x27;);
+});
+
+server.listen(9133, &#x27;127.0.0.1&#x27;, () =&gt; {
+  console.log(&#x27;http://127.0.0.1:9133/ で待っています（Ctrl+C で止める）&#x27;);
+});</pre></div>
+<div class="sample" id="f-samples-blocking-demo-mjs"><h4>samples/blocking-demo.mjs</h4><details class="code-fold"><summary>コードを見る（50 行）</summary><div class="inner"><pre class="code js" data-cap="samples/blocking-demo.mjs">// 1つの重いリクエストが、サーバ全体を止める（第13章 5節）
+// 使い方: node blocking-demo.mjs
+//   サーバ（127.0.0.1:9130）を別のプロセスで起動し、/slow の直後に /fast を送って、かかった時間を比べる。
+//   サーバだけを動かす: node blocking-demo.mjs server  （ブラウザで /slow と /fast を開いて試せる）
+import http from &#x27;node:http&#x27;;
+import { spawn } from &#x27;node:child_process&#x27;;
+import { setTimeout as sleep } from &#x27;node:timers/promises&#x27;;
+
+const PORT = 9130;
+
+/** ms ミリ秒のあいだ CPU を使い続ける（重い計算の代わり） */
+function busy(ms) {
+  const end = performance.now() + ms;
+  let n = 0;
+  while (performance.now() &lt; end) n++;
+  return n;
+}
+
+if (process.argv[2] === &#x27;server&#x27;) {
+  http
+    .createServer((req, res) =&gt; {
+      if (req.url === &#x27;/slow&#x27;) {
+        const n = busy(1000); // 1秒、イベントループを止める
+        return res.end(`slow: ${n} 回計算した\n`);
+      }
+      if (req.url === &#x27;/slow-async&#x27;) {
+        // 待つだけ（I/O の待ち時間の代わり）。イベントループは止まらない
+        return setTimeout(() =&gt; res.end(&#x27;slow-async: 1秒待った\n&#x27;), 1000);
+      }
+      res.end(&#x27;fast\n&#x27;);
+    })
+    .listen(PORT, &#x27;127.0.0.1&#x27;, () =&gt; console.log(`http://127.0.0.1:${PORT}/ で待っています`));
+} else {
+  const server = spawn(process.execPath, [import.meta.filename, &#x27;server&#x27;], { stdio: [&#x27;ignore&#x27;, &#x27;pipe&#x27;, &#x27;inherit&#x27;] });
+  await new Promise((resolve) =&gt; server.stdout.once(&#x27;data&#x27;, resolve)); // 起動のメッセージを待つ
+
+  const base = `http://127.0.0.1:${PORT}`;
+  const timed = async (path) =&gt; {
+    const start = performance.now();
+    await (await fetch(base + path)).text();
+    return `${path.padEnd(11)} ${String(Math.round(performance.now() - start)).padStart(5)}ms`;
+  };
+
+  for (const slow of [&#x27;/slow-async&#x27;, &#x27;/slow&#x27;]) {
+    console.log(`--- ${slow} を送り、50ms 後に /fast を送る`);
+    const results = await Promise.all([timed(slow), sleep(50).then(() =&gt; timed(&#x27;/fast&#x27;))]);
+    console.log(results.join(&#x27;\n&#x27;));
+  }
+  server.kill();
+}</pre></div></details></div>
+<div class="sample" id="f-samples-blocking-loop-mjs"><h4>samples/blocking-loop.mjs</h4><pre class="code js" data-cap="samples/blocking-loop.mjs">// 第13章 1.1節で書く、計算でタイマーが遅れることを確かめるプログラムの完成形
+// 使い方（~/dev/part03/ch13-event-loop で）: node samples/blocking-loop.mjs
+
+const start = Date.now();
+const t = () =&gt; `${String(Date.now() - start).padStart(4)}ms`;
+
+setTimeout(() =&gt; console.log(t(), &#x27;タイマーが呼ばれた（10ms 後のはず）&#x27;), 10);
+
+console.log(t(), &#x27;500ms かかる計算を始める&#x27;);
+let count = 0;
+while (Date.now() - start &lt; 500) {
+  count++; // 500ms たつまで、ひたすら数える（CPU を使い続ける）
+}
+console.log(t(), `計算が終わった（${count} 回まわった）`);</pre></div>
+<div class="sample" id="f-samples-exit-demo-mjs"><h4>samples/exit-demo.mjs</h4><details class="code-fold"><summary>コードを見る（46 行）</summary><div class="inner"><pre class="code js" data-cap="samples/exit-demo.mjs">// プロセスは、いつ終わるのか（第13章 8節）
+// 使い方: node exit-demo.mjs 番号
+//   1: タイマーが残っている間は終わらない
+//   2: unref したタイマーは、プロセスを引き止めない
+//   3: 解決されない Promise は、プロセスを引き止めない（トップレベル await なら終了コード 13）
+//   4: サーバ（listen 中のソケット）は、close するまで引き止める
+import http from &#x27;node:http&#x27;;
+
+const start = performance.now();
+const t = () =&gt; `${String(Math.round(performance.now() - start)).padStart(5)}ms`;
+process.on(&#x27;exit&#x27;, (code) =&gt; console.log(`${t()} exit イベント（終了コード ${code}）`));
+
+switch (process.argv[2]) {
+  case &#x27;1&#x27;:
+    setTimeout(() =&gt; console.log(`${t()} 1秒のタイマーが動いた`), 1000);
+    console.log(`${t()} 同期のコードは終わった。タイマーが残っているので、まだ終わらない`);
+    break;
+
+  case &#x27;2&#x27;: {
+    // 例: 1秒ごとに状態をログに出すが、それだけのためにプロセスを生かしておきたくはない
+    const timer = setInterval(() =&gt; console.log(`${t()} 定期的な処理`), 1000);
+    timer.unref();
+    setTimeout(() =&gt; console.log(`${t()} 2.5秒の仕事が終わった`), 2500);
+    break;
+  }
+
+  case &#x27;3&#x27;:
+    // 誰も resolve しない Promise。await しても、イベントループに待つものが無ければプロセスは終わる
+    console.log(`${t()} 解決されない Promise を await する`);
+    await new Promise(() =&gt; {});
+    console.log(&#x27;この行は表示されない&#x27;);
+    break;
+
+  case &#x27;4&#x27;: {
+    const server = http.createServer((req, res) =&gt; res.end(&#x27;ok\n&#x27;));
+    server.listen(9132, &#x27;127.0.0.1&#x27;, () =&gt; console.log(`${t()} 127.0.0.1:9132 で待っている`));
+    setTimeout(() =&gt; {
+      console.log(`${t()} server.close() を呼ぶ`);
+      server.close();
+    }, 1500);
+    break;
+  }
+
+  default:
+    console.log(&#x27;使い方: node exit-demo.mjs 1〜4&#x27;);
+}</pre></div></details></div>
+<div class="sample" id="f-samples-loop-delay-demo-mjs"><h4>samples/loop-delay-demo.mjs</h4><pre class="code js" data-cap="samples/loop-delay-demo.mjs">// イベントループの遅れを測る: perf_hooks.monitorEventLoopDelay（第13章 7節）
+// 使い方: node loop-delay-demo.mjs
+import { monitorEventLoopDelay } from &#x27;node:perf_hooks&#x27;;
+
+// 10ms ごとに目を覚ます内部のタイマーを使い、「前に起きてから何 ms たったか」を記録する。
+// 記録される値は「10ms + 遅れ」なので、表示するときに 10ms を引いて「遅れ」にする
+const RESOLUTION = 10;
+const histogram = monitorEventLoopDelay({ resolution: RESOLUTION });
+histogram.enable();
+const wait = (ms) =&gt; new Promise((r) =&gt; setTimeout(r, ms));
+
+function busy(ms) {
+  const end = performance.now() + ms;
+  while (performance.now() &lt; end);
+}
+
+const ms = (ns) =&gt; `${Math.max(0, ns / 1e6 - RESOLUTION).toFixed(1).padStart(6)}ms`;
+function report(label) {
+  console.log(
+    `${label}\n  遅れ: 平均 ${ms(histogram.mean)} / 99パーセンタイル ${ms(histogram.percentile(99))} / 最大 ${ms(histogram.max)}`,
+  );
+  histogram.reset();
+}
+
+// 1秒間、何もしない（タイマーを待つだけ）
+await wait(1000);
+report(&#x27;何もしない 1秒&#x27;);
+
+// 1秒間、100ms ごとに 30ms 止める
+for (let i = 0; i &lt; 10; i++) {
+  busy(30);
+  await wait(70);
+}
+report(&#x27;100ms ごとに 30ms 止める&#x27;);
+
+// 1回だけ 300ms 止める
+await wait(100);
+busy(300);
+await wait(100);
+report(&#x27;1回だけ 300ms 止める&#x27;);
+
+histogram.disable();</pre></div>
+<div class="sample" id="f-samples-order-basic-mjs"><h4>samples/order-basic.mjs</h4><pre class="code js" data-cap="samples/order-basic.mjs">// 第13章 2.1節で書く、待ち行列の順番を確かめるプログラムの完成形
+// 使い方（~/dev/part03/ch13-event-loop で）: node samples/order-basic.mjs
+
+console.log(&#x27;A 同期&#x27;);
+setTimeout(() =&gt; console.log(&#x27;B setTimeout 0&#x27;), 0);
+Promise.resolve().then(() =&gt; console.log(&#x27;C then&#x27;));
+queueMicrotask(() =&gt; console.log(&#x27;D queueMicrotask&#x27;));
+console.log(&#x27;E 同期&#x27;);</pre></div>
+<div class="sample" id="f-samples-phases-demo-mjs"><h4>samples/phases-demo.mjs</h4><pre class="code js" data-cap="samples/phases-demo.mjs">// setTimeout(0) と setImmediate の順番は、どこから呼んだかで変わる（第13章 3節）
+// 使い方: node phases-demo.mjs   （何度か実行してみる）
+import fs from &#x27;node:fs&#x27;;
+
+// (1) メインのコードから: どちらが先かは決まっていない（Mac の負荷などで変わる）
+setTimeout(() =&gt; console.log(&#x27;(1) timeout&#x27;), 0);
+setImmediate(() =&gt; console.log(&#x27;(1) immediate&#x27;));
+
+// (2) I/O のコールバックの中から: いつも setImmediate が先
+fs.readFile(import.meta.filename, () =&gt; {
+  setTimeout(() =&gt; console.log(&#x27;(2) timeout&#x27;), 0);
+  setImmediate(() =&gt; console.log(&#x27;(2) immediate&#x27;));
+});</pre></div>
+<div class="sample" id="f-samples-primes-worker-mjs"><h4>samples/primes-worker.mjs</h4><pre class="code js" data-cap="samples/primes-worker.mjs">// worker-demo.mjs が Worker として起動するファイル（第13章 6節）
+// メインのスレッドから受け取った範囲の素数を数え、結果を送り返す。
+import { parentPort, workerData } from &#x27;node:worker_threads&#x27;;
+import { countPrimes } from &#x27;./primes.mjs&#x27;;
+
+parentPort.postMessage(countPrimes(workerData.from, workerData.to));</pre></div>
+<div class="sample" id="f-samples-primes-mjs"><h4>samples/primes.mjs</h4><pre class="code js" data-cap="samples/primes.mjs">// 重い計算の例: from 以上 to 以下の素数を数える（わざと素朴なやり方で、時間がかかるようにしている）
+export function countPrimes(from, to) {
+  let count = 0;
+  for (let n = Math.max(2, from); n &lt;= to; n++) {
+    let prime = true;
+    for (let d = 2; d * d &lt;= n; d++) {
+      if (n % d === 0) {
+        prime = false;
+        break;
+      }
+    }
+    if (prime) count++;
+  }
+  return count;
+}</pre></div>
+<div class="sample" id="f-samples-queues-demo-cjs"><h4>samples/queues-demo.cjs</h4><pre class="code js" data-cap="samples/queues-demo.cjs">// queues-demo.mjs の CommonJS 版（第13章 3.3節）
+// 使い方: node queues-demo.cjs
+
+const log = (s) =&gt; console.log(s);
+
+setTimeout(() =&gt; log(&#x27;setTimeout 0&#x27;), 0);
+setImmediate(() =&gt; log(&#x27;setImmediate&#x27;));
+Promise.resolve().then(() =&gt; log(&#x27;Promise.then&#x27;));
+queueMicrotask(() =&gt; log(&#x27;queueMicrotask&#x27;));
+process.nextTick(() =&gt; log(&#x27;process.nextTick&#x27;));
+log(&#x27;同期のコード 1&#x27;);
+
+// マイクロタスクの中で足したマイクロタスクも、タイマーより先に全部片付く
+Promise.resolve().then(() =&gt; {
+  Promise.resolve().then(() =&gt; log(&#x27;then の中の then&#x27;));
+});
+log(&#x27;同期のコード 2&#x27;);</pre></div>
+<div class="sample" id="f-samples-queues-demo-mjs"><h4>samples/queues-demo.mjs</h4><pre class="code js" data-cap="samples/queues-demo.mjs">// 同期のコード・マイクロタスク・nextTick・タイマー・setImmediate の順番（第13章 2節・3節）
+// 使い方: node queues-demo.mjs
+//   同じ内容の CommonJS 版: node queues-demo.cjs   （nextTick の順番だけが変わる。本文 3.3節）
+
+const log = (s) =&gt; console.log(s);
+
+setTimeout(() =&gt; log(&#x27;setTimeout 0&#x27;), 0);
+setImmediate(() =&gt; log(&#x27;setImmediate&#x27;));
+Promise.resolve().then(() =&gt; log(&#x27;Promise.then&#x27;));
+queueMicrotask(() =&gt; log(&#x27;queueMicrotask&#x27;));
+process.nextTick(() =&gt; log(&#x27;process.nextTick&#x27;));
+log(&#x27;同期のコード 1&#x27;);
+
+// マイクロタスクの中で足したマイクロタスクも、タイマーより先に全部片付く
+Promise.resolve().then(() =&gt; {
+  Promise.resolve().then(() =&gt; log(&#x27;then の中の then&#x27;));
+});
+log(&#x27;同期のコード 2&#x27;);</pre></div>
+<div class="sample" id="f-samples-stack-demo-mjs"><h4>samples/stack-demo.mjs</h4><pre class="code js" data-cap="samples/stack-demo.mjs">// 1つのスレッドは、今の処理が終わるまで次へ進まない（第13章 1節）
+// 使い方: node stack-demo.mjs
+
+const start = performance.now();
+const t = () =&gt; `${String(Math.round(performance.now() - start)).padStart(4)}ms`;
+
+console.log(`${t()} 10ms 後に呼ぶタイマーを予約する`);
+setTimeout(() =&gt; console.log(`${t()} タイマーが呼ばれた（10ms のはずが…）`), 10);
+
+console.log(`${t()} 500ms かかる計算を始める`);
+let n = 0;
+while (performance.now() - start &lt; 500) n++; // 500ms のあいだ、CPU を使い続ける
+console.log(`${t()} 計算が終わった（${n.toLocaleString()} 回まわった）`);
+
+// 関数の呼び出しは「コールスタック」に積まれる。深すぎると溢れる
+function depth(k) {
+  try {
+    return depth(k + 1);
+  } catch {
+    return k; // RangeError: Maximum call stack size exceeded
+  }
+}
+console.log(`${t()} コールスタックには、およそ ${depth(0).toLocaleString()} 段まで積める`);
+console.log(`${t()} 同期のコードが終わった。ここからタイマーの番`);</pre></div>
+<div class="sample" id="f-samples-threadpool-demo-mjs"><h4>samples/threadpool-demo.mjs</h4><pre class="code js" data-cap="samples/threadpool-demo.mjs">// libuv のスレッドプール: 重い crypto や fs は、裏の別スレッドで動く（第13章 4節）
+// 使い方:
+//   node threadpool-demo.mjs                       スレッドプールは既定の 4 本
+//   UV_THREADPOOL_SIZE=2 node threadpool-demo.mjs  2 本にする
+//   UV_THREADPOOL_SIZE=8 node threadpool-demo.mjs  8 本にする
+//   node threadpool-demo.mjs sync                  同期版（pbkdf2Sync）と比べる
+import crypto from &#x27;node:crypto&#x27;;
+import os from &#x27;node:os&#x27;;
+
+const JOBS = 8;
+const ITERATIONS = 300_000; // 1回が 100ms 前後になる回数（Mac の速さで変わる）
+const mode = process.argv[2] ?? &#x27;async&#x27;;
+
+console.log(`CPU のコア数: ${os.availableParallelism()}、UV_THREADPOOL_SIZE: ${process.env.UV_THREADPOOL_SIZE ?? &#x27;（未設定 = 4）&#x27;}`);
+console.log(`pbkdf2 を ${JOBS} 回、${mode === &#x27;sync&#x27; ? &#x27;同期で1つずつ&#x27; : &#x27;非同期で同時に&#x27;}実行します`);
+
+const start = performance.now();
+const t = () =&gt; `${String(Math.round(performance.now() - start)).padStart(5)}ms`;
+
+// メインのスレッドが空いているかを確かめるため、50ms ごとに印を出す
+let ticks = 0;
+const timer = setInterval(() =&gt; ticks++, 50);
+
+if (mode === &#x27;sync&#x27;) {
+  for (let i = 1; i &lt;= JOBS; i++) {
+    crypto.pbkdf2Sync(&#x27;password&#x27;, &#x27;salt&#x27;, ITERATIONS, 64, &#x27;sha512&#x27;);
+    console.log(`${t()} ${i} 番目が終わった`);
+  }
+  finish();
+} else {
+  let done = 0;
+  for (let i = 1; i &lt;= JOBS; i++) {
+    crypto.pbkdf2(&#x27;password&#x27;, &#x27;salt&#x27;, ITERATIONS, 64, &#x27;sha512&#x27;, () =&gt; {
+      console.log(`${t()} ${i} 番目が終わった`);
+      if (++done === JOBS) finish();
+    });
+  }
+  console.log(`${t()} ${JOBS} 個を頼み終わった（まだ1つも終わっていない）`);
+}
+
+function finish() {
+  clearInterval(timer);
+  const expected = Math.floor((performance.now() - start) / 50);
+  console.log(`${t()} すべて終わった。50ms ごとのタイマーは ${ticks} 回動いた（空いていれば約 ${expected} 回）`);
+}</pre></div>
+<div class="sample" id="f-samples-unref-demo-mjs"><h4>samples/unref-demo.mjs</h4><pre class="code js" data-cap="samples/unref-demo.mjs">// 第13章 8節で書く、unref したタイマーがプロセスを引き止めないことを確かめるプログラムの完成形
+// 使い方（~/dev/part03/ch13-event-loop で）: node samples/unref-demo.mjs
+
+const watcher = setInterval(() =&gt; console.log(&#x27;見張り中&#x27;), 300);
+watcher.unref(); // この行を消すと、プロセスが終わらなくなる（Ctrl+C で止める）
+
+setTimeout(() =&gt; console.log(&#x27;1秒の仕事が終わった&#x27;), 1000);</pre></div>
+<div class="sample" id="f-samples-worker-demo-mjs"><h4>samples/worker-demo.mjs</h4><pre class="code js" data-cap="samples/worker-demo.mjs">// 重い計算を worker_threads で別のスレッドに移す（第13章 6節）
+// 使い方: node worker-demo.mjs
+import { Worker } from &#x27;node:worker_threads&#x27;;
+import { countPrimes } from &#x27;./primes.mjs&#x27;;
+
+const LIMIT = 3_000_000;
+
+/** fn を実行している間に、10ms ごとのタイマーが何回動けたかを数える */
+async function measure(label, fn) {
+  let ticks = 0;
+  const timer = setInterval(() =&gt; ticks++, 10);
+  const start = performance.now();
+  const result = await fn();
+  const elapsed = performance.now() - start;
+  clearInterval(timer);
+  console.log(
+    `${label}: 結果 ${result.toLocaleString()}、${Math.round(elapsed)}ms、` +
+      `その間にタイマーは ${ticks} 回動いた（空いていれば約 ${Math.floor(elapsed / 10)} 回）`,
+  );
+}
+
+function inWorker(from, to) {
+  return new Promise((resolve, reject) =&gt; {
+    const worker = new Worker(new URL(&#x27;./primes-worker.mjs&#x27;, import.meta.url), { workerData: { from, to } });
+    worker.once(&#x27;message&#x27;, resolve); // 結果が届いたら resolve
+    worker.once(&#x27;error&#x27;, reject); // Worker の中で投げられた例外
+    worker.once(&#x27;exit&#x27;, (code) =&gt; code !== 0 &amp;&amp; reject(new Error(`Worker が終了コード ${code} で終わった`)));
+  });
+}
+
+await measure(&#x27;メインのスレッドで計算&#x27;, async () =&gt; countPrimes(1, LIMIT));
+await measure(&#x27;Worker で計算        &#x27;, () =&gt; inWorker(1, LIMIT));
+
+// 範囲を4つに分けて、4つの Worker で同時に計算する（CPU のコアが4つ以上あれば速くなる）
+await measure(&#x27;Worker 4つで分けて計算&#x27;, async () =&gt; {
+  const step = Math.ceil(LIMIT / 4);
+  const ranges = [0, 1, 2, 3].map((i) =&gt; [i * step + 1, Math.min(LIMIT, (i + 1) * step)]);
+  const counts = await Promise.all(ranges.map(([from, to]) =&gt; inWorker(from, to)));
+  return counts.reduce((a, b) =&gt; a + b, 0);
+});</pre></div>
+<div class="sample" id="f-samples-yield-loop-mjs"><h4>samples/yield-loop.mjs</h4><pre class="code js" data-cap="samples/yield-loop.mjs">// 第13章 6.2節で書く、計算を小分けにして合間に譲るプログラムの完成形
+// 使い方（~/dev/part03/ch13-event-loop で）: node samples/yield-loop.mjs
+
+const start = Date.now();
+const t = () =&gt; `${String(Date.now() - start).padStart(4)}ms`;
+
+function busy(ms) {
+  const end = Date.now() + ms;
+  while (Date.now() &lt; end) {
+    // 重い計算の代わり
+  }
+}
+
+// タスクの待ち行列に入れて、その順番が来たら成功する Promise
+const nextTask = () =&gt; new Promise((resolve) =&gt; setImmediate(resolve));
+
+const timer = setInterval(() =&gt; console.log(t(), &#x27;タイマー（100ms ごと）&#x27;), 100);
+
+// 500ms の計算を、50ms ずつ10回に分ける
+for (let i = 0; i &lt; 10; i++) {
+  busy(50);
+  await nextTask(); // ここで、溜まったタイマーや I/O に順番を譲る
+}
+console.log(t(), &#x27;計算が終わった&#x27;);
+clearInterval(timer);</pre></div>
+<h3 id="grp-exercises" data-toc="exercises/ のファイル（練習問題で使う）">exercises/ のファイル（練習問題で使う）</h3>
+<div class="sample" id="f-exercises-check-report-server-sh"><h4>exercises/check-report-server.sh</h4><details class="code-fold"><summary>コードを見る（70 行）</summary><div class="inner"><pre class="code sh-file" data-cap="exercises/check-report-server.sh">#!/usr/bin/env bash
+# 練習問題8 用: report-server.mjs が、重い計算の最中も /health に素早く応えるか確かめる
+# 使い方: bash check-report-server.sh
+#   模範解答を試す: TARGET=../solutions/report-server.mjs bash check-report-server.sh
+# サーバは、このスクリプトが起動して、最後に止める（先に起動したものは止めておく）。
+# テストの失敗を数えて最後に表示したいので、-e は付けない。
+set -uo pipefail
+
+DIR=&quot;$(cd &quot;$(dirname &quot;$0&quot;)&quot; &amp;&amp; pwd)&quot;
+TARGET=&quot;${TARGET:-$DIR/report-server.mjs}&quot;
+PORT=&quot;${PORT:-9131}&quot;
+BASE=&quot;http://127.0.0.1:$PORT&quot;
+TMP=&quot;$(mktemp -d)&quot;
+failures=0
+
+check() {
+  local name=&quot;$1&quot; expected=&quot;$2&quot; actual=&quot;$3&quot;
+  if [[ &quot;$actual&quot; == &quot;$expected&quot; ]]; then
+    printf &#x27;[OK] %s\n&#x27; &quot;$name&quot;
+  else
+    printf &#x27;[NG] %s\n     期待: %s\n     実際: %s\n&#x27; &quot;$name&quot; &quot;$expected&quot; &quot;$actual&quot;
+    failures=$((failures + 1))
+  fi
+}
+
+PORT=&quot;$PORT&quot; node &quot;$TARGET&quot; &gt; &quot;$TMP/server.log&quot; 2&gt;&amp;1 &amp;
+server_pid=$!
+trap &#x27;kill &quot;$server_pid&quot; 2&gt;/dev/null; wait &quot;$server_pid&quot; 2&gt;/dev/null; rm -rf &quot;$TMP&quot;&#x27; EXIT
+for _ in 1 2 3 4 5 6 7 8 9 10; do
+  curl -s --max-time 1 -o /dev/null &quot;$BASE/health&quot; &amp;&amp; break
+  sleep 0.2
+done
+
+check &quot;1. GET /health&quot; &#x27;{&quot;ok&quot;:true}&#x27; &quot;$(curl -s --max-time 2 &quot;$BASE/health&quot;)&quot;
+check &quot;2. GET /report?n=100&quot; &#x27;{&quot;n&quot;:100,&quot;primes&quot;:25}&#x27; &quot;$(curl -s --max-time 5 &quot;$BASE/report?n=100&quot;)&quot;
+check &quot;3. n が正しくなければ 400&quot; &quot;400&quot; &quot;$(curl -s --max-time 2 -o /dev/null -w &#x27;%{http_code}&#x27; &quot;$BASE/report?n=abc&quot;)&quot;
+
+# 重い計算（環境によって 0.5〜2秒）を始め、その 200ms 後に /health を送る
+curl -s --max-time 20 &quot;$BASE/report?n=5000000&quot; &gt; &quot;$TMP/report.txt&quot; &amp;
+report_pid=$!
+sleep 0.2
+health_ms=$(curl -s --max-time 20 -o /dev/null -w &#x27;%{time_total}&#x27; &quot;$BASE/health&quot; | awk &#x27;{ printf &quot;%d&quot;, $1 * 1000 }&#x27;)
+check &quot;4. 計算の最中でも /health は 100ms 以内に返る&quot; &quot;yes&quot; &quot;$([[ $health_ms -lt 100 ]] &amp;&amp; echo yes || echo &quot;no（${health_ms}ms）&quot;)&quot;
+wait &quot;$report_pid&quot;
+check &quot;5. 重い計算の結果も正しい&quot; &#x27;{&quot;n&quot;:5000000,&quot;primes&quot;:348513}&#x27; &quot;$(cat &quot;$TMP/report.txt&quot;)&quot;
+
+# 3つ同時に頼むと、3つ目は 503 で断られる（同時に動かすのは2つまで）
+pids=&quot;&quot;
+for i in 1 2 3; do
+  curl -s --max-time 20 -o /dev/null -w &#x27;%{http_code}\n&#x27; &quot;$BASE/report?n=3000000&quot; &gt; &quot;$TMP/code$i.txt&quot; &amp;
+  pids=&quot;$pids $!&quot;
+  sleep 0.05
+done
+wait $pids
+check &quot;6. 同時に3つ頼むと、2つは 200、1つは 503&quot; &quot;200 200 503 &quot; &quot;$(cat &quot;$TMP&quot;/code[123].txt | sort | tr &#x27;\n&#x27; &#x27; &#x27;)&quot;
+check &quot;7. 503 には Retry-After を付ける&quot; &quot;yes&quot; &quot;$(
+  curl -s --max-time 20 -o /dev/null &quot;$BASE/report?n=3000000&quot; &amp;
+  curl -s --max-time 20 -o /dev/null &quot;$BASE/report?n=3000000&quot; &amp;
+  sleep 0.1
+  curl -s --max-time 2 -D - -o /dev/null &quot;$BASE/report?n=3000000&quot; | grep -qi &#x27;^retry-after:&#x27; &amp;&amp; echo yes || echo no
+  wait
+)&quot;
+
+echo
+if [[ $failures -eq 0 ]]; then
+  echo &quot;すべて成功しました&quot;
+else
+  echo &quot;$failures 件失敗しました&quot;
+  exit 1
+fi</pre></div></details></div>
+<div class="sample" id="f-exercises-chunked-mjs"><h4>exercises/chunked.mjs</h4><pre class="code js" data-cap="exercises/chunked.mjs">// 練習問題5: 重い処理を小分けにして、合間にイベントループへ順番を譲る processInChunks を作ってください。
+// 要件は README と chunked.test.mjs にあります。
+// 確かめ方: node --test chunked.test.mjs
+
+/**
+ * items の各要素に、同期の関数 fn(item, index) を順番に適用し、結果の配列を返す。
+ * ただし、続けて budgetMs ミリ秒以上 CPU を使ったら、いったんイベントループに順番を譲る。
+ * @param {Iterable&lt;any&gt;} items
+ * @param {(item: any, index: number) =&gt; any} fn
+ * @param {{ budgetMs?: number, signal?: AbortSignal }} [options]
+ * @returns {Promise&lt;any[]&gt;}
+ */
+export async function processInChunks(items, fn, { budgetMs = 10, signal } = {}) {
+  // ここを書く
+}</pre></div>
+<div class="sample" id="f-exercises-chunked-test-mjs"><h4>exercises/chunked.test.mjs</h4><details class="code-fold"><summary>コードを見る（112 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/chunked.test.mjs">// 練習問題5 用: chunked.mjs の processInChunks のテスト
+// 使い方: node --test chunked.test.mjs
+//   模範解答を試す: MODULE=../solutions/chunked.mjs node --test chunked.test.mjs
+import { test } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import { pathToFileURL } from &#x27;node:url&#x27;;
+import path from &#x27;node:path&#x27;;
+
+const modulePath = path.resolve(import.meta.dirname, process.env.MODULE ?? &#x27;./chunked.mjs&#x27;);
+const { processInChunks } = await import(pathToFileURL(modulePath).href);
+
+/** 1回あたり約 ms ミリ秒 CPU を使い、2倍にした値を返す */
+const heavy = (ms) =&gt; (n) =&gt; {
+  const end = performance.now() + ms;
+  while (performance.now() &lt; end);
+  return n * 2;
+};
+
+const range = (n) =&gt; Array.from({ length: n }, (_, i) =&gt; i);
+
+test(&#x27;すべての要素に fn を適用し、順番どおりの配列を返す&#x27;, async () =&gt; {
+  assert.deepEqual(await processInChunks([1, 2, 3], (n) =&gt; n * 10), [10, 20, 30]);
+});
+
+test(&#x27;fn には要素と位置を渡す。反復できるもの（Set）も受け取る&#x27;, async () =&gt; {
+  assert.deepEqual(await processInChunks(new Set([&#x27;a&#x27;, &#x27;b&#x27;]), (s, i) =&gt; `${i}:${s}`), [&#x27;0:a&#x27;, &#x27;1:b&#x27;]);
+});
+
+test(&#x27;空なら []&#x27;, async () =&gt; {
+  assert.deepEqual(await processInChunks([], () =&gt; 1), []);
+});
+
+test(&#x27;Promise を返す（呼んだ時点では、まだ1つも処理しない）&#x27;, async () =&gt; {
+  let calls = 0;
+  const p = processInChunks([1, 2], () =&gt; calls++);
+  assert.ok(p instanceof Promise);
+  assert.equal(calls, 0, &#x27;同期のうちに処理を始めてはいけない&#x27;);
+  await p;
+  assert.equal(calls, 2);
+});
+
+test(&#x27;処理の途中でも、タイマーが動ける（イベントループを長く止めない）&#x27;, async () =&gt; {
+  // 1件 1ms × 300件 = 約 300ms の処理。その間、5ms ごとのタイマーの間隔を測る
+  let last = performance.now();
+  let maxGap = 0;
+  let ticks = 0;
+  const timer = setInterval(() =&gt; {
+    const now = performance.now();
+    maxGap = Math.max(maxGap, now - last);
+    last = now;
+    ticks++;
+  }, 5);
+  const results = await processInChunks(range(300), heavy(1), { budgetMs: 10 });
+  clearInterval(timer);
+  assert.equal(results.length, 300);
+  assert.equal(results[299], 598);
+  assert.ok(ticks &gt;= 10, `タイマーが ${ticks} 回しか動いていない`);
+  assert.ok(maxGap &lt; 60, `タイマーの間隔が最大 ${maxGap.toFixed(0)}ms あいた`);
+});
+
+test(&#x27;budgetMs を大きくすると、譲る回数が減る&#x27;, async () =&gt; {
+  const countYields = async (budgetMs) =&gt; {
+    let ticks = 0;
+    const count = () =&gt; {
+      ticks++;
+      immediate = setImmediate(count);
+    };
+    let immediate = setImmediate(count);
+    await processInChunks(range(100), heavy(1), { budgetMs });
+    clearImmediate(immediate);
+    return ticks;
+  };
+  const small = await countYields(5);
+  const large = await countYields(50);
+  assert.ok(small &gt; large, `budgetMs 5 で ${small} 回、50 で ${large} 回`);
+});
+
+test(&#x27;fn が例外を投げたら、その例外で rejected になり、残りは処理しない&#x27;, async () =&gt; {
+  const seen = [];
+  await assert.rejects(
+    processInChunks(range(10), (n) =&gt; {
+      seen.push(n);
+      if (n === 3) throw new Error(&#x27;3 で失敗&#x27;);
+    }),
+    { message: &#x27;3 で失敗&#x27; },
+  );
+  assert.deepEqual(seen, [0, 1, 2, 3]);
+});
+
+test(&#x27;signal で中止したら、次に譲ったところで止まり、signal.reason で rejected&#x27;, async () =&gt; {
+  const controller = new AbortController();
+  let calls = 0;
+  const p = processInChunks(
+    range(1000),
+    (n) =&gt; {
+      calls++;
+      return heavy(1)(n);
+    },
+    { budgetMs: 10, signal: controller.signal },
+  );
+  setTimeout(() =&gt; controller.abort(new Error(&#x27;中止&#x27;)), 30);
+  await assert.rejects(p, { message: &#x27;中止&#x27; });
+  assert.ok(calls &lt; 200, `中止した後も処理を続けている（${calls} 件）`);
+});
+
+test(&#x27;すでに中止された signal なら、1件も処理しない&#x27;, async () =&gt; {
+  let calls = 0;
+  await assert.rejects(processInChunks([1, 2], () =&gt; calls++, { signal: AbortSignal.abort() }), {
+    name: &#x27;AbortError&#x27;,
+  });
+  assert.equal(calls, 0);
+});</pre></div></details></div>
+<div class="sample" id="f-exercises-count-worker-mjs"><h4>exercises/count-worker.mjs</h4><pre class="code js" data-cap="exercises/count-worker.mjs">// 練習問題2 用: Worker の中で動くプログラム。これは完成しています（変えないでください）
+// workerData の { from, to } を受け取り、素数の数を数えて、メインのスレッドに送る
+import { parentPort, workerData } from &#x27;node:worker_threads&#x27;;
+import { countPrimes } from &#x27;./primes.mjs&#x27;;
+
+const { from, to } = workerData;
+if (!Number.isInteger(from) || !Number.isInteger(to) || from &gt; to) {
+  throw new RangeError(`範囲が正しくありません: ${from}〜${to}`); // メインのスレッドでは &#x27;error&#x27; イベントになる
+}
+parentPort.postMessage(countPrimes(from, to));</pre></div>
+<div class="sample" id="f-exercises-heartbeat-mjs"><h4>exercises/heartbeat.mjs</h4><pre class="code js" data-cap="exercises/heartbeat.mjs">// 練習問題3: 決まった間隔で onBeat を呼ぶ「心拍」を作ってください。
+// 要件は README と heartbeat.test.mjs にあります。確かめ方: node --test heartbeat.test.mjs
+
+// intervalMs ごとに onBeat(回数) を呼ぶ。回数は 1, 2, 3, ... と増える。
+// 戻り値は、心拍を止める関数。心拍は、プロセスを引き止めない（他にすることが無くなったら、プロセスは終わる）
+export function startHeartbeat(intervalMs, onBeat) {
+  // ここを書く
+}</pre></div>
+<div class="sample" id="f-exercises-heartbeat-test-mjs"><h4>exercises/heartbeat.test.mjs</h4><pre class="code js" data-cap="exercises/heartbeat.test.mjs">// 練習問題3 用: heartbeat.mjs のテスト
+// 使い方: node --test heartbeat.test.mjs
+//   模範解答を試す: MODULE=../solutions/heartbeat.mjs node --test heartbeat.test.mjs
+import { test } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import { execFile } from &#x27;node:child_process&#x27;;
+import { setTimeout as sleep } from &#x27;node:timers/promises&#x27;;
+import { pathToFileURL } from &#x27;node:url&#x27;;
+import path from &#x27;node:path&#x27;;
+
+const modulePath = path.resolve(import.meta.dirname, process.env.MODULE ?? &#x27;./heartbeat.mjs&#x27;);
+const moduleUrl = pathToFileURL(modulePath).href;
+const { startHeartbeat } = await import(moduleUrl);
+
+test(&#x27;intervalMs ごとに onBeat を呼び、回数を 1, 2, 3 と渡す&#x27;, async () =&gt; {
+  const beats = [];
+  const stop = startHeartbeat(50, (n) =&gt; beats.push(n));
+  await sleep(180);
+  stop();
+  assert.deepEqual(beats, [1, 2, 3]);
+});
+
+test(&#x27;戻り値は関数で、呼ぶと止まる&#x27;, async () =&gt; {
+  const beats = [];
+  const stop = startHeartbeat(30, (n) =&gt; beats.push(n));
+  assert.equal(typeof stop, &#x27;function&#x27;, &#x27;止める関数を返していません&#x27;);
+  await sleep(100);
+  stop();
+  const before = beats.length;
+  await sleep(100);
+  assert.equal(beats.length, before, &#x27;止めた後も onBeat が呼ばれました&#x27;);
+});
+
+test(&#x27;心拍は、プロセスを引き止めない&#x27;, async () =&gt; {
+  // 心拍を始めただけのプログラムを、別のプロセスで動かす。すぐに終われば合格
+  const code = `const { startHeartbeat } = await import(${JSON.stringify(moduleUrl)}); startHeartbeat(50, () =&gt; {}); console.log(&#x27;最後の行&#x27;);`;
+  const start = Date.now();
+  const result = await new Promise((resolve) =&gt; {
+    execFile(process.execPath, [&#x27;--input-type=module&#x27;, &#x27;-e&#x27;, code], { timeout: 2000 }, (err, stdout) =&gt;
+      resolve({ killed: err?.killed ?? false, stdout }),
+    );
+  });
+  assert.equal(result.stdout.trim(), &#x27;最後の行&#x27;);
+  assert.equal(result.killed, false, `心拍のせいで、プロセスが ${Date.now() - start}ms たっても終わりませんでした（unref を忘れていませんか）`);
+});</pre></div>
+<div class="sample" id="f-exercises-lag-monitor-mjs"><h4>exercises/lag-monitor.mjs</h4><pre class="code js" data-cap="exercises/lag-monitor.mjs">// 練習問題9: イベントループが止まったことに気付く「見張り」を作ってください。
+// 要件は README と lag-monitor.test.mjs にあります。
+// 確かめ方: node --test lag-monitor.test.mjs
+
+/**
+ * @param {object} [options]
+ * @param {number} [options.intervalMs=20]   何 ms ごとに確かめるか
+ * @param {number} [options.thresholdMs=100] 予定より何 ms 以上遅れたら「止まった」とみなすか
+ * @param {(info: { lagMs: number, at: Date }) =&gt; void} [options.onLag]  止まったことに気付いたときに呼ぶ
+ * @returns {{ stop(): void, stats(): { max: number, count: number } }}
+ */
+export function createLagMonitor({ intervalMs = 20, thresholdMs = 100, onLag = () =&gt; {} } = {}) {
+  // ここを書く
+}</pre></div>
+<div class="sample" id="f-exercises-lag-monitor-test-mjs"><h4>exercises/lag-monitor.test.mjs</h4><details class="code-fold"><summary>コードを見る（82 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/lag-monitor.test.mjs">// 練習問題9 用: lag-monitor.mjs の createLagMonitor のテスト
+// 使い方: node --test lag-monitor.test.mjs
+//   模範解答を試す: MODULE=../solutions/lag-monitor.mjs node --test lag-monitor.test.mjs
+import { test } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import { spawnSync } from &#x27;node:child_process&#x27;;
+import { setTimeout as sleep } from &#x27;node:timers/promises&#x27;;
+import { pathToFileURL } from &#x27;node:url&#x27;;
+import path from &#x27;node:path&#x27;;
+
+const modulePath = path.resolve(import.meta.dirname, process.env.MODULE ?? &#x27;./lag-monitor.mjs&#x27;);
+const moduleUrl = pathToFileURL(modulePath).href;
+const { createLagMonitor } = await import(moduleUrl);
+
+const busy = (ms) =&gt; {
+  const end = performance.now() + ms;
+  while (performance.now() &lt; end);
+};
+
+test(&#x27;何も止まっていなければ、onLag は呼ばれない&#x27;, async () =&gt; {
+  const lags = [];
+  const monitor = createLagMonitor({ intervalMs: 10, thresholdMs: 50, onLag: (info) =&gt; lags.push(info) });
+  await sleep(200);
+  monitor.stop();
+  assert.deepEqual(lags, []);
+  assert.equal(monitor.stats().count, 0);
+  assert.ok(monitor.stats().max &lt; 40, `何もしていないのに最大 ${monitor.stats().max}ms 遅れた`);
+});
+
+test(&#x27;200ms 止めたら、1回だけ onLag が呼ばれ、遅れた時間が分かる&#x27;, async () =&gt; {
+  const lags = [];
+  const monitor = createLagMonitor({ intervalMs: 10, thresholdMs: 50, onLag: (info) =&gt; lags.push(info) });
+  await sleep(30);
+  busy(200);
+  await sleep(50);
+  monitor.stop();
+  assert.equal(lags.length, 1, `onLag が ${lags.length} 回呼ばれた`);
+  assert.ok(lags[0].lagMs &gt;= 150 &amp;&amp; lags[0].lagMs &lt;= 260, `lagMs が ${lags[0].lagMs}`);
+  assert.ok(Number.isInteger(lags[0].lagMs), &#x27;lagMs は整数（ミリ秒）に丸める&#x27;);
+  assert.ok(lags[0].at instanceof Date);
+});
+
+test(&#x27;stats() は、遅れの最大と、止まった回数を返す&#x27;, async () =&gt; {
+  const monitor = createLagMonitor({ intervalMs: 10, thresholdMs: 50 });
+  await sleep(30);
+  busy(120);
+  await sleep(30);
+  busy(80);
+  await sleep(30);
+  monitor.stop();
+  const { max, count } = monitor.stats();
+  assert.equal(count, 2);
+  assert.ok(max &gt;= 90 &amp;&amp; max &lt;= 180, `max が ${max}`);
+});
+
+test(&#x27;stop() の後は、止まっても onLag を呼ばない&#x27;, async () =&gt; {
+  let calls = 0;
+  const monitor = createLagMonitor({ intervalMs: 10, thresholdMs: 50, onLag: () =&gt; calls++ });
+  await sleep(30);
+  monitor.stop();
+  busy(150);
+  await sleep(50);
+  assert.equal(calls, 0);
+});
+
+test(&#x27;見張りがいても、プロセスは終われる（見張りのタイマーがプロセスを引き止めない）&#x27;, () =&gt; {
+  const code = `import(${JSON.stringify(moduleUrl)}).then(({ createLagMonitor }) =&gt; {
+    createLagMonitor();
+    setTimeout(() =&gt; console.log(&#x27;done&#x27;), 50);
+  });`;
+  const start = performance.now();
+  const result = spawnSync(process.execPath, [&#x27;-e&#x27;, code], { encoding: &#x27;utf8&#x27;, timeout: 3000 });
+  assert.equal(result.stdout.trim(), &#x27;done&#x27;);
+  assert.equal(result.status, 0, &#x27;3秒以内に終わらなかった&#x27;);
+  assert.ok(performance.now() - start &lt; 2000);
+});
+
+test(&#x27;intervalMs と thresholdMs が正の数でなければ RangeError&#x27;, () =&gt; {
+  assert.throws(() =&gt; createLagMonitor({ intervalMs: 0 }), RangeError);
+  assert.throws(() =&gt; createLagMonitor({ thresholdMs: -1 }), RangeError);
+  assert.throws(() =&gt; createLagMonitor({ intervalMs: &#x27;abc&#x27; }), RangeError);
+});</pre></div></details></div>
+<div class="sample" id="f-exercises-pool-starve-mjs"><h4>exercises/pool-starve.mjs</h4><pre class="code js" data-cap="exercises/pool-starve.mjs">// 練習問題7 用: スレッドプールが埋まると、関係の無い処理まで待たされる
+// 使い方:
+//   node pool-starve.mjs                        重いハッシュの計算 4つ（既定のスレッドプールと同じ数）
+//   node pool-starve.mjs 8                      重いハッシュの計算 8つ
+//   UV_THREADPOOL_SIZE=8 node pool-starve.mjs 4 スレッドプールを 8 本にする
+//
+// ログインの処理（パスワードのハッシュを crypto.pbkdf2 で計算する）が何件か来ている最中に、
+// 小さなファイルを読む・localhost の名前を引く・タイマーを待つ、の3つにかかる時間を測ります。
+import crypto from &#x27;node:crypto&#x27;;
+import dns from &#x27;node:dns/promises&#x27;;
+import fs from &#x27;node:fs/promises&#x27;;
+import { promisify } from &#x27;node:util&#x27;;
+
+const pbkdf2 = promisify(crypto.pbkdf2);
+
+const HASHES = Number(process.argv[2] ?? 4);
+const ITERATIONS = 1_000_000; // 1回が数百 ms になる回数（Mac の速さで変わる）
+
+const start = performance.now();
+const t = () =&gt; `${String(Math.round(performance.now() - start)).padStart(5)}ms`;
+const timed = async (label, fn) =&gt; {
+  const s = performance.now();
+  await fn();
+  console.log(`${t()} ${label}: ${Math.round(performance.now() - s)}ms かかった`);
+};
+
+console.log(`UV_THREADPOOL_SIZE=${process.env.UV_THREADPOOL_SIZE ?? &#x27;（未設定 = 4）&#x27;}、ハッシュの計算 ${HASHES} 件`);
+
+// ログインが HASHES 件、同時に来た
+const hashes = Array.from({ length: HASHES }, (_, i) =&gt;
+  timed(`ハッシュ ${i + 1}`, () =&gt; pbkdf2(&#x27;secret&#x27;, &#x27;salt&#x27;, ITERATIONS, 64, &#x27;sha512&#x27;)),
+);
+
+// その直後に、関係の無い3つの処理
+await Promise.all([
+  ...hashes,
+  timed(&#x27;ファイルを読む（fs）&#x27;, () =&gt; fs.readFile(import.meta.filename)),
+  timed(&#x27;名前を引く（dns.lookup）&#x27;, () =&gt; dns.lookup(&#x27;localhost&#x27;)),
+  timed(&#x27;10ms のタイマー&#x27;, () =&gt; new Promise((r) =&gt; setTimeout(r, 10))),
+]);</pre></div>
+<div class="sample" id="f-exercises-predict-loop-mjs"><h4>exercises/predict-loop.mjs</h4><pre class="code js" data-cap="exercises/predict-loop.mjs">// 練習問題4 用: 表示される順番を、実行する前に予想してください
+// 使い方: node predict-loop.mjs
+//
+// 全体を fs.readFile のコールバックの中で動かしています。こうすると、
+// setTimeout(0) と setImmediate の順番や、nextTick とマイクロタスクの順番が毎回同じになります。
+import fs from &#x27;node:fs&#x27;;
+
+const log = (s) =&gt; console.log(s);
+
+fs.readFile(import.meta.filename, () =&gt; {
+  log(&#x27;A&#x27;);
+
+  setTimeout(() =&gt; {
+    log(&#x27;B&#x27;);
+    process.nextTick(() =&gt; log(&#x27;C&#x27;));
+    Promise.resolve().then(() =&gt; log(&#x27;D&#x27;));
+  }, 0);
+
+  setImmediate(() =&gt; {
+    log(&#x27;E&#x27;);
+    setTimeout(() =&gt; log(&#x27;F&#x27;), 0);
+    process.nextTick(() =&gt; log(&#x27;H&#x27;));
+  });
+
+  Promise.resolve()
+    .then(() =&gt; {
+      log(&#x27;I&#x27;);
+      process.nextTick(() =&gt; log(&#x27;J&#x27;));
+    })
+    .then(() =&gt; log(&#x27;K&#x27;));
+
+  process.nextTick(() =&gt; {
+    log(&#x27;L&#x27;);
+    Promise.resolve().then(() =&gt; log(&#x27;M&#x27;));
+    process.nextTick(() =&gt; log(&#x27;N&#x27;));
+  });
+
+  queueMicrotask(() =&gt; log(&#x27;O&#x27;));
+
+  log(&#x27;P&#x27;);
+});</pre></div>
+<div class="sample" id="f-exercises-primes-mjs"><h4>exercises/primes.mjs</h4><pre class="code js" data-cap="exercises/primes.mjs">// 重い計算の例: from 以上 to 以下の素数を数える（わざと素朴なやり方で、時間がかかるようにしている）
+export function countPrimes(from, to) {
+  let count = 0;
+  for (let n = Math.max(2, from); n &lt;= to; n++) {
+    let prime = true;
+    for (let d = 2; d * d &lt;= n; d++) {
+      if (n % d === 0) {
+        prime = false;
+        break;
+      }
+    }
+    if (prime) count++;
+  }
+  return count;
+}</pre></div>
+<div class="sample" id="f-exercises-redos-measure-mjs"><h4>exercises/redos-measure.mjs</h4><pre class="code js" data-cap="exercises/redos-measure.mjs">// 練習問題6 用: isValidSlug に「a を n 個並べて、最後に ! を付けた文字列」を渡し、かかる時間を測る
+// 使い方: node redos-measure.mjs                       （slug.mjs を測る）
+//         node redos-measure.mjs ../solutions/slug.mjs （模範解答を測る）
+// 1回が 2秒を超えたら、そこで止めます。
+import path from &#x27;node:path&#x27;;
+import { pathToFileURL } from &#x27;node:url&#x27;;
+
+const file = path.resolve(process.argv[2] ?? path.join(import.meta.dirname, &#x27;slug.mjs&#x27;));
+const { isValidSlug } = await import(pathToFileURL(file).href);
+
+for (let n = 16; n &lt;= 100; n += 2) {
+  const input = &#x27;a&#x27;.repeat(n) + &#x27;!&#x27;;
+  const start = performance.now();
+  const result = isValidSlug(input);
+  const ms = performance.now() - start;
+  console.log(`長さ ${String(input.length).padStart(3)}: ${ms.toFixed(1).padStart(8)}ms（結果 ${result}）`);
+  if (ms &gt; 2000) {
+    console.log(&#x27;2秒を超えたので止めます。この間、サーバなら他のリクエストに一切応えられません&#x27;);
+    break;
+  }
+}</pre></div>
+<div class="sample" id="f-exercises-report-server-mjs"><h4>exercises/report-server.mjs</h4><pre class="code js" data-cap="exercises/report-server.mjs">// 練習問題8: 重い計算でイベントループが止まるサーバ。止まらないように直してください。
+// 使い方: node report-server.mjs        （http://127.0.0.1:9131）
+// 確かめ方: bash check-report-server.sh
+//
+//   GET /health        → {&quot;ok&quot;:true}            （監視の仕組みが数秒ごとに呼ぶ。すぐに返事をしたい）
+//   GET /report?n=数   → {&quot;n&quot;:数,&quot;primes&quot;:個数}  （n 以下の素数の数。n は 1〜10000000 の整数）
+import http from &#x27;node:http&#x27;;
+import { countPrimes } from &#x27;./primes.mjs&#x27;;
+
+const PORT = Number(process.env.PORT ?? 9131);
+
+function sendJson(res, status, body, headers = {}) {
+  res.writeHead(status, { &#x27;content-type&#x27;: &#x27;application/json; charset=utf-8&#x27;, ...headers });
+  res.end(JSON.stringify(body));
+}
+
+const server = http.createServer((req, res) =&gt; {
+  const url = new URL(req.url, &#x27;http://localhost&#x27;);
+
+  if (url.pathname === &#x27;/health&#x27;) return sendJson(res, 200, { ok: true });
+
+  if (url.pathname === &#x27;/report&#x27;) {
+    const n = Number(url.searchParams.get(&#x27;n&#x27;));
+    if (!Number.isInteger(n) || n &lt; 1 || n &gt; 10_000_000) {
+      return sendJson(res, 400, { error: &#x27;n は 1〜10000000 の整数にしてください&#x27; });
+    }
+    const primes = countPrimes(1, n); // ← ここで、計算が終わるまでサーバ全体が止まる
+    return sendJson(res, 200, { n, primes });
+  }
+
+  sendJson(res, 404, { error: &#x27;not found&#x27; });
+});
+
+server.listen(PORT, &#x27;127.0.0.1&#x27;, () =&gt; console.log(`http://127.0.0.1:${PORT}/health`));</pre></div>
+<div class="sample" id="f-exercises-slug-mjs"><h4>exercises/slug.mjs</h4><pre class="code js" data-cap="exercises/slug.mjs">// 練習問題6: この正規表現は、ある入力でイベントループを何秒も止めます（ReDoS）。
+// 同じ文字列を受け付けて、どんな入力でもすぐに終わるように直してください。
+// 確かめ方: node redos-measure.mjs       （長さごとの時間を測る）
+//           node --test slug.test.mjs
+//
+// スラッグ（slug）は、URL に使う短い名前です。例: /posts/hello-world-2026 の「hello-world-2026」
+//   - 使える文字は、英小文字・数字・ハイフン
+//   - ハイフンは、英数字と英数字の間にだけ1つ置ける（先頭・末尾・2つ続けるのはだめ）
+//   - 長さは 1〜100 文字
+
+const SLUG = /^([a-z0-9]+-?)*[a-z0-9]+$/;
+
+export function isValidSlug(s) {
+  return typeof s === &#x27;string&#x27; &amp;&amp; s.length &lt;= 100 &amp;&amp; SLUG.test(s);
+}</pre></div>
+<div class="sample" id="f-exercises-slug-test-mjs"><h4>exercises/slug.test.mjs</h4><details class="code-fold"><summary>コードを見る（65 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/slug.test.mjs">// 練習問題6 用: slug.mjs の isValidSlug のテスト
+// 使い方: node --test slug.test.mjs
+//   模範解答を試す: MODULE=../solutions/slug.mjs node --test slug.test.mjs
+import { test } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import { Worker } from &#x27;node:worker_threads&#x27;;
+import { pathToFileURL } from &#x27;node:url&#x27;;
+import path from &#x27;node:path&#x27;;
+
+const modulePath = path.resolve(import.meta.dirname, process.env.MODULE ?? &#x27;./slug.mjs&#x27;);
+const moduleUrl = pathToFileURL(modulePath).href;
+const { isValidSlug } = await import(moduleUrl);
+
+test(&#x27;正しいスラッグを受け付ける&#x27;, () =&gt; {
+  for (const s of [&#x27;a&#x27;, &#x27;0&#x27;, &#x27;hello&#x27;, &#x27;hello-world&#x27;, &#x27;hello-world-2026&#x27;, &#x27;a-b-c-d&#x27;, &#x27;x&#x27;.repeat(100), &#x27;2026&#x27;]) {
+    assert.equal(isValidSlug(s), true, JSON.stringify(s));
+  }
+});
+
+test(&#x27;正しくないスラッグを断る&#x27;, () =&gt; {
+  for (const s of [&#x27;&#x27;, &#x27;-&#x27;, &#x27;a-&#x27;, &#x27;-a&#x27;, &#x27;a--b&#x27;, &#x27;Hello&#x27;, &#x27;hello_world&#x27;, &#x27;hello world&#x27;, &#x27;こんにちは&#x27;, &#x27;a/b&#x27;, &#x27;x&#x27;.repeat(101), &#x27;a\n&#x27;]) {
+    assert.equal(isValidSlug(s), false, JSON.stringify(s));
+  }
+});
+
+test(&#x27;文字列でないものは false&#x27;, () =&gt; {
+  for (const v of [undefined, null, 123, [&#x27;a&#x27;], { toString: () =&gt; &#x27;a&#x27; }]) {
+    assert.equal(isValidSlug(v), false, String(v));
+  }
+});
+
+/**
+ * Worker の中で isValidSlug(input) を実行し、かかった時間を返す。
+ * メインのスレッドで実行すると、テスト自体が止まってしまうため。timeoutMs を超えたら Worker を止める。
+ */
+function timeInWorker(input, timeoutMs) {
+  const code = `
+    const { parentPort, workerData } = require(&#x27;node:worker_threads&#x27;);
+    import(workerData.moduleUrl).then(({ isValidSlug }) =&gt; {
+      const start = performance.now();
+      isValidSlug(workerData.input);
+      parentPort.postMessage(performance.now() - start);
+    });
+  `;
+  return new Promise((resolve, reject) =&gt; {
+    const worker = new Worker(code, { eval: true, workerData: { moduleUrl, input } });
+    const timer = setTimeout(() =&gt; {
+      worker.terminate();
+      resolve(Infinity);
+    }, timeoutMs);
+    worker.once(&#x27;message&#x27;, (ms) =&gt; {
+      clearTimeout(timer);
+      worker.terminate();
+      resolve(ms);
+    });
+    worker.once(&#x27;error&#x27;, reject);
+  });
+}
+
+test(&#x27;意地の悪い入力でも、すぐに終わる&#x27;, async () =&gt; {
+  for (const input of [&#x27;a&#x27;.repeat(40) + &#x27;!&#x27;, &#x27;a-&#x27;.repeat(49) + &#x27;!&#x27;, &#x27;1&#x27;.repeat(99) + &#x27;-&#x27;, &#x27;ab&#x27;.repeat(30) + &#x27;--&#x27;]) {
+    const ms = await timeInWorker(input, 1000);
+    assert.ok(ms &lt; 50, `${JSON.stringify(input.slice(0, 12))}…（長さ ${input.length}）に ${ms === Infinity ? &#x27;1秒以上&#x27; : `${ms.toFixed(0)}ms`} かかった`);
+  }
+});</pre></div></details></div>
+<div class="sample" id="f-exercises-sum-squares-mjs"><h4>exercises/sum-squares.mjs</h4><pre class="code js" data-cap="exercises/sum-squares.mjs">// 練習問題1: 重い計算を小分けにして、合間にイベントループへ順番を譲ってください。
+// 要件は README と sum-squares.test.mjs にあります。確かめ方: node --test sum-squares.test.mjs
+
+// 1 から n までの2乗の合計（同期。n が大きいと、その間イベントループが止まる）。これは完成しています
+export function sumSquares(n) {
+  let sum = 0;
+  for (let i = 1; i &lt;= n; i++) {
+    sum += i * i;
+  }
+  return sum;
+}
+
+// setImmediate で成功する Promise を返す（await すると、タスクの待ち行列に順番を譲れる）
+export function nextTask() {
+  // ここを書く
+}
+
+// sumSquares と同じ計算を、chunk 個ずつに分けて行う。chunk 個計算するたびに nextTask() を await する
+export async function sumSquaresAsync(n, chunk = 100_000) {
+  // ここを書く
+}</pre></div>
+<div class="sample" id="f-exercises-sum-squares-test-mjs"><h4>exercises/sum-squares.test.mjs</h4><details class="code-fold"><summary>コードを見る（49 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/sum-squares.test.mjs">// 練習問題1 用: sum-squares.mjs のテスト
+// 使い方: node --test sum-squares.test.mjs
+//   模範解答を試す: MODULE=../solutions/sum-squares.mjs node --test sum-squares.test.mjs
+import { test } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import { pathToFileURL } from &#x27;node:url&#x27;;
+import path from &#x27;node:path&#x27;;
+
+const modulePath = path.resolve(import.meta.dirname, process.env.MODULE ?? &#x27;./sum-squares.mjs&#x27;);
+const { sumSquares, nextTask, sumSquaresAsync } = await import(pathToFileURL(modulePath).href);
+
+test(&#x27;nextTask は Promise を返す&#x27;, async () =&gt; {
+  const p = nextTask();
+  assert.ok(p instanceof Promise, &#x27;Promise ではありません（return を忘れていませんか）&#x27;);
+  await p;
+});
+
+test(&#x27;nextTask を await すると、先に予約した setImmediate が先に動く&#x27;, async () =&gt; {
+  let ran = false;
+  setImmediate(() =&gt; {
+    ran = true;
+  });
+  await nextTask();
+  assert.equal(ran, true, &#x27;譲れていません（Promise.resolve() ではタスクに順番が回りません）&#x27;);
+});
+
+test(&#x27;sumSquaresAsync は Promise を返す&#x27;, async () =&gt; {
+  const p = sumSquaresAsync(3);
+  assert.ok(p instanceof Promise);
+  await p;
+});
+
+test(&#x27;sumSquaresAsync は sumSquares と同じ結果を返す&#x27;, async () =&gt; {
+  assert.equal(await sumSquaresAsync(3), 14);
+  assert.equal(await sumSquaresAsync(0), 0);
+  assert.equal(await sumSquaresAsync(100_000, 1000), sumSquares(100_000));
+  assert.equal(await sumSquaresAsync(12_345, 1000), sumSquares(12_345)); // chunk で割り切れない数
+});
+
+test(&#x27;sumSquaresAsync の計算の途中で、タイマーが動ける&#x27;, async () =&gt; {
+  let finished = false;
+  let timerRanBeforeFinish = false;
+  setTimeout(() =&gt; {
+    timerRanBeforeFinish = !finished;
+  }, 1);
+  await sumSquaresAsync(5_000_000, 10_000);
+  finished = true;
+  assert.equal(timerRanBeforeFinish, true, &#x27;タイマーが計算の後まで待たされました&#x27;);
+});</pre></div></details></div>
+<div class="sample" id="f-exercises-worker-count-mjs"><h4>exercises/worker-count.mjs</h4><pre class="code js" data-cap="exercises/worker-count.mjs">// 練習問題2: 素数を数える計算を、Worker で行う関数を作ってください。
+// 要件は README と worker-count.test.mjs にあります。確かめ方: node --test worker-count.test.mjs
+import { Worker } from &#x27;node:worker_threads&#x27;;
+
+// count-worker.mjs を Worker で動かし、from〜to の素数の数で成功する Promise を返す。
+// Worker の中で例外が起きたら、その例外で失敗する
+export function countPrimesInWorker(from, to) {
+  // ここを書く
+}</pre></div>
+<div class="sample" id="f-exercises-worker-count-test-mjs"><h4>exercises/worker-count.test.mjs</h4><pre class="code js" data-cap="exercises/worker-count.test.mjs">// 練習問題2 用: worker-count.mjs のテスト
+// 使い方: node --test worker-count.test.mjs
+//   模範解答を試す: MODULE=../solutions/worker-count.mjs node --test worker-count.test.mjs
+import { test } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import { pathToFileURL } from &#x27;node:url&#x27;;
+import path from &#x27;node:path&#x27;;
+
+const modulePath = path.resolve(import.meta.dirname, process.env.MODULE ?? &#x27;./worker-count.mjs&#x27;);
+const { countPrimesInWorker } = await import(pathToFileURL(modulePath).href);
+
+test(&#x27;Promise を返す&#x27;, async () =&gt; {
+  const p = countPrimesInWorker(1, 10);
+  assert.ok(p instanceof Promise, &#x27;Promise ではありません（return を忘れていませんか）&#x27;);
+  await p;
+});
+
+test(&#x27;素数の数を返す&#x27;, async () =&gt; {
+  assert.equal(await countPrimesInWorker(1, 10), 4);
+  assert.equal(await countPrimesInWorker(1, 100), 25);
+});
+
+test(&#x27;2つを同時に動かせる&#x27;, async () =&gt; {
+  const [a, b] = await Promise.all([countPrimesInWorker(1, 100), countPrimesInWorker(101, 200)]);
+  assert.deepEqual([a, b], [25, 21]);
+});
+
+test(&#x27;計算している間も、メインのスレッドのタイマーが動く&#x27;, async () =&gt; {
+  let ticks = 0;
+  const timer = setInterval(() =&gt; ticks++, 10);
+  const start = Date.now();
+  const count = await countPrimesInWorker(1, 2_000_000);
+  const took = Date.now() - start;
+  clearInterval(timer);
+  assert.equal(count, 148933);
+  const expected = Math.floor(took / 10);
+  assert.ok(ticks &gt;= expected / 2, `${took}ms の間に、10ms ごとのタイマーが ${ticks} 回しか動きませんでした（メインのスレッドで計算していませんか）`);
+});
+
+test(&#x27;Worker の中で例外が起きたら、その例外で失敗する&#x27;, async () =&gt; {
+  await assert.rejects(countPrimesInWorker(10, 1), { name: &#x27;RangeError&#x27;, message: &#x27;範囲が正しくありません: 10〜1&#x27; });
+});</pre></div>
+</article>
+</section>
+  </main>
+</div>
+
+<script src="../../../html-assets/course.js"></script>
+<script src="../../../html-assets/js-lab.js"></script>
+<script src="ch13.js"></script>
+</body>
+</html>

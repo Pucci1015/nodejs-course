@@ -1,0 +1,2750 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<!-- この HTML は ch12-async の README.md・exercises・solutions・samples から作ったものです。
+     中身を直すときは、まず Markdown とコードを直し、HTML にも同じ変更を入れてください（html/README.md）。
+     共通の見た目と動きは ../../../html-assets/、この章だけのものは ch12.css・ch12.js にあります。 -->
+<title>第12章 非同期処理</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+JP:wght@400;500;700&family=JetBrains+Mono:wght@400;600&display=swap">
+
+<link rel="stylesheet" href="../../../html-assets/course.css">
+<link rel="stylesheet" href="ch12.css">
+</head>
+<body>
+<header class="top">
+  <div class="top-inner">
+    <div class="crumb">第3部 モダン JavaScript と Node.js の基礎 ／ ch12-async</div>
+    <div class="title-row">
+      <h1>第12章 非同期処理</h1>
+      <div class="progress" title="「やった」「できた」に付けた印の数（このブラウザにだけ保存されます）">
+        <span class="bar"><i id="prog-bar"></i></span><span id="prog-text">0 / 0</span>
+      </div>
+    </div>
+    <nav class="tabs" aria-label="ページの切り替え">
+      <a href="#text" data-tab="text">本文</a>
+      <a href="#exercises" data-tab="exercises">練習問題と解答</a>
+      <a href="#samples" data-tab="samples">サンプルのコード</a>
+    </nav>
+  </div>
+</header>
+
+<div class="wrap">
+  <div class="toc-col">
+    <button class="btn toc-toggle" id="toc-toggle" aria-expanded="false" aria-controls="toc">目次を開く</button>
+    <nav class="toc" id="toc" aria-label="目次"><ol id="toc-list"></ol></nav>
+  </div>
+  <main>
+<section class="view" id="view-text" data-view="text">
+<article>
+<h2 id="intro" data-toc="はじめに">はじめに</h2>
+<p class="lead">Node.js のプログラムは、ファイルを読む、データベースに問い合わせる、別のサーバに HTTP のリクエストを送る、といった<strong>待ち時間のある処理</strong>だらけです。Node.js では、待っている間にプログラムを止めず、終わったら続きを実行する<strong>非同期</strong>の書き方をします。
+この章では、非同期の書き方が「コールバック → Promise → async/await」と移り変わった理由をたどり、失敗の扱い、複数の処理を同時に待つ方法、待つのをやめる方法までを身につけます。第2部 第10章の練習問題で見た「1つのリクエストの例外でサーバが止まる」「待っている間に別のリクエストが割り込む」問題を、async/await で書いたときにどうなるかも、ここで分かります。</p>
+<div class="tbl"><table><tr><th>項目</th><th>内容</th></tr><tr><td>所要時間の目安</td><td>4〜5時間</td></tr><tr><td>前提</td><td>第11章（関数、クロージャ、エラー処理）</td></tr><tr><td>この章のゴール</td><td>コールバック・Promise・async/await の関係を説明できる / 失敗を取りこぼさずに受け取れる / 直列と並行を使い分け、時間を見積もれる / <code>Promise.all</code>・<code>allSettled</code>・<code>race</code>・<code>any</code> を使い分けられる / ループの中の <code>await</code> の落とし穴を避けられる / <code>AbortSignal</code> で待つのをやめられる</td></tr></table></div>
+<div class="tbl"><table><tr><th>フォルダ</th><th>中身</th></tr><tr><td><a href="#samples">samples/</a></td><td>本文で書くプログラムの完成形と、Promise・unhandled rejection・AbortController をまとめて確かめるプログラム</td></tr><tr><td><a href="#exercises">exercises/</a></td><td>練習問題</td></tr><tr><td><a href="#exercises">solutions/</a></td><td>模範解答</td></tr></table></div>
+<div class="note">
+<span class="note-title">このページの使い方</span>
+<ul>
+<li>このページは、章の <code>README.md</code>・練習問題・模範解答・サンプルを1つにまとめ、<strong>動く図</strong>、<strong>試せる部品</strong>、<strong>実行結果の再生</strong>を足したものです。黒い枠の「ターミナル」は、<b>▶ 動かす</b>を押すと、コマンドを打って結果が出る様子を再生します。本物ではないので、<strong>実際の Mac のターミナルでも必ず打ってください</strong>。</li>
+<li>「手を動かす」と練習問題には印（<b>やった</b> / <b>できた</b>）を付けられます。印はこのブラウザにだけ保存されます。</li>
+<li>「式と結果」の表は、<b>予想してから押す</b>で結果が出ます。先に自分で予想するか、REPL に打ってから押してください。</li>
+<li>点線が付いた語に触れると、短い説明が出ます。上のタブの「用語集」で一覧を見られます。</li>
+<li>広い画面では、タブの右の<b>本文と並べて見る</b>で、左に本文、右に練習問題を並べられます。</li>
+</ul>
+</div>
+<div class="note tip"><span class="note-title">読み方</span><ul><li>この章のコマンドは、すべて <code>~/dev/part03/ch12-async/</code> で実行します。第11章の最初に、第3部のフォルダを丸ごと <code>~/dev/part03</code> にコピーしてあるので、移動するだけです。
+<pre class="code sh">$ cd ~/dev/part03/ch12-async</pre>
+<p>第11章をまだやっていないときは、第11章の「読み方」のコピーを先に行ってください。</p></li><li>「<strong>手を動かす</strong>」の所は、新しいファイルに書いて動かすか、REPL に打ってください。ファイルの完成形は <code>samples/</code> にあります。「中身は読まなくてよい」と書いたサンプルは、動かして結果を見るだけで十分です。</li><li>時間の表示（<code>300ms</code> など）は、この教材の作成時に Node.js 26 で実行したものです。数ミリ秒の違いは毎回出ます。</li></ul></div>
+<h3 id="later">この章で学ぶことを、後でどこで使うか</h3>
+<div class="tbl"><table><tr><th>この章で学ぶこと</th><th>後で使う場面</th></tr><tr><td>コールバックと Promise（2〜3節）</td><td>第14章・第15章で Node.js の API（<code>fs</code>・<code>stream</code>・<code>events</code>）を使うとき</td></tr><tr><td>async/await と try/catch（4〜5節）</td><td>第4部・第5部のサーバのほぼすべての処理（ファイル、データベース、他の API）</td></tr><tr><td>unhandled rejection（5節）</td><td>第4部・第5部で「1つのリクエストの失敗でサーバ全体が止まる」のを防ぐとき</td></tr><tr><td>直列と並行、<code>Promise.all</code>（6〜7節）</td><td>第5部の API で、複数のデータをまとめて取るとき。第8部の React で API を呼ぶとき</td></tr><tr><td><code>AbortSignal</code>（8節）</td><td>第4部のタイムアウト、第8部で画面を離れたときに通信をやめるとき</td></tr></table></div>
+<h2 id="s1" data-toc="1. なぜ非同期なのか">1. なぜ非同期なのか</h2>
+<h3 id="s1-1">1.1 待ち時間の長さ</h3>
+<p>コンピュータの中の処理の速さを比べると、「待つ」ことの重さが分かります（数字はおおよその桁です）。</p>
+<div class="tbl"><table><tr><th>処理</th><th>かかる時間の目安</th></tr><tr><td>変数の足し算</td><td>1ナノ秒より短い</td></tr><tr><td>メモリから読む</td><td>100ナノ秒</td></tr><tr><td>SSD から 4KB を読む</td><td>数十〜100マイクロ秒</td></tr><tr><td>同じ Mac の中の HTTP のやり取り（第2部）</td><td>0.1〜1ミリ秒</td></tr><tr><td>日本国内のサーバとの往復</td><td>10〜30ミリ秒</td></tr><tr><td>海外のサーバとの往復</td><td>100〜300ミリ秒</td></tr></table></div>
+<p>足し算1回を1秒に引き伸ばすと、海外のサーバとの往復は<strong>数年</strong>にあたります。その間、プログラムが何もせずに待っているのはもったいない、というのが非同期の出発点です。</p>
+<h3 id="s1-2">1.2 Node.js と Flask の違い</h3>
+<p>Flask は <strong>WSGI</strong>（Python の Web アプリと、それを動かすサーバをつなぐ決まり）の上で動きます。WSGI のサーバは、1つのリクエストを1つの<strong>スレッド</strong>（プログラムの中で、命令を順に実行していく流れ。1つのプログラムが複数持てる）か<strong>プロセス</strong>（動いているプログラム1つ1つ）に担当させます。データベースの結果を待っている間、そのスレッドは止まっていますが、他のリクエストは別のスレッドが処理します。</p>
+<p>Node.js は、JavaScript を実行するスレッドが<strong>1つだけ</strong>です。そこで、待ち時間のある処理は「始めるだけ」にして、終わったら知らせてもらい、その間に他のリクエストの処理を進めます。</p>
+<pre class="code js">const text = fs.readFileSync(&#x27;big.txt&#x27;, &#x27;utf8&#x27;); // 同期: 読み終わるまで、このスレッドは何もできない
+fs.readFile(&#x27;big.txt&#x27;, &#x27;utf8&#x27;, (err, text) =&gt; { ... }); // 非同期: 読み始めるだけで、すぐ次の行へ進む</pre>
+<p>サーバで同期の関数を使うと、1人のリクエストのためにファイルを読んでいる間、<strong>他のすべての利用者が待たされます</strong>。この仕組み（イベントループ）は第13章で詳しく見ます。この章では、非同期の処理をどう<strong>書く</strong>かに集中します。</p>
+<h2 id="s2" data-toc="2. コールバック">2. コールバック</h2>
+<h3 id="s2-1">2.1 エラーファーストのコールバック</h3>
+<p>Node.js の古い API は、最後の引数に<strong>コールバック</strong>（終わったら呼んでもらう関数）を渡します。コールバックは <code>(err, 結果)</code> の順で呼ばれます（<strong>エラーファースト</strong>）。</p>
+<div class="try" id="try-s2-1"><p><span class="hands">手を動かす</span><code>read-callback.mjs</code> を作り、次のように書いて実行します（完成形は <a href="#f-samples-read-callback-mjs">samples/read-callback.mjs</a>）。<code>fs.readFile(ファイル名, &#x27;utf8&#x27;, コールバック)</code> は、ファイルを文字列として読む関数です。</p><label class="check"><input type="checkbox" data-done="s2-1">やった</label></div>
+<pre class="code js">import fs from &#x27;node:fs&#x27;;
+
+console.log(&#x27;1. 読み始める&#x27;);
+
+fs.readFile(&#x27;README.md&#x27;, &#x27;utf8&#x27;, (err, text) =&gt; {
+  if (err) {
+    console.log(&#x27;読めませんでした:&#x27;, err.code);
+    return;
+  }
+  console.log(`3. README.md は ${text.length} 文字`);
+});
+
+fs.readFile(&#x27;no-such-file.txt&#x27;, &#x27;utf8&#x27;, (err, text) =&gt; {
+  if (err) {
+    console.log(&#x27;3. no-such-file.txt は読めませんでした:&#x27;, err.code);
+    return;
+  }
+  console.log(text);
+});
+
+console.log(&#x27;2. readFile の次の行（読み終わるのを待たない）&#x27;);</pre>
+<div class="sim" data-sim="te-s2-1-1"></div>
+<p><code>2.</code> が、ファイルの中身（<code>3.</code>）より先に表示されました。<code>readFile</code> は「読み始める」だけで、読み終わるのを待たずに次の行へ進むからです。<code>ENOENT</code> は「そのファイルはありません」という意味のエラーコードです（文字数は、README を直すと変わります）。</p>
+<p>もう少し長い例を動かしてみます（中身は読まなくてよい）。</p>
+<div class="sim" data-sim="te-s2-1-2"></div>
+<ul><li><code>readFile</code> を呼んだ直後の行（2）が、結果（A・B）より先に表示されます。</li><li>先に呼んだ (A) より、後に呼んだ (B) が先に終わりました。<strong>非同期の処理は、呼んだ順に終わるとは限りません</strong>。</li><li>失敗しても例外は投げられず、<code>err</code> に入ってきます。<code>if (err)</code> を書き忘れると、失敗に気付けません。</li></ul>
+<h3 id="s2-2">2.2 コールバック地獄</h3>
+<p>処理をつなげるたびに、コールバックの中にコールバックを書くことになります。</p>
+<pre class="code js">fs.readFile(src, &#x27;utf8&#x27;, (err, text) =&gt; {
+  if (err) return done(err);
+  fs.mkdir(work, { recursive: true }, (err) =&gt; {
+    if (err) return done(err);
+    fs.writeFile(dest, text.toUpperCase(), (err) =&gt; {
+      if (err) return done(err);
+      fs.stat(dest, (err, stat) =&gt; {
+        if (err) return done(err);
+        done(null, stat.size);
+      });
+    });
+  });
+});</pre>
+<p>右へ右へと深くなり（<strong>コールバック地獄</strong>）、すべての段で <code>if (err) return done(err)</code> を書く必要があります。さらに、「コールバックを2回呼んでしまう」「1回も呼ばない」というバグも起きやすい形です。</p>
+<h2 id="s3" data-toc="3. Promise">3. Promise</h2>
+<h3 id="s3-1">3.1 後で結果が入る箱</h3>
+<p><strong>Promise</strong> は、「まだ終わっていない処理の結果」を表すオブジェクトです。3つの状態のどれかにあります。</p>
+<div class="tbl"><table><tr><th>状態</th><th>意味</th></tr><tr><td>pending（待機中）</td><td>まだ終わっていない</td></tr><tr><td>fulfilled（成功）</td><td>値が入った</td></tr><tr><td>rejected（失敗）</td><td>エラーが入った</td></tr></table></div>
+<div class="fig" id="state-lab">
+  <div class="fig-title">試す: Promise の状態は、一度決まったら変わらない</div>
+<pre class="code js" data-cap="この実験で使うコード">const p = new Promise((resolve, reject) => {
+  // 下のボタンで、resolve か reject を呼ぶ
+});
+p.then((v) => console.log('then:', v)).catch((err) => console.log('catch:', err.message));</pre>
+  <div class="row">
+    <button class="btn" data-st="new">新しく作る</button>
+    <button class="chip" data-st="resolve">resolve('結果')</button>
+    <button class="chip" data-st="reject">reject(new Error('失敗'))</button>
+  </div>
+  <div class="st-box" id="st-box"><span class="st-badge" id="st-badge">pending</span><span id="st-val"></span></div>
+  <div class="cl-log" id="st-log" aria-live="polite"></div>
+</div>
+<p>一度 fulfilled か rejected になったら、もう変わりません。</p>
+<p>Promise の動きをまとめて確かめるサンプルです（中身は読まなくてよい）。3節と4節の結果が順に表示されます。</p>
+<div class="sim" data-sim="te-s3-1-1"></div>
+<h3 id="s3-2">3.2 then と catch</h3>
+<pre class="code js">delay(10, &#x27;こんにちは&#x27;)
+  .then((text) =&gt; text.length)          // 値を返す → 次の then に渡る
+  .then((n) =&gt; delay(10, n * 2))        // Promise を返す → それが終わるのを待ってから次へ
+  .catch((err) =&gt; &#x27;代わりの値&#x27;)          // どこかで失敗したら、ここまで飛ぶ
+  .finally(() =&gt; console.log(&#x27;後片付け&#x27;));</pre>
+<pre class="code sh">== 3. 失敗は catch まで飛ぶ（途中の then は飛ばされる）==
+  catch: ネットワークが切れた
+  その後の then: 代わりの値
+  finally: 成功でも失敗でも実行</pre>
+<p><code>then</code> は<strong>新しい Promise を返す</strong>ので、つなげて書けます。コールバック地獄の入れ子が、縦の1列になります。エラーは途中の <code>then</code> を飛ばして <code>catch</code> まで届くので、エラーの処理を1か所にまとめられます。</p>
+<h3 id="s3-3">3.3 Promise を作る</h3>
+<pre class="code js">function delay(ms, value) {
+  return new Promise((resolve) =&gt; setTimeout(() =&gt; resolve(value), ms));
+}</pre>
+<p><code>new Promise</code> に渡す関数は、<code>resolve</code>（成功させる）と <code>reject</code>（失敗させる）を受け取ります。この関数は<strong>すぐに</strong>（同期的に）実行され、<code>resolve</code> や <code>reject</code> は<strong>最初の1回だけ</strong>が有効です（2回呼んでも無視されるので、コールバックの「2回呼ぶ」バグが起きません）。</p>
+<p><code>setTimeout(関数, ms)</code> は、<code>ms</code> ミリ秒たったら関数を呼ぶ関数です。上の <code>delay</code> は、「<code>ms</code> ミリ秒たったら <code>value</code> で成功する Promise」を返します。</p>
+<div class="try" id="try-s3-3"><p><span class="hands">手を動かす</span><code>delay.mjs</code> を作り、次のように書いて実行します（完成形は <a href="#f-samples-delay-mjs">samples/delay.mjs</a>）。3.2節の <code>then</code> と <code>catch</code> を、自分で確かめます。</p><label class="check"><input type="checkbox" data-done="s3-3">やった</label></div>
+<pre class="code js">function delay(ms, value) {
+  return new Promise((resolve) =&gt; setTimeout(() =&gt; resolve(value), ms));
+}
+
+function delayFail(ms, message) {
+  return new Promise((resolve, reject) =&gt; setTimeout(() =&gt; reject(new Error(message)), ms));
+}
+
+const p = delay(500, &#x27;こんにちは&#x27;);
+console.log(&#x27;作った直後:&#x27;, p);
+
+p.then((text) =&gt; {
+  console.log(&#x27;500ms 後:&#x27;, text);
+  return text.length;
+})
+  .then((n) =&gt; {
+    console.log(&#x27;文字数:&#x27;, n);
+    return delayFail(100, &#x27;わざと失敗&#x27;);
+  })
+  .then(() =&gt; {
+    console.log(&#x27;ここは表示されない（前で失敗したので飛ばされる）&#x27;);
+  })
+  .catch((err) =&gt; {
+    console.log(&#x27;catch:&#x27;, err.message);
+  })
+  .finally(() =&gt; {
+    console.log(&#x27;finally: 成功でも失敗でも実行&#x27;);
+  });</pre>
+<div class="sim" data-sim="te-s3-3-1"></div>
+<div class="fig">
+  <div class="fig-title">試す: delay.mjs をこのページで動かす</div>
+  <p class="fig-note">本文のコードがそのまま入っています。▶ 動かす で、ブラウザの中で本当に動かします。<code>delayFail(100, 'わざと失敗')</code> を <code>delay(100)</code> に書き換えて、もう一度動かしてみてください。</p>
+  <div class="runner" data-name="delay.mjs"><textarea aria-label="delay.mjs のコード">function delay(ms, value) {
+  return new Promise((resolve) =&gt; setTimeout(() =&gt; resolve(value), ms));
+}
+
+function delayFail(ms, message) {
+  return new Promise((resolve, reject) =&gt; setTimeout(() =&gt; reject(new Error(message)), ms));
+}
+
+const p = delay(500, 'こんにちは');
+console.log('作った直後:', p);
+
+p.then((text) =&gt; {
+  console.log('500ms 後:', text);
+  return text.length;
+})
+  .then((n) =&gt; {
+    console.log('文字数:', n);
+    return delayFail(100, 'わざと失敗');
+  })
+  .then(() =&gt; {
+    console.log('ここは表示されない（前で失敗したので飛ばされる）');
+  })
+  .catch((err) =&gt; {
+    console.log('catch:', err.message);
+  })
+  .finally(() =&gt; {
+    console.log('finally: 成功でも失敗でも実行');
+  });</textarea></div>
+</div>
+<p><code>delayFail</code> の行を <code>delay(100)</code> に変えて、もう一度実行してみてください。今度は「ここは表示されない」が表示され、<code>catch:</code> は表示されません。</p>
+<p>コールバックの関数は、<code>util.promisify</code> で Promise を返す関数に変えられます。<code>fs</code> のように、<code>fs/promises</code>（<code>fs.promises</code>）として最初から Promise 版が用意されているものもあります（第15章）。</p>
+<pre class="code js">import { promisify } from &#x27;node:util&#x27;;
+const readFile = promisify(fs.readFile);</pre>
+<h3 id="s3-4">3.4 then のコールバックは、いつ呼ばれるか</h3>
+<pre class="code sh">== 5. new Promise の中の同期の処理は、すぐに実行される ==
+  (1) new Promise の前
+  (2) new Promise に渡した関数の中（すぐ実行される）
+  (3) new Promise の後
+  (4) then の中: 済み（すでに resolve 済みでも、次の機会まで待つ）</pre>
+<p>Promise がすでに成功していても、<code>then</code> のコールバックは<strong>今実行しているコードが終わってから</strong>呼ばれます。これは「コールバックが、あるときは同期で、あるときは非同期で呼ばれる」ことによる混乱を防ぐための決まりです。この「次の機会」が何なのか（<strong>マイクロタスク</strong>）は、第13章で説明します。今は「今実行しているコードが終わった直後」とだけ覚えておけば十分です。</p>
+<h2 id="s4" data-toc="4. async / await">4. async / await</h2>
+<h3 id="s4-1">4.1 同期のように書ける</h3>
+<p><strong><code>async</code> 関数</strong>の中では、<strong><code>await</code></strong> で Promise の結果を待てます。</p>
+<pre class="code js">async function copyUpperCaseAsync(src, dest) {
+  const text = await readFile(src, &#x27;utf8&#x27;);
+  await fs.promises.mkdir(work, { recursive: true });
+  await fs.promises.writeFile(dest, text.toUpperCase());
+  const stat = await fs.promises.stat(dest);
+  return stat.size;
+}</pre>
+<p>2.2節のコールバック地獄と同じ処理が、上から下へ読めるようになりました。<code>await</code> は「この Promise が終わるまで、<strong>この関数の続き</strong>を後回しにする」という意味で、スレッドを止めるわけではありません。待っている間、Node.js は他の処理を進めます。</p>
+<div class="try" id="try-s4-1"><p><span class="hands">手を動かす</span>3.3節の <code>delay.mjs</code> を、async/await で書き直します。<code>delay-await.mjs</code> を作り、<code>delay</code> と <code>delayFail</code> の2つの関数はそのままコピーして、その下を次のように書きます（完成形は <a href="#f-samples-delay-await-mjs">samples/delay-await.mjs</a>）。</p><label class="check"><input type="checkbox" data-done="s4-1">やった</label></div>
+<pre class="code js">async function main() {
+  try {
+    const text = await delay(500, &#x27;こんにちは&#x27;);
+    console.log(&#x27;500ms 後:&#x27;, text);
+    console.log(&#x27;文字数:&#x27;, text.length);
+    await delayFail(100, &#x27;わざと失敗&#x27;);
+    console.log(&#x27;ここは表示されない&#x27;);
+  } catch (err) {
+    console.log(&#x27;catch:&#x27;, err.message);
+  } finally {
+    console.log(&#x27;finally: 成功でも失敗でも実行&#x27;);
+  }
+  return &#x27;main の戻り値&#x27;;
+}
+
+const result = main();
+console.log(&#x27;main() の戻り値:&#x27;, result);
+console.log(&#x27;await すると:&#x27;, await result);</pre>
+<div class="sim" data-sim="te-s4-1-1"></div>
+<div class="fig">
+  <div class="fig-title">試す: delay-await.mjs をこのページで動かす</div>
+  <p class="fig-note"><code>await delayFail(…)</code> の行を消したり、<code>try</code> を外したりして、表示がどう変わるか試してください。</p>
+  <div class="runner" data-name="delay-await.mjs"><textarea aria-label="delay-await.mjs のコード">function delay(ms, value) {
+  return new Promise((resolve) =&gt; setTimeout(() =&gt; resolve(value), ms));
+}
+
+function delayFail(ms, message) {
+  return new Promise((resolve, reject) =&gt; setTimeout(() =&gt; reject(new Error(message)), ms));
+}
+
+async function main() {
+  try {
+    const text = await delay(500, 'こんにちは');
+    console.log('500ms 後:', text);
+    console.log('文字数:', text.length);
+    await delayFail(100, 'わざと失敗');
+    console.log('ここは表示されない');
+  } catch (err) {
+    console.log('catch:', err.message);
+  } finally {
+    console.log('finally: 成功でも失敗でも実行');
+  }
+  return 'main の戻り値';
+}
+
+const result = main();
+console.log('main() の戻り値:', result);
+console.log('await すると:', await result);</textarea></div>
+</div>
+<p><code>then</code> のつながりが、ふつうの <code>try</code>/<code>catch</code>/<code>finally</code> になりました。<code>main()</code> が <code>&#x27;main の戻り値&#x27;</code> ではなく Promise を返していることにも注目してください（次の4.2節）。</p>
+<h3 id="s4-2">4.2 async 関数は必ず Promise を返す</h3>
+<pre class="code sh">== 4. async 関数は、必ず Promise を返す ==
+  getUser(1) の戻り値: Promise { &lt;pending&gt; }
+  await した値: { id: 1, name: &#x27;alice&#x27; }
+  try/catch で受け取れる: RangeError: id が正しくありません: 0</pre>
+<div class="tbl"><table><tr><th>async 関数の中で</th><th>返した Promise は</th></tr><tr><td><code>return 値</code></td><td>その値で fulfilled</td></tr><tr><td><code>throw err</code>（または、<code>await</code> した Promise が失敗）</td><td><code>err</code> で rejected</td></tr></table></div>
+<p><code>await</code> した Promise が失敗すると、その場所で例外が投げられたのと同じになり、<strong>ふつうの <code>try</code>/<code>catch</code> で受け取れます</strong>。</p>
+<h3 id="s4-3">4.3 トップレベル await</h3>
+<p>ES Modules（<code>.mjs</code>）では、関数の外でも <code>await</code> を使えます（<strong>トップレベル await</strong>）。上の <code>delay-await.mjs</code> の最後の行も、関数の外の <code>await</code> です。この章のサンプルは、これを使っています。CommonJS（第14章）では使えません。REPL でも、<code>await</code> をそのまま打てます。</p>
+<h2 id="s5" data-toc="5. 失敗を取りこぼさない">5. 失敗を取りこぼさない</h2>
+<h3 id="s5-1">5.1 unhandled rejection</h3>
+<p>失敗した Promise を、誰も <code>catch</code> も <code>await</code> もしないと、<strong>unhandled rejection</strong>（処理されなかった失敗）になります。今の Node.js は、<strong>既定でプロセスを終了します</strong>。</p>
+<p>次のサンプルで確かめます（中身は読まなくてよい）。引数の数字（1〜4）で、場面を選びます。<code>echo $?</code> は、直前のコマンドの<strong>終了コード</strong>を表示するコマンドです（0 なら正常、それ以外なら異常終了）。</p>
+<div class="sim" data-sim="te-s5-1-1"></div>
+<p>100ミリ秒後に表示するはずだった「この行は表示されるか？」は表示されませんでした。サーバなら、1つのリクエストの中で await し忘れた1行のせいで、<strong>サーバ全体が止まります</strong>（第2部 第10章の練習問題6で、存在しない番号で例外を起こしてサーバが止まったのと同じ結果です）。</p>
+<div class="note"><p>Node.js 14 までは、警告を表示するだけで動き続けていました（15 から終了するように変わりました）。古い記事の説明と動きが違うことがあるので、注意してください。</p></div>
+<h3 id="s5-2">5.2 よくある取りこぼし</h3>
+<pre class="code js">try {
+  saveLog(&#x27;ログイン&#x27;);   // await が無い → try を抜けた後で失敗する
+} catch (err) {
+  // ここには来ない
+}</pre>
+<p><code>try</code>/<code>catch</code> が受け取れるのは、<code>try</code> の中で<strong>同期的に投げられた例外</strong>と、<strong><code>await</code> した Promise の失敗</strong>だけです。<code>await</code> を書き忘れると、失敗は <code>try</code> の外で起きます（<code>node samples/unhandled-demo.mjs 2</code>）。</p>
+<div class="tbl"><table><tr><th>書き方</th><th>失敗を受け取れるか</th></tr><tr><td><code>await saveLog()</code> を <code>try</code> の中で</td><td>受け取れる</td></tr><tr><td><code>saveLog().catch((err) =&gt; ...)</code></td><td>受け取れる</td></tr><tr><td><code>saveLog()</code> だけ</td><td>受け取れない（unhandled rejection）</td></tr><tr><td><code>const p = saveLog();</code> → 後で <code>p.catch(...)</code></td><td>失敗した時点で <code>catch</code> が無いと、間に合わない（<code>node samples/unhandled-demo.mjs 3</code>）</td></tr><tr><td><code>return saveLog()</code>（async 関数の中で）</td><td>呼んだ側が await すれば受け取れる</td></tr></table></div>
+<p>「結果を待たなくてよい処理」（ログを送る、通知を出す）でも、<strong>失敗を受け取る <code>catch</code> は必ず付けます</strong>。typescript-eslint（TypeScript のコードを ESLint で調べるための道具）の <code>no-floating-promises</code> というルール（第7部・第11部）を使うと、await し忘れを自動で見つけられます。</p>
+<h3 id="s5-3">5.3 最後の砦</h3>
+<pre class="code js">process.on(&#x27;unhandledRejection&#x27;, (reason) =&gt; {
+  console.error(&#x27;[unhandledRejection]&#x27;, reason);
+  process.exitCode = 1;
+});</pre>
+<p><code>unhandledRejection</code> のイベントでログを残せます（<code>node samples/unhandled-demo.mjs 4</code>）。ただし、ここに来た時点で「どこかの処理が途中で失敗したまま」なので、<strong>動き続けるのは危険</strong>です。本番では、ログを送ってからプロセスを終了し、プロセスを管理する仕組み（第12部）に再起動させるのが一般的です。これは<strong>取りこぼしを直すための記録</strong>であって、エラーを処理する場所ではありません。</p>
+<h2 id="s6" data-toc="6. 順番に待つか、同時に待つか">6. 順番に待つか、同時に待つか</h2>
+<h3 id="s6-1">6.1 直列と並行</h3>
+<div class="try" id="try-s6-1"><p><span class="hands">手を動かす</span><code>timing.mjs</code> を作り、次のように書いて実行します（完成形は <a href="#f-samples-timing-mjs">samples/timing.mjs</a>）。<code>fakeFetch</code> は「ユーザーを取ってくる」などの、時間のかかる処理の代わりです。<code>Date.now()</code> は、今の時刻をミリ秒で返します。</p><label class="check"><input type="checkbox" data-done="s6-1">やった</label></div>
+<pre class="code js">function delay(ms, value) {
+  return new Promise((resolve) =&gt; setTimeout(() =&gt; resolve(value), ms));
+}
+
+function fakeFetch(name, ms) {
+  return delay(ms, `${name}の結果`);
+}
+
+// 1. 順番に await する（直列）
+let start = Date.now();
+const user = await fakeFetch(&#x27;ユーザー&#x27;, 300);
+const tasks = await fakeFetch(&#x27;タスク&#x27;, 200);
+const notices = await fakeFetch(&#x27;通知&#x27;, 100);
+console.log(&#x27;直列:&#x27;, user, tasks, notices, `${Date.now() - start}ms`);
+
+// 2. 先に全部始めてから、まとめて待つ（並行）
+start = Date.now();
+const results = await Promise.all([
+  fakeFetch(&#x27;ユーザー&#x27;, 300),
+  fakeFetch(&#x27;タスク&#x27;, 200),
+  fakeFetch(&#x27;通知&#x27;, 100),
+]);
+console.log(&#x27;並行:&#x27;, results, `${Date.now() - start}ms`);</pre>
+<div class="sim" data-sim="te-s6-1-1"></div>
+<div class="fig">
+  <div class="fig-title">試す: timing.mjs をこのページで動かす</div>
+  <p class="fig-note">時間は毎回少し違います。並行の側で、3つの <code>fakeFetch</code> の時間を変えて、合計の時間がどれで決まるか確かめてください。</p>
+  <div class="runner" data-name="timing.mjs"><textarea aria-label="timing.mjs のコード">function delay(ms, value) {
+  return new Promise((resolve) =&gt; setTimeout(() =&gt; resolve(value), ms));
+}
+
+function fakeFetch(name, ms) {
+  return delay(ms, `${name}の結果`);
+}
+
+// 1. 順番に await する（直列）
+let start = Date.now();
+const user = await fakeFetch('ユーザー', 300);
+const tasks = await fakeFetch('タスク', 200);
+const notices = await fakeFetch('通知', 100);
+console.log('直列:', user, tasks, notices, `${Date.now() - start}ms`);
+
+// 2. 先に全部始めてから、まとめて待つ（並行）
+start = Date.now();
+const results = await Promise.all([
+  fakeFetch('ユーザー', 300),
+  fakeFetch('タスク', 200),
+  fakeFetch('通知', 100),
+]);
+console.log('並行:', results, `${Date.now() - start}ms`);</textarea></div>
+</div>
+<p>3つの処理（300ms・200ms・100ms）を順番に <code>await</code> すると、合わせて600msかかります。<strong>互いに関係の無い処理</strong>なら、全部を先に始めてから待てば、いちばん長い300msで済みます。</p>
+<pre class="code js">// 直列: 1つ目が終わってから2つ目を始める
+const user = await getUser();
+const tasks = await getTasks();
+
+// 並行: 両方を始めてから、両方を待つ
+const [user, tasks] = await Promise.all([getUser(), getTasks()]);</pre>
+<p>ただし、<strong>2つ目が1つ目の結果を使う</strong>（ユーザーの ID でタスクを取る）なら、直列にするしかありません。</p>
+<p>Promise は<strong>作った時点で処理が始まっています</strong>。<code>await</code> は「結果を待つ」だけで、「始める」わけではありません。</p>
+<p>次の6.2節の4つの関数も含めて、まとめて確かめるサンプルがあります（中身は読まなくてよい）。</p>
+<pre class="code sh">$ node samples/timing-demo.mjs</pre>
+<h3 id="s6-2">6.2 Promise の組み合わせ方</h3>
+<div class="tbl"><table><tr><th>関数</th><th>結果</th><th>使いどころ</th></tr><tr><td><code>Promise.all(ps)</code></td><td>すべて成功したら、結果の配列（<strong>渡した順</strong>）。1つでも失敗したら、<strong>すぐに</strong>その失敗</td><td>すべて必要なもの（画面の表示に必要なデータ）</td></tr><tr><td><code>Promise.allSettled(ps)</code></td><td>すべて終わったら、<code>{ status, value }</code> か <code>{ status, reason }</code> の配列</td><td>一部が失敗してもよいもの（100件の通知を送って、失敗を数える）</td></tr><tr><td><code>Promise.race(ps)</code></td><td>最初に<strong>終わった</strong>もの（成功でも失敗でも）</td><td>タイムアウト（ただし今は 8節の <code>AbortSignal</code> を使う）</td></tr><tr><td><code>Promise.any(ps)</code></td><td>最初に<strong>成功した</strong>もの。全部失敗したら <code>AggregateError</code>（複数のエラーをまとめたエラー）</td><td>複数のミラー（同じファイルを置いた別々のサーバ）のどれかから取れればよいとき</td></tr></table></div>
+<div class="fig" id="combo-lab">
+  <div class="fig-title">試す: 4つの組み合わせ方と、直列の違いを時間で見る</div>
+  <p class="fig-note">3つの処理（ユーザー 300ms・タスク 200ms・通知 100ms）を、選んだ方法で待ちます。「失敗させる」に印を付けると、その処理は終わるときに失敗します。分かりやすいように、本当の時間より3倍ゆっくり動かしています（目盛りと表示は元の ms）。</p>
+  <div class="row" role="group" aria-label="待ち方" id="combo-modes">
+    <button class="btn" data-mode="serial">直列（await を3回）</button>
+    <button class="btn" data-mode="all" aria-pressed="true">Promise.all</button>
+    <button class="btn" data-mode="allSettled">Promise.allSettled</button>
+    <button class="btn" data-mode="race">Promise.race</button>
+    <button class="btn" data-mode="any">Promise.any</button>
+  </div>
+  <div class="row" style="margin-top:8px" id="combo-fails">
+    <label class="chk"><input type="checkbox" data-fail="0"> ユーザーを失敗させる</label>
+    <label class="chk"><input type="checkbox" data-fail="1" checked> タスクを失敗させる</label>
+    <label class="chk"><input type="checkbox" data-fail="2"> 通知を失敗させる</label>
+    <button class="btn primary" id="combo-run">▶ 動かす</button>
+  </div>
+  <div class="tl" id="combo-tl"></div>
+  <div class="verdict" id="combo-out" aria-live="polite"></div>
+</div>
+<div class="predict"><div class="predict-head"><span>式と結果（REPL に打って確かめる）</span><button type="button" class="btn reveal-all">結果をすべて見る</button></div><div class="tbl"><table><tr class="setup"><td colspan="2"><code>== 3. Promise.all は、1つでも失敗するとすぐに失敗する ==</code></td></tr><tr><td><code>  タスク は失敗</code></td><td><button type="button" class="reveal" aria-expanded="false">予想してから押す</button><code class="answer" hidden>101ms（他の処理の終わりを待たない）</code></td></tr></table></div></div>
+<p><code>Promise.all</code> が失敗で終わっても、<strong>他の処理が取り消されるわけではありません</strong>。ユーザーと通知の処理は、裏で最後まで動いています。本当にやめさせるには、8節の <code>AbortSignal</code> を使います。</p>
+<h2 id="s7" data-toc="7. ループと非同期">7. ループと非同期</h2>
+<h3 id="s7-1">7.1 forEach は await を待たない</h3>
+<div class="try" id="try-s7-1"><p><span class="hands">手を動かす</span><code>foreach-pitfall.mjs</code> を作り、次のように書いて実行します（完成形は <a href="#f-samples-foreach-pitfall-mjs">samples/foreach-pitfall.mjs</a>。2と3は、次の7.2節の正しい書き方です）。</p><label class="check"><input type="checkbox" data-done="s7-1">やった</label></div>
+<pre class="code js">function delay(ms, value) {
+  return new Promise((resolve) =&gt; setTimeout(() =&gt; resolve(value), ms));
+}
+
+const waits = [300, 100, 200];
+
+// 1. forEach に async 関数を渡す（間違い）
+const done1 = [];
+waits.forEach(async (ms) =&gt; {
+  await delay(ms);
+  done1.push(ms);
+});
+console.log(&#x27;forEach の直後:&#x27;, done1);
+await delay(400);
+console.log(&#x27;400ms 後:&#x27;, done1);
+
+// 2. for...of と await（1つずつ順番に）
+const done2 = [];
+let start = Date.now();
+for (const ms of waits) {
+  await delay(ms);
+  done2.push(ms);
+}
+console.log(&#x27;for...of:&#x27;, done2, `${Date.now() - start}ms`);
+
+// 3. map と Promise.all（全部を同時に）
+start = Date.now();
+const done3 = await Promise.all(waits.map((ms) =&gt; delay(ms, ms)));
+console.log(&#x27;Promise.all:&#x27;, done3, `${Date.now() - start}ms`);</pre>
+<div class="sim" data-sim="te-s7-1-1"></div>
+<div class="fig">
+  <div class="fig-title">試す: foreach-pitfall.mjs をこのページで動かす</div>
+  <p class="fig-note">1. の <code>forEach</code> の中に <code>if (ms === 100) throw new Error('100 で失敗');</code> を足して動かすと、失敗がだれにも受け取られない（unhandled rejection）ことも確かめられます。</p>
+  <div class="runner" data-name="foreach-pitfall.mjs"><textarea aria-label="foreach-pitfall.mjs のコード">function delay(ms, value) {
+  return new Promise((resolve) =&gt; setTimeout(() =&gt; resolve(value), ms));
+}
+
+const waits = [300, 100, 200];
+
+// 1. forEach に async 関数を渡す（間違い）
+const done1 = [];
+waits.forEach(async (ms) =&gt; {
+  await delay(ms);
+  done1.push(ms);
+});
+console.log('forEach の直後:', done1);
+await delay(400);
+console.log('400ms 後:', done1);
+
+// 2. for...of と await（1つずつ順番に）
+const done2 = [];
+let start = Date.now();
+for (const ms of waits) {
+  await delay(ms);
+  done2.push(ms);
+}
+console.log('for...of:', done2, `${Date.now() - start}ms`);
+
+// 3. map と Promise.all（全部を同時に）
+start = Date.now();
+const done3 = await Promise.all(waits.map((ms) =&gt; delay(ms, ms)));
+console.log('Promise.all:', done3, `${Date.now() - start}ms`);</textarea></div>
+</div>
+<p><code>forEach</code> は、渡された関数が返した Promise を<strong>捨てます</strong>。そのため、<code>forEach</code> の直後にはまだ何も終わっておらず、結果の順番も終わった順になり、途中の失敗は unhandled rejection になります。<code>map</code>・<code>filter</code>・<code>reduce</code> なども、同じく Promise を待ちません。</p>
+<pre class="code sh">== 4. filter に async 関数を渡す ==
+  filter(async): [3,1,2]（Promise はオブジェクトなので、常に truthy）</pre>
+<p>上は <code>node samples/foreach-demo.mjs</code> の結果の一部です（中身は読まなくてよい）。練習問題2は、この落とし穴で「合計が 0 円になる」バグです。</p>
+<h3 id="s7-2">7.2 正しい書き方</h3>
+<div class="tbl"><table><tr><th>目的</th><th>書き方</th><th>時間</th></tr><tr><td>1つずつ順番に（前の結果を使う、相手に負荷をかけない）</td><td><code>for (const id of ids) { await f(id); }</code></td><td>足し算（602ms）</td></tr><tr><td>すべて同時に</td><td><code>await Promise.all(ids.map((id) =&gt; f(id)))</code></td><td>いちばん長いもの（300ms）</td></tr><tr><td>同時に N 個まで</td><td>自分で書く（練習問題8）か、パッケージを使う</td><td>その間</td></tr></table></div>
+<p>1万件の URL を <code>Promise.all(urls.map(fetch))</code> で取りに行くと、1万個の接続を同時に開こうとして、相手のサーバにも自分の Mac にも大きな負荷がかかります。<strong>同時に動かす数を制限する</strong>のは、実際のアプリでとても大事です（練習問題8・9）。</p>
+<h2 id="s8" data-toc="8. 待つのをやめる">8. 待つのをやめる</h2>
+<h3 id="s8-1">8.1 AbortController と AbortSignal</h3>
+<p>ネットワークの相手が返事をしないと、<code>fetch</code> はいつまでも待ち続けることがあります。<strong><code>AbortSignal</code></strong> は「やめて」という合図を伝えるオブジェクトで、<code>fetch</code>、<code>fs</code> の多くの関数、<code>timers/promises</code> の <code>setTimeout</code> などが受け取れます。</p>
+<div class="try" id="try-s8-1"><p><span class="hands">手を動かす</span>REPL（<code>node</code> だけを打つ）で、次の2行を1行ずつ打ちます。<code>node:timers/promises</code> の <code>setTimeout(ms, value, { signal })</code> は、3.3節の <code>delay</code> と同じく「<code>ms</code> ミリ秒たったら <code>value</code> で成功する」Promise を返し、<code>signal</code> を受け取れます。</p><label class="check"><input type="checkbox" data-done="s8-1">やった</label></div>
+<div class="sim" data-sim="te-s8-1-1"></div>
+<div class="fig">
+  <div class="fig-title">試す: abort.mjs をこのページで動かす</div>
+  <p class="fig-note">ブラウザでは <code>node:timers/promises</code> を読めないので、同じ動きをする <code>sleep</code> を見えない所に用意してあります。<code>AbortSignal.timeout</code> と <code>AbortController</code> は、ブラウザにも Node.js にもある本物です。</p>
+  <div class="runner" data-name="abort.mjs"><textarea aria-label="abort.mjs のコード">const signal = AbortSignal.timeout(300); // 300ms でやめる合図。3000 に変えてみる
+try {
+  const text = await sleep(1000, '1秒たった', { signal });
+  console.log(text);
+} catch (err) {
+  console.log(`${err.name}: ${err.message}`);
+}
+
+const controller = new AbortController();
+setTimeout(() =&gt; controller.abort(), 150); // 150ms 後に、自分で「やめて」を出す
+try {
+  await sleep(1000, 'こちらも1秒', { signal: controller.signal });
+} catch (err) {
+  console.log(`${err.name}: ${err.message}`);
+}</textarea>
+  <script type="text/plain" class="prelude">// node:timers/promises の setTimeout と同じ動きをする sleep（このページで使うために用意したもの）
+function sleep(ms, value, { signal } = {}) {
+  return new Promise((resolve, reject) => {
+    let t;
+    const abort = () => { clearTimeout(t); const e = new Error('The operation was aborted'); e.name = 'AbortError'; e.cause = signal.reason; reject(e); };
+    if (signal?.aborted) return abort();
+    t = setTimeout(() => { signal?.removeEventListener('abort', abort); resolve(value); }, ms);
+    signal?.addEventListener('abort', abort, { once: true });
+  });
+}</script></div>
+</div>
+<p>1秒待つはずが、300ms で「やめた」という失敗になりました。<code>AbortSignal.timeout(300)</code> を <code>AbortSignal.timeout(3000)</code> に変えると、1秒後に <code>&#x27;1秒たった&#x27;</code> が表示されます。<code>{ setTimeout: sleep }</code> は、「<code>setTimeout</code> を <code>sleep</code> という名前で取り出す」という分割代入です（第11章6節。グローバルの <code>setTimeout</code> と名前がぶつからないようにするため）。</p>
+<p><code>fetch</code> でも同じように使えます。次のサンプルは、わざと遅いサーバ（127.0.0.1:9120）を中で起動し、それに <code>fetch</code> します（中身は読まなくてよい）。</p>
+<div class="sim" data-sim="te-s8-1-2"></div>
+<div class="tbl"><table><tr><th>作り方</th><th>用途</th></tr><tr><td><code>AbortSignal.timeout(ms)</code></td><td>決めた時間が過ぎたらやめる（<code>TimeoutError</code>）</td></tr><tr><td><code>const c = new AbortController(); c.signal</code> → <code>c.abort(理由)</code></td><td>好きなときにやめる（利用者のキャンセル、画面を離れたとき）</td></tr><tr><td><code>AbortSignal.any([s1, s2])</code></td><td>どれか1つがやめたら、やめる</td></tr></table></div>
+<p>1つの signal を複数の処理に渡せば、まとめてやめられます（<code>abort-demo.mjs</code> の3）。</p>
+<h3 id="s8-2">8.2 やめても、相手は処理を続けている</h3>
+<p>上の結果の最後の行に注意してください。クライアントが1000msの <code>fetch</code> をやめた後も、<strong>サーバは処理を最後まで続けています</strong>。クライアントがやめられるのは「待つこと」だけです。サーバに保存を頼んだ <code>POST</code> をタイムアウトでやめても、保存はされているかもしれません。だからこそ、送り直しには<strong>冪等性</strong>（何回送っても、1回送ったのと同じ結果になる性質）が必要でした（第2部 第10章6.2節と練習問題8）。</p>
+<h3 id="s8-3">8.3 自分の関数を signal に対応させる</h3>
+<pre class="code js">async function countdown(n, { signal } = {}) {
+  for (let i = n; i &gt; 0; i--) {
+    signal?.throwIfAborted();                  // やめる指示が出ていたら、理由を投げる
+    await sleep(100, undefined, { signal });   // 待っている途中でもやめられる
+  }
+}</pre>
+<p>長く動く関数は、<code>{ signal }</code> を受け取れるようにしておくと、呼ぶ側がやめさせられます。受け取った signal を、中で呼ぶ関数（<code>fetch</code> など）にもそのまま渡すのがコツです。</p>
+<h2 id="s9" data-toc="9. Python の asyncio との比較">9. Python の asyncio との比較</h2>
+<p>Python にも <code>async</code>/<code>await</code> があり、考え方はよく似ています。違いを知っておくと、混乱を避けられます。</p>
+<div class="tbl"><table><tr><th></th><th>Python（asyncio）</th><th>JavaScript</th></tr><tr><td>非同期の仕組み</td><td>使うかどうかを選ぶ（Flask は使わない）</td><td><strong>最初から全部が非同期</strong>（イベントループが常に動いている）</td></tr><tr><td><code>async</code> 関数を呼ぶと</td><td>コルーチン（途中で止めて後から再開できる関数の、実行の準備ができたもの）ができるだけで、<strong>まだ始まらない</strong>（<code>await</code> するか <code>create_task</code> で始まる）</td><td><strong>すぐに始まる</strong>（Promise が返る）</td></tr><tr><td>同時に待つ</td><td><code>asyncio.gather(...)</code></td><td><code>Promise.all(...)</code></td></tr><tr><td>タイムアウト</td><td><code>asyncio.timeout(...)</code>、<code>wait_for</code></td><td><code>AbortSignal.timeout(...)</code></td></tr><tr><td>取り消し</td><td><code>task.cancel()</code>（<code>CancelledError</code> が中に投げられる）</td><td><code>AbortController</code>（関数の側が signal を見て、自分でやめる）</td></tr><tr><td>await し忘れ</td><td>「coroutine was never awaited」の警告。処理は<strong>実行されない</strong></td><td>処理は<strong>実行される</strong>。失敗すると unhandled rejection</td></tr><tr><td>同期の重い処理</td><td>イベントループを止める（同じ）</td><td>イベントループを止める（第13章）</td></tr></table></div>
+<p>いちばん大きな違いは、<strong>JavaScript では呼んだ時点で処理が始まる</strong>ことです。Python の感覚で「<code>await</code> していないから実行されないはず」と思うと、思わぬ処理が裏で動きます。</p>
+<h2 id="summary" data-toc="まとめ">まとめ</h2>
+<ul><li>待ち時間のある処理は、待っている間に他のことができるよう非同期で書く。サーバで同期の関数を使うと、全員が待たされる。</li><li>コールバック → Promise → async/await の順に、書きやすく、間違えにくくなった。コールバックの API は <code>promisify</code> か <code>fs/promises</code> などで Promise にする。</li><li>async 関数は必ず Promise を返す。<code>await</code> した失敗は <code>try</code>/<code>catch</code> で受け取れる。</li><li><code>await</code> も <code>catch</code> もしない Promise の失敗は、unhandled rejection でプロセスを止める。結果を待たない処理にも <code>catch</code> を付ける。</li><li>関係の無い処理は <code>Promise.all</code> で並行にする。一部の失敗を許すなら <code>allSettled</code>。<code>all</code> が失敗しても他の処理は止まらない。</li><li><code>forEach</code>・<code>map</code>・<code>filter</code> は Promise を待たない。順番なら <code>for...of</code> + <code>await</code>、同時なら <code>Promise.all</code>、数を制限するなら自分で書く。</li><li><code>AbortSignal</code> で待つのをやめる。やめても相手は処理を続けているかもしれない。</li></ul>
+<h2 id="practice" data-toc="練習問題へ">練習問題</h2>
+<p><a href="#exercises">exercises/README.md</a> に9問あります（基本4問・応用3問・発展2問）。解答は <a href="#exercises">solutions/README.md</a> です。</p>
+<h2 id="refs" data-toc="参考資料">参考資料</h2>
+<ul><li>MDN「プロミスの使用」: <a href="https://developer.mozilla.org/ja/docs/Web/JavaScript/Guide/Using_promises" target="_blank" rel="noopener">https://developer.mozilla.org/ja/docs/Web/JavaScript/Guide/Using_promises</a></li><li>MDN「async function」: <a href="https://developer.mozilla.org/ja/docs/Web/JavaScript/Reference/Statements/async_function" target="_blank" rel="noopener">https://developer.mozilla.org/ja/docs/Web/JavaScript/Reference/Statements/async_function</a></li><li>MDN「Promise.all()」などの各ページ: <a href="https://developer.mozilla.org/ja/docs/Web/JavaScript/Reference/Global_Objects/Promise" target="_blank" rel="noopener">https://developer.mozilla.org/ja/docs/Web/JavaScript/Reference/Global_Objects/Promise</a></li><li>MDN「AbortSignal」: <a href="https://developer.mozilla.org/ja/docs/Web/API/AbortSignal" target="_blank" rel="noopener">https://developer.mozilla.org/ja/docs/Web/API/AbortSignal</a></li><li>Node.js「util.promisify」: <a href="https://nodejs.org/api/util.html#utilpromisifyoriginal" target="_blank" rel="noopener">https://nodejs.org/api/util.html#utilpromisifyoriginal</a></li><li>Node.js「Timers Promises API」: <a href="https://nodejs.org/api/timers.html#timers-promises-api" target="_blank" rel="noopener">https://nodejs.org/api/timers.html#timers-promises-api</a></li><li>Node.js「--unhandled-rejections」（unhandled rejection のときの動きを変えるオプション）: <a href="https://nodejs.org/api/cli.html#--unhandled-rejectionsmode" target="_blank" rel="noopener">https://nodejs.org/api/cli.html#--unhandled-rejectionsmode</a></li></ul>
+<div class="pager"><a href="../../ch11-js-refresher/html/index.html">← 前: 第11章 JavaScript 再入門</a><a href="../../ch13-event-loop/html/index.html">次: 第13章 イベントループ →</a></div>
+</article>
+</section>
+<section class="view" id="view-exercises" data-view="exercises" hidden>
+<article>
+<h2 id="ex-top" data-toc="問題の一覧">第12章 練習問題</h2>
+<p>本文（<a href="#text">../README.md</a>）の「手を動かす」を終えてから取り組んでください。模範解答は <a href="#exercises">../solutions/README.md</a> にあります。
+この練習問題は <code>~/dev/part03/ch12-async/exercises/</code> で行います。最初に <code>cd exercises</code> で移動してください（<code>cd ~/dev/part03/ch12-async/exercises</code> と打っても構いません）。</p>
+<div class="tbl"><table class="ex-table"><tr><th>問題</th><th>種類</th><th>テーマ</th><th>本文の節</th></tr><tr><td><a href="#ex1">1</a></td><td><span class="badge b-basic">基本</span></td><td>Promise を返す関数を作る</td><td>3, 4</td></tr><tr><td><a href="#ex2">2</a></td><td><span class="badge b-basic">基本</span></td><td>合計が 0 になるバグを直す</td><td>7</td></tr><tr><td><a href="#ex3">3</a></td><td><span class="badge b-basic">基本</span></td><td>直列・並行・allSettled で値段を集める</td><td>6, 7</td></tr><tr><td><a href="#ex4">4</a></td><td><span class="badge b-basic">基本</span></td><td>表示される順番を予想する（調べる問題）</td><td>3〜7</td></tr><tr><td><a href="#ex5">5</a></td><td><span class="badge b-app">応用</span></td><td><code>promisify</code> と <code>callbackify</code> を自分で作る</td><td>2〜4</td></tr><tr><td><a href="#ex6">6</a></td><td><span class="badge b-app">応用</span></td><td>非同期のバグを直す</td><td>5〜7</td></tr><tr><td><a href="#ex7">7</a></td><td><span class="badge b-app">応用</span></td><td>指数バックオフでやり直す <code>retry</code></td><td>5, 8</td></tr><tr><td><a href="#ex8">8</a></td><td><span class="badge b-adv">発展</span></td><td>同時に動かす数を制限する <code>mapLimit</code></td><td>6〜8</td></tr><tr><td><a href="#ex9">9</a></td><td><span class="badge b-adv">発展</span></td><td>調子の悪い API からまとめて取ってくる CLI</td><td>全体</td></tr></table></div>
+<p><strong>発展</strong>（8・9）は、少し長めの問題です。できなくても次の章に進んでかまいません。問題9 は、問題7と問題8で作った関数を使います。</p>
+<p>関数を作る問題は、<code>○○.mjs</code> の「ここを書く」を埋め、<code>node --test ○○.test.mjs</code> ですべてのテストが通れば完成です（第11章と同じです）。失敗したテストには、期待した値（expected）と実際の値（actual）が表示されます。テストのファイルも読んで、何を求められているかを確かめてください。</p>
+<h3 id="ex-check" data-toc="模範解答の確かめ方">模範解答の確かめ方</h3>
+<p>模範解答のテストは、<code>~/dev/part03/ch12-async/exercises</code> で次のように実行できます。<code>MODULE=ファイル</code> を前に付けると、テストが読み込むファイルを、自分のものから模範解答に切り替えられます。</p>
+<pre class="code sh">$ MODULE=../solutions/timers.mjs node --test timers.test.mjs
+$ MODULE=../solutions/total.mjs node --test total.test.mjs
+$ MODULE=../solutions/prices.mjs node --test prices.test.mjs
+$ MODULE=../solutions/promisify.mjs node --test promisify.test.mjs
+$ MODULE=../solutions/batch.mjs node --test batch.test.mjs
+$ MODULE=../solutions/retry.mjs node --test retry.test.mjs
+$ MODULE=../solutions/map-limit.mjs node --test map-limit.test.mjs
+$ TARGET=../solutions/fetch-all.mjs bash check-fetch-all.sh</pre>
+<div class="toolbar"><button class="btn" id="open-all">解答をすべて開く</button><button class="btn" id="close-all">解答をすべて閉じる</button></div>
+<div class="ex" id="ex1">
+<h3 data-toc="1 Promise を返す関数を作る"><span class="badge b-basic">基本</span>問題1 Promise を返す関数を作る<label class="check"><input type="checkbox" data-done="ex1">できた</label></h3>
+<div class="meta">本文 3, 4 ／ 使うファイル: <a href="#f-exercises-timers-mjs">timers.mjs</a>、<a href="#f-exercises-timers-test-mjs">timers.test.mjs</a></div>
+<p>本文3.3節の <code>delay</code> を、自分で書けるようにします。<a href="#f-exercises-timers-mjs">timers.mjs</a> の3つの関数を完成させてください。</p>
+<ul><li><strong><code>delay(ms, value)</code></strong>: <code>ms</code> ミリ秒たったら、<code>value</code> で成功する Promise を返す</li><li><strong><code>delayFail(ms, message)</code></strong>: <code>ms</code> ミリ秒たったら、<code>new Error(message)</code> で失敗する Promise を返す</li><li><strong><code>valueOr(promise, fallback)</code></strong>: <code>promise</code> を待って、その値を返す。<code>promise</code> が失敗したら、代わりに <code>fallback</code> を返す（<code>async</code> 関数で書く）</li></ul>
+<div class="sim" data-sim="ex-ex1-1"></div>
+<details class="hint"><summary>ヒント</summary><div class="inner"><ul><li><code>new Promise((resolve, reject) =&gt; { ... })</code> の中で <code>setTimeout</code> を使います。失敗させるときは <code>reject(new Error(message))</code> を呼びます。</li><li><code>valueOr</code> は、<code>try</code> の中で <code>return await promise;</code> と書き、<code>catch</code> で <code>fallback</code> を返します。<code>await</code> を付けずに <code>return promise;</code> と書くと、どうなるでしょうか（本文5.2節）。</li></ul></div></details>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<pre class="code js">export function delay(ms, value) {
+  return new Promise((resolve) =&gt; setTimeout(() =&gt; resolve(value), ms));
+}
+
+export function delayFail(ms, message) {
+  return new Promise((resolve, reject) =&gt; setTimeout(() =&gt; reject(new Error(message)), ms));
+}
+
+export async function valueOr(promise, fallback) {
+  try {
+    return await promise;
+  } catch {
+    return fallback;
+  }
+}</pre>
+<ul><li><code>delay</code> の <code>return</code> を忘れると、関数は <code>undefined</code> を返し、テスト「delay は Promise を返す」が失敗します。</li><li><code>valueOr</code> で <code>return promise;</code>（<code>await</code> なし）と書くと、<code>try</code> を抜けた後で失敗するので、<code>catch</code> に来ません（本文5.2節）。<code>valueOr</code> が返す Promise がそのまま失敗し、テスト「失敗したら fallback を返す」が失敗します。</li><li><code>catch {</code> のように <code>(err)</code> を省くと、「エラーの中身は使わない」という意味になります。</li></ul>
+<div class="ans-file" id="f-solutions-timers-mjs"><pre class="code js" data-cap="solutions/timers.mjs">// 練習問題1 の模範解答
+export function delay(ms, value) {
+  return new Promise((resolve) =&gt; setTimeout(() =&gt; resolve(value), ms));
+}
+
+export function delayFail(ms, message) {
+  return new Promise((resolve, reject) =&gt; setTimeout(() =&gt; reject(new Error(message)), ms));
+}
+
+export async function valueOr(promise, fallback) {
+  try {
+    return await promise; // await を付けないと、失敗が try の外で起きる
+  } catch {
+    return fallback;
+  }
+}</pre></div>
+</div></details>
+</div>
+<div class="ex" id="ex2">
+<h3 data-toc="2 合計が 0 になるバグを直す"><span class="badge b-basic">基本</span>問題2 合計が 0 になるバグを直す<label class="check"><input type="checkbox" data-done="ex2">できた</label></h3>
+<div class="meta">本文 7 ／ 使うファイル: <a href="#f-exercises-buggy-total-mjs">buggy-total.mjs</a>、<a href="#f-exercises-total-test-mjs">total.test.mjs</a></div>
+<p><a href="#f-exercises-buggy-total-mjs">buggy-total.mjs</a> は、商品の値段を1つずつ問い合わせて、合計を出す関数 <code>totalPrice(ids, getPrice)</code> です。実行すると「合計: 650 円」になるはずが、「合計: 0 円」になります。</p>
+<div class="sim" data-sim="ex-ex2-1"></div>
+<ol><li>なぜ 0 になるのかを説明する（本文7.1節）。</li><li>コピーして <code>total.mjs</code> を作り、直す。
+<div class="sim" data-sim="ex-ex2-2"></div></li></ol>
+<details class="hint"><summary>ヒント</summary><div class="inner"><p> <code>forEach</code> は、渡した <code>async</code> 関数の終わりを待ちません。1つずつ待つには、<code>for...of</code> の中で <code>await</code> します（本文7.2節）。</p></div></details>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<pre class="code js">export async function totalPrice(ids, getPrice) {
+  let total = 0;
+  for (const id of ids) {
+    const price = await getPrice(id);
+    total += price;
+  }
+  return total;
+}</pre>
+<p><code>forEach</code> は、渡した <code>async</code> 関数が返す Promise を捨てて、すぐに次へ進みます（本文7.1節）。そのため <code>return total</code> の時点では、まだどの値段も届いておらず、<code>total</code> は 0 のままでした。値段は 100ms 後に足されますが、もう誰も見ていません。</p>
+<p>さらに、<code>getPrice</code> が失敗しても <code>totalPrice</code> は失敗せず、その失敗は unhandled rejection になります（テスト「問い合わせに失敗したら」）。<code>for...of</code> と <code>await</code> なら、失敗はその場で例外になり、<code>totalPrice</code> が返す Promise の失敗として呼んだ側に届きます。</p>
+<p>直す前のファイルでテストを動かすと、4個のうち3個が失敗します（<code>MODULE=./buggy-total.mjs node --test total.test.mjs</code>）。</p>
+<div class="note"><p>問い合わせを同時に行うなら <code>Promise.all</code> でも直せます（問題3）。合計を出すだけなら、<code>const prices = await Promise.all(ids.map((id) =&gt; getPrice(id)));</code> の後に <code>reduce</code> で足します。</p></div>
+<div class="ans-file" id="f-solutions-total-mjs"><pre class="code js" data-cap="solutions/total.mjs">// 練習問題2 の模範解答
+export async function totalPrice(ids, getPrice) {
+  let total = 0;
+  for (const id of ids) {
+    const price = await getPrice(id); // 1つ終わるのを待ってから、次へ
+    total += price;
+  }
+  return total;
+}
+
+if (import.meta.main) {
+  const prices = { apple: 120, bread: 230, milk: 300 };
+  const getPrice = (id) =&gt; new Promise((resolve) =&gt; setTimeout(() =&gt; resolve(prices[id]), 100));
+  const total = await totalPrice([&#x27;apple&#x27;, &#x27;bread&#x27;, &#x27;milk&#x27;], getPrice);
+  console.log(`合計: ${total} 円`);
+}</pre></div>
+</div></details>
+</div>
+<div class="ex" id="ex3">
+<h3 data-toc="3 直列・並行・allSettled で値段を集める"><span class="badge b-basic">基本</span>問題3 直列・並行・allSettled で値段を集める<label class="check"><input type="checkbox" data-done="ex3">できた</label></h3>
+<div class="meta">本文 6, 7 ／ 使うファイル: <a href="#f-exercises-prices-mjs">prices.mjs</a>、<a href="#f-exercises-prices-test-mjs">prices.test.mjs</a></div>
+<p>問題2の続きです。<a href="#f-exercises-prices-mjs">prices.mjs</a> に、値段をまとめて問い合わせる関数を3つ作ってください。</p>
+<ul><li><strong><code>getPricesSerial(ids, getPrice)</code></strong>: <code>ids</code> の順に<strong>1つずつ</strong>問い合わせて、値段の配列を返す（<code>for...of</code> と <code>await</code>）</li><li><strong><code>getPricesParallel(ids, getPrice)</code></strong>: 全部を<strong>同時に</strong>問い合わせて、値段の配列を <code>ids</code> の順で返す（<code>map</code> と <code>Promise.all</code>）。1つでも失敗したら、その失敗で失敗する</li><li><strong><code>getPricesSettled(ids, getPrice)</code></strong>: 全部を同時に問い合わせて、<code>{ prices: { id: 値段, ... }, failed: [失敗した id, ...] }</code> を返す（<code>Promise.allSettled</code>）。失敗があっても、この関数は失敗しない</li></ul>
+<div class="sim" data-sim="ex-ex3-1"></div>
+<details class="hint"><summary>ヒント</summary><div class="inner"><ul><li><code>ids.map((id) =&gt; getPrice(id))</code> は、Promise の配列です。これを <code>Promise.all</code> に渡します。</li><li><code>Promise.allSettled</code> の結果は <code>{ status: &#x27;fulfilled&#x27;, value }</code> か <code>{ status: &#x27;rejected&#x27;, reason }</code> の配列で、<code>ids</code> と同じ順に並んでいます。<code>forEach((r, i) =&gt; ...)</code> の <code>i</code> で、<code>ids[i]</code> が何かが分かります。</li></ul></div></details>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<pre class="code js">export async function getPricesSerial(ids, getPrice) {
+  const result = [];
+  for (const id of ids) {
+    result.push(await getPrice(id));
+  }
+  return result;
+}
+
+export async function getPricesParallel(ids, getPrice) {
+  return Promise.all(ids.map((id) =&gt; getPrice(id)));
+}
+
+export async function getPricesSettled(ids, getPrice) {
+  const settled = await Promise.allSettled(ids.map((id) =&gt; getPrice(id)));
+  const prices = {};
+  const failed = [];
+  settled.forEach((r, i) =&gt; {
+    if (r.status === &#x27;fulfilled&#x27;) {
+      prices[ids[i]] = r.value;
+    } else {
+      failed.push(ids[i]);
+    }
+  });
+  return { prices, failed };
+}</pre>
+<ul><li>テストの <code>getPrice</code> は、apple が 120ms、bread が 60ms、milk が 30ms かかります。直列なら 210ms、並行なら 120ms です。</li><li><code>Promise.all</code> の結果は、終わった順（milk、bread、apple）ではなく、<strong>渡した配列の順</strong>です（本文6.2節）。</li><li><code>getPricesSettled</code> の <code>forEach</code> は、Promise を待つ必要が無い（もう全部終わっている）ので、使って構いません。</li></ul>
+<div class="ans-file" id="f-solutions-prices-mjs"><pre class="code js" data-cap="solutions/prices.mjs">// 練習問題3 の模範解答
+export async function getPricesSerial(ids, getPrice) {
+  const result = [];
+  for (const id of ids) {
+    result.push(await getPrice(id));
+  }
+  return result;
+}
+
+export async function getPricesParallel(ids, getPrice) {
+  return Promise.all(ids.map((id) =&gt; getPrice(id)));
+}
+
+export async function getPricesSettled(ids, getPrice) {
+  const settled = await Promise.allSettled(ids.map((id) =&gt; getPrice(id)));
+  const prices = {};
+  const failed = [];
+  settled.forEach((r, i) =&gt; {
+    if (r.status === &#x27;fulfilled&#x27;) {
+      prices[ids[i]] = r.value;
+    } else {
+      failed.push(ids[i]);
+    }
+  });
+  return { prices, failed };
+}</pre></div>
+</div></details>
+</div>
+<div class="ex" id="ex4">
+<h3 data-toc="4 表示される順番を予想する"><span class="badge b-basic">基本</span>問題4 表示される順番を予想する（調べる問題）<label class="check"><input type="checkbox" data-done="ex4">できた</label></h3>
+<div class="meta">本文 3〜7 ／ 使うファイル: <a href="#f-exercises-order-mjs">order.mjs</a></div>
+<p><a href="#f-exercises-order-mjs">order.mjs</a> を<strong>実行する前に</strong>読んで、表示される行を順番に書き出してください。その後で <code>node order.mjs</code> で確かめ、予想と違った行について、本文のどの節の規則でそうなるのかを説明します。</p>
+<p>特に、次の3つは理由を丁寧に説明してください。</p>
+<ul><li><code>B</code> が <code>p1: 開始</code> と <code>p2: 開始</code> の<strong>後</strong>に表示されるのはなぜか（ヒント: <code>async</code> 関数は、最初の <code>await</code> までは同期で動く）</li><li><code>D</code> の行で、<code>Promise.all</code> の結果が <code>p2,p1</code> ではなく <code>p1,p2</code> の順になるのはなぜか</li><li><code>E: forEach ...</code> の3行が、<code>F</code> より後で、しかもバラバラの場所に表示されるのはなぜか。<code>G</code> や <code>H</code> の行とどう混ざるか</li></ul>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<div class="sim" data-sim="so-ex4-1"></div>
+<p>時刻を追うと分かりやすくなります（0ms はプログラムの開始）。</p>
+<div class="tbl"><table><tr><th>時刻</th><th>表示</th><th>理由</th></tr><tr><td>0ms</td><td><code>A</code>、<code>p1: 開始</code>、<code>p2: 開始</code>、<code>B</code></td><td><code>async</code> 関数は、呼ばれるとすぐに<strong>最初の <code>await</code> までを同期で</strong>実行してから Promise を返す（本文4.2節）。だから <code>B</code> より先に「開始」が2つ出る</td></tr><tr><td>100ms</td><td><code>p2: 終了</code>、<code>C</code></td><td><code>race</code> は先に決着した方の結果になる。p1 はやめられたわけではなく、動き続けている</td></tr><tr><td>200ms</td><td><code>p1: 終了</code>、<code>D</code></td><td><code>Promise.all</code> の結果は、終わった順ではなく<strong>渡した配列の順</strong>（本文6.2節）</td></tr><tr><td>200ms</td><td><code>F</code></td><td><code>forEach</code> は <code>async</code> のコールバックが返す Promise を捨てるので、待たずにすぐ次へ進む（本文7.1節）。3つのタイマー（300・100・200ms後）はここで同時に始まっている</td></tr><tr><td>230〜260ms</td><td><code>G</code> の3行</td><td><code>for...of</code> と <code>await</code> は1つずつ順番に待つ。30+10+20 = 60ms かかる</td></tr><tr><td>260ms</td><td><code>p3: 開始</code></td><td></td></tr><tr><td>300ms</td><td><code>E: forEach 100</code></td><td>200ms の時点で始まった100msのタイマー。<code>for...of</code> や p3 とは無関係に進む</td></tr><tr><td>340ms</td><td><code>p3: 終了</code>、<code>H</code></td><td><code>allSettled</code> は失敗があっても全部を待ち、それぞれの状態を返す。p4 の失敗は <code>allSettled</code> が受け取っているので unhandled rejection にならない</td></tr><tr><td>400ms、500ms</td><td><code>E: forEach 200</code>、<code>E: forEach 300</code></td><td>メインの処理が全部終わった後でも、タイマーが残っている間はプロセスは終わらない（第13章）</td></tr></table></div>
+<p><code>E</code> の行が「バラバラの場所」に出るのは、<code>forEach</code> の中の処理が、それ以降の <code>await</code> と<strong>並行に</strong>動いているからです。本当に順番に処理したいなら <code>for...of</code>、同時に処理して全部を待ちたいなら <code>await Promise.all(list.map(async ...))</code> と書きます。</p>
+
+</div></details>
+</div>
+<div class="ex" id="ex5">
+<h3 data-toc="5 promisify と callbackify を自分で作る"><span class="badge b-app">応用</span>問題5 promisify と callbackify を自分で作る<label class="check"><input type="checkbox" data-done="ex5">できた</label></h3>
+<div class="meta">本文 2〜4 ／ 使うファイル: <a href="#f-exercises-promisify-mjs">promisify.mjs</a>、<a href="#f-exercises-promisify-test-mjs">promisify.test.mjs</a></div>
+<p><code>node:util</code> の <code>promisify</code> と <code>callbackify</code> を使わずに、<a href="#f-exercises-promisify-mjs">promisify.mjs</a> の2つの関数を作ってください。</p>
+<ul><li><strong><code>promisify(fn)</code></strong>: 最後の引数にエラーファーストのコールバック <code>(err, value) =&gt; {}</code> を受け取る関数を、Promise を返す関数にする
+<ul><li><code>err</code> があれば rejected、無ければ <code>value</code> で fulfilled</li><li><code>this</code> はそのまま <code>fn</code> に渡す</li><li><code>fn</code> が同期で例外を投げたら、例外ではなく rejected にする</li><li>コールバックが2回呼ばれても、最初の1回だけを使う</li><li>関数でないものを渡したら、すぐに <code>TypeError</code></li></ul></li><li><strong><code>callbackify(asyncFn)</code></strong>: その逆。Promise を返す関数を、最後の引数にコールバックを受け取る関数にする
+<ul><li><code>asyncFn</code> がすぐに値を返しても、コールバックは<strong>必ず非同期に</strong>呼ぶ（同期で呼んだり呼ばなかったりする関数は、使う人が混乱する）</li><li>コールバックが例外を投げたとき、コールバックが<strong>もう一度呼ばれてはいけない</strong>（ヒント: Promise のチェーンの中でコールバックを呼ぶとどうなるか）</li></ul></li></ul>
+<div class="sim" data-sim="ex-ex5-1"></div>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<p><a href="#f-solutions-promisify-mjs">promisify.mjs</a> を見てください。要点は次のとおりです。</p>
+<ul><li><strong><code>new Promise</code> の中で <code>fn</code> を呼ぶ</strong>: <code>new Promise</code> に渡した関数の中で投げられた例外は、自動で reject になります。そのため、「<code>fn</code> が同期で例外を投げたら rejected」は、何も書かなくても満たされます</li><li><strong><code>resolve</code>・<code>reject</code> は最初の1回だけ有効</strong>: コールバックが2回呼ばれても、2回目は無視されます。自分でフラグを持つ必要はありません</li><li><strong><code>function</code> で返す</strong>: アロー関数では <code>this</code> を受け取れません（第11章 4節）</li></ul>
+<p><code>callbackify</code> には、2つの落とし穴があります。</p>
+<ol><li><strong>同期で呼んではいけない</strong>: <code>asyncFn</code> がすぐに値を返しても、<code>then</code> のコールバックはマイクロタスクで呼ばれるので、コールバックは必ず非同期になります</li><li><strong>コールバックを Promise のチェーンの中で呼んではいけない</strong>: 次のように書くと、コールバックが投げた例外が <code>then</code> の rejected になり、2つ目の関数がコールバックを<strong>もう一度</strong>呼んでしまいます
+<pre class="code js">// 間違い
+promise.then((value) =&gt; callback(null, value), (err) =&gt; callback(err));
+// callback(null, value) が投げると… → チェーンは rejected → でも、それを受け取る catch が無い → unhandled rejection
+promise.then((value) =&gt; callback(null, value)).catch((err) =&gt; callback(err));
+// callback(null, value) が投げると… → catch に届いて callback(err) が2回目の呼び出しになる</pre>
+<p>模範解答は <code>queueMicrotask</code> でチェーンの外に出してから呼んでいます。コールバックが投げた例外は、普通の同期の例外と同じく uncaughtException になります。これは Node.js の <code>util.callbackify</code> と同じ振る舞いです。</p></li></ol>
+<div class="ans-file" id="f-solutions-promisify-mjs"><pre class="code js" data-cap="solutions/promisify.mjs">// 練習問題5 の解答: promisify と callbackify を自分で作る
+// 確かめ方: cd ../exercises &amp;&amp; MODULE=../solutions/promisify.mjs node --test promisify.test.mjs
+
+/** エラーファーストのコールバックの関数を、Promise を返す関数にする */
+export function promisify(fn) {
+  if (typeof fn !== &#x27;function&#x27;) throw new TypeError(`関数を渡してください: ${String(fn)}`);
+  return function (...args) {
+    // this を受け取るため function で書く
+    return new Promise((resolve, reject) =&gt; {
+      // resolve と reject は最初の1回だけが有効なので、コールバックが2回呼ばれても安全
+      // new Promise に渡した関数の中で投げた例外は、自動で reject になる
+      fn.call(this, ...args, (err, value) =&gt; (err ? reject(err) : resolve(value)));
+    });
+  };
+}
+
+/** Promise を返す関数を、エラーファーストのコールバックの関数にする */
+export function callbackify(asyncFn) {
+  if (typeof asyncFn !== &#x27;function&#x27;) throw new TypeError(`関数を渡してください: ${String(asyncFn)}`);
+  return function (...args) {
+    const callback = args.pop();
+    // Promise.resolve().then(...) で包むと、asyncFn が同期で例外を投げても reject として扱える
+    Promise.resolve()
+      .then(() =&gt; asyncFn.apply(this, args))
+      .then(
+        (value) =&gt; queueMicrotask(() =&gt; callback(null, value)),
+        (err) =&gt; queueMicrotask(() =&gt; callback(err ?? new Error(&#x27;理由の無い失敗&#x27;))),
+      );
+    // queueMicrotask で、Promise のチェーンの「外」でコールバックを呼ぶ。
+    // チェーンの中で呼ぶと、コールバックが投げた例外が次の then の reject になり、
+    // コールバックがもう一度 err 付きで呼ばれたり、unhandled rejection になったりする
+  };
+}</pre></div>
+</div></details>
+</div>
+<div class="ex" id="ex6">
+<h3 data-toc="6 非同期のバグを直す"><span class="badge b-app">応用</span>問題6 非同期のバグを直す<label class="check"><input type="checkbox" data-done="ex6">できた</label></h3>
+<div class="meta">本文 5〜7 ／ 使うファイル: <a href="#f-exercises-buggy-batch-mjs">buggy-batch.mjs</a>、<a href="#f-exercises-batch-test-mjs">batch.test.mjs</a></div>
+<p><a href="#f-exercises-buggy-batch-mjs">buggy-batch.mjs</a> の3つの関数は、どれも「動いているように見えて、実は間違っている」非同期のコードです。<a href="#f-exercises-batch-test-mjs">batch.test.mjs</a> を実行して、どのテストが失敗するかを見てから、直してください。</p>
+<div class="sim" data-sim="ex-ex6-1"></div>
+<ul><li><code>importUsers</code> … バグが3つあります。直した後、「<code>rows</code> の中で重複しているメールアドレス」のテストが通るかどうかに注意してください。全員を <code>Promise.all</code> で同時に処理すると、このテストは通りません。それはなぜでしょうか（第2部 第10章で見た「割り込み」と同じ問題です）</li><li><code>loadDashboard</code> … 結果は正しいのに、テストは「遅い」と言って失敗します</li><li><code>saveAll</code> … <code>try</code>/<code>catch</code> があるのに、失敗が包まれません</li></ul>
+<p>それぞれのバグについて、「なぜこう書くと間違いなのか」を一言で説明できるようにしてください。</p>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<p><a href="#f-solutions-batch-mjs">batch.mjs</a> を見てください。<code>// 修正:</code> のコメントが付いた所が直した場所です。</p>
+<div class="tbl"><table><tr><th>関数</th><th>バグ</th><th>なぜ間違いか</th></tr><tr><td><code>importUsers</code></td><td><code>forEach(async …)</code></td><td><code>forEach</code> は Promise を捨てる。<code>importUsers</code> は誰の保存も待たずに <code>{ created: 0, skipped: 0 }</code> を返す</td></tr><tr><td><code>importUsers</code></td><td><code>if (db.exists(email))</code></td><td><code>db.exists</code> は Promise を返す。Promise はオブジェクトなので、いつでも truthy。全員を「いる」と判断する</td></tr><tr><td><code>importUsers</code></td><td><code>db.save(...)</code> に <code>await</code> が無い</td><td>保存の失敗を誰も受け取らず、unhandled rejection になる。件数も保存の前に数えてしまう</td></tr><tr><td><code>loadDashboard</code></td><td>3つを1つずつ <code>await</code></td><td>互いに関係の無い待ち時間が足し算になる（60+60+60 = 180ms）。<code>Promise.all</code> なら 60ms</td></tr><tr><td><code>saveAll</code></td><td><code>try</code> の中で <code>return db.saveMany(items)</code></td><td>Promise をそのまま返すと、<code>try</code> を抜けた<strong>後で</strong> rejected になるので <code>catch</code> に届かない。<code>return await</code> と書く</td></tr></table></div>
+<p><code>importUsers</code> を <code>Promise.all(rows.map(async …))</code> で直すと、「rows の中の重複」のテストが失敗します。2つの行の <code>exists</code> が<strong>両方とも先に</strong>終わり、どちらも「まだいない」と判断して、両方が <code>save</code> するからです。第2部 第10章の練習問題8で見た「保存を待っている間に別のリクエストが割り込む」問題と同じです。</p>
+<p>直し方は2つあります。</p>
+<ol><li>模範解答のように <code>for...of</code> で1件ずつ処理する（簡単で確実。ただし件数が多いと遅い）</li><li>先にメールアドレスで重複を取り除いてから、<code>mapLimit</code> などで並行に処理する</li></ol>
+<p>本物のデータベースでは、さらに別のプロセスが同時に同じメールアドレスを登録するかもしれません。最終的には、データベースの<strong>一意制約</strong>（第6部）で守るのが正解です。アプリの中の確認は「なるべく早く気付くため」のものです。</p>
+<div class="ans-file" id="f-solutions-batch-mjs"><pre class="code js" data-cap="solutions/batch.mjs">// 練習問題6 の解答: buggy-batch.mjs の非同期のバグを直したもの
+// 確かめ方: cd ../exercises &amp;&amp; MODULE=../solutions/batch.mjs node --test batch.test.mjs
+
+export async function importUsers(rows, db) {
+  const result = { created: 0, skipped: 0 };
+  // 修正: forEach は async 関数が返す Promise を捨てる。for...of と await で1件ずつ待つ。
+  //       1件ずつにすると、rows の中の重複も「前の行を保存した後」に確かめるので飛ばせる
+  //       （同時に動かすと、2つの行が両方「まだいない」と判断して、両方保存してしまう）
+  for (const row of rows) {
+    const email = row.email.trim().toLowerCase();
+    // 修正: db.exists は Promise を返す。Promise はいつでも truthy なので、await して中身を見る
+    if (await db.exists(email)) {
+      result.skipped++;
+      continue;
+    }
+    // 修正: await しないと、保存の失敗が unhandled rejection になり、件数も保存前に数えてしまう
+    await db.save({ name: row.name.trim(), email });
+    result.created++;
+  }
+  return result;
+}
+
+export async function loadDashboard(api, userId) {
+  // 修正: 互いに関係のない3つを1つずつ await すると、時間が足し算になる。Promise.all で同時に待つ
+  const [user, posts, notices] = await Promise.all([
+    api.getUser(userId),
+    api.getPosts(userId),
+    api.getNotices(),
+  ]);
+  return { user, posts, notices };
+}
+
+export async function saveAll(items, db) {
+  try {
+    // 修正: await せずに return すると、Promise が rejected になるのは try を抜けた後なので、
+    //       catch に届かない。try の中では return await と書く
+    return await db.saveMany(items);
+  } catch (err) {
+    throw new Error(&#x27;保存に失敗しました&#x27;, { cause: err });
+  }
+}</pre></div>
+</div></details>
+</div>
+<div class="ex" id="ex7">
+<h3 data-toc="7 指数バックオフでやり直す retry"><span class="badge b-app">応用</span>問題7 指数バックオフでやり直す retry<label class="check"><input type="checkbox" data-done="ex7">できた</label></h3>
+<div class="meta">本文 5, 8 ／ 使うファイル: <a href="#f-exercises-retry-mjs">retry.mjs</a>、<a href="#f-exercises-retry-test-mjs">retry.test.mjs</a></div>
+<p>ネットワークの向こうのサーバは、混雑（503）や一時的な接続の失敗で、たまに失敗します。少し待ってやり直せば成功することが多いのですが、すぐに何度もやり直すと、混雑しているサーバにさらに負荷をかけます。そこで、<strong>やり直すたびに待つ時間を倍にしていく</strong>のが一般的です（指数バックオフ）。</p>
+<p><a href="#f-exercises-retry-mjs">retry.mjs</a> に <code>retry(fn, options)</code> を作ってください。</p>
+<ul><li><code>fn({ attempt, signal })</code> を呼ぶ。<code>attempt</code> は何回目か（1から）、<code>signal</code> はこの1回のための <code>AbortSignal</code></li><li>失敗したら、<code>retries</code> 回（既定 3）までやり直す。やり直しても失敗したら、<strong>最後の失敗</strong>で rejected</li><li><code>n</code> 回目のやり直しの前に待つ時間は <code>baseMs × factor^(n-1)</code>。ただし <code>maxMs</code> を超えない</li><li><code>shouldRetry(err, attempt)</code> が <code>false</code> を返す失敗は、やり直さずにすぐ rejected（404 のように、やり直しても結果が変わらない失敗のため）</li><li>やり直す前に <code>onRetry({ attempt, delay, error })</code> を呼ぶ（ログを出すため）</li><li><code>timeoutMs</code> を指定したら、1回の試行がその時間を超えたとき、<code>fn</code> に渡した <code>signal</code> を中止する。その試行は <code>TimeoutError</code> で失敗したことにして、やり直す</li><li><code>signal</code> で全体が中止されたら、試行中でも待っている途中でも、すぐに <code>signal.reason</code> で rejected になり、それ以上やり直さない</li></ul>
+<div class="sim" data-sim="ex-ex7-1"></div>
+<details class="hint"><summary>ヒント</summary><div class="inner"><ul><li>1回の試行のための signal は、<code>AbortSignal.any([全体の signal, AbortSignal.timeout(timeoutMs)])</code> で作れます（本文8節）</li><li><code>node:timers/promises</code> の <code>setTimeout(ms, value, { signal })</code> は、中止されると <code>AbortError</code> で rejected になります。<code>signal.reason</code> で rejected にしたいときは、置き換えが必要です</li></ul></div></details>
+<p>実際に使うときは、待つ時間に乱数を混ぜる（ジッター）のが一般的です。多くのクライアントが同じ時刻に失敗すると、全員が同じ時刻にやり直して、またサーバが混雑するからです。余裕があれば、<code>jitter: true</code> のときは <code>0〜delay</code> の乱数を待つ、という機能を足してみてください（テストはありません）。</p>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<p><a href="#f-solutions-retry-mjs">retry.mjs</a> を見てください。<code>for</code> のループで <code>attempt</code> を数え、<code>try</code>/<code>catch</code> で失敗を受け取って、やり直すかどうかを決めます。</p>
+<p>つまずきやすいのは、<strong>「中止された理由」を正しく伝える</strong>部分です。</p>
+<ul><li><code>node:timers/promises</code> の <code>setTimeout</code> や <code>fetch</code> は、signal で中止されると、<code>signal.reason</code> ではなく、<code>name</code> が <code>AbortError</code> のエラーで rejected になります</li><li>そのため、1回の試行が時間切れになったとき、<code>fn</code> から返ってくるのは <code>AbortError</code> です。模範解答は <code>attemptSignal.aborted</code> を見て、<code>attemptSignal.reason</code>（<code>AbortSignal.timeout</code> なら <code>TimeoutError</code>）に置き換えています</li><li>待っている途中で全体が中止されたときも同じです。<code>wait</code> 関数の中で <code>signal.reason</code> に置き換えています</li><li><code>catch</code> の最初に <code>signal?.throwIfAborted()</code> を置いているのは、「全体が中止されたせいで失敗した試行」をやり直さないためです</li></ul>
+<p>ジッター（問題の最後の追加課題）は、<code>delay</code> を計算した後に1行足すだけです。</p>
+<pre class="code js">const delay = Math.min(maxMs, baseMs * factor ** (attempt - 1));
+const actual = jitter ? Math.random() * delay : delay; // 「full jitter」と呼ばれるやり方</pre>
+<div class="ans-file" id="f-solutions-retry-mjs"><pre class="code js" data-cap="solutions/retry.mjs">// 練習問題7 の解答: 指数バックオフでやり直す retry
+// 確かめ方: cd ../exercises &amp;&amp; MODULE=../solutions/retry.mjs node --test retry.test.mjs
+import { setTimeout as sleep } from &#x27;node:timers/promises&#x27;;
+
+export async function retry(fn, options = {}) {
+  const {
+    retries = 3,
+    baseMs = 100,
+    factor = 2,
+    maxMs = 10_000,
+    timeoutMs,
+    shouldRetry = () =&gt; true,
+    onRetry = () =&gt; {},
+    signal,
+  } = options;
+
+  for (let attempt = 1; ; attempt++) {
+    signal?.throwIfAborted(); // 全体が中止されていたら、もう始めない
+
+    // この1回だけに使う signal。「全体の中止」と「この試行の時間切れ」のどちらでも中止される
+    const signals = [signal, timeoutMs === undefined ? undefined : AbortSignal.timeout(timeoutMs)];
+    const attemptSignal = AbortSignal.any(signals.filter(Boolean));
+
+    try {
+      // async 関数の中の await なので、fn が同期で投げた例外もここで catch できる
+      return await fn({ attempt, signal: attemptSignal });
+    } catch (thrown) {
+      // 全体が中止されたのなら、fn がどんな失敗を返しても、やり直さない
+      signal?.throwIfAborted();
+      // timers/promises の setTimeout や fetch は、中止されると「AbortError」を投げ、
+      // 中止の理由（ここでは TimeoutError）は投げない。理由の方が役に立つので、置き換える
+      const error = attemptSignal.aborted ? attemptSignal.reason : thrown;
+      if (attempt &gt; retries || !shouldRetry(error, attempt)) throw error;
+
+      const delay = Math.min(maxMs, baseMs * factor ** (attempt - 1));
+      onRetry({ attempt: attempt + 1, delay, error });
+      await wait(delay, signal);
+    }
+  }
+}
+
+/** ms ミリ秒待つ。待っている途中で signal が中止されたら、すぐに signal.reason で rejected になる */
+async function wait(ms, signal) {
+  try {
+    await sleep(ms, undefined, { signal });
+  } catch (err) {
+    // sleep は中止されると AbortError を投げる。呼んだ人が渡した理由で失敗させたいので置き換える
+    if (signal?.aborted) throw signal.reason;
+    throw err;
+  }
+}</pre></div>
+</div></details>
+</div>
+<div class="ex" id="ex8">
+<h3 data-toc="8 同時に動かす数を制限する mapLimit"><span class="badge b-adv">発展</span>問題8 同時に動かす数を制限する mapLimit<label class="check"><input type="checkbox" data-done="ex8">できた</label></h3>
+<div class="meta">本文 6〜8 ／ 使うファイル: <a href="#f-exercises-map-limit-mjs">map-limit.mjs</a>、<a href="#f-exercises-map-limit-test-mjs">map-limit.test.mjs</a></div>
+<p><code>Promise.all(items.map(fn))</code> は全部を一度に始めます。1万件あれば、1万個の接続を同時に開こうとします。<a href="#f-exercises-map-limit-mjs">map-limit.mjs</a> に、<strong>同時に <code>limit</code> 個まで</strong>しか <code>fn</code> を動かさない <code>mapLimit(items, limit, fn, { signal })</code> を作ってください。</p>
+<ul><li>結果は、終わった順ではなく、<code>items</code> の順に並べた配列</li><li>1つ終わったら、<strong>すぐに</strong>次を始める（<code>limit</code> 個ずつの「組」に分けて、組ごとに <code>Promise.all</code> で待つのは不合格。遅いものが1つあると、組の全員が待たされる）</li><li><code>fn(item, index)</code> のように、要素と位置を渡す</li><li><code>items</code> は配列でなくても、反復できるもの（<code>Set</code> やジェネレータ）なら受け取る</li><li><code>limit</code> は1以上の整数か <code>Infinity</code>。それ以外なら <code>RangeError</code> で rejected</li><li>1つが失敗したら、その失敗で rejected になり、まだ始めていないものは始めない</li><li><code>signal</code> で中止されたら、<code>signal.reason</code> で rejected になり、新しいものは始めない。最初から中止されていたら、1つも始めない</li></ul>
+<div class="sim" data-sim="ex-ex8-1"></div>
+<details class="hint"><summary>ヒント</summary><div class="inner"><p> 「動いている数」「次に始める位置」「終わった数」を変数で持ち、1つ終わるたびに「空いていれば次を始める」関数を呼びます。</p></div></details>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<p><a href="#f-solutions-map-limit-mjs">map-limit.mjs</a> を見てください。</p>
+<p>「<code>limit</code> 個ずつの組に分けて <code>Promise.all</code>」という書き方は、分かりやすいのですが不合格です。</p>
+<pre class="code js">// 不合格: 組の中で一番遅いものを、組の全員が待つ
+for (let i = 0; i &lt; items.length; i += limit) {
+  results.push(...(await Promise.all(items.slice(i, i + limit).map(fn))));
+}</pre>
+<p><code>[1000, 10, 10, 10, 10, 10]</code> を <code>limit: 3</code> で処理すると、この書き方では 1010ms かかりますが、模範解答は「空いた枠にすぐ次を入れる」ので約1000msで終わります（テスト「1つ終わったら、すぐ次を始める」）。</p>
+<p>ほかのポイントです。</p>
+<ul><li><strong>結果は <code>results[index] = value</code></strong>: <code>push</code> すると終わった順になります</li><li><strong><code>Promise.resolve().then(() =&gt; fn(...))</code></strong>: <code>fn</code> が async 関数でなく、同期で例外を投げても、reject として受け取れます</li><li><strong>失敗したら <code>failed = true</code></strong>: 以降は <code>launch</code> が新しいものを始めません。すでに動いているものは止められません（止めたいなら、<code>fn</code> に signal を渡す設計にします。問題9の CLI はそうしています）</li><li><strong><code>signal.addEventListener(&#x27;abort&#x27;, …, { once: true })</code></strong>: 中止されたら、動いているものの終わりを待たずに、すぐ rejected にします</li></ul>
+<p>もう1つの書き方として、「<code>limit</code> 個の<strong>作業者</strong>を作り、それぞれが共有のキューから次の要素を取り出し続ける」形もあります。</p>
+<pre class="code js">const workers = Array.from({ length: Math.min(limit, list.length) }, async () =&gt; {
+  while (next &lt; list.length &amp;&amp; !failed) {
+    const index = next++;
+    results[index] = await fn(list[index], index);
+  }
+});
+await Promise.all(workers);</pre>
+<p>こちらの方が短く、<code>p-limit</code> や <code>p-map</code> などのパッケージ（第14章）の中身もおおむねこの考え方です。ただ、失敗したときに他の作業者を止める処理や、<code>signal</code> への対応を足すと、長さはあまり変わりません。</p>
+<div class="ans-file" id="f-solutions-map-limit-mjs"><pre class="code js" data-cap="solutions/map-limit.mjs">// 練習問題8 の解答: 同時に動かす数を制限して、すべての要素に非同期の関数を適用する
+// 確かめ方: cd ../exercises &amp;&amp; MODULE=../solutions/map-limit.mjs node --test map-limit.test.mjs
+
+export async function mapLimit(items, limit, fn, { signal } = {}) {
+  if (!(Number.isInteger(limit) || limit === Infinity) || limit &lt; 1) {
+    throw new RangeError(`limit は1以上の整数か Infinity にしてください: ${String(limit)}`); // async 関数なので rejected になる
+  }
+  signal?.throwIfAborted();
+
+  const list = [...items]; // Set やジェネレータも配列にする（長さと位置が必要なため）
+  const results = new Array(list.length);
+  let next = 0; // 次に始める要素の位置
+  let failed = false;
+
+  return new Promise((resolve, reject) =&gt; {
+    let running = 0;
+    let done = 0;
+
+    const fail = (err) =&gt; {
+      if (failed) return;
+      failed = true; // これ以降、新しい要素を始めない
+      reject(err);
+    };
+    signal?.addEventListener(&#x27;abort&#x27;, () =&gt; fail(signal.reason), { once: true });
+
+    // 「空いている枠があって、まだ始めていない要素があれば始める」を繰り返す
+    const launch = () =&gt; {
+      if (done === list.length) return resolve(results);
+      while (!failed &amp;&amp; running &lt; limit &amp;&amp; next &lt; list.length) {
+        const index = next++;
+        running++;
+        // Promise.resolve().then で包むと、fn が同期で投げた例外も reject として受け取れる
+        Promise.resolve()
+          .then(() =&gt; fn(list[index], index))
+          .then(
+            (value) =&gt; {
+              results[index] = value; // 終わった順ではなく、元の位置に入れる
+              running--;
+              done++;
+              launch(); // 1つ空いたので、すぐ次を始める
+            },
+            fail,
+          );
+      }
+    };
+    launch();
+  });
+}</pre></div>
+</div></details>
+</div>
+<div class="ex" id="ex9">
+<h3 data-toc="9 調子の悪い API からまとめて取ってくる CLI"><span class="badge b-adv">発展</span>問題9 調子の悪い API からまとめて取ってくる CLI<label class="check"><input type="checkbox" data-done="ex9">できた</label></h3>
+<div class="meta">本文 全体 ／ 使うファイル: <a href="#f-exercises-fetch-all-mjs">fetch-all.mjs</a>、<a href="#f-exercises-flaky-server-mjs">flaky-server.mjs</a>、<a href="#f-exercises-check-fetch-all-sh">check-fetch-all.sh</a></div>
+<p><a href="#f-exercises-flaky-server-mjs">flaky-server.mjs</a> は、わざと調子の悪い API サーバです。id によって、503 を返したり、返事をしなかったり、404 を返したりします（ファイルの先頭のコメントを読んでください）。</p>
+<p>このサーバから、指定した id の商品をまとめて取ってくる CLI を <a href="#f-exercises-fetch-all-mjs">fetch-all.mjs</a> に完成させてください。引数の解釈と結果の表示は書いてあります。</p>
+<pre class="code sh"># ターミナル1（~/dev/part03/ch12-async/exercises で）
+$ node flaky-server.mjs
+
+# ターミナル2（同じフォルダで）
+$ node fetch-all.mjs 1-30</pre>
+<p>要件:</p>
+<ul><li>同時に <code>--limit</code> 個（既定 4）までしかリクエストしない（問題8の <code>mapLimit</code>）</li><li>5xx・時間切れ・接続の失敗は、指数バックオフでやり直す（問題7の <code>retry</code>）。404 などの 4xx はやり直さない</li><li>1回のリクエストは <code>--timeout</code> ミリ秒（既定 500）で時間切れにする</li><li>1つの商品が失敗しても、他の商品は取り続ける。最後に、id の順に結果を表示する</li><li>失敗したものが1つでもあれば、終了コードを 1 にする</li><li>Ctrl+C（SIGINT）を押したら、動いているリクエストも、待っている再試行もすぐにやめ、終了コードを 130 にする</li></ul>
+<p>期待する出力（標準出力に id の順に、標準エラー出力に再試行のログと集計）:</p>
+<pre class="code sh">1	ok	商品 1
+...
+13	not-found
+...
+29	failed	HTTP 503（4回試した）
+30	ok	商品 30
+成功 28 / 見つからない 1 / 失敗 1（2134ms）</pre>
+<p>確かめるスクリプトは、サーバを自分で起動し直しながら14項目を調べます（先に起動したサーバは止めておいてください。ポートがぶつかります）。</p>
+<div class="sim" data-sim="ex-ex9-1"></div>
+<p>問題7・8がまだ解けていない場合は、<code>../solutions/map-limit.mjs</code> と <code>../solutions/retry.mjs</code> を <code>exercises</code> にコピーして使っても構いません。</p>
+<p>考えてみよう: id 5 の最初のリクエストは、クライアントが時間切れであきらめた後、サーバの中ではどうなっているでしょうか（本文8.2節）。もしこれが「注文する」POST だったら、やり直してよいでしょうか。</p>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<p><a href="#f-solutions-fetch-all-mjs">fetch-all.mjs</a> を見てください。全体は次の3層になっています。</p>
+<pre class="code sh">main         … 引数、Ctrl+C、結果の表示
+└ mapLimit   … 同時に4つまで（問題8）
+  └ fetchItem
+    └ retry  … 5xx・時間切れ・接続失敗をやり直す（問題7）
+      └ fetch … 1回の HTTP リクエスト（signal で切れる）</pre>
+<p>ポイントです。</p>
+<ul><li><strong>1つの失敗で全体を止めない</strong>: <code>mapLimit</code> は1つ失敗すると全体が rejected になります。そこで、<code>fetchItem</code> の失敗を <code>then</code> の2つ目の関数で受け取り、<code>{ status: &#x27;failed&#x27;, error }</code> という「結果」に変えています。<code>Promise.allSettled</code> と同じ考え方です。ただし、Ctrl+C の中止だけは投げ直して、全体を止めます</li><li><strong>signal を一番下まで渡す</strong>: <code>AbortController</code> の signal を <code>mapLimit</code> → <code>retry</code> → <code>fetch</code> まで渡しているので、Ctrl+C を押すと、動いている <code>fetch</code>、待っている再試行、まだ始めていない要素が、すべてすぐにやめられます（確認 14）</li><li><strong>4xx はやり直さない</strong>: <code>shouldRetry</code> で <code>HttpError</code> の 4xx を除いています。404 は何度聞いても 404 です</li><li><strong>終了コード</strong>: 失敗があれば <code>1</code>、Ctrl+C なら <code>130</code>（128 + SIGINT の番号 2。シェルの慣習）。<code>process.exit()</code> ではなく <code>process.exitCode</code> を使うのは、出力を最後まで書き出してから終わるためです（第16章で詳しく見ます）</li><li><strong>標準出力と標準エラー出力を分ける</strong>: 結果は標準出力、ログと集計は標準エラー出力です。<code>node fetch-all.mjs 1-30 &gt; result.tsv</code> としても、ログは画面に出たまま、ファイルには結果だけが入ります</li></ul>
+<p>「考えてみよう」の答え: クライアントが時間切れであきらめても、サーバは3秒後に返事を書こうとします（接続が切れているので、書いた内容は捨てられます）。これが「注文する」POST なら、サーバは注文を受け付けているかもしれません。そのままやり直すと、二重に注文されるおそれがあります。POST をやり直すなら、第2部 第10章の練習問題8で作った<strong>冪等キー</strong>（<code>Idempotency-Key</code>）を付けて、サーバ側で「同じ注文の2回目」を見分けられるようにする必要があります。GET のように何度送っても結果が変わらないリクエストだけを、気軽にやり直してよいのです。</p>
+<div class="ans-file" id="f-solutions-fetch-all-mjs"><pre class="code js" data-cap="solutions/fetch-all.mjs">#!/usr/bin/env node
+// 練習問題9 の解答: 調子の悪い API から、たくさんの商品をまとめて取ってくる CLI
+// 使い方（先に別のターミナルで ../exercises/flaky-server.mjs を起動しておく）:
+//   node fetch-all.mjs 1-30
+//   node fetch-all.mjs --limit 2 --timeout 300 1 2 3 7 13
+// 確かめ方: cd ../exercises &amp;&amp; TARGET=../solutions/fetch-all.mjs ./check-fetch-all.sh
+import { parseArgs } from &#x27;node:util&#x27;;
+import { mapLimit } from &#x27;./map-limit.mjs&#x27;; // 練習問題8
+import { retry } from &#x27;./retry.mjs&#x27;; // 練習問題7
+
+/** HTTP のステータスを持ったエラー。やり直すかどうかの判断に使う */
+class HttpError extends Error {
+  constructor(status) {
+    super(`HTTP ${status}`);
+    this.name = &#x27;HttpError&#x27;;
+    this.status = status;
+  }
+}
+
+/** &quot;1-5&quot; や &quot;7&quot; を [1, 2, 3, 4, 5] や [7] にする */
+function parseIds(args) {
+  return args.flatMap((arg) =&gt; {
+    const m = arg.match(/^(\d+)(?:-(\d+))?$/);
+    if (!m) throw new Error(`id の書き方が正しくありません: ${arg}`);
+    const from = Number(m[1]);
+    const to = Number(m[2] ?? m[1]);
+    return Array.from({ length: to - from + 1 }, (_, i) =&gt; from + i);
+  });
+}
+
+/** 1つの商品を取ってくる。404 なら null を返す */
+async function fetchItem(base, id, opts, signal) {
+  let attempts = 0;
+  const item = await retry(
+    async ({ signal: attemptSignal }) =&gt; {
+      attempts++;
+      // fetch に signal を渡すと、時間切れや Ctrl+C で接続を切ってくれる
+      const res = await fetch(new URL(`/items/${id}`, base), { signal: attemptSignal });
+      if (res.status === 404) return null;
+      if (!res.ok) throw new HttpError(res.status);
+      return res.json();
+    },
+    {
+      retries: opts.retries,
+      baseMs: 100,
+      timeoutMs: opts.timeout,
+      signal,
+      // 4xx はやり直しても結果が変わらない。5xx・時間切れ・接続の失敗だけやり直す
+      shouldRetry: (err) =&gt; !(err instanceof HttpError &amp;&amp; err.status &lt; 500),
+      onRetry: ({ attempt, delay, error }) =&gt; {
+        console.error(`再試行: ${id}（${attempt}回目を ${delay}ms 後に） ${describe(error)}`);
+      },
+    },
+  ).catch((error) =&gt; {
+    // ここで投げ直すエラーに、何回試したかを付ける（cause に元のエラーを入れる）
+    throw Object.assign(new Error(`${describe(error)}（${attempts}回試した）`, { cause: error }), { id });
+  });
+  return { item, attempts };
+}
+
+function describe(err) {
+  if (err?.name === &#x27;TimeoutError&#x27;) return &#x27;時間切れ&#x27;;
+  if (err instanceof HttpError) return err.message;
+  return err?.cause?.code ?? err?.message ?? String(err); // fetch の接続失敗は cause.code に ECONNREFUSED など
+}
+
+async function main() {
+  const { values, positionals } = parseArgs({
+    allowPositionals: true,
+    options: {
+      base: { type: &#x27;string&#x27;, default: &#x27;http://127.0.0.1:9121&#x27; },
+      limit: { type: &#x27;string&#x27;, default: &#x27;4&#x27; },
+      timeout: { type: &#x27;string&#x27;, default: &#x27;500&#x27; },
+      retries: { type: &#x27;string&#x27;, default: &#x27;3&#x27; },
+    },
+  });
+  const ids = parseIds(positionals);
+  if (ids.length === 0) {
+    console.error(&#x27;使い方: node fetch-all.mjs [--base URL] [--limit N] [--timeout ms] [--retries N] &lt;id|from-to&gt;...&#x27;);
+    process.exitCode = 2;
+    return;
+  }
+  const opts = { limit: Number(values.limit), timeout: Number(values.timeout), retries: Number(values.retries) };
+
+  // Ctrl+C（SIGINT）で、動いているリクエストも、待っている再試行も、まとめてやめる
+  const controller = new AbortController();
+  process.once(&#x27;SIGINT&#x27;, () =&gt; controller.abort(new Error(&#x27;Ctrl+C で中止しました&#x27;)));
+
+  const start = performance.now();
+  let results;
+  try {
+    results = await mapLimit(
+      ids,
+      opts.limit,
+      // 1つの失敗で全体を止めたくないので、失敗も「結果」として返す（Promise.allSettled と同じ考え方）
+      (id) =&gt;
+        fetchItem(values.base, id, opts, controller.signal).then(
+          ({ item, attempts }) =&gt; ({ id, status: item ? &#x27;ok&#x27; : &#x27;not-found&#x27;, item, attempts }),
+          (error) =&gt; {
+            if (controller.signal.aborted) throw controller.signal.reason; // 中止だけは全体を止める
+            return { id, status: &#x27;failed&#x27;, error };
+          },
+        ),
+      { signal: controller.signal },
+    );
+  } catch (err) {
+    if (!controller.signal.aborted) throw err;
+    console.error(err.message);
+    process.exitCode = 130; // シェルの慣習: 128 + シグナル番号（SIGINT は 2）
+    return;
+  }
+
+  // 結果は、終わった順ではなく、指定した id の順に出す（mapLimit がそう返す）
+  for (const r of results) {
+    if (r.status === &#x27;ok&#x27;) console.log(`${r.id}\tok\t${r.item.title}`);
+    else if (r.status === &#x27;not-found&#x27;) console.log(`${r.id}\tnot-found`);
+    else console.log(`${r.id}\tfailed\t${r.error.message}`);
+  }
+  const count = (s) =&gt; results.filter((r) =&gt; r.status === s).length;
+  const ms = Math.round(performance.now() - start);
+  console.error(`成功 ${count(&#x27;ok&#x27;)} / 見つからない ${count(&#x27;not-found&#x27;)} / 失敗 ${count(&#x27;failed&#x27;)}（${ms}ms）`);
+  if (count(&#x27;failed&#x27;) &gt; 0) process.exitCode = 1;
+}
+
+await main();</pre></div>
+</div></details>
+</div>
+<div class="pager"><a href="#text">← 本文に戻る</a><a href="../../ch13-event-loop/html/index.html">次: 第13章 イベントループ →</a></div>
+</article>
+</section>
+<section class="view" id="view-samples" data-view="samples" hidden>
+<article>
+<h2 id="samples-top" data-toc="サンプルの一覧">第12章 サンプル</h2>
+<p>本文の「手を動かす」で書くプログラムの完成形と、動かして結果を見るだけのプログラム（「中身は読まなくてよい」）があります。どれも <code>~/dev/part03/ch12-async</code> で <code>node samples/ファイル名</code> のように実行します。</p>
+<p><strong>本文で書くプログラムの完成形</strong></p>
+<div class="tbl"><table><tr><th>ファイル</th><th>内容</th><th>本文の節</th></tr><tr><td><a href="#f-samples-read-callback-mjs">read-callback.mjs</a></td><td>コールバックでファイルを読む。結果より先に次の行が実行される</td><td>2.1</td></tr><tr><td><a href="#f-samples-delay-mjs">delay.mjs</a></td><td><code>delay</code> と <code>delayFail</code> を作り、<code>then</code>・<code>catch</code>・<code>finally</code> でつなぐ</td><td>3.2, 3.3</td></tr><tr><td><a href="#f-samples-delay-await-mjs">delay-await.mjs</a></td><td><code>delay.mjs</code> を async/await と <code>try</code>/<code>catch</code> で書き直したもの</td><td>4.1</td></tr><tr><td><a href="#f-samples-timing-mjs">timing.mjs</a></td><td>直列と並行（<code>Promise.all</code>）の時間を比べる</td><td>6.1</td></tr><tr><td><a href="#f-samples-foreach-pitfall-mjs">foreach-pitfall.mjs</a></td><td><code>forEach</code> が await を待たないこと、<code>for...of</code> と <code>Promise.all</code> での書き直し</td><td>7.1, 7.2</td></tr></table></div>
+<p><strong>動かして結果を見るだけのプログラム（中身は読まなくてよい）</strong></p>
+<div class="tbl"><table><tr><th>ファイル</th><th>内容</th><th>本文の節</th><th>ポート</th></tr><tr><td><a href="#f-samples-callback-demo-mjs">callback-demo.mjs</a></td><td>エラーファーストのコールバック、コールバック地獄、同じ処理を <code>promisify</code> と <code>async</code>/<code>await</code> で書き直したもの</td><td>2, 3</td><td>—</td></tr><tr><td><a href="#f-samples-promise-demo-mjs">promise-demo.mjs</a></td><td>Promise の状態、<code>then</code> のつなぎ方、<code>then</code> のコールバックが呼ばれる時期、<code>async</code> 関数が返すもの</td><td>3, 4</td><td>—</td></tr><tr><td><a href="#f-samples-unhandled-demo-mjs">unhandled-demo.mjs</a></td><td>unhandled rejection でプロセスが終わる様子。番号（1〜4）で場面を選ぶ</td><td>5</td><td>—</td></tr><tr><td><a href="#f-samples-timing-demo-mjs">timing-demo.mjs</a></td><td>直列と並行の時間の違い、<code>Promise.all</code>・<code>allSettled</code>・<code>race</code>・<code>any</code></td><td>6</td><td>—</td></tr><tr><td><a href="#f-samples-foreach-demo-mjs">foreach-demo.mjs</a></td><td><code>forEach</code> が <code>await</code> を待たないこと、<code>for...of</code> と <code>Promise.all</code> での書き直し</td><td>7</td><td>—</td></tr><tr><td><a href="#f-samples-abort-demo-mjs">abort-demo.mjs</a></td><td><code>AbortController</code>・<code>AbortSignal.timeout</code>・<code>AbortSignal.any</code> で <code>fetch</code> をやめる。遅いサーバ（127.0.0.1:9120）を同じプロセスの中で起動する</td><td>8</td><td>9120</td></tr></table></div>
+<p>外部のパッケージは使わないので、<code>npm install</code> は不要です。</p>
+<pre class="code sh">$ node samples/promise-demo.mjs
+$ node samples/unhandled-demo.mjs 1
+$ node samples/abort-demo.mjs</pre>
+<p><code>callback-demo.mjs</code> は、OS の一時フォルダ（<code>os.tmpdir()</code>）の中に <code>ch12-callback-demo</code> というフォルダを作り、そこに小さなファイルを書きます。<code>~/dev/part03</code> も汚しません。</p>
+<p><code>unhandled-demo.mjs</code> の 1〜3 は、<strong>わざとプロセスを異常終了させます</strong>。最後に表示されるエラーと、終了コード（<code>echo $?</code>）を見てください。</p>
+<p>時間を表示するサンプル（<code>timing-demo.mjs</code>・<code>abort-demo.mjs</code>）は、実行するたびに数ミリ秒ずれます。本文に載せた結果と少し違っても問題ありません。</p>
+<h3 id="grp-samples" data-toc="samples/ のファイル">samples/ のファイル</h3>
+<div class="sample" id="f-samples-abort-demo-mjs"><h4>samples/abort-demo.mjs</h4><details class="code-fold"><summary>コードを見る（74 行）</summary><div class="inner"><pre class="code js" data-cap="samples/abort-demo.mjs">// 待つのをやめる: AbortController と AbortSignal（第12章 8節）
+// 使い方: node abort-demo.mjs
+//   同じプロセスの中で、わざと遅い HTTP サーバ（127.0.0.1:9120）を起動して、fetch を途中でやめる。
+import http from &#x27;node:http&#x27;;
+import { setTimeout as sleep } from &#x27;node:timers/promises&#x27;;
+
+const server = http.createServer(async (req, res) =&gt; {
+  const ms = Number(new URL(req.url, &#x27;http://x&#x27;).searchParams.get(&#x27;ms&#x27;) ?? 0);
+  let aborted = false;
+  req.on(&#x27;close&#x27;, () =&gt; (aborted = !res.writableEnded)); // クライアントが途中で切ったか
+  await sleep(ms);
+  console.log(`    [サーバ] ${req.url} の処理が終わった（クライアントは${aborted ? &#x27;切断済み&#x27; : &#x27;待っている&#x27;}）`);
+  res.end(`${ms}ms 待ちました`);
+});
+await new Promise((resolve) =&gt; server.listen(9120, &#x27;127.0.0.1&#x27;, resolve));
+const base = &#x27;http://127.0.0.1:9120&#x27;;
+
+console.log(&#x27;== 1. AbortSignal.timeout: 決めた時間で fetch をやめる ==&#x27;);
+try {
+  const res = await fetch(`${base}/?ms=100`, { signal: AbortSignal.timeout(500) });
+  console.log(`  100ms のもの: ${await res.text()}`);
+  await fetch(`${base}/?ms=1000`, { signal: AbortSignal.timeout(300) });
+} catch (err) {
+  console.log(`  1000ms のもの: ${err.name}: ${err.message}`);
+}
+await sleep(800); // サーバの側の処理が終わるのを見るため
+
+console.log(&#x27;\n== 2. AbortController: 自分の好きなときにやめる ==&#x27;);
+const controller = new AbortController();
+setTimeout(() =&gt; controller.abort(new Error(&#x27;利用者がキャンセルした&#x27;)), 200);
+try {
+  await fetch(`${base}/?ms=1000`, { signal: controller.signal });
+} catch (err) {
+  console.log(`  ${err.name}: ${err.message}`);
+}
+
+console.log(&#x27;\n== 3. 1つの signal で、いくつもの処理をまとめてやめる ==&#x27;);
+const all = new AbortController();
+const jobs = [
+  fetch(`${base}/?ms=300`, { signal: all.signal }).then((r) =&gt; r.text()),
+  sleep(5000, &#x27;5秒待った&#x27;, { signal: all.signal }), // timers/promises の setTimeout も signal を受け取れる
+  fetch(`${base}/?ms=50`, { signal: all.signal }).then((r) =&gt; r.text()),
+];
+setTimeout(() =&gt; all.abort(), 150);
+for (const r of await Promise.allSettled(jobs)) {
+  console.log(`  ${r.status}: ${r.status === &#x27;fulfilled&#x27; ? r.value : r.reason.name}`);
+}
+
+console.log(&#x27;\n== 4. AbortSignal.any: 「キャンセル」か「タイムアウト」の早い方 ==&#x27;);
+const user = new AbortController();
+const signal = AbortSignal.any([user.signal, AbortSignal.timeout(250)]);
+try {
+  await fetch(`${base}/?ms=1000`, { signal });
+} catch (err) {
+  console.log(`  ${err.name}（signal.reason: ${signal.reason.name}）`);
+}
+
+console.log(&#x27;\n== 5. 自分の関数を signal に対応させる ==&#x27;);
+async function countdown(n, { signal } = {}) {
+  for (let i = n; i &gt; 0; i--) {
+    signal?.throwIfAborted(); // やめる指示が出ていたら、reason を投げる
+    console.log(`  ${i}…`);
+    await sleep(100, undefined, { signal });
+  }
+  return &#x27;発射&#x27;;
+}
+try {
+  console.log(`  ${await countdown(5, { signal: AbortSignal.timeout(350) })}`);
+} catch (err) {
+  console.log(`  中止: ${err.name}`);
+}
+
+await sleep(1200);
+server.close();</pre></div></details></div>
+<div class="sample" id="f-samples-callback-demo-mjs"><h4>samples/callback-demo.mjs</h4><details class="code-fold"><summary>コードを見る（63 行）</summary><div class="inner"><pre class="code js" data-cap="samples/callback-demo.mjs">// コールバックから Promise へ（第12章 2節・3節）
+// 使い方: node callback-demo.mjs
+import fs from &#x27;node:fs&#x27;;
+import os from &#x27;node:os&#x27;;
+import path from &#x27;node:path&#x27;;
+import { promisify } from &#x27;node:util&#x27;;
+
+const here = import.meta.dirname;
+const work = path.join(os.tmpdir(), &#x27;ch12-callback-demo&#x27;); // 書き出し先（教材のフォルダを汚さない）
+
+console.log(&#x27;1. readFile を2つ呼ぶ（結果はまだ来ない）&#x27;);
+
+// Node.js の昔からの形: 最後の引数にコールバックを渡し、(err, 結果) の順で呼んでもらう（エラーファースト）
+fs.readFile(`${here}/callback-demo.mjs`, &#x27;utf8&#x27;, (err, text) =&gt; {
+  if (err) {
+    console.error(&#x27;読めませんでした:&#x27;, err.message);
+    return;
+  }
+  console.log(`(A) 読み終わった: ${text.split(&#x27;\n&#x27;).length} 行`);
+});
+
+fs.readFile(`${here}/no-such-file.txt`, &#x27;utf8&#x27;, (err) =&gt; {
+  // 失敗しても例外は投げられない。err に入ってくるので、必ず調べる
+  console.log(`(B) 無いファイル: ${err.code}`);
+});
+
+console.log(&#x27;2. readFile の次の行（ファイルを待たずに先へ進む）。(A) と (B) は、終わった順に表示される&#x27;);
+
+// コールバックを入れ子にすると、右へ右へと深くなる（コールバック地獄）
+function copyUpperCase(src, dest, done) {
+  fs.readFile(src, &#x27;utf8&#x27;, (err, text) =&gt; {
+    if (err) return done(err);
+    fs.mkdir(work, { recursive: true }, (err) =&gt; {
+      if (err) return done(err);
+      fs.writeFile(dest, text.toUpperCase(), (err) =&gt; {
+        if (err) return done(err);
+        fs.stat(dest, (err, stat) =&gt; {
+          if (err) return done(err);
+          done(null, stat.size);
+        });
+      });
+    });
+  });
+}
+
+// 同じことを Promise と async/await で書くと、上から下へ読める
+const readFile = promisify(fs.readFile); // コールバックの関数を Promise を返す関数に変える
+async function copyUpperCaseAsync(src, dest) {
+  const text = await readFile(src, &#x27;utf8&#x27;);
+  await fs.promises.mkdir(work, { recursive: true }); // fs.promises には最初から Promise 版がある
+  await fs.promises.writeFile(dest, text.toUpperCase());
+  const stat = await fs.promises.stat(dest);
+  return stat.size;
+}
+
+setTimeout(() =&gt; {
+  copyUpperCase(`${here}/callback-demo.mjs`, path.join(work, &#x27;upper1.txt&#x27;), (err, size) =&gt; {
+    console.log(`3. コールバック版: ${err ? err.message : `${size} バイト`}`);
+    copyUpperCaseAsync(`${here}/callback-demo.mjs`, path.join(work, &#x27;upper2.txt&#x27;))
+      .then((size2) =&gt; console.log(`4. async/await 版: ${size2} バイト`))
+      .catch((err2) =&gt; console.error(err2));
+  });
+}, 50);</pre></div></details></div>
+<div class="sample" id="f-samples-delay-await-mjs"><h4>samples/delay-await.mjs</h4><pre class="code js" data-cap="samples/delay-await.mjs">// 第12章 4.1節で書く、delay.mjs を async/await で書き直したものの完成形
+// 使い方（~/dev/part03/ch12-async で）: node samples/delay-await.mjs
+
+function delay(ms, value) {
+  return new Promise((resolve) =&gt; setTimeout(() =&gt; resolve(value), ms));
+}
+
+function delayFail(ms, message) {
+  return new Promise((resolve, reject) =&gt; setTimeout(() =&gt; reject(new Error(message)), ms));
+}
+
+async function main() {
+  try {
+    const text = await delay(500, &#x27;こんにちは&#x27;); // 500ms 待ってから、次の行へ
+    console.log(&#x27;500ms 後:&#x27;, text);
+    const n = text.length;
+    console.log(&#x27;文字数:&#x27;, n);
+    await delayFail(100, &#x27;わざと失敗&#x27;); // 失敗すると、ここで例外が投げられたのと同じになる
+    console.log(&#x27;ここは表示されない&#x27;);
+  } catch (err) {
+    console.log(&#x27;catch:&#x27;, err.message);
+  } finally {
+    console.log(&#x27;finally: 成功でも失敗でも実行&#x27;);
+  }
+  return &#x27;main の戻り値&#x27;;
+}
+
+const result = main();
+console.log(&#x27;main() の戻り値:&#x27;, result); // async 関数は、必ず Promise を返す
+console.log(&#x27;await すると:&#x27;, await result);</pre></div>
+<div class="sample" id="f-samples-delay-mjs"><h4>samples/delay.mjs</h4><pre class="code js" data-cap="samples/delay.mjs">// 第12章 3.2節・3.3節で書く、Promise を作って then でつなぐプログラムの完成形
+// 使い方（~/dev/part03/ch12-async で）: node samples/delay.mjs
+
+// ms ミリ秒たったら value で成功する Promise を返す
+function delay(ms, value) {
+  return new Promise((resolve) =&gt; setTimeout(() =&gt; resolve(value), ms));
+}
+
+// ms ミリ秒たったら失敗する Promise を返す
+function delayFail(ms, message) {
+  return new Promise((resolve, reject) =&gt; setTimeout(() =&gt; reject(new Error(message)), ms));
+}
+
+const p = delay(500, &#x27;こんにちは&#x27;);
+console.log(&#x27;作った直後:&#x27;, p);
+
+p.then((text) =&gt; {
+  console.log(&#x27;500ms 後:&#x27;, text);
+  return text.length; // 返した値は、次の then に渡る
+})
+  .then((n) =&gt; {
+    console.log(&#x27;文字数:&#x27;, n);
+    return delayFail(100, &#x27;わざと失敗&#x27;); // 失敗する Promise を返す
+  })
+  .then(() =&gt; {
+    console.log(&#x27;ここは表示されない（前で失敗したので飛ばされる）&#x27;);
+  })
+  .catch((err) =&gt; {
+    console.log(&#x27;catch:&#x27;, err.message);
+  })
+  .finally(() =&gt; {
+    console.log(&#x27;finally: 成功でも失敗でも実行&#x27;);
+  });</pre></div>
+<div class="sample" id="f-samples-foreach-demo-mjs"><h4>samples/foreach-demo.mjs</h4><pre class="code js" data-cap="samples/foreach-demo.mjs">// forEach と async の落とし穴（第12章 7節）
+// 使い方: node foreach-demo.mjs
+
+const ids = [3, 1, 2];
+const fetchTask = (id) =&gt; new Promise((resolve) =&gt; setTimeout(() =&gt; resolve(`タスク${id}`), id * 100));
+
+console.log(&#x27;== 1. forEach に async 関数を渡す ==&#x27;);
+const results1 = [];
+ids.forEach(async (id) =&gt; {
+  results1.push(await fetchTask(id));
+});
+console.log(`  forEach の直後: ${JSON.stringify(results1)}（forEach は Promise を待たない）`);
+await new Promise((r) =&gt; setTimeout(r, 400));
+console.log(`  400ms 後: ${JSON.stringify(results1)}（終わった順に入る）`);
+
+console.log(&#x27;\n== 2. for...of で await（1つずつ順番に）==&#x27;);
+let s = performance.now();
+const results2 = [];
+for (const id of ids) results2.push(await fetchTask(id));
+console.log(`  ${JSON.stringify(results2)}  ${Math.round(performance.now() - s)}ms`);
+
+console.log(&#x27;\n== 3. map で Promise の配列を作って Promise.all（同時に）==&#x27;);
+s = performance.now();
+const results3 = await Promise.all(ids.map((id) =&gt; fetchTask(id)));
+console.log(`  ${JSON.stringify(results3)}  ${Math.round(performance.now() - s)}ms`);
+
+console.log(&#x27;\n== 4. filter に async 関数を渡す ==&#x27;);
+const isDone = async (id) =&gt; id !== 1;
+console.log(`  filter(async): ${JSON.stringify(ids.filter(isDone))}（Promise はオブジェクトなので、常に truthy）`);
+const flags = await Promise.all(ids.map(isDone));
+console.log(`  先に Promise.all してから filter: ${JSON.stringify(ids.filter((_, i) =&gt; flags[i]))}`);</pre></div>
+<div class="sample" id="f-samples-foreach-pitfall-mjs"><h4>samples/foreach-pitfall.mjs</h4><pre class="code js" data-cap="samples/foreach-pitfall.mjs">// 第12章 7.1節・7.2節で書く、forEach と await の落とし穴を確かめるプログラムの完成形
+// 使い方（~/dev/part03/ch12-async で）: node samples/foreach-pitfall.mjs
+
+function delay(ms, value) {
+  return new Promise((resolve) =&gt; setTimeout(() =&gt; resolve(value), ms));
+}
+
+const waits = [300, 100, 200];
+
+// 1. forEach に async 関数を渡す（間違い）
+const done1 = [];
+waits.forEach(async (ms) =&gt; {
+  await delay(ms);
+  done1.push(ms);
+});
+console.log(&#x27;forEach の直後:&#x27;, done1); // まだ何も終わっていない
+await delay(400);
+console.log(&#x27;400ms 後:&#x27;, done1); // 終わった順に入っている
+
+// 2. for...of と await（1つずつ順番に）
+const done2 = [];
+let start = Date.now();
+for (const ms of waits) {
+  await delay(ms);
+  done2.push(ms);
+}
+console.log(&#x27;for...of:&#x27;, done2, `${Date.now() - start}ms`);
+
+// 3. map と Promise.all（全部を同時に）
+start = Date.now();
+const done3 = await Promise.all(waits.map((ms) =&gt; delay(ms, ms)));
+console.log(&#x27;Promise.all:&#x27;, done3, `${Date.now() - start}ms`);</pre></div>
+<div class="sample" id="f-samples-promise-demo-mjs"><h4>samples/promise-demo.mjs</h4><details class="code-fold"><summary>コードを見る（69 行）</summary><div class="inner"><pre class="code js" data-cap="samples/promise-demo.mjs">// Promise の基本（第12章 3節・4節）
+// 使い方: node promise-demo.mjs
+
+/** ms ミリ秒後に value で成功する Promise を返す */
+function delay(ms, value) {
+  return new Promise((resolve) =&gt; setTimeout(() =&gt; resolve(value), ms));
+}
+/** ms ミリ秒後に失敗する Promise を返す */
+function failAfter(ms, message) {
+  return new Promise((_, reject) =&gt; setTimeout(() =&gt; reject(new Error(message)), ms));
+}
+
+console.log(&#x27;== 1. Promise は「後で結果が入る箱」==&#x27;);
+const p = delay(100, &#x27;結果&#x27;);
+console.log(&#x27;作った直後:&#x27;, p); // Promise { &lt;pending&gt; }
+await p; // ES Modules では、関数の外でも await が使える（トップレベル await）
+console.log(&#x27;待った後:  &#x27;, p); // Promise { &#x27;結果&#x27; }
+
+console.log(&#x27;\n== 2. then はつなげられる。return した値が次に渡る ==&#x27;);
+const length = await delay(10, &#x27;こんにちは&#x27;)
+  .then((text) =&gt; text.length) // 値を返す
+  .then((n) =&gt; delay(10, n * 2)) // Promise を返すと、それを待ってから次へ
+  .then((n) =&gt; {
+    console.log(`  2倍: ${n}`);
+    return n;
+  });
+console.log(`  最後の値: ${length}`);
+
+console.log(&#x27;\n== 3. 失敗は catch まで飛ぶ（途中の then は飛ばされる）==&#x27;);
+await failAfter(10, &#x27;ネットワークが切れた&#x27;)
+  .then(() =&gt; console.log(&#x27;  ここは実行されない&#x27;))
+  .catch((err) =&gt; {
+    console.log(`  catch: ${err.message}`);
+    return &#x27;代わりの値&#x27;; // catch で値を返すと、成功に戻る
+  })
+  .then((v) =&gt; console.log(`  その後の then: ${v}`))
+  .finally(() =&gt; console.log(&#x27;  finally: 成功でも失敗でも実行&#x27;));
+
+console.log(&#x27;\n== 4. async 関数は、必ず Promise を返す ==&#x27;);
+async function getUser(id) {
+  if (id &lt;= 0) throw new RangeError(`id が正しくありません: ${id}`); // throw は reject になる
+  await delay(10);
+  return { id, name: &#x27;alice&#x27; }; // return は resolve になる
+}
+console.log(&#x27;  getUser(1) の戻り値:&#x27;, getUser(1));
+console.log(&#x27;  await した値:&#x27;, await getUser(1));
+try {
+  await getUser(0);
+} catch (err) {
+  console.log(`  try/catch で受け取れる: ${err.name}: ${err.message}`);
+}
+
+console.log(&#x27;\n== 5. new Promise の中の同期の処理は、すぐに実行される ==&#x27;);
+console.log(&#x27;  (1) new Promise の前&#x27;);
+const q = new Promise((resolve) =&gt; {
+  console.log(&#x27;  (2) new Promise に渡した関数の中（すぐ実行される）&#x27;);
+  resolve(&#x27;済み&#x27;);
+});
+q.then((v) =&gt; console.log(`  (4) then の中: ${v}（すでに resolve 済みでも、次の機会まで待つ）`));
+console.log(&#x27;  (3) new Promise の後&#x27;);
+await q;
+
+console.log(&#x27;\n== 6. resolve や reject は、最初の1回だけが有効 ==&#x27;);
+const once = await new Promise((resolve, reject) =&gt; {
+  resolve(&#x27;1回目&#x27;);
+  resolve(&#x27;2回目（無視される）&#x27;);
+  reject(new Error(&#x27;これも無視される&#x27;));
+});
+console.log(`  ${once}`);</pre></div></details></div>
+<div class="sample" id="f-samples-read-callback-mjs"><h4>samples/read-callback.mjs</h4><pre class="code js" data-cap="samples/read-callback.mjs">// 第12章 2.1節で書く、コールバックでファイルを読むプログラムの完成形
+// 使い方（~/dev/part03/ch12-async で）: node samples/read-callback.mjs
+import fs from &#x27;node:fs&#x27;;
+
+console.log(&#x27;1. 読み始める&#x27;);
+
+// 最後の引数がコールバック。読み終わったら (err, 中身) の順で呼んでもらう
+fs.readFile(&#x27;README.md&#x27;, &#x27;utf8&#x27;, (err, text) =&gt; {
+  if (err) {
+    console.log(&#x27;読めませんでした:&#x27;, err.code);
+    return;
+  }
+  console.log(`3. README.md は ${text.length} 文字`);
+});
+
+fs.readFile(&#x27;no-such-file.txt&#x27;, &#x27;utf8&#x27;, (err, text) =&gt; {
+  if (err) {
+    console.log(&#x27;3. no-such-file.txt は読めませんでした:&#x27;, err.code);
+    return;
+  }
+  console.log(text);
+});
+
+console.log(&#x27;2. readFile の次の行（読み終わるのを待たない）&#x27;);</pre></div>
+<div class="sample" id="f-samples-timing-demo-mjs"><h4>samples/timing-demo.mjs</h4><details class="code-fold"><summary>コードを見る（60 行）</summary><div class="inner"><pre class="code js" data-cap="samples/timing-demo.mjs">// 順番に待つか、同時に待つか。Promise.all・allSettled・race・any（第12章 6節）
+// 使い方: node timing-demo.mjs
+
+const start = performance.now();
+const t = () =&gt; `${String(Math.round(performance.now() - start)).padStart(4)}ms`;
+
+/** 時間のかかる処理のまね。ms 後に、ok なら値で成功、そうでなければ失敗する */
+function fakeFetch(name, ms, ok = true) {
+  return new Promise((resolve, reject) =&gt;
+    setTimeout(() =&gt; (ok ? resolve(`${name} の結果`) : reject(new Error(`${name} は失敗`))), ms),
+  );
+}
+
+console.log(&#x27;== 1. 順番に await（直列）: 時間は足し算 ==&#x27;);
+let s = performance.now();
+const a = await fakeFetch(&#x27;ユーザー&#x27;, 300);
+const b = await fakeFetch(&#x27;タスク&#x27;, 200);
+const c = await fakeFetch(&#x27;通知&#x27;, 100);
+console.log(`  ${[a, b, c].join(&#x27;、&#x27;)}  → ${Math.round(performance.now() - s)}ms`);
+
+console.log(&#x27;\n== 2. 先に全部始めてから待つ（並行）: 時間はいちばん長いもの ==&#x27;);
+s = performance.now();
+const [a2, b2, c2] = await Promise.all([fakeFetch(&#x27;ユーザー&#x27;, 300), fakeFetch(&#x27;タスク&#x27;, 200), fakeFetch(&#x27;通知&#x27;, 100)]);
+console.log(`  ${[a2, b2, c2].join(&#x27;、&#x27;)}  → ${Math.round(performance.now() - s)}ms`);
+console.log(&#x27;  （結果の順番は、終わった順ではなく、渡した順）&#x27;);
+
+console.log(&#x27;\n== 3. Promise.all は、1つでも失敗するとすぐに失敗する ==&#x27;);
+s = performance.now();
+try {
+  await Promise.all([fakeFetch(&#x27;ユーザー&#x27;, 300), fakeFetch(&#x27;タスク&#x27;, 100, false), fakeFetch(&#x27;通知&#x27;, 200)]);
+} catch (err) {
+  console.log(`  ${err.message}  → ${Math.round(performance.now() - s)}ms（他の処理の終わりを待たない）`);
+}
+
+console.log(&#x27;\n== 4. Promise.allSettled は、全部終わるのを待って、それぞれの結果を返す ==&#x27;);
+const settled = await Promise.allSettled([fakeFetch(&#x27;ユーザー&#x27;, 100), fakeFetch(&#x27;タスク&#x27;, 50, false)]);
+for (const r of settled) console.log(`  ${r.status}: ${r.status === &#x27;fulfilled&#x27; ? r.value : r.reason.message}`);
+
+console.log(&#x27;\n== 5. Promise.race は最初に終わったもの、Promise.any は最初に成功したもの ==&#x27;);
+console.log(`  race: ${await Promise.race([fakeFetch(&#x27;遅い&#x27;, 200), fakeFetch(&#x27;速い&#x27;, 50)])}`);
+try {
+  await Promise.race([fakeFetch(&#x27;遅い&#x27;, 200), fakeFetch(&#x27;速いが失敗&#x27;, 50, false)]);
+} catch (err) {
+  console.log(`  race（最初が失敗）: ${err.message}`);
+}
+console.log(`  any: ${await Promise.any([fakeFetch(&#x27;遅い&#x27;, 200), fakeFetch(&#x27;速いが失敗&#x27;, 50, false)])}`);
+try {
+  await Promise.any([fakeFetch(&#x27;A&#x27;, 10, false), fakeFetch(&#x27;B&#x27;, 20, false)]);
+} catch (err) {
+  console.log(`  any（全部失敗）: ${err.name}、errors: ${err.errors.map((e) =&gt; e.message).join(&#x27;、&#x27;)}`);
+}
+
+console.log(&#x27;\n== 6. await を後に書いても、Promise を作った時点で処理は始まっている ==&#x27;);
+s = performance.now();
+const userPromise = fakeFetch(&#x27;ユーザー&#x27;, 300); // ここで始まる
+const taskPromise = fakeFetch(&#x27;タスク&#x27;, 300); // ここで始まる
+const user = await userPromise;
+const task = await taskPromise; // すでに終わっている
+console.log(`  ${user}、${task}  → ${Math.round(performance.now() - s)}ms`);
+console.log(`\n全体: ${t()}`);</pre></div></details></div>
+<div class="sample" id="f-samples-timing-mjs"><h4>samples/timing.mjs</h4><pre class="code js" data-cap="samples/timing.mjs">// 第12章 6.1節で書く、直列と並行の時間を比べるプログラムの完成形
+// 使い方（~/dev/part03/ch12-async で）: node samples/timing.mjs
+
+function delay(ms, value) {
+  return new Promise((resolve) =&gt; setTimeout(() =&gt; resolve(value), ms));
+}
+
+// 「ユーザーを取ってくる」などの代わり。ms ミリ秒かかる
+function fakeFetch(name, ms) {
+  return delay(ms, `${name}の結果`);
+}
+
+// 1. 順番に await する（直列）
+let start = Date.now();
+const user = await fakeFetch(&#x27;ユーザー&#x27;, 300);
+const tasks = await fakeFetch(&#x27;タスク&#x27;, 200);
+const notices = await fakeFetch(&#x27;通知&#x27;, 100);
+console.log(&#x27;直列:&#x27;, user, tasks, notices, `${Date.now() - start}ms`);
+
+// 2. 先に全部始めてから、まとめて待つ（並行）
+start = Date.now();
+const results = await Promise.all([
+  fakeFetch(&#x27;ユーザー&#x27;, 300),
+  fakeFetch(&#x27;タスク&#x27;, 200),
+  fakeFetch(&#x27;通知&#x27;, 100),
+]);
+console.log(&#x27;並行:&#x27;, results, `${Date.now() - start}ms`);</pre></div>
+<div class="sample" id="f-samples-unhandled-demo-mjs"><h4>samples/unhandled-demo.mjs</h4><pre class="code js" data-cap="samples/unhandled-demo.mjs">// 処理されなかった失敗（unhandled rejection）（第12章 5節）
+// 使い方: node unhandled-demo.mjs 番号
+//   1: await し忘れた Promise が失敗する → プロセスが終わる
+//   2: try/catch の中でも、await しなければ受け取れない
+//   3: 後で catch を付けても間に合わない
+//   4: process.on(&#x27;unhandledRejection&#x27;) で、記録してから終わる
+
+const fail = (message, ms = 10) =&gt; new Promise((_, reject) =&gt; setTimeout(() =&gt; reject(new Error(message)), ms));
+
+async function saveLog(message) {
+  await fail(`ログの保存に失敗: ${message}`);
+}
+
+const which = process.argv[2];
+
+if (which === &#x27;1&#x27;) {
+  console.log(&#x27;saveLog を呼ぶ（await しない）&#x27;);
+  saveLog(&#x27;ログイン&#x27;); // 戻り値の Promise を誰も受け取らない
+  setTimeout(() =&gt; console.log(&#x27;この行は表示されるか？&#x27;), 100);
+} else if (which === &#x27;2&#x27;) {
+  try {
+    saveLog(&#x27;ログイン&#x27;); // await が無いので、try を抜けた後で失敗する
+    console.log(&#x27;try の中は、エラーにならずに通り過ぎる&#x27;);
+  } catch (err) {
+    console.log(&#x27;ここには来ない&#x27;, err);
+  }
+} else if (which === &#x27;3&#x27;) {
+  const p = fail(&#x27;すぐ失敗する&#x27;, 0);
+  setTimeout(() =&gt; {
+    p.catch((err) =&gt; console.log(`遅れて catch: ${err.message}`)); // 失敗した時点で catch が無かった
+  }, 50);
+} else if (which === &#x27;4&#x27;) {
+  process.on(&#x27;unhandledRejection&#x27;, (reason) =&gt; {
+    // 本番では、ここでログを送ってから終わらせる。続けて動かすのは危険（状態が壊れている可能性がある）
+    console.error(`[unhandledRejection] ${reason.message}`);
+    process.exitCode = 1;
+  });
+  saveLog(&#x27;ログイン&#x27;);
+  setTimeout(() =&gt; console.log(&#x27;（ハンドラがあると、プロセスは止まらずに続く）&#x27;), 100);
+} else {
+  console.log(&#x27;使い方: node unhandled-demo.mjs 1|2|3|4&#x27;);
+}</pre></div>
+<h3 id="grp-exercises" data-toc="exercises/ のファイル（練習問題で使う）">exercises/ のファイル（練習問題で使う）</h3>
+<div class="sample" id="f-exercises-batch-test-mjs"><h4>exercises/batch.test.mjs</h4><details class="code-fold"><summary>コードを見る（107 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/batch.test.mjs">// 練習問題6 用: buggy-batch.mjs のテスト
+// 使い方: node --test batch.test.mjs
+//   模範解答を試す: MODULE=../solutions/batch.mjs node --test batch.test.mjs
+import { test } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import { setTimeout as sleep } from &#x27;node:timers/promises&#x27;;
+import { pathToFileURL } from &#x27;node:url&#x27;;
+import path from &#x27;node:path&#x27;;
+
+const modulePath = path.resolve(import.meta.dirname, process.env.MODULE ?? &#x27;./buggy-batch.mjs&#x27;);
+const { importUsers, loadDashboard, saveAll } = await import(pathToFileURL(modulePath).href);
+
+/** 1回の操作に少し時間がかかる、メモリの中のデータベース */
+function fakeDb({ failOn } = {}) {
+  const users = new Map();
+  return {
+    users,
+    async exists(email) {
+      await sleep(5);
+      return users.has(email);
+    },
+    async save(user) {
+      await sleep(10);
+      if (user.email === failOn) throw new Error(`${user.email} を保存できません`);
+      if (users.has(user.email)) throw new Error(`重複して保存されました: ${user.email}`);
+      users.set(user.email, user);
+    },
+    async saveMany(list) {
+      await sleep(10);
+      if (list.some((u) =&gt; u.email === failOn)) throw new Error(&#x27;ディスクがいっぱいです&#x27;);
+      for (const u of list) users.set(u.email, u);
+      return list.length;
+    },
+  };
+}
+
+const rows = [
+  { name: &#x27; alice &#x27;, email: &#x27;alice@example.com&#x27; },
+  { name: &#x27;bob&#x27;, email: &#x27;Bob@Example.com &#x27; },
+  { name: &#x27;carol&#x27;, email: &#x27;carol@example.com&#x27; },
+];
+
+test(&#x27;importUsers: 全員を保存し終わってから、件数を返す&#x27;, async () =&gt; {
+  const db = fakeDb();
+  assert.deepEqual(await importUsers(rows, db), { created: 3, skipped: 0 });
+  assert.deepEqual([...db.users.keys()], [&#x27;alice@example.com&#x27;, &#x27;bob@example.com&#x27;, &#x27;carol@example.com&#x27;]);
+  assert.equal(db.users.get(&#x27;alice@example.com&#x27;).name, &#x27;alice&#x27;);
+});
+
+test(&#x27;importUsers: すでにいるメールアドレスは飛ばす&#x27;, async () =&gt; {
+  const db = fakeDb();
+  db.users.set(&#x27;bob@example.com&#x27;, { name: &#x27;bob（登録済み）&#x27;, email: &#x27;bob@example.com&#x27; });
+  assert.deepEqual(await importUsers(rows, db), { created: 2, skipped: 1 });
+  assert.equal(db.users.get(&#x27;bob@example.com&#x27;).name, &#x27;bob（登録済み）&#x27;);
+});
+
+test(&#x27;importUsers: rows の中で重複しているメールアドレスも、2回目からは飛ばす&#x27;, async () =&gt; {
+  const db = fakeDb();
+  const dup = [...rows, { name: &#x27;alice（2回目）&#x27;, email: &#x27;ALICE@example.com&#x27; }];
+  assert.deepEqual(await importUsers(dup, db), { created: 3, skipped: 1 });
+  assert.equal(db.users.get(&#x27;alice@example.com&#x27;).name, &#x27;alice&#x27;);
+});
+
+test(&#x27;importUsers: 保存に失敗したら rejected になる（unhandled rejection にしない）&#x27;, async () =&gt; {
+  const db = fakeDb({ failOn: &#x27;bob@example.com&#x27; });
+  await assert.rejects(importUsers(rows, db), { message: &#x27;bob@example.com を保存できません&#x27; });
+  await sleep(50); // 取り残された処理があれば、ここで unhandled rejection になってテストが失敗する
+});
+
+test(&#x27;loadDashboard: 3つを同時に取りに行く&#x27;, async () =&gt; {
+  const api = {
+    getUser: async (id) =&gt; (await sleep(60), { id, name: &#x27;alice&#x27; }),
+    getPosts: async () =&gt; (await sleep(60), [&#x27;投稿1&#x27;, &#x27;投稿2&#x27;]),
+    getNotices: async () =&gt; (await sleep(60), [&#x27;お知らせ&#x27;]),
+  };
+  const start = performance.now();
+  const result = await loadDashboard(api, 7);
+  const elapsed = performance.now() - start;
+  assert.deepEqual(result, { user: { id: 7, name: &#x27;alice&#x27; }, posts: [&#x27;投稿1&#x27;, &#x27;投稿2&#x27;], notices: [&#x27;お知らせ&#x27;] });
+  assert.ok(elapsed &lt; 150, `${elapsed.toFixed(0)}ms かかった（同時なら 60ms 程度のはず）`);
+});
+
+test(&#x27;loadDashboard: どれか1つが失敗したら rejected になる&#x27;, async () =&gt; {
+  const api = {
+    getUser: async () =&gt; (await sleep(30), { id: 1 }),
+    getPosts: async () =&gt; {
+      await sleep(10);
+      throw new Error(&#x27;posts の API が 503&#x27;);
+    },
+    getNotices: async () =&gt; (await sleep(30), []),
+  };
+  await assert.rejects(loadDashboard(api, 1), { message: &#x27;posts の API が 503&#x27; });
+});
+
+test(&#x27;saveAll: 成功したら保存した数を返す&#x27;, async () =&gt; {
+  const db = fakeDb();
+  assert.equal(await saveAll([{ email: &#x27;a@example.com&#x27; }, { email: &#x27;b@example.com&#x27; }], db), 2);
+});
+
+test(&#x27;saveAll: 失敗したら「保存に失敗しました」に包み、元のエラーを cause に入れる&#x27;, async () =&gt; {
+  const db = fakeDb({ failOn: &#x27;b@example.com&#x27; });
+  await assert.rejects(saveAll([{ email: &#x27;a@example.com&#x27; }, { email: &#x27;b@example.com&#x27; }], db), (err) =&gt; {
+    assert.equal(err.message, &#x27;保存に失敗しました&#x27;);
+    assert.equal(err.cause?.message, &#x27;ディスクがいっぱいです&#x27;);
+    return true;
+  });
+});</pre></div></details></div>
+<div class="sample" id="f-exercises-buggy-batch-mjs"><h4>exercises/buggy-batch.mjs</h4><details class="code-fold"><summary>コードを見る（51 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/buggy-batch.mjs">// 練習問題6: このファイルの3つの関数には、非同期の書き方のバグがあります。
+// テスト（batch.test.mjs）が通るように直してください。関数の名前と引数は変えないでください。
+// 確かめ方: node --test batch.test.mjs
+//
+// db と api は、テストが用意する「遅い」偽物です（本物なら、データベースや HTTP の API）。
+//   db.exists(email)  → Promise&lt;boolean&gt;  そのメールアドレスのユーザーがいるか
+//   db.save(user)     → Promise&lt;void&gt;     ユーザーを保存する（失敗することもある）
+//   db.saveMany(list) → Promise&lt;number&gt;   まとめて保存し、保存した数を返す
+//   api.getUser(id) / api.getPosts(id) / api.getNotices() → Promise&lt;...&gt;
+
+/**
+ * CSV から読んだ行を、ユーザーとして登録する。
+ * すでにいるメールアドレス（rows の中で重複しているものも含む）は飛ばす。
+ * @returns {Promise&lt;{ created: number, skipped: number }&gt;}
+ */
+export async function importUsers(rows, db) {
+  const result = { created: 0, skipped: 0 };
+  rows.forEach(async (row) =&gt; {
+    const email = row.email.trim().toLowerCase();
+    if (db.exists(email)) {
+      result.skipped++;
+      return;
+    }
+    db.save({ name: row.name.trim(), email });
+    result.created++;
+  });
+  return result;
+}
+
+/**
+ * ダッシュボードに表示するものを、まとめて取ってくる。
+ * 3つの API は互いに関係がない。
+ */
+export async function loadDashboard(api, userId) {
+  const user = await api.getUser(userId);
+  const posts = await api.getPosts(userId);
+  const notices = await api.getNotices();
+  return { user, posts, notices };
+}
+
+/**
+ * まとめて保存する。失敗したら「保存に失敗しました」というメッセージのエラーにして投げ直す
+ * （元のエラーは cause に入れる）。
+ */
+export async function saveAll(items, db) {
+  try {
+    return db.saveMany(items);
+  } catch (err) {
+    throw new Error(&#x27;保存に失敗しました&#x27;, { cause: err });
+  }
+}</pre></div></details></div>
+<div class="sample" id="f-exercises-buggy-total-mjs"><h4>exercises/buggy-total.mjs</h4><pre class="code js" data-cap="exercises/buggy-total.mjs">// 練習問題2: 商品の値段を1つずつ問い合わせて、合計を出す関数です。バグがあります。
+// cp buggy-total.mjs total.mjs でコピーしてから、total.mjs を直してください。
+// 確かめ方: node buggy-total.mjs（実行してみる）、node --test total.test.mjs（テスト）
+//
+// 期待する出力:
+//   合計: 650 円
+//
+// getPrice(id) は、値段を問い合わせる関数です（本物なら HTTP の API）。
+// 少し時間がかかり、Promise を返します。
+
+export async function totalPrice(ids, getPrice) {
+  let total = 0;
+  ids.forEach(async (id) =&gt; {
+    const price = await getPrice(id);
+    total += price;
+  });
+  return total;
+}
+
+// node buggy-total.mjs のように、このファイルを直接実行したときだけ動く（テストから読み込んだときは動かない）
+if (import.meta.main) {
+  const prices = { apple: 120, bread: 230, milk: 300 };
+  const getPrice = (id) =&gt; new Promise((resolve) =&gt; setTimeout(() =&gt; resolve(prices[id]), 100));
+  const total = await totalPrice([&#x27;apple&#x27;, &#x27;bread&#x27;, &#x27;milk&#x27;], getPrice);
+  console.log(`合計: ${total} 円`);
+}</pre></div>
+<div class="sample" id="f-exercises-check-fetch-all-sh"><h4>exercises/check-fetch-all.sh</h4><details class="code-fold"><summary>コードを見る（110 行）</summary><div class="inner"><pre class="code sh-file" data-cap="exercises/check-fetch-all.sh">#!/usr/bin/env bash
+# 練習問題9 用: fetch-all.mjs が要件どおりに動くか確かめる
+# 使い方: ./check-fetch-all.sh
+#   模範解答を試す: TARGET=../solutions/fetch-all.mjs ./check-fetch-all.sh
+# flaky-server.mjs は、このスクリプトが確かめるたびに起動し直す（id ごとの回数を最初からにするため）。
+# テストの失敗を数えて最後に表示したいので、-e は付けない。
+set -uo pipefail
+
+DIR=&quot;$(cd &quot;$(dirname &quot;$0&quot;)&quot; &amp;&amp; pwd)&quot;
+TARGET=&quot;${TARGET:-$DIR/fetch-all.mjs}&quot;
+PORT=&quot;${PORT:-9121}&quot;
+BASE=&quot;http://127.0.0.1:$PORT&quot;
+TMP=&quot;$(mktemp -d)&quot;
+failures=0
+server_pid=&quot;&quot;
+
+check() {
+  local name=&quot;$1&quot; expected=&quot;$2&quot; actual=&quot;$3&quot;
+  if [[ &quot;$actual&quot; == &quot;$expected&quot; ]]; then
+    printf &#x27;[OK] %s\n&#x27; &quot;$name&quot;
+  else
+    printf &#x27;[NG] %s\n     期待: %s\n     実際: %s\n&#x27; &quot;$name&quot; &quot;$expected&quot; &quot;$actual&quot;
+    failures=$((failures + 1))
+  fi
+}
+
+stop_server() {
+  if [[ -n &quot;$server_pid&quot; ]]; then
+    kill &quot;$server_pid&quot; 2&gt;/dev/null
+    wait &quot;$server_pid&quot; 2&gt;/dev/null
+    server_pid=&quot;&quot;
+  fi
+}
+
+start_server() {
+  stop_server
+  PORT=&quot;$PORT&quot; node &quot;$DIR/flaky-server.mjs&quot; &gt; &quot;$TMP/server.log&quot; 2&gt;&amp;1 &amp;
+  server_pid=$!
+  for _ in 1 2 3 4 5 6 7 8 9 10; do
+    curl -s --max-time 1 -o /dev/null &quot;$BASE/stats&quot; &amp;&amp; return 0
+    sleep 0.2
+  done
+  echo &quot;flaky-server.mjs を起動できません（ポート $PORT が使われていないか確かめてください）&quot; &gt;&amp;2
+  cat &quot;$TMP/server.log&quot; &gt;&amp;2
+  exit 2
+}
+
+trap &#x27;stop_server; rm -rf &quot;$TMP&quot;&#x27; EXIT
+
+stat_of() { # /stats の JSON から1つの値を取り出す
+  curl -s --max-time 2 &quot;$BASE/stats&quot; | node -e &#x27;let s=&quot;&quot;;process.stdin.on(&quot;data&quot;,d=&gt;s+=d).on(&quot;end&quot;,()=&gt;console.log(JSON.parse(s)[process.argv[1]]))&#x27; &quot;$1&quot;
+}
+now_ms() { node -e &#x27;console.log(Date.now())&#x27;; }
+
+# --- 1〜30 をまとめて取る -------------------------------------------------
+start_server
+t0=$(now_ms)
+node &quot;$TARGET&quot; --base &quot;$BASE&quot; 1-30 &gt; &quot;$TMP/out.txt&quot; 2&gt; &quot;$TMP/err.txt&quot;
+code=$?
+t1=$(now_ms)
+
+check &quot;1. 失敗したものがあるので、終了コードは 1&quot; &quot;1&quot; &quot;$code&quot;
+check &quot;2. 30行出力し、指定した id の順に並ぶ&quot; &quot;$(seq 1 30 | tr &#x27;\n&#x27; &#x27; &#x27;)&quot; &quot;$(cut -f1 &quot;$TMP/out.txt&quot; | tr &#x27;\n&#x27; &#x27; &#x27;)&quot;
+check &quot;3. 503 が2回続く id 7 も、やり直して成功する&quot; &quot;7	ok	商品 7&quot; &quot;$(sed -n 7p &quot;$TMP/out.txt&quot;)&quot;
+check &quot;4. 最初は返事が来ない id 5 も、時間切れの後にやり直して成功する&quot; &quot;5	ok	商品 5&quot; &quot;$(sed -n 5p &quot;$TMP/out.txt&quot;)&quot;
+check &quot;5. 404 の id 13 は not-found&quot; &quot;13	not-found&quot; &quot;$(sed -n 13p &quot;$TMP/out.txt&quot;)&quot;
+check &quot;6. いつも 503 の id 29 は、4回試して failed&quot; &quot;29	failed	HTTP 503（4回試した）&quot; &quot;$(sed -n 29p &quot;$TMP/out.txt&quot;)&quot;
+max=$(stat_of maxConcurrent)
+check &quot;7. サーバが同時に受けたのは4つまで（--limit の既定）&quot; &quot;yes&quot; &quot;$([[ &quot;$max&quot; -le 4 &amp;&amp; &quot;$max&quot; -ge 2 ]] &amp;&amp; echo yes || echo &quot;no（最大 $max）&quot;)&quot;
+elapsed=$((t1 - t0))
+check &quot;8. 3秒待たずに時間切れにしている（全体で 4秒未満）&quot; &quot;yes&quot; &quot;$([[ $elapsed -lt 4000 ]] &amp;&amp; echo yes || echo &quot;no（${elapsed}ms）&quot;)&quot;
+check &quot;9. 最後に集計を標準エラー出力に出す&quot; &quot;成功 28 / 見つからない 1 / 失敗 1&quot; &quot;$(tail -n 1 &quot;$TMP/err.txt&quot; | sed &#x27;s/（.*//&#x27;)&quot;
+
+# --- --limit 2 -----------------------------------------------------------
+start_server
+node &quot;$TARGET&quot; --base &quot;$BASE&quot; --limit 2 1-12 &gt; /dev/null 2&gt;&amp;1
+check &quot;10. --limit 2 なら、同時に2つまで&quot; &quot;2&quot; &quot;$(stat_of maxConcurrent)&quot;
+
+# --- 404 はやり直さない --------------------------------------------------
+start_server
+node &quot;$TARGET&quot; --base &quot;$BASE&quot; 13 &gt; /dev/null 2&gt;&amp;1
+check &quot;11. 404 はやり直さない（リクエストは1回だけ）&quot; &quot;1&quot; &quot;$(stat_of requests)&quot;
+
+# --- サーバが無いとき ----------------------------------------------------
+stop_server
+node &quot;$TARGET&quot; --base &quot;$BASE&quot; --retries 1 1 &gt; &quot;$TMP/out.txt&quot; 2&gt; /dev/null
+code=$?
+check &quot;12. サーバが無ければ failed になり、終了コードは 1&quot; &quot;1 1	failed&quot; &quot;$code $(cut -f1,2 &quot;$TMP/out.txt&quot;)&quot;
+
+# --- Ctrl+C で止める -----------------------------------------------------
+start_server
+t0=$(now_ms)
+node &quot;$TARGET&quot; --base &quot;$BASE&quot; --timeout 10000 1-30 &gt; /dev/null 2&gt; &quot;$TMP/err.txt&quot; &amp;
+cli_pid=$!
+sleep 0.5
+kill -INT &quot;$cli_pid&quot;
+wait &quot;$cli_pid&quot;
+code=$?
+t1=$(now_ms)
+check &quot;13. Ctrl+C（SIGINT）で止めると、終了コードは 130&quot; &quot;130&quot; &quot;$code&quot;
+elapsed=$((t1 - t0))
+check &quot;14. Ctrl+C の後、すぐに終わる（3秒待っているリクエストも切る）&quot; &quot;yes&quot; &quot;$([[ $elapsed -lt 1500 ]] &amp;&amp; echo yes || echo &quot;no（${elapsed}ms）&quot;)&quot;
+
+echo
+if [[ $failures -eq 0 ]]; then
+  echo &quot;すべて成功しました&quot;
+else
+  echo &quot;$failures 件失敗しました&quot;
+  exit 1
+fi</pre></div></details></div>
+<div class="sample" id="f-exercises-fetch-all-mjs"><h4>exercises/fetch-all.mjs</h4><details class="code-fold"><summary>コードを見る（81 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/fetch-all.mjs">#!/usr/bin/env node
+// 練習問題9: 調子の悪い API から、たくさんの商品をまとめて取ってくる CLI を完成させてください。
+// 要件は README にあります。練習問題8の mapLimit と、練習問題7の retry を使います。
+// 使い方（先に別のターミナルで node flaky-server.mjs を起動しておく）:
+//   node fetch-all.mjs 1-30
+// 確かめ方: ./check-fetch-all.sh
+import { parseArgs } from &#x27;node:util&#x27;;
+import { mapLimit } from &#x27;./map-limit.mjs&#x27;; // 練習問題8
+import { retry } from &#x27;./retry.mjs&#x27;; // 練習問題7
+
+/** HTTP のステータスを持ったエラー。やり直すかどうかの判断に使う */
+class HttpError extends Error {
+  constructor(status) {
+    super(`HTTP ${status}`);
+    this.name = &#x27;HttpError&#x27;;
+    this.status = status;
+  }
+}
+
+/** &quot;1-5&quot; や &quot;7&quot; を [1, 2, 3, 4, 5] や [7] にする */
+function parseIds(args) {
+  return args.flatMap((arg) =&gt; {
+    const m = arg.match(/^(\d+)(?:-(\d+))?$/);
+    if (!m) throw new Error(`id の書き方が正しくありません: ${arg}`);
+    const from = Number(m[1]);
+    const to = Number(m[2] ?? m[1]);
+    return Array.from({ length: to - from + 1 }, (_, i) =&gt; from + i);
+  });
+}
+
+/**
+ * 1つの商品を取ってくる。
+ * - 成功したら { item, attempts }、404 なら { item: null, attempts } を返す
+ * - 5xx・時間切れ・接続の失敗は、retry でやり直す（4xx はやり直さない）
+ * - やり直しても失敗したら、「HTTP 503（4回試した）」のようなメッセージのエラーで rejected になる
+ * - signal が中止されたら、動いているリクエストもやめる
+ */
+async function fetchItem(base, id, opts, signal) {
+  // ここを書く
+}
+
+async function main() {
+  const { values, positionals } = parseArgs({
+    allowPositionals: true,
+    options: {
+      base: { type: &#x27;string&#x27;, default: &#x27;http://127.0.0.1:9121&#x27; },
+      limit: { type: &#x27;string&#x27;, default: &#x27;4&#x27; },
+      timeout: { type: &#x27;string&#x27;, default: &#x27;500&#x27; },
+      retries: { type: &#x27;string&#x27;, default: &#x27;3&#x27; },
+    },
+  });
+  const ids = parseIds(positionals);
+  if (ids.length === 0) {
+    console.error(&#x27;使い方: node fetch-all.mjs [--base URL] [--limit N] [--timeout ms] [--retries N] &lt;id|from-to&gt;...&#x27;);
+    process.exitCode = 2;
+    return;
+  }
+  const opts = { limit: Number(values.limit), timeout: Number(values.timeout), retries: Number(values.retries) };
+  const start = performance.now();
+
+  // ここを書く
+  //   1. Ctrl+C（SIGINT）で全体をやめられるように、AbortController を用意する
+  //   2. mapLimit で、同時に opts.limit 個まで fetchItem を動かす。
+  //      1つの失敗で全体を止めないよう、各要素の結果は次の形にそろえる:
+  //        { id, status: &#x27;ok&#x27;, item, attempts } / { id, status: &#x27;not-found&#x27;, attempts } / { id, status: &#x27;failed&#x27;, error }
+  //   3. Ctrl+C で中止されたら、メッセージを標準エラー出力に出し、終了コードを 130 にする
+  let results = [];
+
+  // 結果は、終わった順ではなく、指定した id の順に出す
+  for (const r of results) {
+    if (r.status === &#x27;ok&#x27;) console.log(`${r.id}\tok\t${r.item.title}`);
+    else if (r.status === &#x27;not-found&#x27;) console.log(`${r.id}\tnot-found`);
+    else console.log(`${r.id}\tfailed\t${r.error.message}`);
+  }
+  const count = (s) =&gt; results.filter((r) =&gt; r.status === s).length;
+  const ms = Math.round(performance.now() - start);
+  console.error(`成功 ${count(&#x27;ok&#x27;)} / 見つからない ${count(&#x27;not-found&#x27;)} / 失敗 ${count(&#x27;failed&#x27;)}（${ms}ms）`);
+  if (count(&#x27;failed&#x27;) &gt; 0) process.exitCode = 1;
+}
+
+await main();</pre></div></details></div>
+<div class="sample" id="f-exercises-flaky-server-mjs"><h4>exercises/flaky-server.mjs</h4><details class="code-fold"><summary>コードを見る（60 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/flaky-server.mjs">// 練習問題9 用: わざと調子の悪い API サーバ（http://127.0.0.1:9121）
+// 使い方: node flaky-server.mjs        （Ctrl+C で止める）
+//
+//   GET /items/:id   商品を JSON で返す。ただし id によって調子が悪い:
+//     - id が 7 の倍数      … 最初の2回は 503 Service Unavailable、3回目から成功
+//     - id が 5 の倍数      … 最初の1回は 3秒間返事をしない（タイムアウトさせる練習）
+//     - id が 13            … 404 Not Found（何度やっても同じ。やり直す意味がない）
+//     - id が 29            … いつも 503（やり直しても直らない）
+//     - それ以外             … 30〜79ms で成功
+//   GET /stats       これまでのリクエスト数と、同時に処理していた数の最大を返す
+//
+// 「何回目のリクエストか」は id ごとに数えているので、サーバを起動し直すと最初からになります。
+import http from &#x27;node:http&#x27;;
+
+const PORT = Number(process.env.PORT ?? 9121);
+const counts = new Map(); // id → これまでに来たリクエストの数
+let running = 0;
+let maxConcurrent = 0;
+let requests = 0;
+
+function send(res, status, body) {
+  res.writeHead(status, { &#x27;content-type&#x27;: &#x27;application/json; charset=utf-8&#x27; });
+  res.end(JSON.stringify(body));
+}
+
+const server = http.createServer((req, res) =&gt; {
+  const url = new URL(req.url, &#x27;http://localhost&#x27;);
+  if (url.pathname === &#x27;/stats&#x27;) return send(res, 200, { requests, maxConcurrent });
+
+  const m = url.pathname.match(/^\/items\/(\d+)$/);
+  if (req.method !== &#x27;GET&#x27; || !m) return send(res, 404, { error: &#x27;not found&#x27; });
+
+  const id = Number(m[1]);
+  const nth = (counts.get(id) ?? 0) + 1;
+  counts.set(id, nth);
+  requests++;
+  running++;
+  maxConcurrent = Math.max(maxConcurrent, running);
+  console.log(`GET /items/${id}（${nth}回目） 同時に ${running}`);
+
+  let timer;
+  // クライアントがあきらめて接続を切ったときも、ここで数を減らす
+  res.on(&#x27;close&#x27;, () =&gt; {
+    running--;
+    clearTimeout(timer);
+  });
+
+  const later = (ms, fn) =&gt; {
+    timer = setTimeout(fn, ms);
+  };
+  if (id === 13) return later(20, () =&gt; send(res, 404, { error: `item ${id} は存在しません` }));
+  if (id === 29) return later(20, () =&gt; send(res, 503, { error: &#x27;メンテナンス中&#x27; }));
+  if (id % 7 === 0 &amp;&amp; nth &lt;= 2) return later(20, () =&gt; send(res, 503, { error: &#x27;混雑しています&#x27; }));
+  if (id % 5 === 0 &amp;&amp; nth === 1) return later(3000, () =&gt; send(res, 200, { id, title: `商品 ${id}（遅れて届いた）` }));
+  later(30 + ((id * 17) % 50), () =&gt; send(res, 200, { id, title: `商品 ${id}`, price: id * 100 }));
+});
+
+server.listen(PORT, &#x27;127.0.0.1&#x27;, () =&gt; {
+  console.log(`flaky server: http://127.0.0.1:${PORT}/items/1`);
+});</pre></div></details></div>
+<div class="sample" id="f-exercises-map-limit-mjs"><h4>exercises/map-limit.mjs</h4><pre class="code js" data-cap="exercises/map-limit.mjs">// 練習問題8: mapLimit を完成させてください。要件は README と map-limit.test.mjs にあります。
+// 確かめ方: node --test map-limit.test.mjs
+
+export async function mapLimit(items, limit, fn, { signal } = {}) {
+  // ここを書く
+}</pre></div>
+<div class="sample" id="f-exercises-map-limit-test-mjs"><h4>exercises/map-limit.test.mjs</h4><details class="code-fold"><summary>コードを見る（128 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/map-limit.test.mjs">// 練習問題8 用: map-limit.mjs の mapLimit のテスト
+// 使い方: node --test map-limit.test.mjs
+//   模範解答を試す: MODULE=../solutions/map-limit.mjs node --test map-limit.test.mjs
+import { test } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import { setTimeout as sleep } from &#x27;node:timers/promises&#x27;;
+import { pathToFileURL } from &#x27;node:url&#x27;;
+import path from &#x27;node:path&#x27;;
+
+const modulePath = path.resolve(import.meta.dirname, process.env.MODULE ?? &#x27;./map-limit.mjs&#x27;);
+const { mapLimit } = await import(pathToFileURL(modulePath).href);
+
+/** 同時にいくつ動いているかを数える fn を作る */
+function tracker() {
+  const state = { running: 0, max: 0, started: [] };
+  const fn = async (ms, index) =&gt; {
+    state.started.push(index);
+    state.running++;
+    state.max = Math.max(state.max, state.running);
+    await sleep(ms);
+    state.running--;
+    return ms * 10;
+  };
+  return { state, fn };
+}
+
+test(&#x27;結果は、終わった順ではなく、渡した順に並ぶ&#x27;, async () =&gt; {
+  const { fn } = tracker();
+  assert.deepEqual(await mapLimit([30, 10, 20], 3, fn), [300, 100, 200]);
+});
+
+test(&#x27;同時に動くのは limit 個まで&#x27;, async () =&gt; {
+  const { state, fn } = tracker();
+  await mapLimit([20, 20, 20, 20, 20, 20, 20], 3, fn);
+  assert.equal(state.max, 3);
+  assert.equal(state.running, 0);
+});
+
+test(&#x27;1つ終わったら、すぐ次を始める（3個ずつの「組」で待たない）&#x27;, async () =&gt; {
+  const { fn } = tracker();
+  const start = performance.now();
+  // limit 2: [100, 20, 20, 20, 20] → 100 の間に 20 を4つ終えられるので、全体で約 100ms
+  // 「2個ずつ組で待つ」作りだと 100 + 20 + 20 = 約 140ms 以上かかる
+  await mapLimit([100, 20, 20, 20, 20], 2, fn);
+  const elapsed = performance.now() - start;
+  assert.ok(elapsed &lt; 130, `${Math.round(elapsed)}ms かかった（130ms より短いはず）`);
+});
+
+test(&#x27;fn には、要素と位置を渡す&#x27;, async () =&gt; {
+  const seen = [];
+  await mapLimit([&#x27;a&#x27;, &#x27;b&#x27;], 1, async (item, index) =&gt; seen.push([item, index]));
+  assert.deepEqual(seen, [[&#x27;a&#x27;, 0], [&#x27;b&#x27;, 1]]);
+});
+
+test(&#x27;配列でなくても、反復できるもの（Set、ジェネレータ）を受け取れる&#x27;, async () =&gt; {
+  function* gen() {
+    yield 1;
+    yield 2;
+  }
+  assert.deepEqual(await mapLimit(new Set([1, 2, 3]), 2, async (x) =&gt; x * 2), [2, 4, 6]);
+  assert.deepEqual(await mapLimit(gen(), 2, async (x) =&gt; x + 1), [2, 3]);
+});
+
+test(&#x27;空なら [] を返す&#x27;, async () =&gt; {
+  assert.deepEqual(await mapLimit([], 3, async (x) =&gt; x), []);
+});
+
+test(&#x27;limit が Infinity なら、全部を同時に始める&#x27;, async () =&gt; {
+  const { state, fn } = tracker();
+  await mapLimit([10, 10, 10, 10, 10], Infinity, fn);
+  assert.equal(state.max, 5);
+});
+
+test(&#x27;limit が 1 以上の整数か Infinity でなければ、RangeError で rejected&#x27;, async () =&gt; {
+  for (const bad of [0, -1, 1.5, NaN, &#x27;2&#x27;]) {
+    await assert.rejects(mapLimit([1], bad, async (x) =&gt; x), RangeError, String(bad));
+  }
+});
+
+test(&#x27;1つ失敗したら、その失敗で rejected になり、まだ始めていないものは始めない&#x27;, async () =&gt; {
+  const started = [];
+  const p = mapLimit([1, 2, 3, 4, 5, 6], 2, async (n) =&gt; {
+    started.push(n);
+    await sleep(n === 2 ? 5 : 30); // 2 は 1 より先に失敗する
+    if (n === 2) throw new Error(`${n} で失敗`);
+    return n;
+  });
+  await assert.rejects(p, { message: &#x27;2 で失敗&#x27; });
+  await sleep(50);
+  assert.deepEqual(started, [1, 2], &#x27;失敗した後に 3 以降を始めていない&#x27;);
+});
+
+test(&#x27;fn が同期で例外を投げても、rejected になる&#x27;, async () =&gt; {
+  await assert.rejects(
+    mapLimit([1], 1, () =&gt; {
+      throw new TypeError(&#x27;同期の例外&#x27;);
+    }),
+    TypeError,
+  );
+});
+
+test(&#x27;signal で中止すると、signal.reason で rejected になり、新しいものを始めない&#x27;, async () =&gt; {
+  const controller = new AbortController();
+  const started = [];
+  const p = mapLimit(
+    [1, 2, 3, 4, 5],
+    2,
+    async (n) =&gt; {
+      started.push(n);
+      await sleep(30);
+      return n;
+    },
+    { signal: controller.signal },
+  );
+  setTimeout(() =&gt; controller.abort(new Error(&#x27;中止&#x27;)), 10);
+  await assert.rejects(p, { message: &#x27;中止&#x27; });
+  await sleep(80);
+  assert.deepEqual(started, [1, 2]);
+});
+
+test(&#x27;すでに中止された signal なら、1つも始めない&#x27;, async () =&gt; {
+  let calls = 0;
+  await assert.rejects(
+    mapLimit([1, 2], 1, async () =&gt; calls++, { signal: AbortSignal.abort() }),
+    { name: &#x27;AbortError&#x27; },
+  );
+  assert.equal(calls, 0);
+});</pre></div></details></div>
+<div class="sample" id="f-exercises-order-mjs"><h4>exercises/order.mjs</h4><pre class="code js" data-cap="exercises/order.mjs">// 練習問題4 用: 表示される順番を、実行する前に予想してください
+// 使い方: node order.mjs
+
+const log = (s) =&gt; console.log(s);
+const wait = (ms) =&gt; new Promise((resolve) =&gt; setTimeout(resolve, ms));
+
+async function task(name, ms) {
+  log(`${name}: 開始`);
+  await wait(ms);
+  log(`${name}: 終了`);
+  return name;
+}
+
+log(&#x27;A&#x27;);
+
+const p1 = task(&#x27;p1&#x27;, 200);
+const p2 = task(&#x27;p2&#x27;, 100);
+
+log(&#x27;B&#x27;);
+
+const first = await Promise.race([p1, p2]);
+log(`C: race の結果は ${first}`);
+
+const both = await Promise.all([p1, p2]);
+log(`D: all の結果は ${both}`);
+
+[300, 100, 200].forEach(async (ms) =&gt; {
+  await wait(ms);
+  log(`E: forEach ${ms}`);
+});
+log(&#x27;F&#x27;);
+
+for (const ms of [30, 10, 20]) {
+  await wait(ms);
+  log(`G: for...of ${ms}`);
+}
+
+const results = await Promise.allSettled([
+  task(&#x27;p3&#x27;, 80),
+  (async () =&gt; {
+    throw new Error(&#x27;p4 は失敗&#x27;);
+  })(),
+]);
+log(`H: ${results.map((r) =&gt; r.status).join(&#x27;, &#x27;)}`);</pre></div>
+<div class="sample" id="f-exercises-prices-mjs"><h4>exercises/prices.mjs</h4><pre class="code js" data-cap="exercises/prices.mjs">// 練習問題3: 値段をまとめて問い合わせる関数を3つ作ってください。
+// 要件は README と prices.test.mjs にあります。確かめ方: node --test prices.test.mjs
+//
+// getPrice(id) は、値段を問い合わせる関数です（練習問題2と同じ）。Promise を返し、失敗することもあります。
+
+// ids の順に1つずつ問い合わせ（前のものが終わってから次を始める）、値段の配列を返す
+export async function getPricesSerial(ids, getPrice) {
+  // ここを書く
+}
+
+// 全部を同時に問い合わせ、値段の配列を返す（順番は ids の順）
+export async function getPricesParallel(ids, getPrice) {
+  // ここを書く
+}
+
+// 全部を同時に問い合わせ、成功したものと失敗したものに分けて返す
+//   例: { prices: { apple: 120, milk: 300 }, failed: [&#x27;cake&#x27;] }
+export async function getPricesSettled(ids, getPrice) {
+  // ここを書く
+}</pre></div>
+<div class="sample" id="f-exercises-prices-test-mjs"><h4>exercises/prices.test.mjs</h4><details class="code-fold"><summary>コードを見る（78 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/prices.test.mjs">// 練習問題3 用: prices.mjs のテスト
+// 使い方: node --test prices.test.mjs
+//   模範解答を試す: MODULE=../solutions/prices.mjs node --test prices.test.mjs
+import { test } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import { pathToFileURL } from &#x27;node:url&#x27;;
+import path from &#x27;node:path&#x27;;
+
+const modulePath = path.resolve(import.meta.dirname, process.env.MODULE ?? &#x27;./prices.mjs&#x27;);
+const { getPricesSerial, getPricesParallel, getPricesSettled } = await import(pathToFileURL(modulePath).href);
+
+const prices = { apple: 120, bread: 230, milk: 300 };
+// 値段ごとに、かかる時間を変える（apple 120ms、bread 60ms、milk 30ms）。無いものは 30ms で失敗する
+const waitMs = { apple: 120, bread: 60, milk: 30 };
+function makeGetPrice() {
+  const calls = { running: 0, max: 0 };
+  const getPrice = (id) =&gt; {
+    calls.running++;
+    calls.max = Math.max(calls.max, calls.running);
+    return new Promise((resolve, reject) =&gt;
+      setTimeout(() =&gt; {
+        calls.running--;
+        if (id in prices) resolve(prices[id]);
+        else reject(new Error(`${id} はありません`));
+      }, waitMs[id] ?? 30),
+    );
+  };
+  return { getPrice, calls };
+}
+
+const ids = [&#x27;apple&#x27;, &#x27;bread&#x27;, &#x27;milk&#x27;];
+
+test(&#x27;getPricesSerial: ids の順に値段を返す&#x27;, async () =&gt; {
+  const { getPrice } = makeGetPrice();
+  assert.deepEqual(await getPricesSerial(ids, getPrice), [120, 230, 300]);
+});
+
+test(&#x27;getPricesSerial: 1つずつ問い合わせる（同時に動くのは1つだけ）&#x27;, async () =&gt; {
+  const { getPrice, calls } = makeGetPrice();
+  await getPricesSerial(ids, getPrice);
+  assert.equal(calls.max, 1, `同時に ${calls.max} 個動いていました`);
+});
+
+test(&#x27;getPricesSerial: 失敗したら、その失敗で失敗する&#x27;, async () =&gt; {
+  const { getPrice } = makeGetPrice();
+  await assert.rejects(getPricesSerial([&#x27;apple&#x27;, &#x27;cake&#x27;], getPrice), { message: &#x27;cake はありません&#x27; });
+});
+
+test(&#x27;getPricesParallel: 終わった順ではなく、ids の順に値段を返す&#x27;, async () =&gt; {
+  const { getPrice } = makeGetPrice();
+  assert.deepEqual(await getPricesParallel(ids, getPrice), [120, 230, 300]);
+});
+
+test(&#x27;getPricesParallel: 全部を同時に問い合わせる（時間はいちばん長いものくらい）&#x27;, async () =&gt; {
+  const { getPrice, calls } = makeGetPrice();
+  const start = Date.now();
+  await getPricesParallel(ids, getPrice);
+  const took = Date.now() - start;
+  assert.equal(calls.max, 3, `同時に動いたのは ${calls.max} 個でした`);
+  assert.ok(took &lt; 200, `${took}ms かかりました（直列なら 210ms、並行なら 120ms くらい）`);
+});
+
+test(&#x27;getPricesParallel: 1つでも失敗したら、その失敗で失敗する&#x27;, async () =&gt; {
+  const { getPrice } = makeGetPrice();
+  await assert.rejects(getPricesParallel([&#x27;apple&#x27;, &#x27;cake&#x27;], getPrice), { message: &#x27;cake はありません&#x27; });
+});
+
+test(&#x27;getPricesSettled: 成功したものと失敗したものに分ける&#x27;, async () =&gt; {
+  const { getPrice } = makeGetPrice();
+  const result = await getPricesSettled([&#x27;apple&#x27;, &#x27;cake&#x27;, &#x27;milk&#x27;, &#x27;tea&#x27;], getPrice);
+  assert.deepEqual(result, { prices: { apple: 120, milk: 300 }, failed: [&#x27;cake&#x27;, &#x27;tea&#x27;] });
+});
+
+test(&#x27;getPricesSettled: 全部を同時に問い合わせる&#x27;, async () =&gt; {
+  const { getPrice, calls } = makeGetPrice();
+  await getPricesSettled(ids, getPrice);
+  assert.equal(calls.max, 3, `同時に動いたのは ${calls.max} 個でした`);
+});</pre></div></details></div>
+<div class="sample" id="f-exercises-promisify-mjs"><h4>exercises/promisify.mjs</h4><pre class="code js" data-cap="exercises/promisify.mjs">// 練習問題5: promisify と callbackify を完成させてください（node:util のものは使わずに）。
+// 要件は README と promisify.test.mjs にあります。確かめ方: node --test promisify.test.mjs
+
+export function promisify(fn) {
+  // ここを書く
+}
+
+export function callbackify(asyncFn) {
+  // ここを書く
+}</pre></div>
+<div class="sample" id="f-exercises-promisify-test-mjs"><h4>exercises/promisify.test.mjs</h4><details class="code-fold"><summary>コードを見る（105 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/promisify.test.mjs">// 練習問題5 用: promisify.mjs の promisify と callbackify のテスト
+// 使い方: node --test promisify.test.mjs
+//   模範解答を試す: MODULE=../solutions/promisify.mjs node --test promisify.test.mjs
+import { test } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import { pathToFileURL } from &#x27;node:url&#x27;;
+import path from &#x27;node:path&#x27;;
+
+const modulePath = path.resolve(import.meta.dirname, process.env.MODULE ?? &#x27;./promisify.mjs&#x27;);
+const { promisify, callbackify } = await import(pathToFileURL(modulePath).href);
+
+// エラーファーストのコールバックの関数（テスト用）
+function divideLater(a, b, callback) {
+  setTimeout(() =&gt; {
+    if (b === 0) callback(new RangeError(&#x27;0 では割れません&#x27;));
+    else callback(null, a / b);
+  }, 5);
+}
+
+test(&#x27;promisify: 成功すると、結果で fulfilled になる Promise を返す&#x27;, async () =&gt; {
+  const divide = promisify(divideLater);
+  const p = divide(10, 4);
+  assert.ok(p instanceof Promise);
+  assert.equal(await p, 2.5);
+});
+
+test(&#x27;promisify: err があると、その err で rejected になる&#x27;, async () =&gt; {
+  const divide = promisify(divideLater);
+  await assert.rejects(divide(1, 0), { name: &#x27;RangeError&#x27;, message: &#x27;0 では割れません&#x27; });
+});
+
+test(&#x27;promisify: this をそのまま渡す&#x27;, async () =&gt; {
+  const counter = {
+    n: 41,
+    next(callback) {
+      setTimeout(() =&gt; callback(null, ++this.n), 1);
+    },
+  };
+  counter.nextAsync = promisify(counter.next);
+  assert.equal(await counter.nextAsync(), 42);
+});
+
+test(&#x27;promisify: 元の関数が同期的に例外を投げたら、例外ではなく rejected になる&#x27;, async () =&gt; {
+  const broken = promisify(() =&gt; {
+    throw new TypeError(&#x27;同期の例外&#x27;);
+  });
+  let p;
+  assert.doesNotThrow(() =&gt; {
+    p = broken();
+  });
+  await assert.rejects(p, TypeError);
+});
+
+test(&#x27;promisify: コールバックに複数の結果が渡されたら、最初の1つを使う（Node.js の promisify と同じ）&#x27;, async () =&gt; {
+  const two = promisify((cb) =&gt; cb(null, &#x27;a&#x27;, &#x27;b&#x27;));
+  assert.equal(await two(), &#x27;a&#x27;);
+});
+
+test(&#x27;promisify: コールバックが2回呼ばれても、最初の1回だけが結果になる&#x27;, async () =&gt; {
+  const twice = promisify((cb) =&gt; {
+    cb(null, &#x27;1回目&#x27;);
+    cb(new Error(&#x27;2回目&#x27;));
+  });
+  assert.equal(await twice(), &#x27;1回目&#x27;);
+});
+
+test(&#x27;promisify: 関数でないものには TypeError&#x27;, () =&gt; {
+  assert.throws(() =&gt; promisify(&#x27;not a function&#x27;), TypeError);
+});
+
+test(&#x27;callbackify: async 関数を、エラーファーストのコールバックの関数にする&#x27;, (t, done) =&gt; {
+  const add = callbackify(async (a, b) =&gt; a + b);
+  add(1, 2, (err, result) =&gt; {
+    assert.equal(err, null);
+    assert.equal(result, 3);
+    done();
+  });
+});
+
+test(&#x27;callbackify: 失敗したら、err に入れて呼ぶ&#x27;, (t, done) =&gt; {
+  const fail = callbackify(async () =&gt; {
+    throw new Error(&#x27;失敗&#x27;);
+  });
+  fail((err, result) =&gt; {
+    assert.equal(err.message, &#x27;失敗&#x27;);
+    assert.equal(result, undefined);
+    done();
+  });
+});
+
+test(&#x27;callbackify: 関数がすぐに return しても、コールバックは非同期に呼ぶ&#x27;, (t, done) =&gt; {
+  const order = [];
+  const f = callbackify(async () =&gt; &#x27;x&#x27;);
+  f(() =&gt; {
+    order.push(&#x27;callback&#x27;);
+    assert.deepEqual(order, [&#x27;after&#x27;, &#x27;callback&#x27;]);
+    done();
+  });
+  order.push(&#x27;after&#x27;);
+});
+
+test(&#x27;promisify と callbackify は、行って戻れる&#x27;, async () =&gt; {
+  const back = promisify(callbackify(async (x) =&gt; x * 2));
+  assert.equal(await back(21), 42);
+});</pre></div></details></div>
+<div class="sample" id="f-exercises-retry-mjs"><h4>exercises/retry.mjs</h4><pre class="code js" data-cap="exercises/retry.mjs">// 練習問題7: 失敗したら、待つ時間を少しずつ長くしながらやり直す retry を完成させてください。
+// 要件は README と retry.test.mjs にあります。
+// 確かめ方: node --test retry.test.mjs
+
+/**
+ * @param {(ctx: { attempt: number, signal: AbortSignal }) =&gt; Promise&lt;any&gt;} fn
+ * @param {object} [options]
+ * @param {number} [options.retries=3]       失敗したとき、やり直す回数（最初の1回は数えない）
+ * @param {number} [options.baseMs=100]      1回目のやり直しの前に待つミリ秒
+ * @param {number} [options.factor=2]        やり直すたびに、待つ時間を何倍にするか
+ * @param {number} [options.maxMs=10000]     待つ時間の上限
+ * @param {number} [options.timeoutMs]       1回の試行にかけてよいミリ秒（省略したら制限なし）
+ * @param {(err: any, attempt: number) =&gt; boolean} [options.shouldRetry]  やり直す失敗かどうか
+ * @param {(info: { attempt: number, delay: number, error: any }) =&gt; void} [options.onRetry]
+ * @param {AbortSignal} [options.signal]     全体をやめるための signal
+ */
+export async function retry(fn, options = {}) {
+  // ここを書く
+}</pre></div>
+<div class="sample" id="f-exercises-retry-test-mjs"><h4>exercises/retry.test.mjs</h4><details class="code-fold"><summary>コードを見る（155 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/retry.test.mjs">// 練習問題7 用: retry.mjs の retry のテスト
+// 使い方: node --test retry.test.mjs
+//   模範解答を試す: MODULE=../solutions/retry.mjs node --test retry.test.mjs
+import { test } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import { setTimeout as sleep } from &#x27;node:timers/promises&#x27;;
+import { pathToFileURL } from &#x27;node:url&#x27;;
+import path from &#x27;node:path&#x27;;
+
+const modulePath = path.resolve(import.meta.dirname, process.env.MODULE ?? &#x27;./retry.mjs&#x27;);
+const { retry } = await import(pathToFileURL(modulePath).href);
+
+/** はじめの failTimes 回は失敗し、その後は成功する fn を作る */
+function flaky(failTimes, value = &#x27;ok&#x27;) {
+  const calls = [];
+  const fn = async ({ attempt, signal }) =&gt; {
+    calls.push(attempt);
+    assert.ok(signal instanceof AbortSignal, &#x27;fn には AbortSignal が渡される&#x27;);
+    if (calls.length &lt;= failTimes) throw new Error(`失敗 ${calls.length}`);
+    return value;
+  };
+  return { fn, calls };
+}
+
+test(&#x27;1回目で成功したら、その値を返し、やり直さない&#x27;, async () =&gt; {
+  const { fn, calls } = flaky(0, 42);
+  assert.equal(await retry(fn, { baseMs: 1 }), 42);
+  assert.deepEqual(calls, [1]);
+});
+
+test(&#x27;失敗しても、retries 回までやり直す。attempt は 1 から数える&#x27;, async () =&gt; {
+  const { fn, calls } = flaky(2);
+  assert.equal(await retry(fn, { retries: 3, baseMs: 1 }), &#x27;ok&#x27;);
+  assert.deepEqual(calls, [1, 2, 3]);
+});
+
+test(&#x27;やり直しても失敗し続けたら、最後の失敗で rejected になる&#x27;, async () =&gt; {
+  const { fn, calls } = flaky(10);
+  await assert.rejects(retry(fn, { retries: 2, baseMs: 1 }), { message: &#x27;失敗 3&#x27; });
+  assert.deepEqual(calls, [1, 2, 3], &#x27;最初の1回 + やり直し2回&#x27;);
+});
+
+test(&#x27;retries: 0 なら、やり直さない&#x27;, async () =&gt; {
+  const { fn, calls } = flaky(1);
+  await assert.rejects(retry(fn, { retries: 0, baseMs: 1 }), { message: &#x27;失敗 1&#x27; });
+  assert.deepEqual(calls, [1]);
+});
+
+test(&#x27;待つ時間は baseMs × factor^(n-1) で増え、maxMs で頭打ちになる&#x27;, async () =&gt; {
+  const delays = [];
+  const { fn } = flaky(5);
+  await retry(fn, {
+    retries: 5,
+    baseMs: 2,
+    factor: 3,
+    maxMs: 30,
+    onRetry: ({ delay }) =&gt; delays.push(delay),
+  });
+  assert.deepEqual(delays, [2, 6, 18, 30, 30]);
+});
+
+test(&#x27;onRetry には、次の attempt・待つ時間・直前の失敗が渡される&#x27;, async () =&gt; {
+  const infos = [];
+  const { fn } = flaky(2);
+  await retry(fn, { baseMs: 1, onRetry: (info) =&gt; infos.push(info) });
+  assert.deepEqual(
+    infos.map(({ attempt, delay, error }) =&gt; [attempt, delay, error.message]),
+    [
+      [2, 1, &#x27;失敗 1&#x27;],
+      [3, 2, &#x27;失敗 2&#x27;],
+    ],
+  );
+});
+
+test(&#x27;実際に、決めた時間だけ待ってからやり直す&#x27;, async () =&gt; {
+  const { fn } = flaky(2);
+  const start = performance.now();
+  await retry(fn, { baseMs: 40, factor: 2 }); // 40 + 80 = 120ms は待つはず
+  const elapsed = performance.now() - start;
+  assert.ok(elapsed &gt;= 110, `${elapsed.toFixed(0)}ms しか待っていない`);
+});
+
+test(&#x27;shouldRetry が false を返した失敗は、やり直さずにすぐ rejected になる&#x27;, async () =&gt; {
+  const calls = [];
+  const fn = async ({ attempt }) =&gt; {
+    calls.push(attempt);
+    const err = new Error(attempt === 1 ? &#x27;一時的な失敗&#x27; : &#x27;404 Not Found&#x27;);
+    err.status = attempt === 1 ? 503 : 404;
+    throw err;
+  };
+  await assert.rejects(
+    retry(fn, { retries: 5, baseMs: 1, shouldRetry: (err) =&gt; err.status &gt;= 500 }),
+    { message: &#x27;404 Not Found&#x27; },
+  );
+  assert.deepEqual(calls, [1, 2]);
+});
+
+test(&#x27;timeoutMs を超えた試行は TimeoutError で失敗し、やり直される&#x27;, async () =&gt; {
+  const calls = [];
+  const fn = async ({ attempt, signal }) =&gt; {
+    calls.push(attempt);
+    // 1回目だけ遅い。signal を渡すと、時間切れで sleep が rejected になる
+    await sleep(attempt === 1 ? 1000 : 5, undefined, { signal });
+    return `attempt ${attempt}`;
+  };
+  const start = performance.now();
+  assert.equal(await retry(fn, { timeoutMs: 50, baseMs: 1 }), &#x27;attempt 2&#x27;);
+  assert.ok(performance.now() - start &lt; 500, &#x27;1回目の 1000ms を待ってはいけない&#x27;);
+  assert.deepEqual(calls, [1, 2]);
+});
+
+test(&#x27;timeoutMs で失敗し続けたら、TimeoutError で rejected になる&#x27;, async () =&gt; {
+  const fn = ({ signal }) =&gt; sleep(1000, undefined, { signal });
+  await assert.rejects(retry(fn, { retries: 1, timeoutMs: 20, baseMs: 1 }), { name: &#x27;TimeoutError&#x27; });
+});
+
+test(&#x27;待っている間に signal で中止したら、すぐに signal.reason で rejected になる&#x27;, async () =&gt; {
+  const controller = new AbortController();
+  const { fn, calls } = flaky(10);
+  const start = performance.now();
+  const p = retry(fn, { baseMs: 1000, signal: controller.signal });
+  setTimeout(() =&gt; controller.abort(new Error(&#x27;ユーザーが中止&#x27;)), 30);
+  await assert.rejects(p, { message: &#x27;ユーザーが中止&#x27; });
+  assert.ok(performance.now() - start &lt; 500, &#x27;1000ms 待ち続けてはいけない&#x27;);
+  assert.deepEqual(calls, [1]);
+});
+
+test(&#x27;試行中に signal で中止したら、fn に渡した signal も中止され、やり直さない&#x27;, async () =&gt; {
+  const controller = new AbortController();
+  const calls = [];
+  const fn = async ({ attempt, signal }) =&gt; {
+    calls.push(attempt);
+    await sleep(1000, undefined, { signal });
+  };
+  const p = retry(fn, { baseMs: 1, signal: controller.signal });
+  setTimeout(() =&gt; controller.abort(), 30);
+  await assert.rejects(p, { name: &#x27;AbortError&#x27; });
+  assert.deepEqual(calls, [1]);
+});
+
+test(&#x27;すでに中止された signal なら、fn を1回も呼ばない&#x27;, async () =&gt; {
+  const { fn, calls } = flaky(0);
+  await assert.rejects(retry(fn, { signal: AbortSignal.abort() }), { name: &#x27;AbortError&#x27; });
+  assert.deepEqual(calls, []);
+});
+
+test(&#x27;fn が同期で例外を投げても、やり直しの対象になる&#x27;, async () =&gt; {
+  let n = 0;
+  const fn = () =&gt; {
+    n++;
+    if (n === 1) throw new Error(&#x27;同期の失敗&#x27;);
+    return &#x27;ok&#x27;;
+  };
+  assert.equal(await retry(fn, { baseMs: 1 }), &#x27;ok&#x27;);
+});</pre></div></details></div>
+<div class="sample" id="f-exercises-timers-mjs"><h4>exercises/timers.mjs</h4><pre class="code js" data-cap="exercises/timers.mjs">// 練習問題1: Promise を返す関数を3つ作ってください。
+// 要件は README と timers.test.mjs にあります。確かめ方: node --test timers.test.mjs
+
+// ms ミリ秒たったら、value で成功する Promise を返す
+export function delay(ms, value) {
+  // ここを書く
+}
+
+// ms ミリ秒たったら、new Error(message) で失敗する Promise を返す
+export function delayFail(ms, message) {
+  // ここを書く
+}
+
+// promise を待って、その値を返す。promise が失敗したら、fallback を返す（失敗を外に出さない）
+export async function valueOr(promise, fallback) {
+  // ここを書く
+}</pre></div>
+<div class="sample" id="f-exercises-timers-test-mjs"><h4>exercises/timers.test.mjs</h4><details class="code-fold"><summary>コードを見る（46 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/timers.test.mjs">// 練習問題1 用: timers.mjs のテスト
+// 使い方: node --test timers.test.mjs
+//   模範解答を試す: MODULE=../solutions/timers.mjs node --test timers.test.mjs
+import { test } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import { pathToFileURL } from &#x27;node:url&#x27;;
+import path from &#x27;node:path&#x27;;
+
+const modulePath = path.resolve(import.meta.dirname, process.env.MODULE ?? &#x27;./timers.mjs&#x27;);
+const { delay, delayFail, valueOr } = await import(pathToFileURL(modulePath).href);
+
+test(&#x27;delay は Promise を返す&#x27;, () =&gt; {
+  const p = delay(10, &#x27;x&#x27;);
+  assert.ok(p instanceof Promise, &#x27;Promise ではありません（return を忘れていませんか）&#x27;);
+  return p;
+});
+
+test(&#x27;delay は value で成功する&#x27;, async () =&gt; {
+  assert.equal(await delay(10, &#x27;こんにちは&#x27;), &#x27;こんにちは&#x27;);
+});
+
+test(&#x27;delay は ms ミリ秒たってから成功する&#x27;, async () =&gt; {
+  const start = Date.now();
+  await delay(100);
+  const took = Date.now() - start;
+  assert.ok(took &gt;= 90, `${took}ms で終わりました。100ms 待っていません`);
+});
+
+test(&#x27;delayFail は ms ミリ秒たってから、message の Error で失敗する&#x27;, async () =&gt; {
+  const start = Date.now();
+  await assert.rejects(delayFail(100, &#x27;だめでした&#x27;), { name: &#x27;Error&#x27;, message: &#x27;だめでした&#x27; });
+  const took = Date.now() - start;
+  assert.ok(took &gt;= 90, `${took}ms で失敗しました。100ms 待っていません`);
+});
+
+test(&#x27;valueOr は、成功したらその値を返す&#x27;, async () =&gt; {
+  assert.equal(await valueOr(delay(10, 42), 0), 42);
+});
+
+test(&#x27;valueOr は、失敗したら fallback を返す&#x27;, async () =&gt; {
+  assert.equal(await valueOr(delayFail(10, &#x27;だめ&#x27;), &#x27;代わり&#x27;), &#x27;代わり&#x27;);
+});
+
+test(&#x27;valueOr は、失敗しても例外を外に出さない&#x27;, async () =&gt; {
+  await assert.doesNotReject(valueOr(delayFail(10, &#x27;だめ&#x27;), null));
+});</pre></div></details></div>
+<div class="sample" id="f-exercises-total-test-mjs"><h4>exercises/total.test.mjs</h4><pre class="code js" data-cap="exercises/total.test.mjs">// 練習問題2 用: total.mjs（buggy-total.mjs を直したもの）のテスト
+// 使い方: node --test total.test.mjs
+//   直す前のものを試す: MODULE=./buggy-total.mjs node --test total.test.mjs
+//   模範解答を試す: MODULE=../solutions/total.mjs node --test total.test.mjs
+import { test } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import { pathToFileURL } from &#x27;node:url&#x27;;
+import path from &#x27;node:path&#x27;;
+
+const modulePath = path.resolve(import.meta.dirname, process.env.MODULE ?? &#x27;./total.mjs&#x27;);
+const { totalPrice } = await import(pathToFileURL(modulePath).href);
+
+const prices = { apple: 120, bread: 230, milk: 300 };
+const getPrice = (id) =&gt;
+  new Promise((resolve, reject) =&gt;
+    setTimeout(() =&gt; (id in prices ? resolve(prices[id]) : reject(new Error(`${id} はありません`))), 20),
+  );
+
+test(&#x27;3つの値段の合計を返す&#x27;, async () =&gt; {
+  assert.equal(await totalPrice([&#x27;apple&#x27;, &#x27;bread&#x27;, &#x27;milk&#x27;], getPrice), 650);
+});
+
+test(&#x27;同じものが2回あれば、2回足す&#x27;, async () =&gt; {
+  assert.equal(await totalPrice([&#x27;apple&#x27;, &#x27;apple&#x27;], getPrice), 240);
+});
+
+test(&#x27;空の配列なら 0&#x27;, async () =&gt; {
+  assert.equal(await totalPrice([], getPrice), 0);
+});
+
+test(&#x27;問い合わせに失敗したら、totalPrice も失敗する&#x27;, async () =&gt; {
+  await assert.rejects(totalPrice([&#x27;apple&#x27;, &#x27;cake&#x27;], getPrice), { message: &#x27;cake はありません&#x27; });
+});</pre></div>
+</article>
+</section>
+  </main>
+</div>
+
+<script src="../../../html-assets/course.js"></script>
+<script src="../../../html-assets/js-lab.js"></script>
+<script src="ch12.js"></script>
+</body>
+</html>
