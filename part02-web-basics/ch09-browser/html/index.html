@@ -1,0 +1,1687 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<!-- この HTML は ch09-browser の README.md・exercises・solutions・samples から作ったものです。
+     中身を直すときは、まず Markdown とコードを直し、HTML にも同じ変更を入れてください（html/README.md）。
+     共通の見た目と動きは ../../../html-assets/、この章だけのものは ch09.css・ch09.js にあります。 -->
+<title>第9章 ブラウザの仕組み</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+JP:wght@400;500;700&family=JetBrains+Mono:wght@400;600&display=swap">
+
+<link rel="stylesheet" href="../../../html-assets/course.css">
+<link rel="stylesheet" href="ch09.css">
+</head>
+<body>
+<header class="top">
+  <div class="top-inner">
+    <div class="crumb">第2部 Web の基礎 ／ ch09-browser</div>
+    <div class="title-row">
+      <h1>第9章 ブラウザの仕組み</h1>
+      <div class="progress" title="「やった」「できた」に付けた印の数（このブラウザにだけ保存されます）">
+        <span class="bar"><i id="prog-bar"></i></span><span id="prog-text">0 / 0</span>
+      </div>
+    </div>
+    <nav class="tabs" aria-label="ページの切り替え">
+      <a href="#text" data-tab="text">本文</a>
+      <a href="#exercises" data-tab="exercises">練習問題と解答</a>
+      <a href="#samples" data-tab="samples">サンプルのコード</a>
+    </nav>
+  </div>
+</header>
+
+<div class="wrap">
+  <div class="toc-col">
+    <button class="btn toc-toggle" id="toc-toggle" aria-expanded="false" aria-controls="toc">目次を開く</button>
+    <nav class="toc" id="toc" aria-label="目次"><ol id="toc-list"></ol></nav>
+  </div>
+  <main>
+<section class="view" id="view-text" data-view="text">
+<article>
+<h2 id="intro" data-toc="はじめに">はじめに</h2>
+<p class="lead">ここまでは、curl や Node.js のプログラムから HTTP を話してきました。この章の主役は<strong>ブラウザ</strong>です。ブラウザは HTTP のクライアントであると同時に、受け取った HTML・CSS・JavaScript を組み立てて画面に描くプログラムであり、さらに<strong>よその人が書いたコードを、あなたの Mac の上で安全に動かす</strong>ための仕組みを持っています。
+URL の構造、URL を入力してから画面に表示されるまでの流れ、スクリプトの読み込み方による表示の違い、そして Web アプリを作ると必ずぶつかる<strong>同一オリジンポリシー</strong>と <strong>CORS</strong> を、小さなプログラムを書いて実験しながら学びます。</p>
+<div class="tbl"><table><tr><th>項目</th><th>内容</th></tr><tr><td>所要時間の目安</td><td>4〜5時間</td></tr><tr><td>前提</td><td>第5〜8章（DNS、HTTP、Cookie、HTTPS）、第7章8節（<code>node --test</code>）、第4章11節（Chrome DevTools）</td></tr><tr><td>この章のゴール</td><td>URL の各部分の名前と、相対 URL の解決のしかたが分かる / URL を入力してから表示されるまでを説明できる / <code>defer</code>・<code>async</code>・<code>type=&quot;module&quot;</code> の違いが分かる / オリジンとサイトを区別できる / CORS のエラーの原因を読み解き、サーバ側で正しく直せる</td></tr></table></div>
+<div class="tbl"><table><tr><th>フォルダ</th><th>中身</th></tr><tr><td><a href="#samples">samples/</a></td><td>本文で書くプログラムの完成形、スクリプトの読み込み方を比べるサーバ、CORS の実験（2つのサーバ）</td></tr><tr><td><a href="#exercises">exercises/</a></td><td>練習問題</td></tr><tr><td><a href="#exercises">solutions/</a></td><td>模範解答</td></tr></table></div>
+<div class="note">
+<span class="note-title">このページの使い方</span>
+<ul>
+<li>このページは、章の <code>README.md</code>・練習問題・模範解答・サンプルを1つにまとめ、<strong>動く図</strong>、<strong>試せる部品</strong>、<strong>実行結果の再生</strong>を足したものです。黒い枠の「ターミナル」は、<b>▶ 動かす</b>を押すと、コマンドを打って結果が出る様子を再生します。本物ではないので、<strong>実際の Mac のターミナルでも必ず打ってください</strong>。</li>
+<li>「手を動かす」と練習問題には印（<b>やった</b> / <b>できた</b>）を付けられます。印はこのブラウザにだけ保存されます。</li>
+<li>「式と結果」の表は、<b>予想してから押す</b>で結果が出ます。先に自分で予想するか、REPL に打ってから押してください。</li>
+<li>点線が付いた語に触れると、短い説明が出ます。上のタブの「用語集」で一覧を見られます。</li>
+<li>広い画面では、タブの右の<b>本文と並べて見る</b>で、左に本文、右に練習問題を並べられます。</li>
+</ul>
+</div>
+<div class="note tip"><span class="note-title">読み方</span><ul><li>実習は <code>~/dev/ch09/</code> で行います（教材のフォルダは見本として残しておくため）。最初に作業フォルダを作り、教材の <code>samples</code> と <code>exercises</code> をコピーします（やり方は第5章の「読み方」と同じです）。
+<pre class="code sh">$ mkdir -p ~/dev/ch09 &amp;&amp; cd ~/dev/ch09
+$ cp -R （ここに Finder から ch09-browser の samples と exercises をドラッグ） .</pre></li><li>この章のコマンドは、すべて <code>~/dev/ch09/</code> で実行します。ブラウザは Chrome を使い、DevTools（<code>⌘ + ⌥ + I</code>）を開いて確かめます。</li><li>「<strong>手を動かす</strong>」の所は、実際に打って動かしてください。完成形は <code>samples/</code> にあります。</li><li>ブラウザの表示や時間は、この教材の作成時に Chromium（Chrome の元になっているブラウザ）で確かめたものです。Chrome、Safari、Firefox の版によって、細かい表示や時間は違うことがあります。</li></ul></div>
+<h3 id="later">この章で学ぶことを、後でどこで使うか</h3>
+<div class="tbl"><table><tr><th>この章で学ぶこと</th><th>後で使う場面</th></tr><tr><td><code>URL</code> と <code>URLSearchParams</code>（1節）</td><td>第4部でリクエストのパスとクエリを読むとき。第5部の Express の <code>req.query</code> の中身を理解するとき</td></tr><tr><td>相対 URL の解決（1.2節）</td><td>第4部の静的ファイルのサーバ、第8部で画像や JS のパスがずれたとき</td></tr><tr><td><code>defer</code>・<code>async</code>・<code>type=&quot;module&quot;</code>（3節）</td><td>第8部の React（Vite が出力する HTML）。ページの表示が遅い原因を探すとき</td></tr><tr><td>オリジンとサイト（4節）</td><td>第4部 第22章・第10部の Cookie の <code>SameSite</code>、CSRF 対策</td></tr><tr><td>CORS（5節）</td><td>第5部で Express の API を別のポートの画面から呼ぶとき、第8部の React + API</td></tr><tr><td>オープンリダイレクト対策（練習問題8）</td><td>第4部 第22章・第10部のログインの後の「元のページに戻る」</td></tr></table></div>
+<h2 id="s1" data-toc="1. URL の構造">1. URL の構造</h2>
+<h3 id="s1-1">1.1 URL の部品</h3>
+<p><strong>URL</strong>（Uniform Resource Locator）は、「どこにある、何を」を1行で表したものです。</p>
+<pre class="code sh">  https://user:pass@shop.example.com:8443/items/42?color=red&amp;size=M#reviews
+  └─┬─┘   └───┬───┘ └──────┬───────┘ └┬─┘└───┬───┘└───────┬───────┘└──┬──┘
+ スキーム  ユーザー情報     ホスト名      ポート  パス          クエリ          フラグメント</pre>
+<p>Node.js とブラウザには、同じ <strong><code>URL</code></strong> クラスが組み込まれていて、URL を部品に分けられます。</p>
+<div class="try" id="try-s1-1"><p><span class="hands">手を動かす</span><code>~/dev/ch09/url-parts.mjs</code> を作ります（完成形は <a href="#f-samples-url-parts-mjs">samples/url-parts.mjs</a>）。</p><label class="check"><input type="checkbox" data-done="s1-1">やった</label></div>
+<pre class="code js">const url = new URL(process.argv[2]);
+
+console.log(`スキーム    : ${url.protocol}`);
+console.log(`ホスト名    : ${url.hostname}`);
+console.log(`ポート      : ${url.port}`);
+console.log(`パス        : ${url.pathname}`);
+console.log(`クエリ      : ${url.search}`);
+console.log(`フラグメント: ${url.hash}`);
+console.log(`オリジン    : ${url.origin}`);
+for (const [name, value] of url.searchParams) {
+  console.log(`  クエリの ${name} = ${value}`);
+}</pre>
+<p><code>for (const [name, value] of url.searchParams)</code> は、クエリの <code>名前=値</code> を1つずつ取り出し、名前と値に分けて受け取る書き方です（第6章5.4節の分割代入）。</p>
+<div class="sim" data-sim="te-s1-1-1"></div>
+<p>URL は <code>&#x27;...&#x27;</code> で囲みます。囲まないと、シェルが <code>?</code> や <code>&amp;</code> や <code>#</code> を特別な記号として扱ってしまうからです。日本語や空白を入れて試してみましょう。</p>
+<div class="sim" data-sim="te-s1-1-2"></div>
+<p>ポートは、スキームの既定（https なら 443）なら空になります。もっと詳しく表示する <a href="#f-samples-url-demo-mjs">samples/url-demo.mjs</a>（中身は読まなくてよい）もあります。</p>
+<div class="sim" data-sim="te-s1-1-3"></div>
+<div class="tbl"><table><tr><th>部品</th><th><code>URL</code> のプロパティ</th><th>説明</th></tr><tr><td>スキーム</td><td><code>protocol</code></td><td><code>https:</code>、<code>http:</code>、<code>file:</code>、<code>mailto:</code> など</td></tr><tr><td>ユーザー情報</td><td><code>username</code>、<code>password</code></td><td>ほとんど使われない。URL に入れると履歴やログに残るので、パスワードを入れてはいけない</td></tr><tr><td>ホスト名</td><td><code>hostname</code></td><td>DNS で調べる名前（第5章）。日本語のドメイン名は、<strong>Punycode</strong>（<code>xn--</code> で始まる ASCII の形）に変換される</td></tr><tr><td>ポート</td><td><code>port</code></td><td>省略するとスキームの既定（http は 80、https は 443）。既定と同じ値は空文字になる</td></tr><tr><td>パス</td><td><code>pathname</code></td><td>サーバの中の場所。スペースや日本語は<strong>パーセントエンコード</strong>される（<code>%20</code>、<code>%E6%97%A5…</code>）</td></tr><tr><td>クエリ</td><td><code>search</code>、<code>searchParams</code></td><td><code>?</code> 以降の <code>名前=値</code> を <code>&amp;</code> でつないだもの。同じ名前を複数並べてもよい（<code>searchParams.getAll(&#x27;x&#x27;)</code>）</td></tr><tr><td>フラグメント</td><td><code>hash</code></td><td><code>#</code> 以降。<strong>サーバには送られない</strong>。ページの中の位置や、SPA の画面の切り替えに使う（第10章）</td></tr><tr><td>オリジン</td><td><code>origin</code></td><td>スキーム + ホスト名 + ポート。4節で詳しく扱う</td></tr></table></div>
+<p><strong>パーセントエンコード</strong>は、URL に使えない文字（スペース、日本語、<code>?</code> や <code>&amp;</code> などの区切り文字そのもの）を、UTF-8 のバイトを <code>%</code> + 16進数で書いたものです。第7章でフォームの送信の中身が <code>memo=%E3%83%86…</code> になっていたのも同じです。JavaScript では <code>encodeURIComponent(&#x27;日本語&#x27;)</code> で作り、<code>decodeURIComponent</code> で戻します（第7章3.3節）。URL を文字列のつなぎ合わせで作ると、エンコードし忘れや二重のエンコードが起きやすいので、<code>URL</code> の <code>searchParams</code> を使いましょう。<code>node</code> だけを打って REPL で試します（第5章）。</p>
+<div class="sim" data-sim="te-s1-1-4"></div>
+<p><code>set(名前, 値)</code> でクエリを足し（同じ名前があれば置き換え）、<code>get(名前)</code> で読みます。<code>&amp;</code> は <code>%26</code> に、空白は <code>+</code> にエンコードされました。</p>
+<h3 id="s1-2">1.2 相対 URL の解決</h3>
+<p>HTML の中の <code>&lt;a href=&quot;../img/logo.png&quot;&gt;</code> のような<strong>相対 URL</strong> は、今のページの URL を基準にして、完全な URL に直してから使われます。<code>new URL(相対, 基準)</code> で同じ計算ができます。REPL で試しましょう。</p>
+<div class="sim" data-sim="te-s1-2-1"></div>
+<p>下の表の他の行も、REPL で確かめてみてください。</p>
+<div class="tbl"><table><tr><th>相対 URL</th><th>基準 <code>https://example.com/docs/guide/index.html</code> からの結果</th></tr><tr><td><code>logo.png</code></td><td><code>https://example.com/docs/guide/logo.png</code>（同じフォルダ）</td></tr><tr><td><code>../img/logo.png</code></td><td><code>https://example.com/docs/img/logo.png</code>（1つ上）</td></tr><tr><td><code>/img/logo.png</code></td><td><code>https://example.com/img/logo.png</code>（ホストの一番上から）</td></tr><tr><td><code>?page=2</code></td><td><code>https://example.com/docs/guide/index.html?page=2</code>（クエリだけ替える）</td></tr><tr><td><code>#top</code></td><td><code>https://example.com/docs/guide/index.html#top</code></td></tr><tr><td><code>//cdn.example.net/a.js</code></td><td><code>https://cdn.example.net/a.js</code>（<strong>スキームだけ引き継ぎ、ホストは替わる</strong>）</td></tr></table></div>
+<p>最後の <code>//</code> で始まる形（スキーム相対 URL）は、見た目はパスのようですが、<strong>別のホスト</strong>を指します。練習問題8で、これが原因のセキュリティの穴を扱います。</p>
+<p>基準の URL が <code>/docs/guide</code>（最後に <code>/</code> が無い）か <code>/docs/guide/</code>（有る）かで、相対 URL の結果が変わることにも注意してください。<code>/docs/guide</code> の <code>logo.png</code> は <code>/docs/logo.png</code> になります。</p>
+<div class="fig" id="url-lab">
+  <div class="fig-title">試す: URL を部品に分ける・相対 URL を解決する</div>
+  <p class="fig-note">上の欄の URL を、<code>samples/url-parts.mjs</code> のコードそのもので分けます。下の欄は <code>new URL(相対, 基準)</code> の結果です。ブラウザの <code>URL</code> は Node.js と同じ WHATWG の決まりなので、結果も同じです。</p>
+  <div class="row"><code>$ node url-parts.mjs</code><input class="input" id="url-in" value="https://example.com:8443/a/b?q=1&amp;x=2#top" aria-label="URL" style="width:340px" autocomplete="off" spellcheck="false"></div>
+  <div class="row" style="margin-top:6px">
+    <button class="chip" type="button" data-u="https://example.com:443/search?q=node+js&amp;lang=ja">:443 と + の入ったクエリ</button>
+    <button class="chip" type="button" data-u="http://localhost:8300/api/hello">localhost</button>
+    <button class="chip" type="button" data-u="https://user:pass@例え.jp/パス?名前=値">日本語</button>
+    <button class="chip" type="button" data-u="example.com/a">スキームなし</button>
+  </div>
+  <pre class="wire" id="url-out"></pre>
+  <div class="row" style="margin-top:10px"><code>new URL(</code><input class="input" id="rel-in" value="../img/logo.png" aria-label="相対 URL" style="width:170px" autocomplete="off" spellcheck="false"><code>,</code><input class="input" id="base-in" value="https://example.com/docs/guide/index.html" aria-label="基準" style="width:300px" autocomplete="off" spellcheck="false"><code>).href</code></div>
+  <div class="row" style="margin-top:6px">
+    <button class="chip" type="button" data-r="logo.png">logo.png</button>
+    <button class="chip" type="button" data-r="/img/logo.png">/img/logo.png</button>
+    <button class="chip" type="button" data-r="?page=2">?page=2</button>
+    <button class="chip" type="button" data-r="//cdn.example.net/a.js">//cdn.example.net/a.js</button>
+    <button class="chip" type="button" data-b="https://example.com/docs/guide">基準の最後の / を外す</button>
+  </div>
+  <div class="verdict" id="rel-out" aria-live="polite"></div>
+</div>
+<script type="text/plain" id="url-parts-src">// URL を部品に分けて表示する（第9章 1.1節で書くものの完成形）
+// 使い方: node url-parts.mjs 'https://example.com:8443/a/b?q=1&x=2#top'
+const url = new URL(process.argv[2]);
+
+console.log(`スキーム    : ${url.protocol}`);
+console.log(`ホスト名    : ${url.hostname}`);
+console.log(`ポート      : ${url.port}`);
+console.log(`パス        : ${url.pathname}`);
+console.log(`クエリ      : ${url.search}`);
+console.log(`フラグメント: ${url.hash}`);
+console.log(`オリジン    : ${url.origin}`);
+for (const [name, value] of url.searchParams) {
+  console.log(`  クエリの ${name} = ${value}`);
+}</script>
+<h2 id="s2" data-toc="2. URL を入力してから表示されるまで">2. URL を入力してから表示されるまで</h2>
+<p>アドレスバーに <code>https://example.com/</code> と入力して Return を押すと、ブラウザは次のことを行います。ここまでの章で学んだことが、すべて登場します。</p>
+<div class="tbl"><table><tr><th>順番</th><th>すること</th><th>学んだ章</th></tr><tr><td>1</td><td>入力が URL か検索語かを判断する。HSTS の記録があれば <code>https://</code> にする</td><td>第8章7節</td></tr><tr><td>2</td><td>キャッシュに新鮮なものがあれば、それを使う</td><td>第7章5節</td></tr><tr><td>3</td><td>DNS でホスト名から IP アドレスを調べる（OS のキャッシュ、<code>/etc/hosts</code>、リゾルバ）</td><td>第5章5節</td></tr><tr><td>4</td><td>TCP の接続を作る（HTTP/3 なら QUIC）</td><td>第5章4節、第7章9節</td></tr><tr><td>5</td><td>TLS のハンドシェイクをして、証明書を確かめる</td><td>第8章4節</td></tr><tr><td>6</td><td>HTTP のリクエストを送る（Cookie を付ける）</td><td>第6章、第7章3節</td></tr><tr><td>7</td><td>レスポンスを受け取る。リダイレクトなら1に戻る</td><td>第7章4節</td></tr><tr><td>8</td><td>HTML を少しずつ<strong>解析</strong>して、<strong>DOM</strong>（HTML の部品の木構造）を作る</td><td>この章 3節</td></tr><tr><td>9</td><td>途中で見つけた CSS・JavaScript・画像を、並行して取りに行く（それぞれ 3〜7 を行う）</td><td></td></tr><tr><td>10</td><td>CSS から <strong>CSSOM</strong> を作り、DOM と組み合わせて、何をどこに描くかを計算する（レイアウト）</td><td></td></tr><tr><td>11</td><td>画面に描く（ペイント）</td><td></td></tr></table></div>
+<div class="try" id="try-s2"><p><span class="hands">手を動かす</span>Chrome で好きなサイトを開き、DevTools の Network タブで最初のリクエスト（HTML）を選んで、<strong>Timing</strong> タブを見てください。3〜7 のそれぞれにかかった時間が表示されます（DNS Lookup、Initial connection、SSL、Waiting for server response など）。もう一度読み込むと、DNS や接続の時間が無くなる（前の接続を使い回す）ことも確かめましょう。</p><label class="check"><input type="checkbox" data-done="s2">やった</label></div>
+<div class="note"><p>8〜11 の「ブラウザの中で画面を作る」部分（レンダリング）は、とても奥が深い話題です。この教材では、Web アプリを作るのに必要な「どの順番で何が起きるか」だけを扱います。第8部で React を学ぶときに、DOM の更新と描き直しの話が再び登場します。</p></div>
+<h2 id="s3" data-toc="3. HTML の解析とスクリプト">3. HTML の解析とスクリプト</h2>
+<h3 id="s3-1">3.1 普通の script は解析を止める</h3>
+<p>ブラウザは HTML を上から順に解析しながら DOM を作ります。途中で <code>&lt;script src=&quot;...&quot;&gt;</code> を見つけると、<strong>スクリプトを読み込んで実行し終わるまで、解析を止めます</strong>。スクリプトが <code>document.write</code> で HTML を書き足したり、その時点までの DOM を操作したりする可能性があるからです。</p>
+<p><a href="#f-samples-render-lab-server-mjs">samples/render-lab-server.mjs</a>（中身は読まなくてよい）は、わざと 1.5秒遅れて届く JavaScript と CSS を使って、この違いを確かめるサーバです。</p>
+<pre class="code sh">$ node samples/render-lab-server.mjs        # ブラウザで http://localhost:8200/ を開き、各ページを開く</pre>
+<p>各ページには、時刻付きのログが表示されます。<code>★</code> は、画面に最初に何かが表示された時刻（First Contentful Paint）です。Chromium で確かめた結果を抜き出すと、次のようになりました。</p>
+<div class="tbl"><table><tr><th>ページ</th><th>書き方</th><th>画面に最初に表示された</th><th>DOMContentLoaded</th></tr><tr><td><code>/blocking</code></td><td><code>&lt;head&gt;</code> に <code>&lt;script src&gt;</code></td><td><strong>1.54秒</strong></td><td>1.54秒</td></tr><tr><td><code>/body-end</code></td><td><code>&lt;/body&gt;</code> の直前に <code>&lt;script src&gt;</code></td><td>0.03秒</td><td>1.51秒</td></tr><tr><td><code>/defer</code></td><td><code>&lt;head&gt;</code> に <code>&lt;script defer src&gt;</code></td><td>0.03秒</td><td>1.51秒（スクリプトの実行の後）</td></tr><tr><td><code>/async</code></td><td><code>&lt;head&gt;</code> に <code>&lt;script async src&gt;</code></td><td>0.05秒</td><td><strong>0.02秒</strong>（スクリプトを待たない）</td></tr><tr><td><code>/module</code></td><td><code>&lt;head&gt;</code> に <code>&lt;script type=&quot;module&quot; src&gt;</code></td><td>0.03秒</td><td>1.51秒（スクリプトの実行の後）</td></tr><tr><td><code>/css</code></td><td><code>&lt;head&gt;</code> に遅い <code>&lt;link rel=&quot;stylesheet&quot;&gt;</code></td><td><strong>1.53秒</strong></td><td>1.53秒</td></tr></table></div>
+<p><code>/blocking</code> では、スクリプトが届くまでの 1.5秒間、画面は真っ白のままでした。</p>
+<h3 id="s3-2">3.2 defer・async・module</h3>
+<div class="tbl"><table><tr><th>書き方</th><th>読み込み</th><th>実行するタイミング</th><th>実行の順番</th></tr><tr><td><code>&lt;script src&gt;</code></td><td>解析を<strong>止めて</strong>読み込む</td><td>読み込んだらすぐ</td><td>書いた順</td></tr><tr><td><code>&lt;script defer src&gt;</code></td><td>解析と<strong>並行して</strong>読み込む</td><td>HTML の解析が終わってから（DOMContentLoaded の直前）</td><td><strong>書いた順</strong></td></tr><tr><td><code>&lt;script async src&gt;</code></td><td>解析と並行して読み込む</td><td>読み込み終わったらすぐ（解析の途中でも）</td><td><strong>読み込み終わった順</strong>（バラバラ）</td></tr><tr><td><code>&lt;script type=&quot;module&quot; src&gt;</code></td><td>解析と並行して読み込む</td><td><code>defer</code> と同じ</td><td>書いた順</td></tr><tr><td><code>&lt;script type=&quot;module&quot; async src&gt;</code></td><td>並行</td><td><code>async</code> と同じ</td><td>読み込み終わった順</td></tr></table></div>
+<p>使い分けの目安は次のとおりです。</p>
+<ul><li><strong>自分のアプリのスクリプト</strong>は <code>defer</code> か <code>type=&quot;module&quot;</code>。DOM ができてから、書いた順に実行されるので、<code>document.querySelector</code> で要素を探せて、ライブラリとそれを使うコードの順番も守られます。今のビルドツール（第8部の Vite）は <code>type=&quot;module&quot;</code> を出力します。</li><li><strong>他と関係ない独立したスクリプト</strong>（アクセス解析など）は <code>async</code>。</li><li>昔からの「<code>&lt;/body&gt;</code> の直前に置く」方法は、画面は早く表示されますが、HTML を全部受け取って解析するまでスクリプトの<strong>読み込みが始まらない</strong>ので、<code>defer</code> の方が速くなることが多いです。</li></ul>
+<div class="fig" id="script-lab">
+  <div class="fig-title">図: script の書き方と、解析・読み込み・実行の順番（模型）</div>
+  <p class="fig-note">HTML の途中に <code>big.js</code>（読み込みに時間がかかる）と <code>small.js</code>（すぐ届く）を、この順に書いたページです。書き方を選ぶと、HTML の解析（灰色）・読み込み（青）・実行（橙）が並びます。時間は説明のための作りものです。</p>
+  <div class="row" id="script-btns">
+    <button class="chip" type="button" data-sm="plain" aria-pressed="true">&lt;script src&gt;</button>
+    <button class="chip" type="button" data-sm="defer">defer</button>
+    <button class="chip" type="button" data-sm="async">async</button>
+    <button class="chip" type="button" data-sm="module">type="module"</button>
+  </div>
+  <div class="tl" id="script-tl"></div>
+  <div class="verdict" id="script-v" aria-live="polite"></div>
+</div>
+<h3 id="s3-3">3.3 CSS も表示を止める</h3>
+<p><code>/css</code> では、スクリプトが無いのに、画面が 1.5秒間表示されませんでした。ブラウザは、CSS が届く前にページを描くと、スタイルの無い画面が一瞬見えて（FOUC）、すぐに描き直すことになるので、<code>&lt;head&gt;</code> の CSS が揃うまで描くのを待ちます。さらに、<strong>CSS の後ろにある普通のスクリプトは、CSS が届くまで実行されません</strong>（スクリプトが CSS で決まる値を読むかもしれないため）。<code>/css</code> のログの「body の最後の、普通の（インライン）スクリプト」が 1.53秒になっているのはそのためです。</p>
+<p>ページを速く表示するには、最初の表示に必要な CSS を小さく保ち、スクリプトは <code>defer</code> や <code>type=&quot;module&quot;</code> にします。</p>
+<h3 id="s3-4">3.4 DOMContentLoaded と load</h3>
+<div class="tbl"><table><tr><th>イベント</th><th>起きるとき</th></tr><tr><td><code>DOMContentLoaded</code></td><td>HTML の解析が終わり、<code>defer</code> と module のスクリプトを実行し終えたとき（画像や <code>async</code> のスクリプトは待たない）</td></tr><tr><td><code>load</code></td><td>画像・CSS・<code>async</code> のスクリプトなど、ページが使うものをすべて読み終えたとき</td></tr></table></div>
+<h2 id="s4" data-toc="4. 同一オリジンポリシー">4. 同一オリジンポリシー</h2>
+<h3 id="s4-1">4.1 なぜ必要か</h3>
+<p>ブラウザでは、いろいろなサイトのページを同時に開きます。もし、<code>https://evil.example</code> のページの JavaScript が、<code>fetch(&#x27;https://bank.example/api/balance&#x27;)</code> で銀行の残高を<strong>読めてしまったら</strong>どうなるでしょうか。ブラウザは <code>bank.example</code> の Cookie を自動で付けて送る（第7章3節）ので、あなたがログイン中なら、攻撃者のページはあなたとして銀行の情報を読めてしまいます。</p>
+<p>これを防ぐのが<strong>同一オリジンポリシー</strong>（Same-Origin Policy）です。あるページの JavaScript は、<strong>同じオリジン</strong>のレスポンスしか読めません。</p>
+<h3 id="s4-2">4.2 オリジン</h3>
+<p><strong>オリジン</strong>は「スキーム + ホスト名 + ポート」の組です。3つすべてが同じときだけ、同じオリジンです。</p>
+<div class="tbl"><table><tr><th><code>http://localhost:8300/a</code> と比べる URL</th><th>同じオリジンか</th><th>理由</th></tr><tr><td><code>http://localhost:8300/b/c?x=1</code></td><td>○</td><td>パスやクエリは関係ない</td></tr><tr><td><code>http://localhost:8301/</code></td><td>×</td><td>ポートが違う</td></tr><tr><td><code>https://localhost:8300/</code></td><td>×</td><td>スキームが違う</td></tr><tr><td><code>http://127.0.0.1:8300/</code></td><td>×</td><td>ホスト名が違う（同じ機械を指していても）</td></tr><tr><td><code>http://sub.localhost:8300/</code></td><td>×</td><td>ホスト名が違う</td></tr></table></div>
+<p>REPL で、URL の <code>origin</code> を比べて確かめられます。</p>
+<div class="sim" data-sim="te-s4-2-1"></div>
+<p>既定のポート（https の 443）は、<code>origin</code> では省かれます。だから <code>https://example.com:443/</code> と <code>https://example.com/</code> は同じオリジンです。</p>
+<p>開発中、画面を Vite（5173番など）で、API を Express（3000番など）で動かすと、<strong>ポートが違うので別のオリジン</strong>になります（第8部）。</p>
+<div class="fig" id="origin-lab">
+  <div class="fig-title">試す: 同じオリジンか</div>
+  <p class="fig-note">2つの URL の <code>origin</code>（スキーム + ホスト名 + ポート）を、ブラウザの <code>URL</code> で計算して比べます。</p>
+  <div class="row"><input class="input" id="or-a" value="http://localhost:8300/a" aria-label="1つ目" style="width:260px" autocomplete="off" spellcheck="false"><input class="input" id="or-b" value="http://localhost:8301/" aria-label="2つ目" style="width:260px" autocomplete="off" spellcheck="false"></div>
+  <div class="row" style="margin-top:6px">
+    <button class="chip" type="button" data-o="http://localhost:8300/b/c?x=1">パスが違う</button>
+    <button class="chip" type="button" data-o="https://localhost:8300/">https</button>
+    <button class="chip" type="button" data-o="http://127.0.0.1:8300/">127.0.0.1</button>
+    <button class="chip" type="button" data-o="http://localhost:8300/">同じ</button>
+    <button class="chip" type="button" data-o2="https://example.com:443/ https://example.com/x">:443 は省かれる</button>
+  </div>
+  <div class="or-cmp" id="or-out" aria-live="polite"></div>
+</div>
+<h3 id="s4-3">4.3 制限されることと、されないこと</h3>
+<p>同一オリジンポリシーは、「よそのオリジンとの関わりを全部禁止する」ものではありません。</p>
+<div class="tbl"><table><tr><th></th><th>よそのオリジンに対して</th></tr><tr><td><code>&lt;img src&gt;</code>、<code>&lt;script src&gt;</code>、<code>&lt;link rel=&quot;stylesheet&quot;&gt;</code>、<code>&lt;iframe&gt;</code> で<strong>埋め込む</strong></td><td>できる（CDN の画像やライブラリを使える）</td></tr><tr><td><code>&lt;a href&gt;</code> で移動する、<code>&lt;form&gt;</code> で<strong>送信する</strong></td><td>できる</td></tr><tr><td><code>fetch</code> で<strong>送る</strong></td><td>送ること自体はできる（ただし、5節のプリフライトが必要な送り方は、許可されたときだけ）</td></tr><tr><td><code>fetch</code> のレスポンスを<strong>読む</strong></td><td><strong>できない</strong>（CORS で許可されたときだけ）</td></tr><tr><td><code>&lt;iframe&gt;</code> の中の DOM を JavaScript で触る</td><td>できない</td></tr><tr><td>Cookie、<code>localStorage</code>、IndexedDB</td><td>オリジン（Cookie は 4.4節のとおり少し違う）ごとに分かれている</td></tr></table></div>
+<p>大事なのは「<strong>送ることはできるが、結果を読めない</strong>」場合があることです。この「送れてしまう」ことを悪用するのが CSRF という攻撃で、第10部で対策を学びます。</p>
+<h3 id="s4-4">4.4 オリジンとサイト</h3>
+<p>Cookie の <code>SameSite</code> 属性（第7章3.3節）は、オリジンではなく<strong>サイト</strong>で判断します。サイトは、おおまかに「スキーム + <strong>登録できるドメイン</strong>」です。登録できるドメインとは、<code>example.com</code> や <code>example.co.jp</code> のように、誰かが登録して持てる一番上の部分です（<code>.com</code> や <code>.co.jp</code> の一覧は Public Suffix List で決まっています）。<strong>ポートとサブドメインは無視されます</strong>。</p>
+<div class="tbl"><table><tr><th>2つの URL</th><th>同じオリジン</th><th>同じサイト</th></tr><tr><td><code>https://www.example.com</code> と <code>https://api.example.com</code></td><td>×</td><td>○</td></tr><tr><td><code>http://localhost:8300</code> と <code>http://localhost:8301</code></td><td>×</td><td>○</td></tr><tr><td><code>https://example.com</code> と <code>https://example.co.jp</code></td><td>×</td><td>×</td></tr><tr><td><code>http://example.com</code> と <code>https://example.com</code></td><td>×</td><td>×（スキームが違う）</td></tr><tr><td><code>https://alice.github.io</code> と <code>https://bob.github.io</code></td><td>×</td><td>×（<code>github.io</code> は Public Suffix List に載っているので、それぞれが別のサイト）</td></tr></table></div>
+<p><code>SameSite=Lax</code>（今の Chrome の既定）の Cookie は、<strong>同じサイト</strong>へのリクエストには付けられ、よそのサイトからのリクエストには（リンクで移動するときなどを除いて）付けられません。練習問題6で、オリジンとサイトを判定する関数を作ります。</p>
+<h2 id="s5" data-toc="5. CORS">5. CORS</h2>
+<h3 id="s5-1">5.1 手を動かす: CORS のエラーを起こして、直す</h3>
+<p>API を画面と別のオリジンに置くと、同一オリジンポリシーのせいで、画面の JavaScript は API のレスポンスを読めません。そこで、<strong>サーバが「このオリジンには読ませてよい」とヘッダで許可する</strong>仕組みが <strong>CORS</strong>（Cross-Origin Resource Sharing、オリジン間リソース共有）です。</p>
+<p>実際にエラーを起こしてみます。画面のサーバ（8310番）と API のサーバ（8311番）を作ります。</p>
+<p><code>~/dev/ch09/my-front.mjs</code>（画面。完成形は <a href="#f-samples-my-front-mjs">samples/my-front.mjs</a>）:</p>
+<pre class="code js">import http from &#x27;node:http&#x27;;
+
+// ブラウザで動く HTML と JavaScript。ボタンを押すと、8311番の API を fetch する
+const page = `&lt;!doctype html&gt;
+&lt;meta charset=&quot;utf-8&quot;&gt;
+&lt;title&gt;CORS の実験&lt;/title&gt;
+&lt;h1&gt;CORS の実験（画面は 8310番、API は 8311番）&lt;/h1&gt;
+&lt;button id=&quot;get&quot;&gt;GET で呼ぶ&lt;/button&gt;
+&lt;pre id=&quot;out&quot;&gt;&lt;/pre&gt;
+&lt;script type=&quot;module&quot;&gt;
+  const out = document.querySelector(&#x27;#out&#x27;);
+
+  async function call(options) {
+    try {
+      const res = await fetch(&#x27;http://localhost:8311/api/hello&#x27;, options);
+      out.textContent = await res.text();
+    } catch (err) {
+      out.textContent = &#x27;エラー: &#x27; + err.message + &#x27;（Console を見る）&#x27;;
+    }
+  }
+
+  document.querySelector(&#x27;#get&#x27;).addEventListener(&#x27;click&#x27;, () =&gt; call({}));
+&lt;/script&gt;
+`;
+
+const server = http.createServer((req, res) =&gt; {
+  res.setHeader(&#x27;Content-Type&#x27;, &#x27;text/html; charset=utf-8&#x27;);
+  res.end(page);
+});
+
+server.listen(8310, &#x27;127.0.0.1&#x27;, () =&gt; {
+  console.log(&#x27;画面: http://localhost:8310/&#x27;);
+});</pre>
+<p><code>page</code> の中は、ブラウザで動く HTML と JavaScript です（第4章）。<code>fetch(URL, options)</code> は、ブラウザから HTTP のリクエストを送る関数で、<code>await res.text()</code> でレスポンスのボディを文字列として受け取ります。</p>
+<p><code>~/dev/ch09/my-api.mjs</code>（API。まずは CORS のことを何もしない）:</p>
+<pre class="code js">import http from &#x27;node:http&#x27;;
+
+const server = http.createServer((req, res) =&gt; {
+  console.log(`${req.method} ${req.url}  Origin: ${req.headers.origin ?? &#x27;（なし）&#x27;}`);
+  res.setHeader(&#x27;Content-Type&#x27;, &#x27;text/plain; charset=utf-8&#x27;);
+  res.end(`${req.method} を受け取りました（API のサーバから）\n`);
+});
+
+server.listen(8311, &#x27;127.0.0.1&#x27;, () =&gt; {
+  console.log(&#x27;API: http://localhost:8311/api/hello&#x27;);
+});</pre>
+<pre class="code sh">$ node my-api.mjs           # ターミナル1
+$ node my-front.mjs         # ターミナル2 → Chrome で http://localhost:8310/ を開き、DevTools の Console を開く</pre>
+<p>「GET で呼ぶ」を押すと、画面に <code>エラー: Failed to fetch</code> と表示され、Console に次のエラーが出ます。</p>
+<pre class="code sh">Access to fetch at &#x27;http://localhost:8311/api/hello&#x27; from origin &#x27;http://localhost:8310&#x27; has been blocked by CORS policy:
+No &#x27;Access-Control-Allow-Origin&#x27; header is present on the requested resource.</pre>
+<p>ところが、API のターミナル（ターミナル1）を見ると、<strong>リクエストは届いています</strong>。</p>
+<pre class="code sh">GET /api/hello  Origin: http://localhost:8310</pre>
+<p>ブラウザは、よそのオリジンへのリクエストに <strong><code>Origin</code></strong> ヘッダ（どのオリジンのページから送ったか）を付けて送り、レスポンスに「読ませてよい」という許可が無いので、JavaScript に<strong>読ませなかった</strong>のです。curl で同じ URL を開くと、問題なく読めます（<code>curl http://localhost:8311/api/hello</code>）。CORS の確認は、ブラウザだけが行います。</p>
+<p>直すのは API の側です。<code>my-api.mjs</code> の <code>console.log</code> の次に1行足して、API を起動し直します（<code>Ctrl + C</code> で止めて、もう一度 <code>node my-api.mjs</code>）。</p>
+<pre class="code js">  res.setHeader(&#x27;Access-Control-Allow-Origin&#x27;, &#x27;http://localhost:8310&#x27;); // このオリジンの JavaScript には読ませてよい</pre>
+<p>もう一度「GET で呼ぶ」を押すと、<code>GET を受け取りました（API のサーバから）</code> と表示されます。</p>
+<p><strong>もっと実験する</strong>: <a href="#f-samples-cors-lab-mjs">samples/cors-lab.mjs</a>（中身は読まなくてよい）は、画面のサーバ（8300番）と、いろいろな設定の API のサーバ（8301番）を同時に起動します。</p>
+<div class="sim" data-sim="te-s5-1-1"></div>
+<p>ボタンを順に押した結果（Chromium で確かめたもの）と、そのときの API のサーバの表示です。</p>
+<div class="tbl"><table><tr><th>実験</th><th>結果</th><th>Console のエラー（抜粋）</th></tr><tr><td>1. CORS のヘッダが無い API を GET</td><td><strong>失敗</strong>（<code>TypeError: Failed to fetch</code>）</td><td><code>No &#x27;Access-Control-Allow-Origin&#x27; header is present</code></td></tr><tr><td>2. <code>Access-Control-Allow-Origin: http://localhost:8300</code></td><td>成功</td><td></td></tr><tr><td>3. <code>Access-Control-Allow-Origin: *</code></td><td>成功</td><td></td></tr><tr><td>4. CORS の無い API を <code>mode: &#x27;no-cors&#x27;</code> で</td><td>「成功」だが、中身は読めない（<code>type=opaque</code>、<code>status=0</code>）</td><td></td></tr><tr><td>5. PUT と JSON（プリフライトに答える API）</td><td>成功</td><td></td></tr><tr><td>6. PUT と JSON（プリフライトに答えない API）</td><td>失敗</td><td><code>Method PUT is not allowed by Access-Control-Allow-Methods in preflight response</code></td></tr><tr><td>7. フォームと同じ形式の POST を CORS の無い API へ</td><td>失敗</td><td><code>No &#x27;Access-Control-Allow-Origin&#x27; header is present</code></td></tr><tr><td>8. Cookie 付きで、正しく設定した API へ</td><td>成功（<code>session</code> が読めた）</td><td></td></tr><tr><td>9. Cookie 付きで、<code>Access-Control-Allow-Origin: *</code> の API へ</td><td>失敗</td><td><code>must not be the wildcard &#x27;*&#x27; when the request&#x27;s credentials mode is &#x27;include&#x27;</code></td></tr><tr><td>10. Cookie を付けずに <code>/api/me</code> へ</td><td>成功（<code>session</code> は <code>null</code>）</td><td></td></tr></table></div>
+<pre class="code sh">[API] GET     /api/no-cors     Origin: http://localhost:8300  Cookie: （なし）    ← 1. 失敗したのに、届いている
+[API] GET     /api/simple      Origin: http://localhost:8300  Cookie: （なし）
+[API] GET     /api/star        Origin: http://localhost:8300  Cookie: （なし）
+[API] GET     /api/no-cors     Origin: （なし）  Cookie: （なし）                  ← 4. no-cors では Origin を付けない
+[API] OPTIONS /api/preflight   Origin: http://localhost:8300  Cookie: （なし）    ← 5. まずプリフライト
+[API] PUT     /api/preflight   Origin: http://localhost:8300  Cookie: （なし）    ←    許可されたので本番の PUT
+[API] OPTIONS /api/simple      Origin: http://localhost:8300  Cookie: （なし）    ← 6. プリフライトだけで、PUT は送られなかった
+[API] POST    /api/no-cors     Origin: http://localhost:8300  Cookie: （なし）    ← 7. 失敗したのに、POST は届いている
+[API] GET     /api/me          Origin: http://localhost:8300  Cookie: api_session=bcef1b26a0e35e3a
+[API] GET     /api/me-star     Origin: http://localhost:8300  Cookie: api_session=bcef1b26a0e35e3a
+[API] GET     /api/me          Origin: http://localhost:8300  Cookie: （なし）</pre>
+<p><strong>1 と 7 に注目してください</strong>。ブラウザに「失敗」と表示されても、<strong>リクエストはサーバに届いて処理されています</strong>。CORS が止めているのは「JavaScript がレスポンスを<strong>読む</strong>こと」であって、「送ること」ではありません。7 がもし「送金する」API だったら、送金は実行されてしまいます。</p>
+<h3 id="s5-2">5.2 単純なリクエストとプリフライト</h3>
+<p>ブラウザは、よそのオリジンへのリクエストを2種類に分けます。</p>
+<div class="tbl"><table><tr><th>種類</th><th>条件</th><th>ブラウザの動き</th></tr><tr><td><strong>単純なリクエスト</strong>（simple request）</td><td>メソッドが <code>GET</code>・<code>HEAD</code>・<code>POST</code> で、ヘッダが基本的なものだけ、<code>Content-Type</code> が <code>application/x-www-form-urlencoded</code>・<code>multipart/form-data</code>・<code>text/plain</code> のどれか</td><td>そのまま送り、レスポンスの <code>Access-Control-Allow-Origin</code> を見て、読ませるか決める</td></tr><tr><td>それ以外（<code>PUT</code>、<code>DELETE</code>、<code>Content-Type: application/json</code>、独自のヘッダなど）</td><td></td><td>本番のリクエストの前に、<code>OPTIONS</code> で<strong>プリフライト</strong>（事前の問い合わせ）を送り、許可されたときだけ本番を送る</td></tr></table></div>
+<p>単純なリクエストの条件は、「HTML の <code>&lt;form&gt;</code> で昔から送れたもの」と同じです。フォームでは昔から、よそのサイトに POST できました。CORS ができる前から送れたものは、今も送れるようにしておき（そうしないと既存のサイトが壊れる）、それ以外の<strong>新しい送り方</strong>は、サーバが CORS を知っていて許可したときだけ送る、という考え方です。</p>
+<div class="try" id="try-s5-2"><p><span class="hands">手を動かす</span><code>my-front.mjs</code> の「GET で呼ぶ」のボタンの次に、PUT と JSON で呼ぶボタンを足します。</p><label class="check"><input type="checkbox" data-done="s5-2">やった</label></div>
+<pre class="code sh-file" data-cap="html">&lt;button id=&quot;put&quot;&gt;PUT と JSON で呼ぶ&lt;/button&gt;</pre>
+<pre class="code js">  document.querySelector(&#x27;#put&#x27;).addEventListener(&#x27;click&#x27;, () =&gt;
+    call({ method: &#x27;PUT&#x27;, headers: { &#x27;Content-Type&#x27;: &#x27;application/json&#x27; }, body: &#x27;{&quot;name&quot;:&quot;alice&quot;}&#x27; }),
+  );</pre>
+<p>画面のサーバを起動し直して、ページを再読み込みし、「PUT と JSON で呼ぶ」を押します。エラーになり、API のターミナルには、PUT ではなく <strong>OPTIONS</strong> が届いています。</p>
+<pre class="code sh">OPTIONS /api/hello  Origin: http://localhost:8310</pre>
+<pre class="code sh">Access to fetch at &#x27;http://localhost:8311/api/hello&#x27; from origin &#x27;http://localhost:8310&#x27; has been blocked by CORS policy:
+Method PUT is not allowed by Access-Control-Allow-Methods in preflight response.</pre>
+<p>ブラウザは、PUT を送ってよいかを OPTIONS で問い合わせ、許可の答えが無かったので、PUT を<strong>送りませんでした</strong>。<code>my-api.mjs</code> の <code>Access-Control-Allow-Origin</code> の行の次に、プリフライトへの答えを足します（完成形は <a href="#f-samples-my-api-mjs">samples/my-api.mjs</a>）。</p>
+<pre class="code js">  if (req.method === &#x27;OPTIONS&#x27;) {
+    res.setHeader(&#x27;Access-Control-Allow-Methods&#x27;, &#x27;GET, PUT&#x27;);
+    res.setHeader(&#x27;Access-Control-Allow-Headers&#x27;, &#x27;Content-Type&#x27;);
+    res.statusCode = 204;
+    res.end();
+    return;
+  }</pre>
+<p>API を起動し直して押すと、<code>PUT を受け取りました</code> と表示され、API のターミナルには <code>OPTIONS</code> の後に <code>PUT</code> が届きます。</p>
+<p><code>cors-lab.mjs</code> のプリフライトのやり取り（実験5）を詳しく見ると、次のようになっています。</p>
+<pre class="code sh">OPTIONS /api/preflight HTTP/1.1
+Origin: http://localhost:8300
+Access-Control-Request-Method: PUT                    ← 「PUT で送りたい」
+Access-Control-Request-Headers: content-type,x-token  ← 「このヘッダを付けたい」
+
+HTTP/1.1 204 No Content
+Access-Control-Allow-Origin: http://localhost:8300
+Access-Control-Allow-Methods: GET, PUT, DELETE
+Access-Control-Allow-Headers: Content-Type, X-Token
+Access-Control-Max-Age: 10                            ← この答えを10秒間覚えておいてよい</pre>
+<div class="fig" id="cors-lab">
+  <div class="fig-title">試す: ブラウザが CORS で止めるか（模型）</div>
+  <p class="fig-note"><code>http://localhost:8310</code> の画面から、<code>http://localhost:8311/api/hello</code> を <code>fetch</code> します。左で送り方、右で API が返すヘッダを決めると、ブラウザが送るもの・読ませるかどうか・Chrome のコンソールのエラーを出します。ブラウザの決まり（Fetch Standard）をまねた模型です。</p>
+  <div class="lab-grid">
+    <div>
+      <div class="lab-h">画面の fetch</div>
+      <div class="kv">
+        <span>method</span><b><select id="cr-m"><option>GET</option><option>POST</option><option selected>PUT</option><option>DELETE</option></select></b>
+        <span>Content-Type</span><b><select id="cr-ct"><option value="">（付けない）</option><option>text/plain</option><option>application/x-www-form-urlencoded</option><option selected>application/json</option></select></b>
+        <span>独自のヘッダ</span><b><label><input type="checkbox" id="cr-x"> X-Token: abc</label></b>
+        <span>credentials</span><b><label><input type="checkbox" id="cr-cred"> 'include'（Cookie を付ける）</label></b>
+      </div>
+    </div>
+    <div>
+      <div class="lab-h">API が返すヘッダ</div>
+      <div class="kv">
+        <span>Allow-Origin</span><b><select id="cr-ao"><option value="">（付けない）</option><option value="*">*</option><option value="http://localhost:8310" selected>http://localhost:8310</option><option value="http://localhost:3000">http://localhost:3000</option></select></b>
+        <span>Allow-Methods</span><b><input class="input" id="cr-am" value="GET" style="width:150px" aria-label="Allow-Methods"></b>
+        <span>Allow-Headers</span><b><input class="input" id="cr-ah" value="" style="width:150px" aria-label="Allow-Headers"></b>
+        <span>Allow-Credentials</span><b><label><input type="checkbox" id="cr-ac"> true</label></b>
+      </div>
+      <div class="row" style="margin-top:6px"><button class="chip" type="button" id="cr-fix">本文の my-api.mjs のとおりにする</button></div>
+    </div>
+  </div>
+  <ol class="lab-log" id="cr-steps" aria-live="polite"></ol>
+  <pre class="wire" id="cr-err" data-empty="（コンソールにエラーは出ない）"></pre>
+</div>
+<h3 id="s5-3">5.3 CORS のヘッダ</h3>
+<div class="tbl"><table><tr><th>レスポンスのヘッダ</th><th>意味</th></tr><tr><td><code>Access-Control-Allow-Origin</code></td><td>読ませてよいオリジン。1つのオリジンか <code>*</code>（どこでも）。<strong>複数は書けない</strong>ので、複数を許したいときは、リクエストの <code>Origin</code> を許可の一覧と照らし合わせて、合っていればその値を返す</td></tr><tr><td><code>Access-Control-Allow-Methods</code></td><td>（プリフライトへの答え）許可するメソッド</td></tr><tr><td><code>Access-Control-Allow-Headers</code></td><td>（プリフライトへの答え）許可するリクエストのヘッダ</td></tr><tr><td><code>Access-Control-Allow-Credentials: true</code></td><td>Cookie 付きのリクエストのレスポンスを読ませてよい。このときは <code>Allow-Origin</code> に <code>*</code> を使えない</td></tr><tr><td><code>Access-Control-Max-Age</code></td><td>プリフライトの答えを覚えておいてよい秒数</td></tr><tr><td><code>Access-Control-Expose-Headers</code></td><td>JavaScript から読ませてよいレスポンスのヘッダ（既定では一部のヘッダしか読めない）</td></tr><tr><td><code>Vary: Origin</code></td><td><code>Origin</code> によって <code>Allow-Origin</code> の値を変えるときに付ける（第7章6.2節と同じ理由）</td></tr></table></div>
+<h3 id="s5-4">5.4 Cookie と CORS</h3>
+<p><code>fetch</code> は、よそのオリジンへのリクエストには、既定では Cookie を<strong>付けません</strong>（<code>credentials: &#x27;same-origin&#x27;</code>）。<code>credentials: &#x27;include&#x27;</code> を指定すると付けますが、そのレスポンスを読むには、サーバが</p>
+<ul><li><code>Access-Control-Allow-Origin</code> に <code>*</code> ではなく<strong>具体的なオリジン</strong>を書き、</li><li><code>Access-Control-Allow-Credentials: true</code> を付ける</li></ul>
+<p>必要があります（実験8・9）。さらに、Cookie 自体が送られるかは <code>SameSite</code> 属性で決まります。<code>localhost:8300</code> と <code>localhost:8301</code> は<strong>同じサイト</strong>なので、<code>SameSite=Lax</code> の Cookie も送られました（4.4節）。画面と API が別のサイト（<code>app.example.com</code> と <code>api.other.example</code>）なら、<code>SameSite=None; Secure</code> にする必要があり、HTTPS が必須になります。</p>
+<h3 id="s5-5">5.5 CORS についてのよくある誤解</h3>
+<ul><li><strong>「curl では動くのに、ブラウザで動かないのは、サーバが壊れているから」</strong> → CORS は<strong>ブラウザだけ</strong>が行う確認です。curl や Node.js の <code>fetch</code> は、同一オリジンポリシーを持たないので、CORS のヘッダが無くても結果を読めます。ブラウザで CORS のエラーが出たら、直す場所は<strong>サーバのレスポンスのヘッダ</strong>です。</li><li><strong>「CORS を設定すれば API が安全になる」</strong> → 逆です。CORS は同一オリジンポリシーという<strong>制限を緩める</strong>仕組みです。CORS で守れるのはブラウザを使う利用者で、curl やスクリプトからの直接のアクセスは何も防げません。API の認証や入力の検査は、別に必要です（第10部）。</li><li><strong>「とりあえず <code>Access-Control-Allow-Origin</code> にリクエストの <code>Origin</code> をそのまま返せばよい」</strong> → それは「すべてのオリジンに許可する」のと同じです。Cookie 付きで許可していると、どんなサイトからでも、ログイン中の利用者の情報を読めるようになります。許可するオリジンの一覧を決めて、照らし合わせます。</li></ul>
+<p>Flask では flask-cors、第5部の Express では cors というパッケージがこれらのヘッダを付けてくれますが、どのヘッダが何をしているかを知っていれば、設定の意味が分かり、エラーにも対処できます。練習問題3・7で、自分で実装します。</p>
+<h2 id="summary" data-toc="まとめ">まとめ</h2>
+<ul><li>URL は「スキーム・ホスト・ポート・パス・クエリ・フラグメント」。<code>URL</code> と <code>URLSearchParams</code> で組み立てて、パーセントエンコードを任せる。<code>//</code> で始まる相対 URL は別のホストを指す。</li><li>URL を入力すると、HSTS・キャッシュ・DNS・TCP・TLS・HTTP を経て HTML を受け取り、DOM と CSSOM を作って描く。</li><li>普通の <code>&lt;script src&gt;</code> は HTML の解析を止める。アプリのスクリプトは <code>defer</code> か <code>type=&quot;module&quot;</code>、独立したものは <code>async</code>。<code>&lt;head&gt;</code> の CSS も表示を止める。</li><li>オリジンは「スキーム + ホスト + ポート」。サイトは「スキーム + 登録できるドメイン」で、<code>SameSite</code> はサイトで判断する。</li><li>同一オリジンポリシーは、よそのオリジンのレスポンスを<strong>読む</strong>ことを止める。送ること自体は止めないことがある。</li><li>CORS は、サーバがヘッダで読み取りを許可する仕組み。単純でないリクエストはプリフライトが先に送られる。Cookie 付きは具体的なオリジンと <code>Allow-Credentials</code> が必要。CORS はブラウザだけの確認で、API の守りにはならない。</li></ul>
+<h2 id="practice" data-toc="練習問題へ">練習問題</h2>
+<p><a href="#exercises">exercises/README.md</a> に8問あります。解答は <a href="#exercises">solutions/README.md</a> です。</p>
+<h2 id="refs" data-toc="参考資料">参考資料</h2>
+<ul><li>MDN「URL とは何か」: <a href="https://developer.mozilla.org/ja/docs/Learn/Common_questions/Web_mechanics/What_is_a_URL" target="_blank" rel="noopener">https://developer.mozilla.org/ja/docs/Learn/Common_questions/Web_mechanics/What_is_a_URL</a></li><li>MDN「同一オリジンポリシー」: <a href="https://developer.mozilla.org/ja/docs/Web/Security/Same-origin_policy" target="_blank" rel="noopener">https://developer.mozilla.org/ja/docs/Web/Security/Same-origin_policy</a></li><li>MDN「オリジン間リソース共有（CORS）」: <a href="https://developer.mozilla.org/ja/docs/Web/HTTP/CORS" target="_blank" rel="noopener">https://developer.mozilla.org/ja/docs/Web/HTTP/CORS</a></li><li>MDN「script 要素」（defer と async）: <a href="https://developer.mozilla.org/ja/docs/Web/HTML/Element/script" target="_blank" rel="noopener">https://developer.mozilla.org/ja/docs/Web/HTML/Element/script</a></li><li>web.dev「Understanding &quot;same-site&quot; and &quot;same-origin&quot;」: <a href="https://web.dev/articles/same-site-same-origin" target="_blank" rel="noopener">https://web.dev/articles/same-site-same-origin</a></li><li>WHATWG URL Standard: <a href="https://url.spec.whatwg.org/" target="_blank" rel="noopener">https://url.spec.whatwg.org/</a></li><li>Public Suffix List: <a href="https://publicsuffix.org/" target="_blank" rel="noopener">https://publicsuffix.org/</a></li></ul>
+<div class="pager"><a href="../../ch08-https-tls/html/index.html">← 前: 第8章 HTTPS と TLS</a><a href="../../ch10-web-architecture/html/index.html">次: 第10章 Web アプリの構成パターン →</a></div>
+</article>
+</section>
+<section class="view" id="view-exercises" data-view="exercises" hidden>
+<article>
+<h2 id="ex-top" data-toc="問題の一覧">第9章 練習問題</h2>
+<p>本文（<a href="#text">../README.md</a>）の「手を動かす」を終えてから取り組んでください。模範解答は <a href="#exercises">../solutions/README.md</a> にあります。
+作るファイルは <code>~/dev/ch09/</code> に置き、コマンドもそこで実行します（本文の「読み方」でコピーした <code>samples/</code> と <code>exercises/</code> を使います）。ブラウザは Chrome を使い、DevTools（<code>⌘ + ⌥ + I</code>）を開いて確かめます。</p>
+<div class="tbl"><table class="ex-table"><tr><th>問題</th><th>種類</th><th>テーマ</th><th>本文の節</th></tr><tr><td><a href="#ex1">1</a></td><td><span class="badge b-basic">基本</span></td><td>URL の解釈を予想する（調べる問題）</td><td>1</td></tr><tr><td><a href="#ex2">2</a></td><td><span class="badge b-basic">基本</span></td><td>リンクを完全な URL に直す</td><td>1.2, 4.2</td></tr><tr><td><a href="#ex3">3</a></td><td><span class="badge b-basic">基本</span></td><td>許可するオリジンを一覧にする</td><td>5.1, 5.3</td></tr><tr><td><a href="#ex4">4</a></td><td><span class="badge b-basic">基本</span></td><td>スクリプトの実行順を予想する（調べる問題）</td><td>3</td></tr><tr><td><a href="#ex5">5</a></td><td><span class="badge b-basic">基本</span></td><td>CORS についての主張を検証する（考える問題）</td><td>4, 5</td></tr><tr><td><a href="#ex6">6</a></td><td><span class="badge b-app">応用</span></td><td>オリジンとサイトを判定する関数</td><td>4.2, 4.4</td></tr><tr><td><a href="#ex7">7</a></td><td><span class="badge b-app">応用</span></td><td>タスクの API を CORS に対応させる</td><td>5</td></tr><tr><td><a href="#ex8">8</a></td><td><span class="badge b-adv">発展</span></td><td>オープンリダイレクトを防ぐ</td><td>1.2</td></tr></table></div>
+<p><strong>発展</strong>（8）は、少し長めの問題です。できなくても次の章に進んでかまいません。</p>
+<h3 id="ex-check" data-toc="模範解答の確かめ方">模範解答の確かめ方</h3>
+<div class="tbl"><table><tr><th>ファイル</th><th>問題</th><th>ポート</th></tr><tr><td><a href="#f-solutions-link-check-mjs">link-check.mjs</a></td><td>2</td><td>—</td></tr><tr><td><a href="#f-solutions-my-api-v2-mjs">my-api-v2.mjs</a></td><td>3</td><td>8311</td></tr><tr><td><a href="#f-solutions-origin-mjs">origin.mjs</a></td><td>6</td><td>—</td></tr><tr><td><a href="#f-solutions-cors-api-server-mjs">cors-api-server.mjs</a></td><td>7</td><td>8401</td></tr><tr><td><a href="#f-solutions-safe-redirect-mjs">safe-redirect.mjs</a></td><td>8（発展）</td><td>—</td></tr></table></div>
+<p>模範解答を動かして試すときも、<code>cp -R</code> で <code>solutions</code> を <code>~/dev/ch09/</code> にコピーしてから、<code>~/dev/ch09</code> で動かします（<code>solutions</code> と <code>exercises</code> が並んでいる必要があります）。</p>
+<pre class="code sh">$ cd ~/dev/ch09
+$ node solutions/cors-api-server.mjs      # ターミナル1
+$ bash exercises/check-cors.sh            # ターミナル2
+
+$ cd exercises                            # テストは exercises で。MODULE= で、試すファイルを切り替えられる
+$ MODULE=../solutions/origin.mjs node --test origin.test.mjs
+$ MODULE=../solutions/safe-redirect.mjs node --test safe-redirect.test.mjs</pre>
+<p>ブラウザでの結果は、この教材の作成時に Chromium で確かめたものです。</p>
+<div class="toolbar"><button class="btn" id="open-all">解答をすべて開く</button><button class="btn" id="close-all">解答をすべて閉じる</button></div>
+<div class="ex" id="ex1">
+<h3 data-toc="1 URL の解釈を予想する"><span class="badge b-basic">基本</span>問題1 URL の解釈を予想する（調べる問題）<label class="check"><input type="checkbox" data-done="ex1">できた</label></h3>
+<div class="meta">本文 1</div>
+<p>次の表の「結果」を、<strong>実行する前に</strong>予想して書いてください。その後で REPL（<code>node</code> だけを打つ）の <code>new URL(入力, 基準)</code> か、<code>node samples/url-demo.mjs &#x27;入力&#x27; &#x27;基準&#x27;</code> で確かめ、予想と違ったものについて理由を説明します。</p>
+<div class="tbl"><table><tr><th></th><th>入力</th><th>基準</th><th>予想する項目</th></tr><tr><td>(a)</td><td><code>img/a.png</code></td><td><code>https://example.com/blog/2026/post</code></td><td><code>href</code></td></tr><tr><td>(b)</td><td><code>img/a.png</code></td><td><code>https://example.com/blog/2026/post/</code></td><td><code>href</code></td></tr><tr><td>(c)</td><td><code>../../../../x</code></td><td><code>https://example.com/a/b/</code></td><td><code>href</code></td></tr><tr><td>(d)</td><td><code>?page=3</code></td><td><code>https://example.com/list?page=2&amp;sort=new</code></td><td><code>href</code></td></tr><tr><td>(e)</td><td><code>//cdn.example.net/lib.js</code></td><td><code>http://localhost:8000/</code></td><td><code>href</code></td></tr><tr><td>(f)</td><td><code>https://example.com:443/</code></td><td>なし</td><td><code>port</code> と <code>origin</code></td></tr><tr><td>(g)</td><td><code>HTTPS://Example.COM/Path</code></td><td>なし</td><td><code>href</code></td></tr><tr><td>(h)</td><td><code>https://example.com/?q=a b&amp;r=1+1</code></td><td>なし</td><td><code>searchParams.get(&#x27;q&#x27;)</code> と <code>searchParams.get(&#x27;r&#x27;)</code></td></tr></table></div>
+<p>最後に、次の問いにも答えてください。</p>
+<ol><li>(h) の <code>r=1+1</code> の <code>+</code> は、何として解釈されたか。クエリに <code>+</code> という文字そのものを入れたいときは、どう書けばよいか（ヒント: REPL で <code>encodeURIComponent(&#x27;+&#x27;)</code>）。</li><li>ブラウザで <code>https://example.com/page#section2</code> を開いたとき、サーバに届くリクエスト行は何か（第6章）。</li></ol>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<div class="tbl"><table><tr><th></th><th>結果</th><th>ポイント</th></tr><tr><td>(a)</td><td><code>https://example.com/blog/2026/img/a.png</code></td><td>基準の最後の <code>post</code> は「ファイル名」とみなされ、<code>/blog/2026/</code> が基準のフォルダになる</td></tr><tr><td>(b)</td><td><code>https://example.com/blog/2026/post/img/a.png</code></td><td>最後に <code>/</code> があると、<code>post/</code> がフォルダになる。(a) との違いに注意</td></tr><tr><td>(c)</td><td><code>https://example.com/x</code></td><td>一番上より上には行けない（<code>..</code> が多すぎても <code>/</code> で止まる）</td></tr><tr><td>(d)</td><td><code>https://example.com/list?page=3</code></td><td>クエリが<strong>丸ごと</strong>置き換わる（<code>sort=new</code> は消える）</td></tr><tr><td>(e)</td><td><code>http://cdn.example.net/lib.js</code></td><td>スキームだけ基準（<code>http:</code>）を引き継ぎ、ホストは替わる</td></tr><tr><td>(f)</td><td><code>port</code> は <code>&#x27;&#x27;</code>（空）、<code>origin</code> は <code>https://example.com</code></td><td>既定のポートは省かれる</td></tr><tr><td>(g)</td><td><code>https://example.com/Path</code></td><td>スキームとホスト名は小文字になる。<strong>パスは大文字・小文字がそのまま</strong>（サーバによっては区別する）</td></tr><tr><td>(h)</td><td><code>get(&#x27;q&#x27;)</code> は <code>a b</code>、<code>get(&#x27;r&#x27;)</code> は <strong><code>1 1</code></strong></td><td>クエリの空白は <code>%20</code> になる。<code>searchParams</code> は <code>+</code> を<strong>空白</strong>として読む</td></tr></table></div>
+<p><strong>1.</strong> <code>searchParams</code>（と HTML のフォームの送信）では、<code>+</code> は<strong>空白</strong>を表します。<code>+</code> という文字そのものは <code>%2B</code> と書きます（<code>encodeURIComponent(&#x27;+&#x27;)</code> は <code>&#x27;%2B&#x27;</code>）。<code>url.searchParams.set(&#x27;r&#x27;, &#x27;1+1&#x27;)</code> で組み立てれば、自動で <code>r=1%2B1</code> にしてくれます。</p>
+<p><strong>2.</strong> リクエスト行は <code>GET /page HTTP/1.1</code> で、<code>#section2</code> は送られません。フラグメントは「ページの中のどこを表示するか」をブラウザが決めるためのものだからです。SPA（第10章）では、この「フラグメントを変えてもサーバにリクエストが飛ばない」性質を、画面の切り替えに使っていたことがあります。</p>
+
+</div></details>
+</div>
+<div class="ex" id="ex2">
+<h3 data-toc="2 リンクを完全な URL に直す"><span class="badge b-basic">基本</span>問題2 リンクを完全な URL に直す<label class="check"><input type="checkbox" data-done="ex2">できた</label></h3>
+<div class="meta">本文 1.2, 4.2</div>
+<p>ページの URL と、そのページの中のリンク（<code>href</code> の値）をいくつか受け取り、それぞれを完全な URL に直して、ページと<strong>同じオリジンか</strong>を表示する <code>link-check.mjs</code> を作ってください。</p>
+<div class="sim" data-sim="ex-ex2-1"></div>
+<details class="hint"><summary>ヒント</summary><div class="inner"><ul><li>1つ目の引数（<code>process.argv[2]</code>）がページの URL、残り（<code>process.argv.slice(3)</code>）がリンクです。</li><li>本文1.2節の <code>new URL(相対, 基準)</code> と、4.2節の <code>origin</code> の比べ方を使います。</li><li><code>文字列.padEnd(45)</code> で、45文字になるまで後ろに空白を足すと、列がそろいます。</li></ul></div></details>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<p>模範解答は <a href="#f-solutions-link-check-mjs">link-check.mjs</a> です。</p>
+<pre class="code js">const page = new URL(process.argv[2]);
+
+for (const href of process.argv.slice(3)) {
+  const url = new URL(href, page); // ページの URL を基準に、相対 URL を解決する
+  const same = url.origin === page.origin ? &#x27;同じオリジン&#x27; : &#x27;別のオリジン&#x27;;
+  console.log(`${url.href.padEnd(45)} ${same}`);
+}</pre>
+<ul><li><code>new URL(href, page)</code> の2つ目には、文字列だけでなく <code>URL</code> そのものも渡せます。</li><li><code>//cdn.example.net/lib.js</code> は、パスのように見えて別のホストです。<code>http://example.com/</code> は、ホスト名が同じでもスキームが違うので、別のオリジンです。</li></ul>
+<p>ブラウザも、ページの中のリンクや画像を、この計算で完全な URL に直してからリクエストしています。第4部で静的ファイルのサーバを作るとき、「CSS が読み込まれない」原因の多くは、この相対 URL の解決の結果が、思っていたパスと違うことです。</p>
+<div class="ans-file" id="f-solutions-link-check-mjs"><pre class="code js" data-cap="solutions/link-check.mjs">// 練習問題2 の模範解答: ページの URL を基準に、リンクを完全な URL に直し、同じオリジンかを表示する
+// 使い方: node link-check.mjs ページの URL リンク ...
+//   例: node link-check.mjs https://example.com/docs/guide/ logo.png //cdn.example.net/lib.js
+const page = new URL(process.argv[2]);
+
+for (const href of process.argv.slice(3)) {
+  const url = new URL(href, page); // ページの URL を基準に、相対 URL を解決する
+  const same = url.origin === page.origin ? &#x27;同じオリジン&#x27; : &#x27;別のオリジン&#x27;;
+  console.log(`${url.href.padEnd(45)} ${same}`);
+}</pre></div>
+</div></details>
+</div>
+<div class="ex" id="ex3">
+<h3 data-toc="3 許可するオリジンを一覧にする"><span class="badge b-basic">基本</span>問題3 許可するオリジンを一覧にする<label class="check"><input type="checkbox" data-done="ex3">できた</label></h3>
+<div class="meta">本文 5.1, 5.3</div>
+<p>本文5節の <code>my-api.mjs</code> をコピーして <code>my-api-v2.mjs</code> を作り、許可するオリジンを<strong>一覧</strong>にしてください。</p>
+<ul><li>許可するオリジンは <code>http://localhost:8310</code> と <code>http://127.0.0.1:8310</code> の2つ</li><li>リクエストの <code>Origin</code> が一覧に<strong>ちょうど一致</strong>するときだけ、<code>Access-Control-Allow-Origin</code> にそのオリジンを入れる（<code>Access-Control-Allow-Origin</code> には1つしか書けないので、届いた <code>Origin</code> の値を返す）</li><li>一致しなければ、<code>Access-Control-Allow-Origin</code> を付けない</li><li>すべてのレスポンスに <code>Vary: Origin</code> を付ける（本文5.3節）</li></ul>
+<p>確かめ方:</p>
+<div class="sim" data-sim="ex-ex3-1"></div>
+<p><code>curl -H &#x27;Origin: ...&#x27;</code> で、ブラウザの代わりに <code>Origin</code> ヘッダを付けて送れます。ブラウザでも、<code>node samples/my-front.mjs</code> を起動して <code>http://localhost:8310/</code> と <code>http://127.0.0.1:8310/</code> の両方で「GET で呼ぶ」が成功することを確かめます。</p>
+<details class="hint"><summary>ヒント</summary><div class="inner"><p> 配列に入っているかは <code>配列.includes(値)</code> で調べられます。</p></div></details>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<p>模範解答は <a href="#f-solutions-my-api-v2-mjs">my-api-v2.mjs</a> です。</p>
+<pre class="code js">const ALLOWED_ORIGINS = [&#x27;http://localhost:8310&#x27;, &#x27;http://127.0.0.1:8310&#x27;];
+
+const server = http.createServer((req, res) =&gt; {
+  const origin = req.headers.origin;
+  // ...
+  res.setHeader(&#x27;Vary&#x27;, &#x27;Origin&#x27;);
+  if (ALLOWED_ORIGINS.includes(origin)) {
+    res.setHeader(&#x27;Access-Control-Allow-Origin&#x27;, origin);
+  }
+  // ...（プリフライトと本番の処理は my-api.mjs と同じ）</pre>
+<ul><li><strong>ちょうど一致</strong>で比べます。<code>origin.startsWith(&#x27;http://localhost:8310&#x27;)</code> で比べると、<code>http://localhost:8310.evil.example</code> という、他人が取れるドメインを通してしまいます。</li><li><code>Origin</code> ヘッダが無い（curl でそのまま送った）ときは <code>origin</code> が <code>undefined</code> で、<code>includes</code> は <code>false</code> になります。</li><li><code>Vary: Origin</code> は、「このレスポンスは <code>Origin</code> によって変わる」とキャッシュに伝えるためです（問題7の最後で詳しく）。</li></ul>
+<div class="ans-file" id="f-solutions-my-api-v2-mjs"><pre class="code js" data-cap="solutions/my-api-v2.mjs">// 練習問題3 の模範解答: 許可するオリジンを一覧にした API（my-api.mjs をコピーして変えたもの）
+// 使い方: node my-api-v2.mjs        画面は samples/my-front.mjs（http://localhost:8310/ と http://127.0.0.1:8310/）
+import http from &#x27;node:http&#x27;;
+
+const ALLOWED_ORIGINS = [&#x27;http://localhost:8310&#x27;, &#x27;http://127.0.0.1:8310&#x27;];
+
+const server = http.createServer((req, res) =&gt; {
+  const origin = req.headers.origin;
+  console.log(`${req.method} ${req.url}  Origin: ${origin ?? &#x27;（なし）&#x27;}`);
+
+  // Origin によってヘッダが変わることを、キャッシュに伝える（許可しないときも付ける）
+  res.setHeader(&#x27;Vary&#x27;, &#x27;Origin&#x27;);
+  // 一覧と完全に一致するときだけ、そのオリジンを返す
+  if (ALLOWED_ORIGINS.includes(origin)) {
+    res.setHeader(&#x27;Access-Control-Allow-Origin&#x27;, origin);
+  }
+
+  if (req.method === &#x27;OPTIONS&#x27;) {
+    res.setHeader(&#x27;Access-Control-Allow-Methods&#x27;, &#x27;GET, PUT&#x27;);
+    res.setHeader(&#x27;Access-Control-Allow-Headers&#x27;, &#x27;Content-Type&#x27;);
+    res.statusCode = 204;
+    res.end();
+    return;
+  }
+
+  res.setHeader(&#x27;Content-Type&#x27;, &#x27;text/plain; charset=utf-8&#x27;);
+  res.end(`${req.method} を受け取りました（API のサーバから）\n`);
+});
+
+server.listen(8311, &#x27;127.0.0.1&#x27;, () =&gt; {
+  console.log(&#x27;API: http://localhost:8311/api/hello&#x27;);
+});</pre></div>
+</div></details>
+</div>
+<div class="ex" id="ex4">
+<h3 data-toc="4 スクリプトの実行順を予想する"><span class="badge b-basic">基本</span>問題4 スクリプトの実行順を予想する（調べる問題）<label class="check"><input type="checkbox" data-done="ex4">できた</label></h3>
+<div class="meta">本文 3</div>
+<p><code>node samples/render-lab-server.mjs</code> を起動し、<code>http://localhost:8200/order</code> を開く<strong>前に</strong>、HTML（下に抜き出したもの）を読んで、ログに表示される順番を予想してください。括弧の中は、サーバがそのスクリプトを返すまでにわざと待つ時間です。</p>
+<pre class="code sh-file" data-cap="html">&lt;head&gt;
+  &lt;script&gt;/* ログを書く仕組み。DOMContentLoaded と load もログに書く */&lt;/script&gt;
+  &lt;script defer src=&quot;/slow.js?ms=300&amp;name=defer A（300ms）&quot;&gt;&lt;/script&gt;
+  &lt;script defer src=&quot;/slow.js?ms=100&amp;name=defer B（100ms）&quot;&gt;&lt;/script&gt;
+  &lt;script async src=&quot;/slow.js?ms=600&amp;name=async C（600ms）&quot;&gt;&lt;/script&gt;
+  &lt;script async src=&quot;/slow.js?ms=50&amp;name=async D（50ms）&quot;&gt;&lt;/script&gt;
+  &lt;script type=&quot;module&quot; src=&quot;/slow.js?ms=10&amp;name=module E（10ms）&quot;&gt;&lt;/script&gt;
+  &lt;script&gt;log(&quot;head のインライン F&quot;)&lt;/script&gt;
+&lt;/head&gt;
+&lt;body&gt;
+  ...
+  &lt;script src=&quot;/slow.js?ms=200&amp;name=body の普通の G（200ms）&quot;&gt;&lt;/script&gt;
+  ...
+  &lt;script&gt;log(&#x27;body の最後の、普通の（インライン）スクリプト&#x27;)&lt;/script&gt;
+&lt;/body&gt;</pre>
+<ol><li>A〜G、「body の最後の、普通の（インライン）スクリプト」、DOMContentLoaded、load の10個を、実行される順に並べる。</li><li>ページを開いて確かめる（何度か再読み込みして、順番が変わるものと変わらないものを確かめる）。予想と違ったものについて、本文3.2節の表で理由を説明する。</li><li><code>defer B</code> は A より先に読み込み終わるのに、A の後に実行される。なぜこの決まりが必要なのか、「ライブラリと、それを使う自分のスクリプト」の例で説明する。</li></ol>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<p><strong>1・2.</strong> Chromium で確かめた結果です（時刻は、ページを開いてからの秒数）。</p>
+<pre class="code sh"> 0.01秒  head のインライン F
+ 0.06秒  async D（50ms） を実行
+ 0.21秒  body の普通の G（200ms） を実行
+ 0.21秒  body の最後の、普通の（インライン）スクリプト
+ 0.31秒  defer A（300ms） を実行
+ 0.31秒  defer B（100ms） を実行
+ 0.31秒  module E（10ms） を実行
+ 0.31秒  DOMContentLoaded（HTML を最後まで解析した）
+ 0.61秒  async C（600ms） を実行
+ 0.61秒  load（画像や CSS なども含めて、すべて読み終えた）</pre>
+<div class="tbl"><table><tr><th>順</th><th>何が起きたか</th></tr><tr><td>F</td><td>インラインのスクリプトは、読み込みが無いので、解析がそこに来た瞬間に実行される</td></tr><tr><td>D</td><td><code>async</code> は読み込み終わり次第すぐ実行。50ms で届いたので、解析の途中で割り込んで実行された</td></tr><tr><td>G</td><td><code>&lt;body&gt;</code> の普通のスクリプト。200ms の間、<strong>解析が止まった</strong></td></tr><tr><td>body の最後のインライン</td><td>G の後で解析が再開し、実行された</td></tr><tr><td>A → B → E</td><td><code>defer</code> と <code>type=&quot;module&quot;</code> は、解析が終わった後に、<strong>書いた順</strong>に実行される。B は 100ms で届いていたが、A（300ms）を待った</td></tr><tr><td>DOMContentLoaded</td><td><code>defer</code> と module をすべて実行してから起きる</td></tr><tr><td>C</td><td><code>async</code> なので、DOMContentLoaded を待たずに、届いた 0.6秒の時点で実行</td></tr><tr><td>load</td><td>C を含めて、すべてが終わってから</td></tr></table></div>
+<p>何度か再読み込みすると、<strong>D と G の前後</strong>や、<strong>C と DOMContentLoaded の前後</strong>は、入れ替わることがあります（<code>async</code> は「届いた順」なので）。A → B → E の順番は決して変わりません。</p>
+<p><strong>3.</strong> 例えば、次のように書いたとします。</p>
+<pre class="code sh-file" data-cap="html">&lt;script defer src=&quot;https://cdn.example.net/library.js&quot;&gt;&lt;/script&gt;  &lt;!-- 大きい。届くのが遅い --&gt;
+&lt;script defer src=&quot;/app.js&quot;&gt;&lt;/script&gt;                             &lt;!-- 小さい。library.js の関数を使う --&gt;</pre>
+<p>もし <code>defer</code> が <code>async</code> のように「届いた順」に実行されると、小さい <code>app.js</code> が先に実行され、まだライブラリが無いので「関数が定義されていない」というエラーになります。しかも、ネットワークの具合によって<strong>起きたり起きなかったりする</strong>、最も直しにくい種類のバグになります。<code>defer</code> は「書いた順」を保証するので、順番に意味のあるスクリプトを安心して並べられます。</p>
+
+</div></details>
+</div>
+<div class="ex" id="ex5">
+<h3 data-toc="5 CORS についての主張を検証する"><span class="badge b-basic">基本</span>問題5 CORS についての主張を検証する（考える問題）<label class="check"><input type="checkbox" data-done="ex5">できた</label></h3>
+<div class="meta">本文 4, 5</div>
+<p>次の主張は正しいでしょうか。本文5節の実験（<code>my-front.mjs</code> と <code>my-api.mjs</code>、<code>cors-lab.mjs</code>）を思い出し、必要なら curl で確かめて、正しくない場合は正しく直してください。</p>
+<ol><li>「CORS のエラーが出たリクエストは、サーバには届いていない」</li><li>「API に CORS のヘッダを付けなければ、他のサイトからはその API を使えないので安全だ」</li><li>「<code>http://localhost:3000</code> の画面から <code>http://localhost:4000</code> の API を呼ぶとき、両方とも自分の Mac の中なので CORS は関係ない」</li><li>「CORS のエラーを直すには、ブラウザの拡張機能や起動オプションで CORS を無効にすればよい」</li></ol>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<p><strong>1. 誤り。</strong> 本文5.1節の <code>my-api.mjs</code> では、ブラウザにエラーが出ても、API のターミナルには <code>GET /api/hello</code> が表示されました。<code>cors-lab.mjs</code> の実験7では、POST も届いています。<strong>単純なリクエストは送られて処理され、レスポンスを読むことだけが止められます</strong>。届かないのは、プリフライトで断られた場合の本番のリクエスト（本文5.2節の PUT）だけです。</p>
+<p><strong>2. 誤り。</strong> CORS のヘッダが無くても、</p>
+<ul><li>curl や Node.js、他のサーバからは、普通に使えます（CORS はブラウザだけの確認）</li><li>ブラウザからでも、単純なリクエスト（フォームと同じ形式の POST など）は<strong>送れて、処理されます</strong>。ログイン中の利用者のブラウザに、攻撃者のページから「タスクを削除する」POST を送らせることができてしまいます（CSRF。第10部）</li></ul>
+<p>API を守るのは、認証・認可、CSRF の対策、入力の検査です（第10部）。</p>
+<p><strong>3. 誤り。</strong> オリジンは「スキーム + ホスト名 + ポート」なので、ポートが違えば別のオリジンです。本文5節の <code>localhost:8310</code> と <code>localhost:8311</code> で確かめたとおりです。なお、この2つは<strong>同じサイト</strong>なので、<code>SameSite=Lax</code> の Cookie は送られます（本文4.4節）。</p>
+<p>開発中によく使う解決方法は、次の2つです。</p>
+<ul><li>API に CORS のヘッダを付ける（問題3・7）</li><li>画面の開発用サーバに<strong>プロキシ</strong>（中継）を設定し、<code>http://localhost:3000/api/...</code> へのリクエストを <code>http://localhost:4000/api/...</code> に転送させる。ブラウザから見ると同じオリジンなので、CORS が要らない（第8部の Vite）</li></ul>
+<p><strong>4. 誤り。</strong> 自分のブラウザで CORS を無効にしても、<strong>利用者のブラウザでは</strong>エラーのままです。また、同一オリジンポリシーを無効にしたブラウザで普段のサイトを見ると、開いた悪意のあるページが、ログイン中の他のサイトの情報を読めるようになり、とても危険です。直す場所はサーバのヘッダか、プロキシの設定です。</p>
+
+</div></details>
+</div>
+<div class="ex" id="ex6">
+<h3 data-toc="6 オリジンとサイトを判定する関数"><span class="badge b-app">応用</span>問題6 オリジンとサイトを判定する関数<label class="check"><input type="checkbox" data-done="ex6">できた</label></h3>
+<div class="meta">本文 4.2, 4.4</div>
+<p>本文4.2節と4.4節の表を、コードにしてください。次の3つを export する <code>origin.mjs</code> を、<code>~/dev/ch09/exercises/</code> に作ります（テストが同じフォルダの <code>origin.mjs</code> を読み込むため）。</p>
+<pre class="code js">export const PUBLIC_SUFFIXES = [&#x27;com&#x27;, &#x27;net&#x27;, &#x27;org&#x27;, &#x27;jp&#x27;, &#x27;co.jp&#x27;, &#x27;github.io&#x27;];
+export function sameOrigin(a, b) { ... }  // 2つの URL が同じオリジンなら true
+export function sameSite(a, b) { ... }    // 2つの URL が同じサイトなら true</pre>
+<ul><li>オリジンは「スキーム + ホスト名 + ポート」。本文4.2節のとおり、<code>new URL(...).origin</code> を比べれば、既定のポートや大文字・小文字も正しく扱えます</li><li>サイトは「スキーム（<code>protocol</code>）+ 登録できるドメイン」。登録できるドメインは、<code>PUBLIC_SUFFIXES</code> のうち<strong>いちばん長く一致するもの</strong>に、その1つ左のラベルを足したもの（<code>shop.example.co.jp</code> → 公開の接尾辞は <code>co.jp</code>（<code>jp</code> より長い）→ <code>example.co.jp</code>）</li><li><code>PUBLIC_SUFFIXES</code> に一致しないホスト名（<code>localhost</code> など）と IP アドレスは、ホスト名そのものをサイトとする</li><li>URL として読めない文字列は <code>TypeError</code>（<code>new URL</code> が投げるものをそのまま投げればよい）</li></ul>
+<div class="sim" data-sim="ex-ex6-1"></div>
+<details class="hint"><summary>ヒント</summary><div class="inner"><ul><li>まず「ホスト名から登録できるドメインを求める関数」<code>registrableDomain(hostname)</code> を作ると、後が簡単です。</li><li>ホスト名が接尾辞で終わるかは <code>hostname.endsWith(&#x27;.&#x27; + suffix)</code> で調べます（<code>.</code> を付けないと、<code>example.com</code> が <code>e.com</code> で終わる、と判定されてしまう）。</li><li>接尾辞の前の部分は <code>hostname.slice(0, hostname.length - suffix.length - 1)</code>（<code>shop.example</code>）、そのいちばん右のラベルは <code>.split(&#x27;.&#x27;).pop()</code>（第5章4.4節の REPL）で取り出せます。</li><li>IP アドレスかどうかは、<code>import net from &#x27;node:net&#x27;;</code> の <code>net.isIP(文字列)</code> が <code>0</code> でないかで分かります。</li></ul></div></details>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<p>模範解答は <a href="#f-solutions-origin-mjs">origin.mjs</a> です。</p>
+<pre class="code js">export function sameOrigin(a, b) {
+  return new URL(a).origin === new URL(b).origin;
+}
+
+// ホスト名から「登録できるドメイン」を求める（例: shop.example.co.jp → example.co.jp）
+function registrableDomain(hostname) {
+  let host = hostname;
+  if (host.startsWith(&#x27;[&#x27;)) host = host.slice(1, -1); // IPv6 の [::1] の括弧を外す
+  if (net.isIP(host) !== 0) return host; // IP アドレスはそれ自体がサイト
+
+  // いちばん長く一致する公開の接尾辞を探す
+  let best = &#x27;&#x27;;
+  for (const suffix of PUBLIC_SUFFIXES) {
+    if (host.endsWith(`.${suffix}`) &amp;&amp; suffix.length &gt; best.length) best = suffix;
+  }
+  if (best === &#x27;&#x27;) return host; // 一致しなければ（localhost など）、ホスト名そのもの
+
+  const rest = host.slice(0, host.length - best.length - 1); // &#x27;shop.example&#x27;
+  const label = rest.split(&#x27;.&#x27;).pop(); // &#x27;example&#x27;
+  return `${label}.${best}`;
+}
+
+export function sameSite(a, b) {
+  const ua = new URL(a);
+  const ub = new URL(b);
+  return ua.protocol === ub.protocol &amp;&amp; registrableDomain(ua.hostname) === registrableDomain(ub.hostname);
+}</pre>
+<div class="sim" data-sim="so-ex6-1"></div>
+<ul><li><strong><code>sameOrigin</code> は <code>origin</code> を比べるだけ</strong>です。<code>origin</code> は、スキームとホスト名を小文字にし、既定のポートを省いた形になっているので、自分で比べるより確実です。</li><li><strong>いちばん長く一致する接尾辞を探す</strong>: <code>shop.example.co.jp</code> には <code>jp</code> も <code>co.jp</code> も一致しますが、<code>co.jp</code> を使います。<code>jp</code> を使うと、登録できるドメインが <code>co.jp</code> になり、すべての <code>.co.jp</code> のサイトが「同じサイト」になってしまいます（テスト <code>a.co.jp</code> と <code>b.co.jp</code>）。</li><li><strong><code>.</code> を付けて <code>endsWith</code></strong>: <code>host.endsWith(&#x27;.com&#x27;)</code> とすると、<code>github.io</code> そのもののようなホスト名は <code>.github.io</code> で終わらないので、接尾辞として扱わず、ホスト名そのものをサイトにできます。</li></ul>
+<p><strong>なぜ <code>github.io</code> が公開の接尾辞なのか</strong>: GitHub Pages では、誰でも <code>ユーザー名.github.io</code> のサイトを作れます。もし <code>alice.github.io</code> と <code>bob.github.io</code> が同じサイトなら、alice のページからのリクエストに bob のサイトの <code>SameSite=Lax</code> の Cookie が付いてしまいます。実際のアプリでは、本物の一覧を更新し続けているライブラリを使います（一覧が古いと、新しいホスティングサービスのドメインを知らず、別の人のサイトを同じサイトと判断してしまう）。</p>
+<div class="ans-file" id="f-solutions-origin-mjs"><pre class="code js" data-cap="solutions/origin.mjs">// 練習問題6 の模範解答: 同じオリジンか、同じサイトかを判定する
+// 確かめ方（~/dev/ch09/exercises で）: MODULE=../solutions/origin.mjs node --test origin.test.mjs
+import net from &#x27;node:net&#x27;;
+
+// 本物の Public Suffix List（https://publicsuffix.org/）のごく一部。
+// 実際に判定するときは、一覧全体を使うライブラリ（tldts など）を使う
+export const PUBLIC_SUFFIXES = [&#x27;com&#x27;, &#x27;net&#x27;, &#x27;org&#x27;, &#x27;jp&#x27;, &#x27;co.jp&#x27;, &#x27;ne.jp&#x27;, &#x27;or.jp&#x27;, &#x27;ac.jp&#x27;, &#x27;github.io&#x27;, &#x27;vercel.app&#x27;];
+
+// オリジン = スキーム + ホスト名 + ポート。URL の origin がちょうどそれを表している。
+// origin は、ホスト名を小文字にし、既定のポート（http の 80、https の 443）を省いた形になっている。
+// new URL は、URL として読めない文字列なら TypeError を投げる
+export function sameOrigin(a, b) {
+  return new URL(a).origin === new URL(b).origin;
+}
+
+// ホスト名から「登録できるドメイン」を求める（例: shop.example.co.jp → example.co.jp）
+function registrableDomain(hostname) {
+  let host = hostname;
+  if (host.startsWith(&#x27;[&#x27;)) host = host.slice(1, -1); // IPv6 の [::1] の括弧を外す
+  if (net.isIP(host) !== 0) return host; // IP アドレスはそれ自体がサイト
+
+  // いちばん長く一致する公開の接尾辞を探す（co.jp と jp の両方が一致するなら co.jp）
+  let best = &#x27;&#x27;;
+  for (const suffix of PUBLIC_SUFFIXES) {
+    if (host.endsWith(`.${suffix}`) &amp;&amp; suffix.length &gt; best.length) best = suffix;
+  }
+  // 一致しなければ（localhost など）、ホスト名そのものをサイトとする
+  if (best === &#x27;&#x27;) return host;
+
+  // 接尾辞の前の部分（shop.example）の、いちばん右のラベル（example）を足す
+  const rest = host.slice(0, host.length - best.length - 1);
+  const label = rest.split(&#x27;.&#x27;).pop();
+  return `${label}.${best}`;
+}
+
+// サイト = スキーム + 登録できるドメイン（ポートとサブドメインは無視する）
+export function sameSite(a, b) {
+  const ua = new URL(a);
+  const ub = new URL(b);
+  return ua.protocol === ub.protocol &amp;&amp; registrableDomain(ua.hostname) === registrableDomain(ub.hostname);
+}</pre></div>
+</div></details>
+</div>
+<div class="ex" id="ex7">
+<h3 data-toc="7 タスクの API を CORS に対応させる"><span class="badge b-app">応用</span>問題7 タスクの API を CORS に対応させる<label class="check"><input type="checkbox" data-done="ex7">できた</label></h3>
+<div class="meta">本文 5</div>
+<p><a href="#f-exercises-api-server-mjs">api-server.mjs</a> はタスクの API（8401番）で、<a href="#f-exercises-front-server-mjs">front-server.mjs</a>（中身は読まなくてよい）はそれを使う画面（8400番）です。両方を起動して <code>http://localhost:8400/</code> を開くと、タスクが表示されず、Console に CORS のエラーが出ます。</p>
+<pre class="code sh">$ node exercises/api-server.mjs        # ターミナル1
+$ node exercises/front-server.mjs      # ターミナル2 → http://localhost:8400/ を開く</pre>
+<p><code>api-server.mjs</code> を <code>~/dev/ch09/cors-api-server.mjs</code> にコピーして、次の要件を満たしてください。<code>api-server.mjs</code> は第6章・第7章で書いたサーバと同じ書き方なので、まず全体を読んでから始めます。</p>
+<ul><li>許可するオリジンは <code>http://localhost:8400</code> と <code>http://127.0.0.1:8400</code> の2つ。一覧と<strong>ちょうど一致</strong>するときだけ許可する（問題3と同じ）</li><li>許可したオリジンからのリクエストには、<code>Access-Control-Allow-Origin</code>（そのオリジン）と <code>Access-Control-Allow-Credentials: true</code> を付ける。エラーのレスポンス（404、422 など）にも付ける</li><li>すべてのレスポンスに <code>Vary: Origin</code> を付ける</li><li>プリフライト（<code>OPTIONS</code>）には、オリジン・メソッド（<code>GET</code>、<code>POST</code>、<code>DELETE</code>）・ヘッダ（<code>Content-Type</code>）がすべて許可の範囲なら <code>204</code> と <code>Access-Control-Allow-Methods</code>・<code>Access-Control-Allow-Headers</code>・<code>Access-Control-Max-Age: 600</code> を返し、そうでなければ CORS のヘッダを付けずに <code>403</code> を返す</li></ul>
+<p><code>bash exercises/check-cors.sh</code> がすべて成功し、ブラウザで追加・削除・ログイン状態（「ログイン状態: alice」。先に画面のリンクから <code>/api/login</code> を開く）の表示ができれば完成です。</p>
+<div class="sim" data-sim="ex-ex7-1"></div>
+<details class="hint"><summary>ヒント</summary><div class="inner"><ul><li>CORS のヘッダを付ける関数 <code>setCors(req, res)</code> を作り、<code>handle</code> のはじめで呼ぶと、エラーのレスポンスも含めて、すべてのレスポンスに付きます（<code>res.setHeader</code> で付けたヘッダは、後で <code>res.end</code> するまで残る）。</li><li>プリフライトで頼まれたメソッドは <code>req.headers[&#x27;access-control-request-method&#x27;]</code>、ヘッダは <code>req.headers[&#x27;access-control-request-headers&#x27;]</code>（<code>&#x27;content-type&#x27;</code> や <code>&#x27;content-type,x-admin&#x27;</code> のような、<code>,</code> で区切った小文字の文字列。無いこともある）です。</li><li><code>Access-Control-Allow-Credentials: true</code> の意味は本文5.4節です。</li></ul></div></details>
+<p>最後に考えてください: 「許可していないオリジンにも <code>Vary: Origin</code> を付ける」のはなぜか。付けないと、どんな順番でリクエストが来たときに問題が起きるか（ヒント: 第7章6.2節の CDN の例）。</p>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<p>模範解答は <a href="#f-solutions-cors-api-server-mjs">cors-api-server.mjs</a> です。<code>api-server.mjs</code> に足したところには <code>// 追加:</code> のコメントがあります。</p>
+<pre class="code js">const ALLOWED_ORIGINS = [&#x27;http://localhost:8400&#x27;, &#x27;http://127.0.0.1:8400&#x27;];
+const ALLOWED_METHODS = [&#x27;GET&#x27;, &#x27;POST&#x27;, &#x27;DELETE&#x27;];
+
+function setCors(req, res) {
+  res.setHeader(&#x27;Vary&#x27;, &#x27;Origin&#x27;);
+  const origin = req.headers.origin;
+  if (ALLOWED_ORIGINS.includes(origin)) {
+    res.setHeader(&#x27;Access-Control-Allow-Origin&#x27;, origin);
+    res.setHeader(&#x27;Access-Control-Allow-Credentials&#x27;, &#x27;true&#x27;);
+  }
+}
+
+function headersAllowed(requested) {
+  if (requested === undefined) return true;
+  for (const name of requested.split(&#x27;,&#x27;)) {
+    const h = name.trim().toLowerCase();
+    if (h !== &#x27;&#x27; &amp;&amp; h !== &#x27;content-type&#x27;) return false;
+  }
+  return true;
+}
+
+function handlePreflight(req, res) {
+  const origin = req.headers.origin;
+  const method = req.headers[&#x27;access-control-request-method&#x27;];
+  const ok = ALLOWED_ORIGINS.includes(origin) &amp;&amp; ALLOWED_METHODS.includes(method) &amp;&amp; headersAllowed(req.headers[&#x27;access-control-request-headers&#x27;]);
+  if (!ok) {
+    res.statusCode = 403;
+    res.setHeader(&#x27;Vary&#x27;, &#x27;Origin&#x27;);
+    res.end();
+    return;
+  }
+  setCors(req, res);
+  res.setHeader(&#x27;Access-Control-Allow-Methods&#x27;, ALLOWED_METHODS.join(&#x27;, &#x27;));
+  res.setHeader(&#x27;Access-Control-Allow-Headers&#x27;, &#x27;Content-Type&#x27;);
+  res.setHeader(&#x27;Access-Control-Max-Age&#x27;, &#x27;600&#x27;);
+  res.statusCode = 204;
+  res.end();
+}
+
+function handle(req, res, pathname, body) {
+  if (req.method === &#x27;OPTIONS&#x27;) {
+    handlePreflight(req, res);
+    return;
+  }
+  setCors(req, res);
+  // ...（ここから下は api-server.mjs と同じ）</pre>
+<div class="sim" data-sim="so-ex7-1"></div>
+<p>ブラウザでも、タスクの追加・削除と「ログイン状態: alice」の表示ができることを確かめました。API のターミナルを見ると、POST と DELETE の前に、それぞれ OPTIONS（プリフライト）が届いています。</p>
+<pre class="code sh">GET /api/me  Origin: http://localhost:8400
+GET /api/tasks  Origin: http://localhost:8400
+OPTIONS /api/tasks  Origin: http://localhost:8400
+POST /api/tasks  Origin: http://localhost:8400
+...
+OPTIONS /api/tasks/1  Origin: http://localhost:8400
+DELETE /api/tasks/1  Origin: http://localhost:8400</pre>
+<ul><li><strong>エラーのレスポンスにも CORS のヘッダを付ける</strong>: 付け忘れると、422（入力の誤り）のときに、画面の JavaScript はエラーの内容（<code>title が必要です</code>）を読めず、ただの「CORS のエラー」に見えます。CORS のエラーだと思って調べていたら、実はサーバのエラーだった、ということはよくあります。</li><li><strong>プリフライトを先に処理する</strong>: <code>OPTIONS</code> は、<code>/api/tasks</code> にも <code>/api/tasks/1</code> にも来ます。パスで分ける前に、まとめて処理しています。</li><li><strong>プリフライトで断るときは 403</strong>: CORS のヘッダを付けなければ、ステータスが何でもブラウザは本番のリクエストを送りません。403 にしておくと、curl で調べたときに「断られた」ことが分かりやすくなります。</li><li><strong><code>ALLOWED_METHODS.join(&#x27;, &#x27;)</code></strong>: 配列の要素を <code>&#x27;, &#x27;</code> でつないだ文字列（<code>&#x27;GET, POST, DELETE&#x27;</code>）にします。</li></ul>
+<p><strong><code>Vary: Origin</code> を許可しないときにも付ける理由</strong>: 例えば、API の手前に CDN（共有のキャッシュ）があり、<code>/api/tasks</code> をキャッシュしているとします。</p>
+<ol><li>別のオリジン（<code>Origin: http://evil.example</code>）から <code>/api/tasks</code> が取りに来られる。サーバは <code>Access-Control-Allow-Origin</code> を<strong>付けずに</strong>返し、CDN はそれを保存する</li><li>次に、正しい画面（<code>Origin: http://localhost:8400</code>）から取りに来ると、CDN は保存してある「<code>Allow-Origin</code> の無いレスポンス」を返す</li><li>正しい画面なのに CORS のエラーになる</li></ol>
+<p><code>Vary: Origin</code> があれば、CDN は <code>Origin</code> の値ごとに別々に保存するので、この問題が起きません。<strong>「許可しない」という答えも Origin によって変わる</strong>ので、許可しないときにも必要です。</p>
+<div class="ans-file" id="f-solutions-cors-api-server-mjs"><pre class="code js" data-cap="solutions/cors-api-server.mjs">// 練習問題7 の模範解答: api-server.mjs を CORS に対応させたもの。足したところには「追加:」のコメントがある
+// 使い方: node solutions/cors-api-server.mjs        確かめ方: bash exercises/check-cors.sh
+//
+//   GET    /api/tasks       タスクの一覧
+//   POST   /api/tasks       タスクを追加（ボディは JSON: {&quot;title&quot;: &quot;...&quot;}）
+//   DELETE /api/tasks/番号  タスクを削除
+//   GET    /api/me          Cookie の user を返す（/api/login で Cookie を作る）
+//   GET    /api/login       Cookie（user=alice）を作る。ブラウザで直接開く
+import http from &#x27;node:http&#x27;;
+
+const tasks = [
+  { id: 1, title: &#x27;牛乳を買う&#x27; },
+  { id: 2, title: &#x27;第9章を読む&#x27; },
+];
+let nextId = 3;
+
+// 追加: CORS の設定
+const ALLOWED_ORIGINS = [&#x27;http://localhost:8400&#x27;, &#x27;http://127.0.0.1:8400&#x27;];
+const ALLOWED_METHODS = [&#x27;GET&#x27;, &#x27;POST&#x27;, &#x27;DELETE&#x27;];
+
+// 追加: すべてのレスポンスに付ける CORS のヘッダ
+function setCors(req, res) {
+  // Origin によって返すヘッダが変わるので、許可するかどうかに関係なく Vary: Origin を付ける
+  res.setHeader(&#x27;Vary&#x27;, &#x27;Origin&#x27;);
+  const origin = req.headers.origin;
+  // 一覧と完全に一致するときだけ許可する（startsWith で比べると、
+  // http://localhost:8400.evil.example のようなオリジンを通してしまう）
+  if (ALLOWED_ORIGINS.includes(origin)) {
+    res.setHeader(&#x27;Access-Control-Allow-Origin&#x27;, origin); // * ではなく、具体的なオリジンを返す
+    res.setHeader(&#x27;Access-Control-Allow-Credentials&#x27;, &#x27;true&#x27;); // /api/me を Cookie 付きで読ませるため
+  }
+}
+
+// 追加: プリフライトで頼まれたヘッダが、すべて Content-Type だけか（&#x27;content-type&#x27; や &#x27;&#x27; なら true）
+function headersAllowed(requested) {
+  if (requested === undefined) return true;
+  for (const name of requested.split(&#x27;,&#x27;)) {
+    const h = name.trim().toLowerCase();
+    if (h !== &#x27;&#x27; &amp;&amp; h !== &#x27;content-type&#x27;) return false;
+  }
+  return true;
+}
+
+// 追加: プリフライト（OPTIONS）に答える
+function handlePreflight(req, res) {
+  const origin = req.headers.origin;
+  const method = req.headers[&#x27;access-control-request-method&#x27;];
+  const ok = ALLOWED_ORIGINS.includes(origin) &amp;&amp; ALLOWED_METHODS.includes(method) &amp;&amp; headersAllowed(req.headers[&#x27;access-control-request-headers&#x27;]);
+  if (!ok) {
+    // 許可しないときは CORS のヘッダを付けない。ブラウザは本番のリクエストを送らない
+    res.statusCode = 403;
+    res.setHeader(&#x27;Vary&#x27;, &#x27;Origin&#x27;);
+    res.end();
+    return;
+  }
+  setCors(req, res);
+  res.setHeader(&#x27;Access-Control-Allow-Methods&#x27;, ALLOWED_METHODS.join(&#x27;, &#x27;));
+  res.setHeader(&#x27;Access-Control-Allow-Headers&#x27;, &#x27;Content-Type&#x27;);
+  res.setHeader(&#x27;Access-Control-Max-Age&#x27;, &#x27;600&#x27;); // この答えを600秒覚えておいてよい
+  res.statusCode = 204;
+  res.end();
+}
+
+// JSON で返す。data が無ければボディなし（204 のとき）
+function sendJson(res, status, data) {
+  res.statusCode = status;
+  res.setHeader(&#x27;Content-Type&#x27;, &#x27;application/json; charset=utf-8&#x27;);
+  res.end(data === undefined ? &#x27;&#x27; : `${JSON.stringify(data)}\n`);
+}
+
+// 第7章3.2節の parseCookies と同じ
+function parseCookies(header) {
+  const cookies = {};
+  if (header === undefined) return cookies;
+  for (const part of header.split(&#x27;; &#x27;)) {
+    const [name, value] = part.split(&#x27;=&#x27;);
+    cookies[name] = value;
+  }
+  return cookies;
+}
+
+// ボディを受け取った後に呼ばれる。パスとメソッドで分ける
+function handle(req, res, pathname, body) {
+  // 追加: プリフライトは、どのパスでも先に処理する
+  if (req.method === &#x27;OPTIONS&#x27;) {
+    handlePreflight(req, res);
+    return;
+  }
+  // 追加: エラーのレスポンスにも付ける（付けないと、画面の JavaScript からはエラーの中身が読めない）
+  setCors(req, res);
+
+  if (pathname === &#x27;/api/tasks&#x27; &amp;&amp; req.method === &#x27;GET&#x27;) {
+    sendJson(res, 200, tasks);
+    return;
+  }
+  if (pathname === &#x27;/api/tasks&#x27; &amp;&amp; req.method === &#x27;POST&#x27;) {
+    let title;
+    try {
+      title = JSON.parse(body).title;
+    } catch {
+      sendJson(res, 400, { error: &#x27;JSON が正しくありません&#x27; });
+      return;
+    }
+    if (typeof title !== &#x27;string&#x27; || title.trim() === &#x27;&#x27;) {
+      sendJson(res, 422, { error: &#x27;title が必要です&#x27; });
+      return;
+    }
+    const task = { id: nextId, title: title.trim() };
+    nextId++;
+    tasks.push(task);
+    sendJson(res, 201, task);
+    return;
+  }
+  if (pathname.startsWith(&#x27;/api/tasks/&#x27;) &amp;&amp; req.method === &#x27;DELETE&#x27;) {
+    const id = Number(pathname.slice(&#x27;/api/tasks/&#x27;.length)); // &#x27;/api/tasks/2&#x27; → 2
+    for (let i = 0; i &lt; tasks.length; i++) {
+      if (tasks[i].id === id) {
+        tasks.splice(i, 1); // i 番目から1つ取り除く
+        sendJson(res, 204);
+        return;
+      }
+    }
+    sendJson(res, 404, { error: &#x27;見つかりません&#x27; });
+    return;
+  }
+  if (pathname === &#x27;/api/me&#x27; &amp;&amp; req.method === &#x27;GET&#x27;) {
+    const cookies = parseCookies(req.headers.cookie);
+    sendJson(res, 200, { user: cookies.user ?? null });
+    return;
+  }
+  if (pathname === &#x27;/api/login&#x27; &amp;&amp; req.method === &#x27;GET&#x27;) {
+    res.setHeader(&#x27;Content-Type&#x27;, &#x27;text/plain; charset=utf-8&#x27;);
+    res.setHeader(&#x27;Set-Cookie&#x27;, &#x27;user=alice; Path=/; HttpOnly; SameSite=Lax&#x27;);
+    res.end(&#x27;ログインしました（user=alice）\n&#x27;);
+    return;
+  }
+  sendJson(res, 404, { error: &#x27;見つかりません&#x27; });
+}
+
+const server = http.createServer((req, res) =&gt; {
+  const pathname = new URL(req.url, &#x27;http://localhost&#x27;).pathname; // クエリを除いたパス
+  console.log(`${req.method} ${pathname}  Origin: ${req.headers.origin ?? &#x27;（なし）&#x27;}`);
+  let body = &#x27;&#x27;;
+  req.setEncoding(&#x27;utf8&#x27;);
+  req.on(&#x27;data&#x27;, (chunk) =&gt; {
+    body += chunk;
+  });
+  req.on(&#x27;end&#x27;, () =&gt; {
+    handle(req, res, pathname, body);
+  });
+});
+
+server.listen(8401, &#x27;127.0.0.1&#x27;, () =&gt; {
+  console.log(&#x27;API: http://localhost:8401/api/tasks&#x27;);
+});</pre></div>
+</div></details>
+</div>
+<div class="ex" id="ex8">
+<h3 data-toc="8 オープンリダイレクトを防ぐ"><span class="badge b-adv">発展</span>問題8 オープンリダイレクトを防ぐ<label class="check"><input type="checkbox" data-done="ex8">できた</label></h3>
+<div class="meta">本文 1.2</div>
+<p>ログインが必要なページを開くと、ログインの画面に移り、ログインした後で元のページに戻る、という仕組みはよくあります。元のページは、<code>/login?next=/tasks/42</code> のように URL のクエリで渡し、ログインに成功したら <code>Location: /tasks/42</code> でリダイレクトします。</p>
+<p>ここで <code>next</code> の値をそのまま使うと、<code>/login?next=https://evil.example/</code> のようなリンクを踏ませることで、<strong>本物のサイトのログインの後に、偽のサイトへ飛ばす</strong>ことができてしまいます（<strong>オープンリダイレクト</strong>）。利用者は本物のサイトで本物の証明書を確かめてログインしたので、その後に表示された偽のページを信じてしまいます。</p>
+<p><code>next</code> の値を受け取り、同じサイトの中のパスだけを返す関数 <code>safeRedirectPath(next, fallback = &#x27;/&#x27;)</code> を持つ <code>safe-redirect.mjs</code> を、<code>~/dev/ch09/exercises/</code> に作ってください。</p>
+<ul><li><code>/</code> で始まる、同じサイトの中のパスなら、正規化した形（<code>/a/../b</code> → <code>/b</code>、日本語はパーセントエンコード）で返す</li><li>次のようなものは、すべて <code>fallback</code> を返す
+<ul><li>別のホストを指すもの: <code>https://evil.example/</code>、<code>//evil.example/</code>、<code>/\evil.example/</code>、<code>/</code> + タブ + <code>/evil.example</code></li><li><code>javascript:</code> や <code>data:</code> で始まるもの</li><li><code>/</code> で始まらないもの、文字列でないもの（<code>undefined</code>、配列など）</li></ul></li></ul>
+<div class="sim" data-sim="ex-ex8-1"></div>
+<details class="hint"><summary>ヒント</summary><div class="inner"><p> <code>next.startsWith(&#x27;/&#x27;) &amp;&amp; !next.startsWith(&#x27;//&#x27;)</code> のような<strong>文字列の見た目による判定</strong>では、テストの一部が通りません。ブラウザは <code>\</code> を <code>/</code> として扱い、タブや改行を取り除いてから URL を解釈します。ブラウザと同じ規則で解釈してくれる <code>new URL(next, 基準)</code> を使い、結果の <code>origin</code> が基準のオリジンのままかを調べましょう（本文1.2節）。基準には、実在しない <code>https://base.invalid</code> のようなものを使います（<code>.invalid</code> は、決して実在しないと決められたドメイン）。</p></div></details>
+<p>できたら、次の問いにも答えてください。</p>
+<ol><li><code>/\evil.example/</code> は、なぜ別のホストを指すのか。REPL で <code>new URL(&#x27;/\\evil.example/&#x27;, &#x27;https://example.com&#x27;).href</code> を確かめる（JavaScript の文字列の中では、<code>\</code> を1つ書くのに <code>\\</code> と書く）。</li><li>文字列の見た目で判定する方法（<code>startsWith</code> など）が危ないのはなぜか、一般的な教訓として説明する。</li></ol>
+<details class="ans"><summary>解答を見る</summary><div class="inner">
+<p>模範解答は <a href="#f-solutions-safe-redirect-mjs">safe-redirect.mjs</a> です。</p>
+<pre class="code js">const BASE = &#x27;https://base.invalid&#x27;;
+
+export function safeRedirectPath(next, fallback = &#x27;/&#x27;) {
+  if (typeof next !== &#x27;string&#x27;) return fallback;
+  let url;
+  try {
+    url = new URL(next, BASE); // ブラウザと同じ規則で解釈する
+  } catch {
+    return fallback;
+  }
+  if (url.origin !== BASE) return fallback; // 別のオリジンになったら断る
+  if (!next.trimStart().startsWith(&#x27;/&#x27;)) return fallback;
+  return url.pathname + url.search + url.hash; // 正規化した形を返す
+}</pre>
+<div class="sim" data-sim="so-ex8-1"></div>
+<ul><li><strong>ブラウザと同じ規則で解釈してから判断する</strong>: 実在しない基準のオリジンを使って <code>new URL</code> で解決し、<strong>結果のオリジンが基準のままか</strong>で判断します。<code>//evil.example</code>、<code>/\evil.example</code>、<code>https://evil.example</code>、<code>javascript:...</code> は、どれも結果のオリジンが変わるので断れます。</li><li><strong><code>trimStart()</code></strong>: 先頭の空白を取り除いた文字列を返します。<code>new URL</code> は先頭の空白を無視して解釈するので、それに合わせてから「<code>/</code> で始まるか」を調べています（<code>&#x27;tasks&#x27;</code> のような相対パスを断るため）。</li><li><strong>正規化した形を返す</strong>: 入力の文字列をそのまま返すのではなく、解釈した結果から作り直して返します。判断した内容と、実際に使う内容が一致するので、「判断の後で別の解釈をされる」隙がありません。</li></ul>
+<p><strong>問い1.</strong></p>
+<div class="sim" data-sim="so-ex8-2"></div>
+<p>URL の決まり（WHATWG URL Standard）では、<code>http</code> や <code>https</code> の URL では、<code>\</code> を <code>/</code> と同じものとして扱います。そのため <code>/\evil.example/</code> は <code>//evil.example/</code>、つまり<strong>スキーム相対 URL</strong>として解釈され、ホストが <code>evil.example</code> になります。</p>
+<p><strong>問い2.</strong> 文字列の見た目で判定すると、「<strong>判定する側の解釈</strong>」と「<strong>実際に使う側（ブラウザ）の解釈</strong>」が食い違ったときに、すり抜けられます。ブラウザの URL の解釈は、<code>\</code> の扱い、タブや改行の除去、大文字・小文字、パーセントエンコードなど、たくさんの細かい規則でできていて、それを <code>startsWith</code> で全部まねするのはほぼ不可能です。</p>
+<p>教訓は、「<strong>使う側と同じ部品で解釈してから判断し、判断に使った結果をそのまま使う</strong>」ことです。第6章の練習問題8（長さの解釈が違うと、リクエストの区切りがずれる）と同じ考え方です。第10部の XSS 対策（HTML のエスケープ）や SQL インジェクション対策（プレースホルダ）も、「自分で文字列をいじらず、正しく解釈してくれる仕組みに任せる」という同じ考え方に立っています。</p>
+<div class="ans-file" id="f-solutions-safe-redirect-mjs"><pre class="code js" data-cap="solutions/safe-redirect.mjs">// 練習問題8 の模範解答: ?next=... の値を、同じサイトの中のパスだけに制限する（オープンリダイレクト対策）
+// 確かめ方（~/dev/ch09/exercises で）: MODULE=../solutions/safe-redirect.mjs node --test safe-redirect.test.mjs
+
+// どこにも存在しない基準のオリジン。相対 URL を解決するためだけに使う
+// （.invalid は、決して実在しないと決められたドメイン）
+const BASE = &#x27;https://base.invalid&#x27;;
+
+/**
+ * @param {unknown} next
+ * @param {string} [fallback]
+ * @returns {string}
+ */
+export function safeRedirectPath(next, fallback = &#x27;/&#x27;) {
+  if (typeof next !== &#x27;string&#x27;) return fallback;
+  // 文字列の見た目で判断せず、ブラウザと同じ規則（WHATWG URL）で解釈してから判断する。
+  // \ を / として扱う、タブや改行を取り除く、などをブラウザと同じように行ってくれる
+  let url;
+  try {
+    url = new URL(next, BASE);
+  } catch {
+    return fallback;
+  }
+  // 解釈した結果が基準のオリジンのままなら、「同じサイトの中」。
+  // //evil.example や https://evil.example や javascript: は、ここで弾かれる
+  if (url.origin !== BASE) return fallback;
+  // &#x27;tasks&#x27; のような相対パスも、基準の一番上に解決されて同じオリジンになるが、
+  // 意図が分かりにくいので、/ で始まるものだけを受け付ける
+  if (!next.trimStart().startsWith(&#x27;/&#x27;)) return fallback;
+  return url.pathname + url.search + url.hash;
+}</pre></div>
+</div></details>
+</div>
+<div class="pager"><a href="#text">← 本文に戻る</a><a href="../../ch10-web-architecture/html/index.html">次: 第10章 Web アプリの構成パターン →</a></div>
+</article>
+</section>
+<section class="view" id="view-samples" data-view="samples" hidden>
+<article>
+<h2 id="samples-top" data-toc="サンプルの一覧">第9章 サンプル</h2>
+<p>本文の「手を動かす」で書くものの完成形と、実験用のサーバです。<code>~/dev/ch09/</code> にコピーしてから、<code>~/dev/ch09</code> で <code>node samples/ファイル名</code> のように動かします。</p>
+<div class="tbl"><table><tr><th>ファイル</th><th>内容</th><th>ポート</th><th>本文の節</th></tr><tr><td><a href="#f-samples-url-parts-mjs">url-parts.mjs</a></td><td>URL を部品に分けて表示する（完成形）</td><td>—</td><td>1.1</td></tr><tr><td><a href="#f-samples-my-front-mjs">my-front.mjs</a></td><td>別のオリジンの API を fetch する画面（完成形）</td><td>8310</td><td>5.1, 5.2</td></tr><tr><td><a href="#f-samples-my-api-mjs">my-api.mjs</a></td><td>CORS とプリフライトに対応した小さな API（完成形）</td><td>8311</td><td>5.1, 5.2</td></tr><tr><td><a href="#f-samples-url-demo-mjs">url-demo.mjs</a></td><td>URL をもっと詳しく分けて表示する。基準の URL を渡すと、相対 URL を解決する（中身は読まなくてよい）</td><td>—</td><td>1</td></tr><tr><td><a href="#f-samples-render-lab-server-mjs">render-lab-server.mjs</a></td><td>わざと遅れて届く JavaScript と CSS で、<code>defer</code>・<code>async</code>・<code>type=&quot;module&quot;</code> などの違いを確かめるサーバ（中身は読まなくてよい）</td><td>8200</td><td>3</td></tr><tr><td><a href="#f-samples-cors-lab-mjs">cors-lab.mjs</a></td><td>画面のサーバと API のサーバを同時に起動し、同一オリジンポリシーと CORS を10通りの <code>fetch</code> で確かめる（中身は読まなくてよい）</td><td>8300、8301</td><td>5</td></tr></table></div>
+<p>外部のパッケージは使わないので、<code>npm install</code> は不要です。</p>
+<h3>動かし方</h3>
+<pre class="code sh">$ cd ~/dev/ch09
+
+# URL
+$ node samples/url-parts.mjs &#x27;https://example.com:8443/a/b?q=1#top&#x27;
+$ node samples/url-demo.mjs &#x27;https://example.com:8443/a/b?q=1#top&#x27;
+$ node samples/url-demo.mjs &#x27;../img/logo.png&#x27; &#x27;https://example.com/docs/guide/index.html&#x27;
+
+# 表示の実験 → ブラウザで http://localhost:8200/ を開く
+$ node samples/render-lab-server.mjs
+
+# CORS の実験 → ブラウザで http://localhost:8300/ を開き、DevTools の Console と Network を開いてボタンを押す
+$ node samples/my-api.mjs                 # ターミナル1
+$ node samples/my-front.mjs               # ターミナル2 → http://localhost:8310/
+$ node samples/cors-lab.mjs               # → http://localhost:8300/</pre>
+<h3>render-lab-server.mjs のページ</h3>
+<div class="tbl"><table><tr><th>パス</th><th>内容</th></tr><tr><td><code>/blocking</code></td><td><code>&lt;head&gt;</code> に普通の <code>&lt;script src&gt;</code>（1.5秒遅れ）</td></tr><tr><td><code>/body-end</code></td><td><code>&lt;/body&gt;</code> の直前に普通の <code>&lt;script src&gt;</code></td></tr><tr><td><code>/defer</code>、<code>/async</code>、<code>/module</code></td><td><code>&lt;head&gt;</code> に <code>defer</code>・<code>async</code>・<code>type=&quot;module&quot;</code> の script</td></tr><tr><td><code>/css</code></td><td><code>&lt;head&gt;</code> に1.5秒遅れて届く CSS</td></tr><tr><td><code>/order</code></td><td>すべてをまぜたページ（練習問題4）</td></tr></table></div>
+<p>どのページにも、時刻付きのログが表示されます（Console にも出ます）。<code>★</code> は「画面に最初に何かが表示された時刻」です。</p>
+<h3>cors-lab.mjs の注意</h3>
+<ul><li>画面（<code>http://localhost:8300</code>）と API（<code>http://localhost:8301</code>）は、<strong>ポートが違うので別のオリジン</strong>です。</li><li>Cookie の実験（8〜10）の前に、画面のリンクから API の <code>/api/login</code> を開いて、API のオリジンに Cookie を作ってください。</li><li>API のサーバのターミナルには、ブラウザに止められたリクエストも表示されます。「失敗」と表示された実験でも、リクエストがサーバに届いているかどうかを必ず確かめてください（本文5.1節）。</li></ul>
+<h3 id="grp-samples" data-toc="samples/ のファイル">samples/ のファイル</h3>
+<div class="sample" id="f-samples-cors-lab-mjs"><h4>samples/cors-lab.mjs</h4><details class="code-fold"><summary>コードを見る（143 行）</summary><div class="inner"><pre class="code js" data-cap="samples/cors-lab.mjs">// 同一オリジンポリシーと CORS を確かめる実験（第9章 4〜5節）
+// 使い方: node samples/cors-lab.mjs
+//   2つのサーバを起動する:
+//     画面のサーバ  http://localhost:8300/  （ボタンを押すと、API のサーバに fetch する）
+//     API のサーバ  http://localhost:8301/  （オリジンが違う。ポート番号が違うだけでも別のオリジン）
+//   API のサーバのターミナルには、ブラウザに止められたリクエストも表示される。
+import http from &#x27;node:http&#x27;;
+import crypto from &#x27;node:crypto&#x27;;
+
+const FRONT_ORIGIN = &#x27;http://localhost:8300&#x27;;
+const API_ORIGIN = &#x27;http://localhost:8301&#x27;;
+
+// ---------------- 画面のサーバ ----------------
+const experiments = [
+  [&#x27;no-cors&#x27;, &#x27;CORS のヘッダが無い API を GET&#x27;, `fetch(&#x27;${API_ORIGIN}/api/no-cors&#x27;)`],
+  [&#x27;simple&#x27;, &#x27;Access-Control-Allow-Origin が画面のオリジンの API を GET&#x27;, `fetch(&#x27;${API_ORIGIN}/api/simple&#x27;)`],
+  [&#x27;star&#x27;, &#x27;Access-Control-Allow-Origin: * の API を GET&#x27;, `fetch(&#x27;${API_ORIGIN}/api/star&#x27;)`],
+  [&#x27;no-cors-mode&#x27;, &#x27;CORS のヘッダが無い API を mode: &quot;no-cors&quot; で GET&#x27;, `fetch(&#x27;${API_ORIGIN}/api/no-cors&#x27;, { mode: &#x27;no-cors&#x27; })`],
+  [&#x27;put&#x27;, &#x27;PUT と JSON（プリフライトが必要）&#x27;, `fetch(&#x27;${API_ORIGIN}/api/preflight&#x27;, { method: &#x27;PUT&#x27;, headers: { &#x27;Content-Type&#x27;: &#x27;application/json&#x27;, &#x27;X-Token&#x27;: &#x27;abc&#x27; }, body: JSON.stringify({ title: &#x27;牛乳&#x27; }) })`],
+  [&#x27;put-no-preflight&#x27;, &#x27;PUT と JSON（プリフライトに答えない API）&#x27;, `fetch(&#x27;${API_ORIGIN}/api/simple&#x27;, { method: &#x27;PUT&#x27;, headers: { &#x27;Content-Type&#x27;: &#x27;application/json&#x27; }, body: &#x27;{}&#x27; })`],
+  [&#x27;post-form&#x27;, &#x27;POST（フォームと同じ形式。プリフライト無し）を CORS の無い API へ&#x27;, `fetch(&#x27;${API_ORIGIN}/api/no-cors&#x27;, { method: &#x27;POST&#x27;, headers: { &#x27;Content-Type&#x27;: &#x27;application/x-www-form-urlencoded&#x27; }, body: &#x27;memo=1&#x27; })`],
+  [&#x27;me&#x27;, &#x27;Cookie 付き（credentials: &quot;include&quot;）で、正しく設定した API へ&#x27;, `fetch(&#x27;${API_ORIGIN}/api/me&#x27;, { credentials: &#x27;include&#x27; })`],
+  [&#x27;me-star&#x27;, &#x27;Cookie 付きで、Access-Control-Allow-Origin: * の API へ&#x27;, `fetch(&#x27;${API_ORIGIN}/api/me-star&#x27;, { credentials: &#x27;include&#x27; })`],
+  [&#x27;me-no-credentials&#x27;, &#x27;Cookie を付けずに（既定）、/api/me へ&#x27;, `fetch(&#x27;${API_ORIGIN}/api/me&#x27;)`],
+];
+
+const frontPage = `&lt;!doctype html&gt;
+&lt;html lang=&quot;ja&quot;&gt;
+&lt;head&gt;&lt;meta charset=&quot;utf-8&quot;&gt;&lt;title&gt;CORS の実験&lt;/title&gt;
+&lt;style&gt;
+  body { font-family: -apple-system, &quot;Hiragino Sans&quot;, sans-serif; margin: 2rem; max-width: 60rem; }
+  li { margin: .6rem 0; } code { font-size: .8rem; color: #555; display: block; }
+  .ok { color: #1a7f37; } .ng { color: #cf222e; } output { display: block; white-space: pre-wrap; }
+&lt;/style&gt;&lt;/head&gt;
+&lt;body&gt;
+&lt;h1&gt;CORS の実験&lt;/h1&gt;
+&lt;p&gt;このページのオリジンは &lt;b&gt;${FRONT_ORIGIN}&lt;/b&gt;、API のオリジンは &lt;b&gt;${API_ORIGIN}&lt;/b&gt; です。
+DevTools の Console と Network タブを開いてから、ボタンを押してください。&lt;/p&gt;
+&lt;p&gt;Cookie の実験の前に、&lt;a href=&quot;${API_ORIGIN}/api/login&quot; target=&quot;_blank&quot;&gt;API のサーバでログイン&lt;/a&gt;（API のオリジンに Cookie を作る）してください。&lt;/p&gt;
+&lt;ol&gt;
+${experiments
+  .map(
+    ([id, label, code]) =&gt; `&lt;li&gt;&lt;button data-id=&quot;${id}&quot;&gt;${label}&lt;/button&gt;&lt;code&gt;${code.replace(/&lt;/g, &#x27;&amp;lt;&#x27;)}&lt;/code&gt;&lt;output id=&quot;out-${id}&quot;&gt;&lt;/output&gt;&lt;/li&gt;`,
+  )
+  .join(&#x27;\n&#x27;)}
+&lt;/ol&gt;
+&lt;script&gt;
+  const experiments = {
+${experiments.map(([id, , code]) =&gt; `    ${JSON.stringify(id)}: () =&gt; ${code},`).join(&#x27;\n&#x27;)}
+  };
+  async function run(id) {
+    const out = document.getElementById(&#x27;out-&#x27; + id);
+    try {
+      const res = await experiments[id]();
+      // mode: &#x27;no-cors&#x27; の結果は「中身の見えないレスポンス」（opaque）になる
+      const text = res.type === &#x27;opaque&#x27; ? &#x27;（中身は読めない: type=opaque, status=&#x27; + res.status + &#x27;）&#x27; : await res.text();
+      out.className = &#x27;ok&#x27;;
+      out.textContent = &#x27;成功 &#x27; + res.status + &#x27;: &#x27; + text;
+    } catch (err) {
+      out.className = &#x27;ng&#x27;;
+      out.textContent = &#x27;失敗: &#x27; + err.name + &#x27;: &#x27; + err.message + &#x27;（理由は Console を見る）&#x27;;
+    }
+    return out.textContent;
+  }
+  for (const b of document.querySelectorAll(&#x27;button&#x27;)) b.addEventListener(&#x27;click&#x27;, () =&gt; run(b.dataset.id));
+  window.run = run; // 自動テストからも呼べるように
+&lt;/script&gt;
+&lt;/body&gt;
+&lt;/html&gt;
+`;
+
+http
+  .createServer((req, res) =&gt; {
+    res.writeHead(200, { &#x27;Content-Type&#x27;: &#x27;text/html; charset=utf-8&#x27; });
+    res.end(frontPage);
+  })
+  .listen(8300, &#x27;127.0.0.1&#x27;, () =&gt; console.log(`画面のサーバ: ${FRONT_ORIGIN}/`));
+
+// ---------------- API のサーバ ----------------
+function json(res, status, data, headers = {}) {
+  res.writeHead(status, { &#x27;Content-Type&#x27;: &#x27;application/json; charset=utf-8&#x27;, ...headers });
+  res.end(`${JSON.stringify(data)}\n`);
+}
+
+function parseCookies(header = &#x27;&#x27;) {
+  return Object.fromEntries(
+    header
+      .split(&#x27;;&#x27;)
+      .map((p) =&gt; p.trim().split(&#x27;=&#x27;))
+      .filter(([k]) =&gt; k),
+  );
+}
+
+http
+  .createServer((req, res) =&gt; {
+    const origin = req.headers.origin;
+    const path = new URL(req.url, API_ORIGIN).pathname;
+    // ブラウザが結果を「止める」ときも、リクエスト自体はここまで届いていることに注目
+    console.log(`[API] ${req.method.padEnd(7)} ${path.padEnd(16)} Origin: ${origin ?? &#x27;（なし）&#x27;}  Cookie: ${req.headers.cookie ?? &#x27;（なし）&#x27;}`);
+
+    const allowFront = { &#x27;Access-Control-Allow-Origin&#x27;: FRONT_ORIGIN, Vary: &#x27;Origin&#x27; };
+
+    switch (path) {
+      case &#x27;/api/no-cors&#x27;:
+        return json(res, 200, { message: &#x27;CORS のヘッダは付けていません&#x27; });
+      case &#x27;/api/simple&#x27;:
+        return json(res, 200, { message: `${FRONT_ORIGIN} からの読み取りを許可しています` }, allowFront);
+      case &#x27;/api/star&#x27;:
+        return json(res, 200, { message: &#x27;どのオリジンからの読み取りも許可しています&#x27; }, { &#x27;Access-Control-Allow-Origin&#x27;: &#x27;*&#x27; });
+      case &#x27;/api/preflight&#x27;:
+        if (req.method === &#x27;OPTIONS&#x27;) {
+          // プリフライト: 「この方法で送ってもよいか」への答え。ボディは不要
+          res.writeHead(204, {
+            ...allowFront,
+            &#x27;Access-Control-Allow-Methods&#x27;: &#x27;GET, PUT, DELETE&#x27;,
+            &#x27;Access-Control-Allow-Headers&#x27;: &#x27;Content-Type, X-Token&#x27;,
+            &#x27;Access-Control-Max-Age&#x27;: &#x27;10&#x27;, // この答えを10秒間覚えておいてよい
+          });
+          return res.end();
+        }
+        return json(res, 200, { message: `${req.method} を受け付けました` }, allowFront);
+      case &#x27;/api/login&#x27;: {
+        // API のオリジンに Cookie を作る。localhost:8300 と localhost:8301 は「同じサイト」なので SameSite=Lax でも送られる
+        const sid = crypto.randomBytes(8).toString(&#x27;hex&#x27;);
+        res.writeHead(200, {
+          &#x27;Content-Type&#x27;: &#x27;text/html; charset=utf-8&#x27;,
+          &#x27;Set-Cookie&#x27;: `api_session=${sid}; Path=/; HttpOnly; SameSite=Lax`,
+        });
+        return res.end(`&lt;!doctype html&gt;&lt;meta charset=&quot;utf-8&quot;&gt;&lt;p&gt;ログインしました（api_session=${sid}）。元のタブに戻って実験を続けてください。&lt;/p&gt;\n`);
+      }
+      case &#x27;/api/me&#x27;: {
+        const session = parseCookies(req.headers.cookie).api_session;
+        return json(res, 200, { session: session ?? null }, { ...allowFront, &#x27;Access-Control-Allow-Credentials&#x27;: &#x27;true&#x27; });
+      }
+      case &#x27;/api/me-star&#x27;: {
+        const session = parseCookies(req.headers.cookie).api_session;
+        return json(res, 200, { session: session ?? null }, { &#x27;Access-Control-Allow-Origin&#x27;: &#x27;*&#x27;, &#x27;Access-Control-Allow-Credentials&#x27;: &#x27;true&#x27; });
+      }
+      default:
+        return json(res, 404, { error: &#x27;not found&#x27; });
+    }
+  })
+  .listen(8301, &#x27;127.0.0.1&#x27;, () =&gt; console.log(`API のサーバ: ${API_ORIGIN}/`));</pre></div></details></div>
+<div class="sample" id="f-samples-my-api-mjs"><h4>samples/my-api.mjs</h4><pre class="code js" data-cap="samples/my-api.mjs">// CORS に対応した小さな API（第9章 5.1節・5.2節で書くものの完成形）
+// 使い方: node my-api.mjs        画面は my-front.mjs（http://localhost:8310/）
+import http from &#x27;node:http&#x27;;
+
+const server = http.createServer((req, res) =&gt; {
+  console.log(`${req.method} ${req.url}  Origin: ${req.headers.origin ?? &#x27;（なし）&#x27;}`);
+  // 5.1節: このオリジンの JavaScript には、レスポンスを読ませてよい
+  res.setHeader(&#x27;Access-Control-Allow-Origin&#x27;, &#x27;http://localhost:8310&#x27;);
+
+  // 5.2節: プリフライト（本番の前の問い合わせ）に答える
+  if (req.method === &#x27;OPTIONS&#x27;) {
+    res.setHeader(&#x27;Access-Control-Allow-Methods&#x27;, &#x27;GET, PUT&#x27;);
+    res.setHeader(&#x27;Access-Control-Allow-Headers&#x27;, &#x27;Content-Type&#x27;);
+    res.statusCode = 204;
+    res.end();
+    return;
+  }
+
+  res.setHeader(&#x27;Content-Type&#x27;, &#x27;text/plain; charset=utf-8&#x27;);
+  res.end(`${req.method} を受け取りました（API のサーバから）\n`);
+});
+
+server.listen(8311, &#x27;127.0.0.1&#x27;, () =&gt; {
+  console.log(&#x27;API: http://localhost:8311/api/hello&#x27;);
+});</pre></div>
+<div class="sample" id="f-samples-my-front-mjs"><h4>samples/my-front.mjs</h4><pre class="code js" data-cap="samples/my-front.mjs">// 別のオリジンの API を fetch する画面を配信するサーバ（第9章 5.1節・5.2節で書くものの完成形）
+// 使い方: node my-front.mjs        ブラウザで http://localhost:8310/ を開く（API は my-api.mjs）
+import http from &#x27;node:http&#x27;;
+
+// ブラウザで動く HTML と JavaScript。ボタンを押すと、8311番の API を fetch する
+const page = `&lt;!doctype html&gt;
+&lt;meta charset=&quot;utf-8&quot;&gt;
+&lt;title&gt;CORS の実験&lt;/title&gt;
+&lt;h1&gt;CORS の実験（画面は 8310番、API は 8311番）&lt;/h1&gt;
+&lt;button id=&quot;get&quot;&gt;GET で呼ぶ&lt;/button&gt;
+&lt;button id=&quot;put&quot;&gt;PUT と JSON で呼ぶ&lt;/button&gt;
+&lt;pre id=&quot;out&quot;&gt;&lt;/pre&gt;
+&lt;script type=&quot;module&quot;&gt;
+  const out = document.querySelector(&#x27;#out&#x27;);
+
+  async function call(options) {
+    try {
+      const res = await fetch(&#x27;http://localhost:8311/api/hello&#x27;, options);
+      out.textContent = await res.text();
+    } catch (err) {
+      out.textContent = &#x27;エラー: &#x27; + err.message + &#x27;（Console を見る）&#x27;;
+    }
+  }
+
+  document.querySelector(&#x27;#get&#x27;).addEventListener(&#x27;click&#x27;, () =&gt; call({}));
+  document.querySelector(&#x27;#put&#x27;).addEventListener(&#x27;click&#x27;, () =&gt;
+    call({ method: &#x27;PUT&#x27;, headers: { &#x27;Content-Type&#x27;: &#x27;application/json&#x27; }, body: &#x27;{&quot;name&quot;:&quot;alice&quot;}&#x27; }),
+  );
+&lt;/script&gt;
+`;
+
+const server = http.createServer((req, res) =&gt; {
+  res.setHeader(&#x27;Content-Type&#x27;, &#x27;text/html; charset=utf-8&#x27;);
+  res.end(page);
+});
+
+server.listen(8310, &#x27;127.0.0.1&#x27;, () =&gt; {
+  console.log(&#x27;画面: http://localhost:8310/&#x27;);
+});</pre></div>
+<div class="sample" id="f-samples-render-lab-server-mjs"><h4>samples/render-lab-server.mjs</h4><details class="code-fold"><summary>コードを見る（133 行）</summary><div class="inner"><pre class="code js" data-cap="samples/render-lab-server.mjs">// スクリプトと CSS の読み込み方による、表示の違いを確かめるサーバ（第9章 3節）
+// 使い方: node samples/render-lab-server.mjs [ポート]   既定: 8200
+//   ブラウザで http://localhost:8200/ を開き、各ページを DevTools の Network タブと一緒に見る。
+//
+// /slow.js?ms=1000&amp;name=A   1秒待ってから、「A を実行」とログに書く JavaScript を返す
+// /slow.css?ms=1000         1秒待ってから CSS を返す
+import http from &#x27;node:http&#x27;;
+import { setTimeout as sleep } from &#x27;node:timers/promises&#x27;;
+
+const port = Number(process.argv[2] ?? 8200);
+
+// どのページにも入れる、時刻付きでログを書く仕組み。&lt;head&gt; の最初に置くので、他のスクリプトより先に動く
+const LOGGER = `&lt;script&gt;
+  window.logs = [];
+  window.log = (msg) =&gt; {
+    const line = (performance.now() / 1000).toFixed(2).padStart(5) + &#x27;秒  &#x27; + msg;
+    window.logs.push(msg);
+    console.log(line);
+    const add = () =&gt; { const li = document.createElement(&#x27;li&#x27;); li.textContent = line; document.getElementById(&#x27;log&#x27;).append(li); };
+    document.getElementById(&#x27;log&#x27;) ? add() : document.addEventListener(&#x27;DOMContentLoaded&#x27;, add);
+  };
+  document.addEventListener(&#x27;DOMContentLoaded&#x27;, () =&gt; log(&#x27;DOMContentLoaded（HTML を最後まで解析した）&#x27;));
+  addEventListener(&#x27;load&#x27;, () =&gt; log(&#x27;load（画像や CSS なども含めて、すべて読み終えた）&#x27;));
+  // 画面に最初に文字などが描かれた時刻（First Contentful Paint）を、分かった時点で書く
+  new PerformanceObserver((list) =&gt; {
+    for (const e of list.getEntries()) {
+      if (e.name === &#x27;first-contentful-paint&#x27;) log(&#x27;★ 画面に最初に表示された（&#x27; + (e.startTime / 1000).toFixed(2) + &#x27;秒の時点）&#x27;);
+    }
+  }).observe({ type: &#x27;paint&#x27;, buffered: true });
+&lt;/script&gt;`;
+
+const page = (title, head, body) =&gt; `&lt;!doctype html&gt;
+&lt;html lang=&quot;ja&quot;&gt;
+&lt;head&gt;
+&lt;meta charset=&quot;utf-8&quot;&gt;
+&lt;title&gt;${title}&lt;/title&gt;
+${LOGGER}
+${head}
+&lt;/head&gt;
+&lt;body&gt;
+&lt;p&gt;&lt;a href=&quot;/&quot;&gt;← 一覧へ&lt;/a&gt;&lt;/p&gt;
+&lt;h1&gt;${title}&lt;/h1&gt;
+&lt;p&gt;この文章が表示されるまでの時間に注目してください。&lt;/p&gt;
+${body}
+&lt;h2&gt;ログ&lt;/h2&gt;
+&lt;ol id=&quot;log&quot;&gt;&lt;/ol&gt;
+&lt;script&gt;log(&#x27;body の最後の、普通の（インライン）スクリプト&#x27;);&lt;/script&gt;
+&lt;/body&gt;
+&lt;/html&gt;
+`;
+
+const pages = {
+  &#x27;/blocking&#x27;: [
+    &#x27;普通の script（head の中）&#x27;,
+    &#x27;&lt;script src=&quot;/slow.js?ms=1500&amp;name=head の普通の script&quot;&gt;&lt;/script&gt;&#x27;,
+    &#x27;&#x27;,
+  ],
+  &#x27;/defer&#x27;: [
+    &#x27;defer 付きの script&#x27;,
+    &#x27;&lt;script defer src=&quot;/slow.js?ms=1500&amp;name=defer の script&quot;&gt;&lt;/script&gt;&#x27;,
+    &#x27;&#x27;,
+  ],
+  &#x27;/async&#x27;: [
+    &#x27;async 付きの script&#x27;,
+    &#x27;&lt;script async src=&quot;/slow.js?ms=1500&amp;name=async の script&quot;&gt;&lt;/script&gt;&#x27;,
+    &#x27;&#x27;,
+  ],
+  &#x27;/module&#x27;: [
+    &#x27;type=&quot;module&quot; の script&#x27;,
+    &#x27;&lt;script type=&quot;module&quot; src=&quot;/slow.js?ms=1500&amp;name=module の script&quot;&gt;&lt;/script&gt;&#x27;,
+    &#x27;&#x27;,
+  ],
+  &#x27;/css&#x27;: [
+    &#x27;遅い CSS（head の中）&#x27;,
+    &#x27;&lt;link rel=&quot;stylesheet&quot; href=&quot;/slow.css?ms=1500&quot;&gt;&#x27;,
+    &#x27;&#x27;,
+  ],
+  &#x27;/body-end&#x27;: [
+    &#x27;body の最後の普通の script&#x27;,
+    &#x27;&#x27;,
+    &#x27;&lt;script src=&quot;/slow.js?ms=1500&amp;name=body の最後の普通の script&quot;&gt;&lt;/script&gt;&#x27;,
+  ],
+  &#x27;/order&#x27;: [
+    &#x27;全部まぜたとき（練習問題4）&#x27;,
+    [
+      &#x27;&lt;script defer src=&quot;/slow.js?ms=300&amp;name=defer A（300ms）&quot;&gt;&lt;/script&gt;&#x27;,
+      &#x27;&lt;script defer src=&quot;/slow.js?ms=100&amp;name=defer B（100ms）&quot;&gt;&lt;/script&gt;&#x27;,
+      &#x27;&lt;script async src=&quot;/slow.js?ms=600&amp;name=async C（600ms）&quot;&gt;&lt;/script&gt;&#x27;,
+      &#x27;&lt;script async src=&quot;/slow.js?ms=50&amp;name=async D（50ms）&quot;&gt;&lt;/script&gt;&#x27;,
+      &#x27;&lt;script type=&quot;module&quot; src=&quot;/slow.js?ms=10&amp;name=module E（10ms）&quot;&gt;&lt;/script&gt;&#x27;,
+      &#x27;&lt;script&gt;log(&quot;head のインライン F&quot;)&lt;/script&gt;&#x27;,
+    ].join(&#x27;\n&#x27;),
+    &#x27;&lt;script src=&quot;/slow.js?ms=200&amp;name=body の普通の G（200ms）&quot;&gt;&lt;/script&gt;&#x27;,
+  ],
+};
+
+http
+  .createServer(async (req, res) =&gt; {
+    const url = new URL(req.url, &#x27;http://localhost&#x27;);
+    const ms = Math.min(Number(url.searchParams.get(&#x27;ms&#x27;) ?? 0), 10_000);
+
+    if (url.pathname === &#x27;/slow.js&#x27;) {
+      await sleep(ms);
+      const name = url.searchParams.get(&#x27;name&#x27;) ?? &#x27;?&#x27;;
+      res.writeHead(200, { &#x27;Content-Type&#x27;: &#x27;text/javascript; charset=utf-8&#x27;, &#x27;Cache-Control&#x27;: &#x27;no-store&#x27; });
+      res.end(`log(${JSON.stringify(`${name} を実行`)});\n`);
+      return;
+    }
+    if (url.pathname === &#x27;/slow.css&#x27;) {
+      await sleep(ms);
+      res.writeHead(200, { &#x27;Content-Type&#x27;: &#x27;text/css; charset=utf-8&#x27;, &#x27;Cache-Control&#x27;: &#x27;no-store&#x27; });
+      res.end(&#x27;h1 { color: #2a6f97; }\n&#x27;);
+      return;
+    }
+    if (pages[url.pathname]) {
+      const [title, head, body] = pages[url.pathname];
+      res.writeHead(200, { &#x27;Content-Type&#x27;: &#x27;text/html; charset=utf-8&#x27;, &#x27;Cache-Control&#x27;: &#x27;no-store&#x27; });
+      res.end(page(title, head, body));
+      return;
+    }
+    if (url.pathname === &#x27;/&#x27;) {
+      const links = Object.entries(pages)
+        .map(([path, [title]]) =&gt; `&lt;li&gt;&lt;a href=&quot;${path}&quot;&gt;${path}&lt;/a&gt; ${title}&lt;/li&gt;`)
+        .join(&#x27;\n&#x27;);
+      res.writeHead(200, { &#x27;Content-Type&#x27;: &#x27;text/html; charset=utf-8&#x27; });
+      res.end(`&lt;!doctype html&gt;&lt;html lang=&quot;ja&quot;&gt;&lt;meta charset=&quot;utf-8&quot;&gt;&lt;title&gt;第9章 表示の実験&lt;/title&gt;
+&lt;h1&gt;第9章 表示の実験&lt;/h1&gt;&lt;p&gt;DevTools を開いた状態で、各ページを開いてください。&lt;/p&gt;&lt;ul&gt;${links}&lt;/ul&gt;&lt;/html&gt;\n`);
+      return;
+    }
+    res.writeHead(404, { &#x27;Content-Type&#x27;: &#x27;text/plain; charset=utf-8&#x27; });
+    res.end(&#x27;見つかりません\n&#x27;);
+  })
+  .listen(port, &#x27;127.0.0.1&#x27;, () =&gt; console.log(`http://localhost:${port}/ で待ち受けています（Ctrl + C で終了）`));</pre></div></details></div>
+<div class="sample" id="f-samples-url-demo-mjs"><h4>samples/url-demo.mjs</h4><pre class="code js" data-cap="samples/url-demo.mjs">// URL を部品に分けて表示する（第9章 1節）
+// 使い方: node url-demo.mjs [URL] [基準の URL]
+//   例: node url-demo.mjs &#x27;https://user:pass@例え.jp:8443/a/b c/?q=日本語&amp;x=1#top&#x27;
+//       node url-demo.mjs &#x27;../img/logo.png&#x27; &#x27;https://example.com/docs/guide/index.html&#x27;
+const input = process.argv[2] ?? &#x27;https://user:pass@例え.jp:8443/a/b c/?q=日本語&amp;x=1&amp;x=2#top&#x27;;
+const base = process.argv[3];
+
+let url;
+try {
+  url = new URL(input, base); // base を渡すと、input を相対 URL として解決する
+} catch (err) {
+  console.error(`URL として解釈できません: ${err.message}`);
+  process.exit(1);
+}
+
+console.log(`入力: ${input}${base ? `（基準: ${base}）` : &#x27;&#x27;}`);
+console.log(`結果: ${url.href}\n`);
+for (const key of [&#x27;protocol&#x27;, &#x27;username&#x27;, &#x27;password&#x27;, &#x27;host&#x27;, &#x27;hostname&#x27;, &#x27;port&#x27;, &#x27;pathname&#x27;, &#x27;search&#x27;, &#x27;hash&#x27;, &#x27;origin&#x27;]) {
+  console.log(`  ${key.padEnd(9)} ${JSON.stringify(url[key])}`);
+}
+console.log(&#x27;  searchParams:&#x27;);
+for (const [k, v] of url.searchParams) console.log(`    ${JSON.stringify(k)} = ${JSON.stringify(v)}`);</pre></div>
+<div class="sample" id="f-samples-url-parts-mjs"><h4>samples/url-parts.mjs</h4><pre class="code js" data-cap="samples/url-parts.mjs">// URL を部品に分けて表示する（第9章 1.1節で書くものの完成形）
+// 使い方: node url-parts.mjs &#x27;https://example.com:8443/a/b?q=1&amp;x=2#top&#x27;
+const url = new URL(process.argv[2]);
+
+console.log(`スキーム    : ${url.protocol}`);
+console.log(`ホスト名    : ${url.hostname}`);
+console.log(`ポート      : ${url.port}`);
+console.log(`パス        : ${url.pathname}`);
+console.log(`クエリ      : ${url.search}`);
+console.log(`フラグメント: ${url.hash}`);
+console.log(`オリジン    : ${url.origin}`);
+for (const [name, value] of url.searchParams) {
+  console.log(`  クエリの ${name} = ${value}`);
+}</pre></div>
+<h3 id="grp-exercises" data-toc="exercises/ のファイル（練習問題で使う）">exercises/ のファイル（練習問題で使う）</h3>
+<div class="sample" id="f-exercises-api-server-mjs"><h4>exercises/api-server.mjs</h4><details class="code-fold"><summary>コードを見る（101 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/api-server.mjs">// 練習問題7 用: CORS に対応していない、タスクの API（8401番）
+// 使い方: node exercises/api-server.mjs        画面は exercises/front-server.mjs（http://localhost:8400/）
+// このファイルを ~/dev/ch09/cors-api-server.mjs にコピーして、CORS に対応させる。
+//
+//   GET    /api/tasks       タスクの一覧
+//   POST   /api/tasks       タスクを追加（ボディは JSON: {&quot;title&quot;: &quot;...&quot;}）
+//   DELETE /api/tasks/番号  タスクを削除
+//   GET    /api/me          Cookie の user を返す（/api/login で Cookie を作る）
+//   GET    /api/login       Cookie（user=alice）を作る。ブラウザで直接開く
+import http from &#x27;node:http&#x27;;
+
+const tasks = [
+  { id: 1, title: &#x27;牛乳を買う&#x27; },
+  { id: 2, title: &#x27;第9章を読む&#x27; },
+];
+let nextId = 3;
+
+// JSON で返す。data が無ければボディなし（204 のとき）
+function sendJson(res, status, data) {
+  res.statusCode = status;
+  res.setHeader(&#x27;Content-Type&#x27;, &#x27;application/json; charset=utf-8&#x27;);
+  res.end(data === undefined ? &#x27;&#x27; : `${JSON.stringify(data)}\n`);
+}
+
+// 第7章3.2節の parseCookies と同じ
+function parseCookies(header) {
+  const cookies = {};
+  if (header === undefined) return cookies;
+  for (const part of header.split(&#x27;; &#x27;)) {
+    const [name, value] = part.split(&#x27;=&#x27;);
+    cookies[name] = value;
+  }
+  return cookies;
+}
+
+// ボディを受け取った後に呼ばれる。パスとメソッドで分ける
+function handle(req, res, pathname, body) {
+  if (pathname === &#x27;/api/tasks&#x27; &amp;&amp; req.method === &#x27;GET&#x27;) {
+    sendJson(res, 200, tasks);
+    return;
+  }
+  if (pathname === &#x27;/api/tasks&#x27; &amp;&amp; req.method === &#x27;POST&#x27;) {
+    let title;
+    try {
+      title = JSON.parse(body).title;
+    } catch {
+      sendJson(res, 400, { error: &#x27;JSON が正しくありません&#x27; });
+      return;
+    }
+    if (typeof title !== &#x27;string&#x27; || title.trim() === &#x27;&#x27;) {
+      sendJson(res, 422, { error: &#x27;title が必要です&#x27; });
+      return;
+    }
+    const task = { id: nextId, title: title.trim() };
+    nextId++;
+    tasks.push(task);
+    sendJson(res, 201, task);
+    return;
+  }
+  if (pathname.startsWith(&#x27;/api/tasks/&#x27;) &amp;&amp; req.method === &#x27;DELETE&#x27;) {
+    const id = Number(pathname.slice(&#x27;/api/tasks/&#x27;.length)); // &#x27;/api/tasks/2&#x27; → 2
+    for (let i = 0; i &lt; tasks.length; i++) {
+      if (tasks[i].id === id) {
+        tasks.splice(i, 1); // i 番目から1つ取り除く
+        sendJson(res, 204);
+        return;
+      }
+    }
+    sendJson(res, 404, { error: &#x27;見つかりません&#x27; });
+    return;
+  }
+  if (pathname === &#x27;/api/me&#x27; &amp;&amp; req.method === &#x27;GET&#x27;) {
+    const cookies = parseCookies(req.headers.cookie);
+    sendJson(res, 200, { user: cookies.user ?? null });
+    return;
+  }
+  if (pathname === &#x27;/api/login&#x27; &amp;&amp; req.method === &#x27;GET&#x27;) {
+    res.setHeader(&#x27;Content-Type&#x27;, &#x27;text/plain; charset=utf-8&#x27;);
+    res.setHeader(&#x27;Set-Cookie&#x27;, &#x27;user=alice; Path=/; HttpOnly; SameSite=Lax&#x27;);
+    res.end(&#x27;ログインしました（user=alice）\n&#x27;);
+    return;
+  }
+  sendJson(res, 404, { error: &#x27;見つかりません&#x27; });
+}
+
+const server = http.createServer((req, res) =&gt; {
+  const pathname = new URL(req.url, &#x27;http://localhost&#x27;).pathname; // クエリを除いたパス
+  console.log(`${req.method} ${pathname}  Origin: ${req.headers.origin ?? &#x27;（なし）&#x27;}`);
+  let body = &#x27;&#x27;;
+  req.setEncoding(&#x27;utf8&#x27;);
+  req.on(&#x27;data&#x27;, (chunk) =&gt; {
+    body += chunk;
+  });
+  req.on(&#x27;end&#x27;, () =&gt; {
+    handle(req, res, pathname, body);
+  });
+});
+
+server.listen(8401, &#x27;127.0.0.1&#x27;, () =&gt; {
+  console.log(&#x27;API: http://localhost:8401/api/tasks&#x27;);
+});</pre></div></details></div>
+<div class="sample" id="f-exercises-check-cors-sh"><h4>exercises/check-cors.sh</h4><details class="code-fold"><summary>コードを見る（77 行）</summary><div class="inner"><pre class="code sh-file" data-cap="exercises/check-cors.sh">#!/usr/bin/env bash
+# 練習問題7 用: API のサーバが CORS の要件を満たしているか、curl で確かめる
+# 使い方（~/dev/ch09 で）: bash exercises/check-cors.sh [ポート]   既定: 8401
+#   先に別のターミナルで API のサーバ（cors-api-server.mjs）を起動しておく。
+#   curl は CORS の確認をしないので、ブラウザの代わりに Origin ヘッダを付けて送り、返ってきたヘッダを調べる。
+# テストの失敗を数えて最後に表示したいので、-e は付けない。
+set -uo pipefail
+
+PORT=&quot;${1:-8401}&quot;
+API=&quot;http://127.0.0.1:$PORT&quot;
+GOOD=&#x27;http://localhost:8400&#x27;
+EVIL=&#x27;http://evil.example&#x27;
+failures=0
+
+check() {
+  local name=&quot;$1&quot; expected=&quot;$2&quot; actual=&quot;$3&quot;
+  if [[ &quot;$actual&quot; == &quot;$expected&quot; ]]; then
+    printf &#x27;[OK] %s\n&#x27; &quot;$name&quot;
+  else
+    printf &#x27;[NG] %s\n     期待: %s\n     実際: %s\n&#x27; &quot;$name&quot; &quot;$expected&quot; &quot;$actual&quot;
+    failures=$((failures + 1))
+  fi
+}
+
+# レスポンスのヘッダを1つ取り出す（無ければ空文字）
+header() { grep -i &quot;^$1:&quot; | head -1 | cut -d&#x27; &#x27; -f2- | tr -d &#x27;\r&#x27;; }
+headers() { curl -s -D - -o /dev/null &quot;$@&quot;; }
+status() { curl -s -o /dev/null -w &#x27;%{http_code}&#x27; &quot;$@&quot;; }
+
+if ! curl -s --max-time 2 -o /dev/null &quot;$API/api/tasks&quot;; then
+  echo &quot;API に接続できません。先に node cors-api-server.mjs を起動してください&quot; &gt;&amp;2
+  exit 2
+fi
+
+H=&quot;$(headers -H &quot;Origin: $GOOD&quot; &quot;$API/api/tasks&quot;)&quot;
+check &quot;1. 許可したオリジンの GET に Allow-Origin&quot; &quot;$GOOD&quot; &quot;$(printf &#x27;%s&#x27; &quot;$H&quot; | header Access-Control-Allow-Origin)&quot;
+check &quot;2. Vary に Origin が含まれる&quot; &quot;yes&quot; &quot;$(printf &#x27;%s&#x27; &quot;$H&quot; | header Vary | grep -qi origin &amp;&amp; echo yes || echo no)&quot;
+check &quot;3. Allow-Credentials: true&quot; &quot;true&quot; &quot;$(printf &#x27;%s&#x27; &quot;$H&quot; | header Access-Control-Allow-Credentials)&quot;
+
+H=&quot;$(headers -H &#x27;Origin: http://127.0.0.1:8400&#x27; &quot;$API/api/tasks&quot;)&quot;
+check &quot;4. 127.0.0.1:8400 も許可（一覧のもう1つ）&quot; &quot;http://127.0.0.1:8400&quot; &quot;$(printf &#x27;%s&#x27; &quot;$H&quot; | header Access-Control-Allow-Origin)&quot;
+
+H=&quot;$(headers -H &quot;Origin: $EVIL&quot; &quot;$API/api/tasks&quot;)&quot;
+check &quot;5. 許可していないオリジンには Allow-Origin を付けない&quot; &quot;&quot; &quot;$(printf &#x27;%s&#x27; &quot;$H&quot; | header Access-Control-Allow-Origin)&quot;
+check &quot;6. 許可していないオリジンでも Vary: Origin は付ける&quot; &quot;yes&quot; &quot;$(printf &#x27;%s&#x27; &quot;$H&quot; | header Vary | grep -qi origin &amp;&amp; echo yes || echo no)&quot;
+check &quot;7. 許可していないオリジンでも GET の処理自体はする（200）&quot; &quot;200&quot; &quot;$(status -H &quot;Origin: $EVIL&quot; &quot;$API/api/tasks&quot;)&quot;
+
+H=&quot;$(headers -H &#x27;Origin: http://localhost:8400.evil.example&#x27; &quot;$API/api/tasks&quot;)&quot;
+check &quot;8. 前方一致で許可しない（localhost:8400.evil.example）&quot; &quot;&quot; &quot;$(printf &#x27;%s&#x27; &quot;$H&quot; | header Access-Control-Allow-Origin)&quot;
+
+PRE=(-X OPTIONS -H &quot;Origin: $GOOD&quot; -H &#x27;Access-Control-Request-Method: POST&#x27; -H &#x27;Access-Control-Request-Headers: content-type&#x27;)
+check &quot;9. プリフライトは 204&quot; &quot;204&quot; &quot;$(status &quot;${PRE[@]}&quot; &quot;$API/api/tasks&quot;)&quot;
+H=&quot;$(headers &quot;${PRE[@]}&quot; &quot;$API/api/tasks&quot;)&quot;
+check &quot;10. プリフライトに Allow-Origin&quot; &quot;$GOOD&quot; &quot;$(printf &#x27;%s&#x27; &quot;$H&quot; | header Access-Control-Allow-Origin)&quot;
+check &quot;11. プリフライトの Allow-Methods に POST&quot; &quot;yes&quot; &quot;$(printf &#x27;%s&#x27; &quot;$H&quot; | header Access-Control-Allow-Methods | grep -q POST &amp;&amp; echo yes || echo no)&quot;
+check &quot;12. プリフライトの Allow-Headers に Content-Type&quot; &quot;yes&quot; &quot;$(printf &#x27;%s&#x27; &quot;$H&quot; | header Access-Control-Allow-Headers | grep -qi content-type &amp;&amp; echo yes || echo no)&quot;
+check &quot;13. プリフライトの Max-Age は 600&quot; &quot;600&quot; &quot;$(printf &#x27;%s&#x27; &quot;$H&quot; | header Access-Control-Max-Age)&quot;
+
+check &quot;14. DELETE のプリフライトも 204&quot; &quot;204&quot; \
+  &quot;$(status -X OPTIONS -H &quot;Origin: $GOOD&quot; -H &#x27;Access-Control-Request-Method: DELETE&#x27; &quot;$API/api/tasks/1&quot;)&quot;
+check &quot;15. 許可していないメソッド（PATCH）のプリフライトは 403&quot; &quot;403&quot; \
+  &quot;$(status -X OPTIONS -H &quot;Origin: $GOOD&quot; -H &#x27;Access-Control-Request-Method: PATCH&#x27; &quot;$API/api/tasks/1&quot;)&quot;
+check &quot;16. 許可していないヘッダ（X-Admin）のプリフライトは 403&quot; &quot;403&quot; \
+  &quot;$(status -X OPTIONS -H &quot;Origin: $GOOD&quot; -H &#x27;Access-Control-Request-Method: POST&#x27; -H &#x27;Access-Control-Request-Headers: content-type, x-admin&#x27; &quot;$API/api/tasks&quot;)&quot;
+check &quot;17. 許可していないオリジンのプリフライトは 403&quot; &quot;403&quot; \
+  &quot;$(status -X OPTIONS -H &quot;Origin: $EVIL&quot; -H &#x27;Access-Control-Request-Method: POST&#x27; &quot;$API/api/tasks&quot;)&quot;
+
+check &quot;18. POST 自体も動く（201）&quot; &quot;201&quot; \
+  &quot;$(status -X POST -H &quot;Origin: $GOOD&quot; -H &#x27;Content-Type: application/json&#x27; -d &#x27;{&quot;title&quot;:&quot;テスト&quot;}&#x27; &quot;$API/api/tasks&quot;)&quot;
+
+echo
+if [[ $failures -eq 0 ]]; then
+  echo &quot;すべて成功しました&quot;
+else
+  echo &quot;$failures 件失敗しました&quot;
+  exit 1
+fi</pre></div></details></div>
+<div class="sample" id="f-exercises-front-server-mjs"><h4>exercises/front-server.mjs</h4><details class="code-fold"><summary>コードを見る（69 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/front-server.mjs">// 練習問題7 用: API（http://localhost:8401）を使う画面を配信するサーバ（8400番。中身は読まなくてよい）
+// 使い方: node exercises/front-server.mjs   → ブラウザで http://localhost:8400/ を開く
+// このファイルは変更しない。CORS の対応は API の側で行う。
+import http from &#x27;node:http&#x27;;
+
+const API = &#x27;http://localhost:8401&#x27;;
+
+const page = `&lt;!doctype html&gt;
+&lt;html lang=&quot;ja&quot;&gt;
+&lt;head&gt;&lt;meta charset=&quot;utf-8&quot;&gt;&lt;title&gt;タスク（CORS の練習）&lt;/title&gt;
+&lt;style&gt;body { font-family: -apple-system, &quot;Hiragino Sans&quot;, sans-serif; margin: 2rem; } .error { color: #cf222e; }&lt;/style&gt;
+&lt;/head&gt;
+&lt;body&gt;
+&lt;h1&gt;タスク&lt;/h1&gt;
+&lt;p&gt;画面のオリジン: &lt;b&gt;http://localhost:8400&lt;/b&gt; ／ API のオリジン: &lt;b&gt;${API}&lt;/b&gt;&lt;/p&gt;
+&lt;p id=&quot;me&quot;&gt;ログイン状態: 確認中…&lt;/p&gt;
+&lt;p&gt;Cookie の確認には、先に &lt;a href=&quot;${API}/api/login&quot; target=&quot;_blank&quot;&gt;${API}/api/login&lt;/a&gt; を開いてください。&lt;/p&gt;
+&lt;form id=&quot;add&quot;&gt;&lt;input name=&quot;title&quot; placeholder=&quot;新しいタスク&quot; required&gt; &lt;button&gt;追加&lt;/button&gt;&lt;/form&gt;
+&lt;ul id=&quot;list&quot;&gt;&lt;/ul&gt;
+&lt;p id=&quot;error&quot; class=&quot;error&quot;&gt;&lt;/p&gt;
+&lt;script type=&quot;module&quot;&gt;
+  const showError = (err) =&gt; { document.querySelector(&#x27;#error&#x27;).textContent = &#x27;エラー: &#x27; + err.message + &#x27;（Console を見る）&#x27;; };
+
+  async function load() {
+    const res = await fetch(&#x27;${API}/api/tasks&#x27;);
+    const tasks = await res.json();
+    const list = document.querySelector(&#x27;#list&#x27;);
+    list.replaceChildren(...tasks.map((t) =&gt; {
+      const li = document.createElement(&#x27;li&#x27;);
+      li.textContent = t.title + &#x27; &#x27;;
+      const del = document.createElement(&#x27;button&#x27;);
+      del.textContent = &#x27;削除&#x27;;
+      del.addEventListener(&#x27;click&#x27;, () =&gt; fetch(&#x27;${API}/api/tasks/&#x27; + t.id, { method: &#x27;DELETE&#x27; }).then(load).catch(showError));
+      li.append(del);
+      return li;
+    }));
+  }
+
+  document.querySelector(&#x27;#add&#x27;).addEventListener(&#x27;submit&#x27;, async (e) =&gt; {
+    e.preventDefault();
+    const title = new FormData(e.target).get(&#x27;title&#x27;);
+    try {
+      await fetch(&#x27;${API}/api/tasks&#x27;, {
+        method: &#x27;POST&#x27;,
+        headers: { &#x27;Content-Type&#x27;: &#x27;application/json&#x27; }, // JSON なので、プリフライトが必要になる
+        body: JSON.stringify({ title }),
+      });
+      e.target.reset();
+      await load();
+    } catch (err) { showError(err); }
+  });
+
+  fetch(&#x27;${API}/api/me&#x27;, { credentials: &#x27;include&#x27; })
+    .then((r) =&gt; r.json())
+    .then(({ user }) =&gt; { document.querySelector(&#x27;#me&#x27;).textContent = &#x27;ログイン状態: &#x27; + (user ?? &#x27;ログインしていない&#x27;); })
+    .catch(showError);
+
+  load().catch(showError);
+&lt;/script&gt;
+&lt;/body&gt;
+&lt;/html&gt;
+`;
+
+http
+  .createServer((req, res) =&gt; {
+    res.writeHead(200, { &#x27;Content-Type&#x27;: &#x27;text/html; charset=utf-8&#x27; });
+    res.end(page);
+  })
+  .listen(8400, &#x27;127.0.0.1&#x27;, () =&gt; console.log(&#x27;画面: http://localhost:8400/&#x27;));</pre></div></details></div>
+<div class="sample" id="f-exercises-origin-test-mjs"><h4>exercises/origin.test.mjs</h4><details class="code-fold"><summary>コードを見る（57 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/origin.test.mjs">// 練習問題6 用: origin.mjs の sameOrigin と sameSite のテスト
+// 使い方（~/dev/ch09/exercises で）: node --test origin.test.mjs
+//   模範解答を試す: MODULE=../solutions/origin.mjs node --test origin.test.mjs
+//
+// sameOrigin(a, b)  2つの URL（文字列）が同じオリジンなら true
+// sameSite(a, b)    2つの URL が同じサイトなら true
+//   サイト = スキーム + 登録できるドメイン（ポートとサブドメインは無視）。
+//   登録できるドメインは、下の PUBLIC_SUFFIXES（本物の Public Suffix List のごく一部）を使って求める。
+//   IP アドレスは、その IP アドレスそのものがサイトになる。
+import { test } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import { pathToFileURL } from &#x27;node:url&#x27;;
+import path from &#x27;node:path&#x27;;
+
+const modulePath = path.resolve(import.meta.dirname, process.env.MODULE ?? &#x27;./origin.mjs&#x27;);
+const { sameOrigin, sameSite, PUBLIC_SUFFIXES } = await import(pathToFileURL(modulePath).href);
+
+test(&#x27;PUBLIC_SUFFIXES を export している&#x27;, () =&gt; {
+  for (const s of [&#x27;com&#x27;, &#x27;jp&#x27;, &#x27;co.jp&#x27;, &#x27;github.io&#x27;]) assert.ok(PUBLIC_SUFFIXES.includes(s), s);
+});
+
+const originCases = [
+  [&#x27;http://localhost:8300/a&#x27;, &#x27;http://localhost:8300/b?x=1#y&#x27;, true],
+  [&#x27;http://localhost:8300/&#x27;, &#x27;http://localhost:8301/&#x27;, false],
+  [&#x27;http://localhost/&#x27;, &#x27;http://localhost:80/&#x27;, true], // 80 は http の既定のポート
+  [&#x27;https://example.com/&#x27;, &#x27;https://example.com:443/x&#x27;, true],
+  [&#x27;http://example.com/&#x27;, &#x27;https://example.com/&#x27;, false],
+  [&#x27;https://example.com/&#x27;, &#x27;https://www.example.com/&#x27;, false],
+  [&#x27;https://EXAMPLE.com/&#x27;, &#x27;https://example.COM/&#x27;, true], // ホスト名は大文字・小文字を区別しない
+  [&#x27;http://127.0.0.1:8300/&#x27;, &#x27;http://localhost:8300/&#x27;, false],
+];
+for (const [a, b, expected] of originCases) {
+  test(`sameOrigin(${a}, ${b}) → ${expected}`, () =&gt; assert.equal(sameOrigin(a, b), expected));
+}
+
+const siteCases = [
+  [&#x27;https://www.example.com/&#x27;, &#x27;https://api.example.com/&#x27;, true],
+  [&#x27;https://example.com/&#x27;, &#x27;https://a.b.example.com:8443/&#x27;, true],
+  [&#x27;http://localhost:8300/&#x27;, &#x27;http://localhost:8301/&#x27;, true],
+  [&#x27;https://example.com/&#x27;, &#x27;https://example.co.jp/&#x27;, false],
+  [&#x27;https://shop.example.co.jp/&#x27;, &#x27;https://www.example.co.jp/&#x27;, true], // co.jp は公開の接尾辞
+  [&#x27;https://a.co.jp/&#x27;, &#x27;https://b.co.jp/&#x27;, false],
+  [&#x27;http://example.com/&#x27;, &#x27;https://example.com/&#x27;, false], // スキームが違えば別のサイト
+  [&#x27;https://alice.github.io/&#x27;, &#x27;https://bob.github.io/&#x27;, false], // github.io は公開の接尾辞
+  [&#x27;https://alice.github.io/a&#x27;, &#x27;https://www.alice.github.io/b&#x27;, true],
+  [&#x27;http://127.0.0.1:8300/&#x27;, &#x27;http://127.0.0.1:9000/&#x27;, true],
+  [&#x27;http://127.0.0.1/&#x27;, &#x27;http://localhost/&#x27;, false],
+  [&#x27;https://example.jp/&#x27;, &#x27;https://www.example.jp/&#x27;, true],
+];
+for (const [a, b, expected] of siteCases) {
+  test(`sameSite(${a}, ${b}) → ${expected}`, () =&gt; assert.equal(sameSite(a, b), expected));
+}
+
+test(&#x27;URL として読めないものはエラー（TypeError）&#x27;, () =&gt; {
+  assert.throws(() =&gt; sameOrigin(&#x27;not a url&#x27;, &#x27;https://example.com/&#x27;), TypeError);
+  assert.throws(() =&gt; sameSite(&#x27;https://example.com/&#x27;, &#x27;::::&#x27;), TypeError);
+});</pre></div></details></div>
+<div class="sample" id="f-exercises-safe-redirect-test-mjs"><h4>exercises/safe-redirect.test.mjs</h4><details class="code-fold"><summary>コードを見る（53 行）</summary><div class="inner"><pre class="code js" data-cap="exercises/safe-redirect.test.mjs">// 練習問題8 用: safe-redirect.mjs の safeRedirectPath のテスト
+// 使い方（~/dev/ch09/exercises で）: node --test safe-redirect.test.mjs
+//   模範解答を試す: MODULE=../solutions/safe-redirect.mjs node --test safe-redirect.test.mjs
+//
+// safeRedirectPath(next, fallback = &#x27;/&#x27;)
+//   ログインの後などに「元のページに戻す」ための ?next=... の値を受け取り、
+//   同じサイトの中のパス（&#x27;/&#x27; で始まる文字列）なら、それを返す。
+//   よそのサイトへ飛ばされる可能性があるものは、すべて fallback を返す。
+import { test } from &#x27;node:test&#x27;;
+import assert from &#x27;node:assert/strict&#x27;;
+import { pathToFileURL } from &#x27;node:url&#x27;;
+import path from &#x27;node:path&#x27;;
+
+const modulePath = path.resolve(import.meta.dirname, process.env.MODULE ?? &#x27;./safe-redirect.mjs&#x27;);
+const { safeRedirectPath } = await import(pathToFileURL(modulePath).href);
+
+const allowed = [
+  [&#x27;/tasks&#x27;, &#x27;/tasks&#x27;],
+  [&#x27;/tasks?page=2#top&#x27;, &#x27;/tasks?page=2#top&#x27;],
+  [&#x27;/a/../b&#x27;, &#x27;/b&#x27;], // 正規化した形を返す
+  [&#x27;/検索?q=日本語&#x27;, &#x27;/%E6%A4%9C%E7%B4%A2?q=%E6%97%A5%E6%9C%AC%E8%AA%9E&#x27;], // エンコードした形を返す
+  [&#x27;/%2F%2Fevil.example&#x27;, &#x27;/%2F%2Fevil.example&#x27;], // エンコードされた / はただの文字なので安全
+];
+for (const [input, expected] of allowed) {
+  test(`許可: ${JSON.stringify(input)} → ${expected}`, () =&gt; assert.equal(safeRedirectPath(input), expected));
+}
+
+const rejected = [
+  &#x27;https://evil.example/&#x27;,
+  &#x27;http://evil.example/login&#x27;,
+  &#x27;//evil.example/&#x27;, // スキーム相対 URL。別のホストになる
+  &#x27;///evil.example/&#x27;,
+  &#x27;/\\evil.example/&#x27;, // ブラウザは \ を / として扱う
+  &#x27;\\\\evil.example&#x27;,
+  &#x27;/\t/evil.example&#x27;, // タブや改行は URL の解析で取り除かれる
+  &#x27; //evil.example&#x27;, // 前の空白も取り除かれる
+  &#x27;javascript:void(0)&#x27;,
+  &#x27;JaVaScRiPt:void(0)&#x27;,
+  &#x27;data:text/plain,hello&#x27;,
+  &#x27;evil.example&#x27;, // &#x27;/&#x27; で始まらない（相対パス）ものも断る
+  &#x27;tasks&#x27;,
+  &#x27;&#x27;,
+  undefined,
+  null,
+  [&#x27;/tasks&#x27;], // クエリの ?next=a&amp;next=b は配列になることがある
+];
+for (const input of rejected) {
+  test(`拒否: ${JSON.stringify(input)} → &#x27;/&#x27;`, () =&gt; assert.equal(safeRedirectPath(input), &#x27;/&#x27;));
+}
+
+test(&#x27;fallback を指定できる&#x27;, () =&gt; {
+  assert.equal(safeRedirectPath(&#x27;https://evil.example/&#x27;, &#x27;/home&#x27;), &#x27;/home&#x27;);
+});</pre></div></details></div>
+</article>
+</section>
+  </main>
+</div>
+
+<script src="../../../html-assets/course.js"></script>
+<script src="ch09.js"></script>
+</body>
+</html>

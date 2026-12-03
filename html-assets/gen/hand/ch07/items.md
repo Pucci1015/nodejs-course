@@ -1,0 +1,3 @@
+- 試す: 文字化けを作る（2.2節）。打った文字を UTF-8 と Shift_JIS で書いたバイト列と、4つの文字コードで読んだ結果を並べます（`samples/sjis.mjs` のコードをそのまま動かしています。`node samples/mojibake-demo.mjs` と比べ、読めない並びを表す `�` の数がブラウザによって違うことがあるほかは同じでした）
+- 試す: ブラウザと Cookie（3節）。サーバは `samples/cookie-server.mjs` のコードそのものをページの中で動かし、ブラウザの側（Cookie の保存・送信・期限・`HttpOnly`）は模型です
+- 試す: キャッシュと 304（5節）。サーバは `samples/cache-server.mjs` のコードそのもの（ETag も本物と同じ値）で、ブラウザの側（新鮮かどうか、`If-None-Match` で確かめる）は模型です。時計を進めて、`(disk cache)`・304・200 がどう変わるかを見られます

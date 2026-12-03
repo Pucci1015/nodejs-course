@@ -72,6 +72,7 @@ nodejs/                        ← 教材のルート（このファイルがあ
 - 再生する出力は、本文と解答の出力例と同じものにする。実験室などの部品の結果は、本物の Node.js の出力と同じになることを確かめる（第5章は Chromium で確かめた）。
 - **第3部（第11〜16章と成果物 `project-memo-cli`）も HTML 版にした**（学習者の依頼、2026-11-30）。JavaScript をページの中で本当に動かす共通の部品 `html-assets/js-lab.js`（Node.js の `util.inspect` と同じ形の表示、ブラウザの中の REPL `.repl-lab`、コードを書き換えて動かす `.runner`。使い方は `html-assets/README.md`）を足した。章ごとの実験室は、模範解答のコード（`semver.mjs`・`front-matter.mjs`）や、Node.js の部品を書き写したもの（`path.posix`・`util.parseArgs`）をページに入れて動かし、Node.js の本当の結果とたくさんの入力で比べて同じになることを確かめた。Node.js と比べられないもの（スレッドプール・ライブバインディング・背圧・`process` のシグナル）は「模型」と書いた。成果物のタブの名前は `Course.init` の `labels` で変える。
 - **第4〜13部（第17〜70章とすべての成果物）も HTML 版にした**（学習者の依頼、2026-12-01）。TypeScript の部（第7部以降）は、ページの中で TypeScript を本当に型検査して動かす `html-assets/ts-lab.js`（`vendor/typescript.js`・`vendor/ts-libs.js` を読む）を使う。データベース・Docker・ネットワーク・CI のように、ページの中で動かせないものは「1つずつ進める図」（`.fig.stepper`）と用語集で見せた。第13部は、各章の `solutions/app/` のファイルもサンプルのタブに入れた（本文からリンクしているため）。
+- **第1部（第1〜4章と成果物）と第2部の残り（第6〜10章と成果物）も HTML 版にした**（学習者の依頼、2026-12-02）。これで全章が HTML 版になった。第1部の実験室（グロブとクォート・パイプ・chmod・Git の3つの領域とブランチ・`.gitignore`・`install.sh`）は、本物の zsh 5.9・bash・GNU coreutils・git 2.43 とたくさんの入力で比べて同じになることを確かめた「模型」。第2部は、`node:http`・`node:net` のサーバのサンプルや解答のコードを、偽の `net`・`html-assets/gen/shared/fake-http.js` でページの中でそのまま動かした（第6・7・10章）。成果物（第2部）は `solutions/` が無いので、`conf.json` の `solution_readme` で `example-report.md` を完成例のタブにした。
 
 #### HTML 版の作り方（Claude 向け）
 
