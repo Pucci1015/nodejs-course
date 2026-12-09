@@ -160,6 +160,22 @@ $ curl -s -H 'Content-Type: application/json' -d '{"text":"やあ"}' http://127.
 待っている人: 0
 ```
 
+**なぜこの出力になるか**:
+
+- 2つ目の curl: `since=0` より新しいメッセージはまだ無いので、すぐには返しません。`bus.on('message', onMessage)` で待ち始め、`待っている人: 1` が出ました。
+- 3つ目の curl: `POST` がメッセージを配列に足し、`bus.emit('message', message)` で知らせます。2つ目のリクエストの `onMessage` が呼ばれ、`finish` の中で `res.json([message])` を返したので、2つ目にすぐ `[{"id":1,"text":"やあ"}]` が出ました。`POST` 自身は 201 と作ったメッセージを返しています。
+- `finish` の中で `bus.off` したので、待っている人は 0 に戻りました。
+
+| 書き方 | 何をするか | 例 → 結果 |
+| --- | --- | --- |
+| `new EventEmitter()` | 「知らせる・受け取る」の部品を作る（`node:events`。第15章） | |
+| `bus.on('message', fn)`・`bus.off('message', fn)` | 受け取る関数を足す・外す。外すときは、足したときと同じ関数を渡す | |
+| `bus.emit('message', 値)` | 足してあるすべての関数を、値を渡して呼ぶ | |
+| `bus.listenerCount('message')` | 足してある関数の数 | `1` |
+| `setTimeout(fn, ms)`・`clearTimeout(timer)` | 時間が来たら1回呼ぶ・その予定を取り消す | |
+| `req.on('close', fn)` | 接続が閉じた（客が先に切った、か、応答が終わった）ときに呼ぶ | |
+| `res.sendStatus(204)` | 本文なしで 204 を返す（第25章） | |
+
 - `EventEmitter` は、`on`（受け取る関数を足す）・`off`（外す）・`emit`（知らせる）ができる部品です（第3部 第13章）。`listenerCount` で、足してある関数の数が分かります。
 - URL を `'…'` で囲んでいるのは、`?` をシェルに別の意味で読ませないためです。
 - 2つ目で `since=1` にして待ち、10 秒何も送らないと、何も表示されずに終わります（204）。`curl -i` を付けると `HTTP/1.1 204 No Content` が見えます。
@@ -262,6 +278,20 @@ id: 2
 ...
 ```
 
+**なぜこの出力になるか**:
+
+- 最初の `retry: 3000` と空の行は、つないだ直後の `res.write('retry: 3000\n\n')` です。
+- その後、`setInterval` が1秒ごとに `event: tick`・`data: …`・`id: …` の3行と空の行を書きます。空の行が「1つのイベントの終わり」の印です。`id` は1回ごとに 1 ずつ増えます。
+- `res.end()` を呼ばないので、curl は止めるまで待ち続けます。
+
+| 書き方 | 何をするか | 例 → 結果 |
+| --- | --- | --- |
+| `res.writeHead(200, { … })` | ステータスとヘッダを先に送る（第17章） | |
+| `Content-Type: text/event-stream` | 「SSE の流れ」だと知らせる。ブラウザの `EventSource` はこれでないと受け取らない | |
+| `res.write(文字列)` | 本文の一部を送る。応答は終わらない | `res.write('data: 1\n\n')` |
+| `event: 名前` / `data: 文字列` / `id: 文字列` / `retry: ミリ秒` | SSE の1行ずつの決まり。空の行でイベントが終わる | 3.2節の表 |
+| `setInterval(fn, ms)`・`clearInterval(timer)` | `ms` ごとに `fn` を呼び続ける・止める | |
+
 - `curl -N` の `-N` は「ためずに、届いたらすぐ出す」オプションです。付けないと、まとめて出るまで何も見えないことがあります。
 - `res.writeHead` で、ステータスとヘッダだけを先に送ります。`res.end()` を呼ばないので、応答は終わりません。
 - curl を Ctrl+C で止めると、サーバのターミナルに `切れました（今 0 人）` が出ます。`clearInterval` を消すと、だれもいない接続に書き続けます。
@@ -334,6 +364,20 @@ Sec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=
 - 1つのメッセージを、複数のフレームに分けて送ることもできます（FIN が 0 のフレームが続く）
 - 客から送るフレームは、必ずマスクします。WebSocket を知らない古いプロキシが、中身を HTTP と取り違えるのを防ぐためです
 - ping と pong は、接続が生きているかを確かめるためのフレームです
+
+バイトを読み書きするときに使う書き方です（練習問題7。Buffer は第15章）。
+
+| 書き方 | 何をするか | 例 → 結果 |
+| --- | --- | --- |
+| `a & b` | ビットごとの AND。決めたビットだけを取り出す | `0x81 & 0x80` → `128`（最上位のビットが立っている）、`0x81 & 0x0f` → `1`（下の4ビット = opcode） |
+| `a \| b` | ビットごとの OR。ビットを立てる | `0x80 \| 1` → `129`（FIN と opcode 1） |
+| `a ^ b`・`x ^= k` | ビットごとの XOR。同じ鍵で2回すると元に戻る（マスクに使う） | `0x68 ^ 0x37` → `95`、`95 ^ 0x37` → `104`（= `0x68`） |
+| `Buffer.alloc(n)` | 0 で埋めた n バイトの Buffer | |
+| `buf.writeUInt16BE(n, 位置)`・`buf.readUInt16BE(位置)` | 2 バイトの数を、大きいけたから順に書く・読む | `300` → `01 2c` |
+| `buf.writeBigUInt64BE(BigInt(n), 位置)`・`buf.readBigUInt64BE(位置)` | 8 バイトの数を書く・読む。値は BigInt（`70000n` のように `n` が付く数）。`Number(…)` でふつうの数に | `readBigUInt64BE(2)` → `70000n` |
+| `Buffer.concat([a, b])` | Buffer をつなぐ | |
+| `buf.subarray(始め, 終わり)` | 一部を指す（コピーしない）。書き換えるなら `Buffer.from(…)` でコピー | |
+| `Buffer.from(key, 'base64').length` | base64 を戻したときのバイト数 | `'dGhlIHNhbXBsZSBub25jZQ=='` → `16` |
 
 ここまでを自分で書くのが練習問題7です。本物では、分かれたフレーム、閉じるときの手順、圧縮など、ほかにも決まりが多いので、ライブラリを使います。
 
@@ -461,6 +505,28 @@ $ ORIGIN=http://other.localhost node ws-client.mjs こんにちは
 つなげませんでした
 閉じました
 ```
+
+**なぜこの出力になるか**:
+
+- 1回目: `Origin` が `http://127.0.0.1:9347` で、`ALLOWED_ORIGINS` にあるので、`handleUpgrade` で WebSocket に切り替わり、`open` で `つながりました`。
+- 1つ目に送った `{"text":"こんにちは"}` は正しいので、`wss.clients` の全員（ここでは自分だけ）に `{"type":"chat",…}` が配られました。
+- 2つ目の `{こわれた JSON` は `JSON.parse` が例外を投げるので、`catch` で送った人にだけ `error` を返しました。
+- 500 ミリ秒後に `ws.close()` したので `閉じました`。
+- 2回目: `Origin` が許していないものなので、サーバは `upgrade` の中で 403 を書いて切りました。クライアントには `error` と `close` が来ます。
+
+| 書き方 | 何をするか | 例 → 結果 |
+| --- | --- | --- |
+| `new WebSocketServer({ noServer: true, maxPayload })` | ws のサーバを作る。`noServer` は「つなぎ替えは自分で渡す」、`maxPayload` は1つのメッセージの上限 | |
+| `server.on('upgrade', (req, socket, head) => …)` | `Upgrade: websocket` のリクエストが来たときに呼ばれる。ここで URL と `Origin` を確かめる | |
+| `wss.handleUpgrade(req, socket, head, cb)` | WebSocket に切り替え、できた `ws` を `cb` に渡す | |
+| `socket.end('HTTP/1.1 403 …\r\n\r\n')` | 切り替えずに、HTTP の応答を手で書いて切る | |
+| `ws.on('message', (raw) => …)` | メッセージが届いたとき。`raw` は Buffer なので `toString()` で文字列にする | |
+| `ws.send(文字列)` | 1つのメッセージを送る | |
+| `wss.clients` | つながっている全員の Set。`size` で人数 | |
+| `ws.ping()`・`ws.on('pong', fn)`・`ws.terminate()` | 心拍の ping を送る・返事を受け取る・返事の無い接続をすぐに切る（4.5節の心拍。練習問題8） | |
+| `ws.on('error', fn)` | 大きすぎるメッセージなどで閉じるときのエラー。付けないとプロセスが落ちることがある | |
+| `new WebSocket(url, { headers: { Origin } })` | Node.js のクライアント。ブラウザでは `headers` は渡せない（ブラウザが `Origin` を付ける） | |
+| `ws.addEventListener('open' \| 'message' \| 'error' \| 'close', fn)` | クライアント側のイベント。`message` の `e.data` が届いた文字列 | |
 
 - `process.argv[2]` は、`node ws-client.mjs こんにちは` の `こんにちは` です（第3部 第15章）。
 - 2回目は `Origin` を許していないものにしたので、サーバのターミナルに `断りました: /ws Origin=http://other.localhost` が出ます。

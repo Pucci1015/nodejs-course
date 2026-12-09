@@ -19,7 +19,7 @@
 
 ## テストの使い方
 
-- 問題4以外は、`○○.mjs` の「ここを書く」を埋める（問題8はバグを直す）と、`node --test ○○.test.mjs` ですべてのテストが通れば完成です。最初は、問題5が 12 個中 11 個、問題6が 10 個中 8 個、問題7が 11 個中 9 個、問題8が 8 個中 7 個、問題9が 9 個中 6 個失敗します。
+- 問題4以外は、`○○.mjs` の「ここを書く」を埋める（問題8はバグを直す）と、`node --test ○○.test.mjs` ですべてのテストが通れば完成です。最初は、問題1・2・3が 6 個すべて、問題5が 12 個中 11 個、問題6が 10 個中 8 個、問題7が 11 個中 9 個、問題8が 8 個中 7 個、問題9が 9 個中 6 個失敗します。
 - 問題6の `event-hub.mjs` は、同じフォルダの `sse-format.mjs`（問題5）を使います。問題6で送るのは1行の `data` だけなので、問題5が終わっていなくても試せます。
 - 問題8のテストは、サーバを別のプロセスで起動します。サーバが落ちると、次のテストの前に起動し直します。
 
@@ -42,17 +42,43 @@ ping();                                            // → ': ping\n\n'
   - `event`・`id` は、`undefined` のときだけ行ごと書かない（`id: 0` は書く）
 - **`ping()`**: 心拍のコメントの行 `: ping` と、空の行
 
+| 呼び出し | 戻り値 |
+| --- | --- |
+| `toSse({ data: { a: 1 } })` | `'data: {"a":1}\n\n'` |
+| `toSse({ data: 'a\nb' })` | `'data: "a\\nb"\n\n'`（`JSON.stringify` で、改行が `\` と `n` の2文字になる） |
+| `toSse({ data: 1, id: 0 })` | `'data: 1\nid: 0\n\n'` |
+
 ```sh
 $ node --test sse-text.test.mjs
 ℹ pass 6
 ℹ fail 0
 ```
 
-ヒント:
+ヒント1（使うもの）: 本文3.1節の `sse-clock.mjs`（`res.write` に渡した文字列）と、その後の表、`JSON.stringify`、テンプレート文字列。
 
-- 本文の `sse-clock.mjs` で、`res.write` に渡した文字列と同じ形です。
-- 空の文字列 `let text = ''` に、`text += …` で行を足していきます。
-- `data` の中の改行は、`JSON.stringify` で `\n` の2文字になるので、行が分かれません。JSON にしない文字列を送るときの決まりは、問題5で扱います。
+ヒント2（手順）:
+
+1. `let text = ''` を作る
+2. `event` が `undefined` でなければ `event: …\n` を足す
+3. `data: ${JSON.stringify(data)}\n` を足す
+4. `id` が `undefined` でなければ `id: …\n` を足す（`0` は `undefined` ではないので書かれる）
+5. 最後に空の行の `\n` を足して返す
+
+ヒント3（骨組み）:
+
+```js
+export function toSse({ event, data, id }) {
+  let text = '';
+  if (event !== undefined) text += `event: ${event}\n`;
+  text += /* ? */;
+  if (/* ? */) text += `id: ${id}\n`;
+  return text + '\n';
+}
+
+export function ping() {
+  return /* ? */;
+}
+```
 
 ### 問題2 待っている人の一覧 `createWaiters`
 
@@ -67,17 +93,56 @@ $ node --test sse-text.test.mjs
 - 外す関数を2回呼んでも、ほかの人は消えない
 - `notifyAll` の途中で `add` された人は、その回には呼ばない（次の `notifyAll` で呼ぶ）
 
+使い方の例:
+
+```js
+const w = createWaiters();
+const stop = w.add((v) => console.log('A', v));
+w.add((v) => console.log('B', v));
+w.size();        // → 2
+stop();          // A が待つのをやめる
+w.notifyAll(7);  // B 7 と出る
+w.size();        // → 0（呼んだ人は外れる）
+```
+
 ```sh
 $ node --test waiters.test.mjs
 ℹ pass 6
 ℹ fail 0
 ```
 
-ヒント:
+ヒント1（使うもの）: `Set` の `add`・`delete`・`clear`・`size`（第11章 7.4節）、`[...set]` で配列に写す、関数を返す関数（クロージャ）。
 
-- 一覧は `new Set()` にすると、`add`・`delete`・`size` がそのまま使えます。
-- `notifyAll` では、先に `[...一覧]` で配列に写してから `clear()` し、写した配列の全員を呼びます。
-- 外す関数を返すのは、本文の `long-wait.mjs` で `bus.off` を呼んだのと同じ「片付け」を、使う人がいつでもできるようにするためです。
+ヒント2（手順）:
+
+1. `createWaiters` の中で `const waiting = new Set()` を作る
+2. `add(fn)` は `waiting.add(fn)` して、`() => { waiting.delete(fn); }` を返す（`delete` は2回呼んでも困らない）
+3. `notifyAll(value)` は、先に `const list = [...waiting]` で写し、`waiting.clear()` してから、`list` の全員を `fn(value)` で呼ぶ
+4. `size()` は `waiting.size`
+
+ヒント3（骨組み）:
+
+```js
+export function createWaiters() {
+  const waiting = new Set();
+  return {
+    add(fn) {
+      waiting.add(fn);
+      return () => {
+        /* ? */
+      };
+    },
+    notifyAll(value) {
+      const list = [...waiting];
+      /* ? */;
+      for (const fn of list) fn(value);
+    },
+    size() {
+      return /* ? */;
+    },
+  };
+}
+```
 
 ### 問題3 WebSocket で届いたものを確かめる `isAllowedOrigin`・`parseChatMessage`
 
@@ -89,18 +154,55 @@ $ node --test waiters.test.mjs
   - `type` が `'chat'` で、`text` が文字列。`text` は前後の空白を取って 1〜500 文字
   - `value` には、空白を取った `text` を入れる
 
+| 呼び出し | 戻り値 |
+| --- | --- |
+| `isAllowedOrigin('http://127.0.0.1:9349', ['http://127.0.0.1:9349'])` | `true` |
+| `isAllowedOrigin('HTTP://127.0.0.1:9349', …)`・`('http://127.0.0.1:9349.example', …)`・`(undefined, …)` | `false` |
+| `parseChatMessage('{"type":"chat","text":"  やあ "}')` | `{ ok: true, value: { type: 'chat', text: 'やあ' } }` |
+| `parseChatMessage(Buffer.from('{"type":"chat","text":"a"}'))` | `{ ok: true, value: { type: 'chat', text: 'a' } }` |
+| `parseChatMessage('{こわれた')` | `{ ok: false, error: 'JSON ではありません' }`（投げない） |
+| `parseChatMessage('null')`・`('{"type":"say","text":"a"}')` | `{ ok: false, error: … }` |
+| `parseChatMessage('{"type":"chat","text":"   "}')`・501 文字の `text` | `{ ok: false, error: … }` |
+
+`error` の文は自由です（テストは `ok` だけを見ます）。
+
 ```sh
 $ node --test chat-message.test.mjs
 ℹ pass 6
 ℹ fail 0
 ```
 
-ヒント:
+ヒント1（使うもの）: 配列の `includes`、`String(raw)`（Buffer も文字列になる）、`try` / `catch` と `JSON.parse`、`trim`。本文4.5節の後の `ws-echo.mjs` の `message` の中身。
 
-- `allowed.includes(origin)` は、完全に同じものがあるかを調べます。
-- `String(raw)` で、`Buffer` も文字列にできます。
-- `JSON.parse` は `try { … } catch { … }` で囲みます。`'null'` や `'123'` も JSON としては正しいので、結果がオブジェクトかどうかも確かめます（`msg === null || typeof msg !== 'object'`）。
-- 本文の `ws-echo.mjs` の `message` の中身を、関数に取り出したものです。
+ヒント2（手順）:
+
+1. `isAllowedOrigin`: `origin` が文字列で、`allowed.includes(origin)` なら `true`
+2. `parseChatMessage`: `try { msg = JSON.parse(String(raw)); } catch { return { ok: false, … } }`
+3. `msg` が `null` か、オブジェクトでないか、`msg.type !== 'chat'` なら `ok: false`
+4. `msg.text` が文字列でなければ `ok: false`。`trim()` して長さが 1〜500 でなければ `ok: false`
+5. 最後に `{ ok: true, value: { type: 'chat', text } }`
+
+ヒント3（骨組み）:
+
+```js
+export function isAllowedOrigin(origin, allowed) {
+  return typeof origin === 'string' && /* ? */;
+}
+
+export function parseChatMessage(raw) {
+  let msg;
+  try {
+    msg = JSON.parse(String(raw));
+  } catch {
+    return { ok: false, error: 'JSON ではありません' };
+  }
+  if (msg === null || typeof msg !== 'object' || /* ? */) return { ok: false, error: 'type は chat です' };
+  if (typeof msg.text !== 'string') return { ok: false, error: 'text は文字列です' };
+  const text = msg.text.trim();
+  if (/* ? */) return { ok: false, error: 'text は 1〜500 文字です' };
+  return { ok: true, value: { type: 'chat', text } };
+}
+```
 
 ### 問題4 どの方法を選ぶか（調べる問題）
 
@@ -113,6 +215,10 @@ $ node --test chat-message.test.mjs
 5. 何人もが同時に書き込めるホワイトボード。線を引いたら、ほかの人の画面にすぐ出る
 6. 会社の中の古いプロキシを通るので、長くつなぎっぱなしの接続が切られやすい環境で、通知を出したい
 7. 株価のように、1秒に何回も値が変わるものを、たくさんの人に見せたい（見る人からは何も送らない）
+
+ヒント1（使うもの）: 本文1節の4つの方法の表、2〜4節の「気をつけること」。
+
+ヒント2（手順）: それぞれについて、「サーバから知らせたいのか、両方から送りたいのか」「どれくらい遅れてもよいか」「つなぎっぱなしにできる環境か」「見る人の数」の4つを考えて、表の行に当てはめます。
 
 ---
 
@@ -140,8 +246,113 @@ $ node --test chat-message.test.mjs
 - 空の行が来たら、ためた `data` の最後の `\n` を取って `onEvent({ type, data, lastEventId })`。`type` が無ければ `message`。`data` が空（`data` の行が1つも無い）なら送らない。`type` と `data` は空に戻すが、**`lastEventId` は戻さない**（次のイベントにも引き継がれる）
 - `end()` のときに、空の行で終わっていないイベントは捨てる
 
+`formatEvent` の例:
+
+| 呼び出し | 戻り値 |
+| --- | --- |
+| `formatEvent({ event: 'task', data: 'a\nb', id: 7, retry: 3000 })` | `'event: task\ndata: a\ndata: b\nid: 7\nretry: 3000\n\n'` |
+| `formatEvent({ comment: 'ping' })` | `': ping\n\n'` |
+| `formatEvent({ event: 'a\nb', data: 'x' })` | `TypeError`（`event に改行は入れられません` など。文は自由） |
+| `formatEvent({ data: { a: 1 } })`・`({ id: '1\0' })`・`({ data: 'x', retry: -1 })` | `TypeError` |
+
+読む側の例（`parseEventStream(文字列)` は、全部を `push` して `end` する、ひな形にある関数です）:
+
+| 届いた文字列 | `events` |
+| --- | --- |
+| `'data: a\ndata: b\n\n'` | `[{ type: 'message', data: 'a\nb', lastEventId: '' }]` |
+| `'event: x\ndata:  two\n\n'` | `[{ type: 'x', data: ' two', lastEventId: '' }]`（空白は1つだけ取る） |
+| `'data\n\n'` | `[{ type: 'message', data: '', lastEventId: '' }]`（`:` が無い行は値が空。`data` の行はあるので送る） |
+| `'id: 5\ndata: a\n\ndata: b\n\n'` | 2つ。どちらも `lastEventId: '5'`（引き継ぐ） |
+| `': c\nfoo: 1\n\n'` | `[]`（コメントと知らない名前だけで、`data` が無い） |
+| `'retry: 2000\ndata: z\r\n\r\n'` | `[{ type: 'message', data: 'z', lastEventId: '' }]`、`retry` は 2000 |
+| `'data: cut'` | `[]`（空の行で終わっていない） |
+
+段階に分けて進められます。
+
+| 段階 | 作るもの | 確かめるテスト | 書く前の失敗 |
+| --- | --- | --- | --- |
+| 5-1 | `formatEvent` | `node --test --test-name-pattern='^[1-4]\.' sse-format.test.mjs` | 4 個中 3 個 |
+| 5-2 | 読み手（全部が1回で届くとき） | `node --test --test-name-pattern='^([5-9]\|10)\.' sse-format.test.mjs` | 6 個すべて |
+| 5-3 | 少しずつ届くとき・書いて読むと戻る | `node --test --test-name-pattern='^1[12]\.' sse-format.test.mjs` | 2 個すべて |
+
 ```sh
 $ node --test sse-format.test.mjs
+```
+
+ヒント1（使うもの）: 正規表現 `/\r\n|\r|\n/` と `split`・`exec`（第11章10節）、`indexOf`・`slice`・`startsWith`、`charCodeAt`（BOM は `0xfeff`）、`Number.isInteger`。
+
+ヒント2（手順）:
+
+1. `formatEvent`: `comment` を改行で分けて `: …` の行、`event`（改行があれば `TypeError`）、`data`（文字列でなければ `TypeError`。改行で分けて `data: …` の行）、`id`（改行か `\0` があれば `TypeError`）、`retry`（0 以上の整数でなければ `TypeError`）の順に足す
+2. 読み手は、`buffer`（まだ行にならない残り）と、今のイベントの `data`・`type`、ずっと残る `lastEventId` を持つ
+3. 1行を読む関数 `line(l)` を作る: 空の行ならイベントを送って `data`・`type` を空に、`:` で始まれば無視、それ以外は最初の `:` で名前と値に分け、値の頭の空白を1つ取って、名前ごとに処理
+4. `push(chunk)` は `buffer` に足し、最初だけ BOM を取り、`/\r\n|\n|\r/` で見つかる行を1つずつ `line` に渡す。見つかったのが最後の1文字の `\r` なら、次のチャンクを待つ（`break`）
+5. `end()` は、残った `buffer` の最後が `\r` ならその行を読み、残りを全部捨てる
+
+ヒント3（骨組み）:
+
+```js
+const NEWLINE = /\r\n|\r|\n/;
+
+export function formatEvent({ data, event, id, retry, comment } = {}) {
+  let s = '';
+  const oneLine = (name, v) => {
+    if (/[\r\n]/.test(v)) throw new TypeError(`${name} に改行は入れられません`);
+    return v;
+  };
+  if (comment !== undefined) for (const line of String(comment).split(NEWLINE)) s += `: ${line}\n`;
+  if (event !== undefined) s += `event: ${oneLine('event', String(event))}\n`;
+  if (data !== undefined) {
+    if (typeof data !== 'string') throw new TypeError('data は文字列にしてください');
+    /* ? 改行ごとに data: の行 */
+  }
+  /* ? id と retry */
+  return `${s}\n`;
+}
+
+export function createEventStreamParser(onEvent, { onRetry } = {}) {
+  let buffer = '';
+  let first = true;
+  let data = '';
+  let type = '';
+  let lastEventId = '';
+  function line(l) {
+    if (l === '') {
+      if (data !== '') onEvent({ type: type || 'message', data: data.slice(0, -1), lastEventId });
+      data = '';
+      type = '';
+      return;
+    }
+    if (l.startsWith(':')) return;
+    const i = l.indexOf(':');
+    const field = i === -1 ? l : l.slice(0, i);
+    let value = i === -1 ? '' : l.slice(i + 1);
+    if (value.startsWith(' ')) value = value.slice(1);
+    /* ? event・data・id・retry */
+  }
+  return {
+    push(chunk) {
+      buffer += chunk;
+      if (first && buffer.length > 0) {
+        if (buffer.charCodeAt(0) === 0xfeff) buffer = buffer.slice(1);
+        first = false;
+      }
+      for (;;) {
+        const m = /\r\n|\n|\r/.exec(buffer);
+        if (!m) break;
+        if (/* ? 最後の1文字の \r */) break;
+        line(buffer.slice(0, m.index));
+        buffer = buffer.slice(m.index + m[0].length);
+      }
+    },
+    end() {
+      if (buffer.endsWith('\r')) line(buffer.slice(0, -1));
+      buffer = '';
+      data = '';
+      type = '';
+    },
+  };
+}
 ```
 
 ### 問題6 イベントを配るハブと、SSE のルート
@@ -161,8 +372,79 @@ $ node --test sse-format.test.mjs
 - `heartbeatMs` ごとにコメント（`: ping`）を送る
 - 客が切ったら、ハブから外れ、タイマーを止める
 
+`bufferSize: 3` のハブで `'a'`〜`'e'` の5つを配った後（覚えているのは id 3・4・5）に `subscribe(lastEventId, …)` したとき、先に渡されるもの:
+
+| `lastEventId` | 先に渡されるもの |
+| --- | --- |
+| `undefined` | 何も無し（ここから先だけ） |
+| `'2'`・`'3'` | id 3〜5・id 4〜5（覚えている一番古いものの1つ前からは送り直せる） |
+| `'5'` | 何も無し（今と同じ） |
+| `'1'`（古すぎる）・`'9'`（今より後）・`'x'`（数でない） | `{ id: '5', type: 'reset', data: '' }` の1つ |
+
+`sseRoute` が書くもの（問題5の `formatEvent` を使うと、この形になります）: 最初に `'retry: 3000\n\n'`、配るたびに `'event: task\ndata: {"id":7}\nid: 6\n\n'` の形、`heartbeatMs` ごとに `': ping\n\n'`。
+
+段階に分けて進められます。
+
+| 段階 | 作るもの | 確かめるテスト | 書く前の失敗 |
+| --- | --- | --- | --- |
+| 6-1 | `createEventHub` | `node --test --test-name-pattern='^[1-5]\.' event-hub.test.mjs` | 5 個中 3 個 |
+| 6-2 | `sseRoute` | `node --test --test-name-pattern='^([6-9]\|10)\.' event-hub.test.mjs` | 5 個すべて |
+
 ```sh
 $ node --test event-hub.test.mjs
+```
+
+ヒント1（使うもの）: 問題5の `formatEvent`、本文3.1節の `sse-clock.mjs`（`res.writeHead`・`res.write`・`setInterval`・`req.on('close')`）、配列の `push`・`shift`、`Set`。
+
+ヒント2（手順）:
+
+1. ハブの中に、覚える配列 `buffer`、受け取る人の `Set`、最後の id の数 `lastId` を持つ
+2. `publish`: `{ id: String(++lastId), type, data }` を作り（`data` が文字列でなければ `JSON.stringify`）、`buffer` に足して、多すぎれば `shift()`。受け取る人の全員に渡す
+3. `subscribe(lastEventId, listener)`: `lastEventId` があれば数にし、「覚えている一番古い id − 1」以上で `lastId` 以下なら、それより後のものを先に渡す。そうでなければ `reset` を1つ。最後に `Set` に足し、外す関数を返す
+4. `sseRoute`: `writeHead`、`retry` を書き、`req.get('last-event-id') ?? req.query.lastEventId` で `subscribe`。配られたら `formatEvent({ id, event: type, data })` を書く。`setInterval` で `ping`。`close` でタイマーを止めて外す
+
+ヒント3（骨組み）:
+
+```js
+export function createEventHub({ bufferSize = 100 } = {}) {
+  const buffer = [];
+  const listeners = new Set();
+  let lastId = 0;
+  return {
+    publish(type, data) {
+      const e = { id: String(++lastId), type, data: typeof data === 'string' ? data : JSON.stringify(data) };
+      buffer.push(e);
+      if (/* ? */) buffer.shift();
+      for (const fn of [...listeners]) fn(e);
+      return e.id;
+    },
+    subscribe(lastEventId, listener) {
+      if (lastEventId !== undefined && lastEventId !== null && lastEventId !== '') {
+        const n = /^[0-9]{1,15}$/.test(String(lastEventId)) ? Number(lastEventId) : NaN;
+        const oldest = buffer.length > 0 ? Number(buffer[0].id) : lastId + 1;
+        if (/* ? 送り直せない */) listener({ id: String(lastId), type: 'reset', data: '' });
+        else for (const e of buffer) if (Number(e.id) > n) listener(e);
+      }
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    size: () => listeners.size,
+    buffered: () => buffer.length,
+  };
+}
+
+export function sseRoute(hub, { heartbeatMs = 15_000, retryMs = 3_000 } = {}) {
+  return (req, res) => {
+    res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-cache' });
+    res.write(formatEvent({ retry: retryMs }));
+    const last = req.get('last-event-id') ?? req.query.lastEventId;
+    const unsubscribe = hub.subscribe(typeof last === 'string' ? last : undefined, (e) => /* ? */);
+    const timer = setInterval(() => res.write(formatEvent({ comment: 'ping' })), heartbeatMs);
+    req.on('close', () => {
+      /* ? */
+    });
+  };
+}
 ```
 
 ---
@@ -188,8 +470,87 @@ $ node --test event-hub.test.mjs
 - `mask`（4 バイト）を渡されたら、2バイト目の最上位のビットを立て、鍵を入れて、`payload` を XOR する
 - `decodeFrame` は、まだ全部届いていなければ `null`。読めたら `{ fin, opcode, payload, size }`（`size` は読んだバイト数）。長さが `maxPayload` を超えると分かった時点で `RangeError`（本体が届くのを待たない）
 
+`checkHandshake` の例（ほかのヘッダは正しいとき）:
+
+| 変えたヘッダ | 結果 |
+| --- | --- |
+| （そのまま。`Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==`） | `ok: true`、`Sec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=`（本文4.1節と同じ） |
+| `Connection: keep-alive, Upgrade` | `ok: true` |
+| `Sec-WebSocket-Version: 8` | `ok: false`、426、`headers` に `Sec-WebSocket-Version: 13` |
+| `Sec-WebSocket-Key: abc` | `ok: false`、400 |
+| `Origin` が許していないもの | `ok: false`、403 |
+| `Sec-WebSocket-Protocol: chat.v2, chat.v1`（`protocols: ['chat.v1']`） | `ok: true`、`headers` に `Sec-WebSocket-Protocol: chat.v1` |
+
+フレームの長さの書き方（本文4.2節の表）:
+
+| 中身のバイト数 | 2バイト目の下の7ビット | その後ろ |
+| --- | --- | --- |
+| 0〜125 | その数 | 無し |
+| 126〜65535 | 126 | 2 バイトの長さ（`writeUInt16BE`） |
+| 65536〜 | 127 | 8 バイトの長さ（`writeBigUInt64BE`） |
+
+段階に分けて進められます。
+
+| 段階 | 作るもの | 確かめるテスト | 書く前の失敗 |
+| --- | --- | --- | --- |
+| 7-1 | `checkHandshake` | `node --test --test-name-pattern='^[1-6]\.' ws-protocol.test.mjs` | 6 個中 5 個 |
+| 7-2 | `encodeFrame`・`decodeFrame` | `node --test --test-name-pattern='^([7-9]\|1[01])\.' ws-protocol.test.mjs` | 5 個中 4 個 |
+
 ```sh
 $ node --test ws-protocol.test.mjs
+```
+
+ヒント1（使うもの）: 本文4.1節（ハンドシェイク）と4.2節（フレームと、バイトを読み書きする書き方の表）、`split(',')`・`trim`・`toLowerCase`、正規表現 `/^[A-Za-z0-9+/]{22}==$/`。
+
+ヒント2（手順）:
+
+1. `hasToken(value, token)` を作る: カンマで分け、前後の空白を取り、小文字にして、どれかが `token` と同じか
+2. `checkHandshake`: GET か → `Upgrade`・`Connection` → 版 → 鍵（正規表現と、`Buffer.from(key, 'base64').length === 16`）→ `Origin` の順に調べる。通すなら `headers` を作り、サブプロトコルを `find` で選ぶ
+3. `encodeFrame`: 長さで「後ろに足すバイト数」（0・2・8）を決め、`Buffer.alloc(2 + それ + (mask ? 4 : 0))` に1バイト目（`0x80 | opcode`）と2バイト目を書く。`mask` があれば鍵をコピーし、中身のコピーを1バイトずつ `^= mask[i % 4]`
+4. `decodeFrame`: 2バイトあるか → 長さ（126・127 なら続きを読む。足りなければ `null`）→ `maxPayload` を超えれば `RangeError` → マスクの4バイト → 中身が全部あるか（無ければ `null`）→ マスクを外す
+
+ヒント3（骨組み）:
+
+```js
+const hasToken = (value, token) => String(value ?? '').split(',').some((t) => t.trim().toLowerCase() === token);
+
+export function encodeFrame(opcode, payload, { mask } = {}) {
+  const len = payload.length;
+  const ext = len < 126 ? 0 : len < 65536 ? 2 : 8;
+  const head = Buffer.alloc(2 + ext + (mask ? 4 : 0));
+  head[0] = 0x80 | opcode;
+  head[1] = (mask ? 0x80 : 0) | (ext === 0 ? len : ext === 2 ? 126 : 127);
+  if (ext === 2) head.writeUInt16BE(len, 2);
+  if (ext === 8) /* ? */;
+  if (!mask) return Buffer.concat([head, payload]);
+  mask.copy(head, 2 + ext);
+  const body = Buffer.from(payload);
+  for (let i = 0; i < body.length; i++) /* ? */;
+  return Buffer.concat([head, body]);
+}
+
+export function decodeFrame(buf, { maxPayload = 1024 * 1024 } = {}) {
+  if (buf.length < 2) return null;
+  const fin = (buf[0] & 0x80) !== 0;
+  const opcode = buf[0] & 0x0f;
+  const masked = (buf[1] & 0x80) !== 0;
+  let len = buf[1] & 0x7f;
+  let offset = 2;
+  if (len === 126) {
+    if (buf.length < 4) return null;
+    len = buf.readUInt16BE(2);
+    offset = 4;
+  } else if (len === 127) {
+    /* ? 10 バイトあるか、readBigUInt64BE、大きすぎないか */
+  }
+  if (len > maxPayload) throw new RangeError('フレームが大きすぎます');
+  const maskOffset = offset;
+  if (masked) offset += 4;
+  if (/* ? */) return null;
+  const payload = Buffer.from(buf.subarray(offset, offset + len));
+  if (masked) for (let i = 0; i < len; i++) payload[i] ^= buf[maskOffset + (i % 4)];
+  return { fin, opcode, payload, size: offset + len };
+}
 ```
 
 ### 問題8 WebSocket のチャットのバグを直す
@@ -207,7 +568,63 @@ $ node --test ws-protocol.test.mjs
 $ node --test chat.test.mjs
 ```
 
+| 失敗するテスト | 直す場所（`buggy-chat.mjs`） |
+| --- | --- |
+| 2 | `new WebSocketServer({ server, path: '/ws' })`（`Origin` を確かめていない。`noServer: true` にして、本文4.3節のように `upgrade` で確かめる） |
+| 3 | `message` の中の `JSON.parse`（`try` が無い） |
+| 4 | 形を確かめずに配っている（問題3の `parseChatMessage` が使える） |
+| 5 | `maxPayload` が無い（ws の既定は 100 MiB） |
+| 6・8 | 自分の `clients` の Set から、閉じた接続を外していない（`wss.clients` を使えば ws が外す） |
+| 7 | 心拍（`ping` と `pong`）が無い |
+
+テストのサーバは `HEARTBEAT_MS` を短くして起動します。テストの名前の頭の数で、`node --test --test-name-pattern='^3\.' chat.test.mjs` のように1つずつ確かめられます。
+
 確認3では、サーバのプロセスが落ちます。ブラウザから試しているだけでは、「いつも正しい JSON を送る画面」しか使わないので、気づけません。WebSocket の向こうにいるのが、自分の作った画面だけとは限らないことを考えてください。
+
+ヒント1（使うもの）: 本文4.3〜4.5節と `ws-echo.mjs`（`noServer`・`maxPayload`・`upgrade`・`handleUpgrade`・`wss.clients`）、問題3の `parseChatMessage`、ws の `ws.ping()`・`ws.on('pong')`・`ws.terminate()`（4.5節）。
+
+ヒント2（手順）:
+
+1. `new WebSocketServer({ noServer: true, maxPayload: 16 * 1024 })` にし、`server.on('upgrade', …)` で URL と `Origin` を確かめて 403 か `handleUpgrade`
+2. 自分の `clients` の Set をやめ、`/stats` と配る所は `wss.clients` を使う
+3. `message` の中は `try` で `JSON.parse` し、形を確かめる。だめなら送った人だけに `{ type: 'error', … }`
+4. `ws.on('error', () => {})` を付ける（1009 で閉じるときの error でプロセスを落とさない）
+5. 心拍: つながったら `ws.isAlive = true`、`pong` で `true` に戻す。`setInterval` で全員を見て、`isAlive` が `false` なら `terminate()`、そうでなければ `false` にして `ping()`
+
+ヒント3（骨組み）:
+
+```js
+const ALLOWED_ORIGINS = new Set([`http://127.0.0.1:${PORT}`, `http://localhost:${PORT}`]);
+const wss = new WebSocketServer({ noServer: true, maxPayload: 16 * 1024 });
+app.get('/stats', (req, res) => res.json({ clients: wss.clients.size }));
+
+server.on('upgrade', (req, socket, head) => {
+  if (new URL(req.url, 'http://x').pathname !== '/ws' || /* ? */) {
+    socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\nContent-Length: 0\r\n\r\n');
+    return;
+  }
+  wss.handleUpgrade(req, socket, head, (ws) => wss.emit('connection', ws, req));
+});
+
+wss.on('connection', (ws) => {
+  ws.isAlive = true;
+  ws.on('pong', () => (ws.isAlive = true));
+  ws.on('error', () => {});
+  ws.on('message', (raw) => {
+    /* ? try で読み、形を確かめ、だめなら送った人だけに error、良ければ wss.clients の全員に */
+  });
+});
+
+const timer = setInterval(() => {
+  for (const ws of wss.clients) {
+    if (!ws.isAlive) {
+      ws.terminate();
+      continue;
+    }
+    /* ? */
+  }
+}, HEARTBEAT_MS);
+```
 
 ### 問題9 ロングポーリングの片付け
 
@@ -216,9 +633,84 @@ $ node --test chat.test.mjs
 - `wait({ timeoutMs, signal })` は `'notified'`（`notifyAll` で起こされた）・`'timeout'`・`'aborted'`（`signal` で止められた。始める前に止まっていたら、すぐ）のどれかで終わる。どの終わり方でも、タイマー・`signal` の listener・待っている人の記録を全部片付ける
 - 1000 人が待っても、警告（`MaxListenersExceededWarning`）を出さない
 - `longPollRoute({ list, waiter, timeoutMs })` は `GET /events?since=N`。`since` は 0 以上の整数（それ以外は 400）。新しいものがあればすぐに 200、無ければ待つ。時間内に来なければ 204。客が先に切ったら、待つのをやめる
+- 200 の本文は `{ items, last }`（`last` は `items` の最後の `id`）。`list(since)` は「`since` より後のもの」の配列を返す関数で、テストが渡します
+
+| 場面 | `wait` の結果 | 終わった後の `waiting()` |
+| --- | --- | --- |
+| 待っている間に `notifyAll()` | `'notified'` | 0 |
+| `timeoutMs` たった | `'timeout'` | 0 |
+| `signal` を `abort()` した | `'aborted'` | 0 |
+| もう `abort()` 済みの `signal` を渡した | すぐに `'aborted'` | 0 |
+
+段階に分けて進められます。
+
+| 段階 | 作るもの | 確かめるテスト | 書く前の失敗 |
+| --- | --- | --- | --- |
+| 9-1 | `createWaiter` の片付け | `node --test --test-name-pattern='^[1-4]\.' long-poll.test.mjs` | 4 個中 3 個 |
+| 9-2 | `longPollRoute` | `node --test --test-name-pattern='^[5-9]\.' long-poll.test.mjs` | 5 個中 3 個 |
 
 ```sh
 $ node --test long-poll.test.mjs
 ```
 
 考えてみてください: 片付けを忘れたまま、1万人がロングポーリングで待ち、それぞれが 25 秒ごとに聞き直すと、1時間で何個の「片付け忘れ」がたまるでしょう。
+
+ヒント1（使うもの）: 本文2.2節の `long-wait.mjs`（`finish` でまとめて片付ける）、`Set`、`AbortController`・`signal.addEventListener('abort', fn, { once: true })`・`removeEventListener`（第12章）、`res.once('close')`・`res.off`。
+
+ヒント2（手順）:
+
+1. 待っている人は `EventEmitter` ではなく `Set` に入れる（上限の警告が出ない）
+2. `wait` の Promise の中で、最初に `signal?.aborted` ならすぐ `'aborted'`
+3. 片付ける関数 `done(why)` を1つ作る: `clearTimeout`・`removeEventListener`・`waiting.delete`・`resolve(why)`。3つの終わり方（起こされた・時間・中止）は、どれも `done` を呼ぶ
+4. ルート: `since` を `/^[0-9]{1,15}$/` で確かめ、だめなら 400。`list(since)` が空なら、`AbortController` を作り、`res.once('close', () => ac.abort())` で客が切ったら止める
+5. `await waiter.wait(…)` の結果が `'aborted'` なら何も返さない、`'timeout'` なら 204、`'notified'` なら `list(since)` を読み直して 200
+
+ヒント3（骨組み）:
+
+```js
+export function createWaiter() {
+  const waiting = new Set();
+  return {
+    wait({ timeoutMs, signal }) {
+      return new Promise((resolve) => {
+        if (signal?.aborted) return resolve('aborted');
+        const done = (why) => {
+          clearTimeout(timer);
+          signal?.removeEventListener('abort', onAbort);
+          /* ? */;
+          resolve(why);
+        };
+        const entry = () => done('notified');
+        const onAbort = () => done('aborted');
+        const timer = setTimeout(() => done('timeout'), timeoutMs);
+        signal?.addEventListener('abort', onAbort, { once: true });
+        waiting.add(entry);
+      });
+    },
+    notifyAll() {
+      for (const fn of [...waiting]) fn();
+    },
+    waiting: () => waiting.size,
+  };
+}
+
+export function longPollRoute({ list, waiter, timeoutMs = 25_000 }) {
+  return async (req, res) => {
+    const raw = String(req.query.since ?? '0');
+    if (/* ? */) return res.status(400).json({ error: 'since は 0 以上の整数です' });
+    const since = Number(raw);
+    let items = list(since);
+    if (items.length === 0) {
+      const ac = new AbortController();
+      const onClose = () => ac.abort();
+      res.once('close', onClose);
+      const why = await waiter.wait({ timeoutMs, signal: ac.signal });
+      res.off('close', onClose);
+      /* ? aborted・timeout */
+      items = list(since);
+    }
+    res.set('Cache-Control', 'no-store').json({ items, last: items.at(-1)?.id ?? since });
+  };
+}
+```
+
