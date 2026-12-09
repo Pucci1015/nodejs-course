@@ -17,19 +17,19 @@ function divideLater(a, b, callback) {
   }, 5);
 }
 
-test('promisify: 成功すると、結果で fulfilled になる Promise を返す', async () => {
+test('5-1 promisify: 成功すると、結果で fulfilled になる Promise を返す', async () => {
   const divide = promisify(divideLater);
   const p = divide(10, 4);
   assert.ok(p instanceof Promise);
   assert.equal(await p, 2.5);
 });
 
-test('promisify: err があると、その err で rejected になる', async () => {
+test('5-1 promisify: err があると、その err で rejected になる', async () => {
   const divide = promisify(divideLater);
   await assert.rejects(divide(1, 0), { name: 'RangeError', message: '0 では割れません' });
 });
 
-test('promisify: this をそのまま渡す', async () => {
+test('5-1 promisify: this をそのまま渡す', async () => {
   const counter = {
     n: 41,
     next(callback) {
@@ -40,7 +40,7 @@ test('promisify: this をそのまま渡す', async () => {
   assert.equal(await counter.nextAsync(), 42);
 });
 
-test('promisify: 元の関数が同期的に例外を投げたら、例外ではなく rejected になる', async () => {
+test('5-1 promisify: 元の関数が同期的に例外を投げたら、例外ではなく rejected になる', async () => {
   const broken = promisify(() => {
     throw new TypeError('同期の例外');
   });
@@ -51,12 +51,12 @@ test('promisify: 元の関数が同期的に例外を投げたら、例外では
   await assert.rejects(p, TypeError);
 });
 
-test('promisify: コールバックに複数の結果が渡されたら、最初の1つを使う（Node.js の promisify と同じ）', async () => {
+test('5-1 promisify: コールバックに複数の結果が渡されたら、最初の1つを使う（Node.js の promisify と同じ）', async () => {
   const two = promisify((cb) => cb(null, 'a', 'b'));
   assert.equal(await two(), 'a');
 });
 
-test('promisify: コールバックが2回呼ばれても、最初の1回だけが結果になる', async () => {
+test('5-1 promisify: コールバックが2回呼ばれても、最初の1回だけが結果になる', async () => {
   const twice = promisify((cb) => {
     cb(null, '1回目');
     cb(new Error('2回目'));
@@ -64,11 +64,11 @@ test('promisify: コールバックが2回呼ばれても、最初の1回だけ�
   assert.equal(await twice(), '1回目');
 });
 
-test('promisify: 関数でないものには TypeError', () => {
+test('5-1 promisify: 関数でないものには TypeError', () => {
   assert.throws(() => promisify('not a function'), TypeError);
 });
 
-test('callbackify: async 関数を、エラーファーストのコールバックの関数にする', (t, done) => {
+test('5-2 callbackify: async 関数を、エラーファーストのコールバックの関数にする', (t, done) => {
   const add = callbackify(async (a, b) => a + b);
   add(1, 2, (err, result) => {
     assert.equal(err, null);
@@ -77,7 +77,7 @@ test('callbackify: async 関数を、エラーファーストのコールバッ�
   });
 });
 
-test('callbackify: 失敗したら、err に入れて呼ぶ', (t, done) => {
+test('5-2 callbackify: 失敗したら、err に入れて呼ぶ', (t, done) => {
   const fail = callbackify(async () => {
     throw new Error('失敗');
   });
@@ -88,7 +88,7 @@ test('callbackify: 失敗したら、err に入れて呼ぶ', (t, done) => {
   });
 });
 
-test('callbackify: 関数がすぐに return しても、コールバックは非同期に呼ぶ', (t, done) => {
+test('5-2 callbackify: 関数がすぐに return しても、コールバックは非同期に呼ぶ', (t, done) => {
   const order = [];
   const f = callbackify(async () => 'x');
   f(() => {
@@ -99,7 +99,7 @@ test('callbackify: 関数がすぐに return しても、コールバックは�
   order.push('after');
 });
 
-test('promisify と callbackify は、行って戻れる', async () => {
+test('5-2 promisify と callbackify は、行って戻れる', async () => {
   const back = promisify(callbackify(async (x) => x * 2));
   assert.equal(await back(21), 42);
 });

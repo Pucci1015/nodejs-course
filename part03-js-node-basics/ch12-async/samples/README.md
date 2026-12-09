@@ -8,9 +8,12 @@
 | --- | --- | --- |
 | [read-callback.mjs](read-callback.mjs) | コールバックでファイルを読む。結果より先に次の行が実行される | 2.1 |
 | [delay.mjs](delay.mjs) | `delay` と `delayFail` を作り、`then`・`catch`・`finally` でつなぐ | 3.2, 3.3 |
+| [my-promisify.mjs](my-promisify.mjs) | コールバックの関数を Promise を返す関数にする（`promisify` を手で）、`queueMicrotask` | 3.5 |
 | [delay-await.mjs](delay-await.mjs) | `delay.mjs` を async/await と `try`/`catch` で書き直したもの | 4.1 |
 | [timing.mjs](timing.mjs) | 直列と並行（`Promise.all`）の時間を比べる | 6.1 |
+| [combine.mjs](combine.mjs) | `Promise.allSettled`・`all`・`race`・`any` の結果の形 | 6.2 |
 | [foreach-pitfall.mjs](foreach-pitfall.mjs) | `forEach` が await を待たないこと、`for...of` と `Promise.all` での書き直し | 7.1, 7.2 |
+| [signal-demo.mjs](signal-demo.mjs) | `AbortSignal` の `aborted`・`reason`・`throwIfAborted`・`abort` のイベント・`AbortSignal.any` | 8.4 |
 
 **動かして結果を見るだけのプログラム（中身は読まなくてよい）**
 

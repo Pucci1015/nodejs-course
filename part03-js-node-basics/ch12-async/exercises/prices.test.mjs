@@ -30,28 +30,28 @@ function makeGetPrice() {
 
 const ids = ['apple', 'bread', 'milk'];
 
-test('getPricesSerial: ids の順に値段を返す', async () => {
+test('3-1 getPricesSerial: ids の順に値段を返す', async () => {
   const { getPrice } = makeGetPrice();
   assert.deepEqual(await getPricesSerial(ids, getPrice), [120, 230, 300]);
 });
 
-test('getPricesSerial: 1つずつ問い合わせる（同時に動くのは1つだけ）', async () => {
+test('3-1 getPricesSerial: 1つずつ問い合わせる（同時に動くのは1つだけ）', async () => {
   const { getPrice, calls } = makeGetPrice();
   await getPricesSerial(ids, getPrice);
   assert.equal(calls.max, 1, `同時に ${calls.max} 個動いていました`);
 });
 
-test('getPricesSerial: 失敗したら、その失敗で失敗する', async () => {
+test('3-1 getPricesSerial: 失敗したら、その失敗で失敗する', async () => {
   const { getPrice } = makeGetPrice();
   await assert.rejects(getPricesSerial(['apple', 'cake'], getPrice), { message: 'cake はありません' });
 });
 
-test('getPricesParallel: 終わった順ではなく、ids の順に値段を返す', async () => {
+test('3-2 getPricesParallel: 終わった順ではなく、ids の順に値段を返す', async () => {
   const { getPrice } = makeGetPrice();
   assert.deepEqual(await getPricesParallel(ids, getPrice), [120, 230, 300]);
 });
 
-test('getPricesParallel: 全部を同時に問い合わせる（時間はいちばん長いものくらい）', async () => {
+test('3-2 getPricesParallel: 全部を同時に問い合わせる（時間はいちばん長いものくらい）', async () => {
   const { getPrice, calls } = makeGetPrice();
   const start = Date.now();
   await getPricesParallel(ids, getPrice);
@@ -60,18 +60,18 @@ test('getPricesParallel: 全部を同時に問い合わせる（時間はいち�
   assert.ok(took < 200, `${took}ms かかりました（直列なら 210ms、並行なら 120ms くらい）`);
 });
 
-test('getPricesParallel: 1つでも失敗したら、その失敗で失敗する', async () => {
+test('3-2 getPricesParallel: 1つでも失敗したら、その失敗で失敗する', async () => {
   const { getPrice } = makeGetPrice();
   await assert.rejects(getPricesParallel(['apple', 'cake'], getPrice), { message: 'cake はありません' });
 });
 
-test('getPricesSettled: 成功したものと失敗したものに分ける', async () => {
+test('3-3 getPricesSettled: 成功したものと失敗したものに分ける', async () => {
   const { getPrice } = makeGetPrice();
   const result = await getPricesSettled(['apple', 'cake', 'milk', 'tea'], getPrice);
   assert.deepEqual(result, { prices: { apple: 120, milk: 300 }, failed: ['cake', 'tea'] });
 });
 
-test('getPricesSettled: 全部を同時に問い合わせる', async () => {
+test('3-3 getPricesSettled: 全部を同時に問い合わせる', async () => {
   const { getPrice, calls } = makeGetPrice();
   await getPricesSettled(ids, getPrice);
   assert.equal(calls.max, 3, `同時に動いたのは ${calls.max} 個でした`);

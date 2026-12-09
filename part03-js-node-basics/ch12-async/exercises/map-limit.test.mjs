@@ -24,19 +24,19 @@ function tracker() {
   return { state, fn };
 }
 
-test('結果は、終わった順ではなく、渡した順に並ぶ', async () => {
+test('8-1 結果は、終わった順ではなく、渡した順に並ぶ', async () => {
   const { fn } = tracker();
   assert.deepEqual(await mapLimit([30, 10, 20], 3, fn), [300, 100, 200]);
 });
 
-test('同時に動くのは limit 個まで', async () => {
+test('8-1 同時に動くのは limit 個まで', async () => {
   const { state, fn } = tracker();
   await mapLimit([20, 20, 20, 20, 20, 20, 20], 3, fn);
   assert.equal(state.max, 3);
   assert.equal(state.running, 0);
 });
 
-test('1つ終わったら、すぐ次を始める（3個ずつの「組」で待たない）', async () => {
+test('8-1 1つ終わったら、すぐ次を始める（3個ずつの「組」で待たない）', async () => {
   const { fn } = tracker();
   const start = performance.now();
   // limit 2: [100, 20, 20, 20, 20] → 100 の間に 20 を4つ終えられるので、全体で約 100ms
@@ -46,13 +46,13 @@ test('1つ終わったら、すぐ次を始める（3個ずつの「組」で待
   assert.ok(elapsed < 130, `${Math.round(elapsed)}ms かかった（130ms より短いはず）`);
 });
 
-test('fn には、要素と位置を渡す', async () => {
+test('8-1 fn には、要素と位置を渡す', async () => {
   const seen = [];
   await mapLimit(['a', 'b'], 1, async (item, index) => seen.push([item, index]));
   assert.deepEqual(seen, [['a', 0], ['b', 1]]);
 });
 
-test('配列でなくても、反復できるもの（Set、ジェネレータ）を受け取れる', async () => {
+test('8-2 配列でなくても、反復できるもの（Set、ジェネレータ）を受け取れる', async () => {
   function* gen() {
     yield 1;
     yield 2;
@@ -61,23 +61,23 @@ test('配列でなくても、反復できるもの（Set、ジェネレータ�
   assert.deepEqual(await mapLimit(gen(), 2, async (x) => x + 1), [2, 3]);
 });
 
-test('空なら [] を返す', async () => {
+test('8-1 空なら [] を返す', async () => {
   assert.deepEqual(await mapLimit([], 3, async (x) => x), []);
 });
 
-test('limit が Infinity なら、全部を同時に始める', async () => {
+test('8-2 limit が Infinity なら、全部を同時に始める', async () => {
   const { state, fn } = tracker();
   await mapLimit([10, 10, 10, 10, 10], Infinity, fn);
   assert.equal(state.max, 5);
 });
 
-test('limit が 1 以上の整数か Infinity でなければ、RangeError で rejected', async () => {
+test('8-2 limit が 1 以上の整数か Infinity でなければ、RangeError で rejected', async () => {
   for (const bad of [0, -1, 1.5, NaN, '2']) {
     await assert.rejects(mapLimit([1], bad, async (x) => x), RangeError, String(bad));
   }
 });
 
-test('1つ失敗したら、その失敗で rejected になり、まだ始めていないものは始めない', async () => {
+test('8-3 1つ失敗したら、その失敗で rejected になり、まだ始めていないものは始めない', async () => {
   const started = [];
   const p = mapLimit([1, 2, 3, 4, 5, 6], 2, async (n) => {
     started.push(n);
@@ -90,7 +90,7 @@ test('1つ失敗したら、その失敗で rejected になり、まだ始めて
   assert.deepEqual(started, [1, 2], '失敗した後に 3 以降を始めていない');
 });
 
-test('fn が同期で例外を投げても、rejected になる', async () => {
+test('8-3 fn が同期で例外を投げても、rejected になる', async () => {
   await assert.rejects(
     mapLimit([1], 1, () => {
       throw new TypeError('同期の例外');
@@ -99,7 +99,7 @@ test('fn が同期で例外を投げても、rejected になる', async () => {
   );
 });
 
-test('signal で中止すると、signal.reason で rejected になり、新しいものを始めない', async () => {
+test('8-4 signal で中止すると、signal.reason で rejected になり、新しいものを始めない', async () => {
   const controller = new AbortController();
   const started = [];
   const p = mapLimit(
@@ -118,7 +118,7 @@ test('signal で中止すると、signal.reason で rejected になり、新し�
   assert.deepEqual(started, [1, 2]);
 });
 
-test('すでに中止された signal なら、1つも始めない', async () => {
+test('8-4 すでに中止された signal なら、1つも始めない', async () => {
   let calls = 0;
   await assert.rejects(
     mapLimit([1, 2], 1, async () => calls++, { signal: AbortSignal.abort() }),
