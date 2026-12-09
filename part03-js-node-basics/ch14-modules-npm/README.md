@@ -105,6 +105,12 @@ $ node use-greet.mjs
 既定の名前: alice
 ```
 
+**なぜこの出力になるか**:
+
+- 1行目 `こんにちは、aliceさん`: `greet()` を引数なしで呼んだので、`name` は既定の値 `DEFAULT_NAME`（`'alice'`）になりました
+- 2行目 `こんにちは、bobさん！`: 内側の `greet('bob')` が先に動いて `'こんにちは、bobさん'` を返し、それを default export の `shout` に渡したので、最後に `！` が付きました
+- 3行目 `既定の名前: alice`: 関数だけでなく、`const` の値も export・import できます
+
 `{ }` の中は名前付きの export を、`{ }` の外（`shout`）は default export を受け取ります。`use-greet.mjs` の `import` を `import { greet, nothing } from './greet.mjs';` に変えて実行すると、「`greet.mjs` は `nothing` を export していない」という `SyntaxError` になります。export していない名前は使えないことを確かめたら、元に戻してください。
 
 もっと多くの書き方を確かめるサンプルです（中身は読まなくてよい）。
@@ -146,7 +152,42 @@ ES Modules には `__dirname` や `__filename` がありません。代わりに
 
 `import()`（関数のように呼ぶ import）は、**実行中に**、必要になってからモジュールを読み込み、Promise を返します（6）。名前を変数で決めたいとき、めったに使わない重いモジュールを後で読みたいときに使います。
 
+| 書き方 | 何をするか | 戻り値 |
+| --- | --- | --- |
+| `import('./greet.mjs')` | そのモジュールを、この行が実行されたときに読み込む | Promise。中身は、export したものをすべて持つオブジェクト（default は `default` という名前） |
+| `await 式` | Promise が終わるまで待ち、中身を取り出す（第12章） | Promise の中身 |
+
 ES Modules では、関数の外でも `await` を書けます（**トップレベル await**）。ただし、トップレベル await を使うモジュールを import した側は、その完了を待つことになります。
+
+**手を動かす**: `lazy.mjs` を作り、引数ありと引数なしで実行します（完成形は [samples/try/lazy.mjs](samples/try/lazy.mjs)）。
+
+```js
+// lazy.mjs
+console.log('1. 始まり');
+if (process.argv[2] === 'greet') {
+  const mod = await import('./greet.mjs');
+  console.log('2. 読み込んだものの名前:', Object.keys(mod));
+  console.log('3.', mod.greet('dave'));
+} else {
+  console.log('2. greet.mjs は読み込まなかった');
+}
+```
+
+```sh
+$ node lazy.mjs
+1. 始まり
+2. greet.mjs は読み込まなかった
+$ node lazy.mjs greet
+1. 始まり
+2. 読み込んだものの名前: [ 'DEFAULT_NAME', 'default', 'greet' ]
+3. こんにちは、daveさん
+```
+
+**なぜこの出力になるか**:
+
+- `process.argv[2]` は、コマンドの3つ目の言葉（`node`・`lazy.mjs` の次）です。引数なしでは `undefined` なので `else` に進み、`greet.mjs` は一度も読まれません。`import` の文ならいつも読まれますが、`import()` は通った所でだけ読まれます
+- `Object.keys(mod)` は、オブジェクトのキーの配列です（第11章）。`import()` が返すオブジェクトには、名前付きの export（`DEFAULT_NAME`・`greet`）と、default export（`default` という名前）が入っています
+- `await` を関数の外（`if` の中）に書けたのは、トップレベル await が使えるからです
 
 ## 3. CommonJS
 
@@ -268,7 +309,7 @@ $ node mix.mjs
 こんにちは、carolさん
 ```
 
-default（`greetCjs`）には `module.exports` のオブジェクトがそのまま入り、名前付き（`{ greet }`）でも取り出せました。
+**なぜこの出力になるか**: CommonJS のファイルには「default export」がありません。そこで Node.js は、`module.exports` のオブジェクトをそのまま default として渡します。だから `greetCjs` を表示すると、`greet.cjs` の最後に書いた `{ DEFAULT_NAME, greet, shout }` が出ました。名前付き（`{ greet }`）でも取り出せたのは、Node.js が `greet.cjs` のソースを読んで、`module.exports = { …, greet, … }` に `greet` があることを見つけたからです（次のサンプルの3・4）。
 
 次のサンプルで、取り出せない場合も確かめます（中身は読まなくてよい）。
 
@@ -750,7 +791,50 @@ Python では、`pip freeze > requirements.txt` で同じようなことをし�
 
 `package.json` の `scripts` に書いたコマンドは、`npm run 名前` で実行できます。
 
-7.1節の `my-app` の `npm start` も、`scripts` の `start` を実行していました。次のサンプルで、`scripts` のいろいろな使い方を確かめます（中身は読まなくてよい）。
+7.1節の `my-app` の `npm start` も、`scripts` の `start` を実行していました。
+
+**手を動かす**: `my-app/package.json` の `scripts` を、次のように書き足します（完成形は [samples/my-app/package.json](samples/my-app/package.json)）。`"start"` の行の最後にカンマを付けるのを忘れないでください（JSON では、項目の間をカンマで区切ります）。
+
+```json
+  "scripts": {
+    "start": "node app.mjs",
+    "prehello": "echo 準備します",
+    "hello": "echo こんにちは && node app.mjs"
+  },
+```
+
+```sh
+$ cd my-app
+$ npm run hello
+
+> my-app@1.0.0 prehello
+> echo 準備します
+
+準備します
+
+> my-app@1.0.0 hello
+> echo こんにちは && node app.mjs
+
+こんにちは
+2日は 172800000 ミリ秒
+60000ミリ秒は 1m
+$ cd ..
+```
+
+| 書き方 | 意味 |
+| --- | --- |
+| `npm run 名前` | `scripts` の、その名前のコマンドを実行する |
+| `pre名前` | `npm run 名前` の**前に**、自動で実行される（`post名前` なら後に） |
+| `echo 文字` | 文字を表示するコマンド（第1部 第1章） |
+| `コマンド1 && コマンド2` | コマンド1 が成功したら（終了コードが 0 なら）、コマンド2 を実行する |
+
+**なぜこの出力になるか**:
+
+- 最初に `prehello` が動いたのは、`hello` を頼むと、npm が `pre` を付けた名前のスクリプトを探して先に実行するからです
+- `> my-app@1.0.0 hello` と `> echo こんにちは && node app.mjs` の2行は、npm が「今からこれを実行します」と表示したものです（`>` で始まる行）
+- `こんにちは` の後に `app.mjs` の出力が続いたのは、`echo` が成功したので `&&` の後ろの `node app.mjs` が実行されたからです
+
+次のサンプルで、`scripts` のほかの使い方を確かめます（中身は読まなくてよい）。
 
 ```sh
 $ cd samples/scripts-demo

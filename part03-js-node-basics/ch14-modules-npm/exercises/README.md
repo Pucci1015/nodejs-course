@@ -41,6 +41,14 @@ $ node cart-all.mjs
 軽減税率なら: 2,462円
 ```
 
+`cart-all.mjs` の中で使っている関数は、次のとおりです（このファイルは読むだけで、書き換えません）。
+
+| 関数 | 何をするか | 例 → 結果 |
+| --- | --- | --- |
+| `subtotal(items)` | 商品の配列の `price × qty` を全部足す（`reduce`。第11章7節） | 上の3つの商品 → `2280` |
+| `withTax(amount, rate = 0.1)` | 税込みの金額。`rate` を省くと 10%。`Math.round` で1円未満を四捨五入する | `withTax(2280)` → `2508`、`withTax(2280, 0.08)` → `2462` |
+| `formatYen(n)` | 数を「3けたごとにカンマ + 円」の文字列にする。`n.toLocaleString('ja-JP')` は、数を日本の書き方の文字列にするメソッド | `formatYen(2280)` → `'2,280円'` |
+
 これを、計算の部品と、表示する所の2つのファイルに分けてください（`cart-all.mjs` は変えません）。
 
 - **[cart.mjs](cart.mjs)**: 3つの関数を移す。`subtotal` と `withTax` は**名前付き**で、`formatYen` は **default** で export する。このファイルを import しただけでは、何も表示しない
@@ -55,7 +63,40 @@ $ node --test cart.test.mjs
 ℹ fail 0
 ```
 
-ヒント: 本文2.1節の「手を動かす」の `greet.mjs` と `use-greet.mjs` と同じ形です。default と名前付きを一緒に import するときは、`import formatYen, { subtotal, withTax } from './cart.mjs';` と書きます。
+書く前は、5個のテストのうち4個が失敗します（「読み込んだだけでは何も表示しない」は、空のファイルでも通ります）。
+
+ヒント1（使うもの）: 本文2.1節の `export function …`（名前付き）と `export default function …`（default）、`import`。`greet.mjs` と `use-greet.mjs` と同じ形です。
+
+ヒント2（手順）:
+
+- `cart-all.mjs` の3つの関数を `cart.mjs` に写し、`subtotal` と `withTax` の前に `export`、`formatYen` の前に `export default` を付ける
+- `cart-all.mjs` の `const items = …` から最後までを `cart-main.mjs` に写し、先頭に import の1行を足す
+- default と名前付きを一緒に import するときは、`import formatYen, { subtotal, withTax } from './cart.mjs';` と書きます（default の名前は `{ }` の外、名前付きは `{ }` の中）
+
+ヒント3（骨組み）:
+
+```js
+// cart.mjs
+export function subtotal(items) {
+  /* cart-all.mjs と同じ */
+}
+export function withTax(amount, rate = 0.1) {
+  /* cart-all.mjs と同じ */
+}
+/* ? */ function formatYen(n) {
+  /* cart-all.mjs と同じ */
+}
+```
+
+```js
+// cart-main.mjs
+import /* ? */ from './cart.mjs';
+
+const items = [ /* cart-all.mjs と同じ */ ];
+const sub = subtotal(items);
+console.log('小計:', formatYen(sub));
+/* 残りの2行 */
+```
 
 ### 問題2 CommonJS で書き直す
 
@@ -70,7 +111,21 @@ $ node --test cart-cjs.test.mjs
 ℹ fail 0
 ```
 
-ヒント: 関数の中身は問題1と同じです。違うのは、`export` を書かずに、最後に `module.exports` に入れることだけです（本文3節）。
+書く前は、5個のテストのうち3個が失敗します。
+
+ヒント1（使うもの）: 本文3節の `module.exports`。ES Modules から読んだときの動きは本文4.2節。
+
+ヒント2（手順）: 関数の中身は問題1と同じです。違うのは、関数の前に `export` を書かず、ファイルの最後で `module.exports` にオブジェクトを入れることだけです。`{ subtotal, withTax, formatYen }` は `{ subtotal: subtotal, withTax: withTax, formatYen: formatYen }` の省略です（プロパティの名前と変数の名前が同じなら、片方を省ける書き方）。
+
+ヒント3（骨組み）:
+
+```js
+function subtotal(items) { /* 問題1と同じ */ }
+function withTax(amount, rate = 0.1) { /* 問題1と同じ */ }
+function formatYen(n) { /* 問題1と同じ */ }
+
+module.exports = /* ? */;
+```
 
 ### 問題3 npm scripts を書く
 
@@ -99,10 +154,29 @@ $ bash check-scripts.sh
 すべて成功しました
 ```
 
-ヒント:
-- `"scripts": { "start": "node hello.mjs", "greet": "..." }` のように、`"名前": "コマンド"` をカンマで区切って並べます。最後の項目の後ろには、カンマを付けません（JSON の決まり）。
-- `echo 文字` は、文字を表示するコマンドです。`&&` は「前のコマンドが成功したら、次のコマンドを実行する」という意味です。
-- `npm run check` の中の `npm test` でも、`pretest` は自動で実行されます。
+ヒント1（使うもの）: 本文6節の `scripts` と、本文10.1節（`npm run`、`pre` の付いた名前）。
+
+ヒント2（手順）:
+
+- `"scripts": { "start": "node hello.mjs", "greet": "..." }` のように、`"名前": "コマンド"` をカンマで区切って並べます。最後の項目の後ろには、カンマを付けません（JSON の決まり。付けると `npm` が `JSON.parse` のエラーで止まります）
+- `echo 文字` は、文字を表示するコマンドです。`&&` は「前のコマンドが成功したら、次のコマンドを実行する」という意味です
+- `npm run check` の中の `npm test` でも、`pretest` は自動で実行されます
+
+ヒント3（骨組み）:
+
+```json
+{
+  "scripts": {
+    "start": "node hello.mjs",
+    "greet": /* ? */,
+    "test": /* ? */,
+    "pretest": /* ? */,
+    "check": /* ? */
+  }
+}
+```
+
+（JSON にはコメントを書けません。`/* ? */` の所を、`"…"` の文字列に置き換えてください。）
 
 ### 問題4 循環する import を予想する（調べる問題）
 
@@ -122,6 +196,16 @@ $ node cycle-cjs/main.cjs
 3. CommonJS 版で、`b.cjs` が受け取った `a` は空のオブジェクトだった。なぜか。また、最後の `main:` の行では、なぜ正しい値が表示されるのか
 4. CommonJS 版の最後に出る警告は、何を教えてくれているのか
 5. 循環を無くすには、どう直せばよいか（一般的な方法を1つ）
+
+答えるときの手がかりです。
+
+| 問い | 手がかり |
+| --- | --- |
+| 1 | 本文2.1節「import はファイルの先頭に書いたのと同じ」。`main.mjs` → `a.mjs` → `b.mjs` の順に import をたどり、**一番奥から**評価されることを、表示の順番と比べる |
+| 2 | 第11章2節の「巻き上げ」と「TDZ（宣言の行より前で使うと `ReferenceError`）」。`function` と `const` と `var` で、宣言の行より前に使ったときの動きが違う |
+| 3 | 本文3節「`require` は、その場でファイルを実行して `module.exports` を返す」。`b.cjs` が `a.cjs` を require した時点で、`a.cjs` は何行目まで実行されているか |
+| 4 | 警告の英語 `Accessing non-existent property 'getB' of module exports inside circular dependency` を、単語ごとに訳す（non-existent = 存在しない、property = プロパティ、circular dependency = 循環する依存） |
+| 5 | `a` と `b` がお互いに使っている部分を、別のファイルに移したらどうなるか |
 
 ---
 
@@ -326,8 +410,67 @@ $ cd ..
 
 [packages/site.mjs](packages/site.mjs) の2つの関数を、tldts を使って完成させてください。
 
-- `registrableDomain(url)`: URL の登録できるドメイン。IP アドレスと `localhost` は、ホスト名そのもの（IPv6 は `[` `]` を外す）。URL として読めなければ `TypeError`
-- `sameSite(a, b)`: スキームと登録できるドメインが同じなら `true`
+**使うもの**: この問題で初めて使う関数です。`node -p` で試せます（`packages` フォルダで。`-p` は式を1つ評価して表示する。第1部 第2章）。
+
+| 書き方 | 何をするか | 例 → 結果 |
+| --- | --- | --- |
+| `import { getDomain } from 'tldts';` | tldts から `getDomain` を名前付きで読む | — |
+| `getDomain(ホスト名)` | ホスト名の**登録できるドメイン**（お金を払って登録する単位。`www.example.co.jp` なら `example.co.jp`）を返す。IP アドレスや `localhost` には登録できるドメインが無いので `null` | `getDomain('www.example.com')` → `'example.com'`、`getDomain('127.0.0.1')` → `null` |
+| `getDomain(ホスト名, { allowPrivateDomains: true })` | 会社が自分で登録した接尾辞（`github.io` など。問い1で調べる）も、`.com` と同じ扱いにする | `getDomain('alice.github.io')` → `'github.io'`、オプション付きなら → `'alice.github.io'` |
+| `new URL(文字列).hostname` | URL のホスト名（小文字にそろう。ポートは含まない）。IPv6 は `[` `]` 付き。URL として読めなければ `TypeError` を投げる（第2部 第9章） | `new URL('https://EXAMPLE.org').hostname` → `'example.org'`、`new URL('http://[::1]:3000/').hostname` → `'[::1]'` |
+| `new URL(文字列).protocol` | スキーム（`:` 付き） | `new URL('https://a.example.com').protocol` → `'https:'` |
+
+**関数 `registrableDomain(url)`**
+
+| 項目 | 内容 |
+| --- | --- |
+| 引数 `url` | URL の文字列 |
+| 戻り値 | 登録できるドメインの文字列。登録できるドメインが無いもの（IP アドレス・`localhost`）は、ホスト名そのもの。IPv6 は `[` `]` を外す |
+| エラー | URL として読めなければ `TypeError`（`new URL` が投げるものをそのまま外に出せばよい） |
+
+| 呼び出し | 戻り値 |
+| --- | --- |
+| `registrableDomain('https://shop.example.co.jp:8443/')` | `'example.co.jp'` |
+| `registrableDomain('https://alice.github.io/')` | `'alice.github.io'`（`github.io` は「会社が登録した接尾辞」なので、`alice.github.io` が1つのサイト） |
+| `registrableDomain('http://[::1]:3000/')` | `'::1'` |
+| `registrableDomain('http://localhost:5010/')` | `'localhost'` |
+| `registrableDomain('example.com')` | `TypeError`（`https://` が無いので URL として読めない） |
+
+**関数 `sameSite(a, b)`**
+
+| 項目 | 内容 |
+| --- | --- |
+| 引数 `a`・`b` | URL の文字列 |
+| 戻り値 | スキーム（`protocol`）が同じで、`registrableDomain` も同じなら `true`。ポートとサブドメインの違いは見ない |
+
+| 呼び出し | 戻り値 |
+| --- | --- |
+| `sameSite('https://a.example.com', 'https://b.example.com:8443/x')` | `true` |
+| `sameSite('http://example.com', 'https://example.com')` | `false`（スキームが違う） |
+| `sameSite('https://alice.github.io/', 'https://bob.github.io/')` | `false` |
+
+ヒント1（使うもの）: 上の表の `new URL(…).hostname`・`.protocol`、`getDomain(…, { allowPrivateDomains: true })`、`??`（`null` のときに別の値を使う。第11章6.3節）、`replace`（第11章10.5節）。
+
+ヒント2（手順）:
+
+- `registrableDomain`: `new URL(url)` からホスト名を取り出す → `[` と `]` を外す（`hostname.replace(/^\[|\]$/g, '')`。`^\[` は先頭の `[`、`\]$` は最後の `]`、`g` で両方）→ `getDomain` に渡す → `null` ならホスト名を返す
+- `sameSite`: 2つの URL の `protocol` を比べ、`registrableDomain` どうしも比べ、両方同じなら `true`
+
+ヒント3（骨組み）:
+
+```js
+import { getDomain } from 'tldts';
+
+export function registrableDomain(url) {
+  const { hostname } = new URL(url);
+  const host = hostname.replace(/^\[|\]$/g, '');
+  return getDomain(host, /* ? */) ?? /* ? */;
+}
+
+export function sameSite(a, b) {
+  return new URL(a).protocol === /* ? */ && registrableDomain(a) === /* ? */;
+}
+```
 
 テストは、この `exercises` フォルダで実行します。テストは `packages/site.mjs` を読み込みます。
 
@@ -337,13 +480,15 @@ $ node --test site.test.mjs
 ℹ fail 0
 ```
 
+書く前は、6個のテストがすべて失敗します。
+
 `site.mjs` の中の `import ... from 'tldts'` は、テストのファイルの場所（`exercises`）ではなく、`site.mjs` のある `packages` から `node_modules` を探します（本文5.2節）。
 
 できたら、次の問いに答えてください。
 
-1. tldts の `getDomain('alice.github.io')` を、オプション無しで呼ぶと何が返るか。テストの「github.io」の項目を通すには何が必要だったか。その違いは、Public Suffix List のどの部分の違いか（tldts の README と、https://publicsuffix.org/list/ を見る）
-2. 第2部 第9章の練習問題6で自分で作った `sameSite`（Public Suffix List のごく一部だけを持つもの）は、`https://www.city.kawasaki.jp` と `https://www.kawasaki.jp` をどう判定しそうか。tldts ではどうか。どちらが正しいか
-3. tldts のバージョンを上げずに1年使い続けると、どんな問題が起きうるか。それに気付くには、どのコマンドを使うか
+1. tldts の `getDomain('alice.github.io')` を、オプション無しで呼ぶと何が返るか。テストの「github.io」の項目を通すには何が必要だったか。その違いは、Public Suffix List のどの部分の違いか（手がかり: https://publicsuffix.org/list/public_suffix_list.dat をブラウザで開き、`⌘ + F` で `===BEGIN PRIVATE DOMAINS===` と `github.io` を探す。その行より上と下で、何が違うか）
+2. 第2部 第9章の練習問題6で自分で作った `sameSite`（Public Suffix List のごく一部だけを持つもの）は、`https://www.city.kawasaki.jp` と `https://www.kawasaki.jp` をどう判定しそうか。tldts ではどうか。どちらが正しいか（手がかり: 上の一覧で `kawasaki.jp` を探すと、`*.kawasaki.jp`（その下の名前は、すべて接尾辞）と `!city.kawasaki.jp`（ただし city は例外）の2行がある。`node -p "require('tldts').getDomain('www.city.kawasaki.jp')"` でも確かめる）
+3. tldts のバージョンを上げずに1年使い続けると、どんな問題が起きうるか。それに気付くには、どのコマンドを使うか（手がかり: Public Suffix List は今も行が増え続けている。本文12.3節と、問題7の `npm outdated`）
 
 ### 問題7 依存関係を調べ、危険に気付く（調べる問題）
 
@@ -364,6 +509,18 @@ $ npm install
 5. **脆弱性**: `npm audit` は何を報告するか。`npm audit fix`（`--force` なし）で直らないのはなぜか。どう直すのが安全か
 6. **食い違い**: `package.json` の `dependencies` に `"kleur": "^4.1.0"` を手で書き足し、`npm install` をせずに `npm ci` を実行すると、どうなるか。それが CI で役に立つのはなぜか（試した後、書き足した行は消してください）
 7. **古さ**: `npm outdated` は何を表示するか。終了コードは何か（`echo $?`）
+
+答えるときの手がかりです。
+
+| 問い | 手がかり |
+| --- | --- |
+| 1 | 本文12.2節（install スクリプトは、入れたときに自動で動くプログラム）。`ls` で `POSTINSTALL-RAN.txt` があるかを見る。`--ignore-scripts` は「スクリプトを動かさない」、`--strict-allow-scripts` は「許可していないスクリプトがあればエラーで止める」 |
+| 2 | `npm install-scripts approve` の後で `cat package.json` し、増えた項目を探す。チームの全員が同じ許可で `npm ci` できるかを考える |
+| 3 | 本文7.2節の「入れ子」。`npm explain ms` の出力の `from` の行が、だれがどの範囲で `ms` を必要としているかを表す |
+| 4 | 本文9節の `resolved`（どこから取ったか）と `integrity`（中身のハッシュ） |
+| 5 | `npm audit fix` は、`package.json` に書いた範囲の中でしか版を変えません。`"minimist": "1.2.5"` は範囲か、ちょうどその版か（本文8.1節の表の1行目）。直った版は `npm view minimist versions` で調べられる |
+| 6 | 本文9節の表の `npm ci` の行（「食い違っていたらエラーで止まる」） |
+| 7 | `npm outdated` の表の `Current`（今入っている版）・`Wanted`（範囲の中で一番新しい版）・`Latest`（一番新しい版）の列。終了コードは、古いものがあると 1 |
 
 最後に、自分がこれから npm でパッケージを入れるときに「入れる前に確かめること」を、5つ以上の箇条書きにまとめてください。
 
@@ -677,8 +834,41 @@ $ bash check-kana-lib.sh
 すべて成功しました
 ```
 
-直す前は、7個すべてが失敗します。
+直す前は、7個のうち6個が失敗します（3 の「`.env` が入らない」は、`.env` がまだ無いので通ります）。
 
-ヒント: `test/kana.test.mjs` は、パッケージの中から自分の名前（`kana-lib`）で import しています。これは**自己参照**と呼ばれ、`package.json` に `exports` があるときだけ使えます。
+ヒント1（使うもの）: 要件と、`package.json` の項目の対応です（本文5.3節 `exports`、5.4節 `imports`、6節の表）。
+
+| 要件 | 使う項目 | 本文 |
+| --- | --- | --- |
+| 入り口を決め、それ以外を隠す | `exports`（`"."` が `'kana-lib'`、`"./romaji"` が `'kana-lib/romaji'`） | 5.3節 |
+| `#table` で読む | `imports` | 5.4節 |
+| 入るファイルを決める | `files`（入れるものの一覧。`README.md`・`LICENSE`・`package.json` は書かなくても必ず入る） | 6節 |
+| 動く Node.js を書く | `engines` | 6節 |
+| 古い入り口 | `main` は、`exports` があれば使われないので消してよい | 5.3節 |
+
+ヒント2（手順）:
+
+- `test/kana.test.mjs` は、パッケージの中から自分の名前（`kana-lib`）で import しています。これは**自己参照**と呼ばれ、`package.json` に `exports` があるときだけ使えます。まず `exports` を書き、`npm test` の失敗が減ることを確かめる
+- `exports` に書いたものしか外から読めないので、`"./package.json": "./package.json"` も書く
+- `src/index.mjs` と `src/romaji.mjs` の `from './internal/table.mjs'` を `from '#table'` に変え、`imports` に `"#table"` の行を書く
+- `files` は `["src/**/*.mjs"]`（`**` はどの深さのフォルダでも、の意味）。`npm pack --dry-run` で一覧を見直す。`notes/` が消えていれば正しい（後で `.env` のような秘密のファイルを置いても、`files` に無いので入りません）
+- `engines` は `{ "node": ">=22.12.0" }`
+
+ヒント3（骨組み）: `package.json` に足す部分です（`main` の行は消す）。
+
+```json
+  "exports": {
+    ".": "./src/index.mjs",
+    "./romaji": /* ? */,
+    "./package.json": "./package.json"
+  },
+  "imports": {
+    "#table": /* ? */
+  },
+  "files": [/* ? */],
+  "engines": {
+    "node": /* ? */
+  },
+```
 
 考えてみよう: パッケージに入れるファイルを決める方法には、入れるものを書く `files`（許可リスト）と、入れないものを書く `.npmignore`（拒否リスト）があります。`.env` のような秘密の情報を守るには、どちらが安全でしょうか。
