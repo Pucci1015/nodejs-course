@@ -1,4 +1,4 @@
-// 練習問題7 用: deep.mjs の deepEqual と setIn のテスト
+// 練習問題9 用: deep.mjs の deepEqual と setIn のテスト
 // 使い方: node --test deep.test.mjs
 //   模範解答を試す: MODULE=../solutions/deep.mjs node --test deep.test.mjs
 import { test } from 'node:test';

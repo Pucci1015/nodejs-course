@@ -7,11 +7,13 @@
 | [counter.mjs](counter.mjs) | 問題1: `start` と `step` を指定できるカウンタ |
 | [tasks.mjs](tasks.mjs) | 問題2: タスクの集計 |
 | [receipt.mjs](receipt.mjs) | 問題3: コピーし忘れを直したレシート |
-| [stopwatch.mjs](stopwatch.mjs) | 問題5: `this` の問題を直したストップウォッチ |
-| [log-summary.mjs](log-summary.mjs) | 問題6: アクセスログの集計（`node log-summary.mjs ログ` でも動く） |
-| [deep.mjs](deep.mjs) | 問題7: `deepEqual` と `setIn` |
-| [functions.mjs](functions.mjs) | 問題8: `once`・`memoize`・`debounce`・`pipe` |
-| [lru.mjs](lru.mjs) | 問題9: `LRUCache` |
+| [regex-basics.mjs](regex-basics.mjs) | 問題5: 正規表現で確かめる・取り出す・分ける |
+| [regex-tools.mjs](regex-tools.mjs) | 問題6: `matchAll`・関数で置き換える `replace`・`new RegExp` |
+| [stopwatch.mjs](stopwatch.mjs) | 問題7: `this` の問題を直したストップウォッチ |
+| [log-summary.mjs](log-summary.mjs) | 問題8: アクセスログの集計（`node log-summary.mjs ログ` でも動く） |
+| [deep.mjs](deep.mjs) | 問題9: `deepEqual` と `setIn` |
+| [functions.mjs](functions.mjs) | 問題10: `once`・`memoize`・`debounce`・`pipe` |
+| [lru.mjs](lru.mjs) | 問題11: `LRUCache` |
 
 模範解答のテストは、`~/dev/part03/ch11-js-refresher/exercises` で次のように実行できます。`MODULE=ファイル` を前に付けると、テストが読み込むファイルを、自分のものから模範解答に切り替えられます。
 
@@ -19,6 +21,8 @@
 $ MODULE=../solutions/counter.mjs node --test counter.test.mjs
 $ MODULE=../solutions/tasks.mjs node --test tasks.test.mjs
 $ MODULE=../solutions/receipt.mjs node --test receipt.test.mjs
+$ MODULE=../solutions/regex-basics.mjs node --test regex-basics.test.mjs
+$ MODULE=../solutions/regex-tools.mjs node --test regex-tools.test.mjs
 $ MODULE=../solutions/stopwatch.mjs node --test stopwatch.test.mjs
 $ MODULE=../solutions/log-summary.mjs node --test log-summary.test.mjs
 $ MODULE=../solutions/deep.mjs node --test deep.test.mjs
@@ -172,7 +176,72 @@ $ node predict.mjs
 
 > 利用者の入力をキーにしてオブジェクトに書き込むと、`__proto__` というキーでプロトタイプそのものを書き換えられてしまう問題（**プロトタイプ汚染**）もあります（第10部 第55章）。
 
-## 問題5 this のバグを直す
+## 問題5 正規表現で、形を確かめて取り出す
+
+```js
+export function isPositiveInt(text) {
+  return /^[1-9]\d*$/.test(text); // 1文字目は 1〜9、後は数字が0個以上
+}
+
+export function isPostalCode(text) {
+  return /^\d{3}-?\d{4}$/.test(text); // -? で「ハイフンは0個か1個」
+}
+
+const TIME = /^(?<hour>\d{2}):(?<minute>\d{2})$/;
+
+export function parseTime(text) {
+  const m = text.match(TIME);
+  if (m === null) return null; // 形が違う
+  const hour = Number(m.groups.hour);
+  const minute = Number(m.groups.minute);
+  if (hour > 23 || minute > 59) return null; // 範囲は、数にしてから比べる方が読みやすい
+  return { hour, minute };
+}
+
+export function words(text) {
+  const trimmed = text.trim();
+  if (trimmed === '') return []; // ''.split(/\s+/) は [''] になってしまう
+  return trimmed.split(/\s+/);
+}
+```
+
+- どれも、`^` と `$` を忘れると、`'12a'` や `'〒123-4567'` のような余計な文字の付いた入力が通ります。テストの「false になるもの」の多くは、これを確かめています。
+- `isPositiveInt` を `Number(text) >= 1` で書くと、`' 3'`（3）や `'1e2'`（100）が通ってしまいます。数にする前に、文字列のまま形を確かめるのが大事です（第16章3.2節で、コマンドの引数をこの形で確かめます）。
+- `parseTime` の範囲も、正規表現で `/^([01]\d|2[0-3]):[0-5]\d$/` と書けます（別解）。ただ、読んで意味が分かるのは、数にしてから比べる方です。
+- `words` は、正規表現を使わずに `text.split(' ')` だと、続いた空白で `''` が混ざり、タブや改行で分けられません。前後の空白が残ると、`split` の結果の最初か最後に `''` が入ります。
+
+## 問題6 正規表現で、全部を探して置き換える
+
+```js
+export function hashtags(text) {
+  const names = [];
+  for (const m of text.matchAll(/#([^\s#、。]+)/g)) {
+    // m[0] は '#買い物'、m[1] はグループに合った '買い物'
+    if (!names.includes(m[1])) names.push(m[1]); // 2回目からは足さない
+  }
+  return names;
+}
+
+export function japaneseDates(text) {
+  return text.replace(/(\d{4})-(\d{2})-(\d{2})/g, (all, y, m, d) => `${y}年${Number(m)}月${Number(d)}日`);
+}
+
+export function highlight(text, word) {
+  if (word === '') return text; // 空の正規表現は、すべての文字の間に合ってしまう
+  const re = new RegExp(RegExp.escape(word), 'gi'); // 記号そのものとして、大文字と小文字を区別せず、全部
+  return text.replace(re, (found) => `【${found}】`); // 合った部分（元の書き方）をそのまま囲む
+}
+```
+
+- `hashtags` の `[^\s#、。]+` は「空白・`#`・`、`・`。` 以外の文字が1つ以上」です。`+` なので、`#` だけのもの（後ろに名前が無い）には合いません。`#趣味#旅行` は、1つ目の名前が2つ目の `#` の手前で終わるので、2つに分かれます。
+- `matchAll` の代わりに `text.match(/#[^\s#、。]+/g)` で `'#買い物'` の配列を取り、`map((t) => t.slice(1))` で `#` を外す書き方もあります（別解。合わなければ `null` が返るので、`?? []` が要ります）。
+- 同じものを1回だけにするのは、`[...new Set(配列)]` でも書けます（`Set` は入れた順を保ちます。7.3節）。
+- `japaneseDates` の関数の1つ目の引数 `all` は、合った部分の全体（`'2026-11-04'`）です。使わなくても、2つ目からのグループを受け取るために書きます。`'$1年$2月$3日'` の形では、先頭の `0` を取れません。
+- `highlight` で `RegExp.escape` を使わないと、`'1+1'` は「`1` が1回以上、その後に `1`」という意味になり、`'11'` に合ってしまいます。`'(a)'` は、グループとして解釈されて `a` だけに合います。`'v1.0'` は `'v1x0'` にも合います。
+- 囲む中身を `word` ではなく、関数の引数 `found`（合った部分）にしているのは、`i` で大文字と小文字を区別せずに探したからです。`word` で囲むと、`'NODE'` が `'【node】'` に変わってしまいます。
+- `RegExp.escape` は Node.js 24 から使えます。それより古い Node.js では、`word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')` で、特別な記号の前に `\` を付けていました（`$&` は「合った部分」）。
+
+## 問題7 this のバグを直す
 
 ### 1. 3つの問題
 
@@ -203,7 +272,7 @@ elapsed 0 timer.elapsed NaN
 | `bind` | `keyboard.on('l', this.lap.bind(this))` | 短い | アロー関数と同じく、毎回新しい関数になる |
 | クラスのフィールドにアロー関数 | `lap = () => { this.laps.push(this.elapsed); };` | どこに渡しても `this` が固定される。同じ関数なので `removeListener` しやすい | インスタンスごとに関数が作られる（プロトタイプで共有されない）。継承した子のクラスで `super.lap()` が使えない |
 
-## 問題6 配列のメソッドでアクセスログを集計する
+## 問題8 配列のメソッドでアクセスログを集計する
 
 [log-summary.mjs](log-summary.mjs) を見てください。ファイルを渡すと、そのまま集計できます。
 
@@ -231,7 +300,7 @@ $ node log-summary.mjs ../exercises/access.log     # solutions フォルダで
 
 ポイント:
 
-- 正規表現の**名前付きのグループ**（`(?<status>\d{3})`）を使うと、`match.groups.status` で取り出せて、何番目のグループかを数えなくて済みます。
+- 1行を、正規表現の**名前付きのグループ**（`(?<status>\d{3})`。本文10.4節）で分けています。`match.groups.status` で取り出せて、何番目のグループかを数えなくて済みます。`\S+` は「空白以外が1つ以上」、`\[`・`\/` は記号そのもの、`(?<bytes>\d+|-)` は「数字の並びか `-`」です（10.2・10.3節）。長い正規表現は、[log-summary.mjs](log-summary.mjs) のように上に1行の例をコメントで書いておくと、後で読めます。
 - 時刻は `+0900` を `+09:00` に直して、ISO 8601 の形の文字列から `Date` を作っています。`new Date(2026, 10, 4, 9, 3, 15)` のように数で作ると、**Mac のタイムゾーン**で解釈されてしまい、他のタイムゾーンの Mac やサーバで結果が変わります（月が 0 始まりなのも間違いやすい点です）。
 - 「キーごとに数える」処理を `countBy` という小さな関数にまとめ、4回使い回しています。
 - `toSorted` を使うので、途中で作った配列も、引数の配列も書き換えません。
@@ -247,7 +316,7 @@ $ node log-summary.mjs ../exercises/access.log     # solutions フォルダで
 
 単純な合計なら `reduce`、複雑な処理なら `for...of` のほうが読みやすいことも多いので、読みやすさで選びます。
 
-## 問題7 深い比較と、イミュータブルな更新
+## 問題9 深い比較と、イミュータブルな更新
 
 [deep.mjs](deep.mjs) を見てください。
 
@@ -261,7 +330,7 @@ $ node log-summary.mjs ../exercises/access.log     # solutions フォルダで
 
 **2.** `assert.deepStrictEqual(0, -0)` は**失敗**します（`Object.is` で比べるため）。このほかにも、`deepStrictEqual` は `Symbol` のキー、`Error` の `message`、ボックス化された値（数値などをオブジェクトで包んだもの。`new Number(1)`）なども比べます。テストで使う比較の規則が、自分のコードの比較の規則と同じとは限らないので、境目の値（`-0`、`NaN`、`undefined` のキー）は確かめておきます。
 
-## 問題8 クロージャで関数の部品を作る
+## 問題10 クロージャで関数の部品を作る
 
 [functions.mjs](functions.mjs) を見てください。
 
@@ -285,7 +354,7 @@ $ node log-summary.mjs ../exercises/access.log     # solutions フォルダで
 
 引数の種類が決まっているなら、`key` の関数を自分で書くのが確実です。
 
-## 問題9 LRU キャッシュのクラスを作る
+## 問題11 LRU キャッシュのクラスを作る
 
 [lru.mjs](lru.mjs) を見てください。
 

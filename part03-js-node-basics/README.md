@@ -5,7 +5,7 @@
 
 | 章 | 内容 | 目安 |
 | --- | --- | --- |
-| [第11章 JavaScript 再入門](ch11-js-refresher/README.md) | 値と型、スコープとクロージャ、`this`、プロトタイプとクラス、分割代入・`?.`・`??`、配列のメソッド、参照とコピー、エラー処理 | 4〜5時間 |
+| [第11章 JavaScript 再入門](ch11-js-refresher/README.md) | 値と型、スコープとクロージャ、`this`、プロトタイプとクラス、分割代入・`?.`・`??`、配列のメソッド、参照とコピー、エラー処理、正規表現 | 5〜6時間 |
 | [第12章 非同期処理](ch12-async/README.md) | コールバック → Promise → async/await、失敗を取りこぼさない、直列と並行、`Promise.all`・`allSettled`・`race`・`any`、ループと `await`、`AbortSignal` | 4〜5時間 |
 | [第13章 イベントループ](ch13-event-loop/README.md) | タスクとマイクロタスク、イベントループのフェーズ、libuv のスレッドプール、イベントループを止める処理と止めない方法、Worker、遅れの測定、プロセスの終わり方 | 4〜5時間 |
 | [第14章 モジュールとパッケージ管理](ch14-modules-npm/README.md) | ES Modules と CommonJS、モジュールの解決（`exports`・`imports`）、`package.json`、semver、ロックファイルと `npm ci`、npm scripts、依存パッケージの危険 | 4〜5時間 |
@@ -44,7 +44,7 @@
 
 ## 第3部で作るもの
 
-- once・memoize・debounce、アクセスログの集計、LRU キャッシュ、深い比較とイミュータブルな更新（第11章）
+- 正規表現の小さな関数、once・memoize・debounce、アクセスログの集計、LRU キャッシュ、深い比較とイミュータブルな更新（第11章）
 - 再試行・上限付きの並行・まとめて取得する関数（第12章）
 - 重い処理を分割・Worker に逃がすサーバ、イベントループの遅れの監視（第13章）
 - semver の範囲の判定、Shift_JIS の変換、`exports` を書いたパッケージ（第14章）

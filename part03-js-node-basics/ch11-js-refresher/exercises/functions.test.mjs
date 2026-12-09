@@ -1,4 +1,4 @@
-// 練習問題8 用: functions.mjs の once・memoize・debounce・pipe のテスト
+// 練習問題10 用: functions.mjs の once・memoize・debounce・pipe のテスト
 // 使い方: node --test functions.test.mjs
 //   模範解答を試す: MODULE=../solutions/functions.mjs node --test functions.test.mjs
 import { test } from 'node:test';

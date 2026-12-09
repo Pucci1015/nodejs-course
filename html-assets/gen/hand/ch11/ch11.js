@@ -26,7 +26,7 @@ const GLOSSARY = [
     more: 'プリミティブは書き換えられません。<code>s.toUpperCase()</code> は、元の文字列を変えずに新しい文字列を返します。' },
   { id: 'symbol', term: 'シンボル', en: 'Symbol', match: ['シンボル'], ref: '#s1-2', refLabel: '1.2節',
     short: '<code>Symbol(\'id\')</code> で作る値。作るたびに、ほかのどの値とも等しくない値になる。',
-    more: 'ほかのコードのプロパティと名前がぶつからないキーに使います。<code>Symbol.iterator</code> のように、言語が決めた特別なキーもあります（練習問題9）。' },
+    more: 'ほかのコードのプロパティと名前がぶつからないキーに使います。<code>Symbol.iterator</code> のように、言語が決めた特別なキーもあります（練習問題11）。' },
   { id: 'float', term: '浮動小数点数', en: 'floating-point number', match: ['浮動小数点数'], ref: '#s1-3', refLabel: '1.3節',
     short: '数を「有効数字 × 2 の何乗」の形で持つ表し方。大きい数も小さい数も表せるが、多くの小数は近い値でしか持てない。',
     more: '<code>0.1</code> は2進数では割り切れないので、少しずれた値で持っています。そのため <code>0.1 + 0.2</code> は <code>0.30000000000000004</code> になります。Python の <code>float</code> も同じです。' },
@@ -94,6 +94,18 @@ const GLOSSARY = [
     short: 'エラーが起きたとき、どの関数のどの行から呼ばれていたかの記録。<code>err.stack</code> で読める。' },
   { id: 'cause', term: 'cause', en: 'error cause', match: [], mark: false, ref: '#s9-2', refLabel: '9.2節',
     short: 'エラーに「元のエラー」をつなげておく項目。<code>new Error(msg, { cause: err })</code>。Python の <code>raise ... from err</code>。' },
+  { id: 'regex', term: '正規表現', en: 'regular expression', match: ['正規表現'], ref: '#s10', refLabel: '10節',
+    short: '「文字列の形」を書く小さな言語。<code>/^\\d+$/</code> のように <code>/</code> で囲んで書き、形に合うかを調べる・合った所を取り出す・置き換えるのに使う。',
+    more: '書き方は Python の <code>re</code> モジュールとほとんど同じです。' },
+  { id: 'rx-group', term: 'グループ', en: 'capturing group', match: ['グループ'], ref: '#s10-4', refLabel: '10.4節',
+    short: '正規表現の中の <code>(…)</code>。合った部分を <code>m[1]</code> のように後で取り出せる。<code>(?&lt;名前&gt;…)</code> にすると <code>m.groups.名前</code> で取り出せる。',
+    more: '取り出さずにまとめるだけなら <code>(?:…)</code> です。' },
+  { id: 'rx-flag', term: 'フラグ', en: 'flag', match: ['フラグ'], ref: '#s10-6', refLabel: '10.6節',
+    short: '正規表現の最後の <code>/</code> の後に付ける文字。<code>g</code>（全部）、<code>i</code>（大文字と小文字を区別しない）、<code>u</code>（Unicode）など。' },
+  { id: 'lastindex', term: 'lastIndex', en: 'lastIndex', match: ['lastIndex'], ref: '#s10-6', refLabel: '10.6節',
+    short: '<code>g</code> の付いた正規表現が覚えている「次はどこから探すか」。<code>test</code> を繰り返すと前の結果が残る。' },
+  { id: 'backtrack', term: 'バックトラック', en: 'backtracking', match: ['バックトラック'], ref: '#s10-8', refLabel: '10.8節',
+    short: '正規表現のエンジンが、合わなかったときに戻って別の合わせ方を試すこと。書き方によっては回数が爆発する（第13章の ReDoS）。' },
   { id: 'eslint', term: 'ESLint', en: 'ESLint', match: ['ESLint'], ref: '#s1-4', refLabel: '1.4節',
     short: 'JavaScript のコードを読んで、間違いやすい書き方を見つける道具（第1部 第4章）。' },
   { id: 'node-test', term: 'node --test', en: 'Node.js test runner', match: ['node --test'], ref: '#exercises', refLabel: '練習問題',
@@ -376,4 +388,49 @@ JsLab.setup();
   }
   reset(); draw();
 })();
+/* ------------------------------------------------------------ 10.6 正規表現が合う所に色を付ける */
+(() => {
+  const src = $('#rx-src'), flags = $('#rx-flags'), text = $('#rx-text');
+  if (!src) return;
+  const view = $('#rx-view'), out = $('#rx-out');
+  const line = (cmd, res, ng = false) => `<li class="${ng ? 'ng' : ''}"><code>&gt; ${esc(cmd)}</code><br><code class="rx-res">${esc(res)}</code></li>`;
+  function draw() {
+    const s = text.value;
+    const lit = `/${src.value}/${flags.value}`;
+    let re;
+    try {
+      re = new RegExp(src.value, flags.value);
+    } catch (err) {
+      view.innerHTML = `<span class="muted">${esc(s)}</span>`;
+      out.innerHTML = line(`new RegExp(${JsLab.inspect(src.value)}${flags.value ? `, ${JsLab.inspect(flags.value)}` : ''})`, `Uncaught ${err.name}: ${err.message}`, true);
+      return;
+    }
+    // 合った所: g なら全部、無ければ最初の1つ（match と同じ）
+    const found = re.global ? [...s.matchAll(re)] : [s.match(re)].filter(Boolean);
+    let html = '', pos = 0;
+    for (const m of found) {
+      if (m[0] === '') continue; // 長さ 0 の一致は色を付けない
+      html += esc(s.slice(pos, m.index)) + `<mark class="rx-hit">${esc(m[0])}</mark>`;
+      pos = m.index + m[0].length;
+    }
+    html += esc(s.slice(pos));
+    view.innerHTML = html || '<span class="muted">（空の文字列）</span>';
+    const lines = [];
+    lines.push(line(`${lit}.test(text)`, JsLab.inspect(new RegExp(re.source, re.flags).test(s))));
+    lines.push(line('text.match(' + lit + ')', JsLab.inspect(s.match(new RegExp(re.source, re.flags)))));
+    if (re.global) lines.push(line(`[...text.matchAll(${lit})]`, JsLab.inspect([...s.matchAll(new RegExp(re.source, re.flags))])));
+    out.innerHTML = lines.join('');
+  }
+  for (const el of [src, flags, text]) el.addEventListener('input', draw);
+  $('#rx-presets').addEventListener('click', (e) => {
+    const b = e.target.closest('button');
+    if (!b) return;
+    src.value = b.dataset.src;
+    flags.value = b.dataset.flags;
+    text.value = b.dataset.text;
+    draw();
+  });
+  draw();
+})();
+
 })();
