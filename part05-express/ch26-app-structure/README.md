@@ -214,6 +214,22 @@ $ node service-split.mjs
 間違い: title は 1〜100 文字です
 ```
 
+**なぜこの出力になるか**:
+
+- 1行目: `create('  牛乳を買う ')` は `trim()` で `'牛乳を買う'` にし、`now()`（いつも 2026-11-09T09:00:00Z を返す関数）の `toISOString()` を `createdAt` にして、`repo.insert` に渡しました。`insert` が `id: 1` を足して返したものです。
+- 2行目: `get(1)` は `repo.findById(1)` で、さっき入れた行をそのまま返しました。
+- 3行目: `'   '` は `trim()` で `''` になるので、サービスが `Error` を投げ、`catch` で文を出しました。
+
+| 書き方 | 何をするか | 例 → 結果 |
+| --- | --- | --- |
+| `function createX({ repo, now }) { return { … } }` | 使うものを引数（オブジェクト）で受け取り、それを覚えたメソッドの入ったオブジェクトを返す（クロージャ。第11章） | `createTaskService({ repo, now })` → `{ create, get }` |
+| `now: () => new Date('2026-11-09T09:00:00Z')` | 呼ぶたびに同じ時刻を返す「止まった時計」 | `now().toISOString()` → `'2026-11-09T09:00:00.000Z'` |
+| `{ id: nextId++, ...task }` | `task` の項目をコピーし、`id` を足した新しいオブジェクト | `{ id: 1, title: '…', createdAt: '…' }` |
+| `rows.get(id) ?? null` | 無ければ `undefined` の代わりに `null` を返す | `findById(9)` → `null` |
+| `new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Tokyo', year: 'numeric', month: '2-digit', day: '2-digit' }).format(date)` | その時刻が、決めたタイムゾーンで何日かを `YYYY-MM-DD` で返す（`en-CA` はカナダの英語の書き方で、年・月・日の順になる）。`toISOString().slice(0, 10)` は UTC の日付なので、日本の朝 9 時より前は前の日になる | `new Date('2026-11-04T20:00:00Z')` → `'2026-11-05'`（UTC では 4日） |
+
+サービスの決まり（締め切りは「今日」より前はだめ、など）で「今日」を使うときは、`now()` の時刻を、この書き方で日本の日付にします（練習問題6）。
+
 - `createTaskService` は、`repo` と `now` を引数で受け取ります。中で `new Map()` や `new Date()` を書いていません。
 - `now` に決まった時刻を返す関数を渡したので、何回動かしても `createdAt` が同じになります。テストで偽物を渡すのと同じ考え方です。
 - `...task` は、`task` の中身をそのまま新しいオブジェクトに入れる書き方です（第3部 第11章）。
@@ -314,6 +330,28 @@ $ PORT=abc LOG_LEVEL=loud node config-check.mjs
   PORT: 0〜65535 の整数
   LOG_LEVEL: 無効な選択: "error"、"warn"、"info"、"debug"のいずれかである必要があります
 ```
+
+**なぜこの出力になるか**:
+
+- 1回目: `PORT`・`LOG_LEVEL` を決めていないので、`process.env.PORT` は `undefined`。`.default(3000)`・`.default('info')` の値になり、`Object.freeze` した設定を出しました。
+- 2回目: `'abc'` は正規表現 `/^[0-9]{1,5}$/` に合わないので、`.regex` に渡した文 `0〜65535 の整数`。`'loud'` は `z.enum` の4つのどれでもないので、日本語の既定の文です。2つとも間違いなので2行出ました。終了コードは 1 です。
+
+| 書き方 | 何をするか | 例 → 結果 |
+| --- | --- | --- |
+| `process.env.名前` | 環境変数。いつも文字列か `undefined` | `PORT=abc` → `'abc'`、無し → `undefined` |
+| `Env.safeParse(process.env)` | 環境変数をまとめて確かめる。`z.object` なので、ほかの環境変数（`HOME` など）は黙って取り除かれる | |
+| `.default(3000)` | 無いときの値。`.transform` の後ろに付けるので、変えた後の型（数）で書く | |
+| `Object.freeze(obj)` | オブジェクトを書き換えられなくする | `config.port = 1` は無視される |
+| `process.exitCode = 1` | 自然に終わったときの終了コードを決める（第16章） | `echo $?` → `1` |
+
+練習問題5で使う書き方です。
+
+| 書き方 | 何をするか | 例 → 結果 |
+| --- | --- | --- |
+| `Object.fromEntries(Object.entries(env).filter(([, v]) => v !== ''))` | オブジェクトを `[名前, 値]` の配列にし、空の値を除いて、オブジェクトに戻す | `{ PORT: '', HOST: 'x' }` → `{ HOST: 'x' }` |
+| `z.string().refine(関数, 文)` | 関数が `true` を返せば合格、`false` なら、その文の間違い | `.refine((s) => s.startsWith('http'), 'http で始める')` |
+| `new URL(s).origin` | URL のオリジン（`プロトコル://ホスト:ポート`）。`new URL` は正しくない URL で例外を投げる | `new URL('http://localhost:5173/').origin` → `'http://localhost:5173'`（最後の `/` が無い） |
+| `z.string().nullable()` | 文字列か `null` | `null` → 合格 |
 
 - `PORT=abc LOG_LEVEL=loud node …` のように、コマンドの前に `名前=値` を並べると、そのコマンドの間だけ環境変数が決まります（第3部 第15章）。
 - 何も決めなければ `.default(…)` の値になります。`PORT` の既定は、文字列ではなく数の `3000` です。
@@ -433,6 +471,22 @@ X-Request-Id: e18de592-5e48-4d1a-8c7b-5fd4bc916f73
 {"level":30,"time":1794251105777,"pid":18656,"hostname":"mac","reqId":"e18de592-5e48-4d1a-8c7b-5fd4bc916f73","method":"GET","path":"/hello","status":200,"ms":6,"msg":"request"}
 ```
 
+**なぜこの出力になるか**:
+
+- 1行目: `listen` のコールバックで、親の `logger` で書いたので `reqId` がありません。`{ port: PORT }` が項目になり、`'起動しました'` が `msg` です。`level` の 30 は `info` です。
+- 2行目: `/hello` のハンドラの中で、子のロガー `req.log` で書いたので、`reqId` が付きました。`{ name: 'alice' }` が項目、`'あいさつします'` が `msg` です。`debug` の行は、`level: 'info'` より低いので書かれません。
+- 3行目: 応答を送り終えた後の `close` で書いた行です。同じ子のロガーなので同じ `reqId` を持ち、ステータスと、かかったミリ秒が入っています。
+- curl の `X-Request-Id` は、同じ `req.id` を `res.set` で返したものです。
+
+| 書き方 | 何をするか | 例 → 結果 |
+| --- | --- | --- |
+| `pino({ level: 'info' })` | ロガーを作る。`level` より低いレベルは書かない | |
+| `logger.info(オブジェクト, 文)` | 1行の JSON を書く。オブジェクトの項目が JSON に入り、文が `msg` | `logger.info({ port: 9337 }, '起動しました')` |
+| `logger.child({ reqId })` | 書くたびに `reqId` が付く子のロガーを作る | |
+| `crypto.randomUUID()` | ぶつからない id（UUID）を作る | `'e18de592-5e48-…'` |
+| `res.once('close', fn)` | 応答が終わった（か、切れた）ときに1回だけ動く（第24章） | |
+| `performance.now()` | ミリ秒の時刻（小数まで）。差でかかった時間を計る | |
+
 - 2行目と3行目は、同じ `reqId` を持っています。`logger.child({ reqId })` で作った子のロガーで書いたからです。
 - `req.log.debug(…)` の行は出ていません。`level: 'info'` より低いからです。
 - `crypto.randomUUID()` は、ぶつからない id（UUID）を作ります。
@@ -551,6 +605,19 @@ SIGINT を受け取りました。処理中のリクエストが終わるのを�
 ```
 
 curl には `{"message":"3秒かかる処理が終わりました"}` が返り、その後でサーバが止まります。
+
+**なぜこの出力になるか**:
+
+- Ctrl+C で SIGINT が届き、`process.on('SIGINT', …)` に書いた `shutdown('SIGINT')` が動きました。1行目はそのときの文です。この行があるので、Node.js は SIGINT ですぐには終わりません。
+- `server.close(…)` は新しい接続を断りますが、処理中の `/slow` は最後まで続きます。3秒たって curl に応答が返り、処理中のものが無くなったので、コールバックが動いて2行目が出ました。
+- 10秒のタイマーは `unref()` してあるので、プロセスが終わるのを止めません。そのまま終わり、終了コードは 0 です。
+
+| 書き方 | 何をするか | 例 → 結果 |
+| --- | --- | --- |
+| `process.on('SIGTERM', fn)`・`process.on('SIGINT', fn)` | シグナルを受け取ったときに動く関数を決める。決めると、すぐには終わらなくなる | Ctrl+C → `fn` が動く |
+| `server.close(fn)` | 新しい接続を断り、処理中のものが全部終わったら `fn` を呼ぶ | |
+| `setTimeout(fn, ms).unref()` | タイマーを作るが、そのタイマーだけではプロセスを生かしておかない（第13章） | |
+| `process.exit(1)` | すぐに終わる（書きかけのものを捨てることがある）。時間切れのときだけ使う | |
 
 - Ctrl+C を押しても、すぐには止まりません。`server.close()` が、処理中の `/slow` が返し終わるのを待つからです。
 - 止める途中で `curl http://127.0.0.1:9337/readyz` を打っても、もう新しい接続は受けません。本物では、止める前に少し待って、`/readyz` の 503 をロードバランサに見せます（上の手順の2）。
