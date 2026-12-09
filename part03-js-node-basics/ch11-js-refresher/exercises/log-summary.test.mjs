@@ -1,4 +1,4 @@
-// 練習問題6 用: log-summary.mjs の parseLine と summarize のテスト
+// 練習問題8 用: log-summary.mjs の parseLine と summarize のテスト
 // 使い方: node --test log-summary.test.mjs
 //   模範解答を試す: MODULE=../solutions/log-summary.mjs node --test log-summary.test.mjs
 import { test } from 'node:test';

@@ -20,7 +20,7 @@ class HttpError extends Error {
 /** "1-5" や "7" を [1, 2, 3, 4, 5] や [7] にする */
 function parseIds(args) {
   return args.flatMap((arg) => {
-    const m = arg.match(/^(\d+)(?:-(\d+))?$/);
+    const m = arg.match(/^(\d+)(?:-(\d+))?$/); // 正規表現（第11章10.3・10.4節）。「数字」か「数字-数字」
     if (!m) throw new Error(`id の書き方が正しくありません: ${arg}`);
     const from = Number(m[1]);
     const to = Number(m[2] ?? m[1]);

@@ -190,7 +190,7 @@ $ node --test job-queue.test.mjs
 
 ### 問題8 大きなログ（.gz も）を少しずつ集計する
 
-第11章の練習問題6では、ログを `readFileSync` で全部読み、配列のメソッドで集計しました。ログが何 GB にもなると、この方法ではメモリが足りません。また、古いログは `access.log.1.gz` のように gzip で圧縮されているのが普通です。
+第11章の練習問題8では、ログを `readFileSync` で全部読み、配列のメソッドで集計しました。ログが何 GB にもなると、この方法ではメモリが足りません。また、古いログは `access.log.1.gz` のように gzip で圧縮されているのが普通です。
 
 [log-stream.mjs](log-stream.mjs) に、ファイルを少しずつ読みながら集計する `summarizeLogFile(file, { top })` を作ってください。1行の解析には、第11章の模範解答の `parseLine` を使います（import してあります）。
 

@@ -19,19 +19,31 @@ const AUTO_SIMS = {"te-s1-1-1": {"label": "1.1節 node", "panes": ["ターミナ
   "te-s8-1-1": {"label": "8.1節 REPL: const original = { title: '牛乳を", "panes": ["REPL（node と打って起動したもの）"], "steps": [[0, ">", "const original = { title: '牛乳を買う' }"], [0, "w", 150], [0, ">", "const alias = original"], [0, "w", 150], [0, ">", "alias.title = '豆乳を買う'"], [0, "w", 150], [0, ">", "original.title"], [0, "w", 150], [0, "o", "'豆乳を買う'"]]},
   "te-s8-2-1": {"label": "8.2節 REPL: const task = { title: '牛乳', ta", "panes": ["REPL（node と打って起動したもの）"], "steps": [[0, ">", "const task = { title: '牛乳', tags: ['買い物'] }"], [0, "w", 150], [0, ">", "const shallow = { ...task }"], [0, "w", 150], [0, ">", "shallow.tags.push('急ぎ')"], [0, "w", 150], [0, ">", "task.tags"], [0, "w", 150], [0, "o", "[ '買い物', '急ぎ' ]"], [0, ">", "const deep = structuredClone(task)"], [0, "w", 150], [0, ">", "deep.tags.push('あとで')"], [0, "w", 150], [0, ">", "task.tags"], [0, "w", 150], [0, "o", "[ '買い物', '急ぎ' ]"]]},
   "te-s9-1-1": {"label": "9.1節 REPL: try { JSON.parse('{x}'); } cat", "panes": ["REPL（node と打って起動したもの）"], "steps": [[0, ">", "try { JSON.parse('{x}'); } catch (err) { console.log(err.name, '/', err.message); }"], [0, "w", 150], [0, "e", "SyntaxError / Expected property name or '}' in JSON at position 1 (line 1 column 2)"]]},
+  "te-s10-1-1": {"label": "10.1節 REPL: /cat/.test('concatenate')", "panes": ["REPL（node と打って起動したもの）"], "steps": [[0, ">", "/cat/.test('concatenate')"], [0, "w", 150], [0, "o", "true"], [0, ">", "/cat/.test('dog')"], [0, "w", 150], [0, "o", "false"], [0, ">", "/^cat/.test('concatenate')"], [0, "w", 150], [0, "o", "false"], [0, ">", "/^cat/.test('category')"], [0, "w", 150], [0, "o", "true"], [0, ">", "/^cat$/.test('category')"], [0, "w", 150], [0, "o", "false"]]},
+  "te-s10-2-1": {"label": "10.2節 REPL: /^\\d$/.test('7')", "panes": ["REPL（node と打って起動したもの）"], "steps": [[0, ">", "/^\\d$/.test('7')"], [0, "w", 150], [0, "o", "true"], [0, ">", "/^\\d$/.test('12')"], [0, "w", 150], [0, "o", "false"], [0, ">", "/^[abc]$/.test('b')"], [0, "w", 150], [0, "o", "true"], [0, ">", "/^[^abc]$/.test('b')"], [0, "w", 150], [0, "o", "false"], [0, ">", "/^a.c$/.test('a-c')"], [0, "w", 150], [0, "o", "true"], [0, ">", "/^a\\.c$/.test('a-c')"], [0, "w", 150], [0, "o", "false"], [0, ">", "/^a\\.c$/.test('a.c')"], [0, "w", 150], [0, "o", "true"]]},
+  "te-s10-3-1": {"label": "10.3節 REPL: /^\\d+$/.test('2026')", "panes": ["REPL（node と打って起動したもの）"], "steps": [[0, ">", "/^\\d+$/.test('2026')"], [0, "w", 150], [0, "o", "true"], [0, ">", "/^\\d+$/.test('')"], [0, "w", 150], [0, "o", "false"], [0, ">", "/^\\d*$/.test('')"], [0, "w", 150], [0, "o", "true"], [0, ">", "/^\\d{3}-\\d{4}$/.test('123-4567')"], [0, "w", 150], [0, "o", "true"], [0, ">", "/^https?:/.test('https://example.com')"], [0, "w", 150], [0, "o", "true"], [0, ">", "/^(GET|POST)$/.test('POST')"], [0, "w", 150], [0, "o", "true"], [0, ">", "/^GET|POST$/.test('GETTER')"], [0, "w", 150], [0, "o", "true"], [0, ">", "/^(GET|POST)$/.test('GETTER')"], [0, "w", 150], [0, "o", "false"]]},
+  "te-s10-3-2": {"label": "10.3節 REPL: /^[1-9]\\d*$/.test('10')", "panes": ["REPL（node と打って起動したもの）"], "steps": [[0, ">", "/^[1-9]\\d*$/.test('10')"], [0, "w", 150], [0, "o", "true"], [0, ">", "/^[1-9]\\d*$/.test('0')"], [0, "w", 150], [0, "o", "false"], [0, ">", "/^[1-9]\\d*$/.test('007')"], [0, "w", 150], [0, "o", "false"], [0, ">", "/^[1-9]\\d*$/.test('1e2')"], [0, "w", 150], [0, "o", "false"]]},
+  "te-s10-4-1": {"label": "10.4節 REPL: '2026-11-04'.match(/^(\\d{4})-(", "panes": ["REPL（node と打って起動したもの）"], "steps": [[0, ">", "'2026-11-04'.match(/^(\\d{4})-(\\d{2})-(\\d{2})$/)"], [0, "w", 150], [0, "o", "["], [0, "o", "  '2026-11-04',"], [0, "o", "  '2026',"], [0, "o", "  '11',"], [0, "o", "  '04',"], [0, "o", "  index: 0,"], [0, "o", "  input: '2026-11-04',"], [0, "o", "  groups: undefined"], [0, "o", "]"], [0, ">", "'2026/11/04'.match(/^(\\d{4})-(\\d{2})-(\\d{2})$/)"], [0, "w", 150], [0, "o", "null"]]},
+  "te-s10-4-2": {"label": "10.4節 node parse-date.mjs", "panes": ["ターミナル"], "steps": [[0, "$", "node parse-date.mjs"], [0, "w", 250], [0, "o", "{ year: 2026, month: 11, day: 4 }"], [0, "o", "null"], [0, "o", "null"]]},
+  "te-s10-5-1": {"label": "10.5節 REPL: '2026/11/04'.replace('/', '-')", "panes": ["REPL（node と打って起動したもの）"], "steps": [[0, ">", "'2026/11/04'.replace('/', '-')"], [0, "w", 150], [0, "o", "'2026-11/04'"], [0, ">", "'2026/11/04'.replace(/\\//g, '-')"], [0, "w", 150], [0, "o", "'2026-11-04'"], [0, ">", "'2026-11-04'.replace(/(\\d+)-(\\d+)-(\\d+)/, '$3/$2/$1')"], [0, "w", 150], [0, "o", "'04/11/2026'"], [0, ">", "'牛乳 2本、卵 10個'.replace(/\\d+/g, (n) => String(Number(n) * 2))"], [0, "w", 150], [0, "o", "'牛乳 4本、卵 20個'"], [0, ">", "'2026-11-04'.replace(/(\\d+)-(\\d+)-(\\d+)/, (all, y, m, d) => `${Number(m)}月${Number(d)}日`)"], [0, "w", 150], [0, "o", "'11月4日'"], [0, ">", "'a  b   c'.split(' ')"], [0, "w", 150], [0, "o", "[ 'a', '', 'b', '', '', 'c' ]"], [0, ">", "'a  b   c'.split(/\\s+/)"], [0, "w", 150], [0, "o", "[ 'a', 'b', 'c' ]"]]},
+  "te-s10-6-1": {"label": "10.6節 REPL: /^abc$/i.test('ABC')", "panes": ["REPL（node と打って起動したもの）"], "steps": [[0, ">", "/^abc$/i.test('ABC')"], [0, "w", 150], [0, "o", "true"], [0, ">", "'牛乳 2本、卵 10個'.match(/\\d+/)"], [0, "w", 150], [0, "o", "[ '2', index: 3, input: '牛乳 2本、卵 10個', groups: undefined ]"], [0, ">", "'牛乳 2本、卵 10個'.match(/\\d+/g)"], [0, "w", 150], [0, "o", "[ '2', '10' ]"], [0, ">", "[...'牛乳 2本、卵 10個'.matchAll(/(\\d+)(本|個)/g)].map((m) => `${m[2]}: ${m[1]}`)"], [0, "w", 150], [0, "o", "[ '本: 2', '個: 10' ]"]]},
+  "te-s10-6-2": {"label": "10.6節 REPL: const re = /a/g", "panes": ["REPL（node と打って起動したもの）"], "steps": [[0, ">", "const re = /a/g"], [0, "w", 150], [0, "o", "undefined"], [0, ">", "re.test('a')"], [0, "w", 150], [0, "o", "true"], [0, ">", "re.test('a')"], [0, "w", 150], [0, "o", "false"]]},
+  "te-s10-7-1": {"label": "10.7節 REPL: new RegExp('a.c', 'i').test('A", "panes": ["REPL（node と打って起動したもの）"], "steps": [[0, ">", "new RegExp('a.c', 'i').test('ABC')"], [0, "w", 150], [0, "o", "true"], [0, ">", "new RegExp('^\\\\d+$').test('123')"], [0, "w", 150], [0, "o", "true"], [0, ">", "new RegExp('(')"], [0, "w", 150], [0, "e", "Uncaught SyntaxError: Invalid regular expression: /(/: Unterminated group"], [0, ">", "const word = '1+1'"], [0, "w", 150], [0, "o", "undefined"], [0, ">", "new RegExp(word).test('1+1=2')"], [0, "w", 150], [0, "o", "false"], [0, ">", "new RegExp(RegExp.escape(word)).test('1+1=2')"], [0, "w", 150], [0, "o", "true"]]},
   "ex-ex-1": {"label": "node --test counter.test.mjs", "panes": ["ターミナル"], "steps": [[0, "$", "node --test counter.test.mjs"], [0, "w", 250], [0, "o", "✔ 引数なしなら 0 から 1 ずつ増える (0.6ms)"], [0, "o", "..."], [0, "o", "ℹ pass 5"], [0, "o", "ℹ fail 0"]]},
   "ex-ex1-1": {"label": "問題1 node --test counter.test.mjs", "panes": ["ターミナル"], "steps": [[0, "$", "node --test counter.test.mjs"], [0, "w", 250], [0, "o", "ℹ pass 5"], [0, "o", "ℹ fail 0"]]},
   "ex-ex2-1": {"label": "問題2 node --test tasks.test.mjs", "panes": ["ターミナル"], "steps": [[0, "$", "node --test tasks.test.mjs"], [0, "w", 250], [0, "o", "ℹ pass 9"], [0, "o", "ℹ fail 0"]]},
   "ex-ex3-1": {"label": "問題3 cp buggy-receipt.mjs receipt.mjs", "panes": ["ターミナル"], "steps": [[0, "$", "cp buggy-receipt.mjs receipt.mjs"], [0, "w", 250], [0, "$", "node --test receipt.test.mjs"], [0, "w", 250], [0, "o", "ℹ pass 5"], [0, "o", "ℹ fail 0"]]},
-  "ex-ex5-1": {"label": "問題5 node buggy-stopwatch.mjs", "panes": ["ターミナル"], "steps": [[0, "$", "node buggy-stopwatch.mjs"], [0, "w", 250], [0, "e", "TypeError: Cannot read properties of undefined (reading 'push')"], [0, "e", "    at EventEmitter.lap (...)"]]},
-  "ex-ex5-2": {"label": "問題5 cp buggy-stopwatch.mjs stopwatch.mjs", "panes": ["ターミナル"], "steps": [[0, "$", "cp buggy-stopwatch.mjs stopwatch.mjs"], [0, "w", 250], [0, "$", "node --test stopwatch.test.mjs"], [0, "w", 250], [0, "o", "ℹ pass 6"], [0, "o", "ℹ fail 0"], [0, "$", "node stopwatch.mjs"], [0, "w", 250], [0, "o", "elapsed: 1000"], [0, "o", "laps: [ 300, 700 ]"], [0, "o", "[ 'ストップウォッチ 1: 300ms', 'ストップウォッチ 2: 700ms' ]"]]},
-  "ex-ex6-1": {"label": "問題6 node --test log-summary.test.mjs", "panes": ["ターミナル"], "steps": [[0, "$", "node --test log-summary.test.mjs"], [0, "w", 250], [0, "o", "ℹ pass 9"], [0, "o", "ℹ fail 0"]]},
-  "ex-ex7-1": {"label": "問題7 node --test deep.test.mjs", "panes": ["ターミナル"], "steps": [[0, "$", "node --test deep.test.mjs"], [0, "w", 250], [0, "o", "ℹ pass 13"], [0, "o", "ℹ fail 0"]]},
-  "ex-ex8-1": {"label": "問題8 node --test functions.test.mjs", "panes": ["ターミナル"], "steps": [[0, "$", "node --test functions.test.mjs"], [0, "w", 250], [0, "o", "ℹ pass 19"], [0, "o", "ℹ fail 0"]]},
-  "ex-ex9-1": {"label": "問題9 node --test lru.test.mjs", "panes": ["ターミナル"], "steps": [[0, "$", "node --test lru.test.mjs"], [0, "w", 250], [0, "o", "ℹ pass 12"], [0, "o", "ℹ fail 0"]]},
+  "ex-ex5-1": {"label": "問題5 node --test regex-basics.test.mjs", "panes": ["ターミナル"], "steps": [[0, "$", "node --test regex-basics.test.mjs"], [0, "w", 250], [0, "o", "ℹ pass 9"], [0, "o", "ℹ fail 0"]]},
+  "ex-ex6-1": {"label": "問題6 node --test regex-tools.test.mjs", "panes": ["ターミナル"], "steps": [[0, "$", "node --test regex-tools.test.mjs"], [0, "w", 250], [0, "o", "ℹ pass 9"], [0, "o", "ℹ fail 0"]]},
+  "ex-ex7-1": {"label": "問題7 node buggy-stopwatch.mjs", "panes": ["ターミナル"], "steps": [[0, "$", "node buggy-stopwatch.mjs"], [0, "w", 250], [0, "e", "TypeError: Cannot read properties of undefined (reading 'push')"], [0, "e", "    at EventEmitter.lap (...)"]]},
+  "ex-ex7-2": {"label": "問題7 cp buggy-stopwatch.mjs stopwatch.mjs", "panes": ["ターミナル"], "steps": [[0, "$", "cp buggy-stopwatch.mjs stopwatch.mjs"], [0, "w", 250], [0, "$", "node --test stopwatch.test.mjs"], [0, "w", 250], [0, "o", "ℹ pass 6"], [0, "o", "ℹ fail 0"], [0, "$", "node stopwatch.mjs"], [0, "w", 250], [0, "o", "elapsed: 1000"], [0, "o", "laps: [ 300, 700 ]"], [0, "o", "[ 'ストップウォッチ 1: 300ms', 'ストップウォッチ 2: 700ms' ]"]]},
+  "ex-ex8-1": {"label": "問題8 node --test log-summary.test.mjs", "panes": ["ターミナル"], "steps": [[0, "$", "node --test log-summary.test.mjs"], [0, "w", 250], [0, "o", "ℹ pass 9"], [0, "o", "ℹ fail 0"]]},
+  "ex-ex9-1": {"label": "問題9 node --test deep.test.mjs", "panes": ["ターミナル"], "steps": [[0, "$", "node --test deep.test.mjs"], [0, "w", 250], [0, "o", "ℹ pass 13"], [0, "o", "ℹ fail 0"]]},
+  "ex-ex10-1": {"label": "問題10 node --test functions.test.mjs", "panes": ["ターミナル"], "steps": [[0, "$", "node --test functions.test.mjs"], [0, "w", 250], [0, "o", "ℹ pass 19"], [0, "o", "ℹ fail 0"]]},
+  "ex-ex11-1": {"label": "問題11 node --test lru.test.mjs", "panes": ["ターミナル"], "steps": [[0, "$", "node --test lru.test.mjs"], [0, "w", 250], [0, "o", "ℹ pass 12"], [0, "o", "ℹ fail 0"]]},
   "so-ex4-1": {"label": "問題4 node predict.mjs", "panes": ["ターミナル"], "steps": [[0, "$", "node predict.mjs"], [0, "w", 250], [0, "o", " 1: [ 1, 10, 3 ]"], [0, "o", " 2: [ 1, NaN, NaN ]"], [0, "o", " 3: [ 1, 3 ]"], [0, "o", " 4: [object Object]"], [0, "o", " 5: false"], [0, "o", " 6: TypeError: Cannot read properties of undefined (reading 'name')"], [0, "o", " 7: hi undefined"], [0, "o", " 8: [ 1, 2 ]"], [0, "o", " 9: default"], [0, "o", "10: undefined"], [0, "o", "11: [ 1, 'なし' ]"], [0, "o", "12: abc"], [0, "o", "13: 3"], [0, "o", "14: { constructor: 'function Object() { [native code] }1', map: 2 }"], [0, "o", "15: 3"]]},
-  "so-ex5-1": {"label": "問題5 node -e \"import('./buggy-stopwatch.mjs').then(({ Stopwatch }) => { const s = new Stopwatch('x'); s.start(); setTimeout(() => { console.log('elapsed', s.elapsed, 'timer.elapsed', s.timer.elapsed); s.stop(); }, 350); })\"", "panes": ["ターミナル"], "steps": [[0, "$", "node -e \"import('./buggy-stopwatch.mjs').then(({ Stopwatch }) => { const s = new Stopwatch('x'); s.start(); setTimeout(() => { console.log('elapsed', s.elapsed, 'timer.elapsed', s.timer.elapsed); s.stop(); }, 350); })\""], [0, "w", 250], [0, "o", "elapsed 0 timer.elapsed NaN"]]},
-  "so-ex6-1": {"label": "問題6 node log-summary.mjs ../exercises/access.log", "panes": ["ターミナル"], "steps": [[0, "$", "node log-summary.mjs ../exercises/access.log"], [0, "w", 250], [0, "n", "solutions フォルダで"], [0, "o", "{"], [0, "o", "  total: 80,"], [0, "o", "  byStatusClass: { '2xx': 43, '3xx': 13, '5xx': 7, '4xx': 17 },"], [0, "o", "  byMethod: { GET: 67, POST: 12, DELETE: 1 },"], [0, "o", "  byHour: { '10': 14, '11': 18, '12': 15, '13': 16, '09': 17 },"], [0, "o", "  topPaths: ["], [0, "o", "    { path: '/tasks', count: 18 },"], [0, "o", "    { path: '/static/app.js', count: 12 },"], [0, "o", "    { path: '/', count: 11 }"], [0, "o", "  ],"], [0, "o", "  uniqueIps: 6,"], [0, "o", "  bytesTotal: 373903,"], [0, "o", "  serverErrorRate: 0.088,"], [0, "o", "  first: 2026-11-04T00:03:15.000Z,"], [0, "o", "  last: 2026-11-04T04:56:47.000Z"], [0, "o", "}"]]}};
+  "so-ex7-1": {"label": "問題7 node -e \"import('./buggy-stopwatch.mjs').then(({ Stopwatch }) => { const s = new Stopwatch('x'); s.start(); setTimeout(() => { console.log('elapsed', s.elapsed, 'timer.elapsed', s.timer.elapsed); s.stop(); }, 350); })\"", "panes": ["ターミナル"], "steps": [[0, "$", "node -e \"import('./buggy-stopwatch.mjs').then(({ Stopwatch }) => { const s = new Stopwatch('x'); s.start(); setTimeout(() => { console.log('elapsed', s.elapsed, 'timer.elapsed', s.timer.elapsed); s.stop(); }, 350); })\""], [0, "w", 250], [0, "o", "elapsed 0 timer.elapsed NaN"]]},
+  "so-ex8-1": {"label": "問題8 node log-summary.mjs ../exercises/access.log", "panes": ["ターミナル"], "steps": [[0, "$", "node log-summary.mjs ../exercises/access.log"], [0, "w", 250], [0, "n", "solutions フォルダで"], [0, "o", "{"], [0, "o", "  total: 80,"], [0, "o", "  byStatusClass: { '2xx': 43, '3xx': 13, '5xx': 7, '4xx': 17 },"], [0, "o", "  byMethod: { GET: 67, POST: 12, DELETE: 1 },"], [0, "o", "  byHour: { '10': 14, '11': 18, '12': 15, '13': 16, '09': 17 },"], [0, "o", "  topPaths: ["], [0, "o", "    { path: '/tasks', count: 18 },"], [0, "o", "    { path: '/static/app.js', count: 12 },"], [0, "o", "    { path: '/', count: 11 }"], [0, "o", "  ],"], [0, "o", "  uniqueIps: 6,"], [0, "o", "  bytesTotal: 373903,"], [0, "o", "  serverErrorRate: 0.088,"], [0, "o", "  first: 2026-11-04T00:03:15.000Z,"], [0, "o", "  last: 2026-11-04T04:56:47.000Z"], [0, "o", "}"]]}};
 const SIMS = { ...AUTO_SIMS };
 
 /* ------------------------------------------------------------ 用語集（本文の順） */
@@ -50,7 +62,7 @@ const GLOSSARY = [
     more: 'プリミティブは書き換えられません。<code>s.toUpperCase()</code> は、元の文字列を変えずに新しい文字列を返します。' },
   { id: 'symbol', term: 'シンボル', en: 'Symbol', match: ['シンボル'], ref: '#s1-2', refLabel: '1.2節',
     short: '<code>Symbol(\'id\')</code> で作る値。作るたびに、ほかのどの値とも等しくない値になる。',
-    more: 'ほかのコードのプロパティと名前がぶつからないキーに使います。<code>Symbol.iterator</code> のように、言語が決めた特別なキーもあります（練習問題9）。' },
+    more: 'ほかのコードのプロパティと名前がぶつからないキーに使います。<code>Symbol.iterator</code> のように、言語が決めた特別なキーもあります（練習問題11）。' },
   { id: 'float', term: '浮動小数点数', en: 'floating-point number', match: ['浮動小数点数'], ref: '#s1-3', refLabel: '1.3節',
     short: '数を「有効数字 × 2 の何乗」の形で持つ表し方。大きい数も小さい数も表せるが、多くの小数は近い値でしか持てない。',
     more: '<code>0.1</code> は2進数では割り切れないので、少しずれた値で持っています。そのため <code>0.1 + 0.2</code> は <code>0.30000000000000004</code> になります。Python の <code>float</code> も同じです。' },
@@ -118,6 +130,18 @@ const GLOSSARY = [
     short: 'エラーが起きたとき、どの関数のどの行から呼ばれていたかの記録。<code>err.stack</code> で読める。' },
   { id: 'cause', term: 'cause', en: 'error cause', match: [], mark: false, ref: '#s9-2', refLabel: '9.2節',
     short: 'エラーに「元のエラー」をつなげておく項目。<code>new Error(msg, { cause: err })</code>。Python の <code>raise ... from err</code>。' },
+  { id: 'regex', term: '正規表現', en: 'regular expression', match: ['正規表現'], ref: '#s10', refLabel: '10節',
+    short: '「文字列の形」を書く小さな言語。<code>/^\\d+$/</code> のように <code>/</code> で囲んで書き、形に合うかを調べる・合った所を取り出す・置き換えるのに使う。',
+    more: '書き方は Python の <code>re</code> モジュールとほとんど同じです。' },
+  { id: 'rx-group', term: 'グループ', en: 'capturing group', match: ['グループ'], ref: '#s10-4', refLabel: '10.4節',
+    short: '正規表現の中の <code>(…)</code>。合った部分を <code>m[1]</code> のように後で取り出せる。<code>(?&lt;名前&gt;…)</code> にすると <code>m.groups.名前</code> で取り出せる。',
+    more: '取り出さずにまとめるだけなら <code>(?:…)</code> です。' },
+  { id: 'rx-flag', term: 'フラグ', en: 'flag', match: ['フラグ'], ref: '#s10-6', refLabel: '10.6節',
+    short: '正規表現の最後の <code>/</code> の後に付ける文字。<code>g</code>（全部）、<code>i</code>（大文字と小文字を区別しない）、<code>u</code>（Unicode）など。' },
+  { id: 'lastindex', term: 'lastIndex', en: 'lastIndex', match: ['lastIndex'], ref: '#s10-6', refLabel: '10.6節',
+    short: '<code>g</code> の付いた正規表現が覚えている「次はどこから探すか」。<code>test</code> を繰り返すと前の結果が残る。' },
+  { id: 'backtrack', term: 'バックトラック', en: 'backtracking', match: ['バックトラック'], ref: '#s10-8', refLabel: '10.8節',
+    short: '正規表現のエンジンが、合わなかったときに戻って別の合わせ方を試すこと。書き方によっては回数が爆発する（第13章の ReDoS）。' },
   { id: 'eslint', term: 'ESLint', en: 'ESLint', match: ['ESLint'], ref: '#s1-4', refLabel: '1.4節',
     short: 'JavaScript のコードを読んで、間違いやすい書き方を見つける道具（第1部 第4章）。' },
   { id: 'node-test', term: 'node --test', en: 'Node.js test runner', match: ['node --test'], ref: '#exercises', refLabel: '練習問題',
@@ -400,4 +424,49 @@ JsLab.setup();
   }
   reset(); draw();
 })();
+/* ------------------------------------------------------------ 10.6 正規表現が合う所に色を付ける */
+(() => {
+  const src = $('#rx-src'), flags = $('#rx-flags'), text = $('#rx-text');
+  if (!src) return;
+  const view = $('#rx-view'), out = $('#rx-out');
+  const line = (cmd, res, ng = false) => `<li class="${ng ? 'ng' : ''}"><code>&gt; ${esc(cmd)}</code><br><code class="rx-res">${esc(res)}</code></li>`;
+  function draw() {
+    const s = text.value;
+    const lit = `/${src.value}/${flags.value}`;
+    let re;
+    try {
+      re = new RegExp(src.value, flags.value);
+    } catch (err) {
+      view.innerHTML = `<span class="muted">${esc(s)}</span>`;
+      out.innerHTML = line(`new RegExp(${JsLab.inspect(src.value)}${flags.value ? `, ${JsLab.inspect(flags.value)}` : ''})`, `Uncaught ${err.name}: ${err.message}`, true);
+      return;
+    }
+    // 合った所: g なら全部、無ければ最初の1つ（match と同じ）
+    const found = re.global ? [...s.matchAll(re)] : [s.match(re)].filter(Boolean);
+    let html = '', pos = 0;
+    for (const m of found) {
+      if (m[0] === '') continue; // 長さ 0 の一致は色を付けない
+      html += esc(s.slice(pos, m.index)) + `<mark class="rx-hit">${esc(m[0])}</mark>`;
+      pos = m.index + m[0].length;
+    }
+    html += esc(s.slice(pos));
+    view.innerHTML = html || '<span class="muted">（空の文字列）</span>';
+    const lines = [];
+    lines.push(line(`${lit}.test(text)`, JsLab.inspect(new RegExp(re.source, re.flags).test(s))));
+    lines.push(line('text.match(' + lit + ')', JsLab.inspect(s.match(new RegExp(re.source, re.flags)))));
+    if (re.global) lines.push(line(`[...text.matchAll(${lit})]`, JsLab.inspect([...s.matchAll(new RegExp(re.source, re.flags))])));
+    out.innerHTML = lines.join('');
+  }
+  for (const el of [src, flags, text]) el.addEventListener('input', draw);
+  $('#rx-presets').addEventListener('click', (e) => {
+    const b = e.target.closest('button');
+    if (!b) return;
+    src.value = b.dataset.src;
+    flags.value = b.dataset.flags;
+    text.value = b.dataset.text;
+    draw();
+  });
+  draw();
+})();
+
 })();

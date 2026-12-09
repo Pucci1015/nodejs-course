@@ -9,13 +9,15 @@
 | 2 | 基本 | 配列のメソッドでタスクを集計する | [tasks.mjs](tasks.mjs)、[tasks.test.mjs](tasks.test.mjs) | 7 |
 | 3 | 基本 | コピーし忘れのバグを直す | [buggy-receipt.mjs](buggy-receipt.mjs)、[receipt.test.mjs](receipt.test.mjs) | 6.2, 7.2, 8 |
 | 4 | 基本 | 結果を予想して、理由を説明する（調べる問題） | [predict.mjs](predict.mjs) | 1〜8 |
-| 5 | 応用 | this のバグを直す | [buggy-stopwatch.mjs](buggy-stopwatch.mjs)、[stopwatch.test.mjs](stopwatch.test.mjs) | 4 |
-| 6 | 応用 | 配列のメソッドでアクセスログを集計する | [log-summary.mjs](log-summary.mjs)、[log-summary.test.mjs](log-summary.test.mjs) | 6, 7 |
-| 7 | 応用 | 深い比較と、イミュータブルな更新 | [deep.mjs](deep.mjs)、[deep.test.mjs](deep.test.mjs) | 8 |
-| 8 | 発展 | クロージャで関数の部品を作る（once・memoize・debounce・pipe） | [functions.mjs](functions.mjs)、[functions.test.mjs](functions.test.mjs) | 3, 4 |
-| 9 | 発展 | LRU キャッシュのクラスを作る | [lru.mjs](lru.mjs)、[lru.test.mjs](lru.test.mjs) | 5, 7 |
+| 5 | 基本 | 正規表現で、形を確かめて取り出す | [regex-basics.mjs](regex-basics.mjs)、[regex-basics.test.mjs](regex-basics.test.mjs) | 10.1〜10.5 |
+| 6 | 応用 | 正規表現で、全部を探して置き換える | [regex-tools.mjs](regex-tools.mjs)、[regex-tools.test.mjs](regex-tools.test.mjs) | 10.4〜10.7 |
+| 7 | 応用 | this のバグを直す | [buggy-stopwatch.mjs](buggy-stopwatch.mjs)、[stopwatch.test.mjs](stopwatch.test.mjs) | 4 |
+| 8 | 応用 | 配列のメソッドでアクセスログを集計する | [log-summary.mjs](log-summary.mjs)、[log-summary.test.mjs](log-summary.test.mjs) | 6, 7, 10 |
+| 9 | 応用 | 深い比較と、イミュータブルな更新 | [deep.mjs](deep.mjs)、[deep.test.mjs](deep.test.mjs) | 8 |
+| 10 | 発展 | クロージャで関数の部品を作る（once・memoize・debounce・pipe） | [functions.mjs](functions.mjs)、[functions.test.mjs](functions.test.mjs) | 3, 4 |
+| 11 | 発展 | LRU キャッシュのクラスを作る | [lru.mjs](lru.mjs)、[lru.test.mjs](lru.test.mjs) | 5, 7 |
 
-**発展**（8・9）は、少し長めの問題です。できなくても次の章に進んでかまいません。
+**発展**（10・11）は、少し長めの問題です。できなくても次の章に進んでかまいません。
 
 ## テストの使い方
 
@@ -111,9 +113,51 @@ $ node predict.mjs 2     # 2番だけ
 
 ---
 
+### 問題5 正規表現で、形を確かめて取り出す
+
+本文10.1〜10.5節の書き方を使います。[regex-basics.mjs](regex-basics.mjs) の4つの関数を、正規表現を使って完成させてください。
+
+- **`isPositiveInt(text)`**: 1以上の整数の文字列なら `true`。先頭に `0` を付けたもの（`'007'`）、`'0'`、空白の付いたもの（`' 3'`）、`'1e2'` は `false`
+- **`isPostalCode(text)`**: 郵便番号の形なら `true`。`'123-4567'` と `'1234567'` の両方を受け付ける（ハイフンはあっても無くてもよい）
+- **`parseTime(text)`**: `'09:05'` のような「2桁:2桁」を `{ hour: 9, minute: 5 }`（数）にする。形が違えば `null`。時が 24 以上、分が 60 以上でも `null`
+- **`words(text)`**: 空白（スペース・タブ・改行）で分けた単語の配列。空白がいくつ続いても1つの区切りにし、前後の空白は無視する。空白しか無ければ `[]`
+
+```sh
+$ node --test regex-basics.test.mjs
+ℹ pass 9
+ℹ fail 0
+```
+
+ヒント:
+- どれも、まず REPL で正規表現だけを試してから関数にします（`/^\d{3}-?\d{4}$/.test('1234567')` など）。
+- `parseTime` は、10.4節の `parseDate` と同じ形で書けます。範囲（23 以下・59 以下）は、正規表現で書くより、数にしてから `>` で比べる方が読みやすくなります。
+- `words('')` を `split` だけで書くと `['']` になります（REPL で `''.split(/\s+/)` を確かめてください）。先に `trim()`（前後の空白を取り除いた新しい文字列を返す）してから考えます。
+
 ## 応用
 
-### 問題5 this のバグを直す
+### 問題6 正規表現で、全部を探して置き換える
+
+本文10.4〜10.7節の書き方を使います。[regex-tools.mjs](regex-tools.mjs) の3つの関数を完成させてください。
+
+- **`hashtags(text)`**: 文章の中のハッシュタグの名前（`#` の後ろ）の配列。名前は、空白・`#`・`、`・`。` の手前で終わる。出てきた順に、同じものは1回だけ。`#` だけのものは数えない
+  - `hashtags('#仕事、#家。#趣味#旅行')` → `['仕事', '家', '趣味', '旅行']`
+- **`japaneseDates(text)`**: 文章の中の `YYYY-MM-DD` をすべて `YYYY年M月D日` にする（月と日の先頭の `0` は取る）。形の違うもの（`2026/11/04`、`2026-1-4`）はそのまま
+  - `japaneseDates('締め切りは 2026-11-04')` → `'締め切りは 2026年11月4日'`
+- **`highlight(text, word)`**: 文章の中の `word` を、大文字と小文字を区別せずにすべて探し、`【】` で囲む。囲む中身は、文章に書かれていたとおり（`'NODE'` なら `【NODE】`）。`word` に `+` や `.` があっても、記号そのものとして探す。`word` が空なら `text` をそのまま返す
+  - `highlight('Node.js と NODE', 'node')` → `'【Node】.js と 【NODE】'`
+
+```sh
+$ node --test regex-tools.test.mjs
+ℹ pass 9
+ℹ fail 0
+```
+
+ヒント:
+- `hashtags` は、`matchAll` と「`#` の後ろをグループにした」正規表現で、名前だけを取り出します。「〜以外の文字が1つ以上」は `[^…]+` です。同じものを2回入れないのは、配列の `includes`（7.1節）で確かめられます。
+- `japaneseDates` は、`replace` に関数を渡し、グループを引数で受け取ります（10.5節の最後の例）。`Number('04')` は `4` です。
+- `highlight` は `new RegExp` で作ります。フラグは2つ要ります。`word` が空のときに何が起きるかも、REPL で `'abc'.replace(/(?:)/g, '|')` を打って確かめてください（`(?:)` は「何も無い」に合う正規表現です）。
+
+### 問題7 this のバグを直す
 
 [buggy-stopwatch.mjs](buggy-stopwatch.mjs) は、100ミリ秒ごとに時間を数えるストップウォッチです。キーボードの代わりに `EventEmitter`（第15章で詳しく学びます）の `'l'` でラップ、`'q'` で止めます。
 
@@ -140,7 +184,7 @@ TypeError: Cannot read properties of undefined (reading 'push')
 
 3. 直し方は複数あります（アロー関数で包む、`bind`、クラスのフィールドにアロー関数を入れる）。それぞれの長所と短所を書く。
 
-### 問題6 配列のメソッドでアクセスログを集計する
+### 問題8 配列のメソッドでアクセスログを集計する
 
 第1部 第1章で `awk` や `sort | uniq -c` で集計したアクセスログ（同じものを [access.log](access.log) にコピーしてあります）を、今度は JavaScript で集計します。[log-summary.mjs](log-summary.mjs) の2つの関数を完成させてください。
 
@@ -148,6 +192,7 @@ TypeError: Cannot read properties of undefined (reading 'push')
   - `time` は `Date`。`[04/Nov/2026:09:03:15 +0900]` のタイムゾーンを正しく扱う（UTC では 0時3分15秒）
   - `hour` はログに書かれた時刻の「時」の文字列（`'09'`）
   - `path` からクエリ文字列（`?` 以降）を取り除く。バイト数の `-` は `0`
+  - 1行を分けるには、本文10.4節の正規表現（名前付きのグループ）が使えます。`split(' ')` で分けても構いません
 - **`summarize(entries, { top = 3 })`**: 次の項目を持つオブジェクトを返す
   - `total`、`byStatusClass`（`{ '2xx': 43, ... }`）、`byMethod`、`byHour`
   - `topPaths`: 回数の多い順に `top` 件の `{ path, count }`。同じ回数なら `path` の文字コード順
@@ -165,7 +210,7 @@ $ node --test log-summary.test.mjs
 1. 結果を `console.log` すると、`byHour` のキーは `'10', '11', '12', '13', '09'` の順に表示されます。なぜ `'09'` だけが最後になるのか（ヒント: オブジェクトのキーの順番の規則）。順番が大事な集計には、何を使えばよいか。
 2. `for` 文で書いた場合と比べて、`reduce` で書く長所と短所を挙げる。
 
-### 問題7 深い比較と、イミュータブルな更新
+### 問題9 深い比較と、イミュータブルな更新
 
 [deep.mjs](deep.mjs) の2つの関数を完成させてください。
 
@@ -194,7 +239,7 @@ $ node --test deep.test.mjs
 
 ## 発展
 
-### 問題8 クロージャで関数の部品を作る
+### 問題10 クロージャで関数の部品を作る
 
 [functions.mjs](functions.mjs) の4つの関数を完成させてください。どれも「関数を受け取って、新しい関数を返す」関数で、クロージャで状態を持ちます。
 
@@ -221,7 +266,7 @@ $ node --test functions.test.mjs
 1. `once` と `memoize` の中で、返す関数をアロー関数ではなく `function` で書く必要があるのはなぜか。
 2. 既定のキーを `args[0]` にすると、どんな問題が起きるか。`JSON.stringify(args)` でも区別できない引数の例を1つ挙げる。
 
-### 問題9 LRU キャッシュのクラスを作る
+### 問題11 LRU キャッシュのクラスを作る
 
 **LRU キャッシュ**（Least Recently Used）は、決まった数までしか覚えず、いっぱいになったら「いちばん長く使われていないもの」から捨てるキャッシュです。データベースの結果や、計算に時間がかかるものを覚えておくのに使います（第6部 第34章のキャッシュの考え方につながります）。[lru.mjs](lru.mjs) に `LRUCache` クラスを作ってください。
 
