@@ -151,6 +151,10 @@ for (const body of [{ name: &#x27;alice&#x27; }, { name: &#x27;&#x27; }, { name:
   console.log(JSON.stringify(body), &#x27;→&#x27;, res.statusCode, res.body);
 }</pre>
 <div class="sim" data-sim="te-s3-1-1"></div>
+<details class="why"><summary>なぜこの出力になるか</summary><div class="inner"><ul><li><code>{&quot;name&quot;:&quot;alice&quot;}</code>: <code>schema.body</code> に合うのでハンドラが呼ばれ、<code>reply.code(201).send(user)</code> で 201。<code>user</code> には <code>passwordHash</code> もありますが、<code>schema.response</code> の 201 の <code>User</code> に書いていない項目なので、JSON にするときに外されました。</li><li><code>{&quot;name&quot;:&quot;&quot;}</code>: <code>minLength: 1</code> に合わないので、ハンドラの前に Fastify が 400 を返しました。<code>message</code> の <code>body/name</code> は「ボディの <code>name</code>」という場所です。</li><li><code>{&quot;name&quot;:&quot;bob&quot;,&quot;role&quot;:&quot;admin&quot;}</code>: <code>additionalProperties: false</code> で、<code>removeAdditional: false</code> にしたので、<code>role</code> を消さずに断りました（400）。</li></ul></div></details>
+<div class="tbl"><table><tr><th>書き方</th><th>何をするか</th><th>例 → 結果</th></tr><tr><td><code>Fastify({ ajv: { customOptions: { … } } })</code></td><td>アプリを作る。<code>ajv</code>（JSON Schema で確かめる部品）の設定を変えられる</td><td></td></tr><tr><td><code>{ type: &#x27;object&#x27;, properties: { … }, required: [ … ] }</code></td><td>JSON Schema の「オブジェクト」。<code>properties</code> が項目、<code>required</code> が必須の項目</td><td></td></tr><tr><td><code>{ type: &#x27;string&#x27;, minLength: 1, maxLength: 20 }</code></td><td>長さが 1〜20 の文字列</td><td><code>&#x27;&#x27;</code> → 間違い</td></tr><tr><td><code>additionalProperties: false</code></td><td><code>properties</code> に無い項目を許さない</td><td></td></tr><tr><td><code>app.post(パス, { schema: { body, response } }, ハンドラ)</code></td><td>入力（<code>body</code>・<code>querystring</code>・<code>params</code>）と出力（ステータスごと）のスキーマを付けたルート</td><td></td></tr><tr><td><code>async (req, reply) =&gt; { … return 値 }</code></td><td>ハンドラ。返した値が応答の本文になる</td><td></td></tr><tr><td><code>reply.code(201).send(値)</code></td><td>ステータスを決めて送る</td><td></td></tr><tr><td><code>app.inject({ method, url, payload })</code></td><td>ポートを開かずに、リクエストを送ったことにする。結果は <code>statusCode</code>・<code>body</code>（文字列）・<code>json()</code></td><td></td></tr></table></div>
+<p>練習問題3・6で使う、ほかの書き方です。</p>
+<div class="tbl"><table><tr><th>書き方</th><th>何をするか</th><th>例 → 結果</th></tr><tr><td><code>{ type: &#x27;boolean&#x27;, default: false }</code></td><td>真偽値。無ければ <code>false</code> を入れる</td><td>無し → <code>false</code></td></tr><tr><td><code>{ type: &#x27;string&#x27;, pattern: &#x27;^[1-9][0-9]{0,8}$&#x27; }</code></td><td>文字列で、正規表現（の文字列）に合うもの</td><td><code>&#x27;05&#x27;</code> → 間違い</td></tr><tr><td><code>{ type: &#x27;string&#x27;, format: &#x27;email&#x27; }</code></td><td>メールアドレスの形の文字列</td><td><code>&#x27;alice&#x27;</code> → 間違い</td></tr><tr><td><code>{ type: &#x27;array&#x27;, items: スキーマ }</code></td><td>配列で、中身がそのスキーマ</td><td></td></tr><tr><td><code>schema: { querystring, params, body }</code></td><td>クエリ・パスの値・ボディのスキーマ。クエリとパスの値は文字列で届く</td><td></td></tr><tr><td><code>app.setErrorHandler((err, req, reply) =&gt; …)</code></td><td>エラーを1か所で返す。スキーマに合わないと <code>err.validation</code> があり、場所が <code>err.validationContext</code>（<code>&#x27;body&#x27;</code>・<code>&#x27;querystring&#x27;</code>・<code>&#x27;params&#x27;</code>）</td><td></td></tr></table></div>
 <ul><li>1つ目では、ハンドラが <code>passwordHash</code> も返しましたが、応答には <code>id</code> と <code>name</code> だけが出ています。<code>schema.response</code> の働きです。</li><li>2つ目・3つ目では、ハンドラは呼ばれていません。スキーマに合わないので、Fastify が先に 400 を返しました。</li><li><code>app.inject</code> は、ポートを開かずに、リクエストを送ったことにして試す仕組みです。<code>res.statusCode</code> と <code>res.body</code> で結果を見ます。</li><li><code>await</code> を、関数の外（ファイルのいちばん上）で使っています。<code>.mjs</code> のファイルでは、これができます（第3部 第14章）。</li><li><code>removeAdditional: false</code> を消して動かすと、3つ目が 201 になります。理由は次の 3.2節です。</li></ul>
 <h3 id="s3-2">3.2 既定の設定の落とし穴</h3>
 <p>Fastify の ajv は、既定で次のように設定されています。どちらも「親切」ですが、API の約束を決める側から見ると、困ることがあります。</p>
@@ -192,6 +196,7 @@ app.removeContentTypeParser(&#x27;text/plain&#x27;); // 既定では text/plain 
 <div class="fig" id="hono-run">
   <div class="fig-title">動かす: Hono を、サーバを起動せずに試す</div>
   <p class="fig-note">教材と同じ hono 4.13.16 をページに入れ、練習問題2の解答 <code>createHelloApp</code> を前に足して動かします。Hono のアプリは「<code>Request</code> を受け取って <code>Response</code> を返す関数」（<code>app.fetch</code>）なので、ブラウザの中でもそのまま動きます。<code>app.request(URL)</code> は、テストで使う書き方です。出力は、同じコードを Node.js で動かしたものと同じです。</p>
+  <details class="lab-guide"><summary>使い方と、表示の読み方</summary><div class="inner"><p><b>使い方</b>: コードの欄を書き換えて「▶ 動かす」を押します。<code>createHelloApp</code>（練習問題2の解答）と <code>Hono</code> は、<code>import</code> を書かなくても使えます。<code>for</code> の配列に URL を足すと、その URL も試します。</p><p><b>表示の読み方</b>: 前半の行は「URL → ステータス Content-Type 本文」です。後半はミドルウェアの順番で、「前」→「ハンドラ」→「後」の順に出れば、<code>await next()</code> が後ろの処理を全部待ったということです。最後の行の <code>onion</code> は、ミドルウェアが <code>next()</code> の後で足したヘッダです。</p><p><b>試してほしい例</b>: <code>'/add?a=-5&amp;b=3'</code> を足すと <code>{"sum":-2}</code>、<code>'/hello/%E7%89%9B'</code> を足すと名前が「牛」になります（Hono は <code>%xx</code> を戻して渡します）。ミドルウェアの <code>await next();</code> を消すと、ハンドラは動かず（「ハンドラ」が出ない）、Hono が「<code>Context is not finalized</code>」（応答が作られていない）と知らせて 500 になります。</p></div></details>
   <div class="runner" data-name="hono-try.mjs"><textarea aria-label="Hono を試すコード">const app = createHelloApp(); // 練習問題2の解答
 
 for (const url of ['/hello/alice', '/add?a=2&amp;b=40', '/add?a=2&amp;b=x', '/nai']) {
@@ -277,6 +282,8 @@ console.log(res instanceof Response); // Hono が返したのは、Web 標準の
 // 同じアプリを Node.js の HTTP サーバで動かす（@hono/node-server が req・res とつなぐ）
 serve({ fetch: app.fetch, port: 9357, hostname: &#x27;127.0.0.1&#x27; }, () =&gt; console.log(&#x27;http://127.0.0.1:9357/ で待っています&#x27;));</pre>
 <div class="sim" data-sim="te-s4-2-1"></div>
+<details class="why"><summary>なぜこの出力になるか</summary><div class="inner"><ul><li>1行目: <code>/hello/alice</code> の <code>:name</code> が <code>c.req.param(&#x27;name&#x27;)</code> で <code>&#x27;alice&#x27;</code> になり、<code>c.json</code> が JSON の <code>Response</code> を作りました。<code>await res.json()</code> で本文を読んだので、Node.js の形 <code>{ message: … }</code> で出ています。</li><li>2行目: <code>c.req.json()</code> がボディ <code>{&quot;n&quot;:1}</code> を読み、<code>c.json(…, 201)</code> で 201 を返しました。</li><li>3行目: <code>app.request</code> が返したものは Web 標準の <code>Response</code> です。</li><li>curl: <code>serve</code> で同じアプリを Node.js のサーバにつないだので、同じ答えが HTTP で返りました。<code>/nothing</code> はどのルートにも無いので、Hono の既定の 404 です。</li></ul></div></details>
+<div class="tbl"><table><tr><th>書き方</th><th>何をするか</th><th>例 → 結果</th></tr><tr><td><code>new Hono()</code></td><td>アプリを作る</td><td></td></tr><tr><td><code>app.get(パス, (c) =&gt; Response)</code></td><td>ルートを足す。<code>c</code> は Context（リクエストと、応答を作る道具）</td><td></td></tr><tr><td><code>c.req.param(&#x27;name&#x27;)</code>・<code>c.req.query(&#x27;a&#x27;)</code>・<code>c.req.header(&#x27;x&#x27;)</code></td><td>パスの値・クエリの値・ヘッダ</td><td><code>&#x27;alice&#x27;</code></td></tr><tr><td><code>await c.req.json()</code></td><td>ボディを JSON として読む。壊れていたら例外</td><td></td></tr><tr><td><code>c.json(値, ステータス, ヘッダ)</code></td><td>JSON の <code>Response</code> を作る</td><td><code>c.json({ a: 1 }, 201)</code></td></tr><tr><td><code>c.body(null, 204)</code>・<code>c.text(&#x27;文字&#x27;, 404)</code></td><td>本文なし・文字の <code>Response</code></td><td></td></tr><tr><td><code>await app.request(URL, 設定)</code></td><td>サーバを起動せずに試す。<code>fetch</code> と同じ形で、<code>Response</code> が返る</td><td></td></tr><tr><td><code>serve({ fetch: app.fetch, port, hostname })</code></td><td><code>@hono/node-server</code>。Node.js の HTTP サーバにつなぐ</td><td></td></tr></table></div>
 <ul><li><code>app.request(URL, 設定)</code> は、<code>fetch</code> と同じ形で、サーバを起動せずに <code>Response</code> を返します。</li><li><code>res instanceof Response</code> が <code>true</code> なので、Hono が返したのは Web 標準の <code>Response</code> そのものです。</li><li><code>serve({ fetch: app.fetch, … })</code> の <code>app.fetch</code> が、4.2節の「1つの関数」です。</li><li>作っていない URL には、Hono が <code>404 Not Found</code> の文字を返します（<code>app.notFound</code> で変えられます）。</li></ul>
 <h2 id="s5" data-toc="5. Web 標準のハンドラと、つなぐもの">5. Web 標準のハンドラと、つなぐもの</h2>
 <h3 id="s5-1">5.1 フレームワークなしで書く</h3>
@@ -316,6 +323,8 @@ console.log(res.status, await res.json());
 // Hono のアプリでなくても、fetch の形の関数なら、そのまま動かせる
 serve({ fetch: handle, port: 9357, hostname: &#x27;127.0.0.1&#x27; }, () =&gt; console.log(&#x27;http://127.0.0.1:9357/ で待っています&#x27;));</pre>
 <div class="sim" data-sim="te-s5-1-1"></div>
+<details class="why"><summary>なぜこの出力になるか</summary><div class="inner"><ul><li>1行目: 起動する前に <code>handle(new Request(&#x27;http://localhost/add?a=1&amp;b=2&#x27;))</code> を関数として呼びました。<code>a</code>・<code>b</code> は正規表現に合うので <code>Number</code> にして足し、<code>{ sum: 3 }</code>。</li><li>1つ目の curl: <code>serve</code> が HTTP のリクエストを <code>Request</code> にして <code>handle</code> を呼び、返した <code>Response</code> を HTTP で送りました。</li><li>2つ目の curl: <code>a=x</code> は正規表現 <code>/^-?[0-9]{1,9}$/</code> に合わないので 400 です。</li></ul></div></details>
+<div class="tbl"><table><tr><th>書き方</th><th>何をするか</th><th>例 → 結果</th></tr><tr><td><code>new Request(URL, { method, headers, body })</code></td><td>Web 標準のリクエストを作る（試すとき）</td><td></td></tr><tr><td><code>request.method</code>・<code>request.url</code>・<code>request.headers.get(&#x27;x&#x27;)</code>・<code>await request.json()</code></td><td>メソッド・URL（全体）・ヘッダ・ボディ</td><td><code>request.url</code> → <code>&#x27;http://localhost/add?a=1&amp;b=2&#x27;</code></td></tr><tr><td><code>new URL(request.url).searchParams.get(&#x27;a&#x27;)</code></td><td>クエリの値。無ければ <code>null</code></td><td><code>&#x27;1&#x27;</code></td></tr><tr><td><code>Response.json(値, { status, headers })</code></td><td>JSON の <code>Response</code></td><td></td></tr><tr><td><code>new Response(本文, { status, headers })</code></td><td>文字などの <code>Response</code>。本文なしは <code>null</code></td><td></td></tr><tr><td><code>await res.json()</code>・<code>res.status</code>・<code>res.headers.get(&#x27;x&#x27;)</code></td><td>応答を読む</td><td></td></tr></table></div>
 <ul><li><code>new URL(request.url).searchParams.get(&#x27;a&#x27;)</code> で、クエリの値を読みます。無ければ <code>null</code> です。</li><li><code>Response.json(値, { status })</code> は、JSON の <code>Response</code> を作る、Web 標準の書き方です。</li><li><code>serve</code> に渡したのは Hono のアプリではなく、自分で書いた関数です。<code>Request → Response</code> の形なら、何でも動かせます。</li></ul>
 <h3 id="s5-2">5.2 Next.js の Route Handlers</h3>
 <p>第9部で使う Next.js では、<code>app/api/tasks/route.ts</code> というファイルを置き、HTTP のメソッドの名前の関数を export します。中身は、このサンプルの <code>handle</code> と同じ、Web 標準の形です。</p>
@@ -350,6 +359,8 @@ export async function GET(request: Request, { params }: { params: Promise&lt;{ i
 }</pre>
 <p>動きますが、足りない所がいくつもあります。</p>
 <div class="tbl"><table><tr><th>足りない所</th><th>起きること</th></tr><tr><td><code>Object.fromEntries(response.headers)</code></td><td>同じ名前のヘッダは最後の1つだけ残る。<code>Set-Cookie</code> が2つあると、1つ消える</td></tr><tr><td><code>await response.arrayBuffer()</code></td><td>本文を全部ためてから送る。SSE（第27章）のような終わらない応答は、いつまでも送られない</td></tr><tr><td>客が切ったことを伝えていない</td><td>ハンドラが、もういない客のために、外の API やデータベースを待ち続ける</td></tr><tr><td><code>http://</code> 決め打ち</td><td>TLS の接続でも、ハンドラからは <code>http://</code> に見える</td></tr><tr><td>HEAD の扱い</td><td>HEAD でも本文を書いてしまう</td></tr></table></div>
+<p>直すときに使う書き方です（練習問題7・8）。</p>
+<div class="tbl"><table><tr><th>書き方</th><th>何をするか</th><th>例 → 結果</th></tr><tr><td><code>req.rawHeaders</code></td><td>届いたヘッダを <code>[名前, 値, 名前, 値, …]</code> の配列で。同じ名前も別々に入っている</td><td><code>[&#x27;Host&#x27;, &#x27;127.0.0.1&#x27;, &#x27;X-A&#x27;, &#x27;1&#x27;, &#x27;X-A&#x27;, &#x27;2&#x27;]</code></td></tr><tr><td><code>new Headers()</code>・<code>headers.append(名前, 値)</code></td><td>Web 標準のヘッダ。<code>append</code> は同じ名前を足していく</td><td></td></tr><tr><td><code>response.headers.getSetCookie()</code></td><td><code>Set-Cookie</code> を、1つずつの配列で</td><td><code>[&#x27;a=1&#x27;, &#x27;b=2; Expires=Wed, 01 Jan 2031 00:00:00 GMT&#x27;]</code>（<code>Object.fromEntries</code> だと <code>b=2…</code> だけ）</td></tr><tr><td><code>res.writeHead(status, statusText, { &#x27;set-cookie&#x27;: [ … ] })</code></td><td>ヘッダの値を配列にすると、1行ずつ送る</td><td></td></tr><tr><td><code>Readable.toWeb(req)</code>・<code>Readable.fromWeb(response.body)</code></td><td>Node.js の流れと Web 標準の流れ（<code>ReadableStream</code>）を取り替える（<code>node:stream</code>。第15章）</td><td></td></tr><tr><td><code>stream.pipe(res)</code>・<code>stream.destroy()</code></td><td>届いたものから <code>res</code> に書く・読むのをやめる</td><td></td></tr><tr><td><code>new AbortController()</code>・<code>ac.abort()</code>・<code>new Request(url, { signal })</code></td><td>客が切ったことを、<code>request.signal</code> で知らせる（第12章）</td><td></td></tr><tr><td><code>new URLPattern({ pathname: &#x27;/tasks/:id&#x27; }).exec(url)</code></td><td>パスの形に合えば <code>{ pathname: { groups: { id: &#x27;7&#x27; } } }</code>、合わなければ <code>null</code>。<code>%xx</code> は戻さない（Node.js 24 からグローバル）</td><td><code>/tasks/%E7%89%9B</code> → <code>groups.id</code> は <code>&#x27;%E7%89%9B&#x27;</code></td></tr><tr><td><code>decodeURIComponent(&#x27;%E7%89%9B&#x27;)</code></td><td><code>%xx</code> を文字に戻す。壊れた <code>%xx</code> は <code>URIError</code></td><td>→ <code>&#x27;牛&#x27;</code>、<code>&#x27;%zz&#x27;</code> → <code>URIError</code></td></tr></table></div>
 <p><code>@hono/node-server</code> や Next.js の中にも、同じ仕事をするアダプタがあります。練習問題7で、これを直します。<code>request.duplex: &#x27;half&#x27;</code> は、「ボディを流れのまま渡す。応答はボディを読み終わってから」という、Node.js の <code>fetch</code>（undici）で、流れのボディを渡すときに要る指定です。</p>
 <h2 id="s6" data-toc="6. 契約のテストで、同じだと確かめる">6. 契約のテストで、同じだと確かめる</h2>
 <p>4つのサーバが本当に同じ API なのかは、<a href="#f-samples-contract-mjs">contract.mjs</a> の同じテストで確かめます。</p>
@@ -447,7 +458,7 @@ export class TasksModule {}</pre>
 この練習問題は <code>~/dev/part05/ch28-framework-map/exercises/</code> で行います。最初に <code>cd exercises</code> で移動してください（<code>cd ~/dev/part05/ch28-framework-map/exercises</code> と打っても構いません）。</p>
 <div class="tbl"><table class="ex-table"><tr><th>問題</th><th>種類</th><th>テーマ</th><th>本文の節</th></tr><tr><td><a href="#ex1">1</a></td><td><span class="badge b-basic">基本</span></td><td>Web 標準の Request・Response で JSON を読む <code>readJson</code>・<code>problemResponse</code></td><td>4.1, 5.1</td></tr><tr><td><a href="#ex2">2</a></td><td><span class="badge b-basic">基本</span></td><td>Hono で小さなアプリを作る <code>createHelloApp</code></td><td>4</td></tr><tr><td><a href="#ex3">3</a></td><td><span class="badge b-basic">基本</span></td><td>Fastify の JSON Schema を書く <code>buildApp</code></td><td>3</td></tr><tr><td><a href="#ex4">4</a></td><td><span class="badge b-basic">基本</span></td><td>フレームワークを選ぶ（調べる問題）</td><td>1〜8</td></tr><tr><td><a href="#ex5">5</a></td><td><span class="badge b-app">応用</span></td><td>Hono のタスク API に PATCH と DELETE を足す</td><td>4, 6</td></tr><tr><td><a href="#ex6">6</a></td><td><span class="badge b-app">応用</span></td><td>Fastify の JSON Schema で、入力と出力を決める</td><td>3</td></tr><tr><td><a href="#ex7">7</a></td><td><span class="badge b-adv">発展</span></td><td>Node.js の req・res と Web 標準をつなぐ</td><td>5</td></tr><tr><td><a href="#ex8">8</a></td><td><span class="badge b-adv">発展</span></td><td>Web 標準で動く小さなルーター</td><td>4, 5</td></tr></table></div>
 <p><strong>発展</strong>（7・8）は、少し長めの問題です。できなくても次の部に進んでかまいません。</p>
-<ul><li>問題4以外は、<code>○○.mjs</code> の「ここを書く」を埋め、<code>node --test ○○.test.mjs</code> ですべてのテストが通れば完成です。最初は、問題5が 12 個中 5 個、問題6が 8 個中 7 個、問題7が 8 個中 5 個、問題8が 8 個中 6 個失敗します。</li><li>問題5は、サンプルの <a href="#f-samples-tasks-core-mjs">tasks-core.mjs</a>（<code>update</code>・<code>remove</code> もあります）と <a href="#f-samples-contract-mjs">contract.mjs</a> を使います。</li></ul>
+<ul><li>問題4以外は、<code>○○.mjs</code> の「ここを書く」を埋め、<code>node --test ○○.test.mjs</code> ですべてのテストが通れば完成です。最初は、問題1・3が 6 個すべて、問題2が 6 個中 5 個、問題5が 12 個中 5 個、問題6が 8 個中 7 個、問題7が 8 個中 5 個、問題8が 8 個中 6 個失敗します（問題8の <code>URLPattern</code> は Node.js 24 からグローバルです）。</li><li>問題5は、サンプルの <a href="#f-samples-tasks-core-mjs">tasks-core.mjs</a>（<code>update</code>・<code>remove</code> もあります）と <a href="#f-samples-contract-mjs">contract.mjs</a> を使います。</li></ul>
 <h3 id="ex-check" data-toc="模範解答の確かめ方">模範解答の確かめ方</h3>
 <div class="tbl"><table><tr><th>問題</th><th>解答のファイル</th><th>確かめ方（<code>~/dev/part05/ch28-framework-map/exercises</code> で実行）</th></tr><tr><td>1</td><td><a href="#f-solutions-web-json-mjs">web-json.mjs</a></td><td><code>MODULE=../solutions/web-json.mjs node --test web-json.test.mjs</code></td></tr><tr><td>2</td><td><a href="#f-solutions-hello-hono-mjs">hello-hono.mjs</a></td><td><code>MODULE=../solutions/hello-hono.mjs node --test hello-hono.test.mjs</code></td></tr><tr><td>3</td><td><a href="#f-solutions-fastify-basic-mjs">fastify-basic.mjs</a></td><td><code>MODULE=../solutions/fastify-basic.mjs node --test fastify-basic.test.mjs</code></td></tr><tr><td>4</td><td>このページ</td><td>—</td></tr><tr><td>5</td><td><a href="#f-solutions-hono-tasks-mjs">hono-tasks.mjs</a></td><td><code>MODULE=../solutions/hono-tasks.mjs node --test hono-tasks.test.mjs</code></td></tr><tr><td>6</td><td><a href="#f-solutions-fastify-users-mjs">fastify-users.mjs</a></td><td><code>MODULE=../solutions/fastify-users.mjs node --test fastify-users.test.mjs</code></td></tr><tr><td>7</td><td><a href="#f-solutions-web-adapter-mjs">web-adapter.mjs</a></td><td><code>MODULE=../solutions/web-adapter.mjs node --test web-adapter.test.mjs</code></td></tr><tr><td>8</td><td><a href="#f-solutions-web-router-mjs">web-router.mjs</a></td><td><code>MODULE=../solutions/web-router.mjs node --test web-router.test.mjs</code></td></tr></table></div>
 <p><code>MODULE=ファイル</code> を前に付けると、テストが読み込むファイルを、自分のものから模範解答に切り替えられます。</p>
@@ -459,8 +470,27 @@ export class TasksModule {}</pre>
 <ul><li><strong><code>readJson(request)</code></strong>（<code>async</code>）: ボディを JSON として読む
 <ul><li><code>Content-Type</code> が <code>application/json</code> でなければ（無いときも）<code>{ ok: false, status: 415 }</code>。<code>; charset=utf-8</code> が付いていても、大文字でもよい</li><li>壊れた JSON は、投げずに <code>{ ok: false, status: 400 }</code></li><li>読めたら <code>{ ok: true, value }</code></li></ul></li><li><strong><code>problemResponse(status, instance)</code></strong>: Problem Details の <code>Response</code> を返す
 <ul><li>本文は <code>{ type: &#x27;about:blank&#x27;, title, status, instance }</code>。<code>title</code> は <code>http.STATUS_CODES[status]</code></li><li><code>Content-Type</code> は <code>application/problem+json</code></li></ul></li></ul>
+<div class="tbl"><table><tr><th>送ったもの（<code>POST</code>）</th><th><code>await readJson(request)</code></th></tr><tr><td><code>Content-Type: application/json</code>、<code>{&quot;a&quot;:1}</code></td><td><code>{ ok: true, value: { a: 1 } }</code></td></tr><tr><td><code>Content-Type: Application/JSON; charset=utf-8</code>、<code>[1]</code></td><td><code>{ ok: true, value: [1] }</code></td></tr><tr><td><code>Content-Type: text/plain</code>、<code>{}</code>・<code>Content-Type</code> 無し</td><td><code>{ ok: false, status: 415 }</code></td></tr><tr><td><code>Content-Type: application/json</code>、<code>{&quot;a&quot;:</code></td><td><code>{ ok: false, status: 400 }</code></td></tr></table></div>
+<p><code>problemResponse(404, &#x27;/tasks/9&#x27;)</code> → ステータス 404、<code>Content-Type: application/problem+json</code>、本文 <code>{&quot;type&quot;:&quot;about:blank&quot;,&quot;title&quot;:&quot;Not Found&quot;,&quot;status&quot;:404,&quot;instance&quot;:&quot;/tasks/9&quot;}</code>。</p>
 <div class="sim" data-sim="ex-ex1-1"></div>
-<details class="hint"><summary>ヒント</summary><div class="inner"><ul><li>ヘッダは <code>request.headers.get(&#x27;content-type&#x27;)</code> で読みます。無ければ <code>null</code> なので、<code>?? &#x27;&#x27;</code> で空の文字列にします。</li><li><code>&#x27;Application/JSON; charset=utf-8&#x27;.split(&#x27;;&#x27;)[0].trim().toLowerCase()</code> で <code>&#x27;application/json&#x27;</code> になります。</li><li><code>await request.json()</code> は、壊れた JSON のときに投げます。<code>try { … } catch { … }</code> で受け止めます。</li><li><code>new Response(文字列, { status, headers: { … } })</code> で <code>Response</code> を作れます（<code>Response.json</code> は <code>Content-Type</code> を <code>application/json</code> にしてしまうので、ここでは使いません）。</li></ul></div></details>
+<details class="hint"><summary>ヒント1（使うもの）</summary><div class="inner"><p>本文5.1節の後の表（<code>request.headers.get</code>・<code>await request.json()</code>・<code>new Response</code>）、<code>split</code>・<code>trim</code>・<code>toLowerCase</code>、<code>try</code> / <code>catch</code>、<code>http.STATUS_CODES</code>（第25章）。</p></div></details>
+<details class="hint"><summary>ヒント2（手順）</summary><div class="inner"><ol><li><code>request.headers.get(&#x27;content-type&#x27;) ?? &#x27;&#x27;</code> で <code>Content-Type</code> を読む</li><li><code>split(&#x27;;&#x27;)[0].trim().toLowerCase()</code> が <code>&#x27;application/json&#x27;</code> でなければ 415</li><li><code>try { return { ok: true, value: await request.json() }; } catch { return { ok: false, status: 400 }; }</code></li><li><code>problemResponse</code> は本文のオブジェクトを作り、<code>new Response(JSON.stringify(body), { status, headers: { &#x27;Content-Type&#x27;: &#x27;application/problem+json&#x27; } })</code></li></ol></div></details>
+<details class="hint"><summary>ヒント3（骨組み）</summary><div class="inner"><pre class="code js">import http from &#x27;node:http&#x27;;
+
+export async function readJson(request) {
+  const type = request.headers.get(&#x27;content-type&#x27;) ?? &#x27;&#x27;;
+  if (/* ? */ !== &#x27;application/json&#x27;) return { ok: false, status: 415 };
+  try {
+    return { ok: true, value: await request.json() };
+  } catch {
+    return /* ? */;
+  }
+}
+
+export function problemResponse(status, instance) {
+  const body = { type: &#x27;about:blank&#x27;, title: http.STATUS_CODES[status], status, instance };
+  return new Response(/* ? */, { status, headers: { &#x27;Content-Type&#x27;: &#x27;application/problem+json&#x27; } });
+}</pre></div></details>
 <details class="ans"><summary>解答を見る</summary><div class="inner">
 <pre class="code js">import http from &#x27;node:http&#x27;;
 
@@ -509,8 +539,26 @@ export function problemResponse(status, instance) {
 <div class="meta">本文 4 ／ 使うファイル: <a href="#f-exercises-hello-hono-mjs">hello-hono.mjs</a>、<a href="#f-exercises-hello-hono-test-mjs">hello-hono.test.mjs</a></div>
 <p><a href="#f-exercises-hello-hono-mjs">hello-hono.mjs</a> の <code>createHelloApp()</code> に、3つのルートを作ってください（本文4節）。テストは、サーバを起動せずに <code>app.request(…)</code> で確かめます。</p>
 <div class="tbl"><table><tr><th>リクエスト</th><th>返すもの</th></tr><tr><td><code>GET /hello/:name</code></td><td>200 と <code>{ &quot;message&quot;: &quot;こんにちは、alice さん&quot; }</code>（<code>alice</code> の所に名前）</td></tr><tr><td><code>GET /add?a=2&amp;b=3</code></td><td>200 と <code>{ &quot;sum&quot;: 5 }</code>。<code>a</code>・<code>b</code> が整数の形（<code>-</code> と数字だけ、9 けたまで）でなければ 400 と <code>{ &quot;error&quot;: &quot;a と b は整数です&quot; }</code></td></tr><tr><td><code>DELETE /items/:id</code></td><td>本文なしの 204</td></tr></table></div>
+<div class="tbl"><table><tr><th>リクエスト</th><th>ステータスと本文</th></tr><tr><td><code>GET /add?a=-5&amp;b=3</code></td><td>200 <code>{&quot;sum&quot;:-2}</code></td></tr><tr><td><code>GET /add?a=1.5&amp;b=3</code>・<code>GET /add?a=1</code>（<code>b</code> が無い）</td><td>400 <code>{&quot;error&quot;:&quot;a と b は整数です&quot;}</code></td></tr><tr><td><code>GET /nothing</code></td><td>404 <code>404 Not Found</code>（Hono の既定。書かなくてよい）</td></tr></table></div>
 <div class="sim" data-sim="ex-ex2-1"></div>
-<details class="hint"><summary>ヒント</summary><div class="inner"><ul><li>本文の <code>hono-try.mjs</code> と <code>web-serve.mjs</code> を合わせたものです。</li><li>パスの値は <code>c.req.param(&#x27;name&#x27;)</code>、クエリの値は <code>c.req.query(&#x27;a&#x27;)</code>（無ければ <code>undefined</code>）です。</li><li>整数の形は、正規表現 <code>/^-?[0-9]{1,9}$/</code> で確かめてから <code>Number</code> にします。</li><li>JSON は <code>c.json(値, ステータス)</code>、本文なしは <code>c.body(null, 204)</code> で返します。作っていない URL には、Hono が 404 を返します。</li></ul></div></details>
+<details class="hint"><summary>ヒント1（使うもの）</summary><div class="inner"><p>本文4節の <code>hono-try.mjs</code> と5.1節の <code>web-serve.mjs</code>、本文4節の後の表（<code>c.req.param</code>・<code>c.req.query</code>・<code>c.json</code>・<code>c.body</code>）、正規表現 <code>/^-?[0-9]{1,9}$/</code>。</p></div></details>
+<details class="hint"><summary>ヒント2（手順）</summary><div class="inner"><ol><li><code>const app = new Hono()</code> を作る</li><li><code>/hello/:name</code> は <code>c.json({ message: … })</code></li><li><code>/add</code> は <code>c.req.query(&#x27;a&#x27;) ?? &#x27;&#x27;</code> で読み、2つとも正規表現に合わなければ <code>c.json({ error: … }, 400)</code>、合えば <code>Number</code> にして足す</li><li><code>DELETE /items/:id</code> は <code>c.body(null, 204)</code></li><li><code>return app</code></li></ol></div></details>
+<details class="hint"><summary>ヒント3（骨組み）</summary><div class="inner"><pre class="code js">import { Hono } from &#x27;hono&#x27;;
+
+const INT = /^-?[0-9]{1,9}$/;
+
+export function createHelloApp() {
+  const app = new Hono();
+  app.get(&#x27;/hello/:name&#x27;, (c) =&gt; c.json({ message: `こんにちは、${/* ? */} さん` }));
+  app.get(&#x27;/add&#x27;, (c) =&gt; {
+    const a = c.req.query(&#x27;a&#x27;) ?? &#x27;&#x27;;
+    const b = c.req.query(&#x27;b&#x27;) ?? &#x27;&#x27;;
+    if (!INT.test(a) || !INT.test(b)) return /* ? */;
+    return c.json({ sum: Number(a) + Number(b) });
+  });
+  app.delete(&#x27;/items/:id&#x27;, (c) =&gt; /* ? */);
+  return app;
+}</pre></div></details>
 <details class="ans"><summary>解答を見る</summary><div class="inner">
 <pre class="code js">import { Hono } from &#x27;hono&#x27;;
 
@@ -562,8 +610,37 @@ export function createHelloApp() {
 <p><a href="#f-exercises-fastify-basic-mjs">fastify-basic.mjs</a> の <code>buildApp()</code> に、2つのルートを作ってください（本文3節）。テストは、ポートを開かずに <code>app.inject(…)</code> で確かめます。</p>
 <ul><li><strong><code>GET /ping</code></strong>: <code>{ &quot;pong&quot;: true }</code></li><li><strong><code>POST /notes</code></strong>: メモを作って、201 で返す
 <ul><li>ボディ: <code>text</code>（文字列、1〜140 文字、必須）と <code>pinned</code>（真偽値、無ければ <code>false</code>）だけ。ほかの項目は 400</li><li>ハンドラは <code>{ id: 1, text, pinned, owner: &#x27;alice&#x27; }</code> を返す。でも応答に出るのは <code>id</code>・<code>text</code>・<code>pinned</code> だけにする（<code>owner</code> は出さない）</li></ul></li></ul>
+<div class="tbl"><table><tr><th><code>POST /notes</code> のボディ</th><th>ステータスと本文</th></tr><tr><td><code>{&quot;text&quot;:&quot;牛乳&quot;}</code></td><td>201 <code>{&quot;id&quot;:1,&quot;text&quot;:&quot;牛乳&quot;,&quot;pinned&quot;:false}</code></td></tr><tr><td><code>{&quot;text&quot;:&quot;a&quot;,&quot;pinned&quot;:true}</code></td><td>201 <code>{&quot;id&quot;:1,&quot;text&quot;:&quot;a&quot;,&quot;pinned&quot;:true}</code></td></tr><tr><td><code>{&quot;text&quot;:&quot;&quot;}</code>・<code>{}</code>・141 文字の <code>text</code></td><td>400（Fastify の <code>FST_ERR_VALIDATION</code>。本文は Fastify が作る）</td></tr><tr><td><code>{&quot;text&quot;:&quot;a&quot;,&quot;color&quot;:&quot;red&quot;}</code></td><td>400（<code>body must NOT have additional properties</code>）</td></tr></table></div>
 <div class="sim" data-sim="ex-ex3-1"></div>
-<details class="hint"><summary>ヒント</summary><div class="inner"><ul><li>本文の <code>fastify-try.mjs</code> と同じ形です。<code>schema.body</code> に入力、<code>schema.response</code> の <code>201</code> に出力のスキーマを書きます。</li><li>文字数は <code>minLength</code>・<code>maxLength</code>、既定の値は <code>default: false</code>、知らない項目を断るのは <code>additionalProperties: false</code> です。</li><li>応答から <code>owner</code> を消すコードは書きません。出力のスキーマに <code>owner</code> を書かなければ、Fastify が出しません。</li><li><code>{ &quot;text&quot;: [&quot;a&quot;] }</code> を送ると、Fastify の既定の <code>coerceTypes</code> で <code>&quot;a&quot;</code> に変わって通ります（本文3.2節）。テストでは確かめていません。</li></ul></div></details>
+<details class="hint"><summary>ヒント1（使うもの）</summary><div class="inner"><p>本文3.1節の <code>fastify-try.mjs</code> と、その後の2つの表（<code>minLength</code>・<code>maxLength</code>・<code>default</code>・<code>additionalProperties</code>・<code>schema.response</code>）。</p></div></details>
+<details class="hint"><summary>ヒント2（手順）</summary><div class="inner"><ol><li><code>Fastify({ ajv: { customOptions: { removeAdditional: false } } })</code> で作る（知らない項目を断る）</li><li><code>app.get(&#x27;/ping&#x27;, async () =&gt; ({ pong: true }))</code></li><li><code>app.post(&#x27;/notes&#x27;, { schema: { body, response: { 201: … } } }, ハンドラ)</code> を書く。<code>body</code> は <code>text</code>（必須）と <code>pinned</code>（<code>default: false</code>）、<code>additionalProperties: false</code></li><li><code>response</code> の 201 には <code>id</code>・<code>text</code>・<code>pinned</code> だけを書く（<code>owner</code> を書かない）</li><li>ハンドラは <code>owner</code> も入ったオブジェクトを <code>reply.code(201).send(…)</code> する</li></ol></div></details>
+<details class="hint"><summary>ヒント3（骨組み）</summary><div class="inner"><pre class="code js">import Fastify from &#x27;fastify&#x27;;
+
+export function buildApp() {
+  const app = Fastify({ ajv: { customOptions: { removeAdditional: false } } });
+  app.get(&#x27;/ping&#x27;, async () =&gt; ({ pong: true }));
+  app.post(
+    &#x27;/notes&#x27;,
+    {
+      schema: {
+        body: {
+          type: &#x27;object&#x27;,
+          properties: {
+            text: { type: &#x27;string&#x27;, minLength: 1, maxLength: 140 },
+            pinned: /* ? */,
+          },
+          required: [&#x27;text&#x27;],
+          additionalProperties: false,
+        },
+        response: {
+          201: { type: &#x27;object&#x27;, properties: { /* ? id・text・pinned */ }, required: [&#x27;id&#x27;, &#x27;text&#x27;, &#x27;pinned&#x27;] },
+        },
+      },
+    },
+    async (req, reply) =&gt; reply.code(201).send({ id: 1, text: req.body.text, pinned: req.body.pinned, owner: &#x27;alice&#x27; }),
+  );
+  return app;
+}</pre></div></details>
 <details class="ans"><summary>解答を見る</summary><div class="inner">
 <pre class="code js">import Fastify from &#x27;fastify&#x27;;
 
@@ -652,6 +729,8 @@ export function buildApp() {
 <div class="meta">本文 1〜8 ／ 使うファイル: このページ</div>
 <p>次のそれぞれで、Express・Fastify・Hono・NestJS・Next.js の Route Handlers のどれを選びますか。理由と、「選ばなかったもののうち、いちばん迷ったもの」も書いてください。答えは1つとは限りません。</p>
 <ol><li>この教材の成果物のタスク API（これから第6部・第7部で、データベースと TypeScript を足していく）</li><li>1秒に何千回も呼ばれる、JSON を返すだけの API。入力と出力の形は、きっちり決まっている</li><li>Cloudflare Workers（Node.js ではない、Web 標準の API だけがある場所）で動かす、小さな API</li><li>20 人のチームで作る、大きな業務システムの API。人の入れ替わりが多く、書き方をそろえたい</li><li>React の画面と同じリポジトリで、フォームの送り先を少しだけ作りたい（第9部）</li><li>10 年前からある Express のアプリに、新しい API を少し足したい</li></ol>
+<details class="hint"><summary>ヒント1（使うもの）</summary><div class="inner"><p>本文1節の地図、3〜8節の各フレームワークの特徴、10節「どう選ぶか」の表。</p></div></details>
+<details class="hint"><summary>ヒント2（手順）</summary><div class="inner"><p>それぞれについて、「どこで動かすか（Node.js か、Web 標準だけの場所か）」「入力と出力の形を厳しく決めたいか」「チームの大きさと書き方のそろえやすさ」「今あるコードとのつながり」の4つを考え、10節の表の行に当てはめます。</p></div></details>
 <details class="ans"><summary>解答を見る</summary><div class="inner">
 <div class="tbl"><table><tr><th>#</th><th>選ぶもの</th><th>理由</th><th>迷ったもの</th></tr><tr><td>1</td><td>Express</td><td>この教材で仕組みを学んだもので、情報とミドルウェアがいちばん多い。第6・7部でデータベースと TypeScript を足しても、書き方が変わらない</td><td>Fastify（スキーマで入力と出力を決められる。zod と第25章の problem+json で、Express でも同じことをしている）</td></tr><tr><td>2</td><td>Fastify</td><td>JSON Schema から、確かめる関数と JSON にする関数を前もって作るので速い。出力のスキーマが、出してはいけない項目を守る</td><td>Hono（Node.js の上では、Fastify と同じくらい速いことが多い）</td></tr><tr><td>3</td><td>Hono</td><td>Web 標準の <code>Request</code>・<code>Response</code> だけで動くので、Cloudflare Workers・Deno・Bun・Node.js のどこでも同じコードで動く。Express と Fastify は Node.js の <code>http</code> に頼っているので、そのままでは動かない</td><td>何も使わずに <code>fetch(request)</code> を書く（小さければ十分）</td></tr><tr><td>4</td><td>NestJS</td><td>モジュール・コントローラ・サービスの置き場所と書き方が決まっていて、依存性の注入（第26章 4節）の仕組みもあるので、人が入れ替わっても形が崩れにくい。TypeScript が前提</td><td>Fastify か Express に、チームで決めたフォルダの形（第26章 9節）を足す</td></tr><tr><td>5</td><td>Next.js の Route Handlers（または Server Actions）</td><td>画面と同じ所に、<code>app/api/…/route.ts</code> を置くだけで済む。別のサーバを立てなくてよい</td><td>別に Express の API を立てる（画面以外からも呼ばれる、大きな API なら）</td></tr><tr><td>6</td><td>Express のまま</td><td>動いているものを、少し足すために書き直すのは危ない。新しい部分だけ Router に分け、層を分けて書いておけば、いつか移すときにサービスの層をそのまま持っていける</td><td>—</td></tr></table></div>
 <p>選ぶときは、「速さ」よりも「チームが読めるか」「動かす場所で動くか」「何年使われていそうか（情報とパッケージ）」を先に見ます。この章のサンプルのように、サービスの層を HTTP から切り離しておけば、フレームワークは後から替えられます。</p>
@@ -664,7 +743,32 @@ export function buildApp() {
 <p><a href="#f-exercises-hono-tasks-mjs">hono-tasks.mjs</a> は、サンプルの Hono の API と同じものです。ここに、次の2つを足してください。サービスには <code>update(id, body)</code> と <code>remove(id)</code> が用意してあります（決まりの確かめは、サービスがします）。</p>
 <div class="tbl"><table><tr><th>メソッドと URL</th><th>成功</th><th>主なエラー</th></tr><tr><td><code>PATCH /tasks/:id</code>（ボディ <code>{ &quot;done&quot;: true }</code> や <code>{ &quot;title&quot;: &quot;…&quot; }</code>）</td><td>200、変えた後のタスク</td><td>404（無い id・形の違う id）、400（壊れた JSON）、415（JSON でない）、422（中身の間違い）</td></tr><tr><td><code>DELETE /tasks/:id</code></td><td>204（本文なし）</td><td>404</td></tr></table></div>
 <p>テストは、サンプルと同じ「契約」のテスト（1〜7）に、PATCH と DELETE の確かめ（8〜12）を足したものです。POST と PATCH で同じ「JSON のボディを読む」処理が要るので、関数に出してみてください。</p>
+<p>サービスが投げるエラー（<code>NotFoundError</code> → 404、<code>ValidationError</code> → 422）は、ファイルにある <code>app.onError</code> が problem+json にします。ルートでは「<code>id</code> の形が違えば <code>NotFoundError</code> を投げる」「JSON でなければ 415・壊れていれば 400 を返す」だけを書きます。</p>
+<p>段階に分けて進められます。</p>
+<div class="tbl"><table><tr><th>段階</th><th>作るもの</th><th>確かめるテスト</th><th>書く前の失敗</th></tr><tr><td>5-1</td><td><code>PATCH /tasks/:id</code></td><td><code>node --test --test-name-pattern=&#x27;^(8|9|10|11)\.&#x27; hono-tasks.test.mjs</code></td><td>4 個すべて</td></tr><tr><td>5-2</td><td><code>DELETE /tasks/:id</code></td><td><code>node --test --test-name-pattern=&#x27;^12\.&#x27; hono-tasks.test.mjs</code></td><td>1 個</td></tr></table></div>
 <pre class="code sh">$ node --test hono-tasks.test.mjs</pre>
+<details class="hint"><summary>ヒント1（使うもの）</summary><div class="inner"><p>ファイルの中の <code>POST /tasks</code>（JSON の読み方）と <code>GET /tasks/:id</code>（<code>parseId</code> と <code>NotFoundError</code>）、本文4節の後の表（<code>c.json</code>・<code>c.body(null, 204)</code>）。</p></div></details>
+<details class="hint"><summary>ヒント2（手順）</summary><div class="inner"><ol><li><code>POST</code> の中の「JSON か確かめて読む」部分を、<code>readJson(c)</code> という関数に出す。読めたら値を、読めなければ <code>send(c, 415)</code> か <code>send(c, 400)</code> の <code>Response</code> を返す</li><li><code>POST</code> では <code>const body = await readJson(c); if (body instanceof Response) return body;</code> にする</li><li><code>PATCH /tasks/:id</code>: <code>parseId</code> で id を読み（<code>null</code> なら <code>NotFoundError</code> を投げる）、<code>readJson(c)</code> でボディを読み、<code>c.json(service.update(id, body))</code></li><li><code>DELETE /tasks/:id</code>: id を読み、<code>service.remove(id)</code> して <code>c.body(null, 204)</code></li></ol></div></details>
+<details class="hint"><summary>ヒント3（骨組み）</summary><div class="inner"><pre class="code js">async function readJson(c) {
+  if (!isJson(c.req.header(&#x27;content-type&#x27;))) return send(c, 415);
+  try {
+    return await c.req.json();
+  } catch {
+    return send(c, 400);
+  }
+}
+
+app.patch(&#x27;/tasks/:id&#x27;, async (c) =&gt; {
+  const id = parseId(c.req.param(&#x27;id&#x27;));
+  if (id === null) throw new NotFoundError(`タスク ${c.req.param(&#x27;id&#x27;)} はありません`);
+  const body = await readJson(c);
+  if (body instanceof Response) return body;
+  return /* ? */;
+});
+
+app.delete(&#x27;/tasks/:id&#x27;, (c) =&gt; {
+  /* ? id を読む・無ければ NotFoundError・service.remove・204 */
+});</pre></div></details>
 <details class="ans"><summary>解答を見る</summary><div class="inner">
 <p><a href="#f-solutions-hono-tasks-mjs">hono-tasks.mjs</a> を見てください。</p>
 <ul><li><strong><code>readJson</code> を関数に出す</strong>: 415・400 の確かめを、POST と PATCH の両方に書くと、片方だけ直す、が起きます。読めなかったときは <code>Response</code> を返し、呼んだ側は <code>body instanceof Response</code> で見分けています。Hono のミドルウェア（<code>app.use(&#x27;/tasks/*&#x27;, …)</code>）にしたり、<code>@hono/zod-validator</code> のようなパッケージで確かめたりもできます</li><li><strong>決まりはサービスに</strong>: 「空のオブジェクトは 422」「done は真偽」は <code>tasks-core.mjs</code> の <code>update</code> が確かめます。ルートは「数の id にする」「JSON を読む」「204 を返す」だけです。第26章で分けた層が、フレームワークを替えてもそのまま使えています</li><li><strong><code>c.body(null, 204)</code></strong>: Hono では、本文の無い応答をこう書きます。<code>c.json(null, 204)</code> と書くと、<code>null</code> という本文を送ろうとしてしまいます</li></ul>
@@ -745,8 +849,34 @@ if (import.meta.main) {
 <div class="meta">本文 3 ／ 使うファイル: <a href="#f-exercises-fastify-users-mjs">fastify-users.mjs</a>、<a href="#f-exercises-fastify-users-test-mjs">fastify-users.test.mjs</a></div>
 <p><a href="#f-exercises-fastify-users-mjs">fastify-users.mjs</a> は、ユーザーの API です。スキーマを1つも書いていないので、<code>passwordHash</code> まで返してしまい、<code>role: &quot;admin&quot;</code> を送れば管理者のユーザーを作れてしまいます。JSON Schema を書いて、次のようにしてください。</p>
 <ul><li><strong>出力</strong>: <code>GET /users</code>・<code>GET /users/:id</code>・<code>POST /users</code> が返すユーザーは、<code>id</code> と <code>name</code> だけ。レスポンスのスキーマ（<code>schema.response</code>）に書いた項目だけが JSON になる、という Fastify の働きを使う</li><li><strong>クエリ</strong>: <code>limit</code> は 1〜100 の、数字だけの文字列。<code>&#x27; 20&#x27;</code>・<code>&#x27;2e1&#x27;</code>・<code>&#x27;0&#x27;</code>・<code>&#x27;&#x27;</code>・2回の指定は 400。知らない名前（<code>page</code> など）も 400</li><li><strong>パス</strong>: <code>id</code> が正の整数の形でなければ 404</li><li><strong>ボディ</strong>: <code>name</code>（1〜50 文字）と <code>email</code>（メールの形）だけ。どちらも必須。知らない項目（<code>role</code> など）は 422</li><li><strong>エラー</strong>: スキーマに合わないとき（<code>err.validation</code>）、場所（<code>err.validationContext</code>）が <code>body</code> なら 422、<code>params</code> なら 404、ほかは 400</li></ul>
+<div class="tbl"><table><tr><th>リクエスト</th><th>ステータス</th></tr><tr><td><code>GET /users?limit=2</code></td><td>200。<code>items</code> の各ユーザーは <code>{ id, name }</code> だけ</td></tr><tr><td><code>GET /users?limit=100</code></td><td>200</td></tr><tr><td><code>GET /users?limit=0</code>・<code>101</code>・<code>2e1</code>・<code>%2020</code>（<code>&#x27; 20&#x27;</code>）・<code>abc</code>・空・<code>limit=1&amp;limit=2</code></td><td>400</td></tr><tr><td><code>GET /users?page=2</code></td><td>400</td></tr><tr><td><code>GET /users/abc</code>・<code>/users/0</code></td><td>404</td></tr><tr><td><code>POST /users</code> <code>{&quot;name&quot;:&quot;carol&quot;,&quot;email&quot;:&quot;carol@example.com&quot;}</code></td><td>201 <code>{ id, name }</code> だけ</td></tr><tr><td><code>POST /users</code> に <code>&quot;role&quot;:&quot;admin&quot;</code> を足したもの</td><td>422（作らない）</td></tr><tr><td><code>POST /users</code> の <code>name</code> が無い・空・51 文字、<code>email</code> が <code>&#x27;carol&#x27;</code></td><td>422</td></tr></table></div>
+<p>段階に分けて進められます。</p>
+<div class="tbl"><table><tr><th>段階</th><th>作るもの</th><th>確かめるテスト</th><th>書く前の失敗</th></tr><tr><td>6-1</td><td>出力のスキーマ（<code>response</code>）</td><td><code>node --test --test-name-pattern=&#x27;^[12]\.&#x27; fastify-users.test.mjs</code></td><td>2 個すべて</td></tr><tr><td>6-2</td><td><code>querystring</code>・<code>params</code> と <code>setErrorHandler</code></td><td><code>node --test --test-name-pattern=&#x27;^[345]\.&#x27; fastify-users.test.mjs</code></td><td>3 個中 2 個</td></tr><tr><td>6-3</td><td><code>body</code></td><td><code>node --test --test-name-pattern=&#x27;^[678]\.&#x27; fastify-users.test.mjs</code></td><td>3 個すべて</td></tr></table></div>
 <p>Fastify の既定の設定では、<code>type: &#x27;integer&#x27;</code> は <code>&#x27; 20&#x27;</code> を 20 に変え（<code>coerceTypes</code>）、<code>additionalProperties: false</code> は知らない項目を黙って取り除きます（<code>removeAdditional</code>）。テストが通らないときは、本文 3.2節を見てください。</p>
 <pre class="code sh">$ node --test fastify-users.test.mjs</pre>
+<details class="hint"><summary>ヒント1（使うもの）</summary><div class="inner"><p>本文3.1節の後の2つの表（<code>pattern</code>・<code>format: &#x27;email&#x27;</code>・<code>querystring</code>・<code>params</code>・<code>setErrorHandler</code>）と、3.2節（<code>removeAdditional</code>・<code>coerceTypes</code>・<code>err.validationContext</code>）。</p></div></details>
+<details class="hint"><summary>ヒント2（手順）</summary><div class="inner"><ol><li><code>Fastify({ ajv: { customOptions: { removeAdditional: false } } })</code> にする</li><li>出すユーザーの形 <code>PublicUser</code>（<code>id</code>・<code>name</code> だけ）を作り、3つのルートの <code>response</code> に使う（一覧は <code>{ items: { type: &#x27;array&#x27;, items: PublicUser } }</code>）</li><li><code>querystring</code>: <code>limit</code> を <code>{ type: &#x27;string&#x27;, pattern: &#x27;^[1-9][0-9]?$|^100$&#x27; }</code> にし、<code>additionalProperties: false</code></li><li><code>params</code>: <code>id</code> を <code>{ type: &#x27;string&#x27;, pattern: &#x27;^[1-9][0-9]{0,8}$&#x27; }</code></li><li><code>body</code>: <code>name</code>（1〜50 文字）・<code>email</code>（<code>format: &#x27;email&#x27;</code>）、<code>required</code> に2つ、<code>additionalProperties: false</code></li><li><code>setErrorHandler</code> で、<code>err.validation</code> があれば <code>validationContext</code> で 422・404・400 に分ける</li></ol></div></details>
+<details class="hint"><summary>ヒント3（骨組み）</summary><div class="inner"><pre class="code js">const PublicUser = { type: &#x27;object&#x27;, properties: { id: { type: &#x27;integer&#x27; }, name: { type: &#x27;string&#x27; } }, required: [&#x27;id&#x27;, &#x27;name&#x27;] };
+
+app.get(
+  &#x27;/users&#x27;,
+  {
+    schema: {
+      querystring: { type: &#x27;object&#x27;, properties: { limit: /* ? */ }, additionalProperties: false },
+      response: { 200: { type: &#x27;object&#x27;, properties: { items: { type: &#x27;array&#x27;, items: PublicUser } } } },
+    },
+  },
+  async (req) =&gt; ({ items: users.slice(0, Number(req.query.limit ?? 20)) }),
+);
+
+app.setErrorHandler((err, req, reply) =&gt; {
+  if (err.validation) {
+    const status = /* ? body → 422、params → 404、ほか → 400 */;
+    return reply.code(status).send({ error: &#x27;invalid&#x27;, where: err.validationContext });
+  }
+  if (err.statusCode &gt;= 400 &amp;&amp; err.statusCode &lt; 500) return reply.code(err.statusCode).send({ error: err.code });
+  reply.code(500).send({ error: &#x27;internal&#x27; });
+});</pre></div></details>
 <details class="ans"><summary>解答を見る</summary><div class="inner">
 <p><a href="#f-solutions-fastify-users-mjs">fastify-users.mjs</a> を見てください。</p>
 <ul><li><strong>出力のスキーマは「出してよいものの一覧」</strong>: Fastify は、レスポンスのスキーマから JSON にする関数を作り、スキーマに無い項目は書きません。データベースから読んだ行をそのまま返しても、<code>passwordHash</code> は出ません。速くするための仕組みですが、守りにもなります。Express では、自分で <code>{ id: u.id, name: u.name }</code> のように選んで返します</li><li><strong>ひな形の <code>...req.body</code> が後ろにある</strong>: <code>{ id, role: &#x27;member&#x27;, ...req.body }</code> は、客が送った <code>role: &#x27;admin&#x27;</code> で上書きされます（マスアサインメント）。ボディのスキーマで知らない項目を断れば、ここに届く前に止まります。それでも、項目を1つずつ選んで代入するほうが安全です</li><li><strong><code>coerceTypes</code> と <code>removeAdditional</code></strong>: Fastify は、既定で ajv に「型を変えてよい」「知らない項目を取り除いてよい」を設定しています。クエリの <code>limit=&#x27; 20&#x27;</code> は 20 に、<code>?page=2</code> は黙って消えます。第25章の <code>z.coerce.number()</code> と同じ落とし穴です。この解答では、<code>removeAdditional: false</code> にし、<code>limit</code> は <code>type: &#x27;string&#x27;</code> と <code>pattern</code> で形を決めました</li><li><strong><code>validationContext</code></strong>: Fastify 5 は、スキーマに合わなかった場所（<code>body</code>・<code>querystring</code>・<code>params</code>・<code>headers</code>）を <code>err.validationContext</code> に入れます。第25章の「URL は 400、ボディは 422」に合わせられます</li></ul>
@@ -838,7 +968,45 @@ export function createApp({ users }) {
 <ul><li>URL は <code>http://</code> + <code>Host</code> ヘッダ + <code>req.url</code>（クエリも含む）。TLS の接続（<code>req.socket.encrypted</code>）なら <code>https://</code></li><li>ヘッダは <code>req.rawHeaders</code> から1つずつ <code>append</code> する（同じ名前のヘッダも両方入れる）</li><li>GET・HEAD 以外は、ボディを流れのまま（<code>Readable.toWeb(req)</code>）渡す。全部ためない</li><li>客が応答の前に切ったら、<code>request.signal</code> を abort する</li></ul>
 <p><strong><code>sendWebResponse</code></strong></p>
 <ul><li>ステータスと <code>statusText</code> を渡す</li><li><code>Set-Cookie</code> が複数あれば、1つずつの行で送る（<code>response.headers.getSetCookie()</code>）。<code>Object.fromEntries(response.headers)</code> では、最後の1つしか残らない</li><li>本文は、全部ためずに、届いたものから送る（<code>Readable.fromWeb(response.body)</code> と <code>pipe</code>）</li><li>HEAD のときは本文を送らない。本文が無い（204 など）ときは、そのまま終える</li><li>客が途中で切ったら、本文を読むのをやめる（<code>ReadableStream</code> の <code>cancel</code> が呼ばれる）</li></ul>
+<p>使う書き方は、本文5.3節の後の表にあります。テストは、ファイルにある <code>toNodeHandler(handle)</code>（2つの関数をつないで <code>node:http</code> のハンドラにするもの）でサーバを起動して確かめます。<code>toNodeHandler</code> は書き換えなくてよい関数です。</p>
+<p>段階に分けて進められます。</p>
+<div class="tbl"><table><tr><th>段階</th><th>作るもの</th><th>確かめるテスト</th><th>書く前の失敗</th></tr><tr><td>7-1</td><td><code>toWebRequest</code></td><td><code>node --test --test-name-pattern=&#x27;^[126]\.&#x27; web-adapter.test.mjs</code></td><td>3 個中 1 個</td></tr><tr><td>7-2</td><td><code>sendWebResponse</code></td><td><code>node --test --test-name-pattern=&#x27;^[3457]\.&#x27; web-adapter.test.mjs</code></td><td>4 個すべて</td></tr></table></div>
 <pre class="code sh">$ node --test web-adapter.test.mjs</pre>
+<details class="hint"><summary>ヒント1（使うもの）</summary><div class="inner"><p>本文5.3節の表と、その後の書き方の表（<code>req.rawHeaders</code>・<code>Headers</code>・<code>getSetCookie</code>・<code>Readable.toWeb</code>・<code>Readable.fromWeb</code>・<code>pipe</code>・<code>AbortController</code>）、<code>req.socket.encrypted</code>、<code>res.once(&#x27;close&#x27;)</code>・<code>res.writableFinished</code>。</p></div></details>
+<details class="hint"><summary>ヒント2（手順）</summary><div class="inner"><ol><li><code>toWebRequest</code>: <code>req.socket.encrypted</code> で <code>https</code>・<code>http</code> を決め、<code>new URL(req.url, `${protocol}://${host}`)</code> を作る</li><li><code>rawHeaders</code> を2つずつ（名前・値）読んで <code>headers.append</code></li><li><code>AbortController</code> を作り、<code>res.once(&#x27;close&#x27;, …)</code> で「<code>res.writableFinished</code> でないなら <code>abort()</code>」</li><li><code>new Request(url, { method, headers, body: GET・HEAD 以外なら Readable.toWeb(req), duplex: &#x27;half&#x27;, signal })</code></li><li><code>sendWebResponse</code>: <code>Set-Cookie</code> 以外のヘッダをオブジェクトに入れ、<code>getSetCookie()</code> の配列を <code>set-cookie</code> に入れて <code>res.writeHead(status, statusText, headers)</code></li><li>本文が無いか HEAD なら、<code>await response.body?.cancel()</code> して <code>res.end()</code></li><li>そうでなければ <code>Readable.fromWeb(response.body)</code> を <code>pipe(res)</code>。<code>res</code> が途中で閉じたら <code>body.destroy()</code>。終わるまで <code>await</code></li></ol></div></details>
+<details class="hint"><summary>ヒント3（骨組み）</summary><div class="inner"><pre class="code js">export function toWebRequest(req, res) {
+  const protocol = req.socket.encrypted ? &#x27;https&#x27; : &#x27;http&#x27;;
+  const url = new URL(req.url ?? &#x27;/&#x27;, `${protocol}://${req.headers.host ?? &#x27;localhost&#x27;}`);
+  const headers = new Headers();
+  for (let i = 0; i &lt; req.rawHeaders.length; i += 2) /* ? */;
+  const ac = new AbortController();
+  res?.once(&#x27;close&#x27;, () =&gt; {
+    if (!res.writableFinished) ac.abort();
+  });
+  const hasBody = req.method !== &#x27;GET&#x27; &amp;&amp; req.method !== &#x27;HEAD&#x27;;
+  return new Request(url, { method: req.method, headers, body: hasBody ? Readable.toWeb(req) : undefined, duplex: &#x27;half&#x27;, signal: ac.signal });
+}
+
+export async function sendWebResponse(res, response, { method } = {}) {
+  const headers = {};
+  for (const [name, value] of response.headers) if (name !== &#x27;set-cookie&#x27;) headers[name] = value;
+  const cookies = response.headers.getSetCookie();
+  if (cookies.length &gt; 0) /* ? */;
+  res.writeHead(response.status, response.statusText || undefined, headers);
+  if (!response.body || method === &#x27;HEAD&#x27;) {
+    await response.body?.cancel();
+    res.end();
+    return;
+  }
+  const body = Readable.fromWeb(response.body);
+  res.once(&#x27;close&#x27;, () =&gt; {
+    if (!res.writableFinished) body.destroy();
+  });
+  await new Promise((resolve) =&gt; {
+    body.on(&#x27;error&#x27;, () =&gt; res.destroy()).on(&#x27;close&#x27;, resolve);
+    /* ? */;
+  });
+}</pre></div></details>
 <details class="ans"><summary>解答を見る</summary><div class="inner">
 <p><a href="#f-solutions-web-adapter-mjs">web-adapter.mjs</a> を見てください。</p>
 <ul><li><strong><code>rawHeaders</code></strong>: <code>req.headers</code> は、同じ名前のヘッダを <code>, </code> でつないだり（多くのヘッダ）、最初の1つだけを残したり（<code>Content-Type</code> など一部のヘッダ）します。<code>rawHeaders</code> は届いたままの並びなので、<code>append</code> で1つずつ入れると、<code>Headers</code> が Web 標準の決まりでつないでくれます</li><li><strong><code>Set-Cookie</code></strong>: <code>Expires=Thu, 01 Jan 2099 …</code> の中に <code>,</code> があるので、<code>Set-Cookie</code> だけは <code>, </code> でつなげません。<code>Headers</code> は <code>Set-Cookie</code> を別扱いにしていて、<code>getSetCookie()</code> で配列として取り出せます。Node.js の <code>res.writeHead</code> に配列を渡すと、1つずつの行で送ります</li><li><strong>ためない</strong>: <code>await response.arrayBuffer()</code> は、本文を全部読むまで1バイトも送りません。SSE（第27章）は終わらないので、永遠に送られません。大きなファイルなら、その大きさのメモリを使います</li><li><strong>切れたら知らせる</strong>: 客が切ったのに、ハンドラが外の API やデータベースを待ち続けるのは無駄です。<code>request.signal</code> を <code>fetch(url, { signal: request.signal })</code> のように渡せば、まとめてやめられます</li><li><code>@hono/node-server</code> の中身も、大きくはこの形です。さらに、よく使う形の応答（文字列・JSON）では、<code>ReadableStream</code> を作らずに速く送るような工夫がしてあります</li></ul>
@@ -927,8 +1095,46 @@ export function toNodeHandler(handle) {
 <div class="meta">本文 4, 5 ／ 使うファイル: <a href="#f-exercises-web-router-mjs">web-router.mjs</a>、<a href="#f-exercises-web-router-test-mjs">web-router.test.mjs</a></div>
 <p><a href="#f-exercises-web-router-mjs">web-router.mjs</a> の <code>createRouter()</code> を完成させてください。Hono の芯にあたるもので、サーバを起動しなくても、<code>new Request(…)</code> を <code>router.fetch</code> に渡すだけでテストできます。</p>
 <ul><li><code>router.get(path, handler)</code>（<code>post</code>・<code>put</code>・<code>patch</code>・<code>delete</code> も）。<code>path</code> は URLPattern の書き方（<code>/tasks/:id</code>）。ハンドラは <code>(request, { params, url }) =&gt; Response</code></li><li><code>params</code> の値は <code>%xx</code> を戻す。壊れた <code>%xx</code> は 400</li><li>HEAD は GET のハンドラで答え、本文だけを捨てる（ステータスとヘッダはそのまま）</li><li>パスはあるがメソッドが違えば 405 と <code>Allow</code>（GET があれば HEAD も入れる）。パスも無ければ 404</li><li>ハンドラが投げたら 500。中の文は見せない</li><li><code>router.use(async (request, next) =&gt; Response)</code> のミドルウェア。登録した順に動き、<code>await next()</code> で後ろを全部待てる（Koa と同じ形。第4部 第18章の <code>compose</code>）。<code>next</code> を呼ばずに <code>Response</code> を返せば、そこで止まる</li></ul>
+<p>テストで登録するルート（<code>GET /tasks</code>・<code>POST /tasks</code>・<code>GET /tasks/:id</code>・<code>DELETE /tasks/:id</code>・<code>GET /files/:name</code>・<code>GET /boom</code>（投げる））に対して:</p>
+<div class="tbl"><table><tr><th>リクエスト</th><th>結果</th></tr><tr><td><code>GET /tasks/7</code></td><td>200 <code>{&quot;id&quot;:&quot;7&quot;}</code>（<code>params.id</code> は文字列）</td></tr><tr><td><code>PUT /tasks/7</code></td><td>405、<code>Allow: GET, HEAD, DELETE</code>（順番は問わない）</td></tr><tr><td><code>GET /nothing</code></td><td>404</td></tr><tr><td><code>HEAD /tasks</code></td><td>200、本文は空</td></tr><tr><td><code>GET /files/%E7%89%9B</code></td><td><code>params.name</code> は <code>&#x27;牛&#x27;</code></td></tr><tr><td><code>GET /files/%zz</code></td><td>400</td></tr><tr><td><code>GET /boom</code></td><td>500。本文に <code>DB の接続が切れた</code> を出さない</td></tr><tr><td>ミドルウェア a・b（どちらも <code>await next()</code> の前後で記録）</td><td>記録は <code>a1</code>・<code>b1</code>・<code>b2</code>・<code>a2</code> の順</td></tr></table></div>
+<p>段階に分けて進められます。</p>
+<div class="tbl"><table><tr><th>段階</th><th>作るもの</th><th>確かめるテスト</th><th>書く前の失敗</th></tr><tr><td>8-1</td><td>405 と <code>Allow</code></td><td><code>node --test --test-name-pattern=&#x27;^[123]\.&#x27; web-router.test.mjs</code></td><td>3 個中 1 個</td></tr><tr><td>8-2</td><td>HEAD・<code>%xx</code>・500</td><td><code>node --test --test-name-pattern=&#x27;^[456]\.&#x27; web-router.test.mjs</code></td><td>3 個すべて</td></tr><tr><td>8-3</td><td>ミドルウェア</td><td><code>node --test --test-name-pattern=&#x27;^[78]\.&#x27; web-router.test.mjs</code></td><td>2 個すべて</td></tr></table></div>
 <pre class="code sh">$ node --test web-router.test.mjs</pre>
 <p>考えてみてください: Express の <code>next()</code> は Promise を返さないので、<code>await next()</code> で後ろを待てませんでした（第24章 2.2節）。このルーターのミドルウェアで、かかった時間を <code>Server-Timing</code> ヘッダに入れるには、どう書けばよいでしょう。</p>
+<details class="hint"><summary>ヒント1（使うもの）</summary><div class="inner"><p>本文5.3節の後の表（<code>URLPattern</code>・<code>decodeURIComponent</code>）、第4部 第18章の <code>compose</code>（玉ねぎのミドルウェア）、<code>Set</code>、<code>try</code> / <code>catch</code>。</p></div></details>
+<details class="hint"><summary>ヒント2（手順）</summary><div class="inner"><ol><li>選ぶ処理を <code>route(request, url)</code> に分ける。ルートを1つずつ見て、パスが合えば、そのメソッドを <code>allowed</code> の Set に足す（GET なら HEAD も）</li><li>HEAD のリクエストは GET として探す。メソッドも合えば、<code>m.pathname.groups</code> の値を1つずつ <code>decodeURIComponent</code>（<code>URIError</code> なら 400）してハンドラを呼ぶ</li><li>HEAD なら、<code>new Response(null, { status, headers })</code> で本文だけを捨てる</li><li>最後まで合わなければ、<code>allowed</code> があれば 405 と <code>Allow</code>、無ければ 404</li><li><code>use(mw)</code> は配列に足す。<code>fetch</code> では <code>dispatch(n)</code> を作り、<code>n</code> 番目のミドルウェアに <code>() =&gt; dispatch(n + 1)</code> を <code>next</code> として渡す。ミドルウェアが尽きたら <code>route</code> を呼ぶ</li><li>全体を <code>try</code> で囲み、投げたら 500 の決まった文</li></ol></div></details>
+<details class="hint"><summary>ヒント3（骨組み）</summary><div class="inner"><pre class="code js">async function fetch(request) {
+  const url = new URL(request.url);
+  try {
+    const dispatch = async (n) =&gt; {
+      if (n &lt; middlewares.length) return middlewares[n](request, () =&gt; dispatch(n + 1));
+      return route(request, url);
+    };
+    return await dispatch(0);
+  } catch {
+    return new Response(&#x27;Internal Server Error&#x27;, { status: 500 });
+  }
+}
+
+async function route(request, url) {
+  const allowed = new Set();
+  for (const r of routes) {
+    const m = r.pattern.exec(url);
+    if (!m) continue;
+    allowed.add(r.method);
+    if (r.method === &#x27;GET&#x27;) allowed.add(&#x27;HEAD&#x27;);
+    const method = request.method === &#x27;HEAD&#x27; ? &#x27;GET&#x27; : request.method;
+    if (r.method !== method) continue;
+    const params = {};
+    for (const [k, v] of Object.entries(m.pathname.groups)) {
+      /* ? decodeURIComponent。URIError なら 400 */
+    }
+    const response = await r.handler(request, { params, url });
+    return request.method === &#x27;HEAD&#x27; ? /* ? */ : response;
+  }
+  if (allowed.size &gt; 0) return new Response(&#x27;Method Not Allowed&#x27;, { status: 405, headers: { Allow: [...allowed].join(&#x27;, &#x27;) } });
+  return new Response(&#x27;Not Found&#x27;, { status: 404 });
+}</pre></div></details>
 <details class="ans"><summary>解答を見る</summary><div class="inner">
 <p><a href="#f-solutions-web-router-mjs">web-router.mjs</a> を見てください。</p>
 <ul><li><strong>405 と Allow</strong>: パスがどのルートにあてはまったかを覚えておき、メソッドだけが違うときは 405 にします。Express は、これをしないので 404 になります（第23章）</li><li><strong>HEAD</strong>: GET のハンドラの <code>Response</code> から、ステータスとヘッダだけを使い、本文を <code>null</code> にした <code>Response</code> を作り直します</li><li><strong>玉ねぎのミドルウェア</strong>: <code>dispatch(n)</code> が <code>n</code> 番目のミドルウェアに <code>() =&gt; dispatch(n + 1)</code> を <code>next</code> として渡します。<code>next()</code> が後ろ全部の <code>Response</code> の Promise を返すので、<code>await next()</code> の後に、応答に手を加えられます。第4部 第18章の <code>compose</code> と同じです。かかった時間は、次のように書けます</li></ul>

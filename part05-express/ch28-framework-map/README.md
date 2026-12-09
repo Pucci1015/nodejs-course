@@ -188,6 +188,34 @@ $ node fastify-try.mjs
 {"name":"bob","role":"admin"} → 400 {"statusCode":400,"code":"FST_ERR_VALIDATION","error":"Bad Request","message":"body must NOT have additional properties"}
 ```
 
+**なぜこの出力になるか**:
+
+- `{"name":"alice"}`: `schema.body` に合うのでハンドラが呼ばれ、`reply.code(201).send(user)` で 201。`user` には `passwordHash` もありますが、`schema.response` の 201 の `User` に書いていない項目なので、JSON にするときに外されました。
+- `{"name":""}`: `minLength: 1` に合わないので、ハンドラの前に Fastify が 400 を返しました。`message` の `body/name` は「ボディの `name`」という場所です。
+- `{"name":"bob","role":"admin"}`: `additionalProperties: false` で、`removeAdditional: false` にしたので、`role` を消さずに断りました（400）。
+
+| 書き方 | 何をするか | 例 → 結果 |
+| --- | --- | --- |
+| `Fastify({ ajv: { customOptions: { … } } })` | アプリを作る。`ajv`（JSON Schema で確かめる部品）の設定を変えられる | |
+| `{ type: 'object', properties: { … }, required: [ … ] }` | JSON Schema の「オブジェクト」。`properties` が項目、`required` が必須の項目 | |
+| `{ type: 'string', minLength: 1, maxLength: 20 }` | 長さが 1〜20 の文字列 | `''` → 間違い |
+| `additionalProperties: false` | `properties` に無い項目を許さない | |
+| `app.post(パス, { schema: { body, response } }, ハンドラ)` | 入力（`body`・`querystring`・`params`）と出力（ステータスごと）のスキーマを付けたルート | |
+| `async (req, reply) => { … return 値 }` | ハンドラ。返した値が応答の本文になる | |
+| `reply.code(201).send(値)` | ステータスを決めて送る | |
+| `app.inject({ method, url, payload })` | ポートを開かずに、リクエストを送ったことにする。結果は `statusCode`・`body`（文字列）・`json()` | |
+
+練習問題3・6で使う、ほかの書き方です。
+
+| 書き方 | 何をするか | 例 → 結果 |
+| --- | --- | --- |
+| `{ type: 'boolean', default: false }` | 真偽値。無ければ `false` を入れる | 無し → `false` |
+| `{ type: 'string', pattern: '^[1-9][0-9]{0,8}$' }` | 文字列で、正規表現（の文字列）に合うもの | `'05'` → 間違い |
+| `{ type: 'string', format: 'email' }` | メールアドレスの形の文字列 | `'alice'` → 間違い |
+| `{ type: 'array', items: スキーマ }` | 配列で、中身がそのスキーマ | |
+| `schema: { querystring, params, body }` | クエリ・パスの値・ボディのスキーマ。クエリとパスの値は文字列で届く | |
+| `app.setErrorHandler((err, req, reply) => …)` | エラーを1か所で返す。スキーマに合わないと `err.validation` があり、場所が `err.validationContext`（`'body'`・`'querystring'`・`'params'`） | |
+
 - 1つ目では、ハンドラが `passwordHash` も返しましたが、応答には `id` と `name` だけが出ています。`schema.response` の働きです。
 - 2つ目・3つ目では、ハンドラは呼ばれていません。スキーマに合わないので、Fastify が先に 400 を返しました。
 - `app.inject` は、ポートを開かずに、リクエストを送ったことにして試す仕組みです。`res.statusCode` と `res.body` で結果を見ます。
@@ -328,6 +356,24 @@ $ curl -s http://127.0.0.1:9357/nothing
 404 Not Found
 ```
 
+**なぜこの出力になるか**:
+
+- 1行目: `/hello/alice` の `:name` が `c.req.param('name')` で `'alice'` になり、`c.json` が JSON の `Response` を作りました。`await res.json()` で本文を読んだので、Node.js の形 `{ message: … }` で出ています。
+- 2行目: `c.req.json()` がボディ `{"n":1}` を読み、`c.json(…, 201)` で 201 を返しました。
+- 3行目: `app.request` が返したものは Web 標準の `Response` です。
+- curl: `serve` で同じアプリを Node.js のサーバにつないだので、同じ答えが HTTP で返りました。`/nothing` はどのルートにも無いので、Hono の既定の 404 です。
+
+| 書き方 | 何をするか | 例 → 結果 |
+| --- | --- | --- |
+| `new Hono()` | アプリを作る | |
+| `app.get(パス, (c) => Response)` | ルートを足す。`c` は Context（リクエストと、応答を作る道具） | |
+| `c.req.param('name')`・`c.req.query('a')`・`c.req.header('x')` | パスの値・クエリの値・ヘッダ | `'alice'` |
+| `await c.req.json()` | ボディを JSON として読む。壊れていたら例外 | |
+| `c.json(値, ステータス, ヘッダ)` | JSON の `Response` を作る | `c.json({ a: 1 }, 201)` |
+| `c.body(null, 204)`・`c.text('文字', 404)` | 本文なし・文字の `Response` | |
+| `await app.request(URL, 設定)` | サーバを起動せずに試す。`fetch` と同じ形で、`Response` が返る | |
+| `serve({ fetch: app.fetch, port, hostname })` | `@hono/node-server`。Node.js の HTTP サーバにつなぐ | |
+
 - `app.request(URL, 設定)` は、`fetch` と同じ形で、サーバを起動せずに `Response` を返します。
 - `res instanceof Response` が `true` なので、Hono が返したのは Web 標準の `Response` そのものです。
 - `serve({ fetch: app.fetch, … })` の `app.fetch` が、4.2節の「1つの関数」です。
@@ -392,6 +438,21 @@ $ curl -s 'http://127.0.0.1:9357/add?a=x&b=3'
 {"error":"a と b は整数です"}
 ```
 
+**なぜこの出力になるか**:
+
+- 1行目: 起動する前に `handle(new Request('http://localhost/add?a=1&b=2'))` を関数として呼びました。`a`・`b` は正規表現に合うので `Number` にして足し、`{ sum: 3 }`。
+- 1つ目の curl: `serve` が HTTP のリクエストを `Request` にして `handle` を呼び、返した `Response` を HTTP で送りました。
+- 2つ目の curl: `a=x` は正規表現 `/^-?[0-9]{1,9}$/` に合わないので 400 です。
+
+| 書き方 | 何をするか | 例 → 結果 |
+| --- | --- | --- |
+| `new Request(URL, { method, headers, body })` | Web 標準のリクエストを作る（試すとき） | |
+| `request.method`・`request.url`・`request.headers.get('x')`・`await request.json()` | メソッド・URL（全体）・ヘッダ・ボディ | `request.url` → `'http://localhost/add?a=1&b=2'` |
+| `new URL(request.url).searchParams.get('a')` | クエリの値。無ければ `null` | `'1'` |
+| `Response.json(値, { status, headers })` | JSON の `Response` | |
+| `new Response(本文, { status, headers })` | 文字などの `Response`。本文なしは `null` | |
+| `await res.json()`・`res.status`・`res.headers.get('x')` | 応答を読む | |
+
 - `new URL(request.url).searchParams.get('a')` で、クエリの値を読みます。無ければ `null` です。
 - `Response.json(値, { status })` は、JSON の `Response` を作る、Web 標準の書き方です。
 - `serve` に渡したのは Hono のアプリではなく、自分で書いた関数です。`Request → Response` の形なら、何でも動かせます。
@@ -447,6 +508,20 @@ export function toNodeHandler(handle) {
 | 客が切ったことを伝えていない | ハンドラが、もういない客のために、外の API やデータベースを待ち続ける |
 | `http://` 決め打ち | TLS の接続でも、ハンドラからは `http://` に見える |
 | HEAD の扱い | HEAD でも本文を書いてしまう |
+
+直すときに使う書き方です（練習問題7・8）。
+
+| 書き方 | 何をするか | 例 → 結果 |
+| --- | --- | --- |
+| `req.rawHeaders` | 届いたヘッダを `[名前, 値, 名前, 値, …]` の配列で。同じ名前も別々に入っている | `['Host', '127.0.0.1', 'X-A', '1', 'X-A', '2']` |
+| `new Headers()`・`headers.append(名前, 値)` | Web 標準のヘッダ。`append` は同じ名前を足していく | |
+| `response.headers.getSetCookie()` | `Set-Cookie` を、1つずつの配列で | `['a=1', 'b=2; Expires=Wed, 01 Jan 2031 00:00:00 GMT']`（`Object.fromEntries` だと `b=2…` だけ） |
+| `res.writeHead(status, statusText, { 'set-cookie': [ … ] })` | ヘッダの値を配列にすると、1行ずつ送る | |
+| `Readable.toWeb(req)`・`Readable.fromWeb(response.body)` | Node.js の流れと Web 標準の流れ（`ReadableStream`）を取り替える（`node:stream`。第15章） | |
+| `stream.pipe(res)`・`stream.destroy()` | 届いたものから `res` に書く・読むのをやめる | |
+| `new AbortController()`・`ac.abort()`・`new Request(url, { signal })` | 客が切ったことを、`request.signal` で知らせる（第12章） | |
+| `new URLPattern({ pathname: '/tasks/:id' }).exec(url)` | パスの形に合えば `{ pathname: { groups: { id: '7' } } }`、合わなければ `null`。`%xx` は戻さない（Node.js 24 からグローバル） | `/tasks/%E7%89%9B` → `groups.id` は `'%E7%89%9B'` |
+| `decodeURIComponent('%E7%89%9B')` | `%xx` を文字に戻す。壊れた `%xx` は `URIError` | → `'牛'`、`'%zz'` → `URIError` |
 
 `@hono/node-server` や Next.js の中にも、同じ仕事をするアダプタがあります。練習問題7で、これを直します。`request.duplex: 'half'` は、「ボディを流れのまま渡す。応答はボディを読み終わってから」という、Node.js の `fetch`（undici）で、流れのボディを渡すときに要る指定です。
 
