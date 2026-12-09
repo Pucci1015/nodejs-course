@@ -31,6 +31,10 @@
 3. `lsof -nP -iTCP -sTCP:LISTEN` を実行し、表示されたものを1つ選ぶ。その `PID` を `ps -p PID` で調べ、何のプログラムかを書く。
 4. 3 で選んだものの `NAME` は `127.0.0.1:番号` か `*:番号` か。同じ Wi-Fi の別の機器から接続できるのはどちらか。
 
+ヒント1（使うもの）: 本文2.1節の `ipconfig getifaddr en0`・`curl -s https://api.ipify.org`、2.2節の特別なアドレスの表、2.3節の NAT、3.4節の `lsof -nP -iTCP -sTCP:LISTEN` の列の表と `ps -p`、3.5節の `127.0.0.1` と `*`（`0.0.0.0`）。
+
+ヒント2（手順）: 1 は、出てきたアドレスが 2.2節の表の「プライベートアドレス」の範囲（`192.168.…` など）に入っているかを見ます。3 は、`lsof` の2列目の数字（PID）を `ps -p 数字` に渡します。4 は、3.5節の「だれから接続を受け付けるか」の表で考えます。
+
 ### 問題2 相手のアドレスと「何人目か」を返すサーバ
 
 本文3.2節の `first-server.mjs` を元に、`hello-server.mjs` を作ってください。
@@ -42,7 +46,28 @@
 
 確かめ方: `nc 127.0.0.1 7010` を3回実行し、1〜3 人目と表示されること。また、ポート番号が毎回違うことを確かめる。
 
-ヒント: 「何人目か」を数える変数（`let count = 0;`）は、`net.createServer(...)` の**外**に置きます。中に置くと、接続のたびに 0 から始まってしまいます。
+ヒント1（使うもの）: 本文3.2節の `first-server.mjs`（`net.createServer`・`socket.write`・`socket.end`・`server.listen(番号, '127.0.0.1', …)`）、3.3節の `socket.remoteAddress`・`socket.remotePort`。
+
+ヒント2（手順）:
+1. `first-server.mjs` をコピーして `hello-server.mjs` にし、ポートを 7010 にする
+2. 「何人目か」を数える `let count = 0;` を `net.createServer(...)` の**外**に置く（中に置くと、接続のたびに 0 から始まる）
+3. 接続の関数の中で、`count += 1` → 相手を表す文字列を作る → `console.log` → `socket.write` → `socket.end()`
+
+ヒント3（骨組み）:
+
+```js
+import net from 'node:net';
+
+let count = 0;
+const server = net.createServer((socket) => {
+  count += 1;
+  const who = `${socket.?}:${socket.?}`;
+  console.log(`${count} 人目: ${who}`);
+  socket.write(`あなたは ${who} です（${count} 人目）\n`);
+  socket.end();
+});
+server.listen(?, '127.0.0.1', () => console.log('待ち受けています'));
+```
 
 ### 問題3 ポートを引数で変えられるようにする
 
@@ -53,12 +78,31 @@
 3. さらに3つ目のターミナルで `node hello-server.mjs` を起動すると、どんなエラーが出るか。エラーの名前と意味を書く。
 4. 3 のエラーを、`lsof` と `kill` を使って解決する手順を書き、実際に行う（自分で起動した `hello-server.mjs` を終了する）。
 
+ヒント1（使うもの）: 本文4.2節の `process.argv[2] ?? 既定の値` と `Number(…)`、3.4節の `lsof`、第1章の `kill PID`。エラーの名前は本文3.4節の `EADDRINUSE`（そのポートはもう使われている）。
+
+ヒント2（手順）:
+1. `const port = Number(process.argv[2] ?? 7010);` を足し、`listen` の番号を `port` にする
+2. 3つ目で同じポートを使おうとすると、起動したとたんにエラーで終わる。メッセージの `code:` の行を見る
+3. `lsof -nP -iTCP:7010 -sTCP:LISTEN` で PID を調べ、`kill PID` で止める
+
+ヒント3（骨組み）:
+
+```js
+const port = Number(process.argv[2] ?? ?);
+// …
+server.listen(port, '127.0.0.1', () => console.log(`${port}番で待ち受けています`));
+```
+
 ### 問題4 dig で DNS を調べる
 
 1. `dig example.com` を2回続けて実行し、ANSWER SECTION の TTL と `Query time` を比べる。違いが出る理由を、本文5.1節の「キャッシュ」という言葉を使って説明する。
 2. `dig www.github.com` の ANSWER SECTION には、何種類のレコードがあるか。ブラウザが最終的に接続する IP アドレスはどれか。
 3. `dig +short gmail.com MX` と `dig +short github.com NS` を実行する。それぞれ何の情報か（本文5.1節の表）。
 4. `dig +short @8.8.8.8 example.com` と `dig +short @1.1.1.1 example.com` を実行する。`@` の後ろは何を指定しているか。答えは同じだったか。
+
+ヒント1（使うもの）: 本文5.1節の名前解決の流れとキャッシュ、レコードの種類の表（A・AAAA・CNAME・MX・NS）、5.2節の `dig` の読み方（ANSWER SECTION の列、`Query time`）と `+short`・`@サーバ`。
+
+ヒント2（手順）: 1 は、1回目と2回目で TTL（あと何秒覚えておくか）が減っているか、`Query time` が短くなっているかを見ます。2 は、ANSWER SECTION の4列目（`CNAME` か `A` か）を数え、CNAME をたどった最後の A の行を探します。
 
 ### 問題5 受け取ったものを送り返すサーバ
 
@@ -80,12 +124,28 @@ bye                  ← 入力
 $
 ```
 
-ヒント:
+ヒント1（使うもの）: 本文4.2節の表の `socket.on('data', (chunk) => …)`、`chunk.length`（届いたバイト数）、`chunk.toString()`、`socket.write`、`socket.end(文字列)`（送ってから接続を終える）。文字列の `trim()`（前後の空白や改行を取る）。
 
-- 受け取るには、`net.createServer` の関数の中で `socket.on('data', (chunk) => { ... })` を使います（本文4.2節の表）。
-- `chunk.length` で、届いたバイト数が分かります。
-- `nc` は Return で入れた改行も送るので、届く文字は `'bye\n'` です。`'bye\n'.trim()` のように `trim()` を使うと、前後の空白や改行を取り除いた `'bye'` になります。
-- `socket.end('さようなら\n')` と書くと、送ってから接続を終えます。
+ヒント2（手順）:
+1. `hello-server.mjs` をコピーして、接続の関数の中を `socket.on('data', …)` だけにする
+2. `data` の中で、まず `[受信] … バイト` を表示する
+3. `nc` は Return の改行も送るので、届く文字は `'bye\n'`。`text.trim() === 'bye'` なら `socket.end('さようなら\n')`、そうでなければ `socket.write(text)`
+
+ヒント3（骨組み）:
+
+```js
+const server = net.createServer((socket) => {
+  socket.on('data', (chunk) => {
+    const text = chunk.toString();
+    console.log(`[受信] ${?} バイト`);
+    if (?) {
+      socket.end('さようなら\n');
+    } else {
+      socket.write(?);
+    }
+  });
+});
+```
 
 ## 応用
 
@@ -107,7 +167,33 @@ $ node ask.mjs 7021 hello
 7021番でサーバが起動していません
 ```
 
-ヒント: 接続できたら送るので、`socket.write(...)` は `socket.on('connect', () => { ... })` の中に書きます。2つ目の引数は `process.argv[3]` です。
+ヒント1（使うもの）: 本文4.2節の `net.connect(ポート, ホスト)` と、`'connect'`・`'data'`・`'error'` のイベント、`err.code` の表（`ECONNREFUSED` = 待ち受けている人がいない）。
+
+ヒント2（手順）:
+1. `process.argv[2]` をポート、`process.argv[3]` を送る文字列にする
+2. `net.connect` で接続し、`'connect'` の中で `socket.write(`${text}\n`)`（接続できる前には送れない）
+3. `'data'` の中で `返事: …` を表示し、`socket.end()`
+4. `'error'` の中で `err.code === 'ECONNREFUSED'` かどうかで表示を分ける
+
+ヒント3（骨組み）:
+
+```js
+const socket = net.connect(port, '127.0.0.1');
+socket.on('connect', () => {
+  socket.write(?);
+});
+socket.on('data', (chunk) => {
+  console.log(`返事: ${chunk.toString().?()}`);
+  socket.end();
+});
+socket.on('error', (err) => {
+  if (err.code === ?) {
+    console.log(`${port}番でサーバが起動していません`);
+  } else {
+    console.log(`エラー: ${err.code}`);
+  }
+});
+```
 
 ### 問題7 ポートが open か closed かを調べる
 
@@ -121,6 +207,20 @@ $ node ask.mjs 7021 hello
 | その他 | `... エラー EHOSTUNREACH` など | それ以外のエラー |
 
 確かめ方: `echo-server.mjs` を起動したまま、`7020`、`7021`、`80 192.0.2.1` の3つを調べる。
+
+ヒント1（使うもの）: 本文4.2節の `net.connect`、`socket.setTimeout(ミリ秒)` と `'timeout'` のイベント、`socket.destroy()`（すぐに閉じる）、`err.code` の表。
+
+ヒント2（手順）: 問題6の `ask.mjs` から、送ると受け取るを消し、表の4行に合わせて `'connect'`・`'error'`（`ECONNREFUSED` かそれ以外）・`'timeout'` の3つのイベントで表示を分けます。`setTimeout(2000)` は「2秒間なにも起きなければ `'timeout'` を起こす」だけで、接続は自分で `destroy()` します。
+
+ヒント3（骨組み）:
+
+```js
+const socket = net.connect(port, host);
+socket.setTimeout(?);
+socket.on('connect', () => { console.log(`${host}:${port} open（待ち受けている）`); socket.?(); });
+socket.on('error', (err) => { /* ECONNREFUSED なら closed、それ以外はエラーのコード */ });
+socket.on('timeout', () => { console.log(`${host}:${port} timeout（2秒待っても返事が無い）`); socket.destroy(); });
+```
 
 ### 問題8 改行で区切って1行ずつ受け取るサーバ
 
@@ -147,7 +247,32 @@ $ node ask.mjs 7021 hello
    4: 最後のメッセージ
    ```
 
-ヒント: 本文4.3節の REPL の手順を、`socket.on('data', ...)` の中で行います。`buffer` は、`net.createServer` の関数の中（接続ごと）に `let buffer = '';` と用意します。取り出した行は `for (const line of lines) { ... }` で1つずつ処理します。
+ヒント1（使うもの）: 本文4.3節の「TCP はバイトの流れ」と、REPL で試した `buffer += …` → `split('\n')` → `pop()` の手順。
+
+ヒント2（手順）:
+1. 接続の関数の中（接続ごと）に `let buffer = '';`
+2. `'data'` が来たら `buffer += chunk.toString()`
+3. `const lines = buffer.split('\n')` で分け、`buffer = lines.pop()`（最後の1つは改行がまだ来ていない途中なので、次の `'data'` まで取っておく）
+4. `for (const line of lines)` で1行ずつ、番号を付けて表示し、返事を送る
+
+ヒント3（骨組み）:
+
+```js
+let count = 0;
+const server = net.createServer((socket) => {
+  let buffer = '';
+  socket.on('data', (chunk) => {
+    buffer += chunk.toString();
+    const lines = buffer.split(?);
+    buffer = lines.?();
+    for (const line of lines) {
+      count += 1;
+      console.log(`${count}: ${line}`);
+      socket.write(`受け取りました: ${line}\n`);
+    }
+  });
+});
+```
 
 ### 問題9 名前解決の2つの方法を比べる
 
@@ -169,7 +294,30 @@ resolve6: 失敗 ENOTFOUND
 
 確かめ方: `localhost`、`example.com`、`no-such-name.invalid` の3つで試す。
 
-ヒント: 成功したかを覚えておく変数（`let lookupOk = false;`）を用意し、`try` の中の最後で `true` にします。
+ヒント1（使うもの）: 本文5.4節の `lookup.mjs`（`node:dns/promises` の `dns.lookup`・`dns.resolve4`、`await`、`try` / `catch` と `err.code`）、5.3節（`lookup` は OS に聞くので `/etc/hosts` も見る、`resolve4` は DNS だけに聞く）。
+
+ヒント2（手順）:
+1. `let lookupOk = false;` と `let resolve4Ok = false;` を用意する
+2. 3つの調べ方を、それぞれ別の `try` / `catch` で囲む。成功したら `try` の最後で `…Ok = true`
+3. 最後に、問題文の3つの場合を `if` / `else if` / `else` で分ける
+
+ヒント3（骨組み）:
+
+```js
+import dns from 'node:dns/promises';
+const host = process.argv[2] ?? 'localhost';
+let lookupOk = false;
+let resolve4Ok = false;
+try {
+  const result = await dns.lookup(host);
+  console.log(`lookup:   ${result.address}`);
+  lookupOk = true;
+} catch (err) {
+  console.log(`lookup:   失敗 ${err.code}`);
+}
+// resolve4・resolve6 も同じ形（答えは配列なので join(', ')）
+if (lookupOk && !resolve4Ok) { /* … */ } else if (?) { /* … */ } else { /* … */ }
+```
 
 ## 発展
 
@@ -190,7 +338,36 @@ $ printf 'no newline' | nc 127.0.0.1 7100      # 改行の無い1行を送って
 
 `printf` は、文字を（`echo` と違って改行を付けずに）出力するコマンドです。
 
-ヒント: 接続ごとに別々に持つべき変数（`buffer`、`decoder`、番号）は、すべて `net.createServer` の関数の中に置きます。同じ処理（番号を増やして表示し、返事を送る）が `'data'` と `'end'` の2か所で要るので、関数にまとめると書きやすくなります。
+ヒント1（使うもの）: 本文4.4節の `StringDecoder`（`new StringDecoder('utf8')`・`decoder.write(chunk)`・`decoder.end()`）、4.2節の `'end'` のイベント。
+
+ヒント2（手順）:
+1. 接続ごとに別々に持つもの（`buffer`・`decoder`・番号・接続の名前）を、すべて `net.createServer` の関数の**中**に置く
+2. `chunk.toString()` を `decoder.write(chunk)` に替える（文字の途中で切れたバイトを、次まで持っておいてくれる）
+3. 「番号を増やして表示し、返事を送る」を関数 `printLine(line)` にまとめる（`'data'` と `'end'` の2か所で使う）
+4. `'end'` では `buffer += decoder.end()` の後、`buffer` が空でなければ `printLine(buffer)`
+
+ヒント3（骨組み）:
+
+```js
+let clients = 0;
+const server = net.createServer((socket) => {
+  clients += 1;
+  const name = `接続${clients}`;
+  const decoder = new StringDecoder('utf8');
+  let buffer = '';
+  let count = 0;
+  function printLine(line) { /* count を増やし、[name] を付けて表示し、返事を送る */ }
+  socket.on('data', (chunk) => {
+    buffer += decoder.?(chunk);
+    // 問題8と同じ split と pop
+  });
+  socket.on('end', () => {
+    buffer += decoder.?();
+    if (buffer !== '') printLine(buffer);
+    socket.end();
+  });
+});
+```
 
 ### 問題11 ポートの範囲を一度に調べる
 
@@ -210,9 +387,35 @@ closed 99 個、その他 0 個
 - open のポート番号は配列に入れ（`open.push(port)`）、表示する前に小さい順に並べる（第4章8.1節の `sort`）
 - かかった時間は、`Date.now()`（今の時刻をミリ秒で返す）を最初と最後で取り、差を表示する
 
-ヒント: 接続は一度に始まり、結果はばらばらの順で届きます。「結果が出た数」を数える変数を用意し、`'connect'`・`'error'`・`'timeout'` のどれが起きても1つ増やします。その数が全体の数と同じになったときが「全部そろったとき」です。
-
 確かめ方: 問題5の `echo-server.mjs` などを起動した状態で実行し、`lsof -nP -iTCP -sTCP:LISTEN` の結果と比べる。
+
+ヒント1（使うもの）: 問題7の `check-port.mjs`（`net.connect`・`setTimeout`・3つのイベント）、`for` の繰り返し、配列の `push` と `sort((a, b) => a - b)`（第4章8.1節）、`Date.now()`。
+
+ヒント2（手順）:
+1. 範囲を確かめ、1000 個を超えたらメッセージを出して終わる
+2. `open = []`・`closed = 0`・`other = 0`・`finished = 0`・`startedAt = Date.now()` を用意する
+3. 関数 `done()` を作る: `finished` を1増やし、`finished === 全体の数` になったら（全部そろったら）並べ替えて3行を表示する
+4. `for (let port = start; port <= end; port++)` の中で、問題7と同じく接続を始め、`'connect'`・`'error'`・`'timeout'` のどれでも最後に `done()` を呼ぶ。接続を始めたら、終わるのを待たずに次のポートへ進む。結果はばらばらの順で届くので、「何個そろったか」を数えて、最後の1つが来たときに表示する
+
+ヒント3（骨組み）:
+
+```js
+function done() {
+  finished += 1;
+  if (finished === ?) {
+    open.sort((a, b) => a - b);
+    console.log(`${start}〜${end} の ${total} 個を ${Date.now() - startedAt}ms で調べました`);
+    // open・closed・その他 の2行
+  }
+}
+for (let port = start; port <= end; port++) {
+  const socket = net.connect(port, '127.0.0.1');
+  socket.setTimeout(1000);
+  socket.on('connect', () => { open.push(port); socket.destroy(); done(); });
+  socket.on('error', (err) => { /* closed か other を増やす */ done(); });
+  socket.on('timeout', () => { other += 1; socket.destroy(); done(); });
+}
+```
 
 ### 問題12 TCP と UDP の違いを確かめる
 
@@ -222,3 +425,24 @@ closed 99 個、その他 0 個
 2. UDP: `dgram.createSocket('udp4')` で作り、`send('hello', 7999, '127.0.0.1', (err) => { ... })` で送る。`err` が無ければ `エラーなしで送り終わった` と表示し、最後に `close()` する。
 3. 1 と 2 の結果の違いを、本文4節の表の「接続」「届くことの保証」の言葉を使って説明する。
 4. 動画通話のアプリが TCP ではなく UDP を使うことが多いのはなぜか。「0.5秒前の映像のコマが1枚なくなったとき、送り直してもらうべきか」を考えて答える。
+
+ヒント1（使うもの）: 本文4.2節の `net.connect` と `'error'`、4.5節の UDP（`node:dgram` の `dgram.createSocket('udp4')`・`send`・`close`）、4節の TCP と UDP の比べの表。
+
+ヒント2（手順）: TCP は「接続」を作るので、相手の OS が「だれもいない」と断ると、それがエラーとして返ってきます。UDP は接続を作らずに送るだけなので、届いたかどうかを知る仕組みがありません。それぞれのコールバックで何が表示されるかを見て、表の「接続」「届くことの保証」の行と結びつけます。
+
+ヒント3（骨組み）:
+
+```js
+import net from 'node:net';
+import dgram from 'node:dgram';
+
+const socket = net.connect(7999, '127.0.0.1');
+socket.on('error', (err) => console.log(`TCP: エラー ${err.?}`));
+
+const udp = dgram.createSocket('udp4');
+udp.send('hello', 7999, '127.0.0.1', (err) => {
+  console.log(err ? `UDP: 送れなかった ${err.code}` : 'UDP: エラーなしで送り終わった');
+  udp.?();
+});
+```
+
