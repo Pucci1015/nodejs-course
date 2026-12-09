@@ -19,7 +19,7 @@
 
 ## テストの使い方
 
-- 問題1〜3・5・6・8: `○○.mjs` の「ここを書く」を埋め、`node --test ○○.test.mjs` ですべてのテストが通れば完成です。最初は、問題5が 15 個中 13 個、問題6が 7 個中 6 個、問題8が 10 個中 6 個失敗します。
+- 問題1〜3・5・6・8: `○○.mjs` の「ここを書く」を埋め、`node --test ○○.test.mjs` ですべてのテストが通れば完成です。最初は、問題1が 6 個すべて、問題2が 6 個すべて、問題3が 6 個中 5 個、問題5が 15 個中 13 個、問題6が 7 個中 6 個、問題8が 10 個中 6 個失敗します。
 - 問題9は `bash check-notes.sh` で確かめます。最初は 24 個中 19 個失敗します。
 - テストの多くは、アプリを空いているポート（`listen(0)`）で起動し、`fetch` で確かめて、最後に止めます。
 
@@ -36,17 +36,45 @@
 - **`toArray(value)`**: `req.query.tag` のような値を、いつも配列にする
   - `undefined` → `[]`、`'a'` → `['a']`、`['a', 'b']` → そのまま
 
+| 呼び方 | 戻り値 | なぜ |
+| --- | --- | --- |
+| `parseId('42')` | `42` | 正の整数の形 |
+| `parseId('042')`・`parseId('0')` | `null` | 先頭が 0 |
+| `parseId('1e3')` | `null` | `Number('1e3')` は `1000` だが、形が違う |
+| `parseId(' 1')` | `null` | `Number(' 1')` は `1` だが、空白がある |
+| `parseId('9007199254740993')` | `null` | `Number.isSafeInteger` が `false`（正確に表せない） |
+| `parseId(undefined)` | `null` | 文字列でない |
+| `toArray(undefined)` | `[]` | |
+| `toArray('a')` | `['a']` | |
+
 ```sh
 $ node --test params.test.mjs
 ℹ pass 6
 ℹ fail 0
 ```
 
-ヒント:
+ヒント1（使うもの）: 正規表現の `test`（第3部 第11章10.1節）、`Number`・`Number.isSafeInteger`（第18章）、`Array.isArray`（第22章7節）、本文3.2節の `routes.mjs` の `tags` の作り方。
 
-- `Number('1e3')` は `1000`、`Number(' 1')` は `1` になってしまいます。先に正規表現 `/^[1-9][0-9]*$/` で形を確かめます（「1〜9 で始まり、後は 0〜9 が続く」）。`test(文字列)` で、合うかを `true`・`false` で返します。
-- 大きすぎる数は `Number.isSafeInteger(数)` で確かめます。
-- `toArray` は、本文3節の `routes.mjs` の `tags` の作り方を関数にしたものです。
+ヒント2（手順）:
+
+1. `parseId`: 文字列でない、または `/^[1-9][0-9]*$/`（「1〜9 で始まり、後は 0〜9 が続く」）に合わなければ `null`。
+2. 合えば `Number(text)` にし、`Number.isSafeInteger` が `true` ならその数、`false` なら `null`。
+3. `toArray`: `undefined` なら `[]`、配列ならそのまま、それ以外は `[value]`。
+
+ヒント3（骨組み）:
+
+```js
+export function parseId(text) {
+  if (typeof text !== 'string' || !/* ? 形の正規表現 */.test(text)) return null;
+  const id = Number(text);
+  return /* ? */ ? id : null;
+}
+
+export function toArray(value) {
+  if (value === undefined) return [];
+  return /* ? */;
+}
+```
 
 ### 問題2 あいさつを返す小さなアプリ
 
@@ -61,16 +89,49 @@ $ node --test params.test.mjs
 
 - `X-Powered-By` を付けない
 
+| リクエスト | 期待 |
+| --- | --- |
+| `GET /greet?name=%20alice%20` | 200 `{"message":"こんにちは、aliceさん"}` |
+| `GET /greet?name=`・`?name=%20` | 400 |
+| `GET /greet?name=a&name=b` | 400（`req.query.name` が配列） |
+| `POST /echo`、`Content-Type: application/json`、`{"a":[1,2]}` | 200 `{"received":{"a":[1,2]}}` |
+| `POST /echo`、`Content-Type: text/plain` | 415 |
+
 ```sh
 $ node --test greet-app.test.mjs
 ℹ pass 6
 ℹ fail 0
 ```
 
-ヒント:
+ヒント1（使うもの）: 本文2.1節（`express()`・`app.get`・`app.disable`）、3.2節（`req.query` は配列のこともある）、5.1節の表（`express.json()`・`req.is`）。
 
-- `?name=a&name=b` のとき、`req.query.name` は配列です。`typeof name !== 'string'` で、無いときと配列のときを両方断れます。
-- `app.post('/echo', express.json(), (req, res) => …)` のように、ルートの間に `express.json()` をはさむと、このルートだけでボディを読みます。415 は、本文5節の `body.mjs` と同じく `req.is('application/json')` で確かめます。
+ヒント2（手順）:
+
+1. `const app = express(); app.disable('x-powered-by');`
+2. `GET /greet`: `req.query.name` が文字列でない（無い・配列）か、`trim()` すると空なら 400。そうでなければ `trim()` した名前であいさつ。
+3. `POST /echo`: `app.post('/echo', express.json(), (req, res) => …)` のように、ルートの間に `express.json()` をはさむ。中で `req.is('application/json')` でなければ 415、そうなら `{ received: req.body }`。
+4. 最後に `return app`（`listen` しない）。
+
+ヒント3（骨組み）:
+
+```js
+export function createGreetApp() {
+  const app = express();
+  app.disable('x-powered-by');
+  app.get('/greet', (req, res) => {
+    const name = req.query.name;
+    if (typeof name !== 'string' || /* ? */) {
+      return res.status(400).json({ error: 'name を1つ指定してください' });
+    }
+    res.json({ message: /* ? */ });
+  });
+  app.post('/echo', express.json(), (req, res) => {
+    if (/* ? */) return res.status(415).json({ error: 'JSON で送ってください' });
+    res.json({ received: req.body });
+  });
+  return app;
+}
+```
 
 ### 問題3 404 とエラーを JSON にする
 
@@ -89,11 +150,31 @@ $ node --test error-handlers.test.mjs
 ℹ fail 0
 ```
 
-ヒント:
+ヒント1（使うもの）: 本文8.2節の `errors.mjs` の2つの `app.use(…)` と、その後ろの表。
 
-- 本文8節の `errors.mjs` の2つの `app.use(…)` の中身を、名前の付いた関数にしたものです。
-- `express.json()` が壊れた JSON に付けるエラーには `status: 400` が入っているので、何もしなくても 400 の JSON になります。
-- エラーハンドラは、使わなくても `next` を書いて、引数を4つにします。
+ヒント2（手順）:
+
+1. `notFound`: `res.status(404).json(…)`。`message` は `` `${req.method} ${req.path} はありません` ``（`req.path` にはクエリが入らない）。
+2. `errorHandler`: `const status = err.status ?? err.statusCode ?? 500;`
+3. 500 以上なら `console.error(err)`。
+4. `res.headersSent` なら `return next(err)`。
+5. 500 以上なら決まった文、それ以外は `err.message` を JSON で返す。
+
+壊れた JSON は、`express.json()` が `status: 400` の付いたエラーを渡すので、何もしなくても 400 の JSON になります。エラーハンドラは、使わなくても `next` を書いて、引数を4つにします。
+
+ヒント3（骨組み）:
+
+```js
+export function errorHandler(err, req, res, next) {
+  const status = /* ? */;
+  if (status >= 500) console.error(err);
+  if (res.headersSent) return next(err);
+  res.status(status).json({
+    error: status >= 500 ? 'internal' : 'error',
+    message: /* ? */,
+  });
+}
+```
 
 ### 問題4 Express が返すものを予想する（調べる問題）
 
@@ -106,6 +187,10 @@ $ node --test error-handlers.test.mjs
 - 8番: 本文は JSON の形なのに、`got` が `null` になるのはなぜか。API を使う側からすると、何が困るか
 - 10番: `res.send(201)` で何が起きたか。本当は何と書きたかったのか
 - 12番: `async` 関数の中で `throw` したのに、サーバが落ちずに 409 になったのは誰のおかげか。Express 4 だったらどうなったか
+
+ヒント1（使うもの）: 本文3.1・3.4節（ルートの順番）、3.3節の表（Express が既定でしないこと）、4.1節（`res.send(数)`）、5.1節の表（Content-Type が違うとき）、8.1節の表（async の中の例外）。
+
+ヒント2（手順）: 1つずつ、「どのルートに合うか（登録の順）→ ボディは読まれるか → 何を返すか → 例外ならエラーハンドラへ」の順に追って、ステータスと本文を書きます。2番は `/items/:id` と `/items/new` のどちらが先に登録されているかを見ます。
 
 ---
 
@@ -129,11 +214,69 @@ $ node --test error-handlers.test.mjs
 - ルートの中で予想していない例外が起きたら 500。本文には例外の文を入れず、`console.error` に書く
 - `X-Powered-By` を付けない
 
+エラーの例（`message` の文は自由です。テストは `error` とステータスを確かめます）:
+
+| リクエスト | ステータス | `error` |
+| --- | --- | --- |
+| `GET /api/tasks?done=yes` | 400 | `bad_request` |
+| `GET /api/tasks/abc`・`/api/tasks/01` | 400 | `bad_request` |
+| `GET /api/tasks/99` | 404 | `not_found` |
+| `POST /api/tasks`、`Content-Type: text/plain` | 415 | `unsupported_media_type` |
+| `POST /api/tasks`、`{"title":` | 400 | `bad_request` |
+| `POST /api/tasks`、`{"title":"   "}`・`[1]` | 422 | `validation` |
+| `PATCH /api/tasks/1`、`{"done":"yes"}`・`{"titel":"x"}` | 422 | `validation` |
+| `GET /api/tasks/%E0%A4%A` | 400 | `bad_request` |
+| 101kb の JSON | 413 | `payload_too_large` |
+
+テストの名前の頭の番号で、段階ごとに確かめられます。
+
+| 段階 | 作るもの | 確かめるコマンド | 書く前の失敗 |
+| --- | --- | --- | --- |
+| 5-1 | 読む（一覧・1件）、404 と 400、エラーハンドラ | `node --test --test-name-pattern='^(1\|2\|3\|4\|11\|12)\.' tasks-app.test.mjs` | 6 個のうち 5 個 |
+| 5-2 | 作る（415・400・422・413） | `node --test --test-name-pattern='^(5\|6\|7\|13)\.' tasks-app.test.mjs` | 4 個すべて |
+| 5-3 | 変える・消す | `node --test --test-name-pattern='^(8\|9\|10)\.' tasks-app.test.mjs` | 3 個すべて |
+| 5-4 | `X-Powered-By`・500 | `node --test --test-name-pattern='^(14\|15)\.' tasks-app.test.mjs` | 2 個のうち 1 個 |
+
+`|` は「または」、`\.` は「`.` という文字」です（第3部 第11章10節）。
+
 ```sh
 $ node --test tasks-app.test.mjs
 ```
 
-ヒント: エラーは、ルートの中で `throw` して、最後のエラーハンドラ1か所で JSON にすると、書き忘れが減ります。
+ヒント1（使うもの）: 問題1の `parseId`、問題3の `notFound`・`errorHandler`、本文5.1節の表（`express.json()`・`req.is`）、`Object.keys`・`Object.hasOwn`、第17章の `HttpError` の考え方（「見せてよいエラー」のクラス）。
+
+ヒント2（手順）:
+
+1. `class ApiError extends Error` を作り、`status`・`error`（種類）を持たせる。ルートの中では、失敗を `throw new ApiError(404, 'not_found', '…')` で投げる。
+2. `app.use(express.json())` をルートより前に置く。
+3. 5-1: `GET /api/tasks`（`done` は `undefined`・`'true'`・`'false'` 以外は 400）、`GET /api/tasks/:id`（id の形が違えば 400、無ければ 404）。最後に 404 の `app.use` と、エラーハンドラを置く。
+4. エラーハンドラ: `ApiError` ならその `status` と `error`。そうでなく `err.status` が 400 番台なら（`express.json()` の 400・413、壊れた `%xx` の 400）、413 は `payload_too_large`、それ以外は `bad_request`。それ以外は `console.error` して 500 の `internal`。
+5. 5-2: `POST` は、Content-Type が JSON でなければ 415 → ボディがオブジェクトでなければ 422 → `title` を確かめて 422 → `store.create` → 201 と `Location`。
+6. 5-3: `PATCH` は、知らない項目があれば 422、`title`・`done` をそれぞれ確かめて `changes` に入れ、`store.update`（`null` なら 404）。`DELETE` は `store.remove` が `false` なら 404、成功は `res.sendStatus(204)`。
+
+ヒント3（骨組み）:
+
+```js
+class ApiError extends Error {
+  constructor(status, error, message) {
+    super(message);
+    this.status = status;
+    this.error = error;
+  }
+}
+
+// ルートをすべて書いた後
+app.use((req, res) => res.status(404).json({ error: 'not_found', message: `${req.method} ${req.path} はありません` }));
+app.use((err, req, res, next) => {
+  if (err instanceof ApiError) return res.status(err.status).json({ error: err.error, message: err.message });
+  const status = err.status ?? err.statusCode;
+  if (status >= 400 && status < 500) {
+    return res.status(status).json({ error: /* ? 413 なら payload_too_large */, message: 'リクエストが正しくありません' });
+  }
+  console.error(err);
+  res.status(500).json({ error: 'internal', message: 'サーバのエラーです' });
+});
+```
 
 ### 問題6 Express に「405 と Allow」を足す
 
@@ -154,11 +297,47 @@ resource(app, '/api/tasks/:id', {
 - `HEAD` は `get` のハンドラで答える。`get` が無ければ 405
 - `app` の代わりに `express.Router()` を渡しても動く
 
+| 登録したもの | リクエスト | 期待 |
+| --- | --- | --- |
+| `{ get, patch, delete }` | `PUT` | 405、`Allow: GET, HEAD, PATCH, DELETE, OPTIONS` |
+| 同上 | `OPTIONS` | 204、同じ `Allow`、本文なし |
+| 同上 | `HEAD` | 200（`get` が答える） |
+| `{ post }` | `GET`・`HEAD` | 405、`Allow: POST, OPTIONS` |
+| `{ gett: h }`・`{ get: 'x' }`・`{}` | （登録したとき） | `TypeError` |
+
 ```sh
 $ node --test resource.test.mjs
 ```
 
-ヒント: `app.route(path)` が返すものには `.all(handler)` があります。同じパスの、ほかのハンドラが答えなかったリクエストが届きます。
+ヒント1（使うもの）: 本文3.4節の `app.route(path)`、`app.route(path).all(handler)`（同じパスの、ほかのハンドラが答えなかったリクエストが届く）、`Object.entries`・`Set`・`filter`・`join`、`res.set`・`res.sendStatus`。
+
+ヒント2（手順）:
+
+1. `Object.entries(handlers)` で回し、名前が `get`・`post`・`put`・`patch`・`delete` のどれでもない、関数（か関数の配列）でない、1つも無いなら、すぐ `TypeError` を投げる。
+2. `Allow` を、登録の時点で1回だけ作る: 名前を大文字にした `Set` に、`GET` があれば `HEAD`、いつも `OPTIONS` を足し、`ORDER` の順に `filter` して `', '` でつなぐ。
+3. `const route = app.route(path)` に、`route[method](handler)` で登録する（`route.get(…)` と同じ）。
+4. 最後に `route.all((req, res) => …)`: `Allow` を付け、`OPTIONS` なら 204、それ以外は 405 の JSON。`HEAD` は、`get` があれば Express が `get` のハンドラで先に答えるので、ここには来ません。
+
+ヒント3（骨組み）:
+
+```js
+export function resource(app, path, handlers) {
+  const entries = Object.entries(handlers);
+  // ? 名前とハンドラを確かめ、だめなら TypeError
+  const methods = new Set(entries.map(([m]) => m.toUpperCase()));
+  if (methods.has('GET')) methods.add('HEAD');
+  methods.add('OPTIONS');
+  const allow = ORDER.filter((m) => methods.has(m)).join(', ');
+  const route = app.route(path);
+  for (const [method, handler] of entries) route[method](handler);
+  route.all((req, res) => {
+    res.set('Allow', allow);
+    if (req.method === 'OPTIONS') return /* ? */;
+    res.status(405).json({ error: 'method_not_allowed', message: `${req.method} は使えません` });
+  });
+  return route;
+}
+```
 
 ### 問題7 第18章の Router と Express を比べる（調べる問題）
 
@@ -173,6 +352,10 @@ $ STRICT=1 node compare-routers.mjs
 2. `GET /tasks/me` は、どちらが「正しい」ですか。Express で `me` を選ばせるには、どう書き換えますか。第18章の Router で、登録の順番を変えたら結果は変わりますか
 3. `STRICT=1` で、変わった行と変わらない行を確かめてください。API を作るなら、どちらの設定にしますか。理由も書いてください（ブラウザで開く HTML のページなら、どうですか）
 4. Express の既定の 404・400 は HTML です。API を作るときに、それで困ることを2つ挙げてください
+
+ヒント1（使うもの）: 本文3.3節の表、3.4節（登録の順番）、第18章の Router の決まり（405・308・具体的なものが先）。
+
+ヒント2（手順）: `*` と `~` の付いた行ごとに、「第18章の Router はどの決まりでその結果にしたか」「Express はどの決まりでその結果にしたか」を、本文の表の行と結びつけて書きます。`STRICT=1` は `app.set('strict routing', true)` と `app.set('case sensitive routing', true)` にするので、最後の `/` と大文字の行だけが変わるはずです。
 
 ---
 
@@ -189,11 +372,65 @@ $ STRICT=1 node compare-routers.mjs
 - `compile` の書き方の誤り（`TemplateError`）は、メッセージの先頭にファイル名を付けて、`callback(err)` で Express に渡す。誤りのあるファイルはキャッシュに残さない（直せば、次のリクエストから使える）
 - `readFile` は、テストで数えるために差し替えられるようにしてある。必ずこれを使って読む
 
+| 段階 | 作るもの | 確かめるコマンド | 書く前の失敗 |
+| --- | --- | --- | --- |
+| 8-1 | `settings` などを渡さない | `node --test --test-name-pattern='^[123]\.' engine.test.mjs` | 3 個のうち 1 個 |
+| 8-2 | キャッシュ | `node --test --test-name-pattern='^[456]\.' engine.test.mjs` | 3 個のうち 2 個 |
+| 8-3 | レイアウト | `node --test --test-name-pattern='^[78]\.' engine.test.mjs` | 2 個すべて |
+| 8-4 | エラーにファイル名、失敗はキャッシュしない | `node --test --test-name-pattern='^(9\|10)\.' engine.test.mjs` | 2 個のうち 1 個 |
+
 ```sh
 $ node --test engine.test.mjs
 ```
 
 考えてみてください: `settings` を見せると、どんな値が HTML に出てしまう可能性があるか（`app.set` で何を入れることがあるか）。
+
+ヒント1（使うもの）: 本文7節の `view-engine-demo.mjs` と表、`Map`（第22章4節の表）、`Object.entries`・`Set`、`path.dirname`・`path.resolve`・`path.relative`・`path.isAbsolute`（第19章の表）、`path.basename`。
+
+ヒント2（手順）:
+
+1. 8-1: 渡された `options` から、`settings`・`_locals`・`cache`・`layout` を除いたオブジェクト `data` を作り、それを `compile(source)(data)` に渡す。
+2. 8-2: `const cache = new Map()`（ファイルのパス → `compile` の結果の **Promise**）。`options.cache` が真なら、Map に無いときだけ読んで `compile` し、その Promise を入れる。Promise を入れておくと、同時に3つ来ても、2つ目と3つ目は同じ Promise を待つので、読むのは1回です。
+3. 8-3: `options.layout` があれば、`path.resolve(テンプレートのフォルダ, layout)` を作り、`path.relative` でフォルダの外（`..` で始まる・絶対パス・空）なら例外。レイアウトを同じように読み、`{ ...data, body: ページ }` を渡す。
+4. 8-4: `compile` の例外は `err.message` の頭に `` `${path.basename(file)}: ` `` を付けて投げ直す。キャッシュに入れた Promise が失敗したら、`p.catch(() => cache.delete(file))` で消す。
+5. 全体を `try` で包み、例外は `callback(err)` で渡す。
+
+ヒント3（骨組み）:
+
+```js
+export function createEngine({ readFile = fs.readFile } = {}) {
+  const cache = new Map();
+  async function compileFile(file) {
+    const source = await readFile(file, 'utf8');
+    try {
+      return compile(source);
+    } catch (err) {
+      err.message = /* ? ファイル名を頭に */;
+      throw err;
+    }
+  }
+  function load(file, useCache) {
+    if (!useCache) return compileFile(file);
+    if (!cache.has(file)) {
+      const p = compileFile(file);
+      cache.set(file, p);
+      p.catch(() => /* ? */);
+    }
+    return cache.get(file);
+  }
+  return async (filePath, options, callback) => {
+    try {
+      const data = {};
+      for (const [k, v] of Object.entries(options)) if (/* ? 隠す名前でない */) data[k] = v;
+      const page = (await load(filePath, Boolean(options.cache)))(data);
+      if (!options.layout) return callback(null, page);
+      // ? レイアウトの場所を確かめて読み、{ ...data, body: page } で作る
+    } catch (err) {
+      callback(err);
+    }
+  };
+}
+```
 
 ### 問題9 メモのアプリのバグを直す
 
@@ -222,3 +459,40 @@ $ bash check-notes.sh
 ```
 
 バグは10か所あります（1つのバグで、いくつかの確認が失敗します）。直すたびに確認スクリプトを動かし、どの直しでどの確認が通ったかを書き留めておくと、解答と比べやすくなります。
+
+ヒント1（使うもの）: 本文2.2節（`X-Powered-By`）、3.2節（クエリは配列にもなる）、3.4節（ルートの順番）、4.1節（`res.send(数)`、`res.redirect` の既定は 302）、4.2節（`return` を忘れる）、5.1節（`express.json()` と 415）、6節（`express.static` に渡すフォルダ）、8.2節（エラーハンドラの引数は4つ）、問題1の `parseId`。
+
+ヒント2（手順）:
+
+1. `bash check-notes.sh` で `[NG]` の番号を見る。番号の近いものは、同じバグのことが多いです。
+2. 次の表で、症状から本文の節を探し、`buggy-notes.mjs` の該当する所を読む。
+3. 1つ直すたびに確認スクリプトを動かし、どの番号が通ったかを書き留める。
+
+| 失敗する確認 | 疑う所 | 本文 |
+| --- | --- | --- |
+| 3・4（`?tag=a&tag=b`） | `req.query.tag` を文字列だと決めつけている | 3.2節 |
+| 5・6（`/notes/search`） | ルートの登録の順番 | 3.4節 |
+| 9（ログのエラー） | 404 を返した後も処理が続いている | 4.2節 |
+| 10（`/notes/abc`） | id の形を確かめていない | 問題1 |
+| 11〜16・20（POST） | ボディを読むミドルウェア、415、`res.send(201)` | 4.1・5.1節 |
+| 17（303） | `res.redirect` の既定のステータス | 4.1節 |
+| 4・16・19（JSON のエラー） | エラーハンドラの引数の数 | 8.2節 |
+| 21〜23（ファイル） | `express.static` に渡しているフォルダ | 6節 |
+| 24 | `X-Powered-By` | 2.2節 |
+
+ヒント3（骨組み）: 直した後の形の一部です。
+
+```js
+app.use(express.static(path.join(import.meta.dirname, /* ? 公開するフォルダだけ */))); // path は node:path を import する
+app.get('/notes/search', …);   // /notes/:id より先
+app.get('/notes/:id', (req, res) => {
+  const id = parseId(req.params.id); // 問題1の parseId をファイルにコピーするか import する
+  if (id === null) return res.status(400).json({ error: 'id は正の整数で指定してください' });
+  const note = notes.find((n) => n.id === id);
+  if (!note) return res.status(404).json({ error: 'not_found' }); // return を忘れない
+  note.views += 1;
+  res.json(note);
+});
+app.use((err, req, res, next) => { /* ? 引数は4つ */ });
+```
+
