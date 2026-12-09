@@ -51,11 +51,31 @@ HTTP/1.1 404 Not Found
 
 `-X POST` は「メソッドを POST にする」、`| head -2` は「最初の2行だけを表示する」という意味です。
 
-ヒント:
-- 番号が要るので、`for (const memo of memos)` ではなく、`for (let i = 0; i < memos.length; i++)` で回します。番号は `i + 1` です。
-- `req.url.split('/')` は、`'/memos/2/delete'` を `['', 'memos', '2', 'delete']` に分けます。`parts.length === 4`、`parts[1] === 'memos'`、`parts[3] === 'delete'` で見分けます。
-- `Number('2')` は `2`、`Number('abc')` は `NaN` です。`Number.isInteger(n)` は、`n` が整数のときだけ `true` になります（第7章 練習問題12）。
-- `配列.splice(位置, 1)` は、その位置の要素を1つ取り除きます（第9章 練習問題7 の `api-server.mjs` でも使っていました）。番号は1から、配列の位置は0から数えるので、1を引きます。
+ヒント1（使うもの）: 本文2.3節の後の表（`split('/')`・`Number`・`Number.isInteger`・`splice`）、本文2.2節の 303 での戻し方、本文6.1節（GET で状態を変えない）。
+
+ヒント2（手順）:
+
+1. `page()` の中の `for (const memo of memos)` を `for (let i = 0; i < memos.length; i++)` に変え、`<li>` の中に、`action="/memos/${i + 1}/delete"` の POST のフォームを足します。
+2. サーバの関数の中で、`const parts = req.url.split('/')` とし、`req.method === 'POST'`・`parts.length === 4`・`parts[1] === 'memos'`・`parts[3] === 'delete'` で見分けます。
+3. `Number(parts[2])` が整数で、1 以上・`memos.length` 以下なら、`memos.splice(番号 - 1, 1)` して `303` と `Location: /` を返します。そうでなければ `404` を返します。
+
+ヒント3（骨組み）:
+
+```js
+const parts = req.url.split('/');
+if (req.method === 'POST' && parts.length === 4 && parts[1] === 'memos' && parts[3] === 'delete') {
+  const number = Number(parts[?]);
+  if (Number.isInteger(number) && number >= 1 && number <= ?) {
+    memos.splice(?, 1);
+    res.writeHead(303, { Location: '/' });
+    res.end();
+    return;
+  }
+  res.writeHead(404, { 'Content-Type': 'text/html; charset=utf-8' });
+  res.end('<!doctype html><meta charset="utf-8"><p>そのメモはありません</p>\n');
+  return;
+}
+```
 
 ### 問題2 MPA のメモで、空の入力をエラーにする
 
@@ -82,10 +102,30 @@ $ curl -s -d 'text=   ' http://localhost:8505/memos | grep 'メモを入力'
 $ curl -si -d 'x=1' http://localhost:8505/memos | head -1   # 422 になり、サーバも止まらない
 ```
 
-ヒント:
-- `page()` に引数を2つ（エラーの文、入力欄に戻す値）付けて、`page('', '')` と `page('メモを入力してください', text)` のように呼び分けます。
-- `文字列.trim()` は、前後の空白を取り除いた文字列を返します。
-- `text || ''` は、`text` が `null` のときに `''` になります。
+ヒント1（使うもの）: 本文2.3節の `escapeHtml` と、その後の表（`trim`・`||`）、本文7.2節（入力に誤りがあればリダイレクトしない）。
+
+ヒント2（手順）:
+
+1. `page()` を `page(error, value)` に変え、`error` が空でなければ `<p style="color: red">…</p>` を、入力欄には `value="${escapeHtml(value)}"` を入れます。今までの呼び出しは `page('', '')` にします。
+2. `POST /memos` の `'end'` の中で、`text === null || text.trim() === ''` なら、`422` と `page('メモを入力してください', text || '')` を返して `return` します。
+3. HTML を返す所が増えるので、`sendHtml(res, status, html)` のような関数にまとめると楽です。
+
+ヒント3（骨組み）:
+
+```js
+function page(error, value) {
+  // …一覧の items を作る（問題1のまま）…
+  let errorHtml = '';
+  if (error !== '') errorHtml = `<p style="color: red">${escapeHtml(error)}</p>\n`;
+  return `…<input name="text" value="${?}">…${errorHtml}<ul>${items}</ul>…`;
+}
+
+// POST /memos の 'end' の中
+if (text === null || ?) {
+  sendHtml(res, 422, page('メモを入力してください', ?));
+  return;
+}
+```
 
 ### 問題3 SPA のメモに削除を足す
 
@@ -109,11 +149,30 @@ HTTP/1.1 404 Not Found
 
 ブラウザでも、削除のボタンで消えること、Network タブに `DELETE /api/memos/1` と `GET /api/memos` が出ることを確かめます。
 
-ヒント:
-- ボタンは `document.createElement('button')` で作り、`button.textContent = '削除'`、`button.addEventListener('click', async () => { ... })`、`li.append(button)` とします。
-- `fetch('/api/memos/' + 番号, { method: 'DELETE' })` で DELETE を送れます。
-- `204` は `res.writeHead(204); res.end();` のように、ボディを付けずに返します。
-- ブラウザで動く JavaScript は HTML の文字列の中にあるので、書き間違いはサーバではなく、ブラウザの DevTools の Console に表示されます。
+ヒント1（使うもの）: 本文3.1節（`createElement`・`textContent`・`fetch`）、本文5.1節の後の表（`fetch(…, { method: 'DELETE' })`・`writeHead(204)`・`addEventListener`・`append`）、本文2.3節の後の表（`split('/')`・`splice`）。ブラウザで動く JavaScript は HTML の文字列の中にあるので、書き間違いはサーバではなく、ブラウザの DevTools の Console に出ます。
+
+ヒント2（手順）:
+
+1. サーバ: `req.url.split('/')` が `['', 'api', 'memos', '番号']` で、メソッドが `DELETE` なら、番号を確かめて `splice` し、`res.writeHead(204); res.end();`。番号が無ければ、`sendJson(res, 404, { error: 'そのメモはありません' })`。
+2. ブラウザ: `render()` の `for` を、番号の要る `for (let i = 0; …)` にします。
+3. 各 `<li>` にボタンを作り、`click` で `await fetch('/api/memos/' + (i + 1), { method: 'DELETE' })` を送ってから、`await render()` で一覧を作り直します。
+
+ヒント3（骨組み）:
+
+```js
+for (let i = 0; i < memos.length; i++) {
+  const li = document.createElement('li');
+  li.textContent = memos[i] + ' ';
+  const button = document.createElement('button');
+  button.textContent = '削除';
+  button.addEventListener('click', async () => {
+    await fetch('/api/memos/' + (i + 1), { method: ? });
+    await ?;
+  });
+  li.append(button);
+  list.append(li);
+}
+```
 
 ### 問題4 MPA と SPA を DevTools で比べる（調べる問題）
 
@@ -124,6 +183,22 @@ HTTP/1.1 404 Not Found
 2. JavaScript を無効にして（本文8節の注）、両方を再読み込みし、何ができて何ができないかを確かめる。
 3. SPA で http://localhost:8501/tasks/999 と http://localhost:8501/no/such/page を開き、ステータスコードと表示を確かめる。これがなぜ問題になるか（**ソフト 404**）を説明する。
 4. SPA で、別のタブで同じページを開いてタスクを削除し、元のタブで何も操作しないまま見たときに、画面がどうなっているかを確かめる。MPA ではどうか。このずれが起きる理由を、「状態がどこにあるか」で説明する。
+
+ヒント1（使うもの）: 本文2・3節（MPA と SPA で、だれが HTML を作るか）、本文3.2節（クライアント側のルーティング）、本文8節の比べる表と JavaScript を止める方法。
+
+ヒント2（手順）:
+
+1. 操作ごとに Network タブを見て、`Doc`（HTML のページ）と `Fetch/XHR`（JavaScript の通信）のどちらが出たかを書きます。
+2. MPA では、追加は `POST` → `303` → `GET /` の3つ、SPA では `POST /api/tasks` と `GET /api/tasks` のように、ページ全体を読み直さない点に注目します。
+3. ソフト 404 は、「ステータスは `200` なのに、画面には『見つかりません』」という状態です。検索エンジンや監視の道具が、どちらを信じるかを考えます。
+4. 4 は、SPA の画面の一覧が「ブラウザの JavaScript の変数」にあり、サーバとは別に持っていることから考えます。
+
+ヒント3（骨組み）: 1 の表は次の形にします。
+
+| 操作 | MPA のリクエスト | SPA のリクエスト |
+| --- | --- | --- |
+| 最初の表示 | `GET /` 200 | ? |
+| タスクの追加 | ? | ? |
 
 ---
 
@@ -147,6 +222,21 @@ HTTP/1.1 404 Not Found
    | (f) | `PUT /api/tasks/5` に `{"done": true}` だけを送ると、タイトルが消える |
 
 3. (e) について、2回目の `DELETE` には何を返すのが良いか。「冪等」の定義（本文6.2節）と合わせて考える。
+
+ヒント1（使うもの）: 本文5.1節の REST の表、本文5.2節の「REST らしくない設計」、本文6節の安全と冪等。
+
+ヒント2（手順）:
+
+1. まず名詞（リソース）を決めます: `projects`、`tasks`、`comments`。「〜の中の」は、パスを入れ子にします（`/api/projects/3/tasks`）。1件だけを指すときは、入れ子にしなくても ID で決まります（`/api/tasks/5`）。
+2. 作るのは `POST`（201）、一部を変えるのは `PATCH`、消すのは `DELETE`（204）、絞り込みはクエリ（`?done=true`）です。
+3. 2 の (a)〜(f) は、それぞれ「安全か」「冪等か」「名詞の URL か」「ステータスで結果を表しているか」「何を返すべきか」のどれに反しているかを考えます。
+
+ヒント3（骨組み）: 1 は次の表に書きます。
+
+| 操作 | メソッドとパス | 成功したとき |
+| --- | --- | --- |
+| プロジェクトの一覧 | `GET /api/projects` | `200` |
+| プロジェクトにタスクを追加する | ? | ? |
 
 ### 問題6 問題のある MPA を直す
 
@@ -172,9 +262,44 @@ $ node exercises/bad-mpa.mjs     # → http://localhost:8510/
 
 3. 問題のうち1つは、放置すると**サーバ全体が止まります**。どの問題か、なぜ1つのリクエストの失敗でサーバ全体が止まるのかを説明する。その問題を直す以外に、「思わぬ例外が起きてもサーバ全体を止めない」ための守りを、もう一段入れる。
 
-ヒント:
-- 使えないメソッドには `405` と、使えるメソッドを並べた `Allow` ヘッダを返します（本文5.1節）。`GET /tasks` と `GET /tasks/番号/delete` が対象です。
-- `try { ... } catch (err) { ... }` は、`try` の中で例外が起きたら `catch` の中を実行します（第5章5.4節）。`req.on('end', ...)` に渡した関数は、`createServer` に渡した関数が終わった**後で**呼ばれるので、外側の `try` では捕まえられません。
+ヒント1（使うもの）: 本文2.3節（エスケープ）、本文6.1節（GET で消さない）、本文7.2節（PRG）、本文5.1節（405 と `Allow`）、本文2.3節の後の表の `try` / `catch`。使えないメソッドには `405` と、使えるメソッドを並べた `Allow` ヘッダを返します（`GET /tasks` と `GET /tasks/番号/delete` が対象）。
+
+ヒント2（手順）:
+
+1. 追加の後に再読み込み → 二重に追加される（PRG になっていない）。`'end'` の中の `sendHtml(res, 200, …)` を `303` で `/` へ戻すように変えます。
+2. 削除のリンク → GET で消える。リンクを POST のフォームにし、`GET /tasks/番号/delete` は 405 にします。
+3. タイトルに `<b>太字</b>` → HTML として解釈される。`escapeHtml` を作り、題名と入力欄の値（`"` も）に通します。
+4. `/tasks/999` → `task` が `undefined` のまま `task.done` を読んで例外になり、サーバが止まる。`find` の結果が `undefined` なら 404 にします。
+5. もう一段の守り: サーバの関数の中身を `handle(req, res)` に分け、`createServer` の中で `try` / `catch` で包んで、例外なら 500 を返します。`req.on('end', …)` の中は後で呼ばれるので、その中も `try` / `catch` で包みます。
+
+ヒント3（骨組み）:
+
+```js
+function serverError(res, err) {
+  console.error(err);
+  if (!res.headersSent) {
+    sendHtml(res, 500, layout('エラー', '<h1>サーバでエラーが起きました</h1>'));
+  }
+}
+
+const server = http.createServer((req, res) => {
+  console.log(req.method, req.url);
+  try {
+    handle(req, res);
+  } catch (err) {
+    ?;
+  }
+});
+
+// handle の中、POST /tasks の 'end'
+req.on('end', () => {
+  try {
+    addTask(res, body); // 中で 422 か、追加して redirect(res, '/')
+  } catch (err) {
+    serverError(res, err);
+  }
+});
+```
 
 ### 問題7 Flask のアプリを HTTP の言葉で説明し直す（調べる問題）
 
@@ -210,6 +335,22 @@ WARNING: This is a development server. Do not use it in a production deployment.
    - ヒント: テンプレートのフィルタ / 削除のリンク / ログインの後の `next` / `/api/tasks` のヘッダとログインの確認 / `app.run()` の引数 / `secret_key`
    - 確かめるのは、**自分の Mac の中で動かしているこのアプリだけ**にしてください。
 
+ヒント1（使うもの）: 本文9節（Flask のアプリを説明し直す）、第6章（`curl -v`）、第7章（Cookie・リダイレクト）、第8章2.3節（HMAC）、第9章（CORS と `next` のオープンリダイレクト）、本文2.3節・6.1節。Cookie は `curl -c c.txt -b c.txt` で保存して送り直せます。
+
+ヒント2（手順）:
+
+1. 1 は、`curl -v` の `>` と `<` の行から、メソッド・パス・ステータス・`Location`・`Set-Cookie` を書き写します。ページの JavaScript が送るリクエストは、ブラウザの Network タブで見ます。
+2. 2 は、「HTML をだれが作っているか」（Jinja2 のテンプレート = サーバ）と、ページの中の `fetch` の部分を分けて考えます。
+3. 3 は、Cookie の値の最初の `.` までを `Buffer.from(…, 'base64url').toString()` で読み、残りの部分が何か（署名）を第8章2.3節で考えます。`secret_key` の値を見ます。
+4. 4 は、ヒントの6つの所を1つずつコードで探し、「何章のどの知識で分かるか」を書きます。
+
+ヒント3（骨組み）: 4 は次の表に書きます。
+
+| どこ | 何が問題か | 分かる章 | 直し方 |
+| --- | --- | --- | --- |
+| テンプレートの `\|safe` | ? | 第10章2.3節 | ? |
+| 削除のリンク | ? | ? | ? |
+
 ---
 
 ## 発展
@@ -244,7 +385,17 @@ $ node exercises/retry-client.mjs       # ターミナル2
    - 1回目を**処理している間**（`setTimeout` で待っている間）に同じキーが来たら `409 Conflict`
    - 入力の誤り（`400`、`422`）になったリクエストのキーは記録しない（直した内容を、同じキーで送れるように）
 
-3. 確かめる。
+   エラーのときに返す JSON（`{ "error": "…" }`。確認スクリプトはステータスだけを見ますが、模範解答はこの文です）:
+
+   | 場面 | ステータス | `error` の文 |
+   | --- | --- | --- |
+   | キーの形が正しくない | `400` | `Idempotency-Key は、空白を含まない 1〜255 文字の ASCII にしてください` |
+   | 同じキーで違うボディ | `422` | `この Idempotency-Key は、別の内容のリクエストで使われています` |
+   | 同じキーを処理中 | `409` | `同じ Idempotency-Key のリクエストを処理中です。少し待ってから送り直してください` |
+
+   考えなくてよいこと: 記録を消す時期、サーバの再起動、ほかの人とキーが重なること（5で考えます）。
+
+3. 確かめる。直す前の `slow-api.mjs` では、10 個の確認のうち **6 個が失敗**します。
 
    ```sh
    $ bash exercises/check-idempotency.sh idempotent-api.mjs
@@ -259,9 +410,33 @@ $ node exercises/retry-client.mjs       # ターミナル2
 4. 「処理中」の記録を、`setTimeout` の**前**ではなく、`setTimeout` の中（保存した後）で初めて付けると、どうなるか。`check-idempotency.sh` のどの確認が失敗するかを予想してから、試して確かめる。
 5. この実装を本番で使うには、まだ足りないことがあります。少なくとも3つ挙げる（ヒント: サーバを再起動したら / サーバのプロセスが複数あったら / 別の利用者が同じキーを使ったら / 記録はいつまで残るか）。
 
-ヒント:
-- キーは `req.headers['idempotency-key']` で読めます（ヘッダの名前は小文字になります）。無いときは `undefined` です。
-- 記録には `Map` が便利です。`const records = new Map();` で作り、`records.set(キー, 値)` で書き、`records.get(キー)` で読みます（無ければ `undefined`）。
-- 「同じボディか」は、受け取ったボディの文字列をそのまま記録しておき、`===` で比べれば十分です。
-- `文字列.charCodeAt(i)` は、i 番目の文字の番号を返します。`!` は 33、`~` は 126 です。
-- ヘッダは `res.setHeader('名前', '値')` で、`writeHead` の前に足しておけます（`slow-api.mjs` の `Location` と同じ）。
+ヒント1（使うもの）: 本文6.2節の冪等キーと、その後の表（`Map`・`charCodeAt`・`req.headers['idempotency-key']`）。「同じボディか」は、受け取ったボディの文字列をそのまま記録しておき、`===` で比べれば十分です。ヘッダは `res.setHeader('名前', '値')` で、`writeHead` の前に足しておけます。
+
+ヒント2（手順）:
+
+1. `const records = new Map();` を作ります。記録は `{ state: 'processing' か 'done', body, task }` の形にします。
+2. キーの形を調べる関数 `isValidKey(key)` を作ります: 長さが 1〜255 で、すべての文字の `charCodeAt` が 33〜126。
+3. キーがあるときは、`records.get(key)` で記録を見ます。無ければ1回目として処理、ボディが違えば 422、`processing` なら 409、`done` なら `Idempotent-Replayed: true` と `Location` を付けて、記録したタスクを 201 で返します。
+4. 1回目の処理では、入力を確かめた**後**、`setTimeout` の**前**に `processing` を記録し、`setTimeout` の中で保存した後に `done` と `task` を記録します。入力の誤りでは何も記録しません。
+
+ヒント3（骨組み）:
+
+```js
+function createWithKey(res, body, key) {
+  if (!isValidKey(key)) {
+    sendJson(res, 400, { error: 'Idempotency-Key は、空白を含まない 1〜255 文字の ASCII にしてください' });
+    return;
+  }
+  const record = records.get(key);
+  if (record === undefined) {
+    createTask(res, body, key); // 中で processing → done を記録する
+    return;
+  }
+  if (record.body !== body) { /* 422 */ return; }
+  if (record.state === ?) { /* 409 */ return; }
+  res.setHeader('Idempotent-Replayed', 'true');
+  res.setHeader('Location', '/api/tasks/' + ?);
+  sendJson(res, 201, record.task);
+}
+```
+
