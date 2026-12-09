@@ -61,8 +61,6 @@ $ node --test sum-squares.test.mjs
 ℹ fail 0
 ```
 
-<details><summary>ヒント</summary>
-
 ヒント1（使うもの）: `setImmediate(関数)`（本文3.2節）、`new Promise((resolve) => …)`（第12章3節）、`%`（割った余り）。本文6.2節の `nextTask` がそのまま答えの1-1 です。
 
 ヒント2（手順）:
@@ -88,7 +86,6 @@ export async function sumSquaresAsync(n, chunk = 100_000) {
 }
 ```
 
-</details>
 
 完成したら、`nextTask` の中身を `return Promise.resolve();` に変えて、テストを実行してみてください。「計算の途中で、タイマーが動ける」が失敗します。マイクロタスクは、タイマーより先にすべて片付けられるので、譲ったことにならないからです（本文2.2節）。
 
@@ -120,16 +117,12 @@ $ node --test worker-count.test.mjs
 ℹ fail 0
 ```
 
-<details><summary>ヒント</summary>
-
 ヒント1（使うもの）: 本文6.1節の表の `new Worker(ファイルの URL, { workerData })`・`worker.once('message', …)`・`worker.once('error', …)`、`new URL('./ファイル', import.meta.url)`。`new Promise((resolve, reject) => …)`（第12章3節）。
 
 ヒント2（手順）:
 1. `return new Promise((resolve, reject) => { … })` の中で Worker を作る。ファイルは `./count-worker.mjs`、`workerData` は `{ from, to }`
 2. `'message'` が届いたら、その値で `resolve` する
-3. `'error'` が届いたら、そのエラーで `reject` する
-
-`resolve` と `reject` は「値を1つ受け取る関数」なので、`worker.once('message', resolve)` のように、そのままイベントに渡せます。
+3. `'error'` が届いたら、そのエラーで `reject` する。`resolve` と `reject` は「値を1つ受け取る関数」なので、`worker.once('message', resolve)` のように、そのままイベントに渡せる
 
 ヒント3（骨組み）:
 
@@ -143,7 +136,6 @@ export function countPrimesInWorker(from, to) {
 }
 ```
 
-</details>
 
 ### 問題3 プロセスを引き止めない「心拍」を作る
 
@@ -176,8 +168,6 @@ $ node --test heartbeat.test.mjs
 ℹ fail 0
 ```
 
-<details><summary>ヒント</summary>
-
 ヒント1（使うもの）: 本文8節の表の `setInterval`・`t.unref()`・`clearInterval(t)`。回数を覚えておく変数はクロージャ（第11章3節）。
 
 ヒント2（手順）:
@@ -199,7 +189,6 @@ export function startHeartbeat(intervalMs, onBeat) {
 }
 ```
 
-</details>
 
 ### 問題4 表示される順番を予想する（調べる問題）
 
@@ -214,13 +203,10 @@ export function startHeartbeat(intervalMs, onBeat) {
 1. `setImmediate` のコールバックの中で `setImmediate(() => log('G'))` を足すと、`G` はどこに表示されるでしょうか。何度か実行して、**いつも同じとは限らない**ことを確かめ、その理由を説明してください（ヒント: `F` のタイマーは 1ms。check のフェーズの次は…）
 2. 全体を `fs.readFile` のコールバックで包まず、ファイルの一番外側に書いたら、どこが変わるでしょうか（本文3.3節）
 
-<details><summary>ヒント</summary>
-
 ヒント1（使うもの）: 本文2.1節の「2種類の待ち行列」の表、3.1節のフェーズの図、3.3節の `nextTick` の表。
 
 ヒント2（手順）: 紙に「今動いている同期のコード」「nextTick」「マイクロタスク」「timers」「check」の5つの列を書き、ファイルを上から読みながら、予約されたものを列に書き込みます。同期のコードが終わったら、nextTick → マイクロタスク → （readFile のコールバックは poll のフェーズなので）check → timers の順に取り出します。取り出したコールバックの中でさらに予約したものも、同じように列に足します。
 
-</details>
 
 ---
 
@@ -266,8 +252,6 @@ $ node --test chunked.test.mjs
 ℹ fail 0
 ```
 
-<details><summary>ヒント</summary>
-
 ヒント1（使うもの）: 問題1の `nextTask`（`setImmediate` の Promise）、`performance.now()`（本文7節。ミリ秒の小数）、`for…of`、`signal?.throwIfAborted()`（第12章8.4節。中止されていれば `signal.reason` を投げる。`?.` で `signal` が無いときは何もしない）。`async` 関数の中で投げた例外は、そのまま rejected になります（第12章4.2節）。
 
 ヒント2（手順）:
@@ -301,7 +285,6 @@ export async function processInChunks(items, fn, { budgetMs = 10, signal } = {})
 }
 ```
 
-</details>
 
 完成したら、「順番を譲る」部分を `await Promise.resolve()` に変えて、テストを実行してみてください。5-2 の「タイマーが動ける」が失敗します。それはなぜでしょうか（本文2.2節）。
 
@@ -344,8 +327,6 @@ $ node --test slug.test.mjs
 
 この種の弱点は **ReDoS**（Regular expression Denial of Service、正規表現によるサービス妨害）と呼ばれ、実際に広く使われているパッケージでも何度も見つかっています。自分のサーバを、自分の Mac の中で試すだけにしてください。
 
-<details><summary>ヒント</summary>
-
 ヒント1（使うもの）: 本文5.2節の ReDoS の説明、第11章10.3節の `(?:…)` と繰り返し。
 
 ヒント2（手順）:
@@ -359,7 +340,6 @@ $ node --test slug.test.mjs
 const SLUG = /^[a-z0-9]+(?:/* ? */)*$/;
 ```
 
-</details>
 
 ### 問題7 スレッドプールが埋まると何が待たされるか（調べる問題）
 
@@ -388,13 +368,10 @@ $ UV_THREADPOOL_SIZE=8 node pool-starve.mjs 4
 3. `dns.lookup` がスレッドプールを使うということは、`fetch('https://example.com/')` にどんな影響がありそうか（本文4.1節の表）
 4. ログインの処理が多いサーバで、この問題を防ぐ方法を2つ以上挙げる。それぞれの欠点も書く
 
-<details><summary>ヒント</summary>
-
 ヒント1（使うもの）: 本文4.1節の「何が裏のスレッドで動くか」の表、4.2節の `UV_THREADPOOL_SIZE`、4.3節。
 
 ヒント2（手順）: スレッドプールを「4つの窓口」と考えます。ハッシュの計算は1件で1つの窓口を長くふさぎます。ファイルと名前解決も窓口に並ぶもの、タイマーは窓口に並ばないもの（イベントループ自身が時刻を見る）です。窓口が全部ふさがっていたら、後から来たものはどうなるかを考えます。
 
-</details>
 
 ---
 
@@ -439,8 +416,6 @@ $ bash check-report-server.sh
 
 直す前のファイルでは、7個のうち3個（4・6・7）が失敗します。スクリプトがサーバを起動するので、自分で起動したものは止めてから実行してください。
 
-<details><summary>ヒント</summary>
-
 ヒント1（使うもの）: 問題2の `countPrimesInWorker` と [count-worker.mjs](count-worker.mjs)（このフォルダにあるので、そのまま使えます）、`async` のコールバックと `await`、`try` / `catch` / `finally`（第12章4.1節）、`sendJson` の4つ目の引数（ヘッダ）。
 
 ヒント2（手順）:
@@ -474,7 +449,6 @@ try {
 return;
 ```
 
-</details>
 
 考えてみよう: 「同時に2つまで」の代わりに、3つ目からを**順番待ち**にする（キューに入れて、空いたら計算する）設計もあります。断る設計と比べて、良い点と危ない点は何でしょうか。
 
@@ -522,8 +496,6 @@ $ node --test lag-monitor.test.mjs
 ℹ fail 0
 ```
 
-<details><summary>ヒント</summary>
-
 ヒント1（使うもの）: `performance.now()`（本文7節）、`setInterval`・`unref()`・`clearInterval`（本文8節。問題3と同じ）、`Math.max`・`Math.round`、`new RangeError(文)`。
 
 ヒント2（手順）:
@@ -564,6 +536,5 @@ export function createLagMonitor({ intervalMs = 20, thresholdMs = 100, onLag = (
 }
 ```
 
-</details>
 
 完成したら、問題8の `report-server.mjs`（直す前のもの）の先頭で ``createLagMonitor({ onLag: ({ lagMs }) => console.warn(`イベントループが ${lagMs}ms 止まった`) })`` を動かし、`/report?n=5000000` を送ってみてください。Worker で直した後は、警告が出なくなることも確かめます。
