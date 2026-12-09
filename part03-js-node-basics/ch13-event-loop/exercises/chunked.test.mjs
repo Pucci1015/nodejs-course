@@ -18,19 +18,19 @@ const heavy = (ms) => (n) => {
 
 const range = (n) => Array.from({ length: n }, (_, i) => i);
 
-test('すべての要素に fn を適用し、順番どおりの配列を返す', async () => {
+test('5-1 すべての要素に fn を適用し、順番どおりの配列を返す', async () => {
   assert.deepEqual(await processInChunks([1, 2, 3], (n) => n * 10), [10, 20, 30]);
 });
 
-test('fn には要素と位置を渡す。反復できるもの（Set）も受け取る', async () => {
+test('5-1 fn には要素と位置を渡す。反復できるもの（Set）も受け取る', async () => {
   assert.deepEqual(await processInChunks(new Set(['a', 'b']), (s, i) => `${i}:${s}`), ['0:a', '1:b']);
 });
 
-test('空なら []', async () => {
+test('5-1 空なら []', async () => {
   assert.deepEqual(await processInChunks([], () => 1), []);
 });
 
-test('Promise を返す（呼んだ時点では、まだ1つも処理しない）', async () => {
+test('5-1 Promise を返す（呼んだ時点では、まだ1つも処理しない）', async () => {
   let calls = 0;
   const p = processInChunks([1, 2], () => calls++);
   assert.ok(p instanceof Promise);
@@ -39,7 +39,7 @@ test('Promise を返す（呼んだ時点では、まだ1つも処理しない�
   assert.equal(calls, 2);
 });
 
-test('処理の途中でも、タイマーが動ける（イベントループを長く止めない）', async () => {
+test('5-2 処理の途中でも、タイマーが動ける（イベントループを長く止めない）', async () => {
   // 1件 1ms × 300件 = 約 300ms の処理。その間、5ms ごとのタイマーの間隔を測る
   let last = performance.now();
   let maxGap = 0;
@@ -58,7 +58,7 @@ test('処理の途中でも、タイマーが動ける（イベントループ�
   assert.ok(maxGap < 60, `タイマーの間隔が最大 ${maxGap.toFixed(0)}ms あいた`);
 });
 
-test('budgetMs を大きくすると、譲る回数が減る', async () => {
+test('5-2 budgetMs を大きくすると、譲る回数が減る', async () => {
   const countYields = async (budgetMs) => {
     let ticks = 0;
     const count = () => {
@@ -75,7 +75,7 @@ test('budgetMs を大きくすると、譲る回数が減る', async () => {
   assert.ok(small > large, `budgetMs 5 で ${small} 回、50 で ${large} 回`);
 });
 
-test('fn が例外を投げたら、その例外で rejected になり、残りは処理しない', async () => {
+test('5-3 fn が例外を投げたら、その例外で rejected になり、残りは処理しない', async () => {
   const seen = [];
   await assert.rejects(
     processInChunks(range(10), (n) => {
@@ -87,7 +87,7 @@ test('fn が例外を投げたら、その例外で rejected になり、残り�
   assert.deepEqual(seen, [0, 1, 2, 3]);
 });
 
-test('signal で中止したら、次に譲ったところで止まり、signal.reason で rejected', async () => {
+test('5-4 signal で中止したら、次に譲ったところで止まり、signal.reason で rejected', async () => {
   const controller = new AbortController();
   let calls = 0;
   const p = processInChunks(
@@ -103,7 +103,7 @@ test('signal で中止したら、次に譲ったところで止まり、signal.
   assert.ok(calls < 200, `中止した後も処理を続けている（${calls} 件）`);
 });
 
-test('すでに中止された signal なら、1件も処理しない', async () => {
+test('5-4 すでに中止された signal なら、1件も処理しない', async () => {
   let calls = 0;
   await assert.rejects(processInChunks([1, 2], () => calls++, { signal: AbortSignal.abort() }), {
     name: 'AbortError',

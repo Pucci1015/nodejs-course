@@ -9,6 +9,7 @@
 | [blocking-loop.mjs](blocking-loop.mjs) | 500ms の計算が、10ms のタイマーを遅らせる | 1.1 | — |
 | [order-basic.mjs](order-basic.mjs) | 同期のコード・マイクロタスク・タスクの順番 | 2.1 | — |
 | [block-server.mjs](block-server.mjs) | 計算する `/slow` と待つだけの `/wait`。curl で `/fast` が待たされるかを比べる | 5.1 | 9133 |
+| [square-worker.mjs](square-worker.mjs)、[use-worker.mjs](use-worker.mjs) | Worker で 7 の2乗を計算して受け取る。Worker の中の例外は `'error'` のイベントになる（`node samples/use-worker.mjs`） | 6.1 | — |
 | [yield-loop.mjs](yield-loop.mjs) | 計算を小分けにして、合間に `setImmediate` で順番を譲る | 6.2 | — |
 | [unref-demo.mjs](unref-demo.mjs) | `unref` したタイマーは、プロセスを引き止めない | 8 | — |
 
