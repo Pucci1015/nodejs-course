@@ -46,16 +46,37 @@
 - 拡張子の大文字・小文字は区別しない（`LOGO.PNG` は `image/png`）
 - `x.constructor` や `x.toString` のような名前でも、`application/octet-stream` を返す
 
+書く前は、6 個のテストがすべて失敗します。
+
 ```sh
 $ node --test content-type.test.mjs
 ℹ pass 6
 ℹ fail 0
 ```
 
-ヒント:
+ヒント1（使うもの）: 本文3.1節の `my-mime.mjs`、`path.extname`・`toLowerCase`（本文3.1節の表）、`Object.hasOwn`（第18章9節の表）。
 
-- 本文3.1節の `my-mime.mjs` を広げたものです。`path.extname(file)` は最後の `.` から後ろ（`'.PNG'`）を、`.toLowerCase()` は小文字にした文字列を返します。
-- `TYPES['.constructor']` は、何も書いていなくても `Object` の関数を返してしまいます（第18章3.3節）。表にあるかは `Object.hasOwn(TYPES, ext)` で確かめます。
+ヒント2（手順）:
+
+1. 拡張子と Content-Type の表を、オブジェクト `TYPES` で書く（`'.jpg'` と `'.jpeg'` は同じ値）
+2. `path.extname(file).toLowerCase()` で、小文字の拡張子を取り出す（拡張子が無ければ `''`）
+3. `Object.hasOwn(TYPES, ext)` なら `TYPES[ext]`、そうでなければ `'application/octet-stream'`。`TYPES[ext]` だけだと、`'.constructor'` で `Object` の関数が返ってしまう
+
+ヒント3（骨組み）:
+
+```js
+import path from 'node:path';
+
+const TYPES = {
+  '.html': 'text/html; charset=utf-8',
+  /* ? 残りの拡張子 */
+};
+
+export function contentTypeOf(file) {
+  const ext = /* ? */;
+  return Object.hasOwn(TYPES, ext) ? TYPES[ext] : 'application/octet-stream';
+}
+```
 
 ### 問題2 フォルダの中を指すか、`.` で始まる名前か
 
@@ -64,17 +85,35 @@ $ node --test content-type.test.mjs
 - **`isInside(root, target)`**: `target`（ファイルのパス）が、`root`（公開するフォルダ）の中か、`root` そのものなら `true`、外なら `false`。`..` を含むパスは、計算した後の場所で決める。`/srv/site/public-backup/a` は `/srv/site/public` の中ではない
 - **`isHidden(pathname)`**: URL のパスを `/` で分けたとき、`.` で始まる部分（`/.env`、`/.git/config`、`/img/.DS_Store`）があれば `true`
 
+書く前は、8 個のテストがすべて失敗します。
+
 ```sh
 $ node --test inside-check.test.mjs
 ℹ pass 8
 ℹ fail 0
 ```
 
-ヒント:
+ヒント1（使うもの）: 本文4.2節の `inside.mjs` の `path.resolve`・`path.relative`・`path.sep`（本文4節の表）、配列の `some`（1つでも条件にあえば `true`）。
 
-- 本文4.2節の `inside.mjs` の `path.relative` の判定と同じです。`path.resolve(パス)` で、`..` を計算した、`/` から始まるパスにしてから比べます。
-- `rel.startsWith('..')` だけで判定すると、`..memo.txt` のような名前のファイルまで外と見なしてしまいます。`rel === '..' || rel.startsWith('..' + path.sep)` と書きます（`path.sep` は区切りの文字。Mac では `/`）。
-- `isHidden` は `pathname.split('/').some((seg) => ...)` で書けます。`some` は、1つでも条件にあえば `true` を返す配列のメソッドです。
+ヒント2（手順）:
+
+1. `isInside`: `path.relative(path.resolve(root), path.resolve(target))` で、`root` から見た `target` の場所を出す
+2. それが `'..'` か、`'..' + path.sep` で始まれば外（`false`）。`rel.startsWith('..')` だけだと、`..memo.txt` という名前まで外と見なしてしまう
+3. `path.isAbsolute(rel)` が `true`（別のドライブなど）も外。それ以外は中（`''` は `root` そのもの）
+4. `isHidden`: `pathname.split('/').some((seg) => seg.startsWith('.'))`
+
+ヒント3（骨組み）:
+
+```js
+export function isInside(root, target) {
+  const rel = path.relative(path.resolve(root), path.resolve(target));
+  return !(rel === '..' || rel.startsWith(/* ? */) || path.isAbsolute(rel));
+}
+
+export function isHidden(pathname) {
+  return pathname.split('/').some((seg) => /* ? */);
+}
+```
 
 ### 問題3 弱い ETag を作り、304 を返してよいか決める
 
@@ -86,17 +125,38 @@ $ node --test inside-check.test.mjs
   - `*` なら `true`
   - `,` で区切られた ETag のどれかが `etag` と同じなら `true`。比べるときは、どちらも前の `W/` を取ってから比べる（弱い比較）。前後の空白は無視する
 
+書く前は、8 個のテストがすべて失敗します。
+
 ```sh
 $ node --test etag.test.mjs
 ℹ pass 8
 ℹ fail 0
 ```
 
-ヒント:
+ヒント1（使うもの）: `数.toString(16)`（16 進数の文字列。`(255).toString(16)` は `'ff'`）、`Math.floor`、`split(',')`・`map`・`trim`・`some`、`startsWith`・`slice`（本文6.2節）。
 
-- `(255).toString(16)` は `'ff'` です。数を何進数の文字列にするかを、`toString` の引数で決められます。小数点より下を切り捨てるのは `Math.floor` です。
-- `'"x", W/"abc"'.split(',')` で分け、`.map((t) => t.trim())` で前後の空白を取ります。
-- `W/` を取る小さな関数 `const strip = (tag) => (tag.startsWith('W/') ? tag.slice(2) : tag);` を作っておくと楽です。
+ヒント2（手順）:
+
+1. `weakEtag`: `stat.size.toString(16)` と `Math.floor(stat.mtimeMs).toString(16)` を `-` でつなぎ、`W/"…"` で包む
+2. `isNotModified`: `ifNoneMatch` が `undefined` か `null` なら `false`。前後の空白を取って `'*'` なら `true`
+3. `W/` を取る小さな関数 `strip` を作る
+4. `ifNoneMatch.split(',')` の1つずつを `trim` して `strip` したものと、`strip(etag)` を比べ、どれか1つが同じなら `true`（`some`）
+
+ヒント3（骨組み）:
+
+```js
+export function weakEtag(stat) {
+  return `W/"${/* ? */}-${/* ? */}"`;
+}
+
+const strip = (tag) => (tag.startsWith('W/') ? tag.slice(2) : tag);
+
+export function isNotModified(ifNoneMatch, etag) {
+  if (ifNoneMatch === undefined || ifNoneMatch === null) return false;
+  if (ifNoneMatch.trim() === '*') return true;
+  return ifNoneMatch.split(',').some((t) => /* ? */);
+}
+```
 
 ### 問題4 パスの組み立ての結果を予想する（調べる問題）
 
@@ -107,6 +167,10 @@ $ node --test etag.test.mjs
 - 3番と4番: `/../a` と `/..%2Fa` は、どちらも「1つ上の a」に見えるのに、結果が違うのはなぜか
 - 7番と8番: `startsWith` で「中にあるか」を確かめると、どんな名前のフォルダで間違えるか
 - 11番と12番: `%252e%252e%252f` を1回戻したもの、2回戻したものは何か。2回戻すと、なぜ危ないのか
+
+ヒント1（使うもの）: 本文4節の `path.join`・`path.resolve`・`path.relative` の表、第18章3.5節（`%xx` は分けた後で1回だけ戻す）。
+
+ヒント2（手順）: 1つずつ、「`%xx` はいつ戻したか」「`..` を計算したのは `URL` か `path` か」を書き出してから予想します。`%2F` は戻すまで区切りではなく、`%25` は `%` そのものです。
 
 ---
 
@@ -140,7 +204,62 @@ $ node --test safe-path.test.mjs
 
 最初は 12 個のうち 10 個が失敗します。すべて通れば完成です。
 
-ヒント: Mac の一時フォルダ（`/var/folders/...`）は、それ自体が `/private/var/folders/...` へのシンボリックリンクです。`root` も `realpath` してから比べないと、中のファイルまで「外」に見えます。
+注意: Mac の一時フォルダ（`/var/folders/...`）は、それ自体が `/private/var/folders/...` へのシンボリックリンクです。`root` も `realpath` してから比べないと、中のファイルまで「外」に見えます。
+
+ヒント1（使うもの）: 本文4節の `path.join`・`path.resolve`・`path.relative`・`path.isAbsolute`、`decodeURIComponent`（第18章3.5節）、`includes`、`fs.stat`（`isFile`・`isDirectory`）・`fs.realpath`（本文4.3節の表）、エラーの `err.code`（第15章3節）、`Promise.all`、第17章の `HttpError`。
+
+ヒント2（手順）:
+
+1. `safePath`: `/` で始まらなければ 400。`decodeURIComponent` を `try` で1回だけ（失敗は 400）。戻した結果に `'\0'` か `'\\'`（`\`）があれば 400
+2. `path.join(path.resolve(root), 戻したもの)` で、フォルダの中のパスにする。`path.relative` で外を指せば 403
+3. 戻したものを `/` で分け、最後以外に `''` があれば 404、`.` で始まるものがあれば 404。全部通れば、つないだパスを返す
+4. `resolveFile`: `safePath` で作ったパスを `fs.stat` する。フォルダで、`urlPath` が `/` で終わらなければ `{ redirect: urlPath + '/' }`。終わっていれば `path.join(…, index)` をもう一度 `stat`
+5. `stat` の失敗は `err.code` で分ける（`ENOENT`・`ENOTDIR`・`ENAMETOOLONG` は 404、`EACCES` は 403、それ以外はそのまま投げる）
+6. `fs.realpath(root)` と `fs.realpath(ファイル)` を `Promise.all` で両方出し、`path.relative` で外なら 403。中なら `{ path: 本当のパス }`
+
+ヒント3（骨組み）:
+
+```js
+export function safePath(root, urlPath) {
+  if (!urlPath.startsWith('/')) throw new HttpError(400, 'パスは / で始めてください');
+  let decoded;
+  try {
+    decoded = decodeURIComponent(urlPath);
+  } catch {
+    throw new HttpError(400, 'URL の %xx の形が正しくありません');
+  }
+  if (decoded.includes('\0') || decoded.includes('\\')) throw new HttpError(400, 'パスに使えない文字があります');
+  const absRoot = path.resolve(root);
+  const full = path.join(absRoot, decoded);
+  const rel = path.relative(absRoot, full);
+  if (/* ? 外を指す */) throw new HttpError(403, 'このフォルダの外は開けません');
+  const segments = decoded.split('/').slice(1);
+  if (segments.slice(0, -1).some((seg) => seg === '')) throw new HttpError(404, 'ありません');
+  if (/* ? . で始まるもの */) throw new HttpError(404, 'ありません');
+  return full;
+}
+
+export async function resolveFile(root, urlPath, { index = 'index.html' } = {}) {
+  let file = safePath(root, urlPath);
+  let stat;
+  try {
+    stat = await fs.stat(file);
+    if (stat.isDirectory()) {
+      if (!urlPath.endsWith('/')) return { redirect: `${urlPath}/` };
+      file = path.join(file, index);
+      stat = await fs.stat(file);
+    }
+  } catch (err) {
+    if (err instanceof HttpError) throw err;
+    if (/* ? 404 にする3つ */) throw new HttpError(404, 'ありません');
+    if (err.code === 'EACCES') throw new HttpError(403, '開けません');
+    throw err;
+  }
+  const [realRoot, realFile] = await Promise.all([fs.realpath(root), fs.realpath(file)]);
+  /* ? 外なら 403 */
+  return { path: realFile };
+}
+```
 
 ### 問題6 静的ファイルのハンドラ
 
@@ -168,6 +287,73 @@ $ node --test static.test.mjs
 
 最初は 13 個のうち 8 個が失敗します（問題5が解けている場合）。すべて通れば完成です。
 
+一度に全部を書かず、次の順に、テストの名前の一部を `--test-name-pattern` に渡して1段ずつ確かめると、迷いません。
+
+| 段階 | 書くこと（仕様の番号） | 確かめるコマンド |
+| --- | --- | --- |
+| 6-1 | メソッドを確かめる（1） | `node --test --test-name-pattern='405' static.test.mjs` |
+| 6-2 | パスを取り出し、`mount` を取り除き、308 にクエリを残す（2・3） | `--test-name-pattern='クエリ\|308\|403\|%xx'` |
+| 6-3 | 200 のヘッダを全部付ける（4） | `--test-name-pattern='ファイルを返す\|ETag と Last-Modified\|mount'` |
+| 6-4 | 304 を返す（5） | `--test-name-pattern='304\|ファイルが変わると'` |
+| 6-5 | HEAD と空のファイル（6・7） | `--test-name-pattern='HEAD\|空のファイル'` |
+
+`|` は「または」です（`--test-name-pattern` の値は正規表現。第11章10.3節）。
+
+ヒント1（使うもの）: 問題5の `resolveFile`、問題3の弱い ETag と比べ方、本文6.2節（`Last-Modified`・304。`toUTCString`・`Date.parse` は6.2節の表）、本文5節の表（`fs.open`・`createReadStream`・`pipeline`）、`../samples/mime.mjs` の `contentType`。
+
+ヒント2（手順）: 上の段階の表の順に書きます。
+
+1. （6-1）最初に、メソッドが GET・HEAD 以外なら `HttpError(405, …, { headers: { Allow: 'GET, HEAD' } })`
+2. （6-2）`req.pathname ?? new URL(…).pathname` でパスを取る。`mount + '/'` で始まらなければ 404。`pathname.slice(mount.length)` を `resolveFile` に渡す。`redirect` なら、`req.url` の `?` から後ろを足して 308
+3. （6-3）`fs.open` して `fh.stat()`。ヘッダのオブジェクトを作る（`Content-Type`・`Last-Modified: stat.mtime.toUTCString()`・`ETag`・`Cache-Control`（関数なら呼ぶ）・`nosniff`）
+4. （6-4）304 か決める関数 `notModified(req, etag, mtime)` を作る。`If-None-Match` があれば ETag だけで決める。無ければ `If-Modified-Since` を `Date.parse` し、`Math.floor(mtime.getTime() / 1000) * 1000 <= since` なら 304。304 では `Content-Type` を消して `writeHead(304, headers)`
+5. （6-5）`Content-Length` を足して `writeHead(200, headers)`。HEAD か空のファイルなら `res.end()`、それ以外は `pipeline(fh.createReadStream(), res)`。最後に `finally` で `fh.close()`
+
+ヒント3（骨組み）:
+
+```js
+export function serveStatic(root, { mount = '', index = 'index.html', cacheControl = 'no-cache' } = {}) {
+  return async (req, res) => {
+    if (req.method !== 'GET' && req.method !== 'HEAD') {
+      throw new HttpError(405, 'このメソッドは使えません', { headers: { Allow: 'GET, HEAD' } });
+    }
+    const pathname = req.pathname ?? new URL(`http://localhost${req.url}`).pathname;
+    if (!pathname.startsWith(`${mount}/`)) throw new HttpError(404, 'ありません');
+    const found = await resolveFile(root, pathname.slice(mount.length), { index });
+    if ('redirect' in found) {
+      const search = req.url.includes('?') ? req.url.slice(req.url.indexOf('?')) : '';
+      res.writeHead(308, { Location: /* ? */, 'Content-Length': 0 });
+      res.end();
+      return;
+    }
+    const fh = await fs.open(found.path, 'r');
+    try {
+      const stat = await fh.stat();
+      const etag = `W/"${stat.size.toString(16)}-${Math.floor(stat.mtimeMs).toString(16)}"`;
+      const headers = {
+        'Content-Type': contentType(found.path),
+        'Last-Modified': stat.mtime.toUTCString(),
+        ETag: etag,
+        'Cache-Control': /* ? 関数なら呼ぶ */,
+        'X-Content-Type-Options': 'nosniff',
+      };
+      if (notModified(req, etag, stat.mtime)) {
+        delete headers['Content-Type'];
+        res.writeHead(304, headers);
+        res.end();
+        return;
+      }
+      headers['Content-Length'] = stat.size;
+      res.writeHead(200, headers);
+      if (/* ? HEAD か空 */) { res.end(); return; }
+      await pipeline(fh.createReadStream({ autoClose: false }), res);
+    } finally {
+      await fh.close();
+    }
+  };
+}
+```
+
 ### 問題7 Range ヘッダを読む
 
 [range.mjs](range.mjs) の `parseRange(header, size)` を作ってください。`size` はファイルのバイト数です。
@@ -184,11 +370,64 @@ $ node --test static.test.mjs
 - `bytes=-0` と、空のファイルへの Range は `'unsatisfiable'`
 - 前後の空白は無視する
 
+`size` が 10（0〜9 番目のバイト）のときの例:
+
+| `Range` | 返す値 | 理由 |
+| --- | --- | --- |
+| `bytes=0-3` | `{ start: 0, end: 3 }` | 4 バイト |
+| `bytes=5-` | `{ start: 5, end: 9 }` | 5 から最後まで |
+| `bytes=-3` | `{ start: 7, end: 9 }` | 最後の 3 バイト |
+| `bytes=5-100` | `{ start: 5, end: 9 }` | 終わりを最後までに縮める |
+| `bytes=-100` | `{ start: 0, end: 9 }` | 全部 |
+| `bytes=10-` | `'unsatisfiable'` | 10 番目のバイトは無い |
+| `bytes=-0` | `'unsatisfiable'` | 0 バイトは返せない |
+| `bytes=5-2` | `null` | 始め > 終わり |
+| `bytes=0-1,4-5` | `null` | 複数の範囲 |
+| `bytes=+1-2`・`items=0-1` | `null` | 読めない形 |
+| （無し） | `null` | |
+
 ```sh
 $ node --test range.test.mjs
 ```
 
 [range.mjs](range.mjs) には `range-demo.mjs` と同じ簡単な読み方が入っています。最初は 8 個のうち 6 個が失敗します。すべて通れば完成です。模範解答の `serveStatic` は、この `parseRange` を使って 206 と 416 を返します。
+
+ヒント1（使うもの）: 本文7節の Range と `range-demo.mjs`、正規表現の `exec` とグループ（第18章4節の表、第11章10.4節）、`Math.min`・`Math.max`、`Number.isSafeInteger`。
+
+ヒント2（手順）:
+
+1. 文字列でなければ `null`。`trim` して、`,` を含めば `null`
+2. `/^bytes=(\d*)-(\d*)$/.exec(value)` で、前の数 `a` と後ろの数 `b`（どちらも文字列、無ければ `''`）を取り出す。あてはまらなければ `null`。両方 `''` も `null`
+3. `a` が `''` なら「最後の `b` バイト」: `b` が 0 なら `'unsatisfiable'`、そうでなければ `start = Math.max(0, size - b)`、`end = size - 1`
+4. `a` があれば、`start = a`、`end` は `b` が `''` なら `size - 1`、あれば `Math.min(b, size - 1)`。`b < a` なら `null`
+5. 最後に、`start >= size` なら `'unsatisfiable'`、そうでなければ `{ start, end }`
+
+ヒント3（骨組み）:
+
+```js
+export function parseRange(header, size) {
+  if (typeof header !== 'string') return null;
+  const value = header.trim();
+  if (value.includes(',')) return null;
+  const m = /^bytes=(\d*)-(\d*)$/.exec(value);
+  if (!m) return null;
+  const [, a, b] = m;
+  if (a === '' && b === '') return null;
+  let start;
+  let end;
+  if (a === '') {
+    if (Number(b) === 0) return 'unsatisfiable';
+    start = /* ? */;
+    end = size - 1;
+  } else {
+    start = Number(a);
+    end = b === '' ? size - 1 : /* ? */;
+    if (b !== '' && Number(b) < start) return null;
+  }
+  if (start >= size) return 'unsatisfiable';
+  return { start, end };
+}
+```
 
 ---
 
@@ -206,6 +445,20 @@ $ node --test range.test.mjs
 - 選べるものが無ければ、`identity` が受け付けてもらえるなら `'identity'`。`identity` は、`identity;q=0` か、`identity` を書かずに `*;q=0` と書かれたときだけ断られている
 - 書いていないもの（`*` も無い）は、受け付けてもらえない
 
+`available` が `['br', 'gzip']` のときの例:
+
+| `Accept-Encoding` | 返す値 | 理由 |
+| --- | --- | --- |
+| （無し）・`''` | `'identity'` | 何も書いていない |
+| `gzip, deflate, br` | `'br'` | どちらも q=1。`available` で前の `br` |
+| `gzip;q=1, br;q=0.5` | `'gzip'` | q の大きい方 |
+| `br;q=0, gzip;q=0` | `'identity'` | 2つとも断られたが、`identity` は断られていない |
+| `deflate` | `'identity'` | `br`・`gzip` は書いていない（受け付けない） |
+| `*` | `'br'` | `*` で全部 q=1 |
+| `*;q=0` | `null` | 全部（`identity` も）断られた |
+| `GZIP` | `'gzip'` | 名前の大文字・小文字は区別しない |
+| `gzip;q=2` | `'identity'` | q が 1 より大きいので、その項目は無視 |
+
 ```sh
 $ node --test encoding.test.mjs
 ```
@@ -213,6 +466,39 @@ $ node --test encoding.test.mjs
 最初は 9 個のうち 6 個が失敗します。すべて通れば完成です。
 
 考えてみてください: `gzip-demo.mjs` のように `/\bgzip\b/.test(accept)` で調べると、`gzip;q=0` のときに何が起きるでしょう。
+
+ヒント1（使うもの）: 本文8節の `Accept-Encoding` と q の値、`split`・`trim`・`toLowerCase`、`new Map()`（`set`・`get`。第11章7.4節）、`??`（第11章6.3節）、正規表現 `/^(0(\.\d{0,3})?|1(\.0{0,3})?)$/`（q の形）。
+
+ヒント2（手順）:
+
+1. ヘッダが無いか空なら `'identity'`
+2. ヘッダを `,` で分け、1つずつ `;` で分けて、名前（小文字）と q を読む。q の形が正しくなければ、その項目は無視する。読めたものを `Map`（名前 → q）に入れる
+3. `*` の q を `star` に取っておく。ある名前の q は `prefs.get(名前) ?? star ?? 0`（書いていなくて `*` も無ければ 0 = 受け付けない）
+4. `available` を前から見て、q が今までより大きければ、それを一番にする（同じ q なら前のものが残る）。一番が見つかれば返す
+5. 見つからなければ `identity` の q を決める: 書いてあればその値、無ければ `*` があれば `star`、それも無ければ 1。0 より大きければ `'identity'`、そうでなければ `null`
+
+ヒント3（骨組み）:
+
+```js
+export function negotiateEncoding(header, available = ['br', 'gzip']) {
+  if (header === undefined || header.trim() === '') return 'identity';
+  const prefs = parse(header); // Map: 名前 → q
+  const star = prefs.get('*');
+  const qOf = (enc) => /* ? */;
+  let best = null;
+  let bestQ = 0;
+  for (const enc of available) {
+    const q = qOf(enc);
+    if (q > bestQ) {
+      best = enc;
+      bestQ = q;
+    }
+  }
+  if (best) return best;
+  const identityQ = prefs.get('identity') ?? (star !== undefined ? star : 1);
+  return /* ? */;
+}
+```
 
 ### 問題9 それらしく見える静的ファイルのサーバのバグを直す
 
@@ -227,3 +513,24 @@ $ bash check-static.sh
 ブラウザでも確かめてください。直す前は、ページの「JavaScript がまだ動いていません」が変わらず、ロゴの画像も表示されません。DevTools の Console に、理由が出ています（本文3.2節）。
 
 **外のファイルの確かめ方について**: 確認スクリプトの 9 は、`curl --path-as-is` で `/..%2Foutside.txt` を送ります。このような確かめ方は、自分の Mac の中で動かしている、自分のサーバだけに使ってください。
+
+ヒント1（使うもの）: 問題5・6の `safePath`・`resolveFile`・`serveStatic`（書き直すとき）、本文3.2節（Content-Type と nosniff）、4節（パスの組み立て）、6節（304）。
+
+ヒント2（手順）:
+
+1. `bash check-static.sh` の `[NG]` を上から読み、Content-Type・外のファイル・`.` で始まる名前・304・HEAD のどれの話かを分ける
+2. ブラウザの DevTools の Console に出るメッセージ（JavaScript や画像が読めない理由）を読む
+3. 自分で直すなら、1つ直すたびに確認スクリプトを動かす。まとめて直すなら、問題6の `serveStatic` を使って、サーバを数行で書き直す
+
+ヒント3（骨組み）: `serveStatic` で書き直すときの形です。
+
+```js
+import http from 'node:http';
+import path from 'node:path';
+import { createApp } from '../../ch17-minimal-server/solutions/app.mjs';
+import { serveStatic } from './static.mjs';
+
+const root = path.resolve(import.meta.dirname, '../samples/public');
+http.createServer(createApp(serveStatic(root, { /* ? */ }))).listen(PORT, '127.0.0.1');
+```
+

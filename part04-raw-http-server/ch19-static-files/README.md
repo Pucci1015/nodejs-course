@@ -136,6 +136,21 @@ notes.md     .md    application/octet-stream
 Makefile            application/octet-stream
 ```
 
+**なぜこの出力になるか**:
+
+- `LOGO.PNG` が `image/png` になったのは、`toLowerCase()` で `.png` にしてから表を引いたからです。2列目の `.PNG` は、小文字にする前の `extname` の値です
+- `notes.md` は表に `.md` が無く、`Makefile` は拡張子が無い（`extname` が `''`）ので、どちらも `application/octet-stream` です
+
+| 書き方 | 何をするか | 例 → 結果 |
+| --- | --- | --- |
+| `path.extname(パス)` | 最後の `.` から後ろ（拡張子）。無ければ `''` | `path.extname('img/LOGO.PNG')` → `'.PNG'`、`path.extname('Makefile')` → `''` |
+| `文字列.toLowerCase()` | 小文字にした文字列 | `'.PNG'.toLowerCase()` → `'.png'` |
+| `左 ?? 右` | 左が `undefined` か `null` のときだけ右（第11章6.3節） | `undefined ?? 'x'` → `'x'` |
+| `文字列.padEnd(数)` | 右を空白で埋めて、その文字数にする | `'ab'.padEnd(4)` → `'ab  '` |
+| `Object.hasOwn(表, キー)` | 表が自分でそのキーを持っているか（第18章9節）。`TYPES['.constructor']` は書いていなくても関数を返すので、これで確かめる | `Object.hasOwn(TYPES, '.constructor')` → `false` |
+
+書き方の確かめ:
+
 - `path.extname(file)` は、最後の `.` から後ろ（拡張子）を返します。無ければ `''` です。
 - `??` は、左が `undefined` か `null` のときだけ右を使う書き方です。表に無い拡張子は `application/octet-stream` になります。
 - `padEnd(12)` は、表示をそろえるために、右を空白で12文字まで埋めます。
@@ -184,6 +199,8 @@ $ node samples/traversal-demo.mjs
   path.relative   : "../../.ssh/id_ed25519"   ← 外を指している
 ...
 ```
+
+**なぜこの出力になるか**: `URL` は `%2F` を区切りと見なさないので、`..%2F` の `..` を消しません。`decodeURIComponent` で戻した所で初めて `/../` が現れ、`path.join` がそれを計算して、1つ上のフォルダを指しました。`path.relative` が `..` で始まるのは、`public` から見て外へ出る道順だからです。
 
 `path.join` は `..` をそのまま計算するので、外に出るのを止めません（第3部 第15章 練習問題4）。
 
@@ -243,6 +260,20 @@ $ node inside.mjs
   path.relative: "../../outside.txt" ← 外を指している
 ```
 
+**なぜこの出力になるか**:
+
+- `/hello.txt` と `/docs/guide.html` は、`path.relative` が `..` で始まらないので中です
+- `/..%2Foutside.txt` は、戻すと `/../outside.txt` になり、`public` の1つ上を指しました
+- `/img/..%2F..%2F..%2Foutside.txt` は、`img` に入ってから3つ上がるので、`public` の2つ上を指しました
+
+| 書き方 | 何をするか | 例（`/srv/public` を公開するとき）→ 結果 |
+| --- | --- | --- |
+| `path.join(a, b)` | つないで、`..` と `.` を計算する。外に出るのは止めない | `path.join('/srv/public', '/../a.txt')` → `'/srv/a.txt'` |
+| `path.resolve(パス)` | 今いるフォルダから見た、`/` から始まるパスにする。`..` も計算する | `path.resolve('/srv/public/../x')` → `'/srv/x'` |
+| `path.relative(from, to)` | `from` から `to` への道順 | `('/srv/public', '/srv/public/img/a.png')` → `'img/a.png'`、`('/srv/public', '/srv/a.txt')` → `'../a.txt'`、同じなら `''` |
+| `path.isAbsolute(パス)` | `/` から始まるか | `path.isAbsolute('a/b')` → `false` |
+| `path.sep` | 区切りの文字 | Mac では `'/'` |
+
 `path.sep` は、パスの区切りの文字（Mac では `/`）です。`..` だけでなく、`..` の後に区切りが続くときに外と判定します（`..memo.txt` のような名前のファイルを、外と間違えないため）。
 
 `full.startsWith(ROOT)` で確かめる書き方もよく見ますが、`ROOT` が `/site/public` のとき、`/site/public-backup/secret` も `startsWith` を満たしてしまいます。`path.relative` を使うか、`startsWith(ROOT + path.sep)` にします。
@@ -259,6 +290,13 @@ $ node inside.mjs
 | 壊れた `%xx` | `/%E0%A4%A` | 400（第18章3.5節） |
 | `//` | `/docs//a.txt` | 404。案内先（`Location`）が `//` で始まると、別のサイトへのリダイレクトになる（第18章7節） |
 | シンボリックリンク | `public/link.txt` → `/etc/passwd` | `fs.realpath` でたどった先も、中にあるか確かめる |
+
+| 書き方 | 何をするか | 例 → 結果 |
+| --- | --- | --- |
+| `文字列.includes('\0')` | NUL 文字（`%00` を戻したもの）が入っているか | `'a\0.html'.includes('\0')` → `true` |
+| `await fs.realpath(パス)`（`node:fs/promises`） | シンボリックリンクをたどった、本当のパス | `public/link.txt` が `/etc/hosts` を指していれば `'/etc/hosts'` |
+| `await fs.stat(パス)` | ファイルの情報。`isFile()`・`isDirectory()`・`size`（バイト数）・`mtime`（更新時刻の `Date`）・`mtimeMs`（同じ時刻のミリ秒）。無ければ `ENOENT` の例外 | `(await fs.stat('a.txt')).size` → `86` |
+| `err.code` | `fs` の失敗の種類（第15章3節） | `ENOENT`（無い）、`ENOTDIR`（途中がファイル）、`ENAMETOOLONG`（名前が長すぎる）、`EACCES`（許可が無い） |
 
 シンボリックリンクは、`ln -s 元 リンクの名前` で作れる「別のファイルを指す印」です。`public` の中にあっても、指している先が外なら、外のファイルが読めてしまいます。`fs.realpath` は、リンクをたどった本当のパスを返します。
 
@@ -290,6 +328,14 @@ try {
   if (err.code !== 'ERR_STREAM_PREMATURE_CLOSE') throw err;
 }
 ```
+
+| 書き方 | 何をするか |
+| --- | --- |
+| `const fh = await fs.open(パス, 'r')` | ファイルを開く（読むだけ）。`fh` は開いたファイルの持ち手。最後に `await fh.close()` |
+| `await fh.stat()` | 開いたファイルの情報（`fs.stat` と同じ形） |
+| `fh.createReadStream({ start, end })` | 開いたファイルを、`start` から `end`（含む）のバイトまで読む Readable ストリーム |
+| `fs.createReadStream(パス)`（`node:fs`） | パスを開いて読む Readable ストリーム |
+| `await pipeline(読む, 書く)`（`node:stream/promises`） | 読むストリームから書くストリーム（`res`）へ流す。終わるか、失敗するまで待つ（第15章7節） |
 
 - `pipeline` は、客の受け取りが遅ければ読むのを待ち（背圧）、客が途中で切れば読むのをやめます
 - 客が途中で切ると、`pipeline` は `ERR_STREAM_PREMATURE_CLOSE` で失敗します。客がいないだけなので、エラーとして扱う必要はありません
@@ -375,6 +421,13 @@ HTTP/1.1 403 Forbidden
 ...
 ```
 
+**なぜこの出力になるか**:
+
+- `/hello.txt` の `Content-Length: 86` は `stat.size`（ファイルのバイト数）です。`Content-Type` は表の `.txt` から決まりました
+- `..%2Foutside.txt` は、戻した後の `path.relative` が `..` で始まるので、ファイルを開く前に 403 を返しました
+
+書き方の確かめ:
+
 - ブラウザで http://127.0.0.1:9196/ を開くと、`index.html` と、その中の CSS・画像も表示されます。正しい Content-Type を付けたからです。
 - `curl --path-as-is` は、パスを直さずにそのまま送るオプションです。`..%2F` を使っても外が読めないことを、自分のサーバで確かめました。
 - `fs.promises.stat(file)` は、ファイルの情報（大きさ、フォルダかどうか）を調べます。無ければ例外になるので 404 にします。
@@ -444,6 +497,13 @@ ETag: "308778484992db97"
 ...
 ```
 
+**なぜこの出力になるか**:
+
+- 1回目は `If-None-Match` が無いので、`if` に入らずに 200 と本文を返しました
+- 2回目は、送った `If-None-Match` が `etag` と同じ文字列なので、304 を本文なしで返しました。`ETag` のヘッダは `if` の前に付けたので、304 にも付いています
+
+書き方の確かめ:
+
 - `curl -H 'ヘッダ: 値'` は、ヘッダを足して送るオプションです。ブラウザが2回目に送る `If-None-Match` を、手で付けました。
 - 中身（`body`）を書き換えて起動し直すと、ETag も変わり、古い ETag では 304 になりません。
 - `crypto.createHash('sha256').update(本文).digest('hex')` は、本文から決まった長さの「指紋」（ハッシュ）を作ります。中身が1文字でも違えば、まったく違う値になります。
@@ -464,6 +524,17 @@ HTTP/1.1 304 Not Modified
 ```
 
 （ETag と時刻は、環境によって変わります。）ブラウザで http://127.0.0.1:9192/ を開き、DevTools の Network タブを見ながら再読み込みすると、`/no-cache` は 304、`/max-age` は 60 秒の間「(disk cache)」や「(memory cache)」になる様子が見られます。
+
+ETag と日付を作るときに使うもの（練習問題3・6）:
+
+| 書き方 | 何をするか | 例 → 結果 |
+| --- | --- | --- |
+| `数.toString(16)` | 16 進数の文字列にする | `(255).toString(16)` → `'ff'`、`(1234567).toString(16)` → `'12d687'` |
+| `Math.floor(数)` | 小数点より下を切り捨てる | `Math.floor(1730745597123.456)` → `1730745597123` |
+| `日付.toUTCString()` | HTTP の日付の形（秒まで）の文字列 | `new Date(0).toUTCString()` → `'Thu, 01 Jan 1970 00:00:00 GMT'` |
+| `Date.parse(文字列)` | 日付の文字列を、1970年からのミリ秒にする。読めなければ `NaN` | `Date.parse('Thu, 01 Jan 1970 00:00:01 GMT')` → `1000` |
+| `日付.getTime()` | 1970年からのミリ秒 | `stat.mtime.getTime()` |
+| `Number.isNaN(値)` | `NaN` か | `Number.isNaN(Date.parse('abc'))` → `true` |
 
 決まりの細かいところ:
 
@@ -494,6 +565,13 @@ HTTP/1.1 416 Range Not Satisfiable
 Content-Range: bytes */86
 ```
 
+**なぜこの出力になるか**:
+
+- `-r 0-8` は 0〜8 番目の 9 バイトなので、206 と `Content-Range: bytes 0-8/86`、`Content-Length: 9`。本文は最初の 9 バイト（`こんに`、1文字3バイト）です
+- `-r 1000-2000` は、86 バイトのファイルに 1000 番目のバイトが無いので 416。`Content-Range: bytes */86` で全体の大きさを知らせます
+
+決まり:
+
 - 返すのは **206 Partial Content** と、`Content-Range: bytes 始め-終わり/全体の大きさ`
 - ファイルの中に1バイトも無い範囲なら **416**
 - `Accept-Ranges: bytes` は「Range に対応している」という印です。`<video>` は、これを見て途中から読もうとします
@@ -520,6 +598,8 @@ $ curl -s -o /dev/null -w '%{size_download} バイト\n' -H 'Accept-Encoding: br
 ```
 
 （同じような行が続く、とてもよく縮むデータです。ふつうのファイルは、ここまでは縮みません。）
+
+**なぜこの出力になるか**: `Accept-Encoding` を付けないと、サーバは圧縮せずに 146000 バイトをそのまま送ります。`gzip` を付けると gzip で、`br` を付けると Brotli で圧縮して送るので、小さくなりました。Brotli の方が、同じデータをより小さくできる方式です。
 
 - 客は `Accept-Encoding` で「この圧縮なら戻せる」と伝え、サーバは `Content-Encoding` で「この圧縮で送った」と伝える（第2部 第7章）
 - **`Vary: Accept-Encoding`** を付けます。「同じ URL でも、`Accept-Encoding` によって中身が違う」と、途中のキャッシュ（CDN など）に知らせるためです。無いと、gzip を戻せない客に、gzip のデータが渡るかもしれません
