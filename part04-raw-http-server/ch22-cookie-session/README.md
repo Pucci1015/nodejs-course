@@ -12,7 +12,7 @@ HTTP は、1回のリクエストと1回のレスポンスで話が終わる決�
 
 | フォルダ | 中身 |
 | --- | --- |
-| [samples/](samples/) | 本文で書くプログラムの完成形（`visits.mjs`・`my-session.mjs`・`random-id.mjs`・`my-sign.mjs`）と、Cookie のやりとり、セッション、署名、ログインを確かめるプログラム |
+| [samples/](samples/) | 本文で書くプログラムの完成形（`visits.mjs`・`my-session.mjs`・`random-id.mjs`・`hook-writehead.mjs`・`my-sign.mjs`）と、Cookie のやりとり、セッション、署名、ログインを確かめるプログラム |
 | [exercises/](exercises/) | 練習問題 |
 | [solutions/](solutions/) | 模範解答（練習問題5・7の `cookie.mjs`・`session.mjs` は、成果物の掲示板でも使います） |
 
@@ -121,6 +121,15 @@ parseCookies('a=1; b=hello%20world')        // { a: '1', b: 'hello world' }
 serializeCookie('visits', '3', { maxAge: 60 })  // 'visits=3; Path=/; Max-Age=60; HttpOnly; SameSite=Lax'
 ```
 
+| 書き方 | 何をするか | 例 → 結果 |
+| --- | --- | --- |
+| `parseCookies(ヘッダ)` | `Cookie` ヘッダの文字列を、名前 → 値のオブジェクトにする。ヘッダが無ければ `{}` | `parseCookies('a=1; b=x')` → `{ a: '1', b: 'x' }` |
+| `serializeCookie(名前, 値, { maxAge, path, httpOnly, secure, sameSite })` | `Set-Cookie` に入れる1行を作る。既定は `Path=/`・`HttpOnly`・`SameSite=Lax` | 上の例の2行目 |
+| `encodeURIComponent(文字列)` | `;`・空白・日本語などを `%xx` にする | `encodeURIComponent('a b;c')` → `'a%20b%3Bc'` |
+| `decodeURIComponent(文字列)` | `%xx` を文字に戻す。読めないと `URIError` を投げる | `decodeURIComponent('100%')` → `URIError: URI malformed` |
+| `str.indexOf('=')` と `slice` | 最初の `=` の位置で、名前と値に分ける（第18章） | `'t=ab=='.indexOf('=')` → `1` |
+| `Object.hasOwn(obj, 名前)` | もう入れた名前か（第19章） | 2つ目の同じ名前を飛ばすのに使う |
+
 - 値は `encodeURIComponent` でエンコードしておきます。Cookie の値には、`;`・空白・`,`・`"`・日本語をそのまま入れられないからです。読むときは `decodeURIComponent` で戻します
 - 同じ名前の Cookie が2つ来たら、最初のものを使います。`Path` が違う同じ名前の Cookie があると、両方が送られてくるからです（練習問題4）
 - `decodeURIComponent` は、`100%` のような、`%xx` として読めないものに例外を投げます。Cookie ヘッダは客が自由に送れるので、例外でサーバが 500 にならないようにします
@@ -157,6 +166,17 @@ Set-Cookie: visits=1; Path=/; Max-Age=2592000; HttpOnly; SameSite=Lax
 $ curl -H 'Cookie: visits=41' http://127.0.0.1:9226/
 42 回目の訪問です
 ```
+
+**なぜこの出力になるか**:
+
+- 1回目: `Cookie` ヘッダが無いので `cookies` は `{}`、`cookies.visits` は `undefined`。`Number(undefined)` は `NaN`、`NaN || 0` は `0` なので、`0 + 1` で「1 回目」です。`Set-Cookie` の `Max-Age=2592000` は `60 * 60 * 24 * 30`（30 日）を計算した数です。
+- 2回目: `-H 'Cookie: visits=41'` で、ブラウザのふりをして `visits=41` を送りました。`Number('41') || 0` は `41`、`+ 1` で「42 回目」です。サーバは、この 41 が本当か確かめようがありません（2.3節）。
+
+| 書き方 | 何をするか | 例 → 結果 |
+| --- | --- | --- |
+| `Number(x) \|\| 0` | 数にできれば数、できなければ 0 | `Number('41') \|\| 0` → `41`、`Number('abc') \|\| 0` → `0` |
+| `res.setHeader('Set-Cookie', 値)` | Cookie を渡す。2つ以上なら配列 | `res.setHeader('Set-Cookie', ['a=1', 'b=2'])` |
+| `curl -H 'ヘッダ: 値'` | 好きなヘッダを付けて送る | `-H 'Cookie: visits=41'` |
 
 - curl は Cookie を覚えないので、何度打っても「1 回目」です。`-H 'Cookie: …'` で、ブラウザが送る `Cookie` ヘッダを手で付けました。好きな数にできることが分かります（2.3節）。
 - ブラウザで http://127.0.0.1:9226/ を開き直すと、回数が増えていきます。サーバのターミナルに、届いた Cookie が出ます。
@@ -213,6 +233,21 @@ $ curl -H 'Cookie: sid=abc' http://127.0.0.1:9226/
 $ rm cookies.txt
 ```
 
+**なぜこの出力になるか**:
+
+- 1行目: `cookies.txt` はまだ無いので、Cookie を送っていません。`sid` が無い → `sessions.get(undefined)` は `undefined` → 新しい ID を作って `Map` に入れ、`Set-Cookie: sid=…` を返しました。`-c` で、その Cookie が `cookies.txt` に保存されます。
+- 2行目: `-b cookies.txt` で同じ `sid` を送ったので、`sessions.get(sid)` が1行目のセッションを返し、`count` が `2` になりました。`Map` の数は 1 のままです。
+- 3行目: `sid=abc` は、サーバが作っていない ID です。`sessions.get('abc')` は `undefined` なので、`abc` は使わずに新しいセッションを作りました。だから「1 回目」で、`Map` は 2 個になります。
+
+| 書き方 | 何をするか | 例 → 結果 |
+| --- | --- | --- |
+| `new Map()` | 「キー → 値」の入れ物（第11章7.4節） | `const sessions = new Map()` |
+| `map.set(キー, 値)`・`map.get(キー)` | 入れる・取り出す。無ければ `undefined` | `m.set('id1', { count: 0 })` の後 `m.get('id1')` → `{ count: 0 }`、`m.get('zz')` → `undefined` |
+| `map.size` | いくつ入っているか | `1` |
+| `crypto.randomBytes(32)` | 暗号に使える乱数を 32 バイトの Buffer で返す | 毎回違う |
+| `buf.toString('base64url')` | Buffer を Cookie・URL に入れられる文字にする | 32 バイト → 43 文字 |
+| `curl -c ファイル`・`-b ファイル` | 受け取った Cookie を保存する・ファイルの Cookie を送る | 両方付けるとブラウザのように振る舞う |
+
 - `curl -c ファイル` は、受け取った Cookie をファイルに保存します。`-b ファイル` は、ファイルの Cookie を送ります。2つを付けると、ブラウザのように Cookie を覚えて送り返します。
 - `crypto.randomBytes(32).toString('base64url')` は、推測できない 43 文字の ID を作ります（4.1節）。
 - `sid=abc` のような、サーバの知らない ID が来たら、使わずに新しく作ります。6.2節の「知らない ID は使わない」です。
@@ -260,6 +295,12 @@ randomBytes(32) : T8LjoQo0PBFV7IW0lxZ-pQzwm2KrzZtxEE-cojpBJ14 （43 文字）
 randomUUID      : 2c51e51c-a656-4c09-85c0-a0404a4fec9a
 ```
 
+**なぜこの出力になるか**:
+
+- 1行目: `Math.random()` は `0.33…` のような小数です。`toString(36)` で `0.c3k…` のような 36 進数の文字にし、`slice(2)` で頭の `0.` を外しました。長さは 10〜12 文字ほどで、毎回少し変わります。
+- 2行目: 32 バイト = 256 ビット。base64url は 6 ビットで1文字なので、`256 ÷ 6 = 42.67…` を切り上げて 43 文字です（ふつうの base64 だと最後に `=` が付いて 44 文字）。
+- 3行目: UUID は 16 進数 32 文字と `-` 4つで、いつも 36 文字です。そのうち 122 ビットが乱数です。
+
 - 動かすたびに違う値になります。上は一例です。
 - `Math.random().toString(36)` は、乱数を 36 進数（0〜9 と a〜z）の文字にします。見た目はランダムでも、推測されないことは約束されていません。
 
@@ -275,6 +316,60 @@ randomUUID      : 2c51e51c-a656-4c09-85c0-a0404a4fec9a
 ### 4.3 メモリに置く限界
 
 `Map` に置いたセッションは、サーバを止めると全部消えます。サーバを2台にすると、1台目で作ったセッションを2台目は知りません。本物のアプリでは、データベースや Redis にセッションを置きます。第6部でデータベースを使うときに、置き場所を取り替えます。そのため、練習問題7では、置き場所を `SessionStore` というクラスに分けておきます。
+
+### 4.4 手を動かす: ヘッダを書く直前に割り込む
+
+練習問題7の `withSession` は、ハンドラが `req.session` に入れた中身を、レスポンスを返す**直前**に保存して `Set-Cookie` を付けます。「直前」をつかまえるには、`res.writeHead` を自分の関数で包みます。`res.end()` だけを呼んだときも、Node.js は中で `res.writeHead()` を呼ぶので、どちらでも割り込めます。
+
+**手を動かす**: `hook-writehead.mjs` を作ります（完成形は [samples/hook-writehead.mjs](samples/hook-writehead.mjs)）。
+
+```js
+import http from 'node:http';
+
+const PORT = 9226;
+
+const server = http.createServer((req, res) => {
+  const original = res.writeHead; // もとの関数を取っておく
+  res.writeHead = function (...args) {
+    res.writeHead = original; // 1回だけ割り込む
+    console.log('ヘッダを書く直前:', args);
+    this.setHeader('X-Saved', 'yes'); // ここでセッションを保存し、Set-Cookie を足す
+    return original.apply(this, args);
+  };
+
+  res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+  res.end('ok\n'); // writeHead を呼んでいないのに、中で呼ばれる
+});
+
+server.listen(PORT, '127.0.0.1', () => console.log(`http://127.0.0.1:${PORT}/ で待っています（Ctrl+C で止める）`));
+```
+
+```sh
+$ node hook-writehead.mjs
+ヘッダを書く直前: [ 200 ]                  # curl を打つと、サーバのターミナルに出る
+# 別のターミナルで
+$ curl -i http://127.0.0.1:9226/
+HTTP/1.1 200 OK
+Content-Type: text/plain; charset=utf-8
+X-Saved: yes
+...
+ok
+```
+
+**なぜこの出力になるか**:
+
+- ハンドラは `res.end('ok\n')` しか呼んでいません。Node.js は、ヘッダをまだ送っていないとき、`end` の中で `this.writeHead(this.statusCode)` を呼びます。そこが自分の関数に入れ替わっているので、`console.log` が動き、`args` は `[ 200 ]`（ステータスだけ）でした。
+- 自分の関数の中で `setHeader('X-Saved', 'yes')` を足してから、もとの `writeHead` を呼んだので、応答のヘッダに `X-Saved: yes` が入りました。
+
+| 書き方 | 何をするか | 例 → 結果 |
+| --- | --- | --- |
+| `const original = res.writeHead` | もとの関数を変数に取っておく | 後で呼ぶため |
+| `res.writeHead = function (...args) { … }` | メソッドを自分の関数に入れ替える。`...args` は渡された引数を全部配列で受け取る（第11章3.5節） | `args` → `[ 200 ]` |
+| `this` | `function` の中では、メソッドを呼んだもの（ここでは `res`）。アロー関数にすると `res` にならないので `function` で書く（第11章4.1・4.2節） | `this.setHeader(…)` |
+| `original.apply(this, args)` | もとの関数を、`this` と引数の配列を渡して呼ぶ（第11章3.5節） | もとの `writeHead(200)` が動く |
+| `res.writeHead = original`（中で最初に） | 1回だけ割り込むように、すぐ戻す | 2回保存しない |
+| `res.getHeader('Set-Cookie')` | もう入れたヘッダを読む。無ければ `undefined`。配列のこともある | ハンドラが入れた Cookie を消さずに足すのに使う |
+| `Object.keys(obj).length` | キーの数。`0` なら空のオブジェクト | `Object.keys({}).length` → `0` |
 
 ## 5. 署名付きの値
 
@@ -320,6 +415,24 @@ $ node my-sign.mjs
 中身を変えると : null
 署名が無いと   : null
 ```
+
+**なぜこの出力になるか**:
+
+- 1行目: `sign` は、`theme=dark` に `.` と署名（43 文字）をつなげました。署名は、値と鍵が同じなら毎回同じです。
+- 2行目: `unsign` は、最後の `.` の前（`theme=dark`）からもう一度署名を計算しました。送られてきた署名と同じなので、値が返りました。
+- 3行目: `replace` で値を `theme=light` に変えました。署名は `dark` のときのままなので、`light` から計算した署名と合わず `null` です。
+- 4行目: `.` が無いので `lastIndexOf('.')` が `-1` になり、すぐ `null` を返しました。
+
+| 書き方 | 何をするか | 例 → 結果 |
+| --- | --- | --- |
+| `crypto.createHmac('sha256', 鍵).update(値).digest('base64url')` | 値と鍵から署名（43 文字）を作る | 同じ値と鍵なら、いつも同じ |
+| `str.lastIndexOf('.')` | 最後の `.` の位置。無ければ `-1` | `'a.b.c'.lastIndexOf('.')` → `3` |
+| `str.slice(0, i)`・`str.slice(i + 1)` | `i` の前・後ろ | `'a.b.c'.slice(0, 3)` → `'a.b'`、`slice(4)` → `'c'` |
+| `Buffer.from(文字列)` | 文字列を Buffer にする（第15章） | |
+| `crypto.timingSafeEqual(a, b)` | 2つの Buffer が同じなら `true`。かかる時間は中身によらない。**長さが違うと例外**（`ERR_CRYPTO_TIMING_SAFE_EQUAL_LENGTH`） | 先に `a.length !== b.length` を確かめる |
+| `Buffer.from(JSON.stringify(x)).toString('base64url')` | オブジェクトを、`.` を含まない文字にする（練習問題6） | `{ d: 1, iat: 5 }` → `'eyJkIjoxLCJpYXQiOjV9'` |
+| `Buffer.from(文字, 'base64url').toString('utf8')` | 上の逆 | `'eyJkIjoxLCJpYXQiOjV9'` → `'{"d":1,"iat":5}'` |
+| `[x].flat()` | `flat()` は、配列の中の配列を1段だけ平らにする。`x` が配列ならその中身、1つならそれだけの配列になる | `['k'].flat()` → `['k']`、`[['k1', 'k2']].flat()` → `['k1', 'k2']` |
 
 - `crypto.createHmac('sha256', 鍵).update(値).digest('base64url')` が、値と鍵から署名を作ります。
 - `unsign` は、最後の `.` で値と署名に分け、値からもう一度署名を計算して比べます。中身を `light` に変えると、署名が合わなくなり `null` になりました。
@@ -403,6 +516,14 @@ req.session.flash = 'ログインしました';   // POST の処理の中で
 const f = req.session.flash;
 delete req.session.flash;                 // 消し忘れると、ページを開き直すたびに出る
 ```
+
+| 書き方 | 何をするか | 例 → 結果 |
+| --- | --- | --- |
+| `delete obj.キー` | オブジェクトからキーを消す。`obj.キー = undefined` と違い、キーそのものが無くなる | `const s = { a: 1, flash: ['x'] }; delete s.flash` → `s` は `{ a: 1 }` |
+| `Array.isArray(x)` | 配列なら `true` | `Array.isArray([])` → `true`、`Array.isArray(undefined)` → `false` |
+| `arr.push(x)` | 配列の後ろに足す | |
+
+知らせを2つ以上ためられる版は、練習問題2で作ります。
 
 ## 8. CSRF の入り口
 
