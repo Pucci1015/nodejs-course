@@ -40,6 +40,20 @@
 1. (h) の `r=1+1` の `+` は、何として解釈されたか。クエリに `+` という文字そのものを入れたいときは、どう書けばよいか（ヒント: REPL で `encodeURIComponent('+')`）。
 2. ブラウザで `https://example.com/page#section2` を開いたとき、サーバに届くリクエスト行は何か（第6章）。
 
+ヒント1（使うもの）: 本文1.1節の URL の部品の表（`href`・`port`・`origin`・`searchParams`）、本文1.2節の相対 URL の解決。
+
+ヒント2（手順）:
+
+1. (a)(b) は、基準の最後の `/` より後ろ（ファイルの名前にあたる所）が置き換わる、という決まりで考えます。最後が `post` か `post/` かで変わります。
+2. (c) は、`..` で一番上より上には行けないことを考えます。(d) はクエリだけを置き換え、(e) はスキームだけを基準から借ります。
+3. (f)(g) は、`new URL` が既定のポートや大文字を「正規化」することを考えます。(h) はクエリの中の空白と `+` の扱いを、本文の `searchParams` の説明で確かめます。
+
+ヒント3（骨組み）: 予想は次の表に書いておき、REPL の結果と並べます。
+
+| | 予想 | 実際 | 違った理由 |
+| --- | --- | --- | --- |
+| (a) | ? | ? | ? |
+
 ### 問題2 リンクを完全な URL に直す
 
 ページの URL と、そのページの中のリンク（`href` の値）をいくつか受け取り、それぞれを完全な URL に直して、ページと**同じオリジンか**を表示する `link-check.mjs` を作ってください。
@@ -54,11 +68,24 @@ http://example.com/                           別のオリジン
 https://example.com/docs/guide/?page=2        同じオリジン
 ```
 
-ヒント:
+ヒント1（使うもの）: 本文1.2節の `new URL(相対, 基準)`、本文4.2節の `origin`、本文4.4節の最後の表の `padEnd`。1つ目の引数（`process.argv[2]`）がページの URL、残り（`process.argv.slice(3)`）がリンクです。
 
-- 1つ目の引数（`process.argv[2]`）がページの URL、残り（`process.argv.slice(3)`）がリンクです。
-- 本文1.2節の `new URL(相対, 基準)` と、4.2節の `origin` の比べ方を使います。
-- `文字列.padEnd(45)` で、45文字になるまで後ろに空白を足すと、列がそろいます。
+ヒント2（手順）:
+
+1. `const page = new URL(process.argv[2]);` でページの URL を作ります。
+2. `for…of` でリンクを1つずつ取り出し、`new URL(リンク, page)` で完全な URL にします。
+3. `url.origin === page.origin` で同じオリジンかを決め、`url.href.padEnd(45)` の後ろに表示します。
+
+ヒント3（骨組み）:
+
+```js
+const page = new URL(process.argv[2]);
+for (const href of process.argv.slice(3)) {
+  const url = new URL(href, ?);
+  const same = url.origin === ? ? '同じオリジン' : '別のオリジン';
+  console.log(`${url.href.padEnd(45)} ${same}`);
+}
+```
 
 ### 問題3 許可するオリジンを一覧にする
 
@@ -82,7 +109,23 @@ Vary: Origin
 
 `curl -H 'Origin: ...'` で、ブラウザの代わりに `Origin` ヘッダを付けて送れます。ブラウザでも、`node samples/my-front.mjs` を起動して `http://localhost:8310/` と `http://127.0.0.1:8310/` の両方で「GET で呼ぶ」が成功することを確かめます。
 
-ヒント: 配列に入っているかは `配列.includes(値)` で調べられます。
+ヒント1（使うもの）: 本文5.1節の `my-api.mjs`、本文5.3節の CORS のヘッダと `Vary: Origin`、本文4.4節の最後の表の `includes`。
+
+ヒント2（手順）:
+
+1. ファイルの上に `const ALLOWED_ORIGINS = ['http://localhost:8310', 'http://127.0.0.1:8310'];` を書きます。
+2. サーバの関数のはじめで `res.setHeader('Vary', 'Origin')` を付けます（許可するかどうかに関係なく）。
+3. `ALLOWED_ORIGINS.includes(req.headers.origin)` のときだけ、`Access-Control-Allow-Origin` に届いた `Origin` を入れます。元の `my-api.mjs` が決まった値を入れていた行は消します。
+
+ヒント3（骨組み）:
+
+```js
+const origin = req.headers.origin;
+res.setHeader('Vary', ?);
+if (ALLOWED_ORIGINS.includes(?)) {
+  res.setHeader('Access-Control-Allow-Origin', ?);
+}
+```
 
 ### 問題4 スクリプトの実行順を予想する（調べる問題）
 
@@ -110,6 +153,21 @@ Vary: Origin
 2. ページを開いて確かめる（何度か再読み込みして、順番が変わるものと変わらないものを確かめる）。予想と違ったものについて、本文3.2節の表で理由を説明する。
 3. `defer B` は A より先に読み込み終わるのに、A の後に実行される。なぜこの決まりが必要なのか、「ライブラリと、それを使う自分のスクリプト」の例で説明する。
 
+ヒント1（使うもの）: 本文3.1節（普通の script は解析を止める）、本文3.2節の defer・async・module の表、本文3.4節の DOMContentLoaded と load。
+
+ヒント2（手順）:
+
+1. まず、解析を止める普通のスクリプト（F・G・最後のインライン）は、HTML の上から順に、その場で動くことを確かめます。
+2. defer と module は「読み終わっても待ち、HTML を最後まで読んだ後に、書いた順に」動きます。DOMContentLoaded はその後です。
+3. async は「読み終わった順に、すぐ」動くので、待つ時間（ms）の短い順に、ほかの所へ割り込みます。load は全部の後です。
+4. 何度か再読み込みして、async の位置だけが動くかを見ます。
+
+ヒント3（骨組み）: 次の形で並べます（`?` を埋める）。
+
+1. head のインライン F
+2. ?
+3. ?
+
 ### 問題5 CORS についての主張を検証する（考える問題）
 
 次の主張は正しいでしょうか。本文5節の実験（`my-front.mjs` と `my-api.mjs`、`cors-lab.mjs`）を思い出し、必要なら curl で確かめて、正しくない場合は正しく直してください。
@@ -118,6 +176,19 @@ Vary: Origin
 2. 「API に CORS のヘッダを付けなければ、他のサイトからはその API を使えないので安全だ」
 3. 「`http://localhost:3000` の画面から `http://localhost:4000` の API を呼ぶとき、両方とも自分の Mac の中なので CORS は関係ない」
 4. 「CORS のエラーを直すには、ブラウザの拡張機能や起動オプションで CORS を無効にすればよい」
+
+ヒント1（使うもの）: 本文5.1節の実験（ブラウザの Console のエラーと、サーバのターミナルのログ）、本文4.3節の「制限されること・されないこと」、本文5.5節のよくある誤解。
+
+ヒント2（手順）:
+
+1. 1 は、`my-api.mjs` のターミナルに、エラーになったリクエストのログが出ていたかを思い出します（単純なリクエストとプリフライトで違います）。
+2. 2 は、ブラウザ以外（curl やサーバ）からのリクエストに CORS が関係あるかを考えます。
+3. 3 は、本文4.2節の「オリジン」の決まり（ポートも含む）で考えます。
+4. 4 は、利用者全員のブラウザで同じことができるか、を考えます。
+
+ヒント3（骨組み）: それぞれ、次の形で書きます。
+
+- 1: 正しくない。? のときは、サーバには届いて ? 。ブラウザが ? を JavaScript に渡さないだけ。
 
 ## 応用
 
@@ -136,6 +207,22 @@ export function sameSite(a, b) { ... }    // 2つの URL が同じサイトな�
 - `PUBLIC_SUFFIXES` に一致しないホスト名（`localhost` など）と IP アドレスは、ホスト名そのものをサイトとする
 - URL として読めない文字列は `TypeError`（`new URL` が投げるものをそのまま投げればよい）
 
+入力と戻り値の例:
+
+| 呼び出し | 戻り値 | 理由 |
+| --- | --- | --- |
+| `sameOrigin('https://example.com', 'https://example.com:443/a')` | `true` | 443 は https の既定のポート |
+| `sameOrigin('http://localhost:8300', 'http://localhost:8301')` | `false` | ポートが違う |
+| `sameSite('https://www.example.com', 'https://api.example.com')` | `true` | どちらも `example.com` |
+| `sameSite('https://shop.example.co.jp', 'https://example.co.jp')` | `true` | `co.jp` の1つ左は `example` |
+| `sameSite('https://alice.github.io', 'https://bob.github.io')` | `false` | `github.io` が接尾辞なので、`alice.github.io` と `bob.github.io` は別 |
+| `sameSite('http://example.com', 'https://example.com')` | `false` | スキームが違う |
+| `sameSite('http://localhost:8300', 'http://localhost:8301')` | `true` | 接尾辞に一致しないので `localhost` そのもの。ポートは見ない |
+
+考えなくてよいこと: 本物の Public Suffix List（何千もある）、国際化ドメイン名（日本語のドメイン）。`PUBLIC_SUFFIXES` に足すのは自由です（テストは `com`・`jp`・`co.jp`・`github.io` が入っていることだけを確かめます）。
+
+中身の無い `sameOrigin`・`sameSite` を書いた状態では、22 個のうち **21 個が失敗**します（`PUBLIC_SUFFIXES` の確認だけが通る）。
+
 ```sh
 $ cd exercises
 $ node --test origin.test.mjs
@@ -143,12 +230,38 @@ $ node --test origin.test.mjs
 ℹ fail 0
 ```
 
-ヒント:
+ヒント1（使うもの）: 本文4.2節（`new URL(...).origin`）、本文4.4節の表と、その後の書き方の表（`endsWith`・`slice`・`split('.').pop()`・`net.isIP`）。
 
-- まず「ホスト名から登録できるドメインを求める関数」`registrableDomain(hostname)` を作ると、後が簡単です。
-- ホスト名が接尾辞で終わるかは `hostname.endsWith('.' + suffix)` で調べます（`.` を付けないと、`example.com` が `e.com` で終わる、と判定されてしまう）。
-- 接尾辞の前の部分は `hostname.slice(0, hostname.length - suffix.length - 1)`（`shop.example`）、そのいちばん右のラベルは `.split('.').pop()`（第5章4.4節の REPL）で取り出せます。
-- IP アドレスかどうかは、`import net from 'node:net';` の `net.isIP(文字列)` が `0` でないかで分かります。
+ヒント2（手順）:
+
+1. `sameOrigin` は、2つを `new URL` して `origin` を `===` で比べるだけです。
+2. ホスト名から登録できるドメインを求める関数 `registrableDomain(hostname)` を作ります。IPv6 の `[::1]` は括弧を外し、`net.isIP` が `0` でなければ、そのまま返します。
+3. `PUBLIC_SUFFIXES` を1つずつ見て、`hostname.endsWith('.' + 接尾辞)` で、いちばん長く一致するものを覚えます。一致しなければ、ホスト名そのものを返します。
+4. 接尾辞の前の部分を `slice` で取り出し、`split('.').pop()` でいちばん右のラベルを取り、`ラベル.接尾辞` を返します。
+5. `sameSite` は、`protocol` が同じで、`registrableDomain(hostname)` が同じなら `true` です。
+
+ヒント3（骨組み）:
+
+```js
+function registrableDomain(hostname) {
+  let host = hostname;
+  if (host.startsWith('[')) host = host.slice(1, -1);
+  if (net.isIP(host) !== 0) return host;
+  let best = '';
+  for (const suffix of PUBLIC_SUFFIXES) {
+    if (host.endsWith(`.${suffix}`) && suffix.length > ?) best = suffix;
+  }
+  if (best === '') return host;
+  const rest = host.slice(0, host.length - best.length - 1);
+  return `${rest.split('.').pop()}.${?}`;
+}
+
+export function sameSite(a, b) {
+  const ua = new URL(a);
+  const ub = new URL(b);
+  return ua.protocol === ub.protocol && ?;
+}
+```
 
 ### 問題7 タスクの API を CORS に対応させる
 
@@ -166,7 +279,7 @@ $ node exercises/front-server.mjs      # ターミナル2 → http://localhost:8
 - すべてのレスポンスに `Vary: Origin` を付ける
 - プリフライト（`OPTIONS`）には、オリジン・メソッド（`GET`、`POST`、`DELETE`）・ヘッダ（`Content-Type`）がすべて許可の範囲なら `204` と `Access-Control-Allow-Methods`・`Access-Control-Allow-Headers`・`Access-Control-Max-Age: 600` を返し、そうでなければ CORS のヘッダを付けずに `403` を返す
 
-`bash exercises/check-cors.sh` がすべて成功し、ブラウザで追加・削除・ログイン状態（「ログイン状態: alice」。先に画面のリンクから `/api/login` を開く）の表示ができれば完成です。
+元の `api-server.mjs` では、`check-cors.sh` の 18 項目のうち **14 件が失敗**します（CORS のヘッダを付けない動きで合っている 5・7・8・18 だけが成功）。`bash exercises/check-cors.sh` がすべて成功し、ブラウザで追加・削除・ログイン状態（「ログイン状態: alice」。先に画面のリンクから `/api/login` を開く）の表示ができれば完成です。
 
 ```sh
 $ node cors-api-server.mjs              # ターミナル1（api-server.mjs は止めておく）
@@ -176,13 +289,39 @@ $ bash exercises/check-cors.sh          # ターミナル3
 すべて成功しました
 ```
 
-ヒント:
-
-- CORS のヘッダを付ける関数 `setCors(req, res)` を作り、`handle` のはじめで呼ぶと、エラーのレスポンスも含めて、すべてのレスポンスに付きます（`res.setHeader` で付けたヘッダは、後で `res.end` するまで残る）。
-- プリフライトで頼まれたメソッドは `req.headers['access-control-request-method']`、ヘッダは `req.headers['access-control-request-headers']`（`'content-type'` や `'content-type,x-admin'` のような、`,` で区切った小文字の文字列。無いこともある）です。
-- `Access-Control-Allow-Credentials: true` の意味は本文5.4節です。
+考えなくてよいこと: `Access-Control-Expose-Headers`、`*` を使う許可、プリフライトの 403 のボディ（空でよい）。
 
 最後に考えてください: 「許可していないオリジンにも `Vary: Origin` を付ける」のはなぜか。付けないと、どんな順番でリクエストが来たときに問題が起きるか（ヒント: 第7章6.2節の CDN の例）。
+
+ヒント1（使うもの）: 問題3の許可の一覧、本文5.2節のプリフライト（`OPTIONS`、`Access-Control-Request-Method`・`Access-Control-Request-Headers`）、本文5.3節の CORS のヘッダ、本文5.4節の `Access-Control-Allow-Credentials`。プリフライトで頼まれたヘッダは、`'content-type'` や `'content-type,x-admin'` のような、`,` で区切った小文字の文字列です（無いこともある）。
+
+ヒント2（手順）:
+
+1. CORS のヘッダを付ける関数 `setCors(req, res)` を作ります: `Vary: Origin` はいつも、`Origin` が一覧にあれば `Allow-Origin` と `Allow-Credentials: true` も。`handle` のはじめで呼ぶと、エラーのレスポンスにも付きます（`res.setHeader` で付けたものは `res.end` まで残る）。
+2. 頼まれたヘッダが `Content-Type` だけかを調べる関数を作ります: 無ければ `true`、あれば `split(',')` の1つずつを `trim().toLowerCase()` して、空か `content-type` 以外があれば `false`。
+3. `req.method === 'OPTIONS'` なら、オリジン・メソッド（`['GET', 'POST', 'DELETE'].includes(…)`）・ヘッダの3つがすべて良ければ 204 と3つのヘッダを、どれかがだめなら CORS のヘッダを付けずに 403 を返して `return` します。
+
+ヒント3（骨組み）:
+
+```js
+function handlePreflight(req, res) {
+  const ok = ALLOWED_ORIGINS.includes(req.headers.origin)
+    && ALLOWED_METHODS.includes(req.headers['access-control-request-method'])
+    && headersAllowed(req.headers['access-control-request-headers']);
+  if (!ok) {
+    res.statusCode = ?;
+    res.setHeader('Vary', 'Origin');
+    res.end();
+    return;
+  }
+  setCors(req, res);
+  res.setHeader('Access-Control-Allow-Methods', ALLOWED_METHODS.join(', '));
+  res.setHeader('Access-Control-Allow-Headers', ?);
+  res.setHeader('Access-Control-Max-Age', ?);
+  res.statusCode = 204;
+  res.end();
+}
+```
 
 ## 発展
 
@@ -200,6 +339,20 @@ $ bash exercises/check-cors.sh          # ターミナル3
   - `javascript:` や `data:` で始まるもの
   - `/` で始まらないもの、文字列でないもの（`undefined`、配列など）
 
+入力と戻り値の例（`fallback` は省略して `'/'`）:
+
+| `next` | 戻り値 |
+| --- | --- |
+| `'/tasks/42'` | `'/tasks/42'` |
+| `'/tasks?status=done#top'` | `'/tasks?status=done#top'`（クエリと `#` も残す） |
+| `'/a/../b'` | `'/b'` |
+| `'/タスク'` | `'/%E3%82%BF%E3%82%B9%E3%82%AF'` |
+| `'https://evil.example/'`・`'//evil.example/'` | `'/'` |
+| `'tasks'`（`/` で始まらない） | `'/'` |
+| `undefined` | `'/'` |
+
+中身の無い `safeRedirectPath` を書いた状態では、**23 個すべてが失敗**します。
+
 ```sh
 $ cd exercises
 $ node --test safe-redirect.test.mjs
@@ -207,9 +360,37 @@ $ node --test safe-redirect.test.mjs
 ℹ fail 0
 ```
 
-ヒント: `next.startsWith('/') && !next.startsWith('//')` のような**文字列の見た目による判定**では、テストの一部が通りません。ブラウザは `\` を `/` として扱い、タブや改行を取り除いてから URL を解釈します。ブラウザと同じ規則で解釈してくれる `new URL(next, 基準)` を使い、結果の `origin` が基準のオリジンのままかを調べましょう（本文1.2節）。基準には、実在しない `https://base.invalid` のようなものを使います（`.invalid` は、決して実在しないと決められたドメイン）。
-
 できたら、次の問いにも答えてください。
 
 1. `/\evil.example/` は、なぜ別のホストを指すのか。REPL で `new URL('/\\evil.example/', 'https://example.com').href` を確かめる（JavaScript の文字列の中では、`\` を1つ書くのに `\\` と書く）。
 2. 文字列の見た目で判定する方法（`startsWith` など）が危ないのはなぜか、一般的な教訓として説明する。
+
+ヒント1（使うもの）: 本文1.2節の `new URL(相対, 基準)`、本文4.2節の `origin`、本文4.4節の後の表（`typeof`、`try` / `catch` で `new URL` の例外を受ける）。`next.startsWith('/') && !next.startsWith('//')` のような**文字列の見た目による判定**では、テストの一部が通りません。ブラウザは `\` を `/` として扱い、タブや改行を取り除いてから URL を解釈するからです。
+
+ヒント2（手順）:
+
+1. `typeof next !== 'string'` なら `fallback` を返します。
+2. 実在しない基準 `https://base.invalid`（`.invalid` は決して実在しないと決められたドメイン）を使って、`try` の中で `new URL(next, 基準)` します。例外なら `fallback`。
+3. 結果の `origin` が基準のオリジンのままでなければ `fallback`（別のホスト、`javascript:` など）。
+4. `next` の前の空白を取った文字列（`trimStart()`）が `/` で始まらなければ `fallback`。
+5. 残ったら、`pathname + search + hash` を返します。正規化（`..` の解決、パーセントエンコード）は `new URL` がしてくれています。
+
+ヒント3（骨組み）:
+
+```js
+const BASE = 'https://base.invalid';
+
+export function safeRedirectPath(next, fallback = '/') {
+  if (typeof next !== 'string') return fallback;
+  let url;
+  try {
+    url = new URL(next, ?);
+  } catch {
+    return fallback;
+  }
+  if (url.origin !== ?) return fallback;
+  if (!next.trimStart().startsWith('/')) return fallback;
+  return url.pathname + ? + ?;
+}
+```
+
