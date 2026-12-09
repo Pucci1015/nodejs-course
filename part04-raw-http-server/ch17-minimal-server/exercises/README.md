@@ -39,6 +39,8 @@
 - どれも `Content-Type: text/plain; charset=utf-8`
 - `Content-Length` は、本文の**バイト数**
 
+書く前は、6 個のテストがすべて失敗します（ハンドラが何も返さないので、テストは2秒待ってから失敗します）。
+
 ```sh
 $ node --test greeting.test.mjs
 ℹ pass 6
@@ -47,11 +49,35 @@ $ node --test greeting.test.mjs
 
 `node greeting.mjs` で直接動かすと、127.0.0.1:9179 でサーバが起動します。ブラウザや `curl -i` でも確かめてください。
 
-ヒント:
+ヒント1（使うもの）: `new URL(req.url, 'http://localhost')` の `pathname`・`searchParams.get`（本文2節の表）、`Buffer.byteLength`（本文4.1節）、`res.writeHead`・`res.end`（本文4.1節の表）。
 
-- `req.url` は `/hello?name=alice` のようにクエリまで入っています。`const url = new URL(req.url, 'http://localhost');` で分けると、`url.pathname` が `/hello`、`url.searchParams.get('name')` が `'alice'`（無ければ `null`）になります（第2部の URL の話と同じです）。
-- `null` や `''` のときに `ゲスト` にするには、`|| 'ゲスト'` が使えます。
-- 3つとも返し方は同じなので、本文4節の `respond.mjs` のように書き、小さな関数 `sendText(res, status, text)` にまとめると楽です。
+ヒント2（手順）:
+
+1. `req.url` から `URL` を作り、`url.pathname` でパスを取り出す
+2. パスが `/` なら本文を `トップページです\n`、`/hello` なら `url.searchParams.get('name') || 'ゲスト'` を使った本文、それ以外は 404 と `見つかりません\n` に決める（`|| 'ゲスト'` は、`null` でも `''` でも `ゲスト` になる）
+3. 3つとも、ステータス・`Content-Type`・`Content-Length`（`Buffer.byteLength(本文)`）を決めて `res.end(本文)`。同じ処理なので `sendText(res, status, text)` という小さな関数にまとめる
+
+ヒント3（骨組み）:
+
+```js
+function sendText(res, status, text) {
+  res.writeHead(status, {
+    'Content-Type': 'text/plain; charset=utf-8',
+    'Content-Length': /* ? */,
+  });
+  res.end(text);
+}
+
+export function handler(req, res) {
+  const url = new URL(req.url, 'http://localhost');
+  if (url.pathname === '/') return sendText(res, 200, 'トップページです\n');
+  if (url.pathname === '/hello') {
+    const name = /* ? */;
+    return sendText(res, 200, `こんにちは、${name}さん\n`);
+  }
+  sendText(res, /* ? */, '見つかりません\n');
+}
+```
 
 ### 問題2 開かれた回数を JSON で返す
 
@@ -66,16 +92,47 @@ $ node --test greeting.test.mjs
 - どれも `Content-Type: application/json; charset=utf-8`、`Content-Length` はバイト数
 - `createCounterHandler()` を2回呼んで作ったハンドラは、**それぞれ別の数**を持つ
 
+書く前は、5 個のテストがすべて失敗します。
+
 ```sh
 $ node --test counter.test.mjs
 ℹ pass 5
 ℹ fail 0
 ```
 
-ヒント:
+ヒント1（使うもの）: クロージャ（第11章3.2節の `makeCounter`）、`JSON.stringify`・`Buffer.byteLength`（本文4.1節の `respond.mjs`）。
 
-- `createCounterHandler` の中で `let count = 0;` を作り、`(req, res) => { ... }` を `return` します。返した関数は `count` を覚えています（第11章のクロージャ。`makeCounter` と同じ形です）。
-- JSON の文字列は `JSON.stringify({ count })` で作ります。`{ count }` は `{ count: count }` の省略です。
+ヒント2（手順）:
+
+1. `createCounterHandler` の中で `let count = 0;` を作る（この変数は、返したハンドラだけが覚えている）
+2. `(req, res) => { … }` を `return` する。中で `new URL(req.url, 'http://localhost').pathname` を見て、`/count` なら `count += 1`、`/reset` なら `count = 0`
+3. 返す値（オブジェクト）とステータスを決めて、JSON にして返す。404 のときは `count` を変えない
+
+ヒント3（骨組み）:
+
+```js
+function sendJson(res, status, value) {
+  const body = JSON.stringify(value);
+  res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Content-Length': /* ? */ });
+  res.end(body);
+}
+
+export function createCounterHandler() {
+  let count = 0;
+  return (req, res) => {
+    const { pathname } = new URL(req.url, 'http://localhost');
+    if (pathname === '/count') {
+      /* ? 1 増やす */
+      return sendJson(res, 200, { count });
+    }
+    if (pathname === '/reset') {
+      /* ? */
+      return sendJson(res, 200, { count, message: '0 に戻しました' });
+    }
+    sendJson(res, 404, { error: '見つかりません' });
+  };
+}
+```
 
 ### 問題3 例外が起きても 500 を返す `safe`
 
@@ -86,16 +143,43 @@ $ node --test counter.test.mjs
 - 例外の中身は客に見せず、`console.error` でサーバのログにだけ書く
 - ハンドラが返事の途中まで送ってから失敗したとき（`res.headersSent` が `true`）は、もう 500 は返せないので、`res.destroy()` で接続を切る
 
+書く前は、最初の確かめ「safe(handler) は関数を返す」で止まり、ファイル全体が1つの失敗（`not ok 1 - safe.test.mjs`）になります。関数を返すようにすると、6 個のテストが動きます（包むだけで何もしないと、4 個が失敗します）。
+
 ```sh
 $ node --test safe.test.mjs
 ℹ pass 6
 ℹ fail 0
 ```
 
-ヒント:
+ヒント1（使うもの）: 本文5.2節の `safe-server.mjs` の `try`/`catch`、`res.headersSent`・`res.destroy()`（本文5.2節の表）、`console.error`。
 
-- 本文5.2節の `safe-server.mjs` の `try`/`catch` の部分を、関数にしたものです。`return async (req, res) => { try { await handler(req, res); } catch (err) { ... } };`
-- `await` を付けると、`handler` が同期で投げた例外も、async の失敗も、同じ `catch` に来ます。
+ヒント2（手順）:
+
+1. `safe(handler)` は、`async (req, res) => { … }` を `return` する
+2. 中で `try { await handler(req, res); }` とする。`await` を付けると、同期の `throw` も async の失敗も、同じ `catch` に来る
+3. `catch (err)` では、まず `console.error` に書く。次に `res.headersSent` が `true` なら `res.destroy()` して終わる
+4. そうでなければ、500・`Content-Type`・本文 `サーバの中でエラーが起きました\n` を返す
+
+ヒント3（骨組み）:
+
+```js
+export function safe(handler) {
+  return async (req, res) => {
+    try {
+      await handler(req, res);
+    } catch (err) {
+      console.error('エラー:', err);
+      if (/* ? */) {
+        res.destroy();
+        return;
+      }
+      res.statusCode = /* ? */;
+      res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+      res.end('サーバの中でエラーが起きました\n');
+    }
+  };
+}
+```
 
 ### 問題4 10個のハンドラが何を返すか予想する（調べる問題）
 
@@ -119,6 +203,10 @@ HTTP/1.1 200 OK
 - 2番: `write` の後に `statusCode = 404` としたのに、なぜ 200 なのか
 - 6番: `Content-Length: 2` で `abc` を送ると、客には何が届くか。同じ接続で次のリクエストを送ったら、何が起きると思うか
 - 9番: HEAD で開いたとき、`Content-Length` が無いのはなぜか。GET と同じにするにはどうするか（問題6につながります）
+
+ヒント1（使うもの）: 本文4.1節の「4つの道具」の表と「ヘッダは本文より先にしか送れない」、4.2節の「よくある間違い」の表、4.3節（HEAD・204）。
+
+ヒント2（手順）: 1つずつ、「最初にヘッダが送られるのはどの行か」を探してから予想します。`write` か `end` が呼ばれた時点で、ステータスとヘッダは決まって送られます。その後の `statusCode =`・`setHeader` は効かない（か、例外になる）と考えます。
 
 ---
 
@@ -146,6 +234,14 @@ const server = http.createServer(createApp(async (req, res) => {
    - それ以外（`HttpError` の 500 番台も含む）は、`logger.error` に中身を書き、客には 500 と `{ "error": "Internal Server Error", "requestId": ID }` を返す。**メッセージを見せない**
    - JSON は `Content-Type: application/json; charset=utf-8` で、`Content-Length` はバイト数
    - ヘッダを送った後の失敗なら、接続を切る（`res.destroy()`）
+
+   | 起きたこと | ステータス | 本文 | `logger.error` |
+   | --- | --- | --- | --- |
+   | `throw new HttpError(404, 'ありません')` | 404 | `{"error":"ありません","requestId":"…"}` | 書かない |
+   | `throw new HttpError(405, '…', { headers: { Allow: 'GET' } })` | 405（`Allow: GET` も付く） | `{"error":"…","requestId":"…"}` | 書かない |
+   | `throw new HttpError(503, '準備中')` | 500 | `{"error":"Internal Server Error","requestId":"…"}` | 書く |
+   | `throw new Error('DB が落ちた')` | 500 | 同上（`DB が落ちた` は見せない） | 書く |
+   | `res.write('途中')` の後に `throw` | （もう送った 200 のまま） | 途中で切れる（`res.destroy()`） | 書く |
 3. **アクセスログ**: レスポンスが閉じたときに、`logger.info` に1行で `メソッド URL ステータス 時間ms ID` を書く（例: `POST /items?x=1 201 42ms 6f1c...`）。時間は `now()`（既定は `performance.now()`）の差を四捨五入したもの。最後まで返す前に客が切ったら、ステータスの代わりに `aborted` と書く
 
 ```sh
@@ -155,6 +251,46 @@ $ node --test app.test.mjs
 最初は 9 個のテストがすべて失敗します。すべて通れば完成です。
 
 考えてみてください: なぜ、客が送ってきた `X-Request-Id` を、確かめずにそのまま使ってはいけないのでしょう（ヒント: その値はアクセスログの1行に書かれます。スペースや、`200 1ms` のような文字が入っていたら？ 1万文字だったら？）。
+
+ヒント1（使うもの）: 本文5.2節の `try`/`catch` と `res.headersSent`・`res.destroy()`、本文6節の表の `res.once('close', …)`・`res.writableFinished`・`crypto.randomUUID()`・`performance.now()`、第11章10節の正規表現（`test`・`^$`・`{1,64}`）、第11章9.2節の独自のエラー（`HttpError` は書いてあります）。
+
+ヒント2（手順）:
+
+1. 返す関数の最初で `const start = now();`
+2. `req.headers['x-request-id']` が文字列で、`/^[A-Za-z0-9-]{1,64}$/` に合えばそれを、合わなければ `crypto.randomUUID()` を ID にする。`req.id` に入れ、`res.setHeader('X-Request-Id', id)`
+3. `res.once('close', …)` で、`res.writableFinished` が `true` なら `res.statusCode`、`false` なら `'aborted'` をステータスにし、`Math.round(now() - start)` と合わせて `logger.info` に1行書く
+4. `try { await handler(req, res); } catch (err) { … }`。`err instanceof HttpError` で、`err.status` が 400〜499 なら「客の間違い」
+5. 客の間違いでなければ `logger.error` に書く。`res.headersSent` なら `res.destroy()` して終わる
+6. JSON を返す小さな関数 `sendError(res, status, message, id, headers)` を作り、客の間違いなら `err.status`・`err.message`・`err.headers`、それ以外は 500・`'Internal Server Error'` で呼ぶ
+
+ヒント3（骨組み）:
+
+```js
+const ID_RE = /^[A-Za-z0-9-]{1,64}$/;
+
+export function createApp(handler, { logger = console, now = () => performance.now() } = {}) {
+  return async (req, res) => {
+    const start = now();
+    const incoming = req.headers['x-request-id'];
+    const id = typeof incoming === 'string' && ID_RE.test(incoming) ? incoming : /* ? */;
+    req.id = id;
+    res.setHeader('X-Request-Id', id);
+    res.once('close', () => {
+      const status = res.writableFinished ? res.statusCode : 'aborted';
+      logger.info(`${req.method} ${req.url} ${status} ${/* ? */}ms ${id}`);
+    });
+    try {
+      await handler(req, res);
+    } catch (err) {
+      const isClient = /* ? HttpError で 400 番台か */;
+      if (!isClient) logger.error(`[${id}]`, err);
+      if (res.headersSent) { res.destroy(); return; }
+      if (isClient) sendError(res, err.status, err.message, id, err.headers);
+      else sendError(res, 500, 'Internal Server Error', id);
+    }
+  };
+}
+```
 
 ### 問題6 返し方の部品
 
@@ -184,6 +320,48 @@ $ node --test send.test.mjs
 
 最初は 9 個のうち 8 個が失敗します（HEAD のテストは、たまたま通ります）。すべて通れば完成です。
 
+ヒント1（使うもの）: `Buffer.byteLength`（本文4.1節）、`res.writeHead`・`res.end`（本文4.1節の表）、`res.req.method`（本文6節の表）、スプレッド構文 `...headers`（第11章6.2節）、`new Set([...])` と `has`（第11章7.4節）、`throw new TypeError(…)`・`RangeError`。
+
+ヒント2（手順）:
+
+1. まず、全部の関数が使う `send(res, status, type, body, headers = {})` を1つ作る
+2. `status` が 204 か 304 なら、`res.writeHead(status, headers)` と `res.end()` だけで終わる
+3. それ以外は、`Content-Type`（`${type}; charset=utf-8`）・`Content-Length`（バイト数）・`...headers` を `writeHead` に渡す
+4. `res.req.method === 'HEAD'` なら `res.end()`、そうでなければ `res.end(body)`
+5. `sendText`・`sendHtml`・`sendJson`・`redirect`・`noContent` は、`send` に `type` と本文を渡すだけにする。`sendJson` は `JSON.stringify(value)` が `undefined` なら先に `TypeError`、`redirect` はステータスが5つのどれでもなければ先に `RangeError`
+
+ヒント3（骨組み）:
+
+```js
+const NO_BODY = new Set([204, 304]);
+const REDIRECTS = new Set([301, 302, 303, 307, 308]);
+
+function send(res, status, type, body, headers = {}) {
+  if (NO_BODY.has(status)) {
+    res.writeHead(status, headers);
+    res.end();
+    return;
+  }
+  res.writeHead(status, {
+    'Content-Type': `${type}; charset=utf-8`,
+    'Content-Length': /* ? */,
+    ...headers,
+  });
+  res.end(/* ? HEAD なら本文を送らない */);
+}
+
+export function sendJson(res, status, value, headers) {
+  const json = JSON.stringify(value);
+  if (json === undefined) throw new TypeError('JSON にできない値です');
+  send(res, status, 'application/json', json, headers);
+}
+
+export function redirect(res, location, status = 302) {
+  if (/* ? */) throw new RangeError(`リダイレクトに使えないステータスです: ${status}`);
+  send(res, status, 'text/plain', `Redirecting to ${location}\n`, { Location: location });
+}
+```
+
 ---
 
 ## 発展
@@ -209,14 +387,48 @@ $ bash check-server.sh
 | `POST /api/messages` | JSON のボディ `{ "name": "...", "text": "..." }` で追加。201 と `Location: /api/messages/新しい id`。JSON として読めなければ 400 |
 | `GET /api/stats` | `stats.json` の中身。ファイルが無い（このフォルダには置いていません）ときは 500。サーバは止まらない |
 
-ヒント:
-
-- 失敗の中には、同じ原因から来ているものがあります。1つ直すと、まとめて通ることがあります
-- サーバが止まったときは、確認スクリプトが起動し直してから次へ進みます。サーバのターミナルの出力（スクリプトの最後に表示されます）も見てください
-- 日本語の本文で、`Content-Length` の値と本文のバイト数が合っているか
-- `if` の中で返した後に、その先まで進んでしまっていないか
-
 直せたら、`bash check-server.sh` が「すべて成功しました」になります。
+
+ヒント1（使うもの）: 本文4.2節の「よくある間違い」の表（`Content-Length` は `Buffer.byteLength`、`return` の忘れ）、4.1節（ヘッダは本文より先）、5節（例外で止まる・`try`/`catch`）。
+
+ヒント2（手順）: `[NG]` の行を上から1つずつ読み、それぞれ次のどれに当たるかを探します。
+
+1. `Content-Type` に `charset=utf-8` が無い（`sendJson` と `/`）
+2. `Content-Length` が `body.length`（文字数）になっている。日本語で本文と合わない
+3. `/` で、`write` の後に `setHeader` している（`Cache-Control` が付かず、例外にもなる）
+4. 1件の JSON で、見つからないときに何も返していない（客が待ち続ける）
+5. POST で、JSON として読めないときに 400 を返した後、`return` が無くて先へ進んでいる。また、`text += chunk` は日本語がチャンクの境目で切れると化けるので、`for await (const chunk of req)` で集めて `Buffer.concat(chunks).toString('utf8')` にする（第15章6節）
+6. `/api/stats` で、ファイルが無いときの例外を誰も捕まえていない（サーバが止まる）。ハンドラ全体を本文5.2節のように `try`/`catch` で包み、500 を返す
+
+ヒント3（骨組み）: 5 と 6 の直し方の形です。今の `http.createServer(async (req, res) => { … })` の中身を `async function handle(req, res) { … }` に移し、それを包みます。
+
+```js
+async function readBody(req) {
+  const chunks = [];
+  for await (const chunk of req) chunks.push(chunk);
+  return /* ? 集めたバイトをつないで文字列に */;
+}
+
+// POST の中
+const text = await readBody(req);
+let data;
+try {
+  data = JSON.parse(text);
+} catch {
+  sendJson(res, 400, { error: 'JSON ではありません' });
+  /* ? ここで終わる */
+}
+
+const server = http.createServer(async (req, res) => {
+  try {
+    await handle(req, res);
+  } catch (err) {
+    console.error(err);
+    if (!res.headersSent) sendJson(res, /* ? */, { error: 'サーバの中でエラーが起きました' });
+    else res.destroy();
+  }
+});
+```
 
 ### 問題8 SIGTERM で安全に止まるサーバ
 
@@ -244,4 +456,39 @@ $ bash check-shutdown.sh
 
 確認スクリプトは、`SHUTDOWN_TIMEOUT_MS=1000` でサーバを5回起動し、いろいろな状況で SIGTERM を送ります。何も書いていない状態では、15 個のうち 9 個が失敗します（SIGTERM の既定の動きで、すぐに終わるため。終了コードは 143）。すべて通れば完成です。
 
-ヒント: `server.close()` を呼んだのにプロセスが終わらないときは、「まだ何が残っているか」を考えてください。接続だけでなく、タイマーも「残っているもの」です。
+ヒント1（使うもの）: 本文7.2節の `shutdown-demo.mjs`、7.2節の表の `server.close`・`closeIdleConnections`・`closeAllConnections`、`process.on('SIGTERM', …)`・`process.exitCode`（第16章8節）、`clearInterval`、タイマーの `unref()`（7.3節）。
+
+ヒント2（手順）:
+
+1. `let stopping = false;` を作り、ハンドラの中で `stopping` なら `res.setHeader('Connection', 'close')` を付ける（止め始めた後に返事を終えた接続を閉じるため）
+2. `shutdown()` の最初で、`stopping` が `true`（2回目）なら `process.exit(1)`
+3. `stopping = true`、`clearInterval(statsTimer)`（残っているタイマーを止める）
+4. `server.close((err) => { if (err) process.exitCode = 1; })` と `server.closeIdleConnections()`
+5. `setTimeout(() => { process.exitCode = 1; server.closeAllConnections(); }, SHUTDOWN_TIMEOUT_MS).unref()`
+6. `process.on('SIGTERM', …)` と `process.on('SIGINT', …)` で `shutdown` を呼ぶ
+
+ヒント3（骨組み）:
+
+```js
+let stopping = false;
+
+function shutdown(signal) {
+  if (stopping) process.exit(1);
+  stopping = true;
+  console.log(`${signal} を受け取りました`);
+  /* ? 10 秒ごとのタイマーを止める */
+  server.close((err) => {
+    if (err) process.exitCode = 1;
+  });
+  server.closeIdleConnections();
+  setTimeout(() => {
+    process.exitCode = 1;
+    server.closeAllConnections();
+  }, SHUTDOWN_TIMEOUT_MS)/* ? */;
+}
+process.on('SIGTERM', () => shutdown('SIGTERM'));
+process.on('SIGINT', () => shutdown('SIGINT'));
+```
+
+`server.close()` を呼んだのにプロセスが終わらないときは、「まだ何が残っているか」を考えてください。接続だけでなく、タイマーも「残っているもの」です。
+
