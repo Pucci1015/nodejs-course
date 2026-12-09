@@ -49,6 +49,22 @@ $ bash samples/make-playground.sh     # playground が無いときだけ
 4. `~/dev/ch01/playground` で、`ls -a` にだけ出てくるファイルを1つ挙げ、`ls` に出てこない理由を答えてください。
 5. `playground` の中の `My Documents` フォルダの中身を表示するコマンドを、クォートを使う書き方と、`\` を使う書き方の2通りで書いてください。`ls My Documents` と書くとどうなるか、理由も答えてください。
 
+ヒント1（使うもの）: `pwd`・`cd`・`cd -`（本文2.3節）、`..` と `~`（2.2節の表）、`ls -a`（3.2節の表）、空白を含むパス（2.4節）。
+
+ヒント2（手順）:
+1. 1 は、`pwd` が `~` を使わず `/Users/…` から始まる形で表示することを思い出す
+2. 2 は、紙に `playground` の木を書き、`routes` から `docs` まで「上がる回数」と「下りる名前」を数える
+3. 5 は、空白の前に `\` を置く書き方と、全体を `"…"` で囲む書き方の2つ
+
+ヒント3（骨組み）:
+
+```sh
+$ cd ~/dev/ch01/playground/src/routes
+$ cd ../../?        # 2. 何回上がって、どこへ下りるか
+$ ls "My ?"         # 5. クォート
+$ ls My\ ?          # 5. \ で空白を1文字としてエスケープ
+```
+
 ### 問題2 ファイルを作る・コピーする・消す
 
 `~/dev/ch01/playground` の中で、次をそれぞれ1行のコマンドで行ってください。
@@ -59,6 +75,21 @@ $ bash samples/make-playground.sh     # playground が無いときだけ
 4. `docs` フォルダを、中身ごと `backup/` の中にコピーする。
 5. `backup/2026/11/memo-old.txt` を、消す前に確かめながら消す。確かめに `n` と答えたときはファイルが残ることも確かめる。
 6. `src` の中に `routes` と `models` が既にあります。`src/lib` と `src/tests` の2つのフォルダを、1回の `mkdir` で作る（本文4.1節のブレース展開）。
+
+ヒント1（使うもの）: 本文3.3〜3.5節と3.7節のまとめの表（`mkdir -p`、`cp`・`cp -R`、`mv`、`rm -i`）、4.1節の表のブレース展開 `{a,b}`。
+
+ヒント2（手順）: どのコマンドも「コマンド オプション 元 先」の順です。まず `ls` で今あるものを確かめ、1行打つごとに `ls` で結果を見ます。6 は、`echo src/{lib,tests}` で、シェルがどう書き換えるかを先に見ておくと確実です。
+
+ヒント3（骨組み）:
+
+```sh
+$ mkdir ? backup/2026/11                     # 1. 途中も作るオプション
+$ cp memo.txt backup/2026/11/                # 2.
+$ mv backup/2026/11/memo.txt ?               # 3. 新しい名前
+$ cp ? docs backup/                          # 4. フォルダごと
+$ rm ? backup/2026/11/memo-old.txt           # 5. 確かめながら
+$ mkdir src/{?,?}                            # 6.
+```
 
 ### 問題3 グロブとクォート
 
@@ -79,6 +110,24 @@ $ bash samples/make-playground.sh     # playground が無いときだけ
 
 6. zsh で `curl https://example.com/search?q=node` と打つと `no matches found` になります。動くように直したコマンドを書いてください。
 
+ヒント1（使うもの）: 本文4.1節のグロブの表（`*`・`?`・`**/`）、4.3節のクォートの表。6 は 4.1節の「zsh は、あてはまらないとエラー」。
+
+ヒント2（手順）:
+1. 1〜3 は、本文4.1節の例の、フォルダの名前と拡張子を変えるだけ
+2. 4 は「何か + 空白 + 何か + `.txt`」。空白の所だけを `\ ` にする（全体をクォートすると `*` も止まる）
+3. 5 は、クォートの表の「`$変数` を置き換えるか」「グロブを展開するか」の列で、1つずつ予想する
+4. 6 は、`?` が zsh のグロブとして読まれないように、URL をシングルクォートで囲む
+
+ヒント3（骨組み）:
+
+```sh
+$ echo photos/*.?
+$ echo logs/app-?.log
+$ echo src/**/*.?
+$ echo *\ *.?
+$ curl '?'
+```
+
 ### 問題4 リダイレクトと終了ステータス
 
 [samples/streams-demo.sh](../samples/streams-demo.sh) は、stdout と stderr に1行ずつ出力して、終了ステータス 3 で終わります。それぞれ1行のコマンドで書いてください。
@@ -91,6 +140,21 @@ $ bash samples/make-playground.sh     # playground が無いときだけ
 6. `bash samples/streams-demo.sh | cat; echo $?` は何を表示するでしょう。1 と違う理由も答えてください。
 7. 最後に、作ったファイルをまとめて消す。
 
+ヒント1（使うもの）: 本文5.2節のリダイレクトの表（`>`・`2>`・`&>`・`>>`）、7.1節の `$?`、6.1節の `wc -l`。6 は、7.3節（パイプの終了ステータスは最後のコマンドのもの）。
+
+ヒント2（手順）: 表の左の列から、問いに合う書き方を1つ選び、`bash samples/streams-demo.sh` の後ろに付けます。1行打つごとに、画面に何が出たかと、`cat ファイル` の中身を確かめます。
+
+ヒント3（骨組み）:
+
+```sh
+$ bash samples/streams-demo.sh; echo ?           # 1.
+$ bash samples/streams-demo.sh ? out.txt         # 2.
+$ bash samples/streams-demo.sh ? err.txt         # 3.
+$ bash samples/streams-demo.sh ? all.txt         # 4.
+$ bash samples/streams-demo.sh ? log.txt         # 5. 3回打ってから wc -l log.txt
+$ rm out.txt err.txt all.txt log.txt             # 7.
+```
+
 ### 問題5 パイプでログを数える
 
 [samples/access.log](../samples/access.log) について、それぞれ1行のコマンドで答えてください（列の意味は本文6.3節）。パイプは、1段ずつ足して、毎回出力を確かめながら組み立てます。
@@ -101,6 +165,23 @@ $ bash samples/make-playground.sh     # playground が無いときだけ
 4. ステータスコードごとの件数（`200` が何件、`404` が何件、…）。本文6.3節の④の、列の番号を変えます。
 5. リクエストの多い IP アドレスの上位3件を、件数付きで。
 6. ステータスコードが 404 になったパスを、件数の多い順に。その中から、攻撃（ほかのサイトの弱いところを探すボット）と思われるアクセスを1つ挙げてください。
+
+ヒント1（使うもの）: 本文6.2節の `grep`・`wc -l`・`sort`・`uniq -c`・`head`、6.3節の列の表と①〜④、6.4節の `awk '$9 == 404'`。
+
+ヒント2（手順）:
+1. 1〜3 は「通したい行だけにする（`grep` か `awk` の条件）→ `wc -l` で数える」
+2. 4・5 は、本文6.3節の④の `$7` を、数えたい列（ステータスは `$9`、IP は `$1`）に変える。5 は `head -n 3`
+3. 6 は「404 の行だけ（`awk '$9 == 404 {print $7}'`）→ 6.3節の②〜④」
+
+ヒント3（骨組み）:
+
+```sh
+$ wc -l samples/access.log                                          # 1.
+$ grep ? samples/access.log | wc -l                                 # 2.
+$ awk '$9 == ?' samples/access.log | wc -l                          # 3.
+$ awk '{print $?}' samples/access.log | sort | uniq -c | sort -rn   # 4.
+$ awk '$9 == 404 {print $?}' samples/access.log | sort | uniq -c | sort -rn   # 6.
+```
 
 ### 問題6 権限を読む・変える
 
@@ -122,6 +203,23 @@ $ bash samples/make-playground.sh     # playground が無いときだけ
 
 3. 2 の `c.txt` に `echo hi > c.txt` で書こうとすると、どうなるでしょう。確かめてください。
 
+ヒント1（使うもの）: 本文8.1節の権限の図と表（r=4・w=2・x=1）、8.2節の `chmod` の「だれに・足す外す・何を」の表。
+
+ヒント2（手順）:
+1. 1 は、10文字の1文字目を飛ばし、残りを3文字ずつ（持ち主・グループ・その他）に分けて、それぞれ足し算する。`bob` は `staff` の人なので、真ん中の3文字を見る
+2. 2 は、表の「だれに」（`u`・`g`・`o`・`a`）と「足す・外す」（`+`・`-`）を組み合わせる。数で書くときは、3文字ずつの数を並べる
+3. 3 は、書く権限が無いファイルに `>` で書こうとしたときのメッセージを見る
+
+ヒント3（骨組み）:
+
+```sh
+$ touch a.sh b.txt c.txt
+$ chmod ?+x a.sh        # 持ち主だけに
+$ chmod ?00 b.txt       # 持ち主は読み書き（4+2）
+$ chmod ?-w c.txt       # 全員から w を外す
+$ ls -l a.sh b.txt c.txt
+```
+
 ---
 
 ## 応用
@@ -139,6 +237,23 @@ $ bash exercises/broken-script.sh
 2. 3つとも直したものを、`~/dev/ch01/fixed.sh` として作ってください（元のファイルは残します）。`./fixed.sh` で動けば完成です。ファイルの中身は、本文で学んだコマンド（`echo`・`tr`・`>`・`>>`）で作れます。
 3. こうした問題は、どのようなときに起きることが多いか考えてください。
 
+ヒント1（使うもの）: 本文9.5節の「スクリプトが動かないとき」の表、`ls -l`（8.1節）、`head -n 1`（3.6節）、`cat -e`（行の終わりに `$` を、CR を `^M` と表示する）、`tr -d`（6.2節）。
+
+ヒント2（手順）:
+1. `ls -l exercises/broken-script.sh` で、`x` があるかを見る
+2. `head -n 1 exercises/broken-script.sh` で、1行目が `#!` で始まっているかを見る
+3. `file exercises/broken-script.sh` と `cat -e exercises/broken-script.sh` で、行の終わりに `^M`（Windows の改行 CRLF の CR）があるかを見る
+4. 直すときは、`echo '#!/usr/bin/env bash' > fixed.sh` で1行目を書き、`tr -d '\r' < 元 >> fixed.sh` で CR を消した中身を足し、`chmod +x fixed.sh`
+
+ヒント3（骨組み）:
+
+```sh
+$ echo '#!/usr/bin/env bash' > fixed.sh
+$ tr -d '?' < exercises/broken-script.sh >> fixed.sh
+$ chmod ? fixed.sh
+$ ./fixed.sh
+```
+
 ### 問題8 環境変数を読むスクリプト
 
 本文10.1節の `greet.sh` を広げて、環境変数 `PORT` を読む `port.sh` を書いてください。
@@ -147,6 +262,14 @@ $ bash exercises/broken-script.sh
 
 - `PORT` があれば「`ポート 8080 で待ち受けます`」のように表示する。無ければ `3000` を使う。
 - `PORT` が数字だけでできていなければ、「`PORT は数字にしてください: abc`」を **stderr** に出し、終了ステータス **1** で終わる。
+
+| 打つもの | 標準出力 | 標準エラー出力 | 終了ステータス |
+| --- | --- | --- | --- |
+| `bash port.sh` | `ポート 3000 で待ち受けます` | なし | 0 |
+| `PORT=8080 bash port.sh` | `ポート 8080 で待ち受けます` | なし | 0 |
+| `PORT=abc bash port.sh` | なし | `PORT は数字にしてください: abc` | 1 |
+
+考えなくてよいこと: ポートの範囲（0〜65535 か）、`PORT=` のように空のとき（`:-` なので 3000 になる）。
 
 確かめ方と、期待する出力:
 
@@ -165,9 +288,28 @@ $ bash port.sh
 $ unset PORT
 ```
 
-ヒント: 「数字だけでできていない」は、`tr -d '0-9'` で数字を消した結果が空でないか（`-n`。本文9.3節）で調べられます。`tr` に `0-9` と書くと、0〜9 のすべての数字の意味になります。
-
 最後に、自分の PATH にフォルダがいくつ入っているかを、1行のコマンドで数えてください（本文10.2節の `tr` の例に、パイプを1段足します）。
+
+ヒント1（使うもの）: 本文10.1節の `${VAR:-既定}`、9.3節の `[[ -n … ]]` と `exit 1`、5.2節の `>&2`、5.3節のコマンド置換 `$(…)`、6.2節の `tr -d`。PATH を数えるのは 10.2節の `echo $PATH | tr ':' '\n'` と `wc -l`。
+
+ヒント2（手順）:
+1. `port="${PORT:-3000}"` で、使うポートを変数に入れる
+2. `"$(echo "$port" | tr -d '0-9')"` が空でなければ（`-n`）、エラーの文を `>&2` で出して `exit 1`
+3. 最後に「ポート … で待ち受けます」を表示する
+
+`tr` に `0-9` と書くと、0〜9 のすべての数字の意味になります。
+
+ヒント3（骨組み）:
+
+```bash
+#!/usr/bin/env bash
+port="${PORT:-?}"
+if [[ -n "$(echo "$port" | tr -d '?')" ]]; then
+  echo "PORT は数字にしてください: $port" ?
+  exit ?
+fi
+echo "ポート $port で待ち受けます"
+```
 
 ### 問題9 エイリアスと関数を作る
 
@@ -178,7 +320,36 @@ $ unset PORT
    - 日付は、本文5.3節のコマンド置換と `date` で作ります。
    - 引数が無いときは「`使い方: bak ファイル`」を stderr に出し、`return 1` で終わります（本文9.3節の `$#` と `[[ ]]`、11.3節の `return`）。
    - 確かめ方: `cd ~/dev/ch01/playground && bak memo.txt && ls memo.txt.*`、`bak; echo $?`（`1`）
+
+   | 打つもの | 起きること | 標準エラー出力 | 戻り値（`$?`） |
+   | --- | --- | --- | --- |
+   | `bak memo.txt` | `memo.txt.2026-11-07.bak`（今日の日付）ができる | なし | 0 |
+   | `bak` | 何も作らない | `使い方: bak ファイル` | 1 |
+
+   考えなくてよいこと: 2つ目以降の引数、ファイルが無いとき（`cp` のエラーがそのまま出ればよい）。
 3. `mkcd` と同じ中身を `~/dev/ch01/mkcd.sh` というスクリプトにして `bash mkcd.sh x/y` で動かすと、フォルダは作られるのに、移動はしません。なぜでしょう。
+
+ヒント1（使うもの）: 本文11.2節の `alias`、11.3節の関数と `return`、9.3節の `$#`・`[[ $# -lt 1 ]]`、5.3節の `$(date +%Y-%m-%d)`、5.2節の `>&2`、1.4節の `type`。
+
+ヒント2（手順）:
+1. `type ll` と `type mkcd` で、エイリアスと関数になっているかを見る
+2. `bak` は、11.3節の `mkcd` と同じ形（`名前() { … }`）で書く
+3. 最初に「引数が1つも無ければ、使い方を stderr に出して `return 1`」
+4. 次に `cp "$1" "$1.$(date +%Y-%m-%d).bak"`
+5. `~/.zshrc` に足したら `source ~/.zshrc` で読み直す
+6. 3 は、本文1.4節「`cd` が組み込みコマンドである理由」と11.3節の最後を読み直す
+
+ヒント3（骨組み）:
+
+```zsh
+bak() {
+  if [[ $# -lt ? ]]; then
+    echo "使い方: bak ファイル" ?
+    return ?
+  fi
+  cp "$1" "$1.$(date +?).bak"
+}
+```
 
 ---
 
@@ -201,6 +372,13 @@ $ log-summary samples/access.log
 警告: 5xx が 7 件あります
 ```
 
+| 打つもの | 標準出力 | 標準エラー出力 | 終了ステータス |
+| --- | --- | --- | --- |
+| `log-summary samples/access.log` | 上の要約（最後の警告の行を除く） | `警告: 5xx が 7 件あります` | 2 |
+| `log-summary ok.log`（5xx が無いログ） | 要約 | なし | 0 |
+| `log-summary nothing.log` | なし | `ファイルがありません: nothing.log` と使い方の行 | 1 |
+| `log-summary` | なし | 使い方の行（例: `使い方: /Users/alice/.local/bin/log-summary ログファイル`） | 1 |
+
 要件:
 
 - 1つ目の引数でログファイルを受け取る。
@@ -208,7 +386,7 @@ $ log-summary samples/access.log
 - 5xx が1件でもあれば、最後の警告を **stderr** に出して、終了ステータス **2** で終わる。無ければ **0**。
 - 完成したら、本文11.4節と同じ手順で `~/.local/bin/log-summary`（拡張子なし）として置く。
 
-ヒント: 件数は、問題5の書き方の最後に `wc -l | tr -d ' '` を付けて、`$(…)` で変数に入れます。数の比べ方は本文9.3節の表です。件数の前の空白の数は、上の例と違っていてもかまいません。
+件数の前の空白の数は、上の例と違っていてもかまいません。
 
 確かめ方:
 
@@ -219,6 +397,39 @@ $ log-summary nothing.log; echo "exit=$?"                      # exit=1
 $ log-summary; echo "exit=$?"                                  # exit=1
 $ awk '$9 < 500' samples/access.log > ok.log                   # 5xx を除いたログを作る
 $ log-summary ok.log > /dev/null; echo "exit=$?"               # exit=0
+```
+
+ヒント1（使うもの）: 本文9.3節の `count.sh`（`$#`・`! -f`・`exit 1`・`>&2`・`-gt`）、問題5の件数の数え方、6.4節の `awk` の条件（`$9 >= 400 && $9 < 500`）、6.3節の④、11.4節の `~/.local/bin`。
+
+ヒント2（手順）:
+1. `count.sh` をコピーして、引数とファイルを確かめる部分を使う（使い方の文だけ変える）
+2. `total`・`count_4xx`・`count_5xx` を `$(… | wc -l | tr -d ' ')` で数える
+3. `echo` で上の例の形に表示し、上位3件は本文6.3節の④を `head -n 3` にして、ログのファイルを `"$log"` に変える
+4. 最後に、`count_5xx` が 0 より大きければ、警告を `>&2` で出して `exit 2`
+5. `cp log-summary.sh ~/.local/bin/log-summary` と `chmod +x ~/.local/bin/log-summary`
+
+ヒント3（骨組み）:
+
+```bash
+#!/usr/bin/env bash
+if [[ $# -lt 1 ]]; then
+  echo "使い方: $0 ログファイル" >&2
+  exit 1
+fi
+log="$1"
+if [[ ! -f "$log" ]]; then
+  echo "ファイルがありません: $log" >&2
+  exit 1
+fi
+total=$(wc -l < "$log" | tr -d ' ')
+count_4xx=$(awk '?' "$log" | wc -l | tr -d ' ')
+count_5xx=$(awk '?' "$log" | wc -l | tr -d ' ')
+echo "ファイル: $log"
+# … 残りの表示 …
+if [[ $count_5xx -gt ? ]]; then
+  echo "警告: 5xx が $count_5xx 件あります" >&2
+  exit ?
+fi
 ```
 
 ### 問題11 リダイレクトと awk をもう一歩
@@ -232,3 +443,20 @@ $ log-summary ok.log > /dev/null; echo "exit=$?"               # exit=0
 3. `access.log` の応答のバイト数（10列目）の合計と平均を、1回の `awk` で「`合計: 373903 平均: 4673.79`」の形に表示してください（本文6.4節。`print` に `"文字"` と値を `,` で並べられます）。
 4. 時（9時台、10時台、…）ごとのリクエスト数を表示してください（本文6.2節の `cut -d:`）。
 5. ステータスコードが 500 以上のリクエストについて、IP アドレスとパスを表示してください。
+
+ヒント1（使うもの）: 本文5.2節の `2>&1`（「その時点の1番の行き先にそろえる」）、`> /dev/null`、6.4節の `awk '{sum += $10} END {print sum}'` と `NR`、6.2節の `cut -d`。
+
+ヒント2（手順）:
+1. 1 は、左から1つずつ「今、1番と2番はどこを向いているか」を紙に書く
+2. 2 は、先に `2>&1` で2番を「今の1番（パイプ）」に向け、その後で `> /dev/null` で1番だけを捨てる
+3. 3 は、`END` の中で `sum` と `sum / NR` を `print` する
+4. 4 は、日時の `[04/Nov/2026:09:00:01` を `:` で区切ると2番目が「時」。`cut -d: -f 2` の後に `sort | uniq -c`
+5. 5 は、`awk '$9 >= 500 {print $1, $7}'`
+
+ヒント3（骨組み）:
+
+```sh
+$ bash samples/streams-demo.sh 2>&1 > ? | wc -l
+$ awk '{sum += $10} END {print "合計:", sum, "平均:", ?}' samples/access.log
+$ awk '{print $4}' samples/access.log | cut -d: -f ? | sort | uniq -c
+```
