@@ -381,7 +381,7 @@ def build_text(chdir, ctx, conf, figs):
         out.append((h, b))
     if not used_note:
         out.insert(1, (usage_note(conf), None))
-    html = apply_figs(whyify(out), figs, 'text')
+    html = apply_figs(hint_items(whyify(out)), figs, 'text')
     return title, html + '\n' + pager_html
 
 
@@ -516,6 +516,27 @@ def hintify(html_blocks):
         out.append(h)
         k += 1
     return '\n'.join(out)
+
+
+def hint_items(items):
+    """本文（成果物の段階ごとのヒントなど）の「ヒント1（使うもの）:」…を、hintify と同じく隠す。
+    番号の付いたヒントだけを扱い、(html, block) の並びのまま返す（図の差し込みの目印を壊さないため）"""
+    out = []
+    k = 0
+    while k < len(items):
+        h, b = items[k]
+        m = re.match(r'^ヒント(\d)(（[^）]*）)?\s*[:：]', b.text) if (b is not None and b.kind == 'para') else None
+        if m:
+            group = items[k:k + 1]
+            k += 1
+            while k < len(items) and items[k][1] is not None and items[k][1].kind in ('list', 'code'):
+                group.append(items[k])
+                k += 1
+            out.append((hintify(group), group[-1][1]))
+            continue
+        out.append((h, b))
+        k += 1
+    return out
 
 
 WHY_LIST = re.compile(r'^\*\*(なぜ[^*]*)\*\*\s*[:：]\s*$')

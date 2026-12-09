@@ -13,8 +13,8 @@ export class ConfigError extends Error {
   }
 }
 
-// "~" と "~/..." だけを、ホームフォルダに置き換える（"~user" はシェルの機能なので扱わない）
-function expandHome(p, home) {
+// 7-1: "~" と "~/..." だけを、ホームフォルダに置き換える（"~user" はシェルの機能なので扱わない）
+export function expandHome(p, home) {
   if (p === '~') return home;
   if (p.startsWith('~/')) return path.join(home, p.slice(2));
   return p;
@@ -23,6 +23,7 @@ function expandHome(p, home) {
 // 空の文字列は「設定されていない」として扱う
 const envValue = (env, name) => (env[name] === undefined || env[name] === '' ? undefined : env[name]);
 
+// 7-2: 設定ファイルの既定の場所
 export function configFilePath({ env = process.env, home = os.homedir() } = {}, warnings = []) {
   let base = envValue(env, 'XDG_CONFIG_HOME');
   // XDG Base Directory の決まり: 相対パスは無効なので無視する
@@ -38,9 +39,11 @@ const FILE_KEYS = {
   editor: (v) => typeof v === 'string' && v.trim() !== '',
   color: (v) => typeof v === 'boolean',
 };
-const KEY_HINT = { dir: '空でない文字列', editor: '空でない文字列', color: 'true か false' };
+// 型が違うときのメッセージ（ファイルの場所の後ろに付ける）
+const KEY_ERROR = { dir: 'dir は空でない文字列にしてください', editor: 'editor は空でない文字列にしてください', color: 'color は true か false にしてください' };
 
-function readConfigFile(file, required) {
+// 7-3: 設定ファイルを読んでオブジェクトにする。required でなく、ファイルが無ければ null
+export function readConfigFile(file, required) {
   let text;
   try {
     text = fs.readFileSync(file, 'utf8');
@@ -60,6 +63,7 @@ function readConfigFile(file, required) {
   return data;
 }
 
+// 7-4: 既定の値 < 設定ファイル < 環境変数 < 引数 の順に重ねる
 export function loadConfig({ flags = {}, env = process.env, home = os.homedir(), cwd = process.cwd() } = {}) {
   const warnings = [];
   const config = { dir: path.join(home, 'memos'), editor: 'vi', color: true };
@@ -79,7 +83,7 @@ export function loadConfig({ flags = {}, env = process.env, home = os.homedir(),
         warnings.push(`${configFile}: 知らない設定です: ${key}`);
         continue;
       }
-      if (!FILE_KEYS[key](value)) throw new ConfigError(`${configFile}: ${key} は${KEY_HINT[key]}にしてください`);
+      if (!FILE_KEYS[key](value)) throw new ConfigError(`${configFile}: ${KEY_ERROR[key]}`);
       // 設定ファイルの中の相対パスは、設定ファイルのあるフォルダから
       set(key, key === 'dir' ? path.resolve(path.dirname(configFile), expandHome(value, home)) : value, 'file');
     }

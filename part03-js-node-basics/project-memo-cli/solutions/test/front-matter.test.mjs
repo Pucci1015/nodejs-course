@@ -1,7 +1,12 @@
 // front matter の読み書きのテスト
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { FrontMatterError, isValidTag, parseMemo, serializeMemo } from '../src/front-matter.mjs';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
+
+// MEMO_SRC に自分の src フォルダを渡すと、自分のファイルを確かめられる（例: MEMO_SRC=~/dev/memo-cli/src）
+const SRC = path.resolve(import.meta.dirname, process.env.MEMO_SRC ?? '../src');
+const { FrontMatterError, isValidTag, parseMemo, serializeMemo } = await import(pathToFileURL(path.join(SRC, 'front-matter.mjs')).href);
 
 const meta = { title: '牛乳を買う', tags: ['買い物', '急ぎ'], created: '2026-11-04T06:30:12.000Z', updated: '2026-11-04T07:00:00.000Z' };
 
