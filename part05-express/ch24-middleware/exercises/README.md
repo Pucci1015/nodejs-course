@@ -19,7 +19,7 @@
 
 ## テストの使い方
 
-- 問題1〜3・5〜7: `○○.mjs` の「ここを書く」を埋め、`node --test ○○.test.mjs` ですべてのテストが通れば完成です。最初は、問題5が 8 個すべて、問題6が 7 個中 6 個、問題7が 14 個中 13 個失敗します。
+- 問題1〜3・5〜7: `○○.mjs` の「ここを書く」を埋め、`node --test ○○.test.mjs` ですべてのテストが通れば完成です。最初は、問題1が 6 個中 4 個、問題2が 6 個すべて、問題3が 6 個中 5 個、問題5が 8 個すべて、問題6が 7 個中 6 個、問題7が 14 個中 13 個失敗します。
 - 問題8は `bash check-session.sh`（最初は 13 個中 8 個失敗）、問題9は `bash check-api.sh`（最初は 17 個中 10 個失敗）で確かめます。
 - テストは、小さなアプリに組み込んで空いているポート（`listen(0)`）で起動し、`fetch` で確かめて、最後に止めます。
 
@@ -36,17 +36,43 @@
 - リクエストに `X-Request-Id` ヘッダがあり、英数字と `-` だけの 1〜64 文字なら、それを使う（前に置いたサーバが付けた ID を引き継ぐため）。それ以外の形なら使わずに作る
 - 最後に `next()` を呼ぶ
 
+| 送られた `X-Request-Id` | `req.id` と返すヘッダ |
+| --- | --- |
+| 無し | `crypto.randomUUID()` の値（`'0b1b50c7-7aaa-4cfa-9408-530f08339db2'` のような 36 文字） |
+| `abc-123` | `abc-123`（そのまま使う） |
+| `a b`・`a;b`・65 文字の英字 | 無視して、新しく作る |
+
 ```sh
 $ node --test request-id.test.mjs
 ℹ pass 6
 ℹ fail 0
 ```
 
-ヒント:
+ヒント1（使うもの）: 本文5.1節（設定を受け取ってミドルウェアを返す関数）、`req.get`・`res.set`（本文5.1節の表、第23章）、`crypto.randomUUID()`（第22章4.1節）、正規表現の `test`（第3部 第11章10節。`{1,64}` は「1〜64 回くり返す」）。
 
-- ヘッダは `req.get('x-request-id')` で読み、`res.set('X-Request-Id', 値)` で付けます。
-- 形は正規表現 `/^[A-Za-z0-9-]{1,64}$/` で確かめます。`{1,64}` は「1〜64 回くり返す」です。
-- 客が送ったヘッダを確かめずにログに書くと、改行などでログの形を崩されることがあります。だから形を決めて、合わなければ使いません。
+ヒント2（手順）:
+
+1. 正規表現 `/^[A-Za-z0-9-]{1,64}$/` を、関数の外に置く。
+2. `requestId()` は `(req, res, next) => { … }` を返す。
+3. 中で `req.get('x-request-id')` を読み、文字列で形が合えばそれ、合わなければ `crypto.randomUUID()` を `req.id` に入れる。
+4. `res.set('X-Request-Id', req.id)` して `next()`。
+
+客が送ったヘッダを確かめずにログに書くと、改行などでログの形を崩されることがあります。だから形を決めて、合わなければ使いません。
+
+ヒント3（骨組み）:
+
+```js
+const VALID = /^[A-Za-z0-9-]{1,64}$/;
+
+export function requestId() {
+  return (req, res, next) => {
+    const sent = req.get('x-request-id');
+    req.id = typeof sent === 'string' && VALID.test(sent) ? /* ? */ : /* ? */;
+    res.set('X-Request-Id', req.id);
+    next();
+  };
+}
+```
 
 ### 問題2 JSON を求めるミドルウェア `requireJson`
 
@@ -55,17 +81,39 @@ $ node --test request-id.test.mjs
 - メソッドが `POST`・`PUT`・`PATCH` で、Content-Type が JSON でなければ、415 と `{ "error": "unsupported_media_type", "message": "…" }` を返す。後ろのハンドラは動かさない
 - それ以外（JSON のとき、`GET`・`DELETE` など）は `next()` で進む
 
+| リクエスト | 結果 |
+| --- | --- |
+| `POST`、`Content-Type: application/json; charset=utf-8` | 後ろへ進む |
+| `PATCH`、`Content-Type: text/plain` | 415 |
+| `POST`、Content-Type なし | 415 |
+| `GET`・`DELETE`（Content-Type なし） | 後ろへ進む |
+
 ```sh
 $ node --test require-json.test.mjs
 ℹ pass 6
 ℹ fail 0
 ```
 
-ヒント:
+ヒント1（使うもの）: 第23章5.1節の `req.is('application/json')`、本文5.2節「応答したら `return` して、`next()` を呼ばない」、`Set` の `has`。
 
-- 第23章 5節の `req.is('application/json')` を使います。`; charset=utf-8` が付いていても正しく見てくれます。
-- 「応答したら `return` して、`next()` を呼ばない」（本文5.2節）を守ります。`return res.status(415).json(…)` と書きます。
-- メソッドの一覧は `new Set(['POST', 'PUT', 'PATCH'])` にしておくと、`has(req.method)` で調べられます。
+ヒント2（手順）:
+
+1. `const BODY_METHODS = new Set(['POST', 'PUT', 'PATCH']);`
+2. `BODY_METHODS.has(req.method)` で、かつ `req.is('application/json')` が真でなければ、`return res.status(415).json(…)`。
+3. それ以外は `next()`。
+
+ヒント3（骨組み）:
+
+```js
+const BODY_METHODS = new Set(['POST', 'PUT', 'PATCH']);
+
+export function requireJson(req, res, next) {
+  if (/* ? */ && !req.is('application/json')) {
+    return res.status(415).json({ error: 'unsupported_media_type', message: 'Content-Type は application/json にしてください' });
+  }
+  next();
+}
+```
 
 ### 問題3 タスクのルートを Router にまとめる
 
@@ -84,11 +132,33 @@ $ node --test tasks-router.test.mjs
 ℹ fail 0
 ```
 
-ヒント:
+ヒント1（使うもの）: 本文7節の `routers.mjs` と表（`express.Router()`・`router.get`）、第23章 練習問題5の `done` の確かめ方。
 
-- Router の中のパスは、付ける場所（`/api/tasks`）から後ろだけを書きます。`router.get('/', …)`、`router.get('/:id', …)` です（本文7節の `routers.mjs`）。
-- `req.params.id` は文字列です。`String(t.id) === req.params.id` のように、どちらかに合わせて比べます。
-- 第26章では、このように Router を返す関数を、ファイルに分けて組み立てます。
+ヒント2（手順）:
+
+1. `router.get('/', …)`: `req.query.done` が `undefined` なら全部、`'true'`・`'false'` なら絞り込み、それ以外は 400。
+2. `router.get('/:id', …)`: `tasks.find((t) => String(t.id) === req.params.id)`。無ければ 404。`req.params.id` は文字列なので、どちらかに合わせて比べる。
+3. `return router`。
+
+ヒント3（骨組み）:
+
+```js
+export function createTasksRouter(tasks) {
+  const router = express.Router();
+  router.get('/', (req, res) => {
+    const { done } = req.query;
+    if (done === undefined) return res.json(tasks);
+    if (done !== 'true' && done !== 'false') return res.status(400).json({ error: 'bad_request', message: 'done は true か false' });
+    res.json(tasks.filter((t) => /* ? */));
+  });
+  router.get('/:id', (req, res) => {
+    const task = /* ? */;
+    if (!task) return res.status(404).json({ error: 'not_found', message: 'タスクがありません' });
+    res.json(task);
+  });
+  return router;
+}
+```
 
 ### 問題4 ミドルウェアが動く順番を予想する（調べる問題）
 
@@ -100,6 +170,10 @@ $ node --test tasks-router.test.mjs
 - 2番: `res.send` の後に `next()` を呼ぶと、何が動くか。H の `if (res.headersSent) return;` が無かったら、何が起きるか
 - 3番: エラーのとき、E と H はどうなるか
 - 5番と6番: `/SHOP/items/` と `/shop` で、B の `req.url` は何になったか。6番で D が動かないのはなぜか
+
+ヒント1（使うもの）: 本文2.1節（列は登録した順、`use(パス)` の中の `req.url`）、2.2節（`next()` の後は応答の後ではない）、3.1節の図（エラーのときに飛ばす層）。
+
+ヒント2（手順）: リクエストごとに、層の列を上から1つずつ見て、「パスとメソッドが合うか」「エラー中か（引数の数）」「`next()` を呼ぶか、応答するか、`await` で止まるか」を書き込みながら追います。`await` で止まったら、そこで呼び出し元の `next()` の後ろに戻ります。
 
 ---
 
@@ -117,11 +191,65 @@ $ node --test tasks-router.test.mjs
 - `limit`・`windowMs` が正の整数でなければ、作る時点で `TypeError`
 - 時刻は `now()` で読む（テストで時計を進めるため）
 
+`rateLimit({ windowMs: 60_000, limit: 2, now })`、同じ客、時刻 0 秒から:
+
+| 時刻 | 何回目 | ステータス | `RateLimit-Remaining` | `RateLimit-Reset` | `Retry-After` |
+| --- | --- | --- | --- | --- | --- |
+| 0 秒 | 1 | 200 | 1 | 60 | — |
+| 10 秒 | 2 | 200 | 0 | 50 | — |
+| 20.5 秒 | 3 | 429 | 0 | 40（39.5 を切り上げ） | 40 |
+| 60 秒 | 1（窓が終わって数え直し） | 200 | 1 | 60 | — |
+
+| 段階 | 作るもの | 確かめるコマンド | 書く前の失敗 |
+| --- | --- | --- | --- |
+| 5-1 | 数える・ヘッダ・429 | `node --test --test-name-pattern='^[123]\.' rate-limit.test.mjs` | 3 個すべて |
+| 5-2 | 窓の終わり・客ごと・OPTIONS | `node --test --test-name-pattern='^[456]\.' rate-limit.test.mjs` | 3 個すべて |
+| 5-3 | 古い記録を消す・設定の確かめ | `node --test --test-name-pattern='^[78]\.' rate-limit.test.mjs` | 2 個すべて |
+
 ```sh
 $ node --test rate-limit.test.mjs
 ```
 
 考えてみてください: 固定の窓には、「窓の終わりの直前に `limit` 回、始まりの直後に `limit` 回」で、短い間に2倍通ってしまう弱点があります。どうすれば減らせますか。また、`key` を `req.ip` にすると、リバースプロキシの後ろでは何が起きますか（本文 4.3節の `trust proxy`）。
+
+ヒント1（使うもの）: 本文5.1・5.3節、`Map`（第22章4節の表）、`Math.ceil`・`Math.max`、`Number.isInteger`（第18章）、`res.set`。
+
+ヒント2（手順）:
+
+1. 作る時点で `limit`・`windowMs` を確かめ、正の整数でなければ `TypeError`。
+2. `const hits = new Map()`（客 → `{ count, resetAt }`）。
+3. ミドルウェアの中: `OPTIONS` ならすぐ `next()`。`const t = now()`。
+4. 客の記録が無い、または `resetAt <= t`（窓が終わった）なら `{ count: 0, resetAt: t + windowMs }` を入れ直す。`count` を 1 増やす。
+5. `resetSec = Math.ceil((resetAt - t) / 1000)`。3つの `RateLimit-*` を付ける（残りは `Math.max(0, limit - count)`）。
+6. `count > limit` なら `Retry-After` を付けて 429。そうでなければ `next()`。
+7. 古い記録を消す: 前に消した時刻から `windowMs` たっていたら、`resetAt <= t` のものを `Map` から全部消す。`middleware.size = () => hits.size` を付ける。
+
+ヒント3（骨組み）:
+
+```js
+function middleware(req, res, next) {
+  if (req.method === 'OPTIONS') return next();
+  const t = now();
+  prune(t);
+  const k = String(key(req) ?? 'unknown');
+  let entry = hits.get(k);
+  if (!entry || /* ? 窓が終わった */) {
+    entry = { count: 0, resetAt: t + windowMs };
+    hits.set(k, entry);
+  }
+  entry.count += 1;
+  const resetSec = Math.ceil((entry.resetAt - t) / 1000);
+  res.set('RateLimit-Limit', String(limit));
+  res.set('RateLimit-Remaining', String(/* ? */));
+  res.set('RateLimit-Reset', String(resetSec));
+  if (entry.count > limit) {
+    res.set('Retry-After', String(resetSec));
+    return res.status(429).json({ error: 'too_many_requests', message: `${resetSec} 秒後に試してください` });
+  }
+  next();
+}
+middleware.size = () => hits.size;
+```
 
 ### 問題6 アクセスログのミドルウェア
 
@@ -136,8 +264,55 @@ $ node --test rate-limit.test.mjs
 - クエリの `token`・`password`・`secret`・`code`・`key` の値（名前は大文字・小文字を区別しないで、完全に同じものだけ）は `[redacted]` にする
 - `path` が 200 文字より長ければ、200 文字で切って `…` を付ける
 
+`write` に渡すものの例:
+
+```js
+{ method: 'GET', path: '/api/tasks?token=[redacted]&page=2', status: 200, ms: 3, bytes: 36, id: '…' }
+```
+
+| 段階 | 作るもの | 確かめるコマンド | 書く前の失敗 |
+| --- | --- | --- | --- |
+| 6-1 | `close` で書く、`status` | `node --test --test-name-pattern='^[12]\.' access-log.test.mjs` | 2 個すべて |
+| 6-2 | `bytes`・HEAD・`aborted` | `node --test --test-name-pattern='^[345]\.' access-log.test.mjs` | 3 個のうち 2 個 |
+| 6-3 | 秘密の値を隠す・長い path を切る | `node --test --test-name-pattern='^[67]\.' access-log.test.mjs` | 2 個すべて |
+
 ```sh
 $ node --test access-log.test.mjs
+```
+
+ヒント1（使うもの）: 本文4.1節の `timing.mjs` と表（`res.once('close')`・`res.writableFinished`）、第22章4.4節（メソッドを包む: `const orig = res.write; res.write = function (...) { …; return orig.call(this, …) }`）、`Buffer.byteLength`・`Buffer.isBuffer`、`URLSearchParams`（第20章）、`Math.round`。
+
+ヒント2（手順）:
+
+1. 6-1: `const start = now()`。`res.once('close', () => write({ … }))` を登録してから `next()`。`status` は `res.writableFinished ? res.statusCode : 'aborted'`、`ms` は `Math.round(now() - start)`。
+2. 6-2: `let bytes = 0`。`res.write` と `res.end` を包み、渡された本文（文字列なら `Buffer.byteLength(文字列)`、Buffer なら `byteLength`）を足してから、元の関数を `call(this, …)` で呼ぶ。`end()` は本文なしでも呼ばれるので、`undefined` は数えない。HEAD は 0 にする。
+3. 6-3: `req.originalUrl` の `?` の後を `URLSearchParams` にし、名前を `toLowerCase()` して `token`・`password`・`secret`・`code`・`key` なら `set(名前, '[redacted]')`。`` `${パス}?${params}` `` に戻す。200 文字より長ければ `slice(0, 200)` に `…` を付ける。
+
+ヒント3（骨組み）:
+
+```js
+export function accessLog({ write, now = () => performance.now() }) {
+  return (req, res, next) => {
+    const start = now();
+    let bytes = 0;
+    const count = (chunk) => {
+      if (chunk === undefined || chunk === null || typeof chunk === 'function') return;
+      bytes += Buffer.isBuffer(chunk) ? chunk.byteLength : Buffer.byteLength(String(chunk));
+    };
+    const { write: origWrite, end: origEnd } = res;
+    res.write = function (chunk, encoding, cb) {
+      count(chunk);
+      return origWrite.call(this, chunk, encoding, cb);
+    };
+    res.end = function (chunk, encoding, cb) {
+      /* ? 同じように */
+    };
+    res.once('close', () => {
+      write({ method: req.method, path: /* ? 隠して切る */, status: /* ? */, ms: Math.round(now() - start), bytes: req.method === 'HEAD' ? 0 : bytes, id: req.id });
+    });
+    next();
+  };
+}
 ```
 
 ---
@@ -158,11 +333,58 @@ Express の中心は、「登録した順に並んだミドルウェアの列」
 - 同じ `next` を2回呼んでも、次の層は1回しか動かない
 - 最後まで誰も応答しなければ 404 で `Cannot GET /パス`（クエリなし）。誰もエラーを受け止めなければ、`err.status` が 400〜599 ならそのステータス、それ以外は 500 で、本文は `Internal Server Error`（例外の文は見せない）。もう途中まで送っていたら `res.destroy()`
 
+| 段階 | 作るもの | 確かめるコマンド | 書く前の失敗 |
+| --- | --- | --- | --- |
+| 7-1 | 層の列と `next`、404 | `node --test --test-name-pattern='^[123]\.' mini-express.test.mjs` | 3 個のうち 2 個 |
+| 7-2 | ルート・HEAD・`use(パス)` | `node --test --test-name-pattern='^[4567]\.' mini-express.test.mjs` | 4 個すべて |
+| 7-3 | エラーの流れ | `node --test --test-name-pattern='^([89]\|10\|11)\.' mini-express.test.mjs` | 4 個すべて |
+| 7-4 | 途中で切る・`next('route')`・2回の `next` | `node --test --test-name-pattern='^1[234]\.' mini-express.test.mjs` | 3 個すべて |
+
 ```sh
 $ node --test mini-express.test.mjs
 ```
 
 できたら、本物の Express でも同じテストを動かしてみてください（`export const createMiniExpress = () => express();` だけのファイルを作り、`MODULE` に指定する）。執筆時点では 14 個中 11 個が通り、通らない3個は、最後の 404・500 の本文の形（Express は HTML）と、`err.status` の扱いの細かい違いだけです。
+
+ヒント1（使うもの）: 本文8節の数行のコードと、3.1節の図、`fn.length`（関数の引数の数）、`new RegExp`（第3部 第11章10.7節）、`decodeURIComponent`、`try`/`catch`、`result?.then`。
+
+ヒント2（手順）:
+
+1. 7-1: `const layers = []`。`app.use(fn)` は `{ kind: 'use', prefix: '/', fn }` を足して `app` を返す。`app(req, res)` の中に `let index = 0` と `next(err)` を作り、`layers[index++]` を動かす。層が尽きたら `done(err)`（エラーが無ければ 404 の `Cannot GET /パス`）。
+2. 7-2: `app.get(path, ...handlers)` は `{ kind: 'route', method: 'GET', re, names, handlers }` を足す。`'/users/:id'` を `/^\/users\/([^/]+)$/` にする小さな関数を作る。HEAD は `GET` として比べる。`use('/admin')` は、`/admin` か `/admin/` で始まるときだけ。中では `req.url`・`req.baseUrl` を書き換え、`next` の最初で元に戻す。
+3. 7-3: `next(err)` のときは `fn.length === 4` の `use` だけを動かし、エラーが無いときは `fn.length === 4` を飛ばす。関数を呼ぶ所を `try` で包み、戻り値が Promise なら `.then(undefined, next)` を付ける。`done(err)` は `err.status` が 400〜599 ならそのステータス、それ以外は 500。
+4. 7-4: `done(err)` で `res.headersSent` なら `res.destroy()`。ルートの中の複数のハンドラは、別の小さな `step` 関数で順に呼び、`'route'` が来たら外の `next()`。`next` を渡すときに「1回だけ動く」ように包む。
+
+ヒント3（骨組み）:
+
+```js
+export function createMiniExpress() {
+  const layers = [];
+  function app(req, res) {
+    const originalUrl = req.url;
+    let index = 0;
+    function done(err) { /* ? 404 か 500 */ }
+    function next(err) {
+      req.url = originalUrl;
+      req.baseUrl = '';
+      const layer = layers[index++];
+      if (!layer) return done(err);
+      if (layer.kind === 'use') {
+        // ? 前置きが合わなければ next(err)
+        const isErrorHandler = layer.fn.length === 4;
+        if (err !== undefined && !isErrorHandler) return next(err);
+        if (err === undefined && isErrorHandler) return next();
+        // ? req.url・req.baseUrl を書き換えて、fn を呼ぶ（throw と reject は next へ）
+      } else {
+        // ? エラー中なら next(err)。メソッドとパスが合えば req.params を作って handlers を順に
+      }
+    }
+    next();
+  }
+  app.use = (...args) => { /* ? */ return app; };
+  return app;
+}
+```
 
 ### 問題8 express-session の設定と使い方のバグを直す
 
@@ -178,8 +400,48 @@ $ node --test mini-express.test.mjs
 $ bash check-session.sh
 ```
 
+| 確認 | 直す前 | 疑う所（本文6.3節の表） |
+| --- | --- | --- |
+| 1・2 | ✗ | `secret` を環境変数 `SESSION_SECRET` から読み、無い・32 文字より短いなら起動しない |
+| 3 | ✗ | `saveUninitialized` |
+| 4・6 | ✗ | `name`、`cookie.sameSite` |
+| 7・8 | ✗・○ | ログインで `req.session.regenerate`。かごは先に取っておく |
+| 12・13 | ✗ | ログアウトで `req.session.destroy` と `res.clearCookie('sid')` |
+
 - 確認10は、確認4（Cookie の名前）を直すまでは、正しく確かめられません（名前が違うので、確認スクリプトが ID を取り出せない）。確認4を直した後で、もう一度見てください
 - express-session の `regenerate` と `destroy` は、コールバックの API です。async 関数の中で使うなら Promise にします（第3部 第12章）
+
+ヒント1（使うもの）: 本文6.3節の express-session の設定と表、第22章6.2・6.3節（ログインで ID を作り直す、ログアウトはサーバからも消す）、`promisify`（第3部 第12章）。
+
+ヒント2（手順）:
+
+1. 一番上で `const secret = process.env.SESSION_SECRET;` を読み、無い・32 文字より短いなら、メッセージを出して `process.exit(1)`（または例外）。
+2. `session({ name: 'sid', secret, resave: false, saveUninitialized: false, cookie: { httpOnly: true, sameSite: 'lax' } })`。
+3. ログイン: `const cart = req.session.cart;` を先に取っておき、`req.session.regenerate((err) => { … })` の中で `req.session.cart = cart; req.session.user = { name };` を入れてから応答する。
+4. ログアウト: `req.session.destroy((err) => { … res.clearCookie('sid'); res.json({ ok: true }); })`。
+
+ヒント3（骨組み）:
+
+```js
+app.post('/login', (req, res, next) => {
+  // …名前とパスワードを確かめる
+  const cart = req.session.cart;
+  req.session.regenerate((err) => {
+    if (err) return next(err);
+    req.session.cart = cart;
+    req.session.user = { name };
+    res.json({ ok: true });
+  });
+});
+
+app.post('/logout', (req, res, next) => {
+  req.session.destroy((err) => {
+    if (err) return next(err);
+    /* ? Cookie を消す */
+    res.json({ ok: true });
+  });
+});
+```
 
 ### 問題9 ミドルウェアの並べ方と書き方のバグを直す
 
@@ -196,4 +458,38 @@ $ bash check-session.sh
 $ bash check-api.sh
 ```
 
+| 確認 | 直す前 | 疑う所 |
+| --- | --- | --- |
+| 2・3 | ✗ | エラーハンドラの場所（本文3.2節） |
+| 4 | ✗ | 404 の層があるか（本文3.2節） |
+| 5 | ✗ | `express.json()` の場所（本文2.1節: 列は登録した順） |
+| 8・9 | ✗ | 401 を返した後（本文5.2節の表の1行目） |
+| 11 | ✗ | `admin` の Router の中の順番（本文7節） |
+| 13・15 | ✗ | `cors` の設定（本文6.1節） |
+| 16 | ✗ | ログを書く時機（本文4.1節） |
+
 確認7・8を特によく見てください。「401 を返したのに、タスクが消えている」とは、どういうことでしょう。客には 401 が見えているので、ブラウザや curl で試すだけでは気づけません。
+
+ヒント1（使うもの）: 上の表の「疑う所」の列、本文2.1節（列は登録した順）、3.2節（404 とエラーハンドラの場所）、4.1節（応答の後のログ）、5.2節（応答したら `return`）、6.1節（`cors` の `origin`）、7節（Router の中の順番）。
+
+ヒント2（手順）:
+
+1. `bash check-api.sh` で `[NG]` を見る。
+2. `buggy-api.mjs` の `app.use` と Router の `use`・`get` を、上から順に紙に書き出す（「層の列」を自分の目で見る）。
+3. 表の「疑う所」と見比べて、順番を入れ替える・`return` を足す・設定を直す・足りない層を足す。
+4. 1つ直すたびに確認スクリプトを動かす。
+
+ヒント3（骨組み）: 直した後の、層の並べ方の形です。
+
+```js
+app.use(cors({ origin: [/* ? */], credentials: true }));
+app.use(logger);              // 中で res.once('close', …)
+app.use(express.json());      // ルートより前
+app.use('/api', apiRouter);
+admin.use(requireAuth);       // admin の Router の最初
+admin.get('/stats', …);
+app.use('/admin', admin);
+app.use((req, res) => res.status(404).json({ error: 'not_found' }));  // ルートの後
+app.use((err, req, res, next) => { /* ? JSON にする */ });            // いちばん最後
+```
+

@@ -125,6 +125,18 @@ C: ハンドラ
 A: next() の後
 ```
 
+**なぜこの出力になるか**:
+
+- `/admin/users/7`: A が最初に動き、`next()` で次へ。パスが `/admin` で始まるので B も動き、中では `req.url` から `/admin` が取り除かれて `/users/7`、取り除いた部分が `req.baseUrl` です。B の `next()` で C（ハンドラ）が答えました。C が同期的に終わったので、`next()` から戻ってきて「A: next() の後」が最後に出ました。
+- `/hello`: `/admin` で始まらないので B は飛ばされ、A → C → A の後半です。
+
+| 書き方 | 何をするか | 例 → 結果 |
+| --- | --- | --- |
+| `app.use((req, res, next) => { … })` | すべてのリクエストで動く層を、列の後ろに足す | |
+| `app.use('/admin', fn)` | パスが `/admin` か `/admin/…` のときだけ動く層 | `/adminx` では動かない |
+| `next()` | 列の次の層へ進む | |
+| `req.url`・`req.baseUrl`・`req.originalUrl` | 層の中から見たパス・取り除いた前置き・元の URL | `/users/7`・`/admin`・`/admin/users/7` |
+
 もっと多くの場面（`next('route')` など）を試せるのが [samples/order-demo.mjs](samples/order-demo.mjs) です（`node samples/order-demo.mjs` で動かします。中身は読まなくてよい）。
 
 - `app.use(fn)` は、すべてのリクエストで動きます。`app.get(…)` などのルートも、列の1つの層です。Express は、**ミドルウェアとルートを、登録した順に1本の列にして**、前から試します
@@ -265,6 +277,11 @@ GET /fast 200 3.7ms
 GET /slow aborted 302.4ms
 ```
 
+**なぜこの出力になるか**:
+
+- `/fast`: ハンドラがすぐ応答し、最後まで送れたので `res.writableFinished` が `true`、ステータスは 200 です。時間は数ミリ秒です。
+- `/slow`: ハンドラは 1 秒待ちますが、curl が 0.3 秒で切ったので、その時点で `close` が来ました。最後まで送れていないので `writableFinished` が `false`、`aborted` と書かれました。時間は約 300 ミリ秒です。
+
 - `performance.now()` は、ミリ秒の時刻を小数まで返します。始めと終わりの差が、かかった時間です。`toFixed(1)` で小数第1位までにしています。
 - `res.once('close', 関数)` は、`close` が来たときに1回だけ関数を呼びます。`next()` の後ではなく、ここで書くので、ステータスも時間も分かります。
 - `curl --max-time 0.3` は、0.3 秒で待つのをやめて切るオプションです。最後まで返せなかったので `aborted` になりました。
@@ -350,6 +367,18 @@ $ curl -s http://127.0.0.1:9317/api/public
 {"message":"だれでも見られます"}
 ```
 
+**なぜこの出力になるか**:
+
+- 1つ目: `X-Api-Key` を付けていないので、`req.get('x-api-key')` は `undefined`。`'dev-only-key'` と違うので 401 を返し、`return` したのでハンドラは動きません。
+- 2つ目: 鍵が合うので `next()` でハンドラへ進みました。
+- 3つ目: `/api/public` には `requireKey` をはさんでいないので、鍵なしで答えます。
+
+| 書き方 | 何をするか | 例 → 結果 |
+| --- | --- | --- |
+| `function requireKey(expected) { return (req, res, next) => { … } }` | 設定を受け取り、それを覚えたミドルウェア（クロージャ。第3部 第11章3.2節）を返す | `requireKey('dev-only-key')` → ミドルウェア |
+| `req.get('x-api-key')` | リクエストのヘッダを読む（大文字・小文字を区別しない）。無ければ `undefined` | |
+| `app.get(パス, ミドルウェア, ハンドラ)` | そのルートだけにミドルウェアをはさむ（2.3節） | |
+
 - `requireKey('dev-only-key')` が返したミドルウェアを、`/api/secret` のルートにだけはさんでいます（2.3節）。
 - `dev-only-key` は練習用の値です。本物の鍵は、コードに書かずに環境変数から読みます（第26章）。
 - `requireKey('')` と書くと、サーバを起動した時点で `TypeError` になります。
@@ -405,6 +434,8 @@ $ curl -si -H 'Origin: https://evil.example' http://127.0.0.1:9313/api/tasks | g
 Access-Control-Allow-Credentials: true
 ```
 
+**なぜこの出力になるか**: 1つ目は、ブラウザが PATCH の前に送るプリフライト（`OPTIONS` と `Access-Control-Request-…`）のまねです。`Origin` が許すオリジンなので、`cors` は 204 と、許すメソッド・ヘッダ・覚えてよい秒数を返しました。2つ目は許していないオリジンなので、`Access-Control-Allow-Origin` が付いていません。
+
 - `origin` を配列にすると、リクエストの `Origin` が配列にあるときだけ、**そのオリジン**を `Access-Control-Allow-Origin` に返し、`Vary: Origin` を付けます（第2部 第9章 5.3節）
 - 知らないオリジンには `Access-Control-Allow-Origin` を付けません。`Allow-Credentials` は付いたままですが、`Allow-Origin` が無いので、ブラウザはレスポンスを JavaScript に渡しません
 - `origin: '*'` と `credentials: true` を一緒に書くと、`Access-Control-Allow-Origin: *` になり、ブラウザは Cookie つきのリクエストのレスポンスを渡しません（練習問題9）
@@ -455,6 +486,8 @@ $ curl -si -c /tmp/ch24.jar http://127.0.0.1:9314/me | grep -i set-cookie       
 $ curl -si -c /tmp/ch24.jar -b /tmp/ch24.jar -d 'name=alice' http://127.0.0.1:9314/login | grep -i set-cookie
 Set-Cookie: sid=s%3AyVSKDeHvtGTNCS0kmPe4kLUIHerAV1JA.invYtImHArErZAGe%2B9AFt5dB9VAY5eca6asI%2BqCzvG4; Path=/; Expires=…; HttpOnly; SameSite=Lax
 ```
+
+**なぜこの出力になるか**: 1つ目の `/me` は、セッションに何も入れないので、`saveUninitialized: false` によりセッションを作らず、`Set-Cookie` もありません。2つ目の `/login` は、`regenerate` で新しい ID を作り、`req.session.user` を入れたので、保存されて `Set-Cookie: sid=…` が送られました。
 
 Cookie の値 `s:ID.署名`（`%3A` は `:`）は、第22章 5節の `sign` と同じ考え方です。ID に HMAC の署名を付けて、作り変えられていないことを確かめます。
 
@@ -553,6 +586,19 @@ HTTP/1.1 401 Unauthorized
 $ curl -s -H 'X-Role: admin' http://127.0.0.1:9317/admin/stats
 {"tasks":2}
 ```
+
+**なぜこの出力になるか**:
+
+- 1つ目: `/api/tasks/2` は `app.use('/api/tasks', tasks)` に入り、Router の中では `/2` として `tasks.get('/:id')` に合いました。
+- 2つ目: `/admin/stats` は `admin` の Router に入り、最初の `admin.use(…)` が `X-Role` を見て 401 を返しました。`/stats` のハンドラまでは進みません。
+- 3つ目: `X-Role: admin` があるので `next()` で `/stats` に進みました。
+
+| 書き方 | 何をするか |
+| --- | --- |
+| `express.Router()` | ルートとミドルウェアの小さな列（それ自体が小さなアプリ） |
+| `router.get('/:id', …)`・`router.use(fn)` | Router の中に層を足す。パスは付けた場所から後ろ |
+| `app.use('/api/tasks', router)` | Router をその場所に付ける |
+| `express.Router({ mergeParams: true })` | 親のパスの `:名前` も `req.params` で読めるようにする |
 
 - Router の中のパスは、`app.use` で付けた場所から後ろだけです（`tasks.get('/:id')` は `/api/tasks/:id`）。
 - `X-Role` を見るのは、仕組みを見るための練習です。客が自由に付けられるヘッダなので、本物のアプリでは、ログインのセッションで確かめます（第10部）。
