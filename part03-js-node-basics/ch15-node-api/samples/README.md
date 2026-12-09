@@ -7,8 +7,12 @@
 | ファイル | 内容 | 本文の節 |
 | --- | --- | --- |
 | [notes.mjs](notes.mjs) | 一時フォルダの中で、フォルダを作る・書く・追記する・読む・一覧・エラーの code・消す | 3.2, 3.3 |
+| [link-check.mjs](link-check.mjs) | シンボリックリンクを作り、`readdir` の種類と `stat`・`lstat` の違いを見る | 3.2 |
+| [safe-write.mjs](safe-write.mjs) | 一時ファイルを `fs.open` で開いて書き、`sync()` してから `rename` で置き換える | 3.4 |
 | [emitter.mjs](emitter.mjs) | `on`・`once`・`emit`。`emit` は同期 | 5 |
 | [count-lines.mjs](count-lines.mjs) | `readline` でファイルを1行ずつ読み、言葉を含む行を数える | 7.4 |
+| [char-counter.mjs](char-counter.mjs) | 自分で作る Transform（`transform`・`flush`・`readableObjectMode`、`TextDecoder` の `fatal`・`stream`） | 7.5 |
+| [gz-lines.mjs](gz-lines.mjs) | `zlib.createGunzip()` で gzip を展開しながら、`readline` で1行ずつ読む。`pipe` のエラーを伝える | 7.6 |
 | [run-ls.mjs](run-ls.mjs) | `execFile` で `ls` を動かす。失敗したときの終了コードと stderr | 8.2 |
 
 **動かして結果を見るだけのプログラム（中身は読まなくてよい）**
