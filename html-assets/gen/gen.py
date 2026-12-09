@@ -493,7 +493,7 @@ def split_sections(blocks, level, pat):
 
 
 def hintify(html_blocks):
-    """「ヒント」で始まる段落と、その後の箇条書き・コードを、隠したヒントにする。
+    """「ヒント」で始まる段落と、その後の箇条書き・コード（番号付きのヒントは表も）を、隠したヒントにする。
     「ヒント1（使うもの）:」「ヒント2（手順）:」「ヒント3（骨組み）:」のように番号があれば、1つずつ別に隠す"""
     out = []
     k = 0
@@ -506,7 +506,7 @@ def hintify(html_blocks):
             inner = [] if first in ('<p></p>', '<p>:</p>') else [first]
             k += 1
             numbered = bool(m.group(1))
-            kinds = ('list', 'code') if numbered else ('list',)
+            kinds = ('list', 'code', 'table') if numbered else ('list',)
             while k < len(html_blocks) and html_blocks[k][1] is not None and html_blocks[k][1].kind in kinds:
                 inner.append(html_blocks[k][0])
                 k += 1
@@ -529,7 +529,7 @@ def hint_items(items):
         if m:
             group = items[k:k + 1]
             k += 1
-            while k < len(items) and items[k][1] is not None and items[k][1].kind in ('list', 'code'):
+            while k < len(items) and items[k][1] is not None and items[k][1].kind in ('list', 'code', 'table'):
                 group.append(items[k])
                 k += 1
             out.append((hintify(group), group[-1][1]))
