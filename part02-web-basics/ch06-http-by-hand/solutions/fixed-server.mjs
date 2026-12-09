@@ -1,4 +1,4 @@
-// 練習問題4 の模範解答: buggy-server.mjs の3つのバグを直したもの
+// 練習問題10 の模範解答: buggy-server.mjs の3つのバグを直したもの
 // 使い方: node fixed-server.mjs [ポート]   既定: 8090
 //   確かめ方（~/dev/ch06 で）: bash exercises/check-server.sh
 import net from 'node:net';

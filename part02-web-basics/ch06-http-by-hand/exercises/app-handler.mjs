@@ -1,4 +1,4 @@
-// 練習問題5 用: アクセスログを付ける対象の「アプリ」（リクエストを処理する関数）
+// 練習問題7 用: アクセスログを付ける対象の「アプリ」（リクエストを処理する関数）
 // このファイルは変更しない。自分で作る logged-server.mjs から import して使う。
 //   import { handler } from './app-handler.mjs';
 //   http.createServer((req, res) => { ... handler(req, res); ... })
