@@ -9,7 +9,8 @@
 | [scripts-practice/package.json](scripts-practice/package.json) | 問題3: scripts を書いた `package.json` |
 | [convert.mjs](convert.mjs) | 問題5: iconv-lite で Shift_JIS（CP932）と UTF-8 を変換する CLI |
 | [site.mjs](site.mjs) | 問題6: tldts でサイトを判定する |
-| [semver.mjs](semver.mjs) | 問題8: `parse`・`compare`・`satisfies`・`maxSatisfying` |
+| [semver.mjs](semver.mjs) | 問題8: `parse`・`compare`・`toComparators`・`satisfies`・`maxSatisfying` |
+| [semver-full.mjs](semver-full.mjs) | 問題8 の参考: npm と同じ範囲の書き方（`\|\|`・ハイフン・x・省略・プレリリースの決まり）をすべて扱う版。HTML 版の実験室で使う |
 | [kana-lib/](kana-lib/) | 問題9: `package.json` を整えた kana-lib |
 
 模範解答は、`~/dev/part03/ch14-modules-npm/exercises` で次のように確かめられます。`convert.mjs` と `site.mjs` は、パッケージを入れた `packages` フォルダに、別の名前でコピーしてから確かめます（`solutions` フォルダには `node_modules` が無く、`import 'iconv-lite'` が見つからないため。本文5.2節）。
@@ -118,25 +119,82 @@ main: A の値 B の値
 
 ## 問題5 iconv-lite で Shift_JIS の CSV を変換する
 
-### インストールの問い
+### 5-1 インストールして調べる
 
-1. `"iconv-lite": "^0.7.3"` のように書かれます（作成時の最新）。0.x なので、受け入れるのは `0.7.3` 以上 **`0.8.0` 未満**です。0.8.0 は「使い方が変わったかもしれない版」として扱われ、自動では入りません。
-2. **safer-buffer** が入ります。iconv-lite の `package.json` の `dependencies` に `"safer-buffer": ">= 2.1.2 < 3.0.0"` と書かれているからです（`npm explain safer-buffer` で「iconv-lite から依存されている」と表示されます）。
+1. `"iconv-lite": "^0.7.3"` のように書かれます（作成時の最新）。0.x なので、受け入れるのは `0.7.3` 以上 **`0.8.0` 未満**です（本文8.3節。一番左の 0 でない数字 `7` を変えない）。0.8.0 は「使い方が変わったかもしれない版」として扱われ、自動では入りません。
+2. **safer-buffer** が入ります。`npm explain safer-buffer` は次のように表示します。「iconv-lite@0.7.3 が、`>= 2.1.2 < 3.0.0` の範囲で safer-buffer を必要としている」という意味です。iconv-lite の `package.json` の `dependencies` に書かれているので、npm がいっしょに入れました。
+
+   ```
+   safer-buffer@2.1.2
+   node_modules/safer-buffer
+     safer-buffer@">= 2.1.2 < 3.0.0" from iconv-lite@0.7.3
+     node_modules/iconv-lite
+       iconv-lite@"^0.7.3" from the root project
+   ```
+
 3. iconv-lite の `package.json` には `"type"` が無く、`"main": "./lib/index.js"` なので **CommonJS** です。ES Modules から CommonJS を import すると、default は `module.exports` そのものになるので、`import iconv from 'iconv-lite'` と書いて `iconv.encode` などを使えます（本文4.2節）。
 
-### convert.mjs
+### 5-2 convert.mjs
 
-[convert.mjs](convert.mjs) を見てください。ポイントです。
+[convert.mjs](convert.mjs) を見てください。`toUtf8`・`toSjis` は、問題のヒント3の骨組みを埋めたものです。
 
-- **`'cp932'` を使う**: `'shift_jis'` でも、作成時の iconv-lite では `①` や `髙` を変換できましたが、Windows の Excel が使うのは CP932 なので、名前でもそれをはっきりさせています
-- **表せない文字の見つけ方**: iconv-lite は、表せない文字を `?`（0x3F）にします。元の CSV に本物の `?` があるかもしれないので、「出力に `?` があるか」では見分けられません。模範解答は、**1文字ずつ「変換して、戻して、同じになるか」**を確かめています
-- **文字の数え方**: `line.length` や `line[i]` は UTF-16 の単位なので、`𠮷` が2つに数えられます。`Array.from(line)` は文字（コードポイント）ごとに分けるので、「1文字目」と正しく数えられます（第11章1節）
-- **改行**: いったん `\r\n` を `\n` にそろえてから `\r\n` にします。そうしないと、元が CRLF のファイルが `\r\r\n` になります
-- **失敗したら書かない**: 全部を変換し終えてから書きます。途中で失敗したときに、半分だけのファイルが残らないようにするためです（書き込みの途中で失敗したときの対策は第15章で扱います）
+```js
+const REPLACE = { '〜': '～', '−': '－' };
 
-`〜` の問題は、Mac（Unicode の WAVE DASH、U+301C）と Windows（CP932 の 0x8160 を FULLWIDTH TILDE、U+FF5E として扱う）で、**同じ見た目の文字に違う番号が付いている**ことから起きます。日本語の CSV をやり取りするシステムで、昔から何度も問題になってきました。
+function canEncode(ch) {
+  const back = iconv.decode(iconv.encode(ch, ENCODING), ENCODING);
+  return back === ch;
+}
 
-### npm ci
+function toUtf8(buffer) {
+  return iconv.decode(buffer, ENCODING).replaceAll('\r\n', '\n');
+}
+
+function toSjis(buffer) {
+  let text = buffer.toString('utf8');
+  if (text.startsWith('\uFEFF')) text = text.slice(1);
+  const problems = [];
+  const lines = text.replaceAll('\r\n', '\n').split('\n').map((line, i) => {
+    const chars = Array.from(line, (ch) => REPLACE[ch] ?? ch);
+    chars.forEach((ch, j) => {
+      if (!canEncode(ch)) {
+        const code = ch.codePointAt(0).toString(16).toUpperCase().padStart(4, '0');
+        problems.push(`${i + 1}行目 ${j + 1}文字目: ${ch}（U+${code}）は Shift_JIS にできません`);
+      }
+    });
+    return chars.join('');
+  });
+  if (problems.length > 0) {
+    const err = new Error(problems.join('\n'));
+    err.code = 'UNENCODABLE';
+    throw err;
+  }
+  return iconv.encode(lines.join('\r\n'), ENCODING);
+}
+```
+
+`data/order-utf8.csv` を `toSjis` に渡したときの動きを、1行ずつ追います（`\n` は改行）。
+
+| 段階 | `text`・`lines` の中身 | 何が起きたか |
+| --- | --- | --- |
+| `toString('utf8')` | `'\uFEFF品名,数量,備考\n鉛筆,10〜20,− 5% 割引\n𠮷の湯呑み,3,\n'` | 先頭に BOM が付いている |
+| BOM を取る | `'品名,数量,備考\n…'` | `startsWith('\uFEFF')` が `true` なので `slice(1)` |
+| `split('\n')` | `['品名,数量,備考', '鉛筆,10〜20,− 5% 割引', '𠮷の湯呑み,3,', '']` | 最後の改行の後ろに、空の行 `''` が1つできる |
+| 2行目の `Array.from` | `['鉛', '筆', ',', '1', '0', '～', …, '－', …]` | `〜` と `−` が置き換わった |
+| 3行目の1文字目 | `'𠮷'` → `canEncode` が `false` | `problems` に「3行目 1文字目: …」が入る |
+| 最後 | `problems.length` が 1 | エラーを投げる。ファイルは書かない |
+
+つまずきやすい所です。
+
+- **表せない文字の見つけ方**: iconv-lite は、表せない文字を `?`（0x3F）にします。元の CSV に本物の `?` があるかもしれないので、「出力に `?` があるか」では見分けられません（本文7.3節の `canEncode('?')` が `true`）。1文字ずつ「変換して、戻して、同じになるか」を確かめます
+- **文字の数え方**: `line.length` や `line[i]` は UTF-16 の単位なので、`𠮷` が2つに数えられ、`𠮷` の後ろの文字の番号が1つずれます。`Array.from(line)` は文字ごとに分けるので、「1文字目」と正しく数えられます
+- **改行**: いったん `\r\n` を `\n` にそろえてから分けます。そろえずに `split('\n')` すると、元が CRLF のファイルでは各行の最後に `\r` が残り、`join('\r\n')` で `\r\r\n` になります
+- **最後の空の行**: `split` で最後に `''` ができますが、`join('\r\n')` で元どおり最後に改行が1つ付くので、そのままでかまいません
+- **失敗したら書かない**: 全部を調べ終えてから投げます。`main` はエラーを受け取ったら `writeFile` まで進まないので、半分だけのファイルは残りません（書き込みの途中で失敗したときの対策は第15章で扱います）
+
+`〜` の問題は、Mac（Unicode の WAVE DASH、U+301C）と Windows（CP932 の 0x8160 を FULLWIDTH TILDE、U+FF5E として扱う）で、**同じ見た目の文字に違う番号が付いている**ことから起きます。日本語の CSV をやり取りするシステムで、昔から何度も問題になってきました。同じ問題を持つ文字は、ほかに `‖`（→ `∥`）、`¢`（→ `￠`）、`£`（→ `￡`）、`¬`（→ `￢`）があります。本物の道具にするなら、`REPLACE` にこれらも足します。
+
+### 5-3 npm ci
 
 `npm ci` は、`node_modules` を消してから、`package-lock.json` に書かれた版を、そのまま入れます。`package.json` の範囲から新しい版を選び直すことはありません。`npm install` は、ロックファイルがあればそれを使いますが、`package.json` と合わなければロックファイルを書き換えます。「誰がいつ実行しても同じものが入る」のは `npm ci` の方です。
 
@@ -233,24 +291,36 @@ ms          2.0.0   2.0.0   2.1.3  node_modules/ms        deps
 
 ## 問題8 semver の判定を自分で作る
 
-[semver.mjs](semver.mjs) を見てください。考え方は、ファイルの先頭のコメントのとおり、「範囲を比較の組に直してから判定する」です。
+[semver.mjs](semver.mjs) を見てください。5つの関数は、問題の各段階のヒント3の骨組みを埋めたものです。ここでは、`satisfies('1.9.9', '^1.2.3')` を呼んだときに、5つの関数がどうつながって動くかを追います。
 
-```
-"^1.2.3 || >=2.0.0-beta <3"
-  → [ [ ['>=', '1.2.3'], ['<', '2.0.0-0'] ],         ← 1つ目の組
-      [ ['>=', '2.0.0-beta'], ['<', '3.0.0-0'] ] ]   ← 2つ目の組（どちらかを満たせばよい）
-```
+| 順番 | 呼ばれる関数 | 結果 | なぜ |
+| --- | --- | --- | --- |
+| 1 | `parse('1.9.9')` | `{ major: 1, minor: 9, patch: 9, prerelease: [] }` | 正しい形で、プレリリースが無いので先へ進む |
+| 2 | `'^1.2.3'.trim().split(/\s+/)` | `['^1.2.3']` | 部品は1つ |
+| 3 | `toComparators('^1.2.3')` | `[['>=', '1.2.3'], ['<', '2.0.0']]` | major が 1（0 より大きい）なので、上の境目は `2.0.0` |
+| 4 | `compare('1.9.9', '1.2.3')` | `1` | 手順1で major は同じ（1 と 1）、手順2で minor が 9 > 2 |
+| 5 | `OK['>='].includes(1)` | `true` | `>=` は `0` か `1` なら満たす |
+| 6 | `compare('1.9.9', '2.0.0')` | `-1` | 手順1で major が 1 < 2 |
+| 7 | `OK['<'].includes(-1)` | `true` | `<` は `-1` なら満たす |
+| 8 | （ループが終わる） | `true` を返す | すべての比較を満たした |
 
 つまずきやすい所です。
 
-- **数字を文字として比べない**: `'10' < '9'` は `true` です（文字の比較）。`Number` にしてから比べます
-- **`^` の 0**: `^0.2.3` は `<0.3.0-0`、`^0.0.3` は `<0.0.4-0` です。「一番左の 0 でない数字」で場合分けします。`^0.x` のように minor が省略されたときは `<1.0.0-0` です
-- **上の境目が `-0` なのはなぜか**: `<2.0.0` と書くと、`2.0.0-beta` は `2.0.0` より小さいので、範囲に入ってしまいます。`2.0.0-0` は、`2.0.0` のどのプレリリースよりも小さい版なので、`<2.0.0-0` で「2.0.0 の系列は、プレリリースも含めて入れない」という意味になります
-- **プレリリースの決まり**: 範囲を直すときに自分で足した `-0` の境目は、「範囲を書いた人がプレリリースを書いた」ことにはなりません。模範解答では、自分で足した比較に3つ目の要素 `true` を付けて見分けています。これを忘れると、`^1.2.3` が `1.3.0-beta` を受け入れてしまいます
-- **省略のある比較**: `>1` は「1.x より大きい」、つまり `>=2.0.0-0` です。`<=1.2` は「1.2.x 以下」、つまり `<1.3.0-0` です。表にして整理すると間違えにくくなります
-- **`" >= 1.2.3"` のような空白**: 演算子とバージョンの間の空白を先に消してから、空白で区切ります
+- **数字を文字として比べない**: `'10' < '9'` は `true` です（文字列は1文字目の `'1'` と `'9'` で決まる）。`parse` で `Number` にしてから比べるので、`compare('1.2.10', '1.2.9')` は正しく `1` になります
+- **プレリリースは正式版より古い**: `1.0.0-rc.1` は「1.0.0 を出す前の試しの版」なので、`1.0.0` より古い（`-1`）です。番号を見ると `-rc.1` の分だけ長いので、新しく見えてしまいます
+- **`^` の 0**: `^0.2.3` は `<0.3.0`、`^0.0.3` は `<0.0.4` です。「一番左の 0 でない数字を変えない」を、`if` の3つの場合に分けています（本文8.3節）
+- **`match` の正規表現の `>=` と `>` の順**: `(>|>=)` の順に書くと、`>=1.2.3` で先に `>` が合い、残りが `=1.2.3` になって `parse` できず `TypeError` になります。長いほうを先に書きます
+- **AND の途中でやめる**: 満たさない比較が1つ見つかれば、残りを調べるまでもなく `false` です
 
-模範解答は、作成時に npm の semver パッケージ（7.8）と、約2000通りの組み合わせで同じ結果になることを確かめました。それでも、本物の semver には、`includePrerelease` などのオプション、`1.2.3 - *` のような書き方、`coerce` など、ここで作らなかった機能がたくさんあります。**自分で作れることと、自分で作ったものを使うべきかは別**です。実際のアプリでは、たくさんの人が使い、テストされている semver パッケージを使います。
+本物の semver（と、模範解答の [semver-full.mjs](semver-full.mjs)）は、この問題で扱わなかった次のものも扱います。
+
+| 本物にあるもの | 例 | どう扱うか |
+| --- | --- | --- |
+| 省略と x | `^1.2`、`1.x`、`*` | 足りない数を 0 で補い、`1.x` は `>=1.0.0 <2.0.0-0` にする |
+| または | `^1.2.3 \|\| ^2.0.0` | `\|\|` で分けた組のどれかを満たせばよい |
+| プレリリースの決まり | `^1.2.3-beta.1` は `1.2.3-beta.2` を満たす | 範囲に同じ `major.minor.patch` のプレリリースが書かれているときだけ、プレリリースを満たす。上の境目は `2.0.0` ではなく `2.0.0-0`（`2.0.0` のどのプレリリースよりも小さい版）にする |
+
+模範解答の [semver.mjs](semver.mjs) は、作成時に npm の semver パッケージ（7.8）と、この問題で扱う書き方の約2万5千通りの組み合わせで同じ結果になることを確かめました。**自分で作れることと、自分で作ったものを使うべきかは別**です。実際のアプリでは、たくさんの人が使い、テストされている semver パッケージを使います。
 
 ## 問題9 公開するパッケージの package.json を整える
 

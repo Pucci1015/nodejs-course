@@ -381,7 +381,7 @@ def build_text(chdir, ctx, conf, figs):
         out.append((h, b))
     if not used_note:
         out.insert(1, (usage_note(conf), None))
-    html = apply_figs(out, figs, 'text')
+    html = apply_figs(whyify(out), figs, 'text')
     return title, html + '\n' + pager_html
 
 
@@ -493,23 +493,58 @@ def split_sections(blocks, level, pat):
 
 
 def hintify(html_blocks):
-    """「ヒント」で始まる段落と、その後の箇条書きを、隠したヒントにする"""
+    """「ヒント」で始まる段落と、その後の箇条書き・コードを、隠したヒントにする。
+    「ヒント1（使うもの）:」「ヒント2（手順）:」「ヒント3（骨組み）:」のように番号があれば、1つずつ別に隠す"""
     out = []
     k = 0
     while k < len(html_blocks):
         h, b = html_blocks[k]
-        if b is not None and b.kind == 'para' and re.match(r'^ヒント', b.text):
-            inner = [h.replace('<p>ヒント:', '<p>').replace('<p>ヒント：', '<p>').replace('<p>ヒント', '<p>', 1)]
+        m = re.match(r'^ヒント(\d?)(（[^）]*）)?\s*[:：]?', b.text) if (b is not None and b.kind == 'para') else None
+        if m:
+            label = 'ヒント' + m.group(1) + (m.group(2) or '')
+            first = re.sub(r'^<p>ヒント\d?(（[^）]*）)?\s*[:：]?\s*', '<p>', h, count=1)
+            inner = [] if first in ('<p></p>', '<p>:</p>') else [first]
             k += 1
-            while k < len(html_blocks) and html_blocks[k][1] is not None and html_blocks[k][1].kind in ('list',) :
+            numbered = bool(m.group(1))
+            kinds = ('list', 'code') if numbered else ('list',)
+            while k < len(html_blocks) and html_blocks[k][1] is not None and html_blocks[k][1].kind in kinds:
                 inner.append(html_blocks[k][0])
                 k += 1
-            body = '\n'.join(x for x in inner if x not in ('<p></p>', '<p>:</p>'))
-            out.append(f'<details class="hint"><summary>ヒント</summary><div class="inner">{body}</div></details>')
+            body = '\n'.join(inner)
+            out.append(f'<details class="hint"><summary>{esc(label)}</summary><div class="inner">{body}</div></details>')
             continue
         out.append(h)
         k += 1
     return '\n'.join(out)
+
+
+WHY_LIST = re.compile(r'^\*\*(なぜ[^*]*)\*\*\s*[:：]\s*$')
+WHY_PARA = re.compile(r'^\*\*(なぜ[^*]*)\*\*\s*[:：]\s*(.+)$', re.S)
+
+
+def whyify(items):
+    """本文の「**なぜこの出力になるか**:」（後ろに箇条書き）と「**なぜ**: 説明」を、開いて読む折りたたみにする。
+    (html, block) の並びのまま返す（図の差し込みの目印を壊さないため）"""
+    out = []
+    k = 0
+    while k < len(items):
+        h, b = items[k]
+        if b is not None and b.kind == 'para':
+            m = WHY_LIST.match(b.text)
+            if m and k + 1 < len(items) and items[k + 1][1] is not None and items[k + 1][1].kind == 'list':
+                h2, b2 = items[k + 1]
+                out.append((f'<details class="why"><summary>{esc(m.group(1))}</summary><div class="inner">{h2}</div></details>', b2))
+                k += 2
+                continue
+            m = WHY_PARA.match(b.text)
+            if m:
+                label = m.group(1) if m.group(1) != 'なぜ' else 'なぜ？'
+                out.append((f'<details class="why"><summary>{esc(label)}</summary><div class="inner">{re.sub(r'^<p><strong>なぜ[^<]*</strong>\s*[:：]\s*', '<p>', h, count=1)}</div></details>', b))
+                k += 1
+                continue
+        out.append((h, b))
+        k += 1
+    return out
 
 
 def build_exercises(chdir, ctx, sctx, conf, figs, chapter_title, sol_files):

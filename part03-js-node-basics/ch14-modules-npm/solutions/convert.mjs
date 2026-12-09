@@ -7,35 +7,32 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import iconv from 'iconv-lite'; // CommonJS のパッケージ。default import で module.exports を受け取る
 
-// Windows の「Shift_JIS」は、正確には Microsoft が拡張した CP932（Windows-31J）。①や髙もこちらにしか無い
+// Windows の「Shift_JIS」は、正確には Microsoft が広げた CP932（Windows-31J）。①や髙もこちらにしか無い（本文7.3節）
 const ENCODING = 'cp932';
 
-// Mac で打つと出る文字と、CP932 にある「見た目がほぼ同じ文字」の対応
-const MAC_TO_CP932 = new Map([
-  ['〜', '～'], // 〜 WAVE DASH → ～ FULLWIDTH TILDE
-  ['−', '－'], // − MINUS SIGN → － FULLWIDTH HYPHEN-MINUS
-  ['‖', '∥'], // ‖ DOUBLE VERTICAL LINE → ∥ PARALLEL TO
-  ['¢', '￠'], // ¢ → ￠
-  ['£', '￡'], // £ → ￡
-  ['¬', '￢'], // ¬ → ￢
-]);
+// Mac で打つと出る文字 → Windows（CP932）で同じ見た目になる文字
+const REPLACE = { '〜': '～', '−': '－' };
+
+// 本文7.3節: 変換して、読み戻して、元と同じに戻るか。iconv-lite は表せない文字を黙って ? にするので、こうして調べる
+function canEncode(ch) {
+  const back = iconv.decode(iconv.encode(ch, ENCODING), ENCODING);
+  return back === ch;
+}
 
 function toUtf8(buffer) {
-  return iconv.decode(buffer, ENCODING).replace(/\r\n/g, '\n');
+  return iconv.decode(buffer, ENCODING).replaceAll('\r\n', '\n');
 }
 
 function toSjis(buffer) {
   let text = buffer.toString('utf8');
-  if (text.startsWith('﻿')) text = text.slice(1); // BOM を取る
-  text = text.replace(/\r\n/g, '\n'); // いったん LF にそろえてから CRLF にする（\r\r\n を防ぐ）
-
+  if (text.startsWith('\uFEFF')) text = text.slice(1); // BOM を取る
   const problems = [];
-  const lines = text.split('\n').map((line, i) => {
-    // for...of と Array.from は「文字」（コードポイント）ごとに分ける。𠮷 のような文字も1文字として数えられる
-    const chars = Array.from(line, (ch) => MAC_TO_CP932.get(ch) ?? ch);
+  // いったん LF にそろえてから分ける（元が CRLF でも LF でも同じに扱い、\r\r\n を防ぐ）
+  const lines = text.replaceAll('\r\n', '\n').split('\n').map((line, i) => {
+    // Array.from は「文字」ごとに分ける。𠮷 のような文字も1文字として数えられる
+    const chars = Array.from(line, (ch) => REPLACE[ch] ?? ch);
     chars.forEach((ch, j) => {
-      // iconv-lite は、表せない文字を黙って ? にする。行き帰りして同じに戻るかで確かめる
-      if (iconv.decode(iconv.encode(ch, ENCODING), ENCODING) !== ch) {
+      if (!canEncode(ch)) {
         const code = ch.codePointAt(0).toString(16).toUpperCase().padStart(4, '0');
         problems.push(`${i + 1}行目 ${j + 1}文字目: ${ch}（U+${code}）は Shift_JIS にできません`);
       }
@@ -43,6 +40,7 @@ function toSjis(buffer) {
     return chars.join('');
   });
   if (problems.length > 0) {
+    // 全部の行を調べ終えてから投げる（見つけたものを全部書くため）
     const err = new Error(problems.join('\n'));
     err.code = 'UNENCODABLE';
     throw err;

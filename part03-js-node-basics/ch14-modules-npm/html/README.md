@@ -36,5 +36,5 @@ Finder で `index.html` をダブルクリックすると、ブラウザで開�
 
 - 実習は、これまでどおり `~/dev/part03/` で行います。このページは読むためのものです。
 - このページは、パッケージをダウンロードしたり `npm` を動かしたりはしません。`npm install` などは、ターミナルで行ってください。
-- 練習問題8の模範解答（`solutions/semver.mjs`）を直したら、`ch14.js` の中に埋め込んだ同じコードも直します。
+- 8節の実験室は `solutions/semver-full.mjs` を埋め込んで動かします（`conf.json` の `embed`）。直したら HTML を作り直します。
 - 中身を直すときは、Markdown 版と `index.html` の両方を直します。用語の説明は `ch14.js` の `GLOSSARY` です。

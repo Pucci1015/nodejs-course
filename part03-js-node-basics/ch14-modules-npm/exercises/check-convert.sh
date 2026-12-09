@@ -31,36 +31,38 @@ if [[ ! -d "$DIR/node_modules/iconv-lite" ]]; then
   exit 2
 fi
 
-# バイト列を16進数で表示する（macOS にも Linux にもある od を使う）
-hex() { od -An -tx1 "$1" | tr -d ' \n'; }
-utf8_of() { printf '%s' "$1" | od -An -tx1 | tr -d ' \n'; }
+# ファイルを UTF-8 として読み、改行などが見える形（JSON の文字列）で表示する
+utf8_text() { node -e 'process.stdout.write(JSON.stringify(require("fs").readFileSync(process.argv[1], "utf8").replace(/^\uFEFF/, "")))' "$1" 2>/dev/null; }
+# 先頭の3バイトが BOM（ef bb bf）か
+has_bom() { [[ -f "$1" ]] || { echo ファイルが無い; return; }; [[ "$(od -An -tx1 -N3 "$1" 2>/dev/null | tr -d ' \n')" == "efbbbf" ]] && echo あり || echo なし; }
 
 cd "$DIR" || exit 2
 
 # --- to-utf8 ---
 node "$FILE" to-utf8 data/items-sjis.csv "$OUT/a/items.csv" > /dev/null 2>&1
 check "1. to-utf8 が成功する（終了コード 0）" "0" "$?"
-expected=$(printf '品名,よみ,メモ\n髙菜の漬物,たかなのつけもの,棚番号①\n抹茶の羊羹,まっちゃのようかん,10～20日に入荷\n白い茶碗,しろいちゃわん,\n')
-check "2. UTF-8 で、改行は LF、BOM なし（出力先のフォルダも作る）" "$(utf8_of "$expected"; printf '0a')" "$(hex "$OUT/a/items.csv" 2>/dev/null)"
+check "2. UTF-8 の文字列で、改行は LF（出力先のフォルダも作る）" \
+  '"品名,よみ,メモ\n髙菜の漬物,たかなのつけもの,棚番号①\n抹茶の羊羹,まっちゃのようかん,10～20日に入荷\n白い茶碗,しろいちゃわん,\n"' "$(utf8_text "$OUT/a/items.csv")"
+check "3. 先頭に BOM を付けない" "なし" "$(has_bom "$OUT/a/items.csv")"
 
 # --- to-sjis（成功） ---
 node "$FILE" to-sjis data/order-utf8-ok.csv "$OUT/order.csv" > /dev/null 2>&1
-check "3. to-sjis が成功する（終了コード 0）" "0" "$?"
+check "4. to-sjis が成功する（終了コード 0）" "0" "$?"
 # 出力を、iconv-lite とは別の仕組み（Node.js の TextDecoder）で読み直して確かめる
 sjis_text() { node -e 'process.stdout.write(JSON.stringify(new TextDecoder("shift_jis").decode(require("fs").readFileSync(process.argv[1]))))' "$1" 2>/dev/null; }
-check "4. Shift_JIS（CP932）で、改行は CRLF。〜 は ～ に、− は － に置き換える" \
+check "5. Shift_JIS（CP932）で、改行は CRLF。〜 は ～ に、− は － に置き換える" \
   '"品名,数量,備考\r\n鉛筆,10～20,－ 5% 割引\r\n消しゴム,3,\r\n"' "$(sjis_text "$OUT/order.csv")"
 
 # --- to-sjis（失敗） ---
 err=$(node "$FILE" to-sjis data/order-utf8.csv "$OUT/bad.csv" 2>&1 > /dev/null)
 code=$?
-check "5. Shift_JIS にできない文字があれば、終了コード 1" "1" "$code"
-check "6. どこの何という文字かを、標準エラー出力に書く" "3行目 1文字目: 𠮷（U+20BB7）は Shift_JIS にできません" "$err"
-check "7. 失敗したときは、出力ファイルを作らない" "なし" "$([[ -e "$OUT/bad.csv" ]] && echo あり || echo なし)"
+check "6. Shift_JIS にできない文字があれば、終了コード 1" "1" "$code"
+check "7. どこの何という文字かを、標準エラー出力に書く" "3行目 1文字目: 𠮷（U+20BB7）は Shift_JIS にできません" "$err"
+check "8. 失敗したときは、出力ファイルを作らない" "なし" "$([[ -e "$OUT/bad.csv" ]] && echo あり || echo なし)"
 
 # --- 使い方 ---
 node "$FILE" to-xxx a b > /dev/null 2>&1
-check "8. 知らないコマンドなら、終了コード 2" "2" "$?"
+check "9. 知らないコマンドなら、終了コード 2" "2" "$?"
 
 echo
 if [[ $failures -eq 0 ]]; then
