@@ -16,8 +16,8 @@ const COMMANDS = {
   done: {},
 };
 
-// 実在する日付か（2026-02-30 は NG）
-function isValidDate(s) {
+// 5-1: 実在する日付か（2026-02-30 は NG）
+export function isValidDate(s) {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s);
   if (!m) return false;
   const [y, mo, d] = m.slice(1).map(Number);
@@ -25,12 +25,14 @@ function isValidDate(s) {
   return date.getUTCFullYear() === y && date.getUTCMonth() === mo - 1 && date.getUTCDate() === d;
 }
 
-function positiveInt(s, name) {
+// 5-2: 1以上の整数の文字列なら数にする。そうでなければ UsageError
+export function positiveInt(s, name) {
   // Number('') は 0、Number('1e2') は 100、Number(' 3') は 3。数字だけかを先に確かめる
   if (!/^[1-9]\d*$/.test(s)) throw new UsageError(`${name} は1以上の整数にしてください: ${s}`);
   return Number(s);
 }
 
+// 5-3・5-4: サブコマンドを決めて、サブコマンドごとの options で解析する
 export function parseCli(argv) {
   // -- より後ろは、オプションに見えても値として扱う
   const dashdash = argv.indexOf('--');
@@ -43,8 +45,7 @@ export function parseCli(argv) {
   }
   if (command === null) {
     if (first === '--version' || first === '-V') return { command: 'version' };
-    if (first === undefined) throw new UsageError('コマンドを指定してください（add, list, done）');
-    if (first === '--') throw new UsageError('コマンドを指定してください（add, list, done）');
+    if (first === undefined || first === '--') throw new UsageError('コマンドを指定してください（add, list, done）');
     throw new UsageError(`知らないオプションです: ${first}`);
   }
   if (!Object.hasOwn(COMMANDS, command)) {

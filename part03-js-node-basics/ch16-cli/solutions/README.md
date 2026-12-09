@@ -203,9 +203,22 @@ err 1
 
 ## 問題5 サブコマンドのある CLI の引数を解析する
 
-[parse-cli.mjs](parse-cli.mjs) の流れは次のとおりです。
+[parse-cli.mjs](parse-cli.mjs) を見てください。
 
-1. `--` より前だけを見て、`--help`・`-h` を探す。あればヘルプ（ほかの間違いより先）
+**5-1 `isValidDate`** の動き（`Date.UTC` は、無い日を繰り上げる）:
+
+| `s` | 取り出した年・月・日 | `new Date(Date.UTC(y, mo - 1, d))` | 読み直した年・月・日 | 結果 |
+| --- | --- | --- | --- | --- |
+| `'2026-11-05'` | 2026, 11, 5 | 2026-11-05 | 2026, 11, 5 | `true` |
+| `'2026-02-30'` | 2026, 2, 30 | 2026-03-02（2月は28日までなので、2日はみ出す） | 2026, 3, 2 | `false`（月と日が違う） |
+| `'2026-13-01'` | 2026, 13, 1 | 2027-01-01（13月は次の年の1月） | 2027, 1, 1 | `false` |
+| `'2026/11/05'` | （正規表現に合わない） | — | — | `false` |
+
+**5-2 `positiveInt`** は、形を正規表現で確かめてから `Number` にするだけです（下の「つまずきやすいところ」の2つ目）。
+
+**5-3・5-4 `parseCli`** の流れは次のとおりです。
+
+1. `--` より前だけを見、`--help`・`-h` を探す。あればヘルプ（ほかの間違いより先）
 2. 1つ目の引数が `-` で始まらなければサブコマンド。`Object.hasOwn(COMMANDS, command)` で確かめる
 3. サブコマンドごとの `options` で `parseArgs` する。`parseArgs` のエラーは `UsageError` に包み直す
 4. 値を確かめて（日付、整数、位置引数の数）、決まった形のオブジェクトを返す
@@ -228,6 +241,8 @@ const COMMANDS = {
 
 ## 問題6 「本当に消しますか？」と聞く関数
 
+[confirm.mjs](confirm.mjs) を見てください。**6-1 `parseAnswer`** は、`trim().toLowerCase()` してから、空なら既定の答え、`includes` で「はい」「いいえ」の配列にあれば `true`・`false`、どれでもなければ `null` を返します。`confirm` は、この `null` を「もう一度聞く」の合図に使います。
+
 ```js
 export async function confirm(message, { input = process.stdin, output = process.stderr, assumeYes = false, defaultAnswer = false, maxTries = 3 } = {}) {
   if (assumeYes) return true;
@@ -242,18 +257,18 @@ export async function confirm(message, { input = process.stdin, output = process
 }
 ```
 
-最初の版の何が足りなかったかを、テストの順に見ます。
+段階ごとに、何をしているかを見ます。
 
-| テスト | 最初の版 | 解答 |
+| 段階 | テスト | 解答でしていること |
 | --- | --- | --- |
-| はいの書き方いろいろ | `answer === 'y'` だけ | `trim().toLowerCase()` してから、`Set` で引く |
-| 何も打たずに Enter | `[y/N]` しか出さず、既定の答えも無い | `defaultAnswer` で `[Y/n]` と既定の答えを変える |
-| 分からない答え | 1回で終わる | `maxTries` 回まで聞き直す |
-| 答えずに入力が終わった | **止まったまま**（1秒のタイムアウトで失敗） | `rl` の `'close'` で `AbortController` を止め、`question` を AbortError で終わらせる |
-| assumeYes | 聞いてしまう | 最初に `return true` |
-| 端末ではない | パイプの `y` を答えとして読んでしまう | `input.isTTY` を見て、`NotInteractiveError` |
+| 6-2 | assumeYes | `createInterface` より前に `return true`。窓口を作ると入力を読み始めるので、何も触らないうちに返す |
+| 6-2 | 端末ではない | `input.isTTY` を見て、`NotInteractiveError`。パイプの `y` を答えとして読まない |
+| 6-3 | はい・いいえ・Return・分からない答え | `rl.question` の答えを `parseAnswer` に渡し、`null` なら `y か n で答えてください` と書いて、`maxTries` 回まで聞き直す |
+| 6-4 | 答えずに入力が終わった | `rl` の `'close'` で `AbortController` を止め、`question` を `AbortError` で終わらせて `false`。これが無いと**止まったまま**（テストでは1秒のタイムアウトで失敗） |
+| 6-4 | 続けて2回 | `finally` で `rl.close()` だけをする。`input` は閉じない |
+| 6-5 | （端末で確かめる） | `rl` の `'SIGINT'` で `cancelled = true` にしてから止め、`CancelledError` を投げる |
 
-**止まったままになる理由**: `readline/promises` の `question` は、`terminal` モードでないときに入力が終わっても、答えを待ち続けます（執筆時点の Node.js 26 で確かめました）。待っている Promise のほかに何もなくなるので、プロセスは終了コード 13（終わっていない top-level await）で終わるか、テストでは止まったままになります。端末で `Ctrl+D` や `Ctrl+C` を押したときは、執筆時点では `question` が `AbortError`（`Aborted with Ctrl+D`）で rejected になります。どちらの場合も、自分で `'close'` を受け取っておけば、確実に終われます。
+**止まったままになる理由**: `readline/promises` の `question` は、`terminal` モードでないときに入力が終わっても、答えを待ち続けます（執筆時点の Node.js 22・26 で確かめました。本文4.1節）。待っている Promise のほかに何もなくなるので、プロセスは終了コード 13（終わっていない top-level await）で終わるか、テストでは止まったままになります。端末で `Ctrl+D` や `Ctrl+C` を押したときは、執筆時点では `question` が `AbortError`（`Aborted with Ctrl+D`）で rejected になります。どちらの場合も、自分で `'close'` を受け取っておけば、確実に終われます。
 
 **`Ctrl+C` について**: `terminal` モードの `readline` は、端末を「生」のモード（raw mode）にして、1文字ずつ自分で読みます。そのため、`Ctrl+C` は OS のシグナル（SIGINT）にならず、`rl` の `'SIGINT'` イベントとして届きます。リスナーが無いと `rl` が閉じるだけなので、ここで `CancelledError`（`exitCode` 130）にして、呼んだ側が「止められた」と分かるようにします。`process.on('SIGINT')` では受け取れないことに注意してください。
 
@@ -275,7 +290,16 @@ $ echo $?
 
 ## 問題7 設定を重ねて読み込む
 
-[load-config.mjs](load-config.mjs) は、`set(key, value, source)` で値と出どころを一緒に記録しながら、弱い順に重ねます。
+[load-config.mjs](load-config.mjs) を見てください。7-1〜7-3 の小さな関数を、7-4 の `loadConfig` が組み合わせます。
+
+| 段階 | 関数 | 要点 |
+| --- | --- | --- |
+| 7-1 | `expandHome(p, home)` | `'~'` と `'~/'` で始まるものだけ。`'~bob/x'`（ほかの人のホーム）はシェルの機能なので扱わない |
+| 7-2 | `configFilePath({ env, home }, warnings)` | `envValue` で空の値を無いことにしてから、相対パスなら警告して無視する（XDG の決まり） |
+| 7-3 | `readConfigFile(file, required)` | 「読む」と「`JSON.parse`」を別の `try` にして、メッセージを分ける。`null`・配列・文字列・数を断る |
+| 7-4 | `loadConfig(…)` | 下のように `set` で重ねる |
+
+`loadConfig` は、`set(key, value, source)` で値と出どころを一緒に記録しながら、弱い順に重ねます。
 
 ```js
 const config = { dir: path.join(home, 'memos'), editor: 'vi', color: true };
