@@ -22,7 +22,7 @@
 > - 作るのは、新しいフォルダ `~/dev/bbs` です（1節で作ります）。自分のコードはここに書きます。
 > - 部品と完成例は、第17章でコピーした `~/dev/part04` の中にあります。1.1節では、そこから部品をコピーします。
 > - 完成例を動かしてみるときは、[solutions/README.md](solutions/README.md) のとおり `~/dev/bbs-example` にコピーしてから動かします。
-> - 一度に全部作ろうとせず、3.2節の順番で1つずつ作って、そのつどブラウザで確かめてください。
+> - 一度に全部作ろうとせず、3.2節の順番で1つずつ作って、そのつど4節の方法とブラウザで確かめてください。
 
 ## この成果物で身につくことを、後でどこで使うか
 
@@ -129,13 +129,15 @@ $ cp ~/dev/part03/project-memo-cli/solutions/src/atomic.mjs src/lib/
 
 ### 2.2 入力の決まり
 
-| 項目 | 決まり | 違うとき |
-| --- | --- | --- |
-| 名前 | 英数字と `_` で 3〜20 文字。前後の空白は取る。他の人と同じ名前は不可 | 422 で、入力した値と説明を入れたフォーム |
-| パスワード | 8〜100 文字 | 同上 |
-| 題名 | 前後の空白を取って 1 文字以上、100 文字以下 | 同上 |
-| 本文 | 空白だけは不可。2000 文字以下。改行は `\r\n` を `\n` にそろえて保存する | 同上 |
-| フォームのボディ | 16KB まで | 413 |
+| 項目 | 決まり | 違うとき | 完成例の説明の文 |
+| --- | --- | --- | --- |
+| 名前 | 英数字と `_` で 3〜20 文字。前後の空白は取る。他の人と同じ名前は不可 | 422 で、入力した値と説明を入れたフォーム | `名前は英数字と _ で 3〜20 文字にしてください`・`その名前は使われています` |
+| パスワード | 8〜100 文字 | 同上 | `パスワードは 8〜100 文字にしてください` |
+| 題名 | 前後の空白を取って 1 文字以上、100 文字以下 | 同上 | `題名は 1〜100 文字にしてください` |
+| 本文 | 空白だけは不可。2000 文字以下。改行は `\r\n` を `\n` にそろえて保存する | 同上 | `本文は 1〜2000 文字にしてください` |
+| フォームのボディ | 16KB まで | 413 | （第20章の `readBody` の JSON のまま） |
+
+説明の文はテストでは確かめないので、自分の言葉でかまいません。ログインの失敗の知らせは、完成例では `名前かパスワードが違います`、CSRF トークンが合わないときの 403 は `フォームが古いか、別のページから送られました。ページを開き直してください`、他の人の投稿を消そうとしたときの 403 は `自分の投稿だけを削除できます` です。
 
 文字の数は、`[...s].length`（絵文字も1文字）で数えます。
 
@@ -223,6 +225,8 @@ GET /api/threads/1
 6. ページ分け、JSON の API、CSS
 7. 完成例のテストを動かして、通らないところを直す
 
+段階ごとの仕様・確かめ方・ヒントは、4節にあります。
+
 ### 3.3 ファイルへの書き込みを、1つずつ順に
 
 2つのリクエストがほとんど同時に投稿すると、書き込みが2つ同時に始まります。それぞれが「その時点のデータ全体」を書くので、後から終わったほうが、先に終わったほうを上書きします。書いた中身が古いほうだと、投稿が1つ消えます。
@@ -239,6 +243,24 @@ GET /api/threads/1
 }
 ```
 
+**なぜ、これで消えないか**: 投稿A と投稿B がほとんど同時に来たとします。
+
+| 順番 | 起きること | `#queue` |
+| --- | --- | --- |
+| 1 | A の処理: 配列に A を足す → `#save()` で、その時点の中身（A 入り）を `json` にする → 書き込みを鎖の後ろにつなぐ | 「空 → A を書く」 |
+| 2 | A は `await` で待つ。その間に B の処理: 配列に B を足す → 中身（A と B 入り）を `json` にする → 鎖の後ろにつなぐ | 「空 → A を書く → A+B を書く」 |
+| 3 | A を書き終えたら、次に A+B を書く。最後にファイルにあるのは A+B | |
+
+鎖が無いと、2つの `writeFileAtomic` が同時に動き、遅く終わったほう（A だけの中身かもしれない）が残ることがあります。
+
+| 書き方 | 何をするか | 例 → 結果 |
+| --- | --- | --- |
+| `Promise.resolve()` | すぐ終わる Promise。鎖の最初の輪 | |
+| `p.then(() => 仕事())` | `p` が終わってから `仕事()` を始める Promise を返す（第12章） | 前の書き込みの後に、次の書き込み |
+| `job.catch(() => {})` | 失敗しても「終わった」ことにする Promise。鎖を切らないために `#queue` にはこちらを入れる | 1回の書き込みの失敗で、後の書き込みが全部止まらない |
+| `return job` | 呼んだ側は `await store.addPost(…)` で、自分の書き込みが終わる（失敗なら例外）まで待つ | 303 は書き終えてから |
+| `#名前` のフィールド・メソッド | クラスの外から使えないもの（第11章5.2節） | `this.#save()` |
+
 「名前がまだ使われていないか確かめる → ユーザーを足す」の間に `await` を挟むと、同じ名前のユーザーが2人できることがあります。確かめと追加は、`await` を挟まずに続けて行います（データベースでは「一意制約」で守ります。第6部 第30章）。
 
 ### 3.4 エラーの画面
@@ -249,7 +271,358 @@ GET /api/threads/1
 
 「ログインしているか」（**認証**、だれなのか）と、「この人がこの操作をしてよいか」（**認可**）は別のものです。投稿の削除では、ログインしているかを確かめた後に、「投稿を書いた人と、ログインしている人が同じか」を確かめます。認可の確かめを忘れると、ログインさえしていれば、他の人の投稿を消せてしまいます。第10部 第51章でくわしく扱います。
 
-## 4. 確かめ方
+## 4. 段階ごとの仕様とヒント
+
+3.2節の順番の段階ごとに、作るもの・確かめ方・ヒントをまとめます。テストは段階ごとに一部だけ動かせます。最初に、完成例のテストを自分のフォルダにコピーしておきます（5節と同じもの）。
+
+```sh
+$ cd ~/dev/bbs
+$ cp ~/dev/part04/project-bbs/solutions/test/bbs.test.mjs test/
+$ node --test --test-name-pattern='^一覧(:|を)' test/bbs.test.mjs   # 段階1 のテストだけ
+```
+
+- `--test-name-pattern='…'` は、名前が合うテストだけを動かします（第2部 第7章）。中は正規表現で、`^` は「名前の頭」、`(:|を)` は「`:` か `を`」です（第3部 第11章10節）。
+- テストは `src/server.mjs` を別のプロセスで起動します（127.0.0.1:9231、データは一時フォルダ）。`npm start` の掲示板とはぶつかりません。
+- テストは、HTML の中の `name="csrf" value="…"`（この順の属性）で CSRF トークンを探します。フォームの隠し欄は、`<input type="hidden" name="csrf" value="…">` の形にしてください。
+
+| 段階 | 作るもの | 動かすテスト（`--test-name-pattern`） | テストの数 |
+| --- | --- | --- | --- |
+| 1 | `server.mjs`・`app.mjs` の骨組み、ヘッダ | `^一覧(:\|を)` | 2 |
+| 2 | `store.mjs`（メモリだけ） | （テストの代わりに `check-store.mjs`） | — |
+| 3 | 登録・ログイン・ログアウト | `^(登録\|CSRF\|ログイン・)` | 4 |
+| 4 | スレッド・返信・削除・422・404・413 | `^(ログインして\|スレッド\|入力\|ログインせず\|投稿\|無い\|大きすぎ)` | 7 |
+| 5 | ファイルに保存 | `^データ` | 1 |
+| 6 | ページ分け・JSON の API・CSS | `^(静的\|JSON\|一覧のページ)` | 3 |
+
+### 4.1 段階1: 起動して、一覧の骨組みを返す
+
+| 確かめること | 期待 |
+| --- | --- |
+| `npm start` | `http://127.0.0.1:9230/ で待っています…` と出て、止まらずに待つ |
+| `curl -i http://127.0.0.1:9230/` | `200`、`Content-Type: text/html; charset=utf-8`、`Content-Security-Policy`・`X-Content-Type-Options: nosniff`・`Referrer-Policy: same-origin`、本文に `<meta charset="utf-8">` と「まだスレッドはありません」 |
+| 同じ curl の応答 | `Set-Cookie` が**無い**（見るだけの客にセッションを作らない） |
+| `Ctrl+C` | 「SIGINT を受け取りました。止めます」のように出て、終わる |
+
+| 書き方 | 何をするか | 例 → 結果 |
+| --- | --- | --- |
+| `Number(process.env.PORT ?? 9230)` | 環境変数があればそれ、無ければ既定。環境変数は文字列なので数にする | `PORT=9300` → `9300` |
+| `path.resolve(process.env.DATA_DIR ?? 'data')` | 打ったフォルダから見た絶対パスにする（第15章） | `~/dev/bbs` で → `/Users/alice/dev/bbs/data` |
+| `path.join(import.meta.dirname, '..', 'public')` | このファイル（`src/`）から見た `public/` | どこで起動しても同じ場所 |
+| `for (const [k, v] of Object.entries(ヘッダの表)) res.setHeader(k, v)` | 表のヘッダをまとめて付ける | 3つのヘッダ |
+| `withSession(createApp(handler), sessions)` | 第22章の `withSession` で、第17章の `createApp` を包む | `req.session` が使える |
+
+ヒント1（使うもの）: 第17章の `createApp`・`sendHtml`・グレースフルシャットダウン（7節）、第18章の `Router`、第21章の `html` タグ、第22章の `SessionStore`・`withSession`。上の表。
+
+ヒント2（手順）:
+
+1. `src/server.mjs`: 環境変数を読み、`new SessionStore({ ttlMs })` と `createBbsApp({ sessions, publicDir })` を作って `listen` する。SIGINT・SIGTERM で `server.close()`。
+2. `src/app.mjs`: `createBbsApp` の中で `new Router().get('/', …)` を作り、`handler` でヘッダを付けてから `router.handle(req, res)`。最後に `withSession(createApp(handler), sessions)` を返す。
+3. `src/views.mjs`: `layout({ title, body })` を `html` タグで書き、`<meta charset="utf-8">` を入れる。
+4. `GET /` は `` sendHtml(res, 200, String(views.layout({ title: 'スレッドの一覧', body: html`<p>まだスレッドはありません</p>` }))) ``。`req.session` には何も入れない（入れると Cookie が送られる）。
+
+ヒント3（骨組み）:
+
+```js
+// src/app.mjs
+const SECURITY_HEADERS = { 'Content-Security-Policy': "default-src 'self'; …", 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'same-origin' };
+
+export function createBbsApp({ store, sessions, publicDir }) {
+  const router = new Router().get('/', (req, res) => {
+    sendHtml(res, 200, String(views.layout({ title: 'スレッドの一覧', body: /* ? */ })));
+  });
+
+  async function handler(req, res) {
+    for (const [k, v] of Object.entries(SECURITY_HEADERS)) /* ? */;
+    await router.handle(req, res);
+  }
+  return withSession(createApp(handler), sessions);
+}
+```
+
+### 4.2 段階2: データの置き場所 Store（まずメモリだけ）
+
+`Store` は、ユーザー・スレッド・投稿を持つクラスです。最初は配列に入れるだけにし、段階5でファイルに書くようにします。完成例のメソッドは次のとおりです（同じ名前にしておくと、ヒントや完成例と見比べやすくなります）。
+
+| メソッド | 引数 | 戻り値 | 決まり |
+| --- | --- | --- | --- |
+| `Store.open(dir, { now })`（`static async`） | データのフォルダ、時刻を返す関数（既定 `() => new Date()`） | `Store` | 段階2では、空のデータで作るだけ |
+| `addUser({ name, salt, hash })` | | 足したユーザー（`id`・`createdAt` つき）。同じ名前があれば `null` | 確かめと追加の間に `await` を挟まない |
+| `findUserByName(name)`・`findUser(id)` | | ユーザーか `null` | |
+| `addThread({ userId, title, body })` | | `{ thread, post }` | スレッドと最初の投稿を作る。`updatedAt` = `createdAt` |
+| `addPost({ threadId, userId, body })` | | 投稿か、スレッドが無ければ `null` | スレッドの `updatedAt` を投稿の時刻にする |
+| `deletePost(id)` | | 投稿か `null` | `deleted: true`、`body: ''`（投稿は残す） |
+| `getPost(id)` | | 投稿か `null` | |
+| `listThreads()` | | スレッドの配列（`author`・`postCount` つき） | `updatedAt` の新しい順。同じなら `id` の大きい順 |
+| `getThread(id)` | | スレッド（`author`・`postCount`・`posts` つき）か `null` | `posts` は古い順、各投稿に `author` |
+
+時刻は `now().toISOString()`（`'2026-12-01T00:00:00.000Z'` の形）で入れます。この形の文字列は、文字の順に並べると時刻の順になるので、`localeCompare` で比べられます。
+
+**確かめ方**: `~/dev/bbs` に `check-store.mjs` を作って動かします（段階5の後も、同じ結果になります）。
+
+```js
+// 段階2の確かめ: node check-store.mjs
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { Store } from './src/store.mjs';
+
+const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'bbs-check-'));
+const store = await Store.open(dir, { now: () => new Date('2026-12-01T00:00:00Z') });
+
+const alice = await store.addUser({ name: 'alice', salt: 's', hash: 'h' });
+console.log('1:', alice);
+console.log('2:', await store.addUser({ name: 'alice', salt: 's', hash: 'h' }));
+
+const { thread, post } = await store.addThread({ userId: alice.id, title: '最初のスレッド', body: 'こんにちは' });
+await store.addPost({ threadId: thread.id, userId: alice.id, body: '返信です' });
+await store.deletePost(post.id);
+
+console.log('3:', store.listThreads().map((t) => [t.id, t.title, t.author, t.postCount]));
+console.log('4:', store.getThread(thread.id).posts.map((p) => [p.id, p.author, p.body, p.deleted]));
+console.log('5:', store.getThread(99), await store.addPost({ threadId: 99, userId: alice.id, body: 'x' }));
+
+await fs.rm(dir, { recursive: true });
+```
+
+```sh
+$ node check-store.mjs
+1: {
+  id: 1,
+  name: 'alice',
+  salt: 's',
+  hash: 'h',
+  createdAt: '2026-12-01T00:00:00.000Z'
+}
+2: null
+3: [ [ 1, '最初のスレッド', 'alice', 2 ] ]
+4: [ [ 1, 'alice', '', true ], [ 2, 'alice', '返信です', false ] ]
+5: null null
+```
+
+**なぜこの出力になるか**:
+
+- 1・2: 1回目の `alice` は足され、`id` は 1。2回目は同じ名前があるので `null` です。
+- 3: スレッドは1つで、投稿は最初の投稿と返信の2つ（消した投稿も数に入ります）。
+- 4: 消した投稿（id 1）は、本文が `''`、`deleted` が `true` で残っています。返信（id 2）はそのままです。
+- 5: id 99 のスレッドは無いので、どちらも `null` です。
+- `mkdtemp` は、一時フォルダの中に、名前の重ならないフォルダを作ります（第15章）。最後に `rm` で消しています。
+
+| 書き方 | 何をするか | 例 → 結果 |
+| --- | --- | --- |
+| `static async open(…)` | `new` の代わりに呼ぶ、作るための関数。中で `await` できる（段階5でファイルを読む） | `await Store.open(dir)` |
+| `this.#data.nextId[kind]++` | 今の番号を返してから 1 増やす | 1 回目 `1`、2 回目 `2` |
+| `arr.find((x) => …) ?? null` | 見つからなければ `undefined` なので、`null` にそろえる | |
+| `arr.filter(…).length` | 条件に合う数 | 投稿の数 |
+| `{ ...t, author }` | `t` をコピーして `author` を足す（第11章6.2節）。元のデータは変えない | |
+| `b.updatedAt.localeCompare(a.updatedAt) \|\| b.id - a.id` | 新しい順、同じなら id の大きい順（第11章7.2節） | |
+
+ヒント1（使うもの）: 上の2つの表、`find`・`filter`・`map`・`sort`（第11章7節）、`toISOString`（第11章1.7節）。
+
+ヒント2（手順）:
+
+1. `const EMPTY = () => ({ nextId: { user: 1, thread: 1, post: 1 }, users: [], threads: [], posts: [] });` を作る。
+2. コンストラクタで `#data`・`#now` を持つ。`open` は `return new Store(dir, EMPTY(), now)`。
+3. `#id(kind)` と `#stamp()`（`this.#now().toISOString()`）の小さなメソッドを作る。
+4. 足すメソッドは「オブジェクトを作る → `push` する → 返す」。`async` にしておく（段階5で `await this.#save()` を足す）。
+5. `listThreads`・`getThread` は、`author` と `postCount` を足した**コピー**を返す。
+
+ヒント3（骨組み）:
+
+```js
+export class Store {
+  #data;
+  #now;
+  constructor(dir, data, now) {
+    this.#data = data;
+    this.#now = now;
+  }
+  static async open(dir, { now = () => new Date() } = {}) {
+    return new Store(dir, EMPTY(), now);
+  }
+  #id(kind) {
+    return this.#data.nextId[kind]++;
+  }
+  async addUser({ name, salt, hash }) {
+    if (this.findUserByName(name)) return null;
+    const user = { id: this.#id('user'), name, salt, hash, createdAt: /* ? */ };
+    this.#data.users.push(user);
+    return user;
+  }
+  listThreads() {
+    return this.#data.threads
+      .map((t) => ({ ...t, author: /* ? */, postCount: /* ? */ }))
+      .sort((a, b) => /* ? */);
+  }
+  // findUserByName・findUser・addThread・addPost・deletePost・getPost・getThread も同じように
+}
+```
+
+### 4.3 段階3: 登録・ログイン・ログアウト
+
+| リクエスト | 成功 | 失敗 |
+| --- | --- | --- |
+| `GET /signup`・`GET /login` | 200 のフォーム（`name`・`password`・隠し欄の `csrf`）。このときセッションを作る | |
+| `POST /signup` | 303 → `/`。ID を作り直し、`req.session.userId` を入れる。一覧に名前と「ログアウト」 | CSRF が違う → 403。名前・パスワードの間違い、同じ名前 → 422 で、入力した名前と説明を入れたフォーム |
+| `POST /login` | 303 → `/`。ID を作り直す | 名前が無い・パスワードが違う → どちらも 303 → `/login`、知らせ「名前かパスワードが違います」 |
+| `POST /logout` | 303 → `/`。セッションをサーバからも消す（その ID ではもうログインしていない） | CSRF が違う → 403 |
+
+| 書き方 | 何をするか | 例 → 結果 |
+| --- | --- | --- |
+| `promisify(crypto.scrypt)` | コールバックの `scrypt` を Promise を返す関数にする（第12章） | `await scrypt(password, salt, 32)` → 32 バイトの Buffer |
+| `hashPassword(password)` | salt（16 バイトの乱数）とハッシュを、base64url の文字列で返す（JSON に入れるため） | `{ salt: 'Zx…', hash: 'k3…' }` |
+| `verifyPassword(user, password)` | 保存した salt で計算し直して `timingSafeEqual` で比べる。`user` が `null` でもダミーで同じだけ計算して `false` | 第22章6.1・6.4節 |
+| `req.session.csrf ??= newSessionId()` | 無いときだけ作って入れ、値を返す（`??=` は「`null`・`undefined` なら入れる」） | 2回目は同じ値 |
+| `Buffer.from(s, 'base64url')` | base64url の文字列を Buffer に戻す | |
+
+ヒント1（使うもの）: 第22章の `withSession`（`req.regenerateSession()`・`req.destroySession()`）、問題3の CSRF の考え方、本文6節と `samples/login-demo.mjs`、第20章の `readForm`、上の表。
+
+ヒント2（手順）:
+
+1. `src/auth.mjs` に `hashPassword`・`verifyPassword` を書く。
+2. `src/validate.mjs` に `validateSignup({ name, password })` を書く。間違いがあれば `{ name: '説明', password: '説明' }` のように項目ごとの説明を返し、無ければ `{}`。
+3. `app.mjs` に `csrfToken(req)`（上の表の `??=`）と、`readPostForm(req)`（`readForm` してから CSRF を確かめ、違えば `HttpError(403, …)`）を書く。
+4. `POST /signup`: 入力を確かめる → `hashPassword` → `store.addUser`（`null` なら「その名前は使われています」）→ `req.regenerateSession()` → `req.session.userId = user.id` → 303。
+5. `POST /login`: `store.findUserByName` → `verifyPassword(user, password)` が `false` なら知らせを入れて 303 → `/login`。正しければ `regenerateSession` して 303 → `/`。
+6. `layout` に、ログインしていれば名前とログアウトのボタン（フォームと隠し欄）を出す。
+
+ヒント3（骨組み）:
+
+```js
+.post('/login', async (req, res) => {
+  const form = await readPostForm(req);
+  const user = store.findUserByName((form.get('name') ?? '').trim());
+  if (!(await verifyPassword(user, form.get('password') ?? ''))) {
+    req.session.flash = /* ? */;
+    return redirect(res, '/login', 303);
+  }
+  /* ? ID を作り直す */
+  req.session.userId = user.id;
+  redirect(res, '/', 303);
+})
+```
+
+### 4.4 段階4: スレッド・返信・削除
+
+| リクエスト | 成功 | 失敗 |
+| --- | --- | --- |
+| `GET /threads/new` | 200 のフォーム（`title`・`body`） | ログインしていない → 303 → `/login` |
+| `POST /threads` | 303 → `/threads/:id` | ログインしていない → 303 → `/login`。入力の間違い → 422 で、入力した値（`value="題名だけ"` など）と説明 |
+| `GET /threads/:id` | 200。投稿を古い順に、各投稿に `id="post-投稿のid"`。題名・本文はエスケープ、本文の改行は `\n` | 無い・`abc` → 404 |
+| `POST /threads/:id/posts` | 303 → `/threads/:id#post-:postId` | 上と同じ |
+| `POST /posts/:id/delete` | 303 → `/threads/:id`。その投稿は「この投稿は削除されました」 | 他の人の投稿 → 403。無い → 404 |
+| 16KB より大きいフォーム | | 413 |
+
+| 書き方 | 何をするか | 例 → 結果 |
+| --- | --- | --- |
+| `/^[1-9][0-9]{0,9}$/.test(s) ? Number(s) : null` | id として正しい数の文字だけを数にする（`01`・`1e3`・`abc` は `null`） | `'12'` → `12` |
+| `s.replace(/\r\n?/g, '\n')` | `\r\n` と `\r` を `\n` にそろえる（第11章10.5節） | `'a\r\nb'` → `'a\nb'` |
+| `[...s].length` | 文字の数（絵文字も1文字。第11章1.6節） | |
+| `throw new HttpError(403, '…')` | ハンドラの途中で、そのステータスの応答にする（第17章） | |
+| `Object.keys(errors).length > 0` | 説明が1つでもあるか | |
+
+ヒント1（使うもの）: 第18章の `Router` の `:id`、第20章の `readForm(req, { limit })`、第21章の `html` タグ（エスケープは自動）、2.2節の表、3.4節（エラーの画面）、3.5節（認可）、上の表。
+
+ヒント2（手順）:
+
+1. `requireUser(req)`: ログインしていなければ `HttpError(401, …)` を投げ、していればユーザーを返す。`handler` の `catch` で、401 なら知らせを入れて 303 → `/login` にする（3.4節）。
+2. `findThread(id)`: id を数にして `store.getThread`。無ければ `HttpError(404, …)`。
+3. `POST /threads`: `readPostForm` → `requireUser` → 題名は `trim()`、本文は改行をそろえる → `validateThread` → 間違いがあれば 422 でフォームを返す → `store.addThread` → 303。
+4. 削除: `readPostForm` → `requireUser` → `store.getPost` が無ければ 404 → **`post.userId !== user.id` なら 403** → `store.deletePost` → 303。
+5. `threadPage` では、`post.deleted` なら本文の代わりに「この投稿は削除されました」を出す。本文の改行は、CSS の `white-space: pre-wrap`（`public/style.css` に `.post .body { white-space: pre-wrap; }`）で見せる。`<br>` を作らない。`style="…"` の属性は、2.5節の CSP が止めるので使わない。
+
+ヒント3（骨組み）:
+
+```js
+.post('/posts/:id/delete', async (req, res, { id }) => {
+  await readPostForm(req);
+  const user = requireUser(req);
+  const post = toId(id) && store.getPost(toId(id));
+  if (!post) throw new HttpError(404, 'その投稿はありません');
+  if (/* ? 自分の投稿でない */) throw new HttpError(403, '自分の投稿だけを削除できます');
+  await store.deletePost(post.id);
+  redirect(res, /* ? */, 303);
+})
+```
+
+### 4.5 段階5: ファイルに保存する
+
+| 確かめること | 期待 |
+| --- | --- |
+| 投稿してからサーバを止めて、もう一度 `npm start` | 投稿が残っている。ログインはやり直し（セッションはメモリ） |
+| `cat data/bbs.json` | `users`・`threads`・`posts` が入った JSON。パスワードそのものは無い（salt とハッシュだけ） |
+| 中身が壊れた `bbs.json` で起動 | 例外で止まる（黙って空にすると、データが消える） |
+
+| 書き方 | 何をするか |
+| --- | --- |
+| `fs.mkdir(dir, { recursive: true })` | フォルダを作る。もうあってもエラーにしない（第15章） |
+| `JSON.parse(await fs.readFile(file, 'utf8'))` と `err.code === 'ENOENT'` | 読む。ファイルが無いときだけ空で始める（第15章） |
+| `writeFileAtomic(file, json)` | 一時ファイルに書いてから名前を変える、壊れない書き込み（第15章 練習問題5） |
+| 3.3節の `#save()` | 書き込みを1つずつ順に |
+
+ヒント1（使うもの）: 3.3節のコードと表、第15章の `fs/promises` とエラーの code、`writeFileAtomic`。
+
+ヒント2（手順）:
+
+1. `open` で `bbs.json` を読む。`ENOENT` なら空、それ以外の例外はそのまま投げる。
+2. 3.3節の `#save()` をクラスに入れる。
+3. データを変えるメソッド（`addUser`・`addThread`・`addPost`・`deletePost`）の最後、`return` の前に `await this.#save();` を足す。データを変えてから `#save()` を呼ぶまでの間に、`await` を入れない。
+4. `node check-store.mjs` が段階2と同じ結果になることを確かめてから、テスト（`^データ`）を動かす。
+
+ヒント3（骨組み）:
+
+```js
+static async open(dir, { now = () => new Date() } = {}) {
+  await fs.mkdir(dir, { recursive: true });
+  const file = path.join(dir, 'bbs.json');
+  let data;
+  try {
+    data = JSON.parse(await fs.readFile(file, 'utf8'));
+  } catch (err) {
+    if (/* ? 無いのではない */) throw err;
+    data = EMPTY();
+  }
+  return new Store(file, data, now);
+}
+```
+
+### 4.6 段階6: ページ分け・JSON の API・CSS
+
+| リクエスト | 期待 |
+| --- | --- |
+| `GET /?page=2` | 21 件目から 40 件目。「前へ」「次へ」のリンク |
+| `GET /api/threads` | 2.7節の形の配列（`Content-Type: application/json`） |
+| `GET /api/threads/1` | 2.7節の形。消した投稿の `body` は `null`。`salt`・`hash` は出さない |
+| `GET /static/style.css` | 200、`text/css`。`/static/../package.json` は 404 |
+
+| 書き方 | 何をするか | 例 → 結果 |
+| --- | --- | --- |
+| `paginate(配列, { page, perPage })` | 第21章 練習問題6。そのページの分と、ページの数 | |
+| `arr.map(({ id, title, … }) => ({ id, title, … }))` | 出す項目だけを取り出す（分割代入。第11章6.1節）。出さない項目は書かない | パスワードのハッシュを出さない |
+| `serveStatic(path.resolve(publicDir), { mount: '/static' })` | 第19章。`..` で外に出られない | |
+| `new Intl.DateTimeFormat('ja-JP', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Tokyo' }).format(new Date(iso))` | ISO の時刻を、日本の時刻の読みやすい形にする | `'2026-12-01T00:00:00.000Z'` → `'2026/12/01 9:00'` |
+
+ヒント1（使うもの）: 第21章の `paginate`・`pagination`、第17章の `sendJson`、第19章の `serveStatic`、上の表。
+
+ヒント2（手順）:
+
+1. 一覧は `paginate(store.listThreads(), { page: req.query.get('page') ?? 1, perPage: 20 })` の結果を `threadListPage` に渡す。
+2. API は、2.7節に書いてある項目だけを、新しいオブジェクトに入れ直して `sendJson` する（`...t` でまるごと出さない）。
+3. `/static/*` は `serveStatic` に任せる。`public/style.css` を書く。
+4. 最後に `npm test` で 17 個すべてを動かす。
+
+ヒント3（骨組み）:
+
+```js
+.get('/api/threads/:id', (req, res, { id }) => {
+  const t = findThread(id);
+  sendJson(res, 200, {
+    id: t.id, title: t.title, author: t.author, createdAt: t.createdAt, updatedAt: t.updatedAt,
+    posts: t.posts.map((p) => ({ id: p.id, author: p.author, body: /* ? 消していれば null */, deleted: p.deleted, createdAt: p.createdAt })),
+  });
+})
+```
+
+## 5. 確かめ方
 
 完成例のテストをコピーして、自分の掲示板に対して動かします。テストは、サーバを別のプロセスで起動し（`127.0.0.1:9231`、データは一時フォルダ）、HTTP だけで確かめます。中の作りが完成例と違っていても、2節の要件を満たしていれば通ります。
 
@@ -260,7 +633,7 @@ $ npm test
 
 完成例は 17 個のテストがすべて通ります。テストが確かめていないこと（見た目、使いやすさ、同時に書き込んだときに消えないか）は、ブラウザで使って確かめてください。2つのブラウザ（または通常のウィンドウとシークレットウィンドウ）で、別の人として登録して、返信し合ってみると良いでしょう。
 
-## 5. もっとやるなら
+## 6. もっとやるなら
 
 - 投稿を編集できるようにする（自分の投稿だけ。編集した時刻も表示する）
 - 題名で検索する（`?q=`。ページのリンクに `q` を残す。第21章 練習問題6）
@@ -268,7 +641,7 @@ $ npm test
 - セッションをファイルに保存して、サーバを起動し直してもログインしたままにする
 - 第21章 練習問題7のテンプレートエンジンで、画面を `views/*.html` のファイルに分ける
 
-## 6. Flask で作るなら
+## 7. Flask で作るなら
 
 Flask なら、`@app.route` と `render_template`、`session`、`flash`、Flask-WTF（CSRF）、`werkzeug.security`（パスワード）で、同じものが短く書けます。第4部で自分で作ったのは、まさにその「短く書ける」部分の中身です。
 
