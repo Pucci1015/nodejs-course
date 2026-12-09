@@ -9,7 +9,7 @@ import path from 'node:path';
 const modulePath = path.resolve(import.meta.dirname, process.env.MODULE ?? './lru.mjs');
 const { LRUCache } = await import(pathToFileURL(modulePath).href);
 
-test('set と get', () => {
+test('11-1 set と get', () => {
   const c = new LRUCache(2);
   assert.equal(c.set('a', 1), c, 'set は this を返す（つなげて書ける）');
   assert.equal(c.get('a'), 1);
@@ -17,7 +17,7 @@ test('set と get', () => {
   assert.equal(c.size, 1);
 });
 
-test('容量を超えると、いちばん長く使われていないものを捨てる', () => {
+test('11-2 容量を超えると、いちばん長く使われていないものを捨てる', () => {
   const c = new LRUCache(2);
   c.set('a', 1).set('b', 2);
   c.get('a'); // a を使った → いちばん古いのは b
@@ -28,14 +28,14 @@ test('容量を超えると、いちばん長く使われていないものを�
   assert.equal(c.size, 2);
 });
 
-test('既にあるキーを set すると、値を変え、最近使ったことにする', () => {
+test('11-2 既にあるキーを set すると、値を変え、最近使ったことにする', () => {
   const c = new LRUCache(2);
   c.set('a', 1).set('b', 2).set('a', 10).set('c', 3);
   assert.equal(c.get('a'), 10);
   assert.equal(c.has('b'), false);
 });
 
-test('has と peek は「使った」ことにしない', () => {
+test('11-2 has と peek は「使った」ことにしない', () => {
   const c = new LRUCache(2);
   c.set('a', 1).set('b', 2);
   assert.equal(c.has('a'), true);
@@ -44,7 +44,7 @@ test('has と peek は「使った」ことにしない', () => {
   assert.equal(c.has('a'), false);
 });
 
-test('キーには文字列以外も使える（オブジェクトは同じ参照のときだけ同じキー）', () => {
+test('11-1 キーには文字列以外も使える（オブジェクトは同じ参照のときだけ同じキー）', () => {
   const c = new LRUCache(3);
   const key = { id: 1 };
   c.set(key, 'obj').set(1, 'number').set('1', 'string');
@@ -54,13 +54,13 @@ test('キーには文字列以外も使える（オブジェクトは同じ参�
   assert.equal(c.get('1'), 'string');
 });
 
-test('値が undefined でも、has は true', () => {
+test('11-1 値が undefined でも、has は true', () => {
   const c = new LRUCache(1);
   c.set('a', undefined);
   assert.equal(c.has('a'), true);
 });
 
-test('delete と clear', () => {
+test('11-1 delete と clear', () => {
   const c = new LRUCache(3);
   c.set('a', 1).set('b', 2);
   assert.equal(c.delete('a'), true);
@@ -70,7 +70,7 @@ test('delete と clear', () => {
   assert.equal(c.size, 0);
 });
 
-test('onEvict: 容量を超えて捨てたときだけ、キーと値を渡して呼ぶ（delete・clear・上書きでは呼ばない）', () => {
+test('11-3 onEvict: 容量を超えて捨てたときだけ、キーと値を渡して呼ぶ（delete・clear・上書きでは呼ばない）', () => {
   const evicted = [];
   const c = new LRUCache(2, { onEvict: (key, value) => evicted.push([key, value]) });
   c.set('a', 1).set('b', 2).set('a', 100);
@@ -80,7 +80,7 @@ test('onEvict: 容量を超えて捨てたときだけ、キーと値を渡し�
   assert.deepEqual(evicted, [['a', 100]]);
 });
 
-test('for...of で [キー, 値] を、最近使った順に取り出せる', () => {
+test('11-4 for...of で [キー, 値] を、最近使った順に取り出せる', () => {
   const c = new LRUCache(3);
   c.set('a', 1).set('b', 2).set('c', 3);
   c.get('a');
@@ -88,21 +88,21 @@ test('for...of で [キー, 値] を、最近使った順に取り出せる', ()
   assert.deepEqual([...c.keys()], ['a', 'c', 'b']);
 });
 
-test('中身はクラスの外から見えない（# のフィールドを使う）', () => {
+test('11-1 中身はクラスの外から見えない（# のフィールドを使う）', () => {
   const c = new LRUCache(2);
   c.set('a', 1);
   assert.deepEqual(Object.keys(c), []);
   assert.equal(JSON.stringify(c), '{}');
 });
 
-test('容量は1以上の整数。そうでなければ RangeError', () => {
+test('11-1 容量は1以上の整数。そうでなければ RangeError', () => {
   for (const bad of [0, -1, 1.5, NaN, '2', undefined]) {
     assert.throws(() => new LRUCache(bad), RangeError, String(bad));
   }
   assert.doesNotThrow(() => new LRUCache(Infinity));
 });
 
-test('2つのキャッシュは、中身を共有しない', () => {
+test('11-1 2つのキャッシュは、中身を共有しない', () => {
   const a = new LRUCache(2);
   const b = new LRUCache(2);
   a.set('x', 1);

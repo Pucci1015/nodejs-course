@@ -9,50 +9,50 @@ import path from 'node:path';
 const modulePath = path.resolve(import.meta.dirname, process.env.MODULE ?? './regex-basics.mjs');
 const { isPositiveInt, isPostalCode, parseTime, words } = await import(pathToFileURL(modulePath).href);
 
-test('isPositiveInt: 1以上の整数だけ true', () => {
+test('5-1 isPositiveInt: 1以上の整数だけ true', () => {
   for (const ok of ['1', '9', '10', '2026', '100000']) assert.equal(isPositiveInt(ok), true, `'${ok}' は true`);
 });
 
-test('isPositiveInt: 0・先頭の 0・数字以外・前後の余計な文字は false', () => {
+test('5-1 isPositiveInt: 0・先頭の 0・数字以外・前後の余計な文字は false', () => {
   for (const ng of ['', '0', '007', '-1', '1.5', '1e2', ' 3', '3 ', '12a', 'a12']) {
     assert.equal(isPositiveInt(ng), false, `'${ng}' は false`);
   }
 });
 
-test('isPostalCode: ハイフンがあってもなくてもよい', () => {
+test('5-2 isPostalCode: ハイフンがあってもなくてもよい', () => {
   assert.equal(isPostalCode('123-4567'), true);
   assert.equal(isPostalCode('1234567'), true);
 });
 
-test('isPostalCode: 桁が違う・ハイフンの位置が違う・余計な文字は false', () => {
+test('5-2 isPostalCode: 桁が違う・ハイフンの位置が違う・余計な文字は false', () => {
   for (const ng of ['', '12-34567', '1234-567', '123-456', '123--4567', '12345678', '〒123-4567', '123-4567 ', 'abc-defg']) {
     assert.equal(isPostalCode(ng), false, `'${ng}' は false`);
   }
 });
 
-test('parseTime: 数にした hour と minute を返す', () => {
+test('5-3 parseTime: 数にした hour と minute を返す', () => {
   assert.deepEqual(parseTime('09:05'), { hour: 9, minute: 5 });
   assert.deepEqual(parseTime('00:00'), { hour: 0, minute: 0 });
   assert.deepEqual(parseTime('23:59'), { hour: 23, minute: 59 });
 });
 
-test('parseTime: 形が違えば null', () => {
+test('5-3 parseTime: 形が違えば null', () => {
   for (const ng of ['', '9:05', '09:5', '0905', '09-05', '09:05:00', ' 09:05', '09:05 ', 'ab:cd']) {
     assert.equal(parseTime(ng), null, `'${ng}' は null`);
   }
 });
 
-test('parseTime: 範囲の外（24時・60分）も null', () => {
+test('5-3 parseTime: 範囲の外（24時・60分）も null', () => {
   assert.equal(parseTime('24:00'), null);
   assert.equal(parseTime('12:60'), null);
   assert.equal(parseTime('99:99'), null);
 });
 
-test('words: いくつ続いても1つの区切りにする', () => {
+test('5-4 words: いくつ続いても1つの区切りにする', () => {
   assert.deepEqual(words('牛乳  パン\t卵\nバター'), ['牛乳', 'パン', '卵', 'バター']);
 });
 
-test('words: 前後の空白は無視し、空なら空の配列', () => {
+test('5-4 words: 前後の空白は無視し、空なら空の配列', () => {
   assert.deepEqual(words('  a b  '), ['a', 'b']);
   assert.deepEqual(words(''), []);
   assert.deepEqual(words('   '), []);

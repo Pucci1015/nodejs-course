@@ -38,6 +38,9 @@ JavaScript の基本（変数、関数、if、for、配列、オブジェクト�
 | `this` と `bind`（4節） | イベントやコールバックにメソッドを渡すとき（第15章の EventEmitter、第8部） |
 | クラスと `#private`（5節） | 第4部の `HttpError`、第5部のサービスの層 |
 | 分割代入・スプレッド・`??`（6節） | 第4部・第5部で設定やリクエストのボディを扱うとき。第8部の state の更新 |
+| 関数を返す関数・`setTimeout`（3.5節） | 第12章のタイマー、第5部のミドルウェア、第8部のフォームの入力を待ってから保存 |
+| ジェネレータと `Symbol.iterator`（5.4節） | 第15章の Stream を `for await` で読む |
+| `Map`・`Set`（7.4節） | 第4部のセッションの保存場所、第6部のキャッシュ |
 | 配列のメソッド（7節） | 一覧を絞り込む・並べる・集計するすべての場面（第5部 第25章の API など） |
 | 参照とコピー（8節） | 第8部の React の state（コピーし忘れると画面が更新されない） |
 | エラーと `cause`（9節） | 第4部の `HttpError`、第5部のエラーハンドリング |
@@ -140,7 +143,23 @@ null == undefined                    → true
 
 **手を動かす**: REPL で上の4つを打ち、続けて `0 === ''` と `null === undefined` も打ってみてください（どちらも `false`）。
 
+**なぜこの出力になるか**:
+- `0 == ''`: `''` を数に変えると `0` になるので、`0 == 0` で true です。
+- `0 == '0'`: `'0'` を数に変えると `0` なので true です。
+- `'' == '0'`: 両方とも文字列なので変換せず、文字列として比べます。中身が違うので false です。
+- `null == undefined`: `==` には「`null` と `undefined` は互いに等しい」という特別な決まりがあります。
+
 `0 == ''` と `0 == '0'` が両方 true なのに、`'' == '0'` は false です。**比較は常に `===`（型も含めて等しい）を使います**。ESLint の `eqeqeq` ルール（第1部 第4章）でも、`==` を見つけられます。
+
+`===` にも2つだけ例外があります。それを避けたいときは `Object.is` を使います（練習問題9で使います）。
+
+| 書き方 | 何を調べるか | `NaN` と `NaN` | `0` と `-0` |
+| --- | --- | --- | --- |
+| `a === b` | 型も値も同じか | `false` | `true` |
+| `Object.is(a, b)` | 「まったく同じ値」か | `true` | `false` |
+| `Number.isNaN(x)` | `x` が `NaN` か（1.3節） | — | — |
+
+**手を動かす**: REPL で `NaN === NaN`、`Object.is(NaN, NaN)`、`0 === -0`、`Object.is(0, -0)` を打って、表と同じになるか確かめてください。
 
 ### 1.5 真偽値に変換されるとき（truthy と falsy）
 
@@ -164,9 +183,50 @@ s.slice(0, 1)                        → "\ud867"
 new TextEncoder().encode(s).length   → 26
 ```
 
-`𩸽` や絵文字は UTF-16 では2つの符号単位（**サロゲートペア**）で表すので、`length` は見た目の文字数より多くなり、`slice` で半分に切れてしまいます。文字数を数えるときは `[...s]`（文字列を1文字ずつに分ける）を使います。HTTP の `Content-Length` に必要な**バイト数**は、さらに別の値です（第2部 第6章）。
+**なぜこの出力になるか**:
+- `s.length` が 10: `𩸽` と `🍣` は、UTF-16 では2つの符号単位（**サロゲートペア**）で表します。見た目の8文字のうち2文字が2つ分なので、8 + 2 = 10 です。
+- `[...s].length` が 8: スプレッドは、文字列を「コードポイント」（Unicode の1文字の番号）ごとに分けるので、サロゲートペアを1つと数えます。
+- `s.slice(0, 1)` が `"\ud867"`: `slice` は符号単位で数えるので、`𩸽` の前半だけを切り取ってしまいます。
+- バイト数が 26: UTF-8 では、`𩸽`・`🍣` が4バイト、ほかの日本語の6文字（`（ほっけ）と`）が3バイトずつなので、4 + 18 + 4 = 26 です。
+
+`length` は見た目の文字数より多くなり、`slice` で半分に切れてしまいます。文字数を数えるときは `[...s]`（文字列を1文字ずつに分ける）を使います。HTTP の `Content-Length` に必要な**バイト数**は、さらに別の値です（第2部 第6章）。
 
 > 家族の絵文字（👨‍👩‍👧）のように、複数の文字を組み合わせて1つに見えるものは、`[...s]` でも複数に分かれます。見た目の1文字（書記素）で数えるには `Intl.Segmenter`（文字列を、見た目の文字・単語・文の区切りで分ける、組み込みのクラス）を使います。
+
+### 1.7 日時: Date
+
+日時は `Date` のオブジェクトで扱います。中には「1970年1月1日 0時（UTC）から何ミリ秒たったか」という数が1つ入っているだけです。**UTC**（協定世界時）は、タイムゾーンの基準になる時刻で、日本時間（JST、`+09:00`）は UTC より9時間進んでいます。
+
+**手を動かす**: REPL で次を打ちます。
+
+```
+> const d = new Date('2026-11-04T09:03:15+09:00')
+> d.toISOString()
+'2026-11-04T00:03:15.000Z'
+> d.getTime()
+1793750595000
+> new Date(d.getTime() + 60 * 60 * 1000).toISOString()
+'2026-11-04T01:03:15.000Z'
+> String(4).padStart(2, '0')
+'04'
+> Math.min(...[30, 10, 20])
+10
+```
+
+| 書き方 | 何をするか | 例 → 結果 |
+| --- | --- | --- |
+| `new Date('YYYY-MM-DDTHH:mm:ss+09:00')` | 文字列から Date を作る。最後の `+09:00` が「この時刻は UTC より9時間進んだ地域のもの」という意味 | 上の `d` |
+| `d.toISOString()` | UTC の時刻を `…Z` の形の文字列にする（`Z` は UTC のこと） | `'2026-11-04T00:03:15.000Z'` |
+| `d.getTime()` | 中の数（ミリ秒）を返す。大小を比べたり、足し引きしたりできる | `1793750595000` |
+| `new Date(ミリ秒)` | ミリ秒の数から Date を作る | `new Date(1793750595000)` |
+| `文字列.padStart(長さ, '0')` | 長さになるまで、左に `'0'` を足す | `'4'.padStart(2, '0')` → `'04'` |
+| `Math.min(...配列)`・`Math.max(...配列)` | いちばん小さい・大きい数。配列はスプレッド（6.2節）で引数に広げる | `10` |
+
+**なぜこの出力になるか**:
+- `toISOString()` が `00:03:15`: `+09:00` の9時3分は、UTC では9時間前の0時3分です。`Date` は中で UTC のミリ秒として覚えているので、表示も UTC になります。
+- `getTime() + 60 * 60 * 1000`: 1時間 = 60分 × 60秒 × 1000ミリ秒です。数に足してから Date に戻すと、1時間後になります。
+
+> `+09:00` を付けずに `new Date('2026-11-04T09:03:15')` と書くと、**その Mac のタイムゾーン**の時刻として読まれます。動かす場所で結果が変わるので、ログやデータの時刻は、タイムゾーンを付けて扱います（練習問題8）。
 
 ## 2. 変数とスコープ
 
@@ -183,6 +243,22 @@ new TextEncoder().encode(s).length   → 26
 `const` は「変数に別の値を入れ直せない」だけで、**オブジェクトの中身は変えられます**（8節）。
 
 ### 2.2 宣言の前には使えない（TDZ）
+
+```js
+try {
+  console.log(later); // まだ宣言の行を実行していない
+} catch (err) {
+  console.log(`${err.name}: ${err.message}`);
+}
+const later = 1;
+
+console.log(hello()); // 関数宣言は、宣言より前の行からでも呼べる
+function hello() {
+  return '関数宣言は巻き上げられる';
+}
+```
+
+`samples/scope-closure-demo.mjs` の2番が、これと同じ動きをします。
 
 ```
 == 2. 宣言より前に使うと（TDZ）==
@@ -252,7 +328,9 @@ count は外から見えない: undefined
 [ 0, 1, 2 ]
 ```
 
-`var` の `i` は関数全体で1つしかないので、ループが終わった後に関数を呼ぶと、すべて最後の値 `3` を見ます。`let` は**繰り返しのたびに新しい変数**を作るので、それぞれの関数が別の値を覚えます。古いコードの「ボタンを押すと、すべて最後の番号になる」というバグの原因は、たいていこれです。
+**なぜこの出力になるか**:
+- `[ 3, 3, 3 ]`: `var` の `i` は関数全体で1つしかありません。3つの関数はどれも同じ `i` を覚えていて、呼んだ時にはループが終わって `i` は `3` になっています。
+- `[ 0, 1, 2 ]`: `let` は**繰り返しのたびに新しい変数** `j` を作ります。それぞれの関数は、その回の `j` を覚えています。古いコードの「ボタンを押すと、すべて最後の番号になる」というバグの原因は、たいていこれです。
 
 ### 3.4 Python と違うところ
 
@@ -263,6 +341,68 @@ count は外から見えない: undefined
 == 6. 既定の引数は、呼ぶたびに作られる ==
 [ 'a' ] [ 'b' ]
 ```
+
+### 3.5 関数を受け取って、関数を返す
+
+「関数を受け取り、少し機能を足した新しい関数を返す」関数は、ライブラリでよく使われます（練習問題10の `once`・`memoize`・`debounce`）。そのために要る書き方を、ここでまとめて試します。
+
+**手を動かす**: `wrap.mjs` を作り、次のように書いて実行します（完成形は [samples/wrap.mjs](samples/wrap.mjs)）。
+
+```js
+// 関数 fn を受け取り、「呼ばれた回数を数える関数」を返す
+function countCalls(fn) {
+  let calls = 0; // クロージャ（3.2節）で覚える
+  function wrapped(...args) {
+    calls = calls + 1;
+    return fn.apply(this, args); // 呼ばれたときの this と、引数の配列を、そのまま fn に渡す
+  }
+  wrapped.calls = () => calls; // 関数もオブジェクトなので、プロパティを付けられる
+  return wrapped;
+}
+
+const add = countCalls((a, b) => a + b);
+console.log(add(1, 2), add(3, 4));
+console.log(`呼ばれた回数: ${add.calls()}`);
+
+const timer = {
+  seconds: 5,
+  tick: countCalls(function () {
+    return `${this.seconds}秒`;
+  }),
+};
+console.log(timer.tick());
+
+const id = setTimeout(() => console.log('これは表示されない'), 100);
+clearTimeout(id);
+setTimeout(() => console.log('50ms 後に表示'), 50);
+console.log('setTimeout は待たずに、すぐ次の行へ進む');
+```
+
+```sh
+$ node wrap.mjs
+3 7
+呼ばれた回数: 2
+5秒
+setTimeout は待たずに、すぐ次の行へ進む
+50ms 後に表示
+```
+
+| 書き方 | 何をするか | 例 → 結果 |
+| --- | --- | --- |
+| `function f(...args)` | **残りの引数**（rest parameters）。渡された引数を、すべて1つの配列で受け取る | `f(1, 2)` → `args` は `[1, 2]` |
+| `fn(...args)` | 配列を引数に広げて呼ぶ（6.2節のスプレッド） | `add(...[1, 2])` → `3` |
+| `fn.apply(this値, 引数の配列)` | `this` を決めて、引数を配列で渡して呼ぶ（4.1節） | `fn.apply(timer, [])` |
+| `関数.名前 = 値` | 関数にプロパティを付ける（関数もオブジェクト） | `wrapped.calls = () => calls` |
+| `setTimeout(関数, ms)` | `ms` ミリ秒後に関数を1回呼ぶ予約をする。予約を表す値（タイマー）をすぐ返す | `const id = setTimeout(f, 100)` |
+| `clearTimeout(タイマー)` | 予約を取り消す。もう呼ばれた後や、`null` を渡したときは何もしない | `clearTimeout(id)` |
+| `setInterval(関数, ms)`・`clearInterval(タイマー)` | `ms` ミリ秒ごとに何度も呼ぶ・それを止める | 練習問題7 |
+
+**なぜこの出力になるか**:
+- `3 7`: `add(1, 2)` で `args` は `[1, 2]`。`fn.apply(this, [1, 2])` は `fn(1, 2)` と同じなので `3` です。
+- `呼ばれた回数: 2`: 2回の呼び出しは、同じ `calls` を増やしています（クロージャ）。
+- `5秒`: `timer.tick()` と呼んだので、`wrapped` の中の `this` は `timer` です（4.1節の表の1行目）。`apply(this, …)` で、それを `fn` にも渡しています。`wrapped` を**アロー関数で書くと**、呼ばれたときの `this` を受け取れず、`fn` に渡せません（4.2節）。
+- `setTimeout は…` が先: `setTimeout` は予約をするだけで、待たずに次の行へ進みます。予約した関数は、ファイルの最後まで実行した後で呼ばれます（第12・13章で詳しく学びます）。
+- `これは表示されない`: 100ms たつ前に `clearTimeout` で取り消したからです。
 
 ## 4. this
 
@@ -309,6 +449,11 @@ bind で this を固定する: タイマー: 2秒
 アロー関数で包む:      タイマー: 3秒
 ```
 
+**なぜこの出力になるか**:
+- 1: `timer.tick()` は「`.` の前のオブジェクトが `this`」になる呼び方です。
+- 2: `const f = timer.tick` で取り出した関数を `f()` と呼ぶと、`.` の前に何も無いので `this` は `undefined` です。`undefined.seconds` を読もうとして `TypeError` になります。
+- 3: `setTimeout(timer.tick, …)` のように渡すと、後で `setTimeout` が中で `f()` の形で呼ぶので、2と同じことが起きます。`timer.tick.bind(timer)` は `this` を `timer` に固定した関数を作るので、どう呼ばれても `timer` を使います。`() => timer.tick()` は、中で「`timer.` を付けて」呼び直すので、`this` は `timer` です。
+
 `setTimeout(timer.tick, 1000)` や `button.addEventListener('click', obj.handle)` のように、**メソッドを関数として渡すと `this` が失われます**。渡すのは「関数だけ」で、「どのオブジェクトのものか」は伝わらないからです。`bind` するか、`() => timer.tick()` のようにアロー関数で包みます。
 
 ### 4.2 アロー関数と this
@@ -327,6 +472,36 @@ arrow:    [ 'alice（A チーム）', 'bob（A チーム）' ]
 ### 5.1 プロトタイプ
 
 JavaScript のオブジェクトは、**プロトタイプ**という別のオブジェクトへのつながりを持っています。プロパティを読むとき、自分に無ければプロトタイプを、それにも無ければそのプロトタイプを…とたどって探します（**プロトタイプチェーン**）。
+
+**手を動かす**: REPL で次を打ちます（`samples/class-demo.mjs` の1番と同じです）。
+
+```
+> const animal = { speak() { return `${this.name}が鳴いた`; } }
+> const dog = Object.create(animal)
+> dog.name = 'ポチ'
+> dog.speak()
+'ポチが鳴いた'
+> Object.hasOwn(dog, 'speak')
+false
+> Object.getPrototypeOf(dog) === animal
+true
+> [] instanceof Array
+true
+> Object.getPrototypeOf([]) === Array.prototype
+true
+```
+
+| 書き方 | 何をするか | 戻り値 |
+| --- | --- | --- |
+| `Object.create(proto)` | `proto` をプロトタイプにした、空の新しいオブジェクトを作る | 新しいオブジェクト |
+| `Object.hasOwn(obj, key)` | `obj` **自身**が `key` を持っているか（プロトタイプは見ない） | `true` / `false` |
+| `Object.getPrototypeOf(obj)` | `obj` のプロトタイプ | オブジェクト（無ければ `null`） |
+| `obj instanceof Class` | `obj` のプロトタイプチェーンに `Class.prototype` があるか（`Class` で作ったものか） | `true` / `false` |
+
+**なぜこの出力になるか**:
+- `dog.speak()` が動く: `dog` 自身に `speak` は無いので、プロトタイプの `animal` を探して見つけます。呼び方は `dog.speak()` なので、`this` は `dog` です（4.1節）。
+- `Object.hasOwn(dog, 'speak')` が false: `speak` は `dog` 自身ではなく `animal` にあるからです。
+- `[] instanceof Array` が true: 配列のプロトタイプは `Array.prototype` です。クラスで作ったオブジェクトのプロトタイプも同じように `クラス.prototype` になります（5.2節）。
 
 ```
 ポチが鳴いた
@@ -394,6 +569,8 @@ RangeError: 入金額は正の整数にしてください: -1
 | `#balance` | クラスの外から読めないフィールド | `_balance`（ただし Python は「約束」だけ） |
 | `get balance()` | ゲッター。`account.balance` と、`()` なしで読める | `@property` |
 | `toString()` | `String(account)` やテンプレートリテラルで呼ばれる | `__str__` |
+| `#balance in obj` | `obj` が `#balance` を持っているか（このクラスで作ったものか）。クラスの中でだけ書ける | `isinstance` に近い |
+| `#balance in obj` | `obj` が `#balance` を持っているか（このクラスで作ったものか）。クラスの中でだけ書ける | `isinstance` に近い |
 | `throw new RangeError(...)` | エラーを投げる（9節） | `raise ValueError(...)` |
 
 `try { ... } catch (err) { ... }` は、`try` の中でエラーが投げられたら `catch` に進む書き方です（9節）。
@@ -418,6 +595,66 @@ class SavingsAccount extends Account {
 
 > 継承を何段も重ねると、どのメソッドがどこで定義されているかが分かりにくくなります。JavaScript では、クラスの継承より、**関数とオブジェクトを組み合わせる**書き方もよく使われます（React はクラスではなく関数でコンポーネントを書きます）。
 
+### 5.4 for...of で回せるクラス: ジェネレータと Symbol.iterator
+
+配列や `Map` は `for...of` で1つずつ取り出せます。自分のクラスも、決まった名前のメソッドを書くと `for...of` で回せるようになります（練習問題11の LRU キャッシュで使います）。
+
+**手を動かす**: `range.mjs` を作り、次のように書いて実行します（完成形は [samples/range.mjs](samples/range.mjs)）。
+
+```js
+// function* はジェネレータ関数。yield のたびに値を1つ出して、そこで一時停止する
+function* countUp(n) {
+  for (let i = 1; i <= n; i++) yield i;
+}
+console.log([...countUp(3)]);
+
+const it = countUp(2);
+console.log(it.next(), it.next(), it.next());
+
+class Shelf {
+  #books = [];
+
+  add(title) {
+    this.#books.push(title);
+    return this;
+  }
+
+  // for...of やスプレッドは、このメソッドを呼んで値を1つずつもらう
+  *[Symbol.iterator]() {
+    yield* this.#books.toReversed(); // 配列の中身を1つずつ yield する（新しく入れた順）
+  }
+}
+
+const shelf = new Shelf().add('A').add('B').add('C');
+for (const title of shelf) console.log(title);
+console.log([...shelf], Object.keys(shelf));
+```
+
+```sh
+$ node range.mjs
+[ 1, 2, 3 ]
+{ value: 1, done: false } { value: 2, done: false } { value: undefined, done: true }
+C
+B
+A
+[ 'C', 'B', 'A' ] []
+```
+
+| 書き方 | 何をするか |
+| --- | --- |
+| `function* 名前() { … }` | **ジェネレータ関数**。呼ぶと、すぐには中身を動かさず、「次の値をくれるもの」（イテレータ）を返す |
+| `yield 値` | 値を1つ外に出して、次に頼まれるまで止まる（Python の `yield` と同じ） |
+| `yield* 配列など` | 配列（や別のジェネレータ）の中身を、1つずつ `yield` する |
+| `イテレータ.next()` | 次の `yield` まで進め、`{ value: 出した値, done: 終わったか }` を返す |
+| `*[Symbol.iterator]() { … }` | クラスのメソッドの名前を `Symbol.iterator`（1.2節のシンボルの1つ）にすると、`for...of`・`[...x]` で回せる |
+| `*keys() { … }` | ふつうの名前のメソッドもジェネレータにできる。`for (const k of x.keys())` で回す |
+
+**なぜこの出力になるか**:
+- `[ 1, 2, 3 ]`: スプレッドは、`done: true` になるまで `next()` を呼び続け、出てきた値を配列にします。
+- `it.next()` の3回目: `n` が 2 なので、3回目はもう `yield` が無く、`{ value: undefined, done: true }` になります。
+- `C B A`: `for...of` は `shelf[Symbol.iterator]()` を呼びます。そこで、逆順にした配列を1つずつ出しているからです。
+- `Object.keys(shelf)` が `[]`: `#books` はクラスの外から見えないフィールドなので、キーとして数えられません。
+
 ## 6. 分割代入・スプレッド・`?.`・`??`
 
 ### 6.1 分割代入
@@ -438,6 +675,8 @@ const updated = { ...first, done: true };   // first をコピーし、done だ�
 const merged = [...a, ...b];                // 配列をつなげる
 Math.max(...numbers);                       // 配列を引数に展開する（Python の *args）
 ```
+
+`Object.assign(書き込み先, 元1, 元2…)` という、似た関数もあります。元の中身を**書き込み先に書き込み**、書き込み先を返します。`Object.assign({}, a, b)` なら新しいオブジェクトですが、`Object.assign(a, b)` だと `a` そのものが変わります（練習問題3）。
 
 **元のオブジェクトを変えずに、一部を変えた新しいオブジェクトを作る**書き方は、React（第8部）で毎日使います。ただし、コピーは**浅い**ことに注意します（8節）。
 
@@ -505,7 +744,7 @@ $ node tasks-summary.mjs
 短い順: [ 'パンを買う', '牛乳を買う', '第11章を読む', '練習問題を解く' ]
 ```
 
-`(t) => !t.done` は「`t` を受け取って `!t.done` を返す」アロー関数です（3.1節）。`filter` はこの関数が真を返した要素だけを集めます。`reduce((sum, t) => sum + t.minutes, 0)` は、`sum` を 0 から始めて、要素ごとに `sum + t.minutes` を次の `sum` にします。
+`(t) => !t.done` は「`t` を受け取って `!t.done` を返す」アロー関数です（3.1節）。`filter` はこの関数が真を返した要素だけを集めます。`reduce((sum, t) => sum + t.minutes, 0)` は、`sum` を 0 から始めて、要素ごとに `sum + t.minutes` を次の `sum` にします。`reduce` の2つ目の引数（初期値）を省くと、配列の最初の要素が初期値になり、2つ目の要素から始まります（空の配列だと `TypeError` になるので、合計を出すときは初期値を必ず書きます）。`reduce` の2つ目の引数（初期値）を省くと、配列の最初の要素が初期値になり、2つ目の要素から始まります（空の配列だと `TypeError` になるので、合計を出すときは初期値を必ず書きます）。
 
 ほかのメソッド（`some`、`flatMap`、`Object.groupBy` など）は、`samples/array-demo.mjs`（**中身は読まなくてよい**）で動きを確かめられます。
 
@@ -522,6 +761,12 @@ sort の後の nums     : [ 100, 25, 10, 9, 1 ]
 
 **手を動かす**: REPL で `const nums = [10, 9, 1, 100, 25]` と打ち、`nums.toSorted()`、`nums.toSorted((a, b) => a - b)`、`nums` の順に打ってみてください。
 
+**なぜこの出力になるか**:
+- `toSorted()` が `[ 1, 10, 100, 25, 9 ]`: 比較関数が無いと、数を文字列 `'1'`・`'10'`・… にして、1文字目から辞書の順に比べます。`'100'` は `'25'` より前（`'1'` < `'2'`）、`'9'` がいちばん後ろです。
+- `(a, b) => a - b`: 戻り値が負なら `a` を前、正なら `b` を前にします。`a - b` は「小さいほうが前」です。
+- `nums（元のまま）`: `toSorted` は新しい配列を返し、`nums` を変えません。
+- `sort の後の nums`: `sort` は `nums` そのものを並べ替えます（この行は、サンプルで `(a, b) => b - a`（大きい順）で `sort` した結果です）。
+
 1. **比較関数を渡さないと、文字列として並べます**。数値は `(a, b) => a - b` を渡します（負なら a が前、正なら b が前）。複数の条件は `a.minutes - b.minutes || a.id - b.id` のように `||` でつなげます。
 2. **`sort` は元の配列を書き換えます**（`reverse`、`splice` も）。元を残したいときは `toSorted`（`toReversed`、`toSpliced`）を使います。関数の引数で受け取った配列を `sort` すると、呼んだ側の配列まで並び変わってしまいます。
 
@@ -537,6 +782,73 @@ sort の後の nums     : [ 100, 25, 10, 9, 1 ]
 | `for (const key in obj)` | オブジェクトのキー。プロトタイプのものまで含むので、代わりに `Object.keys` / `Object.entries` を使う |
 
 キーと値の組を扱うなら、オブジェクトより **`Map`** が向いていることがあります。`Map` は文字列以外（オブジェクトなど）もキーにでき、入れた順番を保ち、`size` で数を数えられます。重複の無い集まりには **`Set`** を使います（Python の `dict` と `set` に対応）。
+
+### 7.4 Map と Set
+
+**手を動かす**: `map-demo.mjs` を作り、次のように書いて実行します（完成形は [samples/map-demo.mjs](samples/map-demo.mjs)）。
+
+```js
+const stock = new Map(); // キー → 値 の入れ物
+stock.set('牛乳', 2).set('卵', 10); // set は Map 自身を返すので、つなげて書ける
+console.log(stock.get('牛乳'), stock.get('パン'));
+console.log(stock.has('卵'), stock.size);
+stock.set('パン', 1);
+for (const [name, n] of stock) console.log(`${name}: ${n}`);
+
+console.log(stock.keys().next().value); // 先頭（いちばん前に入れたもの）のキー
+
+const milk = stock.get('牛乳');
+stock.delete('牛乳');
+stock.set('牛乳', milk); // 消して入れ直すと、いちばん後ろに移る
+console.log([...stock.keys()]);
+
+const key = { id: 1 };
+const names = new Map([[key, 'A']]); // [キー, 値] の配列から作れる
+console.log(names.get(key), names.get({ id: 1 }));
+
+const ips = new Set(['a', 'b', 'a']);
+ips.add('c');
+console.log(ips.size, ips.has('a'), [...ips]);
+
+console.log(Object.keys({ b: 1, 10: 2, '09': 3, 2: 4 }));
+console.log(Object.entries({ '/a': 2, '/b': 1 }));
+```
+
+```sh
+$ node map-demo.mjs
+2 undefined
+true 2
+牛乳: 2
+卵: 10
+パン: 1
+牛乳
+[ '卵', 'パン', '牛乳' ]
+A undefined
+3 true [ 'a', 'b', 'c' ]
+[ '2', '10', 'b', '09' ]
+[ [ '/a', 2 ], [ '/b', 1 ] ]
+```
+
+| 書き方 | 何をするか | 戻り値 |
+| --- | --- | --- |
+| `new Map()`・`new Map([[k, v], …])` | 空の Map・`[キー, 値]` の配列から作った Map | Map |
+| `map.set(k, v)` | 値を入れる（あれば上書き。上書きでは順番は変わらない） | その Map |
+| `map.get(k)` | 値を取り出す | 値（無ければ `undefined`） |
+| `map.has(k)` | キーがあるか | `true` / `false` |
+| `map.delete(k)` | キーを消す | 消したら `true` |
+| `map.clear()`・`map.size` | 全部消す・数 | — |
+| `for (const [k, v] of map)`・`map.keys()`・`map.values()`・`map.entries()` | **入れた順**に取り出す | — |
+| `map.keys().next().value` | 先頭のキー（5.4節の `next()`） | キー |
+| `new Set(配列)`・`set.add(x)`・`set.has(x)`・`set.size` | 重複の無い集まりを作る・足す・あるか・数 | — |
+| `Object.keys(obj)`・`Object.entries(obj)` | オブジェクトのキーの配列・`[キー, 値]` の配列 | 配列 |
+
+**なぜこの出力になるか**:
+- `2 undefined`: `'パン'` はまだ入れていないので `undefined` です。
+- `牛乳: 2 …`: Map は入れた順番を覚えていて、その順に取り出します。
+- `[ '卵', 'パン', '牛乳' ]`: `delete` してから `set` すると「新しく入れた」ことになり、いちばん後ろに移ります。「使ったものを後ろに移す」と、**先頭がいちばん長く使われていないもの**になります（練習問題10の `memoize`、11の LRU キャッシュ）。
+- `A undefined`: Map のキーは `===` と同じ考え方で比べます。`{ id: 1 }` を新しく書くと別のオブジェクトなので、別のキーです。
+- `3 true [ 'a', 'b', 'c' ]`: `'a'` を2回入れても1つです。
+- `[ '2', '10', 'b', '09' ]`: **オブジェクトのキーは、整数に見えるもの（`'2'`・`'10'`）が先に小さい順、ほかは入れた順**、という決まりがあります。`'09'` は先頭に `0` があるので「整数に見える」ものに入りません。順番が大事な集計には、オブジェクトではなく Map を使います。
 
 ## 8. 参照とコピー
 

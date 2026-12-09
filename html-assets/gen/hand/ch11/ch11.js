@@ -49,6 +49,9 @@ const GLOSSARY = [
   { id: 'segmenter', term: 'Intl.Segmenter', en: 'Intl.Segmenter', match: ['Intl.Segmenter'], ref: '#s1-6', refLabel: '1.6節',
     short: '文字列を、見た目の文字・単語・文の区切りで分ける、組み込みのクラス。',
     more: '<code>[...new Intl.Segmenter(\'ja\', { granularity: \'grapheme\' }).segment(s)].length</code> で、見た目の文字数を数えられます。' },
+  { id: 'utc', term: 'UTC', en: 'Coordinated Universal Time', match: ['UTC'], ref: '#s1-7', refLabel: '1.7節',
+    short: '協定世界時。タイムゾーンの基準になる時刻。日本時間（<code>+09:00</code>）は UTC より9時間進んでいる。',
+    more: '<code>toISOString()</code> の最後の <code>Z</code> は、UTC の時刻であることを表す印です。' },
   { id: 'scope', term: 'スコープ', en: 'scope', match: ['スコープ'], ref: '#s2-1', refLabel: '2.1節',
     short: '変数が見える範囲。<code>const</code>・<code>let</code> は、宣言した <code>{ }</code> の中だけで見える。' },
   { id: 'tdz', term: 'TDZ', en: 'Temporal Dead Zone', match: ['TDZ'], ref: '#s2-2', refLabel: '2.2節',
@@ -57,6 +60,9 @@ const GLOSSARY = [
     short: '関数宣言が、ファイルやブロックの先頭に移されたように扱われること。宣言より前の行から呼べる。' },
   { id: 'closure', term: 'クロージャ', en: 'closure', match: ['クロージャ'], mark: false, ref: '#s3-2', refLabel: '3.2節',
     short: '作られた場所のスコープの変数を覚えている関数。外から直接触れない状態を持たせられる。' },
+  { id: 'rest', term: '残りの引数', en: 'rest parameters', match: ['残りの引数'], ref: '#s3-5', refLabel: '3.5節',
+    short: '<code>function f(...args)</code> のように書くと、渡された引数がすべて1つの配列 <code>args</code> に入る。',
+    more: 'Python の <code>def f(*args)</code> にあたります。呼ぶ側の <code>f(...配列)</code>（スプレッド）とは逆の向きです。' },
   { id: 'this', term: 'this', en: 'this', match: [], mark: false, ref: '#s4-1', refLabel: '4.1節',
     short: '関数の中で「この呼び出しの持ち主」を指すもの。定義した場所ではなく、呼んだときの形で決まる。' },
   { id: 'bind', term: 'call・apply・bind', en: 'Function.prototype.call / apply / bind', match: ['bind'], ref: '#s4-1', refLabel: '4.1節',
@@ -69,6 +75,12 @@ const GLOSSARY = [
     short: '<code>get name() {}</code> の形のメソッド。<code>obj.name</code> と、<code>()</code> を付けずに読める。Python の <code>@property</code>。' },
   { id: 'private', term: '#private のフィールド', en: 'private class fields', match: ['#private'], ref: '#s5-2', refLabel: '5.2節',
     short: '<code>#</code> で始まるクラスのフィールド。クラスの外からは読み書きできない（書くと構文のエラー）。' },
+  { id: 'generator', term: 'ジェネレータ', en: 'generator', match: ['ジェネレータ'], ref: '#s5-4', refLabel: '5.4節',
+    short: '<code>function*</code> で書く関数。<code>yield</code> のたびに値を1つ出して止まり、次に頼まれると続きから動く。',
+    more: 'Python の <code>yield</code> を使う関数と同じ考え方です。<code>for...of</code> やスプレッドで、出した値を順に受け取れます。' },
+  { id: 'iterator', term: 'イテレータ', en: 'iterator', match: ['イテレータ'], ref: '#s5-4', refLabel: '5.4節',
+    short: '<code>next()</code> を呼ぶたびに <code>{ value, done }</code> を返し、値を1つずつ渡すもの。',
+    more: '<code>for...of</code> は、<code>[Symbol.iterator]()</code> で受け取ったイテレータの <code>next()</code> を、<code>done</code> が <code>true</code> になるまで呼び続けます。' },
   { id: 'destructuring', term: '分割代入', en: 'destructuring assignment', match: ['分割代入'], mark: false, ref: '#s6-1', refLabel: '6.1節',
     short: '配列やオブジェクトから、値を取り出して変数に入れる書き方。<code>const { title } = task</code> など。' },
   { id: 'spread', term: 'スプレッド', en: 'spread syntax', match: ['スプレッド'], mark: false, ref: '#s6-2', refLabel: '6.2節',
@@ -122,7 +134,9 @@ Course.init({ key: 'ch11', sims: SIMS, glossary: GLOSSARY });
   { id: 2, title: '第11章を読む', done: true, tags: ['勉強'], minutes: 90 },
   { id: 3, title: '練習問題を解く', done: false, tags: ['勉強', 'Node.js'], minutes: 120 },
   { id: 4, title: 'パンを買う', done: true, tags: ['買い物'], minutes: 5 },
-];`);
+];
+// 7.4節の REPL のために、本文と同じ stock を入れておく
+var stock = new Map([['牛乳', 2], ['卵', 10], ['パン', 1]]);`);
 JsLab.setup();
 
 /* ------------------------------------------------------------ 1.6 文字列の長さ */

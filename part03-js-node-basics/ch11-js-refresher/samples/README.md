@@ -7,6 +7,9 @@
 | [counter.mjs](counter.mjs) | 本文で書く、クロージャのカウンタの完成形 | 3.2 |
 | [account.mjs](account.mjs) | 本文で書く、クラスの完成形（`#private`、ゲッター、`RangeError`） | 5.2 |
 | [tasks-summary.mjs](tasks-summary.mjs) | 本文で書く、`filter`・`map`・`reduce`・`find`・`toSorted` で集計するプログラムの完成形 | 7.1 |
+| [wrap.mjs](wrap.mjs) | 本文で書く、関数を受け取って関数を返す（`...args`・`apply`・`setTimeout`）プログラムの完成形 | 3.5 |
+| [range.mjs](range.mjs) | 本文で書く、ジェネレータと `Symbol.iterator` で `for...of` で回せるクラスの完成形 | 5.4 |
+| [map-demo.mjs](map-demo.mjs) | 本文で書く、`Map`・`Set`・オブジェクトのキーの順番を確かめるプログラムの完成形 | 7.4 |
 | [parse-date.mjs](parse-date.mjs) | 本文で書く、正規表現の名前付きのグループで日付を分けるプログラムの完成形 | 10.4 |
 | [types-demo.mjs](types-demo.mjs) | `typeof`、数値（浮動小数点数・BigInt）、`==` と `===`、falsy な値、UTF-16 の文字列 | 1 |
 | [scope-closure-demo.mjs](scope-closure-demo.mjs) | ブロックスコープ、TDZ、巻き上げ、クロージャ、ループと `var`・`let`、既定の引数 | 2, 3 |
