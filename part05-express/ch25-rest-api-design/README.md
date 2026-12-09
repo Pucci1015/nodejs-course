@@ -305,6 +305,22 @@ $ curl -si -X DELETE http://127.0.0.1:9327/api/tasks/1 | head -1
 HTTP/1.1 204 No Content
 ```
 
+**なぜこの出力になるか**:
+
+- 1つ目: id 99 は `tasks` の Map に無いので `tasks.get(99)` は `undefined`。`sendProblem(res, 404, …)` が、`title` に `http.STATUS_CODES[404]`（`'Not Found'`）、`instance` に元の URL を入れた JSON を返しました。
+- 2つ目: `title` が `'卵'` なので作れます。`nextId` は 2 から始まるので id 2 になり、`res.status(201).location('/api/tasks/2')` で 201 と Location が付きました。
+- 3つ目: `" "` は `trim()` で `''` になるので 422 です。`http.STATUS_CODES[422]` は `'Unprocessable Entity'` です。
+- 4つ目: id 1 は Map にあるので `tasks.delete(1)` が `true` を返し、`res.sendStatus(204)` で本文なしの 204 になりました。
+
+| 書き方 | 何をするか | 例 → 結果 |
+| --- | --- | --- |
+| `http.STATUS_CODES[status]` | ステータスの数から名前を引く表（`node:http`） | `http.STATUS_CODES[404]` → `'Not Found'` |
+| `res.status(n)` | ステータスを決める（まだ送らない）。`res` を返すのでつなげて書ける | `res.status(422).json(…)` |
+| `res.type(文字列)` | Content-Type を決める | `res.type('application/problem+json')` |
+| `res.location(url)` | `Location` ヘッダを付ける | `res.location('/api/tasks/2')` |
+| `res.sendStatus(n)` | 本文なし（204 のとき）でそのステータスを返す | `res.sendStatus(204)` |
+| `map.delete(key)` | Map から消す。あったら `true`、無ければ `false` | `tasks.delete(1)` → `true` |
+
 - `http.STATUS_CODES` は、Node.js が持っている「ステータス → 名前」の表です。422 の名前は、古い呼び方の `Unprocessable Entity` になっています（RFC 9110 では `Unprocessable Content`）。
 - `res.type('application/problem+json')` で Content-Type を決めてから `json` を呼ぶと、その Content-Type のまま JSON を返します。
 - `res.req` は、その応答のリクエストです。`instance` に元の URL を入れています。
@@ -436,6 +452,37 @@ limit "20" → 20
 limit "2e1" → 1〜100 の整数
 limit "500" → 大きすぎる値: numberは100以下である必要があります
 ```
+
+**なぜこの出力になるか**:
+
+- 1つ目: `'  牛乳を買う '` は `trim()` で `'牛乳を買う'` になり、1 文字以上なので合格。`status`・`tags` は送られていないので、`.default(…)` の値 `'todo'`・`[]` が入りました。
+- 2つ目: `title` は空なので `min(1, '…')` の文、`status` の `'later'` は `z.enum([…])` の3つのどれでもないので、日本語の既定の文になりました。間違いが2つあり、2つとも出ています。
+- 3つ目: `owner` はスキーマに無い項目です。`z.strictObject` なので、オブジェクト全体（`path` が空の `[]`）の間違いになり、`(全体)` と表示しました。
+- `"20"` は正規表現に合い、`Number` で 20、100 以下なので合格。`"2e1"` は数字だけではないので正規表現で落ちます。`"500"` は正規表現には合いますが、数にした後の `max(100)` で落ちました。
+
+| 書き方 | 何をするか | 例 → 結果 |
+| --- | --- | --- |
+| `z.strictObject({ … })` | 決めた項目だけを持つオブジェクト。知らない項目は間違い | `{ title: 'x', owner: 'a' }` → 間違い |
+| `z.object({ … })` | 同じだが、知らない項目は黙って取り除く | `{ title: 'x', owner: 'a' }` → `{ title: 'x' }` |
+| `z.string()` | 文字列か | `1` → 間違い |
+| `.trim()` | 前後の空白を取ってから、後ろの決まりで確かめる | `' a '` → `'a'` |
+| `.min(n, 文)`・`.max(n)` | 長さ（文字列・配列）か、大きさ（数）の下限・上限。文を渡すとその文で知らせる | `''` に `.min(1, '入力して')` → `'入力して'` |
+| `z.enum([…])` | どれか1つの値か | `'later'` → 間違い |
+| `.default(値)` | 無い（`undefined`）ときに入れる値 | 無し → `'todo'` |
+| `.optional()` | 無くてもよい | 無し → `undefined` のまま |
+| `z.iso.date()` | `YYYY-MM-DD` の日付の文字列か | `'明日'` → 間違い |
+| `z.array(スキーマ)` | 配列で、中身がすべてそのスキーマに合うか | `['a', '']` に `z.array(z.string().min(1))` → 間違い（`path` は `[1]`） |
+| `z.number()` | 数か | `'5'` → 間違い |
+| `.regex(正規表現, 文)` | 文字列が正規表現に合うか（第11章10節） | |
+| `.transform(関数)` | 合格した値を、関数で変える | `.transform(Number)`: `'20'` → `20` |
+| `.pipe(スキーマ)` | 変えた後の値を、別のスキーマでもう一度確かめる | |
+| `S.safeParse(値)` | 投げずに `{ success: true, data }` か `{ success: false, error }` を返す | |
+| `S.parse(値)` | 合えば値を返し、合わなければ `ZodError` を投げる | |
+| `error.issues` | 間違いの配列。1つは `{ path, code, message }` | `{ path: ['title'], code: 'too_small', message: '…' }` |
+| `z.config(z.locales.ja())` | 既定の文を日本語にする（ファイルの最初に1回） | |
+| `z.enum([…], { error: '文' })`・`z.string({ error: (issue) => '文' })` | 間違いのときの文を決める。関数なら、`issue.input`（送られた値）を見て文を変えられる | `{ error: (i) => (Array.isArray(i.input) ? '1回だけ' : '文字列で') }` |
+| `issue.code` | 間違いの種類。`'too_small'`・`'invalid_type'`・`'invalid_value'`、知らない項目なら `'unrecognized_keys'` | |
+| `issue.keys` | `code` が `'unrecognized_keys'` のときの、知らない項目の名前の配列 | `{ title: 'x', a: 1, b: 2 }` → `['a', 'b']` |
 
 - `safeParse` の結果の `data` には、空白を取った `title` と、既定の `status`・`tags` が入りました。
 - 間違いは、最初の1つで止まらずに、全部が `issues` に入ります。`issue.path` は場所（`['title']`）で、`join('.')` で文字にしています。
@@ -646,6 +693,27 @@ HTTP/1.1 412 Precondition Failed
 $ curl -si -X PATCH -H 'Content-Type: application/json' -d '{"title":"x"}' http://127.0.0.1:9327/api/tasks/1 | head -1
 HTTP/1.1 428 Precondition Required
 ```
+
+**なぜこの出力になるか**:
+
+- GET: `task.version` は 1 なので、`etagOf(task)` は `"1"`（引用符も含めた3文字）です。
+- 1回目の PATCH（A さん）: `If-Match: "1"` が今の ETag と同じなので、題名を変えて `version` を 2 にし、新しい ETag `"2"` を返しました。
+- 2回目の PATCH（B さん）: `If-Match` は `"1"` のまま、今は `"2"` なので違います。412 を返して、何も変えません。
+- 3回目: `If-Match` が無いので `req.get('if-match')` は `undefined`。428 を返しました。
+
+| 書き方 | 何をするか | 例 → 結果 |
+| --- | --- | --- |
+| `app.set('etag', false)` | Express が本文から自動で付ける弱い ETag（`W/"…"`）を止める | |
+| `req.get('if-match')` | `If-Match` ヘッダの文字列。無ければ `undefined` | `'"1"'` |
+| `res.set('ETag', 値)` | 応答のヘッダを決める | `res.set('ETag', '"2"')` |
+| `` `"${t.version}"` `` | 版の数を引用符でくるんで、強い ETag の形にする | version 3 → `"3"` |
+
+練習問題8では、`If-Match: "1", W/"2"` のように並んだ ETag を、正規表現で前から1つずつ読みます。そのときに使う書き方です。
+
+| 書き方 | 何をするか | 例 → 結果 |
+| --- | --- | --- |
+| `/…/y`（`y` フラグ） | `re.lastIndex` の位置から**ちょうど始まる**ものだけに合う。合うと `lastIndex` が、合った所の後ろに進む | `const re = /\s*"(\w)"\s*,?/y;` に `'"a", "b"'` で `re.exec` を2回 → `'a'`、`'b'`。3回目は `null` |
+| `re.exec(文字列)` | 1つ合わせて、`[全体, グループ1, …]` を返す。合わなければ `null` | |
 
 - 2回目の PATCH は、A さんと B さんの B さんです。古い版 `"1"` を見ていたので 412 になり、A さんの変更は消えません。
 - `curl -X PATCH` は、メソッドを PATCH にして送るオプションです。
