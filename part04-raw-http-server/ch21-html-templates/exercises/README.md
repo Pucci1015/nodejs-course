@@ -36,17 +36,36 @@
 - **`textToHtml(text)`**: 複数行の文字を、改行を保ったまま HTML に入れる形にする。先にエスケープしてから、改行（`\n`）を `<br>\n` にする
   - `textToHtml('a < b\n2行目')` → `'a &lt; b<br>\n2行目'`
 
+書く前は、6 個のテストがすべて失敗します。
+
 ```sh
 $ node --test escape-html.test.mjs
 ℹ pass 6
 ℹ fail 0
 ```
 
-ヒント:
+ヒント1（使うもの）: 本文3.1節の `escape.mjs` の `escapeHtml`、本文3.1節の表の `String`・`replace`・`replaceAll`。
 
-- 本文3節の `escape.mjs` の `escapeHtml` に、`null`・`undefined` のときの1行を足したものです。
-- `textToHtml` は `escapeHtml(text).replaceAll('\n', '<br>\n')` で書けます。`replaceAll(探す文字, 置き換える文字)` は、見つかったものを全部置き換えます。
-- 順番を逆に（`<br>` を入れてからエスケープ）すると、`<br>` まで `&lt;br&gt;` になります。
+ヒント2（手順）:
+
+1. `escapeHtml`: `value` が `null` か `undefined` なら `''` を返す
+2. それ以外は `String(value)` にして、`/[&<>"']/g` を、表から引いた文字に置き換える（1回の `replace` で5つ全部。順番の心配が無い）
+3. `textToHtml`: 先に `escapeHtml(text)`、その後で `replaceAll('\n', '<br>\n')`。逆にすると `<br>` までエスケープされる
+
+ヒント3（骨組み）:
+
+```js
+const ESC = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
+
+export function escapeHtml(value) {
+  if (value === null || value === undefined) return '';
+  return String(value).replace(/[&<>"']/g, (c) => /* ? */);
+}
+
+export function textToHtml(text) {
+  return /* ? */;
+}
+```
 
 ### 問題2 コメントの一覧を `html` タグで作る
 
@@ -57,17 +76,38 @@ $ node --test escape-html.test.mjs
   - `starred` が `true` なら `class="comment starred"`
 - **`commentList(comments)`**: `<ul class="comments">` の中に `commentItem` を並べる。0件なら `<p class="empty">コメントはありません</p>`
 
+書く前は、6 個のテストがすべて失敗します。
+
 ```sh
 $ node --test comment-list.test.mjs
 ℹ pass 6
 ℹ fail 0
 ```
 
-ヒント:
+ヒント1（使うもの）: 本文5節の `book-page.mjs` の `bookItem` と `` html`<ul>${books.map(bookItem)}</ul>` ``、本文4.1節（`.join('')` で文字列にすると印が消える）。
 
-- 本文5節の `book-page.mjs` の `bookItem` と、`` html`<ul>${books.map(bookItem)}</ul>` `` の形です。
-- `class` の値は、`const cls = comment.starred ? 'comment starred' : 'comment';` のように先に決めておくと読みやすくなります。
-- `.join('')` で文字列にしてはいけません。`SafeHtml` の印が消えて、外側の `html` がもう一度エスケープします（本文4.1節）。配列のまま渡せば、`html` がつないでくれます。
+ヒント2（手順）:
+
+1. `commentItem`: `class` の値を先に決める（`starred` なら `'comment starred'`、違えば `'comment'`）
+2. `` html`<li class="${cls}"><b>${name}</b>: ${text}</li>` `` を返す（値は `html` がエスケープする）
+3. `commentList`: 0件なら `` html`<p class="empty">コメントはありません</p>` ``
+4. そうでなければ `` html`<ul class="comments">${comments.map(commentItem)}</ul>` ``。配列のまま渡す（`.join('')` しない）
+
+ヒント3（骨組み）:
+
+```js
+import { html } from '../samples/mini-html.mjs';
+
+export function commentItem({ name, text, starred }) {
+  const cls = starred ? 'comment starred' : 'comment';
+  return html`<li class="${cls}"><b>${/* ? */}</b>: ${/* ? */}</li>`;
+}
+
+export function commentList(comments) {
+  if (comments.length === 0) return /* ? */;
+  return html`<ul class="comments">${comments.map(commentItem)}</ul>`;
+}
+```
 
 ### 問題3 選ぶ欄（`<select>`）を `html` タグで作る
 
@@ -83,17 +123,34 @@ selectBox('sort', [{ value: 'new', label: '新しい順' }, { value: 'old', labe
 - 名前・値・表示の文字は、すべてエスケープする（属性の値は引用符で囲む。本文3.2節）
 - `options` が空なら `<select name="sort"></select>`
 
+書く前は、5 個のテストがすべて失敗します。
+
 ```sh
 $ node --test select-box.test.mjs
 ℹ pass 5
 ℹ fail 0
 ```
 
-ヒント:
+ヒント1（使うもの）: 本文4節の `html` タグ（配列はつなぐ）、3.2節（属性の値は引用符で囲む）、`map`、`? :`。
 
-- `options.map((o) => ...)` の中で、`o.value === selected` なら `selected` の付いた `html`、違えばふつうの `html` を返します（`? :`）。
-- `selected` のような「名前だけの属性」は、値を入れずに、テンプレートの文字として書きます。
-- 送られた検索の条件を、フォームに残して見せるときに使います。
+ヒント2（手順）:
+
+1. `options.map((o) => …)` で、1つずつ `<option>` にする
+2. `o.value === selected` なら `` html`<option value="${o.value}" selected>${o.label}</option>` ``、違えば ` selected` の無いもの。`selected` のような「名前だけの属性」は、値ではなくテンプレートの文字として書く
+3. `` html`<select name="${name}">${options の配列}</select>` `` を返す（空の配列なら中身が空になる）
+
+ヒント3（骨組み）:
+
+```js
+export function selectBox(name, options, selected) {
+  const items = options.map((o) =>
+    o.value === selected
+      ? html`<option value="${o.value}" selected>${o.label}</option>`
+      : /* ? */,
+  );
+  return html`<select name="${name}">${items}</select>`;
+}
+```
 
 ### 問題4 `html` タグとエスケープの結果を予想する（調べる問題）
 
@@ -105,6 +162,10 @@ $ node --test select-box.test.mjs
 - 7番: `0` だけが表示されるのはなぜか。`0` も出さないようにすると、何が困るか
 - 9番と12番: 8番・10番と、どこが違うのか
 - 15番: HTML としては正しいが、URL としては困ることがある。何が困るか（ヒント: サーバの `req.query.get('q')` は何を受け取るか）
+
+ヒント1（使うもの）: [../samples/mini-html.mjs](../samples/mini-html.mjs) の `render`（何をエスケープし、何を出さないか）、本文4.1節（`SafeHtml` と二重のエスケープ）、3.3節の表（URL のクエリ）。
+
+ヒント2（手順）: 1つずつ、`${}` に入る値が「ふつうの値」「`SafeHtml`」「配列」「`null`・`undefined`・`false`」のどれかを決めてから予想します。`String(…)` や `+` で文字列にした `html` の結果は、もう `SafeHtml` ではありません。
 
 ---
 
@@ -138,6 +199,62 @@ $ node --test html-helpers.test.mjs
 
 最初は 13 個のうち 10 個が失敗します。すべて通れば完成です。
 
+入力と結果の例:
+
+| 呼び方 | 結果 |
+| --- | --- |
+| `attrs({ name: 'q', value: 'a"b', required: true, disabled: false })` | ` name="q" value="a&quot;b" required`（前に空白が付く） |
+| `attrs({ class: ['task', null, 'done'] })`・`attrs({ class: { task: true, done: false } })` | ` class="task done"`・` class="task"` |
+| `attrs({ 'on click': 'x' })` | `TypeError` |
+| `safeUrl('https://example.com/a')`・`safeUrl('/search?q=a:b')` | そのまま |
+| `safeUrl('JAVASCRIPT:alert(1)')` の形（`http`・`https`・`mailto` 以外の scheme）、`safeUrl('data:text/html,x')` | `'#'` |
+| `jsonForScript({ t: '</script>' })` | `{"t":"\u003c/script\u003e"}` |
+| `queryString({ q: 'a b', page: 2, tag: null })` | `'?q=a+b&page=2'` |
+
+関数ごとに確かめられます: `node --test --test-name-pattern='attrs' html-helpers.test.mjs`（`safeUrl`・`jsonForScript`・`queryString` も同じ）。
+
+ヒント1（使うもの）: 本文3.3節の表（場所ごとの入れ方）と、その下の「練習問題5の道具を作るときに使うもの」の表、`../samples/mini-html.mjs` の `escapeHtml`・`SafeHtml`、正規表現（`exec`・`^`・文字の種類。第11章10節）。
+
+ヒント2（手順）:
+
+1. `attrs`: `Object.entries(obj)` を1つずつ見る。名前が `/^[A-Za-z_:][-A-Za-z0-9_:.]*$/` に合わなければ `TypeError`。`class` なら、配列は `filter(Boolean).join(' ')`、オブジェクトは値が真のキーを `join(' ')`
+2. 値が `false`・`null`・`undefined`（`class` は `''` も）なら飛ばす。`true` なら ` 名前`、それ以外は ` 名前="エスケープした値"` を足す。最後に `new SafeHtml(文字)`
+3. `safeUrl`: 前の空白・制御文字（`/^[\u0000-\u0020]+/`）を消し、途中のタブ・改行（`/[\t\n\r]/g`）も消した文字で、`/^([a-zA-Z][a-zA-Z0-9+.-]*):/` を `exec`。合わなければ相対 URL なので元の文字を返す。合えば、小文字にした scheme が3つのどれかなら元の文字、違えば `'#'`
+4. `jsonForScript`: `JSON.stringify(value) ?? 'null'` の `<>&` と U+2028・U+2029 を `\u` + 4桁の16進数に置き換え、`new SafeHtml(…)`
+5. `queryString`: `new URLSearchParams()` に、`null`・`undefined` でない値だけ `append(名前, String(値))`。`toString()` が空なら `''`、そうでなければ `?` を付ける
+
+ヒント3（骨組み）:
+
+```js
+const ATTR_NAME = /^[A-Za-z_:][-A-Za-z0-9_:.]*$/;
+
+export function attrs(obj) {
+  let out = '';
+  for (const [name, value] of Object.entries(obj)) {
+    if (!ATTR_NAME.test(name)) throw new TypeError(`属性名に使えない文字があります: ${JSON.stringify(name)}`);
+    const v = name === 'class' ? classValue(value) : value;
+    if (v === false || v === null || v === undefined) continue;
+    if (name === 'class' && v === '') continue;
+    if (v === true) out += ` ${name}`;
+    else out += /* ? 引用符で囲んで、エスケープ */;
+  }
+  return new SafeHtml(out);
+}
+
+export function safeUrl(url) {
+  const s = String(url);
+  const cleaned = s.replace(/^[\u0000-\u0020]+/, '').replace(/[\t\n\r]/g, '');
+  const m = /^([a-zA-Z][a-zA-Z0-9+.-]*):/.exec(cleaned);
+  if (!m) return s;
+  return /* ? */ ? s : '#';
+}
+
+export function jsonForScript(value) {
+  const json = JSON.stringify(value) ?? 'null';
+  return new SafeHtml(json.replace(/[<>&\u2028\u2029]/g, (c) => `\\u${/* ? */}`));
+}
+```
+
 ### 問題6 一覧のページを、部品の関数で組み立てる
 
 タスクの一覧のページを作るつもりで、[views.mjs](views.mjs) に4つの関数を作ってください。どれも `html` タグを使って書き直します（いまは文字列をつないでいて、ページ分けもずれています）。
@@ -155,7 +272,53 @@ $ node --test html-helpers.test.mjs
 $ node --test views.test.mjs
 ```
 
-最初は 10 個すべてが失敗します。すべて通れば完成です。
+最初は 10 個すべてが失敗します。すべて通れば完成です。関数ごとに `--test-name-pattern='layout'`（`taskList`・`paginate`・`pagination`）で確かめられます。
+
+`paginate` の例（23件、`perPage: 10`）:
+
+| `page` | 返す値 |
+| --- | --- |
+| `1` | `{ items: 1〜10件目, page: 1, pages: 3, total: 23, hasPrev: false, hasNext: true }` |
+| `3`・`'3'` | `{ items: 21〜23件目, page: 3, pages: 3, total: 23, hasPrev: true, hasNext: false }` |
+| `9`・`0`・`'x'` | `page` は `3`・`1`・`1`（いちばん近いページ） |
+| （0件のとき）`1` | `{ items: [], page: 1, pages: 1, total: 0, hasPrev: false, hasNext: false }` |
+
+ヒント1（使うもの）: 本文5節の `layout`・`bookItem` と、ページ分けの計算の表（`Math.ceil`・`Math.min`・`Math.max`・`Number.isInteger`・`slice`）、問題5の `attrs`（`class` のオブジェクト）・`queryString`。
+
+ヒント2（手順）:
+
+1. `layout`: 本文5節の `layout` に `<meta charset>`・`lang="ja"`・`題名 | タスク` を入れ、`flash` があるときだけ `` html`<p class="flash">${flash}</p>` ``（無ければ `null`）
+2. `taskList`: 0件なら `<p class="empty">`。そうでなければ、1件ずつ `` html`<li${attrs({ class: { task: true, done: t.done } })}><a href="/tasks/${t.id}">${t.title}</a></li>` ``
+3. `paginate`: `pages = Math.max(1, Math.ceil(total / perPage))`。`Number(page)` が整数でなければ 1、整数なら 1〜`pages` に収める。`start = (page - 1) * perPage` から `slice`
+4. `pagination`: `pages <= 1` なら空の `` html`` ``。`href(n)` を `baseUrl + queryString({ ...query, page: n })` で作り、1〜`pages` の番号を並べる（今のページだけ `<span aria-current="page">`）。前後のリンクは、あるときだけ
+
+ヒント3（骨組み）:
+
+```js
+export function paginate(all, { page = 1, perPage = 10 } = {}) {
+  const total = all.length;
+  const pages = Math.max(1, Math.ceil(total / perPage));
+  let n = Number(page);
+  if (!Number.isInteger(n)) n = 1;
+  n = /* ? 1〜pages に収める */;
+  const start = (n - 1) * perPage;
+  return { items: all.slice(start, start + perPage), page: n, pages, total, hasPrev: n > 1, hasNext: /* ? */ };
+}
+
+export function pagination({ page, pages, baseUrl, query = {} }) {
+  if (pages <= 1) return html``;
+  const href = (n) => `${baseUrl}${queryString({ ...query, page: n })}`;
+  const links = [];
+  for (let i = 1; i <= pages; i++) {
+    links.push(i === page ? html`<span aria-current="page">${i}</span>` : /* ? */);
+  }
+  return html`<nav class="pagination">
+  ${page > 1 ? html`<a href="${href(page - 1)}" rel="prev">前へ</a>` : null}
+  ${links}
+  ${/* ? 次へ */}
+</nav>`;
+}
+```
 
 ---
 
@@ -190,6 +353,89 @@ $ node --test template.test.mjs
 
 最初は 11 個のうち 10 個が失敗します。すべて通れば完成です。
 
+大きな問題なので、次の順に1段ずつ作り、テストの名前の一部で確かめます。
+
+| 段階 | 作るもの | 確かめるコマンド |
+| --- | --- | --- |
+| 7-1 | `{{ 名前 }}` と `{{ a.b }}`（エスケープ、自分のキーだけ） | `node --test --test-name-pattern='エスケープして出す\|たどる\|自分のキー' template.test.mjs` |
+| 7-2 | フィルタ | `--test-name-pattern='フィルタ'` |
+| 7-3 | `if`・`else` | `--test-name-pattern='if・else'` |
+| 7-4 | `for`・`else`・`loop` | `--test-name-pattern='for'` |
+| 7-5 | 書き方の誤りと `TemplateError`、コメント、何度も使える | `--test-name-pattern='誤り\|コメント\|何度も'` |
+
+`TemplateError` の文の例（テストは `TemplateError` であることと `line` を確かめます）:
+
+| 誤り | 文の例（`message`） |
+| --- | --- |
+| 名前でないもの | `3 行目: 名前として読めません: "a b"` |
+| 知らないフィルタ | `1 行目: 知らないフィルタです: lower` |
+| 知らないタグ | `1 行目: 知らないタグです: {% while x %}` |
+| 対応しない `endif` | `2 行目: endif に対応する if がありません` |
+| 閉じていない `for` | `1 行目: for が閉じていません（endfor が無い）` |
+
+ヒント1（使うもの）: 本文6節（分ける → 木にする → たどる）、`tokenize` の結果（`{ type: 'text' | 'output' | 'tag', value | expr, line }` の配列）、配列をスタックとして使う `push`・`pop`、`split(/\s+/)`、`Object.hasOwn`、関数の中で自分を呼ぶ（再帰）。
+
+ヒント2（手順）:
+
+1. （7-1）木の節を決める: `{ type: 'text', value }`・`{ type: 'output', path: ['t', 'title'], filters: [] }`・`{ type: 'if', path, children, elseChildren }`・`{ type: 'for', name, path, children, elseChildren }`。名前は正規表現 `/^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*$/` で確かめ、`split('.')`
+2. （7-1）たどる: `lookup(scopes, path)` で、`scopes`（データの配列。後ろほど内側）を後ろから見て最初の名前を探し、残りは `Object.hasOwn` で1つずつたどる。値を `escapeHtml` してつなぐ
+3. （7-2）`{{ x | raw | upper }}` は `|` で分け、知らないフィルタは `TemplateError`。たどるときに順にかける。`raw` があればエスケープしない
+4. （7-3・7-4）木にする: `stack`（今いる節の並び）を作る。`if`・`for` で節を作って今の節に足し、`stack` に `push`。`else` で今の節の「足す先」を `elseChildren` に切り替える。`endif`・`endfor` で `pop`（種類が違えば `TemplateError`）
+5. （7-4）`for` をたどるときは、1つずつ `[...scopes, { [name]: item, loop: { index, first, last } }]` で中の節をたどる。空なら `elseChildren`
+6. （7-5）最後に `stack` が残っていれば「閉じていない」の `TemplateError`（開いた行）。`compile` は木を1回だけ作り、`(data) => …` を返す
+
+ヒント3（骨組み）:
+
+```js
+function parse(tokens) {
+  const root = { type: 'root', children: [] };
+  const stack = [root];
+  const top = () => stack[stack.length - 1];
+  const add = (node) => (top().inElse ? top().elseChildren : top().children).push(node);
+  for (const tok of tokens) {
+    if (tok.type === 'text') add({ type: 'text', value: tok.value });
+    else if (tok.type === 'output') add(parseOutput(tok));
+    else {
+      const words = tok.expr.split(/\s+/);
+      if (words[0] === 'if' && words.length === 2) {
+        const node = { type: 'if', path: parsePath(words[1], tok.line), children: [], elseChildren: [], line: tok.line };
+        add(node);
+        stack.push(node);
+      } else if (/* ? for x in 名前 */) {
+        /* ? */
+      } else if (words[0] === 'else' && words.length === 1) {
+        if (stack.length === 1 || top().inElse) throw new TemplateError('else の場所がおかしいです', tok.line);
+        top().inElse = true;
+      } else if ((words[0] === 'endif' || words[0] === 'endfor') && words.length === 1) {
+        const want = words[0] === 'endif' ? 'if' : 'for';
+        if (top().type !== want) throw new TemplateError(`${words[0]} に対応する ${want} がありません`, tok.line);
+        stack.pop();
+      } else {
+        throw new TemplateError(`知らないタグです: {% ${tok.expr} %}`, tok.line);
+      }
+    }
+  }
+  if (stack.length > 1) throw new TemplateError(`${top().type} が閉じていません（end${top().type} が無い）`, top().line);
+  return root;
+}
+
+function renderNodes(nodes, scopes) {
+  let out = '';
+  for (const node of nodes) {
+    if (node.type === 'text') out += node.value;
+    else if (node.type === 'output') { /* ? lookup → フィルタ → エスケープ */ }
+    else if (node.type === 'if') { /* ? 空の配列も偽 */ }
+    else if (node.type === 'for') { /* ? loop を足した scopes で children */ }
+  }
+  return out;
+}
+
+export function compile(source) {
+  const tree = parse(tokenize(source));
+  return (data = {}) => renderNodes(tree.children, [data]);
+}
+```
+
 ### 問題8 読書メモのサイトの表示のバグを直す
 
 [buggy-views.mjs](buggy-views.mjs) は、読書メモの一覧・検索・1件のページ・直すページを表示するサイトです（データは [notes-data.mjs](notes-data.mjs) の 23 件。保存はしません）。確認スクリプトを動かすと、25 個のうち 21 個が失敗します。
@@ -207,3 +453,25 @@ $ bash check-views.sh
 ブラウザで開いて、崩れているところを探すのも良い練習です。そのときは、本文2節のとおり、ページのソースと DevTools の Elements を見比べてください。
 
 直し方は自由です。問題5・6の関数と、第18章の Router を使って書き直してもかまいません（模範解答はそうしています）。
+
+ヒント1（使うもの）: 問題5の `attrs`・`safeUrl`・`jsonForScript`・`queryString`、問題6の `layout`・`paginate`・`pagination`、本文3.3節の「場所によって入れ方が違う」の表、第18章の `Router` と `parseQuery`。
+
+ヒント2（手順）:
+
+1. `bash check-views.sh` の `[NG]` を上から読み、値を入れている**場所**（要素の中身・属性・`href`・クエリ・`<script>`・`<textarea>`）ごとに分ける
+2. 文字列をつないでいる所を、`html` タグに書き換える（要素の中身と属性は、これだけで直る）
+3. 出典のリンクは `safeUrl`、ページ分けのリンクは `queryString`、`<script>` の JSON は `jsonForScript` を使う
+4. 一覧のページ分けは、問題6の `paginate` と `pagination` に置き換える（ページの数のずれも直る）
+
+ヒント3（骨組み）: 1件のページの形です。
+
+```js
+const notePage = (note) => layout({
+  title: note.title,
+  body: html`<h1>${note.title}</h1>
+${note.memo === null ? html`<p class="memo empty">メモはありません</p>` : html`<p class="memo">${note.memo}</p>`}
+${note.source ? html`<p><a href="${/* ? */}">出典</a></p>` : null}
+<script>const note = ${/* ? */};</script>`,
+});
+```
+
