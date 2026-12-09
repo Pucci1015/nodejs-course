@@ -36,12 +36,28 @@ $ shasum -a 256 samples/hash.mjs samples/hmac.mjs    # 同じ値になること�
 1. 上のように、`shasum -a 256` と同じ値になることを確かめる。
 2. `cp samples/hash.mjs copy.mjs` でコピーを作り、`file-hash.mjs` で2つのハッシュが同じになることを確かめる。次に `copy.mjs` をエディタで開いて**1文字だけ**変えて保存し、ハッシュがどう変わるかを確かめる。
 
-ヒント:
-
-- ファイルを読むのは `import fs from 'node:fs/promises';` と `const data = await fs.readFile(ファイル);`（第7章の練習問題6の `static-server.mjs` と同じ）。`data` はバイト列で、そのまま `update(data)` に渡せます。
-- `shasum` は、ハッシュとファイル名の間に**空白2つ**を入れて表示します。
-
 ダウンロードしたファイルが壊れていないか・すり替えられていないかを、配布元が公開しているハッシュと比べて確かめるときに、この方法を使います（Node.js のダウンロードのページにも `SHASUMS256.txt` があります）。
+
+ヒント1（使うもの）: 本文2.1節の `hash.mjs`（`createHash('sha256').update(…).digest('hex')`、`process.argv.slice(2)`）。ファイルを読むのは `import fs from 'node:fs/promises';` と `const data = await fs.readFile(ファイル);` です（第7章の練習問題6と同じ）。`data` はバイト列のまま `update(data)` に渡せます。
+
+ヒント2（手順）:
+
+1. `hash.mjs` をコピーし、`import fs from 'node:fs/promises';` を足します。
+2. `for (const file of process.argv.slice(2))` の中で、ファイルを読んでからハッシュを計算します。
+3. 表示は `shasum` と同じく、ハッシュとファイル名の間を**空白2つ**にします。
+
+ヒント3（骨組み）:
+
+```js
+import crypto from 'node:crypto';
+import fs from 'node:fs/promises';
+
+for (const file of process.argv.slice(2)) {
+  const data = await fs.readFile(?);
+  const hash = crypto.createHash('sha256').update(?).digest('hex');
+  console.log(`${hash}?${file}`);
+}
+```
 
 ### 問題2 HMAC を作るコマンドと確かめるコマンド
 
@@ -63,7 +79,33 @@ $ node hmac-v2.mjs hello
 
 確かめたら、`secret` を1文字変えてもう一度 `check` してみてください。前に作った HMAC は `偽物` になります。サーバの秘密の鍵を変えると、それまでに発行した署名付きの Cookie がすべて使えなくなる（全員がログアウトする）のは、このためです。
 
-ヒント: `process.argv[2]` が `make` か `check` か、`process.argv[3]` が値、`process.argv[4]` が HMAC です。
+ヒント1（使うもの）: 本文2.3節の `hmac.mjs`（`mac(text)`）と `条件 ? A : B`。`process.argv[2]` が `make` か `check`、`process.argv[3]` が値、`process.argv[4]` が HMAC です。
+
+ヒント2（手順）:
+
+1. `hmac.mjs` の `mac` はそのまま使い、下の `console.log` の3行は消します。
+2. `check(text, tag)` は、`mac(text)` と `tag` が同じかどうか（`===`）をそのまま返します。
+3. `command === 'make'` で値があれば `mac` の結果を、`command === 'check'` で値と HMAC があれば `本物` か `偽物` を表示します。どれでもなければ使い方を表示します。
+
+ヒント3（骨組み）:
+
+```js
+function check(text, tag) {
+  return ?;
+}
+
+const command = process.argv[2];
+const text = process.argv[3];
+const tag = process.argv[4];
+
+if (command === 'make' && text !== undefined) {
+  console.log(mac(text));
+} else if (command === 'check' && text !== undefined && tag !== undefined) {
+  console.log(check(text, tag) ? ? : ?);
+} else {
+  console.log('使い方: node hmac-v2.mjs make 値 / node hmac-v2.mjs check 値 HMAC');
+}
+```
 
 ### 問題3 別の鍵のペアでは確かめられないことを確かめる
 
@@ -81,7 +123,24 @@ b の公開鍵で確かめる: false
 
 最後に、この結果が「証明書」にとって何を意味するか、1〜2文で書いてください（ヒント: 本文3.1節。認証局の公開鍵で確かめられる署名は、誰にしか作れない？）。
 
-ヒント: `const a = crypto.generateKeyPairSync('ed25519');` と書くと、`a.privateKey` と `a.publicKey` で使えます（本文2.5節の `client` と `server` と同じ形）。
+ヒント1（使うもの）: 本文2.4節の `sign.mjs`（`crypto.sign`・`crypto.verify`）。`const a = crypto.generateKeyPairSync('ed25519');` と書くと、`a.privateKey` と `a.publicKey` で使えます（本文2.5節の `client` と `server` と同じ形）。
+
+ヒント2（手順）:
+
+1. `generateKeyPairSync('ed25519')` を2回呼んで、`a` と `b` を作ります。
+2. `crypto.sign(null, メッセージ, a.privateKey)` で署名します。
+3. 同じメッセージと署名を、`a.publicKey` と `b.publicKey` で `crypto.verify` して表示します。
+
+ヒント3（骨組み）:
+
+```js
+const a = crypto.generateKeyPairSync('ed25519');
+const b = ?;
+const message = Buffer.from('localhost の公開鍵はこれです');
+const signature = crypto.sign(null, message, ?);
+console.log(`a の公開鍵で確かめる: ${crypto.verify(null, message, a.publicKey, signature)}`);
+console.log(`b の公開鍵で確かめる: ${crypto.verify(null, message, ?, signature)}`);
+```
 
 ### 問題4 証明書のエラーを調べる（調べる問題）
 
@@ -93,11 +152,26 @@ b の公開鍵で確かめる: false
 4. `/etc/hosts` に頼らずに、別の名前で接続する: `curl --cacert ~/dev/ch08/certs/cert.pem --resolve myapp.test:8444:127.0.0.1 https://myapp.test:8444/`（`--resolve 名前:ポート:IP` は「この名前は、DNS を使わずにこの IP として扱う」という curl のオプション）
 5. Chrome で `https://localhost:8444/` を開く。アドレスバーの左のアイコンから証明書を表示し、「発行先」と「発行元」を見る
 
-ヒント: 証明書に書かれた名前（SAN）は、次のコマンドで見られます（`openssl x509` は証明書を読むコマンド、`-noout` は証明書そのものを表示しない、`-ext subjectAltName` は SAN だけを表示する）。
+証明書に書かれた名前（SAN）は、次のコマンドで見られます（`openssl x509` は証明書を読むコマンド、`-noout` は証明書そのものを表示しない、`-ext subjectAltName` は SAN だけを表示する）。
 
 ```sh
 $ openssl x509 -in ~/dev/ch08/certs/cert.pem -noout -ext subjectAltName
 ```
+
+ヒント1（使うもの）: 本文3.3節の「ブラウザが確かめること」の表（信頼できる発行者か、名前が合うか、期限の中か）、本文5.2節の `--cacert`、上の `openssl x509 … -ext subjectAltName`。
+
+ヒント2（手順）:
+
+1. それぞれのコマンドで出たエラーの文（`curl: (60) …` など）を、そのまま書き写します。
+2. 1 は「だれが発行したか」、2 は「信頼する証明書を足した」、3・4 は「名前が SAN に入っているか」を考えます。SAN に入っている名前を `openssl x509` で確かめます。
+3. 5 は「発行先」と「発行元」が同じになっていることを見て、それが**自己署名**であることを本文3.1節の言葉で説明します。
+
+ヒント3（骨組み）: 結果は次の表に書くと比べやすくなります。
+
+| | 成功か | 出たエラーの文 | 理由（3.3節の表のどれか） |
+| --- | --- | --- | --- |
+| 1 | ? | ? | ? |
+| 2 | ? | ? | ? |
 
 ### 問題5 中間者攻撃を考える（考える問題）
 
@@ -107,6 +181,20 @@ $ openssl x509 -in ~/dev/ch08/certs/cert.pem -noout -ext subjectAltName
 2. 偽の Wi-Fi が、本物の `bank.example` の証明書（公開されているので誰でも手に入る）をそのまま送ってきた。なぜこれでは成功しないのか（ヒント: 本文4節の CertificateVerify と、問題3）。
 3. 利用者が `bank.example` とアドレスバーに入力したとき、HSTS が有る場合と無い場合で、偽の Wi-Fi が付け入る隙はどう違うか（本文7.1節・7.2節）。
 4. 第3章の SSH（初回に fingerprint を確かめ、`~/.ssh/known_hosts` に覚える）と、HTTPS（認証局）の方式を比べ、それぞれの良い点と弱い点を1つずつ挙げる。
+
+ヒント1（使うもの）: 本文3節（証明書・認証局・SAN）、本文4節の TLS 1.3 のハンドシェイク（CertificateVerify は「その証明書の秘密鍵を持っている」証明）、本文7.1・7.2節（リダイレクトと HSTS）、練習問題3の結果、第3章11節の SSH の fingerprint。
+
+ヒント2（手順）:
+
+1. 1 は、ブラウザが確かめる3つのうち、どれが失敗するかを考えます。
+2. 2 は、偽の Wi-Fi が持っていないものは何かを考えます（証明書は公開されているが、秘密鍵は？）。練習問題3で「別の鍵では確かめられない」ことを見ました。
+3. 3 は、最初の1回が `http://` で送られるかどうかで考えます。HSTS を覚えていれば、ブラウザは `http://` で送りません。
+4. 4 は、「だれを信じるか」（自分で確かめた fingerprint か、認証局か）と、「初めての接続のとき」を比べます。
+
+ヒント3（骨組み）: 答えは、それぞれ次の形で書けます。
+
+- 1: ブラウザは ? を確かめ、? なので、警告を出して止める。
+- 2: 偽の Wi-Fi は ? を持っていないので、ハンドシェイクの ? を作れない。
 
 ## 応用
 
@@ -133,13 +221,37 @@ scrypt: 1回 45.2 ミリ秒 → 10000通りを試すと約 452 秒
 
 3. scrypt に渡す `salt`（ソルト。利用者ごとに変えるランダムな値）は何のためのものか、考えて1〜2文で書く。ヒント: ソルトが無いと、同じ暗証番号の人は同じハッシュ値になる。また「0000〜9999 のハッシュ値の表」を1度作っておけば、何人分でもすぐに分かってしまう。
 
-ヒント:
-
-- `0` を `'0000'` にするには `String(i).padStart(4, '0')`（文字列にして、4文字になるまで前に `0` を足す）。
-- 時間は `const start = performance.now();` と、終わった後の `performance.now() - start` で測ります（ミリ秒。小数が付く）。`数.toFixed(1)` で小数第1位までの文字列にできます。
-- scrypt は `crypto.scryptSync(暗証番号, salt, 32)`、ソルトは `const salt = crypto.randomBytes(16);` です。
-
 > この問題は、**問題に書かれたハッシュ値**で仕組みを確かめるためのものです。他人のパスワードの解析には使わないでください。
+
+ヒント1（使うもの）: 本文2.1節の `createHash` と、同じ節の最後の表（`padStart`・`performance.now`・`toFixed`・`randomBytes`・`scryptSync`）。
+
+ヒント2（手順）:
+
+1. `start = performance.now()` を取ってから、`for (let i = 0; i <= 9999; i++)` で `String(i).padStart(4, '0')` を作り、SHA-256 にして目当ての値と比べます。見つかったら `break` で抜けます。
+2. 見つけた暗証番号と、`(performance.now() - start).toFixed(1)` を表示します。
+3. scrypt は、`salt = crypto.randomBytes(16)` を1つ作り、`scryptSync(暗証番号, salt, 32)` を20回呼ぶ時間を測って20で割ります。10000倍して1000で割れば、10000通りの秒数です。
+
+ヒント3（骨組み）:
+
+```js
+let start = performance.now();
+let found = '見つかりませんでした';
+for (let i = 0; i <= 9999; i++) {
+  const pin = String(i).padStart(?, '0');
+  const hash = crypto.createHash('sha256').update(pin).digest('hex');
+  if (hash === target) {
+    found = pin;
+    break;
+  }
+}
+console.log(`SHA-256: 暗証番号は ${found}（${(performance.now() - start).toFixed(1)} ミリ秒）`);
+
+const salt = crypto.randomBytes(16);
+start = performance.now();
+for (let i = 0; i < 20; i++) crypto.scryptSync(String(i).padStart(4, '0'), salt, 32);
+const scryptMs = (performance.now() - start) / ?;
+console.log(`scrypt: 1回 ${scryptMs.toFixed(1)} ミリ秒 → 10000通りを試すと約 ${(scryptMs * 10000 / 1000).toFixed(0)} 秒`);
+```
 
 ### 問題7 署名付きの値を作る
 
@@ -170,6 +282,8 @@ export function verify(signed, secret, { now = Date.now() } = {}) { ... }       
 - 秘密の鍵が16文字未満なら、`sign` はエラーにする（`throw new Error('説明')`）
 - 署名を比べるときは `===` ではなく `crypto.timingSafeEqual` を使う
 
+まだ書いていない状態（`sign`・`verify` が何も返さない）では、12 個のうち **11 個が失敗**します（「同じ入力からは同じ署名付きの文字列になる」だけは、どちらも `undefined` で「同じ」なので通ります）。
+
 ```sh
 $ cd exercises
 $ node --test signed-value.test.mjs
@@ -177,7 +291,7 @@ $ node --test signed-value.test.mjs
 ℹ fail 0
 ```
 
-ヒント:
+使う書き方（本文2.3節の最後の表）:
 
 | したいこと | 書き方 |
 | --- | --- |
@@ -192,6 +306,39 @@ $ node --test signed-value.test.mjs
 1. `sign` が返す文字列の「中身」の部分は暗号化されていない。`Buffer.from(中身, 'base64url').toString()` で誰でも読めることを確かめる。署名付きの値に入れてはいけないものは何か。
 2. 署名を `===` で比べると、なぜ危ないことがあるのか（ヒント: `===` は、何文字目で「違う」と分かった時点で終わる？ それにかかる時間を、外から測れたら？）。
 
+ヒント1（使うもの）: 本文2.3節の `createHmac`、同じ節の最後の表（`JSON.stringify`・`JSON.parse`・base64url・`typeof`・`timingSafeEqual`）と、上の「使う書き方」の表。
+
+ヒント2（手順）:
+
+1. `mac(payload, secret)` を作ります（`createHmac('sha256', secret).update(payload).digest('base64url')`）。
+2. `sign`: 鍵が16文字未満なら `throw new Error(…)`。`exp` は `maxAgeSec` があれば `now + maxAgeSec * 1000`、無ければ `null`。`{ v: value, exp }` を JSON → base64url にして `payload` とし、`${payload}.${mac(payload, secret)}` を返します。
+3. `verify`: 文字列でなければ `null`。`split('.')` が2つでなければ `null`。
+4. 届いた署名と、`mac(payload, secret)` で計算し直した署名を `Buffer.from` し、長さが違えば `null`、`timingSafeEqual` が `false` なら `null`。
+5. 署名が合ってから、`payload` を base64url → JSON に戻します（`try` / `catch` で、壊れていれば `null`）。`exp` が `null` でなく `now > exp` なら `null`。最後に `v` を返します。
+
+ヒント3（骨組み）:
+
+```js
+export function verify(signed, secret, { now = Date.now() } = {}) {
+  if (typeof signed !== 'string') return null;
+  const parts = signed.split('.');
+  if (parts.length !== 2) return null;
+  const payload = parts[0];
+  const given = Buffer.from(parts[1]);
+  const expected = Buffer.from(mac(?, secret));
+  if (given.length !== expected.length) return null;
+  if (!crypto.timingSafeEqual(given, expected)) return null;
+  let data;
+  try {
+    data = JSON.parse(Buffer.from(payload, ?).toString());
+  } catch {
+    return null;
+  }
+  if (data.exp !== null && ?) return null;
+  return data.v;
+}
+```
+
 ### 問題8 HTTP から HTTPS へ移すサーバ
 
 本文の `my-https-server.mjs`（5.2節）と `to-https.mjs`（7.1節）を1つのファイルにまとめ、さらに安全な Cookie を使うサーバ `secure-redirect-server.mjs` を作ってください。
@@ -200,7 +347,8 @@ $ node --test signed-value.test.mjs
 - HTTP へのリクエストは、**どのメソッドでも** `https://localhost:8443` + 元のパスとクエリへ 308 でリダイレクトする
 - HTTPS のレスポンスには `Strict-Transport-Security: max-age=300` を付ける。HTTP のレスポンスには付けない
 - HTTPS の `/` では、ランダムなセッション ID を `sid` という Cookie で渡す。属性は `Path=/; Secure; HttpOnly; SameSite=Lax`
-- HTTPS のレスポンスのボディには、届いたメソッド・パス・ボディを表示する
+- HTTPS のレスポンスのボディには、届いたメソッド・パス・ボディ（無ければ `（なし）`）を表示する
+- リダイレクト先は、リクエストの `Host` ヘッダ（`req.headers.host`）から作らず、`https://localhost:8443` と決めておく
 
 ```sh
 $ node secure-redirect-server.mjs
@@ -216,12 +364,45 @@ Strict-Transport-Security: max-age=300
 Set-Cookie: sid=...; Path=/; Secure; HttpOnly; SameSite=Lax
 ```
 
-ヒント:
+できたら、次の問いに答えてください。
 
-- ランダムなセッション ID は `crypto.randomBytes(16).toString('base64url')`（推測できない16バイトの値）。
-- ボディは、第6章11.2節のように `req.setEncoding('utf8')` と `data`・`end` のイベントで受け取ります。
-- リダイレクト先は、リクエストの `Host` ヘッダ（`req.headers.host`）から作らず、`https://localhost:8443` と決めておきます。なぜ `Host` ヘッダを使ってはいけないのか、2つ目の `curl` の結果から考えてください。
-- HSTS を HTTP のレスポンスに付けない理由は、本文7.2節の最後にあります。
+1. リダイレクト先を `Host` ヘッダから作ってはいけないのはなぜか。2つ目の `curl`（`Host: evil.example`）で、`Host` から作っていたら `Location` がどうなったかを考える。
+2. HSTS を HTTP のレスポンスに付けない理由を、本文7.2節の最後から説明する。
+
+ヒント1（使うもの）: 本文5.2節の `my-https-server.mjs`（`https.createServer(options, …)`、証明書と鍵を `fs.readFileSync`）、本文7.1節の `to-https.mjs`（308 と `Location`）、本文7.2節の `Strict-Transport-Security`、第7章3.3節の Cookie の属性、第6章11.2節のボディの読み方。ランダムなセッション ID は `crypto.randomBytes(16).toString('base64url')` です。
+
+ヒント2（手順）:
+
+1. 1つのファイルに `import http`・`import https` の両方を書きます。
+2. HTTP のサーバ（8080）は、どのメソッドでも `statusCode = 308`、`Location` を `'https://localhost:8443' + req.url` にして終わります。`req.url` にはパスとクエリの両方が入っています。
+3. HTTPS のサーバ（8443）は、ボディを `data`・`end` で集め、`end` の中で `Strict-Transport-Security` を付け、`req.url === '/'` なら `Set-Cookie` を付けて、メソッド・パス・ボディを返します。
+
+ヒント3（骨組み）:
+
+```js
+const HTTPS_ORIGIN = 'https://localhost:8443';
+
+http.createServer((req, res) => {
+  res.statusCode = ?;
+  res.setHeader('Location', HTTPS_ORIGIN + ?);
+  res.end();
+}).listen(8080, '127.0.0.1');
+
+https.createServer(options, (req, res) => {
+  let body = '';
+  req.setEncoding('utf8');
+  req.on('data', (chunk) => { body += chunk; });
+  req.on('end', () => {
+    res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+    res.setHeader('Strict-Transport-Security', ?);
+    if (req.url === '/') {
+      const sid = crypto.randomBytes(16).toString('base64url');
+      res.setHeader('Set-Cookie', `sid=${sid}; ?`);
+    }
+    res.end(`HTTPS で届きました\nメソッド: ${req.method}\nパス: ${req.url}\nボディ: ${body || '（なし）'}\n`);
+  });
+}).listen(8443, '127.0.0.1');
+```
 
 ## 発展
 
@@ -254,6 +435,52 @@ openssl x509 -req -in server.csr -CA ca.pem -CAkey ca-key.pem -CAcreateserial \
 
 （任意）`ca.pem` を Mac のキーチェーンに「常に信頼」として登録すると、Chrome で警告が出なくなります。試した場合は、**必ず登録を削除**してください。なぜ削除すべきなのか、`ca-key.pem` が漏れた場合を想定して説明します。
 
+ヒント1（使うもの）: 本文5.1節と [samples/make-self-signed.sh](../samples/make-self-signed.sh)（設定ファイルを `cat > … << '__END__'` で書き、`openssl req -x509` で作る）、本文3.2節の証明書のチェーン、上の2段階のコマンド。
+
+ヒント2（手順）:
+
+1. `make-self-signed.sh` をコピーし、作成先の既定を `~/dev/ch08/local-ca`、2つ目の引数を `DAYS`（既定 30）にします。作成先があれば終わる所はそのまま使います。
+2. `ca.cnf` を書きます。`[v3_ca]` に `basicConstraints = critical, CA:TRUE` と `keyUsage = critical, keyCertSign, cRLSign` を入れ、`x509_extensions = v3_ca` にします。`openssl req -x509` で `ca-key.pem`・`ca.pem` を作ります（CA は 365 日などにします）。
+3. `server.cnf` を書きます。`[v3_server]` に `subjectAltName = DNS:localhost, IP:127.0.0.1, IP:::1` などを入れます。上の2段階のコマンドで `server-key.pem`・`server.pem` を作ります。
+4. `chmod 600 ca-key.pem server-key.pem`、`rm server.csr`、最後に `openssl verify -CAfile ca.pem server.pem` を動かします。
+
+ヒント3（骨組み）:
+
+```bash
+cat > ca.cnf << '__END__'
+[req]
+distinguished_name = dn
+x509_extensions = v3_ca
+prompt = no
+
+[dn]
+CN = nodejs-course local CA
+
+[v3_ca]
+basicConstraints = critical, ?
+keyUsage = critical, ?
+__END__
+openssl req -x509 -newkey rsa:2048 -nodes -sha256 -days 365 \
+  -keyout ca-key.pem -out ca.pem -config ca.cnf 2> /dev/null
+
+cat > server.cnf << '__END__'
+[req]
+distinguished_name = dn
+prompt = no
+
+[dn]
+CN = localhost
+
+[v3_server]
+basicConstraints = critical, CA:FALSE
+extendedKeyUsage = serverAuth
+subjectAltName = ?
+__END__
+# 上の 1. と 2. のコマンド
+chmod 600 ca-key.pem server-key.pem
+openssl verify -CAfile ca.pem server.pem
+```
+
 ### 問題10 証明書の期限を監視するツール
 
 証明書の期限切れは、実際のサービスでもよく起きる障害です（Let's Encrypt の証明書は90日で切れます）。本文6節の `my-cert-check.mjs` を元に、複数のサーバの証明書をまとめて調べる `check-cert.mjs` を作ってください。
@@ -274,13 +501,10 @@ openssl x509 -req -in server.csr -CA ca.pem -CAkey ca-key.pem -CAcreateserial \
   - `ERROR`: 接続できない、または5秒で時間切れ
 - 終了ステータスは、`OK` だけなら 0、`WARN` があれば 1、`NG` があれば 2、`ERROR` があれば 3（複数あれば大きい方）。cron や CI から使えるようにするため
 - `--ca` を指定しても、**実在のサイトの検証ができる**こと
+- `NG` の後ろには、Node.js の `socket.authorizationError`（`DEPTH_ZERO_SELF_SIGNED_CERT` など）をそのまま表示する
+- ホスト:ポートが1つも無ければ、`使い方: node check-cert.mjs [--warn-days 日数] [--ca ファイル]... ホスト:ポート ...` を表示して終了ステータス 64（「使い方の誤り」によく使う番号）で終わる
 
-ヒント:
-
-- `tls.connect` を `for` の中で呼ぶと、全部のサーバに**同時に**接続しに行きます（結果が届いた順に、それぞれの関数が呼ばれる）。終了ステータスは、結果が届くたびに `process.exitCode = Math.max(process.exitCode ?? 0, 今の結果の数)` で大きい方を残します。`process.exitCode` に入れた値は、プログラムが終わるときの終了ステータスになります。
-- 時間切れは `socket.setTimeout(5000, () => { ... })` で決め、その中で `socket.destroy()` で接続を切ります。
-- 残りの日数は `Math.floor((new Date(cert.valid_to).getTime() - Date.now()) / (24 * 60 * 60 * 1000))`。`new Date(...).toISOString().slice(0, 10)` で `2026-12-08` の形になります。
-- `options.ca` を指定すると、Node.js に組み込まれた認証局の一覧の**代わり**になってしまい、実在のサイトが `NG` になります。組み込みの一覧は `tls.rootCertificates`（証明書の文字列の配列）なので、`tls.rootCertificates.concat(足したい証明書の配列)` を `ca` に渡します。
+考えなくてよいこと: `--warn-days` に数でないものが来たとき、`--ca` のファイルが無いとき（例外で止まってよい）、IPv6 のアドレス（`[::1]:8444` の形）。
 
 確かめ方（問題9の `make-local-ca.sh` と `ca-https-server.mjs` を使う。`ca-https-server.mjs` は、`certDir` とポートを `process.argv[2]`・`process.argv[3]` で変えられるようにしておく）。コマンドの最後の `&` は「終わるのを待たずに、後ろで動かしておく」という意味で、サーバを3つ起動したまま次のコマンドを打てます。`kill %1 %2 %3` は、`&` で動かした1つ目〜3つ目を止めます。
 
@@ -295,3 +519,41 @@ $ node check-cert.mjs --warn-days 10 --ca ~/dev/ch08/ca-a/ca.pem --ca ~/dev/ch08
 $ node check-cert.mjs --ca ~/dev/ch08/ca-a/ca.pem github.com example.com   # インターネットに接続して
 $ kill %1 %2 %3
 ```
+
+ヒント1（使うもの）: 本文6節の `my-cert-check.mjs` と、同じ節の最後の表（`tls.rootCertificates`・`socket.setTimeout`・`process.exitCode`・`Math.max`・`padEnd`・期限の日付の形）。残りの日数は `Math.floor((new Date(cert.valid_to).getTime() - Date.now()) / (24 * 60 * 60 * 1000))` です。
+
+ヒント2（手順）:
+
+1. `process.argv.slice(2)` を `for` で1つずつ見て、`--warn-days` なら次の引数を日数に、`--ca` なら次の引数のファイルを `fs.readFileSync(…, 'utf8')` で読んで配列に足し、それ以外は調べる相手の配列に足します（次の引数を読んだら `i++` で飛ばす）。
+2. 結果を表示する関数 `report(level, target, message)` を作り、表示のたびに `process.exitCode = Math.max(process.exitCode ?? 0, 段階の数)` で大きい方を残します（`{ OK: 0, WARN: 1, NG: 2, ERROR: 3 }`）。
+3. 相手ごとに `tls.connect` します。`for` の中で呼ぶので、全部に同時に接続しに行きます。`--ca` があれば `options.ca = tls.rootCertificates.concat(足した証明書)` にします。
+4. つながったら、`socket.authorized` が `false` なら NG、残りが `warnDays` 未満なら WARN、それ以外は OK。
+5. `socket.setTimeout(5000, …)` で時間切れを ERROR に、`'error'` で `接続できません（${err.code}）` を ERROR にします。
+
+ヒント3（骨組み）:
+
+```js
+const LEVELS = { OK: 0, WARN: 1, NG: 2, ERROR: 3 };
+
+function report(level, target, message) {
+  console.log(`${level.padEnd(5)} ${target.padEnd(16)} ${message}`);
+  process.exitCode = Math.max(process.exitCode ?? 0, ?);
+}
+
+for (const target of targets) {
+  const [host, portText] = target.split(':');
+  const options = { host, port: Number(portText ?? 443), servername: host, rejectUnauthorized: false };
+  if (caList.length > 0) options.ca = ?;
+  const socket = tls.connect(options, () => {
+    const cert = socket.getPeerCertificate();
+    // daysLeft と date を作る
+    if (!socket.authorized) report('NG', target, socket.authorizationError);
+    else if (?) report('WARN', target, `残り ${daysLeft} 日（期限 ${date}）`);
+    else report('OK', target, `残り ${daysLeft} 日（期限 ${date}）`);
+    socket.end();
+  });
+  socket.setTimeout(5000, () => { report('ERROR', target, '時間切れ'); socket.destroy(); });
+  socket.on('error', (err) => report('ERROR', target, `接続できません（${err.code}）`));
+}
+```
+
