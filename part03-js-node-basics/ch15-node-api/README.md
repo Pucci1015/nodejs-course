@@ -189,6 +189,54 @@ $ node samples/fs-demo.mjs
 | 名前を変える・動かす | `rename(from, to)` |
 | 一時フォルダを作る | `mkdtemp(path.join(os.tmpdir(), 'prefix-'))` |
 
+**手を動かす**: シンボリックリンク（別のファイルを指す「別名」のファイル。第1部 第2章の `ln -s`）を作り、`readdir` の種類と、`stat`・`lstat` の違いを確かめます。`link-check.mjs` を作って実行します（完成形は [samples/link-check.mjs](samples/link-check.mjs)。練習問題9で使います）。
+
+```js
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+
+const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'ch15-link-'));
+await fs.writeFile(path.join(dir, 'a.txt'), 'hello world');
+await fs.mkdir(path.join(dir, 'sub'));
+await fs.symlink('a.txt', path.join(dir, 'link.txt'));
+
+const entries = await fs.readdir(dir, { withFileTypes: true });
+for (const e of entries.toSorted((x, y) => (x.name < y.name ? -1 : 1))) {
+  console.log(`1. ${e.name}: isFile=${e.isFile()} isDirectory=${e.isDirectory()} isSymbolicLink=${e.isSymbolicLink()}`);
+}
+const st = await fs.stat(path.join(dir, 'link.txt'));
+const lst = await fs.lstat(path.join(dir, 'link.txt'));
+console.log('2. stat :', 'isFile =', st.isFile(), '/ size =', st.size);
+console.log('3. lstat:', 'isSymbolicLink =', lst.isSymbolicLink(), '/ size =', lst.size);
+await fs.rm(dir, { recursive: true, force: true });
+```
+
+```sh
+$ node link-check.mjs
+1. a.txt: isFile=true isDirectory=false isSymbolicLink=false
+1. link.txt: isFile=false isDirectory=false isSymbolicLink=true
+1. sub: isFile=false isDirectory=true isSymbolicLink=false
+2. stat : isFile = true / size = 11
+3. lstat: isSymbolicLink = true / size = 5
+```
+
+| 書き方 | 何をするか | 戻り値 |
+| --- | --- | --- |
+| `fs.symlink(指す先, リンクの場所)` | シンボリックリンクを作る | Promise（中身なし） |
+| `readdir(dir, { withFileTypes: true })` の要素の `isFile()`・`isDirectory()`・`isSymbolicLink()` | その名前がファイルか・フォルダか・リンクか | `true` か `false` |
+| `fs.stat(p)` | リンクなら**指す先をたどって**、その情報を返す | `Stats`（`size`・`isFile()` など） |
+| `fs.lstat(p)` | リンクを**たどらず**、リンクそのものの情報を返す | `Stats` |
+
+**なぜこの出力になるか**:
+
+- 1: `link.txt` はリンクなので `isSymbolicLink` だけが `true` です。リンクの先がファイルでも、`withFileTypes` の要素は「リンクである」とだけ答えます
+- 2: `stat` はリンクをたどって `a.txt` を見たので、`a.txt` の中身 `hello world` の 11 バイトが出ました
+- 3: `lstat` はリンクそのものを見たので、`isSymbolicLink` が `true` です。`size` の 5 は、リンクが持っている「指す先の名前」`a.txt` の5文字分です
+- `toSorted` で名前の順に並べたのは、`readdir` の順番が OS やファイルシステムによって決まっていないからです
+
+フォルダの中を下までたどるプログラム（練習問題9）でリンクを `stat` でたどると、リンクが親のフォルダを指していたときに、いつまでも終わりません。だから、リンクは `isSymbolicLink()` で見分けて、たどらずに数えるだけにします。
+
 `fs.rm` に `recursive: true, force: true` を付けると、確認なしにフォルダごと消えます。変数が空だったり、`path.join` の結果が思ったものと違ったりすると、大事なフォルダを消しかねません。消す前に、そのパスを `console.log` で表示して確かめる、`os.tmpdir()` の下か確かめる、といった用心をしてください。
 
 ### 3.3 エラーの code で場合分けする
@@ -226,7 +274,58 @@ await fs.writeFile(tmp, data);
 await fs.rename(tmp, file);
 ```
 
-残った一時ファイル（2）の片付けや、ディスクまで確実に書き出す `fsync`、同時に更新したときの取りこぼしは、練習問題5で扱います。設定ファイルやデータの JSON を保存するとき（成果物のメモの CLI でも）は、この書き方にします。
+**手を動かす**: 一時ファイルに書いてから `rename` する流れを、自分で書いて確かめます。今回は `fs.open` でファイルを開き、**ディスクまで書き出してから**閉じます。`safe-write.mjs` を作って実行します（完成形は [samples/safe-write.mjs](samples/safe-write.mjs)）。
+
+```js
+import crypto from 'node:crypto';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+
+const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'ch15-safe-'));
+const file = path.join(dir, 'data.json');
+await fs.writeFile(file, '{"n":1}\n');
+
+const tmp = `${file}.${crypto.randomBytes(6).toString('hex')}.tmp`;
+const fh = await fs.open(tmp, 'w');
+try {
+  await fh.writeFile('{"n":2}\n');
+  await fh.sync();
+} finally {
+  await fh.close();
+}
+console.log('1. rename の前:', JSON.stringify(await fs.readFile(file, 'utf8')));
+console.log('   フォルダの中:', (await fs.readdir(dir)).length, '個');
+await fs.rename(tmp, file);
+console.log('2. rename の後:', JSON.stringify(await fs.readFile(file, 'utf8')));
+console.log('   フォルダの中:', await fs.readdir(dir));
+await fs.rm(dir, { recursive: true, force: true });
+```
+
+```sh
+$ node safe-write.mjs
+1. rename の前: "{\"n\":1}\n"
+   フォルダの中: 2 個
+2. rename の後: "{\"n\":2}\n"
+   フォルダの中: [ 'data.json' ]
+```
+
+| 書き方 | 何をするか | 戻り値 |
+| --- | --- | --- |
+| `crypto.randomBytes(6).toString('hex')` | ランダムな6バイトを、12文字の16進数の文字列にする（一時ファイルの名前がぶつからないように） | 文字列（例: `'3f9a1c0b7e22'`） |
+| `fs.open(p, 'w')` | ファイルを書くために開く（無ければ作る。あれば空にする） | Promise。中身は **FileHandle**（開いたファイルを表すオブジェクト） |
+| `fh.writeFile(data)` | 開いたファイルに書く | Promise |
+| `fh.sync()` | OS が手元に溜めている書きかけのデータを、**ディスクまで**書き出させる（**fsync**）。これをしないと、`rename` の後に電源が切れたとき、中身が空のファイルが残ることがある | Promise |
+| `fh.close()` | 開いたファイルを閉じる。閉じ忘れると、開いたままのファイルが増えていく（`EMFILE` の原因） | Promise |
+| `try { … } finally { … }` | `try` の中で失敗しても、成功しても、`finally` の中を必ず実行する（第11章9節）。「開いたら必ず閉じる」に使う | — |
+| `fs.rename(from, to)` | 名前を変える。`to` が既にあれば、一瞬で置き換える | Promise |
+
+**なぜこの出力になるか**:
+
+- 1: 一時ファイルに書いても、`data.json` はまだ元の `{"n":1}` のままです。フォルダには `data.json` と一時ファイルの2つがあります
+- 2: `rename` で一時ファイルが `data.json` という名前になり、元の `data.json` と入れ替わりました。一時ファイルの名前は無くなったので、フォルダには1つだけです。`rename` は一瞬で終わるので、`data.json` を読んだ人が「書きかけ」を見ることはありません
+
+残った一時ファイル（2）の片付け、失敗したときの後始末、同時に更新したときの取りこぼしは、練習問題5で扱います。設定ファイルやデータの JSON を保存するとき（成果物のメモの CLI でも）は、この書き方にします。
 
 ## 4. process: 今動いているプロセス
 
@@ -242,6 +341,15 @@ await fs.rename(tmp, file);
 | `process.platform`・`arch` | `'darwin'`・`'arm64'`（Apple Silicon の Mac） |
 | `process.memoryUsage()`・`resourceUsage()` | メモリなどの使用量 |
 | `process.on('SIGINT', ...)` | シグナル（Ctrl+C など）。第16章で |
+
+`process` ではありませんが、プロセスの起動に関係するものをもう1つ覚えておきます。**`import.meta.main`** は、そのファイルが `node ファイル` で直接動かされたときだけ `true` になり、別のファイルから import されたときは `false` になります（Node.js 24.2 以降）。関数を export するファイルに「直接動かしたときだけ、関数を呼んで表示する」部分を書くときに使います（練習問題3・8・9）。
+
+```js
+export function hello() { return 'こんにちは'; }
+if (import.meta.main) {
+  console.log(hello()); // node このファイル.mjs のときだけ表示される。import したときは表示されない
+}
+```
 
 ## 5. events: EventEmitter
 
@@ -322,6 +430,35 @@ Flask には EventEmitter にあたる仕組みはあまり出てきませんが
 ```
 
 `A` は1バイト（`41`）、`あ` は3バイト（`e3 81 82`）です。文字の数は2つでも、バイトの数は4つです。
+
+続けて、16進数の文字列との行き来と、「見た目が同じでもバイトが違う文字」を試します。
+
+```
+> Buffer.from('hi').toString('hex')
+'6869'
+> Buffer.from('6869', 'hex').toString()
+'hi'
+> Buffer.from('café')
+<Buffer 63 61 66 c3 a9>
+> Buffer.from('café'.normalize('NFD'))
+<Buffer 63 61 66 65 cc 81>
+> 'café'.normalize('NFD').length
+5
+```
+
+| 書き方 | 何をするか | 例 → 結果 |
+| --- | --- | --- |
+| `Buffer.from(文字列)` | 文字列を UTF-8 のバイトにする | `Buffer.from('A')` → `<Buffer 41>` |
+| `Buffer.byteLength(文字列)` | UTF-8 にしたときのバイト数 | `Buffer.byteLength('Aあ')` → `4` |
+| `buf.toString()` | バイトを UTF-8 として読んで文字列にする | — |
+| `buf.toString('hex')` | バイトを16進数の文字列にする（1バイト = 2文字） | `'hi'` のバイト → `'6869'` |
+| `Buffer.from(文字列, 'hex')` | 16進数の文字列を、バイトに戻す | `Buffer.from('6869', 'hex')` → `<Buffer 68 69>` |
+| `文字列.normalize('NFD')` | アクセント付きの文字などを、「元の文字 + 飾りの記号」の2つに分けた形にする（`'NFC'` なら1つにまとめた形） | `'é'` → `'e'` + `'́'`（U+0301） |
+
+**なぜこの出力になるか**:
+
+- `'6869'`: `h` は 0x68、`i` は 0x69 です。`toString('hex')` は、1バイトを2文字の16進数で並べます。`Buffer.from(…, 'hex')` はその逆です
+- `c3 a9` と `65 cc 81`: `é` には、1つの文字（U+00E9、UTF-8 で `c3 a9`）で表す書き方と、`e`（`65`）の後に「上に付く飾り」（U+0301、`cc 81`）を続ける書き方の2つがあります。画面では同じ `é` に見えますが、バイトも `length` も違います。Mac のファイル名は、後の書き方（NFD）になっていることがあり、「同じ名前なのに `===` で一致しない」原因になります
 
 ファイルやネットワークのデータは、小分けにして届きます。その1回分のかたまりを**チャンク**（chunk）と呼びます。チャンクの境目で文字が切れる様子なども確かめるサンプルです（中身は読まなくてよい）。
 
@@ -433,6 +570,142 @@ $ node count-lines.mjs README.md Buffer
 ```
 
 `process.argv[2]` はコマンドの1つ目の引数です（第16章で詳しく）。`??` で、引数が無いときの値を決めています（第11章6.3節）。数は、README を直すと変わります。
+
+### 7.5 手を動かす: Transform を自分で作る
+
+Transform は「チャンクを受け取って、変えて、出す」Stream です。`new Transform({ … })` に、チャンクが来るたびに呼ばれる関数を渡して作ります。ここでは、届いたバイトを文字にして、文字の数を数える Transform を作ります（練習問題6で、同じ形で「1行ずつに分ける」Transform を作ります）。`char-counter.mjs` を作って実行します（完成形は [samples/char-counter.mjs](samples/char-counter.mjs)）。
+
+```js
+import { Transform } from 'node:stream';
+
+function createCharCounter() {
+  const decoder = new TextDecoder('utf-8', { fatal: true });
+  let count = 0;
+  return new Transform({
+    readableObjectMode: true,
+    transform(chunk, encoding, callback) {
+      let text;
+      try {
+        text = decoder.decode(chunk, { stream: true });
+      } catch (err) {
+        callback(err);
+        return;
+      }
+      count += Array.from(text).length;
+      this.push({ bytes: chunk.length, text });
+      callback();
+    },
+    flush(callback) {
+      this.push({ total: count });
+      callback();
+    },
+  });
+}
+
+const bytes = Buffer.from('こんにちは');
+const counter = createCharCounter();
+counter.write(bytes.subarray(0, 4));
+counter.write(bytes.subarray(4, 9));
+counter.write(bytes.subarray(9));
+counter.end();
+for await (const value of counter) {
+  console.log(value);
+}
+
+const bad = createCharCounter();
+bad.end(Buffer.from([0x41, 0xff]));
+try {
+  for await (const value of bad) console.log(value);
+} catch (err) {
+  console.log('エラー:', err.name, err.code);
+}
+```
+
+```sh
+$ node char-counter.mjs
+{ bytes: 4, text: 'こ' }
+{ bytes: 5, text: 'んに' }
+{ bytes: 6, text: 'ちは' }
+{ total: 5 }
+エラー: TypeError ERR_ENCODING_INVALID_ENCODED_DATA
+```
+
+| 書き方 | 何をするか |
+| --- | --- |
+| `new Transform({ transform, flush, readableObjectMode })` | Transform を作る |
+| `transform(chunk, encoding, callback)` | 書く側からチャンクが1つ届くたびに呼ばれる。`chunk` は Buffer。`encoding` は今は使わない。処理が終わったら `callback()` を呼ぶ。失敗なら `callback(err)` で、Stream がエラーになる |
+| `this.push(値)` | 読む側に値を1つ出す。1つのチャンクから、0回でも何回でも出せる |
+| `flush(callback)` | 書く側が終わった（`end()` された）後に1回だけ呼ばれる。溜めていた残りを出すのに使う |
+| `readableObjectMode: true` | 読む側に、バイトではなく、文字列やオブジェクトを出せるようにする。無いと `push` できるのは Buffer と文字列だけで、文字列もバイトに戻ってしまう |
+| `counter.write(chunk)`・`counter.end()` | 書く側にチャンクを入れる・入れ終わったと伝える |
+| `for await (const v of counter)` | 読む側から、出てきた値を1つずつ受け取る（7.4節と同じ） |
+| `new TextDecoder('utf-8', { fatal: true })` | バイトを文字にする道具（6節）。`fatal: true` なら、UTF-8 として正しくないバイトで `TypeError` を投げる（無いと `�` に置き換えて続ける） |
+| `decoder.decode(chunk, { stream: true })` | 「まだ続きがある」として変換する。文字の途中で切れた最後のバイトは、次の `decode` まで持っておく |
+| `bytes.subarray(開始, 終わり)` | Buffer の一部（終わりの位置は含まない）。`'こんにちは'` は 15 バイトなので、`0〜4`・`4〜9`・`9〜15` の3つに分けた |
+
+**なぜこの出力になるか**:
+
+- 1つ目 `{ bytes: 4, text: 'こ' }`: 4バイトのうち、`こ` の3バイト（`e3 81 93`）だけが文字になりました。残りの1バイトは `ん` の最初の1バイトなので、`stream: true` の decoder が次まで持っています
+- 2つ目 `'んに'`: 持っていた1バイトと、新しい5バイトを合わせて、`ん` と `に` の2文字になりました
+- `{ total: 5 }`: 書く側が `end()` されたので `flush` が呼ばれ、数えた文字の数（5）を最後に出しました
+- エラー: `0xff` は UTF-8 のどの文字にもならないバイトです。`fatal: true` なので `decode` が `TypeError` を投げ、`callback(err)` で Stream がエラーになり、`for await` で投げられました
+
+### 7.6 手を動かす: gzip を展開しながら読む
+
+古いログは、`access.log.1.gz` のように **gzip**（ファイルを小さくする圧縮の形式。`.gz`）で保存されるのが普通です。`zlib.createGunzip()` は、gzip のバイトを受け取って、展開したバイトを出す Transform です。7.4節の `readline` の前につなげば、展開しながら1行ずつ読めます（練習問題8で使います）。`gz-lines.mjs` を作って実行します（完成形は [samples/gz-lines.mjs](samples/gz-lines.mjs)）。
+
+```js
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { createInterface } from 'node:readline';
+import zlib from 'node:zlib';
+
+const file = path.join(os.tmpdir(), 'ch15-sample.log.gz');
+fs.writeFileSync(file, zlib.gzipSync('1行目\n2行目\n3行目\n'));
+console.log('1. gz のファイルの先頭の2バイト:', fs.readFileSync(file).subarray(0, 2));
+
+async function countLines(file) {
+  let input = fs.createReadStream(file);
+  if (file.endsWith('.gz')) {
+    const gunzip = zlib.createGunzip();
+    input.on('error', (err) => gunzip.destroy(err));
+    input = input.pipe(gunzip);
+  }
+  const rl = createInterface({ input, crlfDelay: Infinity });
+  const lines = [];
+  for await (const line of rl) lines.push(line);
+  return lines;
+}
+
+console.log('2. 展開して読んだ行:', await countLines(file));
+try {
+  await countLines(path.join(os.tmpdir(), 'no-such.log.gz'));
+} catch (err) {
+  console.log('3. 無いファイル:', err.code);
+}
+fs.rmSync(file);
+```
+
+```sh
+$ node gz-lines.mjs
+1. gz のファイルの先頭の2バイト: <Buffer 1f 8b>
+2. 展開して読んだ行: [ '1行目', '2行目', '3行目' ]
+3. 無いファイル: ENOENT
+```
+
+| 書き方 | 何をするか |
+| --- | --- |
+| `zlib.gzipSync(文字列)` | 文字列を gzip で圧縮した Buffer を返す（練習のファイルを作るためだけに使う） |
+| `zlib.createGunzip()` | gzip を展開する Transform を作る |
+| `a.pipe(b)` | `a` から出たものを `b` に流し、`b` を返す。ただし、`a` のエラーは `b` に伝わらない（7.2節） |
+| `input.on('error', (err) => gunzip.destroy(err))` | `a`（読む側）のエラーを、`b`（展開する側）に手で伝える。`destroy(err)` は、その Stream をエラーで止める |
+
+**なぜこの出力になるか**:
+
+- 1: gzip のファイルは、いつも `1f 8b` の2バイトで始まります（gzip だという印）。中身は圧縮されているので、そのままでは読めません
+- 2: `readline` が受け取ったのは、`createGunzip` が展開した後のバイトなので、元の3行が読めました
+- 3: 無いファイルでは、読む側の Stream が `ENOENT` のエラーになります。`on('error', …)` の行で展開する側に伝えたので、`for await` が投げ、`catch` で受け取れました。**この行を消して試すと**、`Unhandled 'error' event` と表示されてプロセスが落ちます。`pipe` はエラーを次に伝えないので、読む側のエラーを聞く人がいなかったからです
 
 ## 8. そのほかの便利な API
 

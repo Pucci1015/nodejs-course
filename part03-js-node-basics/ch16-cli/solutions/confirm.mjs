@@ -17,20 +17,27 @@ export class CancelledError extends Error {
   }
 }
 
-const YES = new Set(['y', 'yes', 'はい']);
-const NO = new Set(['n', 'no', 'いいえ']);
+// 6-1: 答えの文字を true（はい）・false（いいえ）・null（分からない）にする
+export function parseAnswer(text, defaultAnswer = false) {
+  const a = text.trim().toLowerCase();
+  if (a === '') return defaultAnswer; // 何も打たずに Return
+  if (['y', 'yes', 'はい'].includes(a)) return true;
+  if (['n', 'no', 'いいえ'].includes(a)) return false;
+  return null;
+}
 
 export async function confirm(
   message,
   { input = process.stdin, output = process.stderr, assumeYes = false, defaultAnswer = false, maxTries = 3 } = {},
 ) {
-  // --yes のときは聞かない。何も書かず、入力にも触らない
+  // 6-2: --yes のときは聞かない。何も書かず、入力にも触らない
   if (assumeYes) return true;
   // パイプやファイルから読んでいるときは、人が答えているとは限らない。勝手に「はい」にしない
   if (!input.isTTY) {
     throw new NotInteractiveError('端末ではないので確認できません。確認なしで進めるなら --yes を付けてください');
   }
 
+  // 6-3: 聞く。6-4: 入力が終わったら待つのをやめる。6-5: Ctrl+C
   // 両方が端末のときだけ terminal モード（行の編集・Ctrl+C の受け取り）にする
   const rl = createInterface({ input, output, terminal: Boolean(input.isTTY && output.isTTY) });
   const ac = new AbortController();
@@ -51,14 +58,11 @@ export async function confirm(
         answer = await rl.question(`${message} ${hint} `, { signal: ac.signal });
       } catch (err) {
         if (err.name !== 'AbortError') throw err;
-        if (!rl.terminal) output.write('\n'); // terminal モードなら readline が改行を出す
         if (cancelled) throw new CancelledError();
         return false; // 答えずに入力が終わった。安全な方（いいえ）にする
       }
-      const a = answer.trim().toLowerCase();
-      if (a === '') return defaultAnswer;
-      if (YES.has(a)) return true;
-      if (NO.has(a)) return false;
+      const result = parseAnswer(answer, defaultAnswer);
+      if (result !== null) return result;
       output.write('y か n で答えてください\n');
     }
     return false; // 何度聞いても分からなければ、いいえ

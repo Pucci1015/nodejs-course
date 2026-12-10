@@ -25,6 +25,12 @@ $ TARGET=../solutions/report-server.mjs bash check-report-server.sh
 $ MODULE=../solutions/lag-monitor.mjs node --test lag-monitor.test.mjs
 ```
 
+段階に分けた問題（1・5・9）は、段階ごとにも確かめられます。
+
+```sh
+$ MODULE=../solutions/chunked.mjs node --test --test-name-pattern='5-2' chunked.test.mjs
+```
+
 ---
 
 ## 問題1 重い計算を小分けにして、合間に譲る

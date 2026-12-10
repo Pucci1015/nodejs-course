@@ -66,6 +66,12 @@ grep: /nai: No such file or directory
 2
 ```
 
+**なぜこの出力になるか**:
+- `-q` は「見つかった行を出さない（終了コードだけで答える）」オプションです。`; echo $?` は、前のコマンドが終わった後で、その終了コードを出します
+- 1つ目: `/etc/passwd`（Mac のユーザーの一覧のファイル）に `root` があるので 0
+- 2つ目: `nobody-here` は無いので 1（失敗ではなく「見つからなかった」）
+- 3つ目: ファイル `/nai` が無いので、エラーを標準エラー出力に出して 2
+
 ## 2. コマンドにする: シバン、chmod、bin、npm link
 
 ### 2.1 シバンと実行の許可
@@ -94,6 +100,7 @@ $ ./hi.mjs alice
 引数: [ 'alice' ]
 ```
 
+**なぜこの出力になるか**:
 - 最初は「permission denied」（許可が無い）で動きません。作ったばかりのファイルには、実行の許可が付いていないからです。
 - `chmod` は、ファイルの許可を変えるコマンドです。`+x` は「実行してよい印（x）を付ける」という意味です。`ls -l hi.mjs` で、左端の `-rw-r--r--` が `-rwxr-xr-x` に変わったのが分かります。
 - `./hi.mjs` の `./` は「今のフォルダの」という意味です。`./` を付けないと、シェルは PATH の中だけを探します。
@@ -189,9 +196,17 @@ $ echo $?
 2
 ```
 
+**なぜこの出力になるか**:
 - `values` にオプション、`positionals` にオプションでない引数（位置引数）が入ります。`-t 2` は `--times 2` と同じです（`short`）。
+- `[Object: null prototype]` は「プロトタイプを持たないオブジェクト」という印です（下の段落）。中身は、ふつうのオブジェクトと同じように `values.shout` で読めます。
 - `--times` の値が `'2'`（文字列）なのに注目してください。数として使うときは、自分で確かめてから `Number` にします（下の表の `type`）。
-- 知らないオプションは例外になるので、`try`/`catch` で受け止め、終了コード 2（使い方の間違い）にします。
+- `--loud` は `options` に無いので、`parseArgs` が例外を投げます。メッセージ（英語）は「知らないオプション '--loud'。`-` で始まる位置引数を書くなら、`--` の後ろに書いてください」という意味です。`try`/`catch` で受け止め、終了コード 2（使い方の間違い）にしました。
+
+| 書き方 | 何をするか | 戻り値・結果 |
+| --- | --- | --- |
+| `parseArgs({ args, options, allowPositionals: true })` | 文字列の配列 `args` を、`options` の決まりで、オプションと位置引数に分ける | `{ values, positionals }`。決まりに合わなければ例外（`TypeError`。`err.message` は英語の説明、`err.code` は `ERR_PARSE_ARGS_UNKNOWN_OPTION` など） |
+| `values.名前` | オプションの値 | `boolean` は書けば `true`、書かなければ `undefined`（`default` が無いとき）。`string` は文字列 |
+| `positionals` | オプションでない引数の配列（書いた順） | `[ 'alice', 'bob' ]` |
 
 もっと多くのオプションを使うサンプルです（中身は読まなくてよい）。[samples/args-demo.mjs](samples/args-demo.mjs) の `options` の部分だけ見せます。
 
@@ -289,6 +304,7 @@ $ node read-stdin.mjs
 使い方: printf "...\n" | node read-stdin.mjs（パイプで渡してください）
 ```
 
+**なぜこの出力になるか**:
 - `printf` は、文字を出すコマンドです。`\n` を改行にしてくれます。`|`（パイプ）で、その出力を `read-stdin.mjs` の標準入力に渡しています。
 - `for await` で、標準入力のチャンク（届くかたまり）を1つずつ受け取ります。入力が終わると、ループが終わります。
 - パイプを付けずに動かすと、標準入力は端末なので、使い方を出して終わります。
@@ -312,7 +328,59 @@ stdin.isTTY: true, stdout.isTTY: true
 
 `Ctrl+D` は「入力の終わり」（EOF）、`Ctrl+C` は「止めて」（SIGINT）です。質問の途中で押されたときにどうするか（止まったまま待ち続けないか）も、決めておく必要があります（練習問題6）。
 
-## 5. 標準出力と標準エラー出力、色
+### 4.1 手を動かす: 人に質問する（readline/promises）
+
+人に1行打ってもらうには、`readline/promises` の `createInterface` で「やりとりの窓口」（`rl` と呼ぶことが多い）を作り、`rl.question(質問)` を `await` します。練習問題6の `confirm` で使います。
+
+`ask.mjs` を作ります（完成形は [samples/ask.mjs](samples/ask.mjs)）。
+
+```js
+import { createInterface } from 'node:readline/promises';
+
+const rl = createInterface({ input: process.stdin, output: process.stderr });
+const ac = new AbortController();
+rl.once('close', () => ac.abort()); // 入力が終わったら（Ctrl+D）、答えを待つのをやめる
+
+try {
+  const answer = await rl.question('名前は？ ', { signal: ac.signal });
+  console.log(`こんにちは、${answer.trim()}さん`);
+} catch (err) {
+  if (err.name !== 'AbortError') throw err; // 待つのをやめた、以外のエラーは投げ直す
+  console.error('答えがありませんでした');
+  process.exitCode = 1;
+} finally {
+  rl.close();
+}
+```
+
+```sh
+$ node ask.mjs
+名前は？ alice
+こんにちは、aliceさん
+$ node ask.mjs                  # 何も打たずに Ctrl+D
+名前は？
+答えがありませんでした
+$ printf '' | node ask.mjs; echo $?
+名前は？
+答えがありませんでした
+1
+```
+
+| 書き方 | 何をするか | 戻り値 |
+| --- | --- | --- |
+| `createInterface({ input, output })` | `input` から1行ずつ読み、質問を `output` に書く窓口を作る。質問は標準エラー出力に出す（5.1節） | 窓口（`rl`） |
+| `rl.question(質問, { signal })` | 質問を `output` に書き、1行打たれる（Return）のを待つ | Promise。中身は打った行（最後の改行は含まない）。`signal` で中止されたら `AbortError`（`err.name` が `'AbortError'`）で失敗する |
+| `rl.once('close', 関数)` | 窓口が閉じたときに1回だけ呼ぶ。入力が終わった（Ctrl+D、パイプの終わり）とき、`rl.close()` したときに閉じる | — |
+| `rl.close()` | 窓口を閉じる。`input`（`process.stdin`）そのものは閉じないので、後でもう一度窓口を作って聞ける | — |
+| `new AbortController()`・`ac.signal`・`ac.abort()` | 第12章8.1節。`abort()` すると、`signal` を渡した処理が `AbortError` で失敗する | — |
+
+**なぜこの出力になるか**:
+- 1回目: `question` は、`alice` と打って Return を押したときに、`'alice'` で成功しました。
+- 2回目: Ctrl+D で入力が終わると、窓口が閉じて `'close'` が来ます。`ac.abort()` で `question` が `AbortError` で失敗し、`catch` に入りました。質問の後の改行は `readline` が出したものです。
+- 3回目: `printf ''` は何も出さないので、入力はすぐに終わります。端末のときの Ctrl+D と同じ流れです。
+
+`rl.once('close', …)` と `{ signal: ac.signal }` を消して、`printf '' | node ask.mjs; echo $?` を試してください。`Warning: Detected unsettled top-level await`（終わっていない top-level await がある）と出て、終了コードは 13 になります（6.2節の表）。入力が終わっても `question` は答えを待ち続けますが、ほかにやることが無いので Node.js が終わってしまうからです。「入力が終わったら待つのをやめる」は、自分で書く必要があります（執筆時点では Node.js 22 で確かめた。端末で Ctrl+D・Ctrl+C を押したときは、`readline` が自分で `question` を `AbortError` にしますが、パイプのときはしません）。
+
 
 ### 5.1 どちらに出すか
 
@@ -352,6 +420,7 @@ $ node out-err.mjs 2> /dev/null
 $ rm result.txt
 ```
 
+**なぜこの出力になるか**:
 - `> result.txt` は標準出力だけをファイルに入れます。進み具合は画面に残り、ファイルには結果だけが入りました。
 - `2> /dev/null` は、標準エラー出力（2番）を捨てます。`/dev/null` は、書いたものを捨てる特別なファイルです。
 - `cat` はファイルの中身を表示し、`rm` はファイルを消すコマンドです。
@@ -361,6 +430,46 @@ $ rm result.txt
 ### 5.2 色を付ける
 
 端末の文字の色は、**ANSI エスケープシーケンス**という、目に見えない制御文字で付けます（`\x1b[31m` で赤、`\x1b[39m` で元の色）。Node.js では `util.styleText` を使います（第15章8.1節）。
+
+**手を動かす**: `paint.mjs` を作ります（完成形は [samples/paint.mjs](samples/paint.mjs)）。
+
+```js
+import { styleText } from 'node:util';
+
+console.log(styleText('red', '赤い文字'));
+console.log(styleText(['bold', 'green'], '太い緑の文字'));
+console.error(styleText('yellow', '注意: これは標準エラー出力', { stream: process.stderr }));
+
+const always = styleText('red', 'abc', { validateStream: false }); // 確かめずに、いつも色を付ける
+console.log('色の制御文字を付けた "abc":', JSON.stringify(always), '長さ', always.length);
+```
+
+```sh
+$ node paint.mjs                 # 1〜3行目に色が付く
+赤い文字
+太い緑の文字
+注意: これは標準エラー出力
+色の制御文字を付けた "abc": "\u001b[31mabc\u001b[39m" 長さ 13
+$ node paint.mjs | cat           # 1・2行目の色が消える。3行目は黄色のまま
+$ NO_COLOR=1 node paint.mjs      # 1〜3行目の色が消える
+$ FORCE_COLOR=1 node paint.mjs | cat   # パイプでも色が付く
+```
+
+| 書き方 | 何をするか | 例 → 結果 |
+| --- | --- | --- |
+| `styleText(形, 文字)` | 文字の前後に、色の制御文字を付けた文字列を返す。**出力先が端末でないとき、`NO_COLOR` があるときは付けずに返す**（`FORCE_COLOR` があれば付ける） | `styleText('red', 'abc')` → 端末なら `'\x1b[31mabc\x1b[39m'`、パイプなら `'abc'` |
+| 形を配列にする | いくつも重ねる | `['bold', 'green']`（太い緑） |
+| `{ stream }` | 「端末か」を調べる出力先。既定は `process.stdout` | 標準エラー出力に書くなら `{ stream: process.stderr }` |
+| `{ validateStream: false }` | 端末か・`NO_COLOR` を**調べずに**、いつも色を付ける | `--color=always` のときに使う |
+
+形の名前には `red`・`green`・`yellow`・`blue`・`cyan`・`gray`・`bold`・`underline` などがあります（一覧は https://nodejs.org/api/util.html#modifiers ）。
+
+**なぜこの出力になるか**:
+- `| cat` では、標準出力の先が `cat`（端末ではない）なので、1・2行目の `styleText` は色を付けずに文字だけを返しました。3行目は `{ stream: process.stderr }` で標準エラー出力を調べ、そちらはまだ端末なので色が残ります。
+- 4行目の `JSON.stringify` は、目に見えない制御文字を `\u001b`（ESC という文字）として見せます。`abc` の3文字に、前の5文字（`\u001b[31m`）と後ろの5文字（`\u001b[39m`）が付いて、長さは 13 です。
+- `NO_COLOR=1` は「色を付けないで」という利用者の希望です。`styleText` が見て、色を付けません（4行目は `validateStream: false` なので付いたまま）。
+
+次の `color-demo.mjs` は、同じことを詳しく表示するサンプルです（中身は読まなくてよい）。
 
 ```sh
 $ node samples/color-demo.mjs | cat          # パイプの先は端末ではない
@@ -398,7 +507,7 @@ $ node samples/exit-demo.mjs exit > out.txt; wc -c out.txt; rm out.txt
  10000000 out.txt
 ```
 
-`process.exit()` は**その場で**プロセスを終えます。Mac や Linux では、パイプへの書き込みは非同期で行われるので（https://nodejs.org/api/process.html#a-note-on-process-io ）、まだ書けていない分は捨てられます。パイプの大きさ（64KB）の分だけが届いたのが `65536` です。ファイルへの書き込みは同期なので切れません。「端末やファイルでは動くのに、パイプにつなぐと切れる」という、見つけにくいバグになります。
+**なぜこの出力になるか**: `process.exit()` は**その場で**プロセスを終えます。Mac や Linux では、パイプへの書き込みは非同期で行われるので（https://nodejs.org/api/process.html#a-note-on-process-io ）、まだ書けていない分は捨てられます。パイプの大きさ（64KB）の分だけが届いたのが `65536` です。ファイルへの書き込みは同期なので切れません。「端末やファイルでは動くのに、パイプにつなぐと切れる」という、見つけにくいバグになります。
 
 | 書き方 | 意味 | 使う場面 |
 | --- | --- | --- |
@@ -445,7 +554,7 @@ line 2
 line 3
 ```
 
-`process.stdout` は Stream です。Stream のエラーは `'error'` イベントで届き、リスナーが無いと例外になります（第15章5節）。C や Python のコマンドは、ふつう **SIGPIPE** というシグナルで静かに終わりますが、Node.js は SIGPIPE を無視する設定で動くので、EPIPE がエラーとして届きます。
+**なぜこの出力になるか**: `process.stdout` は Stream です。Stream のエラーは `'error'` イベントで届き、リスナーが無いと例外になります（第15章5節）。C や Python のコマンドは、ふつう **SIGPIPE** というシグナルで静かに終わりますが、Node.js は SIGPIPE を無視する設定で動くので、EPIPE がエラーとして届きます。
 
 直し方は、`process.stdout` の `'error'` を受け取って、EPIPE なら静かに終わることです。
 
@@ -503,7 +612,9 @@ $ echo $?
 130
 ```
 
-- `Ctrl+C` を押すと、すぐには止まらず、1秒後に「片付けが終わった」と出て終わります。
+**なぜこの出力になるか**:
+- `Ctrl+C` を押すと、すぐには止まらず、1秒後に「片付けが終わった」と出て終わります。`process.on('SIGINT', …)` を書いたので、Node.js はすぐに終わらず、この関数を呼びます。関数は `clearInterval` でタイマーを止め、1秒後に `exitCode` を 130 にしました。タイマーが全部無くなったので、Node.js はやることが無くなって終わりました。
+- `^C` は、端末が「Ctrl+C が押された」ことを表示したものです。
 - `process.on('SIGINT', ...)` の中の `clearInterval(timer)` を消して試すと、Ctrl+C を押しても「作業中…」が止まりません。リスナーを書いたら、止めるのは自分の仕事です（止まらなくなったら、Ctrl+C をもう1回押します）。試したら元に戻してください。
 
 SIGTERM も受け取り、一時ファイルを片付けるサンプルです（中身は読まなくてよい）。[samples/signal-demo.mjs](samples/signal-demo.mjs) の要点だけ見せます。
@@ -592,6 +703,45 @@ $ rm -r /tmp/xdg
 - 設定ファイルの中の相対パスは、「どこから」の相対かを決めておく（ふつうは設定ファイルのあるフォルダから）
 - `~` を展開するのはシェルです。`"~/memos"` と引用符で囲んだ値や、設定ファイルの中の `~` は、自分で展開する必要があります
 - 「どの値がどこから来たか」を見せるコマンド（`git config --show-origin` のようなもの）があると、利用者が困ったときに調べやすい
+
+**手を動かす**: 練習問題7で使う書き方を、REPL（`node` とだけ打つ）で確かめます。REPL では `path` と `fs` を `import` しなくても使えます。
+
+```sh
+$ node
+> path.isAbsolute('/tmp/xdg')
+true
+> path.isAbsolute('relative/xdg')
+false
+> path.resolve('/Users/alice/work', 'notes')
+'/Users/alice/work/notes'
+> path.resolve('/Users/alice/work', '/tmp/m')
+'/tmp/m'
+> path.resolve('/Users/alice/.config/memo', '../data')
+'/Users/alice/.config/data'
+> '~/notes'.startsWith('~/')
+true
+> path.join('/Users/alice', '~/notes'.slice(2))
+'/Users/alice/notes'
+> JSON.parse('{ "editor": "vim", }')
+Uncaught SyntaxError: Expected double-quoted property name in JSON at position 19 (line 1 column 20)
+> Object.entries({ editor: 'vim', color: false })
+[ [ 'editor', 'vim' ], [ 'color', false ] ]
+> .exit
+```
+
+| 書き方 | 何をするか | 例 → 結果 |
+| --- | --- | --- |
+| `path.isAbsolute(p)` | `p` が `/` から始まる（絶対パス）か | `'relative/xdg'` → `false` |
+| `path.resolve(基準, p)` | `基準` のフォルダから見た `p` の絶対パス。`p` が絶対パスなら `p` のまま | 上の例 |
+| `str.startsWith(頭)`・`str.slice(2)` | 頭がそれか・2文字目から後ろ（第11章） | `'~/notes'.slice(2)` → `'notes'` |
+| `fs.readFileSync(file, 'utf8')` | ファイルを（待って）文字列で読む。無ければ `err.code` が `'ENOENT'` の例外（第15章3節） | 設定ファイルは起動のときに1回だけ読むので、同期でよい |
+| `JSON.parse(文字)` | JSON の文字を値にする。正しくなければ `SyntaxError` | 最後の `,` は JSON では許されない |
+| `Object.entries(obj)` | `[キー, 値]` の組の配列（第11章7.3節） | 上の例 |
+
+**なぜこの出力になるか**:
+- `path.resolve('/Users/alice/work', '/tmp/m')` は、`/tmp/m` が絶対パスなので、基準を無視して `'/tmp/m'` です。
+- `path.resolve('/Users/alice/.config/memo', '../data')` は、`memo` から1つ上（`..`）の `data` なので、`'/Users/alice/.config/data'` です。設定ファイルの中の相対パスは、このように「設定ファイルのあるフォルダ」を基準にします。
+- `~` を展開するのはシェルなので、Node.js では `'~/notes'` はただの文字です。`~/` で始まっていたら、ホームフォルダと残り（`slice(2)`）を `path.join` でつなぎます。
 
 練習問題7で、成果物の `memo` コマンドで使う設定の読み込みを作ります。
 

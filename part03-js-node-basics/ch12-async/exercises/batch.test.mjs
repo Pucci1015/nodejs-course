@@ -40,34 +40,34 @@ const rows = [
   { name: 'carol', email: 'carol@example.com' },
 ];
 
-test('importUsers: 全員を保存し終わってから、件数を返す', async () => {
+test('6-1 importUsers: 全員を保存し終わってから、件数を返す', async () => {
   const db = fakeDb();
   assert.deepEqual(await importUsers(rows, db), { created: 3, skipped: 0 });
   assert.deepEqual([...db.users.keys()], ['alice@example.com', 'bob@example.com', 'carol@example.com']);
   assert.equal(db.users.get('alice@example.com').name, 'alice');
 });
 
-test('importUsers: すでにいるメールアドレスは飛ばす', async () => {
+test('6-1 importUsers: すでにいるメールアドレスは飛ばす', async () => {
   const db = fakeDb();
   db.users.set('bob@example.com', { name: 'bob（登録済み）', email: 'bob@example.com' });
   assert.deepEqual(await importUsers(rows, db), { created: 2, skipped: 1 });
   assert.equal(db.users.get('bob@example.com').name, 'bob（登録済み）');
 });
 
-test('importUsers: rows の中で重複しているメールアドレスも、2回目からは飛ばす', async () => {
+test('6-1 importUsers: rows の中で重複しているメールアドレスも、2回目からは飛ばす', async () => {
   const db = fakeDb();
   const dup = [...rows, { name: 'alice（2回目）', email: 'ALICE@example.com' }];
   assert.deepEqual(await importUsers(dup, db), { created: 3, skipped: 1 });
   assert.equal(db.users.get('alice@example.com').name, 'alice');
 });
 
-test('importUsers: 保存に失敗したら rejected になる（unhandled rejection にしない）', async () => {
+test('6-1 importUsers: 保存に失敗したら rejected になる（unhandled rejection にしない）', async () => {
   const db = fakeDb({ failOn: 'bob@example.com' });
   await assert.rejects(importUsers(rows, db), { message: 'bob@example.com を保存できません' });
   await sleep(50); // 取り残された処理があれば、ここで unhandled rejection になってテストが失敗する
 });
 
-test('loadDashboard: 3つを同時に取りに行く', async () => {
+test('6-2 loadDashboard: 3つを同時に取りに行く', async () => {
   const api = {
     getUser: async (id) => (await sleep(60), { id, name: 'alice' }),
     getPosts: async () => (await sleep(60), ['投稿1', '投稿2']),
@@ -80,7 +80,7 @@ test('loadDashboard: 3つを同時に取りに行く', async () => {
   assert.ok(elapsed < 150, `${elapsed.toFixed(0)}ms かかった（同時なら 60ms 程度のはず）`);
 });
 
-test('loadDashboard: どれか1つが失敗したら rejected になる', async () => {
+test('6-2 loadDashboard: どれか1つが失敗したら rejected になる', async () => {
   const api = {
     getUser: async () => (await sleep(30), { id: 1 }),
     getPosts: async () => {
@@ -92,12 +92,12 @@ test('loadDashboard: どれか1つが失敗したら rejected になる', async 
   await assert.rejects(loadDashboard(api, 1), { message: 'posts の API が 503' });
 });
 
-test('saveAll: 成功したら保存した数を返す', async () => {
+test('6-3 saveAll: 成功したら保存した数を返す', async () => {
   const db = fakeDb();
   assert.equal(await saveAll([{ email: 'a@example.com' }, { email: 'b@example.com' }], db), 2);
 });
 
-test('saveAll: 失敗したら「保存に失敗しました」に包み、元のエラーを cause に入れる', async () => {
+test('6-3 saveAll: 失敗したら「保存に失敗しました」に包み、元のエラーを cause に入れる', async () => {
   const db = fakeDb({ failOn: 'b@example.com' });
   await assert.rejects(saveAll([{ email: 'a@example.com' }, { email: 'b@example.com' }], db), (err) => {
     assert.equal(err.message, '保存に失敗しました');

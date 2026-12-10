@@ -1,165 +1,113 @@
-// 練習問題8 の解答: semver の parse・compare・satisfies を自分で作る
+// 練習問題8 の解答: semver の parse・compare・toComparators・satisfies・maxSatisfying を小さく作る
 // 確かめ方: cd ../exercises && MODULE=../solutions/semver.mjs node --test semver.test.mjs
-//
-// 考え方: 範囲（"^1.2.3 || >=2.0.0-beta <3"）を、まず「比較の組（>=1.2.3 <2.0.0-0 など）」に直してから判定する。
-//   範囲   = 組 || 組 || …        どれか1つの組を満たせばよい
-//   組     = 比較 比較 …          組の中の比較を、すべて満たす必要がある
-//   比較   = [演算子, バージョン]   （演算子は < <= > >= =）
-//   "^1.2.3" は [['>=', '1.2.3'], ['<', '2.0.0-0', true]] になる。3つ目の true は「自分で足した境目」の印。
-//   上の境目を 2.0.0 ではなく 2.0.0-0（2.0.0 のどのプレリリースよりも小さい）にするのは、2.0.0-beta を含めないため
+// npm と同じ書き方をすべて扱う版は semver-full.mjs（参考。読まなくてよい）
 
-const VERSION = /^v?(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/;
+// 8-1 ---------------------------------------------------------------
+// 数字.数字.数字 と、あってもなくてもよい「-英数字や点」の部分
+const VERSION = /^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.]+))?$/;
 
-/** "1.2.3-beta.1+build" → { major: 1, minor: 2, patch: 3, prerelease: ['beta', 1] }。正しくなければ null */
 export function parse(version) {
   if (typeof version !== 'string') return null;
-  const m = version.trim().match(VERSION);
-  if (!m) return null;
-  const prerelease = m[4] ? m[4].split('.').map((id) => (/^\d+$/.test(id) ? Number(id) : id)) : [];
-  // 数字だけの識別子は、先頭に 0 を付けてはいけない（"01" はだめ）
-  if (m[4] && m[4].split('.').some((id) => /^0\d+$/.test(id))) return null;
-  return { major: Number(m[1]), minor: Number(m[2]), patch: Number(m[3]), prerelease };
+  const m = version.match(VERSION);
+  if (m === null) return null;
+  const prerelease = m[4] === undefined ? [] : m[4].split('.');
+  if (prerelease.includes('')) return null; // '1.2.3-a..b' のような空の識別子はだめ
+  return {
+    major: Number(m[1]),
+    minor: Number(m[2]),
+    patch: Number(m[3]),
+    // 数字だけの識別子は数にする（'11' → 11）。そうでなければ文字列のまま
+    prerelease: prerelease.map((id) => (/^\d+$/.test(id) ? Number(id) : id)),
+  };
 }
 
-/** a < b なら -1、同じなら 0、a > b なら 1。正しくないバージョンには TypeError */
-export function compare(a, b) {
-  const x = typeof a === 'string' ? parse(a) : a;
-  const y = typeof b === 'string' ? parse(b) : b;
-  if (!x || !y) throw new TypeError(`正しいバージョンではありません: ${!x ? a : b}`);
-  for (const key of ['major', 'minor', 'patch']) {
-    if (x[key] !== y[key]) return x[key] < y[key] ? -1 : 1;
-  }
-  return comparePrerelease(x.prerelease, y.prerelease);
-}
-
-function comparePrerelease(a, b) {
-  // プレリリースの無い方が大きい（1.0.0-beta < 1.0.0）
-  if (a.length === 0 || b.length === 0) return a.length === b.length ? 0 : a.length === 0 ? 1 : -1;
-  for (let i = 0; i < Math.max(a.length, b.length); i++) {
-    if (a[i] === undefined) return -1; // 短い方が小さい（alpha < alpha.1）
-    if (b[i] === undefined) return 1;
-    if (a[i] === b[i]) continue;
-    const an = typeof a[i] === 'number';
-    const bn = typeof b[i] === 'number';
-    if (an && bn) return a[i] < b[i] ? -1 : 1; // 数字どうしは数として比べる（2 < 10）
-    if (an !== bn) return an ? -1 : 1; // 数字は文字より小さい
-    return a[i] < b[i] ? -1 : 1; // 文字どうしは ASCII の順
-  }
+// 8-2 ---------------------------------------------------------------
+// 2つの値を比べて -1・0・1 を返す小さな関数（数どうし・文字列どうしのどちらにも使える）
+function cmp(x, y) {
+  if (x < y) return -1;
+  if (x > y) return 1;
   return 0;
 }
 
-// ---- 範囲を比較の組に直す ------------------------------------------------
+export function compare(a, b) {
+  const va = parse(a);
+  const vb = parse(b);
+  if (va === null) throw new TypeError(`正しくないバージョンです: ${a}`);
+  if (vb === null) throw new TypeError(`正しくないバージョンです: ${b}`);
 
-const PARTIAL = /^v?(\d+|[xX*])(?:\.(\d+|[xX*]))?(?:\.(\d+|[xX*]))?(?:-([0-9A-Za-z.-]+))?$/;
-
-/** "1.2" や "1.x" を { major: 1, minor: 2, patch: null, pre: '' } にする（null は「省略・ワイルドカード」） */
-function partial(text) {
-  const m = text.match(PARTIAL);
-  if (!m) throw new TypeError(`範囲の書き方が正しくありません: ${text}`);
-  const num = (s) => (s === undefined || /^[xX*]$/.test(s) ? null : Number(s));
-  let [major, minor, patch] = [num(m[1]), num(m[2]), num(m[3])];
-  // "1.x.3" のように、ワイルドカードの後ろの数字は意味が無いので、ワイルドカードとして扱う
-  if (major === null) minor = patch = null;
-  if (minor === null) patch = null;
-  return { major, minor, patch, pre: m[4] ? `-${m[4]}` : '' };
+  // 手順1〜3: major → minor → patch の順に、違う所が見つかったらそこで決まる
+  for (const key of ['major', 'minor', 'patch']) {
+    const r = cmp(va[key], vb[key]);
+    if (r !== 0) return r;
+  }
+  const pa = va.prerelease;
+  const pb = vb.prerelease;
+  // 手順4・5: プレリリースが無いほうが大きい（1.0.0-rc.1 < 1.0.0）
+  if (pa.length === 0 && pb.length === 0) return 0;
+  if (pa.length === 0) return 1;
+  if (pb.length === 0) return -1;
+  // 手順6: 識別子を左から1つずつ比べる
+  for (let i = 0; i < Math.min(pa.length, pb.length); i++) {
+    const x = pa[i];
+    const y = pb[i];
+    if (typeof x === 'number' && typeof y === 'string') return -1; // 数は文字より小さい
+    if (typeof x === 'string' && typeof y === 'number') return 1;
+    const r = cmp(x, y);
+    if (r !== 0) return r;
+  }
+  // 手順7: ここまで同じなら、識別子の少ないほうが小さい（alpha < alpha.1）
+  return cmp(pa.length, pb.length);
 }
 
-const v = (major, minor, patch, pre = '') => `${major}.${minor}.${patch}${pre}`;
+// 8-3 ---------------------------------------------------------------
+const PART = /^(>=|<=|>|<|=|\^|~)?(.+)$/;
 
-/** 1つの「比較のかたまり」（"^1.2"、">=1.0.0"、"1.x" など）を、比較の配列にする */
-function desugar(token) {
-  const m = token.match(/^(\^|~|>=|<=|>|<|=)?\s*(.+)$/);
-  const op = m[1] ?? '';
-  const p = partial(m[2]);
-  const { major, minor, patch, pre } = p;
-
-  if (major === null) return op === '<' || op === '>' ? [['<', '0.0.0-0', true]] : []; // "*" は何でもよい（< * と > * は何も満たさない）
-
+export function toComparators(part) {
+  const m = part.match(PART);
+  const v = m === null ? null : parse(m[2]);
+  if (v === null || v.prerelease.length > 0) throw new TypeError(`正しくない範囲です: ${part}`);
+  const op = m[1] ?? '='; // 演算子が無ければ「ちょうどその版」
+  const { major, minor, patch } = v;
+  const low = `${major}.${minor}.${patch}`;
   if (op === '^') {
-    // 一番左の 0 でない数字を変えない範囲
-    const lo = ['>=', v(major, minor ?? 0, patch ?? 0, pre)];
-    if (major > 0 || minor === null) return [lo, ['<', v(major + 1, 0, 0, '-0'), true]];
-    if (minor > 0 || patch === null) return [lo, ['<', v(0, minor + 1, 0, '-0'), true]];
-    return [lo, ['<', v(0, 0, patch + 1, '-0'), true]];
+    // 一番左の 0 でない数字を変えない
+    if (major > 0) return [['>=', low], ['<', `${major + 1}.0.0`]];
+    if (minor > 0) return [['>=', low], ['<', `0.${minor + 1}.0`]];
+    return [['>=', low], ['<', `0.0.${patch + 1}`]];
   }
-  if (op === '~') {
-    const lo = ['>=', v(major, minor ?? 0, patch ?? 0, pre)];
-    if (minor === null) return [lo, ['<', v(major + 1, 0, 0, '-0'), true]];
-    return [lo, ['<', v(major, minor + 1, 0, '-0'), true]];
-  }
+  if (op === '~') return [['>=', low], ['<', `${major}.${minor + 1}.0`]];
+  return [[op, low]];
+}
 
-  // 省略のある比較（"1.2"、">1"、"<=1.x"）
-  if (minor === null || patch === null) {
-    const lo = minor === null ? v(major, 0, 0) : v(major, minor, 0);
-    const next = minor === null ? v(major + 1, 0, 0, '-0') : v(major, minor + 1, 0, '-0');
-    switch (op) {
-      case '':
-      case '=':
-        return [['>=', lo], ['<', next, true]];
-      case '>':
-        return [['>=', next, true]];
-      case '>=':
-        return [['>=', lo]];
-      case '<':
-        return [['<', `${lo}-0`, true]];
-      case '<=':
-        return [['<', next, true]];
+// 8-4 ---------------------------------------------------------------
+// 演算子ごとに、compare の結果（-1・0・1）がどれなら満たすか
+const OK = {
+  '=': [0],
+  '>': [1],
+  '>=': [0, 1],
+  '<': [-1],
+  '<=': [-1, 0],
+};
+
+export function satisfies(version, range) {
+  const v = parse(version);
+  if (v === null || v.prerelease.length > 0) return false; // この問題の決まり: プレリリースはいつも満たさない
+  const parts = range.trim().split(/\s+/); // 空白で区切る（空白がいくつ続いても1つの区切り）
+  for (const part of parts) {
+    // 部品を [演算子, バージョン] の組に直し（正しくない部品なら、ここで TypeError）、1つずつ確かめる
+    for (const [op, target] of toComparators(part)) {
+      if (!OK[op].includes(compare(version, target))) return false; // 1つでも満たさなければ false（AND）
     }
   }
-  return [[op || '=', v(major, minor, patch, pre)]];
+  return true;
 }
 
-/** "1.2.3 - 2.3" の形（ハイフンの範囲）を、普通の比較に直す */
-function desugarHyphen(from, to) {
-  const lo = partial(from);
-  const hi = partial(to);
-  const result = [['>=', v(lo.major ?? 0, lo.minor ?? 0, lo.patch ?? 0, lo.pre)]];
-  if (hi.major === null) return result;
-  if (hi.minor === null) result.push(['<', v(hi.major + 1, 0, 0, '-0'), true]);
-  else if (hi.patch === null) result.push(['<', v(hi.major, hi.minor + 1, 0, '-0'), true]);
-  else result.push(['<=', v(hi.major, hi.minor, hi.patch, hi.pre)]);
-  return result;
-}
-
-/** 範囲の文字列を、組の配列（組 = 比較の配列）にする */
-export function parseRange(range) {
-  if (typeof range !== 'string') throw new TypeError('範囲は文字列で渡してください');
-  return range.split('||').map((set) => {
-    const text = set.trim().replace(/(\^|~|>=|<=|>|<|=)\s+/g, '$1'); // ">= 1.2.3" を ">=1.2.3" にする
-    const hyphen = text.match(/^(\S+)\s+-\s+(\S+)$/);
-    if (hyphen) return desugarHyphen(hyphen[1], hyphen[2]);
-    return text === '' ? [] : text.split(/\s+/).flatMap(desugar);
-  });
-}
-
-function test(version, [op, target]) {
-  const c = compare(version, target);
-  return { '<': c < 0, '<=': c <= 0, '>': c > 0, '>=': c >= 0, '=': c === 0 }[op];
-}
-
-/** version が range を満たすか */
-export function satisfies(version, range) {
-  const ver = parse(version);
-  if (!ver) return false;
-  return parseRange(range).some((set) => {
-    if (!set.every((comparator) => test(ver, comparator))) return false;
-    if (ver.prerelease.length === 0) return true;
-    // プレリリースのバージョンは、同じ組の中に「同じ major.minor.patch のプレリリース」が書かれているときだけ満たす。
-    // ^1.2.3 を書いた人が、勝手に 1.9.0-beta（不安定かもしれない）を入れられないようにするための決まり
-    return set.some(([, target, generated]) => {
-      if (generated) return false; // 範囲を直すときに自分で足した "-0" は数えない
-      const t = parse(target);
-      return (
-        t.prerelease.length > 0 &&
-        t.major === ver.major &&
-        t.minor === ver.minor &&
-        t.patch === ver.patch
-      );
-    });
-  });
-}
-
-/** versions のうち、range を満たす一番新しいもの（無ければ null）。npm install が選ぶバージョン */
+// 8-5 ---------------------------------------------------------------
 export function maxSatisfying(versions, range) {
-  return versions.filter((ver) => satisfies(ver, range)).sort(compare).at(-1) ?? null;
+  let best = null;
+  for (const v of versions) {
+    if (!satisfies(v, range)) continue;
+    if (best === null || compare(v, best) === 1) best = v;
+  }
+  return best;
 }

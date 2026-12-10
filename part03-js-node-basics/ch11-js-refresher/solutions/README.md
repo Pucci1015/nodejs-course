@@ -30,6 +30,14 @@ $ MODULE=../solutions/functions.mjs node --test functions.test.mjs
 $ MODULE=../solutions/lru.mjs node --test lru.test.mjs
 ```
 
+段階に分けた問題は、段階ごとにも確かめられます。
+
+```sh
+$ MODULE=../solutions/log-summary.mjs node --test --test-name-pattern='8-2' log-summary.test.mjs
+```
+
+> `regex-tools.test.mjs` の 6-3（`highlight`）は、Node.js 24 から使える `RegExp.escape` を使います。Node.js 22 以前では3個のテストが失敗します。
+
 ---
 
 ## 問題1 カウンタに機能を足す
@@ -107,7 +115,7 @@ export function sortByMinutes(tasks) {
 
 直す前のファイルでテストを動かすと、5個のうち3個が失敗します（`MODULE=./buggy-receipt.mjs node --test receipt.test.mjs`）。
 
-> 中に配列やオブジェクトがある設定（例: `{ tax: { rate: 0.1 } }`）では、スプレッドは浅いコピーなので、中のオブジェクトは共有されたままです（8.2節）。そのときは `structuredClone` を使うか、中まで作り直します（問題7の `setIn`）。
+> 中に配列やオブジェクトがある設定（例: `{ tax: { rate: 0.1 } }`）では、スプレッドは浅いコピーなので、中のオブジェクトは共有されたままです（8.2節）。そのときは `structuredClone` を使うか、中まで作り直します（問題9の `setIn`）。
 
 ## 問題4 結果を予想して、理由を説明する
 
@@ -235,7 +243,7 @@ export function highlight(text, word) {
 
 - `hashtags` の `[^\s#、。]+` は「空白・`#`・`、`・`。` 以外の文字が1つ以上」です。`+` なので、`#` だけのもの（後ろに名前が無い）には合いません。`#趣味#旅行` は、1つ目の名前が2つ目の `#` の手前で終わるので、2つに分かれます。
 - `matchAll` の代わりに `text.match(/#[^\s#、。]+/g)` で `'#買い物'` の配列を取り、`map((t) => t.slice(1))` で `#` を外す書き方もあります（別解。合わなければ `null` が返るので、`?? []` が要ります）。
-- 同じものを1回だけにするのは、`[...new Set(配列)]` でも書けます（`Set` は入れた順を保ちます。7.3節）。
+- 同じものを1回だけにするのは、`[...new Set(配列)]` でも書けます（`Set` は入れた順を保ちます。7.4節）。
 - `japaneseDates` の関数の1つ目の引数 `all` は、合った部分の全体（`'2026-11-04'`）です。使わなくても、2つ目からのグループを受け取るために書きます。`'$1年$2月$3日'` の形では、先頭の `0` を取れません。
 - `highlight` で `RegExp.escape` を使わないと、`'1+1'` は「`1` が1回以上、その後に `1`」という意味になり、`'11'` に合ってしまいます。`'(a)'` は、グループとして解釈されて `a` だけに合います。`'v1.0'` は `'v1x0'` にも合います。
 - 囲む中身を `word` ではなく、関数の引数 `found`（合った部分）にしているのは、`i` で大文字と小文字を区別せずに探したからです。`word` で囲むと、`'NODE'` が `'【node】'` に変わってしまいます。
@@ -303,6 +311,16 @@ $ node log-summary.mjs ../exercises/access.log     # solutions フォルダで
 - 1行を、正規表現の**名前付きのグループ**（`(?<status>\d{3})`。本文10.4節）で分けています。`match.groups.status` で取り出せて、何番目のグループかを数えなくて済みます。`\S+` は「空白以外が1つ以上」、`\[`・`\/` は記号そのもの、`(?<bytes>\d+|-)` は「数字の並びか `-`」です（10.2・10.3節）。長い正規表現は、[log-summary.mjs](log-summary.mjs) のように上に1行の例をコメントで書いておくと、後で読めます。
 - 時刻は `+0900` を `+09:00` に直して、ISO 8601 の形の文字列から `Date` を作っています。`new Date(2026, 10, 4, 9, 3, 15)` のように数で作ると、**Mac のタイムゾーン**で解釈されてしまい、他のタイムゾーンの Mac やサーバで結果が変わります（月が 0 始まりなのも間違いやすい点です）。
 - 「キーごとに数える」処理を `countBy` という小さな関数にまとめ、4回使い回しています。
+
+段階ごとに見ると、次のようになります。
+
+| 段階 | 模範解答の場所 | つまずきやすい所 |
+| --- | --- | --- |
+| 8-1 | `LINE` の正規表現と `parseLine` の `return` | `"GET /"` のように HTTP の版が無い行も `null` にするため、`HTTP\/[\d.]+` まで正規表現に入れる。`path` は `split('?')[0]` |
+| 8-2 | `iso` の文字列 | 月は 0 始まりの表なので `+ 1` してから `padStart`。`+0900` は `+09:00` にしないと `Invalid Date` になる |
+| 8-3 | `countBy` | `` `${Math.floor(status / 100)}xx` `` でステータスの区分を作る。`uniqueIps` は `new Set(…).size` |
+| 8-4 | `topPaths` | 比較関数で「`count` の大きい順」は `b.count - a.count`（逆）。同じ数のときは `path` の文字コードの順 |
+| 8-5 | `serverErrorRate`・`first`・`last` | `total` が 0 のときに 0 で割らない。`Math.min()` に空の配列を広げると `Infinity` になるので、空なら `null` |
 - `toSorted` を使うので、途中で作った配列も、引数の配列も書き換えません。
 
 ### 問い
@@ -330,12 +348,12 @@ $ node log-summary.mjs ../exercises/access.log     # solutions フォルダで
 
 **2.** `assert.deepStrictEqual(0, -0)` は**失敗**します（`Object.is` で比べるため）。このほかにも、`deepStrictEqual` は `Symbol` のキー、`Error` の `message`、ボックス化された値（数値などをオブジェクトで包んだもの。`new Number(1)`）なども比べます。テストで使う比較の規則が、自分のコードの比較の規則と同じとは限らないので、境目の値（`-0`、`NaN`、`undefined` のキー）は確かめておきます。
 
-## 問題10 クロージャで関数の部品を作る
+## 問題10 関数を返す関数（once・memoize・debounce・pipe）
 
 [functions.mjs](functions.mjs) を見てください。
 
 - `once` は「呼んだか」（`done`）と「結果」（`result`）を別の変数で持ちます。`result === undefined` で判定すると、`undefined` を返す関数が毎回呼ばれてしまいます。`done = true` を `fn` の呼び出しの**後**に書くので、例外が出たときは `done` が変わりません。
-- `memoize` は `Map` の「入れた順を覚えている」性質を使い、使ったものを `delete` してから `set` し直して最後尾へ移します。先頭が、いちばん長く使われていないものです（問題9と同じ考え方）。
+- `memoize` は `Map` の「入れた順を覚えている」性質を使い、使ったものを `delete` してから `set` し直して最後尾へ移します。先頭が、いちばん長く使われていないものです（本文7.4節。問題11と同じ考え方）。
 - `debounce` は、呼ばれるたびに前の `setTimeout` を `clearTimeout` で取り消して予約し直します。最後の `this` と引数を `pending` に覚えておき、`flush` と `cancel` からも使います。テストでは、`t.mock.timers` で時間を進めています（本当に300ミリ秒待たずにテストできる）。
 - `pipe` は、作るときに関数かどうかを確かめます。呼ぶときに確かめると、間違いに気付くのが遅れます。
 

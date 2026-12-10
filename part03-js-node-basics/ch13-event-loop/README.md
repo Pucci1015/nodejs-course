@@ -67,7 +67,12 @@ $ node blocking-loop.mjs
  500ms タイマーが呼ばれた（10ms 後のはず）
 ```
 
-`while` の行は、「500ms たつまで `count++` を繰り返す」という意味です（CPU を使い続ける、重い計算の代わり）。タイマーは 10ms で時間が来ていたのに、計算が終わるまで呼ばれませんでした。
+`while` の行は、「500ms たつまで `count++` を繰り返す」という意味です（CPU を使い続ける、重い計算の代わり）。
+
+**なぜこの出力になるか**:
+- `0ms 500ms かかる計算を始める` が最初: `setTimeout` は予約をするだけで、すぐ次の行へ進みます（第12章3.3節）。
+- タイマーが `500ms` に呼ばれた: 10ms の時点でタイマーの時間は来ていましたが、スレッドは `while` を回すのに使われていて、タイマーのコールバックを呼ぶ順番が来ません。`while` が終わり、ファイルの最後まで実行してコールスタックが空になってから、やっと呼ばれました。
+- 回った回数は、Mac の速さで変わります。
 
 同じことを、コールスタックの深さも含めて確かめるサンプルです（中身は読まなくてよい）。
 
@@ -145,7 +150,16 @@ D queueMicrotask
 B setTimeout 0
 ```
 
-同期のコード（A・E）→ マイクロタスク（C・D）→ タスク（B）の順です。`setTimeout` の時間が 0 でも、マイクロタスクより後になります。
+| 書き方 | 入る待ち行列 |
+| --- | --- |
+| `setTimeout(関数, 0)` | タスク（timers） |
+| `Promise.resolve().then(関数)` | マイクロタスク |
+| `queueMicrotask(関数)` | マイクロタスク（第12章3.5節） |
+
+**なぜこの出力になるか**:
+- `A`・`E` が先: どちらも同期のコードです。ファイルの最後まで、上から順に実行します。その間、待ち行列に入れたものは1つも動きません。
+- `C`・`D` が次: 同期のコードが終わった直後に、マイクロタスクが入れた順に全部実行されます。
+- `B` が最後: マイクロタスクが空になってから、やっとタスク（タイマー）の番になります。`setTimeout` の時間が 0 でも、マイクロタスクより後です。
 
 もう少し多くの種類を並べたサンプルです（中身は読まなくてよい）。
 
@@ -228,6 +242,7 @@ $ node samples/phases-demo.mjs     # 何度か実行してみる
 (1) immediate (1) timeout (2) immediate (2) timeout
 ```
 
+**なぜこの出力になるか**:
 - **(1) メインのコードから呼んだとき**: どちらが先かは**決まっていません**。`setTimeout(fn, 0)` は実際には 1ms のタイマーです。イベントループが timers のフェーズに来たときに 1ms たっていれば timeout が先、たっていなければ immediate が先です
 - **(2) I/O のコールバックの中から呼んだとき**: いつも **immediate が先**です。今は poll のフェーズにいるので、次は check（immediate）、その次の周で timers です
 
@@ -417,7 +432,57 @@ import { countPrimes } from './primes.mjs';
 parentPort.postMessage(countPrimes(workerData.from, workerData.to));
 ```
 
-`new URL('./primes-worker.mjs', import.meta.url)` は、「このファイルと同じフォルダの `primes-worker.mjs`」という意味です。Worker を使った完成形が、次のサンプルです（中身は読まなくてよい。練習問題2で、同じ形の関数を自分で書きます）。
+`new URL('./primes-worker.mjs', import.meta.url)` は、「このファイルと同じフォルダの `primes-worker.mjs`」という意味です。
+
+**手を動かす**: 2つのファイルを作ります。`square-worker.mjs`（Worker の中で動くもの）と、それを起動する `use-worker.mjs` です（完成形は [samples/square-worker.mjs](samples/square-worker.mjs) と [samples/use-worker.mjs](samples/use-worker.mjs)）。
+
+```js
+// square-worker.mjs
+import { parentPort, workerData } from 'node:worker_threads';
+
+if (typeof workerData.n !== 'number') {
+  throw new TypeError(`数ではありません: ${workerData.n}`);
+}
+parentPort.postMessage(workerData.n * workerData.n);
+```
+
+```js
+// use-worker.mjs
+import { Worker } from 'node:worker_threads';
+
+const file = new URL('./square-worker.mjs', import.meta.url);
+
+const worker = new Worker(file, { workerData: { n: 7 } });
+worker.once('message', (value) => {
+  console.log('2. Worker から届いた:', value);
+
+  const bad = new Worker(file, { workerData: { n: 'abc' } });
+  bad.once('message', (v) => console.log('ここには来ない', v));
+  bad.once('error', (err) => console.log(`3. Worker の中の例外: ${err.name}: ${err.message}`));
+});
+console.log('1. Worker を起動した（結果はまだ）');
+```
+
+```sh
+$ node use-worker.mjs
+1. Worker を起動した（結果はまだ）
+2. Worker から届いた: 49
+3. Worker の中の例外: TypeError: 数ではありません: abc
+```
+
+| 書き方 | どこで書く | 何をするか |
+| --- | --- | --- |
+| `new Worker(ファイルの URL, { workerData: 値 })` | 呼ぶ側 | 別のスレッドで、そのファイルを動かし始める。`workerData` の値はコピーして渡される。すぐに戻る |
+| `worker.once('message', (値) => …)` | 呼ぶ側 | Worker が `postMessage` で送ってきた値を、1回だけ受け取る |
+| `worker.once('error', (err) => …)` | 呼ぶ側 | Worker の中で投げられた例外を、1回だけ受け取る |
+| `worker.once('exit', (code) => …)` | 呼ぶ側 | Worker が終わったときに、終了コードを受け取る（正常なら 0） |
+| `workerData` | Worker の中 | 起動するときに渡された値 |
+| `parentPort.postMessage(値)` | Worker の中 | 呼ぶ側に値を送る（コピーされる） |
+
+**なぜこの出力になるか**:
+- `1.` が最初: `new Worker` は起動を頼むだけで、すぐ次の行へ進みます。Worker の中の計算は、別のスレッドで後から動きます。
+- `2. … 49`: Worker の中で `7 * 7` を `postMessage` で送ったので、呼ぶ側の `'message'` のコールバックが 49 で呼ばれました。
+- `3. …`: `n` が `'abc'` の Worker は、中で `TypeError` を投げました。Worker の中の例外は、呼ぶ側では `'error'` のイベントになり、**メインのスレッドは止まりません**。Worker を使った完成形が、次のサンプルです（中身は読まなくてよい。練習問題2で、同じ形の関数を自分で書きます）。
 
 ```sh
 $ node samples/worker-demo.mjs
@@ -511,6 +576,13 @@ $ node samples/loop-delay-demo.mjs
   遅れ: 平均   15.9ms / 99パーセンタイル  299.3ms / 最大  299.3ms
 ```
 
+遅れは、「予定の時刻」と「本当に呼ばれた時刻」の差です。たとえば 20ms ごとのタイマーが、前の回から 220ms たって呼ばれたなら、220 − 20 = 200ms 遅れた（その間イベントループが止まっていた）と分かります。時刻は `performance.now()`（プロセスが始まってからのミリ秒。小数まで分かる）で測ります（練習問題9）。
+
+```
+> const a = performance.now(); for (let i = 0; i < 1e7; i++); performance.now() - a
+12.345678   （かかったミリ秒。Mac の速さで変わる）
+```
+
 **平均だけを見てはいけない**ことが分かります。「1回だけ 300ms 止める」の平均は 15.9ms ですが、その 300ms の間に来たリクエストは、全部 300ms 待たされています。サーバの遅さは、99パーセンタイル（遅い方から1%の値）や最大で見るのが一般的です。
 
 本番のサーバでは、この値をログや監視の仕組み（第12部）に送り、遅れが大きくなったら知らせるようにします。練習問題9で、簡単な見張りを自分で作ります。
@@ -536,6 +608,17 @@ $ node unref-demo.mjs
 見張り中
 1秒の仕事が終わった
 ```
+
+| 書き方 | 何をするか |
+| --- | --- |
+| `const t = setInterval(関数, ms)` | `ms` ごとに関数を呼ぶ。戻り値はタイマーのオブジェクト |
+| `t.unref()` | このタイマーだけが残っていても、プロセスを終わらせてよい、という印を付ける |
+| `t.ref()` | `unref` を取り消す |
+| `clearInterval(t)` | タイマーを止める |
+
+**なぜこの出力になるか**:
+- `見張り中` が3回: 300・600・900ms に呼ばれました。
+- その後に終わる: 1000ms の `setTimeout` が終わると、残っている「待つもの」は `unref()` した `watcher` だけです。`unref()` したタイマーはプロセスを引き止めないので、プロセスはそこで終わります。
 
 1秒の仕事が終わると、`setInterval` が残っていてもプロセスが終わりました。次に、`watcher.unref();` の行を消して実行してみてください。今度は「見張り中」がいつまでも表示され、プロセスが終わりません（Ctrl+C で止めます）。`setInterval` のタイマーが「待つもの」として残っているからです。
 

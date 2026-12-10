@@ -9,13 +9,13 @@ import path from 'node:path';
 const modulePath = path.resolve(import.meta.dirname, process.env.MODULE ?? './sum-squares.mjs');
 const { sumSquares, nextTask, sumSquaresAsync } = await import(pathToFileURL(modulePath).href);
 
-test('nextTask は Promise を返す', async () => {
+test('1-1 nextTask は Promise を返す', async () => {
   const p = nextTask();
   assert.ok(p instanceof Promise, 'Promise ではありません（return を忘れていませんか）');
   await p;
 });
 
-test('nextTask を await すると、先に予約した setImmediate が先に動く', async () => {
+test('1-1 nextTask を await すると、先に予約した setImmediate が先に動く', async () => {
   let ran = false;
   setImmediate(() => {
     ran = true;
@@ -24,20 +24,20 @@ test('nextTask を await すると、先に予約した setImmediate が先に�
   assert.equal(ran, true, '譲れていません（Promise.resolve() ではタスクに順番が回りません）');
 });
 
-test('sumSquaresAsync は Promise を返す', async () => {
+test('1-2 sumSquaresAsync は Promise を返す', async () => {
   const p = sumSquaresAsync(3);
   assert.ok(p instanceof Promise);
   await p;
 });
 
-test('sumSquaresAsync は sumSquares と同じ結果を返す', async () => {
+test('1-2 sumSquaresAsync は sumSquares と同じ結果を返す', async () => {
   assert.equal(await sumSquaresAsync(3), 14);
   assert.equal(await sumSquaresAsync(0), 0);
   assert.equal(await sumSquaresAsync(100_000, 1000), sumSquares(100_000));
   assert.equal(await sumSquaresAsync(12_345, 1000), sumSquares(12_345)); // chunk で割り切れない数
 });
 
-test('sumSquaresAsync の計算の途中で、タイマーが動ける', async () => {
+test('1-2 sumSquaresAsync の計算の途中で、タイマーが動ける', async () => {
   let finished = false;
   let timerRanBeforeFinish = false;
   setTimeout(() => {

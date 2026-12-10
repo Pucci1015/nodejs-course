@@ -4,7 +4,11 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { MemoStore, idFromDate } from '../src/store.mjs';
+import { pathToFileURL } from 'node:url';
+
+// MEMO_SRC に自分の src フォルダを渡すと、自分のファイルを確かめられる（例: MEMO_SRC=~/dev/memo-cli/src）
+const SRC = path.resolve(import.meta.dirname, process.env.MEMO_SRC ?? '../src');
+const { MemoStore, idFromDate } = await import(pathToFileURL(path.join(SRC, 'store.mjs')).href);
 
 let dir;
 let clock;

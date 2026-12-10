@@ -22,31 +22,31 @@ function flaky(failTimes, value = 'ok') {
   return { fn, calls };
 }
 
-test('1回目で成功したら、その値を返し、やり直さない', async () => {
+test('7-1 1回目で成功したら、その値を返し、やり直さない', async () => {
   const { fn, calls } = flaky(0, 42);
   assert.equal(await retry(fn, { baseMs: 1 }), 42);
   assert.deepEqual(calls, [1]);
 });
 
-test('失敗しても、retries 回までやり直す。attempt は 1 から数える', async () => {
+test('7-1 失敗しても、retries 回までやり直す。attempt は 1 から数える', async () => {
   const { fn, calls } = flaky(2);
   assert.equal(await retry(fn, { retries: 3, baseMs: 1 }), 'ok');
   assert.deepEqual(calls, [1, 2, 3]);
 });
 
-test('やり直しても失敗し続けたら、最後の失敗で rejected になる', async () => {
+test('7-1 やり直しても失敗し続けたら、最後の失敗で rejected になる', async () => {
   const { fn, calls } = flaky(10);
   await assert.rejects(retry(fn, { retries: 2, baseMs: 1 }), { message: '失敗 3' });
   assert.deepEqual(calls, [1, 2, 3], '最初の1回 + やり直し2回');
 });
 
-test('retries: 0 なら、やり直さない', async () => {
+test('7-1 retries: 0 なら、やり直さない', async () => {
   const { fn, calls } = flaky(1);
   await assert.rejects(retry(fn, { retries: 0, baseMs: 1 }), { message: '失敗 1' });
   assert.deepEqual(calls, [1]);
 });
 
-test('待つ時間は baseMs × factor^(n-1) で増え、maxMs で頭打ちになる', async () => {
+test('7-2 待つ時間は baseMs × factor^(n-1) で増え、maxMs で頭打ちになる', async () => {
   const delays = [];
   const { fn } = flaky(5);
   await retry(fn, {
@@ -59,7 +59,7 @@ test('待つ時間は baseMs × factor^(n-1) で増え、maxMs で頭打ちに�
   assert.deepEqual(delays, [2, 6, 18, 30, 30]);
 });
 
-test('onRetry には、次の attempt・待つ時間・直前の失敗が渡される', async () => {
+test('7-2 onRetry には、次の attempt・待つ時間・直前の失敗が渡される', async () => {
   const infos = [];
   const { fn } = flaky(2);
   await retry(fn, { baseMs: 1, onRetry: (info) => infos.push(info) });
@@ -72,7 +72,7 @@ test('onRetry には、次の attempt・待つ時間・直前の失敗が渡さ�
   );
 });
 
-test('実際に、決めた時間だけ待ってからやり直す', async () => {
+test('7-2 実際に、決めた時間だけ待ってからやり直す', async () => {
   const { fn } = flaky(2);
   const start = performance.now();
   await retry(fn, { baseMs: 40, factor: 2 }); // 40 + 80 = 120ms は待つはず
@@ -80,7 +80,7 @@ test('実際に、決めた時間だけ待ってからやり直す', async () =>
   assert.ok(elapsed >= 110, `${elapsed.toFixed(0)}ms しか待っていない`);
 });
 
-test('shouldRetry が false を返した失敗は、やり直さずにすぐ rejected になる', async () => {
+test('7-3 shouldRetry が false を返した失敗は、やり直さずにすぐ rejected になる', async () => {
   const calls = [];
   const fn = async ({ attempt }) => {
     calls.push(attempt);
@@ -95,7 +95,7 @@ test('shouldRetry が false を返した失敗は、やり直さずにすぐ rej
   assert.deepEqual(calls, [1, 2]);
 });
 
-test('timeoutMs を超えた試行は TimeoutError で失敗し、やり直される', async () => {
+test('7-4 timeoutMs を超えた試行は TimeoutError で失敗し、やり直される', async () => {
   const calls = [];
   const fn = async ({ attempt, signal }) => {
     calls.push(attempt);
@@ -109,12 +109,12 @@ test('timeoutMs を超えた試行は TimeoutError で失敗し、やり直さ�
   assert.deepEqual(calls, [1, 2]);
 });
 
-test('timeoutMs で失敗し続けたら、TimeoutError で rejected になる', async () => {
+test('7-4 timeoutMs で失敗し続けたら、TimeoutError で rejected になる', async () => {
   const fn = ({ signal }) => sleep(1000, undefined, { signal });
   await assert.rejects(retry(fn, { retries: 1, timeoutMs: 20, baseMs: 1 }), { name: 'TimeoutError' });
 });
 
-test('待っている間に signal で中止したら、すぐに signal.reason で rejected になる', async () => {
+test('7-5 待っている間に signal で中止したら、すぐに signal.reason で rejected になる', async () => {
   const controller = new AbortController();
   const { fn, calls } = flaky(10);
   const start = performance.now();
@@ -125,7 +125,7 @@ test('待っている間に signal で中止したら、すぐに signal.reason 
   assert.deepEqual(calls, [1]);
 });
 
-test('試行中に signal で中止したら、fn に渡した signal も中止され、やり直さない', async () => {
+test('7-5 試行中に signal で中止したら、fn に渡した signal も中止され、やり直さない', async () => {
   const controller = new AbortController();
   const calls = [];
   const fn = async ({ attempt, signal }) => {
@@ -138,13 +138,13 @@ test('試行中に signal で中止したら、fn に渡した signal も中止�
   assert.deepEqual(calls, [1]);
 });
 
-test('すでに中止された signal なら、fn を1回も呼ばない', async () => {
+test('7-5 すでに中止された signal なら、fn を1回も呼ばない', async () => {
   const { fn, calls } = flaky(0);
   await assert.rejects(retry(fn, { signal: AbortSignal.abort() }), { name: 'AbortError' });
   assert.deepEqual(calls, []);
 });
 
-test('fn が同期で例外を投げても、やり直しの対象になる', async () => {
+test('7-1 fn が同期で例外を投げても、やり直しの対象になる', async () => {
   let n = 0;
   const fn = () => {
     n++;

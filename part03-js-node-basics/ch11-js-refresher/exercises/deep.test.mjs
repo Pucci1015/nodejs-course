@@ -10,7 +10,7 @@ const modulePath = path.resolve(import.meta.dirname, process.env.MODULE ?? './de
 const { deepEqual, setIn } = await import(pathToFileURL(modulePath).href);
 
 // ---- deepEqual ----
-test('deepEqual: プリミティブ（NaN 同士は等しい。0 と -0 も等しい。型が違えば等しくない）', () => {
+test('9-1 deepEqual: プリミティブ（NaN 同士は等しい。0 と -0 も等しい。型が違えば等しくない）', () => {
   assert.equal(deepEqual(1, 1), true);
   assert.equal(deepEqual('a', 'a'), true);
   assert.equal(deepEqual(NaN, NaN), true);
@@ -21,13 +21,13 @@ test('deepEqual: プリミティブ（NaN 同士は等しい。0 と -0 も等�
   assert.equal(deepEqual(1n, 1), false);
 });
 
-test('deepEqual: オブジェクトはキーの順番に関係なく、中身で比べる', () => {
+test('9-1 deepEqual: オブジェクトはキーの順番に関係なく、中身で比べる', () => {
   assert.equal(deepEqual({ a: 1, b: { c: [1, 2] } }, { b: { c: [1, 2] }, a: 1 }), true);
   assert.equal(deepEqual({ a: 1 }, { a: 1, b: undefined }), false, 'キーの数が違う');
   assert.equal(deepEqual({ a: undefined }, { b: undefined }), false, 'キーの名前が違う');
 });
 
-test('deepEqual: 配列は順番と長さも比べる。配列とオブジェクトは等しくない', () => {
+test('9-1 deepEqual: 配列は順番と長さも比べる。配列とオブジェクトは等しくない', () => {
   assert.equal(deepEqual([1, [2, 3]], [1, [2, 3]]), true);
   assert.equal(deepEqual([1, 2], [2, 1]), false);
   assert.equal(deepEqual([1], [1, undefined]), false);
@@ -35,7 +35,7 @@ test('deepEqual: 配列は順番と長さも比べる。配列とオブジェク
   assert.equal(deepEqual({ 0: 'a', length: 1 }, ['a']), false);
 });
 
-test('deepEqual: Date は時刻で、RegExp は source と flags で比べる', () => {
+test('9-2 deepEqual: Date は時刻で、RegExp は source と flags で比べる', () => {
   assert.equal(deepEqual(new Date('2026-11-04'), new Date('2026-11-04T00:00:00Z')), true);
   assert.equal(deepEqual(new Date(0), new Date(1)), false);
   assert.equal(deepEqual(/a/g, /a/g), true);
@@ -43,7 +43,7 @@ test('deepEqual: Date は時刻で、RegExp は source と flags で比べる', 
   assert.equal(deepEqual(new Date(0), {}), false);
 });
 
-test('deepEqual: Map と Set', () => {
+test('9-2 deepEqual: Map と Set', () => {
   assert.equal(deepEqual(new Map([['a', { x: 1 }]]), new Map([['a', { x: 1 }]])), true);
   assert.equal(deepEqual(new Map([['a', 1]]), new Map([['a', 2]])), false);
   assert.equal(deepEqual(new Map([['a', 1]]), new Map([['b', 1]])), false);
@@ -52,7 +52,7 @@ test('deepEqual: Map と Set', () => {
   assert.equal(deepEqual(new Map(), {}), false);
 });
 
-test('deepEqual: クラスが違えば、中身が同じでも等しくない', () => {
+test('9-1 deepEqual: クラスが違えば、中身が同じでも等しくない', () => {
   class A {
     constructor() {
       this.x = 1;
@@ -62,7 +62,7 @@ test('deepEqual: クラスが違えば、中身が同じでも等しくない', 
   assert.equal(deepEqual(new A(), new A()), true);
 });
 
-test('deepEqual: 自分自身を指すオブジェクト（循環）でも止まらない', () => {
+test('9-3 deepEqual: 自分自身を指すオブジェクト（循環）でも止まらない', () => {
   const a = { name: 'a' };
   a.self = a;
   const b = { name: 'a' };
@@ -82,14 +82,14 @@ const state = {
   ],
 };
 
-test('setIn: 新しいオブジェクトを返し、元のオブジェクトは変えない', () => {
+test('9-4 setIn: 新しいオブジェクトを返し、元のオブジェクトは変えない', () => {
   const before = structuredClone(state);
   const next = setIn(state, ['user', 'settings', 'theme'], 'dark');
   assert.equal(next.user.settings.theme, 'dark');
   assert.deepEqual(state, before);
 });
 
-test('setIn: 通り道のオブジェクトだけを作り直し、それ以外は同じものを使い回す', () => {
+test('9-4 setIn: 通り道のオブジェクトだけを作り直し、それ以外は同じものを使い回す', () => {
   const next = setIn(state, ['user', 'settings', 'theme'], 'dark');
   assert.notEqual(next, state);
   assert.notEqual(next.user, state.user);
@@ -98,7 +98,7 @@ test('setIn: 通り道のオブジェクトだけを作り直し、それ以外�
   assert.equal(next.user.settings.lang, 'ja');
 });
 
-test('setIn: 配列の中も、配列のまま作り直す', () => {
+test('9-4 setIn: 配列の中も、配列のまま作り直す', () => {
   const next = setIn(state, ['tasks', 0, 'done'], true);
   assert.ok(Array.isArray(next.tasks));
   assert.equal(next.tasks[0].done, true);
@@ -107,17 +107,17 @@ test('setIn: 配列の中も、配列のまま作り直す', () => {
   assert.equal(state.tasks[0].done, false);
 });
 
-test('setIn: 値が変わらないなら、元のオブジェクトをそのまま返す', () => {
+test('9-5 setIn: 値が変わらないなら、元のオブジェクトをそのまま返す', () => {
   assert.equal(setIn(state, ['user', 'name'], 'alice'), state);
   assert.equal(setIn(state, ['tasks', 1, 'done'], true), state);
 });
 
-test('setIn: 途中が無ければ作る（次のキーが数なら配列、文字列ならオブジェクト）', () => {
+test('9-5 setIn: 途中が無ければ作る（次のキーが数なら配列、文字列ならオブジェクト）', () => {
   const next = setIn({}, ['a', 'b', 0, 'c'], 1);
   assert.deepEqual(next, { a: { b: [{ c: 1 }] } });
   assert.ok(Array.isArray(next.a.b));
 });
 
-test('setIn: パスが空なら、値そのものを返す', () => {
+test('9-4 setIn: パスが空なら、値そのものを返す', () => {
   assert.equal(setIn(state, [], 42), 42);
 });

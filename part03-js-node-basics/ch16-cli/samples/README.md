@@ -5,7 +5,9 @@
 | [hi.mjs](hi.mjs) | 「手を動かす」の完成形。シバンと `chmod +x` | 2.1 | — |
 | [args.mjs](args.mjs) | 「手を動かす」の完成形。`parseArgs` の `values` と `positionals` | 3.2 | — |
 | [read-stdin.mjs](read-stdin.mjs) | 「手を動かす」の完成形。標準入力を全部読む | 4 | — |
+| [ask.mjs](ask.mjs) | 「手を動かす」の完成形。`readline/promises` の `question` で質問し、入力が終わったら待つのをやめる | 4.1 | — |
 | [out-err.mjs](out-err.mjs) | 「手を動かす」の完成形。結果は標準出力、進み具合は標準エラー出力 | 5.1 | — |
+| [paint.mjs](paint.mjs) | 「手を動かす」の完成形。`styleText` で色を付ける（`stream`・`validateStream`） | 5.2 | — |
 | [stop-me.mjs](stop-me.mjs) | 「手を動かす」の完成形。Ctrl+C を受け取って片付けてから終わる | 8 | — |
 | [hello-cli/](hello-cli/) | `bin` を書いた小さなパッケージ。シバン、`chmod +x`、`npm link` を試す | 2 | — |
 | [args-demo.mjs](args-demo.mjs) | `util.parseArgs` で引数を解析する。`multiple`・`short`・`default`、エラーのときは終了コード 2 | 3 | — |

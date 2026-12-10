@@ -20,39 +20,39 @@ function makeTasks() {
   ];
 }
 
-test('undoneTitles: 未完了のタイトルを、元の順番で返す', () => {
+test('2-1 undoneTitles: 未完了のタイトルを、元の順番で返す', () => {
   assert.deepEqual(undoneTitles(makeTasks()), ['牛乳を買う', '練習問題を解く', '散歩']);
 });
 
-test('undoneTitles: 空の配列なら空の配列', () => {
+test('2-1 undoneTitles: 空の配列なら空の配列', () => {
   assert.deepEqual(undoneTitles([]), []);
 });
 
-test('totalMinutes: すべての minutes を足す', () => {
+test('2-2 totalMinutes: すべての minutes を足す', () => {
   assert.equal(totalMinutes(makeTasks()), 235);
 });
 
-test('totalMinutes: onlyDone が true なら、完了したものだけ', () => {
+test('2-2 totalMinutes: onlyDone が true なら、完了したものだけ', () => {
   assert.equal(totalMinutes(makeTasks(), true), 95);
 });
 
-test('totalMinutes: 空の配列なら 0', () => {
+test('2-2 totalMinutes: 空の配列なら 0', () => {
   assert.equal(totalMinutes([]), 0);
 });
 
-test('countByTag: タグごとに数える（タグが2つあるタスクは、両方に数える）', () => {
+test('2-3 countByTag: タグごとに数える（タグが2つあるタスクは、両方に数える）', () => {
   assert.deepEqual(countByTag(makeTasks()), { 買い物: 2, 勉強: 2, 'Node.js': 1 });
 });
 
-test('countByTag: 空の配列なら空のオブジェクト', () => {
+test('2-3 countByTag: 空の配列なら空のオブジェクト', () => {
   assert.deepEqual(countByTag([]), {});
 });
 
-test('sortByMinutes: 短い順。同じ minutes なら id の小さい順', () => {
+test('2-4 sortByMinutes: 短い順。同じ minutes なら id の小さい順', () => {
   assert.deepEqual(sortByMinutes(makeTasks()).map((t) => t.id), [4, 1, 5, 2, 3]);
 });
 
-test('sortByMinutes: 渡した配列の順番は変えない', () => {
+test('2-4 sortByMinutes: 渡した配列の順番は変えない', () => {
   const tasks = makeTasks();
   sortByMinutes(tasks);
   assert.deepEqual(tasks.map((t) => t.id), [1, 2, 3, 4, 5]);

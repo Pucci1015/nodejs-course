@@ -17,7 +17,7 @@
 //   消費税 115円
 //   合計 1265円
 //   --- 元の items の順番は変わらない
-//   ノート, ペン
+//   ペン, ノート
 
 export const DEFAULT_OPTIONS = { taxRate: 0.1, totalLabel: '合計' };
 

@@ -35,6 +35,7 @@ Node.js のプログラムは、ファイルを読む、データベースに問
 | unhandled rejection（5節） | 第4部・第5部で「1つのリクエストの失敗でサーバ全体が止まる」のを防ぐとき |
 | 直列と並行、`Promise.all`（6〜7節） | 第5部の API で、複数のデータをまとめて取るとき。第8部の React で API を呼ぶとき |
 | `AbortSignal`（8節） | 第4部のタイムアウト、第8部で画面を離れたときに通信をやめるとき |
+| コールバックを Promise にする・`queueMicrotask`（3.5節） | 第13章のマイクロタスク、第15章の Node.js の API |
 
 ---
 
@@ -108,7 +109,16 @@ $ node read-callback.mjs
 3. README.md は 19689 文字
 ```
 
-`2.` が、ファイルの中身（`3.`）より先に表示されました。`readFile` は「読み始める」だけで、読み終わるのを待たずに次の行へ進むからです。`ENOENT` は「そのファイルはありません」という意味のエラーコードです（文字数は、README を直すと変わります）。
+| 書き方 | 何をするか |
+| --- | --- |
+| `fs.readFile(ファイル名, 'utf8', コールバック)` | ファイルを文字列として読み始める。読み終わったら（失敗したら）コールバックを呼ぶ。`readFile` 自身は何も返さない |
+| コールバック `(err, text) => { … }` | 失敗なら `err` にエラー（`text` は `undefined`）、成功なら `err` は `null` で `text` に中身 |
+| `err.code` | エラーの種類を表す短い文字列。`ENOENT` は「そのファイルはありません」（Error NO ENTry） |
+
+**なぜこの出力になるか**:
+- `2.` が `3.` より先: `readFile` は「読み始める」だけで、読み終わるのを待たずに次の行へ進みます。コールバックは、ファイルの最後の行まで実行し終わった後、読み終わったときに呼ばれます。
+- `no-such-file.txt` が先: 無いファイルは、探してすぐに失敗が分かります。中身を読む `README.md` より早く終わりました。呼んだ順ではなく、**終わった順**にコールバックが呼ばれます。
+- 文字数は、README を直すと変わります。
 
 もう少し長い例を動かしてみます（中身は読まなくてよい）。
 
@@ -122,7 +132,8 @@ $ node samples/callback-demo.mjs
 4. async/await 版: 2680 バイト
 ```
 
-- `readFile` を呼んだ直後の行（2）が、結果（A・B）より先に表示されます。
+**なぜこの出力になるか**:
+- `readFile` を呼んだ直後の行（2）が、結果（A・B）より先に表示されます。上の `read-callback.mjs` と同じ理由です。
 - 先に呼んだ (A) より、後に呼んだ (B) が先に終わりました。**非同期の処理は、呼んだ順に終わるとは限りません**。
 - 失敗しても例外は投げられず、`err` に入ってきます。`if (err)` を書き忘れると、失敗に気付けません。
 
@@ -244,6 +255,20 @@ catch: わざと失敗
 finally: 成功でも失敗でも実行
 ```
 
+| 書き方 | 何をするか | 戻り値 |
+| --- | --- | --- |
+| `new Promise((resolve, reject) => { … })` | Promise を作る。渡した関数はすぐ実行される。中で `resolve(値)` を呼ぶと成功、`reject(エラー)` を呼ぶと失敗 | pending の Promise |
+| `p.then(f)` | `p` が成功したら `f(値)` を呼ぶ。`f` が返した値（Promise なら、その結果）が次に渡る | 新しい Promise |
+| `p.catch(f)` | `p`（か、その前のどこか）が失敗したら `f(エラー)` を呼ぶ。`f` が返した値で、そこから先は成功に戻る | 新しい Promise |
+| `p.finally(f)` | 成功でも失敗でも `f()` を呼ぶ。値は変えずに次へ渡す | 新しい Promise |
+| `Promise.resolve(値)`・`Promise.reject(エラー)` | すでに成功した・失敗した Promise を作る | Promise |
+
+**なぜこの出力になるか**:
+- `作った直後: Promise { <pending> }`: `setTimeout` は予約をするだけなので、作った直後は、まだ `resolve` が呼ばれていません。
+- `500ms 後` → `文字数`: 1つ目の `then` が返した `text.length`（5）が、2つ目の `then` の `n` に渡ります。
+- `ここは表示されない`: 2つ目の `then` が返した `delayFail(…)` が失敗したので、その次の `then` は飛ばされ、`catch` まで進みます。
+- `finally`: 前が成功でも失敗でも呼ばれます。
+
 `delayFail` の行を `delay(100)` に変えて、もう一度実行してみてください。今度は「ここは表示されない」が表示され、`catch:` は表示されません。
 
 コールバックの関数は、`util.promisify` で Promise を返す関数に変えられます。`fs` のように、`fs/promises`（`fs.promises`）として最初から Promise 版が用意されているものもあります（第15章）。
@@ -255,6 +280,8 @@ const readFile = promisify(fs.readFile);
 
 ### 3.4 then のコールバックは、いつ呼ばれるか
 
+（3.5節の後に読む `queueMicrotask` も、この「次の機会」に関数を呼ぶ関数です。）
+
 ```
 == 5. new Promise の中の同期の処理は、すぐに実行される ==
   (1) new Promise の前
@@ -264,6 +291,60 @@ const readFile = promisify(fs.readFile);
 ```
 
 Promise がすでに成功していても、`then` のコールバックは**今実行しているコードが終わってから**呼ばれます。これは「コールバックが、あるときは同期で、あるときは非同期で呼ばれる」ことによる混乱を防ぐための決まりです。この「次の機会」が何なのか（**マイクロタスク**）は、第13章で説明します。今は「今実行しているコードが終わった直後」とだけ覚えておけば十分です。
+
+### 3.5 コールバックの関数を、自分で Promise にする
+
+`util.promisify` が中でしていることを、自分で書いてみます（練習問題5で、もっときちんとした版を作ります）。
+
+**手を動かす**: `my-promisify.mjs` を作り、次のように書いて実行します（完成形は [samples/my-promisify.mjs](samples/my-promisify.mjs)）。
+
+```js
+import fs from 'node:fs';
+
+// コールバックの関数 fn を受け取り、「Promise を返す関数」を返す
+function toPromise(fn) {
+  return (...args) =>
+    new Promise((resolve, reject) => {
+      // 最後の引数に、自分で作ったコールバックを足して、元の関数を呼ぶ
+      fn(...args, (err, value) => {
+        if (err) reject(err);
+        else resolve(value);
+      });
+    });
+}
+
+const readFile = toPromise(fs.readFile);
+const text = await readFile('README.md', 'utf8');
+console.log('読めた:', text.split('\n')[0]);
+try {
+  await readFile('no-such-file.txt', 'utf8');
+} catch (err) {
+  console.log('失敗:', err.code);
+}
+
+console.log('1. queueMicrotask で予約する');
+queueMicrotask(() => console.log('3. queueMicrotask の中'));
+console.log('2. queueMicrotask の次の行');
+```
+
+```sh
+$ node my-promisify.mjs
+読めた: # 第12章 非同期処理
+失敗: ENOENT
+1. queueMicrotask で予約する
+2. queueMicrotask の次の行
+3. queueMicrotask の中
+```
+
+| 書き方 | 何をするか |
+| --- | --- |
+| `(...args) => …` | 渡された引数をすべて配列で受け取る（第11章3.5節の残りの引数） |
+| `fn(...args, コールバック)` | 受け取った引数の後ろに、コールバックを1つ足して呼ぶ |
+| `queueMicrotask(関数)` | 今動いているコードが終わった直後に、関数を呼ぶ予約をする（3.4節の `then` のコールバックと同じ時期） |
+
+**なぜこの出力になるか**:
+- `読めた:` と `失敗:`: `toPromise(fs.readFile)` が返した関数を `readFile('README.md', 'utf8')` と呼ぶと、`fs.readFile('README.md', 'utf8', 自分のコールバック)` が呼ばれます。読めたら `resolve(中身)`、無ければ `reject(err)` なので、`await` と `try`/`catch` で受け取れます。
+- `3.` が最後: `queueMicrotask` は予約をするだけです。予約した関数は、`2.` の行まで実行し終わった直後に呼ばれます。「いつも少し後で呼ぶ」ことを約束したいとき（練習問題5の `callbackify`）に使います。
 
 ## 4. async / await
 
@@ -315,6 +396,11 @@ catch: わざと失敗
 finally: 成功でも失敗でも実行
 await すると: main の戻り値
 ```
+
+**なぜこの出力になるか**:
+- `main() の戻り値: Promise { <pending> }` が最初: `main()` は、最初の `await` まで進むと、そこで「続きは後で」として、すぐに Promise を返します。`main` の残りは、500ms 後に動きます。
+- `catch: わざと失敗`: `await delayFail(…)` の Promise が失敗すると、その行で例外が投げられたのと同じになり、`catch` に進みます。
+- `await すると: main の戻り値`: `main` の `return` の値は、返した Promise の結果になります。`await` すると取り出せます。
 
 `then` のつながりが、ふつうの `try`/`catch`/`finally` になりました。`main()` が `'main の戻り値'` ではなく Promise を返していることにも注目してください（次の4.2節）。
 
@@ -434,6 +520,11 @@ $ node timing.mjs
 並行: [ 'ユーザーの結果', 'タスクの結果', '通知の結果' ] 300ms
 ```
 
+**なぜこの出力になるか**:
+- `直列: … 602ms`: `await` は、その Promise が終わるまで次の行に進みません。300ms 待ってから2つ目を始め、200ms 待ってから3つ目を始めるので、300 + 200 + 100 = 600ms（と少し）です。
+- `並行: … 300ms`: 配列を作る時点で、3つの `fakeFetch` を全部呼んでいます（3つとも始まっています）。`Promise.all` は、いちばん遅い300msのものが終わるのを待つだけです。
+- 結果の順番: `Promise.all` の結果は、終わった順（通知・タスク・ユーザー）ではなく、**渡した順**です。
+
 3つの処理（300ms・200ms・100ms）を順番に `await` すると、合わせて600msかかります。**互いに関係の無い処理**なら、全部を先に始めてから待てば、いちばん長い300msで済みます。
 
 ```js
@@ -463,6 +554,52 @@ $ node samples/timing-demo.mjs
 | `Promise.allSettled(ps)` | すべて終わったら、`{ status, value }` か `{ status, reason }` の配列 | 一部が失敗してもよいもの（100件の通知を送って、失敗を数える） |
 | `Promise.race(ps)` | 最初に**終わった**もの（成功でも失敗でも） | タイムアウト（ただし今は 8節の `AbortSignal` を使う） |
 | `Promise.any(ps)` | 最初に**成功した**もの。全部失敗したら `AggregateError`（複数のエラーをまとめたエラー） | 複数のミラー（同じファイルを置いた別々のサーバ）のどれかから取れればよいとき |
+
+**手を動かす**: `combine.mjs` を作り、次のように書いて実行します（完成形は [samples/combine.mjs](samples/combine.mjs)）。`delay`・`delayFail` は3.3節と同じものです。
+
+```js
+function delay(ms, value) {
+  return new Promise((resolve) => setTimeout(() => resolve(value), ms));
+}
+function delayFail(ms, message) {
+  return new Promise((resolve, reject) => setTimeout(() => reject(new Error(message)), ms));
+}
+
+// 呼ぶたびに、3つの処理（A は 300ms で成功、B は 100ms で失敗、C は 200ms で成功）を新しく始める
+const jobs = () => [delay(300, 'A'), delayFail(100, 'B が失敗'), delay(200, 'C')];
+
+const settled = await Promise.allSettled(jobs());
+console.log('allSettled の status:', settled.map((r) => r.status));
+console.log('allSettled[0]:', settled[0]);
+console.log('allSettled[1].reason.message:', settled[1].reason.message);
+
+try {
+  await Promise.all(jobs());
+} catch (err) {
+  console.log('all:', err.message);
+}
+
+console.log('race:', await Promise.race([delay(300, 'A'), delay(200, 'C')]));
+console.log('any:', await Promise.any(jobs()));
+```
+
+```sh
+$ node combine.mjs
+allSettled の status: [ 'fulfilled', 'rejected', 'fulfilled' ]
+allSettled[0]: { status: 'fulfilled', value: 'A' }
+allSettled[1].reason.message: B が失敗
+all: B が失敗
+race: C
+any: C
+```
+
+**なぜこの出力になるか**:
+- `allSettled` は、全部が終わるまで待ち、1つずつ「成功（`fulfilled` と `value`）か失敗（`rejected` と `reason`）か」を、**渡した順**に並べます。B が失敗しても、`allSettled` 自身は失敗しません。
+- `all: B が失敗`: B が 100ms で失敗した時点で、`Promise.all` はその失敗で終わります。
+- `race: C`: 先に終わった（200ms の）C の結果です。
+- `any: C`: 最初に終わったのは B（100ms）ですが失敗なので数えず、最初に**成功した** C の結果です。
+
+`samples/timing-demo.mjs`（中身は読まなくてよい）では、かかった時間も確かめられます。
 
 ```
 == 3. Promise.all は、1つでも失敗するとすぐに失敗する ==
@@ -516,6 +653,12 @@ forEach の直後: []
 for...of: [ 300, 100, 200 ] 601ms
 Promise.all: [ 300, 100, 200 ] 300ms
 ```
+
+**なぜこの出力になるか**:
+- `forEach の直後: []`: `forEach` は、3つの async 関数を呼んだら、終わりを待たずに戻ります。どの関数も、最初の `await delay(ms)` で止まっているので、まだ1つも `push` していません。
+- `400ms 後: [ 100, 200, 300 ]`: 3つの待ち時間が同時に進み、短い順（100・200・300）に終わって `push` されました。
+- `for...of: … 601ms`: 1つずつ待つので、順番は `waits` のまま、時間は足し算です。
+- `Promise.all: … 300ms`: 同時に待つので、時間はいちばん長いもの。結果は渡した順です。
 
 `forEach` は、渡された関数が返した Promise を**捨てます**。そのため、`forEach` の直後にはまだ何も終わっておらず、結果の順番も終わった順になり、途中の失敗は unhandled rejection になります。`map`・`filter`・`reduce` なども、同じく Promise を待ちません。
 
@@ -573,6 +716,14 @@ $ node samples/abort-demo.mjs
 
 1つの signal を複数の処理に渡せば、まとめてやめられます（`abort-demo.mjs` の3）。
 
+`fetch`（第2部 第10章でブラウザから使いました。Node.js にも同じものがあります）の結果は、次のように読みます（練習問題9で使います）。
+
+| 書き方 | 何をするか |
+| --- | --- |
+| `const res = await fetch(url, { signal })` | リクエストを送り、レスポンスのヘッダが届いたら成功する。404 や 503 でも**失敗にはならない**（つながらない・中止された、ときだけ失敗） |
+| `res.status`・`res.ok` | ステータスコード（`200`・`404` など）・200〜299 なら `true` |
+| `await res.json()` | 本文を JSON として読んで、オブジェクトにする |
+
 ### 8.2 やめても、相手は処理を続けている
 
 上の結果の最後の行に注意してください。クライアントが1000msの `fetch` をやめた後も、**サーバは処理を最後まで続けています**。クライアントがやめられるのは「待つこと」だけです。サーバに保存を頼んだ `POST` をタイムアウトでやめても、保存はされているかもしれません。だからこそ、送り直しには**冪等性**（何回送っても、1回送ったのと同じ結果になる性質）が必要でした（第2部 第10章6.2節と練習問題8）。
@@ -589,6 +740,78 @@ async function countdown(n, { signal } = {}) {
 ```
 
 長く動く関数は、`{ signal }` を受け取れるようにしておくと、呼ぶ側がやめさせられます。受け取った signal を、中で呼ぶ関数（`fetch` など）にもそのまま渡すのがコツです。
+
+### 8.4 signal を手で調べる
+
+練習問題7・8では、`signal` を受け取る関数を自分で書きます。そのために、`AbortSignal` を手で調べてみます。
+
+**手を動かす**: `signal-demo.mjs` を作り、次のように書いて実行します（完成形は [samples/signal-demo.mjs](samples/signal-demo.mjs)）。
+
+```js
+const c = new AbortController();
+console.log('最初:', c.signal.aborted);
+
+c.signal.addEventListener('abort', () => console.log('abort のイベント:', c.signal.reason.message), { once: true });
+
+const both = AbortSignal.any([c.signal, AbortSignal.timeout(1000)]);
+
+c.abort(new Error('もういらない'));
+console.log('abort の後:', c.signal.aborted, both.aborted, both.reason.message);
+
+try {
+  c.signal.throwIfAborted();
+} catch (err) {
+  console.log('throwIfAborted:', err.message);
+}
+
+const t = AbortSignal.timeout(50);
+await new Promise((resolve) => setTimeout(resolve, 100));
+console.log('timeout:', t.aborted, t.reason.name);
+
+async function steps(signal) {
+  for (let i = 1; i <= 3; i++) {
+    signal.throwIfAborted();
+    console.log(`手順 ${i}`);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+}
+const c2 = new AbortController();
+setTimeout(() => c2.abort(new Error('途中でやめた')), 150);
+try {
+  await steps(c2.signal);
+} catch (err) {
+  console.log('steps:', err.message);
+}
+```
+
+```sh
+$ node signal-demo.mjs
+最初: false
+abort のイベント: もういらない
+abort の後: true true もういらない
+throwIfAborted: もういらない
+timeout: true TimeoutError
+手順 1
+手順 2
+steps: 途中でやめた
+```
+
+| 書き方 | 何をするか | 戻り値 |
+| --- | --- | --- |
+| `signal.aborted` | もう中止されたか | `true` / `false` |
+| `signal.reason` | 中止の理由（`abort(理由)` に渡したもの。`timeout` なら `TimeoutError`） | 理由（まだなら `undefined`） |
+| `signal.throwIfAborted()` | 中止されていたら `reason` を投げる。されていなければ何もしない | なし |
+| `signal.addEventListener('abort', 関数, { once: true })` | 中止されたときに関数を呼ぶ。`once: true` は「1回呼んだら登録を外す」 | なし |
+| `controller.abort(理由)` | 中止する。2回目からは何もしない | なし |
+| `AbortSignal.any([s1, s2])` | どれか1つが中止されたら中止される signal。理由は先に中止されたものの理由 | signal |
+
+**なぜこの出力になるか**:
+- `abort のイベント` が `abort の後` より先: `c.abort(…)` を呼んだその場で、登録した関数が呼ばれます。
+- `both.aborted` が `true`: `both` は `c.signal` か時間切れのどちらかで中止される signal なので、`c.abort` で一緒に中止され、理由も同じになります。
+- `timeout: true TimeoutError`: 50ms で中止され、理由は名前が `TimeoutError` のエラーです。
+- `手順 2` で止まる: 150ms で中止したので、`手順 1`（0ms）・`手順 2`（100ms）の後、200ms の `throwIfAborted()` で理由が投げられます。待っている途中（`setTimeout` の中）では止まらず、**次に確かめたとき**に止まります。待っている途中でも止めたいときは、8.3節のように、待つ関数にも `signal` を渡します。
+
+> CLI で `Ctrl + C` を押したときにまとめて中止するには、`process.once('SIGINT', () => controller.abort(new Error('中止しました')))` と書きます（「`Ctrl + C` が押されたら1回だけ関数を呼ぶ」。第16章8節で詳しく学びます）。練習問題9で使います。
 
 ## 9. Python の asyncio との比較
 

@@ -17,7 +17,7 @@ const busy = (ms) => {
   while (performance.now() < end);
 };
 
-test('何も止まっていなければ、onLag は呼ばれない', async () => {
+test('9-1 何も止まっていなければ、onLag は呼ばれない', async () => {
   const lags = [];
   const monitor = createLagMonitor({ intervalMs: 10, thresholdMs: 50, onLag: (info) => lags.push(info) });
   await sleep(200);
@@ -27,7 +27,7 @@ test('何も止まっていなければ、onLag は呼ばれない', async () =>
   assert.ok(monitor.stats().max < 40, `何もしていないのに最大 ${monitor.stats().max}ms 遅れた`);
 });
 
-test('200ms 止めたら、1回だけ onLag が呼ばれ、遅れた時間が分かる', async () => {
+test('9-1 200ms 止めたら、1回だけ onLag が呼ばれ、遅れた時間が分かる', async () => {
   const lags = [];
   const monitor = createLagMonitor({ intervalMs: 10, thresholdMs: 50, onLag: (info) => lags.push(info) });
   await sleep(30);
@@ -40,7 +40,7 @@ test('200ms 止めたら、1回だけ onLag が呼ばれ、遅れた時間が分
   assert.ok(lags[0].at instanceof Date);
 });
 
-test('stats() は、遅れの最大と、止まった回数を返す', async () => {
+test('9-2 stats() は、遅れの最大と、止まった回数を返す', async () => {
   const monitor = createLagMonitor({ intervalMs: 10, thresholdMs: 50 });
   await sleep(30);
   busy(120);
@@ -53,7 +53,7 @@ test('stats() は、遅れの最大と、止まった回数を返す', async () 
   assert.ok(max >= 90 && max <= 180, `max が ${max}`);
 });
 
-test('stop() の後は、止まっても onLag を呼ばない', async () => {
+test('9-2 stop() の後は、止まっても onLag を呼ばない', async () => {
   let calls = 0;
   const monitor = createLagMonitor({ intervalMs: 10, thresholdMs: 50, onLag: () => calls++ });
   await sleep(30);
@@ -63,7 +63,7 @@ test('stop() の後は、止まっても onLag を呼ばない', async () => {
   assert.equal(calls, 0);
 });
 
-test('見張りがいても、プロセスは終われる（見張りのタイマーがプロセスを引き止めない）', () => {
+test('9-3 見張りがいても、プロセスは終われる（見張りのタイマーがプロセスを引き止めない）', () => {
   const code = `import(${JSON.stringify(moduleUrl)}).then(({ createLagMonitor }) => {
     createLagMonitor();
     setTimeout(() => console.log('done'), 50);
@@ -75,7 +75,7 @@ test('見張りがいても、プロセスは終われる（見張りのタイ�
   assert.ok(performance.now() - start < 2000);
 });
 
-test('intervalMs と thresholdMs が正の数でなければ RangeError', () => {
+test('9-3 intervalMs と thresholdMs が正の数でなければ RangeError', () => {
   assert.throws(() => createLagMonitor({ intervalMs: 0 }), RangeError);
   assert.throws(() => createLagMonitor({ thresholdMs: -1 }), RangeError);
   assert.throws(() => createLagMonitor({ intervalMs: 'abc' }), RangeError);

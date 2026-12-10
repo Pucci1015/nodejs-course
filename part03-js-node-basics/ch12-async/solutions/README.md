@@ -26,6 +26,8 @@ $ MODULE=../solutions/map-limit.mjs node --test map-limit.test.mjs
 $ TARGET=../solutions/fetch-all.mjs bash check-fetch-all.sh
 ```
 
+段階に分けた問題は、段階ごとにも確かめられます（例: `MODULE=../solutions/retry.mjs node --test --test-name-pattern='7-4' retry.test.mjs`）。
+
 ---
 
 ## 問題1 Promise を返す関数を作る
