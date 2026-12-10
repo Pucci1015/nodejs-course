@@ -267,6 +267,71 @@ res.status(prev.response.status).json(prev.response.body); // ここでは prev 
 
 データベースの表から読んだ行は、`z.discriminatedUnion('status', [ … ])` で確かめると、この型がそのまま作れます（`pg-idempotency.ts`）。
 
+### 3.6 段階ごとの仕様とヒント
+
+この成果物は「動きを変えずに TypeScript にする」ので、どの段階でも、確かめることは同じ2つです。
+
+| 確かめ | コマンド | 期待 |
+| --- | --- | --- |
+| 型 | `npx tsc` | 何も出ない（エラー 0）。`.mjs` のファイルは見ないので、`.ts` にしたものだけが確かめられる |
+| 動き | `node --test "test/*.test.mjs"`（段階7の後は `API_SERVER=../src/server.ts node --test "test/*.test.mjs"`） | 第6部の 30 個がすべて通る |
+
+| 段階（3.2節の番号） | `.ts` にするファイル | 付ける型・直すこと | 使う章 |
+| --- | --- | --- | --- |
+| 1 | `types.ts`（新しく書く） | `Task`・`Status`・`Sort`・`TaskFields`・`ListPageQuery`・`Page<T>`・`interface TaskRepo`・`IdempotencyRecord`・`interface IdempotencyStore` | 第35章 4節、第36章 2・5・7節、第37章 4.1節 |
+| 2 | `errors`・`lib/` の5つ | クラスの項目の型。`event-hub` は `Object.assign`、`cursor` はカーソルの中身を Zod で | 第36章 8節、第38章 2節 |
+| 3 | `config`・`db/pool`・`db/migrate` | `loadConfig` の戻り値の型。`catch` の `err` は unknown | 第37章 3節、第38章 6節 |
+| 4 | `repositories/` の2つ | `createPgTaskRepo(db): TaskRepo`、`db.query<TaskRow>`、`satisfies`、冪等キーの行は `z.discriminatedUnion` | 第37章 4.3節、第36章 7節 |
+| 5 | `services/tasks` | 引数に `TaskRepo`・`Publish`。`TaskFields` で入れる項目を決める | 第37章 4節 |
+| 6 | `middleware/` の4つ・`express.d.ts` | `req.id`・`req.log` を宣言のマージで。`req.body` は Zod を通す | 第37章 5.2節、第38章 4節 |
+| 7 | `routes/` の2つ・`app`・`server` | `Request<{ id: string }>`。`server.close` には async の関数を渡さない | 第37章 5・6節 |
+| 8 | テストを `api.test.ts` に替える | `npm run check`（tsc → ESLint → 30 個のテスト） | 4節 |
+
+ヒント1（使うもの）: 3.3節のエラーと直し方の表、3.4節のデータの層の型、3.5節の判別できるユニオン、完成例の同じ名前のファイル。
+
+ヒント2（手順）: 1つのファイルごとに、次の順で進めます。
+
+1. `git mv src/x.mjs src/x.ts` で名前を変え、`grep -rn "x.mjs" src` で import している所を探して `.ts` に直す
+2. `npx tsc` で出たエラーを、上から1つずつ直す。`TS7006`（引数に型が無い）は、引数と戻り値に型を書く。それ以外は 3.3節の表を引く
+3. `npx tsc` が何も出さなくなったら、`node --test "test/*.test.mjs"` で 30 個が通るか確かめる
+4. 通ったら、そのファイルだけでコミットする（`git commit -m "x を TypeScript に"`）。失敗したときに戻る場所になります
+
+ヒント3（骨組み）:
+
+```ts
+// 段階1: src/types.ts（何も import しない）
+export const STATUSES = ['todo', 'doing', 'done'] as const;
+export type Status = (typeof STATUSES)[number];
+export type Task = { id: number; title: string; status: Status; dueDate: string | null; /* ? createdAt・updatedAt・completedAt・version */ };
+export type TaskFields = Omit<Task, 'id'>;
+
+export interface TaskRepo {
+  get(id: number): Promise<Task | null>;
+  insert(fields: TaskFields): Promise<Task>;
+  /* ? listPage・findOpenByTitle・countByStatus・update・remove（第6部の pg-tasks.mjs のメソッドと同じ） */
+}
+
+// 段階6: src/express.d.ts
+declare namespace Express {
+  interface Request {
+    id: string;
+    log: import('pino').Logger;
+  }
+}
+
+// 段階7: src/server.ts
+async function cleanup(): Promise<void> {
+  await pool.end();
+  /* ? */
+}
+server.close(() => {
+  cleanup().catch((err: unknown) => {
+    logger.error({ err }, '止めるときにエラーが起きました');
+    process.exitCode = 1;
+  });
+});
+```
+
 ---
 
 ## 4. 確かめ方
