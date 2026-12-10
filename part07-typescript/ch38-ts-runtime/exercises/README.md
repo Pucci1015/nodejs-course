@@ -56,15 +56,53 @@ Zod の間違いの文を日本語にするには、ファイルの最初で `z.
 | `NewTask` | `NewTask` の通した後の型（`z.output`） |
 | `TaskPatch` | `TaskPatch` の通した後の型 |
 
+例:
+
+| 呼び出し | 結果 |
+| --- | --- |
+| `NewTask.parse({ title: '  牛乳 ' })` | `{ title: '牛乳', status: 'todo', dueDate: null, tags: [] }` |
+| `NewTask.safeParse({ title: ' ', memo: 1 })` | `success: false`。issue は2つ（`title` が短すぎる、知らない項目 `memo`） |
+| `TaskPatch.safeParse({})` | `success: false`。message は `'変える項目が1つもありません'` |
+| `TaskPatch.safeParse({ title: null })` | `success: false` |
+
+書く前は、6個のテストがすべて失敗します。
+
 ```sh
 $ node --test schemas.test.ts
 ℹ pass 6
 ℹ fail 0
 ```
 
-ヒント:
-- 「前後の空白を除いて 1文字以上」は、`z.string().trim().min(1)` です。`trim()` が先なので、空白だけの `'   '` は空と同じになります。
-- 全体の決まりは、`.refine((patch) => 条件, { error: '文' })` です（本文6節）。項目が1つも無いかは、`Object.keys(patch).length` で数えられます。
+ヒント1（使うもの）: 本文2節の Zod の書き方（`z.object`・`z.strictObject`・`z.enum`・`.min`・`.max`・`.trim()`・`.nullable()`・`.optional()`・`.default(…)`・`z.iso.date()`・`z.iso.datetime()`）、`z.infer`・`z.input`・`z.output`、本文6節の `.refine`。
+
+ヒント2（手順）:
+
+1. `Task` は `z.object` で、表の6つの項目を書く（`id` は `z.number().int().positive()`）
+2. `NewTask` は `z.strictObject`。`title` は `z.string().trim().min(1).max(100)`（`trim()` が先なので、空白だけは空と同じ）。決まりの値は `.default(…)`
+3. `TaskPatch` は、3つの項目に `.optional()` を付け、最後に `.refine((patch) => Object.keys(patch).length > 0, { error: '変える項目が1つもありません' })`
+4. 型は `export type Task = z.infer<typeof Task>;` のように、スキーマと同じ名前で作る（`NewTaskInput` は `z.input`）
+
+ヒント3（骨組み）:
+
+```ts
+export const NewTask = z.strictObject({
+  title: z.string().trim().min(1).max(100),
+  status: Status.default('todo'),
+  dueDate: z.iso.date().nullable().default(null),
+  tags: z.array(/* ? */).max(5).default([]),
+});
+
+export const TaskPatch = z
+  .strictObject({
+    title: /* ? */,
+    status: Status.optional(),
+    dueDate: z.iso.date().nullable().optional(),
+  })
+  .refine(/* ? */, { error: '変える項目が1つもありません' });
+
+export type NewTaskInput = z.input<typeof NewTask>;
+export type NewTask = z.output<typeof NewTask>;
+```
 
 ### 問題2 環境変数を Zod で読む
 
@@ -82,13 +120,36 @@ $ node --test schemas.test.ts
 - 正しくない値があれば、`ConfigError` を投げます。`problems` には、**間違っている環境変数の名前**を、スキーマに書いた順に入れます（例: `['PORT', 'LOG_LEVEL', 'NODE_ENV']`）。値そのものは、エラーの文に入れません。
 - `Config` の型は、スキーマから作ります（`config.check.ts` が形を確かめます）。
 
+例: `{ PORT: '99999', LOG_LEVEL: 'verbose', NODE_ENV: 'staging' }` → `problems` は `['PORT', 'LOG_LEVEL', 'NODE_ENV']`。`{ NODE_ENV: 'production' }` → `['DATABASE_URL']`。
+
+書く前は、7個のテストがすべて失敗します。
+
 ```sh
 $ node --test config.test.ts
 ℹ pass 7
 ℹ fail 0
 ```
 
-ヒント: 本文6節の `env.ts` に、`HOST` を足し、`FEATURE_SSE` を除いた形です。`problems` は、`result.error.issues` の `path` から作ります。
+ヒント1（使うもの）: 本文6節の `env.ts`（`z.preprocess` で空の文字列を `undefined` に、`regex` → `transform(Number)` → `pipe` で数に、`.refine` の `path`、`.transform` で名前を変える）、`safeParse` と `result.error.issues` の `path`。
+
+ヒント2（手順）:
+
+1. `const blank = (v: unknown) => (v === '' ? undefined : v);` を作り、項目ごとに `z.preprocess(blank, …)` で包む
+2. `PORT` は `z.string().regex(/^[0-9]{1,5}$/).transform(Number).pipe(z.number().min(1).max(65535)).default(9480)`
+3. `.refine((env) => env.NODE_ENV !== 'production' || env.DATABASE_URL !== undefined, { path: ['DATABASE_URL'], error: … })`
+4. `.transform` で `{ port, host, logLevel, env, databaseUrl }` の形にし、`export type Config = z.infer<typeof Env>;`
+5. `loadConfig` は `safeParse` して、だめなら `issue.path.join('.')` の名前を集め、重なりを除いて `ConfigError` に
+
+ヒント3（骨組み）:
+
+```ts
+export function loadConfig(env: NodeJS.ProcessEnv): Config {
+  const result = Env.safeParse(env);
+  if (result.success) return result.data;
+  const names = result.error.issues.map((issue) => /* ? */);
+  throw new ConfigError([...new Set(names)]);
+}
+```
 
 ### 問題3 一覧のクエリを確かめる
 
@@ -107,15 +168,52 @@ $ node --test config.test.ts
 - `z.coerce` は使いません（`''` や `' 5'` も数にしてしまうため。第5部 第25章 5.2節、問題4）。
 - `ListQuery` の型は、スキーマから作ります。
 
+例（`detail` の文は Zod が作るので、`parameter` だけを見てください）:
+
+| `query` | 戻り値 |
+| --- | --- |
+| `{}` | `{ ok: true, value: { limit: 20, offset: 0 } }` |
+| `{ status: 'done', limit: '50' }` | `{ ok: true, value: { status: 'done', limit: 50, offset: 0 } }` |
+| `{ limit: '0', offset: ' 5' }` | `ok: false`。`parameter` は `'limit'`（範囲の外）と `'offset'`（数字だけでない） |
+| `{ status: ['todo', 'done'], sort: 'id' }` | `ok: false`。`parameter` は `'status'`（配列）と `'sort'`（知らない名前） |
+
+書く前は、6個のテストのうち5個が失敗します。
+
 ```sh
 $ node --test query.test.ts
 ℹ pass 6
 ℹ fail 0
 ```
 
-ヒント:
-- 数字だけの文字列を数にするのは、本文4節の `api.ts` の `limit` と同じ書き方です（`regex` → `transform(Number)` → `pipe`）。
-- `z.strictObject` の知らない名前の間違いは、1つの issue にまとまっています。`issue.code === 'unrecognized_keys'` のとき、`issue.path` は `[]` で、名前は `issue.keys`（文字列の配列）に入っています。`issue.code` で絞り込むと、`issue.keys` が使えるようになります（第36章 2節の判別できるユニオン）。
+ヒント1（使うもの）: 本文4節の `api.ts` の `limit`（`regex` → `transform(Number)` → `pipe`）、`z.strictObject`、`issue.code === 'unrecognized_keys'` のときの `issue.keys`（知らない名前の配列。`issue.path` は `[]`）。
+
+ヒント2（手順）:
+
+1. 数字だけの文字列を数にするスキーマを作る関数 `digits(min, max)` を作る
+2. `z.strictObject({ status, dueBefore, limit, offset })`。`status`・`dueBefore` は `.optional()`、`limit`・`offset` は `.default(…)`
+3. `safeParse` して、だめなら issue ごとに `{ parameter, detail }` を作る。`unrecognized_keys` は `issue.keys` の名前ごとに1つずつ
+4. 配列（2回の指定）は、`z.enum` や `z.string()` が「文字列でない」として断るので、特別に書かなくてよい
+
+ヒント3（骨組み）:
+
+```ts
+const digits = (min: number, max: number) =>
+  z.string().regex(/^[0-9]{1,5}$/).transform(Number).pipe(z.number().min(min).max(max));
+
+export function parseListQuery(query: unknown): ListQueryResult {
+  const result = ListQuerySchema.safeParse(query);
+  if (result.success) return { ok: true, value: result.data };
+  const errors: QueryError[] = [];
+  for (const issue of result.error.issues) {
+    if (issue.code === 'unrecognized_keys') {
+      for (const key of issue.keys) /* ? */;
+    } else {
+      errors.push({ parameter: issue.path.map(String).join('.'), detail: issue.message });
+    }
+  }
+  return { ok: false, errors };
+}
+```
 
 ### 問題4 Zod の動きを予想する（調べる問題）
 
@@ -131,6 +229,14 @@ $ node predict.ts
 4. ⑦⑧で、`default` が使われたのはどの値ですか。`null` のときに使われないのはなぜですか。
 5. ⑨の `Opt` の型で、`optional()`・`nullable()`・`nullish()` は、それぞれ何を許しますか。
 6. ⑩⑪の `LenIn` と `LenOut` は、それぞれ何の型ですか。
+
+ヒント1（使うもの）: 本文2節（`parse` と `safeParse`）、6節（`z.coerce` の落とし穴、`z.stringbool`、`default` と `preprocess`）。
+
+ヒント2（手順）:
+
+1. 動かす前に、①〜⑧の1行ずつ、入れる値とスキーマを見て「通るか」「通ったら何になるか」を書く
+2. `z.coerce.number()` は `Number(値)` をしてから確かめる。`Number('')` と `Number(' 5')` が何になるかを、`node -p` で確かめてもよい
+3. `default` は、値が `undefined` のときだけ使われる
 
 ---
 
@@ -154,16 +260,42 @@ parseOrProblem(z.string().transform((s) => s.length), 'abc', 400)  // → Result
 parseOrProblem(NewTask, {}, 500)  // tsc のエラー
 ```
 
+例: `toPointer(['m~x'])` → `'/m~0x'`。`z.strictObject({ title: z.string(), meta: z.strictObject({ a: z.string() }) })` で `{ title: 1, meta: { a: 'ok', b: 1 } }` を確かめると、`errors` は `[{ pointer: '/title', … }, { pointer: '/meta/b', detail: '知らない項目です' }]`。
+
+書く前は、6個のテストのうち5個が失敗します。関数ごとに確かめられます。
+
+| 段階 | 書くもの | `--test-name-pattern` | 通る数 |
+| --- | --- | --- | --- |
+| 5-1 | `toPointer` | `'^toPointer'` | 1 |
+| 5-2 | `toProblem` | `'^toProblem'` | 2 |
+| 5-3 | `parseOrProblem` | `'^parseOrProblem'` | 1 |
+
 ```sh
 $ node --test problem.test.ts
 ℹ pass 6
 ℹ fail 0
 ```
 
-ヒント:
-- 知らない項目の場所は、`issue.path`（その項目を持つオブジェクトの場所）の後ろに、項目の名前を足したものです。`{ meta: { a: 'ok', b: 1 } }` の `b` なら `/meta/b` です。
-- `parseOrProblem` は、本文4節の `parse` と同じ形のジェネリクスです。戻り値は `Result<z.output<S>, Problem>` です。
-- `String(key)` で、数も文字列にできます。文字列の中の文字を全部置き換えるのは `replaceAll` です。
+ヒント1（使うもの）: 本文4節の problem+json の `errors[].pointer`、`issue.path`・`issue.code`・`issue.keys`、`String(key)` と `replaceAll`、4節の `parse<S extends z.ZodType>` の形。
+
+ヒント2（手順）:
+
+1. 5-1 `toPointer`: 名前ごとに `~` → `~0`、`/` → `~1` の順で置き換え（`~` が先）、頭に `/` を付けてつなぐ。`[]` なら `''`
+2. 5-2 `toProblem`: issue ごとに `{ pointer: toPointer(issue.path), detail: issue.message }`。`unrecognized_keys` は `issue.keys` の名前ごとに、`toPointer([...issue.path, key])` と `'知らない項目です'`
+3. 5-3 `parseOrProblem`: `<S extends z.ZodType>(schema: S, value: unknown, status: 400 | 422 = 422): Result<z.output<S>, Problem>`。`safeParse` の結果で分ける
+
+ヒント3（骨組み）:
+
+```ts
+export function toPointer(path: readonly PropertyKey[]): string {
+  return path.map((key) => `/${String(key).replaceAll('~', '~0').replaceAll(/* ? */)}`).join('');
+}
+
+export function parseOrProblem<S extends z.ZodType>(schema: S, value: unknown, status: 400 | 422 = 422): Result<z.output<S>, Problem> {
+  const result = schema.safeParse(value);
+  return result.success ? { ok: true, value: result.data } : { ok: false, error: /* ? */ };
+}
+```
 
 ### 問題6 型の付いたハンドラを作る route
 
@@ -187,16 +319,54 @@ app.post('/items', route({ body: NewItem }, async ({ body }) => {
 
 **型が一番大事です**。`Input<S>` の型を、「`S` に `params` のスキーマがあれば、それを通した後の型、無ければ `undefined`」になるように書き直してください（`route.check.ts` が確かめます）。
 
+書く前は、7個のテストのうち6個が失敗します。次の順に確かめられます。
+
+| 段階 | 書くもの | `--test-name-pattern` | 通る数 |
+| --- | --- | --- | --- |
+| 6-1 | params を確かめてハンドラを呼び、`Reply` を返す | `'^params'` | 1 |
+| 6-2 | query | `'^query'` | 1 |
+| 6-3 | body（201・ヘッダ・ボディ無し） | `'^body'` | 2 |
+| 6-4 | ハンドラが投げたエラー | `'^ハンドラ'` | 1 |
+
 ```sh
 $ node --test route.test.ts
 ℹ pass 7
 ℹ fail 0
 ```
 
-ヒント:
-- 「`S` が `{ params: スキーマ }` の形なら、そのスキーマを取り出す」は、`S extends { params: infer P extends z.ZodType } ? z.output<P> : undefined` と書けます（本文4.3節の条件型と `infer`）。
-- params・query・body の3つは、同じ手順の繰り返しです。`[['params', 404, req.params], …] as const` のような配列を作って回すと、短く書けます。
-- 確かめた値を集めたオブジェクトを `Input<S>` としてハンドラに渡す所では、tsc に「キーごとに違う型」を追いかけさせるのが難しいので、**1回だけ `as Input<S>` を使ってかまいません**。ジェネリクスの部品の中に閉じ込めた `as` は、使う側には見えません。
+ヒント1（使うもの）: 本文4.3節の条件型と `infer`（`S extends { params: infer P extends z.ZodType } ? z.output<P> : undefined`）、4.1節の `RequestHandler`、`as const` の配列、`safeParse`。
+
+ヒント2（手順）:
+
+1. 型: キーの名前も引数にした `Out<S, K>` を作ると、params・query・body の3つを1つの型で書ける。`Input<S>` は `{ params: Out<S, 'params'>; query: …; body: … }`
+2. `route` は `async (req, res) => { … }` を返す。`[['params', 404, req.params], ['query', 400, req.query], ['body', 422, req.body]] as const` を順に回し、スキーマがあれば `safeParse`。だめなら problem+json を返して `return`
+3. 通った値を `values[key]` に入れ、最後に `{ params: values.params, … } as Input<S>`（ここだけ `as` を使ってよい）でハンドラを呼ぶ
+4. 返ってきた `{ status, body, headers }` で応答する（`body === undefined` なら `res.end()`）
+
+ヒント3（骨組み）:
+
+```ts
+type Out<S, K extends keyof Schemas> = S extends { [P in K]: infer T extends z.ZodType } ? z.output<T> : undefined;
+export type Input<S extends Schemas> = { params: Out<S, 'params'>; query: Out<S, 'query'>; body: Out<S, 'body'> };
+
+export function route<S extends Schemas>(schemas: S, handler: (input: Input<S>, req: Request) => Promise<Reply>): RequestHandler {
+  return async (req, res) => {
+    const checks = [['params', 404, req.params], ['query', 400, req.query], ['body', 422, req.body]] as const;
+    const values: Record<string, unknown> = {};
+    for (const [key, status, value] of checks) {
+      const schema = schemas[key];
+      if (schema === undefined) continue;
+      const result = schema.safeParse(value);
+      if (!result.success) {
+        /* ? problem+json を返して return */
+      }
+      values[key] = result.data;
+    }
+    const reply = await handler({ params: values.params, query: values.query, body: values.body } as Input<S>, req);
+    /* ? headers・status・body */
+  };
+}
+```
 
 ### 問題7 応答を確かめるクライアント
 
@@ -230,16 +400,53 @@ $ node --test route.test.ts
 
 - 応答に知らない項目があっても、取り除いて返します（`z.object` の動き）。
 
+書く前は、7個のテストのうち6個が失敗します。次の順に確かめられます。
+
+| 段階 | 書くもの | `--test-name-pattern` | 通る数 |
+| --- | --- | --- | --- |
+| 7-1 | `Task`・`getTask` | `'^getTask'` | 1 |
+| 7-2 | `listTasks` | `'^listTasks'` | 1 |
+| 7-3 | `createTask` | `'^createTask'` | 1 |
+| 7-4 | 形の違う応答（`shape`） | `'^形の違う'` | 1 |
+| 7-5 | 状態コード（`status`）とつながらない（`network`） | `'^思った'` | 1 |
+
 ```sh
 $ node --test client.test.ts
 ℹ pass 7
 ℹ fail 0
 ```
 
-ヒント:
-- 本文5節の `getJson` のように、「`fetchFn` を呼ぶ」「ボディを読んで確かめる」を小さな関数に分けると、3つのメソッドで使い回せます。
-- `await res.json()` は、JSON として読めないとき、エラーを投げます。`try … catch` で受けて `'shape'` にします。
-- 戻り値の型が `never` の関数（必ず投げる関数）を作ると、`if (!res.ok) fail(res);` の後で、tsc は「ここから先は `res.ok` が true」と分かります（第36章 2節の `assertNever` と同じ考え方）。
+ヒント1（使うもの）: 本文5節の `getJson`（`fetch` の応答を Zod で確かめる）と `UpstreamError`、`res.json()` は JSON でなければ投げる、`z.array(Task)`、戻り値の型が `never` の関数（第36章 2節の `assertNever` と同じ考え方）。
+
+ヒント2（手順）:
+
+1. `send(path, init?)`: `fetchFn` を `try` で呼び、投げたら `UpstreamError('network', null, …, { cause })`
+2. `read(res, schema)`: `res.json()` を `try` で読み（だめなら `'shape'`）、`safeParse` で確かめる（だめなら `'shape'` で `cause` に `result.error`）
+3. `fail(res): never`: `UpstreamError('status', res.status, …)` を投げる
+4. 3つのメソッドは、`send` → 状態コードを確かめる（`getTask` は 404 なら `null`、`createTask` は 201 だけ）→ `read` の順
+
+ヒント3（骨組み）:
+
+```ts
+async function read<S extends z.ZodType>(res: Response, schema: S): Promise<z.output<S>> {
+  let body: unknown;
+  try {
+    body = await res.json();
+  } catch (err) {
+    throw new UpstreamError('shape', res.status, '応答が JSON ではありません', { cause: err });
+  }
+  const result = schema.safeParse(body);
+  if (!result.success) /* ? */;
+  return result.data;
+}
+
+async getTask(id: number): Promise<Task | null> {
+  const res = await send(`/api/tasks/${id}`);
+  if (res.status === 404) return null;
+  if (!res.ok) fail(res);
+  return read(res, Task);
+},
+```
 
 ---
 
@@ -261,13 +468,47 @@ $ node --test client.test.ts
 
 500 のとき、`ZodError` の中身（どの項目が違ったか）も、応答には入れません。
 
+書く前は、12個のテストのうち10個が失敗します。ルートごとに確かめられます。
+
+| 段階 | 書くもの | `--test-name-pattern` | 通る数 |
+| --- | --- | --- | --- |
+| 8-1 | エラーのミドルウェア・`parseQuery`・一覧 | `'^GET 一覧'` | 2 |
+| 8-2 | 1件 | `'^GET 1件'` | 1 |
+| 8-3 | `parseBody`・`POST`・読めない JSON | `'^POST'` | 3 |
+| 8-4 | `If-Match`・`PATCH` | `'^PATCH'` | 1 |
+| 8-5 | `DELETE` | `'^DELETE'` | 1 |
+| 8-6 | 出ていくデータのスキーマ | `'^出ていく'` | 1 |
+| 8-7 | 思っていなかったエラーを 500 に | `'^思って'` | 1 |
+
 ```sh
 $ node --test app.test.ts
 ℹ pass 12
 ℹ fail 0
 ```
 
-ヒント:
-- `parseBody`（422・`pointer`）と `parseQuery`（400・`parameter`）の2つの関数を、本文4節の `parse` の形で作ると、ハンドラが短くなります。
-- 出ていくデータのスキーマは、`z.object` で書きます（`strictObject` だと、知らない項目で間違いになってしまいます）。`TaskOut.parse(task)` が投げた `ZodError` は、エラーのミドルウェアで 500 になります。
-- `If-Match` も、`z.string().regex(/^"[0-9]{1,9}"$/)` のようなスキーマで確かめられます。
+ヒント1（使うもの）: 第37章 練習問題8の模範解答（ルートとエラーのミドルウェアの形）、この章の問題1（スキーマ）・問題3（クエリ）・問題5（`toProblem`）、本文4節の `parse`。
+
+ヒント2（手順）:
+
+1. 8-1: 問題3の `ListQuerySchema` と同じスキーマで `parseQuery`（だめなら 400 と `errors[].parameter`）を作り、一覧は `repo.list({ status, dueBefore })` の結果を `slice(offset, offset + limit)` する
+2. 8-3: 問題1の `NewTask` に合わせたスキーマで `parseBody`（だめなら 422 と `errors[].pointer`。問題5の `toProblem` と同じ形）を作る
+3. 8-4: `If-Match` を `z.string().regex(/^"[0-9]{1,9}"$/)` で確かめて版の数を取り出す。`repo.update` が `null` なら `repo.get` で 404 か 412 かを決める
+4. 8-6: 外に出す形 `TaskOut`（`z.object`。知らない項目は取り除かれる）を作り、返す前に `TaskOut.parse(task)`。形が違えば投げた `ZodError` がエラーのミドルウェアに届くので、500 にする（`ZodError` の中身は応答に入れない）
+
+ヒント3（骨組み）:
+
+```ts
+function parseBody<S extends z.ZodType>(schema: S, value: unknown): z.output<S> {
+  const result = schema.safeParse(value);
+  if (!result.success) throw new HttpProblem(422, '入力が正しくありません', /* ? errors[].pointer */);
+  return result.data;
+}
+
+app.get('/api/tasks/:id', async (req: Request<{ id: string }>, res) => {
+  const task = await repo.get(parseId(req.params.id));
+  if (task === null) throw new HttpProblem(404, 'タスクが見つかりません');
+  const out = TaskOut.parse(task); // 形が違えば ZodError → 500
+  res.set('ETag', `"${out.version}"`).json(out);
+});
+```
+

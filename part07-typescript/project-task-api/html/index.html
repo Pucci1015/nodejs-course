@@ -165,9 +165,48 @@ export interface TaskRepo {
 <pre class="code js" data-cap="TypeScript">if (prev.status === &#x27;running&#x27;) return next(new HttpProblem(409, …));
 res.status(prev.response.status).json(prev.response.body); // ここでは prev は &#x27;done&#x27; のほう</pre>
 <p>データベースの表から読んだ行は、<code>z.discriminatedUnion(&#x27;status&#x27;, [ … ])</code> で確かめると、この型がそのまま作れます（<code>pg-idempotency.ts</code>）。</p>
+<h3 id="s3-6">3.6 段階ごとの仕様とヒント</h3>
+<p>この成果物は「動きを変えずに TypeScript にする」ので、どの段階でも、確かめることは同じ2つです。</p>
+<div class="tbl"><table><tr><th>確かめ</th><th>コマンド</th><th>期待</th></tr><tr><td>型</td><td><code>npx tsc</code></td><td>何も出ない（エラー 0）。<code>.mjs</code> のファイルは見ないので、<code>.ts</code> にしたものだけが確かめられる</td></tr><tr><td>動き</td><td><code>node --test &quot;test/*.test.mjs&quot;</code>（段階7の後は <code>API_SERVER=../src/server.ts node --test &quot;test/*.test.mjs&quot;</code>）</td><td>第6部の 30 個がすべて通る</td></tr></table></div>
+<div class="tbl"><table><tr><th>段階（3.2節の番号）</th><th><code>.ts</code> にするファイル</th><th>付ける型・直すこと</th><th>使う章</th></tr><tr><td>1</td><td><code>types.ts</code>（新しく書く）</td><td><code>Task</code>・<code>Status</code>・<code>Sort</code>・<code>TaskFields</code>・<code>ListPageQuery</code>・<code>Page&lt;T&gt;</code>・<code>interface TaskRepo</code>・<code>IdempotencyRecord</code>・<code>interface IdempotencyStore</code></td><td>第35章 4節、第36章 2・5・7節、第37章 4.1節</td></tr><tr><td>2</td><td><code>errors</code>・<code>lib/</code> の5つ</td><td>クラスの項目の型。<code>event-hub</code> は <code>Object.assign</code>、<code>cursor</code> はカーソルの中身を Zod で</td><td>第36章 8節、第38章 2節</td></tr><tr><td>3</td><td><code>config</code>・<code>db/pool</code>・<code>db/migrate</code></td><td><code>loadConfig</code> の戻り値の型。<code>catch</code> の <code>err</code> は unknown</td><td>第37章 3節、第38章 6節</td></tr><tr><td>4</td><td><code>repositories/</code> の2つ</td><td><code>createPgTaskRepo(db): TaskRepo</code>、<code>db.query&lt;TaskRow&gt;</code>、<code>satisfies</code>、冪等キーの行は <code>z.discriminatedUnion</code></td><td>第37章 4.3節、第36章 7節</td></tr><tr><td>5</td><td><code>services/tasks</code></td><td>引数に <code>TaskRepo</code>・<code>Publish</code>。<code>TaskFields</code> で入れる項目を決める</td><td>第37章 4節</td></tr><tr><td>6</td><td><code>middleware/</code> の4つ・<code>express.d.ts</code></td><td><code>req.id</code>・<code>req.log</code> を宣言のマージで。<code>req.body</code> は Zod を通す</td><td>第37章 5.2節、第38章 4節</td></tr><tr><td>7</td><td><code>routes/</code> の2つ・<code>app</code>・<code>server</code></td><td><code>Request&lt;{ id: string }&gt;</code>。<code>server.close</code> には async の関数を渡さない</td><td>第37章 5・6節</td></tr><tr><td>8</td><td>テストを <code>api.test.ts</code> に替える</td><td><code>npm run check</code>（tsc → ESLint → 30 個のテスト）</td><td>4節</td></tr></table></div>
+<details class="hint"><summary>ヒント1（使うもの）</summary><div class="inner"><p>3.3節のエラーと直し方の表、3.4節のデータの層の型、3.5節の判別できるユニオン、完成例の同じ名前のファイル。</p></div></details>
+<details class="hint"><summary>ヒント2（手順）</summary><div class="inner"><p>1つのファイルごとに、次の順で進めます。</p>
+<ol><li><code>git mv src/x.mjs src/x.ts</code> で名前を変え、<code>grep -rn &quot;x.mjs&quot; src</code> で import している所を探して <code>.ts</code> に直す</li><li><code>npx tsc</code> で出たエラーを、上から1つずつ直す。<code>TS7006</code>（引数に型が無い）は、引数と戻り値に型を書く。それ以外は 3.3節の表を引く</li><li><code>npx tsc</code> が何も出さなくなったら、<code>node --test &quot;test/*.test.mjs&quot;</code> で 30 個が通るか確かめる</li><li>通ったら、そのファイルだけでコミットする（<code>git commit -m &quot;x を TypeScript に&quot;</code>）。失敗したときに戻る場所になります</li></ol></div></details>
+<details class="hint"><summary>ヒント3（骨組み）</summary><div class="inner"><pre class="code js" data-cap="TypeScript">// 段階1: src/types.ts（何も import しない）
+export const STATUSES = [&#x27;todo&#x27;, &#x27;doing&#x27;, &#x27;done&#x27;] as const;
+export type Status = (typeof STATUSES)[number];
+export type Task = { id: number; title: string; status: Status; dueDate: string | null; /* ? createdAt・updatedAt・completedAt・version */ };
+export type TaskFields = Omit&lt;Task, &#x27;id&#x27;&gt;;
+
+export interface TaskRepo {
+  get(id: number): Promise&lt;Task | null&gt;;
+  insert(fields: TaskFields): Promise&lt;Task&gt;;
+  /* ? listPage・findOpenByTitle・countByStatus・update・remove（第6部の pg-tasks.mjs のメソッドと同じ） */
+}
+
+// 段階6: src/express.d.ts
+declare namespace Express {
+  interface Request {
+    id: string;
+    log: import(&#x27;pino&#x27;).Logger;
+  }
+}
+
+// 段階7: src/server.ts
+async function cleanup(): Promise&lt;void&gt; {
+  await pool.end();
+  /* ? */
+}
+server.close(() =&gt; {
+  cleanup().catch((err: unknown) =&gt; {
+    logger.error({ err }, &#x27;止めるときにエラーが起きました&#x27;);
+    process.exitCode = 1;
+  });
+});</pre></div></details>
 <div class="fig" id="types-run">
   <div class="fig-title">動かす: types.ts の型で守られること</div>
   <p class="fig-note">完成例の <code>src/types.ts</code> に、ページで試すための数行（3.4節の <code>SORT_SQL</code> の表と、3.5節の冪等キーの使い方）を足したものです。第35章と同じく、TypeScript 6.0.3 をページの中で動かします。「tsc で確かめる」は第7部の設定で型を確かめます（このファイルは何も import しないので、本物の <code>npx tsc</code> と同じ結果になります）。</p>
+  <details class="lab-guide"><summary>使い方と、表示の読み方</summary><div class="inner"><p><b>使い方</b>: コードの欄は書き換えられます。「▶ 動かす」は <code>node ファイル.ts</code> と同じく、型を消してから動かします（型は確かめません）。「tsc で確かめる」は <code>npx tsc</code> と同じく、型だけを確かめます（動かしません）。「元に戻す」で、最初のコードに戻ります。</p><p><b>表示の読み方</b>: 1行目の <code>$ node …</code>・<code>$ npx tsc</code> は、打ったことにしたコマンドです。その下が出力で、赤い行はエラー（標準エラー出力）です。左の <code>12ms</code> などは、押してから出るまでの時間です。tsc のエラーは <code>ファイル:行:文字 - error TS番号: 説明</code> の形で、<code>~~~</code> の印が問題の場所です。tsc がエラーを見つけなければ、<code>$ npx tsc</code> の下には何も出ません（本物の tsc と同じ）。</p><p><b>試してほしい例</b>: 「▶ 動かす」→ <code>409 同じリクエストを処理中です</code>・<code>201 を送り直す</code>・<code>6 通りの並べ方</code>。<code>// priority: …</code> の <code>//</code> を外して「tsc で確かめる」→ <code>Sort</code> に無いキーなので <code>TS2353</code>（知らない項目）。<code>replay</code> の <code>if</code> の行を消す → running のほうには response が無いので、tsc のエラーになります。</p></div></details>
   <div class="runner" data-name="types.ts"><textarea aria-label="types.ts を試すコード">// 追加（第7部）: タスクと、層と層の間でやりとりする形の型。データの層の形は interface で決める（第37章 4節）
 // どの層もこのファイルの型を import する。このファイルは、ほかのファイルを import しない
 

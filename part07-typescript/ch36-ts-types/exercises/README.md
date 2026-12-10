@@ -40,13 +40,34 @@
 | 配列 | `'2個: 家, 急ぎ'`（`', '` でつなぐ）。空なら `'0個'` |
 | `Date` | `'日付 2026-11-11'`（`toISOString()` の最初の10文字） |
 
+書く前は、5個のテストのうち3個が失敗します（「型」と「ルール」のテストは、書く前から通ります）。
+
 ```sh
 $ node --test describe.test.ts
 ℹ pass 5
 ℹ fail 0
 ```
 
-ヒント: `if (!value) return '（なし）';` と書くと、`false`・`0`・`''` も（なし）になってしまいます（本文1.1節の表の最後の行）。
+ヒント1（使うもの）: 本文1節の `typeof`・`Array.isArray`・`instanceof` で絞り込む書き方、`Number.isInteger`、`join(', ')`、`toISOString().slice(0, 10)`。
+
+ヒント2（手順）:
+
+1. 最初に `value === null || value === undefined` を確かめる（`if (!value)` は `false`・`0`・`''` も入ってしまう。本文1.1節の表の最後の行）
+2. `typeof value === 'string'`・`'number'`・`'boolean'` の順に確かめる。それぞれの `if` の中では、value がその型になっている
+3. 残りは配列か Date。`Array.isArray(value)` で配列を確かめる。最後に残るのは Date だけなので、そのまま `toISOString()` が使える
+
+ヒント3（骨組み）:
+
+```ts
+export function describe(value: string | number | boolean | string[] | Date | null | undefined): string {
+  if (value === null || value === undefined) return '（なし）';
+  if (typeof value === 'string') return `文字列「${value}」（${value.length}文字）`;
+  if (typeof value === 'number') return /* ? 整数か小数か */;
+  if (typeof value === 'boolean') return value ? 'はい' : 'いいえ';
+  if (Array.isArray(value)) return /* ? 空なら '0個' */;
+  return `日付 ${value.toISOString().slice(0, 10)}`;
+}
+```
 
 ### 問題2 タスクのイベント
 
@@ -60,13 +81,49 @@ $ node --test describe.test.ts
 - どちらも `switch (e.type)` で書き、`default:` で `return assertNever(e);` を呼んでください（テストが確かめます）。
 - 型を無視して `{ type: 'archived' }` が渡されたら、`assertNever` が投げる Error になります。
 
+例（`tasks` は `[{ id: 1, title: '牛乳を買う', done: false }, { id: 2, title: '本を返す', done: false }]`）:
+
+| イベント `e` | `applyEvent(tasks, e)` の結果 |
+| --- | --- |
+| `{ type: 'renamed', id: 1, title: '豆乳を買う' }` | id 1 の題名だけが `'豆乳を買う'` の、新しい配列 |
+| `{ type: 'completed', id: 2 }` | id 2 の `done` だけが `true` |
+| `{ type: 'deleted', id: 2 }` | id 1 だけの配列 |
+| `{ type: 'deleted', id: 9 }` | 中身は同じ（無い id なので何も変えない） |
+
+書く前は、5個のテストのうち4個が失敗します。
+
 ```sh
 $ node --test events.test.ts
 ℹ pass 5
 ℹ fail 0
 ```
 
-ヒント: 新しい配列は `[...tasks, e.task]`・`tasks.map(…)`・`tasks.filter(…)` で作れます。1つのタスクだけ変えるには、`map` の中で `t.id === e.id ? { ...t, title: e.title } : t`。
+ヒント1（使うもの）: 本文2節の判別できるユニオンと `switch (e.type)`、`never` と `assertNever`、`[...tasks, x]`・`map`・`filter`、`{ ...t, title: e.title }`。
+
+ヒント2（手順）:
+
+1. `eventText` は `switch (e.type)` の `case` ごとにテンプレート文字列を返す。`case 'created':` の中では `e.task` が、`case 'renamed':` の中では `e.id`・`e.title` が使える
+2. `applyEvent` は、created → `[...tasks, e.task]`、renamed・completed → `map` の中で id が同じものだけ写して変える、deleted → `filter`
+3. どちらも `default: return assertNever(e);`。4つの `case` を全部書けば、`default` の中の `e` は `never` になり、tsc のエラーが出ない
+
+ヒント3（骨組み）:
+
+```ts
+export function applyEvent(tasks: Task[], e: TaskEvent): Task[] {
+  switch (e.type) {
+    case 'created':
+      return [...tasks, e.task];
+    case 'renamed':
+      return tasks.map((t) => (t.id === e.id ? { ...t, title: e.title } : t));
+    case 'completed':
+      return /* ? */;
+    case 'deleted':
+      return /* ? */;
+    default:
+      return assertNever(e);
+  }
+}
+```
 
 ### 問題3 ジェネリクスの関数
 
@@ -80,17 +137,53 @@ $ node --test events.test.ts
 | `indexBy(items, key)` | key の値から要素を引く `Map`。同じ値があれば後のもの | `indexBy(tasks, 'id')` → `Map<number, Task>` |
 | `chunk(items, size)` | size 個ずつに分けた配列の配列。size が1以上の整数でなければ `RangeError` を投げる | `chunk(['a', 'b', 'c'], 2)` → `string[][]` |
 
+例（動きの例。`tasks` の型を気にしなければ、JavaScript と同じです）:
+
+| 呼び出し | 戻り値 |
+| --- | --- |
+| `last([1, 2, 3])`・`last([])` | `3`・`undefined` |
+| `pluck([{ id: 1, title: 'a' }, { id: 2, title: 'b' }], 'title')` | `['a', 'b']` |
+| `groupBy(['ant', 'bee', 'ape'], (w) => w[0] ?? '')` | `Map { 'a' => ['ant', 'ape'], 'b' => ['bee'] }` |
+| `indexBy([{ id: 1, v: 'x' }, { id: 1, v: 'y' }], 'id')` | `Map { 1 => { id: 1, v: 'y' } }`（後のもの） |
+| `chunk(['a', 'b', 'c'], 2)`・`chunk([1], 0)` | `[['a', 'b'], ['c']]`・`RangeError` |
+
+書く前は、7個のテストのうち6個が失敗します。
+
 ```sh
 $ node --test generics.test.ts
 ℹ pass 7
 ℹ fail 0
 ```
 
-ヒント:
+ヒント1（使うもの）: 本文4節のジェネリクス（`<T>`）、4.1節の `pluck` の `<T, K extends keyof T>` と戻り値の `T[K][]`、`new Map<string, T[]>()`、`map.get(key)` の型は `T[] | undefined`、`slice`、`throw new RangeError('…')`（範囲の外の値を受け取ったことを表すエラー。第3部 第12章）。
 
-- `pluck` と `indexBy` は、本文4.1節の `pluck` と同じく `<T, K extends keyof T>`。`indexBy` の Map のキーの型は `T[K]` です。
-- `Map` は、本文4.1節の最後のとおり、`new Map<string, T[]>()` と型を書いて作ります。`map.get(key)` の型は `T[] | undefined` です。
-- `throw new RangeError('…')` は、範囲の外の値を受け取ったことを表すエラーです（第3部 第12章）。
+ヒント2（手順）:
+
+1. `last<T>(items: T[]): T | undefined` は `items[items.length - 1]`
+2. `pluck` は4.1節と同じ形。`indexBy` も `<T, K extends keyof T>` で、戻り値は `Map<T[K], T>`
+3. `groupBy` は、`get` で取って `undefined` なら `set(key, [item])`、あれば `push`
+4. `chunk` は、先に size を確かめて `RangeError`。`for (let i = 0; i < items.length; i += size)` で `items.slice(i, i + size)` を集める
+
+ヒント3（骨組み）:
+
+```ts
+export function groupBy<T>(items: T[], keyOf: (item: T) => string): Map<string, T[]> {
+  const groups = new Map<string, T[]>();
+  for (const item of items) {
+    const key = keyOf(item);
+    const group = groups.get(key); // T[] | undefined
+    if (group === undefined) groups.set(key, [item]);
+    else /* ? */;
+  }
+  return groups;
+}
+
+export function indexBy<T, K extends keyof T>(items: T[], key: K): Map<T[K], T> {
+  const index = new Map<T[K], T>();
+  for (const item of items) /* ? */;
+  return index;
+}
+```
 
 ### 問題4 推論された型を予想する（調べる問題）
 
@@ -99,6 +192,14 @@ $ node --test generics.test.ts
 1. 変数 a〜h の型を、**予想して**書いてください（例: `string[]`、`'todo' | null`）。
 2. VS Code で `~/dev/part07` を開き、[predict.ts](predict.ts) の変数にマウスを乗せて、本当の型を確かめてください（エディタが使えなければ、`const x: number = a;` のように、わざと違う型に入れて `npx tsc` のエラーを読む方法もあります）。予想と違ったものは、なぜそうなるのかを、本文の節を指して説明してください。
 3. `setStatus(c)` の行は、`npx tsc` でエラーになります（このフォルダで `npx tsc` を動かすと、ほかの問題のエラーと一緒に出ます）。なぜエラーになるのかを説明し、`c` の宣言の行を変えて直す方法を、**3つ**書いてください（`as Status` 以外で）。
+
+ヒント1（使うもの）: 第35章 2節（推論）・7節（リテラル型、`as const`）、本文4節・7節。
+
+ヒント2（手順）:
+
+1. `const` と `let` で、推論される型が変わるか（`e` と `d`）を考える
+2. オブジェクトの項目（`c.status`）は、後で書き換えられるので、どちらの型になるかを考える
+3. 問3は、`c.status` の型と `Status` を比べる。直し方は「`c` に型を書く」「`as const` を付ける」「`satisfies`（本文7節）を使う」などの方向で考える
 
 ---
 
@@ -121,13 +222,42 @@ $ node --test generics.test.ts
 | `toSummary(task)` | id・title・status の3つだけを持つオブジェクト |
 | `countStatuses(tasks)` | 状態ごとの数 |
 
+例（`task` は `title: '牛乳を買う'`・`dueDate: '2026-11-20'`・`version: 1`・`updatedAt: '2026-11-01T00:00:00.000Z'`）:
+
+| `applyPatch(task, patch, '2026-11-11T09:00:00.000Z')` の patch | 結果 |
+| --- | --- |
+| `{ title: '豆乳を買う' }` | 題名だけ変わり、`updatedAt` は `'2026-11-11T09:00:00.000Z'`、`version` は 2 |
+| `{ title: undefined }` | 題名は `'牛乳を買う'` のまま（`updatedAt`・`version` は変わる） |
+| `{ dueDate: null }` | `dueDate` が `null` になる（締め切りを消す） |
+| `{}` | 項目は変わらず、`updatedAt`・`version` だけが変わる |
+
+書く前は、7個のテストがすべて失敗します。
+
 ```sh
 $ node --test task-types.test.ts
 ℹ pass 7
 ℹ fail 0
 ```
 
-ヒント: `{ ...task, ...patch }` と書くと、`{ title: undefined }` が渡されたときに題名が undefined になってしまいます。項目ごとに `if (patch.title !== undefined)` で確かめます。
+ヒント1（使うもの）: 本文5節のユーティリティ型（`Omit`・`Pick`・`Partial`・`Record`）、`{ ...task, updatedAt: now }`。
+
+ヒント2（手順）:
+
+1. `NewTask = Omit<Task, 'id' | 'createdAt' | 'updatedAt' | 'version'>`、`TaskPatch = Partial<NewTask>`、`TaskSummary = Pick<Task, …>`、`StatusCounts = Record<Status, number>`
+2. `applyPatch` は、`{ ...task, updatedAt: now, version: task.version + 1 }` を作ってから、patch の項目ごとに `if (patch.title !== undefined) next.title = patch.title;`（`{ ...task, ...patch }` にすると、`{ title: undefined }` で題名が消える）
+3. `dueDate` は `null` も「入れる値」なので、`!== undefined` だけで確かめる
+4. `toSummary` は3つの項目だけで新しいオブジェクトを作る。`countStatuses` は第35章 問題6と同じ
+
+ヒント3（骨組み）:
+
+```ts
+export function applyPatch(task: Task, patch: TaskPatch, now: string): Task {
+  const next: Task = { ...task, updatedAt: now, version: /* ? */ };
+  if (patch.title !== undefined) next.title = patch.title;
+  /* ? status・dueDate・tags も同じ形で */
+  return next;
+}
+```
 
 ### 問題6 型ガード
 
@@ -140,16 +270,52 @@ $ node --test task-types.test.ts
 | `assertTask(value)` | isTask でなければ `TypeError` を投げる |
 | `parseTasks(json)` | JSON の文字列を読んで `Task[]` を返す。配列でなければ `TypeError('配列ではありません')`。形の違う要素があれば `TypeError('3番目の要素がタスクの形ではありません')`（1から数える）。JSON として読めなければ、`JSON.parse` の `SyntaxError` のまま |
 
+例:
+
+| 値 | `isTask` | なぜ |
+| --- | --- | --- |
+| `{ id: 1, title: 'a', status: 'todo', dueDate: null, tags: [] }` | `true` | |
+| 同じで `memo: 'x'` も持つ | `true` | 余分な項目はあってもよい |
+| `id: 0`・`id: 1.5`・`id: '1'` | `false` | 1以上の整数でない |
+| `title: ''` | `false` | |
+| `status: 'later'` | `false` | |
+| `dueDate` の項目が無い | `false` | 項目は必ずある（値が null はよい） |
+| `tags: ['a', 1]` | `false` | 中身も文字列だけ |
+| `null`・`[]`・`'task'` | `false` | オブジェクトでない（配列も除く） |
+
+`parseTasks('{"id":1}')` → `TypeError('配列ではありません')`、`parseTasks('[正しいタスク, 正しいタスク, {}]')` → `TypeError('3番目の要素がタスクの形ではありません')`、`parseTasks('[')` → `SyntaxError`（`JSON.parse` のもの）。
+
+書く前は、8個のテストのうち6個が失敗します。
+
 ```sh
 $ node --test guards.test.ts
 ℹ pass 8
 ℹ fail 0
 ```
 
-ヒント:
+ヒント1（使うもの）: 本文3節の型ガード（`value is Task`）と `asserts value is Task`、`'id' in value`（項目があるか）、`Array.isArray`、`every`、`const data: unknown = JSON.parse(json);`（any のまま使わない）。
 
-- `JSON.parse` の戻り値は any です。`const data: unknown = JSON.parse(json);` と unknown の変数に入れると、確かめずに使うことを防げます。
-- `Array.isArray(value.tags)` の後の `value.tags` は `any[]` です。`value.tags.every((tag: unknown) => typeof tag === 'string')` で中身も確かめます。
+ヒント2（手順）:
+
+1. `isStatus` は3つの文字列と `===` で比べる
+2. `isTask` は、まず「`null` でないオブジェクトで、配列でない」を確かめる。続けて項目ごとに `'id' in value && typeof value.id === 'number' && …` を確かめ、合わなければ `return false`
+3. `tags` は `Array.isArray(value.tags)` の後で `value.tags.every((tag: unknown) => typeof tag === 'string')`（`Array.isArray` の後の型は `any[]` なので、`tag` に `unknown` と書いておく）
+4. `assertTask` は `if (!isTask(value)) throw new TypeError(…)`
+5. `parseTasks` は `unknown` の変数に入れて、配列か確かめ、`forEach((item: unknown, i) => …)` で1つずつ `isTask`。番号は `i + 1`
+
+ヒント3（骨組み）:
+
+```ts
+export function isTask(value: unknown): value is Task {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
+  if (!('id' in value) || typeof value.id !== 'number' || !Number.isInteger(value.id) || value.id < 1) return false;
+  if (!('title' in value) || typeof value.title !== 'string' || value.title === '') return false;
+  if (!('status' in value) || !isStatus(value.status)) return false;
+  if (/* ? dueDate は文字列か null */) return false;
+  if (!('tags' in value) || !Array.isArray(value.tags)) return false;
+  return /* ? */;
+}
+```
 
 ### 問題7 Result 型
 
@@ -166,17 +332,67 @@ $ node --test guards.test.ts
 | `parseNewTask(input)` | `{ title?: string; dueDate?: string }` → `Result<{ title: string; dueDate: string \| null }, string[]>` | 題名は前後の空白を除く。空なら `'題名は必須です'`、101文字以上なら `'題名は100文字までです'`。dueDate があれば parseDueDate で確かめ、無ければ null。**間違いは全部集めて**、配列で返す |
 | `unwrapOr(result, fallback)` | `Result<T, E>`, T → T | ok なら value、そうでなければ fallback |
 
+例:
+
+| 呼び出し | 戻り値 |
+| --- | --- |
+| `parseLimit(undefined)`・`parseLimit('50')` | `{ ok: true, value: 20 }`・`{ ok: true, value: 50 }` |
+| `parseLimit('')`・`parseLimit('1.5')`・`parseLimit('abc')` | `{ ok: false, error: 'limit は整数です' }` |
+| `parseLimit('0')`・`parseLimit('101')` | `{ ok: false, error: 'limit は 1〜100 です' }` |
+| `parseDueDate('2026-11-20')` | `{ ok: true, value: '2026-11-20' }` |
+| `parseDueDate('2026/11/20')` | `{ ok: false, error: '締め切りは YYYY-MM-DD の形です' }` |
+| `parseDueDate('2026-02-30')` | `{ ok: false, error: '2026-02-30 という日はありません' }` |
+| `parseNewTask({ title: '  牛乳 ' })` | `{ ok: true, value: { title: '牛乳', dueDate: null } }` |
+| `parseNewTask({ title: ' ', dueDate: '2026-02-30' })` | `{ ok: false, error: ['題名は必須です', '2026-02-30 という日はありません'] }` |
+
+書く前は、8個のテストがすべて失敗します。関数ごとに確かめられます。
+
+| 段階 | 書くもの | `--test-name-pattern` | 通る数 |
+| --- | --- | --- | --- |
+| 7-1 | `ok`・`err`・`parseLimit` | `'^(ok\|parseLimit)'` | 2 |
+| 7-2 | `parseDueDate` | `'^parseDueDate'` | 1 |
+| 7-3 | `parseNewTask` | `'^parseNewTask'` | 2 |
+| 7-4 | `unwrapOr` | `'^unwrapOr'` | 1 |
+
 ```sh
 $ node --test result.test.ts
 ℹ pass 8
 ℹ fail 0
 ```
 
-ヒント:
+ヒント1（使うもの）: 本文6節の Result 型（`{ ok: true; value: T } | { ok: false; error: E }`）、正規表現 `/^\d{4}-\d{2}-\d{2}$/`（数字4つ・`-`・数字2つ・`-`・数字2つ。第3部 第11章 10節）、`new Date('…T00:00:00Z')` と `toISOString().slice(0, 10)`。
 
-- 形は正規表現 `/^\d{4}-\d{2}-\d{2}$/`（数字4つ・`-`・数字2つ・`-`・数字2つ。第3部 第11章）で確かめます。
-- 無い日付: `new Date('2026-02-30T00:00:00Z')` は、エラーにならずに 3月2日になります。作った日付を `toISOString().slice(0, 10)` で文字列に戻し、元の文字列と同じかどうかで確かめます。
-- `Number('')` は `0` です。空の文字列は先に除きます。
+ヒント2（手順）:
+
+1. `ok` と `err` はオブジェクトを返すだけ（`<T>`・`<E>` を付ける）
+2. `parseLimit`: `undefined` なら `ok(20)`。`Number('')` は `0` になるので、空の文字列（`trim()` して空）は先に「整数です」の間違いにする。`Number.isInteger` → 範囲の順に確かめる
+3. `parseDueDate`: 形を正規表現で確かめる。`new Date('2026-02-30T00:00:00Z')` はエラーにならず3月2日になるので、`toISOString().slice(0, 10)` が元の文字列と同じかで「本当にある日か」を確かめる
+4. `parseNewTask`: `const errors: string[] = [];` に間違いを足していき、最後に `errors.length > 0 ? err(errors) : ok({ … })`。`dueDate` は `parseDueDate` の結果の `r.ok` で分ける
+5. `unwrapOr` は `result.ok ? result.value : fallback`
+
+ヒント3（骨組み）:
+
+```ts
+export function parseDueDate(text: string): Result<string> {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(text)) return err('締め切りは YYYY-MM-DD の形です');
+  const d = new Date(`${text}T00:00:00Z`);
+  if (/* ? 文字列に戻すと違う */) return err(`${text} という日はありません`);
+  return ok(text);
+}
+
+export function parseNewTask(input: { title?: string; dueDate?: string }): Result<{ title: string; dueDate: string | null }, string[]> {
+  const errors: string[] = [];
+  const title = input.title?.trim() ?? '';
+  if (title === '') errors.push('題名は必須です');
+  else if (title.length > 100) errors.push('題名は100文字までです');
+  let dueDate: string | null = null;
+  if (input.dueDate !== undefined) {
+    const r = parseDueDate(input.dueDate);
+    /* ? r.ok なら dueDate に、そうでなければ errors に */
+  }
+  return errors.length > 0 ? err(errors) : ok({ title, dueDate });
+}
+```
 
 ---
 
@@ -204,15 +420,61 @@ em.on('updated', () => {});      // tsc のエラー（知らない名前）
 | `emit(name, payload)` | その名前の listener を、登録した順に呼び、呼んだ数を返す。emit の途中で on・off されても、emit を始めたときの一覧で呼ぶ |
 | `listenerCount(name)` | 登録されている数 |
 
+書く前は、7個のテストのうち6個が失敗します。次の順に、1つずつ確かめられます。
+
+| 段階 | 書くもの | `--test-name-pattern` | 通る数 |
+| --- | --- | --- | --- |
+| 8-1 | `Emitter` の型・`on`・`emit`・やめる関数 | `'^on '`（`on` の後に空白） | 2 |
+| 8-2 | 同じ関数を2回 `on` | `'^同じ'` | 1 |
+| 8-3 | `once` | `'^once'` | 1 |
+| 8-4 | `emit` の途中で変えても、始めたときの一覧で | `'^emit の途中'` | 1 |
+
 ```sh
 $ node --test emitter.test.ts
 ℹ pass 7
 ℹ fail 0
 ```
 
-ヒント:
+ヒント1（使うもの）: 本文4.1節の `<K extends keyof Events>` と `Events[K]`、5.2節のマップ型 `{ [K in keyof Events]?: … }`、`[...list, entry]`・`filter`（新しい配列を作る）。
 
-- メソッドの型は、本文4.1節の `pluck` と同じく `on<K extends keyof Events>(name: K, listener: Listener<Events[K]>): () => void;` の形です。
-- 登録の一覧は、名前ごとに配列を持つオブジェクトにします。型は、本文5.2節のマップ型で `{ [K in keyof Events]?: … }` と書けます。
-- 「同じ関数を2回 on したら別々」にするには、関数そのものではなく、`{ listener }` という小さなオブジェクトを一覧に入れ、そのオブジェクトで消します。
-- 「emit の途中で変えても、始めたときの一覧で呼ぶ」は、on・off のたびに一覧を新しい配列にしておく（`[...list, entry]`、`filter`）と、emit は古い配列を最後まで読めます。
+ヒント2（手順）:
+
+1. 8-1: `Emitter<Events>` の型に4つのメソッドを書く（`on<K extends keyof Events>(name: K, listener: Listener<Events[K]>): () => void;` など）。登録の一覧 `registry` は、名前ごとに `{ listener }` の配列を持つオブジェクト。`on` は `{ listener }` を作って新しい配列で足し、その `entry` を `filter` で除く関数を返す。`emit` は一覧を順に呼び、数を返す
+2. 8-2: 一覧に関数そのものではなく `{ listener }` のオブジェクトを入れていれば、同じ関数を2回 `on` しても別々に消せる
+3. 8-3: `once` は、`on` で「自分の登録をやめてから listener を呼ぶ関数」を登録し、その `off` を返す
+4. 8-4: `on`・やめる関数で、いつも新しい配列に取り替えていれば、`emit` は始めに読んだ古い配列を最後まで読める
+
+ヒント3（骨組み）:
+
+```ts
+export function createEmitter<Events>(): Emitter<Events> {
+  const registry: { [K in keyof Events]?: { listener: Listener<Events[K]> }[] } = {};
+
+  function on<K extends keyof Events>(name: K, listener: Listener<Events[K]>): () => void {
+    const entry = { listener };
+    registry[name] = [...(registry[name] ?? []), entry];
+    return () => {
+      registry[name] = /* ? entry を除いた新しい配列 */;
+    };
+  }
+
+  return {
+    on,
+    once(name, listener) {
+      const off = on(name, (payload) => {
+        /* ? */
+      });
+      return off;
+    },
+    emit(name, payload) {
+      const list = registry[name] ?? [];
+      for (const { listener } of list) listener(payload);
+      return list.length;
+    },
+    listenerCount(name) {
+      return /* ? */;
+    },
+  };
+}
+```
+

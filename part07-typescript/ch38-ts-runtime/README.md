@@ -151,6 +151,12 @@ $ node infer.ts
 { title: '本を返す', status: 'todo', tags: [], dueDate: null }
 ```
 
+**なぜこの出力になるか**:
+
+- `1`: 1つ目の JSON は `Task` の形に合うので、`parse` は投げずに値を返します。`tags` は `['家']` なので長さ 1 です。
+- `✖ …` の4つ: 2つ目の JSON は `id` が文字列で、`status`・`dueDate`・`tags` がありません。`safeParse` は投げずに `success: false` を返し、`z.prettifyError` が間違いを1つずつ（`→ at` の後が項目の名前）並べました。
+- 最後の行: `NewTask` は `title` の前後の空白を除き、省略した `status`・`tags`・`dueDate` に `default` の値を入れます。項目の順は、スキーマに書いた順です。
+
 | 書き方 | 意味 |
 | --- | --- |
 | `z.infer<typeof Task>` | スキーマ `Task` が「通した後に返す値」の型。`typeof Task` は「値 `Task` の型」（第36章 7節） |
@@ -388,6 +394,11 @@ $ node conditional.ts
 ねこ { id: 1 } 1 こんにちは undefined
 ```
 
+**なぜこの出力になるか**:
+
+- 型は実行のときには消えるので、出力は、変数に入れた値そのものです。
+- 型の確かめ（`npx tsc` がエラーを出さない）が大事です。`ElementOf<string[]>` は string、`BodyOf<{ body: z.ZodString }>` は string、`BodyOf<{ query: … }>` は undefined になるので、それぞれの値を入れられます。`c` の行は `ElementOf<number>` が `never`（何も入らない型）なので、`// @ts-expect-error` で「エラーになるはず」を確かめています。
+
 | 書き方 | 意味 |
 | --- | --- |
 | `T extends X ? A : B` | **条件型**（conditional type）。`T` が `X` の形に合えば `A`、合わなければ `B`。型の上の if（三項演算子）です |
@@ -553,8 +564,16 @@ $ PORT=abc NODE_ENV=production node env.ts
 （略）
 Error: 設定が正しくありません
 PORT: 無効な文字列: パターン/^[0-9]{1,5}$/に一致する必要があります
+DATABASE_URL: production では必須です
 （略）
 ```
+
+**なぜこの出力になるか**:
+
+- 1回目: 環境変数が無いので、全部 `default` の値です。`DATABASE_URL` は `optional` なので `undefined` になり、`transform` の `?? null` で `null` です。
+- 2回目: `PORT=8080` は数字だけなので数の 8080 に、`FEATURE_SSE=yes` は `z.stringbool()` が `true` にします。
+- 3回目: `production` なのに `DATABASE_URL` が無いので、`refine` の決まりが間違いにしました（`path` に書いた名前で出ます）。
+- 4回目: `PORT=abc` は正規表現に合わない間違いです。`DATABASE_URL` の決まりも破っているので、間違いは2つとも並びます（`loadConfig` は issue を全部つないで出す）。
 
 | 書き方 | 意味 |
 | --- | --- |
@@ -564,7 +583,7 @@ PORT: 無効な文字列: パターン/^[0-9]{1,5}$/に一致する必要があ�
 | `.transform(関数)` | 通った後の値を変える。ここでは、環境変数の名前（`PORT`）を、アプリで使う名前（`port`）に変えている |
 | `type Config = z.infer<typeof Env>` | transform の**後**の形が型になる。`{ port: number; logLevel: 'debug' \| …; … }` |
 
-- 最後の例では、`NODE_ENV=production` なのに DATABASE_URL の間違いが出ていません。`refine` は、**ほかの項目が全部通った後で**動くからです。PORT を直してもう一度動かすと、DATABASE_URL の間違いが出ます。
+- 最後の例では、PORT と DATABASE_URL の両方の間違いが出ています。`refine` は、ほかの項目の間違いが「型は合っているが決まりを破る」もの（正規表現・範囲など）なら、続けて動きます。型そのものが違う（文字列のはずの所に数が来た、など）ときは、`refine` まで行きません（執筆時点の Zod 4.6.7 で確かめた）。
 - 間違いの文には、値そのもの（`abc`）を書いていません。DATABASE_URL などには、パスワードが入っていることがあるからです（第5部 第26章）。Zod の既定の文も、値を含めません。
 
 > **z.coerce.boolean() を使わない**: `z.coerce.boolean()` は `Boolean(値)` と同じ変え方なので、`'false'` も `'0'` も true になります（空でない文字列は true）。環境変数の真偽は `z.stringbool()` で読みます。練習問題4で確かめます。
@@ -606,6 +625,13 @@ $ node brand.ts
 タスク 3 を、利用者 42 に割り当てました
 4
 ```
+
+**なぜこの出力になるか**:
+
+- 1行目: 正しい順で渡しました。
+- 2行目: `taskId` と `userId` を逆に渡しています。中身はただの数なので、動かすと逆のまま動いてしまいます。tsc はこの行を `TaskId` と `UserId` の取り違えとして見つけます（`// @ts-expect-error` が確かめている）。
+- 3行目: ふつうの数 `3`・`42` は、確かめていない値なので、tsc はこれもエラーにします（動かすと、そのまま動く）。
+- `4`: ブランド型も中身は number なので、計算に使えます。
 
 - `.brand<'TaskId'>()` を付けると、通した後の型が `number & z.$brand<'TaskId'>` になります。中身は number のままですが、型の上では「`TaskId` の印（ブランド）が付いた number」です。印の違う `UserId` や、印の無いただの `number` は渡せません。
 - `npx tsc` は、エラーを出しません。2か所の `// @ts-expect-error`（第35章 9節）が、「次の行はエラーになるはず」を確かめています。コメントを消すと、2つのエラーが出ます。
