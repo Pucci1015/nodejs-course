@@ -87,6 +87,15 @@ $ node narrow.ts
 2026-11-11 2026-11-12
 ```
 
+**なぜこの出力になるか**:
+
+- `文字列 TODO`: `typeof value === 'string'` の後なので、`toUpperCase()` が使えます。
+- `数 3.0`: `toFixed(1)` は小数1桁の文字列にします（number の後だけ使える）。
+- `配列 家・急ぎ`: null・string・number を除いた残りは `string[]` だけなので、`join` が使えます。
+- `（なし）`: 最初の `value === null` で返ります。
+- `にゃー`: `'meow' in animal` が真なので、Cat として `meow()` を呼びます。
+- 最後の行: Date は `instanceof Date` で日付の文字列に、文字列はそのまま返ります。
+
 | 確かめ方 | 絞り込める型 | 例 |
 | --- | --- | --- |
 | `=== null`、`=== undefined`、`=== 'todo'` | その値そのもの | `if (value === null) return …` の後では、value は null ではない |
@@ -163,6 +172,11 @@ $ node events.ts
 削除: #1
 ```
 
+**なぜこの出力になるか**:
+
+- 3つのイベントの `type` で `switch` が分かれ、それぞれの `case` の中では、その形の項目（`e.task`、`e.from`・`e.to`、`e.id`）だけが使えます。
+- `default` の `assertNever` は、3つの `case` で全部の形を扱っているので、一度も呼ばれません。
+
 | 書き方 | 意味 |
 | --- | --- |
 | `\| { type: 'created'; task: Task } \| …` | 3つの形のどれか。先頭の `\|` は、並べて書くと読みやすいので付けてよい |
@@ -233,6 +247,12 @@ $ node guards.ts
 タスクの形ではありません: {"id":4}
 ```
 
+**なぜこの出力になるか**:
+
+- 1行目: 2つ目の要素は `id` が文字列で `done` も無いので、`isTask` が false。`filter` で除かれ、1つ目の題名だけが残ります。
+- 2行目: `assertTask(one)` は投げずに戻ったので、その後の行では `one` は Task として `title`・`done` を読めます。
+- 3行目: `{ id: 4 }` は `title` が無いので、`assertTask` が `TypeError` を投げ、`catch` で message を出しています。
+
 | 書き方 | 意味 |
 | --- | --- |
 | `(value: unknown): value is Task` | 戻り値は boolean。true を返したら「value は Task」と tsc に教える（**型ガード**、type guard） |
@@ -294,6 +314,13 @@ $ node generics.ts
 2
 いぬねこ [ 1, 2 ]
 ```
+
+**なぜこの出力になるか**:
+
+- 1行目: `first` は、どんな型の配列でも最初の要素を返します。T は、渡した配列から string・number と推論されます。
+- 2行目: `pluck(tasks, 'title')` は各タスクの title、`'id'` は各タスクの id を並べます。
+- 3行目: `Page<Task>` の `items` は Task の配列で、2つ入っています。
+- 4行目: `longest` は `length` が長いほう（同じなら最初）を返します。`'いぬねこ'`（4文字）と `[1, 2]`（2個）です。
 
 | 書き方 | 意味 |
 | --- | --- |
@@ -383,6 +410,13 @@ $ node utility.ts
 牛乳を買う
 ```
 
+**なぜこの出力になるか**:
+
+- 最初の5行: `{ ...task, ...patch }` で、patch の `status: 'doing'` だけが上書きされます（項目が多いので、Node.js は複数の行に分けて表示します）。
+- 次の行: `NewTask` の draft（id・createdAt が無い）と、`Counts` の counts です。
+- `2`: `loadTask(2)` が返す Promise を `await` で外した値の `id` です。`Loaded` は、その型（Task）を `Awaited<ReturnType<…>>` で作ったものです。
+- 最後の行: `Readonly<Task>` は読むことはできます（書き込むと tsc のエラー）。
+
 | ユーティリティ型 | 作る型 | 例 |
 | --- | --- | --- |
 | `Partial<T>` | 全部の項目を「無くてよい」に | `Partial<Task>` |
@@ -457,6 +491,13 @@ abc → エラー: limit は整数です
 500 → エラー: limit は 1〜100 です
 ```
 
+**なぜこの出力になるか**:
+
+- `undefined`: 渡されなければ決まりの 20 を ok で返します。
+- `'abc'`: `Number('abc')` は `NaN` で、整数でないので error です。
+- `'500'`: 整数ですが 100 より大きいので error です。
+- どの場合も、`r.ok` で絞り込んだ後でだけ `r.value`・`r.error` を読めます。
+
 | 書き方 | 意味 |
 | --- | --- |
 | `type Result<T, E = string>` | 成功なら `{ ok: true; value: T }`、失敗なら `{ ok: false; error: E }`。`E = string` は、型の引数の決まりの値 |
@@ -520,6 +561,12 @@ $ node satisfies.ts
 task:42
 true false
 ```
+
+**なぜこの出力になるか**:
+
+- 1行目: `LABELS['doing']` と、`STATUSES` の要素の数 3 です。
+- 2行目: `'task:42'` は `` `task:${number}` `` の形に合うので、`CacheKey` に入れられます。
+- 3行目: `'done'` は STATUSES にあるので true、`'waiting'` は無いので false です。
 
 | 書き方 | 意味 |
 | --- | --- |
@@ -587,6 +634,11 @@ $ node classes.ts
 2
 404 タスク 9 が見つかりません タスク 9 true
 ```
+
+**なぜこの出力になるか**:
+
+- `2`: `increment()` を2回呼んだので、`#count` は 2。`value` の getter がそれを返します。
+- 2行目: `catch` の `err` を `instanceof NotFoundError` で絞り込んだので、`status`（404）・`message`・`resource` が読めます。`err.cause` には、`{ cause: … }` で渡した Error が入っています。
 
 | 書き方 | 意味 |
 | --- | --- |
