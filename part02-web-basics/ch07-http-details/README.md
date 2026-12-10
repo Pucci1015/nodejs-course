@@ -93,6 +93,12 @@ $ node
 'ã“ã‚“ã«ã¡ã¯'
 ```
 
+**なぜこの出力になるか**:
+
+- 1つ目は、UTF-8 で書いたバイト列を UTF-8 として読んだので、元どおりです。
+- 2つ目: Shift_JIS は「2バイトで1文字」の決まりで読むので、UTF-8 の `e3 81` を `縺`、`93 e3` を `薙` のように、**2バイトずつの別の漢字**にしてしまいました。15 バイトが9文字になったのは、`ｓ`・`ｫ` のような半角カナは Shift_JIS では1バイトで1文字なので、2バイトずつとは限らないからです。
+- 3つ目: windows-1252 は「1バイトで1文字」の決まりなので、`e3` を `ã`、`81` を（表示できない文字として）、`93` を `“` のように、**1バイトずつ記号付きのローマ字や記号**にしました。だから `ã` が5回（「こんにちは」の各文字の先頭の `e3`）出てきます。
+
 `new TextDecoder('文字コード').decode(バイト列)` は、バイト列を、その文字コードとして読んで文字列にします。`縺薙ｓ…` は「UTF-8 を Shift_JIS として読んだ」、`ã“ã‚“…` は「UTF-8 を欧米の文字コードとして読んだ」ときの、よく見る文字化けです。**見た目から、何を何として読んだかが推測できます**。いろいろな組み合わせは `node samples/mojibake-demo.mjs ありがとう` で一度に見られます。
 
 ### 2.3 手を動かす: charset を付けないとどうなるか
@@ -188,6 +194,11 @@ $ curl -c c.txt -b c.txt http://127.0.0.1:8102/
 $ curl -c c.txt -b c.txt http://127.0.0.1:8102/
 2 回目の訪問です。届いた Cookie: visits=1
 ```
+
+**なぜこの出力になるか**:
+
+- 1回目は `c.txt` がまだ無いので、curl は Cookie を送りません。サーバは `cookies.visits` が無いので `0 + 1 = 1` にし、`Set-Cookie: visits=1; …` を返しました。curl は `-c c.txt` でそれを保存しました。
+- 2回目は `-b c.txt` で `Cookie: visits=1` を送ったので、サーバは `1 + 1 = 2` にしました。表示の「届いた Cookie」は、**今回のリクエストで届いた**値なので、まだ `visits=1` です。
 
 ブラウザでも `http://127.0.0.1:8102/` を何度か再読み込みし、DevTools の **Application** タブ → **Cookies** で中身を見てみましょう。
 
@@ -296,6 +307,12 @@ $ for c in 301 302 303 307 308; do printf "$c: "; curl -s -L -d 'memo=test' http
 307: メソッド: POST ボディ: memo=test
 308: メソッド: POST ボディ: memo=test
 ```
+
+**なぜこの出力になるか**:
+
+- 303 は「GET で見て」という意味なので、curl は必ず GET に変えて、ボディを送りませんでした。
+- 301・302 は、本来は「メソッドを変えない」はずでしたが、昔のブラウザが POST を GET に変えてしまい、それが広まったので、今は「変えてもよい」ことになっています。curl もブラウザと同じく GET に変えました。
+- 307・308 は「メソッドとボディを変えてはいけない」とはっきり決めるために後から作られたので、POST と `memo=test` のまま送り直されました。
 
 （`for c in ...; do ...; done` は第1章の `for`、`tr '\n' ' '` は「改行を空白に置き換える」コマンドです。）
 
@@ -410,6 +427,33 @@ HTTP/1.1 304 Not Modified
 ETag はダブルクォート `"` も含めて1つの値です。`Math.floor(x)` は小数点以下を切り捨てます。30秒たつと中身が変わり、同じ `If-None-Match` を送っても 200 と新しい ETag が返ります。ブラウザで開いて `⌘ + R` を押すと、DevTools に `304` が並びます。
 
 ETag の代わりに更新日時を使う方法（`Last-Modified` と `If-Modified-Since`）もあります。
+ファイルを配るときは、ファイルの更新日時を `Last-Modified` にします。練習問題6・10で使う書き方を、REPL で確かめておきます（`~/dev/ch07` で `node` を起動）。
+
+```
+> const fs = await import('node:fs/promises')
+> const stat = await fs.stat('exercises/public/index.html')   // ファイルの情報
+> stat.mtime                                                   // 更新日時（Date）
+2026-11-09T10:24:04.000Z
+> stat.mtime.toUTCString()                                     // HTTP の日付の形
+'Mon, 09 Nov 2026 10:24:04 GMT'
+> new Date('Mon, 09 Nov 2026 10:24:04 GMT').getTime()          // 日付の文字列 → ミリ秒の数
+1794219844000
+> Math.floor(1794219844123 / 1000)                             // ミリ秒 → 秒（小数点以下を切り捨て）
+1794219844
+```
+
+（日時は、コピーしたときによって変わります。）
+
+| 書き方 | 何をするか | 戻り値 |
+| --- | --- | --- |
+| `await fs.stat(パス)` | ファイルの大きさ・日時などを調べる（`node:fs/promises`） | ファイルの情報（`stat`） |
+| `stat.mtime` | 最後に中身が変わった日時 | `Date` |
+| `日時.toUTCString()` | HTTP のヘッダで使う日付の形にする | `'Mon, 09 Nov 2026 10:24:04 GMT'` の形の文字列 |
+| `new Date(文字列)` | 日付の文字列を日時にする | `Date` |
+| `日時.getTime()` | 1970年1月1日から何ミリ秒か | 数 |
+| `res.writeHead(ステータス, { 名前: 値, … })` | `res.statusCode` と `res.setHeader` を一度に行う | — |
+
+**なぜ**: HTTP の日付は秒までしか書けないので、`toUTCString()` にするとミリ秒が消えます。`If-Modified-Since` と `stat.mtime` を比べるときは、`getTime()` を 1000 で割って `Math.floor` し、両方を秒にそろえます。
 
 ### 5.4 よく使う組み合わせ
 
@@ -458,6 +502,7 @@ server.listen(8105, '127.0.0.1', () => {
 | 書き方 | 意味 |
 | --- | --- |
 | `zlib.gzipSync(文字列)` | gzip で圧縮したバイト列を返す |
+| `zlib.brotliCompressSync(文字列)` | Brotli（`br`）で圧縮したバイト列を返す。`Content-Encoding: br` と一緒に使う |
 | `文字列.includes('gzip')` | `gzip` という文字を含むか（`true` / `false`） |
 
 ```sh
@@ -564,6 +609,24 @@ $ node --test sum.test.mjs
 `sum.mjs` の `total += n` を `total -= n` に変えて、もう一度実行してみましょう。✖ と、期待した値と実際の値の違いが表示されます。
 
 （Node.js の版によっては、表示の形が少し違います。`pass` と `fail` の数を見れば十分です。）
+
+練習問題7・11・12 で関数を書くときに使う書き方を、まとめておきます。REPL で1行ずつ試せます。
+
+| 書き方 | 何をするか | 例 → 結果 |
+| --- | --- | --- |
+| `文字列.trim()` | 前後の空白を取る | `' a=1 '.trim()` → `'a=1'` |
+| `文字列.indexOf('=')` | 最初に出てくる位置（無ければ `-1`） | `'t=ab=='.indexOf('=')` → `1` |
+| `文字列.slice(始め, 終わり)` | 一部を切り出す。負の数は後ろから | `'"abc"'.slice(1, -1)` → `'abc'` |
+| `文字列.startsWith(x)` / `endsWith(x)` | x で始まるか / 終わるか | `'"abc"'.startsWith('"')` → `true` |
+| `文字列.toLowerCase()` | 小文字にする | `'GZIP'.toLowerCase()` → `'gzip'` |
+| `decodeURIComponent(文字列)` | `%E5%B1%B1` のような形を元の文字に戻す。戻せないと例外（`URIError`） | `decodeURIComponent('%E5%B1%B1')` → `'山'` |
+| `Number.isInteger(x)` | 整数か | `Number.isInteger(1.5)` → `false`、`Number.isInteger('60')` → `false` |
+| `x instanceof Date` | x が `Date` か | `new Date() instanceof Date` → `true` |
+| `文字.charCodeAt(0)` | 文字の番号。英数字と記号は 33〜126 | `'a'.charCodeAt(0)` → `97`、`'セ'.charCodeAt(0)` → `12475` |
+| `throw new TypeError('説明')` | 「引数の種類や形が正しくない」という例外を投げる | — |
+| `try { … } catch { … }` | `try` の中で例外が起きたら、止まらずに `catch` に進む（第5章5.4節） | — |
+
+**なぜ**: `Number.isInteger('60')` が `false` なのは、`'60'` が数ではなく文字列だからです（`Number.isInteger` は文字列を数に直してくれません）。`'"abc"'.slice(1, -1)` の `-1` は「最後から1文字目の手前まで」なので、前と後ろの `"` が1文字ずつ外れます。
 
 ## 9. HTTP/1.1、HTTP/2、HTTP/3
 

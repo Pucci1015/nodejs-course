@@ -110,6 +110,32 @@ SHA-256 は今も安全ですが、MD5 と SHA-1 は「同じ出力になる別�
 
 > パスワードの保存にも「元に戻せない」性質を使いますが、SHA-256 をそのまま使ってはいけません。SHA-256 は**速すぎる**ので、総当たりで元のパスワードを見つけられてしまいます（練習問題6で確かめます）。パスワードには、わざと遅く作られた bcrypt や Argon2 を使います（第10部 第51章）。
 
+「速すぎる」を練習問題6で確かめるために使う書き方を、REPL（`node`）で試しておきます。
+
+```
+> String(7).padStart(4, '0')
+'0007'
+> const crypto = await import('node:crypto')
+> const salt = crypto.randomBytes(16)              // ランダムな 16 バイト
+> salt.length
+16
+> const start = performance.now()
+> crypto.scryptSync('0007', salt, 32).length       // わざと遅いハッシュ。32 バイトの結果
+32
+> (performance.now() - start).toFixed(1)           // かかったミリ秒（打つ速さも入るので大きめに出る）
+'5123.4'
+```
+
+| 書き方 | 何をするか | 例 → 結果 |
+| --- | --- | --- |
+| `文字列.padStart(長さ, '0')` | 長さになるまで前に `0` を足す | `String(7).padStart(4, '0')` → `'0007'` |
+| `performance.now()` | ある時点からのミリ秒（小数つき）。2回の差で時間を測る | — |
+| `数.toFixed(1)` | 小数第1位までの文字列にする | `8.345.toFixed(1)` → `'8.3'` |
+| `crypto.randomBytes(n)` | 推測できないランダムな n バイト（Buffer） | `crypto.randomBytes(16).toString('base64url')` → 22文字 |
+| `crypto.scryptSync(パスワード, ソルト, 長さ)` | わざと遅く作られたハッシュ（scrypt）。結果は長さバイトの Buffer | — |
+
+（REPL の時間は例です。`.toFixed` の結果は、Enter を押すまでの時間も入ります。）
+
 ### 2.2 共通鍵暗号
 
 **共通鍵暗号**は、暗号化と復号に**同じ鍵**を使います。速いので、実際のデータ（HTTP のリクエストとレスポンス）の暗号化はこれで行います。現在は **AES** と **ChaCha20** がよく使われます。
@@ -169,6 +195,37 @@ user_id=1  と HMAC を確かめる: 偽物
 
 `secret` の値を1文字変えて、もう一度実行してみましょう。HMAC がまったく違う値になります。
 
+署名付きの値（練習問題7）を作るときに使う書き方です。REPL で1行ずつ試せます。
+
+```
+> const crypto = await import('node:crypto')
+> const text = JSON.stringify({ v: 'alice', exp: null })
+> text
+'{"v":"alice","exp":null}'
+> const b = Buffer.from(text).toString('base64url')
+> b
+'eyJ2IjoiYWxpY2UiLCJleHAiOm51bGx9'
+> JSON.parse(Buffer.from(b, 'base64url').toString())
+{ v: 'alice', exp: null }
+> JSON.parse('{"v":')
+Uncaught SyntaxError: Unexpected end of JSON input
+> typeof 123
+'number'
+> crypto.timingSafeEqual(Buffer.from('abc'), Buffer.from('abd'))
+false
+```
+
+| 書き方 | 何をするか | 例 → 結果 |
+| --- | --- | --- |
+| `JSON.stringify(値)` | 値を JSON の文字列にする | `{ v: 'alice', exp: null }` → `'{"v":"alice","exp":null}'` |
+| `JSON.parse(文字列)` | JSON の文字列を値に戻す。壊れていると例外（`SyntaxError`） | 上の REPL |
+| `Buffer.from(文字列).toString('base64url')` | 文字列を base64url にする | `'{"v":…'` → `'eyJ2Ijoi…'` |
+| `Buffer.from(b, 'base64url').toString()` | base64url を元の文字列に戻す | — |
+| `typeof x` | 種類の名前の文字列 | `typeof 'a'` → `'string'`、`typeof 123` → `'number'` |
+| `crypto.timingSafeEqual(バイト列a, バイト列b)` | 2つが同じか。**どこで違っても同じ時間**で比べる。長さが違うと例外 | `abc` と `abd` → `false` |
+
+**なぜ**: base64url の `eyJ…` は暗号ではなく、文字を別の形に書き直しただけなので、`Buffer.from(b, 'base64url')` で誰でも元に戻せます。`===` は先頭から比べて、違う文字が見つかった時点で終わるので、かかった時間の差から「何文字目まで合っているか」を推測されるおそれがあります。`timingSafeEqual` はいつも最後まで比べます。
+
 ### 2.4 手を動かす: 電子署名
 
 **公開鍵暗号**では、**秘密鍵**と**公開鍵**のペアを使います。秘密鍵は自分だけが持ち、公開鍵は誰に見せてもかまいません。HTTPS で主に使うのは**電子署名**です。秘密鍵で署名を作り、公開鍵で「この署名は、ペアの秘密鍵を持つ人が作ったものか」を確かめます。
@@ -203,6 +260,12 @@ MCowBQYDK2VwAyEA8rARSgASTHKM4eitMgEV8/5EdfrJNgF6FuEHWH4/h6Q=
 元の文を確かめる      : true
 書き換えた文を確かめる: false
 ```
+
+**なぜこの出力になるか**:
+
+- 公開鍵は、誰に見せてもよいので、PEM の形（`-----BEGIN PUBLIC KEY-----` で始まる文字）で表示しました。秘密鍵は表示していません。
+- 署名が 64 バイトなのは、Ed25519 という方式の署名が、いつも 64 バイトと決まっているからです。実行するたびに鍵のペアを作り直すので、公開鍵と署名の値は毎回変わります。
+- 元の文は、ペアの秘密鍵で署名したものなので `true` です。書き換えた文は、署名したときの文と違うので、同じ署名では `false` になります。書き換えた人が正しい署名を作り直すには、秘密鍵が要ります。
 
 | 書き方 | 意味 |
 | --- | --- |
@@ -572,9 +635,27 @@ $ node my-cert-check.mjs example.com                      # インターネッ�
 検証  : OK
 ```
 
+**なぜこの出力になるか**:
+
+- 1つ目は、持ち主と発行者がどちらも `localhost`（自己署名）で、Node.js に組み込まれた認証局の一覧にも無いので、`DEPTH_ZERO_SELF_SIGNED_CERT`（1段目＝サーバの証明書そのものが自己署名）で NG です。
+- 2つ目は、その証明書を `options.ca` で「信頼する」と指定したので OK です。
+- 3つ目は、8999番でだれも待っていないので、TLS の前の TCP の接続で `ECONNREFUSED` になりました（第5章4.2節）。
+- 4つ目は、`example.com` の証明書を DigiCert が発行していて、DigiCert の根っこの証明書が組み込みの一覧にあるので OK です。持ち主の `*.example.com` は「`example.com` の1段下の名前すべて」という意味です。
+
 `rejectUnauthorized: false` は、5.2節の `curl -k` と同じく、検証に失敗しても接続を続ける設定です。このプログラムは「何が問題か」を表示するためにあえて使っていますが、**データをやり取りするプログラムでは使ってはいけません**。
 
 （ホスト名に `127.0.0.1` のような IP アドレスを渡すと、「SNI に IP アドレスを入れてはいけない」という警告が出ます。SNI には名前だけを入れる決まりだからです。）
+
+練習問題10（いくつものサーバをまとめて調べる道具）で使う書き方です。
+
+| 書き方 | 何をするか |
+| --- | --- |
+| `tls.rootCertificates` | Node.js に組み込まれた認証局の証明書（文字列の配列）。`options.ca` を指定すると、この一覧の**代わり**になるので、足したいときは `tls.rootCertificates.concat([足す証明書])` を渡す |
+| `socket.setTimeout(ミリ秒, 関数)` | その時間、何も起きなければ関数を呼ぶ（第5章4.2節）。中で `socket.destroy()` して切る |
+| `process.exitCode = 数` | プログラムが終わるときの終了ステータスを決める（第1章7.1節）。すぐには終わらない |
+| `Math.max(a, b)` | 大きい方 |
+| `文字列.padEnd(長さ)` | 長さになるまで後ろに空白を足す。列をそろえて表示するときに使う。`'OK'.padEnd(5)` → `'OK   '` |
+| `new Date(cert.valid_to).toISOString().slice(0, 10)` | 証明書の期限を `2026-12-08` の形にする |
 
 ## 7. HTTPS を徹底させる
 

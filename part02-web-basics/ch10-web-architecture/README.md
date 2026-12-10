@@ -237,6 +237,40 @@ function escapeHtml(text) {
 
 起動し直して、もう一度 `<b>太字</b>` を追加すると、今度は `<b>太字</b>` という文字がそのまま表示されます。ページのソース（`⌘ + ⌥ + U`）を見ると、`<li>&lt;b&gt;太字&lt;/b&gt;</li>` になっています。
 
+練習問題1・2・6 で MPA を広げるときに使う書き方を、REPL（`node`）で確かめておきます。
+
+```
+> '/memos/2/delete'.split('/')
+[ '', 'memos', '2', 'delete' ]
+> Number('2')
+2
+> Number('abc')
+NaN
+> Number.isInteger(Number('abc'))
+false
+> const memos = ['牛乳を買う', 'パンを買う', '本を返す']
+> memos.splice(1, 1)               // 位置 1（2つ目）から1つ取り除く。取り除いたものが返る
+[ 'パンを買う' ]
+> memos
+[ '牛乳を買う', '本を返す' ]
+> '   '.trim()
+''
+> null || ''
+''
+```
+
+| 書き方 | 何をするか | 例 → 結果 |
+| --- | --- | --- |
+| `文字列.split('/')` | `/` で分けて配列にする。先頭の `/` の前は空の文字列になる | 上の REPL |
+| `Number(文字列)` | 数にする。数にできなければ `NaN` | `Number('abc')` → `NaN` |
+| `Number.isInteger(x)` | 整数のときだけ `true`（`NaN` は `false`） | `Number.isInteger(2)` → `true` |
+| `配列.splice(位置, 1)` | その位置の要素を1つ取り除く（配列そのものが変わる）。位置は 0 から数える | 上の REPL |
+| `文字列.trim()` | 前後の空白を取り除く | `'  a '.trim()` → `'a'` |
+| `a \|\| b` | a が `null`・`undefined`・空の文字列などなら b | `null \|\| ''` → `''` |
+| `try { … } catch (err) { … }` | `try` の中で例外が起きたら、止まらずに `catch` に進む（第5章5.4節）。ただし、`req.on('end', …)` に渡した関数のように**後で呼ばれる**関数の中の例外は、外側の `try` では捕まえられない | — |
+
+**なぜ**: `split('/')` の結果の先頭が `''` なのは、`/memos` の最初の `/` の**前**に、何も無い部分があるからです。だから `/memos/2/delete` は4つに分かれ、番号は `parts[2]` にあります。
+
 ### 2.4 もう少し大きな MPA と、MPA の特徴
 
 [samples/todo-mpa.mjs](samples/todo-mpa.mjs) は、同じ作りで、追加・完了・削除・1件の画面がある「タスク管理」です（**中身は読まなくてよい**）。
@@ -530,6 +564,16 @@ Allow: GET, PATCH, DELETE
 
 `405` には、使えるメソッドを `Allow` ヘッダで付けます（RFC 9110 の決まり）。入力の誤り（空のタイトル）は `422`、JSON として読めないボディは `400` を返しています。
 
+練習問題3（SPA に削除を足す）で使う書き方です。
+
+| 書き方 | どこで | 何をするか |
+| --- | --- | --- |
+| `fetch('/api/memos/' + 番号, { method: 'DELETE' })` | ブラウザ | DELETE を送る。`await` で応答を待てる |
+| `res.writeHead(204); res.end();` | サーバ | ボディ無しの `204 No Content` を返す |
+| `document.createElement('button')` と `button.textContent = '削除'` | ブラウザ | ボタンを作り、文字を入れる（3.1節） |
+| `button.addEventListener('click', async () => { … })` | ブラウザ | 押されたときに動く関数を登録する。中で `await` を使うので `async` を付ける |
+| `li.append(button)` | ブラウザ | `<li>` の最後にボタンを入れる |
+
 ### 5.2 REST らしくない設計
 
 次のような API は、よく見かけますが、REST の慣習から外れています。
@@ -594,6 +638,35 @@ Allow: POST
 冪等なリクエストなら、**もう一度送ればよい**だけです。ブラウザや HTTP のライブラリも、冪等なメソッドは接続が切れたときに自動で送り直すことがあります。POST はそうはいかず、送り直すと二重に作られるかもしれません。
 
 POST を安全に送り直せるようにする方法の1つが、**冪等キー**（`Idempotency-Key` ヘッダ）です。クライアントが操作ごとにランダムな ID を作って付け、サーバは「同じキーのリクエストは2回目以降、最初の結果をそのまま返す」ようにします。決済の API などで使われています。練習問題8で実装します。
+
+練習問題8で使う書き方です。REPL で試せます。
+
+```
+> const records = new Map()
+> records.set('abc', { status: 'done' })
+> records.get('abc')
+{ status: 'done' }
+> records.get('xyz')
+undefined
+> records.has('abc')
+true
+> records.delete('abc')
+true
+> '!'.charCodeAt(0)
+33
+> '~'.charCodeAt(0)
+126
+> ' '.charCodeAt(0)
+32
+```
+
+| 書き方 | 何をするか |
+| --- | --- |
+| `new Map()` | キーと値の組を覚える入れ物を作る |
+| `map.set(キー, 値)` / `map.get(キー)` | 覚える / 読む（無ければ `undefined`） |
+| `map.has(キー)` / `map.delete(キー)` | あるか / 消す |
+| `文字列.charCodeAt(i)` | i 番目の文字の番号。表示できる ASCII は `!`（33）〜`~`（126）。空白は 32 |
+| `req.headers['idempotency-key']` | `Idempotency-Key` ヘッダの値（名前は小文字になる）。無ければ `undefined` |
 
 ## 7. PRG パターン
 

@@ -99,6 +99,13 @@ $ node url-parts.mjs 'https://例え.jp/a b/?q=日本語'
   クエリの q = 日本語
 ```
 
+**なぜこの出力になるか**:
+
+- ホスト名が `xn--r8jz45g.jp` になったのは、DNS（第5章）が英数字と `-` しか扱えないので、`URL` が日本語のドメイン名を **Punycode**（`xn--` で始まる ASCII の形）に直したからです。
+- パスの空白は `%20` に、クエリの「日本語」は UTF-8 の9バイトを `%E6%97%A5…` の形にしたもの（パーセントエンコード）になりました。URL の中に、空白や日本語をそのまま置けないからです。
+- 最後の `クエリの q = 日本語` が元に戻っているのは、`searchParams` が値を取り出すときに、パーセントエンコードを戻してくれるからです。
+- ポートが空なのは、`https` の既定の 443 を使うからです（下の表）。
+
 ポートは、スキームの既定（https なら 443）なら空になります。もっと詳しく表示する [samples/url-demo.mjs](samples/url-demo.mjs)（中身は読まなくてよい）もあります。
 
 ```sh
@@ -157,6 +164,11 @@ HTML の中の `<a href="../img/logo.png">` のような**相対 URL** は、今
 > new URL('//cdn.example.net/a.js', base).href
 'https://cdn.example.net/a.js'
 ```
+
+**なぜこの出力になるか**:
+
+- 1つ目: 基準の最後の `/` より後ろ（`index.html`）を取り除いた `https://example.com/docs/guide/` が出発点です。`..` で1つ上の `docs/` に上がり、そこに `img/logo.png` を足しました。
+- 2つ目: `//` で始まると「ホスト名から書いた URL」と見なされるので、基準から借りるのはスキーム（`https:`）だけで、ホストは `cdn.example.net` に替わりました。
 
 下の表の他の行も、REPL で確かめてみてください。
 
@@ -312,6 +324,43 @@ Cookie の `SameSite` 属性（第7章3.3節）は、オリジンではなく**�
 | `https://alice.github.io` と `https://bob.github.io` | × | ×（`github.io` は Public Suffix List に載っているので、それぞれが別のサイト） |
 
 `SameSite=Lax`（今の Chrome の既定）の Cookie は、**同じサイト**へのリクエストには付けられ、よそのサイトからのリクエストには（リンクで移動するときなどを除いて）付けられません。練習問題6で、オリジンとサイトを判定する関数を作ります。
+
+練習問題2・3・6〜8 で使う、文字列と配列の書き方を REPL（`node`）で確かめておきます。
+
+```
+> 'shop.example.co.jp'.endsWith('.co.jp')
+true
+> 'example.com'.endsWith('e.com')               // . を付けずに調べると、まちがって true になる
+true
+> const host = 'shop.example.co.jp'
+> host.slice(0, host.length - 'co.jp'.length - 1)
+'shop.example'
+> 'shop.example'.split('.').pop()
+'example'
+> ['http://localhost:8400', 'http://127.0.0.1:8400'].includes('http://localhost:8400')
+true
+> const net = await import('node:net')
+> net.isIP('127.0.0.1')
+4
+> net.isIP('localhost')
+0
+> 'https://example.com/a'.padEnd(30) + '|'
+'https://example.com/a         |'
+```
+
+| 書き方 | 何をするか | 例 → 結果 |
+| --- | --- | --- |
+| `文字列.endsWith(x)` | x で終わるか | `'shop.example.co.jp'.endsWith('.co.jp')` → `true` |
+| `文字列.slice(始め, 終わり)` | 一部を切り出す | 上の REPL |
+| `文字列.split('.').pop()` | `.` で分けた最後の1つ | `'shop.example'.split('.').pop()` → `'example'` |
+| `配列.includes(値)` | 配列に、その値と**ちょうど同じ**ものがあるか | 上の REPL |
+| `net.isIP(文字列)` | IPv4 なら `4`、IPv6 なら `6`、IP アドレスでなければ `0`（`node:net`） | `net.isIP('localhost')` → `0` |
+| `文字列.padEnd(長さ)` | 長さになるまで後ろに空白を足す。列をそろえるのに使う | 上の REPL |
+| `文字列.trimStart()` | 前の空白（タブ・改行を含む）を取る | `'  /a'.trimStart()` → `'/a'` |
+| `typeof x` | 種類の名前。`typeof 'a'` → `'string'`、`typeof undefined` → `'undefined'` | — |
+| `try { new URL(…) } catch { … }` | `new URL` は URL として読めないと例外（`TypeError`）を投げるので、止めたくなければ `try` で囲む | `new URL('http://')` → 例外 |
+
+**なぜ**: `'example.com'.endsWith('e.com')` が `true` になるのは、`endsWith` が文字の並びしか見ないからです。ドメインの区切りで比べたいときは、`'.' + 接尾辞` のように `.` を付けて調べます。
 
 ## 5. CORS
 
