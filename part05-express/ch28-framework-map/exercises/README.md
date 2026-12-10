@@ -18,7 +18,7 @@
 
 ## テストの使い方
 
-- 問題4以外は、`○○.mjs` の「ここを書く」を埋め、`node --test ○○.test.mjs` ですべてのテストが通れば完成です。最初は、問題5が 12 個中 5 個、問題6が 8 個中 7 個、問題7が 8 個中 5 個、問題8が 8 個中 6 個失敗します。
+- 問題4以外は、`○○.mjs` の「ここを書く」を埋め、`node --test ○○.test.mjs` ですべてのテストが通れば完成です。最初は、問題1・3が 6 個すべて、問題2が 6 個中 5 個、問題5が 12 個中 5 個、問題6が 8 個中 7 個、問題7が 8 個中 5 個、問題8が 8 個中 6 個失敗します（問題8の `URLPattern` は Node.js 24 からグローバルです）。
 - 問題5は、サンプルの [tasks-core.mjs](../samples/tasks-core.mjs)（`update`・`remove` もあります）と [contract.mjs](../samples/contract.mjs) を使います。
 
 ---
@@ -37,18 +37,50 @@ Hono や Next.js のハンドラが受け取る `Request` と、返す `Response
   - 本文は `{ type: 'about:blank', title, status, instance }`。`title` は `http.STATUS_CODES[status]`
   - `Content-Type` は `application/problem+json`
 
+| 送ったもの（`POST`） | `await readJson(request)` |
+| --- | --- |
+| `Content-Type: application/json`、`{"a":1}` | `{ ok: true, value: { a: 1 } }` |
+| `Content-Type: Application/JSON; charset=utf-8`、`[1]` | `{ ok: true, value: [1] }` |
+| `Content-Type: text/plain`、`{}`・`Content-Type` 無し | `{ ok: false, status: 415 }` |
+| `Content-Type: application/json`、`{"a":` | `{ ok: false, status: 400 }` |
+
+`problemResponse(404, '/tasks/9')` → ステータス 404、`Content-Type: application/problem+json`、本文 `{"type":"about:blank","title":"Not Found","status":404,"instance":"/tasks/9"}`。
+
 ```sh
 $ node --test web-json.test.mjs
 ℹ pass 6
 ℹ fail 0
 ```
 
-ヒント:
+ヒント1（使うもの）: 本文5.1節の後の表（`request.headers.get`・`await request.json()`・`new Response`）、`split`・`trim`・`toLowerCase`、`try` / `catch`、`http.STATUS_CODES`（第25章）。
 
-- ヘッダは `request.headers.get('content-type')` で読みます。無ければ `null` なので、`?? ''` で空の文字列にします。
-- `'Application/JSON; charset=utf-8'.split(';')[0].trim().toLowerCase()` で `'application/json'` になります。
-- `await request.json()` は、壊れた JSON のときに投げます。`try { … } catch { … }` で受け止めます。
-- `new Response(文字列, { status, headers: { … } })` で `Response` を作れます（`Response.json` は `Content-Type` を `application/json` にしてしまうので、ここでは使いません）。
+ヒント2（手順）:
+
+1. `request.headers.get('content-type') ?? ''` で `Content-Type` を読む
+2. `split(';')[0].trim().toLowerCase()` が `'application/json'` でなければ 415
+3. `try { return { ok: true, value: await request.json() }; } catch { return { ok: false, status: 400 }; }`
+4. `problemResponse` は本文のオブジェクトを作り、`new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/problem+json' } })`
+
+ヒント3（骨組み）:
+
+```js
+import http from 'node:http';
+
+export async function readJson(request) {
+  const type = request.headers.get('content-type') ?? '';
+  if (/* ? */ !== 'application/json') return { ok: false, status: 415 };
+  try {
+    return { ok: true, value: await request.json() };
+  } catch {
+    return /* ? */;
+  }
+}
+
+export function problemResponse(status, instance) {
+  const body = { type: 'about:blank', title: http.STATUS_CODES[status], status, instance };
+  return new Response(/* ? */, { status, headers: { 'Content-Type': 'application/problem+json' } });
+}
+```
 
 ### 問題2 Hono で小さなアプリを作る `createHelloApp`
 
@@ -60,18 +92,48 @@ $ node --test web-json.test.mjs
 | `GET /add?a=2&b=3` | 200 と `{ "sum": 5 }`。`a`・`b` が整数の形（`-` と数字だけ、9 けたまで）でなければ 400 と `{ "error": "a と b は整数です" }` |
 | `DELETE /items/:id` | 本文なしの 204 |
 
+| リクエスト | ステータスと本文 |
+| --- | --- |
+| `GET /add?a=-5&b=3` | 200 `{"sum":-2}` |
+| `GET /add?a=1.5&b=3`・`GET /add?a=1`（`b` が無い） | 400 `{"error":"a と b は整数です"}` |
+| `GET /nothing` | 404 `404 Not Found`（Hono の既定。書かなくてよい） |
+
 ```sh
 $ node --test hello-hono.test.mjs
 ℹ pass 6
 ℹ fail 0
 ```
 
-ヒント:
+ヒント1（使うもの）: 本文4節の `hono-try.mjs` と5.1節の `web-serve.mjs`、本文4節の後の表（`c.req.param`・`c.req.query`・`c.json`・`c.body`）、正規表現 `/^-?[0-9]{1,9}$/`。
 
-- 本文の `hono-try.mjs` と `web-serve.mjs` を合わせたものです。
-- パスの値は `c.req.param('name')`、クエリの値は `c.req.query('a')`（無ければ `undefined`）です。
-- 整数の形は、正規表現 `/^-?[0-9]{1,9}$/` で確かめてから `Number` にします。
-- JSON は `c.json(値, ステータス)`、本文なしは `c.body(null, 204)` で返します。作っていない URL には、Hono が 404 を返します。
+ヒント2（手順）:
+
+1. `const app = new Hono()` を作る
+2. `/hello/:name` は `c.json({ message: … })`
+3. `/add` は `c.req.query('a') ?? ''` で読み、2つとも正規表現に合わなければ `c.json({ error: … }, 400)`、合えば `Number` にして足す
+4. `DELETE /items/:id` は `c.body(null, 204)`
+5. `return app`
+
+ヒント3（骨組み）:
+
+```js
+import { Hono } from 'hono';
+
+const INT = /^-?[0-9]{1,9}$/;
+
+export function createHelloApp() {
+  const app = new Hono();
+  app.get('/hello/:name', (c) => c.json({ message: `こんにちは、${/* ? */} さん` }));
+  app.get('/add', (c) => {
+    const a = c.req.query('a') ?? '';
+    const b = c.req.query('b') ?? '';
+    if (!INT.test(a) || !INT.test(b)) return /* ? */;
+    return c.json({ sum: Number(a) + Number(b) });
+  });
+  app.delete('/items/:id', (c) => /* ? */);
+  return app;
+}
+```
 
 ### 問題3 Fastify の JSON Schema を書く `buildApp`
 
@@ -82,18 +144,60 @@ $ node --test hello-hono.test.mjs
   - ボディ: `text`（文字列、1〜140 文字、必須）と `pinned`（真偽値、無ければ `false`）だけ。ほかの項目は 400
   - ハンドラは `{ id: 1, text, pinned, owner: 'alice' }` を返す。でも応答に出るのは `id`・`text`・`pinned` だけにする（`owner` は出さない）
 
+| `POST /notes` のボディ | ステータスと本文 |
+| --- | --- |
+| `{"text":"牛乳"}` | 201 `{"id":1,"text":"牛乳","pinned":false}` |
+| `{"text":"a","pinned":true}` | 201 `{"id":1,"text":"a","pinned":true}` |
+| `{"text":""}`・`{}`・141 文字の `text` | 400（Fastify の `FST_ERR_VALIDATION`。本文は Fastify が作る） |
+| `{"text":"a","color":"red"}` | 400（`body must NOT have additional properties`） |
+
 ```sh
 $ node --test fastify-basic.test.mjs
 ℹ pass 6
 ℹ fail 0
 ```
 
-ヒント:
+ヒント1（使うもの）: 本文3.1節の `fastify-try.mjs` と、その後の2つの表（`minLength`・`maxLength`・`default`・`additionalProperties`・`schema.response`）。
 
-- 本文の `fastify-try.mjs` と同じ形です。`schema.body` に入力、`schema.response` の `201` に出力のスキーマを書きます。
-- 文字数は `minLength`・`maxLength`、既定の値は `default: false`、知らない項目を断るのは `additionalProperties: false` です。
-- 応答から `owner` を消すコードは書きません。出力のスキーマに `owner` を書かなければ、Fastify が出しません。
-- `{ "text": ["a"] }` を送ると、Fastify の既定の `coerceTypes` で `"a"` に変わって通ります（本文3.2節）。テストでは確かめていません。
+ヒント2（手順）:
+
+1. `Fastify({ ajv: { customOptions: { removeAdditional: false } } })` で作る（知らない項目を断る）
+2. `app.get('/ping', async () => ({ pong: true }))`
+3. `app.post('/notes', { schema: { body, response: { 201: … } } }, ハンドラ)` を書く。`body` は `text`（必須）と `pinned`（`default: false`）、`additionalProperties: false`
+4. `response` の 201 には `id`・`text`・`pinned` だけを書く（`owner` を書かない）
+5. ハンドラは `owner` も入ったオブジェクトを `reply.code(201).send(…)` する
+
+ヒント3（骨組み）:
+
+```js
+import Fastify from 'fastify';
+
+export function buildApp() {
+  const app = Fastify({ ajv: { customOptions: { removeAdditional: false } } });
+  app.get('/ping', async () => ({ pong: true }));
+  app.post(
+    '/notes',
+    {
+      schema: {
+        body: {
+          type: 'object',
+          properties: {
+            text: { type: 'string', minLength: 1, maxLength: 140 },
+            pinned: /* ? */,
+          },
+          required: ['text'],
+          additionalProperties: false,
+        },
+        response: {
+          201: { type: 'object', properties: { /* ? id・text・pinned */ }, required: ['id', 'text', 'pinned'] },
+        },
+      },
+    },
+    async (req, reply) => reply.code(201).send({ id: 1, text: req.body.text, pinned: req.body.pinned, owner: 'alice' }),
+  );
+  return app;
+}
+```
 
 ### 問題4 フレームワークを選ぶ（調べる問題）
 
@@ -105,6 +209,10 @@ $ node --test fastify-basic.test.mjs
 4. 20 人のチームで作る、大きな業務システムの API。人の入れ替わりが多く、書き方をそろえたい
 5. React の画面と同じリポジトリで、フォームの送り先を少しだけ作りたい（第9部）
 6. 10 年前からある Express のアプリに、新しい API を少し足したい
+
+ヒント1（使うもの）: 本文1節の地図、3〜8節の各フレームワークの特徴、10節「どう選ぶか」の表。
+
+ヒント2（手順）: それぞれについて、「どこで動かすか（Node.js か、Web 標準だけの場所か）」「入力と出力の形を厳しく決めたいか」「チームの大きさと書き方のそろえやすさ」「今あるコードとのつながり」の4つを考え、10節の表の行に当てはめます。
 
 ---
 
@@ -121,8 +229,51 @@ $ node --test fastify-basic.test.mjs
 
 テストは、サンプルと同じ「契約」のテスト（1〜7）に、PATCH と DELETE の確かめ（8〜12）を足したものです。POST と PATCH で同じ「JSON のボディを読む」処理が要るので、関数に出してみてください。
 
+サービスが投げるエラー（`NotFoundError` → 404、`ValidationError` → 422）は、ファイルにある `app.onError` が problem+json にします。ルートでは「`id` の形が違えば `NotFoundError` を投げる」「JSON でなければ 415・壊れていれば 400 を返す」だけを書きます。
+
+段階に分けて進められます。
+
+| 段階 | 作るもの | 確かめるテスト | 書く前の失敗 |
+| --- | --- | --- | --- |
+| 5-1 | `PATCH /tasks/:id` | `node --test --test-name-pattern='^(8\|9\|10\|11)\.' hono-tasks.test.mjs` | 4 個すべて |
+| 5-2 | `DELETE /tasks/:id` | `node --test --test-name-pattern='^12\.' hono-tasks.test.mjs` | 1 個 |
+
 ```sh
 $ node --test hono-tasks.test.mjs
+```
+
+ヒント1（使うもの）: ファイルの中の `POST /tasks`（JSON の読み方）と `GET /tasks/:id`（`parseId` と `NotFoundError`）、本文4節の後の表（`c.json`・`c.body(null, 204)`）。
+
+ヒント2（手順）:
+
+1. `POST` の中の「JSON か確かめて読む」部分を、`readJson(c)` という関数に出す。読めたら値を、読めなければ `send(c, 415)` か `send(c, 400)` の `Response` を返す
+2. `POST` では `const body = await readJson(c); if (body instanceof Response) return body;` にする
+3. `PATCH /tasks/:id`: `parseId` で id を読み（`null` なら `NotFoundError` を投げる）、`readJson(c)` でボディを読み、`c.json(service.update(id, body))`
+4. `DELETE /tasks/:id`: id を読み、`service.remove(id)` して `c.body(null, 204)`
+
+ヒント3（骨組み）:
+
+```js
+async function readJson(c) {
+  if (!isJson(c.req.header('content-type'))) return send(c, 415);
+  try {
+    return await c.req.json();
+  } catch {
+    return send(c, 400);
+  }
+}
+
+app.patch('/tasks/:id', async (c) => {
+  const id = parseId(c.req.param('id'));
+  if (id === null) throw new NotFoundError(`タスク ${c.req.param('id')} はありません`);
+  const body = await readJson(c);
+  if (body instanceof Response) return body;
+  return /* ? */;
+});
+
+app.delete('/tasks/:id', (c) => {
+  /* ? id を読む・無ければ NotFoundError・service.remove・204 */
+});
 ```
 
 ### 問題6 Fastify の JSON Schema で、入力と出力を決める
@@ -135,10 +286,66 @@ $ node --test hono-tasks.test.mjs
 - **ボディ**: `name`（1〜50 文字）と `email`（メールの形）だけ。どちらも必須。知らない項目（`role` など）は 422
 - **エラー**: スキーマに合わないとき（`err.validation`）、場所（`err.validationContext`）が `body` なら 422、`params` なら 404、ほかは 400
 
+| リクエスト | ステータス |
+| --- | --- |
+| `GET /users?limit=2` | 200。`items` の各ユーザーは `{ id, name }` だけ |
+| `GET /users?limit=100` | 200 |
+| `GET /users?limit=0`・`101`・`2e1`・`%2020`（`' 20'`）・`abc`・空・`limit=1&limit=2` | 400 |
+| `GET /users?page=2` | 400 |
+| `GET /users/abc`・`/users/0` | 404 |
+| `POST /users` `{"name":"carol","email":"carol@example.com"}` | 201 `{ id, name }` だけ |
+| `POST /users` に `"role":"admin"` を足したもの | 422（作らない） |
+| `POST /users` の `name` が無い・空・51 文字、`email` が `'carol'` | 422 |
+
+段階に分けて進められます。
+
+| 段階 | 作るもの | 確かめるテスト | 書く前の失敗 |
+| --- | --- | --- | --- |
+| 6-1 | 出力のスキーマ（`response`） | `node --test --test-name-pattern='^[12]\.' fastify-users.test.mjs` | 2 個すべて |
+| 6-2 | `querystring`・`params` と `setErrorHandler` | `node --test --test-name-pattern='^[345]\.' fastify-users.test.mjs` | 3 個中 2 個 |
+| 6-3 | `body` | `node --test --test-name-pattern='^[678]\.' fastify-users.test.mjs` | 3 個すべて |
+
 Fastify の既定の設定では、`type: 'integer'` は `' 20'` を 20 に変え（`coerceTypes`）、`additionalProperties: false` は知らない項目を黙って取り除きます（`removeAdditional`）。テストが通らないときは、本文 3.2節を見てください。
 
 ```sh
 $ node --test fastify-users.test.mjs
+```
+
+ヒント1（使うもの）: 本文3.1節の後の2つの表（`pattern`・`format: 'email'`・`querystring`・`params`・`setErrorHandler`）と、3.2節（`removeAdditional`・`coerceTypes`・`err.validationContext`）。
+
+ヒント2（手順）:
+
+1. `Fastify({ ajv: { customOptions: { removeAdditional: false } } })` にする
+2. 出すユーザーの形 `PublicUser`（`id`・`name` だけ）を作り、3つのルートの `response` に使う（一覧は `{ items: { type: 'array', items: PublicUser } }`）
+3. `querystring`: `limit` を `{ type: 'string', pattern: '^[1-9][0-9]?$|^100$' }` にし、`additionalProperties: false`
+4. `params`: `id` を `{ type: 'string', pattern: '^[1-9][0-9]{0,8}$' }`
+5. `body`: `name`（1〜50 文字）・`email`（`format: 'email'`）、`required` に2つ、`additionalProperties: false`
+6. `setErrorHandler` で、`err.validation` があれば `validationContext` で 422・404・400 に分ける
+
+ヒント3（骨組み）:
+
+```js
+const PublicUser = { type: 'object', properties: { id: { type: 'integer' }, name: { type: 'string' } }, required: ['id', 'name'] };
+
+app.get(
+  '/users',
+  {
+    schema: {
+      querystring: { type: 'object', properties: { limit: /* ? */ }, additionalProperties: false },
+      response: { 200: { type: 'object', properties: { items: { type: 'array', items: PublicUser } } } },
+    },
+  },
+  async (req) => ({ items: users.slice(0, Number(req.query.limit ?? 20)) }),
+);
+
+app.setErrorHandler((err, req, reply) => {
+  if (err.validation) {
+    const status = /* ? body → 422、params → 404、ほか → 400 */;
+    return reply.code(status).send({ error: 'invalid', where: err.validationContext });
+  }
+  if (err.statusCode >= 400 && err.statusCode < 500) return reply.code(err.statusCode).send({ error: err.code });
+  reply.code(500).send({ error: 'internal' });
+});
 ```
 
 ---
@@ -164,8 +371,67 @@ Hono や Next.js のハンドラは、Web 標準の `Request` を受け取って
 - HEAD のときは本文を送らない。本文が無い（204 など）ときは、そのまま終える
 - 客が途中で切ったら、本文を読むのをやめる（`ReadableStream` の `cancel` が呼ばれる）
 
+使う書き方は、本文5.3節の後の表にあります。テストは、ファイルにある `toNodeHandler(handle)`（2つの関数をつないで `node:http` のハンドラにするもの）でサーバを起動して確かめます。`toNodeHandler` は書き換えなくてよい関数です。
+
+段階に分けて進められます。
+
+| 段階 | 作るもの | 確かめるテスト | 書く前の失敗 |
+| --- | --- | --- | --- |
+| 7-1 | `toWebRequest` | `node --test --test-name-pattern='^[126]\.' web-adapter.test.mjs` | 3 個中 1 個 |
+| 7-2 | `sendWebResponse` | `node --test --test-name-pattern='^[3457]\.' web-adapter.test.mjs` | 4 個すべて |
+
 ```sh
 $ node --test web-adapter.test.mjs
+```
+
+ヒント1（使うもの）: 本文5.3節の表と、その後の書き方の表（`req.rawHeaders`・`Headers`・`getSetCookie`・`Readable.toWeb`・`Readable.fromWeb`・`pipe`・`AbortController`）、`req.socket.encrypted`、`res.once('close')`・`res.writableFinished`。
+
+ヒント2（手順）:
+
+1. `toWebRequest`: `req.socket.encrypted` で `https`・`http` を決め、`` new URL(req.url, `${protocol}://${host}`) `` を作る
+2. `rawHeaders` を2つずつ（名前・値）読んで `headers.append`
+3. `AbortController` を作り、`res.once('close', …)` で「`res.writableFinished` でないなら `abort()`」
+4. `new Request(url, { method, headers, body: GET・HEAD 以外なら Readable.toWeb(req), duplex: 'half', signal })`
+5. `sendWebResponse`: `Set-Cookie` 以外のヘッダをオブジェクトに入れ、`getSetCookie()` の配列を `set-cookie` に入れて `res.writeHead(status, statusText, headers)`
+6. 本文が無いか HEAD なら、`await response.body?.cancel()` して `res.end()`
+7. そうでなければ `Readable.fromWeb(response.body)` を `pipe(res)`。`res` が途中で閉じたら `body.destroy()`。終わるまで `await`
+
+ヒント3（骨組み）:
+
+```js
+export function toWebRequest(req, res) {
+  const protocol = req.socket.encrypted ? 'https' : 'http';
+  const url = new URL(req.url ?? '/', `${protocol}://${req.headers.host ?? 'localhost'}`);
+  const headers = new Headers();
+  for (let i = 0; i < req.rawHeaders.length; i += 2) /* ? */;
+  const ac = new AbortController();
+  res?.once('close', () => {
+    if (!res.writableFinished) ac.abort();
+  });
+  const hasBody = req.method !== 'GET' && req.method !== 'HEAD';
+  return new Request(url, { method: req.method, headers, body: hasBody ? Readable.toWeb(req) : undefined, duplex: 'half', signal: ac.signal });
+}
+
+export async function sendWebResponse(res, response, { method } = {}) {
+  const headers = {};
+  for (const [name, value] of response.headers) if (name !== 'set-cookie') headers[name] = value;
+  const cookies = response.headers.getSetCookie();
+  if (cookies.length > 0) /* ? */;
+  res.writeHead(response.status, response.statusText || undefined, headers);
+  if (!response.body || method === 'HEAD') {
+    await response.body?.cancel();
+    res.end();
+    return;
+  }
+  const body = Readable.fromWeb(response.body);
+  res.once('close', () => {
+    if (!res.writableFinished) body.destroy();
+  });
+  await new Promise((resolve) => {
+    body.on('error', () => res.destroy()).on('close', resolve);
+    /* ? */;
+  });
+}
 ```
 
 ### 問題8 Web 標準で動く小さなルーター
@@ -179,8 +445,78 @@ $ node --test web-adapter.test.mjs
 - ハンドラが投げたら 500。中の文は見せない
 - `router.use(async (request, next) => Response)` のミドルウェア。登録した順に動き、`await next()` で後ろを全部待てる（Koa と同じ形。第4部 第18章の `compose`）。`next` を呼ばずに `Response` を返せば、そこで止まる
 
+テストで登録するルート（`GET /tasks`・`POST /tasks`・`GET /tasks/:id`・`DELETE /tasks/:id`・`GET /files/:name`・`GET /boom`（投げる））に対して:
+
+| リクエスト | 結果 |
+| --- | --- |
+| `GET /tasks/7` | 200 `{"id":"7"}`（`params.id` は文字列） |
+| `PUT /tasks/7` | 405、`Allow: GET, HEAD, DELETE`（順番は問わない） |
+| `GET /nothing` | 404 |
+| `HEAD /tasks` | 200、本文は空 |
+| `GET /files/%E7%89%9B` | `params.name` は `'牛'` |
+| `GET /files/%zz` | 400 |
+| `GET /boom` | 500。本文に `DB の接続が切れた` を出さない |
+| ミドルウェア a・b（どちらも `await next()` の前後で記録） | 記録は `a1`・`b1`・`b2`・`a2` の順 |
+
+段階に分けて進められます。
+
+| 段階 | 作るもの | 確かめるテスト | 書く前の失敗 |
+| --- | --- | --- | --- |
+| 8-1 | 405 と `Allow` | `node --test --test-name-pattern='^[123]\.' web-router.test.mjs` | 3 個中 1 個 |
+| 8-2 | HEAD・`%xx`・500 | `node --test --test-name-pattern='^[456]\.' web-router.test.mjs` | 3 個すべて |
+| 8-3 | ミドルウェア | `node --test --test-name-pattern='^[78]\.' web-router.test.mjs` | 2 個すべて |
+
 ```sh
 $ node --test web-router.test.mjs
 ```
 
 考えてみてください: Express の `next()` は Promise を返さないので、`await next()` で後ろを待てませんでした（第24章 2.2節）。このルーターのミドルウェアで、かかった時間を `Server-Timing` ヘッダに入れるには、どう書けばよいでしょう。
+
+ヒント1（使うもの）: 本文5.3節の後の表（`URLPattern`・`decodeURIComponent`）、第4部 第18章の `compose`（玉ねぎのミドルウェア）、`Set`、`try` / `catch`。
+
+ヒント2（手順）:
+
+1. 選ぶ処理を `route(request, url)` に分ける。ルートを1つずつ見て、パスが合えば、そのメソッドを `allowed` の Set に足す（GET なら HEAD も）
+2. HEAD のリクエストは GET として探す。メソッドも合えば、`m.pathname.groups` の値を1つずつ `decodeURIComponent`（`URIError` なら 400）してハンドラを呼ぶ
+3. HEAD なら、`new Response(null, { status, headers })` で本文だけを捨てる
+4. 最後まで合わなければ、`allowed` があれば 405 と `Allow`、無ければ 404
+5. `use(mw)` は配列に足す。`fetch` では `dispatch(n)` を作り、`n` 番目のミドルウェアに `() => dispatch(n + 1)` を `next` として渡す。ミドルウェアが尽きたら `route` を呼ぶ
+6. 全体を `try` で囲み、投げたら 500 の決まった文
+
+ヒント3（骨組み）:
+
+```js
+async function fetch(request) {
+  const url = new URL(request.url);
+  try {
+    const dispatch = async (n) => {
+      if (n < middlewares.length) return middlewares[n](request, () => dispatch(n + 1));
+      return route(request, url);
+    };
+    return await dispatch(0);
+  } catch {
+    return new Response('Internal Server Error', { status: 500 });
+  }
+}
+
+async function route(request, url) {
+  const allowed = new Set();
+  for (const r of routes) {
+    const m = r.pattern.exec(url);
+    if (!m) continue;
+    allowed.add(r.method);
+    if (r.method === 'GET') allowed.add('HEAD');
+    const method = request.method === 'HEAD' ? 'GET' : request.method;
+    if (r.method !== method) continue;
+    const params = {};
+    for (const [k, v] of Object.entries(m.pathname.groups)) {
+      /* ? decodeURIComponent。URIError なら 400 */
+    }
+    const response = await r.handler(request, { params, url });
+    return request.method === 'HEAD' ? /* ? */ : response;
+  }
+  if (allowed.size > 0) return new Response('Method Not Allowed', { status: 405, headers: { Allow: [...allowed].join(', ') } });
+  return new Response('Not Found', { status: 404 });
+}
+```
+

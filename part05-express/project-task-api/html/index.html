@@ -111,6 +111,7 @@ $ cp $N/ch26-app-structure/solutions/task-service.mjs src/services/tasks.mjs
 <div class="fig" id="svc-run">
   <div class="fig-title">動かす: タスクの決まりを、サービスだけで試す</div>
   <p class="fig-note">完成例の <code>src/services/tasks.mjs</code>・<code>src/repositories/memory-tasks.mjs</code>・<code>src/errors.mjs</code> を前に入れて、そのまま動かします。サービスは HTTP を知らないので、ブラウザの中でも同じように動きます（3.4節）。HTTP では、<code>ValidationError</code> は 422、<code>ConflictError</code> は 409、<code>PreconditionFailedError</code> は 412 になります。出力は、同じコードを Node.js で動かしたものと同じです。</p>
+  <details class="lab-guide"><summary>使い方と、表示の読み方</summary><div class="inner"><p><b>使い方</b>: コードを書き換えてから「▶ 動かす」を押します。<code>attempt(名前, 関数)</code> は、関数を呼んで、成功なら <code>OK</code>、例外なら <code>NG</code> を1行出す、このページだけの小さな道具です。<code>service.create</code>・<code>service.update</code> の引数を変えて、どの決まりに当たるかを試します。</p><p><b>表示の読み方</b>: <code>OK 名前 → #id 題名 状態 v版</code> は成功して返ったタスク、<code>NG 名前 → エラーの名前 メッセージ</code> はサービスが投げたエラーです（HTTP ではエラーの名前で 422・409・412 に変わります）。<code>publish:</code> の行は、変更が SSE に流れる知らせで、成功したときだけ出ます。「何も変えない PATCH」は版が上がらず <code>publish</code> も出ません。</p><p><b>試してほしい例</b>: 「もう一度、版 1 のつもりで」の <code>expectedVersion: 1</code> を <code>2</code> に変えると、<code>NG … PreconditionFailedError</code> が <code>OK</code> に変わり、版が 3 になります（後の行の結果もずれます）。<code>dueDate</code> を <code>'2026-11-05'</code>（今日）にすると、過ぎた締め切りにはならず <code>OK</code> になります。</p></div></details>
   <div class="runner" data-name="service-try.mjs"><textarea aria-label="サービスを試すコード">// 時計は止めておく（2026-11-05 の朝。日本では 18 時）
 const service = createTaskService({
   repo: createMemoryTaskRepo(),
@@ -365,6 +366,126 @@ $ curl -si -X POST -H &#x27;Content-Type: application/json&#x27; -d &#x27;{&quot
 $ curl -si $B/1
 $ curl -si -X PATCH -H &#x27;Content-Type: application/json&#x27; -H &#x27;If-Match: &quot;1&quot;&#x27; -d &#x27;{&quot;status&quot;:&quot;doing&quot;}&#x27; $B/1
 $ curl -sN http://127.0.0.1:9360/api/events     # 別のターミナルで。-N はためずに表示する</pre>
+<h3 id="s3-7">3.7 段階ごとの仕様とヒント</h3>
+<p>4節の完成例のテスト（25 個）は、名前の頭に番号が付いています。3.2節の順番に合わせて、段階ごとに <code>--test-name-pattern</code> で選んで確かめられます。テストを <code>test/</code> にコピーした後（4節）、<code>~/dev/task-api</code> で次のように打ちます。</p>
+<pre class="code sh">$ node --test --test-name-pattern=&#x27;^(1|22|25)\.&#x27; test/api.test.mjs    # 段階1</pre>
+<p>まだ書いていない段階のテストは失敗してかまいません。段階ごとに、そのテストだけが通ることを目標にします。</p>
+<p>テストは1つのサーバを続けて使うので、前のテストで作ったタスクを後のテストが使うことがあります。テスト 15 は「タスクが7個以上ある」ことを前提に、段階2のテストが作ったタスクを使います。テスト 16 は、作業中（<code>doing</code>）と終わった（<code>done</code>）のタスクがあることを前提にするので、<code>PATCH</code> を作る段階4の後でないと通りません。そのため、段階3は段階2のテストと一緒に動かし、テスト 16 は段階4の後でまとめて確かめます（完成例で、表の数だけ通ることを確かめました）。</p>
+<div class="tbl"><table><tr><th>段階</th><th>作るもの</th><th>確かめるテストの名前（<code>--test-name-pattern</code>）</th><th>数</th></tr><tr><td>1</td><td>起動・設定・ログ・<code>/healthz</code>・ヘッダ</td><td><code>&#x27;^(1|22|25)\.&#x27;</code></td><td>3</td></tr><tr><td>2</td><td>作る・見る・形の間違い・405</td><td><code>&#x27;^([2-7]|13)\.&#x27;</code></td><td>7</td></tr><tr><td>3</td><td>一覧のクエリとカーソル</td><td><code>&#x27;^([2-7]|1[345])\.&#x27;</code>（段階2と一緒に）</td><td>9</td></tr><tr><td>4</td><td>ETag・<code>If-None-Match</code>・<code>If-Match</code>、変える・消す</td><td><code>&#x27;^([89]|1[012])\.&#x27;</code></td><td>5</td></tr><tr><td>3・4 の確かめ直し</td><td>テスト 16 を足して、段階2〜4をまとめて</td><td><code>&#x27;^([2-9]|1[0-6])\.&#x27;</code></td><td>15</td></tr><tr><td>5</td><td><code>Idempotency-Key</code></td><td><code>&#x27;^17\.&#x27;</code></td><td>1</td></tr><tr><td>6</td><td>SSE と止め方</td><td><code>&#x27;^(1[89]|20|24)\.&#x27;</code></td><td>4</td></tr><tr><td>7</td><td>CORS と書き換えの回数</td><td><code>&#x27;^(21|23)\.&#x27;</code></td><td>2</td></tr></table></div>
+<h4>段階1 起動・設定・ログ</h4>
+<div class="tbl"><table><tr><th>確かめること</th><th>期待</th></tr><tr><td><code>GET /healthz</code></td><td>200 <code>{&quot;status&quot;:&quot;ok&quot;}</code></td></tr><tr><td>どの応答にも</td><td><code>X-Content-Type-Options: nosniff</code>、<code>X-Request-Id</code>（送った <code>abc-123</code> はそのまま、<code>a b</code> は作り直す）</td></tr><tr><td><code>PORT=abc npm start</code>・<code>NODE_ENV=production</code>（<code>CURSOR_SECRET</code> 無し）</td><td>終了コード 1。ログに名前（<code>PORT</code>・<code>CURSOR_SECRET</code>）は出るが、値（<code>abc</code> など）は出ない</td></tr></table></div>
+<details class="hint"><summary>ヒント1（使うもの）</summary><div class="inner"><p>第26章 練習問題5の <code>loadConfig</code>（2.9節の表の名前を足す）、練習問題7の <code>requestLogger</code>、練習問題2の <code>/healthz</code>・<code>/readyz</code>、練習問題9の <code>server.mjs</code> の形。</p></div></details>
+<details class="hint"><summary>ヒント2（手順）</summary><div class="inner"><ol><li>第26章の <code>config.mjs</code> を <code>src/config.mjs</code> にコピーし、<code>PORT</code> の既定を 9360 にして、<code>CURSOR_SECRET</code>（32 文字以上、本番で必須、開発では <code>crypto.randomBytes(32).toString(&#x27;base64url&#x27;)</code> で作る）・<code>RATE_LIMIT_PER_MINUTE</code>・<code>MAX_DOING</code>・<code>SSE_HEARTBEAT_MS</code> を足す</li><li><code>src/app.mjs</code> に <code>createApp({ … })</code> を作り、3.5節の順番の 1〜3（ログ・ヘッダ・ヘルスチェック）と、最後の <code>notFound</code>・<code>problemHandler</code> を書く</li><li><code>src/server.mjs</code> で <code>loadConfig</code> → <code>pino</code> → <code>createApp</code> → <code>listen</code>。設定が間違っていたら、第26章 練習問題9と同じく JSON の1行を書いて終了コード 1</li></ol></div></details>
+<details class="hint"><summary>ヒント3（骨組み）</summary><div class="inner"><pre class="code js">// src/server.mjs
+let config;
+try {
+  config = loadConfig(process.env);
+} catch (e) {
+  console.error(JSON.stringify({ level: 60, msg: e.message }));
+  process.exit(1);
+}
+const logger = pino({ level: config.logLevel, redact: [&#x27;req.headers.authorization&#x27;, &#x27;req.headers.cookie&#x27;] });
+let ready = true;
+const app = createApp({ /* ? service・sse は段階2・6で足す */ logger, config, isReady: () =&gt; ready });
+const server = app.listen(config.port, config.host, () =&gt; logger.info({ port: config.port }, &#x27;listening&#x27;));</pre></div></details>
+<h4>段階2 作る・見る・形の間違い・405</h4>
+<div class="tbl"><table><tr><th>リクエスト</th><th>期待</th></tr><tr><td><code>POST /api/tasks</code> <code>{&quot;title&quot;:&quot;  牛乳 &quot;}</code></td><td>201、<code>Location: /api/tasks/1</code>、<code>ETag: &quot;1&quot;</code>、<code>title</code> は <code>牛乳</code>、<code>status</code> は <code>todo</code>、<code>version</code> は 1</td></tr><tr><td><code>Content-Type: text/plain</code>・壊れた JSON・17KB のボディ</td><td>415・400・413</td></tr><tr><td><code>{&quot;title&quot;:&quot;&quot;}</code>・<code>{&quot;title&quot;:&quot;a&quot;,&quot;id&quot;:5}</code>・<code>[]</code></td><td>422。<code>errors</code> に <code>{ &quot;pointer&quot;: &quot;#/title&quot;, … }</code> などの場所</td></tr><tr><td>同じ題名の、<code>done</code> でないタスクがある</td><td>409</td></tr><tr><td><code>GET /api/tasks/1</code>・<code>/api/tasks/99</code>・<code>/api/tasks/abc</code></td><td>200・404・404</td></tr><tr><td><code>PUT /api/tasks/1</code>・<code>DELETE /api/tasks</code></td><td>405、<code>Allow: GET, HEAD, PATCH, DELETE</code>・<code>Allow: GET, HEAD, POST</code></td></tr></table></div>
+<details class="hint"><summary>ヒント1（使うもの）</summary><div class="inner"><p>第26章 練習問題6のサービス・練習問題8のルートと <code>mapDomainErrors</code>、第25章 練習問題5の <code>problemHandler</code>・<code>notFound</code>、第23章の <code>resource</code>（405 と <code>Allow</code>）。</p></div></details>
+<details class="hint"><summary>ヒント2（手順）</summary><div class="inner"><ol><li>第26章の <code>memory-task-repo.mjs</code>・<code>task-service.mjs</code>・<code>tasks-routes.mjs</code>・<code>errors.mjs</code> を <code>src/</code> の3.1節の場所にコピーする</li><li><code>server.mjs</code> で <code>repo</code> → <code>service</code> を作り、<code>createApp</code> に渡す。<code>app.mjs</code> で <code>app.use(express.json({ limit: &#x27;16kb&#x27; }))</code> と <code>app.use(&#x27;/api/tasks&#x27;, createTasksRouter({ service }))</code>、エラーハンドラは <code>notFound</code> → <code>mapDomainErrors</code> → <code>problemHandler</code> の順</li><li>ルートの最後に <code>router.all(&#x27;/&#x27;, …)</code>・<code>router.all(&#x27;/:id&#x27;, …)</code> で 405 と <code>Allow</code> を返す</li><li>作ったときに <code>ETag</code> を付ける（<code>&quot;${task.version}&quot;</code>）</li></ol></div></details>
+<details class="hint"><summary>ヒント3（骨組み）</summary><div class="inner"><pre class="code js">const etagOf = (task) =&gt; `&quot;${task.version}&quot;`;
+const methodNotAllowed = (methods) =&gt; (req, res, next) =&gt;
+  next(new HttpProblem(405, { detail: `${req.method} は使えません`, headers: { Allow: methods.join(&#x27;, &#x27;) } }));
+
+router.post(&#x27;/&#x27;, requireJson, async (req, res) =&gt; {
+  const task = await service.create(CreateBody.parse(req.body));
+  res.status(201).location(`${req.baseUrl}/${task.id}`).set(&#x27;ETag&#x27;, /* ? */).json(task);
+});
+router.all(&#x27;/&#x27;, methodNotAllowed([&#x27;GET&#x27;, &#x27;HEAD&#x27;, &#x27;POST&#x27;]));
+router.all(&#x27;/:id&#x27;, methodNotAllowed(/* ? */));</pre></div></details>
+<h4>段階3 一覧のクエリとカーソル</h4>
+<div class="tbl"><table><tr><th>リクエスト</th><th>期待</th></tr><tr><td><code>GET /api/tasks?limit=2</code> で、5件あるとき</td><td><code>items</code> は2件、<code>nextCursor</code> は文字列。それを <code>cursor=</code> に入れて、最後まで重なりも抜けもなく読める。最後のページの <code>nextCursor</code> は <code>null</code></td></tr><tr><td><code>?limit=0</code>・<code>?limit=2e1</code>・<code>?page=2</code>・<code>?limit=1&amp;limit=2</code>・作り変えたカーソル</td><td>400。<code>errors</code> に <code>{ &quot;parameter&quot;: &quot;limit&quot;, … }</code> など</td></tr><tr><td><code>?status=todo,doing</code>・<code>?due_before=2026-12-01</code></td><td>絞り込む（締め切りの無いものは <code>due_before</code> で入らない）</td></tr><tr><td><code>?sort=dueDate</code></td><td>締め切りの早い順、締め切りの無いものは最後</td></tr></table></div>
+<details class="hint"><summary>ヒント1（使うもの）</summary><div class="inner"><p>第25章 練習問題6の <code>parseListQuery</code>・練習問題7の <code>paginate</code>、第22章の <code>signJson</code>（<code>lib/</code> にコピー）。</p></div></details>
+<details class="hint"><summary>ヒント2（手順）</summary><div class="inner"><ol><li><code>parseListQuery</code> を <code>src/routes/list-query.mjs</code> にコピーする</li><li>サービスの <code>list</code> に <code>statuses</code>・<code>dueBefore</code> の絞り込みを足す</li><li><code>paginate</code> を <code>src/lib/cursor.mjs</code> にコピーし、締め切りの <code>null</code> を「昇順でいちばん後ろ」にする比べ方を足す</li><li>ルートの <code>GET /</code> で、<code>parseListQuery</code> → <code>service.list</code> → <code>paginate</code>。<code>CursorError</code> は 400 の <code>{ parameter: &#x27;cursor&#x27; }</code> にする</li></ol></div></details>
+<details class="hint"><summary>ヒント3（骨組み）</summary><div class="inner"><pre class="code js">router.get(&#x27;/&#x27;, async (req, res) =&gt; {
+  const q = parseListQuery(req.query);
+  const items = await service.list({ statuses: q.status, dueBefore: q.dueBefore });
+  try {
+    res.json(paginate(items, { sort: q.sort, limit: q.limit, cursor: q.cursor, secret: cursorSecret }));
+  } catch (err) {
+    if (err instanceof CursorError) throw new HttpProblem(400, { errors: [{ parameter: &#x27;cursor&#x27;, detail: err.message }] });
+    throw err;
+  }
+});</pre></div></details>
+<h4>段階4 ETag と If-Match</h4>
+<div class="tbl"><table><tr><th>リクエスト</th><th>期待</th></tr><tr><td><code>GET /api/tasks/1</code>（<code>If-None-Match: &quot;1&quot;</code>）</td><td>304、本文なし</td></tr><tr><td><code>PATCH /api/tasks/1</code>（<code>If-Match</code> 無し）・（<code>If-Match: &quot;9&quot;</code>）・（<code>If-Match: W/&quot;1&quot;</code>）</td><td>428・412・412</td></tr><tr><td><code>PATCH /api/tasks/1</code>（<code>If-Match: &quot;1&quot;</code>、<code>{&quot;status&quot;:&quot;done&quot;}</code>）</td><td>200、<code>ETag: &quot;2&quot;</code>、<code>completedAt</code> が入る。その後の <code>{&quot;title&quot;:&quot;x&quot;}</code> は 409</td></tr><tr><td><code>doing</code> が 3 個あるときに 4 個目を <code>doing</code> に</td><td>409</td></tr><tr><td><code>DELETE /api/tasks/1</code>（<code>If-Match</code> が今のもの）</td><td>204。その後の <code>GET</code> は 404</td></tr></table></div>
+<details class="hint"><summary>ヒント1（使うもの）</summary><div class="inner"><p>第25章 練習問題8の <code>evaluatePreconditions</code>（<code>lib/</code> にコピー）、3.3節（版の確かめはデータの層で）。</p></div></details>
+<details class="hint"><summary>ヒント2（手順）</summary><div class="inner"><ol><li><code>expectedVersion(req, id)</code> を作る: <code>service.get(id)</code>（無ければ 404）→ <code>evaluatePreconditions({ …, requireIfMatch: true })</code> → 428・412 なら <code>HttpProblem</code>、通れば <code>task.version</code></li><li><code>PATCH</code>・<code>DELETE</code> は、<code>expectedVersion</code> を <code>service.update(id, body, { expectedVersion })</code>・<code>service.remove(id, { expectedVersion })</code> に渡す</li><li>サービスとデータの層に <code>expectedVersion</code> を通し、データの層で「今の版が同じときだけ変える」（3.3節）。違えば <code>PreconditionFailedError</code> → 412</li><li><code>GET /:id</code> で <code>If-None-Match</code> を確かめて 304</li></ol></div></details>
+<details class="hint"><summary>ヒント3（骨組み）</summary><div class="inner"><pre class="code js">async function expectedVersion(req, id) {
+  const task = await service.get(id);
+  const r = evaluatePreconditions({ method: req.method, ifMatch: req.get(&#x27;if-match&#x27;), ifNoneMatch: req.get(&#x27;if-none-match&#x27;), etag: etagOf(task), exists: true, requireIfMatch: true });
+  if (r === 428) throw new HttpProblem(428, { detail: &#x27;If-Match に、読んだときの ETag を入れて送ってください&#x27; });
+  if (r === 412) throw /* ? */;
+  return task.version;
+}</pre></div></details>
+<h4>段階5 Idempotency-Key</h4>
+<div class="tbl"><table><tr><th>リクエスト</th><th>期待</th></tr><tr><td>同じ <code>Idempotency-Key</code> と同じボディで <code>POST</code> を2回</td><td>2回とも 201 と同じ本文。2回目に <code>Idempotent-Replayed: true</code>。タスクは1つだけ</td></tr><tr><td>同じキーで別のボディ</td><td>422</td></tr><tr><td><code>Idempotency-Key: a b</code></td><td>400</td></tr></table></div>
+<details class="hint"><summary>ヒント1（使うもの）</summary><div class="inner"><p>本文 第25章 8.2節の表と <a href="../../ch25-rest-api-design/samples/idempotency-demo.mjs">samples/idempotency-demo.mjs</a>、<code>crypto.createHash(&#x27;sha256&#x27;)</code>。</p></div></details>
+<details class="hint"><summary>ヒント2（手順）</summary><div class="inner"><p><code>src/middleware/idempotency.mjs</code> に、キーごとに <code>{ hash, status, body, headers }</code> を覚える <code>Map</code> と、それを使うミドルウェアを作ります。キーの形を確かめ → 覚えていれば、ハッシュ（メソッド・URL・ボディ）が同じか比べて同じ応答を返す → 初めてなら「処理中」の印を置き、<code>res.json</code> を包んで、2xx の応答だけを覚えます。<code>POST /</code> のルートで <code>requireJson</code> の後にはさみます。</p></div></details>
+<details class="hint"><summary>ヒント3（骨組み）</summary><div class="inner"><pre class="code js">export function idempotency(store) {
+  return (req, res, next) =&gt; {
+    const key = req.get(&#x27;idempotency-key&#x27;);
+    if (key === undefined) return next();
+    if (!/^[A-Za-z0-9-]{8,64}$/.test(key)) return next(new HttpProblem(400, { detail: &#x27;Idempotency-Key の形が正しくありません&#x27; }));
+    const hash = crypto.createHash(&#x27;sha256&#x27;).update(`${req.method} ${req.originalUrl} ${JSON.stringify(req.body)}`).digest(&#x27;hex&#x27;);
+    const saved = store.get(key);
+    if (saved) {
+      if (saved.hash !== hash) return next(new HttpProblem(422, { detail: &#x27;同じキーで、別の中身が送られました&#x27; }));
+      if (saved.pending) return next(new HttpProblem(409));
+      return res.status(saved.status).set(saved.headers).set(&#x27;Idempotent-Replayed&#x27;, &#x27;true&#x27;).json(saved.body);
+    }
+    store.set(key, { hash, pending: true });
+    const json = res.json.bind(res);
+    res.json = (body) =&gt; {
+      /* ? 2xx なら status・body・Location・ETag を覚える。そうでなければ store.delete(key) */
+      return json(body);
+    };
+    next();
+  };
+}</pre></div></details>
+<h4>段階6 SSE と止め方</h4>
+<div class="tbl"><table><tr><th>確かめること</th><th>期待</th></tr><tr><td><code>GET /api/events</code> をつないだまま、作る・変える・消す</td><td><code>event: task.created</code>・<code>task.updated</code>・<code>task.deleted</code>、<code>data</code> はタスクの JSON、<code>id</code> は 1, 2, 3</td></tr><tr><td><code>Last-Event-ID: 1</code> でつなぎ直す</td><td>2 と 3 が先に届く。古すぎる id には <code>event: reset</code></td></tr><tr><td><code>SSE_HEARTBEAT_MS=50</code> のとき</td><td><code>: ping</code> が届く</td></tr><tr><td>SSE をつないだまま SIGTERM</td><td><code>event: shutdown</code> が届いて閉じ、すぐに終了コード 0</td></tr></table></div>
+<details class="hint"><summary>ヒント1（使うもの）</summary><div class="inner"><p>第27章 練習問題6の <code>createEventHub</code>・<code>sseRoute</code>、3.4節（サービスは <code>publish</code> だけを受け取る）、第26章 8節の止め方。</p></div></details>
+<details class="hint"><summary>ヒント2（手順）</summary><div class="inner"><ol><li><code>lib/</code> に <code>sse-format.mjs</code>・<code>event-hub.mjs</code> をコピーし、<code>sseRoute</code> につながっている <code>res</code> を覚える <code>Set</code> と、全員に <code>shutdown</code> を書いて閉じる <code>closeAll()</code> を足す</li><li>サービスに <code>publish</code> を渡し、作る・変える・消すの最後に <code>publish(&#x27;task.created&#x27;, task)</code> などを呼ぶ</li><li><code>server.mjs</code> で <code>hub</code> と <code>sse = sseRoute(hub, …)</code> を作り、<code>createApp</code> に渡す。<code>app.get(&#x27;/api/events&#x27;, sse)</code></li><li><code>shutdown</code> の中で、<code>server.close()</code> の前に <code>sse.closeAll()</code> を呼ぶ</li></ol></div></details>
+<details class="hint"><summary>ヒント3（骨組み）</summary><div class="inner"><pre class="code js">// lib/event-hub.mjs の sseRoute に足すもの
+const open = new Set();
+function handler(req, res) {
+  /* 第27章と同じ。最後に open.add(res)、close で open.delete(res) */
+}
+handler.closeAll = () =&gt; {
+  for (const res of open) res.end(formatEvent({ event: &#x27;shutdown&#x27;, data: &#x27;{&quot;reason&quot;:&quot;server is shutting down&quot;}&#x27; }));
+};
+
+// server.mjs の shutdown の中
+setTimeout(() =&gt; {
+  sse.closeAll();
+  server.close(() =&gt; {
+    /* ? */
+  });
+}, config.shutdownDelayMs);</pre></div></details>
+<h4>段階7 CORS と書き換えの回数</h4>
+<div class="tbl"><table><tr><th>確かめること</th><th>期待</th></tr><tr><td><code>CORS_ORIGINS=http://localhost:5173</code> で、<code>Origin: http://localhost:5173</code> の GET</td><td><code>Access-Control-Allow-Origin: http://localhost:5173</code>、<code>Access-Control-Expose-Headers</code> に <code>ETag</code></td></tr><tr><td><code>Origin: http://example.com</code></td><td><code>Access-Control-Allow-Origin</code> が付かない</td></tr><tr><td>プリフライト（<code>OPTIONS</code>、<code>Access-Control-Request-Headers: if-match</code>）</td><td>許すヘッダに <code>If-Match</code></td></tr><tr><td><code>RATE_LIMIT_PER_MINUTE=2</code> で <code>POST</code> を3回</td><td>3回目は 429 と <code>Retry-After</code>。その間も <code>GET</code> は 200</td></tr></table></div>
+<details class="hint"><summary>ヒント1（使うもの）</summary><div class="inner"><p>第24章の <code>cors</code> の表と練習問題5の <code>rateLimit</code>、3.5節の順番。</p></div></details>
+<details class="hint"><summary>ヒント2（手順）</summary><div class="inner"><p>3.5節の 2 に <code>cors({ origin: [...config.corsOrigins], allowedHeaders: [...], exposedHeaders: [...] })</code> を、4 に「GET・HEAD・OPTIONS 以外だけを数える」<code>rateLimit</code> を置きます。</p></div></details>
+<details class="hint"><summary>ヒント3（骨組み）</summary><div class="inner"><pre class="code js">app.use(cors({
+  origin: [...config.corsOrigins],
+  methods: [&#x27;GET&#x27;, &#x27;HEAD&#x27;, &#x27;POST&#x27;, &#x27;PATCH&#x27;, &#x27;DELETE&#x27;],
+  allowedHeaders: [&#x27;Content-Type&#x27;, &#x27;If-Match&#x27;, &#x27;If-None-Match&#x27;, &#x27;Idempotency-Key&#x27;, &#x27;Last-Event-ID&#x27;],
+  exposedHeaders: [/* ? ETag・Location など */],
+}));
+
+const SAFE_METHODS = new Set([&#x27;GET&#x27;, &#x27;HEAD&#x27;, &#x27;OPTIONS&#x27;]);
+const limiter = rateLimit({ windowMs: 60_000, limit: config.rateLimitPerMinute });
+app.use(&#x27;/api&#x27;, (req, res, next) =&gt; (SAFE_METHODS.has(req.method) ? next() : limiter(req, res, next)));</pre></div></details>
 <h2 id="s4" data-toc="4. 確かめ方">4. 確かめ方</h2>
 <p>完成例のテストをコピーして、自分の API に対して動かします。テストは、サーバを別のプロセスで起動し（<code>127.0.0.1:9361</code>、一部のテストは <code>9362</code>）、HTTP だけで確かめます。中の作りが完成例と違っていても、2節の要件を満たしていれば通ります。</p>
 <pre class="code sh">$ cp $N/project-task-api/solutions/test/api.test.mjs test/

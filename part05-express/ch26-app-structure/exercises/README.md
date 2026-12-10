@@ -19,7 +19,7 @@
 
 ## テストの使い方
 
-- 問題1〜3・5〜8: `○○.mjs` の「ここを書く」を埋め、`node --test ○○.test.mjs` ですべてのテストが通れば完成です。最初は、問題5が 10 個中 9 個、問題6が 12 個すべて、問題7が 8 個すべて、問題8が 10 個すべて失敗します。
+- 問題1〜3・5〜8: `○○.mjs` の「ここを書く」を埋め、`node --test ○○.test.mjs` ですべてのテストが通れば完成です。最初は、問題1・2・3が 6 個すべて、問題5が 10 個中 9 個、問題6が 12 個すべて、問題7が 8 個すべて、問題8が 10 個すべて失敗します。
 - 問題9は `bash check-server.sh` で確かめます（最初は 14 個中 10 個失敗。サーバを何回か起動するので、20 秒ほどかかります）。
 - 問題6・8のテストは、確かめるファイルと同じフォルダの `errors.mjs`（と `memory-task-repo.mjs`）を使います。この2つは書き換えなくてよいファイルです。
 - 問題8は、第25章 練習問題5の解答（`../../lib/problem.mjs` にコピーがあります）を使います。
@@ -36,17 +36,48 @@
 - **`readLogLevel(text)`**: 無ければ `'info'`。`fatal`・`error`・`warn`・`info`・`debug`・`trace` のどれかならそのまま。それ以外（大文字も）は `ok: false`
 - `error` の説明には、送られた値を入れない（名前と決まりだけ）
 
+| 呼び出し | 戻り値 |
+| --- | --- |
+| `readPort(undefined)` | `{ ok: true, value: 3000 }` |
+| `readPort('8080')`・`readPort('0')`・`readPort('65535')` | `{ ok: true, value: 8080 }`・`0`・`65535` |
+| `readPort('65536')`・`('abc')`・`(' 80')`・`('')` | `{ ok: false, error: 'PORT は 0〜65535 の整数です' }`（文は自由。値を入れない） |
+| `readLogLevel(undefined)` | `{ ok: true, value: 'info' }` |
+| `readLogLevel('debug')` | `{ ok: true, value: 'debug' }` |
+| `readLogLevel('DEBUG')`・`('loud')` | `{ ok: false, error: 'LOG_LEVEL は fatal・error・warn・info・debug・trace のどれかです' }` |
+
 ```sh
 $ node --test env-values.test.mjs
 ℹ pass 6
 ℹ fail 0
 ```
 
-ヒント:
+ヒント1（使うもの）: 正規表現の `test`（第11章10節）、`Number`、配列の `includes`。本文5.2節の `config-check.mjs` は同じことを zod で書いたものです。
 
-- `readPort` は、正規表現 `/^[0-9]{1,5}$/` で形を確かめてから `Number` にし、`65535` 以下かを見ます。
-- `readLogLevel` は、決まった値の配列を作り、`includes(text)` で入っているかを調べます。
-- 本文5節の `config-check.mjs` は、同じことを zod でまとめて書いています。問題5の `loadConfig` も zod で書きます。
+ヒント2（手順）:
+
+1. `readPort`: `undefined` なら 3000。`/^[0-9]{1,5}$/` に合わなければ `ok: false`
+2. `Number(text)` が 65535 より大きければ `ok: false`、それ以外は `ok: true`
+3. `readLogLevel`: 6つのレベルの配列を作り、`undefined` なら `'info'`、`includes(text)` なら `ok: true`
+
+ヒント3（骨組み）:
+
+```js
+const LEVELS = ['fatal', 'error', 'warn', 'info', 'debug', 'trace'];
+
+export function readPort(text) {
+  if (text === undefined) return { ok: true, value: 3000 };
+  if (!/* ? */.test(text)) return { ok: false, error: 'PORT は 0〜65535 の整数です' };
+  const port = Number(text);
+  if (/* ? */) return { ok: false, error: 'PORT は 0〜65535 の整数です' };
+  return { ok: true, value: port };
+}
+
+export function readLogLevel(text) {
+  if (text === undefined) return /* ? */;
+  if (!LEVELS.includes(text)) return { ok: false, error: `LOG_LEVEL は ${LEVELS.join('・')} のどれかです` };
+  return { ok: true, value: text };
+}
+```
 
 ### 問題2 ヘルスチェックの Router
 
@@ -59,6 +90,7 @@ $ node --test env-values.test.mjs
 
 - どちらも `Cache-Control: no-store` を付ける（途中のキャッシュに、古い答えを覚えさせない）
 - `isReady` は、**リクエストのたびに呼ぶ**（止める途中で `false` に変わるため）
+- `createHealthRouter` は `express.Router()` を作って返す（第24章）
 
 ```sh
 $ node --test health.test.mjs
@@ -66,10 +98,33 @@ $ node --test health.test.mjs
 ℹ fail 0
 ```
 
-ヒント:
+ヒント1（使うもの）: `express.Router()`（第24章）、本文8節の `graceful.mjs` の `/readyz`、`res.set`・`res.status`・`res.json`。
 
-- 本文8節の `graceful.mjs` の `/readyz` を、`isReady` を外から受け取る形にしたものです。
-- `res.set('Cache-Control', 'no-store').json(…)` のように続けて書けます。
+ヒント2（手順）:
+
+1. `const router = express.Router()` を作る
+2. `router.get('/healthz', …)` は `Cache-Control: no-store` を付けて `{ status: 'ok' }`
+3. `router.get('/readyz', …)` は、**ハンドラの中で** `isReady()` を呼び、`true` なら 200、`false` なら `res.status(503)`
+4. `return router`
+
+ヒント3（骨組み）:
+
+```js
+import express from 'express';
+
+export function createHealthRouter({ isReady }) {
+  const router = express.Router();
+  router.get('/healthz', (req, res) => {
+    res.set('Cache-Control', 'no-store').json({ status: 'ok' });
+  });
+  router.get('/readyz', (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    if (/* ? */) return res.json({ status: 'ready' });
+    /* ? */;
+  });
+  return router;
+}
+```
 
 ### 問題3 ログに書く URL の秘密を隠す `maskQuery`
 
@@ -86,16 +141,42 @@ maskQuery('/a?code=123&token=x', ['code']);            // → '/a?code=***&token
 - クエリが無ければ、そのまま返す
 - 結果は `URLSearchParams` で作り直した形でよい（`a%20b` は `a+b` になる）
 
+| 呼び出し | 戻り値 |
+| --- | --- |
+| `maskQuery('/x')` | `'/x'` |
+| `maskQuery('/a?TOKEN=1&token=2&b=a%20b')` | `'/a?TOKEN=***&token=***&b=a+b'` |
+
 ```sh
 $ node --test mask-url.test.mjs
 ℹ pass 6
 ℹ fail 0
 ```
 
-ヒント:
+ヒント1（使うもの）: `indexOf`・`slice`、`URLSearchParams`（`for … of` で `[名前, 値]`、`append`）、`toLowerCase`、テンプレート文字列。
 
-- `url.indexOf('?')` でパスとクエリに分けます。
-- `for (const [name, value] of new URLSearchParams(クエリ))` で、名前と値を順に取り出せます。新しい `URLSearchParams` に `append(name, 値)` で入れ直し、`` `${パス}?${新しいもの}` `` にします。
+ヒント2（手順）:
+
+1. `url.indexOf('?')` が -1 なら、そのまま返す
+2. `?` より後ろを `new URLSearchParams(…)` で読む
+3. 隠す名前を小文字にした配列を作る
+4. 空の `URLSearchParams` を作り、1つずつ `append(name, 隠すなら '***' / そうでなければ value)`
+5. `` `${url.slice(0, i)}?${out}` `` を返す
+
+ヒント3（骨組み）:
+
+```js
+export function maskQuery(url, names = ['token', 'password']) {
+  const i = url.indexOf('?');
+  if (i === -1) return url;
+  const params = new URLSearchParams(url.slice(i + 1));
+  const hide = names.map((n) => n.toLowerCase());
+  const out = new URLSearchParams();
+  for (const [name, value] of params) {
+    out.append(name, /* ? */);
+  }
+  return `${url.slice(0, i)}?${out}`;
+}
+```
 
 ### 問題4 1つのハンドラを、層に分けて考える（調べる問題）
 
@@ -107,6 +188,10 @@ $ node --test mask-url.test.mjs
 4. [11] のログには、問題が2つあります。何でしょう
 
 [layered/](../samples/layered/) と比べながら考えてもかまいません。
+
+ヒント1（使うもの）: 本文2節（1つのハンドラに全部書くと）、3節（3つの層の表）、6.3節（ログに書かないもの）、[layered/](../samples/layered/)。
+
+ヒント2（手順）: [1]〜[12] を1つずつ、「HTTP（`req`・`res`・ステータス）に触れているか」「`process.env` や `new Date()` を直接使っているか」「保存の仕方（配列・Map）を知っているか」で分けます。テストで困ることは、「時刻を決められない」「HTTP を通さないと試せない」「保存先を取り替えられない」の方向で考えます。
 
 ---
 
@@ -131,8 +216,83 @@ $ node --test mask-url.test.mjs
 - 間違いは、すべて集めてから `ConfigError` を投げる。`issues` は `[{ name, message }]`。**エラーの文と `issues` に、値そのものを書かない**
 - 返す設定は `Object.freeze` して、後から書き換えられないようにする（`corsOrigins` の配列も）
 
+| `env` | 結果 |
+| --- | --- |
+| `{}` | `{ env: 'development', host: '127.0.0.1', port: 3000, logLevel: 'info', corsOrigins: [], sessionSecret: undefined, shutdownDelayMs: 0, shutdownTimeoutMs: 10000 }` |
+| `{ NODE_ENV: 'test' }` | 上と同じで `env: 'test'`、`logLevel: 'silent'` |
+| `{ PORT: '8080', CORS_ORIGINS: 'http://localhost:5173, https://example.com' }` | `port: 8080`、`corsOrigins: ['http://localhost:5173', 'https://example.com']`（前後の空白は取る） |
+| `{ PORT: '', HOST: '' }` | `{}` と同じ（空は書かなかったのと同じ） |
+| `{ PORT: 'abc', CORS_ORIGINS: 'http://localhost:5173/' }` | `ConfigError`。`issues` は `[{ name: 'PORT', … }, { name: 'CORS_ORIGINS', … }]` |
+| `{ NODE_ENV: 'production' }` | `ConfigError`。`issues` は `[{ name: 'SESSION_SECRET', message: '本番では必須' }]` |
+| `{ SESSION_SECRET: 'dev-only-short' }` | `ConfigError`（32 文字より短い）。文にも `issues` にも `dev-only-short` を入れない |
+
+`message` の文は自由です（テストは `name` だけを見ます）。ひな形の `ConfigError` はそのまま使えます。
+
+段階に分けて進められます。
+
+| 段階 | 作るもの | 確かめるテスト | 書く前の失敗 |
+| --- | --- | --- | --- |
+| 5-1 | 既定の値と、`PORT` の形 | `node --test --test-name-pattern='^[1-3]\.' config.test.mjs` | 3 個すべて |
+| 5-2 | 間違いを集める・`SESSION_SECRET` | `node --test --test-name-pattern='^[4-6]\.' config.test.mjs` | 3 個すべて |
+| 5-3 | `CORS_ORIGINS`・空の文字列・`LOG_LEVEL` の既定・`freeze` | `node --test --test-name-pattern='^([7-9]\|10)\.' config.test.mjs` | 4 個中 3 個 |
+
 ```sh
 $ node --test config.test.mjs
+```
+
+ヒント1（使うもの）: 本文5.2節の `config-check.mjs`（`z.object`・`.regex`・`.transform`・`.pipe`・`.default`）、本文5.2節の後の表（`Object.fromEntries`・`.refine`・`new URL(s).origin`）、`Object.freeze`。
+
+ヒント2（手順）:
+
+1. 空の文字列の項目を取り除いた `input` を作る（`Object.fromEntries(Object.entries(env).filter(…))`）
+2. 「`min`〜`max` の整数」の zod を返す関数 `int(min, max)` を作る（正規表現 → `Number` → `.min().max()`）
+3. 表の8つの名前で `Env = z.object({ … })` を書く。`LOG_LEVEL` は `.optional()` にして、既定は後で決める。`CORS_ORIGINS` は `split(',')`・`trim`・空を除く → `z.array(z.string().refine(isOrigin, '…'))`
+4. `Env.safeParse(input)` の `issues` を `{ name: String(i.path[0]), message: i.message }` にする
+5. 成功していて `NODE_ENV` が `production` なのに `SESSION_SECRET` が無ければ、`issues` に足す
+6. `issues` があれば `throw new ConfigError(issues)`。無ければ返す名前に詰め替えて `Object.freeze`（`corsOrigins` も）
+
+ヒント3（骨組み）:
+
+```js
+import { z } from 'zod';
+
+const int = (min, max) =>
+  z.string().regex(/^[0-9]{1,9}$/, `${min}〜${max} の整数`).transform(Number).pipe(z.number().min(min).max(max));
+
+const isOrigin = (s) => {
+  try {
+    const u = new URL(s);
+    return (u.protocol === 'http:' || u.protocol === 'https:') && u.origin === s;
+  } catch {
+    return false;
+  }
+};
+
+const Env = z.object({
+  NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
+  HOST: z.string().min(1).default('127.0.0.1'),
+  PORT: int(0, 65535).default(3000),
+  LOG_LEVEL: z.enum([/* ? */]).optional(),
+  CORS_ORIGINS: z.string().transform((s) => s.split(',').map((x) => x.trim()).filter(Boolean)).pipe(/* ? */).default([]),
+  SESSION_SECRET: /* ? */,
+  SHUTDOWN_DELAY_MS: int(0, 60_000).default(0),
+  SHUTDOWN_TIMEOUT_MS: /* ? */,
+});
+
+export function loadConfig(env = process.env) {
+  const input = Object.fromEntries(Object.entries(env).filter(([, v]) => v !== undefined && v !== ''));
+  const r = Env.safeParse(input);
+  const issues = r.success ? [] : r.error.issues.map((i) => ({ name: String(i.path[0]), message: i.message }));
+  if (/* ? 本番で SESSION_SECRET が無い */) issues.push({ name: 'SESSION_SECRET', message: '本番では必須' });
+  if (issues.length > 0) throw new ConfigError(issues);
+  const e = r.data;
+  return Object.freeze({
+    env: e.NODE_ENV,
+    logLevel: e.LOG_LEVEL ?? (/* ? */),
+    corsOrigins: Object.freeze(e.CORS_ORIGINS),
+    /* ? 残りの名前 */
+  });
+}
 ```
 
 ### 問題6 サービスの層
@@ -148,11 +308,91 @@ $ node --test config.test.mjs
   - `dueDate` は、値が変わるときだけ確かめる（締め切りを過ぎたタスクでも、題名は変えられるように）
 - `get`・`update`・`remove` で無いものは `NotFoundError`。`list({ status })` は絞り込んで `id` の順
 
+投げるエラー（`errors.mjs` のクラス。文は自由です。テストはクラスと `field` を見ます）:
+
+| 場面 | エラー | `field` |
+| --- | --- | --- |
+| `title` が空白だけ・101 文字以上・文字列でない | `ValidationError` | `'title'` |
+| `dueDate` が `YYYY-MM-DD` でない・今日より前 | `ValidationError` | `'dueDate'` |
+| `status` が `todo`・`doing`・`done` 以外 | `ValidationError` | `'status'` |
+| 同じ題名の、`done` でないタスクがある | `ConflictError` | — |
+| `doing` が既に `maxDoing` 個 | `ConflictError` | — |
+| `done` のタスクの `title`・`dueDate` を変える（`status` も戻すなら変えてよい） | `ConflictError` | — |
+| `get`・`update`・`remove` の id が無い | `NotFoundError` | — |
+
+「今日」の例: `clock()` が `2026-11-04T20:00:00Z`（日本では 5 日の朝 5 時）なら、今日は `'2026-11-05'` です。`dueDate: '2026-11-04'` は `ValidationError`、`'2026-11-05'` は合格です。
+
+段階に分けて進められます。
+
+| 段階 | 作るもの | 確かめるテスト | 書く前の失敗 |
+| --- | --- | --- | --- |
+| 6-1 | `create`・`get`・`remove`（確かめ・同じ題名・無いもの） | `node --test --test-name-pattern='^[1-5]\.' task-service.test.mjs` | 5 個すべて |
+| 6-2 | `update` | `node --test --test-name-pattern='^([6-9]\|1[01])\.' task-service.test.mjs` | 6 個すべて |
+| 6-3 | `list` | `node --test --test-name-pattern='^12\.' task-service.test.mjs` | 1 個 |
+
 ```sh
 $ node --test task-service.test.mjs
 ```
 
 テストを読むと、`clock` に「進められる時計」を渡しています。本物の `new Date()` を使うと、このテストはどうなるでしょう（「今日」が毎日変わります）。
+
+ヒント1（使うもの）: 本文4.1節の `service-split.mjs`、本文4節の表の `Intl.DateTimeFormat('en-CA', …)`、`Object.hasOwn`（第19章）、配列の `filter`・`some`・`sort`、文字列の比べ方（`'2026-11-04' < '2026-11-05'` は `true`）。
+
+ヒント2（手順）:
+
+1. `today()` を作る: `clock()` を `timeZone` の `YYYY-MM-DD` にする
+2. 小さな確かめの関数を作る: `checkTitle`（`trim` して長さ）、`checkDueDate`（`null` は OK、形と `today()` より前か）、`checkUniqueTitle(title, exceptId)`（`repo.list()` の中に、別の id・`done` でない・同じ題名があるか）、`mustGet(id)`（無ければ `NotFoundError`）
+3. `create` は 3つの確かめの後、`clock().toISOString()` を `createdAt`・`updatedAt` にして `repo.insert`
+4. `update` は、変わる項目だけを `next` に集める。`done` のタスクの決まり → `title` → `dueDate`（値が変わるときだけ）→ `status`（値の確かめ、`doing` の数、`completedAt`）の順
+5. `next` が空なら `current` をそのまま返す。そうでなければ `updatedAt` と `version + 1` を足して `repo.update`
+6. `list` は `status` で `filter` して `sort((a, b) => a.id - b.id)`、`remove` は `mustGet` の後に `repo.remove`
+
+ヒント3（骨組み）:
+
+```js
+function dateIn(timeZone, date) {
+  return new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(date);
+}
+
+export function createTaskService({ repo, clock, maxDoing = 3, timeZone = 'Asia/Tokyo' }) {
+  const today = () => dateIn(timeZone, clock());
+  function checkTitle(title) {
+    const t = typeof title === 'string' ? title.trim() : '';
+    if (/* ? */) throw new ValidationError('title は 1〜100 文字です', 'title');
+    return t;
+  }
+  function checkDueDate(dueDate) {
+    if (dueDate === null || dueDate === undefined) return null;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(dueDate)) throw new ValidationError('dueDate は YYYY-MM-DD です', 'dueDate');
+    if (/* ? */) throw new ValidationError('締め切りが過ぎています', 'dueDate');
+    return dueDate;
+  }
+  async function checkUniqueTitle(title, exceptId) {
+    const all = await repo.list();
+    if (all.some((x) => /* ? */)) throw new ConflictError('同じ題名の、終わっていないタスクがあります');
+  }
+  async function mustGet(id) {
+    const task = await repo.get(id);
+    if (!task) throw new NotFoundError(`タスク ${id} はありません`);
+    return task;
+  }
+  return {
+    get: mustGet,
+    async update(id, changes = {}) {
+      const current = await mustGet(id);
+      const next = {};
+      const has = (k) => Object.hasOwn(changes, k);
+      if (current.status === 'done' && (has('title') || has('dueDate')) && !(has('status') && changes.status !== 'done')) {
+        throw new ConflictError('完了したタスクは変えられません。先に status を戻してください');
+      }
+      /* ? title・dueDate・status を next に */
+      if (Object.keys(next).length === 0) return current;
+      return repo.update(id, { ...next, updatedAt: clock().toISOString(), version: current.version + 1 });
+    },
+    /* ? list・create・remove */
+  };
+}
+```
 
 ---
 
@@ -170,8 +410,67 @@ $ node --test task-service.test.mjs
   - `ms` は `now()` の差を四捨五入したもの
   - 5xx と `aborted` は `error`、4xx は `warn`、それ以外は `info` で書く
 
+| `redactUrl(…)` | 戻り値 |
+| --- | --- |
+| `'/a'` | `'/a'` |
+| `'/reset?token=abc&x=1'` | `'/reset?token=[redacted]&x=1'`（`[` `]` はエンコードしない） |
+| `'/a?Code=1&code=2&keyx=3'` | `'/a?Code=[redacted]&code=[redacted]&keyx=3'`（`keyx` は完全に同じ名前ではない） |
+
+書くログの例（テストの偽のロガーで、`/hello` に 200 を返し、`now()` が 0 → 12.4 と進んだとき）: レベル `info`、項目 `{ method: 'GET', url: '/hello', status: 200, ms: 12 }`、文 `'request'`、子のロガーの bindings に `reqId`。
+
+段階に分けて進められます。
+
+| 段階 | 作るもの | 確かめるテスト | 書く前の失敗 |
+| --- | --- | --- | --- |
+| 7-1 | id・子のロガー・応答の後に1行 | `node --test --test-name-pattern='^[1-4]\.' request-logger.test.mjs` | 4 個すべて |
+| 7-2 | レベルと `aborted` | `node --test --test-name-pattern='^[56]\.' request-logger.test.mjs` | 2 個すべて |
+| 7-3 | `redactUrl` | `node --test --test-name-pattern='^[78]\.' request-logger.test.mjs` | 2 個すべて |
+
 ```sh
 $ node --test request-logger.test.mjs
+```
+
+ヒント1（使うもの）: 本文6.2節の `pino-log.mjs`（`logger.child`・`res.once('close')`）、`res.writableFinished`（最後まで送れたか。第24章 4.1節）、`URLSearchParams` の `keys`・`set`、`new Set`、`replaceAll`。
+
+ヒント2（手順）:
+
+1. `redactUrl`: `?` が無ければそのまま。あれば `URLSearchParams` で読み、`new Set(params.keys())` の名前ごとに、小文字にして秘密の名前なら `params.set(name, '[redacted]')`
+2. `params.toString()` は `[` `]` を `%5B` `%5D` にするので、`replaceAll('%5Bredacted%5D', '[redacted]')` で戻す
+3. `requestLogger` のミドルウェア: `const start = now()`、`X-Request-Id` を `/^[A-Za-z0-9._-]{1,64}$/` で確かめて `req.id`、`res.setHeader('X-Request-Id', req.id)`、`req.log = logger.child({ reqId: req.id })`
+4. `res.once('close', …)` の中で、`res.writableFinished ? res.statusCode : 'aborted'` を `status` にし、レベルを決めて `req.log[level]({ … }, 'request')`
+5. 最後に `next()`
+
+ヒント3（骨組み）:
+
+```js
+const ID_RE = /^[A-Za-z0-9._-]{1,64}$/;
+const SECRET_QUERY = new Set(['token', 'password', 'secret', 'code', 'key']);
+
+export function redactUrl(originalUrl) {
+  const q = originalUrl.indexOf('?');
+  if (q === -1) return originalUrl;
+  const params = new URLSearchParams(originalUrl.slice(q + 1));
+  for (const name of new Set(params.keys())) {
+    if (/* ? */) params.set(name, '[redacted]');
+  }
+  return `${originalUrl.slice(0, q)}?${params.toString().replaceAll('%5Bredacted%5D', '[redacted]')}`;
+}
+
+export function requestLogger({ logger, now = () => performance.now(), genId = () => crypto.randomUUID() }) {
+  return (req, res, next) => {
+    const start = now();
+    const given = req.get('x-request-id');
+    req.id = /* ? */;
+    res.setHeader('X-Request-Id', req.id);
+    req.log = logger.child({ reqId: req.id });
+    res.once('close', () => {
+      const status = res.writableFinished ? res.statusCode : 'aborted';
+      const level = /* ? error・warn・info */;
+      req.log[level]({ method: req.method, url: redactUrl(req.originalUrl), status, ms: Math.round(now() - start) }, 'request');
+    });
+    next();
+  };
+}
 ```
 
 ### 問題8 ルートの層と、エラーの読み替え
@@ -188,13 +487,71 @@ $ node --test request-logger.test.mjs
 
 - ルートで確かめるのは**形だけ**（型、知らない項目、`status` の値、`id` が正の整数か）。長さや締め切りなどの決まりは、サービスに任せる（同じことを2か所に書かない）
 - 形の間違いは、サービスを呼ばずに 400（クエリ）・404（`id`）・415（JSON でない）・422（ボディ）
+- ボディの形: `POST` は `{ title: 文字列, dueDate?: 文字列か null }`、`PATCH` は `{ title?: 文字列, status?: 文字列, dueDate?: 文字列か null }`。ほかの項目は 422。`id` は `/^[1-9][0-9]{0,8}$/` の形だけ（`0`・`01`・`abc` は 404）
 - `mapDomainErrors()` は、サービスのエラーを `HttpProblem` に読み替えるエラーハンドラ。`NotFoundError` は 404、`ConflictError` は 409（`detail` はサービスの文）、`ValidationError` は 422 で `errors: [{ pointer: '#/' + field, detail }]`。ほかのエラーは、そのまま `next(err)`
+
+段階に分けて進められます。
+
+| 段階 | 作るもの | 確かめるテスト | 書く前の失敗 |
+| --- | --- | --- | --- |
+| 8-1 | 一覧・1件・作る | `node --test --test-name-pattern='^[1-3]\.' tasks-routes.test.mjs` | 3 個すべて |
+| 8-2 | 形の確かめ・415・変える・消す | `node --test --test-name-pattern='^[4-8]\.' tasks-routes.test.mjs` | 5 個すべて |
+| 8-3 | `mapDomainErrors` | `node --test --test-name-pattern='^(9\|10)\.' tasks-routes.test.mjs` | 2 個すべて |
 
 ```sh
 $ node --test tasks-routes.test.mjs
 ```
 
 考えてみてください: サービスの `ValidationError` を、なぜサービスの中で `HttpProblem(422)` にしないのでしょう。問題4の3番（CSV を読み込むコマンド）を思い出してください。
+
+ヒント1（使うもの）: 第25章の `HttpProblem`・練習問題6の `strictObject` と `issue.keys`、第24章 練習問題2の `requireJson`（`req.is`）、`req.baseUrl`（第24章）、`res.location`・`res.sendStatus`（第25章 4.1節）。
+
+ヒント2（手順）:
+
+1. zod で形を書く: `Id`（`/^[1-9][0-9]{0,8}$/` → `Number`）、`ListQuery`（`strictObject` で `status` だけ）、`CreateBody`・`UpdateBody`（`strictObject`。中身は `z.string()` などの型だけ）
+2. `parseId(req)`: `Id.safeParse(req.params.id)` が失敗なら `HttpProblem(404)` を投げる
+3. 一覧: `ListQuery.safeParse(req.query)` が失敗なら `HttpProblem(400, { errors })`。成功なら `service.list(q.data)`
+4. 作る・変える: `requireJson` をはさみ、`CreateBody.parse(req.body)`（`ZodError` は後ろの `problemHandler` が 422 にする）。作ったら `res.status(201).location(`${req.baseUrl}/${task.id}`)`
+5. `mapDomainErrors()`: `instanceof` で3つのクラスを見分け、`next(new HttpProblem(…))`。知らないものは `next(err)`
+
+ヒント3（骨組み）:
+
+```js
+const Id = z.string().regex(/^[1-9][0-9]{0,8}$/).transform(Number);
+const ListQuery = z.strictObject({ status: z.enum(['todo', 'doing', 'done']).optional() });
+const CreateBody = z.strictObject({ title: z.string(), dueDate: z.string().nullable().optional() });
+const UpdateBody = z.strictObject({ /* ? */ });
+
+function parseId(req) {
+  const r = Id.safeParse(req.params.id);
+  if (!r.success) throw new HttpProblem(404, { detail: `タスク ${req.params.id} はありません` });
+  return r.data;
+}
+
+export function createTasksRouter({ service }) {
+  const router = express.Router();
+  router.get('/', async (req, res) => {
+    const q = ListQuery.safeParse(req.query);
+    if (!q.success) throw new HttpProblem(400, { errors: q.error.issues.map((i) => ({ parameter: String(i.path[0] ?? i.keys?.[0] ?? ''), detail: i.message })) });
+    res.json({ items: await service.list(q.data) });
+  });
+  router.post('/', requireJson, async (req, res) => {
+    const task = await service.create(CreateBody.parse(req.body));
+    /* ? 201 と Location */
+  });
+  /* ? GET /:id・PATCH /:id・DELETE /:id */
+  return router;
+}
+
+export function mapDomainErrors() {
+  return (err, req, res, next) => {
+    if (err instanceof NotFoundError) return next(new HttpProblem(404, { detail: err.message }));
+    if (err instanceof ConflictError) return /* ? */;
+    if (err instanceof ValidationError) return next(new HttpProblem(422, { errors: [{ pointer: `#/${err.field}`, detail: err.message }] }));
+    next(err);
+  };
+}
+```
 
 ### 問題9 設定・ログ・止め方のバグを直す
 
@@ -212,4 +569,60 @@ $ node --test tasks-routes.test.mjs
 $ bash check-server.sh
 ```
 
+| 失敗する確認 | 直す場所（`buggy-server.mjs`） |
+| --- | --- |
+| 1〜3 | 先頭の `Number(process.env.PORT) \|\| 3000`・`\|\| 'secret'`（問題5の `loadConfig` に替え、失敗したら終了コード 1） |
+| 7〜9 | `console.log(…, JSON.stringify(req.headers))` のミドルウェア（pino と問題7の `requestLogger` に替える） |
+| 10 | `/readyz`（止める途中でも 200 のまま） |
+| 11・13 | `process.on('SIGTERM', …)` の `process.exit(0)` |
+| 14 | 時間切れのタイマーが無い |
+
 確認11を特によく見てください。`process.exit(0)` で止めると、ちょうど処理していたリクエストは、どうなるでしょう。PaaS や Docker は、新しい版を出すたびに古いプロセスへ `SIGTERM` を送ります（第12部 第61〜62章）。
+
+ヒント1（使うもの）: 問題5の `loadConfig`、問題7の `requestLogger`、pino の `redact`（本文6.1・6.3節）、本文8節の `graceful.mjs` と `shutdown` の手順。
+
+ヒント2（手順）:
+
+1. 先頭で `loadConfig(process.env)` を `try` で呼び、失敗したら `console.error(JSON.stringify({ level: 60, msg: e.message }))` と `process.exit(1)`（`e.message` には名前だけが入る）
+2. `pino({ level: config.logLevel, redact: { paths: ['req.headers.authorization', 'req.headers.cookie'], censor: '[redacted]' } })` を作り、`console.log` のミドルウェアを `requestLogger({ logger })` に替える
+3. `let ready = true` を作り、`/readyz` は `ready` でなければ 503
+4. `const server = app.listen(…)` で `server` を取っておき、`shutdown(signal)` を書く: `ready = false` → 時間切れのタイマー（`unref`）→ `SHUTDOWN_DELAY_MS` 後に `server.close(…)` で `process.exitCode = 0`
+5. `process.on('SIGTERM', …)` から `process.exit(0)` を消し、`shutdown` を呼ぶ
+
+ヒント3（骨組み）:
+
+```js
+import pino from 'pino';
+import { loadConfig } from '../solutions/config.mjs';
+import { requestLogger } from '../solutions/request-logger.mjs';
+
+let config;
+try {
+  config = loadConfig(process.env);
+} catch (e) {
+  console.error(JSON.stringify({ level: 60, msg: e.message }));
+  process.exit(1);
+}
+const logger = pino({ level: config.logLevel, redact: { paths: ['req.headers.authorization', 'req.headers.cookie'], censor: '[redacted]' } });
+
+let ready = true;
+app.use(requestLogger({ logger }));
+app.get('/readyz', (req, res) => (ready ? res.json({ status: 'ready' }) : /* ? */));
+
+const server = app.listen(config.port, config.host, () => logger.info({ port: server.address().port }, 'listening'));
+
+let stopping = false;
+function shutdown(signal) {
+  if (stopping) return;
+  stopping = true;
+  ready = false;
+  setTimeout(() => process.exit(1), /* ? */).unref();
+  setTimeout(() => {
+    server.close(() => {
+      /* ? */
+    });
+  }, config.shutdownDelayMs);
+}
+process.on('SIGTERM', () => shutdown('SIGTERM'));
+```
+

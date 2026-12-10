@@ -148,7 +148,7 @@ function parseEventStream(text) {
   function draw() {
     const e = {};
     if (f('sse-event').value !== '') e.event = f('sse-event').value;
-    e.data = f('sse-data').value;
+    if (f('sse-data').value !== '') e.data = f('sse-data').value; // 空なら data の行を書かない
     if (f('sse-id').value !== '') e.id = f('sse-id').value;
     let text;
     try {

@@ -141,6 +141,21 @@ ETag: W/"2b-8U4nKxxhvOraYVei0Nz9wlWdPXI"
 {"message":"こんにちは、aliceさん"}
 ```
 
+**なぜこの出力になるか**:
+
+- `typeof app = function`: `express()` が返すアプリは、`(req, res) => …` の形の**関数**です。だから第17章の `http.createServer(handler)` にそのまま渡せます（2.2節）。
+- `/hello/alice` の `alice` が `:name` にあてはまり、`req.params.name` が `'alice'` になりました。
+- `res.json` が、オブジェクトを JSON の文字にし、`Content-Type: application/json; charset=utf-8` と、バイト数の `Content-Length: 43` を付けました（日本語は1文字3バイト）。`ETag` は本文から計算した印です（4.1節）。
+
+| 書き方 | 何をするか | 例 → 結果 |
+| --- | --- | --- |
+| `express()` | アプリ（リクエストを受け取る関数）を作る | `const app = express()` |
+| `app.get(パス, (req, res) => { … })` | GET でそのパスに来たときの処理を登録する。`post`・`patch`・`delete` も同じ形 | `app.get('/hello/:name', …)` |
+| `req.params.名前` | パスの `:名前` の所に来た文字列 | `/hello/alice` → `'alice'` |
+| `res.json(値)` | 値を JSON にして返す（200） | `{"message":"…"}` |
+| `app.disable('x-powered-by')` | 設定を切る（2.2節） | `X-Powered-By` が付かない |
+| `app.listen(ポート, ホスト, () => …)` | 待ち始める。待ち始めたら関数が呼ばれる | |
+
 - `express()` でアプリを作り、`app.get(パス, ハンドラ)` でルートを登録します。`:name` の所が `req.params.name` に入ります。
 - `res.json(値)` は、値を JSON にして、Content-Type と Content-Length も付けて返します。`ETag` も自動で付きます（4.1節）。
 - `app.disable('x-powered-by')` が何をしているかは、次の 2.2節で説明します。
@@ -181,6 +196,12 @@ $ curl -s http://127.0.0.1:9301/archive
 $ curl -s http://127.0.0.1:9301/archive/2026
 {"route":"GET /archive{/:year}","params":{"year":"2026"}}
 ```
+
+**なぜこの出力になるか**:
+
+- `/tasks/42`: `/tasks/stats` には合わず、次の `/tasks/:id` に合ったので、`id` が `'42'`（文字列）です。
+- `/files/docs/guide.txt`: `*path` は残り全部なので、`docs` と `guide.txt` の2つが、`/` で分けた配列で入りました。
+- `/archive`: `{/:year}` は無くてもよいので合い、`year` は入りません（`params` は `{}`）。`/archive/2026` では `year` が `'2026'` です。
 
 | 書き方 | 意味 | 第18章 |
 | --- | --- | --- |
@@ -257,6 +278,21 @@ $ curl -si http://127.0.0.1:9307/tasks/9 | head -1
 HTTP/1.1 404 Not Found
 ```
 
+**なぜこの出力になるか**:
+
+- 1つ目: `?tag=a&tag=node` で `req.query.tag` は `['a', 'node']`。`tags.some((x) => t.tags.includes(x))` は「タスクのタグに、探すタグのどれか1つでも入っているか」なので、`node` を持つ id 2 だけが残りました（`a` を持つタスクはありません）。
+- 2つ目: `/tasks/stats` は、`/tasks/:id` より先に登録したルートで答えました。
+- 3つ目: `req.params.id` は `'2'`。`Number('2')` は `2` なので、id 2 のタスクです。
+- 4つ目: id 9 のタスクは無いので、`find` が `undefined` を返し、404 にしました。
+
+| 書き方 | 何をするか | 例 → 結果 |
+| --- | --- | --- |
+| `req.query.名前` | クエリの値。無ければ `undefined`、1つなら文字列、2つ以上なら配列 | `?tag=a` → `'a'`、`?tag=a&tag=b` → `['a', 'b']` |
+| `条件 ? A : B` を2つ重ねる | 無ければ `[]`、配列ならそのまま、文字列なら `[文字列]` | |
+| `arr.some((x) => …)` | 1つでも条件に合えば `true`（第3部 第11章7.1節） | `['a', 'node'].some((x) => ['node'].includes(x))` → `true` |
+| `res.status(404).json(値)` | ステータスを決めてから返す。`status` は `res` を返すので続けて書ける | 404 と JSON |
+| `return res.…` | 返したら、ここで関数を終える（4.2節） | |
+
 - サーバのターミナルに `req.query = [Object: null prototype] { tag: [ 'a', 'node' ] }` と出ます。`?tag=a&tag=node` で配列になりました。`[Object: null prototype]` は、プロトタイプの無いオブジェクトという印です（`__proto__` のような名前でも、ただのキーになります）。
 - `Array.isArray(tag) ? tag : [tag]` で、文字列のときも配列のときも、配列にそろえています。
 - `/tasks/stats` を `/tasks/:id` より先に書いたので、`stats` は `:id` になりません（3.4節）。
@@ -275,6 +311,12 @@ $ curl -si -X OPTIONS http://127.0.0.1:9301/tasks | tr -d '\r' | grep -E '^(HTTP
 HTTP/1.1 200 OK
 Allow: GET, HEAD, POST
 ```
+
+**なぜこの出力になるか**:
+
+- `DELETE /tasks`: `/tasks` のルートは GET（と POST）しかありません。Express は「パスは合うがメソッドが違う」を区別せず、どのルートにも合わなかったものとして 404 にします。
+- `/TASKS/`: Express は既定で、大文字・小文字と、最後の `/` を区別しないので、`/tasks` のルートが答えました。
+- `OPTIONS /tasks`: Express は、そのパスに登録されたメソッドを集めて `Allow` を作り、200 で返します。GET があるので HEAD も入ります。
 
 | リクエスト | 第18章の Router | Express（既定） |
 | --- | --- | --- |
@@ -339,6 +381,11 @@ Content-Type: application/json; charset=utf-8
 404
 ```
 
+**なぜこの出力になるか**:
+
+- `/send/text` は `res.send('…文字列…')` なので、Express は「文字列は HTML」とみなして `text/html` を付けました。
+- `/send/number` は `res.send(404)` です。Express 5 では数も「JSON にする値」なので、ステータスは 200 のまま、本文が `404` になりました。
+
 - 文字列は `text/html`、オブジェクトと配列は JSON、Buffer は `application/octet-stream` です。利用者の入力を文字列のまま `res.send` すると、HTML として表示されます（第21章の XSS の注意がそのままあてはまります）
 - **`res.send(数)` は、数の JSON を 200 で返します**。Express 4 では「ステータスコード」の意味だったので、古い記事を写すとこの間違いになります（練習問題4・9）。ステータスは `res.status()` か `res.sendStatus()` で決めます
 - `res.send` と `res.json` は、本文から **ETag**（弱い ETag）を自動で付け、`If-None-Match` が同じなら 304 を返します（第2部 第7章、第19章 5節）。本文を作る手間は省けませんが、送る量は減ります
@@ -401,6 +448,13 @@ $ curl -s -d 'title=牛乳&tag=a&tag=b' http://127.0.0.1:9303/form
 {"body":{"title":"牛乳","tag":["a","b"]}}
 ```
 
+**なぜこの出力になるか**:
+
+- 1つ目: Content-Type が JSON なので、`express.json()` が読んで `req.body` に入れました（`type` は `object`）。
+- 2つ目: 中身は同じ JSON の形でも、Content-Type が `text/plain` なので、`express.json()` は何もしません。`req.body` は `undefined` のままです（`body` は `null` と表示しています）。
+- 3つ目: `{"title":` は JSON として読めないので、`express.json()` が 400 のエラーにしました。
+- 4つ目: `curl -d` は Content-Type を `application/x-www-form-urlencoded` にします。`express.urlencoded()` が読み、同じ名前の `tag` は配列になりました。
+
 | 場面 | 第20章の `readJson` | `express.json()` |
 | --- | --- | --- |
 | 正しい JSON | オブジェクトを返す | `req.body` に入れる |
@@ -457,6 +511,20 @@ $ curl -s -H 'Content-Type: application/json' -d '{"title":1}' http://127.0.0.1:
 {"error":"title は 1〜100 文字で書いてください"}
 ```
 
+**なぜこの出力になるか**:
+
+- 1つ目: JSON なので `req.body` は `{ title: ' 牛乳 ' }`。`trim()` で前後の空白を取った `牛乳` で作り、201 と `Location: /tasks/1` を返しました。
+- 2つ目: `curl -d` だけだと Content-Type はフォームの形です。`req.is('application/json')` が `false` なので 415 です。
+- 3つ目: `title` が数の `1` なので、`typeof … === 'string'` が `false` になり、`title` は `''`。長さ 0 なので 422 です。
+
+| 書き方 | 何をするか | 例 → 結果 |
+| --- | --- | --- |
+| `app.use(ミドルウェア)` | すべてのリクエストで、ルートの前に動く処理をはさむ（第24章で詳しく） | `app.use(express.json())` |
+| `express.json()` | Content-Type が JSON のボディを読み、`req.body` に入れるミドルウェア | `req.body.title` |
+| `express.urlencoded({ extended: false })` | フォームのボディを読むミドルウェア | `req.body.title` |
+| `req.is('application/json')` | Content-Type が合えば真の値、違えば `false` | `-d 'title=x'` → `false` |
+| `res.status(201).location(URL).json(値)` | 201、`Location` ヘッダ、JSON の本文 | |
+
 - `app.use(express.json())` で、すべてのルートの前に「JSON を読む」をはさみました。
 - `res.status(201).location(URL).json(値)` のように、`res` の関数は続けて書けます。`location` は `Location` ヘッダを付けます。
 - 壊れた JSON（`-d '{"title":'`）を送ると、400 の HTML が返り、スタックトレースまで見えます。これを直すのが 8節です。
@@ -490,6 +558,12 @@ $ curl -s http://127.0.0.1:9304/.env.example
 $ curl -s --path-as-is http://127.0.0.1:9304/assets/../static-demo.mjs
 見つかりません: /assets/../static-demo.mjs
 ```
+
+**なぜこの出力になるか**:
+
+- 1つ目: `/assets` の下に `public` を見せる設定なので、`public/style.css` を返しました。`maxAge: '1h'` が `Cache-Control: public, max-age=3600`（3600 秒）になり、`ETag`・`Last-Modified`・`Accept-Ranges` は `express.static` が自動で付けました。
+- 2つ目: `.env.example` は名前が `.` で始まるので、返さずに次へ進み、最後の 404 の処理が「見つかりません」を返しました。
+- 3つ目: `--path-as-is` は、curl に `..` を消させずにそのまま送らせるオプションです。`express.static` は `public` の外を指すパスを断り、やはり 404 です。
 
 | 第19章で作ったこと | `express.static` |
 | --- | --- |
@@ -533,6 +607,15 @@ app.get('/', (req, res) => {
 $ curl -s 'http://127.0.0.1:9306/?q=<b>' | grep 検索
     <p>検索: 「&lt;b&gt;」</p>
 ```
+
+**なぜこの出力になるか**: `?q=<b>` の `<b>` が `req.query.q` に入り、テンプレートの `{{ q }}` で使われました。第21章の `compile` は値を自動でエスケープするので、`&lt;b&gt;` になりました。
+
+| 書き方 | 何をするか |
+| --- | --- |
+| `app.engine('html', (ファイルのパス, 値, callback) => …)` | `.html` のファイルを HTML にする関数（ビューエンジン）を登録する。できた文字列を `callback(null, 文字列)`、失敗は `callback(err)` で渡す |
+| `app.set('views', フォルダ)` | テンプレートを探すフォルダ |
+| `app.set('view engine', 'html')` | `res.render('index')` のように拡張子を省いたときに使うエンジン |
+| `res.render('index', 値)` | `views/index.html` をエンジンで HTML にして返す |
 
 - `res.render` に渡した値に、`app.locals`（すべての画面で使う値）と `res.locals`（このリクエストだけの値。第24章でミドルウェアから入れる）が混ざってテンプレートに渡ります
 - Express は、ほかにも `settings`（`app.set` の値すべて）を混ぜてきます。テンプレートから見えないようにするのが安全です（練習問題8）
@@ -580,6 +663,8 @@ $ curl -s http://127.0.0.1:9305/sync | grep pre
 <pre>Internal Server Error</pre>
 ```
 
+**なぜこの出力になるか**: 1回目は `NODE_ENV` が無いので、Express は「開発中」とみなし、例外の文（接続文字列まで）とスタックトレースを `<pre>` に入れて返しました。2回目は `NODE_ENV=production` なので、ステータスの名前 `Internal Server Error` だけです。
+
 Express の既定のエラーハンドラは、`NODE_ENV` が `production` でなければ、**例外の文とスタックトレースを HTML で客に返します**。例外の文には、接続文字列やファイルのパスのような、外に出してはいけないものが入りがちです。`NODE_ENV` を付け忘れて公開すれば、そのまま漏れます。
 
 だから、自分のエラーハンドラを必ず書きます。**引数が4つの関数**が、エラーハンドラです。
@@ -609,6 +694,16 @@ $ curl -s http://127.0.0.1:9305/sync
 $ curl -s http://127.0.0.1:9305/teapot
 {"error":"error","message":"ティーポットなのでコーヒーは入れられません"}
 ```
+
+**なぜこの出力になるか**: `CUSTOM=1` のとき、サンプルは上の2つの `app.use` を足します。`/sync` の例外には `status` が無いので 500 になり、決まった文だけを返しました。`/teapot` の例外には `status: 418` があるので、400 番台として `err.message` を返しました。
+
+| 書き方 | 何をするか |
+| --- | --- |
+| `app.use((req, res) => …)`（ルートの後） | どのルートも答えなかったリクエストが来る。404 を返す所 |
+| `app.use((err, req, res, next) => …)`（いちばん最後） | エラーハンドラ。引数が**4つ**の関数だけが、エラーのときに呼ばれる |
+| `err.status ?? err.statusCode ?? 500` | エラーに付いたステータス。無ければ 500 |
+| `res.headersSent` | もうヘッダを送ったか（第17章 4.2節）。送った後は、返し直せない |
+| `next(err)` | エラーを、次のエラーハンドラ（無ければ Express の既定）に渡す |
 
 - 引数が3つだと（`(err, req, res) => …`）、Express はふつうのミドルウェアだと思い、エラーのときには呼びません。気づきにくい間違いです（練習問題9）
 - 400 番台の `err.message` を客に見せてよいのは、自分で書いた文だけです。第17章の `HttpError` のように「見せてよいエラー」の型を作ると、区別しやすくなります（練習問題5の `ApiError`）。第25章では、エラーの形を標準の形（RFC 9457）にそろえます
@@ -664,6 +759,12 @@ $ curl -s http://127.0.0.1:9307/teapot
 $ curl -s http://127.0.0.1:9307/nothing
 {"error":"not_found","message":"GET /nothing はありません"}
 ```
+
+**なぜこの出力になるか**:
+
+- `/boom`: `async` の中の `throw` は Promise の reject になり、Express 5 がエラーハンドラに渡しました。`status` が無いので 500 で、文は決まったものだけです。
+- `/teapot`: `err.status = 418` があるので、ステータスは 418、`message` は自分で書いた文です。
+- `/nothing`: どのルートにも合わないので、1つ目の `app.use`（404）が答えました。`req.path` はクエリを除いたパスです。
 
 - `/boom` の例外の文（`秘密の接続先`）は、客には見えず、サーバのターミナルにだけ出ます。
 - `async` の関数の中の `throw` も、Express 5 が受け止めてエラーハンドラに渡しました（8.1節）。
