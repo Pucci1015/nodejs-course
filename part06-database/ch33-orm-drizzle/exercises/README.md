@@ -22,7 +22,8 @@
 - テストは、テストごとに PostgreSQL の中に新しい**スキーマ**（`test_` で始まる名前）を作り、そこに `tasks`・`tags`・`task_tags` と、本文 4.1節と同じ5つのタスク・2つのタグ（タスク 2・3 に「家」、5 に「急ぎ」）を入れてから、関数を呼びます。終わるとスキーマごと消します。本文で作った表には触りません（[drizzle-test.mjs](drizzle-test.mjs)。書き換えなくてよいファイルです）。
 - テストが渡す `db` は、本文 4.1節の `db` と同じように使えます（`db.select()`・`db.transaction()`・`db.query.tasks` …）。
 - 表の形は、本文2節と同じ [schema.mjs](schema.mjs) を `import` して使います。[pg-errors.mjs](pg-errors.mjs) は、本文7.2節と同じ部品です。
-- 問題4以外は、`○○.mjs` の「ここを書く」を埋め（問題8は手順に従い）、`node --test ○○.test.mjs` ですべてのテストが通れば完成です。
+- 問題4以外は、`○○.mjs` の「ここを書く」を埋め（問題8は手順に従い）、`node --test ○○.test.mjs` ですべてのテストが通れば完成です。最初に失敗する数は、問題1 5個、2 4個（5個のうち）、3 5個、5 5個、6 3個、7 6個、8 4個（5個のうち）です。
+- テストの名前は `findByStatus: …` のように、関数の名前から始まるものが多いです。1つだけ確かめたいときは `node --test --test-name-pattern='^findByStatus' builder-queries.test.mjs` のように、名前の頭を渡します。
 
 ---
 
@@ -45,10 +46,33 @@ $ node --test comments-schema.test.mjs
 ℹ fail 0
 ```
 
-ヒント:
+ヒント1（使うもの）: 本文2.1節の `schema.mjs`（`pgTable`・`integer().generatedAlwaysAsIdentity()`・`text`・`timestamp(…, { withTimezone: true })`・`.notNull()`・`.defaultNow()`・`.references(() => …, { onDelete: 'cascade' })`・`check`）。
 
-- テストは、書いたスキーマから drizzle-kit に `CREATE TABLE` の SQL を作らせ、テスト用のスキーマで動かしてから、行を入れて確かめます。
-- 本文2節の `taskTags` の `taskId` が、ほぼそのまま使えます。
+ヒント2（手順）:
+
+1. `pgTable('comments', { … }, (t) => [ … ])` の形にします。1つ目の引数が表の名前、2つ目が列、3つ目が制約です。
+2. 列は、JavaScript の名前をキーに、`integer('task_id')` のように列の名前を引数に書きます。本文2節の `taskTags` の `taskId` が、ほぼそのまま使えます。
+3. `body` の 1〜500 文字は、3つ目の引数で `check('comments_body_check', sql\`length(${t.body}) BETWEEN 1 AND 500\`)` です。
+4. テストは、書いたスキーマから drizzle-kit に `CREATE TABLE` の SQL を作らせ、テスト用のスキーマで動かしてから、行を入れて確かめます。
+
+ヒント3（骨組み）:
+
+```js
+import { sql } from 'drizzle-orm';
+import { check, integer, pgTable, text, timestamp } from 'drizzle-orm/pg-core';
+import { tasks } from './schema.mjs';
+
+export const comments = pgTable(
+  'comments',
+  {
+    id: integer('id').primaryKey().generatedAlwaysAsIdentity(),
+    taskId: integer('task_id').notNull().references(/* ? */),
+    body: text('body')/* ? */,
+    createdAt: timestamp('created_at', { withTimezone: true })/* ? */,
+  },
+  (t) => [check('comments_body_check', sql`/* ? */`)],
+);
+```
 
 ### 問題2 クエリビルダで探す
 
@@ -61,16 +85,41 @@ $ node --test comments-schema.test.mjs
 | `countByStatus(db)` | `{ todo: 数, doing: 数, done: 数 }`。数は number。1つも無い status も `0` |
 | `overdue(db, { date, limit })` | 終わっていなくて、`dueDate` が `date`（`'2026-11-13'` のような文字列）より前のタスクの `title` の配列（`dueDate` の順に、`limit` 個まで） |
 
+戻り値は第32章の練習問題1と同じです（`findByStatus(db, 'todo')` → `['本を返す', "Let's ストレッチ", '報告書を書く']`、`searchTitle(db, 'let')` → `[{ id: 4, title: "Let's ストレッチ" }]`、`countByStatus(db)` → `{ todo: 3, doing: 1, done: 1 }`、`overdue(db, { date: '2026-11-13', limit: 5 })` → `['報告書を書く', '本を返す']`）。
+
 ```sh
 $ node --test builder-queries.test.mjs
 ℹ pass 5
 ℹ fail 0
 ```
 
-ヒント:
+ヒント1（使うもの）: 本文4.2節の表（`db.select({ … }).from(…)`・`eq`・`ne`・`lt`・`ilike`・`and`・`asc`・`count()`・`groupBy`・`limit`）。
 
-- `db.select({ title: tasks.title })` の結果は `[{ title: … }, …]` なので、`.map((r) => r.title)` で配列にします。
-- 本文4.2節の表の `ilike`・`count()`・`groupBy`・`and`・`ne`・`lt`・`limit` を使います。
+ヒント2（手順）:
+
+1. `findByStatus`: `db.select({ title: tasks.title }).from(tasks).where(eq(tasks.status, status)).orderBy(asc(tasks.id))` の結果を `.map((r) => r.title)` で配列にします。
+2. `searchTitle`: `select({ id: tasks.id, title: tasks.title })` に `ilike(tasks.title, \`%${word}%\`)` で絞ります。
+3. `countByStatus`: `select({ status: tasks.status, n: count() })` に `.groupBy(tasks.status)` を付け、先に作った `{ todo: 0, doing: 0, done: 0 }` に入れます。Drizzle の `count()` は number で返ります。
+4. `overdue`: `and(ne(tasks.status, 'done'), lt(tasks.dueDate, date))` で絞り、`orderBy(asc(tasks.dueDate))`・`limit(limit)` です。
+
+ヒント3（骨組み）:
+
+```js
+export async function searchTitle(db, word) {
+  return db.select({ id: tasks.id, title: tasks.title }).from(tasks)
+    .where(/* ? */).orderBy(asc(tasks.id));
+}
+export async function countByStatus(db) {
+  const counts = { todo: 0, doing: 0, done: 0 };
+  for (const r of await db.select({ status: tasks.status, n: count() }).from(tasks)/* ? */) counts[r.status] = r.n;
+  return counts;
+}
+export async function overdue(db, { date, limit }) {
+  const rows = await db.select({ title: tasks.title }).from(tasks)
+    .where(and(/* ? */, /* ? */)).orderBy(/* ? */).limit(limit);
+  return rows.map((r) => r.title);
+}
+```
 
 ### 問題3 あるものだけ条件を付ける
 
@@ -89,7 +138,18 @@ $ node --test builder-queries.test.mjs
 | `limit` | 1〜100 の整数 | `20` |
 
 - 何も渡されなければ、SQL に `WHERE` を付けません。
-- `sort`・`order`・`limit` が決まりに合わなければ、データベースに何も送らずに `RangeError` を投げます。`sort` が `'toString'` のときも `RangeError` です。
+- `sort`・`order`・`limit` が決まりに合わなければ、データベースに何も送らずに `RangeError` を投げます。`sort` が `'toString'` のときも `RangeError` です。メッセージは決めません。
+
+返ったクエリの `.toSQL()` の例（模範解答。`select "id", "title", "status", "due_date" from "tasks"` の所は `SELECT … FROM tasks` と短くしました）:
+
+| `options` | `sql` | `params` |
+| --- | --- | --- |
+| `{}` | `SELECT … FROM tasks order by "tasks"."id" asc, "tasks"."id" asc limit $1` | `[20]` |
+| `{ status: 'todo', q: '本' }` | `SELECT … FROM tasks where ("tasks"."status" = $1 and "tasks"."title" ilike $2) order by … limit $3` | `['todo', '%本%', 20]` |
+| `{ dueBefore: '2026-11-13', sort: 'dueDate', order: 'desc', limit: 5 }` | `SELECT … FROM tasks where "tasks"."due_date" < $1 order by "tasks"."due_date" desc, "tasks"."id" asc limit $2` | `['2026-11-13', 5]` |
+| `{ sort: 'toString' }`・`{ order: 'up' }`・`{ limit: 0 }` | `RangeError`（送らない） | |
+
+`sort` が `id` のときに `id` が2回並ぶのは、「同じ値なら id の順」をいつも足しているからで、害はありません。
 
 ```sh
 $ node --test list-query.test.mjs
@@ -97,12 +157,35 @@ $ node --test list-query.test.mjs
 ℹ fail 0
 ```
 
-ヒント:
+ヒント1（使うもの）: 本文4.2節の表と「気をつけること」（`and()` は条件が1つも無ければ `undefined` を返し、`.where(undefined)` は `WHERE` を付けない）、第31章 1.2節の許可リストと `Object.hasOwn`。
 
-- 条件を配列に1つずつ `push` し、`.where(and(...conditions))` に渡します。`and()` は、条件が1つも無ければ `undefined` を返し、`.where(undefined)` は `WHERE` を付けません（本文4.2節の「気をつけること」）。
-- `asc` と `desc` は関数なので、`const direction = order === 'asc' ? asc : desc;` のように、変数に入れて呼べます。
-- `SORTABLE[sort]` を使う前に、`Object.hasOwn(SORTABLE, sort)` で、その名前を自分で書いたかを確かめます（`'toString'` は、どのオブジェクトも元から持っている名前です）。
-- `.orderBy()` には、いくつでも並べ方を渡せます。
+ヒント2（手順）:
+
+1. 引数の既定値で `{ status, q, dueBefore, sort = 'id', order = 'asc', limit = 20 } = {}` と受け取ります。
+2. 先に確かめます: `Object.hasOwn(SORTABLE, sort)` でなければ、`order` が `'asc'`・`'desc'` でなければ、`limit` が 1〜100 の整数（`Number.isInteger`）でなければ `RangeError` です。`'toString'` は、どのオブジェクトも元から持っている名前なので、`Object.hasOwn` で断られます。
+3. 条件の配列 `conditions` を作り、`status !== undefined` なら `eq(…)` を、`q` なら `ilike(…)` を、`dueBefore` なら `lt(…)` を `push` します。
+4. `const direction = order === 'asc' ? asc : desc;`（`asc` と `desc` は関数なので、変数に入れて呼べる）。
+5. `db.select({ … }).from(tasks).where(and(...conditions)).orderBy(direction(SORTABLE[sort]), asc(tasks.id)).limit(limit)` を、`await` せずに返します。
+
+ヒント3（骨組み）:
+
+```js
+export function listQuery(db, { status, q, dueBefore, sort = 'id', order = 'asc', limit = 20 } = {}) {
+  if (!Object.hasOwn(SORTABLE, sort)) throw new RangeError(`並べ替えに使えない名前です: ${sort}`);
+  if (/* ? */) throw new RangeError(`order は asc か desc です: ${order}`);
+  if (/* ? */) throw new RangeError(`limit は 1〜100 の整数です: ${limit}`);
+  const conditions = [];
+  if (status !== undefined) conditions.push(eq(tasks.status, status));
+  /* q と dueBefore */
+  const direction = order === 'asc' ? asc : desc;
+  return db
+    .select({ id: tasks.id, title: tasks.title, status: tasks.status, dueDate: tasks.dueDate })
+    .from(tasks)
+    .where(/* ? */)
+    .orderBy(/* ? */, asc(tasks.id))
+    .limit(limit);
+}
+```
 
 ### 問題4 Drizzle が止めてくれないこと（調べる問題）
 
@@ -132,6 +215,26 @@ await closeDb();
 4. 本文5節の `relations.mjs` の1つ目の書き方で、タスクが 1000 個、1回の SQL の往復に 2 ミリ秒かかるとき、一覧を作るのに SQL の往復だけで何秒かかりますか。2つ目の書き方ならどうですか。
 5. `db.transaction(async (tx) => { … })` の中で、うっかり `tx` ではなく `db` を使って INSERT すると、トランザクションが ROLLBACK したとき、その行はどうなりますか。理由も書いてください。
 
+ヒント1（使うもの）: 本文4.2節の「気をつけること」（`.where()` の付け忘れ、`.where(undefined)`、知らない列の名前は黙って捨てる）、5.1節の N+1、6.1節の「中では `tx` を使う」、7.1節の `pickColumns`。
+
+ヒント2（手順）:
+
+1. 問い1は、`toSQL()` の `sql` に `where` があるかを見ます。
+2. 問い2は、`ids.map` が空の配列を返し、`or()` に何も渡らないとどうなるかを、`.where(undefined)` と合わせて考えます。直し方は、空なら SQL を送らずに戻ることです。
+3. 問い3は、`toSQL()` の `set` の所に `title` が出るかを見ます。出ないなら、`titel` はどうなったのかを考えます。
+4. 問い4は、1つ目は 1 + N 回、2つ目は 1 回の往復で計算します。
+5. 問い5は、`db` と `tx` が別の接続を使うこと（第32章 6.1節）から考えます。
+
+ヒント3（骨組み）:
+
+```text
+1. SQL: /* ? */ → 起きること: /* ? */
+2. or() の戻り値: /* ? */ → .where(/* ? */) → 起きること: /* ? */  直し方: if (ids.length === 0) /* ? */
+3. SQL: /* ? */ → pickColumns が要る理由: /* ? */
+4. 1つ目: (1 + 1000) × 2 ms = /* ? */ 秒   2つ目: /* ? */
+5. 行は /* ? */（理由: /* ? */）
+```
+
 ---
 
 ## 応用
@@ -146,17 +249,49 @@ await closeDb();
 | `tagsOf(db, taskId)` | タスク `taskId` のタグの名前の配列（名前の順）。無ければ `[]` |
 | `tasksWithTags(db)` | 全部のタスクの `{ id, title, tags }` の配列（`id` の順）。`tags` はタグの名前の配列（名前の順）。**SQL は 2 回まで** |
 
+| 呼び出し（テストの最初のデータから） | 結果 |
+| --- | --- |
+| `await setTags(db, 4, ['b', 'a', 'b'])` | `['a', 'b']`（タグ a・b ができる） |
+| `await setTags(db, 2, ['急ぎ'])` | `['急ぎ']`（タスク 2 から「家」が外れる） |
+| `await setTags(db, 99, ['新しいタグ'])` | 例外（`(err.cause ?? err).code` が `'23503'`）。「新しいタグ」も作られない |
+| `await tagsOf(db, 3)` | `['家']` |
+| `await tasksWithTags(db)` | `[{ id: 1, title: '牛乳を買う', tags: [] }, { id: 2, title: '本を返す', tags: ['家'] }, …]` |
+
+段階: `--test-name-pattern='^setTags'`（3個）→ `'^tagsOf'`（1個）→ `'^tasksWithTags'`（1個）。
+
 ```sh
 $ node --test task-tags.test.mjs
 ℹ pass 5
 ℹ fail 0
 ```
 
-ヒント:
+ヒント1（使うもの）: 本文6.1節の `db.transaction` と `tx`・`.onConflictDoNothing()`、4.2節の `inArray`・`eq`、5.1節の `db.query.tasks.findMany` の `with`（か JOIN）、第32章 練習問題5の手順。
 
-- `setTags` は `db.transaction(async (tx) => { … })` の中で、`tx` を使って書きます。手順は「今のタグを外す（`task_tags` から消す）→ タグを作る（`.onConflictDoNothing()`）→ 名前でタグを読む（`inArray`）→ `task_tags` に入れる」です。無いタスクなら、最後の INSERT が外部キーのエラー（23503）になり、全部取り消されます。
-- 重なりを除くのは `[...new Set(names)]` です。`names` が空なら、外すだけで `[]` を返します（空の配列を `values()` に渡すとエラーになります）。
-- `tasksWithTags` は、本文5節の3つ目（`db.query.tasks.findMany` の `with`）か、2つ目（JOIN）を使います。
+ヒント2（手順）:
+
+1. `setTags` は `db.transaction(async (tx) => { … })` の中で、すべて `tx` を使います。
+2. `tx.delete(taskTags).where(eq(taskTags.taskId, taskId))` で今のタグを外します。
+3. `const unique = [...new Set(names)]`。空なら、ここで `[]` を返します（空の配列を `values()` に渡すとエラーになります）。
+4. `tx.insert(tags).values(unique.map((name) => ({ name }))).onConflictDoNothing()` でタグを作り、`tx.select().from(tags).where(inArray(tags.name, unique))` で id を読みます。
+5. `tx.insert(taskTags).values(読んだタグ.map((g) => ({ taskId, tagId: g.id })))` で組を入れます。無いタスクなら、ここで外部キーの 23503 になり、全部取り消されます。
+6. 名前の順に並べて返します（`tagsOf` を `tx` で呼ぶか、`toSorted()`）。
+7. `tasksWithTags` は、本文5.1節の3つ目（`db.query.tasks.findMany` の `with`）を写し、タグの名前を並べ替えます。
+
+ヒント3（骨組み）:
+
+```js
+export function setTags(db, taskId, names) {
+  return db.transaction(async (tx) => {
+    await tx.delete(taskTags).where(/* ? */);
+    const unique = [...new Set(names)];
+    if (unique.length === 0) return [];
+    await tx.insert(tags).values(/* ? */).onConflictDoNothing();
+    const found = await tx.select().from(tags).where(inArray(tags.name, unique));
+    await tx.insert(taskTags).values(/* ? */);
+    return found.map((g) => g.name).toSorted();
+  });
+}
+```
 
 ### 問題6 N+1 を直す
 
@@ -179,10 +314,35 @@ $ node --test tag-report.test.mjs
 ℹ fail 0
 ```
 
-ヒント:
+ヒント1（使うもの）: 本文5.1節の2つ目の書き方（`.leftJoin` で1回に読み、JavaScript でまとめる）、第30章 1節の LEFT JOIN、第11章の `Map`。
 
-- `tags` から `leftJoin` で `task_tags`、`tasks` とつなぎ、1回で読みます。タスクの付いていないタグは、`title` と `status` が `null` の行が1つ来ます（第30章 1節）。
-- 読んだ行を、`Map`（タグの名前 → `{ tag, total, open }`）にまとめます。`Map` は入れた順を覚えているので、SQL でタグの名前の順に並べておけば、`[...map.values()]` もその順になります。
+ヒント2（手順）:
+
+1. `db.select({ tag: tags.name, title: tasks.title, status: tasks.status, taskId: tasks.id }).from(tags)` に、`.leftJoin(taskTags, eq(taskTags.tagId, tags.id))` と `.leftJoin(tasks, eq(tasks.id, taskTags.taskId))` を付けます。
+2. `.orderBy(asc(tags.name), asc(tasks.id))` で、タグの名前の順、その中はタスクの id の順にします。これで SQL は 1 回です。
+3. 行を順に見て、`Map`（タグの名前 → `{ tag, total: 0, open: [] }`）に入れます。`Map` は入れた順を覚えているので、`[...map.values()]` もタグの名前の順になります。
+4. `title` が `null` の行（タスクの付いていないタグ）は、入れ物を作るだけで数えません。そうでなければ `total` を 1 増やし、`status !== 'done'` なら `open` に題名を足します。
+
+ヒント3（骨組み）:
+
+```js
+export async function fastReport(db) {
+  const rows = await db
+    .select({ tag: tags.name, title: tasks.title, status: tasks.status })
+    .from(tags)
+    .leftJoin(taskTags, /* ? */)
+    .leftJoin(tasks, /* ? */)
+    .orderBy(asc(tags.name), asc(tasks.id));
+  const map = new Map();
+  for (const r of rows) {
+    if (!map.has(r.tag)) map.set(r.tag, { tag: r.tag, total: 0, open: [] });
+    if (r.title === null) continue;
+    const entry = map.get(r.tag);
+    /* ? */
+  }
+  return [...map.values()];
+}
+```
 
 ### 問題7 ページ分け・完了・題名の変更
 
@@ -194,17 +354,50 @@ $ node --test tag-report.test.mjs
 | `complete(db, id, { expectedVersion })` | version が `expectedVersion` のときだけ、`status` を `'done'`、`completedAt` と `updatedAt` を今の時刻にし、version を 1 増やす。変えたら `{ id, status, version, completedAt }`（`completedAt` は Date）、version が違う・タスクが無いなら `null` |
 | `rename(db, id, title)` | 題名を変える。変えたら `{ ok: true, task: { id, title } }`。タスクが無ければ `{ ok: false, reason: 'not-found' }`、終わっていない同じ題名があれば `'duplicate'`、題名が決まり（1〜100 文字）に合わなければ `'invalid'`。ほかのエラーは投げ直す |
 
+| 呼び出し（テストの最初のデータから） | 戻り値 |
+| --- | --- |
+| `await listPage(db, { limit: 2 })` | `{ items: [{ id: 1, … }, { id: 2, … }], next: 2 }` |
+| `await listPage(db, { after: 4, limit: 2 })` | `{ items: [{ id: 5, title: '報告書を書く' }], next: null }` |
+| `await complete(db, 2, { expectedVersion: 1 })` | `{ id: 2, status: 'done', version: 2, completedAt: Date }` |
+| `await complete(db, 2, { expectedVersion: 1 })`（もう一度） | `null` |
+| `await rename(db, 3, '本を返す')` | `{ ok: false, reason: 'duplicate' }` |
+| `await rename(db, 3, '')` | `{ ok: false, reason: 'invalid' }` |
+| `await rename(db, 99, 'x')` | `{ ok: false, reason: 'not-found' }` |
+| `await rename(db, 2, null)` | 例外（NOT NULL の 23502 は、決めた理由に入らないので投げ直す） |
+
+段階: `--test-name-pattern='^listPage'`（1個）→ `'^complete'`（2個）→ `'^rename'`（3個）。
+
 ```sh
 $ node --test task-actions.test.mjs
 ℹ pass 6
 ℹ fail 0
 ```
 
-ヒント:
+ヒント1（使うもの）: 第30章 6節（キーセットと `limit + 1`）、本文4.2節の `sql\`${tasks.version} + 1\`` と `.returning({ … })`、6.1節の `err.cause`、[pg-errors.mjs](pg-errors.mjs) の `PG`。
 
-- `listPage` は、第30章 6節（キーセット）と同じく、`limit + 1` 個読んで、あふれたら続きがあると分かります。
-- version を 1 増やすのは、本文4.2節の `sql\`${tasks.version} + 1\`` です。
-- `rename` のエラーは `DrizzleQueryError` に包まれています。`err.cause?.code` を、`pg-errors.mjs` の `PG.UNIQUE_VIOLATION`・`PG.CHECK_VIOLATION` と比べます（本文6節）。
+ヒント2（手順）:
+
+1. `listPage`: `gt(tasks.id, after)` で絞り、`orderBy(asc(tasks.id))`・`limit(limit + 1)` で読みます。`limit` より多ければ続きがあり、`next` は `items` の最後の `id` です。
+2. `complete`: `db.update(tasks).set({ status: 'done', completedAt: now, updatedAt: now, version: sql\`${tasks.version} + 1\` })` に `and(eq(tasks.id, id), eq(tasks.version, expectedVersion))` の `where` を付け、`.returning({ id, status, version, completedAt })` の1つ目（無ければ `null`）を返します。
+3. `rename`: `try` の中で `update … set({ title }) … returning({ id, title })` します。行が無ければ `not-found` です。
+4. `catch (err)` では `err.cause?.code` を見て、`PG.UNIQUE_VIOLATION` なら `duplicate`、`PG.CHECK_VIOLATION` なら `invalid`、それ以外は `throw err` です。
+
+ヒント3（骨組み）:
+
+```js
+export async function rename(db, id, title) {
+  try {
+    const [task] = await db.update(tasks).set({ title }).where(eq(tasks.id, id))
+      .returning({ id: tasks.id, title: tasks.title });
+    return task ? { ok: true, task } : { ok: false, reason: 'not-found' };
+  } catch (err) {
+    const code = err.cause?.code;
+    if (code === PG.UNIQUE_VIOLATION) return /* ? */;
+    if (code === PG.CHECK_VIOLATION) return /* ? */;
+    throw err;
+  }
+}
+```
 
 ---
 
@@ -240,8 +433,28 @@ $ node --test app-schema.test.mjs
 - `drizzle/` の中のファイルは、手で書き換えないでください。
 - まちがえて作ってしまったとき（名前を付け忘れた、2回作った など）は、`npx drizzle-kit drop` で、最後に作ったマイグレーションを選んで消してから、作り直します（`drop` は、ファイルと `drizzle/meta/` の記録を一緒に消すコマンドです。まだどこにも当てていないものにだけ使います）。
 
-ヒント:
+ヒント1（使うもの）: 本文2.1節の `integer`・`.notNull()`・`.default(…)`・`check('名前', sql\`…\`)`、3.1節の `npx drizzle-kit generate --name …`、3.3節の表の形を変える手順、第31章 5.1節の「`NOT NULL` の列を足すときは `DEFAULT` が要る」。
 
-- `NOT NULL` の列を、行がもうある表に足すときは、`DEFAULT` が要ります。無いと、今ある行に入れる値が無いので、`ALTER TABLE` が失敗します。
-- 制約は、本文2節の `check('名前', sql\`…\`)` です。`BETWEEN 1 AND 3` が使えます。
-- テストの「スキーマを最後に変えた後で generate してある」は、スキーマを書き換えた後に `generate` を忘れると失敗します。
+ヒント2（手順）:
+
+1. `app-schema.mjs` の列のところに `priority: integer('priority').notNull().default(2)` を足します。
+2. 3つ目の引数の配列に `check('tasks_priority_check', sql\`${t.priority} BETWEEN 1 AND 3\`)` を足します。
+3. `exercises/` で `npx drizzle-kit generate --name add_priority` を打ちます。スキーマを書き換えた後に `generate` を忘れると、テストの「スキーマを最後に変えた後で generate してある」が失敗します。
+4. できた `drizzle/0001_add_priority.sql` に、`ALTER TABLE "tasks" ADD COLUMN "priority" integer DEFAULT 2 NOT NULL` と `ADD CONSTRAINT "tasks_priority_check" CHECK (…)` があることを確かめます。
+
+ヒント3（骨組み）:
+
+```js
+export const tasks = pgTable(
+  'tasks',
+  {
+    // …今ある列…
+    priority: integer('priority')/* ? */,
+  },
+  (t) => [
+    // …今ある制約…
+    check('tasks_priority_check', sql`/* ? */`),
+  ],
+);
+```
+

@@ -202,6 +202,9 @@ tasks 8 columns 1 indexes 0 fks
 [✓] Your SQL migration file ➜ drizzle/0000_create_tasks.sql 🚀
 ```
 
+**なぜこの出力になるか**: 1行目は、`--config` を付けなかったので、今のフォルダの `drizzle.config.js` を読んだという知らせです。続く行は、`schema.mjs` から見つけた表の数と、表ごとの列・インデックス・外部キー（fks）の数です（`tasks` の部分 UNIQUE インデックスが 1、`task_tags` の2つの外部キーが 2）。初めての `generate` なので、前の形（`drizzle/meta/`）が無く、全部の表を作る SQL が `0000_` の番号で1つのファイルになりました。
+
+
 | コマンド | 意味 |
 | --- | --- |
 | `npx drizzle-kit` | `node_modules` に入った drizzle-kit を動かす（`npx` は、入れたパッケージのコマンドを動かす道具） |
@@ -257,7 +260,7 @@ $ npx drizzle-kit migrate
 $ docker compose exec postgres psql -U app -d ch33 -c '\dt'
 ```
 
-`tags`・`task_tags`・`tasks` の3つの表ができています。済んだマイグレーションは、`drizzle` というスキーマの `__drizzle_migrations` の表に覚えています（第32章 8.1節の `schema_migrations` と同じ役目です）。
+**なぜこの出力になるか**: `migrate` は、`drizzle/` のファイルのうち、まだ当てていないもの（ここでは `0000_create_tasks.sql`）を順に動かしました。`\dt` を見ると、`tags`・`task_tags`・`tasks` の3つの表ができています。済んだマイグレーションは、`drizzle` というスキーマの `__drizzle_migrations` の表に覚えています（第32章 8.1節の `schema_migrations` と同じ役目です）。
 
 ```sh
 $ docker compose exec postgres psql -U app -d ch33 -c 'SELECT id, created_at FROM drizzle.__drizzle_migrations'
@@ -346,6 +349,9 @@ $ node seed.mjs
 タグ: [ { id: 1, name: '家' }, { id: 2, name: '急ぎ' } ]
 ```
 
+**なぜこの出力になるか**: `values` に配列を渡したので、5行が1つの `INSERT` で入り、`IDENTITY` の番号 1〜5 が配列の順に付きました。`.returning({ id: tasks.id, title: tasks.title })` と列を選んだので、その2つだけが返っています。タグも同じく、`家` が 1、`急ぎ` が 2 です。
+
+
 | 書いたもの | SQL では |
 | --- | --- |
 | `db.insert(tasks).values({ … })` | `INSERT INTO tasks (…) VALUES (…)`。配列を渡すと、何行も1回で |
@@ -432,6 +438,15 @@ status ごと: [
 古い version で: []
 期限切れ: [ { title: '報告書を書く' } ]
 ```
+
+**なぜこの出力になるか**:
+
+- 1つ目: `done` でなく、締め切りのある3つを、締め切りの順に並べました。キーの名前は `select({ title, dueDate })` で自分で付けた名前です。
+- `toSQL` は、送る前の SQL と値です。`'%let%'` と `5` は SQL に書き込まれず、`$1`・`$2` として別に送られます。`ilike` なので、`Let's` の大文字の `L` にも合いました。
+- `status ごと` の `n` は、Drizzle の `count()` が数に直したので、`'3'` ではなく `3` です。`desc(count())` で多い順です。
+- `変えた` は、version 1 が合ったので変わり、`sql` で `version + 1` をデータベースの中で計算して 2 になりました。`古い version で` は、もう 2 なので `version = 1` に合わず、`returning()` が空の配列です。
+- `期限切れ` は、11-11 より前の締め切りで、終わっていないもの（`牛乳を買う` は done）なので `報告書を書く` だけです。
+
 
 | Drizzle | SQL |
 | --- | --- |
@@ -533,7 +548,7 @@ $ node relations.mjs
 3. db.query の with : SQL 1 回 [{"id":1,"title":"牛乳を買う","tags":[]},{"id":2,"title":"本を返す","tags":["家"]},…]
 ```
 
-結果は同じですが、1つ目は SQL を 6 回送っています。タスクの一覧で1回、タスクごとに1回ずつ（5回）です。タスクが N 個なら 1 + N 回になるので、これを **N+1 の問題**と呼びます。
+**なぜこの出力になるか**: 結果は同じですが、1つ目は SQL を 6 回送っています。タスクの一覧で1回、タスクごとに1回ずつ（5回）です。タスクが N 個なら 1 + N 回になるので、これを **N+1 の問題**と呼びます。2つ目は JOIN で全部の行を1回で読み、JavaScript で id ごとにまとめました。3つ目は、Drizzle が `with` から1つの SQL を作りました。
 
 - 1回の SQL には、ネットワークの往復の時間がかかります（同じ Mac の中でも 0.1〜1 ミリ秒、別のサーバなら数ミリ秒）。タスクが 1000 個なら 1001 回です。
 - ORM を使うと、`for` の中で `await db.select()…` を書きやすいので、N+1 が起きやすくなります。「`for` の中に `await db.`」を見たら、疑ってください。
@@ -599,6 +614,14 @@ $ node tx.mjs
 rollback(): TransactionRollbackError
 task_tags: 3 行（消えていない）
 ```
+
+**なぜこの出力になるか**:
+
+- トランザクションの中では、`窓を拭く`（id 6）と `掃除` のタグ（id 3）が入り、その接続からは見えています。
+- 3つ目の INSERT が、終わっていない `本を返す` とぶつかって 23505 になり、`db.transaction` が ROLLBACK したので、`窓を拭く` も `掃除` も消え、5 件・`[]` に戻りました。投げられたのは Drizzle の `DrizzleQueryError` で、pg の元のエラー（`code`・`constraint`）は `err.cause` に入っています。
+- 2つ目のトランザクションは、`task_tags` を全部消した後、残りが 0 なので `tx.rollback()` で自分から取り消しました。`TransactionRollbackError` が投げられ、消したはずの3行が残っています。
+- 取り消した番号（6・3）は戻らないので、次に入れるタスクは id 7 になります（第32章 4.1節の `IDENTITY` と同じ）。
+
 
 | 書いたもの | 意味 |
 | --- | --- |
@@ -809,6 +832,9 @@ $ curl -s -X POST -H 'content-type: application/json' -d '{"title":"x","dueDate"
 ```
 
 （4.2節の `queries.mjs` で「本を返す」の version が 2 になっています。`node seed.mjs` で入れ直すと 1 に戻ります。）
+
+**なぜこの出力になるか**: Drizzle に替えても、データベースの表と制約は第32章と同じなので、結果も同じです。2つ目は `tasks_open_title` の 23505 を、`err.cause ?? err` で取り出してから `statusForPgError` で 409 にしました。3つ目は 13 月の日付が 22008 で 422 です。
+
 
 ## 8. ORM を使うか、SQL を書くか
 
