@@ -18,7 +18,8 @@
 
 ## テストの使い方
 
-- 問題4以外は、`○○.mjs` の「ここを書く」を埋め（問題8はバグを直し）、`node --test ○○.test.mjs` ですべてのテストが通れば完成です。最初は、どのテストもすべて失敗します。
+- 問題4以外は、`○○.mjs` の「ここを書く」を埋め（問題8はバグを直し）、`node --test ○○.test.mjs` ですべてのテストが通れば完成です。最初は、どのテストもすべて失敗します（問題1 4個、2 4個、3 6個、5 5個、6 6個、7 7個、8 6個）。
+- テストの名前は `unread: …` のように、関数や SQL の名前から始まります。1つだけ確かめたいときは `node --test --test-name-pattern='^unread' select-queries.test.mjs` のように、名前の頭を渡します。
 - 問題1〜3・6は、SQL を JavaScript の文字列（`` `…` ``）の中に書きます。`-- ここを書く` の行は、SQL のコメント（`--` から行の終わりまで）なので、消して SQL を書いてください。
 - 問題1・2の SQL は、テストの前に [run-query.mjs](run-query.mjs) で試せます。`node run-query.mjs select-queries.mjs unread` のように、ファイルと名前を渡すと、そのファイルの中の SQL を `books` に投げて、結果を表で見せます。
 - `books` のテーブルは、どのテストでも、本文3節の 10 冊から始まります（[books.mjs](books.mjs)。書き換えなくてよいファイルです）。
@@ -38,6 +39,17 @@
 | `aboutSql` | `title` に `SQL` を含む本 | `id`、`title` | `id` の順 |
 | `thickTech` | `genre` が `tech` で、`pages` が 300 以上の本 | `title`、`pages` | `pages` の多い順 |
 
+テストが期待する結果（`books` の 10 冊のとき）:
+
+| 名前 | 結果 |
+| --- | --- |
+| `unread` | `Node.js 入門`・`SQL の練習帳`・`Web の仕組み`・`パンの教科書`・`海の地図` |
+| `recent` | `SQL の練習帳` 2024・`Node.js 入門` 2023・`Web の仕組み` 2022 |
+| `aboutSql` | 1 `はじめての SQL`・8 `SQL の練習帳` |
+| `thickTech` | `Node.js 入門` 350・`Web の仕組み` 330・`やさしい統計` 310 |
+
+`unread` の順が五十音順でないのは、文字列の `ORDER BY` が文字の番号の順（英字 → カタカナ → 漢字）だからです（本文3.1節）。
+
 ```sh
 $ node run-query.mjs select-queries.mjs recent
 ┌─────────┬────────────────┬──────┐
@@ -52,11 +64,22 @@ $ node --test select-queries.test.mjs
 ℹ fail 0
 ```
 
-ヒント:
+ヒント1（使うもの）: 本文3.1節の `SELECT 列 FROM books WHERE … ORDER BY … LIMIT …` と、その下の表（`IS NULL`・`LIKE '%…%'`・`AND`・`DESC`）。
 
-- 本文の `select.mjs` の3つの SELECT と同じ形です。
-- 「2020 年以降」は 2020 を含みます（`>=`）。
-- 「無い」は `IS NULL` です。`= NULL` では1冊も選ばれません。
+ヒント2（手順）:
+
+1. 名前ごとに、表の「取り出す列」を `SELECT` の後に、「選ぶもの」を `WHERE` に、「並べ方・数」を `ORDER BY`・`LIMIT` に書きます。
+2. 「2020 年以降」は 2020 を含むので `>=`、「無い」は `IS NULL` です。`= NULL` では1冊も選ばれません。
+3. `node run-query.mjs select-queries.mjs 名前` で表を見て、上の「期待する結果」と比べます。
+
+ヒント3（骨組み）:
+
+```js
+export const unread = `SELECT title FROM books WHERE /* ? */ IS NULL ORDER BY /* ? */`;
+export const recent = `SELECT title, year FROM books WHERE year /* ? */ 2020 ORDER BY year /* ? */ LIMIT /* ? */`;
+export const aboutSql = `SELECT id, title FROM books WHERE title LIKE /* ? */ ORDER BY id`;
+export const thickTech = `SELECT title, pages FROM books WHERE genre = 'tech' /* ? */ pages >= 300 ORDER BY /* ? */`;
+```
 
 ### 問題2 INSERT・UPDATE・DELETE で変える
 
@@ -69,6 +92,8 @@ $ node --test select-queries.test.mjs
 | `rateRead` | 読み終わっていて（`read_at` がある）、`rating` が無い本の `rating` を 3 にする |
 | `removeOld` | 1990 年より前に出た本を消す |
 
+テストが確かめること: `addBook` は id 11 の行が増え `read_at`・`rating` は `NULL`、`markRead` は id 2 だけ、`rateRead` は id 5（`やさしい統計`。読んだが評価が無い）だけ、`removeOld` は id 4・9 の2冊だけが変わる（消える）。ほかの行が変わったら失敗です。
+
 ```sh
 $ node run-query.mjs change-queries.mjs removeOld
 { changes: 2, lastInsertRowid: 10 }
@@ -79,11 +104,23 @@ $ node --test change-queries.test.mjs
 ℹ fail 0
 ```
 
-ヒント:
+ヒント1（使うもの）: 本文4.1節の表（`INSERT INTO … (列) VALUES (値)`・`UPDATE … SET … WHERE …`・`DELETE FROM … WHERE …`）と、3.1節の `IS NULL`・`IS NOT NULL`・`AND`。
 
-- `run-query.mjs` は、変える SQL のときに、変わった行の数（`changes`）と、変えた後の表を見せます。
-- 文字列は `'…'` で囲み、数は囲みません。
-- `rateRead` は、条件が2つです（`AND`）。「ある」は `IS NOT NULL` です。
+ヒント2（手順）:
+
+1. 文字列の値は `'…'` で囲み、数は囲みません。
+2. `addBook` は、渡す列を `(title, author, year, pages, genre)` と5つ並べ、`VALUES` に同じ順で値を書きます。書かなかった `read_at`・`rating` は `NULL` になります。
+3. `rateRead` の条件は2つ（`read_at IS NOT NULL` と `rating IS NULL`）を `AND` でつなぎます。
+4. `UPDATE`・`DELETE` は、書いたら先に同じ `WHERE` を `node run-query.mjs "SELECT id FROM books WHERE …"` で試し、変わる行を確かめます。
+
+ヒント3（骨組み）:
+
+```js
+export const addBook = `INSERT INTO books (title, author, year, pages, genre) VALUES ('庭づくり', /* ? */)`;
+export const markRead = `UPDATE books SET read_at = /* ? */ WHERE /* ? */`;
+export const rateRead = `UPDATE books SET rating = 3 WHERE /* ? */ AND /* ? */`;
+export const removeOld = `DELETE FROM books WHERE /* ? */`;
+```
 
 ### 問題3 制約のあるテーブルを作る
 
@@ -97,16 +134,43 @@ $ node --test change-queries.test.mjs
 | `age` | 整数 | 無くてもよい。あれば 0 以上 |
 | `plan` | 文字列 | 必ずある。`free` か `pro`。渡さなければ `free` |
 
+テストが入れてみる値と、期待する結果:
+
+| 入れる値 | 結果 |
+| --- | --- |
+| `email` `a@example.com`、`name` `alice`（ほかは渡さない） | 入る。`id` 1、`age` `NULL`、`plan` `free` |
+| 同じ `email` の2人目、`email` が `NULL` | 断る（`UNIQUE`・`NOT NULL`） |
+| `name` が `NULL`・`''`・21 文字 | 断る。20 文字は入る |
+| `age` が `-1` | 断る。`0` は入る |
+| `plan` が `gold` | 断る |
+
 ```sh
 $ node --test create-table.test.mjs
 ℹ pass 6
 ℹ fail 0
 ```
 
-ヒント:
+ヒント1（使うもの）: 本文5.1節の `constraints.mjs` の `users` テーブルと、制約の表（`NOT NULL`・`UNIQUE`・`CHECK`・`DEFAULT`）。
 
-- 本文の `constraints.mjs` の `users` テーブルに、`age` を足したものです。
-- `CHECK (age >= 0)` は、`age` が `NULL` のときは通ります（`NULL` との比べは「分からない」になり、`CHECK` は「偽」のときだけ断るため）。だから「無くてもよい、あれば 0 以上」は、これだけで書けます。
+ヒント2（手順）:
+
+1. `users` テーブルの4列をそのまま写し、テーブルの名前を `members` にします。
+2. `email` と `name` の間などに、`age INTEGER CHECK (age >= 0)` を足します。`NOT NULL` は付けません。
+3. `CHECK (age >= 0)` は、`age` が `NULL` のときは通ります（`NULL` との比べは「分からない」になり、`CHECK` は「偽」のときだけ断るため）。なので「無くてもよい、あれば 0 以上」は、これだけで書けます。
+
+ヒント3（骨組み）:
+
+```js
+export const createMembers = `
+  CREATE TABLE members (
+    id    INTEGER /* ? */,
+    email TEXT NOT NULL /* ? */,
+    name  TEXT NOT NULL CHECK (/* ? */),
+    age   INTEGER CHECK (/* ? */),
+    plan  TEXT NOT NULL DEFAULT /* ? */ CHECK (plan IN (/* ? */))
+  )
+`;
+```
 
 ### 問題4 1つの表を分ける（調べる問題）
 
@@ -126,6 +190,25 @@ $ node --test create-table.test.mjs
 3. まだ一度も注文していないお客さんや、まだ一度も売れていない本は、この表に書けますか。
 4. この表を、`customers`・`books`・`orders`・`order_items` の4つのテーブルに分けます。それぞれのテーブルの列を書き、どの列が主キーで、どの列が外部キーかを示してください。2. の答えを踏まえて、値段をどこに持つかも決めてください。
 
+ヒント1（使うもの）: 本文6.1節（同じことを2回書くと、直し忘れが起きる）と 6.3節（多対多は間にテーブルを置く）。
+
+ヒント2（手順）:
+
+1. 問い1は、alice が出てくる行を数えます。直し忘れた行があると、同じ人のメールが2つある状態になります。
+2. 問い2は、「注文したときの値段」と「今の値段」が別のものか、を考えます。過去の売上を計算し直すとどうなるかを想像します。
+3. 問い3は、1行が「注文の中の1冊」なので、注文が無い人や本を書く行があるかを考えます。
+4. 問い4は、「人」「本」「注文（だれが・いつ）」「注文の中身（どの本を・何冊・いくらで）」に分け、それぞれ主キーの `id` を持たせ、ほかを指す列を外部キーにします。
+
+ヒント3（骨組み）:
+
+```text
+customers   (id 主キー, name, email UNIQUE)
+books       (id 主キー, title, price  ← 今の値段)
+orders      (id 主キー, customer_id → customers.id, ordered_at)
+order_items (order_id → orders.id, book_id → books.id, quantity, /* ? */  ← 何を足すか)
+            主キーは /* ? */
+```
+
 ---
 
 ## 応用
@@ -141,18 +224,51 @@ $ node --test create-table.test.mjs
 | `markRead(db, id, date)` | その本の `read_at` を `date` にする | 変えたら `true`、その id が無ければ `false` |
 | `countUnread(db)` | 未読の冊数を数える | 数 |
 
+入力と戻り値の例（`books` の 10 冊から始めたとき）:
+
+| 呼び出し | 戻り値 |
+| --- | --- |
+| `addBook(db, { title: '庭づくり', author: 'eve', year: 2026, pages: 150, genre: 'hobby' })` | `11` |
+| `findByAuthor(db, 'carol')` | `[{ id: 7, title: '星の図鑑', year: 2008 }, { id: 3, title: 'ねこと暮らす', year: 2015 }]` |
+| `findByAuthor(db, 'zoe')` | `[]` |
+| `markRead(db, 2, '2026-11-01')` | `true` |
+| `markRead(db, 99, '2026-11-01')` | `false` |
+| `countUnread(db)`（何もしていないとき） | `5` |
+
 ```sh
 $ node --test book-store.test.mjs
 ℹ pass 5
 ℹ fail 0
 ```
 
-ヒント:
+ヒント1（使うもの）: 本文2.2節の `get()`（1行だけ受け取る）と `count(*) AS n`、4.1節の `?` と `run(…)` の結果（`changes`・`lastInsertRowid`）、3.1節の `ORDER BY`。
 
-- 本文の `change.mjs` と `file-db.mjs` の書き方を使います。`run` の結果の `lastInsertRowid` と `changes`、`get()` で1行だけ受け取る、などです。
-- `lastInsertRowid` は `Number(…)` で数にします。
-- `all()` の行は「プロトタイプの無いオブジェクト」です。`map((row) => ({ ...row }))` で、ふつうのオブジェクトに写します（`...row` は、`row` の項目を全部、新しいオブジェクトに入れる書き方。第3部 第11章）。
-- テストには、題名に `'` が入った本（`eve's garden`）を足すものがあります。`?` で渡していれば、何もしなくても通ります。
+ヒント2（手順）:
+
+1. `addBook`: `INSERT … VALUES (?, ?, ?, ?, ?)` を `run(title, author, year, pages, genre)` で動かし、`Number(r.lastInsertRowid)` を返します（`BigInt` で返ることがあるため）。
+2. `findByAuthor`: `SELECT id, title, year FROM books WHERE author = ? ORDER BY year` を `all(author)` で読み、`map((row) => ({ ...row }))` でふつうのオブジェクトに写します（`...row` は、`row` の項目を全部、新しいオブジェクトに入れる書き方。第3部 第11章）。
+3. `markRead`: `UPDATE … SET read_at = ? WHERE id = ?` の `run(date, id)` の `changes` が 1 なら `true`、0 なら `false` です。
+4. `countUnread`: `get()` で `{ n }` を受け取り、`n` を返します。
+5. 題名に `'` が入った本（`eve's garden`）のテストは、`?` で渡していれば何もしなくても通ります。
+
+ヒント3（骨組み）:
+
+```js
+export function addBook(db, { title, author, year, pages, genre }) {
+  const r = db.prepare('INSERT INTO books (title, author, year, pages, genre) VALUES (?, ?, ?, ?, ?)').run(/* ? */);
+  return Number(/* ? */);
+}
+export function findByAuthor(db, author) {
+  return db.prepare(/* ? */).all(author).map((row) => ({ ...row }));
+}
+export function markRead(db, id, date) {
+  return db.prepare('UPDATE books SET read_at = ? WHERE id = ?').run(/* ? */).changes === /* ? */;
+}
+export function countUnread(db) {
+  const { n } = db.prepare(/* ? */).get();
+  return n;
+}
+```
 
 ### 問題6 タスク管理のテーブルを外部キーでつなぐ
 
@@ -171,11 +287,34 @@ $ node --test schema.test.mjs
 ℹ fail 0
 ```
 
-ヒント:
+ヒント1（使うもの）: 本文6.2節の `foreign-key.mjs`（`REFERENCES …`・`ON DELETE CASCADE`）、6.3節の組の主キー `PRIMARY KEY (task_id, tag_id)`、5.1節の `CHECK`・`DEFAULT`。
 
-- 本文の `foreign-key.mjs`（`REFERENCES …`・`ON DELETE CASCADE`）と、6.3節（組の主キー `PRIMARY KEY (task_id, tag_id)`）を合わせます。
-- 4つの `CREATE TABLE` を `;` で区切って、1つの文字列に並べます。
-- `tasks` は `users` を指すので、`users` より後に作ります。
+ヒント2（手順）:
+
+1. 4つの `CREATE TABLE` を `;` で区切って、1つの文字列に並べます。指される側（`users`・`tags`）を先に作ります。
+2. `tasks.user_id` は `INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE` です。
+3. `title` の 1〜100 文字は `CHECK (length(title) BETWEEN 1 AND 100)`、`status` は `DEFAULT 'todo' CHECK (status IN (…))` です。
+4. `task_tags` は、2つの列のどちらにも `REFERENCES … ON DELETE CASCADE` を付け、最後に `PRIMARY KEY (task_id, tag_id)` の行を書きます。
+
+ヒント3（骨組み）:
+
+```js
+export const schema = `
+  CREATE TABLE users (id INTEGER PRIMARY KEY, email TEXT NOT NULL UNIQUE);
+  CREATE TABLE tasks (
+    id      INTEGER PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users (id) /* ? */,
+    title   TEXT NOT NULL CHECK (/* ? */),
+    status  TEXT NOT NULL DEFAULT /* ? */ CHECK (/* ? */)
+  );
+  CREATE TABLE tags (/* ? */);
+  CREATE TABLE task_tags (
+    task_id INTEGER NOT NULL REFERENCES /* ? */,
+    tag_id  INTEGER NOT NULL REFERENCES /* ? */,
+    PRIMARY KEY (/* ? */)
+  );
+`;
+```
 
 ---
 
@@ -196,6 +335,15 @@ $ node --test schema.test.mjs
 - コマンドが無い・知らない、`add`・`done`・`rm` の後ろに何も無いときは、標準エラー出力に `使い方: …` で始まる説明を出し、終了コード 2
 - テーブルが無ければ作る。何回動かしても、前のタスクが残っている
 
+段階に分けて作れます。段階ごとに、テストの名前の頭で確かめます。
+
+| 段階 | 作るもの | 確かめ方 | 通るテスト |
+| --- | --- | --- | --- |
+| 1 | テーブルを作る、`add`・`list` | `node --test --test-name-pattern='^(add\|list)' todo-db.test.mjs` | 3 |
+| 2 | ファイルに残る、題名の `'` | `node --test --test-name-pattern='^(ファイル\|題名)' todo-db.test.mjs` | 2（段階1ができていれば通る） |
+| 3 | `done`・`rm` と無い番号 | `node --test --test-name-pattern='^done' todo-db.test.mjs` | 1 |
+| 4 | 使い方の間違い | `node --test --test-name-pattern='^使い方' todo-db.test.mjs` | 1 |
+
 ```sh
 $ node todo-db.mjs add 牛乳を買う
 追加しました: 1 牛乳を買う
@@ -214,12 +362,47 @@ $ node --test todo-db.test.mjs
 ℹ fail 0
 ```
 
-ヒント:
+ヒント1（使うもの）: 本文2.2節の `file-db.mjs`（`new DatabaseSync(ファイル)`・`CREATE TABLE IF NOT EXISTS`）、4.1節の `run` の `changes`（「無い番号」は `changes` が 0）、第3部 第16章の `process.exitCode` と `console.error`。
 
-- 本文の `file-db.mjs`（`CREATE TABLE IF NOT EXISTS`）と `change.mjs`（`run` の `changes`）を使います。「無い番号」は、`changes` が 0 かで分かります。
-- 終了コードは `process.exitCode = 数` で決めます（第3部 第16章）。
-- 最後に `db.close()` で閉じます。途中で `return` する所があるので、`try { … } finally { db.close(); }` にすると、閉じ忘れません。
-- テストは、一時フォルダの `todo.db` を使います。自分で試すときにできた `todo.db` は、いらなければ消してかまいません。
+ヒント2（手順）:
+
+1. `main()` という関数を作り、終了コードを `return` で返します。最後に `process.exitCode = main();` と書きます。
+2. `main` の最初にデータベースを開き、`try { … } finally { db.close(); }` で囲みます。途中で `return` しても、必ず閉じられます。
+3. `try` の中で `CREATE TABLE IF NOT EXISTS tasks (id …, title …, done INTEGER NOT NULL DEFAULT 0)` を実行します。
+4. `command` で分けます。`add` は `INSERT … VALUES (?)`、`list` は `SELECT … ORDER BY id`（0 行なら `タスクはありません`）、`done` は `UPDATE … SET done = 1 WHERE id = ?`、`rm` は `DELETE … WHERE id = ?`。
+5. `done`・`rm` で `changes` が 0 なら、`console.error` に `タスク 番号 はありません` を出して 1 を返します。
+6. 知らないコマンドと、`add`・`done`・`rm` で `arg` が無いときは、`console.error('使い方: …')` を出して 2 を返します。
+
+ヒント3（骨組み）:
+
+```js
+const USAGE = '使い方: node todo-db.mjs add 題名 | list | done 番号 | rm 番号';
+function usage() { console.error(USAGE); return 2; }
+
+function main() {
+  const db = new DatabaseSync(dbFile);
+  try {
+    db.exec(`CREATE TABLE IF NOT EXISTS tasks (/* ? */)`);
+    if (command === 'add') {
+      if (!arg) return usage();
+      const r = db.prepare('INSERT INTO tasks (title) VALUES (?)').run(arg);
+      console.log(`追加しました: ${/* ? */} ${arg}`);
+      return 0;
+    }
+    if (command === 'list') { /* ? */ }
+    if (command === 'done' || command === 'rm') {
+      if (!arg) return usage();
+      const r = db.prepare(/* ? */).run(arg);
+      if (r.changes === 0) { /* ? */ }
+      /* ? */
+    }
+    return usage();
+  } finally {
+    db.close();
+  }
+}
+process.exitCode = main();
+```
 
 ### 問題8 一覧と更新の関数のバグを直す
 
@@ -234,14 +417,40 @@ $ node --test todo-db.test.mjs
 | `addBook(db, book)` | 本を1冊足し、id を返す |
 | `markAuthorRead(db, author, date)` | その著者の、まだ読んでいない本の `read_at` を `date` にし、変えた冊数を返す |
 
+直す前に動かしたときの症状と、期待する値（`books` の 10 冊のとき）:
+
+| 関数 | 直す前 | 期待する値 |
+| --- | --- | --- |
+| `unreadTitles(db)` | `[]` | `['Node.js 入門', '海の地図', 'パンの教科書', 'SQL の練習帳', 'Web の仕組み']` |
+| `newestFirst(db, 2)` | 古い 1979・1988 の2冊 | id 8（2024）・2（2023） |
+| `techOrScience(db, 300)` | id 1・2・5・8・10（300 ページ未満の tech も入る） | `[2, 5, 10]` |
+| `page(db, 1, 3)` | `[4, 5, 6]`（2ページ目） | `[1, 2, 3]` |
+| `addBook(…)` で `year: 2026, pages: 150` | `year` が 150、`pages` が 2026 | `year` 2026、`pages` 150 |
+| `markAuthorRead(db, 'bob', '2026-11-01')` | 10（全部の本が変わる） | 2 |
+
 ```sh
 $ node --test buggy-report.test.mjs
 ℹ pass 6
 ℹ fail 0
 ```
 
-ヒント:
+ヒント1（使うもの）: 本文3.1節の表の注意（`NULL` は `=` で比べられない、`AND` は `OR` より先に結びつく、`LIMIT … OFFSET …`、`ORDER BY a DESC, b`）と、4.1節の注意（`WHERE` の付け忘れ）、`?` には前から順に値が入ること。
 
-- 本文3.1節の表の注意（`NULL` の比べ方、`AND` と `OR`、`LIMIT … OFFSET …`）と、4.1節の注意（`WHERE` の付け忘れ）を読み直してください。
-- `?` には、前から順に値が入ります。列の並びと値の並びが合っているかを確かめます。
-- テストが失敗したら、`node run-query.mjs "SQL"` で、関数の中の SQL を直接試すと、どこが違うかが分かります。
+ヒント2（手順）:
+
+1. 上の症状の表を見て、関数ごとに「どの書き方の注意に当たるか」を決めます。6つの関数に1つずつです。
+2. `unreadTitles` は `= NULL`、`newestFirst` は並ぶ向きと同じ年のときの順、`techOrScience` は `OR` と `AND` の結びつき、`page` は飛ばす数（1ページ目は 0 冊飛ばす）を見ます。
+3. `addBook` は、SQL の列の並びと `run(…)` の値の並びを見比べます。`markAuthorRead` は `WHERE` を見ます。
+4. 直したら、`node run-query.mjs "SQL"` で関数の中の SQL を直接試し、上の「期待する値」と比べます。
+
+ヒント3（骨組み）:
+
+```js
+'SELECT title FROM books WHERE read_at /* ? */ ORDER BY id'
+'SELECT id, title, year FROM books ORDER BY year /* ? */, id LIMIT ?'
+`SELECT id FROM books WHERE (/* ? */) AND pages >= ? ORDER BY id`
+.all(size, /* ? */)                     // n ページ目の前に何冊あるか
+.run(title, author, /* ? */, /* ? */, genre)
+'UPDATE books SET read_at = ? WHERE /* ? */ AND /* ? */'
+```
+

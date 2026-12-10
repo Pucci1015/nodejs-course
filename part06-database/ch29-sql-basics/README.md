@@ -96,6 +96,13 @@ $ node first-db.mjs
 ]
 ```
 
+**なぜこの出力になるか**:
+
+- `id` が 1・2 なのは、`INSERT` で `id` を渡さなかったので、`INTEGER PRIMARY KEY` が足した順に番号を付けたからです。
+- 1行目の `done` が `0` なのは、`(title)` だけを渡したので `DEFAULT 0` が入ったからです。2行目は `(title, done)` に `1` を渡しています。
+- 配列の中に2つのオブジェクトがあるのは、`.all()` が「結果の行を全部、1行を1つのオブジェクトにした配列」を返すからです。列の名前がキーになります。
+
+
 | 書いたもの | 意味 |
 | --- | --- |
 | `new DatabaseSync(':memory:')` | データベースを開く。`':memory:'` はメモリの中だけのデータベースで、プログラムが終わると消える |
@@ -145,6 +152,12 @@ $ node file-db.mjs
 $ ls
 file-db.mjs    first-db.mjs    visits.db    …
 ```
+
+**なぜこの出力になるか**:
+
+- 1回目は `visits.db` が無いので作られ、テーブルも作られ、1行入って `count(*)` が 1 になります。
+- 2回目は、ファイルもテーブルも残っているので `CREATE TABLE IF NOT EXISTS` は何もせず、行が1つ足されて 2 になります。`':memory:'` だったら、毎回 1 です。
+
 
 - `CREATE TABLE IF NOT EXISTS` は、「無ければ作る。あれば何もしない」です。2回目の実行では、もうテーブルがあるので作りません。
 - `visits.db` が、データベースのファイルです。消せば、データも消えます。
@@ -233,6 +246,14 @@ $ node select.mjs
 └─────────┴────┴──────────────────┘
 ```
 
+**なぜこの出力になるか**:
+
+- 1つ目: `genre = 'tech'` の5冊（1・2・5・8・10）だけが残り、`ORDER BY year DESC` で 2024 → 2019 の大きい順に並びました。列は `SELECT` に書いた `title`・`year` だけです。
+- 2つ目: `read_at IS NULL` の5冊（2・4・6・8・10）を `pages` の小さい順に並べ（190・260・330・350・420）、`LIMIT 3` で先頭の3冊だけにしました。
+- 3つ目: `'%SQL%'` は「前後に何文字あってもよいので、途中に SQL がある」なので、`はじめての SQL` と `SQL の練習帳` が合います。
+- `(index)` の 0, 1, 2 は、`console.table` が付けた配列の番号で、データベースの `id` ではありません。
+
+
 `console.table(配列)` は、オブジェクトの配列を表にして出します。
 
 | 書き方 | 意味 |
@@ -300,6 +321,14 @@ UPDATE { changes: 1, lastInsertRowid: 11 }
 DELETE { changes: 2, lastInsertRowid: 11 }
 残りは 9 冊
 ```
+
+**なぜこの出力になるか**:
+
+- `INSERT` の `changes: 1` は1行足したから、`lastInsertRowid: 11` は、それまでの最大の id が 10 だったので、次の 11 が付いたからです。
+- `UPDATE` は `id = 2` の1行だけが合うので `changes: 1` です。`lastInsertRowid` は「この接続で最後に足した行の id」なので、行を足していない `UPDATE`・`DELETE` でも 11 のままです。
+- `DELETE` は `year < 1990` の2冊（`海の地図` 1988・`山歩きの本` 1979）が合うので `changes: 2` です。
+- 10 冊に1冊足して2冊消したので、`count(*)` は 10 + 1 − 2 = 9 です。
+
 
 | 書き方 | 意味 |
 | --- | --- |
@@ -372,6 +401,14 @@ NG   dave@example.com dave gold → CHECK constraint failed: plan IN ('free', 'p
 │ 0       │ 1  │ 'alice@example.com' │ 'alice' │ 'free' │
 └─────────┴────┴─────────────────────┴─────────┴────────┘
 ```
+
+**なぜこの出力になるか**:
+
+- 1行目だけが決まりをすべて満たしたので入り、表に残ったのは alice の1行です。
+- 2行目は `email` が1行目と同じなので `UNIQUE`、3行目は `name` が `null` なので `NOT NULL`、4行目は `''` の `length` が 0 で `BETWEEN 1 AND 20` に合わないので `CHECK`、5行目は `'gold'` が `IN ('free', 'pro')` に無いので `CHECK` で断られました。
+- メッセージの `users.email` や `length(name) BETWEEN 1 AND 20` は、どの列・どの決まりに当たったかを、データベースがそのまま書いたものです。
+- 4行目の出力の `carol@example.com  free` で空白が2つ続くのは、`console.log` が空の文字列 `''` を何も書かずに区切りの空白だけ出したからです。
+
 
 | 制約 | 意味 |
 | --- | --- |
@@ -455,11 +492,18 @@ $ node foreign-key.mjs
 └─────────┴────┴─────────┴──────────────┘
 ```
 
+**なぜこの出力になるか**:
+
+- `user_id` が 99 の人は `users` にいないので、`REFERENCES users (id)` に合わず `FOREIGN KEY constraint failed` になりました。
+- alice（id 1）を消すと、`ON DELETE CASCADE` のため、`user_id = 1` の2つのタスク（id 1・2）も一緒に消えました。残ったのは bob の `部屋の掃除`（id 3）だけです。
+- `node:sqlite` の `DatabaseSync` は、開くときに外部キーの確かめを自分でオンにします（オプション `enableForeignKeyConstraints` の既定が `true`）。なので、この行を消しても結果は同じです。それでも書くのは、`sqlite3` コマンドなど、ほかの道具で開いたときは既定でオフだからです。
+
+
 | 書き方 | 意味 |
 | --- | --- |
 | `REFERENCES users (id)` | この列は `users` の `id` を指す。いない人の id は入れられない |
 | `ON DELETE CASCADE` | 指している先（人）が消えたら、この行（タスク）も消す。書かなければ、タスクが残っている人は消せない |
-| `PRAGMA foreign_keys = ON` | SQLite で外部キーを確かめる設定。**データベースを開くたびに**実行する（昔のアプリとの互換のため、既定ではオフ） |
+| `PRAGMA foreign_keys = ON` | SQLite で外部キーを確かめる設定。**データベースを開くたびに**実行する（昔のアプリとの互換のため、SQLite そのものの既定はオフ。`node:sqlite` は開くときにオンにするが、どの道具でも同じになるよう書いておく） |
 | `INSERT … VALUES (…), (…)` | 1回の INSERT で、何行も足す |
 | `db.exec` に SQL をいくつも | `;` で区切ると、まとめて実行する |
 
