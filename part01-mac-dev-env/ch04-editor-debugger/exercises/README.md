@@ -37,7 +37,34 @@ $ code .
 3. このプロジェクトでは、JavaScript のファイルだけ、保存するときに Prettier で整形する。
 4. このプロジェクトでは、`node_modules` フォルダを、全体の検索（`⌘ + Shift + F`）で探さないようにする。
 
-ヒント: 使う設定の名前は、本文3節の「よく使う設定の名前」の表にあります。3 は、本文3.1節の `"[markdown]": { ... }` と同じ書き方で、`"[javascript]"` に書きます。整形の道具を決める設定には、Prettier の ID（本文4節の表）を書きます。
+ヒント1（使うもの）: 本文3節の「ユーザー設定とワークスペース設定」と「よく使う設定の名前」の表（`editor.fontSize`・`editor.formatOnSave`・`editor.defaultFormatter`・`search.exclude`）、3.1節の `"[言語]": { … }` の書き方、7.1節の `.editorconfig`。
+
+ヒント2（手順）:
+1. 各項目を「自分だけか、このプロジェクトの全員か」「VS Code 以外のエディタにも守らせたいか」で分ける。自分だけならユーザー設定、全員ならワークスペース設定（`.vscode/settings.json`）、ほかのエディタにもなら `.editorconfig`
+2. ユーザー設定は `⌘ + Shift + P` →「Preferences: Open User Settings (JSON)」で開く
+3. ワークスペース設定は `settings-practice/.vscode/settings.json` を作って書く
+
+ヒント3（骨組み）:
+
+```jsonc
+// settings-practice/.vscode/settings.json
+{
+  "[?]": {
+    "editor.formatOnSave": true,
+    "editor.defaultFormatter": "esbenp.prettier-vscode"
+  },
+  "search.exclude": { "?": true }
+}
+```
+
+```ini
+# settings-practice/.editorconfig
+root = true
+
+[*]
+indent_style = ?
+indent_size = ?
+```
 
 ## 問題2 エディタの機能で書き換える（基本）
 
@@ -67,6 +94,15 @@ $ diff before.txt after.txt && echo 同じです
 
 追加の問い: 1 を `⌘ + Shift + F` の「すべて置換」で `d` → `tasks` としていたら、どうなっていたでしょうか。
 
+ヒント1（使うもの）: 本文5.5節の表（`F2` で名前を変える、`⌘ + D` で同じ言葉を1つずつ選ぶ、`⌘ + .` で関数に切り出す・テンプレートリテラルに変える、`⌥ + Shift + F` で整形）、第1章の `diff`。
+
+ヒント2（手順）:
+1. 1・2 は、名前の上にカーソルを置いて `F2`。`t` などは、オブジェクトを書いている所（`{ t: '牛乳を買う', …}`）で `F2` を押すと、使っている所も一緒に変わる
+2. 3 は、`var` を1つ選んで `⌘ + D` を何回か押し、すべてを選んでから `let` と打つ
+3. 4 は、`+` でつないでいる文字列の上で `⌘ + .` →「Convert to template string」
+4. 5 は、`tasks[i].priority >= 3` を選んで `⌘ + .` →「Extract to function in module scope」、名前を `isHighPriority` にする
+5. 6 は `⌥ + Shift + F`
+
 ## 問題3 特別なブレークポイントで値を見る（基本）
 
 本文10.3節と同じ [../samples/debug-demo.mjs](../samples/debug-demo.mjs) を、JavaScript Debug Terminal（本文10.1節）で `node samples/debug-demo.mjs 3` と動かします。各問いの前に、前の問いのブレークポイントは外しておきます。
@@ -75,6 +111,10 @@ $ diff before.txt after.txt && echo 同じです
 2. 同じ行に**ログポイント** `{task.title}: {task.priority}` を置いて実行してください。どこに、何が表示されましたか。
 3. 行(B) に、**ヒットカウント** `3` のブレークポイントを置いて実行してください（右クリック →「Add Conditional Breakpoint」→ 左の欄で「Hit Count」を選ぶ）。止まったときの `task.title` と `summary.total` は何でしたか。
 4. 3 で止まったとき、ウォッチ式に `tasks.filter((t) => !t.done).length` を登録してください。値はいくつですか。それは何を表していますか。
+
+ヒント1（使うもの）: 本文10.1節の JavaScript Debug Terminal、10.2節の条件付きブレークポイント・ログポイント・ヒットカウント、10.3節のウォッチ式。
+
+ヒント2（手順）: 行番号の左を右クリック →「Add Conditional Breakpoint」で、欄の左の選び方（Expression・Hit Count・Log Message）を変えると、3種類を使い分けられます。ログポイントの `{ }` の中は、その時点の値に置き換わってデバッグコンソールに出ます（止まりません）。4 のウォッチ式は、左の「ウォッチ式」の `+` で式を足します。
 
 ## 問題4 launch.json に設定を足す（基本）
 
@@ -91,6 +131,28 @@ $ diff before.txt after.txt && echo 同じです
 2. 「ブレークポイント」の画面で「Uncaught Exceptions」にチェックを入れ、「デモを実行（99）」を `F5` で始める。どの行で止まりましたか。そのときのコールスタックには、どの関数が並んでいますか。
 3. 2 で止まったとき、デバッグコンソールで `id` と `tasks.map((t) => t.id)` を実行してください。エラーになった理由を説明してください。
 4. 「成績の集計」を `F5` で始めると、デバッグコンソールに問題5 の「直す前の出力」が表示される。
+
+ヒント1（使うもの）: 本文10.4節の `launch.json` の形（`"type"`・`"request"`・`"name"`・`"program"`・`"args"`、`${workspaceFolder}`）、10.2節の「Uncaught Exceptions」、10.3節のデバッグコンソール。
+
+ヒント2（手順）: 本文10.4節で書いた `{ … }` を1つコピーして、`,` で区切ってすぐ後ろに貼り、`name`・`program`・`args` だけを書き換えます。`"args"` を書かない設定は、その行ごと消します。
+
+ヒント3（骨組み）:
+
+```jsonc
+    {
+      "type": "node",
+      "request": "launch",
+      "name": "デモを実行（99）",
+      "program": "${workspaceFolder}/samples/debug-demo.mjs",
+      "args": ["?"]
+    },
+    {
+      "type": "node",
+      "request": "launch",
+      "name": "?",
+      "program": "${workspaceFolder}/?"
+    }
+```
 
 ## 問題5 ステップ実行でバグを直す（応用）
 
@@ -126,6 +188,24 @@ $ node exercises/bug-grades.mjs
 合格者（平均70点以上）: bob, dave, alice, carol（4人）
 ```
 
+ヒント1（使うもの）: 本文10節のステップ実行（`F10` 次の行へ、`F11` 関数の中へ）と変数の画面、10.2節の条件付きブレークポイント、8.2節の `node -p` で式を確かめる。`sort` の比較関数については本文8.1節の表（負の数なら a が先、正の数なら b が先）。
+
+ヒント2（手順）:
+1. 1 は `node -p "(80 + 92 + 75) / 3"`
+2. 2 は、ブレークポイントで止まったら `F10` を押すたびに、左の「変数」の `i` と `sum` を見る。`scores[0]` が足される前に `i` がいくつかを確かめる
+3. 3 は、比較関数が返している値（`true`・`false`）を見て、`sort` が「数」を期待していることを思い出す。`b.avg - a.avg` なら大きい順
+4. 4 は、carol の `r.avg` が `70` のとき、`r.avg > 70` が何になるかを見る。「70点以上」を表す記号は何か
+
+ヒント3（骨組み）:
+
+```js
+for (let i = ?; i < scores.length; i++) {   // バグ1
+  sum += scores[i];
+}
+return [...results].sort((a, b) => ?);       // バグ2: 平均の大きい順
+const passed = ranked.filter((r) => r.avg ? 70);   // バグ3: 70 点以上
+```
+
 ## 問題6 DevTools でブラウザ側のバグを直す（応用）
 
 `exercises` フォルダを配信して、ブラウザでページを開きます（本文11.1節）。
@@ -151,6 +231,22 @@ $ node samples/serve.mjs exercises
 | 3 | Elements パネルでフォーム（`<form id="form">`）を選び、右側の「Event Listeners」タブで `submit` のリスナーの数を見る（本文11.2節）。タスクを追加するたびに、数がどうなるか |
 
 直したら、ブラウザで `⌘ + Shift + R`（前に取ってきたものを使わずに読み直す）で確かめます。終わったら、ターミナルで `Ctrl + C` を押してサーバを止めます。
+
+ヒント1（使うもの）: 本文11.1節の Network パネル（Name・Status の列）、11.2節の Elements と Console の `$0`・Event Listeners のタブ、8.1節の表（チェックボックスの `.checked` は true/false、`.value` はいつも `'on'`）。
+
+ヒント2（手順）:
+1. 1 は Network パネルで赤い行（404）を選び、「Headers」の Request URL を見る。`tasks.json` は `buggy-page.html` と同じフォルダにあるので、`fetch` の URL をそれに合わせる
+2. 2 は Console で `$0.value` と `$0.checked` をチェックの前後で打ち、変わるほうを使う
+3. 3 は、タスクを追加するたびに `submit` のリスナーの数が増えていることを見る。`addEventListener` が、何度も呼ばれる関数（`render`）の中にある。外に出して1回だけにする
+
+ヒント3（骨組み）:
+
+```js
+const res = await fetch('?');                 // 1. ページと同じフォルダ
+const visible = hideDone.? ? tasks.filter((t) => !t.done) : tasks;   // 2. true / false になるほう
+// 3. render の外で1回だけ
+form.addEventListener('submit', (e) => { /* … */ });
+```
 
 ## 問題7 新しいプロジェクトの設定を用意してコミットする（応用）
 
@@ -180,6 +276,36 @@ $ git check-ignore -v node_modules/a.js
 2. `.vscode/` フォルダごとコミットしてよいのはなぜですか。逆に、コミットしてはいけない VS Code の設定は、どこに書かれていますか。
 3. コミットした後、`code ~/dev/ch04/my-project` で開き直すと、拡張機能について何と表示されますか（3つとも入っていれば、何も表示されないこともあります）。
 
+ヒント1（使うもの）: 本文7.1節の `.editorconfig`（`[*]`・`[*.md]`・`charset`・`end_of_line`・`indent_style`・`indent_size`・`insert_final_newline`・`trim_trailing_whitespace`）、3.1節の `.vscode/settings.json`、4.1節の `.vscode/extensions.json`（`"recommendations"`）、第3章13節の `.gitignore`、第3章4.3節のコミット。見本は [../samples/](../samples/) の `editorconfig.sample`・`vscode-workspace-settings.json`・`extensions.json`。
+
+ヒント2（手順）:
+1. `mkdir -p ~/dev/ch04/my-project/.vscode && cd ~/dev/ch04/my-project && git init`
+2. 見本のファイルを `cp` してから、表の「書くこと」に合わせて直す（足りない設定を足し、要らない設定を消す）
+3. `.gitignore` は `echo "node_modules/" > .gitignore` の1行
+4. 確かめのコマンドを打ってから、`git add .` → `git commit -m "書式の設定を追加"`
+
+ヒント3（骨組み）:
+
+```ini
+# .editorconfig
+root = true
+
+[*]
+charset = ?
+end_of_line = ?
+indent_style = space
+indent_size = 2
+insert_final_newline = true
+trim_trailing_whitespace = true
+
+[*.md]
+trim_trailing_whitespace = ?
+```
+
+```json
+{ "recommendations": ["dbaeumer.vscode-eslint", "esbenp.prettier-vscode", "?"] }
+```
+
 ## 問題8 設定がぶつかったとき、どれが使われるか（発展）
 
 問題1 の `settings-practice` を使います。
@@ -188,6 +314,10 @@ $ git check-ignore -v node_modules/a.js
 2. このプロジェクトで新しい `.js` のファイルを作ると、インデントの幅はいくつになりますか。問題1 の 2 で `.editorconfig` に書いた設定と、ユーザー設定の `4` の、どちらが使われるかを**予想してから**確かめてください（ステータスバーの `Spaces: 2` のような表示で分かります）。
 3. `.editorconfig` の `indent_size = 2` の行を消して保存し、新しいファイルを作ると、どうなりますか。
 4. 確かめ終わったら、ユーザー設定の `"editor.tabSize": 4` を消しておきます。
+
+ヒント1（使うもの）: 本文3節（ユーザー設定とワークスペース設定の優先順位）、7.1節の「EditorConfig の拡張機能は、VS Code の設定を上書きする」。
+
+ヒント2（手順）: 設定は「どこに書いたか」で強さが決まります。弱い順に、ユーザー設定 → ワークスペース設定 → `.editorconfig`（拡張機能がファイルを開いたときに上書きする）です。2 と 3 で、`.editorconfig` に `indent_size` が「ある」「無い」ときに、どの設定が残るかを考えます。
 
 ## 問題9 Chrome DevTools で Node.js をデバッグする（発展）
 
@@ -201,3 +331,7 @@ $ node --inspect-brk samples/debug-demo.mjs 3
 2. Sources パネルで、行(C) の行番号をクリックしてブレークポイントを置き（本文11.3節と同じ操作）、`F8`（続行）を押してください。止まったら、右側の「Scope」で `task` の値を見てください。
 3. 終わったら、ターミナルで `Ctrl + C` を押して Node.js を止めてください。
 4. ターミナルに表示された `Debugger listening on ws://127.0.0.1:9229/...` の `127.0.0.1` は、何を意味していますか。本文9節の「注意」を読んで、`--inspect=0.0.0.0:9229` で起動してはいけない理由を説明してください。
+
+ヒント1（使うもの）: 本文9.1節の `--inspect-brk` と `chrome://inspect`、11.3節の Sources パネルのブレークポイントと Scope、9節の「注意」（`127.0.0.1` と `0.0.0.0`）。
+
+ヒント2（手順）: `--inspect-brk` の `brk` は break（止まる）です。デバッガがつながるまで、最初の行の前で止まって待ちます。続行は `F8`、止まったら右側の「Scope」→「Local」を開くと、その時点の変数が見られます。4 は、`127.0.0.1` が「この Mac の中だけ」、`0.0.0.0` が「どこからでも」を意味することから考えます。
