@@ -113,7 +113,7 @@ This message shows that your installation appears to be working correctly.
 | `docker run イメージ` | イメージからコンテナを作って動かす。手元に無いイメージは、Docker Hub（イメージの置き場）からダウンロードする |
 | `--rm` | 終わったら、コンテナを消す |
 
-1回目は「手元に無いので、ダウンロードする（Pulling）」が出ます。もう一度動かすと、ダウンロードはせずに、すぐ動きます。
+**なぜこの出力になるか**: 1回目は「手元に無いので、ダウンロードする（Pulling）」が出ます。もう一度動かすと、ダウンロードはせずに、すぐ動きます。
 
 ## 2. Compose で PostgreSQL と Redis を動かす
 
@@ -191,7 +191,12 @@ nodejs-course-part06-postgres-1   postgres:18   …   Up 10 seconds (healthy)   
 nodejs-course-part06-redis-1      redis:8       …   Up 10 seconds (healthy)   127.0.0.1:6380->6379/tcp
 ```
 
-1回目は、イメージのダウンロードで少し時間がかかります（表示は、Docker の版によって少し違います）。
+**なぜこの出力になるか**:
+
+- `Running 4/4` の4つは、`compose.yaml` から作られたもの（コンテナどうしをつなぐネットワーク・データを残すボリューム `pgdata`・2つのコンテナ）です。名前の頭の `nodejs-course-part06` は、`compose.yaml` の `name:` です。
+- `Healthy` は、`compose.yaml` の `healthcheck` の確かめ（PostgreSQL なら `pg_isready`）が通ったという意味で、`--wait` はこれを待ってから戻ります。
+- `PORTS` の `127.0.0.1:5433->5432/tcp` は、「Mac の 5433 番に来た接続を、コンテナの中の 5432 番へ渡す」です。Mac の自分からだけ（`127.0.0.1`）つなげます。
+- 1回目は、イメージのダウンロードで少し時間がかかります（表示は、Docker の版によって少し違います）。
 
 | コマンド | 意味 |
 | --- | --- |
@@ -221,6 +226,9 @@ CREATE TABLE
 CREATE INDEX
 INSERT 0 5
 ```
+
+**なぜこの出力になるか**: psql は、SQL の文を1つ動かすたびに、その結果の名前（`DROP TABLE` など）を1行出します。最初の `NOTICE` は、まだ `tasks` が無いので `DROP TABLE IF EXISTS` が「消すものが無いので飛ばした」と知らせたものです（2回目からは出ません）。`INSERT 0 5` の `5` は足した行の数で、`0` は昔の名残りの値（いつも 0）です。
+
 
 | 書いたもの | 意味 |
 | --- | --- |
@@ -293,6 +301,9 @@ app=# SELECT id, title, status, due_date FROM tasks WHERE status <> 'done';
 
 app=# \q
 ```
+
+**なぜこの出力になるか**: `app=#` は psql の入力待ちの印（`app` はつないだデータベースの名前、`#` は管理の権限があるユーザー）です。`\dt` は表が `tasks` だけなので1行、SELECT は `done` の `牛乳を買う` を除いた4行です。`due_date` が `NULL` の行は、空欄で表示されます。
+
 
 | psql のコマンド | 意味 |
 | --- | --- |
@@ -368,6 +379,14 @@ todo は 3 件:
 消した行の数: 1
 ```
 
+**なぜこの出力になるか**:
+
+- 1行目は `SELECT version()` の結果の文から、`' on '` より前だけを `split` で取り出したものです。
+- `todo` の3件は、3節の `schema.sql` で入れた5件のうち `status = 'todo'` のものです。`$1` に `'todo'` が入りました。`due_date` が `'2026-11-12'` の文字列なのは、`db.mjs` の `setTypeParser`（4.2節）のためです。
+- `足した行` の id が 6 なのは、5件の次の番号だからです。`created_at` は `DEFAULT now()` で、`pg` が Date にしたので、引用符の無い時刻で出ています。
+- 足した行を `DELETE` で消したので `rowCount` は 1 です。何回動かしても `todo は 3 件` のままですが、id は 7, 8, … と増えます（`IDENTITY` の番号は、消しても戻りません）。
+
+
 | 書いたもの | 意味 |
 | --- | --- |
 | `postgres://app:dev-only-password@127.0.0.1:5433/app` | つなぎ先の URL。`postgres://ユーザー:パスワード@ホスト:ポート/データベース` |
@@ -428,6 +447,14 @@ meta      Object  { tags: [ '家' ] }
 due を JSON にすると: {"due":"2026-11-11T15:00:00.000Z"}
 setTypeParser の後の due: 2026-11-12
 ```
+
+**なぜこの出力になるか**:
+
+- `count_all` が文字列の `'1'`（表示では `1`）なのは、`count(*)` が `bigint` だからです。`::int` を付けた `count_int` は number です。`kind` の列が、それぞれの型を表しています。
+- `due` は `DATE '2026-11-12'` なのに `2026-11-11T15:00:00.000Z` と出ています。`pg` が「この Mac の時刻（日本）で 11-12 の 0 時」の Date を作り、`console.log` は UTC で表示するので、9 時間前の前の日の 15 時に見えます（下の「日付の落とし穴」）。
+- `price` は `numeric` なので文字列、`meta` は `jsonb` なので、`JSON.parse` 済みのオブジェクトです。
+- `setTypeParser` の後は、`date` の値を文字列のまま渡すので、`2026-11-12` になりました。
+
 
 | PostgreSQL の型 | JavaScript では | 気を付けること |
 | --- | --- | --- |
@@ -507,6 +534,14 @@ $ node pool.mjs
 借りている間: 接続 3 本（空き 2）、待ち 0
 返した後: 接続 3 本（空き 3）、待ち 0
 ```
+
+**なぜこの出力になるか**:
+
+- 9つを同時に送っても、`max: 3` なので接続は 3 本までです。3つが使用中（空き 0）、残りの6つは待ちになりました。
+- 1回 0.2 秒の SQL を、3 本で 3 回に分けて動かしたので、約 0.6 秒（619 ms）です。プールが無く1本だけなら 1.8 秒、9 本なら 0.2 秒です。
+- 終わった後も、接続は閉じずに 3 本残り、全部が空きになります（使い回すため）。
+- `pool.connect()` で1本借りている間は空きが 2 になり、`release()` で返すと 3 に戻りました。`pid` は PostgreSQL の中で、その接続を受け持つプロセスの番号で、動かすたびに変わります。
+
 
 | 書いたもの | 意味 |
 | --- | --- |
@@ -596,6 +631,9 @@ NG  alice → bob 500: new row for relation "points" violates check constraint "
 └─────────┴─────────┴─────────┘
 ```
 
+**なぜこの出力になるか**: 第31章の SQLite 版と同じです。2回目は、bob を 500 増やした後、alice から引く所で `CHECK` に断られ、`withTransaction` が ROLLBACK したので、bob の 500 も取り消されました。メッセージの `points_balance_check` は、名前を書かずに作った `CHECK` に、PostgreSQL が自動で付けた名前（`表_列_check`）です。
+
+
 - 第31章の SQLite 版と違い、`fn` は `async` の関数です。`DatabaseSync` と違い、ほかのリクエストの SQL は別の接続に行くので、`await` をはさんでも混ざりません。
 - `fn` の中で `pool.query` を使うと、その SQL は別の接続で、トランザクションの**外**で動きます。ROLLBACK しても取り消されません。`fn` の中では、必ず渡された `client` を使います。
 - `pool.query` に、`;` で区切った SQL をいくつも渡すと、まとめて動きます（`$1` を使わないときだけ）。`pg-tx.mjs` の最初の、表を作る所がそうです。
@@ -651,7 +689,7 @@ $ node lock.mjs
 
 （1. の数は、動かすたびに変わります。10 より小さくなります。）
 
-1. は、10 本の接続が、ほぼ同時に `n` を読みます。みんな `0` を読み、`1` を書くので、10 回足したのに、数が合いません。トランザクションの中でも起きます（トランザクションは「全部か、何もしないか」を守りますが、「ほかの人が同じ行を読むこと」は止めません）。第30章 5節の「上書きの事故」と同じです。
+**なぜこの出力になるか**: 1. は、10 本の接続が、ほぼ同時に `n` を読みます。みんな `0` を読み、`1` を書くので、10 回足したのに、数が合いません。トランザクションの中でも起きます（トランザクションは「全部か、何もしないか」を守りますが、「ほかの人が同じ行を読むこと」は止めません）。第30章 5節の「上書きの事故」と同じです。2. は、足すことを PostgreSQL が1つずつ順に行うので、10 になります。3. は、最初に `FOR UPDATE` で行をロックした1本だけが進み、ほかの9本は COMMIT まで読むのを待たされるので、1本ずつ順に足されて 10 になります。
 
 | 防ぎ方 | 書き方 | 向いている所 |
 | --- | --- | --- |
@@ -740,6 +778,14 @@ $ node errors-try.mjs
      message: date/time field value out of range: "2026-13-45"
 ```
 
+**なぜこの出力になるか**:
+
+- 1つ目: 終わっていない `本を返す` があるので、部分インデックス `tasks_open_title` の UNIQUE で 23505 → 409 です。`constraint` に、その名前が入ります。
+- 2つ目: `sleeping` は `status` の CHECK に合わず 23514 → 422。名前を書かずに作った CHECK なので、`tasks_status_check` という名前が自動で付いています。
+- 3つ目: `title` が `null` なので NOT NULL の 23502 → 422。NOT NULL は制約の名前を持たないので、`constraint` は `undefined` で、代わりに `column` に `title` が入ります。
+- 4つ目: 13 月は無いので、値を `date` にする所で 22008 → 422 です。制約ではないので、`constraint`・`column` はどちらも `undefined` です。
+
+
 | 項目 | 意味 |
 | --- | --- |
 | `err.code` | エラーコード。`23` で始まるのは制約のエラー、`22` で始まるのは値の形のエラー |
@@ -825,6 +871,9 @@ $ node migrate.mjs
 $ node migrate.mjs
 もう最新です
 ```
+
+**なぜこの出力になるか**: 1回目は `schema_migrations` に何も記録が無いので、`migrations/` のファイルを名前の順に3つとも動かし、名前を記録しました。2回目は、3つの名前がもう記録にあるので、動かすものが無く「もう最新です」になります。
+
 
 （`psql -c 'SQL'` は、SQL を1つ動かして、すぐ終わります。）
 
@@ -1050,6 +1099,14 @@ $ curl -s -X POST -H 'content-type: application/json' -d '{"title":"x","dueDate"
 $ curl -s -X PATCH -H 'content-type: application/json' -d '{"version":1,"status":"done"}' http://127.0.0.1:9437/api/tasks/1
 {"id":1,"title":"牛乳を買う","status":"done",…,"completedAt":"2026-11-11T08:39:16.713Z","version":2}
 ```
+
+**なぜこの出力になるか**:
+
+- 1つ目: マイグレーションで作り直した空の `tasks` なので id 1 です。`status`・`version`・`createdAt` は、送っていないのにテーブルの `DEFAULT` が入れました。
+- 2つ目: 同じ題名の、終わっていないタスクがあるので、PostgreSQL の 23505 を `statusForPgError` が 409 にしました。
+- 3つ目: 13 月は無いので、`date` の列に入れる所で 22008 になり、422 です。SQLite と違い、データベースがありえない日付を断ります。
+- 4つ目: `version` 1 が合うので変わり、`done` なので `completedAt` に時刻が入り、`version` が 2 になりました。
+
 
 psql でも、入ったことを確かめられます。
 
