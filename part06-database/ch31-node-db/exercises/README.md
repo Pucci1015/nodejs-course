@@ -19,7 +19,8 @@
 
 ## テストの使い方
 
-- 問題4以外は、`○○.mjs` の「ここを書く」を埋め（問題9はバグを直し）、`node --test ○○.test.mjs` ですべてのテストが通れば完成です。最初は、どのテストもほぼすべて失敗します。
+- 問題4以外は、`○○.mjs` の「ここを書く」を埋め（問題9はバグを直し）、`node --test ○○.test.mjs` ですべてのテストが通れば完成です。最初に失敗する数は、問題1 4個（5個のうち）、2 4個、3 5個、5 4個（5個のうち）、6 4個（5個のうち）、7 6個、8 6個、9 5個です。
+- テストの名前は `findByStatus: …` のように、関数・メソッド・ルートの名前から始まるものが多いです。1つだけ確かめたいときは `node --test --test-name-pattern='^findByStatus' find-tasks.test.mjs` のように、名前の頭を渡します。
 - テーブルは、どのテストでも、本文0節の5つのタスクから始まります（[task-db.mjs](task-db.mjs)。書き換えなくてよいファイルです）。
 - [with-transaction.mjs](with-transaction.mjs)（本文4節）と [sqlite-errors.mjs](sqlite-errors.mjs)（本文6節）は、本文と同じ部品です。書き換えなくてよいファイルです。
 - 関数を少し試したいときは、`node -e` で呼べます（`-e` は、続く文字列を JavaScript として動かすオプション）。
@@ -43,17 +44,46 @@
 | `dueBetween(db, from, to)` | `due_date` が `from` 以上 `to` 以下のタスクの `id` の配列（`due_date` の順、同じなら `id` の順） |
 | `overdue(db, { date, limit })` | 終わっていなくて（`done` でない）、`due_date` が `date` より前のタスクの `title` の配列（`due_date` の順に、`limit` 個まで）。`$date` と `$limit` の名前で渡す |
 
+本文0節の5つのタスク（id 1 `牛乳を買う` done 11-01、2 `本を返す` todo 11-12、3 `部屋の掃除` doing 11-15、4 `Let's ストレッチ` todo 締め切りなし、5 `報告書を書く` todo 11-10）での例:
+
+| 呼び出し | 戻り値 |
+| --- | --- |
+| `findByStatus(db, 'todo')` | `['本を返す', "Let's ストレッチ", '報告書を書く']` |
+| `searchTitle(db, "Let's")` | `[{ id: 4, title: "Let's ストレッチ" }]` |
+| `dueBetween(db, '2026-11-10', '2026-11-20')` | `[5, 2, 3]` |
+| `overdue(db, { date: '2026-11-13', limit: 5 })` | `['報告書を書く', '本を返す']`（牛乳を買うは done なので出ない） |
+
 ```sh
 $ node --test find-tasks.test.mjs
 ℹ pass 5
 ℹ fail 0
 ```
 
-ヒント:
+ヒント1（使うもの）: 本文1.1節の `quote.mjs`（「よい書き方」の `LIKE ?` と `%` の付け方、`$名前` とオブジェクト）、第30章 3.2節の `BETWEEN a AND b`。
 
-- `searchTitle` は、本文の `quote.mjs` の「よい書き方」と同じ形です。`{ ...row }` で、ふつうのオブジェクトにして返します（第29章の解答と同じです）。
-- `BETWEEN a AND b` は第30章 3.2節です。`LIMIT` にも `$limit` のように値を渡せます。
-- `due_date` が `NULL` のタスクは、`<` や `BETWEEN` で比べると「分からない」になり、選ばれません（第29章 3.1節）。
+ヒント2（手順）:
+
+1. `findByStatus` は `WHERE status = ? ORDER BY id` を `all(status)` で読み、`map((r) => r.title)` で題名だけにします。
+2. `searchTitle` は `WHERE title LIKE ?` に `` `%${word}%` `` を渡し、`{ ...row }` でふつうのオブジェクトにして返します（`${…}` は値の側だけに使います）。
+3. `dueBetween` は `WHERE due_date BETWEEN ? AND ? ORDER BY due_date, id` で、`id` の配列にします。`due_date` が `NULL` のタスクは、比べると「分からない」になり、選ばれません。
+4. `overdue` は `WHERE status <> 'done' AND due_date < $date ORDER BY due_date LIMIT $limit` を、`all({ date, limit })` で読みます。
+
+ヒント3（骨組み）:
+
+```js
+export function findByStatus(db, status) {
+  return db.prepare('SELECT title FROM tasks WHERE status = ? ORDER BY id').all(status).map((r) => r.title);
+}
+export function searchTitle(db, word) {
+  return db.prepare(/* ? */).all(`%${word}%`).map((r) => ({ ...r }));
+}
+export function dueBetween(db, from, to) {
+  return db.prepare(/* ? */).all(from, to).map((r) => r.id);
+}
+export function overdue(db, { date, limit }) {
+  return db.prepare(/* $date と $limit を使う SQL */).all({ /* ? */ }).map((r) => r.title);
+}
+```
 
 ### 問題2 並べ方を許可リストで選ぶ
 
@@ -76,12 +106,29 @@ $ node --test order-by.test.mjs
 ℹ fail 0
 ```
 
-ヒント:
+ヒント1（使うもの）: 本文1.2節の `SORTABLE` の表と `Object.hasOwn`、文字列の `startsWith`・`slice`、引数の既定値。
 
-- 使える名前は `id`・`title`・`dueDate`・`createdAt` の4つです。本文1.2節の `SORTABLE` の形の表を作ります。
-- `sort.startsWith('-')` で `-` が付いているか、`sort.slice(1)` で `-` を除いた残りが分かります。
-- 引数の既定値（`function f(sort = 'id')`）を使うと、`undefined` のときの値を決められます。
-- `listIds` で `orderByClause` が投げた `RangeError` は、そのまま外に出てかまいません。
+ヒント2（手順）:
+
+1. 使える名前 `id`・`title`・`dueDate`・`createdAt` を、列の名前に直す表 `SORTABLE` を作ります。
+2. `sort` が `-` で始まれば（`sort.startsWith('-')`）向きを `DESC` にし、`sort.slice(1)` で `-` を除いた名前を取り出します。そうでなければ `ASC` で、名前はそのまま。
+3. `Object.hasOwn(SORTABLE, 名前)` が `false` なら `RangeError` を投げます（`'toString'` も、`''` も、ここで断られます）。
+4. 名前が `id` なら `id 向き` だけ、そうでなければ `列 向き, id ASC` を返します。`sort` を書かないときは、引数の既定値で `'id'` にします。
+5. `listIds` は、`orderByClause` の結果を SQL に入れて `id` の配列を返します。`RangeError` は、そのまま外に出てかまいません。
+
+ヒント3（骨組み）:
+
+```js
+const SORTABLE = { id: 'id', title: 'title', dueDate: 'due_date', createdAt: 'created_at' };
+
+export function orderByClause(sort = 'id') {
+  const desc = sort.startsWith('-');
+  const key = desc ? /* ? */ : sort;
+  if (!Object.hasOwn(SORTABLE, key)) throw new RangeError(`並べ替えに使えない項目です: ${sort}`);
+  const dir = desc ? 'DESC' : 'ASC';
+  return key === 'id' ? /* ? */ : /* ? */;
+}
+```
 
 ### 問題3 マイグレーションを足す
 
@@ -98,11 +145,26 @@ $ node --test add-migration.test.mjs
 ℹ fail 0
 ```
 
-ヒント:
+ヒント1（使うもの）: 本文5.1節の `ALTER TABLE … ADD COLUMN` とその注意（`NOT NULL` の列には `DEFAULT` が要る）、第29章 5節の `CHECK`、第30章 3.2節の複数の列のインデックス。
 
-- 手順4は1つの `ALTER TABLE … ADD COLUMN …` の文です。列の後ろに、`NOT NULL`・`DEFAULT`・`CHECK` を並べて書けます（第29章 5節、本文5.1節の注意）。
-- 手順5は、第30章 3.2節の「複数の列のインデックス」です。`status` で絞った後、`due_date` の順に並んでいれば、並べ替えの手間が要りません。テストは、`EXPLAIN QUERY PLAN` に `USE TEMP B-TREE FOR ORDER BY`（並べ替えのための一時的な表）が出ないことを確かめます。
-- テストは、版 3 まで進んだデータベースに行を入れてから、4・5 を足す場合も確かめます。
+ヒント2（手順）:
+
+1. 手順4は1つの `ALTER TABLE tasks ADD COLUMN priority …` の文です。列の後ろに `INTEGER NOT NULL DEFAULT 2 CHECK (…)` を並べます。今ある行には `DEFAULT` の 2 が入ります。
+2. 手順5は `CREATE INDEX … ON tasks (status, due_date)` です。`status` で絞った後、`due_date` の順に並んでいるので、並べ替えの手間（`USE TEMP B-TREE FOR ORDER BY`）が要りません。
+3. 配列の後ろに2つの文字列を足すだけで、`migrate` は書き換えません。テストは、版 3 まで進んだデータベースに行を入れてから、4・5 を足す場合も確かめます。
+
+ヒント3（骨組み）:
+
+```js
+export const MIGRATIONS = [
+  // 1〜3 はそのまま
+  …,
+  // 4
+  `ALTER TABLE tasks ADD COLUMN priority INTEGER NOT NULL DEFAULT /* ? */ CHECK (/* ? */)`,
+  // 5
+  `CREATE INDEX tasks_status_due_date ON tasks (/* ? */)`,
+];
+```
 
 ### 問題4 安全な書き方を見分ける（調べる問題）
 
@@ -132,6 +194,24 @@ await withTransaction(db, async () => {
 2. (D) では、`{ … }[req.query.sort]` に、`req.query.sort` が `'toString'` のときは何が入りますか。それで困ることはありますか（`?? 'id'` の働きも考えてください）。
 3. (A) を見つけたとき、「`'` を取り除いてから入れれば安全」という直し方は、なぜよくないのでしょうか。
 
+ヒント1（使うもの）: 本文1.1節（値を書き込むと壊れる）、1.2節（列の名前は `?` にできない・許可リスト・`Object.hasOwn`）、2.1節の型の表（`Date` を1つ目に渡すと `NULL`）、4.1節（`withTransaction` の `fn` は同期）。
+
+ヒント2（手順）:
+
+1. それぞれのコードで、利用者の値が「SQL の文字列」に入っているか、「`?` の値」として渡っているかを見ます。
+2. (C) と (D) は、`ORDER BY` の後ろに何が入りうるかを考えます。(D) は、表に無い名前なら `?? 'id'` でどうなるか、自分で書いた名前ならどうなるか、`toString` のように、どのオブジェクトも持っている名前ならどうなるか、を分けて考えます。
+3. (E) は、`?` に渡している値の型を、2.1節の表と見比べます。
+4. (F) は、`withTransaction` に渡した関数が `async` だと、`fn()` が何を返し、いつ `COMMIT` されるかを考えます。
+
+ヒント3（骨組み）:
+
+```text
+(A) 危ない/安全: /* ? */   理由: /* ? */   直し方: /* ? */
+…
+2. ({ title: …, dueDate: … })['toString'] は /* ? */ → ?? 'id' は /* ? */（null・undefined のときだけ働く）→ SQL は /* ? */
+3. '' を取り除く直し方の穴: /* ? */
+```
+
 ---
 
 ## 応用
@@ -146,6 +226,8 @@ await withTransaction(db, async () => {
 | `countByStatus()` | `{ todo: 数, doing: 数, done: 数 }`。1つも無い status も `0` |
 | `listPage({ limit, after })` | `id` が `after` より大きいタスクを `id` の順に `limit` 個と、次のページの `after` に渡す値。`{ items, nextAfter }`。次が無ければ `nextAfter` は `null`。1ページ目では `after` を書かない（`0` として扱う） |
 
+`countByStatus()` は、本文0節の5つのタスクなら `{ todo: 3, doing: 1, done: 1 }` です。
+
 ```js
 await repo.listPage({ limit: 2 });            // → { items: [タスク1, タスク2], nextAfter: 2 }
 await repo.listPage({ limit: 2, after: 2 });  // → { items: [タスク3, タスク4], nextAfter: 4 }
@@ -158,11 +240,31 @@ $ node --test task-repo.test.mjs
 ℹ fail 0
 ```
 
-ヒント:
+ヒント1（使うもの）: 本文3.1節の `createSqliteTaskRepo`（`prepare` と `toTask` の `map`）、第30章 2節の `GROUP BY status`、第30章 6.1節の「`LIMIT` に欲しい数 + 1」。
 
-- `countByStatus` は、第30章 2節の `GROUP BY status` です。結果に出てこない status のために、先に `{ todo: 0, doing: 0, done: 0 }` を作っておき、そこに入れていきます。
-- `listPage` は、第30章 6節の「`LIMIT` に欲しい数 + 1」です。カーソルは id だけなので、`WHERE id > ?` で足ります。
-- メソッドの中では、`toTask`（同じファイルの上にあります）を `map` に渡して変換します。
+ヒント2（手順）:
+
+1. `findByStatus`: `SELECT * FROM tasks WHERE status = ? ORDER BY id` を `all(status).map(toTask)` にします。
+2. `countByStatus`: 先に `{ todo: 0, doing: 0, done: 0 }` を作り、`SELECT status, count(*) AS n FROM tasks GROUP BY status` の行ごとに `counts[row.status] = row.n` と入れていきます。結果に出てこない status は 0 のままです。
+3. `listPage`: `after` の既定値を 0 にし、`WHERE id > ? ORDER BY id LIMIT ?` に `limit + 1` を渡します。返った行が `limit` より多ければ次があり、`nextAfter` は `items` の最後の `id`、無ければ `null` です。
+
+ヒント3（骨組み）:
+
+```js
+async findByStatus(status) {
+  return db.prepare(/* ? */).all(status).map(toTask);
+},
+async countByStatus() {
+  const counts = { todo: 0, doing: 0, done: 0 };
+  for (const row of db.prepare(/* ? */).all()) counts[row.status] = row.n;
+  return counts;
+},
+async listPage({ limit, after = 0 }) {
+  const rows = db.prepare('SELECT * FROM tasks WHERE id > ? ORDER BY id LIMIT ?').all(after, /* ? */);
+  const items = rows.slice(0, limit).map(toTask);
+  return { items, nextAfter: rows.length > limit ? /* ? */ : null };
+},
+```
 
 ### 問題6 何件もまとめて「全部か、何もしないか」
 
@@ -173,18 +275,54 @@ $ node --test task-repo.test.mjs
 | `importTasks(db, titles, now)` | `titles`（題名の配列）のタスクを全部作り（`created_at`・`updated_at` は `now`、ほかは既定の値）、作った id の配列を返す。1つでも作れなければ、1つも作らずに例外。例外のメッセージには、何件目（1 から数える）で失敗したかを `2 件目` のように入れる |
 | `completeMany(db, ids, now)` | `ids` のタスクを全部 `done` にし（`completed_at`・`updated_at` は `now`、`version` は 1 増やす）、変えた数を返す。無い id や、もう `done` のものが1つでもあれば、何も変えずに例外 |
 
+| 呼び出し（本文0節の5つのタスクから） | 結果 |
+| --- | --- |
+| `importTasks(db, ['a', 'b'], now)` | `[6, 7]` |
+| `importTasks(db, ['a', '', 'c'], now)` | 例外。メッセージに `2 件目` を含む（模範解答は `2 件目（）が作れません: CHECK constraint failed: …`）。タスクは5つのまま |
+| `completeMany(db, [2, 3], now)` | `2`。タスク 2・3 が `done` で version 2 |
+| `completeMany(db, [2, 99], now)` | 例外（メッセージは決めない）。タスク 2 も `todo` のまま |
+
 ```sh
 $ node --test bulk-tasks.test.mjs
 ℹ pass 5
 ℹ fail 0
 ```
 
-ヒント:
+ヒント1（使うもの）: 本文4.1節の `withTransaction`（中では `prepare` した文を直接使う）、`new Error('…', { cause: err })`（本文5.1節の表）、第30章 練習問題5の `changes` が 0 なら例外。
 
-- `withTransaction(db, () => { … })` の中では、`prepare` した文を直接使います（リポジトリの `async` のメソッドは使いません。本文4.1節）。
-- 何件目かを知るには、`titles.map((title, i) => …)` の2つ目の引数 `i`（0 から数える）を使います。1つの INSERT を `try`・`catch` で囲み、`catch` で `throw new Error(…, { cause: err })` と投げ直せば、`withTransaction` が取り消してくれます。
-- `completeMany` は、第30章 練習問題5の `completeTask` と同じく、`UPDATE … WHERE id = ? AND status <> 'done'` の `changes` が 0 なら例外にします。
-- テストは、外側の `withTransaction` の中で2つの関数を呼び、外側が失敗したら、全部取り消されるかも確かめます。
+ヒント2（手順）:
+
+1. `importTasks`: `INSERT INTO tasks (title, created_at, updated_at) VALUES (?, ?, ?) RETURNING id` を `prepare` しておきます。
+2. `withTransaction(db, () => titles.map((title, i) => { … }))` の中で、1つの INSERT を `try`・`catch` で囲みます。`catch` では `` throw new Error(`${i + 1} 件目（${title}）が作れません: ${err.message}`, { cause: err }) `` と投げ直します。`i` は 0 から数えるので `+ 1` します。
+3. `withTransaction` が ROLLBACK して投げ直すので、1つも作られません。`map` の戻り値（id の配列）が、そのまま返ります。
+4. `completeMany`: `UPDATE tasks SET status = 'done', completed_at = ?, updated_at = ?, version = version + 1 WHERE id = ? AND status <> 'done'` を、`ids` の1つずつに動かし、`changes` が 0 なら例外にします。最後に `ids.length` を返します。
+5. テストは、外側の `withTransaction` の中で2つの関数を呼び、外側が失敗したら、全部取り消されるかも確かめます（`withTransaction` が外側に加わるので、何もしなくても通ります）。
+
+ヒント3（骨組み）:
+
+```js
+export function importTasks(db, titles, now) {
+  const insert = db.prepare(/* ? */);
+  return withTransaction(db, () =>
+    titles.map((title, i) => {
+      try {
+        return insert.get(title, now, now).id;
+      } catch (err) {
+        throw new Error(/* ? */, { cause: err });
+      }
+    }),
+  );
+}
+export function completeMany(db, ids, now) {
+  const complete = db.prepare(/* ? */);
+  return withTransaction(db, () => {
+    for (const id of ids) {
+      if (complete.run(now, now, id).changes === 0) /* ? */;
+    }
+    return ids.length;
+  });
+}
+```
 
 ### 問題7 制約のエラーを、分かる文にする
 
@@ -208,12 +346,43 @@ $ node --test db-problem.test.mjs
 ℹ fail 0
 ```
 
-ヒント:
+ヒント1（使うもの）: 本文6.1節の `statusForDbError`（`err.code === 'ERR_SQLITE_ERROR'` と `switch (err.errcode)`）と [sqlite-errors.mjs](sqlite-errors.mjs) の `SQLITE`、文字列の `includes`、第11章 10節の正規表現と `exec`。
 
-- エラーの番号は、[sqlite-errors.mjs](sqlite-errors.mjs) の `SQLITE` にあります（`SQLITE.CONSTRAINT_UNIQUE` など）。本文の `statusForDbError` と同じく、`switch (err.errcode)` で分けます。
-- 文字列を含むかは `err.message.includes('…')` で分かります。
-- NOT NULL の列の名前は、正規表現 `/NOT NULL constraint failed: \w+\.(\w+)/` の `exec` で取り出せます（第4部 第18章）。`\w+` は英数字と `_` の並び、`\.` は `.` そのもの、`( … )` で囲んだ所が `m[1]` に入ります。
-- PostgreSQL のエラーには、断った制約の名前が `err.constraint` として別に入っています。文の中から探さなくてよいので、第32章では、もっと確かに見分けられます。
+ヒント2（手順）:
+
+1. `err?.code !== 'ERR_SQLITE_ERROR'` なら `null` を返します（`null`・`undefined` も、`?.` でここに入ります）。
+2. `switch (err.errcode)` で分けます。UNIQUE は `err.message.includes('tasks.title')` で文を変え、PRIMARY KEY は UNIQUE（ほか）と同じ文です。
+3. CHECK は `includes('length(title)')`・`includes('status IN')` で文を変え、どちらでもなければ決まりの文です。
+4. NOT NULL は `/NOT NULL constraint failed: \w+\.(\w+)/.exec(err.message)` の `m[1]` が列の名前です（`\w+` は英数字と `_` の並び、`\.` は `.` そのもの、`( … )` で囲んだ所が `m[1]` に入ります）。
+5. どの `case` にも合わなければ（`default`）、500 と決めた文です。`err.message` は入れません。
+
+ヒント3（骨組み）:
+
+```js
+export function toProblem(err) {
+  if (err?.code !== 'ERR_SQLITE_ERROR') return null;
+  const msg = err.message;
+  switch (err.errcode) {
+    case SQLITE.CONSTRAINT_UNIQUE:
+      if (/* ? */) return { status: 409, detail: '同じ題名の、終わっていないタスクがあります' };
+    // falls through
+    case SQLITE.CONSTRAINT_PRIMARYKEY:
+      return { status: 409, detail: 'ほかのデータとぶつかりました' };
+    case SQLITE.CONSTRAINT_CHECK:
+      /* ? */
+    case SQLITE.CONSTRAINT_NOTNULL: {
+      const m = /NOT NULL constraint failed: \w+\.(\w+)/.exec(msg);
+      return { status: 422, detail: `${/* ? */} は必ず送ってください` };
+    }
+    case SQLITE.CONSTRAINT_FOREIGNKEY:
+      /* ? */
+    default:
+      return { status: 500, detail: 'サーバの中でエラーが起きました' };
+  }
+}
+```
+
+`// falls through` は、`return` しなかったときに次の `case` に続けて進む、という印のコメントです（`switch` は、`return` か `break` が無いと、下の `case` に進みます）。
 
 ---
 
@@ -238,6 +407,15 @@ $ node --test task-app.test.mjs
 ℹ fail 0
 ```
 
+段階に分けて作れます（テストの名前の頭で確かめます）。
+
+| 段階 | 作るもの | 確かめ方 | 通るテスト |
+| --- | --- | --- | --- |
+| 1 | GET | `node --test --test-name-pattern='^GET' task-app.test.mjs` | 1 |
+| 2 | POST | `node --test --test-name-pattern='^POST' task-app.test.mjs` | 2 |
+| 3 | `If-Match` を確かめる関数と PATCH | `node --test --test-name-pattern='^PATCH' task-app.test.mjs` | 2 |
+| 4 | DELETE（3の関数を使う） | `node --test --test-name-pattern='^DELETE' task-app.test.mjs` | 1 |
+
 自分で試すときは、`node task-app.mjs` で、ポート 9428 で動かせます（ファイルの最後の `if (import.meta.main)` は、「`node task-app.mjs` のように直接動かしたときだけ」の意味です。テストから `import` したときは、サーバを立てません）。
 
 ```sh
@@ -247,12 +425,43 @@ $ curl -i -X PATCH -H 'content-type: application/json' -H 'If-Match: "1"' -d '{"
 
 `-i` は、応答のヘッダも出すオプションです。
 
-ヒント:
+ヒント1（使うもの）: 本文7.1節の `server.mjs`（`HttpError`・`parseId`・`mustBeString`・`repo.update` の `expectedVersion`）、第5部 第25章の ETag・`If-Match`・428・412、第23章の `req.get`・`res.set`・`res.location`。
 
-- `If-Match` は `req.get('If-Match')` で読めます。`"3"` の形かは `/^"(\d{1,9})"$/` で確かめ、`m[1]` を `Number` にします。
-- 404 → 428 → 400 → 412 の順に確かめます（無いタスクには、`If-Match` を確かめる前に 404）。確かめる所は、PATCH と DELETE で同じなので、関数にまとめると楽です。
-- 確かめた後で、`repo.update(id, fields, { expectedVersion })` にも version を渡します。確かめてから変えるまでの間に、ほかの人が変えていたら、`null` が返るので 412 にします。
-- 型の確かめ方は、本文の `server.mjs` の `mustBeString` と同じです。
+ヒント2（手順）:
+
+1. ETag を作る小さな関数 `etagOf(task)`（`` `"${task.version}"` ``）を作り、GET・POST・PATCH の応答で `res.set('ETag', etagOf(task))` します。
+2. GET は `repo.get(parseId(req.params.id))` が `null` なら 404 です。
+3. POST は `mustBeString` で `title`・`dueDate`（`null` 可、書かなければ `null`）を確かめ、`repo.insert` で作って、201・`Location`・`ETag` を返します。重なりと長さは、データベースの制約とエラーのミドルウェアに任せます。
+4. PATCH と DELETE で同じ確かめを関数にします: タスクを読み、無ければ 404 → `If-Match` が無ければ 428 → `/^"(\d{1,9})"$/` に合わなければ 400 → 数が今の `version` と違えば 412 → 合えばタスクと version を返す。
+5. PATCH は、`fields` に `updatedAt`・`version: version + 1` と、送られた `title`・`status`（`status` なら `completedAt` も）を入れ、`repo.update(id, fields, { expectedVersion: version })` します。`null` が返ったら（確かめた後で、ほかの人が変えた）412 です。
+6. DELETE は `repo.remove(id, { expectedVersion: version })` が `false` なら 412、`true` なら 204 です。
+
+ヒント3（骨組み）:
+
+```js
+const etagOf = (task) => `"${task.version}"`;
+
+async function checkIfMatch(req) {
+  const id = parseId(req.params.id);
+  const task = await repo.get(id);
+  if (!task) throw new HttpError(404, `タスク ${req.params.id} はありません`);
+  const header = req.get('If-Match');
+  if (header === undefined) throw new HttpError(428, /* ? */);
+  const m = /^"(\d{1,9})"$/.exec(header);
+  if (!m) throw new HttpError(400, /* ? */);
+  if (Number(m[1]) !== task.version) throw new HttpError(412, /* ? */);
+  return { id, version: task.version };
+}
+
+app.patch('/api/tasks/:id', async (req, res) => {
+  const { id, version } = await checkIfMatch(req);
+  const fields = { updatedAt: new Date().toISOString(), version: version + 1 };
+  /* title・status を確かめて fields に入れる */
+  const task = await repo.update(id, fields, { expectedVersion: version });
+  if (!task) throw new HttpError(412, /* ? */);
+  res.set('ETag', etagOf(task)).json(task);
+});
+```
 
 ### 問題9 リポジトリのバグを直す
 
@@ -265,14 +474,50 @@ $ curl -i -X PATCH -H 'content-type: application/json' -H 'If-Match: "1"' -d '{"
 | `update(id, fields, { expectedVersion })` | `fields` の名前（`dueDate` などキャメルケース）の列を変え、変えた後のタスクを返す。知らない名前があれば例外。`expectedVersion` を渡されたら、今の version が同じときだけ変え、違えば `null` |
 | `completeAll(ids, now)` | 全部を `done` にして数を返す。1つでも失敗したら、全部取り消して例外。失敗の後も、次の呼び出しが動く |
 
+直す前のテストの失敗と、その意味:
+
+| テスト | 失敗のメッセージ | 何が起きているか |
+| --- | --- | --- |
+| `findByTitle` | `near "s": syntax error` | `Let's` の `'` が SQL の区切りとして読まれた（本文1.1節） |
+| `insert` | `+ [Object: null prototype] { completed_at: …, due_date: … }` | 行をそのまま返していて、タスクの形になっていない（本文2.1節） |
+| `update`（1つ目） | `no such column: dueDate` | キャメルケースの名前を、列の名前に直さずに SQL に入れた（本文3.1節） |
+| `update`（2つ目） | `null` のはずが、変えたタスクが返る | `expectedVersion` を見ていない（第30章 5節） |
+| `completeAll` | `トランザクションが開いたままです`（`expected: false`・`actual: true`） | 失敗したときに `ROLLBACK` していないので、`db.isTransaction` が `true` のまま（本文4.1節） |
+
 ```sh
 $ node --test buggy-repo.test.mjs
 ℹ pass 5
 ℹ fail 0
 ```
 
-ヒント:
+ヒント1（使うもの）: 上の「直す前のテストの失敗」の表、本文1.1節（`?`）、2.1節（`toTask`）、3.1節（`COLUMNS` と `column(key)`、`expectedVersion`）、4.1節（`withTransaction` の `catch` で `ROLLBACK`）。
 
-- テストの失敗のメッセージ（`no such column`・`near "s": syntax error` など）が、どの節の話かを考えます。
-- `update` のバグは2つあります。1つは本文3.1節の `column(key)`、もう1つは第30章 5節です。
-- `completeAll` の `catch` で何が足りないかは、本文4.1節の `withTransaction` と比べると分かります。
+ヒント2（手順）:
+
+1. `findByTitle`: `'${title}'` を `?` にし、`get(title)` で渡します。
+2. `insert`: 最後に読んだ行を `toTask(…)` に通して返します。
+3. `update`: `COLUMNS` はあるのに、名前を直す関数がありません。本文3.1節の `column(key)` を足し、`` `${column(k)} = ?` `` にします（知らない名前は、ここで例外になります）。
+4. `update`: `expectedVersion` が `undefined` でなければ、SQL に `AND version = ?` を足し、値の最後に `expectedVersion` を足します。
+5. `completeAll`: `catch` で投げ直す前に `db.exec('ROLLBACK')` を足します。
+
+ヒント3（骨組み）:
+
+```js
+function column(key) {
+  if (!Object.hasOwn(COLUMNS, key)) throw new Error(`知らない項目です: ${key}`);
+  return COLUMNS[key];
+}
+
+async update(id, fields, { expectedVersion } = {}) {
+  const keys = Object.keys(fields);
+  const sets = keys.map((k) => `${/* ? */} = ?`).join(', ');
+  const values = keys.map((k) => fields[k]);
+  let sql = `UPDATE tasks SET ${sets} WHERE id = ?`;
+  values.push(id);
+  if (expectedVersion !== undefined) {
+    /* ? */
+  }
+  return toTask(db.prepare(`${sql} RETURNING *`).get(...values));
+},
+```
+

@@ -111,7 +111,7 @@ $ node quote.mjs
 ]
 ```
 
-値を `${word}` で SQL に書き込むと、`Let's` の `'` が「文字列の終わり」と読まれ、その後ろの `s%'` が SQL の続きとして読まれました。ここでは文法の間違いで済みましたが、これは「**利用者が打った文字が、SQL の一部として読まれる**」ということです。悪意のある人は、`'` の後ろに SQL として意味のある文字を続けて、条件を変えたり、ほかのデータを読んだりできます。これを **SQL インジェクション**と呼び、Web アプリの代表的な弱点の1つです。
+**なぜこの出力になるか**: 値を `${word}` で SQL に書き込むと、`Let's` の `'` が「文字列の終わり」と読まれ、その後ろの `s%'` が SQL の続きとして読まれました。ここでは文法の間違いで済みましたが、これは「**利用者が打った文字が、SQL の一部として読まれる**」ということです。悪意のある人は、`'` の後ろに SQL として意味のある文字を続けて、条件を変えたり、ほかのデータを読んだりできます。これを **SQL インジェクション**と呼び、Web アプリの代表的な弱点の1つです。
 
 `?` で渡すと、データベースは SQL の文の形を先に決め（`prepare`）、値は後から「ただの値」として入れます。値の中にどんな文字があっても、SQL の文の形は変わりません。
 
@@ -198,6 +198,13 @@ $ node row-map.mjs
 無い id: null
 JSON にすると: {"id":2,"title":"本を返す","status":"todo","dueDate":"2026-11-12",…}
 ```
+
+**なぜこの出力になるか**:
+
+- 「データベースの行」は `get()` が返したもので、列の名前のまま（`due_date`）、`[Object: null prototype]` の印が付いています。
+- 「タスク」は `toTask` が新しく作ったふつうのオブジェクトなので、印が無く、名前が `dueDate` になっています。
+- id 99 の行は無いので `get()` が `undefined` を返し、`toTask` の最初の `if (!row) return null;` で `null` になりました。
+
 
 - 変換を1か所（`toTask`）にまとめておくと、列を足したときに直す所が1つで済みます。
 - `get()` は、行が無いと `undefined` を返します。`toTask` は、それを `null` にします（第5部のメモリのリポジトリも、無いときは `null` でした）。
@@ -354,6 +361,14 @@ list の題名: [ '牛乳を買う', '本を返す', '部屋の掃除', "Let's �
 知らない項目: 知らない項目です: owner
 ```
 
+**なぜこの出力になるか**:
+
+- `insert` の id が 6 なのは、`task-db.mjs` が5つのタスクを入れてあるからです。`RETURNING *` で返った行を `toTask` に通したので、キャメルケースの名前で出ています。
+- 1回目の `update` は、今の version 1 と `expectedVersion: 1` が合うので変わり、`version: 2` を書き込みました。2回目は今が 2 なので `AND version = 1` に合わず、`RETURNING` の行が無く、`toTask(undefined)` で `null` です。
+- `remove` は1行消えたので `changes > 0` で `true`、その後の `get` は行が無いので `null`、`list` は元の5つの題名だけです。
+- `owner` は `COLUMNS` に無いので、SQL を作る前の `column('owner')` で例外になりました。
+
+
 | 書いたもの | 意味 |
 | --- | --- |
 | `COLUMNS` と `column(key)` | JavaScript の名前を列の名前に直す表。表に無い名前は例外にする（1.2節の許可リスト） |
@@ -426,6 +441,13 @@ $ node tx.mjs
 失敗: CHECK constraint failed: length(title) BETWEEN 1 AND 100 件数: 7 （棚を作る も取り消された）
 トランザクションは閉じている: true
 ```
+
+**なぜこの出力になるか**:
+
+- 1回目は2つの INSERT が両方成功して COMMIT したので、id 6・7 が付き、5 + 2 = 7 件です。`fn` が返した配列が、そのまま `withTransaction` の戻り値になりました。
+- 2回目は `棚を作る`（id 8 になるはずだった）を入れた後、空の題名が `CHECK` で断られ、`catch` で ROLLBACK したので、`棚を作る` も取り消され、7 件のままです。
+- ROLLBACK の後なので、`db.isTransaction` は `false` です。`!` で反対にして `true` と出ています。
+
 
 | 書いたもの | 意味 |
 | --- | --- |
@@ -504,6 +526,13 @@ $ node migrate-try.mjs
 もう最新です（版 3）
 列: id, title, status, due_date, created_at, updated_at, version, completed_at
 ```
+
+**なぜこの出力になるか**:
+
+- 1回目は `app.db` が無かったので、`user_version` が 0 から始まり、手順 1〜3 を順に動かして版 3 になりました。
+- 2回目は、ファイルに `user_version = 3` が残っているので、`for` の `v < migrations.length`（3 < 3）が最初から偽で、何も動かさず `from === to` になりました。
+- 列の最後が `completed_at` なのは、手順3の `ALTER TABLE … ADD COLUMN` が、今あるテーブルの後ろに列を足したからです。
+
 
 | 書いたもの | 意味 |
 | --- | --- |
@@ -607,6 +636,15 @@ OK   牛乳を買う
 422  errcode=1299  NOT NULL constraint failed: tasks.title
 null errcode=1  no such table: taskz（制約ではないので 500 にする）
 ```
+
+**なぜこの出力になるか**:
+
+- 1行目: 終わっていない `本を返す` が表にあるので、部分インデックス `tasks_open_title` の `UNIQUE` に当たり、errcode 2067 → 409 です。メッセージの `tasks.title` は、インデックスの列です。
+- 2行目: 表の `牛乳を買う` は `done` なので、部分インデックスに入っておらず、ぶつかりません。
+- 3〜4行目: 101 文字と `sleeping` は、どちらも `CHECK` の errcode 275 → 422 です。どの `CHECK` かは、メッセージの中の条件で分かります。
+- 5行目: `title` の `NOT NULL` で errcode 1299 → 422 です。
+- 最後: `taskz` という表は無いので、制約ではない一般のエラー（errcode 1）で、`statusForDbError` の `switch` のどれにも合わず `null` です。
+
 
 | 書いたもの | 意味 |
 | --- | --- |
@@ -760,6 +798,15 @@ $ curl -s -X PATCH -H 'content-type: application/json' -d '{"version":1,"status"
 $ curl -s -X PATCH -H 'content-type: application/json' -d '{"version":1,"title":"x"}' http://127.0.0.1:9427/api/tasks/1
 {"type":"about:blank","title":"Conflict","status":409,"detail":"ほかの人が先に変えました。読み直してください"}
 ```
+
+**なぜこの出力になるか**:
+
+- 1つ目: 表が空なので id 1 で作られ、201 と作ったタスクが返りました。
+- 2つ目: 同じ題名の、終わっていないタスクがあるので、データベースの `UNIQUE` で断られ、エラーのミドルウェアが `statusForDbError` で 409 にし、`DB_DETAIL[409]` の決めた文を返しました。
+- 3つ目: 空の題名は `mustBeString` は通りますが（文字列なので）、データベースの `CHECK` で断られ 422 です。`title` の `Unprocessable Entity` は、Node.js の `http.STATUS_CODES[422]` の名前です。
+- 4つ目: `version` 1 が今の版と合うので変わり、`status` が `done` なので `completedAt` に時刻が入り、`version` が 2 になりました。
+- 5つ目: もう版 2 なので `version: 1` は合わず、`update` が `null` を返し、`repo.get` で行はあるので 409 です。
+
 
 サーバを Ctrl+C で止めて、もう一度 `node server.mjs` で動かし、`curl -s http://127.0.0.1:9427/api/tasks` を試してください。第5部のメモリ版と違い、作ったタスクが残っています（`tasks.db` に保存されています）。2回目の起動では、マイグレーションはもう済んでいるので「版 … にしました」は出ません。
 
