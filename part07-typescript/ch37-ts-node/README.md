@@ -97,6 +97,11 @@ $ npx tsx enum-demo.ts
 洗濯 1 High
 ```
 
+**なぜこの出力になるか**:
+
+- `node` は、enum と引数のプロパティ（`public name`）を消すだけでは動かせないので、最初の enum で止まります。
+- `tsx` は、それらを JavaScript に書き換えてから動かします。enum `Level` は `{ Low: 0, High: 1 }` に加えて `{ 0: 'Low', 1: 'High' }` も持つオブジェクトになるので、`job.level` は `1`、`Level[1]` は `'High'` です。
+
 （`node` のエラーは、最後の1行だけを載せています。）
 
 - `npx tsx ファイル` は、第7部のフォルダに入れた tsx（[package.json](../package.json) の `devDependencies`）を動かします。tsx も型は確かめません。
@@ -209,6 +214,12 @@ Error: 名前が空です
     at <anonymous> (/Users/alice/dev/part07/ch37-ts-node/build-try/src/main.ts:6:13)
 ```
 
+**なぜこの出力になるか**:
+
+- 最初の2行: `greet('alice')` は決まりの `'ja'`、`greet('bob', lang)` は `'en'` で返ります。
+- その後: `main.ts` の3つ目の呼び出しが空の名前を渡したので、`greet` が投げた Error でプロセスが止まりました。
+- 動いているのは `dist/` の `.js` ですが、`--enable-source-maps` と `.js.map` のおかげで、エラーの場所が `src/greet.ts:4` と、元の `.ts` の行で出ています。
+
 `--enable-source-maps` を付けずに `node dist/main.js` で動かすと、`dist/greet.js:3` のように、変換した後の `.js` の行で出ます。どこを直せばよいか分かりにくいので、ビルドしたものを動かすときは、ソースマップを使います。
 
 ```sh
@@ -308,6 +319,12 @@ port: 9999
 行の数: 16 バイト数: 728
 こんにちは、aliceさん
 ```
+
+**なぜこの出力になるか**:
+
+- `port`: 1回目は `PORT` が無い（`undefined`）ので 9470、2回目は `PORT=9999` を付けたので `Number('9999')` です。
+- `行の数`・`バイト数`: 同じファイルを、文字列（`'utf8'` を渡した）と Buffer（渡さない）で読みました。日本語は1文字が3バイトなので、バイト数は文字の数より多くなります。
+- 最後の行: 1回目は `process.argv[2]` が無いので `'名無し'`、2回目は `alice` です。
 
 （行の数とバイト数は、書いたファイルによって少し違います。）
 
@@ -464,6 +481,12 @@ $ cd ..
 $ node pg-types.ts
 2 true ALICE
 ```
+
+**なぜこの出力になるか**:
+
+- `2`: `n` は SQL の `1` で、pg は integer を number で返すので、`+ 1` で 2 です。
+- `true`: `now()`（timestamptz）は、pg が `Date` にして返します。
+- `ALICE`: `name` は文字列なので `toUpperCase()` が使えます。この3つの型は `Row` に書いたとおりですが、tsc は本当に合っているかは確かめていません（第38章）。
 
 PostgreSQL が動いていなければ `ECONNREFUSED` で止まります（型を確かめるだけなら `npx tsc`）。
 
@@ -639,6 +662,12 @@ $ curl -s 'http://127.0.0.1:9477/api/tasks?status=waiting'
 $ curl -s -X POST -H 'content-type: application/json' -d '{"title":""}' http://127.0.0.1:9477/api/tasks
 {"error":"title（空でない文字列）が要ります","requestId":"647d2a93-…"}
 ```
+
+**なぜこの出力になるか**:
+
+- 1行目: 起動のときに作った id 1 のタスクです。`createdAt` は起動した時刻なので、人によって違います。
+- 2行目: `waiting` は Status ではないので、ルートが 400 の `HttpError` を投げ、エラーのミドルウェアが `{ error, requestId }` の形にしました。
+- 3行目: 題名が空なので、ルートが 422 の `HttpError` を投げました（`-s` だけでは状態コードは見えません。`-v` を足すと見えます。第2部 第6章）。`requestId` は、`express.d.ts` で型を足した `req.id` の値です（毎回違う）。
 
 `curl` のオプション（`-s` 進み具合を出さない、`-X` メソッド、`-H` ヘッダ、`-d` ボディ）は、第2部 第6章で学びました。URL に `?` を含むときは、zsh が `?` を特別な文字として読まないように、`'…'` で囲みます。確かめたら、サーバを `Ctrl` + `C` で止めてください。
 

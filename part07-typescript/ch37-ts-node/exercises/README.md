@@ -55,6 +55,8 @@ wordcount.ts:5:27 - error TS7006: Parameter 'text' implicitly has an 'any' type.
 | `topWords` | `text`（文字列）、`n`（数） | `{ word: string; count: number }[]` |
 | `main` | `argv`（文字列の配列） | 終了コードの数の Promise |
 
+コピーした直後の `node --test wordcount.test.ts` は、5個のテストのうち「型: tsc のエラーが無い」の1個だけが失敗します（動きは JavaScript のままなので、ほかは通ります）。
+
 戻り値の型も、関数に書いてください。
 
 ```sh
@@ -67,7 +69,27 @@ $ node --test wordcount.test.ts
 ℹ fail 0
 ```
 
-ヒント: 引数の型を全部書いても、`wordcount.check.ts` の `topWords` の行のエラーが残ります。`new Map()` のように、中身を渡さずに作った `Map` は、キーと値の型が分からないので `Map<any, any>` になります。`new Map<キーの型, 値の型>()` と書きます（第36章 4節）。
+ヒント1（使うもの）: 本文3節（Node.js の API の型。`process.argv` は `string[]`、`readFile` は `Promise<string>`）、第35章 3節（引数と戻り値の型）、第36章 4節（`new Map<キーの型, 値の型>()`）。
+
+ヒント2（手順）:
+
+1. 関数の引数に、上の表の型を書く（`text: string`、`n: number`、`argv: string[]`）
+2. 戻り値の型を書く（`main` は `Promise<number>`）
+3. `npx tsc` で、まだ残るエラーを読む。`wordcount.check.ts` の `topWords` の行が残るなら、`new Map()` を `new Map<string, number>()` にする（中身を渡さずに作った Map は `Map<any, any>` になるため）
+4. `node wordcount.ts sample.txt 2` と `node --test wordcount.test.ts`
+
+ヒント3（骨組み）:
+
+```ts
+export function topWords(text: string, n: number): { word: string; count: number }[] {
+  const counts = new Map</* ? */>();
+  /* ? 元の wordcount.mjs のまま */
+}
+
+export async function main(argv: string[]): Promise<number> {
+  /* ? 元のまま */
+}
+```
 
 ### 問題2 環境変数から設定を読む
 
@@ -91,16 +113,64 @@ NODE_ENV は development・test・production のどれかです（staging）
 production では DATABASE_URL が必須です
 ```
 
+例:
+
+| `env` | 戻り値か、投げる `ConfigError` の `problems` |
+| --- | --- |
+| `{}` | `{ port: 9470, host: '127.0.0.1', logLevel: 'info', env: 'development', databaseUrl: null }` |
+| `{ PORT: '' }` | 上と同じ（空は「無い」） |
+| `{ PORT: '99999', LOG_LEVEL: 'verbose' }` | `['PORT は 1〜65535 の整数です（99999）', 'LOG_LEVEL は debug・info・warn・error のどれかです（verbose）']` |
+| `{ NODE_ENV: 'production' }` | `['production では DATABASE_URL が必須です']` |
+
+書く前は、7個のテストのうち5個が失敗します。
+
 ```sh
 $ node --test config.test.ts
 ℹ pass 7
 ℹ fail 0
 ```
 
-ヒント:
-- `NodeJS.ProcessEnv` の値は `string | undefined` です（本文3節の表）。
-- `'verbose'` のような文字列を `LogLevel` に入れるには、型ガード（`function isLogLevel(text: string): text is LogLevel`。第36章 3節）で確かめます。`as` は使いません。
-- `Number('1.5')` は `1.5`、`Number('abc')` は `NaN` です。`Number.isInteger` で整数かを確かめられます。
+ヒント1（使うもの）: 本文3節の表（`NodeJS.ProcessEnv` の値は `string | undefined`）、第36章 3節の型ガード（`function isLogLevel(text: string): text is LogLevel`）、`Number(…)` と `Number.isInteger`（`Number('1.5')` は `1.5`、`Number('abc')` は `NaN`）。
+
+ヒント2（手順）:
+
+1. 「無いか空なら `undefined`」を返す小さな関数 `read(env, name)` を作る
+2. `const problems: string[] = [];` に、間違いの文を足していく
+3. PORT: あれば `Number` にし、整数で 1〜65535 でなければ問題の文を足す
+4. LOG_LEVEL・NODE_ENV: `read(…) ?? '決まりの値'` を型ガードで確かめる
+5. `env` が `production` で `databaseUrl` が `null` なら問題を足す
+6. 最後に `problems.length > 0` なら `throw new ConfigError(problems)`、そうでなければ `Config` を返す
+
+ヒント3（骨組み）:
+
+```ts
+function isLogLevel(text: string): text is LogLevel {
+  return text === 'debug' || text === 'info' || text === 'warn' || text === 'error';
+}
+
+function read(env: NodeJS.ProcessEnv, name: string): string | undefined {
+  const value = env[name];
+  return value === undefined || value === '' ? undefined : value;
+}
+
+export function loadConfig(env: NodeJS.ProcessEnv): Config {
+  const problems: string[] = [];
+  const portText = read(env, 'PORT');
+  let port = 9470;
+  if (portText !== undefined) {
+    const n = Number(portText);
+    if (/* ? */) port = n;
+    else problems.push(`PORT は 1〜65535 の整数です（${portText}）`);
+  }
+  const levelText = read(env, 'LOG_LEVEL') ?? 'info';
+  let logLevel: LogLevel = 'info';
+  if (isLogLevel(levelText)) logLevel = levelText;
+  else problems.push(/* ? */);
+  /* ? NODE_ENV・DATABASE_URL・HOST */
+  if (problems.length > 0) throw new ConfigError(problems);
+  return { port, host, logLevel, env: appEnv, databaseUrl };
+}
+```
 
 ### 問題3 型の付いた Express のルータ
 
@@ -119,16 +189,51 @@ $ node --test config.test.ts
 | `status` が `todo`・`doing`・`done` のどれでもない。`?status=todo&status=done` のように2つ以上ある | 400 | `status は todo・doing・done のどれかです` |
 | id のタスクが無い。id が 1 以上の整数の形でない（`abc`・`0`・`1.5`・`01`） | 404 | `タスクが見つかりません` |
 
+書く前は、6個のテストのうち4個が失敗します。
+
 ```sh
 $ node --test routes.test.ts
 ℹ pass 6
 ℹ fail 0
 ```
 
-ヒント:
-- `req.query.status` は、文字列とは限りません（本文5.1節の表）。`?status=todo&status=done` なら配列です。型ガードで「`Status` かどうか」を確かめれば、配列もはじけます。
-- パスの id は `Request<{ id: string }>` で文字列として受け取ります。「1 以上の整数の形」は、正規表現 `/^[1-9]\d*$/`（1〜9 で始まり、数字だけが続く）で確かめられます。
-- 応答の型は `Response<Task[] | { error: string }>` のように書けます。
+ヒント1（使うもの）: 本文5節の Express の型（`Request<{ id: string }>`・`Response<…>`）、5.1節の表（`req.query.status` は文字列とは限らない。`?status=todo&status=done` なら配列）、型ガード、正規表現 `/^[1-9]\d*$/`（1〜9 で始まり、数字だけが続く。第3部 第11章 10節）。
+
+ヒント2（手順）:
+
+1. `isStatus(value: unknown): value is Status` を作る（配列や undefined なら false になる）
+2. `parseId(text)` は、正規表現に合えば `Number(text)`、合わなければ `null`
+3. `GET /`: `status` が無ければ `repo.list()`。あって `isStatus` でなければ 400。そうでなければ `repo.list({ status })`
+4. `GET /:id`・`DELETE /:id`: `parseId` が `null`、または `repo.get` が `null`（`repo.remove` が `false`）なら 404
+5. `res.status(400).json(…)` の後は `return;` で抜ける（続けて `res.json` を呼ばないため）
+
+ヒント3（骨組み）:
+
+```ts
+type ErrorBody = { error: string };
+
+router.get('/', async (req: Request, res: Response<Task[] | ErrorBody>) => {
+  const status = req.query.status;
+  if (status === undefined) {
+    res.json(await repo.list());
+    return;
+  }
+  if (!isStatus(status)) {
+    res.status(400).json({ error: 'status は todo・doing・done のどれかです' });
+    return;
+  }
+  res.json(await repo.list({ status }));
+});
+
+router.delete('/:id', async (req: Request<{ id: string }>, res: Response<ErrorBody>) => {
+  const id = parseId(req.params.id);
+  if (/* ? 形が違うか、消せなかった */) {
+    res.status(404).json({ error: 'タスクが見つかりません' });
+    return;
+  }
+  res.status(204).end();
+});
+```
 
 ### 問題4 型の除去で動かない書き方（調べる問題）
 
@@ -144,6 +249,14 @@ $ npx tsc
 2. `npx tsx strip-try.ts` は何と出力しましたか。`Size.M` が `1`、`Size[2]` が `'L'` になる理由を考えてください。
 3. `npx tsc` は、`strip-try.ts` に何個のエラー（`TS1294`）を出しましたか。書き方は3種類なのに、その数になるのはなぜですか。どの tsconfig の設定が、このエラーを出していますか（第7部の [tsconfig.base.json](../../tsconfig.base.json) を読む）。
 4. 3つの書き方を、この教材の書き方（型の除去で動く書き方）に書き直すと、どうなりますか。紙かエディタで書いてみてください（テストはありません）。
+
+ヒント1（使うもの）: 本文1.1節の「型の除去で動かない書き方」の表、第7部の [tsconfig.base.json](../../tsconfig.base.json) の `erasableSyntaxOnly`。
+
+ヒント2（手順）:
+
+1. `node strip-try.ts` のエラーの文から、どの書き方かを読む。その行を `//` でコメントにして、次のエラーを見る
+2. `tsx` は型を消すだけでなく、enum などを JavaScript に変えて動かす道具（本文1節）。enum が JavaScript ではどんなオブジェクトになるかを考える（数から名前も引ける）
+3. tsc のエラーは、書き方ごとではなく、その書き方が出てくる場所ごとに出る
 
 ---
 
@@ -164,16 +277,48 @@ $ npx tsc
 - 引数の `now` は、今の時刻を返す関数です。テストでは、決まった時刻を返す関数を渡します。
 - 返したタスクを、呼んだ側が書き換えても、中のデータが変わらないようにします（写しを返す。`{ ...t }`）。
 
+例（`now` はいつも `2026-11-11T09:00:00.000Z` を返す）:
+
+| 呼び出し | 戻り値 |
+| --- | --- |
+| `create({ title: '牛乳を買う' })` | `{ id: 1, title: '牛乳を買う', status: 'todo', dueDate: null, createdAt: '2026-11-11T09:00:00.000Z', updatedAt: 同じ, version: 1 }` |
+| `update(1, { status: 'done' })` | `status: 'done'`・`version: 2` のタスク |
+| `update(1, { title: 'x' }, { expectedVersion: 1 })`（今は版 2） | `null`（何も変えない） |
+| `list({ dueBefore: '2026-11-15' })` | `dueDate` が `'2026-11-15'` より前のものだけ（`null` は入らない） |
+| `remove(1)` を2回 | `true`、次は `false` |
+
+書く前は、8個のテストのうち6個が失敗します。
+
 ```sh
 $ node --test memory-repo.test.ts
 ℹ pass 8
 ℹ fail 0
 ```
 
-ヒント:
-- 本文4.2節と同じく、`Map<number, Task>` に入れます。
-- 日付の `'YYYY-MM-DD'` の文字列は、`<` でそのまま比べられます（`'2026-11-10' < '2026-11-15'` は true）。
-- `update` で `patch.title !== undefined` のように1つずつ確かめると、「無い」と「`null`」を区別できます。
+ヒント1（使うもの）: 本文4.1・4.2節（`interface TaskRepo` と、メモリの実装）、`Map<number, Task>`、`{ ...t }`（写しを作る）、`'YYYY-MM-DD'` の文字列は `<` で日付の順に比べられる。
+
+ヒント2（手順）:
+
+1. `const tasks = new Map<number, Task>();` と `let nextId = 1;` を、`createMemoryTaskRepo` の中に置く
+2. `create`: `now().toISOString()` を1回だけ呼んで `createdAt`・`updatedAt` に入れ、`nextId++` で id を付ける。`status ?? 'todo'`・`dueDate ?? null`
+3. `get`・`list`: 返すときは、いつも `{ ...t }` の写しにする。`list` は `filter` を2回かけて、id の順に並べる
+4. `update`: 無い・版が違うなら `null`。`{ ...current, updatedAt, version: current.version + 1 }` を作ってから、`patch` の項目ごとに `!== undefined` なら入れる（`dueDate: null` は入れる）
+5. `remove`: `tasks.delete(id)` は、あれば `true` を返す
+
+ヒント3（骨組み）:
+
+```ts
+async update(id, patch, options = {}) {
+  const current = tasks.get(id);
+  if (current === undefined) return null;
+  if (options.expectedVersion !== undefined && /* ? */) return null;
+  const next: Task = { ...current, updatedAt: now().toISOString(), version: current.version + 1 };
+  if (patch.title !== undefined) next.title = patch.title;
+  /* ? status・dueDate */
+  tasks.set(id, next);
+  return { ...next };
+},
+```
 
 ### 問題6 PostgreSQL のリポジトリ
 
@@ -209,6 +354,16 @@ $ node --test memory-repo.test.ts
 - `update` の SET の順は、`title`・`status`・`due_date` の順です。
 - `get` と `update` は、行が無ければ `null` を返します。
 
+書く前は、7個のテストのうち5個（メソッドの5つ）が失敗します。メソッドごとに確かめられます。
+
+| 段階 | 書くもの | `--test-name-pattern` | 通る数 |
+| --- | --- | --- | --- |
+| 6-1 | `TaskRow`・`toTask`・`get` | `'^get'` | 1 |
+| 6-2 | `list` | `'^list'` | 1 |
+| 6-3 | `create` | `'^create'` | 1 |
+| 6-4 | `update` | `'^update'` | 1 |
+| 6-5 | `remove` | `'^remove'` | 1 |
+
 ```sh
 $ node --test pg-repo.test.ts
 ℹ pass 7
@@ -217,10 +372,34 @@ $ node --test pg-repo.test.ts
 
 `pg-repo.check.ts` は、本物の `pg.Pool` と、トランザクションの `pg.PoolClient`（第6部 第32章）を、あなたの `createPgTaskRepo` に渡せるかを確かめます。
 
-ヒント:
-- 値を足すたびに、`values.push(値)` してから `` `status = $${values.length}` `` と書くと、番号がずれません（`$$` の最初の `$` はそのままの文字、次の `${…}` が埋め込み）。
-- `rows[0]` の型は、`noUncheckedIndexedAccess` の設定で `TaskRow | undefined` です（第35章）。
-- pg の型では、`rowCount` は `number | null` です。
+ヒント1（使うもの）: 本文4.3節（`db.query<Row>(…)` と行の型）、第6部 第31・32章（`$1` のプレースホルダ、`RETURNING *`）、`rows[0]` は `TaskRow | undefined`（第35章の `noUncheckedIndexedAccess`）、`rowCount` は `number | null`。
+
+ヒント2（手順）:
+
+1. `TaskRow` に上の表の列を書き、`toTask(row)` で `due_date` → `dueDate`、`created_at.toISOString()` → `createdAt` などにする
+2. `get`: `rows[0]` が `undefined` なら `null`、そうでなければ `toTask`
+3. `list`: `const where: string[] = []; const values: unknown[] = [];` に、条件があるたびに `values.push(…)` してから `` `status = $${values.length}` `` を足す。最後に `WHERE … AND …` をつなぐ
+4. `update`: SET の部分を `title`・`status`・`due_date` の順に、ある項目だけ作る。その後に `version = version + 1, updated_at = now()`、`WHERE id = $n`、`expectedVersion` があれば `AND version = $m`
+5. 表の SQL と、空白1つまで同じか見比べる（テストは文字列で比べます）
+
+ヒント3（骨組み）:
+
+```ts
+async list(filter = {}) {
+  const where: string[] = [];
+  const values: unknown[] = [];
+  if (filter.status !== undefined) {
+    values.push(filter.status);
+    where.push(`status = $${values.length}`);
+  }
+  if (filter.dueBefore !== undefined) {
+    /* ? due_date < $n */
+  }
+  const sql = `SELECT * FROM tasks${where.length > 0 ? ` WHERE ${where.join(' AND ')}` : ''} ORDER BY id`;
+  const { rows } = await db.query<TaskRow>(sql, values);
+  return rows.map(toTask);
+},
+```
 
 ### 問題7 ESLint が見つけたバグを直す
 
@@ -235,6 +414,8 @@ $ node --test lint-fix.test.ts
 ℹ fail 0
 ```
 
+書く前は、7個のテストのうち6個が失敗します。
+
 `cd ../..` は、2つ上のフォルダに移るコマンドです。`npx eslint` は、どのフォルダで動かしても `eslint.config.js` を探して使いますが、第7部のフォルダで動かすと確実です。
 
 | 関数 | 今の間違い | 直した後の動き |
@@ -247,11 +428,25 @@ $ node --test lint-fix.test.ts
 - `// eslint-disable…` のコメントでエラーを消すのは禁止です（テストが確かめます）。
 - ESLint の出力の右端の名前（`@typescript-eslint/no-floating-promises` など）で、本文6節の表や、参考資料の typescript-eslint のページを調べてください。
 
-ヒント:
-- `forEach` は、渡した関数が返す Promise を待ちません。`for (const m of messages) { await … }` なら、1つずつ待てます（第3部 第12章）。
-- 全部を同時に動かして待つには `Promise.all` です。結果は、渡した順に並びます。
-- `setInterval` に渡す関数の中で `job().catch(onError)` と書けば、失敗を受け取れます。
-- `JSON.parse` の結果を `unknown` の変数に入れて、`typeof data === 'object' && data !== null && 'value' in data` のように絞り込みます（第36章 1節）。
+ヒント1（使うもの）: 本文6節の表（`no-floating-promises`・`no-misused-promises`・`no-unsafe-…`）、`for … of` と `await`（1つずつ待つ）、`Promise.all`（全部を同時に待つ。結果は渡した順）、`.catch(onError)`、`unknown` と絞り込み（第36章 1節）。
+
+ヒント2（手順）:
+
+1. `npx eslint ch37-ts-node/exercises/lint-fix.ts` で、エラーの行と右端のルールの名前を見る
+2. `sendAll`: `forEach(async …)` を `for (const m of messages) { await send(m); sent += 1; }` にする
+3. `loadAll`: `return Promise.all(ids.map((id) => load(id)));`
+4. `every`: `setInterval(() => { job().catch(onError); }, ms)`（`setInterval` に async の関数をそのまま渡さない）
+5. `valueOf`: `const data: unknown = JSON.parse(json);` にして、オブジェクトで `value` があり、文字列のときだけ返す
+
+ヒント3（骨組み）:
+
+```ts
+export function valueOf(json: string): string | null {
+  const data: unknown = JSON.parse(json);
+  if (typeof data === 'object' && data !== null && 'value' in data && /* ? */) return data.value;
+  return null;
+}
+```
 
 ---
 
@@ -302,14 +497,49 @@ $ node --test lint-fix.test.ts
 
 思っていなかったエラー（`repo` が投げたエラーなど）は 500 にし、エラーの文は応答に**入れません**（`console.error` でログにだけ書く）。データベースの接続文字列などが、外に漏れないようにするためです。`detail` は `サーバでエラーが起きました` のような、決まった文にします。
 
+書く前は、10個のテストのうち8個が失敗します。ルートごとに確かめられます。
+
+| 段階 | 書くもの | `--test-name-pattern` | 通る数 |
+| --- | --- | --- | --- |
+| 8-1 | `HttpProblem`・エラーのミドルウェア・`GET` の2つ | `'^GET'` | 2 |
+| 8-2 | ボディを確かめる関数・`POST`・読めない JSON | `'^POST'` | 3 |
+| 8-3 | `If-Match`・`PATCH` | `'^PATCH'` | 1 |
+| 8-4 | `DELETE` | `'^DELETE'` | 1 |
+| 8-5 | 思っていなかったエラーを 500 に | `'^思って'` | 1 |
+
+422 の例: `POST` に `{ "title": " ", "status": "later", "memo": "x" }` → `errors` は `memo`（知らない項目）・`title`（1〜100文字）・`status`（3つのどれか）の3つ。
+
 ```sh
 $ node --test app.test.ts
 ℹ pass 10
 ℹ fail 0
 ```
 
-ヒント:
-- 本文5.1節の `todo-api` の `HttpError` とエラーのミドルウェアを、problem+json を返すように広げると書けます。
-- `repo.update` は、「無い」ときも「版が違う」ときも `null` を返します。`null` だったら `repo.get(id)` で、どちらかを確かめます。
-- `express.json()` は、読めない JSON を受け取ると、`SyntaxError` で `status` が 400 の項目を持つエラーを、エラーのミドルウェアに渡します。`err instanceof SyntaxError && 'status' in err && err.status === 400` で見分けられます。
-- 応答のヘッダは `res.set('ETag', …)`・`res.location(…)`、Content-Type は `res.type('application/problem+json')` で付けます（第5部）。
+ヒント1（使うもの）: 本文5.1節の `todo-api` の `HttpError` とエラーのミドルウェア（`ErrorRequestHandler`）、第5部 第25章の problem+json と If-Match、`res.set('ETag', …)`・`res.location(…)`・`res.type('application/problem+json')`。
+
+ヒント2（手順）:
+
+1. 8-1: `class HttpProblem extends Error` に `status` と `errors` を持たせる。エラーのミドルウェアは、`HttpProblem` ならそのまま、そうでなければ 500 にして、problem+json の形で返す。`GET` の2つは、間違いがあれば `throw new HttpProblem(400, …)`（Express 5 は async の中の throw もミドルウェアに届く）
+2. 8-2: `parseFields(body, 'create' | 'patch')` を作る。オブジェクトか確かめ、知らない項目・title・status・dueDate を1つずつ確かめて `errors` に集め、1つでもあれば 422 を投げる。読めない JSON は、`err instanceof SyntaxError && 'status' in err && err.status === 400` を 400 に
+3. 8-3: `If-Match: "4"` を `/^"(\d+)"$/` で読んで `expectedVersion` に。`repo.update` が `null` なら `repo.get(id)` で 404 か 412 かを決める
+4. 8-4・8-5: `DELETE` は `repo.remove` が `false` なら 404。500 のときは `console.error(err)` だけにして、応答の `detail` は決まった文にする
+
+ヒント3（骨組み）:
+
+```ts
+const problemHandler: ErrorRequestHandler = (err: unknown, _req, res, _next) => {
+  let problem: HttpProblem;
+  if (err instanceof HttpProblem) problem = err;
+  else if (err instanceof SyntaxError && 'status' in err && err.status === 400) problem = new HttpProblem(400, 'JSON として読めません');
+  else {
+    console.error(err);
+    problem = new HttpProblem(500, /* ? 決まった文 */);
+  }
+  res
+    .status(problem.status)
+    .type('application/problem+json')
+    .json({ type: 'about:blank', title: TITLES[problem.status] ?? 'Error', status: problem.status, detail: problem.message /* ? errors があれば足す */ });
+};
+app.use(problemHandler);
+```
+
