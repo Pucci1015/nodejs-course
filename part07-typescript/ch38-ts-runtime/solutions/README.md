@@ -43,7 +43,7 @@ export type TaskPatch = z.infer<typeof TaskPatch>;
 - `z.array(…).max(5)` は配列の長さ、`z.string().max(20)` は1つ1つの文字列の長さです。書く場所で意味が変わります。
 - `TaskPatch` の `dueDate` は `.nullable().optional()` です。「無い」（変えない）と「`null`」（締め切りを消す）は、別の意味です。`nullish()` でも同じ型になりますが、2つの意味を分けて書いた方が読みやすくなります。
 - `TaskPatch` に `default` を書いてはいけません。`status: Status.default('todo')` と書くと、PATCH で status を送らなかったときに、`todo` に戻してしまいます。
-- `refine` は、ほかの項目が全部通った後で動きます（本文6節）。`{}` は項目が全部通るので、`refine` まで来て間違いになります。
+- `refine` は、ほかの項目の型が合っていれば動きます（本文6節）。`{}` は項目が全部通るので、`refine` まで来て間違いになります。
 
 ## 問題2 環境変数を Zod で読む
 
