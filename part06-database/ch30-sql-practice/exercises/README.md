@@ -18,7 +18,8 @@
 
 ## テストの使い方
 
-- 問題4以外は、`○○.mjs` の「ここを書く」を埋め（問題8はバグを直し）、`node --test ○○.test.mjs` ですべてのテストが通れば完成です。最初は、どのテストもほぼすべて失敗します。
+- 問題4以外は、`○○.mjs` の「ここを書く」を埋め（問題8はバグを直し）、`node --test ○○.test.mjs` ですべてのテストが通れば完成です。最初に失敗する数は、問題1 4個、2 4個、3 3個（4個のうち）、5 5個、6 6個、7 6個、8 4個です。
+- テストの名前は `openWithOwner: …` のように、SQL や関数の名前から始まります。1つだけ確かめたいときは `node --test --test-name-pattern='^openWithOwner' join-queries.test.mjs` のように、名前の頭を渡します。
 - 問題1〜3は、SQL を JavaScript の文字列（`` `…` ``）の中に書きます。`-- ここを書く` の行は SQL のコメントなので、消して SQL を書いてください。
 - 問題1・2の SQL は、テストの前に [run-query.mjs](run-query.mjs) で試せます。`node run-query.mjs join-queries.mjs openWithOwner` のように、ファイルと名前を渡すと、そのファイルの中の SQL を動かして、結果を表で見せます。`node run-query.mjs "SELECT …"` で、SQL を直接試すこともできます。
 - テーブルは、どのテストでも、本文0節の users・tasks・tags・task_tags から始まります（[tasks-db.mjs](tasks-db.mjs)。書き換えなくてよいファイルです）。
@@ -37,6 +38,14 @@
 | `usersWithoutTasks` | タスクを1つも持っていない人 | `name` | 決めなくてよい |
 | `tagsOfTask4` | タスク 4（報告書を書く）に付いているタグ | タグの `name` | `name` の順 |
 
+テストが期待する結果:
+
+| 名前 | 結果 |
+| --- | --- |
+| `openWithOwner` | `本を返す` alice・`部屋の掃除` alice・`報告書を書く` bob・`歯医者の予約` bob・`旅行の計画` carol・`年賀状` carol |
+| `usersWithoutTasks` | `dave`（carol のタスクを全部消した後なら `carol` と `dave`） |
+| `tagsOfTask4` | `仕事`・`急ぎ` |
+
 ```sh
 $ node run-query.mjs join-queries.mjs tagsOfTask4
 ┌─────────┬────────┐
@@ -50,11 +59,31 @@ $ node --test join-queries.test.mjs
 ℹ fail 0
 ```
 
-ヒント:
+ヒント1（使うもの）: 本文1.1節の `JOIN … ON …`（`join.mjs` の1つ目と3つ目）と、1.2節の最後の `LEFT JOIN … WHERE 右の表.id IS NULL`。
 
-- `openWithOwner` は、本文の `join.mjs` の1つ目とほぼ同じです。取り出す列だけが違います。
-- `usersWithoutTasks` は、本文1.2節の最後の形です。テストは、タスクを全部消した人も出るかを確かめます。
-- `tagsOfTask4` は、`task_tags` と `tags` の2つをつなげば足ります（`tasks` は要りません）。
+ヒント2（手順）:
+
+1. `openWithOwner` は、`join.mjs` の1つ目の `SELECT` の列を `t.title, u.name` にするだけです。
+2. `usersWithoutTasks` は、`users` を左に `LEFT JOIN tasks` し、`WHERE t.id IS NULL` で相手の無かった人だけを残します。
+3. `tagsOfTask4` は、`task_tags` を `tags` とつなぎ、`WHERE tt.task_id = 4` で絞り、`ORDER BY g.name` にします（`tasks` は要りません）。
+4. `node run-query.mjs join-queries.mjs 名前` で表を見て、上の結果と比べます。
+
+ヒント3（骨組み）:
+
+```js
+export const openWithOwner = `
+  SELECT t.title, u.name FROM tasks AS t
+  JOIN users AS u ON /* ? */
+  WHERE /* ? */ ORDER BY t.id`;
+export const usersWithoutTasks = `
+  SELECT u.name FROM users AS u
+  LEFT JOIN tasks AS t ON /* ? */
+  WHERE /* ? */`;
+export const tagsOfTask4 = `
+  SELECT g.name FROM task_tags AS tt
+  JOIN tags AS g ON /* ? */
+  WHERE /* ? */ ORDER BY g.name`;
+```
 
 ### 問題2 GROUP BY で数える・足す
 
@@ -65,6 +94,14 @@ $ node --test join-queries.test.mjs
 | `countByUser` | `name` と、その人の全部のタスクの数 `n` | タスクのある人だけ（dave は出なくてよい） | 人の `id` の順 |
 | `minutesByUser` | `name` と、その人の終わっていない（todo か doing の）タスクの `minutes` の合計 `minutes` | 全員。タスクの無い人も、全部終わった人も `0` | 人の `id` の順 |
 | `popularTags` | タグの `name` と、付いているタスクの数 `n` | 2つ以上のタスクに付いたタグだけ | `n` の多い順。同じなら `name` の順 |
+
+テストが期待する結果:
+
+| 名前 | 結果 |
+| --- | --- |
+| `countByUser` | alice 3・bob 3・carol 2 |
+| `minutesByUser` | alice 80・bob 125・carol 135・dave 0（下の表） |
+| `popularTags` | `家` 4・`急ぎ` 2（`買い物` 1・`仕事` 1 は出ない） |
 
 ```sh
 $ node run-query.mjs group-queries.mjs minutesByUser
@@ -81,10 +118,28 @@ $ node --test group-queries.test.mjs
 ℹ fail 0
 ```
 
-ヒント:
+ヒント1（使うもの）: 本文2.1節の `group.mjs`（`GROUP BY u.id`・`count`・`coalesce(sum(…), 0)`・`HAVING`）と、2.2節の使い分けの表。
 
-- `minutesByUser` は、本文の `group.mjs` の2つ目から、要る列だけを残した形です。テストは、全部のタスクを done にしても `0`（`null` ではない）になるかを確かめます。
-- `popularTags` の「2つ以上」は、まとめた後の条件なので `HAVING` です。
+ヒント2（手順）:
+
+1. `countByUser` は、タスクのある人だけでよいので `JOIN` で、`GROUP BY u.id` して `count(*) AS n` です。
+2. `minutesByUser` は全員なので `LEFT JOIN` で、「終わっていない」は `ON` の側に書きます（`WHERE` に書くと、全部終わった人が消えます。1.2節）。合計は `coalesce(sum(t.minutes), 0)` で `NULL` を 0 にします。テストは、全部のタスクを done にしても `0` になるかを確かめます。
+3. `popularTags` は、`tags` と `task_tags` をつないでタグごとにまとめ、「2つ以上」は、まとめた後の条件なので `HAVING count(*) >= 2` です。並べ方は `ORDER BY n DESC, g.name` です。
+
+ヒント3（骨組み）:
+
+```js
+export const countByUser = `
+  SELECT u.name, count(*) AS n FROM users AS u JOIN tasks AS t ON /* ? */
+  GROUP BY u.id ORDER BY u.id`;
+export const minutesByUser = `
+  SELECT u.name, /* ? */ AS minutes FROM users AS u
+  LEFT JOIN tasks AS t ON t.user_id = u.id AND /* ? */
+  GROUP BY u.id ORDER BY u.id`;
+export const popularTags = `
+  SELECT g.name, count(*) AS n FROM tags AS g JOIN task_tags AS tt ON /* ? */
+  GROUP BY g.id HAVING /* ? */ ORDER BY /* ? */`;
+```
 
 ### 問題3 インデックスを作る
 
@@ -106,10 +161,23 @@ $ node --test index-sql.test.mjs
 ℹ fail 0
 ```
 
-ヒント:
+ヒント1（使うもの）: 本文3.1節の `CREATE INDEX 名前 ON 表 (列)` と、3.2節の「2つの列のインデックス」（電話帳の話）と範囲の条件。
 
-- `run-query.mjs` は、毎回、インデックスの無いテーブルから始めます。作った後の計画は、テストの失敗のメッセージで見られます。
-- 本文3.2節の「電話帳」の話を読み直してください。
+ヒント2（手順）:
+
+1. 1つ目の SELECT は `user_id` と `status` の両方で絞るので、2つの列を並べた1つのインデックス `(user_id, status)` を作ります。
+2. 2つ目の SELECT は `due_date` の範囲なので、`due_date` の列のインデックスを作ります。
+3. 2つの文の終わりに、それぞれ `;` を付けます。
+4. `run-query.mjs` は毎回インデックスの無いテーブルから始めるので、作った後の計画は、テストの失敗のメッセージで見ます。
+
+ヒント3（骨組み）:
+
+```js
+export const createIndexes = `
+  CREATE INDEX tasks_user_id_status ON tasks (/* ? */);
+  CREATE INDEX tasks_due_date ON tasks (/* ? */);
+`;
+```
 
 ### 問題4 結果の行の数を予想する（調べる問題）
 
@@ -133,6 +201,24 @@ SELECT u.name, count(*) AS n FROM users AS u LEFT JOIN tasks AS t ON t.user_id =
 3. (4) で、`a` と `b` が違う値になる人は誰で、それぞれ何になりますか。
 4. (5) は (4) と何が違い、結果の人数はどうなりますか。(4) と同じ結果にするには、どこを直しますか。
 
+ヒント1（使うもの）: 本文1.1節の最後（合う相手が2つあれば、左の行は2行になる）、1.2節（`ON` と `WHERE` の違い）、2.2節の表（`count(*)` と `count(列)`）。
+
+ヒント2（手順）:
+
+1. (1) と (2) は、`JOIN` は相手の無い人を消し、`LEFT JOIN` は残す、で考えます。タスクを持たない人は誰でしたか。
+2. (3) は、タスクごとに「付いているタグの数」を数えます。タグが0個のタスクも、`LEFT JOIN` なので1行です。タグが2つのタスクは2行です。
+3. (4) は、`todo` のタスクが無い人の行を考えます。`count(*)` は行を数え、`count(t.id)` は `NULL` を数えません。
+4. (5) は、`WHERE t.status = 'todo'` が JOIN の後に動くことを考えます。相手の無い人の `t.status` は `NULL` です。
+
+ヒント3（骨組み）:
+
+```text
+(1) タスクの数 = /* ? */ 行          (2) (1) + タスクの無い人 /* ? */ 人
+(3) Σ（タスクごとに max(タグの数, 1)） = /* ? */
+(4) todo の無い人: a = /* ? */, b = /* ? */
+(5) WHERE を ON の側に移す → /* ? */
+```
+
 ---
 
 ## 応用
@@ -149,6 +235,14 @@ SELECT u.name, count(*) AS n FROM users AS u LEFT JOIN tasks AS t ON t.user_id =
 - タスクが無いときと、もう `done` のときは、例外を投げ、何も変えない。
 - 2. が失敗したら（テストは、`task_events` の表を消して失敗させます）、1. も取り消して、例外を投げる。
 - 失敗した後も、次の `completeTask` が使える（トランザクションが開いたまま残らない）。
+- 戻り値は決めません（何も返さなくてよい）。例外のメッセージも決めません。模範解答は `タスク 99 は無いか、もう終わっています` です。
+
+| 呼び出し（本文0節の表から） | 結果 |
+| --- | --- |
+| `completeTask(db, 2, '2026-11-11T09:00:00Z')` | タスク 2 が `done`・version 2。`task_events` に `(2, 'completed', '2026-11-11T09:00:00Z')` が1行 |
+| `completeTask(db, 99, …)` | 例外。何も変わらない |
+| `completeTask(db, 1, …)`（もう `done`） | 例外。version も記録も変わらない |
+| `task_events` を消してから `completeTask(db, 3, …)` | 例外。タスク 3 は `doing` のまま |
 
 ```sh
 $ node --test complete-task.test.mjs
@@ -156,10 +250,31 @@ $ node --test complete-task.test.mjs
 ℹ fail 0
 ```
 
-ヒント:
+ヒント1（使うもの）: 本文4.1節の最後の「いつもの形」（`BEGIN` → `try` → `COMMIT`、`catch` で `ROLLBACK` して `throw err`）と、第29章の `run(…).changes`。
 
-- 本文4.1節の最後の「いつもの形」を使います。`catch` では `ROLLBACK` してから、受け取った例外を投げ直します。
-- 「無い」と「もう done」は、`UPDATE … WHERE id = ? AND status <> 'done'` の `changes` が 0 かどうかで、まとめて分かります。0 なら `throw new Error('…')` で `catch` に飛ばします。
+ヒント2（手順）:
+
+1. `db.exec('BEGIN')` の後の `try` の中で、`UPDATE tasks SET status = 'done', version = version + 1 WHERE id = ? AND status <> 'done'` を動かします。
+2. その `changes` が 0 なら、タスクが無いか、もう `done` です。`throw new Error('…')` で `catch` に飛ばします。
+3. `INSERT INTO task_events (task_id, kind, at) VALUES (?, 'completed', ?)` を動かします。表が無ければ、ここで例外になり、`catch` に飛びます。
+4. 最後に `COMMIT`。`catch` では `ROLLBACK` してから、受け取った例外を投げ直します。
+
+ヒント3（骨組み）:
+
+```js
+export function completeTask(db, id, at) {
+  db.exec('BEGIN');
+  try {
+    const r = db.prepare(/* ? */).run(id);
+    if (r.changes === 0) throw new Error(`タスク ${id} は無いか、もう終わっています`);
+    db.prepare(/* ? */).run(id, at);
+    db.exec(/* ? */);
+  } catch (err) {
+    db.exec(/* ? */);
+    throw err;
+  }
+}
+```
 
 ### 問題6 カーソルでページを分ける関数
 
@@ -186,11 +301,28 @@ $ node --test keyset-page.test.mjs
 ℹ fail 0
 ```
 
-ヒント:
+ヒント1（使うもの）: 本文6.1節の `keyset.mjs` の2つの SELECT（`(due_date, id) > (?, ?)`）と、6.1節の最後の「`LIMIT` に欲しい数 + 1」。
 
-- 本文の `keyset.mjs` の2つの SELECT を使い、`after` が `null` かどうかで使い分けます。
-- 「次のページがあるか」は、本文6.1節の最後の「`LIMIT` に欲しい数 + 1」で調べます。7 個を `limit: 7` で読むと、`next` は `null` です（空の2ページ目を作らない）。
-- テストは、同じ締め切りのタスクを足しても、ページの境目で重ならず抜けないかも確かめます。
+ヒント2（手順）:
+
+1. `after` が `null` なら1ページ目の SELECT、そうでなければ `after.dueDate`・`after.id` を `?` に渡す SELECT を使います。どちらも `LIMIT ?` に `limit + 1` を渡します。
+2. 返ってきた行が `limit` より多ければ、次のページがあります。`rows.slice(0, limit)` で余った1行を捨てます。
+3. `items` は、行を `{ id, title, dueDate: row.due_date }` に写します。
+4. 次のページがあれば、`next` は `items` の最後の `{ dueDate, id }`、無ければ `null` です。7 個を `limit: 7` で読むと、`next` は `null` になります（空の2ページ目を作らない）。
+
+ヒント3（骨組み）:
+
+```js
+export function listByDueDate(db, { limit, after = null }) {
+  const rows = after === null
+    ? db.prepare(/* 1ページ目の SELECT */).all(limit + 1)
+    : db.prepare(/* 続きの SELECT */).all(after.dueDate, after.id, limit + 1);
+  const hasMore = /* ? */;
+  const items = rows.slice(0, limit).map((r) => ({ /* ? */ }));
+  const last = items.at(-1);
+  return { items, next: hasMore ? { /* ? */ } : null };
+}
+```
 
 ---
 
@@ -217,17 +349,54 @@ $ node --test keyset-page.test.mjs
 
 - タスクが作れなかったとき（テストは `minutes: 0` で `CHECK` に失敗させます）は、例外を投げ、キーも残さない（次に同じキーで、正しい値なら作れる）。
 
+段階に分けて作れます。
+
+| 段階 | 作るもの | 確かめ方 | 通るテスト |
+| --- | --- | --- | --- |
+| 1 | `renameTask` | `node --test --test-name-pattern='^renameTask' safe-update.test.mjs` | 3 |
+| 2 | `createTaskOnce` | `node --test --test-name-pattern='^createTaskOnce' safe-update.test.mjs` | 3 |
+
 ```sh
 $ node --test safe-update.test.mjs
 ℹ pass 6
 ℹ fail 0
 ```
 
-ヒント:
+ヒント1（使うもの）: 本文5.1節の `version-lock.mjs`（`UPDATE … WHERE id = ? AND version = ? RETURNING …`・`SELECT 1`・`ON CONFLICT`）、5.1節の `INSERT … RETURNING id`、4.1節の「いつもの形」。
 
-- `renameTask` は、本文の `version-lock.mjs` の UPDATE をそのまま使えます。`get()` が `undefined` のときだけ、`SELECT 1 FROM tasks WHERE id = ?` で、無いのか version が違うのかを調べます（本文5.1節）。
-- `RETURNING` で受け取った行は `[Object: null prototype]` なので、テストの `deepEqual` に合わせるには `{ ...行 }` でふつうのオブジェクトにします（第29章の解答と同じです）。
-- `createTaskOnce` は、「キーを探す → 無ければタスクを作る（`INSERT … RETURNING id`）→ キーを覚える」を1つのトランザクションにします。前に使ったキーのときは、`COMMIT` してから返します（`BEGIN` したままにしない）。
+ヒント2（手順）:
+
+1. `renameTask`: `version-lock.mjs` の UPDATE を `get(title, id, expectedVersion)` で動かします。行が返れば `{ ok: true, task: { ...行 } }` です（`RETURNING` の行は `[Object: null prototype]` なので、`{ ...行 }` でふつうのオブジェクトにします）。
+2. `get()` が `undefined` のときだけ、`SELECT 1 FROM tasks WHERE id = ?` で、行があれば `conflict`、無ければ `not_found` です。
+3. `createTaskOnce`: `BEGIN` の後、`SELECT task_id FROM idempotency_keys WHERE key = ?` で探します。あれば `COMMIT` してから `{ id: 行.task_id, created: false }` を返します（`BEGIN` したままにしない）。
+4. 無ければ `INSERT INTO tasks (user_id, title, minutes) VALUES (?, ?, ?) RETURNING id` で作り、`INSERT INTO idempotency_keys (key, task_id) VALUES (?, ?)` で覚えて、`COMMIT` してから `{ id, created: true }` を返します。
+5. `catch` では `ROLLBACK` して投げ直します。タスクが作れなかったときは、キーも取り消されます。
+
+ヒント3（骨組み）:
+
+```js
+export function renameTask(db, id, title, expectedVersion) {
+  const row = db.prepare(/* version-lock.mjs の UPDATE */).get(title, id, expectedVersion);
+  if (row) return { ok: true, task: { ...row } };
+  const exists = db.prepare('SELECT 1 FROM tasks WHERE id = ?').get(id);
+  return { ok: false, reason: /* ? */ };
+}
+
+export function createTaskOnce(db, key, { userId, title, minutes }) {
+  db.exec('BEGIN');
+  try {
+    const seen = db.prepare(/* ? */).get(key);
+    if (seen) { db.exec('COMMIT'); return { id: /* ? */, created: false }; }
+    const { id } = db.prepare(/* ? */).get(userId, title, minutes);
+    db.prepare(/* ? */).run(key, id);
+    db.exec('COMMIT');
+    return { id, created: true };
+  } catch (err) {
+    db.exec('ROLLBACK');
+    throw err;
+  }
+}
+```
 
 ### 問題8 集計の関数のバグを直す
 
@@ -240,14 +409,47 @@ $ node --test safe-update.test.mjs
 | `busyUsers(db, min)` | 終わっていないタスクが `min` 個以上ある人の `name` の配列 |
 | `taggedMinutes(db)` | タグが1つ以上付いたタスクの `minutes` の合計 `{ name, minutes }`。そういうタスクのある人だけ。タグが2つあっても、そのタスクの `minutes` は1回だけ足す |
 
+直す前の結果と、期待する結果（本文0節の表のとき）:
+
+| 関数 | 直す前 | 期待する結果 |
+| --- | --- | --- |
+| `tasksPerUser(db)` | dave が `1` | alice 3・bob 3・carol 2・dave **0** |
+| `openMinutes(db)` | dave がいない | alice 80・bob 125・carol 135・**dave 0** |
+| `busyUsers(db, 2)` | `['bob', 'carol']` | `['alice', 'bob', 'carol']` |
+| `taggedMinutes(db)` | bob が `275` | alice 90・bob **155**・carol 45 |
+
 ```sh
 $ node --test buggy-report.test.mjs
 ℹ pass 4
 ℹ fail 0
 ```
 
-ヒント:
+ヒント1（使うもの）: 本文2.2節の表（`WHERE` と `HAVING`、`count(*)` と `count(列)`）、1.2節（LEFT JOIN の `ON` と `WHERE`）、2.1節の `coalesce`、2.3節（JOIN で行が増える・`IN` のサブクエリ）。
 
-- 本文2.2節の表（`WHERE` と `HAVING`、`count(*)` と `count(列)`）と、2.1節の `coalesce`、2.3節（JOIN で行が増える）を読み直してください。
-- `openMinutes` には、バグが2つあります。1つ直すと、テストの失敗のメッセージが変わります。
-- 関数の SQL を `node run-query.mjs "…"` で動かし、`GROUP BY` を外して、まとめる前の行を見ると、どこで数がずれるかが分かります。
+ヒント2（手順）:
+
+1. 上の表を見て、関数ごとに「どの注意に当たるか」を決めます。バグは `tasksPerUser` 1・`openMinutes` 2・`busyUsers` 1・`taggedMinutes` 1 の5か所です。
+2. `tasksPerUser`: dave が 1 になるのは、相手の無い1行も `count(*)` が数えるからです。
+3. `openMinutes`: dave が消えるのは、右の表の列の条件を `WHERE` に書いたからです。それを直すと、dave が `null` になるので、もう1つ直します。
+4. `busyUsers`: `t.status` は1行ごとの条件なので、`HAVING` ではなく `WHERE` に書きます。
+5. `taggedMinutes`: タスク 4 は2つのタグで2行になり、120 が2回足されています。`task_tags` とつながず、`t.id IN (SELECT task_id FROM task_tags)` で絞ります。
+6. 関数の SQL を `node run-query.mjs "…"` で動かし、`GROUP BY` を外して、まとめる前の行を見ると、どこで数がずれるかが分かります。
+
+ヒント3（骨組み）:
+
+```sql
+-- tasksPerUser
+SELECT u.name, count(/* ? */) AS n …
+-- openMinutes
+SELECT u.name, /* ? */ AS minutes FROM users AS u
+LEFT JOIN tasks AS t ON t.user_id = u.id AND /* ? */
+GROUP BY u.id ORDER BY u.id
+-- busyUsers
+… WHERE /* ? */ GROUP BY u.id HAVING count(*) >= ? …
+-- taggedMinutes
+SELECT u.name, sum(t.minutes) AS minutes FROM users AS u
+JOIN tasks AS t ON t.user_id = u.id
+WHERE t.id IN (/* ? */)
+GROUP BY u.id ORDER BY u.id
+```
+

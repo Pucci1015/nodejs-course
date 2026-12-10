@@ -21,7 +21,8 @@
 
 - テストは PostgreSQL を使います。先に `docker compose up -d --wait` で動かしておきます（`docker compose ps` で `healthy` なら大丈夫です）。動いていないと、`PostgreSQL につながりません` というエラーになります。
 - テストは、テストごとに PostgreSQL の中に新しい**スキーマ**（テーブルを入れる箱。`test_` で始まる名前）を作り、そこに本文3節と同じ5つのタスクを入れてから、関数を呼びます。テストが終わると、スキーマごと消します。本文で作った `tasks` には触りません（[pg-test.mjs](pg-test.mjs)。書き換えなくてよいファイルです）。
-- 問題4以外は、`○○.mjs` の「ここを書く」を埋め（問題9はバグを直し）、`node --test ○○.test.mjs` ですべてのテストが通れば完成です。
+- 問題4以外は、`○○.mjs` の「ここを書く」を埋め（問題9はバグを直し）、`node --test ○○.test.mjs` ですべてのテストが通れば完成です。最初に失敗する数は、問題1 4個、2 5個、3 4個（5個のうち）、5 5個、6 3個、7 5個、8 4個、9 5個です。
+- テストの名前は `findByStatus: …` のように、関数の名前から始まるものが多いです。1つだけ確かめたいときは `node --test --test-name-pattern='^findByStatus' pg-queries.test.mjs` のように、名前の頭を渡します。
 - [with-transaction.mjs](with-transaction.mjs)（本文6.1節）と [pg-errors.mjs](pg-errors.mjs)（本文7節）は、本文と同じ部品です。
 
 ---
@@ -39,17 +40,52 @@
 | `countByStatus(pool)` | `{ todo: 数, doing: 数, done: 数 }`。数は number。1つも無い status も `0` |
 | `overdue(pool, { date, limit })` | 終わっていなくて、`due_date` が `date` より前のタスクの `title` の配列（`due_date` の順に、`limit` 個まで） |
 
+本文3節の5つのタスクでの例:
+
+| 呼び出し | 戻り値 |
+| --- | --- |
+| `await findByStatus(pool, 'todo')` | `['本を返す', "Let's ストレッチ", '報告書を書く']` |
+| `await searchTitle(pool, 'let')` | `[{ id: 4, title: "Let's ストレッチ" }]` |
+| `await countByStatus(pool)` | `{ todo: 3, doing: 1, done: 1 }`（`'3'` ではなく数の `3`） |
+| `await overdue(pool, { date: '2026-11-13', limit: 5 })` | `['報告書を書く', '本を返す']` |
+
 ```sh
 $ node --test pg-queries.test.mjs
 ℹ pass 4
 ℹ fail 0
 ```
 
-ヒント:
+ヒント1（使うもの）: 本文4.1節の `pool.query(SQL, [値])` と `result.rows`、4.2節の型の表（`count(*)` は文字列、`::int`）、第31章 練習問題1の SQL。
 
-- PostgreSQL の `LIKE` は、英字の大文字と小文字を**区別します**（SQLite とは違います）。区別しないで探すのは `ILIKE` です。使い方は `LIKE` と同じです。
-- `count(*)` は文字列で返ってきます（本文4.2節）。`count(*)::int` にします。
-- `pool.query` の結果の行は、ふつうのオブジェクトなので、`rows` をそのまま返せます。
+ヒント2（手順）:
+
+1. 第31章の SQL の `?` を `$1`・`$2` にし、値は配列で渡します。名前付き（`$date`）は使えないので、`overdue` は `$1`・`$2` にします。
+2. `searchTitle` の `LIKE` を `ILIKE`（英字の大文字・小文字を区別しない `LIKE`）にします。PostgreSQL の `LIKE` は区別します（SQLite とは違います）。
+3. `countByStatus` は `SELECT status, count(*)::int AS n FROM tasks GROUP BY status` を読み、先に作った `{ todo: 0, doing: 0, done: 0 }` に入れます。
+4. `pool.query` の結果の行は、ふつうのオブジェクトなので、`{ id, title }` の行は `rows` をそのまま返せます。
+
+ヒント3（骨組み）:
+
+```js
+export async function findByStatus(pool, status) {
+  const { rows } = await pool.query('SELECT title FROM tasks WHERE status = $1 ORDER BY id', [status]);
+  return rows.map((r) => r.title);
+}
+export async function searchTitle(pool, word) {
+  const { rows } = await pool.query(/* ILIKE を使う SQL */, [`%${word}%`]);
+  return rows;
+}
+export async function countByStatus(pool) {
+  const counts = { todo: 0, doing: 0, done: 0 };
+  const { rows } = await pool.query(/* ? */);
+  for (const r of rows) counts[r.status] = r.n;
+  return counts;
+}
+export async function overdue(pool, { date, limit }) {
+  const { rows } = await pool.query(/* $1 と $2 */, [date, limit]);
+  return rows.map((r) => r.title);
+}
+```
 
 ### 問題2 PostgreSQL の型で表を作る
 
@@ -70,11 +106,29 @@ $ node --test comments-sql.test.mjs
 ℹ fail 0
 ```
 
-ヒント:
+ヒント1（使うもの）: 本文3.1節の `schema.sql`（`GENERATED ALWAYS AS IDENTITY`・`text`・`timestamptz`・`DEFAULT now()`）と、第29章 6節の外部キー（`REFERENCES … ON DELETE CASCADE`）、第30章 3.2節の複数の列のインデックス。
 
-- 本文3.1節の `schema.sql` と、第29章 6節の外部キー（`REFERENCES … ON DELETE CASCADE`）を組み合わせます。PostgreSQL では、外部キーは最初から守られます（SQLite の `PRAGMA foreign_keys = ON` は要りません）。
-- 文を2つ書くので、それぞれの終わりに `;` を付けます。
-- テストは、断られたときのエラーコード（`23503`・`23514`・`23502`）も確かめます（本文7節の表）。
+ヒント2（手順）:
+
+1. `CREATE TABLE comments (…)` に4つの列を書きます。`id` は `integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY` です。
+2. `task_id` は `integer NOT NULL REFERENCES tasks (id) ON DELETE CASCADE` です。PostgreSQL では、外部キーは最初から守られます（`PRAGMA` は要りません）。
+3. `body` は `text NOT NULL CHECK (length(body) BETWEEN 1 AND 500)`、`created_at` は `timestamptz NOT NULL DEFAULT now()` です。
+4. 続けて `CREATE INDEX … ON comments (task_id, created_at)` を書きます。2つの文の終わりに `;` を付けます。
+5. テストは、断られたときのエラーコード（`23503`・`23514`・`23502`）も確かめます（本文7節の表）。
+
+ヒント3（骨組み）:
+
+```js
+export const COMMENTS_SQL = `
+  CREATE TABLE comments (
+    id         integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    task_id    integer NOT NULL REFERENCES /* ? */,
+    body       text NOT NULL CHECK (/* ? */),
+    created_at timestamptz NOT NULL DEFAULT /* ? */
+  );
+  CREATE INDEX comments_task_id_created_at ON comments (/* ? */);
+`;
+```
 
 ### 問題3 接続を借りて必ず返す
 
@@ -85,17 +139,49 @@ $ node --test comments-sql.test.mjs
 | `withClient(pool, fn)` | プールから接続を1本借りて `fn(client)` を呼び、その戻り値を返す。`fn` が成功しても失敗しても（例外を投げても）、接続を返す |
 | `withTransaction(pool, fn)` | `withClient` を使って接続を借り、`BEGIN` → `fn(client)` → `COMMIT`。`fn` が失敗したら `ROLLBACK` して、同じ例外を投げ直す。`fn` の戻り値を返す |
 
+段階に分けて確かめられます: `node --test --test-name-pattern='^withClient' with-client.test.mjs`（3個。1つは最初から通る）→ `node --test --test-name-pattern='^withTransaction' with-client.test.mjs`（2個）。
+
 ```sh
 $ node --test with-client.test.mjs
 ℹ pass 5
 ℹ fail 0
 ```
 
-ヒント:
+ヒント1（使うもの）: 本文5.2節の `pool.connect()` と `client.release()`（`finally` で返す）、6.1節の `with-transaction.mjs`。
 
-- 本文の `with-transaction.mjs` を、「借りて返す」所（`withClient`）と「トランザクション」の所に分ける問題です。
-- `return fn(client)` と `return await fn(client)` は、`try … finally` の中では意味が違います。`await` が無いと、`fn` が終わる前に `finally` に進み、使っている途中の接続を返してしまいます。テストの3つ目が、それを確かめます。
-- テストは、接続が1本しかないプールで、失敗の後にもう一度借りられるか（返し忘れていないか）を確かめます。
+ヒント2（手順）:
+
+1. `withClient`: `const client = await pool.connect();` の後、`try { return await fn(client); } finally { client.release(); }` とします。
+2. `return fn(client)` と `return await fn(client)` は、`try … finally` の中では意味が違います。`await` が無いと、`fn` が終わる前に `finally` に進み、使っている途中の接続を返してしまいます。テストの3つ目が、それを確かめます。
+3. `withTransaction`: `withClient(pool, async (client) => { … })` の中で、`BEGIN` → `fn(client)` → `COMMIT` とし、`catch` で `ROLLBACK` して投げ直します。接続を返すのは `withClient` に任せます。
+4. テストは、接続が1本しかないプールで、失敗の後にもう一度借りられるか（返し忘れていないか）を確かめます。
+
+ヒント3（骨組み）:
+
+```js
+export async function withClient(pool, fn) {
+  const client = await pool.connect();
+  try {
+    return /* ? */;
+  } finally {
+    /* ? */
+  }
+}
+
+export function withTransaction(pool, fn) {
+  return withClient(pool, async (client) => {
+    await client.query('BEGIN');
+    try {
+      const result = await fn(client);
+      await client.query(/* ? */);
+      return result;
+    } catch (err) {
+      await client.query(/* ? */);
+      throw err;
+    }
+  });
+}
+```
 
 ### 問題4 Docker と Compose（調べる問題）
 
@@ -106,6 +192,26 @@ $ node --test with-client.test.mjs
 3. `docker/postgres-init/01-databases.sql` に、`CREATE DATABASE ch35 OWNER app;` の行を足して `docker compose up -d --wait` しましたが、`\l` に `ch35` が出ません。なぜでしょうか。`ch35` を作るには、どうすればよいでしょうか（データを消さない方法と、消す方法の2つ）。
 4. Node.js のプログラムは `127.0.0.1:5433` につなぎますが、PostgreSQL はコンテナの中で `5432` 番で待っています。どこで番号が変わっていますか。
 5. `compose.yaml` に `healthcheck` が無いと、`docker compose up -d` の直後に `node first-pg.mjs` を動かしたとき、何が起きることがありますか。`--wait` は何を待っていますか。
+
+ヒント1（使うもの）: 本文1.1節（イメージ・コンテナ・ボリューム）、2.1節の `compose.yaml` の読み方（`ports`・`volumes`・`healthcheck`）、2.2節のコマンドの表と注意（`docker/postgres-init` はボリュームが空のときだけ動く）。
+
+ヒント2（手順）:
+
+1. 問い1は、データがどこに置かれているか（コンテナの中か、ボリュームか）と、それぞれのコマンドが何を消すかを、2.2節の表で比べます。
+2. 問い2は、`127.0.0.1:` が「どこからの接続を受けるか」を決めていることを考えます。同じ Wi-Fi のほかの人から見えるかどうかです。
+3. 問い3は、2.2節の最後の注意を読み直します。データを消さない方法は、psql で SQL を1つ動かすことです（`psql -c`、本文8.1節）。
+4. 問い4は、`ports:` の `"127.0.0.1:5433:5432"` の左右を読みます。
+5. 問い5は、コンテナが「動き始めた」ことと、PostgreSQL が「つなげる状態になった」ことの違いを考えます。
+
+ヒント3（骨組み）:
+
+```text
+1. stop → /* ? */（理由: /* ? */）  down → /* ? */  down -v → /* ? */
+2. 変わること: /* ? */   心配: /* ? */
+3. 出ない理由: /* ? */   消さない方法: docker compose exec postgres psql -U app -d app -c '/* ? */'   消す方法: /* ? */
+4. /* ? */
+5. 起きること: /* ? */   --wait が待つもの: /* ? */
+```
 
 ---
 
@@ -121,19 +227,64 @@ $ node --test with-client.test.mjs
 | `tagsOf(pool, taskId)` | タスク `taskId` のタグの名前の配列（名前の順）。無ければ `[]` |
 | `tasksWithTags(pool)` | 全部のタスクの `{ id, title, tags }` の配列（`id` の順）。`tags` は名前の配列（名前の順）。タグが無ければ `[]` |
 
+| 呼び出し（本文3節の5つのタスクから） | 結果 |
+| --- | --- |
+| `await setTags(pool, 2, ['b', 'a', 'b'])` | `['a', 'b']`（`tags` に a・b ができる） |
+| 続けて `await setTags(pool, 2, ['c'])` | `['c']`（a・b はタスク 2 から外れる。`tags` の行は残る） |
+| `await setTags(pool, 99, ['a'])` | 例外（`err.code` が `'23503'`） |
+| `await tagsOf(pool, 3)` | `[]` |
+| `await tasksWithTags(pool)` | `[{ id: 1, title: '牛乳を買う', tags: [] }, { id: 2, title: '本を返す', tags: ['c'] }, …]` |
+
+段階: `--test-name-pattern='^setTags'`（3個）→ `'^tagsOf'`（1個）→ `'^tasksWithTags'`（1個）。
+
 ```sh
 $ node --test task-tags.test.mjs
 ℹ pass 5
 ℹ fail 0
 ```
 
-ヒント:
-
-- `setTags` は、`withTransaction` の中で「`task_tags` からこのタスクの行を消す → 名前ごとに、`tags` に無ければ作り（`INSERT … ON CONFLICT (name) DO NOTHING`。第30章 5節）、`task_tags` に組を入れる」とします。組を入れる所は、`INSERT INTO task_tags (task_id, tag_id) SELECT $1, id FROM tags WHERE name = $2` のように、`VALUES` の代わりに `SELECT` の結果を入れられます。
-- 重なりを除くのは `[...new Set(names)]` です（`Set` は本文8.1節）。
-- `tasksWithTags` は、2通りの書き方があります。
   - SQL で: PostgreSQL の `array_agg(列 ORDER BY 列)` は、`GROUP BY` でまとめた行の値を、**配列**にします。`pg` は、それを JavaScript の配列で返します。タグの無いタスクは、LEFT JOIN で名前が `NULL` の1行になるので、`array_agg(g.name ORDER BY g.name) FILTER (WHERE g.name IS NOT NULL)` で `NULL` を除きます。何も残らないと `NULL` になるので、`coalesce(…, '{}')`（`'{}'` は空の配列）で囲みます。
   - JavaScript で: LEFT JOIN の結果の行（タスク1つにつき、タグの数だけ行がある）を、`id` ごとにまとめます。
+
+ヒント1（使うもの）: 本文6.1節の `withTransaction`、第30章 5節の `INSERT … ON CONFLICT DO NOTHING`、第30章 1節の LEFT JOIN、本文8.1節の `Set`、第29章 6節の多対多。
+
+ヒント2（手順）:
+
+1. `setTags` は `withTransaction(pool, async (client) => { … })` の中で、まず `DELETE FROM task_tags WHERE task_id = $1` で前のタグを外します。
+2. `[...new Set(names)]` で重なりを除き、名前ごとに `INSERT INTO tags (name) VALUES ($1) ON CONFLICT (name) DO NOTHING` でタグを作ります（あれば何もしない）。
+3. 組は `INSERT INTO task_tags (task_id, tag_id) SELECT $1, id FROM tags WHERE name = $2` で入れます（`VALUES` の代わりに `SELECT` の結果を入れる書き方）。無いタスクなら、ここで外部キーの 23503 になり、`withTransaction` が全部取り消します。
+4. 最後に `tagsOf` と同じ SQL を `client` で読んで返します（`pool` を使うと、まだ COMMIT していないので見えません）。
+5. `tagsOf` は `task_tags` と `tags` をつなぎ、`ORDER BY g.name` で名前だけの配列にします。
+6. `tasksWithTags` は2通りの書き方があります。SQL なら `array_agg(g.name ORDER BY g.name)`（まとめた行の値を配列にする関数。`pg` は JavaScript の配列で返す）を使い、タグの無いタスクの `NULL` を `FILTER (WHERE g.name IS NOT NULL)` で除き、何も残らないときの `NULL` を `coalesce(…, '{}')`（`'{}'` は空の配列）で `[]` にします。JavaScript なら、LEFT JOIN の結果の行を `id` ごとにまとめます。
+
+ヒント3（骨組み）:
+
+```js
+const TAGS_OF = `SELECT g.name FROM task_tags AS tt JOIN tags AS g ON g.id = tt.tag_id WHERE tt.task_id = $1 ORDER BY g.name`;
+
+export function setTags(pool, taskId, names) {
+  return withTransaction(pool, async (client) => {
+    await client.query(/* 前のタグを外す */, [taskId]);
+    for (const name of [...new Set(names)]) {
+      await client.query(/* 無ければ作る */, [name]);
+      await client.query(/* 組を入れる */, [taskId, name]);
+    }
+    const { rows } = await client.query(TAGS_OF, [taskId]);
+    return rows.map((r) => r.name);
+  });
+}
+
+export async function tasksWithTags(pool) {
+  const { rows } = await pool.query(`
+    SELECT t.id, t.title,
+           coalesce(array_agg(g.name ORDER BY g.name) FILTER (WHERE g.name IS NOT NULL), '{}') AS tags
+    FROM tasks AS t
+    LEFT JOIN task_tags AS tt ON /* ? */
+    LEFT JOIN tags AS g ON /* ? */
+    GROUP BY t.id ORDER BY t.id`);
+  return rows;
+}
+```
 
 ### 問題6 仕事を取り合わない列（`SKIP LOCKED`）
 
@@ -151,12 +302,32 @@ $ node --test job-queue.test.mjs
 ℹ fail 0
 ```
 
-ヒント:
+ヒント1（使うもの）: 本文6.2節の最後の `SELECT … FOR UPDATE SKIP LOCKED` と、6.1節の `withTransaction`、`RETURNING`（第30章 5節）、`result.rowCount`（本文4.1節）。
 
-- `claimNext` は、`withTransaction` の中で「`SELECT … FOR UPDATE SKIP LOCKED` で1行選んでロック → `UPDATE` で `running` に」とします。本文6.2節の最後の SQL です。
-- `FOR UPDATE` を付けないと、2人が同時に同じ行を選び、同じ仕事を2回してしまいます。テストの3つ目（8人が同時に取る）が、それを確かめます。
-- 今の時刻は、SQL の `now()` で入れられます。
-- `finish` は1つの `UPDATE … WHERE id = $1 AND status = 'running'` で書け、`rowCount` で変わったかが分かります。
+ヒント2（手順）:
+
+1. `enqueue` は `INSERT INTO jobs (kind) VALUES ($1) RETURNING id` の `rows[0].id` を返します（`status` は表の `DEFAULT` で `waiting`）。
+2. `claimNext` は `withTransaction` の中で、`SELECT id, kind FROM jobs WHERE status = 'waiting' ORDER BY id LIMIT 1 FOR UPDATE SKIP LOCKED` で1行選んでロックします。行が無ければ `null` を返します。
+3. 選んだ行を `UPDATE jobs SET status = 'running', worker = $2 WHERE id = $1` で変えて、`{ id, kind }` を返します。`FOR UPDATE` を付けないと、2人が同時に同じ行を選び、同じ仕事を2回してしまいます。テストの3つ目（8人が同時に取る）が、それを確かめます。
+4. `finish` は1つの `UPDATE jobs SET status = 'done', finished_at = now() WHERE id = $1 AND status = 'running'` で書け、`rowCount === 1` で変わったかが分かります。
+
+ヒント3（骨組み）:
+
+```js
+export function claimNext(pool, worker) {
+  return withTransaction(pool, async (client) => {
+    const { rows } = await client.query(/* FOR UPDATE SKIP LOCKED の SELECT */);
+    if (rows.length === 0) return null;
+    const { id, kind } = rows[0];
+    await client.query(/* running にする UPDATE */, [id, worker]);
+    return { id, kind };
+  });
+}
+export async function finish(pool, id) {
+  const r = await pool.query(/* ? */, [id]);
+  return r.rowCount === 1;
+}
+```
 
 ### 問題7 エラーを、制約の名前で分かる文に
 
@@ -181,11 +352,44 @@ $ node --test pg-problem.test.mjs
 ℹ fail 0
 ```
 
-ヒント:
+ヒント1（使うもの）: 本文7.1節の `PG`・`statusForPgError` と、`err.code`・`err.constraint`・`err.column`、第3部 第11章の `instanceof`。
 
-- 「PostgreSQL のエラーか」は、`err instanceof pg.DatabaseError` で調べます（`instanceof` は、そのクラスから作られたかを調べる演算子。第3部 第11章）。`err.code` だけで調べると、`code` を持つほかのエラー（`ECONNREFUSED` など）や、自分で `code` を付けたエラーを取り違えます。テストは、それも確かめます。
-- エラーコードは、[pg-errors.mjs](pg-errors.mjs) の `PG` にあります（`PG.UNIQUE_VIOLATION` など）。
-- 制約の名前から文を引く表（`{ tasks_open_title: '…' }`）を作り、`表[err.constraint] ?? '…'` とすると、`switch` が短くなります。
+ヒント2（手順）:
+
+1. 「PostgreSQL のエラーか」は、`err instanceof pg.DatabaseError` で調べます（`instanceof` は、そのクラスから作られたかを調べる演算子）。`err.code` だけで調べると、`code` を持つほかのエラー（`ECONNREFUSED` など）を取り違えます。テストは、それも確かめます。違えば `null` を返します。
+2. 制約の名前から文を引く表を2つ作ります（UNIQUE 用 `{ tasks_open_title: '…' }`、CHECK 用 `{ tasks_title_check: '…', tasks_status_check: '…' }`）。
+3. `switch (err.code)` で分け、UNIQUE は `UNIQUE_TEXT[err.constraint] ?? 'ほかのデータとぶつかりました'` のように、表に無ければ決まりの文にします。
+4. NOT NULL は `` `${err.column} は必ず送ってください` ``、`22P02`・`22007`・`22008` は同じ文、`default` は 500 です。
+
+ヒント3（骨組み）:
+
+```js
+import pg from 'pg';
+import { PG } from './pg-errors.mjs';
+
+const UNIQUE_TEXT = { tasks_open_title: '同じ題名の、終わっていないタスクがあります' };
+const CHECK_TEXT = { /* ? */ };
+
+export function toProblem(err) {
+  if (!(err instanceof pg.DatabaseError)) return null;
+  switch (err.code) {
+    case PG.UNIQUE_VIOLATION:
+      return { status: 409, detail: UNIQUE_TEXT[err.constraint] ?? 'ほかのデータとぶつかりました' };
+    case PG.CHECK_VIOLATION:
+      return { status: 422, detail: /* ? */ };
+    case PG.NOT_NULL_VIOLATION:
+      return /* ? */;
+    case PG.FOREIGN_KEY_VIOLATION:
+      return /* ? */;
+    case PG.INVALID_TEXT_REPRESENTATION:
+    case PG.INVALID_DATETIME_FORMAT:
+    case PG.DATETIME_FIELD_OVERFLOW:
+      return { status: 422, detail: '値の形が違います（日付は YYYY-MM-DD）' };
+    default:
+      return { status: 500, detail: 'サーバの中でエラーが起きました' };
+  }
+}
+```
 
 ---
 
@@ -208,19 +412,68 @@ $ node --test pg-problem.test.mjs
 | 書き換えに気付く | `schema_migrations` に、ファイルの名前と一緒に、中身のハッシュ（`checksum` の列）を覚える。動かしたファイルの中身が変わっていたら、何も動かさずに、ファイルの名前を入れたメッセージの例外を投げる |
 | 片付け | 成功しても失敗しても、ロックを外し、接続を返す |
 
+例外のメッセージは、ファイルの名前（`002_add.sql` など）を含めば、文は決めません。テストは4つで、上から順に作ると、1つずつ通ります。
+
+| 段階 | 作るもの | 確かめ方 |
+| --- | --- | --- |
+| 1 | 接続を借りる・表を作る・読んで動かす・記録する | `node --test --test-name-pattern='^名前の順' safe-migrate.test.mjs` |
+| 2 | アドバイザリロック | `node --test --test-name-pattern='^3つ同時' safe-migrate.test.mjs` |
+| 3 | チェックサムで書き換えに気付く | `node --test --test-name-pattern='^動かした後で' safe-migrate.test.mjs` |
+| 4 | 失敗したファイルの ROLLBACK と続き | `node --test --test-name-pattern='^途中' safe-migrate.test.mjs` |
+
 ```sh
 $ node --test safe-migrate.test.mjs
 ℹ pass 4
 ℹ fail 0
 ```
 
-ヒント:
+ヒント1（使うもの）: 本文8.1節の `migrate`（`readdir`・`.sort()`・`schema_migrations`）、5.2節の `pool.connect()` と `release`、6.2節の最後のアドバイザリロックの説明、第3部 第15章の `crypto.createHash`。
 
-- アドバイザリロックは、**接続ごと**に持ちます。`pool.query('SELECT pg_advisory_lock(1)')` では、ロックを取った接続がすぐプールに返され、その後の SQL は別の接続で動くかもしれません。`pool.connect()` で1本借りて、最初から最後まで、その接続で SQL を送ります。外すのは `SELECT pg_advisory_unlock(同じ番号)` です。番号は、自分で決めた整数（例: `320008`）にします。
-- ロックを取ってから `CREATE TABLE IF NOT EXISTS schema_migrations` をします。ロックの前にすると、同時に2つが表を作ろうとして、エラーになることがあります。
-- ハッシュは `crypto.createHash('sha256').update(文字列).digest('hex')` で作れます（第3部 第15章）。同じ中身なら、いつも同じ 64 文字になり、1文字でも違えば、まったく違う文字列になります。
-- 「書き換えたファイルがあれば何も動かさない」ために、先に全部のファイルを読んでハッシュを比べ、問題が無いと分かってから動かし始めます。
-- ロックと接続の片付けは、`try … finally` を2つ重ねると、取りこぼしません（外側で `release`、内側で `unlock`）。
+ヒント2（手順）:
+
+1. `pool.connect()` で1本借ります。アドバイザリロックは**接続ごと**に持つので、最初から最後まで、その接続で SQL を送ります（`pool.query` だと、別の接続で動くかもしれません）。
+2. `SELECT pg_advisory_lock(320008)` でロックを取ります（番号は自分で決めた整数）。その後で `CREATE TABLE IF NOT EXISTS schema_migrations (name text PRIMARY KEY, checksum text NOT NULL, …)` をします。ロックの前にすると、同時に2つが表を作ろうとして、エラーになることがあります。
+3. `dir` の `.sql` を名前の順に全部読み、`crypto.createHash('sha256').update(中身).digest('hex')` でハッシュを作ります。同じ中身なら、いつも同じ 64 文字になります。
+4. 記録にある名前で、ハッシュが違うものが1つでもあれば、何も動かさずに例外にします（先に全部比べてから動かし始める）。
+5. まだのファイルを1つずつ `BEGIN` → 中身 → `INSERT INTO schema_migrations` → `COMMIT`。失敗したら `ROLLBACK` して、ファイルの名前を入れて投げ直します。
+6. `try … finally` を2つ重ねると、取りこぼしません（外側の `finally` で `release`、内側の `finally` で `pg_advisory_unlock(320008)`）。
+
+ヒント3（骨組み）:
+
+```js
+const LOCK_ID = 320008;
+export async function migrate(pool, dir) {
+  const client = await pool.connect();
+  try {
+    await client.query('SELECT pg_advisory_lock($1)', [LOCK_ID]);
+    try {
+      await client.query(/* CREATE TABLE IF NOT EXISTS schema_migrations … */);
+      const files = (await readdir(dir)).filter((f) => f.endsWith('.sql')).sort();
+      const sources = /* ファイルごとに { name, sql, checksum } */;
+      const done = new Map((await client.query('SELECT name, checksum FROM schema_migrations')).rows.map((r) => [r.name, r.checksum]));
+      for (const f of sources) {
+        if (done.has(f.name) && done.get(f.name) !== f.checksum) throw new Error(/* ? */);
+      }
+      const ran = [];
+      for (const f of sources.filter((f) => !done.has(f.name))) {
+        await client.query('BEGIN');
+        try {
+          /* 中身を動かし、記録して COMMIT */
+          ran.push(f.name);
+        } catch (err) {
+          await client.query('ROLLBACK');
+          throw new Error(`${f.name} に失敗しました: ${err.message}`, { cause: err });
+        }
+      }
+      return ran;
+    } finally {
+      await client.query('SELECT pg_advisory_unlock($1)', [LOCK_ID]);
+    }
+  } finally {
+    client.release();
+  }
+}
+```
 
 ### 問題9 PostgreSQL を使う関数のバグを直す
 
@@ -234,13 +487,43 @@ $ node --test safe-migrate.test.mjs
 | `completeMany(ids)` | 全部を `done` にして数を返す。1つでも失敗したら、全部取り消して例外 |
 | `firstTodo()` | `todo` のタスクのうち `id` のいちばん小さいものの `{ id, title }`。無ければ `null`。何回呼んでも、接続を返す |
 
+直す前のテストの失敗と、その意味:
+
+| テスト | 失敗のメッセージ | 何が起きているか |
+| --- | --- | --- |
+| `countOpen` | `expected: 4`・`actual: '4'` | `count(*)` は `bigint` なので、文字列で返っている（本文4.2節） |
+| `search` | `[]`（`[4]` のはず） | `LIKE` は英字の大文字・小文字を区別する |
+| `rename` | `bind message supplies 3 parameters, but prepared statement "" requires 2` | 値は3つ渡しているのに、SQL は `$1`・`$2` しか使っていない（番号の付け間違い） |
+| `completeMany` | 2つが `done` のまま | `fn` の中で `pool.query` を使い、トランザクションの外で動いた（本文6.1節） |
+| `firstTodo` | `timeout exceeded when trying to connect` | 無いときに `return null` して、借りた接続を返していない（本文5.2節） |
+
 ```sh
 $ node --test buggy-store.test.mjs
 ℹ pass 5
 ℹ fail 0
 ```
 
-ヒント:
+ヒント1（使うもの）: 上の「直す前のテストの失敗」の表、本文4.2節（`count(*)` の型・`::int`）、問題1（`ILIKE`）、4.1節（`$1`・`$2` の番号）、5.2節（`release` は `finally` で）、6.1節（`fn` の中では `client`）。
 
-- テストの失敗のメッセージ（`'4' !== 4`、`bind message supplies 3 parameters, but prepared statement "" requires 2`、`timeout exceeded when trying to connect` など）が、本文のどの節の話かを考えます。
-- `completeMany` は、本文6.1節の「`fn` の中で使う接続」を読み直してください。
+ヒント2（手順）:
+
+1. `countOpen`: `count(*)::int` にします（`Number(…)` で直してもよい）。
+2. `search`: `LIKE` を `ILIKE` にします。
+3. `rename`: 値の配列は `[title, id, expectedVersion]` なので、SQL は `title = $1`・`id = $2`・`version = $3` です。
+4. `completeMany`: `fn` の中の `pool.query` を、渡された `client.query` にします。
+5. `firstTodo`: `try { … } finally { client.release(); }` で囲み、`return null` のときも返すようにします。
+
+ヒント3（骨組み）:
+
+```js
+async firstTodo() {
+  const client = await pool.connect();
+  try {
+    const { rows } = await client.query(/* ? */);
+    return rows[0] ?? null;
+  } finally {
+    /* ? */
+  }
+},
+```
+
