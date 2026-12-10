@@ -21,7 +21,7 @@
 - テストは Redis を使います。先に `docker compose up -d --wait` で動かしておきます。動いていないと、`Redis につながりません` というエラーになります。
 - テストは、テストごとに、キーの頭に付ける文字列（`test:` で始まる。テストの中では `prefix`）を決め、関数にはその頭で始まるキーを渡します。テストが終わると、その頭で始まるキーを全部消します。本文で作ったキーには触りません（[redis-test.mjs](redis-test.mjs)。書き換えなくてよいファイルです）。
 - テストが渡す `redis` は、本文2.1節の `createRedis()` が返すものと同じように使えます（`redis.get`・`redis.setEx`・`redis.multi()` …）。
-- 問題4以外は、`○○.mjs` の「ここを書く」を埋め、`node --test ○○.test.mjs` ですべてのテストが通れば完成です。期限を確かめるテストは、1〜3 秒ほど待つので、少し時間がかかります。
+- 問題4以外は、`○○.mjs` の「ここを書く」を埋め、`node --test ○○.test.mjs` ですべてのテストが通れば完成です。最初は、どのテストもすべて失敗します（問題1 4個、2 5個、3 4個、5 5個、6 5個、7 4個、8 5個）。期限を確かめるテストは、1〜3 秒ほど待つので、少し時間がかかります。
 
 ---
 
@@ -38,16 +38,43 @@
 | `countUp(redis, key)` | `key` の数を 1 増やし、増やした後の数を **number** で返す。無ければ `1` |
 | `secondsLeft(redis, key)` | 消えるまでの秒数。期限が無ければ `Infinity`、キーが無ければ `null` |
 
+| 呼び出し（続けて） | 戻り値 |
+| --- | --- |
+| `await setJson(redis, 'a', { id: 2 })` → `await getJson(redis, 'a')` | `{ id: 2 }` |
+| `await setJson(redis, 'n', null, 30)` → `await getJson(redis, 'n')` | `null` |
+| `await getJson(redis, 'zz')`（無いキー） | `undefined` |
+| `await countUp(redis, 'c')` を2回 | `1`、`2`（number） |
+| `await secondsLeft(redis, 'n')`・`'a'`・`'zz'` | `30`・`Infinity`・`null` |
+
 ```sh
 $ node --test kv.test.mjs
 ℹ pass 4
 ℹ fail 0
 ```
 
-ヒント:
+ヒント1（使うもの）: 本文2.2節の node-redis の表（`set`・`setEx`・`get`・`incr`・`ttl`）と、1.1節の `TTL` の `-1`・`-2`。
 
-- `ttlSec === undefined` かどうかで、`redis.set` と `redis.setEx` を使い分けます。
-- `redis.ttl` は、期限が無いと `-1`、キーが無いと `-2` を返します（本文1.1節）。
+ヒント2（手順）:
+
+1. `setJson`: `ttlSec === undefined` なら `redis.set(key, JSON.stringify(value))`、そうでなければ `redis.setEx(key, ttlSec, …)` です。
+2. `getJson`: `redis.get` が `null` ならキーが無いので `undefined` を返し、そうでなければ `JSON.parse` します（`null` を入れたときは `'null'` の文字列が返るので、区別できます）。
+3. `countUp`: `redis.incr(key)` は、もう number で返ります。
+4. `secondsLeft`: `redis.ttl` が `-2` なら `null`、`-1` なら `Infinity`、それ以外はその数です。
+
+ヒント3（骨組み）:
+
+```js
+export async function getJson(redis, key) {
+  const text = await redis.get(key);
+  return text === null ? /* ? */ : JSON.parse(text);
+}
+export async function secondsLeft(redis, key) {
+  const ttl = await redis.ttl(key);
+  if (ttl === -2) return /* ? */;
+  if (ttl === -1) return /* ? */;
+  return ttl;
+}
+```
 
 ### 問題2 cache-aside の関数
 
@@ -69,10 +96,27 @@ $ node --test cached.test.mjs
 ℹ fail 0
 ```
 
-ヒント:
+ヒント1（使うもの）: 本文3.1節の cache-aside（`get` して無ければ作って `setEx`）、問題1の `getJson` の考え方。
 
-- 「キャッシュがあるか」は、`redis.get` が `null` かどうかで分かります。`null` をキャッシュしたときは、Redis には `'null'` という文字列が入っているので、`null` は返りません。
-- `JSON.stringify(undefined)` は文字列ではなく `undefined` を返し、Redis に入れられません。
+ヒント2（手順）:
+
+1. `redis.get(key)` が `null` でなければ、`JSON.parse` して返します。`null` をキャッシュしたときは `'null'` の文字列が入っているので、`null` は返りません。
+2. 無ければ `const value = await loader();` で作ります。例外なら、そのまま外に出ます（`try` で囲まない）。
+3. `value === undefined` なら、キャッシュせずに `undefined` を返します（`JSON.stringify(undefined)` は文字列ではなく `undefined` を返し、Redis に入れられません）。
+4. `redis.setEx(key, ttlSec, JSON.stringify(value))` で入れてから、`value` を返します。
+
+ヒント3（骨組み）:
+
+```js
+export async function cached(redis, key, ttlSec, loader) {
+  const hit = await redis.get(key);
+  if (hit !== null) return /* ? */;
+  const value = await loader();
+  if (value === undefined) return undefined;
+  await redis.setEx(/* ? */);
+  return value;
+}
+```
 
 ### 問題3 窓の中の回数を数える
 
@@ -88,13 +132,42 @@ $ node --test cached.test.mjs
 - 同時に何回来ても、通すのはちょうど `limit` 回です。
 - 前に期限を付けそこねて、期限の無いキーが残っていても、期限を付けます。
 
+`limit: 3, windowSec: 10` で、続けて4回呼んだとき:
+
+| 回 | 戻り値 |
+| --- | --- |
+| 1 | `{ allowed: true, remaining: 2, retryAfter: 10 }` |
+| 2 | `{ allowed: true, remaining: 1, retryAfter: 10 }` |
+| 3 | `{ allowed: true, remaining: 0, retryAfter: 10 }` |
+| 4 | `{ allowed: false, remaining: 0, retryAfter: 10 }` |
+
 ```sh
 $ node --test hit.test.mjs
 ℹ pass 4
 ℹ fail 0
 ```
 
-ヒント: 本文4.2節の `rate-limit-try.mjs` の `hit` を、`key`・`limit`・`windowSec` を受け取るように変え、返すものを合わせます。
+ヒント1（使うもの）: 本文4.2節の `rate-limit-try.mjs` の `hit`（`multi()`・`incr`・`expire(…, 'NX')`・`ttl`・`exec()`）。
+
+ヒント2（手順）:
+
+1. `redis.multi().incr(key).expire(key, windowSec, 'NX').ttl(key).exec()` の結果を、`const [count, , ttl] = …` で受け取ります。
+2. `'NX'` は「期限がまだ無いときだけ付ける」なので、来るたびに窓が延びず、期限の無いキーが残っていても、ここで付きます。
+3. `allowed` は `count <= limit`、`remaining` は `Math.max(0, limit - count)`、`retryAfter` は `ttl` です。
+4. `INCR` は Redis の中で1つずつ順に動くので、同時に何回来ても、`count` は 1, 2, 3, … と重ならず、通すのはちょうど `limit` 回です。
+
+ヒント3（骨組み）:
+
+```js
+export async function hit(redis, key, { limit, windowSec }) {
+  const [count, , ttl] = await redis.multi()
+    .incr(key)
+    .expire(/* ? */)
+    .ttl(key)
+    .exec();
+  return { allowed: /* ? */, remaining: /* ? */, retryAfter: ttl };
+}
+```
 
 ### 問題4 Redis に置くもの・置かないもの（調べる問題）
 
@@ -112,6 +185,28 @@ $ node --test hit.test.mjs
 5. `docker compose exec redis redis-cli` で、`KEYS *` を打つと、キーが全部表示されます。本番の Redis で、このコマンドを使ってはいけないのはなぜですか。代わりに何を使いますか。
 6. 本文5.2節のサーバで、Redis が止まると、ログインしている人はどうなりますか。回数の制限はどうなりますか。
 
+ヒント1（使うもの）: 本文0節（Redis はメモリに置く）、3.2節の「キャッシュの決まり」、5.2節（セッションと回数の制限）、6.2節の「Pub/Sub の決まり」、1.2節の `KEYS` と `SCAN`、7節の注意。
+
+ヒント2（手順）:
+
+1. 問い1は、「Redis が消えたら困るか」「データベースから作り直せるか」で分けます。
+2. 問い2は、キャッシュの期限が来るまで何が返るかを考えます。期限が無ければ、いつ直るかを考えます。
+3. 問い3は、alice と bob が同じキーを読むと何が起きるかを考え、キーに何を入れるかを 3.2節の表で探します。
+4. 問い4は、「知らせは、その瞬間に待っている人にだけ届く」ことから考えます。
+5. 問い5は、Redis がコマンドを1つずつ順に動かすことから考えます。
+6. 問い6は、セッションも回数もどこに置いてあるかを考えます（問題8の「Redis が使えないときは通す」も参考に）。
+
+ヒント3（骨組み）:
+
+```text
+1. A: /* ? */  B: /* ? */  C: /* ? */  D: /* ? */  E: /* ? */（理由をそれぞれ）
+2. 見えるもの: /* ? */  直る時: /* ? */  期限が無いと: /* ? */
+3. 起きること: /* ? */  キー: cache:tasks:/* ? */
+4. メール: /* ? */  使うべき仕組み: /* ? */
+5. 理由: /* ? */  代わり: /* ? */
+6. ログイン: /* ? */  回数の制限: /* ? */
+```
+
 ---
 
 ## 応用
@@ -128,17 +223,44 @@ $ node --test hit.test.mjs
 | `destroy(id)` | 消す。ID が変でも例外にしない |
 | `regenerate(id)` | 中身はそのままで、新しい ID に移し、新しい ID を返す。古い ID は使えなくなる。無ければ `null`（第22章 6.2節の、ログインしたら ID を作り直す） |
 
+段階: `--test-name-pattern='^create'` → `'^(get|期限)'` → `'^save'` → `'^regenerate'`（どれも、前の段階ができていれば通ります）。
+
 ```sh
 $ node --test session-store.test.mjs
 ℹ pass 5
 ℹ fail 0
 ```
 
-ヒント:
+ヒント1（使うもの）: 本文5.1節の `createSessionStore`（`randomBytes(32).toString('base64url')`・`setEx`）、4.2節の `multi()`、node-redis の `set` のオプション。
 
-- `get` は、`redis.multi().get(キー).expire(キー, ttlSec).exec()` で、読むのと延ばすのを続けて送れます。無いキーへの `EXPIRE` は、何もしません。
-- 「あるときだけ入れる」は、`redis.set(キー, 値, { condition: 'XX', expiration: { type: 'EX', value: 秒 } })` です（`SET キー 値 XX EX 秒`）。入れたら `'OK'`、入れなかったら `null` が返ります。ログアウトで消えたセッションを、`save` がうっかり作り直さないようにするためです。
-- `regenerate` は、`this.get`・`this.create`・`this.destroy` を使って書けます。
+ヒント2（手順）:
+
+1. `create` と `destroy` は本文と同じです。ID が文字列でない・空のときに、キーを作らないよう、先に確かめる小さな関数を作ると楽です。
+2. `get` は、`redis.multi().get(キー).expire(キー, ttlSec).exec()` で、読むのと延ばすのを続けて送ります。無いキーへの `EXPIRE` は、何もしません（キーを作りません）。読んだ文字列が `null` なら `null`、あれば `JSON.parse` します。
+3. `save` は「あるときだけ入れる」の `redis.set(キー, 値, { condition: 'XX', expiration: { type: 'EX', value: ttlSec } })`（`SET キー 値 XX EX 秒`）です。入れたら `'OK'`、入れなかったら `null` が返るので、`=== 'OK'` を返します。ログアウトで消えたセッションを、`save` がうっかり作り直さないようにするためです。
+4. `regenerate` は、`this.get(id)` で中身を読み（無ければ `null`）、`this.create(中身)` で新しい ID を作り、`this.destroy(id)` で古いものを消して、新しい ID を返します。
+
+ヒント3（骨組み）:
+
+```js
+async get(id) {
+  if (!isValidId(id)) return null;
+  const [text] = await redis.multi().get(prefix + id).expire(/* ? */).exec();
+  return text === null ? null : JSON.parse(text);
+},
+async save(id, data) {
+  if (!isValidId(id)) return false;
+  const r = await redis.set(prefix + id, JSON.stringify(data), { condition: /* ? */, expiration: { type: 'EX', value: ttlSec } });
+  return r === 'OK';
+},
+async regenerate(id) {
+  const data = await this.get(id);
+  if (data === null) return null;
+  const newId = /* ? */;
+  await this.destroy(id);
+  return newId;
+},
+```
 
 ### 問題6 リポジトリにキャッシュをかぶせる
 
@@ -158,11 +280,45 @@ $ node --test cached-repo.test.mjs
 ℹ fail 0
 ```
 
-ヒント:
+ヒント1（使うもの）: 問題2の `cached`、本文3.2節の「データを変えたら、そのキャッシュを消す（先にデータベースを変えてから）」、`redis.del([キー1, キー2])`。
 
-- `list` と `get` は、どちらも「キャッシュを見て、無ければ読んで入れる」なので、問題2のような関数を1つ作って使い回せます。
-- 消すのは、`repo` を変えた**後**です。先に消すと、変える前に別の人が古いものを読んで、キャッシュに入れ直してしまうことがあります。
-- `redis.del([キー1, キー2])` で、2つ一度に消せます。
+ヒント2（手順）:
+
+1. 「キャッシュを見て、無ければ読んで入れる」を、問題2のような小さな関数 `through(key, load)` にまとめます。`get` は `null` をキャッシュしないので、`load` の結果が `null` なら入れずに返します。
+2. `list` は `through(prefix + 'tasks', () => repo.list())`、`get(id)` は `through(prefix + 'task:' + id, () => repo.get(id))` です。
+3. `insert` は `await repo.insert(fields)` の**後**で、一覧のキーを消します。先に消すと、変える前に別の人が古いものを読んで、キャッシュに入れ直してしまうことがあります。
+4. `update` は、結果が `null` でなければ、一覧とそのタスクのキーを `redis.del([…])` で消します。`remove` は、結果が `true` なら同じく消します。どれも `repo` の結果をそのまま返します。
+
+ヒント3（骨組み）:
+
+```js
+export function createCachedRepo(repo, redis, { prefix, ttlSec }) {
+  const listKey = prefix + 'tasks';
+  const taskKey = (id) => prefix + 'task:' + id;
+  async function through(key, load) {
+    const hit = await redis.get(key);
+    if (hit !== null) return JSON.parse(hit);
+    const value = await load();
+    if (value !== null) await redis.setEx(key, ttlSec, JSON.stringify(value));
+    return value;
+  }
+  return {
+    list: () => through(listKey, () => repo.list()),
+    get: (id) => /* ? */,
+    async insert(fields) {
+      const task = await repo.insert(fields);
+      await redis.del(/* ? */);
+      return task;
+    },
+    async update(id, fields, options) {
+      const task = await repo.update(id, fields, options);
+      if (task !== null) await redis.del([/* ? */]);
+      return task;
+    },
+    /* remove も同じ形 */
+  };
+}
+```
 
 ### 問題7 Pub/Sub の部品
 
@@ -182,11 +338,41 @@ $ node --test broadcaster.test.mjs
 ℹ fail 0
 ```
 
-ヒント:
+ヒント1（使うもの）: 本文6.1節の `subscribe`・`publish`、6.2節の `redis.duplicate()`（subscribe した接続は待つ専用になる）、`JSON.parse` と `try … catch`。
 
-- `redis.duplicate()` は、同じ設定の、新しい接続（まだつながっていない）を作ります。`on('error', …)` を付けてから `connect()` し、そちらで `subscribe` します（本文6.2節）。
-- 止める関数では、`unsubscribe(channel)` してから `close()` します。
-- `JSON.parse` は、JSON でない文字列だと例外を投げます。`try … catch` で受け止めます。
+ヒント2（手順）:
+
+1. `publish(event)` は `redis.publish(channel, JSON.stringify(event))` を返すだけです。
+2. `subscribe(handler)` は、`const sub = redis.duplicate();` で同じ設定の新しい接続を作り、`sub.on('error', …)` を付けてから `await sub.connect()` します。渡された `redis` は待つ専用にならないので、`get` などを送れるままです。
+3. `await sub.subscribe(channel, (message) => { … })` の中で、`JSON.parse` を `try … catch` で囲み、JSON でなければ捨てます（`return`）。
+4. 止めたかどうかを `let stopped = false;` で覚え、止めた後は `handler` を呼びません。
+5. 止める関数（`async`）では、`stopped = true` にしてから、`await sub.unsubscribe(channel)` → `await sub.close()` です。
+
+ヒント3（骨組み）:
+
+```js
+export function createBroadcaster(redis, channel) {
+  return {
+    publish: (event) => redis.publish(channel, JSON.stringify(event)),
+    async subscribe(handler) {
+      const sub = redis.duplicate();
+      sub.on('error', (err) => console.error('Redis:', err.message));
+      await sub.connect();
+      let stopped = false;
+      await sub.subscribe(channel, (message) => {
+        if (stopped) return;
+        let event;
+        try { event = JSON.parse(message); } catch { return; }
+        /* ? */
+      });
+      return async () => {
+        stopped = true;
+        /* ? */
+      };
+    },
+  };
+}
+```
 
 ---
 
@@ -215,14 +401,50 @@ app.post('/login', redisRateLimit({ redis, limit: 5, windowSec: 60 }), login);
 - サーバが2台でも（それぞれ別の接続でも）、合わせて数えます。
 - **Redis が使えない**（コマンドが例外を投げる）ときは、`console.error` で知らせて、制限せずに通します。
 
+`limit: 2, windowSec: 60` で、同じ IP から続けて3回 POST したときの応答:
+
+| 回 | ステータス | 見出し |
+| --- | --- | --- |
+| 1 | 後ろの処理の応答（200 など） | `RateLimit-Limit: 2`・`RateLimit-Remaining: 1`・`RateLimit-Reset: 60` |
+| 2 | 後ろの処理の応答 | `RateLimit-Remaining: 0` |
+| 3 | 429、本文 `{"error":"too many requests"}` | `RateLimit-Remaining: 0`・`Retry-After: 60` |
+
 ```sh
 $ node --test redis-rate-limit.test.mjs
 ℹ pass 5
 ℹ fail 0
 ```
 
-ヒント:
+ヒント1（使うもの）: 問題3の `hit`（`multi()` の `incr`・`expire(…, 'NX')`・`ttl`）、第24章 5節の `rateLimit`（`RateLimit-*` の見出しと 429・`Retry-After`）、第23章の `res.set`・`res.status`・`res.json`。
 
-- 数えるのは、問題3の `hit` と同じ、`multi()` の `incr`・`expire(…, 'NX')`・`ttl` です。
-- Express 5 では、ミドルウェアを `async` にできます。`await` の例外を自分で `try … catch` しないと、エラーのハンドラ（500）に行きます。「Redis が止まっていても通す」ために、ここでは自分で受け止めます。
-- Redis が止まったときに「通す」か「止める」かは、守りたいものによって選びます。ログインの総当たりを防ぐことがいちばん大事なら、止める方を選ぶこともあります。この問題では、サービスを止めない方を選びました。
+ヒント2（手順）:
+
+1. 最初に、`Number.isInteger(limit) && limit > 0` などで確かめ、合わなければ `TypeError` を投げます（ミドルウェアを返す前に）。
+2. 返すミドルウェアは `async (req, res, next) => { … }` です。`req.method === 'OPTIONS'` なら、すぐ `next()` します。
+3. `try` の中で `multi()…exec()` を送り、`count` と `ttl` を受け取ります。`catch` では `console.error` して `return next()`（制限せずに通す）です。Express 5 では、`await` の例外を自分で受け止めないと、エラーのハンドラ（500）に行くので、ここでは自分で受け止めます。
+4. `res.set({ 'RateLimit-Limit': …, 'RateLimit-Remaining': …, 'RateLimit-Reset': … })` で見出しを付けます。
+5. `count > limit` なら `res.set('Retry-After', String(ttl)).status(429).json({ error: 'too many requests' })` で終わり、そうでなければ `next()` です。
+6. 数は Redis にあるので、サーバが2台でも、同じキーを `INCR` すれば合わせて数えられます。
+
+ヒント3（骨組み）:
+
+```js
+export function redisRateLimit({ redis, limit, windowSec, prefix = 'rate:', key = (req) => req.ip }) {
+  if (!Number.isInteger(limit) || limit <= 0) throw new TypeError('limit は正の整数です');
+  if (/* ? */) throw new TypeError('windowSec は正の整数です');
+  return async (req, res, next) => {
+    if (req.method === 'OPTIONS') return next();
+    let count, ttl;
+    try {
+      [count, , ttl] = await redis.multi().incr(prefix + key(req)).expire(/* ? */).ttl(/* ? */).exec();
+    } catch (err) {
+      console.error('回数の制限: Redis が使えないので、制限せずに通します', err.message);
+      return next();
+    }
+    res.set({ 'RateLimit-Limit': String(limit), 'RateLimit-Remaining': /* ? */, 'RateLimit-Reset': String(ttl) });
+    if (count > limit) return /* ? */;
+    next();
+  };
+}
+```
+
