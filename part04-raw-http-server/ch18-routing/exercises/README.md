@@ -41,17 +41,39 @@
 | `'/c/a+b'` | `['c', 'a+b']`（パスの `+` は `+` のまま） |
 | `'/bad/%E0%A4%A'` | `null`（`%xx` の形が壊れている。例外は投げない） |
 
+書く前は、7 個のテストがすべて失敗します。
+
 ```sh
 $ node --test split-path.test.mjs
 ℹ pass 7
 ℹ fail 0
 ```
 
-ヒント:
+ヒント1（使うもの）: `文字列.split('/')`、`for...of` と `continue`、`decodeURIComponent`（本文3.5節）、`try`/`catch`。
 
-- `pathname.split('/')` で分け、`for...of` で1つずつ見ます。空の文字列（`''`）は飛ばします（`continue`）。
-- 戻すのは `decodeURIComponent(seg)` です（本文3.5節）。形が壊れていると `URIError` を投げるので、`try`/`catch` で受け止めて `return null;` にします。
-- 先に全体を `decodeURIComponent` してから分けると、`%2F` が `/` になって2つに分かれてしまいます。
+ヒント2（手順）:
+
+1. 結果を入れる空の配列を作る
+2. `pathname.split('/')` を `for...of` で1つずつ見る。空の文字列（`''`）なら `continue` で飛ばす
+3. `decodeURIComponent(seg)` で戻して配列に入れる。形が壊れていると `URIError` を投げるので、全体を `try`/`catch` で包み、`catch` で `return null`
+4. 先に全体を `decodeURIComponent` してから分けると、`%2F` が `/` になって2つに分かれてしまう。必ず「分けてから戻す」
+
+ヒント3（骨組み）:
+
+```js
+export function splitPath(pathname) {
+  const out = [];
+  try {
+    for (const seg of pathname.split('/')) {
+      if (seg === '') /* ? */;
+      out.push(/* ? */);
+    }
+  } catch {
+    return null;
+  }
+  return out;
+}
+```
 
 ### 問題2 ルートの表を引く `findRoute`
 
@@ -64,17 +86,37 @@ $ node --test split-path.test.mjs
 | `path` があうルートはあるが、メソッドが違う | `{ status: 405, allow: 'GET, HEAD, POST' }`（使えるメソッドを、アルファベット順に `, ` でつなぐ。GET があれば HEAD も入れる。同じものは1回だけ） |
 | `path` があうルートが無い | `{ status: 404 }` |
 
+書く前は、7 個のテストがすべて失敗します。
+
 ```sh
 $ node --test find-route.test.mjs
 ℹ pass 7
 ℹ fail 0
 ```
 
-ヒント:
+ヒント1（使うもの）: 配列の `filter`・`find`・`map`（第11章7.1節）、`new Set`・`add`・`has`（第11章7.4節）、`[...set].sort().join(', ')`。
 
-- まず `routes.filter((r) => r.path === pathname)` で、パスがあうルートだけを集めます。0個なら 404 です。
-- その中から `find` でメソッドがあうものを探します。
-- 重ならないように集めるには `new Set(配列)` が使えます。`set.add('HEAD')` で足し、`[...set].sort().join(', ')` で、並べた文字列にします。
+ヒント2（手順）:
+
+1. `routes.filter((r) => r.path === pathname)` で、パスがあうルートだけを集める。0 個なら `{ status: 404 }`
+2. その中から `find` で、メソッドがあうものを探す。あれば `{ status: 200, handler }`
+3. 無くて、`method` が `HEAD` なら、`GET` のものを探す。あれば `{ status: 200, handler }`
+4. それでも無ければ、集めたルートのメソッドを `Set` に入れ、GET があれば HEAD も足して、並べた文字列を `allow` にする
+
+ヒント3（骨組み）:
+
+```js
+export function findRoute(routes, method, pathname) {
+  const same = routes.filter((r) => r.path === pathname);
+  if (same.length === 0) return { status: 404 };
+  const hit = same.find((r) => r.method === method)
+    ?? (method === 'HEAD' ? same.find((r) => r.method === /* ? */) : undefined);
+  if (hit) return { status: 200, handler: hit.handler };
+  const methods = new Set(same.map((r) => r.method));
+  if (methods.has('GET')) /* ? */;
+  return { status: 405, allow: [...methods].sort().join(', ') };
+}
+```
 
 ### 問題3 クエリの `page` と `sort` を確かめて読む
 
@@ -84,16 +126,42 @@ $ node --test find-route.test.mjs
 - **`readSort(value)`**: `null` なら `'new'`。`'new'` か `'old'` ならそのまま。それ以外は `null`
 - **`readListQuery(searchParams)`**: 上の2つを使い、両方正しければ `{ ok: true, page, sort }`。間違いがあれば `{ ok: false, errors: [...] }`。`errors` には、間違っているものの文を**全部**入れる（`'page は 1〜1000 の整数で指定してください'`、`'sort は new か old で指定してください'` の順）
 
+書く前は、6 個のテストがすべて失敗します。
+
 ```sh
 $ node --test read-query.test.mjs
 ℹ pass 6
 ℹ fail 0
 ```
 
-ヒント:
+ヒント1（使うもの）: 正規表現の `test`（第11章10.1節）、`Number`、配列の `push`。`Number('')` は `0`、`Number('1e3')` は `1000` になってしまうので、先に正規表現で形を確かめてから `Number` にします（第16章と同じ考え方）。
 
-- `Number('')` は `0`、`Number('1e3')` は `1000` になってしまうので、先に正規表現で形を確かめてから `Number` にします（第16章と同じ考え方です）。
-- `errors` は空の配列から始め、間違いを見つけるたびに `errors.push(文)` します。最後に `errors.length > 0` で分けます。
+ヒント2（手順）:
+
+1. `readPage`: `null` なら `1`。`/^[1-9]\d*$/` に合わなければ `null`。合えば `Number` にして、1000 より大きければ `null`、そうでなければその数
+2. `readSort`: `null` なら `'new'`。`'new'` か `'old'` ならそのまま、それ以外は `null`
+3. `readListQuery`: `searchParams.get('page')`・`get('sort')` を上の2つに渡す。`errors` を空の配列で始め、`null` が返ったものの文を順に `push` する
+4. `errors.length > 0` なら `{ ok: false, errors }`、そうでなければ `{ ok: true, page, sort }`
+
+ヒント3（骨組み）:
+
+```js
+export function readPage(value) {
+  if (value === null) return 1;
+  if (!/^[1-9]\d*$/.test(value)) return null;
+  const n = Number(value);
+  return /* ? 1000 以下なら n、そうでなければ null */;
+}
+
+export function readListQuery(searchParams) {
+  const page = readPage(searchParams.get('page'));
+  const sort = readSort(searchParams.get('sort'));
+  const errors = [];
+  if (page === null) errors.push('page は 1〜1000 の整数で指定してください');
+  if (/* ? */) errors.push('sort は new か old で指定してください');
+  return errors.length > 0 ? { ok: false, errors } : { ok: true, page, sort };
+}
+```
 
 ### 問題4 URL と URLSearchParams の結果を予想する（調べる問題）
 
@@ -104,6 +172,10 @@ $ node --test read-query.test.mjs
 - 3番と4番: どちらも `a+b` に見える値が、違う結果になるのはなぜか
 - 9番と10番: `..` や `%2e%2e` が消えるのは、誰がしているのか。第19章で「公開するフォルダ」の中のファイルを返すときに、これで安全になったと言えるか（ヒント: パスの中の `%2F` や、`\` はどうなるか）
 - 13〜15番: `//evil.example/admin` を `new URL(t, base)` で読むと、何が起きているのか
+
+ヒント1（使うもの）: 本文3節（`URL` が `.` や `..` を消す・`%xx` を残す）、3.4節（クエリの `+` は空白）、3.3節（`//` で始まる `req.url`）。
+
+ヒント2（手順）: 1つずつ、「パスの話か、クエリの話か」をまず決めます。パスでは `+` はそのまま、クエリでは `+` は空白です。`new URL(t, base)` は、`t` が `//` で始まると「ホストから始まる URL」と読みます。
 
 ---
 
@@ -142,6 +214,55 @@ $ node --test pattern.test.mjs
 
 最初は 11 個のうち 7 個が失敗します。すべて通れば完成です。
 
+ヒント1（使うもの）: `split('/')`・`slice`・`startsWith`、正規表現 `/^[A-Za-z_][A-Za-z0-9_]*$/`（第11章10節）、`decodeURIComponent`（本文3.5節）、`Object.create(null)`（プロトタイプの無いオブジェクト。`__proto__` という名前のキーも、ふつうのキーとして入る）、`sort` に渡す比べる関数（第11章7.2節）。
+
+ヒント2（手順）:
+
+1. `parsePattern`: `/` で始まらなければ `TypeError`。`/` だけなら `[]`。`pattern.slice(1).split('/')` を `map` で、`''` なら `TypeError`、`*` なら（最後でなければ `TypeError`）`{ type: 'rest' }`、`:` で始まれば名前を確かめて `{ type: 'param', name }`、それ以外は `{ type: 'static', value }`
+2. `matchPath`: パターンが文字列なら `parsePattern` する。パスも同じように分ける（`/` なら `[]`）。`params` は `Object.create(null)`
+3. パターンのセグメントを前から見る。`rest` なら、パスの残りが1つ以上あれば、残りを `decodeURIComponent` して `/` でつなぎ `params['*']` に入れて返す（無ければ `null`）
+4. それ以外は、パスの同じ番号のセグメントが無いか `''` なら `null`。`decodeURIComponent` で戻し、`static` なら比べて違えば `null`、`param` なら `params[名前]` に入れる
+5. 最後に、パスのセグメントの数がパターンと同じなら `params`、違えば `null`
+6. `comparePatterns`: 種類に順位（静的 0・`:名前` 1・`*` 2）を付け、前から順位の差を見る。差があればそれを返す。最後まで同じなら `b の長さ - a の長さ`
+
+ヒント3（骨組み）:
+
+```js
+export function matchPath(pattern, pathname) {
+  const segments = typeof pattern === 'string' ? parsePattern(pattern) : pattern;
+  const parts = pathname === '/' ? [] : pathname.slice(1).split('/');
+  const params = Object.create(null);
+  for (let i = 0; i < segments.length; i++) {
+    const seg = segments[i];
+    if (seg.type === 'rest') {
+      if (parts.length <= i) return null;
+      params['*'] = parts.slice(i).map(decodeURIComponent).join('/');
+      return params;
+    }
+    const part = parts[i];
+    if (part === undefined || part === '') return null;
+    const value = /* ? */;
+    if (seg.type === 'static') {
+      if (value !== seg.value) return null;
+    } else {
+      /* ? */
+    }
+  }
+  return parts.length === segments.length ? params : null;
+}
+
+const RANK = { static: 0, param: 1, rest: 2 };
+export function comparePatterns(a, b) {
+  const sa = typeof a === 'string' ? parsePattern(a) : a;
+  const sb = typeof b === 'string' ? parsePattern(b) : b;
+  for (let i = 0; i < Math.min(sa.length, sb.length); i++) {
+    const d = /* ? */;
+    if (d !== 0) return d;
+  }
+  return sb.length - sa.length;
+}
+```
+
 ### 問題6 Router
 
 [router.mjs](router.mjs) の `Router` の `handle` を完成させてください。`router.get('/users/:id', (req, res, params) => ...)` のように登録し、`createApp(router.handle)` でサーバにします。
@@ -163,6 +284,55 @@ $ node --test router.test.mjs
 ```
 
 最初は 14 個のうち 10 個が失敗します。すべて通れば完成です。テストは、第17章の `createApp` と `send.mjs` の模範解答を使います。
+
+ヒント1（使うもの）: 問題5の `parsePattern`・`matchPath`・`comparePatterns`、本文7節の 405・HEAD・OPTIONS・308、第17章の `HttpError`、`new Set`・配列の `filter`・`find`、`URIError`。
+
+ヒント2（手順）:
+
+1. `add` で、ルートに `segments: parsePattern(pattern)` を足し、`push` の後に `comparePatterns` で並べ直す（`sort` は同じ順位なら元の順を保つので、登録順も残る）
+2. パスにあてはまるルートを全部集める `#matchAll(pathname)` を作る。`matchPath` が `URIError` を投げたら `HttpError(400)` にする
+3. `handle` の最初で `req.url` を確かめ、`URL` にして `req.pathname`・`req.query` に入れる
+4. 集めたルートが0個なら、最後の `/` を付けた（取った）パスで `#matchAll` し直す。あれば 308、無ければ `HttpError(404)`
+5. 集めた中からメソッドがあうものを `find`。無くて HEAD なら GET を探す
+6. それでも無ければ `Allow` を作る（集めたルートのメソッド + GET があれば HEAD + OPTIONS を、決めた順に `filter`）。OPTIONS なら 204、それ以外は `HttpError(405, …, { headers: { Allow } })`
+7. 見つかったら `req.params = params` にして `await handler(req, res, params)`
+
+ヒント3（骨組み）:
+
+```js
+const ORDER = ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'];
+
+handle = async (req, res) => {
+  if (!req.url.startsWith('/')) throw new HttpError(400, 'リクエストの対象が正しくありません');
+  const url = new URL(`http://localhost${req.url}`);
+  req.pathname = url.pathname;
+  req.query = url.searchParams;
+
+  const matched = this.#matchAll(url.pathname); // [[route, params], …]
+  if (matched.length === 0) {
+    const alt = url.pathname.endsWith('/') ? url.pathname.slice(0, -1) : `${url.pathname}/`;
+    if (alt !== '' && !alt.startsWith('//') && this.#matchAll(alt).length > 0) {
+      res.writeHead(308, { Location: /* ? */, 'Content-Length': 0 });
+      res.end();
+      return;
+    }
+    throw new HttpError(404, 'ありません');
+  }
+  const pick = (m) => matched.find(([route]) => route.method === m);
+  let hit = pick(req.method);
+  if (!hit && req.method === 'HEAD') hit = /* ? */;
+  if (!hit) {
+    const methods = new Set(matched.map(([route]) => route.method));
+    if (methods.has('GET')) methods.add('HEAD');
+    methods.add('OPTIONS');
+    const allow = ORDER.filter((m) => methods.has(m)).join(', ');
+    /* ? OPTIONS なら 204、それ以外は 405 */
+  }
+  const [route, params] = hit;
+  req.params = params;
+  await route.handler(req, res, params);
+};
+```
 
 ### 問題7 クエリを決めた形で読む
 
@@ -192,6 +362,29 @@ parseQuery(req.query, {
 - 間違いは**全部集めてから**、`QueryError`（400 の `HttpError`。もう書いてあります）で投げる。`err.errors` は `[{ key, message }]`
 - `strict: true` なら、スキーマに無いキーも間違いにする（`pgae=2` のような打ち間違いに気付ける）
 
+入力と結果の例（スキーマは上の4つ）:
+
+| クエリ | 結果 |
+| --- | --- |
+| （無し） | `{ page: 1, sort: 'new', tag: [] }`（`done` は `default` が無いので作らない） |
+| `?page=3&done=1&tag=a&tag=b` | `{ page: 3, sort: 'new', done: true, tag: ['a', 'b'] }` |
+| `?page=0&sort=x&done=yes` | `QueryError`。`err.errors` の `key` は `page`・`sort`・`done` の3つ |
+| `?page=1&page=2` | `QueryError`（`page` は1つだけ） |
+| `?pgae=2`（`strict: true`） | `QueryError`（`key` は `pgae`） |
+
+間違いの文（`message`）は、次のように書くと分かりやすくなります（テストは `key` と、`message` が文字列で `err.message` に入っていることだけを確かめます）。
+
+| 間違い | 文の例 |
+| --- | --- |
+| 整数の形でない | `page は整数で指定してください` |
+| 範囲の外 | `page は 1 以上にしてください`・`page は 1000 以下にしてください` |
+| bool でない | `done は true か false で指定してください` |
+| enum に無い | `sort は new・old のどれかにしてください` |
+| 長すぎる | `tag は 30 文字以内にしてください` |
+| `required` で無い | `page を指定してください` |
+| 2つ以上（`multiple` でない） | `page は1つだけ指定してください` |
+| スキーマに無い（`strict`） | `知らないパラメータです: pgae` |
+
 ```sh
 $ node --test query.test.mjs
 ```
@@ -199,6 +392,53 @@ $ node --test query.test.mjs
 [query.mjs](query.mjs) には、よく見る書き方が入っていますが、テストは1つも通りません（10 個すべて失敗）。すべて通れば完成です。
 
 考えてみてください: `Number(raw) || rule.default` は、どんな値で困るでしょう（`?page=0` と `?page=abc` を比べてください）。
+
+ヒント1（使うもの）: `searchParams.getAll(キー)`・`searchParams.keys()`（本文3.4節）、`Object.entries`・`Object.hasOwn`、正規表現 `/^-?\d+$/`、`Number.isSafeInteger`、`[...s].length`（第11章1.6節）、`switch`。
+
+ヒント2（手順）:
+
+1. 1つの値を型に合わせて直す `convert(key, raw, rule)` を作る。うまくいけば `{ value }`、だめなら `{ error: 文 }` を返す（`int` は正規表現 → `Number` → `isSafeInteger` → `min`・`max`、`bool` は4つの文字列、`enum` は `values.includes`、`string` は `maxLength`）
+2. `parseQuery` で、`result = {}` と `errors = []` を作り、`Object.entries(schema)` を1つずつ見る
+3. `searchParams.getAll(key)` で全部の値を取る。`multiple` なら、1つずつ `convert` して配列に。`multiple` でなければ、2つ以上なら間違い、0 個なら `required`・`default` を見る、1つなら `convert`
+4. `strict` なら、`searchParams.keys()` のうち `Object.hasOwn(schema, key)` でないものを間違いにする
+5. `errors` が1つでもあれば `throw new QueryError(errors)`、無ければ `result`
+
+ヒント3（骨組み）:
+
+```js
+function convert(key, raw, rule) {
+  switch (rule.type) {
+    case 'int': {
+      if (!/^-?\d+$/.test(raw)) return { error: `${key} は整数で指定してください` };
+      const n = Number(raw);
+      if (!Number.isSafeInteger(n)) return { error: `${key} が大きすぎます` };
+      if (rule.min !== undefined && n < rule.min) return { error: `${key} は ${rule.min} 以上にしてください` };
+      /* ? max */
+      return { value: n };
+    }
+    case 'bool': /* ? */
+    case 'enum': /* ? */
+    case 'string': /* ? */
+  }
+}
+
+export function parseQuery(searchParams, schema, { strict = false } = {}) {
+  const result = {};
+  const errors = [];
+  for (const [key, rule] of Object.entries(schema)) {
+    const raws = searchParams.getAll(key);
+    if (rule.multiple) { /* ? 1つずつ convert して配列に */ continue; }
+    if (raws.length > 1) { errors.push({ key, message: `${key} は1つだけ指定してください` }); continue; }
+    if (raws.length === 0) { /* ? required・default */ continue; }
+    const r = convert(key, raws[0], rule);
+    if (r.error) errors.push({ key, message: r.error });
+    else result[key] = r.value;
+  }
+  /* ? strict */
+  if (errors.length > 0) throw new QueryError(errors);
+  return result;
+}
+```
 
 ---
 
@@ -232,6 +472,37 @@ $ node --test compose.test.mjs
 
 考えてみてください: 仕様の 6 が無いと、どんなことが起きるでしょう（ヒント: 2回目の `next()` で、ハンドラがもう一度動くと、レスポンスは？）。
 
+ヒント1（使うもの）: 本文10節のミドルウェアと `await next()`、async 関数（同期の `throw` も rejected の Promise になる）、クロージャ（第11章3.2節）。
+
+ヒント2（手順）:
+
+1. `compose` の最初で、どれかが関数でなければ `TypeError`
+2. `(req, res, last) => …` を返す。その中で、「`i` 番目を呼ぶ」async 関数 `dispatch(i)` を作る
+3. `dispatch(i)` は、`i` が `middlewares.length` なら `last`、そうでなければ `middlewares[i]` を呼ぶ関数にする（無ければ何もしない）
+4. 呼ぶときの `next` は `() => dispatch(i + 1)`。`await fn(req, res, next)` とすると、後ろが全部終わるまで待てる
+5. 2回呼ばれたことを知るために、「どこまで進んだか」の番号 `called` を覚えておき、`i <= called` なら `Error('next() が2回呼ばれました')`。`called` は `composed` を呼ぶたびに作り直す（同時に何回呼んでもよいように）
+
+ヒント3（骨組み）:
+
+```js
+export function compose(...middlewares) {
+  for (const fn of middlewares) {
+    if (typeof fn !== 'function') throw new TypeError('ミドルウェアは関数にしてください');
+  }
+  return function composed(req, res, last) {
+    let called = -1;
+    async function dispatch(i) {
+      if (i <= called) throw new Error('next() が2回呼ばれました');
+      called = i;
+      const fn = i === middlewares.length ? last : middlewares[i];
+      if (!fn) return;
+      await fn(req, res, /* ? */);
+    }
+    return dispatch(0);
+  };
+}
+```
+
 ### 問題9 if 文のタスク API のバグを直す
 
 [buggy-tasks.mjs](buggy-tasks.mjs) は、if 文でルーティングしているタスクの API です。確認スクリプトを動かすと、21 個のうち 13 個が失敗します。
@@ -255,3 +526,28 @@ $ bash check-tasks.sh
 **管理用のページの確かめ方について**: 確認スクリプトの 18・19 は、`curl --path-as-is` で `/./admin/stats` と `//x/admin/stats` を送り、トークンが無いのに管理用のページが返ってしまわないかを確かめます。本文3.3節の「チェックと選ぶ処理で違う文字列を見ている」問題です。このような確かめ方は、**自分の Mac の中で動かしている、自分のサーバ**だけに使ってください。
 
 `dev-only-token` は練習用の決まった値です。本物のアプリでは、トークンをコードに書かず、比べ方にも気をつけます（第10部）。
+
+ヒント1（使うもの）: 本文2節の if 文のルーティング、3.3節（チェックと選ぶ処理で同じ `pathname` を見る）、3.5節（`decodeURIComponent` と `URIError`）、7節（405・HEAD・308）。Router で書き直すなら問題6の `Router`。
+
+ヒント2（手順）:
+
+1. `bash check-tasks.sh` の `[NG]` を上から読み、「どのパスの、何が違うか」をメモする
+2. 管理用のページの確かめ（18・19）が失敗するなら、トークンを確かめる `if` と、ページを選ぶ `if` が、同じ文字列（`new URL(…).pathname`）を見ているかを調べる
+3. 405 と `Allow`、HEAD、最後の `/` は、if 文で全部書くと長くなります。問題6の `Router` に、5つのルートを登録し直すのが近道です
+4. 管理用のページは、ハンドラの中で `req.headers['x-admin-token']` を確かめて、違えば `HttpError(403)`（Router が選んだ後で確かめるので、すり抜けない）
+
+ヒント3（骨組み）: Router で書き直すときの形です。
+
+```js
+const router = new Router();
+router.get('/api/tasks', (req, res) => { /* ? done で絞って sendJson */ });
+router.get('/api/tasks/:id', (req, res, { id }) => { /* ? 無ければ HttpError(404) */ });
+router.delete('/api/tasks/:id', (req, res, { id }) => { /* ? 消して noContent(res) */ });
+router.get('/api/tags/:name', (req, res, { name }) => { /* ? */ });
+router.get('/admin/stats', (req, res) => {
+  if (req.headers['x-admin-token'] !== 'dev-only-token') throw new HttpError(403, '管理用のトークンが必要です');
+  /* ? */
+});
+http.createServer(createApp(router.handle)).listen(PORT, '127.0.0.1');
+```
+

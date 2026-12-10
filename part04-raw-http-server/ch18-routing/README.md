@@ -111,6 +111,14 @@ HTTP/1.1 404 Not Found
 ...
 ```
 
+**なぜこの出力になるか**:
+
+- `/api/tasks` は、1つ目の `if`（メソッドが GET で、パスが `/api/tasks`）にあてはまり、一覧を返しました
+- `/api/tasks/2` は、正規表現にあてはまり、取り出した `'2'` を `Number` にして探したので、id 2 のタスクが返りました
+- `DELETE /api/tasks/2` は、どの `if` もメソッドが GET なので、どれにもあてはまらず、最後の 404 まで進みました
+
+書き方の確かめ:
+
 - `/^\/api\/tasks\/(\d+)$/` は正規表現です。`\/` は `/` という文字、`(\d+)` は「数字が1文字以上」で、`( )` の中は取り出せます。`.exec(文字列)` は、あてはまれば配列（`m[1]` に取り出した `'2'`）を、あてはまらなければ `null` を返します。
 - `return sendJson(...)` のように `return` を付けると、返した後に下へ進みません。
 - 最後の DELETE は、パスはあるのにメソッドが違うので、本当は 404 ではなく 405 にしたい所です。
@@ -167,9 +175,22 @@ $ node parse-url.mjs
   ...
 ```
 
+**なぜこの出力になるか**:
+
 - `url.pathname` はパスだけ、`url.searchParams.get('page')` はクエリの `page` の値です。無ければ `null`、`page=` のように空なら `''` です。
 - `getAll('tag')` は、同じ名前の値を全部、配列で返します。
-- `/a/b/../c` は `/a/c` に直り、クエリの `a+b` は `a b`（空白）になりました。
+- `/a/b/../c` は `/a/c` に直り、クエリの `a+b` は `a b`（空白）になりました。`URL` が、URL の決まりにしたがって `..` を取り除き、クエリの `+` を空白に戻したからです。
+- `//evil.example/admin` の `pathname` が元のままなのは、`http://localhost` と文字列をつないでから読んだからです（3.2節）。
+
+| 書き方 | 何をするか | 例 → 結果 |
+| --- | --- | --- |
+| `new URL(文字列)` | URL を部分に分ける | `new URL('http://localhost/a?x=1')` |
+| `url.pathname` | パス（`%xx` のまま） | `'/a'` |
+| `url.search` | `?` から後ろ | `'?x=1'`（無ければ `''`） |
+| `url.searchParams.get(名前)` | クエリの値の最初の1つ | `'1'`。無ければ `null`、`x=` なら `''` |
+| `url.searchParams.getAll(名前)` | 同じ名前の値を全部 | `['js', 'node']`。無ければ `[]` |
+| `url.searchParams.has(名前)` | その名前があるか | `true`・`false` |
+| `url.searchParams.keys()` | 名前を順に（同じ名前は何回も出る） | `for (const k of url.searchParams.keys())` |
 
 もっと多くの例を確かめるサンプルです（中身は読まなくてよい）。
 
@@ -189,6 +210,8 @@ $ node samples/url-parts.mjs
   URL(base + req.url): host=localhost pathname=//evil.example/admin search=   ← 違う
 ...
 ```
+
+**なぜこの出力になるか**:
 
 - `pathname` はパスだけ、`search` は `?` から後ろ、`searchParams` はクエリを読む道具です
 - `..` と `.`（`%2e%2e` と書いても同じ）は、URL の決まりにしたがって**取り除かれます**。`/a/b/../c` は `/a/c` です
@@ -235,6 +258,8 @@ Number('')     → 0（空の文字列は 0 になってしまう）
 Object.fromEntries → {"q":"あ","page":"","empty":""}（同じキーは最後の1つだけ残る）
 ```
 
+**なぜこの出力になるか**（クエリは `?q=a+b&q=あ&page=&empty=`）:
+
 - クエリの `+` は空白です（`a+b` → `a b`）。**パスの `+` は `+` のまま**です。`decodeURIComponent('a+b')` は `a+b` です
 - 同じキーは何回でも来ます。`get` は最初の1つ、`getAll` は全部です
 - 値はいつも文字列です。`Number(searchParams.get('page'))` は、`?page=` で `0`、`?page=abc` で `NaN`、`?page=1e3` で `1000` になります。Flask の `request.args.get('page', type=int)` は、整数にできないときに既定の値を返してくれますが、Node.js では自分で確かめます（9節、練習問題7）
@@ -242,6 +267,12 @@ Object.fromEntries → {"q":"あ","page":"","empty":""}（同じキーは最後�
 ### 3.5 `%xx` を戻す
 
 `decodeURIComponent('caf%C3%A9')` は `café` です。ただし、`%E0%A4%A` のように形が壊れていると **URIError** を投げます。ハンドラの中で捕まえなければ、第17章5節のとおりサーバが落ちます（`createApp` で包んでいれば 500）。客の送ったものが悪いので、本当は **400** です。
+
+| 書き方 | 何をするか | 例 → 結果 |
+| --- | --- | --- |
+| `decodeURIComponent(文字列)` | `%xx` を文字に戻す。`+` はそのまま | `decodeURIComponent('caf%C3%A9')` → `'café'`、`decodeURIComponent('a%2Fb')` → `'a/b'`、`decodeURIComponent('%E0%A4%A')` → `URIError` |
+| `encodeURIComponent(文字列)` | 文字を `%xx` にする（第2部 第7章） | `encodeURIComponent('a/b')` → `'a%2Fb'` |
+| `try { … } catch { … }` | 失敗を受け止める。`catch (err)` の `err` が要らなければ省ける | `try { decodeURIComponent(s) } catch { return null }` |
 
 また、**先に `/` で分けてから、セグメントごとに戻します。** 先に全体を戻すと、`/files/a%2Fb.txt` が `/files/a/b.txt` になり、1つのセグメントだったものが2つに見えてしまいます。
 
@@ -302,6 +333,14 @@ HTTP/1.1 404 Not Found
 ...
 ```
 
+**なぜこの出力になるか**:
+
+- `GET /hello` は、パスもメソッドもあうルートがあるので、そのハンドラが `こんにちは` を返しました
+- `POST /hello` は、パスがあうルート（GET）はあるのに、メソッドがあうものが無いので 405。`Allow: GET` は、パスがあったルートのメソッドを並べたものです
+- `/nai` は、パスがあうルートが1つも無いので 404 です
+
+書き方の確かめ:
+
 - `routes` は、メソッド・パス・ハンドラの組を並べた配列（表）です。ルートを足すときは、表に1行足すだけです。
 - 先に「パスがあうか」で絞り（`filter`）、その中で「メソッドがあうか」を探す（`find`）ので、404 と 405 を分けられます。`Allow` には、そのパスで使えるメソッドを並べます（5節）。
 
@@ -324,6 +363,16 @@ export function compile(pattern) {
   return { regex: new RegExp(`^${source}$`), keys };
 }
 ```
+
+| 書き方 | 何をするか | 例 → 結果 |
+| --- | --- | --- |
+| `配列.filter(関数)` | 関数が `true` を返したものだけの新しい配列（第11章7.1節） | `[1, 2, 3].filter((n) => n > 1)` → `[2, 3]` |
+| `配列.find(関数)` | 関数が `true` を返した最初の1つ。無ければ `undefined` | `[1, 2, 3].find((n) => n > 1)` → `2` |
+| `new Set(配列)` | 重なりの無い集まり（第11章7.4節）。`add`・`has`、`[...set]` で配列に戻す | `[...new Set(['GET', 'GET', 'POST'])]` → `['GET', 'POST']` |
+| `配列.sort(比べる関数)` | 並べ替える。関数が負なら a が先、正なら b が先、0 なら元の順のまま（第11章7.2節） | `[3, 1].sort((a, b) => a - b)` → `[1, 3]` |
+| `new RegExp(文字列)` | 文字列から正規表現を作る（第11章10.7節） | `new RegExp('^/users/([^/]+)$')` |
+| `/…/.exec(文字列)` | あてはまれば配列（`[0]` が全体、`[1]` から取り出した部分）、なければ `null` | `/^\/u\/(\d+)$/.exec('/u/42')[1]` → `'42'` |
+| `Object.create(null)` | プロトタイプの無い空のオブジェクト。`__proto__`・`constructor` という名前のキーも、ふつうに入れられる（練習問題5） | `const o = Object.create(null); o.__proto__ = 'x'` → `o.__proto__` は `'x'` |
 
 正規表現に変えるときのポイントは3つです。
 
@@ -393,6 +442,8 @@ new URLPattern({ pathname: '/tasks/:id(\\d+)' })
 /tags/%E6%97%A5%E6%9C%AC → {"name":"%E6%97%A5%E6%9C%AC"} → decodeURIComponent で 日本
 ```
 
+**なぜこの出力になるか**: `/users/:id` は1つのセグメントだけにあてはまるので、`/users/42/`（最後の `/` で空のセグメントが増える）と `/users`（足りない）は `null` です。`/users/a%2Fb` は `%2F` が区切りではないので1つのセグメントで、値は `%xx` のまま返ります。
+
 `:id(\\d+)` のように、パラメータの形を正規表現で絞れるのが便利です。ただし、取り出した値は `%xx` のままなので、自分で `decodeURIComponent` します（壊れていれば URIError）。また、URLPattern が教えてくれるのは「1つのパターンにあてはまるか」だけです。404 と 405 の区別、優先順位、HEAD は、やはり Router の仕事です。この章では仕組みを知るために自分で照らし合わせを書きますが、実際のアプリで URLPattern を使うのも良い選択です。
 
 ## 9. クエリの値を確かめる
@@ -408,6 +459,14 @@ const q = parseQuery(req.query, {
 // q = { page: 2, sort: 'old', tag: ['js', 'node'] }
 // ?page=abc なら、400 と「page は整数で指定してください」
 ```
+
+| 書き方 | 何をするか | 例 → 結果 |
+| --- | --- | --- |
+| `Object.entries(オブジェクト)` | `[キー, 値]` の配列 | `Object.entries({ a: 1 })` → `[['a', 1]]` |
+| `Object.hasOwn(オブジェクト, キー)` | そのキーを自分で持っているか（プロトタイプは見ない） | `Object.hasOwn({ a: 1 }, 'toString')` → `false` |
+| `Number.isSafeInteger(数)` | 正しく扱える整数か（±9007199254740991 まで） | `Number.isSafeInteger(Number('99999999999999999'))` → `false` |
+| `[...文字列].length` | 文字の数（絵文字も1つ。`.length` は UTF-16 の数。第11章1.6節） | `'😀'.length` → `2`、`[...'😀'].length` → `1` |
+| `配列.includes(値)` | 入っているか | `['new', 'old'].includes('old')` → `true` |
 
 確かめないで使うと、`?page=abc` で `NaN` ページ目を探したり、`?page=99999999` でとても大きな配列を作ったり、`?sort=` に知らない値が来たりします。間違いは 400 で、**何が間違っていたかを全部まとめて**返すと、使う人が1回で直せます。この `parseQuery` を作るのが練習問題7です。第5部では、同じことを zod などのライブラリで、ボディにも使います。
 
@@ -487,6 +546,13 @@ X-Powered-By: my-own-server
 前: GET /
 後: 200 2.7ms
 ```
+
+**なぜこの出力になるか**:
+
+- `X-Powered-By: my-own-server` が付いたのは、`addHeader` が `next()` の前に `setHeader` し、その後でハンドラが `end` したからです
+- `前:` は `logger` の `await next()` の前、`後:` は後ろで出ました。`await next()` は、後ろの `addHeader` とハンドラが終わるまで待つので、`後:` の時点では `res.statusCode`（200）が決まっています
+
+書き方の確かめ:
 
 - `run` は、`list[i]` を呼ぶときに、3つ目の引数に「`i + 1` 番目を呼ぶ関数」を渡します。これが `next` です。
 - `logger` の `await next()` の前は、ハンドラより**前**に、後ろはハンドラより**後**に動きました。後ろでは `res.statusCode` が分かります。

@@ -35,17 +35,33 @@
 - **`isJson(header)`**: 種類が `application/json` なら `true`
 - **`isForm(header)`**: 種類が `application/x-www-form-urlencoded` なら `true`
 
+書く前は、6 個のテストがすべて失敗します。
+
 ```sh
 $ node --test media-type.test.mjs
 ℹ pass 6
 ℹ fail 0
 ```
 
-ヒント:
+ヒント1（使うもの）: 本文5.1節の `form-server.mjs` の `(req.headers['content-type'] ?? '').split(';')[0].trim().toLowerCase()`、`typeof`。
 
-- 本文5節の `form-server.mjs` の `(req.headers['content-type'] ?? '').split(';')[0].trim().toLowerCase()` を関数にしたものです。
-- `typeof header !== 'string'` なら、先に `''` を返すと安全です。
-- `isJson` と `isForm` は、`mediaTypeOf` を使えば1行で書けます。
+ヒント2（手順）:
+
+1. `mediaTypeOf`: `typeof header !== 'string'` なら `''` を返す
+2. `header.split(';')[0]` で `;` より前を取り、`trim()` で前後の空白を取り、`toLowerCase()` で小文字にする
+3. `isJson`・`isForm` は、`mediaTypeOf(header)` が決まった文字列と同じかを返すだけ（1行）
+
+ヒント3（骨組み）:
+
+```js
+export function mediaTypeOf(header) {
+  if (typeof header !== 'string') return '';
+  return /* ? */;
+}
+
+export const isJson = (header) => mediaTypeOf(header) === 'application/json';
+export const isForm = (header) => /* ? */;
+```
 
 ### 問題2 フォームのボディを決めた形にする
 
@@ -63,16 +79,36 @@ readContactForm('');
 - `agree`: `agree` という名前があれば（値が何でも）`true`。無ければ `false`
 - `+` は空白、`%xx` は文字に戻す
 
+書く前は、6 個のテストがすべて失敗します。
+
 ```sh
 $ node --test form-fields.test.mjs
 ℹ pass 6
 ℹ fail 0
 ```
 
-ヒント:
+ヒント1（使うもの）: 本文5.1節の表の `new URLSearchParams`・`get`・`getAll`・`has`、`??`、`trim`。
 
-- `new URLSearchParams(bodyText)` で読みます。`get`（最初の1つ、無ければ `null`）、`getAll`（全部の配列）、`has`（あるか）を使い分けます（本文5.1節）。
-- `null` のときに `''` にするには `?? ''` が使えます。
+ヒント2（手順）:
+
+1. `new URLSearchParams(bodyText)` で読む（`+` と `%xx` は戻してくれる）
+2. `name`・`message` は `get(…) ?? ''` を `trim()` する（無いときの `null` を `''` にしてから）
+3. `tags` は `getAll('tags')`、`agree` は `has('agree')`
+4. 4つをオブジェクトにして返す
+
+ヒント3（骨組み）:
+
+```js
+export function readContactForm(bodyText) {
+  const form = new URLSearchParams(bodyText);
+  return {
+    name: (form.get('name') ?? '').trim(),
+    message: /* ? */,
+    tags: /* ? */,
+    agree: /* ? */,
+  };
+}
+```
 
 ### 問題3 受け取った JSON を確かめ、決めたキーだけ取り出す
 
@@ -85,17 +121,38 @@ $ node --test form-fields.test.mjs
 - 間違いは、`name`・`text` の順に全部まとめて `{ ok: false, errors: [...] }` で返す
 - 正しければ `{ ok: true, value: { name, text } }`。`value` には、前後の空白を取った `name` と `text` **だけ**を入れる（`id` や `isAdmin` などが送られてきても入れない）
 
+書く前は、6 個のテストがすべて失敗します。
+
 ```sh
 $ node --test validate-message.test.mjs
 ℹ pass 6
 ℹ fail 0
 ```
 
-ヒント:
+ヒント1（使うもの）: 本文6.3節の `json-server.mjs` の「ふつうのオブジェクトでない」の確かめ方（`typeof data === 'object' && data !== null && !Array.isArray(data)`）、本文7.1節の `pick-keys.mjs`（決めたキーだけで新しく作る）、`typeof`・`trim`・`length`。
 
-- 「オブジェクトか」は `typeof data === 'object' && data !== null && !Array.isArray(data)` で確かめます。`typeof null` も `typeof []` も `'object'` だからです（第11章）。
-- 本文7節の `pick-keys.mjs` のとおり、`{ ...data }` で広げずに、`{ name, text }` と新しく作ります。
-- サーバでは、この `ok: false` を **422** で返します（本文6.3節）。`JSON.parse` で失敗したときの 400 とは分けます。
+ヒント2（手順）:
+
+1. オブジェクトでなければ、すぐに `{ ok: false, errors: ['オブジェクトで送ってください'] }`
+2. `name` が文字列なら `trim()` したもの、そうでなければ `''` にする。`text` も同じ
+3. `errors` を空の配列で始め、`name` の長さが 1〜20 でなければ、`text` の長さが 1〜200 でなければ、決まった文を `push`
+4. `errors` があれば `{ ok: false, errors }`、無ければ `{ ok: true, value: { name, text } }`（`{ ...data }` で広げない）
+
+ヒント3（骨組み）:
+
+```js
+export function validateMessage(data) {
+  if (typeof data !== 'object' || data === null || Array.isArray(data)) {
+    return { ok: false, errors: ['オブジェクトで送ってください'] };
+  }
+  const name = typeof data.name === 'string' ? data.name.trim() : '';
+  const text = /* ? */;
+  const errors = [];
+  if (name.length < 1 || name.length > 20) errors.push('name は 1〜20 文字で書いてください');
+  if (/* ? */) errors.push('text は 1〜200 文字で書いてください');
+  return errors.length > 0 ? { ok: false, errors } : { ok: true, value: { name, text } };
+}
+```
 
 ### 問題4 フォームと JSON の読み方の結果を予想する（調べる問題）
 
@@ -106,6 +163,10 @@ $ node --test validate-message.test.mjs
 - 4番: `q=1=1` を自分で `split('=')` して読むと、値はどうなるか
 - 6番: `Object.fromEntries` でフォームをオブジェクトにすると、何が消えるか
 - 13番と14番: `__proto__` は、`JSON.parse` の結果に入っているのか、いないのか。それなのに、7.2節では何が起きたのか
+
+ヒント1（使うもの）: 本文5.1節（フォームの決まりと `URLSearchParams`）、6.2節（`JSON.parse` の決まり）、7.2節（`__proto__`）。
+
+ヒント2（手順）: フォームの式は「`+` と `%xx` を誰が戻すか」「同じ名前が2回あるとき、何が残るか」を、JSON の式は「`JSON.parse` の結果のキーに何があるか」と「代入したとき何が起きるか」を分けて考えます。
 
 ---
 
@@ -143,6 +204,86 @@ $ node --test body.test.mjs
 
 最初は 13 個のうち 8 個が失敗します。すべて通れば完成です。
 
+投げる `HttpError` の文は、たとえば次のようにします（テストはステータスだけを確かめます）。
+
+| こういうとき | ステータス | 文の例 |
+| --- | --- | --- |
+| 上限を超えた | 413 | `ボディが大きすぎます（上限 1048576 バイト）` |
+| Content-Type が違う | 415 | `Content-Type は application/json にしてください` |
+| charset が UTF-8 以外 | 415 | `文字コードは UTF-8 にしてください` |
+| UTF-8 として読めない | 400 | `UTF-8 として読めません` |
+| 空のボディ（JSON） | 400 | `ボディが空です` |
+| JSON として読めない | 400 | `JSON として読めません` |
+
+テストの名前は関数の名前で始まるので、1つずつ確かめられます。
+
+| 段階 | 書く関数 | 確かめるコマンド |
+| --- | --- | --- |
+| 5-1 | `readBody` | `node --test --test-name-pattern='readBody' body.test.mjs` |
+| 5-2 | `mediaType` | `--test-name-pattern='mediaType'` |
+| 5-3 | `readText`（415・400 の決まりもここで書く） | `--test-name-pattern='readText'` |
+| 5-4 | `readJson` | `--test-name-pattern='readJson'` |
+| 5-5 | `readForm` | `--test-name-pattern='readForm'` |
+
+ヒント1（使うもの）: 本文4.4節の表（`new Promise`・`req.on`・`req.off`・`req.once`・`req.pause`・`req.complete`）、2節の `Buffer.concat`、3節の `TextDecoder` の表、本文6節（400・415）、`new URLSearchParams`、正規表現 `/^application\/[\w.+-]+\+json$/`（`+json`）。
+
+ヒント2（手順）: 上の段階の表の順に書きます。
+
+1. （5-1）`readBody`: 先に `Content-Length` を見て、上限を超えれば 413 で失敗する Promise を返す。そうでなければ `new Promise` の中で `'data'` を数え、超えたら `req.pause()` して 413。`'end'` で `Buffer.concat`、`'close'` で `req.complete` が `false` なら失敗
+2. （5-2）`mediaType`: `split(';')` で種類とパラメータに分け、パラメータは `indexOf('=')` で名前と値に分ける。値が `"…"` なら外す
+3. （5-3）種類を確かめる `requireType(req, 確かめる関数, 名前)`（違えば 415、charset が UTF-8 でなければ 415）と、バイト列を文字にする `toText(buf)`（`TextDecoder` の `fatal: true`、失敗は 400）を作り、`readText` はこの2つと `readBody` で書く
+4. （5-4）`readJson`: 種類は `application/json` か `+json`。文字にした後、空なら 400、`JSON.parse` の失敗も 400
+5. （5-5）`readForm`: 種類を確かめて、`new URLSearchParams(文字)`
+
+ヒント3（骨組み）:
+
+```js
+const tooLarge = (limit) =>
+  new HttpError(413, `ボディが大きすぎます（上限 ${limit} バイト）`, { headers: { Connection: 'close' } });
+
+export function readBody(req, { limit = 1024 * 1024 } = {}) {
+  const declared = req.headers['content-length'];
+  if (declared !== undefined && Number(declared) > limit) return Promise.reject(tooLarge(limit));
+  return new Promise((resolve, reject) => {
+    const chunks = [];
+    let size = 0;
+    let done = false;
+    const finish = (err, value) => {
+      if (done) return;
+      done = true;
+      req.off('data', onData);
+      if (err) reject(err);
+      else resolve(value);
+    };
+    const onData = (chunk) => {
+      size += chunk.length;
+      if (size > limit) {
+        /* ? 読むのを止めて、413 で終える */
+        return;
+      }
+      chunks.push(chunk);
+    };
+    req.on('data', onData);
+    req.once('end', () => finish(null, /* ? */));
+    req.once('error', (err) => finish(err));
+    req.once('close', () => {
+      if (/* ? */) finish(new Error('客が、ボディを送り終える前に切りました'));
+    });
+  });
+}
+
+export async function readJson(req, options) {
+  requireType(req, (t) => t === 'application/json' || /^application\/[\w.+-]+\+json$/.test(t), 'application/json');
+  const text = toText(await readBody(req, options));
+  if (text.trim() === '') throw new HttpError(400, 'ボディが空です');
+  try {
+    return JSON.parse(text);
+  } catch {
+    /* ? */
+  }
+}
+```
+
 ### 問題6 受け取った JSON を安全に混ぜる・選ぶ
 
 設定の一部だけを変える API（`PATCH /api/settings` に `{"notifications":{"email":false}}` を送る）を作るつもりで、[merge.mjs](merge.mjs) に2つの関数を作ってください。
@@ -156,6 +297,17 @@ $ node --test body.test.mjs
 - 入れ子が `maxDepth` 段より深ければ、`HttpError(400)`
 - `target` のプロトタイプの先にあるもの（自分のキーでないもの）は、拾わない
 
+例:
+
+```js
+safeMerge({ a: 1, b: { c: 2, d: 3 }, list: [1] }, { b: { c: null, e: 4 }, list: [9], z: 'x' });
+// → { a: 1, b: { d: 3, e: 4 }, list: [9], z: 'x' }   （c は null なので消え、list は置き換え）
+safeMerge({ a: 1 }, JSON.parse('{"__proto__":{"isAdmin":true}}'));
+// → HttpError(400)「使えないキーです: __proto__」
+pick({ name: 'alice', isAdmin: true }, ['name', 'text']);
+// → { name: 'alice' }
+```
+
 **`pick(obj, keys)`**: `obj` の自分のキー（`Object.hasOwn`）のうち、`keys` にあるものだけを取り出した新しいオブジェクト。`obj` がオブジェクトでなければ（`null`・配列も）空のオブジェクト。
 
 ```sh
@@ -163,6 +315,46 @@ $ node --test merge.test.mjs
 ```
 
 [merge.mjs](merge.mjs) には `proto-demo.mjs` と同じ「よくある書き方」が入っています。最初は 8 個すべてが失敗します（`Object.prototype` が汚されたことも、テストが見つけます）。すべて通れば完成です。
+
+ヒント1（使うもの）: 本文7.2節の表（`Object.keys`・`Object.hasOwn`・`structuredClone`・`Object.defineProperty`・`Set`）、関数の中で自分を呼ぶ（再帰。第11章 練習問題の `deepEqual` と同じ形）。
+
+ヒント2（手順）:
+
+1. 「ふつうのオブジェクトか」を返す小さな関数 `isPlainObject(v)` を作る（`null` と配列は違う）
+2. `safeMerge` の中に、`merge(t, p, depth)` という関数を作る。`p` がふつうのオブジェクトでなければ、`structuredClone(p)` を返す（置き換え）
+3. `depth > maxDepth` なら 400。新しい空のオブジェクト `result` に、`t` の自分のキー（`Object.keys`）を写す
+4. `p` の自分のキーを1つずつ見る。断るキーなら 400。値が `null` なら `delete result[key]`。それ以外は `merge(今の値, 値, depth + 1)` を `Object.defineProperty` で入れる（`result[key] = …` だと、`__proto__` のときにプロトタイプが変わるため）
+5. `pick`: ふつうのオブジェクトでなければ `{}`。`keys` を1つずつ見て、`Object.hasOwn(obj, key)` のものだけ写す
+
+ヒント3（骨組み）:
+
+```js
+const FORBIDDEN = new Set(['__proto__', 'constructor', 'prototype']);
+const isPlainObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+
+export function safeMerge(target, patch, { maxDepth = 10 } = {}) {
+  function merge(t, p, depth) {
+    if (!isPlainObject(p)) return structuredClone(p);
+    if (depth > maxDepth) throw new HttpError(400, `入れ子が深すぎます（${maxDepth} 段まで）`);
+    const result = {};
+    if (isPlainObject(t)) {
+      for (const key of Object.keys(t)) result[key] = t[key];
+    }
+    for (const key of Object.keys(p)) {
+      if (/* ? */) throw new HttpError(400, `使えないキーです: ${key}`);
+      const value = p[key];
+      if (value === null) {
+        /* ? */
+      } else {
+        const current = Object.hasOwn(result, key) ? result[key] : undefined;
+        Object.defineProperty(result, key, { value: merge(current, value, depth + 1), enumerable: true, writable: true, configurable: true });
+      }
+    }
+    return result;
+  }
+  return merge(target, patch, 1);
+}
+```
 
 ---
 
@@ -196,6 +388,46 @@ $ node --test upload.test.mjs
 
 考えてみてください: 保存した画像を、第19章の `serveStatic` で配信するとき、ほかに何を付けると安全でしょう（ヒント: 第19章3.2節）。
 
+ヒント1（使うもの）: 本文8.1節の表（`File`・`arrayBuffer`・`Uint8Array`）、8.2節の「信じない」の表、本文8節の終わりの表（`every`・`subarray`・`String.fromCharCode`・`writeFile` の `flag: 'wx'`・制御文字の `replace`）、`crypto.randomUUID`（第17章6節の表）、`path.join`。
+
+ヒント2（手順）:
+
+1. `detectImageType`: 4つの種類の「先頭のバイトが合うか」を、それぞれ関数にして表（配列）に並べ、`find` で最初に合ったものを返す。無ければ `null`
+2. `saveImage`: `file instanceof File` でなければ 400、`file.size` が 0 なら 400、`maxBytes` を超えれば 413
+3. `new Uint8Array(await file.arrayBuffer())` で中身を読み、`detectImageType` で種類を決める。`null` なら 415
+4. `crypto.randomUUID() + 拡張子` を名前にして、`path.join(dir, 名前)` に `flag: 'wx'` で書く
+5. `originalName` は、`file.name` から制御文字を消し、`[...文字列].slice(0, 100).join('')`
+
+ヒント3（骨組み）:
+
+```js
+const ascii = (bytes, start, end) => String.fromCharCode(...bytes.subarray(start, end));
+
+const SIGNATURES = [
+  { type: 'image/png', ext: '.png', test: (b) => [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a].every((x, i) => b[i] === x) },
+  { type: 'image/jpeg', ext: '.jpg', test: (b) => /* ? */ },
+  { type: 'image/gif', ext: '.gif', test: (b) => ['GIF87a', 'GIF89a'].includes(ascii(b, 0, 6)) },
+  { type: 'image/webp', ext: '.webp', test: (b) => /* ? */ },
+];
+
+export function detectImageType(bytes) {
+  const sig = SIGNATURES.find((s) => s.test(bytes));
+  return sig ? { type: sig.type, ext: sig.ext } : null;
+}
+
+export async function saveImage(file, dir, { maxBytes = 1024 * 1024 } = {}) {
+  if (!(file instanceof File)) throw new HttpError(400, 'ファイルを選んでください');
+  /* ? 空・大きすぎる */
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  const kind = detectImageType(bytes);
+  if (!kind) throw new HttpError(415, 'PNG・JPEG・GIF・WebP の画像を選んでください');
+  const id = crypto.randomUUID();
+  const saved = path.join(dir, id + kind.ext);
+  await fs.writeFile(saved, bytes, { flag: 'wx' });
+  return { id, path: saved, type: kind.type, size: bytes.length, originalName: /* ? */ };
+}
+```
+
 ### 問題8 お問い合わせフォームと JSON の API のバグを直す
 
 [buggy-contact.mjs](buggy-contact.mjs) は、お問い合わせのフォーム（`POST /contact`）と、同じことをする JSON の API（`POST /api/messages`）です。確認スクリプトを動かすと、18 個のうち 17 個が失敗します。
@@ -213,6 +445,39 @@ $ bash check-contact.sh
 
 入力の決まり: 名前は前後の空白を除いて 1〜50 文字、メールは `何か@何か`、内容は 1〜1000 文字、話題は `node`・`flask` の配列（無くてもよい）。ボディの上限は 10KB です。保存するのは `id`（サーバが決める）・`name`・`email`・`message`・`topics` だけです。
 
-ヒント: 確認スクリプトの 9 は、JSON の中の「い」の途中でチャンクが切れるように、2回に分けて送ります。12・13 は、`id` と `isAdmin` を付けた JSON を送ります。
+確認スクリプトの 9 は、JSON の中の「い」の途中でチャンクが切れるように、2回に分けて送ります。12・13 は、`id` と `isAdmin` を付けた JSON を送ります。
 
 直し方は自由です。問題5・6の関数と、第18章の Router を使って書き直してもかまいません（模範解答はそうしています）。
+
+ヒント1（使うもの）: 問題5の `readJson`・`readForm`（上限と文字の境目）、問題3の確かめ方と問題6の `pick`（決めたキーだけ）、本文5.2節（303 と 422）、第18章の `Router`。
+
+ヒント2（手順）:
+
+1. `bash check-contact.sh` の `[NG]` を上から読み、「ボディの読み方」「上限」「415」「確かめ方」「保存するキー」「303・422」のどれかに分ける
+2. ボディは、問題5の `readForm`（フォーム）と `readJson`（JSON）で、上限 10KB を付けて読む（文字の境目と上限が一度に直る）
+3. 入力を確かめる関数を1つ作り、フォームと JSON の両方から呼ぶ。間違いの一覧を返す
+4. 保存するときは `{ id, name, email, message, topics }` と新しく作る（客の `id`・`isAdmin` は入れない）
+5. フォームは、正しければ 303 で `/thanks`、間違いなら 422 で、入力した値を入れたフォームをもう一度返す。JSON は 201 と `Location`、間違いは 422 と `{ errors }`
+
+ヒント3（骨組み）:
+
+```js
+function validate({ name, email, message, topics }) {
+  const errors = [];
+  if (name.length < 1 || name.length > 50) errors.push('名前は 1〜50 文字で書いてください');
+  if (!/^[^\s@]+@[^\s@]+$/.test(email)) errors.push('メールの形が正しくありません');
+  /* ? 内容・話題 */
+  return errors;
+}
+
+router.post('/api/messages', async (req, res) => {
+  const data = await readJson(req, { limit: 10 * 1024 });
+  const input = { name: String(data?.name ?? '').trim(), /* ? */ };
+  const errors = validate(input);
+  if (errors.length > 0) return sendJson(res, 422, { errors });
+  const saved = { id: nextId++, ...input };
+  messages.push(saved);
+  sendJson(res, 201, saved, { Location: `/api/messages/${saved.id}` });
+});
+```
+

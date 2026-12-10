@@ -182,7 +182,7 @@ def split_row(line):
     while k < len(s):
         c = s[k]
         if c == '\\' and k + 1 < len(s) and s[k + 1] == '|':
-            cur += '\\|'
+            cur += '|'
             k += 2
             continue
         if c == '`':

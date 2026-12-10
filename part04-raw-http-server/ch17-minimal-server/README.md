@@ -111,6 +111,20 @@ $ node hello.mjs
 http://127.0.0.1:9170/ で待っています（Ctrl+C で止める）
 ```
 
+使ったものを、1つずつ確かめます。
+
+| 書き方 | 何をするか | 引数 | 戻り値・値 |
+| --- | --- | --- | --- |
+| `http.createServer(関数)` | HTTP のサーバを作る。リクエストが来るたびに `関数(req, res)` を呼ぶ | リクエストごとに呼ぶ関数（**ハンドラ**） | サーバのオブジェクト（まだ待ち受けていない） |
+| `server.listen(ポート, アドレス, 関数)` | 待ち受けを始める（2.1節） | ポートの番号、待つアドレス、始まったら呼ぶ関数 | `server` |
+| `req.method` | リクエストのメソッド | | `'GET'`・`'POST'` などの文字列 |
+| `req.url` | リクエストのパスとクエリ | | `'/hello?x=1'` のような文字列 |
+| `req.headers` | リクエストのヘッダ | | `{ 'user-agent': 'curl/8.7.1', … }`。名前はすべて小文字 |
+| `res.statusCode = 数` | 返すステータスを決める（既定 200） | | |
+| `res.setHeader(名前, 値)` | 返すヘッダを1つ決める（4.1節） | ヘッダの名前、値 | `res` |
+| `res.end(本文)` | 本文を送って、返事を終える | 文字列か Buffer（省略できる） | `res` |
+| `new URL(req.url, 'http://localhost')` | パスとクエリを分ける。2つ目は「`req.url` には無いので仮に付ける頭」 | | `URL`。`.pathname` が `'/hello'`、`.searchParams.get('x')` が `'1'`（無ければ `null`） |
+
 別のターミナルで開きます。
 
 ```sh
@@ -125,7 +139,7 @@ Content-Length: 64
 こんにちは。あなたが開いたのは /hello?x=1 です
 ```
 
-確かめておくこと:
+**なぜこの出力になるか**:
 
 - **`req.url` はパスとクエリだけ**です（`/hello?x=1`）。`http://127.0.0.1:9170` の部分は入っていません。パスとクエリに分けるには `URL` を使います。`//` で始まる `req.url` に気をつける読み方を、第18章3節で扱います
 - `Date`・`Connection`・`Keep-Alive`・`Content-Length` は、Node.js が自動で付けました。`Content-Length: 64` は**文字の数ではなくバイトの数**です（日本語は UTF-8 で1文字3バイト。第2部 第6章）
@@ -222,8 +236,12 @@ req end: ボディを読み終えた
 res close: レスポンスが閉じた
 ```
 
-- `req.on('end', 関数)` は「`req` に `end` のイベントが来たら、この関数を呼ぶ」という登録です（第15章の EventEmitter）。
-- ハンドラ（`createServer` に渡した関数）が呼ばれたのは、ヘッダを読み終えた所です。ボディ（`req`）は、その後で読みます。
+**なぜこの出力になるか**:
+
+- 最初に `request` が出たのは、ハンドラ（`createServer` に渡した関数）が「ヘッダを読み終えた所」で呼ばれるからです。ボディ（`req`）は、その後で読みます
+- `res finish` が `req end` より先なのは、`res.end('ok\n')` がハンドラの中ですぐ呼ばれ、`req.resume()` でボディを読み終える（GET なので 0 バイト）のは、その後の順番になったからです。この順番は決まっていません（下の 4 番）
+- `res close` は最後に1回だけ来ます
+- `req.on('end', 関数)` は「`req` に `end` のイベントが来たら、この関数を呼ぶ」という登録です（第15章の EventEmitter）。`req.resume()` は「ボディを読んで捨てる」です。読まないと `end` が来ません
 
 次のサンプルで、接続・ボディ・客が先に切ったとき、まで詳しく見ます（中身は読まなくてよい）。ポートは 9171 です。
 
@@ -299,6 +317,8 @@ $ curl -i http://127.0.0.1:9172/late       # write の後に setHeader
 ヘッダを足せなかった: ERR_HTTP_HEADERS_SENT
 ```
 
+**なぜこの出力になるか**:
+
 - **`end(本文)` だけで返すと、Node.js は本文の長さを知っているので `Content-Length` を付けます。** `write` を使うと、最初の `write` の時点ではまだ全体の長さが分からないので、`Transfer-Encoding: chunked` になります（Node 26 で確かめた動き）
 - `write` の後の `setHeader` は `ERR_HTTP_HEADERS_SENT` という例外になります。サンプルは `try/catch` で捕まえていますが、捕まえなければ5節のとおりサーバが止まります
 
@@ -357,8 +377,18 @@ HTTP/1.1 404 Not Found
 ...
 ```
 
+**なぜこの出力になるか**:
+
 - `こんにちは\n` は6文字ですが、`Content-Length` は 16 です。日本語は1文字3バイトなので、`Buffer.byteLength(body)` でバイト数を数えます。
 - `JSON.stringify(値)` は、値を JSON の文字列にします。JSON のときは `Content-Type` を `application/json` にします。
+- `/nai` は2つの `if` のどちらにも当たらないので、最後の 404 まで進みました。
+
+| 書き方 | 何をするか | 例 → 結果 |
+| --- | --- | --- |
+| `Buffer.byteLength(文字列)` | UTF-8 にしたときのバイト数 | `Buffer.byteLength('こんにちは\n')` → `16` |
+| `'文字列'.length` | 文字の数（UTF-16 の数。第11章1.6節） | `'こんにちは\n'.length` → `6` |
+| `JSON.stringify(値)` | 値を JSON の文字列に。JSON にできない値（`undefined`・関数）だけなら `undefined` を返す | `JSON.stringify({ a: 1 })` → `'{"a":1}'`、`JSON.stringify(undefined)` → `undefined` |
+| `res.writeHead(ステータス, { ヘッダ })` | ステータスとヘッダをまとめて決めて送る | `res.writeHead(200, { 'Content-Type': 'text/plain' })` |
 - `if` の中で返した後の `return;` を忘れると、その下の 404 の処理まで進み、1つのリクエストに2回返そうとしてエラーになります（次の4.2節）。
 
 ### 4.2 よくある間違い
@@ -459,7 +489,15 @@ $ curl http://127.0.0.1:9179/
 ok
 ```
 
+**なぜ**: `/boom` の `throw` は `await handler(...)` の所で `catch` に飛び、そこで 500 を返したからです。例外が `createServer` の外まで届かないので、プロセスは終わりません。
+
 `/boom` で例外が起きても、サーバは止まらず、次の `/` にも答えました。サーバのターミナルには `エラー: わざと起こしたエラー` が出ています。`crash-demo.mjs` も、`node samples/crash-demo.mjs safe` で起動すると、同じ包み方で動きます。
+
+| 書き方 | 何をするか | 値 |
+| --- | --- | --- |
+| `res.headersSent` | ステータスとヘッダを、もう送ったか | `true`・`false`。`write`・`writeHead`・`end` の後は `true` |
+| `res.destroy()` | 接続をすぐに切る。客には「途中で切れた」と分かる | |
+| `console.error(…)` | 標準エラー出力（サーバのターミナル）に書く。客には届かない | |
 
 大事なのは3つです。
 
@@ -489,6 +527,18 @@ $ curl http://127.0.0.1:9173/callback     # safe でも、10ms 後にプロセ�
 - `Content-Length` はバイト数
 - ヘッダを全部決めてから、`end` を1回だけ呼ぶ
 - HEAD・204・304 では本文を送らない
+
+部品を作るときに使うもの（練習問題5・6）:
+
+| 書き方 | 何をするか | 例 → 結果 |
+| --- | --- | --- |
+| `res.req` | その `res` のリクエスト（`req` と同じもの） | `res.req.method` → `'HEAD'` |
+| `Buffer.from(文字列, 'utf8')` | 文字列を UTF-8 のバイト列（Buffer）にする。`.length` がバイト数 | `Buffer.from('あ').length` → `3` |
+| `new Set([…])`・`.has(値)` | 決まった値の集まりと、入っているかの確かめ（第11章7.4節） | `new Set([204, 304]).has(204)` → `true` |
+| `crypto.randomUUID()`（`import crypto from 'node:crypto'`） | ぶつからない ID を作る | `'6f1c2a5e-…'`（36 文字） |
+| `performance.now()` | プロセスが始まってからのミリ秒（小数）。2回の差が、かかった時間 | `12.3456` |
+| `res.once('close', 関数)` | `res` が閉じたら、1回だけ関数を呼ぶ（3節） | |
+| `res.writableFinished` | 最後まで返せたか。客が先に切ったら `false` | `true`・`false` |
 
 毎回書くと必ずどこかで間違えるので、`sendText(res, 200, '本文')`・`sendJson(res, 201, データ)`・`redirect(res, '/login', 303)` のような小さな関数にまとめます（練習問題6）。Flask で `return 'こんにちは'` や `return jsonify(データ)`、`return redirect('/login')` と書けたのは、Flask が同じことをしてくれていたからです。第18章以降は、この部品を使ってサーバを書きます。
 
@@ -547,7 +597,10 @@ $ curl http://127.0.0.1:9179/slow
 すべて返し終わりました
 ```
 
+**なぜこの出力になるか**:
+
 - `server.close(関数)` は、新しい接続の受け付けをやめ、今ある接続が全部閉じたら関数を呼びます。Ctrl+C の後でも、処理中の `/slow` は最後まで返りました。
+- `すべて返し終わりました` が `/slow` の返事の後に出たのは、`/slow` の接続が閉じるまで `close` の関数が呼ばれなかったからです。`Connection: close` を付けたので、返事の後すぐに接続が閉じました
 - Ctrl+C を押した後に `curl http://127.0.0.1:9179/` を打つと、`Failed to connect`（つながらない）になります。受け付けをやめたからです。
 - 3〜5 も入れた、本物に近い版が次の `shutdown-demo.mjs` です。
 
@@ -590,6 +643,18 @@ SIGINT を受け取りました。新しい接続を受け付けるのをやめ�
 
 curl には `/slow を返しました` が届き、その後にプロセスが終わります。待っている間にもう一度 Ctrl+C を押すと、すぐに終わります。
 
+| 書き方 | 何をするか |
+| --- | --- |
+| `server.close(関数)` | 新しい接続を受け付けるのをやめる。今ある接続が全部閉じたら `関数(err)` を呼ぶ |
+| `server.closeIdleConnections()` | いま何もしていない（返事を待っていない）keep-alive の接続を閉じる |
+| `server.closeAllConnections()` | 処理中のものも含めて、すべての接続をすぐに切る（上限の時間が来たとき用） |
+| `process.on('SIGTERM', 関数)` | SIGTERM を受け取ったら関数を呼ぶ。登録すると、既定の「すぐ終わる」をしなくなる（第16章8節） |
+| `process.exitCode = 1` | 自然に終わるときの終了コードを決める（`process.exit()` と違い、すぐには終わらない） |
+| `setTimeout(…).unref()` | 「このタイマーだけが残っているなら、待たずに終わってよい」という印（7.3節） |
+| `clearInterval(タイマー)` | `setInterval` で動かしている処理を止める |
+
+**なぜこの出力になるか**（`shutdown-demo.mjs`）: Ctrl+C で `shutdown` が呼ばれ、`server.close()` で受け付けをやめました。処理中の `/slow` が返り終わって最後の接続が閉じたので、`close` の関数が呼ばれ、ほかに残っているもの（タイマーは `unref` 済み）が無いので、プロセスが自然に終わりました。
+
 ### 7.3 keep-alive の接続に気をつける
 
 `server.close()` は、**すべての接続が閉じるまで** コールバックを呼びません。ブラウザは、リクエストが終わった後も、次に使うために接続を開いたままにします（keep-alive）。そのため、次のことに気をつけます。
@@ -623,6 +688,8 @@ $ node samples/timeout-demo.mjs
 2. ふつうの客が1回リクエストして、そのまま接続を開けておく
  4416ms 客: 2006ms 後に、サーバが keep-alive の接続を閉じた
 ```
+
+**なぜこの出力になるか**:
 
 - `headersTimeout` を 2000ms にしたので、約 2.4 秒で **408 Request Timeout** が返り、接続が閉じられました。ちょうど 2 秒でないのは、時間切れを確かめるのが `connectionsCheckingInterval`（デモでは 200ms）ごとだからです。既定の 30 秒のままだと、もっと遅れます
 - `keepAliveTimeout` を 1000ms にしたのに、閉じられたのは約 2 秒後でした。Node 26 では、客に知らせる `Keep-Alive: timeout=1` より少し長く待つ余裕（`keepAliveTimeoutBuffer`、既定 1000ms）があるためです（Node 26 で確かめた動き）。客が「まだ使える」と思って送ったリクエストと、サーバが閉じるのがぶつからないようにするためです

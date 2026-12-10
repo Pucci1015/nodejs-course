@@ -6,7 +6,7 @@
 const { $, $$, esc, wait, reduceMotion } = Course;
 
 /* ------------------------------------------------------------ ターミナルの再生の中身 */
-const AUTO_SIMS = {};
+const AUTO_SIMS = {"te-s4-2-1": {"label": "4.2節 node check-store.mjs", "panes": ["ターミナル"], "steps": [[0, "$", "node check-store.mjs"], [0, "w", 250], [0, "o", "1: {"], [0, "o", "  id: 1,"], [0, "o", "  name: 'alice',"], [0, "o", "  salt: 's',"], [0, "o", "  hash: 'h',"], [0, "o", "  createdAt: '2026-12-01T00:00:00.000Z'"], [0, "o", "}"], [0, "o", "2: null"], [0, "o", "3: [ [ 1, '最初のスレッド', 'alice', 2 ] ]"], [0, "o", "4: [ [ 1, 'alice', '', true ], [ 2, 'alice', '返信です', false ] ]"], [0, "o", "5: null null"]]}};
 const SIMS = { ...AUTO_SIMS };
 
 /* ------------------------------------------------------------ 用語集（本文の順） */

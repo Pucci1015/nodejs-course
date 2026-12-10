@@ -343,7 +343,7 @@ function compile(source) {
   draw();
 })();
 
-/* 7節 <script> に JSON を入れる（JSON.stringify と、練習問題8の解答の jsonForScript） */
+/* 7節 <script> に JSON を入れる（JSON.stringify と、練習問題5の解答の jsonForScript） */
 (() => {
   const root = $('#json-lab');
   if (!root) return;

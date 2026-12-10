@@ -77,14 +77,18 @@ export async function readBodySimple(req) {
   for await (const chunk of req) chunks.push(chunk);
   return Buffer.concat(chunks).toString(&#x27;utf8&#x27;); // 全部つないでから、文字に戻す
 }</pre>
+<div class="tbl"><table><tr><th>書き方</th><th>何をするか</th><th>例 → 結果</th></tr><tr><td><code>for await (const chunk of req)</code></td><td>ボディのチャンク（Buffer）を、届いた順に1つずつ受け取る（第15章7節）</td><td></td></tr><tr><td><code>Buffer.concat(配列)</code></td><td>Buffer の配列を1つにつなぐ</td><td><code>Buffer.concat([Buffer.from(&#x27;あ&#x27;), Buffer.from(&#x27;い&#x27;)]).length</code> → <code>6</code></td></tr><tr><td><code>buf.toString(&#x27;utf8&#x27;)</code></td><td>バイト列を UTF-8 として文字に戻す</td><td><code>Buffer.from(&#x27;あい&#x27;).toString(&#x27;utf8&#x27;)</code> → <code>&#x27;あい&#x27;</code></td></tr><tr><td><code>buf.length</code></td><td>バイト数</td><td><code>Buffer.from(&#x27;こんにちは&#x27;).length</code> → <code>15</code></td></tr></table></div>
 <p><strong>文字に戻すのは、全部つないでから</strong>です。チャンクの境目は、文字の境目とは関係なく、日本語の1文字（3バイト）の途中で切れることがあります（第3部 第15章6節）。</p>
 <p>次のサンプルで、わざと境目を作って確かめます（中身は読まなくてよい）。</p>
 <div class="sim" data-sim="te-s2-1"></div>
+<details class="why"><summary>なぜこの出力になるか</summary><div class="inner"><p>「あ」「い」「う」は3バイトずつです。4バイトで切ると、チャンク1は「あ」と「い」の1バイト目、チャンク2は「い」の残り2バイトと「う」になります。チャンクごとに戻すと、半端な「い」のバイトが戻せず <code>�</code>（置き換えの文字）が3つ出ます。つないでから戻せば、「い」の3バイトがそろっているので正しく読めます。</p></div></details>
 <p><code>body += chunk</code> と書くと、<code>chunk</code> がそのたびに文字に戻されるので、この「チャンクごとに戻す」になります。小さなボディは1つのチャンクで届くことが多いので、試しているうちは気付きません。大きなボディや、遅い回線で初めて文字化けします。</p>
 <p><code>readBodySimple</code> には、もう1つ大きな問題があります。<strong>上限がありません。</strong></p>
 <h2 id="s3" data-toc="3. Content-Type で読み方を決める">3. Content-Type で読み方を決める</h2>
 <p>ボディが何の形かは、<code>Content-Type</code> ヘッダで分かります。</p>
 <div class="tbl"><table><tr><th>Content-Type</th><th>中身</th><th>送ってくるもの</th><th>読み方</th></tr><tr><td><code>application/x-www-form-urlencoded</code></td><td><code>name=%E3%82%8A&amp;tags=js&amp;tags=node</code></td><td>HTML のフォーム（ふつう）</td><td><code>URLSearchParams</code></td></tr><tr><td><code>multipart/form-data; boundary=...</code></td><td>区切りの文字で、項目とファイルを並べたもの</td><td>ファイル付きの HTML のフォーム</td><td><code>Request.formData()</code>（8節）</td></tr><tr><td><code>application/json</code></td><td><code>{&quot;name&quot;:&quot;alice&quot;}</code></td><td><code>fetch</code>、API を使うプログラム</td><td><code>JSON.parse</code></td></tr><tr><td><code>text/plain</code></td><td>ただの文字</td><td></td><td><code>TextDecoder</code></td></tr></table></div>
+<p><code>text/plain</code> のボディを文字に戻すときは、<code>TextDecoder</code> を使うと「UTF-8 として正しくないバイト列」に気付けます。</p>
+<div class="tbl"><table><tr><th>書き方</th><th>何をするか</th><th>例 → 結果</th></tr><tr><td><code>new TextDecoder(&#x27;utf-8&#x27;, { fatal: true }).decode(buf)</code></td><td>バイト列を UTF-8 で文字に戻す。正しくないバイト列なら例外（<code>TypeError</code>、code <code>ERR_ENCODING_INVALID_ENCODED_DATA</code>）</td><td><code>[0xe3, 0x81]</code>（「あ」の途中まで）→ 例外</td></tr><tr><td><code>new TextDecoder().decode(buf)</code></td><td>同じだが、正しくないバイトは <code>�</code> に置き換えて続ける</td><td><code>[0xe3, 0x81]</code> → <code>&#x27;�&#x27;</code></td></tr></table></div>
 <p>決めた形でないものが届いたら、<strong>415 Unsupported Media Type</strong> を返します。<code>Content-Type: application/json</code> だと思って <code>JSON.parse</code> していたら、実は <code>text/plain</code> だった、ということを防げます。後の第10部で扱う CSRF の対策の一部にもなります（ほかのサイトのフォームからは、<code>application/json</code> を送れないため）。</p>
 <p><code>Content-Type</code> には、<code>application/json; charset=utf-8</code> のようにパラメータが付きます。<code>;</code> の前だけを、小文字にして比べます。文字コード（<code>charset</code>）は、この教材では UTF-8 だけを受け付けます。</p>
 <h2 id="s4" data-toc="4. どこまで受け取るか: 上限と 413">4. どこまで受け取るか: 上限と 413</h2>
@@ -121,10 +125,13 @@ const server = http.createServer(async (req, res) =&gt; {
 
 server.listen(PORT, &#x27;127.0.0.1&#x27;, () =&gt; console.log(`http://127.0.0.1:${PORT}/ で待っています（Ctrl+C で止める）`));</pre>
 <div class="sim" data-sim="te-s4-2-1"></div>
+<details class="why"><summary>なぜこの出力になるか</summary><div class="inner"><ul><li>「こんにちは」は5文字ですが 15 バイトなので、上限の 1000 バイトより小さく、全部受け取って 200 を返しました。サーバのターミナルには <code>チャンク: 15 バイト</code> と出ます</li><li><code>seq 1 500</code> の出力は 1000 バイトより大きいので、curl が付けた <code>Content-Length</code> を見た時点で、ボディを読まずに 413 を返しました</li></ul></div></details>
+<p>書き方の確かめ:</p>
 <ul><li><code>seq 1 500</code> は、1 から 500 までの数を1行ずつ出すコマンドです。<code>&quot;$( )&quot;</code> で、その出力を <code>-d</code> に渡しています（1000 バイトより大きくなります）。</li><li>「こんにちは」は5文字ですが、15 バイトです。サーバのターミナルには <code>チャンク: 15 バイト</code> と出ます。</li><li>2（読みながら数える）は、このサーバにはまだありません。練習問題5の <code>readBody</code> で作ります。</li></ul>
 <div class="note"><p>curl などは、大きなボディを送る前に <code>Expect: 100-continue</code> を付けて「送ってもいい？」と聞いてきます。Node.js は、何もしなければ自動で <code>100 Continue</code> を返してから、ハンドラを呼びます（Node 26 で確かめた）。<code>checkContinue</code> イベントを使うと、ヘッダを見て、送らせる前に断ることもできます。</p></div>
 <div class="fig stepper" id="limit-fig">
   <div class="fig-title"><span>上限 1000 バイトで、2回確かめる</span><span class="steps"></span></div>
+  <details class="lab-guide"><summary>使い方と、表示の読み方</summary><div class="inner"><p><b>使い方</b>: 「全体」で全部、番号のボタン（1〜5）で、その時点までを表示します。「▶ 順に再生」で1つずつ進みます。</p><p><b>表示の読み方</b>: 上の2列が客 A・客 B が送ったもの、下の列がサーバ（<code>readBody</code>）のしていることです。赤は断られた（413）ことです。サーバの列は、その番号で使っている確かめ方だけが濃く表示されます。</p><p><b>試してほしい例</b>: 1 では、客 A はヘッダだけで断られ、ボディは読まれません。4 で、客 B の合計が 1200 バイトになり、そこで 413 になります。5 で接続が閉じられます。</p></div></details>
   <div class="lanes">
     <div class="lane client"><div class="lane-h">客 A（Content-Length: 5000）</div>
       <span class="ev c">ヘッダ: Content-Length: 5000</span>
@@ -165,10 +172,13 @@ $ curl -s -o /dev/null -w &#x27;%{http_code}\n&#x27; -H &#x27;Expect:&#x27; --da
   接続を閉じるまでに受け取ったバイト数: 655516
 POST /close Content-Length=5000000
   接続を閉じるまでに受け取ったバイト数: 98461</pre>
+<details class="why"><summary>なぜこの出力になるか</summary><div class="inner"><p><code>/keep</code> は、413 を返した後も、接続を次のリクエストに使えるように、Node.js が残りのボディを読んで捨て続けました。<code>/close</code> は <code>Connection: close</code> を付けたので、返事の後すぐに接続を閉じ、それ以上受け取りませんでした。</p></div></details>
 <p><code>/close</code> は 413 に <code>Connection: close</code> を付けたもので、受け取った量がずっと少なく済みました。<strong>413 には <code>Connection: close</code> を付けて、残りを受け取らずに接続を閉じます。</strong></p>
 <h3 id="s4-4">4.4 <code>for await</code> の途中で <code>throw</code> しない</h3>
 <p>数えながら読むとき、2節の <code>for await</code> の中で上限を超えたら <code>throw</code> する、と書きたくなります。ところが、<code>for await</code> を途中で抜けると、ストリーム（<code>req</code>）が壊され、<strong>接続ごと閉じられてしまい、413 を返せません</strong>（Node 26 で確かめた。<code>req.socket</code> が <code>null</code> になる）。客には「返事なしで切られた」としか見えません。</p>
-<p>練習問題5の解答では、<code>&#x27;data&#x27;</code> イベントで読み、上限を超えたら <code>req.pause()</code> で読むのをやめるだけにして、413 を返してから接続を閉じています。</p>
+<p>練習問題5の解答では、<code>&#x27;data&#x27;</code> イベントで読み、上限を超えたら <code>req.pause()</code> で読むのをやめるだけにして、413 を返してから接続を閉じています。そのときに使うものです。</p>
+<div class="tbl"><table><tr><th>書き方</th><th>何をするか</th></tr><tr><td><code>new Promise((resolve, reject) =&gt; { … })</code></td><td>イベントで届く結果を、<code>await</code> できる形にする（第12章3.3節）。成功なら <code>resolve(値)</code>、失敗なら <code>reject(エラー)</code></td></tr><tr><td><code>req.on(&#x27;data&#x27;, 関数)</code></td><td>チャンクが届くたびに <code>関数(chunk)</code> を呼ぶ</td></tr><tr><td><code>req.off(&#x27;data&#x27;, 関数)</code></td><td><code>on</code> で登録した関数を外す（もう呼ばれない）</td></tr><tr><td><code>req.once(&#x27;end&#x27;, 関数)</code></td><td>ボディを最後まで読んだら、1回だけ呼ぶ</td></tr><tr><td><code>req.once(&#x27;error&#x27;, 関数)</code>・<code>req.once(&#x27;close&#x27;, 関数)</code></td><td>失敗したとき・ストリームが閉じたときに、1回だけ呼ぶ</td></tr><tr><td><code>req.pause()</code></td><td>読むのを止める（ストリームは壊さないので、まだ返事を書ける）</td></tr><tr><td><code>req.complete</code></td><td>ボディを最後まで受け取ったか。<code>&#x27;close&#x27;</code> のときに <code>false</code> なら、客が途中で切った</td></tr></table></div>
+<p><code>resolve</code> と <code>reject</code> は、何回呼んでも最初の1回だけが効きます。それでも「もう終わったか」を変数で覚えておくと、後片付け（<code>req.off</code>）を1か所にまとめられます。</p>
 <div class="note"><p>ゆっくり少しずつ送ってくる客には、第17章8節の <code>requestTimeout</code>（リクエスト全体を受け取るまでの上限）が効きます。</p></div>
 <h2 id="s5" data-toc="5. HTML のフォーム">5. HTML のフォーム</h2>
 <h3 id="s5-1">5.1 ブラウザが送るもの</h3>
@@ -230,10 +240,14 @@ const server = http.createServer(async (req, res) =&gt; {
 
 server.listen(PORT, &#x27;127.0.0.1&#x27;, () =&gt; console.log(`http://127.0.0.1:${PORT}/ で待っています（Ctrl+C で止める）`));</pre>
 <div class="sim" data-sim="te-s5-1-1"></div>
+<details class="why"><summary>なぜこの出力になるか</summary><div class="inner"><ul><li>1つ目: <code>tags</code> が2回あるので、<code>getAll(&#x27;tags&#x27;)</code> は <code>[&#x27;js&#x27;, &#x27;node&#x27;]</code> を返しました</li><li>2つ目: <code>URLSearchParams</code> が <code>+</code> を空白に、<code>%2B</code> を <code>+</code> に戻したので <code>a b+c</code> です。<code>tags</code> が無いので <code>getAll</code> は <code>[]</code> で、<code>（なし）</code> になりました</li><li>3つ目: <code>Content-Type</code> が <code>text/plain</code> なので、ボディを読む前に 415 を返しました</li></ul></div></details>
+<div class="tbl"><table><tr><th>書き方</th><th>何をするか</th><th>例（ボディ <code>name=a+b&amp;tags=js&amp;tags=node&amp;agree=on</code>）→ 結果</th></tr><tr><td><code>new URLSearchParams(文字列)</code></td><td>フォームのボディ（クエリと同じ形）を読む。<code>+</code> を空白に、<code>%xx</code> を文字に戻す</td><td></td></tr><tr><td><code>form.get(名前)</code></td><td>最初の1つの値。無ければ <code>null</code></td><td><code>get(&#x27;name&#x27;)</code> → <code>&#x27;a b&#x27;</code>、<code>get(&#x27;x&#x27;)</code> → <code>null</code></td></tr><tr><td><code>form.getAll(名前)</code></td><td>全部の値の配列。無ければ <code>[]</code></td><td><code>getAll(&#x27;tags&#x27;)</code> → <code>[&#x27;js&#x27;, &#x27;node&#x27;]</code></td></tr><tr><td><code>form.has(名前)</code></td><td>その名前があるか（チェックボックスに使う）</td><td><code>has(&#x27;agree&#x27;)</code> → <code>true</code></td></tr></table></div>
+<p>書き方の確かめ:</p>
 <ul><li>ブラウザで <a href="http://127.0.0.1:9206/" target="_blank" rel="noopener">http://127.0.0.1:9206/</a> を開いて、フォームから送っても試せます。サーバのターミナルに、届いたボディ（<code>name=...&amp;tags=...</code>）が出ます。</li><li><code>URLSearchParams</code> が <code>+</code> を空白に、<code>%2B</code> を <code>+</code> に戻しました。</li><li><code>Content-Type</code> の <code>;</code> より前だけを、小文字にして比べています（3節）。</li></ul>
 <div class="fig" id="form-lab">
   <div class="fig-title">試す: ブラウザが送るフォームのボディ</div>
   <p class="fig-note">下のフォームを変えると、ブラウザが <code>application/x-www-form-urlencoded</code> で送るボディと、練習問題2の解答の <code>readContactForm</code> で読んだ結果を並べます（送信はしません。ボディは、Chromium で本当に送ったときと同じになることを確かめました）。チェックを外したチェックボックスは、名前ごと送られないことを確かめてください。</p>
+  <details class="lab-guide"><summary>使い方と、表示の読み方</summary><div class="inner"><p><b>使い方</b>: 左のフォームの入力欄を書き換えたり、チェックボックスを付け外ししたりします。送信はしません。</p><p><b>表示の読み方</b>: 右上の「送られるボディ」は、ブラウザが送る <code>名前=値&amp;…</code> の文字列です（空白は <code>+</code>、記号や日本語は <code>%xx</code>、改行は <code>%0D%0A</code>）。右下は、それを練習問題2の <code>readContactForm</code> で読んだ結果です。</p><p><b>試してほしい例</b>: 最初のままなら、ボディに <code>tags=js&amp;tags=node</code> と同じ名前が2回あり、<code>agree</code> はありません。読んだ結果は <code>"tags": ["js", "node"]</code>、<code>"agree": false</code>、<code>name</code> は前後の空白を取った <code>"alice"</code> です。「同意する」にチェックすると、ボディに <code>agree=yes</code> が足され、<code>"agree": true</code> になります。</p></div></details>
   <form class="lab-grid" action="#" onsubmit="return false">
     <div class="kv">
       <label for="f-name">name</label><input class="input" id="f-name" name="name" value="  alice  ">
@@ -257,7 +271,7 @@ server.listen(PORT, &#x27;127.0.0.1&#x27;, () =&gt; console.log(`http://127.0.0.
 <p><code>JSON.parse</code> は、読めないと <code>SyntaxError</code> を投げます。捕まえなければ、<code>createApp</code> が 500 にします。客の送ったものが悪いので、正しくは <strong>400 Bad Request</strong> です。どこで失敗したかの細かいメッセージ（<code>Unexpected end of JSON input</code> など）は、サーバのログに書き、客には短く返します。</p>
 <h3 id="s6-2">6.2 JSON.parse の決まり</h3>
 <div class="sim" data-sim="te-s6-2-1"></div>
-<ul><li><strong>大きな整数は、正確に読めない。</strong> JavaScript の number は、<code>2**53</code>（9007199254740992）を超える整数を正確に表せません。<code>9007199254740993</code> は <code>9007199254740992</code> になりました。大きな ID は、文字列で送ってもらいます</li><li><strong>同じキーが2回あると、後ろが残る</strong>（<code>&quot;a&quot;:2</code>）</li><li>いちばん外側は、オブジェクトとは限らない。<code>&quot;文字&quot;</code>・<code>123</code>・<code>null</code>・<code>[]</code> も正しい JSON です。オブジェクトを期待するなら、確かめます</li></ul>
+<details class="why"><summary>なぜこの出力になるか</summary><div class="inner"><ul><li><strong>大きな整数は、正確に読めない。</strong> JavaScript の number は、<code>2**53</code>（9007199254740992）を超える整数を正確に表せません。<code>9007199254740993</code> は <code>9007199254740992</code> になりました。大きな ID は、文字列で送ってもらいます</li><li><strong>同じキーが2回あると、後ろが残る</strong>（<code>&quot;a&quot;:2</code>）</li><li>いちばん外側は、オブジェクトとは限らない。<code>&quot;文字&quot;</code>・<code>123</code>・<code>null</code>・<code>[]</code> も正しい JSON です。オブジェクトを期待するなら、確かめます</li></ul></div></details>
 <h3 id="s6-3">6.3 400 と 422</h3>
 <div class="tbl"><table><tr><th>ステータス</th><th>いつ</th><th>例</th></tr><tr><td>400 Bad Request</td><td>形として読めない</td><td>壊れた JSON、壊れた <code>%xx</code></td></tr><tr><td>413 Content Too Large</td><td>大きすぎる</td><td>上限を超えたボディ</td></tr><tr><td>415 Unsupported Media Type</td><td>決めた種類でない</td><td>JSON の API に <code>text/plain</code></td></tr><tr><td>422 Unprocessable Content</td><td>読めたが、中身が決まりに合わない</td><td>名前が空、メールの形が違う、数が範囲の外</td></tr></table></div>
 <p>400 と 422 の区別は、第2部 第10章5節で見た REST の慣習です。どちらにするか迷ったら、「<code>JSON.parse</code> などで読めたかどうか」で分けると決めておくと、ぶれません。422 のときは、どの項目がどう間違っていたかを、まとめて返します。</p>
@@ -300,6 +314,8 @@ const server = http.createServer(async (req, res) =&gt; {
 
 server.listen(PORT, &#x27;127.0.0.1&#x27;, () =&gt; console.log(`http://127.0.0.1:${PORT}/api/users で待っています（Ctrl+C で止める）`));</pre>
 <div class="sim" data-sim="te-s6-3-1"></div>
+<details class="why"><summary>なぜこの出力になるか</summary><div class="inner"><ul><li>1つ目は、読めて、オブジェクトで、<code>name</code> も文字列なので 201。<code>name</code> は前後の空白を取った <code>alice</code> で、<code>isAdmin</code> は返していません</li><li>2つ目は <code>JSON.parse</code> が失敗したので 400、3つ目は読めたが配列なので 422、4つ目は <code>Content-Type</code> が <code>application/x-www-form-urlencoded</code>（curl の <code>-d</code> の既定）なので 415 です</li></ul></div></details>
+<p>書き方の確かめ:</p>
 <ul><li><code>curl -i</code> を付けて、それぞれのステータス（400・422・415）も確かめてください。</li><li><code>typeof data !== &#x27;object&#x27; || data === null || Array.isArray(data)</code> は、「ふつうのオブジェクトでない」の確かめ方です。<code>typeof null</code> も <code>typeof []</code> も <code>&#x27;object&#x27;</code> になるので、3つとも必要です。</li><li>返事には <code>isAdmin</code> が入っていません。使うキー（<code>name</code>）だけを取り出したからです（次の7節）。</li></ul>
 <h2 id="s7" data-toc="7. 受け取った値を、そのまま使わない">7. 受け取った値を、そのまま使わない</h2>
 <h3 id="s7-1">7.1 決めたキーだけを取り出す</h3>
@@ -316,17 +332,19 @@ console.log(&#x27;そのまま広げる :&#x27;, bad);
 const good = { id: 1, isAdmin: false, name: received.name, text: received.text };
 console.log(&#x27;決めたキーだけ :&#x27;, good);</pre>
 <div class="sim" data-sim="te-s7-1-1"></div>
-<p><code>...received</code> は後ろに書いたので、客の送った <code>id</code> と <code>isAdmin</code> で上書きされました。</p>
+<details class="why"><summary>なぜ？</summary><div class="inner"><p><code>{ id: 1, isAdmin: false, ...received }</code> は、左から順にキーを入れていき、同じキーは後ろの値で上書きします。<code>...received</code> を後ろに書いたので、客の送った <code>id</code> と <code>isAdmin</code> で上書きされました。</p></div></details>
 <h3 id="s7-2">7.2 <code>__proto__</code> とプロトタイプ汚染</h3>
 <p>次のサンプルで確かめます（中身は読まなくてよい）。</p>
 <div class="sim" data-sim="te-s7-2-1"></div>
 <p><code>JSON.parse</code> は、<code>&quot;__proto__&quot;</code> を、ふつうのキーとして入れます。ここまでは安全です。ところが、そのオブジェクトを <code>Object.assign</code> や、よくある「深いマージ」の関数で別のオブジェクトに混ぜると、<code>target[&quot;__proto__&quot;] = ...</code> という代入が、<strong>プロトタイプを差し替える</strong>特別な意味を持ってしまいます（第3部 第11章のプロトタイプ）。深いマージでは、すべてのオブジェクトの元である <code>Object.prototype</code> まで書き換わり、<strong>プロセスの中のすべてのオブジェクト</strong>が <code>isAdmin: true</code> を持っているように見えます。</p>
 <p>これを<strong>プロトタイプ汚染</strong>と言い、実際に多くの npm のパッケージで見つかってきた問題です。守り方は次のとおりです。</p>
 <ul><li>受け取ったデータに <code>__proto__</code>・<code>constructor</code>・<code>prototype</code> というキーがあれば、断るか無視する</li><li>自分のキーだけを見る（<code>Object.keys</code>、<code>Object.hasOwn</code>）</li><li>混ぜた結果は新しいオブジェクトに作り、必要なら <code>Object.create(null)</code> や <code>Map</code> を使う</li></ul>
+<div class="tbl"><table><tr><th>書き方</th><th>何をするか</th><th>例 → 結果</th></tr><tr><td><code>Object.keys(obj)</code></td><td>自分のキー（数え上げられるもの）の配列。プロトタイプの先は見ない</td><td><code>Object.keys(JSON.parse(&#x27;{&quot;__proto__&quot;:1}&#x27;))</code> → <code>[&#x27;__proto__&#x27;]</code></td></tr><tr><td><code>Object.hasOwn(obj, キー)</code></td><td>自分でそのキーを持っているか</td><td><code>Object.hasOwn({}, &#x27;toString&#x27;)</code> → <code>false</code></td></tr><tr><td><code>structuredClone(値)</code></td><td>中まで丸ごとコピーした、別の値</td><td><code>structuredClone({ a: [1] })</code> → <code>{ a: [1] }</code>（別の配列）</td></tr><tr><td><code>Object.defineProperty(obj, キー, { value, enumerable: true, writable: true, configurable: true })</code></td><td>ふつうの代入を使わずに、キーを作る。<code>__proto__</code> という名前でも、プロトタイプは変わらない</td><td><code>Object.keys(o)</code> → <code>[&#x27;__proto__&#x27;]</code>、プロトタイプは元のまま</td></tr><tr><td><code>new Set([…]).has(キー)</code></td><td>断るキーの一覧に入っているか（第11章7.4節）</td><td><code>new Set([&#x27;__proto__&#x27;]).has(&#x27;__proto__&#x27;)</code> → <code>true</code></td></tr></table></div>
 <p>練習問題6で、安全な <code>safeMerge</code> と <code>pick</code> を作ります。第5部では、zod などで「決めた形のオブジェクトだけを作り直す」ことで、同じことをします。</p>
 <div class="fig" id="json-lab">
   <div class="fig-title">試す: JSON のボディを、400・422・そのまま使わない、の順に確かめる</div>
   <p class="fig-note">ボディの JSON を書き換えると、<code>JSON.parse</code>、練習問題3の <code>validateMessage</code>、練習問題6の <code>safeMerge</code>（保存済みの <code>{"name":"alice","text":"最初の投稿","settings":{"theme":"light"}}</code> に混ぜる）と <code>pick</code> の結果を並べます。どれも解答のコードをそのまま動かしています。</p>
+  <details class="lab-guide"><summary>使い方と、表示の読み方</summary><div class="inner"><p><b>使い方</b>: 枠の JSON を書き換えます。下のボタンは例を入れます。</p><p><b>表示の読み方</b>: 一覧の1行ずつが、サーバが順にすることです: 1. <code>JSON.parse</code>（読めなければ 400 で、ここで終わり）、2. <code>validateMessage</code>（決まりに合わなければ 422）、3. 保存済みの設定に <code>safeMerge</code> で混ぜた結果、4. <code>pick</code> で決めたキーだけ取り出した結果。赤い行は、そこで断ったことを表します。</p><p><b>試してほしい例</b>: 「余計なキー」では、保存するのは <code>{"name":"bob","text":"こんにちは"}</code> だけで、<code>isAdmin</code> は入りません。「最後の ,」と「' で囲む」は 400。「配列」は 422。「null で消す」は、<code>safeMerge</code> の結果から <code>theme</code> が消えます。「__proto__」は、<code>safeMerge</code> が 400 で断ります。</p></div></details>
   <textarea class="input" id="json-in" rows="3" style="width:100%" aria-label="ボディの JSON" spellcheck="false">{"name":"bob","text":"こんにちは","isAdmin":true}</textarea>
   <div class="row">
     <button class="chip" type="button" data-j='{"name":"bob","text":"こんにちは","isAdmin":true}'>余計なキー</button>
@@ -365,15 +383,19 @@ const fd = await request.formData();
 fd.get(&#x27;title&#x27;); // &#x27;テスト&#x27;
 fd.get(&#x27;file&#x27;);  // File { name: &#x27;a.txt&#x27;, type: &#x27;text/plain&#x27;, size: 6 }</pre>
 <pre class="code sh">$ node samples/multipart-demo.mjs   # ブラウザで http://127.0.0.1:9204/ から、小さな画像を送る（中身は読まなくてよい）</pre>
+<div class="tbl"><table><tr><th>書き方</th><th>何をするか</th><th>例 → 結果</th></tr><tr><td><code>new Request(URL, { method, headers, body })</code></td><td>ブラウザと同じ形のリクエストを作る（<code>fetch</code> の部品）</td><td></td></tr><tr><td><code>await request.formData()</code></td><td>multipart のボディを読んで <code>FormData</code> にする</td><td></td></tr><tr><td><code>fd.get(名前)</code></td><td>文字の項目なら文字列、ファイルなら <code>File</code>、無ければ <code>null</code></td><td></td></tr><tr><td><code>file instanceof File</code></td><td>ファイルか（文字の項目でないか）</td><td></td></tr><tr><td><code>file.name</code>・<code>file.type</code>・<code>file.size</code></td><td>客が付けた名前・客が言う種類・バイト数</td><td><code>&#x27;a.txt&#x27;</code>・<code>&#x27;text/plain&#x27;</code>・<code>6</code></td></tr><tr><td><code>new Uint8Array(await file.arrayBuffer())</code></td><td>ファイルの中身をバイトの配列にする</td><td><code>bytes[0]</code> → <code>137</code>（PNG の最初のバイト <code>0x89</code>）</td></tr></table></div>
 <p><code>formData()</code> は、ファイルも含めて全部メモリに入れます。上限を小さくして使うか、大きなファイルを扱うなら、少しずつ読んでディスクに書くパッケージ（busboy など。第5部で multer として使います）を使います。</p>
 <h3 id="s8-2">8.2 ファイルの名前と種類を信じない</h3>
 <p><code>File</code> の <code>name</code>（ファイル名）と <code>type</code>（種類）は、<strong>客が言っていること</strong>で、何でも書けます。</p>
 <div class="tbl"><table><tr><th>信じると</th><th>何が起きるか</th><th>どうするか</th></tr><tr><td><code>name</code> をそのまま保存のパスに使う</td><td><code>../../app.mjs</code> のような名前で、アプリのファイルを上書きされる（第19章のパストラバーサルの逆）</td><td>保存する名前は、こちらで作る（<code>crypto.randomUUID()</code>）。元の名前は、表示のためだけに残す</td></tr><tr><td><code>type</code> が <code>image/png</code> なら画像だと思う</td><td>中身が HTML や JavaScript でも保存され、配信したときにページとして動く</td><td>中身の先頭のバイト（マジックナンバー）で種類を調べる</td></tr><tr><td>拡張子で種類を決める</td><td><code>cat.png.html</code> や、中身と合わない拡張子</td><td>中身で決めた種類から、拡張子もこちらで付ける</td></tr></table></div>
 <p>画像として受け付けるのは PNG・JPEG・GIF・WebP のように、中に JavaScript を書けないものにします。<strong>SVG は画像ですが、中に <code>&lt;script&gt;</code> を書けます。</strong> 利用者のアップロードした SVG を、自分のサイトの URL でそのまま配信すると、そのサイトの上で JavaScript が動いてしまいます。受け付けないか、別のドメインから配信します（第10部）。</p>
+<p>中身で種類を調べ、保存するときに使うもの（練習問題7）:</p>
+<div class="tbl"><table><tr><th>書き方</th><th>何をするか</th><th>例 → 結果</th></tr><tr><td><code>[0x89, 0x50].every((x, i) =&gt; bytes[i] === x)</code></td><td>先頭のバイトが全部同じか。<code>every</code> は、全部が条件にあえば <code>true</code></td><td></td></tr><tr><td><code>bytes.subarray(始め, 終わり)</code></td><td>一部を取り出す（終わりは含まない）</td><td><code>bytes.subarray(0, 4)</code></td></tr><tr><td><code>String.fromCharCode(...bytes.subarray(0, 6))</code></td><td>バイトを、その番号の文字にしてつなぐ（ASCII の文字を比べるとき）</td><td><code>[71, 73, 70, 56, 57, 97]</code> → <code>&#x27;GIF89a&#x27;</code></td></tr><tr><td><code>await fs.writeFile(パス, bytes, { flag: &#x27;wx&#x27; })</code></td><td>書く。<code>wx</code> は「無いときだけ作る」。同じ名前があれば <code>EEXIST</code> で失敗し、上書きしない</td><td></td></tr><tr><td><code>文字列.replace(/[\u0000-\u001f\u007f]/g, &#x27;&#x27;)</code></td><td>制御文字（改行・タブなど、表示しない文字）を全部消す（第11章10.5節）</td><td><code>&#x27;a\u0007b&#x27;</code> → <code>&#x27;ab&#x27;</code></td></tr><tr><td><code>[...文字列].slice(0, 100).join(&#x27;&#x27;)</code></td><td>先頭から 100 文字まで（絵文字も1文字。第18章9節）</td><td></td></tr></table></div>
 <p>練習問題7で、この守り方で画像を保存する <code>saveImage</code> を作ります。</p>
 <div class="fig" id="magic-lab">
   <div class="fig-title">試す: 先頭のバイトで、本当の種類を調べる</div>
   <p class="fig-note">練習問題7の解答の <code>detectImageType</code> をそのまま動かします。例のほか、自分の Mac のファイルを選んでも試せます（ファイルはどこにも送らず、このページの中で先頭の 64 バイトだけを読みます）。</p>
+  <details class="lab-guide"><summary>使い方と、表示の読み方</summary><div class="inner"><p><b>使い方</b>: 例のボタンを押すか、「ファイルを選ぶ」で自分の Mac のファイルを選びます（ページの外には送りません）。</p><p><b>表示の読み方</b>: 先頭のバイトを 16 進数で表示し、<code>detectImageType</code> が決めた種類と、保存するときの拡張子を出します。種類が分からなければ、赤い 415 です。ファイルの名前（<code>.png</code> など）は、結果に使っていません。</p><p><b>試してほしい例</b>: 「PNG」は <code>89 50 4e 47 …</code> で <code>image/png</code>。「SVG」と「名前だけ .png」は、どちらも中身が文字なので 415 です。</p></div></details>
   <div class="row">
     <button class="chip" type="button" data-m="png" data-name="logo.png">PNG</button>
     <button class="chip" type="button" data-m="jpeg" data-name="photo.jpg">JPEG</button>
@@ -419,8 +441,17 @@ $ bash check-contact.sh ../solutions/contact.mjs</pre>
 <p><a href="#f-exercises-media-type-mjs">media-type.mjs</a> に、3つの関数を作ってください（本文3節）。</p>
 <ul><li><strong><code>mediaTypeOf(header)</code></strong>: <code>Content-Type</code> ヘッダの値から、<code>;</code> より前を、前後の空白を取って小文字にして返す。ヘッダが無い（<code>undefined</code>）ときは <code>&#x27;&#x27;</code>
 <ul><li><code>&#x27;application/json; charset=utf-8&#x27;</code> → <code>&#x27;application/json&#x27;</code></li><li><code>&#x27; Application/JSON ;charset=UTF-8&#x27;</code> → <code>&#x27;application/json&#x27;</code></li></ul></li><li><strong><code>isJson(header)</code></strong>: 種類が <code>application/json</code> なら <code>true</code></li><li><strong><code>isForm(header)</code></strong>: 種類が <code>application/x-www-form-urlencoded</code> なら <code>true</code></li></ul>
+<p>書く前は、6 個のテストがすべて失敗します。</p>
 <div class="sim" data-sim="ex-ex1-1"></div>
-<details class="hint"><summary>ヒント</summary><div class="inner"><ul><li>本文5節の <code>form-server.mjs</code> の <code>(req.headers[&#x27;content-type&#x27;] ?? &#x27;&#x27;).split(&#x27;;&#x27;)[0].trim().toLowerCase()</code> を関数にしたものです。</li><li><code>typeof header !== &#x27;string&#x27;</code> なら、先に <code>&#x27;&#x27;</code> を返すと安全です。</li><li><code>isJson</code> と <code>isForm</code> は、<code>mediaTypeOf</code> を使えば1行で書けます。</li></ul></div></details>
+<details class="hint"><summary>ヒント1（使うもの）</summary><div class="inner"><p>本文5.1節の <code>form-server.mjs</code> の <code>(req.headers[&#x27;content-type&#x27;] ?? &#x27;&#x27;).split(&#x27;;&#x27;)[0].trim().toLowerCase()</code>、<code>typeof</code>。</p></div></details>
+<details class="hint"><summary>ヒント2（手順）</summary><div class="inner"><ol><li><code>mediaTypeOf</code>: <code>typeof header !== &#x27;string&#x27;</code> なら <code>&#x27;&#x27;</code> を返す</li><li><code>header.split(&#x27;;&#x27;)[0]</code> で <code>;</code> より前を取り、<code>trim()</code> で前後の空白を取り、<code>toLowerCase()</code> で小文字にする</li><li><code>isJson</code>・<code>isForm</code> は、<code>mediaTypeOf(header)</code> が決まった文字列と同じかを返すだけ（1行）</li></ol></div></details>
+<details class="hint"><summary>ヒント3（骨組み）</summary><div class="inner"><pre class="code js">export function mediaTypeOf(header) {
+  if (typeof header !== &#x27;string&#x27;) return &#x27;&#x27;;
+  return /* ? */;
+}
+
+export const isJson = (header) =&gt; mediaTypeOf(header) === &#x27;application/json&#x27;;
+export const isForm = (header) =&gt; /* ? */;</pre></div></details>
 <details class="ans"><summary>解答を見る</summary><div class="inner">
 <pre class="code js">export function mediaTypeOf(header) {
   if (typeof header !== &#x27;string&#x27;) return &#x27;&#x27;;
@@ -459,8 +490,19 @@ export function isForm(header) {
 readContactForm(&#x27;&#x27;);
 // → { name: &#x27;&#x27;, message: &#x27;&#x27;, tags: [], agree: false }</pre>
 <ul><li><code>name</code>・<code>message</code>: 最初の1つの値を、前後の空白を取って。無ければ <code>&#x27;&#x27;</code></li><li><code>tags</code>: 全部の値の配列。無ければ <code>[]</code></li><li><code>agree</code>: <code>agree</code> という名前があれば（値が何でも）<code>true</code>。無ければ <code>false</code></li><li><code>+</code> は空白、<code>%xx</code> は文字に戻す</li></ul>
+<p>書く前は、6 個のテストがすべて失敗します。</p>
 <div class="sim" data-sim="ex-ex2-1"></div>
-<details class="hint"><summary>ヒント</summary><div class="inner"><ul><li><code>new URLSearchParams(bodyText)</code> で読みます。<code>get</code>（最初の1つ、無ければ <code>null</code>）、<code>getAll</code>（全部の配列）、<code>has</code>（あるか）を使い分けます（本文5.1節）。</li><li><code>null</code> のときに <code>&#x27;&#x27;</code> にするには <code>?? &#x27;&#x27;</code> が使えます。</li></ul></div></details>
+<details class="hint"><summary>ヒント1（使うもの）</summary><div class="inner"><p>本文5.1節の表の <code>new URLSearchParams</code>・<code>get</code>・<code>getAll</code>・<code>has</code>、<code>??</code>、<code>trim</code>。</p></div></details>
+<details class="hint"><summary>ヒント2（手順）</summary><div class="inner"><ol><li><code>new URLSearchParams(bodyText)</code> で読む（<code>+</code> と <code>%xx</code> は戻してくれる）</li><li><code>name</code>・<code>message</code> は <code>get(…) ?? &#x27;&#x27;</code> を <code>trim()</code> する（無いときの <code>null</code> を <code>&#x27;&#x27;</code> にしてから）</li><li><code>tags</code> は <code>getAll(&#x27;tags&#x27;)</code>、<code>agree</code> は <code>has(&#x27;agree&#x27;)</code></li><li>4つをオブジェクトにして返す</li></ol></div></details>
+<details class="hint"><summary>ヒント3（骨組み）</summary><div class="inner"><pre class="code js">export function readContactForm(bodyText) {
+  const form = new URLSearchParams(bodyText);
+  return {
+    name: (form.get(&#x27;name&#x27;) ?? &#x27;&#x27;).trim(),
+    message: /* ? */,
+    tags: /* ? */,
+    agree: /* ? */,
+  };
+}</pre></div></details>
 <details class="ans"><summary>解答を見る</summary><div class="inner">
 <pre class="code js">export function readContactForm(bodyText) {
   const form = new URLSearchParams(bodyText);
@@ -489,8 +531,21 @@ export function readContactForm(bodyText) {
 <div class="meta">本文 6, 7 ／ 使うファイル: <a href="#f-exercises-validate-message-mjs">validate-message.mjs</a>、<a href="#f-exercises-validate-message-test-mjs">validate-message.test.mjs</a></div>
 <p>伝言の API に届いた JSON（<code>JSON.parse</code> した後の値）を確かめる関数 <code>validateMessage(data)</code> を <a href="#f-exercises-validate-message-mjs">validate-message.mjs</a> に作ってください。</p>
 <ul><li><code>data</code> がオブジェクトでない（<code>null</code>・配列・文字列・数など）ときは <code>{ ok: false, errors: [&#x27;オブジェクトで送ってください&#x27;] }</code></li><li><code>name</code> は、前後の空白を取って 1〜20 文字。違えば <code>&#x27;name は 1〜20 文字で書いてください&#x27;</code></li><li><code>text</code> は、前後の空白を取って 1〜200 文字。違えば <code>&#x27;text は 1〜200 文字で書いてください&#x27;</code></li><li>文字列でない <code>name</code>・<code>text</code> は、無いのと同じ（間違い）</li><li>間違いは、<code>name</code>・<code>text</code> の順に全部まとめて <code>{ ok: false, errors: [...] }</code> で返す</li><li>正しければ <code>{ ok: true, value: { name, text } }</code>。<code>value</code> には、前後の空白を取った <code>name</code> と <code>text</code> <strong>だけ</strong>を入れる（<code>id</code> や <code>isAdmin</code> などが送られてきても入れない）</li></ul>
+<p>書く前は、6 個のテストがすべて失敗します。</p>
 <div class="sim" data-sim="ex-ex3-1"></div>
-<details class="hint"><summary>ヒント</summary><div class="inner"><ul><li>「オブジェクトか」は <code>typeof data === &#x27;object&#x27; &amp;&amp; data !== null &amp;&amp; !Array.isArray(data)</code> で確かめます。<code>typeof null</code> も <code>typeof []</code> も <code>&#x27;object&#x27;</code> だからです（第11章）。</li><li>本文7節の <code>pick-keys.mjs</code> のとおり、<code>{ ...data }</code> で広げずに、<code>{ name, text }</code> と新しく作ります。</li><li>サーバでは、この <code>ok: false</code> を <strong>422</strong> で返します（本文6.3節）。<code>JSON.parse</code> で失敗したときの 400 とは分けます。</li></ul></div></details>
+<details class="hint"><summary>ヒント1（使うもの）</summary><div class="inner"><p>本文6.3節の <code>json-server.mjs</code> の「ふつうのオブジェクトでない」の確かめ方（<code>typeof data === &#x27;object&#x27; &amp;&amp; data !== null &amp;&amp; !Array.isArray(data)</code>）、本文7.1節の <code>pick-keys.mjs</code>（決めたキーだけで新しく作る）、<code>typeof</code>・<code>trim</code>・<code>length</code>。</p></div></details>
+<details class="hint"><summary>ヒント2（手順）</summary><div class="inner"><ol><li>オブジェクトでなければ、すぐに <code>{ ok: false, errors: [&#x27;オブジェクトで送ってください&#x27;] }</code></li><li><code>name</code> が文字列なら <code>trim()</code> したもの、そうでなければ <code>&#x27;&#x27;</code> にする。<code>text</code> も同じ</li><li><code>errors</code> を空の配列で始め、<code>name</code> の長さが 1〜20 でなければ、<code>text</code> の長さが 1〜200 でなければ、決まった文を <code>push</code></li><li><code>errors</code> があれば <code>{ ok: false, errors }</code>、無ければ <code>{ ok: true, value: { name, text } }</code>（<code>{ ...data }</code> で広げない）</li></ol></div></details>
+<details class="hint"><summary>ヒント3（骨組み）</summary><div class="inner"><pre class="code js">export function validateMessage(data) {
+  if (typeof data !== &#x27;object&#x27; || data === null || Array.isArray(data)) {
+    return { ok: false, errors: [&#x27;オブジェクトで送ってください&#x27;] };
+  }
+  const name = typeof data.name === &#x27;string&#x27; ? data.name.trim() : &#x27;&#x27;;
+  const text = /* ? */;
+  const errors = [];
+  if (name.length &lt; 1 || name.length &gt; 20) errors.push(&#x27;name は 1〜20 文字で書いてください&#x27;);
+  if (/* ? */) errors.push(&#x27;text は 1〜200 文字で書いてください&#x27;);
+  return errors.length &gt; 0 ? { ok: false, errors } : { ok: true, value: { name, text } };
+}</pre></div></details>
 <details class="ans"><summary>解答を見る</summary><div class="inner">
 <pre class="code js">export function validateMessage(data) {
   if (typeof data !== &#x27;object&#x27; || data === null || Array.isArray(data)) {
@@ -530,6 +585,8 @@ export function validateMessage(data) {
 <p><a href="#f-exercises-predict-body-mjs">predict-body.mjs</a> に 15 個の式があります。<strong>実行する前に</strong>結果を予想して書き出してから、<code>node predict-body.mjs</code> で確かめてください。</p>
 <p>特に、次の3つは理由を説明してください。</p>
 <ul><li>4番: <code>q=1=1</code> を自分で <code>split(&#x27;=&#x27;)</code> して読むと、値はどうなるか</li><li>6番: <code>Object.fromEntries</code> でフォームをオブジェクトにすると、何が消えるか</li><li>13番と14番: <code>__proto__</code> は、<code>JSON.parse</code> の結果に入っているのか、いないのか。それなのに、7.2節では何が起きたのか</li></ul>
+<details class="hint"><summary>ヒント1（使うもの）</summary><div class="inner"><p>本文5.1節（フォームの決まりと <code>URLSearchParams</code>）、6.2節（<code>JSON.parse</code> の決まり）、7.2節（<code>__proto__</code>）。</p></div></details>
+<details class="hint"><summary>ヒント2（手順）</summary><div class="inner"><p>フォームの式は「<code>+</code> と <code>%xx</code> を誰が戻すか」「同じ名前が2回あるとき、何が残るか」を、JSON の式は「<code>JSON.parse</code> の結果のキーに何があるか」と「代入したとき何が起きるか」を分けて考えます。</p></div></details>
 <details class="ans"><summary>解答を見る</summary><div class="inner">
 <pre class="code sh"> 1: &quot;a b&quot;
  2: &quot;a+b&quot;
@@ -564,6 +621,57 @@ export function validateMessage(data) {
 <div class="tbl"><table><tr><th>こういうとき</th><th>投げるもの</th></tr><tr><td><code>Content-Type</code> が違う（無いときも）、<code>charset</code> が UTF-8 以外</td><td><code>HttpError(415)</code></td></tr><tr><td>UTF-8 として正しくないバイト列（ヒント: <code>new TextDecoder(&#x27;utf-8&#x27;, { fatal: true })</code>）</td><td><code>HttpError(400)</code></td></tr><tr><td>JSON として読めない、空</td><td><code>HttpError(400)</code></td></tr></table></div>
 <pre class="code sh">$ node --test body.test.mjs</pre>
 <p>最初は 13 個のうち 8 個が失敗します。すべて通れば完成です。</p>
+<p>投げる <code>HttpError</code> の文は、たとえば次のようにします（テストはステータスだけを確かめます）。</p>
+<div class="tbl"><table><tr><th>こういうとき</th><th>ステータス</th><th>文の例</th></tr><tr><td>上限を超えた</td><td>413</td><td><code>ボディが大きすぎます（上限 1048576 バイト）</code></td></tr><tr><td>Content-Type が違う</td><td>415</td><td><code>Content-Type は application/json にしてください</code></td></tr><tr><td>charset が UTF-8 以外</td><td>415</td><td><code>文字コードは UTF-8 にしてください</code></td></tr><tr><td>UTF-8 として読めない</td><td>400</td><td><code>UTF-8 として読めません</code></td></tr><tr><td>空のボディ（JSON）</td><td>400</td><td><code>ボディが空です</code></td></tr><tr><td>JSON として読めない</td><td>400</td><td><code>JSON として読めません</code></td></tr></table></div>
+<p>テストの名前は関数の名前で始まるので、1つずつ確かめられます。</p>
+<div class="tbl"><table><tr><th>段階</th><th>書く関数</th><th>確かめるコマンド</th></tr><tr><td>5-1</td><td><code>readBody</code></td><td><code>node --test --test-name-pattern=&#x27;readBody&#x27; body.test.mjs</code></td></tr><tr><td>5-2</td><td><code>mediaType</code></td><td><code>--test-name-pattern=&#x27;mediaType&#x27;</code></td></tr><tr><td>5-3</td><td><code>readText</code>（415・400 の決まりもここで書く）</td><td><code>--test-name-pattern=&#x27;readText&#x27;</code></td></tr><tr><td>5-4</td><td><code>readJson</code></td><td><code>--test-name-pattern=&#x27;readJson&#x27;</code></td></tr><tr><td>5-5</td><td><code>readForm</code></td><td><code>--test-name-pattern=&#x27;readForm&#x27;</code></td></tr></table></div>
+<details class="hint"><summary>ヒント1（使うもの）</summary><div class="inner"><p>本文4.4節の表（<code>new Promise</code>・<code>req.on</code>・<code>req.off</code>・<code>req.once</code>・<code>req.pause</code>・<code>req.complete</code>）、2節の <code>Buffer.concat</code>、3節の <code>TextDecoder</code> の表、本文6節（400・415）、<code>new URLSearchParams</code>、正規表現 <code>/^application\/[\w.+-]+\+json$/</code>（<code>+json</code>）。</p></div></details>
+<details class="hint"><summary>ヒント2（手順）</summary><div class="inner"><p>上の段階の表の順に書きます。</p>
+<ol><li>（5-1）<code>readBody</code>: 先に <code>Content-Length</code> を見て、上限を超えれば 413 で失敗する Promise を返す。そうでなければ <code>new Promise</code> の中で <code>&#x27;data&#x27;</code> を数え、超えたら <code>req.pause()</code> して 413。<code>&#x27;end&#x27;</code> で <code>Buffer.concat</code>、<code>&#x27;close&#x27;</code> で <code>req.complete</code> が <code>false</code> なら失敗</li><li>（5-2）<code>mediaType</code>: <code>split(&#x27;;&#x27;)</code> で種類とパラメータに分け、パラメータは <code>indexOf(&#x27;=&#x27;)</code> で名前と値に分ける。値が <code>&quot;…&quot;</code> なら外す</li><li>（5-3）種類を確かめる <code>requireType(req, 確かめる関数, 名前)</code>（違えば 415、charset が UTF-8 でなければ 415）と、バイト列を文字にする <code>toText(buf)</code>（<code>TextDecoder</code> の <code>fatal: true</code>、失敗は 400）を作り、<code>readText</code> はこの2つと <code>readBody</code> で書く</li><li>（5-4）<code>readJson</code>: 種類は <code>application/json</code> か <code>+json</code>。文字にした後、空なら 400、<code>JSON.parse</code> の失敗も 400</li><li>（5-5）<code>readForm</code>: 種類を確かめて、<code>new URLSearchParams(文字)</code></li></ol></div></details>
+<details class="hint"><summary>ヒント3（骨組み）</summary><div class="inner"><pre class="code js">const tooLarge = (limit) =&gt;
+  new HttpError(413, `ボディが大きすぎます（上限 ${limit} バイト）`, { headers: { Connection: &#x27;close&#x27; } });
+
+export function readBody(req, { limit = 1024 * 1024 } = {}) {
+  const declared = req.headers[&#x27;content-length&#x27;];
+  if (declared !== undefined &amp;&amp; Number(declared) &gt; limit) return Promise.reject(tooLarge(limit));
+  return new Promise((resolve, reject) =&gt; {
+    const chunks = [];
+    let size = 0;
+    let done = false;
+    const finish = (err, value) =&gt; {
+      if (done) return;
+      done = true;
+      req.off(&#x27;data&#x27;, onData);
+      if (err) reject(err);
+      else resolve(value);
+    };
+    const onData = (chunk) =&gt; {
+      size += chunk.length;
+      if (size &gt; limit) {
+        /* ? 読むのを止めて、413 で終える */
+        return;
+      }
+      chunks.push(chunk);
+    };
+    req.on(&#x27;data&#x27;, onData);
+    req.once(&#x27;end&#x27;, () =&gt; finish(null, /* ? */));
+    req.once(&#x27;error&#x27;, (err) =&gt; finish(err));
+    req.once(&#x27;close&#x27;, () =&gt; {
+      if (/* ? */) finish(new Error(&#x27;客が、ボディを送り終える前に切りました&#x27;));
+    });
+  });
+}
+
+export async function readJson(req, options) {
+  requireType(req, (t) =&gt; t === &#x27;application/json&#x27; || /^application\/[\w.+-]+\+json$/.test(t), &#x27;application/json&#x27;);
+  const text = toText(await readBody(req, options));
+  if (text.trim() === &#x27;&#x27;) throw new HttpError(400, &#x27;ボディが空です&#x27;);
+  try {
+    return JSON.parse(text);
+  } catch {
+    /* ? */
+  }
+}</pre></div></details>
 <details class="ans"><summary>解答を見る</summary><div class="inner">
 <p><a href="#f-solutions-body-mjs">body.mjs</a> のポイント:</p>
 <ul><li><code>readBody</code> は Promise を自分で作り、<code>&#x27;data&#x27;</code>・<code>&#x27;end&#x27;</code>・<code>&#x27;error&#x27;</code>・<code>&#x27;close&#x27;</code> を聞く。上限を超えたら <code>req.pause()</code> で読むのをやめ、413 で失敗させる。<code>req</code> を壊さないので、<code>createApp</code> が 413 を返せます。<code>Connection: close</code> が付いているので、Node.js は返事の後に接続を閉じ、残りを受け取りません</li><li><code>&#x27;close&#x27;</code> が来たときに <code>req.complete</code> が <code>false</code> なら、客が途中で切ったということです。これを聞かないと、<code>&#x27;end&#x27;</code> も <code>&#x27;error&#x27;</code> も来ないまま、Promise がずっと終わらないことがあります</li><li><code>finish</code> で、2回目以降の結果を無視する（上限を超えた後に <code>&#x27;close&#x27;</code> が来ても、413 のまま）</li><li>文字に戻すのは <code>TextDecoder(&#x27;utf-8&#x27;, { fatal: true })</code>。<code>Buffer.toString()</code> は、正しくないバイト列を <code>�</code> に置き換えて、黙って続けてしまいます</li><li><code>mediaType</code> は、<code>;</code> で分けてから <code>=</code> で分けています。<code>boundary</code> のように、大文字と小文字に意味がある値は、小文字にしません</li></ul>
@@ -682,9 +790,43 @@ export async function readForm(req, options) {
 <p>設定の一部だけを変える API（<code>PATCH /api/settings</code> に <code>{&quot;notifications&quot;:{&quot;email&quot;:false}}</code> を送る）を作るつもりで、<a href="#f-exercises-merge-mjs">merge.mjs</a> に2つの関数を作ってください。</p>
 <p><strong><code>safeMerge(target, patch, { maxDepth = 10 })</code></strong>: JSON Merge Patch（RFC 7396）の決まりで混ぜた、<strong>新しい</strong>オブジェクトを返す。<code>target</code> は書き換えない。</p>
 <ul><li><code>patch</code> の値がオブジェクトなら、中まで混ぜる</li><li>値が <code>null</code> なら、そのキーを消す</li><li>それ以外（配列も）は置き換える（コピーして入れる。結果を書き換えても <code>patch</code> が変わらないように）</li><li><code>__proto__</code>・<code>constructor</code>・<code>prototype</code> というキーがあれば（どの深さでも）、<code>HttpError(400)</code></li><li>入れ子が <code>maxDepth</code> 段より深ければ、<code>HttpError(400)</code></li><li><code>target</code> のプロトタイプの先にあるもの（自分のキーでないもの）は、拾わない</li></ul>
+<p>例:</p>
+<pre class="code js">safeMerge({ a: 1, b: { c: 2, d: 3 }, list: [1] }, { b: { c: null, e: 4 }, list: [9], z: &#x27;x&#x27; });
+// → { a: 1, b: { d: 3, e: 4 }, list: [9], z: &#x27;x&#x27; }   （c は null なので消え、list は置き換え）
+safeMerge({ a: 1 }, JSON.parse(&#x27;{&quot;__proto__&quot;:{&quot;isAdmin&quot;:true}}&#x27;));
+// → HttpError(400)「使えないキーです: __proto__」
+pick({ name: &#x27;alice&#x27;, isAdmin: true }, [&#x27;name&#x27;, &#x27;text&#x27;]);
+// → { name: &#x27;alice&#x27; }</pre>
 <p><strong><code>pick(obj, keys)</code></strong>: <code>obj</code> の自分のキー（<code>Object.hasOwn</code>）のうち、<code>keys</code> にあるものだけを取り出した新しいオブジェクト。<code>obj</code> がオブジェクトでなければ（<code>null</code>・配列も）空のオブジェクト。</p>
 <pre class="code sh">$ node --test merge.test.mjs</pre>
 <p><a href="#f-exercises-merge-mjs">merge.mjs</a> には <code>proto-demo.mjs</code> と同じ「よくある書き方」が入っています。最初は 8 個すべてが失敗します（<code>Object.prototype</code> が汚されたことも、テストが見つけます）。すべて通れば完成です。</p>
+<details class="hint"><summary>ヒント1（使うもの）</summary><div class="inner"><p>本文7.2節の表（<code>Object.keys</code>・<code>Object.hasOwn</code>・<code>structuredClone</code>・<code>Object.defineProperty</code>・<code>Set</code>）、関数の中で自分を呼ぶ（再帰。第11章 練習問題の <code>deepEqual</code> と同じ形）。</p></div></details>
+<details class="hint"><summary>ヒント2（手順）</summary><div class="inner"><ol><li>「ふつうのオブジェクトか」を返す小さな関数 <code>isPlainObject(v)</code> を作る（<code>null</code> と配列は違う）</li><li><code>safeMerge</code> の中に、<code>merge(t, p, depth)</code> という関数を作る。<code>p</code> がふつうのオブジェクトでなければ、<code>structuredClone(p)</code> を返す（置き換え）</li><li><code>depth &gt; maxDepth</code> なら 400。新しい空のオブジェクト <code>result</code> に、<code>t</code> の自分のキー（<code>Object.keys</code>）を写す</li><li><code>p</code> の自分のキーを1つずつ見る。断るキーなら 400。値が <code>null</code> なら <code>delete result[key]</code>。それ以外は <code>merge(今の値, 値, depth + 1)</code> を <code>Object.defineProperty</code> で入れる（<code>result[key] = …</code> だと、<code>__proto__</code> のときにプロトタイプが変わるため）</li><li><code>pick</code>: ふつうのオブジェクトでなければ <code>{}</code>。<code>keys</code> を1つずつ見て、<code>Object.hasOwn(obj, key)</code> のものだけ写す</li></ol></div></details>
+<details class="hint"><summary>ヒント3（骨組み）</summary><div class="inner"><pre class="code js">const FORBIDDEN = new Set([&#x27;__proto__&#x27;, &#x27;constructor&#x27;, &#x27;prototype&#x27;]);
+const isPlainObject = (v) =&gt; v !== null &amp;&amp; typeof v === &#x27;object&#x27; &amp;&amp; !Array.isArray(v);
+
+export function safeMerge(target, patch, { maxDepth = 10 } = {}) {
+  function merge(t, p, depth) {
+    if (!isPlainObject(p)) return structuredClone(p);
+    if (depth &gt; maxDepth) throw new HttpError(400, `入れ子が深すぎます（${maxDepth} 段まで）`);
+    const result = {};
+    if (isPlainObject(t)) {
+      for (const key of Object.keys(t)) result[key] = t[key];
+    }
+    for (const key of Object.keys(p)) {
+      if (/* ? */) throw new HttpError(400, `使えないキーです: ${key}`);
+      const value = p[key];
+      if (value === null) {
+        /* ? */
+      } else {
+        const current = Object.hasOwn(result, key) ? result[key] : undefined;
+        Object.defineProperty(result, key, { value: merge(current, value, depth + 1), enumerable: true, writable: true, configurable: true });
+      }
+    }
+    return result;
+  }
+  return merge(target, patch, 1);
+}</pre></div></details>
 <details class="ans"><summary>解答を見る</summary><div class="inner">
 <p><a href="#f-solutions-merge-mjs">merge.mjs</a> のポイント:</p>
 <ul><li>結果は、いつも新しい <code>{}</code> に作る。<code>target</code> のキーは <code>Object.keys</code>（自分のキーだけ）でコピーする</li><li><code>patch</code> のキーを1つずつ見て、<code>__proto__</code>・<code>constructor</code>・<code>prototype</code> なら 400</li><li>値を入れるときは <code>Object.defineProperty</code> を使っています。<code>FORBIDDEN</code> で断っているので、ふつうの代入でも問題は起きませんが、「どんな名前でも、ふつうのキーとして入れる」ことを、コードではっきりさせています</li><li>配列や値は <code>structuredClone</code> でコピーしてから入れる</li><li>深さは、オブジェクトを1段下りるごとに数える</li></ul>
@@ -752,6 +894,33 @@ export function pick(obj, keys) {
 <pre class="code sh">$ node --test upload.test.mjs</pre>
 <p>最初は 7 個すべてが失敗します。すべて通れば完成です。最後のテストは、<code>../samples/form-data.mjs</code> の <code>readFormData</code> で受け取った <code>File</code> を、そのまま <code>saveImage</code> に渡しています。</p>
 <p>考えてみてください: 保存した画像を、第19章の <code>serveStatic</code> で配信するとき、ほかに何を付けると安全でしょう（ヒント: 第19章3.2節）。</p>
+<details class="hint"><summary>ヒント1（使うもの）</summary><div class="inner"><p>本文8.1節の表（<code>File</code>・<code>arrayBuffer</code>・<code>Uint8Array</code>）、8.2節の「信じない」の表、本文8節の終わりの表（<code>every</code>・<code>subarray</code>・<code>String.fromCharCode</code>・<code>writeFile</code> の <code>flag: &#x27;wx&#x27;</code>・制御文字の <code>replace</code>）、<code>crypto.randomUUID</code>（第17章6節の表）、<code>path.join</code>。</p></div></details>
+<details class="hint"><summary>ヒント2（手順）</summary><div class="inner"><ol><li><code>detectImageType</code>: 4つの種類の「先頭のバイトが合うか」を、それぞれ関数にして表（配列）に並べ、<code>find</code> で最初に合ったものを返す。無ければ <code>null</code></li><li><code>saveImage</code>: <code>file instanceof File</code> でなければ 400、<code>file.size</code> が 0 なら 400、<code>maxBytes</code> を超えれば 413</li><li><code>new Uint8Array(await file.arrayBuffer())</code> で中身を読み、<code>detectImageType</code> で種類を決める。<code>null</code> なら 415</li><li><code>crypto.randomUUID() + 拡張子</code> を名前にして、<code>path.join(dir, 名前)</code> に <code>flag: &#x27;wx&#x27;</code> で書く</li><li><code>originalName</code> は、<code>file.name</code> から制御文字を消し、<code>[...文字列].slice(0, 100).join(&#x27;&#x27;)</code></li></ol></div></details>
+<details class="hint"><summary>ヒント3（骨組み）</summary><div class="inner"><pre class="code js">const ascii = (bytes, start, end) =&gt; String.fromCharCode(...bytes.subarray(start, end));
+
+const SIGNATURES = [
+  { type: &#x27;image/png&#x27;, ext: &#x27;.png&#x27;, test: (b) =&gt; [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a].every((x, i) =&gt; b[i] === x) },
+  { type: &#x27;image/jpeg&#x27;, ext: &#x27;.jpg&#x27;, test: (b) =&gt; /* ? */ },
+  { type: &#x27;image/gif&#x27;, ext: &#x27;.gif&#x27;, test: (b) =&gt; [&#x27;GIF87a&#x27;, &#x27;GIF89a&#x27;].includes(ascii(b, 0, 6)) },
+  { type: &#x27;image/webp&#x27;, ext: &#x27;.webp&#x27;, test: (b) =&gt; /* ? */ },
+];
+
+export function detectImageType(bytes) {
+  const sig = SIGNATURES.find((s) =&gt; s.test(bytes));
+  return sig ? { type: sig.type, ext: sig.ext } : null;
+}
+
+export async function saveImage(file, dir, { maxBytes = 1024 * 1024 } = {}) {
+  if (!(file instanceof File)) throw new HttpError(400, &#x27;ファイルを選んでください&#x27;);
+  /* ? 空・大きすぎる */
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  const kind = detectImageType(bytes);
+  if (!kind) throw new HttpError(415, &#x27;PNG・JPEG・GIF・WebP の画像を選んでください&#x27;);
+  const id = crypto.randomUUID();
+  const saved = path.join(dir, id + kind.ext);
+  await fs.writeFile(saved, bytes, { flag: &#x27;wx&#x27; });
+  return { id, path: saved, type: kind.type, size: bytes.length, originalName: /* ? */ };
+}</pre></div></details>
 <details class="ans"><summary>解答を見る</summary><div class="inner">
 <p><a href="#f-solutions-upload-mjs">upload.mjs</a> のポイント:</p>
 <ul><li>調べる順番は「<code>File</code> か → 空でないか → 大きすぎないか → 中身の種類 → 保存」。大きさは <code>file.size</code> で、中身を読む前に分かります</li><li><code>detectImageType</code> は、先頭の数バイトを比べるだけです。これで分かるのは「先頭が PNG の形をしている」ことまでで、ファイル全体が正しい画像かどうかは分かりません。もっと確かめるなら、画像のライブラリ（sharp など）で一度読み込み、新しい画像として書き出し直します（そのとき、写真に入っている位置情報などのメタデータも消せます）</li><li><code>flag: &#x27;wx&#x27;</code> は「無ければ作る、あれば失敗」です。<code>randomUUID</code> がぶつかることはまずありませんが、上書きしないことをはっきりさせています</li></ul>
@@ -817,8 +986,27 @@ export async function saveImage(file, dir, { maxBytes = 1024 * 1024 } = {}) {
 <pre class="code sh">$ bash check-contact.sh</pre>
 <div class="tbl"><table><tr><th>メソッドとパス</th><th>すること</th></tr><tr><td><code>GET /</code></td><td>フォーム（名前・メール・内容・話題のチェックボックス）</td></tr><tr><td><code>POST /contact</code></td><td>フォームを受け取る。正しければ保存して <strong>303</strong> で <code>/thanks</code> へ。間違いがあれば <strong>422</strong> で、入力した値と間違いの説明を入れたフォームを表示する</td></tr><tr><td><code>POST /api/messages</code></td><td>JSON を受け取る。正しければ保存して <strong>201</strong> と <code>Location</code>。間違いがあれば <strong>422</strong> と <code>{ errors: [...] }</code></td></tr><tr><td><code>GET /api/messages</code></td><td>保存したものの一覧（確認スクリプトが使う）</td></tr></table></div>
 <p>入力の決まり: 名前は前後の空白を除いて 1〜50 文字、メールは <code>何か@何か</code>、内容は 1〜1000 文字、話題は <code>node</code>・<code>flask</code> の配列（無くてもよい）。ボディの上限は 10KB です。保存するのは <code>id</code>（サーバが決める）・<code>name</code>・<code>email</code>・<code>message</code>・<code>topics</code> だけです。</p>
-<details class="hint"><summary>ヒント</summary><div class="inner"><p> 確認スクリプトの 9 は、JSON の中の「い」の途中でチャンクが切れるように、2回に分けて送ります。12・13 は、<code>id</code> と <code>isAdmin</code> を付けた JSON を送ります。</p></div></details>
+<p>確認スクリプトの 9 は、JSON の中の「い」の途中でチャンクが切れるように、2回に分けて送ります。12・13 は、<code>id</code> と <code>isAdmin</code> を付けた JSON を送ります。</p>
 <p>直し方は自由です。問題5・6の関数と、第18章の Router を使って書き直してもかまいません（模範解答はそうしています）。</p>
+<details class="hint"><summary>ヒント1（使うもの）</summary><div class="inner"><p>問題5の <code>readJson</code>・<code>readForm</code>（上限と文字の境目）、問題3の確かめ方と問題6の <code>pick</code>（決めたキーだけ）、本文5.2節（303 と 422）、第18章の <code>Router</code>。</p></div></details>
+<details class="hint"><summary>ヒント2（手順）</summary><div class="inner"><ol><li><code>bash check-contact.sh</code> の <code>[NG]</code> を上から読み、「ボディの読み方」「上限」「415」「確かめ方」「保存するキー」「303・422」のどれかに分ける</li><li>ボディは、問題5の <code>readForm</code>（フォーム）と <code>readJson</code>（JSON）で、上限 10KB を付けて読む（文字の境目と上限が一度に直る）</li><li>入力を確かめる関数を1つ作り、フォームと JSON の両方から呼ぶ。間違いの一覧を返す</li><li>保存するときは <code>{ id, name, email, message, topics }</code> と新しく作る（客の <code>id</code>・<code>isAdmin</code> は入れない）</li><li>フォームは、正しければ 303 で <code>/thanks</code>、間違いなら 422 で、入力した値を入れたフォームをもう一度返す。JSON は 201 と <code>Location</code>、間違いは 422 と <code>{ errors }</code></li></ol></div></details>
+<details class="hint"><summary>ヒント3（骨組み）</summary><div class="inner"><pre class="code js">function validate({ name, email, message, topics }) {
+  const errors = [];
+  if (name.length &lt; 1 || name.length &gt; 50) errors.push(&#x27;名前は 1〜50 文字で書いてください&#x27;);
+  if (!/^[^\s@]+@[^\s@]+$/.test(email)) errors.push(&#x27;メールの形が正しくありません&#x27;);
+  /* ? 内容・話題 */
+  return errors;
+}
+
+router.post(&#x27;/api/messages&#x27;, async (req, res) =&gt; {
+  const data = await readJson(req, { limit: 10 * 1024 });
+  const input = { name: String(data?.name ?? &#x27;&#x27;).trim(), /* ? */ };
+  const errors = validate(input);
+  if (errors.length &gt; 0) return sendJson(res, 422, { errors });
+  const saved = { id: nextId++, ...input };
+  messages.push(saved);
+  sendJson(res, 201, saved, { Location: `/api/messages/${saved.id}` });
+});</pre></div></details>
 <details class="ans"><summary>解答を見る</summary><div class="inner">
 <div class="tbl"><table><tr><th>失敗していた確認</th><th>原因</th></tr><tr><td>1・2</td><td>保存した後、ページを直接返している（200）。PRG にする（303）</td></tr><tr><td>3</td><td>自分で <code>split(&#x27;&amp;&#x27;)</code> と <code>decodeURIComponent</code> で読んでいる。<code>+</code> が空白に戻らない</td></tr><tr><td>4</td><td><code>Object.fromEntries</code> で、同じ名前のチェックボックスが最後の1つだけになる</td></tr><tr><td>5・6</td><td><code>name</code> が無いと <code>data.name.trim()</code> が TypeError。<code>createApp</code> で包んでいないので、プロセスが終わる</td></tr><tr><td>7</td><td>入力の間違いを 200 で返している（422 にする）</td></tr><tr><td>8</td><td>もう一度表示するフォームの <code>value</code> に、入力をエスケープせずに入れている。<code>&lt;script&gt;</code> がページに入る</td></tr><tr><td>9</td><td><code>body += chunk</code> で、チャンクごとに文字に戻している</td></tr><tr><td>10</td><td>上限が無い</td></tr><tr><td>12・13</td><td><code>{ id: nextId++, topics: [], ...data }</code> で、客の送ったキーで <code>id</code> が上書きされ、<code>isAdmin</code> も保存される</td></tr><tr><td>14</td><td><code>Content-Type</code> を見ていない</td></tr><tr><td>15・16</td><td><code>JSON.parse</code> の失敗を捕まえていない。プロセスが終わる</td></tr><tr><td>17・18</td><td><code>name</code> が数だと <code>data.name.trim</code> が無く TypeError</td></tr></table></div>
 <p>8 は、自分で入力したものが自分のページで動くだけなので、大したことがないように見えます。ところが、ほかのサイトに置いたフォームから、このサーバへ <code>&lt;script&gt;</code> 入りの値を POST させることができるので、利用者のブラウザで、このサイトの JavaScript として動かせてしまいます（反射型 XSS。第21章、第10部 第55章）。</p>

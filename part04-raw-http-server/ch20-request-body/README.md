@@ -74,6 +74,13 @@ export async function readBodySimple(req) {
 }
 ```
 
+| 書き方 | 何をするか | 例 → 結果 |
+| --- | --- | --- |
+| `for await (const chunk of req)` | ボディのチャンク（Buffer）を、届いた順に1つずつ受け取る（第15章7節） | |
+| `Buffer.concat(配列)` | Buffer の配列を1つにつなぐ | `Buffer.concat([Buffer.from('あ'), Buffer.from('い')]).length` → `6` |
+| `buf.toString('utf8')` | バイト列を UTF-8 として文字に戻す | `Buffer.from('あい').toString('utf8')` → `'あい'` |
+| `buf.length` | バイト数 | `Buffer.from('こんにちは').length` → `15` |
+
 **文字に戻すのは、全部つないでから**です。チャンクの境目は、文字の境目とは関係なく、日本語の1文字（3バイト）の途中で切れることがあります（第3部 第15章6節）。
 
 次のサンプルで、わざと境目を作って確かめます（中身は読まなくてよい）。
@@ -87,6 +94,8 @@ http://127.0.0.1:9200/ で待っています
   チャンクごとに戻す: "あ���う"
   つないでから戻す  : "あいう"
 ```
+
+**なぜこの出力になるか**: 「あ」「い」「う」は3バイトずつです。4バイトで切ると、チャンク1は「あ」と「い」の1バイト目、チャンク2は「い」の残り2バイトと「う」になります。チャンクごとに戻すと、半端な「い」のバイトが戻せず `�`（置き換えの文字）が3つ出ます。つないでから戻せば、「い」の3バイトがそろっているので正しく読めます。
 
 `body += chunk` と書くと、`chunk` がそのたびに文字に戻されるので、この「チャンクごとに戻す」になります。小さなボディは1つのチャンクで届くことが多いので、試しているうちは気付きません。大きなボディや、遅い回線で初めて文字化けします。
 
@@ -102,6 +111,13 @@ http://127.0.0.1:9200/ で待っています
 | `multipart/form-data; boundary=...` | 区切りの文字で、項目とファイルを並べたもの | ファイル付きの HTML のフォーム | `Request.formData()`（8節） |
 | `application/json` | `{"name":"alice"}` | `fetch`、API を使うプログラム | `JSON.parse` |
 | `text/plain` | ただの文字 | | `TextDecoder` |
+
+`text/plain` のボディを文字に戻すときは、`TextDecoder` を使うと「UTF-8 として正しくないバイト列」に気付けます。
+
+| 書き方 | 何をするか | 例 → 結果 |
+| --- | --- | --- |
+| `new TextDecoder('utf-8', { fatal: true }).decode(buf)` | バイト列を UTF-8 で文字に戻す。正しくないバイト列なら例外（`TypeError`、code `ERR_ENCODING_INVALID_ENCODED_DATA`） | `[0xe3, 0x81]`（「あ」の途中まで）→ 例外 |
+| `new TextDecoder().decode(buf)` | 同じだが、正しくないバイトは `�` に置き換えて続ける | `[0xe3, 0x81]` → `'�'` |
 
 決めた形でないものが届いたら、**415 Unsupported Media Type** を返します。`Content-Type: application/json` だと思って `JSON.parse` していたら、実は `text/plain` だった、ということを防げます。後の第10部で扱う CSRF の対策の一部にもなります（ほかのサイトのフォームからは、`application/json` を送れないため）。
 
@@ -162,6 +178,13 @@ HTTP/1.1 413 Payload Too Large
 ボディは 1000 バイトまでです
 ```
 
+**なぜこの出力になるか**:
+
+- 「こんにちは」は5文字ですが 15 バイトなので、上限の 1000 バイトより小さく、全部受け取って 200 を返しました。サーバのターミナルには `チャンク: 15 バイト` と出ます
+- `seq 1 500` の出力は 1000 バイトより大きいので、curl が付けた `Content-Length` を見た時点で、ボディを読まずに 413 を返しました
+
+書き方の確かめ:
+
 - `seq 1 500` は、1 から 500 までの数を1行ずつ出すコマンドです。`"$( )"` で、その出力を `-d` に渡しています（1000 バイトより大きくなります）。
 - 「こんにちは」は5文字ですが、15 バイトです。サーバのターミナルには `チャンク: 15 バイト` と出ます。
 - 2（読みながら数える）は、このサーバにはまだありません。練習問題5の `readBody` で作ります。
@@ -190,13 +213,27 @@ POST /close Content-Length=5000000
   接続を閉じるまでに受け取ったバイト数: 98461
 ```
 
+**なぜこの出力になるか**: `/keep` は、413 を返した後も、接続を次のリクエストに使えるように、Node.js が残りのボディを読んで捨て続けました。`/close` は `Connection: close` を付けたので、返事の後すぐに接続を閉じ、それ以上受け取りませんでした。
+
 `/close` は 413 に `Connection: close` を付けたもので、受け取った量がずっと少なく済みました。**413 には `Connection: close` を付けて、残りを受け取らずに接続を閉じます。**
 
 ### 4.4 `for await` の途中で `throw` しない
 
 数えながら読むとき、2節の `for await` の中で上限を超えたら `throw` する、と書きたくなります。ところが、`for await` を途中で抜けると、ストリーム（`req`）が壊され、**接続ごと閉じられてしまい、413 を返せません**（Node 26 で確かめた。`req.socket` が `null` になる）。客には「返事なしで切られた」としか見えません。
 
-練習問題5の解答では、`'data'` イベントで読み、上限を超えたら `req.pause()` で読むのをやめるだけにして、413 を返してから接続を閉じています。
+練習問題5の解答では、`'data'` イベントで読み、上限を超えたら `req.pause()` で読むのをやめるだけにして、413 を返してから接続を閉じています。そのときに使うものです。
+
+| 書き方 | 何をするか |
+| --- | --- |
+| `new Promise((resolve, reject) => { … })` | イベントで届く結果を、`await` できる形にする（第12章3.3節）。成功なら `resolve(値)`、失敗なら `reject(エラー)` |
+| `req.on('data', 関数)` | チャンクが届くたびに `関数(chunk)` を呼ぶ |
+| `req.off('data', 関数)` | `on` で登録した関数を外す（もう呼ばれない） |
+| `req.once('end', 関数)` | ボディを最後まで読んだら、1回だけ呼ぶ |
+| `req.once('error', 関数)`・`req.once('close', 関数)` | 失敗したとき・ストリームが閉じたときに、1回だけ呼ぶ |
+| `req.pause()` | 読むのを止める（ストリームは壊さないので、まだ返事を書ける） |
+| `req.complete` | ボディを最後まで受け取ったか。`'close'` のときに `false` なら、客が途中で切った |
+
+`resolve` と `reject` は、何回呼んでも最初の1回だけが効きます。それでも「もう終わったか」を変数で覚えておくと、後片付け（`req.off`）を1か所にまとめられます。
 
 > ゆっくり少しずつ送ってくる客には、第17章8節の `requestTimeout`（リクエスト全体を受け取るまでの上限）が効きます。
 
@@ -294,6 +331,21 @@ HTTP/1.1 415 Unsupported Media Type
 ...
 ```
 
+**なぜこの出力になるか**:
+
+- 1つ目: `tags` が2回あるので、`getAll('tags')` は `['js', 'node']` を返しました
+- 2つ目: `URLSearchParams` が `+` を空白に、`%2B` を `+` に戻したので `a b+c` です。`tags` が無いので `getAll` は `[]` で、`（なし）` になりました
+- 3つ目: `Content-Type` が `text/plain` なので、ボディを読む前に 415 を返しました
+
+| 書き方 | 何をするか | 例（ボディ `name=a+b&tags=js&tags=node&agree=on`）→ 結果 |
+| --- | --- | --- |
+| `new URLSearchParams(文字列)` | フォームのボディ（クエリと同じ形）を読む。`+` を空白に、`%xx` を文字に戻す | |
+| `form.get(名前)` | 最初の1つの値。無ければ `null` | `get('name')` → `'a b'`、`get('x')` → `null` |
+| `form.getAll(名前)` | 全部の値の配列。無ければ `[]` | `getAll('tags')` → `['js', 'node']` |
+| `form.has(名前)` | その名前があるか（チェックボックスに使う） | `has('agree')` → `true` |
+
+書き方の確かめ:
+
 - ブラウザで http://127.0.0.1:9206/ を開いて、フォームから送っても試せます。サーバのターミナルに、届いたボディ（`name=...&tags=...`）が出ます。
 - `URLSearchParams` が `+` を空白に、`%2B` を `+` に戻しました。
 - `Content-Type` の `;` より前だけを、小文字にして比べています（3節）。
@@ -325,6 +377,8 @@ $ curl -s -H 'Content-Type: application/json' -d '{"name":' http://127.0.0.1:920
 $ curl -s -H 'Content-Type: application/json' -d '{"id":9007199254740993,"a":1,"a":2}' http://127.0.0.1:9202/api/echo
 {"received":"{\"id\":9007199254740993,\"a\":1,\"a\":2}","top":"object","fields":{"id":{"value":9007199254740992,"type":"number"},"a":{"value":2,"type":"number"}}}
 ```
+
+**なぜこの出力になるか**:
 
 - **大きな整数は、正確に読めない。** JavaScript の number は、`2**53`（9007199254740992）を超える整数を正確に表せません。`9007199254740993` は `9007199254740992` になりました。大きな ID は、文字列で送ってもらいます
 - **同じキーが2回あると、後ろが残る**（`"a":2`）
@@ -398,6 +452,13 @@ $ curl -d 'name=x' http://127.0.0.1:9206/api/users
 {"error":"JSON で送ってください"}
 ```
 
+**なぜこの出力になるか**:
+
+- 1つ目は、読めて、オブジェクトで、`name` も文字列なので 201。`name` は前後の空白を取った `alice` で、`isAdmin` は返していません
+- 2つ目は `JSON.parse` が失敗したので 400、3つ目は読めたが配列なので 422、4つ目は `Content-Type` が `application/x-www-form-urlencoded`（curl の `-d` の既定）なので 415 です
+
+書き方の確かめ:
+
 - `curl -i` を付けて、それぞれのステータス（400・422・415）も確かめてください。
 - `typeof data !== 'object' || data === null || Array.isArray(data)` は、「ふつうのオブジェクトでない」の確かめ方です。`typeof null` も `typeof []` も `'object'` になるので、3つとも必要です。
 - 返事には `isAdmin` が入っていません。使うキー（`name`）だけを取り出したからです（次の7節）。
@@ -432,7 +493,7 @@ $ node pick-keys.mjs
 決めたキーだけ : { id: 1, isAdmin: false, name: 'alice', text: 'こんにちは' }
 ```
 
-`...received` は後ろに書いたので、客の送った `id` と `isAdmin` で上書きされました。
+**なぜ**: `{ id: 1, isAdmin: false, ...received }` は、左から順にキーを入れていき、同じキーは後ろの値で上書きします。`...received` を後ろに書いたので、客の送った `id` と `isAdmin` で上書きされました。
 
 ### 7.2 `__proto__` とプロトタイプ汚染
 
@@ -460,6 +521,14 @@ settings.isAdmin       → true （settings のプロトタイプが差し替わ
 - 受け取ったデータに `__proto__`・`constructor`・`prototype` というキーがあれば、断るか無視する
 - 自分のキーだけを見る（`Object.keys`、`Object.hasOwn`）
 - 混ぜた結果は新しいオブジェクトに作り、必要なら `Object.create(null)` や `Map` を使う
+
+| 書き方 | 何をするか | 例 → 結果 |
+| --- | --- | --- |
+| `Object.keys(obj)` | 自分のキー（数え上げられるもの）の配列。プロトタイプの先は見ない | `Object.keys(JSON.parse('{"__proto__":1}'))` → `['__proto__']` |
+| `Object.hasOwn(obj, キー)` | 自分でそのキーを持っているか | `Object.hasOwn({}, 'toString')` → `false` |
+| `structuredClone(値)` | 中まで丸ごとコピーした、別の値 | `structuredClone({ a: [1] })` → `{ a: [1] }`（別の配列） |
+| `Object.defineProperty(obj, キー, { value, enumerable: true, writable: true, configurable: true })` | ふつうの代入を使わずに、キーを作る。`__proto__` という名前でも、プロトタイプは変わらない | `Object.keys(o)` → `['__proto__']`、プロトタイプは元のまま |
+| `new Set([…]).has(キー)` | 断るキーの一覧に入っているか（第11章7.4節） | `new Set(['__proto__']).has('__proto__')` → `true` |
 
 練習問題6で、安全な `safeMerge` と `pick` を作ります。第5部では、zod などで「決めた形のオブジェクトだけを作り直す」ことで、同じことをします。
 
@@ -502,6 +571,15 @@ fd.get('file');  // File { name: 'a.txt', type: 'text/plain', size: 6 }
 $ node samples/multipart-demo.mjs   # ブラウザで http://127.0.0.1:9204/ から、小さな画像を送る（中身は読まなくてよい）
 ```
 
+| 書き方 | 何をするか | 例 → 結果 |
+| --- | --- | --- |
+| `new Request(URL, { method, headers, body })` | ブラウザと同じ形のリクエストを作る（`fetch` の部品） | |
+| `await request.formData()` | multipart のボディを読んで `FormData` にする | |
+| `fd.get(名前)` | 文字の項目なら文字列、ファイルなら `File`、無ければ `null` | |
+| `file instanceof File` | ファイルか（文字の項目でないか） | |
+| `file.name`・`file.type`・`file.size` | 客が付けた名前・客が言う種類・バイト数 | `'a.txt'`・`'text/plain'`・`6` |
+| `new Uint8Array(await file.arrayBuffer())` | ファイルの中身をバイトの配列にする | `bytes[0]` → `137`（PNG の最初のバイト `0x89`） |
+
 `formData()` は、ファイルも含めて全部メモリに入れます。上限を小さくして使うか、大きなファイルを扱うなら、少しずつ読んでディスクに書くパッケージ（busboy など。第5部で multer として使います）を使います。
 
 ### 8.2 ファイルの名前と種類を信じない
@@ -515,6 +593,17 @@ $ node samples/multipart-demo.mjs   # ブラウザで http://127.0.0.1:9204/ か
 | 拡張子で種類を決める | `cat.png.html` や、中身と合わない拡張子 | 中身で決めた種類から、拡張子もこちらで付ける |
 
 画像として受け付けるのは PNG・JPEG・GIF・WebP のように、中に JavaScript を書けないものにします。**SVG は画像ですが、中に `<script>` を書けます。** 利用者のアップロードした SVG を、自分のサイトの URL でそのまま配信すると、そのサイトの上で JavaScript が動いてしまいます。受け付けないか、別のドメインから配信します（第10部）。
+
+中身で種類を調べ、保存するときに使うもの（練習問題7）:
+
+| 書き方 | 何をするか | 例 → 結果 |
+| --- | --- | --- |
+| `[0x89, 0x50].every((x, i) => bytes[i] === x)` | 先頭のバイトが全部同じか。`every` は、全部が条件にあえば `true` | |
+| `bytes.subarray(始め, 終わり)` | 一部を取り出す（終わりは含まない） | `bytes.subarray(0, 4)` |
+| `String.fromCharCode(...bytes.subarray(0, 6))` | バイトを、その番号の文字にしてつなぐ（ASCII の文字を比べるとき） | `[71, 73, 70, 56, 57, 97]` → `'GIF89a'` |
+| `await fs.writeFile(パス, bytes, { flag: 'wx' })` | 書く。`wx` は「無いときだけ作る」。同じ名前があれば `EEXIST` で失敗し、上書きしない | |
+| `文字列.replace(/[\u0000-\u001f\u007f]/g, '')` | 制御文字（改行・タブなど、表示しない文字）を全部消す（第11章10.5節） | `'a\u0007b'` → `'ab'` |
+| `[...文字列].slice(0, 100).join('')` | 先頭から 100 文字まで（絵文字も1文字。第18章9節） | |
 
 練習問題7で、この守り方で画像を保存する `saveImage` を作ります。
 

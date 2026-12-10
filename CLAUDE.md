@@ -340,7 +340,7 @@ nodejs/                        ← 教材のルート（このファイルがあ
 
 | 予告した内容 | 予告した場所 | 回収する部・章 |
 | --- | --- | --- |
-| 自作の Router・`createApp`・`compose`・`readForm`・`serveStatic`・`withSession` と Express の対応 | 各章の最後の節、成果物 6節 | 第5部 第23〜24章 ✅ |
+| 自作の Router・`createApp`・`compose`・`readForm`・`serveStatic`・`withSession` と Express の対応 | 各章の最後の節、成果物 7節 | 第5部 第23〜24章 ✅ |
 | 入力の確かめをライブラリで（zod など）、エラーの形をそろえる | 第20章 練習問題3・8、成果物 2.2節 | 第5部 第25章 ✅、第7部 第38章 ✅ |
 | セッションをデータベース・Redis に置く、サーバが複数台 | 第22章 4.3節 | 第6部 第34章 ✅、第10部 第52章・成果物 ✅（成果物は PostgreSQL の `PgSessionStore`） |
 | JSON のファイルの代わりにデータベース、一意制約、同時の書き込み | 成果物 3.3節 | 第6部 第29〜31章 ✅ |

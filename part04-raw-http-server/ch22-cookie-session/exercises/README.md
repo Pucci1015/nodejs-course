@@ -38,17 +38,59 @@
   - `cookieLine('visits', '3', 60)` → `'visits=3; Path=/; Max-Age=60; HttpOnly; SameSite=Lax'`
   - 値は `encodeURIComponent` でエンコードする
 
+| 呼び方 | 戻り値 |
+| --- | --- |
+| `getCookie('a=1; theme=dark', 'theme')` | `'dark'` |
+| `getCookie('a=1', 'theme')`・`getCookie(undefined, 'a')` | `null` |
+| `getCookie('name=%E3%81%82', 'name')` | `'あ'` |
+| `getCookie('p=100%', 'p')` | `'100%'`（戻せないので、そのまま） |
+| `getCookie('sid=1; sid=2', 'sid')` | `'1'`（最初のもの） |
+| `getCookie('xsid=1', 'sid')` | `null` |
+| `getCookie('t=abc==', 't')` | `'abc=='`（最初の `=` で分ける） |
+| `cookieLine('theme', 'ダーク', 60)` | `'theme=%E3%83%80%E3%83%BC%E3%82%AF; Path=/; Max-Age=60; HttpOnly; SameSite=Lax'` |
+
+書く前は、6 個すべてが失敗します。
+
 ```sh
 $ node --test cookie-value.test.mjs
 ℹ pass 6
 ℹ fail 0
 ```
 
-ヒント:
+ヒント1（使うもの）: 本文3節の表（`indexOf`・`slice`・`decodeURIComponent`・`encodeURIComponent`）と `samples/cookie-basic.mjs` の `parseCookies`。例外を受け止める `try { … } catch { … }`（第3部 第11章9.1節）。
 
-- 本文3節の `samples/cookie-basic.mjs` の `parseCookies` と、ほとんど同じ形です。全部をオブジェクトにする代わりに、名前が同じものが見つかったら、すぐ `return` します。
-- `part.indexOf('=')` で最初の `=` の位置を探し、`slice` で名前と値に分けます。値の中に `=` があっても（`t=abc==`）、最初の `=` で分ければ大丈夫です。
-- 例外を受け止めるには `try { … } catch { … }` を使います（第3部 第11章）。
+ヒント2（手順）:
+
+1. `getCookie`: ヘッダが文字列でなければ `null` を返す。
+2. `header.split(';')` で1つずつ回し、`part.indexOf('=')` で最初の `=` を探す。`-1` なら次へ。
+3. `=` の前を `trim()` したものが `name` と**まるごと同じ**でなければ次へ（`xsid` は `sid` ではない）。
+4. 同じなら、`=` の後ろを `trim()` して `decodeURIComponent` で戻し、すぐ `return`。例外なら戻す前の値を `return`。
+5. 最後まで見つからなければ `null`。
+6. `cookieLine`: テンプレート文字列で、表の形どおりに1行を作る。
+
+ヒント3（骨組み）:
+
+```js
+export function getCookie(header, name) {
+  if (typeof header !== 'string') return null;
+  for (const part of header.split(';')) {
+    const i = part.indexOf('=');
+    if (i === -1) continue;
+    if (/* ? 名前の部分 */ !== name) continue;
+    const value = /* ? 値の部分 */;
+    try {
+      return decodeURIComponent(value);
+    } catch {
+      return /* ? */;
+    }
+  }
+  return null;
+}
+
+export function cookieLine(name, value, maxAge) {
+  return `${name}=${/* ? */}; Path=/; Max-Age=${maxAge}; HttpOnly; SameSite=Lax`;
+}
+```
 
 ### 問題2 次の1回だけの知らせ（flash）を入れる・取り出す
 
@@ -67,16 +109,34 @@ session;            // → { userId: 1 }
 ```
 
 ```sh
+# 書く前は 6 個のうち 5 個が失敗します
 $ node --test flash.test.mjs
 ℹ pass 6
 ℹ fail 0
 ```
 
-ヒント:
+ヒント1（使うもの）: 本文7節の表（`delete`・`Array.isArray`・`push`）。
 
-- 「配列か」は `Array.isArray(session.flash)` で確かめます。
-- `delete session.flash` で、オブジェクトからキーを消せます。`session.flash = []` だと、キーは残ります（テストは「キーが無いこと」を確かめます）。
-- Flask の `flash()` と `get_flashed_messages()` も、同じように「たまったものを全部取り出して消す」形です。
+ヒント2（手順）:
+
+1. `addFlash`: `session.flash` が配列でなければ `[]` を入れる。それから `push(message)`。
+2. `takeFlash`: `session.flash` が配列ならそれ、でなければ `[]` を変数に取っておく。
+3. `delete session.flash` でキーを消し、取っておいた配列を返す（`session.flash = []` だとキーが残り、テストが落ちます）。
+
+ヒント3（骨組み）:
+
+```js
+export function addFlash(session, message) {
+  if (!Array.isArray(session.flash)) /* ? */;
+  session.flash.push(message);
+}
+
+export function takeFlash(session) {
+  const messages = /* ? 配列ならそれ、でなければ [] */;
+  delete session.flash;
+  return messages;
+}
+```
 
 ### 問題3 CSRF トークンを作る・持つ・確かめる
 
@@ -88,17 +148,55 @@ $ node --test flash.test.mjs
   - どちらかが文字列でない（無い）ときは `false`
   - 比べるときは `crypto.timingSafeEqual` を使う（本文5節）。長さが違うときは、その前に `false`
 
+| 呼び方 | 戻り値 |
+| --- | --- |
+| `newToken()` | `'T8LjoQo0PBFV7IW0lxZ-pQzwm2KrzZtxEE-cojpBJ14'` のような 43 文字（毎回違う） |
+| `ensureCsrf({})` | 新しいトークン。渡したオブジェクトの `csrf` にも入る |
+| `ensureCsrf({ csrf: 'abc' })` | `'abc'`（作り直さない） |
+| `checkCsrf({ csrf: 'abc' }, 'abc')` | `true` |
+| `checkCsrf({ csrf: 'abc' }, 'abd')`・`(…, 'ab')` | `false` |
+| `checkCsrf({ csrf: 'abc' }, undefined)`・`checkCsrf({}, 'abc')` | `false` |
+
+書く前は、6 個のうち 5 個が失敗します。
+
 ```sh
 $ node --test csrf.test.mjs
 ℹ pass 6
 ℹ fail 0
 ```
 
-ヒント:
+ヒント1（使うもの）: 本文4節の表（`crypto.randomBytes(32).toString('base64url')`）と、本文5節の表（`Buffer.from`・`timingSafeEqual` は長さが違うと例外）。
 
-- `crypto.randomBytes(32).toString('base64url')` です（本文4節の `random-id.mjs`）。
-- `timingSafeEqual` は Buffer を2つ受け取ります。`Buffer.from(文字列)` で Buffer にします。長さの違う Buffer を渡すと例外になるので、先に `length` を比べます（本文5節の `my-sign.mjs` の `unsign`）。
-- サーバでは、フォームを返すときに `ensureCsrf(req.session)` の値を `<input type="hidden" name="csrf" value="…">` に入れ、POST を受け取ったら `checkCsrf(req.session, form.get('csrf'))` が `false` なら 403 を返します。
+ヒント2（手順）:
+
+1. `newToken`: 32 バイトの乱数を base64url にして返す。
+2. `ensureCsrf`: `session.csrf` が無ければ `newToken()` を入れる。最後に `session.csrf` を返す。
+3. `checkCsrf`: `session.csrf` と `sent` のどちらかが文字列でなければ `false`。
+4. 両方を `Buffer.from` で Buffer にし、`length` が違えば `false`。
+5. 同じ長さなら `crypto.timingSafeEqual(a, b)` の結果を返す。
+
+ヒント3（骨組み）:
+
+```js
+export function newToken() {
+  return crypto.randomBytes(/* ? */).toString('base64url');
+}
+
+export function ensureCsrf(session) {
+  if (!session.csrf) session.csrf = /* ? */;
+  return session.csrf;
+}
+
+export function checkCsrf(session, sent) {
+  if (typeof session.csrf !== 'string' || typeof sent !== 'string') return false;
+  const a = Buffer.from(session.csrf);
+  const b = Buffer.from(sent);
+  if (/* ? */) return false;
+  return crypto.timingSafeEqual(a, b);
+}
+```
+
+サーバでは、フォームを返すときに `ensureCsrf(req.session)` の値を `<input type="hidden" name="csrf" value="…">` に入れ、POST を受け取ったら `checkCsrf(req.session, form.get('csrf'))` が `false` なら 403 を返します。
 
 ### 問題4 Cookie と乱数の結果を予想する（調べる問題）
 
@@ -109,6 +207,10 @@ $ node --test csrf.test.mjs
 - 3番: ブラウザが同じ名前の Cookie を2つ送ってくるのは、どんなときか（ヒント: `Path`）
 - 10〜12番: 同じ 32 バイトなのに、長さが違うのはなぜか。Cookie に入れるとき、11番より 12番が向いているのはなぜか
 - 14番: `Math.random()` で作った文字列を、セッション ID に使ってはいけないのはなぜか
+
+ヒント1（使うもの）: `samples/cookie-basic.mjs`、本文3節の表、本文4節の表、本文4.1節の「なぜこの出力になるか」（43 文字・44 文字の理由）。
+
+ヒント2（手順）: 1つずつ、`parseCookies` なら「`;` で分ける → 最初の `=` で分ける → 同じ名前は最初 → `%xx` を戻す」の順に、手で追って結果を書きます。長さの問題は「1文字が何ビットか」（16 進数は 4 ビット、base64 は 6 ビット）で割り算します。
 
 ---
 
@@ -144,11 +246,71 @@ $ node --test csrf.test.mjs
 
 **`clearCookie(name, options)`**: Cookie を消す `Set-Cookie`。値は空、`Max-Age=0` と `Expires=Thu, 01 Jan 1970 00:00:00 GMT`。消すときは、作ったときと同じ `path`・`domain` でないと、ブラウザは別の Cookie だと思って消しません。
 
+例外の種類は表のとおりです（テストは種類だけを確かめます）。メッセージは、模範解答では `Cookie の名前に使えない文字があります: "a b"`、`Max-Age は 0 以上の整数（秒）です: 1.5`、`SameSite=None には Secure が要ります` のようにしています。
+
+| 呼び方 | 結果 |
+| --- | --- |
+| `parseCookies('a=1;b=2;  c=3')` | `{ a: '1', b: '2', c: '3' }` |
+| `parseCookies('a=1; a=2; bad name=3; noequal; t="x%20y"')` | `{ a: '1', t: 'x y' }` |
+| `parseCookies(undefined)`・`parseCookies('')` | `{}` |
+| `serializeCookie('a', 'x y')` | `'a=x%20y; Path=/; HttpOnly; SameSite=Lax'` |
+| `serializeCookie('a', 'x', { maxAge: 0, secure: true, sameSite: 'strict' })` | `'a=x; Max-Age=0; Path=/; HttpOnly; Secure; SameSite=Strict'` |
+| `serializeCookie('a', 'x', { sameSite: null })` | `'a=x; Path=/; HttpOnly'` |
+| `serializeCookie('a', 'x', { maxAge: 1.5 })` | `RangeError` |
+| `serializeCookie('__Host-sid', 'x', { secure: true, path: '/app' })` | `TypeError` |
+| `clearCookie('sid')` | `'sid=; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT; Path=/; HttpOnly; SameSite=Lax'` |
+
+名前が token か（使える文字だけか）は、正規表現（第3部 第11章10節）で調べます。RFC 6265 の token は、英数字と `` !#$%&'*+-.^_`|~ `` の記号です。
+
+3つの関数を、1つずつ作って確かめます。`--test-name-pattern` は、テストの名前が合うものだけを動かします（第2部 第7章）。
+
+| 段階 | 作るもの | 確かめるコマンド | 書く前の失敗 |
+| --- | --- | --- | --- |
+| 5-1 | `parseCookies` | `node --test --test-name-pattern='^parseCookies' cookie.test.mjs` | 5 個のうち 4 個 |
+| 5-2 | `serializeCookie` | `node --test --test-name-pattern='^serializeCookie' cookie.test.mjs` | 5 個すべて |
+| 5-3 | `clearCookie`（`serializeCookie` を呼ぶだけ） | `node --test --test-name-pattern='^clearCookie' cookie.test.mjs` | 1 個 |
+
 ```sh
 $ node --test cookie.test.mjs
 ```
 
 最初は 11 個のうち 10 個が失敗します。すべて通れば完成です。
+
+ヒント1（使うもの）: 本文3節の表、`samples/cookie-basic.mjs`、正規表現の `test`（第3部 第11章10.1節）、`Number.isInteger`（第18章）、`toUTCString`・`getTime`・`isNaN`（第19章6.2節）、`startsWith`・`toLowerCase`。
+
+ヒント2（手順）:
+
+1. 名前の決まりを、正規表現 `` const TOKEN = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/; `` にする（空の名前も合わない）。
+2. `parseCookies`: `cookie-basic.mjs` の形のまま、`!name` の代わりに `!TOKEN.test(name)` で飛ばす。値が2文字以上で `"` で始まり `"` で終われば `slice(1, -1)` で外してから戻す。
+3. `serializeCookie`: 名前を確かめる → `名前=エンコードした値` → `maxAge`（`Number.isInteger` と `>= 0`）→ `expires`（`instanceof Date` と `getTime()` が `NaN` でない）→ `domain`（`/^[A-Za-z0-9.-]+$/`）→ `path`（`/^\/[^;\s]*$/`）→ `HttpOnly` → `Secure` → `SameSite` の順に `s += …` で足す。
+4. `SameSite` は `{ strict: 'Strict', lax: 'Lax', none: 'None' }` の表を `String(sameSite).toLowerCase()` で引く。無ければ `TypeError`。`None` で `secure` が無ければ `TypeError`。
+5. 最後に `__Secure-`・`__Host-` の決まりを確かめる。
+6. `clearCookie`: `serializeCookie(name, '', { maxAge: 0, expires: new Date(0), path, domain, secure, sameSite })`。
+
+ヒント3（骨組み）:
+
+```js
+const SAME_SITE = { strict: 'Strict', lax: 'Lax', none: 'None' };
+
+export function serializeCookie(name, value, { maxAge, expires, domain, path = '/', httpOnly = true, secure = false, sameSite = 'Lax' } = {}) {
+  if (!TOKEN.test(name)) throw new TypeError(`Cookie の名前に使えない文字があります: ${JSON.stringify(name)}`);
+  let s = `${name}=${encodeURIComponent(String(value))}`;
+  if (maxAge !== undefined) {
+    if (/* ? 整数でない、または負 */) throw new RangeError(`Max-Age は 0 以上の整数（秒）です: ${maxAge}`);
+    s += `; Max-Age=${maxAge}`;
+  }
+  // expires・domain・path・HttpOnly・Secure を同じ形で
+  if (sameSite !== undefined && sameSite !== null) {
+    const v = SAME_SITE[/* ? */];
+    if (!v) throw new TypeError(`SameSite は Strict・Lax・None のどれか: ${sameSite}`);
+    if (v === 'None' && !secure) throw new TypeError('SameSite=None には Secure が要ります');
+    s += `; SameSite=${v}`;
+  }
+  if (name.startsWith('__Secure-') && !secure) throw new TypeError(/* ? */);
+  if (name.startsWith('__Host-') && (/* ? 3つの条件 */)) throw new TypeError(/* ? */);
+  return s;
+}
+```
 
 ### 問題6 署名付きの値と、鍵の取り替え
 
@@ -168,11 +330,67 @@ $ node --test cookie.test.mjs
 
 どの関数も、鍵が 32 文字より短ければ `TypeError` を投げます。
 
+| 呼び方（`K1`・`K2` は 32 文字以上の鍵） | 戻り値 |
+| --- | --- |
+| `sign('user=1', K1)` | `'user=1.'` + 43 文字の署名 |
+| `unsign(sign('user=1', K1), K1)` | `'user=1'` |
+| `unsign(sign('user=1', K1), K2)` | `null`（鍵が違う） |
+| `unsign('user=2.' + 署名, K1)`（署名は `user=1` のもの） | `null`（中身が違う） |
+| `unsign('user=1', K1)` | `null`（`.` が無い） |
+| `unsign(sign('a.b', K1), K1)` | `'a.b'`（最後の `.` で分ける） |
+| `sign('x', 'short')` | `TypeError` |
+| `sign('u', [K2, K1])` | `sign('u', K2)` と同じ（最初の鍵） |
+| `unsign(sign('u', K1), [K2, K1])` | `'u'`（前の鍵でも通す） |
+| `signJson({ id: 1 }, K1, { now: () => 1000 })` | `'eyJkIjp7ImlkIjoxfSwiaWF0IjoxMDAwfQ.'` + 署名（`.` の前は `{"d":{"id":1},"iat":1000}` の base64url） |
+| `unsignJson(上, K1, { maxAgeMs: 60000, now: () => 61001 })` | `null`（60001 ミリ秒たった） |
+| `unsignJson(上, K1, { maxAgeMs: 60000, now: () => 61000 })` | `{ id: 1 }` |
+| `unsignJson('ただの文字列', K1)` | `null`（例外にしない） |
+
+| 段階 | 作るもの | 確かめるコマンド | 書く前の失敗 |
+| --- | --- | --- | --- |
+| 6-1 | 鍵1つの `sign`・`unsign` と、鍵の長さ | `node --test --test-name-pattern='^(sign\|unsign\|値の中\|鍵は)' signed.test.mjs` | 7 個のうち 6 個 |
+| 6-2 | 鍵の配列 | `node --test --test-name-pattern='鍵の取り替え' signed.test.mjs` | 1 個 |
+| 6-3 | `signJson`・`unsignJson` | `node --test --test-name-pattern='Json' signed.test.mjs` | 3 個すべて |
+
+`|` は「または」です。6-1 は、名前が `sign`・`unsign`・`値の中`・`鍵は` で始まるテストを動かします（`signJson` で始まるものも入ります。6-3 で通ります）。
+
 ```sh
 $ node --test signed.test.mjs
 ```
 
 最初は 8 個のうち 7 個が失敗します。すべて通れば完成です。`timingSafeEqual` を使っているかは、テストでは確かめられません。自分で読んで確かめてください。
+
+ヒント1（使うもの）: 本文5節の `my-sign.mjs` と、その後ろの表（`createHmac`・`lastIndexOf`・`timingSafeEqual`・base64url と JSON・`[x].flat()`）。
+
+ヒント2（手順）:
+
+1. 鍵を確かめる関数 `checkSecret(secret)` を作る（文字列で 32 文字以上でなければ `TypeError`）。
+2. `sign`: `const [current] = [secrets].flat();` で最初の鍵を取り、確かめてから `値.HMAC` を返す。
+3. `unsign`: `const list = [secrets].flat();` の全部を確かめる。`signed` が文字列でなければ `null`。`lastIndexOf('.')` で分ける（`0` 以下なら `null`）。
+4. `list` の鍵を1つずつ使って署名を計算し、長さが同じで `timingSafeEqual` が `true` なら値を返す。どれも違えば `null`。
+5. `signJson`: `{ d: data, iat: now() }` を `JSON.stringify` → `Buffer.from(…).toString('base64url')` → `sign`。base64url にするのは、JSON の中の `.` で署名の区切りがずれないようにするためです。
+6. `unsignJson`: `unsign` → `null` ならそのまま `null`。`Buffer.from(…, 'base64url').toString('utf8')` を `JSON.parse`（`try` で、例外なら `null`）。`iat` が数でなければ `null`。`maxAgeMs` があり、`now() - iat > maxAgeMs` なら `null`。最後に `d` を返す。
+
+ヒント3（骨組み）:
+
+```js
+const mac = (value, secret) => crypto.createHmac('sha256', secret).update(value).digest('base64url');
+
+export function unsign(signed, secrets) {
+  const list = [secrets].flat();
+  list.forEach(checkSecret);
+  if (typeof signed !== 'string') return null;
+  const i = signed.lastIndexOf('.');
+  if (i <= 0) return null;
+  const value = signed.slice(0, i);
+  const given = Buffer.from(signed.slice(i + 1));
+  for (const secret of list) {
+    const expected = Buffer.from(/* ? */);
+    if (/* ? 長さが同じ */ && crypto.timingSafeEqual(given, expected)) return value;
+  }
+  return null;
+}
+```
 
 ---
 
@@ -204,13 +422,69 @@ $ node --test signed.test.mjs
 - レスポンスのヘッダを書く直前（`res.writeHead` を包む）に保存して、`Set-Cookie` を付ける。属性は `HttpOnly`・`SameSite=Lax`・`Path=/`・`Max-Age`（`ttlMs` を秒にしたもの）。`Cache-Control: no-store` も付ける
 - 中身が空で、ID も無いセッションは保存せず、Cookie も送らない（ページを見に来ただけの客ごとに保存しないため）
 
-ヒント: `res.end()` だけを呼んだときも、Node.js は中で `res.writeHead()` を呼びます（Node 26 で確かめた）。
+| 段階 | 作るもの | 確かめるコマンド | 書く前の失敗 |
+| --- | --- | --- | --- |
+| 7-1 | `newSessionId` | `node --test --test-name-pattern='^newSessionId' session.test.mjs` | 1 個 |
+| 7-2 | `SessionStore`（中身と期限を `{ data, expires }` で持つ） | `node --test --test-name-pattern='^SessionStore' session.test.mjs` | 4 個のうち 3 個 |
+| 7-3 | `withSession` | `node --test --test-name-pattern='^withSession' session.test.mjs` | 6 個すべて |
+
+`withSession` が送る `Set-Cookie` の例（`ttlMs` が 30 分のとき）: `sid=（43 文字）; Max-Age=1800; Path=/; HttpOnly; SameSite=Lax`。ログアウトでは `clearCookie('sid')` の行を送ります。
 
 ```sh
 $ node --test session.test.mjs
 ```
 
 最初は 11 個のうち 10 個が失敗します。すべて通れば完成です。
+
+ヒント1（使うもの）: 本文4節の `my-session.mjs`（`Map`）、本文4.2節（期限）、本文4.4節の `hook-writehead.mjs` と表（`writeHead` を包む・`getHeader`・`Object.keys(…).length`）、問題5の `serializeCookie`・`clearCookie`。クラスの `#` の付いたフィールドは第3部 第11章5.2節です。
+
+ヒント2（手順）:
+
+1. 7-1: `newSessionId` を `randomBytes(32)` の base64url にする。
+2. 7-2: `Map` には `{ data, expires: now() + ttlMs }` を入れる。`get` は、無ければ `null`、`expires <= now()` なら消して `null`、それ以外は `data`。`set` は期限を延ばして入れ直す。`regenerate` は `destroy(oldId)` してから `create(data)`。`prune` は `for (const [id, entry] of map)` で切れたものを消して数える。
+3. 7-3: Cookie の ID を読み、`store.get` で中身があるときだけ `id` にする（無い ID は使わない）。`req.session` は中身か `{}`。
+4. `req.regenerateSession`: `id` があれば `store.destroy(id)`、`id = null`、`req.session = {}`。`req.destroySession` も同じで、「消した」印を立てる。
+5. `res.writeHead` を包む。中で: 中身が空で `id` も無いなら保存しない（消した印があり、Cookie が来ていたなら `clearCookie` を送る）。そうでなければ `id` があれば `store.set`、無ければ `id = store.create(req.session)`。`serializeCookie` で Cookie を作り、`Cache-Control: no-store` を付ける。
+6. ハンドラが先に入れた `Set-Cookie` を消さないように、`getHeader('Set-Cookie')` と合わせた配列で `setHeader` する。最後に、もとの `writeHead` を呼ぶ。
+
+ヒント3（骨組み）:
+
+```js
+export function withSession(handler, store, { cookieName = 'sid', secure = false } = {}) {
+  return (req, res) => {
+    const cookieId = parseCookies(req.headers.cookie)[cookieName];
+    const existing = cookieId ? store.get(cookieId) : null;
+    let id = existing ? cookieId : null;
+    let destroyed = false;
+    req.session = existing ?? {};
+    req.regenerateSession = () => { /* ? */ };
+    req.destroySession = () => { /* ? destroyed = true も */ };
+
+    const writeHead = res.writeHead;
+    res.writeHead = function (...args) {
+      res.writeHead = writeHead;
+      const cookies = [];
+      const empty = Object.keys(req.session).length === 0;
+      if (empty && !id) {
+        if (destroyed && cookieId) cookies.push(clearCookie(cookieName, { secure }));
+      } else {
+        if (id) store.set(id, req.session);
+        else id = /* ? */;
+        cookies.push(serializeCookie(cookieName, id, { maxAge: Math.ceil(store.ttlMs / 1000), httpOnly: true, secure, sameSite: 'Lax' }));
+        this.setHeader('Cache-Control', 'no-store');
+      }
+      if (cookies.length) {
+        const prev = this.getHeader('Set-Cookie');
+        this.setHeader('Set-Cookie', [...(prev === undefined ? [] : [prev].flat()), ...cookies]);
+      }
+      return writeHead.apply(this, args);
+    };
+    return handler(req, res);
+  };
+}
+```
+
+`store.ttlMs` を読めるように、`SessionStore` に `get ttlMs() { return this.#ttlMs; }` を足します（ひな形のように `this.ttlMs` に入れてあるなら、そのままで読めます）。
 
 ### 問題8 ログインのあるサイトの、セッションのバグを直す
 
@@ -219,6 +493,23 @@ $ node --test session.test.mjs
 ```sh
 $ bash check-login.sh
 ```
+
+確認スクリプトが確かめること（直す前に `[NG]` になるものに ✗）と、直すときに使う部品です。
+
+| 番号 | 確かめること | 直す前 | 使う部品 |
+| --- | --- | --- | --- |
+| 1・2 | ID は 43 文字の base64url、客ごとに別 | ✗・○ | 本文4.1節、問題7の `newSessionId` |
+| 3・4 | Cookie に `HttpOnly`・`SameSite=Lax` | ✗・✗ | 問題5の `serializeCookie` |
+| 5 | 知らない ID（`my-own-made-up-id`）は使わない | ✗ | 問題7の `withSession` |
+| 6・17 | CSRF トークンの無いログイン・ログアウトは 403 | ✗・✗ | 問題3の `ensureCsrf`・`checkCsrf` |
+| 7・8・10 | 失敗は 303 で `/login`、知らせは「ユーザー名かパスワードが違います」、無いユーザーでも同じ | ○・✗・✗ | 本文6.4節 |
+| 9 | 知らせは1回だけ | ✗ | 問題2の `addFlash`・`takeFlash` |
+| 11〜13 | 正しければ 303 で `/`、ID が変わる、新しい ID で `/me` は 200 | ○・✗・○ | `req.regenerateSession()`（本文6.2節） |
+| 14 | `/me` に `Cache-Control: no-store` | ✗ | `withSession` |
+| 15・16 | ログイン前の ID・Cookie 無しでは 401 | ✗・○ | 古い ID を消す（`regenerate`） |
+| 18・19 | ログアウトは 303 で `/login`、その ID はもう使えない | ○・✗ | `req.destroySession()`（本文6.3節） |
+| 20・21 | 期限の前は 200、最後に使ってから 1.5 秒で 401 | ○・✗ | `SessionStore` の `ttlMs` |
+| 22 | サーバが動いている | ○ | |
 
 | メソッドとパス | すること |
 | --- | --- |
@@ -231,3 +522,43 @@ $ bash check-login.sh
 ユーザーは `alice` / `dev-only-password` と `bob` / `another-dev-password` です（この練習用のもの）。確認スクリプトは、期限を確かめるため、環境変数 `SESSION_TTL_MS=1500`（1.5 秒）でサーバを起動します。
 
 直し方は自由です。問題5〜7の関数と、第17〜21章の部品を使って書き直してもかまいません（模範解答はそうしています）。パスワードも、本文6.1節のとおりハッシュで持つようにしてください（確認スクリプトでは確かめられません）。
+
+ヒント1（使うもの）: 上の「確認スクリプトが確かめること」の表の「使う部品」の列。問題5〜7の自分の解答（か `../solutions/` の `cookie.mjs`・`session.mjs`・`csrf.mjs`・`flash.mjs`）、第17章の `createApp`・`HttpError`、第18章の `Router`、第20章の `readForm`、第21章の `html` タグ。
+
+ヒント2（手順）:
+
+1. まず `bash check-login.sh` で、どの番号が `[NG]` かを見る。
+2. 自作の `parseCookies`・`sessions`・`nextId` をやめ、`const store = new SessionStore({ ttlMs: TTL_MS })` と `withSession(handler, store)` に置き換える（1〜5・14・20・21 が直る）。
+3. `GET /login` で `ensureCsrf(req.session)` をフォームに入れ、`POST /login`・`POST /logout` の最初で `checkCsrf` が `false` なら 403（6・17）。
+4. ログインの失敗は、ユーザーがいてもいなくても `addFlash(req.session, 'ユーザー名かパスワードが違います')` して 303。`GET /login` で `takeFlash` して表示する（8〜10）。
+5. 成功したら `req.regenerateSession()` してから `req.session.user = name`、303 で `/`（12・15）。
+6. ログアウトは `req.destroySession()` してから 303 で `/login`（19）。
+7. パスワードを本文6.1節のとおり scrypt のハッシュにする（`samples/login-demo.mjs` が見本）。
+
+ヒント3（骨組み）:
+
+```js
+const store = new SessionStore({ ttlMs: TTL_MS });
+
+async function handler(req, res) {
+  const url = new URL(req.url, 'http://x');
+  if (req.method === 'POST' && url.pathname === '/login') {
+    const form = await readForm(req);
+    if (!checkCsrf(req.session, form.get('csrf'))) return sendText(res, 403, 'フォームが古いか、別のページから送られました');
+    const name = form.get('name') ?? '';
+    if (!(await verifyPassword(name, form.get('password') ?? ''))) {
+      addFlash(req.session, /* ? */);
+      return redirect(res, '/login', 303);
+    }
+    req.regenerateSession();
+    req.session.user = name;
+    return redirect(res, '/', 303);
+  }
+  // GET /・GET /login・POST /logout・GET /me も同じように
+}
+
+http.createServer(withSession(handler, store)).listen(PORT, '127.0.0.1');
+```
+
+`sendText`・`redirect` は第17章の `solutions/send.mjs`、`verifyPassword` は `login-demo.mjs` の形で自分で書きます。
+
