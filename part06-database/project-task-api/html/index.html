@@ -136,6 +136,7 @@ RETURNING key</pre>
 <p>1行返れば自分のもの、返らなければ、もうだれかのものです（<code>SELECT</code> で読んで、第5部と同じく 422・409・送り直しを決めます）。データベースの store のメソッドは <code>async</code> になるので、ミドルウェアも <code>await</code> で呼ぶように変えます。期限の切れたものは、ときどき <code>DELETE … WHERE expires_at &lt;= now()</code> で消します。</p>
 <div class="fig stepper" id="idem-fig">
   <div class="fig-title"><span>2台のサーバに、同じ冪等キーが同時に来たら</span><span class="steps"></span></div>
+  <details class="lab-guide"><summary>使い方と、表示の読み方</summary><div class="inner"><p><b>使い方</b>: 上の番号のボタンで、その段階まで進めます。「▶ 順に再生」で1から順に進み、下に段階ごとの説明が出ます。</p><p><b>表示の読み方</b>: 3つの列は、サーバ A・PostgreSQL の表・サーバ B で、同じ番号の箱が同じ時に起きたことです。赤は「第5部の get → set のままだと起きる困ったこと」、緑は「1つの SQL にしたときの正しい動き」です。真ん中の列は、その時点の表 <code>idempotency_keys</code> の中身（<code>running</code> は「動かし中」、<code>done</code> は「応答を覚えた」）です。</p><p><b>試してほしい例</b>: 2〜3 で、A と B の両方が「無い」と読んでしまう（赤）ことを見てから、4〜5 で、INSERT が A には1行・B には0行を返し、B が 409 になることを確かめてください。これが 3.7節の段階4・テスト 29 です。</p></div></details>
   <div class="lanes">
     <div class="lane"><div class="lane-h">サーバ A</div>
       <span class="ev c" data-s="1">POST /api/tasks、Idempotency-Key: k1</span>
@@ -169,6 +170,120 @@ RETURNING key</pre>
   → createPgTaskRepo・createPgIdempotencyStore → hub → service → app → listen
 SIGTERM → … → server.close → pool.end()</pre>
 <ul><li><code>pool.on(&#x27;error&#x27;, …)</code> を付けます。使っていない接続が、データベースの再起動などで切れたときのエラーで、受け取らないとプロセスが落ちます。</li><li>ログに URL を書くときは、<code>url.replace(/:[^:@/]*@/, &#x27;:***@&#x27;)</code> でパスワードを隠します。</li></ul>
+<h3 id="s3-7">3.7 段階ごとの仕様とヒント</h3>
+<p>4節の完成例のテスト（30 個）は、名前の頭に番号が付いています。3.2節の順番に合わせて、段階ごとに <code>--test-name-pattern</code> で選んで確かめられます。テストを <code>test/</code> にコピーした後（4節）、<code>~/dev/task-api</code> で次のように打ちます。</p>
+<pre class="code sh">$ node --test --test-name-pattern=&#x27;^(6|1[01]|27)\.&#x27; test/api.test.mjs    # 段階2</pre>
+<p>テストは1つのサーバを続けて使うので、前のテストで作ったタスクを後のテストが使うことがあります（テスト 15 は「タスクが7個以上ある」、テスト 16 は「作業中と終わったタスクがある」ことを前提にします）。そのため段階3は、前のテストと一緒に動かす形にしてあります。下の表の数だけ通ることを、完成例で確かめました。</p>
+<div class="tbl"><table><tr><th>段階</th><th>作るもの（3.2節の番号）</th><th>確かめるテストの名前（<code>--test-name-pattern</code>）</th><th>数</th></tr><tr><td>1</td><td>表・プール・マイグレーション・データの層の取り替え（1〜4）</td><td><code>&#x27;^([1-57-9]|1[23])\.&#x27;</code> と <code>&#x27;^(1[89]|2[0-3])\.&#x27;</code></td><td>10 と 6</td></tr><tr><td>2</td><td>目的ごとの問い合わせ（5、3.3節）</td><td><code>&#x27;^(6|1[01]|27)\.&#x27;</code></td><td>4</td></tr><tr><td>3</td><td>一覧を1つの SQL に（6、3.4節）</td><td><code>&#x27;^([2-9]|1[0-6])\.&#x27;</code></td><td>15</td></tr><tr><td>4</td><td>冪等キーを表に（7、3.5節）</td><td><code>&#x27;^(17|29)\.&#x27;</code></td><td>2</td></tr><tr><td>5</td><td>止め方・つなげないとき・同時の書き換え（8、3.6節）</td><td><code>&#x27;^(2[4-68]|30)\.&#x27;</code></td><td>5</td></tr></table></div>
+<h4>段階1 表・プール・マイグレーション・データの層の取り替え</h4>
+<div class="tbl"><table><tr><th>確かめること</th><th>期待</th></tr><tr><td><code>npm run migrate</code>（1回目）</td><td><code>動かしました: 001_create_tasks.sql, 002_create_idempotency_keys.sql</code></td></tr><tr><td><code>npm run migrate</code>（2回目）</td><td><code>もう最新です</code></td></tr><tr><td>psql の <code>\dt</code></td><td><code>tasks</code>・<code>idempotency_keys</code>・<code>schema_migrations</code> の3つの表</td></tr><tr><td><code>due_date</code> を読む</td><td><code>&#x27;2026-11-12&#x27;</code> の文字列（Date ではない。第32章 4.2節）</td></tr><tr><td><code>created_at</code> などを返す</td><td>第5部と同じ ISO 8601 の文字列（<code>toISOString()</code>）</td></tr><tr><td>テスト 1〜5・7〜9・12・13 と 18〜23</td><td>すべて通る（第5部から動きは変わらない）</td></tr></table></div>
+<p><code>createPgTaskRepo(db)</code> の形（第5部の <code>memory-tasks.mjs</code> と同じ名前のメソッド）:</p>
+<div class="tbl"><table><tr><th>メソッド</th><th>何をするか</th><th>戻り値</th></tr><tr><td><code>get(id)</code></td><td>1件を読む</td><td>タスク。無ければ <code>null</code></td></tr><tr><td><code>insert(fields)</code></td><td>1件を足す（<code>id</code> はデータベースが付ける）</td><td>足したタスク</td></tr><tr><td><code>update(id, fields, { expectedVersion })</code></td><td><code>expectedVersion</code> があれば、版が同じときだけ変える</td><td>変えたタスク。版が違う・無いなら <code>null</code></td></tr><tr><td><code>remove(id, { expectedVersion })</code></td><td>消す</td><td>消せたら <code>true</code></td></tr></table></div>
+<details class="hint"><summary>ヒント1（使うもの）</summary><div class="inner"><p>第32章 8.1節のマイグレーションの SQL と 8.2節の <code>pg-task-repo.mjs</code>、第32章 練習問題8の <code>safe-migrate.mjs</code>（<code>src/db/migrate.mjs</code> にコピー）、第32章 4.2節の <code>setTypeParser</code>、第31章 2節の行とタスクの変換（<code>toTask</code>）。</p></div></details>
+<details class="hint"><summary>ヒント2（手順）</summary><div class="inner"><ol><li><code>migrations/001_create_tasks.sql</code> に表 <code>tasks</code> を書く。列は <code>id</code>（<code>GENERATED ALWAYS AS IDENTITY</code>）・<code>title</code>・<code>status</code>・<code>due_date</code>（<code>date</code>）・<code>created_at</code>・<code>updated_at</code>・<code>completed_at</code>（<code>timestamptz</code>）・<code>version</code>。<code>CHECK</code> に名前を付け、部分ユニークインデックス <code>tasks_open_title</code> も作る。<code>002_create_idempotency_keys.sql</code> は 3.5節の列（<code>key</code> が主キー、<code>fingerprint</code>・<code>status</code>・<code>response</code>（<code>jsonb</code>）・<code>expires_at</code>）</li><li><code>src/db/pool.mjs</code> に <code>createPool({ url, schema, max })</code> を書く。<code>schema</code> があれば <code>options: &#x27;-c search_path=&#x27; + schema</code>（4節のテストが使う）</li><li><code>src/db/migrate.mjs</code> を書き、<code>npm run migrate</code> を2回打って、上の表の出力になるか確かめる</li><li><code>pg-tasks.mjs</code> に、上の表の4つと、今まで通りの一覧（いったん <code>SELECT * FROM tasks ORDER BY id</code> で全部を読む <code>list()</code>）を書き、<code>server.mjs</code> で <code>createMemoryTaskRepo()</code> を取り替える</li><li>段階1のテストを動かす</li></ol></div></details>
+<details class="hint"><summary>ヒント3（骨組み）</summary><div class="inner"><pre class="code js">// src/repositories/pg-tasks.mjs
+const iso = (d) =&gt; (d === null ? null : d.toISOString());
+function toTask(row) {
+  if (!row) return null;
+  return { id: row.id, title: row.title, status: row.status, dueDate: row.due_date, createdAt: iso(row.created_at), /* ? updatedAt・completedAt・version */ };
+}
+
+export function createPgTaskRepo(db) {
+  return {
+    async get(id) {
+      return toTask((await db.query(&#x27;SELECT * FROM tasks WHERE id = $1&#x27;, [id])).rows[0]);
+    },
+    async update(id, fields, { expectedVersion } = {}) {
+      // SET の列は、自分で書いた表（{ title: &#x27;title&#x27;, dueDate: &#x27;due_date&#x27;, … }）から選ぶ（第31章 練習問題2）
+      let sql = `UPDATE tasks SET /* ? 列 = $1, … */ WHERE id = $n`;
+      if (expectedVersion !== undefined) sql += &#x27; AND version = $m&#x27;; // 版が違えば 0 行 → null
+      const { rows } = await db.query(`${sql} RETURNING *`, /* ? 値の配列 */);
+      return toTask(rows[0]);
+    },
+    /* ? list・insert・remove */
+  };
+}</pre></div></details>
+<h4>段階2 目的ごとの問い合わせ</h4>
+<div class="tbl"><table><tr><th>確かめること</th><th>期待</th></tr><tr><td><code>repo.findOpenByTitle(&#x27;牛乳&#x27;)</code>（終わっていない「牛乳」がある）</td><td>そのタスク</td></tr><tr><td><code>repo.findOpenByTitle(&#x27;牛乳&#x27;, 3)</code>（あるのは id 3 だけ）</td><td><code>null</code>（自分自身は数えない。題名を変えずに PATCH したとき）</td></tr><tr><td><code>repo.countByStatus(&#x27;doing&#x27;)</code>（作業中が2つ）</td><td><code>2</code>（数。文字列ではない）</td></tr><tr><td>同じ題名の POST が5つ同時（テスト 27）</td><td>201 が1つ、409 が4つ</td></tr></table></div>
+<details class="hint"><summary>ヒント1（使うもの）</summary><div class="inner"><p>3.3節の表、第32章 7節のエラーコード（23505 と <code>err.constraint</code>）、第31章 6節の「データベースのエラーをサービスの言葉に」。</p></div></details>
+<details class="hint"><summary>ヒント2（手順）</summary><div class="inner"><ol><li><code>findOpenByTitle(title, exceptId = null)</code> を書く。<code>id IS DISTINCT FROM $2</code> は「<code>$2</code> が <code>null</code> でも正しく比べる <code>&lt;&gt;</code>」です（<code>id &lt;&gt; NULL</code> は、いつも真にならない）</li><li><code>countByStatus(status)</code> を書く。<code>count(*)</code> は <code>pg</code> では文字列で来るので、SQL で <code>::int</code> にする（第32章 4.1節）</li><li>サービスの <code>(await repo.list()).some(…)</code>・<code>.filter(…).length</code> を、この2つに取り替える</li><li><code>insert</code>・<code>update</code> で 23505 かつ <code>err.constraint === &#x27;tasks_open_title&#x27;</code> なら <code>ConflictError</code> を投げる（ルートが 409 にする）</li></ol></div></details>
+<details class="hint"><summary>ヒント3（骨組み）</summary><div class="inner"><pre class="code js">async findOpenByTitle(title, exceptId = null) {
+  const { rows } = await db.query(
+    &quot;SELECT * FROM tasks WHERE status &lt;&gt; &#x27;done&#x27; AND title = $1 AND id IS DISTINCT FROM $2 LIMIT 1&quot;,
+    [title, exceptId],
+  );
+  return toTask(rows[0]);
+},
+async countByStatus(status) {
+  const { rows } = await db.query(/* ? count(*)::int AS n */, [status]);
+  return rows[0].n;
+},
+
+function rethrow(err) {
+  if (err.code === &#x27;23505&#x27; &amp;&amp; err.constraint === /* ? */) {
+    throw new ConflictError(&#x27;同じ題名の、終わっていないタスクがあります&#x27;, { cause: err });
+  }
+  throw err;
+}</pre></div></details>
+<h4>段階3 一覧を1つの SQL に</h4>
+<p><code>repo.listPage(q)</code> の引数と戻り値:</p>
+<div class="tbl"><table><tr><th>名前</th><th>型</th><th>意味</th></tr><tr><td><code>q.statuses</code></td><td>文字列の配列か <code>undefined</code></td><td><code>?status=todo,doing</code></td></tr><tr><td><code>q.dueBefore</code></td><td><code>&#x27;YYYY-MM-DD&#x27;</code> か <code>undefined</code></td><td><code>?due_before=</code></td></tr><tr><td><code>q.sort</code></td><td><code>&#x27;createdAt&#x27;</code>・<code>&#x27;-createdAt&#x27;</code>・<code>&#x27;dueDate&#x27;</code>・<code>&#x27;-dueDate&#x27;</code>・<code>&#x27;title&#x27;</code>・<code>&#x27;-title&#x27;</code></td><td>並べ方。<code>-</code> は大きい順</td></tr><tr><td><code>q.limit</code></td><td>数</td><td>1ページの数</td></tr><tr><td><code>q.after</code></td><td><code>{ v, id }</code> か <code>undefined</code></td><td>カーソルの中身（前のページの最後の、並べる列の値と id）</td></tr><tr><td>戻り値</td><td><code>{ items, hasMore }</code></td><td><code>limit + 1</code> 件読んで、あふれたら <code>hasMore: true</code></td></tr></table></div>
+<p>締め切りで並べるときのカーソルの条件（<code>NULL</code> は小さい順では最後、大きい順では最初）:</p>
+<div class="tbl"><table><tr><th>並べ方</th><th>前のページの最後の値</th><th>次のページの条件</th></tr><tr><td>小さい順</td><td>値がある（<code>v</code>）</td><td><code>due_date &gt; v OR (due_date = v AND id &gt; after.id) OR due_date IS NULL</code></td></tr><tr><td>小さい順</td><td><code>NULL</code></td><td><code>due_date IS NULL AND id &gt; after.id</code></td></tr><tr><td>大きい順</td><td>値がある（<code>v</code>）</td><td><code>due_date &lt; v OR (due_date = v AND id &lt; after.id)</code></td></tr><tr><td>大きい順</td><td><code>NULL</code></td><td><code>(due_date IS NULL AND id &lt; after.id) OR due_date IS NOT NULL</code></td></tr></table></div>
+<details class="hint"><summary>ヒント1（使うもの）</summary><div class="inner"><p>3.4節の SQL、第30章 6節のキーセット（<code>limit + 1</code>）、第31章 練習問題2の「列は表から選ぶ」、<code>status = ANY($1::text[])</code>。</p></div></details>
+<details class="hint"><summary>ヒント2（手順）</summary><div class="inner"><ol><li>並べ方の表 <code>{ createdAt: &#x27;created_at&#x27;, dueDate: &#x27;due_date&#x27;, title: &#x27;title COLLATE &quot;C&quot;&#x27; }</code> を作り、<code>sort</code> の頭の <code>-</code> を外して引く。表に無ければ例外</li><li>値を配列に足して <code>$n</code> を返す小さな関数 <code>$(v)</code> を作り、<code>WHERE</code> の条件を配列 <code>where</code> に足していく</li><li><code>after</code> があれば、上の表の条件を足す（<code>createdAt</code>・<code>title</code> には <code>NULL</code> が無いので、「値がある」の行だけが使われる）</li><li><code>ORDER BY 列 ASC, id ASC</code>（大きい順なら両方 <code>DESC</code>）、<code>LIMIT $(limit + 1)</code></li><li>ルートは <code>repo.listPage</code> の結果から、最後のタスクで <code>nextCursor</code> を作る（<code>lib/cursor.mjs</code> の <code>encodeCursor</code>）</li></ol></div></details>
+<details class="hint"><summary>ヒント3（骨組み）</summary><div class="inner"><pre class="code js">async listPage({ statuses, dueBefore, sort, limit, after }) {
+  const desc = sort.startsWith(&#x27;-&#x27;);
+  const col = SORT_COLUMNS[desc ? sort.slice(1) : sort];
+  const values = [];
+  const $ = (v) =&gt; {
+    values.push(v);
+    return `$${values.length}`;
+  };
+  const where = [];
+  if (statuses &amp;&amp; statuses.length &gt; 0) where.push(`status = ANY(${$(statuses)}::text[])`);
+  if (dueBefore !== undefined) where.push(/* ? */);
+  if (after !== undefined) {
+    /* ? 上の表の4通り */
+  }
+  const dir = desc ? &#x27;DESC&#x27; : &#x27;ASC&#x27;;
+  const sql = `SELECT * FROM tasks ${where.length &gt; 0 ? `WHERE ${where.join(&#x27; AND &#x27;)}` : &#x27;&#x27;} ORDER BY ${col} ${dir}, id ${dir} LIMIT ${$(limit + 1)}`;
+  const { rows } = await db.query(sql, values);
+  return { items: rows.slice(0, limit).map(toTask), hasMore: /* ? */ };
+},</pre></div></details>
+<h4>段階4 冪等キーを表に</h4>
+<p><code>createPgIdempotencyStore(db)</code> の形（第5部のメモリの store と同じ役目。どれも <code>async</code>）:</p>
+<div class="tbl"><table><tr><th>メソッド</th><th>何をするか</th><th>戻り値</th></tr><tr><td><code>claim(key, fingerprint)</code></td><td>無ければ <code>running</code> で入れて自分のものにする</td><td>自分のものにできたら <code>null</code>。あれば覚えているもの <code>{ fingerprint, status, response }</code></td></tr><tr><td><code>complete(key, response)</code></td><td>応答を覚えて <code>done</code> にする</td><td>なし</td></tr><tr><td><code>delete(key)</code></td><td>消す（処理が失敗したとき）</td><td>なし</td></tr><tr><td><code>purgeExpired()</code></td><td>期限の切れたものをまとめて消す</td><td>消した数</td></tr></table></div>
+<div class="tbl"><table><tr><th>確かめること</th><th>期待</th></tr><tr><td>同じキーの POST を2回（テスト 17）</td><td>2回目は1回目と同じ 201 の応答。タスクは1つ</td></tr><tr><td>2台のサーバに、同じキーの POST が同時に（テスト 29）</td><td>できるタスクは1つ</td></tr></table></div>
+<details class="hint"><summary>ヒント1（使うもの）</summary><div class="inner"><p>3.5節の <code>INSERT … ON CONFLICT DO NOTHING RETURNING</code>、第30章 7節の冪等キー、第5部の <code>middleware/idempotency.mjs</code>。</p></div></details>
+<details class="hint"><summary>ヒント2（手順）</summary><div class="inner"><ol><li><code>claim</code> で、まず期限の切れた同じキーを消す（<code>DELETE … WHERE key = $1 AND expires_at &lt;= now()</code>）</li><li><code>INSERT … ON CONFLICT (key) DO NOTHING RETURNING key</code> を動かし、1行返れば <code>null</code> を返す</li><li>返らなければ <code>SELECT fingerprint, status, response …</code> で読んで返す</li><li>ミドルウェアの <code>store.get</code> と <code>store.set</code> の2回を、<code>await store.claim(key, fingerprint)</code> の1回に替える。ほかの store の呼び出しにも <code>await</code> を付ける</li><li><code>response</code> は <code>jsonb</code> の列なので、入れるときは <code>JSON.stringify(response)</code>、読むと（<code>pg</code> が）オブジェクトに戻す</li></ol></div></details>
+<details class="hint"><summary>ヒント3（骨組み）</summary><div class="inner"><pre class="code js">async claim(key, fingerprint) {
+  await db.query(&#x27;DELETE FROM idempotency_keys WHERE key = $1 AND expires_at &lt;= now()&#x27;, [key]);
+  const inserted = await db.query(
+    `INSERT INTO idempotency_keys (key, fingerprint, status, expires_at)
+     VALUES ($1, $2, &#x27;running&#x27;, now() + interval &#x27;24 hours&#x27;)
+     ON CONFLICT (key) DO NOTHING
+     RETURNING key`,
+    [key, fingerprint],
+  );
+  if (inserted.rowCount === 1) return null; // 自分のもの
+  const { rows } = await db.query(/* ? */, [key]);
+  return rows[0];
+},</pre></div></details>
+<h4>段階5 止め方・つなげないとき・同時の書き換え</h4>
+<div class="tbl"><table><tr><th>確かめること</th><th>期待</th></tr><tr><td>同じ <code>ETag</code> で PATCH が3つ同時（テスト 26）</td><td>200 が1つ、412 が2つ。<code>version</code> は 2</td></tr><tr><td>サーバを止めて起動し直す（テスト 28）</td><td>タスクも冪等キーも残っている</td></tr><tr><td><code>DATABASE_URL=postgres://app:秘密@127.0.0.1:1/taskapi</code> で起動（テスト 30）</td><td>終了コード 1。ログに <code>app:***@127.0.0.1:1</code> は出るが、<code>秘密</code> は出ない</td></tr><tr><td>SIGTERM（テスト 24）</td><td>SSE に <code>shutdown</code> を送り、<code>pool.end()</code> してから終了コード 0</td></tr></table></div>
+<details class="hint"><summary>ヒント1（使うもの）</summary><div class="inner"><p>3.6節の順番、第26章の止め方、<code>redactUrl</code>（<code>url.replace(/:[^:@/]*@/, &#x27;:***@&#x27;)</code>）、第32章 5節の <code>pool.end()</code>。</p></div></details>
+<details class="hint"><summary>ヒント2（手順）</summary><div class="inner"><ol><li>テスト 26 は、段階1の <code>update</code> の <code>AND version = $m</code> が正しければ通る（データベースが1つずつ版を比べる）</li><li><code>server.mjs</code> で <code>migrate(pool)</code> を <code>try</code> で囲み、失敗したら <code>logger.fatal({ err, database: redactUrl(url) }, …)</code> → <code>await pool.end()</code> → <code>process.exit(1)</code></li><li><code>pool.on(&#x27;error&#x27;, …)</code> を付ける</li><li><code>server.close</code> の後で <code>await pool.end()</code> する</li></ol></div></details>
+<details class="hint"><summary>ヒント3（骨組み）</summary><div class="inner"><pre class="code js">// src/server.mjs
+const pool = createPool({ url: config.databaseUrl, schema: config.databaseSchema, max: config.databasePoolMax });
+pool.on(&#x27;error&#x27;, (err) =&gt; logger.error({ err }, &#x27;データベースの接続が切れました&#x27;));
+try {
+  await migrate(pool);
+} catch (err) {
+  logger.fatal({ err, database: /* ? */ }, &#x27;データベースを準備できませんでした&#x27;);
+  await pool.end();
+  process.exit(1);
+}</pre></div></details>
 <h2 id="s4" data-toc="4. 確かめ方">4. 確かめ方</h2>
 <p>完成例のテストをコピーして、自分の API に対して動かします。テストは、サーバを起動するたびに、データベース <code>taskapi</code> の中に新しいスキーマを作り、<code>DATABASE_SCHEMA</code> で渡します。自分のサーバは、<code>DATABASE_SCHEMA</code> を受け取って、プールの <code>options: &#x27;-c search_path=スキーマ&#x27;</code> に渡し、起動のときにマイグレーションを動かせば、テストのたびに空の表から始まります（第32章の練習問題のテストと同じ仕組みです）。</p>
 <pre class="code sh">$ cp ~/dev/part06/project-task-api/solutions/test/api.test.mjs test/

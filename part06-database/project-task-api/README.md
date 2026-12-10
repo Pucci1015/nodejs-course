@@ -208,6 +208,255 @@ SIGTERM → … → server.close → pool.end()
 - `pool.on('error', …)` を付けます。使っていない接続が、データベースの再起動などで切れたときのエラーで、受け取らないとプロセスが落ちます。
 - ログに URL を書くときは、`url.replace(/:[^:@/]*@/, ':***@')` でパスワードを隠します。
 
+### 3.7 段階ごとの仕様とヒント
+
+4節の完成例のテスト（30 個）は、名前の頭に番号が付いています。3.2節の順番に合わせて、段階ごとに `--test-name-pattern` で選んで確かめられます。テストを `test/` にコピーした後（4節）、`~/dev/task-api` で次のように打ちます。
+
+```sh
+$ node --test --test-name-pattern='^(6|1[01]|27)\.' test/api.test.mjs    # 段階2
+```
+
+テストは1つのサーバを続けて使うので、前のテストで作ったタスクを後のテストが使うことがあります（テスト 15 は「タスクが7個以上ある」、テスト 16 は「作業中と終わったタスクがある」ことを前提にします）。そのため段階3は、前のテストと一緒に動かす形にしてあります。下の表の数だけ通ることを、完成例で確かめました。
+
+| 段階 | 作るもの（3.2節の番号） | 確かめるテストの名前（`--test-name-pattern`） | 数 |
+| --- | --- | --- | --- |
+| 1 | 表・プール・マイグレーション・データの層の取り替え（1〜4） | `'^([1-57-9]\|1[23])\.'` と `'^(1[89]\|2[0-3])\.'` | 10 と 6 |
+| 2 | 目的ごとの問い合わせ（5、3.3節） | `'^(6\|1[01]\|27)\.'` | 4 |
+| 3 | 一覧を1つの SQL に（6、3.4節） | `'^([2-9]\|1[0-6])\.'` | 15 |
+| 4 | 冪等キーを表に（7、3.5節） | `'^(17\|29)\.'` | 2 |
+| 5 | 止め方・つなげないとき・同時の書き換え（8、3.6節） | `'^(2[4-68]\|30)\.'` | 5 |
+
+#### 段階1 表・プール・マイグレーション・データの層の取り替え
+
+| 確かめること | 期待 |
+| --- | --- |
+| `npm run migrate`（1回目） | `動かしました: 001_create_tasks.sql, 002_create_idempotency_keys.sql` |
+| `npm run migrate`（2回目） | `もう最新です` |
+| psql の `\dt` | `tasks`・`idempotency_keys`・`schema_migrations` の3つの表 |
+| `due_date` を読む | `'2026-11-12'` の文字列（Date ではない。第32章 4.2節） |
+| `created_at` などを返す | 第5部と同じ ISO 8601 の文字列（`toISOString()`） |
+| テスト 1〜5・7〜9・12・13 と 18〜23 | すべて通る（第5部から動きは変わらない） |
+
+`createPgTaskRepo(db)` の形（第5部の `memory-tasks.mjs` と同じ名前のメソッド）:
+
+| メソッド | 何をするか | 戻り値 |
+| --- | --- | --- |
+| `get(id)` | 1件を読む | タスク。無ければ `null` |
+| `insert(fields)` | 1件を足す（`id` はデータベースが付ける） | 足したタスク |
+| `update(id, fields, { expectedVersion })` | `expectedVersion` があれば、版が同じときだけ変える | 変えたタスク。版が違う・無いなら `null` |
+| `remove(id, { expectedVersion })` | 消す | 消せたら `true` |
+
+ヒント1（使うもの）: 第32章 8.1節のマイグレーションの SQL と 8.2節の `pg-task-repo.mjs`、第32章 練習問題8の `safe-migrate.mjs`（`src/db/migrate.mjs` にコピー）、第32章 4.2節の `setTypeParser`、第31章 2節の行とタスクの変換（`toTask`）。
+
+ヒント2（手順）:
+
+1. `migrations/001_create_tasks.sql` に表 `tasks` を書く。列は `id`（`GENERATED ALWAYS AS IDENTITY`）・`title`・`status`・`due_date`（`date`）・`created_at`・`updated_at`・`completed_at`（`timestamptz`）・`version`。`CHECK` に名前を付け、部分ユニークインデックス `tasks_open_title` も作る。`002_create_idempotency_keys.sql` は 3.5節の列（`key` が主キー、`fingerprint`・`status`・`response`（`jsonb`）・`expires_at`）
+2. `src/db/pool.mjs` に `createPool({ url, schema, max })` を書く。`schema` があれば `options: '-c search_path=' + schema`（4節のテストが使う）
+3. `src/db/migrate.mjs` を書き、`npm run migrate` を2回打って、上の表の出力になるか確かめる
+4. `pg-tasks.mjs` に、上の表の4つと、今まで通りの一覧（いったん `SELECT * FROM tasks ORDER BY id` で全部を読む `list()`）を書き、`server.mjs` で `createMemoryTaskRepo()` を取り替える
+5. 段階1のテストを動かす
+
+ヒント3（骨組み）:
+
+```js
+// src/repositories/pg-tasks.mjs
+const iso = (d) => (d === null ? null : d.toISOString());
+function toTask(row) {
+  if (!row) return null;
+  return { id: row.id, title: row.title, status: row.status, dueDate: row.due_date, createdAt: iso(row.created_at), /* ? updatedAt・completedAt・version */ };
+}
+
+export function createPgTaskRepo(db) {
+  return {
+    async get(id) {
+      return toTask((await db.query('SELECT * FROM tasks WHERE id = $1', [id])).rows[0]);
+    },
+    async update(id, fields, { expectedVersion } = {}) {
+      // SET の列は、自分で書いた表（{ title: 'title', dueDate: 'due_date', … }）から選ぶ（第31章 練習問題2）
+      let sql = `UPDATE tasks SET /* ? 列 = $1, … */ WHERE id = $n`;
+      if (expectedVersion !== undefined) sql += ' AND version = $m'; // 版が違えば 0 行 → null
+      const { rows } = await db.query(`${sql} RETURNING *`, /* ? 値の配列 */);
+      return toTask(rows[0]);
+    },
+    /* ? list・insert・remove */
+  };
+}
+```
+
+#### 段階2 目的ごとの問い合わせ
+
+| 確かめること | 期待 |
+| --- | --- |
+| `repo.findOpenByTitle('牛乳')`（終わっていない「牛乳」がある） | そのタスク |
+| `repo.findOpenByTitle('牛乳', 3)`（あるのは id 3 だけ） | `null`（自分自身は数えない。題名を変えずに PATCH したとき） |
+| `repo.countByStatus('doing')`（作業中が2つ） | `2`（数。文字列ではない） |
+| 同じ題名の POST が5つ同時（テスト 27） | 201 が1つ、409 が4つ |
+
+ヒント1（使うもの）: 3.3節の表、第32章 7節のエラーコード（23505 と `err.constraint`）、第31章 6節の「データベースのエラーをサービスの言葉に」。
+
+ヒント2（手順）:
+
+1. `findOpenByTitle(title, exceptId = null)` を書く。`id IS DISTINCT FROM $2` は「`$2` が `null` でも正しく比べる `<>`」です（`id <> NULL` は、いつも真にならない）
+2. `countByStatus(status)` を書く。`count(*)` は `pg` では文字列で来るので、SQL で `::int` にする（第32章 4.1節）
+3. サービスの `(await repo.list()).some(…)`・`.filter(…).length` を、この2つに取り替える
+4. `insert`・`update` で 23505 かつ `err.constraint === 'tasks_open_title'` なら `ConflictError` を投げる（ルートが 409 にする）
+
+ヒント3（骨組み）:
+
+```js
+async findOpenByTitle(title, exceptId = null) {
+  const { rows } = await db.query(
+    "SELECT * FROM tasks WHERE status <> 'done' AND title = $1 AND id IS DISTINCT FROM $2 LIMIT 1",
+    [title, exceptId],
+  );
+  return toTask(rows[0]);
+},
+async countByStatus(status) {
+  const { rows } = await db.query(/* ? count(*)::int AS n */, [status]);
+  return rows[0].n;
+},
+
+function rethrow(err) {
+  if (err.code === '23505' && err.constraint === /* ? */) {
+    throw new ConflictError('同じ題名の、終わっていないタスクがあります', { cause: err });
+  }
+  throw err;
+}
+```
+
+#### 段階3 一覧を1つの SQL に
+
+`repo.listPage(q)` の引数と戻り値:
+
+| 名前 | 型 | 意味 |
+| --- | --- | --- |
+| `q.statuses` | 文字列の配列か `undefined` | `?status=todo,doing` |
+| `q.dueBefore` | `'YYYY-MM-DD'` か `undefined` | `?due_before=` |
+| `q.sort` | `'createdAt'`・`'-createdAt'`・`'dueDate'`・`'-dueDate'`・`'title'`・`'-title'` | 並べ方。`-` は大きい順 |
+| `q.limit` | 数 | 1ページの数 |
+| `q.after` | `{ v, id }` か `undefined` | カーソルの中身（前のページの最後の、並べる列の値と id） |
+| 戻り値 | `{ items, hasMore }` | `limit + 1` 件読んで、あふれたら `hasMore: true` |
+
+締め切りで並べるときのカーソルの条件（`NULL` は小さい順では最後、大きい順では最初）:
+
+| 並べ方 | 前のページの最後の値 | 次のページの条件 |
+| --- | --- | --- |
+| 小さい順 | 値がある（`v`） | `due_date > v OR (due_date = v AND id > after.id) OR due_date IS NULL` |
+| 小さい順 | `NULL` | `due_date IS NULL AND id > after.id` |
+| 大きい順 | 値がある（`v`） | `due_date < v OR (due_date = v AND id < after.id)` |
+| 大きい順 | `NULL` | `(due_date IS NULL AND id < after.id) OR due_date IS NOT NULL` |
+
+ヒント1（使うもの）: 3.4節の SQL、第30章 6節のキーセット（`limit + 1`）、第31章 練習問題2の「列は表から選ぶ」、`status = ANY($1::text[])`。
+
+ヒント2（手順）:
+
+1. 並べ方の表 `{ createdAt: 'created_at', dueDate: 'due_date', title: 'title COLLATE "C"' }` を作り、`sort` の頭の `-` を外して引く。表に無ければ例外
+2. 値を配列に足して `$n` を返す小さな関数 `$(v)` を作り、`WHERE` の条件を配列 `where` に足していく
+3. `after` があれば、上の表の条件を足す（`createdAt`・`title` には `NULL` が無いので、「値がある」の行だけが使われる）
+4. `ORDER BY 列 ASC, id ASC`（大きい順なら両方 `DESC`）、`LIMIT $(limit + 1)`
+5. ルートは `repo.listPage` の結果から、最後のタスクで `nextCursor` を作る（`lib/cursor.mjs` の `encodeCursor`）
+
+ヒント3（骨組み）:
+
+```js
+async listPage({ statuses, dueBefore, sort, limit, after }) {
+  const desc = sort.startsWith('-');
+  const col = SORT_COLUMNS[desc ? sort.slice(1) : sort];
+  const values = [];
+  const $ = (v) => {
+    values.push(v);
+    return `$${values.length}`;
+  };
+  const where = [];
+  if (statuses && statuses.length > 0) where.push(`status = ANY(${$(statuses)}::text[])`);
+  if (dueBefore !== undefined) where.push(/* ? */);
+  if (after !== undefined) {
+    /* ? 上の表の4通り */
+  }
+  const dir = desc ? 'DESC' : 'ASC';
+  const sql = `SELECT * FROM tasks ${where.length > 0 ? `WHERE ${where.join(' AND ')}` : ''} ORDER BY ${col} ${dir}, id ${dir} LIMIT ${$(limit + 1)}`;
+  const { rows } = await db.query(sql, values);
+  return { items: rows.slice(0, limit).map(toTask), hasMore: /* ? */ };
+},
+```
+
+#### 段階4 冪等キーを表に
+
+`createPgIdempotencyStore(db)` の形（第5部のメモリの store と同じ役目。どれも `async`）:
+
+| メソッド | 何をするか | 戻り値 |
+| --- | --- | --- |
+| `claim(key, fingerprint)` | 無ければ `running` で入れて自分のものにする | 自分のものにできたら `null`。あれば覚えているもの `{ fingerprint, status, response }` |
+| `complete(key, response)` | 応答を覚えて `done` にする | なし |
+| `delete(key)` | 消す（処理が失敗したとき） | なし |
+| `purgeExpired()` | 期限の切れたものをまとめて消す | 消した数 |
+
+| 確かめること | 期待 |
+| --- | --- |
+| 同じキーの POST を2回（テスト 17） | 2回目は1回目と同じ 201 の応答。タスクは1つ |
+| 2台のサーバに、同じキーの POST が同時に（テスト 29） | できるタスクは1つ |
+
+ヒント1（使うもの）: 3.5節の `INSERT … ON CONFLICT DO NOTHING RETURNING`、第30章 7節の冪等キー、第5部の `middleware/idempotency.mjs`。
+
+ヒント2（手順）:
+
+1. `claim` で、まず期限の切れた同じキーを消す（`DELETE … WHERE key = $1 AND expires_at <= now()`）
+2. `INSERT … ON CONFLICT (key) DO NOTHING RETURNING key` を動かし、1行返れば `null` を返す
+3. 返らなければ `SELECT fingerprint, status, response …` で読んで返す
+4. ミドルウェアの `store.get` と `store.set` の2回を、`await store.claim(key, fingerprint)` の1回に替える。ほかの store の呼び出しにも `await` を付ける
+5. `response` は `jsonb` の列なので、入れるときは `JSON.stringify(response)`、読むと（`pg` が）オブジェクトに戻す
+
+ヒント3（骨組み）:
+
+```js
+async claim(key, fingerprint) {
+  await db.query('DELETE FROM idempotency_keys WHERE key = $1 AND expires_at <= now()', [key]);
+  const inserted = await db.query(
+    `INSERT INTO idempotency_keys (key, fingerprint, status, expires_at)
+     VALUES ($1, $2, 'running', now() + interval '24 hours')
+     ON CONFLICT (key) DO NOTHING
+     RETURNING key`,
+    [key, fingerprint],
+  );
+  if (inserted.rowCount === 1) return null; // 自分のもの
+  const { rows } = await db.query(/* ? */, [key]);
+  return rows[0];
+},
+```
+
+#### 段階5 止め方・つなげないとき・同時の書き換え
+
+| 確かめること | 期待 |
+| --- | --- |
+| 同じ `ETag` で PATCH が3つ同時（テスト 26） | 200 が1つ、412 が2つ。`version` は 2 |
+| サーバを止めて起動し直す（テスト 28） | タスクも冪等キーも残っている |
+| `DATABASE_URL=postgres://app:秘密@127.0.0.1:1/taskapi` で起動（テスト 30） | 終了コード 1。ログに `app:***@127.0.0.1:1` は出るが、`秘密` は出ない |
+| SIGTERM（テスト 24） | SSE に `shutdown` を送り、`pool.end()` してから終了コード 0 |
+
+ヒント1（使うもの）: 3.6節の順番、第26章の止め方、`redactUrl`（`url.replace(/:[^:@/]*@/, ':***@')`）、第32章 5節の `pool.end()`。
+
+ヒント2（手順）:
+
+1. テスト 26 は、段階1の `update` の `AND version = $m` が正しければ通る（データベースが1つずつ版を比べる）
+2. `server.mjs` で `migrate(pool)` を `try` で囲み、失敗したら `logger.fatal({ err, database: redactUrl(url) }, …)` → `await pool.end()` → `process.exit(1)`
+3. `pool.on('error', …)` を付ける
+4. `server.close` の後で `await pool.end()` する
+
+ヒント3（骨組み）:
+
+```js
+// src/server.mjs
+const pool = createPool({ url: config.databaseUrl, schema: config.databaseSchema, max: config.databasePoolMax });
+pool.on('error', (err) => logger.error({ err }, 'データベースの接続が切れました'));
+try {
+  await migrate(pool);
+} catch (err) {
+  logger.fatal({ err, database: /* ? */ }, 'データベースを準備できませんでした');
+  await pool.end();
+  process.exit(1);
+}
+```
+
 ## 4. 確かめ方
 
 完成例のテストをコピーして、自分の API に対して動かします。テストは、サーバを起動するたびに、データベース `taskapi` の中に新しいスキーマを作り、`DATABASE_SCHEMA` で渡します。自分のサーバは、`DATABASE_SCHEMA` を受け取って、プールの `options: '-c search_path=スキーマ'` に渡し、起動のときにマイグレーションを動かせば、テストのたびに空の表から始まります（第32章の練習問題のテストと同じ仕組みです）。
