@@ -6,7 +6,11 @@
 const { $, $$, esc, wait, reduceMotion } = Course;
 
 /* ------------------------------------------------------------ ターミナルの再生の中身 */
-const AUTO_SIMS = {};
+const AUTO_SIMS = {"ex-ex1-1": {"label": "問題1 npx vitest run Score.test.tsx", "panes": ["ターミナル"], "steps": [[0, "$", "npx vitest run Score.test.tsx"], [0, "w", 250], [0, "o", "      Tests  4 passed (4)"]]},
+  "ex-ex2-1": {"label": "問題2 npx vitest run useDocumentTitle.test.tsx", "panes": ["ターミナル"], "steps": [[0, "$", "npx vitest run useDocumentTitle.test.tsx"], [0, "w", 250], [0, "o", "      Tests  4 passed (4)"]]},
+  "ex-ex3-1": {"label": "問題3 npx vitest run updates.test.ts", "panes": ["ターミナル"], "steps": [[0, "$", "npx vitest run updates.test.ts"], [0, "w", 250], [0, "o", "      Tests  5 passed (5)"]]},
+  "ex-ex5-1": {"label": "問題5 npx vitest run Stopwatch.test.tsx", "panes": ["ターミナル"], "steps": [[0, "$", "npx vitest run Stopwatch.test.tsx"], [0, "w", 250], [0, "o", "      Tests  5 passed (5)"]]},
+  "ex-ex6-1": {"label": "問題6 npx vitest run useLocalStorage.test.tsx", "panes": ["ターミナル"], "steps": [[0, "$", "npx vitest run useLocalStorage.test.tsx"], [0, "w", 250], [0, "o", "      Tests  5 passed (5)"]]}};
 const SIMS = { ...AUTO_SIMS };
 
 /* ------------------------------------------------------------ 用語集（本文の順） */
