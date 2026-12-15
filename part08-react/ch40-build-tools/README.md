@@ -58,8 +58,10 @@ const n: number = 1; // b.ts
 Failed to load module script: Expected a JavaScript-or-Wasm module script but the server responded with a MIME type of "application/octet-stream".
 ```
 
-- ブラウザの `import` は、URL（`./a.js`・`/src/a.js`）しか読めません。`'zod'` のような**パッケージの名前**を、`node_modules` の中のファイルに置き換えるのは、Node.js の決まりで、ブラウザは知りません。
-- ブラウザは、TypeScript を読めません（型を取り除く人がいない）。
+**なぜこの出力になるか**:
+
+- 1つ目の `Failed to resolve module specifier "zod"`（モジュールの指定を解決できない）: ブラウザの `import` は、URL（`./a.js`・`/src/a.js`）しか読めません。`'zod'` のような**パッケージの名前**を、`node_modules` の中のファイルに置き換えるのは、Node.js の決まりで、ブラウザは知りません。
+- 2つ目の `Expected a JavaScript-or-Wasm module script but the server responded with a MIME type of "application/octet-stream"`（JavaScript が来るはずが、「中身の分からないバイト列」が来た）: `serve.ts` は `.ts` の種類を知らないので、`Content-Type: application/octet-stream` で返しました（第4部 第19章の MIME）。ブラウザは `Content-Type` が JavaScript でないモジュールを動かしません。たとえ種類を JavaScript にしても、ブラウザは TypeScript を読めません（型を取り除く人がいない）。
 - パッケージは、中でさらにたくさんのファイルを import しています。そのままブラウザに配ると、何百回もリクエストすることになります。
 
 これを片付けるのが**ビルドツール**です。
@@ -171,6 +173,21 @@ $ npx vite
 - `vite` は、`~/dev/part08/node_modules/.bin/` にあります。`npx` は、上のフォルダの `node_modules` も探します（第7部 第35章）。
 
 http://localhost:5173/ を開くと、「タスク（2 件）」と2つの題名、ロゴ、`MODE=development / VITE_GREETING=こんにちは` が出ます。
+
+**なぜこの出力になるか**:
+
+- 「タスク（2 件）」と2つの題名: `tasks.json` に2つのタスクがあり、`z.array(Task).parse(tasksJson)` が形を確かめて、そのまま返したからです。形が違えば、ここで `ZodError` が投げられて、画面には何も出ません（Console にエラーが出る）。
+- ロゴ: `import logoUrl from './logo.svg'` の `logoUrl` は `'/src/logo.svg'` という文字列で、`<img>` の `src` に入れたので、ブラウザがその URL を読みに行きました。
+- `MODE=development`: `npx vite` で動かしたからです（4節）。`VITE_GREETING=こんにちは` は、コピーした `.env` の値です。
+
+`main.ts` で初めて使う書き方です。
+
+| 書き方 | すること | 例 → 結果 |
+| --- | --- | --- |
+| `document.querySelector<HTMLHeadingElement>('#title')` | `< >` に、見つかる要素の型を書く。戻り値は `HTMLHeadingElement \| null` | 書かないと `Element \| null` で、`<img>` の `src` などが型に無い |
+| `z.array(Task).parse(値)` | 「`Task` の形の配列」か確かめ、合えば値を返す。合わなければ `ZodError` を投げる | 第38章 3節 |
+| `type Task = z.infer<typeof Task>` | スキーマから型を作る（スキーマと型に同じ名前を付けてよい） | `{ id: number; title: string }` |
+| `if (!title \|\| !list …) throw …` | どれかが `null` なら止める。この行より後では、tsc は `null` ではないと分かる（絞り込み。第36章 1節） | |
 
 ### 2.2 保存したら、すぐ変わる（HMR）
 
@@ -311,7 +328,7 @@ DevTools の Network で `tasks?limit=…` を見ると、URL は `http://localh
 
 ### 6.2 Vite は型を確かめない
 
-`tasks-app/src/main.ts` の `renderTask` の引数を `task: number` に変えて保存しても、開発サーバの画面は動き続けます（変な表示になるだけ）。Vite は、`.ts` から**型を取り除くだけ**で、型が正しいかは確かめません（速くするため）。
+`tasks-app/src/main.ts` の `renderTask` の引数を `task: number` に変えて保存しても、開発サーバの画面は動き続けます（表示も今までと同じです）。Vite は、`.ts` から**型を取り除くだけ**で、型が正しいかは確かめません（速くするため）。
 
 型は、`npx tsc` で確かめます。
 
@@ -320,6 +337,8 @@ $ npx tsc
 src/main.ts:20:25 - error TS2339: Property 'dueDate' does not exist on type 'number'.
 （ほかにも出る）
 ```
+
+**なぜこの出力になるか**: `task: number` にしたので、`renderTask` の中の `task.dueDate` は「数の `dueDate`」を読もうとしています。数には `dueDate` という項目が無いので、TS2339（その型に、その項目は無い）です。`20:25` は、`src/main.ts` の 20 行目の 25 文字目です。開発サーバは型を見ないので、同じファイルでも画面は動きます（ただし、実際には `renderTask` にはタスクのオブジェクトが渡るので、表示は変わりません。型の注釈は、動きを変えないからです）。
 
 - 確かめたら、`task: Task` に戻しておきます。
 - 第7部の `npm run check` と同じく、コミットの前やビルドの前に `npx tsc` を動かす習慣にします。
@@ -355,6 +374,12 @@ dist/assets/index-7z4-uwPW.js  86.76 kB │ gzip: 25.38 kB
 
 ✓ built in 143ms
 ```
+
+**なぜこの出力になるか**:
+
+- `102 modules transformed`: `main.ts`・`api.ts`・`stats.ts` に加えて、`zod` の中の 100 近いファイルを変換したからです。開発中は1つずつ配っていたものを、ここでまとめます。
+- できたのが3つのファイルなのは、`index.html`（入り口）・`index-….js`（`main.ts` から `import` でたどれる全部）・`stats-….js`（`import()` で後から読む、7.2節）に分かれたからです。
+- ハッシュの文字（`7z4-uwPW`）は、中身で決まります。同じ中身なら何度 build しても同じで、1文字でも変われば違う文字になります。あなたの手元の文字は、ここと違ってかまいません。
 
 - `dist/` に、公開するファイルが全部できます。`index.html` の中の `<script>` は、`/assets/index-7z4-uwPW.js` に書き換わっています（`cat dist/index.html` で見る）。
 - ファイルの名前の `-7z4-uwPW` は、中身から作った**ハッシュ**です。中身が変われば名前も変わるので、ブラウザや CDN に「この名前のファイルは、ずっと覚えてよい」と言えます（第2部 第7章のキャッシュ。第12部 第65章）。

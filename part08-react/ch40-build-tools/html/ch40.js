@@ -10,7 +10,13 @@ const AUTO_SIMS = {"te-s2-1-1": {"label": "2.1節 npx vite", "panes": ["ター�
   "te-s6-2-1": {"label": "6.2節 npx tsc", "panes": ["ターミナル"], "steps": [[0, "$", "npx tsc"], [0, "w", 250], [0, "o", "src/main.ts:20:25 - error TS2339: Property 'dueDate' does not exist on type 'number'."], [0, "o", "（ほかにも出る）"]]},
   "te-s7-1-1": {"label": "7.1節 npx vite build", "panes": ["ターミナル"], "steps": [[0, "$", "npx vite build"], [0, "w", 250], [0, "o", "vite v8.3.5 building client environment for production..."], [0, "o", "transforming..."], [0, "o", "✓ 102 modules transformed."], [0, "o", "rendering chunks..."], [0, "o", "computing gzip size..."], [0, "o", "dist/index.html                 0.41 kB │ gzip:  0.28 kB"], [0, "o", "dist/assets/stats-DmZMyHnK.js   0.15 kB │ gzip:  0.16 kB"], [0, "o", "dist/assets/index-7z4-uwPW.js  86.76 kB │ gzip: 25.38 kB"], [0, "o", ""], [0, "o", "✓ built in 143ms"]]},
   "te-s7-1-2": {"label": "7.1節 npx vite preview", "panes": ["ターミナル"], "steps": [[0, "$", "npx vite preview"], [0, "w", 250], [0, "o", "  ➜  Local:   http://localhost:4173/"]]},
-  "ex-ex1-1": {"label": "問題1 npx vitest run proxy.config.test.ts", "panes": ["ターミナル"], "steps": [[0, "$", "npx vitest run proxy.config.test.ts"], [0, "w", 250], [0, "o", "      Tests  3 passed (3)"]]}};
+  "ex-ex1-1": {"label": "問題1 npx vitest run proxy.config.test.ts", "panes": ["ターミナル"], "steps": [[0, "$", "npx vitest run proxy.config.test.ts"], [0, "w", 250], [0, "o", "      Tests  3 passed (3)"]]},
+  "ex-ex2-1": {"label": "問題2 npx vitest run env.test.ts", "panes": ["ターミナル"], "steps": [[0, "$", "npx vitest run env.test.ts"], [0, "w", 250], [0, "o", "      Tests  5 passed (5)"]]},
+  "ex-ex3-1": {"label": "問題3 npx vitest run api-url.test.ts", "panes": ["ターミナル"], "steps": [[0, "$", "npx vitest run api-url.test.ts"], [0, "w", 250], [0, "o", "      Tests  4 passed (4)"]]},
+  "ex-ex5-1": {"label": "問題5 npx vitest run once.test.ts", "panes": ["ターミナル"], "steps": [[0, "$", "npx vitest run once.test.ts"], [0, "w", 250], [0, "o", "      Tests  3 passed (3)"]]},
+  "ex-ex6-1": {"label": "問題6 npx vitest run h.test.ts", "panes": ["ターミナル"], "steps": [[0, "$", "npx vitest run h.test.ts"], [0, "w", 250], [0, "o", "      Tests  5 passed (5)"]]},
+  "ex-ex7-1": {"label": "問題7 npx vitest run build-info.test.ts", "panes": ["ターミナル"], "steps": [[0, "$", "npx vitest run build-info.test.ts"], [0, "w", 250], [0, "o", "      Tests  4 passed (4)"]]},
+  "ex-ex8-1": {"label": "問題8 npx vitest run mount.test.ts", "panes": ["ターミナル"], "steps": [[0, "$", "npx vitest run mount.test.ts"], [0, "w", 250], [0, "o", "      Tests  6 passed (6)"]]}};
 const SIMS = { ...AUTO_SIMS };
 
 /* ------------------------------------------------------------ 用語集（本文の順） */
