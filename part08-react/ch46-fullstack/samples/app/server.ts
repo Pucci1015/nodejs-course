@@ -11,7 +11,7 @@ const template = readFileSync(new URL('./dist/client/index.html', import.meta.ur
 // サーバ用にビルドした entry-server（型は、元の .tsx から借りる）
 const server = (await import(new URL('./dist/server/entry-server.js', import.meta.url).href)) as typeof import('./src/entry-server.tsx');
 
-// <script> の中に JSON を入れるとき、< を < にする（題名の中の </script> で、script が途中で終わらないように）
+// <script> の中に JSON を入れるとき、< を \u003c にする（題名の中の </script> で、script が途中で終わらないように）
 function serialize(data: unknown): string {
   return JSON.stringify(data).replaceAll('<', '\\u003c');
 }

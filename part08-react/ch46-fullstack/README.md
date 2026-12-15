@@ -250,6 +250,16 @@ export function renderStats(stats: Promise<Stats>, out: NodeJS.WritableStream, o
 
 `renderToString(<App data={data} />)` は、部品を呼んで、HTML の**文字**にします。ブラウザも DOM も要りません。Effect（`useEffect`）は、サーバでは動きません。
 
+この章で使う、サーバで描くための関数（`react-dom/server` と `react`）:
+
+| 関数 | 何をするか | 引数 | 戻り値 |
+| --- | --- | --- | --- |
+| `renderToString(要素)` | 部品を全部呼び、HTML の文字を1回で作る。`<Suspense>` の中の終わっていない Promise は待たない | JSX の要素 | HTML の文字 |
+| `renderToPipeableStream(要素, { onShellReady, onError })` | HTML を少しずつ作って流す（6節） | JSX の要素と、知らせてほしいときの関数 | `{ pipe }`。`pipe(書き込み先)` で流し始める |
+| `onShellReady` | `<Suspense>` の外と `fallback` ができたときに呼ばれる | なし | なし |
+| `onError(e)` | 描いている途中の例外 | 例外 | なし |
+| `use(promise)`（`react`） | Promise の値を受け取る。まだなら、いちばん近い `<Suspense>` の `fallback` を出す | Promise | 終わった値 |
+
 ### 2.4 手を動かす: SSR のサーバ
 
 `app/index.html` を作ります。`<!--app-html-->` などの印の場所に、サーバが中身を入れます。
@@ -283,7 +293,7 @@ const template = readFileSync(new URL('./dist/client/index.html', import.meta.ur
 // サーバ用にビルドした entry-server（型は、元の .tsx から借りる）
 const server = (await import(new URL('./dist/server/entry-server.js', import.meta.url).href)) as typeof import('./src/entry-server.tsx');
 
-// <script> の中に JSON を入れるとき、< を < にする（題名の中の </script> で、script が途中で終わらないように）
+// <script> の中に JSON を入れるとき、< を \u003c にする（題名の中の </script> で、script が途中で終わらないように）
 function serialize(data: unknown): string {
   return JSON.stringify(data).replaceAll('<', '\\u003c');
 }
@@ -374,6 +384,31 @@ $ curl http://localhost:5173/
 
 `<div id="root">` の中に、タスクの題名が入った HTML が返ることを確かめます（練習問題4の問1）。ブラウザで http://localhost:5173/ を開き、タスクの題名を押して、詳しいページへ移れることも確かめます。
 
+出力例（長いので、`<body>` の中を少し省きました。題名・件数・日時は、練習用の API のデータで変わります）:
+
+```html
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>タスク</title>
+    <script type="module" crossorigin src="/assets/index-B8whzBhm.js"></script>
+  </head>
+  <body>
+    <div id="root"><header><a href="/">一覧</a> | <a href="/stream">集計（ストリーミング）</a><p class="badge">JavaScript: <!-- -->まだ動いていません</p></header><main><section><h1>タスク（<!-- -->5<!-- --> 件）</h1><input aria-label="絞り込み" placeholder="題名で絞り込み" value=""/><ul><li><a href="/tasks/1">牛乳を買う</a></li>…</ul></section><p><small>サーバで作った日時: <!-- -->2026-12-15T14:43:34.940Z</small></p></main></div>
+    <script id="page-data" type="application/json">{"route":{"name":"list"},"tasks":[{"id":1,"title":"牛乳を買う",…}],"task":null,"renderedAt":"2026-12-15T14:43:34.940Z"}</script>
+  </body>
+</html>
+```
+
+**なぜこの出力になるか**:
+
+- `<title>`・`<div id="root">` の中・`<script id="page-data">` は、ひな形の3つの印（`<!--app-title-->` など）を `server.ts` が入れ替えたものです。
+- `<script type="module" … src="/assets/index-….js">` は、1回目のビルドで Vite が `index.html` に書き足したものです（名前のハッシュはビルドごとに変わる。第40章 7節）。
+- 「まだ動いていません」なのは、サーバでは `useEffect` が動かないからです（`HydrationBadge`）。
+- `<!-- -->` は、React が、隣り合う文字のつなぎ目に入れる印です（`タスク（` と `5` と ` 件）` が別の文字だったことを、ハイドレーションのときに見分けるため）。画面には出ません。
+
 ---
 
 ## 3. ハイドレーション
@@ -410,7 +445,24 @@ hydrateRoot(
 
 ### 3.2 データを `<script>` に入れるときのエスケープ
 
-`server.ts` の `serialize` は、`JSON.stringify` の結果の `<` を `<` に変えています。ブラウザは、`<script>` の中身を読む前に、`</script>` という並びを探して、script の終わりを決めます。タスクの題名に `</script>` という文字が入っていると、そこで script が終わり、後ろの題名の続きが HTML として読まれてしまいます（XSS。第4部 第21章）。`<` は、JSON の文字列の中では `<` と同じ意味なので、`JSON.parse` すると元に戻ります（練習問題1）。
+`server.ts` の `serialize` は、`JSON.stringify` の結果の `<` を `\u003c` に変えています。ブラウザは、`<script>` の中身を読む前に、`</script>` という並びを探して、script の終わりを決めます。タスクの題名に `</script>` という文字が入っていると、そこで script が終わり、後ろの題名の続きが HTML として読まれてしまいます（XSS。第4部 第21章）。`\u003c` は、JSON の文字列の中では `<` と同じ意味なので、`JSON.parse` すると元に戻ります（練習問題1）。
+
+`node -p` で確かめます（シェルの `'…'` の中に JavaScript を書くので、JavaScript の文字は `"…"` で囲み、`\\u003c` のように `\` を2つ書きます）。
+
+```sh
+$ node -p 'JSON.stringify({ title: "</script>" })'
+{"title":"</script>"}
+$ node -p 'JSON.stringify({ title: "</script>" }).replaceAll("<", "\\u003c")'
+{"title":"\u003c/script>"}
+$ node -p 'JSON.parse("{\"title\":\"\\u003c/script>\"}")'
+{ title: '</script>' }
+```
+
+**なぜこの出力になるか**:
+
+- `JSON.stringify` は、`<` をそのまま残します。JSON としては正しいのですが、HTML の中に置くと `</script>` の並びができてしまいます。
+- `replaceAll` の後は、`<` の1文字が、`\u003c` の6文字になります。HTML から見ると、ただの文字の並びです。
+- `JSON.parse` は、`\u003c` を `<` に戻します（JSON の決まり）。データは変わりません。
 
 `renderToString` が作る HTML の中の題名は、React がエスケープします（第41章 2節）。自分で文字をつなげて作る部分（`<title>` と `<script>`）だけ、自分でエスケープします。
 
@@ -429,6 +481,16 @@ hydrateRoot(
 | タイムゾーン・言語で変わる書き方（`toLocaleString()`） | サーバでもブラウザでも同じになる書き方にする（4.3節） |
 | ブラウザの拡張機能が HTML を書き換えた | 自分では直せない。直せない属性には `suppressHydrationWarning` |
 
+「ハイドレーションが終わったか」を、食い違わずに知るには、`useSyncExternalStore` を使います（練習問題6）。React の外の値を読むフックで、サーバとハイドレーションの間だけ、別の値を使えます。
+
+| 引数 | 何を渡すか | `useHydrated` では |
+| --- | --- | --- |
+| `subscribe(知らせる関数)` | 値が変わったら知らせてもらう登録。やめる関数を返す | 変わらないので、何もしない `() => () => {}` |
+| `getSnapshot()` | ブラウザで、ハイドレーションの後に使う値 | `() => true` |
+| `getServerSnapshot()` | サーバと、ハイドレーションの間に使う値 | `() => false` |
+
+戻り値は、そのときに使う値です。サーバの HTML もハイドレーションも `false` で描くので食い違わず、その直後に `true` で描き直されます。2.3節の `HydrationBadge` は `useEffect` で `setHydrated(true)` していて、ESLint の `set-state-in-effect`（第42章 4節）を止めています。`useSyncExternalStore` なら止めなくて済みます。
+
 ### 4.2 サーバに無いもの
 
 サーバ（Node.js）には、`window`・`document`・`localStorage` がありません。描画の中で使うと、サーバで `ReferenceError` になります（練習問題4の問6）。Effect とイベントの関数は、ブラウザでしか動かないので、そこで使います（第42章 1.2節の「描画は純粋に」が、ここでも効いてきます）。
@@ -440,6 +502,19 @@ API は、締め切りを `'2026-11-20'` のような**日付だけの文字**�
 - 日付だけの文字は、`new Date('2026-11-20')` にすると、UTC の 0 時として読まれます。日本のブラウザで `toLocaleDateString()` すると、時刻によっては1日ずれます。日付は、文字のまま比べたり、`Date.UTC` で日数を数えたりします（練習問題7）。
 - 「今日」は、タイムゾーンで変わります。UTC の 11/11 16:00 は、日本では 11/12 です。サーバで `Intl.DateTimeFormat` に `timeZone: 'Asia/Tokyo'` を渡して決めれば、サーバがどこで動いていても同じになり、画面にデータで渡せば食い違いません。
 - 日時を利用者の時刻で出すときは、ハイドレーションの後で書き換えるか（練習問題6）、サーバとブラウザで同じタイムゾーンを決めて書きます。
+
+練習問題6・7で使う書き方（`now` は `new Date('2026-11-11T16:10:00Z')`。Node.js で確かめた結果）:
+
+| 書き方 | 何をするか | 結果 |
+| --- | --- | --- |
+| `new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Tokyo', year: 'numeric', month: '2-digit', day: '2-digit' }).format(now)` | そのタイムゾーンでの日付を作る。`en-CA`（カナダの英語）の書き方が `YYYY-MM-DD` | `'2026-11-12'` |
+| 同じで `timeZone: 'UTC'` | | `'2026-11-11'` |
+| `Date.UTC(2026, 10, 20)` | その日の UTC の 0 時を、1970-01-01 からのミリ秒で。**月は 0 から**数える（10 が 11 月） | `1795132800000` |
+| `(Date.UTC(2026, 10, 20) - Date.UTC(2026, 10, 12)) / 86_400_000` | 2つの日付の日数の差（1日 = 86,400,000 ミリ秒） | `8` |
+| `now.toLocaleString('ja-JP', { dateStyle: 'medium', timeStyle: 'short' })` | その環境のタイムゾーンの書き方 | 日本では `'2026/11/12 1:10'`、UTC のサーバでは `'2026/11/11 16:10'` |
+| `iso.slice(0, 10)`・`iso.slice(11, 16)` | ISO 8601 の文字から、日付と `時:分` を切り出す | `'2026-11-11'`・`'16:10'` |
+
+**なぜ** `toLocaleString` だけ結果が2つあるか: タイムゾーンを渡していないので、動いている環境のタイムゾーンで書くからです。サーバとブラウザで違う文字になり、そのまま描くとハイドレーションの食い違いになります。`Date.UTC` は UTC で数えるので、どこで動かしても同じ数になります。
 
 ---
 
@@ -455,6 +530,14 @@ HTTP/1.1 404 Not Found
 ```
 
 同じように、`<title>`（タブ・検索結果・ブックマークに出る題名）や、`<meta name="description">` も、ページごとにサーバで決めて入れられます（練習問題2）。
+
+| `<head>` の中の要素 | 何に使われるか |
+| --- | --- |
+| `<title>題名</title>` | ブラウザのタブ・ブックマーク・検索結果の見出し |
+| `<meta name="description" content="説明">` | 検索結果の題名の下の説明文 |
+| `<meta name="robots" content="noindex">` | 「このページを検索エンジンに載せないで」という印（見つからないページ・下書きなど） |
+
+どれも、自分で文字をつなげて作るので、値は HTML のエスケープ（第4部 第21章。`&` を最初に変える）をしてから入れます。
 
 ---
 
@@ -472,6 +555,23 @@ $ curl -N http://localhost:5173/stream
 ```
 
 `-N` は、届いた分をすぐ出す指定です。見出しと「集計中…」がすぐ出て、2秒後に残りが出ることを確かめます（練習問題4の問5）。後から届いた部分は、小さな `<script>` が「集計中…」と入れ替えます。
+
+届いた中身（すぐ届く部分と、2秒後に届く部分。後の `<script>` の中身は長いので省きました）:
+
+```html
+<!DOCTYPE html><html lang="ja"><head><meta charSet="utf-8"/><title>集計</title></head><body><h1>集計（ストリーミング）</h1><p>この行は、すぐに届きます。</p><!--$?--><template id="B:0"></template><p>集計中…</p><!--/$--><p><a href="/">一覧へ</a></p>…
+```
+
+```html
+<div hidden id="S:0"><p>全部で <!-- -->5<!-- --> 件、完了は <!-- -->0<!-- --> 件です。</p></div><script>…$RC("B:0","S:0")</script>
+</body></html>
+```
+
+**なぜこの出力になるか**:
+
+- 1つ目は `onShellReady` の時点で送った分です。`<Suspense>` の場所には `fallback` の「集計中…」と、後で入れ替える目印 `<template id="B:0">` が入っています。`</body></html>` はまだ来ません（Stream が続いている）。
+- 2つ目は、Promise が終わってから送った分です。中身は `hidden` の `<div id="S:0">` に入って届き、`$RC("B:0","S:0")` が「B:0 の場所を S:0 の中身に入れ替える」をします。
+- 応答のヘッダは `Transfer-Encoding: chunked` です。全体の長さが先に分からないので、少しずつ送る形になります（第2部 第6章）。
 
 ---
 
