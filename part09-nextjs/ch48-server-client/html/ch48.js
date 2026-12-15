@@ -6,7 +6,14 @@
 const { $, $$, esc, wait, reduceMotion } = Course;
 
 /* ------------------------------------------------------------ ターミナルの再生の中身 */
-const AUTO_SIMS = {};
+const AUTO_SIMS = {"te-s5-2-1": {"label": "5.2節 curl -s http://localhost:9520/dashboard | grep -o '[^>]*…</p>'", "panes": ["ターミナル"], "steps": [[0, "$", "curl -s http://localhost:9520/dashboard | grep -o '[^>]*…</p>'"], [0, "w", 250], [0, "o", "数えています…</p>"], [0, "o", "状態ごとに数えています…</p>"], [0, "o", "締め切りを調べています…</p>"]]},
+  "ex-ex1-1": {"label": "問題1 npx vitest run LikeButton.test.tsx", "panes": ["ターミナル"], "steps": [[0, "$", "npx vitest run LikeButton.test.tsx"], [0, "w", 250], [0, "o", "      Tests  3 passed (3)"]]},
+  "ex-ex2-1": {"label": "問題2 npx vitest run NavLink.test.tsx", "panes": ["ターミナル"], "steps": [[0, "$", "npx vitest run NavLink.test.tsx"], [0, "w", 250], [0, "o", "      Tests  6 passed (6)"]]},
+  "ex-ex3-1": {"label": "問題3 npx vitest run Spoiler.test.tsx", "panes": ["ターミナル"], "steps": [[0, "$", "npx vitest run Spoiler.test.tsx"], [0, "w", 250], [0, "o", "      Tests  5 passed (5)"]]},
+  "ex-ex5-1": {"label": "問題5 npx vitest run app.test.ts", "panes": ["ターミナル"], "steps": [[0, "$", "npx vitest run app.test.ts"], [0, "w", 250], [0, "o", "      Tests  3 passed (3)"]]},
+  "ex-ex6-1": {"label": "問題6 npx vitest run StatusFilter.test.tsx", "panes": ["ターミナル"], "steps": [[0, "$", "npx vitest run StatusFilter.test.tsx"], [0, "w", 250], [0, "o", "      Tests  7 passed (7)"]]},
+  "ex-ex7-1": {"label": "問題7 npx vitest run TaskTotal.test.tsx", "panes": ["ターミナル"], "steps": [[0, "$", "npx vitest run TaskTotal.test.tsx"], [0, "w", 250], [0, "o", "      Tests  3 passed (3)"]]},
+  "ex-ex8-1": {"label": "問題8 npx vitest run LiveRefresh.test.tsx", "panes": ["ターミナル"], "steps": [[0, "$", "npx vitest run LiveRefresh.test.tsx"], [0, "w", 250], [0, "o", "      Tests  6 passed (6)"]]}};
 const SIMS = { ...AUTO_SIMS };
 
 /* ------------------------------------------------------------ 用語集（本文の順） */

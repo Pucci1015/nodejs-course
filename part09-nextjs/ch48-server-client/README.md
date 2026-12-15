@@ -191,6 +191,17 @@ export default function HomePage() {
 
 「この画面のしくみ」を押すと、中身が開きます。開け閉めは `Collapsible` が、ブラウザで受け持ちます。中の `<p>` は、`HomePage`（Server Component）が作って、できあがったものを `children` として渡しています。`Collapsible` は、中身が何かを知らずに、出すか隠すかだけを決めます。
 
+`Collapsible` で使った、開け閉めの部品の書き方（第45章 6.2節の `useId` と同じ考え方）:
+
+| 書き方 | 何をするか |
+| --- | --- |
+| `useId()` | この部品だけの id を作る。2つ置いても重ならない |
+| `aria-expanded={open}` | ボタンに「今、開いているか」を持たせる（`"true"`・`"false"`）。スクリーンリーダーは「折りたたみ、閉じています」のように読む |
+| `aria-controls={id}` | このボタンが開け閉めする要素の id |
+| `hidden={!open}` | 閉じているときは、見せない・読まない（第45章 5.5節） |
+
+**なぜ** 中の `<p>` をサーバで作れるか: `Collapsible` が受け取るのは、`HomePage` がサーバで作り終えた**できあがりの中身**（`children`）だからです。`Collapsible` のファイルは `<p>` の作り方を import していないので、`<p>` を作るコードはブラウザに送られません。
+
 ### 3.3 props は「送れるもの」だけ
 
 Server Component から Client Component へ渡す props は、サーバからブラウザへ**送られます**。だから、送れる形のものしか渡せません。
@@ -381,6 +392,17 @@ export default function DashboardPage() {
 
 `StatusCounts` の `Promise.all` は、3つの状態の一覧を**同時に** API に聞きます（第3部 第12章）。`for` の中で1つずつ `await` すると、3回分待つことになります。
 
+最初に届く HTML に、3つの `fallback` が入っていることを、`curl` で確かめます（`grep -o` は、合った部分だけを出す。第1部 第1章）。
+
+```sh
+$ curl -s http://localhost:9520/dashboard | grep -o '[^>]*…</p>'
+数えています…</p>
+状態ごとに数えています…</p>
+締め切りを調べています…</p>
+```
+
+**なぜこの出力になるか**: Next.js は、`<Suspense>` の外（見出し）と3つの `fallback` を先に送り、それぞれの中身ができたら、同じ応答の続きで送ります（第46章 6節）。`curl` は応答の最後まで読むので、中身も届いていますが、`fallback` の文も、最初の部分にそのまま残っています。練習問題5のテストは、これを確かめます。
+
 ### 5.3 手を動かす: Promise を渡して use で待つ
 
 `components/TaskCount.tsx` を作ります。
@@ -526,6 +548,19 @@ export function SearchBox() {
 - 検索は、ブラウザで絞り込むのではなく、URL を変えてサーバに任せています。ブラウザには、絞り込んだ後のタスクだけが届きます。
 
 `/tasks?status=todo` で「本」と打つと、URL が `/tasks?status=todo&q=本` になり、「本を返す」だけになります。
+
+この節で使った、URL を読む・変える書き方（`next/navigation` の Hooks は、Client Component でだけ使えます）:
+
+| 書き方 | 戻り値 | `/tasks?status=todo` を開いているとき |
+| --- | --- | --- |
+| `usePathname()` | URL のパス（`?` より前） | `'/tasks'` |
+| `useSearchParams()` | 検索パラメータ（読むだけの `URLSearchParams`） | `.get('status')` → `'todo'`、`.get('q')` → `null` |
+| `useRouter()` | ページを動かす関数のまとまり | `router.replace(URL)`・`router.push(URL)`・`router.refresh()`（6.3節） |
+| `new URLSearchParams(searchParams)` | 書き換えられるコピー | |
+| `params.set('q', '本')` → `params.toString()` | | `'status=todo&q=%E6%9C%AC'`（日本語はエスケープされる） |
+| `params.delete('status')` → `params.toString()` | | `''`（空の文字） |
+
+**なぜ** 空の文字に気をつけるか: 全部を消すと `` `${pathname}?${params}` `` は `/tasks?` になります。動きはしますが、URL が変わって見えるので、練習問題6では、空なら `pathname` だけにします。
 
 ### 6.3 手を動かす: サーバの中身を読み直す
 
