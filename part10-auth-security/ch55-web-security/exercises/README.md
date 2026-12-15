@@ -50,7 +50,43 @@
 $ node --test csp.test.ts
 ```
 
-ヒント: `'self'` の `'` も値の一部です。文字列は `"'self'"` のように `"` で囲むと書きやすくなります。値に `;` や空白が混ざると、ヘッダを読むブラウザが、そこで別の指示が始まると考えてしまいます。だから、外から来る値は形を確かめます。
+| 呼び方 | 戻り値・結果 |
+| --- | --- |
+| `buildCsp()` | `"default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"` |
+| `buildCsp({ nonce: 'kWO39XSZKHL6QCvrxf+8bQ==' })` | `script-src` の所が `script-src 'self' 'nonce-kWO39XSZKHL6QCvrxf+8bQ=='` |
+| `buildCsp({ connectSrc: ['https://api.example.com'] })` | `connect-src 'self' https://api.example.com` |
+| `nonce` が `''`・`'a;b'`・`'a b'`・`"a'b"` | 例外 |
+| `connectSrc` に `'http://api.example.com'`・`'https://api.example.com/v1'`・`'https://api.example.com/'`（最後の `/`）・`'not a url'` | 例外 |
+
+- 書く前は、6 個のうち 5 個のテストが失敗します（「型: tsc のエラーが無い」だけは最初から通ります）。全部通ると `ℹ pass 6` と出ます。
+
+**なぜ外から来る値の形を確かめるか**: 値に `;` や空白が混ざると、ヘッダを読むブラウザが、そこで別の指示が始まると考えてしまいます。`'self'` の `'` も値の一部なので、文字列は `"'self'"` のように `"` で囲むと書きやすくなります。
+
+ヒント1（使うもの）: 本文3節（`script-src` と nonce）、正規表現の `test`（第3部 第11章 10節）、`new URL(値).protocol`・`.origin`（`new URL('https://api.example.com/').origin` は最後の `/` が無い `'https://api.example.com'`）、`try` / `catch`、配列の `map`・`join`。
+
+ヒント2（手順）:
+
+1. `nonce` が `undefined` でなく、`/^[A-Za-z0-9+/]+={0,2}$/` に合わなければ投げる。
+2. `connectSrc` を1つずつ `new URL` にして、`protocol === 'https:'` と `origin === 元の文字列` を確かめる。`new URL` が投げたら、それも投げる。
+3. `[名前, 値の配列]` の組を9つ並べた配列を作る。
+4. `${名前} ${値.join(' ')}` を `'; '` でつなぐ。
+
+ヒント3（骨組み）:
+
+```ts
+const directives: [string, string[]][] = [
+  ['default-src', ["'self'"]],
+  ['script-src', nonce === undefined ? ["'self'"] : [/* ? */]],
+  ['style-src', ["'self'"]],
+  ['img-src', ["'self'", 'data:']],
+  ['connect-src', ["'self'", /* ? */]],
+  ['object-src', ["'none'"]],
+  ['base-uri', ["'none'"]],
+  ['form-action', ["'self'"]],
+  ['frame-ancestors', ["'none'"]],
+];
+return directives.map(([name, values]) => /* ? */).join('; ');
+```
 
 ### 問題2 Fetch Metadata のミドルウェア
 
@@ -68,6 +104,53 @@ $ node --test csp.test.ts
 $ node --test fetch-metadata.test.ts
 ```
 
+`isAllowedRequest` の例（`publicPaths` は `['/public/']`）:
+
+| `method` | `path` | `site` | `mode`・`dest` | 戻り値 | どの決まりか |
+| --- | --- | --- | --- | --- | --- |
+| `POST` | `/api/tasks` | `undefined` | — | `true` | 1 |
+| `POST` | `/api/tasks` | `'same-origin'`・`'none'` | — | `true` | 1 |
+| `POST` | `/api/tasks` | `'cross-site'`・`'same-site'` | — | `false` | どれでもない |
+| `GET` | `/public/logo.png` | `'cross-site'` | `no-cors`・`image` | `true` | 2 |
+| `POST` | `/public/logo.png` | `'cross-site'` | — | `false` | 2 は GET・HEAD だけ |
+| `GET` | `/` | `'cross-site'` | `navigate`・`document` | `true` | 3 |
+| `GET` | `/api/tasks` | `'cross-site'` | `cors`・`empty` | `false` | どれでもない |
+
+ミドルウェアは、`false` のとき 403 と `{"detail":"別のサイトからのリクエストは受け付けません"}`。
+
+- 書く前は、6 個のうち 5 個のテストが失敗します（「型: tsc のエラーが無い」だけは最初から通ります）。全部通ると `ℹ pass 6` と出ます。
+
+ヒント1（使うもの）: 本文5.1節の `rejectCrossSite` と `Sec-Fetch-*` の表、`req.get(名前)`（無ければ `undefined`）、`req.path`（クエリを除いたパス）、配列の `some`・`startsWith`、`Set` の `has`。
+
+ヒント2（手順）:
+
+1. `isAllowedRequest` の最初に、決まり1を書く。
+2. `publicPaths ?? []` のどれかで `path` が始まり、`method` が GET か HEAD なら `true`。
+3. 最後に決まり3の結果を返す。
+4. `fetchMetadataGuard` は `(req, res, next) => { … }` を返し、`req` から5つの値を集めて `isAllowedRequest` を呼ぶ。
+
+ヒント3（骨組み）:
+
+```ts
+const SAFE_METHODS = new Set(['GET', 'HEAD']);
+
+export function isAllowedRequest(info: RequestInfo, options: GuardOptions = {}): boolean {
+  const { method, path, site, mode, dest } = info;
+  if (/* ? */) return true;
+  const isPublic = (options.publicPaths ?? []).some((prefix) => /* ? */);
+  if (isPublic && SAFE_METHODS.has(method)) return true;
+  return /* ? */;
+}
+
+export function fetchMetadataGuard(options: GuardOptions = {}) {
+  return (req: Request, res: Response, next: NextFunction) => {
+    const info = { method: req.method, path: req.path, site: req.get('sec-fetch-site'), mode: /* ? */, dest: /* ? */ };
+    if (isAllowedRequest(info, options)) return next();
+    res.status(403).json({ detail: '別のサイトからのリクエストは受け付けません' });
+  };
+}
+```
+
 ### 問題3 `exec` の関数を直す
 
 [count-lines.ts](count-lines.ts) の `countLines(dir, name)` は、`dir` の中の `name` のファイルの行数を `wc -l` で数えます。今は `exec` で書いてあり、名前によっては動かなかったり、別のファイルを数えてしまったりします。直してください（直す前は 4 個のテストが失敗します）。
@@ -79,7 +162,38 @@ $ node --test fetch-metadata.test.ts
 $ node --test count-lines.test.ts
 ```
 
-ヒント: 名前に `$HOME` があると、`exec` のシェルは、`"…"` の中の `$HOME` を、ホームのフォルダのパスに置き換えます。どの文字がシェルの記号かを覚えるより、シェルを通さないほうが確かです。
+| `name`（3行のファイル） | 直す前 | 直した後 |
+| --- | --- | --- |
+| `notes.txt` | `3` | `3` |
+| `Let's go.txt`・`say "hi".txt` | 失敗（シェルの文法の誤り） | `3` |
+| `$HOME.txt` | 別の名前（ホームのパス + `.txt`）を数えようとして失敗 | `3` |
+| `-n.txt` | `wc` がオプションと読んで失敗 | `3` |
+| `''`・`a/b.txt`・`a\b.txt`・`.hidden`・`..` | （そのまま動かす） | 数えずに例外 |
+
+- 直す前は、6 個のうち 4 個のテストが失敗します（ふつうの名前と「型: tsc のエラーが無い」は最初から通ります）。
+
+**なぜ `exec` をやめるか**: 名前に `$HOME` があると、`exec` のシェルは、`"…"` の中でも `$HOME` をホームのフォルダのパスに置き換えます。どの文字がシェルの記号かを覚えて逃がすより、シェルを通さないほうが確かです。
+
+ヒント1（使うもの）: 本文6.2節の関数の表（`execFile` と `promisify`）と `--`、`includes`・`startsWith`、`Number.parseInt(文字列, 10)`。
+
+ヒント2（手順）:
+
+1. 最初に名前を確かめる: 空・`/` を含む・`\` を含む・`.` で始まるなら投げる。
+2. `promisify(exec)` を `promisify(execFile)` に替える。
+3. `execFileAsync('wc', ['-l', '--', name], { cwd: dir })` で動かす。
+4. `stdout` の前後の空白を `trim()` で除き、先頭の数を `Number.parseInt(…, 10)` で読む（`wc -l` は `3 Let's go.txt` のように数の後に名前を書く）。
+
+ヒント3（骨組み）:
+
+```ts
+const execFileAsync = promisify(execFile);
+
+export async function countLines(dir: string, name: string): Promise<number> {
+  if (/* ? 4つの条件 */) throw new Error(`使えない名前です: ${name}`);
+  const { stdout } = await execFileAsync('wc', [/* ? */], { cwd: dir });
+  return Number.parseInt(stdout.trim(), 10);
+}
+```
 
 ### 問題4 考えて答える
 
@@ -101,7 +215,40 @@ $ node --test count-lines.test.ts
 $ node --test owner-app.test.ts
 ```
 
-ヒント: 「id と持ち主で、自分のタスクを探す」関数を1つ作って、GET・PATCH・DELETE のすべてで使うと、書き忘れが無くなります。知らない項目を断るのは `z.strictObject`（本文7.1節）です。
+alice（userId 1）でログインしていて、タスク 2 は bob のもの:
+
+| リクエスト | 直す前 | 直した後 |
+| --- | --- | --- |
+| `PATCH /api/tasks/2` `{"title":"x"}` | 403 `自分のタスクではありません`（あることが分かる） | 404 `{"detail":"タスクがありません"}`、中身は変わらない |
+| `DELETE /api/tasks/2` | 204（bob のタスクが消える） | 404、消えない |
+| `POST /api/tasks` `{"title":"x","ownerId":2}` | 201（bob のタスクとして作られる） | 422 |
+| `PATCH /api/tasks/1` `{"ownerId":2}`・`{"id":9}` | 200（知らない項目は捨てられる） | 422 |
+| `GET /api/tasks/1`・`PATCH /api/tasks/1` `{"done":true}` | 200 | 200（自分のタスクはそのまま使える） |
+
+- 直す前は、6 個のうち 4 個のテストが失敗します（自分のタスクの操作と「型: tsc のエラーが無い」は最初から通ります）。
+
+ヒント1（使うもの）: 本文7.1節の `owner-check.ts` と「気を付けること」の表、`z.strictObject`（決めた項目以外があればエラー）、配列の `findIndex`。
+
+ヒント2（手順）:
+
+1. `CreateTask` から `ownerId` を除き、`CreateTask`・`UpdateTask` の両方を `z.strictObject` にする（422 はアプリにもう書いてある、`safeParse` の失敗の扱いで出ます）。
+2. 作るときの `ownerId` は `req.session.userId` だけにする。
+3. 「id と持ち主で探す」関数 `findOwn(id, userId)` を作り、`findIndex` の条件に `t.ownerId === userId` も入れる。
+4. GET・PATCH・DELETE のすべてで `findOwn` を使い、見つからなければ 404。PATCH の 403 の行は消す。
+
+ヒント3（骨組み）:
+
+```ts
+const CreateTask = z.strictObject({ title: z.string().min(1).max(100) });
+const UpdateTask = /* ? */;
+
+const findOwn = (id: string, userId: number | undefined) =>
+  tasks.findIndex((t) => t.id === Number(id) && /* ? */);
+
+// PATCH の中
+const task = tasks[findOwn(req.params.id, req.session.userId)];
+if (task === undefined) return res.status(404).json({ detail: 'タスクがありません' });
+```
 
 ### 問題6 利用者の URL を安全に取りに行く
 
@@ -125,7 +272,51 @@ $ node --test owner-app.test.ts
 $ node --test safe-fetch.test.ts
 ```
 
-ヒント: リダイレクトは `for (let hops = 0; ; hops++) { … }` のループで、確かめる → 取りに行く → 3xx なら URL を変えて `continue`、と書けます。本文のバイト数は `Buffer.from(await res.arrayBuffer()).length` です（文字の数ではありません）。
+例（`lookup` は、`example.test` → `['93.184.215.14']`、`inner.test` → `['10.0.0.5']`、`mixed.test` → `['93.184.215.14', '127.0.0.1']` を返す偽物）:
+
+| 呼び方・偽の応答 | 結果 |
+| --- | --- |
+| `https://example.test/a` → 200 `hello` | `{ url: 'https://example.test/a', status: 200, body: 'hello' }` |
+| `http://example.test/`・`https://u:p@example.test/`・`https://example.test:8443/`・`not a url` | `OutboundError`（`reason: 'url'`） |
+| `https://unknown.test/`（`lookup` が投げる・`[]`） | `reason: 'dns'` |
+| `https://inner.test/`・`https://mixed.test/`・`https://127.0.0.1/` | `reason: 'blocked'`（`fetchFn` は呼ばれない） |
+| `https://example.test/a` → 302 `Location: /b` → 200 | `url` は `https://example.test/b` |
+| 302 `Location: https://inner.test/` | `reason: 'blocked'`（行き先も確かめる） |
+| 302 が 4 回続く（`maxRedirects` 3） | `reason: 'too_many_redirects'` |
+| `Content-Length: 2000000`・本文が 1000001 バイト | `reason: 'too_large'` |
+
+- 書く前は、8 個のうち 7 個のテストが失敗します（「型: tsc のエラーが無い」だけは最初から通ります）。全部通ると `ℹ pass 8` と出ます。
+
+ヒント1（使うもの）: 本文8.1節の関数の表と「確かめること」の表、`fetch(url, { redirect: 'manual' })`、`new URL(location, 今の URL)`（相対の URL を解決する。第2部 第9章）、`res.headers.get(名前)`、`Buffer.from(await res.arrayBuffer()).length`（文字の数ではなくバイト数）。
+
+ヒント2（手順）:
+
+1. `new URL(input)` が投げたら `url`。
+2. 「確かめる」関数 `check(url, lookup)` を作る: https か・ユーザー名とパスワードが無いか・ポートが無いか（`url`）→ `lookup(url.hostname)`、投げたか空なら `dns` → `find(isBlocked)` があれば `blocked`。IPv6 の `[::1]` は `hostname` が `[::1]` なので、`[` `]` を除いてから引く。
+3. `for (let hops = 0; ; hops++)` のループで、`check` → `fetchFn(url.href, { redirect: 'manual' })`。
+4. 3xx で `Location` があれば、`hops >= maxRedirects` なら `too_many_redirects`、そうでなければ URL を替えて `continue`。
+5. `Content-Length` が `maxBytes` をこえれば `too_large`。本文を読んで、バイト数がこえても `too_large`。
+6. `{ url: url.href, status, body: bytes.toString('utf8') }` を返す。
+
+ヒント3（骨組み）:
+
+```ts
+for (let hops = 0; ; hops++) {
+  await check(url, lookup);
+  const res = await fetchFn(url.href, { redirect: 'manual', signal: AbortSignal.timeout(5000) });
+  const location = res.headers.get('location');
+  if (res.status >= 300 && res.status < 400 && location !== null) {
+    if (/* ? */) throw new OutboundError('too_many_redirects', 'リダイレクトが多すぎます');
+    url = /* ? */;
+    continue;
+  }
+  const length = Number(res.headers.get('content-length') ?? '0');
+  if (length > maxBytes) throw new OutboundError('too_large', '大きすぎます');
+  const bytes = Buffer.from(await res.arrayBuffer());
+  if (/* ? */) throw new OutboundError('too_large', '大きすぎます');
+  return { url: url.href, status: res.status, body: bytes.toString('utf8') };
+}
+```
 
 ### 問題7 エラーを受け取るミドルウェア
 
@@ -152,7 +343,54 @@ $ node --test safe-fetch.test.ts
 $ node --test error-handler.test.ts
 ```
 
-ヒント: 壊れた JSON を送ると、`express.json()` が `status: 400`・`expose: true` のエラーを投げます。`err` は `unknown` なので、`typeof err === 'object' && err !== null && 'status' in err` のように絞り込んでから読みます（第7部 第36章）。
+| 投げたもの | `isProduction` | 応答 | `log` |
+| --- | --- | --- | --- |
+| `new Error('postgres://app:dev-only-password@127.0.0.1 につなげません')` | `true` | 500 `{"title":"サーバの中でエラーが起きました","status":500,"errorId":"（newId の値）"}` | `{ errorId, method: 'GET', path: '/boom', detail: 'Error: postgres://app:***@127.0.0.1 につなげません\n    at …' }` |
+| 同じ | `false` | 上に `"detail":"postgres://app:***@127.0.0.1 につなげません"` が足される | 同じ |
+| `'文字列'`（Error でない） | `false` | 500、`"detail":"文字列"` | `detail: '文字列'` |
+| 壊れた JSON（`express.json()` の `status: 400`・`expose: true`） | どちらでも | 400 `{"title":"（JSON のエラーの文）","status":400}` | 呼ばない |
+| 応答を送り始めた後のエラー | どちらでも | 自分では応答しない（`next(err)`） | 呼ばない |
+
+`redact('Authorization: Bearer eyJhbGciOi.abc.def')` → `'Authorization: Bearer ***'`。
+
+- 書く前は、6 個のうち 4 個のテストが失敗します（ヘッダを送った後のテストと「型: tsc のエラーが無い」は最初から通ります）。全部通ると `ℹ pass 6` と出ます。
+
+ヒント1（使うもの）: 本文10.1節の `redact` とエラーのミドルウェアの表、正規表現の `replace` と `$1`・フラグ `g` `i`（第3部 第11章 10節）、`res.headersSent`、`'status' in err` で `unknown` を絞り込む書き方（第7部 第36章 3節）。
+
+ヒント2（手順）:
+
+1. `redact` は、本文の `replace` に、`/(Bearer\s+)[^\s"']+/gi` を `'$1***'` にする `replace` をつなげる。
+2. 「見せてよい 4xx の status」を返す関数を作る: オブジェクトでなければ `undefined` → `status`（無ければ `statusCode`）が 400〜499 の数でなければ `undefined` → `expose === false` なら `undefined` → status。
+3. ミドルウェアの最初で `res.headersSent` なら `return next(err)`。
+4. 見せてよい 4xx なら、その status と `{ title: err.message, status }` を返す。
+5. それ以外は `newId()` で `errorId` を作り、`log` を呼び、500 を返す。開発なら `detail` を足す。
+
+ヒント3（骨組み）:
+
+```ts
+function clientErrorStatus(err: unknown): number | undefined {
+  if (typeof err !== 'object' || err === null) return undefined;
+  const status = 'status' in err ? err.status : 'statusCode' in err ? err.statusCode : undefined;
+  if (typeof status !== 'number' || /* ? */) return undefined;
+  if (/* ? expose が false */) return undefined;
+  return status;
+}
+
+return (err: unknown, req: Request, res: Response, next: NextFunction) => {
+  if (res.headersSent) return next(err);
+  const status = clientErrorStatus(err);
+  if (status !== undefined) {
+    const title = err instanceof Error ? err.message : 'リクエストが正しくありません';
+    return res.status(status).type('application/problem+json').json({ title, status });
+  }
+  const errorId = newId();
+  const raw = err instanceof Error ? (err.stack ?? err.message) : String(err);
+  log({ errorId, method: req.method, path: req.path, detail: /* ? */ });
+  const body: Record<string, unknown> = { title: 'サーバの中でエラーが起きました', status: 500, errorId };
+  if (/* ? */) body.detail = redact(err instanceof Error ? err.message : String(err));
+  res.status(500).type('application/problem+json').json(body);
+};
+```
 
 ---
 
@@ -190,4 +428,66 @@ $ node audit-gate.ts --level moderate < audit-part10.json; echo $?
 
 最後の行の `echo $?` は、直前のコマンドの終了コードを表示します（第1部 第1章）。動いたら、`~/dev/part10` で `npm audit --json | node ch55-web-security/exercises/audit-gate.ts` と、今の結果でも試してください。
 
-ヒント: `via` の要素は `z.union([z.string(), z.looseObject({ title: z.string(), url: z.string() })])` で確かめられます。重さの順は、`['info', 'low', 'moderate', 'high', 'critical']` の配列の `indexOf` で比べられます。
+`audit-part10.json` で動かした結果（模範解答）:
+
+```sh
+$ node audit-gate.ts --level moderate < audit-part10.json; echo $?
+moderate @typescript-eslint/eslint-plugin  → typescript-eslint@8.73.0
+moderate @typescript-eslint/parser  → typescript-eslint@8.73.0
+moderate @typescript-eslint/type-utils  → typescript-eslint@8.73.0
+moderate @typescript-eslint/typescript-estree  → typescript-eslint@8.73.0
+moderate @typescript-eslint/utils  → typescript-eslint@8.73.0
+moderate eslint（直接の依存）  → eslint@10.15.0
+moderate minimatch  → typescript-eslint@8.73.0
+         minimatch has potential denial of service via globparts amplification https://github.com/advisories/GHSA-g3hv-75wg-m249
+moderate typescript-eslint（直接の依存）  → typescript-eslint@8.73.0
+合計 8 件（moderate 8）。基準: moderate 以上
+基準をこえています
+1
+```
+
+| 打ち方 | 終了コード |
+| --- | --- |
+| `--level moderate < audit-part10.json` | 1（moderate が 8 件） |
+| `< audit-part10.json`（既定の `high`） | 0（high・critical は 0 件） |
+| `--level urgent` | 2（重さの名前でない） |
+| `echo 'not json' \| node audit-gate.ts` | 2（標準エラー出力に理由） |
+
+1行の書き方（`（直接の依存）` の印・空白の数）は自由です。テストが確かめるのは、`summarize`・`exceeds` の戻り値と、終了コードと、出力に名前・合計が入っていることです。
+
+- 書く前は、7 個のうち 5 個のテストが失敗します（`exceeds` の一部と「型: tsc のエラーが無い」は最初から通ります）。全部通ると `ℹ pass 7` と出ます。
+
+ヒント1（使うもの）: 本文9.1節の JSON の形と項目の表、Zod の `z.literal`・`z.record(z.string(), …)`・`z.union`・`z.looseObject`・`z.enum`（第7部 第38章）、`Object.values`、`filter`・`map`・`sort`、`indexOf`、`parseArgs`・`for await (const chunk of process.stdin)`・`process.exitCode`（第3部 第16章）、`import.meta.main`。
+
+ヒント2（手順）:
+
+1. `SEVERITIES = ['info', 'low', 'moderate', 'high', 'critical'] as const` を作り、`rank = (s) => SEVERITIES.indexOf(s)` で重さを数にする。
+2. JSON の形のスキーマ `Report` を書く。`via` の要素は `z.union([z.string(), z.looseObject({ title: z.string(), url: z.string() })])`、`fixAvailable` は `z.union([z.boolean(), z.looseObject({ name, version, isSemVerMajor })])`。
+3. `summarize` は `Report.parse` → `Object.values(r.vulnerabilities).map(…)` で `Finding` を作る → `rank` の大きい順、同じなら `name` の順に `sort`。
+4. `exceeds` は `SEVERITIES.slice(rank(level))` の中に、数が 0 より大きいものがあるか（`some`）。
+5. `if (import.meta.main) { … }` の中で、`parseArgs` → 標準入力を全部読む → `JSON.parse` → `summarize` → 出力 → `exceeds` なら `process.exitCode = 1`。途中の失敗は `catch` で `console.error` して `process.exitCode = 2`。
+
+ヒント3（骨組み）:
+
+```ts
+export function summarize(report: unknown): { counts: Counts; findings: Finding[] } {
+  const r = Report.parse(report);
+  const findings = Object.values(r.vulnerabilities).map((v): Finding => {
+    const fa = v.fixAvailable;
+    const fix = fa === false ? '直す版なし' : fa === true ? 'npm audit fix' : `${fa.name}@${fa.version}${/* ? */}`;
+    return {
+      name: v.name, severity: v.severity, isDirect: v.isDirect,
+      advisories: v.via.filter((x) => typeof x !== 'string').map((x) => ({ title: x.title, url: x.url })),
+      via: /* ? */,
+      fix,
+    };
+  });
+  findings.sort((a, b) => rank(b.severity) - rank(a.severity) || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+  return { counts: r.metadata.vulnerabilities, findings };
+}
+
+export function exceeds(counts: Counts, level: Severity): boolean {
+  return SEVERITIES.slice(rank(level)).some((s) => /* ? */);
+}
+```
+
