@@ -460,6 +460,22 @@ export default async function TaskPage({ params }: PageProps<'/tasks/[id]'>) {
 
 `/tasks/1` のページは、`app/tasks/loading.tsx` が `/tasks` の下のページも包むので、そのままで「読み込んでいます…」が出ます。
 
+この節で使った Next.js の部品と、URL の値の読み方:
+
+| 書き方 | 何をするか | 例 → 結果 |
+| --- | --- | --- |
+| フォルダ `[id]` | その部分にどんな文字が来ても合う | `/tasks/1`・`/tasks/abc` → どちらも `app/tasks/[id]/page.tsx` |
+| `await params` | URL の `[ ]` の部分の値（いつも文字） | `/tasks/1` → `{ id: '1' }` |
+| `PageProps<'/tasks/[id]'>` | ページの props の型（Next.js が `.next/` に作る） | `params` は `Promise<{ id: string }>` |
+| `notFound()`（`next/navigation`） | その場で止めて、`not-found.tsx` を出す | 戻らない（`return` は要らない） |
+| `generateMetadata({ params })` | ページごとの `<title>` などを返す（8節） | `{ title: task.title }` |
+| `decodeURIComponent(s)` | `%E3…` の形を元の文字に戻す（第2部 第7章の `encodeURIComponent` の逆） | `decodeURIComponent('%E3%81%AD%E3%81%93')` → `'ねこ'` |
+
+```sh
+$ node -p "decodeURIComponent('%E3%81%AD%E3%81%93')"
+ねこ
+```
+
 ### 6.2 手を動かす: not-found.tsx と error.tsx
 
 `app/not-found.tsx` を作ります。
@@ -481,7 +497,20 @@ export default function NotFound() {
 
 `/tasks/99`（無いタスク）・`/tasks/abc`・`/nothing`（どれにも合わない URL）を開くと、どれも「ページが見つかりません」と出ます。
 
-ここで、DevTools の Network でステータスを見ると、`/nothing` は **404** ですが、`/tasks/99` は **200** です。`/tasks/99` は、5.3節のとおり、メニューと「読み込んでいます…」を**先に送り始めて**から、API に聞いて「無い」と分かります。HTTP のステータスは最初に送るので、後から 404 には変えられないのです。代わりに Next.js は、ページに `<meta name="robots" content="noindex">`（検索エンジンに載せないで、という印）を入れます。第46章 5節の「ソフト 404」の問題を、こうして小さくしています。
+ステータスを `curl` で確かめます（`-o /dev/null` は中身を捨てる、`-w '%{http_code}\n'` は最後にステータスだけを出すオプション。第2部 第6章）。
+
+```sh
+$ curl -s -o /dev/null -w '%{http_code}\n' http://localhost:9510/nothing
+404
+$ curl -s -o /dev/null -w '%{http_code}\n' http://localhost:9510/tasks/99
+200
+$ curl -s http://localhost:9510/tasks/99 | grep -o '<meta name="robots"[^>]*>'
+<meta name="robots" content="noindex"/>
+```
+
+ここで、DevTools の Network でステータスを見ると、`/nothing` は **404** ですが、`/tasks/99` は **200** です。
+
+**なぜこの出力になるか**: `/tasks/99` は、5.3節のとおり、メニューと「読み込んでいます…」を**先に送り始めて**から、API に聞いて「無い」と分かります。HTTP のステータスは最初に送るので、後から 404 には変えられないのです。代わりに Next.js は、ページに `<meta name="robots" content="noindex">`（検索エンジンに載せないで、という印）を入れます。第46章 5節の「ソフト 404」の問題を、こうして小さくしています。
 
 `app/error.tsx` を作ります。
 
@@ -557,6 +586,15 @@ export default async function TasksPage({ searchParams }: PageProps<'/tasks'>) {
 ```
 
 - `await searchParams` で、`/tasks?status=done` なら `{ status: 'done' }` です。値は、`undefined`（無い）・文字・文字の配列（`?status=a&status=b`）のどれかです。`isStatus` で確かめて、知らない値は「全部」と同じにします（第44章 4節）。
+
+| 開いた URL | `await searchParams` | `current` |
+| --- | --- | --- |
+| `/tasks` | `{}`（`status` は `undefined`） | `undefined`（全部） |
+| `/tasks?status=done` | `{ status: 'done' }` | `'done'` |
+| `/tasks?status=xyz` | `{ status: 'xyz' }` | `undefined`（知らない値） |
+| `/tasks?status=todo&status=done` | `{ status: ['todo', 'done'] }` | `undefined`（配列は `isStatus` が断る） |
+
+1つの文字だけを使いたいときは、`typeof v === 'string' ? v : undefined` で配列を除きます（練習問題8）。
 - 絞り込みのリンクを押すと、URL の `?status=…` が変わり、ページがサーバで作り直されます。第44章では `useSearchParams` で読み、TanStack Query のキーにしましたが、ここでは、サーバで読んで、そのまま API に渡すだけです。
 - `aria-current="page"` で、今の条件のリンクを示します（第44章 5.2節）。CSS で太字にしています。
 
