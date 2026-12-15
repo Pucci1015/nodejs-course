@@ -198,7 +198,9 @@ web/
 5. `components/TaskForm.tsx` → `pages/NewTaskPage.tsx`
 6. `pages/TaskDetailPage.tsx`（状態 → 保存 → 412 → 消す）
 7. SSE・見出しへのフォーカス・CSS
-8. テストをコピーして、`npm run check`（4節）。途中でも、`npx vitest run -t "一覧"` のように、名前に「一覧」が入るテストだけを動かせる
+8. `npm run check`（4節）
+
+テストは、最初にコピーしておくと、手順ごとに確かめられます（4.1節の `cp` を先に打つ）。次の3.9節の表のコマンドで、その手順のテストだけを動かします。
 
 ### 3.3 「もっと読む」: useInfiniteQuery
 
@@ -283,6 +285,221 @@ render(<QueryClientProvider client={queryClient}><RouterProvider router={router}
 | 状態を変えた後に保存すると、いつも 412 | 古い `version` で送っている | 成功したら、返ってきたタスク（新しい `version`）で、キャッシュを置きかえる（`setQueryData`） |
 | ESLint `Promises must be awaited`（`onClick={() => list.fetchNextPage()}`） | Promise を捨てている | 待たないなら `void list.fetchNextPage()` と書く（第37章 6節） |
 | ESLint `Calling setState synchronously within an effect` | エフェクトの中で state を作っている | 描画の中で計算する（第42章 4節） |
+
+### 3.9 段階ごとの仕様とヒント
+
+`-t` の後の文字は、テストの名前（「一覧（/） タスクを、…」のように、`describe` の名前と `test` の名前を空白でつないだもの）に合う正規表現です（第3部 第11章 10節）。合ったテストだけが動き、ほかは skipped になります。書く前は、テストのファイルそのものが失敗します（`Failed to resolve import "../src/routes.tsx"`・`Tests  no tests`。`src/routes.tsx` が無いので、読み込む所で止まる）。段階1の `routes.tsx` ができると、19個のテストが動くようになります。
+
+| 段階 | 3.2節の手順 | 確かめるコマンド | 通る数 |
+| --- | --- | --- | --- |
+| 1 | 2（ルート・枠・見つからない） | `npx vitest run -t '(abc\|nothing) は'` | 2 |
+| 2 | 3（一覧の1ページ目） | `npx vitest run -t '^一覧（/） (タスク\|状態\|URL)'` | 4 |
+| 3 | 4（もっと読む・絞り込み・完了） | `npx vitest run -t '^一覧（/） (20\|題名\|チェック\|完了に)'` | 4 |
+| 4 | 5（作る） | `npx vitest run -t '^新しいタスク'` | 3 |
+| 5 | 6（1つのタスク） | `npx vitest run -t '^タスクの画面（/tasks/:id） (題名\|ほかの\|状態\|「消す」\|/tasks/99)'` | 5 |
+| 6 | 7（見出しへのフォーカス） | `npx vitest run -t '^枠'` | 1 |
+
+テストは、偽の API（`test/fake-api.ts`）が最初に持つタスクを `seed` で決めます。id は 1 から順に付き、`version` は 1、`status` の決まりは `todo` です。「今日」は 2026-12-10 です。
+
+#### 段階1 ルート・枠・見つからない
+
+| 開く URL | 出るもの |
+| --- | --- |
+| `/tasks/abc` | 見出し（`h1`）「ページが見つかりません」 |
+| `/nothing` | 見出し「ページが見つかりません」 |
+
+- `routes` は、`path: '/'` の枠（`Layout`）の `children` に、`index: true`（一覧）・`tasks/new`・`tasks/:id`・`*`（見つからない）を並べます（第44章 2節）。
+- `/tasks/abc` は `tasks/:id` に合うので、ページの部品の中で `:id` を確かめ、数字でなければ `NotFoundPage` を返します（第44章 3節）。
+
+ヒント1（使うもの）: 第44章 2節の `RouteObject[]`・`<Outlet />`・`errorElement`・`*`、3節の `useParams` と正規表現、2.1節の表（枠に要るもの）。
+
+ヒント2（手順）:
+
+1. `pages/NotFoundPage.tsx`: `<h1>ページが見つかりません</h1>` と一覧へのリンク
+2. `Layout.tsx`: 「本文へ」・`<nav aria-label="メニュー">`・`<main id="main"><Outlet /></main>` を、`AnnouncerProvider` で包む
+3. `routes.tsx`: 枠の `children` に4つのページ（作っていないページは、仮に `<h1>…</h1>` だけの部品でよい）
+4. `pages/TaskDetailPage.tsx`: `useParams().id` が `/^[1-9][0-9]*$/` に合わなければ `<NotFoundPage />`
+
+ヒント3（骨組み）:
+
+```tsx
+export const routes: RouteObject[] = [
+  {
+    path: '/',
+    element: <Layout />,
+    errorElement: <ErrorPage />,
+    children: [
+      { index: true, element: <TaskListPage /> },
+      { path: 'tasks/new', element: /* ? */ },
+      { path: 'tasks/:id', element: <TaskDetailPage /> },
+      { path: /* ? */, element: <NotFoundPage /> },
+    ],
+  },
+];
+```
+
+#### 段階2 一覧の1ページ目
+
+| 場面 | 確かめること |
+| --- | --- |
+| タスクが「牛乳を買う（12/10）」「本を返す（12/08）」「部屋の掃除（無し）」 | 並びが「本を返す」「牛乳を買う」「部屋の掃除」（締め切りが近い順。無いものは最後）。「本を返す」の行に `2 日過ぎています`、「牛乳を買う」の行に `今日まで`。「牛乳を買う」のリンクは `/tasks/1` |
+| タスクが無い | `タスクはありません` |
+| チェックボックス「完了」を押し、「並べ方」で「題名順」を選ぶ | URL の検索パラメータが `?status=done&sort=title`。最後の API の呼び出しが `/api/tasks?status=done&sort=title&limit=20` |
+| `/?status=doing,xyz&sort=nope` を開く | 最初の呼び出しが `/api/tasks?status=doing&sort=dueDate&limit=20`。チェックボックス「作業中」に印 |
+
+ヒント1（使うもの）: 第44章 4節の `filters.ts`・`useFilters.ts`（練習問題1）、第43章 3節の `useQuery` と `taskKeys`、上の3.3節（一覧のキー）、第46章 練習問題7の `todayIn`・`dueLabel`、第45章 6.1節の `fieldset`・`legend`。
+
+ヒント2（手順）:
+
+1. `api/schemas.ts`: 第43章の `TaskSchema` に `createdAt`・`updatedAt`・`completedAt`・`version` を足し、`PageSchema = z.object({ items: z.array(TaskSchema), nextCursor: z.string().nullable() })`
+2. `api/client.ts`: `listTasks(filters, cursor, signal)`。`toSearchParams` で `status` を作り、`sort` はいつも `set`、`limit` は `'20'`
+3. `api/queries.ts`: 一覧のフック（段階3で `useInfiniteQuery` にするので、最初から3.3節の形で書いてもよい）
+4. `pages/TaskListPage.tsx`: `PageTitle` に「タスク一覧」、`FilterBar`（状態のチェックボックス・並べ方・検索の欄）、`<ul>` に `TaskItem`
+5. `components/TaskItem.tsx`: 題名の `<Link>`（`to` は `` `/tasks/${task.id}` ``）と、終わっていなければ `dueLabel(task.dueDate, todayIn('Asia/Tokyo', new Date()))` の文（完成例の `lib/dates.ts` は、過ぎているかも返す形に広げている）
+
+ヒント3（骨組み）:
+
+```ts
+export async function listTasks(filters: Filters, cursor: string | null, signal?: AbortSignal): Promise<Page> {
+  const q = toSearchParams({ ...filters, q: '' }); // q は API に送らない
+  q.set('sort', /* ? */);
+  q.set('limit', '20');
+  if (cursor !== null) q.set('cursor', cursor);
+  return PageSchema.parse(await request(`/tasks?${q}`, { signal }));
+}
+```
+
+#### 段階3 もっと読む・絞り込み・完了
+
+| 場面 | 確かめること |
+| --- | --- |
+| タスクが 25 個 | 最初は 20 行。「もっと読む」を押すと 25 行になり、ボタンが消える |
+| 「Buy milk」「本を返す」があり、「題名で絞り込む」に `MILK` と打つ | 「本を返す」が消え、「Buy milk」が残る（API は呼び直さない） |
+| 「完了（牛乳を買う）」を押す | すぐに印が付く。知らせる場所が `「牛乳を買う」を完了にしました`。PATCH の `If-Match` は `"1"` |
+| 偽の API が次に 409「今は変えられません」を返すようにして押す | `role="alert"` に `今は変えられません`。チェックは外れた状態に戻る |
+
+ヒント1（使うもの）: 上の3.3節（`useInfiniteQuery`）・3.4節（`getQueriesData`・`setQueriesData`）、第43章 4.2節の楽観的な更新、第45章 練習問題5の `useAnnounce`、`toLowerCase` と `includes`。
+
+ヒント2（手順）:
+
+1. 一覧のフックを `useInfiniteQuery` にし、`data.pages.flatMap((p) => p.items)` で1つの配列にする
+2. `hasNextPage` のときだけ「もっと読む」。`onClick={() => void list.fetchNextPage()}`
+3. 題名の絞り込みは、描画の中で `items.filter((t) => t.title.toLowerCase().includes(q.toLowerCase()))`
+4. 完了の切り替えは `useMutation` で、`onMutate` で全部の一覧を書き換え、`onError` で戻す（3.4節）。成功したら `announce(…)`、失敗したら `role="alert"` に `error.message`
+
+ヒント3（骨組み）:
+
+```tsx
+const list = useTaskList(filters);
+const items = (list.data?.pages ?? []).flatMap((p) => p.items);
+const q = filters.q.toLowerCase();
+const shown = q === '' ? items : items.filter((t) => /* ? */);
+// …
+{list.hasNextPage && (
+  <button type="button" onClick={() => void list.fetchNextPage()} disabled={list.isFetchingNextPage}>
+    もっと読む
+  </button>
+)}
+```
+
+#### 段階4 作る
+
+| 場面 | 確かめること |
+| --- | --- |
+| 何も打たずに「作る」 | 入力欄「題名」が `aria-invalid="true"`、`aria-describedby` の先の文が `題名を入れてください`。POST は送らない |
+| 「題名」に `  牛乳を買う `（前後に空白）と打って「作る」 | 送る本文が `{ title: '牛乳を買う', dueDate: null }`。`Idempotency-Key` が36文字の UUID。`/tasks/1` に移り、見出しが「牛乳を買う」、知らせる場所が `「牛乳を買う」を作りました` |
+| 締め切りに `2026-12-01`（今日より前） | 偽の API が 422 を返し、入力欄「締め切り」が `aria-invalid="true"`、`締め切りが過ぎています` が出る |
+
+ヒント1（使うもの）: 第43章 5節（Zod のフォーム、`''` → `null`、422 を `pointer` で項目ごとに）、第45章 6.2節・練習問題3（`TextField`）、`crypto.randomUUID()`、第44章 5節の `useNavigate`。
+
+ヒント2（手順）:
+
+1. `components/TaskForm.tsx`: 第43章のフォームを `TextField` で書き直す。`onSubmit` が 422 の `ApiError` を投げたら、`toFieldErrors(err.problem)` を項目ごとの間違いにする
+2. `pages/NewTaskPage.tsx`: 冪等キーは `useState(() => crypto.randomUUID())` で1回だけ作る
+3. 作れたら、`announce` で「「題名」を作りました」と知らせ、`navigate` でそのタスクの URL（`` `/tasks/${task.id}` ``）に移る（`navigate` は Promise を返すので `await`）
+
+ヒント3（骨組み）:
+
+```tsx
+export function NewTaskPage(): ReactNode {
+  const create = useCreateTask();
+  const navigate = useNavigate();
+  const announce = useAnnounce();
+  const [key] = useState(() => crypto.randomUUID()); // 2回押しても同じキー
+  return (
+    <>
+      <PageTitle>新しいタスク</PageTitle>
+      <TaskForm
+        submitLabel="作る"
+        onSubmit={async (input) => {
+          const task = await create.mutateAsync({ input, key });
+          announce(/* ? */);
+          await navigate(/* ? */);
+        }}
+      />
+    </>
+  );
+}
+```
+
+#### 段階5 1つのタスク
+
+| 場面 | 確かめること |
+| --- | --- |
+| 題名を `豆乳を買う` にして「保存」 | PATCH の本文が `{ title: '豆乳を買う' }`（締め切りは送らない）。見出しが変わり、`「豆乳を買う」を保存しました` |
+| 開いた後でほかの人が題名を変え、こちらで保存 | `role="alert"` に `ほかの人が先に変えました`。「読み直す」を押すと、見出しも入力欄も新しい題名になり、alert が消える |
+| 作業中が3個あるときに、「状態」を「作業中」にする | `role="alert"` に `作業中のタスクは 3 個までです`。選ぶ欄は `todo` のまま。「完了」なら `done` に変わる |
+| 「消す」を押す | ダイアログ「「牛乳を買う」を消しますか」が開き、フォーカスは「キャンセル」。中の「消す」で `/` に戻り、`「牛乳を買う」を消しました` |
+| `/tasks/99`（無いタスク） | 見出し「ページが見つかりません」（API の 404） |
+
+ヒント1（使うもの）: 上の3.5節（412 と `key={task.version}`）、第43章 6節（`If-Match`）、第45章 練習問題6の `ConfirmDialog`、`Object.keys(patch).length`。
+
+ヒント2（手順）:
+
+1. `useTask(id)` で読む。`isError` で 404 なら `NotFoundPage`
+2. 中身は別の部品にし、`key={query.data.version}` で包む
+3. 保存は、フォームの値とタスクを比べて、違う項目だけを `patch` に入れる。空なら送らない
+4. `update.error` が 412 なら「読み直す」（`query.refetch()`）、409 などは文だけ。422 はフォームに投げ返す
+5. 「消す」は `ConfirmDialog` を開き、`onConfirm` で消して `navigate('/')`
+
+ヒント3（骨組み）:
+
+```tsx
+onSubmit={async (input) => {
+  const patch: TaskPatch = {};
+  if (input.title !== task.title) patch.title = input.title;
+  if (/* ? */) patch.dueDate = input.dueDate;
+  if (Object.keys(patch).length === 0) return;
+  await save(patch).catch((err: unknown) => {
+    if (err instanceof ApiError && err.status === 422) throw err; // 422 だけはフォームが項目の横に出す
+  });
+}}
+```
+
+#### 段階6 見出しへのフォーカス
+
+| 場面 | 確かめること |
+| --- | --- |
+| `/` を開く | リンク「本文へ」の `href` が `#main`。メニューの「一覧」に `aria-current="page"` |
+| 「牛乳を買う」のリンクを押す | 見出し「牛乳を買う」にフォーカスが移る |
+
+ヒント1（使うもの）: 上の3.6節の `PageTitle`、第44章 5節の `NavLink`（`end`）。
+
+ヒント2（手順）:
+
+1. どのページの `h1` も `PageTitle` で書く
+2. メニューは `NavLink`。「一覧」は `end` を付ける（`/tasks/1` で「一覧」を今のページにしない）
+
+ヒント3（骨組み）: `PageTitle` は3.6節のコードがそのまま使えます。メニューは次の形です。
+
+```tsx
+<nav aria-label="メニュー">
+  <NavLink to="/" /* ? 「/」ぴったりのときだけ今のページ */>
+    一覧
+  </NavLink>{' '}
+  <NavLink to="/tasks/new">新しいタスク</NavLink>
+</nav>
+```
 
 ---
 
