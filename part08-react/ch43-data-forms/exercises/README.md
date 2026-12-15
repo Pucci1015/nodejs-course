@@ -44,6 +44,43 @@ toFieldErrors({ errors: [{ pointer: '#/dueDate', detail: '締め切りが過ぎ�
 - どちらも無ければ、名前は空の文字 `''` です（フォーム全体の間違い）。
 - 同じ名前が2つ以上あれば、最初の文を使います。`errors` が無ければ `{}` です。
 
+| `problem.errors` | 戻り値 |
+| --- | --- |
+| `[{ pointer: '#/title', detail: 'A' }, { pointer: '#/dueDate', detail: 'B' }]` | `{ title: 'A', dueDate: 'B' }` |
+| `[{ parameter: 'limit', detail: 'C' }]` | `{ limit: 'C' }` |
+| `[{ detail: 'D' }]` | `{ '': 'D' }` |
+| `[{ pointer: '#/tags/0', detail: 'E' }, { pointer: '#/tags/1', detail: 'F' }]` | `{ tags: 'E' }` |
+| 無い | `{}` |
+
+- 書く前は、5個のテストがすべて失敗します。
+
+```sh
+$ npx vitest run fieldErrors.test.ts
+      Tests  5 passed (5)
+```
+
+ヒント1（使うもの）: 本文5.2節の `fieldErrors.ts`（`replace(/^#\//, '')` と `??=`）、`split('/')`（第3部 第11章）。
+
+ヒント2（手順）:
+
+1. `const out: Record<string, string> = {}` を作り、`problem.errors ?? []` を `for … of` で回す
+2. 名前を決める: `pointer` があれば `#/` を除いて `split('/')[0]`、無ければ `parameter`、それも無ければ `''`
+3. `out[name] ??= e.detail`（まだ無いときだけ入れる）
+4. `out` を返す
+
+ヒント3（骨組み）:
+
+```ts
+export function toFieldErrors(problem: Problem): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const e of problem.errors ?? []) {
+    const name = e.pointer !== undefined ? (e.pointer.replace(/^#\//, '').split('/')[0] ?? '') : /* ? */;
+    out[name] ??= /* ? */;
+  }
+  return out;
+}
+```
+
 ### 問題2 読み込みの状態ごとに出し分ける
 
 [TaskListView.tsx](TaskListView.tsx) の `TaskListView({ load, onRetry })` を書いてください（本文2.2節）。`load` は、ファイルにある `Load` 型（3つの状態のユニオン）です。
@@ -55,6 +92,42 @@ toFieldErrors({ errors: [{ pointer: '#/dueDate', detail: '締め切りが過ぎ�
 | `'success'` | 題名の `<ul>`。タスクが無ければ、`<ul>` のかわりに `<p>タスクはありません</p>` |
 
 - `role="status"` は「今の様子の知らせ」の印です。スクリーンリーダーが、手が空いたときに読み上げます（第45章）。
+- `'error'` の箱は `<div role="alert">` にし、その中に `<p>` の文と `<button type="button">再試行</button>` を置きます。テストは、`role="alert"` の要素の文字に `読み込めませんでした: HTTP 500` が含まれるかを見ます（`error` は `new Error('HTTP 500')`）。
+- 書く前は、4個のテストがすべて失敗します。
+
+```sh
+$ npx vitest run TaskListView.test.tsx
+      Tests  4 passed (4)
+```
+
+ヒント1（使うもの）: 本文2.1節の `PlainList` の出し分け、第36章 2節の判別できるユニオンと `switch`。
+
+ヒント2（手順）:
+
+1. `switch (load.status)` で3つに分け、それぞれ JSX を `return` する
+2. `'error'` は `<div role="alert">` の中に文と「再試行」のボタン（`onClick={onRetry}`）
+3. `'success'` は、`load.tasks.length === 0` なら `<p>タスクはありません</p>`、そうでなければ `<ul>`
+
+ヒント3（骨組み）:
+
+```tsx
+export function TaskListView({ load, onRetry }: { load: Load; onRetry: () => void }): ReactNode {
+  switch (load.status) {
+    case 'pending':
+      return /* ? */;
+    case 'error':
+      return (
+        <div role="alert">
+          <p>読み込めませんでした: {load.error.message}</p>
+          <button type="button" onClick={onRetry}>再試行</button>
+        </div>
+      );
+    case 'success':
+      if (/* ? */) return <p>タスクはありません</p>;
+      return <ul>{load.tasks.map((t) => /* ? */)}</ul>;
+  }
+}
+```
 
 ### 問題3 一覧の条件から URL を作る
 
@@ -68,6 +141,45 @@ tasksPath();                                                      // → '/tasks
 - クエリは `status`・`sort`・`due_before`・`limit` の順にします。`URLSearchParams` を使うと、エスケープ（`,` → `%2C`）もしてくれます。
 - API が決めている値（`statuses` が空、`sort` が `-createdAt`、`dueBefore` が `null` か空、`limit` が 20）や、指定されていないものは付けません。`?` も、クエリが1つも無ければ付けません。
 - `status` は、`todo`・`doing`・`done` の順にそろえ、同じものは1つにして、カンマでつなぎます。選んだ順で URL が変わると、同じ一覧が別のキャッシュになってしまうからです。
+
+| `options` | 戻り値 |
+| --- | --- |
+| `{}` | `'/tasks'` |
+| `{ sort: '-createdAt', limit: 20, statuses: [], dueBefore: '' }` | `'/tasks'`（全部 API の決まりの値） |
+| `{ statuses: ['done', 'todo', 'done'] }` | `'/tasks?status=todo%2Cdone'` |
+| `{ limit: 50, dueBefore: '2026-12-01', sort: 'title', statuses: ['doing'] }` | `'/tasks?status=doing&sort=title&due_before=2026-12-01&limit=50'` |
+
+- 書く前は、5個のテストがすべて失敗します。
+
+```sh
+$ npx vitest run tasksPath.test.ts
+      Tests  5 passed (5)
+```
+
+ヒント1（使うもの）: 本文1.3節の `URLSearchParams`（`set`・文字の中に入れる）、引数の分割代入と既定値、`配列.filter`・`includes`・`join(',')`。
+
+ヒント2（手順）:
+
+1. 引数を `{ statuses = [], sort = '-createdAt', dueBefore = null, limit = 20 }: ListOptions = {}` と受け取る（既定の値は API の決まりの値）
+2. `['todo', 'doing', 'done'].filter((s) => statuses.includes(s))` で、順をそろえて重なりを消す。空でなければ `q.set('status', list.join(','))`
+3. `sort`・`dueBefore`・`limit` は、既定の値と違うときだけ `set` する（この順に）
+4. `q.toString()` が空なら `'/tasks'`、そうでなければ `` `/tasks?${s}` ``
+
+ヒント3（骨組み）:
+
+```ts
+export function tasksPath({ statuses = [], sort = '-createdAt', dueBefore = null, limit = 20 }: ListOptions = {}): string {
+  const q = new URLSearchParams();
+  const order: Status[] = ['todo', 'doing', 'done'];
+  const list = order.filter((s) => /* ? */);
+  if (list.length > 0) q.set('status', list.join(','));
+  if (sort !== '-createdAt') q.set('sort', sort);
+  if (/* ? 空でも null でもない */) q.set('due_before', dueBefore);
+  if (/* ? */) q.set('limit', String(limit));
+  const s = q.toString();
+  return /* ? */;
+}
+```
 
 ### 問題4 予想して確かめる（調べる問題）
 
@@ -86,7 +198,57 @@ tasksPath();                                                      // → '/tasks
 - `id` が変わったら、**すぐに** `pending` を返します（前の id のタスクを出したままにしない）。
 - 前の `id` の応答が後から届いても、今の `id` の結果を消さないようにします。
 
-ヒント: 本文2.3節の `PlainList` と同じ形で書けます。結果と一緒に「どの id の結果か」を state に覚えておき、今の id と違えば `pending` を返します。
+| 場面 | 戻り値 |
+| --- | --- |
+| `useTask(null)` | `{ status: 'idle' }`（`fetch` は呼ばれない） |
+| `useTask(3)` の直後 | `{ status: 'pending' }` |
+| `/api/tasks/3` が `{ id: 3, … }` を返した | `{ status: 'success', task: { id: 3, … } }` |
+| `/api/tasks/9` が 404 を返した | `{ status: 'error', error }`（`error` は `status` 404 の `ApiError`） |
+| `useTask(3)` が success の後、`useTask(4)` に変わった直後 | `{ status: 'pending' }`（id 3 のタスクは出さない） |
+
+- `fetch` は [api.ts](api.ts) の `request(`/tasks/${id}`, { signal })` で呼びます（`request` が頭に `/api` を付けます）。
+- 書く前は、5個のテストがすべて失敗します。
+
+```sh
+$ npx vitest run useTask.test.tsx
+      Tests  5 passed (5)
+```
+
+ヒント1（使うもの）: 本文2.1節の `PlainList`（`AbortController`・`then` の2つの関数・「どの条件の結果か」を覚える）、2.3節の表、[api.ts](api.ts) の `request`。
+
+ヒント2（手順）:
+
+1. `useState<{ id: number; load: TaskLoad } | null>(null)` で、結果と id を一緒に持つ
+2. `useEffect` の中: `id === null` なら何もせず `return`。そうでなければ `AbortController` を作って `request(…, { signal })` を呼ぶ
+3. `.then((body) => TaskSchema.parse(body))` で確かめ、成功なら `setResult({ id, load: { status: 'success', task } })`、失敗なら（止めたのでなければ）`error`
+4. 後片付けで `controller.abort()`。依存配列は `[id]`
+5. 返すとき: `id === null` なら `idle`、`result?.id === id` なら `result.load`、そうでなければ `pending`
+
+ヒント3（骨組み）:
+
+```ts
+export function useTask(id: number | null): TaskLoad {
+  const [result, setResult] = useState<{ id: number; load: TaskLoad } | null>(null);
+
+  useEffect(() => {
+    if (id === null) return;
+    const controller = new AbortController();
+    request(`/tasks/${id}`, { signal: controller.signal })
+      .then((body) => TaskSchema.parse(body))
+      .then(
+        (task) => setResult(/* ? */),
+        (error: unknown) => {
+          if (controller.signal.aborted) return;
+          setResult({ id, load: { status: 'error', error: error instanceof Error ? error : new Error(String(error)) } });
+        },
+      );
+    return () => /* ? */;
+  }, [id]);
+
+  if (id === null) return { status: 'idle' };
+  return /* ? */;
+}
+```
 
 ### 問題6 TanStack Query で読む・作る
 
@@ -95,6 +257,54 @@ tasksPath();                                                      // → '/tasks
 - `taskKeys.all` は `['tasks']`、`taskKeys.list(status)` は `['tasks', 'list', status]` です。
 - `useTasks(status)`: キー `taskKeys.list(status)` で、`/tasks?sort=dueDate&limit=100`（`status` が `'all'` でなければ `&status=…` も）を `request` で読み、`PageSchema` で確かめた `items` を返す `useQuery` です。
 - `useCreateTask()`: `mutate(input)` で、`input` を JSON にして `POST /tasks` し（`Content-Type: application/json`）、`TaskSchema` で確かめたタスクを返す `useMutation` です。成功したら、`taskKeys.all` で始まるキャッシュを古いことにして、一覧を読み直させます。
+
+- 応答の形が `PageSchema` と違えば、`queryFn` で `ZodError` が投げられ、`isError` が `true` になります（テストが確かめます）。
+- 失敗した `POST` は、`request` が投げる `ApiError` がそのまま `mutation.error` に入ります。
+
+2つの段階に分けて確かめられます。書く前は、6個のテストがすべて失敗します。
+
+| 段階 | 書くもの | 確かめるコマンド | 通る数 |
+| --- | --- | --- | --- |
+| 6-1 | `taskKeys`・`useTasks` | `npx vitest run taskQueries.test.tsx -t '^(taskKeys\|useTasks)'` | 4 |
+| 6-2 | `useCreateTask` | `npx vitest run taskQueries.test.tsx -t '^useCreateTask'` | 2 |
+
+ヒント1（使うもの）: 本文3.2節の `queries.ts`（`taskKeys`・`useTasks`・`useCreateTask`）と 1.2節の `listTasks`・`createTask`。ここでは `api.ts` の関数の代わりに、[api.ts](api.ts) の `request` を直接呼びます。
+
+ヒント2（手順）:
+
+1. `taskKeys` は本文と同じ
+2. `useTasks`: `queryFn: async ({ signal }) => { … }` の中で、本文の `listTasks` の中身（`URLSearchParams` で `sort`・`limit`、`'all'` でなければ `status`）を書き、`PageSchema.parse(await request(…, { signal })).items` を返す
+3. `useCreateTask`: `useQueryClient()` を受け取り、`mutationFn` で `request('/tasks', { method: 'POST', headers, body: JSON.stringify(input) })` を `TaskSchema.parse`
+4. `onSuccess: () => queryClient.invalidateQueries({ queryKey: taskKeys.all })`（Promise を返すと、読み直しが終わるまで `isPending` のまま）
+
+ヒント3（骨組み）:
+
+```ts
+export const taskKeys = {
+  all: ['tasks'] as const,
+  list: (status: Status | 'all') => /* ? */,
+};
+
+export function useTasks(status: Status | 'all') {
+  return useQuery({
+    queryKey: taskKeys.list(status),
+    queryFn: async ({ signal }) => {
+      const q = new URLSearchParams({ sort: 'dueDate', limit: '100' });
+      if (status !== 'all') q.set('status', status);
+      return /* ? */;
+    },
+  });
+}
+
+export function useCreateTask() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (input: TaskInput) =>
+      TaskSchema.parse(await request('/tasks', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: /* ? */ })),
+    onSuccess: () => /* ? */,
+  });
+}
+```
 
 ### 問題7 確かめて送るフォーム
 
@@ -107,6 +317,75 @@ tasksPath();                                                      // → '/tasks
   - `ApiError` の 422 なら、`errors` の `pointer` を使って、項目ごとに文を出します（入力は残す）。
   - そのほかの失敗（409 など）は、エラーの `message` を、フォーム全体の間違いとして `<p role="alert">` で出します。
 
+| 場面 | 出るもの | `onSubmit` |
+| --- | --- | --- |
+| 題名 空のまま送る | 題名の下に `題名を入れてください`、題名の欄は `aria-invalid="true"` | 呼ばない |
+| 題名 `' 洗濯 '`、締め切り 空 | 間違いなし。送った後、2つの欄が空に戻る | `{ title: '洗濯', dueDate: null }` |
+| `onSubmit` がまだ終わらない | ボタンが `送信中…` で押せない | |
+| `onSubmit` が 422（`#/dueDate`・`締め切りが過ぎています`）で失敗 | 締め切りの下にその文。入力は残る | |
+| `onSubmit` が 409（`detail` が `同じ題名の、終わっていないタスクがあります`）で失敗 | その文を `<p role="alert">` で | |
+
+- 項目ごとの文の決まり（`題名を入れてください` など）は、[schemas.ts](schemas.ts) の `TaskInputSchema` が持っています。自分で書く必要はありません。
+- `onSubmit` は Promise を返すので、`async function handleSubmit` の中で `await` します。`<form onSubmit={(e) => void handleSubmit(e)}>` と書くと、ESLint の `no-misused-promises` に当たりません（第37章 6節）。
+
+2つの段階に分けて確かめられます。書く前は、5個のテストがすべて失敗します。
+
+| 段階 | 書くもの | 確かめるコマンド | 通る数 |
+| --- | --- | --- | --- |
+| 7-1 | 入力欄・画面での確かめ・成功 | `npx vitest run TaskForm.test.tsx -t '^(空\|確かめた\|送って)'` | 3 |
+| 7-2 | 失敗のときの文（422・そのほか） | `npx vitest run TaskForm.test.tsx -t '^(API\|そのほか)'` | 2 |
+
+ヒント1（使うもの）: 本文5.2節の `NewTaskForm`（`safeParse` と `issue.path[0]`・`aria-invalid`・`noValidate`）と 5.3節の `toFieldErrors`（問題1）、`try` / `catch` / `finally`。
+
+ヒント2（手順）:
+
+1. state を3つ: `values`（`{ title: '', dueDate: '' }`）・`errors`（`{}`）・`sending`（`false`）
+2. `handleSubmit` を `async` にし、`preventDefault` の後で `TaskInputSchema.safeParse(values)`。失敗なら項目ごとの文を `setErrors` して `return`
+3. 7-1: `setSending(true)`、`try { await onSubmit(r.data); setValues(empty); }`、`finally { setSending(false); }`
+4. 7-2: `catch (error)` の中で、`error instanceof ApiError && error.status === 422` なら `problem.errors` を項目ごとに、そうでなければ `{ '': error.message }`
+5. ボタンは `disabled={sending}`、文字は `sending ? '送信中…' : submitLabel`
+
+ヒント3（骨組み）:
+
+```tsx
+export function TaskForm({ onSubmit, submitLabel = '追加' }: Props): ReactNode {
+  const [values, setValues] = useState<TaskFormValues>(empty);
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [sending, setSending] = useState(false);
+
+  async function handleSubmit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const r = TaskInputSchema.safeParse(values);
+    if (!r.success) {
+      const fe: Record<string, string> = {};
+      for (const issue of r.error.issues) fe[String(issue.path[0])] ??= issue.message;
+      setErrors(fe);
+      return;
+    }
+    setErrors({});
+    setSending(true);
+    try {
+      await onSubmit(r.data);
+      /* ? */
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 422 && error.problem.errors) {
+        /* ? 項目ごとに */
+      } else {
+        setErrors({ '': error instanceof Error ? error.message : '送れませんでした' });
+      }
+    } finally {
+      setSending(false);
+    }
+  }
+
+  return (
+    <form onSubmit={(e) => void handleSubmit(e)} noValidate>
+      {/* ? 題名・締め切りの label と input（aria-invalid）、その下の文、全体の文、ボタン */}
+    </form>
+  );
+}
+```
+
 ### 問題8 楽観的な更新と、失敗したときの巻き戻し
 
 [useToggleDone.ts](useToggleDone.ts) の `useToggleDone(listKey)` を書いてください（本文4.2節）。`mutate(task)` で、タスクの完了と未着手を切り替える `useMutation` です。
@@ -115,6 +394,61 @@ tasksPath();                                                      // → '/tasks
 - **応答を待たずに**、キャッシュ `listKey` の一覧の、そのタスクの `status` を変えます（元の配列やオブジェクトは変えない）。
 - 失敗したら、キャッシュを変える前の一覧に戻します。
 - 成功しても失敗しても、最後に `['tasks']` で始まるキャッシュを古いことにします。
+
+キャッシュ `listKey` の中身の変わり方（タスク id 1 が `todo`・version 3 のとき）:
+
+| 時 | キャッシュの id 1 の `status` | 送られたもの |
+| --- | --- | --- |
+| `mutate(task)` の直後（応答を待っている） | `done` | `PATCH /api/tasks/1`、`If-Match: "3"`、本文 `{"status":"done"}` |
+| 応答が 200 | （読み直しで、サーバの値になる） | |
+| 応答が 412 などで失敗 | `todo`（元に戻る） | |
+
+- 書く前は、4個のテストがすべて失敗します。
+
+```sh
+$ npx vitest run useToggleDone.test.tsx
+      Tests  4 passed (4)
+```
+
+ヒント1（使うもの）: 本文4.2節の `useToggleDone` と表（`onMutate`・`onError`・`onSettled`、`cancelQueries`・`getQueryData`・`setQueryData`）、1.2節の `updateTask`（`If-Match`）。
+
+ヒント2（手順）:
+
+1. 反対の状態にする小さな関数 `flip(t)` を書く（`done` なら `todo`、それ以外は `done` の新しいオブジェクト）
+2. `mutationFn`: `request(`/tasks/${task.id}`, { method: 'PATCH', headers: { …, 'If-Match': … }, body })` を `TaskSchema.parse`
+3. `onMutate`: `await cancelQueries({ queryKey: listKey })`、`previous = getQueryData(listKey)`、`setQueryData(listKey, (tasks) => tasks?.map(…))`、`return { previous }`
+4. `onError`: 3つ目の引数 `context` の `previous` があれば `setQueryData(listKey, context.previous)`
+5. `onSettled`: `invalidateQueries({ queryKey: ['tasks'] })`
+
+ヒント3（骨組み）:
+
+```ts
+const flip = (t: Task): Task => ({ ...t, status: /* ? */ });
+
+export function useToggleDone(listKey: readonly unknown[]) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (task: Task) =>
+      TaskSchema.parse(
+        await request(`/tasks/${task.id}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json', 'If-Match': /* ? */ },
+          body: JSON.stringify({ status: flip(task).status }),
+        }),
+      ),
+    onMutate: async (task) => {
+      await queryClient.cancelQueries({ queryKey: listKey });
+      const previous = queryClient.getQueryData<Task[]>(listKey);
+      queryClient.setQueryData<Task[]>(listKey, (tasks) => /* ? */);
+      return { previous };
+    },
+    onError: (_error, _task, context) => {
+      /* ? */
+    },
+    onSettled: () => /* ? */,
+  });
+}
+```
 
 ---
 

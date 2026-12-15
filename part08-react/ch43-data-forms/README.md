@@ -260,6 +260,15 @@ $ npx vite
 
 http://localhost:5173/ を開くと、例のタスクが5つ並びます。選ぶ欄で絞り込めます。
 
+**なぜこの出力になるか**: 最初の描画では `result` が `null` なので、`load` は「読み込み中」です（一瞬だけ「読み込み中…」が出ます）。描いた後で Effect が動き、`listTasks('all')` が `/api/tasks?sort=dueDate&limit=100` を読みます。Vite のプロキシが 9500 番に中継し（第40章 5節）、応答を `PageSchema.parse` で確かめた `items` が `setResult` に入って描き直されます。「完了」を選ぶと `filter` が変わり、依存配列の `[filter]` が変わったので、Effect が `status=done` を付けて読み直します。
+
+| 書き方 | すること |
+| --- | --- |
+| `promise.then(成功の関数, 失敗の関数)` | 2つ目の引数に、失敗したときの関数も渡せる（`.catch` と同じ）。`await` が書けない Effect の中で使う |
+| `new AbortController()`・`controller.signal`・`controller.abort()` | 止める印を作り、`fetch` に渡し、止める（第3部 第12章 8節） |
+| `controller.signal.aborted` | もう止められたか（`true`・`false`） |
+| `e.target.value as Filter` | `<select>` の値は `string` の型なので、選べる値が4つだけだと tsc に伝える（`<option>` を自分で書いているので正しい） |
+
 ### 2.2 読み込みの状態は3つ（ユニオン）
 
 `Load` 型は、「読み込み中」「失敗」「成功」の3つの状態のユニオンです（第36章 2節の判別できるユニオン）。
@@ -271,6 +280,8 @@ type Load = { status: 'pending' } | { status: 'error'; error: Error } | { status
 `loading: boolean`・`error: Error | null`・`tasks: Task[]` の3つの state に分けると、「読み込み中なのに error もある」のような、ありえない組み合わせが作れてしまいます。ユニオンにすると、`load.status === 'success'` のときだけ `load.tasks` が使えるので、tsc がまちがいを見つけます。
 
 API を止める（1つ目のターミナルで Ctrl+C）と、`読み込めませんでした: HTTP 502` が出ることを確かめます。Vite のプロキシが、つながらない相手のかわりに 502 Bad Gateway を返しています。確かめたら、API をもう一度動かします。
+
+**なぜ「HTTP 502」か**: ブラウザがつないでいる相手は Vite（5173）で、Vite は動いているので、`fetch` 自体は失敗しません（第39章の `Failed to fetch` とは違う）。Vite が 9500 につなげず、502 の応答を返しました。`request` は `res.ok` が `false` なので本文を JSON で読もうとし、problem+json ではないので `{}` にして `new ApiError(502, {})` を投げます。`detail` も `title` も無いので、`message` は `HTTP 502` です。
 
 ### 2.3 古い応答を捨てる
 
@@ -524,6 +535,8 @@ export function App() {
 
 「完了」→「すべて」と押すと、2回目からはすぐ出ます。キャッシュがあるからです。
 
+**なぜすぐ出るか**: 「すべて」の一覧は、最初に読んだとき `['tasks', 'list', 'all']` のキーでキャッシュに入りました。「完了」を押すとキーが `['tasks', 'list', 'done']` に変わって新しく読みますが、「すべて」に戻ると、前のキーのデータがまだあるので、`isPending` にならずにすぐ出ます。読んでから 10 秒（`staleTime`）たっていれば、出した後で裏で読み直し、その間だけ見出しに「（更新中…）」（`isFetching`）が出ます。下の `PlainList` は、キャッシュが無いので、毎回「読み込み中…」になります。
+
 | TanStack Query の決まりの動き | 意味 |
 | --- | --- |
 | 失敗したら3回までやり直す | 1秒・2秒・4秒と間を空ける。一瞬つながらなかっただけなら、利用者は気づかない |
@@ -567,6 +580,8 @@ export function useCreateTask() {
 `setQueryData` に渡す関数の中では、第42章 2.4節のとおり、配列もオブジェクトも新しく作ります。
 
 `API_DELAY_MS=1500 npm run api` で動かし直し、チェックボックスを押すと、すぐにチェックが付くことを確かめます。
+
+**なぜすぐ付くか**: `toggle.mutate(t)` を呼ぶと、まず `onMutate` が動き、`setQueryData` でキャッシュのそのタスクの `status` を変えます。キャッシュが変わると、そのキーを使う `useTasks` の部品がすぐ描き直されます。PATCH の応答（1.5 秒後）を待つのは、その後です。応答が届くと `onSettled` で読み直し、サーバの `version` が増えたタスクに置き換わります。API を止めてから押すと、一度チェックが付き、失敗して `onError` が元のキャッシュに戻すので、チェックが外れて「変えられませんでした」が出ます。
 
 楽観的な更新は、**ほぼ必ず成功し、失敗しても戻せる操作**に使います。お金を払う、メールを送るのように、失敗したときに「一度は成功したように見えた」ことが問題になる操作には使いません。
 
@@ -739,6 +754,8 @@ export function EditTitle({ task, onDone }: { task: Task; onDone: () => void }) 
 
 3. 画面の編集欄で題名を変えて「保存」を押す → 「ほかの人が先に変えました。」と「読み直す」が出る。
 
+**なぜこの出力になるか**: 編集欄の `task` は、開いたときの写しで `version` は 1 です。curl の PATCH で、サーバのタスクは version 2 になりました。「保存」は `If-Match: "1"` を送るので、API は今の ETag `"2"` と合わないとして 412 と `detail: 'ほかの人が先に変えました。読み直してください'` を返します。`rename.error` が `status` 412 の `ApiError` になり、`conflict` が `true` になって、その知らせを出しています（412 のときは、`detail` の文ではなく、画面で決めた文と「読み直す」ボタンを出しています）。
+
 412 のとき、画面がしてはいけないのは、黙って上書きすることと、利用者の入力を黙って捨てることです。この例では、知らせて、読み直してから、もう一度編集してもらいます。
 
 ---
@@ -764,6 +781,8 @@ export function useTaskEvents() {
 - `void` は、「返ってきた Promise を待たない」ことを、ESLint に伝える書き方です（第37章 6節）。
 
 `App.tsx` で `useTaskEvents()` を呼び、ブラウザのタブを2つ開いて、片方で足したタスクが、もう片方にも出ることを確かめます。
+
+**なぜもう片方にも出るか**: タブ A でタスクを作ると、API が `/api/events` につないでいる全員に `event: task.created` を送ります。タブ B の `EventSource` が受け取って `invalidateQueries({ queryKey: ['tasks'] })` を呼ぶので、タブ B の画面に出ている一覧が読み直されます。タブ B が受け取るのは「変わった」という知らせだけで、新しい一覧は、もう一度 GET して受け取っています（Network に `tasks?…` の行が増える）。
 
 ---
 

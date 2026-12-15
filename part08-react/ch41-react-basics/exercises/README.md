@@ -424,7 +424,7 @@ export function TaskBoard({ initialTasks }: { initialTasks: Task[] }) {
 | 段階 | 書くもの | 確かめるコマンド | 通る数 |
 | --- | --- | --- | --- |
 | 8-1 | `sortTasks` | `npx vitest run SortableTable.test.tsx -t '^sortTasks'` | 2 |
-| 8-2 | `SortableTable` | `npx vitest run SortableTable.test.tsx -t '^(最初|見出し)'` | 2 |
+| 8-2 | `SortableTable` | `npx vitest run SortableTable.test.tsx -t '^(最初\|見出し)'` | 2 |
 
 ヒント1（使うもの）: 本文7.1節の表の `toSorted`（比べる関数の返す値）、6.1節の `useState`、4.1節の `map` と `key`、7.1節の「計算できるものは state にしない」。
 
