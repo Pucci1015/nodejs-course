@@ -146,6 +146,12 @@ $ curl -s http://127.0.0.1:8025/api/messages
 
 `..dot line` が `.dot line` に戻っています。
 
+**なぜこの出力になるか**:
+
+- `from`・`to` は、`MAIL FROM`・`RCPT TO`（封筒）の値です。`subject` は、`DATA` の中の `Subject:` ヘッダ（便せん）から読んだものです。
+- `text` は、ヘッダの後の空行より下の本文です。最後の `.` だけの行は「終わり」の印なので、本文には入りません。
+- 受け取り口は、`..` で始まる行の頭の `.` を1つ取ってから保存したので、`.dot line` になりました。
+
 ### 2.3 応答の番号
 
 応答の最初の数字で、結果が分かります（HTTP のステータスに似ています）。
@@ -193,6 +199,8 @@ messageId: <9e7c830d-7f82-f3c2-b840-c448f623e7b2@example.test>
 accepted: [ 'alice@example.com' ]
 response: 250 2.0.0 OK: queued
 ```
+
+**なぜこの出力になるか**: nodemailer が、2.2節で手で打った `EHLO` → `MAIL FROM` → `RCPT TO` → `DATA` → `.` を代わりに送りました。`messageId` は nodemailer が作った、このメールの名札（`@` の後は差出人のドメイン）で、毎回違います。`accepted` は `RCPT TO` に `250` が返った宛先、`response` は最後の `.` に返ったサーバの応答（2.2節の `250 2.0.0 OK: queued` と同じ）です。
 
 | 設定・項目 | 意味 |
 | --- | --- |
@@ -294,6 +302,12 @@ $ node mail-errors.ts
 つながらない → { code: 'ESOCKET', responseCode: undefined, permanent: undefined }
 ```
 
+**なぜこの出力になるか**:
+
+- 1つ目: `fake-smtp.ts` は、宛先が `temp-fail@example.com` の `RCPT TO` に `451` を返します。宛先を断られたので `EENVELOPE`、4xx なので `permanent: false` です。
+- 2つ目: `no-such-user@example.com` には `550` を返します。5xx なので `permanent: true` です。
+- 3つ目: 1026 番ではだれも待っていないので、SMTP の会話が始まりません。応答の番号が無いので `responseCode` も `permanent` も無く、`ESOCKET`（つなぐ所で失敗）です。
+
 | 項目 | 意味 |
 | --- | --- |
 | `code` | nodemailer のエラーの種類。`EENVELOPE`（宛先・差出人を断られた）、`ESOCKET`（つながらない）、`ETIMEDOUT`（時間切れ）、`EAUTH`（ログインの失敗）など |
@@ -391,6 +405,21 @@ verify として使う: 1
 ```
 
 （トークンとハッシュは、毎回違います。）
+
+**なぜこの出力になるか**:
+
+- 1行目・2行目: `newToken` が 32 バイトのランダムな値を base64url（43 文字）にし、`hashToken` がその SHA-256（16 進で 64 文字）を作りました。`Map` のキーは、2行目のほうです。
+- `reset として使う`: ハッシュで見つかりますが、`purpose` が `'verify'` なので `null` です。使ったことにはなりません。
+- `verify として使う`: 使い道も期限も合うので、`usedAt` を入れて、`userId` の 1 を返します。
+- `もう1回使う`: `usedAt` が `null` でなくなったので `null` です。
+- `31分後に使う`: 30 分の期限（`expiresAt`）を、時計 `t` が過ぎたので `null` です。
+
+| 関数 | 何をするか | 引数 | 戻り値 |
+| --- | --- | --- | --- |
+| `newToken()` | 推測されないトークンを作る | なし | 43 文字の base64url |
+| `hashToken(token)` | 保存用のハッシュ | トークン | 64 文字の 16 進 |
+| `store.issue(userId, purpose, ttlMs)` | トークンを作り、ハッシュと使い道と期限を覚える | だれの・何のための・何ミリ秒有効か | メールに入れるトークン |
+| `store.consume(token, purpose)` | 使えるなら使ったことにする | トークン・使い道 | `userId` か `null` |
 
 - トークンからハッシュを求めて、`Map` を引きます。保存しているのはハッシュだけなので、`records` を全部見ても、メールに入れた値は分かりません。
 - ハッシュで引くので、トークンを `===` で1文字ずつ比べることがありません。比べる時間の差（第51章 3節の `timingSafeEqual` の話）から、トークンを推測されることもありません。
@@ -537,6 +566,14 @@ $ curl -s -H 'content-type: application/json' \
 ```
 
 2回目の確認は、トークンを使い終わっているので失敗しました。
+
+**なぜこの出力になるか**:
+
+- 登録: ユーザーを「確認していない」状態で作り、`issue(…, 'verify', 24 時間)` のトークンをリンクに入れたメールを送りました。応答は、登録済みでも同じ文の 202 です（5.3節）。
+- 1回目のログイン: パスワードは合っていますが、`emailVerifiedAt` が `null` なので 403 です。
+- 1回目の `/verify`: `consume(token, 'verify')` が alice の id を返したので、`emailVerifiedAt` に時刻を入れ、「確認できました」のページを返しました。
+- 2回目の `/verify`: 同じトークンは使い終わっているので `null`。「確認できませんでした」です。
+- 2回目のログイン: 確認が済んだので、200 です。
 
 ### 5.3 だれが登録しているかを漏らさない
 
