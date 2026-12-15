@@ -228,6 +228,8 @@ next/
 8. `app/api/events/route.ts` と `LiveRefresh`
 9. テストをコピーして、`npm run check`（4節）。途中でも、`npx vitest run test/actions.test.ts` のように、1つのファイルだけを動かせる
 
+それぞれの段階で、どのテストを動かせばよいか・何を作れば通るかは、3.9節の表にあります。
+
 ### 3.3 2回送らない工夫
 
 第8部では、作るときに `Idempotency-Key` を付けて、2回押してもタスクが1つになるようにしました。この成果物では、**冪等キーを付けません**。代わりに、次の2つで防ぎます。
@@ -315,6 +317,315 @@ redirect(`/?${new URLSearchParams({ deleted: title.slice(0, 100) })}`); // 消�
 | 412 の後、打った題名が消える | 412 でも `refresh()` を呼んでいる | 3.5節。412 のときは呼ばない |
 | 保存した後、もう一度保存すると 412 | `bind` した `version` が古いまま | 成功したら `refresh()` を呼ぶ。`TaskForm` に `key={task.version}` を付ける |
 | `pages.test.ts` が `next dev が起動しません` | ポート 9557 を、ほかのものが使っている | 前のテストが残っていないか確かめる（`lsof -i :9557`。第4部 第17章） |
+
+### 3.9 段階ごとに確かめる
+
+3.2節の順番で作りながら、その段階のテストだけを動かして確かめられます。テストは、最初に完成例からコピーしておいてかまいません（4.1節の `cp`）。`-t` には、テストの名前（まとまりの名前 + 空白 + テストの名前）に合う正規表現を書きます（第8部の成果物 3.9節と同じ）。
+
+| 段階 | 3.2節の番号 | 動かすコマンド | 通る数 |
+| --- | --- | --- | --- |
+| 1 枠 | 2 | `npx vitest run test/pages.test.ts -t '^枠'` | 1 |
+| 2 一覧（1ページ目） | 3 | `npx vitest run test/pages.test.ts -t '^一覧 (締め切り\|タスクごと\|URL\|フォームを送った\|題名の)'` | 6 |
+| 3 次のページ・消した知らせ | 3 | `npx vitest run test/pages.test.ts -t '^一覧 (20\|.deleted)'` | 2 |
+| 4 1つのタスク（読むだけ）・見つからない | 4 | `npx vitest run test/pages.test.ts -t '^作る・1つのタスク・見つからない (/tasks/4\|無いタスク)'` | 2 |
+| 5 状態を変える | 5 | `npx vitest run test/actions.test.ts -t '^setStatusAction'` と `npx vitest run test/components.test.tsx -t '^(DoneToggle\|StatusSelect)'` | 3 と 3 |
+| 6 作る | 6 | `npx vitest run test/actions.test.ts -t '^createTaskAction'`、`npx vitest run test/components.test.tsx -t '^TaskForm: エラー'`、`npx vitest run test/pages.test.ts -t '^作る・1つのタスク・見つからない (/tasks/new\|.created)'` | 5・1・2 |
+| 7 直す・消す | 7 | `npx vitest run test/actions.test.ts -t '^(updateTaskAction\|deleteTaskAction)'` と `npx vitest run test/components.test.tsx -t '^(TaskForm: stale\|DeleteButton)'` | 6 と 2 |
+| 8 SSE | 8 | `npx vitest run test/pages.test.ts -t '^SSE'` | 1 |
+
+- `.deleted` の `.` は「どの1文字でも」の正規表現です（`?deleted` の `?` は正規表現で特別な文字なので、`.` で代わりに合わせています）。
+- `pages.test.ts` は Next.js の開発サーバを起動するので、1回目は時間がかかります。まれに全部が skipped になったら、もう一度動かしてください。
+- `pages.test.ts` を動かすと、そのファイルの全部のページを読むわけではありません。でも、`app/` のどこかに型やコンパイルのエラーがあると、ほかの段階のテストも失敗します。書きかけのページは、`page.tsx` の名前を一時的に変えておきます（第50章の練習問題と同じ）。
+
+#### 段階1 枠
+
+`/tasks/new` を開いた HTML に、次のものがあること（ページの中身はまだ無くてよいが、`/tasks/new` の `page.tsx` は、見出しだけでも置いておく）。
+
+| 要素 | HTML |
+| --- | --- |
+| 本文へ | `<a href="#main">本文へ</a>` |
+| メニュー | `<nav aria-label="メニュー">` の中に `<a href="/">一覧</a>` と `<a href="/tasks/new">新しいタスク</a>`（`aria-current` などの属性があってもよい） |
+| 本文 | `<main id="main">` |
+
+ヒント1（使うもの）: 第47章 3節の `layout.tsx`、第48章 6.1節の `NavLinks`。
+
+ヒント2（手順）:
+
+1. `app/layout.tsx` に `<html lang="ja"><body>` を書き、最初に「本文へ」のリンクを置く。
+2. `components/NavLinks.tsx`（`'use client'`）で、`<nav aria-label="メニュー">` の中に2つの `<Link>` を出す。`usePathname()` で今のページに `aria-current="page"` を付ける（第48章 6.1節）。
+3. `usePathname` を使う部品は `<Suspense>` の中に置く決まりなので（第48章 6.1節）、レイアウトでは `<Suspense>` で包む。`fallback` には、印の無い同じメニューを出す。
+4. `<main id="main">{children}</main>` を置く。
+
+ヒント3（骨組み）:
+
+```tsx
+export default function RootLayout({ children }: { children: React.ReactNode }) {
+  return (
+    <html lang="ja">
+      <body>
+        <a href="#main" className="skip-link">本文へ</a>
+        <header className="site-header">
+          <Suspense fallback={<NavLinksFallback />}>
+            <NavLinks />
+          </Suspense>
+        </header>
+        <main id=/* ? */>{children}</main>
+      </body>
+    </html>
+  );
+}
+```
+
+#### 段階2 一覧（1ページ目）
+
+テストの偽の API には、次の5つのタスクがあります（`test/seed.ts`。締め切りは、テストを動かす日から数えます）。
+
+| id | 題名 | 状態 | 締め切り |
+| --- | --- | --- | --- |
+| 1 | 牛乳を買う | todo | 今日 |
+| 2 | レポートを出す | doing | 3日後 |
+| 3 | 本を返す | todo | 2日前 |
+| 4 | Milk tea | done | 無し |
+| 5 | 部屋の掃除 | todo | 無し |
+
+| 開く URL | API に送る URL | 一覧の題名（上から） | ほかに確かめること |
+| --- | --- | --- | --- |
+| `/` | `/api/tasks?sort=dueDate&limit=20` | 本を返す・牛乳を買う・レポートを出す・Milk tea・部屋の掃除 | 見出し `タスク一覧`。`本を返す 2 日過ぎています`・`牛乳を買う 今日まで`・`レポートを出す あと 3 日`。`完了（牛乳を買う）` のチェック |
+| `/?status=todo,doing&sort=title&status=xyz` | `/api/tasks?status=todo,doing&sort=title&limit=20`（`xyz` は捨てる） | レポートを出す・本を返す・牛乳を買う・部屋の掃除 | チェック `todo`・`doing` に `checked`、`done` には無し。`<option value="title" selected="">` |
+| `/?status=todo&status=done` | `/api/tasks?status=todo,done&sort=dueDate&limit=20` | — | — |
+| `/?q=MILK` | — | Milk tea | 大文字と小文字を区別しない |
+| `/?q=zzz` | — | 無し | `タスクはありません` |
+
+- API の URL の `,` は、`%2C` になっていてもかまいません（テストは `decodeURIComponent` してから比べます）。
+- 「日数」の文は `lib/dates.ts`（第8部からコピーしたもの）の関数で作ります。完了したタスクには出しません。
+
+ヒント1（使うもの）: `lib/filters.ts` の `parseFilters`（3.4節。文字・文字の配列・無しを扱う）、`lib/api.ts` の `listTasks`（第49章 2.2節）、`searchParams`（第47章 7節）、`next/form` の `<Form>`（3.4節）、`<Suspense>`（第48章 5節）。
+
+ヒント2（手順）:
+
+1. `parseFilters(params)` を書く。`[params.status ?? []].flat()` で「無し・文字・配列」を配列にそろえ、`flatMap((s) => s.split(','))` で `todo,doing` も分ける。`STATUSES.filter((s) => raw.includes(s))` で知らない値を捨て、決まった順にする。
+2. `listTasks(filters, cursor)` で、`URLSearchParams` に `status`（`filters.statuses.join(',')`。空なら入れない）・`sort`・`limit`（`'20'`）・`cursor`（あれば）の順に入れて API を呼ぶ。
+3. `app/page.tsx` は、`searchParams` を読む部品を `<Suspense>` に入れる。その部品で `parseFilters(await searchParams)` → `listTasks(…)` → `q` で絞り込む（`title.toLowerCase().includes(q.toLowerCase())`）。
+4. 条件のフォーム（チェックボックス・並べ方・検索・「絞り込む」）は、`defaultChecked`・`defaultValue` で今の条件を入れる。
+5. タスクごとに `<li>` で `<DoneToggle>`（段階5までは、ただのチェックボックスでもよい）と、題名の `<Link>`、日数を出す。
+
+ヒント3（骨組み）:
+
+```ts
+// lib/filters.ts
+export function parseFilters(params: SearchParams): Filters {
+  const raw = [params.status ?? []].flat().flatMap((s) => s.split(','));
+  const sort = first(params.sort);
+  return {
+    statuses: STATUSES.filter((s) => /* ? */),
+    sort: isSort(sort) ? sort : /* ? */,
+    q: first(params.q) ?? '',
+  };
+}
+```
+
+#### 段階3 次のページ・消した知らせ
+
+| 確かめること | 期待 |
+| --- | --- |
+| タスクが 25 個のとき `/` | 題名が 20 個と、`<a href="/?cursor=20">次のページ</a>`（条件があれば、条件も付ける） |
+| `/?cursor=20` | 題名が 5 個。`次のページ` は無い |
+| `/?deleted=本を返す` | `<p role="status">「本を返す」を消しました</p>` |
+
+ヒント1（使うもの）: API の応答の `nextCursor`、`lib/filters.ts` の `toSearchParams(filters, cursor)`、`cursorOf(params)`。
+
+ヒント2（手順）:
+
+1. `listTasks(filters, cursorOf(params))` のように、2つ目の引数に `cursor` を渡す。
+2. 応答の `nextCursor` が `null` でなければ、`` <Link href={`/?${toSearchParams(filters, nextCursor)}`}> `` で「次のページ」を出す。
+3. `first(params.deleted)` が文字なら、`<p role="status">「{deleted}」を消しました</p>` を出す（React がエスケープするので、そのまま出してよい。3.6節）。
+
+ヒント3（骨組み）:
+
+```tsx
+{page.nextCursor !== null && <Link href={`/?${toSearchParams(filters, /* ? */)}`}>次のページ</Link>}
+```
+
+#### 段階4 1つのタスク（読むだけ）・見つからない
+
+| 開く URL | 期待 |
+| --- | --- |
+| `/tasks/4` | `<h1>Milk tea</h1>`。`作った日時 2026/12/15 9:00` の形（日本の時刻）。完了しているので `完了した日時` も。「状態」の `<option value="done" selected="">完了</option>` |
+| `/tasks/999`・`/tasks/abc`・`/tasks/0`・`/nope` | 「ページが見つかりません」（404） |
+
+ヒント1（使うもの）: 第47章 6節の `[id]` と `notFound()`、`lib/dates.ts` の日本の時刻の関数、`<select defaultValue={task.status}>`（段階5で `StatusSelect` に替える）。
+
+ヒント2（手順）:
+
+1. id を `/^[1-9][0-9]*$/` で確かめ、合わなければ `notFound()`（`0` も合わない）。
+2. `getTask(Number(id))` が `null` なら `notFound()`。
+3. 見出し・日時の `<dl>`・状態の選ぶ欄を出す。`generateMetadata` でタブの題名も決める。
+
+ヒント3（骨組み）:
+
+```tsx
+async function loadTask(params: Promise<{ id: string }>) {
+  const { id } = await params;
+  if (/* ? */) notFound();
+  const task = await getTask(Number(id));
+  if (task === null) notFound();
+  return task;
+}
+```
+
+#### 段階5 状態を変える
+
+| 呼び方 | API | `refresh()` | 返す値 |
+| --- | --- | --- | --- |
+| `setStatusAction(1, 今の version, 'done')` | `PATCH` で `{ "status": "done" }` | 呼ぶ | `{ error: null }` |
+| `setStatusAction(1, version, 'sleeping')` | 送らない | — | `{ error: '送られた値が正しくありません' }` |
+| API が 409 `作業中のタスクは 3 個までです` で断る | — | 呼ぶ | `{ error: '作業中のタスクは 3 個までです' }` |
+
+部品（`DoneToggle`・`StatusSelect`）は、第49章 練習問題7と同じ形です。
+
+| 部品 | 操作 | 期待 |
+| --- | --- | --- |
+| `DoneToggle` | 「完了（題名）」をチェック | `setStatusAction(id, version, 'done')`。成功なら `role="status"` に「「題名」を完了にしました」 |
+| `DoneToggle` | 断られた | チェックが戻り、`role="alert"` に理由 |
+| `StatusSelect` | 「状態」で選ぶ | `setStatusAction(id, version, 選んだ値)`。断られたら元に戻し、理由を出す |
+
+ヒント1（使うもの）: 第49章 3.4節の `setStatusAction` と `StatusButtons`、練習問題7の `DoneToggle`（`useOptimistic`・`useTransition`）。
+
+ヒント2（手順）:
+
+1. `setStatusAction` は、id・version が正の整数か、状態が `STATUSES` のどれかを確かめる。違えば API に送らない。
+2. `updateTask({ id, version }, { status })`。`ApiError` で 500 未満なら `refresh()` してから、その文を返す（412 は 2.4節の文に置き換える）。
+3. 成功なら `refresh()` して `{ error: null }`。
+4. 部品は `useOptimistic(done)` で、押したらすぐに見た目を変え、`await setStatusAction(…)` の結果で `role="alert"` か `role="status"` を出す。
+
+ヒント3（骨組み）:
+
+```ts
+export async function setStatusAction(id: number, version: number, status: string): Promise<ActionResult> {
+  if (/* ? */) return { error: BAD_INPUT };
+  try {
+    await updateTask({ id, version }, { status });
+  } catch (err) {
+    if (err instanceof ApiError && err.status < 500) {
+      /* ? */
+      return { error: messageOf(err) };
+    }
+    throw err;
+  }
+  refresh();
+  return { error: null };
+}
+```
+
+#### 段階6 作る
+
+| フォームの値 | API | 結果 |
+| --- | --- | --- |
+| 題名 `  `（空白だけ）、締め切り 明日 | 送らない | `errors.title` が `題名を入れてください`。`values` は `{ title: '  ', dueDate: 明日 }`（打ったまま） |
+| 題名 `ねこのごはん`、締め切り 昨日 | 422 | `errors.dueDate` が `締め切りが過ぎています` |
+| 題名 `牛乳を買う`（同じ題名がある） | 409 | `errors.form` が `同じ題名の、終わっていないタスクがあります` |
+| 題名 `alice に返事`、締め切り 空 | `{ "title": "alice に返事", "dueDate": null }` を送る | `redirect('/tasks/番号?created=1')` |
+| API が 500 | — | 投げる（`error.tsx` が出る） |
+
+| ページ・部品 | 期待 |
+| --- | --- |
+| `/tasks/new` | `<h1>新しいタスク</h1>`、`<label for="…">題名</label>`・`<label for="…">締め切り</label>`、`<button type="submit">作る</button>` |
+| `/tasks/1?created=1` | `<p role="status">「牛乳を買う」を作りました</p>` |
+| `TaskForm` にエラーが返る | 入力欄に `aria-invalid="true"` と、エラー文の要素の id を指す `aria-describedby`。打った値は残る |
+
+ヒント1（使うもの）: 第49章 3.2節の `createTaskAction` と `TaskForm`（`useActionState`・`useFormStatus`・`key`）、`lib/schemas.ts` の `TaskInputSchema`、`toFieldErrors`。
+
+ヒント2（手順）:
+
+1. フォームの値を `{ title, dueDate }` の文字にし、`TaskInputSchema.safeParse` で確かめる。駄目なら、項目ごとのエラーと打った値を返す。
+2. `createTask(input)`。`ApiError` で 500 未満なら、`toFieldErrors` に `title`・`dueDate` があれば項目のエラー、無ければ `form` のエラーにする。
+3. `try` の外で `` redirect(`/tasks/${id}?created=1`) ``。
+4. `TaskForm` は `initial`・`submitLabel`・`pendingLabel` を受け取り、第49章の `TaskForm` と同じ形で書く。
+
+ヒント3（骨組み）:
+
+```ts
+export async function createTaskAction(_prev: FormState, formData: FormData): Promise<FormState> {
+  const { values, input, errors } = validate(formData);
+  if (input === null) return { errors, values };
+  let id: number;
+  try {
+    id = (await createTask(input)).id;
+  } catch (err) {
+    if (err instanceof ApiError && err.status < 500) return { errors: /* ? */, values };
+    throw err;
+  }
+  redirect(/* ? */);
+}
+```
+
+#### 段階7 直す・消す
+
+| 呼び方 | API | `refresh()` | 結果 |
+| --- | --- | --- | --- |
+| `updateTaskAction(5, v, 元の値, …)` で題名だけ変える | `PATCH` で `{ "title": "部屋とねこの掃除" }`、`If-Match: "v"` | 1回 | `errors` が `{}` |
+| 何も変えずに送る | 送らない | 呼ばない | — |
+| ほかの人が先に変えていた（412） | — | 呼ばない | `stale: true`、`errors.form` が `ほかの人が先に変えました。読み直してから、もう一度やってください`、`values.title` は打ったまま |
+| id が `-1` | 送らない | — | `errors.form` が `送られた値が正しくありません` |
+| `deleteTaskAction(4, 古い version, 'Milk tea')` | 412 | 呼ぶ | `{ error: 'ほかの人が先に変えました。読み直してから、もう一度やってください' }` |
+| `deleteTaskAction(4, 今の version, 'Milk tea')` | `DELETE` | — | `redirect('/?deleted=Milk+tea')` |
+
+| 部品 | 期待 |
+| --- | --- |
+| `TaskForm` に `stale: true` が返る | フォームの上に `role="alert"` の文と、ボタン「読み直す」。押すと `router.refresh()` |
+| `DeleteButton` | 「消す」でダイアログ（「「題名」を消しますか」）を開き、フォーカスは「キャンセル」。ダイアログの「消す」で `deleteTaskAction(id, version, title)` |
+
+- `redirect('/?deleted=Milk+tea')` の `+` は、`URLSearchParams` が空白を書く形です（`new URLSearchParams({ deleted: 'Milk tea' }).toString()` → `deleted=Milk+tea`）。
+
+ヒント1（使うもの）: 3.5節（412 と「読み直す」）、3.6節（URL で知らせる）、第49章 3.3節の `bind`、第45章 8節の `<dialog>`・`showModal`。
+
+ヒント2（手順）:
+
+1. `updateTaskAction` は、確かめた値と `original` を比べ、違う項目だけを `patch` に入れる。`patch` が空なら、送らずに返す。
+2. `updateTask({ id, version }, patch)` が 412 なら、`refresh()` を呼ばずに `{ errors: { form: … }, values, stale: true }`。ほかの 4xx は `apiErrors(err)`。
+3. 成功なら `refresh()` して、新しい値を返す。
+4. `deleteTaskAction` は、4xx なら `refresh()` して文を返し、成功なら `` redirect(`/?${new URLSearchParams({ deleted: title.slice(0, 100) })}`) ``。
+
+ヒント3（骨組み）:
+
+```ts
+  const patch: TaskPatch = {};
+  if (input.title !== original.title) patch.title = input.title;
+  if (/* ? */) patch.dueDate = input.dueDate;
+  if (Object.keys(patch).length === 0) return { errors: {}, values };
+  try {
+    await updateTask({ id, version }, patch);
+  } catch (err) {
+    if (err instanceof ApiError && err.status === 412) return { errors: { form: messageOf(err) }, values, stale: /* ? */ };
+    if (err instanceof ApiError && err.status < 500) return { errors: apiErrors(err), values };
+    throw err;
+  }
+```
+
+#### 段階8 SSE
+
+| 確かめること | 期待 |
+| --- | --- |
+| `GET /api/events` の `Content-Type` | `text/event-stream` で始まる |
+| API にタスクを足す | `/api/events` の流れに `event: task.created` が届く |
+
+ヒント1（使うもの）: 第49章 5節の `app/api/events/route.ts` と `LiveRefresh`（ほとんどそのまま）。
+
+ヒント2（手順）:
+
+1. `lib/api.ts` の `openEvents(request.signal)` で API の `/api/events` につなぐ。
+2. 応答の `body` を `new Response(body, { headers: { 'Content-Type': 'text/event-stream; charset=utf-8', … } })` で流す。
+3. `app/layout.tsx` に `<LiveRefresh url="/api/events" />` を置く。
+
+ヒント3（骨組み）:
+
+```ts
+export async function GET(request: Request) {
+  const upstream = await openEvents(/* ? */);
+  if (!upstream.ok || upstream.body === null) return new Response('API の知らせにつなげませんでした', { status: 502 });
+  return new Response(/* ? */, { headers: { 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-cache, no-transform' } });
+}
+```
 
 ---
 
