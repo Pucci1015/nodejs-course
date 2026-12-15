@@ -341,6 +341,28 @@ function TaskDetail({ id }: { id: number }) {
 - 確かめた後の `id` を受け取る部品（`TaskDetail`）を分けています。フック（`useTask`）は、`if` で `return` した後には書けない（第42章 3.5節）ので、確かめる部品と、読む部品を分けるのがよくある形です。
 - API が 404 を返したとき（`/tasks/999`）も、「見つかりません」を出します。
 
+確かめます（アドレス欄に打つ）。
+
+| URL | 出るもの | なぜ |
+| --- | --- | --- |
+| `/tasks/2` | id 2 のタスクの題名・状態・締め切り | `useParams()` が `{ id: '2' }` を返し、`/^[1-9][0-9]{0,8}$/` に合うので `Number('2')` を `TaskDetail` に渡した |
+| `/tasks/abc` | ページが見つかりません | 正規表現に合わないので `taskId` が `null`。API には聞かない |
+| `/tasks/0`・`/tasks/02` | ページが見つかりません | 0 や 0 で始まる文字は、正規表現の `[1-9]` に合わない（`/tasks/2` と同じタスクに URL が2つできないように） |
+| `/tasks/999` | 「読み込み中…」の後、ページが見つかりません | 形は正しいので API に聞き、404 の `ApiError` が返った |
+
+この章の React Router の部品とフックです。
+
+| 書き方 | 何をするか | 戻り値・例 |
+| --- | --- | --- |
+| `useParams()` | URL のパラメータ（`:id` など）を読む | `{ id: '2' }`（いつも文字か `undefined`） |
+| `useSearchParams()` | `?` の後ろを読む・変える（4.3節） | `[URLSearchParams, 変える関数]` |
+| `useNavigate()` | 処理の後でページを移る関数を返す（5.3節） | `navigate('/tasks/2')`・`navigate(-1)` |
+| `useLocation()` | 今の URL を読む（8節のテスト） | `{ pathname: '/tasks/2', search: '?status=done', … }` |
+| `<Link to="/tasks/2">` | ページの中のリンク（5.1節） | `<a href="/tasks/2">` になる |
+| `<NavLink to="/" end>` | 今のページなら `aria-current="page"` を付けるリンク。`end` は「ぴったりのときだけ」。`className={({ isActive }) => …}` で `class` も変えられる（5.2節） | |
+| `<Outlet />` | 子のルートのページを出す場所（2.2節） | |
+| `<Navigate to="/" replace />` | 描かれたら、すぐそのページへ移る部品（古い URL を新しい URL へ送るとき） | |
+
 ここまでで、`router.tsx` の、まだ無いページ（`TaskListPage`・`NewTaskPage`）の行をコメントにし、`Layout.tsx` と `main.tsx` が使う `app/src/settings.tsx` を、7.2節のとおりに先に作れば、`npx vite` で動かせます。http://localhost:5173/tasks/2 、/tasks/abc 、/zzz を開いて確かめます。
 
 ---
@@ -479,6 +501,14 @@ export function TaskListPage() {
 ```
 
 - 絞り込みのボタンや並べ方を変えるたびに、URL が変わることを確かめます。読み込み直しても、条件が残ります。
+
+| 押したもの | アドレス欄の URL | なぜ |
+| --- | --- | --- |
+| （最初） | `/` | 全部決まりの値なので、`toSearchParams` は何も入れない |
+| 「完了」 | `/?status=done` | `setFilters({ status: 'done' })` が、今の URL の条件に `status` だけ足して URL にした |
+| 並べ方「題名順」 | `/?status=done&sort=title` | 前の `status` は、更新関数の `prev` から読み直したので残る |
+| 検索に「牛乳」 | `/?status=done&sort=title&q=%E7%89%9B%E4%B9%B3` | 日本語は、URL ではパーセントエンコード（UTF-8 のバイトを `%` と16進数で）される。アドレス欄には「牛乳」と見えることが多い |
+| 「すべて」 | `/?sort=title&q=…` | `status` が決まりの値の `'all'` に戻ったので、URL から消えた |
 - 検索の文字は、打つたびに履歴が増えないように `replace` にしています（練習問題4の問3）。
 - 状態と並べ方は、API に頼みます（キャッシュのキーに入る）。検索の文字は、API に無いので、読んだ一覧を画面で絞り込みます。どちらも URL から計算するだけで、`useState` はありません。
 
@@ -618,6 +648,8 @@ export function useSettings(): SettingsValue {
 - 設定は `localStorage` にも保存しているので、読み込み直しても残ります。
 
 `main.tsx` で `RouterProvider` を `SettingsProvider` で包み（完成形のとおり）、「暗い色」と「詰めて表示」を切り替えて、`Layout` と一覧の両方が変わることを確かめます。
+
+**なぜ両方が変わるか**: `Layout` も `TaskListPage` も、`useSettings()` で同じ `SettingsContext` を読んでいます。チェックボックスで `update({ dark: true })` を呼ぶと、`SettingsProvider` の state が変わって Provider が描き直され、新しい `{ settings, update }` が配られます。React は、その Context を読んでいる部品を全部描き直すので、間に何段の部品があっても、props で渡さずに変わります。読み込み直しても残るのは、Effect が `localStorage` に書き、次に開いたとき `load()` が読むからです。
 
 ### 7.3 Context を使いすぎない
 
