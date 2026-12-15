@@ -46,6 +46,45 @@
 $ node --test callback.test.ts
 ```
 
+例（`expectedState` は `'s1'`、URL の頭 `http://127.0.0.1:9647/auth/callback` は省きます）:
+
+| URL の `?` の後ろ | 戻り値 |
+| --- | --- |
+| `code=abc&state=s1` | `{ ok: true, code: 'abc' }` |
+| `code=abc&state=s2`・`code=abc` | `{ ok: false, reason: 'state' }` |
+| `error=access_denied&state=s1` | `{ ok: false, reason: 'denied', error: 'access_denied' }` |
+| `error=server_error&state=s1` | `{ ok: false, reason: 'error', error: 'server_error' }` |
+| `error=access_denied&state=s2` | `{ ok: false, reason: 'state' }`（`state` を先に見る） |
+| `state=s1`・`code=&state=s1` | `{ ok: false, reason: 'missing_code' }` |
+| `code=a%2Bb&state=s1` | `{ ok: true, code: 'a+b' }` |
+| `expectedState` が `''` で `state=` | `{ ok: false, reason: 'state' }` |
+
+- 書く前は、6 個のうち 5 個のテストが失敗します（「型: tsc のエラーが無い」だけは最初から通ります）。全部通ると `ℹ pass 6` と出ます。
+
+ヒント1（使うもの）: 本文3.2節（`state` と `error`）、`new URL(url).searchParams.get(名前)`（無ければ `null`。第2部 第9章）。
+
+ヒント2（手順）:
+
+1. `const params = new URL(url).searchParams`。
+2. `expectedState === ''` か、`params.get('state') !== expectedState` なら `reason: 'state'`。
+3. `error` が `'access_denied'` なら `denied`、ほかの値（`null` でない）なら `error`。
+4. `code` が `null` か `''` なら `missing_code`。それ以外は `{ ok: true, code }`。
+
+ヒント3（骨組み）:
+
+```ts
+export function parseCallback(url: string, expectedState: string): CallbackResult {
+  const params = new URL(url).searchParams;
+  if (/* ? */) return { ok: false, reason: 'state' };
+  const error = params.get('error');
+  if (error === 'access_denied') return { ok: false, reason: 'denied', error };
+  if (/* ? */) return { ok: false, reason: 'error', error };
+  const code = params.get('code');
+  if (/* ? */) return { ok: false, reason: 'missing_code' };
+  return { ok: true, code };
+}
+```
+
 ### 問題2 アプリの Basic 認証
 
 [basic-auth.ts](basic-auth.ts) に、2つの関数を書いてください（3.3節の「Basic 認証の注意」）。
@@ -61,7 +100,44 @@ $ node --test callback.test.ts
 $ node --test basic-auth.test.ts
 ```
 
-ヒント: 1つの値をフォームの形にするのは、本文3.3節の `new URLSearchParams({ v: 値 }).toString().slice(2)` です。戻すときは、`new URLSearchParams(\`id=${左}&secret=${右}\`)` に読ませると、`+` を空白に、`%XX` を文字に戻してくれます。
+| 呼び方 | 戻り値 |
+| --- | --- |
+| `basicAuthHeader('task-app', 'dev-only-client-secret')` | `'Basic dGFzay1hcHA6ZGV2LW9ubHktY2xpZW50LXNlY3JldA=='` |
+| `basicAuthHeader('a b', 'x:y')` | base64 の中身が `a+b:x%3Ay` |
+| `parseBasicAuth('Basic dGFzay1hcHA6ZGV2LW9ubHktY2xpZW50LXNlY3JldA==')` | `{ clientId: 'task-app', clientSecret: 'dev-only-client-secret' }` |
+| `parseBasicAuth('basic …')`（小文字） | 同じように読む |
+| `parseBasicAuth(basicAuthHeader('a b', 'x:y'))` | `{ clientId: 'a b', clientSecret: 'x:y' }`（元に戻る） |
+| `'Bearer abc'`・`'Basic !!!'`・中身に `:` が無い・`clientId` が空 | `null` |
+
+- 書く前は、6 個のうち 5 個のテストが失敗します（「型: tsc のエラーが無い」だけは最初から通ります）。全部通ると `ℹ pass 6` と出ます。
+
+ヒント1（使うもの）: 本文3.3節の「Basic 認証の注意」と `node -e` の例、`Buffer.from(s).toString('base64')`・`Buffer.from(b64, 'base64').toString('utf8')`、正規表現の `i` フラグと `exec`（第3部 第11章 10節）、`indexOf`・`slice`。
+
+ヒント2（手順）:
+
+1. `formEncode = (v) => new URLSearchParams({ v }).toString().slice(2)` を作る。
+2. `basicAuthHeader` は ``Basic ${Buffer.from(`${formEncode(id)}:${formEncode(secret)}`).toString('base64')}``。
+3. `parseBasicAuth` は `/^Basic ([A-Za-z0-9+/]+={0,2})$/i` で base64 の部分を取り出す。合わなければ `null`。
+4. 戻した文字列の最初の `:` の位置を `indexOf(':')` で探す（無ければ `null`）。左と右に分ける。
+5. ``new URLSearchParams(`id=${左}&secret=${右}`)`` に読ませると、`+` が空白に、`%XX` が文字に戻る。`id` が空なら `null`。
+
+ヒント3（骨組み）:
+
+```ts
+const formEncode = (value: string) => new URLSearchParams({ v: value }).toString().slice(2);
+
+export function parseBasicAuth(header: string): { clientId: string; clientSecret: string } | null {
+  const m = /^Basic ([A-Za-z0-9+/]+={0,2})$/i.exec(header);
+  if (m?.[1] === undefined) return null;
+  const decoded = Buffer.from(m[1], 'base64').toString('utf8');
+  const colon = /* ? */;
+  if (colon === -1) return null;
+  const form = new URLSearchParams(`id=${decoded.slice(0, colon)}&secret=${/* ? */}`);
+  const clientId = form.get('id') ?? '';
+  if (/* ? */) return null;
+  return { clientId, clientSecret: form.get('secret') ?? '' };
+}
+```
 
 ### 問題3 JWKS から鍵を選ぶ
 
@@ -74,6 +150,43 @@ $ node --test basic-auth.test.ts
 
 ```sh
 $ node --test pick-key.test.ts
+```
+
+| `keys` | `header` | 戻り値 |
+| --- | --- | --- |
+| 鍵 `k1`（RSA） | `{ alg: 'RS256', kid: 'k1' }` | `k1` の公開鍵 |
+| `k1`・`k2` | `{ alg: 'RS256', kid: 'k2' }` | `k2` の公開鍵 |
+| `k1` だけ | `{ alg: 'RS256' }`（`kid` 無し） | `k1` の公開鍵（使える鍵が1つ） |
+| `k1`・`k2` | `{ alg: 'RS256' }` | `null`（どちらか決められない） |
+| `k1` | `{ alg: 'none', kid: 'k1' }`・`'HS256'`・`alg` 無し | `null` |
+| `use: 'enc'` の鍵・`kty: 'EC'` の鍵・`alg: 'RS512'` の鍵 | その `kid` | `null`（使える鍵でない） |
+| `n` の無い RSA の鍵 | その `kid` | `null`（`createPublicKey` が投げる） |
+
+- 書く前は、7 個のうち 6 個のテストが失敗します（「型: tsc のエラーが無い」だけは最初から通ります）。全部通ると `ℹ pass 7` と出ます。
+
+ヒント1（使うもの）: 本文4節の表の 1〜2 と 4.1節の関数の表（`createPublicKey`）、配列の `filter`・`find`、`try` / `catch`。
+
+ヒント2（手順）:
+
+1. `header.alg !== 'RS256'` なら `null`。
+2. `filter` で使える鍵（`kty`・`use`・`alg` の3つの条件）だけにする。
+3. `header.kid` が `undefined` なら「使える鍵がちょうど1つならそれ」、そうでなければ `find` で `kid` が同じもの。
+4. 見つからなければ `null`。見つかれば `try` の中で `createPublicKey({ key: jwk, format: 'jwk' })`、投げたら `null`。
+
+ヒント3（骨組み）:
+
+```ts
+export function pickKey(keys: readonly JsonWebKey[], header: JwtHeader): KeyObject | null {
+  if (header.alg !== 'RS256') return null;
+  const usable = keys.filter((k) => k.kty === 'RSA' && (/* ? use */) && (/* ? alg */));
+  const jwk = header.kid === undefined ? (/* ? */) : usable.find((k) => k.kid === header.kid);
+  if (jwk === undefined) return null;
+  try {
+    return createPublicKey({ key: jwk, format: 'jwk' });
+  } catch {
+    return null;
+  }
+}
 ```
 
 ### 問題4 考えて答える
@@ -107,7 +220,48 @@ $ node --test pick-key.test.ts
 $ node --test verify-id-token.test.ts
 ```
 
-ヒント: 問題3の `pickKey` と、第52章 練習問題2 の `decodePart` を、このファイルにコピーして使ってかまいません。`azp`（authorized party）は、「このトークンを受け取ったアプリ」を書く項目です。あて先が2つ以上あるトークンでは、自分が受け取ったものかを `azp` で確かめます（OpenID Connect Core 3.1.3.7）。
+例（正しい ID トークンは `iat` が今、`exp` が今 + 300 秒。`leewaySec` は既定の 60）:
+
+| ID トークン | 戻り値 |
+| --- | --- |
+| 正しいもの | `{ ok: true, claims: { iss, sub: 'u-1001', aud: 'task-app', … } }` |
+| `.` が2つでない・ヘッダが JSON でない | `{ ok: false, error: 'malformed' }` |
+| ヘッダが `alg: 'HS256'` | `error: 'alg'` |
+| ヘッダの `kid` が JWKS に無い | `error: 'key'` |
+| 中身を書き換えた（署名はそのまま） | `error: 'signature'` |
+| `iss` が別の IdP | `error: 'iss'` |
+| `aud: 'other-app'`・`aud: ['task-app', 'other']` で `azp` が無い | `error: 'aud'` |
+| `now` が `exp` の 60 秒後（59 秒後なら通る。時計のずれを 60 秒まで許すため）・`exp` が無い | `error: 'expired'` |
+| `leewaySec: 0` で、`now` が `exp` の 1 秒後 | `error: 'expired'` |
+| `iat` が今の 120 秒後（未来。30 秒後なら通る） | `error: 'iat'` |
+| `nonce` が違う | `error: 'nonce'` |
+
+- 書く前は、10 個のうち 9 個のテストが失敗します（「型: tsc のエラーが無い」だけは最初から通ります）。全部通ると `ℹ pass 10` と出ます。
+
+ヒント1（使うもの）: 本文4節の表と 4.1節の `verifyIdToken`（[../samples/id-token.ts](../samples/id-token.ts)）、問題3の `pickKey`、第52章 練習問題2の `decodePart`、`Math.floor(now / 1000)`（ミリ秒を秒に）、`Array.isArray`・`includes`。
+
+ヒント2（手順）:
+
+1. `split('.')` が3つでなければ `malformed`。ヘッダ・中身を `decodePart`、署名を `/^[A-Za-z0-9_-]+$/` で確かめ、だめなら `malformed`。
+2. `alg` → `pickKey` → `verify` の順に確かめる（本文4.1節と同じ）。
+3. `iss` を比べる。
+4. `aud` を配列にそろえる（文字列なら `[aud]`、配列ならそのまま、それ以外は `[]`）。`clientId` を含まなければ `aud`。2つ以上で `azp !== clientId` も `aud`。
+5. `nowSec = Math.floor(now / 1000)`。`exp` が数でないか `exp + leewaySec <= nowSec` なら `expired`。`iat` が数でないか `iat - leewaySec > nowSec` なら `iat`。
+6. `nonce` を比べ、最後に `{ ok: true, claims }`。
+
+ヒント3（骨組み）:
+
+```ts
+const aud = claims.aud;
+const audList = typeof aud === 'string' ? [aud] : Array.isArray(aud) ? aud : [];
+if (!audList.includes(clientId)) return { ok: false, error: 'aud' };
+if (audList.length > 1 && /* ? */) return { ok: false, error: 'aud' };
+const nowSec = Math.floor(now / 1000);
+if (typeof claims.exp !== 'number' || /* ? */) return { ok: false, error: 'expired' };
+if (typeof claims.iat !== 'number' || /* ? */) return { ok: false, error: 'iat' };
+if (claims.nonce !== nonce) return { ok: false, error: 'nonce' };
+return { ok: true, claims };
+```
 
 ### 問題6 コードをトークンに取り替える関数
 
@@ -127,7 +281,55 @@ $ node --test verify-id-token.test.ts
 $ node --test exchange.test.ts
 ```
 
-ヒント: ボディの形は Zod の `z.object` で確かめます。`token_type` は `z.string().refine((t) => t.toLowerCase() === 'bearer')` のように、条件を足せます。`res.json()` は、JSON でなければ例外を投げます。
+| 偽の応答（`fetchFn` が返すもの） | 結果 |
+| --- | --- |
+| 200 `{"access_token":"at","token_type":"Bearer","id_token":"it","expires_in":3600}` | そのオブジェクト |
+| 200 で `token_type` が `bearer`（小文字） | そのオブジェクト |
+| 400 `{"error":"invalid_grant","error_description":"コードはもう使われています"}` | `OAuthError`（`status` 400、`error` `'invalid_grant'`、メッセージ `invalid_grant: コードはもう使われています`） |
+| 502 で本文が HTML | `OAuthError`（`status` 502、`error` `'server_error'`） |
+| 200 で `id_token` が無い・`token_type` が `mac` | `OAuthError`（`error` `'invalid_response'`） |
+
+テストは、`fetchFn` が受け取った URL・`method`・`Authorization`・`Content-Type`・ボディ（4つの項目だけ）も確かめます。
+
+- 書く前は、6 個のうち 5 個のテストが失敗します（「型: tsc のエラーが無い」だけは最初から通ります）。全部通ると `ℹ pass 6` と出ます。
+
+ヒント1（使うもの）: 本文3.3節の `exchange.ts` と「送るもの」の表、問題2の Basic 認証、Zod の `z.object`・`optional`・`refine`・`safeParse`（第7部 第38章）、`res.ok`（2xx なら `true`）。
+
+ヒント2（手順）:
+
+1. `fetchFn(params.tokenEndpoint, { method: 'POST', headers, body })` を呼ぶ。ボディは `URLSearchParams` の4つの項目を `toString()` したもの。
+2. `try { body = await res.json() } catch { body = undefined }` で、JSON でないときも先へ進めるようにする。
+3. `res.ok` でなければ、`{ error, error_description? }` の形なら `new OAuthError(status, error, description)`、違えば `new OAuthError(status, 'server_error')` を投げる。
+4. 2xx なら、トークンの形のスキーマで `safeParse`。だめなら `invalid_response`、通れば `data` を返す。
+
+ヒント3（骨組み）:
+
+```ts
+const TokenSet = z.object({
+  access_token: z.string().min(1),
+  token_type: z.string().refine((t) => /* ? */),
+  id_token: z.string().min(1),
+  expires_in: z.number().int().positive().optional(),
+  scope: z.string().optional(),
+});
+const ErrorBody = z.object({ error: z.string(), error_description: z.string().optional() });
+
+// exchangeCode の中、fetchFn を呼んだ後
+let body: unknown;
+try {
+  body = await res.json();
+} catch {
+  body = undefined;
+}
+if (!res.ok) {
+  const e = ErrorBody.safeParse(body);
+  if (e.success) throw new OAuthError(/* ? */);
+  throw new OAuthError(res.status, 'server_error');
+}
+const tokens = TokenSet.safeParse(body);
+if (!tokens.success) throw new OAuthError(res.status, 'invalid_response', '応答の形が違います');
+return tokens.data;
+```
 
 ### 問題7 外のログインとユーザーを結びつける
 
@@ -148,7 +350,53 @@ $ node --test exchange.test.ts
 $ node --test link-account.test.ts
 ```
 
-ヒント: 「`provider` と `sub` → ユーザーの id」の `Map` を作ります。キーは `JSON.stringify([provider, sub])` のように2つを組にした文字列にすると、`provider` や `sub` に区切りの文字が入っていても混ざりません。
+例（最初のユーザーは `{ id: 1, email: 'alice@example.com', emailVerified: true }` と `{ id: 2, email: 'bob@example.com', emailVerified: false }`）:
+
+| `signIn` に渡す `profile` | 戻り値 |
+| --- | --- |
+| `{ provider: 'idp', sub: 'u-1001', email: ' Alice@Example.com ', emailVerified: true }` | `{ kind: 'linked', userId: 1 }` |
+| もう一度、同じもの（`email` が変わっていても） | `{ kind: 'existing', userId: 1 }` |
+| `{ provider: 'idp', sub: 'u-1002', email: 'bob@example.com', emailVerified: true }` | `{ kind: 'conflict' }`（bob の側が確認されていない） |
+| `{ provider: 'github', sub: 'u-1001', email: 'carol@example.com', emailVerified: true }` | `{ kind: 'created', userId: 3 }`（`provider` が違うので別の人） |
+| `email: undefined` | `{ kind: 'created', … }`、`getUser(id)` は `email: ''`・`emailVerified: false` |
+
+- 書く前は、7 個のうち 6 個のテストが失敗します（「型: tsc のエラーが無い」だけは最初から通ります）。全部通ると `ℹ pass 7` と出ます。
+
+ヒント1（使うもの）: 本文6節の判断の表、`Map`、`JSON.stringify([provider, sub])`、`trim()`・`toLowerCase()`、`?.`（`undefined` なら先を呼ばない）、`[...users.values()].find(…)`、`Math.max(0, ...ids)`。
+
+ヒント2（手順）:
+
+1. `createAccounts` の中に、`users`（id → ユーザー）・`identities`（組のキー → id）・`nextId` を作る。
+2. `signIn` は、まず `identities` を引く。あれば `existing`。
+3. メールアドレスをそろえ（`undefined` ならそのまま）、同じアドレスのユーザーを探す。
+4. いれば、両方 `true` のときだけ `identities` に足して `linked`。そうでなければ `conflict`（何も足さない）。
+5. いなければ、新しいユーザーを作り、`identities` にも足して `created`。
+
+ヒント3（骨組み）:
+
+```ts
+const users = new Map<number, LocalUser>(initialUsers.map((u) => [u.id, { ...u }]));
+const identities = new Map<string, number>();
+let nextId = Math.max(0, ...initialUsers.map((u) => u.id)) + 1;
+const keyOf = (provider: string, sub: string) => JSON.stringify([provider, sub]);
+
+// signIn の中
+const key = keyOf(profile.provider, profile.sub);
+const known = identities.get(key);
+if (known !== undefined) return { kind: 'existing', userId: known };
+const email = profile.email?.trim().toLowerCase();
+const sameEmail = email === undefined ? undefined : [...users.values()].find((u) => u.email === email);
+if (sameEmail !== undefined) {
+  if (/* ? */) {
+    identities.set(key, sameEmail.id);
+    return { kind: 'linked', userId: sameEmail.id };
+  }
+  return { kind: 'conflict' };
+}
+const user: LocalUser = { id: nextId++, email: email ?? '', emailVerified: /* ? */ };
+/* ? users と identities に足す */
+return { kind: 'created', userId: user.id };
+```
 
 ---
 
@@ -173,6 +421,61 @@ $ node --test link-account.test.ts
 $ node --test client-app.test.ts
 ```
 
-ヒント:
-- 「最初に1回だけ読む」は、読み込みの `Promise` を変数に覚えておくと書けます（`discovered ??= (async () => { … })()`）。同時に2つのリクエストが来ても、読むのは1回です。`??=` は、左が `undefined` か `null` のときだけ代入する書き方です。
-- `'//other.example/x'` は、ブラウザでは `http://other.example/x` と同じ意味です（第2部 第9章）。`/\other.example` も、ブラウザは `\` を `/` として読みます。
+| リクエスト | 応答 |
+| --- | --- |
+| `GET /auth/login?returnTo=/tasks/3` | 302、`Location` は IdP の `authorization_endpoint`（ディスカバリで読んだもの）に 3.1節のパラメータ |
+| IdP で alice → `GET /auth/callback?code=…&state=…` | 303、`Location: /tasks/3` |
+| その後 `GET /api/me` | 200 `{"sub":"u-1001","email":"alice@example.com","name":"alice"}` |
+| `returnTo=//other.example/x`・`https://other.example/`・`/\other.example` | ログインの後 `Location: /` |
+| IdP で「断る」 | 303、`Location: /?login=denied`。`/api/me` は 401 |
+| 戻りの URL を、Cookie を持たない客で開く・同じ URL を2回目に開く | 400 |
+| `POST /auth/logout` → `GET /api/me` | 204 → 401 |
+
+- 書く前は、8 個のうち 7 個のテストが失敗します（「型: tsc のエラーが無い」だけは最初から通ります）。全部通ると `ℹ pass 8` と出ます。
+
+ヒント1（使うもの）: 本文2.1節のディスカバリ、5.1節の `oidc-client.ts`（[../samples/oidc-client.ts](../samples/oidc-client.ts)）と「書き方 | 理由」の表、`exercises/id-token.ts` の `verifyIdToken`、`??=`（左が `undefined` か `null` のときだけ代入する）、第2部 第9章の `safeRedirectPath`。
+
+ヒント2（手順）:
+
+1. `safeReturnTo` を書く: 文字列で、`/` で始まり、`//` で始まらず、`\` を含まないときだけそのまま、それ以外は `'/'`（`'//other.example/x'` はブラウザでは別のサイトの意味。`\` もブラウザは `/` として読みます）。
+2. `discover()` を書く: `discovered ??= (async () => { … })()` の中で、設定を読んで Zod で確かめ、`jwks_uri` から鍵を読む。Promise を覚えるので、同時に2つ来ても読むのは1回。
+3. express-session を `sameSite: 'lax'` で付ける。
+4. `/auth/login`: `oidc-client.ts` と同じく3つの値を作り、`returnTo: safeReturnTo(req.query.returnTo)` も `req.session.oidc` に入れて、`authorization_endpoint` へ。
+5. `/auth/callback`: `delete req.session.oidc` を最初に → `state` → `access_denied` は `/?login=denied` → `try` の中でトークンを取り替えて確かめる（失敗は 502） → `regenerate` してユーザーを覚え、`saved.returnTo` へ 303。
+6. `/api/me` と `/auth/logout`（`req.session.destroy`）。
+
+ヒント3（骨組み）:
+
+```ts
+export function safeReturnTo(value: unknown): string {
+  if (typeof value !== 'string' || /* ? */) return '/';
+  return value;
+}
+
+// createClientApp の中
+let discovered: Promise<{ meta: Meta; keys: JsonWebKey[] }> | undefined;
+function discover() {
+  discovered ??= (async () => {
+    const metaRes = await fetch(`${config.issuer}/.well-known/openid-configuration`);
+    const meta = Discovery.parse(await metaRes.json());
+    const jwksRes = await fetch(/* ? */);
+    return { meta, keys: Jwks.parse(await jwksRes.json()).keys };
+  })();
+  return discovered;
+}
+
+app.get('/auth/callback', async (req, res) => {
+  const saved = req.session.oidc;
+  delete req.session.oidc;
+  const { state, code, error } = req.query;
+  if (saved === undefined || typeof state !== 'string' || state !== saved.state) return res.status(400).json({ detail: 'ログインをやり直してください' });
+  if (error === 'access_denied') return res.redirect(303, /* ? */);
+  // … try { トークンを取り替える → verifyIdToken } catch { 502 }
+  req.session.regenerate((err) => {
+    if (err) return res.status(500).json({ detail: 'ログインできませんでした' });
+    req.session.user = { sub: claims.sub, email: claims.email, name: claims.name };
+    res.redirect(303, /* ? */);
+  });
+});
+```
+

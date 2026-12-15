@@ -165,6 +165,20 @@ http://127.0.0.1:9640/authorize?response_type=code&client_id=task-app&redirect_u
 
 値は毎回変わります。この後で使うので、ターミナルを閉じずにおきます。うまく動かないときは [samples/pkce.ts](samples/pkce.ts) と比べてください。
 
+| 関数・書き方 | 何をするか | 引数 | 戻り値 |
+| --- | --- | --- | --- |
+| `randomBytes(32)` | 予測できない乱数のバイトを作る（第2部 第8章） | バイト数 | `Buffer` |
+| `.toString('base64url')` | バイトを、URL にそのまま入れられる文字（`A-Z a-z 0-9 - _`）にする（第52章 6.1節） | 文字の形の名前 | 文字列（32 バイトなら 43 文字） |
+| `createHash('sha256').update(v).digest('base64url')` | `v` の SHA-256 を計算して base64url にする（第51章 2.1節） | 計算する文字列 | 文字列（43 文字） |
+| `new URLSearchParams({ … }).toString()` | オブジェクトを `a=1&b=2` の形にする。特別な文字はエンコードする | オブジェクト | 文字列 |
+| `url.search = …` | URL の `?` の後ろを入れ替える | `?` を除いた文字列 | — |
+
+**なぜこの出力になるか**:
+
+- `state`・`nonce`・`verifier` は、毎回 `randomBytes` で作るので、動かすたびに違う 43 文字になります。
+- `challenge` は `verifier` から計算した値なので、同じ `verifier` なら必ず同じ値になります。逆に、`challenge` から `verifier` を求めることはできません（SHA-256 は戻せない）。
+- URL の `redirect_uri` が `http%3A%2F%2F127.0.0.1…` になっているのは、`URLSearchParams` が `:` を `%3A`、`/` を `%2F` にエンコードしたからです。`scope` の空白は `+` になります（フォームの形）。
+
 | パラメータ | 意味 |
 | --- | --- |
 | `response_type=code` | 認可コードフローを使う |
@@ -255,6 +269,20 @@ $ node exchange.ts O3xnD-O9oWbDgmre_ItZJXnEOoaSOuHsWFtlKTnGcC0 BrN-SF_nLV6-GB1aa
 400 { error: 'invalid_grant', error_description: 'コードはもう使われています' }
 ```
 
+**なぜこの出力になるか**:
+
+- 1回目は、コード・`redirect_uri`・`code_verifier`（SHA-256 が `code_challenge` と一致）・アプリの鍵が全部合ったので、IdP が 200 でトークンを返しました。
+- 2つ目の表示は、`id_token` の真ん中の部分（ペイロード）を base64url から戻して `JSON.parse` したものです。署名はまだ確かめていません（4節）。
+- `nonce` は、3.1節で URL に入れた値がそのまま入っています。`exp - iat` は 300 で、ID トークンは5分だけ有効です。
+- 2回目は、IdP がコードに「使った」の印を付けていたので `invalid_grant` で断られました（第53章のトークンが1回だけなのと同じ考え方）。
+
+| 書き方 | 何をするか | 例 → 結果 |
+| --- | --- | --- |
+| `process.argv.slice(2)` | コマンドの後ろに書いた値の配列（第3部 第16章） | `node exchange.ts A B` → `['A', 'B']` |
+| `Buffer.from(s).toString('base64')` | 文字列を base64 にする | `'a:b'` → `'YTpi'` |
+| `fetch(url, { method, headers, body })` | HTTP のリクエストを送る。`body` に `URLSearchParams` を渡すとフォームの形で送る | 応答の `res.status`・`await res.json()` |
+| `'id_token' in body && typeof body.id_token === 'string'` | `unknown` の値を絞り込む（第7部 第36章 3節） | 通れば `body.id_token` が文字列として使える |
+
 | 送るもの | 意味 |
 | --- | --- |
 | `Authorization: Basic …` | アプリの確かめ。`client_id:client_secret` を base64 にしたもの（**Basic 認証**。下の注意） |
@@ -340,6 +368,13 @@ export function verifyIdToken(idToken: string, keys: JsonWebKey[], opts: { issue
 
 `z.looseObject` は、書いていない項目（`n`・`e`・`use` など）も消さずに残すオブジェクトのスキーマです（第7部 第38章の `z.object` は、知らない項目を捨てます）。続きの 4〜7 と、コマンドから試す部分は [samples/id-token.ts](samples/id-token.ts) を見て書き足してください。
 
+| 関数 | 何をするか | 引数 | 戻り値 |
+| --- | --- | --- | --- |
+| `createPublicKey({ key: jwk, format: 'jwk' })` | JWKS の1つの鍵（JSON）を、Node.js の公開鍵にする | JWK のオブジェクト | `KeyObject` |
+| `verify('sha256', データ, 公開鍵, 署名)` | RS256 の署名が合うか確かめる（第2部 第8章） | アルゴリズム、署名したバイト（`ヘッダ.ペイロード`）、公開鍵、署名のバイト | `true` / `false` |
+| `keys.find((k) => k.kid === header.kid)` | `kid` が同じ鍵を探す | 条件の関数 | 鍵か `undefined` |
+| `z.looseObject({ … })` | 書いた項目を確かめ、書いていない項目も残す | 項目のスキーマ | スキーマ |
+
 3.3節の ID トークンと、3.1節の `nonce` で試します。ID トークンの有効期間は5分なので、過ぎていたら 3.1節からやり直します。
 
 ```sh
@@ -358,6 +393,11 @@ $ node id-token.ts eyJhbGciOiJSUzI1NiIs…（ID トークン） uhcBDgVkwdXaw0ws
 $ node id-token.ts eyJhbGciOiJSUzI1NiIs…（同じ ID トークン） wrong
 確かめられません: nonce が違います
 ```
+
+**なぜこの出力になるか**:
+
+- 1回目は、表の 1〜7 がすべて通ったので、中身（クレーム）をそのまま表示しました。3.3節で読んだ中身と同じですが、今度は「IdP の秘密鍵で署名されたもの」と確かめた後の値です。
+- 2回目は、署名・`iss`・`aud`・`exp` は通りますが、7番目の `nonce` が `wrong` と違うので、その文で投げました。ログインを始めたときに覚えた値と違うトークンは、別のログインのものとして断ります。
 
 IdP を起動し直すと鍵が変わるので、前の ID トークンは「鍵が見つかりません」になります。本物の IdP も、ときどき鍵を取り替えます。アプリは JWKS を毎回読まずに覚えておき（キャッシュ。練習問題8）、知らない `kid` が来たときだけ読み直すように作るのが一般的です。
 
