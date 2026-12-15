@@ -70,6 +70,19 @@ $ curl -i -X DELETE http://localhost:9530/api/health
 HTTP/1.1 405 Method Not Allowed
 ```
 
+**なぜこの出力になるか**:
+
+- 1つ目: `GET` で呼んだので、export した `GET` 関数が呼ばれ、`Response.json({ status: 'ok' })` が JSON の文字 `{"status":"ok"}` になって返ります。
+- 2つ目: `-X DELETE`（`-X` はメソッドを決めるオプション）で呼びましたが、`route.ts` に `DELETE` の関数がありません。そこで Next.js が、自分で 405（そのメソッドは使えない）を返します。
+
+| 書き方 | 何をするか | 例 → 結果 |
+| --- | --- | --- |
+| `export function GET(request) { … }` | `GET` で呼ばれたときに動く関数（`POST`・`PATCH`・`DELETE` も同じ形） | `curl …/api/health` → `GET` が呼ばれる |
+| `request`（`Request`） | 届いたリクエスト。`request.url`・`request.headers`・`request.json()` などを持つ | 2.3節で使う |
+| `Response.json(値)` | 値を JSON にして、`Content-Type: application/json` の応答を作る | `Response.json({ status: 'ok' })` → `{"status":"ok"}` |
+| `Response.json(値, { status, headers })` | ステータスとヘッダも決める | `Response.json({ title: '…' }, { status: 400 })` → 400 |
+| `new Response(本文, { status, headers })` | JSON でない応答（文字・本文なし・ストリーム）を作る | `new Response(null, { status: 204 })` → 本文の無い 204 |
+
 - **`route.ts`** は、`page.tsx` の代わりに置くファイルです。フォルダの名前が URL になるのは、ページと同じです（`app/api/health/route.ts` → `/api/health`）。
 - `GET`・`POST`・`PATCH`・`DELETE` などの名前で関数を export すると、その HTTP メソッドの入り口になります。無いメソッドで呼ぶと、Next.js が 405 を返します。
 - 引数は Web 標準の `Request`、返すのは `Response` です（`fetch` で使うものと同じ。第2部 第10章）。`Response.json(値)` は、JSON にして `Content-Type: application/json` を付けた応答を作ります。
@@ -280,6 +293,22 @@ $ curl -X POST http://localhost:9530/api/tasks -H 'Content-Type: application/jso
 {"title":"Conflict","detail":"同じ題名の、終わっていないタスクがあります"}
 ```
 
+**なぜこの出力になるか**:
+
+- 1つ目: `?status=` が無いので `wanted` は `null`。全部のタスクを読み、`id`・`title`・`status` の3つだけにして返します。
+- 2つ目: `wanted` は `'doing'`。`isStatus` が `true` なので、作業中のタスクだけを API に頼みます。
+- 3つ目: `title` が空なので、Zod の `.min(1, …)` が失敗します。`issue.path` は `['title']` なので、`pointer` は `#/title` になります。
+- 4つ目: 正しい JSON なので、API にタスクを作ってもらい、作られたタスク（id 6）を 201 で返します。
+- 5つ目: 同じ題名で2回目を送ったので、API が 409 で断ります。`ApiError` の `status` が 500 より小さいので、API の problem+json を、そのまま 409 で返します。
+
+| 書き方 | 何をするか | 例 → 結果 |
+| --- | --- | --- |
+| `new URL(request.url).searchParams.get('status')` | クエリの値を読む。無ければ `null` | `…/api/tasks?status=doing` → `'doing'`、`…/api/tasks` → `null` |
+| `await request.json()` | 本文を JSON として読む。JSON でなければ失敗（Promise が reject） | `-d '{"title":""}'` → `{ title: '' }` |
+| `.catch(() => undefined)` | 読めなかったときは `undefined` にする（その後の Zod で 400 にする） | `-d 'abc'` → `undefined` |
+| `Schema.safeParse(値)` | Zod で確かめる。投げずに `{ success, data }` か `{ success: false, error }` を返す（第7部 第38章） | `{ title: '' }` → `success: false` |
+| `parsed.error.issues` | 失敗の一覧。1つずつ `path`（どの項目か、配列）と `message` を持つ | `[{ path: ['title'], message: '題名を入れてください' }]` |
+
 - `curl -i` は、応答のヘッダも出すオプションです。URL に `?` を含むときは、`'…'` で囲みます（zsh が `?` を特別な文字として扱うため）。
 - クエリは、**`new URL(request.url).searchParams`** で読みます。`request.url` は `http://localhost:9530/api/tasks?status=doing` のような、全部入りの文字です。
 - **`await request.json()`** で、送られた JSON を読みます。JSON でなければ失敗するので、`.catch(() => undefined)` で「無い」にしてから、Zod で確かめます（第7部 第38章）。
@@ -311,6 +340,11 @@ $ curl http://localhost:9530/api/tasks/2
 $ curl -i http://localhost:9530/api/tasks/abc
 HTTP/1.1 404 Not Found
 ```
+
+**なぜこの出力になるか**:
+
+- 1つ目: `id` は文字の `'2'`。`/^[1-9][0-9]*$/` に合うので、`Number('2')` で数にして API から読みます。
+- 2つ目: `'abc'` は正規表現に合わないので、API を呼ばずに `task` が `null` になり、404 の problem+json を返します。
 
 - ページと同じく、`[id]` のフォルダの名前が、URL の値の名前になります（第47章 6節）。値は、関数の**2つ目の引数**の `params` に、Promise で入っています。
 - **`RouteContext<'/api/tasks/[id]'>`** は、Next.js が作る型です（`PageProps` と同じく、import せずに使えます）。`params` が `Promise<{ id: string }>` だと分かります。
@@ -425,6 +459,13 @@ export async function deleteTaskAction(id: number, version: number): Promise<voi
 - 確かめて駄目なら、エラーの文と、打った値を返します。API が断ったとき（締め切りが過ぎている・同じ題名がある）も、同じ形で返します。
 - 作れたら、**`redirect('/tasks/6')`** で、作ったタスクのページに移ります。`redirect` は、特別なエラーを投げて、そこで関数を止めます。`try` の中で呼ぶと `catch` に捕まってしまうので、`try` の外で呼びます。
 
+| 書き方 | 何をするか | 例 → 結果 |
+| --- | --- | --- |
+| `'use server'`（ファイルの1行目） | このファイルの export した `async` 関数を、Server Action にする | 3.1節 |
+| `formData.get('名前')` | フォームの `name="名前"` の値。文字か File、無ければ `null` | `name="title"` に `本` → `'本'` |
+| `redirect(パス)`（`next/navigation`） | そのページへ移らせる。特別なエラーを投げて、関数をそこで止める | `redirect('/tasks/6')` → `/tasks/6` が出る |
+| `refresh()`（`next/cache`） | 今のページを、サーバで作り直してもらう（3.4節） | 状態を変えた後に呼ぶ |
+
 フォームの部品 `components/TaskForm.tsx` を作ります。
 
 ```tsx
@@ -491,6 +532,19 @@ export function TaskForm({ action }: { action: (prev: FormState, formData: FormD
 - React 19 は、`action` を使ったフォームを送ると、入力欄を空に戻します。エラーのときに打った値を残すため、返ってきた値を `defaultValue` に入れ、`key` を変えて、入力欄を作り直しています。
 - `noValidate` は、ブラウザの組み込みの確かめ（`required` など）を止める属性です。ここでは、サーバで確かめた結果を見るために付けています。
 
+| Hook | 何をするか | 引数 | 戻り値 |
+| --- | --- | --- | --- |
+| `useActionState(action, 最初の値)`（`react`） | フォームを送るたびに `action(前の結果, FormData)` を呼び、返した値を覚える | Server Action と、最初の結果 | `[今の結果, <form action> に渡す関数]`（3つ目に `pending` もある） |
+| `useFormStatus()`（`react-dom`） | 自分を囲む `<form>` が送っている途中か | なし | `{ pending, … }`（`pending` は `true` か `false`） |
+
+送るたびに、`state` は次のように変わります（何も入れずに送ってから、正しく入れて送ったとき）。
+
+| いつ | `state` | 画面 |
+| --- | --- | --- |
+| 最初 | `initialState`（`errors: {}`、`values` は空） | エラーなし |
+| 空で「作る」 | `{ errors: { title: '題名を入れてください' }, values: { title: '', dueDate: '' } }` | 題名の横にエラー |
+| `本を返す` で「作る」 | （値は返らない。`redirect` で `/tasks/6` に移る） | タスクのページ |
+
 ページ `app/tasks/new/page.tsx` を作ります（`mkdir app/tasks/new`）。
 
 ```tsx
@@ -527,6 +581,8 @@ export default function NewTaskPage() {
 - 何も入れずに「作る」を押すと、「題名を入れてください」と出ます。
 - 締め切りに過ぎた日を入れると、API が断った理由「締め切りが過ぎています」が出て、題名は残っています。
 - 正しく入れると、作ったタスクのページに移ります。
+
+**なぜ**: 空のときと、過ぎた日のときは、`createTaskAction` が `{ errors, values }` を返すので、`useActionState` の `state` が変わってエラーが出ます（`values` に打った題名が入っているので、入力欄に残ります）。正しいときは `redirect` が投げられ、値は返らずにページが移ります。
 
 これは、Flask で書いた次の流れと同じです。違うのは、URL とメソッドの組を自分で決めず、関数を `action` に渡すだけでよいことです。
 
@@ -599,6 +655,19 @@ const deleteThis = deleteTaskAction.bind(null, task.id, task.version);
 // deleteThis() と呼ぶと、deleteTaskAction(task.id, task.version) が呼ばれる
 ```
 
+`node -p` で、`bind` の動きを確かめます（どのフォルダで打ってもよい）。
+
+```sh
+$ node -p "function del(id, version, form) { return id + ' ' + version + ' ' + form; } const d = del.bind(null, 6, 3); d('（フォームの中身）')"
+6 3 （フォームの中身）
+```
+
+**なぜこの出力になるか**: `bind(null, 6, 3)` で、1つ目と2つ目の引数が 6 と 3 に決まった関数 `d` ができます。`d('（フォームの中身）')` と呼ぶと、渡した値は**3つ目の**引数に入ります。フォームの `action` も同じで、`deleteThis` を呼ぶときに FormData を渡すので、`deleteTaskAction(6, 3, FormData)` になります（`deleteTaskAction` は3つ目を受け取らないので、無視されます）。
+
+| 書き方 | 何をするか | 例 → 結果 |
+| --- | --- | --- |
+| `関数.bind(null, a, b)` | 前の引数を `a`・`b` に決めた、新しい関数を作る（`null` は `this` に入る値で、使わない） | `del.bind(null, 6, 3)('x')` → `del(6, 3, 'x')` |
+
 - `bind` は、JavaScript の関数が持つ関数です。1つ目の引数（`this` に入るもの）は使わないので `null` にします。
 - 消せたら `/tasks` に移ります。ほかの人が先に変えていたら（412）、消さずに `/tasks/6?conflict=1` に移り、ページが知らせを出します。Flask の `flash()` の代わりに、URL で知らせています。
 
@@ -652,6 +721,21 @@ export function StatusButtons({ id, version, status }: { id: number; version: nu
 - **`useOptimistic(値)`**（React 19）は、`[今出す値, 仮の値を決める関数]` を返します。トランジション（第48章 6.2節）の間だけ、仮の値を出し、終わると、渡した値（サーバで作り直した `status`）に戻ります。第43章 4.2節の楽観的な更新を、巻き戻しのコードを書かずにできます。失敗したときは、作り直したページの `status`（変わっていない値）に、自然に戻ります。
 - `lib/api.ts` は `server-only` なので、`StatusButtons` からは、`lib/status.ts` の `STATUS_LABELS` を使います（2.2節）。
 
+| Hook・関数 | 何をするか | 引数 | 戻り値 |
+| --- | --- | --- | --- |
+| `useOptimistic(値)`（`react`） | トランジションの間だけ、仮の値を出す | 本当の値（props など） | `[今出す値, 仮の値を決める関数]` |
+| `useTransition()`（`react`） | `startTransition(async () => { … })` の中の処理を、トランジションとして動かす（第48章 6.2節） | なし | `[pending, startTransition]` |
+| `refresh()`（`next/cache`） | 今のページを、サーバで作り直してもらう。Server Action の中でだけ使える | なし | なし |
+
+「作業中にする」を押したときの流れ（API が 2 秒かかるとき）:
+
+| いつ | `optimistic` | `pending` | 画面 |
+| --- | --- | --- | --- |
+| 押す前 | `'todo'`（props の `status`） | `false` | 状態: 未着手 |
+| 押した直後 | `'doing'`（`setOptimistic('doing')` の仮の値） | `true` | 状態: 作業中（保存しています…） |
+| 保存できて、ページが作り直された | `'doing'`（新しい props の `status`） | `false` | 状態: 作業中 |
+| ほかの人が先に変えていた（412） | props の `status`（作り直したページの値） | `false` | その値と、`role="alert"` の理由 |
+
 「作業中にする」を押すと、すぐに「状態: 作業中」になり、「（保存しています…）」が消えれば保存できています。`API_DELAY_MS=2000 npm run api` で API を遅くすると、違いがよく分かります。
 
 ---
@@ -696,6 +780,13 @@ export async function GET(request: Request) {
 
 - `fetch` の応答の `body` は、少しずつ届くデータの流れ（ストリーム）です。それをそのまま `new Response(body)` に入れると、届いた分から、ブラウザに流れます。
 - `request.signal` は、ブラウザが接続を切ると「中断」になる印です。API への `fetch` に渡しておくと、ブラウザが切ったときに、API へのつながりも切れます。
+
+| 書き方 | 何をするか | 例 → 結果 |
+| --- | --- | --- |
+| `upstream.ok` | ステータスが 200〜299 か | 200 → `true`、401 → `false` |
+| `upstream.body` | 応答の本文の流れ（`ReadableStream`）。本文が無いと `null` | SSE の知らせが少しずつ届く |
+| `new Response(upstream.body, { headers })` | 届いた分から、そのままブラウザに流す応答を作る | `curl -N …/api/events` で知らせが見える |
+| `request.signal` | ブラウザが切ると中断になる `AbortSignal`（第3部 第12章） | `fetch(url, { signal })` に渡すと、一緒に切れる |
 
 `components/LiveRefresh.tsx`（第48章 練習問題8の模範解答と同じ）を作り、`app/layout.tsx` の `<main>` の下に置きます。
 
