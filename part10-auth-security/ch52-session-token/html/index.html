@@ -118,6 +118,7 @@ app.post(&#x27;/api/login&#x27;, async (req, res) =&gt; {
 <p><code>session({...})</code> の設定を1つずつ見ます（第5部 第24章でも見ました）。</p>
 <div class="tbl"><table><tr><th>設定</th><th>意味</th><th>なぜこの値か</th></tr><tr><td><code>name: &#x27;sid&#x27;</code></td><td>Cookie の名前</td><td>既定の <code>connect.sid</code> は「Express を使っている」と教えてしまう</td></tr><tr><td><code>secret</code></td><td>Cookie に付ける署名の鍵</td><td>ID を書き換えられないように。本番では環境変数から、32文字以上のランダムな値（第4部 第22章）</td></tr><tr><td><code>resave: false</code></td><td>中身が変わっていなければ、保存し直さない</td><td>同時のリクエストで、片方の書き込みが消えるのを防ぐ</td></tr><tr><td><code>saveUninitialized: false</code></td><td>何も入れていないセッションは作らない</td><td>ログインするまで Cookie を出さない。見るだけの人の分を保存しない</td></tr><tr><td><code>cookie</code></td><td>Cookie の属性</td><td>3節</td></tr></table></div>
 <p><code>req.session</code> は、リクエストごとにサーバが保存場所から読み出した「その人の箱」です。値を入れると、応答を返すときに express-session が保存します。</p>
+<div class="tbl"><table><tr><th>書き方</th><th>何をするか</th><th>引数</th><th>終わったら</th></tr><tr><td><code>req.session.userId = 1</code></td><td>箱に値を入れる（型は上の <code>SessionData</code> で決めた）</td><td>値</td><td>応答のときに保存され、初めてなら <code>Set-Cookie</code> が付く</td></tr><tr><td><code>req.session.regenerate(cb)</code></td><td>今の箱を消して、新しい ID の空の箱を作る（3.2節）</td><td><code>(err) =&gt; { … }</code></td><td><code>cb</code> の中で値を入れて応答する</td></tr><tr><td><code>req.session.destroy(cb)</code></td><td>箱を保存場所から消す</td><td><code>(err) =&gt; { … }</code></td><td><code>cb</code> の中で応答する</td></tr><tr><td><code>res.clearCookie(&#x27;sid&#x27;)</code></td><td>ブラウザに Cookie を消してもらう <code>Set-Cookie</code> を付ける</td><td>Cookie の名前</td><td>—</td></tr><tr><td><code>req.sessionID</code></td><td>今の箱の ID（8節）</td><td>—</td><td>—</td></tr></table></div>
 <p>続けて、「自分」を返す API とログアウトを足し、最後に起動します。</p>
 <pre class="code js" data-cap="TypeScript">app.get(&#x27;/api/me&#x27;, (req, res) =&gt; {
   if (req.session.userId === undefined) return res.status(401).json({ detail: &#x27;ログインしてください&#x27; });
@@ -143,6 +144,7 @@ app.listen(9627, &#x27;127.0.0.1&#x27;, () =&gt; console.log(&#x27;http://127.0.
 <p>ほかは前に使ったものです（<code>-s</code> 進み具合を出さない、<code>-i</code> 応答のヘッダも出す、<code>-H</code> ヘッダを足す、<code>-d</code> ボディを送る（POST になる）、<code>-X</code> メソッドを決める）。</p>
 <div class="sim" data-sim="te-s2-2-1"></div>
 <p>（<code>\</code> は「次の行に続く」の印です。ID・日時は、毎回違います。）</p>
+<details class="why"><summary>なぜこの出力になるか</summary><div class="inner"><ul><li>1つ目: Cookie を送っていないので、express-session は空の箱を用意します。<code>userId</code> が無いので 401 です。<code>saveUninitialized: false</code> なので、空の箱のための <code>Set-Cookie</code> も付きません。</li><li>2つ目: パスワードが合ったので、<code>regenerate</code> で新しい箱を作り、<code>userId = 1</code> を入れました。箱に値が入ったので、応答に <code>Set-Cookie: sid=…</code> が付き、<code>-c cookies.txt</code> がそれをファイルに書きます。</li><li>3つ目: <code>-b cookies.txt</code> で Cookie を送ったので、express-session が同じ ID の箱を読み出し、<code>userId</code> が 1 なので alice を返します。</li></ul></div></details>
 <p><code>Set-Cookie</code> の値を読みます。<code>%3A</code> は <code>:</code> を URL の形にしたものです。</p>
 <div class="tbl"><table><tr><th>部分</th><th>意味</th></tr><tr><td><code>s:</code></td><td>「署名付き」の印</td></tr><tr><td><code>n3ogbMB6URCuit05-1Y62tZno2c--hvD</code></td><td>セッションの ID（ランダムな 24 バイト）。サーバの保存場所を引くキー</td></tr><tr><td><code>.FA8Xiy…</code></td><td>ID の HMAC-SHA256 の署名（<code>secret</code> で計算。第4部 第22章の <code>sign</code> と同じ考え方）</td></tr><tr><td><code>Expires=…</code></td><td><code>maxAge</code> の 7 日後。これが無い Cookie は、ブラウザを閉じると消える</td></tr></table></div>
 <p><code>cookies.txt</code> も見てみます（<code>cat</code> はファイルの中身を出すコマンド）。</p>
@@ -168,9 +170,11 @@ app.listen(9627, &#x27;127.0.0.1&#x27;, () =&gt; console.log(&#x27;http://127.0.
 <div class="sim" data-sim="te-s3-3-1"></div>
 <p>（<code>grep 文字列 ファイル</code> は、その文字列を含む行だけを出すコマンドです。第1部 第1章。長い所は <code>…</code> で省略しています。）</p>
 <p>前の ID を送っても、ログインした後は別の ID になりました。<code>regenerate</code> を消して試すと、同じ ID のままになります（試したら、元に戻してください）。</p>
+<details class="why"><summary>なぜこの出力になるか</summary><div class="inner"><p>2回目のログインは、<code>-b a.txt</code> で1回目の ID を送っています。でも <code>regenerate</code> が、その箱を消して新しい ID の箱を作るので、<code>b.txt</code> に書かれる ID は <code>a.txt</code> と違います。もし攻撃する人が前もって ID を決めて送らせていても（3.2節）、ログインした後の ID は、その人の知らないものになります。</p></div></details>
 <div class="note"><p>同じ理由で、<strong>権限が変わるとき</strong>（管理者の画面に入る、パスワードを変える）にも、ID を作り直します。</p></div>
 <div class="fig stepper" id="fixation-fig">
   <div class="fig-title"><span>セッション固定を、ログインのときの regenerate で防ぐ</span><span class="steps"></span></div>
+  <details class="lab-guide"><summary>使い方と、表示の読み方</summary><div class="inner"><p><b>使い方</b>: 上の「全体」「1」「2」…のボタンで、その手順まで進めた図を出します。「▶ 順に再生」を押すと、1 から順に約 2 秒ずつ進みます。</p><p><b>表示の読み方</b>: 横に並ぶ帯の1本1本が、登場するもの（見出しに名前）です。帯の中の札は、そのものがしたことで、左から右へ順に起きます。数字のボタンを押すと、その手順までに起きた札だけが濃く出て、まだ起きていない札は薄くなります。図の下の文が、その手順の説明です。「全体」では、全部の札と、図全体の説明が出ます。</p><p><b>試してほしい例</b>: 「3」と「4」で、真ん中の帯（サーバ）が古い ID の A を消し、新しい ID の B をブラウザに渡すことを見てください。「5」には、2つの終わり方が並んでいます。緑の札は <code>regenerate</code> したとき（A では入れない）、赤の札は <code>regenerate</code> を忘れたとき（A を知っている人も入れてしまう）です。</p></div></details>
   <div class="lanes">
     <div class="lane"><div class="lane-h">ブラウザ（alice）</div>
       <span class="ev c" data-s="1">Cookie sid=A を持っている（ログインの前）</span>
@@ -313,6 +317,8 @@ console.log(Buffer.from(payload, &#x27;base64url&#x27;).toString());
 // 確かめる（期限の前）
 console.log(verifyJwt(token, SECRET, { now: Date.UTC(2026, 10, 18, 9, 5, 0) }));</pre>
 <div class="sim" data-sim="te-s6-1-1"></div>
+<details class="why"><summary>なぜこの出力になるか</summary><div class="inner"><ul><li>1行目: <code>now</code> を 2026-11-18 09:00:00（UTC）に決めたので、<code>iat</code> は <code>1794992400</code>（1970年からの秒）、<code>exp</code> はその 900 秒後の <code>1794993300</code> です。同じ中身・同じ鍵・同じ時刻なので、だれが動かしても同じ文字列になります。</li><li>2行目: 2つ目の部分を base64url から戻しただけで、鍵を使わずに中身が読めました。</li><li>3つ目: 09:05 は <code>exp</code>（09:15）より前で、署名も合うので、<code>verifyJwt</code> が中身のオブジェクトを返しました。</li></ul></div></details>
+<div class="tbl"><table><tr><th>関数</th><th>何をするか</th><th>例 → 結果</th></tr><tr><td><code>Buffer.from(文字).toString(&#x27;base64url&#x27;)</code></td><td>文字を base64url にする</td><td><code>&#x27;{&quot;alg&quot;:&quot;HS256&quot;}&#x27;</code> → <code>&#x27;eyJhbGciOiJIUzI1NiJ9&#x27;</code></td></tr><tr><td><code>Buffer.from(文字, &#x27;base64url&#x27;).toString()</code></td><td>base64url を元の文字に戻す</td><td>上の逆</td></tr><tr><td><code>createHmac(&#x27;sha256&#x27;, 鍵).update(文字).digest()</code></td><td>鍵付きのハッシュ（HMAC）を Buffer で作る（第2部 第8章）</td><td>32 バイト</td></tr><tr><td><code>Math.floor(ミリ秒 / 1000)</code></td><td>秒にする（JWT の時刻は秒）</td><td><code>1794992400000</code> → <code>1794992400</code></td></tr></table></div>
 <p><code>.</code> で区切られた3つの部分です。</p>
 <div class="tbl"><table><tr><th>部分</th><th>中身</th><th>読めるか</th></tr><tr><td>1つ目（ヘッダ）</td><td><code>{&quot;alg&quot;:&quot;HS256&quot;,&quot;typ&quot;:&quot;JWT&quot;}</code></td><td>だれでも読める</td></tr><tr><td>2つ目（中身、<strong>クレーム</strong>）</td><td><code>sub</code>（だれ）・<code>iat</code>（発行した時刻）・<code>exp</code>（期限）など</td><td><strong>だれでも読める</strong>。秘密は入れない</td></tr><tr><td>3つ目（署名）</td><td>1つ目と2つ目を <code>.</code> でつないだ文字列の HMAC</td><td>鍵が無いと作れない</td></tr></table></div>
 <p>決まった名前のクレームの例です（RFC 7519 4.1節）。</p>
@@ -320,6 +326,7 @@ console.log(verifyJwt(token, SECRET, { now: Date.UTC(2026, 10, 18, 9, 5, 0) }));
 <div class="fig" id="jwt-run">
   <div class="fig-title">動かす: JWT を作って、読んで、確かめる</div>
   <p class="fig-note">本文の <code>samples/jwt.ts</code> と <code>try-jwt.ts</code> を、ページの中の TypeScript 6.0.3 で動かします。ブラウザには <code>node:crypto</code> と <code>Buffer</code> が無いので、このページでは、<code>jwt.ts</code> が使う <code>createHmac('sha256', …)</code>・<code>timingSafeEqual</code>・<code>Buffer</code> の base64url だけを JavaScript で書き写したものを、前に足しています（300 通りの鍵と中身で、Node.js の結果と同じになることを確かめました）。出力は <code>node samples/try-jwt.ts</code> と同じです。<code>try-jwt.ts</code> の中身や鍵を変えて、署名がどう変わるかを見てください。</p>
+  <details class="lab-guide"><summary>使い方と、表示の読み方</summary><div class="inner"><p><b>使い方</b>: コードの欄は書き換えられます。「▶ 動かす」は <code>node ファイル.ts</code> と同じく、型を消してから動かします（型は確かめません）。「tsc で確かめる」は <code>npx tsc</code> と同じく、型だけを確かめます（動かしません）。「元に戻す」で、最初のコードに戻ります。</p><p><b>表示の読み方</b>: 1行目の <code>$ node …</code>・<code>$ npx tsc</code> は、打ったことにしたコマンドです。その下が出力で、赤い行はエラー（標準エラー出力）です。左の <code>12ms</code> などは、押してから出るまでの時間です。tsc のエラーは <code>ファイル:行:文字 - error TS番号: 説明</code> の形で、<code>~~~</code> の印が問題の場所です。tsc がエラーを見つけなければ、<code>$ npx tsc</code> の下には何も出ません（本物の tsc と同じ）。</p><p><b>試してほしい例</b>: そのまま「▶ 動かす」を押すと、本文6.1・6.2節と同じく、トークン・中身の JSON・確かめた中身と、「違う鍵 → 署名が合いません」などの3行が出ます。<code>try-jwt.ts</code> の <code>Date.UTC(2026, 10, 18, 9, 20, 0)</code> を <code>9, 10, 0</code> に変えると、期限（09:15）の前なので「期限の後 → 通ってしまった」になります。<code>signJwt</code> の <code>expiresInSec</code> を変えると、2行目の <code>exp</code> の数が変わります。</p></div></details>
   <div class="runner"><textarea data-file="samples/jwt.ts" aria-label="samples/jwt.ts">// 6節: JWT（HS256）を、node:crypto だけで作る・確かめる
 // 本物のアプリでは、jose などのよく使われているライブラリを使う。ここでは、中で何をしているかを見るために自分で書く
 import { createHmac, timingSafeEqual } from 'node:crypto';
@@ -502,6 +509,7 @@ for (const [label, fn] of tries) {
 }</pre>
 <div class="sim" data-sim="te-s6-2-1"></div>
 <p>中身はだれでも読めますが、書き換えると署名が合わなくなります。完成形は <a href="#f-samples-jwt-ts">samples/jwt.ts</a>・<a href="#f-samples-try-jwt-ts">samples/try-jwt.ts</a> です。</p>
+<details class="why"><summary>なぜこの出力になるか</summary><div class="inner"><ul><li>違う鍵: 署名は鍵で計算するので、<code>expected</code>（違う鍵の HMAC）と <code>actual</code>（元の鍵の HMAC）が合いません。</li><li>期限の後: 09:20 は <code>exp</code>（09:15）より後です。署名の確かめは通りますが、最後の <code>exp</code> の確かめで投げます。</li><li>中身を書き換えた: 署名は「1つ目.2つ目」の文字から計算したものなので、2つ目を変えると、計算し直した署名が元の署名と合いません。鍵を知らないと、新しい中身に合う署名は作れません。</li></ul></div></details>
 <h2 id="s7" data-toc="7. JWT を使うときの注意">7. JWT を使うときの注意</h2>
 <h3 id="s7-1">7.1 よくある間違い</h3>
 <div class="tbl"><table><tr><th>間違い</th><th>何が起きるか</th><th>守り方</th></tr><tr><td>ヘッダの <code>alg</code> を信じる</td><td><code>alg</code> を <code>none</code>（署名なし）や別の方式に書き換えたトークンが通る、という事故が、昔のライブラリで何度も起きた</td><td>確かめる側が、受け付ける方式を決めておく（6.1節の <code>verifyJwt</code>、jose の <code>algorithms</code> の設定）</td></tr><tr><td>短い・推測できる鍵</td><td>1つのトークンから、鍵を総当たりで見つけられる</td><td>HS256 なら、32 バイト以上のランダムな値（<code>randomBytes(32)</code>）</td></tr><tr><td>期限が無い・長い</td><td>漏れたトークンが、いつまでも使える</td><td><code>exp</code> を必ず入れ、短く（数分〜1時間）</td></tr><tr><td>中身に秘密を入れる</td><td>だれでも読める（6.1節）</td><td>id など、見られてよいものだけ</td></tr><tr><td><code>iss</code>・<code>aud</code> を見ない</td><td>別のサービスあてのトークンが、こちらでも通る</td><td>発行した人と、あて先を確かめる（練習問題6、第54章）</td></tr></table></div>
@@ -577,6 +585,7 @@ app.listen(9627, &#x27;127.0.0.1&#x27;, () =&gt; console.log(&#x27;http://127.0.
 <p><code>node store-demo.ts</code> で起動し、「パソコン」（<code>pc.txt</code>）と「スマートフォン」（<code>phone.txt</code>）の2つの Cookie でログインしてから、まとめて消します。</p>
 <div class="sim" data-sim="te-s8-1-1"></div>
 <p>両方の Cookie が、その場で使えなくなりました。JWT では、こうはいきません（7.2節）。</p>
+<details class="why"><summary>なぜこの出力になるか</summary><div class="inner"><p>2回のログインで、<code>sessionsOf</code> の alice の集まりに、2つの ID が入りました（<code>sessions</code> が 1 → 2）。<code>/kick/alice</code> が、その2つの ID で <code>store.destroy</code> を呼んだので、保存場所から両方の箱が消えました。Cookie は手元に残っていますが、その ID の箱がもう無いので、<code>/me</code> は空の箱を見て 401 を返します。</p></div></details>
 <ul><li>この <code>/kick/:name</code> は、だれでも呼べるので、試すためだけのものです。練習問題8で、ログインした本人だけが「すべての端末からログアウト」できる形と、パスワードを変えたら<strong>ほかの</strong>端末を消す形を書きます。</li><li>成果物では、セッションを PostgreSQL の表に <code>user_id</code> の列と一緒に保存するので、<code>DELETE FROM sessions WHERE user_id = $1</code> の1行で消せます。</li></ul>
 <h2 id="s9" data-toc="9. Next.js では">9. Next.js では</h2>
 <p>Next.js（第9部）のアプリでも、考え方は同じです。</p>
@@ -612,7 +621,24 @@ app.listen(9627, &#x27;127.0.0.1&#x27;, () =&gt; console.log(&#x27;http://127.0.
 <div class="tbl"><table><tr><th>項目</th><th>値</th></tr><tr><td><code>name</code></td><td><code>NODE_ENV</code> が <code>production</code> なら <code>__Host-sid</code>、それ以外（無い・<code>test</code>・<code>development</code>）は <code>sid</code></td></tr><tr><td><code>cookie.httpOnly</code></td><td><code>true</code></td></tr><tr><td><code>cookie.sameSite</code></td><td><code>&#x27;lax&#x27;</code></td></tr><tr><td><code>cookie.secure</code></td><td><code>NODE_ENV</code> が <code>production</code> のときだけ <code>true</code></td></tr><tr><td><code>cookie.path</code></td><td><code>&#x27;/&#x27;</code></td></tr><tr><td><code>cookie.maxAge</code></td><td><code>SESSION_DAYS</code> 日（ミリ秒）。無ければ 7 日</td></tr></table></div>
 <ul><li><code>SESSION_DAYS</code> が 1〜30 の整数を表す文字列（<code>&#x27;1&#x27;</code>〜<code>&#x27;30&#x27;</code>）でなければ、メッセージに <code>SESSION_DAYS</code> を含む <code>Error</code> を投げる。<code>&#x27;&#x27;</code>・<code>&#x27; 3&#x27;</code>・<code>&#x27;1.5&#x27;</code>・<code>&#x27;1e1&#x27;</code>・<code>&#x27;-2&#x27;</code> も断る</li><li>なぜ本番だけ <code>__Host-</code> にするのか、ファイルのコメントに1行で書く（本文3.1節）</li></ul>
 <pre class="code sh">$ node --test cookie-options.test.ts</pre>
-<details class="hint"><summary>ヒント</summary><div class="inner"><p><code>Number(&#x27;&#x27;)</code> は <code>0</code>、<code>Number(&#x27; 3 &#x27;)</code> は <code>3</code>、<code>Number(&#x27;1e1&#x27;)</code> は <code>10</code> です。先に <code>/^[0-9]+$/</code> で「数字だけか」を確かめてから <code>Number</code> にします。</p></div></details>
+<div class="tbl"><table><tr><th><code>env</code></th><th>結果</th></tr><tr><td><code>{}</code></td><td><code>{ name: &#x27;sid&#x27;, cookie: { httpOnly: true, sameSite: &#x27;lax&#x27;, secure: false, path: &#x27;/&#x27;, maxAge: 604800000 } }</code>（7 日）</td></tr><tr><td><code>{ NODE_ENV: &#x27;production&#x27; }</code></td><td><code>name: &#x27;__Host-sid&#x27;</code>、<code>secure: true</code></td></tr><tr><td><code>{ NODE_ENV: &#x27;test&#x27; }</code>・<code>{ NODE_ENV: &#x27;development&#x27; }</code></td><td><code>name: &#x27;sid&#x27;</code>、<code>secure: false</code></td></tr><tr><td><code>{ SESSION_DAYS: &#x27;1&#x27; }</code></td><td><code>maxAge: 86400000</code></td></tr><tr><td><code>{ SESSION_DAYS: &#x27;30&#x27; }</code></td><td><code>maxAge: 2592000000</code></td></tr><tr><td><code>{ SESSION_DAYS: &#x27;0&#x27; }</code>・<code>&#x27;31&#x27;</code>・<code>&#x27;&#x27;</code>・<code>&#x27; 3&#x27;</code>・<code>&#x27;1.5&#x27;</code>・<code>&#x27;1e1&#x27;</code>・<code>&#x27;-2&#x27;</code></td><td><code>Error</code>（メッセージに <code>SESSION_DAYS</code> を含む。例: <code>SESSION_DAYS は 1〜30 の整数にしてください</code>）</td></tr></table></div>
+<ul><li>書く前は、6 個のうち 5 個のテストが失敗します（「型: tsc のエラーが無い」だけは最初から通ります）。全部通ると <code>ℹ pass 6</code> と出ます。</li></ul>
+<details class="hint"><summary>ヒント1（使うもの）</summary><div class="inner"><p>本文2.1節の <code>session({ name, cookie })</code> の表と3.1節の Cookie の属性、正規表現の <code>test</code>（第3部 第11章 10節）、<code>Number</code>。<code>Number(&#x27;&#x27;)</code> は <code>0</code>、<code>Number(&#x27; 3 &#x27;)</code> は <code>3</code>、<code>Number(&#x27;1e1&#x27;)</code> は <code>10</code> になるので、<code>Number</code> だけでは断れません。</p></div></details>
+<details class="hint"><summary>ヒント2（手順）</summary><div class="inner"><ol><li><code>production</code> を <code>env.NODE_ENV === &#x27;production&#x27;</code> で決める。</li><li><code>env.SESSION_DAYS ?? &#x27;7&#x27;</code> を、まず <code>/^[0-9]+$/</code> で「数字だけか」確かめる。違えば投げる。</li><li><code>Number</code> にして、1〜30 でなければ投げる。</li><li><code>{ name, cookie }</code> を返す。<code>maxAge</code> は <code>days * 24 * 60 * 60 * 1000</code>。</li></ol></div></details>
+<details class="hint"><summary>ヒント3（骨組み）</summary><div class="inner"><pre class="code js" data-cap="TypeScript">const DAY_MS = 24 * 60 * 60 * 1000;
+
+export function cookieOptions(env: Env): SessionCookie {
+  const production = env.NODE_ENV === &#x27;production&#x27;;
+  const daysText = env.SESSION_DAYS ?? &#x27;7&#x27;;
+  if (/* ? */) throw new Error(&#x27;SESSION_DAYS は 1〜30 の整数にしてください&#x27;);
+  const days = Number(daysText);
+  if (/* ? */) throw new Error(&#x27;SESSION_DAYS は 1〜30 の整数にしてください&#x27;);
+  // __Host- は Secure・Path=/・Domain 無しのときだけ使える名前（本文3.1節）。http の開発では使えない
+  return {
+    name: /* ? */,
+    cookie: { httpOnly: true, sameSite: &#x27;lax&#x27;, secure: production, path: &#x27;/&#x27;, maxAge: /* ? */ },
+  };
+}</pre></div></details>
 <details class="ans"><summary>解答を見る</summary><div class="inner">
 <pre class="code js" data-cap="TypeScript">const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -665,7 +691,25 @@ export function cookieOptions(env: Env): SessionCookie {
 <p><code>decodePart</code> が <code>null</code> を返すもの:</p>
 <ul><li>空の文字列、または <code>A</code>〜<code>Z</code>・<code>a</code>〜<code>z</code>・<code>0</code>〜<code>9</code>・<code>-</code>・<code>_</code> 以外の文字（<code>=</code>・<code>+</code>・<code>/</code>・空白など）がある。<code>Buffer.from(text, &#x27;base64url&#x27;)</code> は知らない文字を黙って飛ばすので、先に確かめます</li><li>長さを 4 で割って 1 余る（base64url は 4 文字で 3 バイトを表すので、この長さはどのバイト列からも作られない）</li><li>JSON として読めない</li><li>読めたが、オブジェクトでない（配列・数・<code>null</code>・文字列）</li></ul>
 <pre class="code sh">$ node --test base64url.test.ts</pre>
-<details class="hint"><summary>ヒント</summary><div class="inner"><p>戻り値の型を <code>Record&lt;string, unknown&gt;</code> にするには、<code>as</code> ではなく型ガード（第7部 第36章 3節）を書きます。</p></div></details>
+<div class="tbl"><table><tr><th>呼び方</th><th>結果</th></tr><tr><td><code>encodePart({ alg: &#x27;HS256&#x27;, typ: &#x27;JWT&#x27; })</code></td><td><code>&#x27;eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9&#x27;</code>（本文6.1節の1つ目の部分と同じ）</td></tr><tr><td><code>encodePart({ sub: &#x27;1&#x27; })</code></td><td><code>&#x27;eyJzdWIiOiIxIn0&#x27;</code></td></tr><tr><td><code>decodePart(&#x27;eyJzdWIiOiIxIn0&#x27;)</code></td><td><code>{ sub: &#x27;1&#x27; }</code></td></tr><tr><td><code>decodePart(&#x27;&#x27;)</code>・<code>decodePart(&#x27;eyJ=&#x27;)</code>・<code>decodePart(&#x27;ab cd&#x27;)</code></td><td><code>null</code>（使わない文字）</td></tr><tr><td><code>decodePart(&#x27;abcde&#x27;)</code>（5 文字。4 で割って 1 余る）</td><td><code>null</code></td></tr><tr><td><code>decodePart(&#x27;YWJj&#x27;)</code>（<code>abc</code> を表す。JSON でない）</td><td><code>null</code></td></tr><tr><td><code>decodePart(&#x27;WzEsMl0&#x27;)</code>（<code>[1,2]</code>）・<code>decodePart(&#x27;bnVsbA&#x27;)</code>（<code>null</code>）</td><td><code>null</code>（オブジェクトでない）</td></tr></table></div>
+<ul><li>書く前は、7 個のうち 6 個のテストが失敗します（「型: tsc のエラーが無い」だけは最初から通ります）。全部通ると <code>ℹ pass 7</code> と出ます。</li></ul>
+<details class="hint"><summary>ヒント1（使うもの）</summary><div class="inner"><p>本文6.1節の <code>encode</code> と表（<code>toString(&#x27;base64url&#x27;)</code>・<code>Buffer.from(…, &#x27;base64url&#x27;)</code>）、<code>JSON.parse</code> と <code>try</code> / <code>catch</code>、型ガード（第7部 第36章 3節）。</p></div></details>
+<details class="hint"><summary>ヒント2（手順）</summary><div class="inner"><ol><li><code>encodePart</code> は、本文の <code>encode</code> と同じ1行。</li><li><code>decodePart</code> は、<code>/^[A-Za-z0-9_-]+$/</code> に合わなければ <code>null</code>（空の文字も合わない）。</li><li><code>text.length % 4 === 1</code> なら <code>null</code>。</li><li><code>try</code> の中で <code>JSON.parse(Buffer.from(text, &#x27;base64url&#x27;).toString(&#x27;utf8&#x27;))</code>。投げたら <code>null</code>。</li><li>型ガード <code>isRecord(value)</code> で「オブジェクトで、<code>null</code> でも配列でもない」を確かめる。</li></ol></div></details>
+<details class="hint"><summary>ヒント3（骨組み）</summary><div class="inner"><pre class="code js" data-cap="TypeScript">export function decodePart(text: string): Record&lt;string, unknown&gt; | null {
+  if (!/^[A-Za-z0-9_-]+$/.test(text)) return null;
+  if (/* ? */) return null;
+  let value: unknown;
+  try {
+    value = JSON.parse(Buffer.from(text, &#x27;base64url&#x27;).toString(&#x27;utf8&#x27;));
+  } catch {
+    return null;
+  }
+  return isRecord(value) ? value : null;
+}
+
+function isRecord(value: unknown): value is Record&lt;string, unknown&gt; {
+  return typeof value === &#x27;object&#x27; &amp;&amp; /* ? */ &amp;&amp; /* ? */;
+}</pre></div></details>
 <details class="ans"><summary>解答を見る</summary><div class="inner">
 <pre class="code js" data-cap="TypeScript">export function encodePart(value: Record&lt;string, unknown&gt;): string {
   return Buffer.from(JSON.stringify(value)).toString(&#x27;base64url&#x27;);
@@ -723,6 +767,32 @@ function isRecord(value: unknown): value is Record&lt;string, unknown&gt; {
 <ul><li><code>req.session.userId</code> が無ければ、401 と <code>{ &quot;detail&quot;: &quot;ログインしてください&quot; }</code></li><li><code>findUser(userId)</code> が <code>undefined</code>（ユーザーが消された）なら、<code>req.session.destroy</code> でセッションを消し、<code>res.clearCookie(&#x27;sid&#x27;)</code> をして、同じ 401 を返す</li><li>見つかれば、<code>res.locals.user</code> にユーザーを入れて <code>next()</code></li></ul>
 <pre class="code sh">$ node --test require-auth.test.ts</pre>
 <p>テストは、本物の express-session を使う小さなアプリ（テストの中の <code>makeApp</code>）に、あなたの <code>requireAuth</code> をつないで確かめます。「消されたセッションの Cookie は、ユーザーが戻っても使えない」のテストは、セッションを消し忘れると失敗します。</p>
+<div class="tbl"><table><tr><th>場面</th><th>応答</th><th>セッション</th></tr><tr><td>Cookie を送らない（ログインしていない）</td><td>401 <code>{&quot;detail&quot;:&quot;ログインしてください&quot;}</code></td><td>—</td></tr><tr><td>ログインしていて、<code>findUser(1)</code> が alice を返す</td><td><code>next()</code>。後のルートは <code>res.locals.user</code> で alice を使える</td><td>そのまま</td></tr><tr><td>ログインしていたが、<code>findUser(1)</code> が <code>undefined</code>（消されたユーザー）</td><td>401 <code>{&quot;detail&quot;:&quot;ログインしてください&quot;}</code> と、<code>sid</code> を消す <code>Set-Cookie</code></td><td>保存場所から消える。ユーザーが戻っても、その Cookie では入れない</td></tr></table></div>
+<ul><li>書く前は、5 個のうち 4 個のテストが失敗します（「型: tsc のエラーが無い」だけは最初から通ります）。全部通ると <code>ℹ pass 5</code> と出ます。</li></ul>
+<details class="hint"><summary>ヒント1（使うもの）</summary><div class="inner"><p>本文4.1節の <code>requireAuth</code>、2.1節の表の <code>req.session.destroy(cb)</code>・<code>res.clearCookie(&#x27;sid&#x27;)</code>、<code>res.locals</code>（そのリクエストの間だけ値を置ける場所。第5部 第24章）。</p></div></details>
+<details class="hint"><summary>ヒント2（手順）</summary><div class="inner"><ol><li><code>requireAuth(findUser)</code> は、ミドルウェア（<code>(req, res, next) =&gt; { … }</code>）を<strong>返す</strong>関数にする。</li><li><code>req.session.userId</code> が無ければ 401。</li><li><code>findUser(id)</code> が <code>undefined</code> なら、<code>req.session.destroy((err) =&gt; { … })</code> の中で、<code>clearCookie</code> と 401 を返す（<code>err</code> があれば <code>next(err)</code>）。</li><li>見つかれば <code>res.locals.user = user</code> と <code>next()</code>。</li></ol></div></details>
+<details class="hint"><summary>ヒント3（骨組み）</summary><div class="inner"><pre class="code js" data-cap="TypeScript">export function requireAuth(findUser: (id: number) =&gt; User | undefined): RequestHandler {
+  return (req, res, next) =&gt; {
+    const id = req.session.userId;
+    if (id === undefined) {
+      res.status(401).json(UNAUTHORIZED);
+      return;
+    }
+    const user = findUser(id);
+    if (user === undefined) {
+      req.session.destroy((err) =&gt; {
+        if (err) {
+          next(err);
+          return;
+        }
+        /* ? Cookie を消して 401 */
+      });
+      return;
+    }
+    /* ? */
+    next();
+  };
+}</pre></div></details>
 <details class="ans"><summary>解答を見る</summary><div class="inner">
 <pre class="code js" data-cap="TypeScript">export function requireAuth(findUser: (id: number) =&gt; User | undefined): RequestHandler {
   return (req, res, next) =&gt; {
@@ -814,6 +884,21 @@ export function requireAuth(findUser: (id: number) =&gt; User | undefined): Requ
 <p><code>requireSameOrigin(allowed)</code> は、<code>req.get(&#x27;Origin&#x27;)</code>・<code>req.get(&#x27;Referer&#x27;)</code> を <code>isAllowedRequest</code> に渡し、<code>false</code> なら 403 と <code>{ &quot;detail&quot;: &quot;このサイトからのリクエストは受け付けません&quot; }</code> を返すミドルウェアです。</p>
 <pre class="code sh">$ node --test origin-check.test.ts</pre>
 <div class="note"><p><code>Referer</code> の前方一致（<code>startsWith(&#x27;http://localhost:5173&#x27;)</code>）で比べると、<code>http://localhost:5173.other.example/</code> も通ってしまいます。テストに、この例が入っています。</p></div>
+<p><code>allowed</code> が <code>[&#x27;http://localhost:5173&#x27;]</code> のとき:</p>
+<div class="tbl"><table><tr><th><code>method</code></th><th><code>headers</code></th><th>結果</th></tr><tr><td><code>&#x27;GET&#x27;</code>・<code>&#x27;get&#x27;</code>・<code>&#x27;HEAD&#x27;</code>・<code>&#x27;OPTIONS&#x27;</code></td><td><code>{}</code></td><td><code>true</code></td></tr><tr><td><code>&#x27;POST&#x27;</code></td><td><code>{ origin: &#x27;http://localhost:5173&#x27; }</code></td><td><code>true</code></td></tr><tr><td><code>&#x27;POST&#x27;</code></td><td><code>{ origin: &#x27;https://other.example&#x27; }</code></td><td><code>false</code></td></tr><tr><td><code>&#x27;POST&#x27;</code></td><td><code>{ origin: &#x27;https://other.example&#x27;, referer: &#x27;http://localhost:5173/tasks&#x27; }</code></td><td><code>false</code>（<code>Origin</code> があれば <code>Referer</code> は見ない）</td></tr><tr><td><code>&#x27;POST&#x27;</code></td><td><code>{ referer: &#x27;http://localhost:5173/tasks/1&#x27; }</code></td><td><code>true</code></td></tr><tr><td><code>&#x27;POST&#x27;</code></td><td><code>{ referer: &#x27;http://localhost:5173.other.example/&#x27; }</code></td><td><code>false</code>（オリジンは <code>http://localhost:5173.other.example</code>）</td></tr><tr><td><code>&#x27;POST&#x27;</code></td><td><code>{ referer: &#x27;not a url&#x27; }</code></td><td><code>false</code></td></tr><tr><td><code>&#x27;POST&#x27;</code></td><td><code>{}</code></td><td><code>false</code></td></tr></table></div>
+<ul><li>書く前は、7 個のうち 6 個のテストが失敗します（「型: tsc のエラーが無い」だけは最初から通ります）。全部通ると <code>ℹ pass 7</code> と出ます。</li></ul>
+<details class="hint"><summary>ヒント1（使うもの）</summary><div class="inner"><p>本文5.2節の <code>requireSameOrigin</code>、<code>new URL(文字).origin</code>（第2部 第9章。URL でなければ投げる）、<code>toUpperCase</code>、<code>try</code> / <code>catch</code>。</p></div></details>
+<details class="hint"><summary>ヒント2（手順）</summary><div class="inner"><ol><li><code>SAFE</code> に <code>method.toUpperCase()</code> が入っていれば <code>true</code>。</li><li><code>headers.origin</code> があれば <code>allowed.includes(headers.origin)</code> を返す。</li><li><code>headers.referer</code> が無ければ <code>false</code>。あれば <code>try</code> の中で <code>new URL(headers.referer).origin</code> を作って <code>includes</code>。<code>catch</code> なら <code>false</code>。</li><li><code>requireSameOrigin</code> は、<code>req.get(&#x27;Origin&#x27;)</code>・<code>req.get(&#x27;Referer&#x27;)</code> を渡して、<code>false</code> なら 403。</li></ol></div></details>
+<details class="hint"><summary>ヒント3（骨組み）</summary><div class="inner"><pre class="code js" data-cap="TypeScript">export function isAllowedRequest(method: string, headers: FromHeaders, allowed: readonly string[]): boolean {
+  if (SAFE.has(/* ? */)) return true;
+  if (headers.origin !== undefined) return /* ? */;
+  if (headers.referer === undefined) return false;
+  try {
+    return allowed.includes(/* ? */);
+  } catch {
+    return false;
+  }
+}</pre></div></details>
 <details class="ans"><summary>解答を見る</summary><div class="inner">
 <pre class="code js" data-cap="TypeScript">export function isAllowedRequest(method: string, headers: FromHeaders, allowed: readonly string[]): boolean {
   if (SAFE.has(method.toUpperCase())) return true;
@@ -866,7 +951,29 @@ export function requireSameOrigin(allowed: readonly string[]): RequestHandler {
 <div class="tbl"><table><tr><th><code>error</code></th><th>当てはまるとき</th></tr><tr><td><code>malformed</code></td><td><code>.</code> で3つに分かれない。1つ目・2つ目が問題2の <code>decodePart</code> で読めない。3つ目が空か、base64url で使わない文字がある</td></tr><tr><td><code>alg</code></td><td>ヘッダの <code>alg</code> が <code>HS256</code> でない（無いときも）</td></tr><tr><td><code>signature</code></td><td>署名が合わない（<code>timingSafeEqual</code> で比べる）</td></tr><tr><td><code>claim</code></td><td><code>exp</code> が無い・数でない。<code>nbf</code> があって数でない</td></tr><tr><td><code>expired</code></td><td><code>exp + leewaySec</code> が今の秒以下</td></tr><tr><td><code>not_yet_valid</code></td><td><code>nbf - leewaySec</code> が今の秒より大きい</td></tr><tr><td><code>claim</code></td><td><code>issuer</code> を指定したのに <code>iss</code> が違う。<code>audience</code> を指定したのに <code>aud</code> が違う（<code>aud</code> は文字列か、文字列の配列。配列なら、その中にあればよい）</td></tr></table></div>
 <p>（表の <code>claim</code> は2か所にあります。<code>exp</code> を見る前と、<code>nbf</code> の後です。）</p>
 <pre class="code sh">$ node --test verify-jwt.test.ts</pre>
-<details class="hint"><summary>ヒント</summary><div class="inner"><p>問題2の <code>decodePart</code> を、このファイルにコピーして使ってかまいません。署名が合うまでは、中身（<code>exp</code> など）を見ないようにします。</p></div></details>
+<p>テストは、本文6.1節の <code>signJwt</code> で作ったトークンを使います（鍵は <code>dev-only-jwt-secret-at-least-32-bytes!</code>）。</p>
+<div class="tbl"><table><tr><th>トークン・<code>options</code></th><th>結果</th></tr><tr><td>期限の前に <code>verifyJwt(token, 鍵, { now })</code></td><td><code>{ ok: true, claims: { sub: &#x27;1&#x27;, …, iat, exp } }</code></td></tr><tr><td><code>&#x27;abc&#x27;</code>・<code>&#x27;a.b&#x27;</code>・<code>&#x27;a.b.c.d&#x27;</code></td><td><code>{ ok: false, error: &#x27;malformed&#x27; }</code></td></tr><tr><td>ヘッダが <code>{&quot;alg&quot;:&quot;none&quot;}</code>・<code>{&quot;alg&quot;:&quot;HS512&quot;}</code>・<code>{&quot;typ&quot;:&quot;JWT&quot;}</code>（<code>alg</code> が無い）</td><td><code>error: &#x27;alg&#x27;</code></td></tr><tr><td>違う鍵・中身を書き換えた</td><td><code>error: &#x27;signature&#x27;</code></td></tr><tr><td><code>exp</code> が無い（署名は正しい）</td><td><code>error: &#x27;claim&#x27;</code></td></tr><tr><td><code>now</code> が <code>exp</code> ちょうど</td><td><code>error: &#x27;expired&#x27;</code>（<code>leewaySec: 30</code> なら、30 秒過ぎるまで <code>ok</code>）</td></tr><tr><td><code>nbf</code> が今より先</td><td><code>error: &#x27;not_yet_valid&#x27;</code></td></tr><tr><td><code>iss: &#x27;https://api.example.test&#x27;</code>・<code>aud: [&#x27;task-web&#x27;, &#x27;task-cli&#x27;]</code> のトークンを <code>{ issuer: &#x27;https://api.example.test&#x27;, audience: &#x27;task-cli&#x27; }</code> で</td><td><code>ok: true</code></td></tr><tr><td>同じトークンを <code>{ issuer: &#x27;https://other.example.test&#x27; }</code>・<code>{ audience: &#x27;admin&#x27; }</code> で</td><td><code>error: &#x27;claim&#x27;</code></td></tr><tr><td><code>aud: &#x27;task-web&#x27;</code>（文字列）を <code>{ audience: &#x27;task-web&#x27; }</code> で</td><td><code>ok: true</code>（<code>aud</code> が無ければ <code>claim</code>）</td></tr></table></div>
+<ul><li>書く前は、9 個のうち 8 個のテストが失敗します（「型: tsc のエラーが無い」だけは最初から通ります）。全部通ると <code>ℹ pass 9</code> と出ます。</li></ul>
+<details class="hint"><summary>ヒント1（使うもの）</summary><div class="inner"><p>本文6.1節の <code>verifyJwt</code>（<code>split(&#x27;.&#x27;)</code>・<code>createHmac</code>・<code>timingSafeEqual</code>）、問題2の <code>decodePart</code>（このファイルにコピーしてよい）、Result 型（第7部 第36章 6節）、<code>Array.isArray</code>。</p></div></details>
+<details class="hint"><summary>ヒント2（手順）</summary><div class="inner"><ol><li><code>options</code> から <code>now</code>・<code>issuer</code>・<code>audience</code>・<code>leewaySec</code> を、既定の値つきで取り出す。</li><li>3つに分け、1つ目・2つ目を <code>decodePart</code> で読む。3つ目が base64url の文字だけか確かめる。どれか駄目なら <code>malformed</code>。</li><li><code>header.alg !== &#x27;HS256&#x27;</code> なら <code>alg</code>。</li><li>署名を計算して比べる（長さが違えば先に <code>signature</code>）。<strong>ここまで、中身の <code>exp</code> などは見ない。</strong></li><li>今の秒 <code>Math.floor(now / 1000)</code> を作り、表の順に <code>exp</code> → <code>nbf</code> → <code>iss</code> → <code>aud</code> を確かめる。</li></ol></div></details>
+<details class="hint"><summary>ヒント3（骨組み）</summary><div class="inner"><pre class="code js" data-cap="TypeScript">export function verifyJwt(token: string, secret: string, options: VerifyOptions = {}): VerifyResult {
+  const { now = Date.now(), issuer, audience, leewaySec = 0 } = options;
+  const parts = token.split(&#x27;.&#x27;);
+  if (parts.length !== 3) return { ok: false, error: &#x27;malformed&#x27; };
+  const [h = &#x27;&#x27;, p = &#x27;&#x27;, s = &#x27;&#x27;] = parts;
+  const header = decodePart(h);
+  const claims = decodePart(p);
+  if (header === null || claims === null || /* ? */) return { ok: false, error: &#x27;malformed&#x27; };
+  if (/* ? */) return { ok: false, error: &#x27;alg&#x27; };
+  const expected = createHmac(&#x27;sha256&#x27;, secret).update(`${h}.${p}`).digest();
+  const actual = Buffer.from(s, &#x27;base64url&#x27;);
+  if (/* ? */) return { ok: false, error: &#x27;signature&#x27; };
+  const nowSec = Math.floor(now / 1000);
+  if (typeof claims.exp !== &#x27;number&#x27;) return { ok: false, error: &#x27;claim&#x27; };
+  if (/* ? */) return { ok: false, error: &#x27;expired&#x27; };
+  /* ? nbf・issuer・audience */
+  return { ok: true, claims };
+}</pre></div></details>
 <details class="ans"><summary>解答を見る</summary><div class="inner">
 <p><a href="#f-solutions-verify-jwt-ts">verify-jwt.ts</a> を見てください。順番が大事です。</p>
 <ol><li>形（<code>malformed</code>）→ 2. <code>alg</code> → 3. 署名 → 4. 中身（<code>exp</code>・<code>nbf</code>・<code>iss</code>・<code>aud</code>）</li></ol>
@@ -936,6 +1043,36 @@ export function verifyJwt(token: string, secret: string, options: VerifyOptions 
 <p><code>sessionTimeouts</code> のミドルウェアの決まり:</p>
 <ul><li>ログインしていない（<code>req.session.userId</code> が無い）なら、何もせずに <code>next()</code></li><li><code>createdAt</code>・<code>lastSeenAt</code> が無ければ、今の時刻とみなす</li><li><code>checkTimes</code> が <code>&#x27;ok&#x27;</code> でなければ、セッションを消し、<code>res.clearCookie(&#x27;sid&#x27;)</code> をして、401 と <code>{ &quot;detail&quot;: &quot;もう一度ログインしてください&quot; }</code></li><li><code>&#x27;ok&#x27;</code> なら、<code>lastSeenAt</code> を今の時刻にして（<code>createdAt</code> が無かったら、それも入れて）<code>next()</code></li></ul>
 <pre class="code sh">$ node --test timeout.test.ts</pre>
+<p>テストと同じ <code>idleMs: 1000</code>・<code>absoluteMs: 5000</code>（ミリ秒）のとき（<code>createdAt</code> はログインした時刻 0）:</p>
+<div class="tbl"><table><tr><th><code>checkTimes</code> の呼び方</th><th>結果</th></tr><tr><td><code>{ createdAt: 0, lastSeenAt: 3000 }</code>、<code>now</code> 3999</td><td><code>&#x27;ok&#x27;</code></td></tr><tr><td><code>{ createdAt: 0, lastSeenAt: 1000 }</code>、<code>now</code> 2000（ちょうど 1000 たった）</td><td><code>&#x27;idle&#x27;</code>（ちょうども切れる）</td></tr><tr><td><code>{ createdAt: 0, lastSeenAt: 4900 }</code>、<code>now</code> 5000</td><td><code>&#x27;absolute&#x27;</code></td></tr><tr><td><code>{ createdAt: 0, lastSeenAt: 0 }</code>、<code>now</code> 9000（両方切れている）</td><td><code>&#x27;absolute&#x27;</code>（先に確かめる）</td></tr></table></div>
+<div class="tbl"><table><tr><th>ミドルウェアの場面</th><th>結果</th></tr><tr><td><code>idleMs</code> より短い間隔で使い続ける</td><td><code>idleMs</code> をこえても続く（使うたびに <code>lastSeenAt</code> が新しくなる）</td></tr><tr><td><code>idleMs</code> 使わずに開く</td><td>401 <code>{&quot;detail&quot;:&quot;もう一度ログインしてください&quot;}</code> と <code>sid</code> を消す <code>Set-Cookie</code></td></tr><tr><td>使い続けても、ログインから <code>absoluteMs</code></td><td>401</td></tr><tr><td>ログインしていない</td><td>何もしない（<code>next()</code>）</td></tr></table></div>
+<ul><li>書く前は、8 個のうち 7 個のテストが失敗します（「型: tsc のエラーが無い」だけは最初から通ります）。全部通ると <code>ℹ pass 8</code> と出ます。</li></ul>
+<details class="hint"><summary>ヒント1（使うもの）</summary><div class="inner"><p>本文4.2節の2つの時間、2.1節の表の <code>req.session.destroy</code>・<code>res.clearCookie</code>、問題3と同じ形のミドルウェア、引数の <code>now()</code>（第51章 練習問題6と同じ）。</p></div></details>
+<details class="hint"><summary>ヒント2（手順）</summary><div class="inner"><ol><li><code>checkTimes</code> は、<code>absolute</code> → <code>idle</code> の順に、<code>&gt;=</code> で比べる。</li><li>ミドルウェアは、<code>userId</code> が無ければすぐ <code>next()</code>。</li><li><code>t = now()</code>。<code>createdAt</code>・<code>lastSeenAt</code> は、無ければ <code>t</code>。</li><li><code>checkTimes</code> が <code>&#x27;ok&#x27;</code> でなければ、<code>destroy</code> の中で <code>clearCookie</code> と 401。</li><li><code>&#x27;ok&#x27;</code> なら <code>req.session.createdAt = createdAt</code>・<code>req.session.lastSeenAt = t</code> にして <code>next()</code>。</li></ol></div></details>
+<details class="hint"><summary>ヒント3（骨組み）</summary><div class="inner"><pre class="code js" data-cap="TypeScript">export function checkTimes(times: Times, now: number, { idleMs, absoluteMs }: Limits): TimeState {
+  if (/* ? */) return &#x27;absolute&#x27;;
+  if (/* ? */) return &#x27;idle&#x27;;
+  return &#x27;ok&#x27;;
+}
+
+export function sessionTimeouts({ idleMs, absoluteMs, now = Date.now }: Limits &amp; { now?: () =&gt; number }): RequestHandler {
+  return (req, res, next) =&gt; {
+    if (req.session.userId === undefined) {
+      next();
+      return;
+    }
+    const t = now();
+    const createdAt = req.session.createdAt ?? t;
+    const lastSeenAt = /* ? */;
+    if (checkTimes({ createdAt, lastSeenAt }, t, { idleMs, absoluteMs }) !== &#x27;ok&#x27;) {
+      /* ? destroy → clearCookie → 401 */
+      return;
+    }
+    req.session.createdAt = createdAt;
+    req.session.lastSeenAt = /* ? */;
+    next();
+  };
+}</pre></div></details>
 <details class="ans"><summary>解答を見る</summary><div class="inner">
 <pre class="code js" data-cap="TypeScript">export function checkTimes(times: Times, now: number, { idleMs, absoluteMs }: Limits): TimeState {
   if (now - times.createdAt &gt;= absoluteMs) return &#x27;absolute&#x27;;
@@ -1002,7 +1139,29 @@ export function sessionTimeouts({ idleMs, absoluteMs, now = Date.now }: Limits &
 <div class="tbl"><table><tr><th>API</th><th>すること</th></tr><tr><td><code>POST /api/login</code></td><td><code>{ email, password }</code>。本文2.1節と同じ（形が違えば 400、違えば 401、合えば <code>regenerate</code> して <code>userId</code> を入れ、200 と <code>{ id, email }</code>）。メールアドレスは前後の空白を除いて小文字にそろえる</td></tr><tr><td><code>GET /api/me</code></td><td>ログインしていれば 200 と <code>{ id, email }</code>、していなければ 401</td></tr><tr><td><code>POST /api/logout</code></td><td>今のセッションを消して 204（本文2.1節）</td></tr><tr><td><code>POST /api/logout-all</code></td><td>ログインしている人の<strong>すべての</strong>セッション（今の端末も含む）を消して 204。ログインしていなければ 401</td></tr><tr><td><code>POST /api/password</code></td><td><code>{ currentPassword, newPassword }</code>。ログインしていなければ 401、形が違えば（<code>newPassword</code> が 12 文字未満など）400、<code>currentPassword</code> が違えば 401。合えば新しいハッシュを保存し、<strong>今の端末以外の</strong>セッションを消して 204</td></tr></table></div>
 <ul><li>どの人がどのセッションを持っているかは、本文8.1節と同じく <code>Map&lt;ユーザーの id, Set&lt;セッションの ID&gt;&gt;</code> で覚えます。ID は <code>regenerate</code> の<strong>後</strong>の <code>req.sessionID</code> です</li><li>ログアウトしたセッションは、<code>Set</code> から除いておきます（除かなくても、消えているセッションを <code>store.destroy</code> しても失敗はしません）</li><li>失敗した変更（401・400）では、どのセッションも消さない</li></ul>
 <pre class="code sh">$ node --test logout-all.test.ts</pre>
-<details class="hint"><summary>ヒント</summary><div class="inner"><p><code>store.destroy</code> を Promise に包む関数（本文8.1節の <code>destroySid</code>）を作り、<code>for … of</code> と <code>await</code> で1つずつ消します。<code>/api/logout-all</code> では、<code>store</code> から消した後に、今のリクエストの <code>req.session.destroy</code> も呼びます。<code>store</code> から消しても、今のリクエストの <code>req.session</code> はメモリに残っていて、中身を変えると、応答を返すときに保存し直されてしまうからです。<code>req.session.destroy</code> は、それを止めて、Cookie を消す準備をします。</p></div></details>
+<div class="tbl"><table><tr><th>場面</th><th>結果</th></tr><tr><td>alice が「パソコン」と「スマートフォン」でログインし、bob もログイン。パソコンで <code>POST /api/logout-all</code></td><td>204。パソコン・スマートフォンの <code>/api/me</code> は 401、bob は 200 のまま</td></tr><tr><td>ログインしていないで <code>POST /api/logout-all</code></td><td>401</td></tr><tr><td>パソコンで <code>POST /api/password</code> <code>{&quot;currentPassword&quot;:&quot;neko-to-inu-to-tori&quot;,&quot;newPassword&quot;:&quot;tori-to-sakana-to-kame&quot;}</code></td><td>204。スマートフォンは 401、パソコンは 200 のまま。古いパスワードではログインできない</td></tr><tr><td><code>currentPassword</code> が違う</td><td>401（どのセッションも消さない）</td></tr><tr><td><code>newPassword</code> が <code>short</code></td><td>400（同じ）</td></tr><tr><td>スマートフォンでログアウトしてから、パソコンで <code>logout-all</code></td><td>204（消えているセッションがあっても失敗しない）</td></tr></table></div>
+<ul><li>書く前は、7 個のうち 6 個のテストが失敗します（「型: tsc のエラーが無い」だけは最初から通ります）。全部通ると <code>ℹ pass 7</code> と出ます。</li></ul>
+<details class="hint"><summary>ヒント1（使うもの）</summary><div class="inner"><p>本文2.1節の <code>session-app.ts</code>（ログイン・<code>/api/me</code>・ログアウト）、8.1節の <code>store</code>・<code>sessionsOf</code>・<code>destroySid</code>（<code>store.destroy</code> を Promise に包む）、<code>req.sessionID</code>、<code>for … of</code> と <code>await</code>。</p></div></details>
+<details class="hint"><summary>ヒント2（手順）</summary><div class="inner"><ol><li><code>remember(userId, sid)</code> で、<code>Map&lt;number, Set&lt;string&gt;&gt;</code> に ID を足す。ログインの <code>regenerate</code> の<strong>中</strong>（新しい ID ができた後）で呼ぶ。</li><li><code>destroyAllOf(userId, keep?)</code> で、<code>keep</code> 以外の ID を1つずつ <code>await destroySid(sid)</code> して、<code>Set</code> からも除く。</li><li><code>/api/logout</code> は、<code>Set</code> から今の ID を除いてから、<code>req.session.destroy</code>。</li><li><code>/api/logout-all</code> は、<code>destroyAllOf(user.id)</code> の後、今のリクエストの <code>req.session.destroy</code> も呼ぶ（<code>store</code> から消しても、今の <code>req.session</code> はメモリに残っていて、応答のときに保存し直されてしまうため）。</li><li><code>/api/password</code> は、ログイン → 形 → 今のパスワードの順に確かめ、新しいハッシュを保存してから <code>destroyAllOf(user.id, req.sessionID)</code>。</li></ol></div></details>
+<details class="hint"><summary>ヒント3（骨組み）</summary><div class="inner"><pre class="code js" data-cap="TypeScript">async function destroyAllOf(userId: number, keep?: string) {
+  const set = sessionsOf.get(userId) ?? new Set&lt;string&gt;();
+  for (const sid of set) {
+    if (sid === keep) continue;
+    await destroySid(sid);
+    /* ? */
+  }
+}
+
+app.post(&#x27;/api/logout-all&#x27;, async (req, res) =&gt; {
+  const user = currentUser(req);
+  if (user === undefined) return res.status(401).json({ detail: &#x27;ログインしてください&#x27; });
+  await destroyAllOf(/* ? */);
+  req.session.destroy((err) =&gt; {
+    if (err) return res.status(500).json({ detail: &#x27;ログアウトできませんでした&#x27; });
+    res.clearCookie(&#x27;sid&#x27;);
+    res.status(204).end();
+  });
+});</pre></div></details>
 <details class="ans"><summary>解答を見る</summary><div class="inner">
 <p><a href="#f-solutions-logout-all-ts">logout-all.ts</a> を見てください。要点です。</p>
 <pre class="code js" data-cap="TypeScript">const store = new session.MemoryStore();
