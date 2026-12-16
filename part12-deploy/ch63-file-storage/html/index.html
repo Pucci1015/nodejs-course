@@ -70,6 +70,7 @@
 <pre class="code sh">練習用の S3: http://127.0.0.1:9800（アクセスキー dev-only-access-key、バケット task-files, demo）</pre>
 <p><code>curl</code> で、署名を付けずに頼んでみます。</p>
 <div class="sim" data-sim="te-s2-2-1"></div>
+<details class="why"><summary>なぜこの出力になるか</summary><div class="inner"><p>バケットは、だれでも読めるようにはしていません。S3 は、頼みのたびに「だれが頼んだか」を <code>Authorization</code> ヘッダか URL の <code>X-Amz-Signature</code>（署名）で確かめます。<code>curl</code> はどちらも付けていないので、中身を探す前に 403 <code>AccessDenied</code> で断られました。<code>Resource</code> は頼んだパス、<code>RequestId</code> は問い合わせのときに使う、頼みごとの番号です。</p></div></details>
 <p>S3 のエラーは、JSON ではなく <strong>XML</strong> で返ります。<code>Code</code> が、エラーの種類です（<code>AccessDenied</code>・<code>NoSuchKey</code>・<code>SignatureDoesNotMatch</code> など）。本物の S3 でも、同じ <code>Code</code> が返ります。</p>
 <h2 id="s3" data-toc="3. SDK で使う">3. SDK で使う</h2>
 <p>署名を毎回自分で作るのは大変なので、ふつうは AWS の SDK（<code>@aws-sdk/client-s3</code>）を使います。S3 互換のサーバ（Cloudflare R2・MinIO など）にも、同じ SDK でつなげます。</p>
@@ -99,6 +100,7 @@ export function createS3Client(overrides: S3ClientConfig = {}): S3Client {
 const got = await s3.send(new GetObjectCommand({ Bucket: BUCKET, Key: &#x27;notes/hello.txt&#x27; }));
 console.log(&#x27;取り出しました:&#x27;, await got.Body?.transformToString(), got.ContentType, got.ContentLength, &#x27;バイト&#x27;);</pre>
 <div class="sim" data-sim="te-s3-2-1"></div>
+<details class="why"><summary>なぜこの出力になるか</summary><div class="inner"><ul><li>置いた直後の ETag は、中身（<code>こんにちは</code> の 15 バイト）の MD5。同じ中身なら、何度置いても同じ値になる。</li><li>取り出すと、置いたときの <code>ContentType</code> と、バイト数がそのまま返る。</li><li>一覧は <code>notes/</code> で始まるキーを、キーの順（<code>notes/2026/…</code> が <code>notes/hello.txt</code> より前）に返す。数字は大きさ（バイト）。</li><li>消した後の <code>GetObjectCommand</code> は、S3 が <code>NoSuchKey</code> のエラーで答えるので、SDK が例外を投げ、<code>err.name</code> に <code>NoSuchKey</code> が入る。</li></ul></div></details>
 <div class="tbl"><table><tr><th>書き方</th><th>意味</th></tr><tr><td><code>PutObjectCommand</code> の <code>Body</code></td><td>文字列・Buffer・ストリーム（3.3節）。<code>ContentType</code> を付けないと、取り出すときに <code>application/octet-stream</code>（種類の分からないバイト）になる</td></tr><tr><td><code>ETag</code></td><td>中身から作った印（第2部 第7章 5節の ETag と同じ考え）。小さなファイルでは MD5</td></tr><tr><td><code>got.Body</code></td><td>ストリーム。<code>transformToString()</code>・<code>transformToByteArray()</code> で全部読む。大きいものは <code>pipe</code> で流す</td></tr><tr><td><code>ListObjectsV2Command</code> の <code>Prefix</code></td><td>キーの頭が同じものだけ。1回で最大 1000 件。続きは <code>ContinuationToken</code>（7.1節）</td></tr><tr><td><code>err.name</code></td><td>SDK のエラーは、<code>name</code> に S3 の <code>Code</code>（<code>NoSuchKey</code> など）が入る。<code>instanceof</code> より、これで見分けるのが簡単</td></tr><tr><td><code>DeleteObjectCommand</code></td><td>無いキーを消しても、成功になる</td></tr></table></div>
 <p>「こんにちは」が 15 バイトなのは、UTF-8 で日本語1文字が3バイトだからです（第2部 第7章 2節）。</p>
 <h3 id="s3-3">3.3 手を動かす: ストリームのまま置く</h3>
@@ -154,10 +156,12 @@ const signature = createHmac(&#x27;sha256&#x27;, signingKey).update(stringToSign
 <div class="sim" data-sim="te-s4-2-2"></div>
 <p>期限が切れました。今度は 60 秒の URL を作り、URL の <code>X-Amz-Expires=60</code> の所を、手で <code>X-Amz-Expires=3600</code> に書き換えてから開きます。</p>
 <div class="sim" data-sim="te-s4-2-3"></div>
+<details class="why"><summary>なぜこの出力になるか</summary><div class="inner"><ul><li>1回目: サーバは、URL のクエリ（期限・日時・鍵の名前）と、自分が持っている秘密の鍵から、同じ手順で署名を計算し直す。URL の <code>X-Amz-Signature</code> と同じだったので、取り出せた。</li><li>2回目: 署名は合うが、<code>X-Amz-Date</code> から <code>X-Amz-Expires</code>（2秒）を過ぎていたので <code>Request has expired</code>。</li><li>3回目: サーバは書き換えた <code>3600</code> で計算し直すので、URL の署名（<code>60</code> で計算したもの）と合わない。秘密の鍵を知らない人は、正しい署名を作り直せない。</li></ul></div></details>
 <p>期限もクエリの一部として署名されているので、書き換えると署名が合わなくなります。URL を受け取った人は、期限を延ばせません。</p>
 <div class="fig" id="sign-run">
   <div class="fig-title">動かす: 署名付き URL を自分で作る</div>
   <p class="fig-note">本文の <code>samples/sign-by-hand.ts</code> を、ページの中の TypeScript 6.0.3 で動かします。ブラウザには <code>node:crypto</code> が無いので、<code>createHash('sha256')</code> と <code>createHmac('sha256')</code> を JavaScript で書き写したものを前に足しています。時刻を決めて動かし、キーを変えて、Node.js と同じ URL になることを確かめました。<code>process.argv</code> の代わりに、前の行で <code>['node', 'samples/sign-by-hand.ts', 'notes/2026/a.txt', '60']</code> を渡しています。時刻（<code>new Date()</code>）が入るので、押すたびに <code>X-Amz-Date</code> と署名が変わります。<code>const key = …</code> の行を書き換えて、日本語や空白を含むキーが <code>%XX</code> になる様子も見てください。練習用の S3（<code>npm run s3</code>）を動かしていれば、60 秒の間は出てきた URL をそのまま開けます。</p>
+  <details class="lab-guide"><summary>使い方と、表示の読み方</summary><div class="inner"><p><b>使い方</b>: コードの欄は書き換えられます。「▶ 動かす」は <code>node ファイル.ts</code> と同じく、型を消してから動かします（型は確かめません）。「tsc で確かめる」は <code>npx tsc</code> と同じく、型だけを確かめます（動かしません）。「元に戻す」で、最初のコードに戻ります。</p><p><b>表示の読み方</b>: 1行目の <code>$ node …</code>・<code>$ npx tsc</code> は、打ったことにしたコマンドです。その下が出力で、赤い行はエラー（標準エラー出力）です。左の <code>12ms</code> などは、押してから出るまでの時間です。tsc のエラーは <code>ファイル:行:文字 - error TS番号: 説明</code> の形で、<code>~~~</code> の印が問題の場所です。tsc がエラーを見つけなければ、<code>$ npx tsc</code> の下には何も出ません（本物の tsc と同じ）。</p><p><b>試してほしい例</b>: <code>const key = …</code> の行の右側を <code>'メモ 1.txt'</code> だけに書き換えて ▶ 動かす を押すと、URL のパスが <code>/demo/%E3%83%A1%E3%83%A2%201.txt</code> のように <code>%XX</code> になります。もう一度押すと、<code>X-Amz-Date</code> と <code>X-Amz-Signature</code> だけが変わります（時刻が署名に入るため）。</p></div></details>
   <div class="runner" data-name="sign-by-hand.ts" data-cmd="$ node samples/sign-by-hand.ts notes/2026/a.txt 60"><textarea aria-label="sign-by-hand.ts のコード">// 第63章 4.2節: 署名付き URL（GET）を、SDK を使わずに node:crypto だけで作る（AWS 署名バージョン4）
 // 動かし方（章のフォルダで）: node samples/sign-by-hand.ts &lt;キー&gt; [秒]
 //   出てきた URL を curl で開く。秒（既定 60）を過ぎると 403
@@ -347,6 +351,7 @@ export function sniff(data: Buffer): string | undefined {
 <div class="tbl"><table><tr><th>オプション</th><th>意味</th></tr><tr><td><code>--data-binary @cat.png</code></td><td>ファイルの中身を、そのままボディにして POST する（<code>-d</code> と違い、改行などを変えない）</td></tr><tr><td><code>--url-query &#x27;name=ねこ.png&#x27;</code></td><td>クエリを、<code>%XX</code> にしてから URL に足す（curl 7.87 以降）。日本語をそのまま URL に書くと、Node.js が 400 で断る</td></tr></table></div>
 <p>PNG でないファイルと、5MB を超えるファイルも送ってみます。</p>
 <div class="sim" data-sim="te-s5-2-3"></div>
+<details class="why"><summary>なぜこの出力になるか</summary><div class="inner"><ul><li>1回目（201）: 先頭の8バイトが PNG の印（<code>\x89PNG\r\n\x1a\n</code>）なので <code>image/png</code> と決め、キーは利用者の名前ではなく <code>randomUUID()</code> で作った。<code>name</code> は、ダウンロードのときに使うために別に覚えただけ。</li><li>2回目（415）: 名前は <code>a.png</code> でも、先頭のバイトがどの印とも合わない。</li><li>3回目（413）: <code>express.raw({ limit: &#x27;5mb&#x27; })</code> が、上限を超えた所で読むのをやめ、<code>entity.too.large</code> のエラーを <code>onError</code> が JSON にした。</li></ul></div></details>
 <p>名前が <code>a.png</code> でも、中身がテキストなので 415 で断りました。<code>/dev/zero</code> は、0 のバイトが出てくる特別なファイルです。</p>
 <p>5MB までを Buffer に読んでから置くのは、中身を確かめてから置きたいからです。もっと大きなファイル（動画など）を受け付けるなら、先頭だけを読んで確かめ、残りをストリームのまま流すか、次の 5.3節のように、ブラウザから直接置かせます。</p>
 <h3 id="s5-3">5.3 ブラウザから直接置かせる</h3>
@@ -361,6 +366,7 @@ export function sniff(data: Buffer): string | undefined {
 <h3 id="s6-2">6.2 手を動かす: 署名付き URL へ送る</h3>
 <p>5.2節のサーバの <code>GET /files/:id</code> は、ファイルをアプリで中継せず、60 秒の署名付き URL へ <code>302</code> で送ります。</p>
 <div class="sim" data-sim="te-s6-2-1"></div>
+<details class="why"><summary>なぜこの出力になるか</summary><div class="inner"><p>アプリは、ファイルの中身を読まずに、60 秒の署名付き URL を作って 302 で返しただけです。<code>-L</code> の2回目の頼みはストレージに直接届き、URL に署名つきで入っていた <code>response-content-type</code>・<code>response-content-disposition</code> の値を、ストレージがそのままヘッダにして返しました。中身は置いたときの 16 バイトそのものなので、<code>cmp</code> が「同じ」になります。</p></div></details>
 <p><code>-L</code> で、<code>Location</code> についていきました。<code>cmp</code> は、2つのファイルを1バイトずつ比べるコマンドです（同じなら何も出さない）。</p>
 <div class="tbl"><table><tr><th>渡し方</th><th>良い所</th><th>困る所</th></tr><tr><td>署名付き URL へリダイレクト</td><td>アプリを通らないので速く、アプリが軽い。CDN（第65章）とも合わせやすい</td><td>URL を他人に渡すと、期限までは開ける。期限は短くする</td></tr><tr><td>アプリが中継する（練習問題7）</td><td>毎回、ログインと持ち主を確かめられる。ストレージの場所を隠せる</td><td>大きなファイルでアプリが忙しくなる</td></tr></table></div>
 <p>どちらでも、<strong>だれが見てよいか</strong>は、<code>GET /files/:id</code> の所で、アプリが確かめます（第10部 第55章 7節の認可。成果物で、持ち主だけに見せる）。</p>
@@ -398,6 +404,7 @@ do {
 <h3 id="s7-2">7.2 手を動かす: 契約テスト</h3>
 <p>本物と偽物が同じように動くことを、<strong>同じテスト</strong>で確かめます（第11部 第57章 6節の <code>repoContract</code> と同じ考え）。<a href="#f-samples-blob-contract-ts">samples/blob-contract.ts</a> の <code>blobStoreContract(名前, 作る関数)</code> は、7つのテストを登録します。<a href="#f-samples-s3-blob-store-test-ts">samples/s3-blob-store.test.ts</a> は、mini-s3 をテストの中で空いているポートに起動し（<code>startMiniS3({ port: 0 })</code>）、テストごとに新しいバケットを作って当てます。</p>
 <div class="sim" data-sim="te-s7-2-1"></div>
+<details class="why"><summary>なぜ？</summary><div class="inner"><p><code>blobStoreContract(&#x27;S3&#x27;, …)</code> が、決まった7つのテストを、名前の頭に <code>S3:</code> を付けて登録したので、7つが並びます。練習問題6で <code>blobStoreContract(&#x27;メモリ&#x27;, …)</code> と呼べば、同じ7つが <code>メモリ:</code> の名前で動きます。</p></div></details>
 <p><code>pageSize: 2</code> で作っているので、5つのキーの一覧は、3回の頼みに分かれます。続きの頼み方が間違っていれば、ここで落ちます。メモリの偽物を作って、同じテストを通すのが練習問題6です。最後のテストは、第11部の成果物で見つけたのと同じ種類のバグ（偽物が、中のオブジェクトをそのまま渡してしまう）を見つけるためのものです。</p>
 <h2 id="s8" data-toc="8. 消すこと">8. 消すこと</h2>
 <div class="tbl"><table><tr><th>場面</th><th>すること</th></tr><tr><td>利用者がファイルを消した</td><td>データベースの行を消してから、ストレージのオブジェクトを消す。ストレージを消すのに失敗しても、利用者には見えなくなっている。残ったものは、下の掃除で消える</td></tr><tr><td>タスクやユーザーを消した</td><td>その添付ファイルも消す。数が多いなら、後ろの仕事（第64章）に回す</td></tr><tr><td>置いたが、データベースに行が無い（<strong>孤児</strong>）</td><td>置いた後でアプリが落ちた、5.3節で「置き終わった」が来なかった、など。定期的に一覧と照らして消す（練習問題8、第64章で定期実行に）</td></tr><tr><td>古いものを自動で消す</td><td>ストレージの<strong>ライフサイクルの設定</strong>（「<code>tmp/</code> の下は 1 日で消す」など）。S3・R2 にある</td></tr></table></div>
@@ -439,7 +446,18 @@ do {
 <pre class="code sh">users/（userId）/（年 4 けた）/（月 2 けた）/（id）（拡張子）</pre>
 <ul><li>年と月は <strong>UTC</strong> で決める（<code>getUTCFullYear</code>・<code>getUTCMonth</code>。<code>getUTCMonth</code> は 0 から数える）</li><li>拡張子は、<code>fileName</code> の最後の <code>.</code> から後ろを小文字にしたもの。<code>.png</code>・<code>.jpg</code>・<code>.jpeg</code>・<code>.gif</code>・<code>.webp</code>・<code>.pdf</code> だけを付け、<code>.jpeg</code> は <code>.jpg</code> にそろえる。ほかの拡張子や、拡張子が無い名前（<code>README</code>、<code>.png</code> のように <code>.</code> が先頭のもの）は、何も付けない</li><li><code>fileName</code> のほかの部分（<code>../</code> など）は使わない</li><li><code>userId</code> が 1 以上の整数でなければ、<code>userId</code> を含む文で例外</li><li><code>id</code> が UUID の形（<code>/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/</code>）でなければ、<code>id</code> を含む文で例外</li></ul>
 <pre class="code sh">$ node --test object-key.test.ts       # 書く前は 7 個が失敗</pre>
-<details class="hint"><summary>ヒント</summary><div class="inner"><p>最後の <code>.</code> の位置は <code>fileName.lastIndexOf(&#x27;.&#x27;)</code>（無ければ -1）です。月の 2 けたは <code>String(n).padStart(2, &#x27;0&#x27;)</code> で作れます。</p></div></details>
+<p>例です（<code>id</code> は UUID、<code>now</code> は <code>2026-12-31T20:00:00Z</code>）。</p>
+<div class="tbl"><table><tr><th><code>userId</code></th><th><code>fileName</code></th><th>結果</th></tr><tr><td>7</td><td><code>ねこ.PNG</code></td><td><code>users/7/2026/12/（id）.png</code></td></tr><tr><td>7</td><td><code>写真.jpeg</code></td><td><code>users/7/2026/12/（id）.jpg</code>（<code>.jpeg</code> は <code>.jpg</code> に）</td></tr><tr><td>7</td><td><code>../../etc/passwd</code></td><td><code>users/7/2026/12/（id）</code>（拡張子が無い。<code>../</code> は使わない）</td></tr><tr><td>7</td><td><code>.png</code></td><td><code>users/7/2026/12/（id）</code>（<code>.</code> が先頭なので拡張子とみなさない）</td></tr><tr><td>7</td><td><code>a.exe</code></td><td><code>users/7/2026/12/（id）</code>（知らない拡張子）</td></tr><tr><td>0</td><td><code>a.png</code></td><td>例外（文に <code>userId</code>）</td></tr></table></div>
+<p><code>now</code> が日本時間では 2027-01-01 05:00 でも、UTC では 2026-12 なので <code>2026/12</code> になります。</p>
+<details class="hint"><summary>ヒント1（使うもの）</summary><div class="inner"><p><code>Number.isInteger</code>、<code>lastIndexOf(&#x27;.&#x27;)</code>（無ければ -1、先頭なら 0）・<code>slice</code>・<code>toLowerCase</code>、拡張子の表（<code>{ &#x27;.png&#x27;: &#x27;.png&#x27;, &#x27;.jpeg&#x27;: &#x27;.jpg&#x27;, … }</code>）と <code>Object.hasOwn</code>（第4部 第19章）、<code>getUTCFullYear</code>・<code>getUTCMonth</code>、<code>String(n).padStart(2, &#x27;0&#x27;)</code>。</p></div></details>
+<details class="hint"><summary>ヒント2（手順）</summary><div class="inner"><ol><li><code>userId</code> と <code>id</code> を確かめ、違えば例外。</li><li>最後の <code>.</code> の位置が 1 以上なら、そこから後ろを小文字にして、表で引く。表に無ければ <code>&#x27;&#x27;</code>。</li><li>年と月（<code>getUTCMonth() + 1</code> を2けた）を作る。</li><li>テンプレート文字列で組み立てる。</li></ol></div></details>
+<details class="hint"><summary>ヒント3（骨組み）</summary><div class="inner"><pre class="code js" data-cap="TypeScript">const EXTENSIONS: Record&lt;string, string&gt; = { &#x27;.png&#x27;: &#x27;.png&#x27;, &#x27;.jpg&#x27;: &#x27;.jpg&#x27;, &#x27;.jpeg&#x27;: &#x27;.jpg&#x27;, &#x27;.gif&#x27;: &#x27;.gif&#x27;, &#x27;.webp&#x27;: &#x27;.webp&#x27;, &#x27;.pdf&#x27;: &#x27;.pdf&#x27; };
+
+const dot = fileName.lastIndexOf(&#x27;.&#x27;);
+const raw = dot &gt; 0 ? fileName.slice(dot).toLowerCase() : &#x27;&#x27;;
+const ext = Object.hasOwn(EXTENSIONS, raw) ? EXTENSIONS[raw] : &#x27;&#x27;;
+const mm = String(now.getUTCMonth() + /* ? */).padStart(2, &#x27;0&#x27;);
+return `users/${userId}/${now.getUTCFullYear()}/${mm}/${id}${ext}`;</pre></div></details>
 <details class="ans"><summary>解答を見る</summary><div class="inner">
 <pre class="code js" data-cap="TypeScript">const dot = fileName.lastIndexOf(&#x27;.&#x27;);
 const raw = dot &gt; 0 ? fileName.slice(dot).toLowerCase() : &#x27;&#x27;;
@@ -493,7 +511,14 @@ export function objectKey(input: KeyInput): string {
 <pre class="code sh">attachment; filename=&quot;（ASCII の名前）&quot;; filename*=UTF-8&#x27;&#x27;（%XX にした名前）</pre>
 <ol><li><code>/</code> と制御文字（<code>\x00</code>〜<code>\x1f</code> と <code>\x7f</code>。改行など）を <code>_</code> にする。結果が空なら <code>file</code></li><li><code>filename</code> には、1 の結果の、表示できる ASCII（<code>\x20</code>〜<code>\x7e</code>）以外の文字と、<code>&quot;</code>・<code>\</code> を <code>_</code> にしたもの</li><li><code>filename*</code> には、1 の結果を、本文 4.2節の <code>enc</code>（<code>encodeURIComponent</code> に加えて <code>! &#x27; ( ) *</code> も <code>%XX</code>）にしたもの</li><li><code>inline: true</code> なら、先頭を <code>inline</code> に</li></ol>
 <pre class="code sh">$ node --test content-disposition.test.ts   # 書く前は 7 個が失敗</pre>
-<details class="hint"><summary>ヒント</summary><div class="inner"><p>「ある範囲の文字」は、正規表現の <code>[\x00-\x1f]</code> のように書けます。<code>[^\x20-\x7e]</code> は「その範囲以外」です。ESLint が <code>no-control-regex</code>（正規表現に制御文字を書くと注意する）を出したら、理由のコメントと <code>// eslint-disable-next-line no-control-regex</code> を、その行の上に書きます（第8部の決まり）。</p></div></details>
+<p>例です。</p>
+<div class="tbl"><table><tr><th><code>fileName</code></th><th>結果</th></tr><tr><td><code>report.pdf</code></td><td><code>attachment; filename=&quot;report.pdf&quot;; filename*=UTF-8&#x27;&#x27;report.pdf</code></td></tr><tr><td><code>ねこ.png</code></td><td><code>attachment; filename=&quot;__.png&quot;; filename*=UTF-8&#x27;&#x27;%E3%81%AD%E3%81%93.png</code></td></tr><tr><td><code>a&quot;b.txt</code></td><td><code>attachment; filename=&quot;a_b.txt&quot;; filename*=UTF-8&#x27;&#x27;a%22b.txt</code></td></tr><tr><td><code>../a.txt</code></td><td><code>attachment; filename=&quot;.._a.txt&quot;; filename*=UTF-8&#x27;&#x27;.._a.txt</code>（<code>/</code> は 1 で <code>_</code>）</td></tr><tr><td><code>&#x27;&#x27;</code>（空）</td><td><code>attachment; filename=&quot;file&quot;; filename*=UTF-8&#x27;&#x27;file</code></td></tr><tr><td><code>x.png</code>（<code>inline: true</code>）</td><td><code>inline; filename=&quot;x.png&quot;; filename*=UTF-8&#x27;&#x27;x.png</code></td></tr></table></div>
+<details class="hint"><summary>ヒント1（使うもの）</summary><div class="inner"><p>正規表現の文字の範囲（<code>[\x00-\x1f]</code>・<code>[^\x20-\x7e]</code>。<code>\xNN</code> は 16 進の文字の番号）、<code>replace(…, &#x27;_&#x27;)</code> と <code>g</code>、<code>||</code>（空の文字列なら右の値）、本文 4.2節の <code>enc</code>（このファイルに写す）。</p></div></details>
+<details class="hint"><summary>ヒント2（手順）</summary><div class="inner"><ol><li><code>/</code> と制御文字を <code>_</code> にした <code>cleaned</code> を作る。空なら <code>file</code>。</li><li><code>cleaned</code> から、表示できる ASCII 以外と <code>&quot;</code>・<code>\</code> を <code>_</code> にした <code>ascii</code> を作る。</li><li><code>cleaned</code> を <code>enc</code> したものを <code>filename*</code> に入れ、テンプレート文字列で組み立てる。</li><li>ESLint が <code>no-control-regex</code>（正規表現に制御文字を書くと注意する）を出したら、理由のコメントと <code>// eslint-disable-next-line no-control-regex</code> を、その行の上に書く（第8部の決まり）。</li></ol></div></details>
+<details class="hint"><summary>ヒント3（骨組み）</summary><div class="inner"><pre class="code js" data-cap="TypeScript">const cleaned = fileName.replace(/[/\x00-\x1f\x7f]/g, &#x27;_&#x27;) || &#x27;file&#x27;;
+const ascii = cleaned.replace(/* ? 表示できない文字か &quot; か \ */, &#x27;_&#x27;);
+const type = options.inline === true ? &#x27;inline&#x27; : &#x27;attachment&#x27;;
+return `${type}; filename=&quot;${ascii}&quot;; filename*=UTF-8&#x27;&#x27;${enc(cleaned)}`;</pre></div></details>
 <details class="ans"><summary>解答を見る</summary><div class="inner">
 <pre class="code js" data-cap="TypeScript">const cleaned = fileName.replace(/[/\x00-\x1f\x7f]/g, &#x27;_&#x27;) || &#x27;file&#x27;;
 const ascii = cleaned.replace(/[^\x20-\x7e]|[&quot;\\]/g, &#x27;_&#x27;);
@@ -524,7 +549,17 @@ export function contentDisposition(fileName: string, options: { inline?: boolean
 <div class="tbl"><table><tr><th>種類</th><th>印</th><th>返すもの</th></tr><tr><td>PNG</td><td>0 バイト目から <code>89 50 4E 47 0D 0A 1A 0A</code></td><td><code>{ type: &#x27;image/png&#x27;, ext: &#x27;.png&#x27; }</code></td></tr><tr><td>JPEG</td><td>0 バイト目から <code>FF D8 FF</code></td><td><code>{ type: &#x27;image/jpeg&#x27;, ext: &#x27;.jpg&#x27; }</code></td></tr><tr><td>GIF</td><td>0 バイト目から <code>GIF87a</code> か <code>GIF89a</code></td><td><code>{ type: &#x27;image/gif&#x27;, ext: &#x27;.gif&#x27; }</code></td></tr><tr><td>WebP</td><td>0 バイト目から <code>RIFF</code>、<strong>かつ</strong> 8 バイト目から <code>WEBP</code></td><td><code>{ type: &#x27;image/webp&#x27;, ext: &#x27;.webp&#x27; }</code></td></tr><tr><td>PDF</td><td>0 バイト目から <code>%PDF-</code></td><td><code>{ type: &#x27;application/pdf&#x27;, ext: &#x27;.pdf&#x27; }</code></td></tr></table></div>
 <ul><li>データが短すぎるときは、範囲の外を読まずに「当てはまらない」とする</li><li>SVG・HTML・テキストは受け付けない（本文 6.3節）</li></ul>
 <pre class="code sh">$ node --test sniff-file.test.ts       # 書く前は 6 個が失敗</pre>
-<details class="hint"><summary>ヒント</summary><div class="inner"><p><code>Buffer.from(&#x27;GIF89a&#x27;, &#x27;latin1&#x27;)</code> は、文字列を「1 文字 = 1 バイト」でバイトにします。「offset バイト目から、このバイトの並びか」を調べる小さな関数を作ると、表をそのまま書けます。</p></div></details>
+<details class="hint"><summary>ヒント1（使うもの）</summary><div class="inner"><p><code>Buffer.from([0x89, 0x50, …])</code>（数の配列からバイト）、<code>Buffer.from(&#x27;GIF89a&#x27;, &#x27;latin1&#x27;)</code>（文字列を「1 文字 = 1 バイト」でバイトに）、<code>buf.subarray(start, end)</code> と <code>equals</code>（同じバイトの並びか）、<code>every</code>。</p></div></details>
+<details class="hint"><summary>ヒント2（手順）</summary><div class="inner"><ol><li>「<code>data</code> の <code>offset</code> バイト目から <code>bytes</code> の並びか」を返す小さな関数 <code>startsAt(data, offset, bytes)</code> を作る。<code>offset + bytes.length &gt; data.length</code> なら <code>false</code>（範囲の外を読まない）。</li><li>種類ごとに <code>{ kind, marks: [[offset, bytes], …] }</code> の表を作る。GIF は 87a と 89a の2行、WebP は印が2つ。</li><li>表の上から、<code>marks.every(…)</code> が <code>true</code> になった最初のものを返す。無ければ <code>undefined</code>。</li></ol></div></details>
+<details class="hint"><summary>ヒント3（骨組み）</summary><div class="inner"><pre class="code js" data-cap="TypeScript">function startsAt(data: Buffer, offset: number, bytes: Buffer): boolean {
+  return offset + bytes.length &lt;= data.length &amp;&amp; data.subarray(offset, offset + bytes.length).equals(/* ? */);
+}
+
+const KINDS: { kind: FileKind; marks: [number, Buffer][] }[] = [
+  { kind: { type: &#x27;image/png&#x27;, ext: &#x27;.png&#x27; }, marks: [[0, Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])]] },
+  { kind: { type: &#x27;image/webp&#x27;, ext: &#x27;.webp&#x27; }, marks: [[0, Buffer.from(&#x27;RIFF&#x27;, &#x27;latin1&#x27;)], [/* ? */, Buffer.from(&#x27;WEBP&#x27;, &#x27;latin1&#x27;)]] },
+  /* ? JPEG・GIF（2行）・PDF */
+];</pre></div></details>
 <details class="ans"><summary>解答を見る</summary><div class="inner">
 <pre class="code js" data-cap="TypeScript">function startsAt(data: Buffer, offset: number, bytes: string | number[]): boolean {
   const want = typeof bytes === &#x27;string&#x27; ? Buffer.from(bytes, &#x27;latin1&#x27;) : Buffer.from(bytes);
@@ -577,6 +612,24 @@ export function sniffFile(data: Buffer): FileKind | undefined {
 <ul><li><code>expiresIn</code> が 1〜604800 の整数でなければ、<code>expiresIn</code> を含む文で例外</li><li><code>downloadName</code> があれば、クエリに <code>response-content-disposition</code> = <code>attachment; filename*=UTF-8&#x27;&#x27;（enc した名前）</code> を足す。これも署名に含める</li><li>クエリは、名前と値を <code>enc</code> で <code>%XX</code> にしてから、名前の順に並べる（<code>response-…</code> は、<code>X-Amz-…</code> より後ろに並ぶ）</li><li>時刻は <code>now</code> を使う（<code>new Date()</code> を中で呼ばない）</li></ul>
 <pre class="code sh">$ node --test presign.test.ts          # 書く前は 8 個が失敗</pre>
 <p>テストは、mini-s3 を起動して、作った URL で本当に取り出せるか、期限切れ・書き換え・シークレットの違いで 403 になるかを確かめます。</p>
+<details class="hint"><summary>ヒント1（使うもの）</summary><div class="inner"><p>本文 4.2節の <code>sign-by-hand.ts</code>（<code>enc</code>・<code>sha256</code>・<code>hmac</code> の3つの小さな関数は、このファイルに写す。正規のリクエスト・署名する文字列・「その日だけの鍵」）、<code>new Map</code> と <code>set</code>（クエリを名前と値の組で持つ）、<code>sort</code>（名前の順）。</p></div></details>
+<details class="hint"><summary>ヒント2（手順）</summary><div class="inner"><ol><li><code>expiresIn</code> を確かめる（<code>Number.isInteger</code> と範囲）。</li><li><code>now</code> から <code>X-Amz-Date</code>（<code>20261118T141714Z</code> の形）と日付（先頭の8文字）を作る。</li><li>5つの <code>X-Amz-…</code> を <code>Map</code> に入れ、<code>downloadName</code> があれば <code>response-content-disposition</code> も入れる。</li><li>全部の名前と値を <code>enc</code> してから、名前の順に並べ、<code>名前=値</code> を <code>&amp;</code> でつなぐ。これが署名にも URL にも使うクエリ。</li><li>本文と同じ順で、正規のリクエスト → 署名する文字列 → 鍵 → 署名を計算し、URL の最後に <code>&amp;X-Amz-Signature=…</code> を付ける。</li></ol></div></details>
+<details class="hint"><summary>ヒント3（骨組み）</summary><div class="inner"><pre class="code js" data-cap="TypeScript">const query = new Map([
+  [&#x27;X-Amz-Algorithm&#x27;, &#x27;AWS4-HMAC-SHA256&#x27;],
+  [&#x27;X-Amz-Credential&#x27;, `${accessKeyId}/${scope}`],
+  [&#x27;X-Amz-Date&#x27;, amzDate],
+  [&#x27;X-Amz-Expires&#x27;, String(expiresIn)],
+  [&#x27;X-Amz-SignedHeaders&#x27;, &#x27;host&#x27;],
+]);
+if (input.downloadName !== undefined) {
+  query.set(&#x27;response-content-disposition&#x27;, /* ? */);
+}
+const canonicalQuery = [...query]
+  .map(([k, v]) =&gt; [enc(k), enc(v)] as const)
+  .sort(([a], [b]) =&gt; (a &lt; b ? -1 : 1))
+  .map(([k, v]) =&gt; `${k}=${v}`)
+  .join(&#x27;&amp;&#x27;);</pre></div></details>
+<p>大文字の <code>X</code> は小文字の <code>r</code> より前に並ぶ（文字の番号で比べる）ので、<code>response-…</code> は後ろになります。</p>
 <details class="ans"><summary>解答を見る</summary><div class="inner">
 <p>本文の <code>sign-by-hand.ts</code> との違いは、<code>expiresIn</code> の確かめと、<code>response-content-disposition</code> を足すところです。</p>
 <pre class="code js" data-cap="TypeScript">if (input.downloadName !== undefined) {
@@ -652,7 +705,21 @@ export function presignGetUrl(input: PresignInput): string {
 <div class="meta">本文 7 ／ 使うファイル: <a href="#f-exercises-memory-blob-store-ts">memory-blob-store.ts</a>、<a href="#f-exercises-memory-blob-store-test-ts">memory-blob-store.test.ts</a></div>
 <p><a href="#f-exercises-memory-blob-store-ts">memory-blob-store.ts</a> に、<code>createMemoryBlobStore()</code> を書いてください。本文 7節の <code>BlobStore</code> を、<code>Map</code> で作ります。テストは、本文の契約テスト（<a href="#f-samples-blob-contract-ts">../samples/blob-contract.ts</a>）をそのまま当てます。</p>
 <pre class="code sh">$ node --test memory-blob-store.test.ts   # 書く前は 7 個が失敗</pre>
-<details class="hint"><summary>ヒント</summary><div class="inner"><p><code>list</code> は、キーの順に並べて返します（S3 はキーの順に返すので、それに合わせる）。契約テストの最後の1つが通らなければ、<code>put</code> と <code>get</code> で、Buffer の写し（<code>Buffer.from(buf)</code>）を作っているかを見直してください。</p></div></details>
+<details class="hint"><summary>ヒント1（使うもの）</summary><div class="inner"><p>本文 7.1節の <code>BlobStore</code> の形（<code>put</code>・<code>get</code>・<code>head</code>・<code>delete</code>・<code>list</code>）、<code>Map</code>、<code>Buffer.from(buf)</code>（写しを作る）、<code>[...map]</code>・<code>filter</code>・<code>map</code>・<code>sort</code>。</p></div></details>
+<details class="hint"><summary>ヒント2（手順）</summary><div class="inner"><ol><li><code>Map&lt;string, { body: Buffer; contentType: string }&gt;</code> を1つ作る。</li><li><code>put</code> は写しを入れる。<code>get</code> は写しを返す（無ければ <code>undefined</code>）。<code>head</code> は大きさと種類だけ。</li><li><code>delete</code> は <code>Map</code> から消すだけ（無くても失敗しない）。</li><li><code>list(prefix)</code> は、<code>prefix</code> で始まるものを <code>{ key, size }</code> にして、キーの順に並べる。</li><li>契約テストの最後の1つ（書き換えても変わらない）が通らなければ、写しを作り忘れている所がある。</li></ol></div></details>
+<details class="hint"><summary>ヒント3（骨組み）</summary><div class="inner"><pre class="code js" data-cap="TypeScript">export function createMemoryBlobStore(): BlobStore {
+  const blobs = new Map&lt;string, { body: Buffer; contentType: string }&gt;();
+  return {
+    async put(key, body, contentType) {
+      blobs.set(key, { body: /* ? 写し */, contentType });
+    },
+    async get(key) {
+      const b = blobs.get(key);
+      return b === undefined ? undefined : { body: Buffer.from(b.body), contentType: b.contentType };
+    },
+    /* ? head・delete・list */
+  };
+}</pre></div></details>
 <details class="ans"><summary>解答を見る</summary><div class="inner">
 <ul><li><code>put</code> で <code>Buffer.from(body)</code> と写しを作らないと、呼んだ側が後で <code>body</code> を書き換えたとき、置いてあるものも変わります。S3 では、置いた時点の中身が送られるので、変わりません。偽物も同じにします。</li><li><code>get</code> でも写しを返します。S3 は、取り出すたびに新しいバイトを返すからです。</li><li><code>list</code> の並べ替えは、<code>a.key &lt; b.key</code> の比べ方（UTF-16 の順）にしました。S3 は UTF-8 のバイトの順で、絵文字などの一部の文字で順番が違うことがあります。契約テストに、そういうキーを足すと、違いが見つかります。</li><li>これで、成果物のテストは、S3 が無くてもメモリの偽物で速く動き、S3 の <code>BlobStore</code> が同じ契約を守っていることは、別のテストで確かめられます。</li></ul>
 <div class="ans-file" id="f-solutions-memory-blob-store-ts"><pre class="code js" data-cap="solutions/memory-blob-store.ts">// 第63章 練習問題6: BlobStore のメモリの偽物（本文 7節）
@@ -694,7 +761,24 @@ export function createMemoryBlobStore(): BlobStore {
 <div class="tbl"><table><tr><th>頼み</th><th>応答</th></tr><tr><td><code>POST /files?name=名前</code>（ボディがファイル）</td><td>201、<code>Location: /files/（id）</code>、JSON <code>{ id, name, type, size }</code>。キー <code>files/（id）</code> に、中身で決めた種類で置く。<code>name</code> が無ければ <code>file</code></td></tr><tr><td>同じで、空</td><td>400 JSON <code>{ error }</code></td></tr><tr><td>同じで、PNG・JPEG・GIF でない（本文の <code>sniff</code> で）</td><td>415 JSON <code>{ error }</code></td></tr><tr><td>同じで、<code>maxBytes</code> を超える</td><td>413 JSON <code>{ error }</code></td></tr><tr><td><code>GET /files/:id</code></td><td>200 で中身。<code>Content-Type</code>（置いた種類）、<code>Content-Disposition: attachment; filename*=UTF-8&#x27;&#x27;（encodeURIComponent した名前）</code>、<code>X-Content-Type-Options: nosniff</code>、<code>Cache-Control: private, no-cache</code></td></tr><tr><td><code>DELETE /files/:id</code></td><td>204。ストレージからも消す</td></tr><tr><td>知らない ID</td><td>404 JSON <code>{ error }</code></td></tr></table></div>
 <ul><li><code>id</code> は <code>newId()</code> で作る（テストは <code>id-1</code>・<code>id-2</code>…を渡す）</li><li>ファイルの情報（名前・種類・大きさ）は、ルーターの中の <code>Map</code> に持つ</li></ul>
 <pre class="code sh">$ node --test upload-router.test.ts    # 書く前は 9 個が失敗（8 個のテストと、準備の before）</pre>
-<details class="hint"><summary>ヒント</summary><div class="inner"><p>413 は、本文の <code>upload-server.ts</code> の <code>onError</code> と同じく、エラーのミドルウェアを <code>router.use(…)</code> で付けて返します。<code>Cache-Control: private</code> は「ブラウザだけが覚えてよい（CDN など共有のキャッシュは覚えない）」の意味です（第65章で詳しく扱います）。</p></div></details>
+<details class="hint"><summary>ヒント1（使うもの）</summary><div class="inner"><p>本文 5.2節の <code>upload-server.ts</code>（<code>express.raw({ type: () =&gt; true, limit })</code>・<code>sniff</code>・<code>onError</code>）、<code>Buffer.isBuffer</code>、<code>res.status(201).location(…).json(…)</code>、<code>res.set({ … })</code>・<code>res.send(buffer)</code>、<code>router.use((err, req, res, next) =&gt; …)</code>（エラーのミドルウェア）。</p></div></details>
+<details class="hint"><summary>ヒント2（手順）</summary><div class="inner"><ol><li><code>files</code>（<code>Map&lt;id, { id, name, type, size }&gt;</code>）と <code>express.Router()</code> を作る。</li><li><code>POST /files</code>: 空なら 400、<code>sniff</code> が <code>undefined</code> なら 415、そうでなければ <code>newId()</code> でキーを決めて <code>store.put</code>、情報を <code>files</code> に入れて 201。</li><li><code>GET /files/:id</code>: <code>files</code> に無いか、<code>store.get</code> が <code>undefined</code> なら 404。あれば4つのヘッダを付けて中身を返す。</li><li><code>DELETE /files/:id</code>: 無ければ 404。あれば <code>store.delete</code> と <code>files.delete</code> で 204。</li><li>最後に <code>router.use</code> でエラーのミドルウェアを付け、<code>err.type === &#x27;entity.too.large&#x27;</code> なら 413、ほかは <code>next(err)</code>。</li></ol></div></details>
+<details class="hint"><summary>ヒント3（骨組み）</summary><div class="inner"><pre class="code js" data-cap="TypeScript">router.get(&#x27;/files/:id&#x27;, async (req, res) =&gt; {
+  const info = files.get(req.params.id);
+  const blob = info &amp;&amp; (await store.get(`files/${info.id}`));
+  if (info === undefined || blob === undefined) {
+    res.status(404).json({ error: &#x27;ありません&#x27; });
+    return;
+  }
+  res.set({
+    &#x27;Content-Type&#x27;: info.type,
+    &#x27;Content-Disposition&#x27;: `attachment; filename*=UTF-8&#x27;&#x27;${/* ? */}`,
+    &#x27;X-Content-Type-Options&#x27;: &#x27;nosniff&#x27;,
+    &#x27;Cache-Control&#x27;: /* ? */,
+  });
+  res.send(blob.body);
+});</pre></div></details>
+<p><code>Cache-Control: private</code> は「ブラウザだけが覚えてよい（CDN など共有のキャッシュは覚えない）」の意味です（第65章で詳しく扱います）。</p>
 <details class="ans"><summary>解答を見る</summary><div class="inner">
 <pre class="code js" data-cap="TypeScript">router.get(&#x27;/files/:id&#x27;, async (req, res) =&gt; {
   const info = files.get(req.params.id);
@@ -792,7 +876,23 @@ export function createUploadRouter(options: UploadRouterOptions): Router {
 <p><a href="#f-exercises-sweep-orphans-ts">sweep-orphans.ts</a> に、<code>sweepOrphans(options)</code> を書いてください（本文 8節）。S3 の一覧（<code>ListObjectsV2Command</code>）を、続きも含めて全部見て、データベースが知らないオブジェクトを消します。</p>
 <ul><li><code>prefix</code> で始まるものだけを見る。<code>pageSize</code> があれば <code>MaxKeys</code> に渡す。続きは本文 7.1節と同じく <code>ContinuationToken</code> で頼む</li><li>見たものごとに <code>scanned</code> を 1 増やす</li><li><code>now − LastModified</code> が <code>graceMs</code> より小さいもの（置いたばかり）は、消さない</li><li><code>isReferenced(key)</code> が <code>true</code> なら消さない。<code>isReferenced</code> が例外を投げたら、そこで止めて、例外をそのまま外へ出す（消していないものは、消さないまま）</li><li><code>dryRun</code> が <code>false</code> なら <code>DeleteObjectCommand</code> で消す。どちらでも、消す（はずの）キーを <code>deleted</code> に見つけた順に入れる</li><li><code>{ deleted, scanned }</code> を返す</li></ul>
 <pre class="code sh">$ node --test sweep-orphans.test.ts    # 書く前は 6 個が失敗</pre>
-<details class="hint"><summary>ヒント</summary><div class="inner"><p><code>ListObjectsV2Command</code> の結果の <code>Contents</code> の1つ1つに、<code>Key</code>・<code>Size</code>・<code>LastModified</code>（Date）があります。テストは、置いてから 2 時間たったことにするため、<code>now</code> に未来の時刻を渡します。</p></div></details>
+<p><code>graceMs</code> が 1 時間、<code>now</code> が置いてから 2 時間後のときの例です。</p>
+<div class="tbl"><table><tr><th>キー</th><th><code>isReferenced</code></th><th>置いてから</th><th>結果</th></tr><tr><td><code>files/a</code></td><td><code>true</code></td><td>2 時間</td><td>消さない（データベースが知っている）</td></tr><tr><td><code>files/b</code></td><td><code>false</code></td><td>2 時間</td><td>消す（<code>deleted</code> に入る）</td></tr><tr><td><code>files/c</code></td><td><code>false</code></td><td>10 分（<code>now</code> の 10 分前に置いた）</td><td>消さない（置いたばかり）</td></tr><tr><td><code>other/d</code></td><td>（呼ばれない）</td><td>2 時間</td><td>見ない（<code>prefix</code> が違う。<code>scanned</code> にも数えない）</td></tr></table></div>
+<details class="hint"><summary>ヒント1（使うもの）</summary><div class="inner"><p>本文 7.1節の <code>createS3BlobStore</code> の <code>list</code>（<code>do … while</code> と <code>ContinuationToken</code>・<code>IsTruncated</code>・<code>NextContinuationToken</code>）、<code>ListObjectsV2Command</code>（<code>Prefix</code>・<code>MaxKeys</code>）と <code>DeleteObjectCommand</code>、<code>Date</code> の <code>getTime()</code>。</p></div></details>
+<details class="hint"><summary>ヒント2（手順）</summary><div class="inner"><ol><li><code>deleted</code>・<code>scanned</code>・<code>token</code> を用意し、<code>do … while (token !== undefined)</code> で一覧を頼む。</li><li>1ページの <code>Contents ?? []</code> を順に見て、<code>scanned</code> を足す。</li><li>置いてからの時間（<code>now.getTime() - LastModified.getTime()</code>）が <code>graceMs</code> より小さければ飛ばす。</li><li><code>await isReferenced(key)</code> が <code>true</code> なら飛ばす（例外は <code>try</code> で受けずに、そのまま外へ出す）。</li><li><code>dryRun</code> でなければ消し、どちらでも <code>deleted</code> に入れる。</li><li>続きがあれば <code>token</code> を次のものに、無ければ <code>undefined</code> にする。</li></ol></div></details>
+<details class="hint"><summary>ヒント3（骨組み）</summary><div class="inner"><pre class="code js" data-cap="TypeScript">do {
+  const page = await s3.send(new ListObjectsV2Command({ Bucket: bucket, Prefix: prefix, ContinuationToken: token, MaxKeys: pageSize }));
+  for (const o of page.Contents ?? []) {
+    if (o.Key === undefined) continue;
+    scanned += 1;
+    const age = now.getTime() - (o.LastModified?.getTime() ?? now.getTime());
+    if (age &lt; graceMs) continue;
+    if (await isReferenced(o.Key)) continue;
+    if (/* ? */) await s3.send(new DeleteObjectCommand({ Bucket: bucket, Key: o.Key }));
+    deleted.push(o.Key);
+  }
+  token = page.IsTruncated ? /* ? */ : undefined;
+} while (token !== undefined);</pre></div></details>
 <details class="ans"><summary>解答を見る</summary><div class="inner">
 <pre class="code js" data-cap="TypeScript">const age = now.getTime() - (o.LastModified?.getTime() ?? now.getTime());
 if (age &lt; graceMs) continue;

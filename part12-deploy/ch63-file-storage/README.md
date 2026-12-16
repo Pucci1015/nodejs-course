@@ -79,6 +79,8 @@ Content-Type: application/xml
 <Error><Code>AccessDenied</Code><Message>署名がありません</Message><Resource>/demo/notes/2026/a.txt</Resource><RequestId>128b17ad-…</RequestId></Error>
 ```
 
+**なぜこの出力になるか**: バケットは、だれでも読めるようにはしていません。S3 は、頼みのたびに「だれが頼んだか」を `Authorization` ヘッダか URL の `X-Amz-Signature`（署名）で確かめます。`curl` はどちらも付けていないので、中身を探す前に 403 `AccessDenied` で断られました。`Resource` は頼んだパス、`RequestId` は問い合わせのときに使う、頼みごとの番号です。
+
 S3 のエラーは、JSON ではなく **XML** で返ります。`Code` が、エラーの種類です（`AccessDenied`・`NoSuchKey`・`SignatureDoesNotMatch` など）。本物の S3 でも、同じ `Code` が返ります。
 
 ## 3. SDK で使う
@@ -136,6 +138,13 @@ $ node samples/s3-try.ts
 一覧: notes/hello.txt 15
 消した後に取り出すと: NoSuchKey
 ```
+
+**なぜこの出力になるか**:
+
+- 置いた直後の ETag は、中身（`こんにちは` の 15 バイト）の MD5。同じ中身なら、何度置いても同じ値になる。
+- 取り出すと、置いたときの `ContentType` と、バイト数がそのまま返る。
+- 一覧は `notes/` で始まるキーを、キーの順（`notes/2026/…` が `notes/hello.txt` より前）に返す。数字は大きさ（バイト）。
+- 消した後の `GetObjectCommand` は、S3 が `NoSuchKey` のエラーで答えるので、SDK が例外を投げ、`err.name` に `NoSuchKey` が入る。
 
 | 書き方 | 意味 |
 | --- | --- |
@@ -263,6 +272,12 @@ $ curl -s "（X-Amz-Expires を 3600 に書き換えた URL）"
 <Error><Code>SignatureDoesNotMatch</Code><Message>署名が合いません（キー・時刻・ヘッダ・パスのどれかが違います）</Message>…</Error>
 ```
 
+**なぜこの出力になるか**:
+
+- 1回目: サーバは、URL のクエリ（期限・日時・鍵の名前）と、自分が持っている秘密の鍵から、同じ手順で署名を計算し直す。URL の `X-Amz-Signature` と同じだったので、取り出せた。
+- 2回目: 署名は合うが、`X-Amz-Date` から `X-Amz-Expires`（2秒）を過ぎていたので `Request has expired`。
+- 3回目: サーバは書き換えた `3600` で計算し直すので、URL の署名（`60` で計算したもの）と合わない。秘密の鍵を知らない人は、正しい署名を作り直せない。
+
 期限もクエリの一部として署名されているので、書き換えると署名が合わなくなります。URL を受け取った人は、期限を延ばせません。
 
 ### 4.3 手を動かす: SDK で作る
@@ -389,6 +404,12 @@ $ curl -s --data-binary @big0 http://127.0.0.1:9837/files
 {"error":"5MB までです"}
 ```
 
+**なぜこの出力になるか**:
+
+- 1回目（201）: 先頭の8バイトが PNG の印（`\x89PNG\r\n\x1a\n`）なので `image/png` と決め、キーは利用者の名前ではなく `randomUUID()` で作った。`name` は、ダウンロードのときに使うために別に覚えただけ。
+- 2回目（415）: 名前は `a.png` でも、先頭のバイトがどの印とも合わない。
+- 3回目（413）: `express.raw({ limit: '5mb' })` が、上限を超えた所で読むのをやめ、`entity.too.large` のエラーを `onError` が JSON にした。
+
 名前が `a.png` でも、中身がテキストなので 415 で断りました。`/dev/zero` は、0 のバイトが出てくる特別なファイルです。
 
 5MB までを Buffer に読んでから置くのは、中身を確かめてから置きたいからです。もっと大きなファイル（動画など）を受け付けるなら、先頭だけを読んで確かめ、残りをストリームのまま流すか、次の 5.3節のように、ブラウザから直接置かせます。
@@ -440,6 +461,8 @@ Content-Length: 16
 $ cmp got.png cat.png && echo 同じです
 同じです
 ```
+
+**なぜこの出力になるか**: アプリは、ファイルの中身を読まずに、60 秒の署名付き URL を作って 302 で返しただけです。`-L` の2回目の頼みはストレージに直接届き、URL に署名つきで入っていた `response-content-type`・`response-content-disposition` の値を、ストレージがそのままヘッダにして返しました。中身は置いたときの 16 バイトそのものなので、`cmp` が「同じ」になります。
 
 `-L` で、`Location` についていきました。`cmp` は、2つのファイルを1バイトずつ比べるコマンドです（同じなら何も出さない）。
 
@@ -527,6 +550,8 @@ $ node --test samples/s3-blob-store.test.ts
 ℹ fail 0
 …
 ```
+
+**なぜ**: `blobStoreContract('S3', …)` が、決まった7つのテストを、名前の頭に `S3:` を付けて登録したので、7つが並びます。練習問題6で `blobStoreContract('メモリ', …)` と呼べば、同じ7つが `メモリ:` の名前で動きます。
 
 `pageSize: 2` で作っているので、5つのキーの一覧は、3回の頼みに分かれます。続きの頼み方が間違っていれば、ここで落ちます。メモリの偽物を作って、同じテストを通すのが練習問題6です。最後のテストは、第11部の成果物で見つけたのと同じ種類のバグ（偽物が、中のオブジェクトをそのまま渡してしまう）を見つけるためのものです。
 
