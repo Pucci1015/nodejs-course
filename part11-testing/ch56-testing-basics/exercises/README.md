@@ -64,7 +64,31 @@ $ node --test slug.test.ts
 $ node ../../tools/check-tests.ts slug.test.ts
 ```
 
-ヒント: 1つのテストで、1つの決まりを確かめます。「`-` が続く」「最初と最後に `-` がある」入力は、空白や記号を並べると作れます。50 文字の決まりは、`'a'.repeat(60)` のように長い文字列を作り、`.length` か `'a'.repeat(50)` と比べます。
+- 最初（ひな形のまま）は、7 個の確認が失敗します。全部見つけると「すべて成功しました」と出ます。
+
+ヒント1（使うもの）: 本文1.1節の `test` と `assert.equal`、本文2節の表、本文9節の `check-tests.ts` の読み方、`'a'.repeat(60)`（同じ文字を 60 個並べる）。
+
+ヒント2（手順）:
+
+1. 決まりの表の1行ごとに、`test` を1つ書く。名前は決まりの文にする（`'大文字は小文字にする'` など）。
+2. 例の列が空の行は、自分で入力を作る。`-` が続く入力は `'a  b'`（空白2つ）や `'a - b'`、最初と最後の `-` は `' a '` や `'(a)'`。
+3. 50 文字の決まりは2つ確かめる: `'a'.repeat(60)` が `'a'.repeat(50)` になること、50 文字目のすぐ後ろで切ると `-` が最後に来る入力（`'a'.repeat(49) + ' b'`）で、最後の `-` も消えて 49 文字になること。
+4. `check-tests.ts` を動かし、`[NG]` が出たミュータントの名前から、どの決まりのテストが足りないかを考える。
+
+ヒント3（骨組み）:
+
+```ts
+test('全角の英数字は半角にする', () => {
+  assert.equal(toSlug('ＡＢＣ１２３'), /* ? */);
+});
+test('最初と最後の - は消す', () => {
+  assert.equal(toSlug(/* ? */), 'a');
+});
+test('長くても 50 文字まで。切ったところが - なら、それも消す', () => {
+  assert.equal(toSlug('a'.repeat(60)), 'a'.repeat(50));
+  assert.equal(toSlug('a'.repeat(49) + ' b'), /* ? */);
+});
+```
 
 ### 問題2 「今」を引数で受け取る形に直す
 
@@ -85,7 +109,39 @@ $ node --test due-label.test.ts
 
 最初は 11 個のテストのうち 10 個が失敗します。
 
-ヒント: 月と日は、期限の文字列 `'2027-01-05'` を `split('-')` で分け、`Number()` で数にすると、先頭の 0 が消えます。
+| 呼び方（`now` は `new Date('2026-12-10T00:00:00Z')` = 日本時間 12月10日 9時） | 戻り値 |
+| --- | --- |
+| `dueLabel(null, now)` | `'期限なし'` |
+| `dueLabel('2026-12-08', now)` | `'2 日過ぎ'` |
+| `dueLabel('2026-12-10', now)` | `'今日まで'` |
+| `dueLabel('2026-12-11', now)` | `'明日まで'` |
+| `dueLabel('2026-12-16', now)` | `'あと 6 日'` |
+| `dueLabel('2026-12-17', now)` | `'12月17日まで'` |
+| `dueLabel('2027-01-05', now)` | `'1月5日まで'` |
+
+ヒント1（使うもの）: 本文5.1節の `daysUntil`（`Intl.DateTimeFormat('en-CA', { timeZone })` で日本時間の日付）、`split('-')`、`Number()`（`Number('05')` は `5`）。
+
+ヒント2（手順）:
+
+1. 引数に `now: Date` を足し、`new Date()` の代わりに `now` を使う。
+2. 日数 `days` を出したら、上の表の上から順に `if` で返す（0 → 1 → 2〜6 → 7 以上、負の数）。
+3. 7 日以上なら、`due.split('-')` で月と日を取り出し、`Number` で 0 を消してから `${月}月${日}日まで`。
+
+ヒント3（骨組み）:
+
+```ts
+export function dueLabel(due: string | null, now: Date): string {
+  if (due === null) return '期限なし';
+  const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Tokyo' }).format(now);
+  const days = (Date.parse(due) - Date.parse(today)) / DAY_MS;
+  if (days < 0) return `${-days} 日過ぎ`;
+  if (days === 0) return '今日まで';
+  if (/* ? */) return '明日まで';
+  if (days < 7) return /* ? */;
+  const [, month = '', day = ''] = due.split('-');
+  return `${Number(month)}月${/* ? */}日まで`;
+}
+```
 
 ### 問題3 パスワードの決まりの境界を表で
 
@@ -104,7 +160,34 @@ $ node --test due-label.test.ts
 $ node ../../tools/check-tests.ts password-rules.test.ts
 ```
 
-ヒント: 絵文字の 🍣 は、`'🍣'.length` が 2 ですが、`[...'🍣'].length` は 1 です。`@` より前が 3 文字のときの境目は、`EMAIL`（`alice`）とは別のアドレスで確かめる必要があります。表の外に `test` を1つ足してかまいません。
+- 最初（ひな形のまま）は、6 個の確認が失敗します。
+
+ヒント1（使うもの）: 本文3.1節の「境界を表にする」、`'a'.repeat(n)`、`[...文字列].length`（絵文字の 🍣 は `'🍣'.length` が 2 だが、`[...'🍣'].length` は 1）。
+
+ヒント2（手順）:
+
+1. 長さの境目を4行足す: 11 文字（`too_short`）・12 文字（`[]`）・64 文字（`[]`）・65 文字（`too_long`）。
+2. 絵文字を混ぜた行を足す: `'🍣'.repeat(12)` は、`length` では 24 でも、決まりでは 12 文字なので `[]`。`'🍣'.repeat(11)` は `too_short`。
+3. `contains_email`: `alice` を含む・`ALICE` を含む（大文字・小文字を区別しない）。
+4. `common`: `password1234` と `PASSWORD1234`。
+5. `@` より前が 3 文字の境目は、`EMAIL` と違うアドレスが要るので、表の外に `test` を足す（`'bob@example.com'` で `bob` を含むもの → `contains_email`、`'al@example.com'` で `al` を含むもの → `[]`）。
+
+ヒント3（骨組み）:
+
+```ts
+const cases: [string, string, Problem[]][] = [
+  ['ふつうのパスワード', 'correct horse battery', []],
+  ['11 文字は短い', 'a'.repeat(11), ['too_short']],
+  ['12 文字ならよい', /* ? */, []],
+  ['絵文字は1文字と数える（12 個）', '🍣'.repeat(12), /* ? */],
+  ['メールアドレスの名前を、大文字でも含む', 'xxxxALICExxxx', /* ? */],
+  // …
+];
+
+test('@ より前が 3 文字なら調べる', () => {
+  assert.deepEqual(checkPassword('xxxxbobxxxxx', 'bob@example.com'), /* ? */);
+});
+```
 
 ### 問題4 考えて答える
 
@@ -128,7 +211,36 @@ $ node ../../tools/check-tests.ts password-rules.test.ts
 $ node ../../tools/check-tests.ts digest.test.ts
 ```
 
-ヒント: 偽物の `listTasks` は、`userId` ごとに違うタスクを返すと、人ごとの決まりを確かめやすくなります（`{ 1: [...], 2: [...] }` のようなオブジェクトから引く）。失敗する `send` は、`if (to === 'alice@example.com') throw new Error(…)` のように書けます。
+- 最初（ひな形のまま）は、4 個の確認が失敗します。
+
+ヒント1（使うもの）: 本文6.1節の `t.mock.fn` と `send.mock.calls`、6.2節の失敗する偽物、本文5.1節の「今」を引数で渡す形。
+
+ヒント2（手順）:
+
+1. 「数える・数えない」の境目のテストを書く: 期限が今日から3日後（`2026-12-13`）は数える、4日後（`2026-12-14`）は数えない、過ぎたもの（`2026-12-01`）は数える、`done`・期限なし（`null`）は数えない。
+2. 数が 0 の人には `send` を呼ばない（`callCount()` が 0）。
+3. 2人分のタスクを `userId` ごとに返す偽物の `listTasks` を作り、`send` がそれぞれの人のアドレスと数で呼ばれることを確かめる。
+4. alice への `send` だけ失敗させ、bob には送られ、戻り値が `[1]` になることを確かめる。
+
+ヒント3（骨組み）:
+
+```ts
+test('失敗した人がいても、残りの人には送る', async (t) => {
+  const byUser: Record<number, Task[]> = {
+    1: [{ id: 1, status: 'todo', dueDate: '2026-12-11' }],
+    2: [{ id: 2, status: 'todo', dueDate: '2026-12-12' }],
+  };
+  const listTasks = t.mock.fn(async (userId: number) => byUser[userId] ?? []);
+  const send = t.mock.fn(async (to: string, _count: number) => {
+    if (to === 'alice@example.com') throw new Error('つながらない');
+  });
+
+  const failed = await sendDigest([alice, bob], { now, listTasks, send });
+
+  assert.deepEqual(failed, /* ? */);
+  assert.deepEqual(send.mock.calls.map((c) => c.arguments[0]), /* ? */);
+});
+```
 
 ### 問題6 タイマーを進めて確かめる
 
@@ -146,7 +258,38 @@ $ node ../../tools/check-tests.ts digest.test.ts
 $ node ../../tools/check-tests.ts debounce.test.ts
 ```
 
-ヒント: 「ちょうど `ms` で呼ばれる」は、`ms - 1` では 0 回、`ms` で 1 回、の2つで確かめます。テストごとの準備（`enable`・`mock.fn`・`debounce`）が同じなら、`function setup(t: TestContext)` のような関数にまとめると読みやすくなります（`TestContext` は `node:test` から `import { type TestContext }` で読めます）。
+- 最初（ひな形のまま）は、6 個の確認が失敗します。
+
+ヒント1（使うもの）: 本文5.3節の `t.mock.timers.enable({ apis: ['setTimeout'] })` と `tick`、`t.mock.fn`、`mock.calls[0]?.arguments`、`import { type TestContext } from 'node:test'`。
+
+ヒント2（手順）:
+
+1. 準備をまとめる関数 `setup(t)` を作る（`enable`・`mock.fn`・`debounce(save, 300)` を返す）。
+2. 境目: `tick(299)` で 0 回、もう `tick(1)` で 1 回。
+3. 続けて呼ぶと、最後の引数で1回だけ（本文5.3節）。
+4. `cancel()` の後、時間を進めても 0 回。
+5. `flush()` で、待たずにすぐ1回、最後の引数で。その後 `tick(300)` しても 1 回のまま。待っているものが無いときの `flush()` は 0 回。
+
+ヒント3（骨組み）:
+
+```ts
+import { test, type TestContext } from 'node:test';
+
+function setup(t: TestContext) {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const save = t.mock.fn((_text: string) => {});
+  return { save, debounced: debounce(save, 300) };
+}
+
+test('flush は待たずに呼び、その後は呼ばない', (t) => {
+  const { save, debounced } = setup(t);
+  debounced('a');
+  debounced.flush();
+  assert.equal(save.mock.callCount(), /* ? */);
+  t.mock.timers.tick(300);
+  assert.equal(save.mock.callCount(), /* ? */);
+});
+```
 
 ### 問題7 カバレッジを 100% にする
 
@@ -168,7 +311,35 @@ $ node --test --experimental-test-coverage --test-coverage-include='**/discount.
 
 この2行が消え、終了ステータスが 0 になれば完成です。
 
-ヒント: クーポンの道は、`HALF`・`OFF` で始まる（引ける・引きすぎて 0 円・`OFF` の後が正の整数でない）・どれでもない、に分かれます。`quantity` が 0 以下の道も忘れずに。
+**なぜ 17-23 が通っていないか**: 今の2つのテストは、クーポンなしと `HALF` だけなので、`OFF` で始まるときの行（17〜21 行目）と、最後の「知らないクーポン」の行（23 行目）を一度も通っていません。`quantity <= 0` の `throw` も、「はい」の道を通っていません。
+
+ヒント1（使うもの）: 本文8.1節のカバレッジの表の読み方、本文2節の `assert.throws`（関数を呼ばずに渡す）、`RangeError`。
+
+ヒント2（手順）:
+
+1. `discount.ts` の `if` を上から見て、「はい」と「いいえ」の両方の道を書き出す。
+2. まだ通っていない道ごとに `test` を足す: `OFF100`（701 - 100 = 601）、`OFF1000`（0 円より下にしない → 0）、`OFF`・`OFF-5`・`OFF1.5`（例外）、`COUPON`（例外）、`quantity: 0`（`RangeError`）。
+3. 例外の道は `assert.throws(() => total(…), /知らないクーポン/)` のように確かめる。
+4. カバレッジのコマンドで、2行の `Error` が消えたか見る。
+
+ヒント3（骨組み）:
+
+```ts
+test('OFF で始まれば、その円だけ引く', () => {
+  assert.equal(total(lines, 'OFF100'), /* ? */);
+});
+test('引きすぎても 0 円より下にはしない', () => {
+  assert.equal(total(lines, 'OFF1000'), /* ? */);
+});
+test('OFF の後が正の整数でなければ例外', () => {
+  for (const coupon of ['OFF', 'OFF-5', 'OFF1.5']) {
+    assert.throws(() => total(lines, coupon), /* ? */);
+  }
+});
+test('quantity が 0 以下なら RangeError', () => {
+  assert.throws(() => total([{ price: 100, quantity: 0 }]), /* ? */);
+});
+```
 
 ---
 
@@ -197,4 +368,31 @@ clock.now = 999; // 「今」を進める
 $ node ../../tools/check-tests.ts limiter.test.ts
 ```
 
-ヒント: 窓の境目は、999 と 1000 の両方で確かめます。`retryAfterMs` は、窓の途中（たとえば 700）で断られたときの値で確かめます。
+- 最初（ひな形のまま）は、6 個の確認が失敗します。
+
+ヒント1（使うもの）: 本文5.1節の「今を外から渡す」、問題文の偽物の時計 `clock`、`assert.deepEqual`（3つの項目をまとめて確かめる）。
+
+ヒント2（手順）:
+
+1. `limit: 2, windowMs: 1000` で、1回目・2回目の `remaining`（1・0）と、3回目が断られること（`allowed: false`）を確かめる。
+2. 窓の途中（`clock.now = 700`）で断られたときの `retryAfterMs` が 300 であること。
+3. 窓の境目: `clock.now = 999` ではまだ断られ、`clock.now = 1000` では数え直して許されること。
+4. 断った呼び出しは数えない: 3回目・4回目を断られた後、次の窓で2回許される。
+5. キーごと: alice が使い切っても、bob は許される。
+
+ヒント3（骨組み）:
+
+```ts
+test('窓の途中で断ると、次の窓までの時間を返す', () => {
+  const clock = { now: 0 };
+  const limiter = createLimiter({ limit: 2, windowMs: 1000, now: () => clock.now });
+  limiter.hit('alice');
+  limiter.hit('alice');
+  clock.now = 700;
+  assert.deepEqual(limiter.hit('alice'), { allowed: false, remaining: 0, retryAfterMs: /* ? */ });
+});
+test('窓が変わると数え直す', () => {
+  // 999 ではまだ断られ、1000 では許される
+});
+```
+
