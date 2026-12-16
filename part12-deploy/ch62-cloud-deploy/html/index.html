@@ -120,6 +120,7 @@ if (production &amp;&amp; (process.env.SESSION_SECRET ?? &#x27;&#x27;).length &l
 <h3 id="s4-1">4.1 手を動かす: <code>sslmode</code> で何が変わるか</h3>
 <p>マネージドのデータベースは、たいてい暗号化（TLS）した接続しか受け付けません。暗号化するかは、URL の <strong><code>sslmode</code></strong> で決めます。<a href="#f-samples-db-check-ts">samples/db-check.ts</a> で、手元の PostgreSQL（暗号化に対応していない）につないでみます。</p>
 <div class="sim" data-sim="te-s4-1-1"></div>
+<details class="why"><summary>なぜこの出力になるか</summary><div class="inner"><ul><li>1回目は <code>sslmode</code> が無いので、pg は暗号化せずにつなぎ、手元の PostgreSQL（暗号化の設定をしていない）がそのまま受けた。</li><li>2回目は <code>verify-full</code> なので、pg はまず「暗号化して話したい」と頼む。手元の PostgreSQL が「できない」と答えたので、pg は暗号化なしに戻らず、つなぐのをやめた。</li><li>どちらも、表示する URL のパスワードは <code>***</code> に置き換えている（第6部）。</li></ul></div></details>
 <p>URL を <code>&#x27;…&#x27;</code> で囲むのは、<code>?</code> を zsh に特別な文字として読まれないようにするためです。<code>sslmode=require</code> も試します。</p>
 <div class="sim" data-sim="te-s4-1-2"></div>
 <div class="tbl"><table><tr><th><code>sslmode</code></th><th>pg 8.23 での意味（執筆時点）</th></tr><tr><td>書かない・<code>disable</code></td><td>暗号化しない。手元の開発用</td></tr><tr><td><code>prefer</code>・<code>require</code>・<code>verify-ca</code></td><td>今は <code>verify-full</code> と同じ。<strong>pg 9 で弱い意味（相手の証明書を確かめない）に変わる</strong>と警告が出る</td></tr><tr><td><code>verify-full</code></td><td>暗号化し、相手の証明書が信じてよい発行元のもので、名前もホストと合うかを確かめる。本番はこれ</td></tr><tr><td><code>no-verify</code></td><td>暗号化するが、証明書を確かめない（pg だけの書き方）。中間者攻撃を防げない</td></tr></table></div>
@@ -158,6 +159,7 @@ $ node samples/switch.ts</pre>
 <p><code>poll.ts</code> には、こう出ました。</p>
 <pre class="code sh">14:04:53 v1=2 失敗502=4 v2=12
 14:04:54 v2=20</pre>
+<details class="why"><summary>なぜこの出力になるか</summary><div class="inner"><p>1秒の間に、v1 が止まってから v2 が 9821 で待ち始めるまでの短い時間がありました。その間に届いた4回は、<code>switch.ts</code> が 9821 につなげず、502 を返しました。v2 が待ち始めると、同じ番号なので、<code>switch.ts</code> は何も変えずに v2 へ渡せます。</p></div></details>
 <p>止めてから v2 が待ち始めるまでの間に、4回失敗しました（<code>switch.ts</code> が、つながらないので 502 を返した）。起動に時間がかかるアプリほど、失敗は増えます。</p>
 <h3 id="s6-2">6.2 手を動かす: 起動してから切り替えると</h3>
 <p>最初からやり直します。1つ目のターミナルの v2 を <code>Ctrl+C</code> で止め、v1 を 9821 でもう一度起動します（<code>switch.ts</code> と <code>poll.ts</code> は動かしたままでかまいません）。</p>
@@ -170,9 +172,11 @@ $ node samples/switch.ts</pre>
 <pre class="code sh">14:04:59 v1=19
 14:05:00 v1=3 v2=16
 14:05:01 v2=19</pre>
+<details class="why"><summary>なぜこの出力になるか</summary><div class="inner"><p>切り替えた瞬間から、新しい頼みは 9822 の v2 に行きます（<code>v1=3 v2=16</code>）。v1 を止めたのは切り替えの後で、そのときにはもう v1 に新しい頼みは来ません。どの瞬間にも、つながる行き先が1つはあったので、失敗は 0 回です。</p></div></details>
 <p>失敗は 0 回です。切り替えの途中で処理中だった頼みも、古い版が最後まで答えます（<code>server.close()</code> は、処理中の頼みを待つ。第4部 第17章 7節）。</p>
 <div class="fig stepper" id="switch-fig">
   <div class="fig-title"><span>起動してから切り替える（6.2節）</span><span class="steps"></span></div>
+  <details class="lab-guide"><summary>使い方と、表示の読み方</summary><div class="inner"><p><b>使い方</b>: 上の「全体」「1」「2」…のボタンで、その手順まで進めた図を出します。「▶ 順に再生」を押すと、1 から順に約 2 秒ずつ進みます。</p><p><b>表示の読み方</b>: 横に並ぶ帯の1本1本が、登場するもの（見出しに名前）です。帯の中の札は、そのものがしたことで、左から右へ順に起きます。数字のボタンを押すと、その手順までに起きた札だけが濃く出て、まだ起きていない札は薄くなります。図の下の文が、その手順の説明です。「全体」では、全部の札と、図全体の説明が出ます。</p><p><b>試してほしい例</b>: 3段目の「/healthz が ok」が無かったら（6.3節の v3 のように起動しなかったら）、どうするべきかを考えます。答え: 切り替えずに、古い版のまま動かし続けます。客は何も気づきません。</p></div></details>
   <div class="lanes">
     <div class="lane"><div class="lane-h">客（poll.ts）</div>
       <span class="ev c" data-s="1">v1 が答える</span>
@@ -277,7 +281,26 @@ jobs:
 <ul><li><code>redacted</code>: パスワードを <code>***</code> に替えた URL（パスワードが無ければ、そのまま）</li><li><code>problems</code>: 本番で困る所を、下の文で、この順に入れた配列（無ければ <code>[]</code>）</li></ul>
 <div class="tbl"><table><tr><th>調べること</th><th>文</th></tr><tr><td><code>new URL</code> で読めない</td><td><code>URL として読めません</code>（このときだけ <code>redacted</code> は <code>(読めません)</code>。ほかは調べない）</td></tr><tr><td><code>postgres:</code> でも <code>postgresql:</code> でもない</td><td><code>postgres:// か postgresql:// で始まっていません</code></td></tr><tr><td>ホストが <code>localhost</code>・<code>127.0.0.1</code>・<code>[::1]</code></td><td><code>このコンピュータ（localhost）を指しています</code></td></tr><tr><td>パスワードが無い</td><td><code>パスワードがありません</code></td></tr><tr><td>パスが <code>/</code>（データベースの名前が無い）</td><td><code>データベースの名前がありません</code></td></tr><tr><td><code>sslmode</code> が無い・<code>disable</code>・<code>allow</code>・<code>prefer</code></td><td><code>暗号化しない設定です（sslmode=verify-full にします）</code></td></tr><tr><td><code>sslmode</code> が <code>require</code>・<code>verify-ca</code></td><td><code>sslmode=（その値） は pg 9 で意味が変わります（verify-full と書きます）</code></td></tr></table></div>
 <pre class="code sh">$ node --test db-url.test.ts      # 書く前は 8 個が失敗</pre>
-<details class="hint"><summary>ヒント</summary><div class="inner"><p><code>new URL(url)</code> の <code>protocol</code>（<code>postgres:</code> のように <code>:</code> が付く）・<code>hostname</code>（IPv6 は <code>[::1]</code> のように角かっこが付く）・<code>password</code>・<code>pathname</code>・<code>searchParams.get(&#x27;sslmode&#x27;)</code> を使います。<code>password</code> に <code>&#x27;***&#x27;</code> を代入すると、<code>href</code> が書き換わります。</p></div></details>
+<p>入力と結果の例です。</p>
+<div class="tbl"><table><tr><th><code>url</code></th><th><code>redacted</code></th><th><code>problems</code></th></tr><tr><td><code>postgres://app:pw@db.example.com:5432/app?sslmode=verify-full</code></td><td><code>postgres://app:***@db.example.com:5432/app?sslmode=verify-full</code></td><td><code>[]</code></td></tr><tr><td><code>postgres://app:pw@127.0.0.1:5433/taskapi</code></td><td><code>postgres://app:***@127.0.0.1:5433/taskapi</code></td><td>localhost・暗号化しない、の2つ</td></tr><tr><td><code>postgresql://app@db.example.com/?sslmode=require</code></td><td>（パスワードが無いのでそのまま）</td><td>パスワード・データベースの名前・<code>sslmode=require は pg 9 で…</code>、の3つ</td></tr><tr><td><code>mysql://app:pw@db.example.com/app?sslmode=verify-full</code></td><td><code>mysql://app:***@…</code></td><td><code>postgres:// か postgresql:// で始まっていません</code></td></tr><tr><td><code>not a url</code></td><td><code>(読めません)</code></td><td><code>[&#x27;URL として読めません&#x27;]</code></td></tr></table></div>
+<details class="hint"><summary>ヒント1（使うもの）</summary><div class="inner"><p><code>new URL(url)</code>（読めないと例外）の <code>protocol</code>（<code>postgres:</code> のように <code>:</code> が付く）・<code>hostname</code>（IPv6 は <code>[::1]</code> のように角かっこが付く）・<code>password</code>・<code>pathname</code>・<code>searchParams.get(&#x27;sslmode&#x27;)</code>（無ければ <code>null</code>）。<code>u.password = &#x27;***&#x27;</code> と代入すると、<code>u.href</code> も書き換わる。</p></div></details>
+<details class="hint"><summary>ヒント2（手順）</summary><div class="inner"><ol><li><code>try</code> で <code>new URL</code>。失敗したら、すぐ <code>{ redacted: &#x27;(読めません)&#x27;, problems: [&#x27;URL として読めません&#x27;] }</code>。</li><li>表の上から順に <code>if</code> で調べ、当てはまれば文を <code>push</code>。</li><li><code>sslmode</code> は <code>null</code>・<code>disable</code>・<code>allow</code>・<code>prefer</code> と、<code>require</code>・<code>verify-ca</code> の2つの組に分ける（<code>else if</code>）。</li><li>最後にパスワードがあれば <code>&#x27;***&#x27;</code> を代入し、<code>u.href</code> を <code>redacted</code> にする。</li></ol></div></details>
+<details class="hint"><summary>ヒント3（骨組み）</summary><div class="inner"><pre class="code js" data-cap="TypeScript">const LOCAL_HOSTS = [&#x27;localhost&#x27;, &#x27;127.0.0.1&#x27;, &#x27;[::1]&#x27;];
+
+export function inspectDatabaseUrl(url: string): DatabaseUrlReport {
+  let u: URL;
+  try {
+    u = new URL(url);
+  } catch {
+    return { redacted: &#x27;(読めません)&#x27;, problems: [&#x27;URL として読めません&#x27;] };
+  }
+  const problems: string[] = [];
+  if (u.protocol !== &#x27;postgres:&#x27; &amp;&amp; u.protocol !== &#x27;postgresql:&#x27;) problems.push(/* ? */);
+  if (LOCAL_HOSTS.includes(u.hostname)) problems.push(&#x27;このコンピュータ（localhost）を指しています&#x27;);
+  /* ? パスワード・データベースの名前・sslmode */
+  if (u.password !== &#x27;&#x27;) u.password = &#x27;***&#x27;;
+  return { redacted: u.href, problems };
+}</pre></div></details>
 <details class="ans"><summary>解答を見る</summary><div class="inner">
 <pre class="code js" data-cap="TypeScript">let u: URL;
 try {
@@ -335,6 +358,22 @@ export function inspectDatabaseUrl(url: string): DatabaseUrlReport {
 <div class="tbl"><table><tr><th>頼み</th><th>すること</th></tr><tr><td><code>enabled</code> が <code>false</code>、<code>req.secure</code> が <code>true</code>、パスが <code>exempt</code>（既定 <code>[&#x27;/healthz&#x27;, &#x27;/readyz&#x27;]</code>）にある</td><td><code>next()</code></td></tr><tr><td>http の <code>GET</code>・<code>HEAD</code></td><td><code>308</code> で <code>https://（req.hostname）（req.originalUrl）</code> へ</td></tr><tr><td>http のそれ以外（<code>POST</code> など）</td><td><code>400</code>、本文 <code>HTTPS で送ってください\n</code>（<code>text/plain</code>）</td></tr></table></div>
 <pre class="code sh">$ node --test https-only.test.ts  # 書く前は 8 個が失敗</pre>
 <p>POST を送り直させないのは、送り直させても、最初のボディはもう暗号化されずに届いてしまっているからです。間違った作りの画面に、400 で早く気づかせます。</p>
+<details class="hint"><summary>ヒント1（使うもの）</summary><div class="inner"><p>Express のミドルウェアの形 <code>(req, res, next) =&gt; { … }</code>（第5部 第24章）、<code>req.secure</code>・<code>req.path</code>・<code>req.hostname</code>・<code>req.originalUrl</code>・<code>req.method</code>、<code>res.redirect(308, URL)</code>、<code>res.status(400).type(&#x27;text/plain&#x27;).send(…)</code>。</p></div></details>
+<details class="hint"><summary>ヒント2（手順）</summary><div class="inner"><ol><li><code>exempt</code> が渡されなければ <code>[&#x27;/healthz&#x27;, &#x27;/readyz&#x27;]</code> にする。</li><li>返す関数の中で、<code>enabled</code> が <code>false</code>・<code>req.secure</code>・<code>exempt</code> に <code>req.path</code> がある、のどれかなら <code>next()</code> して終わる。</li><li><code>GET</code>・<code>HEAD</code> なら 308 で送り直す（<code>req.originalUrl</code> はクエリも含む）。</li><li>それ以外は 400。</li></ol></div></details>
+<details class="hint"><summary>ヒント3（骨組み）</summary><div class="inner"><pre class="code js" data-cap="TypeScript">export function httpsOnly(options: HttpsOnlyOptions): RequestHandler {
+  const exempt = options.exempt ?? [&#x27;/healthz&#x27;, &#x27;/readyz&#x27;];
+  return (req, res, next) =&gt; {
+    if (!options.enabled || req.secure || exempt.includes(req.path)) {
+      next();
+      return;
+    }
+    if (req.method === &#x27;GET&#x27; || req.method === &#x27;HEAD&#x27;) {
+      res.redirect(308, `https://${/* ? */}${/* ? */}`);
+      return;
+    }
+    res.status(400).type(&#x27;text/plain&#x27;).send(&#x27;HTTPS で送ってください\n&#x27;);
+  };
+}</pre></div></details>
 <details class="ans"><summary>解答を見る</summary><div class="inner">
 <pre class="code js" data-cap="TypeScript">return (req, res, next) =&gt; {
   if (!options.enabled || req.secure || exempt.includes(req.path)) {
@@ -383,6 +422,22 @@ export function httpsOnly(options: HttpsOnlyOptions): RequestHandler {
 <p><a href="#f-exercises-pool-budget-ts">pool-budget.ts</a> に、2つの関数を書いてください（本文 4.2節）。</p>
 <div class="tbl"><table><tr><th>関数</th><th>返すもの</th></tr><tr><td><code>poolMax(budget)</code></td><td><code>(maxConnections − reserved − others) ÷ (instances × processesPerInstance × 重なり)</code> の切り捨て。重なりは、<code>overlapDuringDeploy</code> が <code>true</code> なら 2、ほかは 1。1 に満たなければ、<code>足りません</code> を含む文で例外</td></tr><tr><td><code>maxInstances(budget, poolSize)</code></td><td><code>(maxConnections − reserved − others) ÷ (poolSize × processesPerInstance × 重なり)</code> の切り捨て。0 より小さくならない</td></tr></table></div>
 <pre class="code sh">$ node --test pool-budget.test.ts # 書く前は 7 個が失敗</pre>
+<p>テストの例です。</p>
+<div class="tbl"><table><tr><th>呼び出し</th><th>計算</th><th>結果</th></tr><tr><td><code>poolMax</code>（上限 100、<code>reserved</code> 3、<code>others</code> 5、2 台、1 プロセス、重なりなし）</td><td>(100 − 3 − 5) ÷ (2 × 1 × 1)</td><td>46</td></tr><tr><td>同じで、重なりあり</td><td>92 ÷ (2 × 1 × 2)</td><td>23</td></tr><tr><td>上限 20、<code>reserved</code> 3、<code>others</code> 5、10 台、1 プロセス、重なりあり</td><td>12 ÷ 20 = 0.6</td><td>例外</td></tr><tr><td><code>maxInstances</code>（上限 100、3、5、1 プロセス、重なりなし）、<code>poolSize</code> 10</td><td>92 ÷ 10</td><td>9</td></tr></table></div>
+<details class="hint"><summary>ヒント1（使うもの）</summary><div class="inner"><p><code>Math.floor</code>（切り捨て）、<code>Math.max(0, …)</code>、条件演算子 <code>a ? 2 : 1</code>、<code>throw new Error(&#x27;…足りません…&#x27;)</code>。</p></div></details>
+<details class="hint"><summary>ヒント2（手順）</summary><div class="inner"><ol><li>2つの関数で同じ計算を使うので、「使える数」(<code>maxConnections − reserved − others</code>) と「1台あたりの重み」(<code>processesPerInstance × 重なり</code>) を小さな関数にする。</li><li><code>poolMax</code> は 使える数 ÷ (台数 × 重み) を切り捨て、1 より小さければ例外。</li><li><code>maxInstances</code> は 使える数 ÷ (<code>poolSize</code> × 重み) を切り捨て、0 より小さくしない。</li></ol></div></details>
+<details class="hint"><summary>ヒント3（骨組み）</summary><div class="inner"><pre class="code js" data-cap="TypeScript">function available(b: Omit&lt;Budget, &#x27;instances&#x27;&gt;): number {
+  return b.maxConnections - b.reserved - b.others;
+}
+function processesPer(b: Omit&lt;Budget, &#x27;instances&#x27;&gt;): number {
+  return b.processesPerInstance * (b.overlapDuringDeploy ? /* ? */ : 1);
+}
+
+export function poolMax(budget: Budget): number {
+  const n = Math.floor(available(budget) / (budget.instances * processesPer(budget)));
+  if (/* ? */) throw new Error(&#x27;接続が足りません（台数を減らすか、データベースを大きくします）&#x27;);
+  return n;
+}</pre></div></details>
 <details class="ans"><summary>解答を見る</summary><div class="inner">
 <pre class="code js" data-cap="TypeScript">function available(b) { return b.maxConnections - b.reserved - b.others; }
 function processesPer(b) { return b.processesPerInstance * (b.overlapDuringDeploy ? 2 : 1); }
@@ -450,6 +505,20 @@ export function maxInstances(budget: Omit&lt;Budget, &#x27;instances&#x27;&gt;, 
 $ node --test deploy-yml.test.ts  # コピーしただけでは 2 個が失敗（ファイルが無ければ 7 個）</pre>
 <ul><li>main への push に加えて、Actions の画面から手で動かせるようにする（<code>on:</code> に <code>workflow_dispatch:</code> を足す）</li><li><code>deploy</code> のジョブは、手で動かすときに別のブランチを選んでもデプロイしないよう、<code>if: github.ref == &#x27;refs/heads/main&#x27;</code> を付ける</li><li><code>deploy</code> のジョブに、<code>timeout-minutes</code> を 15 以下で付ける</li><li>ほかの決まり（<code>concurrency</code>・<code>permissions</code>・<code>needs: test</code>・<code>environment: production</code>・Secrets は <code>env:</code> で渡す・フックの後で <code>wait-for-version.ts</code>）は、そのまま守る</li></ul>
 <p>テストは YAML を読んで形を確かめるだけで、GitHub では動かしません。</p>
+<details class="hint"><summary>ヒント1（使うもの）</summary><div class="inner"><p>本文 7節の <code>deploy.yml</code> と表、第11部 第59章 7節の YAML の書き方、GitHub Actions の <code>workflow_dispatch</code>（値は空でよい）・ジョブの <code>if:</code>・<code>timeout-minutes:</code>。</p></div></details>
+<details class="hint"><summary>ヒント2（手順）</summary><div class="inner"><ol><li><code>cp</code> でコピーしたら、<code>on:</code> の <code>push:</code> と同じ字下げに <code>workflow_dispatch:</code> を1行足す。</li><li><code>deploy:</code> のジョブの中（<code>needs: test</code> の下）に、<code>if: github.ref == &#x27;refs/heads/main&#x27;</code> と <code>timeout-minutes: 15</code> を足す。</li><li>ほかの行は変えない。<code>node --test deploy-yml.test.ts</code> で 7 個通るか確かめる。</li></ol></div></details>
+<details class="hint"><summary>ヒント3（骨組み）</summary><div class="inner"><pre class="code sh-file" data-cap="yaml">on:
+  push:
+    branches: [main]
+  /* ? 手で動かせるようにする */:
+
+jobs:
+  # …（test はそのまま）
+  deploy:
+    needs: test
+    if: /* ? */
+    timeout-minutes: /* ? */
+    # …（そのまま）</pre></div></details>
 <details class="ans"><summary>解答を見る</summary><div class="inner">
 <p><a href="#f-solutions-deploy-yml">deploy.yml</a> は、本文の例に3か所（<code># 追加:</code> のコメント）を足したものです。</p>
 <ul><li><code>workflow_dispatch:</code> は、値の無いキーです。YAML では <code>workflow_dispatch:</code> と書くと、値が <code>null</code> のキーになり、GitHub はそれを「手で動かせる」と読みます。</li><li><code>if: github.ref == &#x27;refs/heads/main&#x27;</code> の <code>github.ref</code> は、<code>refs/heads/ブランチ名</code> の形です。手で動かす画面では、ブランチを選べるので、main 以外を選んだときにデプロイしないよう、ジョブに条件を付けます。</li><li><code>timeout-minutes</code> の既定は 360 分（6時間）です（執筆時点）。デプロイを待つジョブが止まると、6時間、<code>concurrency</code> で次のデプロイも待たされます。</li><li>テストは、<code>run:</code> の中に <code>${{ secrets.</code> が無いことも確かめます。<code>run: curl -X POST ${{ secrets.RENDER_DEPLOY_HOOK_URL }}</code> と書くと、GitHub は値をスクリプトの文字に埋め込んでから動かすので、値によってはスクリプトとして読まれてしまいます（第11部 第59章）。<code>env:</code> で渡し、スクリプトの中では <code>&quot;$名前&quot;</code> で読みます。</li></ul>
@@ -513,7 +582,25 @@ jobs:
 <pre class="code sh">$ node wait-for-version.ts &lt;URL&gt; &lt;版&gt; [--timeout 秒] [--interval 秒]</pre>
 <ul><li><code>--timeout</code> の既定は 300、<code>--interval</code> の既定は 5。どちらも小数を受け付ける（テストは <code>0.05</code> 秒で動かす）</li><li>URL に GET し、応答が 200 で、JSON の <code>version</code> が <code>&lt;版&gt;</code> と同じなら、<code>新しい版 （版） が動いています（N 回目）</code> と書いて終了コード 0</li><li>違えば、理由を書いて <code>--interval</code> 秒待ち、また聞く。理由は、<code>待っています: 今の版は （今の版）（N 回目）</code>、200 以外なら <code>待っています: 応答 （状態）（N 回目）</code>、つながらない・JSON でないなら <code>待っています: つながりません（N 回目）</code></li><li>次に聞く時刻が <code>--timeout</code> 秒を過ぎるなら、待たずに、標準エラー出力に <code>時間切れ: （timeout） 秒たっても版 （版） になりません</code> と書いて終了コード 1</li><li>URL と版がそろっていない、知らないオプション、秒が 0 より大きい数でない、ときは、標準エラー出力に、理由と <code>使い方: node wait-for-version.ts &lt;URL&gt; &lt;版&gt; [--timeout 秒] [--interval 秒]</code> を書いて終了コード 2</li><li>1回の <code>fetch</code> は <code>AbortSignal.timeout(5000)</code> で打ち切る</li></ul>
 <pre class="code sh">$ node --test wait-for-version.test.ts   # 書く前は 5 個が失敗</pre>
-<details class="hint"><summary>ヒント</summary><div class="inner"><p>オプションは <code>util.parseArgs</code>（第3部 第16章）で、<code>type: &#x27;string&#x27;</code> で受けて <code>Number()</code> にします。<code>Number(&#x27;abc&#x27;)</code> は <code>NaN</code> で、<code>NaN &gt; 0</code> は <code>false</code> なので、<code>!(n &gt; 0)</code> で「0 より大きい数でない」を1回で調べられます。</p></div></details>
+<p><code>--interval 0.05 --timeout 1</code> で、3回目に新しい版になったときの出力の例です。</p>
+<pre class="code sh-file" data-cap="text">待っています: 今の版は v1（1 回目）
+待っています: 応答 503（2 回目）
+新しい版 v2 が動いています（3 回目）</pre>
+<details class="hint"><summary>ヒント1（使うもの）</summary><div class="inner"><p><code>util.parseArgs</code>（第3部 第16章。<code>allowPositionals: true</code>、<code>type: &#x27;string&#x27;</code> と <code>default</code>）、<code>Number()</code>（<code>Number(&#x27;abc&#x27;)</code> は <code>NaN</code>、<code>NaN &gt; 0</code> は <code>false</code> なので、<code>!(n &gt; 0)</code> で「0 より大きい数でない」を1回で調べられる）、<code>fetch</code> と <code>AbortSignal.timeout(5000)</code>、<code>Date.now()</code>、<code>await new Promise((r) =&gt; setTimeout(r, ms))</code>。</p></div></details>
+<details class="hint"><summary>ヒント2（手順）</summary><div class="inner"><ol><li>引数を読む所を <code>try</code> で囲み、位置の引数が2つでない・秒が正しくない、なら <code>throw</code> して、<code>catch</code> で理由と使い方を <code>console.error</code>、2 を返す。</li><li>1回聞く小さな関数 <code>ask(url)</code> を作る。200 で JSON に <code>version</code> があれば <code>{ version }</code>、200 以外なら <code>{ reason: &#x27;応答 503&#x27; }</code>、例外なら <code>{ reason: &#x27;つながりません&#x27; }</code>。</li><li><code>deadline = Date.now() + timeout × 1000</code> を決め、<code>n = 1, 2, …</code> で聞く。</li><li>版が合えば成功の文で 0。合わなければ「待っています」の文を書き、<code>Date.now() + interval × 1000 &gt; deadline</code> ならやめる。そうでなければ待つ。</li><li>ループを出たら、時間切れの文を <code>console.error</code> して 1。</li></ol></div></details>
+<details class="hint"><summary>ヒント3（骨組み）</summary><div class="inner"><pre class="code js" data-cap="TypeScript">const deadline = Date.now() + timeoutSec * 1000;
+for (let n = 1; ; n += 1) {
+  const r = await ask(url);
+  if (&#x27;version&#x27; in r &amp;&amp; r.version === want) {
+    console.log(`新しい版 ${want} が動いています（${n} 回目）`);
+    return 0;
+  }
+  console.log(`待っています: ${&#x27;version&#x27; in r ? `今の版は ${r.version}` : r.reason}（${n} 回目）`);
+  if (/* ? 次に聞く時刻が deadline を過ぎる */) break;
+  await new Promise((resolve) =&gt; setTimeout(resolve, intervalSec * 1000));
+}
+console.error(/* ? */);
+return 1;</pre></div></details>
 <details class="ans"><summary>解答を見る</summary><div class="inner">
 <pre class="code js" data-cap="TypeScript">const deadline = Date.now() + timeoutSec * 1000;
 for (let n = 1; ; n += 1) {
@@ -598,9 +685,33 @@ if (import.meta.main) {
 <ol><li><code>--</code> から行の終わりまでを捨てる（注釈）</li><li><code>;</code> で文に分け、前後の空白を除き、空の文は捨てる。小文字にし、続いた空白（改行も）を1つの空白にする</li><li>それぞれの文に、下の表の決まりを上から順に当て、当てはまったものを全部、文の番号（1 から）と一緒に入れる</li></ol>
 <div class="tbl"><table><tr><th>見つけるもの</th><th>文</th></tr><tr><td><code>drop column</code></td><td><code>DROP COLUMN: 古い版がまだ使っています（後のデプロイで消します）</code></td></tr><tr><td><code>rename</code></td><td><code>RENAME: 古い版は古い名前を使っています（足す → 移す → 消す に分けます）</code></td></tr><tr><td><code>add column</code> の後ろ（次の <code>,</code> まで）に <code>not null</code> があって <code>default</code> が無い</td><td><code>NOT NULL の列を DEFAULT なしで足すと、古い版の INSERT が失敗します</code></td></tr><tr><td><code>alter column 列名 type</code> か <code>alter column 列名 set data type</code></td><td><code>列の型を変えると、表を書き直す間、読み書きが止まります</code></td></tr><tr><td><code>create index</code>・<code>create unique index</code> で、<code>concurrently</code> が無い</td><td><code>CREATE INDEX は、作り終わるまで書き込みを止めます（CONCURRENTLY を付けます）</code></td></tr><tr><td><code>drop table</code></td><td><code>DROP TABLE: 古い版がまだ使っています（後のデプロイで消します）</code></td></tr></table></div>
 <pre class="code sh">$ node --test migration-check.test.ts    # 書く前は 8 個が失敗</pre>
-<details class="hint"><summary>ヒント</summary><div class="inner"><p>正規表現（第4部 第18章）の書き方を3つ足します。</p></div></details>
 <div class="tbl"><table><tr><th>書き方</th><th>意味</th></tr><tr><td><code>\b</code></td><td>単語の境目。<code>/\bdrop\s+column\b/</code> は <code>dropcolumn</code> や <code>xdrop column</code> に当たらない</td></tr><tr><td><code>\s+</code></td><td>1つ以上の空白（改行も）</td></tr><tr><td><code>/--.*$/gm</code></td><td><code>m</code> を付けると、<code>$</code> が「各行の終わり」に当たる。<code>g</code> と合わせて <code>replace</code> すると、全部の行の注釈を消せる</td></tr></table></div>
 <p><code>add column</code> の決まりは、<code>[...stmt.matchAll(/\badd\s+column\b[^,]*/g)]</code> で「<code>add column</code> から次の <code>,</code> の前まで」を全部取り出し、それぞれに <code>not null</code> があって <code>default</code> が無いかを調べます（<code>matchAll</code> は第61章の練習問題5で使った、当たった所を順に取り出すものです）。</p>
+<p>入力と結果の例です。</p>
+<div class="tbl"><table><tr><th>SQL</th><th>結果</th></tr><tr><td><code>ALTER TABLE tasks DROP COLUMN note;</code></td><td><code>[&#x27;1 文目: DROP COLUMN: 古い版がまだ使っています（後のデプロイで消します）&#x27;]</code></td></tr><tr><td><code>ALTER TABLE tasks ADD COLUMN a int NOT NULL DEFAULT 0, ADD COLUMN b int NOT NULL;</code></td><td><code>[&#x27;1 文目: NOT NULL の列を DEFAULT なしで足すと、…&#x27;]</code>（<code>b</code> のほうだけが当たる）</td></tr><tr><td><code>CREATE INDEX CONCURRENTLY tasks_due ON tasks (due_date);</code></td><td><code>[]</code></td></tr><tr><td><code>-- drop table は後で</code> の行と <code>CREATE TABLE x (id int);</code></td><td><code>[]</code>（注釈は捨てる）</td></tr><tr><td><code>ALTER TABLE t RENAME TO u; DROP TABLE v;</code></td><td><code>[&#x27;1 文目: RENAME: …&#x27;, &#x27;2 文目: DROP TABLE: …&#x27;]</code></td></tr></table></div>
+<details class="hint"><summary>ヒント1（使うもの）</summary><div class="inner"><p>上の表の書き方（<code>\b</code>・<code>\s+</code>・<code>/--.*$/gm</code>）、<code>replace</code>・<code>split(&#x27;;&#x27;)</code>・<code>trim</code>・<code>toLowerCase</code>・<code>filter</code>、<code>forEach((stmt, i) =&gt; …)</code>（番号は <code>i + 1</code>）、<code>matchAll</code>。</p></div></details>
+<details class="hint"><summary>ヒント2（手順）</summary><div class="inner"><ol><li>注釈を消し、<code>;</code> で分け、それぞれを <code>trim</code> → 小文字 → 空白を1つに、空のものを捨てる。</li><li>6つの決まりを <code>{ test: (s) =&gt; boolean, message }</code> の配列にする。</li><li>文ごとに、決まりを上から順に試し、当たったものを <code>N 文目: 文</code> で入れる。</li><li><code>add column</code> の決まりは、<code>matchAll</code> で「<code>add column</code> から次の <code>,</code> の前まで」を全部取り出し、どれかに <code>not null</code> があって <code>default</code> が無いかを <code>some</code> で調べる。</li></ol></div></details>
+<details class="hint"><summary>ヒント3（骨組み）</summary><div class="inner"><pre class="code js" data-cap="TypeScript">const RULES: { test: (s: string) =&gt; boolean; message: string }[] = [
+  { test: (s) =&gt; /\bdrop\s+column\b/.test(s), message: &#x27;DROP COLUMN: 古い版がまだ使っています（後のデプロイで消します）&#x27; },
+  {
+    test: (s) =&gt; [...s.matchAll(/\badd\s+column\b[^,]*/g)].some(([def]) =&gt; /* ? not null があって default が無い */),
+    message: &#x27;NOT NULL の列を DEFAULT なしで足すと、古い版の INSERT が失敗します&#x27;,
+  },
+  /* ? 残りの4つ */
+];
+
+export function checkMigration(sql: string): string[] {
+  const statements = sql
+    .replace(/--.*$/gm, &#x27;&#x27;)
+    .split(&#x27;;&#x27;)
+    .map((s) =&gt; s.trim().toLowerCase().replace(/\s+/g, &#x27; &#x27;))
+    .filter((s) =&gt; s !== &#x27;&#x27;);
+  const found: string[] = [];
+  statements.forEach((stmt, i) =&gt; {
+    for (const rule of RULES) if (rule.test(stmt)) found.push(/* ? */);
+  });
+  return found;
+}</pre></div></details>
 <details class="ans"><summary>解答を見る</summary><div class="inner">
 <pre class="code js" data-cap="TypeScript">const statements = sql
   .replace(/--.*$/gm, &#x27;&#x27;)
@@ -666,7 +777,27 @@ export function checkMigration(sql: string): string[] {
 <div class="tbl"><table><tr><th>頼み</th><th>応答</th></tr><tr><td><code>/__deploy/</code> で始まり、<code>Authorization</code> が <code>Bearer （token）</code> でない</td><td>401 JSON <code>{ &quot;error&quot;: &quot;…&quot; }</code></td></tr><tr><td><code>GET /__deploy/status</code></td><td>200 JSON <code>{ &quot;active&quot;: &quot;今の名前&quot;, &quot;upstreams&quot;: [&quot;名前&quot;, …] }</code></td></tr><tr><td><code>POST /__deploy/switch</code>、ボディ <code>{ &quot;to&quot;: &quot;名前&quot; }</code> で、名前が <code>upstreams</code> に無い・ボディが JSON でない</td><td>400 JSON <code>{ &quot;error&quot;: &quot;…&quot; }</code></td></tr><tr><td>同じで、行き先の <code>healthPath</code>（既定 <code>/healthz</code>）が <code>healthTimeoutMs</code>（既定 2000）以内に 200 を返さない（つながらないも）</td><td>409 JSON <code>{ &quot;error&quot;: &quot;…&quot; }</code>。切り替えない</td></tr><tr><td>同じで、行き先が 200 を返した</td><td>切り替えて、200 JSON <code>{ &quot;active&quot;: &quot;新しい名前&quot;, &quot;previous&quot;: &quot;前の名前&quot; }</code></td></tr><tr><td>それ以外</td><td>今の行き先（<code>127.0.0.1</code> の、その名前のポート）へ、メソッド・パス・ヘッダ・ボディをそのまま渡し、状態・ヘッダ・ボディをそのまま返す。つながらなければ 502</td></tr></table></div>
 <ul><li>合言葉は <code>timingSafeEqual</code> で比べる（長さが違うと例外になるので、両方を <code>sha256</code> のハッシュにしてから比べる。第10部 第52章）</li><li>切り替えの途中に処理中だった頼みは、もとの行き先のまま最後まで終える（頼みが来たときに、行き先のポートを決めておく）</li><li>応答の JSON には <code>Cache-Control: no-store</code> を付ける</li></ul>
 <pre class="code sh">$ node --test switch-proxy.test.ts       # 書く前は 9 個が失敗</pre>
-<details class="hint"><summary>ヒント</summary><div class="inner"><p>渡す部分は、本文の <code>switch.ts</code> の <code>http.request</code> と <code>pipe</code> をそのまま使えます。<code>switch</code> のボディは、<code>req.on(&#x27;data&#x27;)</code> と <code>req.on(&#x27;end&#x27;)</code> で読みます（第4部 第20章）。</p></div></details>
+<details class="hint"><summary>ヒント1（使うもの）</summary><div class="inner"><p>本文 6節の <code>switch.ts</code>（<code>http.request</code> と <code>pipe</code>）、<code>fetch</code> と <code>AbortSignal.timeout</code>、<code>createHash(&#x27;sha256&#x27;)</code> と <code>timingSafeEqual</code>（第10部 第52章）、<code>req.on(&#x27;data&#x27;)</code>・<code>req.on(&#x27;end&#x27;)</code>（第4部 第20章）、<code>JSON.parse</code> を <code>try</code> で、<code>Object.hasOwn(options.upstreams, to)</code>。</p></div></details>
+<details class="hint"><summary>ヒント2（手順）</summary><div class="inner"><ol><li>小さな関数を先に作る: JSON を返す <code>sendJson(res, status, body)</code>（<code>Cache-Control: no-store</code> を付ける）、本文を文字列で読む <code>readBody(req)</code>、合言葉を比べる <code>sameToken(a, b)</code>（両方を sha256 にしてから <code>timingSafeEqual</code>）、行き先が元気かを返す <code>healthy(port)</code>。</li><li>今の行き先 <code>active</code> を変数に持つ。</li><li><code>createServer</code> の中で、URL が <code>/__deploy/</code> で始まるなら管理の処理へ。まず合言葉、次に <code>status</code>、<code>switch</code> の順に調べる。</li><li><code>switch</code> は、ボディの <code>to</code> が <code>upstreams</code> にあるか → 元気か → <code>previous</code> を覚えて <code>active</code> を替える。</li><li>それ以外は渡す処理へ。<strong>頼みが来たときに</strong> <code>port = options.upstreams[active]</code> を決めておく（途中で切り替わっても、この頼みは前の行き先で終わる）。つながらなければ 502。</li></ol></div></details>
+<details class="hint"><summary>ヒント3（骨組み）</summary><div class="inner"><pre class="code js" data-cap="TypeScript">function sameToken(given: string, expected: string): boolean {
+  const a = createHash(&#x27;sha256&#x27;).update(given).digest();
+  const b = createHash(&#x27;sha256&#x27;).update(expected).digest();
+  return timingSafeEqual(a, b);
+}
+
+function forward(req: http.IncomingMessage, res: http.ServerResponse) {
+  const port = options.upstreams[active]!; // 頼みが来たときに決める
+  const upstream = http.request({ host: &#x27;127.0.0.1&#x27;, port, method: req.method, path: req.url, headers: req.headers }, (up) =&gt; {
+    res.writeHead(up.statusCode ?? 502, up.headers);
+    up.pipe(res);
+  });
+  upstream.on(&#x27;error&#x27;, () =&gt; {
+    if (!res.headersSent) res.writeHead(/* ? */, { &#x27;content-type&#x27;: &#x27;text/plain; charset=utf-8&#x27; });
+    res.end(&#x27;アプリにつながりません\n&#x27;);
+  });
+  req.pipe(upstream);
+}</pre></div></details>
+<p><code>options.upstreams[active]!</code> の <code>!</code> は、「<code>active</code> は必ず <code>upstreams</code> にある名前」と TypeScript に伝える書き方です（切り替えのときに <code>Object.hasOwn</code> で確かめているので）。</p>
 <details class="ans"><summary>解答を見る</summary><div class="inner">
 <p>大事な所は3つです。</p>
 <pre class="code js" data-cap="TypeScript">function sameToken(given: string, expected: string): boolean {
