@@ -138,6 +138,11 @@ $ echo $?
 1
 ```
 
+**なぜこの出力になるか**:
+
+- `--` の後ろの `alice@example.com` が `positionals[0]` に入り、1つだけなので「使い方」のエラー（終了コード 2）にはなりません
+- 表にまだだれもいないので、`setRole` が「変えた行が無い」を返し、スクリプトは文を出して終了コード 1 にしました（2 は「打ち方の間違い」、1 は「打ち方は正しいが、できなかった」）
+
 | 部分                          | 意味                                                    |
 | ----------------------------- | ------------------------------------------------------- |
 | `npm run grant-admin -- 引数` | `--` の後ろを、スクリプトにそのまま渡す（第3部 第14章） |
@@ -246,10 +251,7 @@ export class ValidationError extends Error {
 if (err instanceof ForbiddenError) return next(new HttpProblem(403, { detail: err.message }));
 // …
 if (err instanceof ValidationError) {
-  const errors = err.issues.map((i) => ({
-    ...(i.field ? { pointer: `#/${i.field}` } : {}),
-    detail: i.message,
-  }));
+  const errors = err.issues.map((i) => ({ ...(i.field ? { pointer: `#/${i.field}` } : {}), detail: i.message }));
   return next(new HttpProblem(422, { errors }));
 }
 ```
@@ -305,6 +307,20 @@ const SELECT = `
 | `countUpcomingOf(userId, now)` | 同じ条件で `count(*)::int`                                          | R7                  |
 | `insert(b)`                    | `RETURNING id`。`23P01` は `ConflictError` に                       | 予約する            |
 | `cancel(id, by)`               | `WHERE id = $1 AND canceled_at IS NULL`                             | 取り消す            |
+
+`listBetween` の条件 `starts_at < $2 AND ends_at > $1` は、第67章 6.3節の「`a < d` かつ `c < b`」と同じ重なりの調べ方です（`$1` が範囲の始まり、`$2` が終わり）。`>` と `<` なので、範囲の端に接するだけの予約は入りません。
+
+ヒント3（骨組み）:
+
+```ts
+async listBetween(from: Date, to: Date): Promise<BookingRecord[]> {
+  const { rows } = await db.query<BookingRow>(
+    `${SELECT} WHERE b.canceled_at IS NULL AND /* ? 範囲に重なる */ ORDER BY b.starts_at, b.room_id`,
+    [from, to],
+  );
+  return rows.map(toBooking);
+},
+```
 
 `insert` で、EXCLUDE 制約の違反を読み替えます。
 
@@ -470,10 +486,7 @@ app.use('/api/bookings', loggedIn, createBookingsRouter({ bookings }));
 // 会議室と予約（第68章）
 const roomRepo = createPgRoomRepo(pool);
 const rooms = createRoomService(roomRepo);
-const bookings = createBookingService({
-  bookings: createPgBookingRepo(pool),
-  rooms: roomRepo,
-});
+const bookings = createBookingService({ bookings: createPgBookingRepo(pool), rooms: roomRepo });
 ```
 
 POST・DELETE のほかのオリジンからのリクエストは、土台の `requireSameOrigin`（第10部 第52章）が、ルートより前で 403 にします。ここで書き足すものはありません。
@@ -532,6 +545,11 @@ $ node --test test/http/rooms.test.ts test/http/bookings.test.ts
 ℹ fail 0
 ```
 
+**なぜこの出力になるか**:
+
+- 予約のテスト（11 個）が先に、会議室のテスト（6 個）が後に出ます。`node --test` は2つのファイルを別々のプロセスで同時に動かし、ここでは予約のほうが先に終わって表示されました（打つたびに順番が変わることがある）
+- どちらのファイルも番号が 1 から始まるのは、ファイルごとに番号を振ったからです。17 は 11 + 6 です
+
 第67章で「EXCLUDE 制約なら、同時の予約でも1人だけ」と言ったことを、5番目のテストが HTTP で確かめています。
 
 ```ts
@@ -540,14 +558,7 @@ test('5. R6: 5人が同時に同じ枠を予約しても、入るのは1人だ�
     [1, 2, 3, 4, 5].map(async (i) => (await h.signUp(server.base, h.newEmail(`p${i}`), { remember: false })).cookie),
   );
   const results = await Promise.all(
-    people.map((c) =>
-      book(c, {
-        roomId: roomA,
-        title: '取り合い',
-        startsAt: at(3, '15:00'),
-        endsAt: at(3, '16:00'),
-      }),
-    ),
+    people.map((c) => book(c, { roomId: roomA, title: '取り合い', startsAt: at(3, '15:00'), endsAt: at(3, '16:00') })),
   );
   assert.deepEqual(results.map((r) => r.status).sort(), [201, 409, 409, 409, 409]);
 });

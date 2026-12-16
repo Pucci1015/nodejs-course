@@ -107,6 +107,7 @@ if (email === undefined || positionals.length !== 1) {
 // …設定を読み、プールを作り、migrate してから setRole。いなければ終了コード 1</pre>
 <p>全体は <a href="#f-solutions-app-scripts-grant-admin-ts">solutions/app/scripts/grant-admin.ts</a> にあります。<code>parseArgs</code>・終了コード 2（使い方の間違い）は第3部 第16章の書き方です。まだだれも登録していないので、「いない」と言われます。</p>
 <div class="sim" data-sim="te-s2-2-1"></div>
+<details class="why"><summary>なぜこの出力になるか</summary><div class="inner"><ul><li><code>--</code> の後ろの <code>alice@example.com</code> が <code>positionals[0]</code> に入り、1つだけなので「使い方」のエラー（終了コード 2）にはなりません</li><li>表にまだだれもいないので、<code>setRole</code> が「変えた行が無い」を返し、スクリプトは文を出して終了コード 1 にしました（2 は「打ち方の間違い」、1 は「打ち方は正しいが、できなかった」）</li></ul></div></details>
 <div class="tbl"><table><tr><th>部分</th><th>意味</th></tr><tr><td><code>npm run grant-admin -- 引数</code></td><td><code>--</code> の後ろを、スクリプトにそのまま渡す（第3部 第14章）</td></tr><tr><td><code>echo $?</code></td><td>直前のコマンドの終了ステータスを表示する（第1章）</td></tr></table></div>
 <p>第69章で画面から登録した後に、もう一度動かします。</p>
 <h3 id="s2-3">2.3 手を動かす: 管理者だけを通すミドルウェア</h3>
@@ -168,10 +169,7 @@ export class ValidationError extends Error {
 <pre class="code js" data-cap="TypeScript">if (err instanceof ForbiddenError) return next(new HttpProblem(403, { detail: err.message }));
 // …
 if (err instanceof ValidationError) {
-  const errors = err.issues.map((i) =&gt; ({
-    ...(i.field ? { pointer: `#/${i.field}` } : {}),
-    detail: i.message,
-  }));
+  const errors = err.issues.map((i) =&gt; ({ ...(i.field ? { pointer: `#/${i.field}` } : {}), detail: i.message }));
   return next(new HttpProblem(422, { errors }));
 }</pre>
 <div class="tbl"><table><tr><th>サービスのエラー</th><th>ステータス</th><th>例</th></tr><tr><td><code>NotFoundError</code></td><td>404</td><td>無い会議室・無い予約</td></tr><tr><td><code>ForbiddenError</code></td><td>403</td><td>ほかの人の予約を取り消す</td></tr><tr><td><code>ConflictError</code></td><td>409</td><td>重なる・10 件を超える・停止した会議室・取り消し済み</td></tr><tr><td><code>ValidationError</code></td><td>422</td><td>時刻の決まり（R1〜R4）</td></tr></table></div>
@@ -199,6 +197,14 @@ const SELECT = `
   SELECT b.id, b.room_id, r.name AS room_name, b.user_id, b.title, b.starts_at, b.ends_at, b.canceled_at
   FROM bookings b JOIN rooms r ON r.id = b.room_id`;</pre>
 <div class="tbl"><table><tr><th>関数</th><th>SQL の条件</th><th>使う所</th></tr><tr><td><code>get(id)</code></td><td><code>b.id = $1</code></td><td>1つの予約・取り消し</td></tr><tr><td><code>listBetween(from, to)</code></td><td>取り消していない、<code>starts_at &lt; $2 AND ends_at &gt; $1</code>（範囲に重なる）</td><td>その日の予約</td></tr><tr><td><code>listUpcomingOf(userId, now)</code></td><td>その人の、取り消していない、<code>ends_at &gt; $2</code>（まだ終わっていない）</td><td>自分の予約</td></tr><tr><td><code>countUpcomingOf(userId, now)</code></td><td>同じ条件で <code>count(*)::int</code></td><td>R7</td></tr><tr><td><code>insert(b)</code></td><td><code>RETURNING id</code>。<code>23P01</code> は <code>ConflictError</code> に</td><td>予約する</td></tr><tr><td><code>cancel(id, by)</code></td><td><code>WHERE id = $1 AND canceled_at IS NULL</code></td><td>取り消す</td></tr></table></div>
+<p><code>listBetween</code> の条件 <code>starts_at &lt; $2 AND ends_at &gt; $1</code> は、第67章 6.3節の「<code>a &lt; d</code> かつ <code>c &lt; b</code>」と同じ重なりの調べ方です（<code>$1</code> が範囲の始まり、<code>$2</code> が終わり）。<code>&gt;</code> と <code>&lt;</code> なので、範囲の端に接するだけの予約は入りません。</p>
+<details class="hint"><summary>ヒント3（骨組み）</summary><div class="inner"><pre class="code js" data-cap="TypeScript">async listBetween(from: Date, to: Date): Promise&lt;BookingRecord[]&gt; {
+  const { rows } = await db.query&lt;BookingRow&gt;(
+    `${SELECT} WHERE b.canceled_at IS NULL AND /* ? 範囲に重なる */ ORDER BY b.starts_at, b.room_id`,
+    [from, to],
+  );
+  return rows.map(toBooking);
+},</pre></div></details>
 <p><code>insert</code> で、EXCLUDE 制約の違反を読み替えます。</p>
 <pre class="code js" data-cap="TypeScript">      } catch (err) {
         if (isCode(err, &#x27;23P01&#x27;)) throw new ConflictError(&#x27;その時間は、ほかの予約と重なっています&#x27;);
@@ -262,6 +268,7 @@ if (!(await bookings.cancel(id, actor.id))) throw new ConflictError(&#x27;この
 <p>4つの場合を全部書いておくと、読む人に「ほかの場合は無い」と分かります。<code>canCancel</code> に新しい結果が増えたときに <code>tsc</code> に気づかせるには、値を返す関数にして <code>default</code> を書かない形にします（練習問題2）。</p>
 <div class="fig stepper" id="create-fig">
   <div class="fig-title"><span>POST /api/bookings で、決まりを確かめる順番</span><span class="steps"></span></div>
+  <details class="lab-guide"><summary>使い方と、表示の読み方</summary><div class="inner"><p><b>使い方</b>: 上の「全体」「1」「2」…のボタンで、その手順まで進めた図を出します。「▶ 順に再生」を押すと、1 から順に約 2 秒ずつ進みます。</p><p><b>表示の読み方</b>: 横に並ぶ帯の1本1本が、登場するもの（見出しに名前）です。帯の中の札は、そのものがしたことで、左から右へ順に起きます。数字のボタンを押すと、その手順までに起きた札だけが濃く出て、まだ起きていない札は薄くなります。図の下の文が、その手順の説明です。「全体」では、全部の札と、図全体の説明が出ます。</p><p><b>試してほしい例</b>: 「1」から順に押して、どの段階でどのステータスが返るかを見てください。入力だけで分かる間違い（422）が先で、データベースに聞く必要があるもの（404・409）が後です。本文 7.2節のテスト 2（R1〜R4 の 422）と 4（R6 の 409）が、それぞれどの段階で断られるかを、図と見比べてください。</p></div></details>
   <div class="lanes">
     <div class="lane"><div class="lane-h">ルート（routes/bookings.ts）</div>
       <span class="ev c" data-s="1">ログイン・Origin・Zod で入力の形</span>
@@ -326,10 +333,7 @@ app.use(&#x27;/api/bookings&#x27;, loggedIn, createBookingsRouter({ bookings }))
 <pre class="code js" data-cap="TypeScript">// 会議室と予約（第68章）
 const roomRepo = createPgRoomRepo(pool);
 const rooms = createRoomService(roomRepo);
-const bookings = createBookingService({
-  bookings: createPgBookingRepo(pool),
-  rooms: roomRepo,
-});</pre>
+const bookings = createBookingService({ bookings: createPgBookingRepo(pool), rooms: roomRepo });</pre>
 <p>POST・DELETE のほかのオリジンからのリクエストは、土台の <code>requireSameOrigin</code>（第10部 第52章）が、ルートより前で 403 にします。ここで書き足すものはありません。</p>
 <pre class="code sh">$ npx tsc                           # 型のエラーが無いこと</pre>
 <h2 id="s7" data-toc="7. HTTP のテストで決まりを確かめる">7. HTTP のテストで決まりを確かめる</h2>
@@ -350,20 +354,14 @@ export async function signUpAdmin(server: Server, email = newEmail(&#x27;admin&#
 <h3 id="s7-2">7.2 手を動かす: 決まりを1つずつテストにする</h3>
 <p><code>test/http/rooms.test.ts</code>（6 個）と <code>test/http/bookings.test.ts</code>（11 個）を書きます。テストの名前に、要件の決まりの番号を入れておくと、<code>docs/requirements.md</code> と見比べて、抜けている決まりが分かります。</p>
 <div class="sim" data-sim="te-s7-2-1"></div>
+<details class="why"><summary>なぜこの出力になるか</summary><div class="inner"><ul><li>予約のテスト（11 個）が先に、会議室のテスト（6 個）が後に出ます。<code>node --test</code> は2つのファイルを別々のプロセスで同時に動かし、ここでは予約のほうが先に終わって表示されました（打つたびに順番が変わることがある）</li><li>どちらのファイルも番号が 1 から始まるのは、ファイルごとに番号を振ったからです。17 は 11 + 6 です</li></ul></div></details>
 <p>第67章で「EXCLUDE 制約なら、同時の予約でも1人だけ」と言ったことを、5番目のテストが HTTP で確かめています。</p>
 <pre class="code js" data-cap="TypeScript">test(&#x27;5. R6: 5人が同時に同じ枠を予約しても、入るのは1人だけ&#x27;, async () =&gt; {
   const people = await Promise.all(
     [1, 2, 3, 4, 5].map(async (i) =&gt; (await h.signUp(server.base, h.newEmail(`p${i}`), { remember: false })).cookie),
   );
   const results = await Promise.all(
-    people.map((c) =&gt;
-      book(c, {
-        roomId: roomA,
-        title: &#x27;取り合い&#x27;,
-        startsAt: at(3, &#x27;15:00&#x27;),
-        endsAt: at(3, &#x27;16:00&#x27;),
-      }),
-    ),
+    people.map((c) =&gt; book(c, { roomId: roomA, title: &#x27;取り合い&#x27;, startsAt: at(3, &#x27;15:00&#x27;), endsAt: at(3, &#x27;16:00&#x27;) })),
   );
   assert.deepEqual(results.map((r) =&gt; r.status).sort(), [201, 409, 409, 409, 409]);
 });</pre>
@@ -403,8 +401,22 @@ export async function signUpAdmin(server: Server, email = newEmail(&#x27;admin&#
 <div class="meta">本文 5.2 ／ 使うファイル: <a href="#f-exercises-to-booking-ts">to-booking.ts</a>、<a href="#f-exercises-to-booking-test-ts">to-booking.test.ts</a></div>
 <p><a href="#f-exercises-to-booking-ts">to-booking.ts</a> に <code>toBooking(record, viewerId)</code> を書いてください（本文 5.2節）。</p>
 <ul><li><code>userId</code> と <code>canceledAt</code> は出さない</li><li>時刻は <code>toISOString()</code> の文字列（UTC の <code>…Z</code>）</li><li><code>mine</code> は、<code>viewerId</code> が予約した人なら <code>true</code></li></ul>
+<p>例（<code>record</code> は <code>{ id: 7, roomId: 1, roomName: &#x27;大会議室&#x27;, userId: 3, title: &#x27;定例&#x27;, startsAt: 2026-12-10 10:00（日本）, endsAt: 11:00, canceledAt: null }</code>）:</p>
+<div class="tbl"><table><tr><th>呼び方</th><th>戻り値</th></tr><tr><td><code>toBooking(record, 3)</code></td><td><code>{ id: 7, roomId: 1, roomName: &#x27;大会議室&#x27;, title: &#x27;定例&#x27;, startsAt: &#x27;2026-12-10T01:00:00.000Z&#x27;, endsAt: &#x27;2026-12-10T02:00:00.000Z&#x27;, mine: true }</code></td></tr><tr><td><code>toBooking(record, 4)</code></td><td>同じで、<code>mine: false</code></td></tr></table></div>
 <pre class="code sh">$ node --test to-booking.test.ts       # 書く前は 2 個が失敗</pre>
-<details class="hint"><summary>ヒント</summary><div class="inner"><p><code>{ ...record }</code> で広げてから要らないものを消すより、出す項目を1つずつ書くほうが安全です。なぜかは解答で説明します。</p></div></details>
+<details class="hint"><summary>ヒント1（使うもの）</summary><div class="inner"><p>オブジェクトを <code>{ 名前: 値, … }</code> で1つずつ書く、<code>Date</code> の <code>toISOString()</code>、<code>===</code>。</p></div></details>
+<details class="hint"><summary>ヒント2（手順）</summary><div class="inner"><ol><li><code>id</code>・<code>roomId</code>・<code>roomName</code>・<code>title</code> はそのまま写す</li><li><code>startsAt</code>・<code>endsAt</code> は <code>toISOString()</code> で文字にする</li><li><code>mine</code> は <code>record.userId === viewerId</code></li><li><code>userId</code>・<code>canceledAt</code> は書かない（<code>{ ...record }</code> で広げると、後で項目が増えたとき、出してはいけないものまで出てしまう）</li></ol></div></details>
+<details class="hint"><summary>ヒント3（骨組み）</summary><div class="inner"><pre class="code js" data-cap="TypeScript">export function toBooking(record: BookingRecord, viewerId: number): Booking {
+  return {
+    id: record.id,
+    roomId: record.roomId,
+    roomName: record.roomName,
+    title: record.title,
+    startsAt: /* ? */,
+    endsAt: /* ? */,
+    mine: /* ? */,
+  };
+}</pre></div></details>
 <details class="ans"><summary>解答を見る</summary><div class="inner">
 <pre class="code js" data-cap="TypeScript">return {
   id: record.id,
@@ -458,7 +470,20 @@ export function toBooking(record: BookingRecord, viewerId: number): Booking {
 <p><a href="#f-exercises-cancel-problem-ts">cancel-problem.ts</a> に <code>cancelProblem(result)</code> を書いてください。<code>result</code> は第67章の <code>canCancel</code> の結果（<code>&#x27;ok&#x27; | &#x27;forbidden&#x27; | &#x27;started&#x27; | &#x27;canceled&#x27;</code>）です。</p>
 <div class="tbl"><table><tr><th>result</th><th>返すもの</th></tr><tr><td><code>&#x27;ok&#x27;</code></td><td><code>null</code></td></tr><tr><td><code>&#x27;forbidden&#x27;</code></td><td><code>{ status: 403, detail: &#x27;自分の予約だけを取り消せます&#x27; }</code></td></tr><tr><td><code>&#x27;canceled&#x27;</code></td><td><code>{ status: 409, detail: &#x27;この予約は、もう取り消してあります&#x27; }</code></td></tr><tr><td><code>&#x27;started&#x27;</code></td><td><code>{ status: 409, detail: &#x27;始まった予約は取り消せません&#x27; }</code></td></tr></table></div>
 <pre class="code sh">$ node --test cancel-problem.test.ts   # 書く前は 3 個が失敗</pre>
-<details class="hint"><summary>ヒント</summary><div class="inner"><p><code>switch</code> で4つの場合を全部書き、<code>default</code> は書かないでください（本文 5.2節）。</p></div></details>
+<details class="hint"><summary>ヒント1（使うもの）</summary><div class="inner"><p><code>switch</code> と <code>case</code>（本文 5.2節）。戻り値の型を書いた関数で、<code>default</code> を書かずに全部の <code>case</code> で <code>return</code> すると、<code>canCancel</code> の結果が増えたときに <code>tsc</code> が「値を返さない道がある」と教えてくれます。</p></div></details>
+<details class="hint"><summary>ヒント2（手順）</summary><div class="inner"><ol><li>戻り値の型を <code>{ status: 403 | 409; detail: string } | null</code> にする</li><li><code>switch (result)</code> で、表の4行を1つずつ <code>case</code> にして <code>return</code></li><li><code>default</code> は書かない</li></ol></div></details>
+<details class="hint"><summary>ヒント3（骨組み）</summary><div class="inner"><pre class="code js" data-cap="TypeScript">export function cancelProblem(result: CancelResult): { status: 403 | 409; detail: string } | null {
+  switch (result) {
+    case &#x27;ok&#x27;:
+      return null;
+    case &#x27;forbidden&#x27;:
+      return; /* ? */
+    case &#x27;canceled&#x27;:
+      return; /* ? */
+    case &#x27;started&#x27;:
+      return; /* ? */
+  }
+}</pre></div></details>
 <details class="ans"><summary>解答を見る</summary><div class="inner">
 <pre class="code js" data-cap="TypeScript">switch (result) {
   case &#x27;ok&#x27;:
@@ -496,8 +521,22 @@ export function cancelProblem(result: CancelResult): { status: 403 | 409; detail
 <div class="meta">本文 3.1・6.2 ／ 使うファイル: <a href="#f-exercises-day-query-ts">day-query.ts</a>、<a href="#f-exercises-day-query-test-ts">day-query.test.ts</a></div>
 <p>本文の <code>GET /api/bookings?date=…</code> に、会議室で絞り込む <code>room</code> を足すとします。<a href="#f-exercises-day-query-ts">day-query.ts</a> に <code>parseDayQuery(query)</code> を書いてください（本文 3.1節・6.2節）。<code>query</code> は Express の <code>req.query</code> です。</p>
 <ul><li><code>date</code>: 必須。本当にある日付（<code>&#x27;YYYY-MM-DD&#x27;</code>）</li><li><code>room</code>: 任意。1 以上の整数の文字列（<code>&#x27;0&#x27;</code>・<code>&#x27;01&#x27;</code>・<code>&#x27;1.5&#x27;</code>・<code>&#x27;a&#x27;</code> はだめ）。確かめた後は <code>number</code></li><li>同じ名前が2回（<code>?date=…&amp;date=…</code>。<code>req.query</code> では配列になる）もだめ</li><li>知らない名前があれば、その名前を <code>parameter</code> にした issue（<code>detail</code> は <code>&#x27;○○ は知らない名前です&#x27;</code>）</li><li>合わないところは全部 <code>issues</code> で返す。合っていれば <code>{ ok: true, value }</code></li></ul>
+<p>例（<code>req.query</code> の形で渡す）:</p>
+<div class="tbl"><table><tr><th><code>query</code></th><th>戻り値</th></tr><tr><td><code>{ date: &#x27;2026-12-10&#x27; }</code></td><td><code>{ ok: true, value: { date: &#x27;2026-12-10&#x27; } }</code>（<code>room</code> の項目は作らない）</td></tr><tr><td><code>{ date: &#x27;2026-12-10&#x27;, room: &#x27;3&#x27; }</code></td><td><code>{ ok: true, value: { date: &#x27;2026-12-10&#x27;, room: 3 } }</code></td></tr><tr><td><code>{ date: &#x27;2026-02-30&#x27;, room: &#x27;01&#x27; }</code></td><td><code>{ ok: false, issues: [{ parameter: &#x27;date&#x27;, detail: &#x27;YYYY-MM-DD の日付です&#x27; }, { parameter: &#x27;room&#x27;, detail: &#x27;1 以上の整数です&#x27; }] }</code></td></tr><tr><td><code>{ date: [&#x27;2026-12-10&#x27;, &#x27;2026-12-11&#x27;] }</code></td><td><code>{ ok: false, issues: [{ parameter: &#x27;date&#x27;, detail: &#x27;1つだけ書いてください&#x27; }] }</code></td></tr><tr><td><code>{ date: &#x27;2026-12-10&#x27;, sort: &#x27;x&#x27; }</code></td><td><code>{ ok: false, issues: [{ parameter: &#x27;sort&#x27;, detail: &#x27;sort は知らない名前です&#x27; }] }</code></td></tr></table></div>
+<p>（<code>detail</code> の文は、模範解答のものです。テストは <code>parameter</code> と、知らない名前の文だけを確かめます。）</p>
 <pre class="code sh">$ node --test day-query.test.ts        # 書く前は 4 個が失敗</pre>
-<details class="hint"><summary>ヒント</summary><div class="inner"><p><code>z.strictObject</code> は知らない名前を、<code>code</code> が <code>&#x27;unrecognized_keys&#x27;</code> の issue（<code>keys</code> に名前の配列）で返します。<code>z.string()</code> は配列を断ります。</p></div></details>
+<details class="hint"><summary>ヒント1（使うもの）</summary><div class="inner"><p><code>z.strictObject</code>（知らない名前は <code>code</code> が <code>&#x27;unrecognized_keys&#x27;</code>、<code>keys</code> に名前の配列の issue になる）、<code>z.string()</code>（配列を断る）・<code>.refine(isDateString, &#x27;文&#x27;)</code>・<code>.regex(/^[1-9]\d*$/, &#x27;文&#x27;)</code>・<code>.transform(Number)</code>・<code>.optional()</code>、<code>safeParse</code>、<code>flatMap</code>（1つの issue から、いくつもの issue を作る）。</p></div></details>
+<details class="hint"><summary>ヒント2（手順）</summary><div class="inner"><ol><li><code>date</code> と <code>room</code> のスキーマを <code>z.strictObject</code> で書く</li><li><code>safeParse</code> が成功したら、<code>room</code> が <code>undefined</code> なら <code>{ date }</code> だけ、あれば <code>{ date, room }</code> を <code>value</code> にする</li><li>失敗したら、issue ごとに: <code>unrecognized_keys</code> なら <code>keys</code> の名前ごとに <code>{ parameter: 名前, detail: &#x27;名前 は知らない名前です&#x27; }</code>、ほかは <code>{ parameter: path[0], detail: message }</code></li></ol></div></details>
+<details class="hint"><summary>ヒント3（骨組み）</summary><div class="inner"><pre class="code js" data-cap="TypeScript">const Schema = z.strictObject({
+  date: z.string(&#x27;1つだけ書いてください&#x27;).refine(isDateString, &#x27;YYYY-MM-DD の日付です&#x27;),
+  room: z.string(&#x27;1つだけ書いてください&#x27;).regex(/* ? */, &#x27;1 以上の整数です&#x27;).transform(Number).optional(),
+});
+
+const issues = r.error.issues.flatMap((i): ParameterIssue[] =&gt;
+  i.code === &#x27;unrecognized_keys&#x27;
+    ? i.keys.map((key) =&gt; (/* ? */))
+    : [{ parameter: String(i.path[0] ?? &#x27;&#x27;), detail: i.message }],
+);</pre></div></details>
 <details class="ans"><summary>解答を見る</summary><div class="inner">
 <pre class="code js" data-cap="TypeScript">const Schema = z.strictObject({
   date: z.string(&#x27;1つだけ書いてください&#x27;).refine(isDateString, &#x27;YYYY-MM-DD の日付です&#x27;),
@@ -568,7 +607,24 @@ export function parseDayQuery(query: unknown): { ok: true; value: DayQuery } | {
 <p><a href="#f-exercises-memory-bookings-ts">memory-bookings.ts</a> に、本文の <code>createPgBookingRepo</code> と同じ形（同じ関数・同じ動き）のものを、配列で書いてください（本文 4.2節）。サービスの単体テストで、PostgreSQL の代わりに使えます（第11部 第57章の偽物のリポジトリ）。</p>
 <ul><li><code>insert</code> の id は 1 から順。同じ会議室の、取り消していない予約と <code>[始まり, 終わり)</code> が重なれば <code>ConflictError</code>（接するだけならよい）</li><li><code>get</code>・<code>listBetween</code>・<code>listUpcomingOf</code> は、中のオブジェクトではなく写しを返す（返したものを書き換えても、中は変わらない）</li><li><code>listBetween</code> は始まりの順、同じなら会議室の順</li><li><code>cancel</code> は、無い・もう取り消してあれば <code>false</code></li></ul>
 <pre class="code sh">$ node --test memory-bookings.test.ts  # 書く前は 6 個が失敗</pre>
-<details class="hint"><summary>ヒント</summary><div class="inner"><p>重なりの条件は「<code>a.startsAt &lt; b.endsAt</code> かつ <code>b.startsAt &lt; a.endsAt</code>」です（第67章 5節の <code>&amp;&amp;</code>）。並べ替えは <code>toSorted</code>（第8部 第42章）で、元の配列を変えずに。</p></div></details>
+<details class="hint"><summary>ヒント1（使うもの）</summary><div class="inner"><p>配列の <code>filter</code>・<code>find</code>・<code>some</code>・<code>toSorted</code>（元の配列を変えない。第8部 第42章）・<code>map</code>、<code>{ ...b }</code> と <code>new Date(…)</code>（<code>Date</code> も写す）。重なりの条件は「<code>a.startsAt &lt; b.endsAt</code> かつ <code>b.startsAt &lt; a.endsAt</code>」（第67章 5節の <code>&amp;&amp;</code>）。</p></div></details>
+<details class="hint"><summary>ヒント2（手順）</summary><div class="inner"><ol><li>中に <code>items</code> の配列を持つ。「取り消していないもの」を返す小さな関数 <code>active()</code> を作る</li><li>写しを作る <code>copy(b)</code> を作る（<code>{ ...b }</code> だけだと、<code>startsAt</code> などの <code>Date</code> は同じものを指したまま）</li><li><code>insert</code>: 同じ会議室の取り消していない予約と重なれば <code>ConflictError</code>。id は <code>items.length + 1</code></li><li><code>listBetween</code>・<code>listUpcomingOf</code>: 条件で <code>filter</code> → 始まり・会議室の順に <code>toSorted</code> → <code>map(copy)</code></li><li><code>cancel</code>: 無いか、もう取り消してあれば <code>false</code>。あれば <code>canceledAt</code> を入れて <code>true</code></li></ol></div></details>
+<details class="hint"><summary>ヒント3（骨組み）</summary><div class="inner"><pre class="code js" data-cap="TypeScript">const copy = (b: BookingRecord): BookingRecord =&gt; ({
+  ...b,
+  startsAt: new Date(b.startsAt),
+  endsAt: new Date(b.endsAt),
+  canceledAt: b.canceledAt === null ? null : /* ? */,
+});
+
+const byStart = (a: BookingRecord, b: BookingRecord) =&gt;
+  a.startsAt.getTime() - b.startsAt.getTime() || /* ? 会議室の順 */ || a.id - b.id;
+
+async listBetween(from: Date, to: Date): Promise&lt;BookingRecord[]&gt; {
+  return active()
+    .filter((b) =&gt; /* ? 範囲に重なる */)
+    .toSorted(byStart)
+    .map(copy);
+},</pre></div></details>
 <details class="ans"><summary>解答を見る</summary><div class="inner">
 <pre class="code js" data-cap="TypeScript">async insert(b) {
   const clash = active().some((x) =&gt; x.roomId === b.roomId &amp;&amp; x.startsAt &lt; b.endsAt &amp;&amp; b.startsAt &lt; x.endsAt);
@@ -663,7 +719,18 @@ export function createMemoryBookingRepo(rooms: Map&lt;number, string&gt;) {
 <p>本文 2.3節の <code>requireAdmin</code> は、管理者だけを通します。<a href="#f-exercises-require-role-ts">require-role.ts</a> に、通す役割を選べる <code>requireRole(...roles)</code> を書いてください。</p>
 <ul><li>ログインしていない（<code>req.user</code> が無い）: <code>next(new HttpProblem(401, &#x27;ログインしてください&#x27;))</code></li><li>役割が <code>roles</code> に無い: 403。文は <code>ROLE_NAMES</code> の名前を <code>・</code> でつないで「だけが使えます」を付ける（<code>requireRole(&#x27;admin&#x27;)</code> なら <code>&#x27;管理者だけが使えます&#x27;</code>）</li><li><code>roles</code> が空: ミドルウェアを<strong>作るとき</strong>に <code>Error</code> を投げる</li></ul>
 <pre class="code sh">$ node --test require-role.test.ts     # 書く前は 5 個が失敗</pre>
-<p>テストは、小さな Express のアプリを <code>listen(0)</code> で起動して、HTTP で確かめます（第11部 第57章）。ヒント: <code>...roles</code> は残りの引数を配列で受け取る書き方です（第3部 第11章）。403 の文は、リクエストのたびではなく、作るときに1回だけ組み立てれば十分です。</p>
+<p>テストは、小さな Express のアプリを <code>listen(0)</code> で起動して、HTTP で確かめます（第11部 第57章）。</p>
+<details class="hint"><summary>ヒント1（使うもの）</summary><div class="inner"><p><code>...roles</code>（残りの引数を配列で受け取る。第3部 第11章）、本文 2.3節の <code>requireAdmin</code>、<code>next(new HttpProblem(…))</code>、<code>includes</code>・<code>map</code>・<code>join(&#x27;・&#x27;)</code>。</p></div></details>
+<details class="hint"><summary>ヒント2（手順）</summary><div class="inner"><ol><li><code>roles</code> が空なら、すぐ <code>throw new Error(…)</code>（ミドルウェアを返す前に）</li><li>403 の文を、作るときに1回だけ組み立てる（<code>ROLE_NAMES[r]</code> を <code>・</code> でつなぎ、<code>だけが使えます</code> を付ける）</li><li>返すミドルウェアの中で: <code>req.user</code> が無ければ 401、役割が <code>roles</code> に無ければ 403、あれば <code>next()</code></li></ol></div></details>
+<details class="hint"><summary>ヒント3（骨組み）</summary><div class="inner"><pre class="code js" data-cap="TypeScript">export function requireRole(...roles: Role[]): RequestHandler {
+  if (/* ? */) throw new Error(&#x27;requireRole には役割を1つ以上書いてください&#x27;);
+  const detail = `${roles.map((r) =&gt; ROLE_NAMES[r]).join(&#x27;・&#x27;)}だけが使えます`;
+  return (req, _res, next) =&gt; {
+    if (req.user === undefined) return next(new HttpProblem(401, &#x27;ログインしてください&#x27;));
+    if (/* ? */) return next(new HttpProblem(403, detail));
+    next();
+  };
+}</pre></div></details>
 <details class="ans"><summary>解答を見る</summary><div class="inner">
 <pre class="code js" data-cap="TypeScript">export function requireRole(...roles: Role[]): RequestHandler {
   if (roles.length === 0) throw new Error(&#x27;requireRole には役割を1つ以上書いてください&#x27;);
@@ -709,7 +776,17 @@ $ node --test test/http/edit-title.test.ts   # 書く前は 6 個のうち 5 個
 <p>本文の作る順番（1節）どおり、下の層から足していきます。</p>
 <ol><li><code>src/domain/schemas.ts</code> に、ボディの形 <code>UpdateBookingBody</code></li><li><code>src/repositories/pg-bookings.ts</code> に、題名を変える関数</li><li><code>src/services/bookings.ts</code> に、決まり（本人だけ・取り消したもの・始まったもの）を確かめる関数</li><li><code>src/routes/bookings.ts</code> に、<code>router.patch(&#x27;/:id&#x27;, …)</code></li></ol>
 <p>最後に <code>npm run check</code> が通ること（82 + 6 個）を確かめ、ブランチにコミットしてから <code>git switch main</code> で戻ってください。第69章は、題名を変えない <code>main</code> から続けます。</p>
-<details class="hint"><summary>ヒント</summary><div class="inner"><p>題名の決まり（1〜100 文字・前後の空白を取る）は、<code>CreateBookingBody</code> と同じです。同じものを2回書かずに、変数にして両方で使います。</p></div></details>
+<details class="hint"><summary>ヒント1（使うもの）</summary><div class="inner"><p>本文 3.1節の <code>CreateBookingBody</code>（題名の決まりを変数 <code>Title</code> にして、両方で使う）、4.2節の <code>cancel</code> の <code>WHERE … AND canceled_at IS NULL</code>、5.2節の <code>create</code>・取り消しの確かめ方、6.2節のルート。</p></div></details>
+<details class="hint"><summary>ヒント2（手順）</summary><div class="inner"><ol><li><code>schemas.ts</code>: <code>const Title = z.string().trim().min(1, …).max(…)</code> を作り、<code>CreateBookingBody</code> と <code>UpdateBookingBody = z.strictObject({ title: Title })</code> の両方で使う</li><li><code>pg-bookings.ts</code>: <code>updateTitle(id, title)</code> を、<code>UPDATE … SET title = $2 WHERE id = $1 AND canceled_at IS NULL</code> で書き、変えた行があれば <code>true</code></li><li><code>services/bookings.ts</code>: 「無い（404）→ 本人か（403）→ 取り消したか・始まったか（409）」の順に確かめる。本人でない人に状態を教えないよう、だれかを先に調べる</li><li><code>routes/bookings.ts</code>: <code>router.patch(&#x27;/:id&#x27;, …)</code> で、パスを <code>IdParam</code>、ボディを <code>UpdateBookingBody</code> で確かめてから、サービスを呼ぶ</li></ol></div></details>
+<details class="hint"><summary>ヒント3（骨組み）</summary><div class="inner"><pre class="code js" data-cap="TypeScript">async rename(actor: Actor, id: number, title: string): Promise&lt;Booking&gt; {
+  const b = await bookings.get(id);
+  if (b === null) throw new NotFoundError(&#x27;予約がありません&#x27;);
+  if (/* ? */) throw new ForbiddenError(&#x27;自分の予約だけを変えられます&#x27;);
+  if (b.canceledAt !== null) throw new ConflictError(&#x27;取り消した予約は変えられません&#x27;);
+  if (/* ? 始まった */) throw new ConflictError(&#x27;始まった予約は変えられません&#x27;);
+  if (!(await bookings.updateTitle(id, title))) throw new ConflictError(&#x27;取り消した予約は変えられません&#x27;);
+  return toBooking({ ...b, title }, actor);
+},</pre></div></details>
 <details class="ans"><summary>解答を見る</summary><div class="inner">
 <p>書き換えたファイルは <a href="#f-solutions-extend-src-domain-schemas-ts">extend/</a> にあります。要点は4つです。</p>
 <pre class="code js" data-cap="TypeScript">// サービス（src/services/bookings.ts）
@@ -1075,7 +1152,18 @@ export type BookingService = ReturnType&lt;typeof createBookingService&gt;;</pre
 <p>管理者が「どの会議室がどれだけ使われているか」を見たいとします。<a href="#f-exercises-usage-report-ts">usage-report.ts</a> に <code>usageReport(db, date)</code> を書いてください。</p>
 <ul><li>使える会議室（<code>active</code>）ごとに <code>{ roomId, roomName, count, minutes }</code>（予約の数と、予約した分の合計）</li><li>取り消した予約、ほかの日（日本の日付で数える）の予約は数えない</li><li>予約が1件も無い会議室も <code>count: 0, minutes: 0</code> で出す</li><li>会議室の id の順。SQL は1回だけ（会議室ごとに SELECT しない）。<code>count</code> と <code>minutes</code> は <code>number</code></li></ul>
 <pre class="code sh">$ node --test usage-report.test.ts     # 書く前は 4 個が失敗</pre>
-<p>テストは、必要な列だけの <code>rooms</code> と <code>bookings</code> をテストのスキーマに作って確かめます。ヒント: 予約の無い会議室を残すには <code>LEFT JOIN</code> です。予約の条件を <code>ON</code> と <code>WHERE</code> のどちらに書くかで結果が変わります（第6部 第30章 2節）。時間の差の分は <code>extract(epoch FROM 終わり - 始まり) / 60</code>、pg が文字列で返す数は <code>::int</code> で整数にします（第6部 第32章 4節）。</p>
+<p>テストは、必要な列だけの <code>rooms</code> と <code>bookings</code> をテストのスキーマに作って確かめます。</p>
+<details class="hint"><summary>ヒント1（使うもの）</summary><div class="inner"><p><code>LEFT JOIN</code>（予約の無い会議室も残す。予約の条件を <code>ON</code> と <code>WHERE</code> のどちらに書くかで結果が変わる。第6部 第30章 2節）、<code>GROUP BY</code>・<code>count(b.id)</code>・<code>sum</code>・<code>coalesce</code>、<code>extract(epoch FROM 終わり - 始まり) / 60</code>（差の分）、<code>::int</code>（pg が文字列で返す数を整数に。第6部 第32章 4節）、<code>domain/time.ts</code> の <code>dayRange(date)</code>（その日の 0:00〜次の日の 0:00）。</p></div></details>
+<details class="hint"><summary>ヒント2（手順）</summary><div class="inner"><ol><li><code>dayRange(date)</code> で、その日の始まりと終わりの瞬間を作る</li><li><code>rooms</code> から <code>LEFT JOIN bookings</code> し、<strong><code>ON</code> の中に</strong>「同じ会議室・取り消していない・その日に重なる」を全部書く（<code>WHERE</code> に書くと、予約の無い会議室が消える）</li><li><code>WHERE r.active</code>、<code>GROUP BY r.id, r.name</code>、<code>ORDER BY r.id</code></li><li><code>count(b.id)</code>（予約が無い行の <code>b.id</code> は NULL なので 0 になる）と、<code>coalesce(sum(…), 0)</code> を <code>::int</code> にする</li><li>列の名前（<code>room_id</code>）を、<code>roomId</code> の形にして返す</li></ol></div></details>
+<details class="hint"><summary>ヒント3（骨組み）</summary><div class="inner"><pre class="code sql" data-cap="SQL">SELECT r.id AS room_id, r.name AS room_name,
+       count(b.id)::int AS count,
+       coalesce(sum(/* ? 分 */), 0)::int AS minutes
+FROM rooms r
+LEFT JOIN bookings b
+  ON b.room_id = r.id AND /* ? 取り消していない・$1〜$2 に重なる */
+WHERE r.active
+GROUP BY r.id, r.name
+ORDER BY r.id</pre></div></details>
 <details class="ans"><summary>解答を見る</summary><div class="inner">
 <pre class="code sql" data-cap="SQL">SELECT r.id AS room_id, r.name AS room_name,
        count(b.id)::int AS count,
