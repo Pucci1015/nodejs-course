@@ -140,6 +140,12 @@ $ npx vitest run src/TaskItem.test.tsx
       Tests  1 passed (1)
 ```
 
+**なぜこの出力になるか**:
+
+- `RUN` の行は、Vitest の版と、テストを探す場所（root。打ったフォルダの `web/`）です。
+- `TaskItem` は `<label><input type="checkbox" />牛乳を買う</label>` を描くので、名前が「牛乳を買う」のチェックボックスが見つかり、`done: false` なので `checked` は `false` です。
+- 終わっていないタスクには「完了」の文が出ないので、`queryByText('完了')` は `null` です。1つのファイルの1つのテストが通ったので、`1 passed` が2行出ます。
+
 | 書いたもの | 意味 |
 | --- | --- |
 | `render(<TaskItem … />)` | jsdom の `document.body` の中に、部品を描く |
@@ -715,6 +721,12 @@ Running 2 tests using 1 worker
 
   2 passed (3.7s)
 ```
+
+**なぜこの出力になるか**:
+
+- `using 1 worker` は、テストを1つずつ順に動かしたという意味です（8.2節の設定の `workers: 1`。同じ API のデータを使うため）。
+- `[chromium]` は、設定の `projects` で選んだブラウザです。`tasks.spec.ts:8:1` は、テストが書いてある行と列です。
+- 全体の 3.7 秒には、API と Vite を起動する時間も入っています。1つ目のテストより2つ目が長いのは、打つ・押す・読み込み直すの操作が多いからです。
 
 | 書いたもの | 意味 |
 | --- | --- |
