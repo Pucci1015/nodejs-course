@@ -244,17 +244,104 @@ npm scripts に `worker`・`s3`（`node test/support/mini-s3.ts`）・`mail`（`
 
 ### 3.1 足す順番
 
-| 順 | 足すもの | 確かめ方 |
-| --- | --- | --- |
-| 1 | 設定（2.2節）と Redis の接続（`src/redis.ts`） | `npm test` で第11部の 89 個が通る（Redis を動かしておく） |
-| 2 | メールを列に（2.4節） | 第10部のメールのテスト（登録・再設定）が、そのまま通る |
-| 3 | 添付（2.3節） | `deploy.test.ts` の 46〜50 |
-| 4 | 毎朝のお知らせ・掃除（2.5節） | 51 と単体テスト |
-| 5 | Pub/Sub（2.6節） | 52 |
-| 6 | 動かす人のためのルート・本番の設定・画面を配る（2.7・2.8節） | 53〜57 |
-| 7 | 画面・E2E・Docker・デプロイの設定 | 4節 |
+一度に全部を作らず、次の7つの段階に分けて進めます。各段階の終わりに「確かめる」のコマンドを打ち、通ってから次へ進みます。PostgreSQL と Redis（第6部の compose）を動かしておきます。練習用の S3 は、テストが自分で空いているポートに起動します。
+
+| 段階 | 足すもの | 確かめる | 通ればよいもの | 節 |
+| --- | --- | --- | --- | --- |
+| 1 | 設定と Redis の接続（`src/redis.ts`） | `npm test` | 第11部の 89 個（何も壊れていない） | 2.2・3.2 |
+| 2 | メールを列に | `node --test test/http/auth.test.ts` | 15 個（第10部のメールのテストが、そのまま通る） | 2.4 |
+| 3 | 添付 | `node --test --test-name-pattern='^4[6-9]\.\|^50\.' test/http/deploy.test.ts` | 5 個（46〜50） | 2.3・3.3・3.4 |
+| 4 | 毎朝のお知らせ・掃除 | `node --test --test-name-pattern='^51\.' test/http/deploy.test.ts` と `node --test test/unit/jobs.test.ts` | 1 個と 4 個 | 2.5 |
+| 5 | Pub/Sub | `node --test --test-name-pattern='^52\.' test/http/deploy.test.ts` | 1 個 | 2.6 |
+| 6 | 動かす人のためのルート・本番の設定・画面を配る | `node --test --test-name-pattern='^5[3-7]\.' test/http/deploy.test.ts` | 5 個（53〜57） | 2.7・2.8 |
+| 7 | 画面・E2E・Docker・デプロイの設定 | `npm run check`、`(cd web && npm run check)`、`npm run e2e` | 113 個・37 個・4 個 | 4節 |
+
+`--test-name-pattern` は、名前がその正規表現に合うテストだけを動かします（第2部 第7章）。テストの名前は `46. 添付: …` のように番号で始まるので、`^4[6-9]\.` で 46〜49 が選ばれます。`'…'` で囲むので、`|` はシェルのパイプになりません。パターンは、いつも**1つのファイル**を指定して動かします（どのテストにも合わないファイルがあると、そのファイルのサーバが止まらず、終わらなくなることがあるため）。
 
 「メールを列に」を先にするのは、**今あるテストを壊さずに中身を取り替える**練習になるからです。偽の SMTP サーバに届くまで少し遅れるだけで、テストからは同じに見えます。
+
+
+**段階3（添付）のヒント**:
+
+ヒント1（使うもの）: 第63章の部品（`sniffFile`・`objectKey`・`contentDisposition`・`BlobStore` と `createS3BlobStore`、署名付き URL）、`express.raw({ type: () => true, limit })`、`HttpProblem`（第5部 第25章）、マイグレーション（第6部 第32章）。
+
+ヒント2（手順）:
+
+1. マイグレーション 005 で `attachments` の表を作る（`id uuid`・`task_id`（`ON DELETE CASCADE`。タスクを消すと行も消え、ストレージの中身は段階4の掃除で消す）・`owner_id`・`object_key`・`file_name`・`content_type`・`size`・`created_at`）
+2. `repositories/pg-attachments.ts` に、人ごとの `list`・`count`・`insert`・`get`・`remove` を書く（`createPgTaskRepo(pool, userId)` と同じく、人の ID を受け取る）
+3. `routes/attachments.ts` に、一覧・置く・取り出す（署名付き URL へ 302）・消す の4つのルートを書く。どれも最初に「そのタスクがこの人のものか」を確かめ、違えば 404
+4. 置くときの順番: 空なら 400 → 中身で種類を決めて画像でなければ 415 → 数を超えれば 409 → ストレージに置く → 表に入れる（失敗したら、置いたものを消す）
+5. `app.ts` で、タスクのルーターより**前**に `app.use('/api/tasks', 添付のルーター)`（3.3節）
+
+ヒント3（骨組み）:
+
+```ts
+router.post(base, express.raw({ type: () => true, limit: maxBytes }), async (req: Request<Params>, res: Response) => {
+  const taskId = await ownedTaskId(req); // ほかの人のタスクなら 404
+  const body: unknown = req.body;
+  if (!Buffer.isBuffer(body) || body.length === 0) throw new HttpProblem(400, { detail: 'ファイルがありません' });
+  const kind = sniffFile(body);
+  if (/* ? 画像でない */) throw new HttpProblem(415, { detail: 'PNG・JPEG・GIF・WebP の画像だけを受け付けます' });
+  if (/* ? 数を超える */) throw new HttpProblem(409, { detail: `1つのタスクに付けられるのは ${perTask} 個までです` });
+  const id = newId();
+  const key = objectKey({ userId: req.user?.id ?? 0, fileName: `x${kind.ext}`, id, now: now() });
+  await blobs.put(key, body, kind.type);
+  /* ? 表に入れる。失敗したら blobs.delete(key) してから投げ直す */
+  /* ? 201 と Location */
+});
+```
+
+**段階4（毎朝のお知らせ・掃除）のヒント**:
+
+ヒント1（使うもの）: 第64章 練習問題8の `sendDailyDigests`（`array_agg`・`INSERT … ON CONFLICT DO NOTHING RETURNING`）、第64章 6節の `upsertJobScheduler`（`DIGEST_CRON`・`DIGEST_TZ`）、第46章 4.3節の `Intl.DateTimeFormat('en-CA', { timeZone })`、第63章 8節の孤児の掃除。
+
+ヒント2（手順）:
+
+1. マイグレーション 006 で `digest_log`（`PRIMARY KEY (user_id, day)`）を作る
+2. `jobs/digest.ts` に、練習問題8の形で `sendDailyDigests(db, mailer, day, appUrl)` を書く。宛先は、メールアドレスを確かめた人だけにする（`email_verified_at IS NOT NULL`）
+3. 「今日」は `dayIn(DIGEST_TZ, new Date())` で、その地域の日付にする（UTC の 15:00 は日本では次の日）
+4. `jobs/sweep.ts`: ストレージの一覧のうち、表に無く、置いてから時間のたったものだけを消す（置いた直後で、まだ表に入っていないものを消さない）
+5. ワーカーの起動で、2つの仕事を `upsertJobScheduler` で決まった時刻に入れる
+
+ヒント3（骨組み）:
+
+```ts
+export function dayIn(timeZone: string, date: Date): string {
+  return new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(/* ? */);
+}
+
+// sendDailyDigests の SQL（練習問題8に、確かめた人だけを足したもの）
+`SELECT u.id AS user_id, u.email, array_agg(t.title ORDER BY t.id) AS titles
+   FROM tasks t JOIN users u ON u.id = t.owner_id
+  WHERE t.due_date = $1 AND t.status <> 'done' AND /* ? */
+  GROUP BY u.id, u.email
+  ORDER BY u.id`
+```
+
+**段階5（Pub/Sub）のヒント**:
+
+ヒント1（使うもの）: 第66章 練習問題8の `createSharedHub`（`publisher` と `subscriber` は別の接続）、3.2節の接続の表、第10部の `createUserHubs`（人ごとのハブ）。
+
+ヒント2（手順）:
+
+1. `lib/event-bus.ts` に、練習問題8の形で `createEventBus({ publisher, subscriber, channel, onMessage })` を書く。メッセージは `{ userId, type, data }` で、Zod で確かめる
+2. サービスの `publish(type, task)` を、ハブに直接ではなく `bus.publish(userId, type, task)` につなぐ
+3. `onMessage` で、その人のハブに配る（自分の台にも Redis から届くので、直接は配らない）
+4. SSE のイベントの `id` に、台ごとの頭を付ける（2台の番号がぶつからないように。3.5節の表の3行目）
+
+ヒント3（骨組み）:
+
+```ts
+const bus = createEventBus({
+  publisher: redis, // main の接続
+  subscriber, // 知らせを待つ専用の接続（createRedis で別に作る）
+  channel: `${config.queuePrefix}:events`,
+  onMessage: (m) => hubs.for(/* ? */).publish(m.type, m.data),
+});
+await bus.start();
+```
+
+**段階6・7のヒント**: 段階6は、第60章の `loadConfig`（必須の設定を全部、名前だけ）・`client-ip.ts`（`trust proxy`）・`/healthz`・`/readyz`、第65章 練習問題7の `createSpaApp`（`STATIC_DIR`）、第66章 練習問題6の `createHttpMetrics` を、それぞれ `src/` に持ってきてつなぐ作業です。`/metrics` の合言葉は `crypto.timingSafeEqual` で比べます（第4部 第22章）。段階7は、3.5節の表と4節のコマンドを見ながら進めます。
 
 ### 3.2 Redis の接続は役目ごとに分ける
 
@@ -329,6 +416,12 @@ s3        Up 13 seconds             127.0.0.1:9801->9800/tcp
 worker    Up 5 seconds              9490/tcp
 ```
 
+**なぜこの出力になるか**:
+
+- `db`・`redis` には compose の `healthcheck`、`app` には Dockerfile の `HEALTHCHECK` があるので、`(healthy)` が付きます。`--wait` は、これがそろうまで待ちました。`worker` は HTTP で待たないので、`healthcheck: disable: true` にしてあり、何も付きません
+- `worker` が 8 秒ほど遅れて起動したのは、`app` が healthy になるのを待ってから起動する（`depends_on` の `condition: service_healthy`）からです
+- `db`・`redis` の `PORTS` に `127.0.0.1:…->` が無いのは、Mac には開かず、compose の中のネットワークでだけ使うからです。`worker` の `9490/tcp` は、イメージに書いた番号が出ているだけで、外には開いていません
+
 | オプション | 意味 |
 | --- | --- |
 | `--build` | 起動の前にイメージを作り直す（コードを変えたら付ける） |
@@ -349,6 +442,13 @@ Cache-Control: public, max-age=31536000, immutable
 $ curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:9803/metrics
 401
 ```
+
+**なぜこの出力になるか**:
+
+- `/version` が `compose` なのは、`compose.yaml` が `APP_VERSION: compose` を渡しているからです（Render では `RENDER_GIT_COMMIT` のコミットになる）
+- `/readyz` は、データベース・Redis・ストレージの3つを確かめ、どれも 2 秒以内に答えたので `ready` です
+- `/` は `index.html` なので `no-cache`、`/assets/…` はハッシュ付きの名前なので 1 年です（第65章 6節）
+- `/metrics` は、`METRICS_TOKEN` が決めてあり、`Authorization: Bearer …` を付けていないので 401 です
 
 ブラウザで `http://127.0.0.1:9803` を開き、登録してみます。確認のメールは、app が列に入れ、**worker のコンテナ**が送ります。
 
