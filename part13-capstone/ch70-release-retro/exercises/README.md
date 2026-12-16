@@ -36,11 +36,46 @@
 | `appVersion(env)`        | `APP_VERSION` → `RENDER_GIT_COMMIT` → `'dev'` の順に、最初に書いてあるもの。空の文字は「書いていない」と同じ            |
 | `sameVersion(got, want)` | 2つともコミットの ID（`0-9a-f` だけで 7 文字以上）なら、短いほうが長いほうの頭であれば `true`。それ以外は完全に同じとき |
 
+例:
+
+| 呼び方                                                                   | 戻り値                                                                           |
+| ------------------------------------------------------------------------ | -------------------------------------------------------------------------------- |
+| `appVersion({ APP_VERSION: 'abc1234' })`                                 | `'abc1234'`                                                                      |
+| `appVersion({ APP_VERSION: '', RENDER_GIT_COMMIT: '0123456789abcdef' })` | `'0123456789abcdef'`（空の文字は飛ばす）                                         |
+| `appVersion({})`                                                         | `'dev'`                                                                          |
+| `sameVersion('abc1234', 'abc1234def567')`                                | `true`（短いほうが頭）                                                           |
+| `sameVersion('abc1234', 'abc1235')`                                      | `false`                                                                          |
+| `sameVersion('abc12', 'abc123456')`                                      | `false`（`abc12` は 5 文字なのでコミットの ID とみなさず、完全に同じかで比べる） |
+| `sameVersion('compose', 'compose')`                                      | `true`                                                                           |
+
 ```sh
 $ node --test app-version.test.ts      # 書く前は 3 個が失敗
 ```
 
-ヒント: `??` は `undefined` と `null` しか飛ばしません。`''` を先に `undefined` にする小さな関数を作ると、`??` でつなげます。コミットの ID かどうかは、正規表現 `/^[0-9a-f]{7,}$/` の `test` で調べます。
+ヒント1（使うもの）: `??`（`undefined` と `null` だけを飛ばす。`''` は飛ばさない）、正規表現 `/^[0-9a-f]{7,}$/` の `test`、`startsWith`。
+
+ヒント2（手順）:
+
+1. `''` なら `undefined` にする小さな関数 `given(v)` を作る
+2. `appVersion`: `given(APP_VERSION) ?? given(RENDER_GIT_COMMIT) ?? 'dev'`
+3. `sameVersion`: 2つともコミットの ID の形なら、どちらかがもう片方の頭か。そうでなければ `===`
+
+ヒント3（骨組み）:
+
+```ts
+const given = (v: string | undefined): string | undefined => (v === undefined || v === '' ? undefined : v);
+
+export function appVersion(env: Record<string, string | undefined>): string {
+  return; /* ? */
+}
+
+const COMMIT = /^[0-9a-f]{7,}$/;
+
+export function sameVersion(got: string, want: string): boolean {
+  if (COMMIT.test(got) && COMMIT.test(want)) return; /* ? */
+  return got === want;
+}
+```
 
 ### 問題2 CI の穴を埋める
 
@@ -57,6 +92,43 @@ $ node --test ci.test.ts               # 書く前は 3 個が失敗
 
 テストは、YAML として読んで形を確かめるだけです（本文 4.2節の `show-jobs.ts` と同じ考え方）。インデントがずれると、テストの最初で例外になります。
 
+ヒント1（使うもの）: 本文 4.1節の `ci.yml`（`api` のジョブが見本）、`defaults.run.working-directory`、`actions/setup-node` の `cache-dependency-path`、`needs`（第11部 第59章）。
+
+ヒント2（手順）:
+
+1. `api` のジョブを見て、同じ形の場所を `web` のジョブで探す
+2. `web` に `defaults: run: working-directory: web` を書く（`run` が全部 `web/` で動く）
+3. `setup-node` の `cache-dependency-path` を `web/package-lock.json` にする（`working-directory` は `uses` には効かないので、パスは `web/` から書く）
+4. `web` の手順の最後に、3つの `- run:` を足す（`npm ci --ignore-scripts`・`npm run check`・`npm audit …`）
+5. `e2e` に `needs: [api, web]`
+6. `node show-jobs.ts ci.yml`（本文 4.2節）で、`e2e` が `[api, web]` を待つことを確かめる
+
+ヒント3（骨組み）:
+
+```yaml
+web:
+  runs-on: ubuntu-latest
+  timeout-minutes: 10
+  defaults:
+    run:
+      working-directory: # ?
+  steps:
+    - uses: actions/checkout@v5
+    - uses: actions/setup-node@v5
+      with:
+        node-version: 24
+        cache: npm
+        cache-dependency-path: # ?
+    - run: npm ci --ignore-scripts
+    - run: # ?
+    - run: # ?
+
+e2e:
+  needs: # ?
+```
+
+（`actions/…` の版や、ほかの行は、問題のファイルに書いてあるものをそのまま使います。）
+
 ### 問題3 render.yaml に、入れ忘れた環境変数が無いか
 
 [missing-env.ts](missing-env.ts) に、2つの関数を書いてください（本文 5.1節）。`blueprint` は、`render.yaml` を `yaml` の `parse` で読んだものです。
@@ -64,11 +136,54 @@ $ node --test ci.test.ts               # 書く前は 3 個が失敗
 - `envKeysOf(blueprint, serviceName)`: そのサービスの `envVars` の `key` と、`fromGroup` で挙げたグループの `envVars` の `key` を、重なりなしでアルファベット順に。サービスやグループが無ければ、その名前を入れた文で `Error` を投げる
 - `missingEnv(blueprint, serviceName, required)`: `required` のうち、そのサービスに渡らないもの（`required` の順）
 
+例（`blueprint` が次の形のとき）:
+
+```ts
+const blueprint = {
+  envVarGroups: [{ name: 'shared', envVars: [{ key: 'SESSION_SECRET' }, { key: 'NODE_ENV' }] }],
+  services: [{ name: 'app', envVars: [{ fromGroup: 'shared' }, { key: 'DATABASE_URL' }, { key: 'NODE_ENV' }] }],
+};
+```
+
+| 呼び方                                                                                                       | 戻り値                                                                            |
+| ------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------- |
+| `envKeysOf(blueprint, 'app')`                                                                                | `['DATABASE_URL', 'NODE_ENV', 'SESSION_SECRET']`（`NODE_ENV` は2回出てくるが1つ） |
+| `missingEnv(blueprint, 'app', ['NODE_ENV', 'SESSION_SECRET', 'DATABASE_URL', 'REDIS_URL', 'METRICS_TOKEN'])` | `['REDIS_URL', 'METRICS_TOKEN']`                                                  |
+| `envKeysOf(blueprint, 'worker')`                                                                             | `Error`: `サービス worker が render.yaml にありません`                            |
+
 ```sh
 $ node --test missing-env.test.ts      # 書く前は 4 個が失敗
 ```
 
-ヒント: ファイルの中の `Blueprint`（Zod のスキーマ）で、まず確かめます。`envVars` の1つは `{ key }` か `{ fromGroup }` のどちらかの形なので、`'key' in v` で絞り込みます（第7部 第36章 1節）。重なりを消すには `Set` を使います。
+ヒント1（使うもの）: ファイルの中の `Blueprint`（Zod）の `parse`、`find`、`'key' in v`（どちらの形かの絞り込み。第7部 第36章 1節）、`Set`、`toSorted`、`filter`。
+
+ヒント2（手順）:
+
+1. `Blueprint.parse(blueprint)` で確かめてから、`services` からそのサービスを `find` する。無ければ `Error`
+2. `envVars` を1つずつ見て、`'key' in v` なら `Set` に足す。違えば（`fromGroup`）、そのグループを探し（無ければ `Error`）、中の `key` を全部足す
+3. `[...keys].toSorted()` を返す
+4. `missingEnv`: `envKeysOf` の結果を `Set` にして、`required.filter((name) => !keys.has(name))`
+
+ヒント3（骨組み）:
+
+```ts
+export function envKeysOf(blueprint: unknown, serviceName: string): string[] {
+  const { envVarGroups, services } = Blueprint.parse(blueprint);
+  const service = services.find((s) => s.name === serviceName);
+  if (service === undefined) throw new Error(`サービス ${serviceName} が render.yaml にありません`);
+  const keys = new Set<string>();
+  for (const v of service.envVars) {
+    if ('key' in v) {
+      /* ? */
+      continue;
+    }
+    const group = envVarGroups.find((g) => g.name === v.fromGroup);
+    if (group === undefined) throw new Error(`グループ ${v.fromGroup} が render.yaml にありません`);
+    /* ? グループの key を全部足す */
+  }
+  return [...keys].toSorted();
+}
+```
 
 ### 問題4 考えて答える
 
@@ -97,7 +212,38 @@ $ node --test smoke.test.ts            # 書く前は 4 個が失敗
 $ node smoke.ts http://127.0.0.1:9913  # compose.prod.yaml を動かしているとき
 ```
 
-ヒント: 待つときの形は、本文 5.2節でコピーした `scripts/wait-for-version.ts` の `ask` と同じです（`fetch` に `AbortSignal.timeout(5000)`、`try` / `catch`）。JSON の形は、`JSON.parse` してから Zod の `safeParse` で確かめます（`z.object({ status: z.literal('ready') })`）。
+ヒント1（使うもの）: 本文 5.2節の `scripts/wait-for-version.ts` の `ask`（`fetch` に `AbortSignal.timeout(5000)`、`try` / `catch`、`err.name === 'TimeoutError'`）、`JSON.parse` と Zod の `safeParse`、`res.headers.get('content-type')`、`URL.canParse`、`replace(/\/+$/, '')`（最後の `/` を取る）。
+
+ヒント2（手順）:
+
+1. `CHECKS` を `{ path, ok(res, body) }` の配列にする。`ok` は、合っていれば `null`、違えば理由の文を返す
+2. 1つを確かめる `checkOne(base, check)`: `fetch` して `check.ok(res, await res.text())`。例外なら、時間切れか、つながらないかの文を返す
+3. `main`: 引数を確かめ（違えば 2）、`CHECKS` を順に回して `[OK]`・`[NG]` を出し、失敗を数える
+4. 最後の行を出して、0 か 1 を返す
+
+ヒント3（骨組み）:
+
+```ts
+const statusIs = (res: Response, want: number) => (res.status === want ? null : `${res.status}（${want} のはず）`);
+
+export const CHECKS: { path: string; ok: (res: Response, body: string) => string | null }[] = [
+  { path: '/healthz', ok: (res) => statusIs(res, 200) },
+  {
+    path: '/readyz',
+    ok: (res, body) => statusIs(res, 200) ?? (/* ? Ready.safeParse(…) */ ? null : 'status が ready ではありません'),
+  },
+  /* ? /version・/・/api/auth/me */
+];
+
+async function checkOne(base: string, check: (typeof CHECKS)[number]): Promise<string | null> {
+  try {
+    const res = await fetch(base + check.path, { signal: AbortSignal.timeout(5000), redirect: 'manual' });
+    return check.ok(res, await res.text());
+  } catch (err) {
+    return /* ? 時間切れなら '5 秒たっても応答がありません'、ほかは 'つながりません' */;
+  }
+}
+```
 
 ### 問題6 compose のファイルどうしのポートのぶつかり
 
@@ -106,11 +252,62 @@ $ node smoke.ts http://127.0.0.1:9913  # compose.prod.yaml を動かしている
 - `publishedPorts(file, text)`: compose のファイル（YAML の文字）から、Mac に出しているポートを、書いてある順に。`'IP:Mac:コンテナ'` と `'Mac:コンテナ'`（IP は `'0.0.0.0'`）を読み、コンテナの番号だけのもの（`9229` や `'9229'`）は入れない
 - `portConflicts(list)`: Mac の番号が同じで、IP が同じか、どちらかが `'0.0.0.0'` のもの。`{ hostPort, users }`（`users` は `'ファイル サービス'`）を、番号の小さい順に
 
+例:
+
+```yaml
+# compose.yaml
+services:
+  db:
+    ports: ['127.0.0.1:5434:5432']
+  app:
+    ports: ['9900:9900', 9229]
+```
+
+```yaml
+# compose.prod.yaml
+services:
+  app:
+    ports: ['127.0.0.1:9900:9900']
+  db:
+    ports: ['127.0.0.2:5434:5432']
+```
+
+| 呼び方                                        | 戻り値                                                                                                                                                                                                                   |
+| --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `publishedPorts('compose.yaml', 1つ目の文字)` | `[{ file: 'compose.yaml', service: 'db', host: '127.0.0.1', hostPort: 5434, containerPort: 5432 }, { file: 'compose.yaml', service: 'app', host: '0.0.0.0', hostPort: 9900, containerPort: 9900 }]`（`9229` は入れない） |
+| `portConflicts(両方をつないだ配列)`           | `[{ hostPort: 9900, users: ['compose.yaml app', 'compose.prod.yaml app'] }]`                                                                                                                                             |
+
+9900 は片方が `0.0.0.0` なのでぶつかり、5434 は `127.0.0.1` と `127.0.0.2` で IP が違うのでぶつかりません。
+
 ```sh
 $ node --test compose-ports.test.ts    # 書く前は 3 個が失敗
 ```
 
-ヒント: `'127.0.0.1:9913:9900'.split(':')` は3つ、`'5434:5432'` は2つに分かれます。番号ごとにまとめるのは `Map.groupBy`（第69章 4.3節）です。`127.0.0.1` と `127.0.0.2` は別の IP なので、同じ番号でもぶつかりません。
+ヒント1（使うもの）: `yaml` の `parse` とファイルの中の `ComposeFile`（Zod）、`Object.entries`、`typeof port === 'number'`、`split(':')`、`Map.groupBy`（第69章 4.3節）、`some`・`filter`・`toSorted`。
+
+ヒント2（手順）:
+
+1. `publishedPorts`: サービスごとの `ports` を見て、数なら飛ばす。文字なら `:` で分け、3つなら `[IP, Mac, コンテナ]`、2つなら `['0.0.0.0', Mac, コンテナ]`
+2. 「ぶつかる」の関数を作る: Mac の番号が同じで、IP が同じか、どちらかが `'0.0.0.0'`
+3. `portConflicts`: Mac の番号で `Map.groupBy` し、それぞれの中で「ほかのどれかとぶつかるもの」だけを残して `'ファイル サービス'` にする
+4. 1つ以上残った番号だけを、番号の小さい順に返す
+
+ヒント3（骨組み）:
+
+```ts
+const clash = (a: Published, b: Published) =>
+  a.hostPort === b.hostPort && (/* ? */);
+
+export function portConflicts(list: Published[]): { hostPort: number; users: string[] }[] {
+  const byPort = Map.groupBy(list, (p) => p.hostPort);
+  const out: { hostPort: number; users: string[] }[] = [];
+  for (const [hostPort, same] of byPort) {
+    const users = same.filter((p) => same.some((q) => q !== p && clash(p, q))).map((p) => /* ? */);
+    if (users.length > 0) out.push({ hostPort, users });
+  }
+  return out.toSorted(/* ? */);
+}
+```
 
 ## 発展
 
@@ -128,7 +325,42 @@ $ node --test check-links.test.ts      # 書く前は 3 個が失敗
 $ node check-links.ts ~/dev/room-booking
 ```
 
-ヒント: ファイルが有るかは、`fs/promises` の `access` が失敗するか（`then` の2つ目の関数）で分かります。`%XX` を戻す `decodeURIComponent` は、読めない書き方で例外を投げるので、`try` / `catch` で包みます。行の番号は、`text.split('\n').entries()` の番号 + 1 です。
+ヒント1（使うもの）: 本文 7.2節の `list-links.ts`（`readdir(root, { recursive: true })`・リンクの正規表現・`matchAll`）、`access(パス).then(() => true, () => false)`（有るか）、`decodeURIComponent`（読めない書き方で例外を投げるので `try` / `catch`）、`split('\n').entries()`、`path.resolve(root, path.dirname(rel), 行き先)`。
+
+ヒント2（手順）:
+
+1. `readdir` で全部の名前を取り、`.md` で終わり、`node_modules` と `.` で始まるフォルダの中でないものだけを、名前の順に残す
+2. ファイルごとに1行ずつ見る。` ``` ` で始まる行が来るたびに「コードの中か」を切り替え、中なら飛ばす
+3. 行から `` `…` `` を消してから、リンクを `matchAll` で探す
+4. `http:` などで始まる行き先は飛ばす。`#` から後ろを取り、`decodeURIComponent` で戻す
+5. そのファイルのフォルダから見て、行き先が無ければ `{ file, line, target }` を足す
+6. `main`: 引数とフォルダを確かめ（違えば 2）、1つずつ出して、最後の行と 0 か 1
+
+ヒント3（骨組み）:
+
+````ts
+let inCode = false;
+for (const [i, line] of text.split('\n').entries()) {
+  if (line.trimStart().startsWith('```')) {
+    inCode = !inCode;
+    continue;
+  }
+  if (inCode) continue;
+  for (const m of line.replaceAll(/`[^`]*`/g, '').matchAll(LINK)) {
+    const target = m[1] ?? '';
+    if (SKIP.test(target)) continue;
+    const bare = target.split('#')[0] ?? '';
+    let decoded = bare;
+    try {
+      decoded = /* ? */;
+    } catch {
+      // 読めなければ、そのまま使う
+    }
+    if (!(await exists(/* ? このファイルのフォルダから見た行き先 */)))
+      out.push({ file: rel.split(path.sep).join('/'), line: i + 1, target });
+  }
+}
+````
 
 ### 問題8 マイグレーションが「足すだけ」か調べる
 
@@ -146,8 +378,66 @@ $ node check-links.ts ~/dev/room-booking
 - `--` のコメントと `'…'` の中（`''` は `'` 1つ）は見ない。`;` で区切るときも
 - アプリの `migrations/` の 001〜004 は、どれも問題なし
 
+例:
+
+```sql
+-- DROP TABLE は使わない
+ALTER TABLE rooms ADD COLUMN note text;
+INSERT INTO t VALUES ('a; DROP TABLE x');
+ALTER TABLE rooms
+  RENAME COLUMN name TO title;
+ALTER TABLE rooms ADD COLUMN floor int NOT NULL;
+ALTER TABLE rooms ADD COLUMN size int NOT NULL DEFAULT 0;
+```
+
+`checkMigration` は `[{ line: 4, reason: '名前を変えている' }, { line: 6, reason: 'NOT NULL の列を DEFAULT 無しで足している' }]` を返します。
+
+| 行   | 結果      | なぜ                                         |
+| ---- | --------- | -------------------------------------------- |
+| 1    | 何も無し  | コメントの中の `DROP TABLE` は見ない         |
+| 3    | 何も無し  | `'…'` の中の `;` と `DROP TABLE` は見ない    |
+| 4〜5 | `line: 4` | 1つの文が2行にまたがる。文の始まりの行を返す |
+| 6    | `line: 6` | `NOT NULL` があり、`DEFAULT` が無い          |
+| 7    | 何も無し  | `DEFAULT 0` があるので、今ある行にも値が入る |
+
 ```sh
 $ node --test additive-migration.test.ts   # 書く前は 4 個が失敗
 ```
 
-ヒント: いきなり正規表現で探すと、コメントや文字の中の `DROP TABLE` や `;` に当たってしまいます。先に「コメントと文字の中を空白に置き換えた SQL」を、1文字ずつ見て作ります（今いるのが「ふつう」「コメント」「文字」のどこかを、変数に覚えておく）。改行は残すと、行の番号が変わりません。後は `;` で分けて、それぞれに正規表現（`i` を付けて、空白は `\s+`）を当てます。
+ヒント1（使うもの）: 1文字ずつ見るループ（`for (let i = 0; i < sql.length; i++)`）と、状態を覚える変数（`'code' | 'comment' | 'string'`）、`split(';')`、正規表現の `i`・`\s+`・`\b`（第3部 第11章 10節）、`trimStart`。
+
+ヒント2（手順）:
+
+1. 「コメントと文字の中を空白に置き換えた SQL」を作る（`blankOut`）。`--` でコメントに入り、改行で出る。`'` で文字に入り、`'` で出る。文字の中の `''` は2文字とも空白にして、文字のまま進む。改行は残す（行の番号が変わらない）
+2. 置き換えた SQL を `;` で分ける。今の文が全体の何文字目から始まるか（`offset`）を数えておく
+3. 文ごとに、頭の空白を飛ばした位置までの `\n` の数 + 1 が、文の始まりの行
+4. 表の書き方ごとに正規表現を当て、当たったら `{ line, reason }` を足す（`ADD COLUMN … NOT NULL` は「同じ文に `DEFAULT` が無い」も見る）
+
+ヒント3（骨組み）:
+
+```ts
+function blankOut(sql: string): string {
+  let out = '';
+  let state: 'code' | 'comment' | 'string' = 'code';
+  for (let i = 0; i < sql.length; i++) {
+    const ch = sql[i] ?? '';
+    if (state === 'code') {
+      if (ch === '-' && sql[i + 1] === '-') state = 'comment';
+      else if (ch === "'") state = 'string';
+      out += state === 'code' ? ch : ' ';
+    } else if (state === 'comment') {
+      if (ch === '\n') state = /* ? */;
+      out += ch === '\n' ? '\n' : ' ';
+    } else {
+      if (ch === "'" && sql[i + 1] === "'") {
+        out += '  ';
+        i++;
+      } else {
+        if (ch === "'") state = /* ? */;
+        out += ch === '\n' ? '\n' : ' ';
+      }
+    }
+  }
+  return out;
+}
+```

@@ -83,6 +83,7 @@ $ (cd web &amp;&amp; npm test)              # 画面の 24 個</pre>
 <p>執筆の環境（x86_64 の Linux）では、キャッシュの無い初めてのビルドに約 1 分 13 秒かかりました。2回目からは、変えたところより後の段階だけを作り直すので、ずっと速くなります。Apple Silicon の Mac では、イメージは arm64 で作られます（第61章 8節）。</p>
 <p>イメージだけを動かすと、本番（<code>NODE_ENV=production</code>）で必須の設定が無いので、すぐに止まります。足りないものの名前を、全部まとめて出すように作ってあるのでした（第60章 2節）。</p>
 <div class="sim" data-sim="te-s2-2-2"></div>
+<details class="why"><summary>なぜこの出力になるか</summary><div class="inner"><ul><li>イメージの中は <code>NODE_ENV=production</code> なので、<code>loadConfig</code> が本番で必須の4つを確かめ、どれも無いので、全部の名前を1行に並べて止まりました（<code>level: 60</code> は pino の fatal）</li><li>値そのものはエラーに書かず、名前だけを出します（第5部 第26章）。終了コード 1 なので、PaaS は「起動に失敗した」と分かります</li></ul></div></details>
 <h2 id="s3" data-toc="3. 本番と同じ形を手元で動かす">3. 本番と同じ形を手元で動かす</h2>
 <h3 id="s3-1">3.1 手を動かす: <code>compose.prod.yaml</code></h3>
 <p>本番では、API と画面（<code>app</code>）・ワーカー（<code>worker</code>）・PostgreSQL・Redis・メールの送信サービスが、別々に動きます。これと同じ形を、手元のコンテナで動かすファイルを書きます。開発の <code>compose.yaml</code>（PostgreSQL と Redis だけ）とは別のファイルにして、<code>-f</code> で選びます。</p>
@@ -133,6 +134,7 @@ for (const [name, job] of Object.entries(jobs)) {
   console.log(`${name}: 手順 ${job.steps.length} 個、待つもの [${needs.join(&#x27;, &#x27;)}]`);
 }</pre>
 <div class="sim" data-sim="te-s4-2-1"></div>
+<details class="why"><summary>なぜこの出力になるか</summary><div class="inner"><ul><li><code>api</code> と <code>web</code> には <code>needs</code> が無いので、<code>[]</code>（何も待たずに、同時に始まる）です</li><li><code>e2e</code> は <code>needs: [api, web]</code> なので、2つが成功してから始まります。1つの文字（<code>needs: api</code>）で書いても、<code>typeof job.needs === &#x27;string&#x27;</code> の所で配列にそろえるので、同じ形で出ます</li></ul></div></details>
 <div class="tbl"><table><tr><th>書き方</th><th>意味</th></tr><tr><td><code>parse(文字)</code>（<code>yaml</code>）</td><td>YAML を JavaScript の値にする（第11部 第59章）。返す型は <code>any</code> なので、Zod で確かめてから使う</td></tr><tr><td><code>z.record(z.string(), …)</code></td><td>キーが自由な名前のオブジェクト（ジョブの名前は自分で決める）</td></tr><tr><td><code>Object.entries</code></td><td><code>[キー, 値]</code> の配列。YAML に書いた順に回る</td></tr></table></div>
 <p>インデントを1つ間違えると、<code>parse</code> が例外を投げるか、Zod の確かめで止まります。GitHub に送る前に、ここで見つけられます。</p>
 <h2 id="s5" data-toc="5. デプロイ">5. デプロイ</h2>
@@ -154,6 +156,7 @@ $ cp ~/dev/part13/project-room-booking/solutions/scripts/wait-for-version.ts scr
 <p><code>deploy.yml</code> は、待つ版に <code>$GITHUB_SHA</code>（40 文字のコミットの ID）を渡します。<code>Dockerfile</code> を <code>--build-arg</code> 無しでビルドする Render では、<code>/version</code> は <code>RENDER_GIT_COMMIT</code>（これも 40 文字）になるので、そのまま比べられます。片方だけを <code>--short</code> の 7 文字にすると、同じコミットでも「違う」と判定してしまいます。頭が同じなら同じとみなす比べ方は、練習問題1で書きます。</p>
 <div class="fig stepper" id="release-fig">
   <div class="fig-title"><span>main に入ってから、新しい版に客が回るまで</span><span class="steps"></span></div>
+  <details class="lab-guide"><summary>使い方と、表示の読み方</summary><div class="inner"><p><b>使い方</b>: 上の「全体」「1」「2」…のボタンで、その手順まで進めた図を出します。「▶ 順に再生」を押すと、1 から順に約 2 秒ずつ進みます。</p><p><b>表示の読み方</b>: 横に並ぶ帯の1本1本が、登場するもの（見出しに名前）です。帯の中の札は、そのものがしたことで、左から右へ順に起きます。数字のボタンを押すと、その手順までに起きた札だけが濃く出て、まだ起きていない札は薄くなります。図の下の文が、その手順の説明です。「全体」では、全部の札と、図全体の説明が出ます。</p><p><b>試してほしい例</b>: 「4」を押すと、新しい版が /readyz で 200 を返すまでは、客がまだ古い版にいることが分かります（「古い版」の帯の札が濃いまま）。「6」まで進めると、ワークフローが成功になるのは /version が $GITHUB_SHA と同じになった後で、デプロイフックに POST した時（手順 2）ではないことが分かります。</p></div></details>
   <div class="lanes">
     <div class="lane"><div class="lane-h">GitHub Actions（deploy.yml）</div>
       <span class="ev c" data-s="1">check: npm run check・docker build</span>
@@ -193,6 +196,7 @@ $ cp ~/dev/part13/project-room-booking/solutions/scripts/wait-for-version.ts scr
 <div class="tbl"><table><tr><th>見出し</th><th>書くこと</th></tr><tr><td>1. 置き場所の一覧</td><td>本番の何が、手元の <code>compose.prod.yaml</code> のどれにあたるか</td></tr><tr><td>2. デプロイする</td><td>ふだんは何もしない。<code>deploy.yml</code> の流れと、終わったことの確かめ方</td></tr><tr><td>3. 戻す</td><td>前の版に戻す手順。マイグレーションは戻さない理由</td></tr><tr><td>4. 管理者を足す・外す</td><td><code>grant-admin.ts</code> と <code>--revoke</code></td></tr><tr><td>5. 困ったとき</td><td>症状ごとに、まず見るところ（<code>/readyz</code>・<code>errorId</code>・<code>/metrics</code>・<code>reminder_log</code>）</td></tr><tr><td>6. 定期的にすること</td><td>Dependabot・<code>npm audit</code>・請求・鍵の取り替え</td></tr></table></div>
 <p>書いたコマンドは、<code>compose.prod.yaml</code> で一度ためします。ためしていない手順は、いざというときに動きません。</p>
 <div class="sim" data-sim="te-s6-1-1"></div>
+<details class="why"><summary>なぜこの出力になるか</summary><div class="inner"><ul><li><code>grant-admin</code> はコンテナの中で別のプロセスとして動くので、2回とも「変えた」と出ます（2回目は <code>--revoke</code> で <code>member</code> に戻した）</li><li><code>/healthz</code> が 4 なのは、Dockerfile の <code>HEALTHCHECK</code> が 10 秒ごとに聞いているからです（数は、起動してからの時間で変わる）。<code>/readyz</code> と <code>/version</code> は、それまでに <code>curl</code> などで聞いた回数です</li><li><code>route</code> は、URL ではなくルートの形です（第66章 3.3節）</li></ul></div></details>
 <p><code>/metrics</code> の合言葉は、<code>compose.prod.yaml</code> に書いた開発用の仮の値です。本番の値（Render が作ったもの）は、runbook にも書きません。</p>
 <h3 id="s6-2">6.2 戻せるようにする: マイグレーションは「足すだけ」</h3>
 <p>Render は、新しい版に客を回す<strong>前に</strong>マイグレーションを動かします。その間も、前の版のコードが動いています。新しい版で困って前の版に戻すときも、データベースは新しいままです。つまり、<strong>新しいマイグレーションの後のデータベースでも、前の版のコードが動く</strong>必要があります。</p>
@@ -282,8 +286,23 @@ $ git commit -m &quot;第70章 公開と振り返り（Dockerfile・compose.prod
 <div class="meta">本文 2.2・5.2 ／ 使うファイル: <a href="#f-exercises-app-version-ts">app-version.ts</a>、<a href="#f-exercises-app-version-test-ts">app-version.test.ts</a></div>
 <p><a href="#f-exercises-app-version-ts">app-version.ts</a> に、2つの関数を書いてください（本文 2.2節・5.2節）。</p>
 <div class="tbl"><table><tr><th>関数</th><th>返すもの</th></tr><tr><td><code>appVersion(env)</code></td><td><code>APP_VERSION</code> → <code>RENDER_GIT_COMMIT</code> → <code>&#x27;dev&#x27;</code> の順に、最初に書いてあるもの。空の文字は「書いていない」と同じ</td></tr><tr><td><code>sameVersion(got, want)</code></td><td>2つともコミットの ID（<code>0-9a-f</code> だけで 7 文字以上）なら、短いほうが長いほうの頭であれば <code>true</code>。それ以外は完全に同じとき</td></tr></table></div>
+<p>例:</p>
+<div class="tbl"><table><tr><th>呼び方</th><th>戻り値</th></tr><tr><td><code>appVersion({ APP_VERSION: &#x27;abc1234&#x27; })</code></td><td><code>&#x27;abc1234&#x27;</code></td></tr><tr><td><code>appVersion({ APP_VERSION: &#x27;&#x27;, RENDER_GIT_COMMIT: &#x27;0123456789abcdef&#x27; })</code></td><td><code>&#x27;0123456789abcdef&#x27;</code>（空の文字は飛ばす）</td></tr><tr><td><code>appVersion({})</code></td><td><code>&#x27;dev&#x27;</code></td></tr><tr><td><code>sameVersion(&#x27;abc1234&#x27;, &#x27;abc1234def567&#x27;)</code></td><td><code>true</code>（短いほうが頭）</td></tr><tr><td><code>sameVersion(&#x27;abc1234&#x27;, &#x27;abc1235&#x27;)</code></td><td><code>false</code></td></tr><tr><td><code>sameVersion(&#x27;abc12&#x27;, &#x27;abc123456&#x27;)</code></td><td><code>false</code>（<code>abc12</code> は 5 文字なのでコミットの ID とみなさず、完全に同じかで比べる）</td></tr><tr><td><code>sameVersion(&#x27;compose&#x27;, &#x27;compose&#x27;)</code></td><td><code>true</code></td></tr></table></div>
 <pre class="code sh">$ node --test app-version.test.ts      # 書く前は 3 個が失敗</pre>
-<details class="hint"><summary>ヒント</summary><div class="inner"><p><code>??</code> は <code>undefined</code> と <code>null</code> しか飛ばしません。<code>&#x27;&#x27;</code> を先に <code>undefined</code> にする小さな関数を作ると、<code>??</code> でつなげます。コミットの ID かどうかは、正規表現 <code>/^[0-9a-f]{7,}$/</code> の <code>test</code> で調べます。</p></div></details>
+<details class="hint"><summary>ヒント1（使うもの）</summary><div class="inner"><p><code>??</code>（<code>undefined</code> と <code>null</code> だけを飛ばす。<code>&#x27;&#x27;</code> は飛ばさない）、正規表現 <code>/^[0-9a-f]{7,}$/</code> の <code>test</code>、<code>startsWith</code>。</p></div></details>
+<details class="hint"><summary>ヒント2（手順）</summary><div class="inner"><ol><li><code>&#x27;&#x27;</code> なら <code>undefined</code> にする小さな関数 <code>given(v)</code> を作る</li><li><code>appVersion</code>: <code>given(APP_VERSION) ?? given(RENDER_GIT_COMMIT) ?? &#x27;dev&#x27;</code></li><li><code>sameVersion</code>: 2つともコミットの ID の形なら、どちらかがもう片方の頭か。そうでなければ <code>===</code></li></ol></div></details>
+<details class="hint"><summary>ヒント3（骨組み）</summary><div class="inner"><pre class="code js" data-cap="TypeScript">const given = (v: string | undefined): string | undefined =&gt; (v === undefined || v === &#x27;&#x27; ? undefined : v);
+
+export function appVersion(env: Record&lt;string, string | undefined&gt;): string {
+  return; /* ? */
+}
+
+const COMMIT = /^[0-9a-f]{7,}$/;
+
+export function sameVersion(got: string, want: string): boolean {
+  if (COMMIT.test(got) &amp;&amp; COMMIT.test(want)) return; /* ? */
+  return got === want;
+}</pre></div></details>
 <details class="ans"><summary>解答を見る</summary><div class="inner">
 <pre class="code js" data-cap="TypeScript">const given = (v: string | undefined): string | undefined =&gt; (v === undefined || v === &#x27;&#x27; ? undefined : v);
 
@@ -331,6 +350,28 @@ export function sameVersion(got: string, want: string): boolean {
 <ul><li><code>web</code> のジョブの <code>run</code> を、全部 <code>web/</code> の中で動かす</li><li><code>web</code> のキャッシュのキーを、<code>web/package-lock.json</code> にする</li><li><code>web</code> の手順に、<code>npm ci --ignore-scripts</code>・<code>npm run check</code>・<code>npm audit --omit=dev --audit-level=high</code> の3つの <code>run</code></li><li><code>e2e</code> は、<code>api</code> と <code>web</code> の両方が通ってから動く</li></ul>
 <pre class="code sh">$ node --test ci.test.ts               # 書く前は 3 個が失敗</pre>
 <p>テストは、YAML として読んで形を確かめるだけです（本文 4.2節の <code>show-jobs.ts</code> と同じ考え方）。インデントがずれると、テストの最初で例外になります。</p>
+<details class="hint"><summary>ヒント1（使うもの）</summary><div class="inner"><p>本文 4.1節の <code>ci.yml</code>（<code>api</code> のジョブが見本）、<code>defaults.run.working-directory</code>、<code>actions/setup-node</code> の <code>cache-dependency-path</code>、<code>needs</code>（第11部 第59章）。</p></div></details>
+<details class="hint"><summary>ヒント2（手順）</summary><div class="inner"><ol><li><code>api</code> のジョブを見て、同じ形の場所を <code>web</code> のジョブで探す</li><li><code>web</code> に <code>defaults: run: working-directory: web</code> を書く（<code>run</code> が全部 <code>web/</code> で動く）</li><li><code>setup-node</code> の <code>cache-dependency-path</code> を <code>web/package-lock.json</code> にする（<code>working-directory</code> は <code>uses</code> には効かないので、パスは <code>web/</code> から書く）</li><li><code>web</code> の手順の最後に、3つの <code>- run:</code> を足す（<code>npm ci --ignore-scripts</code>・<code>npm run check</code>・<code>npm audit …</code>）</li><li><code>e2e</code> に <code>needs: [api, web]</code></li><li><code>node show-jobs.ts ci.yml</code>（本文 4.2節）で、<code>e2e</code> が <code>[api, web]</code> を待つことを確かめる</li></ol></div></details>
+<details class="hint"><summary>ヒント3（骨組み）</summary><div class="inner"><pre class="code sh-file" data-cap="yaml">web:
+  runs-on: ubuntu-latest
+  timeout-minutes: 10
+  defaults:
+    run:
+      working-directory: # ?
+  steps:
+    - uses: actions/checkout@v5
+    - uses: actions/setup-node@v5
+      with:
+        node-version: 24
+        cache: npm
+        cache-dependency-path: # ?
+    - run: npm ci --ignore-scripts
+    - run: # ?
+    - run: # ?
+
+e2e:
+  needs: # ?</pre></div></details>
+<p>（<code>actions/…</code> の版や、ほかの行は、問題のファイルに書いてあるものをそのまま使います。）</p>
 <details class="ans"><summary>解答を見る</summary><div class="inner">
 <pre class="code sh-file" data-cap="yaml">web:
   runs-on: ubuntu-latest
@@ -489,8 +530,31 @@ jobs:
 <div class="meta">本文 5.1 ／ 使うファイル: <a href="#f-exercises-missing-env-ts">missing-env.ts</a>、<a href="#f-exercises-missing-env-test-ts">missing-env.test.ts</a></div>
 <p><a href="#f-exercises-missing-env-ts">missing-env.ts</a> に、2つの関数を書いてください（本文 5.1節）。<code>blueprint</code> は、<code>render.yaml</code> を <code>yaml</code> の <code>parse</code> で読んだものです。</p>
 <ul><li><code>envKeysOf(blueprint, serviceName)</code>: そのサービスの <code>envVars</code> の <code>key</code> と、<code>fromGroup</code> で挙げたグループの <code>envVars</code> の <code>key</code> を、重なりなしでアルファベット順に。サービスやグループが無ければ、その名前を入れた文で <code>Error</code> を投げる</li><li><code>missingEnv(blueprint, serviceName, required)</code>: <code>required</code> のうち、そのサービスに渡らないもの（<code>required</code> の順）</li></ul>
+<p>例（<code>blueprint</code> が次の形のとき）:</p>
+<pre class="code js" data-cap="TypeScript">const blueprint = {
+  envVarGroups: [{ name: &#x27;shared&#x27;, envVars: [{ key: &#x27;SESSION_SECRET&#x27; }, { key: &#x27;NODE_ENV&#x27; }] }],
+  services: [{ name: &#x27;app&#x27;, envVars: [{ fromGroup: &#x27;shared&#x27; }, { key: &#x27;DATABASE_URL&#x27; }, { key: &#x27;NODE_ENV&#x27; }] }],
+};</pre>
+<div class="tbl"><table><tr><th>呼び方</th><th>戻り値</th></tr><tr><td><code>envKeysOf(blueprint, &#x27;app&#x27;)</code></td><td><code>[&#x27;DATABASE_URL&#x27;, &#x27;NODE_ENV&#x27;, &#x27;SESSION_SECRET&#x27;]</code>（<code>NODE_ENV</code> は2回出てくるが1つ）</td></tr><tr><td><code>missingEnv(blueprint, &#x27;app&#x27;, [&#x27;NODE_ENV&#x27;, &#x27;SESSION_SECRET&#x27;, &#x27;DATABASE_URL&#x27;, &#x27;REDIS_URL&#x27;, &#x27;METRICS_TOKEN&#x27;])</code></td><td><code>[&#x27;REDIS_URL&#x27;, &#x27;METRICS_TOKEN&#x27;]</code></td></tr><tr><td><code>envKeysOf(blueprint, &#x27;worker&#x27;)</code></td><td><code>Error</code>: <code>サービス worker が render.yaml にありません</code></td></tr></table></div>
 <pre class="code sh">$ node --test missing-env.test.ts      # 書く前は 4 個が失敗</pre>
-<details class="hint"><summary>ヒント</summary><div class="inner"><p>ファイルの中の <code>Blueprint</code>（Zod のスキーマ）で、まず確かめます。<code>envVars</code> の1つは <code>{ key }</code> か <code>{ fromGroup }</code> のどちらかの形なので、<code>&#x27;key&#x27; in v</code> で絞り込みます（第7部 第36章 1節）。重なりを消すには <code>Set</code> を使います。</p></div></details>
+<details class="hint"><summary>ヒント1（使うもの）</summary><div class="inner"><p>ファイルの中の <code>Blueprint</code>（Zod）の <code>parse</code>、<code>find</code>、<code>&#x27;key&#x27; in v</code>（どちらの形かの絞り込み。第7部 第36章 1節）、<code>Set</code>、<code>toSorted</code>、<code>filter</code>。</p></div></details>
+<details class="hint"><summary>ヒント2（手順）</summary><div class="inner"><ol><li><code>Blueprint.parse(blueprint)</code> で確かめてから、<code>services</code> からそのサービスを <code>find</code> する。無ければ <code>Error</code></li><li><code>envVars</code> を1つずつ見て、<code>&#x27;key&#x27; in v</code> なら <code>Set</code> に足す。違えば（<code>fromGroup</code>）、そのグループを探し（無ければ <code>Error</code>）、中の <code>key</code> を全部足す</li><li><code>[...keys].toSorted()</code> を返す</li><li><code>missingEnv</code>: <code>envKeysOf</code> の結果を <code>Set</code> にして、<code>required.filter((name) =&gt; !keys.has(name))</code></li></ol></div></details>
+<details class="hint"><summary>ヒント3（骨組み）</summary><div class="inner"><pre class="code js" data-cap="TypeScript">export function envKeysOf(blueprint: unknown, serviceName: string): string[] {
+  const { envVarGroups, services } = Blueprint.parse(blueprint);
+  const service = services.find((s) =&gt; s.name === serviceName);
+  if (service === undefined) throw new Error(`サービス ${serviceName} が render.yaml にありません`);
+  const keys = new Set&lt;string&gt;();
+  for (const v of service.envVars) {
+    if (&#x27;key&#x27; in v) {
+      /* ? */
+      continue;
+    }
+    const group = envVarGroups.find((g) =&gt; g.name === v.fromGroup);
+    if (group === undefined) throw new Error(`グループ ${v.fromGroup} が render.yaml にありません`);
+    /* ? グループの key を全部足す */
+  }
+  return [...keys].toSorted();
+}</pre></div></details>
 <details class="ans"><summary>解答を見る</summary><div class="inner">
 <pre class="code js" data-cap="TypeScript">for (const v of service.envVars) {
   if (&#x27;key&#x27; in v) {
@@ -586,7 +650,27 @@ export function missingEnv(blueprint: unknown, serviceName: string, required: re
 <ul><li>1行ずつ <code>[OK] /healthz</code> か <code>[NG] /readyz: 503（200 のはず）</code> のように出す（<code>console.log</code>）。最後の行は <code>すべて成功しました</code>（終了コード 0）か <code>N 件失敗しました</code>（1）</li><li>つながらない・5 秒たっても応答が無いときも NG にして、次へ進む（例外で止まらない）</li><li>引数が URL 1つでなければ、使い方を <code>console.error</code> に出して 2。URL の最後に <code>/</code> があってもよい</li></ul>
 <pre class="code sh">$ node --test smoke.test.ts            # 書く前は 4 個が失敗
 $ node smoke.ts http://127.0.0.1:9913  # compose.prod.yaml を動かしているとき</pre>
-<details class="hint"><summary>ヒント</summary><div class="inner"><p>待つときの形は、本文 5.2節でコピーした <code>scripts/wait-for-version.ts</code> の <code>ask</code> と同じです（<code>fetch</code> に <code>AbortSignal.timeout(5000)</code>、<code>try</code> / <code>catch</code>）。JSON の形は、<code>JSON.parse</code> してから Zod の <code>safeParse</code> で確かめます（<code>z.object({ status: z.literal(&#x27;ready&#x27;) })</code>）。</p></div></details>
+<details class="hint"><summary>ヒント1（使うもの）</summary><div class="inner"><p>本文 5.2節の <code>scripts/wait-for-version.ts</code> の <code>ask</code>（<code>fetch</code> に <code>AbortSignal.timeout(5000)</code>、<code>try</code> / <code>catch</code>、<code>err.name === &#x27;TimeoutError&#x27;</code>）、<code>JSON.parse</code> と Zod の <code>safeParse</code>、<code>res.headers.get(&#x27;content-type&#x27;)</code>、<code>URL.canParse</code>、<code>replace(/\/+$/, &#x27;&#x27;)</code>（最後の <code>/</code> を取る）。</p></div></details>
+<details class="hint"><summary>ヒント2（手順）</summary><div class="inner"><ol><li><code>CHECKS</code> を <code>{ path, ok(res, body) }</code> の配列にする。<code>ok</code> は、合っていれば <code>null</code>、違えば理由の文を返す</li><li>1つを確かめる <code>checkOne(base, check)</code>: <code>fetch</code> して <code>check.ok(res, await res.text())</code>。例外なら、時間切れか、つながらないかの文を返す</li><li><code>main</code>: 引数を確かめ（違えば 2）、<code>CHECKS</code> を順に回して <code>[OK]</code>・<code>[NG]</code> を出し、失敗を数える</li><li>最後の行を出して、0 か 1 を返す</li></ol></div></details>
+<details class="hint"><summary>ヒント3（骨組み）</summary><div class="inner"><pre class="code js" data-cap="TypeScript">const statusIs = (res: Response, want: number) =&gt; (res.status === want ? null : `${res.status}（${want} のはず）`);
+
+export const CHECKS: { path: string; ok: (res: Response, body: string) =&gt; string | null }[] = [
+  { path: &#x27;/healthz&#x27;, ok: (res) =&gt; statusIs(res, 200) },
+  {
+    path: &#x27;/readyz&#x27;,
+    ok: (res, body) =&gt; statusIs(res, 200) ?? (/* ? Ready.safeParse(…) */ ? null : &#x27;status が ready ではありません&#x27;),
+  },
+  /* ? /version・/・/api/auth/me */
+];
+
+async function checkOne(base: string, check: (typeof CHECKS)[number]): Promise&lt;string | null&gt; {
+  try {
+    const res = await fetch(base + check.path, { signal: AbortSignal.timeout(5000), redirect: &#x27;manual&#x27; });
+    return check.ok(res, await res.text());
+  } catch (err) {
+    return /* ? 時間切れなら &#x27;5 秒たっても応答がありません&#x27;、ほかは &#x27;つながりません&#x27; */;
+  }
+}</pre></div></details>
 <details class="ans"><summary>解答を見る</summary><div class="inner">
 <pre class="code js" data-cap="TypeScript">const Ready = z.object({ status: z.literal(&#x27;ready&#x27;) });
 
@@ -695,8 +779,36 @@ if (import.meta.main) process.exitCode = await main(process.argv.slice(2));</pre
 <div class="meta">本文 3.1 ／ 使うファイル: <a href="#f-exercises-compose-ports-ts">compose-ports.ts</a>、<a href="#f-exercises-compose-ports-test-ts">compose-ports.test.ts</a></div>
 <p>開発の <code>compose.yaml</code>、本番の形の <code>compose.prod.yaml</code>、そして次に作るアプリの compose を同時に動かすと、Mac のポートがぶつかることがあります（本文 3.1節）。<a href="#f-exercises-compose-ports-ts">compose-ports.ts</a> に2つの関数を書いてください。</p>
 <ul><li><code>publishedPorts(file, text)</code>: compose のファイル（YAML の文字）から、Mac に出しているポートを、書いてある順に。<code>&#x27;IP:Mac:コンテナ&#x27;</code> と <code>&#x27;Mac:コンテナ&#x27;</code>（IP は <code>&#x27;0.0.0.0&#x27;</code>）を読み、コンテナの番号だけのもの（<code>9229</code> や <code>&#x27;9229&#x27;</code>）は入れない</li><li><code>portConflicts(list)</code>: Mac の番号が同じで、IP が同じか、どちらかが <code>&#x27;0.0.0.0&#x27;</code> のもの。<code>{ hostPort, users }</code>（<code>users</code> は <code>&#x27;ファイル サービス&#x27;</code>）を、番号の小さい順に</li></ul>
+<p>例:</p>
+<pre class="code sh-file" data-cap="yaml"># compose.yaml
+services:
+  db:
+    ports: [&#x27;127.0.0.1:5434:5432&#x27;]
+  app:
+    ports: [&#x27;9900:9900&#x27;, 9229]</pre>
+<pre class="code sh-file" data-cap="yaml"># compose.prod.yaml
+services:
+  app:
+    ports: [&#x27;127.0.0.1:9900:9900&#x27;]
+  db:
+    ports: [&#x27;127.0.0.2:5434:5432&#x27;]</pre>
+<div class="tbl"><table><tr><th>呼び方</th><th>戻り値</th></tr><tr><td><code>publishedPorts(&#x27;compose.yaml&#x27;, 1つ目の文字)</code></td><td><code>[{ file: &#x27;compose.yaml&#x27;, service: &#x27;db&#x27;, host: &#x27;127.0.0.1&#x27;, hostPort: 5434, containerPort: 5432 }, { file: &#x27;compose.yaml&#x27;, service: &#x27;app&#x27;, host: &#x27;0.0.0.0&#x27;, hostPort: 9900, containerPort: 9900 }]</code>（<code>9229</code> は入れない）</td></tr><tr><td><code>portConflicts(両方をつないだ配列)</code></td><td><code>[{ hostPort: 9900, users: [&#x27;compose.yaml app&#x27;, &#x27;compose.prod.yaml app&#x27;] }]</code></td></tr></table></div>
+<p>9900 は片方が <code>0.0.0.0</code> なのでぶつかり、5434 は <code>127.0.0.1</code> と <code>127.0.0.2</code> で IP が違うのでぶつかりません。</p>
 <pre class="code sh">$ node --test compose-ports.test.ts    # 書く前は 3 個が失敗</pre>
-<details class="hint"><summary>ヒント</summary><div class="inner"><p><code>&#x27;127.0.0.1:9913:9900&#x27;.split(&#x27;:&#x27;)</code> は3つ、<code>&#x27;5434:5432&#x27;</code> は2つに分かれます。番号ごとにまとめるのは <code>Map.groupBy</code>（第69章 4.3節）です。<code>127.0.0.1</code> と <code>127.0.0.2</code> は別の IP なので、同じ番号でもぶつかりません。</p></div></details>
+<details class="hint"><summary>ヒント1（使うもの）</summary><div class="inner"><p><code>yaml</code> の <code>parse</code> とファイルの中の <code>ComposeFile</code>（Zod）、<code>Object.entries</code>、<code>typeof port === &#x27;number&#x27;</code>、<code>split(&#x27;:&#x27;)</code>、<code>Map.groupBy</code>（第69章 4.3節）、<code>some</code>・<code>filter</code>・<code>toSorted</code>。</p></div></details>
+<details class="hint"><summary>ヒント2（手順）</summary><div class="inner"><ol><li><code>publishedPorts</code>: サービスごとの <code>ports</code> を見て、数なら飛ばす。文字なら <code>:</code> で分け、3つなら <code>[IP, Mac, コンテナ]</code>、2つなら <code>[&#x27;0.0.0.0&#x27;, Mac, コンテナ]</code></li><li>「ぶつかる」の関数を作る: Mac の番号が同じで、IP が同じか、どちらかが <code>&#x27;0.0.0.0&#x27;</code></li><li><code>portConflicts</code>: Mac の番号で <code>Map.groupBy</code> し、それぞれの中で「ほかのどれかとぶつかるもの」だけを残して <code>&#x27;ファイル サービス&#x27;</code> にする</li><li>1つ以上残った番号だけを、番号の小さい順に返す</li></ol></div></details>
+<details class="hint"><summary>ヒント3（骨組み）</summary><div class="inner"><pre class="code js" data-cap="TypeScript">const clash = (a: Published, b: Published) =&gt;
+  a.hostPort === b.hostPort &amp;&amp; (/* ? */);
+
+export function portConflicts(list: Published[]): { hostPort: number; users: string[] }[] {
+  const byPort = Map.groupBy(list, (p) =&gt; p.hostPort);
+  const out: { hostPort: number; users: string[] }[] = [];
+  for (const [hostPort, same] of byPort) {
+    const users = same.filter((p) =&gt; same.some((q) =&gt; q !== p &amp;&amp; clash(p, q))).map((p) =&gt; /* ? */);
+    if (users.length &gt; 0) out.push({ hostPort, users });
+  }
+  return out.toSorted(/* ? */);
+}</pre></div></details>
 <details class="ans"><summary>解答を見る</summary><div class="inner">
 <pre class="code js" data-cap="TypeScript">const byPort = Map.groupBy(list, (p) =&gt; p.hostPort);
 for (const [hostPort, same] of byPort) {
@@ -779,7 +891,29 @@ export function portConflicts(list: Published[]): { hostPort: number; users: str
 <ul><li><code>node_modules</code> と、<code>.</code> で始まるフォルダの中は見ない</li><li><code>http:</code>・<code>https:</code>・<code>mailto:</code>・<code>#</code> で始まる行き先は調べない。<code>#</code> から後ろは取り、<code>%E8%A8%AD…</code> は元の文字に戻す</li><li><code> </code><code> ` で囲んだコードのブロックと、</code> <code>…</code> `` の中は、リンクとみなさない</li><li>出力は <code>docs/README.md:12: adr/0002.md が見つかりません</code>。最後に <code>切れたリンクはありません</code>（0）か <code>N 個のリンクが切れています</code>（1）。フォルダが無いときは 2</li></ul>
 <pre class="code sh">$ node --test check-links.test.ts      # 書く前は 3 個が失敗
 $ node check-links.ts ~/dev/room-booking</pre>
-<details class="hint"><summary>ヒント</summary><div class="inner"><p>ファイルが有るかは、<code>fs/promises</code> の <code>access</code> が失敗するか（<code>then</code> の2つ目の関数）で分かります。<code>%XX</code> を戻す <code>decodeURIComponent</code> は、読めない書き方で例外を投げるので、<code>try</code> / <code>catch</code> で包みます。行の番号は、<code>text.split(&#x27;\n&#x27;).entries()</code> の番号 + 1 です。</p></div></details>
+<details class="hint"><summary>ヒント1（使うもの）</summary><div class="inner"><p>本文 7.2節の <code>list-links.ts</code>（<code>readdir(root, { recursive: true })</code>・リンクの正規表現・<code>matchAll</code>）、<code>access(パス).then(() =&gt; true, () =&gt; false)</code>（有るか）、<code>decodeURIComponent</code>（読めない書き方で例外を投げるので <code>try</code> / <code>catch</code>）、<code>split(&#x27;\n&#x27;).entries()</code>、<code>path.resolve(root, path.dirname(rel), 行き先)</code>。</p></div></details>
+<details class="hint"><summary>ヒント2（手順）</summary><div class="inner"><ol><li><code>readdir</code> で全部の名前を取り、<code>.md</code> で終わり、<code>node_modules</code> と <code>.</code> で始まるフォルダの中でないものだけを、名前の順に残す</li><li>ファイルごとに1行ずつ見る。<code> </code><code>` </code> で始まる行が来るたびに「コードの中か」を切り替え、中なら飛ばす</li><li>行から <code>`…`</code> を消してから、リンクを <code>matchAll</code> で探す</li><li><code>http:</code> などで始まる行き先は飛ばす。<code>#</code> から後ろを取り、<code>decodeURIComponent</code> で戻す</li><li>そのファイルのフォルダから見て、行き先が無ければ <code>{ file, line, target }</code> を足す</li><li><code>main</code>: 引数とフォルダを確かめ（違えば 2）、1つずつ出して、最後の行と 0 か 1</li></ol></div></details>
+<details class="hint"><summary>ヒント3（骨組み）</summary><div class="inner"><pre class="code js" data-cap="TypeScript">let inCode = false;
+for (const [i, line] of text.split(&#x27;\n&#x27;).entries()) {
+  if (line.trimStart().startsWith(&#x27;```&#x27;)) {
+    inCode = !inCode;
+    continue;
+  }
+  if (inCode) continue;
+  for (const m of line.replaceAll(/`[^`]*`/g, &#x27;&#x27;).matchAll(LINK)) {
+    const target = m[1] ?? &#x27;&#x27;;
+    if (SKIP.test(target)) continue;
+    const bare = target.split(&#x27;#&#x27;)[0] ?? &#x27;&#x27;;
+    let decoded = bare;
+    try {
+      decoded = /* ? */;
+    } catch {
+      // 読めなければ、そのまま使う
+    }
+    if (!(await exists(/* ? このファイルのフォルダから見た行き先 */)))
+      out.push({ file: rel.split(path.sep).join(&#x27;/&#x27;), line: i + 1, target });
+  }
+}</pre></div></details>
 <details class="ans"><summary>解答を見る</summary><div class="inner">
 <ul><li><code>readdir(root, { recursive: true })</code> は、フォルダも含めて root から見たパス（Mac では <code>docs/adr/0001-stack.md</code> のように <code>/</code> 区切り）を返します。<code>node_modules</code> の中まで全部たどってから捨てるので、大きなフォルダでは時間がかかります。速くしたいときは、第3部 第15章の <code>dirSize</code> のように、自分でフォルダを1つずつたどって、<code>node_modules</code> には入らないようにします。</li><li>コードのブロックの中のリンクを飛ばさないと、本文の <code>cat [これは](…)</code> のような例を「切れている」と言ってしまいます。<code> </code><code>` </code> の行で <code>inCode</code> を切り替えます。</li><li>行き先の <code>%E8%A8%AD%E8%A8%88.md</code> は、GitHub が日本語のファイル名を URL にするときの書き方です。<code>decodeURIComponent</code> で <code>設計.md</code> に戻してから探します。</li><li><code>path.resolve(root, path.dirname(rel), decoded)</code> で、「その .md のあるフォルダ」から見た行き先を作ります。README.md の <code>docs/api.md</code> と、<code>docs/README.md</code> の <code>api.md</code> は、同じファイルです。</li><li>完成形のアプリに向けると、次のようになります。CI の <code>api</code> のジョブに足せば、リンクを切ったプルリクエストを止められます。</li></ul>
 <div class="sim" data-sim="so-ex7-1"></div>
@@ -897,8 +1031,43 @@ if (import.meta.main) process.exitCode = await main(process.argv.slice(2));</pre
 <p>本文 6.2節の表を、コードにします。<a href="#f-exercises-additive-migration-ts">additive-migration.ts</a> に <code>checkMigration(sql)</code> を書き、前の版を壊す書き方を、文（<code>;</code> で区切った1つ）の始まりの行と理由で返してください。</p>
 <div class="tbl"><table><tr><th>書き方</th><th>理由（<code>REASONS</code>）</th></tr><tr><td><code>DROP TABLE</code>・<code>DROP COLUMN</code></td><td><code>&#x27;表や列を消している&#x27;</code></td></tr><tr><td><code>RENAME</code></td><td><code>&#x27;名前を変えている&#x27;</code></td></tr><tr><td><code>ALTER COLUMN … TYPE</code></td><td><code>&#x27;列の型を変えている&#x27;</code></td></tr><tr><td><code>SET NOT NULL</code></td><td><code>&#x27;NOT NULL を足している&#x27;</code></td></tr><tr><td><code>ADD COLUMN … NOT NULL</code>（同じ文に <code>DEFAULT</code> が無い）</td><td><code>&#x27;NOT NULL の列を DEFAULT 無しで足している&#x27;</code></td></tr></table></div>
 <ul><li>大文字・小文字を区別しない。空白や改行が複数あってもよい</li><li><code>--</code> のコメントと <code>&#x27;…&#x27;</code> の中（<code>&#x27;&#x27;</code> は <code>&#x27;</code> 1つ）は見ない。<code>;</code> で区切るときも</li><li>アプリの <code>migrations/</code> の 001〜004 は、どれも問題なし</li></ul>
+<p>例:</p>
+<pre class="code sql" data-cap="SQL">-- DROP TABLE は使わない
+ALTER TABLE rooms ADD COLUMN note text;
+INSERT INTO t VALUES (&#x27;a; DROP TABLE x&#x27;);
+ALTER TABLE rooms
+  RENAME COLUMN name TO title;
+ALTER TABLE rooms ADD COLUMN floor int NOT NULL;
+ALTER TABLE rooms ADD COLUMN size int NOT NULL DEFAULT 0;</pre>
+<p><code>checkMigration</code> は <code>[{ line: 4, reason: &#x27;名前を変えている&#x27; }, { line: 6, reason: &#x27;NOT NULL の列を DEFAULT 無しで足している&#x27; }]</code> を返します。</p>
+<div class="tbl"><table><tr><th>行</th><th>結果</th><th>なぜ</th></tr><tr><td>1</td><td>何も無し</td><td>コメントの中の <code>DROP TABLE</code> は見ない</td></tr><tr><td>3</td><td>何も無し</td><td><code>&#x27;…&#x27;</code> の中の <code>;</code> と <code>DROP TABLE</code> は見ない</td></tr><tr><td>4〜5</td><td><code>line: 4</code></td><td>1つの文が2行にまたがる。文の始まりの行を返す</td></tr><tr><td>6</td><td><code>line: 6</code></td><td><code>NOT NULL</code> があり、<code>DEFAULT</code> が無い</td></tr><tr><td>7</td><td>何も無し</td><td><code>DEFAULT 0</code> があるので、今ある行にも値が入る</td></tr></table></div>
 <pre class="code sh">$ node --test additive-migration.test.ts   # 書く前は 4 個が失敗</pre>
-<details class="hint"><summary>ヒント</summary><div class="inner"><p>いきなり正規表現で探すと、コメントや文字の中の <code>DROP TABLE</code> や <code>;</code> に当たってしまいます。先に「コメントと文字の中を空白に置き換えた SQL」を、1文字ずつ見て作ります（今いるのが「ふつう」「コメント」「文字」のどこかを、変数に覚えておく）。改行は残すと、行の番号が変わりません。後は <code>;</code> で分けて、それぞれに正規表現（<code>i</code> を付けて、空白は <code>\s+</code>）を当てます。</p></div></details>
+<details class="hint"><summary>ヒント1（使うもの）</summary><div class="inner"><p>1文字ずつ見るループ（<code>for (let i = 0; i &lt; sql.length; i++)</code>）と、状態を覚える変数（<code>&#x27;code&#x27; | &#x27;comment&#x27; | &#x27;string&#x27;</code>）、<code>split(&#x27;;&#x27;)</code>、正規表現の <code>i</code>・<code>\s+</code>・<code>\b</code>（第3部 第11章 10節）、<code>trimStart</code>。</p></div></details>
+<details class="hint"><summary>ヒント2（手順）</summary><div class="inner"><ol><li>「コメントと文字の中を空白に置き換えた SQL」を作る（<code>blankOut</code>）。<code>--</code> でコメントに入り、改行で出る。<code>&#x27;</code> で文字に入り、<code>&#x27;</code> で出る。文字の中の <code>&#x27;&#x27;</code> は2文字とも空白にして、文字のまま進む。改行は残す（行の番号が変わらない）</li><li>置き換えた SQL を <code>;</code> で分ける。今の文が全体の何文字目から始まるか（<code>offset</code>）を数えておく</li><li>文ごとに、頭の空白を飛ばした位置までの <code>\n</code> の数 + 1 が、文の始まりの行</li><li>表の書き方ごとに正規表現を当て、当たったら <code>{ line, reason }</code> を足す（<code>ADD COLUMN … NOT NULL</code> は「同じ文に <code>DEFAULT</code> が無い」も見る）</li></ol></div></details>
+<details class="hint"><summary>ヒント3（骨組み）</summary><div class="inner"><pre class="code js" data-cap="TypeScript">function blankOut(sql: string): string {
+  let out = &#x27;&#x27;;
+  let state: &#x27;code&#x27; | &#x27;comment&#x27; | &#x27;string&#x27; = &#x27;code&#x27;;
+  for (let i = 0; i &lt; sql.length; i++) {
+    const ch = sql[i] ?? &#x27;&#x27;;
+    if (state === &#x27;code&#x27;) {
+      if (ch === &#x27;-&#x27; &amp;&amp; sql[i + 1] === &#x27;-&#x27;) state = &#x27;comment&#x27;;
+      else if (ch === &quot;&#x27;&quot;) state = &#x27;string&#x27;;
+      out += state === &#x27;code&#x27; ? ch : &#x27; &#x27;;
+    } else if (state === &#x27;comment&#x27;) {
+      if (ch === &#x27;\n&#x27;) state = /* ? */;
+      out += ch === &#x27;\n&#x27; ? &#x27;\n&#x27; : &#x27; &#x27;;
+    } else {
+      if (ch === &quot;&#x27;&quot; &amp;&amp; sql[i + 1] === &quot;&#x27;&quot;) {
+        out += &#x27;  &#x27;;
+        i++;
+      } else {
+        if (ch === &quot;&#x27;&quot;) state = /* ? */;
+        out += ch === &#x27;\n&#x27; ? &#x27;\n&#x27; : &#x27; &#x27;;
+      }
+    }
+  }
+  return out;
+}</pre></div></details>
 <details class="ans"><summary>解答を見る</summary><div class="inner">
 <pre class="code js" data-cap="TypeScript">function blankOut(sql: string): string {
   let out = &#x27;&#x27;;
