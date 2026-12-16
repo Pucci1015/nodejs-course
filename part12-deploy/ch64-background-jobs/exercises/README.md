@@ -39,6 +39,17 @@
 - 待ち時間 = 上限 × `random()` を切り捨てたもの（0 から上限の間のどこか。本文の「ジッター」）
 - `attempt` が 1 以上の整数でなければ、`attempt` を含む文で例外
 
+`retryDelay` の例（`baseMs: 1000`、`maxMs: 30000`）:
+
+| `attempt` | 上限 | `random()` | 戻り値 |
+| --- | --- | --- | --- |
+| `1` | 1000 | `0.5` | `500` |
+| `2` | 2000 | `0.5` | `1000` |
+| `3` | 4000 | `0.999` | `3996` |
+| `5` | 16000 | `0.5` | `8000` |
+| `6` | 30000（32000 は上限を超える） | `0.5` | `15000` |
+| `0` | — | — | 例外 `attempt は 1 以上の整数です: 0` |
+
 **`isRetryable(err)`**: 再試行してよい失敗なら `true` を返します。上から順に調べます。
 
 | 失敗 | 結果 |
@@ -51,11 +62,46 @@
 | `responseCode`（SMTP の応答。第10部 第53章）が数 | 500 未満（4xx の「後でもう一度」）なら `true`、5xx なら `false` |
 | それ以外（分からない失敗） | `true`（回数の上限で止まる） |
 
+`isRetryable` の例:
+
+| 引数 | 戻り値 | どの行に当たるか |
+| --- | --- | --- |
+| `new PermanentError('x')` | `false` | 1行目 |
+| `'oops'` | `true` | 2行目 |
+| `{ code: 'ECONNREFUSED' }` | `true` | 4行目 |
+| `{ code: 'ENOENT' }` | `true` | 4行目に無い code なので、最後の行 |
+| `{ status: 404 }` / `{ status: 429 }` / `{ status: 503 }` | `false` / `true` / `true` | 5行目 |
+| `{ responseCode: 451 }` / `{ responseCode: 550 }` | `true` / `false` | 6行目 |
+| `new Error('x')` | `true` | 最後の行 |
+
 ```sh
 $ node --test backoff.test.ts       # 書く前は 8 個が失敗
 ```
 
-ヒント: `2 ** n` で 2 の n 乗です。`err` は `unknown` なので、`typeof err === 'object' && err !== null` で絞り込んでから、`'code' in err && typeof err.code === 'string'` のように1つずつ確かめます（第7部 第36章）。
+ヒント1（使うもの）: `2 ** n`（2 の n 乗）、`Math.min`・`Math.floor`、`Number.isInteger`。`unknown` の絞り込みは `typeof err === 'object' && err !== null` と `'code' in err`（第7部 第36章）。
+
+ヒント2（手順）:
+
+1. `retryDelay`: `attempt` を確かめる → `cap = Math.min(maxMs, baseMs * 2 ** (attempt - 1))` → `Math.floor(cap * random())`
+2. `isRetryable`: 表の上から順に `if` を書き、当たったらすぐ `return`
+3. `code` は「文字列か」も確かめてから `includes` で4つのどれかを調べる。`status`・`responseCode` は「数か」を確かめる
+4. どれにも当たらなければ `return true`
+
+ヒント3（骨組み）:
+
+```ts
+const TEMPORARY_CODES = ['ECONNREFUSED', 'ECONNRESET', 'ETIMEDOUT', 'EAI_AGAIN'];
+
+export function isRetryable(err: unknown): boolean {
+  if (err instanceof PermanentError) return /* ? */;
+  if (typeof err !== 'object' || err === null) return true;
+  if ('name' in err && err.name === 'TimeoutError') return true;
+  if ('code' in err && typeof err.code === 'string' && /* ? */) return true;
+  if ('status' in err && typeof err.status === 'number') return /* ? */;
+  if ('responseCode' in err && typeof err.responseCode === 'number') return /* ? */;
+  return true;
+}
+```
 
 ### 問題2 仕事のデータを Zod で確かめる
 
@@ -71,11 +117,46 @@ $ node --test backoff.test.ts       # 書く前は 8 個が失敗
 - `parseJob` は、`data` に `name` を足したオブジェクトを `safeParse` し、成功なら `{ ok: true, job }`、失敗なら `{ ok: false, error }` を返す。`error` は「最初の問題の項目の名前: メッセージ」（`to: Invalid email address` など）。名前は Zod の `issue.path` を `.` でつないだもの（知らない `name` なら `name`）。`path` が空（知らない項目があるなど）なら `(全体)`
 - `data` がオブジェクトでなくても（`null`・文字列・`undefined`）例外にせず、`ok: false` を返す
 
+`parseJob` の例:
+
+| 呼び方 | 戻り値 |
+| --- | --- |
+| `parseJob('send-mail', { to: 'alice@example.com', subject: 'やあ', text: '本文' })` | `{ ok: true, job: { name: 'send-mail', to: 'alice@example.com', subject: 'やあ', text: '本文' } }` |
+| `parseJob('send-mail', { to: 'alice', subject: 'やあ', text: '本文' })` | `{ ok: false, error: 'to: Invalid email address' }` |
+| `parseJob('delete-file', { key: 'tmp/a.png' })` | `{ ok: false, error: 'key: Invalid string: must start with "files/"' }` |
+| `parseJob('daily-digest', { day: '2026-11-18', extra: 1 })` | `{ ok: false, error: '(全体): Unrecognized key: "extra"' }` |
+| `parseJob('resize', { key: 'files/a' })` | `{ ok: false, error: "name: Invalid discriminator value. Expected 'send-mail' \| 'delete-file' \| 'daily-digest'" }` |
+| `parseJob('daily-digest', null)` | `{ ok: false, error: 'day: Invalid input: expected string, received undefined' }` |
+
+メッセージの英語は Zod 4.6.7 のものです（テストは、項目の名前の部分だけを確かめます）。
+
 ```sh
 $ node --test job-schema.test.ts    # 書く前は 7 個が失敗
 ```
 
-ヒント: オブジェクトに項目を足すのは `{ ...data, name }` です。`data` がオブジェクトでないときは `{ name }` だけを確かめれば、項目が足りずに失敗します。
+ヒント1（使うもの）: `z.discriminatedUnion('name', [...])`・`z.strictObject`・`z.literal`・`z.email()`・`z.iso.date()`（本文 5.4節）、`safeParse` の `r.success`・`r.data`・`r.error.issues[0]`（`path` と `message`）。
+
+ヒント2（手順）:
+
+1. 3つの `z.strictObject({ name: z.literal('…'), … })` を配列にして `discriminatedUnion` に渡す
+2. `parseJob`: `data` がオブジェクトなら `{ ...data, name }`、違えば `{ name }` を作る
+3. `JobSchema.safeParse(input)`。成功なら `{ ok: true, job: r.data }`
+4. 失敗なら最初の issue を取り、`path.join('.')` が空文字なら `'(全体)'` にして、`` `${where}: ${message}` ``
+
+ヒント3（骨組み）:
+
+```ts
+export function parseJob(name: string, data: unknown) {
+  const input = typeof data === 'object' && data !== null ? /* ? */ : { name };
+  const r = JobSchema.safeParse(input);
+  if (r.success) return { ok: true, job: r.data } as const;
+  const issue = r.error.issues[0];
+  const where = issue?.path.join('.') || /* ? */;
+  return { ok: false, error: `${where}: ${issue?.message ?? '形が違います'}` } as const;
+}
+```
+
+（`as const` の代わりに、戻り値の型をひな形のとおり書いてもかまいません。）
 
 ### 問題3 「毎日 8 時」の次の時刻と、その地域の日付
 
@@ -89,9 +170,43 @@ $ node --test job-schema.test.ts    # 書く前は 7 個が失敗
 $ node --test next-run.test.ts      # 書く前は 7 個が失敗
 ```
 
-テストの例: 2026-11-18 07:30（日本時間）= `2026-11-17T22:30:00Z` のとき、次の 8:00 は `2026-11-17T23:00:00.000Z` です。
+例（`{ hour: 8, minute: 0, utcOffsetMinutes: 540 }`。日本の 8:00 は UTC の前の日の 23:00）:
 
-ヒント: `getTime()` にずれ（ミリ秒）を足すと、「その地域の時刻を、UTC のふりをした数」になります。それを 1 日（`24 * 60 * 60_000`）で割って切り捨てて掛け直すと、その地域の 0:00 になります。最後にずれを引いて戻します。`localDay` は、ずれを足した `Date` の `toISOString()` の先頭 10 文字です（第8部 第46章でも日付を `Date.UTC` で数えました）。
+| `now` | 日本時間では | `nextDailyRun` の戻り値 | `localDay(now, 540)` |
+| --- | --- | --- | --- |
+| `2026-11-17T22:30:00Z` | 11/18 07:30 | `2026-11-17T23:00:00.000Z`（その日の 8:00） | `'2026-11-18'` |
+| `2026-11-17T23:00:00Z` | 11/18 08:00 ちょうど | `2026-11-18T23:00:00.000Z`（同じ時刻はふくまないので次の日） | `'2026-11-18'` |
+| `2026-11-17T14:59:00Z` | 11/17 23:59 | `2026-11-17T23:00:00.000Z`（11/18 の 8:00） | `'2026-11-17'` |
+
+UTC-5（`utcOffsetMinutes: -300`）で `now` が `2026-11-18T12:00:00Z`（その地域の 7:00）なら、次の 8:00 は `2026-11-18T13:00:00.000Z` です。`hour: 24` は例外 `hour は 0〜23 です: 24` です。
+
+ヒント1（使うもの）: `date.getTime()`（1970 年からのミリ秒）、`Math.floor`、`new Date(ミリ秒)`、`toISOString().slice(0, 10)`（第8部 第46章）。
+
+ヒント2（手順）:
+
+1. `hour`・`minute` を確かめる
+2. `local = now.getTime() + utcOffsetMinutes * 60_000`（その地域の時刻を、UTC のふりをした数）
+3. `startOfDay = Math.floor(local / DAY) * DAY`（その地域の今日の 0:00）
+4. `run = startOfDay + (hour * 60 + minute) * 60_000`。`run <= local` なら1日足す
+5. ずれを引いて `new Date(run - offset)` を返す
+6. `localDay` は、ずれを足した `Date` の `toISOString()` の先頭 10 文字
+
+ヒント3（骨組み）:
+
+```ts
+const MINUTE = 60_000;
+const DAY = 24 * 60 * MINUTE;
+
+export function nextDailyRun(now: Date, at: DailyAt): Date {
+  // hour・minute を確かめる
+  const offset = at.utcOffsetMinutes * MINUTE;
+  const local = now.getTime() + offset;
+  const startOfDay = /* ? */;
+  let run = startOfDay + (at.hour * 60 + at.minute) * MINUTE;
+  if (/* ? */) run += DAY;
+  return new Date(/* ? */);
+}
+```
 
 ### 問題4 考えて答える
 
@@ -117,7 +232,33 @@ $ node --test next-run.test.ts      # 書く前は 7 個が失敗
 $ node --test pg-jobs.test.ts       # 書く前は 7 個が失敗
 ```
 
-ヒント: `fail` は、1つの `UPDATE` の中で `CASE WHEN attempts < max_attempts THEN … ELSE … END` を使うと、「回数を見て決める」と「書く」を同時にできます。`RETURNING dead_at IS NOT NULL AS dead` で、どちらになったかが返ります。`delayMs` は秒にして `make_interval(secs => $3)` に渡します。列の名前 `last_error` を `lastError` で返すには、`SELECT last_error AS "lastError"` と書きます。
+ヒント1（使うもの）: 本文 3.1節の `pg-queue.ts`（`CREATE TABLE`・`FOR UPDATE SKIP LOCKED` の `claimNext`）、SQL の `CASE WHEN … THEN … ELSE … END`・`make_interval(secs => $3)`・`RETURNING`・`AS "lastError"`。
+
+ヒント2（手順）:
+
+1. `schema` を正規表現で確かめ、表の名前 `` `${schema}.jobs` `` を作る
+2. `setup`: 本文の `CREATE TABLE` に `max_attempts integer NOT NULL DEFAULT 5` と `dead_at timestamptz` を足す
+3. `claimNext`: 本文の `WHERE` に `AND dead_at IS NULL` を足す
+4. `fail`: 1つの `UPDATE` で `last_error`・`locked_until = NULL` と、`run_at`・`dead_at` を `CASE` で決める。`RETURNING dead_at IS NOT NULL AS dead` を見て `'dead'` か `'retry'`
+5. `listDead`: `WHERE dead_at IS NOT NULL ORDER BY dead_at DESC, id DESC`
+
+ヒント3（骨組み）:
+
+```ts
+async fail(job, error, delayMs) {
+  const { rows } = await pool.query<{ dead: boolean }>(
+    `UPDATE ${t}
+        SET last_error = $2,
+            locked_until = NULL,
+            run_at  = CASE WHEN attempts < max_attempts THEN /* ? */ ELSE run_at END,
+            dead_at = CASE WHEN attempts < max_attempts THEN NULL ELSE /* ? */ END
+      WHERE id = $1
+      RETURNING dead_at IS NOT NULL AS dead`,
+    [job.id, error, /* ? 秒にする */],
+  );
+  return rows[0]?.dead ? 'dead' : 'retry';
+},
+```
 
 ### 問題6 2回送らないメールの処理（BullMQ）
 
@@ -135,7 +276,40 @@ $ node --test mail-processor.test.ts   # 書く前は 5 個が失敗
 
 テストは、本物の列に仕事を入れて（`attempts: 3`、待ち時間 50 ミリ秒）、終わるのを待ちます。`afterSend` が1回目だけ失敗するテストでは、2回目の実行で `'skipped'` になり、メールは1通だけになるはずです。
 
-ヒント: `UnrecoverableError` は `import { UnrecoverableError } from 'bullmq'`（ひな形にある）で、`new UnrecoverableError('理由')` のように投げます。
+ヒント1（使うもの）: `UnrecoverableError`（`import { UnrecoverableError } from 'bullmq'`、本文 5.3節）、`z.strictObject`・`safeParse`、`sent.has`・`sent.add`（本文 4.2節「2回動いても困らない仕事」）。
+
+ヒント2（手順）:
+
+1. `job.data` を `safeParse`。失敗なら `throw new UnrecoverableError('…')`
+2. `` key = `mail:${job.id}` ``、`result` を `'skipped'` で始める
+3. `await sent.has(key)` が `false` なら、`try` で `mailer.send` → 失敗の `responseCode` が 500 以上なら `UnrecoverableError`、ほかはそのまま `throw err`
+4. 送れたら、すぐ `await sent.add(key)`、`result = 'sent'`
+5. `await options.afterSend?.(to)` → `return result`
+
+ヒント3（骨組み）:
+
+```ts
+return async (job) => {
+  const parsed = MailData.safeParse(job.data);
+  if (!parsed.success) throw new UnrecoverableError('データの形が違います');
+  const key = `mail:${job.id ?? ''}`;
+  let result: 'sent' | 'skipped' = 'skipped';
+  if (!(await options.sent.has(key))) {
+    try {
+      await options.mailer.send(parsed.data);
+    } catch (err) {
+      if (typeof err === 'object' && err !== null && 'responseCode' in err && /* ? */) {
+        throw new UnrecoverableError('送れません');
+      }
+      throw err;
+    }
+    /* ? 覚える */
+    result = 'sent';
+  }
+  /* ? afterSend */
+  return result;
+};
+```
 
 ### 問題7 止める合図で、今の仕事を終えてから止まるループ
 
@@ -153,7 +327,49 @@ $ node --test mail-processor.test.ts   # 書く前は 5 個が失敗
 $ node --test run-worker.test.ts    # 書く前は 6 個が失敗
 ```
 
-ヒント: 待つのは、第3部 第12章の `node:timers/promises` の `setTimeout(ms, undefined, { signal })` です。abort されると例外（`AbortError`）で終わるので、`try` / `catch` で受け止めて、ループの条件（`while (!signal.aborted)`）で止めます。
+ヒント1（使うもの）: `import { setTimeout as sleep } from 'node:timers/promises'` の `sleep(ms, undefined, { signal })`（第3部 第12章。abort されると `AbortError` で終わる）、`signal.aborted`、`try` / `catch`。
+
+ヒント2（手順）:
+
+1. 「abort されても例外にしない待ち」`idle(ms, signal)` を作る（`try { await sleep(…) } catch {}`）
+2. `while (!signal.aborted)` のループ
+3. `claim()` を `try` で呼ぶ。失敗したら `idle` して `continue`
+4. `undefined` なら `idle` して `continue`
+5. `try { handle → complete → completed += 1 } catch (err) { fail → failed += 1 }`
+6. ループを抜けたら `{ completed, failed }` を返す
+
+ヒント3（骨組み）:
+
+```ts
+async function idle(ms: number, signal: AbortSignal): Promise<void> {
+  try {
+    await sleep(ms, undefined, { signal });
+  } catch {
+    // abort された。ループの条件で止まる
+  }
+}
+
+export async function runWorker<J>(deps: WorkerDeps<J>): Promise<WorkerStats> {
+  const stats = { completed: 0, failed: 0 };
+  while (/* ? */) {
+    let job: J | undefined;
+    try {
+      job = await deps.claim();
+    } catch {
+      await idle(deps.idleMs, deps.signal);
+      continue;
+    }
+    if (job === undefined) { /* ? */ }
+    try {
+      /* ? handle と complete */
+      stats.completed += 1;
+    } catch (err) {
+      /* ? */
+    }
+  }
+  return stats;
+}
+```
 
 ---
 
@@ -182,7 +398,42 @@ CREATE TABLE digest_log (user_id bigint NOT NULL, day date NOT NULL, sent_at tim
 $ node --test daily-digest.test.ts  # 書く前は 6 個が失敗
 ```
 
-ヒント:
+ヒント1（使うもの）: `array_agg(t.title ORDER BY t.id)` と `GROUP BY u.id, u.email`（第6部 第30章）、`INSERT … ON CONFLICT DO NOTHING RETURNING user_id` の `rowCount`（第6部 成果物の冪等キーと同じ形。主キーがあるので、2つのワーカーが同時に入れても片方だけが入る）、`DELETE`。
 
-- 人ごとの題名の配列は、`array_agg(t.title ORDER BY t.id)` と `GROUP BY u.id, u.email` で、1つの SQL で集められます（第6部 第30章の `GROUP BY`）。
-- 「入れられたら」は、`INSERT … ON CONFLICT DO NOTHING RETURNING user_id` の `rowCount` が 1 かどうかで分かります（第6部 成果物の冪等キーと同じ形）。2つのワーカーが同時に入れようとしても、主キーがあるので、片方だけが入れられます。
+ヒント2（手順）:
+
+1. `schema` を確かめる
+2. 1つの `SELECT` で、人ごとに `user_id`・`email`・`titles`（配列）を、人の ID の順に取る
+3. 人ごとに: `digest_log` に `INSERT … ON CONFLICT DO NOTHING RETURNING user_id`。`rowCount === 0` なら `skipped += 1` して次へ
+4. `try` で `mailer.send`（件名に `titles.length`、本文は `` titles.map((t) => `- ${t}\n`).join('') ``）→ `sent += 1`
+5. `catch` で `digest_log` のその行を `DELETE` → `failed += 1`
+
+ヒント3（骨組み）:
+
+```ts
+const { rows } = await pool.query<{ user_id: string; email: string; titles: string[] }>(
+  `SELECT u.id AS user_id, u.email, /* ? */ AS titles
+     FROM ${schema}.tasks t JOIN ${schema}.users u ON u.id = t.owner_id
+    WHERE t.due_date = $1 AND t.status <> 'done'
+    GROUP BY /* ? */
+    ORDER BY u.id`,
+  [day],
+);
+const result = { sent: 0, skipped: 0, failed: 0 };
+for (const r of rows) {
+  const claim = await pool.query(
+    `INSERT INTO ${schema}.digest_log (user_id, day) VALUES ($1, $2) /* ? */`,
+    [r.user_id, day],
+  );
+  if (claim.rowCount === 0) { /* ? */ }
+  try {
+    await mailer.send({ to: r.email, subject: `今日が期限のタスク（${r.titles.length} 件）`, text: /* ? */ });
+    result.sent += 1;
+  } catch {
+    /* ? 行を消す */
+    result.failed += 1;
+  }
+}
+return result;
+```
+
