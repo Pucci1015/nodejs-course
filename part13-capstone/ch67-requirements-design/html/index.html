@@ -153,6 +153,7 @@ $ git add -A &amp;&amp; git commit -m &quot;土台&quot;</pre>
 <p><code>room_id WITH =</code> のように、ふつうの整数の「等しい」を GiST の索引で使うには、PostgreSQL に付いてくる拡張 <code>btree_gist</code> が要ります。</p>
 <div class="fig stepper" id="overlap-fig">
   <div class="fig-title"><span>2人が同時に同じ時間を予約したら（R6）</span><span class="steps"></span></div>
+  <details class="lab-guide"><summary>使い方と、表示の読み方</summary><div class="inner"><p><b>使い方</b>: 上の「全体」「1」「2」…のボタンで、その手順まで進めた図を出します。「▶ 順に再生」を押すと、1 から順に約 2 秒ずつ進みます。</p><p><b>表示の読み方</b>: 横に並ぶ帯の1本1本が、登場するもの（見出しに名前）です。帯の中の札は、そのものがしたことで、左から右へ順に起きます。数字のボタンを押すと、その手順までに起きた札だけが濃く出て、まだ起きていない札は薄くなります。図の下の文が、その手順の説明です。「全体」では、全部の札と、図全体の説明が出ます。</p><p><b>試してほしい例</b>: 「2」と「3」で、アプリの中で確かめるだけだと、2人とも通ってしまうことを見てから、「4」「5」で、EXCLUDE 制約があれば片方が <code>23P01</code> で断られることを見てください。本文 5.1節の psql の2つ目の INSERT が、「5」の後のほうにあたります。</p></div></details>
   <div class="lanes">
     <div class="lane"><div class="lane-h">alice（10:00〜11:00）</div>
       <span class="ev c" data-s="1">SELECT: 重なる予約は無い</span>
@@ -191,6 +192,7 @@ INSERT INTO b VALUES (1, &#x27;2026-12-10 10:30+09&#x27;, &#x27;2026-12-10 11:30
 <p>2つ目の INSERT が断られます。</p>
 <pre class="code sh">ERROR:  conflicting key value violates exclusion constraint &quot;bookings_no_overlap&quot;
 DETAIL:  Key (room_id, tstzrange(starts_at, ends_at))=(1, [&quot;2026-12-10 01:30:00+00&quot;,&quot;2026-12-10 02:30:00+00&quot;)) conflicts with existing key (room_id, tstzrange(starts_at, ends_at))=(1, [&quot;2026-12-10 01:00:00+00&quot;,&quot;2026-12-10 02:00:00+00&quot;)).</pre>
+<details class="why"><summary>なぜこの出力になるか</summary><div class="inner"><ul><li>1つ目は 10:00〜11:00、2つ目は 10:30〜11:30 で、同じ <code>room_id = 1</code> の 10:30〜11:00 が重なります。EXCLUDE 制約は「<code>room_id</code> が <code>=</code> で、範囲が <code>&amp;&amp;</code>（重なる）の行が、ほかにあってはいけない」なので、2つ目を断ります</li><li><code>DETAIL</code> の時刻が <code>01:30:00+00</code> なのは、日本の 10:30 を UTC で表示しているからです（下の表の1行目）</li><li>制約に <code>WHERE (canceled_at IS NULL)</code> があるので、<code>canceled_at</code> に時刻が入った（取り消した）行は、重なりを調べる相手に入りません</li></ul></div></details>
 <p>接するだけなら重ならないことも確かめます。</p>
 <pre class="code sql" data-cap="SQL">SELECT tstzrange(&#x27;2026-12-10 10:00+09&#x27;, &#x27;2026-12-10 11:00+09&#x27;) &amp;&amp; tstzrange(&#x27;2026-12-10 11:00+09&#x27;, &#x27;2026-12-10 12:00+09&#x27;) AS touch;</pre>
 <pre class="code sh"> touch
@@ -268,6 +270,22 @@ export function checkBookingTime(startsAt: Date, endsAt: Date, now: Date): Booki
   // ここから R2〜R4 …
 }</pre>
 <p>R2〜R4 の続きを自分で書いてから、<a href="#f-solutions-app-src-domain-booking-rules-ts">solutions/app/src/domain/booking-rules.ts</a> と比べてください。</p>
+<details class="hint"><summary>ヒント1（使うもの）</summary><div class="inner"><p><code>getTime()</code> の差を <code>60_000</code> で割ると分、6.1節の <code>tokyoParts</code>・<code>addDays</code>・<code>hhmm</code>、文字列の <code>&#x27;YYYY-MM-DD&#x27;</code> は <code>&gt;</code> でそのまま比べられる（桁がそろっているので、文字の順が日付の順）。</p></div></details>
+<details class="hint"><summary>ヒント2（手順）</summary><div class="inner"><ol><li>長さ（分）を求める。0 以下なら <code>終わりは、始まりより後にしてください</code> だけを返す（ほかは数えない）</li><li>R3: 30 分未満か 180 分より長ければ、<code>endsAt</code> に <code>長さは 30 分から 3 時間までです</code></li><li>R2: 始まりと終わりを <code>tokyoParts</code> にする。終わりの日付が始まりと違えば、終わりの分に <code>24 * 60</code> を足してから、<code>8:00</code> 前か <code>21:00</code> より後かを調べる（<code>21:00</code> ちょうどに終わるのはよい）</li><li>R4: 始まりが <code>now</code> 以前なら <code>過ぎた時刻は予約できません</code>、そうでなく、始まりの日付が「今日 + 60 日」より後なら <code>予約できるのは 60 日先までです</code></li></ol></div></details>
+<details class="hint"><summary>ヒント3（骨組み）</summary><div class="inner"><pre class="code js" data-cap="TypeScript">const minutes = (endsAt.getTime() - startsAt.getTime()) / 60_000;
+if (minutes &lt;= 0) return [{ field: &#x27;endsAt&#x27;, message: &#x27;終わりは、始まりより後にしてください&#x27; }];
+if (/* ? */) issues.push({ field: &#x27;endsAt&#x27;, message: &#x27;長さは 30 分から 3 時間までです&#x27; });
+
+const start = tokyoParts(startsAt);
+const end = tokyoParts(endsAt);
+const endMinutes = end.date === start.date ? end.minutes : /* ? */;
+if (start.minutes &lt; RULES.openMinutes || /* ? */)
+  issues.push({ field: &#x27;startsAt&#x27;, message: `予約できるのは ${hhmm(RULES.openMinutes)}〜${hhmm(RULES.closeMinutes)} です` });
+
+if (startsAt.getTime() &lt;= now.getTime()) issues.push({ field: &#x27;startsAt&#x27;, message: &#x27;過ぎた時刻は予約できません&#x27; });
+else if (start.date &gt; /* ? 今日の日本の日付 + 60 日 */)
+  issues.push({ field: &#x27;startsAt&#x27;, message: `予約できるのは ${RULES.maxDaysAhead} 日先までです` });
+return issues;</pre></div></details>
 <p>テストは、境目の値を表にして、<code>for</code> で回します（第11部 第56章 3節）。</p>
 <pre class="code js" data-cap="TypeScript">const NOW = new Date(&#x27;2026-12-10T09:10:00+09:00&#x27;);
 const ok = [
@@ -284,6 +302,7 @@ for (const [name, s, e] of ok)
 <div class="fig" id="rules-run">
   <div class="fig-title">動かす: 予約の時刻の決まり</div>
   <p class="fig-note">完成形の <code>src/domain/time.ts</code> と <code>booking-rules.ts</code> に、いろいろな時刻で確かめる <code>rules-demo.ts</code>（このページのために書いたもの）を足して、ページの中の TypeScript 6.0.3 で動かします。出力は、同じ3つのファイルを Node.js で動かしたものと同じです。<code>cases</code> に行を足したり、<code>RULES</code> の <code>closeMinutes</code> を <code>22 * 60</code> に変えたりして、どの決まりで断られるかを確かめてください。</p>
+  <details class="lab-guide"><summary>使い方と、表示の読み方</summary><div class="inner"><p><b>使い方</b>: コードの欄は書き換えられます。「▶ 動かす」は <code>node ファイル.ts</code> と同じく、型を消してから動かします（型は確かめません）。「tsc で確かめる」は <code>npx tsc</code> と同じく、型だけを確かめます（動かしません）。「元に戻す」で、最初のコードに戻ります。</p><p><b>表示の読み方</b>: 1行目の <code>$ node …</code>・<code>$ npx tsc</code> は、打ったことにしたコマンドです。その下が出力で、赤い行はエラー（標準エラー出力）です。左の <code>12ms</code> などは、押してから出るまでの時間です。tsc のエラーは <code>ファイル:行:文字 - error TS番号: 説明</code> の形で、<code>~~~</code> の印が問題の場所です。tsc がエラーを見つけなければ、<code>$ npx tsc</code> の下には何も出ません（本物の tsc と同じ）。</p><p><b>試してほしい例</b>: 最初は「▶ 動かす」をそのまま押してください。<code>21:30 まで</code> の行は <code>startsAt: 予約できるのは 08:00〜21:00 です</code>、<code>:15 始まり</code> は <code>startsAt: 始まりは 30 分の区切り（:00 か :30）にしてください</code> だけ（区切りが合わないと、ほかは数えない）になります。次に <code>booking-rules.ts</code> のタブで <code>closeMinutes: 21 * 60</code> を <code>22 * 60</code> に変えて動かすと、<code>21:30 まで</code> が <code>よい</code> に変わります。</p></div></details>
   <div class="runner" data-cmd="$ node src/domain/rules-demo.ts"><textarea data-file="src/domain/time.ts" aria-label="src/domain/time.ts">// 日本の時刻（Asia/Tokyo）と UTC の行き来（第67章 6.1節）
 // データベースと API は、時刻をいつも UTC の瞬間（Date・ISO 8601）で持つ。「何日の何時」は、日本の時刻で数える
 // 日本は夏時間が無いので、いつも UTC より 9 時間進んでいる。夏時間のある国なら、Intl で数える（第64章 6節）
@@ -425,6 +444,15 @@ console.log(canCancel(booking, { id: 2, role: 'member' }, NOW), canCancel(bookin
   return slots;
 }</pre>
 <p><code>markBusy(slots, bookings)</code> は、枠ごとに、その枠に重なる予約（無ければ <code>null</code>）を返します。重なりの調べ方は、データベースの <code>&amp;&amp;</code> と同じ「<code>a &lt; d</code> かつ <code>c &lt; b</code>」です。<a href="#f-solutions-app-src-domain-slots-ts">solutions/app/src/domain/slots.ts</a> と <a href="#f-solutions-app-test-unit-slots-test-ts">test/unit/slots.test.ts</a> を見て書いてください。</p>
+<details class="hint"><summary>ヒント3（骨組み）</summary><div class="inner"><pre class="code js" data-cap="TypeScript">export function markBusy&lt;T extends Timed&gt;(slots: Slot[], bookings: T[]): (T | null)[] {
+  return slots.map(
+    (slot) =&gt;
+      bookings.find(
+        (b) =&gt; new Date(b.startsAt).getTime() &lt; /* ? */ &amp;&amp; /* ? */ &lt; new Date(b.endsAt).getTime(),
+      ) ?? null,
+  );
+}</pre></div></details>
+<p><code>find</code> は、条件に合う最初の要素を返し、無ければ <code>undefined</code> を返します（第3部 第11章）。<code>?? null</code> で、無いときを <code>null</code> にします。</p>
 <h2 id="s7" data-toc="7. ADR と作る順番">7. ADR と作る順番</h2>
 <h3 id="s7-1">7.1 手を動かす: ADR を書く</h3>
 <p><strong>ADR</strong>（Architecture Decision Record、設計の決定の記録）は、大きな決定を1つ1ファイルで残すものです。「文脈・考えた選択肢・決定・結果」の4つを書きます。決定を変えるときは、ファイルを書き換えず、新しい番号のファイルを足して「0001 を置き換える」と書きます。</p>
@@ -470,7 +498,17 @@ console.log(canCancel(booking, { id: 2, role: 'member' }, NOW), canCancel(bookin
 <div class="tbl"><table><tr><th>関数</th><th>返すもの</th><th>例（日本の時刻）</th></tr><tr><td><code>floorToSlot(at)</code></td><td><code>at</code> の前（か同じ）の 30 分の区切り</td><td>10:17 → 10:00、10:30 → 10:30</td></tr><tr><td><code>ceilToSlot(at)</code></td><td><code>at</code> の後（か同じ）の 30 分の区切り</td><td>10:17 → 10:30、23:45 → 次の日の 0:00</td></tr></table></div>
 <ul><li>引数の <code>Date</code> は書き換えず、新しい <code>Date</code> を返します</li></ul>
 <pre class="code sh">$ node --test slot-round.test.ts       # 書く前は 3 個が失敗</pre>
-<details class="hint"><summary>ヒント</summary><div class="inner"><p>本文 6.2節の <code>onGrid</code> は「30 分のミリ秒で割り切れるか」でした。<code>Math.floor</code>・<code>Math.ceil</code> で、割った数を整数にしてから掛け直します。日本と UTC の差は 9 時間ちょうどなので、UTC で区切れば日本でも区切れています。</p></div></details>
+<details class="hint"><summary>ヒント1（使うもの）</summary><div class="inner"><p><code>getTime()</code>（ミリ秒の数）、<code>Math.floor</code>・<code>Math.ceil</code>、<code>new Date(ミリ秒)</code>。30 分は <code>30 * 60_000</code> ミリ秒です。</p></div></details>
+<details class="hint"><summary>ヒント2（手順）</summary><div class="inner"><ol><li>30 分のミリ秒を定数にする</li><li><code>at.getTime()</code> をそれで割り、<code>floor</code>（切り下げ）か <code>ceil</code>（切り上げ）で整数にする</li><li>掛け直して、新しい <code>Date</code> を作る（日本と UTC の差は 9 時間ちょうどなので、UTC で区切れば日本でも区切れている）</li></ol></div></details>
+<details class="hint"><summary>ヒント3（骨組み）</summary><div class="inner"><pre class="code js" data-cap="TypeScript">const SLOT_MS = 30 * 60_000;
+
+export function floorToSlot(at: Date): Date {
+  return new Date(Math.floor(at.getTime() / SLOT_MS) * SLOT_MS);
+}
+
+export function ceilToSlot(at: Date): Date {
+  return new Date(/* ? */);
+}</pre></div></details>
 <details class="ans"><summary>解答を見る</summary><div class="inner">
 <pre class="code js" data-cap="TypeScript">const SLOT_MS = 30 * 60_000;
 export const floorToSlot = (at: Date) =&gt; new Date(Math.floor(at.getTime() / SLOT_MS) * SLOT_MS);
@@ -494,8 +532,19 @@ export function ceilToSlot(at: Date): Date {
 <div class="meta">本文 6.1 ／ 使うファイル: <a href="#f-exercises-weekday-ts">weekday.ts</a>、<a href="#f-exercises-weekday-test-ts">weekday.test.ts</a></div>
 <p><a href="#f-exercises-weekday-ts">weekday.ts</a> に、<code>weekdayOf(date)</code>（<code>&#x27;日&#x27;</code>〜<code>&#x27;土&#x27;</code>）と <code>isWeekend(date)</code>（土曜か日曜なら <code>true</code>）を書いてください。</p>
 <ul><li><code>date</code> が本当にある日付（<code>&#x27;YYYY-MM-DD&#x27;</code>）でなければ、<code>RangeError</code>（文にその文字を含める）</li><li><a href="#f-exercises-domain-time-ts">domain/time.ts</a> の <code>isDateString</code> を使ってかまいません</li></ul>
+<p>例:</p>
+<div class="tbl"><table><tr><th>呼び方</th><th>戻り値</th></tr><tr><td><code>weekdayOf(&#x27;2026-12-10&#x27;)</code></td><td><code>&#x27;木&#x27;</code></td></tr><tr><td><code>weekdayOf(&#x27;2026-12-12&#x27;)</code>・<code>isWeekend(&#x27;2026-12-12&#x27;)</code></td><td><code>&#x27;土&#x27;</code>・<code>true</code></td></tr><tr><td><code>isWeekend(&#x27;2026-12-10&#x27;)</code></td><td><code>false</code></td></tr><tr><td><code>weekdayOf(&#x27;2026-02-30&#x27;)</code></td><td><code>RangeError</code>: <code>日付ではありません: 2026-02-30</code></td></tr></table></div>
 <pre class="code sh">$ node --test weekday.test.ts          # 書く前は 4 個が失敗</pre>
-<details class="hint"><summary>ヒント</summary><div class="inner"><p><code>new Date(&#x27;2026-12-10T00:00:00Z&#x27;).getUTCDay()</code> は、日曜を 0 とする曜日の番号です。日付だけの文字は「どこの 0 時か」を持たないので、UTC で読んで UTC の曜日を使えば、Mac のタイムゾーンに左右されません。</p></div></details>
+<details class="hint"><summary>ヒント1（使うもの）</summary><div class="inner"><p><code>domain/time.ts</code> の <code>isDateString</code>、<code>new Date(`${date}T00:00:00Z`).getUTCDay()</code>（日曜が 0。UTC で読んで UTC の曜日を使えば、Mac のタイムゾーンに左右されない）、<code>new RangeError(文)</code>。</p></div></details>
+<details class="hint"><summary>ヒント2（手順）</summary><div class="inner"><ol><li><code>isDateString(date)</code> が <code>false</code> なら <code>RangeError</code></li><li><code>[&#x27;日&#x27;, &#x27;月&#x27;, &#x27;火&#x27;, &#x27;水&#x27;, &#x27;木&#x27;, &#x27;金&#x27;, &#x27;土&#x27;]</code> の配列を、<code>getUTCDay()</code> の番号で引く</li><li><code>isWeekend</code> は <code>weekdayOf</code> の結果が <code>&#x27;土&#x27;</code> か <code>&#x27;日&#x27;</code> か</li></ol></div></details>
+<details class="hint"><summary>ヒント3（骨組み）</summary><div class="inner"><pre class="code js" data-cap="TypeScript">const WEEKDAYS: readonly Weekday[] = [&#x27;日&#x27;, &#x27;月&#x27;, &#x27;火&#x27;, &#x27;水&#x27;, &#x27;木&#x27;, &#x27;金&#x27;, &#x27;土&#x27;];
+
+export function weekdayOf(date: string): Weekday {
+  if (/* ? */) throw new RangeError(`日付ではありません: ${date}`);
+  const day = WEEKDAYS[new Date(`${date}T00:00:00Z`).getUTCDay()];
+  if (day === undefined) throw new Error(&#x27;ここには来ない&#x27;); // noUncheckedIndexedAccess のため
+  return day;
+}</pre></div></details>
 <details class="ans"><summary>解答を見る</summary><div class="inner">
 <pre class="code js" data-cap="TypeScript">const day = WEEKDAYS[new Date(`${date}T00:00:00Z`).getUTCDay()];</pre>
 <ul><li><code>new Date(&#x27;2026-12-10&#x27;)</code> も UTC の 0 時として読まれますが、<code>getDay()</code>（UTC が付かない）は Mac のタイムゾーンで数えます。アメリカのタイムゾーンの Mac では、前の日の曜日になります。<code>getUTCDay()</code> と組で使います。</li><li><code>WEEKDAYS[…]</code> は、<code>noUncheckedIndexedAccess</code> のため <code>Weekday | undefined</code> 型です。<code>getUTCDay()</code> が 0〜6 しか返さないことを TypeScript は知らないので、<code>undefined</code> のときに投げる1行で絞り込みました（<code>as</code> は使いません）。</li><li><code>isDateString</code> で先に確かめないと、<code>&#x27;2026-02-30&#x27;</code> は <code>new Date</code> が 3月2日として読んでしまい、黙って間違った曜日を返します。</li></ul>
@@ -524,7 +573,19 @@ export function isWeekend(date: string): boolean {
 <div class="meta">本文 6.2 ／ 使うファイル: <a href="#f-exercises-booking-length-ts">booking-length.ts</a>、<a href="#f-exercises-booking-length-test-ts">booking-length.test.ts</a></div>
 <p><a href="#f-exercises-booking-length-ts">booking-length.ts</a> に、2つの関数を書いてください。</p>
 <div class="tbl"><table><tr><th>関数</th><th>返すもの</th></tr><tr><td><code>lengthMinutes(startsAt, endsAt)</code></td><td>始まりから終わりまでの分。終わりが始まりより前なら <code>RangeError</code></td></tr><tr><td><code>formatLength(minutes)</code></td><td><code>30</code> → <code>&#x27;30 分&#x27;</code>、<code>60</code> → <code>&#x27;1 時間&#x27;</code>、<code>90</code> → <code>&#x27;1 時間 30 分&#x27;</code>。1 以上の整数でなければ <code>RangeError</code></td></tr></table></div>
+<p>例:</p>
+<div class="tbl"><table><tr><th>呼び方</th><th>戻り値</th></tr><tr><td><code>lengthMinutes(10:00 の Date, 11:30 の Date)</code></td><td><code>90</code></td></tr><tr><td><code>lengthMinutes(11:00, 10:00)</code></td><td><code>RangeError</code>: <code>終わりが始まりより前です</code></td></tr><tr><td><code>formatLength(180)</code>・<code>formatLength(5)</code></td><td><code>&#x27;3 時間&#x27;</code>・<code>&#x27;5 分&#x27;</code></td></tr><tr><td><code>formatLength(0)</code>・<code>formatLength(1.5)</code></td><td><code>RangeError</code>: <code>長さは 1 以上の整数の分です: 0</code>（<code>1.5</code> も同じ形）</td></tr></table></div>
+<p>（テストは、<code>RangeError</code> であることだけを確かめます。文は例です。）</p>
 <pre class="code sh">$ node --test booking-length.test.ts   # 書く前は 3 個が失敗</pre>
+<details class="hint"><summary>ヒント1（使うもの）</summary><div class="inner"><p><code>getTime()</code> の差、<code>Number.isInteger</code>、<code>Math.floor(minutes / 60)</code> と <code>minutes % 60</code>（割った余り）。</p></div></details>
+<details class="hint"><summary>ヒント2（手順）</summary><div class="inner"><ol><li><code>lengthMinutes</code>: 差のミリ秒が負なら <code>RangeError</code>、そうでなければ <code>60_000</code> で割る</li><li><code>formatLength</code>: 1 以上の整数かを確かめる</li><li>時間 <code>h</code> と分 <code>m</code> に分け、<code>h</code> が 0 なら「分」だけ、<code>m</code> が 0 なら「時間」だけ、両方あれば <code>h 時間 m 分</code></li></ol></div></details>
+<details class="hint"><summary>ヒント3（骨組み）</summary><div class="inner"><pre class="code js" data-cap="TypeScript">export function formatLength(minutes: number): string {
+  if (/* ? */) throw new RangeError(`長さは 1 以上の整数の分です: ${minutes}`);
+  const h = Math.floor(minutes / 60);
+  const m = minutes % 60;
+  if (h === 0) return `${m} 分`;
+  return m === 0 ? /* ? */ : /* ? */;
+}</pre></div></details>
 <details class="ans"><summary>解答を見る</summary><div class="inner">
 <ul><li><code>formatLength</code> は「時間が 0」「分が 0」の2つの場合で分けました。<code>${h} 時間 ${m} 分</code> を1つで作ってから <code>&#x27; 0 分&#x27;</code> を消す、のような書き方は、<code>&#x27;10 時間 0 分&#x27;</code> が <code>&#x27;1 時間&#x27;</code> に化けるような思わぬ壊れ方をします。</li><li><code>Number.isInteger(NaN)</code> は <code>false</code> なので、<code>NaN</code> もこの1行で断れます。</li></ul>
 <div class="ans-file" id="f-solutions-booking-length-ts"><pre class="code js" data-cap="solutions/booking-length.ts">// 第67章 練習問題3 の模範解答: 予約の長さ（分）と、その表し方
@@ -570,8 +631,28 @@ export function formatLength(minutes: number): string {
 <div class="meta">本文 6.3 ／ 使うファイル: <a href="#f-exercises-free-ranges-ts">free-ranges.ts</a>、<a href="#f-exercises-free-ranges-test-ts">free-ranges.test.ts</a></div>
 <p><a href="#f-exercises-free-ranges-ts">free-ranges.ts</a> に、<code>freeRanges(date, bookings)</code> を書いてください。1つの会議室の予約（<code>{ startsAt, endsAt }</code> の配列）から、その日の 8:00〜21:00 のうち、どの予約とも重ならない時間を、<code>{ start: &#x27;HH:MM&#x27;, end: &#x27;HH:MM&#x27; }</code> の配列で早い順に返します。</p>
 <ul><li><code>bookings</code> は早い順とは限りません。接している予約・重なっている予約の間には、空きを作りません</li><li>営業時間の外にはみ出した部分や、ほかの日の予約は無視します</li><li>空きが無ければ空の配列</li></ul>
+<p>例（日付は <code>&#x27;2026-12-10&#x27;</code>。予約は日本の時刻で書いた）:</p>
+<div class="tbl"><table><tr><th><code>bookings</code></th><th>戻り値</th></tr><tr><td><code>[]</code></td><td><code>[{ start: &#x27;08:00&#x27;, end: &#x27;21:00&#x27; }]</code></td></tr><tr><td>13:00〜14:00、9:00〜10:00、10:00〜10:30、13:30〜15:00、20:30〜22:00（並んでいない）</td><td><code>[{ start: &#x27;08:00&#x27;, end: &#x27;09:00&#x27; }, { start: &#x27;10:30&#x27;, end: &#x27;13:00&#x27; }, { start: &#x27;15:00&#x27;, end: &#x27;20:30&#x27; }]</code></td></tr><tr><td>7:00〜21:30（1日中）</td><td><code>[]</code></td></tr></table></div>
+<p>2つ目では、10:00 で接する2つの予約の間にも、重なる 13:00〜14:00 と 13:30〜15:00 の間にも、空きを作っていません。22:00 まではみ出した予約は、21:00 で切ります。</p>
 <pre class="code sh">$ node --test free-ranges.test.ts      # 書く前は 5 個が失敗</pre>
-<details class="hint"><summary>ヒント</summary><div class="inner"><p>まず予約を「営業時間に切り詰めた、ミリ秒の始まりと終わり」にして、早い順に並べます。それから「まだ見ていない所の始まり」を 8:00 に置き、予約を1つずつ見ながら右へ進めます。</p></div></details>
+<details class="hint"><summary>ヒント1（使うもの）</summary><div class="inner"><p><code>domain/</code> の <code>RULES</code>・<code>tokyoDateTime</code>・<code>hhmm</code>、<code>Math.max</code>・<code>Math.min</code>、<code>filter</code>・<code>toSorted</code>（第8部 第42章）。</p></div></details>
+<details class="hint"><summary>ヒント2（手順）</summary><div class="inner"><ol><li>その日の 8:00 と 21:00 を、<code>tokyoDateTime</code> でミリ秒にする</li><li>予約を <code>{ s: max(始まり, 8:00), e: min(終わり, 21:00) }</code> に切り詰め、<code>s &lt; e</code> のものだけ残し（ほかの日・営業時間の外は消える）、<code>s</code> の早い順に並べる</li><li>「まだ見ていない所の始まり」<code>cursor</code> を 8:00 に置く</li><li>予約を1つずつ見て、<code>s &gt; cursor</code> なら <code>cursor</code>〜<code>s</code> が空き。<code>cursor = max(cursor, e)</code> で右へ進める（重なっている予約で戻らないように）</li><li>最後に <code>cursor &lt; 21:00</code> なら、<code>cursor</code>〜21:00 も空き。ミリ秒は <code>hhmm(8 * 60 + (t - open) / 60_000)</code> で <code>&#x27;HH:MM&#x27;</code> にする</li></ol></div></details>
+<details class="hint"><summary>ヒント3（骨組み）</summary><div class="inner"><pre class="code js" data-cap="TypeScript">const open = tokyoDateTime(date, RULES.openMinutes).getTime();
+const close = tokyoDateTime(date, RULES.closeMinutes).getTime();
+const busy = bookings
+  .map((b) =&gt; ({ s: Math.max(b.startsAt.getTime(), open), e: /* ? */ }))
+  .filter((b) =&gt; b.s &lt; b.e)
+  .toSorted((a, b) =&gt; a.s - b.s);
+
+const label = (t: number) =&gt; hhmm(RULES.openMinutes + (t - open) / 60_000);
+const out: FreeRange[] = [];
+let cursor = open;
+for (const b of busy) {
+  if (/* ? */) out.push({ start: label(cursor), end: label(b.s) });
+  cursor = /* ? */;
+}
+if (cursor &lt; close) out.push({ start: label(cursor), end: label(close) });
+return out;</pre></div></details>
 <details class="ans"><summary>解答を見る</summary><div class="inner">
 <pre class="code js" data-cap="TypeScript">let cursor = open;
 for (const b of busy) {
@@ -615,8 +696,19 @@ export function freeRanges(date: string, bookings: Timed[]): FreeRange[] {
 <div class="meta">本文 6.2・6.3 ／ 使うファイル: <a href="#f-exercises-next-free-ts">next-free.ts</a>、<a href="#f-exercises-next-free-test-ts">next-free.test.ts</a></div>
 <p><a href="#f-exercises-next-free-ts">next-free.ts</a> に、<code>findNextFree(date, bookings, minutes, now)</code> を書いてください。次の全部に合う、いちばん早い始まりの <code>Date</code> を返します。無ければ <code>null</code> です。</p>
 <ul><li>始まりは 30 分の区切り（8:00、8:30、…）で、<code>now</code> より後（ちょうど <code>now</code> は過ぎたとする）</li><li>終わり（始まり + <code>minutes</code>）は 21:00 まで</li><li><code>bookings</code> のどれとも重ならない（接するのはよい）</li><li><code>minutes</code> が 30 分〜3 時間の、30 分の区切りでなければ <code>RangeError</code></li></ul>
+<p>例（日付は <code>&#x27;2026-12-10&#x27;</code>、予約は 8:00〜9:00 と 10:00〜11:00）:</p>
+<div class="tbl"><table><tr><th><code>minutes</code></th><th><code>now</code>（日本の時刻）</th><th>戻り値（日本の時刻）</th><th>なぜ</th></tr><tr><td><code>60</code></td><td>7:00</td><td>9:00</td><td>8:00 は予約と重なる。9:00〜10:00 は両方と接するだけ</td></tr><tr><td><code>90</code></td><td>7:00</td><td>11:00</td><td>9:00〜10:30 は 10:00〜11:00 と重なる</td></tr><tr><td><code>60</code></td><td>9:00</td><td>11:00</td><td>9:00 ちょうどは過ぎたとする</td></tr><tr><td><code>60</code>（予約なし）</td><td>20:10</td><td><code>null</code></td><td>20:30 から 60 分は 21:00 を超える</td></tr><tr><td><code>45</code></td><td>—</td><td><code>RangeError</code>: <code>長さは 30 分〜3 時間の、30 分の区切りです: 45</code></td><td></td></tr></table></div>
 <pre class="code sh">$ node --test next-free.test.ts        # 書く前は 5 個が失敗</pre>
-<details class="hint"><summary>ヒント</summary><div class="inner"><p>2つの範囲 <code>[a, b)</code> と <code>[c, d)</code> が重なるのは、<code>a &lt; d</code> かつ <code>c &lt; b</code> のときです（本文 5節の <code>&amp;&amp;</code> と同じ）。</p></div></details>
+<details class="hint"><summary>ヒント1（使うもの）</summary><div class="inner"><p><code>RULES</code>（<code>openMinutes</code>・<code>closeMinutes</code>・<code>slotMinutes</code>・<code>minMinutes</code>・<code>maxMinutes</code>）、<code>tokyoDateTime</code>、<code>some</code>、<code>%</code>（割った余り）。2つの範囲 <code>[a, b)</code> と <code>[c, d)</code> が重なるのは、<code>a &lt; d</code> かつ <code>c &lt; b</code> のとき（本文 5節の <code>&amp;&amp;</code> と同じ）。</p></div></details>
+<details class="hint"><summary>ヒント2（手順）</summary><div class="inner"><ol><li><code>minutes</code> が 30 の倍数で、30〜180 の間かを確かめる</li><li><code>m</code> を 8:00 の分から 30 分ずつ増やし、<code>m + minutes</code> が 21:00 の分以下の間だけ回す</li><li>始まりと終わりを <code>tokyoDateTime(date, m)</code> で作る。始まりが <code>now</code> 以前なら飛ばす</li><li>どの予約とも重ならなければ、その始まりを返す</li><li>最後まで見つからなければ <code>null</code></li></ol></div></details>
+<details class="hint"><summary>ヒント3（骨組み）</summary><div class="inner"><pre class="code js" data-cap="TypeScript">for (let m = RULES.openMinutes; /* ? */; m += RULES.slotMinutes) {
+  const start = tokyoDateTime(date, m);
+  const end = tokyoDateTime(date, m + minutes);
+  if (start.getTime() &lt;= now.getTime()) continue;
+  const clash = bookings.some((b) =&gt; /* ? */);
+  if (!clash) return start;
+}
+return null;</pre></div></details>
 <details class="ans"><summary>解答を見る</summary><div class="inner">
 <ul><li>枠は1日 26 個しかないので、全部ためしても一瞬です。問題5の <code>freeRanges</code> を使って「空きの中で長さが足りる所」を探す書き方もできますが、「区切り」「now より後」の条件が増えるので、ここでは全部ためす書き方にしました。速さが要らない所では、読みやすさと正しさを取ります。</li><li><code>start &lt;= now</code> を「過ぎた」としたのは、<code>checkBookingTime</code> と同じにするためです。画面と API で「予約できる」の判断が食い違わないように、境目（ちょうど同じ時刻）は同じ側に倒します。</li></ul>
 <div class="ans-file" id="f-solutions-next-free-ts"><pre class="code js" data-cap="solutions/next-free.ts">// 第67章 練習問題6 の模範解答: minutes 分の予約を入れられる、いちばん早い始まり
@@ -648,7 +740,15 @@ export function findNextFree(date: string, bookings: Timed[], minutes: number, n
 <div class="tbl"><table><tr><th>列</th><th>型・決まり</th></tr><tr><td><code>id</code></td><td>自動で振る整数の主キー</td></tr><tr><td><code>room_id</code></td><td>整数。NULL はだめ（この問題では外部キーは付けない）</td></tr><tr><td><code>reason</code></td><td>文字。NULL はだめ。1〜100 文字（制約の名前は <code>room_closures_reason_check</code>）</td></tr><tr><td><code>during</code></td><td><code>tstzrange</code>（時刻の範囲）。NULL はだめ。空の範囲（始まり = 終わり）はだめ（<code>room_closures_during_check</code>）</td></tr></table></div>
 <ul><li>同じ会議室で <code>during</code> が重なる行は入れられない（<code>room_closures_no_overlap</code>。接するのはよい）</li></ul>
 <pre class="code sh">$ node --test room-closures.test.ts    # 書く前は 5 個が失敗（PostgreSQL が要る）</pre>
-<details class="hint"><summary>ヒント</summary><div class="inner"><p>本文の <code>bookings_no_overlap</code> は、<code>tstzrange(starts_at, ends_at)</code> を制約の中で作りました。ここでは列そのものが <code>tstzrange</code> なので、<code>during WITH &amp;&amp;</code> と書けます。範囲が空かは <code>isempty(during)</code> で調べられます（PostgreSQL の公式ドキュメント「Range Functions」）。</p></div></details>
+<details class="hint"><summary>ヒント1（使うもの）</summary><div class="inner"><p>本文 5.1節の <code>CREATE TABLE … EXCLUDE USING gist (… WITH =, … WITH &amp;&amp;)</code>、<code>GENERATED ALWAYS AS IDENTITY</code>（自動で振る主キー。第6部 第32章）、<code>CONSTRAINT 名前 CHECK (…)</code>、<code>length(…)</code>・<code>isempty(…)</code>（PostgreSQL の公式ドキュメント「Range Functions」）。</p></div></details>
+<details class="hint"><summary>ヒント2（手順）</summary><div class="inner"><ol><li>4つの列を型と <code>NOT NULL</code> で書く</li><li><code>reason</code> と <code>during</code> に、決まった名前の <code>CHECK</code> を付ける（<code>length(reason) BETWEEN 1 AND 100</code>、<code>NOT isempty(during)</code>）</li><li>表の最後に、名前を付けた <code>EXCLUDE</code> 制約を書く。列そのものが <code>tstzrange</code> なので、<code>during WITH &amp;&amp;</code> と書ける</li><li><code>btree_gist</code>（<code>integer</code> の <code>=</code> を GiST に入れるもの）は、テストが先に入れておきます</li></ol></div></details>
+<details class="hint"><summary>ヒント3（骨組み）</summary><div class="inner"><pre class="code sql" data-cap="SQL">CREATE TABLE room_closures (
+  id      integer   GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  room_id integer   NOT NULL,
+  reason  text      NOT NULL CONSTRAINT room_closures_reason_check CHECK (/* ? */),
+  during  tstzrange NOT NULL CONSTRAINT room_closures_during_check CHECK (/* ? */),
+  CONSTRAINT room_closures_no_overlap EXCLUDE USING gist (/* ? */)
+);</pre></div></details>
 <details class="ans"><summary>解答を見る</summary><div class="inner">
 <pre class="code sql" data-cap="SQL">CREATE TABLE room_closures (
   id      integer   GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
@@ -676,8 +776,28 @@ CREATE TABLE room_closures (
 <div class="meta">本文 6.2 ／ 使うファイル: <a href="#f-exercises-recurring-ts">recurring.ts</a>、<a href="#f-exercises-recurring-test-ts">recurring.test.ts</a></div>
 <p>要件の S8（毎週同じ時間を一度に予約したい）は、この版では作りません。その準備として、<a href="#f-exercises-recurring-ts">recurring.ts</a> に <code>expandWeekly(input, now)</code> を書いてください。</p>
 <ul><li><code>input</code> は <code>{ date, start: &#x27;HH:MM&#x27;, minutes, weeks }</code>。最初の回の日付から 7 日ずつ、<code>weeks</code> 回分の <code>{ date, startsAt, endsAt, issues }</code> を返します</li><li><code>issues</code> は、その回を <a href="#f-exercises-domain-booking-rules-ts">domain/booking-rules.ts</a> の <code>checkBookingTime</code> で確かめた結果の <code>message</code> の配列（合えば空）</li><li>入力の形が正しくなければ <code>RangeError</code>: <code>date</code> が日付でない、<code>start</code> が <code>&#x27;00:00&#x27;</code>〜<code>&#x27;23:59&#x27;</code> の形でない、<code>weeks</code> が 1〜12 の整数でない</li></ul>
+<p>例（<code>now</code> は 2026-12-09 9:00）:</p>
+<div class="tbl"><table><tr><th><code>input</code></th><th>戻り値</th></tr><tr><td><code>{ date: &#x27;2026-12-10&#x27;, start: &#x27;10:00&#x27;, minutes: 60, weeks: 3 }</code></td><td>12/10・12/17・12/24 の 10:00〜11:00。どれも <code>issues: []</code></td></tr><tr><td><code>{ date: &#x27;2026-12-10&#x27;, start: &#x27;10:00&#x27;, minutes: 60, weeks: 10 }</code></td><td>10 回。最後の 2027-02-11 だけ <code>issues: [&#x27;予約できるのは 60 日先までです&#x27;]</code></td></tr><tr><td><code>{ date: &#x27;2026-12-10&#x27;, start: &#x27;20:30&#x27;, minutes: 60, weeks: 3 }</code></td><td>3 回とも <code>issues: [&#x27;予約できるのは 08:00〜21:00 です&#x27;]</code></td></tr><tr><td><code>date: &#x27;2026-13-01&#x27;</code></td><td><code>RangeError</code>: <code>日付ではありません: 2026-13-01</code></td></tr><tr><td><code>start: &#x27;9:00&#x27;</code>（2 桁でない）</td><td><code>RangeError</code>: <code>&#x27;HH:MM&#x27; の時刻ではありません: 9:00</code></td></tr><tr><td><code>weeks: 13</code></td><td><code>RangeError</code>: <code>回数は 1〜12 です: 13</code></td></tr></table></div>
 <pre class="code sh">$ node --test recurring.test.ts        # 書く前は 5 個が失敗</pre>
-<details class="hint"><summary>ヒント</summary><div class="inner"><p>「入力の形の間違い（呼んだ側の誤り）」と「決まりに合わない回（ふつうに起きること）」を分けて扱うのが、この問題の大事なところです。前者は例外、後者はデータとして返します。</p></div></details>
+<details class="hint"><summary>ヒント1（使うもの）</summary><div class="inner"><p><code>domain/</code> の <code>checkBookingTime</code>・<code>addDays</code>・<code>isDateString</code>・<code>tokyoDateTime</code>、正規表現 <code>/^([01]\d|2[0-3]):([0-5]\d)$/</code>（第3部 第11章 10節）と <code>exec</code>、<code>Array.from({ length: n }, (_, i) =&gt; …)</code>。</p></div></details>
+<details class="hint"><summary>ヒント2（手順）</summary><div class="inner"><ol><li>「入力の形の間違い」を先に全部調べて、<code>RangeError</code> を投げる（<code>date</code>・<code>weeks</code>・<code>start</code>）</li><li><code>start</code> を正規表現で時と分に分け、0 時からの分にする</li><li><code>i = 0, 1, …, weeks - 1</code> について、<code>addDays(date, i * 7)</code> の日付で、始まりと終わりを <code>tokyoDateTime</code> で作る</li><li>その回を <code>checkBookingTime</code> で確かめ、<code>message</code> だけの配列を <code>issues</code> にする（決まりに合わない回は、例外にせずデータとして返す）</li></ol></div></details>
+<details class="hint"><summary>ヒント3（骨組み）</summary><div class="inner"><pre class="code js" data-cap="TypeScript">function parseHhmm(s: string): number {
+  const m = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(s);
+  if (m === null) throw new RangeError(`&#x27;HH:MM&#x27; の時刻ではありません: ${s}`);
+  return /* ? */;
+}
+
+export function expandWeekly(input: WeeklyInput, now: Date): Occurrence[] {
+  // date と weeks を確かめる
+  const startMinutes = parseHhmm(input.start);
+  return Array.from({ length: input.weeks }, (_, i) =&gt; {
+    const date = addDays(input.date, /* ? */);
+    const startsAt = tokyoDateTime(date, startMinutes);
+    const endsAt = tokyoDateTime(date, startMinutes + input.minutes);
+    const issues = /* ? */;
+    return { date, startsAt, endsAt, issues };
+  });
+}</pre></div></details>
 <details class="ans"><summary>解答を見る</summary><div class="inner">
 <pre class="code js" data-cap="TypeScript">return Array.from({ length: input.weeks }, (_, i) =&gt; {
   const date = addDays(input.date, i * 7);

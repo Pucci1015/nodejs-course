@@ -268,6 +268,12 @@ ERROR:  conflicting key value violates exclusion constraint "bookings_no_overlap
 DETAIL:  Key (room_id, tstzrange(starts_at, ends_at))=(1, ["2026-12-10 01:30:00+00","2026-12-10 02:30:00+00")) conflicts with existing key (room_id, tstzrange(starts_at, ends_at))=(1, ["2026-12-10 01:00:00+00","2026-12-10 02:00:00+00")).
 ```
 
+**なぜこの出力になるか**:
+
+- 1つ目は 10:00〜11:00、2つ目は 10:30〜11:30 で、同じ `room_id = 1` の 10:30〜11:00 が重なります。EXCLUDE 制約は「`room_id` が `=` で、範囲が `&&`（重なる）の行が、ほかにあってはいけない」なので、2つ目を断ります
+- `DETAIL` の時刻が `01:30:00+00` なのは、日本の 10:30 を UTC で表示しているからです（下の表の1行目）
+- 制約に `WHERE (canceled_at IS NULL)` があるので、`canceled_at` に時刻が入った（取り消した）行は、重なりを調べる相手に入りません
+
 接するだけなら重ならないことも確かめます。
 
 ```sql
@@ -411,6 +417,34 @@ export function checkBookingTime(startsAt: Date, endsAt: Date, now: Date): Booki
 
 R2〜R4 の続きを自分で書いてから、[solutions/app/src/domain/booking-rules.ts](solutions/app/src/domain/booking-rules.ts) と比べてください。
 
+ヒント1（使うもの）: `getTime()` の差を `60_000` で割ると分、6.1節の `tokyoParts`・`addDays`・`hhmm`、文字列の `'YYYY-MM-DD'` は `>` でそのまま比べられる（桁がそろっているので、文字の順が日付の順）。
+
+ヒント2（手順）:
+
+1. 長さ（分）を求める。0 以下なら `終わりは、始まりより後にしてください` だけを返す（ほかは数えない）
+2. R3: 30 分未満か 180 分より長ければ、`endsAt` に `長さは 30 分から 3 時間までです`
+3. R2: 始まりと終わりを `tokyoParts` にする。終わりの日付が始まりと違えば、終わりの分に `24 * 60` を足してから、`8:00` 前か `21:00` より後かを調べる（`21:00` ちょうどに終わるのはよい）
+4. R4: 始まりが `now` 以前なら `過ぎた時刻は予約できません`、そうでなく、始まりの日付が「今日 + 60 日」より後なら `予約できるのは 60 日先までです`
+
+ヒント3（骨組み）:
+
+```ts
+const minutes = (endsAt.getTime() - startsAt.getTime()) / 60_000;
+if (minutes <= 0) return [{ field: 'endsAt', message: '終わりは、始まりより後にしてください' }];
+if (/* ? */) issues.push({ field: 'endsAt', message: '長さは 30 分から 3 時間までです' });
+
+const start = tokyoParts(startsAt);
+const end = tokyoParts(endsAt);
+const endMinutes = end.date === start.date ? end.minutes : /* ? */;
+if (start.minutes < RULES.openMinutes || /* ? */)
+  issues.push({ field: 'startsAt', message: `予約できるのは ${hhmm(RULES.openMinutes)}〜${hhmm(RULES.closeMinutes)} です` });
+
+if (startsAt.getTime() <= now.getTime()) issues.push({ field: 'startsAt', message: '過ぎた時刻は予約できません' });
+else if (start.date > /* ? 今日の日本の日付 + 60 日 */)
+  issues.push({ field: 'startsAt', message: `予約できるのは ${RULES.maxDaysAhead} 日先までです` });
+return issues;
+```
+
 テストは、境目の値を表にして、`for` で回します（第11部 第56章 3節）。
 
 ```ts
@@ -449,6 +483,21 @@ export function slotsOfDay(date: string): Slot[] {
 ```
 
 `markBusy(slots, bookings)` は、枠ごとに、その枠に重なる予約（無ければ `null`）を返します。重なりの調べ方は、データベースの `&&` と同じ「`a < d` かつ `c < b`」です。[solutions/app/src/domain/slots.ts](solutions/app/src/domain/slots.ts) と [test/unit/slots.test.ts](solutions/app/test/unit/slots.test.ts) を見て書いてください。
+
+ヒント3（骨組み）:
+
+```ts
+export function markBusy<T extends Timed>(slots: Slot[], bookings: T[]): (T | null)[] {
+  return slots.map(
+    (slot) =>
+      bookings.find(
+        (b) => new Date(b.startsAt).getTime() < /* ? */ && /* ? */ < new Date(b.endsAt).getTime(),
+      ) ?? null,
+  );
+}
+```
+
+`find` は、条件に合う最初の要素を返し、無ければ `undefined` を返します（第3部 第11章）。`?? null` で、無いときを `null` にします。
 
 ## 7. ADR と作る順番
 

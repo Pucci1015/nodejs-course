@@ -43,7 +43,27 @@
 $ node --test slot-round.test.ts       # 書く前は 3 個が失敗
 ```
 
-ヒント: 本文 6.2節の `onGrid` は「30 分のミリ秒で割り切れるか」でした。`Math.floor`・`Math.ceil` で、割った数を整数にしてから掛け直します。日本と UTC の差は 9 時間ちょうどなので、UTC で区切れば日本でも区切れています。
+ヒント1（使うもの）: `getTime()`（ミリ秒の数）、`Math.floor`・`Math.ceil`、`new Date(ミリ秒)`。30 分は `30 * 60_000` ミリ秒です。
+
+ヒント2（手順）:
+
+1. 30 分のミリ秒を定数にする
+2. `at.getTime()` をそれで割り、`floor`（切り下げ）か `ceil`（切り上げ）で整数にする
+3. 掛け直して、新しい `Date` を作る（日本と UTC の差は 9 時間ちょうどなので、UTC で区切れば日本でも区切れている）
+
+ヒント3（骨組み）:
+
+```ts
+const SLOT_MS = 30 * 60_000;
+
+export function floorToSlot(at: Date): Date {
+  return new Date(Math.floor(at.getTime() / SLOT_MS) * SLOT_MS);
+}
+
+export function ceilToSlot(at: Date): Date {
+  return new Date(/* ? */);
+}
+```
 
 ### 問題2 日付の曜日と、週末か
 
@@ -52,11 +72,39 @@ $ node --test slot-round.test.ts       # 書く前は 3 個が失敗
 - `date` が本当にある日付（`'YYYY-MM-DD'`）でなければ、`RangeError`（文にその文字を含める）
 - [domain/time.ts](domain/time.ts) の `isDateString` を使ってかまいません
 
+例:
+
+| 呼び方                                               | 戻り値                                         |
+| ---------------------------------------------------- | ---------------------------------------------- |
+| `weekdayOf('2026-12-10')`                            | `'木'`                                         |
+| `weekdayOf('2026-12-12')`・`isWeekend('2026-12-12')` | `'土'`・`true`                                 |
+| `isWeekend('2026-12-10')`                            | `false`                                        |
+| `weekdayOf('2026-02-30')`                            | `RangeError`: `日付ではありません: 2026-02-30` |
+
 ```sh
 $ node --test weekday.test.ts          # 書く前は 4 個が失敗
 ```
 
-ヒント: `new Date('2026-12-10T00:00:00Z').getUTCDay()` は、日曜を 0 とする曜日の番号です。日付だけの文字は「どこの 0 時か」を持たないので、UTC で読んで UTC の曜日を使えば、Mac のタイムゾーンに左右されません。
+ヒント1（使うもの）: `domain/time.ts` の `isDateString`、``new Date(`${date}T00:00:00Z`).getUTCDay()``（日曜が 0。UTC で読んで UTC の曜日を使えば、Mac のタイムゾーンに左右されない）、`new RangeError(文)`。
+
+ヒント2（手順）:
+
+1. `isDateString(date)` が `false` なら `RangeError`
+2. `['日', '月', '火', '水', '木', '金', '土']` の配列を、`getUTCDay()` の番号で引く
+3. `isWeekend` は `weekdayOf` の結果が `'土'` か `'日'` か
+
+ヒント3（骨組み）:
+
+```ts
+const WEEKDAYS: readonly Weekday[] = ['日', '月', '火', '水', '木', '金', '土'];
+
+export function weekdayOf(date: string): Weekday {
+  if (/* ? */) throw new RangeError(`日付ではありません: ${date}`);
+  const day = WEEKDAYS[new Date(`${date}T00:00:00Z`).getUTCDay()];
+  if (day === undefined) throw new Error('ここには来ない'); // noUncheckedIndexedAccess のため
+  return day;
+}
+```
 
 ### 問題3 予約の長さと、その表し方
 
@@ -67,8 +115,39 @@ $ node --test weekday.test.ts          # 書く前は 4 個が失敗
 | `lengthMinutes(startsAt, endsAt)` | 始まりから終わりまでの分。終わりが始まりより前なら `RangeError`                                   |
 | `formatLength(minutes)`           | `30` → `'30 分'`、`60` → `'1 時間'`、`90` → `'1 時間 30 分'`。1 以上の整数でなければ `RangeError` |
 
+例:
+
+| 呼び方                                        | 戻り値                                                           |
+| --------------------------------------------- | ---------------------------------------------------------------- |
+| `lengthMinutes(10:00 の Date, 11:30 の Date)` | `90`                                                             |
+| `lengthMinutes(11:00, 10:00)`                 | `RangeError`: `終わりが始まりより前です`                         |
+| `formatLength(180)`・`formatLength(5)`        | `'3 時間'`・`'5 分'`                                             |
+| `formatLength(0)`・`formatLength(1.5)`        | `RangeError`: `長さは 1 以上の整数の分です: 0`（`1.5` も同じ形） |
+
+（テストは、`RangeError` であることだけを確かめます。文は例です。）
+
 ```sh
 $ node --test booking-length.test.ts   # 書く前は 3 個が失敗
+```
+
+ヒント1（使うもの）: `getTime()` の差、`Number.isInteger`、`Math.floor(minutes / 60)` と `minutes % 60`（割った余り）。
+
+ヒント2（手順）:
+
+1. `lengthMinutes`: 差のミリ秒が負なら `RangeError`、そうでなければ `60_000` で割る
+2. `formatLength`: 1 以上の整数かを確かめる
+3. 時間 `h` と分 `m` に分け、`h` が 0 なら「分」だけ、`m` が 0 なら「時間」だけ、両方あれば `h 時間 m 分`
+
+ヒント3（骨組み）:
+
+```ts
+export function formatLength(minutes: number): string {
+  if (/* ? */) throw new RangeError(`長さは 1 以上の整数の分です: ${minutes}`);
+  const h = Math.floor(minutes / 60);
+  const m = minutes % 60;
+  if (h === 0) return `${m} 分`;
+  return m === 0 ? /* ? */ : /* ? */;
+}
 ```
 
 ### 問題4 考えて答える
@@ -87,11 +166,50 @@ $ node --test booking-length.test.ts   # 書く前は 3 個が失敗
 - 営業時間の外にはみ出した部分や、ほかの日の予約は無視します
 - 空きが無ければ空の配列
 
+例（日付は `'2026-12-10'`。予約は日本の時刻で書いた）:
+
+| `bookings`                                                                          | 戻り値                                                                                                   |
+| ----------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| `[]`                                                                                | `[{ start: '08:00', end: '21:00' }]`                                                                     |
+| 13:00〜14:00、9:00〜10:00、10:00〜10:30、13:30〜15:00、20:30〜22:00（並んでいない） | `[{ start: '08:00', end: '09:00' }, { start: '10:30', end: '13:00' }, { start: '15:00', end: '20:30' }]` |
+| 7:00〜21:30（1日中）                                                                | `[]`                                                                                                     |
+
+2つ目では、10:00 で接する2つの予約の間にも、重なる 13:00〜14:00 と 13:30〜15:00 の間にも、空きを作っていません。22:00 まではみ出した予約は、21:00 で切ります。
+
 ```sh
 $ node --test free-ranges.test.ts      # 書く前は 5 個が失敗
 ```
 
-ヒント: まず予約を「営業時間に切り詰めた、ミリ秒の始まりと終わり」にして、早い順に並べます。それから「まだ見ていない所の始まり」を 8:00 に置き、予約を1つずつ見ながら右へ進めます。
+ヒント1（使うもの）: `domain/` の `RULES`・`tokyoDateTime`・`hhmm`、`Math.max`・`Math.min`、`filter`・`toSorted`（第8部 第42章）。
+
+ヒント2（手順）:
+
+1. その日の 8:00 と 21:00 を、`tokyoDateTime` でミリ秒にする
+2. 予約を `{ s: max(始まり, 8:00), e: min(終わり, 21:00) }` に切り詰め、`s < e` のものだけ残し（ほかの日・営業時間の外は消える）、`s` の早い順に並べる
+3. 「まだ見ていない所の始まり」`cursor` を 8:00 に置く
+4. 予約を1つずつ見て、`s > cursor` なら `cursor`〜`s` が空き。`cursor = max(cursor, e)` で右へ進める（重なっている予約で戻らないように）
+5. 最後に `cursor < 21:00` なら、`cursor`〜21:00 も空き。ミリ秒は `hhmm(8 * 60 + (t - open) / 60_000)` で `'HH:MM'` にする
+
+ヒント3（骨組み）:
+
+```ts
+const open = tokyoDateTime(date, RULES.openMinutes).getTime();
+const close = tokyoDateTime(date, RULES.closeMinutes).getTime();
+const busy = bookings
+  .map((b) => ({ s: Math.max(b.startsAt.getTime(), open), e: /* ? */ }))
+  .filter((b) => b.s < b.e)
+  .toSorted((a, b) => a.s - b.s);
+
+const label = (t: number) => hhmm(RULES.openMinutes + (t - open) / 60_000);
+const out: FreeRange[] = [];
+let cursor = open;
+for (const b of busy) {
+  if (/* ? */) out.push({ start: label(cursor), end: label(b.s) });
+  cursor = /* ? */;
+}
+if (cursor < close) out.push({ start: label(cursor), end: label(close) });
+return out;
+```
 
 ### 問題6 予約を入れられる、いちばん早い始まり
 
@@ -102,11 +220,42 @@ $ node --test free-ranges.test.ts      # 書く前は 5 個が失敗
 - `bookings` のどれとも重ならない（接するのはよい）
 - `minutes` が 30 分〜3 時間の、30 分の区切りでなければ `RangeError`
 
+例（日付は `'2026-12-10'`、予約は 8:00〜9:00 と 10:00〜11:00）:
+
+| `minutes`        | `now`（日本の時刻） | 戻り値（日本の時刻）                                          | なぜ                                                |
+| ---------------- | ------------------- | ------------------------------------------------------------- | --------------------------------------------------- |
+| `60`             | 7:00                | 9:00                                                          | 8:00 は予約と重なる。9:00〜10:00 は両方と接するだけ |
+| `90`             | 7:00                | 11:00                                                         | 9:00〜10:30 は 10:00〜11:00 と重なる                |
+| `60`             | 9:00                | 11:00                                                         | 9:00 ちょうどは過ぎたとする                         |
+| `60`（予約なし） | 20:10               | `null`                                                        | 20:30 から 60 分は 21:00 を超える                   |
+| `45`             | —                   | `RangeError`: `長さは 30 分〜3 時間の、30 分の区切りです: 45` |                                                     |
+
 ```sh
 $ node --test next-free.test.ts        # 書く前は 5 個が失敗
 ```
 
-ヒント: 2つの範囲 `[a, b)` と `[c, d)` が重なるのは、`a < d` かつ `c < b` のときです（本文 5節の `&&` と同じ）。
+ヒント1（使うもの）: `RULES`（`openMinutes`・`closeMinutes`・`slotMinutes`・`minMinutes`・`maxMinutes`）、`tokyoDateTime`、`some`、`%`（割った余り）。2つの範囲 `[a, b)` と `[c, d)` が重なるのは、`a < d` かつ `c < b` のとき（本文 5節の `&&` と同じ）。
+
+ヒント2（手順）:
+
+1. `minutes` が 30 の倍数で、30〜180 の間かを確かめる
+2. `m` を 8:00 の分から 30 分ずつ増やし、`m + minutes` が 21:00 の分以下の間だけ回す
+3. 始まりと終わりを `tokyoDateTime(date, m)` で作る。始まりが `now` 以前なら飛ばす
+4. どの予約とも重ならなければ、その始まりを返す
+5. 最後まで見つからなければ `null`
+
+ヒント3（骨組み）:
+
+```ts
+for (let m = RULES.openMinutes; /* ? */; m += RULES.slotMinutes) {
+  const start = tokyoDateTime(date, m);
+  const end = tokyoDateTime(date, m + minutes);
+  if (start.getTime() <= now.getTime()) continue;
+  const clash = bookings.some((b) => /* ? */);
+  if (!clash) return start;
+}
+return null;
+```
 
 ### 問題7 会議室を使えない時間の表（EXCLUDE 制約）
 
@@ -125,7 +274,26 @@ $ node --test next-free.test.ts        # 書く前は 5 個が失敗
 $ node --test room-closures.test.ts    # 書く前は 5 個が失敗（PostgreSQL が要る）
 ```
 
-ヒント: 本文の `bookings_no_overlap` は、`tstzrange(starts_at, ends_at)` を制約の中で作りました。ここでは列そのものが `tstzrange` なので、`during WITH &&` と書けます。範囲が空かは `isempty(during)` で調べられます（PostgreSQL の公式ドキュメント「Range Functions」）。
+ヒント1（使うもの）: 本文 5.1節の `CREATE TABLE … EXCLUDE USING gist (… WITH =, … WITH &&)`、`GENERATED ALWAYS AS IDENTITY`（自動で振る主キー。第6部 第32章）、`CONSTRAINT 名前 CHECK (…)`、`length(…)`・`isempty(…)`（PostgreSQL の公式ドキュメント「Range Functions」）。
+
+ヒント2（手順）:
+
+1. 4つの列を型と `NOT NULL` で書く
+2. `reason` と `during` に、決まった名前の `CHECK` を付ける（`length(reason) BETWEEN 1 AND 100`、`NOT isempty(during)`）
+3. 表の最後に、名前を付けた `EXCLUDE` 制約を書く。列そのものが `tstzrange` なので、`during WITH &&` と書ける
+4. `btree_gist`（`integer` の `=` を GiST に入れるもの）は、テストが先に入れておきます
+
+ヒント3（骨組み）:
+
+```sql
+CREATE TABLE room_closures (
+  id      integer   GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  room_id integer   NOT NULL,
+  reason  text      NOT NULL CONSTRAINT room_closures_reason_check CHECK (/* ? */),
+  during  tstzrange NOT NULL CONSTRAINT room_closures_during_check CHECK (/* ? */),
+  CONSTRAINT room_closures_no_overlap EXCLUDE USING gist (/* ? */)
+);
+```
 
 ---
 
@@ -139,8 +307,48 @@ $ node --test room-closures.test.ts    # 書く前は 5 個が失敗（PostgreSQ
 - `issues` は、その回を [domain/booking-rules.ts](domain/booking-rules.ts) の `checkBookingTime` で確かめた結果の `message` の配列（合えば空）
 - 入力の形が正しくなければ `RangeError`: `date` が日付でない、`start` が `'00:00'`〜`'23:59'` の形でない、`weeks` が 1〜12 の整数でない
 
+例（`now` は 2026-12-09 9:00）:
+
+| `input`                                                          | 戻り値                                                                     |
+| ---------------------------------------------------------------- | -------------------------------------------------------------------------- |
+| `{ date: '2026-12-10', start: '10:00', minutes: 60, weeks: 3 }`  | 12/10・12/17・12/24 の 10:00〜11:00。どれも `issues: []`                   |
+| `{ date: '2026-12-10', start: '10:00', minutes: 60, weeks: 10 }` | 10 回。最後の 2027-02-11 だけ `issues: ['予約できるのは 60 日先までです']` |
+| `{ date: '2026-12-10', start: '20:30', minutes: 60, weeks: 3 }`  | 3 回とも `issues: ['予約できるのは 08:00〜21:00 です']`                    |
+| `date: '2026-13-01'`                                             | `RangeError`: `日付ではありません: 2026-13-01`                             |
+| `start: '9:00'`（2 桁でない）                                    | `RangeError`: `'HH:MM' の時刻ではありません: 9:00`                         |
+| `weeks: 13`                                                      | `RangeError`: `回数は 1〜12 です: 13`                                      |
+
 ```sh
 $ node --test recurring.test.ts        # 書く前は 5 個が失敗
 ```
 
-ヒント: 「入力の形の間違い（呼んだ側の誤り）」と「決まりに合わない回（ふつうに起きること）」を分けて扱うのが、この問題の大事なところです。前者は例外、後者はデータとして返します。
+ヒント1（使うもの）: `domain/` の `checkBookingTime`・`addDays`・`isDateString`・`tokyoDateTime`、正規表現 `/^([01]\d|2[0-3]):([0-5]\d)$/`（第3部 第11章 10節）と `exec`、`Array.from({ length: n }, (_, i) => …)`。
+
+ヒント2（手順）:
+
+1. 「入力の形の間違い」を先に全部調べて、`RangeError` を投げる（`date`・`weeks`・`start`）
+2. `start` を正規表現で時と分に分け、0 時からの分にする
+3. `i = 0, 1, …, weeks - 1` について、`addDays(date, i * 7)` の日付で、始まりと終わりを `tokyoDateTime` で作る
+4. その回を `checkBookingTime` で確かめ、`message` だけの配列を `issues` にする（決まりに合わない回は、例外にせずデータとして返す）
+
+ヒント3（骨組み）:
+
+```ts
+function parseHhmm(s: string): number {
+  const m = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(s);
+  if (m === null) throw new RangeError(`'HH:MM' の時刻ではありません: ${s}`);
+  return /* ? */;
+}
+
+export function expandWeekly(input: WeeklyInput, now: Date): Occurrence[] {
+  // date と weeks を確かめる
+  const startMinutes = parseHhmm(input.start);
+  return Array.from({ length: input.weeks }, (_, i) => {
+    const date = addDays(input.date, /* ? */);
+    const startsAt = tokyoDateTime(date, startMinutes);
+    const endsAt = tokyoDateTime(date, startMinutes + input.minutes);
+    const issues = /* ? */;
+    return { date, startsAt, endsAt, issues };
+  });
+}
+```
