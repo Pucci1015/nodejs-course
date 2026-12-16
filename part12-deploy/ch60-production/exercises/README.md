@@ -47,7 +47,52 @@
 $ node --test config.test.ts      # 書く前は 8 個が失敗
 ```
 
-ヒント: zod を使うなら、`safeParse` の `error.issues` の `path[0]` が名前です。`SESSION_SECRETS` は、`.transform` でカンマで分けてから `.pipe(z.array(z.string().min(32)))` で確かめられます（`,,` の空の要素も 32 文字未満なので断られます）。
+入力と結果の例です（`SESSION_SECRETS` の `A32` は「32 文字の値」の意味）。
+
+| `env` | 結果 |
+| --- | --- |
+| `{}` | `{ env: 'development', port: 9807, sessionSecrets: [DEV_SESSION_SECRET], databaseUrl: DEV_DATABASE_URL }` |
+| `{ PORT: '', NODE_ENV: '' }` | 上と同じ（空は書かなかったのと同じ） |
+| `{ SESSION_SECRETS: ' A32 , B32 ' }` | `sessionSecrets: ['A32', 'B32']`（前後の空白を除く） |
+| `{ PORT: 'abc', SESSION_SECRETS: 'short' }` | `ConfigError`、`names` は `['PORT', 'SESSION_SECRETS']` |
+| `{ PORT: '70000' }` | `ConfigError`、`names` は `['PORT']`（65535 より大きい） |
+| `{ NODE_ENV: 'production' }` | `ConfigError`、`names` は `['SESSION_SECRETS', 'DATABASE_URL']`（足りないものを全部） |
+| `{ DATABASE_URL: 'mysql://…' }` | `ConfigError`、`names` は `['DATABASE_URL']` |
+
+ヒント1（使うもの）: 本文 2.2節の `config.ts`（`z.object`・`.default`・`.optional`・`safeParse`・`issues`）、`.transform(…).pipe(…)`（形を変えてから、もう一度確かめる）、`Object.fromEntries(Object.entries(env).filter(…))`（空の値を除いたオブジェクトを作る）、`new Set`（同じ名前を1つに。第3部 第11章 7.4節）。
+
+ヒント2（手順）:
+
+1. `env` から、値が `undefined` か `''` のものを除いた `input` を作る。
+2. 4つの名前のスキーマを `z.object` で書く。`PORT` は数字だけの文字列 → `Number` → `z.number().max(65535)`。`SESSION_SECRETS` は `split(',')` と `trim` → 32 文字以上の配列。どちらも、無いときの扱いは `.default`・`.optional` で。
+3. `safeParse` が失敗したら、`issues` の `path[0]` を集めて重なりを除き、`ConfigError` で投げる。
+4. 成功したら、本番のとき `SESSION_SECRETS`・`DATABASE_URL` が無いものを配列に集め、1つでもあれば投げる。
+5. 戻り値の形 `{ env, port, sessionSecrets, databaseUrl }` にする（無いものは `DEV_…`）。
+
+ヒント3（骨組み）:
+
+```ts
+const Env = z.object({
+  NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
+  PORT: z.string().regex(/^\d{1,5}$/).transform(Number).pipe(z.number().max(/* ? */)).default(9807),
+  SESSION_SECRETS: z
+    .string()
+    .transform((s) => s.split(',').map((x) => x.trim()))
+    .pipe(/* ? どれも 32 文字以上の配列 */)
+    .optional(),
+  DATABASE_URL: z.string().regex(/^postgres(?:ql)?:\/\//).optional(),
+});
+
+export function loadConfig(env: Record<string, string | undefined>): Config {
+  const input = Object.fromEntries(Object.entries(env).filter(([, v]) => /* ? */));
+  const r = Env.safeParse(input);
+  if (!r.success) throw new ConfigError([...new Set(r.error.issues.map((i) => String(i.path[0])))]);
+  const missing: string[] = [];
+  /* ? 本番なら、無いものを missing に */
+  if (missing.length > 0) throw new ConfigError(missing);
+  return { /* ? */ };
+}
+```
 
 ### 問題2 鍵を取り替えられる署名
 
@@ -67,6 +112,43 @@ $ node --test rotation.test.ts    # 書く前は 7 個が失敗
 
 `needsResign` が `true` のとき、アプリは新しい鍵で署名し直した値を、Cookie にして返します。こうすると、手順2（しばらく待つ）の間に、使われている Cookie がだんだん新しい鍵のものに置き換わります。
 
+例です（`OLD`・`NEW` は 32 文字以上の鍵）。
+
+| 呼び出し | 結果 |
+| --- | --- |
+| `sign('user:42', [NEW, OLD])` | `'user:42.' + mac('user:42', NEW)` |
+| `sign('a', [])` | 例外 |
+| `unsign(sign('a.b', [NEW]), [NEW, OLD])` | `{ value: 'a.b', keyIndex: 0 }`（値に `.` があっても、最後の `.` で分ける） |
+| `unsign(sign('a', [OLD]), [NEW, OLD])` | `{ value: 'a', keyIndex: 1 }` |
+| `unsign(sign('a', [OLD]), [NEW])` | `undefined` |
+| `unsign('a', [NEW])`（`.` が無い） | `undefined` |
+| `needsResign(sign('a', [OLD]), [NEW, OLD])` | `true`（`NEW` で署名した値なら `false`） |
+
+ヒント1（使うもの）: 本文 6.2節の `rotate.ts`、`lastIndexOf('.')`・`slice`、`keys.entries()`（`for (const [i, key] of …)` で位置と値を一緒に）、`Buffer.from`・`timingSafeEqual`（第3部 第15章 8.1節）。
+
+ヒント2（手順）:
+
+1. `sign` は本文と同じ。署名は `mac(value, key)`。
+2. `unsign` は、最後の `.` の位置を探し、無ければ `undefined`。前を `value`、後ろを `given`（Buffer）にする。
+3. `keys.entries()` で前から試し、`mac` の結果と長さが同じで `timingSafeEqual` が `true` なら `{ value, keyIndex }` を返す。
+4. `needsResign` は `unsign` を呼び、`keyIndex > 0` かを返す。
+
+ヒント3（骨組み）:
+
+```ts
+export function unsign(signed: string, keys: string[]): Verified | undefined {
+  const dot = signed.lastIndexOf('.');
+  if (dot < 0) return undefined;
+  const value = signed.slice(0, dot);
+  const given = Buffer.from(signed.slice(dot + 1));
+  for (const [keyIndex, key] of keys.entries()) {
+    const expected = Buffer.from(mac(value, key));
+    if (/* ? 長さが同じ */ && timingSafeEqual(expected, given)) return { value, keyIndex };
+  }
+  return undefined;
+}
+```
+
 ### 問題3 プロキシの後ろで、客の IP アドレスを決める
 
 [client-ip.ts](client-ip.ts) に、`clientIp({ remoteAddress, forwardedFor, trustedHops })` を書いてください。本文 7.1節で確かめた Express の `trust proxy`（数を渡したとき）と同じ答えを返します。
@@ -79,6 +161,42 @@ $ node --test rotation.test.ts    # 書く前は 7 個が失敗
 ```sh
 $ node --test client-ip.test.ts   # 書く前は 7 個が失敗
 ```
+
+例です（テストのものに近い値にしました）。
+
+| `remoteAddress` | `forwardedFor` | `trustedHops` | 近い順の配列 | 答え |
+| --- | --- | --- | --- | --- |
+| `10.0.0.5` | `192.0.2.1` | 0 | `[10.0.0.5, 192.0.2.1]` | `10.0.0.5` |
+| `10.0.0.5` | `192.0.2.1` | 1 | 同じ | `192.0.2.1` |
+| `10.0.0.5` | `198.51.100.7, 192.0.2.1` | 1 | `[10.0.0.5, 192.0.2.1, 198.51.100.7]` | `192.0.2.1`（客が書いた左は信じない） |
+| `10.0.0.5` | `198.51.100.7, 192.0.2.1` | 2 | 同じ | `198.51.100.7` |
+| `10.0.0.5` | `192.0.2.1` | 5 | `[10.0.0.5, 192.0.2.1]` | `192.0.2.1`（短いので最後） |
+| `::ffff:10.0.0.5` | `undefined` | 0 | `[10.0.0.5]` | `10.0.0.5` |
+
+ヒント1（使うもの）: `split(',')`・`map((s) => s.trim())`・`filter((s) => s !== '')`、`reverse()`（配列を逆に。元の配列も変わる）、`Math.min`、`startsWith('::ffff:')`・`slice`。
+
+ヒント2（手順）:
+
+1. `forwardedFor ?? ''` を分けて、空白と空の要素を除く。
+2. `[remoteAddress, ...逆にしたもの]` で近い順の配列を作り、全部に「`::ffff:` を取る」関数をかける。
+3. 位置は `Math.min(trustedHops, 配列の長さ - 1)`。その要素を返す。
+
+ヒント3（骨組み）:
+
+```ts
+function normalize(ip: string): string {
+  return ip.startsWith('::ffff:') && ip.includes('.') ? /* ? */ : ip;
+}
+
+export function clientIp({ remoteAddress, forwardedFor, trustedHops }: ClientIpInput): string {
+  const forwarded = (forwardedFor ?? '').split(',').map((s) => s.trim()).filter((s) => s !== '');
+  const chain = [remoteAddress, ...forwarded.reverse()].map(normalize);
+  const index = Math.min(/* ? */, chain.length - 1);
+  return chain[index] ?? normalize(remoteAddress);
+}
+```
+
+`chain[index]` の型は `string | undefined`（`noUncheckedIndexedAccess`）なので、`??` で残りを決めておきます。
 
 ### 問題4 考えて答える
 
@@ -107,7 +225,36 @@ $ node --test client-ip.test.ts   # 書く前は 7 個が失敗
 $ node --test health.test.ts      # 書く前は 6 個が失敗
 ```
 
-ヒント: 本文の `withTimeout` と、`Promise.allSettled`（第3部 第12章）を組み合わせます。`allSettled` の結果は、渡した配列と同じ順番に並びます。
+ヒント1（使うもの）: 本文 8.1節の `withTimeout`（このファイルには無いので、本文から写す）、`Promise.allSettled`（結果は `{ status: 'fulfilled' | 'rejected' }` の配列で、順番は渡した順）、`Object.keys`、`Router()` と `router.use`（第5部 第24章）、`res.set`・`res.status(…).json(…)`。
+
+ヒント2（手順）:
+
+1. `Router()` を作り、`router.use` で、どの応答にも `Cache-Control: no-store` を付けてから `next()`。
+2. `/healthz` は `{ status: 'ok' }` を返すだけ。
+3. `/readyz` は、`isStopping()` なら 503 `stopping`。
+4. そうでなければ、`Object.keys(checks)` の名前の順に、`withTimeout(checks[name](), timeoutMs)` の配列を作って `allSettled` で待つ。
+5. 結果を名前ごとに `'ok'`・`'error'` にしたオブジェクトを作り、1つでも `rejected` なら 503 `error`、なければ 200 `ok`。失敗の理由は `console.error` へ。
+
+ヒント3（骨組み）:
+
+```ts
+router.get('/readyz', async (_req, res) => {
+  if (isStopping()) {
+    res.status(503).json({ status: 'stopping' });
+    return;
+  }
+  const names = Object.keys(checks);
+  const results = await Promise.allSettled(names.map((name) => withTimeout(Promise.resolve().then(() => checks[name]?.()), timeoutMs)));
+  const summary: Record<string, 'ok' | 'error'> = {};
+  for (const [i, r] of results.entries()) {
+    summary[names[i] ?? ''] = r.status === 'fulfilled' ? /* ? */ : /* ? */;
+  }
+  const allOk = /* ? summary の値がすべて ok */;
+  res.status(allOk ? 200 : 503).json({ status: allOk ? 'ok' : 'error', checks: summary });
+});
+```
+
+`Promise.resolve().then(() => …)` は、`check` がその場で例外を投げたときも、失敗の Promise にするための書き方です。
 
 ### 問題6 落ちたら起動し直す見張り役
 
@@ -126,14 +273,71 @@ $ node --test supervise.test.ts   # 書く前は 5 個が失敗（子を本当�
 
 テストが子として起動するプログラムは [fixtures/](fixtures/) にあります。
 
-ヒント: `done` は、`new Promise` の `resolve` を外の変数に入れておき、終わるところで呼ぶと書けます。`!` は「後で必ず入れる」と TypeScript に伝える書き方です。
-
 ```ts
 let finish!: (r: SuperviseResult) => void;
 const done = new Promise<SuperviseResult>((resolve) => {
   finish = resolve;
 });
 // …終わるところで finish({ reason: 'stopped', restarts: total });
+```
+
+`baseDelayMs: 100`・`maxDelayMs: 300`・`maxRestarts: 3` で、すぐ落ちる子を見張ったときの知らせの順です。
+
+| 順 | 知らせ | なぜ |
+| --- | --- | --- |
+| 1 | `start` → `exit` | 子が起動して、すぐ落ちた |
+| 2 | `wait`（`delayMs: 100`、`restarts: 1`） | 続けて落ちた回数 0 → `100 × 2^0`、足して 1 |
+| 3 | `start` → `exit` → `wait`（200、2） | `100 × 2^1` |
+| 4 | `start` → `exit` → `wait`（300、3） | `100 × 2^2 = 400` は上限 300 で止まる |
+| 5 | `start` → `exit` → `give-up`（`restarts: 3`） | 続けて落ちた回数が 3 に達した |
+
+`done` は `{ reason: 'gave-up', restarts: 3 }` で解決します。
+
+ヒント1（使うもの）: 本文 4.2節の `supervise.ts`、`spawn` と `exit` のイベント（`code`・`signal`）、`Date.now()`（動いた時間を計る）、`setTimeout`・`clearTimeout`、`child.kill('SIGTERM')`、下の `done` の書き方。
+
+ヒント2（手順）:
+
+1. 変数を用意する: 今の子 `child`、待っているタイマー `waiting`、`stopping`、続けて落ちた回数 `consecutive`、全部の回数 `total`、`done` と `finish`。
+2. `start()` で `startedAt = Date.now()` を覚えて子を起動し、`start` を知らせる。
+3. `exit` で `exit` を知らせる。止めている途中なら `finish({ reason: 'stopped', … })`。
+4. 動いた時間が `stableMs` 以上なら `consecutive = 0`。`consecutive >= maxRestarts` なら `give-up` を知らせて `finish`。
+5. そうでなければ待ち時間を計算し、`consecutive` と `total` を 1 足して `wait` を知らせ、`setTimeout` で `start()`。
+6. `stop()` は `stopping = true` にし、タイマーの途中なら止めて `finish`、子が動いていれば `SIGTERM`。最後に `await done`。
+
+ヒント3（骨組み）:
+
+```ts
+c.on('exit', (code, signal) => {
+  child = undefined;
+  onEvent({ type: 'exit', code, signal });
+  if (stopping) {
+    finish({ reason: 'stopped', restarts: total });
+    return;
+  }
+  if (Date.now() - startedAt >= stableMs) consecutive = /* ? */;
+  if (consecutive >= maxRestarts) {
+    onEvent({ type: 'give-up', restarts: total });
+    finish({ reason: 'gave-up', restarts: total });
+    return;
+  }
+  const delayMs = Math.min(baseDelayMs * 2 ** consecutive, /* ? */);
+  consecutive += 1;
+  total += 1;
+  onEvent({ type: 'wait', delayMs, restarts: consecutive });
+  waiting = setTimeout(() => {
+    waiting = undefined;
+    start();
+  }, delayMs);
+});
+```
+
+`done` は、`new Promise` の `resolve` を外の変数に入れておき、終わるところで呼ぶと書けます。`!` は「後で必ず入れる」と TypeScript に伝える書き方です。
+
+```ts
+let finish!: (r: SuperviseResult) => void;
+const done = new Promise<SuperviseResult>((resolve) => {
+  finish = resolve;
+});
 ```
 
 ### 問題7 本番の Cookie の設定と、名前の頭の決まり
@@ -160,6 +364,44 @@ const done = new Promise<SuperviseResult>((resolve) => {
 $ node --test cookie-rules.test.ts   # 書く前は 8 個が失敗
 ```
 
+例です。
+
+| 呼び出し | 結果 |
+| --- | --- |
+| `sessionCookie('production')` | `{ name: '__Host-sid', options: { httpOnly: true, secure: true, sameSite: 'lax', path: '/' } }` |
+| `sessionCookie('development')` | `{ name: 'sid', options: { …, secure: false, … } }` |
+| `cookieProblems('__Host-sid', { secure: false, domain: 'example.com' })` | `['__Host- には Secure が要ります', '__Host- の path は / だけです', '__Host- には domain を付けられません']` |
+| `cookieProblems('sid', { sameSite: 'none' })` | `['SameSite=None には Secure が要ります']` |
+| `cookieProblems('__Secure-x', { secure: true })` | `[]` |
+| `hstsHeader('production', 365)` | `'max-age=31536000; includeSubDomains'`（365 × 24 × 60 × 60） |
+| `hstsHeader('development', 365)` | `undefined` |
+| `hstsHeader('production', 1.5)` | 例外 |
+
+ヒント1（使うもの）: `startsWith`、`push` で配列に足す、`Number.isInteger`、本文 7.3節の表と、第4部 第22章 2.2節の `__Host-`・`__Secure-` の決まり。
+
+ヒント2（手順）:
+
+1. `sessionCookie` は、`env === 'production'` で名前と `secure` だけを変える。
+2. `cookieProblems` は空の配列を作り、`__Host-` なら3つ、`__Secure-` なら1つの決まりを、表の順に調べて `push`。最後に `SameSite=None` を調べる。
+3. `hstsHeader` は、先に日数を確かめて（本番でなくても例外）、本番でなければ `undefined`、本番なら秒にして文字列にする。
+
+ヒント3（骨組み）:
+
+```ts
+export function cookieProblems(name: string, options: CookieOptions): string[] {
+  const problems: string[] = [];
+  if (name.startsWith('__Host-')) {
+    if (!options.secure) problems.push('__Host- には Secure が要ります');
+    if (/* ? */) problems.push('__Host- の path は / だけです');
+    if (/* ? */) problems.push('__Host- には domain を付けられません');
+  } else if (name.startsWith('__Secure-')) {
+    /* ? */
+  }
+  if (options.sameSite === 'none' && !options.secure) problems.push('SameSite=None には Secure が要ります');
+  return problems;
+}
+```
+
 ---
 
 ## 発展
@@ -184,4 +426,47 @@ $ node check-env.ts .env.example [--env-file .env] [--production]
 $ node --test check-env.test.ts   # 書く前は 6 個が失敗
 ```
 
-ヒント: オプションは `util.parseArgs`（第3部 第16章）で読みます。知らないオプションがあると例外を投げるので、`try` で受けて 2 を返します。テストは、`env` に PATH なども渡さずに、コマンドを子プロセスとして動かします。
+`.env.example` が `NODE_ENV=development`・`SESSION_SECRETS=`・`DATABASE_URL=` のときの例です（模範解答で確かめた出力。行の順は `parseEnv` が返す名前の順です）。
+
+| コマンド（`.env` は `SESION_SECRETS=x`） | 出力 | 終了コード |
+| --- | --- | --- |
+| `node check-env.ts .env.example` | `[注意] DATABASE_URL: …`、`[注意] SESSION_SECRETS: …`、`問題ありません` | 0 |
+| `node check-env.ts .env.example --production` | `[NG] DATABASE_URL: …`、`[NG] SESSION_SECRETS: …`、`2 件の必須の設定が足りません` | 1 |
+| `DATABASE_URL=postgres://… node check-env.ts .env.example --env-file .env --production` | `[注意] SESION_SECRETS: .env.example に無い名前です（書き間違い?）`、`[NG] SESSION_SECRETS: …`、`1 件の必須の設定が足りません` | 1 |
+| `node check-env.ts` | 標準エラー出力に使い方 | 2 |
+| `node check-env.ts .env.example --verbose` | 標準エラー出力に理由と使い方 | 2 |
+
+ヒント1（使うもの）: `util.parseArgs`（第3部 第16章。`allowPositionals: true`、`options` の `type: 'string'`・`'boolean'`。知らないオプションは例外）、`util.parseEnv(文字列)`（`.env` の中身をオブジェクトにする）、`readFile`、`{ ...a, ...b }`（後ろが勝つ）、`in`（オブジェクトにその名前があるか）。
+
+ヒント2（手順）:
+
+1. `parseArgs` を `try` で囲み、失敗したら理由を `console.error` して 2。ファイルの名前がちょうど1つでなければ 2。
+2. ファイルを読んで `parseEnv` する小さな関数を作る。読めなければ理由を `console.error` して `undefined` を返し、呼んだ側が 2 を返す。
+3. `--env-file` のファイル（無ければ `{}`）と `env` を `{ ...ファイル, ...env }` で合わせる。
+4. ファイルの名前のうち `.env.example` に無いものに `[注意]` を出す。
+5. `.env.example` の値が空の名前ごとに、合わせた値が無い（か空）なら、`--production` で `[NG]`（数える）、無ければ `[注意]`。
+6. 数が 1 以上なら `N 件の必須の設定が足りません` で 1、0 なら `問題ありません` で 0。
+
+ヒント3（骨組み）:
+
+```ts
+const actual: Record<string, string | undefined> = { ...fromFile, ...env };
+let missing = 0;
+for (const name of Object.keys(fromFile)) {
+  if (!(name in example)) console.log(`[注意] ${name}: ${exampleFile} に無い名前です（書き間違い?）`);
+}
+for (const [name, exampleValue] of Object.entries(example)) {
+  if (exampleValue !== '') continue;
+  const value = actual[name];
+  if (/* ? 値がある */) continue;
+  if (production) {
+    console.log(`[NG] ${name}: 値がありません（本番では必須）`);
+    missing += 1;
+  } else {
+    console.log(/* ? */);
+  }
+}
+```
+
+テストは、`env` に PATH なども渡さずに、コマンドを子プロセスとして動かします。
+
