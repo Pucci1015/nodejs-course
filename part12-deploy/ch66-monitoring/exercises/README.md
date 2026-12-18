@@ -37,11 +37,45 @@
   - `values` が空なら `values` を含む文で、`p` が 0〜100 の数でなければ（`NaN` も）`p` を含む文で例外
 - `summarize(values)`: `{ count, min, mean, p50, p95, p99, max }`（`mean` は平均。`min` は `percentile(values, 0)`、`max` は `percentile(values, 100)`）。空なら `values` を含む文で例外
 
+例（`values = [30, 10, 50, 20, 40]`。並べると `[10, 20, 30, 40, 50]`）:
+
+| 呼び方 | 何番目か | 戻り値 |
+| --- | --- | --- |
+| `percentile(values, 0)` | `ceil(0)` = 0 → 1 番目 | `10` |
+| `percentile(values, 20)` | `ceil(0.2 × 5)` = 1 番目 | `10` |
+| `percentile(values, 50)` | `ceil(2.5)` = 3 番目 | `30` |
+| `percentile(values, 95)` | `ceil(4.75)` = 5 番目 | `50` |
+| `summarize(values)` | — | `{ count: 5, min: 10, mean: 30, p50: 30, p95: 50, p99: 50, max: 50 }` |
+| `percentile([], 50)` | — | 例外 `values が空です` |
+| `percentile(values, NaN)` | — | 例外 `p は 0〜100 です: NaN` |
+
+呼んだ後も、`values` は `[30, 10, 50, 20, 40]` のままです。
+
 ```sh
 $ node --test percentile.test.ts        # 書く前は 6 個が失敗
 ```
 
-ヒント: 元の配列を変えずに並べ替えた配列を作るのは、`values.toSorted((a, b) => a - b)` です（第8部 第42章）。`p` が 0〜100 の数かは、`!(p >= 0 && p <= 100)` で調べると、`NaN` も「違う」になります（`NaN` との比べはいつも `false`）。
+ヒント1（使うもの）: `values.toSorted((a, b) => a - b)`（元を変えずに並べる。第8部 第42章）、`Math.ceil`・`Math.max`、`reduce`（合計）。`!(p >= 0 && p <= 100)` は `NaN` も「違う」にします（`NaN` との比べはいつも `false`）。
+
+ヒント2（手順）:
+
+1. 空か、`p` が範囲の外かを調べて例外
+2. 並べた写しを作る
+3. `rank = Math.max(1, Math.ceil(p / 100 × 個数))`
+4. 並べた写しの `rank - 1` 番目（0 から数える）を返す
+5. `summarize` は、合計を `reduce` で求め、`percentile` を 0・50・95・99・100 で呼ぶ
+
+ヒント3（骨組み）:
+
+```ts
+export function percentile(values: number[], p: number): number {
+  if (values.length === 0) throw new Error('values が空です');
+  if (/* ? */) throw new Error(`p は 0〜100 です: ${p}`);
+  const sorted = /* ? */;
+  const rank = Math.max(1, Math.ceil((p / 100) * sorted.length));
+  return sorted[/* ? */] ?? 0;
+}
+```
 
 ### 問題2 ログを読んで数える
 
@@ -57,11 +91,64 @@ $ node --test percentile.test.ts        # 書く前は 6 個が失敗
 
 - 項目が足りない・型が違う行は、数えずに飛ばす（例外にしない）
 
+例: 次の 8 行を渡すと、
+
+```
+{"msg":"request","url":"/a","status":200,"ms":5}
+{"msg":"request","url":"/b","status":201,"ms":40}
+{"msg":"request","url":"/boom","status":500,"ms":2}
+{"level":50,"errorId":"e1","err":{"message":"だめ"},"msg":"unhandled error"}
+{"msg":"request","url":"/c","status":"200","ms":9}
+not json
+[1,2]
+   
+```
+
+```ts
+{
+  requests: 3,                      // 5 行目は status が文字列なので数えない
+  byStatus: { '2xx': 2, '5xx': 1 },
+  slowest: [{ url: '/b', ms: 40 }, { url: '/a', ms: 5 }, { url: '/boom', ms: 2 }],
+  errors: [{ errorId: 'e1', message: 'だめ' }],
+  skipped: 2,                       // not json と [1,2]。空白だけの行は数えない
+}
+```
+
 ```sh
 $ node --test log-stats.test.ts         # 書く前は 6 個が失敗
 ```
 
-ヒント: 1 行ずつ `JSON.parse` を `try` / `catch` で包むのは、本文 2.3節と同じです。項目の確かめは、Zod の `z.object({ msg: z.literal('request'), url: z.string(), … }).safeParse(entry)` で書くと短くなります（`z.object` は、ほかの項目があってもかまいません）。`toSorted` は、同じ値の順番を変えません（安定）。
+ヒント1（使うもの）: 本文 2.3節の `JSON.parse` を `try` / `catch` で包む形、`Array.isArray`、Zod の `z.object({ msg: z.literal('request'), url: z.string(), status: z.number().int(), ms: z.number() }).safeParse(entry)`（`z.object` はほかの項目があってもよい）、`Math.floor(status / 100)`、`toSorted`（同じ値の順番を変えない）・`slice(0, 3)`。
+
+ヒント2（手順）:
+
+1. 空白だけの行は飛ばす（数えない）
+2. `JSON.parse` に失敗したら `skipped += 1`。オブジェクトでない（`null`・配列・数・文字列）ときも `skipped += 1`
+3. 頼みの行の形に合えば、`requests += 1`、`byStatus` の `` `${Math.floor(status / 100)}xx` `` を 1 増やし、`{ url, ms }` を配列に足す
+4. エラーの行の形（`level` 50 以上・`errorId` が文字列）に合えば、`errors` に足す（`err?.message ?? ''`）
+5. 最後に、配列を `ms` の大きい順に並べて 3 つまで取る
+
+ヒント3（骨組み）:
+
+```ts
+const RequestLine = z.object({ msg: z.literal('request'), url: z.string(), status: z.number().int(), ms: z.number() });
+const ErrorLine = z.object({ level: z.number().min(50), errorId: z.string(), err: z.object({ message: z.string() }).optional() });
+
+for (const line of lines) {
+  if (line.trim() === '') continue;
+  let entry: unknown;
+  try {
+    entry = JSON.parse(line);
+  } catch {
+    /* ? */
+  }
+  if (typeof entry !== 'object' || entry === null || Array.isArray(entry)) { /* ? */ }
+  const req = RequestLine.safeParse(entry);
+  if (req.success) { /* ? */ }
+  const err = ErrorLine.safeParse(entry);
+  if (err.success) stats.errors.push({ errorId: err.data.errorId, message: /* ? */ });
+}
+```
 
 ### 問題3 カウンタを Prometheus の文字の形に
 
@@ -80,11 +167,65 @@ $ node --test log-stats.test.ts         # 書く前は 6 個が失敗
 - ラベルの名前が `/^[a-zA-Z_][a-zA-Z0-9_]*$/` に合わないか、`__` で始まる（Prometheus が使う）なら、「ラベル」を含む文で例外
 - `value` が 0 以上の数でなければ（`NaN` も）、`value` を含む文で例外
 
+例:
+
+```ts
+formatCounter('http_requests_total', 'リクエストの数', [
+  { labels: { status: '200', method: 'GET' }, value: 2 },
+  { labels: {}, value: 1 },
+  { labels: { path: 'a"b\\c' }, value: 0 }, // 値は a"b\c の 5 文字
+]);
+```
+
+```
+# HELP http_requests_total リクエストの数
+# TYPE http_requests_total counter
+http_requests_total{method="GET",status="200"} 2
+http_requests_total 1
+http_requests_total{path="a\"b\\c"} 0
+```
+
+（最後の行の後にも改行があります。）`method` が `status` より先に出るのは、名前の順に並べるからです。
+
+| 呼び方 | 例外の文 |
+| --- | --- |
+| `name` が `'bad-name'` | `name が正しくありません: bad-name` |
+| ラベルの名前が `'__x'` | `ラベルの名前が正しくありません: __x` |
+| `value` が `-1` | `value はカウンタなので 0 以上の数です: -1` |
+
+（テストは、`name`・`ラベル`・`value` の言葉が入っているかだけを確かめます。）
+
 ```sh
 $ node --test prom-text.test.ts         # 書く前は 7 個が失敗
 ```
 
-ヒント: エスケープは、**`\` を最初に**置き換えます。後にすると、`"` を `\"` にしたときの `\` まで、もう一度 `\\` にしてしまいます。
+ヒント1（使うもの）: `replaceAll`（**`\` を最初に**置き換える。後にすると、`"` を `\"` にしたときの `\` まで `\\` にしてしまう）、`Object.entries(labels).toSorted(…)`、正規表現の `test`、`startsWith('__')`、`Number.isFinite`。
+
+ヒント2（手順）:
+
+1. `name` を確かめる
+2. 最初の2行（`# HELP`・`# TYPE`）を作る。`help` は `\` と改行だけを置き換える
+3. `samples` ごとに、ラベルを名前の順に並べ、名前を確かめてから `名前="エスケープした値"` を作る
+4. `value` を確かめる
+5. ラベルがあれば `{…}` を付けた行、無ければ `名前 数` の行。最後に `join('\n') + '\n'`
+
+ヒント3（骨組み）:
+
+```ts
+function escapeValue(v: string): string {
+  return v.replaceAll('\\', '\\\\').replaceAll(/* ? */).replaceAll('\n', '\\n');
+}
+
+for (const { labels, value } of samples) {
+  const parts: string[] = [];
+  for (const [k, v] of Object.entries(labels).toSorted(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) {
+    if (/* ? */) throw new Error(`ラベルの名前が正しくありません: ${k}`);
+    parts.push(`${k}="${escapeValue(v)}"`);
+  }
+  if (!Number.isFinite(value) || value < 0) throw new Error(`value はカウンタなので 0 以上の数です: ${value}`);
+  lines.push(`${name}${parts.length ? /* ? */ : ''} ${value}`);
+}
+```
 
 ### 問題4 考えて答える
 
@@ -113,7 +254,45 @@ $ node --test histogram.test.ts         # 書く前は 7 個が失敗
 
 例: 区切り `[0.1, 0.2]` に 0.15 を 10 個入れると、`quantile(0.9)` は `0.1 + 0.1 × 9/10 = 0.19` です（本当はどれも 0.15 なので、推定には誤差があります）。
 
-ヒント: クラスの中では、バケツごとの数を**累積でなく**持っておき、`snapshot` で足し上げると、`observe` が短くなります。区切りを探すのは `buckets.findIndex((le) => value <= le)`（見つからなければ -1）です。
+もう1つの例: 区切り `[0.01, 0.05, 0.1]` に `0.005`・`0.01`・`0.03`・`0.04`・`0.2` を入れると:
+
+| 呼び方 | 戻り値 | 計算 |
+| --- | --- | --- |
+| `snapshot().buckets` | `[{ le: 0.01, count: 2 }, { le: 0.05, count: 4 }, { le: 0.1, count: 4 }, { le: Infinity, count: 5 }]` | `0.01` ちょうどは `le: 0.01` に入る。`0.2` は `+Inf` |
+| `quantile(0.5)` | `0.02` | `rank = 2.5`。累積が 2.5 以上の最初は `le: 0.05`（下 0.01、下までの累積 2、この中 2 個）→ `0.01 + 0.04 × 0.5 / 2` |
+| `quantile(0.6)` | `0.03` | `rank = 3` → `0.01 + 0.04 × 1 / 2` |
+| `quantile(1)` | `0.1` | `rank = 5` は `+Inf` のバケツ → いちばん大きい区切り |
+
+ヒント1（使うもの）: クラスの `#` の項目（第7部 第36章）、`findIndex((le) => value <= le)`（見つからなければ `-1`）、`Number.isFinite`・`Number.isNaN`、`Infinity`。
+
+ヒント2（手順）:
+
+1. コンストラクタで区切りを確かめ、バケツごとの数を**累積でなく**、区切りの数 + 1（`+Inf` のぶん）の 0 の配列で持つ
+2. `observe`: `NaN` なら何もしない。`findIndex` で入るバケツを探し、`-1` なら最後（`+Inf`）。その数と、`sum`・`count` を増やす
+3. `snapshot`: 前から足し上げて、累積の `{ le, count }` にする（最後は `le: Infinity`）
+4. `quantile`: `q` を確かめ、数が 0 なら `NaN`。`rank = q × count`、累積が `rank` 以上の最初のバケツを探し、問題文の 3・4 の式で返す
+
+ヒント3（骨組み）:
+
+```ts
+quantile(q: number): number {
+  if (!(q >= 0 && q <= 1)) throw new Error(`q は 0〜1 です: ${q}`);
+  if (this.#count === 0) return Number.NaN;
+  const rank = q * this.#count;
+  const { buckets } = this.snapshot();
+  for (let i = 0; i < buckets.length; i += 1) {
+    const b = buckets[i];
+    if (!b || b.count < rank) continue;
+    if (b.le === Infinity) return /* ? いちばん大きい区切り */;
+    const lower = i === 0 ? 0 : (this.#bounds[i - 1] ?? 0);
+    const below = i === 0 ? 0 : (buckets[i - 1]?.count ?? 0);
+    const inBucket = b.count - below;
+    if (inBucket === 0) return lower;
+    return /* ? */;
+  }
+  return this.#bounds.at(-1) ?? 0;
+}
+```
 
 ### 問題6 Express で、ルートの形ごとに数える
 
@@ -130,7 +309,42 @@ $ node --test histogram.test.ts         # 書く前は 7 個が失敗
 $ node --test http-metrics.test.ts      # 書く前は 5 個が失敗
 ```
 
-ヒント: `req.route` は、Express の型では `any` です。本文 3.3節のように、`const r: unknown = req.route;` で受けて、`'path' in r && typeof r.path === 'string'` と確かめてから使います。`finish` の時には、ルーターの処理は終わっているので、`req.baseUrl` と `req.route` が読めます。
+ヒント1（使うもの）: 本文 3.3節の `app.ts` の数える所、`res.once('finish', …)`（第4部 第17章）、`const r: unknown = req.route` と `'path' in r`、`req.baseUrl`、`Map`。
+
+ヒント2（手順）:
+
+1. 数を置く `Map` を2つ作る: カウンタ（ラベルの文字 → 数）、ヒストグラム（route → `{ buckets, sum, count }`）
+2. `middleware`: 始めに `now()` を読み、`next()` を呼ぶ。`finish` で、もう一度 `now()` を読んで秒にする
+3. `finish` の中で route を決める（`req.route` が無ければ `unmatched`）
+4. カウンタのキー `` method="…",route="…",status="…" `` を 1 増やす。ヒストグラムは、区切りごとに「その秒数以下なら 1 足す」（それだけで累積になる）
+5. `render`: `# HELP`・`# TYPE` の行と、`Map` の中身を Prometheus の形で並べる
+
+ヒント3（骨組み）:
+
+```ts
+function routeOf(req: express.Request): string {
+  const r: unknown = req.route;
+  return typeof r === 'object' && r !== null && 'path' in r && typeof r.path === 'string' ? /* ? */ : 'unmatched';
+}
+
+const middleware: express.RequestHandler = (req, res, next) => {
+  const start = now();
+  res.once('finish', () => {
+    const seconds = (now() - start) / 1000;
+    const route = routeOf(req);
+    const key = `method="${req.method}",route="${route}",status="${res.statusCode}"`;
+    counts.set(key, /* ? */);
+    const h = durations.get(route) ?? { buckets: BUCKETS.map(() => 0), sum: 0, count: 0 };
+    BUCKETS.forEach((le, i) => {
+      if (/* ? */) h.buckets[i] = (h.buckets[i] ?? 0) + 1;
+    });
+    h.sum += seconds;
+    h.count += 1;
+    durations.set(route, h);
+  });
+  next();
+};
+```
 
 ### 問題7 台を選ぶ・続けて失敗した台を休ませる
 
@@ -143,11 +357,55 @@ $ node --test http-metrics.test.ts      # 書く前は 5 個が失敗
 - `status()`: `[{ target, up, failures }, …]`（`targets` の順）
 - `targets` が空か、同じ台が2つあれば、`targets` を含む文で例外
 
+例（`createTargetPool(['a', 'b'], { failThreshold: 2, cooldownMs: 1000, now: () => t })`、`t` は最初 0）:
+
+| したこと | `pick()` の結果 | `status()` の a |
+| --- | --- | --- |
+| `pick()` を3回 | `'a'`・`'b'`・`'a'` | `{ up: true, failures: 0 }` |
+| `reportFailure('a')` | — | `{ up: true, failures: 1 }` |
+| もう一度 `reportFailure('a')`（2 回目で休む） | `pick()` を2回 → `'b'`・`'b'` | `{ up: false, failures: 1 }`（`failThreshold - 1`） |
+| `t = 1000`（休みが明ける） | `pick()` を2回 → `'a'`・`'b'` | `{ up: true, failures: 1 }` |
+| `reportFailure('a')`（明けてすぐ 1 回失敗） | — | `{ up: false, failures: 1 }`（すぐまた休む） |
+
 ```sh
 $ node --test target-pool.test.ts       # 書く前は 6 個が失敗
 ```
 
 休みが明けた台に、いきなり全部の頼みを送らず、1 回だけ試して様子を見る形を、**半開き**（half-open）と呼びます。
+
+ヒント1（使うもの）: 本文 7.1節の `balancer.ts` の `pick`（`(next + i) % targets.length`）、`new Set(targets).size`（同じものがあるか）、`find`。
+
+ヒント2（手順）:
+
+1. `targets` を確かめ、台ごとに `{ target, failures: 0, downUntil: 0 }` を作る
+2. 「休んでいないか」は `downUntil <= now()`
+3. `pick`: `next` から順に、休んでいない台を探す。見つけたら、`next` をその次にして返す
+4. `reportFailure`: 数を 1 増やし、`failThreshold` 以上なら `downUntil = now() + cooldownMs`、`failures = failThreshold - 1`
+5. `reportSuccess`: 数を 0 に。知らない台は、`find` が `undefined` なので何もしない
+
+ヒント3（骨組み）:
+
+```ts
+pick() {
+  for (let i = 0; i < states.length; i += 1) {
+    const s = states[(next + i) % states.length];
+    if (s && isUp(s)) {
+      next = /* ? */;
+      return s.target;
+    }
+  }
+  return undefined;
+},
+reportFailure(target) {
+  const s = find(target);
+  if (!s) return;
+  s.failures += 1;
+  if (/* ? */) {
+    s.downUntil = /* ? */;
+    s.failures = options.failThreshold - 1;
+  }
+},
+```
 
 ---
 
@@ -170,4 +428,37 @@ $ node --test shared-hub.test.ts        # 書く前は 7 個が失敗
 
 テストは、2 台ぶんのハブ（それぞれ publisher と subscriber の 2 本の接続）を同じプロセスで作り、台 a で `publish` したものが台 b の客に届くかを確かめます。
 
-ヒント: 購読している接続は、ほかのコマンドに使えないので、`publisher` と `subscriber` は別の接続です（第6部 第34章 6節の `duplicate()`）。客は `Map<string, Set<Listener>>`（人 → その人の客の集まり）に置きます。
+ヒント1（使うもの）: Redis の Pub/Sub（第6部 第34章 6節。購読している接続はほかのコマンドに使えないので、`publisher` と `subscriber` は別の接続）、`Map<string, Set<Listener>>`、`JSON.stringify`・`JSON.parse`、Zod の `safeParse`、`try` / `catch`。
+
+ヒント2（手順）:
+
+1. 受け取ったメッセージを配る関数 `deliver(raw)` を作る: `JSON.parse`（失敗なら捨てる）→ Zod で確かめる（違えば捨てる）→ その人の客を1つずつ、`try` で包んで呼ぶ
+2. `start`: `subscriber.subscribe(channel, deliver)`
+3. `subscribe`: その人の `Set` が無ければ作って足す。戻り値の関数で `delete` し、空になったら `Map` からも消す
+4. `publish`: `publisher.publish(channel, JSON.stringify({ userId, event }))` だけ（自分の台にも Redis から届く）
+5. `close`: `unsubscribe` して `Map` を空にする
+
+ヒント3（骨組み）:
+
+```ts
+const Message = z.object({ userId: z.string().min(1), event: z.object({ type: z.string().min(1), data: z.unknown() }) });
+
+function deliver(raw: string): void {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return;
+  }
+  const m = Message.safeParse(parsed);
+  if (!m.success) return;
+  for (const l of /* ? その人の客。いなければ空 */) {
+    try {
+      l({ type: m.data.event.type, data: m.data.event.data });
+    } catch {
+      // 1 人の客の失敗で、ほかの客に配るのをやめない
+    }
+  }
+}
+```
+

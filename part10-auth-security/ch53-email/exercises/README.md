@@ -41,6 +41,44 @@
 $ node --test reset-mail.test.ts
 ```
 
+| 呼び方 | 結果 |
+| --- | --- |
+| `buildResetMail('alice@example.com', 'http://localhost:9637/reset?token=abc', 30)` | `to: 'alice@example.com'`、`subject: 'パスワードの再設定'`、`text` に `http://localhost:9637/reset?token=abc` だけの行・`30分`・`心当たりが無ければ` |
+| リンクが `https://example.test/reset?token=a&b=1` | `html` に `href="https://example.test/reset?token=a&amp;b=1"` |
+| リンクが `javascript:void(0)`・`ftp://example.test/x` | 例外（メッセージは自由。例: `リンクは http か https にしてください`） |
+
+- 書く前は、5 個のうち 4 個のテストが失敗します（「型: tsc のエラーが無い」だけは最初から通ります）。全部通ると `ℹ pass 5` と出ます。
+
+ヒント1（使うもの）: 本文5.1節の `buildVerifyMail`（`exercises/mails.ts` にあります）と `escapeHtml`、`new URL(link).protocol`（第2部 第9章。`'https:'` のように最後に `:` が付きます）、配列の `join('\n')`。
+
+ヒント2（手順）:
+
+1. `new URL(link).protocol` が `'http:'` でも `'https:'` でもなければ `throw new Error(…)`。
+2. `text` は、文の行・空の行・`link` だけの行・空の行・「心当たりが無ければ…」の行を配列にして `join('\n')`。
+3. `html` は、同じ文を `<p>` で包み、リンクは `<a href="${escapeHtml(link)}">…</a>`。
+4. `{ to, subject: 'パスワードの再設定', text, html }` を返す。
+
+ヒント3（骨組み）:
+
+```ts
+export function buildResetMail(to: string, link: string, minutes: number): Mail {
+  const protocol = new URL(link).protocol;
+  if (/* ? */) throw new Error('リンクは http か https にしてください');
+  return {
+    to,
+    subject: 'パスワードの再設定',
+    text: [
+      `次のリンクを開いて、新しいパスワードを決めてください（${minutes}分有効）。`,
+      '',
+      /* ? */,
+      '',
+      'このメールに心当たりが無ければ、何もしなくてかまいません。',
+    ].join('\n'),
+    html: `<p>…（${minutes}分有効）</p>\n<p><a href="${/* ? */}">新しいパスワードを決める</a></p>`,
+  };
+}
+```
+
 ### 問題2 DATA の後に送る文字列
 
 [smtp-data.ts](smtp-data.ts) に、`toSmtpData(message)` を書いてください。2.2節で `DATA` の後に打った文字列を作る関数です。
@@ -54,7 +92,37 @@ $ node --test reset-mail.test.ts
 $ node --test smtp-data.test.ts
 ```
 
-ヒント: `message.split(/\r\n|\r|\n/)` で行に分けられます（`|` は「または」。`\r\n` を先に書くのが大事です）。最後の要素が `''` なら除きます。
+| `message`（JSON の書き方） | 戻り値 |
+| --- | --- |
+| `"Subject: hi\n\nHello"` | `"Subject: hi\r\n\r\nHello\r\n.\r\n"` |
+| `"a\r\nb\rc\nd"` | `"a\r\nb\r\nc\r\nd\r\n.\r\n"` |
+| `"Hello\n"`・`"Hello\r\n"` | `"Hello\r\n.\r\n"`（空の行は足さない） |
+| `".\n..a\nb.c\n. end"` | `"..\r\n...a\r\nb.c\r\n.. end\r\n.\r\n"`（行の途中の `.` は変えない） |
+| `""` | `".\r\n"` |
+
+- 書く前は、6 個のうち 5 個のテストが失敗します（「型: tsc のエラーが無い」だけは最初から通ります）。全部通ると `ℹ pass 6` と出ます。
+
+**なぜドットの詰め物が要るか**: SMTP では `.` だけの行が「本文の終わり」の印です（本文2.2節）。本文の中に `.` で始まる行があると、サーバが途中で終わりだと思ってしまうので、送る側が `.` を1つ足し、受け取る側が1つ取り除きます。
+
+ヒント1（使うもの）: 文字列の `split` と正規表現の `|`（第3部 第11章 10節）、`at(-1)`・`pop`、`startsWith`、`map`・`join`。
+
+ヒント2（手順）:
+
+1. `message.split(/\r\n|\r|\n/)` で行の配列にする（`\r\n` を先に書く。`\r` を先に書くと、`\r\n` が「`\r` と `\n`」の2つに分かれて空の行が増えます）。
+2. 最後の要素が `''` なら `pop()` で除く（`'Hello\n'` を分けると `['Hello', '']`、`''` を分けると `['']` になるため）。
+3. `.` で始まる行は頭に `.` を足す。
+4. 各行の後に `\r\n` を付けてつなぎ、最後に `.\r\n` を足す。
+
+ヒント3（骨組み）:
+
+```ts
+export function toSmtpData(message: string): string {
+  const lines = message.split(/* ? */);
+  if (lines.at(-1) === '') lines.pop();
+  const stuffed = lines.map((line) => (/* ? */ ? `.${line}` : line));
+  return `${stuffed.map((line) => `${line}\r\n`).join('')}${/* ? */}`;
+}
+```
 
 ### 問題3 SMTP の応答を読む
 
@@ -77,7 +145,65 @@ $ node --test smtp-data.test.ts
 $ node --test smtp-reply.test.ts
 ```
 
-ヒント: 1行は `/^([2-5][0-9]{2})(?:([- ])(.*))?$/` で読めます。`(?:…)?` は「この部分は、あっても無くてもよい」、`[- ]` は「`-` か空白」です。`for (const [i, row] of rows.entries())` で、何行目かも分かります。
+| `text`（JSON の書き方） | 戻り値 |
+| --- | --- |
+| `"250 2.1.0 OK\r\n"` | `{ code: 250, kind: 'ok', lines: ['2.1.0 OK'] }` |
+| `"250-fake-smtp\r\n250-8BITMIME\r\n250 SIZE 10485760\r\n"` | `{ code: 250, kind: 'ok', lines: ['fake-smtp', '8BITMIME', 'SIZE 10485760'] }` |
+| `"451 4.3.0 try later\r\n"`・`"550 5.1.1 no such user\r\n"` | `kind` は `'temporary'`・`'permanent'` |
+| `"250\r\n"` | `{ code: 250, kind: 'ok', lines: [''] }` |
+| `"221 Bye"`（最後の CRLF が無い） | `{ code: 221, kind: 'ok', lines: ['Bye'] }` |
+| `""`・`"hello\r\n"`・`"25 OK\r\n"`・`"650 what\r\n"`・`"250+a\r\n"` | `null` |
+| `"250-a\r\n251 b\r\n"`（番号が変わる） | `null` |
+| `"250-a\r\n250-b\r\n"`（最後が `-`）・`"250 a\r\n250 b\r\n"`（途中が空白） | `null` |
+
+- 書く前は、6 個のうち 5 個のテストが失敗します（「型: tsc のエラーが無い」だけは最初から通ります）。全部通ると `ℹ pass 6` と出ます。
+
+ヒント1（使うもの）: 本文2.3節の応答の表、正規表現の `exec` とグループ（第3部 第11章 10節）、`for (const [i, row] of rows.entries())`（`entries()` は `[番号, 値]` の組を順に返します）、`Record<string, ReplyKind>` の表。
+
+1行を読む正規表現は `/^([2-5][0-9]{2})(?:([- ])(.*))?$/` です。
+
+| 部分 | 意味 |
+| --- | --- |
+| `([2-5][0-9]{2})` | グループ1: 2〜5 で始まる3桁の番号 |
+| `(?:…)?` | この部分は、あっても無くてもよい（`250` だけの行のため） |
+| `([- ])` | グループ2: `-`（続きがある）か空白（最後の行） |
+| `(.*)` | グループ3: 残りの文 |
+
+ヒント2（手順）:
+
+1. `text.split('\r\n')` で行に分け、最後が `''` なら除く。行が0なら `null`。
+2. 1行ずつ正規表現にかける。合わなければ `null`。
+3. 前の行と番号が違えば `null`。
+4. 区切りが無い（`250` だけ）ときは空白として扱い、「最後の行なのに `-`」「最後でないのに空白」なら `null`。
+5. 文を `lines` に入れる。最後に `code` の1文字目で `kind` を表から引き、`Number(code)` と一緒に返す。
+
+ヒント3（骨組み）:
+
+```ts
+const KINDS: Record<string, ReplyKind> = { '2': 'ok', '3': 'intermediate', '4': 'temporary', '5': 'permanent' };
+
+export function parseReply(text: string): Reply | null {
+  const rows = text.split('\r\n');
+  if (rows.at(-1) === '') rows.pop();
+  if (rows.length === 0) return null;
+  let code: string | null = null;
+  const lines: string[] = [];
+  for (const [i, row] of rows.entries()) {
+    const m = /^([2-5][0-9]{2})(?:([- ])(.*))?$/.exec(row);
+    if (m === null) return null;
+    const [, rowCode = '', sep = ' ', rest = ''] = m;
+    if (/* ? 番号が前の行と違う */) return null;
+    code = rowCode;
+    const last = i === rows.length - 1;
+    if ((sep === '-') === last) return null; // 最後の行だけが空白、それ以外は -
+    lines.push(rest);
+  }
+  if (code === null) return null;
+  const kind = KINDS[/* ? */];
+  if (kind === undefined) return null;
+  return { code: /* ? */, kind, lines };
+}
+```
 
 ### 問題4 考えて答える
 
@@ -103,7 +229,54 @@ $ node --test smtp-reply.test.ts
 $ node --test token-store.test.ts
 ```
 
-ヒント: `for (const [hash, record] of records)` で `Map` を回しながら、`records.delete(hash)` で消してかまいません。`consume` と `check` で同じ判断をするので、「使える記録を返す」小さな関数を作ると重ならずに書けます。
+| 操作（userId 1 = alice、2 = bob） | 結果 |
+| --- | --- |
+| `t = issue(1, 'verify', 60000)` → `consume(t, 'reset')` → `consume(t, 'verify')` → もう一度 `consume(t, 'verify')` | `null` → `1` → `null` |
+| `t = issue(1, 'reset', …)` → `check(t, 'reset')` を2回 → `check(t, 'verify')` | `1`・`1` → `null`（使い道が違う） |
+| その後 `consume(t, 'reset')` → `check(t, 'reset')` | `1` → `null`（使ったので） |
+| `old = issue(1, 'reset')`、`latest = issue(1, 'reset')` | `consume(old, 'reset')` は `null`、`consume(latest, 'reset')` は `1` |
+| alice の `reset` を出し直しても | alice の `verify`・bob の `reset` はそのまま使える |
+| `revokeAll(1)` | alice のトークンは `reset`・`verify` とも `null`、bob のものは使える |
+| 3つ覚えていて、1つは期限切れ・1つは使用済み → `purge()` | `2` を返し、`size()` は `3` → `1` |
+
+- 書く前は、6 個のうち 5 個のテストが失敗します（「型: tsc のエラーが無い」だけは最初から通ります）。全部通ると `ℹ pass 6` と出ます。
+
+ヒント1（使うもの）: 本文4.1節の `createTokenStore`（`exercises/token.ts`）と、4.1節の関数の表。`Map` を `for (const [hash, record] of records)` で回し、`records.delete(hash)` で消す（回している途中に消してもかまいません）。
+
+ヒント2（手順）:
+
+1. `exercises/token.ts` の中身を写して出発点にする。
+2. 「使える記録を返す」関数 `usable(token, purpose)` を作る: ハッシュで引く → 無い・使い道が違う・使用済み・期限切れなら `undefined`、それ以外は記録。
+3. `consume` は `usable` で記録を得て、`usedAt = now()` にして `userId` を返す。`check` は `usedAt` を変えずに `userId` を返す。
+4. `issue` の最初で、同じ `userId` と `purpose` の記録を消す。
+5. `revokeAll` は同じ `userId` の記録をすべて消す。`purge` は使用済みか期限切れのものを消して数える。`size` は `records.size`。
+
+ヒント3（骨組み）:
+
+```ts
+function usable(token: string, purpose: Purpose): TokenRecord | undefined {
+  const record = records.get(hashToken(token));
+  if (record === undefined || record.purpose !== purpose) return undefined;
+  if (/* ? 使用済みか期限切れ */) return undefined;
+  return record;
+}
+
+// issue の最初
+for (const [hash, record] of records) {
+  if (/* ? */) records.delete(hash);
+}
+
+check(token: string, purpose: Purpose): number | null {
+  return usable(token, purpose)?.userId ?? null;
+},
+purge(): number {
+  let count = 0;
+  for (const [hash, record] of records) {
+    if (/* ? */) { records.delete(hash); count++; }
+  }
+  return count;
+},
+```
 
 ### 問題6 一時的な失敗だけやり直す
 
@@ -126,6 +299,67 @@ $ node --test token-store.test.ts
 $ node --test retry.test.ts
 ```
 
+`isTransient(err)` の例:
+
+| `err` | 戻り値 | どの決まりか |
+| --- | --- | --- |
+| `{ code: 'EENVELOPE', responseCode: 451, permanent: false }` | `true` | 1（permanent で決める） |
+| `{ code: 'EENVELOPE', responseCode: 550, permanent: true }` | `false` | 1 |
+| `{ responseCode: 421 }` | `true` | 2（4xx） |
+| `{ responseCode: 554 }` | `false` | 2 |
+| `{ code: 'ESOCKET' }`・`'ETIMEDOUT'`・`'ECONNECTION'` | `true` | 3 |
+| `{ code: 'EAUTH' }`・`new Error('ふつうのエラー')`・`'文字列'`・`null` | `false` | 4 |
+
+（表の `err` は、テストでは `Error` に `code` などを足したものです）
+
+`sendWithRetry` の例（`sleep` は待った時間を覚えるだけの偽物）:
+
+| `send` の動き | オプション | 戻り値 | `sleep` に渡った値 |
+| --- | --- | --- | --- |
+| 1回目で成功 | 既定 | `1` | `[]` |
+| 451 で2回失敗して3回目で成功 | 既定 | `3` | `[1000, 2000]` |
+| 550（`permanent: true`）で失敗 | 既定 | そのエラーを投げる（`send` は1回だけ） | `[]` |
+| ずっと 451 | `{ retries: 2, baseDelayMs: 10 }` | 最後のエラーを投げる（`send` は3回） | `[10, 20]` |
+
+- 書く前は、8 個のうち 7 個のテストが失敗します（「型: tsc のエラーが無い」だけは最初から通ります）。全部通ると `ℹ pass 8` と出ます。
+
+ヒント1（使うもの）: 本文3.3節の `err.responseCode`・`err.permanent`・`err.code` の表、`in` と `typeof` で `unknown` を絞り込む書き方（第7部 第36章 3節）、`Set` の `has`、`**`（べき乗。`2 ** 2` は `4`）、`for` と `try` / `catch`。
+
+ヒント2（手順）:
+
+1. `isTransient`: `err` がオブジェクトでない（`null` も）なら `false`。
+2. `'permanent' in err && typeof err.permanent === 'boolean'` なら `!err.permanent` を返す。
+3. 同じように `responseCode` が数なら、`400 <= code < 500` を返す。
+4. 最後に `code` が文字列で、3つの名前の `Set` にあるかを返す。
+5. `sendWithRetry`: `attempt` を 1 から数えるループの中で `await send(mail)`。成功したら `attempt` を返す。
+6. `catch` で、`attempt > retries` か `!isTransient(err)` なら `throw err`。そうでなければ `await sleep(baseDelayMs * 2 ** (attempt - 1))`。
+
+ヒント3（骨組み）:
+
+```ts
+const TRANSIENT_CODES = new Set(['ESOCKET', 'ETIMEDOUT', 'ECONNECTION']);
+
+export function isTransient(err: unknown): boolean {
+  if (typeof err !== 'object' || err === null) return false;
+  if ('permanent' in err && typeof err.permanent === 'boolean') return /* ? */;
+  if ('responseCode' in err && typeof err.responseCode === 'number') return /* ? */;
+  return 'code' in err && typeof err.code === 'string' && /* ? */;
+}
+
+export async function sendWithRetry(send: (mail: Mail) => Promise<void>, mail: Mail,
+  { retries = 3, baseDelayMs = 1000, sleep = realSleep }: RetryOptions = {}): Promise<number> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      await send(mail);
+      return attempt;
+    } catch (err) {
+      if (/* ? */) throw err;
+      await sleep(/* ? */);
+    }
+  }
+}
+```
+
 ### 問題7 メールを後ろで送る列
 
 [mail-queue.ts](mail-queue.ts) に、`createMailQueue(send, { onError })` を書いてください。本文7節の `deliver` を、「1通ずつ順に送る列」にしたものです。
@@ -143,7 +377,62 @@ $ node --test retry.test.ts
 $ node --test mail-queue.test.ts
 ```
 
-ヒント: 「送っている途中か」を `let running = false` で覚え、列を空になるまで回す `async function run()` を作ります。`enqueue` の中では `await` せずに `void run()` と呼びます。`idle()` を待っている人の `resolve` を配列に覚えておき、`run` が終わったら、まとめて呼びます。
+| 操作 | 見えること |
+| --- | --- |
+| `enqueue(alice のメール)` の直後 | まだ何も送っていない（`send` は後で呼ばれる） |
+| `await idle()` の後 | `alice@example.com` に送った |
+| a・b・c を続けて `enqueue` した直後の `pending()` | `2`（a は送っている途中なので数えない） |
+| `await idle()` の後 | a → b → c の順に送り、同時に送っていたのは最大 1 通。`pending()` は `0` |
+| a を送っている途中に b を `enqueue` | b も続けて送られる |
+| b の `send` が失敗する | `onError(b のメール, err)` が呼ばれ、c は送られる |
+| 何もしていないときの `idle()`・2人で `idle()` を待つ | どちらも解決する |
+
+- 書く前は、6 個のうち 5 個のテストが失敗します（「型: tsc のエラーが無い」だけは最初から通ります）。全部通ると `ℹ pass 6` と出ます。
+
+ヒント1（使うもの）: 本文7節の `deliver` と「待たずに呼ぶ」`void`、配列の `push`・`shift`、`new Promise((resolve) => …)`（第3部 第12章）、`try` / `catch`。
+
+ヒント2（手順）:
+
+1. 待っている列 `waiting: Mail[]`、送っている途中か `running`、`idle()` を待つ人の `resolve` の配列 `idleWaiters` を用意する。
+2. `run()` は `running = true` にして、`waiting.shift()` で1通ずつ取り出し、`await send(mail)`（失敗は `onError`）。列が空になったら `running = false` にし、`idleWaiters` をすべて呼んで空にする。
+3. `enqueue` は `push` して、`running` でなければ `void run()`。
+4. `pending` は `waiting.length`。
+5. `idle` は、何もしていなければ `Promise.resolve()`、そうでなければ `resolve` を `idleWaiters` に入れた Promise。
+
+ヒント3（骨組み）:
+
+```ts
+const waiting: Mail[] = [];
+let running = false;
+let idleWaiters: (() => void)[] = [];
+
+async function run() {
+  running = true;
+  for (let mail = waiting.shift(); mail !== undefined; mail = waiting.shift()) {
+    try {
+      await send(mail);
+    } catch (err) {
+      /* ? */
+    }
+  }
+  running = false;
+  const waiters = idleWaiters;
+  idleWaiters = [];
+  for (const resolve of waiters) resolve();
+}
+
+return {
+  enqueue(mail: Mail): void {
+    waiting.push(mail);
+    if (/* ? */) void run();
+  },
+  pending: () => /* ? */,
+  idle(): Promise<void> {
+    if (/* ? */) return Promise.resolve();
+    return new Promise((resolve) => idleWaiters.push(resolve));
+  },
+};
+```
 
 ---
 
@@ -170,4 +459,66 @@ $ node --test mail-queue.test.ts
 $ node --test reset-app.test.ts
 ```
 
-ヒント: 新しいパスワードのハッシュ（`await hashPassword(…)`）は、`consume` の**前**に計算します。`consume` の後に `await` を挟むと、その間に同じトークンの別のリクエストが来たときの順番を考える必要が出てくるからです。リンクの先の画面（`/reset`）は、成果物で作ります。
+| リクエスト | 応答 |
+| --- | --- |
+| `POST /api/password/forgot` `{"email":" Alice@Example.com "}`（登録済み） | 202 `{"detail":"登録されていれば、再設定のメールを送りました"}`。`alice@example.com` に `…/reset?token=…` のメール |
+| 同じ、登録していないアドレス | 202、同じ本文。メールは送らない |
+| `{}`（`email` が無い） | 400 |
+| 30 秒後にもう一度 forgot | 202、メールは送らない（60 秒たつと送る） |
+| `POST /api/password/reset` `{"token":"（メールのもの）","newPassword":"（12文字以上）"}` | 204。新しいパスワードでログインでき、古いものではできない |
+| 同じトークンでもう一度 | 400 `{"detail":"リンクが正しくないか、期限が切れています"}` |
+| 30 分たったトークン（29 分なら 204） | 400 |
+| 確認のトークン（`verify`）を渡す | 400 |
+| `newPassword` が 11 文字・`token` が無い | 400（トークンは使ったことにならない） |
+| 確認がまだの人が再設定する | 204。その後ログインできる（確認できたことになる） |
+
+- 書く前は、9 個のうち 7 個のテストが失敗します（本文と同じ前半のテストと「型: tsc のエラーが無い」は最初から通ります）。全部通ると `ℹ pass 9` と出ます。
+
+ヒント1（使うもの）: 本文5.2節の `email-app.ts`（同じファイルの前半にある `register`・`verify-email` の書き方）、6節の流れの表、Zod の `z.object`・`z.string().trim().toLowerCase()`・`min`・`max`・`safeParse`（第7部 第38章）、`tokens.issue`・`tokens.consume`（本文4.1節）、`deliver`（本文7節）、`Map` で「最後に送った時刻」を覚える。
+
+ヒント2（手順）:
+
+1. 入力の形を2つ作る: `Forgot = z.object({ email: … })`、`Reset = z.object({ token: z.string().min(1), newPassword: z.string().min(12).max(128) })`。
+2. forgot: `safeParse` に失敗したら 400。`users.get(email)` で人を探し、`lastResetMail.get(email)` と `now()` で 60 秒たったか調べる。
+3. 送るときは、時刻を覚え、`tokens.issue(user.id, 'reset', 30 * 60 * 1000)` → リンク → `deliver({ to, subject, text })`。
+4. 送っても送らなくても、最後に 202 と決まった本文。
+5. reset: `safeParse` に失敗したら 400（ここではまだ `consume` しない）。
+6. `await hashPassword(newPassword)` を先に計算し、その直後に `tokens.consume(token, 'reset')`。
+7. `userId` の人が見つからなければ 400 と決まった本文。見つかれば `passwordHash` を替え、`emailVerifiedAt ??= now()`、204。
+
+**なぜハッシュを先に計算するか**: `consume` の後に `await` を挟むと、待っている間に同じトークンの2つ目のリクエストが届いたときの順番を考えなければなりません。`await` を全部済ませてから `consume` を呼べば、「調べて、使ったことにする」が途切れずに1回で終わります。
+
+ヒント3（骨組み）:
+
+```ts
+const Forgot = z.object({ email: z.string().trim().toLowerCase().max(254) });
+const Reset = z.object({ token: z.string().min(1).max(200), newPassword: /* ? */ });
+const lastResetMail = new Map<string, number>(); // createResetApp の中に置く
+
+app.post('/api/password/forgot', (req, res) => {
+  const parsed = Forgot.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ detail: 'email を送ってください' });
+  const { email } = parsed.data;
+  const user = users.get(email);
+  const last = lastResetMail.get(email);
+  if (user !== undefined && (/* ? 初めてか、60 秒たった */)) {
+    lastResetMail.set(email, now());
+    const token = tokens.issue(user.id, 'reset', 30 * 60 * 1000);
+    deliver({ to: email, subject: 'パスワードの再設定', text: `${baseUrl}/reset?token=${token}` });
+  }
+  res.status(202).json({ detail: '登録されていれば、再設定のメールを送りました' });
+});
+
+app.post('/api/password/reset', async (req, res) => {
+  const parsed = Reset.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ detail: 'token と newPassword（12〜128文字）を送ってください' });
+  const passwordHash = /* ? */;
+  const userId = tokens.consume(/* ? */);
+  const user = [...users.values()].find((u) => u.id === userId);
+  if (user === undefined) return res.status(400).json({ detail: 'リンクが正しくないか、期限が切れています' });
+  user.passwordHash = passwordHash;
+  user.emailVerifiedAt ??= now();
+  res.status(204).end();
+});
+```
+

@@ -55,6 +55,43 @@ $ npx vitest run app.test.ts             # 問題5（API をポート 9526、Nex
 - 最初は「いいね 0」という文字のボタン（`<button type="button">`）で、押すたびに「いいね 1」「いいね 2」…と増えます。
 - `useState` を使うので、Client Component にします。
 
+| 操作 | ボタンの文字 |
+| --- | --- |
+| 最初 | `いいね 0` |
+| 1回押す | `いいね 1` |
+| 3回押す | `いいね 3` |
+
+- 書く前は、3個のテストがすべて失敗します（1つは「1行目が `'use client'`」の確かめ）。
+
+```sh
+$ npx vitest run LikeButton.test.tsx
+      Tests  3 passed (3)
+```
+
+ヒント1（使うもの）: 本文2.1節の `Counter`（`'use client'`・`useState`・更新関数 `(c) => c + 1`）。
+
+ヒント2（手順）:
+
+1. 1行目に `'use client';`
+2. `const [likes, setLikes] = useState(0)`
+3. `<button type="button" onClick={…}>いいね {likes}</button>`
+
+ヒント3（骨組み）:
+
+```tsx
+'use client';
+import { useState } from 'react';
+
+export function LikeButton() {
+  const [likes, setLikes] = useState(0);
+  return (
+    <button type="button" onClick={() => setLikes(/* ? */)}>
+      いいね {likes}
+    </button>
+  );
+}
+```
+
 ### 問題2 今のページが分かるリンク
 
 `components/NavLink.tsx` に、`NavLink` という部品を書いてください（本文6.1節）。`<NavLink href="/about">このアプリについて</NavLink>` のように使います。
@@ -63,6 +100,51 @@ $ npx vitest run app.test.ts             # 問題5（API をポート 9526、Nex
 - 今のページなら、リンクに `aria-current="page"` を付けます。今のページでなければ、`aria-current` を付けません（`undefined` を渡す）。
 - 「今のページ」は、URL のパス（`usePathname()`）が `href` と同じか、`href` の下の階層（`href` が `/tasks` なら `/tasks/3` も）のときです。ただし `/tasks-old` は `/tasks` の下ではありません。また、`href` が `/` のリンクは、パスがちょうど `/` のときだけ今のページです。
 
+| `href` | 今のパス（`usePathname()`） | `aria-current` |
+| --- | --- | --- |
+| `/about` | `/about` | `"page"` |
+| `/about` | `/tasks` | 付けない |
+| `/tasks` | `/tasks/3` | `"page"` |
+| `/tasks` | `/tasks-old` | 付けない |
+| `/` | `/` | `"page"` |
+| `/` | `/tasks` | 付けない |
+
+- 書く前は、6個のテストがすべて失敗します（1つは「1行目が `'use client'`」の確かめ）。
+
+```sh
+$ npx vitest run NavLink.test.tsx
+      Tests  6 passed (6)
+```
+
+ヒント1（使うもの）: 本文6.1節の `NavLinksView`（`current` の式）と、6.2節の後の表（`usePathname`）。
+
+ヒント2（手順）:
+
+1. 1行目に `'use client';`、`const pathname = usePathname()`
+2. `href === '/'` なら `pathname === '/'`、そうでなければ「`pathname === href`」か「`pathname` が `` `${href}/` `` で始まる（`startsWith`）」
+3. `<Link href={href} aria-current={current ? 'page' : undefined}>{children}</Link>`
+
+ヒント3（骨組み）:
+
+```tsx
+'use client';
+import Link from 'next/link';
+import { usePathname } from 'next/navigation';
+import type { ReactNode } from 'react';
+
+export function NavLink({ href, children }: { href: string; children: ReactNode }) {
+  const pathname = usePathname();
+  const current = href === '/' ? /* ? */ : pathname === href || /* ? */;
+  return (
+    <Link href={href} aria-current={current ? 'page' : undefined}>
+      {children}
+    </Link>
+  );
+}
+```
+
+`startsWith` に `` `${href}/` `` と `/` まで付けて渡すのは、`/tasks-old` を `/tasks` の下にしないためです。
+
 ### 問題3 押すと答えが見える部品
 
 `components/Spoiler.tsx` に、`Spoiler` という部品を書いてください（本文3.2節）。`<Spoiler><p>答えは 42</p></Spoiler>` のように使います。
@@ -70,6 +152,46 @@ $ npx vitest run app.test.ts             # 問題5（API をポート 9526、Nex
 - 「答えを見る」という文字のボタンと、`children` を入れた `<div>` を出します。最初は `<div>` に `hidden` を付けて隠します。
 - ボタンを押すと答えが見え、ボタンの文字は「答えを隠す」になります。もう一度押すと、元に戻ります。
 - ボタンには、開いているかを表す `aria-expanded` と、答えの `<div>` の `id` を指す `aria-controls` を付けます。`id` は、同じ部品を2つ置いてもぶつからないように作ります。
+
+| 操作 | ボタンの文字 | `aria-expanded` | 答えの `<div>` |
+| --- | --- | --- | --- |
+| 最初 | `答えを見る` | `"false"` | `hidden` |
+| 1回押す | `答えを隠す` | `"true"` | 見える |
+| もう1回押す | `答えを見る` | `"false"` | `hidden` |
+
+- 書く前は、5個のテストがすべて失敗します（1つは「1行目が `'use client'`」の確かめ）。
+
+```sh
+$ npx vitest run Spoiler.test.tsx
+      Tests  5 passed (5)
+```
+
+ヒント1（使うもの）: 本文3.2節の `Collapsible` と、その後の表（`useId`・`aria-expanded`・`aria-controls`・`hidden`）。
+
+ヒント2（手順）:
+
+1. 1行目に `'use client';`。`const [open, setOpen] = useState(false)`、`const id = useId()`
+2. ボタン: `aria-expanded={open}`・`aria-controls={id}`・押したら `setOpen((o) => !o)`。文字は `open` で選ぶ
+3. `<div id={id} hidden={!open}>{children}</div>`
+
+ヒント3（骨組み）:
+
+```tsx
+export function Spoiler({ children }: { children: ReactNode }) {
+  const [open, setOpen] = useState(false);
+  const id = useId();
+  return (
+    <div>
+      <button type="button" aria-expanded={open} aria-controls={id} onClick={() => setOpen((o) => !o)}>
+        {/* ? */}
+      </button>
+      <div id={id} hidden={/* ? */}>
+        {children}
+      </div>
+    </div>
+  );
+}
+```
 
 ### 問題4 予想して確かめる（調べる問題）
 
@@ -89,6 +211,58 @@ $ npx vitest run app.test.ts             # 問題5（API をポート 9526、Nex
 - テストの API には、例のタスクが5つ入っています（1 牛乳を買う・2 第9部を読む（作業中）・3 部屋の掃除・4 レポートを出す・5 本を返す）。
 - テストは、最初に送られる HTML に、2つの `fallback` の文が入っていることも確かめます（`<Suspense>` を使わずに、ページ全体で `await` すると、入りません）。
 
+| 確かめること | 期待 |
+| --- | --- |
+| `<title>` | `概要 \| 練習問題` |
+| 見出し | `<h1>概要</h1>` |
+| 作業中の一覧 | `<li>第9部を読む</li>` |
+| 未着手の数 | `未着手: 4 件`（React が `未着手: <!-- -->4<!-- --> 件` のように印を入れるが、テストは、タグと印を除いた文字で比べる） |
+| 最初の HTML | `作業中のタスクを読んでいます…` と `未着手を数えています…` が入っている（本文5.2節の `curl` と同じ） |
+
+- 書く前は、3個のテストがすべて失敗します。
+
+```sh
+$ npx vitest run app.test.ts
+      Tests  3 passed (3)
+```
+
+ヒント1（使うもの）: 本文5.2節の `DashboardPage`（`async` の小さな部品を、それぞれ `<Suspense>` で包む）と、第47章 3.1節の `metadata`。
+
+ヒント2（手順）:
+
+1. `export const metadata: Metadata = { title: '概要' }`
+2. `async function Doing()`: `listTasks({ status: 'doing' })` の題名を `<ul>` に
+3. `async function TodoCount()`: `listTasks({ status: 'todo' })` の `items.length` を `<p>未着手: … 件</p>` に
+4. ページの部品（`async` にしない）: `<h1>概要</h1>` と、2つの `<Suspense fallback={…}>`
+
+ヒント3（骨組み）:
+
+```tsx
+async function Doing() {
+  const { items } = await listTasks({ status: 'doing' });
+  return <ul>{items.map((t) => <li key={t.id}>{t.title}</li>)}</ul>;
+}
+
+async function TodoCount() {
+  const { items } = await listTasks(/* ? */);
+  return <p>未着手: {items.length} 件</p>;
+}
+
+export default function OverviewPage() {
+  return (
+    <>
+      <h1>概要</h1>
+      <Suspense fallback={<p>作業中のタスクを読んでいます…</p>}>
+        <Doing />
+      </Suspense>
+      <Suspense fallback={/* ? */}>
+        <TodoCount />
+      </Suspense>
+    </>
+  );
+}
+```
+
 ### 問題6 状態を選んで URL を変える
 
 `components/StatusFilter.tsx` に、`StatusFilter` という部品を書いてください（本文6.2節）。
@@ -98,13 +272,90 @@ $ npx vitest run app.test.ts             # 問題5（API をポート 9526、Nex
 - 選ぶと、`router.replace` で、今のパスの `?status=` を選んだ値に変えます（`/tasks` で「完了」を選ぶと `/tasks?status=done`）。
 - `?q=本` など、ほかのパラメータは残します。「すべて」を選ぶと、`?status=` を消します（`/tasks?status=todo` で選ぶと `/tasks`）。
 
+| 今の URL | 選ぶもの | `router.replace` に渡す URL |
+| --- | --- | --- |
+| `/tasks` | 完了 | `/tasks?status=done` |
+| `/tasks?q=%E6%9C%AC&status=todo`（`q` は「本」） | 作業中 | `/tasks?q=%E6%9C%AC&status=doing`（`q` は残る） |
+| `/tasks?status=todo` | すべて | `/tasks`（`?` を付けない） |
+
+- テストは、`usePathname` が `/tasks` を、`useSearchParams` がテストで決めた検索パラメータを返す偽物に替えて、`router.replace` に渡された文字を確かめます。
+
+- 書く前は、7個のテストがすべて失敗します（1つは「1行目が `'use client'`」の確かめ）。
+
+```sh
+$ npx vitest run StatusFilter.test.tsx
+      Tests  7 passed (7)
+```
+
+ヒント1（使うもの）: 本文6.2節の `SearchBox` と、その後の表（`useRouter`・`usePathname`・`useSearchParams`・`URLSearchParams` の `set`・`delete`・`toString`）。
+
+ヒント2（手順）:
+
+1. 3つの Hooks で `router`・`pathname`・`searchParams` を取る
+2. 選んだときの関数: `new URLSearchParams(searchParams)` でコピーし、`''` なら `delete('status')`、そうでなければ `set('status', 値)`
+3. `params.toString()` が空なら `pathname`、そうでなければ `` `${pathname}?${query}` `` を `router.replace` に渡す
+4. `<label>状態 <select value={searchParams.get('status') ?? ''} onChange={…}>` に4つの `<option>`
+
+ヒント3（骨組み）:
+
+```tsx
+function choose(status: string) {
+  const params = new URLSearchParams(searchParams);
+  if (status === '') params.delete('status');
+  else params.set('status', status);
+  const query = params.toString();
+  router.replace(/* ? */);
+}
+
+return (
+  <label>
+    状態{' '}
+    <select value={/* ? */} onChange={(e) => choose(e.target.value)}>
+      <option value="">すべて</option>
+      {/* ? 未着手・作業中・完了 */}
+    </select>
+  </label>
+);
+```
+
 ### 問題7 Promise を use で待つ
 
 `components/TaskTotal.tsx` に、`TaskTotal` という部品を書いてください（本文5.3節）。
 
 - props の `total` は、数を返す Promise です。`use` で待って、`<p>タスクの数: 7</p>` の形で出します。
 - 待っている間は、外の `<Suspense>` の `fallback` が出ます（部品の側では何もしなくてよい）。
+
+| `total` | 出るもの |
+| --- | --- |
+| まだ終わっていない Promise | 外の `<Suspense>` の `fallback`（テストでは `<p>数えています…</p>`） |
+| `Promise.resolve(7)` | `<p>タスクの数: 7</p>` |
+
+- 書く前は、3個のテストがすべて失敗します（1つは「1行目が `'use client'`」の確かめ）。
+
+```sh
+$ npx vitest run TaskTotal.test.tsx
+      Tests  3 passed (3)
+```
 - できたら、問題5の `/overview` に、`<Suspense>` に包んだ `<TaskTotal total={listTasks().then((p) => p.items.length)} />` を足して、ブラウザでも確かめてみましょう（テストはしません）。
+
+ヒント1（使うもの）: 本文5.3節の `TaskCount`（`use`）。
+
+ヒント2（手順）:
+
+1. 1行目に `'use client';`
+2. `import { use } from 'react'`
+3. `<p>タスクの数: {use(total)}</p>` を返す
+
+ヒント3（骨組み）:
+
+```tsx
+'use client';
+import { use } from 'react';
+
+export function TaskTotal({ total }: { total: Promise<number> }) {
+  return <p>タスクの数: {/* ? */}</p>;
+}
+```
 
 ## 発展
 
@@ -116,5 +367,52 @@ $ npx vitest run app.test.ts             # 問題5（API をポート 9526、Nex
 - 画面に出たら、`url` に `EventSource` でつなぎます。
 - `task.created`・`task.updated`・`task.deleted` の知らせを受けるたびに、`router.refresh()` を呼んで、ページの Server Component を作り直してもらいます。ほかの知らせ（`shutdown` など）では呼びません。
 - 画面から消えたら、つながりを閉じます。StrictMode でも、開いたままのつながりが1つだけになるようにします。
+
+| 起きたこと | `router.refresh()` |
+| --- | --- |
+| `task.created`・`task.updated`・`task.deleted` の知らせ | 1回ずつ呼ぶ（3つ来たら3回） |
+| `shutdown` などほかの知らせ | 呼ばない |
+| 画面から消えた | つながりの `close()` を呼ぶ |
+
+- テストは、`EventSource` を偽物に替え、作られた数・`addEventListener` で登録された関数・`close()` を数えます。偽物に知らせを送るのはテストです。
+
+- 書く前は、6個のテストがすべて失敗します（1つは「1行目が `'use client'`」の確かめ）。
+
+```sh
+$ npx vitest run LiveRefresh.test.tsx
+      Tests  6 passed (6)
+```
 - できたら、本文の `web` の `/tasks` に置き、`curl` でタスクを足すと（本文6.3節）、ボタンを押さなくても一覧が増えることを確かめてみましょう（テストはしません）。
   - このときは、API を `CORS_ORIGINS=http://localhost:9520 npm run api` で動かします。`EventSource` はブラウザから API（ポート 9500）に直接つなぐので、`localhost:9520` のページからつなぐことを API に許してもらう必要があります（第2部 第9章の CORS）。第49章では、Next.js の側に中継の入り口を作り、CORS 無しでつなぎます。
+
+ヒント1（使うもの）: 第39章 7.1節の `EventSource` と `addEventListener`、第42章 3.2節の `useEffect` の後片付け、本文6.3節の `router.refresh()`。
+
+ヒント2（手順）:
+
+1. 1行目に `'use client';`、`const router = useRouter()`
+2. `useEffect(() => { … }, [url, router])` の中で `const source = new EventSource(url)`
+3. 3つの名前それぞれに `source.addEventListener(名前, () => router.refresh())`
+4. 後片付けで `source.close()`（StrictMode で2回つないでも、1つ目はここで閉じる）
+5. 部品は `null` を返す
+
+ヒント3（骨組み）:
+
+```tsx
+'use client';
+import { useRouter } from 'next/navigation';
+import { useEffect } from 'react';
+
+const TYPES = ['task.created', 'task.updated', 'task.deleted'];
+
+export function LiveRefresh({ url }: { url: string }) {
+  const router = useRouter();
+  useEffect(() => {
+    const source = new EventSource(url);
+    const onChange = () => router.refresh();
+    for (const type of TYPES) source.addEventListener(type, onChange);
+    return () => /* ? */;
+  }, [url, router]);
+  return /* ? */;
+}
+```
+

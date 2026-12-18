@@ -70,6 +70,14 @@ $ npx eslint .
 ✖ 6 problems (6 errors, 0 warnings)
 ```
 
+**なぜこの出力になるか**:
+
+- `orders.test.ts` の 6・10 行目: `test(…)` の戻り値（Promise）を、`await` も `.catch` もせずに捨てている。ルールは `test` が何かを知らないので、ほかの Promise と同じに扱う（2.2節で例外にする）。
+- `TAX` は代入しただけで、どこからも読まれていない。
+- `saveOrder` は `async` なのに中に `await` が無い（`require-await`）。21 行目の `fetch(…)` も待たずに捨てている（`no-floating-promises`）。1つの書き忘れで、2つのルールが指摘している。
+- 25 行目は `JSON.parse(…)`（戻り値の型は `any`）をそのまま返している。`any` は何でも通るので、型の検査が働かない。
+- 6 個すべて `error` なので、終了コードは 1。
+
 （出力のパスは、実際には `/Users/alice/dev/…` のように全部出ます。ここでは `~` で短くしました）
 
 | 列 | 意味 |
@@ -201,6 +209,12 @@ $ npx eslint .
 ✖ 2 problems (2 errors, 0 warnings)
 ```
 
+**なぜこの出力になるか**:
+
+- 6 行目の `test(…)` は、`allowForKnownSafeCalls` に「`node:test` の `test`」と書いたので、もう指摘されない。
+- 10 行目は `test.only(…)`。名前は `test.only` で、`test` ではないので、例外に当たらない。
+- 21 行目は、足した `eqeqeq` が新しく見つけた `==`。ルールを足すと、今まで黙っていた所も指摘される。
+
 `==` は、比べる前に型を変えます（`0 == ''` が `true`）。`===` に直します。`orders.test.ts` の 10 行目は `test.only(…)` で、`test` ではないので、まだ指摘されています。これは4節で扱います。
 
 | 重さ | ESLint の終了コード | 使う所 |
@@ -262,6 +276,13 @@ $ npx eslint .
 
 ✖ 1 problem (1 error, 0 warnings)
 ```
+
+**なぜこの出力になるか**:
+
+- `generated/report-data.js` は、最初の `{ ignores: ['generated/**'] }` で全体から外れたので、見られない。
+- `no-undef` の2つは、`globals` に `console` を書いたので消えた。
+- `scripts/report.js` の `no-console` は、3つめのオブジェクトが `'off'` で上書きしたので消えた（後に書いたものほど強い）。
+- `src/app.js` には `'error'` のまま当たるので、1つだけ残る。
 
 `src/` では禁止のまま、`scripts/` では使えるようになり、`generated/` は見られなくなりました。完成形は `samples/finished/layers/eslint.config.js` です。うまく動かないときは比べてください（練習問題2）。
 
@@ -440,6 +461,8 @@ $ node --test rules/no-focused-tests.test.ts
 ℹ pass 8
 ```
 
+**なぜ**: `valid` の5つと `invalid` の3つが、それぞれ1つのテストになるので、合わせて 8 です。
+
 | 書いたもの | 意味 |
 | --- | --- |
 | `RuleTester.describe = describe` など | RuleTester に、node:test の `describe`・`it` を使わせる（既定では Mocha 形式のグローバル関数を探す） |
@@ -470,6 +493,12 @@ $ npx eslint .
 
 ✖ 2 problems (2 errors, 0 warnings)
 ```
+
+**なぜこの出力になるか**:
+
+- 同じ 10 行目の `test.only(…)` を、2つのルールが別々に指摘している。
+- `no-floating-promises` は呼び出しの頭（1 文字目）を、自分のルールは `context.report({ node: callee.property })` で渡した `only` の所（6 文字目）を指す。
+- 2つめの文は、`messages.focused` の `{{name}}` に `data.name` の `test` が入ったもの。
 
 `plugins: { local: … }` は、「`local` という名前のプラグイン」として、自分のルールを登録します。ルールの名前は `プラグインの名前/ルールの名前` です。`eslint.config.js` は JavaScript ですが、Node.js が型を取り除いて動かすので、`.ts` のルールを `import` できます。`test.only` を `test` に直すと、2つとも消えます。
 
@@ -509,6 +538,12 @@ export function pick(name: keyof typeof colors) {
   return colors[name];
 }
 ```
+
+**なぜこの出力になるか**:
+
+- `--check` は、`.prettierrc.json` の決まり（`'` で囲む、120 文字）で書き直した結果が、今のファイルと違うものを挙げる。たとえば `orders.test.ts` は、オブジェクトが2つ入った配列を Prettier が1つずつの行に分けるので、違うと判断される。
+- `--write messy.ts` は、その1つだけを書き直し、かかった時間を出す。
+- 書き直した `messy.ts` は、`"` が `'` に、1行に詰めていた関数が字下げされた形になる。中身（動き）は変わらない。
 
 | オプション | 意味 |
 | --- | --- |
@@ -591,6 +626,8 @@ All matched files use Prettier code style!
 ℹ tests 10
 ℹ pass 10
 ```
+
+**なぜ**: `"**/*.test.ts"` に当たるのは `orders.test.ts`（2つ）と `rules/no-focused-tests.test.ts`（4.3節の 8 つ）で、合わせて 10 です。`&&` でつないだ前の3つ（型・lint・見た目）がすべて成功したので、最後のテストまで進みました。
 
 わざと `===` を `==` に戻して動かすと、lint で止まり、テストは動きません。
 

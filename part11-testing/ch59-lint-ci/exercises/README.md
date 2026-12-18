@@ -63,7 +63,42 @@ $ cd ..
 $ node --test lint-me.test.ts
 ```
 
-ヒント: 本文 2.2節（`any` を Zod で確かめる、`await` を付ける）、2.3節（`eqeqeq`）、3節（`(?:…)` と、分け方が1通りに決まる書き方）。正規表現は、`([a-z]+)*` のくり返しが要るかを考えてみてください。「1文字以上の小文字」は `[a-z]+` だけで書けます。
+指摘と、直し方の対応です（7個とも、本文で同じ指摘を直しています）。
+
+| 指摘 | 原因 | 直し方 | 本文 |
+| --- | --- | --- | --- |
+| 14 行目 `regexp/…` の2つ | `([a-z]+)*` は、同じ文字列を何通りにも分けられ、0回のくり返しなら `-24` にも合う | くり返しをやめて `[a-z]+` だけにする（かっこも要らない） | 3.1節 |
+| 21 行目 `eqeqeq` | `== null` | `=== null`（型は `number \| null` なので `undefined` は来ない） | 2.3節 |
+| 27 行目 `no-unused-vars` | `unused` を読んでいない | 消す | 2.2節 |
+| 28 行目 `no-unsafe-return` | `JSON.parse` の `any` をそのまま返す | `z.array(MemberSchema).parse(…)` で確かめて返す | 2.2節 |
+| 32・33 行目 | `fetch` を待っていない | `await fetch(…)` | 2.2節 |
+
+ヒント1（使うもの）: 上の表の本文の節、`z.array(スキーマ).parse(値)`（第7部 第38章。形が合わなければ例外）、`(?:…)` と「分け方が1通りに決まる書き方」（本文 3.1節）。
+
+ヒント2（手順）:
+
+1. `cd lint-me` で `npx eslint lint-me.ts` を打ち、7個の指摘を見る。
+2. 表の上から1つずつ直し、直すたびに `npx eslint lint-me.ts` で数が減ることを確かめる。
+3. `cd ..` に戻り、`node --test lint-me.test.ts` で6個すべて通ることを確かめる（`isTag('-24')` が `false` になるか、長い文字列ですぐ答えるか、`sendMember` の失敗が届くか、も確かめている）。
+
+ヒント3（骨組み）:
+
+```ts
+const TAG = /^/* ? 小文字が1文字以上 */-\d+$/;
+
+export function ageLabel(member: Member): string {
+  if (member.age /* ? */ null) return '年齢なし';
+  return `${member.age} 歳`;
+}
+
+export function parseMembers(text: string): Member[] {
+  return /* ? */.parse(JSON.parse(text));
+}
+
+export async function sendMember(member: Member): Promise<void> {
+  /* ? */ fetch('/api/members', { method: 'POST', body: JSON.stringify(member) });
+}
+```
 
 ### 問題2 場所ごとに決まりを変える ESLint の設定
 
@@ -91,7 +126,30 @@ $ node --test config-practice.test.ts
 $ cd config-practice && npx eslint .     # 指摘を自分の目で見るとき
 ```
 
-ヒント: 本文 2.4節の `layers` とほぼ同じ形です。`defineConfig(…)` に、オブジェクトを3つ並べます。
+ヒント1（使うもの）: 本文 2.4節の `layers/eslint.config.js`（`ignores` だけのオブジェクト・`globals`・場所ごとの上書き）、2.3節の重さ（`'error'`・`'warn'`・`'off'`）。
+
+ヒント2（手順）:
+
+1. `defineConfig(…)` の1つ目に `{ ignores: ['generated/**'] }` を置く（`generated/api.js` が lint されなくなる）。
+2. 2つ目に `files: ['**/*.js']`、`extends: [js.configs.recommended]`、`languageOptions.globals` に `console: 'readonly'`、`rules` に3つのルールを書く。`prefer-const` だけ `'warn'`。
+3. 3つ目に `files: ['scripts/**']` と `no-console: 'off'` を書く（後に書いたものほど強い）。
+4. `cd config-practice && npx eslint .` で、`src/app.js` に3つ（うち1つは warning）、`src/unused.js` に1つ出ることを見る。
+5. `cd ..` に戻り、`node --test config-practice.test.ts` で4個通るか確かめる。
+
+ヒント3（骨組み）:
+
+```js
+export default defineConfig(
+  { ignores: [/* ? */] },
+  {
+    files: ['**/*.js'],
+    extends: [js.configs.recommended],
+    languageOptions: { globals: { console: /* ? */ } },
+    rules: { eqeqeq: 'error', 'no-console': 'error', 'prefer-const': /* ? */ },
+  },
+  { files: [/* ? */], rules: { 'no-console': 'off' } },
+);
+```
 
 ### 問題3 GitHub Actions のワークフロー
 
@@ -109,7 +167,42 @@ $ cd config-practice && npx eslint .     # 指摘を自分の目で見るとき
 $ node --test ci.test.ts
 ```
 
-ヒント: 本文 7.2節の `samples/github/workflows/ci.yml` から、`concurrency` と `npm audit` の手順を除いた形です。YAML のインデントはスペース2個で、タブは使えません（7.1節）。
+ヒント1（使うもの）: 本文 7.1節の YAML の表（字下げはスペース2個、`- ` は配列の1つ）、7.2節の `samples/github/workflows/ci.yml` と、その後の表。
+
+ヒント2（手順）:
+
+1. `name: CI` の下に `on:` を書き、`push:` の `branches: [main]` と、値の無い `pull_request:` を入れる。
+2. `permissions:` の下に `contents: read`。
+3. `jobs:` → `check:` の下に `runs-on: ubuntu-latest` と `timeout-minutes: 10`。
+4. `steps:` に、`uses` 2つ（setup-node には `with:` で `node-version: 24` と `cache: npm`）と `run` 2つを並べる。
+5. `node --test ci.test.ts` で5個通るか確かめる。テストは YAML を読んで、`on`・`permissions`・`jobs.check` の中身を比べている。
+
+ヒント3（骨組み）:
+
+```yaml
+name: CI
+
+on:
+  push:
+    branches: [/* ? */]
+  pull_request:
+
+permissions:
+  contents: /* ? */
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: /* ? */
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: /* ? */
+      - run: /* ? */
+      - run: npm run check
+```
 
 ### 問題4 考えて答える
 
@@ -134,7 +227,49 @@ $ node --test ci.test.ts
 $ node --test prefer-role-query.test.ts
 ```
 
-ヒント: 本文 4.2節の `no-focused-tests` と同じく `CallExpression` を見ます。`callee` は、直接の呼び出しなら `Identifier`、`.` の後ろなら `MemberExpression`（その `property` が名前）です（4.2節の後の表）。名前は、正規表現 `/^(?:get|query|find)(?:All)?ByTestId$/` で調べられます。
+指摘する・しないの例です（テストの `valid`・`invalid` に近いもの）。
+
+| コード | 指摘 | 場所 |
+| --- | --- | --- |
+| `getByTestId('x')` | する（`name: 'getByTestId'`） | 1 文字目 |
+| `screen.getByTestId('x')` | する | 8 文字目（`getByTestId` の所） |
+| `within(list).getAllByTestId('x')` | する（`name: 'getAllByTestId'`） | `getAllByTestId` の所 |
+| `const getByTestId = 1;` | しない（呼び出していない） | |
+| `getByTestIdOrRole('x')` | しない（名前が違う） | |
+| `screen.getByRole('button')` | しない | |
+
+ヒント1（使うもの）: 本文 4.2節の `no-focused-tests`（`CallExpression(node)` と `node.callee`）、4.2節の後の表（`callee.type === 'Identifier'` なら `callee.name`）、`context.report({ node, messageId, data })`、正規表現 `/^(?:get|query|find)(?:All)?ByTestId$/`（`^`・`$` で、名前の全体が合うときだけ。第3部 第11章 10節）。
+
+ヒント2（手順）:
+
+1. ファイルの上に、正規表現の定数を作る。
+2. `create(context)` から `{ CallExpression(node) { … } }` を返す。
+3. `node.callee` が `Identifier` ならそれを、`MemberExpression` で `property` が `Identifier` なら `property` を、名前の部品（`target`）にする。どちらでもなければ何もしない。
+4. `target.name` が正規表現に合えば、`node: target` で指摘する（場所が名前の所になる）。
+5. `node --test prefer-role-query.test.ts` で 11 個通るか確かめる。
+
+ヒント3（骨組み）:
+
+```ts
+const TEST_ID_QUERY = /^(?:get|query|find)(?:All)?ByTestId$/;
+
+create(context) {
+  return {
+    CallExpression(node) {
+      const callee = node.callee;
+      const target =
+        callee.type === 'Identifier'
+          ? callee
+          : callee.type === 'MemberExpression' && callee.property.type === 'Identifier'
+            ? /* ? */
+            : undefined;
+      if (target && TEST_ID_QUERY.test(/* ? */)) {
+        context.report({ node: /* ? */, messageId: 'preferRole', data: { name: target.name } });
+      }
+    },
+  };
+},
+```
 
 ### 問題6 PostgreSQL と E2E のジョブを足したワークフロー
 
@@ -152,7 +287,39 @@ $ node --test prefer-role-query.test.ts
 $ node --test ci-full.test.ts
 ```
 
-ヒント: 本文 7.3節。パスワードは練習用の `dev-only-password` なのでそのまま書いていますが、本物の秘密の値はワークフローに書かず、GitHub の Secrets に入れます（本文 7.3節の注意）。
+ヒント1（使うもの）: 本文 7.2節（`concurrency`）、7.3節の2つの YAML（`services`・ジョブの `env`・`needs`・`if: failure()`・`actions/upload-artifact`）。
+
+ヒント2（手順）:
+
+1. 問題3の `ci.yml` の中身を、そのまま `ci-full.yml` に貼る。
+2. `permissions` の下（`jobs` の前）に `concurrency:` を足す。
+3. `check:` の中（`runs-on` と同じ字下げ）に `services:` → `postgres:` を足し、本文 7.3節と同じ `image`・`env`・`ports`・`options` を書く。続けて、ジョブの `env:` に `DATABASE_URL` を書く。
+4. `jobs:` の下に、`check:` と同じ字下げで `e2e:` を足す。`needs: check`・`runs-on`・`timeout-minutes: 15`・`steps`（6つ）。
+5. `node --test ci-full.test.ts` で8個通るか確かめる。
+
+ヒント3（骨組み）:
+
+```yaml
+  e2e:
+    needs: /* ? */
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - run: npx playwright install --with-deps chromium
+      - run: npx playwright test
+      - uses: actions/upload-artifact@v4
+        if: /* ? */
+        with:
+          name: playwright-results
+          path: /* ? */
+          retention-days: 7
+```
 
 ### 問題7 ESLint の結果を、GitHub の注釈に変える
 
@@ -183,7 +350,50 @@ $ echo $?
 $ rm eslint.json
 ```
 
-ヒント: 場所は `path.relative(cwd, filePath)`（第3部 第15章）。書き換えは `replaceAll`。`%` を**最初に**書き換えないと、後で足した `%0A` の `%` まで書き換えてしまいます。
+入力と出力の例です（`cwd` が `/repo` のとき）。
+
+| 入力（`results` の1つ） | 出力の行 |
+| --- | --- |
+| `filePath: '/repo/src/a.ts'`、`{ ruleId: 'eqeqeq', severity: 2, message: 'Use ===.', line: 3, column: 5 }` | `::error file=src/a.ts,line=3,col=5,title=eqeqeq::Use ===.` |
+| 同じファイル、`{ ruleId: 'prefer-const', severity: 1, … }` | `::warning file=src/a.ts,…,title=prefer-const::…` |
+| `{ ruleId: null, severity: 2, message: 'Parsing error', … }` | `…,title=ESLint::Parsing error` |
+| `message: '100%\n終わり'` | `…::100%25%0A終わり` |
+| `messages: []` | （何も出さない） |
+
+ヒント1（使うもの）: `path.relative(cwd, filePath)`（第3部 第15章。`cwd` から見た場所）、`split(path.sep).join('/')`（区切りを `/` に。Windows でも同じ形にするため）、`replaceAll`、`??`（`null` のときの値）、`flatMap`・`filter(…).length`。
+
+ヒント2（手順）:
+
+1. 書き換えの小さな関数を2つ作る。`escapeData` は `%` → `\r` → `\n` の順に `replaceAll`。`escapeProperty` は `escapeData` の結果に、さらに `:` と `,` を書き換える。
+2. `toAnnotations`: 結果ごとに `file` を作り、指摘ごとに `level`（2 なら `error`、それ以外は `warning`）と `file=…,line=…,col=…,title=…` を組み立てて、配列に入れる。
+3. `summarize`: 全部の指摘を `flatMap` で1つの配列にし、severity が 2 と 1 の数を数える。
+4. `node --test annotate.test.ts` で6個通るか確かめる。
+
+ヒント3（骨組み）:
+
+```ts
+function escapeData(text: string): string {
+  return text.replaceAll('%', /* ? */).replaceAll('\r', '%0D').replaceAll('\n', '%0A');
+}
+function escapeProperty(text: string): string {
+  return escapeData(text).replaceAll(':', '%3A').replaceAll(',', /* ? */);
+}
+
+export function toAnnotations(results: LintResult[], cwd: string): string[] {
+  const lines: string[] = [];
+  for (const result of results) {
+    const file = path.relative(cwd, result.filePath).split(path.sep).join('/');
+    for (const m of result.messages) {
+      const level = m.severity === 2 ? 'error' : /* ? */;
+      const props = `file=${escapeProperty(file)},line=${m.line},col=${m.column},title=${escapeProperty(/* ? */)}`;
+      lines.push(`::${level} ${props}::${escapeData(m.message)}`);
+    }
+  }
+  return lines;
+}
+```
+
+`path` を使うので、ファイルの上に `import path from 'node:path';` を足します。
 
 ---
 
@@ -210,4 +420,48 @@ $ rm eslint.json
 $ node --test no-fixed-wait.test.ts
 ```
 
-ヒント: `setTimeout` の `CallExpression` を見つけたら、`context.sourceCode.getAncestors(node)` で囲む部品をたどり、**いちばん近い**関数（`ArrowFunctionExpression` か `FunctionExpression`）を探します（配列は外から順なので、後ろから探す `findLast` が使えます）。その関数のすぐ外が `NewExpression` で、`callee` が `Promise` という名前の `Identifier`、1つ目の引数がその関数なら、指摘します。`ms` は `context.sourceCode.getText(引数)`（本文 4.2節の後の表）。
+指摘する・しないの例です（テストの `valid`・`invalid` に近いもの）。
+
+| コード | 指摘 | なぜ |
+| --- | --- | --- |
+| `await new Promise((r) => setTimeout(r, 50));` | `sleep`（`ms: '50'`） | Promise の関数の中で、直接 `setTimeout` |
+| `await new Promise((r) => setTimeout(r));` | `sleep`（`ms: '0'`） | 2つ目の引数が無い |
+| `await new Promise((r) => setTimeout(r, DELAY));` | `sleep`（`ms: 'DELAY'`） | `ms` はソースの文字列そのまま |
+| `await page.waitForTimeout(500);` | `waitForTimeout` | |
+| `setTimeout(done, 100);` | しない | Promise の外 |
+| `new Promise((resolve) => { emitter.on('ready', () => { setTimeout(resolve, 0); }); });` | しない | いちばん近い関数は `() => { setTimeout… }` で、Promise の関数ではない |
+| `new Thing((resolve) => setTimeout(resolve, 50));` | しない | `Promise` ではない |
+
+ヒント1（使うもの）: 本文 4.2節の後の表（`NewExpression`・`ArrowFunctionExpression`・`FunctionExpression`・`context.sourceCode.getText(node)`・`context.sourceCode.getAncestors(node)`）、配列の `findLast`（後ろから探して、最初に合ったもの）・`indexOf`。
+
+ヒント2（手順）:
+
+1. `CallExpression(node)` の中で、まず `callee` が `MemberExpression` で `property.name` が `waitForTimeout` なら、`node` で指摘して終わる。
+2. `callee` が `setTimeout` という名前の `Identifier` でなければ、何もしない。
+3. `getAncestors(node)` で囲む部品の配列を取り、`findLast` で、いちばん近い関数（`fn`）を探す。無ければ何もしない。
+4. 配列の中で `fn` の1つ前（すぐ外）の部品を `parent` にする。`parent` が `NewExpression`、`parent.callee` が名前 `Promise` の `Identifier`、`parent.arguments[0] === fn` のときだけ、`node: parent` で指摘する。
+5. `ms` は `node.arguments[1]` が無ければ `'0'`、あれば `getText`。
+6. `node --test no-fixed-wait.test.ts` で 11 個通るか確かめる。
+
+ヒント3（骨組み）:
+
+```ts
+CallExpression(node) {
+  const callee = node.callee;
+  if (callee.type === 'MemberExpression' && callee.property.type === 'Identifier' && callee.property.name === 'waitForTimeout') {
+    context.report({ node, messageId: 'waitForTimeout' });
+    return;
+  }
+  if (callee.type !== 'Identifier' || callee.name !== 'setTimeout') return;
+  const ancestors = context.sourceCode.getAncestors(node);
+  const fn = ancestors.findLast((a) => /* ? 2種類の関数 */);
+  if (fn === undefined) return;
+  const parent = ancestors[ancestors.indexOf(fn) - 1];
+  if (parent?.type === 'NewExpression' && /* ? Promise という名前 */ && parent.arguments[0] === fn) {
+    const delay = node.arguments[1];
+    const ms = delay === undefined ? '0' : /* ? */;
+    context.report({ node: parent, messageId: 'sleep', data: { ms } });
+  }
+},
+```
+

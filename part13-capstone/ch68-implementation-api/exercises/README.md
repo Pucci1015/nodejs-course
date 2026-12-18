@@ -37,11 +37,41 @@
 - 時刻は `toISOString()` の文字列（UTC の `…Z`）
 - `mine` は、`viewerId` が予約した人なら `true`
 
+例（`record` は `{ id: 7, roomId: 1, roomName: '大会議室', userId: 3, title: '定例', startsAt: 2026-12-10 10:00（日本）, endsAt: 11:00, canceledAt: null }`）:
+
+| 呼び方                 | 戻り値                                                                                                                                            |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `toBooking(record, 3)` | `{ id: 7, roomId: 1, roomName: '大会議室', title: '定例', startsAt: '2026-12-10T01:00:00.000Z', endsAt: '2026-12-10T02:00:00.000Z', mine: true }` |
+| `toBooking(record, 4)` | 同じで、`mine: false`                                                                                                                             |
+
 ```sh
 $ node --test to-booking.test.ts       # 書く前は 2 個が失敗
 ```
 
-ヒント: `{ ...record }` で広げてから要らないものを消すより、出す項目を1つずつ書くほうが安全です。なぜかは解答で説明します。
+ヒント1（使うもの）: オブジェクトを `{ 名前: 値, … }` で1つずつ書く、`Date` の `toISOString()`、`===`。
+
+ヒント2（手順）:
+
+1. `id`・`roomId`・`roomName`・`title` はそのまま写す
+2. `startsAt`・`endsAt` は `toISOString()` で文字にする
+3. `mine` は `record.userId === viewerId`
+4. `userId`・`canceledAt` は書かない（`{ ...record }` で広げると、後で項目が増えたとき、出してはいけないものまで出てしまう）
+
+ヒント3（骨組み）:
+
+```ts
+export function toBooking(record: BookingRecord, viewerId: number): Booking {
+  return {
+    id: record.id,
+    roomId: record.roomId,
+    roomName: record.roomName,
+    title: record.title,
+    startsAt: /* ? */,
+    endsAt: /* ? */,
+    mine: /* ? */,
+  };
+}
+```
 
 ### 問題2 取り消せない理由を、ステータスと文にする
 
@@ -58,7 +88,30 @@ $ node --test to-booking.test.ts       # 書く前は 2 個が失敗
 $ node --test cancel-problem.test.ts   # 書く前は 3 個が失敗
 ```
 
-ヒント: `switch` で4つの場合を全部書き、`default` は書かないでください（本文 5.2節）。
+ヒント1（使うもの）: `switch` と `case`（本文 5.2節）。戻り値の型を書いた関数で、`default` を書かずに全部の `case` で `return` すると、`canCancel` の結果が増えたときに `tsc` が「値を返さない道がある」と教えてくれます。
+
+ヒント2（手順）:
+
+1. 戻り値の型を `{ status: 403 | 409; detail: string } | null` にする
+2. `switch (result)` で、表の4行を1つずつ `case` にして `return`
+3. `default` は書かない
+
+ヒント3（骨組み）:
+
+```ts
+export function cancelProblem(result: CancelResult): { status: 403 | 409; detail: string } | null {
+  switch (result) {
+    case 'ok':
+      return null;
+    case 'forbidden':
+      return; /* ? */
+    case 'canceled':
+      return; /* ? */
+    case 'started':
+      return; /* ? */
+  }
+}
+```
 
 ### 問題3 一覧のクエリを Zod で確かめる
 
@@ -70,11 +123,44 @@ $ node --test cancel-problem.test.ts   # 書く前は 3 個が失敗
 - 知らない名前があれば、その名前を `parameter` にした issue（`detail` は `'○○ は知らない名前です'`）
 - 合わないところは全部 `issues` で返す。合っていれば `{ ok: true, value }`
 
+例（`req.query` の形で渡す）:
+
+| `query`                                  | 戻り値                                                                                                                               |
+| ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| `{ date: '2026-12-10' }`                 | `{ ok: true, value: { date: '2026-12-10' } }`（`room` の項目は作らない）                                                             |
+| `{ date: '2026-12-10', room: '3' }`      | `{ ok: true, value: { date: '2026-12-10', room: 3 } }`                                                                               |
+| `{ date: '2026-02-30', room: '01' }`     | `{ ok: false, issues: [{ parameter: 'date', detail: 'YYYY-MM-DD の日付です' }, { parameter: 'room', detail: '1 以上の整数です' }] }` |
+| `{ date: ['2026-12-10', '2026-12-11'] }` | `{ ok: false, issues: [{ parameter: 'date', detail: '1つだけ書いてください' }] }`                                                    |
+| `{ date: '2026-12-10', sort: 'x' }`      | `{ ok: false, issues: [{ parameter: 'sort', detail: 'sort は知らない名前です' }] }`                                                  |
+
+（`detail` の文は、模範解答のものです。テストは `parameter` と、知らない名前の文だけを確かめます。）
+
 ```sh
 $ node --test day-query.test.ts        # 書く前は 4 個が失敗
 ```
 
-ヒント: `z.strictObject` は知らない名前を、`code` が `'unrecognized_keys'` の issue（`keys` に名前の配列）で返します。`z.string()` は配列を断ります。
+ヒント1（使うもの）: `z.strictObject`（知らない名前は `code` が `'unrecognized_keys'`、`keys` に名前の配列の issue になる）、`z.string()`（配列を断る）・`.refine(isDateString, '文')`・`.regex(/^[1-9]\d*$/, '文')`・`.transform(Number)`・`.optional()`、`safeParse`、`flatMap`（1つの issue から、いくつもの issue を作る）。
+
+ヒント2（手順）:
+
+1. `date` と `room` のスキーマを `z.strictObject` で書く
+2. `safeParse` が成功したら、`room` が `undefined` なら `{ date }` だけ、あれば `{ date, room }` を `value` にする
+3. 失敗したら、issue ごとに: `unrecognized_keys` なら `keys` の名前ごとに `{ parameter: 名前, detail: '名前 は知らない名前です' }`、ほかは `{ parameter: path[0], detail: message }`
+
+ヒント3（骨組み）:
+
+```ts
+const Schema = z.strictObject({
+  date: z.string('1つだけ書いてください').refine(isDateString, 'YYYY-MM-DD の日付です'),
+  room: z.string('1つだけ書いてください').regex(/* ? */, '1 以上の整数です').transform(Number).optional(),
+});
+
+const issues = r.error.issues.flatMap((i): ParameterIssue[] =>
+  i.code === 'unrecognized_keys'
+    ? i.keys.map((key) => (/* ? */))
+    : [{ parameter: String(i.path[0] ?? ''), detail: i.message }],
+);
+```
 
 ### 問題4 考えて答える
 
@@ -95,7 +181,36 @@ $ node --test day-query.test.ts        # 書く前は 4 個が失敗
 $ node --test memory-bookings.test.ts  # 書く前は 6 個が失敗
 ```
 
-ヒント: 重なりの条件は「`a.startsAt < b.endsAt` かつ `b.startsAt < a.endsAt`」です（第67章 5節の `&&`）。並べ替えは `toSorted`（第8部 第42章）で、元の配列を変えずに。
+ヒント1（使うもの）: 配列の `filter`・`find`・`some`・`toSorted`（元の配列を変えない。第8部 第42章）・`map`、`{ ...b }` と `new Date(…)`（`Date` も写す）。重なりの条件は「`a.startsAt < b.endsAt` かつ `b.startsAt < a.endsAt`」（第67章 5節の `&&`）。
+
+ヒント2（手順）:
+
+1. 中に `items` の配列を持つ。「取り消していないもの」を返す小さな関数 `active()` を作る
+2. 写しを作る `copy(b)` を作る（`{ ...b }` だけだと、`startsAt` などの `Date` は同じものを指したまま）
+3. `insert`: 同じ会議室の取り消していない予約と重なれば `ConflictError`。id は `items.length + 1`
+4. `listBetween`・`listUpcomingOf`: 条件で `filter` → 始まり・会議室の順に `toSorted` → `map(copy)`
+5. `cancel`: 無いか、もう取り消してあれば `false`。あれば `canceledAt` を入れて `true`
+
+ヒント3（骨組み）:
+
+```ts
+const copy = (b: BookingRecord): BookingRecord => ({
+  ...b,
+  startsAt: new Date(b.startsAt),
+  endsAt: new Date(b.endsAt),
+  canceledAt: b.canceledAt === null ? null : /* ? */,
+});
+
+const byStart = (a: BookingRecord, b: BookingRecord) =>
+  a.startsAt.getTime() - b.startsAt.getTime() || /* ? 会議室の順 */ || a.id - b.id;
+
+async listBetween(from: Date, to: Date): Promise<BookingRecord[]> {
+  return active()
+    .filter((b) => /* ? 範囲に重なる */)
+    .toSorted(byStart)
+    .map(copy);
+},
+```
 
 ### 問題6 役割を選べる `requireRole`
 
@@ -109,7 +224,29 @@ $ node --test memory-bookings.test.ts  # 書く前は 6 個が失敗
 $ node --test require-role.test.ts     # 書く前は 5 個が失敗
 ```
 
-テストは、小さな Express のアプリを `listen(0)` で起動して、HTTP で確かめます（第11部 第57章）。ヒント: `...roles` は残りの引数を配列で受け取る書き方です（第3部 第11章）。403 の文は、リクエストのたびではなく、作るときに1回だけ組み立てれば十分です。
+テストは、小さな Express のアプリを `listen(0)` で起動して、HTTP で確かめます（第11部 第57章）。
+
+ヒント1（使うもの）: `...roles`（残りの引数を配列で受け取る。第3部 第11章）、本文 2.3節の `requireAdmin`、`next(new HttpProblem(…))`、`includes`・`map`・`join('・')`。
+
+ヒント2（手順）:
+
+1. `roles` が空なら、すぐ `throw new Error(…)`（ミドルウェアを返す前に）
+2. 403 の文を、作るときに1回だけ組み立てる（`ROLE_NAMES[r]` を `・` でつなぎ、`だけが使えます` を付ける）
+3. 返すミドルウェアの中で: `req.user` が無ければ 401、役割が `roles` に無ければ 403、あれば `next()`
+
+ヒント3（骨組み）:
+
+```ts
+export function requireRole(...roles: Role[]): RequestHandler {
+  if (/* ? */) throw new Error('requireRole には役割を1つ以上書いてください');
+  const detail = `${roles.map((r) => ROLE_NAMES[r]).join('・')}だけが使えます`;
+  return (req, _res, next) => {
+    if (req.user === undefined) return next(new HttpProblem(401, 'ログインしてください'));
+    if (/* ? */) return next(new HttpProblem(403, detail));
+    next();
+  };
+}
+```
 
 ## 発展
 
@@ -144,7 +281,28 @@ $ node --test test/http/edit-title.test.ts   # 書く前は 6 個のうち 5 個
 
 最後に `npm run check` が通ること（82 + 6 個）を確かめ、ブランチにコミットしてから `git switch main` で戻ってください。第69章は、題名を変えない `main` から続けます。
 
-ヒント: 題名の決まり（1〜100 文字・前後の空白を取る）は、`CreateBookingBody` と同じです。同じものを2回書かずに、変数にして両方で使います。
+ヒント1（使うもの）: 本文 3.1節の `CreateBookingBody`（題名の決まりを変数 `Title` にして、両方で使う）、4.2節の `cancel` の `WHERE … AND canceled_at IS NULL`、5.2節の `create`・取り消しの確かめ方、6.2節のルート。
+
+ヒント2（手順）:
+
+1. `schemas.ts`: `const Title = z.string().trim().min(1, …).max(…)` を作り、`CreateBookingBody` と `UpdateBookingBody = z.strictObject({ title: Title })` の両方で使う
+2. `pg-bookings.ts`: `updateTitle(id, title)` を、`UPDATE … SET title = $2 WHERE id = $1 AND canceled_at IS NULL` で書き、変えた行があれば `true`
+3. `services/bookings.ts`: 「無い（404）→ 本人か（403）→ 取り消したか・始まったか（409）」の順に確かめる。本人でない人に状態を教えないよう、だれかを先に調べる
+4. `routes/bookings.ts`: `router.patch('/:id', …)` で、パスを `IdParam`、ボディを `UpdateBookingBody` で確かめてから、サービスを呼ぶ
+
+ヒント3（骨組み）:
+
+```ts
+async rename(actor: Actor, id: number, title: string): Promise<Booking> {
+  const b = await bookings.get(id);
+  if (b === null) throw new NotFoundError('予約がありません');
+  if (/* ? */) throw new ForbiddenError('自分の予約だけを変えられます');
+  if (b.canceledAt !== null) throw new ConflictError('取り消した予約は変えられません');
+  if (/* ? 始まった */) throw new ConflictError('始まった予約は変えられません');
+  if (!(await bookings.updateTitle(id, title))) throw new ConflictError('取り消した予約は変えられません');
+  return toBooking({ ...b, title }, actor);
+},
+```
 
 ### 問題8 会議室ごとの、その日の使われ方を SQL で数える
 
@@ -159,4 +317,28 @@ $ node --test test/http/edit-title.test.ts   # 書く前は 6 個のうち 5 個
 $ node --test usage-report.test.ts     # 書く前は 4 個が失敗
 ```
 
-テストは、必要な列だけの `rooms` と `bookings` をテストのスキーマに作って確かめます。ヒント: 予約の無い会議室を残すには `LEFT JOIN` です。予約の条件を `ON` と `WHERE` のどちらに書くかで結果が変わります（第6部 第30章 2節）。時間の差の分は `extract(epoch FROM 終わり - 始まり) / 60`、pg が文字列で返す数は `::int` で整数にします（第6部 第32章 4節）。
+テストは、必要な列だけの `rooms` と `bookings` をテストのスキーマに作って確かめます。
+
+ヒント1（使うもの）: `LEFT JOIN`（予約の無い会議室も残す。予約の条件を `ON` と `WHERE` のどちらに書くかで結果が変わる。第6部 第30章 2節）、`GROUP BY`・`count(b.id)`・`sum`・`coalesce`、`extract(epoch FROM 終わり - 始まり) / 60`（差の分）、`::int`（pg が文字列で返す数を整数に。第6部 第32章 4節）、`domain/time.ts` の `dayRange(date)`（その日の 0:00〜次の日の 0:00）。
+
+ヒント2（手順）:
+
+1. `dayRange(date)` で、その日の始まりと終わりの瞬間を作る
+2. `rooms` から `LEFT JOIN bookings` し、**`ON` の中に**「同じ会議室・取り消していない・その日に重なる」を全部書く（`WHERE` に書くと、予約の無い会議室が消える）
+3. `WHERE r.active`、`GROUP BY r.id, r.name`、`ORDER BY r.id`
+4. `count(b.id)`（予約が無い行の `b.id` は NULL なので 0 になる）と、`coalesce(sum(…), 0)` を `::int` にする
+5. 列の名前（`room_id`）を、`roomId` の形にして返す
+
+ヒント3（骨組み）:
+
+```sql
+SELECT r.id AS room_id, r.name AS room_name,
+       count(b.id)::int AS count,
+       coalesce(sum(/* ? 分 */), 0)::int AS minutes
+FROM rooms r
+LEFT JOIN bookings b
+  ON b.room_id = r.id AND /* ? 取り消していない・$1〜$2 に重なる */
+WHERE r.active
+GROUP BY r.id, r.name
+ORDER BY r.id
+```

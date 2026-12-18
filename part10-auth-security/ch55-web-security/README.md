@@ -94,6 +94,12 @@ Connection: keep-alive
 Keep-Alive: timeout=5
 ```
 
+**なぜこの出力になるか**:
+
+- `X-Powered-By: Express` は、Express が何も言わなくても付けるヘッダです。
+- `ETag: W/"53-…"` は、Express が本文から自動で作る弱い ETag です（第5部 第23章）。`53` は 16 進数で、本文の 83 バイト（`Content-Length: 83`）のことです。
+- 守りのためのヘッダは1つもありません。Express は、何を守るべきかを知らないからです。
+
 `Ctrl+C` で止め、`headers.ts` として、`import helmet from 'helmet';` と `app.use(helmet());` の2行を足したものを作って動かします（[samples/headers.ts](samples/headers.ts)）。
 
 ```sh
@@ -114,6 +120,12 @@ X-XSS-Protection: 0
 Content-Type: text/html; charset=utf-8
 （以下は同じ）
 ```
+
+| 書き方 | 何をするか | 例 → 結果 |
+| --- | --- | --- |
+| `app.use(helmet())` | 既定の 12 個のヘッダを、すべての応答に付け、`X-Powered-By` を消す | 上の出力 |
+| `helmet({ contentSecurityPolicy: { directives: { … } } })` | CSP の中身だけを変える（3節） | `scriptSrc: ["'self'", …]` |
+| `helmet({ strictTransportSecurity: false })` | 1つのヘッダだけを付けない | `Strict-Transport-Security` が出なくなる |
 
 `X-Powered-By: Express` が消え、12 個のヘッダが増えました（helmet 8.3.0 の既定）。大事なものを見ます。
 
@@ -154,6 +166,14 @@ $ node csp-nonce.ts
 $ curl -sI http://127.0.0.1:9657/ | grep -i content-security
 Content-Security-Policy: default-src 'self';…;script-src 'self' 'nonce-kWO39XSZKHL6QCvrxf+8bQ==';script-src-attr 'none';…
 ```
+
+| 書き方 | 何をするか | 例 → 結果 |
+| --- | --- | --- |
+| `randomBytes(16).toString('base64')` | 16 バイトの乱数を base64 にする（第2部 第8章） | `'kWO39XSZKHL6QCvrxf+8bQ=='`（24 文字） |
+| `new WeakMap<object, string>()`、`nonces.set(res, nonce)` | 応答のオブジェクトをキーに、その応答の nonce を覚える。応答が要らなくなれば、覚えたものも自動で消える | `nonces.get(res)` → その nonce |
+| `scriptSrc: ["'self'", (_req, res) => …]` | helmet は、配列の中の関数を応答ごとに呼んで、戻り値を CSP に書く | `'nonce-kWO3…'` |
+
+**なぜ**: `nonce-` の後ろの値は、リクエストのたびに `randomBytes` で作り直すので、curl を打つたびに変わります。ページの `<script nonce="…">` にも同じ値が書かれるので、ブラウザは「CSP の値と同じ script だけ」を動かせます。
 
 ブラウザで http://127.0.0.1:9657/ を開き、2つのボタンを押してから、DevTools の Console を見ます（Chromium で確かめました）。
 
@@ -242,6 +262,13 @@ $ curl -s -o /dev/null -w '%{http_code}\n' -H 'Sec-Fetch-Site: cross-site' -H 'S
 200
 ```
 
+**なぜこの出力になるか**:
+
+- 1つ目は `Sec-Fetch-Site` が無い（`site === undefined`）ので通しました（curl は付けません）。
+- 2つ目は `same-origin` なので通しました。
+- 3つ目は `cross-site` の POST なので、どの「通す」条件にも当たらず 403 です。`-w ' %{http_code}\n'` で、本文の後ろに番号を出しています。
+- 4つ目は `cross-site` でも、「GET・`navigate`・`document`」＝別のサイトのリンクを踏んでページを開いただけなので通しました。これを止めると、ほかのサイトからのリンクで、このサイトを開けなくなります。
+
 Chromium で、`http://localhost:9657/` のページ（`127.0.0.1` とは別のサイト）から `http://127.0.0.1:9657/api/tasks` へ POST を送ると、ブラウザは `Sec-Fetch-Site: cross-site` を付け、サーバは 403 を返しました。同じオリジンのページからの fetch は 201 でした。
 
 ヘッダが無いリクエストを通すのは、古いブラウザと、curl のようなブラウザでないものを止めないためです。ブラウザでないものは、利用者の Cookie を勝手に付けないので、CSRF にはなりません。Fetch Metadata は `SameSite` と `Origin` の確かめに重ねる備えで、1つだけに頼りません。
@@ -259,6 +286,11 @@ $ node samples/sql.ts
 つなげた SQL: near "s": syntax error
 プレースホルダ: [ [Object: null prototype] { id: 1, title: "Let's ストレッチ" } ]
 ```
+
+**なぜこの出力になるか**:
+
+- つなげた SQL は `… VALUES ('Let's ストレッチ')` になり、`'Let'` で文字列が終わったと読まれます。続きの `s ストレッチ'` は SQL として意味が無いので、`near "s": syntax error`（`s` の辺りで文法の誤り）です。
+- プレースホルダでは、題名は SQL と別に渡るので、`'` もただの文字として保存されました。`[Object: null prototype]` は、`node:sqlite` が行をプロトタイプの無いオブジェクトで返すという印です（第6部 第31章）。
 
 題名に `'` があるだけで、文字列をつなげた SQL は壊れます。壊れるということは、値の書き方しだいで、SQL の意味を変えられるということです。プレースホルダ（`?`、PostgreSQL では `$1`）なら、値は SQL として読まれません。Drizzle（第6部 第33章）のクエリビルダも、中でプレースホルダを使います。
 
@@ -278,6 +310,17 @@ $ node run-command.ts
 exec: 失敗しました: Command failed: wc -l 'Let's go.txt' / /bin/sh: 1: Syntax error: Unterminated quoted string
 execFile: 3 Let's go.txt
 ```
+
+| 関数 | 何をするか | 引数 | 戻り値 |
+| --- | --- | --- | --- |
+| `promisify(exec)`（`node:util`） | コールバックの関数を、Promise を返す関数にする（第3部 第12章） | 元の関数 | `execAsync` |
+| `execAsync(文字列, { cwd })` | 文字列をシェルに読ませて動かす | コマンドの文字列、作業フォルダ | `Promise<{ stdout, stderr }>`。終了コードが 0 でなければ拒否 |
+| `execFileAsync(コマンド, 引数の配列, { cwd })` | シェルを通さずに動かす | コマンドの名前、引数の配列、作業フォルダ | 同じ |
+
+**なぜこの出力になるか**:
+
+- `exec` では、シェルが `'Let'` までを1つの引数と読み、残りの `s go.txt'` の `'` が閉じていないので、シェルの文法の誤りで失敗しました（`wc` は動いてもいません）。
+- `execFile` では、`Let's go.txt` が1つの引数のまま `wc` に届き、ファイルの行数 `3` と名前が出ました。
 
 （Mac の `/bin/sh` は bash なので、エラーの文は `unexpected EOF while looking for matching` のようになります。どちらも「`'` が閉じていない」という意味です。）
 
@@ -354,6 +397,14 @@ const isBlocked = (address: string) => blocked.check(address, isIP(address) === 
 
 `addSubnet('127.0.0.0', 8)` の `8` は、「先頭の 8 ビット（最初の数）が同じ範囲」という意味です（`127.0.0.0/8` と書く書き方。第2部 第5章）。`isIP` は、文字列が IPv4 なら 4、IPv6 なら 6、どちらでもなければ 0 を返します。
 
+| 関数 | 何をするか | 引数 | 戻り値 |
+| --- | --- | --- | --- |
+| `blocked.addSubnet(アドレス, 長さ)` | 範囲を一覧に足す | 範囲の先頭、先頭から何ビットが同じか（、`'ipv6'`） | — |
+| `blocked.addAddress(アドレス, 種類)` | 1つのアドレスを足す | アドレス、`'ipv4'` か `'ipv6'` | — |
+| `blocked.check(アドレス, 種類)` | 一覧のどれかに入っているか | アドレス、種類 | `true` / `false` |
+| `isIP(文字列)` | IP アドレスの形か | 文字列 | `4`・`6`・`0` |
+| `lookup(名前, { all: true })` | 名前を引いて、すべてのアドレスを得る | 名前、`all: true` | `Promise<{ address, family }[]>` |
+
 ```sh
 $ node outbound-url.ts
 https://nodejs.org/                OK 104.16.212.131, 104.16.213.131
@@ -369,6 +420,14 @@ https://nodejs.org:8443/           NG ポートは書けません（443 だけ�
 ```
 
 （`nodejs.org` のアドレスは、出力例です。）
+
+**なぜこの出力になるか**:
+
+- `https://nodejs.org/` は、引いた2つのアドレスがどちらも一覧に無いので OK です。
+- `http://` は、アドレスを調べる前に「https だけ」で断りました。`user:pass@`・`:8443` も、URL の形だけで断ります。
+- `localhost` は名前ですが、引くと `127.0.0.1` になるので、名前ではなくアドレスで断られます。
+- `[::ffff:127.0.0.1]` は、Node.js の `URL` が `::ffff:7f00:1` と書き直します（`7f00:1` は 127.0.0.1 の 16 進数）。`BlockList` はこれを IPv4 の `127.0.0.1` として調べるので止まります。
+- `169.254.169.254` はクラウドの管理用の住所で、リンクローカルの範囲に入っています。
 
 | 確かめること | 理由 |
 | --- | --- |
@@ -532,6 +591,14 @@ app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
 $ curl -s http://127.0.0.1:9657/boom
 {"title":"サーバの中でエラーが起きました","status":500,"errorId":"71af4da9-74c0-42a8-81a2-103c04096959"}
 ```
+
+| 書き方 | 何をするか | 例 → 結果 |
+| --- | --- | --- |
+| `randomUUID()`（`node:crypto`） | ランダムな ID を作る | `'71af4da9-74c0-42a8-81a2-103c04096959'` |
+| `text.replace(/(\/\/[^:/@\s]+:)[^@\s]+@/g, '$1***@')` | `//名前:パスワード@` のパスワードの所を `***` にする（`$1` は1つ目のグループ。第3部 第11章 10節） | `postgres://app:dev-only-password@…` → `postgres://app:***@…` |
+| `(err, req, res, next) => …` の4つの引数 | Express のエラーを受け取るミドルウェア（第5部 第23章） | 投げたエラーが `err` に届く |
+
+**なぜ**: 利用者には `errorId` だけを返し、詳しいことはサーバのログにだけ書きます。問い合わせのときに `errorId` を聞けば、ログの同じ行を探せます（第12部 第66章）。
 
 サーバのターミナルには、パスワードを隠したログが出ます。
 

@@ -54,7 +54,44 @@ $ node --test cookie-options.test.ts
 $ node --test cookie-options.test.ts
 ```
 
-ヒント: `Number('')` は `0`、`Number(' 3 ')` は `3`、`Number('1e1')` は `10` です。先に `/^[0-9]+$/` で「数字だけか」を確かめてから `Number` にします。
+| `env` | 結果 |
+| --- | --- |
+| `{}` | `{ name: 'sid', cookie: { httpOnly: true, sameSite: 'lax', secure: false, path: '/', maxAge: 604800000 } }`（7 日） |
+| `{ NODE_ENV: 'production' }` | `name: '__Host-sid'`、`secure: true` |
+| `{ NODE_ENV: 'test' }`・`{ NODE_ENV: 'development' }` | `name: 'sid'`、`secure: false` |
+| `{ SESSION_DAYS: '1' }` | `maxAge: 86400000` |
+| `{ SESSION_DAYS: '30' }` | `maxAge: 2592000000` |
+| `{ SESSION_DAYS: '0' }`・`'31'`・`''`・`' 3'`・`'1.5'`・`'1e1'`・`'-2'` | `Error`（メッセージに `SESSION_DAYS` を含む。例: `SESSION_DAYS は 1〜30 の整数にしてください`） |
+
+- 書く前は、6 個のうち 5 個のテストが失敗します（「型: tsc のエラーが無い」だけは最初から通ります）。全部通ると `ℹ pass 6` と出ます。
+
+ヒント1（使うもの）: 本文2.1節の `session({ name, cookie })` の表と3.1節の Cookie の属性、正規表現の `test`（第3部 第11章 10節）、`Number`。`Number('')` は `0`、`Number(' 3 ')` は `3`、`Number('1e1')` は `10` になるので、`Number` だけでは断れません。
+
+ヒント2（手順）:
+
+1. `production` を `env.NODE_ENV === 'production'` で決める。
+2. `env.SESSION_DAYS ?? '7'` を、まず `/^[0-9]+$/` で「数字だけか」確かめる。違えば投げる。
+3. `Number` にして、1〜30 でなければ投げる。
+4. `{ name, cookie }` を返す。`maxAge` は `days * 24 * 60 * 60 * 1000`。
+
+ヒント3（骨組み）:
+
+```ts
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+export function cookieOptions(env: Env): SessionCookie {
+  const production = env.NODE_ENV === 'production';
+  const daysText = env.SESSION_DAYS ?? '7';
+  if (/* ? */) throw new Error('SESSION_DAYS は 1〜30 の整数にしてください');
+  const days = Number(daysText);
+  if (/* ? */) throw new Error('SESSION_DAYS は 1〜30 の整数にしてください');
+  // __Host- は Secure・Path=/・Domain 無しのときだけ使える名前（本文3.1節）。http の開発では使えない
+  return {
+    name: /* ? */,
+    cookie: { httpOnly: true, sameSite: 'lax', secure: production, path: '/', maxAge: /* ? */ },
+  };
+}
+```
 
 ### 問題2 base64url の JSON を作る・読む
 
@@ -76,7 +113,47 @@ $ node --test cookie-options.test.ts
 $ node --test base64url.test.ts
 ```
 
-ヒント: 戻り値の型を `Record<string, unknown>` にするには、`as` ではなく型ガード（第7部 第36章 3節）を書きます。
+| 呼び方 | 結果 |
+| --- | --- |
+| `encodePart({ alg: 'HS256', typ: 'JWT' })` | `'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9'`（本文6.1節の1つ目の部分と同じ） |
+| `encodePart({ sub: '1' })` | `'eyJzdWIiOiIxIn0'` |
+| `decodePart('eyJzdWIiOiIxIn0')` | `{ sub: '1' }` |
+| `decodePart('')`・`decodePart('eyJ=')`・`decodePart('ab cd')` | `null`（使わない文字） |
+| `decodePart('abcde')`（5 文字。4 で割って 1 余る） | `null` |
+| `decodePart('YWJj')`（`abc` を表す。JSON でない） | `null` |
+| `decodePart('WzEsMl0')`（`[1,2]`）・`decodePart('bnVsbA')`（`null`） | `null`（オブジェクトでない） |
+
+- 書く前は、7 個のうち 6 個のテストが失敗します（「型: tsc のエラーが無い」だけは最初から通ります）。全部通ると `ℹ pass 7` と出ます。
+
+ヒント1（使うもの）: 本文6.1節の `encode` と表（`toString('base64url')`・`Buffer.from(…, 'base64url')`）、`JSON.parse` と `try` / `catch`、型ガード（第7部 第36章 3節）。
+
+ヒント2（手順）:
+
+1. `encodePart` は、本文の `encode` と同じ1行。
+2. `decodePart` は、`/^[A-Za-z0-9_-]+$/` に合わなければ `null`（空の文字も合わない）。
+3. `text.length % 4 === 1` なら `null`。
+4. `try` の中で `JSON.parse(Buffer.from(text, 'base64url').toString('utf8'))`。投げたら `null`。
+5. 型ガード `isRecord(value)` で「オブジェクトで、`null` でも配列でもない」を確かめる。
+
+ヒント3（骨組み）:
+
+```ts
+export function decodePart(text: string): Record<string, unknown> | null {
+  if (!/^[A-Za-z0-9_-]+$/.test(text)) return null;
+  if (/* ? */) return null;
+  let value: unknown;
+  try {
+    value = JSON.parse(Buffer.from(text, 'base64url').toString('utf8'));
+  } catch {
+    return null;
+  }
+  return isRecord(value) ? value : null;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && /* ? */ && /* ? */;
+}
+```
 
 ### 問題3 ログインしている人を探すミドルウェア
 
@@ -91,6 +168,50 @@ $ node --test require-auth.test.ts
 ```
 
 テストは、本物の express-session を使う小さなアプリ（テストの中の `makeApp`）に、あなたの `requireAuth` をつないで確かめます。「消されたセッションの Cookie は、ユーザーが戻っても使えない」のテストは、セッションを消し忘れると失敗します。
+
+| 場面 | 応答 | セッション |
+| --- | --- | --- |
+| Cookie を送らない（ログインしていない） | 401 `{"detail":"ログインしてください"}` | — |
+| ログインしていて、`findUser(1)` が alice を返す | `next()`。後のルートは `res.locals.user` で alice を使える | そのまま |
+| ログインしていたが、`findUser(1)` が `undefined`（消されたユーザー） | 401 `{"detail":"ログインしてください"}` と、`sid` を消す `Set-Cookie` | 保存場所から消える。ユーザーが戻っても、その Cookie では入れない |
+
+- 書く前は、5 個のうち 4 個のテストが失敗します（「型: tsc のエラーが無い」だけは最初から通ります）。全部通ると `ℹ pass 5` と出ます。
+
+ヒント1（使うもの）: 本文4.1節の `requireAuth`、2.1節の表の `req.session.destroy(cb)`・`res.clearCookie('sid')`、`res.locals`（そのリクエストの間だけ値を置ける場所。第5部 第24章）。
+
+ヒント2（手順）:
+
+1. `requireAuth(findUser)` は、ミドルウェア（`(req, res, next) => { … }`）を**返す**関数にする。
+2. `req.session.userId` が無ければ 401。
+3. `findUser(id)` が `undefined` なら、`req.session.destroy((err) => { … })` の中で、`clearCookie` と 401 を返す（`err` があれば `next(err)`）。
+4. 見つかれば `res.locals.user = user` と `next()`。
+
+ヒント3（骨組み）:
+
+```ts
+export function requireAuth(findUser: (id: number) => User | undefined): RequestHandler {
+  return (req, res, next) => {
+    const id = req.session.userId;
+    if (id === undefined) {
+      res.status(401).json(UNAUTHORIZED);
+      return;
+    }
+    const user = findUser(id);
+    if (user === undefined) {
+      req.session.destroy((err) => {
+        if (err) {
+          next(err);
+          return;
+        }
+        /* ? Cookie を消して 401 */
+      });
+      return;
+    }
+    /* ? */
+    next();
+  };
+}
+```
 
 ### 問題4 考えて答える
 
@@ -119,6 +240,45 @@ $ node --test origin-check.test.ts
 
 > `Referer` の前方一致（`startsWith('http://localhost:5173')`）で比べると、`http://localhost:5173.other.example/` も通ってしまいます。テストに、この例が入っています。
 
+`allowed` が `['http://localhost:5173']` のとき:
+
+| `method` | `headers` | 結果 |
+| --- | --- | --- |
+| `'GET'`・`'get'`・`'HEAD'`・`'OPTIONS'` | `{}` | `true` |
+| `'POST'` | `{ origin: 'http://localhost:5173' }` | `true` |
+| `'POST'` | `{ origin: 'https://other.example' }` | `false` |
+| `'POST'` | `{ origin: 'https://other.example', referer: 'http://localhost:5173/tasks' }` | `false`（`Origin` があれば `Referer` は見ない） |
+| `'POST'` | `{ referer: 'http://localhost:5173/tasks/1' }` | `true` |
+| `'POST'` | `{ referer: 'http://localhost:5173.other.example/' }` | `false`（オリジンは `http://localhost:5173.other.example`） |
+| `'POST'` | `{ referer: 'not a url' }` | `false` |
+| `'POST'` | `{}` | `false` |
+
+- 書く前は、7 個のうち 6 個のテストが失敗します（「型: tsc のエラーが無い」だけは最初から通ります）。全部通ると `ℹ pass 7` と出ます。
+
+ヒント1（使うもの）: 本文5.2節の `requireSameOrigin`、`new URL(文字).origin`（第2部 第9章。URL でなければ投げる）、`toUpperCase`、`try` / `catch`。
+
+ヒント2（手順）:
+
+1. `SAFE` に `method.toUpperCase()` が入っていれば `true`。
+2. `headers.origin` があれば `allowed.includes(headers.origin)` を返す。
+3. `headers.referer` が無ければ `false`。あれば `try` の中で `new URL(headers.referer).origin` を作って `includes`。`catch` なら `false`。
+4. `requireSameOrigin` は、`req.get('Origin')`・`req.get('Referer')` を渡して、`false` なら 403。
+
+ヒント3（骨組み）:
+
+```ts
+export function isAllowedRequest(method: string, headers: FromHeaders, allowed: readonly string[]): boolean {
+  if (SAFE.has(/* ? */)) return true;
+  if (headers.origin !== undefined) return /* ? */;
+  if (headers.referer === undefined) return false;
+  try {
+    return allowed.includes(/* ? */);
+  } catch {
+    return false;
+  }
+}
+```
+
 ### 問題6 JWT を確かめて、理由を値で返す
 
 [verify-jwt.ts](verify-jwt.ts) に、本文6.1節の `verifyJwt` を、次のように変えたものを書いてください。
@@ -144,7 +304,55 @@ $ node --test origin-check.test.ts
 $ node --test verify-jwt.test.ts
 ```
 
-ヒント: 問題2の `decodePart` を、このファイルにコピーして使ってかまいません。署名が合うまでは、中身（`exp` など）を見ないようにします。
+テストは、本文6.1節の `signJwt` で作ったトークンを使います（鍵は `dev-only-jwt-secret-at-least-32-bytes!`）。
+
+| トークン・`options` | 結果 |
+| --- | --- |
+| 期限の前に `verifyJwt(token, 鍵, { now })` | `{ ok: true, claims: { sub: '1', …, iat, exp } }` |
+| `'abc'`・`'a.b'`・`'a.b.c.d'` | `{ ok: false, error: 'malformed' }` |
+| ヘッダが `{"alg":"none"}`・`{"alg":"HS512"}`・`{"typ":"JWT"}`（`alg` が無い） | `error: 'alg'` |
+| 違う鍵・中身を書き換えた | `error: 'signature'` |
+| `exp` が無い（署名は正しい） | `error: 'claim'` |
+| `now` が `exp` ちょうど | `error: 'expired'`（`leewaySec: 30` なら、30 秒過ぎるまで `ok`） |
+| `nbf` が今より先 | `error: 'not_yet_valid'` |
+| `iss: 'https://api.example.test'`・`aud: ['task-web', 'task-cli']` のトークンを `{ issuer: 'https://api.example.test', audience: 'task-cli' }` で | `ok: true` |
+| 同じトークンを `{ issuer: 'https://other.example.test' }`・`{ audience: 'admin' }` で | `error: 'claim'` |
+| `aud: 'task-web'`（文字列）を `{ audience: 'task-web' }` で | `ok: true`（`aud` が無ければ `claim`） |
+
+- 書く前は、9 個のうち 8 個のテストが失敗します（「型: tsc のエラーが無い」だけは最初から通ります）。全部通ると `ℹ pass 9` と出ます。
+
+ヒント1（使うもの）: 本文6.1節の `verifyJwt`（`split('.')`・`createHmac`・`timingSafeEqual`）、問題2の `decodePart`（このファイルにコピーしてよい）、Result 型（第7部 第36章 6節）、`Array.isArray`。
+
+ヒント2（手順）:
+
+1. `options` から `now`・`issuer`・`audience`・`leewaySec` を、既定の値つきで取り出す。
+2. 3つに分け、1つ目・2つ目を `decodePart` で読む。3つ目が base64url の文字だけか確かめる。どれか駄目なら `malformed`。
+3. `header.alg !== 'HS256'` なら `alg`。
+4. 署名を計算して比べる（長さが違えば先に `signature`）。**ここまで、中身の `exp` などは見ない。**
+5. 今の秒 `Math.floor(now / 1000)` を作り、表の順に `exp` → `nbf` → `iss` → `aud` を確かめる。
+
+ヒント3（骨組み）:
+
+```ts
+export function verifyJwt(token: string, secret: string, options: VerifyOptions = {}): VerifyResult {
+  const { now = Date.now(), issuer, audience, leewaySec = 0 } = options;
+  const parts = token.split('.');
+  if (parts.length !== 3) return { ok: false, error: 'malformed' };
+  const [h = '', p = '', s = ''] = parts;
+  const header = decodePart(h);
+  const claims = decodePart(p);
+  if (header === null || claims === null || /* ? */) return { ok: false, error: 'malformed' };
+  if (/* ? */) return { ok: false, error: 'alg' };
+  const expected = createHmac('sha256', secret).update(`${h}.${p}`).digest();
+  const actual = Buffer.from(s, 'base64url');
+  if (/* ? */) return { ok: false, error: 'signature' };
+  const nowSec = Math.floor(now / 1000);
+  if (typeof claims.exp !== 'number') return { ok: false, error: 'claim' };
+  if (/* ? */) return { ok: false, error: 'expired' };
+  /* ? nbf・issuer・audience */
+  return { ok: true, claims };
+}
+```
 
 ### 問題7 使っていない時間・ログインしてからの時間
 
@@ -164,6 +372,63 @@ $ node --test verify-jwt.test.ts
 
 ```sh
 $ node --test timeout.test.ts
+```
+
+テストと同じ `idleMs: 1000`・`absoluteMs: 5000`（ミリ秒）のとき（`createdAt` はログインした時刻 0）:
+
+| `checkTimes` の呼び方 | 結果 |
+| --- | --- |
+| `{ createdAt: 0, lastSeenAt: 3000 }`、`now` 3999 | `'ok'` |
+| `{ createdAt: 0, lastSeenAt: 1000 }`、`now` 2000（ちょうど 1000 たった） | `'idle'`（ちょうども切れる） |
+| `{ createdAt: 0, lastSeenAt: 4900 }`、`now` 5000 | `'absolute'` |
+| `{ createdAt: 0, lastSeenAt: 0 }`、`now` 9000（両方切れている） | `'absolute'`（先に確かめる） |
+
+| ミドルウェアの場面 | 結果 |
+| --- | --- |
+| `idleMs` より短い間隔で使い続ける | `idleMs` をこえても続く（使うたびに `lastSeenAt` が新しくなる） |
+| `idleMs` 使わずに開く | 401 `{"detail":"もう一度ログインしてください"}` と `sid` を消す `Set-Cookie` |
+| 使い続けても、ログインから `absoluteMs` | 401 |
+| ログインしていない | 何もしない（`next()`） |
+
+- 書く前は、8 個のうち 7 個のテストが失敗します（「型: tsc のエラーが無い」だけは最初から通ります）。全部通ると `ℹ pass 8` と出ます。
+
+ヒント1（使うもの）: 本文4.2節の2つの時間、2.1節の表の `req.session.destroy`・`res.clearCookie`、問題3と同じ形のミドルウェア、引数の `now()`（第51章 練習問題6と同じ）。
+
+ヒント2（手順）:
+
+1. `checkTimes` は、`absolute` → `idle` の順に、`>=` で比べる。
+2. ミドルウェアは、`userId` が無ければすぐ `next()`。
+3. `t = now()`。`createdAt`・`lastSeenAt` は、無ければ `t`。
+4. `checkTimes` が `'ok'` でなければ、`destroy` の中で `clearCookie` と 401。
+5. `'ok'` なら `req.session.createdAt = createdAt`・`req.session.lastSeenAt = t` にして `next()`。
+
+ヒント3（骨組み）:
+
+```ts
+export function checkTimes(times: Times, now: number, { idleMs, absoluteMs }: Limits): TimeState {
+  if (/* ? */) return 'absolute';
+  if (/* ? */) return 'idle';
+  return 'ok';
+}
+
+export function sessionTimeouts({ idleMs, absoluteMs, now = Date.now }: Limits & { now?: () => number }): RequestHandler {
+  return (req, res, next) => {
+    if (req.session.userId === undefined) {
+      next();
+      return;
+    }
+    const t = now();
+    const createdAt = req.session.createdAt ?? t;
+    const lastSeenAt = /* ? */;
+    if (checkTimes({ createdAt, lastSeenAt }, t, { idleMs, absoluteMs }) !== 'ok') {
+      /* ? destroy → clearCookie → 401 */
+      return;
+    }
+    req.session.createdAt = createdAt;
+    req.session.lastSeenAt = /* ? */;
+    next();
+  };
+}
 ```
 
 ---
@@ -190,4 +455,48 @@ $ node --test timeout.test.ts
 $ node --test logout-all.test.ts
 ```
 
-ヒント: `store.destroy` を Promise に包む関数（本文8.1節の `destroySid`）を作り、`for … of` と `await` で1つずつ消します。`/api/logout-all` では、`store` から消した後に、今のリクエストの `req.session.destroy` も呼びます。`store` から消しても、今のリクエストの `req.session` はメモリに残っていて、中身を変えると、応答を返すときに保存し直されてしまうからです。`req.session.destroy` は、それを止めて、Cookie を消す準備をします。
+| 場面 | 結果 |
+| --- | --- |
+| alice が「パソコン」と「スマートフォン」でログインし、bob もログイン。パソコンで `POST /api/logout-all` | 204。パソコン・スマートフォンの `/api/me` は 401、bob は 200 のまま |
+| ログインしていないで `POST /api/logout-all` | 401 |
+| パソコンで `POST /api/password` `{"currentPassword":"neko-to-inu-to-tori","newPassword":"tori-to-sakana-to-kame"}` | 204。スマートフォンは 401、パソコンは 200 のまま。古いパスワードではログインできない |
+| `currentPassword` が違う | 401（どのセッションも消さない） |
+| `newPassword` が `short` | 400（同じ） |
+| スマートフォンでログアウトしてから、パソコンで `logout-all` | 204（消えているセッションがあっても失敗しない） |
+
+- 書く前は、7 個のうち 6 個のテストが失敗します（「型: tsc のエラーが無い」だけは最初から通ります）。全部通ると `ℹ pass 7` と出ます。
+
+ヒント1（使うもの）: 本文2.1節の `session-app.ts`（ログイン・`/api/me`・ログアウト）、8.1節の `store`・`sessionsOf`・`destroySid`（`store.destroy` を Promise に包む）、`req.sessionID`、`for … of` と `await`。
+
+ヒント2（手順）:
+
+1. `remember(userId, sid)` で、`Map<number, Set<string>>` に ID を足す。ログインの `regenerate` の**中**（新しい ID ができた後）で呼ぶ。
+2. `destroyAllOf(userId, keep?)` で、`keep` 以外の ID を1つずつ `await destroySid(sid)` して、`Set` からも除く。
+3. `/api/logout` は、`Set` から今の ID を除いてから、`req.session.destroy`。
+4. `/api/logout-all` は、`destroyAllOf(user.id)` の後、今のリクエストの `req.session.destroy` も呼ぶ（`store` から消しても、今の `req.session` はメモリに残っていて、応答のときに保存し直されてしまうため）。
+5. `/api/password` は、ログイン → 形 → 今のパスワードの順に確かめ、新しいハッシュを保存してから `destroyAllOf(user.id, req.sessionID)`。
+
+ヒント3（骨組み）:
+
+```ts
+async function destroyAllOf(userId: number, keep?: string) {
+  const set = sessionsOf.get(userId) ?? new Set<string>();
+  for (const sid of set) {
+    if (sid === keep) continue;
+    await destroySid(sid);
+    /* ? */
+  }
+}
+
+app.post('/api/logout-all', async (req, res) => {
+  const user = currentUser(req);
+  if (user === undefined) return res.status(401).json({ detail: 'ログインしてください' });
+  await destroyAllOf(/* ? */);
+  req.session.destroy((err) => {
+    if (err) return res.status(500).json({ detail: 'ログアウトできませんでした' });
+    res.clearCookie('sid');
+    res.status(204).end();
+  });
+});
+```
+

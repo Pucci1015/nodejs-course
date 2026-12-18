@@ -52,6 +52,31 @@ $ npx vitest run app.test.ts -t 問題5    # 問題5だけ（-t は、名前に�
 
 `/hello` を開くと、見出し（`<h1>`）に「こんにちは、Next.js」と出るページを作ってください（本文2・3節）。
 
+- ファイルは `app/hello/page.tsx` の1つだけです。`export default` で部品を出します。
+- テストは、HTML の中に `<h1>こんにちは、Next.js</h1>` があることを確かめます。
+
+- 書く前は、1個のテストが失敗します。
+
+```sh
+$ npx vitest run app.test.ts -t 問題1
+      Tests  1 passed | 12 skipped (13)
+```
+
+ヒント1（使うもの）: 本文2.2節の `app/page.tsx` と、3.1節の表（フォルダの名前が URL）。
+
+ヒント2（手順）:
+
+1. `app/hello/` のフォルダを作る
+2. その中に `page.tsx` を作り、`export default function HelloPage()` で `<h1>` を返す
+
+ヒント3（骨組み）:
+
+```tsx
+export default function HelloPage() {
+  return /* ? */;
+}
+```
+
 ### 問題2 title とリンク
 
 `/about` のページを作ってください（本文3・4・8節）。
@@ -59,12 +84,83 @@ $ npx vitest run app.test.ts -t 問題5    # 問題5だけ（-t は、名前に�
 - ブラウザのタブの title が「このアプリについて | 練習問題」になる（レイアウトの template を使う）
 - 「ホームへ」という文字の、`/` へのリンクがある（`next/link` の `Link` を使う）
 
+| 確かめること | 期待 |
+| --- | --- |
+| `/about` の `<title>` | `このアプリについて \| 練習問題`（ページは `'このアプリについて'` だけを返し、` \| 練習問題` はレイアウトの template が足す） |
+| リンク | `<a href="/">ホームへ</a>` |
+
+- 書く前は、2個のテストが失敗します。
+
+```sh
+$ npx vitest run app.test.ts -t 問題2
+      Tests  2 passed | 11 skipped (13)
+```
+
+ヒント1（使うもの）: 本文3.1節の `export const metadata`、8節の title の template、3.3節の `Link`。
+
+ヒント2（手順）:
+
+1. `app/about/page.tsx` で `export const metadata: Metadata = { title: … }`（` | 練習問題` は書かない）
+2. 部品の中に `<Link href="/">ホームへ</Link>`
+
+ヒント3（骨組み）:
+
+```tsx
+import type { Metadata } from 'next';
+import Link from 'next/link';
+
+export const metadata: Metadata = { title: /* ? */ };
+
+export default function AboutPage() {
+  return (
+    <>
+      <h1>このアプリについて</h1>
+      <p>{/* ? */}</p>
+    </>
+  );
+}
+```
+
 ### 問題3 URL のパラメータで挨拶する
 
 `/greet/alice` を開くと「こんにちは、alice さん」、`/greet/ねこ` を開くと「こんにちは、ねこ さん」と出るページを作ってください（本文5.3・6節）。
 
 - `params` は Promise です。待つ間に出す `loading.tsx` も置きます（置かないと、開発サーバに `Next.js encountered runtime data during prerendering` と出ます）。
 - `params` の値はエスケープされたままです（本文6.1節）。
+
+| 開く URL | `await params` | 出す文 |
+| --- | --- | --- |
+| `/greet/alice` | `{ name: 'alice' }` | `こんにちは、alice さん` |
+| `/greet/ねこ`（ブラウザは `/greet/%E3%81%AD%E3%81%93` を送る） | `{ name: '%E3%81%AD%E3%81%93' }` | `こんにちは、ねこ さん` |
+
+- 文を出す要素は `<p>` でも `<h1>` でもかまいません（テストは文だけを見ます）。
+
+- 書く前は、2個のテストが失敗します。
+
+```sh
+$ npx vitest run app.test.ts -t 問題3
+      Tests  2 passed | 11 skipped (13)
+```
+
+ヒント1（使うもの）: 本文6.1節の表（`[id]` のフォルダ・`await params`・`PageProps`・`decodeURIComponent`）、5.3節の `loading.tsx`。
+
+ヒント2（手順）:
+
+1. `app/greet/[name]/page.tsx` を作る（フォルダの名前は `[name]`）
+2. 部品を `async` にし、`const { name } = await params`
+3. `decodeURIComponent(name)` を文に入れる
+4. 同じフォルダに `loading.tsx`（`<p>読み込んでいます…</p>` を返すだけ）
+
+ヒント3（骨組み）:
+
+```tsx
+export default async function GreetPage({ params }: PageProps<'/greet/[name]'>) {
+  const { name } = /* ? */;
+  return <p>こんにちは、{/* ? */} さん</p>;
+}
+```
+
+`PageProps` が見つからないと `npx tsc` に言われたら、`npx next typegen` を先に打ちます（本文6.1節）。
 
 ### 問題4 予想して確かめる（調べる問題）
 
@@ -81,12 +177,106 @@ $ npx vitest run app.test.ts -t 問題5    # 問題5だけ（-t は、名前に�
 - 読み込んでいる間に出す `loading.tsx` も置きます。
 - テストの API には、例のタスクが5つ入っています（1 牛乳を買う・2 第9部を読む（作業中）・3 部屋の掃除・4 レポートを出す・5 本を返す）。
 
+期待する HTML（`<ul>` の中だけ。`<li>` は5つ）:
+
+```html
+<ul>
+  <li><a href="/tasks/1">牛乳を買う</a></li>
+  <li><a href="/tasks/2">第9部を読む</a></li>
+  …
+  <li><a href="/tasks/5">本を返す</a></li>
+</ul>
+```
+
+- テストは、ステータスが 200 で、`<li>` がちょうど5つあることを確かめます。ページのほかの所（メニューなど）に `<li>` を置かないでください。
+
+- 書く前は、1個のテストが失敗します。
+
+```sh
+$ npx vitest run app.test.ts -t 問題5
+      Tests  1 passed | 12 skipped (13)
+```
+
+ヒント1（使うもの）: 本文5.2節の `app/tasks/page.tsx` と、5.3節の `loading.tsx`。
+
+ヒント2（手順）:
+
+1. `app/tasks/page.tsx` を `async` の部品にし、`const { items } = await listTasks()`
+2. `items.map` で `<li key={t.id}><Link href={…}>{t.title}</Link></li>`
+3. `app/tasks/loading.tsx` を置く
+
+ヒント3（骨組み）:
+
+```tsx
+import Link from 'next/link';
+import { listTasks } from '../../lib/api.ts';
+
+export default async function TasksPage() {
+  const { items } = await listTasks();
+  return (
+    <ul>
+      {items.map((t) => (
+        <li key={t.id}>
+          <Link href={/* ? */}>{t.title}</Link>
+        </li>
+      ))}
+    </ul>
+  );
+}
+```
+
 ### 問題6 1つのタスクのページと「見つからない」
 
 `/tasks/2` を開くと、見出しにタスクの題名（「第9部を読む」）、その下に状態を日本語（「作業中」）で出すページを作ってください（本文6節）。
 
 - 無いタスク（`/tasks/99`）、数字でない id（`/tasks/abc`・`/tasks/0`・`/tasks/1.5`）は、`notFound()` で「見つからない」にします。
 - `lib/api.ts` の `getTask(id)` は、無ければ `null` を返します。
+
+| 開く URL | 出るもの |
+| --- | --- |
+| `/tasks/2` | `<h1>第9部を読む</h1>` と、`作業中` の文 |
+| `/tasks/99` | 「ページが見つかりません」（API が 404 → `getTask` が `null`） |
+| `/tasks/abc`・`/tasks/0`・`/tasks/1.5` | 「ページが見つかりません」（API に聞く前に断る） |
+
+- 状態の日本語は `lib/api.ts` の `STATUS_LABELS` を使います。
+
+- 書く前は、2個のテストが失敗します。
+
+```sh
+$ npx vitest run app.test.ts -t 問題6
+      Tests  2 passed | 11 skipped (13)
+```
+
+ヒント1（使うもの）: 本文6.1節の `app/tasks/[id]/page.tsx`（`loadTask`・正規表現 `/^[1-9][0-9]*$/`・`notFound()`）。
+
+ヒント2（手順）:
+
+1. `await params` で `id` を取り出す
+2. 正規表現に合わなければ `notFound()`
+3. `await getTask(Number(id))` が `null` なら `notFound()`
+4. `<h1>{task.title}</h1>` と `STATUS_LABELS[task.status]`
+
+ヒント3（骨組み）:
+
+```tsx
+async function loadTask(params: Promise<{ id: string }>) {
+  const { id } = await params;
+  if (!/^[1-9][0-9]*$/.test(id)) notFound();
+  const task = await getTask(Number(id));
+  if (/* ? */) notFound();
+  return task;
+}
+
+export default async function TaskPage({ params }: PageProps<'/tasks/[id]'>) {
+  const task = await loadTask(params);
+  return (
+    <>
+      <h1>{task.title}</h1>
+      <p>状態: {/* ? */}</p>
+    </>
+  );
+}
+```
 
 ### 問題7 状態で絞り込む
 
@@ -95,6 +285,54 @@ $ npx vitest run app.test.ts -t 問題5    # 問題5だけ（-t は、名前に�
 - `/tasks?status=doing` なら、作業中のタスクだけを並べます。知らない値（`?status=xyz`）は、絞り込まないのと同じにします。
 - 一覧の上に、「全部」（`/tasks`）・「未着手」（`/tasks?status=todo`）・「作業中」・「完了」のリンクを置きます。
 - 今の条件のリンクにだけ、`aria-current="page"` を付けます。
+
+| 開く URL | 並ぶタスク | `aria-current="page"` が付くリンク |
+| --- | --- | --- |
+| `/tasks` | 5つ全部 | 全部 |
+| `/tasks?status=doing` | 第9部を読む だけ | 作業中 |
+| `/tasks?status=todo` | 作業中・完了でないもの | 未着手 |
+| `/tasks?status=xyz` | 5つ全部 | 全部 |
+
+- リンクの `href` は、`/tasks`・`/tasks?status=todo`・`/tasks?status=doing`・`/tasks?status=done` です。
+
+- 書く前は、3個のテストが失敗します。
+
+```sh
+$ npx vitest run app.test.ts -t 問題7
+      Tests  3 passed | 10 skipped (13)
+```
+
+ヒント1（使うもの）: 本文7節の `app/tasks/page.tsx`（`await searchParams`・`isStatus`・`aria-current`）と、その下の表。
+
+ヒント2（手順）:
+
+1. 部品の引数を `{ searchParams }: PageProps<'/tasks'>` にし、`const { status } = await searchParams`
+2. `const current = isStatus(status) ? status : undefined`
+3. `listTasks({ status: current })`
+4. 「全部」と、`STATUSES.map` で3つのリンク。`aria-current={current === s ? 'page' : undefined}`
+
+ヒント3（骨組み）:
+
+```tsx
+export default async function TasksPage({ searchParams }: PageProps<'/tasks'>) {
+  const { status } = await searchParams;
+  const current = isStatus(status) ? status : undefined;
+  const { items } = await listTasks({ status: current });
+  return (
+    <>
+      <nav aria-label="状態で絞り込む">
+        <Link href="/tasks" aria-current={/* ? */}>全部</Link>
+        {STATUSES.map((s) => (
+          <Link key={s} href={`/tasks?status=${s}`} aria-current={/* ? */}>
+            {STATUS_LABELS[s]}
+          </Link>
+        ))}
+      </nav>
+      {/* 問題5の <ul> */}
+    </>
+  );
+}
+```
 
 ## 発展
 
@@ -105,4 +343,46 @@ $ npx vitest run app.test.ts -t 問題5    # 問題5だけ（-t は、名前に�
 1. 問題6の `/tasks/[id]` のページの title を、「（タスクの題名） | 練習問題」にします（`/tasks/1` なら「牛乳を買う | 練習問題」）。
 2. `/pages` を作ります。タスクを**3件ずつ**（`listTasks({ limit: 3 })`）、題名を `<li>` で並べます。API の応答の `nextCursor` が `null` でなければ、「次へ」という文字の、`/pages?cursor=（nextCursor）` へのリンクを置きます。`/pages?cursor=…` を開くと、その続きの3件（例のタスクなら2件）を出します。
 
-ヒント: `nextCursor` には、URL にそのまま書けない文字が入ることがあります。`encodeURIComponent` で URL に入れます。`searchParams` の値は、文字の配列のこともあります（本文7節）。
+| 開く URL | `<li>` | 「次へ」 |
+| --- | --- | --- |
+| `/pages` | 牛乳を買う・第9部を読む・部屋の掃除 | `/pages?cursor=eyJkIjp7…` へのリンク |
+| 「次へ」の先 | レポートを出す・本を返す | 無い（`nextCursor` が `null`） |
+
+- `nextCursor` は `eyJkIjp7InMiOi…` のような長い文字です（中身は気にしなくてよい。API が次の位置を覚えるための印）。
+- `/pages?cursor=a&cursor=b` のように2回書かれたときは、カーソル無しと同じにしてかまいません。
+
+- 書く前は、2個のテストが失敗します。
+
+```sh
+$ npx vitest run app.test.ts -t 問題8
+      Tests  2 passed | 11 skipped (13)
+```
+
+ヒント1（使うもの）: 本文6.1節の `generateMetadata`、7節の `searchParams` の表（`typeof v === 'string'`）、`encodeURIComponent`（第2部 第7章）、`lib/api.ts` の `listTasks({ cursor, limit })`。
+
+ヒント2（手順）:
+
+1. `app/tasks/[id]/page.tsx` に `export async function generateMetadata({ params })` を足し、`loadTask(params)` の題名を `{ title }` で返す
+2. `app/pages/page.tsx`: `const { cursor } = await searchParams`。文字のときだけ `listTasks` に渡し、`limit: 3`
+3. `nextCursor !== null` なら「次へ」の `<Link>`。`href` は `` `/pages?cursor=${encodeURIComponent(nextCursor)}` ``
+4. `app/pages/loading.tsx` も置く
+
+ヒント3（骨組み）:
+
+```tsx
+export default async function PagesPage({ searchParams }: PageProps<'/pages'>) {
+  const { cursor } = await searchParams;
+  const { items, nextCursor } = await listTasks({ cursor: /* ? 文字のときだけ */, limit: 3 });
+  return (
+    <>
+      <ul>
+        {items.map((t) => (
+          <li key={t.id}>{t.title}</li>
+        ))}
+      </ul>
+      {nextCursor !== null && <Link href={/* ? */}>次へ</Link>}
+    </>
+  );
+}
+```
+

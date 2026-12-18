@@ -176,6 +176,76 @@ $ (cd web && npm ci)                 # scripts を変えただけなので、pac
 
 ## 3. 作り方のヒント
 
+一度に全部を作らず、次の7つの段階に分けて進めます。各段階の終わりに「確かめる」のコマンドを打ち、通ってから次へ進みます。数は完成例のものです（自分で書いたテストの数は違ってよい）。
+
+| 段階 | すること | 確かめる | 通ればよいもの | 節 |
+| --- | --- | --- | --- | --- |
+| 1 | テストを `test/http/` と `test/support/` に移し、`import` を直す | `npm test` | 45 個（移す前と同じ） | 3.1 |
+| 2 | 偽物のリポジトリ（`seed` つき）と契約テスト | `node --test test/contract/task-repo.test.ts` | 19 個（最初は偽物で1つ失敗し、偽物を直すと通る） | 3.2 |
+| 3 | 単体テスト（サービスとパスワードの決まり） | `npm run test:unit` | 25 個。PostgreSQL を止めても通る | 3.3 |
+| 4 | ESLint の regexp と Prettier | `npm run lint`・`npm run format:check` | 指摘 0 個、整っていないファイル 0 個 | 3.4 |
+| 5 | `check` のスクリプト | `npm run check` | 型 → lint → 見た目 → 89 個のテストが、すべて通る | 2.6 |
+| 6 | E2E | `npm run e2e`、`CI=1 npm run e2e` | 2 個 | 3.5 |
+| 7 | カバレッジと GitHub Actions・Dependabot | `npm run coverage` | 行の全体が 85% 以上で、終了コード 0 | 3.6・5 |
+
+**段階1のヒント**:
+
+ヒント1（使うもの）: `mkdir -p`・`git mv`（3.1節の表）、`import.meta.dirname` と `path.resolve`（第3部 第15章）。
+
+ヒント2（手順）:
+
+1. 3.1節のコマンドでフォルダを作り、ファイルを移す。
+2. `test/http/` の2つのファイルの `import` を `../support/…` に直す。
+3. `test/support/helpers.ts` の中で、サーバのファイルの場所を `import.meta.dirname` から数えている所を探し、1つ深くなった分 `'..'` を足す。
+4. `npm test` で 45 個通るか確かめる。`Cannot find module` が出たら、出たパスを見て、どの `import` が古いかを探す。
+
+**段階2のヒント**:
+
+ヒント1（使うもの）: 第57章 6節の `repoContract`、`test/support/test-db.ts`（テスト用のスキーマとユーザーを作る道具）、`{ ...obj }`（浅いコピー。第3部 第11章）。
+
+ヒント2（手順）:
+
+1. 3.2節のコマンドで偽物をコピーし、`seed` を受け取るようにする。
+2. `test/contract/task-repo-contract.ts` に `taskRepoContract(name, makeRepo)` を書き、2.3節の約束を1つずつ `test` にする（`describe(name, …)` で囲む）。
+3. `test/contract/task-repo.test.ts` で、メモリと PostgreSQL の2つに動かす。
+4. 偽物で1つ失敗したら、3.2節を読んで偽物を直す（テストのほうは変えない）。
+
+ヒント3（骨組み）:
+
+```ts
+export function taskRepoContract(name: string, makeRepo: () => Promise<TaskRepo>) {
+  describe(`TaskRepo の約束: ${name}`, () => {
+    test('insert すると id が付き、get で同じものが読める', async () => {
+      const repo = await makeRepo();
+      const created = await repo.insert(/* ? 作るタスク */);
+      assert.deepEqual(await repo.get(created.id), /* ? */);
+    });
+    test('返したタスクを書き換えても、覚えているものは変わらない', async () => {
+      const repo = await makeRepo();
+      const created = await repo.insert(/* ? */);
+      const found = await repo.findOpenByTitle(created.title);
+      /* ? found の題名を書き換えてから、get で読み直して比べる */
+    });
+    /* ? 2.3節の残りの約束 */
+  });
+}
+```
+
+**段階3のヒント**:
+
+ヒント1（使うもの）: 3.3節の `setup()`、第56章 3節の表で回すテスト、第56章 5節の「今を引数で渡す」（`clock`）、`assert.rejects(約束, エラーのクラス)`。
+
+ヒント2（手順）:
+
+1. 2.2節の表の1行ごとに、`test` を1つ書く。
+2. 題名の長さは、0・1・100・101 文字を表にして回す。
+3. 期限は、「今」を `2026-12-09T15:30:00Z` にした `clock` で、`'2026-12-10'` が作れ、`'2026-12-09'` が `ValidationError` になることを確かめる。
+4. パスワードは、`checkPassword` の結果を、11・12・128・129 文字などの表で比べる（第56章 練習問題3と同じ形）。
+5. PostgreSQL を止めて（`docker compose stop`）、`npm run test:unit` が通ることも確かめる。
+
+**段階4〜7のヒント**: 3.4〜3.6節と5節に、コマンドと、執筆の環境で出た指摘・失敗の表があります。段階4は、指摘の多い順に、好みのルールか間違いのルールかを決めてから直します。Prettier で整えるのは、ほかの変更と混ぜずに1つのコミットにします。
+
+
 ### 3.1 テストを移す
 
 `git mv` でファイルを移すと、Git が「移した」と分かるので、履歴が続きます。
@@ -236,6 +306,12 @@ $ node --test test/contract/task-repo.test.ts
 ℹ fail 1
 ```
 
+**なぜこの出力になるか**:
+
+- 約束は 9 個で、メモリと PostgreSQL の2つに動かすので 18 個、PostgreSQL だけの約束が1個で、合わせて 19 個。
+- 失敗した1つは、メモリの側の「返したタスクを書き換えても…」だけ。PostgreSQL の側の同じ約束は通っている。
+- 同じテストが片方でだけ失敗するので、テストではなく、偽物の作りに違いがあると分かる（すぐ下を読む）。
+
 偽物の `findOpenByTitle` は、`Map` の中のオブジェクトを、そのまま返していました。呼んだ側が書き換えると、覚えているタスクまで変わります。PostgreSQL のリポジトリは、毎回 SQL の結果から新しいオブジェクトを作るので、こうはなりません。**偽物が本物と違う動きをしていたことを、契約テストが見つけた**わけです。`get` と同じように `{ ...found }` でコピーを返すように直します。
 
 ### 3.3 単体テスト
@@ -261,6 +337,8 @@ $ npm run test:unit
 ℹ fail 0
 ℹ duration_ms 177.781227
 ```
+
+**なぜ**: `test:unit` は `test/unit/*.test.ts` だけを動かし、そこにはサーバも PostgreSQL も出てこないので、0.2 秒ほどで終わります。25 個は、サービスの 16 個とパスワードの決まりの 9 個（どちらも表で回すテストを含む）です。
 
 ### 3.4 ESLint の regexp と Prettier
 

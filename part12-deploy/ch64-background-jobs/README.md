@@ -140,6 +140,12 @@ $ node samples/pg-worker.ts B
 [B] 終わります
 ```
 
+**なぜこの出力になるか**:
+
+- 2つのワーカーは、同じ表に `claimNext` を頼むが、`FOR UPDATE SKIP LOCKED` で「ほかの接続がロックしている行は飛ばす」ので、同じ仕事を取らない。
+- 取った仕事は `locked_until` を未来にして書き換えるので、ロックが外れた後も、ほかのワーカーには「処理中」に見える。
+- どちらも、3秒のあいだ仕事が無かったので `終わります` で抜けた。
+
 6個の仕事が、重ならずに2つに分かれました（どちらがどれを取るかは、動かすたびに変わります）。ワーカーの中心は、次のループです。
 
 ```ts
@@ -355,6 +361,13 @@ OK   { name: 'welcome', to: 'alice@example.com' }
 だめ name invalid_union Invalid discriminator value. Expected 'welcome' | 'cleanup'
 ```
 
+**なぜこの出力になるか**:
+
+- 1つ目: `name` が `welcome` なので1つ目の形で確かめ、`to` もメールアドレスの形なので通った。
+- 2つ目: 形は選べたが、`to` の `alice` に `@` が無いので `invalid_format`。`path` が `['to']` なので `to` と出る。
+- 3つ目: `cleanup` の形には `dryRun` が無く、`strictObject` なので `unrecognized_keys`。どの項目かではなく「全体」の問題なので、`path` が空。
+- 4つ目: `name` の値がどの `z.literal` とも合わないので、形を選べず `invalid_union`。
+
 | 書き方 | 意味 |
 | --- | --- |
 | `z.discriminatedUnion('name', [...])` | いくつかの形のどれか。`name` の値（`z.literal`）を見て、どの形で確かめるかを決める（第7部 第36章の「判別できるユニオン」の Zod 版） |
@@ -393,6 +406,8 @@ $ node samples/bull-schedule.ts --list
 daily-digest: every=- pattern=0 8 * * * tz=Asia/Tokyo 次=2026-11-18T23:00:00.000Z
 heartbeat: every=2000 pattern=- tz=- 次=2026-11-18T14:32:39.109Z
 ```
+
+**なぜこの出力になるか**: `upsertJobScheduler` は ID（`heartbeat`・`daily-digest`）で探して、あれば直すので、2回動かしても2つのままです。`daily-digest` の次の時刻は、`tz: 'Asia/Tokyo'` の地域で「次の 8:00」を探し、それを UTC で書いたものです（日本は UTC より 9 時間進んでいるので、8:00 − 9 時間 = 前の日の 23:00）。`heartbeat` は、今から 2 秒後です。
 
 2回登録しても、2つのままです。`daily-digest` の次は `23:00:00.000Z`（UTC）、日本時間の翌朝 8:00 です。ワーカーを動かすと、2秒ごとに `heartbeat` の仕事が来ます。
 
@@ -454,6 +469,8 @@ $ node samples/bull-add.ts 1 && sleep 1 && pkill -TERM -f bull-worker.ts
 3.6s 仕事 1 が終わりました
 3.6s 止まりました
 ```
+
+**なぜこの出力になるか**: 0.6 秒に始めた仕事は 3 秒かかるので 3.6 秒に終わります。1.6 秒に `SIGTERM` を受けると、`stop` が `worker.close()` を呼び、新しい仕事を取るのをやめて、処理中の仕事を待ちます。仕事が終わった 3.6 秒に `close()` の Promise が解決し、接続を閉じて `止まりました` を書きました。
 
 `SIGTERM` の後も、仕事が終わるまで待ってから止まりました。PaaS が `SIGKILL` を送るまでの猶予（多くは 30 秒前後。執筆時点）より長い仕事は、途中で切られます。長い仕事は、小さな仕事に分けます。
 

@@ -42,7 +42,38 @@ $ node --test app.test.ts
 $ node ../../tools/check-tests.ts app.test.ts
 ```
 
-ヒント: 1つのテストで1つの道を確かめます。「タスクは変わらない」は、422 の後で `GET /api/tasks/:id` を読んで、元のタスクと比べます。
+- 最初（ひな形のまま）は、6 個の確認が失敗します。
+
+ヒント1（使うもの）: 本文2.3節の `http.test.ts`、3節の「応答を、必要なだけ確かめる」の表、`assert.partialDeepStrictEqual`、ひな形の `send`・`createTask`。
+
+ヒント2（手順）:
+
+1. `GET /api/tasks`: 2つ作ってから読み、`{ items: [1つ目, 2つ目] }` と `deepEqual`。
+2. `PUT …/status`: 無い id（`/api/tasks/99/status`）で 404。
+3. 知らない状態（`{ status: 'later' }`）で 422 と `errors[0].pointer` が `/status`。その後 `GET /api/tasks/:id` の `status` が `todo` のまま。
+4. `doing` の上限: 4つ作って3つを `doing` にし、4つ目を `doing` にすると 409。
+5. `DELETE`: 204 で `await res.text()` が `''`、その後の `GET` が 404。無い id の `DELETE` も 404。
+
+ヒント3（骨組み）:
+
+```ts
+test('知らない状態は 422 で、タスクは変わらない', async () => {
+  const task = await createTask('牛乳を買う');
+  const res = await send('PUT', `/api/tasks/${task.id}/status`, { status: 'later' });
+  assert.equal(res.status, 422);
+  assert.partialDeepStrictEqual(await res.json(), { errors: [{ pointer: /* ? */ }] });
+  const after = await api(`/api/tasks/${task.id}`);
+  assert.deepEqual(await after.json(), /* ? */);
+});
+
+test('DELETE は 204 で本文が空。その後は 404', async () => {
+  const task = await createTask('牛乳を買う');
+  const res = await api(`/api/tasks/${task.id}`, { method: 'DELETE' });
+  assert.equal(res.status, 204);
+  assert.equal(await res.text(), /* ? */);
+  assert.equal((await api(`/api/tasks/${task.id}`)).status, /* ? */);
+});
+```
 
 ### 問題2 テストで API を呼ぶ部品
 
@@ -59,7 +90,47 @@ $ node --test api-client.test.ts
 
 最初は 6 個のテストのうち 5 個が失敗します。
 
-ヒント: 4つのメソッドの中身はほとんど同じなので、`async function request(method, path, body?)` を1つ書いて、4つから呼びます。本文は、`res.text()` で一度だけ読んでから、空か・JSON かを決めます（`res.json()` と `res.text()` は、どちらか1回しか呼べません）。
+| 呼び方（`client = createClient(base)`） | `{ status, body }` |
+| --- | --- |
+| `await client.post('/api/tasks', { title: '牛乳を買う' })` | `status: 201`、`body: { id: 1, title: '牛乳を買う', status: 'todo', dueDate: null }` |
+| `await client.post('/api/tasks', { title: '' })` | `status: 422`、`body` は problem+json を読んだオブジェクト |
+| `await client.delete('/api/tasks/1')` | `status: 204`、`body: undefined` |
+| `text/plain` で `hello` を返す道 | `body: 'hello'` |
+
+ヒント1（使うもの）: 本文2.3節の `api`・`post`、`AbortSignal.timeout`、`res.text()`（本文を文字列で1回だけ読む）、`res.headers.get('content-type')`、`JSON.parse`。
+
+ヒント2（手順）:
+
+1. 中に `async function request(method, path, body?)` を1つ作る。
+2. `body` が `undefined` でなければ、`headers` と `body: JSON.stringify(body)` を付ける。どのときも `signal: AbortSignal.timeout(timeoutMs)`。
+3. `const text = await res.text()` で本文を1回だけ読み、空なら `undefined`、`content-type` が `json` を含めば `JSON.parse(text)`、ほかは `text`。
+4. `get`・`post`・`put`・`delete` は、`request` を呼ぶ1行ずつ。
+
+ヒント3（骨組み）:
+
+```ts
+async function request(method: string, path: string, body?: unknown): Promise<ApiResponse> {
+  const init: RequestInit = { method, signal: AbortSignal.timeout(timeoutMs) };
+  if (body !== undefined) {
+    init.headers = { 'content-type': 'application/json' };
+    init.body = /* ? */;
+  }
+  const res = await fetch(`${base}${path}`, init);
+  const text = await res.text();
+  const type = res.headers.get('content-type') ?? '';
+  let parsed: unknown;
+  if (text === '') parsed = undefined;
+  else if (/* ? */) parsed = JSON.parse(text);
+  else parsed = text;
+  return { status: res.status, headers: res.headers, body: parsed };
+}
+return {
+  get: (path) => request('GET', path),
+  post: (path, body) => /* ? */,
+  put: (path, body) => request('PUT', path, body),
+  delete: (path) => request('DELETE', path),
+};
+```
 
 ### 問題3 偽物を、本物と同じ約束に合わせる
 
@@ -79,7 +150,46 @@ $ node --test memory-users.test.ts
 
 最初は、本物の 6 個は通り、偽物の 6 個が失敗します。
 
-ヒント: 本文の [../samples/memory-repo.ts](../samples/memory-repo.ts) が見本です。`Map<number, User>` に覚え、返すときは `{ ...user }` でコピーします。
+| 操作 | 結果 |
+| --- | --- |
+| `create({ email: 'Alice@Example.com', name: 'alice' })` | `{ id: 1, email: 'alice@example.com', name: 'alice' }` |
+| もう一度 `create({ email: 'ALICE@example.com', name: 'x' })` | `ConflictError` |
+| `findByEmail('ALICE@EXAMPLE.COM')` | id 1 のユーザー。無いアドレスは `undefined` |
+| `rename(1, 'アリス')` → `rename(99, 'x')` | 名前の変わったユーザー → `undefined` |
+| `const u = await findByEmail(…); u.name = 'x'` の後に `list()` | 中の名前は変わっていない |
+
+ヒント1（使うもの）: 本文6節の契約テスト、[../samples/memory-repo.ts](../samples/memory-repo.ts)、`Map`、`toLowerCase()`、スプレッド `{ ...user }`（第3部 第11章 8節の「参照とコピー」）。
+
+ヒント2（手順）:
+
+1. `Map<number, User>` と `nextId = 1` を用意する。
+2. 「アドレスで探す」小さな関数 `find(email)` を、`email.toLowerCase()` と比べる形で作る。
+3. `create` は、`find` で見つかれば `ConflictError`、なければ小文字にして覚える。
+4. どのメソッドも、返すときは `{ ...user }` でコピーする（`list` は `map` で全部コピー）。
+
+ヒント3（骨組み）:
+
+```ts
+export function createMemoryUsers(): UserRepo {
+  const users = new Map<number, User>();
+  let nextId = 1;
+  const copy = (user: User): User => ({ ...user });
+  const find = (email: string) => [...users.values()].find((user) => /* ? */);
+  return {
+    async create({ email, name }) {
+      if (find(email) !== undefined) throw new ConflictError(`登録済みのアドレスです: ${email}`);
+      const user: User = { id: nextId++, email: /* ? */, name };
+      users.set(user.id, user);
+      return copy(user);
+    },
+    async findByEmail(email) {
+      const user = find(email);
+      return user && copy(user);
+    },
+    // rename・list
+  };
+}
+```
 
 ### 問題4 考えて答える
 
@@ -104,7 +214,36 @@ $ node --test memory-users.test.ts
 $ node ../../tools/check-tests.ts service.test.ts
 ```
 
-ヒント: 「日本時間の今日」を確かめるには、日本時間と UTC で日付が違う時刻（日本時間の 0 時〜9 時。たとえば `2026-12-09T15:30:00Z` は日本時間 12-10 の 0 時 30 分）を `now` にします。`doing` の数は、`createMemoryRepo([...])` の seed で、ちょうどの数を作ります。
+- 最初（ひな形のまま）は、6 個の確認が失敗します。
+
+ヒント1（使うもの）: 本文4.1節の `service.test.ts`（`createMemoryRepo([...])` の seed と `aTask`）、`assert.rejects(…, クラス)`、第56章 5節の「今を決める」。
+
+ヒント2（手順）:
+
+1. 題名の境目: `''`・`'   '`（空白だけ）・101 文字は `ValidationError`、100 文字・`' a '`（空白を除くと1文字）は作れる。
+2. 期限の境目: `now` を `2026-12-09T15:30:00Z`（日本時間 12-10 の 0 時 30 分）にし、`'2026-12-10'` は作れる・`'2026-12-09'` は `ValidationError`。
+3. `doing` の上限: seed で `doing` を3つ作り、4つ目は `ConflictError` で `todo` のまま。2つなら3つ目は通る。
+4. すでに `doing` のものを `doing` にしても、3つのままで断られない。
+5. 無い id の `changeStatus` は `undefined`。
+
+ヒント3（骨組み）:
+
+```ts
+test('すでに doing なら、数に入れずに通す', async () => {
+  const repo = createMemoryRepo([
+    aTask({ id: 1, title: 'a', status: 'doing' }),
+    aTask({ id: 2, title: 'b', status: 'doing' }),
+    aTask({ id: 3, title: 'c', status: 'doing' }),
+  ]);
+  const service = createTaskService({ repo, now });
+  assert.equal((await service.changeStatus(1, 'doing'))?.status, /* ? */);
+});
+
+test('日本時間の今日は作れる（UTC ではまだ前の日）', async () => {
+  const service = createTaskService({ repo: createMemoryRepo(), now: () => new Date(/* ? */) });
+  await service.create({ title: 'a', dueDate: '2026-12-10' });
+});
+```
 
 ### 問題6 題名で探す SQL を、本物のデータベースで確かめる
 
@@ -122,7 +261,48 @@ $ node --test pg-search.test.ts
 
 最初は 7 個のテストのうち 6 個が失敗します。
 
-ヒント: `LIKE`・`ILIKE` では、`%` は「何文字でも」、`_` は「どれか1文字」を表し、`\` を前に付けるとふつうの文字になります（`\` そのものは `\\`）。`text.replaceAll('\\', '\\\\')` のように、`\` を先に置き換えてから `%`・`_` の前に `\` を付けます。SQL の中では、`'%' || $1 || '%'` で前後に `%` を付けられます（`||` は文字列をつなぐ演算子）。
+| 表のタスクの題名 | `searchTasks(db, …)` | 結果の題名 |
+| --- | --- | --- |
+| `牛乳を買う`・`Milk tea`・`50% off` ・`file_name`・`a\b` | `'milk'` | `['Milk tea']`（大文字・小文字を区別しない） |
+| 同じ | `'  牛乳 '` | `['牛乳を買う']`（前後の空白を除く） |
+| 同じ | `'%'` | `['50% off']`（`%` はふつうの文字） |
+| 同じ | `'_'` | `['file_name']` |
+| 同じ | `'   '` | `[]`（SQL を送らない） |
+
+ヒント1（使うもの）: 本文5節の `test-db.ts`、第6部 第31・32章のプレースホルダ `$1`、`to_char(due_date, 'YYYY-MM-DD')`、`replaceAll`。
+
+| SQL の書き方 | 意味 |
+| --- | --- |
+| `title ILIKE パターン` | 大文字・小文字を区別せずに、パターンに合うか |
+| `%`・`_`（パターンの中） | 「何文字でも」・「どれか1文字」 |
+| `\%`・`\_`・`\\` | ふつうの `%`・`_`・`\` |
+| `'%' \|\| $1 \|\| '%'` | 前後に `%` を付けた文字列（`\|\|` は文字列をつなぐ） |
+
+ヒント2（手順）:
+
+1. `text.trim()` が空なら `return []`。
+2. `escapeLike(text)` を書く: `\` を先に `\\` にし、それから `%` を `\%`、`_` を `\_` にする。
+3. `db.query<Row>(SQL, [escapeLike(words)])` で探し、`ORDER BY id`。
+4. 行を `Task` の形に変える（`due_date` → `dueDate`）。
+
+ヒント3（骨組み）:
+
+```ts
+function escapeLike(text: string): string {
+  return text.replaceAll('\\', '\\\\').replaceAll('%', /* ? */).replaceAll('_', /* ? */);
+}
+
+export async function searchTasks(db: Db, text: string): Promise<Task[]> {
+  const words = text.trim();
+  if (words === '') return [];
+  const { rows } = await db.query<Row>(
+    `SELECT id, title, status, to_char(due_date, 'YYYY-MM-DD') AS due_date
+       FROM tasks WHERE title ILIKE /* ? */ ORDER BY id`,
+    [escapeLike(words)],
+  );
+  return rows.map((row) => ({ id: row.id, title: row.title, status: row.status, dueDate: /* ? */ }));
+}
+```
 
 ### 問題7 外の API を覚えておいて使う
 
@@ -141,7 +321,38 @@ $ node --test holiday-client.test.ts
 
 最初は 8 個のテストのうち 7 個が失敗します。テストの中で、偽物の API のサーバが動いています（本文8節）。
 
-ヒント: `Map<number, { holidays, fetchedAt }>` で覚え、もう1つの `Map<number, Promise<Holiday[]>>` に頼んでいる途中の Promise を入れます。頼み終わったら（成功しても失敗しても）途中の Map から消すので、`try` / `catch` / `finally` を使います。
+| 操作（`ttlMs` は 1000、時計は偽物） | API に頼んだ回数 |
+| --- | --- |
+| `get(2026)` を2回（間に 500ms） | 1 |
+| `get(2026)` → 1000ms 進める → `get(2026)` | 2 |
+| `get(2026)` を同時に2つ（`Promise.all`） | 1 |
+| 読めた後、時間を進めて API を 500 にして `get(2026)` | 2。戻り値は古い一覧 |
+| 一度も読めていないときに API が 500 | `UpstreamError` を投げる。次の `get` で、また頼む |
+| `isHoliday('2026-01-01')`（一覧に元日がある） | `true` |
+
+ヒント1（使うもの）: 本文8節の `fetchHolidays` と `UpstreamError`、`Map` を2つ、`try` / `catch` / `finally`、第3部 第12章の「Promise は何回 `await` してもよい」。
+
+ヒント2（手順）:
+
+1. `cache`（年 → `{ holidays, fetchedAt }`）と `inFlight`（年 → 頼んでいる途中の Promise）の2つの `Map` を作る。
+2. `refresh(year)`: `try` で `fetchHolidays` → `cache` に入れて返す。`catch` で、`UpstreamError` かつ `cache` に古いものがあれば、それを返す。それ以外は投げ直す。`finally` で `inFlight.delete(year)`。
+3. `get(year)`: `cache` にあり `now() - fetchedAt < ttlMs` ならそれを返す。そうでなければ `inFlight` を見て、無ければ `refresh(year)` を入れる。その Promise を返す。
+4. `isHoliday(date)`: `Number(date.slice(0, 4))` の年を `get` して、`some` で探す。
+
+ヒント3（骨組み）:
+
+```ts
+async function get(year: number): Promise<Holiday[]> {
+  const entry = cache.get(year);
+  if (entry !== undefined && /* ? */) return entry.holidays;
+  let pending = inFlight.get(year);
+  if (pending === undefined) {
+    pending = refresh(year);
+    inFlight.set(year, pending);
+  }
+  return pending;
+}
+```
 
 ---
 
@@ -169,4 +380,39 @@ $ node --test with-rollback.test.ts
 
 最初は 5 個のテストのうち 3 個が失敗します。
 
-ヒント: `try { … return await fn(client); } finally { … }` の形にします。`return fn(client)`（`await` なし）と書くと、`fn` が終わる前に `finally` が動いて、取り消してしまいます。`ROLLBACK` 自体が失敗したときにも接続を返せるように、`finally` の中をもう一段 `try` / `finally` にすると安全です。
+| 呼び方 | 結果 |
+| --- | --- |
+| `await withRollback(pool, async (c) => { await createPgRepo(c).insert(…); return 'ok'; })` | `'ok'`。その後、表に行は無い |
+| `fn` が `new Error('壊れた')` を投げる | 同じ `Error`（`message` が `'壊れた'`）を投げる。表に行は無く、接続は返されている |
+| 10 回続けて呼ぶ（プールの `max` は 4） | どれも終わる（接続の返し忘れが無い） |
+
+- 最初は 5 個のテストのうち 3 個が失敗します（「型: tsc のエラーが無い」などは最初から通ります）。
+
+ヒント1（使うもの）: 本文7節のトランザクションの形と「気を付けること」の表、第6部 第32章 5節の `pool.connect()` と `release()`、`try` / `finally`、ジェネリクス `<T>`（第7部 第36章）。
+
+ヒント2（手順）:
+
+1. `const client = await pool.connect()`。
+2. `try` の中で `BEGIN` → `return await fn(client)`。
+3. `finally` の中で、さらに `try { ROLLBACK } finally { client.release() }`。
+
+**なぜ `return await` か**: `return fn(client)` だと、`fn` の Promise が終わるのを待たずに `finally` が動き、`fn` の途中で `ROLLBACK` して接続を返してしまいます。`await` を付けると、`fn` が終わってから（例外なら投げられてから）`finally` が動きます。
+
+ヒント3（骨組み）:
+
+```ts
+export async function withRollback<T>(pool: Pool, fn: (client: PoolClient) => Promise<T>): Promise<T> {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    return /* ? */;
+  } finally {
+    try {
+      await client.query(/* ? */);
+    } finally {
+      /* ? */;
+    }
+  }
+}
+```
+

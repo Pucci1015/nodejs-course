@@ -45,7 +45,45 @@
 $ node --test db-url.test.ts      # 書く前は 8 個が失敗
 ```
 
-ヒント: `new URL(url)` の `protocol`（`postgres:` のように `:` が付く）・`hostname`（IPv6 は `[::1]` のように角かっこが付く）・`password`・`pathname`・`searchParams.get('sslmode')` を使います。`password` に `'***'` を代入すると、`href` が書き換わります。
+入力と結果の例です。
+
+| `url` | `redacted` | `problems` |
+| --- | --- | --- |
+| `postgres://app:pw@db.example.com:5432/app?sslmode=verify-full` | `postgres://app:***@db.example.com:5432/app?sslmode=verify-full` | `[]` |
+| `postgres://app:pw@127.0.0.1:5433/taskapi` | `postgres://app:***@127.0.0.1:5433/taskapi` | localhost・暗号化しない、の2つ |
+| `postgresql://app@db.example.com/?sslmode=require` | （パスワードが無いのでそのまま） | パスワード・データベースの名前・`sslmode=require は pg 9 で…`、の3つ |
+| `mysql://app:pw@db.example.com/app?sslmode=verify-full` | `mysql://app:***@…` | `postgres:// か postgresql:// で始まっていません` |
+| `not a url` | `(読めません)` | `['URL として読めません']` |
+
+ヒント1（使うもの）: `new URL(url)`（読めないと例外）の `protocol`（`postgres:` のように `:` が付く）・`hostname`（IPv6 は `[::1]` のように角かっこが付く）・`password`・`pathname`・`searchParams.get('sslmode')`（無ければ `null`）。`u.password = '***'` と代入すると、`u.href` も書き換わる。
+
+ヒント2（手順）:
+
+1. `try` で `new URL`。失敗したら、すぐ `{ redacted: '(読めません)', problems: ['URL として読めません'] }`。
+2. 表の上から順に `if` で調べ、当てはまれば文を `push`。
+3. `sslmode` は `null`・`disable`・`allow`・`prefer` と、`require`・`verify-ca` の2つの組に分ける（`else if`）。
+4. 最後にパスワードがあれば `'***'` を代入し、`u.href` を `redacted` にする。
+
+ヒント3（骨組み）:
+
+```ts
+const LOCAL_HOSTS = ['localhost', '127.0.0.1', '[::1]'];
+
+export function inspectDatabaseUrl(url: string): DatabaseUrlReport {
+  let u: URL;
+  try {
+    u = new URL(url);
+  } catch {
+    return { redacted: '(読めません)', problems: ['URL として読めません'] };
+  }
+  const problems: string[] = [];
+  if (u.protocol !== 'postgres:' && u.protocol !== 'postgresql:') problems.push(/* ? */);
+  if (LOCAL_HOSTS.includes(u.hostname)) problems.push('このコンピュータ（localhost）を指しています');
+  /* ? パスワード・データベースの名前・sslmode */
+  if (u.password !== '') u.password = '***';
+  return { redacted: u.href, problems };
+}
+```
 
 ### 問題2 http の頼みを https へ
 
@@ -63,6 +101,34 @@ $ node --test https-only.test.ts  # 書く前は 8 個が失敗
 
 POST を送り直させないのは、送り直させても、最初のボディはもう暗号化されずに届いてしまっているからです。間違った作りの画面に、400 で早く気づかせます。
 
+ヒント1（使うもの）: Express のミドルウェアの形 `(req, res, next) => { … }`（第5部 第24章）、`req.secure`・`req.path`・`req.hostname`・`req.originalUrl`・`req.method`、`res.redirect(308, URL)`、`res.status(400).type('text/plain').send(…)`。
+
+ヒント2（手順）:
+
+1. `exempt` が渡されなければ `['/healthz', '/readyz']` にする。
+2. 返す関数の中で、`enabled` が `false`・`req.secure`・`exempt` に `req.path` がある、のどれかなら `next()` して終わる。
+3. `GET`・`HEAD` なら 308 で送り直す（`req.originalUrl` はクエリも含む）。
+4. それ以外は 400。
+
+ヒント3（骨組み）:
+
+```ts
+export function httpsOnly(options: HttpsOnlyOptions): RequestHandler {
+  const exempt = options.exempt ?? ['/healthz', '/readyz'];
+  return (req, res, next) => {
+    if (!options.enabled || req.secure || exempt.includes(req.path)) {
+      next();
+      return;
+    }
+    if (req.method === 'GET' || req.method === 'HEAD') {
+      res.redirect(308, `https://${/* ? */}${/* ? */}`);
+      return;
+    }
+    res.status(400).type('text/plain').send('HTTPS で送ってください\n');
+  };
+}
+```
+
 ### 問題3 接続の数の予算
 
 [pool-budget.ts](pool-budget.ts) に、2つの関数を書いてください（本文 4.2節）。
@@ -74,6 +140,40 @@ POST を送り直させないのは、送り直させても、最初のボディ
 
 ```sh
 $ node --test pool-budget.test.ts # 書く前は 7 個が失敗
+```
+
+テストの例です。
+
+| 呼び出し | 計算 | 結果 |
+| --- | --- | --- |
+| `poolMax`（上限 100、`reserved` 3、`others` 5、2 台、1 プロセス、重なりなし） | (100 − 3 − 5) ÷ (2 × 1 × 1) | 46 |
+| 同じで、重なりあり | 92 ÷ (2 × 1 × 2) | 23 |
+| 上限 20、`reserved` 3、`others` 5、10 台、1 プロセス、重なりあり | 12 ÷ 20 = 0.6 | 例外 |
+| `maxInstances`（上限 100、3、5、1 プロセス、重なりなし）、`poolSize` 10 | 92 ÷ 10 | 9 |
+
+ヒント1（使うもの）: `Math.floor`（切り捨て）、`Math.max(0, …)`、条件演算子 `a ? 2 : 1`、`throw new Error('…足りません…')`。
+
+ヒント2（手順）:
+
+1. 2つの関数で同じ計算を使うので、「使える数」(`maxConnections − reserved − others`) と「1台あたりの重み」(`processesPerInstance × 重なり`) を小さな関数にする。
+2. `poolMax` は 使える数 ÷ (台数 × 重み) を切り捨て、1 より小さければ例外。
+3. `maxInstances` は 使える数 ÷ (`poolSize` × 重み) を切り捨て、0 より小さくしない。
+
+ヒント3（骨組み）:
+
+```ts
+function available(b: Omit<Budget, 'instances'>): number {
+  return b.maxConnections - b.reserved - b.others;
+}
+function processesPer(b: Omit<Budget, 'instances'>): number {
+  return b.processesPerInstance * (b.overlapDuringDeploy ? /* ? */ : 1);
+}
+
+export function poolMax(budget: Budget): number {
+  const n = Math.floor(available(budget) / (budget.instances * processesPer(budget)));
+  if (/* ? */) throw new Error('接続が足りません（台数を減らすか、データベースを大きくします）');
+  return n;
+}
 ```
 
 ### 問題4 考えて答える
@@ -100,6 +200,31 @@ $ node --test deploy-yml.test.ts  # コピーしただけでは 2 個が失敗�
 
 テストは YAML を読んで形を確かめるだけで、GitHub では動かしません。
 
+ヒント1（使うもの）: 本文 7節の `deploy.yml` と表、第11部 第59章 7節の YAML の書き方、GitHub Actions の `workflow_dispatch`（値は空でよい）・ジョブの `if:`・`timeout-minutes:`。
+
+ヒント2（手順）:
+
+1. `cp` でコピーしたら、`on:` の `push:` と同じ字下げに `workflow_dispatch:` を1行足す。
+2. `deploy:` のジョブの中（`needs: test` の下）に、`if: github.ref == 'refs/heads/main'` と `timeout-minutes: 15` を足す。
+3. ほかの行は変えない。`node --test deploy-yml.test.ts` で 7 個通るか確かめる。
+
+ヒント3（骨組み）:
+
+```yaml
+on:
+  push:
+    branches: [main]
+  /* ? 手で動かせるようにする */:
+
+jobs:
+  # …（test はそのまま）
+  deploy:
+    needs: test
+    if: /* ? */
+    timeout-minutes: /* ? */
+    # …（そのまま）
+```
+
 ### 問題6 新しい版が動くまで待つコマンド
 
 [wait-for-version.ts](wait-for-version.ts) の `main(argv)` を書いて、次のコマンドを作ってください（本文 7節の `deploy.yml` の最後で使うもの）。
@@ -119,7 +244,41 @@ $ node wait-for-version.ts <URL> <版> [--timeout 秒] [--interval 秒]
 $ node --test wait-for-version.test.ts   # 書く前は 5 個が失敗
 ```
 
-ヒント: オプションは `util.parseArgs`（第3部 第16章）で、`type: 'string'` で受けて `Number()` にします。`Number('abc')` は `NaN` で、`NaN > 0` は `false` なので、`!(n > 0)` で「0 より大きい数でない」を1回で調べられます。
+`--interval 0.05 --timeout 1` で、3回目に新しい版になったときの出力の例です。
+
+```text
+待っています: 今の版は v1（1 回目）
+待っています: 応答 503（2 回目）
+新しい版 v2 が動いています（3 回目）
+```
+
+ヒント1（使うもの）: `util.parseArgs`（第3部 第16章。`allowPositionals: true`、`type: 'string'` と `default`）、`Number()`（`Number('abc')` は `NaN`、`NaN > 0` は `false` なので、`!(n > 0)` で「0 より大きい数でない」を1回で調べられる）、`fetch` と `AbortSignal.timeout(5000)`、`Date.now()`、`await new Promise((r) => setTimeout(r, ms))`。
+
+ヒント2（手順）:
+
+1. 引数を読む所を `try` で囲み、位置の引数が2つでない・秒が正しくない、なら `throw` して、`catch` で理由と使い方を `console.error`、2 を返す。
+2. 1回聞く小さな関数 `ask(url)` を作る。200 で JSON に `version` があれば `{ version }`、200 以外なら `{ reason: '応答 503' }`、例外なら `{ reason: 'つながりません' }`。
+3. `deadline = Date.now() + timeout × 1000` を決め、`n = 1, 2, …` で聞く。
+4. 版が合えば成功の文で 0。合わなければ「待っています」の文を書き、`Date.now() + interval × 1000 > deadline` ならやめる。そうでなければ待つ。
+5. ループを出たら、時間切れの文を `console.error` して 1。
+
+ヒント3（骨組み）:
+
+```ts
+const deadline = Date.now() + timeoutSec * 1000;
+for (let n = 1; ; n += 1) {
+  const r = await ask(url);
+  if ('version' in r && r.version === want) {
+    console.log(`新しい版 ${want} が動いています（${n} 回目）`);
+    return 0;
+  }
+  console.log(`待っています: ${'version' in r ? `今の版は ${r.version}` : r.reason}（${n} 回目）`);
+  if (/* ? 次に聞く時刻が deadline を過ぎる */) break;
+  await new Promise((resolve) => setTimeout(resolve, intervalSec * 1000));
+}
+console.error(/* ? */);
+return 1;
+```
 
 ### 問題7 止めずにデプロイできないマイグレーションを見つける
 
@@ -142,8 +301,6 @@ $ node --test wait-for-version.test.ts   # 書く前は 5 個が失敗
 $ node --test migration-check.test.ts    # 書く前は 8 個が失敗
 ```
 
-ヒント: 正規表現（第4部 第18章）の書き方を3つ足します。
-
 | 書き方 | 意味 |
 | --- | --- |
 | `\b` | 単語の境目。`/\bdrop\s+column\b/` は `dropcolumn` や `xdrop column` に当たらない |
@@ -151,6 +308,51 @@ $ node --test migration-check.test.ts    # 書く前は 8 個が失敗
 | `/--.*$/gm` | `m` を付けると、`$` が「各行の終わり」に当たる。`g` と合わせて `replace` すると、全部の行の注釈を消せる |
 
 `add column` の決まりは、`[...stmt.matchAll(/\badd\s+column\b[^,]*/g)]` で「`add column` から次の `,` の前まで」を全部取り出し、それぞれに `not null` があって `default` が無いかを調べます（`matchAll` は第61章の練習問題5で使った、当たった所を順に取り出すものです）。
+
+入力と結果の例です。
+
+| SQL | 結果 |
+| --- | --- |
+| `ALTER TABLE tasks DROP COLUMN note;` | `['1 文目: DROP COLUMN: 古い版がまだ使っています（後のデプロイで消します）']` |
+| `ALTER TABLE tasks ADD COLUMN a int NOT NULL DEFAULT 0, ADD COLUMN b int NOT NULL;` | `['1 文目: NOT NULL の列を DEFAULT なしで足すと、…']`（`b` のほうだけが当たる） |
+| `CREATE INDEX CONCURRENTLY tasks_due ON tasks (due_date);` | `[]` |
+| `-- drop table は後で` の行と `CREATE TABLE x (id int);` | `[]`（注釈は捨てる） |
+| `ALTER TABLE t RENAME TO u; DROP TABLE v;` | `['1 文目: RENAME: …', '2 文目: DROP TABLE: …']` |
+
+ヒント1（使うもの）: 上の表の書き方（`\b`・`\s+`・`/--.*$/gm`）、`replace`・`split(';')`・`trim`・`toLowerCase`・`filter`、`forEach((stmt, i) => …)`（番号は `i + 1`）、`matchAll`。
+
+ヒント2（手順）:
+
+1. 注釈を消し、`;` で分け、それぞれを `trim` → 小文字 → 空白を1つに、空のものを捨てる。
+2. 6つの決まりを `{ test: (s) => boolean, message }` の配列にする。
+3. 文ごとに、決まりを上から順に試し、当たったものを `N 文目: 文` で入れる。
+4. `add column` の決まりは、`matchAll` で「`add column` から次の `,` の前まで」を全部取り出し、どれかに `not null` があって `default` が無いかを `some` で調べる。
+
+ヒント3（骨組み）:
+
+```ts
+const RULES: { test: (s: string) => boolean; message: string }[] = [
+  { test: (s) => /\bdrop\s+column\b/.test(s), message: 'DROP COLUMN: 古い版がまだ使っています（後のデプロイで消します）' },
+  {
+    test: (s) => [...s.matchAll(/\badd\s+column\b[^,]*/g)].some(([def]) => /* ? not null があって default が無い */),
+    message: 'NOT NULL の列を DEFAULT なしで足すと、古い版の INSERT が失敗します',
+  },
+  /* ? 残りの4つ */
+];
+
+export function checkMigration(sql: string): string[] {
+  const statements = sql
+    .replace(/--.*$/gm, '')
+    .split(';')
+    .map((s) => s.trim().toLowerCase().replace(/\s+/g, ' '))
+    .filter((s) => s !== '');
+  const found: string[] = [];
+  statements.forEach((stmt, i) => {
+    for (const rule of RULES) if (rule.test(stmt)) found.push(/* ? */);
+  });
+  return found;
+}
+```
 
 ---
 
@@ -177,4 +379,38 @@ $ node --test migration-check.test.ts    # 書く前は 8 個が失敗
 $ node --test switch-proxy.test.ts       # 書く前は 9 個が失敗
 ```
 
-ヒント: 渡す部分は、本文の `switch.ts` の `http.request` と `pipe` をそのまま使えます。`switch` のボディは、`req.on('data')` と `req.on('end')` で読みます（第4部 第20章）。
+ヒント1（使うもの）: 本文 6節の `switch.ts`（`http.request` と `pipe`）、`fetch` と `AbortSignal.timeout`、`createHash('sha256')` と `timingSafeEqual`（第10部 第52章）、`req.on('data')`・`req.on('end')`（第4部 第20章）、`JSON.parse` を `try` で、`Object.hasOwn(options.upstreams, to)`。
+
+ヒント2（手順）:
+
+1. 小さな関数を先に作る: JSON を返す `sendJson(res, status, body)`（`Cache-Control: no-store` を付ける）、本文を文字列で読む `readBody(req)`、合言葉を比べる `sameToken(a, b)`（両方を sha256 にしてから `timingSafeEqual`）、行き先が元気かを返す `healthy(port)`。
+2. 今の行き先 `active` を変数に持つ。
+3. `createServer` の中で、URL が `/__deploy/` で始まるなら管理の処理へ。まず合言葉、次に `status`、`switch` の順に調べる。
+4. `switch` は、ボディの `to` が `upstreams` にあるか → 元気か → `previous` を覚えて `active` を替える。
+5. それ以外は渡す処理へ。**頼みが来たときに** `port = options.upstreams[active]` を決めておく（途中で切り替わっても、この頼みは前の行き先で終わる）。つながらなければ 502。
+
+ヒント3（骨組み）:
+
+```ts
+function sameToken(given: string, expected: string): boolean {
+  const a = createHash('sha256').update(given).digest();
+  const b = createHash('sha256').update(expected).digest();
+  return timingSafeEqual(a, b);
+}
+
+function forward(req: http.IncomingMessage, res: http.ServerResponse) {
+  const port = options.upstreams[active]!; // 頼みが来たときに決める
+  const upstream = http.request({ host: '127.0.0.1', port, method: req.method, path: req.url, headers: req.headers }, (up) => {
+    res.writeHead(up.statusCode ?? 502, up.headers);
+    up.pipe(res);
+  });
+  upstream.on('error', () => {
+    if (!res.headersSent) res.writeHead(/* ? */, { 'content-type': 'text/plain; charset=utf-8' });
+    res.end('アプリにつながりません\n');
+  });
+  req.pipe(upstream);
+}
+```
+
+`options.upstreams[active]!` の `!` は、「`active` は必ず `upstreams` にある名前」と TypeScript に伝える書き方です（切り替えのときに `Object.hasOwn` で確かめているので）。
+

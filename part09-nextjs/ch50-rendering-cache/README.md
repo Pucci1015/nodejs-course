@@ -79,6 +79,12 @@ Route (app)
 
 第47章 9節で見た表と同じものです。この章では、この表を**自分で決められる**ようになります。
 
+**なぜこの記号になるか**:
+
+- `/about`・`/tasks/new` は、API もリクエストの値も読まないので、ビルドのときに全部を作れます（○）。
+- `/tasks`・`/dashboard` は、API を読む部品を `<Suspense>` の中に置いた（第48章 5節）ので、外側だけを前もって作り、中身はリクエストが来てから流します（◐）。
+- `/api/tasks` などの Route Handler は、呼ばれるたびに動きます（ƒ）。`/api/health` は、何も読まずに同じ JSON を返すだけなので、○ になります。
+
 ---
 
 ## 2. いつ作るか: ビルドのとき・リクエストのとき
@@ -163,6 +169,13 @@ $ npx next start -p 9540
 - C と D は、リクエストが来るまで中身が分からないので、`<Suspense>` の中に置きます。静的な殻には、`fallback`（「…」）が入っています。
 - このページは ◐ になります。表の右に、`Revalidate 1m`・`Expire 1h` のように、B の覚えておく長さも出ます。
 
+| 書き方 | 何をするか | 例 → 結果 |
+| --- | --- | --- |
+| `'use cache'`（関数の最初の行） | この関数（部品）の結果を、Next.js が覚えておく | `BuildTime` → ビルドのときの時刻のまま |
+| `cacheLife(名前)`（`next/cache`） | 覚えておく長さを決める（5節の表） | `cacheLife('minutes')` → 1分より古ければ、裏で作り直す |
+| `await connection()`（`next/server`） | 「ここから先は、リクエストが来てから作る」の印 | `RequestTime` → 開くたびに時刻が変わる |
+| `<Suspense fallback={…}>` | 中身を後から流す場所。前もって作る HTML には `fallback` が入る（第48章 5節） | C・D の「…」 |
+
 ### 2.2 前もって作れない値
 
 `app/clock/page.tsx` の `RequestTime` から `await connection();` の行を消して、`npx next build` を動かすと、次のように失敗します。
@@ -176,6 +189,8 @@ This value can change between renders, so it must be either prerendered or compu
 
 - 前もって作る → `'use cache'`（A・B）
 - リクエストが来てから作る → `await connection()` を先に呼ぶ（C）
+
+**なぜ**: `connection()` を消すと、`RequestTime` には「リクエストが来てから」の印も、`'use cache'` も無くなります。ビルドのときに前もって作ろうとして `new Date()` に出会い、「ビルドの時刻で決めてよいのか」が分からないので、止まります。
 
 確かめたら、`await connection();` を戻します。
 
@@ -249,6 +264,15 @@ $ npx next start -p 9540
 - `http://localhost:9540/stats` を何度開いても、ターミナルに `getStats: …` は出ません。覚えた結果を使っているからです。
 - 1つ目のターミナルの API を止めても（Ctrl+C）、`/stats` は開けます。確かめたら、API を動かし直します。
 
+| いつ | ターミナル（`next build`・`next start`）に出るもの | `/stats` の数 |
+| --- | --- | --- |
+| `npx next build` | `getStats: API から数を読みます` | ビルドのときの数を HTML に入れる |
+| `next start` で1回目に開く | 何も出ない | ビルドのときの数 |
+| 何度開いても | 何も出ない | ビルドのときの数 |
+| API を止めて開く | 何も出ない | ビルドのときの数（API を読まないので、開ける） |
+
+**なぜ**: `'use cache'` の `getStats` は、ビルドのときに1回動いて、結果を覚えました。`next start` の後は、覚えた結果を返すだけで、関数の中身（`console.log` と API を読むところ）を動かしません。
+
 > `next build` のときに API が動いていないと、`TypeError: fetch failed`（`ECONNREFUSED`）でビルドが失敗します。前もって作るページは、ビルドのときにデータを読むからです。本番に出すときは、ビルドする場所から API やデータベースに届くかを、考えておく必要があります（第12部）。
 
 ### 3.2 古いまま
@@ -260,6 +284,12 @@ $ curl -X POST http://localhost:9500/api/tasks -H 'Content-Type: application/jso
 ```
 
 `/stats` を開き直しても、数は増えていません。Next.js は、タスクが変わったことを知らないからです。1分より古くなると、次に開いたときに裏で読み直し（ターミナルに `getStats: …` が出る）、その次に開いたときに新しい数になります。
+
+| いつ | `/stats` に出る数 | ターミナル |
+| --- | --- | --- |
+| `curl` で足した直後に開く | 古い数（例: 5） | 何も出ない |
+| 1分たってから開く | まだ古い数（例: 5）。返しながら、裏で読み直す | `getStats: API から数を読みます` |
+| その次に開く | 新しい数（例: 6） | 何も出ない |
 
 このように、**覚えておくと速いが、古いものを見せることがある**のが、キャッシュの性質です。第6部 第34章の Redis のキャッシュ、第8部 第43章の TanStack Query の `staleTime` と同じ話です。
 
@@ -283,6 +313,8 @@ $ curl -X POST http://localhost:9500/api/tasks -H 'Content-Type: application/jso
 - Server Action の中でだけ使えます。「自分で書き換えたものは、すぐ自分に見せたい」ときのためのものです。
 
 ビルドし直して `next start` で動かし、`/tasks/new` からタスクを作ってから `/stats` を開くと、数が増えています。
+
+**なぜ**: `createTaskAction` が `updateTag('tasks')` を呼んだので、名札 `tasks` を付けた `getStats` の覚えた結果が捨てられました。次に `/stats` を開いたとき、`getStats` が動いて API を読み直すので、1回目から新しい数になります（ターミナルに `getStats: …` が出ます）。
 
 ### 4.2 手を動かす: ほかから知らせてもらう（revalidateTag）
 
@@ -312,6 +344,13 @@ $ curl -X POST http://localhost:9540/api/revalidate -H 'Authorization: Bearer de
 ```
 
 `/stats` を開くと、1回目はまだ古い数で、裏で読み直します。もう一度開くと、新しい数になります。
+
+**なぜこの出力になるか**: `Authorization` ヘッダが `Bearer dev-only-revalidate-secret` と同じなので、401 にならずに `revalidateTag('tasks', 'max')` を呼び、`{"revalidated":true}` を返しました。`'max'` は「古いことにする」だけなので、1回目に開いたときは古い数を返しつつ裏で読み直し、2回目から新しい数になります（`updateTag` は、1回目から新しい数）。
+
+| 呼び方 | 返事 |
+| --- | --- |
+| `-H 'Authorization: Bearer dev-only-revalidate-secret'` | `{"revalidated":true}` |
+| ヘッダ無し、または違う合言葉 | 401 と `{"title":"合言葉が違います"}` |
 
 - **`revalidateTag(名札, 'max')`** は、名札の付いたものを「古い」ことにします。すぐには捨てず、次に開かれたときは古いものを返しながら、裏で作り直します（stale-while-revalidate。第2部 第7章の `Cache-Control` にも、同じ名前の指定があります）。待たせないことを優先する書き方です。
 - Server Action でも Route Handler でも使えます。
@@ -402,6 +441,13 @@ export default async function HelpPage({ params }: PageProps<'/help/[topic]'>) {
 ```
 
 - 一覧に無い値（`/help/xyz`）は、リクエストが来てから作ります。ここでは `notFound()` になります。
+
+**なぜこの表になるか**: `generateStaticParams` が `[{ topic: 'start' }, { topic: 'status' }, { topic: 'conflict' }]` を返したので、その3つの URL のページを、ビルドのときに作りました（○）。`◐ /help/[topic]` の行は、一覧に無い値のときに使う「型紙」です。
+
+| 書き方 | 何をするか | 例 → 結果 |
+| --- | --- | --- |
+| `export function generateStaticParams()` | ビルドのときに作る `params` の一覧を返す | `[{ topic: 'start' }, …]` → `/help/start` などを作る |
+| 返す値の形 | `[{ フォルダの [] の中の名前: 値 }, …]`。値は文字 | `app/help/[topic]` なら `{ topic: 'start' }` |
 - 第47章の `/tasks/[id]` には使いません。タスクは増えたり消えたりして、ビルドのときに全部は分からないからです。
 
 ---

@@ -45,7 +45,39 @@ users/（userId）/（年 4 けた）/（月 2 けた）/（id）（拡張子）
 $ node --test object-key.test.ts       # 書く前は 7 個が失敗
 ```
 
-ヒント: 最後の `.` の位置は `fileName.lastIndexOf('.')`（無ければ -1）です。月の 2 けたは `String(n).padStart(2, '0')` で作れます。
+例です（`id` は UUID、`now` は `2026-12-31T20:00:00Z`）。
+
+| `userId` | `fileName` | 結果 |
+| --- | --- | --- |
+| 7 | `ねこ.PNG` | `users/7/2026/12/（id）.png` |
+| 7 | `写真.jpeg` | `users/7/2026/12/（id）.jpg`（`.jpeg` は `.jpg` に） |
+| 7 | `../../etc/passwd` | `users/7/2026/12/（id）`（拡張子が無い。`../` は使わない） |
+| 7 | `.png` | `users/7/2026/12/（id）`（`.` が先頭なので拡張子とみなさない） |
+| 7 | `a.exe` | `users/7/2026/12/（id）`（知らない拡張子） |
+| 0 | `a.png` | 例外（文に `userId`） |
+
+`now` が日本時間では 2027-01-01 05:00 でも、UTC では 2026-12 なので `2026/12` になります。
+
+ヒント1（使うもの）: `Number.isInteger`、`lastIndexOf('.')`（無ければ -1、先頭なら 0）・`slice`・`toLowerCase`、拡張子の表（`{ '.png': '.png', '.jpeg': '.jpg', … }`）と `Object.hasOwn`（第4部 第19章）、`getUTCFullYear`・`getUTCMonth`、`String(n).padStart(2, '0')`。
+
+ヒント2（手順）:
+
+1. `userId` と `id` を確かめ、違えば例外。
+2. 最後の `.` の位置が 1 以上なら、そこから後ろを小文字にして、表で引く。表に無ければ `''`。
+3. 年と月（`getUTCMonth() + 1` を2けた）を作る。
+4. テンプレート文字列で組み立てる。
+
+ヒント3（骨組み）:
+
+```ts
+const EXTENSIONS: Record<string, string> = { '.png': '.png', '.jpg': '.jpg', '.jpeg': '.jpg', '.gif': '.gif', '.webp': '.webp', '.pdf': '.pdf' };
+
+const dot = fileName.lastIndexOf('.');
+const raw = dot > 0 ? fileName.slice(dot).toLowerCase() : '';
+const ext = Object.hasOwn(EXTENSIONS, raw) ? EXTENSIONS[raw] : '';
+const mm = String(now.getUTCMonth() + /* ? */).padStart(2, '0');
+return `users/${userId}/${now.getUTCFullYear()}/${mm}/${id}${ext}`;
+```
 
 ### 問題2 ダウンロードの名前（`Content-Disposition`）
 
@@ -64,7 +96,34 @@ attachment; filename="（ASCII の名前）"; filename*=UTF-8''（%XX にした�
 $ node --test content-disposition.test.ts   # 書く前は 7 個が失敗
 ```
 
-ヒント: 「ある範囲の文字」は、正規表現の `[\x00-\x1f]` のように書けます。`[^\x20-\x7e]` は「その範囲以外」です。ESLint が `no-control-regex`（正規表現に制御文字を書くと注意する）を出したら、理由のコメントと `// eslint-disable-next-line no-control-regex` を、その行の上に書きます（第8部の決まり）。
+例です。
+
+| `fileName` | 結果 |
+| --- | --- |
+| `report.pdf` | `attachment; filename="report.pdf"; filename*=UTF-8''report.pdf` |
+| `ねこ.png` | `attachment; filename="__.png"; filename*=UTF-8''%E3%81%AD%E3%81%93.png` |
+| `a"b.txt` | `attachment; filename="a_b.txt"; filename*=UTF-8''a%22b.txt` |
+| `../a.txt` | `attachment; filename=".._a.txt"; filename*=UTF-8''.._a.txt`（`/` は 1 で `_`） |
+| `''`（空） | `attachment; filename="file"; filename*=UTF-8''file` |
+| `x.png`（`inline: true`） | `inline; filename="x.png"; filename*=UTF-8''x.png` |
+
+ヒント1（使うもの）: 正規表現の文字の範囲（`[\x00-\x1f]`・`[^\x20-\x7e]`。`\xNN` は 16 進の文字の番号）、`replace(…, '_')` と `g`、`||`（空の文字列なら右の値）、本文 4.2節の `enc`（このファイルに写す）。
+
+ヒント2（手順）:
+
+1. `/` と制御文字を `_` にした `cleaned` を作る。空なら `file`。
+2. `cleaned` から、表示できる ASCII 以外と `"`・`\` を `_` にした `ascii` を作る。
+3. `cleaned` を `enc` したものを `filename*` に入れ、テンプレート文字列で組み立てる。
+4. ESLint が `no-control-regex`（正規表現に制御文字を書くと注意する）を出したら、理由のコメントと `// eslint-disable-next-line no-control-regex` を、その行の上に書く（第8部の決まり）。
+
+ヒント3（骨組み）:
+
+```ts
+const cleaned = fileName.replace(/[/\x00-\x1f\x7f]/g, '_') || 'file';
+const ascii = cleaned.replace(/* ? 表示できない文字か " か \ */, '_');
+const type = options.inline === true ? 'inline' : 'attachment';
+return `${type}; filename="${ascii}"; filename*=UTF-8''${enc(cleaned)}`;
+```
 
 ### 問題3 先頭のバイトで種類を決める
 
@@ -85,7 +144,27 @@ $ node --test content-disposition.test.ts   # 書く前は 7 個が失敗
 $ node --test sniff-file.test.ts       # 書く前は 6 個が失敗
 ```
 
-ヒント: `Buffer.from('GIF89a', 'latin1')` は、文字列を「1 文字 = 1 バイト」でバイトにします。「offset バイト目から、このバイトの並びか」を調べる小さな関数を作ると、表をそのまま書けます。
+ヒント1（使うもの）: `Buffer.from([0x89, 0x50, …])`（数の配列からバイト）、`Buffer.from('GIF89a', 'latin1')`（文字列を「1 文字 = 1 バイト」でバイトに）、`buf.subarray(start, end)` と `equals`（同じバイトの並びか）、`every`。
+
+ヒント2（手順）:
+
+1. 「`data` の `offset` バイト目から `bytes` の並びか」を返す小さな関数 `startsAt(data, offset, bytes)` を作る。`offset + bytes.length > data.length` なら `false`（範囲の外を読まない）。
+2. 種類ごとに `{ kind, marks: [[offset, bytes], …] }` の表を作る。GIF は 87a と 89a の2行、WebP は印が2つ。
+3. 表の上から、`marks.every(…)` が `true` になった最初のものを返す。無ければ `undefined`。
+
+ヒント3（骨組み）:
+
+```ts
+function startsAt(data: Buffer, offset: number, bytes: Buffer): boolean {
+  return offset + bytes.length <= data.length && data.subarray(offset, offset + bytes.length).equals(/* ? */);
+}
+
+const KINDS: { kind: FileKind; marks: [number, Buffer][] }[] = [
+  { kind: { type: 'image/png', ext: '.png' }, marks: [[0, Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])]] },
+  { kind: { type: 'image/webp', ext: '.webp' }, marks: [[0, Buffer.from('RIFF', 'latin1')], [/* ? */, Buffer.from('WEBP', 'latin1')]] },
+  /* ? JPEG・GIF（2行）・PDF */
+];
+```
 
 ### 問題4 考えて答える
 
@@ -110,6 +189,38 @@ $ node --test presign.test.ts          # 書く前は 8 個が失敗
 
 テストは、mini-s3 を起動して、作った URL で本当に取り出せるか、期限切れ・書き換え・シークレットの違いで 403 になるかを確かめます。
 
+ヒント1（使うもの）: 本文 4.2節の `sign-by-hand.ts`（`enc`・`sha256`・`hmac` の3つの小さな関数は、このファイルに写す。正規のリクエスト・署名する文字列・「その日だけの鍵」）、`new Map` と `set`（クエリを名前と値の組で持つ）、`sort`（名前の順）。
+
+ヒント2（手順）:
+
+1. `expiresIn` を確かめる（`Number.isInteger` と範囲）。
+2. `now` から `X-Amz-Date`（`20261118T141714Z` の形）と日付（先頭の8文字）を作る。
+3. 5つの `X-Amz-…` を `Map` に入れ、`downloadName` があれば `response-content-disposition` も入れる。
+4. 全部の名前と値を `enc` してから、名前の順に並べ、`名前=値` を `&` でつなぐ。これが署名にも URL にも使うクエリ。
+5. 本文と同じ順で、正規のリクエスト → 署名する文字列 → 鍵 → 署名を計算し、URL の最後に `&X-Amz-Signature=…` を付ける。
+
+ヒント3（骨組み）:
+
+```ts
+const query = new Map([
+  ['X-Amz-Algorithm', 'AWS4-HMAC-SHA256'],
+  ['X-Amz-Credential', `${accessKeyId}/${scope}`],
+  ['X-Amz-Date', amzDate],
+  ['X-Amz-Expires', String(expiresIn)],
+  ['X-Amz-SignedHeaders', 'host'],
+]);
+if (input.downloadName !== undefined) {
+  query.set('response-content-disposition', /* ? */);
+}
+const canonicalQuery = [...query]
+  .map(([k, v]) => [enc(k), enc(v)] as const)
+  .sort(([a], [b]) => (a < b ? -1 : 1))
+  .map(([k, v]) => `${k}=${v}`)
+  .join('&');
+```
+
+大文字の `X` は小文字の `r` より前に並ぶ（文字の番号で比べる）ので、`response-…` は後ろになります。
+
 ### 問題6 `BlobStore` のメモリの偽物
 
 [memory-blob-store.ts](memory-blob-store.ts) に、`createMemoryBlobStore()` を書いてください。本文 7節の `BlobStore` を、`Map` で作ります。テストは、本文の契約テスト（[../samples/blob-contract.ts](../samples/blob-contract.ts)）をそのまま当てます。
@@ -118,7 +229,33 @@ $ node --test presign.test.ts          # 書く前は 8 個が失敗
 $ node --test memory-blob-store.test.ts   # 書く前は 7 個が失敗
 ```
 
-ヒント: `list` は、キーの順に並べて返します（S3 はキーの順に返すので、それに合わせる）。契約テストの最後の1つが通らなければ、`put` と `get` で、Buffer の写し（`Buffer.from(buf)`）を作っているかを見直してください。
+ヒント1（使うもの）: 本文 7.1節の `BlobStore` の形（`put`・`get`・`head`・`delete`・`list`）、`Map`、`Buffer.from(buf)`（写しを作る）、`[...map]`・`filter`・`map`・`sort`。
+
+ヒント2（手順）:
+
+1. `Map<string, { body: Buffer; contentType: string }>` を1つ作る。
+2. `put` は写しを入れる。`get` は写しを返す（無ければ `undefined`）。`head` は大きさと種類だけ。
+3. `delete` は `Map` から消すだけ（無くても失敗しない）。
+4. `list(prefix)` は、`prefix` で始まるものを `{ key, size }` にして、キーの順に並べる。
+5. 契約テストの最後の1つ（書き換えても変わらない）が通らなければ、写しを作り忘れている所がある。
+
+ヒント3（骨組み）:
+
+```ts
+export function createMemoryBlobStore(): BlobStore {
+  const blobs = new Map<string, { body: Buffer; contentType: string }>();
+  return {
+    async put(key, body, contentType) {
+      blobs.set(key, { body: /* ? 写し */, contentType });
+    },
+    async get(key) {
+      const b = blobs.get(key);
+      return b === undefined ? undefined : { body: Buffer.from(b.body), contentType: b.contentType };
+    },
+    /* ? head・delete・list */
+  };
+}
+```
 
 ### 問題7 受け取って置き、中継して返すルーター
 
@@ -141,7 +278,37 @@ $ node --test memory-blob-store.test.ts   # 書く前は 7 個が失敗
 $ node --test upload-router.test.ts    # 書く前は 9 個が失敗（8 個のテストと、準備の before）
 ```
 
-ヒント: 413 は、本文の `upload-server.ts` の `onError` と同じく、エラーのミドルウェアを `router.use(…)` で付けて返します。`Cache-Control: private` は「ブラウザだけが覚えてよい（CDN など共有のキャッシュは覚えない）」の意味です（第65章で詳しく扱います）。
+ヒント1（使うもの）: 本文 5.2節の `upload-server.ts`（`express.raw({ type: () => true, limit })`・`sniff`・`onError`）、`Buffer.isBuffer`、`res.status(201).location(…).json(…)`、`res.set({ … })`・`res.send(buffer)`、`router.use((err, req, res, next) => …)`（エラーのミドルウェア）。
+
+ヒント2（手順）:
+
+1. `files`（`Map<id, { id, name, type, size }>`）と `express.Router()` を作る。
+2. `POST /files`: 空なら 400、`sniff` が `undefined` なら 415、そうでなければ `newId()` でキーを決めて `store.put`、情報を `files` に入れて 201。
+3. `GET /files/:id`: `files` に無いか、`store.get` が `undefined` なら 404。あれば4つのヘッダを付けて中身を返す。
+4. `DELETE /files/:id`: 無ければ 404。あれば `store.delete` と `files.delete` で 204。
+5. 最後に `router.use` でエラーのミドルウェアを付け、`err.type === 'entity.too.large'` なら 413、ほかは `next(err)`。
+
+ヒント3（骨組み）:
+
+```ts
+router.get('/files/:id', async (req, res) => {
+  const info = files.get(req.params.id);
+  const blob = info && (await store.get(`files/${info.id}`));
+  if (info === undefined || blob === undefined) {
+    res.status(404).json({ error: 'ありません' });
+    return;
+  }
+  res.set({
+    'Content-Type': info.type,
+    'Content-Disposition': `attachment; filename*=UTF-8''${/* ? */}`,
+    'X-Content-Type-Options': 'nosniff',
+    'Cache-Control': /* ? */,
+  });
+  res.send(blob.body);
+});
+```
+
+`Cache-Control: private` は「ブラウザだけが覚えてよい（CDN など共有のキャッシュは覚えない）」の意味です（第65章で詳しく扱います）。
 
 ---
 
@@ -162,4 +329,41 @@ $ node --test upload-router.test.ts    # 書く前は 9 個が失敗（8 個の�
 $ node --test sweep-orphans.test.ts    # 書く前は 6 個が失敗
 ```
 
-ヒント: `ListObjectsV2Command` の結果の `Contents` の1つ1つに、`Key`・`Size`・`LastModified`（Date）があります。テストは、置いてから 2 時間たったことにするため、`now` に未来の時刻を渡します。
+`graceMs` が 1 時間、`now` が置いてから 2 時間後のときの例です。
+
+| キー | `isReferenced` | 置いてから | 結果 |
+| --- | --- | --- | --- |
+| `files/a` | `true` | 2 時間 | 消さない（データベースが知っている） |
+| `files/b` | `false` | 2 時間 | 消す（`deleted` に入る） |
+| `files/c` | `false` | 10 分（`now` の 10 分前に置いた） | 消さない（置いたばかり） |
+| `other/d` | （呼ばれない） | 2 時間 | 見ない（`prefix` が違う。`scanned` にも数えない） |
+
+ヒント1（使うもの）: 本文 7.1節の `createS3BlobStore` の `list`（`do … while` と `ContinuationToken`・`IsTruncated`・`NextContinuationToken`）、`ListObjectsV2Command`（`Prefix`・`MaxKeys`）と `DeleteObjectCommand`、`Date` の `getTime()`。
+
+ヒント2（手順）:
+
+1. `deleted`・`scanned`・`token` を用意し、`do … while (token !== undefined)` で一覧を頼む。
+2. 1ページの `Contents ?? []` を順に見て、`scanned` を足す。
+3. 置いてからの時間（`now.getTime() - LastModified.getTime()`）が `graceMs` より小さければ飛ばす。
+4. `await isReferenced(key)` が `true` なら飛ばす（例外は `try` で受けずに、そのまま外へ出す）。
+5. `dryRun` でなければ消し、どちらでも `deleted` に入れる。
+6. 続きがあれば `token` を次のものに、無ければ `undefined` にする。
+
+ヒント3（骨組み）:
+
+```ts
+do {
+  const page = await s3.send(new ListObjectsV2Command({ Bucket: bucket, Prefix: prefix, ContinuationToken: token, MaxKeys: pageSize }));
+  for (const o of page.Contents ?? []) {
+    if (o.Key === undefined) continue;
+    scanned += 1;
+    const age = now.getTime() - (o.LastModified?.getTime() ?? now.getTime());
+    if (age < graceMs) continue;
+    if (await isReferenced(o.Key)) continue;
+    if (/* ? */) await s3.send(new DeleteObjectCommand({ Bucket: bucket, Key: o.Key }));
+    deleted.push(o.Key);
+  }
+  token = page.IsTruncated ? /* ? */ : undefined;
+} while (token !== undefined);
+```
+

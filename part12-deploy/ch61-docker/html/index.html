@@ -120,6 +120,7 @@ CMD [&quot;node&quot;, &quot;src/server.ts&quot;]</pre>
 <div class="fig" id="layer-lab">
   <div class="fig-title">試す: どのファイルを変えると、どの命令から作り直しになるか</div>
   <p class="fig-note">3.1節の2つの Dockerfile で、変えるファイルを選ぶと、<code>docker build --progress=plain</code> の各命令が <code>CACHED</code>（前のレイヤーを使い回す）か、作り直し（<code>DONE</code>）かが出ます。決まりは「命令ごとに材料が前と同じかを調べ、1つ変わったら、そこから先は全部作り直す」だけです。src/server.ts を変えたときの結果は、3.1節の本物の出力と同じです。</p>
+  <details class="lab-guide"><summary>使い方と、表示の読み方</summary><div class="inner"><p><b>使い方</b>: 上の2つの選び肢で、Dockerfile（直す前・直した後）と、build の前に変えたファイルを選びます。選ぶとすぐ下が変わります。</p><p><b>表示の読み方</b>: 1行目が <code>[番号/命令の数] 命令</code>、2行目が結果です。<code>CACHED</code> は前に作ったレイヤーを使い回したもの、<code>DONE（作り直し）</code> はもう一度動かしたものです。「← パッケージを入れ直す」が付いた行が、いちばん時間のかかる所です。</p><p><b>試してほしい例</b>: 「直す前」＋「src/server.ts を1行」では、<code>COPY . .</code> から下が全部作り直しになり、<code>RUN npm ci</code> も動きます。「直した後」に変えると、<code>RUN npm ci</code> が <code>CACHED</code> になり、最後の <code>COPY src ./src</code> だけが作り直しです。「package.json」を選ぶと、どちらの Dockerfile でも <code>npm ci</code> が動きます（パッケージが変わったので当然です）。</p></div></details>
   <div class="row">
     <label>Dockerfile <select id="layer-df"><option value="v1">直す前（COPY . . の後で npm ci）</option><option value="v2">直した後（package*.json を先に）</option></select></label>
     <label>変えたファイル <select id="layer-change"><option value="src">src/server.ts を1行</option><option value="pkg">package.json（パッケージを足した）</option><option value="none">何も変えない</option></select></label>
@@ -175,6 +176,7 @@ HEALTHCHECK --interval=10s --timeout=3s --start-period=5s --retries=3 \
 CMD [&quot;node&quot;, &quot;src/server.ts&quot;]</pre>
 <div class="tbl"><table><tr><th>命令</th><th>意味</th></tr><tr><td><code>FROM … AS build</code></td><td>段階に <code>build</code> という名前を付ける</td></tr><tr><td><code>RUN npm run typecheck</code></td><td><code>tsc</code> で型を確かめる。エラーがあれば、build がそこで失敗する（壊れたイメージを作らない）</td></tr><tr><td><code>RUN npm prune --omit=dev</code></td><td><code>node_modules</code> から、<code>devDependencies</code> を消す</td></tr><tr><td><code>COPY --from=build …</code></td><td>前の段階の中のファイルをコピーする。最後の段階には、build の段階の <code>npm</code> のキャッシュや TypeScript は入らない</td></tr><tr><td><code>ENV NODE_ENV=production</code></td><td>環境変数を、イメージに書いておく（第60章 1節）。秘密でない値だけ（7節）</td></tr><tr><td><code>USER node</code>・<code>HEALTHCHECK</code>・<code>EXPOSE</code></td><td>6節で説明します</td></tr></table></div>
 <div class="sim" data-sim="te-s4-1-1"></div>
+<details class="why"><summary>なぜこの出力になるか</summary><div class="inner"><ul><li>v1 と v2 は、Dockerfile の順番が違うだけで、入っているもの（全部のパッケージと npm のキャッシュ）は同じなので、同じ大きさ。</li><li>v3 は、最後の段階に <code>npm prune --omit=dev</code> 後の <code>node_modules</code> と <code>src</code> だけをコピーしたので、TypeScript・型定義・npm のキャッシュの分（約 50 MB）が減った。</li><li><code>DISK USAGE</code> は土台のイメージを含めた大きさ、<code>CONTENT SIZE</code> は圧縮して送り受けするときの大きさ。</li></ul></div></details>
 <p><code>docker image ls</code> は、イメージの一覧を出すコマンドです。v3 は、TypeScript と npm のキャッシュが無い分、小さくなりました。大きさの多くは、土台の <code>node:24-bookworm-slim</code>（約 330 MB）です。小さいイメージは、レジストリへの送り受けが速く、入っているもの（脆弱性が見つかるかもしれないもの）も少なくなります。</p>
 <p><strong>BuildKit は、使わない段階を build しない</strong>ことにも気をつけます。最後の段階が <code>COPY --from=build</code> を1つも持たなければ、build の段階（型の確かめ）は飛ばされ、型のエラーがあってもイメージができてしまいます。練習問題8で、これを確かめます。</p>
 <h2 id="s5" data-toc="5. docker stop とシグナル">5. <code>docker stop</code> とシグナル</h2>
@@ -195,6 +197,7 @@ CMD [&quot;node&quot;, &quot;src/server.ts&quot;]</pre>
 <p><code>HEALTHCHECK</code> のオプションは、<code>--interval</code>（何秒ごと）、<code>--timeout</code>（何秒で失敗とみなす）、<code>--start-period</code>（起動してから何秒は失敗を数えない）、<code>--retries</code>（何回続けて失敗したら unhealthy）です。</p>
 <h3 id="s6-1">6.1 手を動かす: healthy になるのを見る</h3>
 <div class="sim" data-sim="te-s6-1-1"></div>
+<details class="why"><summary>なぜこの出力になるか</summary><div class="inner"><ul><li>起動した直後は、まだ1回もヘルスチェックが通っていないので <code>health: starting</code>。<code>--start-period=5s</code> の間は、失敗しても数えない。</li><li>10 秒ごとの <code>node -e &quot;fetch(…/healthz)&quot;</code> が終了コード 0 で終わったので <code>healthy</code> になった。</li><li><code>user</code> が <code>node</code>、<code>env</code> が <code>production</code> なのは、Dockerfile の <code>USER node</code> と <code>ENV NODE_ENV=production</code> が効いたから。</li><li><code>ls</code> に <code>tsconfig.json</code> も <code>package-lock.json</code> も無いのは、最後の段階に <code>package.json</code>・<code>node_modules</code>・<code>src</code> だけをコピーしたから。</li></ul></div></details>
 <div class="tbl"><table><tr><th>コマンド</th><th>意味</th></tr><tr><td><code>docker ps</code></td><td>動いているコンテナの一覧。<code>--format</code> で、出す項目を決める</td></tr><tr><td><code>docker exec コンテナ コマンド</code></td><td>動いているコンテナの中で、コマンドを動かす（<code>docker exec -it h3 sh</code> なら、中でシェルを使える）</td></tr></table></div>
 <p><code>user</code> が <code>node</code>、<code>env</code> が <code>production</code> になりました。<code>docker ps</code> の <code>(healthy)</code> は、ヘルスチェックが通っているという意味です。Docker（Compose を含む）は、unhealthy になっても<strong>起動し直しはしません</strong>。印を付けるだけです。印を見て動くのは、Compose の <code>depends_on</code>（9節）や、PaaS（第62章）です。</p>
 <h2 id="s7" data-toc="7. 秘密の値をイメージに入れない">7. 秘密の値をイメージに入れない</h2>
@@ -206,6 +209,7 @@ ENV SESSION_SECRET=dev-only-session-secret-baked-into-image
 RUN echo &quot;token の長さ: ${#NPM_TOKEN}&quot;
 CMD [&quot;node&quot;, &quot;-e&quot;, &quot;console.log(&#x27;動きました&#x27;)&quot;]</pre>
 <div class="sim" data-sim="te-s7-1-1"></div>
+<details class="why"><summary>なぜこの出力になるか</summary><div class="inner"><ul><li><code>ENV</code> の値は、イメージの設定（<code>.Config.Env</code>）にそのまま書かれるので、<code>inspect</code> で読める。</li><li><code>ARG</code> の値はイメージの設定には残らないが、それを使った <code>RUN</code> の命令の記録（<code>RUN |1 NPM_TOKEN=…</code>）に残るので、<code>history</code> で読める。</li><li>どちらも、コンテナを起動しなくても、イメージを持っているだけで読める。</li></ul></div></details>
 <div class="tbl"><table><tr><th>コマンド</th><th>意味</th></tr><tr><td><code>--build-arg 名前=値</code></td><td><code>ARG</code> に値を渡す</td></tr><tr><td><code>docker image inspect</code></td><td>イメージの設定を見る。<code>ENV</code> はここに残る</td></tr><tr><td><code>docker history --no-trunc</code></td><td>イメージのレイヤーを、作った命令ごとに出す（<code>--no-trunc</code> は、長くても省かない）。<code>ARG</code> の値も残る</td></tr></table></div>
 <p>イメージを手に入れた人（レジストリを読める人、イメージを書き出した人）は、だれでもこの値を読めます。後の段階で <code>ENV SESSION_SECRET=</code> と消しても、前のレイヤーには残っています。</p>
 <div class="tbl"><table><tr><th>秘密の値</th><th>渡し方</th></tr><tr><td>アプリが動くときに使う値（<code>SESSION_SECRETS</code>・<code>DATABASE_URL</code>）</td><td>コンテナを起動するときに <code>-e 名前=値</code>・<code>--env-file .env</code>（<code>.env</code> は Mac にだけ置き、<code>.dockerignore</code> でイメージに入れない）、Compose の <code>environment</code>、PaaS の環境変数（第62章）</td></tr><tr><td>build のときだけ使う値（私的なパッケージのトークン）</td><td><code>docker build --secret</code>（BuildKit の機能。レイヤーに残らない。この教材では使わない）</td></tr></table></div>
@@ -251,6 +255,7 @@ services:
 <div class="tbl"><table><tr><th>オプション</th><th>意味</th></tr><tr><td><code>up -d</code></td><td>全部のサービスを、後ろで起動する</td></tr><tr><td><code>--build</code></td><td><code>build:</code> のサービスのイメージを、作り直してから起動する</td></tr><tr><td><code>--wait</code></td><td>全部が running（healthcheck があれば healthy）になるまで待つ</td></tr></table></div>
 <h3 id="s9-2">9.2 手を動かす: データベースを止めてみる</h3>
 <div class="sim" data-sim="te-s9-2-1"></div>
+<details class="why"><summary>なぜこの出力になるか</summary><div class="inner"><ul><li><code>stop db</code> でコンテナが止まると、Compose の網から名前 <code>db</code> が消えるので、アプリが新しく接続しようとすると <code>ENOTFOUND db</code>（その名前のアドレスが見つからない）になる。</li><li><code>/readyz</code> はそのエラーを受けて 503 を返し、理由はログにだけ書いた（第60章 8.1節と同じ）。</li><li><code>start db</code> で名前が戻ると、次の <code>SELECT 1</code> で pg のプールが新しい接続を作れるので、何もしなくても ok に戻る。</li></ul></div></details>
 <p><code>docker compose logs</code> は、サービスの出力（ログ）を出すコマンドです（<code>--no-log-prefix</code> は、行の頭のサービス名を省く。<code>tail -1</code> は最後の1行だけ）。db が止まっている間、<code>/readyz</code> は 503 になり、アプリそのもの（<code>/healthz</code>）は動き続けました。db が戻ると、何もしなくても <code>/readyz</code> が ok に戻ります（プールが新しい接続を作る）。第60章 8節の「生きているか」と「準備ができているか」を分けた効き目です。</p>
 <p><code>docker compose down</code> は、コンテナと網を消します。ボリュームを書いていないので、データベースの中身も消えます（第6部の <code>compose.yaml</code> は、ボリュームでデータを残していました。練習問題7で足します）。</p>
 <h2 id="s10" data-toc="10. Flask との対応">10. Flask との対応</h2>
@@ -281,7 +286,18 @@ services:
 <div class="tbl"><table><tr><th>送らない</th><th>送る</th></tr><tr><td><code>node_modules</code>（中身も）</td><td><code>package.json</code>・<code>package-lock.json</code>・<code>tsconfig.json</code></td></tr><tr><td><code>.env</code>・<code>.env.local</code>・<code>.env.production</code>（<code>.env</code> で始まるもの）</td><td><code>src/</code> の中身</td></tr><tr><td><code>.git</code>（中身も）</td><td><code>.env.example</code>（例のファイルだけは送る）</td></tr><tr><td><code>coverage</code>・<code>dist</code> の中身</td><td></td></tr><tr><td>どの深さのフォルダでも、<code>.log</code> で終わるファイル（<code>npm-debug.log</code>・<code>logs/app.log</code>）</td><td></td></tr></table></div>
 <pre class="code sh">$ node --test dockerignore.test.ts     # 書く前は 12 個が失敗
 $ MODULE=../solutions/app/.dockerignore node --test dockerignore.test.ts</pre>
-<details class="hint"><summary>ヒント</summary><div class="inner"><p>本文 3.2節の表を見てください。<code>*.log</code> は、いちばん上のフォルダにしか当てはまりません。</p></div></details>
+<p>テストは、パスごとに「送るか」を、Docker と同じ決まりで確かめます（<a href="#f-exercises-dockerignore-match-ts">dockerignore-match.ts</a>）。</p>
+<div class="tbl"><table><tr><th>パス</th><th>送るか</th><th>当てはまる行</th></tr><tr><td><code>node_modules/express/index.js</code></td><td>送らない</td><td><code>node_modules</code></td></tr><tr><td><code>.env.production</code></td><td>送らない</td><td><code>.env.*</code></td></tr><tr><td><code>.env.example</code></td><td>送る</td><td><code>!.env.example</code>（後の行が勝つ）</td></tr><tr><td><code>logs/app.log</code></td><td>送らない</td><td><code>**/*.log</code>（<code>*.log</code> だけだと、これは送ってしまう）</td></tr><tr><td><code>src/server.ts</code></td><td>送る</td><td>どれにも当てはまらない</td></tr></table></div>
+<details class="hint"><summary>ヒント1（使うもの）</summary><div class="inner"><p>本文 3.2節の <code>.dockerignore</code> と、その後の表（<code>*</code>・<code>**</code>・<code>!</code>）。</p></div></details>
+<details class="hint"><summary>ヒント2（手順）</summary><div class="inner"><ol><li><code>app/.dockerignore</code> を作り、表の「送らない」を1行に1つずつ書く。</li><li><code>.env</code> で始まるものは <code>.env</code> と <code>.env.*</code> の2行。その後に <code>!.env.example</code>（順番が大事。<code>!</code> は前の行で除いたものを戻す）。</li><li>ログは <code>**/*.log</code>。</li><li><code>node --test dockerignore.test.ts</code> で 17 個通るか確かめる。失敗したテストの名前に、送るか送らないかを間違えたパスが出る。</li></ol></div></details>
+<details class="hint"><summary>ヒント3（骨組み）</summary><div class="inner"><pre class="code sh-file" data-cap="text">node_modules
+.env
+/* ? .env で始まるもの */
+/* ? .env.example を戻す */
+.git
+coverage
+dist
+/* ? どの深さの .log でも */</pre></div></details>
 <details class="ans"><summary>解答を見る</summary><div class="inner">
 <pre class="code sh-file" data-cap="text">node_modules
 .env
@@ -319,6 +335,19 @@ Dockerfile
 <pre class="code sh">$ node --test broken.test.ts            # 直す前は 6 個が失敗（DOCKER=1 のテストは飛ばされる）
 $ DOCKER=1 node --test broken.test.ts   # 本当に build して、node ユーザー・production で答え、docker stop がすぐ終わるかを見る
 $ MODULE=../solutions/broken/Dockerfile node --test broken.test.ts</pre>
+<p>直す前の <a href="#f-exercises-broken-dockerfile">broken/Dockerfile</a> と、直すところの対応です。</p>
+<div class="tbl"><table><tr><th>行</th><th>今</th><th>直した形</th><th>理由（本文）</th></tr><tr><td>1</td><td><code>FROM node</code></td><td><code>FROM node:24-bookworm-slim</code></td><td>版が無いと <code>latest</code>。build した日で中身が変わる（2.2節）</td></tr><tr><td>3</td><td><code>COPY . .</code></td><td><code>COPY package.json package-lock.json ./</code> → <code>RUN …</code> → <code>COPY src ./src</code></td><td>ソースを変えるたびに <code>npm ci</code> からやり直しになる（3.1節）</td></tr><tr><td>4</td><td><code>RUN npm install</code></td><td><code>RUN npm ci --omit=dev</code></td><td>ロックファイルのとおりに、本番で要るものだけ（第60章 3節）</td></tr><tr><td>—</td><td>（無い）</td><td><code>ENV NODE_ENV=production HOST=0.0.0.0</code></td><td>本番の動き、コンテナの外から届く（2.3節）</td></tr><tr><td>—</td><td>（無い）</td><td><code>USER node</code>（<code>CMD</code> の前）</td><td>root で動かさない（6節）</td></tr><tr><td>6</td><td><code>CMD npm start</code></td><td><code>CMD [&quot;node&quot;, &quot;src/server.ts&quot;]</code></td><td>node を PID 1 にして <code>SIGTERM</code> を受け取る（5節）</td></tr></table></div>
+<details class="hint"><summary>ヒント1（使うもの）</summary><div class="inner"><p>上の表の本文の節、本文 4.1節の Dockerfile（2つ目の段階が、ほぼこの問題の答えの形）。</p></div></details>
+<details class="hint"><summary>ヒント2（手順）</summary><div class="inner"><ol><li><code>FROM</code> に版を付ける。</li><li><code>ENV</code> の行を <code>FROM</code> のすぐ後に足す（<code>名前=値</code> を空白で並べると1行に書ける）。</li><li><code>COPY . .</code> と <code>RUN npm install</code> を、「<code>package.json</code> と <code>package-lock.json</code> をコピー → <code>npm ci --omit=dev</code> → <code>src</code> をコピー」の3行にする。</li><li><code>CMD</code> の前に <code>USER node</code>、<code>CMD</code> を exec の形に。</li><li><code>node --test broken.test.ts</code> の後、Docker が使えるなら <code>DOCKER=1</code> でも確かめる。</li></ol></div></details>
+<details class="hint"><summary>ヒント3（骨組み）</summary><div class="inner"><pre class="code sh-file" data-cap="dockerfile">FROM /* ? */
+ENV NODE_ENV=production HOST=0.0.0.0
+WORKDIR /app
+COPY /* ? */ ./
+RUN /* ? */
+COPY src ./src
+EXPOSE 9817
+USER /* ? */
+CMD [/* ? */]</pre></div></details>
 <details class="ans"><summary>解答を見る</summary><div class="inner">
 <pre class="code sh-file" data-cap="dockerfile">FROM node:24-bookworm-slim
 ENV NODE_ENV=production HOST=0.0.0.0
@@ -358,6 +387,20 @@ CMD [&quot;node&quot;, &quot;src/server.ts&quot;]</pre></div>
 <pre class="code sh">$ node --test healthcheck.test.ts      # 書く前は 8 個が失敗</pre>
 <p>書けたら、Dockerfile では次のように使えます（イメージに <code>healthcheck.ts</code> をコピーしておく）。</p>
 <pre class="code sh-file" data-cap="dockerfile">HEALTHCHECK --interval=10s --timeout=3s CMD [&quot;node&quot;, &quot;healthcheck.ts&quot;]</pre>
+<p>例です（テストの中では、決まった状態コードを返す小さなサーバを相手にします）。</p>
+<div class="tbl"><table><tr><th>相手</th><th><code>check(url, 1000)</code> の結果</th></tr><tr><td>200 を返す</td><td><code>{ ok: true }</code></td></tr><tr><td>503 を返す</td><td><code>{ ok: false, reason: &#x27;状態コード 503&#x27; }</code></td></tr><tr><td>302 を返す</td><td><code>{ ok: false, reason: &#x27;状態コード 302&#x27; }</code>（たどらない）</td></tr><tr><td>答えない（2 秒待つ）</td><td><code>{ ok: false, reason: &#x27;TimeoutError: …&#x27; }</code>（例外にしない）</td></tr><tr><td>何も待っていないポート</td><td><code>{ ok: false, reason: &#x27;TypeError: fetch failed&#x27; }</code></td></tr></table></div>
+<details class="hint"><summary>ヒント1（使うもの）</summary><div class="inner"><p><code>fetch(url, { signal: AbortSignal.timeout(ms), redirect: &#x27;manual&#x27; })</code>（第3部 第12章 8節）、<code>res.status</code>、<code>try</code> / <code>catch</code>、<code>process.argv[2]</code>・<code>process.env</code>・<code>process.exitCode</code>（第3部 第16章）。</p></div></details>
+<details class="hint"><summary>ヒント2（手順）</summary><div class="inner"><ol><li><code>check</code> は全体を <code>try</code> で囲み、<code>fetch</code> に2つのオプションを渡す。</li><li><code>res.arrayBuffer()</code> で本文を読み切ってから（つないだままにしない）、状態コードが 200〜299 なら <code>{ ok: true }</code>、そうでなければ理由つき。</li><li><code>catch</code> では、<code>err.name</code> と <code>err.message</code> を理由にして返す。</li><li><code>import.meta.main</code> の中で、URL と時間を決めて <code>check</code> を呼び、ok でなければ <code>console.error</code> に理由を書き、<code>process.exitCode</code> を 1 にする。</li></ol></div></details>
+<details class="hint"><summary>ヒント3（骨組み）</summary><div class="inner"><pre class="code js" data-cap="TypeScript">export async function check(url: string, timeoutMs: number): Promise&lt;{ ok: boolean; reason?: string }&gt; {
+  try {
+    const res = await fetch(url, { signal: /* ? */, redirect: /* ? */ });
+    await res.arrayBuffer();
+    if (res.status &gt;= 200 &amp;&amp; res.status &lt; 300) return { ok: true };
+    return { ok: false, reason: `状態コード ${res.status}` };
+  } catch (err) {
+    return { ok: false, reason: err instanceof Error ? `${err.name}: ${err.message}` : String(err) };
+  }
+}</pre></div></details>
 <details class="ans"><summary>解答を見る</summary><div class="inner">
 <pre class="code js" data-cap="TypeScript">export async function check(url: string, timeoutMs: number): Promise&lt;{ ok: boolean; reason?: string }&gt; {
   try {
@@ -425,7 +468,19 @@ if (import.meta.main) {
 <p><code>parseEnv(args)</code> は、<code>ENV</code> の後ろの文字列を <code>[名前, 値]</code> の配列にします。</p>
 <div class="tbl"><table><tr><th>形</th><th>例</th><th>結果</th></tr><tr><td><code>名前=値</code> を空白で並べる</td><td><code>NODE_ENV=production HOST=0.0.0.0</code></td><td><code>[[&#x27;NODE_ENV&#x27;, &#x27;production&#x27;], [&#x27;HOST&#x27;, &#x27;0.0.0.0&#x27;]]</code></td></tr><tr><td><code>&quot;…&quot;</code> で囲んだ値（空白を含む・空）</td><td><code>GREETING=&quot;こんにちは 世界&quot; EMPTY=&quot;&quot;</code></td><td><code>[[&#x27;GREETING&#x27;, &#x27;こんにちは 世界&#x27;], [&#x27;EMPTY&#x27;, &#x27;&#x27;]]</code></td></tr><tr><td>古い形 <code>名前 値</code>（最初の言葉に <code>=</code> が無い。残り全部が値）</td><td><code>MESSAGE hello world</code></td><td><code>[[&#x27;MESSAGE&#x27;, &#x27;hello world&#x27;]]</code></td></tr></table></div>
 <pre class="code sh">$ node --test dockerfile.test.ts       # 書く前は 10 個が失敗</pre>
-<details class="hint"><summary>ヒント</summary><div class="inner"><p>行ごとに見ていき、「今つないでいる途中の命令」を変数に持ちます。<code>\</code> で終わらない行が来たら、その命令を仕上げて配列に入れます。<code>parseEnv</code> の <code>名前=値</code> は、文字列の <code>matchAll</code> で、左から順に取り出せます。<code>for (const m of args.matchAll(/(\w+)=(\S*)/g)) { … }</code> と書くと、当てはまる所ごとに <code>m</code> が来て、<code>m[1]</code> が1つ目のかっこ（名前）、<code>m[2]</code> が2つ目のかっこ（値）です（<code>g</code> は「全部探す」の印。<code>&quot;…&quot;</code> の形は、かっこを足して自分で考えてください）。</p></div></details>
+<details class="hint"><summary>ヒント1（使うもの）</summary><div class="inner"><p><code>text.split(/\r?\n/)</code> と <code>lines.entries()</code>（行と番号を一緒に）、<code>trim</code>・<code>startsWith(&#x27;#&#x27;)</code>・<code>endsWith(&#x27;\\&#x27;)</code>・<code>slice(0, -1)</code>、<code>replace(/\s+/g, &#x27; &#x27;)</code>（空白を1つに）、<code>/^(\S+)\s*(.*)$/.exec(…)</code>（最初の言葉と残り）、<code>JSON.parse</code> を <code>try</code> で（読めなければ <code>exec</code> を付けない）、<code>matchAll</code>（第3部 第11章 10節）。</p></div></details>
+<details class="hint"><summary>ヒント2（手順）</summary><div class="inner"><ol><li><code>parseDockerfile</code>: 「今つないでいる命令」<code>current</code>（始まりの行と、つないだ部分の配列）と、今の段階 <code>stage</code>（最初は -1）を持つ。</li><li>行ごとに、空の行と <code>#</code> の行は飛ばす。<code>\</code> で終わるなら最後の1文字を取り、<code>current</code> に足す（無ければ、この行の番号で作る）。</li><li><code>\</code> で終わらない行で、命令を仕上げる: 部分を空白でつなぎ、空白を1つにまとめ、最初の言葉を大文字にして <code>keyword</code>、残りを <code>args</code>。<code>FROM</code> なら <code>stage</code> を 1 足す。</li><li><code>RUN</code>・<code>CMD</code>・<code>ENTRYPOINT</code> で <code>args</code> が <code>[</code> で始まり、JSON の文字列の配列として読めたら <code>exec</code> を付ける。</li><li><code>parseEnv</code>: 最初の言葉に <code>=</code> が無ければ古い形。あれば <code>matchAll</code> で <code>名前=値</code> を左から取る。値は <code>&quot;…&quot;</code> か、空白までの文字。</li></ol></div></details>
+<details class="hint"><summary>ヒント3（骨組み）</summary><div class="inner"><pre class="code js" data-cap="TypeScript">for (const [i, raw] of lines.entries()) {
+  const trimmed = raw.trim();
+  if (trimmed === &#x27;&#x27; || trimmed.startsWith(&#x27;#&#x27;)) continue;
+  const continues = trimmed.endsWith(&#x27;\\&#x27;);
+  const body = continues ? trimmed.slice(0, -1) : trimmed;
+  if (current === undefined) current = { line: /* ? */, parts: [] };
+  current.parts.push(body);
+  if (!continues) finish(); // finish: つないで keyword・args・stage・exec を決め、result に入れ、current を undefined に
+}
+finish();</pre></div></details>
+<p><code>parseEnv</code> の正規表現は、<code>&quot;…&quot;</code> の形と空白までの形を <code>|</code> で並べると1つで書けます: <code>/(\w+)=(?:&quot;([^&quot;]*)&quot;|(\S*))/g</code>（<code>m[2]</code> か <code>m[3]</code> のどちらかに値が入る）。</p>
 <details class="ans"><summary>解答を見る</summary><div class="inner">
 <p><a href="#f-solutions-dockerfile-ts">dockerfile.ts</a> の中心は、「今つないでいる途中の命令」を持つ変数 <code>current</code> です。</p>
 <pre class="code js" data-cap="TypeScript">for (const [i, raw] of lines.entries()) {
@@ -528,6 +583,16 @@ export function parseEnv(args: string): [string, string][] {
 <p>書けたら、コマンドとしても使えます。</p>
 <div class="sim" data-sim="ex-ex6-1"></div>
 <p>本物の道具では、hadolint という Dockerfile の点検の道具がよく使われています（この教材では使いません）。</p>
+<details class="hint"><summary>ヒント1（使うもの）</summary><div class="inner"><p>問題5の <code>parseDockerfile</code>・<code>parseEnv</code>、<code>split(&#x27; &#x27;)</code>、正規表現の <code>test</code>（<code>/\bnpm (?:install|i)\b/</code>。<code>\b</code> は言葉の切れ目）、<code>Set</code>（<code>COPY . …</code> をした段階の番号を覚える）、<code>filter</code>・<code>at(-1)</code>・<code>sort((a, b) =&gt; a.line - b.line)</code>。</p></div></details>
+<details class="hint"><summary>ヒント2（手順）</summary><div class="inner"><ol><li>命令を1つずつ見る。<code>FROM</code> なら、<code>AS 名前</code> を覚え、イメージが前の段階の名前でなく、<code>@sha256:</code> も無く、<code>:版</code> が無いか <code>:latest</code> なら指摘。</li><li><code>CMD</code>・<code>ENTRYPOINT</code> で <code>exec</code> が無ければ指摘（文の頭は <code>keyword</code> そのもの）。</li><li><code>COPY . …</code> を見たら、その段階の番号を <code>Set</code> に入れる。<code>RUN</code> で <code>npm ci</code>・<code>npm install</code> があり、その段階が <code>Set</code> にあれば指摘。<code>npm install</code>・<code>npm i</code> なら、さらに指摘。</li><li><code>ENV</code> は <code>parseEnv</code> の名前、<code>ARG</code> は <code>=</code> の前を、<code>/SECRET|PASSWORD|TOKEN|KEY/i</code> で調べる。</li><li>最後に、最後の段階の <code>USER</code> を集め、最後のものが無いか <code>root</code> なら、その段階の <code>FROM</code> の行で指摘。</li><li>全部を行の番号で並べる（<code>sort</code> は、同じ番号なら入れた順のまま）。</li></ol></div></details>
+<details class="hint"><summary>ヒント3（骨組み）</summary><div class="inner"><pre class="code js" data-cap="TypeScript">const lastStage = Math.max(0, ...instructions.map((i) =&gt; i.stage));
+const users = instructions.filter((i) =&gt; i.stage === lastStage &amp;&amp; i.keyword === &#x27;USER&#x27;);
+const lastUser = users.at(-1)?.args;
+if (lastUser === undefined || lastUser === &#x27;root&#x27;) {
+  const from = instructions.find((i) =&gt; /* ? */);
+  problems.push({ line: from?.line ?? 1, message: &#x27;最後の段階に USER がありません（root で動きます）&#x27; });
+}
+return problems.sort(/* ? */);</pre></div></details>
 <details class="ans"><summary>解答を見る</summary><div class="inner">
 <p><a href="#f-solutions-lint-dockerfile-ts">lint-dockerfile.ts</a> は、命令を1つずつ見ながら、段階ごとの様子（<code>COPY .</code> をしたか）と、段階の名前を覚えていきます。</p>
 <pre class="code js" data-cap="TypeScript">if (keyword === &#x27;FROM&#x27;) {
@@ -613,6 +678,24 @@ if (import.meta.main) {
 $ DOCKER=1 node --test compose.test.ts # 問題8の app/Dockerfile ができてから。本当に起動して /readyz を見る
 $ MODULE=../solutions/compose.yaml node --test compose.test.ts</pre>
 <p><code>DOCKER=1</code> で動かすと、<code>/readyz</code> が <code>{&quot;status&quot;:&quot;ok&quot;,&quot;db&quot;:&quot;ok&quot;,&quot;redis&quot;:&quot;ok&quot;}</code> になります（アプリは <code>REDIS_URL</code> があると、Redis にも <code>PING</code> します）。</p>
+<details class="hint"><summary>ヒント1（使うもの）</summary><div class="inner"><p>本文 9.1節の <code>compose.yaml</code> と表、第6部の <code>compose.yaml</code>（Redis の healthcheck <code>[&#x27;CMD&#x27;, &#x27;redis-cli&#x27;, &#x27;ping&#x27;]</code>、ボリューム）、YAML の書き方（第11部 第59章 7.1節）。</p></div></details>
+<details class="hint"><summary>ヒント2（手順）</summary><div class="inner"><ol><li>本文 9.1節の <code>compose.yaml</code> を <code>exercises/compose.yaml</code> にコピーし、<code>name</code> を変える。</li><li><code>db</code> に <code>volumes: [&#x27;pgdata:/var/lib/postgresql&#x27;]</code> を足し、ファイルのいちばん下（<code>services</code> と同じ字下げ）に <code>volumes:</code> → <code>pgdata:</code> を書く。</li><li><code>redis</code> のサービスを足す（<code>image</code>・<code>healthcheck</code>。<code>ports</code> は書かない）。</li><li><code>app</code> の <code>environment</code> に <code>REDIS_URL</code>、<code>depends_on</code> に <code>redis</code>（<code>condition: service_healthy</code>）を足す。</li><li><code>node --test compose.test.ts</code> で確かめ、問題8ができたら <code>DOCKER=1</code> でも。</li></ol></div></details>
+<details class="hint"><summary>ヒント3（骨組み）</summary><div class="inner"><pre class="code sh-file" data-cap="yaml">  redis:
+    image: redis:8
+    healthcheck:
+      test: [/* ? */]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+  app:
+    # …（本文と同じ）
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: /* ? */
+volumes:
+  pgdata:</pre></div></details>
 <details class="ans"><summary>解答を見る</summary><div class="inner">
 <p><a href="#f-solutions-compose-yaml">compose.yaml</a> の、本文から足したところです。</p>
 <pre class="code sh-file" data-cap="yaml">  db:
@@ -680,7 +763,34 @@ volumes:
 <p><a href="#f-exercises-app-image-test-ts">app/</a> に <code>Dockerfile</code> を作ってください。本文 4.1節の Dockerfile を、次のように変えたものです。</p>
 <ul><li>段階は3つ以上。どれも <code>FROM node:24-bookworm-slim</code></li><li>本番で要るパッケージだけを入れる段階（<code>npm ci --omit=dev</code>）と、全部のパッケージで型を確かめる段階（<code>npm ci</code> → <code>npm run typecheck</code>）を分ける。型を確かめる段階には <code>FROM … AS 名前</code> で名前を付ける</li><li>最後の段階は、型を確かめた段階から、<code>COPY --from=名前</code> で何かをコピーする（本文 4.1節の最後の段落）</li><li>最後の段階: <code>ENV</code> で <code>NODE_ENV=production</code>・<code>HOST=0.0.0.0</code>、<code>ARG APP_VERSION</code> を受け取って <code>ENV APP_VERSION=${APP_VERSION}</code>、<code>HEALTHCHECK</code> で <code>/healthz</code>、<code>USER node</code>、<code>CMD [&quot;node&quot;, &quot;src/server.ts&quot;]</code></li></ul>
 <div class="sim" data-sim="ex-ex8-1"></div>
-<details class="hint"><summary>ヒント</summary><div class="inner"><p><code>ARG</code> で受け取った値は、同じ段階の中で <code>${名前}</code> と書いて使えます。<code>ARG</code> は、それを書いた段階の中だけで使えるので、最後の段階に書きます。版のような秘密でない値は <code>ARG</code> から <code>ENV</code> に入れてかまいません（本文 7節の秘密の値とは違います）。</p></div></details>
+<p>段階の分け方の例です。</p>
+<div class="tbl"><table><tr><th>段階</th><th>名前</th><th>すること</th><th>最後の段階に渡すもの</th></tr><tr><td>1</td><td><code>deps</code></td><td><code>package*.json</code> をコピーして <code>npm ci --omit=dev</code></td><td><code>node_modules</code></td></tr><tr><td>2</td><td><code>check</code></td><td><code>npm ci</code>（全部）、<code>tsconfig.json</code> と <code>src</code> をコピー、<code>npm run typecheck</code></td><td><code>src</code>（型を確かめたもの）</td></tr><tr><td>3</td><td>（名前なし）</td><td><code>ARG</code>・<code>ENV</code>・<code>COPY --from=…</code>・<code>USER</code>・<code>HEALTHCHECK</code>・<code>CMD</code></td><td></td></tr></table></div>
+<details class="hint"><summary>ヒント1（使うもの）</summary><div class="inner"><p>本文 4.1節の Dockerfile と表、本文 4.1節の最後の段落（使われない段階は build されない）、<code>ARG 名前=既定</code> と <code>${名前}</code>、本文 6節の <code>HEALTHCHECK</code>。</p></div></details>
+<details class="hint"><summary>ヒント2（手順）</summary><div class="inner"><ol><li>段階1（<code>deps</code>）を書く。<code>WORKDIR /app</code> を忘れない。</li><li>段階2（<code>check</code>）を書く。ここで型のエラーがあると build が失敗する。</li><li>段階3で、<code>ARG APP_VERSION=dev</code> と <code>ENV NODE_ENV=production HOST=0.0.0.0 APP_VERSION=${APP_VERSION}</code>。</li><li><code>COPY --from=deps /app/node_modules ./node_modules</code>、<code>COPY package.json ./</code>、<code>COPY --from=check /app/src ./src</code>。</li><li><code>USER node</code>、<code>HEALTHCHECK</code>（本文と同じ）、<code>CMD</code>。</li><li><code>node --test app-image.test.ts</code>、Docker が使えるなら <code>DOCKER=1</code> でも。</li></ol></div></details>
+<details class="hint"><summary>ヒント3（骨組み）</summary><div class="inner"><pre class="code sh-file" data-cap="dockerfile">FROM node:24-bookworm-slim AS deps
+WORKDIR /app
+COPY package.json package-lock.json ./
+RUN /* ? */
+
+FROM node:24-bookworm-slim AS check
+WORKDIR /app
+COPY package.json package-lock.json ./
+RUN npm ci
+COPY tsconfig.json ./
+COPY src ./src
+RUN /* ? */
+
+FROM node:24-bookworm-slim
+ARG APP_VERSION=dev
+ENV NODE_ENV=production HOST=0.0.0.0 APP_VERSION=${APP_VERSION}
+WORKDIR /app
+COPY --from=deps /app/node_modules ./node_modules
+COPY package.json ./
+COPY --from=/* ? */ /app/src ./src
+USER node
+HEALTHCHECK /* ? 本文 6節と同じ */
+CMD [&quot;node&quot;, &quot;src/server.ts&quot;]</pre></div></details>
+<p><code>ARG</code> は、それを書いた段階の中だけで使えるので、最後の段階に書きます。版のような秘密でない値は <code>ARG</code> から <code>ENV</code> に入れてかまいません（本文 7節の秘密の値とは違います）。</p>
 <details class="ans"><summary>解答を見る</summary><div class="inner">
 <p><a href="#f-solutions-app-dockerfile">app/Dockerfile</a> の、最後の段階です。</p>
 <pre class="code sh-file" data-cap="dockerfile">FROM node:24-bookworm-slim

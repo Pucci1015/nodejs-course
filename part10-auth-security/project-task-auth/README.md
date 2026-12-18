@@ -268,6 +268,8 @@ task-api/
 | 8 | 画面: `api/auth.ts`・`queryClient.ts`・`RequireLogin`・ログインのページ | web の auth.test.tsx の「ログイン」 |
 | 9 | 画面: 登録・確認・再設定のページ、ログアウト | web の残り |
 
+それぞれの段階で、そこまでのテストだけを動かす方法と、段階ごとの仕様・ヒントは 3.11節にあります。
+
 ### 3.3 表を足す
 
 `003_create_users.sql` の中心です。ほかの列や索引は、完成例を見てください。
@@ -379,6 +381,240 @@ new QueryClient({ queryCache: new QueryCache({ onError }), mutationCache: new Mu
 | IdP から戻ると `/login?error=state` | IdP のログインを始めたブラウザと、戻ってきたブラウザ（タブではなく、Cookie）が違う。または、`127.0.0.1:5173` で始めた |
 
 ---
+
+### 3.11 段階ごとに確かめる
+
+3.2節の順番の、それぞれの段階で「通るようになるテスト」だけを動かします。`--test-name-pattern` は、テストの名前が正規表現に合うものだけを動かすオプションです（第2部 第7章）。名前は `31. 登録 → …` のように番号で始まるので、`'^(31|33)\.'` は「31 か 33 で始まり、次が `.`」です。
+
+**1つのコマンドでは、ファイルを1つだけ書きます**（`"test/*.test.ts"` にしない）。合うテストが1つも無いファイルでは、`node:test` が後片付け（`after`）を動かさず、起動したサーバが残って止まらなくなるからです（Node.js 24 で確かめました）。止まってしまったら `Ctrl+C` で止めます。
+
+どのコマンドも `~/dev/task-api` で打ちます（画面は `~/dev/task-api/web`）。PostgreSQL（1.4節）を動かしておきます。メールと IdP は、テストが自分の中で起動するので要りません。
+
+| 段階 | コマンド | 通るテストの数 |
+| --- | --- | --- |
+| 1 | `npm run migrate` | （テストなし。エラー無く終わる） |
+| 2 | `node --test --test-name-pattern='^(31\|33\|34\|35)\.' test/auth.test.ts` | 4 |
+| 3 | `node --test --test-name-pattern='^(32\|36)\.' test/auth.test.ts` と `node --test --test-name-pattern='^([1-9]\|1[0-9]\|2[0-35-9]\|30)\.' test/api.test.ts` | 2 と 29 |
+| 4 | `node --test --test-name-pattern='^37\.' test/auth.test.ts` と `node --test --test-name-pattern='^24\.' test/api.test.ts` | 1 と 1 |
+| 5 | `node --test --test-name-pattern='^(38\|39\|41\|42)\.' test/auth.test.ts` | 4 |
+| 6 | `node --test --test-name-pattern='^40\.' test/auth.test.ts` | 1 |
+| 7 | `node --test --test-name-pattern='^(43\|44\|45)\.' test/auth.test.ts` | 3 |
+| 8 | `npx vitest run test/auth.test.tsx -t 'ログイン（/login）'` | 7（ほかの 8 は skipped） |
+| 9 | `npx vitest run test/auth.test.tsx -t '^(ログアウト\|登録\|メールのリンク)'` の後、`npm test` | 8 の後、34 |
+
+（完成例で、どの段階のコマンドも、それだけを動かして全部通ることを確かめました。最後に `npm run check` で全部を確かめます。）
+
+#### 段階1: 表を足す
+
+| すること | 確かめ方 |
+| --- | --- |
+| マイグレーション 003（`users`・`user_identities`・`email_tokens`・`sessions`）と 004（`tasks.owner_id`） | `npm run migrate` がエラー無く終わる。もう一度打っても、何もせずに終わる |
+| `pg-users.ts`（ユーザー・外のログイン・メールのトークン） | 段階2のテストで確かめる |
+| `pg-tasks.ts` を `createPgTaskRepo(db, ownerId)` に | 段階3のテストで確かめる |
+
+ヒント1（使うもの）: 3.3節の SQL、第6部 第32章のマイグレーション（`schema_migrations`）、第53章 4節のトークンの表（ハッシュだけを置く）。
+
+ヒント2（手順）:
+
+1. 003 を 3.3節のとおりに書く。`email` には一意制約を付ける。
+2. 004 は、先に `DELETE FROM tasks; DELETE FROM idempotency_keys;` をしてから、`owner_id` を `NOT NULL` と外部キーで足す（3.10節の1行目）。終わっていないタスクの題名の一意な索引は `(owner_id, title)` に、並べ替えの3つの索引も頭に `owner_id` を付けて作り直す（一覧の SQL がいつも `owner_id` で絞るため）。
+3. `createPgTaskRepo` の引数に `ownerId` を足し、どの SQL の `WHERE` にも `owner_id = $n` を入れる。`INSERT` でも `owner_id` を入れる。
+
+ヒント3（骨組み）:
+
+```sql
+-- 004_add_task_owner.sql
+DELETE FROM tasks;
+DELETE FROM idempotency_keys;
+ALTER TABLE tasks ADD COLUMN owner_id integer NOT NULL REFERENCES users (id) ON DELETE CASCADE;
+DROP INDEX tasks_open_title;
+CREATE UNIQUE INDEX tasks_open_title ON tasks (/* ? */) WHERE status <> 'done';
+```
+
+#### 段階2: 登録・確認・ログイン
+
+| テスト | 確かめること |
+| --- | --- |
+| 31 | 登録は 202 → メールに `APP_URL/verify-email#token=（43 文字）` → `verify-email` が 204 → ログインが 204 で、Cookie `sid` が `HttpOnly`・`SameSite=Lax` → `/api/auth/me` が 200 と `{ id, email }` |
+| 33 | 確認の前のログインは 403（`type` は `urn:task-api:email-not-verified`）。パスワード違いと、無いアドレスは、同じ 401 と同じ本文。同じ確認のリンクは2回目は 400 |
+| 34 | 登録済みのアドレスで登録しても、202 と同じ本文。本人には「もう登録されています」のメール |
+| 35 | 短い・よく使われる・メールアドレスを含むパスワードは 422、`errors[0].pointer` は `#/password` |
+
+ヒント1（使うもの）: 2.1〜2.3節、3.5節（`PgSessionStore`）・3.7節、第51章の `password.ts`・`policy.ts`（ダミーのハッシュで時間をそろえる）、第52章 2節の express-session と `regenerate`、第53章 5節の `email-app.ts`。
+
+ヒント2（手順）:
+
+1. `services/auth.ts` に `register`・`verifyEmail`・`login` を書く（HTTP を知らない。`login` は `{ kind: 'ok', userId }` などを返す）。
+2. `routes/auth.ts` の4つのルートで、入力を Zod で確かめ、サービスを呼び、結果を状態コードにする。
+3. ログインできたら、`req.session.regenerate` → `req.session.userId = userId` → `req.session.save` の順にしてから 204。
+4. `app.ts` に express-session（`saveUninitialized: false`・`rolling`・Cookie の属性は 2.3節）を付け、`/api/auth` をつなぐ。
+
+ヒント3（骨組み）:
+
+```ts
+function logIn(req: Request, userId: number): Promise<void> {
+  return new Promise((resolve, reject) => {
+    req.session.regenerate((err) => {
+      if (err) return reject(err instanceof Error ? err : new Error(String(err)));
+      req.session.userId = /* ? */;
+      req.session.save((err2) => (err2 ? reject(err2 instanceof Error ? err2 : new Error(String(err2))) : resolve()));
+    });
+  });
+}
+```
+
+#### 段階3: ログインが要る道と、その人のサービス
+
+| テスト | 確かめること |
+| --- | --- |
+| 32 | ログインしていなければ、`/api/tasks`・`/api/events`・`/api/auth/me` は 401 |
+| 36 | alice と bob で、ほかの人のタスクは一覧に出ず、`GET`・`PATCH`・`DELETE` は 404。同じ題名・同じ `Idempotency-Key` も人ごと |
+| api.test.ts の 1〜23・25〜30 | 第7部のタスクの API が、ログインした人として、そのまま動く |
+
+ヒント1（使うもの）: 3.4節、2.5節、第55章 7節（持ち主を条件に入れる）。
+
+ヒント2（手順）:
+
+1. `requireUser(users)` を書く: `req.session.userId` が無ければ 401。ユーザーが見つからなければ、セッションを消して 401。見つかれば `req.user = { id, email }`。
+2. `server.ts` に `serviceFor(req)` を書き、`req.user.id` で `createPgTaskRepo(pool, userId)` のサービスを毎回作る。
+3. `routes/tasks.ts` の `service.…` を、すべて `serviceFor(req).…` にする。
+4. `app.ts` で、`/api/tasks` と `/api/events` の前に `requireUser` を置く。冪等キーは、`routes/tasks.ts` で `idempotency(idempotencyStore, { scope: (req) => String(req.user?.id ?? '') })` にして人ごとに分ける。
+
+ヒント3（骨組み）:
+
+```ts
+export function requireUser(users: UserRepo): RequestHandler {
+  return async (req, _res, next) => {
+    const userId = req.session.userId;
+    if (userId === undefined) return next(new HttpProblem(401, { detail: 'ログインしてください' }));
+    const user = await users.findById(userId);
+    if (user === null) {
+      req.session.destroy(() => next(/* ? */));
+      return;
+    }
+    req.user = /* ? */;
+    next();
+  };
+}
+```
+
+#### 段階4: 人ごとの SSE
+
+| テスト | 確かめること |
+| --- | --- |
+| 37 | alice の SSE には alice のタスクのイベントだけが届く（bob のタスクを作っても届かない） |
+| api.test.ts の 24 | SIGTERM で、SSE に `shutdown` を送って閉じ、すぐに終了コード 0 で止まる（4 秒も待たない） |
+
+ヒント1（使うもの）: 3.6節、第27章の `createEventHub`・`sseRoute`。
+
+ヒント2（手順）:
+
+1. `createUserHubs()` を書く: `Map<userId, EventHub>` を持ち、`for(userId)` は無ければ作って返す。
+2. `sseRoute` が「リクエストからハブを選ぶ関数」も受け取れるようにする。
+3. `serviceFor` の `publish` を `hubs.for(userId).publish(…)` にする。
+4. 止めるときは、`res.once('finish', () => socket.end())` で接続も閉じる（`socket` は先に取っておく。3.6節）。
+
+ヒント3（骨組み）:
+
+```ts
+export function createUserHubs({ bufferSize = 100 }: { bufferSize?: number } = {}) {
+  const hubs = new Map<number, EventHub>();
+  return {
+    for(userId: number): EventHub {
+      let hub = hubs.get(userId);
+      if (hub === undefined) {
+        hub = /* ? */;
+        hubs.set(userId, hub);
+      }
+      return hub;
+    },
+  };
+}
+```
+
+#### 段階5: ログアウト・CSRF・ヘッダ・回数の上限
+
+| テスト | 確かめること |
+| --- | --- |
+| 38 | ログインのたびにセッションの ID が変わる。`logout` の後、その Cookie は 401。`logout-all` で、ほかの端末のセッションも 401 |
+| 39 | `Origin` がほかのオリジン、`Sec-Fetch-Site: cross-site` の `POST`・`PATCH`・`DELETE` は 403。`GET` と、`Origin: APP_URL` からの書き換えは通る |
+| 41 | helmet のヘッダ（`Content-Security-Policy`・`X-Content-Type-Options: nosniff` など）があり、`X-Powered-By` が無い |
+| 42 | `/api/auth/…` の POST は IP ごとに1分 `LOGIN_RATE_LIMIT_PER_MINUTE` 回まで。こえたら 429 と `Retry-After`。タスクの API は数えない |
+
+ヒント1（使うもの）: 2.7節、第52章 5節（`requireSameOrigin`）・8節（ある人のセッションを全部消す）、第55章 2・5節、第51章 6節の `limiter.ts`。
+
+ヒント2（手順）:
+
+1. `logout` は `req.session.destroy` の後に、付けたときと同じ属性で `res.clearCookie`。`logout-all` は `PgSessionStore` の「その人のセッションを全部消す」関数を呼ぶ。
+2. `same-origin.ts` を書く: 書き換えのメソッドで、`Origin` があれば決めたオリジンの一覧にあるか、無ければ `Sec-Fetch-Site` が無いか `same-origin` か。違えば 403。
+3. `app.use(helmet())` を、ほかのミドルウェアより前に置く。
+4. `/api/auth` の POST の前に、回数の上限のミドルウェアを置く。
+
+#### 段階6: パスワードの再設定
+
+| テスト | 確かめること |
+| --- | --- |
+| 40 | `forgot-password` は、無いアドレスでも同じ 202。メールのリンク `APP_URL/reset-password#token=…` で `reset-password` が 204。2回目は 400。ほかの端末のログインは 401 になり、新しいパスワードでログインできる |
+
+ヒント1（使うもの）: 2.4節、第53章 6節と練習問題8（`forgot`・`reset`）。
+
+ヒント2（手順）:
+
+1. サービスに `forgotPassword(email)` と `resetPassword(token, password)` を足す。トークンの使い道は `reset`、30 分。
+2. `resetPassword` は、パスワードの決まりを先に確かめ（422 ならトークンはまだ使える）、ハッシュを計算してからトークンを使う。
+3. 使えたら、パスワードを替え、確認済みにし、その人のセッションを全部消す。
+
+#### 段階7: 設定と IdP
+
+| テスト | 確かめること |
+| --- | --- |
+| 43 | `OIDC_` の3つのうち1つか2つだけなら、終了コード 1。本番（`NODE_ENV=production`）で `SESSION_SECRET` が無ければ、終了コード 1 |
+| 44 | IdP でログインすると、新しい人が作られ、`/api/auth/me` が 200。`state` が違う戻りは `/login?error=state` |
+| 45 | 同じアドレスのユーザーがいても、IdP が確かめていないアドレス（bob）なら結びつけず、`/login?error=conflict` |
+
+ヒント1（使うもの）: 2.6・2.7節、第54章 5節の `oidc-client.ts` と練習問題7・8（`signIn`・`createClientApp`）、第26章の `loadConfig`。
+
+ヒント2（手順）:
+
+1. `config.ts` の Zod のスキーマに、2.7節の設定を足す。`OIDC_` の3つは、書いてある数を数えて、0 でも 3 でもなければ設定の間違いに足す（`[e.OIDC_ISSUER, e.OIDC_CLIENT_ID, e.OIDC_CLIENT_SECRET].filter((v) => v !== undefined).length`）。
+2. IdP のルート（`idp/login`・`idp/callback`）は、第54章 練習問題8の形を、`/api/auth` の下に移したもの。
+3. 結びつけ方は 2.6節の 1〜3 の順に、`user_identities` の表で調べる。
+
+#### 段階8: 画面のログイン
+
+| テスト（`auth.test.tsx` の「ログイン（/login）」） | 確かめること |
+| --- | --- |
+| ログインしていなければ、ログインのページへ… | `/tasks/1` を開くと `/login?next=%2Ftasks%2F1`。ログインすると `/tasks/1` へ |
+| パスワードが違えば… | 「メールアドレスかパスワードが違います」。入れた値は残る |
+| 確認がまだなら… | ボタン「確認のメールを送り直す」 |
+| `?next=//evil.example/x`・`?next=https://evil.example/` | ログインの後は `/` |
+| `?error=conflict` | 理由を出す |
+
+ヒント1（使うもの）: 2.8節、3.8節、第44章の `createBrowserRouter`（path の無いルート）、第43章の TanStack Query、第54章 練習問題8 の `safeReturnTo`。
+
+ヒント2（手順）:
+
+1. `api/auth.ts` に `login`・`me` などを書く。
+2. `queryClient.ts` で、どの API の 401 でも `['me']` を `null` にする。
+3. `RequireLogin`: `['me']` が `null` なら `<Navigate to={`/login?next=…`} />`、あれば `<Outlet />`。
+4. `LoginPage`: 送れたら `await queryClient.invalidateQueries({ queryKey: meKey })` の後で `safeNext(next)` へ移る。
+
+#### 段階9: 画面の残り
+
+| テスト | 確かめること |
+| --- | --- |
+| ログアウトとセッション切れ | ログアウトで `/login` へ移り、前の人のタスクがキャッシュに残らない。API が 401 なら `/login` へ |
+| 登録（/register） | 422 はその欄の横に。送れたら「メールを送りました」 |
+| メールのリンク | `/verify-email` は開いただけでは送らず、ボタンで確かめる。`/reset-password` で新しいパスワードにする。`/forgot-password` は登録されているかに関係なく同じ文 |
+| `app.test.tsx` の 19 個 | 第8部のタスクの画面が、ログインした後にそのまま動く |
+
+ヒント1（使うもの）: 2.8節の表、3.9節（`#token=` は `useLocation().hash` から）、第45章の `aria-describedby`・`aria-invalid`。
+
+ヒント2（手順）:
+
+1. `Field.tsx`（ラベル・入力・間違いの文）を作り、登録・再設定のページで使う。
+2. 確認と再設定のページは、`#token=` を読み、ボタンを押したときだけ POST する。
+3. `Layout.tsx` のメニューを、`['me']` があるかで変える。ログアウトの `useMutation` の `onSuccess` で、`queryClient.removeQueries({ queryKey: taskKeys.all })` でタスクのキャッシュを消し、`['me']` を `null` にしてから、`navigate('/login')` で移る。
 
 ## 4. 確かめ方
 

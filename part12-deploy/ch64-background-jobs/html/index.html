@@ -99,6 +99,7 @@
 <p><a href="#f-samples-pg-worker-ts">samples/pg-worker.ts</a> は、取る → 0.3 秒かけて処理する → 終わったと書く、を繰り返すワーカーです。仕事が3秒無ければ終わります。2つのターミナルで、ほぼ同時に起動します。</p>
 <div class="sim" data-sim="te-s3-2-2"></div>
 <div class="sim" data-sim="te-s3-2-3"></div>
+<details class="why"><summary>なぜこの出力になるか</summary><div class="inner"><ul><li>2つのワーカーは、同じ表に <code>claimNext</code> を頼むが、<code>FOR UPDATE SKIP LOCKED</code> で「ほかの接続がロックしている行は飛ばす」ので、同じ仕事を取らない。</li><li>取った仕事は <code>locked_until</code> を未来にして書き換えるので、ロックが外れた後も、ほかのワーカーには「処理中」に見える。</li><li>どちらも、3秒のあいだ仕事が無かったので <code>終わります</code> で抜けた。</li></ul></div></details>
 <p>6個の仕事が、重ならずに2つに分かれました（どちらがどれを取るかは、動かすたびに変わります）。ワーカーの中心は、次のループです。</p>
 <pre class="code js" data-cap="TypeScript">while (!stopping) {
   const job = await claimNext(pool, 30, lock);
@@ -119,6 +120,7 @@
 <p>ロックが無いと、2つの <code>SELECT</code> が同時に同じ行を選び、両方の <code>UPDATE</code> がその行を書き換えるので、18 個の仕事が2回取られました。メールなら、2通届きます。<code>FOR UPDATE</code> だけ（<code>SKIP LOCKED</code> なし）にすると、2回は取られませんが、2つ目のワーカーは、1つ目のロックが外れるまで<strong>待たされ</strong>ます。ワーカーを増やしても速くならないので、列には <code>SKIP LOCKED</code> を使います。</p>
 <div class="fig stepper" id="skip-fig">
   <div class="fig-title"><span>2つのワーカーが同時に取りに来たとき（FOR UPDATE SKIP LOCKED）</span><span class="steps"></span></div>
+  <details class="lab-guide"><summary>使い方と、表示の読み方</summary><div class="inner"><p><b>使い方</b>: 上の「全体」「1」「2」…のボタンで、その手順まで進めた図を出します。「▶ 順に再生」を押すと、1 から順に約 2 秒ずつ進みます。</p><p><b>表示の読み方</b>: 横に並ぶ帯の1本1本が、登場するもの（見出しに名前）です。帯の中の札は、そのものがしたことで、左から右へ順に起きます。数字のボタンを押すと、その手順までに起きた札だけが濃く出て、まだ起きていない札は薄くなります。図の下の文が、その手順の説明です。「全体」では、全部の札と、図全体の説明が出ます。</p><p><b>試してほしい例</b>: 「2」と「3」を見比べてください。2 で A が仕事 1 にロックをかけ、3 で B がその仕事 1 を待たずに飛ばして仕事 2 を取ります。「5」では、ロックが無いと A と B の両方が仕事 1 を取ってしまう（赤い札）ことが出ます。本文 3.3節の <code>no-lock.ts</code> の結果（20 個のうち 18 個が2回取られた）と同じことです。</p></div></details>
   <div class="lanes">
     <div class="lane"><div class="lane-h">ワーカー A</div>
       <span class="ev c" data-s="1">claimNext: 先頭の仕事 1 を選ぶ</span>
@@ -228,6 +230,7 @@ for (const input of inputs) {
   }
 }</pre>
 <div class="sim" data-sim="te-s5-4-1"></div>
+<details class="why"><summary>なぜこの出力になるか</summary><div class="inner"><ul><li>1つ目: <code>name</code> が <code>welcome</code> なので1つ目の形で確かめ、<code>to</code> もメールアドレスの形なので通った。</li><li>2つ目: 形は選べたが、<code>to</code> の <code>alice</code> に <code>@</code> が無いので <code>invalid_format</code>。<code>path</code> が <code>[&#x27;to&#x27;]</code> なので <code>to</code> と出る。</li><li>3つ目: <code>cleanup</code> の形には <code>dryRun</code> が無く、<code>strictObject</code> なので <code>unrecognized_keys</code>。どの項目かではなく「全体」の問題なので、<code>path</code> が空。</li><li>4つ目: <code>name</code> の値がどの <code>z.literal</code> とも合わないので、形を選べず <code>invalid_union</code>。</li></ul></div></details>
 <div class="tbl"><table><tr><th>書き方</th><th>意味</th></tr><tr><td><code>z.discriminatedUnion(&#x27;name&#x27;, [...])</code></td><td>いくつかの形のどれか。<code>name</code> の値（<code>z.literal</code>）を見て、どの形で確かめるかを決める（第7部 第36章の「判別できるユニオン」の Zod 版）</td></tr><tr><td><code>z.strictObject</code></td><td>知らない項目があれば失敗にする（第5部 第25章）。<code>dryRun</code> のような書き間違いに気づける</td></tr><tr><td><code>z.email()</code>・<code>z.literal(&#x27;welcome&#x27;)</code></td><td>メールアドレスの形・決まった値</td></tr><tr><td><code>issue.path</code></td><td>どの項目が違うか（<code>[&#x27;to&#x27;]</code>）。全体の問題なら空の配列なので、<code>|| &#x27;(全体)&#x27;</code> で表示を作る</td></tr></table></div>
 <p>成功したときの <code>r.data</code> は、<code>if (r.data.name === &#x27;welcome&#x27;)</code> で絞り込むと、その中で <code>r.data.to</code> が使えます（第7部 第36章 2節）。うまく動かないときは、<a href="#f-samples-job-data-ts">samples/job-data.ts</a> と比べてください。</p>
 <h2 id="s6" data-toc="6. 決まった時刻に動かす">6. 決まった時刻に動かす</h2>
@@ -240,6 +243,7 @@ await queue.upsertJobScheduler(
 );</pre>
 <div class="tbl"><table><tr><th>書き方</th><th>意味</th></tr><tr><td><code>upsertJobScheduler(ID, いつ, 仕事のひな形)</code></td><td>あれば直し、無ければ足す。同じ ID で何度呼んでも1つのまま。だから、アプリを起動するたびに呼んでよい</td></tr><tr><td><code>every: 2000</code></td><td>2秒ごと</td></tr><tr><td><code>pattern: &#x27;0 8 * * *&#x27;</code></td><td><strong>cron</strong> の書き方。左から「分 時 日 月 曜日」。<code>*</code> は「どれでも」。これは「毎日 8 時 0 分」</td></tr><tr><td><code>tz: &#x27;Asia/Tokyo&#x27;</code></td><td>どの地域の時刻で数えるか。書かないとサーバの時刻（PaaS ではたいてい UTC）なので、日本の朝 8 時のつもりが、夕方 5 時になる</td></tr></table></div>
 <div class="sim" data-sim="te-s6-1"></div>
+<details class="why"><summary>なぜこの出力になるか</summary><div class="inner"><p><code>upsertJobScheduler</code> は ID（<code>heartbeat</code>・<code>daily-digest</code>）で探して、あれば直すので、2回動かしても2つのままです。<code>daily-digest</code> の次の時刻は、<code>tz: &#x27;Asia/Tokyo&#x27;</code> の地域で「次の 8:00」を探し、それを UTC で書いたものです（日本は UTC より 9 時間進んでいるので、8:00 − 9 時間 = 前の日の 23:00）。<code>heartbeat</code> は、今から 2 秒後です。</p></div></details>
 <p>2回登録しても、2つのままです。<code>daily-digest</code> の次は <code>23:00:00.000Z</code>（UTC）、日本時間の翌朝 8:00 です。ワーカーを動かすと、2秒ごとに <code>heartbeat</code> の仕事が来ます。</p>
 <div class="sim" data-sim="te-s6-2"></div>
 <p>確かめたら、<code>Ctrl+C</code> でワーカーを止め、<code>node samples/bull-schedule.ts --remove</code> で登録を消します。</p>
@@ -265,6 +269,7 @@ process.once(&#x27;SIGTERM&#x27;, () =&gt; void stop(&#x27;SIGTERM&#x27;));</pre
 1.6s SIGTERM を受けました。処理中の仕事を終えてから止まります
 3.6s 仕事 1 が終わりました
 3.6s 止まりました</pre>
+<details class="why"><summary>なぜこの出力になるか</summary><div class="inner"><p>0.6 秒に始めた仕事は 3 秒かかるので 3.6 秒に終わります。1.6 秒に <code>SIGTERM</code> を受けると、<code>stop</code> が <code>worker.close()</code> を呼び、新しい仕事を取るのをやめて、処理中の仕事を待ちます。仕事が終わった 3.6 秒に <code>close()</code> の Promise が解決し、接続を閉じて <code>止まりました</code> を書きました。</p></div></details>
 <p><code>SIGTERM</code> の後も、仕事が終わるまで待ってから止まりました。PaaS が <code>SIGKILL</code> を送るまでの猶予（多くは 30 秒前後。執筆時点）より長い仕事は、途中で切られます。長い仕事は、小さな仕事に分けます。</p>
 <p>途中で <code>SIGKILL</code> で殺された仕事はどうなるでしょう。BullMQ は、処理中の仕事にロック（既定で 30 秒。執筆時点）を付け、ワーカーが生きている間は延ばし続けます。ワーカーが消えてロックが切れると、ほかのワーカーが「止まった仕事」（<strong>stalled</strong>）として見つけ、もう一度処理します。執筆の環境で、ロックを 4 秒にして確かめると、殺してから約 5 秒後に、別のワーカーが同じ仕事を <code>stalled</code> として取り直しました。3節の <code>locked_until</code> と同じ考え方で、4.2節の「2回動く」の理由の1つです。</p>
 <h3 id="s7-2">7.2 どこで動かすか</h3>
@@ -311,10 +316,26 @@ services:
 <p><a href="#f-exercises-backoff-ts">backoff.ts</a> に、2つの関数を書いてください（本文 4.1節）。</p>
 <p><strong><code>retryDelay(attempt, { baseMs, maxMs, random })</code></strong>: <code>attempt</code> 回目（1 から数える）の失敗の後に、何ミリ秒待つかを返します。</p>
 <ul><li>上限 = <code>baseMs × 2^(attempt - 1)</code>。ただし <code>maxMs</code> を超えない</li><li>待ち時間 = 上限 × <code>random()</code> を切り捨てたもの（0 から上限の間のどこか。本文の「ジッター」）</li><li><code>attempt</code> が 1 以上の整数でなければ、<code>attempt</code> を含む文で例外</li></ul>
+<p><code>retryDelay</code> の例（<code>baseMs: 1000</code>、<code>maxMs: 30000</code>）:</p>
+<div class="tbl"><table><tr><th><code>attempt</code></th><th>上限</th><th><code>random()</code></th><th>戻り値</th></tr><tr><td><code>1</code></td><td>1000</td><td><code>0.5</code></td><td><code>500</code></td></tr><tr><td><code>2</code></td><td>2000</td><td><code>0.5</code></td><td><code>1000</code></td></tr><tr><td><code>3</code></td><td>4000</td><td><code>0.999</code></td><td><code>3996</code></td></tr><tr><td><code>5</code></td><td>16000</td><td><code>0.5</code></td><td><code>8000</code></td></tr><tr><td><code>6</code></td><td>30000（32000 は上限を超える）</td><td><code>0.5</code></td><td><code>15000</code></td></tr><tr><td><code>0</code></td><td>—</td><td>—</td><td>例外 <code>attempt は 1 以上の整数です: 0</code></td></tr></table></div>
 <p><strong><code>isRetryable(err)</code></strong>: 再試行してよい失敗なら <code>true</code> を返します。上から順に調べます。</p>
 <div class="tbl"><table><tr><th>失敗</th><th>結果</th></tr><tr><td><code>PermanentError</code>（同じファイルにあるクラス）のインスタンス</td><td><code>false</code></td></tr><tr><td>オブジェクトでない（文字列など）</td><td><code>true</code></td></tr><tr><td><code>name</code> が <code>&#x27;TimeoutError&#x27;</code>（<code>AbortSignal.timeout</code> の時間切れ）</td><td><code>true</code></td></tr><tr><td><code>code</code> が <code>&#x27;ECONNREFUSED&#x27;</code>・<code>&#x27;ECONNRESET&#x27;</code>・<code>&#x27;ETIMEDOUT&#x27;</code>・<code>&#x27;EAI_AGAIN&#x27;</code> のどれか</td><td><code>true</code></td></tr><tr><td><code>status</code>（HTTP の状態）が数</td><td>429 か 500 以上なら <code>true</code>、ほかは <code>false</code></td></tr><tr><td><code>responseCode</code>（SMTP の応答。第10部 第53章）が数</td><td>500 未満（4xx の「後でもう一度」）なら <code>true</code>、5xx なら <code>false</code></td></tr><tr><td>それ以外（分からない失敗）</td><td><code>true</code>（回数の上限で止まる）</td></tr></table></div>
+<p><code>isRetryable</code> の例:</p>
+<div class="tbl"><table><tr><th>引数</th><th>戻り値</th><th>どの行に当たるか</th></tr><tr><td><code>new PermanentError(&#x27;x&#x27;)</code></td><td><code>false</code></td><td>1行目</td></tr><tr><td><code>&#x27;oops&#x27;</code></td><td><code>true</code></td><td>2行目</td></tr><tr><td><code>{ code: &#x27;ECONNREFUSED&#x27; }</code></td><td><code>true</code></td><td>4行目</td></tr><tr><td><code>{ code: &#x27;ENOENT&#x27; }</code></td><td><code>true</code></td><td>4行目に無い code なので、最後の行</td></tr><tr><td><code>{ status: 404 }</code> / <code>{ status: 429 }</code> / <code>{ status: 503 }</code></td><td><code>false</code> / <code>true</code> / <code>true</code></td><td>5行目</td></tr><tr><td><code>{ responseCode: 451 }</code> / <code>{ responseCode: 550 }</code></td><td><code>true</code> / <code>false</code></td><td>6行目</td></tr><tr><td><code>new Error(&#x27;x&#x27;)</code></td><td><code>true</code></td><td>最後の行</td></tr></table></div>
 <pre class="code sh">$ node --test backoff.test.ts       # 書く前は 8 個が失敗</pre>
-<details class="hint"><summary>ヒント</summary><div class="inner"><p><code>2 ** n</code> で 2 の n 乗です。<code>err</code> は <code>unknown</code> なので、<code>typeof err === &#x27;object&#x27; &amp;&amp; err !== null</code> で絞り込んでから、<code>&#x27;code&#x27; in err &amp;&amp; typeof err.code === &#x27;string&#x27;</code> のように1つずつ確かめます（第7部 第36章）。</p></div></details>
+<details class="hint"><summary>ヒント1（使うもの）</summary><div class="inner"><p><code>2 ** n</code>（2 の n 乗）、<code>Math.min</code>・<code>Math.floor</code>、<code>Number.isInteger</code>。<code>unknown</code> の絞り込みは <code>typeof err === &#x27;object&#x27; &amp;&amp; err !== null</code> と <code>&#x27;code&#x27; in err</code>（第7部 第36章）。</p></div></details>
+<details class="hint"><summary>ヒント2（手順）</summary><div class="inner"><ol><li><code>retryDelay</code>: <code>attempt</code> を確かめる → <code>cap = Math.min(maxMs, baseMs * 2 ** (attempt - 1))</code> → <code>Math.floor(cap * random())</code></li><li><code>isRetryable</code>: 表の上から順に <code>if</code> を書き、当たったらすぐ <code>return</code></li><li><code>code</code> は「文字列か」も確かめてから <code>includes</code> で4つのどれかを調べる。<code>status</code>・<code>responseCode</code> は「数か」を確かめる</li><li>どれにも当たらなければ <code>return true</code></li></ol></div></details>
+<details class="hint"><summary>ヒント3（骨組み）</summary><div class="inner"><pre class="code js" data-cap="TypeScript">const TEMPORARY_CODES = [&#x27;ECONNREFUSED&#x27;, &#x27;ECONNRESET&#x27;, &#x27;ETIMEDOUT&#x27;, &#x27;EAI_AGAIN&#x27;];
+
+export function isRetryable(err: unknown): boolean {
+  if (err instanceof PermanentError) return /* ? */;
+  if (typeof err !== &#x27;object&#x27; || err === null) return true;
+  if (&#x27;name&#x27; in err &amp;&amp; err.name === &#x27;TimeoutError&#x27;) return true;
+  if (&#x27;code&#x27; in err &amp;&amp; typeof err.code === &#x27;string&#x27; &amp;&amp; /* ? */) return true;
+  if (&#x27;status&#x27; in err &amp;&amp; typeof err.status === &#x27;number&#x27;) return /* ? */;
+  if (&#x27;responseCode&#x27; in err &amp;&amp; typeof err.responseCode === &#x27;number&#x27;) return /* ? */;
+  return true;
+}</pre></div></details>
 <details class="ans"><summary>解答を見る</summary><div class="inner">
 <pre class="code js" data-cap="TypeScript">const cap = Math.min(options.maxMs, options.baseMs * 2 ** (attempt - 1));
 return Math.floor(cap * options.random());</pre>
@@ -366,8 +387,21 @@ export function isRetryable(err: unknown): boolean {
 <p><a href="#f-exercises-job-schema-ts">job-schema.ts</a> の <code>JobSchema</code> を、3種類の仕事の <code>z.discriminatedUnion(&#x27;name&#x27;, …)</code> にし（本文 5.4節）、<code>parseJob(name, data)</code> を書いてください。</p>
 <div class="tbl"><table><tr><th><code>name</code></th><th>項目</th></tr><tr><td><code>&#x27;send-mail&#x27;</code></td><td><code>to</code>（メールアドレス）、<code>subject</code>（1〜200 文字）、<code>text</code>（1 文字以上）</td></tr><tr><td><code>&#x27;delete-file&#x27;</code></td><td><code>key</code>（<code>files/</code> で始まる文字列。<code>z.string().startsWith(&#x27;files/&#x27;)</code>）</td></tr><tr><td><code>&#x27;daily-digest&#x27;</code></td><td><code>day</code>（<code>YYYY-MM-DD</code>。<code>z.iso.date()</code>。第5部 第25章）</td></tr></table></div>
 <ul><li>知らない項目があれば失敗（<code>z.strictObject</code>）</li><li><code>parseJob</code> は、<code>data</code> に <code>name</code> を足したオブジェクトを <code>safeParse</code> し、成功なら <code>{ ok: true, job }</code>、失敗なら <code>{ ok: false, error }</code> を返す。<code>error</code> は「最初の問題の項目の名前: メッセージ」（<code>to: Invalid email address</code> など）。名前は Zod の <code>issue.path</code> を <code>.</code> でつないだもの（知らない <code>name</code> なら <code>name</code>）。<code>path</code> が空（知らない項目があるなど）なら <code>(全体)</code></li><li><code>data</code> がオブジェクトでなくても（<code>null</code>・文字列・<code>undefined</code>）例外にせず、<code>ok: false</code> を返す</li></ul>
+<p><code>parseJob</code> の例:</p>
+<div class="tbl"><table><tr><th>呼び方</th><th>戻り値</th></tr><tr><td><code>parseJob(&#x27;send-mail&#x27;, { to: &#x27;alice@example.com&#x27;, subject: &#x27;やあ&#x27;, text: &#x27;本文&#x27; })</code></td><td><code>{ ok: true, job: { name: &#x27;send-mail&#x27;, to: &#x27;alice@example.com&#x27;, subject: &#x27;やあ&#x27;, text: &#x27;本文&#x27; } }</code></td></tr><tr><td><code>parseJob(&#x27;send-mail&#x27;, { to: &#x27;alice&#x27;, subject: &#x27;やあ&#x27;, text: &#x27;本文&#x27; })</code></td><td><code>{ ok: false, error: &#x27;to: Invalid email address&#x27; }</code></td></tr><tr><td><code>parseJob(&#x27;delete-file&#x27;, { key: &#x27;tmp/a.png&#x27; })</code></td><td><code>{ ok: false, error: &#x27;key: Invalid string: must start with &quot;files/&quot;&#x27; }</code></td></tr><tr><td><code>parseJob(&#x27;daily-digest&#x27;, { day: &#x27;2026-11-18&#x27;, extra: 1 })</code></td><td><code>{ ok: false, error: &#x27;(全体): Unrecognized key: &quot;extra&quot;&#x27; }</code></td></tr><tr><td><code>parseJob(&#x27;resize&#x27;, { key: &#x27;files/a&#x27; })</code></td><td><code>{ ok: false, error: &quot;name: Invalid discriminator value. Expected &#x27;send-mail&#x27; | &#x27;delete-file&#x27; | &#x27;daily-digest&#x27;&quot; }</code></td></tr><tr><td><code>parseJob(&#x27;daily-digest&#x27;, null)</code></td><td><code>{ ok: false, error: &#x27;day: Invalid input: expected string, received undefined&#x27; }</code></td></tr></table></div>
+<p>メッセージの英語は Zod 4.6.7 のものです（テストは、項目の名前の部分だけを確かめます）。</p>
 <pre class="code sh">$ node --test job-schema.test.ts    # 書く前は 7 個が失敗</pre>
-<details class="hint"><summary>ヒント</summary><div class="inner"><p>オブジェクトに項目を足すのは <code>{ ...data, name }</code> です。<code>data</code> がオブジェクトでないときは <code>{ name }</code> だけを確かめれば、項目が足りずに失敗します。</p></div></details>
+<details class="hint"><summary>ヒント1（使うもの）</summary><div class="inner"><p><code>z.discriminatedUnion(&#x27;name&#x27;, [...])</code>・<code>z.strictObject</code>・<code>z.literal</code>・<code>z.email()</code>・<code>z.iso.date()</code>（本文 5.4節）、<code>safeParse</code> の <code>r.success</code>・<code>r.data</code>・<code>r.error.issues[0]</code>（<code>path</code> と <code>message</code>）。</p></div></details>
+<details class="hint"><summary>ヒント2（手順）</summary><div class="inner"><ol><li>3つの <code>z.strictObject({ name: z.literal(&#x27;…&#x27;), … })</code> を配列にして <code>discriminatedUnion</code> に渡す</li><li><code>parseJob</code>: <code>data</code> がオブジェクトなら <code>{ ...data, name }</code>、違えば <code>{ name }</code> を作る</li><li><code>JobSchema.safeParse(input)</code>。成功なら <code>{ ok: true, job: r.data }</code></li><li>失敗なら最初の issue を取り、<code>path.join(&#x27;.&#x27;)</code> が空文字なら <code>&#x27;(全体)&#x27;</code> にして、<code>`${where}: ${message}`</code></li></ol></div></details>
+<details class="hint"><summary>ヒント3（骨組み）</summary><div class="inner"><pre class="code js" data-cap="TypeScript">export function parseJob(name: string, data: unknown) {
+  const input = typeof data === &#x27;object&#x27; &amp;&amp; data !== null ? /* ? */ : { name };
+  const r = JobSchema.safeParse(input);
+  if (r.success) return { ok: true, job: r.data } as const;
+  const issue = r.error.issues[0];
+  const where = issue?.path.join(&#x27;.&#x27;) || /* ? */;
+  return { ok: false, error: `${where}: ${issue?.message ?? &#x27;形が違います&#x27;}` } as const;
+}</pre></div></details>
+<p>（<code>as const</code> の代わりに、戻り値の型をひな形のとおり書いてもかまいません。）</p>
 <details class="ans"><summary>解答を見る</summary><div class="inner">
 <pre class="code js" data-cap="TypeScript">export const JobSchema = z.discriminatedUnion(&#x27;name&#x27;, [
   z.strictObject({ name: z.literal(&#x27;send-mail&#x27;), to: z.email(), subject: z.string().min(1).max(200), text: z.string().min(1) }),
@@ -419,8 +453,23 @@ export function parseJob(name: string, data: unknown): { ok: true; job: JobData 
 <p><a href="#f-exercises-next-run-ts">next-run.ts</a> に、2つの関数を書いてください（本文 6節の <code>tz</code> を、自分で計算します）。</p>
 <ul><li><code>nextDailyRun(now, { hour, minute, utcOffsetMinutes })</code>: <code>now</code> より後（同じ時刻はふくまない）で、いちばん近い「その地域の <code>hour:minute</code>」を <code>Date</code> で返す。<code>utcOffsetMinutes</code> は UTC からのずれ（分。日本は <code>540</code>、UTC-5 は <code>-300</code>）</li><li><code>localDay(time, utcOffsetMinutes)</code>: その時刻が、その地域で何日か（<code>YYYY-MM-DD</code>）</li><li><code>hour</code> が 0〜23 の整数でなければ <code>hour</code> を含む文で、<code>minute</code> が 0〜59 の整数でなければ <code>minute</code> を含む文で例外</li></ul>
 <pre class="code sh">$ node --test next-run.test.ts      # 書く前は 7 個が失敗</pre>
-<p>テストの例: 2026-11-18 07:30（日本時間）= <code>2026-11-17T22:30:00Z</code> のとき、次の 8:00 は <code>2026-11-17T23:00:00.000Z</code> です。</p>
-<details class="hint"><summary>ヒント</summary><div class="inner"><p><code>getTime()</code> にずれ（ミリ秒）を足すと、「その地域の時刻を、UTC のふりをした数」になります。それを 1 日（<code>24 * 60 * 60_000</code>）で割って切り捨てて掛け直すと、その地域の 0:00 になります。最後にずれを引いて戻します。<code>localDay</code> は、ずれを足した <code>Date</code> の <code>toISOString()</code> の先頭 10 文字です（第8部 第46章でも日付を <code>Date.UTC</code> で数えました）。</p></div></details>
+<p>例（<code>{ hour: 8, minute: 0, utcOffsetMinutes: 540 }</code>。日本の 8:00 は UTC の前の日の 23:00）:</p>
+<div class="tbl"><table><tr><th><code>now</code></th><th>日本時間では</th><th><code>nextDailyRun</code> の戻り値</th><th><code>localDay(now, 540)</code></th></tr><tr><td><code>2026-11-17T22:30:00Z</code></td><td>11/18 07:30</td><td><code>2026-11-17T23:00:00.000Z</code>（その日の 8:00）</td><td><code>&#x27;2026-11-18&#x27;</code></td></tr><tr><td><code>2026-11-17T23:00:00Z</code></td><td>11/18 08:00 ちょうど</td><td><code>2026-11-18T23:00:00.000Z</code>（同じ時刻はふくまないので次の日）</td><td><code>&#x27;2026-11-18&#x27;</code></td></tr><tr><td><code>2026-11-17T14:59:00Z</code></td><td>11/17 23:59</td><td><code>2026-11-17T23:00:00.000Z</code>（11/18 の 8:00）</td><td><code>&#x27;2026-11-17&#x27;</code></td></tr></table></div>
+<p>UTC-5（<code>utcOffsetMinutes: -300</code>）で <code>now</code> が <code>2026-11-18T12:00:00Z</code>（その地域の 7:00）なら、次の 8:00 は <code>2026-11-18T13:00:00.000Z</code> です。<code>hour: 24</code> は例外 <code>hour は 0〜23 です: 24</code> です。</p>
+<details class="hint"><summary>ヒント1（使うもの）</summary><div class="inner"><p><code>date.getTime()</code>（1970 年からのミリ秒）、<code>Math.floor</code>、<code>new Date(ミリ秒)</code>、<code>toISOString().slice(0, 10)</code>（第8部 第46章）。</p></div></details>
+<details class="hint"><summary>ヒント2（手順）</summary><div class="inner"><ol><li><code>hour</code>・<code>minute</code> を確かめる</li><li><code>local = now.getTime() + utcOffsetMinutes * 60_000</code>（その地域の時刻を、UTC のふりをした数）</li><li><code>startOfDay = Math.floor(local / DAY) * DAY</code>（その地域の今日の 0:00）</li><li><code>run = startOfDay + (hour * 60 + minute) * 60_000</code>。<code>run &lt;= local</code> なら1日足す</li><li>ずれを引いて <code>new Date(run - offset)</code> を返す</li><li><code>localDay</code> は、ずれを足した <code>Date</code> の <code>toISOString()</code> の先頭 10 文字</li></ol></div></details>
+<details class="hint"><summary>ヒント3（骨組み）</summary><div class="inner"><pre class="code js" data-cap="TypeScript">const MINUTE = 60_000;
+const DAY = 24 * 60 * MINUTE;
+
+export function nextDailyRun(now: Date, at: DailyAt): Date {
+  // hour・minute を確かめる
+  const offset = at.utcOffsetMinutes * MINUTE;
+  const local = now.getTime() + offset;
+  const startOfDay = /* ? */;
+  let run = startOfDay + (at.hour * 60 + at.minute) * MINUTE;
+  if (/* ? */) run += DAY;
+  return new Date(/* ? */);
+}</pre></div></details>
 <details class="ans"><summary>解答を見る</summary><div class="inner">
 <pre class="code js" data-cap="TypeScript">const offset = at.utcOffsetMinutes * MINUTE;
 const local = now.getTime() + offset;              // その地域の時刻を「UTC のふり」に
@@ -488,7 +537,21 @@ export function localDay(time: Date, utcOffsetMinutes: number): string {
 <p><a href="#f-exercises-pg-jobs-ts">pg-jobs.ts</a> に、<code>createPgJobs(pool, schema)</code> を書いてください。本文 3.1節の <code>pg-queue.ts</code> を、<code>schema</code> の中の <code>jobs</code> の表を使うように変え、失敗の扱いを足します（コピーしてから直すと楽です）。</p>
 <ul><li><code>schema</code> が <code>/^[a-z_][a-z0-9_]*$/</code> に合わなければ、<code>schema</code> を含む文で例外（表の名前はプレースホルダにできないので、決まった形だけを SQL に埋め込む。第6部 第31章）</li><li><code>setup()</code>: 表を作る（<code>CREATE TABLE IF NOT EXISTS</code>。2回呼んでも失敗しない）。本文の列に、<code>max_attempts</code>（既定 5）と <code>dead_at</code>（あきらめた時刻）を足す</li><li><code>enqueue(kind, payload, { maxAttempts })</code>: 入れて、<code>id</code> を返す（<code>bigserial</code> の <code>id</code> は、pg では文字列になる。第6部 第32章）</li><li><code>claimNext(lockSeconds)</code>: 本文と同じ（<code>FOR UPDATE SKIP LOCKED</code>、<code>attempts</code> を 1 増やす、ロックの期限が切れたものも取る）。ただし、あきらめた仕事は取らない。戻り値は <code>{ id, kind, payload, attempts }</code> か <code>undefined</code></li><li><code>complete(id)</code>: 終わったと書く</li><li><code>fail(job, error, delayMs)</code>: <code>last_error</code> を書き、ロックを外す。<code>attempts</code> が <code>max_attempts</code> より少なければ、<code>run_at</code> を <code>delayMs</code> 後にして <code>&#x27;retry&#x27;</code>。そうでなければ <code>dead_at</code> を書いて <code>&#x27;dead&#x27;</code></li><li><code>listDead()</code>: あきらめた仕事を、新しいものから <code>{ id, kind, attempts, lastError }</code> の配列で</li></ul>
 <pre class="code sh">$ node --test pg-jobs.test.ts       # 書く前は 7 個が失敗</pre>
-<details class="hint"><summary>ヒント</summary><div class="inner"><p><code>fail</code> は、1つの <code>UPDATE</code> の中で <code>CASE WHEN attempts &lt; max_attempts THEN … ELSE … END</code> を使うと、「回数を見て決める」と「書く」を同時にできます。<code>RETURNING dead_at IS NOT NULL AS dead</code> で、どちらになったかが返ります。<code>delayMs</code> は秒にして <code>make_interval(secs =&gt; $3)</code> に渡します。列の名前 <code>last_error</code> を <code>lastError</code> で返すには、<code>SELECT last_error AS &quot;lastError&quot;</code> と書きます。</p></div></details>
+<details class="hint"><summary>ヒント1（使うもの）</summary><div class="inner"><p>本文 3.1節の <code>pg-queue.ts</code>（<code>CREATE TABLE</code>・<code>FOR UPDATE SKIP LOCKED</code> の <code>claimNext</code>）、SQL の <code>CASE WHEN … THEN … ELSE … END</code>・<code>make_interval(secs =&gt; $3)</code>・<code>RETURNING</code>・<code>AS &quot;lastError&quot;</code>。</p></div></details>
+<details class="hint"><summary>ヒント2（手順）</summary><div class="inner"><ol><li><code>schema</code> を正規表現で確かめ、表の名前 <code>`${schema}.jobs`</code> を作る</li><li><code>setup</code>: 本文の <code>CREATE TABLE</code> に <code>max_attempts integer NOT NULL DEFAULT 5</code> と <code>dead_at timestamptz</code> を足す</li><li><code>claimNext</code>: 本文の <code>WHERE</code> に <code>AND dead_at IS NULL</code> を足す</li><li><code>fail</code>: 1つの <code>UPDATE</code> で <code>last_error</code>・<code>locked_until = NULL</code> と、<code>run_at</code>・<code>dead_at</code> を <code>CASE</code> で決める。<code>RETURNING dead_at IS NOT NULL AS dead</code> を見て <code>&#x27;dead&#x27;</code> か <code>&#x27;retry&#x27;</code></li><li><code>listDead</code>: <code>WHERE dead_at IS NOT NULL ORDER BY dead_at DESC, id DESC</code></li></ol></div></details>
+<details class="hint"><summary>ヒント3（骨組み）</summary><div class="inner"><pre class="code js" data-cap="TypeScript">async fail(job, error, delayMs) {
+  const { rows } = await pool.query&lt;{ dead: boolean }&gt;(
+    `UPDATE ${t}
+        SET last_error = $2,
+            locked_until = NULL,
+            run_at  = CASE WHEN attempts &lt; max_attempts THEN /* ? */ ELSE run_at END,
+            dead_at = CASE WHEN attempts &lt; max_attempts THEN NULL ELSE /* ? */ END
+      WHERE id = $1
+      RETURNING dead_at IS NOT NULL AS dead`,
+    [job.id, error, /* ? 秒にする */],
+  );
+  return rows[0]?.dead ? &#x27;dead&#x27; : &#x27;retry&#x27;;
+},</pre></div></details>
 <details class="ans"><summary>解答を見る</summary><div class="inner">
 <pre class="code sql" data-cap="SQL">UPDATE jobs
    SET last_error = $2,
@@ -602,7 +665,28 @@ export function createPgJobs(pool: pg.Pool, schema: string): PgJobs {
 <ul><li><code>job.data</code> を Zod で確かめる（<code>to</code> はメールアドレス、<code>subject</code> は 1 文字以上、<code>text</code> は文字列、知らない項目は失敗）。違えば <strong><code>UnrecoverableError</code></strong> を投げる（再試行しても直らないので）</li><li>キーは <code>`mail:${job.id}`</code>。<code>await sent.has(key)</code> が <code>true</code> なら、送らずに次へ（戻り値 <code>&#x27;skipped&#x27;</code>）</li><li>送っていなければ <code>mailer.send(データ)</code> で送り、<strong>すぐに</strong> <code>sent.add(key)</code> で覚える（戻り値 <code>&#x27;sent&#x27;</code>）</li><li><code>mailer.send</code> の失敗の <code>responseCode</code> が 500 以上（SMTP の 5xx、宛先が無いなど）なら <code>UnrecoverableError</code> を投げる。ほかの失敗は、そのまま投げる（BullMQ が再試行する）</li><li>最後に、<code>afterSend</code> があれば <code>await afterSend(to)</code> を呼ぶ（送ったときも、送らなかったときも）</li></ul>
 <pre class="code sh">$ node --test mail-processor.test.ts   # 書く前は 5 個が失敗</pre>
 <p>テストは、本物の列に仕事を入れて（<code>attempts: 3</code>、待ち時間 50 ミリ秒）、終わるのを待ちます。<code>afterSend</code> が1回目だけ失敗するテストでは、2回目の実行で <code>&#x27;skipped&#x27;</code> になり、メールは1通だけになるはずです。</p>
-<details class="hint"><summary>ヒント</summary><div class="inner"><p><code>UnrecoverableError</code> は <code>import { UnrecoverableError } from &#x27;bullmq&#x27;</code>（ひな形にある）で、<code>new UnrecoverableError(&#x27;理由&#x27;)</code> のように投げます。</p></div></details>
+<details class="hint"><summary>ヒント1（使うもの）</summary><div class="inner"><p><code>UnrecoverableError</code>（<code>import { UnrecoverableError } from &#x27;bullmq&#x27;</code>、本文 5.3節）、<code>z.strictObject</code>・<code>safeParse</code>、<code>sent.has</code>・<code>sent.add</code>（本文 4.2節「2回動いても困らない仕事」）。</p></div></details>
+<details class="hint"><summary>ヒント2（手順）</summary><div class="inner"><ol><li><code>job.data</code> を <code>safeParse</code>。失敗なら <code>throw new UnrecoverableError(&#x27;…&#x27;)</code></li><li><code>key = `mail:${job.id}`</code>、<code>result</code> を <code>&#x27;skipped&#x27;</code> で始める</li><li><code>await sent.has(key)</code> が <code>false</code> なら、<code>try</code> で <code>mailer.send</code> → 失敗の <code>responseCode</code> が 500 以上なら <code>UnrecoverableError</code>、ほかはそのまま <code>throw err</code></li><li>送れたら、すぐ <code>await sent.add(key)</code>、<code>result = &#x27;sent&#x27;</code></li><li><code>await options.afterSend?.(to)</code> → <code>return result</code></li></ol></div></details>
+<details class="hint"><summary>ヒント3（骨組み）</summary><div class="inner"><pre class="code js" data-cap="TypeScript">return async (job) =&gt; {
+  const parsed = MailData.safeParse(job.data);
+  if (!parsed.success) throw new UnrecoverableError(&#x27;データの形が違います&#x27;);
+  const key = `mail:${job.id ?? &#x27;&#x27;}`;
+  let result: &#x27;sent&#x27; | &#x27;skipped&#x27; = &#x27;skipped&#x27;;
+  if (!(await options.sent.has(key))) {
+    try {
+      await options.mailer.send(parsed.data);
+    } catch (err) {
+      if (typeof err === &#x27;object&#x27; &amp;&amp; err !== null &amp;&amp; &#x27;responseCode&#x27; in err &amp;&amp; /* ? */) {
+        throw new UnrecoverableError(&#x27;送れません&#x27;);
+      }
+      throw err;
+    }
+    /* ? 覚える */
+    result = &#x27;sent&#x27;;
+  }
+  /* ? afterSend */
+  return result;
+};</pre></div></details>
 <details class="ans"><summary>解答を見る</summary><div class="inner">
 <pre class="code js" data-cap="TypeScript">const key = `mail:${job.id ?? &#x27;&#x27;}`;
 let result: &#x27;sent&#x27; | &#x27;skipped&#x27; = &#x27;skipped&#x27;;
@@ -677,7 +761,36 @@ export function createMailProcessor(options: ProcessorOptions): (job: MailJob) =
 <p><a href="#f-exercises-run-worker-ts">run-worker.ts</a> に、<code>runWorker({ claim, handle, complete, fail, idleMs, signal })</code> を書いてください。本文 3.2節の <code>pg-worker.ts</code> のループを、データベースから切り離して、部品を受け取る形にしたものです。</p>
 <ul><li><code>signal.aborted</code> になるまで、<code>claim()</code> → <code>handle(job)</code> → <code>complete(job)</code> を繰り返す</li><li><code>handle</code> か <code>complete</code> が失敗したら、<code>fail(job, err)</code> を呼んで、次の仕事へ進む</li><li><code>claim()</code> が <code>undefined</code>（仕事が無い）なら、<code>idleMs</code> 待ってから聞き直す。<strong>待っている間に <code>signal</code> が abort されたら、すぐ止まる</strong></li><li><code>claim()</code> そのものが失敗したら（データベースが止まった）、<code>idleMs</code> 待って続ける（ループを止めない）</li><li>処理中に止める合図が来ても、その仕事は最後まで終える。次は取らない</li><li>初めから abort されていたら、何も取らない</li><li>止まったら、<code>{ completed, failed }</code>（成功と失敗の数）を返す</li></ul>
 <pre class="code sh">$ node --test run-worker.test.ts    # 書く前は 6 個が失敗</pre>
-<details class="hint"><summary>ヒント</summary><div class="inner"><p>待つのは、第3部 第12章の <code>node:timers/promises</code> の <code>setTimeout(ms, undefined, { signal })</code> です。abort されると例外（<code>AbortError</code>）で終わるので、<code>try</code> / <code>catch</code> で受け止めて、ループの条件（<code>while (!signal.aborted)</code>）で止めます。</p></div></details>
+<details class="hint"><summary>ヒント1（使うもの）</summary><div class="inner"><p><code>import { setTimeout as sleep } from &#x27;node:timers/promises&#x27;</code> の <code>sleep(ms, undefined, { signal })</code>（第3部 第12章。abort されると <code>AbortError</code> で終わる）、<code>signal.aborted</code>、<code>try</code> / <code>catch</code>。</p></div></details>
+<details class="hint"><summary>ヒント2（手順）</summary><div class="inner"><ol><li>「abort されても例外にしない待ち」<code>idle(ms, signal)</code> を作る（<code>try { await sleep(…) } catch {}</code>）</li><li><code>while (!signal.aborted)</code> のループ</li><li><code>claim()</code> を <code>try</code> で呼ぶ。失敗したら <code>idle</code> して <code>continue</code></li><li><code>undefined</code> なら <code>idle</code> して <code>continue</code></li><li><code>try { handle → complete → completed += 1 } catch (err) { fail → failed += 1 }</code></li><li>ループを抜けたら <code>{ completed, failed }</code> を返す</li></ol></div></details>
+<details class="hint"><summary>ヒント3（骨組み）</summary><div class="inner"><pre class="code js" data-cap="TypeScript">async function idle(ms: number, signal: AbortSignal): Promise&lt;void&gt; {
+  try {
+    await sleep(ms, undefined, { signal });
+  } catch {
+    // abort された。ループの条件で止まる
+  }
+}
+
+export async function runWorker&lt;J&gt;(deps: WorkerDeps&lt;J&gt;): Promise&lt;WorkerStats&gt; {
+  const stats = { completed: 0, failed: 0 };
+  while (/* ? */) {
+    let job: J | undefined;
+    try {
+      job = await deps.claim();
+    } catch {
+      await idle(deps.idleMs, deps.signal);
+      continue;
+    }
+    if (job === undefined) { /* ? */ }
+    try {
+      /* ? handle と complete */
+      stats.completed += 1;
+    } catch (err) {
+      /* ? */
+    }
+  }
+  return stats;
+}</pre></div></details>
 <details class="ans"><summary>解答を見る</summary><div class="inner">
 <pre class="code js" data-cap="TypeScript">while (!deps.signal.aborted) {
   let job: J | undefined;
@@ -770,7 +883,32 @@ CREATE TABLE digest_log (user_id bigint NOT NULL, day date NOT NULL, sent_at tim
                          PRIMARY KEY (user_id, day));</pre>
 <ul><li>期限（<code>due_date</code>）が <code>day</code> で、<code>status</code> が <code>&#x27;done&#x27;</code> でないタスクを持つ人ごとに、1通送る（人は ID の順）</li><li>件名は <code>今日が期限のタスク（N 件）</code>、本文は題名を1行ずつ <code>- 題名\n</code>（タスクの ID の順）</li><li><strong>同じ日に2回動いても、2つのワーカーが同時に動いても、1人1日1通</strong>。送る前に <code>digest_log</code> に <code>(user_id, day)</code> を入れ、入れられたときだけ送る。もう行があれば送らない（<code>skipped</code>）</li><li>送るのに失敗したら、<code>digest_log</code> のその行を消して、次に動いたときに送れるようにする（<code>failed</code>）。ほかの人には送り続ける</li><li>戻り値は <code>{ sent, skipped, failed }</code></li><li><code>schema</code> は問題5と同じく、決まった形だけを受け付ける</li></ul>
 <pre class="code sh">$ node --test daily-digest.test.ts  # 書く前は 6 個が失敗</pre>
-<details class="hint"><summary>ヒント</summary><div class="inner"><ul><li>人ごとの題名の配列は、<code>array_agg(t.title ORDER BY t.id)</code> と <code>GROUP BY u.id, u.email</code> で、1つの SQL で集められます（第6部 第30章の <code>GROUP BY</code>）。</li><li>「入れられたら」は、<code>INSERT … ON CONFLICT DO NOTHING RETURNING user_id</code> の <code>rowCount</code> が 1 かどうかで分かります（第6部 成果物の冪等キーと同じ形）。2つのワーカーが同時に入れようとしても、主キーがあるので、片方だけが入れられます。</li></ul></div></details>
+<details class="hint"><summary>ヒント1（使うもの）</summary><div class="inner"><p><code>array_agg(t.title ORDER BY t.id)</code> と <code>GROUP BY u.id, u.email</code>（第6部 第30章）、<code>INSERT … ON CONFLICT DO NOTHING RETURNING user_id</code> の <code>rowCount</code>（第6部 成果物の冪等キーと同じ形。主キーがあるので、2つのワーカーが同時に入れても片方だけが入る）、<code>DELETE</code>。</p></div></details>
+<details class="hint"><summary>ヒント2（手順）</summary><div class="inner"><ol><li><code>schema</code> を確かめる</li><li>1つの <code>SELECT</code> で、人ごとに <code>user_id</code>・<code>email</code>・<code>titles</code>（配列）を、人の ID の順に取る</li><li>人ごとに: <code>digest_log</code> に <code>INSERT … ON CONFLICT DO NOTHING RETURNING user_id</code>。<code>rowCount === 0</code> なら <code>skipped += 1</code> して次へ</li><li><code>try</code> で <code>mailer.send</code>（件名に <code>titles.length</code>、本文は <code>titles.map((t) =&gt; `- ${t}\n`).join(&#x27;&#x27;)</code>）→ <code>sent += 1</code></li><li><code>catch</code> で <code>digest_log</code> のその行を <code>DELETE</code> → <code>failed += 1</code></li></ol></div></details>
+<details class="hint"><summary>ヒント3（骨組み）</summary><div class="inner"><pre class="code js" data-cap="TypeScript">const { rows } = await pool.query&lt;{ user_id: string; email: string; titles: string[] }&gt;(
+  `SELECT u.id AS user_id, u.email, /* ? */ AS titles
+     FROM ${schema}.tasks t JOIN ${schema}.users u ON u.id = t.owner_id
+    WHERE t.due_date = $1 AND t.status &lt;&gt; &#x27;done&#x27;
+    GROUP BY /* ? */
+    ORDER BY u.id`,
+  [day],
+);
+const result = { sent: 0, skipped: 0, failed: 0 };
+for (const r of rows) {
+  const claim = await pool.query(
+    `INSERT INTO ${schema}.digest_log (user_id, day) VALUES ($1, $2) /* ? */`,
+    [r.user_id, day],
+  );
+  if (claim.rowCount === 0) { /* ? */ }
+  try {
+    await mailer.send({ to: r.email, subject: `今日が期限のタスク（${r.titles.length} 件）`, text: /* ? */ });
+    result.sent += 1;
+  } catch {
+    /* ? 行を消す */
+    result.failed += 1;
+  }
+}
+return result;</pre></div></details>
 <details class="ans"><summary>解答を見る</summary><div class="inner">
 <pre class="code js" data-cap="TypeScript">const claim = await pool.query(
   `INSERT INTO ${schema}.digest_log (user_id, day) VALUES ($1, $2) ON CONFLICT DO NOTHING RETURNING user_id`,

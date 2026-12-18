@@ -39,11 +39,33 @@
 
 - 30・180・21:00 は書かずに、`RULES`（[domain/booking-rules.ts](domain/booking-rules.ts)）の数を使う
 
+もう少しの例: 20:30（`1230`）→ `[30]`（21:00 までなので）。`lengthsFrom` は、30 分から 30 分ずつ増やし、「3 時間以内」と「終わりが 21:00 以内」の両方に合う間だけ足します。
+
 ```sh
 $ node --test lengths.test.ts          # 書く前は 3 個が失敗
 ```
 
-ヒント: 終わりの時刻は `hhmm(startMinutes + minutes)` です。`lengthLabel` は「時間が 0」「分が 0」で分けます（第67章 練習問題3と同じ考え方）。
+ヒント1（使うもの）: `RULES` の `minMinutes`・`maxMinutes`・`slotMinutes`・`closeMinutes`、`hhmm`、第67章 練習問題3の `formatLength` と同じ分け方（`Math.floor(m / 60)`・`m % 60`）。
+
+ヒント2（手順）:
+
+1. `lengthsFrom`: `m` を 30 から 30 ずつ増やし、`m <= 180` かつ `startMinutes + m <= 21:00 の分` の間だけ配列に足す
+2. `lengthLabel`: 時間と分に分けて、「時間が 0」「分が 0」「両方」の3つで文を作る
+3. `optionLabel`: `lengthLabel(minutes)` と `（〜${hhmm(startMinutes + minutes)}）` をつなぐ
+
+ヒント3（骨組み）:
+
+```ts
+export function lengthsFrom(startMinutes: number): number[] {
+  const out: number[] = [];
+  for (let m = RULES.minMinutes; /* ? 2つの条件 */; m += RULES.slotMinutes) out.push(m);
+  return out;
+}
+
+export function optionLabel(startMinutes: number, minutes: number): string {
+  return `${lengthLabel(minutes)}（〜${/* ? */}）`;
+}
+```
 
 ### 問題2 自分の予約の1行の「いつ・どこ」
 
@@ -52,11 +74,42 @@ $ node --test lengths.test.ts          # 書く前は 3 個が失敗
 - `formatDay('2026-12-10')` → `'12/10（木）'`（月と日の頭に 0 を付けない）
 - `when({ startsAt, endsAt, roomName })` → `'12/10（木） 10:00〜11:00 会議室A'`。時刻は API の ISO 8601 の文字列で、出すのは日本の時刻と日付
 
+例:
+
+| 呼び方                                                                                            | 戻り値                                                                          |
+| ------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| `formatDay('2026-12-10')`                                                                         | `'12/10（木）'`                                                                 |
+| `formatDay('2027-01-01')`                                                                         | `'1/1（金）'`                                                                   |
+| `when({ startsAt: '2026-12-09T23:00:00Z', endsAt: '2026-12-10T00:30:00Z', roomName: '会議室A' })` | `'12/10（木） 08:00〜09:30 会議室A'`（UTC の 12/9 23:00 は、日本の 12/10 8:00） |
+
 ```sh
 $ node --test when.test.ts             # 書く前は 3 個が失敗
 ```
 
-ヒント: 日付だけの文字は ``new Date(`${date}T00:00:00Z`)`` で UTC の 0 時として読み、`getUTCMonth()`（0 から数える）・`getUTCDate()`・`getUTCDay()` で読みます。予約の時刻は `tokyoParts(new Date(…))` で日本の日付と分にします。日本の 8:00 は、UTC では前の日です（テストの3つ目）。
+ヒント1（使うもの）: ``new Date(`${date}T00:00:00Z`)`` と `getUTCMonth()`（0 から数える）・`getUTCDate()`・`getUTCDay()`、`domain/time.ts` の `tokyoParts`・`hhmm`。
+
+ヒント2（手順）:
+
+1. `formatDay`: 日付を UTC の 0 時として読み、`月 + 1`・日・曜日（`['日', '月', …]` の配列を引く）で `M/D（曜）` を作る
+2. `when`: 始まりと終わりを `tokyoParts(new Date(…))` にする（日本の日付と分）
+3. `formatDay(始まりの日付) + ' ' + hhmm(始まりの分) + '〜' + hhmm(終わりの分) + ' ' + 会議室` にする
+
+ヒント3（骨組み）:
+
+```ts
+const WEEKDAYS = ['日', '月', '火', '水', '木', '金', '土'];
+
+export function formatDay(date: string): string {
+  const d = new Date(`${date}T00:00:00Z`);
+  return `${/* ? */}/${d.getUTCDate()}（${WEEKDAYS[d.getUTCDay()] ?? ''}）`;
+}
+
+export function when(b: { startsAt: string; endsAt: string; roomName: string }): string {
+  const s = tokyoParts(new Date(b.startsAt));
+  const e = /* ? */;
+  return `${formatDay(s.date)} ${hhmm(s.minutes)}〜${hhmm(e.minutes)} ${b.roomName}`;
+}
+```
 
 ### 問題3 表示する日付と、前後の日
 
@@ -68,11 +121,40 @@ $ node --test when.test.ts             # 書く前は 3 個が失敗
 | `searchFor(date, today)` | 今日なら `{}`、ほかの日なら `{ date }`（`setSearchParams` に渡すもの）                 |
 | `dayNav(date, today)`    | `{ prev, next, isToday }`（前の日・次の日・今日か）                                    |
 
+例（`today` は `'2026-12-10'`）:
+
+| 呼び方                                                   | 戻り値                                                                  |
+| -------------------------------------------------------- | ----------------------------------------------------------------------- |
+| `pickDate('2026-12-12', today)`                          | `'2026-12-12'`                                                          |
+| `pickDate('2026-02-30', today)`・`pickDate(null, today)` | `'2026-12-10'`                                                          |
+| `searchFor('2026-12-10', today)`                         | `{}`                                                                    |
+| `searchFor('2026-12-12', today)`                         | `{ date: '2026-12-12' }`                                                |
+| `dayNav('2027-01-01', today)`                            | `{ prev: '2026-12-31', next: '2027-01-02', isToday: false }`            |
+| `dayNav('2028-03-01', '2028-03-01')`                     | `{ prev: '2028-02-29', next: '2028-03-02', isToday: true }`（うるう年） |
+
 ```sh
 $ node --test day-nav.test.ts          # 書く前は 3 個が失敗
 ```
 
-ヒント: [domain/time.ts](domain/time.ts) の `isDateString` と `addDays` を使えば、月や年、うるう年をまたぐ計算を自分で書く必要はありません。
+ヒント1（使うもの）: `domain/time.ts` の `isDateString`・`addDays`（月・年・うるう年をまたぐ計算は、これに任せる）。
+
+ヒント2（手順）:
+
+1. `pickDate`: `asked` が `null` でなく、`isDateString` が `true` ならそれ、違えば `today`
+2. `searchFor`: `date === today` なら `{}`、違えば `{ date }`
+3. `dayNav`: `addDays(date, -1)`・`addDays(date, 1)`・`date === today`
+
+ヒント3（骨組み）:
+
+```ts
+export function pickDate(asked: string | null, today: string): string {
+  return /* ? */ ? asked : today;
+}
+
+export function dayNav(date: string, today: string): { prev: string; next: string; isToday: boolean } {
+  return { prev: /* ? */, next: /* ? */, isToday: date === today };
+}
+```
 
 ### 問題4 考えて答える
 
@@ -94,11 +176,44 @@ $ node --test day-nav.test.ts          # 書く前は 3 個が失敗
 - 始まった予約も `booked` のまま（過ぎていても予約は見せる）
 - 題名が同じでも、別の予約なら別のセル
 
+例: 枠が 8:00・9:00・10:00・11:00・12:00 の5つ、`now` が 9:10、`A` と `B` は題名が同じ別の予約で、`busy` が `[null, A, A, B, null]` のとき:
+
+| 枠    | セル                                      | なぜ                                                      |
+| ----- | ----------------------------------------- | --------------------------------------------------------- |
+| 8:00  | `{ kind: 'past' }`                        | 予約が無く、8:00 は `now` より前                          |
+| 9:00  | `{ kind: 'booked', booking: A, span: 2 }` | 上と違う予約。下に `A` が1つ続く。始まっていても `booked` |
+| 10:00 | `{ kind: 'covered' }`                     | 上が同じ `A`                                              |
+| 11:00 | `{ kind: 'booked', booking: B, span: 1 }` | 題名は同じでも `B` は別のオブジェクト（`A !== B`）        |
+| 12:00 | `{ kind: 'free' }`                        | 予約が無く、`now` より後                                  |
+
 ```sh
 $ node --test grid-cells.test.ts       # 書く前は 4 個が失敗
 ```
 
-こうしておくと、`DayGrid` は `gridCells` の結果を `switch` でセルにするだけになり、rowSpan の計算を React 無しでテストできます。ヒント: `slots.map((slot, i) => …)` の中で、`busy[i - 1]`・`busy[i + span]` を見ます。戻り値の型 `Cell<T>` は判別できるユニオンです（第7部 第36章 2節）。
+こうしておくと、`DayGrid` は `gridCells` の結果を `switch` でセルにするだけになり、rowSpan の計算を React 無しでテストできます。
+
+ヒント1（使うもの）: 本文 3.1節の `DayGrid` の判断、`slots.map((slot, i): Cell<T> => …)`、`===`（同じオブジェクトか）、`while`、判別できるユニオン（第7部 第36章 2節）。
+
+ヒント2（手順）:
+
+1. `busy[i] ?? null` が `null` なら、枠の始まりが `now` 以前かで `past` か `free`
+2. 上の枠（`busy[i - 1]`）が同じ予約なら `covered`
+3. そうでなければ、`span = 1` から、`busy[i + span]` が同じ予約の間 `span` を増やし、`booked` を返す
+
+ヒント3（骨組み）:
+
+```ts
+export function gridCells<T>(slots: Slot[], busy: (T | null)[], now: Date): Cell<T>[] {
+  return slots.map((slot, i): Cell<T> => {
+    const booking = busy[i] ?? null;
+    if (booking === null) return /* ? past か free */;
+    if (i > 0 && /* ? */) return { kind: 'covered' };
+    let span = 1;
+    while (/* ? */) span++;
+    return { kind: 'booked', booking, span };
+  });
+}
+```
 
 ### 問題6 予約を日本の日付ごとにまとめる
 
@@ -107,11 +222,39 @@ $ node --test grid-cells.test.ts       # 書く前は 4 個が失敗
 - 始まりの日本の日付ごとに `{ date, items }`。日付の早い順、同じ日の中は始まりの早い順（同じなら元の順）
 - 引数の配列を並べ替えない
 
+例:
+
+```ts
+groupByDay([
+  { id: 1, startsAt: '2026-12-11T01:00:00Z' }, // 日本の 12/11 10:00
+  { id: 2, startsAt: '2026-12-10T05:00:00Z' }, // 12/10 14:00
+  { id: 3, startsAt: '2026-12-10T16:00:00Z' }, // 12/11 1:00（UTC では 12/10）
+  { id: 4, startsAt: '2026-12-10T01:00:00Z' }, // 12/10 10:00
+]);
+// → [{ date: '2026-12-10', items: [id 4, id 2] }, { date: '2026-12-11', items: [id 3, id 1] }]
+```
+
 ```sh
 $ node --test group-by-day.test.ts     # 書く前は 3 個が失敗
 ```
 
-ヒント: 本文 4.3節の `Map.groupBy` と、`toSorted`（第8部 第42章）を使います。`Map` は、キーを入れた順に回ります。
+ヒント1（使うもの）: `toSorted`（元の配列を変えない。同じ値の順番も変えない）、`Date.parse(文字列)`（ミリ秒）、本文 4.3節の `Map.groupBy`（`Map` は、キーを入れた順に回る）、`tokyoParts`、`[...map]`（`Map` を `[キー, 値]` の配列に）。
+
+ヒント2（手順）:
+
+1. 始まりの早い順に並べた写しを作る
+2. `Map.groupBy(並べた写し, (x) => 日本の日付)` で日付ごとに分ける（早い順に並べてから分けたので、日付も早い順に入る）
+3. `[...byDay].map(([date, items]) => ({ date, items }))`
+
+ヒント3（骨組み）:
+
+```ts
+export function groupByDay<T extends { startsAt: string }>(bookings: readonly T[]): DayGroup<T>[] {
+  const sorted = bookings.toSorted(/* ? */);
+  const byDay = Map.groupBy(sorted, (x) => /* ? */);
+  return [...byDay].map(([date, items]) => ({ date, items }));
+}
+```
 
 ## 発展
 
@@ -135,7 +278,32 @@ $ (cd web && npx vitest run test/my-bookings-by-day.test.tsx)   # 書く前は 4
 
 `web/src/pages/MyBookingsPage.tsx` を直してください。仕様が変わったので、`web/test/booking.test.tsx` の「自分の予約（/mine）」のテストの1行（行の文字に日付を含むか）も、新しい仕様に合わせて直す必要があります。どの1行かは、テストを動かすと分かります。最後に `(cd web && npm run check)` が通ることを確かめ、ブランチにコミットしてから `git switch main` で戻ってください。
 
-ヒント: 問題6の `groupByDay` を `web/src/lib/` にコピーして使ってもよいし、`Map.groupBy` を直接使ってもかまいません。複数の要素を `map` で返すときは、`<Fragment key={…}>` で包んで `key` を付けます（第8部 第41章）。見出しに `id` を付け、`<ul aria-labelledby={その id}>` にすると、一覧の名前が見出しになります（第8部 第45章 5節）。
+ヒント1（使うもの）: 問題6の `groupByDay`（`web/src/lib/` にコピーしてよい）か `Map.groupBy`、問題2の `formatDay`、`<Fragment key={…}>`（複数の要素を `map` で返すとき。第8部 第41章）、`useId`・`aria-labelledby`（第8部 第45章 5節）。
+
+ヒント2（手順）:
+
+1. `MyBookingsPage.tsx` で、読み込んだ予約を日付ごとにまとめる
+2. 日付ごとに `<h2 id={…}>12/10（木）</h2>` と `<ul aria-labelledby={同じ id}>` を出す。`id` は日付から作るとよい（`day-2026-12-10` など）
+3. 行の文字から日付を外す（`10:00〜11:00 会議室A 「定例」`）
+4. テストを動かし、`booking.test.tsx` の失敗した1行を、新しい行の文字に直す
+5. 取り消して予約が0件になった日は、まとめた結果に出てこないので、見出しも自然に消える（特別な処理は要らない）
+
+ヒント3（骨組み）:
+
+```tsx
+{
+  groupByDay(bookings).map(({ date, items }) => (
+    <Fragment key={date}>
+      <h2 id={`day-${date}`}>{formatDay(date)}</h2>
+      <ul aria-labelledby={/* ? */}>
+        {items.map((b) => (
+          <li key={b.id}>{/* ? 時刻・会議室・「題名」と、取り消すボタン */}</li>
+        ))}
+      </ul>
+    </Fragment>
+  ));
+}
+```
 
 ### 問題8 自分の予約を iCalendar（.ics）にする
 
@@ -160,8 +328,45 @@ END:VCALENDAR
 - `SUMMARY`・`LOCATION` の `\`・`;`・`,`・改行は、`\\`・`\;`・`\,`・`\n` にする
 - 75 バイト（UTF-8）より長い行は、続きの行を空白1つで始めて折り返す。日本語の文字（3 バイト）を途中で切らない
 
+エスケープと折り返しの例:
+
+| 入力                                              | 出る行                                                                                                             |
+| ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| 題名 `定例; 確認, 来週`                           | `SUMMARY:定例\; 確認\, 来週`                                                                                       |
+| 題名 `あ` × 30（`SUMMARY:` と合わせて 98 バイト） | 1行目 `SUMMARY:` + `あ` × 22（74 バイト。23 文字目を足すと 77 バイトで超える）、2行目 空白 + `あ` × 8（25 バイト） |
+
 ```sh
 $ node --test to-ics.test.ts           # 書く前は 4 個が失敗
 ```
 
-ヒント: 日時は `toISOString()` から `-`・`:`・`.000` を取り除けば作れます。エスケープは `\` を最初に置き換えます（後で足した `\` を2重にしないため）。文字の数え方は第3部 第15章（Buffer と文字コード）です。`for (const ch of 文字列)` は1文字（コードポイント）ずつ回り、`Buffer.byteLength(ch)` でその文字のバイト数が分かります。
+ヒント1（使うもの）: `toISOString()` と `replace(/[-:]/g, '')`・`replace(/\.\d{3}/, '')`（日時の形）、`replaceAll`（**`\` を最初に**置き換える）、`for (const ch of 文字列)`（1文字ずつ）と `Buffer.byteLength(ch)`（その文字のバイト数。第3部 第15章）、`flatMap`。
+
+ヒント2（手順）:
+
+1. 日時: `toISOString()` の `2026-12-10T01:00:00.000Z` から `-`・`:`・`.000` を取って `20261210T010000Z`
+2. 文字: `\` → `\\`、`;` → `\;`、`,` → `\,`、改行 → `\n` の順に置き換える
+3. 行の配列を作る（`BEGIN:VCALENDAR` … 予約ごとの `VEVENT` … `END:VCALENDAR`）
+4. 折り返す関数 `fold(line)`: 1文字ずつバイト数を足し、足すと 75 を超えるなら、そこまでを1行にして、続きを空白 1 つ（1 バイトと数える）で始める
+5. `lines.flatMap(fold)` の全部の行に `\r\n` を付けてつなぐ
+
+ヒント3（骨組み）:
+
+```ts
+function fold(line: string): string[] {
+  const out: string[] = [];
+  let current = '';
+  let bytes = 0;
+  for (const ch of line) {
+    const size = Buffer.byteLength(ch);
+    if (/* ? */) {
+      out.push(current);
+      current = ' ';
+      bytes = /* ? */;
+    }
+    current += ch;
+    bytes += size;
+  }
+  out.push(current);
+  return out;
+}
+```

@@ -120,6 +120,11 @@ $ echo $?
 1
 ```
 
+**なぜこの出力になるか**:
+
+- イメージの中は `NODE_ENV=production` なので、`loadConfig` が本番で必須の4つを確かめ、どれも無いので、全部の名前を1行に並べて止まりました（`level: 60` は pino の fatal）
+- 値そのものはエラーに書かず、名前だけを出します（第5部 第26章）。終了コード 1 なので、PaaS は「起動に失敗した」と分かります
+
 ---
 
 ## 3. 本番と同じ形を手元で動かす
@@ -269,6 +274,11 @@ web: 手順 5 個、待つもの []
 e2e: 手順 7 個、待つもの [api, web]
 ```
 
+**なぜこの出力になるか**:
+
+- `api` と `web` には `needs` が無いので、`[]`（何も待たずに、同時に始まる）です
+- `e2e` は `needs: [api, web]` なので、2つが成功してから始まります。1つの文字（`needs: api`）で書いても、`typeof job.needs === 'string'` の所で配列にそろえるので、同じ形で出ます
+
 | 書き方                    | 意味                                                                                          |
 | ------------------------- | --------------------------------------------------------------------------------------------- |
 | `parse(文字)`（`yaml`）   | YAML を JavaScript の値にする（第11部 第59章）。返す型は `any` なので、Zod で確かめてから使う |
@@ -390,6 +400,12 @@ http_requests_total{method="GET",route="/healthz",status="200"} 4
 http_requests_total{method="GET",route="/readyz",status="200"} 1
 http_requests_total{method="GET",route="/version",status="200"} 5
 ```
+
+**なぜこの出力になるか**:
+
+- `grant-admin` はコンテナの中で別のプロセスとして動くので、2回とも「変えた」と出ます（2回目は `--revoke` で `member` に戻した）
+- `/healthz` が 4 なのは、Dockerfile の `HEALTHCHECK` が 10 秒ごとに聞いているからです（数は、起動してからの時間で変わる）。`/readyz` と `/version` は、それまでに `curl` などで聞いた回数です
+- `route` は、URL ではなくルートの形です（第66章 3.3節）
 
 `/metrics` の合言葉は、`compose.prod.yaml` に書いた開発用の仮の値です。本番の値（Render が作ったもの）は、runbook にも書きません。
 

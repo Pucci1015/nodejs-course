@@ -6,7 +6,14 @@
 const { $, $$, esc, wait, reduceMotion } = Course;
 
 /* ------------------------------------------------------------ ターミナルの再生の中身 */
-const AUTO_SIMS = {"te-s4-2-1": {"label": "4.2節 curl -X POST http://localhost:9540/api/revalidate -H 'Authorization: Bearer dev-only-revalidate-secret'", "panes": ["ターミナル"], "steps": [[0, "$", "curl -X POST http://localhost:9540/api/revalidate -H 'Authorization: Bearer dev-only-revalidate-secret'"], [0, "w", 250], [0, "o", "{\"revalidated\":true}"]]}};
+const AUTO_SIMS = {"te-s4-2-1": {"label": "4.2節 curl -X POST http://localhost:9540/api/revalidate -H 'Authorization: Bearer dev-only-revalidate-secret'", "panes": ["ターミナル"], "steps": [[0, "$", "curl -X POST http://localhost:9540/api/revalidate -H 'Authorization: Bearer dev-only-revalidate-secret'"], [0, "w", 250], [0, "o", "{\"revalidated\":true}"]]},
+  "ex-ex1-1": {"label": "問題1 npx vitest run app.test.ts -t 問題1", "panes": ["ターミナル"], "steps": [[0, "$", "npx vitest run app.test.ts -t 問題1"], [0, "w", 250], [0, "o", "      Tests  1 passed | 10 skipped (11)"]]},
+  "ex-ex2-1": {"label": "問題2 npx vitest run app.test.ts -t 問題2", "panes": ["ターミナル"], "steps": [[0, "$", "npx vitest run app.test.ts -t 問題2"], [0, "w", 250], [0, "o", "      Tests  1 passed | 10 skipped (11)"]]},
+  "ex-ex3-1": {"label": "問題3 npx vitest run app.test.ts -t 問題3", "panes": ["ターミナル"], "steps": [[0, "$", "npx vitest run app.test.ts -t 問題3"], [0, "w", 250], [0, "o", "      Tests  3 passed | 8 skipped (11)"]]},
+  "ex-ex5-1": {"label": "問題5 npx vitest run app.test.ts -t '問題5:'", "panes": ["ターミナル"], "steps": [[0, "$", "npx vitest run app.test.ts -t '問題5:'"], [0, "w", 250], [0, "n", "「:」まで書く（「問題5・6」のまとまりの名前に合わないように）"], [0, "o", "      Tests  2 passed | 9 skipped (11)"]]},
+  "ex-ex6-1": {"label": "問題6 npx vitest run app.test.ts -t '問題6:'", "panes": ["ターミナル"], "steps": [[0, "$", "npx vitest run app.test.ts -t '問題6:'"], [0, "w", 250], [0, "n", "「:」まで書く（「問題5・6」のまとまりの名前に合わないように）"], [0, "o", "      Tests  2 passed | 9 skipped (11)"]]},
+  "ex-ex7-1": {"label": "問題7 npx vitest run actions.test.ts", "panes": ["ターミナル"], "steps": [[0, "$", "npx vitest run actions.test.ts"], [0, "w", 250], [0, "o", "      Tests  4 passed (4)"]]},
+  "ex-ex8-1": {"label": "問題8 npx vitest run app.test.ts -t 問題8", "panes": ["ターミナル"], "steps": [[0, "$", "npx vitest run app.test.ts -t 問題8"], [0, "w", 250], [0, "o", "      Tests  2 passed | 9 skipped (11)"]]}};
 const SIMS = { ...AUTO_SIMS };
 
 /* ------------------------------------------------------------ 用語集（本文の順） */

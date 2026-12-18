@@ -83,6 +83,7 @@ $ docker compose up -d mailpit       # -d: 後ろで動かす</pre>
 <p>受け取ったメールを見ます。</p>
 <div class="sim" data-sim="te-s2-2-2"></div>
 <p><code>..dot line</code> が <code>.dot line</code> に戻っています。</p>
+<details class="why"><summary>なぜこの出力になるか</summary><div class="inner"><ul><li><code>from</code>・<code>to</code> は、<code>MAIL FROM</code>・<code>RCPT TO</code>（封筒）の値です。<code>subject</code> は、<code>DATA</code> の中の <code>Subject:</code> ヘッダ（便せん）から読んだものです。</li><li><code>text</code> は、ヘッダの後の空行より下の本文です。最後の <code>.</code> だけの行は「終わり」の印なので、本文には入りません。</li><li>受け取り口は、<code>..</code> で始まる行の頭の <code>.</code> を1つ取ってから保存したので、<code>.dot line</code> になりました。</li></ul></div></details>
 <h3 id="s2-3">2.3 応答の番号</h3>
 <p>応答の最初の数字で、結果が分かります（HTTP のステータスに似ています）。</p>
 <div class="tbl"><table><tr><th>最初の数字</th><th>意味</th><th>例</th></tr><tr><td>2</td><td>うまくいった</td><td><code>250 OK</code>、<code>221 Bye</code></td></tr><tr><td>3</td><td>続きを送って</td><td><code>354</code>（本文を送って）</td></tr><tr><td>4</td><td><strong>一時的な</strong>失敗。後でやり直せば、うまくいくかもしれない</td><td><code>451</code>（今は受け取れない）、<code>421</code>（混んでいる）</td></tr><tr><td>5</td><td><strong>ずっと続く</strong>失敗。やり直しても同じ</td><td><code>550</code>（宛先が無い）、<code>554</code></td></tr></table></div>
@@ -110,6 +111,7 @@ console.log(&#x27;messageId:&#x27;, info.messageId);
 console.log(&#x27;accepted:&#x27;, info.accepted);
 console.log(&#x27;response:&#x27;, info.response);</pre>
 <div class="sim" data-sim="te-s3-1-1"></div>
+<details class="why"><summary>なぜこの出力になるか</summary><div class="inner"><p>nodemailer が、2.2節で手で打った <code>EHLO</code> → <code>MAIL FROM</code> → <code>RCPT TO</code> → <code>DATA</code> → <code>.</code> を代わりに送りました。<code>messageId</code> は nodemailer が作った、このメールの名札（<code>@</code> の後は差出人のドメイン）で、毎回違います。<code>accepted</code> は <code>RCPT TO</code> に <code>250</code> が返った宛先、<code>response</code> は最後の <code>.</code> に返ったサーバの応答（2.2節の <code>250 2.0.0 OK: queued</code> と同じ）です。</p></div></details>
 <div class="tbl"><table><tr><th>設定・項目</th><th>意味</th></tr><tr><td><code>createTransport({ host, port, secure })</code></td><td>どのサーバに、どうつなぐか。本番の送信サービスでは、ここに <code>auth: { user, pass }</code> を足し、<code>port: 587</code>（つないでから STARTTLS で暗号化）か <code>465</code>（<code>secure: true</code>）にする</td></tr><tr><td><code>from</code></td><td>本文の <code>From:</code> ヘッダ。<code>&quot;表示名&quot; &lt;アドレス&gt;</code> の形</td></tr><tr><td><code>text</code>・<code>html</code></td><td>両方を渡すと、両方が入ったメール（<code>multipart/alternative</code>）になる。メールソフトが、表示できるほうを選ぶ</td></tr><tr><td><code>info.accepted</code></td><td>サーバが受け取った宛先</td></tr></table></div>
 <p>Mailpit なら、画面に「ねこからのお知らせ」が出ます。<code>fake-smtp.ts</code> なら <code>curl -s http://127.0.0.1:8025/api/messages</code> で、件名と本文が読めます。<code>?full=1</code> を付けると、ヘッダと、送られてきたそのままの文字（<code>raw</code>）も見えます。</p>
 <div class="sim" data-sim="te-s3-1-2"></div>
@@ -177,6 +179,7 @@ for (const { label, transporter: t, to } of tries) {
   }
 }</pre>
 <div class="sim" data-sim="te-s3-3-1"></div>
+<details class="why"><summary>なぜこの出力になるか</summary><div class="inner"><ul><li>1つ目: <code>fake-smtp.ts</code> は、宛先が <code>temp-fail@example.com</code> の <code>RCPT TO</code> に <code>451</code> を返します。宛先を断られたので <code>EENVELOPE</code>、4xx なので <code>permanent: false</code> です。</li><li>2つ目: <code>no-such-user@example.com</code> には <code>550</code> を返します。5xx なので <code>permanent: true</code> です。</li><li>3つ目: 1026 番ではだれも待っていないので、SMTP の会話が始まりません。応答の番号が無いので <code>responseCode</code> も <code>permanent</code> も無く、<code>ESOCKET</code>（つなぐ所で失敗）です。</li></ul></div></details>
 <div class="tbl"><table><tr><th>項目</th><th>意味</th></tr><tr><td><code>code</code></td><td>nodemailer のエラーの種類。<code>EENVELOPE</code>（宛先・差出人を断られた）、<code>ESOCKET</code>（つながらない）、<code>ETIMEDOUT</code>（時間切れ）、<code>EAUTH</code>（ログインの失敗）など</td></tr><tr><td><code>responseCode</code></td><td>サーバの応答の番号（2.3節）。応答が無ければ無い</td></tr><tr><td><code>permanent</code></td><td><code>responseCode</code> が 5xx なら <code>true</code>、4xx なら <code>false</code>（執筆時点の nodemailer 10.2 以降。それより前の版には無い）</td></tr></table></div>
 <p>一時的な失敗（4xx、つながらない）は、少し待ってからやり直す価値があります。ずっと続く失敗（5xx）は、やり直しても同じなので、やり直しません（練習問題6）。</p>
 <div class="note"><p><code>&#x27;code&#x27; in err</code> は、「err に code という名前のものがあるか」を確かめる書き方で、TypeScript はその後で <code>err.code</code> を使ってよいと分かります（第7部 第36章 1節の絞り込み）。</p></div>
@@ -240,6 +243,8 @@ t += 31 * 60 * 1000;
 console.log(&#x27;31分後に使う:    &#x27;, store.consume(later, &#x27;reset&#x27;));</pre>
 <div class="sim" data-sim="te-s4-1-1"></div>
 <p>（トークンとハッシュは、毎回違います。）</p>
+<details class="why"><summary>なぜこの出力になるか</summary><div class="inner"><ul><li>1行目・2行目: <code>newToken</code> が 32 バイトのランダムな値を base64url（43 文字）にし、<code>hashToken</code> がその SHA-256（16 進で 64 文字）を作りました。<code>Map</code> のキーは、2行目のほうです。</li><li><code>reset として使う</code>: ハッシュで見つかりますが、<code>purpose</code> が <code>&#x27;verify&#x27;</code> なので <code>null</code> です。使ったことにはなりません。</li><li><code>verify として使う</code>: 使い道も期限も合うので、<code>usedAt</code> を入れて、<code>userId</code> の 1 を返します。</li><li><code>もう1回使う</code>: <code>usedAt</code> が <code>null</code> でなくなったので <code>null</code> です。</li><li><code>31分後に使う</code>: 30 分の期限（<code>expiresAt</code>）を、時計 <code>t</code> が過ぎたので <code>null</code> です。</li></ul></div></details>
+<div class="tbl"><table><tr><th>関数</th><th>何をするか</th><th>引数</th><th>戻り値</th></tr><tr><td><code>newToken()</code></td><td>推測されないトークンを作る</td><td>なし</td><td>43 文字の base64url</td></tr><tr><td><code>hashToken(token)</code></td><td>保存用のハッシュ</td><td>トークン</td><td>64 文字の 16 進</td></tr><tr><td><code>store.issue(userId, purpose, ttlMs)</code></td><td>トークンを作り、ハッシュと使い道と期限を覚える</td><td>だれの・何のための・何ミリ秒有効か</td><td>メールに入れるトークン</td></tr><tr><td><code>store.consume(token, purpose)</code></td><td>使えるなら使ったことにする</td><td>トークン・使い道</td><td><code>userId</code> か <code>null</code></td></tr></table></div>
 <ul><li>トークンからハッシュを求めて、<code>Map</code> を引きます。保存しているのはハッシュだけなので、<code>records</code> を全部見ても、メールに入れた値は分かりません。</li><li>ハッシュで引くので、トークンを <code>===</code> で1文字ずつ比べることがありません。比べる時間の差（第51章 3節の <code>timingSafeEqual</code> の話）から、トークンを推測されることもありません。</li></ul>
 <h2 id="s5" data-toc="5. 登録とメールアドレスの確認">5. 登録とメールアドレスの確認</h2>
 <h3 id="s5-1">5.1 手を動かす: メールの中身を作る関数</h3>
@@ -324,6 +329,7 @@ if (user.emailVerifiedAt === null) return res.status(403).json({ detail: &#x27;�
 <p>メールのリンク（<code>http://127.0.0.1:9637/verify?token=…</code>）をブラウザで開いて、「確認する」を押します（Mailpit なら、画面のメールのリンクをそのまま押せます）。<code>curl</code> で同じことをするなら、トークンの部分を自分のものに変えて、こう打ちます（<code>-d</code> だけだと、<code>application/x-www-form-urlencoded</code> の POST になります）。</p>
 <div class="sim" data-sim="te-s5-2-3"></div>
 <p>2回目の確認は、トークンを使い終わっているので失敗しました。</p>
+<details class="why"><summary>なぜこの出力になるか</summary><div class="inner"><ul><li>登録: ユーザーを「確認していない」状態で作り、<code>issue(…, &#x27;verify&#x27;, 24 時間)</code> のトークンをリンクに入れたメールを送りました。応答は、登録済みでも同じ文の 202 です（5.3節）。</li><li>1回目のログイン: パスワードは合っていますが、<code>emailVerifiedAt</code> が <code>null</code> なので 403 です。</li><li>1回目の <code>/verify</code>: <code>consume(token, &#x27;verify&#x27;)</code> が alice の id を返したので、<code>emailVerifiedAt</code> に時刻を入れ、「確認できました」のページを返しました。</li><li>2回目の <code>/verify</code>: 同じトークンは使い終わっているので <code>null</code>。「確認できませんでした」です。</li><li>2回目のログイン: 確認が済んだので、200 です。</li></ul></div></details>
 <h3 id="s5-3">5.3 だれが登録しているかを漏らさない</h3>
 <p>登録の API が「このメールアドレスは登録済みです」（409）と返すと、だれでも、あるアドレスがこのアプリを使っているかを調べられます（<strong>ユーザーの列挙</strong>。第51章 5節）。出会い系や病院の予約のアプリなら、それだけで困る人がいます。</p>
 <p>そこで、登録済みのアドレスでも、同じ 202 と同じ文を返し、本当のことは<strong>メールで本人にだけ</strong>伝えます。</p>
@@ -332,6 +338,7 @@ if (user.emailVerifiedAt === null) return res.status(403).json({ detail: &#x27;�
 <p>応答の<strong>時間</strong>にも気を付けます。新しい人のときだけパスワードのハッシュを計算すると（第51章で約 50ms）、登録済みのアドレスは速く返り、時間で分かってしまいます。<code>email-app.ts</code> では、どの場合もハッシュを計算してから分かれています。メールを送る時間も同じ問題があるので、7節で扱います。</p>
 <div class="fig stepper" id="verify-fig">
   <div class="fig-title"><span>登録とメールアドレスの確認: リンクのトークンは1回だけ</span><span class="steps"></span></div>
+  <details class="lab-guide"><summary>使い方と、表示の読み方</summary><div class="inner"><p><b>使い方</b>: 上の「全体」「1」「2」…のボタンで、その手順まで進めた図を出します。「▶ 順に再生」を押すと、1 から順に約 2 秒ずつ進みます。</p><p><b>表示の読み方</b>: 横に並ぶ帯の1本1本が、登場するもの（見出しに名前）です。帯の中の札は、そのものがしたことで、左から右へ順に起きます。数字のボタンを押すと、その手順までに起きた札だけが濃く出て、まだ起きていない札は薄くなります。図の下の文が、その手順の説明です。「全体」では、全部の札と、図全体の説明が出ます。</p><p><b>試してほしい例</b>: 3つの列は、左から alice（ブラウザ）、アプリ、メールの受け取り口です。「次へ」を押して5歩進めると、1歩目で作ったトークンが、4歩目の POST で初めて確かめられ、5歩目で「確認済み」になる流れが見えます。3歩目の GET では何も変わらないことに注目してください。</p></div></details>
   <div class="lanes">
     <div class="lane"><div class="lane-h">alice</div>
       <span class="ev c" data-s="1">POST /api/register</span>
@@ -410,6 +417,26 @@ function deliver(mail: Mail) {
 <p><a href="#f-exercises-reset-mail-ts">reset-mail.ts</a> に、<code>buildResetMail(to, link, minutes)</code> を書いてください。本文5.1節の <code>buildVerifyMail</code> を、パスワードの再設定のために変えたものです。</p>
 <ul><li>件名は <code>パスワードの再設定</code></li><li><code>text</code>: リンクだけの行がある。<code>○分</code>（<code>minutes</code> の数）と、<code>心当たりが無ければ</code> という言葉が入る</li><li><code>html</code>: リンクは <code>&lt;a href=&quot;…&quot;&gt;</code> に入れ、<code>escapeHtml</code> を通す（<code>&amp;</code> が <code>&amp;amp;</code> になる）。<code>○分</code> も入れる</li><li><code>link</code> の <code>new URL(link).protocol</code> が <code>http:</code> か <code>https:</code> でなければ、例外を投げる（第4部 第21章の <code>safeUrl</code> と同じ考え方。メールのリンクに <code>javascript:</code> などを入れない）</li></ul>
 <pre class="code sh">$ node --test reset-mail.test.ts</pre>
+<div class="tbl"><table><tr><th>呼び方</th><th>結果</th></tr><tr><td><code>buildResetMail(&#x27;alice@example.com&#x27;, &#x27;http://localhost:9637/reset?token=abc&#x27;, 30)</code></td><td><code>to: &#x27;alice@example.com&#x27;</code>、<code>subject: &#x27;パスワードの再設定&#x27;</code>、<code>text</code> に <code>http://localhost:9637/reset?token=abc</code> だけの行・<code>30分</code>・<code>心当たりが無ければ</code></td></tr><tr><td>リンクが <code>https://example.test/reset?token=a&amp;b=1</code></td><td><code>html</code> に <code>href=&quot;https://example.test/reset?token=a&amp;amp;b=1&quot;</code></td></tr><tr><td>リンクが <code>javascript:void(0)</code>・<code>ftp://example.test/x</code></td><td>例外（メッセージは自由。例: <code>リンクは http か https にしてください</code>）</td></tr></table></div>
+<ul><li>書く前は、5 個のうち 4 個のテストが失敗します（「型: tsc のエラーが無い」だけは最初から通ります）。全部通ると <code>ℹ pass 5</code> と出ます。</li></ul>
+<details class="hint"><summary>ヒント1（使うもの）</summary><div class="inner"><p>本文5.1節の <code>buildVerifyMail</code>（<code>exercises/mails.ts</code> にあります）と <code>escapeHtml</code>、<code>new URL(link).protocol</code>（第2部 第9章。<code>&#x27;https:&#x27;</code> のように最後に <code>:</code> が付きます）、配列の <code>join(&#x27;\n&#x27;)</code>。</p></div></details>
+<details class="hint"><summary>ヒント2（手順）</summary><div class="inner"><ol><li><code>new URL(link).protocol</code> が <code>&#x27;http:&#x27;</code> でも <code>&#x27;https:&#x27;</code> でもなければ <code>throw new Error(…)</code>。</li><li><code>text</code> は、文の行・空の行・<code>link</code> だけの行・空の行・「心当たりが無ければ…」の行を配列にして <code>join(&#x27;\n&#x27;)</code>。</li><li><code>html</code> は、同じ文を <code>&lt;p&gt;</code> で包み、リンクは <code>&lt;a href=&quot;${escapeHtml(link)}&quot;&gt;…&lt;/a&gt;</code>。</li><li><code>{ to, subject: &#x27;パスワードの再設定&#x27;, text, html }</code> を返す。</li></ol></div></details>
+<details class="hint"><summary>ヒント3（骨組み）</summary><div class="inner"><pre class="code js" data-cap="TypeScript">export function buildResetMail(to: string, link: string, minutes: number): Mail {
+  const protocol = new URL(link).protocol;
+  if (/* ? */) throw new Error(&#x27;リンクは http か https にしてください&#x27;);
+  return {
+    to,
+    subject: &#x27;パスワードの再設定&#x27;,
+    text: [
+      `次のリンクを開いて、新しいパスワードを決めてください（${minutes}分有効）。`,
+      &#x27;&#x27;,
+      /* ? */,
+      &#x27;&#x27;,
+      &#x27;このメールに心当たりが無ければ、何もしなくてかまいません。&#x27;,
+    ].join(&#x27;\n&#x27;),
+    html: `&lt;p&gt;…（${minutes}分有効）&lt;/p&gt;\n&lt;p&gt;&lt;a href=&quot;${/* ? */}&quot;&gt;新しいパスワードを決める&lt;/a&gt;&lt;/p&gt;`,
+  };
+}</pre></div></details>
 <details class="ans"><summary>解答を見る</summary><div class="inner">
 <pre class="code js" data-cap="TypeScript">export function buildResetMail(to: string, link: string, minutes: number): Mail {
   const protocol = new URL(link).protocol;
@@ -457,7 +484,17 @@ export function buildResetMail(to: string, link: string, minutes: number): Mail 
 <p><a href="#f-exercises-smtp-data-ts">smtp-data.ts</a> に、<code>toSmtpData(message)</code> を書いてください。2.2節で <code>DATA</code> の後に打った文字列を作る関数です。</p>
 <ul><li>改行を、すべて CRLF（<code>\r\n</code>）にそろえる（<code>\r\n</code>・<code>\r</code>・<code>\n</code> のどれで来ても）</li><li><code>.</code> で始まる行は、頭に <code>.</code> をもう1つ足す（ドットの詰め物）</li><li>最後に <code>.</code> だけの行（<code>.\r\n</code>）を足す</li><li><code>message</code> が改行で終わっていても、空の行を足さない（<code>&#x27;Hello\n&#x27;</code> → <code>&#x27;Hello\r\n.\r\n&#x27;</code>）。空の <code>message</code> は <code>&#x27;.\r\n&#x27;</code></li></ul>
 <pre class="code sh">$ node --test smtp-data.test.ts</pre>
-<details class="hint"><summary>ヒント</summary><div class="inner"><p><code>message.split(/\r\n|\r|\n/)</code> で行に分けられます（<code>|</code> は「または」。<code>\r\n</code> を先に書くのが大事です）。最後の要素が <code>&#x27;&#x27;</code> なら除きます。</p></div></details>
+<div class="tbl"><table><tr><th><code>message</code>（JSON の書き方）</th><th>戻り値</th></tr><tr><td><code>&quot;Subject: hi\n\nHello&quot;</code></td><td><code>&quot;Subject: hi\r\n\r\nHello\r\n.\r\n&quot;</code></td></tr><tr><td><code>&quot;a\r\nb\rc\nd&quot;</code></td><td><code>&quot;a\r\nb\r\nc\r\nd\r\n.\r\n&quot;</code></td></tr><tr><td><code>&quot;Hello\n&quot;</code>・<code>&quot;Hello\r\n&quot;</code></td><td><code>&quot;Hello\r\n.\r\n&quot;</code>（空の行は足さない）</td></tr><tr><td><code>&quot;.\n..a\nb.c\n. end&quot;</code></td><td><code>&quot;..\r\n...a\r\nb.c\r\n.. end\r\n.\r\n&quot;</code>（行の途中の <code>.</code> は変えない）</td></tr><tr><td><code>&quot;&quot;</code></td><td><code>&quot;.\r\n&quot;</code></td></tr></table></div>
+<ul><li>書く前は、6 個のうち 5 個のテストが失敗します（「型: tsc のエラーが無い」だけは最初から通ります）。全部通ると <code>ℹ pass 6</code> と出ます。</li></ul>
+<p><strong>なぜドットの詰め物が要るか</strong>: SMTP では <code>.</code> だけの行が「本文の終わり」の印です（本文2.2節）。本文の中に <code>.</code> で始まる行があると、サーバが途中で終わりだと思ってしまうので、送る側が <code>.</code> を1つ足し、受け取る側が1つ取り除きます。</p>
+<details class="hint"><summary>ヒント1（使うもの）</summary><div class="inner"><p>文字列の <code>split</code> と正規表現の <code>|</code>（第3部 第11章 10節）、<code>at(-1)</code>・<code>pop</code>、<code>startsWith</code>、<code>map</code>・<code>join</code>。</p></div></details>
+<details class="hint"><summary>ヒント2（手順）</summary><div class="inner"><ol><li><code>message.split(/\r\n|\r|\n/)</code> で行の配列にする（<code>\r\n</code> を先に書く。<code>\r</code> を先に書くと、<code>\r\n</code> が「<code>\r</code> と <code>\n</code>」の2つに分かれて空の行が増えます）。</li><li>最後の要素が <code>&#x27;&#x27;</code> なら <code>pop()</code> で除く（<code>&#x27;Hello\n&#x27;</code> を分けると <code>[&#x27;Hello&#x27;, &#x27;&#x27;]</code>、<code>&#x27;&#x27;</code> を分けると <code>[&#x27;&#x27;]</code> になるため）。</li><li><code>.</code> で始まる行は頭に <code>.</code> を足す。</li><li>各行の後に <code>\r\n</code> を付けてつなぎ、最後に <code>.\r\n</code> を足す。</li></ol></div></details>
+<details class="hint"><summary>ヒント3（骨組み）</summary><div class="inner"><pre class="code js" data-cap="TypeScript">export function toSmtpData(message: string): string {
+  const lines = message.split(/* ? */);
+  if (lines.at(-1) === &#x27;&#x27;) lines.pop();
+  const stuffed = lines.map((line) =&gt; (/* ? */ ? `.${line}` : line));
+  return `${stuffed.map((line) =&gt; `${line}\r\n`).join(&#x27;&#x27;)}${/* ? */}`;
+}</pre></div></details>
 <details class="ans"><summary>解答を見る</summary><div class="inner">
 <pre class="code js" data-cap="TypeScript">export function toSmtpData(message: string): string {
   const lines = message.split(/\r\n|\r|\n/);
@@ -487,7 +524,35 @@ export function toSmtpData(message: string): string {
 <p>次のどれかなら <code>null</code> を返します。</p>
 <ul><li>空、または <code>2</code>〜<code>5</code> で始まる3桁の数字で始まらない行がある</li><li>番号の後が <code>-</code> か空白でない（<code>250</code> だけの行は許す）</li><li>行によって番号が違う</li><li>最後の行以外に空白の区切りがある、または最後の行が <code>-</code> の区切り（2.3節）</li></ul>
 <pre class="code sh">$ node --test smtp-reply.test.ts</pre>
-<details class="hint"><summary>ヒント</summary><div class="inner"><p>1行は <code>/^([2-5][0-9]{2})(?:([- ])(.*))?$/</code> で読めます。<code>(?:…)?</code> は「この部分は、あっても無くてもよい」、<code>[- ]</code> は「<code>-</code> か空白」です。<code>for (const [i, row] of rows.entries())</code> で、何行目かも分かります。</p></div></details>
+<div class="tbl"><table><tr><th><code>text</code>（JSON の書き方）</th><th>戻り値</th></tr><tr><td><code>&quot;250 2.1.0 OK\r\n&quot;</code></td><td><code>{ code: 250, kind: &#x27;ok&#x27;, lines: [&#x27;2.1.0 OK&#x27;] }</code></td></tr><tr><td><code>&quot;250-fake-smtp\r\n250-8BITMIME\r\n250 SIZE 10485760\r\n&quot;</code></td><td><code>{ code: 250, kind: &#x27;ok&#x27;, lines: [&#x27;fake-smtp&#x27;, &#x27;8BITMIME&#x27;, &#x27;SIZE 10485760&#x27;] }</code></td></tr><tr><td><code>&quot;451 4.3.0 try later\r\n&quot;</code>・<code>&quot;550 5.1.1 no such user\r\n&quot;</code></td><td><code>kind</code> は <code>&#x27;temporary&#x27;</code>・<code>&#x27;permanent&#x27;</code></td></tr><tr><td><code>&quot;250\r\n&quot;</code></td><td><code>{ code: 250, kind: &#x27;ok&#x27;, lines: [&#x27;&#x27;] }</code></td></tr><tr><td><code>&quot;221 Bye&quot;</code>（最後の CRLF が無い）</td><td><code>{ code: 221, kind: &#x27;ok&#x27;, lines: [&#x27;Bye&#x27;] }</code></td></tr><tr><td><code>&quot;&quot;</code>・<code>&quot;hello\r\n&quot;</code>・<code>&quot;25 OK\r\n&quot;</code>・<code>&quot;650 what\r\n&quot;</code>・<code>&quot;250+a\r\n&quot;</code></td><td><code>null</code></td></tr><tr><td><code>&quot;250-a\r\n251 b\r\n&quot;</code>（番号が変わる）</td><td><code>null</code></td></tr><tr><td><code>&quot;250-a\r\n250-b\r\n&quot;</code>（最後が <code>-</code>）・<code>&quot;250 a\r\n250 b\r\n&quot;</code>（途中が空白）</td><td><code>null</code></td></tr></table></div>
+<ul><li>書く前は、6 個のうち 5 個のテストが失敗します（「型: tsc のエラーが無い」だけは最初から通ります）。全部通ると <code>ℹ pass 6</code> と出ます。</li></ul>
+<details class="hint"><summary>ヒント1（使うもの）</summary><div class="inner"><p>本文2.3節の応答の表、正規表現の <code>exec</code> とグループ（第3部 第11章 10節）、<code>for (const [i, row] of rows.entries())</code>（<code>entries()</code> は <code>[番号, 値]</code> の組を順に返します）、<code>Record&lt;string, ReplyKind&gt;</code> の表。</p></div></details>
+<p>1行を読む正規表現は <code>/^([2-5][0-9]{2})(?:([- ])(.*))?$/</code> です。</p>
+<div class="tbl"><table><tr><th>部分</th><th>意味</th></tr><tr><td><code>([2-5][0-9]{2})</code></td><td>グループ1: 2〜5 で始まる3桁の番号</td></tr><tr><td><code>(?:…)?</code></td><td>この部分は、あっても無くてもよい（<code>250</code> だけの行のため）</td></tr><tr><td><code>([- ])</code></td><td>グループ2: <code>-</code>（続きがある）か空白（最後の行）</td></tr><tr><td><code>(.*)</code></td><td>グループ3: 残りの文</td></tr></table></div>
+<details class="hint"><summary>ヒント2（手順）</summary><div class="inner"><ol><li><code>text.split(&#x27;\r\n&#x27;)</code> で行に分け、最後が <code>&#x27;&#x27;</code> なら除く。行が0なら <code>null</code>。</li><li>1行ずつ正規表現にかける。合わなければ <code>null</code>。</li><li>前の行と番号が違えば <code>null</code>。</li><li>区切りが無い（<code>250</code> だけ）ときは空白として扱い、「最後の行なのに <code>-</code>」「最後でないのに空白」なら <code>null</code>。</li><li>文を <code>lines</code> に入れる。最後に <code>code</code> の1文字目で <code>kind</code> を表から引き、<code>Number(code)</code> と一緒に返す。</li></ol></div></details>
+<details class="hint"><summary>ヒント3（骨組み）</summary><div class="inner"><pre class="code js" data-cap="TypeScript">const KINDS: Record&lt;string, ReplyKind&gt; = { &#x27;2&#x27;: &#x27;ok&#x27;, &#x27;3&#x27;: &#x27;intermediate&#x27;, &#x27;4&#x27;: &#x27;temporary&#x27;, &#x27;5&#x27;: &#x27;permanent&#x27; };
+
+export function parseReply(text: string): Reply | null {
+  const rows = text.split(&#x27;\r\n&#x27;);
+  if (rows.at(-1) === &#x27;&#x27;) rows.pop();
+  if (rows.length === 0) return null;
+  let code: string | null = null;
+  const lines: string[] = [];
+  for (const [i, row] of rows.entries()) {
+    const m = /^([2-5][0-9]{2})(?:([- ])(.*))?$/.exec(row);
+    if (m === null) return null;
+    const [, rowCode = &#x27;&#x27;, sep = &#x27; &#x27;, rest = &#x27;&#x27;] = m;
+    if (/* ? 番号が前の行と違う */) return null;
+    code = rowCode;
+    const last = i === rows.length - 1;
+    if ((sep === &#x27;-&#x27;) === last) return null; // 最後の行だけが空白、それ以外は -
+    lines.push(rest);
+  }
+  if (code === null) return null;
+  const kind = KINDS[/* ? */];
+  if (kind === undefined) return null;
+  return { code: /* ? */, kind, lines };
+}</pre></div></details>
 <details class="ans"><summary>解答を見る</summary><div class="inner">
 <p><a href="#f-solutions-smtp-reply-ts">smtp-reply.ts</a> を見てください。</p>
 <ul><li><code>/^([2-5][0-9]{2})(?:([- ])(.*))?$/</code> は、3桁の番号、区切り（<code>-</code> か空白）、残りの文、の3つを取り出します。区切りと文はまとめて省けるので、<code>250</code> だけの行も読めます。</li><li><code>(sep === &#x27;-&#x27;) === last</code> は、「<code>-</code> なのに最後の行」か「空白なのに最後でない行」のどちらかで <code>true</code> になります。真偽値どうしを <code>===</code> で比べる書き方です。</li><li>分割代入の既定値（<code>[, rowCode = &#x27;&#x27;, sep = &#x27; &#x27;, rest = &#x27;&#x27;]</code>）は、<code>noUncheckedIndexedAccess</code>（第7部）で <code>string | undefined</code> になる要素を、<code>string</code> にするためです。区切りが無い行（<code>250</code>）では、<code>sep</code> は <code>undefined</code> なので、既定値の空白（最後の行の扱い）になります。</li></ul>
@@ -545,7 +610,32 @@ export function parseReply(text: string): Reply | null {
 <p><a href="#f-exercises-token-store-ts">token-store.ts</a> に、本文4.1節の <code>createTokenStore</code> を広げたものを書いてください。<code>issue</code> と <code>consume</code> は本文と同じ動きで、次を足します。</p>
 <div class="tbl"><table><tr><th>足すもの</th><th>すること</th></tr><tr><td><code>issue</code> の変更</td><td>同じ人・同じ使い道の古いトークンは、使えなくする（再設定のメールを2回頼んだら、新しいほうだけが効く）</td></tr><tr><td><code>check(token, purpose)</code></td><td>使えるトークンなら userId、そうでなければ <code>null</code>。<code>consume</code> と違い、使ったことにはしない（新しいパスワードを打つ画面を出すとき、リンクがまだ使えるか確かめる）</td></tr><tr><td><code>revokeAll(userId)</code></td><td>その人のトークンを、使い道に関係なくすべて使えなくする</td></tr><tr><td><code>purge()</code></td><td>期限が切れたもの・使い終わったものを消して、消した数を返す</td></tr><tr><td><code>size()</code></td><td>覚えている数</td></tr></table></div>
 <pre class="code sh">$ node --test token-store.test.ts</pre>
-<details class="hint"><summary>ヒント</summary><div class="inner"><p><code>for (const [hash, record] of records)</code> で <code>Map</code> を回しながら、<code>records.delete(hash)</code> で消してかまいません。<code>consume</code> と <code>check</code> で同じ判断をするので、「使える記録を返す」小さな関数を作ると重ならずに書けます。</p></div></details>
+<div class="tbl"><table><tr><th>操作（userId 1 = alice、2 = bob）</th><th>結果</th></tr><tr><td><code>t = issue(1, &#x27;verify&#x27;, 60000)</code> → <code>consume(t, &#x27;reset&#x27;)</code> → <code>consume(t, &#x27;verify&#x27;)</code> → もう一度 <code>consume(t, &#x27;verify&#x27;)</code></td><td><code>null</code> → <code>1</code> → <code>null</code></td></tr><tr><td><code>t = issue(1, &#x27;reset&#x27;, …)</code> → <code>check(t, &#x27;reset&#x27;)</code> を2回 → <code>check(t, &#x27;verify&#x27;)</code></td><td><code>1</code>・<code>1</code> → <code>null</code>（使い道が違う）</td></tr><tr><td>その後 <code>consume(t, &#x27;reset&#x27;)</code> → <code>check(t, &#x27;reset&#x27;)</code></td><td><code>1</code> → <code>null</code>（使ったので）</td></tr><tr><td><code>old = issue(1, &#x27;reset&#x27;)</code>、<code>latest = issue(1, &#x27;reset&#x27;)</code></td><td><code>consume(old, &#x27;reset&#x27;)</code> は <code>null</code>、<code>consume(latest, &#x27;reset&#x27;)</code> は <code>1</code></td></tr><tr><td>alice の <code>reset</code> を出し直しても</td><td>alice の <code>verify</code>・bob の <code>reset</code> はそのまま使える</td></tr><tr><td><code>revokeAll(1)</code></td><td>alice のトークンは <code>reset</code>・<code>verify</code> とも <code>null</code>、bob のものは使える</td></tr><tr><td>3つ覚えていて、1つは期限切れ・1つは使用済み → <code>purge()</code></td><td><code>2</code> を返し、<code>size()</code> は <code>3</code> → <code>1</code></td></tr></table></div>
+<ul><li>書く前は、6 個のうち 5 個のテストが失敗します（「型: tsc のエラーが無い」だけは最初から通ります）。全部通ると <code>ℹ pass 6</code> と出ます。</li></ul>
+<details class="hint"><summary>ヒント1（使うもの）</summary><div class="inner"><p>本文4.1節の <code>createTokenStore</code>（<code>exercises/token.ts</code>）と、4.1節の関数の表。<code>Map</code> を <code>for (const [hash, record] of records)</code> で回し、<code>records.delete(hash)</code> で消す（回している途中に消してもかまいません）。</p></div></details>
+<details class="hint"><summary>ヒント2（手順）</summary><div class="inner"><ol><li><code>exercises/token.ts</code> の中身を写して出発点にする。</li><li>「使える記録を返す」関数 <code>usable(token, purpose)</code> を作る: ハッシュで引く → 無い・使い道が違う・使用済み・期限切れなら <code>undefined</code>、それ以外は記録。</li><li><code>consume</code> は <code>usable</code> で記録を得て、<code>usedAt = now()</code> にして <code>userId</code> を返す。<code>check</code> は <code>usedAt</code> を変えずに <code>userId</code> を返す。</li><li><code>issue</code> の最初で、同じ <code>userId</code> と <code>purpose</code> の記録を消す。</li><li><code>revokeAll</code> は同じ <code>userId</code> の記録をすべて消す。<code>purge</code> は使用済みか期限切れのものを消して数える。<code>size</code> は <code>records.size</code>。</li></ol></div></details>
+<details class="hint"><summary>ヒント3（骨組み）</summary><div class="inner"><pre class="code js" data-cap="TypeScript">function usable(token: string, purpose: Purpose): TokenRecord | undefined {
+  const record = records.get(hashToken(token));
+  if (record === undefined || record.purpose !== purpose) return undefined;
+  if (/* ? 使用済みか期限切れ */) return undefined;
+  return record;
+}
+
+// issue の最初
+for (const [hash, record] of records) {
+  if (/* ? */) records.delete(hash);
+}
+
+check(token: string, purpose: Purpose): number | null {
+  return usable(token, purpose)?.userId ?? null;
+},
+purge(): number {
+  let count = 0;
+  for (const [hash, record] of records) {
+    if (/* ? */) { records.delete(hash); count++; }
+  }
+  return count;
+},</pre></div></details>
 <details class="ans"><summary>解答を見る</summary><div class="inner">
 <p><a href="#f-solutions-token-store-ts">token-store.ts</a> を見てください。</p>
 <ul><li><code>usable(token, purpose)</code> に「使えるか」の判断をまとめ、<code>check</code> と <code>consume</code> の両方から使いました。片方だけ直して、もう片方を直し忘れることがなくなります。</li><li><code>issue</code> で古いものを消すのは、「同じ人・同じ使い道」だけです。確認のトークンと再設定のトークンは、別々に生きています。</li><li><code>purge</code> は、データベースなら <code>DELETE FROM email_tokens WHERE used_at IS NOT NULL OR expires_at &lt;= now()</code> の1行です。定期的に動かす仕組みは、第12部 第64章で作ります。</li></ul>
@@ -622,6 +712,35 @@ export function createTokenStore({ now = Date.now } = {}) {
 <p><code>sendWithRetry(send, mail, { retries, baseDelayMs, sleep })</code>: <code>send(mail)</code> を呼び、送れたら「何回目で送れたか」を返す。</p>
 <ul><li>失敗して、<code>isTransient</code> が <code>true</code> で、まだ <code>retries</code> 回（既定 3）やり直していなければ、<code>sleep(baseDelayMs × 2^(やり直した回数))</code> を待ってからやり直す（既定 1000ms なので 1秒、2秒、4秒）</li><li>そうでなければ、そのエラーをそのまま投げる</li><li><code>sleep</code> は「ミリ秒を受け取って、その後に解決する Promise を返す関数」。テストでは、本当に待たない偽物を渡します</li></ul>
 <pre class="code sh">$ node --test retry.test.ts</pre>
+<p><code>isTransient(err)</code> の例:</p>
+<div class="tbl"><table><tr><th><code>err</code></th><th>戻り値</th><th>どの決まりか</th></tr><tr><td><code>{ code: &#x27;EENVELOPE&#x27;, responseCode: 451, permanent: false }</code></td><td><code>true</code></td><td>1（permanent で決める）</td></tr><tr><td><code>{ code: &#x27;EENVELOPE&#x27;, responseCode: 550, permanent: true }</code></td><td><code>false</code></td><td>1</td></tr><tr><td><code>{ responseCode: 421 }</code></td><td><code>true</code></td><td>2（4xx）</td></tr><tr><td><code>{ responseCode: 554 }</code></td><td><code>false</code></td><td>2</td></tr><tr><td><code>{ code: &#x27;ESOCKET&#x27; }</code>・<code>&#x27;ETIMEDOUT&#x27;</code>・<code>&#x27;ECONNECTION&#x27;</code></td><td><code>true</code></td><td>3</td></tr><tr><td><code>{ code: &#x27;EAUTH&#x27; }</code>・<code>new Error(&#x27;ふつうのエラー&#x27;)</code>・<code>&#x27;文字列&#x27;</code>・<code>null</code></td><td><code>false</code></td><td>4</td></tr></table></div>
+<p>（表の <code>err</code> は、テストでは <code>Error</code> に <code>code</code> などを足したものです）</p>
+<p><code>sendWithRetry</code> の例（<code>sleep</code> は待った時間を覚えるだけの偽物）:</p>
+<div class="tbl"><table><tr><th><code>send</code> の動き</th><th>オプション</th><th>戻り値</th><th><code>sleep</code> に渡った値</th></tr><tr><td>1回目で成功</td><td>既定</td><td><code>1</code></td><td><code>[]</code></td></tr><tr><td>451 で2回失敗して3回目で成功</td><td>既定</td><td><code>3</code></td><td><code>[1000, 2000]</code></td></tr><tr><td>550（<code>permanent: true</code>）で失敗</td><td>既定</td><td>そのエラーを投げる（<code>send</code> は1回だけ）</td><td><code>[]</code></td></tr><tr><td>ずっと 451</td><td><code>{ retries: 2, baseDelayMs: 10 }</code></td><td>最後のエラーを投げる（<code>send</code> は3回）</td><td><code>[10, 20]</code></td></tr></table></div>
+<ul><li>書く前は、8 個のうち 7 個のテストが失敗します（「型: tsc のエラーが無い」だけは最初から通ります）。全部通ると <code>ℹ pass 8</code> と出ます。</li></ul>
+<details class="hint"><summary>ヒント1（使うもの）</summary><div class="inner"><p>本文3.3節の <code>err.responseCode</code>・<code>err.permanent</code>・<code>err.code</code> の表、<code>in</code> と <code>typeof</code> で <code>unknown</code> を絞り込む書き方（第7部 第36章 3節）、<code>Set</code> の <code>has</code>、<code>**</code>（べき乗。<code>2 ** 2</code> は <code>4</code>）、<code>for</code> と <code>try</code> / <code>catch</code>。</p></div></details>
+<details class="hint"><summary>ヒント2（手順）</summary><div class="inner"><ol><li><code>isTransient</code>: <code>err</code> がオブジェクトでない（<code>null</code> も）なら <code>false</code>。</li><li><code>&#x27;permanent&#x27; in err &amp;&amp; typeof err.permanent === &#x27;boolean&#x27;</code> なら <code>!err.permanent</code> を返す。</li><li>同じように <code>responseCode</code> が数なら、<code>400 &lt;= code &lt; 500</code> を返す。</li><li>最後に <code>code</code> が文字列で、3つの名前の <code>Set</code> にあるかを返す。</li><li><code>sendWithRetry</code>: <code>attempt</code> を 1 から数えるループの中で <code>await send(mail)</code>。成功したら <code>attempt</code> を返す。</li><li><code>catch</code> で、<code>attempt &gt; retries</code> か <code>!isTransient(err)</code> なら <code>throw err</code>。そうでなければ <code>await sleep(baseDelayMs * 2 ** (attempt - 1))</code>。</li></ol></div></details>
+<details class="hint"><summary>ヒント3（骨組み）</summary><div class="inner"><pre class="code js" data-cap="TypeScript">const TRANSIENT_CODES = new Set([&#x27;ESOCKET&#x27;, &#x27;ETIMEDOUT&#x27;, &#x27;ECONNECTION&#x27;]);
+
+export function isTransient(err: unknown): boolean {
+  if (typeof err !== &#x27;object&#x27; || err === null) return false;
+  if (&#x27;permanent&#x27; in err &amp;&amp; typeof err.permanent === &#x27;boolean&#x27;) return /* ? */;
+  if (&#x27;responseCode&#x27; in err &amp;&amp; typeof err.responseCode === &#x27;number&#x27;) return /* ? */;
+  return &#x27;code&#x27; in err &amp;&amp; typeof err.code === &#x27;string&#x27; &amp;&amp; /* ? */;
+}
+
+export async function sendWithRetry(send: (mail: Mail) =&gt; Promise&lt;void&gt;, mail: Mail,
+  { retries = 3, baseDelayMs = 1000, sleep = realSleep }: RetryOptions = {}): Promise&lt;number&gt; {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      await send(mail);
+      return attempt;
+    } catch (err) {
+      if (/* ? */) throw err;
+      await sleep(/* ? */);
+    }
+  }
+}</pre></div></details>
 <details class="ans"><summary>解答を見る</summary><div class="inner">
 <pre class="code js" data-cap="TypeScript">export async function sendWithRetry(send, mail, { retries = 3, baseDelayMs = 1000, sleep = realSleep } = {}) {
   for (let attempt = 1; ; attempt++) {
@@ -679,7 +798,40 @@ export async function sendWithRetry(
 <div class="tbl"><table><tr><th>返すもの</th><th>すること</th></tr><tr><td><code>enqueue(mail)</code></td><td>列に足して、<strong>すぐ戻る</strong>（送り終わるのを待たない）。何も送っていなければ、送り始める</td></tr><tr><td><code>pending()</code></td><td>まだ送り始めていない数（送っている途中の1通は数えない）</td></tr><tr><td><code>idle()</code></td><td>列が空になり、送っている途中のものも終わったら解決する Promise。何もしていなければ、すぐ解決する</td></tr></table></div>
 <ul><li>同時に送るのは1通だけ。入れた順に送る。送っている間に <code>enqueue</code> されたものも、続けて送る</li><li><code>send</code> が失敗したら、<code>onError(mail, err)</code> を呼んで、次のメールに進む（列を止めない）</li></ul>
 <pre class="code sh">$ node --test mail-queue.test.ts</pre>
-<details class="hint"><summary>ヒント</summary><div class="inner"><p>「送っている途中か」を <code>let running = false</code> で覚え、列を空になるまで回す <code>async function run()</code> を作ります。<code>enqueue</code> の中では <code>await</code> せずに <code>void run()</code> と呼びます。<code>idle()</code> を待っている人の <code>resolve</code> を配列に覚えておき、<code>run</code> が終わったら、まとめて呼びます。</p></div></details>
+<div class="tbl"><table><tr><th>操作</th><th>見えること</th></tr><tr><td><code>enqueue(alice のメール)</code> の直後</td><td>まだ何も送っていない（<code>send</code> は後で呼ばれる）</td></tr><tr><td><code>await idle()</code> の後</td><td><code>alice@example.com</code> に送った</td></tr><tr><td>a・b・c を続けて <code>enqueue</code> した直後の <code>pending()</code></td><td><code>2</code>（a は送っている途中なので数えない）</td></tr><tr><td><code>await idle()</code> の後</td><td>a → b → c の順に送り、同時に送っていたのは最大 1 通。<code>pending()</code> は <code>0</code></td></tr><tr><td>a を送っている途中に b を <code>enqueue</code></td><td>b も続けて送られる</td></tr><tr><td>b の <code>send</code> が失敗する</td><td><code>onError(b のメール, err)</code> が呼ばれ、c は送られる</td></tr><tr><td>何もしていないときの <code>idle()</code>・2人で <code>idle()</code> を待つ</td><td>どちらも解決する</td></tr></table></div>
+<ul><li>書く前は、6 個のうち 5 個のテストが失敗します（「型: tsc のエラーが無い」だけは最初から通ります）。全部通ると <code>ℹ pass 6</code> と出ます。</li></ul>
+<details class="hint"><summary>ヒント1（使うもの）</summary><div class="inner"><p>本文7節の <code>deliver</code> と「待たずに呼ぶ」<code>void</code>、配列の <code>push</code>・<code>shift</code>、<code>new Promise((resolve) =&gt; …)</code>（第3部 第12章）、<code>try</code> / <code>catch</code>。</p></div></details>
+<details class="hint"><summary>ヒント2（手順）</summary><div class="inner"><ol><li>待っている列 <code>waiting: Mail[]</code>、送っている途中か <code>running</code>、<code>idle()</code> を待つ人の <code>resolve</code> の配列 <code>idleWaiters</code> を用意する。</li><li><code>run()</code> は <code>running = true</code> にして、<code>waiting.shift()</code> で1通ずつ取り出し、<code>await send(mail)</code>（失敗は <code>onError</code>）。列が空になったら <code>running = false</code> にし、<code>idleWaiters</code> をすべて呼んで空にする。</li><li><code>enqueue</code> は <code>push</code> して、<code>running</code> でなければ <code>void run()</code>。</li><li><code>pending</code> は <code>waiting.length</code>。</li><li><code>idle</code> は、何もしていなければ <code>Promise.resolve()</code>、そうでなければ <code>resolve</code> を <code>idleWaiters</code> に入れた Promise。</li></ol></div></details>
+<details class="hint"><summary>ヒント3（骨組み）</summary><div class="inner"><pre class="code js" data-cap="TypeScript">const waiting: Mail[] = [];
+let running = false;
+let idleWaiters: (() =&gt; void)[] = [];
+
+async function run() {
+  running = true;
+  for (let mail = waiting.shift(); mail !== undefined; mail = waiting.shift()) {
+    try {
+      await send(mail);
+    } catch (err) {
+      /* ? */
+    }
+  }
+  running = false;
+  const waiters = idleWaiters;
+  idleWaiters = [];
+  for (const resolve of waiters) resolve();
+}
+
+return {
+  enqueue(mail: Mail): void {
+    waiting.push(mail);
+    if (/* ? */) void run();
+  },
+  pending: () =&gt; /* ? */,
+  idle(): Promise&lt;void&gt; {
+    if (/* ? */) return Promise.resolve();
+    return new Promise((resolve) =&gt; idleWaiters.push(resolve));
+  },
+};</pre></div></details>
 <details class="ans"><summary>解答を見る</summary><div class="inner">
 <p><a href="#f-solutions-mail-queue-ts">mail-queue.ts</a> を見てください。</p>
 <ul><li><code>enqueue</code> は <code>void run()</code> と呼ぶだけで、<code>run</code> の終わりを待ちません。<code>void</code> は「この Promise は待たない」ことを、ESLint（<code>no-floating-promises</code>）と読む人に示す書き方です（第7部 第37章）。<code>run</code> の中で失敗は <code>try</code>/<code>catch</code> しているので、unhandled rejection にはなりません。</li><li><code>running</code> を <code>run</code> の最初で <code>true</code> にして、終わりで <code>false</code> に戻すので、<code>run</code> が2つ同時に動くことはありません（JavaScript は1つのスレッドで動くので、<code>if (!running)</code> と <code>running = true</code> の間に割り込まれません。第3部 第13章）。</li><li><code>for (let mail = waiting.shift(); mail !== undefined; mail = waiting.shift())</code> は、「列の先頭を取り出し、無くなるまで繰り返す」ループです。送っている間に <code>enqueue</code> されたものも、<code>shift</code> で取り出されます。</li><li>この列は、プロセスのメモリの中にあります。プロセスが止まると、送っていないメールは消えます。本番では、データベースや Redis のキューに置きます（第12部 第64章）。</li></ul>
@@ -735,7 +887,40 @@ export function createMailQueue(send: (mail: Mail) =&gt; Promise&lt;void&gt;, { 
 <p><code>POST /api/password/reset</code>（<code>{ token, newPassword }</code>）:</p>
 <ul><li><code>token</code> が文字列でない、<code>newPassword</code> が 12〜128 文字の文字列でなければ 400（このとき、トークンは使ったことにしない）</li><li><code>tokens.consume(token, &#x27;reset&#x27;)</code> が <code>null</code> なら、400 と <code>{ &quot;detail&quot;: &quot;リンクが正しくないか、期限が切れています&quot; }</code></li><li>使えたら、新しいパスワードのハッシュを保存し、確認がまだなら <code>emailVerifiedAt</code> を今の時刻にして、204</li></ul>
 <pre class="code sh">$ node --test reset-app.test.ts</pre>
-<details class="hint"><summary>ヒント</summary><div class="inner"><p>新しいパスワードのハッシュ（<code>await hashPassword(…)</code>）は、<code>consume</code> の<strong>前</strong>に計算します。<code>consume</code> の後に <code>await</code> を挟むと、その間に同じトークンの別のリクエストが来たときの順番を考える必要が出てくるからです。リンクの先の画面（<code>/reset</code>）は、成果物で作ります。</p></div></details>
+<div class="tbl"><table><tr><th>リクエスト</th><th>応答</th></tr><tr><td><code>POST /api/password/forgot</code> <code>{&quot;email&quot;:&quot; Alice@Example.com &quot;}</code>（登録済み）</td><td>202 <code>{&quot;detail&quot;:&quot;登録されていれば、再設定のメールを送りました&quot;}</code>。<code>alice@example.com</code> に <code>…/reset?token=…</code> のメール</td></tr><tr><td>同じ、登録していないアドレス</td><td>202、同じ本文。メールは送らない</td></tr><tr><td><code>{}</code>（<code>email</code> が無い）</td><td>400</td></tr><tr><td>30 秒後にもう一度 forgot</td><td>202、メールは送らない（60 秒たつと送る）</td></tr><tr><td><code>POST /api/password/reset</code> <code>{&quot;token&quot;:&quot;（メールのもの）&quot;,&quot;newPassword&quot;:&quot;（12文字以上）&quot;}</code></td><td>204。新しいパスワードでログインでき、古いものではできない</td></tr><tr><td>同じトークンでもう一度</td><td>400 <code>{&quot;detail&quot;:&quot;リンクが正しくないか、期限が切れています&quot;}</code></td></tr><tr><td>30 分たったトークン（29 分なら 204）</td><td>400</td></tr><tr><td>確認のトークン（<code>verify</code>）を渡す</td><td>400</td></tr><tr><td><code>newPassword</code> が 11 文字・<code>token</code> が無い</td><td>400（トークンは使ったことにならない）</td></tr><tr><td>確認がまだの人が再設定する</td><td>204。その後ログインできる（確認できたことになる）</td></tr></table></div>
+<ul><li>書く前は、9 個のうち 7 個のテストが失敗します（本文と同じ前半のテストと「型: tsc のエラーが無い」は最初から通ります）。全部通ると <code>ℹ pass 9</code> と出ます。</li></ul>
+<details class="hint"><summary>ヒント1（使うもの）</summary><div class="inner"><p>本文5.2節の <code>email-app.ts</code>（同じファイルの前半にある <code>register</code>・<code>verify-email</code> の書き方）、6節の流れの表、Zod の <code>z.object</code>・<code>z.string().trim().toLowerCase()</code>・<code>min</code>・<code>max</code>・<code>safeParse</code>（第7部 第38章）、<code>tokens.issue</code>・<code>tokens.consume</code>（本文4.1節）、<code>deliver</code>（本文7節）、<code>Map</code> で「最後に送った時刻」を覚える。</p></div></details>
+<details class="hint"><summary>ヒント2（手順）</summary><div class="inner"><ol><li>入力の形を2つ作る: <code>Forgot = z.object({ email: … })</code>、<code>Reset = z.object({ token: z.string().min(1), newPassword: z.string().min(12).max(128) })</code>。</li><li>forgot: <code>safeParse</code> に失敗したら 400。<code>users.get(email)</code> で人を探し、<code>lastResetMail.get(email)</code> と <code>now()</code> で 60 秒たったか調べる。</li><li>送るときは、時刻を覚え、<code>tokens.issue(user.id, &#x27;reset&#x27;, 30 * 60 * 1000)</code> → リンク → <code>deliver({ to, subject, text })</code>。</li><li>送っても送らなくても、最後に 202 と決まった本文。</li><li>reset: <code>safeParse</code> に失敗したら 400（ここではまだ <code>consume</code> しない）。</li><li><code>await hashPassword(newPassword)</code> を先に計算し、その直後に <code>tokens.consume(token, &#x27;reset&#x27;)</code>。</li><li><code>userId</code> の人が見つからなければ 400 と決まった本文。見つかれば <code>passwordHash</code> を替え、<code>emailVerifiedAt ??= now()</code>、204。</li></ol></div></details>
+<p><strong>なぜハッシュを先に計算するか</strong>: <code>consume</code> の後に <code>await</code> を挟むと、待っている間に同じトークンの2つ目のリクエストが届いたときの順番を考えなければなりません。<code>await</code> を全部済ませてから <code>consume</code> を呼べば、「調べて、使ったことにする」が途切れずに1回で終わります。</p>
+<details class="hint"><summary>ヒント3（骨組み）</summary><div class="inner"><pre class="code js" data-cap="TypeScript">const Forgot = z.object({ email: z.string().trim().toLowerCase().max(254) });
+const Reset = z.object({ token: z.string().min(1).max(200), newPassword: /* ? */ });
+const lastResetMail = new Map&lt;string, number&gt;(); // createResetApp の中に置く
+
+app.post(&#x27;/api/password/forgot&#x27;, (req, res) =&gt; {
+  const parsed = Forgot.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ detail: &#x27;email を送ってください&#x27; });
+  const { email } = parsed.data;
+  const user = users.get(email);
+  const last = lastResetMail.get(email);
+  if (user !== undefined &amp;&amp; (/* ? 初めてか、60 秒たった */)) {
+    lastResetMail.set(email, now());
+    const token = tokens.issue(user.id, &#x27;reset&#x27;, 30 * 60 * 1000);
+    deliver({ to: email, subject: &#x27;パスワードの再設定&#x27;, text: `${baseUrl}/reset?token=${token}` });
+  }
+  res.status(202).json({ detail: &#x27;登録されていれば、再設定のメールを送りました&#x27; });
+});
+
+app.post(&#x27;/api/password/reset&#x27;, async (req, res) =&gt; {
+  const parsed = Reset.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ detail: &#x27;token と newPassword（12〜128文字）を送ってください&#x27; });
+  const passwordHash = /* ? */;
+  const userId = tokens.consume(/* ? */);
+  const user = [...users.values()].find((u) =&gt; u.id === userId);
+  if (user === undefined) return res.status(400).json({ detail: &#x27;リンクが正しくないか、期限が切れています&#x27; });
+  user.passwordHash = passwordHash;
+  user.emailVerifiedAt ??= now();
+  res.status(204).end();
+});</pre></div></details>
 <details class="ans"><summary>解答を見る</summary><div class="inner">
 <p><a href="#f-solutions-reset-app-ts">reset-app.ts</a> の、<code>// 追加</code> の印の所を見てください。</p>
 <ul><li><code>forgot</code> は、いない人でも、1分以内の2回目でも、同じ 202 を返します。送るかどうかの判断は、応答の後ろに隠れています。</li><li><code>lastResetMail</code> はアドレスごとの時刻です。いない人のアドレスは覚えません（覚えても害はありませんが、だれでも好きなだけ <code>Map</code> を大きくできてしまいます）。本番では、IP アドレスごとの回数の制限（第5部 第24章、第6部 第34章）も足します。</li><li><code>reset</code> では、<code>hashPassword</code> の <code>await</code> を <code>consume</code> の前に置きました。<code>consume</code> の後に <code>await</code> があると、その間に同じトークンでもう1つのリクエストが来ても、<code>consume</code> は1回しか成功しないので、二重に変わることはありません。でも、「使ったのに、パスワードは変わらなかった」（ハッシュの計算が失敗した）ときに、リンクを無駄にしてしまいます。先に計算すれば、失敗はトークンを使う前に起きます。</li><li><code>user.emailVerifiedAt ??= now()</code> は、「<code>null</code> か <code>undefined</code> のときだけ入れる」書き方です（<code>??=</code>）。</li><li>成果物では、ここに「ほかの端末のセッションを消す」（第52章 8節）と「パスワードが変わりましたのメール」を足します。</li></ul>

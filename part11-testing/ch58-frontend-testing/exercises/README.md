@@ -44,7 +44,53 @@ $ npx vitest run TaskCard.test.tsx
 $ node ../../tools/check-tests.ts TaskCard.test.tsx --vitest
 ```
 
-ヒント: 押して呼ばれた引数は `toHaveBeenCalledWith`（1回だけなら `toHaveBeenCalledExactlyOnceWith`）で確かめます。期限の境目は、第56章のように表にして `test.each([...])` で並べると、書き漏らしが減ります（`test.each` は Vitest にもあり、名前の `$dueDate` に値が入ります）。
+確かめることを、ミュータント（わざと壊した版）が壊すものと並べると、次の表になります。表の1行が、テスト1つ（か `test.each` の1行）です。
+
+| 確かめること | 見逃すと残るミュータント |
+| --- | --- |
+| 完了ならチェックが付く | 完了でもチェックが付かない |
+| 押すと `onToggle(id, 反対の値)`（未完了 → `true`、完了 → `false` の両方） | 今の `done` をそのまま渡す |
+| 「消す」の名前が `「牛乳を買う」を消す` | 名前に題名が無い |
+| 「消す」を押すと `onDelete(id)`（id は 1 以外、たとえば 5 にする） | id ではなく 0 を渡す |
+| 期限が無ければ「期限なし」 | 何も出さない |
+| 期限が昨日なら「期限切れ」、今日・明日・完了なら出ない | 今日も出す・完了でも出す |
+
+ヒント1（使うもの）: `userEvent.setup()` と `await user.click(…)`（本文4節）、`vi.fn()` と `toHaveBeenCalledExactlyOnceWith(…)`（本文4節）、`getByRole('button', { name })`・`getByText`・`queryByText`（本文3節。無いことを確かめるのは `queryBy…` で、無ければ `null`）、`test.each([...])`（第56章 3節。Vitest でも同じ形で、名前の `$done` などに値が入る）。
+
+ヒント2（手順）:
+
+1. 見本のテストをまねて「完了なら、チェックが付く」を書く（`card({ done: true })`）。
+2. `onToggle` を `vi.fn()` で作り、`card({ id: 5, done })` を描いてチェックボックスを押し、`(5, 反対の値)` で1回だけ呼ばれたことを確かめる。`done` が `false` と `true` の2行を `test.each` で回す。
+3. 同じ形で「消す」を押し、`onDelete` が `(5)` で呼ばれたことを確かめる。ボタンは名前 `「牛乳を買う」を消す` で探す（名前が違えば、探す所で失敗する）。
+4. 期限の表（`dueDate`・`done`・期限切れが出るか）を `test.each` で回す。今日は `TODAY` の `2026-12-10` なので、昨日は `2026-12-09`、明日は `2026-12-11`。「期限: …」の文も一緒に確かめる。
+5. `dueDate: null` のテストで「期限なし」を確かめる。
+
+ヒント3（骨組み）:
+
+```tsx
+test.each([
+  { done: false, expected: true },
+  { done: true, expected: false },
+])('done が $done のとき押すと、onToggle(id, $expected)', async ({ done, expected }) => {
+  const user = userEvent.setup();
+  const onToggle = vi.fn();
+  render(<TaskCard task={card({ id: 5, done })} today={TODAY} onToggle={onToggle} onDelete={vi.fn()} />);
+
+  await user.click(screen.getByRole('checkbox', { name: /* ? */ }));
+
+  expect(onToggle).toHaveBeenCalledExactlyOnceWith(/* ? */, /* ? */);
+});
+
+test.each([
+  { dueDate: '2026-12-09', done: false, overdue: true },
+  /* ? 今日・明日・完了の3行 */
+])('期限 $dueDate・done $done → 期限切れ: $overdue', ({ dueDate, done, overdue }) => {
+  render(<TaskCard task={card({ dueDate, done })} today={TODAY} onToggle={vi.fn()} onDelete={vi.fn()} />);
+
+  expect(screen.getByText(`期限: ${dueDate}`)).toBeDefined();
+  expect(screen.queryByText('期限切れ') !== null).toBe(/* ? */);
+});
+```
 
 ### 問題2 題名を直すフォーム
 
@@ -65,7 +111,43 @@ $ npx vitest run EditTitleForm.test.tsx
 $ node ../../tools/check-tests.ts EditTitleForm.test.tsx --vitest
 ```
 
-ヒント: 入っている題名を消してから打つには `user.clear(欄)` を使います。「保存の途中」は、本文4.2節の `deferred()`（ひな形に書いてあります）で作ります。
+ミュータントは7つです（[mutants/README.md](mutants/README.md)）。前後の空白を除かない・空でも `onSave` を呼ぶ・変わっていなくても呼ぶ・保存の途中も押せる・失敗の理由を出さない・Escape で `onCancel` を呼ばない・理由を `role="alert"` で出さない。表の1行ごとに、テストを1つ書けば全部見つかります。
+
+ヒント1（使うもの）: `user.clear(欄)`（欄を空にする）と `user.type(欄, '文字{Enter}')`（`{Enter}` は Enter キー、`{Escape}` は Escape キー。本文4.1節）、`getByRole('alert')`（`role="alert"` の要素。文は `.textContent`）、`getAttribute('aria-invalid')`、`getByRole<HTMLButtonElement>('button', { name: '保存中…' }).disabled`、ひな形の `deferred()`（本文4.3節。`resolve()`・`reject(new Error('…'))` を呼ぶまで、保存が終わらない）、`findByRole`（出てくるまで待つ）。
+
+ヒント2（手順）:
+
+1. 描いて `user` と欄を返す小さな関数 `setup(onSave)` を作ると、毎回の準備が1行になる（`onSave` と `onCancel` は `vi.fn` で作り、返す）。
+2. 空白: `clear` してから `'  パンを買う  {Enter}'` と打ち、`onSave` が `'パンを買う'` で呼ばれたことを確かめる。
+3. 空: `clear` して `'   {Enter}'`。`onSave` が呼ばれず、`alert` の文が `題名を入れてください`、欄の `aria-invalid` が `'true'`。
+4. 変わっていない: 欄はそのままで「保存」を押す。`onSave` は呼ばれず、`onCancel` が1回。
+5. 途中: `onSave` に `() => saving.promise` を渡し、打って Enter。「保存中…」のボタンが `disabled`。`saving.resolve()` の後、「保存」のボタンが出てくるまで `findByRole` で待つ。
+6. 失敗: 同じように打ってから `saving.reject(new Error('同じ題名のタスクがあります'))`。`findByRole('alert')` の文と、欄の値が打ったまま残っていることを確かめる。
+7. やめる: `user.keyboard('{Escape}')`（か `user.type(欄, '{Escape}')`）と「やめる」ボタンの両方で、`onCancel` が呼ばれることを確かめる。
+
+ヒント3（骨組み）:
+
+```tsx
+function setup(onSave: (title: string) => Promise<void> = async () => {}) {
+  const user = userEvent.setup();
+  const save = vi.fn(onSave);
+  const onCancel = vi.fn();
+  render(<EditTitleForm initialTitle="牛乳を買う" onSave={save} onCancel={onCancel} />);
+  const input = screen.getByRole<HTMLInputElement>('textbox', { name: '題名' });
+  return { user, input, save, onCancel };
+}
+
+test('保存している間は、ボタンが「保存中…」で押せない', async () => {
+  const saving = deferred();
+  const { user, input } = setup(() => saving.promise);
+
+  await user.type(input, '！{Enter}');
+
+  expect(screen.getByRole<HTMLButtonElement>('button', { name: /* ? */ }).disabled).toBe(true);
+  saving./* ? */();
+  expect((await screen.findByRole<HTMLButtonElement>('button', { name: '保存' })).disabled).toBe(/* ? */);
+});
+```
 
 ### 問題3 テストが探せる部品を作る
 
@@ -82,7 +164,53 @@ $ npx vitest run TaskFilter.test.tsx
 
 最初は 9 個のテストがすべて失敗します。
 
-ヒント: `<label><input type="radio" … />すべて (3)</label>` のように包むと、ラジオボタンの名前が label の文になります（本文3節の表）。JSX の `{o.label} ({o.count})` は「すべて (3)」になります。
+テストが探すものと、そのための HTML を並べると次の表になります。
+
+| テストが探すもの | 書く HTML |
+| --- | --- |
+| `getByRole('group', { name: '表示するタスク' })` | `<fieldset>` + `<legend>表示するタスク</legend>`（fieldset の役割は `group`、名前は legend の文） |
+| `getByRole('radio', { name: 'すべて (3)' })` | `<label><input type="radio" … />すべて (3)</label>`（label で包むと、その文が名前になる） |
+| `checked` が付くのは1つだけ | `checked={filter === o.value}` |
+| 選ぶと `onChange('open')` | `onChange={() => onChange(o.value)}` |
+| 2つ置いても `name` が別 | `const name = useId();` を `name={name}` に |
+| `getByRole('status')` の文 | `<p role="status">3 件中 1 件完了</p>`（0 件なら `タスクはありません`） |
+
+ヒント1（使うもの）: 本文3節の「役割と名前の決まり方」の表、`useId()`（第8部 第45章。部品ごとに違う文字列を返す）、`tasks.filter((t) => t.done).length`（完了の数）、`map` で3つのラジオボタンを作る（`key` を付ける）。
+
+ヒント2（手順）:
+
+1. 完了の数 `doneCount` と、3つの選び肢の配列（`value`・`label`・`count`）を作る。未完了の数は `tasks.length - doneCount`。
+2. `<fieldset>` と `<legend>` の中で、配列を `map` して `<label><input type="radio" /> 名前 (数)</label>` を並べる。
+3. `name` は `useId()` で作った値。`checked` と `onChange` を付ける。
+4. fieldset の外に `role="status"` の `<p>` を置き、件数のまとめを出す。
+5. `npx vitest run TaskFilter.test.tsx` で9個通るまで直す。
+
+ヒント3（骨組み）:
+
+```tsx
+export function TaskFilter({ tasks, filter, onChange }: Props): ReactNode {
+  const name = /* ? */;
+  const doneCount = tasks.filter((t) => t.done).length;
+  const options: { value: Filter; label: string; count: number }[] = [
+    { value: 'all', label: 'すべて', count: tasks.length },
+    /* ? 未完了・完了 */
+  ];
+  return (
+    <div>
+      <fieldset>
+        <legend>表示するタスク</legend>
+        {options.map((o) => (
+          <label key={o.value}>
+            <input type="radio" name={name} value={o.value} checked={/* ? */} onChange={() => onChange(o.value)} />
+            {o.label} ({o.count})
+          </label>
+        ))}
+      </fieldset>
+      <p role="status">{/* ? 0 件なら「タスクはありません」 */}</p>
+    </div>
+  );
+}
+```
 
 ### 問題4 考えて答える
 
@@ -109,7 +237,45 @@ $ npx vitest run TaskListPanel.test.tsx
 $ node ../../tools/check-tests.ts TaskListPanel.test.tsx --vitest
 ```
 
-ヒント: `fakeTaskApi(seed, override)` の `override` は、`(method, url) => Response | undefined` です。`POST` のときだけ `jsonResponse({ … }, 422)` を返せば、ほかは覚えているデータで答えます。届いたリクエストは `api.requests`（`{ method, url, body }` の配列）で確かめます。「読み直した」は、画面が新しい状態（件数など）になるまで `findBy…` で待つと確かめられます。
+道具（[test-helpers.tsx](test-helpers.tsx)、本文5節）の使い方は次のとおりです。
+
+| 道具 | 何をするか | 引数 | 戻り値 |
+| --- | --- | --- | --- |
+| `fakeTaskApi(seed, override?)` | `fetch` を、メモリにタスクを覚える偽の API に取り替える | 最初のタスクの配列、`(method, url) => Response \| undefined`（`undefined` ならふつうに答える） | `{ requests }`（届いたリクエスト `{ method, url, body }` の配列） |
+| `mockFetch(fn)` | `fetch` を、自分で書いた関数に取り替える | `(url, init) => Response` | なし |
+| `jsonResponse(body, status = 200)` | JSON の応答を作る | 中身、ステータス | `Response` |
+
+ミュータントは6つで、表の5行に対応します（チェックの後に読み直さない・`done` を反対にして送る・消した後に読み直さない・空の文を出さない・変更の失敗を出さない・足す失敗をフォームに届けない）。
+
+ヒント1（使うもの）: 上の表の3つ、`findByRole`・`findByText`（出てくるまで待つ。本文5.2節）、`within(要素)`（その中だけで探す）、`getByRole('form', { name: 'タスクを足す' })`（名前のある `<form>` の役割は `form`）、`expect(…).toEqual({ method: 'PATCH', url: '/api/tasks/1', body: { done: true } })`。
+
+ヒント2（手順）:
+
+1. 空の一覧: `fakeTaskApi([])` で描き、`findByText('タスクはまだありません')` で待ち、`queryByRole('list', { name: 'タスク' })` が `null`。
+2. チェック: タスク1つで描き、`findByRole('checkbox', …)` を押す。`findByText('1 件中 1 件完了')` で読み直しを待ち、チェックが付いたことと `api.requests[1]` の中身を確かめる（0 番目は最初の GET）。
+3. 消す: タスク2つで描き、片方の「消す」を押す。残りの件数の文が出るまで待ち、消したほうが `queryBy…` で `null`。`api.requests` を `` `${r.method} ${r.url}` `` の配列にして `['GET /api/tasks', 'DELETE /api/tasks/2', 'GET /api/tasks']` と比べる。
+4. 足す失敗: `override` で POST にだけ `jsonResponse({ title: '…', errors: [{ pointer: '/title', detail: '同じ題名のタスクがあります' }] }, 422)` を返す。題名を打って Enter、フォームの中の `alert` の文を確かめる。
+5. 変更の失敗: `mockFetch` で、`init.method === 'PATCH'` なら 500（`{ title: 'サーバのエラー' }`）、ほかは一覧を返す。チェックを押し、`alert` の文が `変更できませんでした: サーバのエラー`。
+
+ヒント3（骨組み）:
+
+```tsx
+test('足すのに失敗したら（422）、理由をフォームに出す', async () => {
+  const user = userEvent.setup();
+  fakeTaskApi([{ id: 1, title: '牛乳を買う', done: false }], (method) =>
+    method === /* ? */
+      ? jsonResponse({ title: '入力が正しくありません', errors: [{ pointer: '/title', detail: '同じ題名のタスクがあります' }] }, /* ? */)
+      : undefined,
+  );
+  renderPanel();
+  await screen.findByRole('list', { name: 'タスク' });
+
+  await user.type(screen.getByRole('textbox', { name: '新しいタスク' }), '牛乳を買う{Enter}');
+
+  const form = screen.getByRole('form', { name: /* ? */ });
+  expect((await within(form).findByRole('alert')).textContent).toBe(/* ? */);
+});
+```
 
 ### 問題6 ときどき失敗するテストを直す
 
@@ -130,7 +296,42 @@ $ node check-flaky.ts flaky.test.tsx
 
 8回すべて通るように、`flaky.test.tsx` を直してください。決まり: テストの名前と、確かめていること（`expect` の中身）は変えません。部品（`TaskListPanel`・`AddTaskForm`）も変えません。
 
-ヒント: 原因は3つあります。本文7節の表を見て、「決まった時間だけ待っている所」「ファイルで1つだけ作って、テストの間で共有しているもの」を探します。同じ失敗をもう一度起こすには、`FAKE_DELAY_MS=150 npx vitest run flaky.test.tsx` や `npx vitest run flaky.test.tsx --sequence.shuffle --sequence.seed=3` と打ちます。
+3つの原因と、どの確認で見つかるかは次のとおりです（どれも本文7節の表にあります）。
+
+| 原因 | 失敗が出る条件 | 直し方 |
+| --- | --- | --- |
+| `setTimeout(…, 50)` で決まった時間だけ待ってから `getBy…` | 遅れ 150ms のとき、いつも | `await screen.findBy…`（出てくるまで待つ） |
+| `QueryClient` をファイルで1つ作り、テストの間で共有 | 順番 3 のとき（前のテストで読んだ一覧が残り、「読み込み中…」が出ない） | テストごとに作る（`createWrapper()`） |
+| `onAdd = vi.fn(…)` をファイルで1つ作り、共有 | 順番 3 のとき（前のテストで呼ばれた回数が残る） | テストの中で作る |
+
+ヒント1（使うもの）: 本文7節の表、`screen.findByRole`、[test-helpers.tsx](test-helpers.tsx) の `createWrapper()`（新しい `QueryClient` と `wrapper` を返す）。1つの条件だけを試すには、`FAKE_DELAY_MS=150 npx vitest run flaky.test.tsx`（遅れ）と `npx vitest run flaky.test.tsx --sequence.shuffle --sequence.seed=3`（順番）。
+
+ヒント2（手順）:
+
+1. `FAKE_DELAY_MS=150` で動かし、失敗したテストの名前（「一覧に題名が出る」）を見る。その中の `setTimeout` を消し、`getByRole` を `await screen.findByRole` にする。
+2. `--sequence.seed=3` で動かし、失敗した2つのテストを見る。ファイルの上のほうで1回だけ作っているもの（`const queryClient = …`、`const onAdd = …`）を探す。
+3. `renderPanel()` の中で `createWrapper()` を呼び、`render(<TaskListPanel />, { wrapper })` にする。使わなくなった `QueryClient` の import は消す。
+4. `onAdd` を、それぞれのテストの中で作る。
+5. `node check-flaky.ts flaky.test.tsx` で8回すべて `[OK]` になるか確かめる。
+
+ヒント3（骨組み）:
+
+```tsx
+function renderPanel() {
+  const { wrapper } = /* ? */;
+  return render(<TaskListPanel />, { wrapper });
+}
+
+test('一覧に題名が出る', async () => {
+  /* … 準備はそのまま … */
+  expect(await screen./* ? */('checkbox', { name: '牛乳を買う' })).toBeDefined();
+});
+
+test('Enter で1回だけ送る', async () => {
+  const onAdd = /* ? テストの中で作る */;
+  /* … */
+});
+```
 
 ### 問題7 画面から API まで通す E2E
 
@@ -149,7 +350,38 @@ $ node check-e2e.ts e2e/tasks.spec.ts
 
 [check-e2e.ts](check-e2e.ts) は、テストを、正しい API と、わざと壊した3つの API（[mutants/api-1.ts](mutants/api-1.ts) など。画面は同じ）で動かします。最初は、3つのミュータントを見逃して、3 個の確認が失敗します。1回に 30 秒ほどかかります。
 
-ヒント: この画面のチェックボックスは、サーバが答えてから付きます。Playwright の `check()`・`uncheck()` は「押した直後に状態が変わったか」まで確かめるので、ここでは使えません（練習問題4の問3）。`click()` で押してから、`await expect(…).toBeChecked()` のように、そうなるまで待つ形で確かめます。
+ミュータントの API は3つで、表の3行に1つずつ対応します。どれも、押した直後の画面は正しく見えます。**読み込み直した後**（`page.reload()`）を確かめないと見つかりません。
+
+| ミュータント | 押した直後 | 読み込み直した後 |
+| --- | --- | --- |
+| PATCH に答えるが保存しない | 完了に見える | 未完了に戻る |
+| DELETE に 204 を返すが消さない | 消えて見える | 戻ってくる |
+| PATCH でいつも `done: true` | （完了を外す操作で）外れない | 外れていない |
+
+ヒント1（使うもの）: `page.goto('/')`、`page.getByRole('checkbox', { name: '牛乳を買う' })`、`click()`（`check()` は使わない。練習問題4の問3）、`await expect(…).toBeChecked()`・`.not.toBeChecked()`・`toHaveCount(1)`・`toBeVisible()`（そうなるまで待つ。本文8節）、`page.reload()`、ボタンの名前 `「牛乳を買う」を消す`。
+
+ヒント2（手順）:
+
+1. 完了にする: 開いてチェックボックスを `click()`。`toBeChecked()` と「2 件中 2 件完了」を待つ。`page.reload()` の後、もう一度チェックボックスを探して `toBeChecked()`。
+2. 未完了に戻す: 「第58章を読む」で同じことを、`not.toBeChecked()` と「2 件中 0 件完了」で。
+3. 消す: 「消す」を押し、`listitem` が `toHaveCount(1)`。読み込み直しても 1。
+4. `node check-e2e.ts e2e/tasks.spec.ts` で、3つのミュータントがすべて見つかるか確かめる（1回 30 秒ほど）。
+
+ヒント3（骨組み）:
+
+```ts
+test('チェックを付けると完了になり、読み込み直しても完了のまま', async ({ page }) => {
+  await page.goto('/');
+  const checkbox = page.getByRole('checkbox', { name: '牛乳を買う' });
+
+  await checkbox./* ? check() ではない */();
+
+  await expect(checkbox).toBeChecked();
+  await expect(page.getByText(/* ? */)).toBeVisible();
+  await page./* ? */();
+  await expect(page.getByRole('checkbox', { name: '牛乳を買う' }))./* ? */();
+});
+```
 
 ---
 
@@ -172,4 +404,47 @@ $ npx vitest run useAutoSave.test.ts
 $ node ../../tools/check-tests.ts useAutoSave.test.ts --vitest
 ```
 
-ヒント: 境目は「999 ミリ秒ではまだ呼ばれない、1000 ミリ秒で呼ばれる」のように確かめます。`save` の Promise が解決した後の state の更新は、`await act(async () => d.resolve())` で待ちます（`act` に async 関数を渡すと、その中の Promise と、その後の更新が終わるまで待つ）。アンマウントは `renderHook` の戻り値の `unmount()` です。
+ミュータントは7つです（最初の値も保存する・前のタイマーを止めない・半分の時間で保存する・アンマウントで保存しない・`saved` にならない・失敗でも `saved`・`pending` にならない）。見本のテストが「最初の値を保存する」を見つけるので、最初に失敗するのは6個です。
+
+| 書き方 | 何をするか |
+| --- | --- |
+| `rerender({ value: 'ab' })` | フックに新しい値を渡して描き直す（打ったのと同じ） |
+| `act(() => { vi.advanceTimersByTime(999); })` | 偽の時計を 999 ミリ秒進める（`act` の中で進めると、その間の state の更新も画面に入る） |
+| `result.current` | 今の戻り値（`'pending'` など） |
+| `await act(async () => d.resolve())` | 保存の Promise を解決し、その後の state の更新まで待つ |
+| `unmount()` | 部品を外す（後片付けが動く） |
+| `vi.fn().mockReturnValueOnce(p1).mockReturnValueOnce(p2)` | 1回目は `p1`、2回目は `p2` を返す偽物 |
+
+ヒント1（使うもの）: 上の表、ひな形の `setup(save)`、問題2の `deferred()`（このファイルには無いので、問題2のひな形からコピーする）、`toHaveBeenCalledExactlyOnceWith('ab')`・`toHaveBeenCalledTimes(1)`・`not.toHaveBeenCalled()`。
+
+ヒント2（手順）:
+
+1. 時計を進める小さな関数 `advance(ms)` を作る（`act` の中で `vi.advanceTimersByTime(ms)`）。
+2. 待つ: `rerender({ value: 'ab' })` の直後に `pending`。`advance(999)` でまだ呼ばれない、`advance(1)` で `'ab'` を1回、`saving`。
+3. 続けて変わる: `'ab'` → 500ms → `'abc'` → 999ms でまだ呼ばれない → 1ms で `'abc'` を1回だけ（`'ab'` では呼ばれていない）。
+4. 終わり: `deferred` を2つ作り、`mockReturnValueOnce` で順に返す。1回目を `resolve` して `saved`、値を変えて 1000ms 進め、2回目を `reject` して `error`。
+5. アンマウント: 値を変えて 300ms 進めてから `unmount()`。すぐ `'ab'` で1回。その後 5000ms 進めても1回のまま。値を変えずに `unmount()` したら呼ばれない。
+
+ヒント3（骨組み）:
+
+```ts
+function advance(ms: number) {
+  act(() => {
+    vi.advanceTimersByTime(ms);
+  });
+}
+
+test('変わると pending になり、1000ms たったら最新の値を1回だけ保存する', () => {
+  const { result, rerender, save } = setup();
+
+  rerender({ value: 'ab' });
+  expect(result.current).toBe(/* ? */);
+  advance(/* ? */);
+  expect(save).not.toHaveBeenCalled();
+  advance(1);
+
+  expect(save).toHaveBeenCalledExactlyOnceWith(/* ? */);
+  expect(result.current).toBe(/* ? */);
+});
+```
+

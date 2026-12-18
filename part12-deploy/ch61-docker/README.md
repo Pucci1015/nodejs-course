@@ -323,6 +323,12 @@ ch61-app:v2   10a82107a08c        387MB         93.6MB
 ch61-app:v3   2d3d4228a0e0        337MB           82MB
 ```
 
+**なぜこの出力になるか**:
+
+- v1 と v2 は、Dockerfile の順番が違うだけで、入っているもの（全部のパッケージと npm のキャッシュ）は同じなので、同じ大きさ。
+- v3 は、最後の段階に `npm prune --omit=dev` 後の `node_modules` と `src` だけをコピーしたので、TypeScript・型定義・npm のキャッシュの分（約 50 MB）が減った。
+- `DISK USAGE` は土台のイメージを含めた大きさ、`CONTENT SIZE` は圧縮して送り受けするときの大きさ。
+
 `docker image ls` は、イメージの一覧を出すコマンドです。v3 は、TypeScript と npm のキャッシュが無い分、小さくなりました。大きさの多くは、土台の `node:24-bookworm-slim`（約 330 MB）です。小さいイメージは、レジストリへの送り受けが速く、入っているもの（脆弱性が見つかるかもしれないもの）も少なくなります。
 
 **BuildKit は、使わない段階を build しない**ことにも気をつけます。最後の段階が `COPY --from=build` を1つも持たなければ、build の段階（型の確かめ）は飛ばされ、型のエラーがあってもイメージができてしまいます。練習問題8で、これを確かめます。
@@ -416,6 +422,13 @@ src
 $ docker stop h3 && docker rm h3
 ```
 
+**なぜこの出力になるか**:
+
+- 起動した直後は、まだ1回もヘルスチェックが通っていないので `health: starting`。`--start-period=5s` の間は、失敗しても数えない。
+- 10 秒ごとの `node -e "fetch(…/healthz)"` が終了コード 0 で終わったので `healthy` になった。
+- `user` が `node`、`env` が `production` なのは、Dockerfile の `USER node` と `ENV NODE_ENV=production` が効いたから。
+- `ls` に `tsconfig.json` も `package-lock.json` も無いのは、最後の段階に `package.json`・`node_modules`・`src` だけをコピーしたから。
+
 | コマンド | 意味 |
 | --- | --- |
 | `docker ps` | 動いているコンテナの一覧。`--format` で、出す項目を決める |
@@ -448,6 +461,12 @@ ENV SESSION_SECRET=dev-only-session-secret-baked-into-image
 ARG NPM_TOKEN=dev-only-npm-token-123
 …
 ```
+
+**なぜこの出力になるか**:
+
+- `ENV` の値は、イメージの設定（`.Config.Env`）にそのまま書かれるので、`inspect` で読める。
+- `ARG` の値はイメージの設定には残らないが、それを使った `RUN` の命令の記録（`RUN |1 NPM_TOKEN=…`）に残るので、`history` で読める。
+- どちらも、コンテナを起動しなくても、イメージを持っているだけで読める。
 
 | コマンド | 意味 |
 | --- | --- |
@@ -563,6 +582,12 @@ $ curl http://127.0.0.1:9817/readyz
 {"status":"ok","db":"ok"}
 $ docker compose down
 ```
+
+**なぜこの出力になるか**:
+
+- `stop db` でコンテナが止まると、Compose の網から名前 `db` が消えるので、アプリが新しく接続しようとすると `ENOTFOUND db`（その名前のアドレスが見つからない）になる。
+- `/readyz` はそのエラーを受けて 503 を返し、理由はログにだけ書いた（第60章 8.1節と同じ）。
+- `start db` で名前が戻ると、次の `SELECT 1` で pg のプールが新しい接続を作れるので、何もしなくても ok に戻る。
 
 `docker compose logs` は、サービスの出力（ログ）を出すコマンドです（`--no-log-prefix` は、行の頭のサービス名を省く。`tail -1` は最後の1行だけ）。db が止まっている間、`/readyz` は 503 になり、アプリそのもの（`/healthz`）は動き続けました。db が戻ると、何もしなくても `/readyz` が ok に戻ります（プールが新しい接続を作る）。第60章 8節の「生きているか」と「準備ができているか」を分けた効き目です。
 

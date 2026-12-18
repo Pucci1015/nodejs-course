@@ -42,11 +42,49 @@
 | 最後の `/` の後に `.` が無い（`/`、`/tasks/12`） | `no-cache` |
 | それ以外（`/robots.txt`、`/index.html`） | `public, max-age=0` |
 
+例:
+
+| 呼び方 | 戻り値 | 当たった行 |
+| --- | --- | --- |
+| `cacheControlFor('GET', '/assets/index-C4mP8sLa.js', 200)` | `public, max-age=31536000, immutable` | 3行目（`-` + 8 文字 + `.js`） |
+| `cacheControlFor('GET', '/assets/logo.png', 200)` | `public, max-age=0` | 4行目（ハッシュが無い） |
+| `cacheControlFor('GET', '/api/public/stats', 200)` | `public, max-age=0, s-maxage=60, stale-while-revalidate=300` | 5行目 |
+| `cacheControlFor('GET', '/api/publicity', 200)` | `private, no-store` | 6行目（`/api/public/` ではない） |
+| `cacheControlFor('GET', '/', 304)` | `no-cache` | 7行目 |
+| `cacheControlFor('GET', '/robots.txt', 200)` | `public, max-age=0` | 8行目 |
+| `cacheControlFor('POST', '/api/tasks', 201)` | `no-store` | 1行目 |
+| `cacheControlFor('GET', '/tasks/12', 404)` | `no-store` | 2行目 |
+
 ```sh
 $ node --test cache-policy.test.ts       # 書く前は 7 個が失敗
 ```
 
-ヒント: 「名前の最後が…」は、正規表現 `/[.-][A-Za-z0-9_-]{8}\.(js|css|woff2|png|svg)$/` の `test` で調べられます。`/api/publicity` は `/api/public/` で始まらない（`/` まで比べる）ことに気をつけます。
+ヒント1（使うもの）: `startsWith`、正規表現の `test`（第3部 第11章 10節）、`split('/').at(-1)`（最後の部分）、`includes('.')`。
+
+ヒント2（手順）:
+
+1. `method`、次に `status` を調べて `no-store`
+2. `/assets/` で始まるなら、正規表現でハッシュ付きか調べて、2つのどちらかを返す
+3. `/api/public/`（`/` まで）→ `/api` か `/api/` の順に調べる
+4. 最後の `/` の後ろを取り、`.` が無ければ `no-cache`、あれば `public, max-age=0`
+
+ヒント3（骨組み）:
+
+```ts
+const HASHED = /[.-][A-Za-z0-9_-]{8}\.(js|css|woff2|png|svg)$/;
+
+export function cacheControlFor(method: string, pathname: string, status: number): string {
+  if (method !== 'GET' && method !== 'HEAD') return 'no-store';
+  if (/* ? */) return 'no-store';
+  if (pathname.startsWith('/assets/')) {
+    return HASHED.test(pathname) ? /* ? */ : 'public, max-age=0';
+  }
+  if (pathname.startsWith('/api/public/')) return 'public, max-age=0, s-maxage=60, stale-while-revalidate=300';
+  if (/* ? */) return 'private, no-store';
+  const last = pathname.split('/').at(-1) ?? '';
+  return /* ? */;
+}
+```
 
 ### 問題2 Cache-Control を分ける（`"…"` の中のカンマも）
 
@@ -66,11 +104,59 @@ $ node --test cache-policy.test.ts       # 書く前は 7 個が失敗
 - `no-cache` があれば `0`
 - それ以外は、`s-maxage`、無ければ `max-age` の値を数にしたもの。どちらも無いか、値が数字だけでない（`-1`、`1.5`、空）なら、無いものとして扱う
 
+例:
+
+| `value` | `parseCacheControl` の中身 | `sharedLifetime` |
+| --- | --- | --- |
+| `'public, max-age=60'` | `public` → `''`、`max-age` → `'60'` | `60` |
+| `'no-cache="Set-Cookie, X-Foo", max-age=10'` | `no-cache` → `'Set-Cookie, X-Foo'`、`max-age` → `'10'` | `0`（`no-cache`） |
+| `'private="a=b"'` | `private` → `'a=b'` | `undefined`（`private`） |
+| `'max-age=10, max-age=20'` | `max-age` → `'10'`（最初のもの） | `10` |
+| `' , ,s-maxage = 5 '` | `s-maxage` → `'5'`（空の部分は飛ばす） | `5` |
+| `'max-age=0, s-maxage=60'` | `max-age` → `'0'`、`s-maxage` → `'60'` | `60`（`s-maxage` が先） |
+| `'max-age=1.5'` | `max-age` → `'1.5'` | `undefined`（数字だけでない） |
+| `'public'` | `public` → `''` | `undefined`（秒数が無い） |
+| `undefined` | 空の `Map` | `undefined` |
+
 ```sh
 $ node --test parse-cache-control.test.ts    # 書く前は 7 個が失敗
 ```
 
-ヒント: カンマで切る所は、`for (const ch of value)` で1文字ずつ見て、`"` が来るたびに「囲みの中か」を `inQuote = !inQuote` で切り替え、囲みの外のカンマのときだけ区切ります。最初の `=` の位置は `indexOf('=')` です。「数字だけ」は `/^\d+$/.test(v)` で調べます。
+ヒント1（使うもの）: `for (const ch of value)`（1文字ずつ）、`indexOf('=')`・`slice`・`trim`・`toLowerCase`、`Map` の `has`・`set`、`/^\d+$/.test(v)`、`??`。
+
+ヒント2（手順）:
+
+1. 「`"` の外のカンマで分ける」関数を作る: `inQuote` を `"` のたびに切り替え、外のカンマで区切る
+2. 部分ごとに、最初の `=` の位置で名前と値に分け、空白を取り、名前を小文字にする
+3. 値が `"` で始まって `"` で終わるなら、両端を取る
+4. 名前が空か、もう `Map` にあれば飛ばす
+5. `sharedLifetime`: `no-store`・`private` → `undefined`、`no-cache` → `0`、ほかは「数字だけなら数にする」関数で `s-maxage` ?? `max-age`
+
+ヒント3（骨組み）:
+
+```ts
+function splitOutsideQuotes(value: string): string[] {
+  const parts: string[] = [];
+  let current = '';
+  let inQuote = false;
+  for (const ch of value) {
+    if (ch === '"') inQuote = !inQuote;
+    if (ch === ',' && /* ? */) {
+      parts.push(current);
+      current = '';
+    } else {
+      current += ch;
+    }
+  }
+  parts.push(current);
+  return parts;
+}
+
+// parseCacheControl の中で、部分ごとに:
+const eq = part.indexOf('=');
+const name = (eq === -1 ? part : part.slice(0, eq)).trim().toLowerCase();
+let arg = eq === -1 ? '' : /* ? */;
+```
 
 ### 問題3 年齢と、新鮮か・古いか
 
@@ -81,11 +167,47 @@ $ node --test parse-cache-control.test.ts    # 書く前は 7 個が失敗
   - `age < lifetime` なら `'fresh'`、`age < lifetime + swr` なら `'stale-while-revalidate'`、それ以外は `'stale'`
 - `ageHeader(info, now)`: 返すときの `Age` ヘッダの値（`age` を文字列にしたもの）
 
+例（`{ storedAt: 0, initialAge: 0, lifetime: 10, swr: 30 }`。`now` はミリ秒）:
+
+| `now` | `cacheState` | `ageHeader` |
+| --- | --- | --- |
+| `0` | `{ age: 0, state: 'fresh' }` | `'0'` |
+| `9999` | `{ age: 9, state: 'fresh' }`（9.999 秒は切り捨てて 9） | `'9'` |
+| `10000` | `{ age: 10, state: 'stale-while-revalidate' }`（10 は `10 未満` でない） | `'10'` |
+| `39999` | `{ age: 39, state: 'stale-while-revalidate' }` | `'39'` |
+| `40000` | `{ age: 40, state: 'stale' }` | `'40'` |
+| `-5000`（時計が戻った） | `{ age: 0, state: 'fresh' }`（負なら 0） | `'0'` |
+
+`initialAge: 8` で `now` が `3000` なら、`age` は 8 + 3 = 11 で `'stale-while-revalidate'` です。
+
 ```sh
 $ node --test freshness.test.ts          # 書く前は 7 個が失敗
 ```
 
 `initialAge` は、オリジンの応答にもう `Age` が付いていたとき（オリジンの手前に、もう1つキャッシュがある）の値です。それも足すので、2段のキャッシュでも、合わせて `lifetime` を超えて新鮮にはなりません。
+
+ヒント1（使うもの）: `Math.floor`・`Math.max`、`String(数)`。
+
+ヒント2（手順）:
+
+1. 年齢を求める関数を1つ作る: `Math.max(0, initialAge + Math.floor((now - storedAt) / 1000))`
+2. `cacheState`: 年齢を `lifetime`、`lifetime + swr` と順に比べる
+3. `ageHeader`: 同じ関数の結果を `String` にする
+
+ヒント3（骨組み）:
+
+```ts
+function ageOf(info: StoredInfo, now: number): number {
+  return Math.max(0, /* ? */);
+}
+
+export function cacheState(info: StoredInfo, now: number): CacheState {
+  const age = ageOf(info, now);
+  if (age < info.lifetime) return { age, state: 'fresh' };
+  if (/* ? */) return { age, state: 'stale-while-revalidate' };
+  return { age, state: 'stale' };
+}
+```
 
 ### 問題4 考えて答える
 
@@ -110,11 +232,53 @@ $ node --test freshness.test.ts          # 書く前は 7 個が失敗
 | 頼みに `authorization` があり、`Cache-Control` に `public` も `s-maxage` も無い | `'authorization'` |
 | `Cache-Control` に `s-maxage`・`max-age`・`no-cache` のどれも無い | `'no-freshness'` |
 
+例（`cache-control` だけを書いたものは、ほかのヘッダが無い）:
+
+| 頼み | 応答 | 戻り値 |
+| --- | --- | --- |
+| `POST` | 200、`max-age=60` | `'method'` |
+| `GET` | 500、`max-age=60` | `'status'` |
+| `GET` | 404、`max-age=60` | `undefined`（404 は覚えてよい番号） |
+| `GET` | 200、`private, max-age=60` | `'private'` |
+| `GET` | 200、`max-age=60`、`set-cookie: a=1` | `'set-cookie'` |
+| `GET` | 200、`max-age=60`、`vary: Accept-Encoding, *` | `'vary-star'` |
+| `GET`、`authorization: Bearer x` | 200、`max-age=60` | `'authorization'` |
+| `GET`、`authorization: Bearer x` | 200、`public, max-age=60` | `undefined`（`public` がある） |
+| `GET` | 200、ヘッダなし | `'no-freshness'` |
+
 ```sh
 $ node --test storable.test.ts           # 書く前は 7 個が失敗
 ```
 
 `Cache-Control` を分けるのは、本文 2.2節の `parse` の形で十分です（このテストには `"…"` の値は出てきません）。
+
+ヒント1（使うもの）: 本文 2.2節の `parse`（`split(',')`・`split('=')`）、配列の `includes`、`split(',').some((v) => v.trim() === '*')`、`!== undefined`。
+
+ヒント2（手順）:
+
+1. 覚えてよい番号を配列 `[200, 203, 204, …]` にする
+2. `res.headers['cache-control']` を分けて `Map` にする（無ければ空の文字列から）
+3. 表の上から順に `if` で調べ、当たったら理由を `return`
+4. 最後まで当たらなければ `return undefined`
+
+ヒント3（骨組み）:
+
+```ts
+const STORABLE_STATUS = [200, 203, 204, 300, 301, 308, 404, 405, 410, 414, 501];
+
+export function whyNotStore(req: CachedRequest, res: CachedResponse): Reason | undefined {
+  const cc = directives(res.headers['cache-control']);
+  if (req.method !== 'GET') return 'method';
+  if (!STORABLE_STATUS.includes(res.status)) return 'status';
+  if (cc.has('no-store')) return 'no-store';
+  if (cc.has('private')) return 'private';
+  if (/* ? */) return 'set-cookie';
+  if (res.headers['vary']?.split(',').some(/* ? */)) return 'vary-star';
+  if (req.headers['authorization'] !== undefined && /* ? */) return 'authorization';
+  if (/* ? */) return 'no-freshness';
+  return undefined;
+}
+```
 
 ### 問題6 名前にハッシュを入れて、HTML を書き換える
 
@@ -126,11 +290,58 @@ $ node --test storable.test.ts           # 書く前は 7 個が失敗
   - `manifest`: 元の名前 → 新しい名前
   - `html`: `"/assets/app.js"`（`"` で囲まれた、`/` で始まる、ちょうどその名前）を、すべて `"/assets/app.（8 文字）.js"` に書き換えたもの。似た名前（`"/assets/app.jsx"`）や、`"` で囲まれていない文字はそのまま
 
+例:
+
+```ts
+hashAssets('<script src="/assets/app.js"></script><a href="/assets/app.jsx">/assets/app.js</a>', {
+  'assets/app.js': 'console.log(1);\n',
+  'assets/noto.sans.woff2': 'x',
+});
+```
+
+| 項目 | 値 |
+| --- | --- |
+| `html` | `<script src="/assets/app.b603d946.js"></script><a href="/assets/app.jsx">/assets/app.js</a>`（書き換わるのは `"` で囲まれた1つ目だけ） |
+| `files` | `{ 'assets/app.b603d946.js': 'console.log(1);\n', 'assets/noto.sans.2d711642.woff2': 'x' }` |
+| `manifest` | `{ 'assets/app.js': 'assets/app.b603d946.js', 'assets/noto.sans.woff2': 'assets/noto.sans.2d711642.woff2' }` |
+
+`b603d946` は、本文 5.1節の `hashedName('app.js', 'console.log(1);\n')` と同じです。
+
 ```sh
 $ node --test hash-assets.test.ts        # 書く前は 7 個が失敗
 ```
 
-ヒント: フォルダの部分は `path.dirname`、つなぐのは `path.join` です（第3部 第15章）。書き換えは、`` html.replaceAll(`"/${name}"`, `"/${hashed}"`) `` のように、`"` も含めて探すと、似た名前を書き換えません。
+ヒント1（使うもの）: 本文 5.1節の `hashedName`（`createHash('sha256')`・`path.extname`・`path.basename`）、`path.posix.dirname`・`path.posix.join`（第3部 第15章。`/` でつなぐ）、`Object.entries`、`replaceAll`。
+
+ヒント2（手順）:
+
+1. `hashedName` を、フォルダの付いた名前に使えるようにする（フォルダ・拡張子・拡張子を除いた名前に分けてから、`join` でつなぐ）
+2. `Object.entries(assets)` で、名前と中身を1つずつ取り出す
+3. 新しい名前を作り、`files`・`manifest` に入れる
+4. `html` の `"/元の名前"` を `"/新しい名前"` に `replaceAll` する
+
+ヒント3（骨組み）:
+
+```ts
+function hashedName(fileName: string, content: string): string {
+  const hash = crypto.createHash('sha256').update(content).digest('hex').slice(0, 8);
+  const ext = path.posix.extname(fileName);
+  const dir = path.posix.dirname(fileName);
+  return path.posix.join(dir, /* ? */);
+}
+
+export function hashAssets(html: string, assets: Record<string, string>): HashResult {
+  const files: Record<string, string> = {};
+  const manifest: Record<string, string> = {};
+  let out = html;
+  for (const [name, content] of Object.entries(assets)) {
+    const hashed = hashedName(name, content);
+    /* ? files と manifest */
+    out = out.replaceAll(/* ? */, /* ? */);
+  }
+  return { html: out, files, manifest };
+}
+```
 
 ### 問題7 ビルドした画面を配るアプリ
 
@@ -145,11 +356,57 @@ $ node --test hash-assets.test.ts        # 書く前は 7 個が失敗
 - すべての応答に `X-Content-Type-Options: nosniff`（第4部 第19章）。`X-Powered-By` は出さない（`app.disable('x-powered-by')`。第10部 第55章）
 - ETag で 304 が返る（`express.static` と `res.sendFile` が自分でする）
 
+応答の表（`distDir` に `index.html`・`robots.txt`・`assets/app.abcd1234.js` があるとき）:
+
+| 頼み | ステータス | `Cache-Control` |
+| --- | --- | --- |
+| `GET /` | 200（`index.html`） | `no-cache` |
+| `GET /tasks/12` | 200（`index.html`） | `no-cache` |
+| `GET /index.html` | 301、`Location: /` | — |
+| `GET /assets/app.abcd1234.js` | 200 | `public, max-age=31536000, immutable` |
+| `GET /assets/nothing.js` | 404 | `no-store` |
+| `GET /api/anything` | 404（JSON） | `no-store` |
+| `GET /robots.txt` | 200 | `public, max-age=0` |
+| `GET /nothing.png` | 404 | `no-store` |
+
+どの応答にも `X-Content-Type-Options: nosniff` が付き、`X-Powered-By` はありません。
+
 ```sh
 $ node --test spa-app.test.ts            # 書く前は 7 個が失敗
 ```
 
-ヒント: すべての応答にヘッダを付けるのは、いちばん最初に置く「`res.setHeader` して `next()` を呼ぶ」ミドルウェアです（第5部 第24章）。`res.redirect(301, '/')` で 301 を返せます。
+ヒント1（使うもの）: 本文 6.1節の `spa-server.ts`（`express.static` の `immutable`・`maxAge`・`fallthrough`・`index`、`'/{*rest}'`、`res.sendFile`、エラーのミドルウェア）、`app.disable('x-powered-by')`、`res.redirect(301, '/')`、`res.setHeader`。
+
+ヒント2（手順）:
+
+1. `app.disable('x-powered-by')` と、`nosniff` を付けて `next()` するミドルウェアを、いちばん最初に置く
+2. 本文と同じ順に `/assets`・`/api` を置き、`/api` の 404 に `no-store` を足す
+3. `express.static(distDir, …)` の**前に** `app.get('/index.html', …)` で 301 を返す（後ろだと、static がファイルを返してしまう）
+4. 残りの GET は本文と同じ。拡張子のある 404 に `no-store` を足す
+5. 最後のエラーのミドルウェアにも `no-store` を足し、`app` を返す（`listen` しない）
+
+ヒント3（骨組み）:
+
+```ts
+export function createSpaApp(distDir: string): express.Express {
+  const app = express();
+  app.disable('x-powered-by');
+  app.use((_req, res, next) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    /* ? */
+  });
+  app.use('/assets', express.static(path.join(distDir, 'assets'), { immutable: true, maxAge: '1y', fallthrough: false }));
+  app.use('/api', (_req, res) => {
+    res.status(404).setHeader('Cache-Control', /* ? */).json({ title: 'Not Found' });
+  });
+  app.get('/index.html', (_req, res) => {
+    /* ? */
+  });
+  app.use(express.static(distDir, { index: false, maxAge: 0 }));
+  // 残りの GET と、エラーのミドルウェア（本文 6.1節 + no-store）
+  return app;
+}
+```
 
 ---
 
@@ -176,7 +433,37 @@ $ node --test spa-app.test.ts            # 書く前は 7 個が失敗
 $ node --test tag-cache.test.ts          # 書く前は 7 個が失敗
 ```
 
-ヒント:
+ヒント1（使うもの）: `Map`（覚えているもの・読み込み中の `Promise`・`key` ごとの番号）、`Promise` の `then`・`finally`・`catch(() => {})`、本文 3.4節（STALE）・3.5節（COLLAPSED）・7節（印で消す）。
 
-- 覚えているものは `Map<string, { value, storedAt, ttlMs, swrMs, tags }>`、読み込み中のものは `Map<string, Promise<T>>` に置きます。読み込みが終わったら（`finally`）、読み込み中の `Map` から消します。
-- 「読み込み中に消されたか」は、`key` ごとの番号（`Map<string, number>`）を、消すたびに 1 増やしておき、読み込みを始めたときの番号と、終わったときの番号が同じかで分かります。
+ヒント2（手順）:
+
+1. 3つの `Map` を用意する: `entries`（`{ value, storedAt, ttlMs, swrMs, tags }`）、`loading`（`key` → `Promise<T>`）、`generation`（`key` → 消した回数）
+2. `startLoad(key, load)`: `loading` にあればそれを返す。無ければ、今の番号を覚えてから `load()` し、終わったときに番号が同じなら `entries` に入れる。`finally` で `loading` から消す
+3. `get`: 覚えているものの年齢を見て、新鮮なら `hit`、`ttlMs + swrMs` 未満なら `stale`（`startLoad(…).catch(() => {})` で後ろで取り直し、古いものを返す）、ほかは `miss` で `startLoad` を待つ
+4. `purgeKey`: `entries` から消し、番号を 1 増やし、`loading` からも消す
+5. `purgeTag`: `entries` を回し、印を持つ `key` を `purgeKey`
+
+ヒント3（骨組み）:
+
+```ts
+function startLoad(key: string, load: () => Promise<Loaded<T>>): Promise<T> {
+  const running = loading.get(key);
+  if (running) return running;
+  const gen = genOf(key);
+  const p = load()
+    .then((loaded) => {
+      if (/* ? 消されていない */) {
+        entries.set(key, { value: loaded.value, storedAt: now(), ttlMs: loaded.ttlMs, swrMs: loaded.swrMs ?? 0, tags: loaded.tags ?? [] });
+      }
+      return loaded.value;
+    })
+    .finally(() => {
+      if (loading.get(key) === p) loading.delete(key);
+    });
+  loading.set(key, p);
+  return p;
+}
+```
+
+`loading.get(key) === p` と確かめるのは、消した後に始まった別の読み込みを、消さないためです。
+
