@@ -7,7 +7,15 @@ const { $, $$, esc, wait, reduceMotion } = Course;
 
 /* ------------------------------------------------------------ ターミナルの再生の中身 */
 const AUTO_SIMS = {"te-s2-5-1": {"label": "2.5節 npx vite build --outDir dist/client", "panes": ["ターミナル"], "steps": [[0, "$", "npx vite build --outDir dist/client"], [0, "w", 250], [0, "$", "npx vite build --ssr src/entry-server.tsx --outDir dist/server"], [0, "w", 250], [0, "$", "node server.ts"], [0, "w", 250], [0, "o", "SSR のサーバ: http://localhost:5173/ （止めるのは Ctrl+C）"]]},
-  "te-s5-1": {"label": "5節 curl -i http://localhost:5173/tasks/99", "panes": ["ターミナル"], "steps": [[0, "$", "curl -i http://localhost:5173/tasks/99"], [0, "w", 250], [0, "o", "HTTP/1.1 404 Not Found"]]}};
+  "te-s3-2-1": {"label": "3.2節 node -p 'JSON.stringify({ title: \"</script>\" })'", "panes": ["ターミナル"], "steps": [[0, "$", "node -p 'JSON.stringify({ title: \"</script>\" })'"], [0, "w", 250], [0, "o", "{\"title\":\"</script>\"}"], [0, "$", "node -p 'JSON.stringify({ title: \"</script>\" }).replaceAll(\"<\", \"\\\\u003c\")'"], [0, "w", 250], [0, "o", "{\"title\":\"\\u003c/script>\"}"], [0, "$", "node -p 'JSON.parse(\"{\\\"title\\\":\\\"\\\\u003c/script>\\\"}\")'"], [0, "w", 250], [0, "o", "{ title: '</script>' }"]]},
+  "te-s5-1": {"label": "5節 curl -i http://localhost:5173/tasks/99", "panes": ["ターミナル"], "steps": [[0, "$", "curl -i http://localhost:5173/tasks/99"], [0, "w", 250], [0, "o", "HTTP/1.1 404 Not Found"]]},
+  "ex-ex1-1": {"label": "問題1 npx vitest run serialize.test.ts", "panes": ["ターミナル"], "steps": [[0, "$", "npx vitest run serialize.test.ts"], [0, "w", 250], [0, "o", "      Tests  4 passed (4)"]]},
+  "ex-ex2-1": {"label": "問題2 npx vitest run head.test.ts", "panes": ["ターミナル"], "steps": [[0, "$", "npx vitest run head.test.ts"], [0, "w", 250], [0, "o", "      Tests  4 passed (4)"]]},
+  "ex-ex3-1": {"label": "問題3 npx vitest run routes.test.ts", "panes": ["ターミナル"], "steps": [[0, "$", "npx vitest run routes.test.ts"], [0, "w", 250], [0, "o", "      Tests  11 passed (11)"]]},
+  "ex-ex5-1": {"label": "問題5 npx vitest run render.test.tsx", "panes": ["ターミナル"], "steps": [[0, "$", "npx vitest run render.test.tsx"], [0, "w", 250], [0, "o", "      Tests  4 passed (4)"]]},
+  "ex-ex6-1": {"label": "問題6 npx vitest run LocalTime.test.tsx", "panes": ["ターミナル"], "steps": [[0, "$", "npx vitest run LocalTime.test.tsx"], [0, "w", 250], [0, "o", "      Tests  3 passed (3)"]]},
+  "ex-ex7-1": {"label": "問題7 npx vitest run dueLabel.test.ts", "panes": ["ターミナル"], "steps": [[0, "$", "npx vitest run dueLabel.test.ts"], [0, "w", 250], [0, "o", "      Tests  10 passed (10)"]]},
+  "ex-ex8-1": {"label": "問題8 npx vitest run stream.test.tsx", "panes": ["ターミナル"], "steps": [[0, "$", "npx vitest run stream.test.tsx"], [0, "w", 250], [0, "o", "      Tests  2 passed (2)"]]}};
 const SIMS = { ...AUTO_SIMS };
 
 /* ------------------------------------------------------------ 用語集（本文の順） */

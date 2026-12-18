@@ -234,11 +234,14 @@ createRoot(document.getElementById(&#x27;root&#x27;)!).render(
 );</pre>
 <pre class="code sh">$ npx vite</pre>
 <p><a href="http://localhost:5173/" target="_blank" rel="noopener">http://localhost:5173/</a> を開くと、例のタスクが5つ並びます。選ぶ欄で絞り込めます。</p>
+<details class="why"><summary>なぜこの出力になるか</summary><div class="inner"><p>最初の描画では <code>result</code> が <code>null</code> なので、<code>load</code> は「読み込み中」です（一瞬だけ「読み込み中…」が出ます）。描いた後で Effect が動き、<code>listTasks(&#x27;all&#x27;)</code> が <code>/api/tasks?sort=dueDate&amp;limit=100</code> を読みます。Vite のプロキシが 9500 番に中継し（第40章 5節）、応答を <code>PageSchema.parse</code> で確かめた <code>items</code> が <code>setResult</code> に入って描き直されます。「完了」を選ぶと <code>filter</code> が変わり、依存配列の <code>[filter]</code> が変わったので、Effect が <code>status=done</code> を付けて読み直します。</p></div></details>
+<div class="tbl"><table><tr><th>書き方</th><th>すること</th></tr><tr><td><code>promise.then(成功の関数, 失敗の関数)</code></td><td>2つ目の引数に、失敗したときの関数も渡せる（<code>.catch</code> と同じ）。<code>await</code> が書けない Effect の中で使う</td></tr><tr><td><code>new AbortController()</code>・<code>controller.signal</code>・<code>controller.abort()</code></td><td>止める印を作り、<code>fetch</code> に渡し、止める（第3部 第12章 8節）</td></tr><tr><td><code>controller.signal.aborted</code></td><td>もう止められたか（<code>true</code>・<code>false</code>）</td></tr><tr><td><code>e.target.value as Filter</code></td><td><code>&lt;select&gt;</code> の値は <code>string</code> の型なので、選べる値が4つだけだと tsc に伝える（<code>&lt;option&gt;</code> を自分で書いているので正しい）</td></tr></table></div>
 <h3 id="s2-2">2.2 読み込みの状態は3つ（ユニオン）</h3>
 <p><code>Load</code> 型は、「読み込み中」「失敗」「成功」の3つの状態のユニオンです（第36章 2節の判別できるユニオン）。</p>
 <pre class="code js" data-cap="TypeScript">type Load = { status: &#x27;pending&#x27; } | { status: &#x27;error&#x27;; error: Error } | { status: &#x27;success&#x27;; tasks: Task[] };</pre>
 <p><code>loading: boolean</code>・<code>error: Error | null</code>・<code>tasks: Task[]</code> の3つの state に分けると、「読み込み中なのに error もある」のような、ありえない組み合わせが作れてしまいます。ユニオンにすると、<code>load.status === &#x27;success&#x27;</code> のときだけ <code>load.tasks</code> が使えるので、tsc がまちがいを見つけます。</p>
 <p>API を止める（1つ目のターミナルで Ctrl+C）と、<code>読み込めませんでした: HTTP 502</code> が出ることを確かめます。Vite のプロキシが、つながらない相手のかわりに 502 Bad Gateway を返しています。確かめたら、API をもう一度動かします。</p>
+<details class="why"><summary>なぜ「HTTP 502」か</summary><div class="inner"><p>ブラウザがつないでいる相手は Vite（5173）で、Vite は動いているので、<code>fetch</code> 自体は失敗しません（第39章の <code>Failed to fetch</code> とは違う）。Vite が 9500 につなげず、502 の応答を返しました。<code>request</code> は <code>res.ok</code> が <code>false</code> なので本文を JSON で読もうとし、problem+json ではないので <code>{}</code> にして <code>new ApiError(502, {})</code> を投げます。<code>detail</code> も <code>title</code> も無いので、<code>message</code> は <code>HTTP 502</code> です。</p></div></details>
 <h3 id="s2-3">2.3 古い応答を捨てる</h3>
 <p>API を <code>API_DELAY_MS=1500 npm run api</code> で動かし直し、選ぶ欄を素早く「未着手」→「完了」と変えるとします。リクエストは2つ飛び、応答の届く順は決まっていません。後から届いた「未着手」の応答で画面を書き換えると、選ぶ欄は「完了」なのに、未着手の一覧が出てしまいます（<strong>競争</strong>、race condition）。</p>
 <p><code>PlainList</code> は、これを2つの方法で防いでいます。</p>
@@ -246,6 +249,7 @@ createRoot(document.getElementById(&#x27;root&#x27;)!).render(
 <p>2つ目の方法は、「読み込み中に戻す」ための <code>setLoad({ status: &#x27;pending&#x27; })</code> を Effect の中で呼ばずに済ませるためでもあります（第42章 4節。ESLint の <code>set-state-in-effect</code>）。</p>
 <div class="fig stepper" id="race-fig">
   <div class="fig-title"><span>競争: 後から届いた古い応答で、画面を書き換えない</span><span class="steps"></span></div>
+  <details class="lab-guide"><summary>使い方と、表示の読み方</summary><div class="inner"><p><b>使い方</b>: 上の「全体」「1」「2」…のボタンで、その手順まで進めた図を出します。「▶ 順に再生」を押すと、1 から順に約 2 秒ずつ進みます。</p><p><b>表示の読み方</b>: 横に並ぶ帯の1本1本が、登場するもの（見出しに名前）です。帯の中の札は、そのものがしたことで、左から右へ順に起きます。数字のボタンを押すと、その手順までに起きた札だけが濃く出て、まだ起きていない札は薄くなります。図の下の文が、その手順の説明です。「全体」では、全部の札と、図全体の説明が出ます。</p><p><b>試してほしい例</b>: 「2」で、①（未着手）のリクエストが止められて <code>AbortError</code> になり、すぐに②（完了）のリクエストが始まります。「3」では「止めなかったら」の帯にだけ、①の応答で一覧が食い違う札が出ます。「4」「5」で、画面に入るのは②の応答だけだと確かめてください。</p></div></details>
   <div class="lanes">
     <div class="lane"><div class="lane-h">PlainList（選ぶ欄）</div>
       <span class="ev c" data-s="1">「未着手」を選ぶ → Effect ①</span>
@@ -462,6 +466,7 @@ export function App() {
   );
 }</pre>
 <p>「完了」→「すべて」と押すと、2回目からはすぐ出ます。キャッシュがあるからです。</p>
+<details class="why"><summary>なぜすぐ出るか</summary><div class="inner"><p>「すべて」の一覧は、最初に読んだとき <code>[&#x27;tasks&#x27;, &#x27;list&#x27;, &#x27;all&#x27;]</code> のキーでキャッシュに入りました。「完了」を押すとキーが <code>[&#x27;tasks&#x27;, &#x27;list&#x27;, &#x27;done&#x27;]</code> に変わって新しく読みますが、「すべて」に戻ると、前のキーのデータがまだあるので、<code>isPending</code> にならずにすぐ出ます。読んでから 10 秒（<code>staleTime</code>）たっていれば、出した後で裏で読み直し、その間だけ見出しに「（更新中…）」（<code>isFetching</code>）が出ます。下の <code>PlainList</code> は、キャッシュが無いので、毎回「読み込み中…」になります。</p></div></details>
 <div class="tbl"><table><tr><th>TanStack Query の決まりの動き</th><th>意味</th></tr><tr><td>失敗したら3回までやり直す</td><td>1秒・2秒・4秒と間を空ける。一瞬つながらなかっただけなら、利用者は気づかない</td></tr><tr><td>同じキーを使う部品が同時にいくつあっても、リクエストは1回</td><td>キャッシュを共有する</td></tr><tr><td>古いキャッシュを先に見せ、裏で読み直す</td><td>「読み込み中…」で待たせない（stale-while-revalidate）</td></tr><tr><td>タブに戻ったとき、古ければ読み直す</td><td><code>refetchOnWindowFocus</code></td></tr><tr><td>使われなくなったキャッシュは、5分後に消す</td><td><code>gcTime</code></td></tr></table></div>
 <h2 id="s4" data-toc="4. 書き込む: useMutation">4. 書き込む: useMutation</h2>
 <h3 id="s4-1">4.1 作ったら、一覧を「古いことにする」</h3>
@@ -479,9 +484,11 @@ export function App() {
 <div class="tbl"><table><tr><th>関数</th><th>いつ</th><th>すること</th></tr><tr><td><code>onMutate</code></td><td><code>mutationFn</code> の前</td><td>読み込みの途中なら止め（<code>cancelQueries</code>）、今のキャッシュを覚えてから、キャッシュを変える（<code>setQueryData</code>）。覚えたものを返す</td></tr><tr><td><code>onError</code></td><td>失敗したとき</td><td><code>onMutate</code> が返したもの（3つ目の引数）で、キャッシュを元に戻す</td></tr><tr><td><code>onSettled</code></td><td>成功でも失敗でも、最後に</td><td>読み直して、サーバの本当の値に合わせる</td></tr></table></div>
 <p><code>setQueryData</code> に渡す関数の中では、第42章 2.4節のとおり、配列もオブジェクトも新しく作ります。</p>
 <p><code>API_DELAY_MS=1500 npm run api</code> で動かし直し、チェックボックスを押すと、すぐにチェックが付くことを確かめます。</p>
+<details class="why"><summary>なぜすぐ付くか</summary><div class="inner"><p><code>toggle.mutate(t)</code> を呼ぶと、まず <code>onMutate</code> が動き、<code>setQueryData</code> でキャッシュのそのタスクの <code>status</code> を変えます。キャッシュが変わると、そのキーを使う <code>useTasks</code> の部品がすぐ描き直されます。PATCH の応答（1.5 秒後）を待つのは、その後です。応答が届くと <code>onSettled</code> で読み直し、サーバの <code>version</code> が増えたタスクに置き換わります。API を止めてから押すと、一度チェックが付き、失敗して <code>onError</code> が元のキャッシュに戻すので、チェックが外れて「変えられませんでした」が出ます。</p></div></details>
 <p>楽観的な更新は、<strong>ほぼ必ず成功し、失敗しても戻せる操作</strong>に使います。お金を払う、メールを送るのように、失敗したときに「一度は成功したように見えた」ことが問題になる操作には使いません。</p>
 <div class="fig stepper" id="optimistic-fig">
   <div class="fig-title"><span>楽観的な更新: 先に画面を変え、失敗したら戻す</span><span class="steps"></span></div>
+  <details class="lab-guide"><summary>使い方と、表示の読み方</summary><div class="inner"><p><b>使い方</b>: 上の「全体」「1」「2」…のボタンで、その手順まで進めた図を出します。「▶ 順に再生」を押すと、1 から順に約 2 秒ずつ進みます。</p><p><b>表示の読み方</b>: 横に並ぶ帯の1本1本が、登場するもの（見出しに名前）です。帯の中の札は、そのものがしたことで、左から右へ順に起きます。数字のボタンを押すと、その手順までに起きた札だけが濃く出て、まだ起きていない札は薄くなります。図の下の文が、その手順の説明です。「全体」では、全部の札と、図全体の説明が出ます。</p><p><b>試してほしい例</b>: 「1」「2」で、API の帯に札がまだ無いのに、画面とキャッシュの帯でチェックが付いていることを確かめてください（応答を待たずに画面を変えている）。最後の手順では、成功でも失敗でも API から読み直して、キャッシュがサーバの値に戻ります。</p></div></details>
   <div class="lanes">
     <div class="lane"><div class="lane-h">画面（チェックボックス）</div>
       <span class="ev c" data-s="1">押す</span>
@@ -633,6 +640,7 @@ export function EditTitle({ task, onDone }: { task: Task; onDone: () =&gt; void 
 <p>412 を確かめます。</p>
 <ol><li>「部屋の掃除」の「題名を変える」を押す（編集欄が開き、version が出る）。</li><li>別のターミナルで、同じタスクを先に変える。<code>-H</code> で <code>If-Match</code> を付けます（<code>&quot;1&quot;</code> の数は、画面に出た version）。
 <pre class="code sh">$ curl -X PATCH http://127.0.0.1:9500/api/tasks/3 -H &#x27;Content-Type: application/json&#x27; -H &#x27;If-Match: &quot;1&quot;&#x27; -d &#x27;{&quot;title&quot;:&quot;部屋の掃除（別の人）&quot;}&#x27;</pre></li><li>画面の編集欄で題名を変えて「保存」を押す → 「ほかの人が先に変えました。」と「読み直す」が出る。</li></ol>
+<details class="why"><summary>なぜこの出力になるか</summary><div class="inner"><p>編集欄の <code>task</code> は、開いたときの写しで <code>version</code> は 1 です。curl の PATCH で、サーバのタスクは version 2 になりました。「保存」は <code>If-Match: &quot;1&quot;</code> を送るので、API は今の ETag <code>&quot;2&quot;</code> と合わないとして 412 と <code>detail: &#x27;ほかの人が先に変えました。読み直してください&#x27;</code> を返します。<code>rename.error</code> が <code>status</code> 412 の <code>ApiError</code> になり、<code>conflict</code> が <code>true</code> になって、その知らせを出しています（412 のときは、<code>detail</code> の文ではなく、画面で決めた文と「読み直す」ボタンを出しています）。</p></div></details>
 <p>412 のとき、画面がしてはいけないのは、黙って上書きすることと、利用者の入力を黙って捨てることです。この例では、知らせて、読み直してから、もう一度編集してもらいます。</p>
 <h2 id="s7" data-toc="7. SSE で、ほかの人の変更を知る">7. SSE で、ほかの人の変更を知る</h2>
 <p>第5部の API は、タスクが作られた・変えられた・消されたときに、<code>/api/events</code> で SSE（第27章）を送ります。<code>queries.ts</code> の <code>useTaskEvents</code> は、それを受け取ったら <code>invalidateQueries</code> で一覧を読み直させるフックです。</p>
@@ -647,6 +655,7 @@ export function EditTitle({ task, onDone }: { task: Task; onDone: () =&gt; void 
 }</pre>
 <ul><li>SSE で届いたタスクの中身を、キャッシュに直接書き込むこともできます。ここでは、「変わった」という知らせとしてだけ使い、中身は読み直します。どの一覧に入るか（絞り込み・並び順）を画面で計算しなくて済み、キャッシュがサーバとずれません。</li><li><code>EventSource</code> を開いたら、後片付けで閉じます（第42章 3.2節）。</li><li><code>void</code> は、「返ってきた Promise を待たない」ことを、ESLint に伝える書き方です（第37章 6節）。</li></ul>
 <p><code>App.tsx</code> で <code>useTaskEvents()</code> を呼び、ブラウザのタブを2つ開いて、片方で足したタスクが、もう片方にも出ることを確かめます。</p>
+<details class="why"><summary>なぜもう片方にも出るか</summary><div class="inner"><p>タブ A でタスクを作ると、API が <code>/api/events</code> につないでいる全員に <code>event: task.created</code> を送ります。タブ B の <code>EventSource</code> が受け取って <code>invalidateQueries({ queryKey: [&#x27;tasks&#x27;] })</code> を呼ぶので、タブ B の画面に出ている一覧が読み直されます。タブ B が受け取るのは「変わった」という知らせだけで、新しい一覧は、もう一度 GET して受け取っています（Network に <code>tasks?…</code> の行が増える）。</p></div></details>
 <h2 id="s8" data-toc="8. テストで確かめる（練習問題の準備）">8. テストで確かめる（練習問題の準備）</h2>
 <p>練習問題のテストは、本物の API を使わずに、<code>fetch</code> を偽物に替えます（<a href="#f-exercises-test-helpers-tsx">exercises/test-helpers.tsx</a>）。</p>
 <div class="tbl"><table><tr><th>道具</th><th>すること</th></tr><tr><td><code>mockFetch((url, init) =&gt; jsonResponse(本文, 状態))</code></td><td><code>vi.stubGlobal(&#x27;fetch&#x27;, …)</code> で <code>fetch</code> を替え、決めた応答を返す。呼ばれた URL と <code>init</code> は <code>fetch.mock.calls</code> で見られる</td></tr><tr><td><code>deferred()</code></td><td><code>resolve</code> を呼ぶまで届かない応答。「応答の順番」や「待っている間」を確かめる</td></tr><tr><td><code>createWrapper()</code></td><td>テストごとに新しい <code>QueryClient</code>（やり直し無し）を作り、それで包む部品を返す。テストの間でキャッシュが混ざらない</td></tr><tr><td><code>await waitFor(() =&gt; expect(…))</code></td><td>通るまで少しずつ待ちながら、何回か確かめる（読み込みが終わるのを待つ）</td></tr></table></div>
@@ -682,6 +691,19 @@ export function EditTitle({ task, onDone }: { task: Task; onDone: () =&gt; void 
 <pre class="code js" data-cap="TypeScript">toFieldErrors({ errors: [{ pointer: &#x27;#/dueDate&#x27;, detail: &#x27;締め切りが過ぎています&#x27; }] });
 // → { dueDate: &#x27;締め切りが過ぎています&#x27; }</pre>
 <ul><li><code>pointer</code> があれば、<code>#/</code> を除いた<strong>最初の部分</strong>を名前にします（<code>#/title</code> → <code>title</code>、<code>#/tags/0</code> → <code>tags</code>）。</li><li><code>pointer</code> が無く <code>parameter</code> があれば、それを名前にします（クエリの間違い）。</li><li>どちらも無ければ、名前は空の文字 <code>&#x27;&#x27;</code> です（フォーム全体の間違い）。</li><li>同じ名前が2つ以上あれば、最初の文を使います。<code>errors</code> が無ければ <code>{}</code> です。</li></ul>
+<div class="tbl"><table><tr><th><code>problem.errors</code></th><th>戻り値</th></tr><tr><td><code>[{ pointer: &#x27;#/title&#x27;, detail: &#x27;A&#x27; }, { pointer: &#x27;#/dueDate&#x27;, detail: &#x27;B&#x27; }]</code></td><td><code>{ title: &#x27;A&#x27;, dueDate: &#x27;B&#x27; }</code></td></tr><tr><td><code>[{ parameter: &#x27;limit&#x27;, detail: &#x27;C&#x27; }]</code></td><td><code>{ limit: &#x27;C&#x27; }</code></td></tr><tr><td><code>[{ detail: &#x27;D&#x27; }]</code></td><td><code>{ &#x27;&#x27;: &#x27;D&#x27; }</code></td></tr><tr><td><code>[{ pointer: &#x27;#/tags/0&#x27;, detail: &#x27;E&#x27; }, { pointer: &#x27;#/tags/1&#x27;, detail: &#x27;F&#x27; }]</code></td><td><code>{ tags: &#x27;E&#x27; }</code></td></tr><tr><td>無い</td><td><code>{}</code></td></tr></table></div>
+<ul><li>書く前は、5個のテストがすべて失敗します。</li></ul>
+<div class="sim" data-sim="ex-ex1-1"></div>
+<details class="hint"><summary>ヒント1（使うもの）</summary><div class="inner"><p>本文5.2節の <code>fieldErrors.ts</code>（<code>replace(/^#\//, &#x27;&#x27;)</code> と <code>??=</code>）、<code>split(&#x27;/&#x27;)</code>（第3部 第11章）。</p></div></details>
+<details class="hint"><summary>ヒント2（手順）</summary><div class="inner"><ol><li><code>const out: Record&lt;string, string&gt; = {}</code> を作り、<code>problem.errors ?? []</code> を <code>for … of</code> で回す</li><li>名前を決める: <code>pointer</code> があれば <code>#/</code> を除いて <code>split(&#x27;/&#x27;)[0]</code>、無ければ <code>parameter</code>、それも無ければ <code>&#x27;&#x27;</code></li><li><code>out[name] ??= e.detail</code>（まだ無いときだけ入れる）</li><li><code>out</code> を返す</li></ol></div></details>
+<details class="hint"><summary>ヒント3（骨組み）</summary><div class="inner"><pre class="code js" data-cap="TypeScript">export function toFieldErrors(problem: Problem): Record&lt;string, string&gt; {
+  const out: Record&lt;string, string&gt; = {};
+  for (const e of problem.errors ?? []) {
+    const name = e.pointer !== undefined ? (e.pointer.replace(/^#\//, &#x27;&#x27;).split(&#x27;/&#x27;)[0] ?? &#x27;&#x27;) : /* ? */;
+    out[name] ??= /* ? */;
+  }
+  return out;
+}</pre></div></details>
 <details class="ans"><summary>解答を見る</summary><div class="inner">
 <ul><li>問題1: <code>out[name] ??= e.detail</code> は、「<code>out[name]</code> が無いときだけ入れる」の短い書き方です。<code>if (!(name in out)) out[name] = e.detail;</code> と同じです。</li><li>問題2: <code>switch (load.status)</code> の <code>case</code> ごとに <code>return</code> すると、その <code>case</code> の中では <code>load.error</code> や <code>load.tasks</code> が使えます（判別できるユニオン。第36章 2節）。どれかの <code>case</code> を書き忘れると、関数の終わりまで来て <code>undefined</code> を返すことになるので、<code>tsc</code> がエラーにします。</li><li>問題3: <code>URLSearchParams</code> の <code>set</code> は、入れた順に並びます。<code>toString()</code> は、<code>,</code> を <code>%2C</code> に、空白を <code>+</code> にエスケープします。サーバ（Express）は、どちらの形でも同じ値として読みます。</li></ul>
 <div class="ans-file" id="f-solutions-fielderrors-ts"><pre class="code js" data-cap="solutions/fieldErrors.ts">// 第43章 練習問題1の模範解答
@@ -704,7 +726,26 @@ export function toFieldErrors(problem: Problem): Record&lt;string, string&gt; {
 <div class="meta">本文 2.2 ／ 使うファイル: <a href="#f-exercises-tasklistview-tsx">TaskListView.tsx</a>、<a href="#f-exercises-tasklistview-test-tsx">TaskListView.test.tsx</a></div>
 <p><a href="#f-exercises-tasklistview-tsx">TaskListView.tsx</a> の <code>TaskListView({ load, onRetry })</code> を書いてください（本文2.2節）。<code>load</code> は、ファイルにある <code>Load</code> 型（3つの状態のユニオン）です。</p>
 <div class="tbl"><table><tr><th><code>load.status</code></th><th>出すもの</th></tr><tr><td><code>&#x27;pending&#x27;</code></td><td><code>&lt;p role=&quot;status&quot;&gt;読み込み中…&lt;/p&gt;</code></td></tr><tr><td><code>&#x27;error&#x27;</code></td><td><code>role=&quot;alert&quot;</code> の箱の中に、<code>読み込めませんでした: （error.message）</code> と「再試行」ボタン（押すと <code>onRetry()</code>）</td></tr><tr><td><code>&#x27;success&#x27;</code></td><td>題名の <code>&lt;ul&gt;</code>。タスクが無ければ、<code>&lt;ul&gt;</code> のかわりに <code>&lt;p&gt;タスクはありません&lt;/p&gt;</code></td></tr></table></div>
-<ul><li><code>role=&quot;status&quot;</code> は「今の様子の知らせ」の印です。スクリーンリーダーが、手が空いたときに読み上げます（第45章）。</li></ul>
+<ul><li><code>role=&quot;status&quot;</code> は「今の様子の知らせ」の印です。スクリーンリーダーが、手が空いたときに読み上げます（第45章）。</li><li><code>&#x27;error&#x27;</code> の箱は <code>&lt;div role=&quot;alert&quot;&gt;</code> にし、その中に <code>&lt;p&gt;</code> の文と <code>&lt;button type=&quot;button&quot;&gt;再試行&lt;/button&gt;</code> を置きます。テストは、<code>role=&quot;alert&quot;</code> の要素の文字に <code>読み込めませんでした: HTTP 500</code> が含まれるかを見ます（<code>error</code> は <code>new Error(&#x27;HTTP 500&#x27;)</code>）。</li><li>書く前は、4個のテストがすべて失敗します。</li></ul>
+<div class="sim" data-sim="ex-ex2-1"></div>
+<details class="hint"><summary>ヒント1（使うもの）</summary><div class="inner"><p>本文2.1節の <code>PlainList</code> の出し分け、第36章 2節の判別できるユニオンと <code>switch</code>。</p></div></details>
+<details class="hint"><summary>ヒント2（手順）</summary><div class="inner"><ol><li><code>switch (load.status)</code> で3つに分け、それぞれ JSX を <code>return</code> する</li><li><code>&#x27;error&#x27;</code> は <code>&lt;div role=&quot;alert&quot;&gt;</code> の中に文と「再試行」のボタン（<code>onClick={onRetry}</code>）</li><li><code>&#x27;success&#x27;</code> は、<code>load.tasks.length === 0</code> なら <code>&lt;p&gt;タスクはありません&lt;/p&gt;</code>、そうでなければ <code>&lt;ul&gt;</code></li></ol></div></details>
+<details class="hint"><summary>ヒント3（骨組み）</summary><div class="inner"><pre class="code js" data-cap="TSX">export function TaskListView({ load, onRetry }: { load: Load; onRetry: () =&gt; void }): ReactNode {
+  switch (load.status) {
+    case &#x27;pending&#x27;:
+      return /* ? */;
+    case &#x27;error&#x27;:
+      return (
+        &lt;div role=&quot;alert&quot;&gt;
+          &lt;p&gt;読み込めませんでした: {load.error.message}&lt;/p&gt;
+          &lt;button type=&quot;button&quot; onClick={onRetry}&gt;再試行&lt;/button&gt;
+        &lt;/div&gt;
+      );
+    case &#x27;success&#x27;:
+      if (/* ? */) return &lt;p&gt;タスクはありません&lt;/p&gt;;
+      return &lt;ul&gt;{load.tasks.map((t) =&gt; /* ? */)}&lt;/ul&gt;;
+  }
+}</pre></div></details>
 <details class="ans"><summary>解答を見る</summary><div class="inner">
 <p>（解答はありません）</p>
 <div class="ans-file" id="f-solutions-tasklistview-tsx"><pre class="code js" data-cap="solutions/TaskListView.tsx">// 第43章 練習問題2の模範解答
@@ -745,6 +786,22 @@ export function TaskListView({ load, onRetry }: { load: Load; onRetry: () =&gt; 
 <pre class="code js" data-cap="TypeScript">tasksPath({ statuses: [&#x27;doing&#x27;], sort: &#x27;dueDate&#x27;, limit: 100 }); // → &#x27;/tasks?status=doing&amp;sort=dueDate&amp;limit=100&#x27;
 tasksPath();                                                      // → &#x27;/tasks&#x27;</pre>
 <ul><li>クエリは <code>status</code>・<code>sort</code>・<code>due_before</code>・<code>limit</code> の順にします。<code>URLSearchParams</code> を使うと、エスケープ（<code>,</code> → <code>%2C</code>）もしてくれます。</li><li>API が決めている値（<code>statuses</code> が空、<code>sort</code> が <code>-createdAt</code>、<code>dueBefore</code> が <code>null</code> か空、<code>limit</code> が 20）や、指定されていないものは付けません。<code>?</code> も、クエリが1つも無ければ付けません。</li><li><code>status</code> は、<code>todo</code>・<code>doing</code>・<code>done</code> の順にそろえ、同じものは1つにして、カンマでつなぎます。選んだ順で URL が変わると、同じ一覧が別のキャッシュになってしまうからです。</li></ul>
+<div class="tbl"><table><tr><th><code>options</code></th><th>戻り値</th></tr><tr><td><code>{}</code></td><td><code>&#x27;/tasks&#x27;</code></td></tr><tr><td><code>{ sort: &#x27;-createdAt&#x27;, limit: 20, statuses: [], dueBefore: &#x27;&#x27; }</code></td><td><code>&#x27;/tasks&#x27;</code>（全部 API の決まりの値）</td></tr><tr><td><code>{ statuses: [&#x27;done&#x27;, &#x27;todo&#x27;, &#x27;done&#x27;] }</code></td><td><code>&#x27;/tasks?status=todo%2Cdone&#x27;</code></td></tr><tr><td><code>{ limit: 50, dueBefore: &#x27;2026-12-01&#x27;, sort: &#x27;title&#x27;, statuses: [&#x27;doing&#x27;] }</code></td><td><code>&#x27;/tasks?status=doing&amp;sort=title&amp;due_before=2026-12-01&amp;limit=50&#x27;</code></td></tr></table></div>
+<ul><li>書く前は、5個のテストがすべて失敗します。</li></ul>
+<div class="sim" data-sim="ex-ex3-1"></div>
+<details class="hint"><summary>ヒント1（使うもの）</summary><div class="inner"><p>本文1.3節の <code>URLSearchParams</code>（<code>set</code>・文字の中に入れる）、引数の分割代入と既定値、<code>配列.filter</code>・<code>includes</code>・<code>join(&#x27;,&#x27;)</code>。</p></div></details>
+<details class="hint"><summary>ヒント2（手順）</summary><div class="inner"><ol><li>引数を <code>{ statuses = [], sort = &#x27;-createdAt&#x27;, dueBefore = null, limit = 20 }: ListOptions = {}</code> と受け取る（既定の値は API の決まりの値）</li><li><code>[&#x27;todo&#x27;, &#x27;doing&#x27;, &#x27;done&#x27;].filter((s) =&gt; statuses.includes(s))</code> で、順をそろえて重なりを消す。空でなければ <code>q.set(&#x27;status&#x27;, list.join(&#x27;,&#x27;))</code></li><li><code>sort</code>・<code>dueBefore</code>・<code>limit</code> は、既定の値と違うときだけ <code>set</code> する（この順に）</li><li><code>q.toString()</code> が空なら <code>&#x27;/tasks&#x27;</code>、そうでなければ <code>`/tasks?${s}`</code></li></ol></div></details>
+<details class="hint"><summary>ヒント3（骨組み）</summary><div class="inner"><pre class="code js" data-cap="TypeScript">export function tasksPath({ statuses = [], sort = &#x27;-createdAt&#x27;, dueBefore = null, limit = 20 }: ListOptions = {}): string {
+  const q = new URLSearchParams();
+  const order: Status[] = [&#x27;todo&#x27;, &#x27;doing&#x27;, &#x27;done&#x27;];
+  const list = order.filter((s) =&gt; /* ? */);
+  if (list.length &gt; 0) q.set(&#x27;status&#x27;, list.join(&#x27;,&#x27;));
+  if (sort !== &#x27;-createdAt&#x27;) q.set(&#x27;sort&#x27;, sort);
+  if (/* ? 空でも null でもない */) q.set(&#x27;due_before&#x27;, dueBefore);
+  if (/* ? */) q.set(&#x27;limit&#x27;, String(limit));
+  const s = q.toString();
+  return /* ? */;
+}</pre></div></details>
 <details class="ans"><summary>解答を見る</summary><div class="inner">
 <p>（解答はありません）</p>
 <div class="ans-file" id="f-solutions-taskspath-ts"><pre class="code js" data-cap="solutions/tasksPath.ts">// 第43章 練習問題3の模範解答
@@ -780,7 +837,32 @@ export function tasksPath({ statuses = [], sort = &#x27;-createdAt&#x27;, dueBef
 <div class="meta">本文 2 ／ 使うファイル: <a href="#f-exercises-usetask-ts">useTask.ts</a>、<a href="#f-exercises-usetask-test-tsx">useTask.test.tsx</a></div>
 <p><a href="#f-exercises-usetask-ts">useTask.ts</a> の <code>useTask(id)</code> を書いてください（本文2節）。TanStack Query を使わずに、<code>useEffect</code> で <code>GET /api/tasks/:id</code> を読むフックです。</p>
 <ul><li><code>id</code> が <code>null</code> なら <code>{ status: &#x27;idle&#x27; }</code> を返し、fetch しません。</li><li>読み込み中は <code>{ status: &#x27;pending&#x27; }</code>、読めたら <code>{ status: &#x27;success&#x27;, task }</code>（<code>TaskSchema</code> で確かめる）、失敗したら <code>{ status: &#x27;error&#x27;, error }</code> です。API の失敗は、<code>request</code> が投げる <code>ApiError</code> をそのまま <code>error</code> に入れます。</li><li><code>id</code> が変わったら、<strong>すぐに</strong> <code>pending</code> を返します（前の id のタスクを出したままにしない）。</li><li>前の <code>id</code> の応答が後から届いても、今の <code>id</code> の結果を消さないようにします。</li></ul>
-<details class="hint"><summary>ヒント</summary><div class="inner"><p>本文2.3節の <code>PlainList</code> と同じ形で書けます。結果と一緒に「どの id の結果か」を state に覚えておき、今の id と違えば <code>pending</code> を返します。</p></div></details>
+<div class="tbl"><table><tr><th>場面</th><th>戻り値</th></tr><tr><td><code>useTask(null)</code></td><td><code>{ status: &#x27;idle&#x27; }</code>（<code>fetch</code> は呼ばれない）</td></tr><tr><td><code>useTask(3)</code> の直後</td><td><code>{ status: &#x27;pending&#x27; }</code></td></tr><tr><td><code>/api/tasks/3</code> が <code>{ id: 3, … }</code> を返した</td><td><code>{ status: &#x27;success&#x27;, task: { id: 3, … } }</code></td></tr><tr><td><code>/api/tasks/9</code> が 404 を返した</td><td><code>{ status: &#x27;error&#x27;, error }</code>（<code>error</code> は <code>status</code> 404 の <code>ApiError</code>）</td></tr><tr><td><code>useTask(3)</code> が success の後、<code>useTask(4)</code> に変わった直後</td><td><code>{ status: &#x27;pending&#x27; }</code>（id 3 のタスクは出さない）</td></tr></table></div>
+<ul><li><code>fetch</code> は <a href="#f-exercises-api-ts">api.ts</a> の <code>request(</code>/tasks/${id}<code>, { signal })</code> で呼びます（<code>request</code> が頭に <code>/api</code> を付けます）。</li><li>書く前は、5個のテストがすべて失敗します。</li></ul>
+<div class="sim" data-sim="ex-ex5-1"></div>
+<details class="hint"><summary>ヒント1（使うもの）</summary><div class="inner"><p>本文2.1節の <code>PlainList</code>（<code>AbortController</code>・<code>then</code> の2つの関数・「どの条件の結果か」を覚える）、2.3節の表、<a href="#f-exercises-api-ts">api.ts</a> の <code>request</code>。</p></div></details>
+<details class="hint"><summary>ヒント2（手順）</summary><div class="inner"><ol><li><code>useState&lt;{ id: number; load: TaskLoad } | null&gt;(null)</code> で、結果と id を一緒に持つ</li><li><code>useEffect</code> の中: <code>id === null</code> なら何もせず <code>return</code>。そうでなければ <code>AbortController</code> を作って <code>request(…, { signal })</code> を呼ぶ</li><li><code>.then((body) =&gt; TaskSchema.parse(body))</code> で確かめ、成功なら <code>setResult({ id, load: { status: &#x27;success&#x27;, task } })</code>、失敗なら（止めたのでなければ）<code>error</code></li><li>後片付けで <code>controller.abort()</code>。依存配列は <code>[id]</code></li><li>返すとき: <code>id === null</code> なら <code>idle</code>、<code>result?.id === id</code> なら <code>result.load</code>、そうでなければ <code>pending</code></li></ol></div></details>
+<details class="hint"><summary>ヒント3（骨組み）</summary><div class="inner"><pre class="code js" data-cap="TypeScript">export function useTask(id: number | null): TaskLoad {
+  const [result, setResult] = useState&lt;{ id: number; load: TaskLoad } | null&gt;(null);
+
+  useEffect(() =&gt; {
+    if (id === null) return;
+    const controller = new AbortController();
+    request(`/tasks/${id}`, { signal: controller.signal })
+      .then((body) =&gt; TaskSchema.parse(body))
+      .then(
+        (task) =&gt; setResult(/* ? */),
+        (error: unknown) =&gt; {
+          if (controller.signal.aborted) return;
+          setResult({ id, load: { status: &#x27;error&#x27;, error: error instanceof Error ? error : new Error(String(error)) } });
+        },
+      );
+    return () =&gt; /* ? */;
+  }, [id]);
+
+  if (id === null) return { status: &#x27;idle&#x27; };
+  return /* ? */;
+}</pre></div></details>
 <details class="ans"><summary>解答を見る</summary><div class="inner">
 <ul><li>問題5: <code>id</code> が変わるたびに Effect の後片付けで <code>abort()</code> するので、前の id のリクエストは止まります。さらに、結果に「どの id の結果か」を付けて覚えておき、今の id と比べるので、止めるのが間に合わなかった応答が届いても、画面には出ません。<code>id</code> が変わったときに <code>pending</code> を返すのも、<code>set…</code> を使わずに、この比べ方で決めています（第42章 4節）。</li><li>問題6: <code>onSuccess</code> で <code>invalidateQueries</code> の Promise を<strong>返す</strong>と、読み直しが終わるまで、変更は <code>isPending</code> のままです。「追加」のボタンが、一覧が変わる前に押せるようになることを防げます。</li><li>問題7: <code>onSubmit</code> が投げたエラーは <code>try … catch</code> で受け取ります。<code>finally</code> で <code>setSending(false)</code> にすると、成功でも失敗でも、ボタンが元に戻ります。題名の欄の <code>aria-invalid</code> を <code>errors.title !== undefined</code> で決めると、間違いの文と、入力欄の印が必ずそろいます。</li><li>問題8: <code>onMutate</code> の最初の <code>cancelQueries</code> は、読み込みの途中の応答（変える前の値）が、楽観的に変えたキャッシュを上書きするのを防ぎます。<code>onMutate</code> が返した <code>{ previous }</code> が、<code>onError</code> の3つ目の引数に渡ります。</li></ul>
 <div class="ans-file" id="f-solutions-usetask-ts"><pre class="code js" data-cap="solutions/useTask.ts">// 第43章 練習問題5の模範解答
@@ -818,7 +900,35 @@ export function useTask(id: number | null): TaskLoad {
 <h3 data-toc="6 TanStack Query で読む・作る"><span class="badge b-app">応用</span>問題6 TanStack Query で読む・作る<label class="check"><input type="checkbox" data-done="ex6">できた</label></h3>
 <div class="meta">本文 3・4.1 ／ 使うファイル: <a href="#f-exercises-taskqueries-ts">taskQueries.ts</a>、<a href="#f-exercises-taskqueries-test-tsx">taskQueries.test.tsx</a></div>
 <p><a href="#f-exercises-taskqueries-ts">taskQueries.ts</a> の <code>taskKeys</code>・<code>useTasks(status)</code>・<code>useCreateTask()</code> を書いてください（本文3・4.1節）。</p>
-<ul><li><code>taskKeys.all</code> は <code>[&#x27;tasks&#x27;]</code>、<code>taskKeys.list(status)</code> は <code>[&#x27;tasks&#x27;, &#x27;list&#x27;, status]</code> です。</li><li><code>useTasks(status)</code>: キー <code>taskKeys.list(status)</code> で、<code>/tasks?sort=dueDate&amp;limit=100</code>（<code>status</code> が <code>&#x27;all&#x27;</code> でなければ <code>&amp;status=…</code> も）を <code>request</code> で読み、<code>PageSchema</code> で確かめた <code>items</code> を返す <code>useQuery</code> です。</li><li><code>useCreateTask()</code>: <code>mutate(input)</code> で、<code>input</code> を JSON にして <code>POST /tasks</code> し（<code>Content-Type: application/json</code>）、<code>TaskSchema</code> で確かめたタスクを返す <code>useMutation</code> です。成功したら、<code>taskKeys.all</code> で始まるキャッシュを古いことにして、一覧を読み直させます。</li></ul>
+<ul><li><code>taskKeys.all</code> は <code>[&#x27;tasks&#x27;]</code>、<code>taskKeys.list(status)</code> は <code>[&#x27;tasks&#x27;, &#x27;list&#x27;, status]</code> です。</li><li><code>useTasks(status)</code>: キー <code>taskKeys.list(status)</code> で、<code>/tasks?sort=dueDate&amp;limit=100</code>（<code>status</code> が <code>&#x27;all&#x27;</code> でなければ <code>&amp;status=…</code> も）を <code>request</code> で読み、<code>PageSchema</code> で確かめた <code>items</code> を返す <code>useQuery</code> です。</li><li><code>useCreateTask()</code>: <code>mutate(input)</code> で、<code>input</code> を JSON にして <code>POST /tasks</code> し（<code>Content-Type: application/json</code>）、<code>TaskSchema</code> で確かめたタスクを返す <code>useMutation</code> です。成功したら、<code>taskKeys.all</code> で始まるキャッシュを古いことにして、一覧を読み直させます。</li><li>応答の形が <code>PageSchema</code> と違えば、<code>queryFn</code> で <code>ZodError</code> が投げられ、<code>isError</code> が <code>true</code> になります（テストが確かめます）。</li><li>失敗した <code>POST</code> は、<code>request</code> が投げる <code>ApiError</code> がそのまま <code>mutation.error</code> に入ります。</li></ul>
+<p>2つの段階に分けて確かめられます。書く前は、6個のテストがすべて失敗します。</p>
+<div class="tbl"><table><tr><th>段階</th><th>書くもの</th><th>確かめるコマンド</th><th>通る数</th></tr><tr><td>6-1</td><td><code>taskKeys</code>・<code>useTasks</code></td><td><code>npx vitest run taskQueries.test.tsx -t &#x27;^(taskKeys|useTasks)&#x27;</code></td><td>4</td></tr><tr><td>6-2</td><td><code>useCreateTask</code></td><td><code>npx vitest run taskQueries.test.tsx -t &#x27;^useCreateTask&#x27;</code></td><td>2</td></tr></table></div>
+<details class="hint"><summary>ヒント1（使うもの）</summary><div class="inner"><p>本文3.2節の <code>queries.ts</code>（<code>taskKeys</code>・<code>useTasks</code>・<code>useCreateTask</code>）と 1.2節の <code>listTasks</code>・<code>createTask</code>。ここでは <code>api.ts</code> の関数の代わりに、<a href="#f-exercises-api-ts">api.ts</a> の <code>request</code> を直接呼びます。</p></div></details>
+<details class="hint"><summary>ヒント2（手順）</summary><div class="inner"><ol><li><code>taskKeys</code> は本文と同じ</li><li><code>useTasks</code>: <code>queryFn: async ({ signal }) =&gt; { … }</code> の中で、本文の <code>listTasks</code> の中身（<code>URLSearchParams</code> で <code>sort</code>・<code>limit</code>、<code>&#x27;all&#x27;</code> でなければ <code>status</code>）を書き、<code>PageSchema.parse(await request(…, { signal })).items</code> を返す</li><li><code>useCreateTask</code>: <code>useQueryClient()</code> を受け取り、<code>mutationFn</code> で <code>request(&#x27;/tasks&#x27;, { method: &#x27;POST&#x27;, headers, body: JSON.stringify(input) })</code> を <code>TaskSchema.parse</code></li><li><code>onSuccess: () =&gt; queryClient.invalidateQueries({ queryKey: taskKeys.all })</code>（Promise を返すと、読み直しが終わるまで <code>isPending</code> のまま）</li></ol></div></details>
+<details class="hint"><summary>ヒント3（骨組み）</summary><div class="inner"><pre class="code js" data-cap="TypeScript">export const taskKeys = {
+  all: [&#x27;tasks&#x27;] as const,
+  list: (status: Status | &#x27;all&#x27;) =&gt; /* ? */,
+};
+
+export function useTasks(status: Status | &#x27;all&#x27;) {
+  return useQuery({
+    queryKey: taskKeys.list(status),
+    queryFn: async ({ signal }) =&gt; {
+      const q = new URLSearchParams({ sort: &#x27;dueDate&#x27;, limit: &#x27;100&#x27; });
+      if (status !== &#x27;all&#x27;) q.set(&#x27;status&#x27;, status);
+      return /* ? */;
+    },
+  });
+}
+
+export function useCreateTask() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (input: TaskInput) =&gt;
+      TaskSchema.parse(await request(&#x27;/tasks&#x27;, { method: &#x27;POST&#x27;, headers: { &#x27;Content-Type&#x27;: &#x27;application/json&#x27; }, body: /* ? */ })),
+    onSuccess: () =&gt; /* ? */,
+  });
+}</pre></div></details>
 <details class="ans"><summary>解答を見る</summary><div class="inner">
 <p>（解答はありません）</p>
 <div class="ans-file" id="f-solutions-taskqueries-ts"><pre class="code js" data-cap="solutions/taskQueries.ts">// 第43章 練習問題6の模範解答
@@ -859,6 +969,48 @@ export function useCreateTask() {
 <p><a href="#f-exercises-taskform-tsx">TaskForm.tsx</a> の <code>TaskForm({ onSubmit, submitLabel })</code> を書いてください（本文5節）。どの API に送るかは、親が <code>onSubmit</code> で決めます（追加にも、編集にも使えるように）。</p>
 <ul><li>「題名」と「締め切り」（<code>type=&quot;date&quot;</code>）の入力欄と、<code>submitLabel</code>（決まりは「追加」）のボタンを出します。</li><li>送られたら、<code>TaskInputSchema</code> で確かめます。間違いがあれば、その項目の下に <code>&lt;p role=&quot;alert&quot;&gt;</code> で文を出し、その入力欄に <code>aria-invalid=&quot;true&quot;</code>（ほかは <code>&quot;false&quot;</code>）を付けて、<code>onSubmit</code> は呼びません。</li><li>確かめた値で <code>await onSubmit(値)</code> を呼びます。待っている間は、ボタンを「送信中…」にして押せなくします。
 <ul><li>成功したら、入力欄を空に戻します。</li><li><code>ApiError</code> の 422 なら、<code>errors</code> の <code>pointer</code> を使って、項目ごとに文を出します（入力は残す）。</li><li>そのほかの失敗（409 など）は、エラーの <code>message</code> を、フォーム全体の間違いとして <code>&lt;p role=&quot;alert&quot;&gt;</code> で出します。</li></ul></li></ul>
+<div class="tbl"><table><tr><th>場面</th><th>出るもの</th><th><code>onSubmit</code></th></tr><tr><td>題名 空のまま送る</td><td>題名の下に <code>題名を入れてください</code>、題名の欄は <code>aria-invalid=&quot;true&quot;</code></td><td>呼ばない</td></tr><tr><td>題名 <code>&#x27; 洗濯 &#x27;</code>、締め切り 空</td><td>間違いなし。送った後、2つの欄が空に戻る</td><td><code>{ title: &#x27;洗濯&#x27;, dueDate: null }</code></td></tr><tr><td><code>onSubmit</code> がまだ終わらない</td><td>ボタンが <code>送信中…</code> で押せない</td><td></td></tr><tr><td><code>onSubmit</code> が 422（<code>#/dueDate</code>・<code>締め切りが過ぎています</code>）で失敗</td><td>締め切りの下にその文。入力は残る</td><td></td></tr><tr><td><code>onSubmit</code> が 409（<code>detail</code> が <code>同じ題名の、終わっていないタスクがあります</code>）で失敗</td><td>その文を <code>&lt;p role=&quot;alert&quot;&gt;</code> で</td><td></td></tr></table></div>
+<ul><li>項目ごとの文の決まり（<code>題名を入れてください</code> など）は、<a href="#f-exercises-schemas-ts">schemas.ts</a> の <code>TaskInputSchema</code> が持っています。自分で書く必要はありません。</li><li><code>onSubmit</code> は Promise を返すので、<code>async function handleSubmit</code> の中で <code>await</code> します。<code>&lt;form onSubmit={(e) =&gt; void handleSubmit(e)}&gt;</code> と書くと、ESLint の <code>no-misused-promises</code> に当たりません（第37章 6節）。</li></ul>
+<p>2つの段階に分けて確かめられます。書く前は、5個のテストがすべて失敗します。</p>
+<div class="tbl"><table><tr><th>段階</th><th>書くもの</th><th>確かめるコマンド</th><th>通る数</th></tr><tr><td>7-1</td><td>入力欄・画面での確かめ・成功</td><td><code>npx vitest run TaskForm.test.tsx -t &#x27;^(空|確かめた|送って)&#x27;</code></td><td>3</td></tr><tr><td>7-2</td><td>失敗のときの文（422・そのほか）</td><td><code>npx vitest run TaskForm.test.tsx -t &#x27;^(API|そのほか)&#x27;</code></td><td>2</td></tr></table></div>
+<details class="hint"><summary>ヒント1（使うもの）</summary><div class="inner"><p>本文5.2節の <code>NewTaskForm</code>（<code>safeParse</code> と <code>issue.path[0]</code>・<code>aria-invalid</code>・<code>noValidate</code>）と 5.3節の <code>toFieldErrors</code>（問題1）、<code>try</code> / <code>catch</code> / <code>finally</code>。</p></div></details>
+<details class="hint"><summary>ヒント2（手順）</summary><div class="inner"><ol><li>state を3つ: <code>values</code>（<code>{ title: &#x27;&#x27;, dueDate: &#x27;&#x27; }</code>）・<code>errors</code>（<code>{}</code>）・<code>sending</code>（<code>false</code>）</li><li><code>handleSubmit</code> を <code>async</code> にし、<code>preventDefault</code> の後で <code>TaskInputSchema.safeParse(values)</code>。失敗なら項目ごとの文を <code>setErrors</code> して <code>return</code></li><li>7-1: <code>setSending(true)</code>、<code>try { await onSubmit(r.data); setValues(empty); }</code>、<code>finally { setSending(false); }</code></li><li>7-2: <code>catch (error)</code> の中で、<code>error instanceof ApiError &amp;&amp; error.status === 422</code> なら <code>problem.errors</code> を項目ごとに、そうでなければ <code>{ &#x27;&#x27;: error.message }</code></li><li>ボタンは <code>disabled={sending}</code>、文字は <code>sending ? &#x27;送信中…&#x27; : submitLabel</code></li></ol></div></details>
+<details class="hint"><summary>ヒント3（骨組み）</summary><div class="inner"><pre class="code js" data-cap="TSX">export function TaskForm({ onSubmit, submitLabel = &#x27;追加&#x27; }: Props): ReactNode {
+  const [values, setValues] = useState&lt;TaskFormValues&gt;(empty);
+  const [errors, setErrors] = useState&lt;Record&lt;string, string&gt;&gt;({});
+  const [sending, setSending] = useState(false);
+
+  async function handleSubmit(e: FormEvent&lt;HTMLFormElement&gt;) {
+    e.preventDefault();
+    const r = TaskInputSchema.safeParse(values);
+    if (!r.success) {
+      const fe: Record&lt;string, string&gt; = {};
+      for (const issue of r.error.issues) fe[String(issue.path[0])] ??= issue.message;
+      setErrors(fe);
+      return;
+    }
+    setErrors({});
+    setSending(true);
+    try {
+      await onSubmit(r.data);
+      /* ? */
+    } catch (error) {
+      if (error instanceof ApiError &amp;&amp; error.status === 422 &amp;&amp; error.problem.errors) {
+        /* ? 項目ごとに */
+      } else {
+        setErrors({ &#x27;&#x27;: error instanceof Error ? error.message : &#x27;送れませんでした&#x27; });
+      }
+    } finally {
+      setSending(false);
+    }
+  }
+
+  return (
+    &lt;form onSubmit={(e) =&gt; void handleSubmit(e)} noValidate&gt;
+      {/* ? 題名・締め切りの label と input（aria-invalid）、その下の文、全体の文、ボタン */}
+    &lt;/form&gt;
+  );
+}</pre></div></details>
 <details class="ans"><summary>解答を見る</summary><div class="inner">
 <p>（解答はありません）</p>
 <div class="ans-file" id="f-solutions-taskform-tsx"><pre class="code js" data-cap="solutions/TaskForm.tsx">// 第43章 練習問題7の模範解答
@@ -923,6 +1075,37 @@ export function TaskForm({ onSubmit, submitLabel = &#x27;追加&#x27; }: Props):
 <div class="meta">本文 4.2 ／ 使うファイル: <a href="#f-exercises-usetoggledone-ts">useToggleDone.ts</a>、<a href="#f-exercises-usetoggledone-test-tsx">useToggleDone.test.tsx</a></div>
 <p><a href="#f-exercises-usetoggledone-ts">useToggleDone.ts</a> の <code>useToggleDone(listKey)</code> を書いてください（本文4.2節）。<code>mutate(task)</code> で、タスクの完了と未着手を切り替える <code>useMutation</code> です。</p>
 <ul><li><code>PATCH /tasks/:id</code> に <code>{ status }</code>（<code>done</code> なら <code>todo</code>、それ以外は <code>done</code>）を JSON で送ります。<code>If-Match</code> ヘッダに <code>&quot;（task.version）&quot;</code> を入れます。</li><li><strong>応答を待たずに</strong>、キャッシュ <code>listKey</code> の一覧の、そのタスクの <code>status</code> を変えます（元の配列やオブジェクトは変えない）。</li><li>失敗したら、キャッシュを変える前の一覧に戻します。</li><li>成功しても失敗しても、最後に <code>[&#x27;tasks&#x27;]</code> で始まるキャッシュを古いことにします。</li></ul>
+<p>キャッシュ <code>listKey</code> の中身の変わり方（タスク id 1 が <code>todo</code>・version 3 のとき）:</p>
+<div class="tbl"><table><tr><th>時</th><th>キャッシュの id 1 の <code>status</code></th><th>送られたもの</th></tr><tr><td><code>mutate(task)</code> の直後（応答を待っている）</td><td><code>done</code></td><td><code>PATCH /api/tasks/1</code>、<code>If-Match: &quot;3&quot;</code>、本文 <code>{&quot;status&quot;:&quot;done&quot;}</code></td></tr><tr><td>応答が 200</td><td>（読み直しで、サーバの値になる）</td><td></td></tr><tr><td>応答が 412 などで失敗</td><td><code>todo</code>（元に戻る）</td><td></td></tr></table></div>
+<ul><li>書く前は、4個のテストがすべて失敗します。</li></ul>
+<div class="sim" data-sim="ex-ex8-1"></div>
+<details class="hint"><summary>ヒント1（使うもの）</summary><div class="inner"><p>本文4.2節の <code>useToggleDone</code> と表（<code>onMutate</code>・<code>onError</code>・<code>onSettled</code>、<code>cancelQueries</code>・<code>getQueryData</code>・<code>setQueryData</code>）、1.2節の <code>updateTask</code>（<code>If-Match</code>）。</p></div></details>
+<details class="hint"><summary>ヒント2（手順）</summary><div class="inner"><ol><li>反対の状態にする小さな関数 <code>flip(t)</code> を書く（<code>done</code> なら <code>todo</code>、それ以外は <code>done</code> の新しいオブジェクト）</li><li><code>mutationFn</code>: <code>request(</code>/tasks/${task.id}<code>, { method: &#x27;PATCH&#x27;, headers: { …, &#x27;If-Match&#x27;: … }, body })</code> を <code>TaskSchema.parse</code></li><li><code>onMutate</code>: <code>await cancelQueries({ queryKey: listKey })</code>、<code>previous = getQueryData(listKey)</code>、<code>setQueryData(listKey, (tasks) =&gt; tasks?.map(…))</code>、<code>return { previous }</code></li><li><code>onError</code>: 3つ目の引数 <code>context</code> の <code>previous</code> があれば <code>setQueryData(listKey, context.previous)</code></li><li><code>onSettled</code>: <code>invalidateQueries({ queryKey: [&#x27;tasks&#x27;] })</code></li></ol></div></details>
+<details class="hint"><summary>ヒント3（骨組み）</summary><div class="inner"><pre class="code js" data-cap="TypeScript">const flip = (t: Task): Task =&gt; ({ ...t, status: /* ? */ });
+
+export function useToggleDone(listKey: readonly unknown[]) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (task: Task) =&gt;
+      TaskSchema.parse(
+        await request(`/tasks/${task.id}`, {
+          method: &#x27;PATCH&#x27;,
+          headers: { &#x27;Content-Type&#x27;: &#x27;application/json&#x27;, &#x27;If-Match&#x27;: /* ? */ },
+          body: JSON.stringify({ status: flip(task).status }),
+        }),
+      ),
+    onMutate: async (task) =&gt; {
+      await queryClient.cancelQueries({ queryKey: listKey });
+      const previous = queryClient.getQueryData&lt;Task[]&gt;(listKey);
+      queryClient.setQueryData&lt;Task[]&gt;(listKey, (tasks) =&gt; /* ? */);
+      return { previous };
+    },
+    onError: (_error, _task, context) =&gt; {
+      /* ? */
+    },
+    onSettled: () =&gt; /* ? */,
+  });
+}</pre></div></details>
 <p>この章の練習問題は、このフォルダの外の API を使いません。<code>npm run api</code> を動かしていなくても、テストは通ります。</p>
 <details class="ans"><summary>解答を見る</summary><div class="inner">
 <p>（解答はありません）</p>

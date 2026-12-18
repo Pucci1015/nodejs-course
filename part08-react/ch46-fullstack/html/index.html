@@ -228,9 +228,12 @@ export function renderStats(stats: Promise&lt;Stats&gt;, out: NodeJS.WritableStr
   });
 }</pre>
 <p><code>renderToString(&lt;App data={data} /&gt;)</code> は、部品を呼んで、HTML の<strong>文字</strong>にします。ブラウザも DOM も要りません。Effect（<code>useEffect</code>）は、サーバでは動きません。</p>
+<p>この章で使う、サーバで描くための関数（<code>react-dom/server</code> と <code>react</code>）:</p>
+<div class="tbl"><table><tr><th>関数</th><th>何をするか</th><th>引数</th><th>戻り値</th></tr><tr><td><code>renderToString(要素)</code></td><td>部品を全部呼び、HTML の文字を1回で作る。<code>&lt;Suspense&gt;</code> の中の終わっていない Promise は待たない</td><td>JSX の要素</td><td>HTML の文字</td></tr><tr><td><code>renderToPipeableStream(要素, { onShellReady, onError })</code></td><td>HTML を少しずつ作って流す（6節）</td><td>JSX の要素と、知らせてほしいときの関数</td><td><code>{ pipe }</code>。<code>pipe(書き込み先)</code> で流し始める</td></tr><tr><td><code>onShellReady</code></td><td><code>&lt;Suspense&gt;</code> の外と <code>fallback</code> ができたときに呼ばれる</td><td>なし</td><td>なし</td></tr><tr><td><code>onError(e)</code></td><td>描いている途中の例外</td><td>例外</td><td>なし</td></tr><tr><td><code>use(promise)</code>（<code>react</code>）</td><td>Promise の値を受け取る。まだなら、いちばん近い <code>&lt;Suspense&gt;</code> の <code>fallback</code> を出す</td><td>Promise</td><td>終わった値</td></tr></table></div>
 <div class="fig" id="ssr-run">
   <div class="fig-title">動かす: データから HTML の文字を作る（renderToString）</div>
   <p class="fig-note">本文の <code>samples/app/src/data.ts</code>・<code>App.tsx</code> を、ページの中の React 19.3.1 の <code>renderToString</code> で HTML の文字にします。<code>src/ssr-demo.tsx</code> は、このページのために足したファイルで、<code>entry-server.tsx</code> の <code>render</code> と同じことを3つのパスで行います。Effect は動かないので「まだ動いていません」になること、<code>&lt;p&gt;</code> を含む題名がエスケープされること、React が文字のつなぎ目に <code>&lt;!-- --&gt;</code> を入れることを確かめてください。出力は Node.js（esbuild で変換して <code>node</code>）と同じです。</p>
+  <details class="lab-guide"><summary>使い方と、表示の読み方</summary><div class="inner"><p><b>使い方</b>: 上のタブ（<code>src/data.ts</code>・<code>src/App.tsx</code>・<code>src/ssr-demo.tsx</code>）でファイルを切り替えて、コードを書き換えられます。「▶ 動かす」で、3つのファイルをまとめてこのページの中で動かします（本文の <code>node server.ts</code> のかわりに、<code>ssr-demo.tsx</code> が3つのパスで <code>render</code> と同じことをする）。「元に戻す」で、最初のコードに戻ります。</p><p><b>表示の読み方</b>: 画面は作らず、<code>console.log</code> の出力だけが出ます。パスごとに2行で、1行目の <code>GET / → 200  題名: タスク</code> は「パス → ステータス」と <code>&lt;title&gt;</code> に入る文字、2行目が <code>renderToString</code> の作った HTML の文字です。<code>&lt;!-- --&gt;</code> は React が文字のつなぎ目に入れる印、<code>&amp;lt;p&amp;gt;</code> は題名の <code>&lt;p&gt;</code> をエスケープしたものです。赤い行は例外です。</p><p><b>試してほしい例</b>: <code>ssr-demo.tsx</code> の <code>for</code> の配列に <code>'/tasks/0'</code> を足して動かすと、<code>GET /tasks/0 → 404  題名: ページが見つかりません</code> が出ます（<code>matchRoute</code> は 0 で始まる id を受け付けない）。<code>App.tsx</code> の <code>HydrationBadge</code> の文を変えても、出力はいつも「まだ動いていません」の側です（サーバでは Effect が動かないため）。</p></div></details>
   <div class="runner" data-cmd="（ssr-demo.tsx をページの中で動かす）" data-libs="react=React react-dom/server=ReactDOMServer"><textarea data-file="src/data.ts" aria-label="src/data.ts">// 第46章 2節: サーバが読んで、画面に渡すデータの形
 export type Task = { id: number; title: string; status: 'todo' | 'doing' | 'done'; dueDate: string | null };
 
@@ -366,7 +369,7 @@ const template = readFileSync(new URL(&#x27;./dist/client/index.html&#x27;, impo
 // サーバ用にビルドした entry-server（型は、元の .tsx から借りる）
 const server = (await import(new URL(&#x27;./dist/server/entry-server.js&#x27;, import.meta.url).href)) as typeof import(&#x27;./src/entry-server.tsx&#x27;);
 
-// &lt;script&gt; の中に JSON を入れるとき、&lt; を &lt; にする（題名の中の &lt;/script&gt; で、script が途中で終わらないように）
+// &lt;script&gt; の中に JSON を入れるとき、&lt; を \u003c にする（題名の中の &lt;/script&gt; で、script が途中で終わらないように）
 function serialize(data: unknown): string {
   return JSON.stringify(data).replaceAll(&#x27;&lt;&#x27;, &#x27;\\u003c&#x27;);
 }
@@ -435,6 +438,21 @@ app.listen(5173, &#x27;localhost&#x27;, () =&gt; console.log(&#x27;SSR のサー
 <ul><li><code>--outDir</code> は、作ったファイルを置くフォルダです。<code>--ssr</code> は「サーバで動かす用に、<code>react</code> などのパッケージを中に入れずにビルドする」指定です。</li><li><code>server.ts</code> は、Node.js がそのまま TypeScript として動かします（第7部）。<code>.tsx</code>（JSX）はそのまま動かせないので、部品はビルドした <code>dist/server/entry-server.js</code> を読み込んでいます。</li></ul>
 <pre class="code sh">$ curl http://localhost:5173/</pre>
 <p><code>&lt;div id=&quot;root&quot;&gt;</code> の中に、タスクの題名が入った HTML が返ることを確かめます（練習問題4の問1）。ブラウザで <a href="http://localhost:5173/" target="_blank" rel="noopener">http://localhost:5173/</a> を開き、タスクの題名を押して、詳しいページへ移れることも確かめます。</p>
+<p>出力例（長いので、<code>&lt;body&gt;</code> の中を少し省きました。題名・件数・日時は、練習用の API のデータで変わります）:</p>
+<pre class="code sh-file" data-cap="html">&lt;!doctype html&gt;
+&lt;html lang=&quot;ja&quot;&gt;
+  &lt;head&gt;
+    &lt;meta charset=&quot;utf-8&quot; /&gt;
+    &lt;meta name=&quot;viewport&quot; content=&quot;width=device-width, initial-scale=1&quot; /&gt;
+    &lt;title&gt;タスク&lt;/title&gt;
+    &lt;script type=&quot;module&quot; crossorigin src=&quot;/assets/index-B8whzBhm.js&quot;&gt;&lt;/script&gt;
+  &lt;/head&gt;
+  &lt;body&gt;
+    &lt;div id=&quot;root&quot;&gt;&lt;header&gt;&lt;a href=&quot;/&quot;&gt;一覧&lt;/a&gt; | &lt;a href=&quot;/stream&quot;&gt;集計（ストリーミング）&lt;/a&gt;&lt;p class=&quot;badge&quot;&gt;JavaScript: &lt;!-- --&gt;まだ動いていません&lt;/p&gt;&lt;/header&gt;&lt;main&gt;&lt;section&gt;&lt;h1&gt;タスク（&lt;!-- --&gt;5&lt;!-- --&gt; 件）&lt;/h1&gt;&lt;input aria-label=&quot;絞り込み&quot; placeholder=&quot;題名で絞り込み&quot; value=&quot;&quot;/&gt;&lt;ul&gt;&lt;li&gt;&lt;a href=&quot;/tasks/1&quot;&gt;牛乳を買う&lt;/a&gt;&lt;/li&gt;…&lt;/ul&gt;&lt;/section&gt;&lt;p&gt;&lt;small&gt;サーバで作った日時: &lt;!-- --&gt;2026-12-15T14:43:34.940Z&lt;/small&gt;&lt;/p&gt;&lt;/main&gt;&lt;/div&gt;
+    &lt;script id=&quot;page-data&quot; type=&quot;application/json&quot;&gt;{&quot;route&quot;:{&quot;name&quot;:&quot;list&quot;},&quot;tasks&quot;:[{&quot;id&quot;:1,&quot;title&quot;:&quot;牛乳を買う&quot;,…}],&quot;task&quot;:null,&quot;renderedAt&quot;:&quot;2026-12-15T14:43:34.940Z&quot;}&lt;/script&gt;
+  &lt;/body&gt;
+&lt;/html&gt;</pre>
+<details class="why"><summary>なぜこの出力になるか</summary><div class="inner"><ul><li><code>&lt;title&gt;</code>・<code>&lt;div id=&quot;root&quot;&gt;</code> の中・<code>&lt;script id=&quot;page-data&quot;&gt;</code> は、ひな形の3つの印（<code>&lt;!--app-title--&gt;</code> など）を <code>server.ts</code> が入れ替えたものです。</li><li><code>&lt;script type=&quot;module&quot; … src=&quot;/assets/index-….js&quot;&gt;</code> は、1回目のビルドで Vite が <code>index.html</code> に書き足したものです（名前のハッシュはビルドごとに変わる。第40章 7節）。</li><li>「まだ動いていません」なのは、サーバでは <code>useEffect</code> が動かないからです（<code>HydrationBadge</code>）。</li><li><code>&lt;!-- --&gt;</code> は、React が、隣り合う文字のつなぎ目に入れる印です（<code>タスク（</code> と <code>5</code> と <code> 件）</code> が別の文字だったことを、ハイドレーションのときに見分けるため）。画面には出ません。</li></ul></div></details>
 <h2 id="s3" data-toc="3. ハイドレーション">3. ハイドレーション</h2>
 <h3 id="s3-1">3.1 手を動かす: ブラウザの入り口</h3>
 <p>サーバの HTML は、見た目はできていますが、ただの HTML です。絞り込みの欄に打っても、何も起きません。ブラウザで React を動かし、その HTML に、イベントと state を<strong>つなぐ</strong>ことを、<strong>ハイドレーション</strong>（hydration、水を含ませて生き返らせる）と呼びます。<code>app/src/entry-client.tsx</code> を作ります。</p>
@@ -460,6 +478,7 @@ hydrateRoot(
 <p>ビルドし直して開くと、上の行が「まだ動いていません」から「動いています（ハイドレーション済み）」に変わり、絞り込みが動くようになります。</p>
 <div class="fig stepper" id="hydrate-fig">
   <div class="fig-title"><span>SSR とハイドレーション: 先に見えて、後から動く</span><span class="steps"></span></div>
+  <details class="lab-guide"><summary>使い方と、表示の読み方</summary><div class="inner"><p><b>使い方</b>: 上の「全体」「1」「2」…のボタンで、その手順まで進めた図を出します。「▶ 順に再生」を押すと、1 から順に約 2 秒ずつ進みます。</p><p><b>表示の読み方</b>: 横に並ぶ帯の1本1本が、登場するもの（見出しに名前）です。帯の中の札は、そのものがしたことで、左から右へ順に起きます。数字のボタンを押すと、その手順までに起きた札だけが濃く出て、まだ起きていない札は薄くなります。図の下の文が、その手順の説明です。「全体」では、全部の札と、図全体の説明が出ます。</p><p><b>試してほしい例</b>: 「3」で、ブラウザの帯に「HTML を表示（JavaScript はまだ）」が出ます。本文2.5節の curl の出力で「まだ動いていません」となっていたのが、この時点です。「5」まで進めると、本文3.1節の「動いています（ハイドレーション済み）」に変わる時点になります。</p></div></details>
   <div class="lanes">
     <div class="lane"><div class="lane-h">サーバ（server.ts）</div>
       <span class="ev s" data-s="1">データを読み、renderToString で HTML の文字を作る</span>
@@ -481,28 +500,44 @@ hydrateRoot(
   </ol>
 </div>
 <h3 id="s3-2">3.2 データを <code>&lt;script&gt;</code> に入れるときのエスケープ</h3>
-<p><code>server.ts</code> の <code>serialize</code> は、<code>JSON.stringify</code> の結果の <code>&lt;</code> を <code>&lt;</code> に変えています。ブラウザは、<code>&lt;script&gt;</code> の中身を読む前に、<code>&lt;/script&gt;</code> という並びを探して、script の終わりを決めます。タスクの題名に <code>&lt;/script&gt;</code> という文字が入っていると、そこで script が終わり、後ろの題名の続きが HTML として読まれてしまいます（XSS。第4部 第21章）。<code>&lt;</code> は、JSON の文字列の中では <code>&lt;</code> と同じ意味なので、<code>JSON.parse</code> すると元に戻ります（練習問題1）。</p>
+<p><code>server.ts</code> の <code>serialize</code> は、<code>JSON.stringify</code> の結果の <code>&lt;</code> を <code>\u003c</code> に変えています。ブラウザは、<code>&lt;script&gt;</code> の中身を読む前に、<code>&lt;/script&gt;</code> という並びを探して、script の終わりを決めます。タスクの題名に <code>&lt;/script&gt;</code> という文字が入っていると、そこで script が終わり、後ろの題名の続きが HTML として読まれてしまいます（XSS。第4部 第21章）。<code>\u003c</code> は、JSON の文字列の中では <code>&lt;</code> と同じ意味なので、<code>JSON.parse</code> すると元に戻ります（練習問題1）。</p>
+<p><code>node -p</code> で確かめます（シェルの <code>&#x27;…&#x27;</code> の中に JavaScript を書くので、JavaScript の文字は <code>&quot;…&quot;</code> で囲み、<code>\\u003c</code> のように <code>\</code> を2つ書きます）。</p>
+<div class="sim" data-sim="te-s3-2-1"></div>
+<details class="why"><summary>なぜこの出力になるか</summary><div class="inner"><ul><li><code>JSON.stringify</code> は、<code>&lt;</code> をそのまま残します。JSON としては正しいのですが、HTML の中に置くと <code>&lt;/script&gt;</code> の並びができてしまいます。</li><li><code>replaceAll</code> の後は、<code>&lt;</code> の1文字が、<code>\u003c</code> の6文字になります。HTML から見ると、ただの文字の並びです。</li><li><code>JSON.parse</code> は、<code>\u003c</code> を <code>&lt;</code> に戻します（JSON の決まり）。データは変わりません。</li></ul></div></details>
 <p><code>renderToString</code> が作る HTML の中の題名は、React がエスケープします（第41章 2節）。自分で文字をつなげて作る部分（<code>&lt;title&gt;</code> と <code>&lt;script&gt;</code>）だけ、自分でエスケープします。</p>
 <h2 id="s4" data-toc="4. 食い違いを避ける">4. 食い違いを避ける</h2>
 <h3 id="s4-1">4.1 ハイドレーションの食い違い</h3>
 <p>ハイドレーションでは、ブラウザで描いた結果が、サーバの HTML と<strong>同じ</strong>でなければなりません。違うと、React は Console にエラー（ビルドしたファイルでは <code>Minified React error #418</code> のような番号）を出し、その部分をブラウザで描き直します（練習問題4の問4）。</p>
 <div class="tbl"><table><tr><th>食い違う原因</th><th>直し方</th></tr><tr><td>描画の中で <code>new Date()</code>・<code>Math.random()</code> を使う</td><td>サーバで決めてデータで渡す（<code>App.tsx</code> の <code>renderedAt</code>）</td></tr><tr><td>ブラウザにしか無いもの（<code>window.innerWidth</code>・<code>localStorage</code>）を描画で使う</td><td>ハイドレーションの後で使う（<code>useEffect</code>・練習問題6の <code>useHydrated</code>）</td></tr><tr><td>タイムゾーン・言語で変わる書き方（<code>toLocaleString()</code>）</td><td>サーバでもブラウザでも同じになる書き方にする（4.3節）</td></tr><tr><td>ブラウザの拡張機能が HTML を書き換えた</td><td>自分では直せない。直せない属性には <code>suppressHydrationWarning</code></td></tr></table></div>
+<p>「ハイドレーションが終わったか」を、食い違わずに知るには、<code>useSyncExternalStore</code> を使います（練習問題6）。React の外の値を読むフックで、サーバとハイドレーションの間だけ、別の値を使えます。</p>
+<div class="tbl"><table><tr><th>引数</th><th>何を渡すか</th><th><code>useHydrated</code> では</th></tr><tr><td><code>subscribe(知らせる関数)</code></td><td>値が変わったら知らせてもらう登録。やめる関数を返す</td><td>変わらないので、何もしない <code>() =&gt; () =&gt; {}</code></td></tr><tr><td><code>getSnapshot()</code></td><td>ブラウザで、ハイドレーションの後に使う値</td><td><code>() =&gt; true</code></td></tr><tr><td><code>getServerSnapshot()</code></td><td>サーバと、ハイドレーションの間に使う値</td><td><code>() =&gt; false</code></td></tr></table></div>
+<p>戻り値は、そのときに使う値です。サーバの HTML もハイドレーションも <code>false</code> で描くので食い違わず、その直後に <code>true</code> で描き直されます。2.3節の <code>HydrationBadge</code> は <code>useEffect</code> で <code>setHydrated(true)</code> していて、ESLint の <code>set-state-in-effect</code>（第42章 4節）を止めています。<code>useSyncExternalStore</code> なら止めなくて済みます。</p>
 <h3 id="s4-2">4.2 サーバに無いもの</h3>
 <p>サーバ（Node.js）には、<code>window</code>・<code>document</code>・<code>localStorage</code> がありません。描画の中で使うと、サーバで <code>ReferenceError</code> になります（練習問題4の問6）。Effect とイベントの関数は、ブラウザでしか動かないので、そこで使います（第42章 1.2節の「描画は純粋に」が、ここでも効いてきます）。</p>
 <h3 id="s4-3">4.3 日付とタイムゾーン</h3>
 <p>API は、締め切りを <code>&#x27;2026-11-20&#x27;</code> のような<strong>日付だけの文字</strong>、作った日時を <code>&#x27;2026-11-11T16:10:38.925Z&#x27;</code> のような <strong>UTC の日時</strong>で返します（第6部 第32章）。</p>
 <ul><li>日付だけの文字は、<code>new Date(&#x27;2026-11-20&#x27;)</code> にすると、UTC の 0 時として読まれます。日本のブラウザで <code>toLocaleDateString()</code> すると、時刻によっては1日ずれます。日付は、文字のまま比べたり、<code>Date.UTC</code> で日数を数えたりします（練習問題7）。</li><li>「今日」は、タイムゾーンで変わります。UTC の 11/11 16:00 は、日本では 11/12 です。サーバで <code>Intl.DateTimeFormat</code> に <code>timeZone: &#x27;Asia/Tokyo&#x27;</code> を渡して決めれば、サーバがどこで動いていても同じになり、画面にデータで渡せば食い違いません。</li><li>日時を利用者の時刻で出すときは、ハイドレーションの後で書き換えるか（練習問題6）、サーバとブラウザで同じタイムゾーンを決めて書きます。</li></ul>
+<p>練習問題6・7で使う書き方（<code>now</code> は <code>new Date(&#x27;2026-11-11T16:10:00Z&#x27;)</code>。Node.js で確かめた結果）:</p>
+<div class="tbl"><table><tr><th>書き方</th><th>何をするか</th><th>結果</th></tr><tr><td><code>new Intl.DateTimeFormat(&#x27;en-CA&#x27;, { timeZone: &#x27;Asia/Tokyo&#x27;, year: &#x27;numeric&#x27;, month: &#x27;2-digit&#x27;, day: &#x27;2-digit&#x27; }).format(now)</code></td><td>そのタイムゾーンでの日付を作る。<code>en-CA</code>（カナダの英語）の書き方が <code>YYYY-MM-DD</code></td><td><code>&#x27;2026-11-12&#x27;</code></td></tr><tr><td>同じで <code>timeZone: &#x27;UTC&#x27;</code></td><td></td><td><code>&#x27;2026-11-11&#x27;</code></td></tr><tr><td><code>Date.UTC(2026, 10, 20)</code></td><td>その日の UTC の 0 時を、1970-01-01 からのミリ秒で。<strong>月は 0 から</strong>数える（10 が 11 月）</td><td><code>1795132800000</code></td></tr><tr><td><code>(Date.UTC(2026, 10, 20) - Date.UTC(2026, 10, 12)) / 86_400_000</code></td><td>2つの日付の日数の差（1日 = 86,400,000 ミリ秒）</td><td><code>8</code></td></tr><tr><td><code>now.toLocaleString(&#x27;ja-JP&#x27;, { dateStyle: &#x27;medium&#x27;, timeStyle: &#x27;short&#x27; })</code></td><td>その環境のタイムゾーンの書き方</td><td>日本では <code>&#x27;2026/11/12 1:10&#x27;</code>、UTC のサーバでは <code>&#x27;2026/11/11 16:10&#x27;</code></td></tr><tr><td><code>iso.slice(0, 10)</code>・<code>iso.slice(11, 16)</code></td><td>ISO 8601 の文字から、日付と <code>時:分</code> を切り出す</td><td><code>&#x27;2026-11-11&#x27;</code>・<code>&#x27;16:10&#x27;</code></td></tr></table></div>
+<p><strong>なぜ</strong> <code>toLocaleString</code> だけ結果が2つあるか: タイムゾーンを渡していないので、動いている環境のタイムゾーンで書くからです。サーバとブラウザで違う文字になり、そのまま描くとハイドレーションの食い違いになります。<code>Date.UTC</code> は UTC で数えるので、どこで動かしても同じ数になります。</p>
 <h2 id="s5" data-toc="5. 本当の 404 と、&lt;title&gt;">5. 本当の 404 と、<code>&lt;title&gt;</code></h2>
 <p>CSR の画面は、どの URL にも <code>index.html</code> を 200 で返し、JavaScript が「ページが見つかりません」と出します。これを <strong>ソフト 404</strong> と呼びます。検索エンジンは、ステータスが 200 なので、無いページを「ある」と思って登録してしまいます。</p>
 <p>SSR では、サーバがページを作るときに、そのページがあるかを知っています。<code>entry-server.tsx</code> の <code>render</code> は、無いページと無いタスクのとき、ステータスを 404 にしています。</p>
 <div class="sim" data-sim="te-s5-1"></div>
 <p>同じように、<code>&lt;title&gt;</code>（タブ・検索結果・ブックマークに出る題名）や、<code>&lt;meta name=&quot;description&quot;&gt;</code> も、ページごとにサーバで決めて入れられます（練習問題2）。</p>
+<div class="tbl"><table><tr><th><code>&lt;head&gt;</code> の中の要素</th><th>何に使われるか</th></tr><tr><td><code>&lt;title&gt;題名&lt;/title&gt;</code></td><td>ブラウザのタブ・ブックマーク・検索結果の見出し</td></tr><tr><td><code>&lt;meta name=&quot;description&quot; content=&quot;説明&quot;&gt;</code></td><td>検索結果の題名の下の説明文</td></tr><tr><td><code>&lt;meta name=&quot;robots&quot; content=&quot;noindex&quot;&gt;</code></td><td>「このページを検索エンジンに載せないで」という印（見つからないページ・下書きなど）</td></tr></table></div>
+<p>どれも、自分で文字をつなげて作るので、値は HTML のエスケープ（第4部 第21章。<code>&amp;</code> を最初に変える）をしてから入れます。</p>
 <h2 id="s6" data-toc="6. ストリーミング">6. ストリーミング</h2>
 <p><code>/stream</code> のページは、集計に2秒かかるとします。全部できるまで待ってから送ると、利用者は2秒間、真っ白な画面を見ることになります。<strong>ストリーミング</strong>は、すぐ作れる部分を先に送り、遅い部分は、できたときに後から送る仕組みです（第3部 第15章の Stream の上で動きます）。</p>
 <p><code>entry-server.tsx</code> の後半を見ます。</p>
 <ul><li><code>use(stats)</code>（React 19）は、Promise の値を受け取るフックです。まだ終わっていなければ、いちばん近い <code>&lt;Suspense&gt;</code> の <code>fallback</code>（「集計中…」）を代わりに出します。</li><li><code>renderToPipeableStream</code> は、HTML を少しずつ Stream に流します。<code>onShellReady</code>（Suspense の外と <code>fallback</code> ができた）で <code>pipe</code> すると、そこから送り始めます。</li></ul>
 <pre class="code sh">$ curl -N http://localhost:5173/stream</pre>
 <p><code>-N</code> は、届いた分をすぐ出す指定です。見出しと「集計中…」がすぐ出て、2秒後に残りが出ることを確かめます（練習問題4の問5）。後から届いた部分は、小さな <code>&lt;script&gt;</code> が「集計中…」と入れ替えます。</p>
+<p>届いた中身（すぐ届く部分と、2秒後に届く部分。後の <code>&lt;script&gt;</code> の中身は長いので省きました）:</p>
+<pre class="code sh-file" data-cap="html">&lt;!DOCTYPE html&gt;&lt;html lang=&quot;ja&quot;&gt;&lt;head&gt;&lt;meta charSet=&quot;utf-8&quot;/&gt;&lt;title&gt;集計&lt;/title&gt;&lt;/head&gt;&lt;body&gt;&lt;h1&gt;集計（ストリーミング）&lt;/h1&gt;&lt;p&gt;この行は、すぐに届きます。&lt;/p&gt;&lt;!--$?--&gt;&lt;template id=&quot;B:0&quot;&gt;&lt;/template&gt;&lt;p&gt;集計中…&lt;/p&gt;&lt;!--/$--&gt;&lt;p&gt;&lt;a href=&quot;/&quot;&gt;一覧へ&lt;/a&gt;&lt;/p&gt;…</pre>
+<pre class="code sh-file" data-cap="html">&lt;div hidden id=&quot;S:0&quot;&gt;&lt;p&gt;全部で &lt;!-- --&gt;5&lt;!-- --&gt; 件、完了は &lt;!-- --&gt;0&lt;!-- --&gt; 件です。&lt;/p&gt;&lt;/div&gt;&lt;script&gt;…$RC(&quot;B:0&quot;,&quot;S:0&quot;)&lt;/script&gt;
+&lt;/body&gt;&lt;/html&gt;</pre>
+<details class="why"><summary>なぜこの出力になるか</summary><div class="inner"><ul><li>1つ目は <code>onShellReady</code> の時点で送った分です。<code>&lt;Suspense&gt;</code> の場所には <code>fallback</code> の「集計中…」と、後で入れ替える目印 <code>&lt;template id=&quot;B:0&quot;&gt;</code> が入っています。<code>&lt;/body&gt;&lt;/html&gt;</code> はまだ来ません（Stream が続いている）。</li><li>2つ目は、Promise が終わってから送った分です。中身は <code>hidden</code> の <code>&lt;div id=&quot;S:0&quot;&gt;</code> に入って届き、<code>$RC(&quot;B:0&quot;,&quot;S:0&quot;)</code> が「B:0 の場所を S:0 の中身に入れ替える」をします。</li><li>応答のヘッダは <code>Transfer-Encoding: chunked</code> です。全体の長さが先に分からないので、少しずつ送る形になります（第2部 第6章）。</li></ul></div></details>
 <h2 id="s7" data-toc="7. フレームワークが引き受けてくれること">7. フレームワークが引き受けてくれること</h2>
 <p>この章の SSR は、ページが2つしかないのに、ビルドが2回、入り口が2つ、データの受け渡し、エスケープ、ステータス、ストリーミングと、考えることがたくさんありました。本物のアプリで、これを全部自分で作るのは大変です。<strong>フルスタックフレームワーク</strong>（Next.js・React Router のフレームワークモード・Remix など）は、これを引き受けます。</p>
 <div class="tbl"><table><tr><th>この章で自分で書いたこと</th><th>フレームワークでは</th></tr><tr><td><code>matchRoute</code> でページを決める</td><td>フォルダとファイルの名前が、そのまま URL になる</td></tr><tr><td><code>loadData</code> で API を読み、データを <code>&lt;script&gt;</code> で渡す</td><td>ページの部品の中で、サーバのデータを直接読める（受け渡しは自動）</td></tr><tr><td>2回のビルド・2つの入り口</td><td><code>next build</code> の1回。入り口も自動</td></tr><tr><td>ステータス・<code>&lt;title&gt;</code></td><td><code>notFound()</code>・<code>metadata</code></td></tr><tr><td><code>&lt;Suspense&gt;</code> とストリーミング</td><td><code>loading.tsx</code> を置くだけ</td></tr><tr><td>書き込みは別の API（第5部）を <code>fetch</code> で呼ぶ</td><td>フォームから、サーバの関数を直接呼べる（Server Actions）</td></tr></table></div>
@@ -543,9 +578,24 @@ hydrateRoot(
 <h3 data-toc="1 &lt;script&gt; に入れられる JSON"><span class="badge b-basic">基本</span>問題1 &lt;script&gt; に入れられる JSON<label class="check"><input type="checkbox" data-done="ex1">できた</label></h3>
 <div class="meta">本文 3.2 ／ 使うファイル: <a href="#f-exercises-serialize-ts">serialize.ts</a>、<a href="#f-exercises-serialize-test-ts">serialize.test.ts</a></div>
 <p><a href="#f-exercises-serialize-ts">serialize.ts</a> の <code>serializeForScript(data)</code> を書いてください（本文3.2節）。サーバが読んだデータを、<code>&lt;script type=&quot;application/json&quot;&gt;</code> の中に入れるための文字を作ります。</p>
-<ul><li><code>JSON.stringify(data)</code> の結果の、<code>&lt;</code>・<code>&gt;</code>・<code>&amp;</code> を、それぞれ <code>&lt;</code>・<code>&gt;</code>・<code>&amp;</code>（6文字の文字）に変えます。JSON の文字列の中では同じ意味なので、<code>JSON.parse</code> すると元のデータに戻ります。</li><li>古い JavaScript では改行として扱われる2つの文字（U+2028・U+2029）も、<code> </code>・<code> </code> に変えます。</li><li><code>JSON.stringify</code> が <code>undefined</code> を返す値（<code>undefined</code> や関数）なら、<code>TypeError</code> を投げます。</li></ul>
+<ul><li><code>JSON.stringify(data)</code> の結果の、<code>&lt;</code>・<code>&gt;</code>・<code>&amp;</code> を、それぞれ <code>\u003c</code>・<code>\u003e</code>・<code>\u0026</code>（どれも6文字の文字）に変えます。JSON の文字列の中では同じ意味なので、<code>JSON.parse</code> すると元のデータに戻ります。</li><li>古い JavaScript では改行として扱われる2つの文字（U+2028・U+2029）も、<code>\u2028</code>・<code>\u2029</code>（6文字の文字）に変えます。コードの中では、この2つの文字は <code>&#x27;\u2028&#x27;</code>・<code>&#x27;\u2029&#x27;</code> と書きます（そのまま書くと、エディタで見えず、壊れやすいため）。</li><li><code>JSON.stringify</code> が <code>undefined</code> を返す値（<code>undefined</code> や関数）なら、<code>TypeError</code> を投げます。</li></ul>
+<div class="tbl"><table><tr><th>呼び出し</th><th>戻り値</th></tr><tr><td><code>serializeForScript({ title: &#x27;&lt;/script&gt;&#x27; })</code></td><td><code>{&quot;title&quot;:&quot;\u003c/script\u003e&quot;}</code></td></tr><tr><td><code>serializeForScript({ a: &#x27;x &amp; y&#x27; })</code></td><td><code>{&quot;a&quot;:&quot;x \u0026 y&quot;}</code></td></tr><tr><td><code>serializeForScript({ n: 1, list: [null, true] })</code></td><td><code>{&quot;n&quot;:1,&quot;list&quot;:[null,true]}</code>（変える文字が無ければ <code>JSON.stringify</code> と同じ）</td></tr><tr><td><code>serializeForScript(undefined)</code>・<code>serializeForScript(() =&gt; 1)</code></td><td><code>TypeError</code> を投げる（文は自由。テストは型だけを確かめる）</td></tr></table></div>
+<ul><li>コードの中で、6文字の <code>\u003c</code> は <code>&#x27;\\u003c&#x27;</code> と書きます（<code>\</code> を2つ。<code>&#x27;\u003c&#x27;</code> だと <code>&lt;</code> の1文字になってしまう）。</li><li>書く前は、4個のテストがすべて失敗します。</li></ul>
+<div class="sim" data-sim="ex-ex1-1"></div>
+<details class="hint"><summary>ヒント1（使うもの）</summary><div class="inner"><p>本文3.2節（<code>node -p</code> で確かめた <code>replaceAll</code>）と、<code>JSON.stringify</code> が <code>undefined</code> を返すこと、<code>throw new TypeError(…)</code>（第3部 第11章）。</p></div></details>
+<details class="hint"><summary>ヒント2（手順）</summary><div class="inner"><ol><li><code>const json = JSON.stringify(data)</code></li><li><code>json === undefined</code> なら <code>TypeError</code> を投げる</li><li><code>replaceAll</code> を5回つなぐ: <code>&#x27;&lt;&#x27;</code> → <code>&#x27;\\u003c&#x27;</code>、<code>&#x27;&gt;&#x27;</code> → <code>&#x27;\\u003e&#x27;</code>、<code>&#x27;&amp;&#x27;</code> → <code>&#x27;\\u0026&#x27;</code>、<code>&#x27;\u2028&#x27;</code> → <code>&#x27;\\u2028&#x27;</code>、<code>&#x27;\u2029&#x27;</code> → <code>&#x27;\\u2029&#x27;</code></li></ol></div></details>
+<details class="hint"><summary>ヒント3（骨組み）</summary><div class="inner"><pre class="code js" data-cap="TypeScript">export function serializeForScript(data: unknown): string {
+  const json = JSON.stringify(data);
+  if (json === undefined) throw new TypeError(&#x27;JSON にできない値です&#x27;);
+  return json
+    .replaceAll(&#x27;&lt;&#x27;, &#x27;\\u003c&#x27;)
+    .replaceAll(&#x27;&gt;&#x27;, /* ? */)
+    .replaceAll(&#x27;&amp;&#x27;, /* ? */)
+    .replaceAll(&#x27;\u2028&#x27;, &#x27;\\u2028&#x27;)
+    .replaceAll(/* ? */, /* ? */);
+}</pre></div></details>
 <details class="ans"><summary>解答を見る</summary><div class="inner">
-<ul><li>問題1: HTML を読むブラウザは、<code>&lt;script&gt;</code> の中身を JavaScript として読む前に、<code>&lt;/script&gt;</code> を探して script の終わりを決めます。データの中に <code>&lt;/script&gt;</code> という文字があると、そこで script が終わり、後ろが HTML として読まれてしまいます。<code>&lt;</code> を <code>&lt;</code> にすれば、<code>&lt;/script&gt;</code> という並びは決して現れません。<code>JSON.stringify</code> だけでは、これを防げません。</li><li>問題2: <code>&amp;</code> を最後に変えると、<code>&lt;</code> から作った <code>&amp;lt;</code> の <code>&amp;</code> が、もう一度 <code>&amp;amp;</code> に変わり、<code>&amp;amp;lt;</code> になってしまいます。</li><li>問題3: <code>/tasks/3</code> と <code>/tasks/3/</code> を両方 200 で返すと、検索エンジンからは同じ中身のページが2つあるように見えます。どちらかにそろえ、もう片方は移す（301）のがふつうです。</li></ul>
+<ul><li>問題1: HTML を読むブラウザは、<code>&lt;script&gt;</code> の中身を JavaScript として読む前に、<code>&lt;/script&gt;</code> を探して script の終わりを決めます。データの中に <code>&lt;/script&gt;</code> という文字があると、そこで script が終わり、後ろが HTML として読まれてしまいます。<code>&lt;</code> を <code>\u003c</code> にすれば、<code>&lt;/script&gt;</code> という並びは決して現れません。<code>JSON.stringify</code> だけでは、これを防げません。</li><li>問題2: <code>&amp;</code> を最後に変えると、<code>&lt;</code> から作った <code>&amp;lt;</code> の <code>&amp;</code> が、もう一度 <code>&amp;amp;</code> に変わり、<code>&amp;amp;lt;</code> になってしまいます。</li><li>問題3: <code>/tasks/3</code> と <code>/tasks/3/</code> を両方 200 で返すと、検索エンジンからは同じ中身のページが2つあるように見えます。どちらかにそろえ、もう片方は移す（301）のがふつうです。</li></ul>
 <div class="ans-file" id="f-solutions-serialize-ts"><pre class="code js" data-cap="solutions/serialize.ts">// 第46章 練習問題1の模範解答
 export function serializeForScript(data: unknown): string {
   const json = JSON.stringify(data);
@@ -566,6 +616,21 @@ export function serializeForScript(data: unknown): string {
 <p><a href="#f-exercises-head-ts">head.ts</a> の <code>escapeHtml(s)</code> と <code>renderHead(head)</code> を書いてください（本文2.4・5節）。</p>
 <ul><li><code>escapeHtml</code>: <code>&amp;</code> → <code>&amp;amp;</code>、<code>&lt;</code> → <code>&amp;lt;</code>、<code>&gt;</code> → <code>&amp;gt;</code>、<code>&quot;</code> → <code>&amp;quot;</code>、<code>&#x27;</code> → <code>&amp;#39;</code> にします（第4部 第21章）。<code>&amp;</code> を最初に変えます。</li><li><code>renderHead({ title, description, noindex })</code>: 次の行を、改行（<code>\n</code>）でつないだ文字を返します。どの値もエスケープします。
 <ul><li><code>&lt;title&gt;題名&lt;/title&gt;</code></li><li><code>description</code> があれば <code>&lt;meta name=&quot;description&quot; content=&quot;説明&quot;&gt;</code></li><li><code>noindex</code> が <code>true</code> なら <code>&lt;meta name=&quot;robots&quot; content=&quot;noindex&quot;&gt;</code>（検索エンジンに載せないでという印。本文5節）</li></ul></li></ul>
+<div class="tbl"><table><tr><th>呼び出し</th><th>戻り値</th></tr><tr><td><code>escapeHtml(`a &amp; b &lt; c &gt; d &quot;e&quot; &#x27;f&#x27;`)</code></td><td><code>a &amp;amp; b &amp;lt; c &amp;gt; d &amp;quot;e&amp;quot; &amp;#39;f&amp;#39;</code></td></tr><tr><td><code>escapeHtml(&#x27;&amp;lt;&#x27;)</code></td><td><code>&amp;amp;lt;</code>（<code>&amp;</code> だけが変わる。<code>&lt;</code> に戻したりしない）</td></tr><tr><td><code>renderHead({ title: &#x27;牛乳 &amp; パン&#x27; })</code></td><td><code>&lt;title&gt;牛乳 &amp;amp; パン&lt;/title&gt;</code></td></tr><tr><td><code>renderHead({ title: &#x27;A&#x27;, description: &#x27;説明&#x27;, noindex: true })</code></td><td><code>&lt;title&gt;A&lt;/title&gt;</code> 改行 <code>&lt;meta name=&quot;description&quot; content=&quot;説明&quot;&gt;</code> 改行 <code>&lt;meta name=&quot;robots&quot; content=&quot;noindex&quot;&gt;</code></td></tr></table></div>
+<ul><li><code>description</code> を渡さなければ、その行を出しません。<code>noindex</code> の決まりの値は <code>false</code> です。</li><li>行の最後に改行は付けません（<code>join(&#x27;\n&#x27;)</code>）。</li><li>書く前は、4個のテストがすべて失敗します。</li></ul>
+<div class="sim" data-sim="ex-ex2-1"></div>
+<details class="hint"><summary>ヒント1（使うもの）</summary><div class="inner"><p>本文5節の <code>&lt;head&gt;</code> の表、第4部 第21章の <code>escapeHtml</code>、配列の <code>push</code>・<code>join(&#x27;\n&#x27;)</code>、テンプレート文字列。</p></div></details>
+<details class="hint"><summary>ヒント2（手順）</summary><div class="inner"><ol><li><code>escapeHtml</code>: <code>replaceAll</code> を <code>&amp;</code>・<code>&lt;</code>・<code>&gt;</code>・<code>&quot;</code>・<code>&#x27;</code> の順につなぐ（<code>&amp;</code> を最初に）</li><li><code>renderHead</code>: 最初の行だけを入れた配列 <code>parts</code> を作る（<code>`&lt;title&gt;${escapeHtml(title)}&lt;/title&gt;`</code>）</li><li><code>description !== undefined</code> なら、<code>&lt;meta name=&quot;description&quot; …&gt;</code> の行を <code>push</code>（<code>content</code> の値もエスケープ）</li><li><code>noindex</code> なら、robots の行を <code>push</code></li><li><code>parts.join(&#x27;\n&#x27;)</code> を返す</li></ol></div></details>
+<details class="hint"><summary>ヒント3（骨組み）</summary><div class="inner"><pre class="code js" data-cap="TypeScript">export function escapeHtml(s: string): string {
+  return s.replaceAll(&#x27;&amp;&#x27;, &#x27;&amp;amp;&#x27;).replaceAll(&#x27;&lt;&#x27;, &#x27;&amp;lt;&#x27;)/* ? &gt; &quot; &#x27; */;
+}
+
+export function renderHead({ title, description, noindex = false }: Head): string {
+  const parts = [`&lt;title&gt;${escapeHtml(title)}&lt;/title&gt;`];
+  if (description !== undefined) parts.push(/* ? */);
+  if (noindex) parts.push(&#x27;&lt;meta name=&quot;robots&quot; content=&quot;noindex&quot;&gt;&#x27;);
+  return /* ? */;
+}</pre></div></details>
 <details class="ans"><summary>解答を見る</summary><div class="inner">
 <p>（解答はありません）</p>
 <div class="ans-file" id="f-solutions-head-ts"><pre class="code js" data-cap="solutions/head.ts">// 第46章 練習問題2の模範解答
@@ -589,6 +654,19 @@ export function renderHead({ title, description, noindex = false }: Head): strin
 <div class="meta">本文 2.2 ／ 使うファイル: <a href="#f-exercises-routes-ts">routes.ts</a>、<a href="#f-exercises-routes-test-ts">routes.test.ts</a></div>
 <p><a href="#f-exercises-routes-ts">routes.ts</a> の <code>matchRoute(pathname)</code> を書いてください（本文2.2節）。サーバでも、ブラウザでも使う関数です。</p>
 <div class="tbl"><table><tr><th>パス</th><th>返す値</th></tr><tr><td><code>/</code></td><td><code>{ name: &#x27;list&#x27; }</code></td></tr><tr><td><code>/tasks/new</code></td><td><code>{ name: &#x27;new&#x27; }</code></td></tr><tr><td><code>/tasks/3</code>（1 以上の整数。0 で始まらない、9 けたまで）</td><td><code>{ name: &#x27;task&#x27;, id: 3 }</code></td></tr><tr><td><code>/</code> 以外で、最後が <code>/</code>（<code>/tasks/3/</code>）</td><td><code>{ name: &#x27;redirect&#x27;, to: &#x27;/tasks/3&#x27; }</code>（最後の <code>/</code> を全部取る。全部取って空なら <code>&#x27;/&#x27;</code>）</td></tr><tr><td>それ以外</td><td><code>{ name: &#x27;not-found&#x27; }</code></td></tr></table></div>
+<div class="tbl"><table><tr><th>パス</th><th>返す値</th></tr><tr><td><code>/tasks/123456789</code></td><td><code>{ name: &#x27;task&#x27;, id: 123456789 }</code></td></tr><tr><td><code>/tasks/0</code>・<code>/tasks/03</code>・<code>/tasks/abc</code>・<code>/tasks</code>・<code>/tasks/3/edit</code>・<code>/about</code></td><td><code>{ name: &#x27;not-found&#x27; }</code></td></tr><tr><td><code>/tasks//</code></td><td><code>{ name: &#x27;redirect&#x27;, to: &#x27;/tasks&#x27; }</code></td></tr><tr><td><code>//</code></td><td><code>{ name: &#x27;redirect&#x27;, to: &#x27;/&#x27; }</code></td></tr></table></div>
+<ul><li>最後の <code>/</code> の確かめを、いちばん先にします（<code>/tasks/3/</code> を not-found にしないため）。</li><li>書く前は、11個のテストがすべて失敗します（表で回す10個と、redirect の1個）。</li></ul>
+<div class="sim" data-sim="ex-ex3-1"></div>
+<details class="hint"><summary>ヒント1（使うもの）</summary><div class="inner"><p>本文2.2節の <code>matchRoute</code>（<code>/^\/tasks\/([1-9][0-9]{0,8})$/.exec</code>）、<code>endsWith(&#x27;/&#x27;)</code>、<code>replace(/\/+$/, &#x27;&#x27;)</code>（最後の <code>/</code> の並びを消す。第3部 第11章 10節）、<code>||</code>（左が空の文字なら右）。</p></div></details>
+<details class="hint"><summary>ヒント2（手順）</summary><div class="inner"><ol><li><code>pathname.length &gt; 1 &amp;&amp; pathname.endsWith(&#x27;/&#x27;)</code> なら、<code>{ name: &#x27;redirect&#x27;, to: pathname.replace(/\/+$/, &#x27;&#x27;) || &#x27;/&#x27; }</code></li><li><code>/</code> なら list、<code>/tasks/new</code> なら new</li><li>正規表現の <code>exec</code> が合えば <code>{ name: &#x27;task&#x27;, id: Number(m[1]) }</code></li><li>どれでもなければ not-found</li></ol></div></details>
+<details class="hint"><summary>ヒント3（骨組み）</summary><div class="inner"><pre class="code js" data-cap="TypeScript">export function matchRoute(pathname: string): Route {
+  if (pathname.length &gt; 1 &amp;&amp; pathname.endsWith(&#x27;/&#x27;)) return { name: &#x27;redirect&#x27;, to: /* ? */ };
+  if (pathname === &#x27;/&#x27;) return { name: &#x27;list&#x27; };
+  if (/* ? */) return { name: &#x27;new&#x27; };
+  const m = /^\/tasks\/([1-9][0-9]{0,8})$/.exec(pathname);
+  if (m) return /* ? */;
+  return { name: &#x27;not-found&#x27; };
+}</pre></div></details>
 <details class="ans"><summary>解答を見る</summary><div class="inner">
 <p>（解答はありません）</p>
 <div class="ans-file" id="f-solutions-routes-ts"><pre class="code js" data-cap="solutions/routes.ts">// 第46章 練習問題3の模範解答
@@ -625,6 +703,19 @@ export function matchRoute(pathname: string): Route {
 <p><a href="#f-exercises-render-tsx">render.tsx</a> の <code>render(pathname, tasks)</code> を書いてください（本文2・5節）。<code>react-dom/server</code> の <code>renderToString</code> で、<a href="#f-exercises-pages-tsx">pages.tsx</a> のページを HTML の文字にして、ステータスと一緒に返します。</p>
 <div class="tbl"><table><tr><th>パス</th><th>ステータス</th><th>HTML</th></tr><tr><td><code>/</code></td><td>200</td><td><code>&lt;TaskListPage tasks={tasks} /&gt;</code></td></tr><tr><td><code>/tasks/:id</code>（その id のタスクがある）</td><td>200</td><td><code>&lt;TaskPage task={そのタスク} /&gt;</code></td></tr><tr><td><code>/tasks/:id</code>（無い）・それ以外</td><td>404</td><td><code>&lt;NotFoundPage /&gt;</code></td></tr></table></div>
 <p><code>:id</code> は、問題3と同じ決まりの数だけを受け付けます。</p>
+<p><code>tasks</code> が <code>[{ id: 1, title: &#x27;牛乳を買う&#x27;, … }, { id: 2, title: &#x27;&lt;本&gt;を返す&#x27;, … }]</code> のとき:</p>
+<div class="tbl"><table><tr><th>呼び出し</th><th>戻り値</th></tr><tr><td><code>render(&#x27;/&#x27;, tasks)</code></td><td><code>{ status: 200, html: &#x27;&lt;section&gt;&lt;h1&gt;タスク（&lt;!-- --&gt;2&lt;!-- --&gt; 件）&lt;/h1&gt;&lt;ul&gt;…&lt;/ul&gt;&lt;/section&gt;&#x27; }</code></td></tr><tr><td><code>render(&#x27;/tasks/2&#x27;, tasks)</code></td><td><code>{ status: 200, html: &#x27;&lt;h1&gt;&amp;lt;本&amp;gt;を返す&lt;/h1&gt;&#x27; }</code>（題名は React がエスケープする）</td></tr><tr><td><code>render(&#x27;/tasks/9&#x27;, tasks)</code>・<code>render(&#x27;/about&#x27;, tasks)</code></td><td><code>{ status: 404, html: &#x27;&lt;h1&gt;ページが見つかりません&lt;/h1&gt;&#x27; }</code></td></tr></table></div>
+<ul><li><code>&lt;!-- --&gt;</code> は、React が文字のつなぎ目に入れる印です（本文2.5節）。テストは、これも含めた文字で比べます（自分で書く必要はなく、<code>renderToString</code> が入れます）。</li><li>書く前は、4個のテストがすべて失敗します。</li></ul>
+<div class="sim" data-sim="ex-ex5-1"></div>
+<details class="hint"><summary>ヒント1（使うもの）</summary><div class="inner"><p>本文2.3節の <code>render</code> と関数の表（<code>renderToString</code>）、問題3の正規表現、配列の <code>find</code>。</p></div></details>
+<details class="hint"><summary>ヒント2（手順）</summary><div class="inner"><ol><li><code>pathname === &#x27;/&#x27;</code> なら <code>{ status: 200, html: renderToString(&lt;TaskListPage tasks={tasks} /&gt;) }</code></li><li>正規表現で id を取り出し、<code>tasks.find((t) =&gt; t.id === Number(m[1]))</code> で探す</li><li>見つかれば <code>&lt;TaskPage task={task} /&gt;</code> を 200 で</li><li>それ以外は <code>&lt;NotFoundPage /&gt;</code> を 404 で</li></ol></div></details>
+<details class="hint"><summary>ヒント3（骨組み）</summary><div class="inner"><pre class="code js" data-cap="TSX">export function render(pathname: string, tasks: Task[]): { status: number; html: string } {
+  if (pathname === &#x27;/&#x27;) return { status: 200, html: renderToString(/* ? */) };
+  const m = /^\/tasks\/([1-9][0-9]{0,8})$/.exec(pathname);
+  const task = m ? tasks.find((t) =&gt; /* ? */) : undefined;
+  if (task) return { status: 200, html: renderToString(&lt;TaskPage task={task} /&gt;) };
+  return /* ? */;
+}</pre></div></details>
 <details class="ans"><summary>解答を見る</summary><div class="inner">
 <ul><li>問題5: ステータスを決めるのは、HTML を作る側です。HTML の中身だけ「見つかりません」にして、ステータスを 200 のままにしないように、2つを一緒に返しています。</li><li>問題6: <code>useSyncExternalStore</code> の <code>getServerSnapshot</code> は、サーバで描くときと、ハイドレーションの最初の描画で使われます。そのため、ハイドレーションの最初の描画は、サーバの HTML と同じ文字になり、食い違いません。その後で React がもう一度描き、<code>getSnapshot</code> の値（<code>true</code>）を使います。</li><li>問題7: <code>Intl.DateTimeFormat(&#x27;en-CA&#x27;, …)</code> は、<code>2026-11-12</code> の形の日付を作ります（カナダの英語の書き方）。<code>timeZone</code> を渡すと、サーバがどこで動いていても、その場所の日付になります。サーバで <code>today</code> を決めて画面に渡せば、サーバとブラウザで「今日」が食い違うこともありません。</li><li>問題8: <code>renderToPipeableStream</code> は、<code>onShellReady</code>（Suspense の外と fallback ができた）のときに <code>pipe</code> を呼ぶと、そこから送り始めます。<code>onAllReady</code>（全部できた）で <code>pipe</code> すると、全部できるまで何も送らなくなります。検索エンジン向けなど、全部まとめて送りたいときは、こちらを使います。</li></ul>
 <div class="ans-file" id="f-solutions-render-tsx"><pre class="code js" data-cap="solutions/render.tsx">// 第46章 練習問題5の模範解答
@@ -646,7 +737,28 @@ export function render(pathname: string, tasks: Task[]): { status: number; html:
 <div class="meta">本文 4 ／ 使うファイル: <a href="#f-exercises-localtime-tsx">LocalTime.tsx</a>、<a href="#f-exercises-localtime-test-tsx">LocalTime.test.tsx</a></div>
 <p><a href="#f-exercises-localtime-tsx">LocalTime.tsx</a> の <code>useHydrated()</code>・<code>formatUtc(iso)</code>・<code>LocalTime({ iso })</code> を書いてください（本文4節）。サーバ（タイムゾーンは UTC のことが多い）とブラウザ（利用者のタイムゾーン）で、時刻の書き方が変わってしまうのを、ハイドレーションの食い違いにせずに出す部品です。</p>
 <ul><li><code>useHydrated()</code>: サーバで描くときと、ハイドレーションの間は <code>false</code>、その後は <code>true</code> を返すフックです。</li><li><code>formatUtc(iso)</code>: <code>&#x27;2026-11-11T16:10:38.925Z&#x27;</code> → <code>&#x27;2026-11-11 16:10 UTC&#x27;</code>。どこで動かしても同じ文字になる書き方です。</li><li><code>LocalTime({ iso })</code>: <code>&lt;time dateTime={iso}&gt;…&lt;/time&gt;</code> を返します。中の文字は、<code>useHydrated()</code> が <code>false</code> なら <code>formatUtc(iso)</code>、<code>true</code> なら <code>new Date(iso).toLocaleString(&#x27;ja-JP&#x27;, { dateStyle: &#x27;medium&#x27;, timeStyle: &#x27;short&#x27; })</code> です。</li></ul>
-<details class="hint"><summary>ヒント</summary><div class="inner"><p><code>useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot)</code> は、サーバとハイドレーションの間は <code>getServerSnapshot()</code> の値を、その後は <code>getSnapshot()</code> の値を使います。<code>subscribe</code> は、何も見張らない <code>() =&gt; () =&gt; {}</code> でかまいません。<code>useEffect</code> で <code>setState(true)</code> しても書けますが、ESLint の <code>set-state-in-effect</code>（第42章 4節）に当たります。</p></div></details>
+<p><code>iso</code> が <code>&#x27;2026-11-11T16:10:38.925Z&#x27;</code> のとき:</p>
+<div class="tbl"><table><tr><th>描く場所</th><th><code>useHydrated()</code></th><th>中の文字</th></tr><tr><td>サーバ（<code>renderToString</code>）</td><td><code>false</code></td><td><code>2026-11-11 16:10 UTC</code></td></tr><tr><td>ブラウザのハイドレーション</td><td><code>false</code></td><td><code>2026-11-11 16:10 UTC</code>（サーバと同じなので食い違わない）</td></tr><tr><td>その直後の描き直し</td><td><code>true</code></td><td>日本のブラウザなら <code>2026/11/12 1:10</code></td></tr></table></div>
+<ul><li>テストは、サーバの HTML を作ってから jsdom で <code>hydrateRoot</code> し、<code>onRecoverableError</code>（食い違い）が呼ばれないことを確かめます。</li><li>書く前は、3個のテストがすべて失敗します。</li></ul>
+<div class="sim" data-sim="ex-ex6-1"></div>
+<details class="hint"><summary>ヒント1（使うもの）</summary><div class="inner"><p>本文4.1節の <code>useSyncExternalStore</code> の表、4.3節の表（<code>slice</code>・<code>toLocaleString</code>）。</p></div></details>
+<details class="hint"><summary>ヒント2（手順）</summary><div class="inner"><ol><li>何も見張らない <code>const subscribe = () =&gt; () =&gt; {}</code> を部品の外に置く</li><li><code>useHydrated</code>: <code>useSyncExternalStore(subscribe, () =&gt; true, () =&gt; false)</code> を返す</li><li><code>formatUtc</code>: <code>`${iso.slice(0, 10)} ${iso.slice(11, 16)} UTC`</code></li><li><code>LocalTime</code>: <code>useHydrated()</code> で文字を選び、<code>&lt;time dateTime={iso}&gt;</code> に入れる</li></ol></div></details>
+<p><code>useEffect</code> で <code>setState(true)</code> しても動きますが、ESLint の <code>set-state-in-effect</code>（第42章 4節）に当たります。</p>
+<details class="hint"><summary>ヒント3（骨組み）</summary><div class="inner"><pre class="code js" data-cap="TSX">const subscribe = () =&gt; () =&gt; {};
+
+export function useHydrated(): boolean {
+  return useSyncExternalStore(subscribe, /* ? ブラウザ */, /* ? サーバ */);
+}
+
+export function formatUtc(iso: string): string {
+  return `${iso.slice(0, 10)} ${/* ? */} UTC`;
+}
+
+export function LocalTime({ iso }: { iso: string }): ReactNode {
+  const hydrated = useHydrated();
+  const text = hydrated ? new Date(iso).toLocaleString(&#x27;ja-JP&#x27;, { dateStyle: &#x27;medium&#x27;, timeStyle: &#x27;short&#x27; }) : /* ? */;
+  return &lt;time dateTime={iso}&gt;{text}&lt;/time&gt;;
+}</pre></div></details>
 <details class="ans"><summary>解答を見る</summary><div class="inner">
 <p>（解答はありません）</p>
 <div class="ans-file" id="f-solutions-localtime-tsx"><pre class="code js" data-cap="solutions/LocalTime.tsx">// 第46章 練習問題6の模範解答
@@ -682,7 +794,29 @@ export function LocalTime({ iso }: { iso: string }): ReactNode {
 <ul><li><code>todayIn(&#x27;Asia/Tokyo&#x27;, now)</code>: <code>now</code> の時刻の、そのタイムゾーンでの日付を <code>&#x27;YYYY-MM-DD&#x27;</code> で返します（<code>Intl.DateTimeFormat</code> に <code>timeZone</code> を渡す）。</li><li><code>dueLabel(dueDate, today)</code>: どちらも <code>&#x27;YYYY-MM-DD&#x27;</code> の文字です。</li></ul>
 <div class="tbl"><table><tr><th>締め切り</th><th>返す文字</th></tr><tr><td><code>null</code></td><td><code>締め切りなし</code></td></tr><tr><td>今日</td><td><code>今日まで</code></td></tr><tr><td>明日</td><td><code>明日まで</code></td></tr><tr><td>2日以上後</td><td><code>あと 8 日</code></td></tr><tr><td>過ぎている</td><td><code>3 日過ぎています</code></td></tr></table></div>
 <ul><li>日数は、日付の文字だけから数えます。<code>new Date(&#x27;2026-11-20&#x27;)</code> と <code>new Date()</code> の差を 86,400,000 で割る書き方は、時刻やタイムゾーン、夏時間で1日ずれることがあります。</li></ul>
-<details class="hint"><summary>ヒント</summary><div class="inner"><p><code>Date.UTC(年, 月 - 1, 日)</code> は、その日の UTC の 0 時のミリ秒です。2つの日付をこれにして、差を 86,400,000 で割ると、ずれずに日数になります。</p></div></details>
+<div class="tbl"><table><tr><th>呼び出し</th><th>戻り値</th></tr><tr><td><code>todayIn(&#x27;Asia/Tokyo&#x27;, new Date(&#x27;2026-11-11T16:00:00Z&#x27;))</code></td><td><code>&#x27;2026-11-12&#x27;</code></td></tr><tr><td><code>todayIn(&#x27;UTC&#x27;, new Date(&#x27;2026-11-11T16:00:00Z&#x27;))</code></td><td><code>&#x27;2026-11-11&#x27;</code></td></tr><tr><td><code>todayIn(&#x27;Asia/Tokyo&#x27;, new Date(&#x27;2026-12-31T15:00:00Z&#x27;))</code></td><td><code>&#x27;2027-01-01&#x27;</code></td></tr><tr><td><code>dueLabel(&#x27;2026-11-11&#x27;, &#x27;2026-11-12&#x27;)</code></td><td><code>&#x27;1 日過ぎています&#x27;</code></td></tr><tr><td><code>dueLabel(&#x27;2027-01-01&#x27;, &#x27;2026-11-12&#x27;)</code></td><td><code>&#x27;あと 50 日&#x27;</code></td></tr><tr><td><code>dueLabel(&#x27;2026-11-02&#x27;, &#x27;2026-10-31&#x27;)</code></td><td><code>&#x27;あと 2 日&#x27;</code></td></tr></table></div>
+<ul><li>書く前は、10個のテストがすべて失敗します（<code>todayIn</code> 2個、<code>dueLabel</code> の表の7個、夏時間の1個）。</li></ul>
+<div class="sim" data-sim="ex-ex7-1"></div>
+<details class="hint"><summary>ヒント1（使うもの）</summary><div class="inner"><p>本文4.3節の表（<code>Intl.DateTimeFormat</code> の <code>en-CA</code>・<code>Date.UTC</code>・日数の差）、<code>split(&#x27;-&#x27;).map(Number)</code>。</p></div></details>
+<details class="hint"><summary>ヒント2（手順）</summary><div class="inner"><ol><li><code>todayIn</code>: <code>new Intl.DateTimeFormat(&#x27;en-CA&#x27;, { timeZone, year: &#x27;numeric&#x27;, month: &#x27;2-digit&#x27;, day: &#x27;2-digit&#x27; }).format(now)</code></li><li>日付の文字を日数にする関数を作る: <code>const [y, m, d] = date.split(&#x27;-&#x27;).map(Number)</code>、<code>Date.UTC(y, m - 1, d) / 86_400_000</code></li><li><code>dueLabel</code>: <code>null</code> なら「締め切りなし」。<code>diff = 日数(dueDate) - 日数(today)</code> を出す</li><li><code>diff</code> が 0・1・2 以上・マイナスで、4つの文字を返す（マイナスは <code>-diff</code> 日）</li></ol></div></details>
+<details class="hint"><summary>ヒント3（骨組み）</summary><div class="inner"><pre class="code js" data-cap="TypeScript">export function todayIn(timeZone: string, now: Date): string {
+  return new Intl.DateTimeFormat(&#x27;en-CA&#x27;, { timeZone, year: &#x27;numeric&#x27;, month: &#x27;2-digit&#x27;, day: &#x27;2-digit&#x27; }).format(now);
+}
+
+function dayNumber(date: string): number {
+  const [y, m, d] = date.split(&#x27;-&#x27;).map(Number) as [number, number, number];
+  return Date.UTC(y, /* ? */, d) / 86_400_000;
+}
+
+export function dueLabel(dueDate: string | null, today: string): string {
+  if (dueDate === null) return &#x27;締め切りなし&#x27;;
+  const diff = /* ? */;
+  if (diff === 0) return &#x27;今日まで&#x27;;
+  if (diff === 1) return &#x27;明日まで&#x27;;
+  if (diff &gt; 1) return `あと ${diff} 日`;
+  return /* ? */;
+}</pre></div></details>
+<p><code>as [number, number, number]</code> は、<code>noUncheckedIndexedAccess</code>（第7部）で <code>y</code> が <code>number | undefined</code> にならないようにするためです。形が決まっている文字なので、ここだけ使います。</p>
 <details class="ans"><summary>解答を見る</summary><div class="inner">
 <p>（解答はありません）</p>
 <div class="ans-file" id="f-solutions-duelabel-ts"><pre class="code js" data-cap="solutions/dueLabel.ts">// 第46章 練習問題7の模範解答
@@ -715,6 +849,32 @@ export function dueLabel(dueDate: string | null, today: string): string {
 <p><a href="#f-exercises-stream-tsx">stream.tsx</a> の <code>streamStats(stats, out)</code> を書いてください（本文6節）。<code>stats</code> は、集計（<code>{ total, done }</code>）が終わると値になる Promise、<code>out</code> は書き込み先（Node.js の Writable）です。</p>
 <ul><li><code>renderToPipeableStream</code> で、次の部品を <code>out</code> に流します。
 <pre class="code sh-file" data-cap="html">&lt;main&gt;&lt;h1&gt;集計&lt;/h1&gt;（ここに Suspense）&lt;/main&gt;</pre></li><li>Suspense の <code>fallback</code> は <code>&lt;p&gt;集計中…&lt;/p&gt;</code>、中身は、<code>use(stats)</code> で集計を受け取って <code>&lt;p&gt;全部で 5 件、完了は 2 件&lt;/p&gt;</code> を出す部品です。</li><li>集計を待たずに、見出しと「集計中…」を先に送ります（<code>onShellReady</code> で <code>pipe(out)</code>）。集計ができたら、残りが送られて、<code>out</code> が終わります。</li></ul>
+<div class="tbl"><table><tr><th><code>stats</code></th><th><code>out</code> に最初に届くもの</th><th>最後までに届くもの</th></tr><tr><td>後で <code>{ total: 5, done: 2 }</code> になる Promise</td><td><code>&lt;h1&gt;集計&lt;/h1&gt;</code> と <code>&lt;p&gt;集計中…&lt;/p&gt;</code>（<code>全部で</code> はまだ無い）</td><td><code>全部で 5 件、完了は 2 件</code> も届き、<code>out</code> が終わる</td></tr><tr><td>もう終わっている Promise（<code>Promise.resolve(…)</code>）</td><td></td><td>待たずに、全部が届く</td></tr></table></div>
+<ul><li>テストは、<code>out</code> に Node.js の <code>PassThrough</code>（書いたものがそのまま読める Stream。第3部 第15章）を渡し、届いた文字を集めます。<code>全部で &lt;!-- --&gt;5&lt;!-- --&gt; 件</code> のように、React が入れる <code>&lt;!-- --&gt;</code> も含めて比べます。</li><li>書く前は、2個のテストがすべて失敗します。</li></ul>
+<div class="sim" data-sim="ex-ex8-1"></div>
+<details class="hint"><summary>ヒント1（使うもの）</summary><div class="inner"><p>本文2.3節の <code>entry-server.tsx</code> の後半（<code>StatsView</code>・<code>StatsPage</code>・<code>renderStats</code>）と関数の表（<code>renderToPipeableStream</code>・<code>onShellReady</code>・<code>use</code>）。</p></div></details>
+<details class="hint"><summary>ヒント2（手順）</summary><div class="inner"><ol><li><code>StatsView({ stats })</code>: <code>const s = use(stats)</code> で受け取り、<code>&lt;p&gt;全部で {s.total} 件、完了は {s.done} 件&lt;/p&gt;</code></li><li><code>Page({ stats })</code>: <code>&lt;main&gt;&lt;h1&gt;集計&lt;/h1&gt;&lt;Suspense fallback={&lt;p&gt;集計中…&lt;/p&gt;}&gt;&lt;StatsView stats={stats} /&gt;&lt;/Suspense&gt;&lt;/main&gt;</code></li><li><code>streamStats</code>: <code>const { pipe } = renderToPipeableStream(&lt;Page stats={stats} /&gt;, { onShellReady: () =&gt; pipe(out) })</code></li></ol></div></details>
+<details class="hint"><summary>ヒント3（骨組み）</summary><div class="inner"><pre class="code js" data-cap="TSX">function StatsView({ stats }: { stats: Promise&lt;Stats&gt; }): ReactNode {
+  const s = /* ? */;
+  return &lt;p&gt;全部で {s.total} 件、完了は {s.done} 件&lt;/p&gt;;
+}
+
+function Page({ stats }: { stats: Promise&lt;Stats&gt; }): ReactNode {
+  return (
+    &lt;main&gt;
+      &lt;h1&gt;集計&lt;/h1&gt;
+      &lt;Suspense fallback={/* ? */}&gt;
+        &lt;StatsView stats={stats} /&gt;
+      &lt;/Suspense&gt;
+    &lt;/main&gt;
+  );
+}
+
+export function streamStats(stats: Promise&lt;Stats&gt;, out: Writable): void {
+  const { pipe } = renderToPipeableStream(&lt;Page stats={stats} /&gt;, {
+    onShellReady: () =&gt; /* ? */,
+  });
+}</pre></div></details>
 <details class="ans"><summary>解答を見る</summary><div class="inner">
 <p>（解答はありません）</p>
 <div class="ans-file" id="f-solutions-stream-tsx"><pre class="code js" data-cap="solutions/stream.tsx">// 第46章 練習問題8の模範解答
@@ -798,7 +958,7 @@ const template = readFileSync(new URL(&#x27;./dist/client/index.html&#x27;, impo
 // サーバ用にビルドした entry-server（型は、元の .tsx から借りる）
 const server = (await import(new URL(&#x27;./dist/server/entry-server.js&#x27;, import.meta.url).href)) as typeof import(&#x27;./src/entry-server.tsx&#x27;);
 
-// &lt;script&gt; の中に JSON を入れるとき、&lt; を &lt; にする（題名の中の &lt;/script&gt; で、script が途中で終わらないように）
+// &lt;script&gt; の中に JSON を入れるとき、&lt; を \u003c にする（題名の中の &lt;/script&gt; で、script が途中で終わらないように）
 function serialize(data: unknown): string {
   return JSON.stringify(data).replaceAll(&#x27;&lt;&#x27;, &#x27;\\u003c&#x27;);
 }

@@ -36,7 +36,52 @@
 - 「+3」は、**「+1」と同じ関数を3回呼んで**作ってください。履歴には `+1` が3つ並びます。
 - 「0に戻す」は 0 点にし、履歴に `0に戻す` を足します（履歴は消しません）。
 
-ヒント: 「+1」の関数を `setScore(score + 1)` で書くと、「+3」が1点しか増えません（本文2.2節）。
+| 押したボタン | 得点 | 履歴（`<ol>` の `<li>`） |
+| --- | --- | --- |
+| （最初） | `得点: 0` | なし |
+| 「+1」を2回 | `得点: 2` | `+1`・`+1` |
+| 「+3」 | `得点: 5` | `+1` が5つ |
+| 「0に戻す」 | `得点: 0` | `+1` が5つ・`0に戻す` |
+
+- 履歴は足すだけで、並べ替えも削除もしないので、`key` は配列の番号でかまいません。
+- 書く前は、4個のテストがすべて失敗します。
+
+```sh
+$ npx vitest run Score.test.tsx
+      Tests  4 passed (4)
+```
+
+ヒント1（使うもの）: 本文2.3節の更新関数 `setScore((s) => s + 1)`、2.4節の表の `[...配列, 足すもの]`。
+
+ヒント2（手順）:
+
+1. state を2つ: `score`（`0`）と `history`（`useState<string[]>([])`）
+2. 「+1」の関数 `addOne` を、更新関数で書く: `setScore((s) => s + 1)` と `setHistory((h) => [...h, '+1'])`
+3. 「+3」の `onClick` で、`addOne()` を3回呼ぶ
+4. 「0に戻す」は `setScore(0)` と、履歴に `'0に戻す'` を足す
+5. `<ol>` に `history.map((h, i) => <li key={i}>{h}</li>)`
+
+ヒント3（骨組み）:
+
+```tsx
+export function Score(): ReactNode {
+  const [score, setScore] = useState(0);
+  const [history, setHistory] = useState<string[]>([]);
+  function addOne() {
+    setScore(/* ? 更新関数 */);
+    setHistory((h) => [...h, '+1']);
+  }
+  return (
+    <section>
+      <h2>得点: {score}</h2>
+      <button type="button" onClick={addOne}>+1</button>
+      <button type="button" onClick={() => { /* ? */ }}>+3</button>
+      <button type="button" onClick={() => { /* ? */ }}>0に戻す</button>
+      <ol>{history.map((h, i) => <li key={i}>{h}</li>)}</ol>
+    </section>
+  );
+}
+```
 
 ### 問題2 タブの題名を変えるフック
 
@@ -47,6 +92,45 @@
 - `<StrictMode>` でも、同じように動くようにします。
 
 使い方: `useDocumentTitle(`タスク（${tasks.length}件）`);`
+
+| 場面 | `document.title` |
+| --- | --- |
+| 使う前 | `元の題名` |
+| `useDocumentTitle('A')` を使う部品を描いた | `A` |
+| 引数が `'B'` に変わった | `B` |
+| 部品が画面から消えた | `元の題名` |
+| `<StrictMode>` で描いた（Effect が「動かす → 後片付け → 動かす」） | `A`（元の題名に戻ってから、もう一度 `A`） |
+
+- 戻り値はありません（`void`）。
+- 書く前は、4個のテストがすべて失敗します。
+
+```sh
+$ npx vitest run useDocumentTitle.test.tsx
+      Tests  4 passed (4)
+```
+
+ヒント1（使うもの）: 本文3.1節の `document.title` の Effect、3.2節の後片付け（関数を返す）、3.4節の StrictMode。
+
+ヒント2（手順）:
+
+1. `useEffect` の中で、まず今の題名を `const prev = document.title` に取っておく
+2. `document.title = title`
+3. 後片付けの関数で `document.title = prev` に戻す
+4. 依存配列は `[title]`
+
+ヒント3（骨組み）:
+
+```ts
+export function useDocumentTitle(title: string): void {
+  useEffect(() => {
+    const prev = /* ? */;
+    document.title = title;
+    return () => {
+      /* ? */
+    };
+  }, [/* ? */]);
+}
+```
 
 ### 問題3 配列を変えずに新しい配列を作る
 
@@ -61,7 +145,50 @@
 
 - 変えなかったタスクは、**同じオブジェクトのまま**新しい配列に入れます（コピーしない）。テストが `toBe` で確かめます。
 
-ヒント: `moveUp` は、`tasks.with(番号, 値)`（1か所だけ替えた新しい配列を返す。ES2023）を2回使うと書けます。
+例（`tasks` は `[A（id 1）, B（id 2）, C（id 3）]`）:
+
+| 呼び出し | 戻り値 |
+| --- | --- |
+| `toggle(tasks, 2)` | `[A, B'（done が反対）, C]`。A と C は元と同じオブジェクト |
+| `rename(tasks, 1, '牛乳')` | `[A'（題名が牛乳）, B, C]` |
+| `remove(tasks, 2)` | `[A, C]` |
+| `moveUp(tasks, 3)` | `[A, C, B]` |
+| `moveUp(tasks, 1)`・`moveUp(tasks, 9)` | `[A, B, C]`（新しい配列。`tasks` とは別の配列） |
+
+- 書く前は、5個のテストがすべて失敗します。
+
+```sh
+$ npx vitest run updates.test.ts
+      Tests  5 passed (5)
+```
+
+ヒント1（使うもの）: 本文2.4節の表（`map` で1つだけ変える・`filter` で除く・`with`・`findIndex`）。
+
+ヒント2（手順）:
+
+1. `toggle`・`rename` は `tasks.map((t) => (t.id === id ? { ...t, 変える項目 } : t))`
+2. `remove` は `filter`
+3. `moveUp` は `findIndex` で番号 `i` を探し、`i <= 0`（先頭か、無い）なら `[...tasks]` を返す
+4. そうでなければ、`tasks.with(i - 1, tasks[i]!).with(i, tasks[i - 1]!)`（`!` は「`undefined` ではない」と tsc に伝える。`noUncheckedIndexedAccess` のため。第35章）
+
+ヒント3（骨組み）:
+
+```ts
+export function toggle(tasks: readonly Task[], id: number): Task[] {
+  return tasks.map((t) => (t.id === id ? { ...t, done: /* ? */ } : t));
+}
+export function rename(tasks: readonly Task[], id: number, title: string): Task[] {
+  /* ? */
+}
+export function remove(tasks: readonly Task[], id: number): Task[] {
+  return tasks.filter(/* ? */);
+}
+export function moveUp(tasks: readonly Task[], id: number): Task[] {
+  const i = tasks.findIndex((t) => t.id === id);
+  if (i <= 0) return [...tasks];
+  return tasks.with(i - 1, tasks[i]!).with(/* ? */);
+}
+```
 
 ### 問題4 予想して確かめる（調べる問題）
 
@@ -80,7 +207,53 @@
 - 「リセット」で 0 秒に戻し、止めます。
 - 動いている途中で画面から消えたら、タイマーも止めます（テストが、残っているタイマーの数を確かめます）。
 
-ヒント: 「動いているか」を state に持ち、それを依存配列に入れた `useEffect` で `setInterval` を始めます。動いていなければ、何もせずに `return` します。
+| 操作（テストは時間を一気に進める） | 表示 | ボタン |
+| --- | --- | --- |
+| （最初） | `経過: 0 秒` | 開始・リセット |
+| 「開始」→ 3 秒 | `経過: 3 秒` | 停止・リセット |
+| 「停止」→ 2 秒 | `経過: 3 秒`（止まっている） | 開始 |
+| 「開始」→ 1 秒 | `経過: 4 秒`（続きから） | 停止 |
+| 「リセット」→ 2 秒 | `経過: 0 秒` | 開始 |
+
+- 書く前は、5個のテストがすべて失敗します。
+
+```sh
+$ npx vitest run Stopwatch.test.tsx
+      Tests  5 passed (5)
+```
+
+ヒント1（使うもの）: 本文3.2節の `useNow`（`setInterval` と後片付け）、2.3節の更新関数、3.3節の依存配列。
+
+ヒント2（手順）:
+
+1. state を2つ: `seconds`（`0`）と `running`（`false`）
+2. `useEffect` の中で、`running` が `false` なら何もせず `return`
+3. `running` なら `setInterval(() => setSeconds((s) => s + 1), 1000)` を始め、後片付けで `clearInterval`。依存配列は `[running]`（更新関数なので `seconds` は要らない）
+4. 「開始」「停止」のボタンは `setRunning(!running)`、文字は `running ? '停止' : '開始'`
+5. 「リセット」は `setRunning(false)` と `setSeconds(0)`
+
+ヒント3（骨組み）:
+
+```tsx
+export function Stopwatch(): ReactNode {
+  const [seconds, setSeconds] = useState(0);
+  const [running, setRunning] = useState(false);
+
+  useEffect(() => {
+    if (!running) return;
+    const id = setInterval(() => /* ? */, 1000);
+    return () => clearInterval(id);
+  }, [running]);
+
+  return (
+    <section>
+      <p>経過: {seconds} 秒</p>
+      <button type="button" onClick={() => setRunning(!running)}>{/* ? */}</button>
+      <button type="button" onClick={() => { /* ? */ }}>リセット</button>
+    </section>
+  );
+}
+```
 
 ### 問題6 localStorage に保存される state
 
@@ -90,7 +263,53 @@
 - 値が変わったら、`localStorage.setItem(key, JSON.stringify(値))` で保存します。
 - 変える関数には、値も、更新関数（`(prev) => prev + 1`）も渡せます。
 
-ヒント: `useState(() => …)` のように関数を渡すと、最初の描画のときだけ呼ばれます（本文2.3節）。毎回 `localStorage` を読まずに済みます。
+| `localStorage` の `'count'` | `useLocalStorage('count', 0)` の最初の値 | `set(5)` の後の `localStorage` |
+| --- | --- | --- |
+| 無い | `0` | `'5'` |
+| `'7'` | `7` | `'5'` |
+| `'{壊れた'`（JSON でない） | `0` | `'5'` |
+
+- 戻り値の型は `[T, (next: T | ((prev: T) => T)) => void]` です（書いてあります）。`useState` の `set…` は、値も更新関数も受け取れるので、そのまま返せます。
+- JSON として読めないときは、`JSON.parse` が `SyntaxError` を投げます。`try` / `catch` で受けて `initial` にします。
+- 書く前は、5個のテストがすべて失敗します。
+
+```sh
+$ npx vitest run useLocalStorage.test.tsx
+      Tests  5 passed (5)
+```
+
+ヒント1（使うもの）: 本文2.3節の `useState(() => …)`、3.1節の `useEffect`、7節のカスタムフック、`localStorage.getItem`・`setItem`、`JSON.parse`・`JSON.stringify`、`try` / `catch`。
+
+ヒント2（手順）:
+
+1. 読む関数 `read(key, initial)` を、フックの外に書く: `getItem(key)` が `null` なら `initial`、そうでなければ `JSON.parse`。投げたら `initial`
+2. `const [value, setValue] = useState<T>(() => read(key, initial))`
+3. `useEffect(() => { localStorage.setItem(key, JSON.stringify(value)); }, [key, value])`
+4. `[value, setValue]` を返す
+
+ヒント3（骨組み）:
+
+```ts
+function read<T>(key: string, initial: T): T {
+  const text = localStorage.getItem(key);
+  if (text === null) return initial;
+  try {
+    return JSON.parse(text) as T;
+  } catch {
+    return /* ? */;
+  }
+}
+
+export function useLocalStorage<T>(key: string, initial: T): [T, (next: T | ((prev: T) => T)) => void] {
+  const [value, setValue] = useState<T>(() => /* ? */);
+  useEffect(() => {
+    /* ? */
+  }, [key, value]);
+  return [value, setValue];
+}
+```
+
+`JSON.parse` の戻り値は `any` なので、ここだけは `as T` で「この形のはず」と書きます（自分で書いた値を自分で読むので、Zod で確かめるほどではない、という判断です）。
 
 ### 問題7 `useReducer` でタスクと絞り込み
 
@@ -109,6 +328,68 @@
 - `initialState` は、タスク無し・`filter: 'all'` です。
 - `TaskApp`: 「題名」という名前の入力欄と「追加」ボタンのフォーム、「すべて」「未完了」「完了」の3つの絞り込みボタン（選ばれているものに `aria-pressed="true"`）、`<label><input type="checkbox" />題名</label>` の一覧、「完了を消す」ボタンを出します。送ったら入力欄を空にします。
 
+`reducer` の例（`state` は `{ tasks: [{ id: 1, title: 'A', done: true }, { id: 3, title: 'B', done: false }], filter: 'all' }`）:
+
+| action | 戻り値 |
+| --- | --- |
+| `{ type: 'added', title: '  C ' }` | `tasks` の後ろに `{ id: 4, title: 'C', done: false }` |
+| `{ type: 'added', title: '   ' }` | 受け取った `state` そのもの（`toBe` で同じ） |
+| `{ type: 'renamed', id: 3, title: ' D ' }` | id 3 の題名が `'D'` |
+| `{ type: 'cleared-done' }` | `tasks` は B だけ |
+| `{ type: 'filter-changed', filter: 'done' }` | `filter` が `'done'`、`tasks` は同じ配列 |
+
+絞り込みの値と文: `'all'` → すべて、`'active'` → 未完了（`done` でない）、`'done'` → 完了。
+
+2つの段階に分けて確かめられます。書く前は、6個のテストがすべて失敗します。
+
+| 段階 | 書くもの | 確かめるコマンド | 通る数 |
+| --- | --- | --- | --- |
+| 7-1 | `initialState`・`reducer` | `npx vitest run TaskApp.test.tsx -t 'reducer'` | 5 |
+| 7-2 | `TaskApp` | `npx vitest run TaskApp.test.tsx -t 'TaskApp'` | 1 |
+
+ヒント1（使うもの）: 本文8節の `tasksReducer` と `Board`（`useReducer`・`dispatch`）、第36章 2節の判別できるユニオンと `switch`、第41章の練習問題3（`aria-pressed` のボタン）。
+
+ヒント2（手順）:
+
+1. 7-1: `reducer` を `switch (action.type)` で6つに分ける。どれも `{ ...state, tasks: 新しい配列 }` か `{ ...state, filter }` を返す
+2. `added`・`renamed` は、まず `action.title.trim()` が空なら `return state`
+3. 7-2: `const [state, dispatch] = useReducer(reducer, initialState)` と、入力欄の `useState('')`
+4. 見せるタスクは、描画の中で `state.filter` から `filter` で計算する（state にしない）
+5. 絞り込みのボタンは `{ all: 'すべて', active: '未完了', done: '完了' }` の表から `map` で作る
+
+ヒント3（骨組み）:
+
+```tsx
+export const initialState: State = { tasks: [], filter: 'all' };
+
+export function reducer(state: State, action: Action): State {
+  switch (action.type) {
+    case 'added': {
+      const title = action.title.trim();
+      if (title === '') return state;
+      const id = Math.max(0, ...state.tasks.map((t) => t.id)) + 1;
+      return { ...state, tasks: [...state.tasks, { id, title, done: false }] };
+    }
+    case 'toggled':
+      return { ...state, tasks: /* ? */ };
+    case 'renamed': { /* ? */ }
+    case 'deleted':
+      return /* ? */;
+    case 'cleared-done':
+      return /* ? */;
+    case 'filter-changed':
+      return { ...state, filter: action.filter };
+  }
+}
+
+export function TaskApp(): ReactNode {
+  const [state, dispatch] = useReducer(reducer, initialState);
+  const [title, setTitle] = useState('');
+  const shown = state.tasks.filter((t) => /* ? filter に合うか */);
+  /* ? フォーム・3つのボタン・一覧・「完了を消す」 */
+}
+```
+
 ---
 
 ## 発展
@@ -124,4 +405,71 @@
   - 入力欄で Escape を押すと、検索の文字を消します。
   - 入力欄の外で `/` を押すと、検索欄にフォーカスを移し、ブラウザの元の動き（`/` で始まるページ内検索など）を止めます（`preventDefault`）。入力欄の中の `/` は、ふつうに文字として入れます。画面から消えたら、`/` を見張るのをやめます。
 
-ヒント: `/` は `window` の `keydown` を `useEffect` で見張ります（本文3.3節）。フォーカスを移す先は `useRef`（本文5.1節）で指します。入力欄の中かどうかは、`e.target instanceof HTMLInputElement` で調べられます。
+`useDebounce(value, 300)` の動き:
+
+| 時刻 | `value` | 戻り値 |
+| --- | --- | --- |
+| 0 ms | `''` | `''` |
+| 0 ms | `'m'` に変わる | `''`（まだ） |
+| 200 ms | `'mi'` に変わる | `''`（数え直し） |
+| 499 ms | `'mi'` | `''` |
+| 500 ms | `'mi'` | `'mi'`（`'mi'` になってから 300 ms たった） |
+
+`TaskSearch` の例（`tasks` は `Milk`・`milk tea`・`本`）: 最初は `3 件`。`' MI '` と打って 300 ms たつと `2 件`（`Milk` と `milk tea`）。Escape で `3 件` に戻ります。
+
+2つの段階に分けて確かめられます。書く前は、6個のテストがすべて失敗します。
+
+| 段階 | 書くもの | 確かめるコマンド | 通る数 |
+| --- | --- | --- | --- |
+| 8-1 | `useDebounce` | `npx vitest run TaskSearch.test.tsx -t 'useDebounce'` | 1 |
+| 8-2 | `TaskSearch` | `npx vitest run TaskSearch.test.tsx -t 'TaskSearch'` | 5 |
+
+ヒント1（使うもの）: 本文3.2節の後片付け、5.1節の `useRef` とキーボードの表（`onKeyDown`・`window.addEventListener('keydown', …)`・`instanceof`・`preventDefault`・`toLowerCase`・`includes`）。
+
+ヒント2（手順）:
+
+1. 8-1: `useDebounce` は、`useState(value)` で「待った後の値」を持ち、`useEffect` で `setTimeout(() => set(value), ms)`、後片付けで `clearTimeout`。依存配列は `[value, ms]`（変わるたびに、前のタイマーが止まって数え直しになる）
+2. 8-2: `query` を state に持ち、`const debounced = useDebounce(query, 300)`
+3. `debounced.trim().toLowerCase()` を含む題名だけ `filter` する（描画の中で計算）
+4. 入力欄の `onKeyDown` で、`e.key === 'Escape'` なら `setQuery('')`
+5. `useEffect` で `window` に `keydown` を付ける。`e.key !== '/'` か、`e.target` が入力欄なら何もしない。そうでなければ `e.preventDefault()` と `inputRef.current?.focus()`。後片付けで外す。依存配列は `[]`
+
+ヒント3（骨組み）:
+
+```tsx
+export function useDebounce<T>(value: T, ms: number): T {
+  const [debounced, setDebounced] = useState(value);
+  useEffect(() => {
+    const id = setTimeout(() => /* ? */, ms);
+    return () => /* ? */;
+  }, [value, ms]);
+  return debounced;
+}
+
+export function TaskSearch({ tasks }: { tasks: Task[] }): ReactNode {
+  const [query, setQuery] = useState('');
+  const debounced = useDebounce(query, 300);
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    function onKeyDown(e: KeyboardEvent) {
+      if (e.key !== '/') return;
+      if (e.target instanceof HTMLInputElement) return;
+      /* ? */
+    }
+    window.addEventListener('keydown', onKeyDown);
+    return () => /* ? */;
+  }, []);
+
+  const q = debounced.trim().toLowerCase();
+  const found = tasks.filter((t) => /* ? */);
+  return (
+    <section>
+      <input ref={inputRef} aria-label="検索" value={query} onChange={(e) => setQuery(e.target.value)} onKeyDown={/* ? */} />
+      <p>{found.length} 件</p>
+      <ul>{found.map((t) => <li key={t.id}>{t.title}</li>)}</ul>
+    </section>
+  );
+}
+```
+

@@ -278,6 +278,23 @@ export function TaskCard({ task, onToggle, onDelete }: Props) {
 
 `TaskCard` の `[styles.card, done && styles.done].filter(Boolean).join(' ')` は、「`done` のときだけ `styles.done` も付ける」書き方です。条件が増えると読みにくくなるので、関数にしておくと便利です（練習問題1の `classNames`）。
 
+`done` が `false` のとき、`done && styles.done` は `false` になります（`&&` は、左が偽ならそれを返す）。`filter(Boolean)` で偽の値を除いてから `join` するので、余分な空白が入りません。練習問題1で使う書き方を、`node -p` で確かめておきます。
+
+| 書き方 | 何をするか | 例 → 結果 |
+| --- | --- | --- |
+| `arr.filter(Boolean)` | 偽の値（`false`・`null`・`undefined`・`''`・`0`）を除く | `['card', false && 'done'].filter(Boolean)` → `['card']` |
+| `arr.join(' ')` | 空白でつないで1つの文字にする | `['card', 'done'].join(' ')` → `'card done'` |
+| `str.split(/\s+/)` | 1つ以上の空白で分ける（第3部 第11章 10節） | `' a  b'.split(/\s+/)` → `['', 'a', 'b']`（先頭の空白の前に、空の文字ができる） |
+| `Object.entries(obj)` | `[キー, 値]` の組の配列にする | `Object.entries({ urgent: true, selected: false })` → `[['urgent', true], ['selected', false]]` |
+| `[...new Set(arr)]` | 重なりを消す（最初に出た順に残る。第3部 第11章 7.4節） | `[...new Set(['a', 'b', 'a'])]` → `['a', 'b']` |
+
+```sh
+$ node -p "' a  b'.split(/\s+/)"
+[ '', 'a', 'b' ]
+```
+
+**なぜ**: `split` は、区切りの前と後ろを切り分けます。先頭が空白だと、その前の「何も無い部分」も1つの要素になるので、`filter((x) => x !== '')` で除きます。
+
 JSX の `style={{ … }}` に、オブジェクトで CSS を直接書くこともできます（第41章）。値が計算で決まるもの（幅のパーセントなど）には便利ですが、`:hover` や `@media` が書けず、テーマとも合わせにくいので、ふだんはクラスを使います。
 
 ---
@@ -351,6 +368,37 @@ export function ThemePicker() {
 
 - `<html>` の属性は React の外なので、`useEffect` で合わせます（第42章 3節）。`root.dataset.theme = 'dark'` は `<html data-theme="dark">` にすることです。
 - 「OS に合わせる」のときは、属性を消して、CSS の `prefers-color-scheme` に任せます（JavaScript で OS の設定を読むこともできます。練習問題7）。
+
+### 3.1 手を動かす: JavaScript で OS の設定を読む
+
+CSS の `@media` と同じ条件を、JavaScript でも調べられます。http://localhost:5173/ を開き、DevTools の Console で打ちます。
+
+```js
+> const mql = matchMedia('(prefers-color-scheme: dark)')
+> mql.matches
+false
+> mql.addEventListener('change', (e) => console.log('暗い色:', e.matches))
+```
+
+次に、DevTools の `⌘ + Shift + P` で「Rendering」を開き、**Emulate CSS media feature prefers-color-scheme** を `prefers-color-scheme: dark` にします。Console に次の行が出ます（`light` に戻すと `暗い色: false`）。
+
+```
+暗い色: true
+```
+
+**なぜこの出力になるか**:
+
+- `mql.matches` は、打った時点で条件に合っているかです。OS（ここでは DevTools のまね）が明るい色なので `false` です。
+- `change` のイベントは、条件に合う・合わないが変わったときに来ます。`e.matches` は、変わった後の値です。
+
+| 書き方 | 何をするか | 戻り値 |
+| --- | --- | --- |
+| `window.matchMedia(条件)` | CSS の `@media` の条件を調べる入れ物を作る（`window.` は省ける） | `MediaQueryList` |
+| `mql.matches` | 今、条件に合っているか | `true` か `false` |
+| `mql.addEventListener('change', fn)` | 合う・合わないが変わったら `fn(e)` を呼ぶ。`e.matches` が新しい値 | なし |
+| `mql.removeEventListener('change', fn)` | 見張るのをやめる（同じ `fn` を渡す。`useEffect` の後片付けで使う） | なし |
+
+Chromium で確かめました。React の部品で使うときは、`useState` の最初の値を `matchMedia(…).matches` にし、`useEffect` で `change` を見張ります（第42章 3節の「React の外と合わせる」。練習問題7）。
 
 ---
 
@@ -453,6 +501,16 @@ ARIA（`role` や `aria-` で始まる属性）は、HTML の要素では表せ�
 | 一覧の中のボタン | 「削除」が5つ並ぶと区別できないので、何の削除かを名前に入れる |
 | 意味のある画像 | `<img alt="説明">`。飾りの画像は `alt=""` |
 | `<nav>` が2つ以上ある | `aria-label="メニュー"` のように名前で区別する |
+| 押すたびに「入」「切」が変わるボタン | `aria-pressed="true"`（押されている）・`"false"`（押されていない）。「切り替えボタン、オン」のように状態も読まれる |
+| マウスを乗せたときに名前を見せる | `title="「牛乳を買う」を削除"`。小さな吹き出しで出る。名前は `aria-label` で付け、`title` だけに頼らない（タッチやキーボードでは出ない） |
+
+JSX で属性の値が `undefined` なら、React はその属性を出しません。`aria-pressed={pressed}` と書けば、`pressed` を渡さなかったときは属性が付かず、`false` を渡したときは `aria-pressed="false"` になります（React の `renderToStaticMarkup` で確かめた）。
+
+| JSX | 出る HTML |
+| --- | --- |
+| `<button aria-pressed={undefined}>` | `<button>` |
+| `<button aria-pressed={false}>` | `<button aria-pressed="false">` |
+| `<button aria-pressed={true}>` | `<button aria-pressed="true">` |
 
 ### 5.4 フォーカスを見えるようにする
 
@@ -539,6 +597,20 @@ export function NewTaskForm({ onAdd }: { onAdd: (title: string) => void }) {
 - `aria-describedby` に、説明（「100 文字まで」）と間違いの文の id を空白で区切って入れると、入力欄に来たとき、名前の後に読み上げられます。
 - `aria-invalid="true"` は、「この値は間違っている」の印です（第43章 5節）。
 - 間違いがあったら、その入力欄にフォーカスを戻します。どこを直せばよいかが、すぐ分かります。
+
+http://localhost:5173/ で、何も打たずに「追加」を押し、DevTools の Elements で入力欄を選んで **Accessibility** タブを見ます（Chromium で確かめた値）。
+
+| 項目 | 押す前 | 空で「追加」を押した後 |
+| --- | --- | --- |
+| Name（名前） | `題名` | `題名` |
+| Description（説明） | `100 文字まで` | `100 文字まで 題名を入れてください` |
+| Invalid | `false` | `true` |
+
+**なぜこの出力になるか**:
+
+- 名前は、`htmlFor` でつないだ `<label>` の文字です。
+- 説明は、`aria-describedby` に並べた id の要素の文字を、**並べた順に**空白でつないだものです。`hintId errorId` の順なので、「100 文字まで」が先です。
+- `aria-invalid={error !== ''}` は、間違いが無いときも `"false"` を出します（上の表のとおり、`false` は文字になる）。練習問題3では、間違いが無いときは `undefined` にして、属性ごと付けない形にします。
 
 ---
 
@@ -641,6 +713,8 @@ export function App() {
 
 知らせる場所（`<p role="status">`）は、最初から空で置いておき、中の文だけを変えます。知らせたいときに場所ごと作ると、読み上げられないことがあるからです。
 
+**なぜ**: スクリーンリーダーは、ページを開いたときにある `role="status"` を覚えておき、**その中の文が変わったとき**に読みます。`{message && <p role="status">…</p>}` のように、知らせるときに場所ごと作ると、「新しい場所ができた」だけで、中の文の変化としては扱われないことがあります。
+
 ```sh
 $ npx vite
 ```
@@ -700,6 +774,19 @@ HTML の `<dialog>` を `showModal()` で開くと、ブラウザが次のこと
 
 開け閉めはブラウザ（React の外）の働きなので、`useEffect` で `title`（開くか）と合わせています。
 
+| 書き方 | 何をするか |
+| --- | --- |
+| `dialog.showModal()` | モーダル（外を inert にする形）で開く |
+| `dialog.close()` | 閉じる。閉じた後に `close` のイベントが起きる |
+| `dialog.open` | 開いていれば `true` |
+| `onCancel={(e) => …}` | Esc で閉じようとしたとき（閉じる**前**）に呼ばれる。`e.preventDefault()` で、閉じるのを止められる |
+| `onClose={…}` | 閉じた**後**に呼ばれる（Esc でも `close()` でも） |
+| `document.activeElement` | 今フォーカスのある要素（どこにも無ければ `<body>`） |
+| `el.focus()` | その要素にフォーカスを移す |
+| `x instanceof HTMLElement` | `x` が HTML の要素か。`document.activeElement` の型は `Element \| null` で `focus()` があるとは限らないので、確かめてから呼ぶ（練習問題6） |
+
+**なぜ Esc で閉じても、state が合うか**: Esc → `cancel`（止めていないので閉じる）→ `close` → `onClose` → `setDeleting(null)` → `open` が `false` → `useEffect` が動くが、`dialog.open` はもう `false` なので何もしない、の順に進むからです。練習問題6では、`cancel` で `preventDefault()` し、閉じるのも親の `open` に任せる形にします（開け閉めを決める場所が1つになる）。
+
 削除が終わると、押した削除ボタンごと消えるので、フォーカスは行き場を失います。こういうときは、一覧の見出しなど、近くの要素にフォーカスを移すと親切です（成果物では、そうします）。
 
 ---
@@ -707,6 +794,32 @@ HTML の `<dialog>` を `showModal()` で開くと、ブラウザが次のこと
 ## 9. キーボードで動かせる部品
 
 タブ・メニュー・ツリーのような部品には、キーボードでの動かし方の決まりがあります（W3C の **WAI-ARIA Authoring Practices Guide**、APG）。たとえば「タブ」は、Tab キーで並び全体に1回だけ止まり、並びの中は矢印キーで移ります。決まりどおりに作ると、どのサイトでも同じ操作で使えます。練習問題8で、タブを作ります。
+
+タブで使う役割と属性:
+
+| 書き方 | 意味 |
+| --- | --- |
+| `role="tablist"`（`aria-label` で名前） | タブの並び |
+| `role="tab"` | 1つのタブ（`<button>` に付ける） |
+| `role="tabpanel"` | タブで見せる中身 |
+| `aria-selected="true"` | 選ばれているタブ（ほかは `"false"`） |
+| `aria-controls="パネルの id"` | このタブが見せるパネル |
+| `aria-labelledby="タブの id"` | パネルの名前を、タブの文字にする |
+| `tabIndex={0}` | Tab キーで止まる（ふつうの順番に入る） |
+| `tabIndex={-1}` | Tab キーでは止まらないが、`el.focus()` では移せる |
+| `hidden` | 見せない（読み上げもしない。5.5節） |
+
+選ばれたタブだけを `tabIndex={0}`、ほかを `-1` にし、矢印キーで `0` の位置を動かす書き方を **roving tabindex**（動き回る tabindex）と呼びます。Tab キーは並び全体で1回だけ止まり、次の Tab はパネルへ進みます。
+
+キーボードと要素の覚え方:
+
+| 書き方 | 何をするか |
+| --- | --- |
+| `onKeyDown={(e) => …}` | キーが押されたとき。親（`tablist`）に付ければ、中のどのタブで押しても来る |
+| `e.key` | 押されたキーの名前。`'ArrowRight'`・`'ArrowLeft'`・`'Home'`・`'End'`・`'Tab'`・`'Enter'`・`' '`（Space） |
+| `e.preventDefault()` | ブラウザのいつもの動き（矢印キー・Home・End でページがスクロールする）を止める |
+| `const refs = useRef<(HTMLButtonElement \| null)[]>([])` | 要素の配列を覚えておく入れ物（第42章 5節の `useRef`） |
+| `ref={(el) => { refs.current[i] = el; }}` | 関数の ref。要素ができたとき `el` に要素、消えるとき `null` で呼ばれる。波かっこで包んで何も返さない（React 19 は、返した関数を後片付けとして使う） |
 
 自分で作る前に、HTML の要素（`<button>`・`<select>`・`<details>`・`<dialog>`）で済まないかを考えます。決まりを全部守って作るのは、思ったより大変だからです。
 
