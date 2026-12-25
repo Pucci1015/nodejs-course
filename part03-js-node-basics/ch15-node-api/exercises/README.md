@@ -794,9 +794,9 @@ export async function summarizeLogFile(file, { top = 3 } = {}) {
 | 名前 | 種類 | 何をするか | export |
 | --- | --- | --- | --- |
 | `createLimiter(limit)` | 関数 | 同時に動かす数を `limit` 個までにする関数を作る（第12章の `mapLimit` の考え方）。フォルダをたどるときの `stat` と `readdir` に使う | しない |
-| `dirSize(root, { concurrency = 16 } = {})` | 関数 | フォルダの中を全部たどって、合計の大きさを返す | する |
+| `dirSize(root, { concurrency = 16 } = {})` | 関数 | フォルダの中を全部たどって、合計の大きさと、読めなかった場所（`errors`）を返す | する |
 | `walk(dir)` | 関数 | `dirSize` の中で、1つのフォルダを読んで、中のフォルダには自分自身を呼ぶ関数 | しない（関数の中に書く） |
-| `formatBytes(bytes)` | 関数 | バイト数を `1.5 MB` のような読みやすい文字にする | する |
+| `formatBytes(bytes)` | 関数 | バイト数を `1.5 MiB` のような読みやすい文字にする | する |
 
 「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
 
