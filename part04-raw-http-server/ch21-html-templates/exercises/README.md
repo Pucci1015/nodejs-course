@@ -383,7 +383,7 @@ export function pagination({ page, pages, baseUrl, query = {} }) {
 
 **目的**: Jinja2 のごく一部（値・フィルタ・if・for）を、小さなテンプレートエンジンとして作ります。テンプレートの文字が「トークン → 木 → 文字」の順に処理されることを確かめます。
 
-**作るもの**: template.mjs（`TemplateError` と `tokenize` は完成しているので、そのまま使う） に、次の7個を書きます。
+**作るもの**: [template.mjs](template.mjs)（`TemplateError` と `tokenize` は完成しているので、そのまま使う）に、次の7個を書きます。
 
 | 名前 | 種類 | 何をするか | export |
 | --- | --- | --- | --- |

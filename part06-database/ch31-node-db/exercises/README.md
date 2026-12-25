@@ -373,7 +373,7 @@ export function completeMany(db, ids, now) {
 
 **目的**: データベースの制約のエラーを、どの制約で断られたかで分かる文とステータスにします。
 
-**作るもの**: db-problem.mjs（`sqlite-errors.mjs` は完成しているので変えない） に、次の1つを書きます。
+**作るもの**: [db-problem.mjs](db-problem.mjs)（`sqlite-errors.mjs` は完成しているので変えない）に、次の1つを書きます。
 
 | 名前 | 種類 | 何をするか | export |
 | --- | --- | --- | --- |

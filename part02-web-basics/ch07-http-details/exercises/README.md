@@ -88,7 +88,7 @@
 
 **目的**: Cookie を2つ使い、消すこともできるサーバにします。Cookie の付け方・消し方（`Max-Age=0`）を確かめます。
 
-**作るもの**: `~/dev/ch07/cookie-server-v2.mjs`（本文の `cookie-server.mjs` のコピーを広げる） に、次の1つを書きます。
+**作るもの**: `~/dev/ch07/cookie-server-v2.mjs`（本文の `cookie-server.mjs` のコピーを広げる）に、次の1つを書きます。
 
 | 名前 | 種類 | 何をするか | export |
 | --- | --- | --- | --- |
@@ -621,7 +621,7 @@ export function chooseEncoding(acceptEncoding, available = ['br', 'gzip']) {
 
 **目的**: `Set-Cookie` の値を、属性の付け忘れや使えない文字の混入が無いように組み立てる関数を作ります。第4部 第22章のセッションで使います。
 
-**作るもの**: [問題7の cookie.mjs](問題7の cookie.mjs) に、次の2個を書きます。
+**作るもの**: 問題7の cookie.mjs に、次の2個を書きます。
 
 | 名前 | 種類 | 何をするか | export |
 | --- | --- | --- | --- |

@@ -340,7 +340,7 @@ export function loadConfig(env = process.env) {
 
 **目的**: タスクの決まり（題名の重複・締め切り・同時に進める数）を、HTTP を知らないサービスの層に書きます。ルートやデータベースを取り替えても、決まりはそのまま使えます。
 
-**作るもの**: task-service.mjs（`memory-task-repo.mjs`・`errors.mjs` は完成しているので変えない） に、次の7個を書きます。
+**作るもの**: [task-service.mjs](task-service.mjs)（`memory-task-repo.mjs`・`errors.mjs` は完成しているので変えない）に、次の7個を書きます。
 
 | 名前 | 種類 | 何をするか | export |
 | --- | --- | --- | --- |

@@ -239,7 +239,7 @@ $ node cycle-cjs/main.cjs
 
 **目的**: npm のパッケージ（iconv-lite）を入れて使い、Shift_JIS と UTF-8 の CSV を変換する CLI を作ります。
 
-**作るもの**: `packages/convert.mjs`（新しく作る CLI） に、次の4個を書きます。
+**作るもの**: `packages/convert.mjs`（新しく作る CLI）に、次の4個を書きます。
 
 | 名前 | 種類 | 何をするか | export |
 | --- | --- | --- | --- |

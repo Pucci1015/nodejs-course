@@ -28,6 +28,14 @@
 
 ### 問題1 値の種類で絞り込む
 
+**目的**: いくつもの型のどれかを受け取る値を、`typeof`・`instanceof`・`Array.isArray` で絞り込んでから使います。
+
+**作るもの**: [describe.ts](describe.ts) に、次の1つを書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `describe(value: string \| number \| boolean \| string[] \| Date \| null \| undefined): string` | 関数 | 値の種類に合わせた説明の文字を返す | する |
+
 [describe.ts](describe.ts) の `describe(value)` を書いてください（本文1節）。引数の型は書いてあります。
 
 | value | 戻り値の例 |
@@ -70,6 +78,15 @@ export function describe(value: string | number | boolean | string[] | Date | nu
 ```
 
 ### 問題2 タスクのイベント
+
+**目的**: 判別できるユニオン（`type` の項目で種類が分かる型）で、イベントの種類ごとの処理を、漏れなく書きます。
+
+**作るもの**: [events.ts](events.ts)（`TaskEvent` の型と `assertNever` はひな形にある）に、次の2個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `eventText(e: TaskEvent): string` | 関数 | イベントの説明の文字を返す | する |
+| `applyEvent(tasks: Task[], e: TaskEvent): Task[]` | 関数 | イベントを当てた、新しいタスクの配列を返す（元は変えない） | する |
 
 [events.ts](events.ts) の2つの関数を書いてください（本文2節）。`TaskEvent` の型と `assertNever` は書いてあります。
 
@@ -126,6 +143,18 @@ export function applyEvent(tasks: Task[], e: TaskEvent): Task[] {
 ```
 
 ### 問題3 ジェネリクスの関数
+
+**目的**: ジェネリクスで、どんな型の配列にも使える関数を、型を自分で書いて作ります。
+
+**作るもの**: [generics.ts](generics.ts) に、次の5個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `last<T>(items: T[]): T \| undefined` | 関数 | 最後の要素を返す（無ければ `undefined`） | する |
+| `pluck<T, K extends keyof T>(items: T[], key: K): T[K][]` | 関数 | 各要素の `key` の値の配列を返す | する |
+| `groupBy<T>(items: T[], keyOf: (item: T) => string): Map<string, T[]>` | 関数 | `keyOf` の結果ごとにまとめた Map を返す | する |
+| `indexBy<T, K extends keyof T>(items: T[], key: K): Map<T[K], T>` | 関数 | `key` の値から要素を引ける Map を返す | する |
+| `chunk<T>(items: T[], size: number): T[][]` | 関数 | `size` 個ずつに分けた配列を返す（`size` が正の整数でなければ `RangeError`） | する |
 
 [generics.ts](generics.ts) に、5つの関数を書いてください（本文4節）。**引数と戻り値の型も自分で書きます**。どんな型の配列にも使えるように、ジェネリクスにします。
 
@@ -187,6 +216,10 @@ export function indexBy<T, K extends keyof T>(items: T[], key: K): Map<T[K], T> 
 
 ### 問題4 推論された型を予想する（調べる問題）
 
+**目的**: `tsc` が推論する型を、エディタで見る前に予想します。
+
+**作るもの**: 問いの答え（予想と、確かめた結果）
+
 [predict.ts](predict.ts) を読んで、答えてください。
 
 1. 変数 a〜h の型を、**予想して**書いてください（例: `string[]`、`'todo' | null`）。
@@ -206,6 +239,20 @@ export function indexBy<T, K extends keyof T>(items: T[], key: K): Map<T[K], T> 
 ## 応用
 
 ### 問題5 Task から型を作る
+
+**目的**: ユーティリティ型（`Omit`・`Partial`・`Pick`・`Record`）で、`Task` から新しい型を作ります。型を書き写さずに、元の型から作ると、`Task` が変わったときに一緒に変わります。
+
+**作るもの**: [task-types.ts](task-types.ts) に、次の7個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `type NewTask` | 型 | サーバが付ける4つの項目を除いた、作るときの入力の型 | する |
+| `type TaskPatch` | 型 | 変えられる4つの項目を、どれも省略できるようにした型 | する |
+| `type TaskSummary` | 型 | `id`・`title`・`status` だけの型 | する |
+| `type StatusCounts` | 型 | 状態ごとの数の型 | する |
+| `applyPatch(task: Task, patch: TaskPatch, now: string): Task` | 関数 | `patch` を当てて、`updatedAt` を変えた新しいタスクを返す | する |
+| `toSummary(task: Task): TaskSummary` | 関数 | タスクから `TaskSummary` を作る（ほかの項目は付けない） | する |
+| `countStatuses(tasks: Task[]): StatusCounts` | 関数 | 状態ごとの数を返す | する |
 
 [task-types.ts](task-types.ts) に、`Task` から4つの型を作り、3つの関数を書いてください（本文5節）。
 
@@ -260,6 +307,17 @@ export function applyPatch(task: Task, patch: TaskPatch, now: string): Task {
 ```
 
 ### 問題6 型ガード
+
+**目的**: `unknown` の値を確かめて型を決める「型ガード」を作ります。外から来た JSON を、確かめてから使う形です（第38章で Zod にします）。
+
+**作るもの**: [guards.ts](guards.ts) に、次の4個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `isStatus(value: unknown): value is Status` | 関数 | 値が `Status` のどれかかを返す（`value is Status`） | する |
+| `isTask(value: unknown): value is Task` | 関数 | 値が `Task` の形かを、項目ごとに確かめて返す | する |
+| `assertTask(value: unknown): asserts value is Task` | 関数 | `Task` の形でなければ `TypeError` を投げる（`asserts value is Task`） | する |
+| `parseTasks(json: string): Task[]` | 関数 | JSON の文字を読み、タスクの配列として確かめて返す（違えば `TypeError`） | する |
 
 [guards.ts](guards.ts) の4つの関数を書いてください（本文3節）。型は書いてあります。
 
@@ -318,6 +376,20 @@ export function isTask(value: unknown): value is Task {
 ```
 
 ### 問題7 Result 型
+
+**目的**: 失敗を `throw` ではなく、戻り値の Result 型（`{ ok: true, value }` か `{ ok: false, error }`）で返します。
+
+**作るもの**: [result.ts](result.ts) に、次の7個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `type Result` | 型 | 成功か失敗かを表す型 | する |
+| `ok<T>(value: T): { ok: true; value: T }` | 関数 | 成功の Result を作る | する |
+| `err<E>(error: E): { ok: false; error: E }` | 関数 | 失敗の Result を作る | する |
+| `parseLimit(text: string \| undefined): Result<number>` | 関数 | `limit` を確かめる（無ければ 20、1〜100 の整数でなければ失敗） | する |
+| `parseDueDate(text: string): Result<string>` | 関数 | `YYYY-MM-DD` の形で、本当にある日かを確かめる | する |
+| `parseNewTask(input: { title?: string; dueDate?: string }): Result<{ title: string; dueDate: string \| null }, string[]>` | 関数 | 題名と締め切りを確かめ、間違いを全部集めた失敗か、成功を返す | する |
+| `unwrapOr<T, E>(result: Result<T, E>, fallback: T): T` | 関数 | 成功なら値を、失敗なら `fallback` を返す | する |
 
 [result.ts](result.ts) に、Result 型と6つの関数を書いてください（本文6節）。**`throw` は使いません**。
 
@@ -399,6 +471,16 @@ export function parseNewTask(input: { title?: string; dueDate?: string }): Resul
 ## 発展
 
 ### 問題8 型の付いたイベントエミッタ
+
+**目的**: イベントの名前と、渡す値の型を結び付けたエミッタを作ります。名前を打ち間違えたり、違う値を渡したりすると、`tsc` が教えてくれます。
+
+**作るもの**: [emitter.ts](emitter.ts) に、次の3個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `type Listener` | 型 | 値を1つ受け取る、聞き手の関数の型 | する |
+| `type Emitter` | 型 | `on`・`off`・`emit` などのメソッドを持つエミッタの型 | する |
+| `createEmitter<Events>(): Emitter<Events>` | 関数 | エミッタを作って返す | する |
 
 第3部 第13章の `EventEmitter` は、イベントの名前も渡す値も、型が決まっていませんでした。[emitter.ts](emitter.ts) に、**イベントの名前と、渡す値の型を結び付けた**エミッタを書いてください。
 

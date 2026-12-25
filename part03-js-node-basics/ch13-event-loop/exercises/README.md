@@ -102,7 +102,7 @@ export async function sumSquaresAsync(n, chunk = 100_000) {
 
 **目的**: 重い計算を Worker（別のスレッド）に任せ、結果を Promise で受け取る関数を作ります。問題8のサーバで使います。
 
-**作るもの**: worker-count.mjs（`count-worker.mjs` は完成しているので変えない） に、次の1つを書きます。
+**作るもの**: [worker-count.mjs](worker-count.mjs)（`count-worker.mjs` は完成しているので変えない）に、次の1つを書きます。
 
 | 名前 | 種類 | 何をするか | export |
 | --- | --- | --- | --- |
@@ -429,7 +429,7 @@ $ UV_THREADPOOL_SIZE=8 node pool-starve.mjs 4
 
 **目的**: 重い計算でほかのリクエストに応えられなくなるサーバを、計算を Worker に移して直します。問題2の関数を使います。
 
-**作るもの**: 直した [report-server.mjs](report-server.mjs) と、新しく作る `report-worker.mjs`（Worker の中で動くファイル。範囲を受け取り、`primes.mjs` の `countPrimes` で数えて送り返す） に、次の1つを書きます。
+**作るもの**: 直した [report-server.mjs](report-server.mjs) と、新しく作る `report-worker.mjs`（Worker の中で動くファイル。範囲を受け取り、`primes.mjs` の `countPrimes` で数えて送り返す）に、次の1つを書きます。
 
 | 名前 | 種類 | 何をするか | export |
 | --- | --- | --- | --- |

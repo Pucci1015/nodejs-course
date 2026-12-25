@@ -58,7 +58,7 @@ $ curl -s -H 'Content-Type: ?' -d '{"a":1}' http://127.0.0.1:8081/j
 
 **目的**: `node:net` で書いた HTTP のサーバに、パスを足します。HTTP は「決まった形の文字」を返すだけだと、手で確かめます。
 
-**作るもの**: `~/dev/ch06/my-http-server-v2.mjs`（本文の `my-http-server.mjs` のコピーを広げる） に、次の1つを書きます。
+**作るもの**: `~/dev/ch06/my-http-server-v2.mjs`（本文の `my-http-server.mjs` のコピーを広げる）に、次の1つを書きます。
 
 | 名前 | 種類 | 何をするか | export |
 | --- | --- | --- | --- |

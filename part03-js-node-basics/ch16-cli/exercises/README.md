@@ -795,7 +795,7 @@ export function loadConfig({ flags = {}, env = process.env, home = os.homedir(),
 
 **目的**: 端末では動くのに、パイプの途中（`| head` など）で壊れる CLI を直します。`process.exit()` と EPIPE の落とし穴を確かめます。
 
-**作るもの**: 直した `grep.mjs`（`buggy-grep.mjs` のコピーを直す） に、次の1つを書きます。
+**作るもの**: 直した `grep.mjs`（`buggy-grep.mjs` のコピーを直す）に、次の1つを書きます。
 
 | 名前 | 種類 | 何をするか | export |
 | --- | --- | --- | --- |

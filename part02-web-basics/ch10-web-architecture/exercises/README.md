@@ -24,7 +24,7 @@
 
 **目的**: MPA（フォームを送るたびにページを作り直す形）のメモに、削除を足します。フォームの送信と 303 のリダイレクトの流れを、自分で広げられるようにします。
 
-**作るもの**: `~/dev/ch10/mini-mpa-v2.mjs`（本文の `mini-mpa.mjs` のコピーを広げる） に、次の3個を書きます。
+**作るもの**: `~/dev/ch10/mini-mpa-v2.mjs`（本文の `mini-mpa.mjs` のコピーを広げる）に、次の3個を書きます。
 
 | 名前 | 種類 | 何をするか | export |
 | --- | --- | --- | --- |
@@ -147,7 +147,7 @@ if (text === null || ?) {
 
 **目的**: SPA（ページはそのままで、`fetch` で API を呼ぶ形）のメモに、削除を足します。MPA と同じ機能を、画面の側の JavaScript と JSON の API で書きます。
 
-**作るもの**: `~/dev/ch10/mini-spa-v2.mjs`（本文の `mini-spa.mjs` のコピーを広げる） に、次の2個を書きます。
+**作るもの**: `~/dev/ch10/mini-spa-v2.mjs`（本文の `mini-spa.mjs` のコピーを広げる）に、次の2個を書きます。
 
 | 名前 | 種類 | 何をするか | export |
 | --- | --- | --- | --- |
@@ -402,7 +402,7 @@ WARNING: This is a development server. Do not use it in a production deployment.
 
 **目的**: 送り直されても二重に保存されないように、POST に冪等キー（`Idempotency-Key`）を付けて、同じキーには前の結果を返します。第5部・第6部の冪等キーの元になります。
 
-**作るもの**: `~/dev/ch10/idempotent-api.mjs`（`slow-api.mjs` のコピーを直す） に、次の2個を書きます。
+**作るもの**: `~/dev/ch10/idempotent-api.mjs`（`slow-api.mjs` のコピーを直す）に、次の2個を書きます。
 
 | 名前 | 種類 | 何をするか | export |
 | --- | --- | --- | --- |

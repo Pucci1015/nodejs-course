@@ -393,7 +393,7 @@ export async function fastReport(db) {
 
 **目的**: キーセットのページ分け・`version` を確かめる完了・制約のエラーを読む題名の変更を、Drizzle で書きます。
 
-**作るもの**: task-actions.mjs（`pg-errors.mjs` は完成しているので変えない） に、次の3個を書きます。
+**作るもの**: [task-actions.mjs](task-actions.mjs)（`pg-errors.mjs` は完成しているので変えない）に、次の3個を書きます。
 
 | 名前 | 種類 | 何をするか | export |
 | --- | --- | --- | --- |

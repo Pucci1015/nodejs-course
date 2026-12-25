@@ -299,7 +299,7 @@ export function sameSite(a, b) {
 
 **目的**: 別のオリジンの画面から使われるタスクの API を、CORS（プリフライトを含む）に対応させます。
 
-**作るもの**: `~/dev/ch09/cors-api-server.mjs`（`api-server.mjs` のコピーを直す） に、次の3個を書きます。
+**作るもの**: `~/dev/ch09/cors-api-server.mjs`（`api-server.mjs` のコピーを直す）に、次の3個を書きます。
 
 | 名前 | 種類 | 何をするか | export |
 | --- | --- | --- | --- |

@@ -230,7 +230,7 @@ export function errorHandler(err, req, res, next) {
 
 **目的**: タスクの REST API を Express で書きます。入力の確かめとエラーの JSON をそろえる形は、第25章と成果物で育てていきます。
 
-**作るもの**: tasks-app.mjs（`tasks-store.mjs` は完成しているので変えない） に、次の6個を書きます。
+**作るもの**: [tasks-app.mjs](tasks-app.mjs)（`tasks-store.mjs` は完成しているので変えない）に、次の6個を書きます。
 
 | 名前 | 種類 | 何をするか | export |
 | --- | --- | --- | --- |
