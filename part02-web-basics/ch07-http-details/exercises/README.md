@@ -26,6 +26,10 @@
 
 ### 問題1 文字化けから原因を推理する
 
+**目的**: 文字化けした文字から、「何の文字コードで書いて、何として読んだか」を推理します。文字化けの原因を自分で調べられるようになります。
+
+**作るもの**: 3つの文字化けの原因（書いた文字コードと、読んだ文字コード）
+
 次の3つは、どれも「ありがとう」が文字化けしたものです。それぞれ「**何の文字コードで書いたバイト列を、何の文字コードとして読んだ**」のかを、本文2.2節の例を手がかりに推理してください。推理してから `node samples/mojibake-demo.mjs ありがとう` で確かめます。
 
 - (a) `縺ゅｊ縺後→縺�`
@@ -45,6 +49,10 @@
 - (a) `?` で書いたバイト列を、`?` として読んだ
 
 ### 問題2 meta と JSON の文字コード
+
+**目的**: HTML の `<meta charset>` と JSON の `Content-Type` で、ブラウザが文字コードをどう決めるかを確かめます。
+
+**作るもの**: `~/dev/ch07/charset-server-v2.mjs`（本文の `charset-server.mjs` のコピーを広げる）
 
 本文2.3節の `charset-server.mjs` をコピーして `charset-server-v2.mjs` を作り、次のパスを足してください。
 
@@ -77,6 +85,16 @@
 ```
 
 ### 問題3 Cookie を2つ使い、消せるようにする
+
+**目的**: Cookie を2つ使い、消すこともできるサーバにします。Cookie の付け方・消し方（`Max-Age=0`）を確かめます。
+
+**作るもの**: `~/dev/ch07/cookie-server-v2.mjs`（本文の `cookie-server.mjs` のコピーを広げる） に、次の1つを書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `parseCookies(header)` | 関数 | 本文の `cookie-server.mjs` にある関数。そのまま使う | しない |
+
+「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
 
 本文3.2節の `cookie-server.mjs` をコピーして `cookie-server-v2.mjs` を作り、次のようにしてください。
 
@@ -124,6 +142,10 @@ res.end(text);
 
 ### 問題4 リダイレクトを足す
 
+**目的**: 301・302・303・307・308 の使い分けを、自分のサーバで確かめます。
+
+**作るもの**: `~/dev/ch07/redirect-server-v2.mjs`（本文の `redirect-server.mjs` のコピーを広げる）
+
 本文4.1節の `redirect-server.mjs` をコピーして `redirect-server-v2.mjs` を作り、次の2つを足してください。
 
 | パス | ステータス | 移動先 |
@@ -165,6 +187,10 @@ $ curl -L -d 'text=a' http://127.0.0.1:8103/old-memo
 
 ### 問題5 Cache-Control を選ぶ
 
+**目的**: ファイルの種類ごとに、ふさわしい `Cache-Control` を選べるようにします。第12部の CDN の設計で、同じ表を使います。
+
+**作るもの**: それぞれの `Cache-Control` の値と、理由を1文
+
 次のものに付ける `Cache-Control` を、本文5.1節・5.4節の表から選び、理由を1文で書いてください。
 
 1. ビルドツールが出力した `/assets/app.3f9a1c7e.js`（中身が変わるとファイル名も変わる）
@@ -191,6 +217,10 @@ $ curl -L -d 'text=a' http://127.0.0.1:8103/old-memo
 ## 応用
 
 ### 問題6 静的ファイルのサーバに ETag を付ける
+
+**目的**: 静的ファイルのサーバに ETag を付け、変わっていなければ 304 で本文を送らないようにします。第4部 第19章で、部品として作り直します。
+
+**作るもの**: `~/dev/ch07/cached-static-server.mjs`（`static-server.mjs` のコピーを直す）
 
 [static-server.mjs](static-server.mjs) は、[public/](public/) のファイルを配信するだけのサーバで、キャッシュの仕組みを持っていません。`~/dev/ch07/cached-static-server.mjs` にコピーして、次を足してください。
 
@@ -241,6 +271,15 @@ res.writeHead(200, headers);
 ```
 
 ### 問題7 Cookie を読む関数をテストで確かめる
+
+**目的**: 本文の簡単な `parseCookies` を、引用符・同じ名前・壊れた値まで扱う関数にし、テストで確かめます。関数を作ってテストで確かめる、最初の問題です。
+
+**作るもの**: [cookie.mjs](cookie.mjs) に、次の2個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `parseCookie(header)` | 関数 | `Cookie` ヘッダの文字列を、名前と値のオブジェクトにする | する |
+| `serializeCookie()` | 関数 | 中身は空のまま書いておく（テストのファイルが読み込むため。問題12で書く） | する |
 
 本文3.2節の `parseCookies` は、とても簡単なものでした。きちんとした `parseCookie` 関数を作り、[cookie.test.mjs](cookie.test.mjs) のテストで確かめます。
 
@@ -312,6 +351,10 @@ export function serializeCookie() {}
 
 ### 問題8 Brotli にも対応する
 
+**目的**: `Accept-Encoding` を見て、gzip に加えて Brotli でも圧縮して返します。
+
+**作るもの**: `~/dev/ch07/gzip-server-v2.mjs`（本文の `gzip-server.mjs` のコピーを広げる）
+
 本文6.1節の `gzip-server.mjs` をコピーして `gzip-server-v2.mjs` を作り、`br`（Brotli）にも対応してください。
 
 - `Accept-Encoding` に `br` が含まれていれば `br`、そうでなく `gzip` が含まれていれば `gzip`、どちらも無ければ圧縮しない
@@ -357,6 +400,16 @@ if (encoding === 'br') {
 ```
 
 ### 問題9 言語を選んであいさつするサーバ
+
+**目的**: `Accept-Language` を見て、日本語か英語で返すサーバを書きます。ヘッダでの「中身の選び方」（コンテントネゴシエーション）を確かめます。
+
+**作るもの**: `~/dev/ch07/greet-server.mjs` に、次の1つを書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `chooseLanguage(header)` | 関数 | `'ja,en-US;q=0.9'` から `'ja'` か `'en'` を選ぶ（どちらも無ければ `'ja'`） | しない |
+
+「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
 
 `Accept-Language` を見て、日本語か英語であいさつするサーバ `greet-server.mjs` を作ってください（127.0.0.1 の 8106番）。
 
@@ -414,6 +467,16 @@ function chooseLanguage(header) {
 
 ### 問題10 ETag の比較の決まりをすべて守る
 
+**目的**: 問題6のサーバを、ETag の比べ方の決まり（複数の値・`W/`・`*`）をすべて守るように直します。
+
+**作るもの**: 問題6の `cached-static-server.mjs` を直したもの に、次の1つを書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `noneMatchHits(header, etag)` | 関数 | `If-None-Match`（例: `'"a", W/"b"'`）の中に、`etag` と一致するものがあるか | しない |
+
+「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
+
 問題6の `cached-static-server.mjs` を、`check-cache.sh` の18項目すべてが `[OK]` になるように直してください。足りないのは次の決まりです。
 
 - **弱い比較**: `W/"abc"` と `"abc"` は一致とみなす（先頭の `W/` を取り除いてから比べる）
@@ -457,6 +520,18 @@ if (inm !== undefined) {
 ```
 
 ### 問題11 q の値を見て圧縮方式を選ぶ
+
+**目的**: `q` の値（好みの強さ。`0` は「受け入れない」）まで見て、圧縮の方式を正しく選ぶ関数を作ります。
+
+**作るもの**: [negotiate.mjs](negotiate.mjs) に、次の3個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `parseAccept(header)` | 関数 | `'gzip;q=0.8, br'` を `{ gzip: 0.8, br: 1 }` にする（方式の名前は小文字にする） | しない |
+| `chooseEncoding(acceptEncoding, available = ['br', 'gzip'])` | 関数 | 使う方式を選ぶ。圧縮しないなら `'identity'`、どれも受け入れられないなら `null` | する |
+| `qOf(name)` | 関数 | ある方式の `q` を求める（書かれていなければ `*` の値、`identity` は断られない限り 0.001） | しない（関数の中に書く） |
+
+「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
 
 問題8は `includes` で調べるだけで、`q` の値を無視していました（`br;q=0` は「br は受け入れない」という意味なのに、br を選んでしまいます）。`Accept-Encoding` の決まりを守って選ぶ関数 `chooseEncoding` を、`~/dev/ch07/exercises/negotiate.mjs` に作ってください。
 
@@ -543,6 +618,17 @@ export function chooseEncoding(acceptEncoding, available = ['br', 'gzip']) {
 ```
 
 ### 問題12 Set-Cookie を組み立てる関数
+
+**目的**: `Set-Cookie` の値を、属性の付け忘れや使えない文字の混入が無いように組み立てる関数を作ります。第4部 第22章のセッションで使います。
+
+**作るもの**: [問題7の cookie.mjs](問題7の cookie.mjs) に、次の2個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `checkName(name)` | 関数 | Cookie の名前が空でないか・使えない文字が無いかを確かめ、だめなら `TypeError` を投げる | しない |
+| `serializeCookie(name, value, options = {})` | 関数 | 名前・値・属性から `Set-Cookie` の値の文字列を作る | する |
+
+「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
 
 問題7の `cookie.mjs` に、`Set-Cookie` の値を組み立てる関数 `serializeCookie` を足し、`cookie.test.mjs` のテスト18個すべてを通してください。
 

@@ -28,6 +28,17 @@
 
 ### 問題1 パスで返す文字を変える
 
+**目的**: URL のパスとクエリを見て返事を変える、いちばん小さなハンドラを書きます。第18章のルーティングは、この `if` の並びを表にしたものです。
+
+**作るもの**: [greeting.mjs](greeting.mjs) に、次の2個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `sendText(res, status, text)` | 関数 | ステータス・`Content-Type`・`Content-Length` を付けて文字を返す。3つの返事で同じ処理なのでまとめる | しない |
+| `handler(req, res)` | 関数 | パスを見て、上の表の返事を返すハンドラ（テストが使う） | する |
+
+「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
+
 [greeting.mjs](greeting.mjs) の `handler(req, res)` を、次のように返すハンドラにしてください。
 
 | パス | ステータス | 本文 |
@@ -80,6 +91,17 @@ export function handler(req, res) {
 ```
 
 ### 問題2 開かれた回数を JSON で返す
+
+**目的**: クロージャで「呼ぶたびに増える数」を持つハンドラを作ります。サーバが状態をメモリに持つ、いちばん簡単な形です（第5部でデータの層に育てます）。
+
+**作るもの**: [counter.mjs](counter.mjs) に、次の2個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `sendJson(res, status, value)` | 関数 | 値を JSON にして、`Content-Type`・`Content-Length` を付けて返す。3つの返事で同じ処理なのでまとめる | しない |
+| `createCounterHandler()` | 関数 | 数を1つ持つハンドラを作って返す（テストが使う） | する |
+
+「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
 
 [counter.mjs](counter.mjs) の `createCounterHandler()` を完成させてください。呼ぶと、次のように返すハンドラ（関数）を返します。
 
@@ -136,6 +158,14 @@ export function createCounterHandler() {
 
 ### 問題3 例外が起きても 500 を返す `safe`
 
+**目的**: ハンドラの中で例外が起きても、サーバを止めずに 500 を返す「包む関数」を作ります。問題5の `createApp` と、第5部の Express のエラー処理の考え方の元になります。
+
+**作るもの**: [safe.mjs](safe.mjs) に、次の1つを書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `safe(handler)` | 関数 | ハンドラを受け取り、例外を 500 にする新しいハンドラを返す（テストが使う） | する |
+
 [safe.mjs](safe.mjs) に、ハンドラを包む関数 `safe(handler)` を作ってください。`http.createServer(safe(handler))` のように使います。
 
 - ハンドラが成功すれば、何もしない（ハンドラの返事がそのまま届く）
@@ -183,6 +213,10 @@ export function safe(handler) {
 
 ### 問題4 10個のハンドラが何を返すか予想する（調べる問題）
 
+**目的**: `res` の書き方の違い（`writeHead`・`setHeader`・`end` の有無）で、届くバイト列がどう変わるかを、予想してから確かめます。コードは書きません。
+
+**作るもの**: 10個のハンドラそれぞれの予想（ステータス行とヘッダ・本文・プロセスが続くか）のメモ
+
 [predict-handlers.mjs](predict-handlers.mjs) に、少しずつ違う10個のハンドラがあります。それぞれについて、**実行する前に**次の3つを予想して書き出してください。
 
 - ステータス行とヘッダ（特に `Content-Length` か `Transfer-Encoding: chunked` か）
@@ -213,6 +247,17 @@ HTTP/1.1 200 OK
 ## 応用
 
 ### 問題5 ハンドラを包む `createApp`
+
+**目的**: 問題3の `safe` を広げて、どのハンドラにも共通の仕事（エラーを JSON の 500 にする・リクエスト ID・アクセスログ）をまとめる `createApp` を作ります。第18章からのアプリは、すべてこの上に作ります。
+
+**作るもの**: [app.mjs](app.mjs) に、次の2個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `sendError(res, status, message, requestId, headers = {})` | 関数 | エラーの JSON（`{ error, requestId }`）を返す。400 番台と 500 の両方で使うのでまとめる | しない |
+| `createApp(handler, { logger = console, now = () => performance.now() } = {})` | 関数 | ハンドラを包んで、`http.createServer` に渡せる関数を返す（テストが使う） | する |
+
+「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
 
 本文5節の「ハンドラを包む」処理を、どのサーバでも使える部品にします。[app.mjs](app.mjs) の `createApp(handler, { logger, now })` を完成させてください。返り値は `http.createServer` に渡す関数です。
 
@@ -294,6 +339,20 @@ export function createApp(handler, { logger = console, now = () => performance.n
 
 ### 問題6 返し方の部品
 
+**目的**: 返事の形（HTML・JSON・リダイレクト・204）ごとに、ヘッダの付け忘れが起きない小さな部品を作ります。第18〜22章のハンドラは、この部品で返事を書きます。
+
+**作るもの**: [send.mjs](send.mjs) に、次の5個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `send(res, status, type, body, headers = {})` | 関数 | ステータス・`Content-Type`・`Content-Length`・追加のヘッダを付けて本文を返す。4つの部品の共通の処理 | しない |
+| `sendHtml(res, status, html, headers)` | 関数 | HTML を返す | する |
+| `sendJson(res, status, value, headers)` | 関数 | 値を JSON にして返す | する |
+| `redirect(res, location, status = 302)` | 関数 | `Location` を付けてリダイレクトする | する |
+| `noContent(res, headers)` | 関数 | 本文の無い 204 を返す | する |
+
+「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
+
 本文6節の部品を [send.mjs](send.mjs) に作ります。第18章からは、この部品を使います。
 
 | 関数 | すること |
@@ -368,6 +427,10 @@ export function redirect(res, location, status = 302) {
 
 ### 問題7 動いているように見える伝言板のバグを直す
 
+**目的**: 「動いているように見える」伝言板のバグを、確認スクリプトの `[NG]` を手がかりに見つけて直します。
+
+**作るもの**: 直した [buggy-server.mjs](buggy-server.mjs)。模範解答は、直すときに補助の関数を2個足しています。名前を見ると直し方のヒントになってしまうので、一覧は模範解答で見てください。関数を足さずに直してもかまいません。
+
 [buggy-server.mjs](buggy-server.mjs) は、伝言を一覧・追加できる小さなサーバです。ブラウザで http://127.0.0.1:9177/ を開くと、一見ちゃんと動いています。でも、確認スクリプトを動かすと、12 個のうち 9 個が失敗します。
 
 ```sh
@@ -431,6 +494,16 @@ const server = http.createServer(async (req, res) => {
 ```
 
 ### 問題8 SIGTERM で安全に止まるサーバ
+
+**目的**: SIGTERM を受け取ったら、新しい接続を断り、処理中のリクエストを終えてから止まるサーバを作ります。第12部のデプロイで、入れ替えのときに客の通信を切らないための仕組みです。
+
+**作るもの**: [graceful-server.mjs](graceful-server.mjs) に、次の1つを書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `shutdown(signal)` | 関数 | シグナルを受け取ったときに呼ぶ。受け付けをやめ、終わるのを待ち、時間切れなら終了コード 1 で終わる | しない |
+
+「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
 
 [graceful-server.mjs](graceful-server.mjs) に、SIGTERM と SIGINT を受け取ったときの処理を書いてください。サーバには3つのパスがあります。
 
