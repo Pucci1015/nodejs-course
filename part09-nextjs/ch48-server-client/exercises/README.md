@@ -50,6 +50,14 @@ $ npx vitest run app.test.ts             # 問題5（API をポート 9526、Nex
 
 ### 問題1 押すと増えるボタン
 
+**目的**: `useState` を使う、いちばん小さな Client Component を作ります。`'use client'` の境界を確かめます。
+
+**作るもの**: `components/LikeButton.tsx` に、次の1つを書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `LikeButton()` | コンポーネント | 押すたびに「いいね N」の数が増えるボタン（1行目は `'use client'`） | する |
+
 `components/LikeButton.tsx` に、`LikeButton` という部品を書いてください（本文2節）。
 
 - 最初は「いいね 0」という文字のボタン（`<button type="button">`）で、押すたびに「いいね 1」「いいね 2」…と増えます。
@@ -93,6 +101,14 @@ export function LikeButton() {
 ```
 
 ### 問題2 今のページが分かるリンク
+
+**目的**: `usePathname()` で今のパスを読み、今のページのリンクに `aria-current` を付けます。
+
+**作るもの**: `components/NavLink.tsx` に、次の1つを書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `NavLink({ href, children })` | コンポーネント | `Link` で作るリンク（今のページなら `aria-current="page"`） | する |
 
 `components/NavLink.tsx` に、`NavLink` という部品を書いてください（本文6.1節）。`<NavLink href="/about">このアプリについて</NavLink>` のように使います。
 
@@ -147,6 +163,14 @@ export function NavLink({ href, children }: { href: string; children: ReactNode 
 
 ### 問題3 押すと答えが見える部品
 
+**目的**: Server Component から渡された `children` を、Client Component で開いたり閉じたりします。
+
+**作るもの**: `components/Spoiler.tsx` に、次の1つを書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `Spoiler({ children })` | コンポーネント | 「答えを見る」ボタンと、`children` を入れた `<div>`（`aria-expanded`・`aria-controls`・`hidden`） | する |
+
 `components/Spoiler.tsx` に、`Spoiler` という部品を書いてください（本文3.2節）。`<Spoiler><p>答えは 42</p></Spoiler>` のように使います。
 
 - 「答えを見る」という文字のボタンと、`children` を入れた `<div>` を出します。最初は `<div>` に `hidden` を付けて隠します。
@@ -195,11 +219,28 @@ export function Spoiler({ children }: { children: ReactNode }) {
 
 ### 問題4 予想して確かめる（調べる問題）
 
+**目的**: Server Component と Client Component の動きを、動かす前に予想します。
+
+**作るもの**: predict.md の予想と、確かめた結果
+
 [predict.md](predict.md) の問いに答えてください。
 
 ## 応用
 
 ### 問題5 2つの部分を別々に流すページ
+
+**目的**: ページの2つの部分を別々の `<Suspense>` に入れ、遅いほうを待たずに先に送ります。
+
+**作るもの**: `app/overview/page.tsx` に、次の4個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `metadata` | 定数 | ページの title（`'概要'`） | する |
+| `Doing()` | コンポーネント | 作業中のタスクを読んで `<ul>` で並べる部品（`async`。1つ目の `<Suspense>` の中に置く） | しない |
+| `TodoCount()` | コンポーネント | 未着手のタスクを読んで「未着手: N 件」を出す部品（`async`。2つ目の `<Suspense>` の中に置く） | しない |
+| `OverviewPage()` | コンポーネント | 見出しと、2つの `<Suspense>` を並べるページ | する（`export default`） |
+
+「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
 
 `/overview` のページ（`app/overview/page.tsx`）を作ってください（本文5.1・5.2節）。
 
@@ -265,6 +306,18 @@ export default function OverviewPage() {
 
 ### 問題6 状態を選んで URL を変える
 
+**目的**: `useSearchParams()` と `router.replace` で、選んだ状態を URL の `?status=` にします。
+
+**作るもの**: `components/StatusFilter.tsx` に、次の3個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `OPTIONS` | 定数 | 選択肢の `[値, 文字]` の配列（「すべて」は `''`） | しない |
+| `StatusFilter()` | コンポーネント | 「状態」の `<select>`（選ぶと URL を変える） | する |
+| `choose(status: string)` | 関数 | `StatusFilter` の中で、今の検索パラメータの `status` を変えて（`''` なら消して）`router.replace` を呼ぶ | しない（関数の中に書く） |
+
+「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
+
 `components/StatusFilter.tsx` に、`StatusFilter` という部品を書いてください（本文6.2節）。
 
 - 「状態」という文字の `<label>` の中に、`<select>` を置きます。選択肢は、順に「すべて」（値 `''`）・「未着手」（`todo`）・「作業中」（`doing`）・「完了」（`done`）です。
@@ -320,6 +373,14 @@ return (
 
 ### 問題7 Promise を use で待つ
 
+**目的**: Server Component から渡された Promise を、Client Component の中で `use` で待ちます。
+
+**作るもの**: `components/TaskTotal.tsx` に、次の1つを書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `TaskTotal({ total })` | コンポーネント | `use(total)` で待った数を「タスクの数: N」で出す | する |
+
 `components/TaskTotal.tsx` に、`TaskTotal` という部品を書いてください（本文5.3節）。
 
 - props の `total` は、数を返す Promise です。`use` で待って、`<p>タスクの数: 7</p>` の形で出します。
@@ -360,6 +421,18 @@ export function TaskTotal({ total }: { total: Promise<number> }) {
 ## 発展
 
 ### 問題8 API の知らせでページを読み直す
+
+**目的**: API の SSE の知らせを受けたら `router.refresh()` で、ページの Server Component を作り直してもらいます。
+
+**作るもの**: `components/LiveRefresh.tsx` に、次の3個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `TYPES` | 定数 | 受け取る知らせの種類（`task.created`・`task.updated`・`task.deleted`）の配列 | しない |
+| `LiveRefresh({ url })` | コンポーネント | 画面には何も出さず（`null`）、`useEffect` で `EventSource` につなぐ部品 | する |
+| `onChange()` | 関数 | `useEffect` の中で、知らせが来たら `router.refresh()` を呼ぶ（3つの種類に同じ関数を登録する） | しない（関数の中に書く） |
+
+「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
 
 `components/LiveRefresh.tsx` に、`LiveRefresh` という部品を書いてください（本文6.3節、第39章 7.1節の `EventSource`、第42章の `useEffect` の後片付け）。`<LiveRefresh url="http://localhost:9500/api/events" />` のように使います。
 

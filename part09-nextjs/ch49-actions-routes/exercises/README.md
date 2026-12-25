@@ -52,6 +52,14 @@ $ npx vitest run                             # 全部
 
 ### 問題1 いちばん小さな Route Handler
 
+**目的**: いちばん小さな Route Handler（`app/api/…/route.ts`）を作り、JSON を返します。
+
+**作るもの**: `app/api/hello/route.ts` に、次の1つを書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `GET(request: Request)` | 関数 | `?name=` があれば名前入りの、無ければ「こんにちは」の `{ message }` を JSON で返す | する |
+
 `GET /api/hello` で、JSON を返す入り口を作ってください（本文2.1・2.3節）。
 
 - `{ "message": "こんにちは" }` を返します。
@@ -92,6 +100,17 @@ export function GET(request: Request) {
 ```
 
 ### 問題2 JSON を確かめる Route Handler
+
+**目的**: 送られた JSON を Zod で確かめてから使う Route Handler を作ります。だめなら 400 の problem+json で断ります。
+
+**作るもの**: `app/api/sum/route.ts` に、次の2個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `InputSchema` | Zod のスキーマ | ボディの形（`numbers` は1〜100個の数の配列）の Zod のスキーマ | しない |
+| `POST(request: Request)` | 関数 | ボディを確かめて、合計の `{ sum }` を返す（`async`） | する |
+
+「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
 
 `POST /api/sum` で、送られた数の合計を返す入り口を作ってください（本文2.3節）。
 
@@ -144,6 +163,14 @@ export async function POST(request: Request) {
 
 ### 問題3 いちばん小さな Server Action
 
+**目的**: `useActionState` から呼ばれる形の、いちばん小さな Server Action を作ります。
+
+**作るもの**: `app/greet/actions.ts` に、次の1つを書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `greetAction(_prev: string, formData: FormData): Promise<string>` | 関数 | フォームの名前から挨拶の文を返す（1行目は `'use server'`） | する |
+
 `app/greet/actions.ts` に、`greetAction` を書いてください（本文3.1・3.2節）。`useActionState` から呼ぶ形（`(前の結果, FormData)`）で、挨拶の文を返します。
 
 - ファイルを Server Action のファイルにします（1行目）。
@@ -193,11 +220,27 @@ export async function greetAction(_prev: string, formData: FormData): Promise<st
 
 ### 問題4 予想して確かめる（調べる問題）
 
+**目的**: Route Handler と Server Action の動きを、動かす前に予想します。
+
+**作るもの**: predict.md の予想と、確かめた結果
+
 [predict.md](predict.md) の問いに答えてください。
 
 ## 応用
 
 ### 問題5 題名を変える Server Action
+
+**目的**: 題名を変える Server Action を作ります。`bind` で決めた値もブラウザから届くので、確かめてから API に頼みます。
+
+**作るもの**: `app/tasks/[id]/actions.ts`（`RenameState` の型はひな形にある）に、次の3個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `TitleSchema` | Zod のスキーマ | 題名の Zod のスキーマ（前後の空白を除いて1〜100文字。エラーの文も決める） | しない |
+| `isPositiveInt(n: number)` | 関数 | 正の整数かを返す（`id` と `version` の両方を確かめるのでまとめる） | しない |
+| `renameTaskAction` | 関数 | 確かめて `updateTask` を呼び、`RenameState`（エラーの文と題名）を返す（`async`） | する |
+
+「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
 
 `app/tasks/[id]/actions.ts` に、`renameTaskAction(id, version, 前の結果, FormData)` を書いてください（本文3.2〜3.4・4節）。ページでは、`renameTaskAction.bind(null, task.id, task.version)` として使う関数です。
 
@@ -271,6 +314,17 @@ export async function renameTaskAction(id: number, version: number, _prev: Renam
 
 ### 問題6 useActionState のフォーム
 
+**目的**: `useActionState` で Server Action の結果を持ち、`useFormStatus` で送っている間を出すフォームを作ります。
+
+**作るもの**: `components/RenameForm.tsx` に、次の2個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `SubmitButton()` | コンポーネント | `useFormStatus()` の `pending` で、送っている間は押せなくするボタン（`useFormStatus` は `<form>` の中の部品でしか使えないので、部品に分ける） | しない |
+| `RenameForm` | コンポーネント | 題名の入力欄・ボタン・エラーの文のフォーム | する |
+
+「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
+
 `components/RenameForm.tsx` に、`RenameForm` を書いてください（本文3.2節）。`<RenameForm title={task.title} action={renameTaskAction.bind(null, task.id, task.version)} />` のように使います。
 
 - 「題名」という名前（`<label>`）の、`name="title"` の入力欄を出します。最初は、props の `title` が入っています。
@@ -335,6 +389,17 @@ export function RenameForm({ title, action }: { title: string; action: (prev: Re
 
 ### 問題7 useOptimistic のチェックボックス
 
+**目的**: `useOptimistic` で、返事を待たずにチェックを変え、失敗したら元に戻るチェックボックスを作ります。
+
+**作るもの**: `components/DoneToggle.tsx` に、次の2個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `DoneToggle` | コンポーネント | 「完了」のチェックボックスと、エラーの文 | する |
+| `toggle(next: boolean)` | 関数 | `DoneToggle` の中で、`startTransition` の中でチェックを先に変えてから `action` を呼ぶ | しない（関数の中に書く） |
+
+「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
+
 `components/DoneToggle.tsx` に、`DoneToggle` を書いてください（本文3.4節）。`<DoneToggle done={task.status === 'done'} action={…} />` のように使います。
 
 - 「完了」という名前の（`<label>` で包んだ）チェックボックスを出します。props の `done` が `true` ならチェックを付けます。
@@ -398,6 +463,19 @@ export function DoneToggle({ done, action }: { done: boolean; action: (done: boo
 ## 発展
 
 ### 問題8 消す入り口と If-Match
+
+**目的**: タスクを読む・消す Route Handler を作ります。消すときは `If-Match` を確かめ、上書きの事故を防ぎます。
+
+**作るもの**: `app/api/tasks/[id]/route.ts` に、次の4個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `problem(status: number, title: string, detail?: string)` | 関数 | problem+json の `Response` を作る（何か所でも返すのでまとめる） | しない |
+| `toId(id: string)` | 関数 | URL の id が正の整数なら数を、そうでなければ `null` を返す（`GET` と `DELETE` で使う） | しない |
+| `GET` | 関数 | タスクを JSON で返す（無ければ 404） | する |
+| `DELETE` | 関数 | `If-Match` を確かめて `deleteTask` を呼び、204 を返す（428・400・API の 404・412 など） | する |
+
+「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
 
 `app/api/tasks/[id]/route.ts` に、`GET` と `DELETE` を書いてください（本文2.3・2.4節、第43章 6節の If-Match）。
 

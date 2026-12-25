@@ -531,11 +531,23 @@ async getTask(id: number): Promise<Task | null> {
 
 **目的**: 第37章の練習問題8の API を、Zod で書き直します。手で書いた確かめが、スキーマでどれだけ短くなるかを比べます。
 
-**作るもの**: [app.ts](app.ts)（`task-repo.ts`・`fake-repo.ts` は完成しているので変えない）に、次の10個を書きます。
+**作るもの**: [app.ts](app.ts)（`task-repo.ts`・`fake-repo.ts` は完成しているので変えない）に、次の22個を書きます。
 
 | 名前 | 種類 | 何をするか | export |
 | --- | --- | --- | --- |
 | `digits(min: number, max: number)` | 関数 | 数字だけの文字を、`min`〜`max` の数にするスキーマを作る（問題3と同じ） | しない |
+| `Status` | Zod のスキーマ | 状態（`todo`・`doing`・`done`）のスキーマ | しない |
+| `Title` | Zod のスキーマ | 題名のスキーマ（前後の空白を除いて1〜100文字） | しない |
+| `DueDate` | Zod のスキーマ | 締め切りのスキーマ（`YYYY-MM-DD` か `null`） | しない |
+| `ListQuery` | Zod のスキーマ | 一覧のクエリのスキーマ（下の表の `ListQuery`。`digits` を使う） | しない |
+| `NewTask` | Zod のスキーマ | 作るときのボディのスキーマ（下の表の `NewTask`） | しない |
+| `TaskPatch` | Zod のスキーマ | 変えるときのボディのスキーマ（下の表の `TaskPatch`。1つ以上の項目が要る） | しない |
+| `IdParam` | Zod のスキーマ | パスの id のスキーマ（文字を数にする） | しない |
+| `IfMatch` | Zod のスキーマ | `If-Match` のスキーマ（`"3"` を `3` にする） | しない |
+| `TaskOut` | Zod のスキーマ | 外に出すタスクのスキーマ（知らない項目は取り除く） | しない |
+| `type TaskOut` | 型 | `z.output<typeof TaskOut>` | しない |
+| `type FieldError` | 型 | problem+json の `errors[]` の1つ（`pointer` か `parameter` と `detail`） | しない |
+| `TITLES` | 定数 | 状態コードから problem+json の `title` を引く表 | しない |
 | `class HttpProblem` | クラス | problem+json で返すエラーのクラス | する |
 | `pointerOf(path: readonly PropertyKey[])` | 関数 | Zod の `path` を JSON Pointer にする（問題5の `toPointer` と同じ） | しない |
 | `parseBody<S extends z.ZodType>(schema: S, body: unknown): z.output<S>` | 関数 | ボディをスキーマで確かめる。だめなら 422（知らない項目は、その項目の場所を指す） | しない |
