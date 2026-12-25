@@ -1,7 +1,7 @@
 /* 教材の HTML 版で、どの章でも使う動き（html-assets/README.md）。
    章の html/chNN.js が、再生するターミナルの中身（sims）と用語（glossary）を渡して Course.init() を呼ぶ。
    ここにあるもの: コードの色付けとコピー / ターミナルの再生 / ステップで進む図 / 用語の説明 /
-   「やった」「できた」の印 / タブ・目次・並べて見る。
+   「やった」「できた」の印 / タブ・目次・並べて見る / 教材全体を探す（search-index.js）。
    file:// でも動くように、ES Modules ではなく普通の <script> で読み込む。 */
 (() => {
 'use strict';
@@ -286,7 +286,7 @@ function setupGlossary(list) {
   let openBtn = null, hideTimer = 0;
   const popHtml = (g, inView) => `<div><span class="g-term">${esc(g.term)}</span>${g.en ? `<span class="g-en">${esc(g.en)}</span>` : ''}</div>`
     + `<p>${g.short}</p>${g.more ? `<p class="more">${g.more}</p>` : ''}`
-    + `<div class="links">${g.ref ? `<a href="${g.ref}">くわしくは ${esc(g.refLabel || '本文')}</a>` : ''}${inView ? '' : `<a href="#g-${g.id}">用語集で見る</a>`}</div>`;
+    + `<div class="links">${g.ref ? `<a href="${g.ref}">くわしくは ${esc(g.refLabel || '本文')}</a>` : ''}${inView ? '' : `<a href="#g-${g.id}">用語集で見る</a>`}<a href="#" data-find="${esc(g.term)}">ほかの章でも探す</a></div>`;
   function place(btn) {
     const r = btn.getBoundingClientRect();
     pop.style.left = '0px'; pop.style.top = '0px';
@@ -380,6 +380,325 @@ function linkSectionRefs() {
     tpl.innerHTML = `本文 ${links.join(', ')}${esc(t.data.slice(m[0].length))}`;
     t.replaceWith(tpl.content);
   }
+}
+
+/* ------------------------------------------------------------ 教材全体を探す */
+// 索引は html-assets/search-index.js（gen/search.py が作る）。大きいので、初めて探すときに <script> で読む（file:// でも読める）。
+// 結果を選ぶと、そのページのその節へ移り、探した語に印（<mark class="find-hl">）を付ける。
+// 別のページへ移るときは、探した語を localStorage に置いて、移った先のページで印を付ける。
+const ASSETS = (() => {
+  const src = document.currentScript?.src || '';
+  return src ? src.replace(/[^/]*$/, '') : '';
+})();
+const SITE_ROOT = ASSETS ? new URL('../', ASSETS).href : '';
+const HL_KEY = 'nodejs-course-find-hl';
+let indexPromise = null;
+function loadIndex() {
+  if (window.COURSE_SEARCH) return Promise.resolve(window.COURSE_SEARCH);
+  if (!indexPromise) {
+    indexPromise = new Promise((resolve, reject) => {
+      const s = document.createElement('script');
+      s.src = `${ASSETS}search-index.js`;
+      s.onload = () => (window.COURSE_SEARCH ? resolve(window.COURSE_SEARCH) : reject(new Error('索引が空です')));
+      s.onerror = () => { indexPromise = null; reject(new Error('索引（html-assets/search-index.js）を読めませんでした')); };
+      document.head.append(s);
+    });
+  }
+  return indexPromise;
+}
+const fold = (s) => String(s).normalize('NFKC').toLowerCase();
+const reEsc = (s) => s.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&');
+let prepared = null;
+function prepare(data) {
+  if (prepared) return prepared;
+  const secs = data.secs.map(([p, id, title, text, kind, depth]) => ({ p, id, title, text, kind, depth, ft: fold(title), fx: fold(text) }));
+  const terms = data.terms.map(([p, term, en, match, short, ref, refLabel, main]) => ({ p, term, en, match, short, ref, refLabel, main, keys: [term, en, ...match].filter(Boolean).map(fold) }));
+  prepared = { pages: data.pages, secs, terms };
+  return prepared;
+}
+// 1つの語を、用語集で同じものを指す語に広げる（redirect → リダイレクト も探す）
+function alternatives(tok, terms) {
+  const alts = new Set([tok]);
+  for (const t of terms) if (t.keys.includes(tok)) for (const k of t.keys) if (k.length >= 2) alts.add(k);
+  return [...alts];
+}
+function search(db, q, { scope = 'all', here = -1 } = {}) {
+  const toks = fold(q).split(/[\s　]+/).filter(Boolean);
+  if (!toks.length) return { toks, groups: [], terms: [], secs: [] };
+  const groups = toks.map((t) => alternatives(t, db.terms));
+  const inScope = (p) => scope === 'all' || here < 0 || (scope === 'before' ? p <= here : p === here);
+  const termHits = db.terms.filter((t) => inScope(t.p) && groups.every((g) => g.some((a) => t.keys.some((k) => k.includes(a)))));
+  // 同じ名前の用語は、章の順に1つにまとめる（どの章で説明したかを並べる）
+  const byName = new Map();
+  for (const t of termHits) {
+    const k = `${fold(t.term)}|${fold(t.en)}`;
+    if (!byName.has(k)) byName.set(k, []);
+    byName.get(k).push(t);
+  }
+  const exact = (list) => list.some((t) => groups.length === 1 && groups[0].some((a) => t.keys.includes(a)));
+  const terms = [...byName.values()].sort((a, b) => Number(exact(b)) - Number(exact(a)) || a[0].p - b[0].p).slice(0, 12);
+  const secs = [];
+  for (const s of db.secs) {
+    if (!inScope(s.p)) continue;
+    let score = 0, ok = true;
+    for (const g of groups) {
+      let best = 0;
+      for (const a of g) {
+        let n = 0;
+        if (s.ft.includes(a)) n += 12;
+        let i = s.fx.indexOf(a), c = 0;
+        while (i >= 0 && c < 6) { c++; i = s.fx.indexOf(a, i + a.length); }
+        n += c;
+        if (n > best) best = n;
+      }
+      if (!best) { ok = false; break; }
+      score += best;
+    }
+    if (ok) secs.push({ s, score: score - (s.kind === 'e' ? 2 : 0) });
+  }
+  return { toks, groups, terms, secs };
+}
+function snippet(s, flat) {
+  const re = new RegExp(flat.map(reEsc).sort((a, b) => b.length - a.length).join('|'), 'gi');
+  const f = s.fx;
+  let at = -1;
+  for (const a of flat) { const i = f.indexOf(a); if (i >= 0 && (at < 0 || i < at)) at = i; }
+  // fold は NFKC なので、元の文字列と位置がずれることがある。だいたいの所から切り出す
+  const start = Math.max(0, at - 36);
+  let t = s.text.slice(start, start + 140);
+  if (start > 0) t = '…' + t;
+  if (start + 140 < s.text.length) t += '…';
+  const out = [];
+  let last = 0;
+  t.replace(re, (m, i) => { out.push(esc(t.slice(last, i)), `<mark>${esc(m)}</mark>`); last = i + m.length; return m; });
+  out.push(esc(t.slice(last)));
+  return out.join('');
+}
+function hrefOf(db, p, id) { return `${SITE_ROOT}${db.pages[p][0]}${id ? `#${id}` : ''}`; }
+function herePage(db) {
+  const here = decodeURIComponent(location.href.split('#')[0].split('?')[0]);
+  return db.pages.findIndex(([rel]) => here.endsWith(`/${rel}`) || here.endsWith(`/${rel.replace(/index\.html$/, '')}`));
+}
+// 印を付ける: 見出しの節（次の同じか上の深さの見出しまで）か、練習問題の .ex の中の文字
+function sectionNodes(el) {
+  if (!el) return [];
+  if (!/^H[23]$/.test(el.tagName)) return [el];
+  const stop = el.tagName === 'H2' ? /^H2$/ : /^H[23]$/;
+  const nodes = [el];
+  for (let n = el.nextElementSibling; n && !stop.test(n.tagName); n = n.nextElementSibling) nodes.push(n);
+  return nodes;
+}
+const HL_SKIP = new Set(['SCRIPT', 'STYLE', 'TEXTAREA', 'BUTTON', 'SELECT', 'INPUT', 'SVG']);
+function clearHighlights() {
+  for (const m of $$('mark.find-hl')) m.replaceWith(document.createTextNode(m.textContent));
+  document.body.normalize?.();
+}
+function highlight(el, words) {
+  clearHighlights();
+  const ws = [...new Set(words.filter((w) => w))].sort((a, b) => b.length - a.length);
+  if (!el || !ws.length) return null;
+  const re = new RegExp(ws.map(reEsc).join('|'), 'gi');
+  let first = null;
+  for (const root of sectionNodes(el)) {
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
+      acceptNode: (n) => (n.parentElement.closest('script,style,textarea,button,select,svg,.find') ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT),
+    });
+    const texts = [];
+    while (walker.nextNode()) texts.push(walker.currentNode);
+    for (const node of texts) {
+      const t = node.data.normalize('NFKC');
+      if (t.length !== node.data.length) continue; // 全角などで長さが変わる所は、印を付けない（位置がずれるため）
+      re.lastIndex = 0;
+      if (!re.test(t)) continue;
+      re.lastIndex = 0;
+      const frag = document.createDocumentFragment();
+      let last = 0;
+      for (const m of t.matchAll(re)) {
+        frag.append(node.data.slice(last, m.index));
+        const mark = document.createElement('mark');
+        mark.className = 'find-hl';
+        mark.textContent = node.data.slice(m.index, m.index + m[0].length);
+        frag.append(mark);
+        if (!first && !mark.closest?.('details:not([open])')) first = mark;
+        last = m.index + m[0].length;
+      }
+      frag.append(node.data.slice(last));
+      node.replaceWith(frag);
+      if (!first) first = $$('mark.find-hl').find((x) => !x.closest('details:not([open])')) || null;
+    }
+  }
+  return first;
+}
+function applyPendingHighlight() {
+  const hint = store.get(HL_KEY, null);
+  if (!hint || Date.now() - hint.t > 60000) return;
+  store.set(HL_KEY, null);
+  const id = decodeURIComponent(location.hash.slice(1));
+  if (id !== hint.id) return;
+  const el = document.getElementById(id);
+  const first = highlight(el, hint.words);
+  if (first) setTimeout(() => first.scrollIntoView({ block: 'center' }), 60);
+}
+
+// 探す画面（章のページでは <dialog>、教材の入り口では、ページの中にそのまま置く）
+function finderHtml(inline) {
+  return `<div class="find${inline ? ' inline' : ''}">
+<div class="find-head">
+  <input type="search" class="find-q" placeholder="語を入れる（例: リダイレクト、redirect、ETag、useEffect）" aria-label="教材全体で探す語" autocomplete="off">
+  ${inline ? '' : '<button type="button" class="btn find-close">閉じる</button>'}
+</div>
+<div class="find-opts">
+  ${inline ? '' : `<label>範囲 <select class="find-scope"><option value="all">教材全体</option><option value="before">この章まで（前の章を見返す）</option><option value="here">この章だけ</option></select></label>`}
+  <label>並べ方 <select class="find-sort"><option value="score">よく合う順</option><option value="order">章の順</option></select></label>
+  <span class="find-status" role="status"></span>
+</div>
+<div class="find-terms"></div>
+<ol class="find-results"></ol>
+<button type="button" class="btn find-more" hidden>さらに表示</button>
+<details class="find-help"><summary>探し方</summary><ul>
+<li>本文の見出しと文、練習問題の問題文、各章の用語集から探します。空白で区切ると、全部を含む節だけが出ます（例: <code>Cookie SameSite</code>）。</li>
+<li>用語集にある語は、日本語と英語のどちらで探しても同じものが出ます（<code>redirect</code> で「リダイレクト」も探す）。</li>
+<li>上の「用語」は、その語を<b>説明している節</b>です。同じ語が何章かで説明されているときは、章の順に並びます。</li>
+<li>結果を選ぶと、その節へ移り、探した語に色が付きます。キーボードなら <kbd>/</kbd> で開き、<kbd>↓</kbd> で結果に移れます。</li>
+</ul></details>
+</div>`;
+}
+function setupFinderUi(root, { inline = false, onGo = null } = {}) {
+  const q = $('.find-q', root), scopeSel = $('.find-scope', root), sortSel = $('.find-sort', root);
+  const status = $('.find-status', root), termsBox = $('.find-terms', root), list = $('.find-results', root), more = $('.find-more', root);
+  if (scopeSel) scopeSel.value = store.get('nodejs-course-find-scope', 'all');
+  sortSel.value = store.get('nodejs-course-find-sort', 'score');
+  let db = null, here = -1, shown = 30, lastRes = null, timer = 0;
+  const label = (p) => `${db.pages[p][3]}${db.pages[p][3] === '成果物' ? `（${db.pages[p][1].replace(/^(第\d+部).*/, '$1')}）` : ''}`;
+  function go(e, a) {
+    const words = (a.dataset.words || '').split('\u0001');
+    const p = Number(a.dataset.p), id = a.dataset.id;
+    store.set('nodejs-course-find-last', q.value);
+    if (p === here) {
+      e.preventDefault();
+      onGo?.();
+      if (location.hash !== `#${id}`) location.hash = id;
+      const el = document.getElementById(id);
+      setTimeout(() => { const first = highlight(el, words); (first || el)?.scrollIntoView({ block: first ? 'center' : 'start' }); }, 80);
+      return;
+    }
+    store.set(HL_KEY, { id, words, t: Date.now() });
+  }
+  function render() {
+    if (!db) return;
+    const res = lastRes;
+    const flat = res.groups.flat();
+    const wordsAttr = esc(flat.join('\u0001'));
+    if (!res.toks.length) { status.textContent = ''; termsBox.innerHTML = ''; list.innerHTML = ''; more.hidden = true; return; }
+    termsBox.innerHTML = res.terms.length ? `<h3>用語（説明している節）</h3><ul>${res.terms.map((g) => {
+      const t = g[0];
+      const link = (x) => `<a href="${esc(hrefOf(db, x.p, x.ref))}" data-p="${x.p}" data-id="${esc(x.ref)}" data-words="${wordsAttr}">${esc(label(x.p))}${x.refLabel ? ` ${esc(x.refLabel)}` : ''}</a>${x.p === here ? '<span class="find-here">この章</span>' : ''}`;
+      // 章によって説明が違う（同じ「リダイレクト」でも、第1章はシェル、第7章は HTTP）ときは、章ごとに説明を並べる
+      const same = g.every((x) => x.short === t.short);
+      const body = same
+        ? `<span class="find-short">${esc(t.short)}</span><span class="find-where">${g.map(link).join('、')}</span>`
+        : `<ul class="find-each">${g.map((x) => `<li>${link(x)}<span class="find-short">${esc(x.short)}</span></li>`).join('')}</ul>`;
+      return `<li><span class="find-term">${esc(t.term)}${t.en && fold(t.en) !== fold(t.term) ? `<span class="g-en">${esc(t.en)}</span>` : ''}</span>${body}</li>`;
+    }).join('')}</ul>` : '';
+    const secs = [...res.secs].sort(sortSel.value === 'order' ? (a, b) => a.s.p - b.s.p : (a, b) => b.score - a.score || a.s.p - b.s.p);
+    status.textContent = secs.length ? `節 ${secs.length} か所${res.groups.some((g) => g.length > 1) ? `（${res.groups.filter((g) => g.length > 1).map((g) => g.join(' / ')).join('、')} も探しました）` : ''}` : '見つかりませんでした。別の言い方（日本語・英語）でも探してみてください。';
+    list.innerHTML = secs.slice(0, shown).map(({ s }) => {
+      const page = db.pages[s.p];
+      const kind = s.kind === 'e' ? '<span class="find-kind">練習問題</span>' : '';
+      return `<li><a href="${esc(hrefOf(db, s.p, s.id))}" data-p="${s.p}" data-id="${esc(s.id)}" data-words="${wordsAttr}">`
+        + `<span class="find-where-line">${esc(page[2])}${s.p === here ? '<span class="find-here">この章</span>' : ''}</span>`
+        + `<span class="find-title">${kind}${esc(s.title || '（見出しなし）')}</span>`
+        + `<span class="find-snip">${snippet(s, flat)}</span></a></li>`;
+    }).join('');
+    more.hidden = secs.length <= shown;
+  }
+  function run() {
+    if (!db) return;
+    shown = 30;
+    lastRes = search(db, q.value, { scope: scopeSel?.value || 'all', here });
+    render();
+  }
+  const ready = loadIndex().then((data) => { db = prepare(data); here = herePage(db); if (here < 0 && scopeSel) scopeSel.disabled = true; run(); return db; })
+    .catch((err) => { status.textContent = err.message; });
+  status.textContent = '索引を読んでいます…';
+  q.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(run, 120); });
+  q.addEventListener('keydown', (e) => { if (e.key === 'ArrowDown') { const a = $('a', termsBox) || $('a', list); if (a) { e.preventDefault(); a.focus(); } } });
+  root.addEventListener('keydown', (e) => {
+    if (!['ArrowDown', 'ArrowUp'].includes(e.key) || !e.target.matches('.find-terms a, .find-results a')) return;
+    const all = $$('.find-terms a, .find-results a', root);
+    const i = all.indexOf(e.target);
+    const n = all[i + (e.key === 'ArrowDown' ? 1 : -1)];
+    e.preventDefault();
+    (n || q).focus();
+  });
+  scopeSel?.addEventListener('change', () => { store.set('nodejs-course-find-scope', scopeSel.value); run(); });
+  sortSel.addEventListener('change', () => { store.set('nodejs-course-find-sort', sortSel.value); render(); });
+  more.addEventListener('click', () => { shown += 50; render(); });
+  root.addEventListener('click', (e) => { const a = e.target.closest('a[data-p]'); if (a) go(e, a); });
+  return { q, ready, set(v) { q.value = v; run(); } };
+}
+function setupFinder() {
+  const row = $('.title-row');
+  if (!row || !ASSETS) return;
+  // 上の帯に「教材全体を探す」と、教材の入り口（目次）へのリンク
+  const open = document.createElement('button');
+  open.type = 'button';
+  open.className = 'btn find-open';
+  open.innerHTML = '教材全体を探す <kbd>/</kbd>';
+  open.title = '前の章で学んだことを、教材全体から探します（キーボードの / でも開けます）';
+  row.append(open);
+  const crumb = $('.crumb');
+  if (crumb && !$('a.home-link', crumb)) crumb.insertAdjacentHTML('afterbegin', `<a class="home-link" href="${esc(SITE_ROOT)}index.html">教材の目次</a> ／ `);
+  const dlg = document.createElement('dialog');
+  dlg.className = 'find-dialog';
+  dlg.setAttribute('aria-label', '教材全体を探す');
+  dlg.innerHTML = finderHtml(false);
+  document.body.append(dlg);
+  let ui = null;
+  function show(prefill) {
+    if (!ui) ui = setupFinderUi(dlg, { onGo: () => dlg.close() });
+    if (!dlg.open) dlg.showModal();
+    const sel = String(getSelection?.() || '').trim();
+    const v = prefill ?? (sel && sel.length <= 40 && !sel.includes('\n') ? sel : null);
+    if (v) ui.set(v);
+    else if (!ui.q.value) ui.set(store.get('nodejs-course-find-last', ''));
+    ui.q.focus();
+    ui.q.select();
+  }
+  open.addEventListener('click', () => show());
+  $('.find-close', dlg).addEventListener('click', () => dlg.close());
+  dlg.addEventListener('click', (e) => { if (e.target === dlg) dlg.close(); });
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== '/' || e.metaKey || e.ctrlKey || e.altKey || dlg.open) return;
+    if (e.target.closest('input, textarea, select, [contenteditable=""], [contenteditable="true"], .repl-lab, .runner')) return;
+    e.preventDefault();
+    show();
+  });
+  // 用語の説明の「教材全体で探す」
+  document.addEventListener('click', (e) => {
+    const a = e.target.closest('[data-find]');
+    if (!a) return;
+    e.preventDefault();
+    show(a.dataset.find);
+  });
+  applyPendingHighlight();
+}
+
+/* ------------------------------------------------------------ 教材の入り口（ルートの index.html） */
+function home() {
+  const box = $('#home-find');
+  const listBox = $('#home-list');
+  if (box) { box.innerHTML = finderHtml(true); setupFinderUi(box, {}).q.focus(); }
+  loadIndex().then((data) => {
+    if (!listBox) return;
+    const parts = [];
+    for (const [rel, part, title] of data.pages) {
+      let g = parts.at(-1);
+      if (!g || g.part !== part) { g = { part, rel: rel.split('/')[0], items: [] }; parts.push(g); }
+      g.items.push([rel, title]);
+    }
+    listBox.innerHTML = parts.map((g) => `<section class="home-part"><h2>${esc(g.part)}</h2><ol>${g.items.map(([rel, title]) => `<li><a href="${esc(rel)}">${esc(title)}</a></li>`).join('')}</ol></section>`).join('');
+  }).catch((err) => { if (listBox) listBox.textContent = err.message; });
 }
 
 /* ------------------------------------------------------------ 章の初期化 */
@@ -534,6 +853,7 @@ function init({ key, sims = {}, glossary = [], labels = {} }) {
   wide.addEventListener('change', layout);
   addEventListener('hashchange', route);
   route();
+  setupFinder();
 
   // 目次の「今読んでいる所」
   const obs = new IntersectionObserver((entries) => {
@@ -554,5 +874,5 @@ function init({ key, sims = {}, glossary = [], labels = {} }) {
   }
 }
 
-window.Course = { $, $$, wait, esc, store, reduceMotion, init, hlJs };
+window.Course = { $, $$, wait, esc, store, reduceMotion, init, hlJs, home, loadIndex };
 })();

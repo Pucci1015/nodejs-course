@@ -17,6 +17,8 @@ $ python3 build.py --all           # hand/ にあるものを全部
 
 Markdown・コード・`hand/` のどれかを直したら、その章を作り直します。HTML を手で直さないでください（次に作り直したときに消えます）。
 
+`build.py` は、最後に `search.py` を呼んで、教材全体を探す索引 `html-assets/search-index.js` も作り直します（全部の章の `html/index.html` と、手で書いた第5章も読む。`--no-index` で飛ばせる。`python3 search.py` だけでも作れる）。
+
 ## 新しい章を足す
 
 1. `hand/<key>/` を作る（`key` は `ch23` のような章の番号。成果物は `taskapi5` のような短い名前）。
@@ -50,7 +52,7 @@ Markdown・コード・`hand/` のどれかを直したら、その章を作り�
 
 ## gen.py がすること
 
-- 本文: 節の見出しに id（`s2`・`s2-1`）を付け、目次を作る。`$` で始まるコマンドと出力のブロックは「ターミナル」の再生（▶ 動かす）にし、中身を `chNN.js` の `AUTO_SIMS` に入れる。`式 // → 結果` の並びは「予想してから押す」の表にする
+- 本文: 節の見出しに id（`s2`・`s2-1`）を付け、目次を作る。「`### N.M 手を動かす: …`」「`## N. 手を動かす: …`」の見出しと「`**手を動かす**: …`」の段落には、「手を動かす」の印と「やった」のチェックボックスを付ける（見出しの印の名前は節の id、段落は `try-` の付く id。同じ節の段落は `-t2` から数える）。`$` で始まるコマンドと出力のブロックは「ターミナル」の再生（▶ 動かす）にし、中身を `chNN.js` の `AUTO_SIMS` に入れる。`式 // → 結果` の並びは「予想してから押す」の表にする
 - 練習問題: 問題ごとに区切り、`solutions/README.md` の同じ番号の解答と、表に書かれた解答のファイルを `<details>` で問題の下に入れる。解答のファイルの表は「`| 2 | [a.mjs](a.mjs) |`」（番号が先）と「`| [a.mjs](a.mjs) | 2・3 |`」（ファイルが先。第2部）の両方を読む
 - サンプル: `samples/`・`exercises/` のファイルを全部（成果物は `solutions/`）。`node_modules`・`dist` などは出さない。画像は `<img>`
 - コードの色付けは、拡張子と Markdown のコードブロックの言語で決める（`.mjs`・`.ts`・`.tsx` は JavaScript の色、`.sql` は SQL、ほかはシェルの形）
@@ -73,6 +75,7 @@ $ python3 check/glossary-hits.py ch39 ch40   # 用語集の「探す文字」が
 | ファイル | 中身 |
 | --- | --- |
 | `md.py` | 小さな Markdown の読み手（表・リスト・引用・コードブロック） |
+| `search.py` | 教材全体を探す索引 `html-assets/search-index.js` を、できあがった HTML から作る（`build.py` が最後に呼ぶ） |
 | `readme_tpl.md`・`readme_project_tpl.md` | 章と成果物の `html/README.md` のひな形 |
 | `mkrunners.py` | `hand/<key>/runners.txt` から `figs.tpl.html` と `conf.json`（`scripts`・`embed`）を作る |
 | `terms.py` | 用語の下調べ。`python3 terms.py <章のフォルダ> --all` で、節の一覧と、用語らしい語（カタカナ・略語）が最初に出る所を出す（これまでの章の用語集にある語は出さない）。説明なしで出てくる語を探して、Markdown を直すのに使う |
