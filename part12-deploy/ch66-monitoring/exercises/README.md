@@ -30,6 +30,15 @@
 
 ### 問題1 パーセンタイルとまとめ
 
+**目的**: 応答の時間のパーセンタイル（p50・p95 など）とまとめを計算します。
+
+**作るもの**: [percentile.ts](percentile.ts) に、次の2個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `percentile(values: number[], p: number): number` | 関数 | `values` の `p` パーセンタイルの値を返す（空・範囲の外なら投げる） | する |
+| `summarize(values: number[]): Summary` | 関数 | 数・最小・平均・p50・p95・p99・最大の `Summary` を返す | する |
+
 [percentile.ts](percentile.ts) に、2つの関数を書いてください。本文 4.1節の `load.ts` の `pick` を、関数にしたものです。
 
 - `percentile(values, p)`: 小さい方から数えて「`ceil(p ÷ 100 × 個数)` 番目」（1 から数える。0 番目になるときは 1 番目）の値（**nearest-rank**）
@@ -78,6 +87,18 @@ export function percentile(values: number[], p: number): number {
 ```
 
 ### 問題2 ログを読んで数える
+
+**目的**: 1行1つの JSON のログを読み、頼みの数・状態ごとの数・遅い頼み・エラーを数えます。
+
+**作るもの**: [log-stats.ts](log-stats.ts) に、次の3個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `RequestLine` | Zod のスキーマ | 頼みのログの1行の Zod のスキーマ（`msg: 'request'`・`url`・`status`・`ms`） | しない |
+| `ErrorLine` | Zod のスキーマ | エラーのログの1行の Zod のスキーマ（`level` 50 以上・`errorId`） | しない |
+| `logStats(lines: string[]): LogStats` | 関数 | 数えた `LogStats` を返す（JSON でない行や、形の違う行は数えずに飛ばす） | する |
+
+「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
 
 [log-stats.ts](log-stats.ts) に、`logStats(lines)` を書いてください。本文 2節の `app.ts` が書くログ（1 行 1 つの JSON）の行の配列を受け取り、次を返します。
 
@@ -151,6 +172,17 @@ for (const line of lines) {
 ```
 
 ### 問題3 カウンタを Prometheus の文字の形に
+
+**目的**: カウンタを、Prometheus の文字の形にします。ラベルの値の特別な文字もエスケープします。
+
+**作るもの**: [prom-text.ts](prom-text.ts) に、次の2個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `escapeValue(v: string): string` | 関数 | ラベルの値の `\`・`"`・改行を `\\`・`\"`・`\n` にする | しない |
+| `formatCounter(name: string, help: string, samples: Sample[]): string` | 関数 | `# HELP`・`# TYPE` とサンプルの行の文字を返す（名前やラベルが正しくなければ投げる） | する |
+
+「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
 
 [prom-text.ts](prom-text.ts) に、`formatCounter(name, help, samples)` を書いてください。本文 3.2節の `render` を、きちんとしたものにします。
 
@@ -229,6 +261,10 @@ for (const { labels, value } of samples) {
 
 ### 問題4 考えて答える
 
+**目的**: 監視と計測の考え方を、動かす前に予想します。
+
+**作るもの**: predict.md の6つの答え
+
 [predict.md](predict.md) の 6 つの問いに答えてください。問い4は、予想してから、本文の `app.ts` と `load.ts` で試します。
 
 ---
@@ -236,6 +272,14 @@ for (const { labels, value } of samples) {
 ## 応用
 
 ### 問題5 ヒストグラムと、分位数の推定
+
+**目的**: ヒストグラムに、バケツの数から分位数を推定するメソッドを足します。
+
+**作るもの**: [histogram.ts](histogram.ts) に、次の1つを書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `class Histogram` | クラス | 値を入れるとバケツごとに数え、分位数を推定できるクラス（バケツが正しくなければ投げる） | する |
 
 [histogram.ts](histogram.ts) に、`Histogram` のクラスを書いてください。本文 3.1節のヒストグラムに、「バケツの数から p95 などを推定する」を足します。Prometheus の `histogram_quantile` と同じ考え方です。
 
@@ -296,6 +340,19 @@ quantile(q: number): number {
 
 ### 問題6 Express で、ルートの形ごとに数える
 
+**目的**: Express のリクエストを、ルートの形（`/tasks/:id`）ごとに数えるミドルウェアを作ります。
+
+**作るもの**: [http-metrics.ts](http-metrics.ts) に、次の4個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `createHttpMetrics(options: { now?: () => number } = {}): HttpMetrics` | 関数 | `middleware` と `render()` を持つオブジェクトを返す | する |
+| `routeOf(req: express.Request): string` | 関数 | `createHttpMetrics` の中で、合ったルートの形を返す（無ければ `'unmatched'`） | しない（関数の中に書く） |
+| `middleware` | 関数 | `createHttpMetrics` の中で作る、応答が終わったらメソッド・ルート・状態ごとに数を足すミドルウェア | しない（関数の中に書く） |
+| `render(): string` | 関数 | `createHttpMetrics` の中で、数えたものを Prometheus の文字の形にする | しない（関数の中に書く） |
+
+「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
+
 [http-metrics.ts](http-metrics.ts) に、`createHttpMetrics({ now })` を書いてください。本文 3.3節の `app.ts` の数える所を、どのアプリにも付けられる形にします。戻り値は `{ middleware, render }` です。
 
 - `middleware`: 頼みが終わったとき（`res` の `finish`）に、次を数える
@@ -347,6 +404,18 @@ const middleware: express.RequestHandler = (req, res, next) => {
 ```
 
 ### 問題7 台を選ぶ・続けて失敗した台を休ませる
+
+**目的**: ロードバランサの、台を選ぶ・続けて失敗した台を休ませる部分を作ります。
+
+**作るもの**: [target-pool.ts](target-pool.ts) に、次の3個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `createTargetPool(targets: string[], options: PoolOptions): TargetPool` | 関数 | `pick`・`reportSuccess`・`reportFailure`・`status` を持つオブジェクトを返す | する |
+| `isUp(s: State)` | 関数 | `createTargetPool` の中で、その台が休みの時間を過ぎているかを返す | しない（関数の中に書く） |
+| `find(target: string)` | 関数 | `createTargetPool` の中で、その台の状態を探す | しない（関数の中に書く） |
+
+「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
 
 [target-pool.ts](target-pool.ts) に、`createTargetPool(targets, { failThreshold, cooldownMs, now })` を書いてください。本文 7.1節の `pick` に、「続けて失敗した台を、しばらく休ませる」（**サーキットブレーカ**の考え方）を足します。
 
@@ -412,6 +481,18 @@ reportFailure(target) {
 ## 発展
 
 ### 問題8 台をまたいで知らせを配る（Redis の Pub/Sub）
+
+**目的**: Redis の Pub/Sub で、台をまたいで知らせを配るハブを作ります。どの台に SSE がつながっていても、知らせが届きます。
+
+**作るもの**: [shared-hub.ts](shared-hub.ts) に、次の3個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `Message` | Zod のスキーマ | Pub/Sub で送る知らせ（`userId`・`event`）の Zod のスキーマ | しない |
+| `createSharedHub(options: { publisher: RedisClient; subscriber: RedisClient; channel: string }): SharedHub` | 関数 | `start`・`subscribe`・`publish`・`close` を持つオブジェクトを返す | する |
+| `deliver(raw: string): void` | 関数 | `createSharedHub` の中で、届いた文字を確かめて、その人の聞き手に渡す（JSON でない・形が違うものは捨てる） | しない（関数の中に書く） |
+
+「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
 
 [shared-hub.ts](shared-hub.ts) に、`createSharedHub({ publisher, subscriber, channel })` を書いてください。本文 7.3節の表の「SSE のハブ」の直し方です。第5部 第27章のハブは、同じ台の客にしか配れませんでした。これを、Redis の Pub/Sub（第6部 第34章 6節）で全部の台に流し、それぞれの台が、自分につながっている客に配る形にします。成果物で使います。
 

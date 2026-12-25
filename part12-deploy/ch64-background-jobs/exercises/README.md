@@ -31,6 +31,15 @@
 
 ### 問題1 再試行までの待ち時間と、再試行してよい失敗か
 
+**目的**: 失敗した仕事を、何ミリ秒待ってから再試行するかと、再試行してよい失敗かを決めます。問題5・7の列で使います。
+
+**作るもの**: [backoff.ts](backoff.ts) に、次の2個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `retryDelay(attempt: number, options: DelayOptions): number` | 関数 | `attempt` 回目の失敗の後に待つミリ秒（指数で延ばし、上限とゆらぎを付ける）を返す | する |
+| `isRetryable(err: unknown): boolean` | 関数 | 再試行してよい失敗なら `true`（`PermanentError` などは `false`） | する |
+
 [backoff.ts](backoff.ts) に、2つの関数を書いてください（本文 4.1節）。
 
 **`retryDelay(attempt, { baseMs, maxMs, random })`**: `attempt` 回目（1 から数える）の失敗の後に、何ミリ秒待つかを返します。
@@ -105,6 +114,15 @@ export function isRetryable(err: unknown): boolean {
 
 ### 問題2 仕事のデータを Zod で確かめる
 
+**目的**: 仕事のデータを、種類ごとの Zod のスキーマ（判別できるユニオン）で確かめます。
+
+**作るもの**: [job-schema.ts](job-schema.ts) に、次の2個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `JobSchema` | Zod のスキーマ | 3種類の仕事の `z.discriminatedUnion('name', …)` のスキーマ | する |
+| `parseJob(name: string, data: unknown): { ok: true; job: JobData } \| { ok: false; error: string }` | 関数 | `{ ok: true, job }` か、どの項目が違うかを書いた `{ ok: false, error }` を返す | する |
+
 [job-schema.ts](job-schema.ts) の `JobSchema` を、3種類の仕事の `z.discriminatedUnion('name', …)` にし（本文 5.4節）、`parseJob(name, data)` を書いてください。
 
 | `name` | 項目 |
@@ -160,6 +178,15 @@ export function parseJob(name: string, data: unknown) {
 
 ### 問題3 「毎日 8 時」の次の時刻と、その地域の日付
 
+**目的**: 「毎日 8 時」の次の時刻と、その地域の日付を、自分で計算します。
+
+**作るもの**: [next-run.ts](next-run.ts) に、次の2個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `nextDailyRun(now: Date, at: DailyAt): Date` | 関数 | `now` より後で、いちばん近い「その地域の hour:minute」の時刻を返す | する |
+| `localDay(time: Date, utcOffsetMinutes: number): string` | 関数 | その時刻が、その地域で何日か（`YYYY-MM-DD`）を返す | する |
+
 [next-run.ts](next-run.ts) に、2つの関数を書いてください（本文 6節の `tz` を、自分で計算します）。
 
 - `nextDailyRun(now, { hour, minute, utcOffsetMinutes })`: `now` より後（同じ時刻はふくまない）で、いちばん近い「その地域の `hour:minute`」を `Date` で返す。`utcOffsetMinutes` は UTC からのずれ（分。日本は `540`、UTC-5 は `-300`）
@@ -210,6 +237,10 @@ export function nextDailyRun(now: Date, at: DailyAt): Date {
 
 ### 問題4 考えて答える
 
+**目的**: バックグラウンドジョブの考え方を、言葉で説明します。
+
+**作るもの**: predict.md の6つの答え
+
 [predict.md](predict.md) の 6 つの問いに答えてください。問い4は、予想してから、本文のサンプルで試します。
 
 ---
@@ -217,6 +248,14 @@ export function nextDailyRun(now: Date, at: DailyAt): Date {
 ## 応用
 
 ### 問題5 PostgreSQL の列に、待ってからの再試行とあきらめを足す
+
+**目的**: PostgreSQL の仕事の列に、待ってからの再試行と、あきらめ（dead）を足します。
+
+**作るもの**: [pg-jobs.ts](pg-jobs.ts) に、次の1つを書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `createPgJobs(pool: pg.Pool, schema: string): PgJobs` | 関数 | `setup`・`enqueue`・`claimNext`・`complete`・`fail`・`listDead` を持つオブジェクトを返す（`schema` の名前が正しくなければ投げる） | する |
 
 [pg-jobs.ts](pg-jobs.ts) に、`createPgJobs(pool, schema)` を書いてください。本文 3.1節の `pg-queue.ts` を、`schema` の中の `jobs` の表を使うように変え、失敗の扱いを足します（コピーしてから直すと楽です）。
 
@@ -261,6 +300,17 @@ async fail(job, error, delayMs) {
 ```
 
 ### 問題6 2回送らないメールの処理（BullMQ）
+
+**目的**: 2回動いても2通送らない、メールの仕事の処理（BullMQ の `Worker` に渡す関数）を作ります。
+
+**作るもの**: [mail-processor.ts](mail-processor.ts) に、次の2個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `MailData` | Zod のスキーマ | メールの仕事のデータ（`to`・`subject`・`text`）の Zod のスキーマ | しない |
+| `createMailProcessor(options: ProcessorOptions): (job: MailJob) => Promise<'sent' \| 'skipped'>` | 関数 | 仕事を受け取って `'sent'` か `'skipped'`（もう送ってあった）を返す関数を返す（形が違えば `UnrecoverableError`） | する |
+
+「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
 
 [mail-processor.ts](mail-processor.ts) に、`createMailProcessor({ mailer, sent, afterSend })` を書いてください。BullMQ の `Worker` に渡す、処理の関数を返します（本文 4.2節・5.3節）。
 
@@ -312,6 +362,17 @@ return async (job) => {
 ```
 
 ### 問題7 止める合図で、今の仕事を終えてから止まるループ
+
+**目的**: 止める合図（`signal`）を受けたら、今の仕事を終えてから止まるループを作ります。
+
+**作るもの**: [run-worker.ts](run-worker.ts) に、次の2個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `idle(ms: number, signal: AbortSignal): Promise<void>` | 関数 | `ms` 待つ。`signal` が中止されたら、すぐ戻る（例外にしない） | しない |
+| `runWorker<J>(deps: WorkerDeps<J>): Promise<WorkerStats>` | 関数 | 止める合図まで、仕事を取って処理し、数（`WorkerStats`）を返す | する |
+
+「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
 
 [run-worker.ts](run-worker.ts) に、`runWorker({ claim, handle, complete, fail, idleMs, signal })` を書いてください。本文 3.2節の `pg-worker.ts` のループを、データベースから切り離して、部品を受け取る形にしたものです。
 
@@ -376,6 +437,14 @@ export async function runWorker<J>(deps: WorkerDeps<J>): Promise<WorkerStats> {
 ## 発展
 
 ### 問題8 毎朝のお知らせを、1人1日1通だけ送る
+
+**目的**: 毎朝のお知らせを、2回動いても1人1日1通だけ送ります。
+
+**作るもの**: [daily-digest.ts](daily-digest.ts) に、次の1つを書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `sendDailyDigests(pool: pg.Pool, schema: string, mailer: Mailer, day: string): Promise<DigestResult>` | 関数 | 送った数・飛ばした数などの `DigestResult` を返す（`schema` の名前が正しくなければ投げる） | する |
 
 [daily-digest.ts](daily-digest.ts) に、`sendDailyDigests(pool, schema, mailer, day)` を書いてください。成果物の毎朝のお知らせの中心です。表（`users`・`tasks`・`digest_log`）はテストが作ります。
 

@@ -26,6 +26,14 @@
 
 ### 問題1 `DATABASE_URL` を確かめる
 
+**目的**: デプロイの前に、本番の `DATABASE_URL` の書き間違いを見つけます。パスワードは隠して表示します。
+
+**作るもの**: [db-url.ts](db-url.ts) に、次の1つを書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `inspectDatabaseUrl(url: string): DatabaseUrlReport` | 関数 | パスワードを隠した URL（`redacted`）と、問題の文の配列（`problems`）を返す | する |
+
 [db-url.ts](db-url.ts) に、`inspectDatabaseUrl(url)` を書いてください。デプロイの前に、本番の `DATABASE_URL` の書き間違いを見つけるための関数です。`{ redacted, problems }` を返します。
 
 - `redacted`: パスワードを `***` に替えた URL（パスワードが無ければ、そのまま）
@@ -87,6 +95,14 @@ export function inspectDatabaseUrl(url: string): DatabaseUrlReport {
 
 ### 問題2 http の頼みを https へ
 
+**目的**: プロキシの後ろで、http で来た頼みを https へ送るミドルウェアを作ります。
+
+**作るもの**: [https-only.ts](https-only.ts) に、次の1つを書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `httpsOnly(options: HttpsOnlyOptions): RequestHandler` | 関数 | http の頼みを https の同じ URL へ 308 で送る（`exempt` のパスは送らない）ミドルウェアを返す | する |
+
 [https-only.ts](https-only.ts) に、Express のミドルウェアを返す `httpsOnly({ enabled, exempt })` を書いてください（本文 3節）。アプリは `trust proxy` を設定している前提です。
 
 | 頼み | すること |
@@ -130,6 +146,19 @@ export function httpsOnly(options: HttpsOnlyOptions): RequestHandler {
 ```
 
 ### 問題3 接続の数の予算
+
+**目的**: データベースの接続の数の予算から、`Pool` の `max` と、増やせる台数を計算します。
+
+**作るもの**: [pool-budget.ts](pool-budget.ts) に、次の4個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `available(b: Omit<Budget, 'instances'>): number` | 関数 | アプリが使ってよい接続の数を返す（2つの関数で使う） | しない |
+| `processesPer(b: Omit<Budget, 'instances'>): number` | 関数 | 1台あたり同時に動くプロセスの数を返す（デプロイの間は2倍） | しない |
+| `poolMax(budget: Budget): number` | 関数 | 1つのプロセスの `Pool` の `max` にしてよい数を返す（1 より小さければ投げる） | する |
+| `maxInstances(budget: Omit<Budget, 'instances'>, poolSize: number): number` | 関数 | `max` を `poolSize` にしたとき、増やせる台数を返す | する |
+
+「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
 
 [pool-budget.ts](pool-budget.ts) に、2つの関数を書いてください（本文 4.2節）。
 
@@ -178,6 +207,10 @@ export function poolMax(budget: Budget): number {
 
 ### 問題4 考えて答える
 
+**目的**: クラウドへのデプロイの考え方を、言葉で説明します。
+
+**作るもの**: predict.md の6つの答え
+
 [predict.md](predict.md) の6つの問いに答えてください。
 
 ---
@@ -185,6 +218,10 @@ export function poolMax(budget: Budget): number {
 ## 応用
 
 ### 問題5 デプロイのワークフロー
+
+**目的**: CI が通ったらデプロイし、新しい版が動くまで待つワークフローを書きます。
+
+**作るもの**: `exercises/deploy.yml`
 
 `exercises/` に `deploy.yml` を作ってください。本文の [../samples/github/deploy.yml](../samples/github/deploy.yml) をコピーしてから、次のように直します。
 
@@ -226,6 +263,17 @@ jobs:
 ```
 
 ### 問題6 新しい版が動くまで待つコマンド
+
+**目的**: デプロイした後、新しい版が `/version` に出るまで待つコマンドを作ります。
+
+**作るもの**: [wait-for-version.ts](wait-for-version.ts) に、次の2個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `ask(url: string): Promise<{ version: string } \| { reason: string }>` | 関数 | 1回聞いて、版の文字か、待つ理由（`'応答 502'` など）を返す | しない |
+| `main(argv: string[]): Promise<number>` | 関数 | 終了コード（0: 来た、1: 時間切れ、2: 使い方の間違い）を返す | する |
+
+「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
 
 [wait-for-version.ts](wait-for-version.ts) の `main(argv)` を書いて、次のコマンドを作ってください（本文 7節の `deploy.yml` の最後で使うもの）。
 
@@ -281,6 +329,14 @@ return 1;
 ```
 
 ### 問題7 止めずにデプロイできないマイグレーションを見つける
+
+**目的**: 止めずにデプロイできない（古い版のアプリが動けなくなる）マイグレーションを、SQL から見つけます。
+
+**作るもの**: [migration-check.ts](migration-check.ts) に、次の1つを書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `checkMigration(sql: string): string[]` | 関数 | 見つけた危ない書き方の文の配列を返す | する |
 
 [migration-check.ts](migration-check.ts) に、`checkMigration(sql)` を書いてください。マイグレーションの SQL のファイルの中身を受け取り、本文 4.3節の表の書き方を見つけて、`N 文目: 文` の形の配列で返します。
 
@@ -359,6 +415,22 @@ export function checkMigration(sql: string): string[] {
 ## 発展
 
 ### 問題8 合言葉とヘルスチェックつきの、切り替えるプロキシ
+
+**目的**: 合言葉とヘルスチェックを付けた、切り替えるプロキシを作ります。新しい版が元気なときだけ切り替えます。
+
+**作るもの**: [switch-proxy.ts](switch-proxy.ts) に、次の7個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `sameToken(given: string, expected: string): boolean` | 関数 | 合言葉を、長さが違っても例外にならないようハッシュにしてから比べる | しない |
+| `sendJson(res: http.ServerResponse, status: number, body: unknown)` | 関数 | JSON の応答を返す（何か所でも返すのでまとめる） | しない |
+| `readBody(req: http.IncomingMessage): Promise<string>` | 関数 | リクエストのボディを最後まで読む | しない |
+| `createSwitchProxy(options: SwitchProxyOptions): http.Server` | 関数 | まだ `listen` していない `http.Server` を返す | する |
+| `healthy(port: number): Promise<boolean>` | 関数 | `createSwitchProxy` の中で、その番号のアプリの `/healthz` が 200 かを返す | しない（関数の中に書く） |
+| `admin(req: http.IncomingMessage, res: http.ServerResponse)` | 関数 | `createSwitchProxy` の中で、管理の頼み（今の行き先・切り替え）を受ける | しない（関数の中に書く） |
+| `forward(req: http.IncomingMessage, res: http.ServerResponse)` | 関数 | `createSwitchProxy` の中で、ふつうの頼みを今の行き先へ中継する | しない（関数の中に書く） |
+
+「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
 
 [switch-proxy.ts](switch-proxy.ts) に、`createSwitchProxy(options)` を書いてください。本文 6節の `switch.ts` を、本番で使えるように守ったものです。まだ `listen` していない `http.Server` を返します。
 
