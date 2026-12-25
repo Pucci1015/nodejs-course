@@ -175,7 +175,14 @@ export function fetchMetadataGuard(options: GuardOptions = {}) {
 
 **目的**: シェルを通す `exec` の関数を、シェルを通さない書き方に直します。ファイルの名前に空白や記号があっても、そのまま渡せるようにします。
 
-**作るもの**: 直した [count-lines.ts](count-lines.ts)。模範解答は、直すときに補助の関数を1個足しています。名前を見ると直し方のヒントになってしまうので、一覧は模範解答で見てください。関数を足さずに直してもかまいません。
+**作るもの**: count-lines.ts の `countLines` を直す に、次の2個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `execFileAsync` | 定数 | `promisify(execFile)` で作る、Promise を返す `execFile` | しない |
+| `countLines(dir: string, name: string): Promise<number>` | 関数 | 名前を確かめてから、シェルを通さずに `wc -l` を動かし、行数を返す（`async`） | する |
+
+「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
 
 [count-lines.ts](count-lines.ts) の `countLines(dir, name)` は、`dir` の中の `name` のファイルの行数を `wc -l` で数えます。今は `exec` で書いてあり、名前によっては動かなかったり、別のファイルを数えてしまったりします。直してください（直す前は 4 個のテストが失敗します）。
 
