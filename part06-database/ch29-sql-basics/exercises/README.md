@@ -30,6 +30,10 @@
 
 ### 問題1 SELECT で選ぶ
 
+**目的**: 決まった条件で行を選ぶ SELECT を書きます。この部のすべての問題の土台です。
+
+**作るもの**: `select-queries.mjs` の4つの定数 `unread`・`recent`・`aboutSql`・`thickTech` に、SQL の文字列を書く（関数は作らない）
+
 [select-queries.mjs](select-queries.mjs) に、`books` から選ぶ SELECT を4つ書いてください（本文3節）。
 
 | 名前 | 選ぶもの | 取り出す列 | 並べ方・数 |
@@ -83,6 +87,10 @@ export const thickTech = `SELECT title, pages FROM books WHERE genre = 'tech' /*
 
 ### 問題2 INSERT・UPDATE・DELETE で変える
 
+**目的**: 行を足す・変える・消す SQL を書きます。
+
+**作るもの**: `change-queries.mjs` の4つの定数 `addBook`・`markRead`・`rateRead`・`removeOld` に、SQL の文字列を書く（関数は作らない）
+
 [change-queries.mjs](change-queries.mjs) に、`books` を変える SQL を4つ書いてください（本文4節）。値は SQL の中に直接書きます（`?` は使いません）。
 
 | 名前 | すること |
@@ -123,6 +131,10 @@ export const removeOld = `DELETE FROM books WHERE /* ? */`;
 ```
 
 ### 問題3 制約のあるテーブルを作る
+
+**目的**: 制約（NOT NULL・UNIQUE・CHECK）で、正しくないデータを表に入れられないようにします。
+
+**作るもの**: `create-table.mjs` の定数 `createMembers` に、`CREATE TABLE` の文を書く（関数は作らない）
 
 会員のテーブル `members` を作る `CREATE TABLE` を、[create-table.mjs](create-table.mjs) の `createMembers` に書いてください（本文5節）。
 
@@ -174,6 +186,10 @@ export const createMembers = `
 
 ### 問題4 1つの表を分ける（調べる問題）
 
+**目的**: 1つの表に何でも書くと困ることを確かめ、表を分ける（正規化）方法を考えます。
+
+**作るもの**: 分けた表の設計と、問いの答え
+
 ある本屋の注文を、1つの表で記録していました。
 
 | order_id | ordered_at | customer_name | customer_email | book_title | book_price | quantity |
@@ -214,6 +230,17 @@ order_items (order_id → orders.id, book_id → books.id, quantity, /* ? */  �
 ## 応用
 
 ### 問題5 `?` を使って本を足す・探す関数
+
+**目的**: 値を `?` で渡して SQL を動かす関数を、Node.js から書きます。第31章の SQL インジェクション対策の準備です。
+
+**作るもの**: [book-store.mjs](book-store.mjs) に、次の4個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `addBook(db, { title, author, year, pages, genre })` | 関数 | 本を1冊足して、新しい `id` を返す | する |
+| `findByAuthor(db, author)` | 関数 | その著者の本の一覧を返す | する |
+| `markRead(db, id, date)` | 関数 | 読み終わった日を入れ、1行変わったら `true` を返す | する |
+| `countUnread(db)` | 関数 | まだ読んでいない本の数を返す | する |
 
 [book-store.mjs](book-store.mjs) に、`books` を使う関数を4つ作ってください（本文2〜4節）。どの関数も、1つ目の引数にデータベース（`createBooksDb()` が返したもの）を受け取ります。値は必ず `?` で渡してください。
 
@@ -272,6 +299,10 @@ export function countUnread(db) {
 
 ### 問題6 タスク管理のテーブルを外部キーでつなぐ
 
+**目的**: タスク管理の4つの表を、外部キーでつなぎます。第6部の成果物のデータの形の元になります。
+
+**作るもの**: `schema.mjs` の定数 `schema` に、4つの表を作る SQL を書く（関数は作らない）
+
 [schema.mjs](schema.mjs) の `schema` に、4つのテーブルを作る SQL を書いてください（本文5・6節）。テストは、`PRAGMA foreign_keys = ON` をしてから、この SQL を `db.exec` で実行します。
 
 | テーブル | 列と決まり |
@@ -321,6 +352,17 @@ export const schema = `
 ## 発展
 
 ### 問題7 タスクを SQLite に保存する CLI
+
+**目的**: タスクを SQLite のファイルに保存するコマンドを作ります。第3部 第16章の CLI の書き方と、この章の SQL を組み合わせる問題です。
+
+**作るもの**: [todo-db.mjs](todo-db.mjs) に、次の2個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `main()` | 関数 | 引数のサブコマンド（`add`・`list` など）を見て SQL を動かし、終了コードを返す | しない |
+| `usage()` | 関数 | 使い方を標準エラー出力に出し、終了コード 2 を返す。引数が足りないときに何度も使うのでまとめる | しない |
+
+「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
 
 [todo-db.mjs](todo-db.mjs) に、タスクを SQLite のファイルに保存するコマンドを作ってください（本文2〜4節、第3部 第16章）。データベースのファイルは、環境変数 `TODO_DB` があればその名前、無ければ今いるフォルダの `todo.db` です。
 
@@ -405,6 +447,10 @@ process.exitCode = main();
 ```
 
 ### 問題8 一覧と更新の関数のバグを直す
+
+**目的**: 一覧と更新の関数の6か所のバグを、仕様と照らし合わせて見つけて直します。
+
+**作るもの**: 直した [buggy-report.mjs](buggy-report.mjs)（6つの関数の中を直す。関数は増やさない）
 
 [buggy-report.mjs](buggy-report.mjs) の6つの関数には、合わせて 6 か所のバグがあります。次の仕様に合わせて直してください（本文3・4節）。
 

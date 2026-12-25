@@ -36,6 +36,10 @@
 
 ### 問題1 JavaScript のプログラムに型を付ける
 
+**目的**: Node.js の API を使う JavaScript の CLI を TypeScript にコピーして、型を付けます。`@types/node` の型が使われることを確かめます。
+
+**作るもの**: `wordcount.ts`（`wordcount.mjs` をコピーして型を付ける。関数はそのまま）
+
 [wordcount.mjs](wordcount.mjs) は、テキストのファイルの行・語・文字の数と、よく出る語を数える CLI です。これを `wordcount.ts` にコピーして、型を付けてください（本文3節）。
 
 ```sh
@@ -92,6 +96,19 @@ export async function main(argv: string[]): Promise<number> {
 ```
 
 ### 問題2 環境変数から設定を読む
+
+**目的**: 環境変数から設定を読み、間違いを全部集めてから起動を止めます。第5部 第26章の設定の読み込みを、型を付けて書きます。
+
+**作るもの**: [config.ts](config.ts)（型と `ConfigError` はひな形にある）に、次の4個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `isLogLevel(text: string): text is LogLevel` | 関数 | 文字が `LogLevel` のどれかか（`text is LogLevel`） | しない |
+| `isAppEnv(text: string): text is AppEnv` | 関数 | 文字が `AppEnv` のどれかか（`text is AppEnv`） | しない |
+| `read(env: NodeJS.ProcessEnv, name: string): string \| undefined` | 関数 | 環境変数を読む。無いか空なら `undefined` | しない |
+| `loadConfig(env: NodeJS.ProcessEnv): Config` | 関数 | 設定を読んで `Config` を返す（間違いがあれば全部集めて `ConfigError`） | する |
+
+「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
 
 [config.ts](config.ts) の `loadConfig(env)` を書いてください（本文3節）。型と `ConfigError` は書いてあります。`env` には、ふだんは `process.env` を渡します（テストでは、ふつうのオブジェクトを渡します）。
 
@@ -174,6 +191,18 @@ export function loadConfig(env: NodeJS.ProcessEnv): Config {
 
 ### 問題3 型の付いた Express のルータ
 
+**目的**: `TaskRepo` を受け取る Express のルータに、型を付けて書きます。`req.query` や `req.params` が、型の上では何になっているかを確かめます。
+
+**作るもの**: [routes.ts](routes.ts)（`task-repo.ts`・`fake-repo.ts` は完成しているので変えない）に、次の3個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `isStatus(value: unknown): value is Status` | 関数 | 値が `Status` のどれかか（`value is Status`） | しない |
+| `parseId(text: string): number \| null` | 関数 | パスの id を数にする（1 以上の整数の形でなければ `null`） | しない |
+| `createTaskRouter(repo: TaskRepo): express.Router` | 関数 | 3つのルートを登録した `express.Router()` を返す | する |
+
+「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
+
 [routes.ts](routes.ts) の `createTaskRouter(repo)` に、3つのルートを書いてください（本文5節）。`repo` は [task-repo.ts](task-repo.ts) の `TaskRepo` です。テストは、このルータを `app.use('/api/tasks', …)` に付けて確かめます。`express.Router()` は、第5部 第24章で使ったものと同じです。
 
 | メソッドとパス | 動き |
@@ -237,6 +266,10 @@ router.delete('/:id', async (req: Request<{ id: string }>, res: Response<ErrorBo
 
 ### 問題4 型の除去で動かない書き方（調べる問題）
 
+**目的**: Node.js の型の除去で動かない書き方（enum など）を、動かして確かめます。
+
+**作るもの**: 問いの答え
+
 [strip-try.ts](strip-try.ts) は、Node.js の型の除去では動かない書き方を3種類使っています（本文1.1節の表）。次のコマンドを動かして、問いに答えてください。答えは [../solutions/README.md](../solutions/README.md) にあります。
 
 ```sh
@@ -263,6 +296,17 @@ $ npx tsc
 ## 応用
 
 ### 問題5 メモリのリポジトリ
+
+**目的**: `TaskRepo` の型どおりに、メモリにタスクを持つリポジトリを作ります。型が合っていれば、PostgreSQL のリポジトリと取り替えられます。
+
+**作るもの**: [memory-repo.ts](memory-repo.ts) に、次の2個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `createMemoryTaskRepo(now: () => Date = () => new Date()): TaskRepo` | 関数 | `TaskRepo` のメソッドを持つオブジェクトを返す（返すタスクはコピーにする） | する |
+| `copy(t: Task): Task` | 関数 | `createMemoryTaskRepo` の中で、タスクを写す（中のオブジェクトをそのまま返さないため） | しない（関数の中に書く） |
+
+「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
 
 [memory-repo.ts](memory-repo.ts) の `createMemoryTaskRepo(now)` を書いてください（本文4.1・4.2節）。戻り値は [task-repo.ts](task-repo.ts) の `TaskRepo` です。各メソッドの決まりは、`task-repo.ts` のコメントにも書いてあります。
 
@@ -321,6 +365,16 @@ async update(id, patch, options = {}) {
 ```
 
 ### 問題6 PostgreSQL のリポジトリ
+
+**目的**: PostgreSQL の行（snake_case）に型を付け、`Task` の形に直すリポジトリを作ります。
+
+**作るもの**: [pg-repo.ts](pg-repo.ts) に、次の3個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `type TaskRow` | 型 | `tasks` の表の1行の型（列の名前は snake_case） | する |
+| `toTask(row: TaskRow): Task` | 関数 | `TaskRow` を `Task` にする | する |
+| `createPgTaskRepo(db: Queryable): TaskRepo` | 関数 | `TaskRepo` のメソッドを、SQL で書いたオブジェクトを返す | する |
 
 [pg-repo.ts](pg-repo.ts) に、PostgreSQL の `tasks` の表を使うリポジトリを書いてください（本文4.3節）。テストは本物のデータベースを使わず、`Queryable`（`query` を持つもの）の偽物を渡して、**送った SQL の文字列と値**を確かめます。
 
@@ -403,6 +457,10 @@ async list(filter = {}) {
 
 ### 問題7 ESLint が見つけたバグを直す
 
+**目的**: ESLint が見つけた、Promise の扱いの本当のバグ（`await` の付け忘れなど）を直します。
+
+**作るもの**: 直した [lint-fix.ts](lint-fix.ts)（4つの関数の中を直す。関数は増やさない）
+
 [lint-fix.ts](lint-fix.ts) は、tsc のエラーはありませんが、ESLint が8つのエラーを出します。エラーのある4つの関数は、どれも**本当に間違った動き**をします。関数の上のコメントの動きになるように直してください（本文6節）。
 
 ```sh
@@ -453,6 +511,23 @@ export function valueOf(json: string): string | null {
 ## 発展
 
 ### 問題8 型の付いた API（problem+json・If-Match）
+
+**目的**: 第5部 第25章の API の決まり（problem+json・ETag・If-Match）を、型を付けて書きます。この章の書き方をまとめて使う問題です。
+
+**作るもの**: [app.ts](app.ts)（`task-repo.ts` は完成しているので変えない）に、次の8個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `class HttpProblem` | クラス | problem+json で返すエラーのクラス（`status` と `errors` を持つ） | する |
+| `isStatus(value: unknown): value is Status` | 関数 | 値が `Status` のどれかか（`value is Status`） | しない |
+| `isPlainObject(value: unknown): value is Record<string, unknown>` | 関数 | 値がふつうのオブジェクトか（`value is Record<string, unknown>`） | しない |
+| `parseId(text: string): number \| null` | 関数 | パスの id を数にする（形が違えば 404 の `HttpProblem`） | しない |
+| `parseFields(body: unknown, mode: 'create' \| 'patch'): TaskPatch` | 関数 | ボディの項目を確かめて `TaskPatch` を返す（`'create'` なら title が必須、`'patch'` なら1つ以上が必須。間違いは全部集めて 422） | しない |
+| `parseIfMatch(header: string \| undefined): number \| undefined` | 関数 | `If-Match: "3"` を 3 にする（無ければ `undefined`、形が違えば 412） | しない |
+| `etag(t: Task)` | 関数 | タスクの `ETag` の値（`"version"`）を返す | しない |
+| `createApp(repo: TaskRepo): express.Express` | 関数 | ルートとエラーのミドルウェアを登録した `app` を返す | する |
+
+「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
 
 [app.ts](app.ts) の `createApp(repo)` に、タスクの API を書いてください。`repo` は [task-repo.ts](task-repo.ts) の `TaskRepo` です。第5部 第25章の API の決まり（problem+json・ETag・If-Match）を、型を付けて書く問題です。
 

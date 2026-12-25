@@ -32,6 +32,14 @@
 
 ### 問題1 API の間違いを項目ごとに分ける
 
+**目的**: API の 422 の `errors[].pointer` を、フォームの項目ごとの文に分けます。問題7のフォームで、間違いを項目の横に出すのに使います。
+
+**作るもの**: [fieldErrors.ts](fieldErrors.ts) に、次の1つを書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `toFieldErrors(problem: Problem): Record<string, string>` | 関数 | 「項目の名前 → 文」のオブジェクトを返す | する |
+
 [fieldErrors.ts](fieldErrors.ts) の `toFieldErrors(problem)` を書いてください（本文5.3節）。API の problem+json の `errors` を、「項目の名前 → 文」のオブジェクトにします。
 
 ```ts
@@ -83,6 +91,14 @@ export function toFieldErrors(problem: Problem): Record<string, string> {
 
 ### 問題2 読み込みの状態ごとに出し分ける
 
+**目的**: 読み込みの3つの状態（判別できるユニオン）を、1つの部品で出し分けます。
+
+**作るもの**: [TaskListView.tsx](TaskListView.tsx) に、次の1つを書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `TaskListView({ load, onRetry }: { load: Load; onRetry: () => void }): ReactNode` | コンポーネント | 読み込み中・失敗（やり直すボタン）・一覧（空なら文）を出し分ける | する |
+
 [TaskListView.tsx](TaskListView.tsx) の `TaskListView({ load, onRetry })` を書いてください（本文2.2節）。`load` は、ファイルにある `Load` 型（3つの状態のユニオン）です。
 
 | `load.status` | 出すもの |
@@ -130,6 +146,14 @@ export function TaskListView({ load, onRetry }: { load: Load; onRetry: () => voi
 ```
 
 ### 問題3 一覧の条件から URL を作る
+
+**目的**: 一覧の条件から、API のパスとクエリを作ります。既定の値はクエリに書きません。
+
+**作るもの**: [tasksPath.ts](tasksPath.ts) に、次の1つを書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `tasksPath({ statuses = [], sort = '-createdAt', dueBefore = null, limit = 20 }: ListOptions = {}): string` | 関数 | `/tasks` か `/tasks?…` の文字列を返す | する |
 
 [tasksPath.ts](tasksPath.ts) の `tasksPath(options)` を書いてください（本文1.3節）。API の一覧のパスとクエリ（第25章）を作ります。
 
@@ -183,6 +207,10 @@ export function tasksPath({ statuses = [], sort = '-createdAt', dueBefore = null
 
 ### 問題4 予想して確かめる（調べる問題）
 
+**目的**: データの読み込みと TanStack Query の動きを、動かす前に予想します。
+
+**作るもの**: predict.md の6つの予想と、確かめた結果
+
 [predict.md](predict.md) の6つの問いについて、**先に予想を書いてから**、本文の `app` で確かめてください。テストはありません。答えと説明は [../solutions/README.md](../solutions/README.md) にあります。
 
 ---
@@ -190,6 +218,14 @@ export function tasksPath({ statuses = [], sort = '-createdAt', dueBefore = null
 ## 応用
 
 ### 問題5 useEffect でタスクを1つ読む
+
+**目的**: TanStack Query を使わずに、`useEffect` と `AbortController` でタスクを1つ読むフックを作ります。TanStack Query が何を代わりにしてくれるかが分かります。
+
+**作るもの**: [useTask.ts](useTask.ts) に、次の1つを書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `useTask(id: number \| null): TaskLoad` | 関数 | 読み込みの状態（`idle`・`loading`・`error`・`success`）を返す | する |
 
 [useTask.ts](useTask.ts) の `useTask(id)` を書いてください（本文2節）。TanStack Query を使わずに、`useEffect` で `GET /api/tasks/:id` を読むフックです。
 
@@ -252,6 +288,16 @@ export function useTask(id: number | null): TaskLoad {
 
 ### 問題6 TanStack Query で読む・作る
 
+**目的**: TanStack Query で一覧を読み、作ったら一覧を読み直すフックを作ります。
+
+**作るもの**: [taskQueries.ts](taskQueries.ts) に、次の3個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `taskKeys` | 定数 | キャッシュのキーを作るオブジェクト（`all`・`list(status)`） | する |
+| `useTasks(status: Status \| 'all')` | 関数 | 状態で絞った一覧を読む `useQuery` | する |
+| `useCreateTask()` | 関数 | タスクを作り、一覧のキャッシュを古いことにする `useMutation` | する |
+
 [taskQueries.ts](taskQueries.ts) の `taskKeys`・`useTasks(status)`・`useCreateTask()` を書いてください（本文3・4.1節）。
 
 - `taskKeys.all` は `['tasks']`、`taskKeys.list(status)` は `['tasks', 'list', status]` です。
@@ -307,6 +353,17 @@ export function useCreateTask() {
 ```
 
 ### 問題7 確かめて送るフォーム
+
+**目的**: Zod で確かめてから送るフォームを作ります。送り先は親が決めるので、追加にも変更にも使えます。
+
+**作るもの**: [TaskForm.tsx](TaskForm.tsx) に、次の2個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `TaskForm({ onSubmit, submitLabel = '追加' }: Props): ReactNode` | コンポーネント | 題名と締め切りのフォーム（間違いは項目の横に出す） | する |
+| `handleSubmit(e: FormEvent<HTMLFormElement>)` | 関数 | `TaskForm` の中で、送られたときに確かめて `onSubmit` を呼び、API の 422 を項目の横に出す | しない（関数の中に書く） |
+
+「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
 
 [TaskForm.tsx](TaskForm.tsx) の `TaskForm({ onSubmit, submitLabel })` を書いてください（本文5節）。どの API に送るかは、親が `onSubmit` で決めます（追加にも、編集にも使えるように）。
 
@@ -387,6 +444,17 @@ export function TaskForm({ onSubmit, submitLabel = '追加' }: Props): ReactNode
 ```
 
 ### 問題8 楽観的な更新と、失敗したときの巻き戻し
+
+**目的**: 押したらすぐ画面を変え（楽観的な更新）、失敗したら元に戻す `useMutation` を作ります。
+
+**作るもの**: [useToggleDone.ts](useToggleDone.ts) に、次の2個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `flip(t: Task): Task` | 関数 | タスクの状態を `done` ↔ `todo` にした新しいタスクを返す。キャッシュの書き換えで使う | しない |
+| `useToggleDone(listKey: readonly unknown[])` | 関数 | `mutate(task)` で完了と未着手を切り替える `useMutation` | する |
+
+「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
 
 [useToggleDone.ts](useToggleDone.ts) の `useToggleDone(listKey)` を書いてください（本文4.2節）。`mutate(task)` で、タスクの完了と未着手を切り替える `useMutation` です。
 

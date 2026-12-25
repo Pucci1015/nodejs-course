@@ -27,6 +27,15 @@
 
 ### 問題1 Web 標準の Request・Response で JSON を読む `readJson`・`problemResponse`
 
+**目的**: Hono や Next.js のハンドラが使う Web 標準の `Request`・`Response` で、JSON を読む・エラーを返す関数を作ります。
+
+**作るもの**: [web-json.mjs](web-json.mjs) に、次の2個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `readJson(request)` | 関数 | JSON のボディを読み、`{ ok: true, value }` か `{ ok: false, status }`（415・400）を返す | する |
+| `problemResponse(status, instance)` | 関数 | problem+json の `Response` を返す | する |
+
 Hono や Next.js のハンドラが受け取る `Request` と、返す `Response` を使う2つの関数を、[web-json.mjs](web-json.mjs) に作ってください（本文4.1・5.1節）。
 
 - **`readJson(request)`**（`async`）: ボディを JSON として読む
@@ -84,6 +93,14 @@ export function problemResponse(status, instance) {
 
 ### 問題2 Hono で小さなアプリを作る `createHelloApp`
 
+**目的**: Hono で小さなアプリを作り、サーバを起動せずに `app.request` で確かめます。
+
+**作るもの**: [hello-hono.mjs](hello-hono.mjs) に、次の1つを書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `createHelloApp()` | 関数 | 3つのルートを登録した Hono の `app` を返す | する |
+
 [hello-hono.mjs](hello-hono.mjs) の `createHelloApp()` に、3つのルートを作ってください（本文4節）。テストは、サーバを起動せずに `app.request(…)` で確かめます。
 
 | リクエスト | 返すもの |
@@ -136,6 +153,14 @@ export function createHelloApp() {
 ```
 
 ### 問題3 Fastify の JSON Schema を書く `buildApp`
+
+**目的**: Fastify のルートに JSON Schema を書き、入力の確かめを Fastify に任せます。
+
+**作るもの**: [fastify-basic.mjs](fastify-basic.mjs) に、次の1つを書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `buildApp()` | 関数 | 2つのルートを登録した Fastify の `app` を返す（`listen` は呼ばない） | する |
 
 [fastify-basic.mjs](fastify-basic.mjs) の `buildApp()` に、2つのルートを作ってください（本文3節）。テストは、ポートを開かずに `app.inject(…)` で確かめます。
 
@@ -201,6 +226,10 @@ export function buildApp() {
 
 ### 問題4 フレームワークを選ぶ（調べる問題）
 
+**目的**: 場面ごとに、どのフレームワークを選ぶかと、その理由を考えます。
+
+**作るもの**: 場面ごとの選んだものと、理由、いちばん迷ったもの
+
 次のそれぞれで、Express・Fastify・Hono・NestJS・Next.js の Route Handlers のどれを選びますか。理由と、「選ばなかったもののうち、いちばん迷ったもの」も書いてください。答えは1つとは限りません。
 
 1. この教材の成果物のタスク API（これから第6部・第7部で、データベースと TypeScript を足していく）
@@ -219,6 +248,17 @@ export function buildApp() {
 ## 応用
 
 ### 問題5 Hono のタスク API に PATCH と DELETE を足す
+
+**目的**: Hono のタスク API に PATCH と DELETE を足します。Express で書いた形と、Hono の書き方を比べます。
+
+**作るもの**: [hono-tasks.mjs](hono-tasks.mjs) に、次の2個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `createApp(service = createTaskService())` | 関数 | PATCH と DELETE を足した Hono の `app` を返す | する |
+| `readJson(c)` | 関数 | JSON のボディを読む。読めなければ、返す `Response`（415・400）を返す。POST と PATCH の両方で使う | しない（関数の中に書く） |
+
+「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
 
 [hono-tasks.mjs](hono-tasks.mjs) は、サンプルの Hono の API と同じものです。ここに、次の2つを足してください。サービスには `update(id, body)` と `remove(id)` が用意してあります（決まりの確かめは、サービスがします）。
 
@@ -277,6 +317,14 @@ app.delete('/tasks/:id', (c) => {
 ```
 
 ### 問題6 Fastify の JSON Schema で、入力と出力を決める
+
+**目的**: Fastify の JSON Schema で、受け取ってよい項目と、返してよい項目を決めます。パスワードのハッシュを返してしまう・権限を勝手に決められる、を防ぎます。
+
+**作るもの**: [fastify-users.mjs](fastify-users.mjs) に、次の1つを書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `createApp({ users })` | 関数 | 入力と出力のスキーマを書いたルートを登録した Fastify の `app` を返す | する |
 
 [fastify-users.mjs](fastify-users.mjs) は、ユーザーの API です。スキーマを1つも書いていないので、`passwordHash` まで返してしまい、`role: "admin"` を送れば管理者のユーザーを作れてしまいます。JSON Schema を書いて、次のようにしてください。
 
@@ -353,6 +401,15 @@ app.setErrorHandler((err, req, reply) => {
 ## 発展
 
 ### 問題7 Node.js の req・res と Web 標準をつなぐ
+
+**目的**: Node.js の `req`・`res` と、Web 標準の `Request`・`Response` をつなぐアダプタを作ります。Hono の `@hono/node-server` がしていることです。
+
+**作るもの**: [web-adapter.mjs](web-adapter.mjs) に、次の2個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `toWebRequest(req, res)` | 関数 | `req` から Web 標準の `Request` を作る（客が切れたら中止する `signal` 付き） | する |
+| `sendWebResponse(res, response, { method } = {})` | 関数 | `Response` のステータス・ヘッダ・本文を `res` に書く（HEAD なら本文を送らない） | する |
 
 Hono や Next.js のハンドラは、Web 標準の `Request` を受け取って `Response` を返します。Node.js の `http` サーバで動かすには、`req`・`res` との間をつなぐものが要ります。[web-adapter.mjs](web-adapter.mjs) の `toWebRequest(req, res)` と `sendWebResponse(res, response, { method })` を、次のようにしてください。今のひな形は、サンプルの [web-handler-tasks.mjs](../samples/web-handler-tasks.mjs) の `toNodeHandler` と同じ、いちばん簡単なものです。
 
@@ -435,6 +492,18 @@ export async function sendWebResponse(res, response, { method } = {}) {
 ```
 
 ### 問題8 Web 標準で動く小さなルーター
+
+**目的**: Web 標準で動く小さなルーター（Hono の芯にあたるもの）を作ります。サーバを起動しなくても、`new Request(…)` を渡すだけで試せます。
+
+**作るもの**: [web-router.mjs](web-router.mjs) に、次の3個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `createRouter()` | 関数 | `get`・`use` などで登録でき、`fetch(request)` で `Response` を返すルーターを返す | する |
+| `fetch(request)` | 関数 | ミドルウェアを順に通して（`next` で次へ）、最後に `route` を呼ぶ | しない（関数の中に書く） |
+| `route(request, url)` | 関数 | パスとメソッドに合うハンドラを呼ぶ（HEAD は本文を外す、メソッドが違えば 405） | しない（関数の中に書く） |
+
+「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
 
 [web-router.mjs](web-router.mjs) の `createRouter()` を完成させてください。Hono の芯にあたるもので、サーバを起動しなくても、`new Request(…)` を `router.fetch` に渡すだけでテストできます。
 

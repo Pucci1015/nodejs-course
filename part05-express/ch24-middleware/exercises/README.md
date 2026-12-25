@@ -29,6 +29,14 @@
 
 ### 問題1 リクエストに ID を付けるミドルウェア `requestId`
 
+**目的**: リクエストに ID を付け、応答のヘッダにも付けるミドルウェアを作ります。ログとエラーを、どのリクエストのものか結び付けるために使います（第26章のログで使います）。
+
+**作るもの**: [request-id.mjs](request-id.mjs) に、次の1つを書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `requestId()` | 関数 | `req.id` を決めて `X-Request-Id` を付けるミドルウェア `(req, res, next) => …` を返す | する |
+
 ログとエラーを、どのリクエストのものか結び付けるために、リクエストごとに ID を付けます。ミドルウェアを返す関数 `requestId()` を、[request-id.mjs](request-id.mjs) に作ってください（本文5.1節の「設定を受け取って、ミドルウェアを返す関数」の形）。
 
 - `req.id` に ID を入れ、レスポンスの `X-Request-Id` ヘッダでも返す
@@ -76,6 +84,14 @@ export function requestId() {
 
 ### 問題2 JSON を求めるミドルウェア `requireJson`
 
+**目的**: ボディを送るリクエストに、JSON であることを求めるミドルウェアを作ります。
+
+**作るもの**: [require-json.mjs](require-json.mjs) に、次の1つを書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `requireJson(req, res, next)` | 関数 | JSON でなければ 415 の JSON を返し、JSON なら `next()` を呼ぶ | する |
+
 ボディを送るリクエストに、JSON であることを求めるミドルウェア `requireJson(req, res, next)` を、[require-json.mjs](require-json.mjs) に作ってください。
 
 - メソッドが `POST`・`PUT`・`PATCH` で、Content-Type が JSON でなければ、415 と `{ "error": "unsupported_media_type", "message": "…" }` を返す。後ろのハンドラは動かさない
@@ -116,6 +132,14 @@ export function requireJson(req, res, next) {
 ```
 
 ### 問題3 タスクのルートを Router にまとめる
+
+**目的**: タスクのルートを `express.Router()` にまとめ、アプリの好きな場所に付けられるようにします。第26章のフォルダの分け方の準備です。
+
+**作るもの**: [tasks-router.mjs](tasks-router.mjs) に、次の1つを書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `createTasksRouter(tasks)` | 関数 | タスクのルートを登録した `express.Router()` を返す | する |
 
 タスクの配列を受け取り、`express.Router()` を返す関数 `createTasksRouter(tasks)` を、[tasks-router.mjs](tasks-router.mjs) に作ってください。テストは `app.use('/api/tasks', createTasksRouter(tasks))` で付けて確かめます。
 
@@ -162,6 +186,10 @@ export function createTasksRouter(tasks) {
 
 ### 問題4 ミドルウェアが動く順番を予想する（調べる問題）
 
+**目的**: ミドルウェアとハンドラが動く順番と、`next()` を呼ぶ・呼ばないで結果がどう変わるかを、実行する前に予想します。
+
+**作るもの**: 6つのリクエストの記録の順番と、ステータスと本文の予想
+
 [predict-order.mjs](predict-order.mjs) には、記録を残すミドルウェアとハンドラ（A〜I）と、6つのリクエストがあります。**実行する前に**、それぞれのリクエストで「記録される文字の順番」と「ステータスと本文」を予想してから、`node predict-order.mjs` で確かめてください。
 
 特に、次のものは理由を説明してください。
@@ -180,6 +208,18 @@ export function createTasksRouter(tasks) {
 ## 応用
 
 ### 問題5 回数を制限するミドルウェア
+
+**目的**: 決まった時間の中で、同じ相手からのリクエストの回数を制限するミドルウェアを作ります。ログインの画面などを、何度も試されないように守ります。
+
+**作るもの**: [rate-limit.mjs](rate-limit.mjs) に、次の3個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `rateLimit({ windowMs = 60_000, limit = 60, key = (req) => req.ip, now = Date.now } = {})` | 関数 | 回数を数えて、超えたら 429 を返すミドルウェアを返す（引数が正しくなければ `TypeError`） | する |
+| `prune(t)` | 関数 | 終わった窓の記録を消す。毎回すべてを見ると重いので、窓の長さに1回だけ | しない（関数の中に書く） |
+| `middleware(req, res, next)` | 関数 | `rateLimit` が返すミドルウェア。数えて、`RateLimit-*` のヘッダを付け、超えたら 429 | しない（関数の中に書く） |
+
+「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
 
 ログインの画面やパスワードの再設定のように、何度も試されると困る場所には、回数の制限をかけます。[rate-limit.mjs](rate-limit.mjs) に `rateLimit({ windowMs, limit, key, now })` を作ってください。
 
@@ -253,6 +293,17 @@ middleware.size = () => hits.size;
 
 ### 問題6 アクセスログのミドルウェア
 
+**目的**: 応答が終わってから1回だけ、ステータス・時間・大きさを記録するアクセスログのミドルウェアを作ります。
+
+**作るもの**: [access-log.mjs](access-log.mjs) に、次の2個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `redact(originalUrl)` | 関数 | URL のクエリの秘密の値（`token` など）を `***` に置き換える。ログに秘密を残さないため | しない |
+| `accessLog({ write, now = () => performance.now() })` | 関数 | 応答が終わったら `write(entry)` を1回だけ呼ぶミドルウェアを返す | する |
+
+「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
+
 [access-log.mjs](access-log.mjs) の `accessLog({ write, now })` を、応答が終わったら1回だけ `write(entry)` を呼ぶミドルウェアにしてください。今のひな形は、リクエストが来た時点で書いているので、ステータスがいつも 200 です。
 
 - `entry` は `{ method, path, status, ms, bytes, id }`
@@ -321,6 +372,23 @@ export function accessLog({ write, now = () => performance.now() }) {
 
 ### 問題7 Express の芯を作る
 
+**目的**: Express の中心（登録した順のミドルウェアの列と `next`）を、自分で作ります。Express が何をしているかが分かります。
+
+**作るもの**: [mini-express.mjs](mini-express.mjs) に、次の8個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `compileRoute(path)` | 関数 | `'/users/:id'` を、照らし合わせる正規表現とパラメータの名前（`{ re, names }`）にする | しない |
+| `matchesPrefix(prefix, pathname)` | 関数 | `app.use('/admin', …)` の `prefix` が、パスにあてはまるか（`/admin` と `/admin/…` はよいが `/adminx` はだめ） | しない |
+| `createMiniExpress()` | 関数 | `use`・`get` などで登録でき、`http.createServer` に渡せる `app` を返す | する |
+| `app(req, res)` | 関数 | `createMiniExpress` が返す関数。リクエストごとに `next` を作って、列の最初から動かす | しない（関数の中に書く） |
+| `done(err)` | 関数 | だれも応答しなかったとき（404）・だれもエラーを受け止めなかったとき（500）に、最後に応答する | しない（関数の中に書く） |
+| `call(fn, err, nextFn)` | 関数 | 1つのミドルウェアを動かす。同期の `throw` も Promise の失敗も `next(err)` にする | しない（関数の中に書く） |
+| `once(fn)` | 関数 | 同じ `next` を2回呼んでも、次は1回しか動かないようにする | しない（関数の中に書く） |
+| `next(err)` | 関数 | 列の次の、あてはまるミドルウェア（エラーのときは引数が4つのもの）を探して動かす | しない（関数の中に書く） |
+
+「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
+
 Express の中心は、「登録した順に並んだミドルウェアの列」と、「次へ進む `next`」です。[mini-express.mjs](mini-express.mjs) の `createMiniExpress()` に、それを作ってください。第18章の `compose`（Koa 風）とは違い、Express の `next` は Promise を返しません。
 
 - `app` は `(req, res)` を受け取る関数で、`http.createServer(app)` に渡せる
@@ -388,6 +456,10 @@ export function createMiniExpress() {
 
 ### 問題8 express-session の設定と使い方のバグを直す
 
+**目的**: express-session の設定と使い方のバグを、第22章で `withSession` を作ったときの注意と照らし合わせて見つけて直します。
+
+**作るもの**: 直した [session-app.mjs](session-app.mjs)。模範解答は、直すときに補助の関数を2個足しています。名前を見ると直し方のヒントになってしまうので、一覧は模範解答で見てください。関数を足さずに直してもかまいません。
+
 [session-app.mjs](session-app.mjs) は、買い物かご（ログインしなくても使える）とログインのある小さなアプリです。第22章で `withSession` を自分で作ったときに気をつけたことが、express-session の設定と使い方で、いくつも抜けています。
 
 - `SESSION_SECRET`（32 文字以上）が無ければ、起動しない
@@ -444,6 +516,10 @@ app.post('/logout', (req, res, next) => {
 ```
 
 ### 問題9 ミドルウェアの並べ方と書き方のバグを直す
+
+**目的**: ミドルウェアの書き方と並べ方の7か所のバグを、確認スクリプトの `[NG]` を手がかりに見つけて直します。
+
+**作るもの**: 直した [buggy-api.mjs](buggy-api.mjs)（ミドルウェアの書き方と順番を直す。関数は増やさない）
 
 [buggy-api.mjs](buggy-api.mjs) は、タスクの API（`/api`）と管理用のページ（`/admin`）です。ルートの中身は正しいのですが、ミドルウェアの書き方と並べ方に、7か所のバグがあります（足りないものも1つ含みます）。
 

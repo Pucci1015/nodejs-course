@@ -29,6 +29,18 @@
 
 ### 問題1 `/version` で返す版を決める・比べる
 
+**目的**: `/version` で返す版を環境変数から決め、デプロイの後に期待した版と比べます。
+
+**作るもの**: [app-version.ts](app-version.ts) に、次の3個を書きます。
+
+| 名前                                                           | 種類 | 何をするか                                                                   | export |
+| -------------------------------------------------------------- | ---- | ---------------------------------------------------------------------------- | ------ |
+| `given(v: string \| undefined): string \| undefined`           | 関数 | 空の文字を、書いていないのと同じ（`undefined`）にする                        | しない |
+| `appVersion(env: Record<string, string \| undefined>): string` | 関数 | `APP_VERSION`、無ければ `RENDER_GIT_COMMIT`、どちらも無ければ `'dev'` を返す | する   |
+| `sameVersion(got: string, want: string): boolean`              | 関数 | 同じ版なら `true`（コミットの短い形と長い形も同じとみなす）                  | する   |
+
+「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
+
 [app-version.ts](app-version.ts) に、2つの関数を書いてください（本文 2.2節・5.2節）。
 
 | 関数                     | 返すもの                                                                                                                |
@@ -78,6 +90,10 @@ export function sameVersion(got: string, want: string): boolean {
 ```
 
 ### 問題2 CI の穴を埋める
+
+**目的**: アプリの CI のワークフローの、消した4か所を埋めます。
+
+**作るもの**: [ci.yml](ci.yml) の `# ここを書く` の所
 
 [ci.yml](ci.yml) は、アプリの `.github/workflows/ci.yml` から4か所を消したものです。`# ここを書く` の所を埋めてください（本文 4節）。
 
@@ -130,6 +146,15 @@ e2e:
 （`actions/…` の版や、ほかの行は、問題のファイルに書いてあるものをそのまま使います。）
 
 ### 問題3 render.yaml に、入れ忘れた環境変数が無いか
+
+**目的**: `render.yaml` で、サービスに入れ忘れた環境変数が無いかを調べます。
+
+**作るもの**: [missing-env.ts](missing-env.ts) に、次の2個を書きます。
+
+| 名前                                                                                         | 種類 | 何をするか                                                                                            | export |
+| -------------------------------------------------------------------------------------------- | ---- | ----------------------------------------------------------------------------------------------------- | ------ |
+| `envKeysOf(blueprint: unknown, serviceName: string): string[]`                               | 関数 | そのサービスに渡る環境変数の名前（`envVarGroups` の分も）を返す（サービスやグループが無ければ投げる） | する   |
+| `missingEnv(blueprint: unknown, serviceName: string, required: readonly string[]): string[]` | 関数 | `required` のうち、サービスに渡らないものを `required` の順に返す                                     | する   |
 
 [missing-env.ts](missing-env.ts) に、2つの関数を書いてください（本文 5.1節）。`blueprint` は、`render.yaml` を `yaml` の `parse` で読んだものです。
 
@@ -187,11 +212,31 @@ export function envKeysOf(blueprint: unknown, serviceName: string): string[] {
 
 ### 問題4 考えて答える
 
+**目的**: 公開と運用の考え方を、本文と完成形のアプリを読んで説明します。
+
+**作るもの**: predict.md の5つの答え
+
 [predict.md](predict.md) の5つの問いに、本文と完成形のアプリを読んで答えてください。手元の本番の形の `NODE_ENV`、ワーカーが app を待つ理由、2つのヘルスチェック、push しただけではデプロイしない理由、列の名前を変えたいとき、を考えます。
 
 ## 応用
 
 ### 問題5 公開したアプリを外から一通り確かめるコマンド
+
+**目的**: 公開したアプリを外から一通り確かめるコマンド（スモークテスト）を作ります。
+
+**作るもの**: [smoke.ts](smoke.ts) に、次の7個を書きます。
+
+| 名前                                                                              | 種類           | 何をするか                                                                             | export |
+| --------------------------------------------------------------------------------- | -------------- | -------------------------------------------------------------------------------------- | ------ |
+| `Ready`                                                                           | Zod のスキーマ | `/readyz` の応答（`status: 'ready'`）の Zod のスキーマ                                 | しない |
+| `Version`                                                                         | Zod のスキーマ | `/version` の応答（`version`）の Zod のスキーマ                                        | しない |
+| `CHECKS`                                                                          | 定数           | 確かめる5つ（`path` と、合っていれば `null`・違えば理由を返す `ok`）の配列             | する   |
+| `jsonOf(body: string): unknown`                                                   | 関数           | JSON として読めなければ `undefined` を返す                                             | しない |
+| `statusIs(res: Response, want: number)`                                           | 関数           | ステータスが `want` でなければ理由の文、同じなら `null` を返す                         | しない |
+| `checkOne(base: string, check: (typeof CHECKS)[number]): Promise<string \| null>` | 関数           | 1つ確かめて、合っていれば `null`、違えば理由（つながらないときも、投げずに理由）を返す | しない |
+| `main(argv: string[]): Promise<number>`                                           | 関数           | 終了コード（0: 全部合った、1: 合わないものがある、2: 使い方の間違い）を返す            | する   |
+
+「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
 
 本文 3.3節で `curl` で確かめた5つを、1つのコマンドにします。[smoke.ts](smoke.ts) の `CHECKS` と `main` を書いてください。
 
@@ -246,6 +291,18 @@ async function checkOne(base: string, check: (typeof CHECKS)[number]): Promise<s
 ```
 
 ### 問題6 compose のファイルどうしのポートのぶつかり
+
+**目的**: いくつもの compose のファイルの、Mac のポートのぶつかりを見つけます。
+
+**作るもの**: [compose-ports.ts](compose-ports.ts) に、次の3個を書きます。
+
+| 名前                                                                        | 種類 | 何をするか                                               | export |
+| --------------------------------------------------------------------------- | ---- | -------------------------------------------------------- | ------ |
+| `publishedPorts(file: string, text: string): Published[]`                   | 関数 | そのファイルが Mac に開く番号（`Published`）の配列を返す | する   |
+| `clash(a: Published, b: Published)`                                         | 関数 | 2つが同じ Mac の番号を取り合うかを返す                   | しない |
+| `portConflicts(list: Published[]): { hostPort: number; users: string[] }[]` | 関数 | ぶつかる番号と、取り合うサービスの配列を、番号の順に返す | する   |
+
+「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
 
 開発の `compose.yaml`、本番の形の `compose.prod.yaml`、そして次に作るアプリの compose を同時に動かすと、Mac のポートがぶつかることがあります（本文 3.1節）。[compose-ports.ts](compose-ports.ts) に2つの関数を書いてください。
 
@@ -313,6 +370,20 @@ export function portConflicts(list: Published[]): { hostPort: number; users: str
 
 ### 問題7 README と docs の、切れたリンクを探すコマンド
 
+**目的**: README と docs の、行き先が無いリンクを探すコマンドを作ります。
+
+**作るもの**: [check-links.ts](check-links.ts) に、次の5個を書きます。
+
+| 名前                                                     | 種類 | 何をするか                                                            | export |
+| -------------------------------------------------------- | ---- | --------------------------------------------------------------------- | ------ |
+| `ignored(rel: string)`                                   | 関数 | 見ないフォルダ（`node_modules` と、`.` で始まるフォルダ）の中かを返す | しない |
+| `exists(p: string)`                                      | 関数 | ファイルかフォルダが有るかを返す                                      | しない |
+| `brokenIn(root: string, rel: string): Promise<Broken[]>` | 関数 | 1つの `.md` の、切れたリンクを返す                                    | しない |
+| `findBrokenLinks(root: string): Promise<Broken[]>`       | 関数 | `root` の下のすべての `.md` の、切れたリンクを返す                    | する   |
+| `main(argv: string[]): Promise<number>`                  | 関数 | 終了コード（0: 無い、1: 有る、2: 使い方の間違い）を返す               | する   |
+
+「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
+
 本文 7.2節の `list-links.ts` を広げて、行き先が無いリンクを探すコマンドにします。[check-links.ts](check-links.ts) に `findBrokenLinks` と `main` を書いてください。決まりは、ファイルのコメントに全部書いてあります。
 
 - `node_modules` と、`.` で始まるフォルダの中は見ない
@@ -363,6 +434,17 @@ for (const [i, line] of text.split('\n').entries()) {
 ````
 
 ### 問題8 マイグレーションが「足すだけ」か調べる
+
+**目的**: マイグレーションが「足すだけ」（前の版のアプリが動き続けられる）かを、SQL から調べます。
+
+**作るもの**: [additive-migration.ts](additive-migration.ts) に、次の2個を書きます。
+
+| 名前                                     | 種類 | 何をするか                                                                         | export |
+| ---------------------------------------- | ---- | ---------------------------------------------------------------------------------- | ------ |
+| `blankOut(sql: string): string`          | 関数 | コメントと文字の中身を空白にする（中の言葉を命令と間違えないため。位置は変えない） | しない |
+| `checkMigration(sql: string): Problem[]` | 関数 | 見つけた問題（`Problem`）の配列を返す                                              | する   |
+
+「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
 
 本文 6.2節の表を、コードにします。[additive-migration.ts](additive-migration.ts) に `checkMigration(sql)` を書き、前の版を壊す書き方を、文（`;` で区切った1つ）の始まりの行と理由で返してください。
 

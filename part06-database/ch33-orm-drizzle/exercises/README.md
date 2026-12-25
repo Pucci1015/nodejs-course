@@ -31,6 +31,10 @@
 
 ### 問題1 コメントの表のスキーマを書く
 
+**目的**: 第32章で SQL で書いた表を、Drizzle のスキーマで書きます。
+
+**作るもの**: `comments-schema.mjs` から export する `comments`（`pgTable(…)` の値。関数は作らない）
+
 第32章の練習問題2で SQL で書いた `comments` の表を、Drizzle のスキーマで [comments-schema.mjs](comments-schema.mjs) に書いてください（本文2節）。`export const comments = pgTable(…)` にします。
 
 | JavaScript の名前 | 列の名前 | 決まり |
@@ -75,6 +79,17 @@ export const comments = pgTable(
 ```
 
 ### 問題2 クエリビルダで探す
+
+**目的**: 第32章の練習問題1を、Drizzle のクエリビルダで書き直します。SQL の文字を書かずに、同じ問い合わせを作ります。
+
+**作るもの**: [builder-queries.mjs](builder-queries.mjs) に、次の4個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `findByStatus(db, status)` | 関数 | その状態のタスクの題名の配列を返す | する |
+| `searchTitle(db, word)` | 関数 | 題名に `word` を含むタスクの `{ id, title }` を返す | する |
+| `countByStatus(db)` | 関数 | 状態ごとの数のオブジェクトを返す | する |
+| `overdue(db, { date, limit })` | 関数 | `date` より前が締め切りの、終わっていないタスクの題名を返す | する |
 
 第32章の練習問題1の4つの関数を、[builder-queries.mjs](builder-queries.mjs) に、Drizzle のクエリビルダで書いてください（本文4.2節）。SQL を文字列で書かず、`sql` のタグ付きテンプレートや `db.execute` も使いません。
 
@@ -122,6 +137,14 @@ export async function overdue(db, { date, limit }) {
 ```
 
 ### 問題3 あるものだけ条件を付ける
+
+**目的**: 来た条件だけで絞り込む一覧の問い合わせを、クエリビルダで組み立てます。
+
+**作るもの**: [list-query.mjs](list-query.mjs) に、次の1つを書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `listQuery(db, { status, q, dueBefore, sort = 'id', order = 'asc', limit = 20 } = {})` | 関数 | 渡された条件だけで絞り込んだタスクの一覧を返す（知らない並べ方などは `RangeError`） | する |
 
 一覧の API で、URL の `?status=todo&q=本&sort=dueDate` のように、来た条件だけで絞り込むことがよくあります。[list-query.mjs](list-query.mjs) の `listQuery(db, options)` を書いてください（本文4.2節）。
 
@@ -189,6 +212,10 @@ export function listQuery(db, { status, q, dueBefore, sort = 'id', order = 'asc'
 
 ### 問題4 Drizzle が止めてくれないこと（調べる問題）
 
+**目的**: Drizzle が止めてくれないこと（知らないキー・条件の無い UPDATE など）を、`.toSQL()` で確かめます。
+
+**作るもの**: 問いの答え（文章と、確かめた SQL）
+
 次の問いに、文章で答えてください（本文4.2・5節）。確かめるときは、クエリに `.toSQL()` を付けて、**送らずに** SQL を見ます。`~/dev/part06/ch33-orm-drizzle` に、次のようなファイル `try4.mjs` を作って動かします。
 
 ```js
@@ -240,6 +267,16 @@ await closeDb();
 ## 応用
 
 ### 問題5 タスクにタグを付ける
+
+**目的**: 第32章の練習問題5を、Drizzle のトランザクションと `with` で書き直します。
+
+**作るもの**: [task-tags.mjs](task-tags.mjs) に、次の3個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `setTags(db, taskId, names)` | 関数 | トランザクションの中で、タスクのタグを付け直し、付いたタグの名前を返す | する |
+| `tagsOf(db, taskId)` | 関数 | タスクのタグの名前を返す | する |
+| `tasksWithTags(db)` | 関数 | タスクと、そのタグ（名前の順）の配列の一覧を返す | する |
 
 第32章の練習問題5の3つの関数を、[task-tags.mjs](task-tags.mjs) に、Drizzle で書いてください（本文5・6節）。テストの表には、最初からタグ「家」「急ぎ」があります。
 
@@ -295,6 +332,14 @@ export function setTags(db, taskId, names) {
 
 ### 問題6 N+1 を直す
 
+**目的**: タグの数だけ SQL を送ってしまう N+1 を、少ない回数で同じ結果を返すように直します。
+
+**作るもの**: [tag-report.mjs](tag-report.mjs) に、次の1つを書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `fastReport(db)` | 関数 | `slowReport` と同じ結果を、決まった少ない回数の SQL で返す | する |
+
 [tag-report.mjs](tag-report.mjs) の `slowReport(db)` は、タグごとに、付いているタスクの数と、終わっていないタスクの題名を返します。正しく動きますが、タグが N 個あると SQL を 1 + N 回送ります。同じ結果を返す `fastReport(db)` を、**SQL 2 回まで**で書いてください（本文5節）。
 
 ```js
@@ -345,6 +390,16 @@ export async function fastReport(db) {
 ```
 
 ### 問題7 ページ分け・完了・題名の変更
+
+**目的**: キーセットのページ分け・`version` を確かめる完了・制約のエラーを読む題名の変更を、Drizzle で書きます。
+
+**作るもの**: [task-actions.mjs](task-actions.mjs)（`pg-errors.mjs` は完成しているので変えない）に、次の3個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `listPage(db, { after = 0, limit })` | 関数 | そのページの `items` と、次の位置 `next` を返す | する |
+| `complete(db, id, { expectedVersion })` | 関数 | `version` が合うときだけ終わらせ、変えた行を返す（合わなければ `null`） | する |
+| `rename(db, id, title)` | 関数 | 題名を変え、`{ ok: true, task }` か `{ ok: false, reason }`（`'not-found'`・`'duplicate'`・`'invalid'`）を返す | する |
 
 [task-actions.mjs](task-actions.mjs) に、3つの関数を書いてください（本文4.2・6節）。
 
@@ -404,6 +459,10 @@ export async function rename(db, id, title) {
 ## 発展
 
 ### 問題8 列を足すマイグレーションを作る
+
+**目的**: スキーマに列を足し、drizzle-kit でマイグレーションを作ります。本番に当てたマイグレーションは書き換えず、新しく足す、という決まりの練習です。
+
+**作るもの**: 列を足した `app-schema.mjs` と、`npx drizzle-kit generate` で作る新しいマイグレーション（関数は作らない）
 
 [app-schema.mjs](app-schema.mjs) には、`tasks` の表のスキーマがあり、[drizzle/](drizzle/) には、それを作る最初のマイグレーション `0000_create_tasks.sql` があります（本番のデータベースに、もう当ててあるつもりで考えます）。この表に**優先度**の列を足し、drizzle-kit でマイグレーションを作ってください（本文3節）。
 

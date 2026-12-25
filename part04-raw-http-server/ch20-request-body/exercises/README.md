@@ -27,6 +27,16 @@
 
 ### 問題1 Content-Type の種類を取り出す
 
+**目的**: `Content-Type` のヘッダから種類（`application/json` など）を取り出し、JSON かフォームかを判定します。ボディの読み方を選ぶための部品です。
+
+**作るもの**: [media-type.mjs](media-type.mjs) に、次の3個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `mediaTypeOf(header)` | 関数 | ヘッダの値から、種類の部分だけを小文字で返す（`; charset=…` などは取る。ヘッダが無ければ `''`） | する |
+| `isJson(header)` | 関数 | JSON の種類かを返す | する |
+| `isForm(header)` | 関数 | フォーム（`application/x-www-form-urlencoded`）かを返す | する |
+
 [media-type.mjs](media-type.mjs) に、3つの関数を作ってください（本文3節）。
 
 - **`mediaTypeOf(header)`**: `Content-Type` ヘッダの値から、`;` より前を、前後の空白を取って小文字にして返す。ヘッダが無い（`undefined`）ときは `''`
@@ -64,6 +74,14 @@ export const isForm = (header) => /* ? */;
 ```
 
 ### 問題2 フォームのボディを決めた形にする
+
+**目的**: フォームから届いたボディの文字を、決まった形のオブジェクトにします。チェックボックスのように、同じ名前が何個も来る値の扱いを確かめます。
+
+**作るもの**: [form-fields.mjs](form-fields.mjs) に、次の1つを書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `readContactForm(bodyText)` | 関数 | フォームのボディの文字から、決まった形のオブジェクトを返す | する |
 
 お問い合わせのフォーム（名前、本文、タグのチェックボックス、「同意する」のチェックボックス）から届いたボディの文字列を、決まった形のオブジェクトにする関数 `readContactForm(bodyText)` を [form-fields.mjs](form-fields.mjs) に作ってください。
 
@@ -112,6 +130,14 @@ export function readContactForm(bodyText) {
 
 ### 問題3 受け取った JSON を確かめ、決めたキーだけ取り出す
 
+**目的**: 受け取った JSON の値を確かめ、決めたキーだけを取り出します。客が送った値をそのまま使わない、という決まりの練習です（第5部 第25章で Zod にします）。
+
+**作るもの**: [validate-message.mjs](validate-message.mjs) に、次の1つを書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `validateMessage(data)` | 関数 | 値を確かめ、正しければ決めたキーだけのオブジェクトを返す。間違いは問題の表のエラーにする | する |
+
 伝言の API に届いた JSON（`JSON.parse` した後の値）を確かめる関数 `validateMessage(data)` を [validate-message.mjs](validate-message.mjs) に作ってください。
 
 - `data` がオブジェクトでない（`null`・配列・文字列・数など）ときは `{ ok: false, errors: ['オブジェクトで送ってください'] }`
@@ -156,6 +182,10 @@ export function validateMessage(data) {
 
 ### 問題4 フォームと JSON の読み方の結果を予想する（調べる問題）
 
+**目的**: `URLSearchParams` と `JSON.parse` の結果を、実行する前に予想します。
+
+**作るもの**: 15個の式の予想と、外れたものの理由
+
 [predict-body.mjs](predict-body.mjs) に 15 個の式があります。**実行する前に**結果を予想して書き出してから、`node predict-body.mjs` で確かめてください。
 
 特に、次の3つは理由を説明してください。
@@ -173,6 +203,24 @@ export function validateMessage(data) {
 ## 応用
 
 ### 問題5 ボディを上限付きで読む
+
+**目的**: リクエストのボディを、上限を決めて読む部品を作ります。上限が無いと、大きなボディでメモリが足りなくなります。第4部の成果物と、第5部の Express の `express.json()` が同じことをしています。
+
+**作るもの**: [body.mjs](body.mjs) に、次の9個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `tooLarge(limit)` | 関数 | 413 の `HttpError`（`Connection: close` 付き）を作る。`Content-Length` で断るときと、読んでいる途中で超えたときの2か所で使う | しない |
+| `readBody(req, { limit = 1024 * 1024 } = {})` | 関数 | ボディを上限まで読んで、Buffer で返す | する |
+| `mediaType(req)` | 関数 | リクエストの `Content-Type` を `{ type, params }` にする | する |
+| `requireType(req, accept, label)` | 関数 | `Content-Type` の種類と文字コード（UTF-8）を確かめ、違えば 415 を投げる。`readText`・`readJson`・`readForm` で使う | しない |
+| `decoder()` | 関数 | 正しくない UTF-8 で失敗する `TextDecoder` を作る | しない |
+| `toText(buf)` | 関数 | Buffer を UTF-8 の文字にする。読めなければ 400 を投げる | しない |
+| `readText(req, options)` | 関数 | テキストのボディを文字で返す | する |
+| `readJson(req, options)` | 関数 | JSON のボディを読んで、値で返す（読めなければ 400） | する |
+| `readForm(req, options)` | 関数 | フォームのボディを読んで、`URLSearchParams` で返す | する |
+
+「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
 
 [body.mjs](body.mjs) に、5つの関数を作ってください。どれも `limit`（バイト数。既定 1MB）のオプションを受け取ります。
 
@@ -286,6 +334,19 @@ export async function readJson(req, options) {
 
 ### 問題6 受け取った JSON を安全に混ぜる・選ぶ
 
+**目的**: 設定の一部だけを変える API のために、受け取った JSON を安全に混ぜる関数と、決めたキーだけを選ぶ関数を作ります。`__proto__` などで、思わぬものが書き換わるのを防ぎます。
+
+**作るもの**: [merge.mjs](merge.mjs) に、次の4個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `isPlainObject(v)` | 関数 | 値がふつうのオブジェクト（`null`・配列でない）かを返す | しない |
+| `safeMerge(target, patch, { maxDepth = 10 } = {})` | 関数 | JSON Merge Patch の決まりで、`target` に `patch` を混ぜた新しいオブジェクトを返す | する |
+| `merge(t, p, depth)` | 関数 | `safeMerge` の中で、1段ずつ混ぜて、中のオブジェクトには自分自身を呼ぶ関数 | しない（関数の中に書く） |
+| `pick(obj, keys)` | 関数 | `keys` にあるキーだけを取り出したオブジェクトを返す | する |
+
+「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
+
 設定の一部だけを変える API（`PATCH /api/settings` に `{"notifications":{"email":false}}` を送る）を作るつもりで、[merge.mjs](merge.mjs) に2つの関数を作ってください。
 
 **`safeMerge(target, patch, { maxDepth = 10 })`**: JSON Merge Patch（RFC 7396）の決まりで混ぜた、**新しい**オブジェクトを返す。`target` は書き換えない。
@@ -362,6 +423,18 @@ export function safeMerge(target, patch, { maxDepth = 10 } = {}) {
 
 ### 問題7 アップロードされた画像を安全に保存する
 
+**目的**: アップロードされた画像を、名前ではなく中身（先頭のバイト）で種類を調べてから、安全な名前で保存します。第12部のファイルの保存で同じ考え方を使います。
+
+**作るもの**: [upload.mjs](upload.mjs) に、次の3個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `ascii(bytes, start, end)` | 関数 | バイト列の一部を文字にする（`RIFF`・`WEBP` のような印を比べるため） | しない |
+| `detectImageType(bytes)` | 関数 | 先頭のバイトから `{ type, ext }` を返す（知らない種類なら `null`） | する |
+| `saveImage(file, dir, { maxBytes = 1024 * 1024 } = {})` | 関数 | 種類と大きさを確かめ、ランダムな名前で保存して、`{ id, path, type, size, originalName }` を返す（だめなら 400・413・415 の `HttpError`） | する |
+
+「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
+
 [upload.mjs](upload.mjs) に、2つの関数を作ってください。
 
 **`detectImageType(bytes)`**: `Uint8Array` の先頭のバイトから、画像の種類を `{ type, ext }` で返す。知らない種類なら `null`。
@@ -429,6 +502,10 @@ export async function saveImage(file, dir, { maxBytes = 1024 * 1024 } = {}) {
 ```
 
 ### 問題8 お問い合わせフォームと JSON の API のバグを直す
+
+**目的**: お問い合わせのフォームと JSON の API のバグを、確認スクリプトの `[NG]` を手がかりに見つけて直します。
+
+**作るもの**: 直した [buggy-contact.mjs](buggy-contact.mjs)。模範解答は、直すときに補助の関数を5個足しています。名前を見ると直し方のヒントになってしまうので、一覧は模範解答で見てください。関数を足さずに直してもかまいません。
 
 [buggy-contact.mjs](buggy-contact.mjs) は、お問い合わせのフォーム（`POST /contact`）と、同じことをする JSON の API（`POST /api/messages`）です。確認スクリプトを動かすと、18 個のうち 17 個が失敗します。
 

@@ -9,13 +9,14 @@
 
 | 項目 | 内容 |
 | --- | --- |
-| 所要時間の目安 | 10〜15時間 |
+| 所要時間の目安 | 2〜3時間（0節の「短く進める」。全部を自分で作ると 10〜15時間） |
 | 前提 | 第17〜22章（特に各章の練習問題の模範解答）、第3部 第15章 練習問題5（`writeFileAtomic`） |
 | 作るもの | `~/dev/bbs` の Git リポジトリ。`npm start` で `http://127.0.0.1:9230/` に掲示板が立ち上がるもの |
 | 確かめ方 | 完成例のテスト（[solutions/test/bbs.test.mjs](solutions/test/bbs.test.mjs)）を、自分の掲示板に対して動かす。ブラウザでも使ってみる |
 
 | フォルダ | 中身 |
 | --- | --- |
+| [starter/](starter/) | ひな形。完成例のうち、0節で自分で書く4つの所だけを空にしたもの |
 | [solutions/](solutions/) | 完成例（`bbs` パッケージ）。外から HTTP で確かめるテスト付き |
 
 > **読み方**
@@ -34,6 +35,69 @@
 | 外から HTTP だけで確かめるテスト | 第5部の成果物、第11部のテスト |
 
 ---
+
+## 0. 短く進める（ひな形を使う）
+
+早く次の部に進みたい人は、この節だけで終わりにしてかまいません。完成例をコピーし、**ログイン・返信・削除のハンドラ3つと、返信を保存する関数1つ**だけを自分で書きます。部品（`src/lib/`）、画面（`views.mjs`）、入力の確かめ、登録やスレッドを立てる処理は、完成したものを使います。1〜7節は、全部を自分で作りたい人のための詳しい説明です（仕様を調べるときに見ます）。
+
+### 0.1 ひな形を用意する
+
+```sh
+$ mkdir -p ~/dev/bbs && cd ~/dev/bbs
+$ git init
+$ cp -R ~/dev/part04/project-bbs/solutions/. .         # 完成例をまるごとコピー（.gitignore も）
+$ cp -R ~/dev/part04/project-bbs/starter/files/. .     # 書く4つの所を空にしたファイルで上書き
+$ git add -A && git commit -m "ひな形"
+$ npm test                                             # 書く前は 17 個のうち 4 個が失敗する
+```
+
+- `cp -R 元/. 先` は、「元」のフォルダの**中身**（`.` で始まるファイルも）を「先」にコピーします。2回目の `cp` は、同じ名前のファイルを上書きします
+- 空にした所は、`// ここを書く（短く進める ①…）` の後に `throw new Error('まだ書いていません')` だけが書いてあります。この行を消して、中身を書きます
+- まず `npm start` で `http://127.0.0.1:9230/` を開き、登録とスレッドを立てるところまでは動くことを確かめます（ログイン・返信・削除はまだ 500 になります）
+
+### 0.2 書く4つの所
+
+**目的**: 掲示板の、ログイン・返信・削除の3つのルートと、投稿を保存する `addPost` を書きます。セッション（第22章）、フォームの読み取り（第20章）、「自分のものだけ消せる」という認可を、1つのアプリでつなげるのが目的です。
+
+**作るもの**: 下の表の4個です。どれも、ひな形のファイルに名前・引数・`export` がもう書いてあり、中身だけを書きます。新しい関数やファイルを足す必要はありません。
+
+| | ファイル | 所 | すること | 仕様とヒント | 確かめるテスト |
+| --- | --- | --- | --- | --- | --- |
+| ① | `src/app.mjs` | `.post('/login', …)` | 名前とパスワードを確かめ、ID を作り直してログインにする。違えば、どちらが違うかを言わずに `/login` へ | 4.3節の表と、ヒント3の骨組み | `node --test --test-name-pattern='ログイン' test/bbs.test.mjs` |
+| ② | `src/app.mjs` | `.post('/threads/:id/posts', …)` | ログインした人の返信を足し、`/threads/:id#post-:postId` へ。入力の間違いは 422 | 4.4節の表。すぐ上の `.post('/threads', …)` とほとんど同じ形 | ④まで書いてから `node --test --test-name-pattern='返信' test/bbs.test.mjs` |
+| ③ | `src/app.mjs` | `.post('/posts/:id/delete', …)` | **自分の投稿だけ**を消す（他の人のものは 403） | 4.4節のヒント3の骨組み、3.5節（認可） | `node --test --test-name-pattern='削除' test/bbs.test.mjs` |
+| ④ | `src/store.mjs` | `addPost({ threadId, userId, body })` | 投稿をメモリに足し、スレッドの `updatedAt` を進め、ファイルに保存する。スレッドが無ければ `null` | すぐ上の `addThread` とほとんど同じ形。3.3節 | `npm test`（17個すべて） |
+
+`node --test --test-name-pattern='…' test/bbs.test.mjs` の `--` は、「ここから後ろは `npm` ではなく、`node --test` に渡す」という意味です。
+
+ヒント1（使うもの）: 同じファイルにある小さな道具（`readPostForm`・`requireUser`・`findThread`・`render`・`toId`）、`store` のメソッド（`findUserByName`・`getPost`・`deletePost`）、`auth.mjs` の `verifyPassword`、`validate.mjs` の `validatePost`・`normalizeNewlines`、第22章の `req.regenerateSession()`。④は `this.#data`・`this.#id('post')`・`this.#stamp()`・`this.#save()`（`addThread` で使っているもの）。
+
+ヒント2（手順）: ②は「`readPostForm` → `requireUser` → `findThread` → 本文をそろえて `validatePost` → 間違いがあれば 422 で `views.threadPage` を返す → `store.addPost` → 303」。④は「スレッドを探す（無ければ `return null`）→ 投稿のオブジェクトを作って `posts` に `push` → `thread.updatedAt` を同じ時刻に → `await this.#save()` → 投稿を返す」。
+
+ヒント3（骨組み）: ①と③は 4.3・4.4節の骨組みのとおりです。④は次の形です。
+
+```js
+async addPost({ threadId, userId, body }) {
+  const thread = this.#data.threads.find((t) => /* ? */);
+  if (!thread) return null;
+  const at = this.#stamp();
+  const post = { id: this.#id('post'), threadId, userId, body, createdAt: at, deleted: false };
+  /* ? 投稿を足す */
+  thread.updatedAt = at;
+  /* ? 保存する */
+  return post;
+}
+```
+
+### 0.3 確かめる
+
+```sh
+$ npm test                         # 17 個すべてが通れば完成
+$ npm start                        # ブラウザで、ログイン → 返信 → 自分の返信を削除、を試す
+$ git add -A && git commit -m "ログイン・返信・削除を書いた"
+```
+
+書けたら、[solutions/src/app.mjs](solutions/src/app.mjs)・[solutions/src/store.mjs](solutions/src/store.mjs) と見比べます。
 
 ## 1. 準備
 

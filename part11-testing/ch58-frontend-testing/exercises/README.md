@@ -30,6 +30,10 @@
 
 ### 問題1 期限つきのタスクの行
 
+**目的**: 部品の決まりを、役割と名前で探して確かめるテストを書きます。
+
+**作るもの**: [TaskCard.test.tsx](TaskCard.test.tsx) に足すテスト
+
 [TaskCard.tsx](TaskCard.tsx) は、本文の `TaskItem` に期限を足した部品です。決まりを確かめるテストを、[TaskCard.test.tsx](TaskCard.test.tsx) に書き足してください。今日の日付は props の `today`（`'YYYY-MM-DD'`）で受け取ります。
 
 | 決まり | |
@@ -94,6 +98,10 @@ test.each([
 
 ### 問題2 題名を直すフォーム
 
+**目的**: user-event で打ったり押したりして、フォームの決まりを確かめるテストを書きます。
+
+**作るもの**: [EditTitleForm.test.tsx](EditTitleForm.test.tsx) に足すテスト（`setup` はひな形にある）
+
 [EditTitleForm.tsx](EditTitleForm.tsx) は、タスクの題名を直すフォームです。決まりを確かめるテストを、[EditTitleForm.test.tsx](EditTitleForm.test.tsx) に書き足してください。
 
 | 決まり | |
@@ -150,6 +158,14 @@ test('保存している間は、ボタンが「保存中…」で押せない',
 ```
 
 ### 問題3 テストが探せる部品を作る
+
+**目的**: 先にあるテストが、役割と名前で探せるように部品を作ります。
+
+**作るもの**: [TaskFilter.tsx](TaskFilter.tsx) に、次の1つを書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `TaskFilter({ tasks, filter, onChange }: Props): ReactNode` | コンポーネント | `<fieldset>` と `<legend>` で囲んだ、件数つきの3つのラジオボタン | する |
 
 今度は逆に、テスト（[TaskFilter.test.tsx](TaskFilter.test.tsx)）が先にあります。テストが役割と名前で探せるように、[TaskFilter.tsx](TaskFilter.tsx) を書いてください。
 
@@ -214,6 +230,10 @@ export function TaskFilter({ tasks, filter, onChange }: Props): ReactNode {
 
 ### 問題4 考えて答える
 
+**目的**: 画面のテストの考え方を、言葉で説明します。
+
+**作るもの**: predict.md の4つの答え
+
 [predict.md](predict.md) の4つの問いに答えてください。
 
 ---
@@ -221,6 +241,10 @@ export function TaskFilter({ tasks, filter, onChange }: Props): ReactNode {
 ## 応用
 
 ### 問題5 API を読む部品の、書き換えと失敗
+
+**目的**: 偽物の API を使って、読み込み・書き換え・失敗のときの画面を確かめるテストを書きます。
+
+**作るもの**: [TaskListPanel.test.tsx](TaskListPanel.test.tsx) に足すテスト
 
 本文の [TaskListPanel.tsx](TaskListPanel.tsx) のうち、本文で確かめていない所のテストを、[TaskListPanel.test.tsx](TaskListPanel.test.tsx) に書き足してください。道具は本文5節の [test-helpers.tsx](test-helpers.tsx) です。
 
@@ -279,6 +303,10 @@ test('足すのに失敗したら（422）、理由をフォームに出す', as
 
 ### 問題6 ときどき失敗するテストを直す
 
+**目的**: ときどき失敗するテストを、時間や順番に頼らない書き方に直します。
+
+**作るもの**: 直した [flaky.test.tsx](flaky.test.tsx)（4つのテスト）
+
 [flaky.test.tsx](flaky.test.tsx) の4つのテストは、`npx vitest run flaky.test.tsx` で動かすと、たいてい通ります。ところが、偽物の API の応答を遅らせたり、テストの順番を変えたりすると、失敗します。[check-flaky.ts](check-flaky.ts) は、遅れ（0ms・150ms）と順番（4通り）を変えて、8回動かします。
 
 ```sh
@@ -335,6 +363,10 @@ test('Enter で1回だけ送る', async () => {
 
 ### 問題7 画面から API まで通す E2E
 
+**目的**: 本物のブラウザで、画面から API まで通す E2E のテストを書きます。
+
+**作るもの**: [e2e/tasks.spec.ts](e2e/tasks.spec.ts) に足すテスト
+
 本文の画面（`../samples/app`）を本物のブラウザで動かし、[e2e/tasks.spec.ts](e2e/tasks.spec.ts) に E2E のテストを書き足してください。API と画面は、[playwright.config.ts](playwright.config.ts) が 9723・9724 で起動します。データは、テストごとに「牛乳を買う」（未完了）と「第58章を読む」（完了）に戻ります。
 
 | 確かめること | |
@@ -388,6 +420,17 @@ test('チェックを付けると完了になり、読み込み直しても完�
 ## 発展
 
 ### 問題8 自動で保存するフックの、時間の動き
+
+**目的**: フェイクタイマーで時間を進め、自動で保存するフックの状態の移り変わりを確かめるテストを書きます。
+
+**作るもの**: [useAutoSave.test.ts](useAutoSave.test.ts) に足すテストを書きます（`setup` はひな形にあります）。模範解答は、補助の関数を2つ足しています。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `advance(ms: number)` | 関数 | `act` の中で `vi.advanceTimersByTime(ms)` を呼ぶ（state の更新を `result` まで届かせる） | しない |
+| `deferred()` | 関数 | 後で解決・失敗させられる Promise と、その `resolve`・`reject` を返す（保存している途中を確かめるため） | しない |
+
+「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
 
 [useAutoSave.ts](useAutoSave.ts) の `useAutoSave(value, save, delayMs)` は、打つのが止まったら自動で保存するフックです。戻り値は今の状態（`'idle'`・`'pending'`・`'saving'`・`'saved'`・`'error'`）です。決まりを確かめるテストを、フェイクタイマーと `renderHook`（本文6節）で、[useAutoSave.test.ts](useAutoSave.test.ts) に書き足してください。
 

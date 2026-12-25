@@ -6,13 +6,14 @@
 
 | 項目 | 内容 |
 | --- | --- |
-| 所要時間の目安 | 6〜10時間 |
+| 所要時間の目安 | 1〜2時間（0節の「短く進める」。全部を自分で TypeScript にすると 6〜10時間） |
 | 前提 | 第6部の成果物（`~/dev/task-api` のブランチ `part06-postgres`）、第35〜38章 |
 | 作るもの | `~/dev/task-api` の新しいブランチ。`src/` と `test/` のファイルがすべて `.ts` で、`npm start`（`node src/server.ts`）で `http://127.0.0.1:9490/api/tasks` に立ち上がるもの |
 | 確かめ方 | `npm run check`。テストは完成例の [solutions/test/api.test.ts](solutions/test/api.test.ts)（30 個） |
 
 | フォルダ | 中身 |
 | --- | --- |
+| [starter/](starter/) | ひな形。完成例のうち、0節で自分で書く型（`types.ts` の3つと、サービスの引数の型）だけを外したもの |
 | [solutions/](solutions/) | 完成例（`task-api` パッケージ）。外から HTTP で確かめるテスト付き |
 
 > **読み方**
@@ -31,6 +32,92 @@
 | `npm run check` で、型・ESLint・テストをまとめて確かめる | 第11部 第59章（GitHub Actions で、プッシュのたびに動かす） |
 
 ---
+
+## 0. 短く進める（ひな形を使う）
+
+早く次の部に進みたい人は、この節だけで終わりにしてかまいません。第7部の完成例（すべて `.ts` にしたもの）を自分のリポジトリにコピーし、**層と層の間の形を決める型3つと、サービスの引数の型**だけを自分で書きます。ほかのファイルの型、Zod、ESLint の設定は、完成したものを使います。1〜7節は、全部を自分で TypeScript にしたい人のための詳しい説明です（エラーの直し方を調べるときに見ます）。
+
+### 0.1 ひな形を用意する
+
+```sh
+$ cd ~/dev/part06 && docker compose up -d --wait               # PostgreSQL を動かす（第6部と同じ）
+$ cd ~/dev/task-api
+$ git status                                                  # 書きかけが無いこと（nothing to commit）を確かめる
+$ git switch part06-postgres                                  # 第6部のブランチから
+$ git switch -c part07-typescript
+$ git rm -r -q src test                                       # .mjs のファイルを片付ける（完成例の .ts に入れ替えるため）
+$ cp -R ~/dev/part07/project-task-api/solutions/. .           # 第7部の完成例をコピー
+$ cp -R ~/dev/part07/project-task-api/starter/files/. .       # 書く所の型を外したファイルで上書き
+$ npm ci
+$ cp .env.example .env                                        # PORT が 9490 になる
+$ git add -A && git commit -m "第7部のひな形"
+$ npm test                                                    # 30 個すべて通る（型は動きに関係しないため）
+$ npx tsc                                                     # 型のエラーが 59 個出る。これを 0 にする
+```
+
+- `git rm -r -q src test` は、`src` と `test` の中のファイル（第6部の `.mjs`）を消して、消したことを Git に伝えます（`-r` はフォルダの中まで）。消したものは第6部のブランチに残っているので、`git switch part06-postgres` でいつでも見られます
+- `cp -R 元/. 先` は、「元」のフォルダの**中身**を「先」にコピーし、同じ名前のファイルを上書きします
+- `node` は型を取り除いて動かすだけなので（第37章 1節）、型が無くても、間違っていても、テストは通ります。型が正しいかを確かめるのは `npx tsc` です
+
+### 0.2 書く2つの所
+
+**目的**: タスクの型とデータの層の形を書き、サービスの関数に型を付けて、`npx tsc` のエラーを 0 にします。型を書く場所（`types.ts`）と使う場所（`services/tasks.ts`）を分け、データの層をどれに替えても同じ形にそろえるのが目的です。
+
+**作るもの**: ①は `src/types.ts` に、次の3個を書きます（どれも `export` する）。②は新しいものを作らず、`src/services/tasks.ts` にもうある関数（`dateIn`・`createTaskService` と、その中の `checkTitle`・`checkDueDate`・`checkUniqueTitle`・`mustGet`・`has`）の引数と変数に、型を付けるだけです。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `Task` | 型 | API が返すタスクの形（8つの項目） | する |
+| `TaskFields` | 型 | `Task` から `id` を除いたもの（データの層に入れる項目） | する |
+| `TaskRepo` | 型（`interface`） | データの層の形。下の表の7つのメソッド | する |
+
+| | ファイル | 書くもの | 仕様とヒント | 書いた後の `npx tsc` |
+| --- | --- | --- | --- | --- |
+| ① | `src/types.ts` | `// ここを書く（短く進める ①-1〜3）` の3か所: タスクの型 `Task`（8つの項目）、`TaskFields`（`Task` から `id` を除いたもの）、データの層の形 `interface TaskRepo`（7つのメソッド） | 3.4節（データの層の型）、3.6節 段階1のヒント3の骨組み。項目は第5部の README 2.2節、メソッドは第6部 0.2節の表と `pg-tasks.ts` | 36 個（すべて `src/services/tasks.ts` と、それを呼ぶ所） |
+| ② | `src/services/tasks.ts` | 型の付いていない関数の引数と変数（`dateIn`・`checkTitle` など10か所）に型を付ける。使う型は、ファイルの上のほうと `types.ts` に、もう書いてある | 3.3節（よく出るエラーと直し方）、3.6節 段階5 | 0 個 |
+
+① の `TaskRepo` のメソッドの戻り値（ここだけは迷いやすいので書いておきます）:
+
+| メソッド | 引数 | 戻り値の型 |
+| --- | --- | --- |
+| `listPage` | `q: ListPageQuery` | `Promise<Page<Task>>` |
+| `get` | `id: number` | `Promise<Task \| null>`（無ければ null） |
+| `findOpenByTitle` | `title: string, exceptId?: number \| null` | `Promise<Task \| null>` |
+| `countByStatus` | `status: Status` | `Promise<number>` |
+| `insert` | `fields: TaskFields` | `Promise<Task>` |
+| `update` | `id: number, fields: Partial<TaskFields>, options?: VersionCheck` | `Promise<Task \| null>`（版が違えば null） |
+| `remove` | `id: number, options?: VersionCheck` | `Promise<boolean>` |
+
+ヒント1（使うもの）: `type 名前 = { 項目: 型; … }`（第35章 4節）、`string | null`（第35章 5節）、`Omit<型, 'id'>`・`Partial<型>`（第36章 5節）、`interface`（第37章 4.1節）、`Promise<型>`。②で使う型: `TaskServiceDeps`・`CreateInput`・`UpdateInput`（同じファイルの上のほう）、`ListPageQuery`・`VersionCheck`・`Task`・`TaskFields`（`types.ts`）。
+
+ヒント2（手順）: ②は `npx tsc` のエラーを上から1つずつ見ます。`TS7006`（`Parameter 'x' implicitly has an 'any' type`）と `TS7031`（分割代入した引数に型が無い）は、その引数に型を書けば消えます。戻り値の型も書いておくと、間違いが見つかりやすくなります（例: `checkTitle(title: unknown): string`）。`const next = {}` は `Partial<TaskFields>` にしないと、後で項目を入れられません。
+
+ヒント3（骨組み）:
+
+```ts
+// ① src/types.ts
+export type Task = { id: number; title: string; status: Status; dueDate: string | null; /* ? createdAt・updatedAt・completedAt・version */ };
+export type TaskFields = /* ? */;
+export interface TaskRepo {
+  listPage(q: ListPageQuery): Promise<Page<Task>>;
+  get(id: number): Promise<Task | null>;
+  /* ? 上の表の残りの5つ */
+}
+
+// ② src/services/tasks.ts
+function dateIn(timeZone: string, date: Date): string {
+export function createTaskService({ repo, clock, maxDoing = 3, timeZone = 'Asia/Tokyo', publish = () => {} }: /* ? */) {
+async update(id: number, changes: UpdateInput = {}, { expectedVersion }: /* ? */ = {}): Promise<Task> {
+```
+
+### 0.3 確かめる
+
+```sh
+$ npm run check                                     # tsc → ESLint → 30 個のテスト。エラー 0 で終われば完成
+$ git add -A && git commit -m "型を書いた"
+```
+
+書けたら、[solutions/src/types.ts](solutions/src/types.ts)・[solutions/src/services/tasks.ts](solutions/src/services/tasks.ts) と見比べます。
 
 ## 1. 準備
 

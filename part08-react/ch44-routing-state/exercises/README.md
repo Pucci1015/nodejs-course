@@ -29,6 +29,15 @@
 
 ### 問題1 URL の検索パラメータと条件の行き来
 
+**目的**: 一覧の条件（状態・ページ・検索の文字）を URL の検索パラメータに持ち、読み書きする純粋な関数を作ります。URL に置くと、再読み込みや共有をしても条件が残ります。
+
+**作るもの**: [listParams.ts](listParams.ts) に、次の2個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `parseListParams(params: URLSearchParams): ListParams` | 関数 | 検索パラメータを確かめて `ListParams` にする（知らない値は捨て、既定の値にする） | する |
+| `toListParams({ statuses, page, q }: ListParams): URLSearchParams` | 関数 | `ListParams` を検索パラメータにする（既定の値は書かない） | する |
+
 [listParams.ts](listParams.ts) の `parseListParams(params)` と `toListParams(p)` を書いてください（本文4節）。本文の `filters.ts` と同じ考え方で、状態を**いくつも**選べ、ページの番号もある一覧の条件を扱います。
 
 ```ts
@@ -90,6 +99,14 @@ export function toListParams({ statuses, page, q }: ListParams): URLSearchParams
 
 ### 問題2 今のページが分かるメニュー
 
+**目的**: `NavLink` で、今のページが分かるメニューを作ります。
+
+**作るもの**: [Nav.tsx](Nav.tsx) に、次の1つを書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `Nav({ items }: { items: NavItem[] }): ReactNode` | コンポーネント | `<nav>` のリンクの列（今のページに `aria-current="page"`） | する |
+
 [Nav.tsx](Nav.tsx) の `Nav({ items })` を書いてください（本文5.2節）。
 
 - `aria-label="メニュー"` の `<nav>` の中の `<ul>` に、`items` の順に `NavLink` を `<li>` で並べます。
@@ -146,6 +163,15 @@ export function Nav({ items }: { items: NavItem[] }): ReactNode {
 
 ### 問題3 URL の `:id` を読むページ
 
+**目的**: URL の `:id` を `useParams` で読み、正しい数でなければ「見つかりません」にします。URL は利用者が書き換えられるので、必ず確かめます。
+
+**作るもの**: [TaskIdPage.tsx](TaskIdPage.tsx) に、次の2個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `parseId(s: string \| undefined): number \| null` | 関数 | 正しい id の文字なら数を、そうでなければ `null` を返す | する |
+| `TaskIdPage(): ReactNode` | コンポーネント | `:id` を読んで見出しを出すページ | する |
+
 [TaskIdPage.tsx](TaskIdPage.tsx) の `parseId(s)` と `TaskIdPage()` を書いてください（本文3節）。
 
 - `parseId`: 1 以上の整数の文字（0 で始まらない、9 けたまで）なら数を、それ以外（`undefined` を含む）なら `null` を返します。
@@ -187,6 +213,10 @@ export function TaskIdPage(): ReactNode {
 
 ### 問題4 予想して確かめる（調べる問題）
 
+**目的**: ルーティングと state の置き場所の動きを、動かす前に予想します。
+
+**作るもの**: predict.md の6つの予想と、確かめた結果
+
 [predict.md](predict.md) の6つの問いについて、**先に予想を書いてから**、本文の `app` で確かめてください。テストはありません。答えと説明は [../solutions/README.md](../solutions/README.md) にあります。
 
 ---
@@ -194,6 +224,19 @@ export function TaskIdPage(): ReactNode {
 ## 応用
 
 ### 問題5 何ページ目かを URL に持つ
+
+**目的**: 何ページ目かを URL の `?page=` に持つフックと、前後のページのボタンを作ります。
+
+**作るもの**: [Pager.tsx](Pager.tsx) に、次の4個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `read(params: URLSearchParams)` | 関数 | 検索パラメータから `page` を読む（正しくなければ 1）。`usePage` の中で使う | しない |
+| `usePage(): [number, (page: number) => void]` | 関数 | `[今のページ, ページを変える関数]` を返す | する |
+| `setPage(page: number)` | 関数 | `usePage` の中で、`?page=` を書き換える（1 なら消す） | しない（関数の中に書く） |
+| `Pager({ hasNext }: { hasNext: boolean }): ReactNode` | コンポーネント | 前・次のボタンと今のページ | する |
+
+「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
 
 [Pager.tsx](Pager.tsx) の `usePage()` と `Pager({ hasNext })` を書いてください（本文4節）。
 
@@ -254,6 +297,20 @@ export function Pager({ hasNext }: { hasNext: boolean }): ReactNode {
 
 ### 問題6 Context で配る「暗い色」
 
+**目的**: Context で、離れた部品に「暗い色」の設定を配ります。Provider の外で使ったら、すぐに分かるエラーを投げます。
+
+**作るもの**: [theme.tsx](theme.tsx) に、次の5個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `ThemeContext` | Context | `createContext<ThemeValue \| null>(null)` で作る Context（既定は `null`） | しない |
+| `ThemeProvider({ initial = 'light', children }: { initial?: Theme; children: ReactNode }): ReactNode` | コンポーネント | テーマと切り替える関数を配る部品 | する |
+| `toggle()` | 関数 | `ThemeProvider` の中で、`light` と `dark` を切り替える | しない（関数の中に書く） |
+| `useTheme(): ThemeValue` | 関数 | Context の値を返す（Provider の外なら投げる） | する |
+| `ThemeToggle(): ReactNode` | コンポーネント | テーマを切り替えるボタン | する |
+
+「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
+
 [theme.tsx](theme.tsx) の `ThemeProvider`・`useTheme`・`ThemeToggle` を書いてください（本文7節）。
 
 - `ThemeProvider({ initial, children })`: テーマ（`'light'` か `'dark'`。最初は `initial`、無ければ `'light'`）を state に持ち、`{ theme, toggle }` を Context で配ります。`toggle()` で `light` と `dark` が入れ替わります。
@@ -302,6 +359,14 @@ export function ThemeToggle(): ReactNode {
 ```
 
 ### 問題7 URL とページの対応表
+
+**目的**: URL とページの対応表を、`<Routes>` と `<Route>` で書きます。
+
+**作るもの**: [AppRoutes.tsx](AppRoutes.tsx) に、次の1つを書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `AppRoutes(): ReactNode` | コンポーネント | URL ごとのページの対応表 | する |
 
 [AppRoutes.tsx](AppRoutes.tsx) の `AppRoutes()` を、`<Routes>` と `<Route>` で書いてください（本文2・8節）。ページの部品は [pages.tsx](pages.tsx) にあります。
 
@@ -359,6 +424,22 @@ export function AppRoutes(): ReactNode {
 ## 発展
 
 ### 問題8 離れた部品で「選んだタスク」を共有する
+
+**目的**: 離れた部品（一覧のチェックボックスと、上のバー）で、「選んだタスク」を共有します。値と変える関数を別の Context に分けます。
+
+**作るもの**: [selection.tsx](selection.tsx) に、次の7個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `selectionReducer(selected: number[], action: Action): number[]` | 関数 | 選んだ id の配列と action から、新しい配列を返す | する |
+| `SelectedContext` | Context | 選んだ id の配列を配る Context（既定は `null`） | しない |
+| `DispatchContext` | Context | `dispatch` を配る Context（既定は `null`） | しない |
+| `SelectionProvider({ children }: { children: ReactNode }): ReactNode` | コンポーネント | `useReducer` で持った選択を、2つの Context で配る部品 | する |
+| `useSelection()` | 関数 | 選んだ id と、選ぶ・外す・全部選ぶなどの関数を返す（Provider の外なら投げる） | する |
+| `SelectableItem({ id, title }: { id: number; title: string }): ReactNode` | コンポーネント | 1つのタスクのチェックボックス | する |
+| `SelectionBar({ allIds }: { allIds: number[] }): ReactNode` | コンポーネント | 選んだ数と、全部選ぶ・外すボタンのバー | する |
+
+「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
 
 [selection.tsx](selection.tsx) の5つを書いてください（本文7.3節）。一覧のチェックボックスと、画面の上のバーという、離れた部品で「選んだタスクの id の配列」を共有します。
 

@@ -6,13 +6,14 @@
 
 | 項目 | 内容 |
 | --- | --- |
-| 所要時間の目安 | 6〜10時間 |
+| 所要時間の目安 | 1〜2時間（0節の「短く進める」。全部を自分で作ると 6〜10時間） |
 | 前提 | 第5部の成果物（`~/dev/task-api`）、第29〜32章（特に、第32章の練習問題8の模範解答） |
 | 作るもの | `~/dev/task-api` の新しいブランチ。`npm start` で、PostgreSQL に保存する API が `http://127.0.0.1:9460/api/tasks` に立ち上がるもの |
 | 確かめ方 | 完成例のテスト（[solutions/test/api.test.mjs](solutions/test/api.test.mjs)、30 個）を、自分の API に対して動かす |
 
 | フォルダ | 中身 |
 | --- | --- |
+| [starter/](starter/) | ひな形。完成例のうち、0節で自分で書く5つのメソッドだけを空にしたもの |
 | [solutions/](solutions/) | 完成例（`task-api` パッケージ）。外から HTTP で確かめるテスト付き |
 
 > **読み方**
@@ -31,6 +32,88 @@
 | テストごとにスキーマを分ける | 第11部 第57章（データベースを使うテスト） |
 
 ---
+
+## 0. 短く進める（ひな形を使う）
+
+早く次の部に進みたい人は、この節だけで終わりにしてかまいません。第6部の完成例を自分のリポジトリにコピーし、**データの層（`src/repositories/pg-tasks.mjs`）の SQL を書く5つのメソッド**だけを自分で書きます。表を作るマイグレーション、プール、一覧のキーセットの SQL（`listPage`）、`insert`、冪等キーの表は、完成したものを使います。1〜7節は、全部を自分で作りたい人のための詳しい説明です（仕様を調べるときに見ます）。
+
+### 0.1 ひな形を用意する
+
+```sh
+$ cd ~/dev/part06 && docker compose up -d --wait               # PostgreSQL を動かす（1.2節）
+$ cd ~/dev/task-api
+$ git status                                                  # 書きかけが無いこと（nothing to commit）を確かめる
+$ git switch -c part06-postgres                               # 第5部の形を残して、新しいブランチで
+$ cp -R ~/dev/part06/project-task-api/solutions/. .           # 第6部の完成例をコピー（第5部のファイルを上書きする）
+$ cp -R ~/dev/part06/project-task-api/starter/files/. .       # 書く5つのメソッドを空にしたファイルで上書き
+$ git rm -q src/repositories/memory-tasks.mjs                 # 第6部では使わない（完成例にも無い）
+$ npm ci
+$ cp .env.example .env                                        # PORT が 9460 になる
+$ git add -A && git commit -m "第6部のひな形"
+$ npm test                                                    # 書く前は 30 個のうち 18 個が失敗する
+```
+
+- `cp -R 元/. 先` は、「元」のフォルダの**中身**を「先」にコピーし、同じ名前のファイルを上書きします。第5部で自分で書いたルートも、第6部の完成例のもの（中身はほとんど同じ）に置き換わります。何が変わったかは `git diff main --stat` で見られます
+- `git rm -q ファイル` は、ファイルを消して、消したことを Git に伝えます（`-q` は表示を少なくする）。間違えても `git switch main` で第5部の形に戻れます
+- 空にしたメソッドは、`// ここを書く（短く進める ①…）` の後に `throw new Error('まだ書いていません')` だけが書いてあります。同じファイルの `toTask`・`column`・`rethrow`・`insert`・`listPage` は、書いてあるものを使います（特に `insert` は、④を書くときの見本になります）
+
+### 0.2 書く5つのメソッド（どれも `src/repositories/pg-tasks.mjs`）
+
+**目的**: データの層を PostgreSQL に替えるために、タスクを読む・探す・数える・変える・消す SQL を書きます。プレースホルダ（第31・32章）と、版が同じときだけ変える `WHERE version = $n`（第30章）を使うのが目的です。
+
+**作るもの**: 下の表の5個です。どれも `createPgTaskRepo(pool)` が返すオブジェクトのメソッドで、ひな形に名前と引数がもう書いてあります。中で使う `toTask`・`rethrow` も、同じファイルに書いてあります。新しい関数を足す必要はありません。
+
+| | メソッド | すること | 戻り値 | 仕様とヒント |
+| --- | --- | --- | --- | --- |
+| ① | `get(id)` | `id` の1行を読む | タスク（`toTask(行)`）。無ければ `null` | 3.7節 段階1のヒント3の骨組み |
+| ② | `findOpenByTitle(title, exceptId = null)` | 終わっていない（`status <> 'done'`）タスクから、題名が `title` で、id が `exceptId` でないものを1つ | タスクか `null` | 3.7節 段階2のヒント2の1とヒント3 |
+| ③ | `countByStatus(status)` | その状態のタスクを数える | 数（`::int` で数にする） | 3.7節 段階2のヒント2の2 |
+| ④ | `update(id, fields, { expectedVersion } = {})` | `fields` の列だけを変える。`expectedVersion` があれば `AND version = $n` を付け、版が違えば何も変えない | 変えたタスク。変えられなければ `null`。エラーは `rethrow(err)` に渡す | 3.7節 段階1の表とヒント3の骨組み、3.3節 |
+| ⑤ | `remove(id, { expectedVersion } = {})` | ④と同じく、版が同じときだけ消す | 消せたら `true`（`result.rowCount > 0`） | 3.7節 段階1の表 |
+
+①②③を先に書きます（タスクを作るときに、サービスが②で同じ題名を探すため）。書いたら確かめます。
+
+```sh
+$ node --test --test-name-pattern='^([2-7]|13)\.' test/api.test.mjs          # ①②③を書いたら（作る・見る。7個）
+$ node --test --test-name-pattern='^([89]|1[012]|2[67])\.' test/api.test.mjs  # ④⑤を書いたら（変える・消す・同時。7個）
+$ npm test                                                                 # 30 個すべて
+```
+
+ヒント1（使うもの）: `db.query(SQL, 値の配列)` と、その結果の `rows`・`rowCount`（第32章 3節）、`$1`・`$2` のプレースホルダ（第31章 1節）、`RETURNING *`（第31章 3節）、同じファイルの `toTask`（行をタスクにする）・`column`（`dueDate` → `due_date` のように、決めた表から列の名前を選ぶ）・`rethrow`（23505 を `ConflictError` にする）。
+
+ヒント2（手順）: ④は、すぐ上の `insert` と同じく「`Object.keys(fields)` → 列の名前と `$番号` を並べる → 値の配列を作る」の後に、`WHERE id = $n` と（あれば）`AND version = $m` を足し、`try` / `catch` で `rethrow` します。版が違うと UPDATE は0行になり、`rows[0]` が `undefined` なので、`toTask` が `null` を返します（それをサービスが 412 にします）。
+
+ヒント3（骨組み）:
+
+```js
+async update(id, fields, { expectedVersion } = {}) {
+  const keys = Object.keys(fields).filter((k) => k !== 'id');
+  if (keys.length === 0) return this.get(id);
+  const values = keys.map((k) => fields[k]);
+  const sets = keys.map((k, i) => `${column(k)} = $${i + 1}`).join(', ');
+  values.push(id);
+  let sql = `UPDATE tasks SET ${sets} WHERE id = $${values.length}`;
+  if (expectedVersion !== undefined) {
+    /* ? 値を足して、AND version = $n を足す */
+  }
+  try {
+    const { rows } = await db.query(`${sql} RETURNING *`, values);
+    return /* ? */;
+  } catch (err) {
+    rethrow(err);
+  }
+},
+```
+
+### 0.3 確かめて、使う
+
+```sh
+$ npm test                                         # 30 個すべてが通れば完成
+$ npm start                                        # 起動し直しても、作ったタスクが残ることを curl で確かめる
+$ git add -A && git commit -m "データの層の SQL を書いた"
+```
+
+書けたら、[solutions/src/repositories/pg-tasks.mjs](solutions/src/repositories/pg-tasks.mjs) と見比べます。
 
 ## 1. 準備
 

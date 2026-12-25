@@ -6,13 +6,14 @@
 
 | 項目 | 内容 |
 | --- | --- |
-| 所要時間の目安 | 10〜14時間 |
+| 所要時間の目安 | 2〜3時間（0節の「短く進める」。全部を自分で作ると 10〜14時間） |
 | 前提 | 第8部の成果物（`~/dev/task-api` のブランチ `part08-web`）、第51〜55章、第6部の PostgreSQL（`~/dev/part06` の `compose.yaml`） |
 | 作るもの | `~/dev/task-api` の API に `/api/auth/…` を足し、`/api/tasks` と `/api/events` をログインしている人だけのものにする。`web/` に、ログイン・登録・確認・再設定のページを足す |
 | 確かめ方 | API: `npm run check`（テストは [solutions/test/api.test.ts](solutions/test/api.test.ts) の 30 個と [solutions/test/auth.test.ts](solutions/test/auth.test.ts) の 15 個）。画面: `web/` で `npm run check`（[solutions/web/test/](solutions/web/test/) の 34 個） |
 
 | フォルダ | 中身 |
 | --- | --- |
+| [starter/](starter/) | ひな形。完成例のうち、0節で自分で書く4つの所（ログインと登録の芯）だけを空にしたもの |
 | [solutions/](solutions/) | 完成例（API の `task-api` パッケージと、画面の `web/`）。どちらにもテストが付いている |
 
 > **読み方**
@@ -33,6 +34,94 @@
 | 本番だけ `Secure`・`__Host-` の Cookie にする | 第12部 第62章（HTTPS とリバースプロキシ、`trust proxy`） |
 
 ---
+
+## 0. 短く進める（ひな形を使う）
+
+早く次の部に進みたい人は、この節だけで終わりにしてかまいません。完成例（API と画面）を自分のリポジトリにコピーし、**ログインと登録の芯になる4つの所**だけを自分で書きます。表、メール、トークン、パスワードの再設定、IdP でのログイン、CSRF とヘッダの守り、画面（`web/`）は、完成したものを使います。1〜7節は、全部を自分で作りたい人のための詳しい説明です（仕様を調べるときに見ます）。
+
+### 0.1 ひな形を用意する
+
+```sh
+$ cd ~/dev/part06 && docker compose up -d --wait                # PostgreSQL を動かす（1.4節）
+$ cd ~/dev/task-api
+$ git status                                                   # 書きかけが無いこと（nothing to commit）を確かめる
+$ git switch part08-web                                        # 第8部のブランチから（第9部の next/ は使わない）
+$ git switch -c part10-auth
+$ cp -R ~/dev/part10/project-task-auth/solutions/. .           # 第10部の完成例をコピー（API と web/ を上書きする）
+$ cp -R ~/dev/part10/project-task-auth/starter/files/. .       # 書く4つの所を空にしたファイルで上書き
+$ npm ci && (cd web && npm ci)
+$ cp .env.example .env
+$ git add -A && git commit -m "第10部のひな形"
+$ npm test                                                     # 書く前は 45 個のうち 42 個が失敗する（どのテストも最初に登録するため）
+```
+
+- `cp -R 元/. 先` は、「元」のフォルダの**中身**を「先」にコピーし、同じ名前のファイルを上書きします。第8部の `web/` も、ログインのページを足した第10部の画面に置き換わります
+- 起動したときのマイグレーション 004 は、**今あるタスクと冪等キーを消します**（タスクに持ち主の列を足すため。2.5節）。第7部までに作ったタスクは無くなります
+- 空にした所は、`// ここを書く（短く進める ①…）` の後に `throw new Error('まだ書いていません')` だけが書いてあります
+- テストは、偽のメールのサーバと練習用の IdP を自分の中で起動するので、PostgreSQL だけを動かしておけば十分です
+
+### 0.2 書く4つの所
+
+**目的**: ログインと登録のサービス、ログインのルート、ログインしている人を確かめるミドルウェアを書きます。パスワードの確かめ方（第51章）、セッションの作り直し（第52章）、確認のメール（第53章）を、本物のアプリの流れに入れるのが目的です。
+
+**作るもの**: 下の表の4個です。①②は `createAuthService` が返すオブジェクトのメソッド、③はルート、④は `export` する `requireUser` が返すミドルウェアの中身です。どれも、ひな形のファイルに名前・引数・`export` がもう書いてあり、中身だけを書きます。新しい関数やファイルを足す必要はありません。
+
+②（登録）から書くと、テストが進みやすくなります（どのテストも、最初に登録して、メールのリンクを開いて、ログインするため）。
+
+| | ファイル | 所 | すること | 仕様とヒント |
+| --- | --- | --- | --- | --- |
+| ① | `src/services/auth.ts` | `login(rawEmail, password)` | アドレスを `normalizeEmail` でそろえて探し、パスワードを確かめる。無いアドレス・パスワードなし・違うパスワードは `{ kind: 'invalid' }`、確認がまだなら `{ kind: 'unverified' }`、合えば `{ kind: 'ok', userId }`。**無いアドレスでも `dummyHash()` で同じだけ時間をかける** | 2.3節、第51章 3節・5節、第53章 5.2節 |
+| ② | `src/services/auth.ts` | `register(rawEmail, password)` | `checkPolicy` → `hashPassword`（どの道でも計算する）→ 登録済みなら「登録済みです」のメールを送って終わる → 新しければ `users.insertWithPassword` → `sendVerifyMail` | 2.2節、第53章 5.3節 |
+| ③ | `src/routes/auth.ts` | `router.post('/login', …)` | `Credentials.parse(req.body)` → `auth.login` → `invalid` は 401、`unverified` は 403（`type: 'urn:task-api:email-not-verified'`）→ `logIn(req, r.userId)`（ID を作り直す）→ 204 | 2.1節の表、2.3節 |
+| ④ | `src/middleware/require-user.ts` | `requireUser(users)` が返す関数の中 | `req.session.userId` が無ければ 401。あれば `users.findById`。ユーザーが消されていたらセッションも消して 401。いれば `req.user = { id, email }` にして `next()` | 2.5節、第52章 練習問題3 |
+
+書いたら確かめます（どのコマンドも、ファイルを1つだけ書きます。3.11節の注意）。
+
+```sh
+$ node --test --test-name-pattern='^(31|33|34|35)\.' test/auth.test.ts   # ①②③を書いたら（4個）
+$ node --test --test-name-pattern='^(32|36)\.' test/auth.test.ts         # ④を書いたら（2個）
+$ npm test                                                              # 45 個すべて
+```
+
+ヒント1（使うもの）: `users` のメソッド（`findByEmail`・`findById`・`insertWithPassword`。`src/repositories/pg-users.ts`）、`hashPassword`・`verifyPassword`・`dummyHash`（`src/auth/password.ts`）、同じファイルの `normalizeEmail`・`checkPolicy`・`sendVerifyMail`・`link`・`deliver`、`buildAlreadyRegisteredMail`（`src/auth/mails.ts`）、`HttpProblem`、同じファイルの `logIn`、`req.session.destroy(コールバック)`。
+
+ヒント2（手順）: ①は「`findByEmail` → `verifyPassword(user?.passwordHash ?? (await dummyHash()), password)` → 結果で3つに分ける」の順です。先に `user === null` で `return` すると、無いアドレスのときだけ速く返り、「そのアドレスは無い」ことが時間で分かってしまいます（第51章 5節）。②も同じ理由で、登録済みかを調べる**前に** `hashPassword` を計算します。
+
+ヒント3（骨組み）:
+
+```ts
+// ①
+async login(rawEmail: string, password: string): Promise<LoginResult> {
+  const user = await users.findByEmail(normalizeEmail(rawEmail));
+  const ok = await verifyPassword(user?.passwordHash ?? (await dummyHash()), password);
+  if (user === null || user.passwordHash === null || !ok) return /* ? */;
+  if (!user.emailVerified) return /* ? */;
+  return { kind: 'ok', userId: user.id };
+},
+
+// ④
+return async (req, _res, next) => {
+  const userId = req.session.userId;
+  if (userId === undefined) return next(new HttpProblem(401, { detail: 'ログインしてください' }));
+  const user = await users.findById(userId);
+  if (user === null) {
+    req.session.destroy(() => next(/* ? */));
+    return;
+  }
+  req.user = /* ? */;
+  next();
+};
+```
+
+### 0.3 確かめる
+
+```sh
+$ npm run check                                          # 型 → ESLint → 45 個のテスト
+$ (cd web && npm run check)                              # 画面（34 個。書き換えていないので、そのまま通る）
+$ git add -A && git commit -m "ログインと登録を書いた"
+```
+
+書けたら、[solutions/src/services/auth.ts](solutions/src/services/auth.ts)・[solutions/src/routes/auth.ts](solutions/src/routes/auth.ts)・[solutions/src/middleware/require-user.ts](solutions/src/middleware/require-user.ts) と見比べます。目で確かめるときは、4.2節のとおり、メールのサーバと API と画面を動かしてから、登録 → メールのリンク → ログインを試します。
 
 ## 1. 準備
 

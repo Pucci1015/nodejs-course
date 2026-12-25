@@ -7,13 +7,14 @@
 
 | 項目 | 内容 |
 | --- | --- |
-| 所要時間の目安 | 8〜12時間 |
+| 所要時間の目安 | 2〜3時間（0節の「短く進める」。全部を自分で作ると 8〜12時間） |
 | 前提 | 第11〜16章（特に第16章の練習問題6と7、第15章の練習問題5の解答） |
 | 作るもの | `~/dev/memo-cli` の Git リポジトリ。`npm link` で `memo` コマンドとして使えるもの |
 | 確かめ方 | 完成例のテスト（[solutions/test/cli.test.mjs](solutions/test/cli.test.mjs)）を、自分の `memo` に対して動かす |
 
 | フォルダ | 中身 |
 | --- | --- |
+| [starter/](starter/) | ひな形。完成例のうち、0節で自分で書く5つの関数だけを空にしたもの |
 | [solutions/](solutions/) | 完成例（`memo-cli` パッケージ）。テスト付き |
 
 > **読み方**
@@ -31,6 +32,75 @@
 | 子プロセスとして起動するテスト | 第11部のテスト |
 
 ---
+
+## 0. 短く進める（ひな形を使う）
+
+早く次の部に進みたい人は、この節だけで終わりにしてかまいません。完成例をコピーし、**メモのフォルダを扱う3つと、コマンドの2つ、合わせて5つの関数だけ**を自分で書きます。ほかのファイル（front matter の読み書き、壊れない書き込み、設定、エディタ、ほかのコマンド）は完成したものを使います。1〜6節は、全部を自分で作りたい人のための詳しい説明です（仕様を調べるときに見ます）。
+
+### 0.1 ひな形を用意する
+
+```sh
+$ mkdir -p ~/dev/memo-cli && cd ~/dev/memo-cli
+$ git init
+$ cp -R ~/dev/part03/project-memo-cli/solutions/. .         # 完成例をまるごとコピー
+$ cp -R ~/dev/part03/project-memo-cli/starter/files/. .     # 書く5つの関数を空にしたファイルで上書き
+$ git add -A && git commit -m "ひな形"
+$ npm test                                                  # 書く前は 22 個が失敗する
+```
+
+- `cp -R 元/. 先` は、「元」のフォルダの**中身**（`.` で始まるファイルも）を「先」にコピーします。2回目の `cp` は、同じ名前のファイルを上書きします
+- 空にした関数は、`// ここを書く（短く進める ①…）` の後に `throw new Error('まだ書いていません')` だけが書いてあります。この行を消して、中身を書きます
+
+### 0.2 書く5つの関数
+
+**目的**: メモを置く場所（`store.mjs`）の、読む・探す・作る部分と、`memo list`・`memo search` のコマンドを書きます。ファイルの名前と中身を扱う部分（第15章）と、引数・出力・終了コード（第16章）を、1つの道具の中でつなげるのが目的です。
+
+**作るもの**: 下の表の5個です。どれも、ひな形のファイルに名前・引数・`export` がもう書いてあり、中身だけを書きます。新しい関数やファイルを足す必要はありません。 模範解答の `run.search` は、中で小さなアロー関数 `has(s)`（文字列が検索の言葉を含むかを、大文字・小文字と NFC をそろえて調べる）を作っていますが、まとめずに書いてもかまいません。
+
+上から順に書くと、テストが少しずつ通っていきます（`create` が書けるまでは、メモを作るテストが全部失敗するので、①〜③を先に）。
+
+| | ファイル | 関数 | すること | 仕様とヒント | 確かめるテスト |
+| --- | --- | --- | --- | --- | --- |
+| ① | `src/store.mjs` | `ids()` | メモのフォルダの `*.md` の名前（`.md` を除く）を、並べ替えて返す。フォルダが無ければ `[]` | 4.3節の表の `store.ids()` | ③まで書いてから `node --test test/store.test.mjs` |
+| ② | `src/store.mjs` | `resolve(input)` | 打った id（最初の何文字かでもよい）を、本当にある id にする | 4.3節の `resolve` の表と、ヒント3の骨組み | 同上 |
+| ③ | `src/store.mjs` | `create({ title, tags, body })` | 上書きせずに新しいメモを作る。同じ秒なら `-2`、`-3`… | 4.3節の `create` の決まりと、3.3節 | 同上（10個すべて） |
+| ④ | `src/cli.mjs` | `run.list` | `memo list`（タグで絞る・件数・`--json`） | 2.3節の表の `list`、4.4節 | `node --test --test-name-pattern='list' test/cli.test.mjs` |
+| ⑤ | `src/cli.mjs` | `run.search` | `memo search`。見つからなければ終了コード 1 | 2.3節の表の `search`、4.5節 | `node --test --test-name-pattern='search' test/cli.test.mjs` |
+
+ヒント1（使うもの）: ①は `fs.readdir(dir, { withFileTypes: true })`・`isFile()`・`endsWith`・`startsWith`・`slice(0, -3)`、エラーの `err.code === 'ENOENT'`（第15章3節）。②は `normalize('NFC')`・`find`・`filter`・`startsWith`。③は `createFileExclusive`（ひな形の `src/atomic.mjs`）と `err.code === 'EEXIST'`。④⑤は、同じファイルの `memoLine`・`toJson`・`out`・`info`（ひな形に書いてあります）と、`store.list()`。
+
+ヒント2（手順）: ④は「`store.list()` → タグで `filter` → `slice(0, args.limit)` → `--json` なら `JSON.stringify(…, null, 2)`、0件なら `info` で知らせる、それ以外は1行ずつ `out(memoLine(m, paint, w))`」。⑤は「小文字にした `args.query` を、タイトル・タグ・本文の各行で `includes` → 見つかったものを集める → ④と同じ形で出す → 見つかった数で `return 0` か `return 1`」。
+
+ヒント3（骨組み）: ②と③は 4.3節の骨組みのとおりです。④は次の形です。
+
+```js
+async list(args, { store, paint }) {
+  let memos = await store.list();
+  if (args.tag) memos = memos.filter((m) => /* ? */);
+  memos = memos.slice(0, args.limit);
+  if (args.json) {
+    out(JSON.stringify(memos.map((m) => toJson(m)), null, 2));
+  } else if (memos.length === 0) {
+    info(/* ? */);
+  } else {
+    const w = Math.max(...memos.map((m) => m.id.length));
+    for (const m of memos) /* ? */;
+  }
+  return 0;
+},
+```
+
+### 0.3 確かめて、使う
+
+```sh
+$ npm test                       # 34 個すべてが通れば完成
+$ chmod +x bin/memo.mjs && npm link
+$ MEMO_DIR=/tmp/memo-test memo new 牛乳を買う -t 買い物 -m 低脂肪のもの
+$ MEMO_DIR=/tmp/memo-test memo list
+$ git add -A && git commit -m "5つの関数を書いた"
+```
+
+書けたら、自分の関数と [solutions/src/store.mjs](solutions/src/store.mjs)・[solutions/src/cli.mjs](solutions/src/cli.mjs) を見比べます。
 
 ## 1. 準備
 

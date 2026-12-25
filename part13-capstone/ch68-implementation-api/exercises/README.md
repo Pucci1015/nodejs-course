@@ -31,6 +31,14 @@
 
 ### 問題1 データの層の予約を、API の形にする
 
+**目的**: データの層の予約（表の行の形）を、API で返す形にします。見る人が本人かどうかで、返すものを変えます。
+
+**作るもの**: [to-booking.ts](to-booking.ts) に、次の1つを書きます。
+
+| 名前                                                          | 種類 | 何をするか                  | export |
+| ------------------------------------------------------------- | ---- | --------------------------- | ------ |
+| `toBooking(record: BookingRecord, viewerId: number): Booking` | 関数 | API の形の `Booking` を返す | する   |
+
 [to-booking.ts](to-booking.ts) に `toBooking(record, viewerId)` を書いてください（本文 5.2節）。
 
 - `userId` と `canceledAt` は出さない
@@ -75,6 +83,14 @@ export function toBooking(record: BookingRecord, viewerId: number): Booking {
 
 ### 問題2 取り消せない理由を、ステータスと文にする
 
+**目的**: 取り消せない理由を、HTTP のステータスと文にします。
+
+**作るもの**: [cancel-problem.ts](cancel-problem.ts) に、次の1つを書きます。
+
+| 名前                                                                                  | 種類 | 何をするか                                                              | export |
+| ------------------------------------------------------------------------------------- | ---- | ----------------------------------------------------------------------- | ------ |
+| `cancelProblem(result: CancelResult): { status: 403 \| 409; detail: string } \| null` | 関数 | 取り消せるなら `null`、だめなら `{ status: 403 \| 409, detail }` を返す | する   |
+
 [cancel-problem.ts](cancel-problem.ts) に `cancelProblem(result)` を書いてください。`result` は第67章の `canCancel` の結果（`'ok' | 'forbidden' | 'started' | 'canceled'`）です。
 
 | result        | 返すもの                                                        |
@@ -114,6 +130,17 @@ export function cancelProblem(result: CancelResult): { status: 403 | 409; detail
 ```
 
 ### 問題3 一覧のクエリを Zod で確かめる
+
+**目的**: 一覧のクエリ（`date` と、足した `room`）を Zod で確かめます。
+
+**作るもの**: [day-query.ts](day-query.ts) に、次の2個を書きます。
+
+| 名前                                                                                                      | 種類           | 何をするか                                                                  | export |
+| --------------------------------------------------------------------------------------------------------- | -------------- | --------------------------------------------------------------------------- | ------ |
+| `Schema`                                                                                                  | Zod のスキーマ | クエリ（`date`・`room`）の Zod のスキーマ（知らない名前は断る）             | しない |
+| `parseDayQuery(query: unknown): { ok: true; value: DayQuery } \| { ok: false; issues: ParameterIssue[] }` | 関数           | `{ ok: true, value }` か、名前ごとの間違いの `{ ok: false, issues }` を返す | する   |
+
+「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
 
 本文の `GET /api/bookings?date=…` に、会議室で絞り込む `room` を足すとします。[day-query.ts](day-query.ts) に `parseDayQuery(query)` を書いてください（本文 3.1節・6.2節）。`query` は Express の `req.query` です。
 
@@ -164,11 +191,28 @@ const issues = r.error.issues.flatMap((i): ParameterIssue[] =>
 
 ### 問題4 考えて答える
 
+**目的**: API の実装の考え方を、本文とアプリのコードを読んで説明します。
+
+**作るもの**: predict.md の5つの答え
+
 [predict.md](predict.md) の5つの問いに、本文とアプリのコードを読んで答えてください。道を書く順番、422 と 409、役割をセッションに覚えさせる書き方、取り消しの UPDATE の条件、同時の 11 件目、を考えます。
 
 ## 応用
 
 ### 問題5 予約のデータの層を、メモリで作る
+
+**目的**: 予約のデータの層を、PostgreSQL のものと同じ形で、メモリで作ります。サービスのテストで使えます。
+
+**作るもの**: [memory-bookings.ts](memory-bookings.ts) に、次の4個を書きます。
+
+| 名前                                                  | 種類 | 何をするか                                                                                             | export                   |
+| ----------------------------------------------------- | ---- | ------------------------------------------------------------------------------------------------------ | ------------------------ |
+| `copy(b: BookingRecord): BookingRecord`               | 関数 | 予約を写す（`Date` も写す）。中のものを外から書き換えられないように                                    | しない                   |
+| `byStart(a: BookingRecord, b: BookingRecord)`         | 関数 | 始まりの早い順に並べる比べ方                                                                           | しない                   |
+| `createMemoryBookingRepo(rooms: Map<number, string>)` | 関数 | `get`・`listBetween`・`listUpcomingOf`・`countUpcomingOf`・`insert`・`cancel` を持つオブジェクトを返す | する                     |
+| `active()`                                            | 関数 | `createMemoryBookingRepo` の中で、取り消していない予約だけを返す                                       | しない（関数の中に書く） |
+
+「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
 
 [memory-bookings.ts](memory-bookings.ts) に、本文の `createPgBookingRepo` と同じ形（同じ関数・同じ動き）のものを、配列で書いてください（本文 4.2節）。サービスの単体テストで、PostgreSQL の代わりに使えます（第11部 第57章の偽物のリポジトリ）。
 
@@ -214,6 +258,14 @@ async listBetween(from: Date, to: Date): Promise<BookingRecord[]> {
 
 ### 問題6 役割を選べる `requireRole`
 
+**目的**: 通す役割を選べるミドルウェアを作ります。
+
+**作るもの**: [require-role.ts](require-role.ts) に、次の1つを書きます。
+
+| 名前                                            | 種類 | 何をするか                                                                                                   | export |
+| ----------------------------------------------- | ---- | ------------------------------------------------------------------------------------------------------------ | ------ |
+| `requireRole(...roles: Role[]): RequestHandler` | 関数 | ログインしていなければ 401、役割が `roles` に無ければ 403 にするミドルウェアを返す（`roles` が空なら投げる） | する   |
+
 本文 2.3節の `requireAdmin` は、管理者だけを通します。[require-role.ts](require-role.ts) に、通す役割を選べる `requireRole(...roles)` を書いてください。
 
 - ログインしていない（`req.user` が無い）: `next(new HttpProblem(401, 'ログインしてください'))`
@@ -251,6 +303,20 @@ export function requireRole(...roles: Role[]): RequestHandler {
 ## 発展
 
 ### 問題7 予約の題名を変える API をアプリに足す
+
+**目的**: 予約の題名を変える API を、下の層から順にアプリに足します。
+
+**作るもの**: `~/dev/room-booking` の4つのファイル（下の表）に、次の5個を書きます。
+
+| ファイル                          | 名前                                                                | 種類           | 何をするか                                                                                                                  | export                           |
+| --------------------------------- | ------------------------------------------------------------------- | -------------- | --------------------------------------------------------------------------------------------------------------------------- | -------------------------------- |
+| `src/domain/schemas.ts`           | `Title`                                                             | Zod のスキーマ | 題名の Zod のスキーマ（作るときと変えるときで共有する。`CreateBookingBody` の `title` もこれにする）                        | しない                           |
+| `src/domain/schemas.ts`           | `UpdateBookingBody`                                                 | Zod のスキーマ | 変えるときのボディ（`title` だけ）の Zod のスキーマ                                                                         | する                             |
+| `src/repositories/pg-bookings.ts` | `updateTitle(id: number, title: string): Promise<boolean>`          | メソッド       | `createPgBookingRepo` が返すオブジェクトに足すメソッド。取り消していなければ題名を変えて `true`                             | しない（返すオブジェクトに足す） |
+| `src/services/bookings.ts`        | `rename(actor: Actor, id: number, title: string): Promise<Booking>` | メソッド       | `createBookingService` が返すオブジェクトに足すメソッド。本人だけ・取り消したもの・始まったものを確かめてから変える         | しない（返すオブジェクトに足す） |
+| `src/routes/bookings.ts`          | `PATCH /api/bookings/:id`                                           | ルート         | `createBookingsRouter` の中に `router.patch('/:id', …)` で足す。`IdParam` と `UpdateBookingBody` で確かめて `rename` を呼ぶ | —                                |
+
+「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
 
 「会議の名前を間違えたので直したい」という声が出たとします。`~/dev/room-booking` に、予約の題名を変える `PATCH /api/bookings/:id` を足してください。仕様は、テスト [app-tests/edit-title.test.ts](app-tests/edit-title.test.ts) に書いてあります。
 
@@ -305,6 +371,14 @@ async rename(actor: Actor, id: number, title: string): Promise<Booking> {
 ```
 
 ### 問題8 会議室ごとの、その日の使われ方を SQL で数える
+
+**目的**: 会議室ごとの、その日の使われ方（件数と分）を、SQL の LEFT JOIN と集計で数えます。
+
+**作るもの**: [usage-report.ts](usage-report.ts) に、次の1つを書きます。
+
+| 名前                                                                | 種類 | 何をするか                                                                                        | export |
+| ------------------------------------------------------------------- | ---- | ------------------------------------------------------------------------------------------------- | ------ |
+| `usageReport(db: pg.ClientBase, date: string): Promise<UsageRow[]>` | 関数 | 会議室ごとの `{ roomId, roomName, count, minutes }` の配列を返す（予約の無い会議室も 0 で入れる） | する   |
 
 管理者が「どの会議室がどれだけ使われているか」を見たいとします。[usage-report.ts](usage-report.ts) に `usageReport(db, date)` を書いてください。
 

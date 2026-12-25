@@ -30,6 +30,14 @@
 
 ### 問題1 戻りの URL を読む
 
+**目的**: IdP から戻ってきた URL を読み、`state` を確かめて認可コードを取り出します。
+
+**作るもの**: [callback.ts](callback.ts) に、次の1つを書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `parseCallback(url: string, expectedState: string): CallbackResult` | 関数 | `{ ok: true, code }` か、`state`・`denied`・`error`・`missing_code` のどれかの `{ ok: false, reason }` を返す | する |
+
 [callback.ts](callback.ts) に、`parseCallback(url, expectedState)` を書いてください。IdP から戻ってきた URL（3.2節）と、セッションに覚えておいた `state` を受け取り、次の値を返します。
 
 | URL | 返す値 |
@@ -87,6 +95,18 @@ export function parseCallback(url: string, expectedState: string): CallbackResul
 
 ### 問題2 アプリの Basic 認証
 
+**目的**: トークンの窓口に送る Basic 認証のヘッダを、作る・読む関数を書きます。
+
+**作るもの**: [basic-auth.ts](basic-auth.ts) に、次の3個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `formEncode(value: string)` | 関数 | フォームの形で1つの値を符号にする（空白は `+`）。id と秘密の両方に使う | しない |
+| `basicAuthHeader(clientId: string, clientSecret: string): string` | 関数 | `Basic …` のヘッダの値を返す | する |
+| `parseBasicAuth(header: string): { clientId: string; clientSecret: string } \| null` | 関数 | `{ clientId, clientSecret }` を返す（形が違えば `null`） | する |
+
+「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
+
 [basic-auth.ts](basic-auth.ts) に、2つの関数を書いてください（3.3節の「Basic 認証の注意」）。
 
 - `basicAuthHeader(clientId, clientSecret)`: `Basic ` + base64（`フォームの形の clientId` + `:` + `フォームの形の clientSecret`）
@@ -141,6 +161,14 @@ export function parseBasicAuth(header: string): { clientId: string; clientSecret
 
 ### 問題3 JWKS から鍵を選ぶ
 
+**目的**: JWKS の鍵の配列から、ID トークンのヘッダの `kid` に合う鍵を選びます。
+
+**作るもの**: [pick-key.ts](pick-key.ts) に、次の1つを書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `pickKey(keys: readonly JsonWebKey[], header: JwtHeader): KeyObject \| null` | 関数 | 合う鍵の `KeyObject` を返す（`alg` が RS256 でない・無い・壊れていれば `null`） | する |
+
 [pick-key.ts](pick-key.ts) に、`pickKey(keys, header)` を書いてください。JWKS の `keys` の配列と、ID トークンのヘッダ（`{ alg, kid }`）を受け取り、署名を確かめる公開鍵（`createPublicKey({ key: jwk, format: 'jwk' })` の結果）を返します。使えなければ `null` です。
 
 - `header.alg` が `'RS256'` でなければ `null`（`'none'`・`'HS256'`・無い）
@@ -191,6 +219,10 @@ export function pickKey(keys: readonly JsonWebKey[], header: JwtHeader): KeyObje
 
 ### 問題4 考えて答える
 
+**目的**: OAuth 2.0 と OpenID Connect の考え方を、言葉で説明します。
+
+**作るもの**: predict.md の6つの答え
+
 [predict.md](predict.md) の6つの問いに答えてください。(2) は、本文の練習用の IdP（`npm run idp`）を動かして確かめます。
 
 ---
@@ -198,6 +230,19 @@ export function pickKey(keys: readonly JsonWebKey[], header: JwtHeader): KeyObje
 ## 応用
 
 ### 問題5 ID トークンを確かめて、理由を値で返す
+
+**目的**: ID トークンを確かめ、だめな理由を値で返します。第52章の `verifyJwt` と同じ形です。
+
+**作るもの**: [verify-id-token.ts](verify-id-token.ts) に、次の4個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `isRecord(value: unknown): value is Record<string, unknown>` | 関数 | 配列でも `null` でもないオブジェクトかを返す型ガード（第52章 練習問題2と同じ） | しない |
+| `decodePart(text: string): Record<string, unknown> \| null` | 関数 | base64url の JSON を読む（第52章 練習問題2と同じ） | しない |
+| `pickKey(keys: readonly JsonWebKey[], header: JwtHeader): KeyObject \| null` | 関数 | `kid` に合う鍵を選ぶ（問題3と同じ） | しない |
+| `verifyIdToken(idToken: string, keys: readonly JsonWebKey[], options: IdTokenOptions): IdTokenResult` | 関数 | `{ ok: true, claims }` か、`malformed`・`alg`・`key`・`signature`・`iss`・`aud`・`expired`・`iat`・`nonce` のどれかの `{ ok: false, error }` を返す | する |
+
+「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
 
 [verify-id-token.ts](verify-id-token.ts) に、`verifyIdToken(idToken, keys, options)` を書いてください。本文4節の `verifyIdToken` を、例外ではなく、第52章 練習問題6 と同じように結果を値で返す形にします。上から順に確かめ、最初に見つかった理由を返します。
 
@@ -264,6 +309,18 @@ return { ok: true, claims };
 ```
 
 ### 問題6 コードをトークンに取り替える関数
+
+**目的**: 認可コードを、トークンの窓口でトークンに取り替える関数を作ります。応答も Zod で確かめます。
+
+**作るもの**: [exchange.ts](exchange.ts)（`TokenSet`・`OAuthError` はひな形にある）に、次の3個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `ErrorBody` | Zod のスキーマ | 窓口が断ったときの本文（`error`・`error_description`）のスキーマ | しない |
+| `exchangeCode(params: ExchangeParams, fetchFn: FetchLike = fetch): Promise<TokenSet>` | 関数 | 確かめた `TokenSet` を返す（断られたら `OAuthError` を投げる） | する |
+| `form(v: string)` | 関数 | `exchangeCode` の中で、Basic 認証のために1つの値をフォームの形で符号にする（問題2の `formEncode` と同じ） | しない（関数の中に書く） |
+
+「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
 
 [exchange.ts](exchange.ts) に、`exchangeCode(params, fetchFn)` を書いてください。本文3.3節の `exchange.ts` を、アプリから呼べる関数にしたものです。テストは、本物の `fetch` の代わりに、決めた応答を返す `fetchFn` を渡します。
 
@@ -332,6 +389,17 @@ return tokens.data;
 ```
 
 ### 問題7 外のログインとユーザーを結びつける
+
+**目的**: 外のログイン（IdP の `sub`）と、アプリのユーザーを結びつけます。確認されていないメールアドレスでは、勝手に結びつけません。
+
+**作るもの**: [link-account.ts](link-account.ts) に、次の2個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `createAccounts(initialUsers: LocalUser[] = [])` | 関数 | `signIn(profile)` を持つオブジェクトを返す（`existing`・`linked`・`created`・`conflict` のどれか） | する |
+| `keyOf(provider: string, sub: string)` | 関数 | `createAccounts` の中で、IdP と `sub` の組を1つの文字のキーにする | しない（関数の中に書く） |
+
+「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
 
 [link-account.ts](link-account.ts) の `createAccounts(initialUsers)` に、`signIn(profile)` を書いてください。本文6節の判断を関数にします。`profile` は IdP から来た `{ provider, sub, email, emailVerified }` です。
 
@@ -403,6 +471,18 @@ return { kind: 'created', userId: user.id };
 ## 発展
 
 ### 問題8 設定を IdP から読むログインのアプリ
+
+**目的**: IdP の設定（Discovery）を読んでから動く、ログインのアプリを作ります。
+
+**作るもの**: [client-app.ts](client-app.ts)（`Discovery`・`Jwks`・`TokenResponse`・`random` はひな形にある）に、次の3個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `safeReturnTo(value: unknown): string` | 関数 | 自分のサイトの中のパスなら、そのまま返す（違えば `'/'`） | する |
+| `createClientApp(config: ClientConfig)` | 関数 | `GET /auth/login`・`GET /auth/callback`・`GET /api/me`・`POST /auth/logout` を登録した `app` を返す | する |
+| `discover()` | 関数 | `createClientApp` の中で、IdP の設定と JWKS を1回だけ読んで覚えておく（`issuer` が違えば投げる） | しない（関数の中に書く） |
+
+「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
 
 [client-app.ts](client-app.ts) の `createClientApp(config)` を書いてください。本文5節の `oidc-client.ts` を、次のように広げたものです。`config` は `{ issuer, clientId, clientSecret, redirectUri }` で、テストは練習用の IdP を空いているポートで起動して、ブラウザの代わりに `fetch` でログインの流れを最後まで動かします。
 

@@ -31,6 +31,17 @@
 
 ### 問題1 `$1` で値を渡して探す
 
+**目的**: 第31章の練習問題1を、PostgreSQL の `pool.query` と `$1` で書き直します。SQLite との違い（`$1`・`async`・型）を確かめます。
+
+**作るもの**: [pg-queries.mjs](pg-queries.mjs) に、次の4個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `findByStatus(pool, status)` | 関数 | その状態のタスクの題名の配列を返す | する |
+| `searchTitle(pool, word)` | 関数 | 題名に `word` を含むタスクの行を返す | する |
+| `countByStatus(pool)` | 関数 | 状態ごとの数のオブジェクトを返す（`count` は文字列で返るので数にする） | する |
+| `overdue(pool, { date, limit })` | 関数 | `date` より前が締め切りの、終わっていないタスクの題名を返す | する |
+
 [pg-queries.mjs](pg-queries.mjs) に、タスクを探す関数を4つ書いてください（本文4節）。第31章の練習問題1を、PostgreSQL で書き直す問題です。どの関数も `async` で、`pool.query` を使います。
 
 | 関数 | 返すもの |
@@ -89,6 +100,10 @@ export async function overdue(pool, { date, limit }) {
 
 ### 問題2 PostgreSQL の型で表を作る
 
+**目的**: PostgreSQL の型（`bigint`・`timestamptz`・`text` など）で、コメントの表を作ります。
+
+**作るもの**: `comments-sql.mjs` の定数 `COMMENTS_SQL` に、表を作る SQL を書く（関数は作らない）
+
 タスクに付けるコメントの表 `comments` を作る SQL を、[comments-sql.mjs](comments-sql.mjs) の `COMMENTS_SQL` に書いてください（本文3節）。テストは、`tasks` がある所で、この SQL を動かします。
 
 | 列 | 決まり |
@@ -131,6 +146,15 @@ export const COMMENTS_SQL = `
 ```
 
 ### 問題3 接続を借りて必ず返す
+
+**目的**: プールから接続を借りて、何があっても返す関数と、それを使うトランザクションの関数を作ります。返し忘れると、接続が足りなくなってアプリが止まります。
+
+**作るもの**: [with-client.mjs](with-client.mjs) に、次の2個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `withClient(pool, fn)` | 関数 | 接続を借りて `fn(client)` を呼び、終わったら（失敗しても）必ず返す | する |
+| `withTransaction(pool, fn)` | 関数 | `withClient` の中で BEGIN し、成功なら COMMIT、失敗なら ROLLBACK する | する |
 
 [with-client.mjs](with-client.mjs) に、2つの関数を書いてください（本文5・6.1節）。
 
@@ -185,6 +209,10 @@ export function withTransaction(pool, fn) {
 
 ### 問題4 Docker と Compose（調べる問題）
 
+**目的**: Docker と Compose で何が起きているかを、`compose.yaml` を見ながら説明します。
+
+**作るもの**: 問いの答え（文章）
+
 次の問いに、文章で答えてください（本文1・2節）。[../../compose.yaml](../../compose.yaml) を見ながら考えます。
 
 1. `docker compose stop`・`docker compose down`・`docker compose down -v` を、それぞれ動かした後、`docker compose up -d --wait` で動かし直しました。本文3節で作った `tasks` の行は、それぞれ残っていますか。理由も書いてください。
@@ -218,6 +246,16 @@ export function withTransaction(pool, fn) {
 ## 応用
 
 ### 問題5 タスクにタグを付ける（多対多・配列）
+
+**目的**: タスクとタグを、多対多の表と配列で結び付けます。
+
+**作るもの**: [task-tags.mjs](task-tags.mjs) に、次の3個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `setTags(pool, taskId, names)` | 関数 | タスクのタグを、`names` のとおりに付け直し、付いたタグの名前を返す | する |
+| `tagsOf(pool, taskId)` | 関数 | タスクのタグの名前を返す | する |
+| `tasksWithTags(pool)` | 関数 | タスクと、そのタグの配列の一覧を返す | する |
 
 [task-tags.mjs](task-tags.mjs) に、タスクにタグを付ける関数を3つ書いてください（本文4.2・6.1節、第29章 6節、第30章 1・5節）。テストは、`TAGS_SQL`（書いてあります。`tags` と `task_tags` の表）を動かしてから呼びます。
 
@@ -288,6 +326,16 @@ export async function tasksWithTags(pool) {
 
 ### 問題6 仕事を取り合わない列（`SKIP LOCKED`）
 
+**目的**: 何人もの作業者が、同じ仕事を取り合わずに1つずつ取る列を、`FOR UPDATE SKIP LOCKED` で作ります。第12部のバックグラウンドの仕事で使う考え方です。
+
+**作るもの**: [job-queue.mjs](job-queue.mjs) に、次の3個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `enqueue(pool, kind)` | 関数 | 仕事を1つ「待ち」で足して、id を返す | する |
+| `claimNext(pool, worker)` | 関数 | 待っている仕事を1つ取って自分のものにし、その行を返す（無ければ `null`） | する |
+| `finish(pool, id)` | 関数 | 仕事を終わりにして、1行変わったら `true` を返す | する |
+
 メールの送信のような、時間のかかる仕事を、表に「待ち」として入れておき、何人もの作業者（ワーカー）が1つずつ取って片付ける仕組みを、**仕事の列**（ジョブキュー）と呼びます。[job-queue.mjs](job-queue.mjs) に、3つの関数を書いてください（本文6.2節）。テストは `JOBS_SQL`（書いてあります）で表を作ってから呼びます。
 
 | 関数 | すること |
@@ -330,6 +378,14 @@ export async function finish(pool, id) {
 ```
 
 ### 問題7 エラーを、制約の名前で分かる文に
+
+**目的**: PostgreSQL のエラーを、制約の名前（`err.constraint`）で分かる文とステータスにします（第31章の練習問題7の PostgreSQL 版）。
+
+**作るもの**: [pg-problem.mjs](pg-problem.mjs) に、次の1つを書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `toProblem(err)` | 関数 | データベースのエラーなら `{ status, detail }` を、そうでなければ `null` を返す | する |
 
 [pg-problem.mjs](pg-problem.mjs) の `toProblem(err)` を書いてください（本文7節）。第31章の練習問題7の、PostgreSQL 版です。PostgreSQL のエラーは、制約の名前（`err.constraint`）や列の名前（`err.column`）が分かれて入っているので、エラーの文を探さずに見分けられます。
 
@@ -396,6 +452,17 @@ export function toProblem(err) {
 ## 発展
 
 ### 問題8 同時に起動しても安全なマイグレーション
+
+**目的**: 2つのサーバが同時に起動しても、マイグレーションを二重に動かさず、書き換えられたファイルにも気付く `migrate` を作ります。第6部の成果物で使います。
+
+**作るもの**: [safe-migrate.mjs](safe-migrate.mjs) に、次の2個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `sha256(text)` | 関数 | マイグレーションのファイルの中身のチェックサム（SHA-256 の16進数）を返す。動かした後で書き換えられていないかを確かめるのに使う | しない |
+| `migrate(pool, dir)` | 関数 | アドバイザリロックを取ってから、まだのファイルを順に動かし、動かしたファイルの名前を返す | する |
+
+「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
 
 本文8.1節の `migrate` には、2つの弱い所があります。
 
@@ -476,6 +543,10 @@ export async function migrate(pool, dir) {
 ```
 
 ### 問題9 PostgreSQL を使う関数のバグを直す
+
+**目的**: PostgreSQL を使う関数の5か所のバグを、仕様と照らし合わせて見つけて直します。
+
+**作るもの**: 直した [buggy-store.mjs](buggy-store.mjs)（`createTaskStore` の中を直す。関数は増やさない）
 
 [buggy-store.mjs](buggy-store.mjs) の `createTaskStore(pool)` には、合わせて 5 か所のバグがあります。次の仕様に合わせて直してください（本文4〜6節）。
 

@@ -30,6 +30,20 @@ Zod の間違いの文を日本語にするには、ファイルの最初で `z.
 
 ### 問題1 タスクのスキーマと型
 
+**目的**: Zod のスキーマを書き、そこから TypeScript の型を作ります。形の決まりを1か所に書けば、実行の時の確かめと型の両方に使えます。
+
+**作るもの**: [schemas.ts](schemas.ts)（`Status` はひな形にある）に、次の7個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `Task` | Zod のスキーマ | タスクの形の Zod のスキーマ | する |
+| `NewTask` | Zod のスキーマ | 作るときの入力のスキーマ（知らない項目は断る） | する |
+| `TaskPatch` | Zod のスキーマ | 変えるときの入力のスキーマ（1つ以上の項目が要る） | する |
+| `type Task` | 型 | `z.infer<typeof Task>` で作る型（スキーマと同じ名前） | する |
+| `type NewTaskInput` | 型 | `z.input<typeof NewTask>`（確かめる前の入力の型） | する |
+| `type NewTask` | 型 | `z.output<typeof NewTask>`（確かめた後の型） | する |
+| `type TaskPatch` | 型 | `z.infer<typeof TaskPatch>` で作る型 | する |
+
 [schemas.ts](schemas.ts) に、3つのスキーマと、そこから作る型を書いてください（本文2節）。`Status` は書いてあります。
 
 | スキーマ | 項目 | 決まり |
@@ -106,6 +120,17 @@ export type NewTask = z.output<typeof NewTask>;
 
 ### 問題2 環境変数を Zod で読む
 
+**目的**: 第37章の練習問題2の設定の読み込みを、Zod で書き直します。
+
+**作るもの**: [config.ts](config.ts) に、次の2個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `blank(v: unknown)` | 関数 | 空の文字（`PORT=`）を「無い」と同じにする（`z.preprocess` で使う） | しない |
+| `loadConfig(env: NodeJS.ProcessEnv): Config` | 関数 | 環境変数を確かめて `Config` を返す（だめなら、間違った名前を集めた `ConfigError`） | する |
+
+「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
+
 [config.ts](config.ts) の `loadConfig(env)` を、Zod で書いてください（本文6節）。読む環境変数は、第37章の練習問題2と同じです（ポートの決まりの値だけ `9480` に変えました）。
 
 | 環境変数 | 設定の項目 | 無いとき | 正しい値 |
@@ -152,6 +177,17 @@ export function loadConfig(env: NodeJS.ProcessEnv): Config {
 ```
 
 ### 問題3 一覧のクエリを確かめる
+
+**目的**: 一覧のクエリ（値は文字列か配列）を Zod で確かめます。`z.coerce` の落とし穴を避けて、数字だけの文字を数にします。
+
+**作るもの**: [query.ts](query.ts) に、次の2個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `digits(min: number, max: number)` | 関数 | 数字だけの文字を、`min`〜`max` の数にするスキーマを作る（`z.coerce` は `''` や `' 1'` も通すので使わない） | しない |
+| `parseListQuery(query: unknown): ListQueryResult` | 関数 | `{ ok: true, value }` か `{ ok: false, errors }` を返す | する |
+
+「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
 
 [query.ts](query.ts) の `parseListQuery(query)` を書いてください（本文3・4節）。`query` には、Express の `req.query` のようなオブジェクトが渡されます（値は文字列か、`?a=1&a=2` なら配列）。
 
@@ -217,6 +253,10 @@ export function parseListQuery(query: unknown): ListQueryResult {
 
 ### 問題4 Zod の動きを予想する（調べる問題）
 
+**目的**: Zod の動き（変換・既定の値・`refine`）の結果を、動かす前に予想します。
+
+**作るもの**: ①〜⑪の予想と、確かめた結果
+
 [predict.ts](predict.ts) を読んで、`node predict.ts` が①〜⑧で何と出力するかを、**動かす前に**紙に書いてください。それから動かして、答え合わせをします。⑨〜⑪は、動かさずに、エディタで型を見ます。答えと説明は [../solutions/README.md](../solutions/README.md) にあります。
 
 ```sh
@@ -243,6 +283,16 @@ $ node predict.ts
 ## 応用
 
 ### 問題5 ZodError を problem+json にする
+
+**目的**: `ZodError` を problem+json の本文にする部品を作ります。問題8の API で使います。
+
+**作るもの**: [problem.ts](problem.ts) に、次の3個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `toPointer(path: readonly PropertyKey[]): string` | 関数 | `['tags', 1]` を `'/tags/1'` にする（`~` は `~0`、`/` は `~1`） | する |
+| `toProblem(error: z.ZodError, status: 400 \| 422): Problem` | 関数 | `ZodError` から、`errors[].pointer` を持つ problem+json の本文を作る | する |
+| `parseOrProblem<S extends z.ZodType>(schema: S, value: unknown, status: 400 \| 422 = 422): Result<z.output<S>, Problem>` | 関数 | スキーマで確かめ、通れば確かめた後の値、だめなら `Problem` の Result を返す（型は自分で書く） | する |
 
 [problem.ts](problem.ts) に、3つの関数を書いてください（本文4節）。型は書いてあります（`parseOrProblem` だけは、引数と戻り値の型も自分で書きます）。
 
@@ -298,6 +348,18 @@ export function parseOrProblem<S extends z.ZodType>(schema: S, value: unknown, s
 ```
 
 ### 問題6 型の付いたハンドラを作る route
+
+**目的**: スキーマとハンドラを受け取り、確かめてからハンドラを呼ぶ Express のハンドラを作ります。ハンドラの中では、確かめた後の型が付いた値だけを使えます。
+
+**作るもの**: [route.ts](route.ts) に、次の3個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `type Schemas` | 型 | 確かめるもの（`params`・`query`・`body`。どれも省略できる）の型 | する |
+| `toErrors(error: z.ZodError): FieldError[]` | 関数 | `ZodError` を、`{ pointer, detail }` の配列にする | しない |
+| `route<S extends Schemas>(schemas: S, handler: (input: Input<S>, req: Request) => Promise<Reply>): RequestHandler` | 関数 | 確かめてから `handler` を呼び、その戻り値（`Reply`）で応答する Express のハンドラを返す | する |
+
+「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
 
 本文4節の `parse` は、ハンドラの中で1つずつ呼ぶ必要がありました。[route.ts](route.ts) に、スキーマとハンドラを受け取って、**確かめてからハンドラを呼ぶ** Express のハンドラを作る関数 `route` を書いてください。
 
@@ -369,6 +431,19 @@ export function route<S extends Schemas>(schemas: S, handler: (input: Input<S>, 
 ```
 
 ### 問題7 応答を確かめるクライアント
+
+**目的**: API の応答を Zod で確かめるクライアントを作ります。外の API から来るものも、型を信じずに確かめます。
+
+**作るもの**: [client.ts](client.ts) に、次の4個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `type Task` | 型 | 応答のタスクの型（スキーマから作る） | する |
+| `createTaskClient(baseUrl: string, fetchFn: typeof fetch = fetch)` | 関数 | タスクの API を呼ぶメソッドを持つオブジェクトを返す（失敗は種類つきの `UpstreamError`） | する |
+| `send(path: string, init?: RequestInit): Promise<Response>` | 関数 | 送って応答を受け取る。つながらなければ `'network'` の `UpstreamError` | しない（関数の中に書く） |
+| `fail(res: Response): never` | 関数 | 思っていないステータスのときに、`'status'` の `UpstreamError` を投げる | しない（関数の中に書く） |
+
+「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
 
 [client.ts](client.ts) に、タスクの API を呼ぶクライアントを書いてください（本文5節）。
 
@@ -453,6 +528,37 @@ async getTask(id: number): Promise<Task | null> {
 ## 発展
 
 ### 問題8 Zod で書く API
+
+**目的**: 第37章の練習問題8の API を、Zod で書き直します。手で書いた確かめが、スキーマでどれだけ短くなるかを比べます。
+
+**作るもの**: [app.ts](app.ts)（`task-repo.ts`・`fake-repo.ts` は完成しているので変えない）に、次の22個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `digits(min: number, max: number)` | 関数 | 数字だけの文字を、`min`〜`max` の数にするスキーマを作る（問題3と同じ） | しない |
+| `Status` | Zod のスキーマ | 状態（`todo`・`doing`・`done`）のスキーマ | しない |
+| `Title` | Zod のスキーマ | 題名のスキーマ（前後の空白を除いて1〜100文字） | しない |
+| `DueDate` | Zod のスキーマ | 締め切りのスキーマ（`YYYY-MM-DD` か `null`） | しない |
+| `ListQuery` | Zod のスキーマ | 一覧のクエリのスキーマ（下の表の `ListQuery`。`digits` を使う） | しない |
+| `NewTask` | Zod のスキーマ | 作るときのボディのスキーマ（下の表の `NewTask`） | しない |
+| `TaskPatch` | Zod のスキーマ | 変えるときのボディのスキーマ（下の表の `TaskPatch`。1つ以上の項目が要る） | しない |
+| `IdParam` | Zod のスキーマ | パスの id のスキーマ（文字を数にする） | しない |
+| `IfMatch` | Zod のスキーマ | `If-Match` のスキーマ（`"3"` を `3` にする） | しない |
+| `TaskOut` | Zod のスキーマ | 外に出すタスクのスキーマ（知らない項目は取り除く） | しない |
+| `type TaskOut` | 型 | `z.output<typeof TaskOut>` | しない |
+| `type FieldError` | 型 | problem+json の `errors[]` の1つ（`pointer` か `parameter` と `detail`） | しない |
+| `TITLES` | 定数 | 状態コードから problem+json の `title` を引く表 | しない |
+| `class HttpProblem` | クラス | problem+json で返すエラーのクラス | する |
+| `pointerOf(path: readonly PropertyKey[])` | 関数 | Zod の `path` を JSON Pointer にする（問題5の `toPointer` と同じ） | しない |
+| `parseBody<S extends z.ZodType>(schema: S, body: unknown): z.output<S>` | 関数 | ボディをスキーマで確かめる。だめなら 422（知らない項目は、その項目の場所を指す） | しない |
+| `parseQuery<S extends z.ZodType>(schema: S, query: unknown): z.output<S>` | 関数 | クエリをスキーマで確かめる。だめなら 400（`errors` は名前で指す） | しない |
+| `parseId(text: string): number` | 関数 | パスの id を確かめる。だめなら 404 | しない |
+| `out(value: unknown): TaskOut` | 関数 | 外に出す前にタスクの形を確かめる（変な値なら、こちらのバグなので 500 にする） | しない |
+| `etag(t: TaskOut)` | 関数 | タスクの `ETag` の値を返す | しない |
+| `createApp(repo: TaskRepo): express.Express` | 関数 | ルートとエラーのミドルウェアを登録した `app` を返す | する |
+| `problemHandler` | 関数 | `createApp` の中で作る、エラーを problem+json にして返すエラーのミドルウェア（`ErrorRequestHandler`） | しない（関数の中に書く） |
+
+「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
 
 [app.ts](app.ts) の `createApp(repo)` に、第37章の練習問題8の API を、Zod を使って書いてください。ルート・状態コード・problem+json・ETag・If-Match の決まりは、[第37章の練習問題8](../../ch37-ts-node/exercises/README.md) と同じです。[task-repo.ts](task-repo.ts)・[fake-repo.ts](fake-repo.ts) も第37章と同じものです。
 

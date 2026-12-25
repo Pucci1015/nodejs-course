@@ -6,13 +6,14 @@
 
 | 項目 | 内容 |
 | --- | --- |
-| 所要時間の目安 | 8〜12時間 |
+| 所要時間の目安 | 2〜3時間（0節の「短く進める」。全部を自分で作ると 8〜12時間） |
 | 前提 | 第7部の成果物（`~/dev/task-api` のブランチ `part07-typescript`）、第39〜46章 |
 | 作るもの | `~/dev/task-api/web/`。`npm run dev` で `http://localhost:5173/` に開く画面。`/api` は、第7部の API（`127.0.0.1:9490`）に中継する |
 | 確かめ方 | `npm run check`。テストは完成例の [solutions/test/app.test.tsx](solutions/test/app.test.tsx)（19 個） |
 
 | フォルダ | 中身 |
 | --- | --- |
+| [starter/](starter/) | ひな形。完成例のうち、0節で自分で書く3つの部品だけを空にしたもの |
 | [solutions/](solutions/) | 完成例（`task-web` パッケージ）。偽の API で画面全体を確かめるテスト付き |
 
 > **読み方**
@@ -33,6 +34,92 @@
 | `npm run build` で、配るファイルを作る | 第12部（ビルドした画面を、API と一緒にデプロイする） |
 
 ---
+
+## 0. 短く進める（ひな形を使う）
+
+早く次の部に進みたい人は、この節だけで終わりにしてかまいません。完成例の画面を `web/` にコピーし、**一覧の1行・一覧のページ・新しいタスクのページの3つの部品**だけを自分で書きます。API を呼ぶ関数と TanStack Query のフック（`src/api/`）、ルート、枠、フォーム（`TaskForm`）、1つのタスクのページ、知らせる部品は、完成したものを使います。1〜7節は、全部を自分で作りたい人のための詳しい説明です（仕様を調べるときに見ます）。
+
+### 0.1 ひな形を用意する
+
+```sh
+$ cd ~/dev/task-api
+$ git status                                                   # 書きかけが無いこと（nothing to commit）を確かめる
+$ git switch part07-typescript                                 # 第7部のブランチから
+$ git switch -c part08-web
+$ mkdir web && cd web
+$ cp -R ~/dev/part08/project-task-web/solutions/. .            # 画面の完成例をコピー
+$ cp -R ~/dev/part08/project-task-web/starter/files/. .        # 書く3つの部品を空にしたファイルで上書き
+$ npm ci
+$ cd .. && git add -A && git commit -m "第8部のひな形" && cd web
+$ npx vitest run                                               # 書く前は 19 個のうち 13 個が失敗する
+```
+
+- `cp -R 元/. 先` は、「元」のフォルダの**中身**（`.gitignore` も）を「先」にコピーし、同じ名前のファイルを上書きします
+- 空にした部品は、`// ここを書く（短く進める ①…）` の後に `throw new Error('まだ書いていません')` だけが書いてあります。この行を消して、`return ( … )` の JSX を書きます。ファイルの上の `import` は、使うものがもう書いてあります
+- テストは偽の API を使うので、PostgreSQL も API も要りません。目で確かめるときだけ、1.3節のとおり API を動かして `npm run dev` で開きます
+
+### 0.2 書く3つの部品
+
+**目的**: タスクの画面の、一覧の1行・一覧のページ・新しいタスクのページの3つの部品を書きます。データの読み込み（TanStack Query）の3つの状態と、作った後に移る流れを、もうある部品（`FilterBar`・`TaskForm` など）を組み合わせて作るのが目的です。
+
+**作るもの**: 下の表の3個です（種類はどれもコンポーネントで、`export` する）。どれも、ひな形のファイルに名前・引数・`export` がもう書いてあり、中身だけを書きます。新しい関数やファイルを足す必要はありません。 模範解答の `NewTaskPage` は、`TaskForm` に渡す `onSubmit` をその場のアロー関数で書いています。
+
+| | ファイル | 部品 | すること | 仕様とヒント | 確かめるテスト |
+| --- | --- | --- | --- | --- | --- |
+| ① | `src/components/TaskItem.tsx` | `TaskItem({ task, today, onToggle })` | 一覧の1行の `<li>`。チェックボックス「完了（題名）」、題名のリンク（`/tasks/:id`）、状態、締め切りまでの日数（`dueInfo`。終わったタスクには出さない） | 2.1節の表の `/` の行、2.2節 | ②まで書いてから |
+| ② | `src/pages/TaskListPage.tsx` | `TaskListPage()` | 見出し「タスク一覧」、新しいタスクへのリンク、`FilterBar`、読み込み中・失敗（「もう一度読む」）・0件（「タスクはありません」）・`TaskItem` の並び、「もっと読む」 | 2.2節、3.3節、3.9節の段階2・3 | `npx vitest run -t '^一覧'`（8個） |
+| ③ | `src/pages/NewTaskPage.tsx` | `NewTaskPage()` | 見出し「新しいタスク」と、`TaskForm`（ボタン「作る」）。作れたら知らせて `/tasks/:id` へ移る。冪等キーは、この画面で1つ | 2.3節、3.9節の段階4 | `npx vitest run -t '^新しいタスク'`（3個） |
+
+ヒント1（使うもの）: JSX・props・`map` と `key`・出し分け（第41章）、`useState` の初めの値を関数で（第42章）、`useTaskList`・`useToggleDone`・`useCreateTask`（`src/api/queries.ts`。中身は第43章 3・4節と 3.3節）、`useFilters`（`src/useFilters.ts`）、`useAnnounce`（`src/components/Announcer.tsx`）、`useNavigate`・`Link`（第44章）、`PageTitle`（見出しの部品）、`dueInfo`・`todayIn`（`src/lib/dates.ts`）、`errorMessage`（`src/lib/errors.ts`）、`STATUS_LABELS`（`src/api/schemas.ts`）。
+
+ヒント2（手順）: ②は「`useFilters()` → `useTaskList(filters)` → 読み込んだページを `flatMap` でつなぎ、題名で `filter` → `list.isPending`・`list.isError`・0件・並び、の順に出し分け → `list.hasNextPage` なら「もっと読む」」。③は「`useCreateTask()` と `useState(() => crypto.randomUUID())` の冪等キー → `TaskForm` の `onSubmit` で `create.mutateAsync({ input, key })` → `announce(…)` → `navigate(…)`」。名前（「完了（題名）」など）は、テストが探す名前なので、2.1節の表のとおりに書きます。
+
+ヒント3（骨組み）:
+
+```tsx
+// ① src/components/TaskItem.tsx
+export function TaskItem({ task, today, onToggle }: Props): ReactNode {
+  const due = task.status === 'done' ? null : dueInfo(task.dueDate, today);
+  return (
+    <li className={styles.item}>
+      <input type="checkbox" checked={/* ? */} onChange={() => onToggle(task)} aria-label={`完了（${task.title}）`} />
+      <Link to={/* ? */}>{task.title}</Link>
+      <span className={styles.meta}>{STATUS_LABELS[task.status]}</span>
+      {due && <span className={styles.meta}>{due.label}</span>}
+    </li>
+  );
+}
+
+// ③ src/pages/NewTaskPage.tsx
+export function NewTaskPage(): ReactNode {
+  const create = useCreateTask();
+  const navigate = useNavigate();
+  const announce = useAnnounce();
+  const [key] = useState(() => crypto.randomUUID());
+  return (
+    <>
+      <PageTitle>新しいタスク</PageTitle>
+      <TaskForm
+        submitLabel="作る"
+        onSubmit={async (input) => {
+          const task = await create.mutateAsync(/* ? */);
+          announce(`「${task.title}」を作りました`);
+          await navigate(/* ? */);
+        }}
+      />
+    </>
+  );
+}
+```
+
+### 0.3 確かめる
+
+```sh
+$ npm run check                                    # tsc → ESLint → 19 個のテスト。エラー 0 で終われば完成
+$ cd .. && git add -A && git commit -m "一覧と作るページを書いた"
+```
+
+書けたら、[solutions/src/components/TaskItem.tsx](solutions/src/components/TaskItem.tsx)・[solutions/src/pages/TaskListPage.tsx](solutions/src/pages/TaskListPage.tsx)・[solutions/src/pages/NewTaskPage.tsx](solutions/src/pages/NewTaskPage.tsx) と見比べます。目で確かめるときは、1.3節で API を動かしてから `npm run dev` で `http://localhost:5173/` を開きます。
 
 ## 1. 準備
 

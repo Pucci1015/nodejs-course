@@ -25,6 +25,10 @@
 
 ### 問題1 curl で送ったリクエストを確かめる
 
+**目的**: curl のオプションで、送るリクエスト（メソッド・ヘッダ・ボディ）がどう変わるかを、届いたものを返すサーバで確かめます。
+
+**作るもの**: それぞれの curl のコマンドと、返ってきた結果のメモ
+
 `node samples/http-echo-server.mjs` を起動しておきます。このサーバは、届いたリクエストの `method`（メソッド）、`headers`（ヘッダ）、`body`（ボディ）を JSON で返します。
 
 1. `curl -s -d 'x=1' http://127.0.0.1:8081/q` を実行する前に、`method` と `headers` の `content-type` がどうなるか予想する。実行して確かめる。
@@ -51,6 +55,16 @@ $ curl -s -H 'Content-Type: ?' -d '{"a":1}' http://127.0.0.1:8081/j
 ```
 
 ### 問題2 自作のサーバにパスを足す
+
+**目的**: `node:net` で書いた HTTP のサーバに、パスを足します。HTTP は「決まった形の文字」を返すだけだと、手で確かめます。
+
+**作るもの**: `~/dev/ch06/my-http-server-v2.mjs`（本文の `my-http-server.mjs` のコピーを広げる）に、次の1つを書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `respond(socket, status, reason, body, extraHeaders = '')` | 関数 | 本文の `respond` に、5つ目の引数（足すヘッダ）を足したもの。問題3の `Allow` で使う | しない |
+
+「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
 
 本文5節の `my-http-server.mjs` をコピーして `my-http-server-v2.mjs` を作り、次のパスを足してください。
 
@@ -81,6 +95,10 @@ $ curl -s -H 'Content-Type: ?' -d '{"a":1}' http://127.0.0.1:8081/j
 ```
 
 ### 問題3 GET 以外には 405 を返す
+
+**目的**: `GET` 以外のメソッドに、`405 Method Not Allowed` と `Allow` ヘッダを返します。ステータスとヘッダで「何がだめか」を伝える練習です。
+
+**作るもの**: 問題2の `my-http-server-v2.mjs` を直したもの（問題2の `respond` の5つ目の引数を使う）
 
 `my-http-server-v2.mjs` を、`GET` 以外のメソッドには `405 Method Not Allowed` を返すようにしてください。
 
@@ -134,6 +152,10 @@ if (method !== 'GET') {
 
 ### 問題4 node:http のサーバにパスを足す
 
+**目的**: 同じことを `node:http` で書き、`node:net` で手で書いていた部分（ステータス行・ヘッダ・長さ）を、`node:http` がしてくれることを確かめます。
+
+**作るもの**: `~/dev/ch06/hello-http-v2.mjs`（本文の `hello-http.mjs` のコピーを広げる）
+
 本文11節の `hello-http.mjs` をコピーして `hello-http-v2.mjs` を作り、次のパスを足してください（どちらも `GET` だけ）。
 
 | パス | 返すもの | Content-Type |
@@ -174,6 +196,10 @@ $ curl -s -H 'X-Hello: abc' http://127.0.0.1:8086/headers      # x-hello も表�
 
 ### 問題5 ステータスコードを選ぶ
 
+**目的**: 場面に合うステータスコードを選べるようにします。第5部で API を作るときに、この表を使います。
+
+**作るもの**: 場面ごとのステータスコードと、理由を1文
+
 タスク管理の API（第5部で作るもの）で、次の場面では、本文7節の表のどのステータスコードを返すのがよいか。理由も1文で書いてください。
 
 1. `POST /tasks` で新しいタスクを作った
@@ -203,6 +229,16 @@ $ curl -s -H 'X-Hello: abc' http://127.0.0.1:8086/headers      # x-hello も表�
 ## 応用
 
 ### 問題6 送られた数の合計を返すサーバ
+
+**目的**: リクエストのボディを最後まで読んでから処理するサーバを書きます。ボディは分かれて届くので、ためてから使うことを確かめます。
+
+**作るもの**: `~/dev/ch06/calc-server.mjs` に、次の1つを書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `send(res, status, text)` | 関数 | ステータスと文字を返す（`Content-Type`・`Content-Length` を付ける）。成功と 400・404 の返事で同じ処理なのでまとめる | しない |
+
+「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
 
 `node:http` で、`calc-server.mjs` を作ってください。`POST /sum` のボディに、スペースで区切った数を送ると、合計を返します。
 
@@ -253,6 +289,10 @@ req.on('end', () => {
 ```
 
 ### 問題7 アクセスログを付ける
+
+**目的**: 処理の関数を変えずに、外側からアクセスログを付けます。第4部の `createApp`、第5部のミドルウェアと同じ「包む」考え方です。
+
+**作るもの**: `~/dev/ch06/logged-server.mjs`（`app-handler.mjs` を import して、サーバを作るファイル。関数は作らない）
 
 [app-handler.mjs](app-handler.mjs) は、リクエストを処理する関数 `handler(req, res)` を `export` しているファイルです。これを**変更せずに** `import` して使い、すべてのリクエストについて、ログを1行ずつ出すサーバ `logged-server.mjs` を作ってください。
 
@@ -313,6 +353,10 @@ server.listen(8082, '127.0.0.1');
 
 ### 問題8 長さを間違えたリクエストを nc で送る
 
+**目的**: `Content-Length` が本当の長さと違うと何が起きるかを、送る前に予想してから `nc` で確かめます。
+
+**作るもの**: A〜C の予想と、確かめた結果
+
 `node samples/raw-http-server.mjs` を起動しておきます。次の A〜C を1つずつ送ります。**送る前に**、それぞれ「レスポンスはいくつ返るか」「`nc` はすぐに終わるか、待ち続けるか」を予想して書き、実行して確かめます（`nc` が終わらないときは `Ctrl + C`）。予想と違ったものは、理由を本文9節の言葉で説明します。
 
 ```sh
@@ -343,6 +387,10 @@ $ printf 'POST /a HTTP/1.1\r\nHost: x\r\nContent-Length: 7\r\nConnection: close\
 | C | ? | ? | ? |
 
 ### 問題9 node:net で HTTP のクライアントを書く
+
+**目的**: `node:http` や `fetch` を使わずに、`net.connect` で GET を送り、レスポンスをステータス行・ヘッダ・ボディに分けます。HTTP のクライアントがしていることを手で再現します。
+
+**作るもの**: `~/dev/ch06/http-get.mjs`（関数は作らず、上から順に書くプログラム）
 
 `node:http` や `fetch` を使わず、第5章の `net.connect` で GET を送り、レスポンスを分けて表示する `http-get.mjs` を作ってください。
 
@@ -402,6 +450,10 @@ socket.on('end', () => {
 
 ### 問題10 HTTP サーバのバグを直す
 
+**目的**: 確認スクリプトの `[NG]` を手がかりに、`node:net` で書いた HTTP サーバの3つのバグを見つけて直します。
+
+**作るもの**: `~/dev/ch06/fixed-server.mjs`（`buggy-server.mjs` のコピーを直す。関数はそのまま）
+
 [buggy-server.mjs](buggy-server.mjs) は、本文5節のように `node:net` で書いた HTTP サーバです。`GET /hello` と `POST /echo` に答えますが、**バグが3つ**あります。[check-server.sh](check-server.sh) で確かめられます。
 
 ```sh
@@ -448,6 +500,16 @@ const server = net.createServer((socket) => {
 ```
 
 ### 問題11 長さを見てレスポンスの終わりを判断する
+
+**目的**: `Connection: close` に頼らず、`Content-Length` か chunked を見てレスポンスの終わりを判断します。keep-alive で1本の接続を使い回すときに必要な読み方です。
+
+**作るもの**: `~/dev/ch06/http-get-v2.mjs` に、次の1つを書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `readChunked(data)` | 関数 | chunked のボディを読む。全部そろっていればつなげたバイト列を、まだなら `undefined` を返す | しない |
+
+「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
 
 問題9の `http-get.mjs` は、`Connection: close` に頼って「接続が閉じたら終わり」と判断していました。これを、`Connection: close` を**付けずに**、レスポンスのヘッダを見て終わりを判断する `http-get-v2.mjs` に作り直してください。
 

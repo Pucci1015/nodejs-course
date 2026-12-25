@@ -30,6 +30,14 @@
 
 ### 問題1 タスク1つ分のカード
 
+**目的**: React で、タスク1つ分のカードの部品を作ります。props で受け取ったものを JSX に出す、いちばん基本の形です。
+
+**作るもの**: [TaskCard.tsx](TaskCard.tsx) に、次の1つを書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `TaskCard({ task }: { task: Task })` | コンポーネント | タスク1つ分のカード（題名・状態・締め切り） | する |
+
 [TaskCard.tsx](TaskCard.tsx) の `TaskCard({ task })` を書いてください（本文2・3・5節）。
 
 ```html
@@ -80,6 +88,14 @@ export function TaskCard({ task }: { task: Task }) {
 
 ### 問題2 見出し付きの一覧
 
+**目的**: 配列を `map` と `key` で一覧にし、空のときの出し分けもします。
+
+**作るもの**: [TaskTable.tsx](TaskTable.tsx) に、次の1つを書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `TaskTable({ title, tasks }: { title: string; tasks: Task[] })` | コンポーネント | 見出しとタスクの表（空なら「ありません」の文） | する |
+
 [TaskTable.tsx](TaskTable.tsx) の `TaskTable({ title, tasks })` を書いてください（本文4・5節）。
 
 - `<section>` の中に、`<h2>今日（2 件）</h2>`（`title` と数）を出します。
@@ -124,6 +140,14 @@ export function TaskTable({ title, tasks }: { title: string; tasks: Task[] }) {
 ```
 
 ### 問題3 状態で絞り込むボタン
+
+**目的**: 選ばれているものを親から受け取り、押されたら親に知らせるボタンの列を作ります。state を持ち上げる形です。
+
+**作るもの**: [StatusTabs.tsx](StatusTabs.tsx) に、次の1つを書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `StatusTabs({ value, onChange }: { value: Filter; onChange: (next: Filter) => void })` | コンポーネント | 状態で絞り込むボタンの列（選ばれているものに `aria-pressed`） | する |
 
 [StatusTabs.tsx](StatusTabs.tsx) の `StatusTabs({ value, onChange })` を書いてください（本文3・4・6節）。
 
@@ -181,6 +205,10 @@ export function StatusTabs({ value, onChange }: { value: Filter; onChange: (next
 
 ### 問題4 予想して確かめる（調べる問題）
 
+**目的**: React の描画と state の動きを、動かす前に予想します。
+
+**作るもの**: predict.md の6つの予想と、確かめた結果
+
 [predict.md](predict.md) の6つの問いについて、**先に予想を書いてから**、本文の `app` で確かめてください。テストはありません。答えと説明は [../solutions/README.md](../solutions/README.md) にあります。
 
 ---
@@ -188,6 +216,14 @@ export function StatusTabs({ value, onChange }: { value: Filter; onChange: (next
 ## 応用
 
 ### 問題5 数を増やし減らしする `Stepper`
+
+**目的**: `useState` で数を持ち、ボタンで増やし減らしする部品を作ります。
+
+**作るもの**: [Stepper.tsx](Stepper.tsx) に、次の1つを書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `Stepper({ min = 0, max = 10, initial = min, label }: Props)` | コンポーネント | `min`〜`max` の数と、増やす・減らすボタン | する |
 
 [Stepper.tsx](Stepper.tsx) の `Stepper({ min, max, initial, label })` を書いてください（本文6.1節）。
 
@@ -242,6 +278,17 @@ export function Stepper({ min = 0, max = 10, initial = min, label }: Props) {
 ```
 
 ### 問題6 題名と締め切りのフォーム
+
+**目的**: 制御されたフォームで、題名と締め切りを入力し、確かめてから親に渡します。
+
+**作るもの**: [NewTaskForm.tsx](NewTaskForm.tsx) に、次の2個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `NewTaskForm({ onAdd }: Props)` | コンポーネント | 題名と締め切りのフォーム（送ると `onAdd` を呼び、入力を空にする） | する |
+| `handleSubmit(event: FormEvent<HTMLFormElement>)` | 関数 | `NewTaskForm` の中で、送られたときに確かめて `onAdd` を呼ぶ | しない（関数の中に書く） |
+
+「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
 
 [NewTaskForm.tsx](NewTaskForm.tsx) の `NewTaskForm({ onAdd })` を書いてください（本文6.2節）。
 
@@ -312,6 +359,17 @@ export function NewTaskForm({ onAdd }: Props) {
 ```
 
 ### 問題7 追加・完了・削除ができる一覧
+
+**目的**: タスクの配列を state に持ち、追加・完了・削除を新しい配列で書き換えます。
+
+**作るもの**: [TaskBoard.tsx](TaskBoard.tsx) に、次の2個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `TaskBoard({ initialTasks }: { initialTasks: Task[] })` | コンポーネント | 追加のフォームと、完了・削除のボタンが付いた一覧 | する |
+| `add(event: FormEvent<HTMLFormElement>)` | 関数 | `TaskBoard` の中で、フォームが送られたときにタスクを足す | しない（関数の中に書く） |
+
+「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
 
 [TaskBoard.tsx](TaskBoard.tsx) の `TaskBoard({ initialTasks })` を書いてください（本文6・7節）。タスクの配列は、`TaskBoard` の state に持ちます（最初は `initialTasks`）。
 
@@ -391,6 +449,19 @@ export function TaskBoard({ initialTasks }: { initialTasks: Task[] }) {
 ## 発展
 
 ### 問題8 見出しで並べ替える表
+
+**目的**: 見出しを押すと並べ替わる表を作ります。並べ替えは純粋な関数に分けて、部品と別に確かめます。
+
+**作るもの**: [SortableTable.tsx](SortableTable.tsx) に、次の4個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `compare(a: string \| null, b: string \| null): number` | 関数 | 2つの値を小さい順で比べる（`null` は最後）。どの列でも使うのでまとめる | しない |
+| `sortTasks(tasks: Task[], sort: Sort): Task[]` | 関数 | 並べ替えた新しい配列を返す（同じなら `id` の順） | する |
+| `SortableTable({ tasks }: { tasks: Task[] })` | コンポーネント | 見出しのボタンで並べ替える表 | する |
+| `clickHeader(key: Key)` | 関数 | `SortableTable` の中で、同じ見出しなら向きを変え、違う見出しなら小さい順にする | しない（関数の中に書く） |
+
+「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
 
 [SortableTable.tsx](SortableTable.tsx) の `sortTasks(tasks, sort)` と `SortableTable({ tasks })` を書いてください（本文4・6節）。
 

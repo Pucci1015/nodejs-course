@@ -29,6 +29,17 @@
 
 ### 問題1 関数に型を付ける
 
+**目的**: 関数の引数と戻り値に型を付け、`tsc` に間違いを見つけてもらう、いちばん基本の形を練習します。
+
+**作るもの**: [basics.ts](basics.ts) に、次の4個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `add(a: number, b: number): number` | 関数 | 2つの数を足す | する |
+| `average(nums: number[]): number` | 関数 | 数の配列の平均を返す（空なら 0） | する |
+| `formatPrice(yen: number, withTax?: boolean): string` | 関数 | 金額を `100円` か `110円（税込）` の文字にする | する |
+| `line(char: string, width = 10): string` | 関数 | `char` を `width` 個並べた文字を返す | する |
+
 [basics.ts](basics.ts) の4つの関数に、引数と戻り値の型を付けて、中身を書いてください（本文3節）。今は引数に型が無いので、`npx tsc` が `TS7006` を出します。
 
 | 関数 | 仕様 |
@@ -85,6 +96,17 @@ export function line(char: string, width = 10): string {
 ```
 
 ### 問題2 オブジェクトの型
+
+**目的**: オブジェクトの型（`type`）を書き、それを受け取る・返す関数を作ります。
+
+**作るもの**: [task.ts](task.ts) に、次の4個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `type Task` | 型 | タスクの形の型（項目は問題の表のとおり） | する |
+| `createTask(id: number, title: string, dueDate?: string): Task` | 関数 | 新しいタスクを作る（`dueDate` は省略できる） | する |
+| `isOverdue(task: Task, today: string): boolean` | 関数 | 終わっていなくて、締め切りが `today` より前かを返す | する |
+| `toggle(task: Task): Task` | 関数 | `done` を反対にした新しいタスクを返す（元は変えない） | する |
 
 [task.ts](task.ts) に、`Task` の型と、3つの関数を書いてください（本文4節）。
 
@@ -147,6 +169,10 @@ export function isOverdue(task: Task, today: string): boolean {
 
 ### 問題3 型のエラーを読んでバグを直す
 
+**目的**: `tsc` のエラーの文を読んで、動かすと困る本当のバグを5つ直します。
+
+**作るもの**: 直した [fix-me.ts](fix-me.ts)（関数は増やさない）
+
 [fix-me.ts](fix-me.ts) には、型のエラーが5つあります。どれも、動かすと困る本当のバグです（テストの「動き」のテストも失敗しています）。`npx tsc` のエラーを読んで、5つとも直してください。
 
 **使ってはいけない書き方**: `any`、`as`、`!`（undefined ではないと言い切る）、`@ts-` で始まるコメント。これらは、エラーを消すだけで、バグは直しません。テストが、これらを使っていないことも確かめます。
@@ -195,6 +221,10 @@ export function findItem(items: Item[], name: string): /* ? */ {
 
 ### 問題4 エラーを予想する（調べる問題）
 
+**目的**: `tsc` がどの行で、どんなエラーを出すかを、エラーの文を読む前に予想します。
+
+**作るもの**: `// 1`〜`// 6` の行の答え
+
 [read-errors.ts](read-errors.ts) の `// 1`〜`// 6` の行について、答えてください。
 
 1. 1〜6 のうち、`npx tsc` がエラーにするのはどの行ですか。**動かす前に予想して**、紙かメモに書いてください。
@@ -222,6 +252,17 @@ export function findItem(items: Item[], name: string): /* ? */ {
 ## 応用
 
 ### 問題5 無いかもしれない値
+
+**目的**: 「無いかもしれない値」（`undefined`・`null`）を、`!` や `as` を使わずに扱います。
+
+**作るもの**: [find.ts](find.ts) に、次の4個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `findTask(tasks: Task[], id: number): Task \| undefined` | 関数 | id のタスクを返す（無ければ `undefined`） | する |
+| `titleOf(tasks: Task[], id: number): string` | 関数 | id のタスクの題名を返す（無ければ `'（なし）'`） | する |
+| `lastTitle(tasks: Task[]): string \| undefined` | 関数 | 最後のタスクの題名を返す（無ければ `undefined`） | する |
+| `nextDue(tasks: Task[]): string \| null` | 関数 | いちばん近い締め切りを返す（無ければ `null`） | する |
 
 [find.ts](find.ts) の4つの関数を書いてください（本文5節）。型は書いてあります。`!` と `as` は使いません。
 
@@ -284,6 +325,18 @@ export function nextDue(tasks: Task[]): string | null {
 
 ### 問題6 リテラル型で状態を表す
 
+**目的**: `'todo' | 'doing' | 'done'` のようなリテラル型で、状態の値を決まったものだけにします。
+
+**作るもの**: [status.ts](status.ts) に、次の5個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `type Status` | 型 | 3つの状態のどれかを表す型 | する |
+| `label(status: Status): string` | 関数 | 状態を日本語の名前にする | する |
+| `next(status: Status): Status` | 関数 | 次の状態を返す（`done` の次も `done`） | する |
+| `parseStatus(text: string): Status \| null` | 関数 | 文字を `Status` にする（どれでもなければ `null`） | する |
+| `countByStatus(tasks: { status: Status }[]): { todo: number; doing: number; done: number }` | 関数 | 状態ごとの数を返す | する |
+
 [status.ts](status.ts) に、`Status` の型と4つの関数を書いてください（本文7節）。
 
 - `export type Status` は、`'todo'`・`'doing'`・`'done'` のどれか。
@@ -331,6 +384,14 @@ export function countByStatus(tasks: { status: Status }[]): { todo: number; doin
 ```
 
 ### 問題7 JavaScript のファイルを TypeScript にする
+
+**目的**: 正しく動く JavaScript のファイルを TypeScript にコピーして、型を付けます。第7部の成果物で、API を TypeScript に移すときと同じ作業です。
+
+**作るもの**: `stats.ts`（`stats.mjs` をコピーして型を付ける。5つの関数はそのままで、型 `Summary` を足す）に、次の1つを書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `type Summary` | 型 | `summarize` が返すまとめの形の型（`{ count, min, max, mean }`） | する |
 
 [stats.mjs](stats.mjs) は、正しく動く JavaScript のファイルです。これを `stats.ts` にコピーして、型を付けてください。
 
@@ -381,6 +442,19 @@ export function median(nums: number[]): number | null {
 ## 発展
 
 ### 問題8 タスクのファイルを読む CLI
+
+**目的**: ファイルを読んで1行ずつタスクにし、報告を出す CLI を、型を付けて書きます。この章の書き方をまとめて使う問題です。
+
+**作るもの**: [report.ts](report.ts) に、次の4個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `toStatus(text: string): Status \| null` | 関数 | 文字を `Status` にする（どれでもなければ `null`）。`parseLine` の中で使う | しない |
+| `parseLine(line: string): Task \| null` | 関数 | 1行をタスクにする（空行・`#` の行・形が違う行は `null`） | する |
+| `formatTask(t: Task, today: string): string` | 関数 | タスク1つを、報告の1行の文字にする（締め切りと、過ぎているか）。`formatReport` の中で使う | しない |
+| `formatReport(tasks: Task[], today: string): string` | 関数 | タスクの一覧から、報告の文字を作る | する |
+
+「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
 
 [report.ts](report.ts) に、タスクを書いたファイル（[tasks.txt](tasks.txt)）を読んで、報告を出す CLI を書いてください。`Task` と `Status` の型は書いてあります。
 
