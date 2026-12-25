@@ -36,6 +36,14 @@ $ node --test cookie-options.test.ts
 
 ### 問題1 環境変数から Cookie の設定を作る
 
+**目的**: 環境変数から、セッションの Cookie の設定を作ります。本番では `Secure` と `__Host-` を必ず付けます。
+
+**作るもの**: [cookie-options.ts](cookie-options.ts) に、次の1つを書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `cookieOptions(env: Env): SessionCookie` | 関数 | `SessionCookie`（名前と Cookie の属性）を返す（`SESSION_DAYS` が正しくなければ投げる） | する |
+
 [cookie-options.ts](cookie-options.ts) に、`cookieOptions(env)` を書いてください。`env` は `process.env` と同じ形（名前 → 文字列か `undefined`）です。`{ name, cookie }` を返し、`session({ name, cookie, … })` にそのまま渡せる形にします。
 
 | 項目 | 値 |
@@ -94,6 +102,18 @@ export function cookieOptions(env: Env): SessionCookie {
 ```
 
 ### 問題2 base64url の JSON を作る・読む
+
+**目的**: JWT の1つ目と2つ目の部分（base64url の JSON）を作る・読む関数を書きます。問題6で使います。
+
+**作るもの**: [base64url.ts](base64url.ts) に、次の3個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `encodePart(value: Record<string, unknown>): string` | 関数 | オブジェクトを JSON にして、base64url にする | する |
+| `decodePart(text: string): Record<string, unknown> \| null` | 関数 | `encodePart` の逆（読めない・オブジェクトでなければ `null`） | する |
+| `isRecord(value: unknown): value is Record<string, unknown>` | 関数 | 配列でも `null` でもないオブジェクトかを返す型ガード | しない |
+
+「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
 
 [base64url.ts](base64url.ts) に、JWT の1つ目と2つ目の部分を作る・読む関数を書いてください（本文6.1節）。
 
@@ -157,6 +177,14 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 ### 問題3 ログインしている人を探すミドルウェア
 
+**目的**: セッションの id からユーザーを探し、`res.locals.user` に入れるミドルウェアを作ります。
+
+**作るもの**: [require-auth.ts](require-auth.ts) に、次の1つを書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `requireAuth(findUser: (id: number) => User \| undefined): RequestHandler` | 関数 | ユーザーが見つかれば `res.locals.user` に入れて `next()`、見つからなければ（セッションを消して）401 を返すミドルウェアを返す | する |
+
 [require-auth.ts](require-auth.ts) に、本文4.1節の `requireAuth` を広げた `requireAuth(findUser)` を書いてください。`findUser` は「id からユーザーを探す関数」で、見つからなければ `undefined` を返します。`requireAuth(findUser)` は、ミドルウェアを返します。
 
 - `req.session.userId` が無ければ、401 と `{ "detail": "ログインしてください" }`
@@ -215,6 +243,10 @@ export function requireAuth(findUser: (id: number) => User | undefined): Request
 
 ### 問題4 考えて答える
 
+**目的**: セッションとトークンの考え方を、言葉で説明します。
+
+**作るもの**: predict.md の6つの答え
+
 [predict.md](predict.md) の6つの問いに答えてください。Cookie の中身、`saveUninitialized`、`SameSite`、JWT の中身と取り消し、401 と 403 についての問いです。
 
 ---
@@ -222,6 +254,15 @@ export function requireAuth(findUser: (id: number) => User | undefined): Request
 ## 応用
 
 ### 問題5 `Origin` が無いときは `Referer` で
+
+**目的**: 別のサイトからの書き込みのリクエストを、`Origin`（無ければ `Referer`）で断ります。判断の部分を純粋な関数に分けて、テストしやすくします。
+
+**作るもの**: [origin-check.ts](origin-check.ts) に、次の2個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `isAllowedRequest(method: string, headers: FromHeaders, allowed: readonly string[]): boolean` | 関数 | 安全なメソッドか、`Origin`・`Referer` のオリジンが `allowed` にあれば `true` | する |
+| `requireSameOrigin(allowed: readonly string[]): RequestHandler` | 関数 | `isAllowedRequest` が `false` なら 403 を返すミドルウェアを返す | する |
 
 [origin-check.ts](origin-check.ts) に、本文5.2節の `requireSameOrigin` を広げたものを書いてください。判断の部分は、テストしやすいように、ふつうの関数 `isAllowedRequest(method, headers, allowed)` に分けます。
 
@@ -280,6 +321,18 @@ export function isAllowedRequest(method: string, headers: FromHeaders, allowed: 
 ```
 
 ### 問題6 JWT を確かめて、理由を値で返す
+
+**目的**: JWT を確かめ、だめな理由を値（`{ ok: false, error }`）で返します。投げずに返すと、呼ぶ側が理由ごとに分けられます。
+
+**作るもの**: [verify-jwt.ts](verify-jwt.ts) に、次の3個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `isRecord(value: unknown): value is Record<string, unknown>` | 関数 | 問題2と同じ型ガード | しない |
+| `decodePart(text: string): Record<string, unknown> \| null` | 関数 | 問題2の `decodePart` と同じ | しない |
+| `verifyJwt(token: string, secret: string, options: VerifyOptions = {}): VerifyResult` | 関数 | `{ ok: true, claims }` か、`malformed`・`alg`・`signature`・`claim`・`expired`・`not_yet_valid` のどれかの `{ ok: false, error }` を返す | する |
+
+「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
 
 [verify-jwt.ts](verify-jwt.ts) に、本文6.1節の `verifyJwt` を、次のように変えたものを書いてください。
 
@@ -355,6 +408,15 @@ export function verifyJwt(token: string, secret: string, options: VerifyOptions 
 ```
 
 ### 問題7 使っていない時間・ログインしてからの時間
+
+**目的**: 「使っていない時間」と「ログインしてからの時間」の2つで、セッションを終わらせます。
+
+**作るもの**: [timeout.ts](timeout.ts) に、次の2個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `checkTimes(times: Times, now: number, { idleMs, absoluteMs }: Limits): TimeState` | 関数 | `'ok'`・`'idle'`・`'absolute'` のどれかを返す | する |
+| `sessionTimeouts({ idleMs, absoluteMs, now = Date.now }: Limits & { now?: () => number }): RequestHandler` | 関数 | 時間を過ぎたセッションを消して 401 を返し、そうでなければ `lastSeenAt` を新しくするミドルウェアを返す | する |
 
 [timeout.ts](timeout.ts) に、本文4.2節の2つの時間でセッションを終わらせる部品を書いてください。ログインの処理が、`req.session.createdAt`・`req.session.lastSeenAt` にログインした時刻（ミリ秒）を入れている前提です。
 
@@ -436,6 +498,22 @@ export function sessionTimeouts({ idleMs, absoluteMs, now = Date.now }: Limits &
 ## 発展
 
 ### 問題8 すべての端末からログアウト
+
+**目的**: store のセッションを、ユーザーごとに覚えておき、「すべての端末からログアウト」とパスワードの変更で全部消せるようにします。
+
+**作るもの**: [logout-all.ts](logout-all.ts) に、次の7個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `Login` | Zod のスキーマ | ログインのボディのスキーマ | しない |
+| `ChangePassword` | Zod のスキーマ | パスワードを変えるボディのスキーマ | しない |
+| `createApp()` | 関数 | ログイン・自分・ログアウト・すべての端末からログアウト・パスワードの変更のルートを登録した `app` を返す | する |
+| `remember(userId: number, sid: string)` | 関数 | `createApp` の中で、そのユーザーのセッションの id を覚えておく | しない（関数の中に書く） |
+| `destroySid(sid: string)` | 関数 | `createApp` の中で、`store.destroy` を Promise にして待てるようにする | しない（関数の中に書く） |
+| `destroyAllOf(userId: number, keep?: string)` | 関数 | `createApp` の中で、そのユーザーのセッションを、`keep` 以外すべて消す | しない（関数の中に書く） |
+| `currentUser(req: express.Request)` | 関数 | `createApp` の中で、セッションの `userId` のユーザーを返す（いなければ `undefined`） | しない（関数の中に書く） |
+
+「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
 
 [logout-all.ts](logout-all.ts) の `createApp()` に、次の API を書いてください。alice（`neko-to-inu-to-tori`）と bob（`inu-to-saru-to-kiji`）は、最初から登録されています。セッションの保存場所 `store` は、本文8.1節と同じく自分で作って渡してあります。
 

@@ -35,6 +35,17 @@ $ node --test email.test.ts
 
 ### 問題1 メールアドレスをそろえる
 
+**目的**: ログインの入力のメールアドレスを、比べられる形にそろえます。登録とログインで同じ関数を使うと、`Alice@Example.com` と `alice@example.com` が同じ人になります。
+
+**作るもの**: [email.ts](email.ts) に、次の2個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `Email` | Zod のスキーマ | 前後の空白を除いて小文字にし、メールアドレスの形かを確かめる Zod のスキーマ | しない |
+| `normalizeEmail(input: unknown): string \| null` | 関数 | そろえたメールアドレスを返す（形が違えば `null`） | する |
+
+「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
+
 [email.ts](email.ts) に、`normalizeEmail(input)` を書いてください（本文5節の `Credentials` の `email`）。
 
 - 前後の空白を除いて、小文字にそろえた文字列を返す
@@ -76,6 +87,19 @@ export function normalizeEmail(input: unknown): string | null {
 ```
 
 ### 問題2 PHC 文字列を作る・読む
+
+**目的**: パスワードのハッシュを保存する文字の形（PHC 文字列）を、作る・読む関数を書きます。重さ・ソルト・ハッシュを1つの文字に入れておくと、後で重さを変えても古いハッシュを確かめられます。
+
+**作るもの**: [phc.ts](phc.ts) に、次の4個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `b64(buf: Buffer)` | 関数 | 最後の `=` を取った base64 にする（ソルトとハッシュの両方に使うのでまとめる） | しない |
+| `formatPhc(params: Params, salt: Buffer, hash: Buffer): string` | 関数 | `$argon2id$v=19$m=…,t=…,p=…$<ソルト>$<ハッシュ>` を作って返す | する |
+| `parsePhc(text: string): Phc \| null` | 関数 | `formatPhc` の逆。形が違えば `null` | する |
+| `isB64(s: string)` | 関数 | `parsePhc` の中で、base64 の文字だけでできているかを返す（ソルトとハッシュの両方に使う） | しない（関数の中に書く） |
+
+「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
 
 [phc.ts](phc.ts) に、2つの関数を書いてください（本文3節）。
 
@@ -123,6 +147,14 @@ export function parsePhc(text: string): Phc | null {
 ```
 
 ### 問題3 パスワードの決まりを設定できる形に
+
+**目的**: パスワードの決まりを、引数の `policy` で変えられる形にします。
+
+**作るもの**: [policy.ts](policy.ts) に、次の1つを書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `checkPassword(password: string, email: string, policy: Policy): PolicyError[]` | 関数 | 決まりに合わない理由（`PolicyError`）の配列を返す（合っていれば空） | する |
 
 [policy.ts](policy.ts) に、`checkPassword(password, email, policy)` を書いてください（本文4節の `policy.ts` を、決まりを引数で受け取る形にしたもの）。
 
@@ -182,6 +214,10 @@ export function checkPassword(password: string, email: string, policy: Policy): 
 
 ### 問題4 考えて答える（調べる問題）
 
+**目的**: パスワードの保存と認証の考え方を、言葉で説明します。
+
+**作るもの**: predict.md の6つの答え
+
 [predict.md](predict.md) の6つの問いに答えてください。サンプルを動かして確かめてかまいません。
 
 ---
@@ -189,6 +225,15 @@ export function checkPassword(password: string, email: string, policy: Policy): 
 ## 応用
 
 ### 問題5 古いハッシュを作り直す
+
+**目的**: 古い重さのハッシュを、ログインに成功したときに今の重さで作り直します。利用者にパスワードを変えてもらわずに、少しずつ強くできます。
+
+**作るもの**: [rehash.ts](rehash.ts) に、次の2個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `needsRehash(stored: string, current: Params = PARAMS): boolean` | 関数 | 保存してある文字が今の重さより軽ければ（読めなくても）`true` | する |
+| `verifyAndUpgrade(stored: string, password: string): Promise<{ ok: boolean; newHash: string \| null }>` | 関数 | パスワードを確かめ、`{ ok, newHash }` を返す（作り直しが要るときだけ `newHash` が入る） | する |
 
 パスワードのハッシュの重さ（`m`・`t`）は、コンピュータが速くなるにつれて、上げていきます。でも、保存してあるハッシュは、元のパスワードが分からないので、作り直せません。そこで、**ログインに成功したとき**（パスワードが手元にある、ただ1つの時）に作り直します。
 
@@ -242,6 +287,14 @@ export async function verifyAndUpgrade(stored: string, password: string): Promis
 ```
 
 ### 問題6 失敗が続くほど待たせる
+
+**目的**: 失敗が続くほど長く待たせる回数の制限を作ります。締め出さずに遅くするので、ほかの人がわざと失敗させても、本人は少し待てばログインできます。
+
+**作るもの**: [backoff.ts](backoff.ts) に、次の1つを書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `createBackoff({ free = 3, baseSeconds = 1, maxSeconds = 300, now = Date.now } = {})` | 関数 | `wait(key)`・`fail(key)`・`succeed(key)` を持つオブジェクトを返す | する |
 
 本文6節の `createLoginLimiter` は、5回失敗すると、15分間すべて断りました。これでは、ほかの人が alice をわざと締め出せます（問題4の(5)）。ここでは、締め出す代わりに、**失敗が続くほど、次に試せるまでの時間を長くする**形を作ります。
 
@@ -311,6 +364,15 @@ export function createBackoff({ free = 3, baseSeconds = 1, maxSeconds = 300, now
 ```
 
 ### 問題7 共有されたタスクの認可
+
+**目的**: 本文の `can` に「共有」と「締め」を足して、だれが何をしてよいかを1か所で決めます。
+
+**作るもの**: [authorize.ts](authorize.ts) に、次の2個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `can(user: User, action: Action, task: Task): boolean` | 関数 | `user` が `task` に `action` をしてよいかを返す | する |
+| `statusFor(user: User, action: Action, task: Task \| undefined): 200 \| 403 \| 404` | 関数 | 見えないタスクは 404、見えるが操作できないなら 403、できれば 200 を返す | する |
 
 本文7節の `can` に、「共有」と「締め」を足します。[authorize.ts](authorize.ts) に、2つの関数を書いてください。
 
@@ -383,6 +445,24 @@ export function statusFor(user: User, action: Action, task: Task | undefined): 2
 ## 発展
 
 ### 問題8 パスワードを変える API
+
+**目的**: パスワードを変える API を作ります。今のパスワードを確かめてから変え、決まりに合わないものは断ります。
+
+**作るもの**: [app.ts](app.ts) に、次の9個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `Email` | Zod のスキーマ | メールアドレスの Zod のスキーマ（問題1と同じ） | しない |
+| `Password` | Zod のスキーマ | パスワードの Zod のスキーマ（1〜256 文字。決まりは `checkPassword` で別に確かめる） | しない |
+| `Credentials` | Zod のスキーマ | 登録とログインのボディ（`email`・`password`）のスキーマ | しない |
+| `ChangePassword` | Zod のスキーマ | パスワードを変えるボディ（`email`・`currentPassword`・`newPassword`）のスキーマ | しない |
+| `DUMMY_HASH` | 定数 | いないユーザーのときに比べるダミーのハッシュ（時間をそろえるため） | しない |
+| `WRONG` | 定数 | 「メールアドレスかパスワードが違います」の文（ログインとパスワードの変更で同じ文にする） | しない |
+| `createAuthApp()` | 関数 | 3つのルートを登録した Express の `app` を返す | する |
+| `authenticate(email: string, password: string): Promise<User \| undefined>` | 関数 | `createAuthApp` の中で、合えばユーザーを、合わなければ `undefined` を返す（いないときもダミーで計算する）。ログインとパスワードの変更で使う | しない（関数の中に書く） |
+| `onError` | 関数 | `createAuthApp` の中で作る、エラーを 500 の JSON にするエラーのミドルウェア（`ErrorRequestHandler`） | しない（関数の中に書く） |
+
+「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
 
 本文5節の `auth-api.ts` を元に、[app.ts](app.ts) の `createAuthApp()` に3つのルートを書いてください。回数の制限（`limiter.ts`）は使わなくてかまいません。
 
