@@ -8,7 +8,7 @@ import tseslint from 'typescript-eslint';
 
 export default defineConfig(
   // ビルドの結果（.next・.next-test）と、Next.js が作るファイルは lint しない
-  { ignores: ['**/.next/**', '**/.next-test/**', '**/next-env.d.ts', 'try/**'] },
+  { ignores: ['**/.next/**', '**/.next-test/**', '**/next-env.d.ts', 'try/**', '**/starter/**'] },
   {
     files: ['**/*.ts', '**/*.tsx'],
     // JavaScript の基本、型の情報を使う TypeScript、Hooks、Next.js（<img> より next/image を、など）のルール
