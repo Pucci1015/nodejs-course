@@ -6,7 +6,7 @@ import tseslint from 'typescript-eslint';
 
 export default defineConfig(
   // tsc が作った JavaScript（dist）は lint しない
-  { ignores: ['**/dist/**'] },
+  { ignores: ['**/dist/**', '**/starter/**'] },
   {
     files: ['**/*.ts'],
     // JavaScript の基本のルールと、型の情報を使う TypeScript のルール
