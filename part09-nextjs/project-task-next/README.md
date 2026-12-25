@@ -6,13 +6,14 @@
 
 | 項目 | 内容 |
 | --- | --- |
-| 所要時間の目安 | 8〜12時間 |
+| 所要時間の目安 | 2〜3時間（0節の「短く進める」。全部を自分で作ると 8〜12時間） |
 | 前提 | 第8部の成果物（`~/dev/task-api` のブランチ `part08-web`）、第47〜50章 |
 | 作るもの | `~/dev/task-api/next/`。`npm run dev` で `http://localhost:9550/` に開く画面。サーバから、第7部の API（`127.0.0.1:9490`）を呼ぶ |
 | 確かめ方 | `npm run check`。テストは完成例の [solutions/test/](solutions/test/)（ページ 14 個・Server Action 14 個・部品 6 個） |
 
 | フォルダ | 中身 |
 | --- | --- |
+| [starter/](starter/) | ひな形。完成例のうち、0節で自分で書く所（1つのタスクのページと、2つの Server Action）だけを空にしたもの |
 | [solutions/](solutions/) | 完成例（`task-next` パッケージ）。偽の API でページ・Server Action・部品を確かめるテスト付き |
 
 > **読み方**
@@ -32,6 +33,102 @@
 | `next build` → `next start` で、本番の形で動かす | 第12部（Next.js のアプリをデプロイする） |
 
 ---
+
+## 0. 短く進める（ひな形を使う）
+
+早く次の部に進みたい人は、この節だけで終わりにしてかまいません。完成例を `next/` にコピーし、**サーバで動く2種類のもの**、つまり「1つのタスクのページ（Server Component）」と「作る・消す Server Action」だけを自分で書きます。一覧のページ、API を呼ぶ関数（`lib/api.ts`）、フォームなどの Client Component、直す・状態を変える Server Action は、完成したものを使います。1〜8節は、全部を自分で作りたい人のための詳しい説明です（仕様を調べるときに見ます）。
+
+### 0.1 ひな形を用意する
+
+```sh
+$ cd ~/dev/task-api
+$ git status                                                   # 書きかけが無いこと（nothing to commit）を確かめる
+$ git switch part08-web                                        # 第8部のブランチから
+$ git switch -c part09-next
+$ mkdir next && cd next
+$ cp -R ~/dev/part09/project-task-next/solutions/. .           # 完成例をコピー
+$ cp -R ~/dev/part09/project-task-next/starter/files/. .       # 書く所を空にしたファイルで上書き
+$ npm ci
+$ cd .. && git add -A && git commit -m "第9部のひな形" && cd next
+$ npx vitest run                                               # 書く前は 34 個のうち 10 個が失敗する
+```
+
+- `cp -R 元/. 先` は、「元」のフォルダの**中身**（`.gitignore` も）を「先」にコピーし、同じ名前のファイルを上書きします
+- 空にした所は、`// ここを書く（短く進める ①…）` の後に `throw new Error('まだ書いていません')` だけが書いてあります
+- `test/pages.test.ts` は Next.js の開発サーバを起動するので、1回目は時間がかかります。まれに全部が skipped になったら、もう一度動かしてください（3.9節）
+
+### 0.2 書く所
+
+| | ファイル | 関数 | すること | 仕様とヒント | 確かめるテスト |
+| --- | --- | --- | --- | --- | --- |
+| ①-1 | `app/tasks/[id]/page.tsx` | `loadTask(params)` | `await params` で id を取り、数字でなければ `notFound()`。`getTask(Number(id))` が `null` でも `notFound()`。あればタスクを返す | 2.4節の「無いタスク」の行、段階4 | 下の①-2と一緒に |
+| ①-2 | `app/tasks/[id]/page.tsx` | `TaskPage({ params, searchParams })` | 見出し（題名）、`?created=1` なら「「題名」を作りました」、日時の `<dl>`、`StatusSelect`・`TaskForm`（`updateTaskAction.bind(…)`）・`DeleteButton`、一覧へのリンク | 2.4節、3.6節、段階4 | `npx vitest run test/pages.test.ts -t '^作る・1つのタスク・見つからない'`（4個） |
+| ② | `app/tasks/actions.ts` | `createTaskAction(_prev, formData)` | `validate(formData)` → 駄目なら `{ errors, values }` → `createTask(input)` → 500 未満の `ApiError` は `apiErrors(err)` → 作れたら `redirect('/tasks/番号?created=1')` | 2.3節、段階6 | `npx vitest run test/actions.test.ts -t '^createTaskAction'`（5個） |
+| ③ | `app/tasks/actions.ts` | `deleteTaskAction(id, version, title)` | 引数を `isId` で確かめる → `deleteTask({ id, version })` → 断られたら `refresh()` して `{ error }` → 消せたら `redirect('/?deleted=題名')` | 2.4節の「消す」、段階7 | `npx vitest run test/actions.test.ts`（14個すべて） |
+
+①は、すぐ上の `generateMetadata` が `loadTask` を使っているので、ページを開くには①-1と①-2の両方が要ります。②③は、同じファイルの `updateTaskAction`・`setStatusAction` が、ほとんど同じ形の見本になります。
+
+ヒント1（使うもの）: `params`・`searchParams` は Promise なので `await` する（第47章 6節）、`notFound()`（第47章 6節）、`getTask`・`createTask`・`deleteTask`・`ApiError`（`lib/api.ts`）、`formatDateTime`（`lib/dates.ts`）、`redirect`・`refresh`（第49章 3節）、同じファイルの `validate`・`apiErrors`・`messageOf`・`isId`・`BAD_INPUT`、`new URLSearchParams({ deleted: title })`（`?deleted=…` を作る。題名は `slice(0, 100)` で短くする）。
+
+ヒント2（手順）: Server Action の `redirect()` は、中で特別なエラーを投げて移り先を知らせます。だから `try` / `catch` の**外**で呼びます（中で呼ぶと、`catch` が受け取ってしまう）。②では `let id: number;` を `try` の前に置き、`try` の中で `id = (await createTask(input)).id;`、`try` の後で `redirect(…)` です。
+
+ヒント3（骨組み）:
+
+```tsx
+// ①-1
+async function loadTask(params: Promise<{ id: string }>): Promise<Task> {
+  const { id } = await params;
+  if (!/^[1-9][0-9]*$/.test(id)) notFound();
+  const task = await getTask(Number(id));
+  if (/* ? */) notFound();
+  return task;
+}
+
+// ①-2（日時の <dl> は、作った日時・変えた日時、完了していれば完了した日時）
+export default async function TaskPage({ params, searchParams }: PageProps<'/tasks/[id]'>) {
+  const task = await loadTask(params);
+  const { created } = await searchParams;
+  const original = { title: task.title, dueDate: task.dueDate };
+  return (
+    <>
+      <h1>{task.title}</h1>
+      {created !== undefined && <p role="status">「{task.title}」を作りました</p>}
+      {/* ? 日時の <dl>、StatusSelect */}
+      <TaskForm
+        key={task.version}
+        action={updateTaskAction.bind(null, task.id, task.version, original)}
+        initial={{ title: task.title, dueDate: task.dueDate ?? '' }}
+        submitLabel="保存"
+        pendingLabel="保存しています…"
+      />
+      {/* ? DeleteButton と、一覧へのリンク */}
+    </>
+  );
+}
+
+// ②
+export async function createTaskAction(_prev: FormState, formData: FormData): Promise<FormState> {
+  const { values, input, errors } = validate(formData);
+  if (input === null) return { errors, values };
+  let id: number;
+  try {
+    id = (await createTask(input)).id;
+  } catch (err) {
+    if (err instanceof ApiError && err.status < 500) return /* ? */;
+    throw err;
+  }
+  redirect(/* ? */);
+}
+```
+
+### 0.3 確かめる
+
+```sh
+$ npm run check                                    # 型 → ESLint → 34 個のテスト。エラー 0 で終われば完成
+$ cd .. && git add -A && git commit -m "タスクのページと Server Action を書いた"
+```
+
+書けたら、完成例の `solutions/app/tasks/[id]/page.tsx`・[solutions/app/tasks/actions.ts](solutions/app/tasks/actions.ts) と見比べます。目で確かめるときは、1.3節で API を動かしてから `npm run dev` で `http://localhost:9550/` を開きます。
 
 ## 1. 準備
 
