@@ -33,6 +33,16 @@ $ node --test --test-name-pattern='7-1' retry.test.mjs
 
 ### 問題1 Promise を返す関数を作る
 
+**目的**: `new Promise` で、時間がたったら成功・失敗する関数を自分で作ります。この後の問題とテストで、非同期の処理の代わりに使います。
+
+**作るもの**: [timers.mjs](timers.mjs) に、次の3個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `delay(ms, value)` | 関数 | `ms` ミリ秒後に `value` で成功する Promise を返す | する |
+| `delayFail(ms, message)` | 関数 | `ms` ミリ秒後に `message` のエラーで失敗する Promise を返す | する |
+| `valueOr(promise, fallback)` | 関数 | `promise` が失敗したら `fallback` で成功する Promise を返す | する |
+
 本文3.3節の `delay` を、自分で書けるようにします。[timers.mjs](timers.mjs) の3つの関数を完成させてください。
 
 | 段階 | 関数 | 引数 | 戻り値 | テスト |
@@ -77,6 +87,10 @@ export async function valueOr(promise, fallback) {
 ```
 
 ### 問題2 合計が 0 になるバグを直す
+
+**目的**: `forEach` と `async` を組み合わせると、待たずに先へ進んでしまうバグを直します。
+
+**作るもの**: 直した [buggy-total.mjs](buggy-total.mjs)（関数 `totalPrice` の中を直す。関数は増やさない）
 
 [buggy-total.mjs](buggy-total.mjs) は、商品の値段を1つずつ問い合わせて、合計を出す関数です。
 
@@ -126,6 +140,16 @@ export async function totalPrice(ids, getPrice) {
 
 ### 問題3 直列・並行・allSettled で値段を集める
 
+**目的**: 同じ問い合わせを、1つずつ（直列）・同時に（並行）・失敗があっても全部の結果を集める（`allSettled`）の3通りで書き、かかる時間と失敗のときの違いを比べます。
+
+**作るもの**: [prices.mjs](prices.mjs) に、次の3個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `getPricesSerial(ids, getPrice)` | 関数 | 1つずつ順に問い合わせて、値段の配列を返す | する |
+| `getPricesParallel(ids, getPrice)` | 関数 | 同時に問い合わせて、値段の配列を返す（1つでも失敗したら失敗） | する |
+| `getPricesSettled(ids, getPrice)` | 関数 | 同時に問い合わせて、成功と失敗の両方の結果をまとめて返す | する |
+
 問題2の続きです。[prices.mjs](prices.mjs) に、値段をまとめて問い合わせる関数を3つ作ってください。引数はどれも `(ids, getPrice)` で、問題2と同じです。
 
 | 段階 | 関数 | 戻り値 | 失敗したとき | テスト |
@@ -171,6 +195,10 @@ export async function getPricesSettled(ids, getPrice) {
 
 ### 問題4 表示される順番を予想する（調べる問題）
 
+**目的**: 同期の処理・マイクロタスク・タイマーが混ざったコードの表示の順番を、実行する前に予想します。
+
+**作るもの**: 表示される行の予想と、外れたものの理由
+
 [order.mjs](order.mjs) を**実行する前に**読んで、表示される行を順番に書き出してください。その後で `node order.mjs` で確かめ、予想と違った行について、本文のどの節の規則でそうなるのかを説明します。
 
 特に、次の3つは理由を丁寧に説明してください。
@@ -187,6 +215,15 @@ export async function getPricesSettled(ids, getPrice) {
 ## 応用
 
 ### 問題5 promisify と callbackify を自分で作る
+
+**目的**: コールバックの関数を Promise の関数に（とその逆に）変える関数を、`node:util` を使わずに作ります。古い API を `await` で使うときの仕組みが分かります。
+
+**作るもの**: [promisify.mjs](promisify.mjs) に、次の2個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `promisify(fn)` | 関数 | コールバックの形の `fn` を、Promise を返す関数にして返す | する |
+| `callbackify(asyncFn)` | 関数 | Promise を返す `asyncFn` を、コールバックの形の関数にして返す | する |
 
 `node:util` の `promisify` と `callbackify` を使わずに、[promisify.mjs](promisify.mjs) の2つの関数を作ってください。本文3.5節の `toPromise` を、きちんとした版にします。
 
@@ -260,6 +297,10 @@ export function callbackify(asyncFn) {
 
 ### 問題6 非同期のバグを直す
 
+**目的**: 「動いているように見えて、実は間違っている」非同期のコードを3つ直します。`await` の付け忘れ・順番・エラーの取りこぼしを見つけられるようにします。
+
+**作るもの**: 直した [buggy-batch.mjs](buggy-batch.mjs)（3つの関数の中を直す。関数は増やさない）
+
 [buggy-batch.mjs](buggy-batch.mjs) の3つの関数は、どれも「動いているように見えて、実は間違っている」非同期のコードです。ファイルの先頭に、テストが渡す偽物の `db`・`api` の形が書いてあります。
 
 | 段階 | 関数 | 求める動き | バグの数 | テスト |
@@ -306,6 +347,17 @@ export async function importUsers(rows, db) {
 ```
 
 ### 問題7 指数バックオフでやり直す retry
+
+**目的**: 失敗したら待ち時間を倍にしながらやり直す `retry` を作ります。第12部のバックグラウンドの仕事のやり直しと同じ考え方です。
+
+**作るもの**: [retry.mjs](retry.mjs) に、次の2個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `retry(fn, options = {})` | 関数 | `fn` を、決まった回数まで、待ち時間を延ばしながらやり直す | する |
+| `wait(ms, signal)` | 関数 | `ms` ミリ秒待つ Promise を返す。`signal` で中止されたら、待つのをやめて失敗する。やり直しの間に待つところで使う | しない |
+
+「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
 
 ネットワークの向こうのサーバは、混雑（503）や一時的な接続の失敗で、たまに失敗します。少し待ってやり直せば成功することが多いのですが、すぐに何度もやり直すと、混雑しているサーバにさらに負荷をかけます。そこで、**やり直すたびに待つ時間を倍にしていく**のが一般的です（**指数バックオフ**）。
 
@@ -402,6 +454,14 @@ async function wait(ms, signal) {
 
 ### 問題8 同時に動かす数を制限する mapLimit
 
+**目的**: 同時に動かす数を `limit` 個までに制限して、全部を処理する関数を作ります。たくさんの接続を一度に開かないための道具です。
+
+**作るもの**: [map-limit.mjs](map-limit.mjs) に、次の1つを書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `mapLimit(items, limit, fn, { signal } = {})` | 関数 | 同時に `limit` 個まで `fn` を動かし、結果を元の順番の配列で返す | する |
+
 `Promise.all(items.map(fn))` は全部を一度に始めます。1万件あれば、1万個の接続を同時に開こうとします。[map-limit.mjs](map-limit.mjs) に、**同時に `limit` 個まで**しか `fn` を動かさない関数を、8-1 から順に作ってください。
 
 | 関数 | 引数 | 戻り値 |
@@ -478,6 +538,18 @@ export async function mapLimit(items, limit, fn, { signal } = {}) {
 ```
 
 ### 問題9 調子の悪い API からまとめて取ってくる CLI
+
+**目的**: 調子の悪い API から、時間切れ・やり直し・同時の数の制限をつけて、まとめて取ってくる CLI を作ります。この章の部品（`retry`・`mapLimit`・`AbortSignal`）を組み合わせる問題です。
+
+**作るもの**: [fetch-all.mjs](fetch-all.mjs) に、次の3個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `fetchItem(base, id, opts, signal)` | 関数 | 1件を、時間切れとやり直しをつけて取ってくる | しない |
+| `describe(err)` | 関数 | エラーを、表示するための短い文にする（時間切れ・HTTP のエラー・接続の失敗を見分ける） | しない |
+| `main()` | 関数 | 引数を読み、全部を取ってきて結果を表示し、終了コードを決める | しない |
+
+「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
 
 [flaky-server.mjs](flaky-server.mjs) は、わざと調子の悪い API サーバ（`http://127.0.0.1:9121`）です。
 

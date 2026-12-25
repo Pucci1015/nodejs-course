@@ -32,6 +32,10 @@
 
 ### 問題1 1つのファイルをモジュールに分ける
 
+**目的**: 1つのファイルを、計算の部品（モジュール）と表示する所に分けます。`export` と `import` の基本の使い方です。
+
+**作るもの**: `cart.mjs`（計算の関数 `subtotal`・`withTax`・`formatYen` を `cart-all.mjs` から移して export する）と `cart-main.mjs`（`cart.mjs` を import して表示する）
+
 [cart-all.mjs](cart-all.mjs) は、買い物かごの合計を計算して表示するプログラムです。計算の関数（`subtotal`・`withTax`・`formatYen`）と、表示する所が、1つのファイルに書いてあります。
 
 ```sh
@@ -100,6 +104,18 @@ console.log('小計:', formatYen(sub));
 
 ### 問題2 CommonJS で書き直す
 
+**目的**: 同じ部品を CommonJS（`require`・`module.exports`）で書き、ESM との違いを確かめます。古いパッケージを読むときに必要になります。
+
+**作るもの**: [cart.cjs](cart.cjs) に、次の3個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `subtotal(items)` | 関数 | 商品の値段と数から小計を出す（問題1と同じ） | しない |
+| `withTax(amount, rate = 0.1)` | 関数 | 税込みの金額にする（問題1と同じ） | しない |
+| `formatYen(n)` | 関数 | 金額を `1,234円` の形の文字にする（問題1と同じ） | しない |
+
+「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
+
 問題1の `cart.mjs` と同じ3つの関数を、CommonJS で [cart.cjs](cart.cjs) に書いてください。
 
 - 3つの関数を `module.exports = { subtotal, withTax, formatYen };` の形で外に見せる
@@ -128,6 +144,10 @@ module.exports = /* ? */;
 ```
 
 ### 問題3 npm scripts を書く
+
+**目的**: `package.json` の `scripts` に、テストやあいさつのコマンドを登録します。後の部の `npm run dev`・`npm test` が何をしているかが分かります。
+
+**作るもの**: `scripts-practice/package.json` の `scripts`（`hello.mjs` とテストは完成しているので変えない）
 
 [scripts-practice/](scripts-practice/) には、名前を受け取ってあいさつする `hello.mjs` と、そのテスト `hello.test.mjs` があります（どちらも完成しています）。`package.json` の `"scripts": {}` の中に、次の5つを書いてください。
 
@@ -180,6 +200,10 @@ $ bash check-scripts.sh
 
 ### 問題4 循環する import を予想する（調べる問題）
 
+**目的**: `a` と `b` が互いに import するときに、何が起きるかを ESM と CommonJS で予想して確かめます。
+
+**作るもの**: 問いの答え（予想と、確かめた結果）
+
 `a` が `b` を import し、`b` が `a` を import する、という**循環**は、大きなプロジェクトでは知らないうちに起きます。[cycle-esm/](cycle-esm/) と [cycle-cjs/](cycle-cjs/) には、同じ形の循環を ES Modules と CommonJS で書いたものがあります。
 
 それぞれのファイルを読んで、**実行する前に**表示される行を予想してください。その後で実行して確かめます。
@@ -212,6 +236,19 @@ $ node cycle-cjs/main.cjs
 ## 応用
 
 ### 問題5 iconv-lite で Shift_JIS の CSV を変換する
+
+**目的**: npm のパッケージ（iconv-lite）を入れて使い、Shift_JIS と UTF-8 の CSV を変換する CLI を作ります。
+
+**作るもの**: `packages/convert.mjs`（新しく作る CLI） に、次の4個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `canEncode(ch)` | 関数 | 1文字を Shift_JIS に変換して読み戻し、元と同じに戻るか（表せない文字か）を調べる | しない |
+| `toUtf8(buffer)` | 関数 | Shift_JIS のバイト列を UTF-8 のバイト列にする | しない |
+| `toSjis(buffer)` | 関数 | UTF-8 のバイト列を Shift_JIS のバイト列にする（表せない文字があればエラー） | しない |
+| `main()` | 関数 | 引数を読み、ファイルを変換して書き出し、終了コードを決める | しない |
+
+「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
 
 Windows の Excel は、CSV を **Shift_JIS**（正確には CP932。本文7.3節）で読み書きします。Mac は UTF-8 です。そのまま渡すと文字化けするので、2つの文字コードを行き来する CLI `convert.mjs` を作ります。使う関数は、すべて本文7.3節で試したものです。
 
@@ -398,6 +435,15 @@ $ npm ci
 
 ### 問題6 tldts でサイトを判定する
 
+**目的**: 第2部 第9章で自分で作った `sameSite` を、Public Suffix List を持つパッケージ（tldts）で作り直します。
+
+**作るもの**: [packages/site.mjs](packages/site.mjs) に、次の2個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `registrableDomain(url)` | 関数 | URL から、登録できるドメインを返す | する |
+| `sameSite(a, b)` | 関数 | 2つの URL が同じサイトかを返す | する |
+
 第2部 第9章の練習問題6では、Public Suffix List のごく一部を自分で持って `sameSite` を作りました。そのとき「実際のアプリでは、一覧を更新し続けているライブラリを使う」と書きました。ここでは、そのライブラリ **tldts** を使います。
 
 問題5と同じ [packages/](packages/) フォルダに入れます。
@@ -492,6 +538,10 @@ $ node --test site.test.mjs
 
 ### 問題7 依存関係を調べ、危険に気付く（調べる問題）
 
+**目的**: `npm install` する前に `package.json` と中身を読み、危険な依存パッケージ（install scripts など）に気付けるようにします。
+
+**作るもの**: 問いの答え（見つけた問題と、その理由）
+
 [deps/](deps/) の `package.json` には、わざと問題のある依存パッケージを入れてあります。**`npm install` する前に** `package.json` と `local/hello-postinstall/` の中身を読んでから、インストールしてください。
 
 ```sh
@@ -529,6 +579,21 @@ $ npm install
 ## 発展
 
 ### 問題8 semver の判定を自分で作る
+
+**目的**: npm がバージョンの範囲（`^1.2.3` など）を満たす版を選ぶ仕組みを、5つの小さな関数に分けて自分で作ります。
+
+**作るもの**: [semver.mjs](semver.mjs) に、次の6個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `parse(version)` | 関数 | `'1.2.3-beta.1'` のような文字列を、数と prerelease のオブジェクトにする | する |
+| `cmp(x, y)` | 関数 | 2つの値を比べて -1・0・1 を返す小さな関数（数どうし・文字列どうしのどちらにも使える）。`compare` の中で何度も使うのでまとめる | しない |
+| `compare(a, b)` | 関数 | 2つのバージョンの大小を -1・0・1 で返す | する |
+| `toComparators(part)` | 関数 | `^1.2.3` などの範囲の1つを、`>=`・`<` の比べ方の配列にする | する |
+| `satisfies(version, range)` | 関数 | バージョンが範囲を満たすかを返す | する |
+| `maxSatisfying(versions, range)` | 関数 | 範囲を満たす中でいちばん大きいバージョンを返す | する |
+
+「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
 
 npm は、`package.json` の範囲（`^1.2.3` など）を満たすバージョンを選ぶのに、`semver` というパッケージを使っています。その中心の部分を、小さくして [semver.mjs](semver.mjs) に自分で作ります。npm の semver パッケージは使いません。
 
@@ -803,6 +868,10 @@ $ node --test semver.test.mjs
 テストの期待する値は、npm の semver パッケージの結果と同じにしてあります（この問題で扱う書き方の範囲で）。
 
 ### 問題9 公開するパッケージの package.json を整える
+
+**目的**: 公開する前のパッケージの `package.json`（`exports`・`files` など）の問題を見つけて直します。
+
+**作るもの**: 直した `kana-lib/package.json`
 
 [kana-lib/](kana-lib/) は、ひらがな・カタカナ・ローマ字を変換する小さなライブラリです。npm に公開する前の状態ですが、`package.json` に問題があります（実際に公開はしません）。
 

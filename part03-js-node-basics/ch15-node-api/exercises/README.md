@@ -27,6 +27,16 @@
 
 ### 問題1 JSON のファイルを読み書きする
 
+**目的**: JSON のファイルの読み書きと、フォルダの中の一覧を、エラーの code を見て扱う関数にします。成果物のメモの CLI でも使う部品です。
+
+**作るもの**: [json-files.mjs](json-files.mjs) に、次の3個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `readJson(file, fallback)` | 関数 | JSON のファイルを読む。ファイルが無ければ `fallback` を返す | する |
+| `writeJson(file, data)` | 関数 | 値を JSON にしてファイルに書く | する |
+| `listMarkdown(dir)` | 関数 | フォルダの中の `.md` のファイルの名前を並べて返す | する |
+
 設定やデータを JSON のファイルに保存する、という場面はとても多くあります（成果物のメモの CLI でも使います）。[json-files.mjs](json-files.mjs) に、3つの関数を作ってください。3つとも `async` の関数です（Promise を返す）。
 
 **関数 `readJson(file, fallback)`**
@@ -114,6 +124,14 @@ export async function listMarkdown(dir) {
 
 ### 問題2 イベントを出すカウンタ
 
+**目的**: EventEmitter を継承して、イベントを出すクラスを作ります。Node.js の多くの部品（サーバ・Stream）が、同じ形でイベントを出しています。
+
+**作るもの**: [step-counter.mjs](step-counter.mjs) に、次の1つを書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `class StepCounter` | クラス | 数を数え、決まったときにイベントを出すクラス（メソッドとイベントは問題の表のとおり） | する |
+
 [step-counter.mjs](step-counter.mjs) に、EventEmitter を継承したクラス `StepCounter` を作ってください。使う側から見ると、次のように動きます。
 
 ```js
@@ -190,6 +208,15 @@ export class StepCounter extends EventEmitter {
 ```
 
 ### 問題3 開発の環境を調べる CLI
+
+**目的**: 子プロセスでコマンドを動かして、開発の環境（Node.js や npm の版など）を集める CLI を作ります。「動かない」と相談するときに貼る情報です。
+
+**作るもの**: [env-report.mjs](env-report.mjs) に、次の2個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `commandVersion(cmd, args = ['--version'])` | 関数 | コマンドを動かして、版の文字を返す（無ければ `null`） | する |
+| `envReport()` | 関数 | 環境の情報を集めたオブジェクトを返す | する |
 
 第1部で「動かない」と相談するときは、Node.js や npm のバージョンを書き添えるのが大切でした。それを自動で集める CLI を作ります。[env-report.mjs](env-report.mjs) を完成させてください。
 
@@ -280,6 +307,10 @@ if (import.meta.main) {
 
 ### 問題4 path と Buffer の結果を予想する（調べる問題）
 
+**目的**: `path` と `Buffer` の式の結果を、実行する前に予想します。
+
+**作るもの**: 15個の式の予想と、外れたものの理由
+
 [predict.mjs](predict.mjs) には15個の式があります。**実行する前に**結果を予想して書き出してから、`node predict.mjs` で確かめてください（`node predict.mjs 5` なら5番だけ）。出力は `JSON.stringify` したものなので、文字列は `"…"` で囲まれて表示されます。
 
 予想するときに使う表です。
@@ -302,6 +333,18 @@ if (import.meta.main) {
 ## 応用
 
 ### 問題5 途中で落ちても壊れない書き込みと、取りこぼさない更新
+
+**目的**: 途中で落ちても壊れない書き込み（一時ファイル + `rename`）と、同時に更新しても取りこぼさない更新を作ります。成果物のメモの CLI と、第4部の掲示板で使う部品です。
+
+**作るもの**: [atomic.mjs](atomic.mjs) に、次の3個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `writeFileAtomic(file, data, { fsync = true } = {})` | 関数 | 一時ファイルに書いてから名前を変えて、ファイルを壊さずに書く | する |
+| `updateJson(file, updater, { defaultValue = {} } = {})` | 関数 | JSON のファイルを読み、`updater` で変え、書き戻す。同じファイルへの更新は1つずつ順に行う | する |
+| `readModifyWrite(file, updater, defaultValue)` | 関数 | 読んで・変えて・書く1回分の処理。`updateJson` が順番待ちの列から呼ぶ | しない |
+
+「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
 
 [atomic.mjs](atomic.mjs) に、2つの関数を作ってください。成果物のメモの CLI で、設定やデータを保存するのに使える部品です。本文3.4節の `safe-write.mjs` を、関数にして、失敗したときの後始末を足したものです。
 
@@ -410,6 +453,14 @@ async function readModifyWrite(file, updater, defaultValue) {
 
 ### 問題6 バイトのチャンクを1行ずつにする Transform
 
+**目的**: バイトのチャンクを受け取り、1行ずつの文字列を出す Transform を作ります。巨大なファイルを少しずつ処理するための部品で、問題8で使います。
+
+**作るもの**: [lines.mjs](lines.mjs) に、次の1つを書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `createLineSplitter({ maxLineLength = 1024 * 1024 } = {})` | 関数 | チャンクを1行ずつに分ける Transform を作って返す | する |
+
 `node:readline` を使わずに、バイトのチャンクを受け取って、1行ずつの文字列を出す Transform を [lines.mjs](lines.mjs) に作ってください。本文7.5節の `char-counter.mjs` と同じ形です。第4部で、HTTP のリクエストを自分で読むときに、同じ考え方を使います。
 
 **関数 `createLineSplitter({ maxLineLength = 1048576 })`**
@@ -501,6 +552,14 @@ export function createLineSplitter({ maxLineLength = 1024 * 1024 } = {}) {
 考えてみよう: `maxLineLength` が無いと、改行を送らずにデータを送り続ける相手に対して、何が起きるでしょうか（手がかり: `rest` はどこまで大きくなるか）。
 
 ### 問題7 EventEmitter で進み具合を知らせる仕事の列
+
+**目的**: 仕事を同時に決まった数まで動かし、進み具合をイベントで知らせる仕事の列を作ります。第12部のバックグラウンドの仕事の列の小さな版です。
+
+**作るもの**: [job-queue.mjs](job-queue.mjs) に、次の1つを書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `class JobQueue` | クラス | 仕事を足すと順に動かし、イベントで進み具合を知らせるクラス（メソッドとイベントは問題の表のとおり） | する |
 
 EventEmitter を継承して、仕事（Promise を返す関数）を同時に `concurrency` 個まで動かし、進み具合をイベントで知らせる `JobQueue` を [job-queue.mjs](job-queue.mjs) に作ってください。使う側から見ると、次のように動きます。
 
@@ -634,6 +693,14 @@ export class JobQueue extends EventEmitter {
 
 ### 問題8 大きなログ（.gz も）を少しずつ集計する
 
+**目的**: 何 GB もあるログ（gzip のものも）を、全部をメモリに読まずに、流しながら集計します。
+
+**作るもの**: [log-stream.mjs](log-stream.mjs) に、次の1つを書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `summarizeLogFile(file, { top = 3 } = {})` | 関数 | ファイルを Stream で読み、1行ずつ集計した結果を返す（第11章の `parseLine` を使う） | する |
+
 第11章の練習問題8では、ログを `readFileSync` で全部読み、配列のメソッドで集計しました。ログが何 GB にもなると、この方法ではメモリが足りません。また、古いログは `access.log.1.gz` のように gzip で圧縮されているのが普通です。
 
 [log-stream.mjs](log-stream.mjs) に、ファイルを1行ずつ読みながら集計する `summarizeLogFile(file, { top })` を作ってください。1行の解析には、第11章の模範解答の `parseLine` を使います（import してあります。1行の文字列を受け取り、解析できれば `{ ip, time, method, path, status, bytes }`（`time` は Date、`status`・`bytes` は数）を、できなければ `null` を返す関数です）。
@@ -719,6 +786,19 @@ export async function summarizeLogFile(file, { top = 3 } = {}) {
 できたら、第11章の模範解答の `summarize` を、15万行のログで使ってみてください。何が起きるでしょうか。それはなぜでしょうか（手がかり: `Math.min(...times)` の `...` は、配列の要素を、1つずつ別の引数にして関数に渡します。15万個の引数を一度に渡せるでしょうか）。
 
 ### 問題9 フォルダの大きさを数える（du の小さな版）
+
+**目的**: フォルダの大きさを、同時に開くファイルの数を制限しながら数えます（`du` の小さな版）。
+
+**作るもの**: [dir-size.mjs](dir-size.mjs) に、次の4個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `createLimiter(limit)` | 関数 | 同時に動かす数を `limit` 個までにする関数を作る（第12章の `mapLimit` の考え方）。フォルダをたどるときの `stat` と `readdir` に使う | しない |
+| `dirSize(root, { concurrency = 16 } = {})` | 関数 | フォルダの中を全部たどって、合計の大きさを返す | する |
+| `walk(dir)` | 関数 | `dirSize` の中で、1つのフォルダを読んで、中のフォルダには自分自身を呼ぶ関数 | しない（関数の中に書く） |
+| `formatBytes(bytes)` | 関数 | バイト数を `1.5 MB` のような読みやすい文字にする | する |
+
+「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
 
 `du` は、フォルダが使っている大きさを表示する Mac のコマンドです（disk usage の略）。`~/dev` の中で、どのプロジェクトの `node_modules` が大きいのかを知りたくなることがあります。[dir-size.mjs](dir-size.mjs) に、2つの関数を作ってください。
 

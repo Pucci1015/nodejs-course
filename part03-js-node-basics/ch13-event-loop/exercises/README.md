@@ -33,6 +33,15 @@ $ node --test --test-name-pattern='5-1' chunked.test.mjs
 
 ### 問題1 重い計算を小分けにして、合間に譲る
 
+**目的**: 長い計算を小分けにして、合間にイベントループへ順番を譲ります。重い処理の間もサーバが応えられるようにする、いちばん簡単な方法です。
+
+**作るもの**: [sum-squares.mjs](sum-squares.mjs) に、次の2個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `nextTask()` | 関数 | 次のタスク（`setImmediate`）まで待つ Promise を返す | する |
+| `sumSquaresAsync(n, chunk = 100_000)` | 関数 | `chunk` 件ごとに `nextTask()` で譲りながら、2乗の合計を計算する | する |
+
 本文6.2節の「手を動かす」で書いた `yield-loop.mjs` と同じ考え方を、関数にします。[sum-squares.mjs](sum-squares.mjs) には、1 から n までの2乗の合計（1² + 2² + … + n²）を求める `sumSquares(n)` が書いてあります（完成しています）。n が大きいと、計算の間イベントループが止まります。
 
 | 段階 | 関数 | 引数 | 戻り値 | テスト |
@@ -91,6 +100,14 @@ export async function sumSquaresAsync(n, chunk = 100_000) {
 
 ### 問題2 計算を Worker に任せる関数を作る
 
+**目的**: 重い計算を Worker（別のスレッド）に任せ、結果を Promise で受け取る関数を作ります。問題8のサーバで使います。
+
+**作るもの**: worker-count.mjs（`count-worker.mjs` は完成しているので変えない） に、次の1つを書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `countPrimesInWorker(from, to)` | 関数 | Worker を起動して範囲を渡し、送り返された素数の数で成功する Promise を返す | する |
+
 [count-worker.mjs](count-worker.mjs) は、Worker の中で動くプログラムです（完成しています。変えないでください）。`workerData` の `{ from, to }` を受け取り、その範囲の素数を数えて `parentPort.postMessage` で送ります。範囲が正しくないとき（整数でない・`from > to`）は、`RangeError: 範囲が正しくありません: 10〜1` を投げます。
 
 [worker-count.mjs](worker-count.mjs) に、`countPrimesInWorker(from, to)` を作ってください。
@@ -138,6 +155,14 @@ export function countPrimesInWorker(from, to) {
 
 
 ### 問題3 プロセスを引き止めない「心拍」を作る
+
+**目的**: 定期的に動くタイマーが、プロセスの終わりを引き止めないようにします（`unref`）。サーバの心拍や、後片付けのタイマーで使う書き方です。
+
+**作るもの**: [heartbeat.mjs](heartbeat.mjs) に、次の1つを書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `startHeartbeat(intervalMs, onBeat)` | 関数 | `intervalMs` ごとに `onBeat` を呼び、止める関数を返す | する |
 
 サーバの中で「生きています」と定期的に記録する仕組みを、心拍（ハートビート）と呼びます。[heartbeat.mjs](heartbeat.mjs) に `startHeartbeat(intervalMs, onBeat)` を作ってください。
 
@@ -192,6 +217,10 @@ export function startHeartbeat(intervalMs, onBeat) {
 
 ### 問題4 表示される順番を予想する（調べる問題）
 
+**目的**: タイマー・`setImmediate`・`nextTick`・Promise が混ざったコードの表示の順番を、イベントループのフェーズから予想します。
+
+**作るもの**: 15個の文字の順番の予想と、外れたものの理由
+
 [predict-loop.mjs](predict-loop.mjs) を**実行する前に**読んで、表示される15個の文字（A〜P。G はありません）を順番に書き出してください。その後で `node predict-loop.mjs` で確かめます。
 
 全体が `fs.readFile` のコールバックの中にあることに注意してください。今どのフェーズにいるかで、次に何が実行されるかが決まります（本文3.1節の図）。
@@ -213,6 +242,17 @@ export function startHeartbeat(intervalMs, onBeat) {
 ## 応用
 
 ### 問題5 重い処理を小分けにして、合間に譲る
+
+**目的**: 問題1を「件数」ではなく「時間」で区切るように広げます。1件ごとの重さが違っても、止まる時間をそろえられます。
+
+**作るもの**: [chunked.mjs](chunked.mjs) に、次の2個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `yieldToEventLoop()` | 関数 | 次のタスクまで待つ Promise を返す（問題1の `nextTask` と同じもの） | しない |
+| `processInChunks(items, fn, { budgetMs = 10, signal } = {})` | 関数 | `budgetMs` を使い切るたびに譲りながら、全部に `fn` を呼ぶ | する |
+
+「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
 
 問題1は「件数」で区切りましたが、1件ごとの重さが違うと、止める時間がそろいません。ここでは「**時間**」で区切ります。[chunked.mjs](chunked.mjs) に `processInChunks(items, fn, { budgetMs, signal })` を作ってください。
 
@@ -290,6 +330,10 @@ export async function processInChunks(items, fn, { budgetMs = 10, signal } = {})
 
 ### 問題6 正規表現でサーバが止まる（ReDoS）
 
+**目的**: 書き方によっては、短い文字列で正規表現がとても長くかかり、サーバが止まること（ReDoS）を確かめ、止まらない書き方に直します。
+
+**作るもの**: 直した [slug.mjs](slug.mjs)（`isValidSlug` の正規表現を直す。関数は増やさない）
+
 [slug.mjs](slug.mjs) の `isValidSlug` は、URL に使う短い名前（スラッグ。例: `/posts/hello-world-2026` の `hello-world-2026`）が正しい形かを確かめる関数です。
 
 | 入力 | 結果 | 理由 |
@@ -343,6 +387,10 @@ const SLUG = /^[a-z0-9]+(?:/* ? */)*$/;
 
 ### 問題7 スレッドプールが埋まると何が待たされるか（調べる問題）
 
+**目的**: スレッドプールが埋まると、ファイルの読み込みや名前解決まで待たされることを確かめます。
+
+**作るもの**: 問いの答え（表示された時間と、その理由）
+
 [pool-starve.mjs](pool-starve.mjs) は、パスワードのハッシュの計算（`crypto.pbkdf2`）を何件か同時に始め、その直後に「小さなファイルを読む」「`localhost` の名前を引く」「10ms のタイマー」の3つにかかる時間を測ります。
 
 **実行する前に**、次の4通りで、3つの処理にそれぞれ何 ms かかるかを予想してください。その後で実行し、結果を表にまとめます。
@@ -378,6 +426,16 @@ $ UV_THREADPOOL_SIZE=8 node pool-starve.mjs 4
 ## 発展
 
 ### 問題8 重い計算で止まるサーバを、Worker で直す
+
+**目的**: 重い計算でほかのリクエストに応えられなくなるサーバを、計算を Worker に移して直します。問題2の関数を使います。
+
+**作るもの**: 直した [report-server.mjs](report-server.mjs) と、新しく作る `report-worker.mjs`（Worker の中で動くファイル。範囲を受け取り、`primes.mjs` の `countPrimes` で数えて送り返す） に、次の1つを書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `countPrimesInWorker(from, to)` | 関数 | 問題2と同じ関数（Worker のファイルを `report-worker.mjs` にしたもの）。`report-server.mjs` の中に書く | しない |
+
+「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
 
 [report-server.mjs](report-server.mjs) は、`/report?n=数` で n 以下の素数の数を計算して返すサーバです。計算をメインのスレッドでしているので、計算の間は `/health`（監視の仕組みが数秒ごとに呼ぶ）にも応えられません。監視の仕組みは「サーバが死んだ」と判断して、再起動してしまうかもしれません。
 
@@ -453,6 +511,14 @@ return;
 考えてみよう: 「同時に2つまで」の代わりに、3つ目からを**順番待ち**にする（キューに入れて、空いたら計算する）設計もあります。断る設計と比べて、良い点と危ない点は何でしょうか。
 
 ### 問題9 イベントループの見張りを作る
+
+**目的**: タイマーの遅れから、イベントループが止まっていないかを見張る仕組みを作ります。第12部の監視で使う「イベントループの遅れ」の元になります。
+
+**作るもの**: [lag-monitor.mjs](lag-monitor.mjs) に、次の1つを書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `createLagMonitor({ intervalMs = 20, thresholdMs = 100, onLag = () => {} } = {})` | 関数 | 決まった間隔でタイマーを動かし、遅れが `thresholdMs` を超えたら `onLag` を呼ぶ見張りを作る（`{ stop, stats }` を返す） | する |
 
 [lag-monitor.mjs](lag-monitor.mjs) に `createLagMonitor({ intervalMs, thresholdMs, onLag })` を作ってください。`monitorEventLoopDelay` を使わず、タイマーだけで作ります。考え方は本文7節の「220 − 20 = 200ms 遅れた」です。
 
