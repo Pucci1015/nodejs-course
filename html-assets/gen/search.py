@@ -196,6 +196,11 @@ def main():
                 '   pages = [ページの場所, 部, 題名, 短い名前]、secs = [ページ, id, 見出し, 文, s=本文・e=練習問題, 見出しの深さ]、\n'
                 '   terms = [ページ, 用語, 英語, 探す文字, 短い説明, 説明している節の id, 節の名前, 1=その章の主題] */\n')
         f.write('window.COURSE_SEARCH = ' + body + ';\n')
+    # 前の章・次の章へのリンク用の、小さなページの一覧（章のページは毎回これだけを読む）
+    with open(os.path.join(ROOT, 'html-assets', 'course-pages.js'), 'w', encoding='utf-8') as f:
+        f.write('/* 教材の全部のページを、読む順に並べたもの（html-assets/gen/search.py が作る。手で直さない）。\n'
+                '   [ページの場所, 部, 題名, 短い名前]。course.js が「← 前の章」「次の章 →」に使う */\n')
+        f.write('window.COURSE_PAGES = ' + json.dumps(out_pages, ensure_ascii=False, separators=(',', ':')) + ';\n')
     print(f'search-index.js: {len(out_pages)} pages, {len(secs)} sections, {len(terms)} terms, {os.path.getsize(OUT) // 1024} KB')
 
 

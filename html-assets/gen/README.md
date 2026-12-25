@@ -75,7 +75,7 @@ $ python3 check/glossary-hits.py ch39 ch40   # 用語集の「探す文字」が
 | ファイル | 中身 |
 | --- | --- |
 | `md.py` | 小さな Markdown の読み手（表・リスト・引用・コードブロック） |
-| `search.py` | 教材全体を探す索引 `html-assets/search-index.js` を、できあがった HTML から作る（`build.py` が最後に呼ぶ） |
+| `search.py` | 前の章・次の章の一覧 `html-assets/course-pages.js` と、教材全体を探す索引 `html-assets/search-index.js` を、できあがった HTML から作る（`build.py` が最後に呼ぶ） |
 | `readme_tpl.md`・`readme_project_tpl.md` | 章と成果物の `html/README.md` のひな形 |
 | `mkrunners.py` | `hand/<key>/runners.txt` から `figs.tpl.html` と `conf.json`（`scripts`・`embed`）を作る |
 | `terms.py` | 用語の下調べ。`python3 terms.py <章のフォルダ> --all` で、節の一覧と、用語らしい語（カタカナ・略語）が最初に出る所を出す（これまでの章の用語集にある語は出さない）。説明なしで出てくる語を探して、Markdown を直すのに使う |

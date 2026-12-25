@@ -684,6 +684,57 @@ function setupFinder() {
   applyPendingHighlight();
 }
 
+
+/* ------------------------------------------------------------ 前の章・次の章 */
+// 読む順のページの一覧は html-assets/course-pages.js（gen/search.py が作る）。上の帯と、本文などの最後の .pager に出す。
+// Markdown の「前・次」のリンクは README.md を指すことがあるので、HTML 版ではこの一覧から作り直す。
+function loadPages() {
+  if (window.COURSE_PAGES) return Promise.resolve(window.COURSE_PAGES);
+  return new Promise((resolve, reject) => {
+    const s = document.createElement('script');
+    s.src = `${ASSETS}course-pages.js`;
+    s.onload = () => (window.COURSE_PAGES ? resolve(window.COURSE_PAGES) : reject(new Error('empty')));
+    s.onerror = reject;
+    document.head.append(s);
+  });
+}
+function pageName(pg) {
+  // 章は「第17章 題名」、成果物は「第4部の成果物 …」（題名に部が無ければ足す）
+  const [, part, title] = pg;
+  return /^第\d+章/.test(title) || /^第\d+部/.test(title) ? title : `${part.replace(/^(第\d+部).*/, '$1')}の成果物 ${title}`;
+}
+function shortName(pg) {
+  const [, part, , short] = pg;
+  return short === '成果物' ? `${part.replace(/^(第\d+部).*/, '$1')}の成果物` : short;
+}
+function setupChapterNav() {
+  if (!ASSETS) return;
+  loadPages().then((pages) => {
+    const here = herePage({ pages });
+    if (here < 0) return;
+    const prev = pages[here - 1], next = pages[here + 1];
+    const href = (pg) => `${SITE_ROOT}${pg[0]}`;
+    // 上の帯: 短い名前だけ（題名は title に）
+    const row = $('.title-row');
+    if (row && !$('.chapnav', row)) {
+      const nav = document.createElement('nav');
+      nav.className = 'chapnav';
+      nav.setAttribute('aria-label', '前の章・次の章');
+      nav.innerHTML = (prev ? `<a class="btn" rel="prev" href="${esc(href(prev))}" title="前: ${esc(pageName(prev))}">← ${esc(shortName(prev))}</a>` : '')
+        + (next ? `<a class="btn" rel="next" href="${esc(href(next))}" title="次: ${esc(pageName(next))}">${esc(shortName(next))} →</a>` : '');
+      const open = $('.find-open', row);
+      if (open) open.before(nav); else row.append(nav);
+    }
+    // 最後の「前・次」: 題名まで出す
+    const pagerHtml = `${prev ? `<a rel="prev" href="${esc(href(prev))}">← 前: ${esc(pageName(prev))}</a>` : '<span></span>'}`
+      + `<a href="${esc(SITE_ROOT)}index.html">教材の目次</a>`
+      + `${next ? `<a rel="next" href="${esc(href(next))}">次: ${esc(pageName(next))} →</a>` : '<span></span>'}`;
+    const textArticle = $('#view-text article') || $('#view-text');
+    if (textArticle && !$('.pager', textArticle)) textArticle.insertAdjacentHTML('beforeend', '<div class="pager"></div>');
+    for (const p of $$('.pager')) { p.innerHTML = pagerHtml; p.classList.add('chap-pager'); }
+  }).catch(() => { /* 一覧が読めなければ、元の .pager のまま */ });
+}
+
 /* ------------------------------------------------------------ 教材の入り口（ルートの index.html） */
 function home() {
   const box = $('#home-find');
@@ -854,6 +905,7 @@ function init({ key, sims = {}, glossary = [], labels = {} }) {
   addEventListener('hashchange', route);
   route();
   setupFinder();
+  setupChapterNav();
 
   // 目次の「今読んでいる所」
   const obs = new IntersectionObserver((entries) => {
