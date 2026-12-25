@@ -29,6 +29,15 @@
 
 ### 問題1 パスパラメータとクエリを使える形にする
 
+**目的**: `req.params` と `req.query` の文字列を、使える形（正の整数・配列）にする部品を作ります。この部の API のルートで、id や絞り込みの値を読むときに使います。
+
+**作るもの**: [params.mjs](params.mjs) に、次の2個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `parseId(text)` | 関数 | 正の整数の形の文字なら数を、そうでなければ `null` を返す | する |
+| `toArray(value)` | 関数 | クエリの値を、いつも配列にする（無ければ `[]`、1つなら `[値]`） | する |
+
 `req.params` と `req.query` の値は、いつも文字列（クエリは文字列の配列のこともある）です（本文3節）。使える形にする2つの関数を、[params.mjs](params.mjs) に作ってください。
 
 - **`parseId(text)`**: `'42'` のような「正の整数の形」なら数（`42`）にする。それ以外は `null`
@@ -77,6 +86,14 @@ export function toArray(value) {
 ```
 
 ### 問題2 あいさつを返す小さなアプリ
+
+**目的**: Express で、ルート・クエリ・JSON のボディを使う小さなアプリを作ります。第4部で自分で書いたことを、Express ではどう書くかを確かめます。
+
+**作るもの**: [greet-app.mjs](greet-app.mjs) に、次の1つを書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `createGreetApp()` | 関数 | ルートを登録した `app` を返す（`listen` は呼ばない） | する |
 
 [greet-app.mjs](greet-app.mjs) の `createGreetApp()` に、次のルートを作ってください。`app.listen` は呼ばず、`app` を返します（テストが起動します）。
 
@@ -135,6 +152,15 @@ export function createGreetApp() {
 
 ### 問題3 404 とエラーを JSON にする
 
+**目的**: 404 と、思わぬエラーを JSON で返す2つのミドルウェアを関数にします。この部のアプリは、最後にこの2つを付けます。
+
+**作るもの**: [error-handlers.mjs](error-handlers.mjs) に、次の2個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `notFound(req, res)` | 関数 | どのルートにも合わなかったときに、404 の JSON を返すミドルウェア | する |
+| `errorHandler(err, req, res, next)` | 関数 | エラーを受け取り、JSON の応答にするミドルウェア（応答を送り始めていたら `next(err)` に任せる） | する |
+
 本文8節の2つのミドルウェアを、関数にして [error-handlers.mjs](error-handlers.mjs) に作ってください。テストが小さなアプリに組み込んで確かめます。
 
 - **`notFound(req, res)`**: 404 と `{ "error": "not_found", "message": "GET /nothing はありません" }`（メソッドとパス。クエリは入れない）
@@ -178,6 +204,10 @@ export function errorHandler(err, req, res, next) {
 
 ### 問題4 Express が返すものを予想する（調べる問題）
 
+**目的**: Express が、ルート・メソッド・`res.send` の使い方の違いで何を返すかを、実行する前に予想します。
+
+**作るもの**: 14個のリクエストのステータスコードと本文の予想と、外れたものの理由
+
 [predict-express.mjs](predict-express.mjs) には、小さなアプリと 14 個のリクエストがあります。**実行する前に**、それぞれの「ステータスコード」と「本文」を予想して書き出してから、`node predict-express.mjs` で確かめてください。
 
 特に、次のものは理由を説明してください。
@@ -197,6 +227,21 @@ export function errorHandler(err, req, res, next) {
 ## 応用
 
 ### 問題5 タスクの REST API を Express で書く
+
+**目的**: タスクの REST API を Express で書きます。入力の確かめとエラーの JSON をそろえる形は、第25章と成果物で育てていきます。
+
+**作るもの**: tasks-app.mjs（`tasks-store.mjs` は完成しているので変えない） に、次の6個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `class ApiError` | クラス | 400 番台のエラー。ステータス・エラーの名前・客に見せてよいメッセージを持つ（第17章の `HttpError` と同じ考え方） | しない |
+| `parseId(text)` | 関数 | `:id` が正の整数の形かを確かめて数にする。違えば 400 の `ApiError` を投げる | しない |
+| `checkTitle(title)` | 関数 | `title` を確かめ、だめならエラーの文を、よければ `null` を返す（前後の空白を除いてから数える） | しない |
+| `requireObject(body)` | 関数 | ボディが JSON のオブジェクトか（配列・`null`・文字列でないか）を確かめ、違えば 422 の `ApiError` を投げる | しない |
+| `requireJson(req, res, next)` | 関数 | ボディを送るリクエストの `Content-Type` が JSON でなければ、415 の `ApiError` にするミドルウェア（`express.json()` は違うと何もしないため） | しない |
+| `createTasksApp({ store })` | 関数 | API のルートとエラーの処理を登録した `app` を返す | する |
+
+「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
 
 [tasks-app.mjs](tasks-app.mjs) の `createTasksApp({ store })` に、次の API を作ってください。データは引数の `store`（[tasks-store.mjs](tasks-store.mjs) の `createTaskStore()` が作るもの）に保存します。アプリの中で `createTaskStore()` を呼ばないでください（テストのたびに、新しい `store` を渡せるようにするため。第26章で「依存を外から渡す」理由として詳しく扱います）。
 
@@ -280,6 +325,14 @@ app.use((err, req, res, next) => {
 
 ### 問題6 Express に「405 と Allow」を足す
 
+**目的**: Express に、メソッドが違うときの「405 と `Allow`」を足す部品を作ります。第18章の Router でしていたことを、Express に足す練習です。
+
+**作るもの**: [resource.mjs](resource.mjs) に、次の1つを書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `resource(app, path, handlers)` | 関数 | `{ get, post, … }` のハンドラを `path` に登録し、ほかのメソッドには 405 と `Allow` を返す（OPTIONS は 204） | する |
+
 Express は、パスにあてはまるルートがあってもメソッドが違えば 404 を返します（本文 3.3 節）。第18章の Router のように 405 を返す部品 `resource(app, path, handlers)` を、[resource.mjs](resource.mjs) に作ってください。
 
 ```js
@@ -341,6 +394,10 @@ export function resource(app, path, handlers) {
 
 ### 問題7 第18章の Router と Express を比べる（調べる問題）
 
+**目的**: 第18章の自作の Router と Express に同じリクエストを送り、結果の違いを確かめます。
+
+**作るもの**: 問いの答え（違いと、その理由）
+
 [compare-routers.mjs](compare-routers.mjs) は、同じルートを第18章の Router と Express に登録し、同じ 12 個のリクエストを送って結果を並べます。
 
 ```sh
@@ -362,6 +419,18 @@ $ STRICT=1 node compare-routers.mjs
 ## 発展
 
 ### 問題8 第21章のテンプレートエンジンをビューエンジンにする
+
+**目的**: 第21章で作ったテンプレートエンジンを、Express の `res.render` から使えるビューエンジンにし、読んだテンプレートを覚えて使い回します。
+
+**作るもの**: [engine.mjs](engine.mjs) に、次の3個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `createEngine({ readFile = fs.readFile } = {})` | 関数 | Express の `app.engine` に渡せる関数（覚えたテンプレートを消す仕組みを含む）を返す | する |
+| `load(file, useCache)` | 関数 | `createEngine` の中で、テンプレートを読んで `compile` した関数を返す。`useCache` なら覚えたものを使う | しない（関数の中に書く） |
+| `compileFile(file)` | 関数 | `createEngine` の中で、ファイルを読んで `compile` する（読めなかったエラーはそのまま投げる） | しない（関数の中に書く） |
+
+「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
 
 本文 7節の [../samples/view-engine-demo.mjs](../samples/view-engine-demo.mjs) は、リクエストのたびにファイルを読んで `compile` していました。これを、[engine.mjs](engine.mjs) の `createEngine({ readFile })` が返すビューエンジンとして、次のことができるようにしてください。
 
@@ -433,6 +502,10 @@ export function createEngine({ readFile = fs.readFile } = {}) {
 ```
 
 ### 問題9 メモのアプリのバグを直す
+
+**目的**: メモの API のバグを、確認スクリプトの `[NG]` を手がかりに見つけて直します。
+
+**作るもの**: 直した [buggy-notes.mjs](buggy-notes.mjs)。模範解答は、直すときに補助の関数を1個足しています。名前を見ると直し方のヒントになってしまうので、一覧は模範解答で見てください。関数を足さずに直してもかまいません。
 
 [buggy-notes.mjs](buggy-notes.mjs) は、メモの API です。動いているように見えますが、確認スクリプトでいくつも失敗します。バグを探して直し、すべての確認を通してください。
 
