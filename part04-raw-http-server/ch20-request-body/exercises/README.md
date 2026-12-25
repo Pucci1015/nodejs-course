@@ -505,7 +505,7 @@ export async function saveImage(file, dir, { maxBytes = 1024 * 1024 } = {}) {
 
 **目的**: お問い合わせのフォームと JSON の API のバグを、確認スクリプトの `[NG]` を手がかりに見つけて直します。
 
-**作るもの**: 直した [buggy-contact.mjs](buggy-contact.mjs)。模範解答は、直すときに補助の関数を1個足しています。名前を見ると直し方のヒントになってしまうので、一覧は模範解答で見てください。関数を足さずに直してもかまいません。
+**作るもの**: 直した [buggy-contact.mjs](buggy-contact.mjs)。模範解答は、直すときに補助の関数を5個足しています。名前を見ると直し方のヒントになってしまうので、一覧は模範解答で見てください。関数を足さずに直してもかまいません。
 
 [buggy-contact.mjs](buggy-contact.mjs) は、お問い合わせのフォーム（`POST /contact`）と、同じことをする JSON の API（`POST /api/messages`）です。確認スクリプトを動かすと、18 個のうち 17 個が失敗します。
 

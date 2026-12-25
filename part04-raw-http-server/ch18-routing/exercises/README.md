@@ -386,12 +386,13 @@ handle = async (req, res) => {
 
 **目的**: クエリを「名前・型・既定の値」の表（schema）どおりに読む関数を作ります。第5部 第25章で、Zod を使って同じことをします。
 
-**作るもの**: [query.mjs](query.mjs) に、次の2個を書きます。
+**作るもの**: [query.mjs](query.mjs) に、次の3個を書きます。
 
 | 名前 | 種類 | 何をするか | export |
 | --- | --- | --- | --- |
 | `convert(key, raw, rule)` | 関数 | 1つの値を、規則（`int`・`enum` など）に合わせて変換する。`{ value }` か `{ error }` を返す | しない |
 | `parseQuery(searchParams, schema, { strict = false } = {})` | 関数 | schema のとおりにクエリを読んだオブジェクトを返す（間違いは `QueryError`） | する |
+| `fail(key, message)` | 関数 | `parseQuery` の中で、間違いを `errors` の配列に足す（何か所からも呼ぶのでまとめる） | しない（関数の中に書く） |
 
 「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
 

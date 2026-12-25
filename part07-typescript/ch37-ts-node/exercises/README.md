@@ -299,11 +299,14 @@ $ npx tsc
 
 **目的**: `TaskRepo` の型どおりに、メモリにタスクを持つリポジトリを作ります。型が合っていれば、PostgreSQL のリポジトリと取り替えられます。
 
-**作るもの**: [memory-repo.ts](memory-repo.ts) に、次の1つを書きます。
+**作るもの**: [memory-repo.ts](memory-repo.ts) に、次の2個を書きます。
 
 | 名前 | 種類 | 何をするか | export |
 | --- | --- | --- | --- |
 | `createMemoryTaskRepo(now: () => Date = () => new Date()): TaskRepo` | 関数 | `TaskRepo` のメソッドを持つオブジェクトを返す（返すタスクはコピーにする） | する |
+| `copy(t: Task): Task` | 関数 | `createMemoryTaskRepo` の中で、タスクを写す（中のオブジェクトをそのまま返さないため） | しない（関数の中に書く） |
+
+「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
 
 [memory-repo.ts](memory-repo.ts) の `createMemoryTaskRepo(now)` を書いてください（本文4.1・4.2節）。戻り値は [task-repo.ts](task-repo.ts) の `TaskRepo` です。各メソッドの決まりは、`task-repo.ts` のコメントにも書いてあります。
 

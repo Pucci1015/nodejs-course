@@ -445,7 +445,7 @@ export function toProblem(err) {
 
 **目的**: `ETag` と `If-Match` で上書きの事故を防ぐタスクの API を、SQLite のリポジトリの上に作ります。第5部 第25章の決まりを、データベースと組み合わせる問題です。
 
-**作るもの**: [task-app.mjs](task-app.mjs) に、次の4個を書きます。
+**作るもの**: [task-app.mjs](task-app.mjs) に、次の5個を書きます。
 
 | 名前 | 種類 | 何をするか | export |
 | --- | --- | --- | --- |
@@ -453,6 +453,7 @@ export function toProblem(err) {
 | `mustMatch(req, current)` | 関数 | `If-Match: "3"` から 3 を取り出し、今のタスクの `version` と比べる。無ければ 428、形が違えば 400、違えば 412 の `HttpError` | しない（関数の中に書く） |
 | `mustBeString(value, name, { nullable = false } = {})` | 関数 | ボディの値が文字列か（`nullable` なら `null` も）を確かめ、違えば 422 の `HttpError` | しない（関数の中に書く） |
 | `mustGet(idText)` | 関数 | id のタスクを返す。無ければ 404 の `HttpError` | しない（関数の中に書く） |
+| `etag(task)` | 関数 | `createTaskApp` の中で、タスクの `ETag` の値（`"3"` の形）を返す | しない（関数の中に書く） |
 
 「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
 

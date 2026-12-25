@@ -307,12 +307,13 @@ export async function resolveFile(root, urlPath, { index = 'index.html' } = {}) 
 
 **目的**: この章の部品をまとめて、ETag・304・Range・HEAD に対応した静的ファイルのハンドラを完成させます。第4部の成果物の掲示板で使います。
 
-**作るもの**: [static.mjs](static.mjs) に、次の4個を書きます。
+**作るもの**: [static.mjs](static.mjs) に、次の5個を書きます。
 
 | 名前 | 種類 | 何をするか | export |
 | --- | --- | --- | --- |
 | `makeEtag(stat)` | 関数 | `fs.stat` の結果から弱い ETag を作る（問題3の `weakEtag` と同じもの） | する |
 | `etagMatches(header, etag)` | 関数 | `If-None-Match` に、この ETag が入っているか（`W/` を無視して比べる） | しない |
+| `strip(t)` | 関数 | `etagMatches` の中で、前後の空白と頭の `W/` を取った ETag にする（両方の ETag に使うのでまとめる） | しない（関数の中に書く） |
 | `notModified(req, etag, mtime)` | 関数 | リクエストのヘッダ（`If-None-Match`・`If-Modified-Since`）から、304 を返してよいかを決める | しない |
 | `serveStatic(root, { mount = '', index = 'index.html', cacheControl = 'no-cache', range = true } = {})` | 関数 | ファイルを返すハンドラ `(req, res) => Promise` を作って返す | する |
 
@@ -578,7 +579,7 @@ export function negotiateEncoding(header, available = ['br', 'gzip']) {
 
 **目的**: それらしく動く静的ファイルのサーバのバグを、確認スクリプトの `[NG]` を手がかりに見つけて直します。
 
-**作るもの**: 直した [buggy-static.mjs](buggy-static.mjs)。模範解答は、直すときに補助の関数を3個足しています。名前を見ると直し方のヒントになってしまうので、一覧は模範解答で見てください。関数を足さずに直してもかまいません。
+**作るもの**: 直した [buggy-static.mjs](buggy-static.mjs)。模範解答は、直すときに補助の関数を4個足しています。名前を見ると直し方のヒントになってしまうので、一覧は模範解答で見てください。関数を足さずに直してもかまいません。
 
 [buggy-static.mjs](buggy-static.mjs) は `../samples/public` を公開するサーバです。ブラウザで http://127.0.0.1:9195/ を開くと、ページも CSS も表示されます。でも、確認スクリプトを動かすと、21 個のうち 16 個が失敗します。
 

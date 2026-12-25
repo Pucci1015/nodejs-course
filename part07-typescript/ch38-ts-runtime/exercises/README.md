@@ -531,7 +531,7 @@ async getTask(id: number): Promise<Task | null> {
 
 **目的**: 第37章の練習問題8の API を、Zod で書き直します。手で書いた確かめが、スキーマでどれだけ短くなるかを比べます。
 
-**作るもの**: [app.ts](app.ts)（`task-repo.ts`・`fake-repo.ts` は完成しているので変えない）に、次の9個を書きます。
+**作るもの**: [app.ts](app.ts)（`task-repo.ts`・`fake-repo.ts` は完成しているので変えない）に、次の10個を書きます。
 
 | 名前 | 種類 | 何をするか | export |
 | --- | --- | --- | --- |
@@ -544,6 +544,7 @@ async getTask(id: number): Promise<Task | null> {
 | `out(value: unknown): TaskOut` | 関数 | 外に出す前にタスクの形を確かめる（変な値なら、こちらのバグなので 500 にする） | しない |
 | `etag(t: TaskOut)` | 関数 | タスクの `ETag` の値を返す | しない |
 | `createApp(repo: TaskRepo): express.Express` | 関数 | ルートとエラーのミドルウェアを登録した `app` を返す | する |
+| `problemHandler` | 関数 | `createApp` の中で作る、エラーを problem+json にして返すエラーのミドルウェア（`ErrorRequestHandler`） | しない（関数の中に書く） |
 
 「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
 
