@@ -29,6 +29,14 @@
 
 ### 問題1 ファイルの名前から Content-Type を決める
 
+**目的**: ファイルの名前（拡張子）から `Content-Type` を決めます。静的ファイルのサーバが、ブラウザに「これは CSS です」と伝えるための部品です。
+
+**作るもの**: [content-type.mjs](content-type.mjs) に、次の1つを書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `contentTypeOf(file)` | 関数 | 拡張子から `Content-Type` の値を返す（知らない拡張子は `application/octet-stream`） | する |
+
 [content-type.mjs](content-type.mjs) に、ファイルの名前（パスでもよい）から Content-Type を返す関数 `contentTypeOf(file)` を作ってください。
 
 | 拡張子 | Content-Type |
@@ -80,6 +88,15 @@ export function contentTypeOf(file) {
 
 ### 問題2 フォルダの中を指すか、`.` で始まる名前か
 
+**目的**: パスが公開するフォルダの中を指すか、`.` で始まる隠しファイルかを判定します。公開してはいけないファイルを配らないための部品です。
+
+**作るもの**: [inside-check.mjs](inside-check.mjs) に、次の2個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `isInside(root, target)` | 関数 | `target` が `root` の中を指すかを返す | する |
+| `isHidden(pathname)` | 関数 | パスのどこかに `.` で始まる名前があるかを返す | する |
+
 [inside-check.mjs](inside-check.mjs) に、2つの関数を作ってください。
 
 - **`isInside(root, target)`**: `target`（ファイルのパス）が、`root`（公開するフォルダ）の中か、`root` そのものなら `true`、外なら `false`。`..` を含むパスは、計算した後の場所で決める。`/srv/site/public-backup/a` は `/srv/site/public` の中ではない
@@ -116,6 +133,18 @@ export function isHidden(pathname) {
 ```
 
 ### 問題3 弱い ETag を作り、304 を返してよいか決める
+
+**目的**: ファイルの大きさと更新の時刻から弱い ETag を作り、304 を返してよいかを決めます。第2部 第7章の ETag を、部品にします。
+
+**作るもの**: [etag.mjs](etag.mjs) に、次の3個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `weakEtag(stat)` | 関数 | `fs.stat` の結果から `W/"…"` の ETag を作る | する |
+| `strip(tag)` | 関数 | ETag の頭の `W/` を取る（弱い比較で使う） | しない |
+| `isNotModified(ifNoneMatch, etag)` | 関数 | `If-None-Match` の中に、この ETag と（弱い比較で）同じものがあるかを返す | する |
+
+「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
 
 [etag.mjs](etag.mjs) に、2つの関数を作ってください（本文6.2節）。
 
@@ -160,6 +189,10 @@ export function isNotModified(ifNoneMatch, etag) {
 
 ### 問題4 パスの組み立ての結果を予想する（調べる問題）
 
+**目的**: `path.join`・`path.resolve` などの結果を、実行する前に予想します。`..` を含むパスが外を指す危険を確かめます。
+
+**作るもの**: 12個の式の予想と、外れたものの理由
+
 [predict-paths.mjs](predict-paths.mjs) に 12 個の式があります。公開するフォルダを `/srv/site/public` として、**実行する前に**結果を予想して書き出してから、`node predict-paths.mjs` で確かめてください。
 
 特に、次の3つは理由を説明してください。
@@ -177,6 +210,15 @@ export function isNotModified(ifNoneMatch, etag) {
 ## 応用
 
 ### 問題5 外に出ないパスを作る
+
+**目的**: URL のパスから、公開するフォルダの外に出ないファイルのパスを作ります（パストラバーサル対策）。
+
+**作るもの**: [safe-path.mjs](safe-path.mjs) に、次の2個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `safePath(root, urlPath)` | 関数 | URL のパスを、`root` の中のファイルのパスにする（形が違う・外を指す・隠しファイルなら、400・403・404 の `HttpError` を投げる） | する |
+| `resolveFile(root, urlPath, { index = 'index.html' } = {})` | 関数 | パスから実際に返すファイルを決め、`{ path }` か `{ redirect }` を返す（無い・シンボリックリンクで外へ出るものは 404・403 の `HttpError`） | する |
 
 [safe-path.mjs](safe-path.mjs) に、2つの関数を作ってください。
 
@@ -262,6 +304,19 @@ export async function resolveFile(root, urlPath, { index = 'index.html' } = {}) 
 ```
 
 ### 問題6 静的ファイルのハンドラ
+
+**目的**: この章の部品をまとめて、ETag・304・Range・HEAD に対応した静的ファイルのハンドラを完成させます。第4部の成果物の掲示板で使います。
+
+**作るもの**: [static.mjs](static.mjs) に、次の4個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `makeEtag(stat)` | 関数 | `fs.stat` の結果から弱い ETag を作る（問題3の `weakEtag` と同じもの） | する |
+| `etagMatches(header, etag)` | 関数 | `If-None-Match` に、この ETag が入っているか（`W/` を無視して比べる） | しない |
+| `notModified(req, etag, mtime)` | 関数 | リクエストのヘッダ（`If-None-Match`・`If-Modified-Since`）から、304 を返してよいかを決める | しない |
+| `serveStatic(root, { mount = '', index = 'index.html', cacheControl = 'no-cache', range = true } = {})` | 関数 | ファイルを返すハンドラ `(req, res) => Promise` を作って返す | する |
+
+「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
 
 [static.mjs](static.mjs) の `serveStatic(root, options)` を完成させてください。返り値は `(req, res) => Promise` のハンドラで、`createApp(serveStatic(root))` のように使います。
 
@@ -356,6 +411,14 @@ export function serveStatic(root, { mount = '', index = 'index.html', cacheContr
 
 ### 問題7 Range ヘッダを読む
 
+**目的**: `Range` ヘッダを読み、ファイルのどの部分を返すかを決めます。動画の途中から見る・ダウンロードの続きから取る、の仕組みです。
+
+**作るもの**: [range.mjs](range.mjs) に、次の1つを書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `parseRange(header, size)` | 関数 | `bytes=…` を読み、`{ start, end }`・`'unsatisfiable'`（416 にする）・`null`（無視する）のどれかを返す | する |
+
 [range.mjs](range.mjs) の `parseRange(header, size)` を作ってください。`size` はファイルのバイト数です。
 
 | 返すもの | いつ |
@@ -435,6 +498,17 @@ export function parseRange(header, size) {
 
 ### 問題8 Accept-Encoding を読む
 
+**目的**: `Accept-Encoding` と `q` の値から、使う圧縮の方式を選びます（第2部 第7章 問題11 の部品の版）。
+
+**作るもの**: [encoding.mjs](encoding.mjs) に、次の2個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `parse(header)` | 関数 | ヘッダを、方式の名前（小文字）と `q` の値の Map にする | しない |
+| `negotiateEncoding(header, available = ['br', 'gzip'])` | 関数 | 使う方式（`'br'`・`'gzip'`・`'identity'`）か、どれも受け入れられなければ `null` を返す | する |
+
+「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
+
 [encoding.mjs](encoding.mjs) の `negotiateEncoding(header, available = ['br', 'gzip'])` を作ってください。`available` は、サーバが使える圧縮を、好きな順に並べたものです。
 
 - 返すのは `available` のどれか、`'identity'`（圧縮しない）、または `null`（どれも受け付けてもらえない。406 を返してよい）
@@ -501,6 +575,10 @@ export function negotiateEncoding(header, available = ['br', 'gzip']) {
 ```
 
 ### 問題9 それらしく見える静的ファイルのサーバのバグを直す
+
+**目的**: それらしく動く静的ファイルのサーバのバグを、確認スクリプトの `[NG]` を手がかりに見つけて直します。
+
+**作るもの**: 直した [buggy-static.mjs](buggy-static.mjs)。模範解答は、直すときに補助の関数を3個足しています。名前を見ると直し方のヒントになってしまうので、一覧は模範解答で見てください。関数を足さずに直してもかまいません。
 
 [buggy-static.mjs](buggy-static.mjs) は `../samples/public` を公開するサーバです。ブラウザで http://127.0.0.1:9195/ を開くと、ページも CSS も表示されます。でも、確認スクリプトを動かすと、21 個のうち 16 個が失敗します。
 

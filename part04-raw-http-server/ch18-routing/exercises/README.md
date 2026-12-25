@@ -29,6 +29,14 @@
 
 ### 問題1 パスをセグメントに分けて `%xx` を戻す
 
+**目的**: URL のパスを `/` で区切り、`%xx` を元の文字に戻します。問題5・6の Router が、パスを読むときに使う部品です。
+
+**作るもの**: [split-path.mjs](split-path.mjs) に、次の1つを書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `splitPath(pathname)` | 関数 | パスを区切った配列を返す（`%xx` は戻す。`%xx` の形が壊れていれば `null`） | する |
+
 [split-path.mjs](split-path.mjs) に、URL のパス（`pathname`）を `/` で分けて、それぞれの `%xx` を戻した配列を返す関数 `splitPath(pathname)` を作ってください。
 
 | 入力 | 返す値 |
@@ -77,6 +85,14 @@ export function splitPath(pathname) {
 
 ### 問題2 ルートの表を引く `findRoute`
 
+**目的**: 本文4節の「ルートの表を引く」処理を関数にし、404・405・HEAD の決まりも入れます。問題6の Router の中心になる考え方です。
+
+**作るもの**: [find-route.mjs](find-route.mjs) に、次の1つを書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `findRoute(routes, method, pathname)` | 関数 | 表からメソッドとパスに合うルートを探し、`{ status: 200, handler }`・`{ status: 405, allow }`・`{ status: 404 }` のどれかを返す | する |
+
 本文4節の `routes-table.mjs` の「表を引く」部分を、関数にします。[find-route.mjs](find-route.mjs) に `findRoute(routes, method, pathname)` を作ってください。`routes` は `{ method, path, handler }` の配列です（`path` はパラメータの無い、決まった文字列）。
 
 | 状況 | 返す値 |
@@ -119,6 +135,16 @@ export function findRoute(routes, method, pathname) {
 ```
 
 ### 問題3 クエリの `page` と `sort` を確かめて読む
+
+**目的**: 一覧の API の `?page=` と `?sort=` を、確かめてから使う形にします。外から来る値は、使う前に必ず形を確かめる、という後の部すべての決まりの最初の練習です。
+
+**作るもの**: [read-query.mjs](read-query.mjs) に、次の3個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `readPage(value)` | 関数 | `page` の文字を、1〜1000 の整数にする（無ければ 1、形が違えば `null`） | する |
+| `readSort(value)` | 関数 | `sort` の文字を、`'new'` か `'old'` にする（無ければ `'new'`、違えば `null`） | する |
+| `readListQuery(searchParams)` | 関数 | `URLSearchParams` から読み、`{ ok: true, page, sort }` か `{ ok: false, errors }` を返す | する |
 
 一覧の API の `?page=2&sort=old` を、確かめてから使うための関数を [read-query.mjs](read-query.mjs) に作ってください（本文9節の `parseQuery` の小さな版です）。
 
@@ -165,6 +191,10 @@ export function readListQuery(searchParams) {
 
 ### 問題4 URL と URLSearchParams の結果を予想する（調べる問題）
 
+**目的**: `URL` と `URLSearchParams` の式の結果を、実行する前に予想します。
+
+**作るもの**: 15個の式の予想と、外れたものの理由
+
 [predict-url.mjs](predict-url.mjs) に 15 個の式があります。**実行する前に**結果を予想して書き出してから、`node predict-url.mjs` で確かめてください。
 
 特に、次の3つは理由を説明してください。
@@ -182,6 +212,16 @@ export function readListQuery(searchParams) {
 ## 応用
 
 ### 問題5 パターンの照らし合わせ
+
+**目的**: `/users/:id` のようなパターンと、届いたパスを照らし合わせる部品を作ります。問題6の Router の部品です。
+
+**作るもの**: [pattern.mjs](pattern.mjs) に、次の3個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `parsePattern(pattern)` | 関数 | パターンの文字を、セグメントの配列（決まった文字・`:name`・`*`）にする | する |
+| `matchPath(pattern, pathname)` | 関数 | ひな形にある「よくある書き方」を直す。あてはまればパラメータのオブジェクトを、だめなら `null` を返す | する |
+| `comparePatterns(a, b)` | 関数 | どちらのパターンが「より具体的」かを返す（`sort` に渡すと、具体的なものが先に並ぶ） | する |
 
 [pattern.mjs](pattern.mjs) に3つの関数を作ってください。問題6の Router の部品です。
 
@@ -265,6 +305,14 @@ export function comparePatterns(a, b) {
 
 ### 問題6 Router
 
+**目的**: 問題2・5の部品を使って、`router.get('/users/:id', …)` のように登録できる Router のクラスを完成させます。第5部の Express の `app.get` と同じ形です。
+
+**作るもの**: [router.mjs](router.mjs) に、次の1つを書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `class Router` | クラス | ルートを登録し、`handle(req, res)` で合うハンドラを呼ぶクラス（`handle` を書く） | する |
+
 [router.mjs](router.mjs) の `Router` の `handle` を完成させてください。`router.get('/users/:id', (req, res, params) => ...)` のように登録し、`createApp(router.handle)` でサーバにします。
 
 仕様:
@@ -335,6 +383,17 @@ handle = async (req, res) => {
 ```
 
 ### 問題7 クエリを決めた形で読む
+
+**目的**: クエリを「名前・型・既定の値」の表（schema）どおりに読む関数を作ります。第5部 第25章で、Zod を使って同じことをします。
+
+**作るもの**: [query.mjs](query.mjs) に、次の2個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `convert(key, raw, rule)` | 関数 | 1つの値を、規則（`int`・`enum` など）に合わせて変換する。`{ value }` か `{ error }` を返す | しない |
+| `parseQuery(searchParams, schema, { strict = false } = {})` | 関数 | schema のとおりにクエリを読んだオブジェクトを返す（間違いは `QueryError`） | する |
+
+「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
 
 [query.mjs](query.mjs) の `parseQuery(searchParams, schema, { strict })` を作ってください。
 
@@ -446,6 +505,17 @@ export function parseQuery(searchParams, schema, { strict = false } = {}) {
 
 ### 問題8 ミドルウェアをつなぐ compose
 
+**目的**: 本文10節のミドルウェアを、何個でもつなげる `compose` を作ります。第5部の Express のミドルウェアの仕組みと同じです。
+
+**作るもの**: [compose.mjs](compose.mjs) に、次の2個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `compose(...middlewares)` | 関数 | ミドルウェアを順に呼ぶ1つの関数を返す（`next()` で次へ進む） | する |
+| `dispatch(i)` | 関数 | `compose` が返す関数の中で、`i` 番目のミドルウェアを呼ぶ。`next` として次の番号の `dispatch` を渡す | しない（関数の中に書く） |
+
+「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
+
 本文10節のミドルウェアを、何個でもつなげる `compose(...middlewares)` を [compose.mjs](compose.mjs) に作ってください。
 
 ```js
@@ -504,6 +574,10 @@ export function compose(...middlewares) {
 ```
 
 ### 問題9 if 文のタスク API のバグを直す
+
+**目的**: if 文でルーティングしているタスクの API のバグを、確認スクリプトの `[NG]` を手がかりに見つけて直します。
+
+**作るもの**: 直した [buggy-tasks.mjs](buggy-tasks.mjs)。模範解答は、直すときに補助の関数を2個足しています。名前を見ると直し方のヒントになってしまうので、一覧は模範解答で見てください。関数を足さずに直してもかまいません。
 
 [buggy-tasks.mjs](buggy-tasks.mjs) は、if 文でルーティングしているタスクの API です。確認スクリプトを動かすと、21 個のうち 13 個が失敗します。
 
