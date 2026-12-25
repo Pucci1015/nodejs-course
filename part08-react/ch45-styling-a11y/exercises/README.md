@@ -28,6 +28,14 @@
 
 ### 問題1 条件で付けるクラスの名前をつなぐ
 
+**目的**: 条件に合わせて `className` の文字を作る関数を作ります。
+
+**作るもの**: [classNames.ts](classNames.ts) に、次の1つを書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `classNames(...values: ClassValue[]): string` | 関数 | 文字・オブジェクト・配列から、空でないクラスの名前を重ならずに空白でつないで返す | する |
+
 [classNames.ts](classNames.ts) の `classNames(...values)` を書いてください（本文2.3節）。React の `className` に渡す文字を、条件に合わせて作る関数です。
 
 ```ts
@@ -85,6 +93,14 @@ export function classNames(...values: ClassValue[]): string {
 
 ### 問題2 アイコンだけのボタンに名前を付ける
 
+**目的**: アイコンだけのボタンにも、読み上げで分かる名前を付けます。
+
+**作るもの**: [IconButton.tsx](IconButton.tsx) に、次の1つを書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `IconButton({ icon, label, onClick, pressed, disabled = false }: Props): ReactNode` | コンポーネント | `aria-label` と（押されている状態があれば）`aria-pressed` を持つボタン | する |
+
 [IconButton.tsx](IconButton.tsx) の `IconButton({ icon, label, onClick, pressed, disabled })` を書いてください（本文5.3節）。
 
 ```html
@@ -134,6 +150,14 @@ export function IconButton({ icon, label, onClick, pressed, disabled = false }: 
 ```
 
 ### 問題3 ラベル・説明・間違いがつながった入力欄
+
+**目的**: ラベル・説明・間違いが、読み上げでも分かるようにつながった入力欄を作ります。
+
+**作るもの**: [TextField.tsx](TextField.tsx) に、次の1つを書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `TextField({ label, value, onChange, hint, error, required = false }: Props): ReactNode` | コンポーネント | `useId` でつないだラベル・入力欄・説明・間違いの文（`aria-describedby`・`aria-invalid`） | する |
 
 [TextField.tsx](TextField.tsx) の `TextField({ label, value, onChange, hint, error, required })` を書いてください（本文6節）。
 
@@ -211,6 +235,10 @@ export function TextField({ label, value, onChange, hint, error, required = fals
 
 ### 問題4 予想して確かめる（調べる問題）
 
+**目的**: スタイルとアクセシビリティの動きを、動かす前に予想します。
+
+**作るもの**: predict.md の6つの予想と、確かめた結果
+
 [predict.md](predict.md) の6つの問いについて、**先に予想を書いてから**、本文の `app` で確かめてください。テストはありません。答えと説明は [../solutions/README.md](../solutions/README.md) にあります。
 
 ---
@@ -218,6 +246,18 @@ export function TextField({ label, value, onChange, hint, error, required = fals
 ## 応用
 
 ### 問題5 どこからでも知らせられる場所
+
+**目的**: どの部品からでも、読み上げに知らせられる場所（`role="status"`）を作ります。
+
+**作るもの**: [announcer.tsx](announcer.tsx) に、次の3個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `AnnounceContext` | Context | 知らせる関数を配る Context（既定は `null`） | しない |
+| `AnnouncerProvider({ children, clearAfterMs = 5000 }: { children: ReactNode; clearAfterMs?: number }): ReactNode` | コンポーネント | `role="status"` の場所を置き、知らせる関数を配る部品（`clearAfterMs` で文を消す） | する |
+| `useAnnounce(): (message: string) => void` | 関数 | 知らせる関数を返す（Provider の外なら投げる） | する |
+
+「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
 
 [announcer.tsx](announcer.tsx) の `AnnouncerProvider` と `useAnnounce` を書いてください（本文7節）。本文の `App.tsx` の「知らせる場所」を、どの部品からでも使えるように、Context（第44章 7節）にしたものです。
 
@@ -279,6 +319,14 @@ export function useAnnounce(): (message: string) => void {
 ```
 
 ### 問題6 確かめるダイアログ
+
+**目的**: `<dialog>` の `showModal` で、確かめるダイアログを作ります。開いたらキャンセルにフォーカスし、閉じたら元の場所に戻します。
+
+**作るもの**: [ConfirmDialog.tsx](ConfirmDialog.tsx) に、次の1つを書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `ConfirmDialog({ open, title, children, confirmLabel = 'OK', onConfirm, onCancel }: Props): ReactNode` | コンポーネント | 題名・本文・確かめるボタン・キャンセルを持つダイアログ | する |
 
 [ConfirmDialog.tsx](ConfirmDialog.tsx) の `ConfirmDialog({ open, title, children, confirmLabel, onConfirm, onCancel })` を書いてください（本文8節）。
 
@@ -357,6 +405,18 @@ export function ConfirmDialog({ open, title, children, confirmLabel = 'OK', onCo
 
 ### 問題7 OS の設定にも合わせるテーマ
 
+**目的**: 「明るい・暗い・OS に合わせる」の選択から、今の色を決めるフックを作ります。OS の設定が変わったら追いかけます。
+
+**作るもの**: [useColorScheme.ts](useColorScheme.ts) に、次の3個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `QUERY` | 定数 | `'(prefers-color-scheme: dark)'`（`matchMedia` に渡す文字） | しない |
+| `useColorScheme(choice: ThemeChoice): 'light' \| 'dark'` | 関数 | `'light'` か `'dark'` を返す | する |
+| `onChange(e: MediaQueryListEvent)` | 関数 | `useColorScheme` の `useEffect` の中で、OS の設定が変わったら state を変える | しない（関数の中に書く） |
+
+「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
+
 [useColorScheme.ts](useColorScheme.ts) の `useColorScheme(choice)` を書いてください（本文3節）。
 
 - `choice` が `'light'` か `'dark'` なら、それを返します。`'system'` なら、`window.matchMedia('(prefers-color-scheme: dark)').matches` が `true` なら `'dark'`、そうでなければ `'light'` を返します。
@@ -415,6 +475,18 @@ export function useColorScheme(choice: ThemeChoice): 'light' | 'dark' {
 ## 発展
 
 ### 問題8 キーボードで動かせるタブ
+
+**目的**: WAI-ARIA の「タブ」の決まりどおりに、矢印キーで動かせるタブを作ります。
+
+**作るもの**: [Tabs.tsx](Tabs.tsx) に、次の3個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `Tabs({ label, tabs }: { label: string; tabs: Tab[] }): ReactNode` | コンポーネント | タブの列と、選んだタブのパネル | する |
+| `select(i: number)` | 関数 | `Tabs` の中で、`i` 番目のタブを選んでフォーカスする | しない（関数の中に書く） |
+| `onKeyDown(e: KeyboardEvent)` | 関数 | `Tabs` の中で、矢印・Home・End のキーで次に選ぶタブを決める | しない（関数の中に書く） |
+
+「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
 
 [Tabs.tsx](Tabs.tsx) の `Tabs({ label, tabs })` を書いてください（本文9節）。WAI-ARIA の「タブ」の決まりどおりに動く部品です。
 
