@@ -175,7 +175,7 @@ export function fetchMetadataGuard(options: GuardOptions = {}) {
 
 **目的**: シェルを通す `exec` の関数を、シェルを通さない書き方に直します。ファイルの名前に空白や記号があっても、そのまま渡せるようにします。
 
-**作るもの**: count-lines.ts の `countLines` を直す に、次の2個を書きます。
+**作るもの**: [count-lines.ts](count-lines.ts)（`countLines` を書き直す）に、次の2個を書きます。
 
 | 名前 | 種類 | 何をするか | export |
 | --- | --- | --- | --- |
