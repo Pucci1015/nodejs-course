@@ -8,13 +8,14 @@
 
 | 項目 | 内容 |
 | --- | --- |
-| 所要時間の目安 | 10〜15時間 |
+| 所要時間の目安 | 2〜3時間（0節の「短く進める」。全部を自分で作ると 10〜15時間） |
 | 前提 | 第23〜28章（特に、各章の練習問題の模範解答） |
 | 作るもの | `~/dev/task-api` の Git リポジトリ。`npm start` で `http://127.0.0.1:9360/api/tasks` に API が立ち上がるもの |
 | 確かめ方 | 完成例のテスト（[solutions/test/api.test.mjs](solutions/test/api.test.mjs)、25 個）を、自分の API に対して動かす。curl でも試す |
 
 | フォルダ | 中身 |
 | --- | --- |
+| [starter/](starter/) | ひな形。完成例のうち、0節で自分で書く5つの所だけを空にしたもの |
 | [solutions/](solutions/) | 完成例（`task-api` パッケージ）。外から HTTP で確かめるテスト付き |
 
 > **読み方**
@@ -34,6 +35,72 @@
 | 外から HTTP だけで確かめるテスト | 第6部からのすべての部（中を作り替えても同じかを確かめる） |
 
 ---
+
+## 0. 短く進める（ひな形を使う）
+
+早く次の部に進みたい人は、この節だけで終わりにしてかまいません。完成例をコピーし、**ルートの層（`src/routes/tasks.mjs`）の5つの所**だけを自分で書きます。設定・ログ・サービス（タスクの決まり）・データの層・ページ分け・冪等キー・SSE は、完成したものを使います。1〜7節は、全部を自分で作りたい人のための詳しい説明です（仕様を調べるときに見ます）。
+
+ここで作る `~/dev/task-api` は、第6部から第12部まで育て続けます。
+
+### 0.1 ひな形を用意する
+
+```sh
+$ mkdir -p ~/dev/task-api && cd ~/dev/task-api
+$ git init
+$ cp -R ~/dev/part05/project-task-api/solutions/. .         # 完成例をまるごとコピー（.gitignore・.env.example も）
+$ cp -R ~/dev/part05/project-task-api/starter/files/. .     # 書く5つの所を空にしたファイルで上書き
+$ npm ci                                                    # package-lock.json のとおりにパッケージを入れる
+$ cp .env.example .env
+$ git add -A && git commit -m "ひな形"
+$ npm test                                                  # 書く前は 25 個のうち 15 個が失敗する
+```
+
+- `cp -R 元/. 先` は、「元」のフォルダの**中身**（`.` で始まるファイルも）を「先」にコピーします。2回目の `cp` は、同じ名前のファイルを上書きします
+- 空にした所は、`// ここを書く（短く進める ①…）` の後に `throw new Error('まだ書いていません')` だけが書いてあります。この行を消して、中身を書きます。同じファイルの `GET /`（一覧）・`parseId`・`etagOf`・`methodNotAllowed` は、書いてあるものを使います
+
+### 0.2 書く5つの所（どれも `src/routes/tasks.mjs`）
+
+| | 所 | すること | 仕様とヒント |
+| --- | --- | --- | --- |
+| ① | `router.post('/', …)` | ボディを `CreateBody.parse` で確かめ、`service.create` を呼び、201・`Location`・`ETag` を付けて返す | 3.7節の段階2の表と、ヒント3の骨組み |
+| ② | `router.get('/:id', …)` | `parseId` → `service.get`。`ETag`・`Cache-Control: no-cache` を付け、`If-None-Match` が同じなら 304 | 3.7節の段階4の表の1行目と、ヒント2の4 |
+| ③ | `expectedVersion(req, id)` | `If-Match` を確かめる。無ければ 428、違えば 412、通れば今の `version` を返す | 3.7節の段階4のヒント3の骨組み |
+| ④ | `router.patch('/:id', …)` | `parseId` → ③ → `UpdateBody.parse` → `service.update(id, body, { expectedVersion })` → `ETag` を付けて返す | 3.7節の段階4のヒント2の2 |
+| ⑤ | `router.delete('/:id', …)` | `parseId` → ③ → `service.remove(id, { expectedVersion })` → 204 | 同上 |
+
+段階ごとに確かめます（3.7節の表の段階2と段階4）。
+
+```sh
+$ node --test --test-name-pattern='^([2-7]|13)\.' test/api.test.mjs      # ①②を書いたら（7個）
+$ node --test --test-name-pattern='^([89]|1[012])\.' test/api.test.mjs   # ③④⑤を書いたら（5個）
+$ npm test                                                              # 25 個すべて
+```
+
+ヒント1（使うもの）: 同じファイルの `CreateBody`・`UpdateBody`（Zod）・`parseId`・`etagOf`・`HttpProblem`・`evaluatePreconditions`、Express の `res.status()`・`res.location()`・`res.set()`・`res.json()`・`res.sendStatus()`（第23章）、`req.get('if-match')`・`req.baseUrl`。
+
+ヒント2（手順）: どのハンドラも「入力を確かめる（`parseId`・`parse`）→ サービスを呼ぶ → 応答のヘッダとステータスを決めて返す」の3つだけです。タスクの決まり（題名の長さ、同じ題名、作業中は3個まで）はサービスが確かめ、`mapDomainErrors` が 404・409・422 にするので、ルートでは書きません。
+
+ヒント3（骨組み）:
+
+```js
+router.patch('/:id', requireJson, async (req, res) => {
+  const id = parseId(req);
+  const version = await expectedVersion(req, id);
+  const body = UpdateBody.parse(req.body);
+  const task = await service.update(id, body, { expectedVersion: /* ? */ });
+  res.set('ETag', /* ? */).json(task);
+});
+```
+
+### 0.3 確かめて、使う
+
+```sh
+$ npm test                                      # 25 個すべてが通れば完成
+$ npm start                                     # 別のターミナルで、3.6節の curl を試す
+$ git add -A && git commit -m "ルートを書いた"
+```
+
+書けたら、[solutions/src/routes/tasks.mjs](solutions/src/routes/tasks.mjs) と見比べます。
 
 ## 1. 準備
 

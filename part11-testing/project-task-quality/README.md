@@ -6,13 +6,14 @@
 
 | 項目 | 内容 |
 | --- | --- |
-| 所要時間の目安 | 6〜10時間 |
+| 所要時間の目安 | 1〜2時間（0節の「短く進める」。全部を自分で書くと 6〜10時間） |
 | 前提 | 第10部の成果物（`~/dev/task-api` のブランチ `part10-auth`）、第56〜59章、第6部の PostgreSQL（`~/dev/part06` の `compose.yaml`）、GitHub のリポジトリ（第1部 第3章） |
 | 作るもの | `~/dev/task-api` に、単体テスト・契約テスト・E2E・Prettier と ESLint の設定・`.github/workflows/ci.yml`・`.github/dependabot.yml` を足す。アプリの動きは変えない |
 | 確かめ方 | `npm run check`・`npm run e2e`・`web/` で `npm run check` が手元で通り、GitHub に push して Actions が緑になる |
 
 | フォルダ | 中身 |
 | --- | --- |
+| [starter/](starter/) | ひな形。完成例のテストのうち、0節で自分で書く5つのテストの中身だけを空にしたもの |
 | [solutions/](solutions/) | 完成例（API の `task-api` パッケージと、画面の `web/`）。第10部の完成例に、この README の要件を足したもの |
 
 > **読み方**
@@ -31,6 +32,80 @@
 | GitHub Actions のジョブとサービス | 第12部 第62章（テストが通ったら、デプロイまで自動にする） |
 
 ---
+
+## 0. 短く進める（ひな形を使う）
+
+早く次の部に進みたい人は、この節だけで終わりにしてかまいません。完成例（テストの層・ESLint と Prettier・E2E・GitHub Actions がそろったもの）を自分のリポジトリにコピーし、**単体テスト4つと契約テスト1つの中身**だけを自分で書きます。テストの道具（`setup`・`aTask`・メモリの偽物・テスト用のスキーマ）と、ほかのテストは、完成したものを使います。1〜8節は、全部を自分で書きたい人のための詳しい説明です（仕様を調べるときに見ます）。
+
+### 0.1 ひな形を用意する
+
+```sh
+$ cd ~/dev/part06 && docker compose up -d --wait                 # PostgreSQL を動かす（契約テストと HTTP のテストが使う）
+$ cd ~/dev/task-api
+$ git status                                                    # 書きかけが無いこと（nothing to commit）を確かめる
+$ git switch part10-auth                                        # 第10部のブランチから
+$ git switch -c part11-testing
+$ git rm -q test/*.ts                                           # 第10部のテストを片付ける（test/http/ などに移るため）
+$ cp -R ~/dev/part11/project-task-quality/solutions/. .         # 第11部の完成例をコピー（.github/ も）
+$ cp -R ~/dev/part11/project-task-quality/starter/files/. .     # 書く5つのテストの中身を空にしたファイルで上書き
+$ npm ci && (cd web && npm ci)
+$ git add -A && git commit -m "第11部のひな形"
+$ npm run test:unit                                             # 書く前は 25 個のうち 4 個が失敗する
+```
+
+- `git rm -q test/*.ts` は、`test/` の直下の `.ts`（第10部の5つ。完成例では `test/http/` と `test/support/` に移っている）を消して、消したことを Git に伝えます。消したものは第10部のブランチに残っています
+- `cp -R 元/. 先` は、「元」のフォルダの**中身**（`.github/` などの `.` で始まるものも）を「先」にコピーし、同じ名前のファイルを上書きします
+- 空にしたテストは、`test('…', async () => {` の中に `// ここを書く（短く進める ①…）` と `throw new Error('まだ書いていません')` だけが書いてあります。テストの名前が、確かめることです
+
+### 0.2 書く5つのテスト
+
+| | ファイル | テストの名前（＝確かめること） | 仕様とヒント |
+| --- | --- | --- | --- |
+| ① | `test/unit/tasks-service.test.ts` | 題名の前後の空白を除き、todo・版 1・今の時刻で作って、task.created を知らせる | 2.2節の表の1行目、3.3節 |
+| ② | 同上 | 作業中は maxDoing 個まで。超えると ConflictError で、変わらない | 2.2節の表の5行目 |
+| ③ | 同上 | done にすると completedAt が付き、版が1つ上がり、task.updated を知らせる | 同じファイルの、ほかの「変える」のテスト |
+| ④ | 同上 | 消すと task.deleted を知らせ、もう読めない | 2.2節の表の最後の行 |
+| ⑤ | `test/contract/task-repo-contract.ts` | expectedVersion が違えば、update は null、remove は false で、何も変わらない | 2.3節の表、3.2節 |
+
+①〜④は `npm run test:unit`（PostgreSQL は要らない。0.2 秒ほど）、⑤は `node --test "test/contract/*.test.ts"`（メモリの偽物と PostgreSQL の両方で動く）で確かめます。
+
+**テストが本当に間違いを見つけるか**も、確かめます（第56章 8節のミュータントを、手で作る）。例えば②なら、`src/services/tasks.ts` の `if (doing >= maxDoing)` を、わざと `if (doing > maxDoing)` に変えて `npm run test:unit` を動かし、②が失敗することを見ます。見たら `git restore src/services/tasks.ts` で元に戻します（`git restore` は、コミットしていない変更を取り消すコマンド）。
+
+ヒント1（使うもの）: 同じファイルの `setup(seed, options)`（サービス・リポジトリ・知らせの記録 `events` を返す）・`aTask(overrides)`・`NOW`、`assert.equal`・`assert.deepEqual`・`assert.rejects(Promise, エラーのクラス)`（第56章 2節）。⑤は同じファイルの `makeRepo()` と、すぐ上のテスト（`insert` してから読む形）。
+
+ヒント2（手順）: どのテストも「準備（`setup` に `seed` を渡す）→ 動かす（サービスやリポジトリのメソッドを1つ呼ぶ）→ 確かめる（戻り値・`events`・リポジトリに残っているもの）」の3つです。②の「変わらない」は、断られた後に `repo.get(3)` で読み直して、`status` が `todo` のままかを確かめます。
+
+ヒント3（骨組み）:
+
+```ts
+// ②
+test('作業中は maxDoing 個まで。超えると ConflictError で、変わらない', async () => {
+  const { service, repo } = setup(
+    [aTask({ id: 1, title: 'a', status: 'doing' }), aTask({ id: 2, title: 'b', status: 'doing' }), aTask({ id: 3, title: 'c' })],
+    { maxDoing: 2 },
+  );
+  await assert.rejects(service.update(3, { status: 'doing' }), /* ? */);
+  assert.equal((await repo.get(3))?.status, /* ? */);
+});
+
+// ④
+test('消すと task.deleted を知らせ、もう読めない', async () => {
+  const { service, events } = setup([aTask()]);
+  await service.remove(1);
+  assert.deepEqual(events, /* ? */);
+  await assert.rejects(service.get(1), /* ? */);
+});
+```
+
+### 0.3 確かめる
+
+```sh
+$ npm run check                                     # 型 → ESLint → Prettier → すべてのテスト（Prettier で止まったら npm run format で整える）
+$ npm run e2e                                       # E2E（初めてなら、先に npx playwright install chromium）
+$ git add -A && git commit -m "単体テストと契約テストを書いた"
+```
+
+書けたら、[solutions/test/unit/tasks-service.test.ts](solutions/test/unit/tasks-service.test.ts)・[solutions/test/contract/task-repo-contract.ts](solutions/test/contract/task-repo-contract.ts) と見比べます。GitHub で CI を動かすのは、5節です（任意）。
 
 ## 1. 準備
 

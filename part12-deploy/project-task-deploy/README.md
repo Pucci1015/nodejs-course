@@ -6,13 +6,14 @@
 
 | 項目 | 内容 |
 | --- | --- |
-| 所要時間の目安 | 10〜16時間（公開の5節は、クラウドのアカウントとドメインの準備を除く） |
+| 所要時間の目安 | 2〜3時間（0節の「短く進める」。全部を自分で書くと 10〜16時間。公開の5節は、クラウドのアカウントとドメインの準備を除く） |
 | 前提 | 第11部の成果物（`~/dev/task-api` のブランチ `part11-testing`）、第60〜66章、第6部の PostgreSQL と Redis（`~/dev/part06` の `compose.yaml`）、Docker Desktop（第6部 第32章） |
 | 作るもの | `~/dev/task-api` に、添付ファイルの API と画面、メールの仕事の列とワーカー、毎朝のお知らせ、Redis を通した SSE、`/readyz`・`/version`・`/metrics`、本番の設定、`Dockerfile`・`compose.yaml`・`render.yaml`・デプロイのワークフローを足す |
 | 確かめ方 | `npm run check`（113 個のテスト）・`web/` の `npm run check`（37 個）・`npm run e2e`（4 個）が通り、`docker compose up` で本番と同じ形が手元で動く。公開（5節）は、自分のアカウントとドメインで行う |
 
 | フォルダ | 中身 |
 | --- | --- |
+| [starter/](starter/) | ひな形。完成例のうち、0節で自分で書く4つのルート（添付の3つと `/readyz`）の中身だけを空にしたもの |
 | [solutions/](solutions/) | 完成例（API の `task-api` パッケージと、画面の `web/`）。第11部の完成例に、この README の要件を足したもの |
 
 > **読み方**
@@ -31,6 +32,98 @@
 | 本番の設定・ヘルスチェック・メトリクス・デプロイの流れ | 第13部（自分の題材を公開する） |
 
 ---
+
+## 0. 短く進める（ひな形を使う）
+
+早く次の部に進みたい人は、この節（と、余裕があれば4節の `docker compose up`）だけで終わりにしてかまいません。完成例（仕事の列・ワーカー・毎朝のお知らせ・Redis を通した SSE・メトリクス・Dockerfile・デプロイの設定がそろったもの）を自分のリポジトリにコピーし、**添付ファイルの3つのルートと `/readyz`** だけを自分で書きます。部品（`sniffFile`・`objectKey`・`contentDisposition`・`BlobStore`・添付のリポジトリ）は、完成したものを使います。1〜9節は、全部を自分で書きたい人のための詳しい説明です（仕様を調べるときに見ます）。
+
+### 0.1 ひな形を用意する
+
+```sh
+$ (cd ~/dev/part06 && docker compose up -d --wait)                  # PostgreSQL（5433）と Redis（6380）
+$ cd ~/dev/task-api
+$ git status                                                        # 書きかけが無いこと（nothing to commit）を確かめる
+$ git switch part11-testing                                         # 第11部のブランチから
+$ git switch -c part12-deploy
+$ cp -R ~/dev/part12/project-task-deploy/solutions/. .              # 第12部の完成例をコピー（.github/ も）
+$ cp -R ~/dev/part12/project-task-deploy/starter/files/. .          # 書く4つのルートの中身を空にしたファイルで上書き
+$ npm ci && (cd web && npm ci)
+$ git add -A && git commit -m "第12部のひな形"
+$ node --test test/http/deploy.test.ts                              # 書く前は 12 個のうち 6 個（46〜50・54）が失敗する
+```
+
+- `cp -R 元/. 先` は、「元」のフォルダの**中身**（`.github/` などの `.` で始まるものも）を「先」にコピーし、同じ名前のファイルを上書きします
+- テストは、練習用の S3 と偽の SMTP サーバを自分の中で起動するので、`npm run s3`・`npm run mail` を動かしておかなくても通ります（画面で試すときは1.3節の2つを動かします）
+- `npx tsc` は、書く前でもエラー 0 です（空にしたところは `throw` だけなので、型は合っています）
+
+### 0.2 書く4つのルート
+
+| | ファイルと場所 | 何をするか（仕様は2.3節と、`/readyz` は2.7節の表） | 確かめるテスト |
+| --- | --- | --- | --- |
+| ① | `src/routes/attachments.ts` の `router.post(base, …)` | ボディ（`Buffer`）が空なら 400。`sniffFile` で中身から種類を決め、`IMAGE_TYPES` に無ければ 415。数が `perTask` 以上なら 409。`objectKey` でキーを作り、`blobs.put` → `repo.insert`（入らなければ置いたものを消す）。201 + `Location` + `view(saved)` | 46・47・48 |
+| ② | 同じファイルの `` router.get(`${base}/:id/content`, …) `` | 自分の添付を `get` で読み、無ければ 404。`blobs.signedGetUrl`（`URL_SECONDS`、`contentDisposition` は `?download=1` でなければ inline）。`Cache-Control: private, no-store` で 302 | 46・49 |
+| ③ | 同じファイルの `` router.delete(`${base}/:id`, …) `` | `repo.remove` が `null` なら 404。行を消した後で `blobs.delete`（失敗しても警告のログだけ）。204 | 49・50 |
+| ④ | `src/routes/ops.ts` の `router.get('/readyz', …)` | 止めている途中（`isReady()` が false）なら 503 `{ status: 'shutting_down' }`。`checks` を全部、2 秒の時間切れで同時に確かめ、全部 ok なら 200 `ready`、1つでもだめなら 503 `not_ready`。答えは名前と `ok`・`fail` だけ | 54 |
+
+```sh
+$ node --test --test-name-pattern='^4[6-9]\.|^50\.' test/http/deploy.test.ts   # ①〜③を書いたら 5 個が通る
+$ node --test --test-name-pattern='^54\.' test/http/deploy.test.ts             # ④を書いたら 1 個が通る
+```
+
+①〜③は、1つのテストが「置く → 取り出す → 消す」を続けて確かめるので、3つとも書いてから動かします。
+
+ヒント1（使うもの）: 同じファイルにある `ownedTaskId(req)`（ほかの人のタスクなら 404 を投げて、タスクの id を返す）・`fileNameOf(req)`・`attachmentId(req)`・`view(a)`・`HttpProblem(status, { detail })`、引数の `attachmentsFor(req)`（`count`・`insert`・`get`・`remove`）・`blobs`（`put`・`signedGetUrl`・`delete`）・`newId`・`now`・`logger`（第63章 5〜7節）。④は `AbortSignal.timeout`（第3部 第12章）と `Promise.all`、`Object.fromEntries`。
+
+ヒント2（手順）: ①は「タスクを確かめる → 名前 → ボディが空か → 種類 → 数 → キー → 置く → 行を入れる（`try`/`catch` で失敗したら消して投げ直す）→ 201」の順です。`Location` は `view(saved).url` の最後の `/content` を外したもの。④は、`checks` の `[名前, 関数]` ごとに `try` で `await check(AbortSignal.timeout(2000))` を呼び、`[名前, 'ok']` か `[名前, 'fail']` を返す配列を作ってから、`every` で全部 ok かを調べます。
+
+ヒント3（骨組み）:
+
+```ts
+// ①
+const taskId = await ownedTaskId(req);
+const fileName = fileNameOf(req);
+const body: unknown = req.body;
+if (!Buffer.isBuffer(body) || body.length === 0) throw new HttpProblem(400, { detail: 'ファイルがありません' });
+const kind = sniffFile(body);
+if (kind === undefined || !IMAGE_TYPES.has(kind.type)) throw new HttpProblem(/* ? */, { detail: '…' });
+const repo = attachmentsFor(req);
+if ((await repo.count(taskId)) >= perTask) throw new HttpProblem(/* ? */, { detail: '…' });
+const id = newId();
+const key = objectKey({ userId: req.user?.id ?? 0, fileName: `x${kind.ext}`, id, now: now() });
+await blobs.put(key, body, kind.type);
+let saved: Attachment;
+try {
+  saved = await repo.insert({ id, taskId, objectKey: key, fileName, contentType: kind.type, size: body.length });
+} catch (err) {
+  await blobs.delete(key).catch(/* ? ログに警告 */);
+  throw err;
+}
+res.status(201).location(/* ? */).json(view(saved));
+
+// ④
+const results = await Promise.all(
+  Object.entries(checks).map(async ([name, check]) => {
+    try {
+      await check(AbortSignal.timeout(2000));
+      return [name, 'ok'] as const;
+    } catch (err) {
+      logger.warn({ err, check: name }, '/readyz の確かめが失敗しました');
+      return [name, 'fail'] as const;
+    }
+  }),
+);
+const ok = /* ? */;
+res.status(ok ? 200 : 503).json({ status: ok ? 'ready' : 'not_ready', checks: Object.fromEntries(results) });
+```
+
+### 0.3 確かめる
+
+```sh
+$ npm run check                                     # 型 → ESLint → Prettier → すべてのテスト（Prettier で止まったら npm run format で整える）
+$ git add -A && git commit -m "添付ファイルと /readyz を書いた"
+```
+
+書けたら、[solutions/src/routes/attachments.ts](solutions/src/routes/attachments.ts)・[solutions/src/routes/ops.ts](solutions/src/routes/ops.ts) と見比べます。余裕があれば、4節の `docker compose up` で本番と同じ形を手元で動かし、画面から画像を添付してみます。公開（5節）は任意です。
 
 ## 1. 準備
 
@@ -174,7 +267,7 @@ $ npm run mail    # 偽の SMTP サーバ（SMTP 1025、届いたメールは ht
 | ルート | 動き |
 | --- | --- |
 | `GET /healthz` | 何にもつながずに 200（第11部と同じ） |
-| `GET /readyz` | データベース・Redis・ストレージを 2 秒の時間切れで確かめる。全部 ok なら 200、1つでもだめなら 503。**答えには名前と ok・error だけ**（エラーの中身は書かない） |
+| `GET /readyz` | データベース・Redis・ストレージを 2 秒の時間切れで確かめる。全部 ok なら 200、1つでもだめなら 503。**答えには名前と ok・fail だけ**（エラーの中身は書かない） |
 | `GET /version` | `{ "version": "…" }`（デプロイのワークフローが新しい版を待つのに使う） |
 | `GET /metrics` | Prometheus の文字の形。`METRICS_TOKEN` を決めてあれば `Authorization: Bearer …` が要り、合わなければ 401（比べるのは sha256 + `timingSafeEqual`） |
 
@@ -504,7 +597,7 @@ $ curl -s https://app.example.com/version     # デプロイしたコミット
 | 症状 | 確かめること |
 | --- | --- |
 | 起動してすぐ終わる（終了コード 1） | Render のログの最初の1行。足りない設定の名前が書いてある（2.2節） |
-| `/readyz` が 503 | 答えの `checks` で、どれが `error` か。ストレージなら `S3_ENDPOINT` とバケットの名前、鍵の権限 |
+| `/readyz` が 503 | 答えの `checks` で、どれが `fail` か。ストレージなら `S3_ENDPOINT` とバケットの名前、鍵の権限 |
 | ログインしても、すぐログアウトされる | `TRUST_PROXY=1` か。無いと、プロキシからの http を見て `Secure` の Cookie を付けない（テストの 57） |
 | 画像が出ない | ブラウザの DevTools の Console で CSP のエラーが無いか（`img-src` に R2 の入口のオリジン）。Network で `…/content` が 302 になっているか |
 | メールが届かない | worker のログに `send-mail` の失敗が無いか。5xx なら設定の間違い（やり直さない）、4xx ならやり直している途中 |

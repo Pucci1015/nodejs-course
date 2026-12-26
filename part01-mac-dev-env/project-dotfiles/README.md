@@ -11,17 +11,26 @@
 
 | 項目 | 内容 |
 | --- | --- |
-| 所要時間の目安 | 2〜3時間（発展の課題を除く） |
+| 所要時間の目安 | 1時間ほど（必ずやるのは4節と5節。任意と発展を除く） |
 | 前提 | 第1〜4章 |
 | 成果物 | GitHub の上の `dotfiles` リポジトリ（Private でも Public でもよい） |
 
 | フォルダ | 中身 |
 | --- | --- |
+| [starter/](starter/) | `install.sh` のひな形。関数の中の数行だけを書けば完成する（5節） |
 | [solutions/](solutions/) | 完成例の解説と、完成例の dotfiles 一式（[solutions/dotfiles-example/](solutions/dotfiles-example/)） |
 
 **完成例は、自分で作り終えてから見てください。** 自分で書いたスクリプトが動いたら、完成例と比べて違いを考えると、理解が深まります。
 
-課題は **基本 → 応用 → 発展** の順に並んでいます（4節〜6節）。基本と応用ができれば、第2部に進んでかまいません。
+> **短く進める**（早く次の部に進みたい人向け。これで十分です）
+>
+> | やること | どこまで | 目安 |
+> | --- | --- | --- |
+> | 4節 基本 | `zshrc` 1つだけを手でリンクにする | 15分 |
+> | 5節 応用 | [starter/install.sh](starter/install.sh) をコピーし、関数 `link` の中の `if` / `elif` / `else`（10行ほど）だけを書く。リンクにするのは `zshrc`・`zprofile`・`gitconfig` の3つ | 30分 |
+> | 5.3節 確かめる | 「必ず」の4つ | 10分 |
+>
+> 3.1節の表の「任意」のファイルと、6節の発展は、後で必要になったときに足せば十分です。
 
 ## この成果物を、後でどう使うか
 
@@ -111,15 +120,15 @@ greet alice こんにちは      # → alice さん、こんにちは
 
 | リポジトリの中のファイル | リンクを置く場所 | 中身 | 参照 |
 | --- | --- | --- | --- |
-| `zprofile` | `~/.zprofile` | Homebrew の `brew shellenv`、`~/.local/bin` の PATH | 第1章11節、第2章3.3節 |
-| `zshrc` | `~/.zshrc` | エイリアス、関数（第1章11.2・11.3節の `ll`・`mkcd`、練習問題9の `bak` など）、`mise activate` | 第1章11節、第2章6.1節 |
-| `gitconfig` | `~/.gitconfig` | 第3章2節の設定 | 第3章2節 |
-| `gitignore_global` | `~/.config/git/ignore` | `.DS_Store` など | 第3章13.1節 |
-| `ssh_config` | `~/.ssh/config` | GitHub への接続の設定 | 第3章11.3節 |
-| `vscode-settings.json` | `~/Library/Application Support/Code/User/settings.json` | VS Code のユーザー設定 | 第4章3節 |
-| `Brewfile` | （リンクしない） | 第2章の練習問題8で作ったもの | 第2章4.5節 |
-| `install.sh` | （リンクしない） | リンクを作るスクリプト（5節） | |
-| `README.md` | （リンクしない） | このリポジトリの説明と、新しい Mac での手順 | |
+| `zprofile`（必ず） | `~/.zprofile` | Homebrew の `brew shellenv`、`~/.local/bin` の PATH | 第1章11節、第2章3.3節 |
+| `zshrc`（必ず） | `~/.zshrc` | エイリアス、関数（第1章11.2・11.3節の `ll`・`mkcd`、練習問題9の `bak` など）、`mise activate` | 第1章11節、第2章6.1節 |
+| `gitconfig`（必ず） | `~/.gitconfig` | 第3章2節の設定 | 第3章2節 |
+| `gitignore_global`（任意） | `~/.config/git/ignore` | `.DS_Store` など | 第3章13.1節 |
+| `ssh_config`（任意） | `~/.ssh/config` | GitHub への接続の設定 | 第3章11.3節 |
+| `vscode-settings.json`（任意） | `~/Library/Application Support/Code/User/settings.json` | VS Code のユーザー設定 | 第4章3節 |
+| `Brewfile`（任意） | （リンクしない） | 第2章の練習問題8で作ったもの | 第2章4.5節 |
+| `install.sh`（必ず） | （リンクしない） | リンクを作るスクリプト（5節） | |
+| `README.md`（必ず） | （リンクしない） | このリポジトリの説明と、新しい Mac での手順 | |
 
 ### 3.2 リポジトリの中のファイルの名前
 
@@ -164,15 +173,29 @@ $ ls -l ~/.zshrc
 $ git add -A && git commit -m "zshrc、zprofile、gitconfig を追加"
 ```
 
-`.zprofile` と `.gitconfig` も、4 と同じ手順でリンクにしてください。うまくいかないときは、`rm ~/.zshrc`（リンクだけが消え、実体は残ります）と `mv ~/.zshrc.before-dotfiles ~/.zshrc` で元に戻せます。
+`.zprofile` と `.gitconfig` は、5節の `install.sh` にリンクを作らせます。ここでは、元のファイルの名前を変えておくだけにします（ふつうのファイルが残っていると、`install.sh` は `[skip]` にして触らないため）。
+
+```sh
+$ mv ~/.zprofile ~/.zprofile.before-dotfiles
+$ mv ~/.gitconfig ~/.gitconfig.before-dotfiles
+```
+
+うまくいかないときは、`rm ~/.zshrc`（リンクだけが消え、実体は残ります）と `mv ~/.zshrc.before-dotfiles ~/.zshrc` で元に戻せます。
 
 ## 5. 応用: install.sh を書く
 
 新しい Mac で、4 の手順を1回で済ませるための `install.sh` を、bash で書いてください。
 
+ひな形 [starter/install.sh](starter/install.sh) に、関数 `link` を呼ぶ所まで書いてあります。`~/dev/dotfiles` にコピーして、関数の中の「ここを書く」だけを書きます。
+
+```sh
+$ cp （Finder から starter の install.sh をドラッグ） ~/dev/dotfiles/
+$ cd ~/dev/dotfiles && bash install.sh     # 書く前は「まだ書いていません」が3行出る
+```
+
 ### 5.1 要件
 
-1. 3.1節の表の「リンクを置く場所」の6つに、リポジトリの中のファイルを指すシンボリックリンクを作る。
+1. 3.1節の表の「リンクを置く場所」（「必ず」の3つ。任意のファイルを入れた人は、その分も）に、リポジトリの中のファイルを指すシンボリックリンクを作る。
 2. **何度動かしても安全**であること。リンクを置く場所に、既にシンボリックリンクがあれば、`[ok]` と表示して何もしない。
 3. リンクを置く場所に、リンクではないふつうのファイルがあれば、**消したり上書きしたりせず**、`[skip]` と、手で確かめてほしいことを表示する。
 4. リンクを置く場所のフォルダが無ければ作る（例: `~/.config/git/`）。パスに空白が入っていても動く（`Application Support`）。
@@ -191,12 +214,12 @@ $ git add -A && git commit -m "zshrc、zprofile、gitconfig を追加"
 
 ヒント1（使うもの）: 2.1節の `ln -s`、2.2節の `dirname`、2.3節の `[[ -L … ]]`・`[[ -e … ]]` と `if` / `elif` / `else`、2.4節の関数と引数（`$1`・`$2`）、第1章3.3節の `mkdir -p`、第1章4.3節のダブルクォート。
 
-ヒント2（手順）:
+ヒント2（手順）: ひな形には 1・2・5 が書いてあります。自分で書くのは 3・4 です。
 1. いちばん上に `DOTFILES="$HOME/dev/dotfiles"` と書く
 2. 「リポジトリの中のファイルの名前」と「リンクを置く場所」を受け取る関数 `link` を作る。中で `src="$DOTFILES/$1"`・`dest="$2"`
 3. 関数の中を、上の表の3行に合わせて `if [[ -L "$dest" ]]` → `elif [[ -e "$dest" ]]` → `else` に分ける。`-L` を先に調べるのは、`-e` がリンクの**先**を調べるので、切れたリンクを「何も無い」と間違えるため（2.3節）
 4. `else` の中で、`mkdir -p "$(dirname "$dest")"` → `ln -s "$src" "$dest"` → `[link]` の行を表示
-5. 関数を6回呼ぶ。変数は、すべて `"$dest"` のようにダブルクォートで囲む（囲まないと、`Application Support` の空白で2つの引数に分かれる）
+5. 関数を呼ぶ（必ずの3つ）。変数は、すべて `"$dest"` のようにダブルクォートで囲む（囲まないと、`Application Support` の空白で2つの引数に分かれる）
 
 ヒント3（骨組み）:
 
@@ -220,7 +243,7 @@ link() {
 
 link zshrc "$HOME/.zshrc"
 link zprofile "$HOME/.zprofile"
-# … 残りの4つ …
+# … 残り（ひな形に書いてあります） …
 ```
 
 実行の例:
@@ -236,15 +259,20 @@ $ bash install.sh              # 2回目は、すべて [ok] か [skip]
 
 ### 5.3 確かめる
 
-- [ ] `ls -l` で、表の6つの場所がすべてシンボリックリンクになっている
+必ず:
+
+- [ ] `ls -l ~/.zshrc ~/.zprofile ~/.gitconfig` で、3つともシンボリックリンクになっている
 - [ ] 新しいターミナルを開いて、エラーが表示されない
+- [ ] `bash install.sh` を2回続けて動かしても、2回目はすべて `[ok]` になる
+- [ ] `git log -p | grep -i password` や `git log -p | grep -i token` で、秘密の情報が見つからない（`git log -p` は、すべてのコミットの差分。第3章4.5節）
+
+余裕があれば:
+
 - [ ] `which brew`、`which node`、`node -v` が、第2章のとおりの結果になる（第2章の練習問題10の `env-check.sh` を作った人は、それを動かす）
 - [ ] 第1章の関数（11.3節の `mkcd`、練習問題9の `bak`）が使える
 - [ ] `git config user.email` で、意図したメールアドレスが表示される
 - [ ] `ssh -T git@github.com` が成功する
 - [ ] VS Code の設定が反映されている
-- [ ] `bash install.sh` を2回続けて動かしても、2回目は何も変わらない
-- [ ] `git log -p | grep -i password` や `git log -p | grep -i token` で、秘密の情報が見つからない（`git log -p` は、すべてのコミットの差分。第3章4.5節）
 - [ ] README.md に、新しい Mac での手順（第2章の練習問題8・第3章の手順の順番）が書かれている
 
 できたら、GitHub に push します（第3章11.5節）。

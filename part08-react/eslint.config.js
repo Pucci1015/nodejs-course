@@ -7,7 +7,7 @@ import tseslint from 'typescript-eslint';
 
 export default defineConfig(
   // ビルドの結果（dist）と、素の JavaScript の第39章は lint しない
-  { ignores: ['**/dist/**', 'ch39-vanilla-api/**'] },
+  { ignores: ['**/dist/**', 'ch39-vanilla-api/**', '**/starter/**'] },
   {
     files: ['**/*.ts', '**/*.tsx'],
     // JavaScript の基本のルール、型の情報を使う TypeScript のルール、Hooks のルール
