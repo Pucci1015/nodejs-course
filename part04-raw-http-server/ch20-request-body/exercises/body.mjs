@@ -1,7 +1,7 @@
 // 練習問題5: リクエストのボディを、大きさの上限付きで読む
 // 仕様は README の練習問題5を見てください。
 // 確かめる: node --test body.test.mjs
-import { HttpError } from '../../ch17-minimal-server/solutions/app.mjs';
+import { HttpError } from '#ch17/app.mjs';
 
 /** ボディを全部読んで Buffer で返す。limit はバイト数 */
 export async function readBody(req, { limit = 1024 * 1024 } = {}) {

@@ -8,8 +8,8 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { createApp } from '../../ch17-minimal-server/solutions/app.mjs';
-import { sendJson } from '../../ch17-minimal-server/solutions/send.mjs';
+import { createApp } from '#ch17/app.mjs';
+import { sendJson } from '#ch17/send.mjs';
 import { readFormData } from '../samples/form-data.mjs';
 
 const { detectImageType, saveImage } = await import(pathToFileURL(path.resolve(import.meta.dirname, process.env.MODULE ?? './upload.mjs')).href);

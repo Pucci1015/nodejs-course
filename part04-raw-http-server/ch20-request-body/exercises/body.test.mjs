@@ -8,8 +8,8 @@ import net from 'node:net';
 import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
-import { createApp } from '../../ch17-minimal-server/solutions/app.mjs';
-import { sendJson } from '../../ch17-minimal-server/solutions/send.mjs';
+import { createApp } from '#ch17/app.mjs';
+import { sendJson } from '#ch17/send.mjs';
 
 const m = await import(pathToFileURL(path.resolve(import.meta.dirname, process.env.MODULE ?? './body.mjs')).href);
 

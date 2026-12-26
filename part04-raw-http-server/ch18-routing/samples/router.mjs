@@ -1,6 +1,6 @@
 // いちばん簡単な Router（第18章 4節）
 // パターンを正規表現に変えて、登録した順に試す。練習問題5・6で、足りないところを直していく
-import { HttpError } from '../../ch17-minimal-server/solutions/app.mjs';
+import { HttpError } from '#ch17/app.mjs';
 
 // 正規表現で特別な意味を持つ文字を、ただの文字にする（"v1.0" の "." が「何でも1文字」にならないように）
 const escapeRegExp = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');

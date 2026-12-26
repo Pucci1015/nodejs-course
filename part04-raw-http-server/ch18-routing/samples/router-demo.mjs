@@ -5,8 +5,8 @@
 //   curl -i -X PUT http://127.0.0.1:9181/api/tasks/1      → 405 と Allow
 //   curl -i http://127.0.0.1:9181/api/tasks/me             → :id より先に登録したので、me のルート
 import http from 'node:http';
-import { createApp, HttpError } from '../../ch17-minimal-server/solutions/app.mjs';
-import { noContent, sendJson } from '../../ch17-minimal-server/solutions/send.mjs';
+import { createApp, HttpError } from '#ch17/app.mjs';
+import { noContent, sendJson } from '#ch17/send.mjs';
 import { SimpleRouter } from './router.mjs';
 
 const PORT = 9181;

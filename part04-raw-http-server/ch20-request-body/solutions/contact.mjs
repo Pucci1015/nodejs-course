@@ -1,9 +1,9 @@
 // 問題8 解答例: お問い合わせフォームと JSON の API を、直したもの
 // 使い方: node contact.mjs   → ブラウザで http://127.0.0.1:9205/
 import http from 'node:http';
-import { createApp, HttpError } from '../../ch17-minimal-server/solutions/app.mjs';
-import { redirect, sendHtml, sendJson } from '../../ch17-minimal-server/solutions/send.mjs';
-import { Router } from '../../ch18-routing/solutions/router.mjs';
+import { createApp, HttpError } from '#ch17/app.mjs';
+import { redirect, sendHtml, sendJson } from '#ch17/send.mjs';
+import { Router } from '#ch18/router.mjs';
 import { readForm, readJson } from './body.mjs';
 import { pick } from './merge.mjs';
 

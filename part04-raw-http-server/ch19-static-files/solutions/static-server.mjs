@@ -3,7 +3,7 @@
 //         node static-server.mjs フォルダ   → そのフォルダを公開する（自分の Mac の中だけで使う道具として）
 import http from 'node:http';
 import path from 'node:path';
-import { createApp } from '../../ch17-minimal-server/solutions/app.mjs';
+import { createApp } from '#ch17/app.mjs';
 import { serveStatic } from './static.mjs';
 
 const PORT = Number(process.env.PORT ?? 9195);

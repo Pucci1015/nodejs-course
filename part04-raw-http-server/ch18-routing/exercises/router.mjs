@@ -1,7 +1,7 @@
 // 練習問題6: メソッドとパスで、ハンドラを選ぶ Router
 // 仕様は README の練習問題6を見てください。問題5の pattern.mjs を使います。
 // 確かめる: node --test router.test.mjs
-import { HttpError } from '../../ch17-minimal-server/solutions/app.mjs';
+import { HttpError } from '#ch17/app.mjs';
 import { comparePatterns, matchPath, parsePattern } from './pattern.mjs';
 
 export class Router {

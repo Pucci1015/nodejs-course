@@ -5,8 +5,8 @@
 //   curl -i -d '{"name":"x"}' http://127.0.0.1:9202/api/echo                                       → 415（curl -d は urlencoded）
 //   curl -i -H 'Content-Type: application/json' -d '{"id":9007199254740993,"a":1,"a":2}' http://127.0.0.1:9202/api/echo
 import http from 'node:http';
-import { createApp, HttpError } from '../../ch17-minimal-server/solutions/app.mjs';
-import { sendJson } from '../../ch17-minimal-server/solutions/send.mjs';
+import { createApp, HttpError } from '#ch17/app.mjs';
+import { sendJson } from '#ch17/send.mjs';
 import { readBodySimple } from './simple-body.mjs';
 
 const PORT = 9202;

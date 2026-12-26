@@ -4,7 +4,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { HttpError } from '../../ch17-minimal-server/solutions/app.mjs';
+import { HttpError } from '#ch17/app.mjs';
 
 /** 先頭のバイトから、画像の種類（{ type, ext }）を調べる。知らない種類なら null */
 export function detectImageType(bytes) {

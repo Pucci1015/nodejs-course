@@ -3,7 +3,7 @@
 // 確かめる: node --test static.test.mjs
 import fs from 'node:fs/promises';
 import { pipeline } from 'node:stream/promises';
-import { HttpError } from '../../ch17-minimal-server/solutions/app.mjs';
+import { HttpError } from '#ch17/app.mjs';
 import { contentType } from '../samples/mime.mjs';
 import { resolveFile } from './safe-path.mjs';
 

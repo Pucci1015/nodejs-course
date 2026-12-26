@@ -8,7 +8,7 @@ import fs from 'node:fs/promises';
 import http from 'node:http';
 import path from 'node:path';
 import { pipeline } from 'node:stream/promises';
-import { createApp, HttpError } from '../../ch17-minimal-server/solutions/app.mjs';
+import { createApp, HttpError } from '#ch17/app.mjs';
 import { contentType } from './mime.mjs';
 
 const PORT = 9191;

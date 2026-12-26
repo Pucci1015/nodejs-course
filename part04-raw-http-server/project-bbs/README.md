@@ -137,7 +137,7 @@ $ printf 'node_modules/\ndata/\n' > .gitignore   # データのファイルは�
 
 ### 1.1 自分の部品を持ってくる
 
-第17〜22章の練習問題で作った関数を、`src/lib/` にコピーします。自分の解答でも、教材の模範解答でもかまいません。コピーしたら、ファイルの先頭の `import` のパスを、`src/lib/` の中を指すように直します（例: `'../../ch17-minimal-server/solutions/app.mjs'` → `'./http-app.mjs'`）。
+第17〜22章の練習問題で作った関数を、`src/lib/` にコピーします。自分の解答でも、教材の模範解答でもかまいません。コピーしたら、ファイルの先頭の `import` のパスを、`src/lib/` の中を指すように直します（例: `'#ch17/app.mjs'` → `'./http-app.mjs'`、`'#ch18/router.mjs'` → `'./router.mjs'`。`#` の名前は `~/dev/part04/package.json` の切り替え表で決まるもので、`~/dev/bbs` では使えません）。
 
 | コピーするもの | 元の場所 | 完成例での名前 |
 | --- | --- | --- |
