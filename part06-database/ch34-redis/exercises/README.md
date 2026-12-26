@@ -29,6 +29,17 @@
 
 ### 問題1 JSON・数・残りの秒数
 
+**目的**: Redis に JSON・数・期限つきの値を置く関数を作ります。この章のほかの問題の部品です。
+
+**作るもの**: [kv.mjs](kv.mjs) に、次の4個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `setJson(redis, key, value, ttlSec)` | 関数 | 値を JSON にして、期限つきで置く | する |
+| `getJson(redis, key)` | 関数 | JSON を読んで値にする（無ければ `undefined`） | する |
+| `countUp(redis, key)` | 関数 | 数を1増やして、増やした後の数を返す | する |
+| `secondsLeft(redis, key)` | 関数 | 残りの秒数を返す（無ければ `null`、期限が無ければ `Infinity`） | する |
+
 [kv.mjs](kv.mjs) に、4つの関数を書いてください（本文1・2節）。
 
 | 関数 | 仕様 |
@@ -78,6 +89,14 @@ export async function secondsLeft(redis, key) {
 
 ### 問題2 cache-aside の関数
 
+**目的**: 「キャッシュにあればそれを、無ければ読んで入れる」（cache-aside）を、どんなものにも使える関数にします。
+
+**作るもの**: [cached.mjs](cached.mjs) に、次の1つを書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `cached(redis, key, ttlSec, loader)` | 関数 | キャッシュにあればその値を、無ければ `loader()` の値を入れて返す | する |
+
 本文3.1節の `listOpenTasks` を、どんなものにも使える関数にします。[cached.mjs](cached.mjs) の `cached(redis, key, ttlSec, loader)` を書いてください。
 
 - `key` にキャッシュがあれば、それを（JSON から戻して）返します。`loader` は呼びません。
@@ -119,6 +138,14 @@ export async function cached(redis, key, ttlSec, loader) {
 ```
 
 ### 問題3 窓の中の回数を数える
+
+**目的**: 決まった時間の窓の中の回数を数え、超えたかを返します。問題8の回数の制限の部品です。
+
+**作るもの**: [hit.mjs](hit.mjs) に、次の1つを書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `hit(redis, key, { limit, windowSec })` | 関数 | 数を1増やし、`{ allowed, remaining, retryAfter }` を返す | する |
 
 [hit.mjs](hit.mjs) の `hit(redis, key, { limit, windowSec })` を書いてください（本文4.2節）。`key` の数を 1 増やし、次のオブジェクトを返します。
 
@@ -171,6 +198,10 @@ export async function hit(redis, key, { limit, windowSec }) {
 
 ### 問題4 Redis に置くもの・置かないもの（調べる問題）
 
+**目的**: Redis に置くとよいもの・置いてはいけないものを考えます。
+
+**作るもの**: 問いの答え（文章）
+
 次の問いに、文章で答えてください（本文0・3・6・7節）。
 
 1. 次のうち、Redis だけに置いてよいものはどれですか。それぞれ理由も書いてください。
@@ -212,6 +243,14 @@ export async function hit(redis, key, { limit, windowSec }) {
 ## 応用
 
 ### 問題5 使うたびに延びるセッション
+
+**目的**: セッションを Redis に置き、使うたびに期限を延ばし、保存と ID の取り替えもできるようにします。第10部のログインのセッションの考え方です。
+
+**作るもの**: [session-store.mjs](session-store.mjs) に、次の1つを書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `createSessionStore(redis, { ttlSec = 1800, prefix = 'sess:' } = {})` | 関数 | `create`・`get`・`save`・`regenerate` などのメソッドを持つセッションの保存場所を返す（メソッドは問題の表のとおり） | する |
 
 本文5.1節の `createSessionStore` は、作ってから 30 分で必ず切れます。使っている間は切れないように、使うたびに期限を延ばし、さらに `save` と `regenerate` を足してください（[session-store.mjs](session-store.mjs)）。
 
@@ -263,6 +302,17 @@ async regenerate(id) {
 ```
 
 ### 問題6 リポジトリにキャッシュをかぶせる
+
+**目的**: リポジトリに Redis のキャッシュをかぶせ、読むときは速く、書いたら古いキャッシュを消すようにします。
+
+**作るもの**: [cached-repo.mjs](cached-repo.mjs) に、次の2個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `createCachedRepo(repo, redis, { prefix = 'cache:', ttlSec = 60 } = {})` | 関数 | `repo` と同じメソッドを持ち、読むものはキャッシュし、書いたら消すオブジェクトを返す | する |
+| `read(key, load)` | 関数 | キャッシュにあればそれを、無ければ `load()` を呼んで入れる（`null` は入れない）。`list` と `get` の両方で使う | しない（関数の中に書く） |
+
+「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
 
 第31〜33章のリポジトリ（`list`・`get`・`insert`・`update`・`remove`）に、Redis のキャッシュをかぶせる `createCachedRepo(repo, redis, { prefix, ttlSec })` を、[cached-repo.mjs](cached-repo.mjs) に書いてください（本文3節）。返すものも、同じ形のリポジトリです。
 
@@ -322,6 +372,14 @@ export function createCachedRepo(repo, redis, { prefix, ttlSec }) {
 
 ### 問題7 Pub/Sub の部品
 
+**目的**: Redis の Pub/Sub で、何台のサーバにも同じ知らせを配る部品を作ります。第27章の SSE のハブを、サーバが何台でも使えるようにするためのものです。
+
+**作るもの**: [broadcaster.mjs](broadcaster.mjs) に、次の1つを書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `createBroadcaster(redis, channel)` | 関数 | 知らせを送る・聞く（やめる関数を返す）メソッドを持つオブジェクトを返す（JSON でない知らせは捨てる） | する |
+
 [broadcaster.mjs](broadcaster.mjs) の `createBroadcaster(redis, channel)` を書いてください（本文6節）。第27章の SSE のハブを、サーバが何台でも使えるようにするための部品です。
 
 | メソッド | 仕様 |
@@ -379,6 +437,14 @@ export function createBroadcaster(redis, channel) {
 ## 発展
 
 ### 問題8 回数の制限のミドルウェア（Redis 版）
+
+**目的**: 第24章の練習問題5の回数の制限を、Redis に数えるミドルウェアにします。サーバが何台あっても、同じ数を数えられます。
+
+**作るもの**: [redis-rate-limit.mjs](redis-rate-limit.mjs) に、次の1つを書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `redisRateLimit({ redis, limit, windowSec, prefix = 'rate:', key = (req) => req.ip })` | 関数 | Redis で数え、超えたら 429 を返すミドルウェアを返す（引数が正しくなければ `TypeError`） | する |
 
 第24章の練習問題5の `rateLimit` は、メモリに数えていました。これを Redis に数える Express のミドルウェア `redisRateLimit(options)` にしてください（[redis-rate-limit.mjs](redis-rate-limit.mjs)。本文4.2・5.2節）。
 

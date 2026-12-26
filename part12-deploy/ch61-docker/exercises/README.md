@@ -31,6 +31,10 @@
 
 ### 問題1 `.dockerignore` を書く
 
+**目的**: イメージに入れないものを `.dockerignore` に書きます。`node_modules` や秘密のファイルを送らないので、build が速く、安全になります。
+
+**作るもの**: [app/](app/) の `.dockerignore`
+
 [app/](app/) に `.dockerignore` を作ってください。次のものを送らず（イメージに入れず）、ほかは送ります。
 
 | 送らない | 送る |
@@ -79,6 +83,10 @@ dist
 ```
 
 ### 問題2 Dockerfile を直す
+
+**目的**: build も run もできるけれど本番に出せない Dockerfile を、本番の形に直します。
+
+**作るもの**: 直した [broken/Dockerfile](broken/Dockerfile)
 
 [broken/Dockerfile](broken/Dockerfile) は、build も run もできますが、本番には出せません。次のようになるように直してください（1つの段階のままでかまいません）。
 
@@ -131,6 +139,14 @@ CMD [/* ? */]
 ```
 
 ### 問題3 `HEALTHCHECK` で動かすコマンド
+
+**目的**: `HEALTHCHECK` で動かすコマンドを、1行の `node -e` ではなくファイルにします。
+
+**作るもの**: [healthcheck.ts](healthcheck.ts) に、次の1つを書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `check(url: string, timeoutMs: number): Promise<{ ok: boolean; reason?: string }>` | 関数 | `url` に頼み、2xx なら `{ ok: true }`、そうでなければ理由つきの `{ ok: false, reason }` を返す | する |
 
 本文 6節の `HEALTHCHECK` は、`node -e` の1行に詰め込んでいました。長くなると読みにくいので、ファイルにします。[healthcheck.ts](healthcheck.ts) の2か所を書いてください。
 
@@ -186,6 +202,10 @@ export async function check(url: string, timeoutMs: number): Promise<{ ok: boole
 
 ### 問題4 考えて答える
 
+**目的**: Docker の動きを、言葉で説明します。
+
+**作るもの**: predict.md の6つの答え
+
 [predict.md](predict.md) の6つの問いに答えてください。
 
 ---
@@ -193,6 +213,19 @@ export async function check(url: string, timeoutMs: number): Promise<{ ok: boole
 ## 応用
 
 ### 問題5 Dockerfile を読む
+
+**目的**: 問題6の点検の道具のために、Dockerfile を命令の配列に分けます。
+
+**作るもの**: [dockerfile.ts](dockerfile.ts) に、次の4個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `execForm(args: string): string[] \| undefined` | 関数 | JSON の文字列の配列として読めれば、その配列を返す（exec の形かを見分ける） | しない |
+| `parseDockerfile(text: string): Instruction[]` | 関数 | 命令（`line`・`keyword`・`args`・`stage`、exec の形なら `exec`）の配列を返す | する |
+| `finish()` | 関数 | `parseDockerfile` の中で、続きの行（`\`）を集めた1つの命令を配列に入れる。行を読むたびと最後に呼ぶ | しない（関数の中に書く） |
+| `parseEnv(args: string): [string, string][]` | 関数 | `ENV` の引数を `[名前, 値]` の配列にする | する |
+
+「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
 
 問題6で Dockerfile を点検する道具を作るために、まず Dockerfile を命令に分ける関数を書きます。[dockerfile.ts](dockerfile.ts) に、2つの関数を書いてください。
 
@@ -246,6 +279,14 @@ finish();
 `parseEnv` の正規表現は、`"…"` の形と空白までの形を `|` で並べると1つで書けます: `/(\w+)=(?:"([^"]*)"|(\S*))/g`（`m[2]` か `m[3]` のどちらかに値が入る）。
 
 ### 問題6 Dockerfile を点検する
+
+**目的**: 問題5の `parseDockerfile` を使い、本番に出せない書き方を見つける点検の道具を作ります。
+
+**作るもの**: [lint-dockerfile.ts](lint-dockerfile.ts) に、次の1つを書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `lintDockerfile(text: string): Problem[]` | 関数 | 見つけた問題（`line` と文）を、行の順に並べた配列を返す | する |
 
 [lint-dockerfile.ts](lint-dockerfile.ts) の `lintDockerfile(text)` を書いてください。問題5の `parseDockerfile` を使い、次のことを見つけて、`{ line, message }` の配列を**行の番号の順**に返します（同じ行なら、表の順）。
 
@@ -301,6 +342,10 @@ return problems.sort(/* ? */);
 
 ### 問題7 Compose でアプリ・PostgreSQL・Redis
 
+**目的**: アプリ・PostgreSQL・Redis を、Compose でまとめて動かします。
+
+**作るもの**: `exercises/compose.yaml`
+
 `exercises/` に `compose.yaml` を作ってください。本文 9.1節の `compose.yaml` に、Redis とデータの保存を足したものです。
 
 - `name: ch61-exercise`。サービスは `db`・`redis`・`app` の3つ
@@ -352,6 +397,10 @@ volumes:
 ## 発展
 
 ### 問題8 3つの段階の Dockerfile
+
+**目的**: 依存を入れる・型を確かめる・動かす、の3つの段階の Dockerfile を書きます。動かすイメージには、要るものだけを入れます。
+
+**作るもの**: [app/](app/) の `Dockerfile`
 
 [app/](app/) に `Dockerfile` を作ってください。本文 4.1節の Dockerfile を、次のように変えたものです。
 

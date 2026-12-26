@@ -61,6 +61,16 @@ $ npx tsc                                                     # 型のエラー�
 
 ### 0.2 書く2つの所
 
+**目的**: タスクの型とデータの層の形を書き、サービスの関数に型を付けて、`npx tsc` のエラーを 0 にします。型を書く場所（`types.ts`）と使う場所（`services/tasks.ts`）を分け、データの層をどれに替えても同じ形にそろえるのが目的です。
+
+**作るもの**: ①は `src/types.ts` に、次の3個を書きます（どれも `export` する）。②は新しいものを作らず、`src/services/tasks.ts` にもうある関数（`dateIn`・`createTaskService` と、その中の `checkTitle`・`checkDueDate`・`checkUniqueTitle`・`mustGet`・`has`）の引数と変数に、型を付けるだけです。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `Task` | 型 | API が返すタスクの形（8つの項目） | する |
+| `TaskFields` | 型 | `Task` から `id` を除いたもの（データの層に入れる項目） | する |
+| `TaskRepo` | 型（`interface`） | データの層の形。下の表の7つのメソッド | する |
+
 | | ファイル | 書くもの | 仕様とヒント | 書いた後の `npx tsc` |
 | --- | --- | --- | --- | --- |
 | ① | `src/types.ts` | `// ここを書く（短く進める ①-1〜3）` の3か所: タスクの型 `Task`（8つの項目）、`TaskFields`（`Task` から `id` を除いたもの）、データの層の形 `interface TaskRepo`（7つのメソッド） | 3.4節（データの層の型）、3.6節 段階1のヒント3の骨組み。項目は第5部の README 2.2節、メソッドは第6部 0.2節の表と `pg-tasks.ts` | 36 個（すべて `src/services/tasks.ts` と、それを呼ぶ所） |

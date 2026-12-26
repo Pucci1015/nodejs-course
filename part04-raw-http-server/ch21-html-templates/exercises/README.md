@@ -28,6 +28,15 @@
 
 ### 問題1 5つの文字をエスケープする、改行を `<br>` にする
 
+**目的**: HTML で特別な意味を持つ5つの文字をエスケープします。利用者が書いた文字でページが崩れない（XSS を防ぐ）ための、いちばん基本の部品です。
+
+**作るもの**: [escape-html.mjs](escape-html.mjs) に、次の2個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `escapeHtml(value)` | 関数 | `&` `<` `>` `"` `'` を `&amp;` などに置き換えた文字を返す | する |
+| `textToHtml(text)` | 関数 | エスケープしてから、改行を `<br>` にした文字を返す | する |
+
 [escape-html.mjs](escape-html.mjs) に、2つの関数を作ってください（本文3節）。
 
 - **`escapeHtml(value)`**: `&`・`<`・`>`・`"`・`'` を、`&amp;`・`&lt;`・`&gt;`・`&quot;`・`&#39;` にする
@@ -68,6 +77,15 @@ export function textToHtml(text) {
 ```
 
 ### 問題2 コメントの一覧を `html` タグで作る
+
+**目的**: `html` タグ（本文4・5節）で、コメントの一覧の HTML を部品の関数で組み立てます。
+
+**作るもの**: [comment-list.mjs](comment-list.mjs) に、次の2個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `commentItem(comment)` | 関数 | コメント1件の `<li>` を `SafeHtml` で返す | する |
+| `commentList(comments)` | 関数 | コメントの一覧の `<ul>` を `SafeHtml` で返す（0件なら `<p class="empty">コメントはありません</p>`） | する |
 
 [comment-list.mjs](comment-list.mjs) に、2つの関数を作ってください。どちらも `html` タグで書き、結果は `SafeHtml` にします（本文4・5節）。
 
@@ -110,6 +128,14 @@ export function commentList(comments) {
 ```
 
 ### 問題3 選ぶ欄（`<select>`）を `html` タグで作る
+
+**目的**: 選ぶ欄（`<select>`）を `html` タグで作り、今選ばれているものに `selected` を付けます。
+
+**作るもの**: [select-box.mjs](select-box.mjs) に、次の1つを書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `selectBox(name, options, selected)` | 関数 | `<select>` と `<option>` の `SafeHtml` を返す | する |
 
 並べ替えの欄のような `<select>` を作る関数 `selectBox(name, options, selected)` を [select-box.mjs](select-box.mjs) に作ってください。結果は `SafeHtml` にします。
 
@@ -154,6 +180,10 @@ export function selectBox(name, options, selected) {
 
 ### 問題4 `html` タグとエスケープの結果を予想する（調べる問題）
 
+**目的**: `html` タグとエスケープの式の結果を、実行する前に予想します。
+
+**作るもの**: 15個の式の予想と、外れたものの理由
+
 [predict-html.mjs](predict-html.mjs) に 15 個の式があります。[../samples/mini-html.mjs](../samples/mini-html.mjs) を読んでから、**実行する前に**結果を予想して書き出し、`node predict-html.mjs` で確かめてください。
 
 特に、次の4つは理由を説明してください。
@@ -172,6 +202,20 @@ export function selectBox(name, options, selected) {
 ## 応用
 
 ### 問題5 値を入れる場所ごとの道具
+
+**目的**: 属性・URL・`<script>` の中・クエリなど、要素の中身以外の場所に値を入れる道具を作ります。場所ごとに、エスケープの仕方が違うことを確かめます。
+
+**作るもの**: [html-helpers.mjs](html-helpers.mjs) に、次の5個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `classValue(v)` | 関数 | `class` の値を、配列・オブジェクトから空白区切りの文字にする。`attrs` の中で使う | しない |
+| `attrs(obj)` | 関数 | オブジェクトから、属性の並び（前に空白が付く）を作る（`true` は名前だけ、`false`・`null` は出さない） | する |
+| `safeUrl(url)` | 関数 | http・https・mailto・相対の URL だけを通し、ほかは `#` にする | する |
+| `jsonForScript(value)` | 関数 | `<script>` の中に入れても壊れない JSON の文字を作る | する |
+| `queryString(params)` | 関数 | オブジェクトから `?q=…&page=…` の文字を作る（`null`・`undefined` は出さない） | する |
+
+「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
 
 本文3.3節の表の、「要素の中身」以外の場所に値を入れる道具を、[html-helpers.mjs](html-helpers.mjs) に作ってください。
 
@@ -257,6 +301,17 @@ export function jsonForScript(value) {
 
 ### 問題6 一覧のページを、部品の関数で組み立てる
 
+**目的**: 一覧のページを、全体の枠・一覧・ページ分けの部品の関数で組み立てます。第5部・第8部で画面を部品に分ける考え方の元になります。
+
+**作るもの**: [views.mjs](views.mjs) に、次の4個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `layout({ title, body, flash = null })` | 関数 | ページ全体の HTML（`<html>`・`<head>`・知らせ）を返す | する |
+| `taskList(tasks)` | 関数 | タスクの一覧の `<ul>` を返す（0件なら決まった文） | する |
+| `paginate(all, { page = 1, perPage = 10 } = {})` | 関数 | 配列から、そのページの分と、ページの情報（`{ items, page, pages, total, hasPrev, hasNext }`）を返す | する |
+| `pagination({ page, pages, baseUrl, query = {} })` | 関数 | 「前へ」・番号・「次へ」のリンクの `<nav>` を返す | する |
+
 タスクの一覧のページを作るつもりで、[views.mjs](views.mjs) に4つの関数を作ってください。どれも `html` タグを使って書き直します（いまは文字列をつないでいて、ページ分けもずれています）。
 
 | 関数 | 返すもの |
@@ -325,6 +380,22 @@ export function pagination({ page, pages, baseUrl, query = {} }) {
 ## 発展
 
 ### 問題7 小さなテンプレートエンジンを作る
+
+**目的**: Jinja2 のごく一部（値・フィルタ・if・for）を、小さなテンプレートエンジンとして作ります。テンプレートの文字が「トークン → 木 → 文字」の順に処理されることを確かめます。
+
+**作るもの**: [template.mjs](template.mjs)（`TemplateError` と `tokenize` は完成しているので、そのまま使う）に、次の7個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `parsePath(expr, line)` | 関数 | `user.name` のような名前を確かめて、`['user', 'name']` にする | しない |
+| `parseOutput({ expr, line })` | 関数 | `{{ … }}` の中身を、名前とフィルタの並びにする（知らないフィルタはエラー） | しない |
+| `parse(tokens)` | 関数 | トークンの並びを木にする。開いたブロック（if・for）をスタックに積んで、閉じたら外す | しない |
+| `lookup(scopes, path)` | 関数 | データ（for の変数を含む）から、名前の値を探す。`constructor` のような、プロトタイプの先にあるものは見せない | しない |
+| `truthy(v)` | 関数 | if で真とみなすかを返す（空の配列は偽） | しない |
+| `renderNodes(nodes, scopes)` | 関数 | 木をたどって、文字をつなげる | しない |
+| `compile(source)` | 関数 | テンプレートの文字から、「データを受け取って文字を返す関数」を作って返す | する |
+
+「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
 
 Jinja2 のごく一部を、[template.mjs](template.mjs) の `compile(source)` に作ってください。`compile` はテンプレートの文字を受け取り、「データを受け取って文字列を返す関数」を返します。
 
@@ -437,6 +508,10 @@ export function compile(source) {
 ```
 
 ### 問題8 読書メモのサイトの表示のバグを直す
+
+**目的**: 読書メモのサイトの表示のバグを、確認スクリプトの `[NG]` を手がかりに見つけて直します。
+
+**作るもの**: 直した [buggy-views.mjs](buggy-views.mjs)。模範解答は、直すときに補助の関数を2個足しています。名前を見ると直し方のヒントになってしまうので、一覧は模範解答で見てください。関数を足さずに直してもかまいません。
 
 [buggy-views.mjs](buggy-views.mjs) は、読書メモの一覧・検索・1件のページ・直すページを表示するサイトです（データは [notes-data.mjs](notes-data.mjs) の 23 件。保存はしません）。確認スクリプトを動かすと、25 個のうち 21 個が失敗します。
 

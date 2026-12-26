@@ -29,6 +29,14 @@
 
 ### 問題1 応答の種類ごとに Cache-Control を決める
 
+**目的**: 応答の種類ごとに付ける `Cache-Control` を、本文の表どおりに決める関数を作ります。
+
+**作るもの**: [cache-policy.ts](cache-policy.ts) に、次の1つを書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `cacheControlFor(method: string, pathname: string, status: number): string` | 関数 | `method`・`pathname`・`status` から、付ける `Cache-Control` の値を返す | する |
+
 [cache-policy.ts](cache-policy.ts) に、`cacheControlFor(method, pathname, status)` を書いてください。本文 4.1節の表を、関数にします。上から順に調べて、最初に当てはまったものを返します。
 
 | 条件 | 返す値 |
@@ -87,6 +95,19 @@ export function cacheControlFor(method: string, pathname: string, status: number
 ```
 
 ### 問題2 Cache-Control を分ける（`"…"` の中のカンマも）
+
+**目的**: `Cache-Control` の値を、`"…"` の中のカンマに気を付けて分け、CDN が覚えてよい秒数を求めます。
+
+**作るもの**: [parse-cache-control.ts](parse-cache-control.ts) に、次の4個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `splitOutsideQuotes(value: string): string[]` | 関数 | `"…"` の外にあるカンマで分ける | しない |
+| `parseCacheControl(value: string \| undefined): Map<string, string>` | 関数 | 名前（小文字）→ 値（無ければ `''`）の `Map` を返す | する |
+| `seconds(cc: Map<string, string>, name: string): number \| undefined` | 関数 | その名前の値が数字だけなら数を返す（`s-maxage` と `max-age` で使う） | しない |
+| `sharedLifetime(value: string \| undefined): number \| undefined` | 関数 | CDN が新鮮とみなしてよい秒数を返す（覚えてはいけないなら `undefined`） | する |
+
+「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
 
 [parse-cache-control.ts](parse-cache-control.ts) に、2つの関数を書いてください。本文 2.2節の `parse` を、正しく直したものです。
 
@@ -160,6 +181,18 @@ let arg = eq === -1 ? '' : /* ? */;
 
 ### 問題3 年齢と、新鮮か・古いか
 
+**目的**: 覚えた応答の年齢と、新鮮か・古いかを決めます。本文で CDN がしていたことを、自分で計算します。
+
+**作るもの**: [freshness.ts](freshness.ts) に、次の3個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `ageOf(info: StoredInfo, now: number): number` | 関数 | 覚えた応答の今の年齢（秒）を返す（2つの関数で使う） | しない |
+| `cacheState(info: StoredInfo, now: number): CacheState` | 関数 | `{ age, state }`（`fresh`・`stale-while-revalidate`・`stale`）を返す | する |
+| `ageHeader(info: StoredInfo, now: number): string` | 関数 | 返すときの `Age` ヘッダの値（文字）を返す | する |
+
+「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
+
 [freshness.ts](freshness.ts) に、2つの関数を書いてください（本文 3.2〜3.4節で CDN がしていたこと）。
 
 - `cacheState({ storedAt, initialAge, lifetime, swr }, now)`: `{ age, state }` を返す
@@ -211,6 +244,10 @@ export function cacheState(info: StoredInfo, now: number): CacheState {
 
 ### 問題4 考えて答える
 
+**目的**: CDN とキャッシュの動きを、動かす前に予想します。
+
+**作るもの**: predict.md の6つの答え
+
 [predict.md](predict.md) の 6 つの問いに答えてください。問い4は、予想してから、本文の練習用の CDN で試します。
 
 ---
@@ -218,6 +255,17 @@ export function cacheState(info: StoredInfo, now: number): CacheState {
 ## 応用
 
 ### 問題5 CDN が覚えてよい応答か
+
+**目的**: CDN が覚えてよい応答かを、本文の表の順に調べ、だめなら理由を返します。
+
+**作るもの**: [storable.ts](storable.ts) に、次の2個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `directives(value: string \| undefined): Map<string, string>` | 関数 | `Cache-Control` を名前 → 値の `Map` にする（本文 2.2節の分け方） | しない |
+| `whyNotStore(req: CachedRequest, res: CachedResponse): Reason \| undefined` | 関数 | 覚えてよければ `undefined`、だめなら理由（`method`・`status`・`no-store` など）を返す | する |
+
+「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
 
 [storable.ts](storable.ts) に、`whyNotStore(req, res)` を書いてください。本文 4.2節の表を関数にします。上から順に調べて、最初に当てはまった理由を返し、どれにも当てはまらなければ `undefined` を返します。ヘッダの名前は小文字で渡されます。
 
@@ -282,6 +330,17 @@ export function whyNotStore(req: CachedRequest, res: CachedResponse): Reason | u
 
 ### 問題6 名前にハッシュを入れて、HTML を書き換える
 
+**目的**: ビルドしたファイルの名前に中身のハッシュを入れ、HTML の参照を書き換えます。
+
+**作るもの**: [hash-assets.ts](hash-assets.ts) に、次の2個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `hashedName(fileName: string, content: string): string` | 関数 | 名前にハッシュを入れた名前を返す（フォルダつきの名前にも使える） | しない |
+| `hashAssets(html: string, assets: Record<string, string>): HashResult` | 関数 | 書き換えた `html`・新しい名前のファイル（`files`）・元の名前 → 新しい名前（`manifest`）を返す | する |
+
+「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
+
 [hash-assets.ts](hash-assets.ts) に、`hashAssets(html, assets)` を書いてください。本文 5.1節の `hashedName` を使って、ビルドの道具がしていることを自分で作ります。
 
 - `assets` は `{ 'assets/app.js': 中身, … }`。それぞれ、中身の SHA-256 の先頭 8 文字を、拡張子の前に入れた名前にする（`assets/app.b603d946.js`）。名前に `.` がいくつあっても、最後の `.` の前に入れる（`noto.sans.woff2` → `noto.sans.（8 文字）.woff2`）
@@ -344,6 +403,14 @@ export function hashAssets(html: string, assets: Record<string, string>): HashRe
 ```
 
 ### 問題7 ビルドした画面を配るアプリ
+
+**目的**: ビルドした画面を、ファイルの種類ごとに正しい `Cache-Control` で配るアプリを作ります。
+
+**作るもの**: [spa-app.ts](spa-app.ts) に、次の1つを書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `createSpaApp(distDir: string): express.Express` | 関数 | `distDir` の `index.html` と `assets/` を配る Express のアプリを返す（`listen` はしない） | する |
 
 [spa-app.ts](spa-app.ts) に、`createSpaApp(distDir)` を書いてください。本文 6.1節の `spa-server.ts` を、`listen` しない関数にして、次を足します。
 
@@ -413,6 +480,19 @@ export function createSpaApp(distDir: string): express.Express {
 ## 発展
 
 ### 問題8 印で消せる、アプリの中のキャッシュ
+
+**目的**: CDN の「印で消す」を、アプリの中のキャッシュで作ります。同じキーを同時に読みに行くのは1回にまとめます。
+
+**作るもの**: [tag-cache.ts](tag-cache.ts) に、次の4個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `createTagCache<T>(options: { now?: () => number } = {}): TagCache<T>` | 関数 | `get(key, load)`・`purgeTag(tag)`・`stats()` を持つオブジェクトを返す | する |
+| `genOf(key: string): number` | 関数 | `createTagCache` の中で、そのキーの世代（消すたびに増える数）を返す | しない（関数の中に書く） |
+| `startLoad(key: string, load: () => Promise<Loaded<T>>): Promise<T>` | 関数 | `createTagCache` の中で、読みに行き、世代が変わっていなければ覚える（同時の読み込みは1回） | しない（関数の中に書く） |
+| `purgeKey(key: string): void` | 関数 | `createTagCache` の中で、1つのキーを消して世代を増やす | しない（関数の中に書く） |
+
+「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
 
 [tag-cache.ts](tag-cache.ts) に、`createTagCache<T>({ now })` を書いてください。CDN が本文 3・7節でしていたことを、アプリの中のメモリでします（データベースへの重い問い合わせの結果を覚える、など）。
 

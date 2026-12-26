@@ -29,6 +29,10 @@
 
 ### 問題1 タスクの API の HTTP のテスト
 
+**目的**: テストの中でアプリを起動し、HTTP で頼んで、本文で確かめていない道を確かめます。
+
+**作るもの**: [app.test.ts](app.test.ts) に足すテスト（起動と片付け、`api`・`send`・`createTask` はひな形にある）
+
 [app.ts](app.ts) の API のうち、本文で確かめていない所のテストを、[app.test.ts](app.test.ts) に書き足してください。アプリの起動と片付け（`beforeEach`・`afterEach`）と、頼むための関数（`api`・`send`・`createTask`）は、もう書いてあります。
 
 | 道 | 決まり |
@@ -76,6 +80,17 @@ test('DELETE は 204 で本文が空。その後は 404', async () => {
 ```
 
 ### 問題2 テストで API を呼ぶ部品
+
+**目的**: テストで API を短く呼べる部品を作ります。毎回 `fetch` と `res.json()` を書かずにすみます。
+
+**作るもの**: [api-client.ts](api-client.ts) に、次の2個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `createClient(base: string, { timeoutMs = 5000 }: { timeoutMs?: number } = {}): Client` | 関数 | `get`・`post`・`put`・`delete` を持つオブジェクトを返す | する |
+| `request(method: string, path: string, body?: unknown): Promise<ApiResponse>` | 関数 | `createClient` の中で、4つのメソッドの共通の部分（送って、`{ status, headers, body }` にする） | しない（関数の中に書く） |
+
+「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
 
 テストの中で、`fetch` と `res.json()` を毎回書くのは手間です。[api-client.ts](api-client.ts) に、`createClient(base, { timeoutMs })` を書いてください。
 
@@ -133,6 +148,18 @@ return {
 ```
 
 ### 問題3 偽物を、本物と同じ約束に合わせる
+
+**目的**: 本物（PostgreSQL）と同じ約束の、メモリの偽物を作ります。同じ契約テストを両方に通すので、偽物が本物とずれません。
+
+**作るもの**: [memory-users.ts](memory-users.ts) に、次の3個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `createMemoryUsers(): UserRepo` | 関数 | `UserRepo` のメソッドを持つオブジェクトを返す | する |
+| `copy(user: User): User` | 関数 | `createMemoryUsers` の中で、ユーザーを写す（中のオブジェクトをそのまま返さないため） | しない（関数の中に書く） |
+| `find(email: string)` | 関数 | `createMemoryUsers` の中で、メールアドレス（小文字にそろえる）でユーザーを探す | しない（関数の中に書く） |
+
+「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
 
 [users.ts](users.ts) の `UserRepo` の、メモリの偽物を [memory-users.ts](memory-users.ts) に書いてください。約束は、[users-contract.ts](users-contract.ts) のテストです。テスト [memory-users.test.ts](memory-users.test.ts) は、同じ約束を、まず本物（[pg-users.ts](pg-users.ts)）に、次にあなたの偽物に動かします。
 
@@ -193,6 +220,10 @@ export function createMemoryUsers(): UserRepo {
 
 ### 問題4 考えて答える
 
+**目的**: API とデータベースのテストの考え方を、言葉で説明します。
+
+**作るもの**: predict.md の4つの答え
+
 [predict.md](predict.md) の4つの問いに答えてください。
 
 ---
@@ -200,6 +231,16 @@ export function createMemoryUsers(): UserRepo {
 ## 応用
 
 ### 問題5 サービスの単体テスト
+
+**目的**: データはメモリの偽物、「今」は決まった日にして、サービスの決まりを単体テストで確かめます。
+
+**作るもの**: [service.test.ts](service.test.ts) に足すテストを書きます（`aTask` はひな形にあります）。模範解答は、準備の補助の関数を1つ足しています。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `withDoing(count: number)` | 関数 | 作業中のタスクを `count` 個入れたリポジトリと、それを使うサービスを返す（同時に進める数の決まりのテストで使う） | しない |
+
+「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
 
 [service.ts](service.ts) の `createTaskService` の決まりを確かめるテストを、[service.test.ts](service.test.ts) に書き足してください。データはメモリの偽物、「今」は決まった日にします（本文4節）。
 
@@ -246,6 +287,17 @@ test('日本時間の今日は作れる（UTC ではまだ前の日）', async (
 ```
 
 ### 問題6 題名で探す SQL を、本物のデータベースで確かめる
+
+**目的**: 題名で探す SQL を書き、本物のデータベースで確かめます。`%` や `_` を含む言葉でも、その文字のまま探します。
+
+**作るもの**: [pg-search.ts](pg-search.ts) に、次の2個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `escapeLike(text: string): string` | 関数 | `LIKE` で特別な意味を持つ `\`・`%`・`_` の前に `\` を付ける | しない |
+| `searchTasks(db: Db, text: string): Promise<Task[]>` | 関数 | 題名に `text` を含むタスクを、id の順に返す（空なら `[]`） | する |
+
+「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
 
 [pg-search.ts](pg-search.ts) に、`searchTasks(db, text)` を書いてください。
 
@@ -306,6 +358,18 @@ export async function searchTasks(db: Db, text: string): Promise<Task[]> {
 
 ### 問題7 外の API を覚えておいて使う
 
+**目的**: 外の API の結果を覚えておき（キャッシュ）、古くなったら取り直します。取り直しに失敗したら、古いものを使います。
+
+**作るもの**: [holiday-client.ts](holiday-client.ts) に、次の3個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `createHolidayClient({ baseUrl, ttlMs = 24 * 60 * 60 * 1000, now = Date.now, timeoutMs }: HolidayClientOptions): HolidayClient` | 関数 | `get(year)` を持つオブジェクトを返す | する |
+| `refresh(year: number): Promise<Holiday[]>` | 関数 | `createHolidayClient` の中で、API から取り直して覚える（失敗して古いものがあれば、それを返す） | しない（関数の中に書く） |
+| `get(year: number): Promise<Holiday[]>` | 関数 | `createHolidayClient` の中で、新しければ覚えたものを、古ければ `refresh` を返す（同時の呼び出しは1回にまとめる） | しない（関数の中に書く） |
+
+「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
+
 休みの日の API は、1年分の一覧がめったに変わりません。毎回頼むのは無駄なので、覚えておいて（**キャッシュ**して）使う部品を、[holiday-client.ts](holiday-client.ts) に書いてください。API を呼ぶのは、本文の [holidays.ts](holidays.ts) の `fetchHolidays` です。
 
 | `get(year)` の決まり | |
@@ -359,6 +423,14 @@ async function get(year: number): Promise<Holiday[]> {
 ## 発展
 
 ### 問題8 テストで書いたものを、必ず取り消す部品
+
+**目的**: テストで書いたものを、必ず取り消す部品を作ります。テストが失敗しても、データベースに何も残りません。
+
+**作るもの**: [with-rollback.ts](with-rollback.ts) に、次の1つを書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `withRollback<T>(pool: Pool, fn: (client: PoolClient) => Promise<T>): Promise<T>` | 関数 | `BEGIN` して `fn(接続)` を呼び、最後に必ず `ROLLBACK` して接続を返す（`fn` の戻り値を返す） | する |
 
 本文7節の「テストごとにトランザクションを取り消す」を、部品にします。[with-rollback.ts](with-rollback.ts) に、`withRollback(pool, fn)` を書いてください。
 

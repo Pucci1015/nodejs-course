@@ -30,6 +30,10 @@
 
 ### 問題1 JOIN でつないで読む
 
+**目的**: JOIN と LEFT JOIN で、いくつもの表をつないで読みます。
+
+**作るもの**: `join-queries.mjs` の3つの定数 `openWithOwner`・`usersWithoutTasks`・`tagsOfTask` に、SQL の文字列を書く（関数は作らない）
+
 [join-queries.mjs](join-queries.mjs) に、SELECT を3つ書いてください（本文1節）。
 
 | 名前 | 選ぶもの | 取り出す列 | 並べ方 |
@@ -87,6 +91,10 @@ export const tagsOfTask4 = `
 
 ### 問題2 GROUP BY で数える・足す
 
+**目的**: GROUP BY で、人ごと・タグごとに数えたり足したりします。
+
+**作るもの**: `group-queries.mjs` の3つの定数 `countByUser`・`minutesByUser`・`popularTags` に、SQL の文字列を書く（関数は作らない）
+
 [group-queries.mjs](group-queries.mjs) に、SELECT を3つ書いてください（本文2節）。
 
 | 名前 | 1行に出すもの | 出す人・タグ | 並べ方 |
@@ -143,6 +151,10 @@ export const popularTags = `
 
 ### 問題3 インデックスを作る
 
+**目的**: よく使う SELECT がインデックスを使うように、`CREATE INDEX` を書きます。
+
+**作るもの**: `index-sql.mjs` の定数 `createIndexes` に、`CREATE INDEX` の文を書く（関数は作らない）
+
 [index-sql.mjs](index-sql.mjs) の `createIndexes` に、`CREATE INDEX` の文を書いてください（本文3節）。次の2つの SELECT が、どちらもインデックスを使う（`EXPLAIN QUERY PLAN` が `SCAN tasks` ではなく `SEARCH tasks USING … INDEX` になる）ようにします。
 
 ```sql
@@ -180,6 +192,10 @@ export const createIndexes = `
 ```
 
 ### 問題4 結果の行の数を予想する（調べる問題）
+
+**目的**: JOIN と GROUP BY の結果が何行になるかを、動かす前に予想します。JOIN で行が増える落とし穴を確かめます。
+
+**作るもの**: それぞれの SQL の行の数と `count` の値の予想と、理由
 
 次の SQL を動かす**前に**、結果が何行になるか、`count` の値が何になるかを、本文0節の表を見て予想し、理由を書いてください。予想を書いた後で、`node run-query.mjs "…"` で動かして確かめます（本文1・2節）。
 
@@ -224,6 +240,14 @@ SELECT u.name, count(*) AS n FROM users AS u LEFT JOIN tasks AS t ON t.user_id =
 ## 応用
 
 ### 問題5 タスクを終わらせて記録を残す（トランザクション）
+
+**目的**: 「タスクを終わらせる」と「記録を残す」を1つのトランザクションにして、片方だけが残らないようにします。
+
+**作るもの**: [complete-task.mjs](complete-task.mjs) に、次の1つを書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `completeTask(db, id, at)` | 関数 | トランザクションの中で、タスクを終わらせて記録を足す（無い・終わっていれば、何も変えずにエラー） | する |
 
 [complete-task.mjs](complete-task.mjs) の `completeTask(db, id, at)` を書いてください（本文4節）。`EVENTS_SQL`（書いてあります）は、タスクに起きたことの記録の表 `task_events` を作ります。テストは、この表を作ってから関数を呼びます。
 
@@ -278,6 +302,14 @@ export function completeTask(db, id, at) {
 
 ### 問題6 カーソルでページを分ける関数
 
+**目的**: 「何件目から」ではなく「どの値の次から」で、締め切りの順にページを分けます（第25章のキーセットの SQL の版）。
+
+**作るもの**: [keyset-page.mjs](keyset-page.mjs) に、次の1つを書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `listByDueDate(db, { limit, after = null })` | 関数 | そのページの `items` と、次のページの位置 `next` を返す | する |
+
 [keyset-page.mjs](keyset-page.mjs) の `listByDueDate(db, { limit, after })` を書いてください（本文6節）。締め切り（`due_date`）のあるタスクを、締め切りの早い順（同じなら `id` の順）に、`limit` 個ずつ返します。
 
 | 引数・戻り値 | 内容 |
@@ -329,6 +361,15 @@ export function listByDueDate(db, { limit, after = null }) {
 ## 発展
 
 ### 問題7 上書きと二重作成を防ぐ関数
+
+**目的**: `version` で上書きの事故を防ぐ関数と、冪等キーで二重に作らない関数を作ります。第5部の 412 と冪等キーを、データベースで書く形です。
+
+**作るもの**: [safe-update.mjs](safe-update.mjs) に、次の2個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `renameTask(db, id, title, expectedVersion)` | 関数 | `version` が合うときだけ題名を変え、`{ ok: true, task }` か `{ ok: false, reason }`（`'conflict'`・`'not_found'`）を返す | する |
+| `createTaskOnce(db, key, { userId, title, minutes })` | 関数 | 同じキーなら前に作ったタスクの id を、初めてなら作って `{ id, created }` を返す | する |
 
 [safe-update.mjs](safe-update.mjs) に、2つの関数を書いてください（本文4・5節）。`KEYS_SQL`（書いてあります）は、冪等キーの表 `idempotency_keys` を作ります。
 
@@ -399,6 +440,10 @@ export function createTaskOnce(db, key, { userId, title, minutes }) {
 ```
 
 ### 問題8 集計の関数のバグを直す
+
+**目的**: 集計の関数の5か所のバグを、仕様と照らし合わせて見つけて直します。
+
+**作るもの**: 直した [buggy-report.mjs](buggy-report.mjs)（4つの関数の中を直す。関数は増やさない）
 
 [buggy-report.mjs](buggy-report.mjs) の4つの関数には、合わせて 5 か所のバグがあります。次の仕様に合わせて直してください（本文1・2節）。どの関数も、`{ name, … }` の配列（または名前の配列）を、人の `id` の順に返します。
 

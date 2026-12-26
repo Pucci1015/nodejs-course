@@ -29,6 +29,14 @@
 
 ### 問題1 `<script>` に入れられる JSON
 
+**目的**: サーバが読んだデータを、`<script type="application/json">` に安全に入れる文字にします。`</script>` などで HTML が壊れないように `<` をエスケープします。
+
+**作るもの**: [serialize.ts](serialize.ts) に、次の1つを書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `serializeForScript(data: unknown): string` | 関数 | `JSON.stringify` した文字の `<`・`>`・`&`・U+2028・U+2029 を `\uXXXX` にして返す（JSON にできない値なら投げる） | する |
+
 [serialize.ts](serialize.ts) の `serializeForScript(data)` を書いてください（本文3.2節）。サーバが読んだデータを、`<script type="application/json">` の中に入れるための文字を作ります。
 
 - `JSON.stringify(data)` の結果の、`<`・`>`・`&` を、それぞれ `\u003c`・`\u003e`・`\u0026`（どれも6文字の文字）に変えます。JSON の文字列の中では同じ意味なので、`JSON.parse` すると元のデータに戻ります。
@@ -74,6 +82,15 @@ export function serializeForScript(data: unknown): string {
 ```
 
 ### 問題2 `<title>` と `<meta>` を作る
+
+**目的**: サーバで作る HTML の `<head>`（`<title>` と `<meta>`）を、エスケープして組み立てます。
+
+**作るもの**: [head.ts](head.ts) に、次の2個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `escapeHtml(s: string): string` | 関数 | `& < > " '` をエスケープした文字を返す | する |
+| `renderHead({ title, description, noindex = false }: Head): string` | 関数 | `<title>`・`<meta name="description">`・（`noindex` なら）`<meta name="robots">` の行をつないで返す | する |
 
 [head.ts](head.ts) の `escapeHtml(s)` と `renderHead(head)` を書いてください（本文2.4・5節）。
 
@@ -126,6 +143,14 @@ export function renderHead({ title, description, noindex = false }: Head): strin
 
 ### 問題3 URL からページを決める
 
+**目的**: URL からどのページを出すかを決める関数を作ります。サーバとブラウザの両方で同じ関数を使います。
+
+**作るもの**: [routes.ts](routes.ts) に、次の1つを書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `matchRoute(pathname: string): Route` | 関数 | `list`・`new`・`task`・`redirect`・`not-found` のどれかの `Route` を返す | する |
+
 [routes.ts](routes.ts) の `matchRoute(pathname)` を書いてください（本文2.2節）。サーバでも、ブラウザでも使う関数です。
 
 | パス | 返す値 |
@@ -175,6 +200,10 @@ export function matchRoute(pathname: string): Route {
 
 ### 問題4 予想して確かめる（調べる問題）
 
+**目的**: SSR とハイドレーションの動きを、動かす前に予想します。
+
+**作るもの**: predict.md の6つの予想と、確かめた結果
+
 [predict.md](predict.md) の6つの問いについて、**先に予想を書いてから**、本文の `app` で確かめてください。テストはありません。答えと説明は [../solutions/README.md](../solutions/README.md) にあります。
 
 ---
@@ -182,6 +211,14 @@ export function matchRoute(pathname: string): Route {
 ## 応用
 
 ### 問題5 HTML とステータスを作る
+
+**目的**: `renderToString` で、ページの HTML とステータスコードを作ります。無いタスクは本当の 404 にします。
+
+**作るもの**: [render.tsx](render.tsx) に、次の1つを書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `render(pathname: string, tasks: Task[]): { status: number; html: string }` | 関数 | `{ status, html }` を返す（一覧・タスク・見つからないページ） | する |
 
 [render.tsx](render.tsx) の `render(pathname, tasks)` を書いてください（本文2・5節）。`react-dom/server` の `renderToString` で、[pages.tsx](pages.tsx) のページを HTML の文字にして、ステータスと一緒に返します。
 
@@ -231,6 +268,19 @@ export function render(pathname: string, tasks: Task[]): { status: number; html:
 ```
 
 ### 問題6 食い違わない時刻の表示
+
+**目的**: サーバと最初の描画では同じ文字を出し、ハイドレーションの後でブラウザの時刻にします。食い違いの警告を出さない書き方です。
+
+**作るもの**: [LocalTime.tsx](LocalTime.tsx) に、次の4個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `subscribe()` | 関数 | `useSyncExternalStore` に渡す、何もしない購読の関数（値は変わらないので、やめる関数も何もしない） | しない |
+| `useHydrated(): boolean` | 関数 | ハイドレーションが終わっていれば `true` を返す | する |
+| `formatUtc(iso: string): string` | 関数 | `'2026-12-10 03:04 UTC'` の形の文字を返す | する |
+| `LocalTime({ iso }: { iso: string }): ReactNode` | コンポーネント | ハイドレーションの前は UTC、後はブラウザの時刻を出す `<time>` | する |
+
+「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
 
 [LocalTime.tsx](LocalTime.tsx) の `useHydrated()`・`formatUtc(iso)`・`LocalTime({ iso })` を書いてください（本文4節）。サーバ（タイムゾーンは UTC のことが多い）とブラウザ（利用者のタイムゾーン）で、時刻の書き方が変わってしまうのを、ハイドレーションの食い違いにせずに出す部品です。
 
@@ -286,6 +336,18 @@ export function LocalTime({ iso }: { iso: string }): ReactNode {
 ```
 
 ### 問題7 タイムゾーンに左右されない日数
+
+**目的**: タイムゾーンに左右されずに、締め切りまでの日数を数えます。
+
+**作るもの**: [dueLabel.ts](dueLabel.ts) に、次の3個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `todayIn(timeZone: string, now: Date): string` | 関数 | その時刻の、そのタイムゾーンでの日付（`'YYYY-MM-DD'`）を返す | する |
+| `dayNumber(date: string): number` | 関数 | `'YYYY-MM-DD'` を、1970-01-01 から数えた日数にする（`Date.UTC` で数えるので時差の影響を受けない） | しない |
+| `dueLabel(dueDate: string \| null, today: string): string` | 関数 | 「締め切りなし」「今日まで」「明日まで」「あと N 日」「N 日過ぎています」のどれかを返す | する |
+
+「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
 
 [dueLabel.ts](dueLabel.ts) の `todayIn(timeZone, now)` と `dueLabel(dueDate, today)` を書いてください（本文4.3節）。
 
@@ -356,6 +418,18 @@ export function dueLabel(dueDate: string | null, today: string): string {
 ## 発展
 
 ### 問題8 遅い部分を後から送る
+
+**目的**: 遅い集計を待たずにページを送り始め、終わったら後から送ります（`renderToPipeableStream` と `<Suspense>`）。
+
+**作るもの**: [stream.tsx](stream.tsx) に、次の3個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `StatsView({ stats }: { stats: Promise<Stats> }): ReactNode` | コンポーネント | `use(stats)` で集計を待って出す部品 | しない |
+| `Page({ stats }: { stats: Promise<Stats> }): ReactNode` | コンポーネント | 見出しと、`<Suspense>` で包んだ `StatsView` のページ | しない |
+| `streamStats(stats: Promise<Stats>, out: Writable): void` | 関数 | `Page` を `renderToPipeableStream` で `out` に流す | する |
+
+「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
 
 [stream.tsx](stream.tsx) の `streamStats(stats, out)` を書いてください（本文6節）。`stats` は、集計（`{ total, done }`）が終わると値になる Promise、`out` は書き込み先（Node.js の Writable）です。
 

@@ -40,6 +40,14 @@ $ npx vitest run task-item.test.js
 
 ### 問題1 タスク1つ分の `<li>`
 
+**目的**: タスク1つ分の `<li>` を、`textContent` で安全に作ります。問題2の一覧と、本文の `app.html` で使う部品です。
+
+**作るもの**: [task-item.js](task-item.js) に、次の1つを書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `renderTask(task)` | 関数 | タスクの `<li>`（`data-id`・題名・状態・締め切り）を作って返す | する |
+
 [task-item.js](task-item.js) の `renderTask(task)` を書いてください（本文2節）。
 
 | 作るもの | 決まり |
@@ -95,6 +103,15 @@ export function renderTask(task) {
 ```
 
 ### 問題2 一覧を作り直す・数える
+
+**目的**: 一覧の `<ul>` を、渡された配列で作り直す関数と、状態ごとの数を数える関数を作ります。データが変わるたびに「全部作り直す」やり方です。
+
+**作るもの**: [task-list.js](task-list.js) に、次の2個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `renderList(ul, tasks)` | 関数 | `ul` の中を `tasks` の `<li>` だけにし、作った数を返す | する |
+| `countByStatus(tasks)` | 関数 | 状態ごとの数のオブジェクトを返す（無い状態も 0） | する |
 
 [task-list.js](task-list.js) の2つの関数を書いてください（本文2・4節）。
 
@@ -152,6 +169,19 @@ export function countByStatus(tasks) {
 ```
 
 ### 問題3 API を呼ぶ関数
+
+**目的**: API を呼ぶ部品を1か所にまとめます。失敗の応答（problem+json）を `ApiError` にして投げるので、画面の側は `try` / `catch` で受け取れます。
+
+**作るもの**: [api.js](api.js) に、次の4個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `class ApiError` | クラス | 失敗の応答の状態コードと problem+json の中身を持つエラー | する |
+| `createApi(base, fetchFn = fetch)` | 関数 | `list`・`create`・`update`・`remove` のメソッドを持つオブジェクトを返す | する |
+| `request(path, options = {})` | 関数 | `createApi` の中で、`fetchFn` を呼び、失敗なら `ApiError` を投げ、204 なら `null`、それ以外は JSON を返す。どのメソッドも使うのでまとめる | しない（関数の中に書く） |
+| `json(method, body, headers = {})` | 関数 | `createApi` の中で、JSON の本文を送る `fetch` のオプションを作る（`create` と `update` で使う） | しない（関数の中に書く） |
+
+「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
 
 [api.js](api.js) の `createApi(base, fetchFn)` と `ApiError` を書いてください（本文3・5・6節）。`fetchFn` は、ふつうはブラウザの `fetch` で、テストでは偽物が渡されます。
 
@@ -225,6 +255,10 @@ export function createApi(base, fetchFn = fetch) {
 
 ### 問題4 予想して確かめる（調べる問題）
 
+**目的**: ブラウザの中で何が起きているかを、動かす前に予想します。
+
+**作るもの**: predict.md の6つの予想と、確かめた結果
+
 [predict.md](predict.md) の6つの問いについて、**先に予想を書いてから**、本文の `app.html` をブラウザと DevTools で動かして確かめてください。テストはありません。答えと説明は [../solutions/README.md](../solutions/README.md) にあります。
 
 ---
@@ -232,6 +266,15 @@ export function createApi(base, fetchFn = fetch) {
 ## 応用
 
 ### 問題5 フォームを読んで確かめる
+
+**目的**: フォームの値を読み、送る前に画面で確かめます。間違いは項目の横に出します。
+
+**作るもの**: [form.js](form.js) に、次の2個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `readTaskForm(form)` | 関数 | `{ values, errors }` を返す（締め切りが空なら `dueDate: null`） | する |
+| `showErrors(form, errors)` | 関数 | 項目の横にエラーの文を出し（無ければ消し）、エラーがあれば `true` を返す | する |
 
 [form.js](form.js) の2つの関数を書いてください（本文5節）。API に送る前に画面で確かめると、間違いをすぐに出せます（API でも必ず確かめます。画面の確かめは、利用者のための親切です）。
 
@@ -293,6 +336,14 @@ export function showErrors(form, errors) {
 
 ### 問題6 3つの状態を画面にする
 
+**目的**: 「読み込み中・失敗・成功」の3つの状態を、1つの関数で画面にします。
+
+**作るもの**: [view.js](view.js) に、次の1つを書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `renderView(root, state, { onRetry = () => {} } = {})` | 関数 | `root` の中身を `state` に合わせて置き換える（知らない状態なら投げる） | する |
+
 [view.js](view.js) の `renderView(root, state, { onRetry })` を書いてください（本文4節）。`root` の中身を、`state` に合わせて置き換えます。
 
 | `state.status` | `root` の中身 |
@@ -348,6 +399,14 @@ export function renderView(root, state, { onRetry = () => {} } = {}) {
 ```
 
 ### 問題7 状態を1か所に置く `createStore`
+
+**目的**: 状態を1か所に置き、変わったら知らせる小さな入れ物を作ります。第42章の `useReducer`・第44章の状態の置き場所の考え方の元になります。
+
+**作るもの**: [store.js](store.js) に、次の1つを書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `createStore(initial)` | 関数 | `getState`・`setState`・`subscribe` を持つオブジェクトを返す | する |
 
 [store.js](store.js) の `createStore(initial)` を書いてください（本文4・8節）。本文の `let state` と `setState` を、どの画面でも使えるように部品にしたものです。
 
@@ -412,6 +471,15 @@ export function createStore(initial) {
 ## 発展
 
 ### 問題8 SSE のイベントを一覧に当てる
+
+**目的**: サーバから届く SSE のイベントで一覧を新しくします。ほかの画面での変更が、読み直さずに映ります。
+
+**作るもの**: [live.js](live.js) に、次の2個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `applyEvent(tasks, type, task)` | 関数 | イベントの種類ごとに、当てた新しい配列を返す（元の配列は変えない） | する |
+| `connectLive(url, store, { reload, EventSourceImpl = EventSource })` | 関数 | SSE につなぎ、イベントを `store` の `tasks` に当てる。やめる関数を返す | する |
 
 [live.js](live.js) の2つの関数を書いてください（本文7節）。
 

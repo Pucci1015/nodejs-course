@@ -27,6 +27,10 @@
 
 ### 問題1 開発サーバとプレビューの設定
 
+**目的**: Vite の開発サーバのプロキシとプレビューの設定を書きます。画面から `/api` を呼ぶと、練習用の API に中継されるようにします。
+
+**作るもの**: proxy.config.ts の `defineConfig({ … })` の中の設定（関数は書きません）
+
 [proxy.config.ts](proxy.config.ts) の `defineConfig({ … })` の中に、次の設定を書いてください（本文5・7節）。アプリのフォルダでは、このファイルを `vite.config.ts` という名前で置きます。
 
 | 設定 | 値 |
@@ -65,6 +69,14 @@ export default defineConfig({
 ```
 
 ### 問題2 `import.meta.env` を確かめる
+
+**目的**: `import.meta.env` の値を、起動するときに Zod で1回だけ確かめます。
+
+**作るもの**: [env.ts](env.ts) に、次の1つを書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `readEnv(env: Record<string, unknown>): AppEnv` | 関数 | 環境変数を確かめて `AppEnv` を返す（だめなら、間違った名前を集めた `EnvError` を投げる） | する |
 
 [env.ts](env.ts) の `readEnv(env)` を書いてください（本文4節、第38章 6節）。アプリでは `readEnv(import.meta.env)` と呼び、起動するときに1回だけ確かめます。
 
@@ -130,6 +142,14 @@ export function readEnv(env: Record<string, unknown>): AppEnv {
 
 ### 問題3 API の URL を組み立てる
 
+**目的**: プロキシを使うとき（`base` が `''`）と、API のオリジンを直接書くときの両方で使える、URL を組み立てる関数を作ります。
+
+**作るもの**: [api-url.ts](api-url.ts) に、次の1つを書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `apiUrl(base: string, path: string, query: Query = {}): string` | 関数 | `base`・`path`・クエリをつないだ URL の文字列を返す | する |
+
 [api-url.ts](api-url.ts) の `apiUrl(base, path, query)` を書いてください（本文5節）。`base` が `''` ならプロキシ用の `/api/…`、`'http://127.0.0.1:9500'` なら、そのオリジンの URL になります。
 
 ```ts
@@ -172,6 +192,10 @@ export function apiUrl(base: string, path: string, query: Query = {}): string {
 
 ### 問題4 予想して確かめる（調べる問題）
 
+**目的**: Vite の動き（HMR・ビルド・環境変数）を、動かす前に予想します。
+
+**作るもの**: predict.md の6つの予想と、確かめた結果
+
 [predict.md](predict.md) の6つの問いについて、**先に予想を書いてから**、本文の `tasks-app` と `hello` で確かめてください。テストはありません。答えと説明は [../solutions/README.md](../solutions/README.md) にあります。
 
 ---
@@ -179,6 +203,14 @@ export function apiUrl(base: string, path: string, query: Query = {}): string {
 ## 応用
 
 ### 問題5 読み込みを1回だけにする `once`
+
+**目的**: `import()` で分けたファイルを、何回呼ばれても1回だけ読み込む部品を作ります。
+
+**作るもの**: [once.ts](once.ts) に、次の1つを書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `once<T>(loader: () => Promise<T>): () => Promise<T>` | 関数 | 何回呼んでも `loader` を1回だけ呼ぶ関数を返す（失敗したら、次はもう一度呼ぶ） | する |
 
 [once.ts](once.ts) の `once(loader)` を書いてください（本文7節）。`import()` で分けたファイルを、何回ボタンを押されても1回だけ読み込むために使います。
 
@@ -232,6 +264,15 @@ export function once<T>(loader: () => Promise<T>): () => Promise<T> {
 ```
 
 ### 問題6 型の付いた、要素を作る関数 `h`
+
+**目的**: 型の付いた、要素を作る関数を作ります。`tag` から戻り値の型が決まるので、`as` を書かずに使えます。
+
+**作るもの**: [h.ts](h.ts) に、次の2個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `h<K extends keyof HTMLElementTagNameMap>(tag: K, props: Props \| null = null, ...children: Child[]): HTMLElementTagNameMap[K]` | 関数 | 属性と子を持つ要素を作って返す | する |
+| `$<T extends Element = HTMLElement>(selector: string, root: ParentNode = document): T` | 関数 | 要素を探して返す（無ければ投げる） | する |
 
 [h.ts](h.ts) の `h(tag, props, ...children)` と `$(selector, root)` を書いてください（本文6節、第39章 2節）。`document.createElement` を毎回書く代わりに、1回の呼び出しで、属性と中身の付いた要素を作ります。
 
@@ -300,6 +341,10 @@ export function $<T extends Element = HTMLElement>(selector: string, root: Paren
 
 ### 問題7 `virtual:build-info` のプラグイン
 
+**目的**: Vite のプラグインを書き、`virtual:build-info` という、ビルドしたときの情報を持つモジュールを作ります。
+
+**作るもの**: build-info.ts の `buildInfo({ now })` が返すオブジェクトのフック（`resolveId`・`load`）
+
 [build-info.ts](build-info.ts) の `buildInfo({ now })` が返すプラグインに、フックを書いてください（本文8節）。アプリから次のように使えるようにします。
 
 ```ts
@@ -367,6 +412,19 @@ export function buildInfo({ now = () => new Date() }: { now?: () => Date } = {})
 ## 発展
 
 ### 問題8 第39章の画面を TypeScript で
+
+**目的**: 第39章の画面を TypeScript で書き直します。型があると、要素の種類やエラーの扱いの間違いを `tsc` が見つけます。
+
+**作るもの**: [mount.ts](mount.ts) に、次の4個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `el<K extends keyof HTMLElementTagNameMap>(tag: K, className?: string, text?: string): HTMLElementTagNameMap[K]` | 関数 | 要素を作り、クラスと文字を入れて返す（`document.createElement` を何回も書くのでまとめる） | しない |
+| `messageOf(err: unknown)` | 関数 | `catch` で受けた値をエラーの文にする（`unknown` なので `Error` かどうかを確かめる） | しない |
+| `mountApp(root: HTMLElement, api: TaskApi): Promise<void>` | 関数 | `root` の中にフォーム・状態の文・一覧を作り、一覧を読み終えたら解決する | する |
+| `load(): Promise<void>` | 関数 | `mountApp` の中で、一覧を読み直して画面に出す。最初と、作った後の両方で呼ぶのでまとめる | しない（関数の中に書く） |
+
+「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
 
 [mount.ts](mount.ts) の `mountApp(root, api)` を書いてください（本文5・6節、第39章 3〜5節）。`api` は `TaskApi`（`list` と `create` を持つもの）で、テストでは偽物が渡されます。
 

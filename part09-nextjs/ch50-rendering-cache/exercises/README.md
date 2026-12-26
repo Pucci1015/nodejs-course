@@ -55,6 +55,17 @@ $ npx vitest run                          # 全部
 
 ### 問題1 ビルドのときに1回だけ作る
 
+**目的**: `'use cache'` と `cacheLife('max')` で、ビルドのときに1回だけ作る部分を作ります。
+
+**作るもの**: `app/built/page.tsx` に、次の2個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `BuiltAt()` | コンポーネント | `'use cache'` と `cacheLife('max')` を書き、作った時刻を出す部品（`async`。キャッシュする部分を部品に分ける） | しない |
+| `BuiltPage()` | コンポーネント | 見出しと `BuiltAt` を出すページ | する（`export default`） |
+
+「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
+
 `/built` のページを作ってください（本文2.1・3.1節）。
 
 - 「ビルドした時刻: 2026-11-12T03:04:05.678Z」のように、`new Date().toISOString()` の時刻を出します。
@@ -102,6 +113,17 @@ export default function BuiltPage() {
 ```
 
 ### 問題2 開くたびに作る
+
+**目的**: `connection()` で、リクエストが来てから作る部分を作ります。
+
+**作るもの**: `app/now/page.tsx` に、次の2個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `OpenedAt()` | コンポーネント | `await connection()` の後で、開いた時刻を出す部品（`async`。`<Suspense>` に入れる部分を部品に分ける） | しない |
+| `NowPage()` | コンポーネント | 見出しと、`<Suspense>` に入れた `OpenedAt` を出すページ | する（`export default`） |
+
+「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
 
 `/now` のページを作ってください（本文2.1・2.2節）。
 
@@ -153,6 +175,15 @@ export default function NowPage() {
 ```
 
 ### 問題3 URL の値ごとのページを前もって作る
+
+**目的**: `generateStaticParams` で、URL の値ごとのページをビルドのときに前もって作ります。
+
+**作るもの**: `app/fruits/[name]/page.tsx`（`lib/fruits.ts` は完成しているので変えない）に、次の2個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `generateStaticParams()` | 関数 | `FRUITS` の名前ごとに `{ name }` の配列を返す | する |
+| `FruitPage({ params })` | コンポーネント | くだものの名前と色を出すページ（無ければ `notFound()`。`async`） | する（`export default`） |
 
 `/fruits/apple` のようなページを作ってください（本文6節）。
 
@@ -208,11 +239,24 @@ export default async function FruitPage({ params }: PageProps<'/fruits/[name]'>)
 
 ### 問題4 予想して確かめる（調べる問題）
 
+**目的**: レンダリングとキャッシュの動きを、動かす前に予想します。
+
+**作るもの**: predict.md の予想と、確かめた結果
+
 [predict.md](predict.md) の問いに答えてください。
 
 ## 応用
 
 ### 問題5 数を覚えておく
+
+**目的**: `'use cache'`・`cacheLife`・`cacheTag` で、タスクの数を覚えておきます。
+
+**作るもの**: `lib/count.ts` の `getTaskCount`・`app/count/page.tsx` に、次の2個を書きます。
+
+| ファイル | 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- | --- |
+| `lib/count.ts` | `getTaskCount(): Promise<number>` | 関数 | 名札 `'tasks'` を付けて、1時間覚えておくタスクの数（`async`） | する |
+| `app/count/page.tsx` | `CountPage()` | コンポーネント | 覚えておいた数を出すページ（`async`） | する（`export default`） |
 
 2つ作ってください（本文3節）。
 
@@ -278,6 +322,17 @@ export default async function CountPage() {
 
 ### 問題6 知らせを受けて捨てる
 
+**目的**: 外から知らせを受けたら、名札 `'tasks'` の覚えておいたものを古いことにする入り口を作ります。
+
+**作るもの**: `app/api/revalidate/route.ts` に、次の2個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `SECRET` | 定数 | 合言葉（`REVALIDATE_SECRET`、無ければ `'dev-only-revalidate-secret'`） | しない |
+| `POST(request: Request)` | 関数 | 合言葉が合えば `revalidateTag('tasks', 'max')` を呼んで `{ revalidated: true }`、違えば 401 | する |
+
+「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
+
 `POST /api/revalidate` の入り口を作ってください（本文4.2節）。
 
 - `Authorization` ヘッダが `Bearer dev-only-revalidate-secret` でなければ、401 の problem+json を返します（合言葉は、環境変数 `REVALIDATE_SECRET` で変えられるようにします）。
@@ -323,6 +378,14 @@ export function POST(request: Request) {
 ```
 
 ### 問題7 自分で足したら、すぐ捨てる
+
+**目的**: 自分でタスクを足したら、覚えておいた数をすぐに捨てる Server Action を作ります。
+
+**作るもの**: `app/count/actions.ts` に、次の1つを書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `addTaskAction` | 関数 | 題名を確かめて `createTask` を呼び、`updateTag('tasks')` の後で `/count` へ送る（だめならエラーの文を返す） | する |
 
 `app/count/actions.ts` に、`addTaskAction(前の結果, FormData)` を書いてください（本文4.1節、第49章 3.2節）。
 
@@ -383,6 +446,18 @@ export async function addTaskAction(_prev: string | null, formData: FormData): P
 ## 発展
 
 ### 問題8 2秒ごとに新しくなる数
+
+**目的**: 2秒ごとに新しくなる数を作り、とても短いキャッシュは前もって作る HTML に入らないことを確かめます。
+
+**作るもの**: `lib/count.ts` の `getFreshCount`・`app/fresh/page.tsx` に、次の3個を書きます。
+
+| ファイル | 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- | --- |
+| `lib/count.ts` | `getFreshCount(): Promise<number>` | 関数 | 2秒より古ければ作り直すタスクの数（`async`） | する |
+| `app/fresh/page.tsx` | `FreshCount()` | コンポーネント | `getFreshCount()` の数を出す部品（`async`。`<Suspense>` に入れる部分を部品に分ける） | しない |
+| `app/fresh/page.tsx` | `FreshPage()` | コンポーネント | 見出しと、`<Suspense>` に入れた `FreshCount` を出すページ | する（`export default`） |
+
+「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
 
 2つ作ってください（本文2.1・5節）。
 

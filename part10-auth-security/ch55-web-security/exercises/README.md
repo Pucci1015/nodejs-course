@@ -29,6 +29,14 @@
 
 ### 問題1 CSP のヘッダの値を作る
 
+**目的**: CSP のヘッダの値を、決まった順の指示から組み立てます。nonce やほかの許す場所を、引数で変えられるようにします。
+
+**作るもの**: [csp.ts](csp.ts) に、次の1つを書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `buildCsp(options: CspOptions = {}): string` | 関数 | 9つの指示を `; ` でつないだ文字を返す（nonce や場所の形が正しくなければ投げる） | する |
+
 [csp.ts](csp.ts) に、`buildCsp(options)` を書いてください。次の9つの指示を、この順に `; `（セミコロンと空白）でつないだ文字列を返します。1つの指示は「名前 値 値 …」です。
 
 | 指示 | 値 |
@@ -89,6 +97,18 @@ return directives.map(([name, values]) => /* ? */).join('; ');
 ```
 
 ### 問題2 Fetch Metadata のミドルウェア
+
+**目的**: Fetch Metadata（`Sec-Fetch-*` のヘッダ）で、別のサイトからのリクエストを断るミドルウェアを作ります。だれが読んでもよい場所だけは許します。
+
+**作るもの**: [fetch-metadata.ts](fetch-metadata.ts) に、次の3個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `SAFE_METHODS` | 定数 | 安全なメソッド（`GET`・`HEAD`） | しない |
+| `isAllowedRequest(info: RequestInfo, options: GuardOptions = {}): boolean` | 関数 | 許してよいリクエストなら `true` | する |
+| `fetchMetadataGuard(options: GuardOptions = {})` | 関数 | `isAllowedRequest` が `false` なら 403 を返すミドルウェアを返す | する |
+
+「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
 
 [fetch-metadata.ts](fetch-metadata.ts) に、2つを書いてください。本文5.1節の `rejectCrossSite` に「だれが読んでもよい場所」を足したものです。
 
@@ -153,6 +173,17 @@ export function fetchMetadataGuard(options: GuardOptions = {}) {
 
 ### 問題3 `exec` の関数を直す
 
+**目的**: シェルを通す `exec` の関数を、シェルを通さない書き方に直します。ファイルの名前に空白や記号があっても、そのまま渡せるようにします。
+
+**作るもの**: [count-lines.ts](count-lines.ts)（`countLines` を書き直す）に、次の2個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `execFileAsync` | 定数 | `promisify(execFile)` で作る、Promise を返す `execFile` | しない |
+| `countLines(dir: string, name: string): Promise<number>` | 関数 | 名前を確かめてから、シェルを通さずに `wc -l` を動かし、行数を返す（`async`） | する |
+
+「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
+
 [count-lines.ts](count-lines.ts) の `countLines(dir, name)` は、`dir` の中の `name` のファイルの行数を `wc -l` で数えます。今は `exec` で書いてあり、名前によっては動かなかったり、別のファイルを数えてしまったりします。直してください（直す前は 4 個のテストが失敗します）。
 
 - `' "` を含む名前、`$` を含む名前、`-` で始まる名前でも、そのファイルを数える（本文6.2節の `execFile` と `--`）
@@ -197,6 +228,10 @@ export async function countLines(dir: string, name: string): Promise<number> {
 
 ### 問題4 考えて答える
 
+**目的**: Web のセキュリティの守り方を、言葉で説明します。
+
+**作るもの**: predict.md の6つの答え
+
 [predict.md](predict.md) の6つの問いに答えてください。
 
 ---
@@ -204,6 +239,10 @@ export async function countLines(dir: string, name: string): Promise<number> {
 ## 応用
 
 ### 問題5 認可の漏れを直す
+
+**目的**: 作る・書き換える・消す API の、認可の漏れを見つけて直します。
+
+**作るもの**: 直した [owner-app.ts](owner-app.ts)。模範解答は、直すときに補助の関数を1個足しています。名前を見ると直し方のヒントになってしまうので、一覧は模範解答で見てください。関数を足さずに直してもかまいません。
 
 [owner-app.ts](owner-app.ts) の `createOwnerApp(initialTasks)` は、本文7節の `owner-check.ts` に、作る・書き換える・消す API を足したアプリです。このアプリには、認可の漏れがいくつかあります。テストを読んで見つけ、直してください（直す前は 4 個のテストが失敗します）。
 
@@ -251,6 +290,17 @@ if (task === undefined) return res.status(404).json({ detail: 'タスクがあ�
 ```
 
 ### 問題6 利用者の URL を安全に取りに行く
+
+**目的**: 利用者が書いた URL を、内側のアドレスに届かないように確かめてから取りに行きます（SSRF を防ぐ）。リダイレクトの先も、毎回確かめます。
+
+**作るもの**: [safe-fetch.ts](safe-fetch.ts)（`OutboundError`・`isBlocked` はひな形にある）に、次の2個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `check(url: URL, lookup: LookupFn): Promise<void>` | 関数 | 本文8.1節の `checkOutboundUrl` と同じ決まりで URL を確かめる（だめなら `OutboundError`）。最初の URL とリダイレクトの先の両方に使う | しない |
+| `safeFetch(input: string, options: SafeFetchOptions): Promise<{ url: string; status: number; body: string }>` | 関数 | 確かめてから取りに行き、`{ url, status, body }` を返す | する |
+
+「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
 
 [safe-fetch.ts](safe-fetch.ts) に、`safeFetch(input, options)` を書いてください。本文8.1節の `checkOutboundUrl` を広げ、確かめた URL を実際に取りに行きます。テストは、本物の DNS と fetch の代わりに、決めた答えを返す関数を渡します。`BlockList` と `isBlocked` は書いてあります。
 
@@ -319,6 +369,18 @@ for (let hops = 0; ; hops++) {
 ```
 
 ### 問題7 エラーを受け取るミドルウェア
+
+**目的**: エラーを受け取るミドルウェアを作ります。利用者には中身を見せず、ログには秘密を隠して書き、`errorId` で2つを結びます。
+
+**作るもの**: [error-handler.ts](error-handler.ts) に、次の3個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `redact(text: string): string` | 関数 | URL の中のパスワードと、`Bearer` の後のトークンを `***` にした文字を返す | する |
+| `clientErrorStatus(err: unknown): number \| undefined` | 関数 | 利用者に見せてよい 4xx のエラーなら、その状態コードを返す | しない |
+| `createErrorHandler(options: ErrorHandlerOptions)` | 関数 | エラーを problem+json にして返すミドルウェアを返す（5xx はログに書き、`errorId` を付ける） | する |
+
+「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
 
 [error-handler.ts](error-handler.ts) に、2つを書いてください。本文10.1節の `errors.ts` を広げたものです。
 
@@ -397,6 +459,22 @@ return (err: unknown, req: Request, res: Response, next: NextFunction) => {
 ## 発展
 
 ### 問題8 `npm audit --json` を読むコマンド
+
+**目的**: `npm audit --json` の結果を読み、決めた重さ以上の勧告があれば終了コード 1 にするコマンドを作ります。CI で毎回動かせます。
+
+**作るもの**: [audit-gate.ts](audit-gate.ts) に、次の7個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `SeveritySchema` | Zod のスキーマ | 重さ（`info`〜`critical`）のスキーマ | しない |
+| `Advisory` | Zod のスキーマ | 勧告の1つの形のスキーマ | しない |
+| `Report` | Zod のスキーマ | `npm audit --json` の結果の形のスキーマ | しない |
+| `rank(s: Severity)` | 関数 | 重さの順番（`info` が 0）を返す | しない |
+| `summarize(report: unknown): { counts: Counts; findings: Finding[] }` | 関数 | 数（`counts`）と、勧告の一覧（`findings`）を返す | する |
+| `exceeds(counts: Counts, level: Severity): boolean` | 関数 | `level` 以上の重さの勧告が1つでもあれば `true` | する |
+| `readStdin(): Promise<string>` | 関数 | 標準入力を最後まで読んで文字にする（コマンドとして動かすとき） | しない |
+
+「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
 
 [audit-gate.ts](audit-gate.ts) に、`npm audit --json` の結果を読んで、決めた重さ以上の勧告があれば終了コード 1 にするコマンドを作ってください（直す前は 5 個のテストが失敗します）。
 

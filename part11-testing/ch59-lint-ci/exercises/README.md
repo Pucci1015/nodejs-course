@@ -29,6 +29,10 @@
 
 ### 問題1 ESLint の指摘を、ルールを止めずに直す
 
+**目的**: ESLint の指摘を、ルールを止めずにコードを直して消します。
+
+**作るもの**: 直した [lint-me/lint-me.ts](lint-me/lint-me.ts)
+
 [lint-me/lint-me.ts](lint-me/lint-me.ts) には、ESLint の指摘が7個あります。まず、指摘を見てください。
 
 ```sh
@@ -102,6 +106,10 @@ export async function sendMember(member: Member): Promise<void> {
 
 ### 問題2 場所ごとに決まりを変える ESLint の設定
 
+**目的**: 場所ごとに決まりを変える ESLint の設定（flat config）を書きます。
+
+**作るもの**: [config-practice/eslint.config.js](config-practice/eslint.config.js) の設定
+
 [config-practice/](config-practice/) は、JavaScript の小さなプロジェクトです。[config-practice/eslint.config.js](config-practice/eslint.config.js) を、次の決まりになるように書いてください。lint される側のファイル（`src/`・`scripts/`・`generated/`）は書き換えません。
 
 | 決まり | |
@@ -152,6 +160,10 @@ export default defineConfig(
 ```
 
 ### 問題3 GitHub Actions のワークフロー
+
+**目的**: 押すたびに型・ESLint・テストを確かめる GitHub Actions のワークフローを書きます。
+
+**作るもの**: [ci.yml](ci.yml) のワークフロー
 
 [ci.yml](ci.yml) に、次のワークフローを書いてください。
 
@@ -206,6 +218,10 @@ jobs:
 
 ### 問題4 考えて答える
 
+**目的**: ESLint と CI の動きを、動かす前に予想します。
+
+**作るもの**: predict.md の答え
+
 [predict.md](predict.md) の問いに答えてください。終了コードは、`echo $?` で確かめられます。
 
 ---
@@ -213,6 +229,10 @@ jobs:
 ## 応用
 
 ### 問題5 `…ByTestId` を見つける ESLint のルール
+
+**目的**: `…ByTestId` で探している所を指摘する、自分の ESLint のルールを作ります。
+
+**作るもの**: [rules/prefer-role-query.ts](rules/prefer-role-query.ts) の `rule`（`meta` と `create`）
 
 第58章で、テストでは「役割と名前で探す（`getByRole`）」を使い、`data-testid` で探すのは最後の手段にしました。[rules/prefer-role-query.ts](rules/prefer-role-query.ts) に、`…ByTestId` で探している所を指摘するルールを書いてください。
 
@@ -273,6 +293,10 @@ create(context) {
 
 ### 問題6 PostgreSQL と E2E のジョブを足したワークフロー
 
+**目的**: 問題3のワークフローに、PostgreSQL を使うテストと E2E のジョブを足します。
+
+**作るもの**: [ci-full.yml](ci-full.yml) のワークフロー
+
 問題3の `ci.yml` の中身を [ci-full.yml](ci-full.yml) にコピーしてから、次のものを足してください。
 
 | 足すもの | 決まり |
@@ -322,6 +346,19 @@ $ node --test ci-full.test.ts
 ```
 
 ### 問題7 ESLint の結果を、GitHub の注釈に変える
+
+**目的**: ESLint の JSON の結果を、GitHub の注釈の行に変えるコマンドを作ります。CI の画面で、指摘がその行の横に出ます。
+
+**作るもの**: [annotate.ts](annotate.ts) に、次の4個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `toAnnotations(results: LintResult[], cwd: string): string[]` | 関数 | 指摘ごとに `::error file=…,line=…,col=…,title=…::文` の行を作り、配列で返す | する |
+| `escapeData(text: string): string` | 関数 | 注釈の本文の `%`・改行を `%25`・`%0D`・`%0A` にする | しない |
+| `escapeProperty(text: string): string` | 関数 | 注釈の属性（`file=` など）の値の `%`・改行・`:`・`,` を符号にする | しない |
+| `summarize(results: LintResult[]): { errors: number; warnings: number }` | 関数 | エラーと警告の数を返す | する |
+
+「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
 
 本文9節の「注釈の行」（`::error file=…,line=…,col=…,title=…::文`）を、ESLint の JSON の結果から作るコマンドを、[annotate.ts](annotate.ts) に書いてください。コマンドとして動かす部分（`import.meta.main` の所）と、JSON を確かめる Zod のスキーマは書いてあります。書くのは2つの関数です。
 
@@ -400,6 +437,10 @@ export function toAnnotations(results: LintResult[], cwd: string): string[] {
 ## 発展
 
 ### 問題8 「決まった時間だけ待つ」を見つけるルール
+
+**目的**: テストの中で決まった時間だけ待つ書き方を指摘する、ESLint のルールを作ります。
+
+**作るもの**: [rules/no-fixed-wait.ts](rules/no-fixed-wait.ts) の `rule`（`meta` と `create`）
 
 第58章 7節で、テストの中で決まった時間だけ待つ（`await new Promise((r) => setTimeout(r, 50))`）と、遅いマシンではときどき失敗し、速いマシンでは無駄に遅くなる、と学びました。[rules/no-fixed-wait.ts](rules/no-fixed-wait.ts) に、それを見つけるルールを書いてください。
 

@@ -31,6 +31,10 @@
 
 ### 問題1 あいさつする CLI を parseArgs で作る
 
+**目的**: `util.parseArgs` で引数を読み、使い方を間違えたら終了コード 2 で終わる CLI を作ります。CLI の基本の形です。
+
+**作るもの**: `greet-cli.mjs`（関数は作らず、上から順に書くプログラム）
+
 [greet-cli.mjs](greet-cli.mjs) を、次のように動く CLI にしてください。
 
 ```sh
@@ -125,6 +129,10 @@ if (parsed) {
 
 ### 問題2 標準入力を大文字にして出す CLI
 
+**目的**: 標準入力を最後まで読んでから変換して出す CLI を作ります。パイプの途中に入れて使えるようになります。
+
+**作るもの**: `upper.mjs`（関数は作らず、上から順に書くプログラム）
+
 [upper.mjs](upper.mjs) を、標準入力を読んで英字を大文字にして出す CLI にしてください。
 
 ```sh
@@ -206,6 +214,10 @@ if (values) {
 
 ### 問題3 Ctrl+C で止められるカウントダウン
 
+**目的**: `Ctrl+C`（SIGINT）を受け取ったら、途中で止めて終了コード 130 で終わる CLI を作ります。
+
+**作るもの**: `countdown.mjs`（関数は作らず、上から順に書くプログラム）
+
 [countdown.mjs](countdown.mjs) を、1回の間隔ごとに数を減らしながら表示し、最後に `発射！` と出す CLI にしてください。
 
 ```sh
@@ -279,6 +291,10 @@ if (!/^[1-9]\d*$/.test(arg)) {
 
 ### 問題4 リダイレクトとパイプの結果を予想する（調べる問題）
 
+**目的**: 標準出力・標準エラー出力・終了コードが、リダイレクトとパイプでどう分かれるかを予想して確かめます。
+
+**作るもの**: それぞれのコマンドの結果の予想と、確かめた結果
+
 [streams.mjs](streams.mjs) は、標準出力に `out 1`・`out 2`、標準エラー出力に `err 1` を出します。引数に `fail` を付けると、終了コード 1 で終わります。
 
 ```js
@@ -330,6 +346,16 @@ process.exitCode = process.argv[2] === 'fail' ? 1 : 0;
 ## 応用
 
 ### 問題5 サブコマンドのある CLI の引数を解析する
+
+**目的**: サブコマンド（`add`・`list` など）のある CLI の引数を解析する関数を作ります。成果物のメモの CLI の引数の読み方と同じ形です。
+
+**作るもの**: [parse-cli.mjs](parse-cli.mjs) に、次の3個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `isValidDate(s)` | 関数 | `YYYY-MM-DD` の形で、本当にある日付か（`2026-02-30` はだめ） | する |
+| `positiveInt(s, name)` | 関数 | 1以上の整数の文字列なら数にする。そうでなければ `UsageError` を投げる | する |
+| `parseCli(argv)` | 関数 | サブコマンドを決め、サブコマンドごとのオプションで解析したオブジェクトを返す | する |
 
 todo を管理する CLI の引数を解析する関数を、[parse-cli.mjs](parse-cli.mjs) に作ります。使い方が間違っていたら、ファイルにある `UsageError`（`exitCode` が 2）を投げます。4つの段階に分けてあり、5-1・5-2 の関数を 5-3 で使います。
 
@@ -485,6 +511,15 @@ export function parseCli(argv) {
 
 ### 問題6 「本当に消しますか？」と聞く関数
 
+**目的**: 消す前に「本当に消しますか？」と聞き、端末でないときは `--yes` を求める関数を作ります。成果物の `memo rm` で使います。
+
+**作るもの**: [confirm.mjs](confirm.mjs) に、次の2個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `parseAnswer(text, defaultAnswer = false)` | 関数 | 答えの文字を `true`（はい）・`false`（いいえ）・`null`（分からない）にする | する |
+| `confirm(message, { input = process.stdin, output = process.stderr, assumeYes = false, defaultAnswer = false, maxTries = 3 } = {})` | 関数 | 質問を表示して答えを待ち、はいなら `true` を返す | する |
+
 メモを消す前に確かめる関数を、[confirm.mjs](confirm.mjs) に作ります。5つの段階に分けてあります。
 
 **6-1 `parseAnswer(text, defaultAnswer = false)`**: 打たれた答えの文字を、`true`（はい）・`false`（いいえ）・`null`（分からない）にします。前後の空白を `trim()` で取り、`toLowerCase()` で小文字にしてから比べます。
@@ -595,6 +630,17 @@ export async function confirm(message, { input = process.stdin, output = process
 ```
 
 ### 問題7 設定を重ねて読み込む
+
+**目的**: 設定を「既定の値 < 設定ファイル < 環境変数 < 引数」の順に重ねて読み込む関数を作ります。成果物の `memo` の設定と、第5部の環境変数の設定で使う考え方です。
+
+**作るもの**: [load-config.mjs](load-config.mjs) に、次の4個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `expandHome(p, home)` | 関数 | `~` と `~/...` だけを、ホームフォルダに置き換える | する |
+| `configFilePath({ env = process.env, home = os.homedir() } = {}, warnings = [])` | 関数 | 設定ファイルの場所を決める（XDG の決まり） | する |
+| `readConfigFile(file, required)` | 関数 | 設定ファイルを読んでオブジェクトにする。必須でなく、ファイルが無ければ `null` | する |
+| `loadConfig({ flags = {}, env = process.env, home = os.homedir(), cwd = process.cwd() } = {})` | 関数 | 4つを重ねた設定を返す | する |
 
 成果物の `memo` コマンドの設定を読み込む関数を、[load-config.mjs](load-config.mjs) に作ります。4つの段階に分けてあります。`env`・`home`・`cwd` を引数で受け取るのは、テストで本物のホームフォルダや環境変数を使わないためです。ファイルにある `envValue(env, 名前)`（空の環境変数を `undefined` にする）は、そのまま使ってください。
 
@@ -747,6 +793,16 @@ export function loadConfig({ flags = {}, env = process.env, home = os.homedir(),
 
 ### 問題8 パイプの中で壊れる grep を直す
 
+**目的**: 端末では動くのに、パイプの途中（`| head` など）で壊れる CLI を直します。`process.exit()` と EPIPE の落とし穴を確かめます。
+
+**作るもの**: 直した `grep.mjs`（`buggy-grep.mjs` のコピーを直す）に、次の1つを書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `search(input, name)` | 関数 | 1つの入力（標準入力かファイル）を1行ずつ読んで、合う行を出す。標準入力とファイルの両方から呼ぶのでまとめる | しない（関数の中に書く） |
+
+「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
+
 [buggy-grep.mjs](buggy-grep.mjs) は、`grep` の小さな版です。端末で試すと、ちゃんと動いているように見えます。
 
 ```sh
@@ -862,6 +918,16 @@ process.exitCode = await main(process.argv.slice(2));
 ```
 
 ### 問題9 Ctrl+C で止めても壊れない書き出し
+
+**目的**: 書き出しの途中で `Ctrl+C` を押されても、出力のファイルが壊れないようにします（一時ファイルに書いて、最後に名前を変える）。
+
+**作るもの**: 直した [long-task.mjs](long-task.mjs) に、次の1つを書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `onSignal(signal, code)` | 関数 | SIGINT・SIGTERM を受け取ったときに呼ぶ。1回目は今の1件を終えてから止め、2回目はすぐに終わる | しない |
+
+「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
 
 [long-task.mjs](long-task.mjs) は、`--items` 件を1件ずつ時間をかけて（`--delay` ミリ秒）出力ファイルに書きます。
 

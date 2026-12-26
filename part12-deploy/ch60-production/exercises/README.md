@@ -29,6 +29,17 @@
 
 ### 問題1 本番で必須の設定を確かめる
 
+**目的**: 本番で必須の設定がそろっているかを、起動するときに確かめます。足りないものは、値を書かずに名前だけをまとめて知らせます。
+
+**作るもの**: [config.ts](config.ts)（`ConfigError` はひな形にある）に、次の2個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `Env` | Zod のスキーマ | 環境変数の形の Zod のスキーマ（`NODE_ENV`・`PORT` など。開発の既定の値も決める） | しない |
+| `loadConfig(env: Record<string, string \| undefined>): Config` | 関数 | 確かめた `Config` を返す（だめなら、間違った名前を集めた `ConfigError` を投げる） | する |
+
+「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
+
 [config.ts](config.ts) に、`loadConfig(env)` を書いてください。本文 2.2節の `config.ts` に、鍵の取り替え（6.2節）と、データベースのつなぎ先を足したものです。
 
 | 環境変数 | 決まり | 無いとき |
@@ -96,6 +107,16 @@ export function loadConfig(env: Record<string, string | undefined>): Config {
 
 ### 問題2 鍵を取り替えられる署名
 
+**目的**: 鍵を取り替えても、前の鍵で署名した値を読めるようにします。どの鍵で合ったかを返すので、古い鍵のものだけ署名し直せます。
+
+**作るもの**: [rotation.ts](rotation.ts) に、次の3個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `sign(value: string, keys: string[]): string` | 関数 | 1つ目の鍵で署名した `値.署名` を返す（鍵が無ければ投げる） | する |
+| `unsign(signed: string, keys: string[]): Verified \| undefined` | 関数 | どれかの鍵で合えば `{ value, keyIndex }`、合わなければ `undefined` | する |
+| `needsResign(signed: string, keys: string[]): boolean` | 関数 | 2つ目以降の鍵で合ったなら `true` | する |
+
 [rotation.ts](rotation.ts) に、3つの関数を書いてください。本文 6.2節の `rotate.ts` の `sign`・`unsign` を、どの鍵で合ったかが分かるようにしたものです。署名の部分は、用意してある `mac(値, 鍵)` で作ります。
 
 | 関数 | すること |
@@ -151,6 +172,17 @@ export function unsign(signed: string, keys: string[]): Verified | undefined {
 
 ### 問題3 プロキシの後ろで、客の IP アドレスを決める
 
+**目的**: プロキシの後ろで、`X-Forwarded-For` のうち信じてよい所から、客の IP アドレスを決めます。
+
+**作るもの**: [client-ip.ts](client-ip.ts) に、次の2個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `normalize(ip: string): string` | 関数 | `'::ffff:192.0.2.1'` を `'192.0.2.1'` にする | しない |
+| `clientIp(input: ClientIpInput): string` | 関数 | 信じるプロキシの数（`trustedHops`）だけ右からたどった IP アドレスを返す | する |
+
+「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
+
 [client-ip.ts](client-ip.ts) に、`clientIp({ remoteAddress, forwardedFor, trustedHops })` を書いてください。本文 7.1節で確かめた Express の `trust proxy`（数を渡したとき）と同じ答えを返します。
 
 1. `forwardedFor`（`X-Forwarded-For` の値）をカンマで分け、前後の空白を除き、空のものを捨てる
@@ -200,6 +232,10 @@ export function clientIp({ remoteAddress, forwardedFor, trustedHops }: ClientIpI
 
 ### 問題4 考えて答える
 
+**目的**: 本番の環境の考え方を、言葉で説明します。
+
+**作るもの**: predict.md の6つの答え
+
 [predict.md](predict.md) の6つの問いに答えてください。
 
 ---
@@ -207,6 +243,17 @@ export function clientIp({ remoteAddress, forwardedFor, trustedHops }: ClientIpI
 ## 応用
 
 ### 問題5 `/healthz` と `/readyz` のルーター
+
+**目的**: 「生きているか」（`/healthz`）と「頼みを受けられるか」（`/readyz`）を分けたルーターを作ります。
+
+**作るもの**: [health.ts](health.ts) に、次の2個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `withTimeout<T>(promise: Promise<T>, ms: number): Promise<T>` | 関数 | `ms` ミリ秒で終わらなければ失敗にする（どの確かめにも使う） | しない |
+| `createHealthRouter(options: HealthOptions): Router` | 関数 | `/healthz` と `/readyz`（止めている間・確かめが失敗したら 503）を持つ `Router` を返す | する |
+
+「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
 
 [health.ts](health.ts) に、`createHealthRouter({ checks, timeoutMs, isStopping })` を書いてください。Express の `Router` を返します。本文 8.1節の `health.ts` を、確かめるものを複数にできるようにしたものです。
 
@@ -257,6 +304,17 @@ router.get('/readyz', async (_req, res) => {
 `Promise.resolve().then(() => …)` は、`check` がその場で例外を投げたときも、失敗の Promise にするための書き方です。
 
 ### 問題6 落ちたら起動し直す見張り役
+
+**目的**: アプリが落ちたら、待つ時間を延ばしながら起動し直す見張り役を作ります。続けて落ちすぎたら、あきらめます。
+
+**作るもの**: [supervise.ts](supervise.ts)（型と `finish` はひな形にある）に、次の2個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `supervise(options: SuperviseOptions): Supervisor` | 関数 | `stop()` を持つ `Supervisor` を返す | する |
+| `start()` | 関数 | `supervise` の中で、子プロセスを起動し、終わったら待ってから起動し直す（あきらめるかも決める） | しない（関数の中に書く） |
+
+「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
 
 [supervise.ts](supervise.ts) に、`supervise(options)` を書いてください。本文 4.2節の `supervise.ts` を関数にして、2つの決まりを足したものです。子は `spawn(process.execPath, [script], { env, stdio: 'ignore' })` で起動します。
 
@@ -342,6 +400,16 @@ const done = new Promise<SuperviseResult>((resolve) => {
 
 ### 問題7 本番の Cookie の設定と、名前の頭の決まり
 
+**目的**: 本番の Cookie の設定と、名前の頭（`__Host-`・`__Secure-`）の決まりを、関数にして確かめます。
+
+**作るもの**: [cookie-rules.ts](cookie-rules.ts) に、次の3個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `sessionCookie(env: 'development' \| 'test' \| 'production'): { name: string; options: CookieOptions }` | 関数 | 環境ごとのセッションの Cookie の名前と属性を返す | する |
+| `cookieProblems(name: string, options: CookieOptions): string[]` | 関数 | 名前の頭の決まりに合わない所の文の配列を返す | する |
+| `hstsHeader(env: 'development' \| 'test' \| 'production', maxAgeDays: number): string \| undefined` | 関数 | 本番なら `Strict-Transport-Security` の値を、そうでなければ `undefined` を返す | する |
+
 [cookie-rules.ts](cookie-rules.ts) に、3つの関数を書いてください（本文 7.3節、第4部 第22章 2.2節）。
 
 | 関数 | すること |
@@ -407,6 +475,17 @@ export function cookieProblems(name: string, options: CookieOptions): string[] {
 ## 発展
 
 ### 問題8 `.env.example` と見比べるコマンド
+
+**目的**: `.env.example` と、今の設定（環境変数か `.env`）を見比べ、付け忘れと書き間違いを見つけるコマンドを作ります。
+
+**作るもの**: [check-env.ts](check-env.ts) に、次の2個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `readEnvFile(file: string): Promise<Record<string, string> \| undefined>` | 関数 | ファイルを読んで `parseEnv` する（読めなければ理由を標準エラー出力に書いて `undefined`）。`.env.example` と `.env` の両方に使う | しない |
+| `main(argv: string[], env: NodeJS.ProcessEnv): Promise<number>` | 関数 | 終了コード（0: 足りている、1: 足りない、2: 使い方の間違い）を返す | する |
+
+「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
 
 [check-env.ts](check-env.ts) の `main(argv, env)` を書いて、次のコマンドを作ってください。設定の付け忘れと書き間違いを、デプロイの前に見つけるためのものです。
 

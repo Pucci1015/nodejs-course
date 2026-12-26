@@ -28,6 +28,15 @@
 
 ### 問題1 Cookie ヘッダから1つの値を取り出す、`Set-Cookie` の値を作る
 
+**目的**: `Cookie` ヘッダから1つの値を取り出し、`Set-Cookie` の値を作ります。セッションの部品の最初の2つです。
+
+**作るもの**: [cookie-value.mjs](cookie-value.mjs) に、次の2個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `getCookie(header, name)` | 関数 | `Cookie` ヘッダから、`name` の値を返す（無ければ `null`） | する |
+| `cookieLine(name, value, maxAge)` | 関数 | 決まった属性を付けた `Set-Cookie` の値を作る | する |
+
 [cookie-value.mjs](cookie-value.mjs) に、2つの関数を作ってください（本文2・3節）。
 
 - **`getCookie(header, name)`**: `Cookie` ヘッダの値（`'a=1; theme=dark'`）から、`name` の値を取り出す
@@ -94,6 +103,15 @@ export function cookieLine(name, value, maxAge) {
 
 ### 問題2 次の1回だけの知らせ（flash）を入れる・取り出す
 
+**目的**: 次の1回だけ見せる知らせ（flash。「保存しました」など）を、セッションに入れる・取り出す関数を作ります。
+
+**作るもの**: [flash.mjs](flash.mjs) に、次の2個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `addFlash(session, message)` | 関数 | セッションの知らせの配列に、1つ足す | する |
+| `takeFlash(session)` | 関数 | 知らせの配列を取り出し、セッションからは消す | する |
+
 本文7節の flash を、いくつでも入れられる形にします。セッションの中身（ふつうのオブジェクト）を受け取る2つの関数を、[flash.mjs](flash.mjs) に作ってください。
 
 - **`addFlash(session, message)`**: `session.flash` という配列の後ろに `message` を足す。配列がまだ無ければ作る
@@ -139,6 +157,16 @@ export function takeFlash(session) {
 ```
 
 ### 問題3 CSRF トークンを作る・持つ・確かめる
+
+**目的**: CSRF トークンを作り、セッションに持ち、フォームで送られたものと比べる部品を作ります。別のサイトから勝手にフォームを送られるのを防ぎます。
+
+**作るもの**: [csrf.mjs](csrf.mjs) に、次の3個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `newToken()` | 関数 | 32 バイトの乱数から、43 文字のトークンを作る | する |
+| `ensureCsrf(session)` | 関数 | セッションにトークンが無ければ作って入れ、そのトークンを返す | する |
+| `checkCsrf(session, sent)` | 関数 | 送られたトークンが、セッションのものと同じかを（`timingSafeEqual` で）比べる | する |
 
 本文8節の CSRF トークンの部品を、[csrf.mjs](csrf.mjs) に作ってください。
 
@@ -200,6 +228,10 @@ export function checkCsrf(session, sent) {
 
 ### 問題4 Cookie と乱数の結果を予想する（調べる問題）
 
+**目的**: Cookie と乱数の式の結果を、実行する前に予想します。
+
+**作るもの**: 14個の式の予想と、外れたものの理由
+
 [predict-cookie.mjs](predict-cookie.mjs) に 14 個の式があります。[../samples/cookie-basic.mjs](../samples/cookie-basic.mjs) を読んでから、**実行する前に**結果を予想して書き出し、`node predict-cookie.mjs` で確かめてください。
 
 特に、次の3つは理由を説明してください。
@@ -217,6 +249,16 @@ export function checkCsrf(session, sent) {
 ## 応用
 
 ### 問題5 Cookie を決まりどおりに読む・書く
+
+**目的**: Cookie を決まり（名前に使える文字・`SameSite=None` には `Secure` など）どおりに読む・書く・消す関数にします。
+
+**作るもの**: [cookie.mjs](cookie.mjs) に、次の3個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `parseCookies(header = '')` | 関数 | `Cookie` ヘッダを、名前と値のオブジェクトにする | する |
+| `serializeCookie(name, value, { maxAge, expires, domain, path = '/', httpOnly = true, secure = false, sameSite = 'Lax' } = {})` | 関数 | `Set-Cookie` の値を作る（決まりに合わなければ `TypeError`） | する |
+| `clearCookie(name, { path = '/', domain, secure = false, sameSite = 'Lax' } = {})` | 関数 | Cookie を消すための `Set-Cookie` の値を作る | する |
 
 [cookie.mjs](cookie.mjs) の3つの関数を、次の決まりどおりにしてください。
 
@@ -314,6 +356,21 @@ export function serializeCookie(name, value, { maxAge, expires, domain, path = '
 
 ### 問題6 署名付きの値と、鍵の取り替え
 
+**目的**: HMAC で、書き換えられたら分かる値を作り、鍵を取り替えても前の鍵の値を読めるようにします。署名付きの Cookie の仕組みです。
+
+**作るもの**: [signed.mjs](signed.mjs) に、次の6個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `checkSecret(secret)` | 関数 | 鍵が 32 文字以上の文字列かを確かめ、違えば `TypeError` を投げる | しない |
+| `mac(value, secret)` | 関数 | 値の HMAC（SHA-256）を base64url で返す。`sign` と `unsign` の両方で使う | しない |
+| `sign(value, secrets)` | 関数 | 値の後ろに `.` と署名を付ける（鍵の配列なら最初の鍵で） | する |
+| `unsign(signed, secrets)` | 関数 | 署名を確かめ、正しければ元の値を、だめなら `null` を返す（鍵の配列ならどれかで合えばよい） | する |
+| `signJson(data, secrets, { now = Date.now } = {})` | 関数 | データと時刻（`iat`）を JSON にして署名する | する |
+| `unsignJson(token, secrets, { maxAgeMs, now = Date.now } = {})` | 関数 | 署名と期限を確かめ、正しければデータを、だめなら `null` を返す | する |
+
+「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
+
 [signed.mjs](signed.mjs) の4つの関数を作ってください（本文5節）。
 
 **`sign(value, secrets)`**: `値.署名` を返す。署名は HMAC-SHA256 を base64url にしたもの。`secrets` は鍵の文字列か、鍵の配列（**最初の鍵**で署名する）。
@@ -397,6 +454,16 @@ export function unsign(signed, secrets) {
 ## 発展
 
 ### 問題7 セッションの保存場所と `withSession`
+
+**目的**: セッションの保存場所と、ハンドラを包んで `req.session` を使えるようにする `withSession` を作ります。第4部の成果物の掲示板のログインで使います。
+
+**作るもの**: [session.mjs](session.mjs) に、次の3個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `newSessionId()` | 関数 | 32 バイトの乱数から、43 文字のセッション ID を作る | する |
+| `class SessionStore` | クラス | セッションの中身と期限を持つ保存場所（`create`・`get`・`set`・`destroy` などのメソッドは問題の表のとおり） | する |
+| `withSession(handler, store, { cookieName = 'sid', secure = false } = {})` | 関数 | ハンドラを包み、Cookie からセッションを読み、終わったら保存する | する |
 
 [session.mjs](session.mjs) に、セッションの仕組みを作ってください。Cookie の関数は、問題5の自分の解答か `../solutions/cookie.mjs` を `import` し直して使ってください（問題のファイルは、いまはサンプルの簡単な版を読んでいます）。
 
@@ -487,6 +554,10 @@ export function withSession(handler, store, { cookieName = 'sid', secure = false
 `store.ttlMs` を読めるように、`SessionStore` に `get ttlMs() { return this.#ttlMs; }` を足します（ひな形のように `this.ttlMs` に入れてあるなら、そのままで読めます）。
 
 ### 問題8 ログインのあるサイトの、セッションのバグを直す
+
+**目的**: ログイン・ログアウトのあるサイトの、セッションのバグを確認スクリプトの `[NG]` を手がかりに見つけて直します。
+
+**作るもの**: 直した [buggy-login.mjs](buggy-login.mjs)。模範解答は、直すときに補助の関数を5個足しています。名前を見ると直し方のヒントになってしまうので、一覧は模範解答で見てください。関数を足さずに直してもかまいません。
 
 [buggy-login.mjs](buggy-login.mjs) は、ログイン・ログアウトのあるサイトです。確認スクリプトを動かすと、22 個のうち 14 個が失敗します。
 

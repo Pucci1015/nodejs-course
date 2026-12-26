@@ -29,6 +29,18 @@
 
 ### 問題1 得点と履歴（更新関数）
 
+**目的**: 更新関数（`setScore((s) => s + n)`）で、同じ描画の中で何回呼んでも正しく足される state を書きます。
+
+**作るもの**: [Score.tsx](Score.tsx) に、次の3個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `Score(): ReactNode` | コンポーネント | 得点と、足した履歴を出す部品 | する |
+| `add(n: number)` | 関数 | `Score` の中で、得点に `n` を足し、履歴に新しい配列で足す。どのボタンも使うのでまとめる | しない（関数の中に書く） |
+| `addOne()` | 関数 | `Score` の中で、`add(1)` を呼ぶ（「+1」のボタン用） | しない（関数の中に書く） |
+
+「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
+
 [Score.tsx](Score.tsx) の `Score()` を書いてください（本文2節）。
 
 - `<h2>得点: 0</h2>` と、「+1」「+3」「0に戻す」の3つのボタン、押した履歴の `<ol>` を出します。
@@ -85,6 +97,14 @@ export function Score(): ReactNode {
 
 ### 問題2 タブの題名を変えるフック
 
+**目的**: `useEffect` と後片付けで、タブの題名を変えて、部品が消えたら元に戻すカスタムフックを作ります。
+
+**作るもの**: [useDocumentTitle.ts](useDocumentTitle.ts) に、次の1つを書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `useDocumentTitle(title: string): void` | 関数 | `document.title` を `title` にし、消えたら元の題名に戻す | する |
+
 [useDocumentTitle.ts](useDocumentTitle.ts) の `useDocumentTitle(title)` を書いてください（本文3節・7節）。
 
 - 描いた後、`document.title` を `title` にします。`title` が変わったら、題名も変えます。
@@ -133,6 +153,17 @@ export function useDocumentTitle(title: string): void {
 ```
 
 ### 問題3 配列を変えずに新しい配列を作る
+
+**目的**: state の配列を変えずに、新しい配列を作る書き方を練習します。React の state は、この形で書き換えます。
+
+**作るもの**: [updates.ts](updates.ts) に、次の4個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `toggle(tasks: readonly Task[], id: number): Task[]` | 関数 | `id` のタスクの `done` を逆にした新しい配列を返す | する |
+| `rename(tasks: readonly Task[], id: number, title: string): Task[]` | 関数 | `id` のタスクの題名を変えた新しい配列を返す | する |
+| `remove(tasks: readonly Task[], id: number): Task[]` | 関数 | `id` のタスクを除いた新しい配列を返す | する |
+| `moveUp(tasks: readonly Task[], id: number): Task[]` | 関数 | `id` のタスクを1つ上と入れ替えた新しい配列を返す（先頭なら同じ並びの新しい配列） | する |
 
 [updates.ts](updates.ts) の4つの関数を書いてください（本文2.4節）。どれも、**元の配列とオブジェクトを変えずに**、新しい配列を返します（テストは、元の配列を `Object.freeze` で凍らせて渡すので、書き換えると例外になります）。
 
@@ -192,6 +223,10 @@ export function moveUp(tasks: readonly Task[], id: number): Task[] {
 
 ### 問題4 予想して確かめる（調べる問題）
 
+**目的**: 描画・state・`useEffect` の動きを、動かす前に予想します。
+
+**作るもの**: predict.md の6つの予想と、確かめた結果
+
 [predict.md](predict.md) の6つの問いについて、**先に予想を書いてから**、本文の `app` で確かめてください。テストはありません。答えと説明は [../solutions/README.md](../solutions/README.md) にあります。
 
 ---
@@ -199,6 +234,14 @@ export function moveUp(tasks: readonly Task[], id: number): Task[] {
 ## 応用
 
 ### 問題5 ストップウォッチ
+
+**目的**: `useEffect` で `setInterval` を始め、後片付けで止めるストップウォッチを作ります。
+
+**作るもの**: [Stopwatch.tsx](Stopwatch.tsx) に、次の1つを書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `Stopwatch(): ReactNode` | コンポーネント | 経った時間と、開始・停止・リセットのボタン | する |
 
 [Stopwatch.tsx](Stopwatch.tsx) の `Stopwatch()` を書いてください（本文3節）。
 
@@ -257,6 +300,17 @@ export function Stopwatch(): ReactNode {
 
 ### 問題6 localStorage に保存される state
 
+**目的**: `useState` と同じ形で使えて、値がブラウザに保存されるカスタムフックを作ります。
+
+**作るもの**: [useLocalStorage.ts](useLocalStorage.ts) に、次の2個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `read<T>(key: string, initial: T): T` | 関数 | `localStorage` から読んで JSON を戻す（無い・壊れているなら `initial`）。最初の値を作るときに使う | しない |
+| `useLocalStorage<T>(key: string, initial: T): [T, (next: T \| ((prev: T) => T)) => void]` | 関数 | `[値, 変える関数]` を返し、変えた値を `localStorage` に書く | する |
+
+「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
+
 [useLocalStorage.ts](useLocalStorage.ts) の `useLocalStorage(key, initial)` を書いてください（本文7節）。`useState` と同じ形の `[値, 変える関数]` を返し、値をブラウザの `localStorage`（第39章）に JSON で保存するフックです。
 
 - 最初の値は、`localStorage.getItem(key)` を `JSON.parse` したものです。保存された値が無いときや、JSON として読めないときは `initial` です。
@@ -312,6 +366,16 @@ export function useLocalStorage<T>(key: string, initial: T): [T, (next: T | ((pr
 `JSON.parse` の戻り値は `any` なので、ここだけは `as T` で「この形のはず」と書きます（自分で書いた値を自分で読むので、Zod で確かめるほどではない、という判断です）。
 
 ### 問題7 `useReducer` でタスクと絞り込み
+
+**目的**: 状態の変え方を `reducer` 1か所にまとめます。どの action で何が変わるかを、部品と別に確かめられます。
+
+**作るもの**: [TaskApp.tsx](TaskApp.tsx) に、次の3個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `initialState` | 定数 | 最初の state（`{ tasks, filter }`） | する |
+| `reducer(state: State, action: Action): State` | 関数 | 今の state と action から、新しい state を返す | する |
+| `TaskApp(): ReactNode` | コンポーネント | `useReducer` で動く、追加・完了・絞り込みのできる一覧 | する |
 
 [TaskApp.tsx](TaskApp.tsx) の `initialState`・`reducer`・`TaskApp` を書いてください（本文8節）。state は `{ tasks, filter }` で、action の型はファイルにあります。
 
@@ -395,6 +459,18 @@ export function TaskApp(): ReactNode {
 ## 発展
 
 ### 問題8 少し待ってから絞り込む検索欄
+
+**目的**: 打つたびではなく、少し待ってから絞り込む検索欄を作ります。`/` キーで検索欄に移れるようにもします。
+
+**作るもの**: [TaskSearch.tsx](TaskSearch.tsx) に、次の3個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `useDebounce<T>(value: T, ms: number): T` | 関数 | `value` が `ms` の間変わらなかったら、その値を返す | する |
+| `TaskSearch({ tasks }: { tasks: Task[] }): ReactNode` | コンポーネント | 検索欄と、絞り込んだ一覧 | する |
+| `onKeyDown(e: KeyboardEvent)` | 関数 | `TaskSearch` の `useEffect` の中で、入力欄の外で `/` が押されたら検索欄にフォーカスする | しない（関数の中に書く） |
+
+「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
 
 [TaskSearch.tsx](TaskSearch.tsx) の `useDebounce(value, ms)` と `TaskSearch({ tasks })` を書いてください（本文3・5・7節）。
 

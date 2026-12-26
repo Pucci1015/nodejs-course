@@ -59,6 +59,10 @@ $ npx vitest run                                               # 書く前は 34
 
 ### 0.2 書く所
 
+**目的**: Next.js 版の、1つのタスクのページと、作る・消す Server Action を書きます。サーバでデータを読んでページを作ることと、フォームの送信を Server Action で受けることを、1つのアプリでつなげるのが目的です。
+
+**作るもの**: 下の表の4個です。①-1 の `loadTask` は `export` しない補助の関数、①-2 の `TaskPage` は `export default` するコンポーネント、②③は `export` する Server Action です。どれも、ひな形のファイルに名前・引数・`export` がもう書いてあり、中身だけを書きます。新しい関数やファイルを足す必要はありません。
+
 | | ファイル | 関数 | すること | 仕様とヒント | 確かめるテスト |
 | --- | --- | --- | --- | --- | --- |
 | ①-1 | `app/tasks/[id]/page.tsx` | `loadTask(params)` | `await params` で id を取り、数字でなければ `notFound()`。`getTask(Number(id))` が `null` でも `notFound()`。あればタスクを返す | 2.4節の「無いタスク」の行、段階4 | 下の①-2と一緒に |

@@ -35,6 +35,17 @@
 
 ### 問題1 値を `?` で渡して探す
 
+**目的**: 値を `?` か `$名前` で渡して探す関数を書きます。SQL の文字に値を書き込まないことが、SQL インジェクションを防ぐいちばんの方法です。
+
+**作るもの**: [find-tasks.mjs](find-tasks.mjs) に、次の4個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `findByStatus(db, status)` | 関数 | その状態のタスクの題名の配列を返す | する |
+| `searchTitle(db, word)` | 関数 | 題名に `word` を含むタスクを返す | する |
+| `dueBetween(db, from, to)` | 関数 | 締め切りが `from`〜`to` のタスクを返す | する |
+| `overdue(db, { date, limit })` | 関数 | `date` より前が締め切りの、終わっていないタスクの題名を返す | する |
+
 [find-tasks.mjs](find-tasks.mjs) に、タスクを探す関数を4つ書いてください（本文1.1節）。どの関数も、値を `?` か `$名前` で渡します。SQL の文字列に `${…}` で値を書き込むと、テストの最後の1つが失敗します。
 
 | 関数 | 返すもの |
@@ -87,6 +98,15 @@ export function overdue(db, { date, limit }) {
 
 ### 問題2 並べ方を許可リストで選ぶ
 
+**目的**: `?sort=-dueDate` のような指定を、決めた表（許可リスト）から選んで `ORDER BY` にします。列の名前は `?` で渡せないので、この方法で守ります。
+
+**作るもの**: [order-by.mjs](order-by.mjs) に、次の2個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `orderByClause(sort = 'id')` | 関数 | `ORDER BY` の後ろに書く文字を返す（知らない項目なら `RangeError`） | する |
+| `listIds(db, sort)` | 関数 | その並べ方で、タスクの id の配列を返す | する |
+
 一覧の API の `?sort=-dueDate` のような指定を、`ORDER BY` の後ろに書く文字列に直す関数 `orderByClause(sort)` と、それを使う `listIds(db, sort)` を、[order-by.mjs](order-by.mjs) に書いてください（本文1.2節）。
 
 | `sort` | 戻り値 |
@@ -132,6 +152,10 @@ export function orderByClause(sort = 'id') {
 
 ### 問題3 マイグレーションを足す
 
+**目的**: マイグレーション（表の形を変える手順）を、後ろに足します。前の手順は書き換えない、という決まりを確かめます。
+
+**作るもの**: `add-migration.mjs` の `MIGRATIONS` の後ろに足す2つの手順（関数は作らない）
+
 [add-migration.mjs](add-migration.mjs) には、本文5節の `MIGRATIONS`（手順 1〜3）と `migrate` が入っています。後ろに、手順を2つ足してください（本文5節）。1〜3 と `migrate` は書き換えません。
 
 | 手順 | すること |
@@ -167,6 +191,10 @@ export const MIGRATIONS = [
 ```
 
 ### 問題4 安全な書き方を見分ける（調べる問題）
+
+**目的**: データの層のコードが安全か危ないかを見分け、危ないものの直し方を考えます。
+
+**作るもの**: (A)〜(F) の答え（安全か危ないか、何が起きるか、直し方）
 
 次の (A)〜(F) は、どれも Web アプリのデータの層に書かれていたコードです。`req.query.word`・`req.query.sort`・`req.body` は、利用者が送ってきた値です。それぞれ「安全」か「危ない」かを答え、危ないものは、何が起きるかと、どう直すかを書いてください（本文1・2・4節）。
 
@@ -218,6 +246,14 @@ await withTransaction(db, async () => {
 
 ### 問題5 リポジトリにメソッドを足す
 
+**目的**: 本文3節のリポジトリに、メソッドを3つ足します。データの層を「決まったメソッドを持つオブジェクト」にしておくと、第32・33章で中身を取り替えられます。
+
+**作るもの**: [task-repo.mjs](task-repo.mjs) に、次の1つを書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `createSqliteTaskRepo(db)` | 関数 | 3つのメソッドを足したリポジトリのオブジェクトを返す（メソッドは問題の表のとおり） | する |
+
 [task-repo.mjs](task-repo.mjs) は、本文3節のリポジトリです。ここに、メソッドを3つ足してください（本文2・3節）。どのメソッドも、タスクの形（`dueDate` などキャメルケース。本文の `toTask`）で返します。
 
 | メソッド | 返すもの |
@@ -267,6 +303,15 @@ async listPage({ limit, after = 0 }) {
 ```
 
 ### 問題6 何件もまとめて「全部か、何もしないか」
+
+**目的**: 何件もの変更を、1つのトランザクションで「全部か、何もしないか」にします。
+
+**作るもの**: [bulk-tasks.mjs](bulk-tasks.mjs) に、次の2個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `importTasks(db, titles, now)` | 関数 | 題名の配列から全部のタスクを作り、id の配列を返す（1件でも失敗したら全部取り消す） | する |
+| `completeMany(db, ids, now)` | 関数 | 全部のタスクを終わらせ、件数を返す（1件でも無い・終わっていれば全部取り消す） | する |
 
 [bulk-tasks.mjs](bulk-tasks.mjs) に、2つの関数を書いてください。どちらも、本文4節の `withTransaction` を使います。
 
@@ -325,6 +370,14 @@ export function completeMany(db, ids, now) {
 ```
 
 ### 問題7 制約のエラーを、分かる文にする
+
+**目的**: データベースの制約のエラーを、どの制約で断られたかで分かる文とステータスにします。
+
+**作るもの**: [db-problem.mjs](db-problem.mjs)（`sqlite-errors.mjs` は完成しているので変えない）に、次の1つを書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `toProblem(err)` | 関数 | 制約のエラーなら `{ status, detail }` を、そうでなければ `null` を返す | する |
 
 本文7節のサーバは、データベースのエラーを「ほかのデータとぶつかりました」のような、おおまかな文で返しました。[db-problem.mjs](db-problem.mjs) の `toProblem(err)` を、どの制約で断られたかで文を変えるように書いてください（本文6節）。
 
@@ -389,6 +442,20 @@ export function toProblem(err) {
 ## 発展
 
 ### 問題8 ETag と If-Match で守るタスクの API
+
+**目的**: `ETag` と `If-Match` で上書きの事故を防ぐタスクの API を、SQLite のリポジトリの上に作ります。第5部 第25章の決まりを、データベースと組み合わせる問題です。
+
+**作るもの**: [task-app.mjs](task-app.mjs) に、次の5個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `createTaskApp(db)` | 関数 | 4つのルートを足した Express の `app` を返す | する |
+| `mustMatch(req, current)` | 関数 | `If-Match: "3"` から 3 を取り出し、今のタスクの `version` と比べる。無ければ 428、形が違えば 400、違えば 412 の `HttpError` | しない（関数の中に書く） |
+| `mustBeString(value, name, { nullable = false } = {})` | 関数 | ボディの値が文字列か（`nullable` なら `null` も）を確かめ、違えば 422 の `HttpError` | しない（関数の中に書く） |
+| `mustGet(idText)` | 関数 | id のタスクを返す。無ければ 404 の `HttpError` | しない（関数の中に書く） |
+| `etag(task)` | 関数 | `createTaskApp` の中で、タスクの `ETag` の値（`"3"` の形）を返す | しない（関数の中に書く） |
+
+「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
 
 [task-app.mjs](task-app.mjs) の `createTaskApp(db)` に、ルートを4つ足してください（本文6・7節、第5部 第25章）。本文の `server.mjs` は、ボディの `version` で上書きの事故を防ぎました。この問題では、第25章と同じく、`ETag` と `If-Match` のヘッダで防ぎます。ETag は、タスクの `version` を `"` で囲んだもの（version が 3 なら `"3"`）にします。
 
@@ -464,6 +531,10 @@ app.patch('/api/tasks/:id', async (req, res) => {
 ```
 
 ### 問題9 リポジトリのバグを直す
+
+**目的**: リポジトリの5か所のバグを、仕様と照らし合わせて見つけて直します。
+
+**作るもの**: 直した [buggy-repo.mjs](buggy-repo.mjs)（`createBuggyRepo` の中を直す。関数は増やさない）
 
 [buggy-repo.mjs](buggy-repo.mjs) の `createBuggyRepo(db)` には、合わせて 5 か所のバグがあります。次の仕様に合わせて直してください（本文1〜4節）。
 

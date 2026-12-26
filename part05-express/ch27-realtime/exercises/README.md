@@ -29,6 +29,15 @@
 
 ### 問題1 SSE で送る文字列を作る `toSse`・`ping`
 
+**目的**: SSE（サーバから送り続ける形）で1つのイベントを送るときの文字を作ります。問題5・6で、SSE の部品に育てます。
+
+**作るもの**: [sse-text.mjs](sse-text.mjs) に、次の2個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `toSse({ event, data, id })` | 関数 | `event:`・`id:`・`data:` の行と、最後の空行を持つ文字を返す | する |
+| `ping()` | 関数 | 接続を保つためのコメントの行（`': ping\n\n'`）を返す | する |
+
 SSE で1つのイベントを送るときの文字列を作る関数を、[sse-text.mjs](sse-text.mjs) に作ってください（本文3.1節）。
 
 ```js
@@ -81,6 +90,14 @@ export function ping() {
 ```
 
 ### 問題2 待っている人の一覧 `createWaiters`
+
+**目的**: ロングポーリングで「新しいものが来たら、待っている全員を起こす」ための一覧を作ります。
+
+**作るもの**: [waiters.mjs](waiters.mjs) に、次の1つを書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `createWaiters()` | 関数 | 待つ人を足す（外す関数を返す）・全員を起こす・人数を数えるメソッドを持つオブジェクトを返す | する |
 
 ロングポーリングで「新しいものが来たら、待っている全員を起こす」ための一覧を、[waiters.mjs](waiters.mjs) の `createWaiters()` に作ってください（本文2.2節）。
 
@@ -146,6 +163,15 @@ export function createWaiters() {
 
 ### 問題3 WebSocket で届いたものを確かめる `isAllowedOrigin`・`parseChatMessage`
 
+**目的**: WebSocket で、つないできた相手のオリジンと、届いたメッセージを確かめる関数を作ります。外から来るものは必ず確かめる、の WebSocket の版です。
+
+**作るもの**: [chat-message.mjs](chat-message.mjs) に、次の2個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `isAllowedOrigin(origin, allowed)` | 関数 | `origin` が許可の一覧にちょうどあるかを返す | する |
+| `parseChatMessage(raw)` | 関数 | 届いた文字を確かめ、`{ ok: true, … }` か `{ ok: false, error }` を返す | する |
+
 [chat-message.mjs](chat-message.mjs) に、2つの関数を作ってください（本文4.4・4.5節）。
 
 - **`isAllowedOrigin(origin, allowed)`**: `origin` が、配列 `allowed` のどれかと**完全に同じ**なら `true`。`undefined` や、似ているだけのもの（大文字にしたもの、後ろに何か付いたもの）は `false`
@@ -206,6 +232,10 @@ export function parseChatMessage(raw) {
 
 ### 問題4 どの方法を選ぶか（調べる問題）
 
+**目的**: 場面ごとに、ポーリング・ロングポーリング・SSE・WebSocket・リアルタイムにしない、のどれを選ぶかを考えます。
+
+**作るもの**: 場面ごとの選んだ方法と、その理由
+
 次のそれぞれで、ポーリング・ロングポーリング・SSE・WebSocket・「リアルタイムにしない（ページを読み直したときに新しくなればよい）」のどれを選びますか。理由も書いてください。答えは1つとは限りません。
 
 1. タスク管理アプリで、ほかの人がタスクを足したら、一覧に出るようにしたい（数秒遅れてもよい）
@@ -225,6 +255,18 @@ export function parseChatMessage(raw) {
 ## 応用
 
 ### 問題5 SSE のイベントを書く・読む
+
+**目的**: SSE のイベントを、仕様どおりに書く関数と読む関数を作ります。読む側は、途中で切れて届いた文字も正しく組み立てます。
+
+**作るもの**: [sse-format.mjs](sse-format.mjs) に、次の3個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `formatEvent({ data, event, id, retry, comment } = {})` | 関数 | 1つのイベントの文字を作る（改行を入れてはいけない項目に改行があれば `TypeError`） | する |
+| `createEventStreamParser(onEvent, { onRetry } = {})` | 関数 | 届いた文字を少しずつ渡すと、イベントがそろうたびに `onEvent` を呼ぶ読み手を返す | する |
+| `line(l)` | 関数 | `createEventStreamParser` の中で、1行を読んで、今のイベントに足す（空行ならイベントを送る、`:` で始まればコメント） | しない（関数の中に書く） |
+
+「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
 
 [sse-format.mjs](sse-format.mjs) の3つの関数を、SSE の仕様（HTML Living Standard の「Server-sent events」）どおりにしてください。
 
@@ -357,6 +399,15 @@ export function createEventStreamParser(onEvent, { onRetry } = {}) {
 
 ### 問題6 イベントを配るハブと、SSE のルート
 
+**目的**: イベントを全員に配るハブと、SSE で客に送り続けるルートを作ります。成果物で、タスクが変わったことを画面に知らせるのに使います。
+
+**作るもの**: [event-hub.mjs](event-hub.mjs) に、次の2個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `createEventHub({ bufferSize = 100 } = {})` | 関数 | 配る・聞く（外す関数を返す）・最近のイベントを覚えるメソッドを持つハブを返す | する |
+| `sseRoute(hub, { heartbeatMs = 15_000, retryMs = 3_000 } = {})` | 関数 | ハブのイベントを SSE で送り続けるルートのハンドラを返す（`Last-Event-ID` と心拍に対応） | する |
+
 [event-hub.mjs](event-hub.mjs) の `createEventHub({ bufferSize })` と `sseRoute(hub, { heartbeatMs, retryMs })` を完成させてください。成果物では、タスクが作られたり変わったりしたときに、これで画面に知らせます。
 
 **`createEventHub`**
@@ -452,6 +503,19 @@ export function sseRoute(hub, { heartbeatMs = 15_000, retryMs = 3_000 } = {}) {
 ## 発展
 
 ### 問題7 WebSocket のハンドシェイクとフレーム
+
+**目的**: WebSocket のハンドシェイクとフレームを、RFC 6455 どおりに自分で書きます。ws ライブラリの設定（`maxPayload` など）の意味が分かります。
+
+**作るもの**: [ws-protocol.mjs](ws-protocol.mjs) に、次の4個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `hasToken(value, token)` | 関数 | `'keep-alive, Upgrade'` のようなカンマ区切りのヘッダに、その言葉（大文字・小文字を区別しない）があるか | しない |
+| `checkHandshake(req, { allowedOrigins, allowNoOrigin = false, protocols = [] })` | 関数 | ハンドシェイクのリクエストを確かめ、`{ ok: true, … }` か `{ ok: false, status, reason }` を返す | する |
+| `encodeFrame(opcode, payload, { mask } = {})` | 関数 | フレームのバイト列を作る | する |
+| `decodeFrame(buf, { maxPayload = 1024 * 1024 } = {})` | 関数 | バイト列から1つのフレームを読む（足りなければ `null`、大きすぎれば `RangeError`） | する |
+
+「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
 
 [ws-protocol.mjs](ws-protocol.mjs) を、RFC 6455 どおりにしてください。ふだんは ws ライブラリがすることですが、一度自分で書くと、ライブラリの設定（`maxPayload` など）の意味が分かります。
 
@@ -555,6 +619,10 @@ export function decodeFrame(buf, { maxPayload = 1024 * 1024 } = {}) {
 
 ### 問題8 WebSocket のチャットのバグを直す
 
+**目的**: WebSocket のチャットの、仕様に合わない6か所を見つけて直します。
+
+**作るもの**: 直した [buggy-chat.mjs](buggy-chat.mjs)。模範解答は、直すときに補助の関数を1個足しています。名前を見ると直し方のヒントになってしまうので、一覧は模範解答で見てください。関数を足さずに直してもかまいません。
+
 [buggy-chat.mjs](buggy-chat.mjs) は、ブラウザで2つのタブを開いて試すぶんには、ちゃんと動きます（`node buggy-chat.mjs` で http://127.0.0.1:9349/chat.html）。でも、次の仕様に合わない所が 6 か所あります。
 
 - `ws://127.0.0.1:9349/ws` で、`Origin` が `http://127.0.0.1:9349` か `http://localhost:9349` のときだけつなげる。ほかは 403
@@ -627,6 +695,15 @@ const timer = setInterval(() => {
 ```
 
 ### 問題9 ロングポーリングの片付け
+
+**目的**: ロングポーリングで待つのをやめるとき（客が切れた・時間切れ）の片付けを足し、待つ人が消えずに残らないようにします。
+
+**作るもの**: [long-poll.mjs](long-poll.mjs) に、次の2個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `createWaiter()` | 関数 | 新しいものが来るまで待つ人たちを覚えておき、来たら全員を起こすオブジェクトを返す（待つのをやめたら一覧から外す） | する |
+| `longPollRoute({ list, waiter, timeoutMs = 25_000 })` | 関数 | `?since=` より新しいものを返す。無ければ待ち、時間切れなら 204、客が切れたら何もしない | する |
 
 [long-poll.mjs](long-poll.mjs) は、サンプルの [polling-demo.mjs](../samples/polling-demo.mjs) と同じ考え方の「待つ」部分（`createWaiter`）と、そのルート（`longPollRoute`）です。ふつうに動きますが、待つのをやめるときの片付けがありません。
 

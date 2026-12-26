@@ -29,6 +29,14 @@
 
 ### 問題1 オブジェクトのキーを決める
 
+**目的**: オブジェクトストレージのキーを、利用者の書いた名前を使わずに決めます。
+
+**作るもの**: [object-key.ts](object-key.ts) に、次の1つを書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `objectKey(input: KeyInput): string` | 関数 | `users/<userId>/<年>/<月>/<id>.<拡張子>` の形のキーを返す（値が正しくなければ投げる） | する |
+
 [object-key.ts](object-key.ts) に、`objectKey({ userId, fileName, id, now })` を書いてください。本文 5.1節の「キーはアプリが決める」を、ユーザーと年月で分けた形にします。
 
 ```
@@ -81,6 +89,17 @@ return `users/${userId}/${now.getUTCFullYear()}/${mm}/${id}${ext}`;
 
 ### 問題2 ダウンロードの名前（`Content-Disposition`）
 
+**目的**: ダウンロードの名前（`Content-Disposition`）を、日本語の名前でも壊れないように作ります。
+
+**作るもの**: [content-disposition.ts](content-disposition.ts) に、次の2個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `enc(s: string): string` | 関数 | `encodeURIComponent` が残す `! ' ( ) *` も `%XX` にする（RFC 5987 の決まり） | しない |
+| `contentDisposition(fileName: string, options: { inline?: boolean } = {}): string` | 関数 | `attachment`（か `inline`）と、ASCII の `filename` と `filename*` を付けた値を返す | する |
+
+「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
+
 [content-disposition.ts](content-disposition.ts) に、`contentDisposition(fileName, { inline })` を書いてください（本文 6.1節）。
 
 ```
@@ -127,6 +146,17 @@ return `${type}; filename="${ascii}"; filename*=UTF-8''${enc(cleaned)}`;
 
 ### 問題3 先頭のバイトで種類を決める
 
+**目的**: ファイルの種類を、名前ではなく先頭のバイトで決めます。
+
+**作るもの**: [sniff-file.ts](sniff-file.ts) に、次の2個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `startsAt(data: Buffer, offset: number, bytes: string \| number[]): boolean` | 関数 | `offset` バイト目から `bytes` と同じかを返す | しない |
+| `sniffFile(data: Buffer): FileKind \| undefined` | 関数 | `{ type, ext }` を返す（分からなければ `undefined`） | する |
+
+「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
+
 [sniff-file.ts](sniff-file.ts) に、`sniffFile(data)` を書いてください。本文 5.2節の `sniff` を広げて、`{ type, ext }` を返します（知らなければ `undefined`）。
 
 | 種類 | 印 | 返すもの |
@@ -168,6 +198,10 @@ const KINDS: { kind: FileKind; marks: [number, Buffer][] }[] = [
 
 ### 問題4 考えて答える
 
+**目的**: ファイルの保存の考え方を、言葉で説明します。
+
+**作るもの**: predict.md の6つの答え
+
 [predict.md](predict.md) の6つの問いに答えてください。
 
 ---
@@ -175,6 +209,19 @@ const KINDS: { kind: FileKind; marks: [number, Buffer][] }[] = [
 ## 応用
 
 ### 問題5 署名付き URL を作る関数
+
+**目的**: 署名付き URL（SigV4）を、値を引数で受け取って作ります。
+
+**作るもの**: [presign.ts](presign.ts) に、次の4個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `sha256(s: string)` | 関数 | SHA-256 の16進数の文字を返す | しない |
+| `hmac(k: string \| Buffer, s: string)` | 関数 | HMAC-SHA256 の `Buffer` を返す（鍵を何段も作るので、まとめる） | しない |
+| `enc(s: string)` | 関数 | RFC 3986 の形で符号にする（問題2の `enc` と同じ） | しない |
+| `presignGetUrl(input: PresignInput): string` | 関数 | 署名付きの GET の URL を返す（`expiresIn` が 1〜604800 の整数でなければ投げる） | する |
+
+「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
 
 [presign.ts](presign.ts) に、`presignGetUrl(input)` を書いてください。本文 4.2節の `sign-by-hand.ts` を、値を引数で受け取る関数にし、2つを足します。
 
@@ -223,6 +270,14 @@ const canonicalQuery = [...query]
 
 ### 問題6 `BlobStore` のメモリの偽物
 
+**目的**: `BlobStore` の約束どおりの、メモリの偽物を作ります。テストで本物の S3 の代わりに使えます。
+
+**作るもの**: [memory-blob-store.ts](memory-blob-store.ts) に、次の1つを書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `createMemoryBlobStore(): BlobStore` | 関数 | `put`・`get`・`head`・`delete`・`list` を持つ `BlobStore` を返す（返すバイトは写す） | する |
+
 [memory-blob-store.ts](memory-blob-store.ts) に、`createMemoryBlobStore()` を書いてください。本文 7節の `BlobStore` を、`Map` で作ります。テストは、本文の契約テスト（[../samples/blob-contract.ts](../samples/blob-contract.ts)）をそのまま当てます。
 
 ```sh
@@ -258,6 +313,18 @@ export function createMemoryBlobStore(): BlobStore {
 ```
 
 ### 問題7 受け取って置き、中継して返すルーター
+
+**目的**: ファイルを受け取って置き、中継して返すルーターを作ります。中身で種類を決め、大きすぎるものは断ります。
+
+**作るもの**: [upload-router.ts](upload-router.ts) に、次の3個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `createUploadRouter(options: UploadRouterOptions): Router` | 関数 | アップロード・ダウンロード・削除のルートを持つ `Router` を返す | する |
+| `keyOf(id: string)` | 関数 | `createUploadRouter` の中で、id からストレージのキー（`files/<id>`）を作る | しない（関数の中に書く） |
+| `onError` | 関数 | `createUploadRouter` の中で作る、大きすぎるボディ（`entity.too.large`）を 413 にするエラーのミドルウェア | しない（関数の中に書く） |
+
+「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
 
 [upload-router.ts](upload-router.ts) に、`createUploadRouter({ store, maxBytes, newId })` を書いてください。本文 5.2節の `upload-server.ts` を、`BlobStore` を使う Express のルーターにし、取り出しを「署名付き URL へ送る」から「アプリが中継する」に変えたものです。
 
@@ -315,6 +382,14 @@ router.get('/files/:id', async (req, res) => {
 ## 発展
 
 ### 問題8 孤児を掃除する
+
+**目的**: データベースの記録が無いのにストレージに残っているファイル（孤児）を、ページごとに一覧して消します。
+
+**作るもの**: [sweep-orphans.ts](sweep-orphans.ts) に、次の1つを書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `sweepOrphans(options: SweepOptions): Promise<SweepResult>` | 関数 | 消した数と調べた数（`{ deleted, scanned }`）を返す | する |
 
 [sweep-orphans.ts](sweep-orphans.ts) に、`sweepOrphans(options)` を書いてください（本文 8節）。S3 の一覧（`ListObjectsV2Command`）を、続きも含めて全部見て、データベースが知らないオブジェクトを消します。
 

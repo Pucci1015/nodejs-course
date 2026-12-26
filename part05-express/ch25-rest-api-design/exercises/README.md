@@ -29,6 +29,15 @@
 
 ### 問題1 Problem Details の本文を作る
 
+**目的**: エラーの本文を Problem Details（RFC 9457）の形で作る部品を作ります。この部の API のエラーは、すべてこの形にそろえます。
+
+**作るもの**: [problem-json.mjs](problem-json.mjs) に、次の2個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `problem(status, { detail, instance } = {})` | 関数 | ステータスから `type`・`title`・`status` と、渡された `detail`・`instance` を持つ本文のオブジェクトを返す | する |
+| `toErrors(issues)` | 関数 | zod の `issues` を、`errors` の配列（項目ごとの場所とメッセージ）にする | する |
+
 [problem-json.mjs](problem-json.mjs) に、2つの関数を作ってください（本文4.1節）。
 
 - **`problem(status, { detail, instance })`**: Problem Details の本文のオブジェクトを返す
@@ -79,6 +88,10 @@ export function toErrors(issues) {
 
 ### 問題2 タスクを作るときの入力を zod で書く
 
+**目的**: `POST /api/tasks` の入力の形を zod のスキーマで書きます。形の決まりを1か所に書き、確かめる処理を何度も書かないようにします。
+
+**作るもの**: `task-schema.mjs` から export する zod のスキーマ `CreateTask`（関数は作らない）
+
 `POST /api/tasks` の入力の形を、zod のスキーマ `CreateTask` にして、[task-schema.mjs](task-schema.mjs) から `export` してください（本文5.1節）。
 
 | 項目 | 決まり |
@@ -125,6 +138,15 @@ export const CreateTask = z.strictObject({
 ```
 
 ### 問題3 `limit` を確かめ、次のページの URL を作る
+
+**目的**: 一覧の `?limit=` を確かめる関数と、次のページの URL を作る関数を作ります。第25章のページ分けの部品です。
+
+**作るもの**: [limit.mjs](limit.mjs) に、次の2個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `parseLimit(value)` | 関数 | `limit` を確かめ、`{ ok: true, value }`（無ければ 20）か `{ ok: false }` を返す | する |
+| `nextLink(pathname, query, nextCursor)` | 関数 | 今のクエリに `cursor` を足した次のページの URL を返す（次が無ければ `null`） | する |
 
 一覧の API で使う2つの関数を、[limit.mjs](limit.mjs) に作ってください（本文5.2節・6節）。
 
@@ -182,6 +204,10 @@ export function nextLink(pathname, query, nextCursor) {
 
 ### 問題4 API の設計をレビューして、直す（調べる問題）
 
+**目的**: コードを書く前に、API の設計書を読んで、URL・メソッド・ステータスコードの問題を見つけます。
+
+**作るもの**: 見つけた問題と、直した設計（`review-api.md` に書き足す）
+
 [review-api.md](review-api.md) は、ある人が書いた「タスク管理 API」の設計書です。コードを書く前に、設計だけを読んで問題を見つけます。
 
 1. 問題点を、少なくとも 10 個挙げてください。それぞれ「何が困るのか」（使う人・ブラウザ・キャッシュ・プロキシ・セキュリティのどれにとって）も書きます
@@ -197,6 +223,20 @@ export function nextLink(pathname, query, nextCursor) {
 ## 応用
 
 ### 問題5 エラーを Problem Details の形にそろえる
+
+**目的**: どんなエラーも `application/problem+json` で返すように、エラーのクラスと、404・エラーのミドルウェアを完成させます。成果物の API のエラーの形になります。
+
+**作るもの**: [problem.mjs](problem.mjs) に、次の5個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `class HttpProblem` | クラス | ステータス・`title`・`detail`・`errors` を持つエラーのクラス（`status` が 400〜599 でなければ `RangeError`） | する |
+| `toPointer(path)` | 関数 | zod の `path`（`['tags', 1]`）を JSON Pointer（`#/tags/1`）にする（`~` と `/` はエスケープ） | する |
+| `send(res, status, { type = 'about:blank', title, detail, instance, errors } = {})` | 関数 | problem+json の本文を作って送る（`undefined` の項目は出さない）。`notFound` と `problemHandler` の両方で使う | しない |
+| `notFound()` | 関数 | 404 を problem+json で返すミドルウェアを返す | する |
+| `problemHandler({ log = console.error } = {})` | 関数 | エラーを problem+json にするエラーのミドルウェアを返す（`HttpProblem`・zod のエラー・読めない JSON・思わぬエラーを分ける） | する |
+
+「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
 
 [problem.mjs](problem.mjs) の `HttpProblem`・`notFound`・`problemHandler` を完成させて、どんなエラーも `application/problem+json`（RFC 9457）で返すようにしてください。サンプルの [http-problem.mjs](../samples/http-problem.mjs) は簡単な形なので、それを、実際に使える形にします。
 
@@ -294,6 +334,17 @@ export function problemHandler({ log = console.error } = {}) {
 
 ### 問題6 一覧のクエリを zod で確かめる
 
+**目的**: 一覧のクエリ（絞り込み・並べ方・件数・日付）を zod で確かめ、間違いを全部集めて 400 にします。
+
+**作るもの**: [query.mjs](query.mjs) に、次の2個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `one(schema)` | 関数 | 同じ名前のクエリが2回来て配列になったら断る、という確かめを `schema` に足したスキーマを返す（Express 5 の `req.query` の値は文字列か配列のため） | しない |
+| `parseListQuery(query)` | 関数 | `req.query` を確かめて使える形にする。間違いはすべて集めて 400 の `HttpProblem` を投げる | する |
+
+「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
+
 [query.mjs](query.mjs) の `ListQuery` と `parseListQuery(query)` を直して、`GET /api/tasks?status=todo,doing&sort=-dueDate&limit=50&due_before=2026-11-30` のようなクエリを、安全に読めるようにしてください。
 
 | 名前 | 形 | 既定 | 返す値 |
@@ -379,6 +430,17 @@ export function parseListQuery(query) {
 
 ### 問題7 カーソルでページを分ける
 
+**目的**: 「何件目から」ではなく「どの値の次から」でページを分ける、キーセット・ページネーションを作ります。署名したカーソルで、書き換えられた続きの位置を断ります。第6部で SQL にします。
+
+**作るもの**: [cursor.mjs](cursor.mjs) に、次の2個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `cmp(a, b)` | 関数 | 並べ方の値（`null` を含む）とid で、2つのタスクの順番を -1・0・1 で返す | しない |
+| `paginate(items, { sort = '-createdAt', limit = 20, cursor, secret })` | 関数 | そのページの `items` と、次のページの `nextCursor` を返す（カーソルが壊れていれば `CursorError`） | する |
+
+「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
+
 [cursor.mjs](cursor.mjs) の `paginate(items, { sort, limit, cursor, secret })` を、キーセット・ページネーション（本文 6.2節）にしてください。今のひな形は「先頭から `limit` 件」を返すだけです。
 
 - `sort` は `'-createdAt'`（新しい順）・`'createdAt'`（古い順）・`'title'` のように、項目の名前と向き。値が同じものは `id` で並べる（向きは `sort` と同じ）
@@ -458,6 +520,19 @@ export function paginate(items, { sort = '-createdAt', limit = 20, cursor, secre
 ```
 
 ### 問題8 `If-Match`・`If-None-Match` を正しく確かめる
+
+**目的**: `If-Match`・`If-None-Match` を、HTTP の仕様（RFC 9110）どおりの比べ方と順番で確かめます。同時に2人が書き換えたときに、片方の変更が消えるのを防ぎます。
+
+**作るもの**: [preconditions.mjs](preconditions.mjs) に、次の4個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `parseEntityTags(header)` | 関数 | ヘッダの値を、ETag の配列（`*` なら `'*'`、無ければ `[]`）にする | する |
+| `strongMatch(a, b)` | 関数 | 強い比べ方: どちらも強い ETag（`W/` が無い）で、中身が同じか（`If-Match` で使う） | しない |
+| `weakMatch(a, b)` | 関数 | 弱い比べ方: `W/` を気にせず、中身が同じか（`If-None-Match` で使う） | しない |
+| `evaluatePreconditions({ method, ifMatch, ifNoneMatch, etag, exists, requireIfMatch = false })` | 関数 | `'proceed'`・304・412・428 のどれかを返す | する |
+
+「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
 
 サンプルの [etag-demo.mjs](../samples/etag-demo.mjs) は、`If-Match` を「文字列が同じか」で比べました。ふつうの使い方では動きますが、HTTP の仕様（RFC 9110 13.1・13.2.2）どおりではありません。[preconditions.mjs](preconditions.mjs) の2つの関数を、仕様どおりにしてください。
 
@@ -548,6 +623,10 @@ export function evaluatePreconditions({ method, ifMatch, ifNoneMatch, etag, exis
 ```
 
 ### 問題9 ステータスコードと応答の形のバグを直す
+
+**目的**: タスクの API の、HTTP の決まりごととしての9か所の間違いを、仕様と照らし合わせて見つけて直します。
+
+**作るもの**: 直した [buggy-api.mjs](buggy-api.mjs)。模範解答は、直すときに補助の関数を2個足しています。名前を見ると直し方のヒントになってしまうので、一覧は模範解答で見てください。関数を足さずに直してもかまいません。
 
 [buggy-api.mjs](buggy-api.mjs) は、タスクの API です。どのルートも「動く」のですが、HTTP の決まりごととしては 9 か所が間違っています（足りないものも含みます）。次の仕様に合わせて直してください。
 

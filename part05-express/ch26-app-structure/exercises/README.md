@@ -30,6 +30,15 @@
 
 ### 問題1 環境変数の値を確かめる `readPort`・`readLogLevel`
 
+**目的**: 環境変数の値（文字列か `undefined`）を確かめる関数を作ります。問題5の設定の読み込みの小さな版です。
+
+**作るもの**: [env-values.mjs](env-values.mjs) に、次の2個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `readPort(text)` | 関数 | `PORT` を確かめ、`{ ok: true, value }`（無ければ 3000）か `{ ok: false, error }` を返す | する |
+| `readLogLevel(text)` | 関数 | `LOG_LEVEL` を確かめ、`{ ok: true, value }`（無ければ `'info'`）か `{ ok: false, error }` を返す | する |
+
 環境変数の値（文字列か `undefined`）を確かめる2つの関数を、[env-values.mjs](env-values.mjs) に作ってください（本文5.2節）。どちらも `{ ok: true, value }` か `{ ok: false, error: 説明 }` を返します。
 
 - **`readPort(text)`**: 無ければ `3000`。`0`〜`65535` の整数の形（数字だけ、5 けたまで）なら数。それ以外は `ok: false`
@@ -81,6 +90,14 @@ export function readLogLevel(text) {
 
 ### 問題2 ヘルスチェックの Router
 
+**目的**: サーバが生きているか（`/healthz`）と、受け付けられるか（`/readyz`）を返す Router を作ります。第12部のデプロイで、PaaS がこの2つを見ます。
+
+**作るもの**: [health.mjs](health.mjs) に、次の1つを書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `createHealthRouter({ isReady })` | 関数 | 2つのルートを登録した `express.Router()` を返す | する |
+
 [health.mjs](health.mjs) の `createHealthRouter({ isReady })` に、2つのルートを作ってください（本文7節）。テストは `app.use(createHealthRouter(…))` で付けて確かめます。
 
 | リクエスト | 返すもの |
@@ -127,6 +144,14 @@ export function createHealthRouter({ isReady }) {
 ```
 
 ### 問題3 ログに書く URL の秘密を隠す `maskQuery`
+
+**目的**: ログに URL を書くときに、クエリに入った秘密の値を隠す関数を作ります。
+
+**作るもの**: [mask-url.mjs](mask-url.mjs) に、次の1つを書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `maskQuery(url, names = ['token', 'password'])` | 関数 | `names` のクエリの値を隠した URL を返す（クエリが無ければそのまま） | する |
 
 ログに URL を書くとき、クエリに入った秘密（パスワードの再設定の `token` など）を隠す関数 `maskQuery(url, names)` を、[mask-url.mjs](mask-url.mjs) に作ってください（本文6.3節）。
 
@@ -180,6 +205,10 @@ export function maskQuery(url, names = ['token', 'password']) {
 
 ### 問題4 1つのハンドラを、層に分けて考える（調べる問題）
 
+**目的**: 1つのハンドラに詰め込まれた処理を、ルート・サービス・データの層のどこに置くかを考えます。問題6・8の準備です。
+
+**作るもの**: [1]〜[12] をどの層に置くかと、その理由（紙かファイルに書く）
+
 [fat-route.mjs](../samples/fat-route.mjs) の `POST /api/tasks` には、[1]〜[12] の印が付いています。コードは書かずに、次のことを考えて、紙かファイルに書いてください。
 
 1. それぞれの印の行は、「ルート（HTTP）」「サービス（仕事の決まり）」「データ（覚え方）」「起動・設定」「ログ」のどれの仕事ですか
@@ -198,6 +227,18 @@ export function maskQuery(url, names = ['token', 'password']) {
 ## 応用
 
 ### 問題5 設定を読んで確かめる
+
+**目的**: 環境変数を zod で確かめ、間違った値を黙って既定の値にしないで起動を止めます。成果物の設定の読み込みになります。
+
+**作るもの**: [config.mjs](config.mjs) に、次の3個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `int(min, max)` | 関数 | 「`min`〜`max` の整数の文字列」を数にする zod のスキーマを作る（`PORT` などで何度も使う） | しない |
+| `isOrigin(s)` | 関数 | `'http://localhost:5173'` のような、オリジンだけの URL か（パスや最後の `/` があればだめ） | しない |
+| `loadConfig(env = process.env)` | 関数 | 確かめた設定を、変えられないオブジェクトで返す。間違いがあれば全部集めて `ConfigError` を投げる | する |
+
+「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
 
 [config.mjs](config.mjs) の `loadConfig(env)` は、`Number(env.PORT) || 3000` のような「とりあえず動く」書き方です。間違った値を黙って既定の値にしてしまうので、zod で確かめる形に直してください。
 
@@ -296,6 +337,22 @@ export function loadConfig(env = process.env) {
 ```
 
 ### 問題6 サービスの層
+
+**目的**: タスクの決まり（題名の重複・締め切り・同時に進める数）を、HTTP を知らないサービスの層に書きます。ルートやデータベースを取り替えても、決まりはそのまま使えます。
+
+**作るもの**: [task-service.mjs](task-service.mjs)（`memory-task-repo.mjs`・`errors.mjs` は完成しているので変えない）に、次の7個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `class ValidationError` | クラス | 入力の間違いを表すエラーのクラス（どの項目か `field` を持つ）。ルートの層で 422 に読み替える | する |
+| `dateIn(timeZone, date)` | 関数 | その時刻が `timeZone` で何日か（`'YYYY-MM-DD'`）を返す。「今日」を決めるのに使う | しない |
+| `createTaskService({ repo, clock, maxDoing = 3, timeZone = 'Asia/Tokyo' })` | 関数 | `list`・`get`・`create`・`update`・`remove` などのメソッドを持つサービスを返す | する |
+| `checkTitle(title)` | 関数 | 題名の前後の空白を取り、1〜100 文字か確かめて返す（違えば `ValidationError`） | しない（関数の中に書く） |
+| `checkDueDate(dueDate)` | 関数 | 締め切りの形と、過ぎていないかを確かめて返す（違えば `ValidationError`） | しない（関数の中に書く） |
+| `checkUniqueTitle(title, exceptId)` | 関数 | 同じ題名の終わっていないタスクがあれば `ConflictError` を投げる | しない（関数の中に書く） |
+| `mustGet(id)` | 関数 | id のタスクを返す。無ければ `NotFoundError` を投げる | しない（関数の中に書く） |
+
+「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
 
 [task-service.mjs](task-service.mjs) の `createTaskService({ repo, clock, maxDoing, timeZone })` に、タスクの決まりを書いてください。`repo` は [memory-task-repo.mjs](memory-task-repo.mjs)（`list`・`get`・`insert`・`update`・`remove`）、`clock` は「今の時刻の `Date` を返す関数」です。サービスは HTTP を知らないので、エラーは [errors.mjs](errors.mjs) の `NotFoundError`・`ConflictError`・`ValidationError` で投げます。
 
@@ -400,6 +457,15 @@ export function createTaskService({ repo, clock, maxDoing = 3, timeZone = 'Asia/
 
 ### 問題7 リクエストのログのミドルウェア
 
+**目的**: リクエストごとに、ID と時間とステータスを1行のログに書くミドルウェアを、pino で作ります。
+
+**作るもの**: [request-logger.mjs](request-logger.mjs) に、次の2個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `redactUrl(originalUrl)` | 関数 | クエリの秘密の値を `[redacted]` にした URL を返す | する |
+| `requestLogger({ logger, now = () => performance.now(), genId = () => crypto.randomUUID() })` | 関数 | `req.id`・`req.log` を付け、応答の後に1行書くミドルウェアを返す | する |
+
 [request-logger.mjs](request-logger.mjs) の `requestLogger({ logger, now, genId })` を、[logging-demo.mjs](../samples/logging-demo.mjs) と同じ考え方で完成させてください。`logger` は pino のロガー（`child` を持つもの）です。テストでは、書いたものを覚えるだけの偽物を渡します。
 
 - `X-Request-Id` が `[A-Za-z0-9._-]` の 1〜64 文字なら、それを `req.id` にする。無いか形が違えば `genId()`。応答の `X-Request-Id` にも入れる
@@ -474,6 +540,19 @@ export function requestLogger({ logger, now = () => performance.now(), genId = (
 ```
 
 ### 問題8 ルートの層と、エラーの読み替え
+
+**目的**: 問題6のサービスを HTTP につなぐルートと、サービスのエラーを HTTP のステータスに読み替えるミドルウェアを書きます。
+
+**作るもの**: [tasks-routes.mjs](tasks-routes.mjs) に、次の4個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `parseId(req)` | 関数 | パスの id を数にする。形が違えば、そのタスクは無いので 404 の `HttpProblem`（サービスは呼ばない） | しない |
+| `requireJson(req, res, next)` | 関数 | JSON のボディだけを受け付け、違えば 415 の `HttpProblem` にする | しない |
+| `createTasksRouter({ service })` | 関数 | ルートを登録した `express.Router()` を返す | する |
+| `mapDomainErrors()` | 関数 | `NotFoundError` → 404、`ConflictError` → 409、`ValidationError` → 422 に読み替えるエラーのミドルウェアを返す | する |
+
+「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
 
 [tasks-routes.mjs](tasks-routes.mjs) に、問題6のサービスを HTTP につなぐルートを書いてください。テストは、本物のサービスの代わりに「呼ばれ方を覚える偽物」を渡すので、ルートの層だけを確かめられます。
 
@@ -554,6 +633,10 @@ export function mapDomainErrors() {
 ```
 
 ### 問題9 設定・ログ・止め方のバグを直す
+
+**目的**: 起動・ログ・止め方の7か所のバグを、本番で困る場面（間違った設定・秘密の値・SIGTERM）と照らし合わせて見つけて直します。
+
+**作るもの**: 直した [buggy-server.mjs](buggy-server.mjs)。模範解答は、直すときに補助の関数を1個足しています。名前を見ると直し方のヒントになってしまうので、一覧は模範解答で見てください。関数を足さずに直してもかまいません。
 
 [buggy-server.mjs](buggy-server.mjs) は、ふだん curl で試すぶんには問題なく動きます。でも、本番で起動したり、止めたりするときに困るバグが 7 か所あります。次の仕様に合わせて直してください。問題5の `loadConfig` と問題7の `requestLogger`、pino を使ってかまいません。
 

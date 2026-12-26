@@ -50,6 +50,14 @@ $ npx vitest run app.test.ts -t 問題5    # 問題5だけ（-t は、名前に�
 
 ### 問題1 いちばん小さなページ
 
+**目的**: Next.js の、いちばん小さなページを作ります。フォルダの名前がそのまま URL になることを確かめます。
+
+**作るもの**: `app/hello/page.tsx` に、次の1つを書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `HelloPage()` | コンポーネント | `<h1>こんにちは、Next.js</h1>` を返すページ | する（`export default`） |
+
 `/hello` を開くと、見出し（`<h1>`）に「こんにちは、Next.js」と出るページを作ってください（本文2・3節）。
 
 - ファイルは `app/hello/page.tsx` の1つだけです。`export default` で部品を出します。
@@ -78,6 +86,15 @@ export default function HelloPage() {
 ```
 
 ### 問題2 title とリンク
+
+**目的**: ページの title を `metadata` で決め、`Link` でホームへ戻れるページを作ります。
+
+**作るもの**: `app/about/page.tsx` に、次の2個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `metadata` | 定数 | ページの title（`'このアプリについて'`） | する |
+| `AboutPage()` | コンポーネント | 見出しと、「ホームへ」のリンクを出すページ | する（`export default`） |
 
 `/about` のページを作ってください（本文3・4・8節）。
 
@@ -123,6 +140,15 @@ export default function AboutPage() {
 
 ### 問題3 URL のパラメータで挨拶する
 
+**目的**: URL の一部（`[name]`）を `params` で受け取るページを作ります。`params` は Promise なので、待つ間に出す `loading.tsx` も置きます。
+
+**作るもの**: `app/greet/[name]/page.tsx`・`app/greet/[name]/loading.tsx` に、次の2個を書きます。
+
+| ファイル | 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- | --- |
+| `app/greet/[name]/page.tsx` | `GreetPage({ params })` | コンポーネント | `await params` の `name` を元の文字に戻して挨拶するページ（`async`） | する（`export default`） |
+| `app/greet/[name]/loading.tsx` | `Loading()` | コンポーネント | 待っている間に出す文 | する（`export default`） |
+
 `/greet/alice` を開くと「こんにちは、alice さん」、`/greet/ねこ` を開くと「こんにちは、ねこ さん」と出るページを作ってください（本文5.3・6節）。
 
 - `params` は Promise です。待つ間に出す `loading.tsx` も置きます（置かないと、開発サーバに `Next.js encountered runtime data during prerendering` と出ます）。
@@ -164,11 +190,25 @@ export default async function GreetPage({ params }: PageProps<'/greet/[name]'>) 
 
 ### 問題4 予想して確かめる（調べる問題）
 
+**目的**: Next.js のページの動きを、動かす前に予想します。
+
+**作るもの**: predict.md の予想と、確かめた結果
+
 [predict.md](predict.md) の問いに答えてください。
 
 ## 応用
 
 ### 問題5 API のタスクを並べる
+
+**目的**: Server Component の中で API を `await` で読み、一覧のページを作ります。
+
+**作るもの**: `app/tasks/page.tsx`・`app/tasks/loading.tsx` に、次の3個を書きます。
+
+| ファイル | 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- | --- |
+| `app/tasks/page.tsx` | `metadata` | 定数 | ページの title（`'タスクの一覧'`。テストは確かめないので、無くてもかまいません） | する |
+| `app/tasks/page.tsx` | `TasksPage({ searchParams })` | コンポーネント | `listTasks()` で読んだタスクの題名を、リンクの `<li>` で並べるページ（`async`。`searchParams` は問題7で使う） | する（`export default`） |
+| `app/tasks/loading.tsx` | `Loading()` | コンポーネント | 読み込んでいる間に出す文 | する（`export default`） |
 
 `/tasks` を開くと、練習用の API のタスクの題名を、`<ul>` の中の `<li>` で並べるページを作ってください（本文5節）。
 
@@ -227,6 +267,17 @@ export default async function TasksPage() {
 
 ### 問題6 1つのタスクのページと「見つからない」
 
+**目的**: 1つのタスクのページを作り、無いタスクや正しくない id を `notFound()` で「見つからない」にします。
+
+**作るもの**: `app/tasks/[id]/page.tsx` に、次の2個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `loadTask(params)` | 関数 | id を確かめて（数字だけでなければ `notFound()`）タスクを読み、無ければ `notFound()`。問題8の `generateMetadata` でも使うので、関数にまとめておく | しない |
+| `TaskPage({ params })` | コンポーネント | 題名の見出しと、状態の日本語を出すページ（`async`） | する（`export default`） |
+
+「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
+
 `/tasks/2` を開くと、見出しにタスクの題名（「第9部を読む」）、その下に状態を日本語（「作業中」）で出すページを作ってください（本文6節）。
 
 - 無いタスク（`/tasks/99`）、数字でない id（`/tasks/abc`・`/tasks/0`・`/tasks/1.5`）は、`notFound()` で「見つからない」にします。
@@ -279,6 +330,14 @@ export default async function TaskPage({ params }: PageProps<'/tasks/[id]'>) {
 ```
 
 ### 問題7 状態で絞り込む
+
+**目的**: `searchParams` で一覧を絞り込み、今の条件のリンクに `aria-current` を付けます。条件が URL にあるので、再読み込みしても残ります。
+
+**作るもの**: 問題5の `app/tasks/page.tsx` を直す に、次の1つを書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `TasksPage({ searchParams })` | コンポーネント | `?status=` を `isStatus` で確かめて `listTasks({ status })` で読み、上に4つの絞り込みのリンクを置く | する（`export default`） |
 
 問題5の `/tasks` を、`?status=…` で絞り込めるようにしてください（本文7節）。
 
@@ -337,6 +396,16 @@ export default async function TasksPage({ searchParams }: PageProps<'/tasks'>) {
 ## 発展
 
 ### 問題8 ページごとの title と、ページ送り
+
+**目的**: タスクごとの title を `generateMetadata` で作り、`nextCursor` を使った「次へ」のページ送りを作ります。
+
+**作るもの**: `app/tasks/[id]/page.tsx`（問題6に足す）・`app/pages/page.tsx`・`app/pages/loading.tsx` に、次の3個を書きます。
+
+| ファイル | 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- | --- |
+| `app/tasks/[id]/page.tsx` | `generateMetadata({ params })` | 関数 | 問題6の `loadTask` でタスクを読み、`{ title: task.title }` を返す（`async`） | する |
+| `app/pages/page.tsx` | `PagesPage({ searchParams })` | コンポーネント | `listTasks({ limit: 3, cursor })` で3件ずつ並べ、`nextCursor` があれば「次へ」のリンクを出す（`async`） | する（`export default`） |
+| `app/pages/loading.tsx` | `Loading()` | コンポーネント | 読み込んでいる間に出す文 | する（`export default`） |
 
 2つ作ってください（本文6・7・8節）。
 

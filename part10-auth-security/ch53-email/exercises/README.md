@@ -30,6 +30,14 @@
 
 ### 問題1 再設定のメールを作る
 
+**目的**: パスワードの再設定のメール（件名・本文・宛先）を作ります。問題8の API で使う形です。
+
+**作るもの**: [reset-mail.ts](reset-mail.ts) に、次の1つを書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `buildResetMail(to: string, link: string, minutes: number): Mail` | 関数 | 再設定のリンクと期限（分）を入れた `Mail` を返す（リンクが http・https でなければ投げる） | する |
+
 [reset-mail.ts](reset-mail.ts) に、`buildResetMail(to, link, minutes)` を書いてください。本文5.1節の `buildVerifyMail` を、パスワードの再設定のために変えたものです。
 
 - 件名は `パスワードの再設定`
@@ -81,6 +89,14 @@ export function buildResetMail(to: string, link: string, minutes: number): Mail 
 
 ### 問題2 DATA の後に送る文字列
 
+**目的**: SMTP の `DATA` の後に送る文字列を作ります。行の頭の `.` を2つにする決まり（ドットスタッフィング）と、最後の `.` の行を確かめます。
+
+**作るもの**: [smtp-data.ts](smtp-data.ts) に、次の1つを書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `toSmtpData(message: string): string` | 関数 | 行を `\r\n` で区切り、頭の `.` を `..` にして、最後に `.\r\n` を付けた文字列を返す | する |
+
 [smtp-data.ts](smtp-data.ts) に、`toSmtpData(message)` を書いてください。2.2節で `DATA` の後に打った文字列を作る関数です。
 
 - 改行を、すべて CRLF（`\r\n`）にそろえる（`\r\n`・`\r`・`\n` のどれで来ても）
@@ -125,6 +141,17 @@ export function toSmtpData(message: string): string {
 ```
 
 ### 問題3 SMTP の応答を読む
+
+**目的**: SMTP のサーバの応答（1行か複数行）を読み、番号と種類にします。
+
+**作るもの**: [smtp-reply.ts](smtp-reply.ts) に、次の2個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `KINDS` | 定数 | 番号の1桁目から種類（`ok`・`intermediate`・`temporary`・`permanent`）を引く表 | しない |
+| `parseReply(text: string): Reply \| null` | 関数 | `{ code, kind, lines }` を返す（形が違えば `null`） | する |
+
+「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
 
 [smtp-reply.ts](smtp-reply.ts) に、`parseReply(text)` を書いてください。サーバの応答（1行か複数行。行は `\r\n` で区切られ、最後にも `\r\n` があることが多い）を読んで、`{ code, kind, lines }` を返します。
 
@@ -207,6 +234,10 @@ export function parseReply(text: string): Reply | null {
 
 ### 問題4 考えて答える
 
+**目的**: メールの届き方と、確認のリンクの考え方を、言葉で説明します。
+
+**作るもの**: predict.md の6つの答え
+
 [predict.md](predict.md) の6つの問いに答えてください。
 
 ---
@@ -214,6 +245,17 @@ export function parseReply(text: string): Reply | null {
 ## 応用
 
 ### 問題5 トークンの保存場所を広げる
+
+**目的**: 本文のトークンの保存場所に、「使わずに確かめる」「その人のトークンを全部消す」「期限切れを片付ける」を足します。
+
+**作るもの**: [token-store.ts](token-store.ts)（`hashToken` はひな形にある）に、次の2個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `createTokenStore({ now = Date.now } = {})` | 関数 | `issue`・`check`・`consume`・`revokeAll`・`purge` を持つオブジェクトを返す | する |
+| `usable(token: string, purpose: Purpose): TokenRecord \| undefined` | 関数 | `createTokenStore` の中で、使えるトークンの記録を返す（使い道が違う・使った・期限切れなら `undefined`）。`check` と `consume` で使う | しない（関数の中に書く） |
+
+「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
 
 [token-store.ts](token-store.ts) に、本文4.1節の `createTokenStore` を広げたものを書いてください。`issue` と `consume` は本文と同じ動きで、次を足します。
 
@@ -279,6 +321,18 @@ purge(): number {
 ```
 
 ### 問題6 一時的な失敗だけやり直す
+
+**目的**: メールを送るのに失敗したとき、一時的な失敗だけを、待つ時間を延ばしながらやり直します。
+
+**作るもの**: [retry.ts](retry.ts)（`realSleep` はひな形にある）に、次の3個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `TRANSIENT_CODES` | 定数 | やり直してよい、接続の失敗の `code`（`ESOCKET`・`ETIMEDOUT`・`ECONNECTION`） | しない |
+| `isTransient(err: unknown): boolean` | 関数 | やり直せば届くかもしれない失敗なら `true` | する |
+| `sendWithRetry(` | 関数 | 送れたら何回目で送れたかを返す（やり直してもだめなら、最後のエラーを投げる） | する |
+
+「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
 
 [retry.ts](retry.ts) に、2つの関数を書いてください（本文3.3節）。
 
@@ -362,6 +416,17 @@ export async function sendWithRetry(send: (mail: Mail) => Promise<void>, mail: M
 
 ### 問題7 メールを後ろで送る列
 
+**目的**: メールを1通ずつ順に送る列を作ります。リクエストは送り終わるのを待たずに返せます。
+
+**作るもの**: [mail-queue.ts](mail-queue.ts) に、次の2個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `createMailQueue(send: (mail: Mail) => Promise<void>, { onError = (_mail: Mail, _err: unknown) => {} } = {})` | 関数 | `enqueue(mail)` と `idle()`（列が空になるまで待つ Promise）を持つオブジェクトを返す | する |
+| `run()` | 関数 | `createMailQueue` の中で、列が空になるまで1通ずつ送る（失敗は `onError` に渡して、次を送る） | しない（関数の中に書く） |
+
+「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
+
 [mail-queue.ts](mail-queue.ts) に、`createMailQueue(send, { onError })` を書いてください。本文7節の `deliver` を、「1通ずつ順に送る列」にしたものです。
 
 | 返すもの | すること |
@@ -439,6 +504,20 @@ return {
 ## 発展
 
 ### 問題8 パスワードの再設定の API
+
+**目的**: パスワードの再設定の2つの API（忘れた・新しいパスワード）を足します。登録済みかどうかが分からないように、いつも同じ応答を返します。
+
+**作るもの**: [reset-app.ts](reset-app.ts)（前半の登録・確認・ログインはひな形にある）に、次の5個を書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `Forgot` | Zod のスキーマ | 「忘れた」のボディ（`email`）のスキーマ | しない |
+| `Reset` | Zod のスキーマ | 新しいパスワードのボディ（`token`・`newPassword`）のスキーマ | しない |
+| `RESET_TTL_MIN` | 定数 | 再設定のリンクの期限（30 分） | しない |
+| `RESEND_INTERVAL` | 定数 | 同じアドレスへの再設定のメールを送る間隔（1分） | しない |
+| `createResetApp({ mailer, baseUrl = 'http://127.0.0.1:9637', now = Date.now }: { mailer: Mailer; baseUrl?: string; now?: () => number })` | 関数 | 最後に `POST /api/password/forgot` と `POST /api/password/reset` を足す | する |
+
+「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
 
 [reset-app.ts](reset-app.ts) は、本文5.2節の `email-app.ts` と同じ前半（登録・確認・ログイン）を持つ `createResetApp` です。最後の `// ここを書く` に、本文6節の2つの API を足してください。
 
