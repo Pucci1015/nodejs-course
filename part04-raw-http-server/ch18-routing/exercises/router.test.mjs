@@ -7,8 +7,8 @@ import http from 'node:http';
 import net from 'node:net';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { createApp } from '../../ch17-minimal-server/solutions/app.mjs';
-import { sendJson, sendText } from '../../ch17-minimal-server/solutions/send.mjs';
+import { createApp } from '#ch17/app.mjs';
+import { sendJson, sendText } from '#ch17/send.mjs';
 
 const { Router } = await import(pathToFileURL(path.resolve(import.meta.dirname, process.env.MODULE ?? './router.mjs')).href);
 

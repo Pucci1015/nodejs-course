@@ -19,6 +19,7 @@
 ## テストの使い方
 
 - 問題1〜3・5〜7: `○○.mjs` の「ここを書く」を埋め、`node --test ○○.test.mjs` ですべてのテストが通れば完成です。
+- 前の章の部品（`createApp`・`HttpError` など）は、`'#ch17/app.mjs'` のように `#` で始まる名前で読みます。自分の解答で動かしたいときは、[部の README の「切り替え表」](../../README.md)のとおり、`~/dev/part04/package.json` の行を書き換えます。自分で書くファイルでも、前の章の部品は `#` の名前で読んでください（場所で読むと、`HttpError` が2つになり、`instanceof` が合わずに 500 になります）。
 - 問題8は `bash check-views.sh` で確かめます。模範解答は、問題5・6の解答と、第17・18章の模範解答を使います。
 - 問題2・3の `html` は、本文で使った [../samples/mini-html.mjs](../samples/mini-html.mjs) を `import` しています。
 

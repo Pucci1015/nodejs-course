@@ -3,8 +3,8 @@
 //   curl -i -F 'title=テスト' -F 'file=@../../ch19-static-files/samples/public/img/logo.svg' http://127.0.0.1:9204/upload
 // 受け取ったファイルは保存せず、名前・大きさ・最初のバイトを表示するだけ
 import http from 'node:http';
-import { createApp, HttpError } from '../../ch17-minimal-server/solutions/app.mjs';
-import { sendHtml } from '../../ch17-minimal-server/solutions/send.mjs';
+import { createApp, HttpError } from '#ch17/app.mjs';
+import { sendHtml } from '#ch17/send.mjs';
 import { readFormData } from './form-data.mjs';
 
 const PORT = 9204;

@@ -4,7 +4,7 @@
 //   curl -i http://127.0.0.1:9182/private                          → 401
 //   curl -i -H 'Authorization: Bearer demo' http://127.0.0.1:9182/private
 import http from 'node:http';
-import { sendJson, sendText } from '../../ch17-minimal-server/solutions/send.mjs';
+import { sendJson, sendText } from '#ch17/send.mjs';
 
 const PORT = 9182;
 

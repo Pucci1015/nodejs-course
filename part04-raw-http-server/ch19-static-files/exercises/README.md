@@ -20,6 +20,7 @@
 ## テストの使い方
 
 - 問題1〜3・5〜8: `○○.mjs` の「ここを書く」を埋め、`node --test ○○.test.mjs` ですべてのテストが通れば完成です。テスト用のファイルは OS の一時フォルダに作り、最後に消します。
+- 前の章の部品（`createApp`・`HttpError` など）は、`'#ch17/app.mjs'` のように `#` で始まる名前で読みます。自分の解答で動かしたいときは、[部の README の「切り替え表」](../../README.md)のとおり、`~/dev/part04/package.json` の行を書き換えます。自分で書くファイルでも、前の章の部品は `#` の名前で読んでください（場所で読むと、`HttpError` が2つになり、`instanceof` が合わずに 500 になります）。
 - 問題6は、問題5の `safe-path.mjs` を使います。問題5を先に解いてください。
 - 問題9は `bash check-static.sh` で確かめます。
 
@@ -606,7 +607,7 @@ $ bash check-static.sh
 ```js
 import http from 'node:http';
 import path from 'node:path';
-import { createApp } from '../../ch17-minimal-server/solutions/app.mjs';
+import { createApp } from '#ch17/app.mjs';
 import { serveStatic } from './static.mjs';
 
 const root = path.resolve(import.meta.dirname, '../samples/public');

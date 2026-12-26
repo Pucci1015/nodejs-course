@@ -4,10 +4,10 @@
 import crypto from 'node:crypto';
 import http from 'node:http';
 import { promisify } from 'node:util';
-import { createApp, HttpError } from '../../ch17-minimal-server/solutions/app.mjs';
-import { sendHtml, sendJson, redirect } from '../../ch17-minimal-server/solutions/send.mjs';
-import { Router } from '../../ch18-routing/solutions/router.mjs';
-import { readForm } from '../../ch20-request-body/solutions/body.mjs';
+import { createApp, HttpError } from '#ch17/app.mjs';
+import { sendHtml, sendJson, redirect } from '#ch17/send.mjs';
+import { Router } from '#ch18/router.mjs';
+import { readForm } from '#ch20/body.mjs';
 import { html } from '../../ch21-html-templates/samples/mini-html.mjs';
 import { SessionStore, withSession, newSessionId } from './session.mjs';
 

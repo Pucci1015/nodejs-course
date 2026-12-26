@@ -13,7 +13,7 @@
 | [urlpattern-demo.mjs](urlpattern-demo.mjs) | 組み込みの `URLPattern` | 8 | — |
 | [middleware-demo.mjs](middleware-demo.mjs) | ミドルウェア（時間を測る、ヘッダを足す、ログインの確認） | 10 | 9182 |
 
-外部のパッケージは使わないので、`npm install` は不要です。`~/dev/part04/ch18-routing/samples` で（`cd samples` で移ってから）、次のように動かします。サーバのサンプルは、第17章の模範解答（`../../ch17-minimal-server/solutions/`）を `import` しています。
+外部のパッケージは使わないので、`npm install` は不要です。`~/dev/part04/ch18-routing/samples` で（`cd samples` で移ってから）、次のように動かします。サーバのサンプルは、第17章の部品を `'#ch17/app.mjs'`・`'#ch17/send.mjs'` の名前で `import` しています（最初は模範解答。部の README の「切り替え表」）。
 
 ```sh
 $ node url-parts.mjs

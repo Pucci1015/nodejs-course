@@ -1,6 +1,6 @@
 // multipart/form-data（ファイルのアップロード）を、組み込みの Request.formData() で読む（第20章 8節）
 // 上限付きでボディを全部読んでから、Request に渡す。ファイルもメモリに入るので、上限は小さめにする
-import { HttpError } from '../../ch17-minimal-server/solutions/app.mjs';
+import { HttpError } from '#ch17/app.mjs';
 
 export async function readFormData(req, { limit = 5 * 1024 * 1024 } = {}) {
   const type = (req.headers['content-type'] ?? '').toLowerCase();

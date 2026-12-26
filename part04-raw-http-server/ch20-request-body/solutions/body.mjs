@@ -1,5 +1,5 @@
 // 問題5 解答例: リクエストのボディを、大きさの上限付きで読む
-import { HttpError } from '../../ch17-minimal-server/solutions/app.mjs';
+import { HttpError } from '#ch17/app.mjs';
 
 const tooLarge = (limit) =>
   // 上限を超えたら、残りは受け取らずに接続を閉じる（Connection: close）。

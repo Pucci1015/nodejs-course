@@ -9,7 +9,7 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { createApp } from '../../ch17-minimal-server/solutions/app.mjs';
+import { createApp } from '#ch17/app.mjs';
 
 const { serveStatic } = await import(pathToFileURL(path.resolve(import.meta.dirname, process.env.MODULE ?? './static.mjs')).href);
 

@@ -2,7 +2,7 @@
 // 使い方: node if-router.mjs   → curl -i http://127.0.0.1:9180/api/tasks
 // 小さいうちは読みやすいが、ルートが増えると、順番・メソッド・404 と 405 の区別が崩れていく
 import http from 'node:http';
-import { sendJson, sendText } from '../../ch17-minimal-server/solutions/send.mjs';
+import { sendJson, sendText } from '#ch17/send.mjs';
 
 const PORT = 9180;
 const tasks = [

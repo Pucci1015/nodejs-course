@@ -28,7 +28,7 @@ Flask では `@app.route` を書くだけで Web アプリが動きました。�
 
 - 練習問題の多くは、**テスト**（`node --test ○○.test.mjs`）か**確認スクリプト**（`bash check-○○.sh`）で確かめます。最初はほとんど失敗し、すべて成功すれば完成です。模範解答は `MODULE=../solutions/○○.mjs node --test ○○.test.mjs` や `bash check-○○.sh ../solutions/○○.mjs` で確かめられます。
 - 確認スクリプトは、`bash check-○○.sh` のように `bash` を付けて動かします。サーバを起動して確かめ、最後に止めます。
-- 後の章のサンプルと練習問題は、前の章の模範解答を `import` して使います（第18章の Router は、第17章の `createApp` を使う、など）。前の章の自分の解答を使いたいときは、`import` のパスを書き換えてください。
+- 後の章のサンプルと練習問題は、前の章の部品を `import` して使います（第18章の Router は、第17章の `createApp` を使う、など）。どのファイルを使うかは、下の「切り替え表」の1か所で決めます。
 - サーバは `127.0.0.1` だけで待ち受けます。ポートは章ごとに分けています: 第17章 9170〜9179（「手を動かす」は 9179）、第18章 9180〜9184（「手を動かす」は 9183）、第19章 9190〜9196（「手を動かす」は 9196）、第20章 9200〜9206（「手を動かす」は 9206）、第21章 9210〜9216（「手を動かす」は 9216）、第22章 9220〜9226（「手を動かす」は 9226）、成果物 9230（テストは 9231）。
 - 実習は `~/dev/part04/` で行います。第17章の最初に、この部のフォルダを丸ごと `~/dev/part04` にコピーします（教材のフォルダは見本として残しておくため）。各章の本文の「手を動かす」で書くファイルの完成形は、その章の `samples/` にあります。
 - 外部のパッケージは使いません。`npm install` は不要です。成果物は `~/dev/bbs` で作ります（自分の Git のリポジトリとデータを、コピーした教材と分けておくため）。
@@ -36,6 +36,38 @@ Flask では `@app.route` を書くだけで Web アプリが動きました。�
 - 攻撃の仕組みにふれる練習問題（パストラバーサル、プロトタイプ汚染、セッションの扱い）は、どれも**自分の Mac の中で動かしているサーバ**だけを相手にし、「自分のサーバが正しく断るか」を確かめるものです。
 - Node.js は、第1部 第2章で mise を使って入れたものを使います。この部は Node.js 24 以降を前提にしていて、執筆時点では 24 と 26 で動作を確かめています。
 - Flask と比べる説明では、まず Flask（と、その中の Werkzeug・Jinja2）が何をしてくれていたのかを説明してから、Node.js で同じことを書きます。
+
+## 切り替え表（前の章の部品を、模範解答と自分の解答のどちらで動かすか）
+
+第18〜22章のサンプル・練習問題のひな形・テスト・模範解答は、前の章の部品を、ファイルの場所ではなく `#` で始まる名前で読みます。
+
+```js
+import { createApp, HttpError } from '#ch17/app.mjs';
+```
+
+`#ch17/app.mjs` が本当はどのファイルなのかは、部のフォルダ（`~/dev/part04/`）の `package.json` の `imports` に書いてあります（第14章で学んだ `imports` と同じ仕組みです）。
+
+```json
+"imports": {
+  "#ch17/app.mjs": "./ch17-minimal-server/solutions/app.mjs",
+  "#ch17/send.mjs": "./ch17-minimal-server/solutions/send.mjs",
+  "#ch18/router.mjs": "./ch18-routing/solutions/router.mjs",
+  "#ch20/body.mjs": "./ch20-request-body/solutions/body.mjs"
+}
+```
+
+| 名前 | 中身 | 自分の解答 |
+| --- | --- | --- |
+| `#ch17/app.mjs` | `createApp`・`HttpError` | 第17章 練習問題5 の `exercises/app.mjs` |
+| `#ch17/send.mjs` | `sendText`・`sendHtml`・`sendJson`・`redirect`・`noContent` | 第17章 練習問題6 の `exercises/send.mjs` |
+| `#ch18/router.mjs` | `Router` | 第18章 練習問題6 の `exercises/router.mjs`（同じフォルダの `pattern.mjs` も使う） |
+| `#ch20/body.mjs` | `readBody`・`readJson`・`readForm` など | 第20章 練習問題5 の `exercises/body.mjs` |
+
+**自分の解答を使うとき**は、`~/dev/part04/package.json` の、その行の `solutions` を `exercises` に書き換えます（その部品のテストがすべて通ってから）。自分で書くファイルでも、前の章の部品は `'#ch17/app.mjs'` のように `#` の名前で読んでください。
+
+**なぜ1か所で決めるのか**: `HttpError` のようなクラスは、ファイルごとに別のクラスです。自分の `exercises/app.mjs` の `HttpError` と、`solutions/app.mjs` の `HttpError` は、名前も中身も同じでも、`instanceof` では別物になります。たとえば、Router が `solutions` の `HttpError(405)` を投げ、自分の `createApp` が `err instanceof HttpError`（自分のほう）で調べると、`false` になって 405 ではなく 500 を返してしまいます。全部のファイルが同じ `#ch17/app.mjs` を読めば、クラスはいつも1つになり、この食い違いが起きません。
+
+> 部のフォルダを丸ごとコピーすれば `package.json` も入ります。2026-12-26 より前に `~/dev/part04` を作った人は、教材の `part04-raw-http-server/package.json` を `~/dev/part04/` にコピーし、自分で書いたファイルの `'../../ch17-minimal-server/solutions/app.mjs'` などの `import` を `'#ch17/app.mjs'` などに書き換えてください。
 
 ## 第4部を終えたときにできること
 

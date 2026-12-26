@@ -3,7 +3,7 @@
 // 確かめる: node --test safe-path.test.mjs
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { HttpError } from '../../ch17-minimal-server/solutions/app.mjs';
+import { HttpError } from '#ch17/app.mjs';
 
 /**
  * @param {string} root 公開するフォルダ（絶対パス）
