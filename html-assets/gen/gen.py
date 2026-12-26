@@ -249,6 +249,24 @@ def para_html(text, ctx, linker):
     return f'<p>{inline(t, linker)}</p>'
 
 
+HANDS_H_RE = re.compile(r'^(\d+\.(?:\d+)?)\s+手を動かす[:：]\s*(.*)$', re.S)
+
+
+def hands_heading(h, b, ctx, sid=None):
+    """「## N. 手を動かす: …」「### N.M 手を動かす: …」の見出しに、印と「やった」のチェックボックスを付ける
+    （段落の「**手を動かす**: …」と同じ見た目。ch05 の手書きの HTML とも同じ形）。
+    同じ節の中の段落の「手を動かす」は、印の名前がぶつからないよう -t2 から数える。"""
+    m = HANDS_H_RE.match(b.text.strip())
+    if not m or ctx.where != 'text':
+        return h
+    sid = sid or ctx.section
+    mt = re.match(r'^<(h[23]) ([^>]*)>', h)
+    tag, attrs = mt.group(1), mt.group(2)
+    ctx.try_seq[sid] = max(ctx.try_seq.get(sid, 0), 1)
+    return (f'<{tag} {attrs}><span class="hands">手を動かす</span>{esc(m.group(1))} {inline(m.group(2), make_linker(ctx))}'
+            f'<label class="check"><input type="checkbox" data-done="{sid}">やった</label></{tag}>')
+
+
 def render_block(b, ctx, linker):
     if b.kind == 'para':
         return para_html(b.text, ctx, linker)
@@ -354,6 +372,7 @@ def build_text(chdir, ctx, conf, figs):
                 xseq += 1
                 ctx.section, ctx.secnum = f'x{xseq}', ''
                 h = f'<h2 id="x{xseq}" data-toc="{esc(t)}">{inline(b.text, make_linker(ctx))}</h2>'
+            h = hands_heading(h, b, ctx)
             out.append((h, b))
             continue
         if b.kind == 'heading' and b.level == 3:
@@ -366,7 +385,7 @@ def build_text(chdir, ctx, conf, figs):
             else:
                 xseq += 1
                 sid = f'{ctx.section.split("-")[0]}-x{xseq}'
-            out.append((f'<h3 id="{sid}">{inline(b.text, make_linker(ctx))}</h3>', b))
+            out.append((hands_heading(f'<h3 id="{sid}">{inline(b.text, make_linker(ctx))}</h3>', b, ctx, sid), b))
             continue
         h = render_block(b, ctx, make_linker(ctx))
         if h is None:
@@ -394,7 +413,8 @@ def usage_note(conf):
 <li>「手を動かす」と練習問題には印（<b>やった</b> / <b>できた</b>）を付けられます。印はこのブラウザにだけ保存されます。</li>
 <li>「式と結果」の表は、<b>予想してから押す</b>で結果が出ます。先に自分で予想するか、REPL に打ってから押してください。</li>
 <li>点線が付いた語に触れると、短い説明が出ます。上のタブの「用語集」で一覧を見られます。</li>
-<li>広い画面では、タブの右の<b>本文と並べて見る</b>で、左に本文、右に練習問題を並べられます。</li>{extra}
+<li>広い画面では、タブの右の<b>本文と並べて見る</b>で、左に本文、右に練習問題を並べられます。</li>
+<li>前の章で学んだことを見返したいときは、右上の<b>教材全体を探す</b>（キーボードなら <kbd>/</kbd>）で、全部の章の本文・練習問題・用語集から探せます。</li>{extra}
 </ul>
 </div>'''
 

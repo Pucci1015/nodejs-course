@@ -4,6 +4,7 @@
   python3 build.py ch17 ch18     # hand/ch17・hand/ch18 の章を作る
   python3 build.py --part 4      # 第4部の章と成果物を全部
   python3 build.py --all         # hand/ にあるものを全部
+  （最後に search.py で、教材全体を探す索引 html-assets/search-index.js も作り直す。--no-index で飛ばす）
 hand/<key>/conf.json の "src" が章のフォルダ（教材のルートからの場所）。
 "embed" があれば、hand/<key>/*.tpl.js・figs.tpl.html の /*@名前@*/ に、そのファイルの中身を入れてから作る
 （"file" は1つか配列。"@/..." は章のフォルダから、それ以外は hand/<key>/ から数える。
@@ -144,9 +145,12 @@ def main(argv):
         n = int(argv[1])
         todo = [k for k in keys if json.loads(rd(os.path.join(hand_root, k, 'conf.json')))['src'].startswith(f'part{n:02d}-')]
     else:
-        todo = argv
+        todo = [a for a in argv if not a.startswith('--')]
     for k in todo:
         build(k)
+    # 教材全体を探す索引（html-assets/search-index.js）も作り直す。--no-index で飛ばせる
+    if todo and '--no-index' not in argv:
+        subprocess.run([sys.executable, os.path.join(HERE, 'search.py')], check=True)
 
 
 if __name__ == '__main__':
