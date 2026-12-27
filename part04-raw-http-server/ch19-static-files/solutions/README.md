@@ -8,8 +8,9 @@
 | [inside-check.mjs](inside-check.mjs) | 問題2: `isInside`・`isHidden` |
 | [etag.mjs](etag.mjs) | 問題3: `weakEtag`・`isNotModified` |
 | [safe-path.mjs](safe-path.mjs) | 問題5: `safePath`・`resolveFile` |
-| [static.mjs](static.mjs) | 問題6: `serveStatic`（問題7の `parseRange` を使って Range にも対応） |
-| [range.mjs](range.mjs) | 問題7: `parseRange` |
+| [static.mjs](static.mjs) | 問題6: `serveStatic`（304・キャッシュ・HEAD・mount。問題3の `etag.mjs` と問題5の `safe-path.mjs` を使う） |
+| [range.mjs](range.mjs) | 問題7-1: `parseRange` |
+| [static-range.mjs](static-range.mjs) | 問題7-2: 問題6の `serveStatic` に Range（206・416）を足したもの。変えた所に `// 追加（7-2）:`・`// 変更（7-2）:` |
 | [encoding.mjs](encoding.mjs) | 問題8: `negotiateEncoding` |
 | [static-server.mjs](static-server.mjs) | 問題9: `serveStatic` で書き直した静的ファイルのサーバ。`node static-server.mjs フォルダ` で、好きなフォルダを公開する道具にもなる |
 
@@ -22,18 +23,23 @@ $ MODULE=../solutions/etag.mjs node --test etag.test.mjs
 $ MODULE=../solutions/safe-path.mjs node --test safe-path.test.mjs
 $ MODULE=../solutions/static.mjs node --test static.test.mjs
 $ MODULE=../solutions/range.mjs node --test range.test.mjs
+$ MODULE=../solutions/static-range.mjs node --test static-range.test.mjs
+$ MODULE=../solutions/static-range.mjs node --test static.test.mjs
 $ MODULE=../solutions/encoding.mjs node --test encoding.test.mjs
 $ bash check-static.sh ../solutions/static-server.mjs
 ```
 
-`static.mjs` の Range は、次のように試せます。
+`static-range.mjs` の Range は、問題9の [static-server.mjs](static-server.mjs) の `import` を `'./static-range.mjs'` に変えたコピーで、次のように試せます。
 
 ```sh
-$ node ../solutions/static-server.mjs
+$ sed 's#./static.mjs#./static-range.mjs#' ../solutions/static-server.mjs > ../solutions/range-server.mjs
+$ node ../solutions/range-server.mjs
 # 別のターミナルで
 $ curl -i -r 0-8 http://127.0.0.1:9195/hello.txt      # 206
 $ curl -i -r 999- http://127.0.0.1:9195/hello.txt     # 416
 ```
+
+`sed 's#元#先#'` は、各行の「元」を「先」に置き換えて出力します（第1章）。`>` で新しいファイルに書きます。
 
 ---
 
@@ -141,14 +147,18 @@ export function isNotModified(ifNoneMatch, etag) {
 - **パスは `%xx` のまま取り出す。** Router の `params['*']` は、もう戻した後の値です。それを `resolveFile` に渡すと2回戻すことになり、`/%2541.txt` が `A.txt` を返してしまいます（テストの「%xx を戻すのは1回だけ」）
 - `mount` は `${mount}/` で始まるかを調べる。`/static` だけで調べると `/statichello.txt` も通ってしまいます
 - **先に `fs.open` してから、`fh.stat()`** で大きさと時刻を調べる（本文5節）
-- ETag は `W/"大きさ-更新時刻"`（16進数）。中身を読まずに作れます。中身が同じでも更新時刻が変われば ETag は変わりますが、そのときは 200 で送り直すだけなので困りません
+- ETag は問題3の `weakEtag`（`W/"大きさ-更新時刻"`）、比べるのは問題3の `isNotModified` です。中身を読まずに作れます。中身が同じでも更新時刻が変われば ETag は変わりますが、そのときは 200 で送り直すだけなので困りません
 - 304 には `Content-Type` を付けていません。304 は本文が無いので不要です（付けても間違いではありません）
 - `If-Modified-Since` の比較は、ファイルの時刻を秒に切り捨ててから行います。`Last-Modified` は秒までしか書けないので、切り捨てないと、ブラウザが送ってきた `If-Modified-Since`（= 前の `Last-Modified`）より、ファイルの時刻がいつもわずかに後になり、304 になりません
-- 途中で失敗したら（ヘッダを送った後なら）`res.destroy()`。`finally` でファイルを閉じます
+- `If-Modified-Since` が日付として読めない（`Date.parse` が `NaN`）ときは、304 にしません。比べられないので、新しいものを送るほうが安全です（テストの `yesterday`）
+- 流している途中で客が切ったとき（`ERR_STREAM_PREMATURE_CLOSE`）は何もしません。ほかのエラーは投げ直します。ヘッダを送った後なので、`createApp`（第17章 問題5）が `res.headersSent` を見て `res.destroy()` で接続を切ります。`serveStatic` の中で `destroy` を書く必要はありません
+- `finally` でファイルを閉じます。`fh.createReadStream` は、読み終わると自分でもファイルを閉じますが、304・HEAD・空のファイルのときは読まないので、`finally` が要ります（閉じたものをもう一度 `close` しても、エラーにはなりません）
 
 テストの「ファイルが変わると、ETag も変わる」で `fs.utimes` を使っているのは、書き込みが速すぎると、更新時刻がミリ秒まで同じになることがあるからです。
 
-## 問題7 Range ヘッダを読む
+## 問題7 Range に対応する
+
+### 7-1 Range ヘッダを読む
 
 [range.mjs](range.mjs) は、`/^bytes=(\d*)-(\d*)$/` で形を確かめてから、3つの形に分けています。
 
@@ -162,6 +172,17 @@ export function isNotModified(ifNoneMatch, etag) {
 | `bytes=5-2` | `{ start: 5, end: 2 }` | 同じ |
 
 `Content-Length` と本文が合わないと、第17章 練習問題4の6番のように、接続の中のバイトの区切りがずれます。
+
+### 7-2 `serveStatic` で 206・416 を返す
+
+[static-range.mjs](static-range.mjs) は、問題6の [static.mjs](static.mjs) に、`range` オプションと R1〜R7 を足したものです。変えたのは、引数・`Accept-Ranges`・304 の後の 15 行ほどだけです（`// 追加（7-2）:`・`// 変更（7-2）:`）。
+
+- **304 を先に決める**（R6）: 「変わっていない」なら、一部も全部も送る必要がありません
+- **`Content-Length` は返す部分のバイト数**（`end - start + 1`）。全体の大きさのままにすると、本文が足りずに、客は残りを待ち続けます
+- 416 には `Content-Range: bytes */全体` を付けます。客は、全体の大きさを知って頼み直せます
+- `range: false` は、Range を返したくないもの（その都度作るファイルなど）のための逃げ道です。第4部の成果物の掲示板では使いません
+
+第4部の成果物の掲示板（`project-bbs`）は、CSS を返すだけなので、Range の無い問題6の `static.mjs` を使います。
 
 ## 問題8 Accept-Encoding を読む
 

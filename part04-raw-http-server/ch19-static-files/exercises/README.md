@@ -11,7 +11,7 @@
 | 4 | 基本 | パスの組み立ての結果を予想する（調べる問題） | [predict-paths.mjs](predict-paths.mjs) | 4 | — |
 | 5 | 応用 | 外に出ないパスを作る `safePath`・`resolveFile` | [safe-path.mjs](safe-path.mjs)、[safe-path.test.mjs](safe-path.test.mjs) | 4 | — |
 | 6 | 応用 | 静的ファイルのハンドラ `serveStatic`（304・キャッシュ・HEAD・mount） | [static.mjs](static.mjs)、[static.test.mjs](static.test.mjs) | 3〜6 | 空いている番号 |
-| 7 | 応用 | Range ヘッダを読む `parseRange` | [range.mjs](range.mjs)、[range.test.mjs](range.test.mjs) | 7 | — |
+| 7 | 応用 | Range に対応する（7-1 Range ヘッダを読む `parseRange`、7-2 `serveStatic` で 206・416 を返す） | [range.mjs](range.mjs)、[range.test.mjs](range.test.mjs)、[static-range.mjs](static-range.mjs)、[static-range.test.mjs](static-range.test.mjs) | 5・7 | 空いている番号 |
 | 8 | 発展 | Accept-Encoding を読む `negotiateEncoding` | [encoding.mjs](encoding.mjs)、[encoding.test.mjs](encoding.test.mjs) | 8 | — |
 | 9 | 発展 | それらしく見える静的ファイルのサーバのバグを直す | [buggy-static.mjs](buggy-static.mjs)、[check-static.sh](check-static.sh) | 2〜6 | 9195 |
 
@@ -19,9 +19,9 @@
 
 ## テストの使い方
 
-- 問題1〜3・5〜8: `○○.mjs` の「ここを書く」を埋め、`node --test ○○.test.mjs` ですべてのテストが通れば完成です。テスト用のファイルは OS の一時フォルダに作り、最後に消します。
+- 問題1〜3・5〜8: `○○.mjs` の「ここを書く」を埋め（7-2 は、問題6の `static.mjs` をコピーしてから足す）、`node --test ○○.test.mjs` ですべてのテストが通れば完成です。テスト用のファイルは OS の一時フォルダに作り、最後に消します。
 - 前の章の部品（`createApp`・`HttpError` など）は、`'#ch17/app.mjs'` のように `#` で始まる名前で読みます。自分の解答で動かしたいときは、[部の README の「切り替え表」](../../README.md)のとおり、`~/dev/part04/package.json` の行を書き換えます。自分で書くファイルでも、前の章の部品は `#` の名前で読んでください（場所で読むと、`HttpError` が2つになり、`instanceof` が合わずに 500 になります）。
-- 問題6は、問題5の `safe-path.mjs` を使います。問題5を先に解いてください。
+- 問題6は、問題3の `etag.mjs` と問題5の `safe-path.mjs` を使います。問題3・5を先に解いてください。問題7-2 は、問題6と 7-1 を使います。
 - 問題9は `bash check-static.sh` で確かめます。
 
 ---
@@ -235,7 +235,7 @@ export function isNotModified(ifNoneMatch, etag) {
 
 **`resolveFile(root, urlPath, { index = 'index.html' })`**: `safePath` で作ったパスについて、次を確かめる（async）。
 
-- ファイルなら `{ path: たどった先の本当のパス }`
+- ファイルなら `{ path: たどった先の本当のパス }`。ファイルでもフォルダでもないもの（名前付きパイプなど。`stat.isFile()` が `false`）は `HttpError(404)`
 - フォルダで、`urlPath` が `/` で終わっていなければ `{ redirect: urlPath + '/' }`
 - フォルダで `/` で終わっていれば、中の `index` のファイル。無ければ `HttpError(404)`
 - 無い（`ENOENT`）、途中がファイル（`ENOTDIR`、`/index.html/x`）、名前が長すぎる（`ENAMETOOLONG`）は `HttpError(404)`。読む許可が無い（`EACCES`）は `HttpError(403)`
@@ -258,7 +258,8 @@ $ node --test safe-path.test.mjs
 3. 戻したものを `/` で分け、最後以外に `''` があれば 404、`.` で始まるものがあれば 404。全部通れば、つないだパスを返す
 4. `resolveFile`: `safePath` で作ったパスを `fs.stat` する。フォルダで、`urlPath` が `/` で終わらなければ `{ redirect: urlPath + '/' }`。終わっていれば `path.join(…, index)` をもう一度 `stat`
 5. `stat` の失敗は `err.code` で分ける（`ENOENT`・`ENOTDIR`・`ENAMETOOLONG` は 404、`EACCES` は 403、それ以外はそのまま投げる）
-6. `fs.realpath(root)` と `fs.realpath(ファイル)` を `Promise.all` で両方出し、`path.relative` で外なら 403。中なら `{ path: 本当のパス }`
+6. 最後の `stat` が `isFile()` でなければ 404（名前付きパイプを開くと、書く人が来るまで待ち続けてしまうため）
+7. `fs.realpath(root)` と `fs.realpath(ファイル)` を `Promise.all` で両方出し、`path.relative` で外なら 403。中なら `{ path: 本当のパス }`
 
 ヒント3（骨組み）:
 
@@ -298,6 +299,7 @@ export async function resolveFile(root, urlPath, { index = 'index.html' } = {}) 
     if (err.code === 'EACCES') throw new HttpError(403, '開けません');
     throw err;
   }
+  if (!stat.isFile()) throw new HttpError(404, 'ありません');
   const [realRoot, realFile] = await Promise.all([fs.realpath(root), fs.realpath(file)]);
   /* ? 外なら 403 */
   return { path: realFile };
@@ -306,43 +308,71 @@ export async function resolveFile(root, urlPath, { index = 'index.html' } = {}) 
 
 ### 問題6 静的ファイルのハンドラ
 
-**目的**: この章の部品をまとめて、ETag・304・Range・HEAD に対応した静的ファイルのハンドラを完成させます。第4部の成果物の掲示板で使います。
+**目的**: 問題3（ETag）と問題5（安全なパス）の部品をまとめて、304・キャッシュ・HEAD・`mount` に対応した静的ファイルのハンドラを作ります。第4部の成果物の掲示板で、CSS を返すのに使います。Range（206・416）は、この問題では扱いません（問題7-2 で足します）。
 
-**作るもの**: [static.mjs](static.mjs) に、次の5個を書きます。
+**作るもの**: [static.mjs](static.mjs) に、次の2個を書きます。
 
 | 名前 | 種類 | 何をするか | export |
 | --- | --- | --- | --- |
-| `makeEtag(stat)` | 関数 | `fs.stat` の結果から弱い ETag を作る（問題3の `weakEtag` と同じもの） | する |
-| `etagMatches(header, etag)` | 関数 | `If-None-Match` に、この ETag が入っているか（`W/` を無視して比べる） | しない |
-| `strip(t)` | 関数 | `etagMatches` の中で、前後の空白と頭の `W/` を取った ETag にする（両方の ETag に使うのでまとめる） | しない（関数の中に書く） |
-| `notModified(req, etag, mtime)` | 関数 | リクエストのヘッダ（`If-None-Match`・`If-Modified-Since`）から、304 を返してよいかを決める | しない |
-| `serveStatic(root, { mount = '', index = 'index.html', cacheControl = 'no-cache', range = true } = {})` | 関数 | ファイルを返すハンドラ `(req, res) => Promise` を作って返す | する |
+| `notModified(req, etag, mtime)` | 関数 | リクエストの `If-None-Match`・`If-Modified-Since` から、304 を返してよいかを `true`・`false` で返す（仕様5） | しない |
+| `serveStatic(root, { mount = '', index = 'index.html', cacheControl = 'no-cache' } = {})` | 関数 | ファイルを返すハンドラ `(req, res) => Promise` を作って返す | する |
 
 「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
 
-[static.mjs](static.mjs) の `serveStatic(root, options)` を完成させてください。返り値は `(req, res) => Promise` のハンドラで、`createApp(serveStatic(root))` のように使います。
+前の問題で作ったものを、`import` して使います（[static.mjs](static.mjs) の先頭に、もう書いてあります）。**問題3と問題5を先に解いてください。**
+
+| 使うもの | どこで作ったか | この問題での使い道 |
+| --- | --- | --- |
+| `resolveFile(root, urlPath, { index })` | 問題5（`./safe-path.mjs`） | パスから返すファイルを決める。`{ path }` か `{ redirect }` を返し、だめなら `HttpError` を投げる |
+| `weakEtag(stat)` | 問題3（`./etag.mjs`） | ETag を作る |
+| `isNotModified(ifNoneMatch, etag)` | 問題3（`./etag.mjs`） | `If-None-Match` と ETag を比べる |
+| `contentType(file)` | `../samples/mime.mjs`（本文3.1節） | Content-Type を決める |
+| `HttpError(status, message, { headers })` | 第17章（`#ch17/app.mjs`） | 405・404 を投げる |
+
+返り値のハンドラは、`createApp(serveStatic(root))` のように `createApp` で包んで使います。ハンドラが投げた `HttpError` は、`createApp` が JSON のエラーの応答にします（第17章 問題5）。
 
 | オプション | 既定 | 意味 |
 | --- | --- | --- |
 | `mount` | `''` | この URL の下だけを扱う（`'/static'` なら `/static/style.css` が `root/style.css`） |
-| `index` | `'index.html'` | フォルダのときに返すファイル |
-| `cacheControl` | `'no-cache'` | `Cache-Control` の値。関数なら `(ファイルのパス) => 値` |
+| `index` | `'index.html'` | フォルダのときに返すファイル（`resolveFile` にそのまま渡す） |
+| `cacheControl` | `'no-cache'` | `Cache-Control` の値。関数なら `cacheControl(ファイルのパス)` を呼んだ戻り値を使う |
 
-仕様:
+仕様（番号は、模範解答のコメントの番号と同じです）:
 
-1. GET と HEAD 以外は `HttpError(405)` と `Allow: GET, HEAD`
-2. パスは `req.pathname`（第18章の Router が入れる）、無ければ `req.url` から、**クエリを除いて** `%xx` のまま取り出す。`mount + '/'` で始まらなければ 404。`mount` を取り除いた残りを `resolveFile` に渡す
-3. `redirect` なら 308。`Location` は `mount + 案内先 + 元のクエリ`
-4. 200 のヘッダ: `Content-Type`（`../samples/mime.mjs` の `contentType`）、`Content-Length`、`Last-Modified`、`ETag`、`Cache-Control`、`X-Content-Type-Options: nosniff`
-5. `If-None-Match` が ETag と合えば（`W/` を無視して比べる。`,` で並んだものや `*` も）、304。`If-None-Match` が無いときだけ `If-Modified-Since` を見て、ファイルの更新時刻（秒まで）がその日時より後でなければ 304。304 には本文を付けず、`ETag`・`Last-Modified`・`Cache-Control` は付ける
-6. HEAD は、GET と同じヘッダで本文なし
-7. 本文は Stream で流す。空のファイルも返せる
+1. `req.method` が `GET` と `HEAD` 以外なら、`new HttpError(405, 'このメソッドは使えません', { headers: { Allow: 'GET, HEAD' } })` を投げる
+2. パスは `req.pathname`（第18章の Router が入れる）を使い、無ければ `new URL(`http://localhost${req.url}`).pathname` で、**クエリを除いて、`%xx` のまま**取り出す（Router の `req.params['*']` は `%xx` を戻した後の値なので使わない。`resolveFile` がもう1回戻すことになる）。パスが `` `${mount}/` `` で始まらなければ `new HttpError(404, 'ありません')` を投げる。始まっていれば、頭の `mount` を取り除いた残り（`/style.css` など）を `resolveFile` に渡す。`resolveFile` が投げた `HttpError` は、そのまま外へ出してよい
+3. `resolveFile` が `{ redirect }` を返したら 308。`Location` は `mount + redirect + 元のクエリ`（`req.url` の `?` から後ろ。無ければ `''`）。本文は無く、`Content-Length: 0`
+4. `{ path }` を返したら、`fs.open(path, 'r')` で開き、開いたファイルの `fh.stat()` で大きさと時刻を調べる（本文5節。先に開くのは、調べてから開くまでの間に、ファイルが変わっても困らないようにするため）。ヘッダは次の6つ:
+
+   | ヘッダ | 値 |
+   | --- | --- |
+   | `Content-Type` | `contentType(path)` |
+   | `Content-Length` | `stat.size`（200 のときだけ） |
+   | `Last-Modified` | `stat.mtime.toUTCString()` |
+   | `ETag` | `weakEtag(stat)` |
+   | `Cache-Control` | オプションの `cacheControl`（関数なら呼んだ値） |
+   | `X-Content-Type-Options` | `nosniff` |
+
+5. 次のときは **304**（本文なし）。304 には `Content-Type` と `Content-Length` を付けず、`Last-Modified`・`ETag`・`Cache-Control`・`X-Content-Type-Options` は付ける
+   - `If-None-Match` があれば、それだけで決める: `isNotModified(If-None-Match の値, etag)` が `true` なら 304（`If-Modified-Since` は見ない）
+   - `If-None-Match` が無く、`If-Modified-Since` があるとき: `Date.parse` で日時にする。**読めなければ（`NaN`）304 にしない。** 読めたら、ファイルの更新時刻を秒に切り捨てた値（`Math.floor(mtime.getTime() / 1000) * 1000`）が、その日時と同じか前なら 304
+   - どちらも無ければ 304 にしない
+6. HEAD は、GET と同じ 200 のヘッダを返し、本文は送らない（`res.end()`）
+7. 空のファイル（`stat.size === 0`）は、`Content-Length: 0` の 200 を返し、本文は送らずに `res.end()`（`createReadStream` の `end` が `-1` になるため。本文5節）
+8. それ以外は、`pipeline(fh.createReadStream({ start: 0, end: stat.size - 1 }), res)` で流す。流している途中で客が接続を切ったとき（`err.code` が `'ERR_STREAM_PREMATURE_CLOSE'`）は、何もしない。ほかのエラーは、そのまま投げる（ヘッダを送った後なので、`createApp` が接続を切って、失敗したことを客に伝えます。第17章 問題5）
+9. 開いたファイルは、304・HEAD・失敗のときも含めて、最後に必ず `await fh.close()` で閉じる（`try` … `finally`）
+
+考えなくてよいこと:
+
+- Range（206・416）、圧縮（`Content-Encoding`）。問題7-2・問題8で扱います
+- `resolveFile` で確かめてから `fs.open` するまでの間に、ファイルが消えること（そのときは 500 になってかまいません）
+- 304 の判定の中で、ETag の比べ方（`W/`・`,`・`*`）を自分で書くこと。問題3の `isNotModified` に任せます
 
 ```sh
 $ node --test static.test.mjs
 ```
 
-最初は 13 個のうち 8 個が失敗します（問題5が解けている場合）。すべて通れば完成です。
+最初は 13 個のうち 8 個が失敗します（問題3・5が解けている場合）。すべて通れば完成です。
 
 一度に全部を書かず、次の順に、テストの名前の一部を `--test-name-pattern` に渡して1段ずつ確かめると、迷いません。
 
@@ -352,23 +382,33 @@ $ node --test static.test.mjs
 | 6-2 | パスを取り出し、`mount` を取り除き、308 にクエリを残す（2・3） | `--test-name-pattern='クエリ\|308\|403\|%xx'` |
 | 6-3 | 200 のヘッダを全部付ける（4） | `--test-name-pattern='ファイルを返す\|ETag と Last-Modified\|mount'` |
 | 6-4 | 304 を返す（5） | `--test-name-pattern='304\|ファイルが変わると'` |
-| 6-5 | HEAD と空のファイル（6・7） | `--test-name-pattern='HEAD\|空のファイル'` |
+| 6-5 | HEAD と空のファイル、流す、閉じる（6〜9） | `--test-name-pattern='HEAD\|空のファイル'` |
 
 `|` は「または」です（`--test-name-pattern` の値は正規表現。第11章10.3節）。
 
-ヒント1（使うもの）: 問題5の `resolveFile`、問題3の弱い ETag と比べ方、本文6.2節（`Last-Modified`・304。`toUTCString`・`Date.parse` は6.2節の表）、本文5節の表（`fs.open`・`createReadStream`・`pipeline`）、`../samples/mime.mjs` の `contentType`。
+ヒント1（使うもの）: 上の「使うもの」の表、本文5節の表（`fs.open`・`fh.stat`・`fh.createReadStream`・`pipeline`・`fh.close` と `ERR_STREAM_PREMATURE_CLOSE`）、本文6.2節の表（`toUTCString`・`Date.parse`・`getTime`・`Number.isNaN`・`Math.floor`）、`typeof 値 === 'function'`（関数か調べる）、`'redirect' in found`（オブジェクトにその名前があるか）、`delete headers['Content-Type']`（オブジェクトから項目を消す）、`try` … `finally`（第12章）。
 
 ヒント2（手順）: 上の段階の表の順に書きます。
 
-1. （6-1）最初に、メソッドが GET・HEAD 以外なら `HttpError(405, …, { headers: { Allow: 'GET, HEAD' } })`
-2. （6-2）`req.pathname ?? new URL(…).pathname` でパスを取る。`mount + '/'` で始まらなければ 404。`pathname.slice(mount.length)` を `resolveFile` に渡す。`redirect` なら、`req.url` の `?` から後ろを足して 308
-3. （6-3）`fs.open` して `fh.stat()`。ヘッダのオブジェクトを作る（`Content-Type`・`Last-Modified: stat.mtime.toUTCString()`・`ETag`・`Cache-Control`（関数なら呼ぶ）・`nosniff`）
-4. （6-4）304 か決める関数 `notModified(req, etag, mtime)` を作る。`If-None-Match` があれば ETag だけで決める。無ければ `If-Modified-Since` を `Date.parse` し、`Math.floor(mtime.getTime() / 1000) * 1000 <= since` なら 304。304 では `Content-Type` を消して `writeHead(304, headers)`
-5. （6-5）`Content-Length` を足して `writeHead(200, headers)`。HEAD か空のファイルなら `res.end()`、それ以外は `pipeline(fh.createReadStream(), res)`。最後に `finally` で `fh.close()`
+1. （6-1）最初に、メソッドが GET・HEAD 以外なら 405 を投げる
+2. （6-2）`req.pathname ?? new URL(…).pathname` でパスを取る。`` `${mount}/` `` で始まらなければ 404。`pathname.slice(mount.length)` を `resolveFile` に渡す。`redirect` なら、`req.url` の `?` から後ろを足して 308
+3. （6-3）`fs.open` して、`try` の中で `fh.stat()`。仕様4の表のヘッダのオブジェクトを作る
+4. （6-4）`notModified(req, etag, stat.mtime)` を作る。`req.headers['if-none-match']` があれば `isNotModified` の結果を返す。無ければ `req.headers['if-modified-since']` を `Date.parse` し、`NaN` なら `false`、そうでなければ秒に切り捨てた時刻と比べる。`true` なら `Content-Type` を消して `writeHead(304, headers)` → `res.end()` → `return`
+5. （6-5）`Content-Length` を足して `writeHead(200, headers)`。HEAD か空のファイルなら `res.end()` して `return`。それ以外は `pipeline` を `try` / `catch` で包み、`ERR_STREAM_PREMATURE_CLOSE` 以外は投げ直す。全体の `finally` で `fh.close()`
 
 ヒント3（骨組み）:
 
 ```js
+function notModified(req, etag, mtime) {
+  const inm = req.headers['if-none-match'];
+  if (inm !== undefined) return isNotModified(inm, etag);
+  const ims = req.headers['if-modified-since'];
+  if (ims === undefined) return false;
+  const since = Date.parse(ims);
+  if (/* ? 読めない */) return false;
+  return /* ? 秒に切り捨てた mtime */ <= since;
+}
+
 export function serveStatic(root, { mount = '', index = 'index.html', cacheControl = 'no-cache' } = {}) {
   return async (req, res) => {
     if (req.method !== 'GET' && req.method !== 'HEAD') {
@@ -386,7 +426,7 @@ export function serveStatic(root, { mount = '', index = 'index.html', cacheContr
     const fh = await fs.open(found.path, 'r');
     try {
       const stat = await fh.stat();
-      const etag = `W/"${stat.size.toString(16)}-${Math.floor(stat.mtimeMs).toString(16)}"`;
+      const etag = weakEtag(stat);
       const headers = {
         'Content-Type': contentType(found.path),
         'Last-Modified': stat.mtime.toUTCString(),
@@ -402,8 +442,15 @@ export function serveStatic(root, { mount = '', index = 'index.html', cacheContr
       }
       headers['Content-Length'] = stat.size;
       res.writeHead(200, headers);
-      if (/* ? HEAD か空 */) { res.end(); return; }
-      await pipeline(fh.createReadStream({ autoClose: false }), res);
+      if (/* ? HEAD か空 */) {
+        res.end();
+        return;
+      }
+      try {
+        await pipeline(fh.createReadStream({ start: 0, end: stat.size - 1 }), res);
+      } catch (err) {
+        if (/* ? 客が先に切った、でなければ */) throw err;
+      }
     } finally {
       await fh.close();
     }
@@ -411,9 +458,11 @@ export function serveStatic(root, { mount = '', index = 'index.html', cacheContr
 }
 ```
 
-### 問題7 Range ヘッダを読む
+### 問題7 Range に対応する
 
-**目的**: `Range` ヘッダを読み、ファイルのどの部分を返すかを決めます。動画の途中から見る・ダウンロードの続きから取る、の仕組みです。
+**目的**: `Range` ヘッダを読み（7-1）、問題6の `serveStatic` で、頼まれた部分だけを 206 で返せるようにします（7-2）。動画の途中から見る・ダウンロードの続きから取る、の仕組みです。7-1 を終えてから 7-2 に進みます。
+
+#### 7-1 Range ヘッダを読む `parseRange`
 
 **作るもの**: [range.mjs](range.mjs) に、次の1つを書きます。
 
@@ -455,9 +504,9 @@ export function serveStatic(root, { mount = '', index = 'index.html', cacheContr
 $ node --test range.test.mjs
 ```
 
-[range.mjs](range.mjs) には `range-demo.mjs` と同じ簡単な読み方が入っています。最初は 8 個のうち 6 個が失敗します。すべて通れば完成です。模範解答の `serveStatic` は、この `parseRange` を使って 206 と 416 を返します。
+[range.mjs](range.mjs) には `range-demo.mjs` と同じ簡単な読み方が入っています。最初は 8 個のうち 6 個が失敗します。すべて通れば完成です。この `parseRange` を、7-2 で `serveStatic` から使います。
 
-ヒント1（使うもの）: 本文7節の Range と `range-demo.mjs`、正規表現の `exec` とグループ（第18章4節の表、第11章10.4節）、`Math.min`・`Math.max`、`Number.isSafeInteger`。
+ヒント1（使うもの）: 本文7節の Range と `range-demo.mjs`、正規表現の `exec` とグループ（第18章4節の表、第11章10.4節）、`Math.min`・`Math.max`。
 
 ヒント2（手順）:
 
@@ -492,6 +541,104 @@ export function parseRange(header, size) {
   if (start >= size) return 'unsatisfiable';
   return { start, end };
 }
+```
+
+#### 7-2 `serveStatic` で 206・416 を返す
+
+**作るもの**: [static-range.mjs](static-range.mjs) に、問題6の `serveStatic` に Range を足したものを書きます。
+
+| 名前 | 種類 | 何をするか | export |
+| --- | --- | --- | --- |
+| `serveStatic(root, { mount = '', index = 'index.html', cacheControl = 'no-cache', range = true } = {})` | 関数 | 問題6と同じハンドラに、`range` オプションと、206・416 の応答を足したもの | する |
+| `notModified(req, etag, mtime)` | 関数 | 問題6と同じ（変えない） | しない |
+
+始め方: 問題6のテストがすべて通ったら、`static.mjs` を `static-range.mjs` にコピーし（中に入っている「まだ書いていません」のファイルを上書きします）、先頭に `import { parseRange } from './range.mjs';` を足します。
+
+```sh
+$ cp static.mjs static-range.mjs
+```
+
+足すオプション:
+
+| オプション | 既定 | 意味 |
+| --- | --- | --- |
+| `range` | `true` | `false` なら Range を見ない（`Accept-Ranges` も付けず、いつも 200 で全部を返す） |
+
+仕様（問題6の仕様1〜9はそのまま。次の R1〜R7 を足します）:
+
+| 番号 | こういうとき | すること |
+| --- | --- | --- |
+| R1 | `range` が `true` | 200・206・304 のヘッダに `Accept-Ranges: bytes` を足す（「Range に対応している」の印。本文7節） |
+| R2 | `parseRange(req.headers.range, stat.size)` が `{ start, end }` | **206**。ほかのヘッダは 200 と同じで、`Content-Range: bytes 始め-終わり/全体の大きさ` を足し、`Content-Length` は返す部分のバイト数（`end - start + 1`）。本文は `fh.createReadStream({ start, end })` で、その部分だけ流す |
+| R3 | `parseRange` が `'unsatisfiable'` | **416**。ヘッダは `Content-Range: bytes */全体の大きさ` と `Content-Length: 0` の2つだけで、本文は無い |
+| R4 | `parseRange` が `null`（Range が無い・読めない・複数の範囲） | 問題6と同じ 200 で全部 |
+| R5 | HEAD に Range が付いている | 206 か 416 のヘッダを返し、本文は送らない（仕様6と同じ考え方） |
+| R6 | 304 になる（仕様5） | Range より先に 304 を決める（Range は見ない） |
+| R7 | `range` が `false` | `parseRange` を呼ばず、R4 と同じにする |
+
+`size` が 10 のファイル（中身 `0123456789`）の例:
+
+| リクエストの `Range` | ステータス | `Content-Range` | `Content-Length` | 本文 |
+| --- | --- | --- | --- | --- |
+| （無し） | 200 | （無し） | 10 | `0123456789` |
+| `bytes=0-3` | 206 | `bytes 0-3/10` | 4 | `0123` |
+| `bytes=-3` | 206 | `bytes 7-9/10` | 3 | `789` |
+| `bytes=10-` | 416 | `bytes */10` | 0 | （無し） |
+| `bytes=5-2` | 200 | （無し） | 10 | `0123456789` |
+
+考えなくてよいこと:
+
+- 複数の範囲（`multipart/byteranges`）。`parseRange` が `null` を返すので、全部を 200 で返します
+- `If-Range` ヘッダ（「変わっていなければ一部、変わっていたら全部」を頼むもの）
+
+```sh
+$ node --test static-range.test.mjs
+$ MODULE=./static-range.mjs node --test static.test.mjs   # 問題6の動きが壊れていないか
+```
+
+問題6の `static.mjs` をコピーしたばかりのときは、8 個のうち 5 個が失敗します。どちらのテストもすべて通れば完成です。
+
+ヒント1（使うもの）: 7-1 の `parseRange`、本文7節（206・416・`Content-Range`・`Accept-Ranges` と `range-demo.mjs` の出力）、本文5節の表（`fh.createReadStream({ start, end })`）。
+
+ヒント2（手順）:
+
+1. 引数に `range = true` を足す。ヘッダのオブジェクトを作った後で、`range` なら `Accept-Ranges` を足す（R1）
+2. 304 の `if` の後（R6）で、`let status = 200; let start = 0; let end = stat.size - 1;` を用意する
+3. `range` なら `parseRange(…)`、そうでなければ `null` を `r` に入れる（R7）
+4. `r === 'unsatisfiable'` なら、416 のヘッダだけで `writeHead` → `res.end()` → `return`（R3）
+5. `r` が `null` でなければ、`status = 206`、`start = r.start`・`end = r.end` にして、`Content-Range` を足す（R2）
+6. `Content-Length` を `end - start + 1` にし、`writeHead(status, headers)`。Range が無いときは `stat.size - 1 - 0 + 1` で全体の大きさ、空のファイルなら `-1 - 0 + 1` で 0 になります
+7. `createReadStream` に `{ start, end }` を渡す。HEAD と空のファイルの `res.end()` は、問題6のまま（R5）
+
+ヒント3（骨組み）: 問題6の 304 の `if` の後を、次のように変えます。
+
+```js
+      let status = 200;
+      let start = 0;
+      let end = stat.size - 1;
+      const r = range ? parseRange(req.headers.range, stat.size) : null;
+      if (r === 'unsatisfiable') {
+        res.writeHead(416, { 'Content-Range': /* ? */, 'Content-Length': 0 });
+        res.end();
+        return;
+      }
+      if (r !== null) {
+        status = 206;
+        start = r.start;
+        end = r.end;
+        headers['Content-Range'] = /* ? */;
+      }
+      headers['Content-Length'] = /* ? */;
+      res.writeHead(status, headers);
+      if (req.method === 'HEAD' || stat.size === 0) {
+        res.end();
+        return;
+      }
+      try {
+        await pipeline(fh.createReadStream({ /* ? */ }), res);
+      } catch (err) {
+        if (err.code !== 'ERR_STREAM_PREMATURE_CLOSE') throw err;
+      }
 ```
 
 ---
