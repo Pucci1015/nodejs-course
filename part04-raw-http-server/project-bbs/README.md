@@ -144,7 +144,7 @@ $ printf 'node_modules/\ndata/\n' > .gitignore   # データのファイルは�
 | `createApp`・`HttpError` | 第17章 `solutions/app.mjs` | `src/lib/http-app.mjs` |
 | `sendHtml`・`sendJson`・`redirect` | 第17章 `solutions/send.mjs` | `src/lib/send.mjs` |
 | `Router` と、それが使う `pattern.mjs` | 第18章 `solutions/` | `src/lib/router.mjs`・`pattern.mjs` |
-| `serveStatic` と、それが使うもの | 第19章 `solutions/static.mjs`・`range.mjs`・`safe-path.mjs`、`samples/mime.mjs` | 同じ名前 |
+| `serveStatic` と、それが使うもの | 第19章 `solutions/static.mjs`（問題6）・`etag.mjs`（問題3）・`safe-path.mjs`（問題5）、`samples/mime.mjs`。Range（問題7-2）は使わない | 同じ名前 |
 | `readForm` | 第20章 `solutions/body.mjs` | `src/lib/body.mjs` |
 | `html`・`raw` | 第21章 `samples/mini-html.mjs` | `src/lib/mini-html.mjs` |
 | `attrs`・`queryString` | 第21章 `solutions/html-helpers.mjs` | `src/lib/html-helpers.mjs` |

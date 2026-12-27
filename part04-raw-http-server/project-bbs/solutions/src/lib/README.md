@@ -7,7 +7,7 @@
 | [http-app.mjs](http-app.mjs) | 第17章 `solutions/app.mjs` | `createApp`・`HttpError` |
 | [send.mjs](send.mjs) | 第17章 `solutions/send.mjs` | `sendHtml`・`sendJson`・`redirect` |
 | [router.mjs](router.mjs)、[pattern.mjs](pattern.mjs) | 第18章 `solutions/` | `Router` |
-| [static.mjs](static.mjs)、[range.mjs](range.mjs)、[safe-path.mjs](safe-path.mjs)、[mime.mjs](mime.mjs) | 第19章 `solutions/`・`samples/mime.mjs` | `serveStatic` |
+| [static.mjs](static.mjs)、[etag.mjs](etag.mjs)、[safe-path.mjs](safe-path.mjs)、[mime.mjs](mime.mjs) | 第19章 `solutions/`（問題6・3・5）・`samples/mime.mjs` | `serveStatic`（Range の無い問題6のもの） |
 | [body.mjs](body.mjs) | 第20章 `solutions/body.mjs` | `readForm` |
 | [mini-html.mjs](mini-html.mjs) | 第21章 `samples/mini-html.mjs` | `html` |
 | [html-helpers.mjs](html-helpers.mjs) | 第21章 `solutions/html-helpers.mjs` | `attrs`・`queryString` |

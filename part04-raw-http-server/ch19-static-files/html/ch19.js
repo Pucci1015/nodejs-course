@@ -422,8 +422,7 @@ function parseRange(header, size) {
     end = b === '' ? size - 1 : Math.min(Number(b), size - 1); // ファイルより後ろを頼まれたら、最後までにする
     if (b !== '' && Number(b) < start) return null; // bytes=5-2 は形が正しくない → 無視する
   }
-  if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end)) return null;
-  if (start >= size) return 'unsatisfiable';
+  if (start >= size) return 'unsatisfiable'; // とても大きな始まり（bytes=99999999999999999999-）も、ここで 416 になる
   return { start, end };
 }
 // 問題8 解答例: Accept-Encoding を読んで、どの圧縮で返すかを決める
