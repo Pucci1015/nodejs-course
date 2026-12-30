@@ -44,6 +44,9 @@
 | `body` | `body` | 文字列。空にできない。1〜500 文字（制約の名前は `comments_body_check`） |
 | `createdAt` | `created_at` | タイムゾーン付きの日時。空にできない。入れなければ今の時刻 |
 
+**使うもの（思い出す）**（本文2.1節の表。どれも import してあります）: `pgTable('comments', { 列 }, (t) => [check(…)])`、`integer().primaryKey().generatedAlwaysAsIdentity()`、`integer('task_id').notNull().references(() => tasks.id, { onDelete: 'cascade' })`（`tasks` は `./schema.mjs` から import してあります）、`text().notNull()`、`timestamp('created_at', { withTimezone: true }).notNull().defaultNow()`、`` check('comments_body_check', sql`length(${t.body}) BETWEEN 1 AND 500`) ``。JavaScript の名前と列の名前が同じなら、`text()` のように名前を省けます。
+
+
 ```sh
 $ node --test comments-schema.test.mjs
 ℹ pass 5
@@ -56,7 +59,7 @@ $ node --test comments-schema.test.mjs
 
 1. `pgTable('comments', { … }, (t) => [ … ])` の形にします。1つ目の引数が表の名前、2つ目が列、3つ目が制約です。
 2. 列は、JavaScript の名前をキーに、`integer('task_id')` のように列の名前を引数に書きます。本文2節の `taskTags` の `taskId` が、ほぼそのまま使えます。
-3. `body` の 1〜500 文字は、3つ目の引数で `check('comments_body_check', sql\`length(${t.body}) BETWEEN 1 AND 500\`)` です。
+3. `body` の 1〜500 文字は、3つ目の引数で `` check('comments_body_check', sql`length(${t.body}) BETWEEN 1 AND 500`) `` です。
 4. テストは、書いたスキーマから drizzle-kit に `CREATE TABLE` の SQL を作らせ、テスト用のスキーマで動かしてから、行を入れて確かめます。
 
 ヒント3（骨組み）:
@@ -91,6 +94,17 @@ export const comments = pgTable(
 | `countByStatus(db)` | 関数 | 状態ごとの数のオブジェクトを返す | する |
 | `overdue(db, { date, limit })` | 関数 | `date` より前が締め切りの、終わっていないタスクの題名を返す | する |
 
+**関数の形**: 4つとも `async` で **Promise** を返します（第32章 問題1と同じ値）。
+
+**使うもの（思い出す）**（本文4.2節。どれも import してあります）:
+
+| 名前 | 何をするか |
+| --- | --- |
+| `db.select({ title: tasks.title }).from(tasks).where(…).orderBy(asc(tasks.id)).limit(n)` | 選ぶ列を `{ 名前: 列 }` で書く。`await` すると、そのキーのオブジェクトの配列 |
+| `eq(列, 値)`・`ne(列, 値)`・`lt(列, 値)`・`` ilike(列, `%${word}%`) ``・`and(条件1, 条件2)` | `=`・`<>`・`<`・`ILIKE`（第32章 問題1）・`AND` |
+| `count()` と `.groupBy(tasks.status)` | 状態ごとの数。`count()` は number で返る |
+
+
 第32章の練習問題1の4つの関数を、[builder-queries.mjs](builder-queries.mjs) に、Drizzle のクエリビルダで書いてください（本文4.2節）。SQL を文字列で書かず、`sql` のタグ付きテンプレートや `db.execute` も使いません。
 
 | 関数 | 返すもの |
@@ -113,7 +127,7 @@ $ node --test builder-queries.test.mjs
 ヒント2（手順）:
 
 1. `findByStatus`: `db.select({ title: tasks.title }).from(tasks).where(eq(tasks.status, status)).orderBy(asc(tasks.id))` の結果を `.map((r) => r.title)` で配列にします。
-2. `searchTitle`: `select({ id: tasks.id, title: tasks.title })` に `ilike(tasks.title, \`%${word}%\`)` で絞ります。
+2. `searchTitle`: `select({ id: tasks.id, title: tasks.title })` に `` ilike(tasks.title, `%${word}%`) `` で絞ります。
 3. `countByStatus`: `select({ status: tasks.status, n: count() })` に `.groupBy(tasks.status)` を付け、先に作った `{ todo: 0, doing: 0, done: 0 }` に入れます。Drizzle の `count()` は number で返ります。
 4. `overdue`: `and(ne(tasks.status, 'done'), lt(tasks.dueDate, date))` で絞り、`orderBy(asc(tasks.dueDate))`・`limit(limit)` です。
 
@@ -145,6 +159,22 @@ export async function overdue(db, { date, limit }) {
 | 名前 | 種類 | 何をするか | export |
 | --- | --- | --- | --- |
 | `listQuery(db, { status, q, dueBefore, sort = 'id', order = 'asc', limit = 20 } = {})` | 関数 | 渡された条件だけで絞り込んだタスクの一覧を返す（知らない並べ方などは `RangeError`） | する |
+
+**関数の形**:
+
+| 呼び方 | 受け取るもの | 返すもの | うまくいかないとき |
+| --- | --- | --- | --- |
+| `listQuery(db, options)` | `db`、条件（どれも省略できる） | `await` する前のクエリ（**`listQuery` は Promise を返す関数ではない**。返ったものを `await` すると行の配列になる） | `sort`・`order`・`limit` が決まりに合わなければ、すぐに `RangeError` を投げる |
+
+**使うもの（思い出す）**:
+
+| 名前 | どこで | 何をするか |
+| --- | --- | --- |
+| `Object.hasOwn(SORTABLE, sort)` | 第31章 問題2 | 表にある名前か（`'toString'` を通さない） |
+| `Number.isInteger(limit)` | 第11章 | 整数か |
+| 条件の配列 `conditions` に `push` して `and(...conditions)` | 本文4.2節 | 渡された条件だけを足す。配列が空だと `and()` は `undefined` を返し、`.where(undefined)` は `WHERE` を付けない |
+| `const direction = order === 'asc' ? asc : desc;`・`.orderBy(direction(SORTABLE[sort]), asc(tasks.id))` | 本文4.2節 | 関数を変数に入れて選ぶ。最後にいつも id の順 |
+
 
 一覧の API で、URL の `?status=todo&q=本&sort=dueDate` のように、来た条件だけで絞り込むことがよくあります。[list-query.mjs](list-query.mjs) の `listQuery(db, options)` を書いてください（本文4.2節）。
 
@@ -278,6 +308,21 @@ await closeDb();
 | `tagsOf(db, taskId)` | 関数 | タスクのタグの名前を返す | する |
 | `tasksWithTags(db)` | 関数 | タスクと、そのタグ（名前の順）の配列の一覧を返す | する |
 
+**関数の形**: 3つとも `async` で **Promise** を返します（名前の配列か、タスクの配列）。`setTags` は、無いタスクなら Promise が失敗します（reject。Drizzle のエラーで、`err.cause.code` が `'23503'`。自分で投げなくても、`task_tags` に足すときに PostgreSQL が断る）。
+
+**使うもの（思い出す）**:
+
+| 名前 | どこで | 何をするか |
+| --- | --- | --- |
+| `db.transaction(async (tx) => { … })` | 本文6.1節 | 中では `db` の代わりに `tx` を使う。中で失敗すると全部取り消し、同じエラーで失敗する。戻り値は中の関数の戻り値 |
+| `tx.delete(taskTags).where(eq(taskTags.taskId, taskId))` | 本文4.2節 | 前のタグを外す |
+| `tx.insert(tags).values([{ name }, …]).onConflictDoNothing()` | 本文4.2節 | まとめて足す。もうある名前は何もしない（`values` に空の配列は渡せないので、`names` が空なら先に `[]` を返す） |
+| `inArray(tags.name, 名前の配列)` | 本文4.2節 | `IN (…)`。足した（またはもうあった）タグの id をまとめて読む |
+| `db.select(…).from(taskTags).innerJoin(tags, eq(tags.id, taskTags.tagId))` | 本文5.1節 | つないで読む |
+| `db.query.tasks.findMany({ columns, with, orderBy })` | 本文5.1節 | タスクと、つながったタグを2回の SQL で読む。`with: { taskTags: { columns: {}, with: { tag: { columns: { name: true } } } } }` で、`t.taskTags[i].tag.name` になる。タグの順は `.sort()` で並べる |
+| `[...new Set(names)]` | 第11章 7.4節 | 同じ名前を1つに |
+
+
 第32章の練習問題5の3つの関数を、[task-tags.mjs](task-tags.mjs) に、Drizzle で書いてください（本文5・6節）。テストの表には、最初からタグ「家」「急ぎ」があります。
 
 | 関数 | 仕様 |
@@ -340,6 +385,16 @@ export function setTags(db, taskId, names) {
 | --- | --- | --- | --- |
 | `fastReport(db)` | 関数 | `slowReport` と同じ結果を、決まった少ない回数の SQL で返す | する |
 
+**関数の形**: `fastReport(db)` は `async` で、**Promise**（`await` すると `slowReport` と同じ配列）を返します。
+
+**使うもの（思い出す）**:
+
+| 名前 | どこで | 何をするか |
+| --- | --- | --- |
+| `db.select({ tag: tags.name, title: tasks.title, status: tasks.status }).from(tags).leftJoin(taskTags, …).leftJoin(tasks, …).orderBy(asc(tags.name), asc(tasks.id))` | 本文5.1節・第30章 1.2節 | 1回の SQL で、タグとタスクの組を全部読む。タスクの無いタグも、`title` が `null` の1行で出る |
+| `new Map()` で、タグの名前ごとに `{ tag, total, open }` をまとめる | 第11章 7.4節 | `Map` は入れた順を覚えるので、名前の順のまま `[...byTag.values()]` で配列にできる |
+
+
 [tag-report.mjs](tag-report.mjs) の `slowReport(db)` は、タグごとに、付いているタスクの数と、終わっていないタスクの題名を返します。正しく動きますが、タグが N 個あると SQL を 1 + N 回送ります。同じ結果を返す `fastReport(db)` を、**SQL 2 回まで**で書いてください（本文5節）。
 
 ```js
@@ -401,6 +456,20 @@ export async function fastReport(db) {
 | `complete(db, id, { expectedVersion })` | 関数 | `version` が合うときだけ終わらせ、変えた行を返す（合わなければ `null`） | する |
 | `rename(db, id, title)` | 関数 | 題名を変え、`{ ok: true, task }` か `{ ok: false, reason }`（`'not-found'`・`'duplicate'`・`'invalid'`）を返す | する |
 
+**関数の形**: 3つとも `async` で **Promise** を返します。`rename` だけは、決めた3つの理由に入らないエラー（NOT NULL など）なら、Promise が失敗します（reject。受け取ったエラーをそのまま投げ直す）。
+
+**使うもの（思い出す）**:
+
+| 名前 | どこで | 何をするか |
+| --- | --- | --- |
+| `gt(tasks.id, after)` | （新しい関数。import してあります） | `>`（`lt` の逆） |
+| `.limit(limit + 1)` | 第30章 6.1節 | 1つ多く読み、続きがあるかを知る |
+| `db.update(tasks).set({ … }).where(…).returning({ id: tasks.id, … })` | 本文4.2節 | 変えた行の配列を返す。合う行が無ければ `[]`（`const [row] = …` で `undefined`。`row ?? null`） |
+| `` version: sql`${tasks.version} + 1` `` | 本文4.2節 | 今の値に 1 を足す |
+| `completedAt: new Date()` | 第32章 4.2節 | `timestamptz` の列には `Date` を渡し、`Date` で返る |
+| `try { … } catch (err) { const code = err.cause?.code; … }` と `PG.UNIQUE_VIOLATION`・`PG.CHECK_VIOLATION` | 本文6.1節（`./pg-errors.mjs`） | Drizzle はエラーを包むので、PostgreSQL のコードは `err.cause.code` にある |
+
+
 [task-actions.mjs](task-actions.mjs) に、3つの関数を書いてください（本文4.2・6節）。
 
 | 関数 | 仕様 |
@@ -428,12 +497,12 @@ $ node --test task-actions.test.mjs
 ℹ fail 0
 ```
 
-ヒント1（使うもの）: 第30章 6節（キーセットと `limit + 1`）、本文4.2節の `sql\`${tasks.version} + 1\`` と `.returning({ … })`、6.1節の `err.cause`、[pg-errors.mjs](pg-errors.mjs) の `PG`。
+ヒント1（使うもの）: 第30章 6節（キーセットと `limit + 1`）、本文4.2節の `` sql`${tasks.version} + 1` `` と `.returning({ … })`、6.1節の `err.cause`、[pg-errors.mjs](pg-errors.mjs) の `PG`。
 
 ヒント2（手順）:
 
 1. `listPage`: `gt(tasks.id, after)` で絞り、`orderBy(asc(tasks.id))`・`limit(limit + 1)` で読みます。`limit` より多ければ続きがあり、`next` は `items` の最後の `id` です。
-2. `complete`: `db.update(tasks).set({ status: 'done', completedAt: now, updatedAt: now, version: sql\`${tasks.version} + 1\` })` に `and(eq(tasks.id, id), eq(tasks.version, expectedVersion))` の `where` を付け、`.returning({ id, status, version, completedAt })` の1つ目（無ければ `null`）を返します。
+2. `complete`: `` db.update(tasks).set({ status: 'done', completedAt: now, updatedAt: now, version: sql`${tasks.version} + 1` }) `` に `and(eq(tasks.id, id), eq(tasks.version, expectedVersion))` の `where` を付け、`.returning({ id, status, version, completedAt })` の1つ目（無ければ `null`）を返します。
 3. `rename`: `try` の中で `update … set({ title }) … returning({ id, title })` します。行が無ければ `not-found` です。
 4. `catch (err)` では `err.cause?.code` を見て、`PG.UNIQUE_VIOLATION` なら `duplicate`、`PG.CHECK_VIOLATION` なら `invalid`、それ以外は `throw err` です。
 
@@ -470,6 +539,9 @@ export async function rename(db, id, title) {
 | --- | --- | --- |
 | `priority` | `priority` | 整数。空にできない。入れなければ `2`。1〜3 だけ（制約の名前は `tasks_priority_check`） |
 
+**使うもの（思い出す）**（本文2.1節・3節）: 列は `priority: integer().notNull().default(2)`、制約は表の3つ目の引数の配列に `` check('tasks_priority_check', sql`${t.priority} BETWEEN 1 AND 3`) `` を足します（今ある `check` の並びと同じ形）。`npx drizzle-kit generate --name 名前` は、スキーマと `drizzle/meta/` の記録を比べて、違いだけの SQL を作ります。
+
+
 手順:
 
 1. `app-schema.mjs` の「ここに … を足す」の2か所を書きます。
@@ -492,12 +564,12 @@ $ node --test app-schema.test.mjs
 - `drizzle/` の中のファイルは、手で書き換えないでください。
 - まちがえて作ってしまったとき（名前を付け忘れた、2回作った など）は、`npx drizzle-kit drop` で、最後に作ったマイグレーションを選んで消してから、作り直します（`drop` は、ファイルと `drizzle/meta/` の記録を一緒に消すコマンドです。まだどこにも当てていないものにだけ使います）。
 
-ヒント1（使うもの）: 本文2.1節の `integer`・`.notNull()`・`.default(…)`・`check('名前', sql\`…\`)`、3.1節の `npx drizzle-kit generate --name …`、3.3節の表の形を変える手順、第31章 5.1節の「`NOT NULL` の列を足すときは `DEFAULT` が要る」。
+ヒント1（使うもの）: 本文2.1節の `integer`・`.notNull()`・`.default(…)`・`` check('名前', sql`…`) ``、3.1節の `npx drizzle-kit generate --name …`、3.3節の表の形を変える手順、第31章 5.1節の「`NOT NULL` の列を足すときは `DEFAULT` が要る」。
 
 ヒント2（手順）:
 
 1. `app-schema.mjs` の列のところに `priority: integer('priority').notNull().default(2)` を足します。
-2. 3つ目の引数の配列に `check('tasks_priority_check', sql\`${t.priority} BETWEEN 1 AND 3\`)` を足します。
+2. 3つ目の引数の配列に `` check('tasks_priority_check', sql`${t.priority} BETWEEN 1 AND 3`) `` を足します。
 3. `exercises/` で `npx drizzle-kit generate --name add_priority` を打ちます。スキーマを書き換えた後に `generate` を忘れると、テストの「スキーマを最後に変えた後で generate してある」が失敗します。
 4. できた `drizzle/0001_add_priority.sql` に、`ALTER TABLE "tasks" ADD COLUMN "priority" integer DEFAULT 2 NOT NULL` と `ADD CONSTRAINT "tasks_priority_check" CHECK (…)` があることを確かめます。
 

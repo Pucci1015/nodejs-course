@@ -46,6 +46,20 @@
 | `dueBetween(db, from, to)` | 関数 | 締め切りが `from`〜`to` のタスクを返す | する |
 | `overdue(db, { date, limit })` | 関数 | `date` より前が締め切りの、終わっていないタスクの題名を返す | する |
 
+**関数の形**: 4つとも、データベース（`node:sqlite` の `db`）と探す値を受け取り、配列を返します（**Promise ではない**。投げない。合うものが無ければ `[]`）。
+
+**使うもの（思い出す）**:
+
+| 名前 | どこで | 何をするか |
+| --- | --- | --- |
+| `` db.prepare('… WHERE title LIKE ?').all(`%${word}%`) `` | 本文1.1節 | 「含む」。`%` は値の側に付ける |
+| `db.prepare('… due_date < $date LIMIT $limit').all({ date, limit })` | 本文1.1節 | `$名前` で渡す（`$` を付けずに、オブジェクトのキーにする） |
+| `BETWEEN ? AND ?`・`status <> 'done'`・`ORDER BY due_date, id` | 第29章 5.1節・第30章 | 以上・以下、等しくない、並べる順 |
+| `.map((r) => r.title)`・`.map((r) => ({ ...r }))` | 第11章・第29章 問題5 | 1つの列だけの配列にする・ふつうのオブジェクトにする |
+
+締め切りの無いタスク（`due_date` が `NULL`）は、`<`・`BETWEEN` のどちらにも合わないので、何もしなくても出ません。
+
+
 [find-tasks.mjs](find-tasks.mjs) に、タスクを探す関数を4つ書いてください（本文1.1節）。どの関数も、値を `?` か `$名前` で渡します。SQL の文字列に `${…}` で値を書き込むと、テストの最後の1つが失敗します。
 
 | 関数 | 返すもの |
@@ -107,6 +121,16 @@ export function overdue(db, { date, limit }) {
 | `orderByClause(sort = 'id')` | 関数 | `ORDER BY` の後ろに書く文字を返す（知らない項目なら `RangeError`） | する |
 | `listIds(db, sort)` | 関数 | その並べ方で、タスクの id の配列を返す | する |
 
+**関数の形**:
+
+| 呼び方 | 受け取るもの | 返すもの | うまくいかないとき |
+| --- | --- | --- | --- |
+| `orderByClause(sort)` | 文字列（省略すると `'id'`） | 文字列（**Promise ではない**） | 表に無い名前なら `RangeError` を投げる（文は自由。模範解答は `並べ替えに使えない項目です: owner`） |
+| `listIds(db, sort)` | データベース、文字列 | id の配列 | `orderByClause` の `RangeError` がそのまま出る |
+
+**使うもの（思い出す）**: 外の名前 → 列の名前 の表（`{ id: 'id', title: 'title', dueDate: 'due_date', createdAt: 'created_at' }`）、`sort.startsWith('-')`・`sort.slice(1)`（第11章）、`Object.hasOwn(表, key)`（本文1.2節。`'toString'` を通さない）。
+
+
 一覧の API の `?sort=-dueDate` のような指定を、`ORDER BY` の後ろに書く文字列に直す関数 `orderByClause(sort)` と、それを使う `listIds(db, sort)` を、[order-by.mjs](order-by.mjs) に書いてください（本文1.2節）。
 
 | `sort` | 戻り値 |
@@ -162,6 +186,9 @@ export function orderByClause(sort = 'id') {
 | --- | --- |
 | 4 | `tasks` に `priority` の列を足す。整数で、`NULL` は許さず、書かなければ `2`。`1`〜`3` 以外は断る |
 | 5 | `WHERE status = ? ORDER BY due_date` が、探すのにも並べるのにもインデックスを使えるように、インデックスを作る |
+
+**使うもの（思い出す）**（本文5節の表）: 手順は SQL の文字列を配列の後ろに足すだけです。`ALTER TABLE tasks ADD COLUMN priority INTEGER NOT NULL DEFAULT 2 CHECK (priority BETWEEN 1 AND 3)`（`NOT NULL` の列を足すときは `DEFAULT` が要る）、`CREATE INDEX 名前 ON tasks (status, due_date)`（第30章 3.2節。「`=` で探す列」を先に、「並べる列」を後に書く）。
+
 
 ```sh
 $ node --test add-migration.test.mjs
@@ -254,6 +281,23 @@ await withTransaction(db, async () => {
 | --- | --- | --- | --- |
 | `createSqliteTaskRepo(db)` | 関数 | 3つのメソッドを足したリポジトリのオブジェクトを返す（メソッドは問題の表のとおり） | する |
 
+**関数の形**: `createSqliteTaskRepo(db)` はオブジェクトを返します（Promise ではない）。足す3つのメソッドは、ほかのメソッドと同じく `async` にします。
+
+| 呼び方 | 返すもの | うまくいかないとき |
+| --- | --- | --- |
+| `await repo.findByStatus(status)` | **Promise**（`await` するとタスクの配列） | 失敗しない |
+| `await repo.countByStatus()` | **Promise**（`{ todo, doing, done }`） | 失敗しない |
+| `await repo.listPage({ limit, after })` | **Promise**（`{ items, nextAfter }`） | 失敗しない |
+
+**使うもの（思い出す）**:
+
+| 名前 | どこで | 何をするか |
+| --- | --- | --- |
+| `toTask(row)` | 同じファイル | 列の名前の行を、キャメルケースのタスクにする（`.map(toTask)` で使える） |
+| `SELECT status, count(*) AS n FROM tasks GROUP BY status` | 第30章 2.1節 | 状態ごとの数。行の無い状態は出てこないので、先に `{ todo: 0, doing: 0, done: 0 }` を作っておき、出てきたものだけ入れ替える |
+| `WHERE id > ? ORDER BY id LIMIT ?` に `limit + 1` | 第30章 6.1節 | 1つ多く読み、余りがあれば次のページがある。`nextAfter` は、返すページの最後の `id` |
+
+
 [task-repo.mjs](task-repo.mjs) は、本文3節のリポジトリです。ここに、メソッドを3つ足してください（本文2・3節）。どのメソッドも、タスクの形（`dueDate` などキャメルケース。本文の `toTask`）で返します。
 
 | メソッド | 返すもの |
@@ -312,6 +356,24 @@ async listPage({ limit, after = 0 }) {
 | --- | --- | --- | --- |
 | `importTasks(db, titles, now)` | 関数 | 題名の配列から全部のタスクを作り、id の配列を返す（1件でも失敗したら全部取り消す） | する |
 | `completeMany(db, ids, now)` | 関数 | 全部のタスクを終わらせ、件数を返す（1件でも無い・終わっていれば全部取り消す） | する |
+
+**関数の形**（どちらも **Promise ではない**）:
+
+| 呼び方 | 受け取るもの | 返すもの | うまくいかないとき |
+| --- | --- | --- | --- |
+| `importTasks(db, titles, now)` | データベース、題名の配列、日時の文字列 | 作った id の配列 | 1件でも作れなければ `Error` を投げる（メッセージに `N 件目`） |
+| `completeMany(db, ids, now)` | データベース、id の配列、日時の文字列 | 変えた数 | 1件でも変えられなければ `Error` を投げる |
+
+**使うもの（思い出す）**:
+
+| 名前 | どこで | 何をするか |
+| --- | --- | --- |
+| `withTransaction(db, fn)` | 本文4節（`./with-transaction.mjs`） | `fn()` を1つのトランザクションで動かし、`fn` の戻り値を返す。`fn` が投げたら取り消して、そのエラーを投げ直す（Promise ではない。`fn` も `async` にしない） |
+| `titles.map((title, i) => …)` | 第11章 | `i` は 0 から。メッセージには `i + 1` を使う |
+| `` try { … } catch (err) { throw new Error(`${i + 1} 件目（${title}）が作れません: ${err.message}`, { cause: err }); } `` | 本文5節 | 元のエラーに、何件目かを足して投げ直す |
+| `INSERT … RETURNING id` の `.get(…).id`、または `Number(.run(…).lastInsertRowid)` | 第30章 問題7・第29章 4.1節 | 足した行の id |
+| `UPDATE … WHERE id = ? AND status <> 'done'` の `.run(…).changes === 0` | 第30章 問題5 | 無い・もう終わっている |
+
 
 [bulk-tasks.mjs](bulk-tasks.mjs) に、2つの関数を書いてください。どちらも、本文4節の `withTransaction` を使います。
 
@@ -378,6 +440,18 @@ export function completeMany(db, ids, now) {
 | 名前 | 種類 | 何をするか | export |
 | --- | --- | --- | --- |
 | `toProblem(err)` | 関数 | 制約のエラーなら `{ status, detail }` を、そうでなければ `null` を返す | する |
+
+**関数の形**: `toProblem(err)` は、何でも（エラーでなくても）受け取り、`{ status, detail }` か `null` を返します（**Promise ではない**。投げない）。
+
+**使うもの（思い出す）**:
+
+| 名前 | どこで | 何をするか |
+| --- | --- | --- |
+| `err?.code === 'ERR_SQLITE_ERROR'` | 本文6節 | データベースのエラーか（`null`・`undefined` でも `?.` なら投げない） |
+| `err.errcode` と `SQLITE.CONSTRAINT_UNIQUE`・`CONSTRAINT_PRIMARYKEY`・`CONSTRAINT_CHECK`・`CONSTRAINT_NOTNULL`・`CONSTRAINT_FOREIGNKEY` | 本文6節（`import { SQLITE } from './sqlite-errors.mjs'`） | どの制約で断られたかの数。`switch (err.errcode) { case SQLITE.CONSTRAINT_UNIQUE: … }` で分ける |
+| `err.message.includes('tasks.title')` | 第11章 | メッセージに、その文字を含むか |
+| `/NOT NULL constraint failed: \w+\.(\w+)/.exec(msg)` | 第11章10節 | `tasks.` の後ろの列の名前を `m[1]` で取り出す（取れなければ `送られていない値があります`） |
+
 
 本文7節のサーバは、データベースのエラーを「ほかのデータとぶつかりました」のような、おおまかな文で返しました。[db-problem.mjs](db-problem.mjs) の `toProblem(err)` を、どの制約で断られたかで文を変えるように書いてください（本文6節）。
 
@@ -456,6 +530,32 @@ export function toProblem(err) {
 | `etag(task)` | 関数 | `createTaskApp` の中で、タスクの `ETag` の値（`"3"` の形）を返す | しない（関数の中に書く） |
 
 「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
+
+**関数の形**:
+
+| 呼び方 | 受け取るもの | 返すもの | うまくいかないとき |
+| --- | --- | --- | --- |
+| `createTaskApp(db)` | データベース | Express の `app`（Promise ではない） | 投げない |
+| `etag(task)` | タスク | `'"3"'` の形の文字列 | 投げない |
+| `mustMatch(req, current)` | `req`、今のタスク | 何も返さない（Promise ではない） | `HttpError(428)`・`HttpError(400)`・`HttpError(412)` を投げる |
+| `mustBeString(value, name, { nullable })` | 値、項目の名前、`null` を許すか | 値をそのまま返す（Promise ではない） | `` HttpError(422, `${name} は文字列で送ってください`) `` を投げる |
+| `await mustGet(idText)` | パスの id の文字列 | **Promise**（`await` するとタスク） | 失敗する（reject）: 形が違う・無い id は `` HttpError(404, `タスク ${idText} はありません`) `` |
+
+**使うもの（思い出す）**:
+
+| 名前 | どこで | 何をするか |
+| --- | --- | --- |
+| `HttpError(status, detail)`・`parseId(s)` | 同じファイル | 投げるとエラーのミドルウェアが problem+json にする・数か `null` |
+| `await repo.get(id)` | 本文3節（`task-repo.mjs`） | **Promise**。タスクか `null`（`id` が `null` でも `null`） |
+| `await repo.insert(fields)` | 本文3節 | **Promise**。作ったタスク。`fields` は `{ title, status: 'todo', dueDate, createdAt, updatedAt, completedAt: null, version: 1 }` のように全部の項目を渡す。制約に合わなければ失敗する（ミドルウェアが 409・422 にする） |
+| `await repo.update(id, fields, { expectedVersion })` | 本文3節 | **Promise**。変えた後のタスクか、version が合わなければ `null`（そのときは 412） |
+| `await repo.remove(id, { expectedVersion })` | 本文3節 | **Promise**。消せたら `true`、version が合わなければ `false`（412） |
+| `req.get('If-Match')`・`/^"(\d{1,9})"$/.exec(header)` | 第25章・第11章10節 | ヘッダ（無ければ `undefined`）・`"数"` の形か |
+| `res.status(201).location(…).set('ETag', …).json(task)`・`res.sendStatus(204)` | 第23章 | 応答 |
+| `new Date().toISOString()` | 第11章 1.7節 | 今の日時の文字列（`createdAt`・`updatedAt`・`completedAt`） |
+
+PATCH の順番は「`mustGet`（404）→ `mustMatch`（428・400・412）→ 送られた項目だけ `mustBeString`（422）→ `repo.update`」です。`title`・`status` のうち送られなかったものは変えません。`dueDate` を書かない POST は `null` にします（`req.body?.dueDate ?? null`）。`detail` の文は、`mustBeString`・`mustGet` のもの以外は自由です。
+
 
 [task-app.mjs](task-app.mjs) の `createTaskApp(db)` に、ルートを4つ足してください（本文6・7節、第5部 第25章）。本文の `server.mjs` は、ボディの `version` で上書きの事故を防ぎました。この問題では、第25章と同じく、`ETag` と `If-Match` のヘッダで防ぎます。ETag は、タスクの `version` を `"` で囲んだもの（version が 3 なら `"3"`）にします。
 
