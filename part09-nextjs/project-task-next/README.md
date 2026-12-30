@@ -72,6 +72,26 @@ $ npx vitest run                                               # 書く前は 34
 
 ①は、すぐ上の `generateMetadata` が `loadTask` を使っているので、ページを開くには①-1と①-2の両方が要ります。②③は、同じファイルの `updateTaskAction`・`setStatusAction` が、ほとんど同じ形の見本になります。
 
+**関数の形**:
+
+| 呼び方 | 返すもの | うまくいかないとき |
+| --- | --- | --- |
+| ①-1 `await loadTask(params)` | **Promise**（タスク） | `notFound()` を呼ぶ（呼ぶと投げるので、その後は動かない） |
+| ② `await createTaskAction(prev, formData)` | **Promise**（`FormState` = `{ errors, values }`。作れたら返さずに `redirect`） | 500 以上の `ApiError` や、ほかのエラーは投げ直す |
+| ③ `await deleteTaskAction(id, version, title)` | **Promise**（`{ error: 文 }`。消せたら返さずに `redirect`） | ②と同じ |
+
+**使うもの（思い出す）**（同じファイル・`lib/api.ts` にあります）:
+
+| 名前 | 返すもの |
+| --- | --- |
+| `validate(formData)` | `{ values, input, errors }`。`input` が `null` なら間違いがある（Promise ではない） |
+| `apiErrors(err)` | `ApiError` の 422 などを `FormState['errors']` にする |
+| `messageOf(err)` | `ApiError` を画面に出す文にする（412 なら「ほかの人が先に変えました…」） |
+| `isId(n)` | 正の整数か（型ガード） |
+| `await getTask(id)`・`await createTask(input)`・`await deleteTask({ id, version })` | どれも **Promise**。2xx でなければ `ApiError` で失敗する（`getTask` は 404 なら `null`） |
+| `redirect(url)`（`next/navigation`） | 呼ぶと**投げて**移る（第49章 3節）。`try` の中に書くと、`catch` が受け取ってしまうので、`try` / `catch` の後に書く |
+| `refresh()`（`next/cache`） | 今のページを読み直させる（断られたとき、画面の版を新しくする） |
+
 ヒント1（使うもの）: `params`・`searchParams` は Promise なので `await` する（第47章 6節）、`notFound()`（第47章 6節）、`getTask`・`createTask`・`deleteTask`・`ApiError`（`lib/api.ts`）、`formatDateTime`（`lib/dates.ts`）、`redirect`・`refresh`（第49章 3節）、同じファイルの `validate`・`apiErrors`・`messageOf`・`isId`・`BAD_INPUT`、`new URLSearchParams({ deleted: title })`（`?deleted=…` を作る。題名は `slice(0, 100)` で短くする）。
 
 ヒント2（手順）: Server Action の `redirect()` は、中で特別なエラーを投げて移り先を知らせます。だから `try` / `catch` の**外**で呼びます（中で呼ぶと、`catch` が受け取ってしまう）。②では `let id: number;` を `try` の前に置き、`try` の中で `id = (await createTask(input)).id;`、`try` の後で `redirect(…)` です。
