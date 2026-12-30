@@ -83,6 +83,28 @@ $ node --test --test-name-pattern='^(32|36)\.' test/auth.test.ts         # ④�
 $ npm test                                                              # 45 個すべて
 ```
 
+**関数の形**:
+
+| 呼び方 | 返すもの | うまくいかないとき |
+| --- | --- | --- |
+| ① `await auth.login(rawEmail, password)` | **Promise**（`await` すると `{ kind: 'invalid' }`・`{ kind: 'unverified' }`・`{ kind: 'ok', userId }` のどれか） | 間違ったパスワードでは投げない（値で返す） |
+| ② `await auth.register(rawEmail, password)` | **Promise**（`await` すると `undefined`。登録済みでも同じ） | 決まりに合わなければ `checkPolicy` が 422 の `HttpProblem` を投げる（Promise が失敗する） |
+| ③ `router.post('/login', async (req, res) => { … })` | 204 を返す | 401・403 は `throw new HttpProblem(状態, { detail, type })` で投げる。`Credentials.parse` が投げた `ZodError` は 422 になる（どちらも Express 5 が async の throw を `problemHandler` へ送る。第5部 第25章） |
+| ④ `requireUser(users)` が返す `async (req, _res, next) => { … }` | `next()` か `next(new HttpProblem(401, …))` | — |
+
+**使うもの（思い出す）**:
+
+| 名前 | 返すもの |
+| --- | --- |
+| `await users.findByEmail(email)`・`await users.findById(id)` | **Promise**（`await` すると `User` か `null`）。`User` は `{ id, email, passwordHash, emailVerified }`（IdP だけで登録した人は `passwordHash` が `null`） |
+| `await users.insertWithPassword(email, hash)` | **Promise**（作った `User`。同時に同じアドレスが登録されたら `null`） |
+| `await hashPassword(password)`・`await verifyPassword(stored, password)`・`await dummyHash()` | どれも **Promise**（ハッシュの文字列・`true` か `false`・ダミーのハッシュ） |
+| `normalizeEmail(email)`・`checkPolicy(password, email)` | Promise ではない（そろえた文字列・合わなければ投げる） |
+| `await sendVerifyMail(userId, email)` | **Promise**（トークンを作って確認のメールを送り始める） |
+| `deliver(mail)` | メールを送り始めて、待たずに戻る（`await` しない） |
+| `await logIn(req, userId)` | **Promise**（セッションを作り直して `userId` を入れる。`regenerate` を包んだもの） |
+| `req.session.destroy(() => { … })` | **コールバックの形**（Promise ではない）。`next(…)` はコールバックの中で呼ぶ |
+
 ヒント1（使うもの）: `users` のメソッド（`findByEmail`・`findById`・`insertWithPassword`。`src/repositories/pg-users.ts`）、`hashPassword`・`verifyPassword`・`dummyHash`（`src/auth/password.ts`）、同じファイルの `normalizeEmail`・`checkPolicy`・`sendVerifyMail`・`link`・`deliver`、`buildAlreadyRegisteredMail`（`src/auth/mails.ts`）、`HttpProblem`、同じファイルの `logIn`、`req.session.destroy(コールバック)`。
 
 ヒント2（手順）: ①は「`findByEmail` → `verifyPassword(user?.passwordHash ?? (await dummyHash()), password)` → 結果で3つに分ける」の順です。先に `user === null` で `return` すると、無いアドレスのときだけ速く返り、「そのアドレスは無い」ことが時間で分かってしまいます（第51章 5節）。②も同じ理由で、登録済みかを調べる**前に** `hashPassword` を計算します。
