@@ -210,6 +210,16 @@ export default async function GreetPage({ params }: PageProps<'/greet/[name]'>) 
 | `app/tasks/page.tsx` | `TasksPage({ searchParams })` | コンポーネント | `listTasks()` で読んだタスクの題名を、リンクの `<li>` で並べるページ（`async`。`searchParams` は問題7で使う） | する（`export default`） |
 | `app/tasks/loading.tsx` | `Loading()` | コンポーネント | 読み込んでいる間に出す文 | する（`export default`） |
 
+**使うもの（思い出す）**（`lib/api.ts` の関数。API が 2xx を返さなければ、どれも Promise が `ApiError` で失敗します）:
+
+| 呼び方 | 返すもの |
+| --- | --- |
+| `await listTasks({ status, cursor, limit })` | **Promise**（`await` すると `{ items: Task[], nextCursor: string \| null }`）。どの引数も省略できる |
+| `await getTask(id)` | **Promise**（`await` するとタスクか、無ければ `null`） |
+
+ページの部品を `async function` にすると、中で `await` できます（Server Component。本文5節）。リンクは `next/link` の `` <Link href={`/tasks/${t.id}`}> ``、並べるときは `key={t.id}`（第41章）。
+
+
 `/tasks` を開くと、練習用の API のタスクの題名を、`<ul>` の中の `<li>` で並べるページを作ってください（本文5節）。
 
 - 題名は、そのタスクのページ（`/tasks/1` など）へのリンクにします。
