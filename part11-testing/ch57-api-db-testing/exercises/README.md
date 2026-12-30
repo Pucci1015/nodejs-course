@@ -41,6 +41,9 @@
 | `PUT /api/tasks/:id/status` | 本文 `{ "status": "todo" \| "doing" \| "done" }`。変えたタスクを 200 で返す。無いタスクは 404。知らない状態は 422（`errors[].pointer` が `/status`）で、タスクは変わらない。`doing` が3つあるときに4つ目を `doing` にすると 409 |
 | `DELETE /api/tasks/:id` | 204 で本文は空。その後 `GET /api/tasks/:id` は 404。無いタスクは 404 |
 
+**ひな形の関数の形**: `api(path, init)` と `send(method, path, body)` は **Promise**（`await` すると `Response`。`res.status`・`await res.json()`・`await res.text()` で読む）、`createTask(title)` は **Promise**（作ったタスク）。テストは `async` にして `await` します。
+
+
 ```sh
 $ node --test app.test.ts
 $ node ../../tools/check-tests.ts app.test.ts
@@ -161,6 +164,9 @@ return {
 
 「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
 
+**関数の形**: `UserRepo` のメソッドは、本物（PostgreSQL）に合わせて、**どれも Promise** を返します（[users.ts](users.ts) の型）。メモリの偽物でも `async create(…) { … }` のように書きます。`ConflictError` は `throw` すると、Promise が失敗します（reject）。`ConflictError` は `users.ts` から import します。
+
+
 [users.ts](users.ts) の `UserRepo` の、メモリの偽物を [memory-users.ts](memory-users.ts) に書いてください。約束は、[users-contract.ts](users-contract.ts) のテストです。テスト [memory-users.test.ts](memory-users.test.ts) は、同じ約束を、まず本物（[pg-users.ts](pg-users.ts)）に、次にあなたの偽物に動かします。
 
 | メソッド | 約束 |
@@ -242,6 +248,9 @@ export function createMemoryUsers(): UserRepo {
 
 「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
 
+**確かめる関数の形**: `service.create(input)` は **Promise**（作ったタスク）、`service.changeStatus(id, status)` は **Promise**（変えたタスクか `undefined`）。決まりに外れると、Promise が `ValidationError`・`ConflictError` で失敗します。失敗は `await assert.rejects(service.create({ … }), ValidationError)` で確かめます（第56章 本文2節。`assert.throws` ではない）。
+
+
 [service.ts](service.ts) の `createTaskService` の決まりを確かめるテストを、[service.test.ts](service.test.ts) に書き足してください。データはメモリの偽物、「今」は決まった日にします（本文4節）。
 
 | 決まり | |
@@ -298,6 +307,18 @@ test('日本時間の今日は作れる（UTC ではまだ前の日）', async (
 | `searchTasks(db: Db, text: string): Promise<Task[]>` | 関数 | 題名に `text` を含むタスクを、id の順に返す（空なら `[]`） | する |
 
 「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
+
+**関数の形**: `escapeLike(text)` は文字列を返します（Promise ではない）。`searchTasks(db, text)` は **Promise**（`await` すると `Task[]`）。
+
+**使うもの（思い出す）**:
+
+| 名前 | どこで | 何をするか |
+| --- | --- | --- |
+| `const { rows } = await db.query<Row>(SQL, [値])` | 第6部 第32章 | **Promise**。`rows` は行の配列（列の名前は `due_date` のようにスネークケース） |
+| `to_char(due_date, 'YYYY-MM-DD') AS due_date` | 第6部 第32章 4.2節 | 日付の列を文字列で受け取る（Date にすると日本時間で1日ずれる） |
+| `title ILIKE '%' \|\| $1 \|\| '%'` | 第6部 第32章 | 「含む」を、大文字・小文字を区別せずに。`\|\|` は文字をつなぐ |
+| `text.replaceAll('\\', '\\\\')` | 第11章 | `\` を `\\` に（JavaScript の文字列では `\` を2つ重ねて書く）。`%`・`_` も同じように前に `\` を付ける。`\` を最初に置き換える |
+
 
 [pg-search.ts](pg-search.ts) に、`searchTasks(db, text)` を書いてください。
 
@@ -369,6 +390,11 @@ export async function searchTasks(db: Db, text: string): Promise<Task[]> {
 | `get(year: number): Promise<Holiday[]>` | 関数 | `createHolidayClient` の中で、新しければ覚えたものを、古ければ `refresh` を返す（同時の呼び出しは1回にまとめる） | しない（関数の中に書く） |
 
 「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
+
+**関数の形**: `createHolidayClient(…)` は `{ get }` を返します（Promise ではない）。`get(year)` と `refresh(year)` は **Promise**（`await` すると `Holiday[]`）。`fetchHolidays(year, { baseUrl, timeoutMs })` も **Promise** で、失敗すると `UpstreamError` で reject します。
+
+覚えておく形の例: `Map<年, { holidays, fetchedAt }>`（読めた一覧と時刻）と、`Map<年, Promise<Holiday[]>>`（頼んでいる途中の Promise。終わったら `finally` で消す）。
+
 
 休みの日の API は、1年分の一覧がめったに変わりません。毎回頼むのは無駄なので、覚えておいて（**キャッシュ**して）使う部品を、[holiday-client.ts](holiday-client.ts) に書いてください。API を呼ぶのは、本文の [holidays.ts](holidays.ts) の `fetchHolidays` です。
 

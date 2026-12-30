@@ -114,6 +114,9 @@ test.each([
 | 失敗 | `onSave` が例外なら、その `message` を `role="alert"` で出し、打った題名を残す |
 | やめる | Escape キーか「やめる」ボタンで `onCancel` を呼ぶ |
 
+**確かめる部品の形**: props の `onSave(title)` は **Promise** を返す関数です（部品は `await onSave(…)` して、終わるまで「保存中…」を出す）。偽物は `vi.fn(async () => {})`、失敗させるなら `vi.fn(async () => { throw new Error('理由') })`。「保存の途中」を確かめるには、ひな形の `deferred()` の `promise` を返す偽物を渡し、確かめてから `resolve()` します。打つ・押すは `await user.type(欄, '…')`・`await user.click(ボタン)`・`await user.keyboard('{Escape}')`（どれも **Promise**。本文4節）。
+
+
 ```sh
 $ npx vitest run EditTitleForm.test.tsx
 $ node ../../tools/check-tests.ts EditTitleForm.test.tsx --vitest
@@ -255,6 +258,17 @@ export function TaskFilter({ tasks, filter, onChange }: Props): ReactNode {
 | 消す | `DELETE /api/tasks/:id` を送り、一覧を読み直して、そのタスクを出さない |
 | 足すのに失敗 | API が 422 を返したら、その理由（`errors[0].detail`）をフォーム（名前「タスクを足す」）の中に `role="alert"` で出す |
 | 変えるのに失敗 | チェック・消すが失敗したら、「変更できませんでした: 理由」を `role="alert"` で出す |
+
+**使うもの（思い出す）**（[test-helpers.tsx](test-helpers.tsx)。本文5節）:
+
+| 呼び方 | 返すもの |
+| --- | --- |
+| `fakeTaskApi(seed, override?)` | `{ tasks, requests, fetchMock }`。`tasks` は今のデータ、`requests` は届いたリクエストの `{ method, url, body }` の配列。`override(method, url)` が `Response` を返すと、そちらを返す（失敗のまね） |
+| `jsonResponse(本文, 状態)` | 偽の `Response`（`override` の中で使う） |
+| `createWrapper()` | TanStack Query の入れ物。`render(<TaskListPanel />, { wrapper: createWrapper() })` |
+| `await screen.findByRole(…)`・`await screen.findByText(…)` | **Promise**。出てくるまで待って、要素を返す（読み込みの後に出るものはこちら） |
+| `screen.queryByRole(…)` | 無ければ `null`（「出さない」を確かめる） |
+
 
 ```sh
 $ npx vitest run TaskListPanel.test.tsx
@@ -431,6 +445,9 @@ test('チェックを付けると完了になり、読み込み直しても完�
 | `deferred()` | 関数 | 後で解決・失敗させられる Promise と、その `resolve`・`reject` を返す（保存している途中を確かめるため） | しない |
 
 「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
+
+**確かめるフックの形**: `useAutoSave(value, save, delayMs)` は状態の文字列を返します（Promise ではない）。`save(value)` は **Promise** を返す関数です（解決で `saved`、失敗で `error`）。`renderHook` の `rerender({ value })` で値を変え、`result.current` で今の状態を読みます。フェイクタイマーは `vi.useFakeTimers()`（`afterEach` で `vi.useRealTimers()`）。Promise が解決した後の state の更新は、`await act(async () => { d.resolve(); })` のように `act` の中で待ちます（本文6節）。
+
 
 [useAutoSave.ts](useAutoSave.ts) の `useAutoSave(value, save, delayMs)` は、打つのが止まったら自動で保存するフックです。戻り値は今の状態（`'idle'`・`'pending'`・`'saving'`・`'saved'`・`'error'`）です。決まりを確かめるテストを、フェイクタイマーと `renderHook`（本文6節）で、[useAutoSave.test.ts](useAutoSave.test.ts) に書き足してください。
 
