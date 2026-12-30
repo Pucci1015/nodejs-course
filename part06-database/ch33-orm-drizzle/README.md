@@ -155,7 +155,7 @@ export const taskTagsRelations = relations(taskTags, ({ one }) => ({
 | `dueDate: date('due_date')` | `due_date date`。JavaScript では `dueDate`、SQL では `due_date` |
 | `.default('todo')`・`.defaultNow()` | `DEFAULT 'todo'`・`DEFAULT now()` |
 | `timestamp('created_at', { withTimezone: true })` | `created_at timestamptz` |
-| `check('名前', sql\`…\`)` | `CONSTRAINT 名前 CHECK (…)`。`sql` は、SQL をそのまま書く部品。`${t.title}` は列の名前になる |
+| `` check('名前', sql`…`) `` | `CONSTRAINT 名前 CHECK (…)`。`sql` は、SQL をそのまま書く部品。`${t.title}` は列の名前になる |
 | `uniqueIndex('名前').on(t.title).where(…)` | `CREATE UNIQUE INDEX 名前 ON tasks (title) WHERE …`（第31章 3節の、部分ユニークインデックス） |
 | `.unique()` | `UNIQUE` |
 | `.references(() => tasks.id, { onDelete: 'cascade' })` | `REFERENCES tasks (id) ON DELETE CASCADE`。`() =>` と関数にするのは、まだ書いていない表も指せるように |
@@ -356,7 +356,7 @@ $ node seed.mjs
 | --- | --- |
 | `db.insert(tasks).values({ … })` | `INSERT INTO tasks (…) VALUES (…)`。配列を渡すと、何行も1回で |
 | `.returning()` | `RETURNING *`。`.returning({ id: tasks.id })` なら、その列だけ |
-| `db.execute(sql\`…\`)` | Drizzle の関数に無い SQL を、そのまま送る |
+| `` db.execute(sql`…`) `` | Drizzle の関数に無い SQL を、そのまま送る |
 
 - 渡さなかった列（`status`・`createdAt` など）は、表の `DEFAULT` が入ります。
 - 渡す値は、Drizzle が `$1`・`$2` にして送ります。`"Let's ストレッチ"` の `'` も、そのまま入ります。
@@ -462,7 +462,7 @@ status ごと: [
 | `.limit(5)` | `LIMIT 5` |
 | `count()`・`.groupBy(列)` | `count(*)`・`GROUP BY`。Drizzle の `count()` は **number** で返る（第32章の `::int` が要らない） |
 | `db.update(tasks).set({ … }).where(…)` | `UPDATE tasks SET … WHERE …` |
-| `sql\`${tasks.version} + 1\`` | `version + 1`（データベースの中で計算する。第32章 6.2節） |
+| `` sql`${tasks.version} + 1` `` | `version + 1`（データベースの中で計算する。第32章 6.2節） |
 | `db.delete(tasks).where(…)` | `DELETE FROM tasks WHERE …` |
 | `クエリ.toSQL()` | `await` する前のクエリから、送る SQL と値を取り出す（送らない） |
 
@@ -842,10 +842,10 @@ $ curl -s -X POST -H 'content-type: application/json' -d '{"title":"x","dueDate"
 | --- | --- |
 | ふつうの読み書き（1つの表、JOIN、条件の組み合わせ） | クエリビルダ。列の名前のまちがいに気づきやすく、条件を組み立てやすい |
 | つながった表をまとめて読む | `db.query` の `with`、か JOIN |
-| ウィンドウ関数・`FOR UPDATE SKIP LOCKED`・複雑な集計 | `sql\`…\`` を混ぜる、か `db.execute(sql\`…\`)`。無理に ORM の関数で書かない |
+| ウィンドウ関数・`FOR UPDATE SKIP LOCKED`・複雑な集計 | `` sql`…` `` を混ぜる、か `` db.execute(sql`…`) ``。無理に ORM の関数で書かない |
 | 表の形を変える | drizzle-kit の `generate`（できた SQL は必ず読む） |
 
-`sql\`…\`` の中の `${値}` も、文字列に埋め込まれず、`$1` として送られます。ただし、`sql.raw(文字列)` は、文字列をそのまま SQL に入れる（第31章 1節の、危ない書き方と同じ）ので、利用者から来た値には使いません。
+`` sql`…` `` の中の `${値}` も、文字列に埋め込まれず、`$1` として送られます。ただし、`sql.raw(文字列)` は、文字列をそのまま SQL に入れる（第31章 1節の、危ない書き方と同じ）ので、利用者から来た値には使いません。
 
 この教材の第6部の成果物は、第32章の `pg` のまま作ります（SQL を直接読み書きできることを優先）。Drizzle は、第10部以降で使う場面があります。
 

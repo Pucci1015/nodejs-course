@@ -242,6 +242,23 @@ export async function greetAction(_prev: string, formData: FormData): Promise<st
 
 「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
 
+**関数の形**: `renameTaskAction(id, version, prev, formData)` は `async` で **Promise**（`await` すると `RenameState`）を返します。失敗しても投げずに、`{ error: 文, title }` を返します（API が 404・412 などで失敗したときも、`ApiError` を `catch` して文にする）。
+
+**使うもの（思い出す）**（`lib/api.ts` の関数。API が 2xx を返さなければ、どれも Promise が `ApiError` で失敗します）:
+
+| 呼び方 | 返すもの |
+| --- | --- |
+| `await listTasks({ status, cursor, limit })` | **Promise**（`await` すると `{ items: Task[], nextCursor: string \| null }`）。どの引数も省略できる |
+| `await getTask(id)` | **Promise**（`await` するとタスクか、無ければ `null`） |
+| `await createTask({ title, dueDate })` | **Promise**（作ったタスク） |
+| `await updateTask(task, patch)` | **Promise**（変えた後のタスク）。`task` は `{ id, version }`。版が違えば 412、無ければ 404 の `ApiError` で失敗する（reject） |
+| `await deleteTask(task)` | **Promise**（`undefined`）。失敗は `updateTask` と同じ |
+| `err instanceof ApiError`・`err.status`・`err.problem` | 失敗した応答の状態コードと、problem+json の中身（`lib/api.ts` の `ApiError`） |
+| `toFieldErrors(problem)` | **Promise ではない**。`errors` を `{ 項目の名前: 文 }` にする |
+| `formData.get('title')` | `string \| File \| null`（`typeof v === 'string'` で絞る） |
+| `TitleSchema.safeParse(v)`・`r.error.issues[0]?.message` | 第38章。最初の間違いの文 |
+
+
 `app/tasks/[id]/actions.ts` に、`renameTaskAction(id, version, 前の結果, FormData)` を書いてください（本文3.2〜3.4・4節）。ページでは、`renameTaskAction.bind(null, task.id, task.version)` として使う関数です。
 
 - 結果の形は `{ error: エラーの文か null, title: 題名 }` です（ファイルの `RenameState`）。
@@ -476,6 +493,23 @@ export function DoneToggle({ done, action }: { done: boolean; action: (done: boo
 | `DELETE` | 関数 | `If-Match` を確かめて `deleteTask` を呼び、204 を返す（428・400・API の 404・412 など） | する |
 
 「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
+
+**関数の形**: `GET`・`DELETE` は `async (request, ctx) => Response`（**Promise** を返す）。`ctx.params` も **Promise** なので `const { id } = await ctx.params` で読みます（本文2.4節の `RouteContext`）。`problem`・`toId` は Promise ではありません。
+
+**使うもの（思い出す）**（`lib/api.ts` の関数。API が 2xx を返さなければ、どれも Promise が `ApiError` で失敗します）:
+
+| 呼び方 | 返すもの |
+| --- | --- |
+| `await listTasks({ status, cursor, limit })` | **Promise**（`await` すると `{ items: Task[], nextCursor: string \| null }`）。どの引数も省略できる |
+| `await getTask(id)` | **Promise**（`await` するとタスクか、無ければ `null`） |
+| `await createTask({ title, dueDate })` | **Promise**（作ったタスク） |
+| `await updateTask(task, patch)` | **Promise**（変えた後のタスク）。`task` は `{ id, version }`。版が違えば 412、無ければ 404 の `ApiError` で失敗する（reject） |
+| `await deleteTask(task)` | **Promise**（`undefined`）。失敗は `updateTask` と同じ |
+| `err instanceof ApiError`・`err.status`・`err.problem` | 失敗した応答の状態コードと、problem+json の中身（`lib/api.ts` の `ApiError`） |
+| `toFieldErrors(problem)` | **Promise ではない**。`errors` を `{ 項目の名前: 文 }` にする |
+| `request.headers.get('if-match')` | 文字列か `null` |
+| `Response.json(値, { status, headers })`・`new Response(null, { status: 204 })` | 本文2.1節。JSON の応答・本文なしの応答 |
+
 
 `app/api/tasks/[id]/route.ts` に、`GET` と `DELETE` を書いてください（本文2.3・2.4節、第43章 6節の If-Match）。
 

@@ -38,11 +38,20 @@
 | `getCookie(header, name)` | 関数 | `Cookie` ヘッダから、`name` の値を返す（無ければ `null`） | する |
 | `cookieLine(name, value, maxAge)` | 関数 | 決まった属性を付けた `Set-Cookie` の値を作る | する |
 
+**関数の形**（どちらも **Promise ではない**。投げない）:
+
+| 呼び方 | 受け取るもの | 返すもの |
+| --- | --- | --- |
+| `getCookie(header, name)` | `req.headers.cookie` の値（文字列か `undefined`）、名前 | 値の文字列か `null` |
+| `cookieLine(name, value, maxAge)` | 名前、値、秒の数 | `Set-Cookie` に入れる文字列 |
+
+
 [cookie-value.mjs](cookie-value.mjs) に、2つの関数を作ってください（本文2・3節）。
 
 - **`getCookie(header, name)`**: `Cookie` ヘッダの値（`'a=1; theme=dark'`）から、`name` の値を取り出す
   - 無ければ `null`。ヘッダが無い（`undefined`）ときも `null`
   - 値は `decodeURIComponent` で戻す。`100%` のように戻せないもの（例外になるもの）は、そのまま返す
+  - `;` で区切り、それぞれを最初の `=` で名前と値に分ける。名前と値の前後の空白は取る。`=` の無い部分は飛ばす
   - 同じ名前が2つあれば、最初のもの。`xsid=1` は `sid` ではない（名前がまるごと同じものだけ）
 - **`cookieLine(name, value, maxAge)`**: `Set-Cookie` に入れる値を作る
   - `cookieLine('visits', '3', 60)` → `'visits=3; Path=/; Max-Age=60; HttpOnly; SameSite=Lax'`
@@ -113,6 +122,14 @@ export function cookieLine(name, value, maxAge) {
 | `addFlash(session, message)` | 関数 | セッションの知らせの配列に、1つ足す | する |
 | `takeFlash(session)` | 関数 | 知らせの配列を取り出し、セッションからは消す | する |
 
+**関数の形**（どちらも **Promise ではない**。投げない）:
+
+| 呼び方 | 受け取るもの | 返すもの |
+| --- | --- | --- |
+| `addFlash(session, message)` | セッションの中身のオブジェクト、文 | 何も返さない（`session` を書き換える） |
+| `takeFlash(session)` | 同じ | 文の配列（`session.flash` が配列でなければ `[]`） |
+
+
 本文7節の flash を、いくつでも入れられる形にします。セッションの中身（ふつうのオブジェクト）を受け取る2つの関数を、[flash.mjs](flash.mjs) に作ってください。
 
 - **`addFlash(session, message)`**: `session.flash` という配列の後ろに `message` を足す。配列がまだ無ければ作る
@@ -168,6 +185,23 @@ export function takeFlash(session) {
 | `newToken()` | 関数 | 32 バイトの乱数から、43 文字のトークンを作る | する |
 | `ensureCsrf(session)` | 関数 | セッションにトークンが無ければ作って入れ、そのトークンを返す | する |
 | `checkCsrf(session, sent)` | 関数 | 送られたトークンが、セッションのものと同じかを（`timingSafeEqual` で）比べる | する |
+
+**関数の形**（どれも **Promise ではない**。投げない）:
+
+| 呼び方 | 受け取るもの | 返すもの |
+| --- | --- | --- |
+| `newToken()` | なし | 43 文字の文字列 |
+| `ensureCsrf(session)` | セッションの中身 | トークンの文字列（`session.csrf` が文字列でなければ作り直して入れる） |
+| `checkCsrf(session, sent)` | セッションの中身、送られた値 | `true`・`false` |
+
+**使うもの（思い出す）**:
+
+| 名前 | どこで | 何をするか |
+| --- | --- | --- |
+| `crypto.randomBytes(32).toString('base64url')` | 本文4.1節 | 推測できない 32 バイトを、43 文字にする |
+| `Buffer.from(文字列)` | 第15章 | 文字列をバイト列にする（`timingSafeEqual` はバイト列を比べる） |
+| `crypto.timingSafeEqual(a, b)` | 本文5節 | 同じ長さのバイト列を、かかる時間を変えずに比べる。**長さが違うと例外を投げる** |
+
 
 本文8節の CSRF トークンの部品を、[csrf.mjs](csrf.mjs) に作ってください。
 
@@ -261,6 +295,15 @@ export function checkCsrf(session, sent) {
 | `serializeCookie(name, value, { maxAge, expires, domain, path = '/', httpOnly = true, secure = false, sameSite = 'Lax' } = {})` | 関数 | `Set-Cookie` の値を作る（決まりに合わなければ `TypeError`） | する |
 | `clearCookie(name, { path = '/', domain, secure = false, sameSite = 'Lax' } = {})` | 関数 | Cookie を消すための `Set-Cookie` の値を作る | する |
 
+**関数の形**（どれも **Promise ではない**）:
+
+| 呼び方 | 受け取るもの | 返すもの | うまくいかないとき |
+| --- | --- | --- | --- |
+| `parseCookies(header)` | ヘッダの値（`undefined` でもよい。文字列でなければ `String(header)` で文字にする） | `{ 名前: 値 }` のオブジェクト | 投げない |
+| `serializeCookie(name, value, options)` | 名前、値（`String(value)` で文字にする）、オプション | 文字列 | 表の `TypeError`・`RangeError` |
+| `clearCookie(name, options)` | 名前、`path`・`domain`・`secure`・`sameSite` | 文字列（`serializeCookie(name, '', { maxAge: 0, expires: new Date(0), … })` の結果） | `serializeCookie` と同じ |
+
+
 [cookie.mjs](cookie.mjs) の3つの関数を、次の決まりどおりにしてください。
 
 **`parseCookies(header)`**
@@ -285,7 +328,8 @@ export function checkCsrf(session, sent) {
 | `SameSite=None` で `secure` が無い | `TypeError`（ブラウザが受け付けない） |
 | 名前が `__Secure-` で始まる | `secure` が要る。無ければ `TypeError` |
 | 名前が `__Host-` で始まる | `secure`、`path` が `/`、`domain` 無し。違えば `TypeError` |
-| 名前に使えない文字 | `TypeError` |
+| 名前に使えない文字 | `TypeError`（いちばん先に確かめる） |
+| `maxAge`・`expires`・`domain` が `undefined` | その属性を書かない |
 
 **`clearCookie(name, options)`**: Cookie を消す `Set-Cookie`。値は空、`Max-Age=0` と `Expires=Thu, 01 Jan 1970 00:00:00 GMT`。消すときは、作ったときと同じ `path`・`domain` でないと、ブラウザは別の Cookie だと思って消しません。
 
@@ -372,19 +416,40 @@ export function serializeCookie(name, value, { maxAge, expires, domain, path = '
 
 「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
 
+**関数の形**（どれも **Promise ではない**）:
+
+| 呼び方 | 受け取るもの | 返すもの | うまくいかないとき |
+| --- | --- | --- | --- |
+| `sign(value, secrets)` | 値（`String(value)` で文字にして署名する）、鍵か鍵の配列 | `値.署名` の文字列 | 最初の鍵が 32 文字より短い・文字列でなければ `` TypeError(`鍵は 32 文字以上の文字列にしてください`) `` |
+| `unsign(signed, secrets)` | 署名付きの文字列（文字列でなければ `null`）、鍵か鍵の配列 | 値の文字列か `null` | 鍵の**どれか**が短ければ `TypeError` |
+| `signJson(data, secrets, { now })` | JSON にできる値、鍵、今の時刻（ミリ秒）を返す関数 | 署名付きの文字列 | 同じ |
+| `unsignJson(token, secrets, { maxAgeMs, now })` | 署名付きの文字列、鍵、オプション（`maxAgeMs` が無ければ期限を見ない） | `data` か `null` | 同じ（読めないものは `null`） |
+| `checkSecret(secret)`・`mac(value, secret)` | 鍵・値と鍵 | 何も返さない・43 文字の署名 | `checkSecret` は `TypeError` |
+
+**使うもの（思い出す）**:
+
+| 名前 | どこで | 何をするか |
+| --- | --- | --- |
+| `crypto.createHmac('sha256', 鍵).update(値).digest('base64url')` | 本文5節（第8章） | HMAC の署名を 43 文字で |
+| `[secrets].flat()` | 第11章 | 文字列でも配列でも、配列にそろえる（`['k']`・`['k1', 'k2']`） |
+| `文字列.lastIndexOf('.')` | 第11章 | 最後の `.` の位置（無ければ `-1`） |
+| `Buffer.from(JSON.stringify(x)).toString('base64url')`・`Buffer.from(s, 'base64url').toString('utf8')` | 第15章 | base64url にする・戻す |
+| `crypto.timingSafeEqual` | 問題3 | 長さが同じときだけ比べる |
+
+
 [signed.mjs](signed.mjs) の4つの関数を作ってください（本文5節）。
 
 **`sign(value, secrets)`**: `値.署名` を返す。署名は HMAC-SHA256 を base64url にしたもの。`secrets` は鍵の文字列か、鍵の配列（**最初の鍵**で署名する）。
 
 **`unsign(signed, secrets)`**: 署名が正しければ値を、正しくなければ `null` を返す。
 
-- 値の中に `.` があってもよい（**最後の** `.` で分ける）
+- 値の中に `.` があってもよい（**最後の** `.` で分ける）。`.` が無い、`.` の前が空（`'.abc'`）、`signed` が文字列でないときは `null`
 - `secrets` が配列なら、どの鍵で署名したものでも通す（鍵を取り替えた直後のため）
 - 比べるときは `crypto.timingSafeEqual` を使う（長さが違うと例外を投げるので、先に長さを比べる）
 
 **`signJson(data, secrets, { now })`**: `{ d: data, iat: いまの時刻 }` を JSON にし、base64url にしてから署名する。
 
-**`unsignJson(token, secrets, { maxAgeMs, now })`**: 署名を確かめ、`data` を返す。署名が正しくない・JSON として読めない・`maxAgeMs` より古いときは `null`。
+**`unsignJson(token, secrets, { maxAgeMs, now })`**: 署名を確かめ、`data` を返す。署名が正しくない・JSON として読めない・`iat` が数でない・`maxAgeMs` より古い（`now() - iat > maxAgeMs`）ときは `null`。
 
 どの関数も、鍵が 32 文字より短ければ `TypeError` を投げます。
 
@@ -466,6 +531,27 @@ export function unsign(signed, secrets) {
 | `class SessionStore` | クラス | セッションの中身と期限を持つ保存場所（`create`・`get`・`set`・`destroy` などのメソッドは問題の表のとおり） | する |
 | `withSession(handler, store, { cookieName = 'sid', secure = false } = {})` | 関数 | ハンドラを包み、Cookie からセッションを読み、終わったら保存する | する |
 
+**関数の形**:
+
+| 呼び方 | 受け取るもの | 返すもの | うまくいかないとき |
+| --- | --- | --- | --- |
+| `newSessionId()` | なし | 43 文字の文字列（Promise ではない） | 投げない |
+| `new SessionStore({ ttlMs, now })` | 期限のミリ秒（既定 30 分）、今の時刻を返す関数（既定 `Date.now`） | 保存場所 | 投げない |
+| `store.create(data = {})`・`get(id)`・`set(id, data)`・`destroy(id)`・`regenerate(oldId, data = {})`・`prune()` | 上の表 | ID・中身か `null`・何も返さない・何も返さない・新しい ID・消した数（どれも **Promise ではない**） | 投げない |
+| `store.size`・`store.ttlMs` | （getter。ひな形は `ttlMs` をふつうのプロパティで持っています） | 数 | — |
+| `withSession(handler, store, options)` | ハンドラ、`SessionStore`、オプション | 新しいハンドラ `(req, res) => handler(req, res) の戻り値`（`withSession` 自身は Promise ではない） | 投げない |
+| `req.regenerateSession()`・`req.destroySession()` | なし | 何も返さない | 投げない |
+
+**使うもの（思い出す）**:
+
+| 名前 | どこで | 何をするか |
+| --- | --- | --- |
+| `parseCookies`・`serializeCookie`・`clearCookie` | 問題5 | Cookie を読む・`Set-Cookie` を作る・消す `Set-Cookie` を作る |
+| `Map` の `set`・`get`・`delete`・`size`、`for (const [id, entry] of map)` | 第11章7.4節 | 保存・取り出す・消す・数・全部を見る（見ている途中で `delete` してよい） |
+| `res.writeHead` を包む | 本文4.4節 | `const writeHead = res.writeHead; res.writeHead = function (...args) { …; return writeHead.apply(this, args); }`。`res.end` だけで返すときも、Node.js の中で `writeHead` が呼ばれる |
+| `res.getHeader('Set-Cookie')`・`res.hasHeader(名前)` | 本文4.4節の表 | もう付いているヘッダ（無ければ `undefined`。1つなら文字列、いくつもなら配列） |
+
+
 [session.mjs](session.mjs) に、セッションの仕組みを作ってください。Cookie の関数は、問題5の自分の解答か `../solutions/cookie.mjs` を `import` し直して使ってください（問題のファイルは、いまはサンプルの簡単な版を読んでいます）。
 
 **`newSessionId()`**: 32 バイトの乱数を base64url にしたもの（43 文字）。
@@ -474,8 +560,8 @@ export function unsign(signed, secrets) {
 
 | メソッド | すること |
 | --- | --- |
-| `create(data)` | 新しい ID で保存し、ID を返す |
-| `get(id)` | 中身を返す。無い・期限切れなら `null`（期限切れなら消す） |
+| `create(data)` | 新しい ID（`newSessionId()`）で、期限を「いまから `ttlMs`」にして保存し、ID を返す |
+| `get(id)` | 中身を返す。無い・期限切れ（期限の時刻が `now()` と同じか前）なら `null`（期限切れなら消す） |
 | `set(id, data)` | 保存し、期限を「いまから `ttlMs`」に延ばす |
 | `destroy(id)` | 消す |
 | `regenerate(oldId, data)` | 古い ID を消し、新しい ID で `data` を保存して、新しい ID を返す |
@@ -488,7 +574,10 @@ export function unsign(signed, secrets) {
 - `req.regenerateSession()`: 今のセッションを消し、`req.session = {}` にする。新しい ID は保存するときに作る（ログインのとき使う）
 - `req.destroySession()`: 今のセッションを消し、Cookie も消す（ログアウトのとき使う）
 - レスポンスのヘッダを書く直前（`res.writeHead` を包む）に保存して、`Set-Cookie` を付ける。属性は `HttpOnly`・`SameSite=Lax`・`Path=/`・`Max-Age`（`ttlMs` を秒にしたもの）。`Cache-Control: no-store` も付ける
-- 中身が空で、ID も無いセッションは保存せず、Cookie も送らない（ページを見に来ただけの客ごとに保存しないため）
+- 中身が空で、ID も無いセッションは保存せず、Cookie も送らない（ページを見に来ただけの客ごとに保存しないため）。ただし `req.destroySession()` を呼んでいて、リクエストに Cookie の ID が付いていたなら、`clearCookie(cookieName, { secure })` の行を送る
+- それ以外は、ID があれば `store.set(id, req.session)`、無ければ `store.create(req.session)` で新しい ID を作り、`serializeCookie(cookieName, id, { maxAge: Math.ceil(store.ttlMs / 1000), httpOnly: true, secure, sameSite: 'Lax' })` の行を送る。`Cache-Control` は、ハンドラが付けていなければ `no-store` を付ける
+- ハンドラが先に `Set-Cookie` を付けていたら、消さずに、その後ろに足す（`setHeader('Set-Cookie', [前のもの…, 足すもの])`）
+- 包んだ `writeHead` は1回だけ動けばよい（中で `res.writeHead` を元に戻す）
 
 | 段階 | 作るもの | 確かめるコマンド | 書く前の失敗 |
 | --- | --- | --- | --- |

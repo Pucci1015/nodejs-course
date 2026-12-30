@@ -183,6 +183,28 @@ export function countByStatus(tasks) {
 
 「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
 
+**関数の形**:
+
+| 呼び方 | 受け取るもの | 返すもの | うまくいかないとき |
+| --- | --- | --- | --- |
+| `new ApiError(status, problem)` | 状態コード、本文のオブジェクト | `Error` を継ぐクラス（`status`・`problem`・`message`） | — |
+| `createApi(base, fetchFn)` | オリジンの文字列、`fetch` の代わり | `{ list, create, update, remove }`（**Promise ではない**） | 投げない |
+| `api.list()`・`create`・`update`・`remove` | 上の表 | どれも **Promise**（`await` すると、上の表の「返すもの」） | 2xx でなければ、Promise が失敗する（reject。`ApiError`） |
+| `request(path, options)` | パス、`fetch` のオプション | **Promise**（JSON の値か、204 なら `null`） | 2xx でなければ `ApiError` で失敗する |
+| `json(method, body, headers)` | メソッド、送る値、足すヘッダ | `{ method, headers, body }` のオブジェクト（Promise ではない） | — |
+
+**使うもの（思い出す）**:
+
+| 名前 | どこで | 何をするか |
+| --- | --- | --- |
+| `const res = await fetchFn(url, options)`・`res.ok`・`res.status` | 本文3節 | 送る・2xx か・状態コード |
+| `await res.json()` | 本文3節 | 本文を JSON として読む **Promise**。読めなければ失敗する |
+| `await res.json().catch(() => ({}))` | 第12章 | 失敗したら `{}` にする（`try`/`catch` でもよい） |
+| `class ApiError extends Error { constructor(status, problem) { super(文); this.status = status; … } }` | 第11章 4節 | エラーのクラス |
+| `` problem.detail ?? problem.title ?? `HTTP ${status}` `` | 第11章 | 有るものを順に使う |
+| `{ 'Content-Type': 'application/json', ...headers }` | 第11章 | ヘッダを足す |
+
+
 [api.js](api.js) の `createApi(base, fetchFn)` と `ApiError` を書いてください（本文3・5・6節）。`fetchFn` は、ふつうはブラウザの `fetch` で、テストでは偽物が渡されます。
 
 | メソッド | 送るもの | 返すもの |

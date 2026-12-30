@@ -242,6 +242,14 @@ export function Spoiler({ children }: { children: ReactNode }) {
 
 「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
 
+**使うもの（思い出す）**（`lib/api.ts` の関数。API が 2xx を返さなければ、どれも Promise が `ApiError` で失敗します）:
+
+| 呼び方 | 返すもの |
+| --- | --- |
+| `await listTasks({ status, cursor, limit })` | **Promise**（`await` すると `{ items: Task[], nextCursor: string \| null }`）。どの引数も省略できる |
+| `await getTask(id)` | **Promise**（`await` するとタスクか、無ければ `null`） |
+
+
 `/overview` のページ（`app/overview/page.tsx`）を作ってください（本文5.1・5.2節）。
 
 - title は「概要 | 練習問題」、見出し（`<h1>`）は「概要」です。見出しは、API を待たずに出します。

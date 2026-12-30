@@ -23,6 +23,22 @@
 - [domain/](domain/) は本文の `src/domain/` の `time.ts`・`booking-rules.ts`・`slots.ts` のコピーです（画面の `web/src/domain/` と同じもの）。書き換えなくてかまいません。
 - [typecheck.ts](typecheck.ts) はテストの部品です。どのテストも最後に、書いたファイルに `tsc` のエラーが無いことを確かめます。
 
+**[domain/](domain/) の関数**（どれも **Promise ではありません**。日付は日本の日付の文字列 `'YYYY-MM-DD'`、時刻は `Date`）:
+
+| 名前                                      | ファイル           | 何を返すか                                                                                                                                                                           |
+| ----------------------------------------- | ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `isDateString(s)`                         | `time.ts`          | `'YYYY-MM-DD'` の形で、本当にある日付なら `true`（`'2026-02-30'` は `false`）                                                                                                        |
+| `tokyoParts(at)`                          | `time.ts`          | その瞬間の、日本での `{ date: 'YYYY-MM-DD', minutes: 0 時からの分 }`                                                                                                                 |
+| `tokyoDateTime(date, minutes)`            | `time.ts`          | 日本での「`date` の 0 時から `minutes` 分」の瞬間（`Date`）                                                                                                                          |
+| `addDays(date, n)`                        | `time.ts`          | `n` 日後（負なら前）の `'YYYY-MM-DD'`                                                                                                                                                |
+| `dayRange(date)`                          | `time.ts`          | 日本での、その日の 0 時から翌日の 0 時まで `{ from, to }`（`to` は含まない）                                                                                                         |
+| `hhmm(minutes)`                           | `time.ts`          | 分を `'HH:MM'` に（`480` → `'08:00'`）                                                                                                                                               |
+| `RULES`                                   | `booking-rules.ts` | 決まりの数: `slotMinutes` 30・`openMinutes` 480（8:00）・`closeMinutes` 1260（21:00）・`minMinutes` 30・`maxMinutes` 180・`maxDaysAhead` 60・`maxUpcomingPerUser` 10・`titleMax` 100 |
+| `checkBookingTime(startsAt, endsAt, now)` | `booking-rules.ts` | 時刻の決まり（30 分の区切り・長さ・8:00〜21:00・過去でない・60 日先まで）に外れる理由 `{ field, message }` の配列（合えば `[]`）                                                     |
+| `canCancel(booking, actor, now)`          | `booking-rules.ts` | `'ok'`・`'forbidden'`（本人でも管理者でもない）・`'canceled'`・`'started'` のどれか（この順に確かめる）                                                                              |
+| `slotsOfDay(date)`                        | `slots.ts`         | その日の 30 分の枠 `{ start, end, label }` の配列（8:00〜21:00 なら 26 個）                                                                                                          |
+| `markBusy(slots, bookings)`               | `slots.ts`         | 枠ごとに、重なる予約か `null` の配列                                                                                                                                                 |
+
 ---
 
 ## 基本

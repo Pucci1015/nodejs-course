@@ -494,6 +494,18 @@ reportFailure(target) {
 
 「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
 
+**関数の形**: `createSharedHub(…)` はオブジェクトを返します（Promise ではない）。
+
+| メソッド | 返すもの |
+| --- | --- |
+| `start()` | **Promise**（`await subscriber.subscribe(…)` が終わったら解決） |
+| `subscribe(userId, listener)` | 外す関数（Promise ではない） |
+| `publish(userId, event)` | **Promise**（`await publisher.publish(…)`） |
+| `close()` | **Promise**（`await subscriber.unsubscribe(channel)`） |
+
+`subscriber.subscribe(channel, 受け取る関数)` の受け取る関数は、届いた文字（`raw`）を1つ受け取ります（第6部 第34章 6節）。この台の客は `Map<userId, Set<listener>>` に置きます。`deliver(raw)` では、`JSON.parse` を `try` / `catch` で受け、`Message.safeParse` で確かめ、`listener(event)` も1つずつ `try` / `catch` で呼びます。
+
+
 [shared-hub.ts](shared-hub.ts) に、`createSharedHub({ publisher, subscriber, channel })` を書いてください。本文 7.3節の表の「SSE のハブ」の直し方です。第5部 第27章のハブは、同じ台の客にしか配れませんでした。これを、Redis の Pub/Sub（第6部 第34章 6節）で全部の台に流し、それぞれの台が、自分につながっている客に配る形にします。成果物で使います。
 
 - `start()`: `subscriber.subscribe(channel, 受け取る関数)` で購読を始める

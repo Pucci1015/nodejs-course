@@ -38,6 +38,16 @@
 | `problem(status, { detail, instance } = {})` | 関数 | ステータスから `type`・`title`・`status` と、渡された `detail`・`instance` を持つ本文のオブジェクトを返す | する |
 | `toErrors(issues)` | 関数 | zod の `issues` を、`errors` の配列（項目ごとの場所とメッセージ）にする | する |
 
+**関数の形**（どちらも **Promise ではない**。投げない）:
+
+| 呼び方 | 受け取るもの | 返すもの |
+| --- | --- | --- |
+| `problem(status, { detail, instance })` | ステータスの数、オプション（省略できる） | 本文のオブジェクト（`title` は `http.STATUS_CODES[status]`、無ければ `'Error'`） |
+| `toErrors(issues)` | zod の `error.issues` の配列 | `{ pointer, detail }` の配列 |
+
+**使うもの（思い出す）**: `http.STATUS_CODES`（`import http from 'node:http'`。`http.STATUS_CODES[404]` は `'Not Found'`）、配列の `map`・`join('/')`、zod の `issue.path`（`['tags', 1]`）と `issue.message`（本文5.1節の表）。
+
+
 [problem-json.mjs](problem-json.mjs) に、2つの関数を作ってください（本文4.1節）。
 
 - **`problem(status, { detail, instance })`**: Problem Details の本文のオブジェクトを返す
@@ -102,6 +112,17 @@ export function toErrors(issues) {
 | `tags` | 空でない文字列の配列で、5 個まで。前後の空白は取る。無ければ `[]` |
 | ほかの項目 | 間違い（知らない項目は断る） |
 
+**使うもの（思い出す）**（どれも本文5.1節の表にあります）:
+
+| 書き方 | 何をするか |
+| --- | --- |
+| `z.strictObject({ … })` | 決めた項目だけのオブジェクト（知らない項目は間違い） |
+| `z.string().trim().min(1, '文').max(100, '文')` | 前後の空白を取ってから長さを確かめる。第2引数は間違いの文 |
+| `z.enum([...]).default('todo')` | どれか1つ。無ければ既定の値 |
+| `z.iso.date().optional()` | `YYYY-MM-DD` の正しい日付。無くてよい |
+| `z.array(スキーマ).max(5).default([])` | 配列の1つずつをスキーマで確かめる。5個まで。無ければ `[]` |
+
+
 | 入力 | `CreateTask.safeParse(入力)` の結果 |
 | --- | --- |
 | `{ title: ' 牛乳 ' }` | 合格。`data` は `{ title: '牛乳', status: 'todo', tags: [] }` |
@@ -147,6 +168,16 @@ export const CreateTask = z.strictObject({
 | --- | --- | --- | --- |
 | `parseLimit(value)` | 関数 | `limit` を確かめ、`{ ok: true, value }`（無ければ 20）か `{ ok: false }` を返す | する |
 | `nextLink(pathname, query, nextCursor)` | 関数 | 今のクエリに `cursor` を足した次のページの URL を返す（次が無ければ `null`） | する |
+
+**関数の形**（どちらも **Promise ではない**。投げない）:
+
+| 呼び方 | 受け取るもの | 返すもの |
+| --- | --- | --- |
+| `parseLimit(value)` | `req.query.limit`（`undefined`・文字列・配列） | `{ ok: true, value: 数 }` か `{ ok: false }` |
+| `nextLink(pathname, query, nextCursor)` | パス、`req.query` の形のオブジェクト、文字列か `null` | URL の文字列か `null` |
+
+**使うもの（思い出す）**: 正規表現 `/^[1-9][0-9]{0,2}$/`（1〜3桁で先頭が 0 でない）と `Number`、`new URLSearchParams(オブジェクト)`・`set('cursor', …)`・テンプレート文字列の中の `${params}`（`toString()` で `a=1&b=2` の形。値はエンコードされる。第20章）。
+
 
 一覧の API で使う2つの関数を、[limit.mjs](limit.mjs) に作ってください（本文5.2節・6節）。
 
@@ -238,6 +269,26 @@ export function nextLink(pathname, query, nextCursor) {
 
 「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
 
+**関数の形**:
+
+| 呼び方 | 受け取るもの | 返すもの | うまくいかないとき |
+| --- | --- | --- | --- |
+| `new HttpProblem(status, { type, title, detail, errors, headers })` | ステータス、オプション（省略できる） | `Error` の仲間。`message` は `detail ?? title ?? 'HTTP ' + status` | `status` が 400〜599 の整数でなければ `RangeError` |
+| `toPointer(path)` | `['tags', 1]` | `'#/tags/1'`（**Promise ではない**） | 投げない |
+| `notFound()` | なし | ミドルウェア `(req, res) => …` | 投げない |
+| `problemHandler({ log })` | 500 のときに呼ぶ関数（既定 `console.error`） | エラーのミドルウェア `(err, req, res, next) => …`（引数4つ） | 投げない |
+| `send(res, status, { … })` | `res`、ステータス、本文の項目 | 何も返さない。`res.status(status).type('application/problem+json').send(JSON.stringify(本文))` で送る（`res.json` は Content-Type を `application/json` にしてしまうため） | 投げない |
+
+**使うもの（思い出す）**:
+
+| 名前 | どこで | 何をするか |
+| --- | --- | --- |
+| `ZodError`・`err.issues` | 本文5.1節（もう import してあります） | zod の `parse` が投げるエラー・間違いの配列 |
+| `err.type`（`express.json()` のエラー） | 本文4.3節 | 壊れた JSON は `'entity.parse.failed'`、大きすぎれば `'entity.too.large'`、知らない charset は `'charset.unsupported'`、知らない圧縮は `'encoding.unsupported'`（415）、途中で切れたら `'request.aborted'`（400） |
+| `res.set(オブジェクト)` | 第23章 | ヘッダをまとめて付ける |
+| 問題1の `problem`・`toErrors` | 問題1 | 本文の形。ここでは `title` を `TITLES` の表から決める |
+
+
 [problem.mjs](problem.mjs) の `HttpProblem`・`notFound`・`problemHandler` を完成させて、どんなエラーも `application/problem+json`（RFC 9457）で返すようにしてください。サンプルの [http-problem.mjs](../samples/http-problem.mjs) は簡単な形なので、それを、実際に使える形にします。
 
 - 本文は `{ type, title, status, detail?, instance, errors? }`。`type` の既定は `about:blank`、`title` の既定はステータスの名前（表に無ければ `Error`）、`instance` は `req.originalUrl`。値の無い項目は出さない
@@ -259,6 +310,8 @@ export function nextLink(pathname, query, nextCursor) {
 | 壊れた JSON | `err.type === 'entity.parse.failed'` | 400 | 自分で書いた文（例: `JSON の形が正しくありません`） | しない |
 | 大きすぎるボディ | `err.type === 'entity.too.large'` | 413 | 自分で書いた文 | しない |
 | 知らない charset | `err.type === 'charset.unsupported'` | 415 | 自分で書いた文 | しない |
+| 知らない圧縮 | `err.type === 'encoding.unsupported'` | 415 | 自分で書いた文 | しない |
+| 途中で切れた | `err.type === 'request.aborted'` | 400 | 自分で書いた文 | しない |
 | ほかの 400 番台 | `err.status`（か `err.statusCode`）が 400〜499 | そのまま | 無し | しない |
 | それ以外 | — | 500 | 無し | する |
 
@@ -345,6 +398,26 @@ export function problemHandler({ log = console.error } = {}) {
 
 「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
 
+**関数の形**:
+
+| 呼び方 | 受け取るもの | 返すもの | うまくいかないとき |
+| --- | --- | --- | --- |
+| `parseListQuery(query)` | `req.query`（`undefined` なら `{}` として読む） | 上の表のオブジェクト（**Promise ではない**） | 間違いがあれば `HttpProblem(400, { title: 'クエリが正しくありません', errors })` を投げる |
+| `one(schema)` | zod のスキーマ | 新しいスキーマ: 値が文字列でなければ間違い（配列なら「1回だけ指定してください」）。文字列なら `schema` で確かめる | — |
+
+**使うもの（思い出す）**:
+
+| 名前 | どこで | 何をするか |
+| --- | --- | --- |
+| `HttpProblem` | 本文4.2節（`../samples/http-problem.mjs`。もう import してあります） | `new HttpProblem(400, { title, errors })` |
+| `z.string({ error: (issue) => 文 })` | 本文5.1節 | 間違いの文を関数で決める。`issue.input` が受け取った値（`Array.isArray(issue.input)` で配列か分かる） |
+| `.transform(関数)`・`.pipe(スキーマ)`・`.regex(re, 文)`・`.default(値)`・`.optional()` | 本文5.1節の表 | 変える・変えた後をもう一度確かめる・正規表現・既定・無くてよい |
+| `z.strictObject({…}).transform(({ … }) => ({ … }))` | 本文5.1節 | 確かめた後、返す形（`sort` を `{ field, desc }` に、`due_before` を `dueBefore` に）に作り直す |
+| `issue.code === 'unrecognized_keys'`・`issue.keys` | 本文5.1節の表 | 知らない項目の間違い。`issue.keys` に知らない名前の配列が入る（`path` は `[]`） |
+| `issue.path[0]` | 同じ | 間違いのあった名前（`'limit'` など） |
+| `[...new Set(list)]` | 第11章7.4節 | 同じものを1つにする |
+
+
 [query.mjs](query.mjs) の `ListQuery` と `parseListQuery(query)` を直して、`GET /api/tasks?status=todo,doing&sort=-dueDate&limit=50&due_before=2026-11-30` のようなクエリを、安全に読めるようにしてください。
 
 | 名前 | 形 | 既定 | 返す値 |
@@ -357,7 +430,7 @@ export function problemHandler({ log = console.error } = {}) {
 
 - 知らない名前は 400。名前ごとに1つずつ `{ parameter, detail }` を入れる
 - `?limit=1&limit=2` のように同じ名前が2回あると、Express 5 では配列になる。これも 400
-- 間違いは最初の1つで止めず、すべて集めてから、まとめて `HttpProblem(400, { errors })` を投げる
+- 間違いは最初の1つで止めず、すべて集めてから、まとめて `HttpProblem(400, { errors })` を投げる。`parameter` と `detail` がまったく同じものは1つにまとめる（`status=todo,x,y` で同じ文が2回出るため）
 
 | `query`（`req.query` の形） | 結果 |
 | --- | --- |
@@ -441,12 +514,30 @@ export function parseListQuery(query) {
 
 「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
 
+**関数の形**:
+
+| 呼び方 | 受け取るもの | 返すもの | うまくいかないとき |
+| --- | --- | --- | --- |
+| `paginate(items, { sort, limit, cursor, secret })` | タスクの配列（`{ id, title, createdAt, … }`）、並べ方、件数、前のページの `nextCursor`（無ければ `undefined`）、署名の鍵 | `{ items, nextCursor }`（**Promise ではない**） | `limit` が違えば `RangeError('limit は 1〜100 の整数です')`。カーソルがだめなら `CursorError`（`new CursorError()`、`sort` が違うときは `new CursorError('このカーソルは、別の並べ方で作られたものです')`） |
+| `cmp(a, b)` | 2つの値 | `a < b` なら -1、`a > b` なら 1、ほかは 0 | 投げない |
+| `CursorError` | （もう書いてあります） | — | — |
+
+**使うもの（思い出す）**:
+
+| 名前 | どこで | 何をするか |
+| --- | --- | --- |
+| `signJson(data, secret)`・`unsignJson(token, secret)` | 第22章 問題6（`../../lib/signed.mjs`。もう import してあります） | 署名付きの文字列を作る・確かめて `data` を返す（書き換え・別の鍵なら `null`。投げない） |
+| `[...items].sort((a, b) => …)` | 第11章7.2節 | コピーしてから並べる（元の配列は変えない）。比べる関数の `a || b` は「`a` が 0 なら `b`」 |
+| `filter`・`slice(0, limit)`・`at(-1)` | 第11章 | 続きだけ・先頭から `limit` 件・最後の1つ |
+| 「1件多く見る」 | 本文6.2節 | 残りが `limit` より多ければ次のページがある |
+
+
 [cursor.mjs](cursor.mjs) の `paginate(items, { sort, limit, cursor, secret })` を、キーセット・ページネーション（本文 6.2節）にしてください。今のひな形は「先頭から `limit` 件」を返すだけです。
 
 - `sort` は `'-createdAt'`（新しい順）・`'createdAt'`（古い順）・`'title'` のように、項目の名前と向き。値が同じものは `id` で並べる（向きは `sort` と同じ）
 - 返すものは `{ items, nextCursor }`。次のページが無ければ `nextCursor` は `null`。ちょうど割り切れるときに、空のページを作らない
 - カーソルには「前のページの最後の項目の、並べ替えの値と `id`」と `sort` を入れ、`lib/signed.mjs` の `signJson` で署名する。次のページは「その値より後ろ」から始める（位置ではなく値で探すので、前に増えても、その項目が消されても、ずれない）
-- 書き換えたカーソル、別の鍵のカーソル、別の `sort` で作ったカーソルは `CursorError`
+- 書き換えたカーソル、別の鍵のカーソル（`unsignJson` が `null`）、中身がオブジェクトでない・最後の値が無い・`id` が整数でないカーソル、別の `sort` で作ったカーソルは `CursorError`
 - `limit` は 1〜100 の整数。それ以外は `RangeError`。元の配列を並べ替えない
 
 テストで使う 7 件（`createdAt` は分だけ書きます。id 3・4・5 は同じ時刻）と、`limit: 3` で最後までたどったときの id:
@@ -533,6 +624,23 @@ export function paginate(items, { sort = '-createdAt', limit = 20, cursor, secre
 | `evaluatePreconditions({ method, ifMatch, ifNoneMatch, etag, exists, requireIfMatch = false })` | 関数 | `'proceed'`・304・412・428 のどれかを返す | する |
 
 「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
+
+**関数の形**（どれも **Promise ではない**。投げない）:
+
+| 呼び方 | 受け取るもの | 返すもの |
+| --- | --- | --- |
+| `parseEntityTags(header)` | ヘッダの値（文字列・`undefined`・`null`） | `'*'` か `{ weak, tag }` の配列 |
+| `strongMatch(a, b)`・`weakMatch(a, b)` | `{ weak, tag }` を2つ | `true`・`false` |
+| `evaluatePreconditions({ … })` | メソッド、2つのヘッダ（無ければ `undefined`）、今の ETag（`'"3"'` の形）、今あるか、`If-Match` を求めるか | `'proceed'`・`304`・`412`・`428` |
+
+**使うもの（思い出す）**:
+
+| 名前 | どこで | 何をするか |
+| --- | --- | --- |
+| 正規表現のフラグ `y`（sticky） | ここで初めて使う | `g` と同じく `lastIndex` から探すが、**ちょうど `lastIndex` の位置から**あてはまるときだけ見つかる（途中を飛ばさない）。`while (re.lastIndex < s.length && (m = re.exec(s)))` で、前から1つずつ取り出し、形が崩れた所で止まる |
+| `/\s*(W\/)?"([\x21\x23-\x7e\x80-\xff]*)"\s*(?:,\|$)/y` | 第11章10節（グループ・`?`・`[…]`） | 「空白、あれば `W/`、`"` と中身（`"` 以外の見える文字）と `"`、空白、`,` か終わり」を1つ。グループ1が `W/`、グループ2が中身 |
+| 今の ETag を `{ weak, tag }` にする | この問題 | `exists && etag ? parseEntityTags(etag)[0] : undefined` |
+
 
 サンプルの [etag-demo.mjs](../samples/etag-demo.mjs) は、`If-Match` を「文字列が同じか」で比べました。ふつうの使い方では動きますが、HTTP の仕様（RFC 9110 13.1・13.2.2）どおりではありません。[preconditions.mjs](preconditions.mjs) の2つの関数を、仕様どおりにしてください。
 

@@ -38,6 +38,14 @@
 | `isJson(header)` | 関数 | JSON の種類かを返す | する |
 | `isForm(header)` | 関数 | フォーム（`application/x-www-form-urlencoded`）かを返す | する |
 
+**関数の形**（どれも **Promise ではない**。投げない）:
+
+| 呼び方 | 受け取るもの | 返すもの |
+| --- | --- | --- |
+| `mediaTypeOf(header)` | `req.headers['content-type']` の値（文字列か `undefined`） | 小文字の文字列（文字列でなければ `''`） |
+| `isJson(header)`・`isForm(header)` | 同じ | `true`・`false` |
+
+
 [media-type.mjs](media-type.mjs) に、3つの関数を作ってください（本文3節）。
 
 - **`mediaTypeOf(header)`**: `Content-Type` ヘッダの値から、`;` より前を、前後の空白を取って小文字にして返す。ヘッダが無い（`undefined`）ときは `''`
@@ -83,6 +91,20 @@ export const isForm = (header) => /* ? */;
 | 名前 | 種類 | 何をするか | export |
 | --- | --- | --- | --- |
 | `readContactForm(bodyText)` | 関数 | フォームのボディの文字から、決まった形のオブジェクトを返す | する |
+
+**関数の形**:
+
+| 呼び方 | 受け取るもの | 返すもの | うまくいかないとき |
+| --- | --- | --- | --- |
+| `readContactForm(bodyText)` | フォームのボディの文字列（`'name=alice&…'`） | `{ name, message, tags, agree }`（**Promise ではない**） | 投げない |
+
+**使うもの（思い出す）**:
+
+| 名前 | どこで | 何をするか |
+| --- | --- | --- |
+| `new URLSearchParams(文字列)` | 本文2.2節 | `+` を空白に、`%xx` を文字に戻して読む。`.get(名前)`（最初の1つ。無ければ `null`）・`.getAll(名前)`（全部の配列）・`.has(名前)` |
+| `値 ?? ''` | 第11章 | 値が `null` か `undefined` なら `''` |
+
 
 お問い合わせのフォーム（名前、本文、タグのチェックボックス、「同意する」のチェックボックス）から届いたボディの文字列を、決まった形のオブジェクトにする関数 `readContactForm(bodyText)` を [form-fields.mjs](form-fields.mjs) に作ってください。
 
@@ -139,10 +161,17 @@ export function readContactForm(bodyText) {
 | --- | --- | --- | --- |
 | `validateMessage(data)` | 関数 | 値を確かめ、正しければ決めたキーだけのオブジェクトを返す。間違いは問題の表のエラーにする | する |
 
+**関数の形**:
+
+| 呼び方 | 受け取るもの | 返すもの | うまくいかないとき |
+| --- | --- | --- | --- |
+| `validateMessage(data)` | `JSON.parse` した後の値（何でもよい） | `{ ok: true, value }` か `{ ok: false, errors: 文字列の配列 }`（**Promise ではない**） | 投げない（間違いも、オブジェクトで返す） |
+
+
 伝言の API に届いた JSON（`JSON.parse` した後の値）を確かめる関数 `validateMessage(data)` を [validate-message.mjs](validate-message.mjs) に作ってください。
 
 - `data` がオブジェクトでない（`null`・配列・文字列・数など）ときは `{ ok: false, errors: ['オブジェクトで送ってください'] }`
-- `name` は、前後の空白を取って 1〜20 文字。違えば `'name は 1〜20 文字で書いてください'`
+- `name` は、前後の空白を取って 1〜20 文字（文字の数は `.length` で数えてよい）。違えば `'name は 1〜20 文字で書いてください'`
 - `text` は、前後の空白を取って 1〜200 文字。違えば `'text は 1〜200 文字で書いてください'`
 - 文字列でない `name`・`text` は、無いのと同じ（間違い）
 - 間違いは、`name`・`text` の順に全部まとめて `{ ok: false, errors: [...] }` で返す
@@ -223,15 +252,38 @@ export function validateMessage(data) {
 
 「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
 
+**関数の形**:
+
+| 呼び方 | 受け取るもの | 返すもの | うまくいかないとき |
+| --- | --- | --- | --- |
+| `await readBody(req, { limit })` | `req`: リクエスト（読むストリーム）。`limit`: 上限のバイト数（既定 `1024 * 1024`） | **Promise**（`await` すると、ボディ全部の `Buffer`） | Promise が失敗する（reject）: 413 の `HttpError`、客が途中で切ったら `Error`、`req` の `'error'` ならそのエラー |
+| `mediaType(req)` | `req` | `{ type, params }`（**Promise ではない**）。例: `{ type: 'text/plain', params: { charset: 'utf-8' } }` | 投げない |
+| `await readText(req, { limit })` | `readBody` と同じ | **Promise**（`await` すると文字列） | Promise が失敗する: 415・400 の `HttpError`、`readBody` の失敗 |
+| `await readJson(req, { limit })` | 同じ | **Promise**（`await` すると `JSON.parse` した値） | 同上 |
+| `await readForm(req, { limit })` | 同じ | **Promise**（`await` すると `URLSearchParams`） | 同上 |
+
+**使うもの（思い出す）**:
+
+| 名前 | どこで | 何をするか |
+| --- | --- | --- |
+| `HttpError(status, message, { headers })` | 第17章 問題5（`#ch17/app.mjs`） | 投げると、`createApp` がそのステータスとヘッダで返す |
+| `new Promise((resolve, reject) => { … })` | 第12章3.3節、本文4.4節 | `req` は結果を**イベント**（`'data'`・`'end'`・`'close'`）で知らせる。イベントを待って1つの結果にするには、`new Promise` を作って返し、終わったら `resolve(値)`、失敗したら `reject(エラー)` を呼ぶ。`readBody` は、この Promise をそのまま `return` する（`async` を付けなくてよい） |
+| `Promise.reject(エラー)` | 第12章3.3節の表 | 「最初から失敗している Promise」。`async` でない関数で、Promise を返す約束を守ったまま失敗を知らせる（`throw` すると、呼んだ側の `await` ではなく、その場で例外になる） |
+| `req.on`・`req.off`・`req.once`・`req.pause()`・`req.complete` | 本文4.4節の表 | 表のとおり |
+| `Buffer.concat(配列, 合計の長さ)` | 本文2節 | チャンクの配列を1つの `Buffer` にする |
+| `new TextDecoder('utf-8', { fatal: true }).decode(buf)` | 本文3節 | UTF-8 として読む。正しくないバイト列なら例外を投げる |
+
 [body.mjs](body.mjs) に、5つの関数を作ってください。どれも `limit`（バイト数。既定 1MB）のオプションを受け取ります。
 
 **`readBody(req, { limit })`**: ボディを全部読んで `Buffer` で返す。
 
 - `Content-Length` が `limit` を超えていたら、**読まずに** `HttpError(413)` を投げる。ヘッダに `Connection: close` を付ける（`{ headers: { Connection: 'close' } }`）
 - 読みながら数え、`limit` を超えたら、そこで読むのをやめて、同じ 413 を投げる（chunked で送られてきたとき）。**`for await` の途中で `throw` しない**こと（本文4.4節）
-- 客が送り終える前に切ったら、失敗する（いつまでも待たない。ヒント: `req` の `'close'` と `req.complete`）
+- 客が送り終える前に切ったら、`new Error('客が、ボディを送り終える前に切りました')` で失敗する（いつまでも待たない。ヒント: `req` の `'close'` と `req.complete`）
+- `req` の `'error'` が来たら、そのエラーで失敗する
+- 成功・失敗のどちらでも、最後に `req.off('data', …)` で `'data'` の関数を外す。成功・失敗は1回だけ（`done` の変数で覚える。本文4.4節の最後）
 
-**`mediaType(req)`**: `Content-Type` を `{ type, params }` に分ける。`type` とパラメータの名前は小文字にする。値の `"..."` は外す。ヘッダが無ければ `{ type: '', params: {} }`。
+**`mediaType(req)`**: `Content-Type` を `{ type, params }` に分ける。`;` で区切り、最初が `type`、残りが `名前=値` のパラメータ。`type` とパラメータの名前は小文字にし、前後の空白を取る。値の `"..."` は外す（値は小文字にしない）。`=` の無いパラメータは無視する。ヘッダが無ければ `{ type: '', params: {} }`。
 
 **`readText(req, options)`**: `text/plain` のボディを文字列で返す。
 
@@ -243,9 +295,10 @@ export function validateMessage(data) {
 
 | こういうとき | 投げるもの |
 | --- | --- |
-| `Content-Type` が違う（無いときも）、`charset` が UTF-8 以外 | `HttpError(415)` |
+| `Content-Type` が違う（無いときも） | `HttpError(415)`（先に確かめる。ボディは読まない） |
+| `charset` があり、UTF-8 以外（大文字・小文字は区別せず、`utf-8` と `utf8` は UTF-8。`charset` が無ければ UTF-8 とみなす） | `HttpError(415)` |
 | UTF-8 として正しくないバイト列（ヒント: `new TextDecoder('utf-8', { fatal: true })`） | `HttpError(400)` |
-| JSON として読めない、空 | `HttpError(400)` |
+| JSON として読めない。空（空白だけも空とみなす。`text.trim() === ''`） | `HttpError(400)` |
 
 ```sh
 $ node --test body.test.mjs
@@ -348,6 +401,25 @@ export async function readJson(req, options) {
 
 「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
 
+**関数の形**:
+
+| 呼び方 | 受け取るもの | 返すもの | うまくいかないとき |
+| --- | --- | --- | --- |
+| `safeMerge(target, patch, { maxDepth })` | 元のオブジェクト、混ぜる値（`JSON.parse` した後のもの）、オプション | 新しいオブジェクト（**Promise ではない**）。`patch` がオブジェクトでなければ、`patch` のコピーをそのまま返す | `` HttpError(400, `使えないキーです: ${key}`) ``、`` HttpError(400, `入れ子が深すぎます（${maxDepth} 段まで）`) `` を投げる |
+| `merge(t, p, depth)` | 今の段の元の値、混ぜる値、段の数（`patch` そのものが 1） | 混ぜた値 | 同じ |
+| `pick(obj, keys)` | オブジェクト、キーの配列 | 新しいオブジェクト | 投げない |
+| `isPlainObject(v)` | 何でも | `true`・`false` | 投げない |
+
+**使うもの（思い出す）**:
+
+| 名前 | どこで | 何をするか |
+| --- | --- | --- |
+| `HttpError(status, message)` | 第17章 問題5（`#ch17/app.mjs`） | 400 にする |
+| `Object.keys(o)`・`Object.hasOwn(o, key)` | 第11章 | 自分のキーの配列・自分のキーか（プロトタイプの先は見ない） |
+| `structuredClone(値)` | 本文6節 | 値を深くコピーする（配列の中まで） |
+| `Object.defineProperty(o, key, { value, enumerable: true, writable: true, configurable: true })` | 本文6節 | `__proto__` のような名前でも、ふつうのキーとして入れる（ふつうの代入 `o[key] = …` は、名前によってはプロトタイプを変えてしまう） |
+
+
 設定の一部だけを変える API（`PATCH /api/settings` に `{"notifications":{"email":false}}` を送る）を作るつもりで、[merge.mjs](merge.mjs) に2つの関数を作ってください。
 
 **`safeMerge(target, patch, { maxDepth = 10 })`**: JSON Merge Patch（RFC 7396）の決まりで混ぜた、**新しい**オブジェクトを返す。`target` は書き換えない。
@@ -356,7 +428,7 @@ export async function readJson(req, options) {
 - 値が `null` なら、そのキーを消す
 - それ以外（配列も）は置き換える（コピーして入れる。結果を書き換えても `patch` が変わらないように）
 - `__proto__`・`constructor`・`prototype` というキーがあれば（どの深さでも）、`HttpError(400)`
-- 入れ子が `maxDepth` 段より深ければ、`HttpError(400)`
+- 入れ子が `maxDepth` 段より深ければ、`HttpError(400)`。段は、`patch` そのものを 1 段目として、オブジェクトの中のオブジェクトに入るたびに 1 増やす（`{ a: { b: { c: 1 } } }` は3段。`maxDepth: 2` なら 400）。配列や値は段に数えない
 - `target` のプロトタイプの先にあるもの（自分のキーでないもの）は、拾わない
 
 例:
@@ -436,6 +508,25 @@ export function safeMerge(target, patch, { maxDepth = 10 } = {}) {
 
 「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
 
+**関数の形**:
+
+| 呼び方 | 受け取るもの | 返すもの | うまくいかないとき |
+| --- | --- | --- | --- |
+| `detectImageType(bytes)` | `Uint8Array` | `{ type, ext }` か `null`（**Promise ではない**） | 投げない |
+| `saveImage(file, dir, { maxBytes })` | `File`（そうでないものも来る）、保存するフォルダ、オプション | **Promise**（`await` すると `{ id, path, type, size, originalName }`） | Promise が失敗する（reject）: 400・413・415 の `HttpError`。書き込みの失敗はそのまま |
+| `ascii(bytes, start, end)` | バイト列、始まり、終わり（含まない） | 文字列（`String.fromCharCode(...bytes.subarray(start, end))`） | 投げない |
+
+**使うもの（思い出す）**:
+
+| 名前 | どこで | 何をするか |
+| --- | --- | --- |
+| `HttpError(status, message)` | 第17章 問題5（`#ch17/app.mjs`） | 400・413・415 にする |
+| `x instanceof File`・`file.size`・`file.name`・`await file.arrayBuffer()` | 本文7節 | `File` か・バイト数・客が付けた名前・中身（Promise。`new Uint8Array(…)` で包む） |
+| `crypto.randomUUID()`・`path.join` | 第17章・第15章 | ランダムな ID・パスをつなぐ |
+| `fs.writeFile(p, bytes, { flag: 'wx' })` | 本文7節 | 書く（Promise）。`wx` は、同じ名前があれば失敗する |
+| `文字列.replace(/[\u0000-\u001f\u007f]/g, '')`・`[...s].slice(0, 100).join('')` | 第11章10節・1.6節 | 制御文字を消す・絵文字も1文字と数えて 100 文字までにする |
+
+
 [upload.mjs](upload.mjs) に、2つの関数を作ってください。
 
 **`detectImageType(bytes)`**: `Uint8Array` の先頭のバイトから、画像の種類を `{ type, ext }` で返す。知らない種類なら `null`。
@@ -449,10 +540,10 @@ export function safeMerge(target, patch, { maxDepth = 10 } = {}) {
 
 **`saveImage(file, dir, { maxBytes = 1MB })`**: `formData()` で受け取った `File` を `dir` に保存し、`{ id, path, type, size, originalName }` を返す。
 
-- `file` が `File` でない（文字の項目、`null`）、空 → `HttpError(400)`。`maxBytes` を超える → `HttpError(413)`
-- 種類は**中身で**決める（`detectImageType`）。分からなければ `HttpError(415)`。`file.type` や名前の拡張子は使わない
-- 保存する名前は `crypto.randomUUID()` + 中身から決めた拡張子。`file.name` はパスに使わない。同じ名前のファイルがあっても上書きしない（ヒント: `flag: 'wx'`）
-- `originalName` は表示のためだけに残す。制御文字（`\u0000`〜`\u001f`、`\u007f`）を除き、100 文字までにする
+- 上から順に確かめる: `file` が `File` でない（文字の項目、`null`）→ `HttpError(400, 'ファイルを選んでください')`。空（`size` が 0）→ `HttpError(400, '空のファイルです')`。`maxBytes` を超える → `` HttpError(413, `ファイルが大きすぎます（上限 ${maxBytes} バイト）`) ``
+- 種類は**中身で**決める（`detectImageType`）。分からなければ `HttpError(415, 'PNG・JPEG・GIF・WebP の画像を選んでください')`。`file.type` や名前の拡張子は使わない
+- 保存する名前は `crypto.randomUUID()` + 中身から決めた拡張子。`id` は その UUID、`path` は `path.join(dir, 名前)`、`size` は中身のバイト数。`file.name` はパスに使わない。同じ名前のファイルがあっても上書きしない（ヒント: `flag: 'wx'`）
+- `originalName` は表示のためだけに残す。`file.name` から制御文字（`\u0000`〜`\u001f`、`\u007f`）を除き、100 文字までにする（文字は `[...s]` で数える）
 
 ```sh
 $ node --test upload.test.mjs

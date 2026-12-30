@@ -222,6 +222,8 @@ $ curl -L -d 'text=a' http://127.0.0.1:8103/old-memo
 
 **作るもの**: `~/dev/ch07/cached-static-server.mjs`（`static-server.mjs` のコピーを直す）
 
+**使うものの形**: `fs.readFile(file)` と `fs.stat(file)`（`node:fs/promises`）は、どちらも **Promise** を返します（`await` すると、中身の `Buffer` と、更新日時 `mtime` などを持つオブジェクト）。サーバの関数は、もとから `async (req, res) => { … }` になっています。
+
 [static-server.mjs](static-server.mjs) は、[public/](public/) のファイルを配信するだけのサーバで、キャッシュの仕組みを持っていません。`~/dev/ch07/cached-static-server.mjs` にコピーして、次を足してください。
 
 - **ETag**: ファイルの中身（`data`）のハッシュ（本文5.3節）を `"..."` で囲んだもの

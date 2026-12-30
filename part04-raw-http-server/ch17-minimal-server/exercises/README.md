@@ -40,16 +40,34 @@
 
 「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
 
+**関数の形**:
+
+| 呼び方 | 受け取るもの | 返すもの | うまくいかないとき |
+| --- | --- | --- | --- |
+| `handler(req, res)` | `req`: リクエスト（`req.url` は `/hello?name=alice` のようなパスとクエリ）。`res`: レスポンス | 何も返さない（**Promise ではない**）。`res` に返事を書く | 投げない |
+| `sendText(res, status, text)` | `res`、ステータスの数、本文の文字列 | 何も返さない。`res.statusCode`・`setHeader`・`end` で返事を書く | 投げない |
+
+**使うもの（思い出す）**:
+
+| 名前 | どこで | 何をするか |
+| --- | --- | --- |
+| `new URL(req.url, 'http://localhost')` | 本文2節 | パスとクエリを分ける。`.pathname` は `/hello`、`.searchParams.get('name')` は `'alice'`（無ければ `null`） |
+| `Buffer.byteLength(文字列)` | 本文4.1節 | 文字列の UTF-8 のバイト数（日本語は1文字3バイト） |
+| `値 \|\| 'ゲスト'` | 第11章 | 値が `null` か `''` なら `'ゲスト'` になる |
+
+
 [greeting.mjs](greeting.mjs) の `handler(req, res)` を、次のように返すハンドラにしてください。
 
 | パス | ステータス | 本文 |
 | --- | --- | --- |
 | `/` | 200 | `トップページです`（最後に改行） |
-| `/hello?name=alice` | 200 | `こんにちは、aliceさん`（最後に改行）。`name` が無い・空なら `ゲスト` |
+| `/hello?name=alice` | 200 | `こんにちは、aliceさん`（最後に改行）。`name` が無い・空なら `ゲスト`（`こんにちは、ゲストさん`） |
 | それ以外 | 404 | `見つかりません`（最後に改行） |
 
 - どれも `Content-Type: text/plain; charset=utf-8`
 - `Content-Length` は、本文の**バイト数**
+- パスは `new URL` の `pathname` で比べる（`/?x=1` も `/` として扱う）
+- ファイルの最後の `if (import.meta.main) { … }`（`node greeting.mjs` と直接動かしたときだけ 9179 で待つ）は、もう書いてあります。変えなくてよい
 
 書く前は、6 個のテストがすべて失敗します（ハンドラが何も返さないので、テストは2秒待ってから失敗します）。
 
@@ -104,6 +122,23 @@ export function handler(req, res) {
 
 「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
 
+**関数の形**:
+
+| 呼び方 | 受け取るもの | 返すもの | うまくいかないとき |
+| --- | --- | --- | --- |
+| `createCounterHandler()` | なし | **ハンドラ**（`(req, res) => { … }` の関数）。Promise ではない | 投げない |
+| 返したハンドラ `(req, res)` | `req`・`res` | 何も返さない。`res` に JSON を書く | 投げない |
+| `sendJson(res, status, value)` | `res`、ステータス、JSON にする値 | 何も返さない | 投げない |
+
+**使うもの（思い出す）**:
+
+| 名前 | どこで | 何をするか |
+| --- | --- | --- |
+| クロージャ | 第11章3節 | `createCounterHandler` の中の `let count = 0` を、返した関数が覚えている。呼ぶたびに別の `count` ができる |
+| `JSON.stringify(値)` | 第11章 | 値を JSON の文字列にする。`{ count: 1 }` → `'{"count":1}'` |
+| `Buffer.byteLength(文字列)` | 本文4.1節 | バイト数 |
+
+
 [counter.mjs](counter.mjs) の `createCounterHandler()` を完成させてください。呼ぶと、次のように返すハンドラ（関数）を返します。
 
 | パス | ステータス | 本文（JSON） |
@@ -114,6 +149,7 @@ export function handler(req, res) {
 
 - どれも `Content-Type: application/json; charset=utf-8`、`Content-Length` はバイト数
 - `createCounterHandler()` を2回呼んで作ったハンドラは、**それぞれ別の数**を持つ
+- パスは `req.url` をそのまま比べてよい（`/count?x=1` は「それ以外」の 404 でかまいません。テストはクエリを付けません）
 
 書く前は、5 個のテストがすべて失敗します。
 
@@ -166,6 +202,20 @@ export function createCounterHandler() {
 | 名前 | 種類 | 何をするか | export |
 | --- | --- | --- | --- |
 | `safe(handler)` | 関数 | ハンドラを受け取り、例外を 500 にする新しいハンドラを返す（テストが使う） | する |
+
+**関数の形**:
+
+| 呼び方 | 受け取るもの | 返すもの | うまくいかないとき |
+| --- | --- | --- | --- |
+| `safe(handler)` | `handler`: ハンドラ（ふつうの関数でも async の関数でもよい） | **新しいハンドラ**。これは `async (req, res) => { … }` の関数なので、呼ぶと Promise を返す | `safe` 自身は投げない。新しいハンドラは、中の `handler` が失敗しても投げない（500 にする） |
+
+**使うもの（思い出す）**:
+
+| 名前 | どこで | 何をするか |
+| --- | --- | --- |
+| `try { await handler(req, res) } catch (err) { … }` | 本文5節、第12章 | `await` を付けると、同期の `throw` も、async の失敗（Promise の reject）も、どちらも `catch` に来る |
+| `res.headersSent`・`res.destroy()` | 本文5節の表 | ヘッダをもう送ったか・接続を切る |
+
 
 [safe.mjs](safe.mjs) に、ハンドラを包む関数 `safe(handler)` を作ってください。`http.createServer(safe(handler))` のように使います。
 
@@ -260,6 +310,25 @@ HTTP/1.1 200 OK
 
 「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
 
+**関数の形**:
+
+| 呼び方 | 受け取るもの | 返すもの | うまくいかないとき |
+| --- | --- | --- | --- |
+| `createApp(handler, { logger, now })` | `handler`: ハンドラ（async でもよい）。`logger`: `info(文字列)`・`error(…)` を持つもの（既定 `console`）。`now`: 今の時刻をミリ秒で返す関数（既定 `() => performance.now()`。テストが決まった値を返す関数に替える） | `http.createServer` に渡す関数。`async (req, res) => { … }` なので、呼ぶと Promise を返す | 投げない（中の失敗は、仕様2の JSON の返事にする） |
+| `sendError(res, status, message, requestId, headers)` | `res`、ステータス、客に見せる文、リクエスト ID、足すヘッダ | 何も返さない。`{ "error": message, "requestId": requestId }` を JSON で返す | 投げない |
+| `new HttpError(status, message, { headers })` | （もう書いてあります） | `Error` の仲間。`err.status`・`err.message`・`err.headers` を持つ | — |
+
+**使うもの（思い出す）**:
+
+| 名前 | どこで | 何をするか |
+| --- | --- | --- |
+| 問題3の `safe` | 問題3 | 例外を 500 にする形。`createApp` はこれを広げたもの |
+| `err instanceof HttpError` | 第11章9.2節 | `err` が `HttpError` で作られたものか |
+| `/^[A-Za-z0-9-]{1,64}$/.test(値)` | 第11章10節 | 英数字とハイフンだけの 1〜64 文字か |
+| `crypto.randomUUID()`・`performance.now()`・`res.once('close', …)`・`res.writableFinished` | 本文6節の表 | ID を作る・今の時刻（ミリ秒）・閉じたときに1回呼ぶ・最後まで返せたか |
+| `Math.round(数)` | 第11章 | 四捨五入 |
+
+
 本文5節の「ハンドラを包む」処理を、どのサーバでも使える部品にします。[app.mjs](app.mjs) の `createApp(handler, { logger, now })` を完成させてください。返り値は `http.createServer` に渡す関数です。
 
 ```js
@@ -288,7 +357,7 @@ const server = http.createServer(createApp(async (req, res) => {
    | `throw new HttpError(503, '準備中')` | 500 | `{"error":"Internal Server Error","requestId":"…"}` | 書く |
    | `throw new Error('DB が落ちた')` | 500 | 同上（`DB が落ちた` は見せない） | 書く |
    | `res.write('途中')` の後に `throw` | （もう送った 200 のまま） | 途中で切れる（`res.destroy()`） | 書く |
-3. **アクセスログ**: レスポンスが閉じたときに、`logger.info` に1行で `メソッド URL ステータス 時間ms ID` を書く（例: `POST /items?x=1 201 42ms 6f1c...`）。時間は `now()`（既定は `performance.now()`）の差を四捨五入したもの。最後まで返す前に客が切ったら、ステータスの代わりに `aborted` と書く
+3. **アクセスログ**: ハンドラを呼ぶ前に `now()` で始めの時刻を取っておき、レスポンスが閉じたときに（`res.once('close', …)`）、`logger.info` に1行で `メソッド URL ステータス 時間ms ID` を書く（例: `POST /items?x=1 201 42ms 6f1c...`）。時間は `now()`（既定は `performance.now()`）の差を四捨五入したもの。最後まで返す前に客が切ったら、ステータスの代わりに `aborted` と書く
 
 ```sh
 $ node --test app.test.mjs
@@ -354,6 +423,25 @@ export function createApp(handler, { logger = console, now = () => performance.n
 
 「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
 
+**関数の形**（どれも **Promise ではない**。何も返さず、`res` に返事を書く）:
+
+| 呼び方 | 受け取るもの | うまくいかないとき |
+| --- | --- | --- |
+| `sendText(res, status, text, headers)` | `res`、ステータス、本文（文字列でなければ `String(text)` で文字にする）、足すヘッダ（省略できる） | 投げない |
+| `sendHtml(res, status, html, headers)` | 同じ（本文は HTML の文字列） | 投げない |
+| `sendJson(res, status, value, headers)` | 同じ（本文は JSON にする値） | `JSON.stringify(value)` が `undefined` なら `TypeError('JSON にできない値です')` を、何も送る前に投げる |
+| `redirect(res, location, status = 302)` | `res`、行き先の URL、ステータス | 301・302・303・307・308 以外なら `` RangeError(`リダイレクトに使えないステータスです: ${status}`) `` を、何も送る前に投げる |
+| `noContent(res, headers)` | `res`、足すヘッダ | 投げない |
+
+**使うもの（思い出す）**:
+
+| 名前 | どこで | 何をするか |
+| --- | --- | --- |
+| `res.writeHead(status, ヘッダのオブジェクト)`・`res.end(本文)` | 本文4.1節の表 | ステータスとヘッダをまとめて決める・本文を送って終える |
+| `res.req` | 本文6節の表 | そのレスポンスのリクエスト。`res.req.method` が `'HEAD'` か調べる |
+| `{ 'Content-Type': …, ...headers }` | 第11章6.2節 | `headers` の中身も、同じオブジェクトに広げて入れる |
+
+
 本文6節の部品を [send.mjs](send.mjs) に作ります。第18章からは、この部品を使います。
 
 | 関数 | すること |
@@ -361,8 +449,8 @@ export function createApp(handler, { logger = console, now = () => performance.n
 | `sendText(res, status, text, headers?)` | `Content-Type: text/plain; charset=utf-8` |
 | `sendHtml(res, status, html, headers?)` | `Content-Type: text/html; charset=utf-8` |
 | `sendJson(res, status, value, headers?)` | `Content-Type: application/json; charset=utf-8`。`JSON.stringify` できない値（`undefined` など）なら `TypeError` を投げる |
-| `redirect(res, location, status = 302)` | `Location` ヘッダ。ステータスが 301・302・303・307・308 でなければ `RangeError` を投げる |
-| `noContent(res, headers?)` | 204 |
+| `redirect(res, location, status = 302)` | `Location` ヘッダ。ステータスが 301・302・303・307・308 でなければ `RangeError` を投げる。本文は `Redirecting to ${location}`（最後に改行）を `text/plain` で付ける（`Location` を読まない古い道具のため） |
+| `noContent(res, headers?)` | 204（本文なし） |
 
 共通の決まり:
 
@@ -506,6 +594,17 @@ const server = http.createServer(async (req, res) => {
 
 「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
 
+**使うもの（思い出す）**:
+
+| 名前 | どこで | 何をするか |
+| --- | --- | --- |
+| `server.close(コールバック)` | 本文7.2節の表 | 新しい接続を受け付けるのをやめる。今の接続が全部閉じたら、コールバックを `(err)` で呼ぶ |
+| `server.closeIdleConnections()`・`server.closeAllConnections()` | 本文7.2節の表 | 何もしていない接続だけ閉じる・全部の接続を切る |
+| `res.setHeader('Connection', 'close')` | 本文7.2節 | 「この返事のあと接続を閉じる」と客に伝える（keep-alive で残らない） |
+| `process.on('SIGTERM', 関数)`・`process.exitCode = 1`・`process.exit(1)` | 第16章8節 | シグナルを受け取る・終わるときの終了コードを決める（自然に終わるまで待つ）・すぐに終わる |
+| `clearInterval(タイマー)`・`setTimeout(…).unref()` | 本文7.3節 | 繰り返しを止める（動いたままだとプロセスが終わらない）・「このタイマーだけなら終わってよい」にする |
+
+
 [graceful-server.mjs](graceful-server.mjs) に、SIGTERM と SIGINT を受け取ったときの処理を書いてください。サーバには3つのパスがあります。
 
 | パス | すること |
@@ -518,11 +617,11 @@ const server = http.createServer(async (req, res) => {
 
 仕様（本文7節）:
 
-1. シグナルを受け取ったら、新しい接続を受け付けるのをやめる
+1. シグナルを受け取ったら、新しい接続を受け付けるのをやめる（`server.close`）。10 秒ごとの `setInterval` も `clearInterval` で止める（止めないと、プロセスが終わらない）
 2. 処理中のリクエストは最後まで返し、すべて終わったら**終了コード 0** で自然に終わる（`process.exit()` は使わない）
-3. keep-alive の接続が開いたままでも、待たずに終わる。止め始めた後に返事を終えた接続も同じ
-4. 環境変数 `SHUTDOWN_TIMEOUT_MS`（既定 3000）だけ待っても終わらなければ、残りの接続を切って**終了コード 1** で終わる
-5. 止めている途中にもう一度シグナルが来たら、すぐに**終了コード 1** で終わる
+3. keep-alive の接続が開いたままでも、待たずに終わる。止め始めた後に返事を終えた接続も同じ。そのために、**ハンドラも変える**: 止めている途中（`stopping` のような変数を `true` にしておく）なら、返事に `Connection: close` を付ける
+4. 環境変数 `SHUTDOWN_TIMEOUT_MS`（既定 3000。もう読んであります）だけ待っても終わらなければ、残りの接続を切って（`closeAllConnections`）**終了コード 1** で終わる（`process.exitCode = 1`）。このタイマーは `unref()` する。`server.close` のコールバックに `err` が来たときも終了コードは 1
+5. 止めている途中にもう一度シグナルが来たら、すぐに**終了コード 1** で終わる（ここだけは `process.exit(1)` を使う）
 
 ```sh
 $ bash check-shutdown.sh

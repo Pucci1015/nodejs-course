@@ -249,6 +249,17 @@ SELECT u.name, count(*) AS n FROM users AS u LEFT JOIN tasks AS t ON t.user_id =
 | --- | --- | --- | --- |
 | `completeTask(db, id, at)` | 関数 | トランザクションの中で、タスクを終わらせて記録を足す（無い・終わっていれば、何も変えずにエラー） | する |
 
+**関数の形**: `completeTask(db, id, at)` は、データベース・数の id・日時の文字列を受け取り、何も返しません（**Promise ではない**）。うまくいかないときは `Error` を投げます（タスクが無い・もう `done`・記録が足せない）。
+
+**使うもの（思い出す）**:
+
+| 名前 | どこで | 何をするか |
+| --- | --- | --- |
+| `db.exec('BEGIN')`・`db.exec('COMMIT')`・`db.exec('ROLLBACK')` | 本文4.1節 | 始める・確定する・取り消す。`try { …; COMMIT } catch (err) { ROLLBACK; throw err; }` の形にすると、失敗したときも開いたまま残らない |
+| `UPDATE … SET status = 'done', version = version + 1 WHERE id = ? AND status <> 'done'` | 本文5.1節 | 終わっていないものだけを変える。`<>` は「等しくない」 |
+| `run(…).changes === 0` | 第29章 4.1節 | 1行も変わらなかった（無い・もう終わっている）。そのときは自分で `throw new Error(…)` する |
+
+
 [complete-task.mjs](complete-task.mjs) の `completeTask(db, id, at)` を書いてください（本文4節）。`EVENTS_SQL`（書いてあります）は、タスクに起きたことの記録の表 `task_events` を作ります。テストは、この表を作ってから関数を呼びます。
 
 `completeTask(db, id, at)` は、次の2つを、**1つのトランザクションで**します。
@@ -310,6 +321,17 @@ export function completeTask(db, id, at) {
 | --- | --- | --- | --- |
 | `listByDueDate(db, { limit, after = null })` | 関数 | そのページの `items` と、次のページの位置 `next` を返す | する |
 
+**関数の形**: `listByDueDate(db, { limit, after })` は `{ items, next }` を返します（**Promise ではない**。投げない）。
+
+**使うもの（思い出す）**:
+
+| 名前 | どこで | 何をするか |
+| --- | --- | --- |
+| `WHERE due_date IS NOT NULL AND (due_date, id) > (?, ?)`・`ORDER BY due_date, id`・`LIMIT ?` | 本文6.1節 | 「最後に見た行より後」を、締め切り → id の順に比べて選ぶ。1ページ目は `(…) > (?, ?)` の無い SQL を使う |
+| `LIMIT` に `limit + 1` を渡す | 本文6.1節「次のページがあるかを知る」 | 返った行が `limit` より多ければ次のページがある。余りの1行は捨てる（`rows.slice(0, limit)`） |
+| `items.at(-1)` | 第11章 | 最後のもの |
+
+
 [keyset-page.mjs](keyset-page.mjs) の `listByDueDate(db, { limit, after })` を書いてください（本文6節）。締め切り（`due_date`）のあるタスクを、締め切りの早い順（同じなら `id` の順）に、`limit` 個ずつ返します。
 
 | 引数・戻り値 | 内容 |
@@ -370,6 +392,24 @@ export function listByDueDate(db, { limit, after = null }) {
 | --- | --- | --- | --- |
 | `renameTask(db, id, title, expectedVersion)` | 関数 | `version` が合うときだけ題名を変え、`{ ok: true, task }` か `{ ok: false, reason }`（`'conflict'`・`'not_found'`）を返す | する |
 | `createTaskOnce(db, key, { userId, title, minutes })` | 関数 | 同じキーなら前に作ったタスクの id を、初めてなら作って `{ id, created }` を返す | する |
+
+**関数の形**（どちらも **Promise ではない**）:
+
+| 呼び方 | 受け取るもの | 返すもの | うまくいかないとき |
+| --- | --- | --- | --- |
+| `renameTask(db, id, title, expectedVersion)` | データベース、数の id、新しい題名、読んだときの version | `{ ok: true, task }` か `{ ok: false, reason }` | 投げない |
+| `createTaskOnce(db, key, { userId, title, minutes })` | データベース、キーの文字列、作るタスクの値 | `{ id, created }` | タスクが作れなければ、`node:sqlite` のエラーをそのまま投げる（その前に `ROLLBACK`） |
+
+**使うもの（思い出す）**:
+
+| 名前 | どこで | 何をするか |
+| --- | --- | --- |
+| `UPDATE … SET title = ?, version = version + 1 WHERE id = ? AND version = ?` | 本文5.1節 | version が合うときだけ変える |
+| `SELECT 1 FROM tasks WHERE id = ?` | 本文5.1節 | 変わらなかったとき、「無い」のか「version が違う」のかを調べる（`get` が `undefined` なら無い） |
+| `… RETURNING id, title, version` | （新しい書き方） | `UPDATE`・`INSERT` の最後に付けると、変えた・足した行を `get(…)` で受け取れる（合う行が無ければ `undefined`）。使わずに、`run(…).changes` と、`SELECT id, title, version FROM tasks WHERE id = ?` で読み直してもよい。`INSERT` の id は `Number(run(…).lastInsertRowid)` でも取れる（第29章 4.1節） |
+| `{ ...row }` | 第29章 問題5 | `get` の行をふつうのオブジェクトにする |
+| `BEGIN`・`COMMIT`・`ROLLBACK` と `try`/`catch` | 本文4.1節・問題5 | キーを調べる → タスクを足す → キーを足す、を1つにまとめる。前に使ったキーのときも `COMMIT` してから返す |
+
 
 [safe-update.mjs](safe-update.mjs) に、2つの関数を書いてください（本文4・5節）。`KEYS_SQL`（書いてあります）は、冪等キーの表 `idempotency_keys` を作ります。
 

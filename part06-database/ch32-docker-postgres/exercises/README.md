@@ -42,6 +42,18 @@
 | `countByStatus(pool)` | 関数 | 状態ごとの数のオブジェクトを返す（`count` は文字列で返るので数にする） | する |
 | `overdue(pool, { date, limit })` | 関数 | `date` より前が締め切りの、終わっていないタスクの題名を返す | する |
 
+**関数の形**: 4つとも `async` で、**Promise** を返します（`await` すると配列か、数のオブジェクト）。SQL が間違っていれば、Promise が失敗します（考えなくてよい）。
+
+**使うもの（思い出す）**:
+
+| 名前 | どこで | 何をするか |
+| --- | --- | --- |
+| `const { rows } = await pool.query(SQL, [値1, 値2])` | 本文4節 | `$1`・`$2` に配列の順に値を入れる。`rows` は行の配列（ふつうのオブジェクトなので `{ ...r }` は要らない） |
+| `title ILIKE $1` に `` `%${word}%` `` | （新しい書き方） | `LIKE` と同じく「含む」で、英字の大文字と小文字を区別しない（PostgreSQL だけの書き方） |
+| `count(*)::int AS n` | 本文4.2節 | `count(*)` は文字列で返るので、`::int` で数にする（`Number(r.n)` でもよい） |
+| 先に `{ todo: 0, doing: 0, done: 0 }` を作って入れ替える | 第31章 問題5 | 行の無い状態も 0 にする |
+
+
 [pg-queries.mjs](pg-queries.mjs) に、タスクを探す関数を4つ書いてください（本文4節）。第31章の練習問題1を、PostgreSQL で書き直す問題です。どの関数も `async` で、`pool.query` を使います。
 
 | 関数 | 返すもの |
@@ -113,6 +125,9 @@ export async function overdue(pool, { date, limit }) {
 | `body` | 文字列。`NULL` は不可。1〜500 文字 |
 | `created_at` | タイムゾーンつきの時刻。`NULL` は不可。書かなければ今の時刻 |
 
+**使うもの（思い出す）**（本文3節の表）: `integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY`、`REFERENCES tasks (id) ON DELETE CASCADE`、`text NOT NULL CHECK (length(body) BETWEEN 1 AND 500)`、`timestamptz NOT NULL DEFAULT now()`、`CREATE INDEX 名前 ON comments (task_id, created_at)`（第30章 3.2節）。2つの文は `;` で区切って1つの文字列に書きます。
+
+
 加えて、「あるタスクのコメントを、古い順に」読むためのインデックスを、`(task_id, created_at)` の順で作ってください。
 
 ```sh
@@ -155,6 +170,22 @@ export const COMMENTS_SQL = `
 | --- | --- | --- | --- |
 | `withClient(pool, fn)` | 関数 | 接続を借りて `fn(client)` を呼び、終わったら（失敗しても）必ず返す | する |
 | `withTransaction(pool, fn)` | 関数 | `withClient` の中で BEGIN し、成功なら COMMIT、失敗なら ROLLBACK する | する |
+
+**関数の形**:
+
+| 呼び方 | 受け取るもの | 返すもの | うまくいかないとき |
+| --- | --- | --- | --- |
+| `withClient(pool, fn)` | プール、`async (client) => …` | **Promise**（`await` すると `fn` の戻り値） | `fn` が失敗したら、接続を返してから、同じエラーで失敗する |
+| `withTransaction(pool, fn)` | プール、`async (client) => …` | **Promise**（`fn` の戻り値） | `fn` が失敗したら、`ROLLBACK` してから同じエラーで失敗する |
+
+**使うもの（思い出す）**:
+
+| 名前 | どこで | 何をするか |
+| --- | --- | --- |
+| `const client = await pool.connect()`・`client.release()` | 本文5節 | 接続を借りる・返す |
+| `try { return await fn(client); } finally { client.release(); }` | 第12章 5節 | 成功しても失敗しても返す。`await` を付けないと、`fn` が終わる前に返してしまう |
+| `await client.query('BEGIN')`・`'COMMIT'`・`'ROLLBACK'` | 本文6.1節 | 同じ接続でトランザクション（第31章の `withTransaction` の PostgreSQL 版。どれも `await` が要る） |
+
 
 [with-client.mjs](with-client.mjs) に、2つの関数を書いてください（本文5・6.1節）。
 
@@ -257,6 +288,23 @@ export function withTransaction(pool, fn) {
 | `tagsOf(pool, taskId)` | 関数 | タスクのタグの名前を返す | する |
 | `tasksWithTags(pool)` | 関数 | タスクと、そのタグの配列の一覧を返す | する |
 
+**関数の形**: 3つとも `async` で **Promise** を返します（`await` すると名前の配列か、タスクの配列）。`setTags` は、タスクが無ければ Promise が失敗します（reject。`pg` のエラーで `err.code` が `'23503'`。自分で投げなくても、`task_tags` に足すときに PostgreSQL が断る）。
+
+**使うもの（思い出す）**:
+
+| 名前 | どこで | 何をするか |
+| --- | --- | --- |
+| `withTransaction(pool, async (client) => { … })` | 問題3・本文6.1節（`./with-transaction.mjs`。もう import してあります） | 外す・作る・付けるを、1つのトランザクションにする（失敗したらタグも作らない） |
+| `[...new Set(names)]` | 第11章 7.4節 | 同じ名前を1つにする |
+| `DELETE FROM task_tags WHERE task_id = $1` | 第29章 4.1節 | 前のタグを外す（`tags` の行は残す） |
+| `INSERT INTO tags (name) VALUES ($1) ON CONFLICT (name) DO NOTHING` | 第30章 5.1節 | 無ければ作る。もうあれば何もしない |
+| `INSERT INTO task_tags (task_id, tag_id) SELECT $1, id FROM tags WHERE name = $2` | （新しい書き方） | `VALUES` の代わりに `SELECT` の結果を足す。名前から id を調べて、そのまま足せる（先に `SELECT id FROM tags WHERE name = $1` で id を読んでから足してもよい） |
+| `JOIN`・`LEFT JOIN`・`ORDER BY g.name` | 第30章 1節 | つないで読む |
+| `array_agg`・`FILTER`・`coalesce` | ヒント2 | まとめた行を配列にする（JavaScript でまとめてもよい） |
+
+`setTags` の戻り値は、最後に `tagsOf(pool, taskId)` で読み直すと、名前の順になります。
+
+
 [task-tags.mjs](task-tags.mjs) に、タスクにタグを付ける関数を3つ書いてください（本文4.2・6.1節、第29章 6節、第30章 1・5節）。テストは、`TAGS_SQL`（書いてあります。`tags` と `task_tags` の表）を動かしてから呼びます。
 
 | 関数 | すること |
@@ -336,6 +384,18 @@ export async function tasksWithTags(pool) {
 | `claimNext(pool, worker)` | 関数 | 待っている仕事を1つ取って自分のものにし、その行を返す（無ければ `null`） | する |
 | `finish(pool, id)` | 関数 | 仕事を終わりにして、1行変わったら `true` を返す | する |
 
+**関数の形**: 3つとも `async` で **Promise** を返します（`await` すると id の数・`{ id, kind }` か `null`・`true` か `false`）。
+
+**使うもの（思い出す）**:
+
+| 名前 | どこで | 何をするか |
+| --- | --- | --- |
+| `INSERT … RETURNING id` と `rows[0].id` | 本文4節 | 足した行の id |
+| `withTransaction(pool, async (client) => …)` | 問題3（`./with-transaction.mjs`。もう import してあります） | 選ぶ → 変える、を1つにする。ロックは `COMMIT` まで続く |
+| `SELECT id, kind FROM jobs WHERE status = 'waiting' ORDER BY id LIMIT 1 FOR UPDATE SKIP LOCKED` | 本文6.2節 | ほかの人がロックしている行を飛ばして、1つ取ってロックする。`rows.length === 0` なら `null` |
+| `UPDATE … SET status = 'done', finished_at = now() WHERE id = $1 AND status = 'running'` と `r.rowCount === 1` | 本文4節 | `running` のものだけ終わらせ、変わったかを見る |
+
+
 メールの送信のような、時間のかかる仕事を、表に「待ち」として入れておき、何人もの作業者（ワーカー）が1つずつ取って片付ける仕組みを、**仕事の列**（ジョブキュー）と呼びます。[job-queue.mjs](job-queue.mjs) に、3つの関数を書いてください（本文6.2節）。テストは `JOBS_SQL`（書いてあります）で表を作ってから呼びます。
 
 | 関数 | すること |
@@ -386,6 +446,18 @@ export async function finish(pool, id) {
 | 名前 | 種類 | 何をするか | export |
 | --- | --- | --- | --- |
 | `toProblem(err)` | 関数 | データベースのエラーなら `{ status, detail }` を、そうでなければ `null` を返す | する |
+
+**関数の形**: `toProblem(err)` は、何でも受け取り、`{ status, detail }` か `null` を返します（**Promise ではない**。投げない）。
+
+**使うもの（思い出す）**:
+
+| 名前 | どこで | 何をするか |
+| --- | --- | --- |
+| `err instanceof pg.DatabaseError` | 本文7節（`import pg from 'pg'`。もう import してあります） | PostgreSQL のエラーか（`null` でも投げない） |
+| `err.code` と `PG.UNIQUE_VIOLATION`（`'23505'`）・`CHECK_VIOLATION`・`NOT_NULL_VIOLATION`・`FOREIGN_KEY_VIOLATION`・`INVALID_TEXT_REPRESENTATION`（`'22P02'`）・`INVALID_DATETIME_FORMAT`・`DATETIME_FIELD_OVERFLOW` | 本文7節（`./pg-errors.mjs` の `PG`） | どのエラーかの文字列。`switch (err.code)` で分ける |
+| `err.constraint`・`err.column` | 本文7節 | 制約の名前・列の名前 |
+| `{ tasks_open_title: '…' }[err.constraint] ?? '…'` | 第11章 | 制約の名前 → 文 の表を作っておくと、`if` を並べずに書ける |
+
 
 [pg-problem.mjs](pg-problem.mjs) の `toProblem(err)` を書いてください（本文7節）。第31章の練習問題7の、PostgreSQL 版です。PostgreSQL のエラーは、制約の名前（`err.constraint`）や列の名前（`err.column`）が分かれて入っているので、エラーの文を探さずに見分けられます。
 
@@ -463,6 +535,28 @@ export function toProblem(err) {
 | `migrate(pool, dir)` | 関数 | アドバイザリロックを取ってから、まだのファイルを順に動かし、動かしたファイルの名前を返す | する |
 
 「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
+
+**関数の形**:
+
+| 呼び方 | 受け取るもの | 返すもの | うまくいかないとき |
+| --- | --- | --- | --- |
+| `sha256(text)` | 文字列 | 64 文字の16進数の文字列（**Promise ではない**） | 投げない |
+| `migrate(pool, dir)` | プール、`.sql` のファイルがあるフォルダ | **Promise**（`await` すると、動かしたファイルの名前の配列。何も無ければ `[]`） | 失敗する（reject）: 書き換えられたファイルがある・SQL が失敗した（どちらも `Error`、メッセージにファイルの名前） |
+
+**使うもの（思い出す）**:
+
+| 名前 | どこで | 何をするか |
+| --- | --- | --- |
+| `crypto.createHash('sha256').update(text).digest('hex')` | 第2部 第8章（`import crypto from 'node:crypto'`） | 中身のハッシュ |
+| `await fs.readdir(dir)`・`.filter((f) => f.endsWith('.sql')).sort()`・`await fs.readFile(path.join(dir, f), 'utf8')` | 第15章・本文8.1節 | ファイルの名前を名前の順に・中身を読む |
+| `const client = await pool.connect()` … `finally { client.release(); }` | 問題3 | 最初から最後まで、同じ1本の接続を使う（ロックは接続に付くので） |
+| `await client.query('SELECT pg_advisory_lock($1)', [番号])`・`'SELECT pg_advisory_unlock($1)'` | 本文8.1節の最後 | 番号でロックを取る（取れるまで待つ）・外す。番号は自分で決めた整数（模範解答は `320008`） |
+| `CREATE TABLE IF NOT EXISTS schema_migrations (name text PRIMARY KEY, checksum text NOT NULL, applied_at timestamptz NOT NULL DEFAULT now())` | 本文8.1節 | 記録の表（`checksum` を足したもの） |
+| `new Map(rows.map((r) => [r.name, r.checksum]))` | 第11章 7.4節 | 動かした名前 → ハッシュ |
+| `BEGIN` → `client.query(sql)` → 記録の `INSERT` → `COMMIT`、失敗したら `ROLLBACK` して `` throw new Error(`${file} に失敗しました: ${err.message}`, { cause: err }) `` | 本文8.1節・第31章 5節 | ファイルごとのトランザクション |
+
+順番: ロックを取る → 表を作る → 記録を読む → 全部のファイルを読んで、動かしたものの中身が変わっていないかを先に確かめる（変わっていれば、何も動かさずに投げる）→ まだのものを1つずつ動かす → ロックを外す（`finally`）→ 接続を返す（`finally`）。
+
 
 本文8.1節の `migrate` には、2つの弱い所があります。
 

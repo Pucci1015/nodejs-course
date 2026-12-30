@@ -40,6 +40,19 @@
 | `countUp(redis, key)` | 関数 | 数を1増やして、増やした後の数を返す | する |
 | `secondsLeft(redis, key)` | 関数 | 残りの秒数を返す（無ければ `null`、期限が無ければ `Infinity`） | する |
 
+**関数の形**: 4つとも `async` で **Promise** を返します（`setJson` は `undefined`、ほかは上の表の値）。Redis につながらないときは Promise が失敗します（考えなくてよい）。
+
+**使うもの（思い出す）**（本文1・2節の表）:
+
+| 名前 | 何をするか |
+| --- | --- |
+| `await redis.set(key, 文字列)`・`await redis.setEx(key, 秒, 文字列)` | 置く・期限つきで置く |
+| `await redis.get(key)` | 文字列。キーが無ければ `null`（`'null'` という文字列とは違う） |
+| `await redis.incr(key)` | 1 増やし、増やした後の数（number）を返す。無ければ 0 から |
+| `await redis.ttl(key)` | 残りの秒数。期限が無ければ `-1`、キーが無ければ `-2` |
+| `JSON.stringify`・`JSON.parse` | 第11章 |
+
+
 [kv.mjs](kv.mjs) に、4つの関数を書いてください（本文1・2節）。
 
 | 関数 | 仕様 |
@@ -97,6 +110,11 @@ export async function secondsLeft(redis, key) {
 | --- | --- | --- | --- |
 | `cached(redis, key, ttlSec, loader)` | 関数 | キャッシュにあればその値を、無ければ `loader()` の値を入れて返す | する |
 
+**関数の形**: `cached(redis, key, ttlSec, loader)` は `async` で **Promise**（`await` すると値）を返します。`loader` は値か Promise を返す関数で、`await loader()` で値にします。`loader` の Promise が失敗したら、`cached` の Promise も同じエラーで失敗します（`try`/`catch` は要らない）。
+
+**使うもの（思い出す）**: 問題1の `get`・`setEx` と `JSON`。「キャッシュがあるか」は `redis.get` の結果が `null` でないかで見ます（中身が `'0'`・`'null'` でも文字列なので、`if (hit)` ではなく `hit !== null`）。
+
+
 本文3.1節の `listOpenTasks` を、どんなものにも使える関数にします。[cached.mjs](cached.mjs) の `cached(redis, key, ttlSec, loader)` を書いてください。
 
 - `key` にキャッシュがあれば、それを（JSON から戻して）返します。`loader` は呼びません。
@@ -146,6 +164,17 @@ export async function cached(redis, key, ttlSec, loader) {
 | 名前 | 種類 | 何をするか | export |
 | --- | --- | --- | --- |
 | `hit(redis, key, { limit, windowSec })` | 関数 | 数を1増やし、`{ allowed, remaining, retryAfter }` を返す | する |
+
+**関数の形**: `hit(redis, key, { limit, windowSec })` は `async` で **Promise**（`await` すると `{ allowed, remaining, retryAfter }`）を返します。
+
+**使うもの（思い出す）**（本文4.2節）:
+
+| 名前 | 何をするか |
+| --- | --- |
+| `await redis.multi().incr(key).expire(key, windowSec, 'NX').ttl(key).exec()` | 3つのコマンドを、ほかのものを間に入れずに続けて送り、結果を配列で返す（`[数, 付けたか, 残りの秒数]`。`const [count, , ttl] = …` で、2つ目を飛ばして受け取れる） |
+| `expire(key, 秒, 'NX')` | 期限が無いときだけ付ける（来るたびに延ばさない。期限の無いキーが残っていても付く） |
+| `Math.max(0, limit - count)` | 0 より下にしない（第11章） |
+
 
 [hit.mjs](hit.mjs) の `hit(redis, key, { limit, windowSec })` を書いてください（本文4.2節）。`key` の数を 1 増やし、次のオブジェクトを返します。
 
@@ -252,6 +281,20 @@ export async function hit(redis, key, { limit, windowSec }) {
 | --- | --- | --- | --- |
 | `createSessionStore(redis, { ttlSec = 1800, prefix = 'sess:' } = {})` | 関数 | `create`・`get`・`save`・`regenerate` などのメソッドを持つセッションの保存場所を返す（メソッドは問題の表のとおり） | する |
 
+**関数の形**: `createSessionStore(redis, options)` はオブジェクトを返します（Promise ではない）。メソッドはどれも `async` で **Promise** を返します（`create` は ID の文字列、`get` は中身か `null`、`save` は `true`・`false`、`destroy` は `undefined`、`regenerate` は新しい ID か `null`）。
+
+**使うもの（思い出す）**:
+
+| 名前 | どこで | 何をするか |
+| --- | --- | --- |
+| `crypto.randomBytes(32).toString('base64url')` | 第22章（本文5.1節。`import crypto from 'node:crypto'`） | 43 文字の推測できない ID |
+| `typeof id === 'string' && id !== ''` | 第11章 | ID の形を先に確かめる（変なら Redis に何も送らない） |
+| `await redis.multi().get(k).expire(k, ttlSec).exec()` | 問題3 | 読むのと延ばすのを続けて。`expire` は無いキーを作らない |
+| `await redis.set(k, 文字列, { condition: 'XX', expiration: { type: 'EX', value: ttlSec } })` | （新しい書き方） | **あるときだけ**置き換え、期限も付け直す。置いたら `'OK'`、無ければ `null` を返す（先に `redis.exists(k)` で調べてから `setEx` してもよい） |
+| `await redis.del(k)` | 本文1節 | 消す |
+| `this.get(id)`・`this.create(data)`・`this.destroy(id)` | 第11章 4節 | 同じオブジェクトのほかのメソッドを呼ぶ（`regenerate` は、この3つを順に呼べば書ける） |
+
+
 本文5.1節の `createSessionStore` は、作ってから 30 分で必ず切れます。使っている間は切れないように、使うたびに期限を延ばし、さらに `save` と `regenerate` を足してください（[session-store.mjs](session-store.mjs)）。
 
 | メソッド | 仕様 |
@@ -313,6 +356,11 @@ async regenerate(id) {
 | `read(key, load)` | 関数 | キャッシュにあればそれを、無ければ `load()` を呼んで入れる（`null` は入れない）。`list` と `get` の両方で使う | しない（関数の中に書く） |
 
 「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
+
+**関数の形**: `createCachedRepo` はオブジェクトを返します（Promise ではない）。メソッドはどれも **Promise** を返し、`repo` の同じメソッドと同じ値になります。`read(key, load)` も **Promise**（キャッシュの値か、`await load()` の値）です。
+
+**使うもの（思い出す）**: 問題2の `cached` と同じ考え方（`get` が `null` でなければ `JSON.parse`、違えば読んで `setEx`）。違いは「`null` は入れない」ことです。キャッシュを消すのは `await redis.del(キー)`、2つまとめて消すときは `await redis.del([キー1, キー2])` と配列で渡せます。`repo` のメソッドの形は第31章 本文3節（`update` は `null` か変えた後のタスク、`remove` は `true`・`false`）。
+
 
 第31〜33章のリポジトリ（`list`・`get`・`insert`・`update`・`remove`）に、Redis のキャッシュをかぶせる `createCachedRepo(repo, redis, { prefix, ttlSec })` を、[cached-repo.mjs](cached-repo.mjs) に書いてください（本文3節）。返すものも、同じ形のリポジトリです。
 
@@ -380,6 +428,20 @@ export function createCachedRepo(repo, redis, { prefix, ttlSec }) {
 | --- | --- | --- | --- |
 | `createBroadcaster(redis, channel)` | 関数 | 知らせを送る・聞く（やめる関数を返す）メソッドを持つオブジェクトを返す（JSON でない知らせは捨てる） | する |
 
+**関数の形**: `createBroadcaster(redis, channel)` はオブジェクトを返します（Promise ではない）。`publish(event)` は **Promise**（受け取った接続の数）、`subscribe(handler)` は **Promise**（`await` すると止める関数。止める関数も Promise を返す）です。
+
+**使うもの（思い出す）**（本文6節）:
+
+| 名前 | 何をするか |
+| --- | --- |
+| `await redis.publish(channel, 文字列)` | 配る。受け取った接続の数を返す |
+| `const sub = redis.duplicate(); await sub.connect();` | 同じ設定の、新しい接続。`subscribe` した接続は、ほかのコマンドを送れなくなるので、聞く専用に別の接続を作る |
+| `sub.on('error', (err) => console.error(…))` | 接続のエラーで、プログラムが止まらないように |
+| `await sub.subscribe(channel, (message) => …)` | 知らせが来るたびに、文字列で呼ばれる |
+| `await sub.unsubscribe(channel)`・`await sub.close()` | 聞くのをやめる・接続を閉じる |
+| `try { JSON.parse(message) } catch { return; }` | JSON でなければ捨てる（第12章 5節） |
+
+
 [broadcaster.mjs](broadcaster.mjs) の `createBroadcaster(redis, channel)` を書いてください（本文6節）。第27章の SSE のハブを、サーバが何台でも使えるようにするための部品です。
 
 | メソッド | 仕様 |
@@ -445,6 +507,18 @@ export function createBroadcaster(redis, channel) {
 | 名前 | 種類 | 何をするか | export |
 | --- | --- | --- | --- |
 | `redisRateLimit({ redis, limit, windowSec, prefix = 'rate:', key = (req) => req.ip })` | 関数 | Redis で数え、超えたら 429 を返すミドルウェアを返す（引数が正しくなければ `TypeError`） | する |
+
+**関数の形**: `redisRateLimit(options)` はミドルウェア `async (req, res, next) => …` を返します（`redisRateLimit` 自体は **Promise ではない**。引数が違えばすぐ `TypeError`。文は自由）。ミドルウェアは、通すときは `next()` を呼び、超えたときは 429 を返して `next` を呼びません。
+
+**使うもの（思い出す）**:
+
+| 名前 | どこで | 何をするか |
+| --- | --- | --- |
+| `redis.multi().incr(k).expire(k, windowSec, 'NX').ttl(k).exec()` | 問題3 | 数えて、窓の残りの秒数も読む |
+| `try { … } catch (err) { console.error(…); return next(); }` | 第12章 5節 | Redis が失敗したら、知らせて通す（見出しも付けない） |
+| `res.set('RateLimit-Limit', String(limit))`・`res.status(429).json({ … })` | 第23・24章 | 見出しは文字列にして付ける |
+| `String(key(req) ?? 'unknown')` | 第24章 問題5 | `req.ip` が無いときも、キーにできる文字にする |
+
 
 第24章の練習問題5の `rateLimit` は、メモリに数えていました。これを Redis に数える Express のミドルウェア `redisRateLimit(options)` にしてください（[redis-rate-limit.mjs](redis-rate-limit.mjs)。本文4.2・5.2節）。
 

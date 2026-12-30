@@ -36,6 +36,24 @@
 | `readJson(request)` | 関数 | JSON のボディを読み、`{ ok: true, value }` か `{ ok: false, status }`（415・400）を返す | する |
 | `problemResponse(status, instance)` | 関数 | problem+json の `Response` を返す | する |
 
+**関数の形**:
+
+| 呼び方 | 受け取るもの | 返すもの | うまくいかないとき |
+| --- | --- | --- | --- |
+| `readJson(request)` | Web 標準の `Request` | **Promise**（`await` すると `{ ok: true, value }` か `{ ok: false, status }`） | 失敗しない（壊れた JSON も、投げずに `{ ok: false, status: 400 }`） |
+| `problemResponse(status, instance)` | ステータスの数、URL のパスの文字列 | `Response`（**Promise ではない**） | 投げない。`http.STATUS_CODES` に無い番号の `title` は `'Error'` |
+
+**使うもの（思い出す）**:
+
+| 名前 | どこで | 何をするか |
+| --- | --- | --- |
+| `request.headers.get('content-type')` | 本文4.1節 | ヘッダの値。無ければ `null`（`?? ''` で空の文字にする） |
+| `type.split(';')[0].trim().toLowerCase()` | 第20章（`mediaTypeOf`） | `; charset=…` を外し、小さな文字にそろえる |
+| `await request.json()` | 本文4.1節 | 本文を JSON として読む **Promise**。壊れていれば失敗する（`try`/`catch` で受ける） |
+| `new Response(JSON.stringify(body), { status, headers: { 'Content-Type': … } })` | 本文4.1節 | 応答を作る |
+| `http.STATUS_CODES[404]` | 第17章（`import http from 'node:http'`） | `'Not Found'` |
+
+
 Hono や Next.js のハンドラが受け取る `Request` と、返す `Response` を使う2つの関数を、[web-json.mjs](web-json.mjs) に作ってください（本文4.1・5.1節）。
 
 - **`readJson(request)`**（`async`）: ボディを JSON として読む
@@ -101,6 +119,18 @@ export function problemResponse(status, instance) {
 | --- | --- | --- | --- |
 | `createHelloApp()` | 関数 | 3つのルートを登録した Hono の `app` を返す | する |
 
+**関数の形**: `createHelloApp()` は何も受け取らず、Hono の `app` を返します（**Promise ではない**）。テストは `await app.request('/hello/alice')` で `Response` を受け取ります。
+
+**使うもの（思い出す）**:
+
+| 名前 | どこで | 何をするか |
+| --- | --- | --- |
+| `new Hono()`・`app.get(path, (c) => …)`・`app.delete(…)` | 本文4節 | アプリを作る・ルートを足す |
+| `c.req.param('name')`・`c.req.query('a')` | 本文4節 | パスのパラメータ・クエリの値（無ければ `undefined`。`?? ''` で空の文字にしてから確かめる） |
+| `c.json(値, 状態)`・`c.body(null, 204)` | 本文4節 | JSON の応答（状態を省けば 200）・本文なしの応答 |
+| `/^-?[0-9]{1,9}$/.test(s)`・`Number(s)` | 第11章10節 | 整数の形か・数にする |
+
+
 [hello-hono.mjs](hello-hono.mjs) の `createHelloApp()` に、3つのルートを作ってください（本文4節）。テストは、サーバを起動せずに `app.request(…)` で確かめます。
 
 | リクエスト | 返すもの |
@@ -161,6 +191,19 @@ export function createHelloApp() {
 | 名前 | 種類 | 何をするか | export |
 | --- | --- | --- | --- |
 | `buildApp()` | 関数 | 2つのルートを登録した Fastify の `app` を返す（`listen` は呼ばない） | する |
+
+**関数の形**: `buildApp()` は何も受け取らず、Fastify の `app` を返します（**Promise ではない**。`listen` は呼ばない）。テストは `await app.inject({ method, url, payload })` で確かめます。
+
+**使うもの（思い出す）**:
+
+| 名前 | どこで | 何をするか |
+| --- | --- | --- |
+| `Fastify({ ajv: { customOptions: { removeAdditional: false } } })` | 本文3.2節 | 知らない項目を黙って取り除かず、断る（これが無いと `color` は消されて 201 になる） |
+| `app.get(path, async () => 値)`・`app.post(path, { schema }, async (req, reply) => …)` | 本文3節 | ルートを足す。返した値が JSON になる |
+| `schema.body`（`type: 'object'`・`properties`・`required`・`additionalProperties: false`、文字は `minLength`・`maxLength`、`default`） | 本文3.1節 | 受け取るボディの形 |
+| `schema.response: { 201: { … } }` | 本文3.2節 | 返す形。ここに書いていない項目（`owner`）は JSON に出ない |
+| `reply.code(201).send(値)` | 本文3節 | ステータスを決めて返す |
+
 
 [fastify-basic.mjs](fastify-basic.mjs) の `buildApp()` に、2つのルートを作ってください（本文3節）。テストは、ポートを開かずに `app.inject(…)` で確かめます。
 
@@ -260,6 +303,28 @@ export function buildApp() {
 
 「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
 
+**関数の形**:
+
+| 呼び方 | 受け取るもの | 返すもの | うまくいかないとき |
+| --- | --- | --- | --- |
+| `createApp(service)` | タスクのサービス（省略するとメモリのもの） | Hono の `app`（**Promise ではない**） | 投げない |
+| `readJson(c)` | Hono の `c` | **Promise**（`await` すると、読めたボディか、そのまま返す `Response`（415・400）） | 失敗しない |
+
+**使うもの（思い出す）**（どれもファイルにあります）:
+
+| 名前 | 何をするか |
+| --- | --- |
+| `parseId(文字)` | 正の整数の形なら数、違えば `null`。`null` なら `` throw new NotFoundError(`タスク ${c.req.param('id')} はありません`) `` |
+| `isJson(c.req.header('content-type'))` | JSON の Content-Type か |
+| `send(c, status, detail)` | problem+json の応答を返す（POST の中にあるものを、そのまま使う） |
+| `await c.req.json()` | 本文を JSON として読む **Promise**。壊れていれば失敗する |
+| `service.update(id, body)`・`service.remove(id)` | 変えた後のタスクを返す・何も返さない（**Promise ではない**）。無い id は `NotFoundError`、中身の間違いは `ValidationError` を投げる |
+| `body instanceof Response` | `readJson` がエラーの応答を返したか |
+| `app.patch(…)`・`app.delete(…)`・`c.json(値)`・`c.body(null, 204)` | 本文4節 |
+
+`readJson` は POST の中に今ある「JSON を読む」部分を、`createApp` の中の関数に出したものです。PATCH の順番は、id を確かめる（404）→ ボディを読む（415・400）→ `service.update`（404・422）です。
+
+
 [hono-tasks.mjs](hono-tasks.mjs) は、サンプルの Hono の API と同じものです。ここに、次の2つを足してください。サービスには `update(id, body)` と `remove(id)` が用意してあります（決まりの確かめは、サービスがします）。
 
 | メソッドと URL | 成功 | 主なエラー |
@@ -325,6 +390,22 @@ app.delete('/tasks/:id', (c) => {
 | 名前 | 種類 | 何をするか | export |
 | --- | --- | --- | --- |
 | `createApp({ users })` | 関数 | 入力と出力のスキーマを書いたルートを登録した Fastify の `app` を返す | する |
+
+**関数の形**: `createApp({ users })` はユーザーの配列（`{ id, name, email, passwordHash, role }` が並んだもの。POST で足していく）を受け取り、Fastify の `app` を返します（**Promise ではない**）。テストは `app.inject` で確かめます。
+
+**使うもの（思い出す）**:
+
+| 名前 | どこで | 何をするか |
+| --- | --- | --- |
+| `Fastify({ ajv: { customOptions: { removeAdditional: false } } })` | 問題3・本文3.2節 | 知らない項目を取り除かず、エラーにする |
+| `{ type: 'string', pattern: '^[1-9][0-9]?$\|^100$' }` | 本文3.2節 | 数を「文字の形」で決める。`type: 'integer'` にすると `' 20'`・`'2e1'` も 20 に変えられてしまう。2回の指定は配列になり、`type: 'string'` に合わないので 400 |
+| `schema.querystring`・`schema.params`・`schema.body`・`schema.response` | 本文3節 | クエリ・パス・ボディ・応答の形。`params` の `id` も `pattern` で書く |
+| `format: 'email'` | 本文3.1節 | メールの形か |
+| `const PublicUser = { type: 'object', properties: { id: { type: 'integer' }, name: { type: 'string' } } }` | 問題3 | 3つのルートの応答で使い回す形（値の定数） |
+| `app.setErrorHandler((err, req, reply) => …)`・`err.validation`・`err.validationContext` | 本文3.3節 | スキーマに合わないときのエラーを、自分で応答にする。`validationContext` は `'body'`・`'params'`・`'querystring'` |
+
+エラーの本文の形は自由です（模範解答は `{ error: 'invalid', where, detail }`）。スキーマのエラーでないもの（`err.statusCode` が 400 番台）はそのステータスで、それ以外は 500 で返します。`GET /users` の件数は、`limit` が無ければ 20 です。
+
 
 [fastify-users.mjs](fastify-users.mjs) は、ユーザーの API です。スキーマを1つも書いていないので、`passwordHash` まで返してしまい、`role: "admin"` を送れば管理者のユーザーを作れてしまいます。JSON Schema を書いて、次のようにしてください。
 
@@ -410,6 +491,30 @@ app.setErrorHandler((err, req, reply) => {
 | --- | --- | --- | --- |
 | `toWebRequest(req, res)` | 関数 | `req` から Web 標準の `Request` を作る（客が切れたら中止する `signal` 付き） | する |
 | `sendWebResponse(res, response, { method } = {})` | 関数 | `Response` のステータス・ヘッダ・本文を `res` に書く（HEAD なら本文を送らない） | する |
+
+**関数の形**:
+
+| 呼び方 | 受け取るもの | 返すもの | うまくいかないとき |
+| --- | --- | --- | --- |
+| `toWebRequest(req, res)` | Node.js の `req`、`res`（切れたことを知るため） | `Request`（**Promise ではない**） | 投げない |
+| `sendWebResponse(res, response, { method })` | `res`、`Response`、メソッドの文字列 | **Promise**（本文を送り終えると `undefined` になる） | 失敗しない（本文の読み取りが失敗したら `res.destroy()`） |
+
+**使うもの（思い出す）**:
+
+| 名前 | どこで | 何をするか |
+| --- | --- | --- |
+| `req.rawHeaders` | 本文5.3節 | `[名前, 値, 名前, 値, …]` の配列。`for (let i = 0; i < a.length; i += 2)` で2つずつ読む |
+| `new Headers()`・`headers.append(名前, 値)` | 本文5.3節 | 同じ名前も足していける入れ物 |
+| `new AbortController()`・`ac.abort()`・`res.once('close', …)`・`res.writableFinished` | 第12章8節・第17章 | 応答を終える前に `close` が来たら（`writableFinished` が `false`）客が切った |
+| `new Request(url, { method, headers, body, duplex: 'half', signal })` | 本文5.3節 | 流れのボディを渡すときは `duplex: 'half'` が要る |
+| `Readable.toWeb(req)`・`Readable.fromWeb(response.body)` | 本文5.3節（`import { Readable } from 'node:stream'`） | Node.js の流れと Web 標準の流れを取り替える |
+| `for (const [name, value] of response.headers)`・`response.headers.getSetCookie()` | 本文5.3節 | ヘッダを1つずつ（名前は小さな文字）・`Set-Cookie` の配列。`res.writeHead` に `'set-cookie': 配列` を渡すと1行ずつ送られる |
+| `res.writeHead(status, statusText, headers)` | 第17章 | `statusText` が空なら `undefined` を渡す |
+| `await response.body?.cancel()` | 本文5.3節 | 読まない本文を捨てる（HEAD のとき） |
+| `body.pipe(res)`・`body.destroy()`・`body.on('close', …)` | 第15章 | 流す・やめる。`new Promise((resolve) => { body.on('close', resolve); … })` で終わるまで待つ |
+
+`Host` ヘッダが無いときは `localhost` を使います。`rawHeaders` の名前が `:` で始まるもの（HTTP/2 の `:path` など）は入れません。
+
 
 Hono や Next.js のハンドラは、Web 標準の `Request` を受け取って `Response` を返します。Node.js の `http` サーバで動かすには、`req`・`res` との間をつなぐものが要ります。[web-adapter.mjs](web-adapter.mjs) の `toWebRequest(req, res)` と `sendWebResponse(res, response, { method })` を、次のようにしてください。今のひな形は、サンプルの [web-handler-tasks.mjs](../samples/web-handler-tasks.mjs) の `toNodeHandler` と同じ、いちばん簡単なものです。
 
@@ -504,6 +609,27 @@ export async function sendWebResponse(res, response, { method } = {}) {
 | `route(request, url)` | 関数 | パスとメソッドに合うハンドラを呼ぶ（HEAD は本文を外す、メソッドが違えば 405） | しない（関数の中に書く） |
 
 「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
+
+**関数の形**:
+
+| 呼び方 | 受け取るもの | 返すもの | うまくいかないとき |
+| --- | --- | --- | --- |
+| `createRouter()` | なし | `{ get, post, put, patch, delete, use, fetch }` を持つ `router`（**Promise ではない**）。`get` などと `use` は `router` を返す | 投げない |
+| `router.fetch(request)` | `Request` | **Promise**（`await` すると `Response`） | 失敗しない（中で投げられたものは、すべて 500 の `Response` にする） |
+| `route(request, url)` | `Request`、`new URL(request.url)` | **Promise**（`Response`） | ハンドラが投げたら、そのまま失敗する（`fetch` が 500 にする） |
+
+**使うもの（思い出す）**:
+
+| 名前 | どこで | 何をするか |
+| --- | --- | --- |
+| `r.pattern.exec(url)`・`m.pathname.groups` | 本文5.3節の後の表（ひな形にあります） | パスが合えば結果、合わなければ `null`。`groups` は `%xx` のままの値 |
+| `decodeURIComponent(v)` | 第18章 | `%xx` を戻す。壊れていれば `URIError` を投げる（`try`/`catch` で 400） |
+| `new Set()`・`[...set].join(', ')` | 第11章7.4節 | パスが合ったルートのメソッドを集める（`Allow` の値） |
+| `new Response(null, { status: response.status, headers: response.headers })` | 本文4.1節 | 本文だけを外した応答（HEAD） |
+| `compose` の `dispatch(n)` | 第18章 練習問題8（Koa 風の `compose`） | `n` 番目のミドルウェアを `(request, () => dispatch(n + 1))` で呼ぶ。全部済んだら `route` を呼ぶ |
+
+`middlewares` の配列は `routes` と並べて自分で作ります。応答の本文の文は自由です（模範解答は `'Method Not Allowed'`・`'Bad Request'`・`'Internal Server Error'`）。
+
 
 [web-router.mjs](web-router.mjs) の `createRouter()` を完成させてください。Hono の芯にあたるもので、サーバを起動しなくても、`new Request(…)` を `router.fetch` に渡すだけでテストできます。
 

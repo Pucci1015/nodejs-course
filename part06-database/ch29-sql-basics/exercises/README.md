@@ -146,6 +146,9 @@ export const removeOld = `DELETE FROM books WHERE /* ? */`;
 | `age` | 整数 | 無くてもよい。あれば 0 以上 |
 | `plan` | 文字列 | 必ずある。`free` か `pro`。渡さなければ `free` |
 
+**使うもの（思い出す）**（本文5.1節の表）: `INTEGER PRIMARY KEY`（値を渡さなければ自動で番号）、`NOT NULL`、`UNIQUE`、`DEFAULT 'free'`、`CHECK (条件)`。条件には `length(name) BETWEEN 1 AND 20`（文字数が 1 以上 20 以下）、`age >= 0`、`plan IN ('free', 'pro')` が書けます。`CHECK` は値が `NULL` のときは通る（`age` が無いのは許される）ので、必ずある列には `NOT NULL` も書きます。
+
+
 テストが入れてみる値と、期待する結果:
 
 | 入れる値 | 結果 |
@@ -242,6 +245,25 @@ order_items (order_id → orders.id, book_id → books.id, quantity, /* ? */  �
 | `markRead(db, id, date)` | 関数 | 読み終わった日を入れ、1行変わったら `true` を返す | する |
 | `countUnread(db)` | 関数 | まだ読んでいない本の数を返す | する |
 
+**関数の形**（どれも **Promise ではない**。`node:sqlite` は待たずに結果を返すので、`await` は要りません）:
+
+| 呼び方 | 受け取るもの | 返すもの | うまくいかないとき |
+| --- | --- | --- | --- |
+| `addBook(db, { … })` | データベース、本の5つの項目 | 足した本の id（数） | 制約に合わなければ、`node:sqlite` が投げるエラーがそのまま出る（考えなくてよい） |
+| `findByAuthor(db, author)` | データベース、著者の名前 | 配列 | 投げない |
+| `markRead(db, id, date)` | データベース、数の id、`'YYYY-MM-DD'` の文字列 | `true`・`false` | 投げない |
+| `countUnread(db)` | データベース | 数 | 投げない |
+
+**使うもの（思い出す）**:
+
+| 名前 | どこで | 何をするか |
+| --- | --- | --- |
+| `db.prepare(SQL).run(値1, 値2, …)` | 本文4.1節 | `?` に順に値を入れて動かす。`{ changes, lastInsertRowid }` を返す（`changes` は変わった行の数） |
+| `Number(r.lastInsertRowid)` | 本文4.1節 | 足した行の id を数にする（`BigInt` のことがあるため） |
+| `db.prepare(SQL).all(値)`・`.get()` | 本文2.1・2.2節 | 全部の行の配列・最初の1行（`SELECT count(*) AS n …` なら `{ n }`） |
+| `ORDER BY year`・`WHERE read_at IS NULL` | 本文3.1節 | 古い順・まだ値が無い（`= NULL` では比べられない） |
+
+
 [book-store.mjs](book-store.mjs) に、`books` を使う関数を4つ作ってください（本文2〜4節）。どの関数も、1つ目の引数にデータベース（`createBooksDb()` が返したもの）を受け取ります。値は必ず `?` で渡してください。
 
 | 関数 | すること | 返すもの |
@@ -312,6 +334,9 @@ export function countUnread(db) {
 | `tags` | `id`（主キー）、`name`（必ずある、同じ値は不可） |
 | `task_tags` | `task_id`（`tasks.id` を指す）と `tag_id`（`tags.id` を指す）。どちらも必ずある。2つの組が主キー。タスクかタグが消えたら、その組も消える |
 
+**使うもの（思い出す）**（本文5.1節・6.2節の表）: `REFERENCES users (id) ON DELETE CASCADE`（指す先が消えたら、この行も消す）、2つの列の組の主キーは表の最後に `PRIMARY KEY (task_id, tag_id)`。いくつもの `CREATE TABLE` は `;` で区切って1つの文字列に書けます（`db.exec` が順に動かす）。指される表（`users`・`tags`）を先に作ります。
+
+
 ```sh
 $ node --test schema.test.mjs
 ℹ pass 6
@@ -363,6 +388,27 @@ export const schema = `
 | `usage()` | 関数 | 使い方を標準エラー出力に出し、終了コード 2 を返す。引数が足りないときに何度も使うのでまとめる | しない |
 
 「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
+
+**関数の形**（どちらも **Promise ではない**）:
+
+| 呼び方 | 受け取るもの | 返すもの |
+| --- | --- | --- |
+| `main()` | なし（`process.argv`・`process.env.TODO_DB` を読む） | 終了コードの数（0・1・2）。最後に `process.exitCode = main();` |
+| `usage()` | なし | 2（使い方を `console.error` に出してから） |
+
+**使うもの（思い出す）**:
+
+| 名前 | どこで | 何をするか |
+| --- | --- | --- |
+| `new DatabaseSync(ファイル名)`・`db.close()` | 本文2.2節（`import { DatabaseSync } from 'node:sqlite'`） | 開く（無ければ作る）・閉じる。`try { … } finally { db.close(); }` で、どこで `return` しても閉じる |
+| `CREATE TABLE IF NOT EXISTS tasks (id INTEGER PRIMARY KEY, title TEXT NOT NULL, done INTEGER NOT NULL DEFAULT 0)` | 本文2.2節 | 無ければ作る（列の形は自由。終わったかは 0・1 で持つとよい） |
+| `const [command, arg] = process.argv.slice(2)` | 第15章・第16章 | サブコマンドと、その後ろの1つ |
+| `process.env.TODO_DB ?? 'todo.db'` | 第15章 | 環境変数が無ければ既定の名前 |
+| `r.changes === 0` | 本文4.1節 | `UPDATE`・`DELETE` で合う行が無かった（その番号のタスクが無い） |
+| `console.log`・`console.error`・`process.exitCode` | 第16章 | 標準出力・標準エラー出力・終了コード（`process.exit()` は使わない） |
+
+`使い方: …` の後ろの説明の文は自由です（模範解答は `使い方: node todo-db.mjs add 題名 | list | done 番号 | rm 番号`）。番号は、受け取った文字列のまま `?` に渡し、出力にもそのまま書きます。
+
 
 [todo-db.mjs](todo-db.mjs) に、タスクを SQLite のファイルに保存するコマンドを作ってください（本文2〜4節、第3部 第16章）。データベースのファイルは、環境変数 `TODO_DB` があればその名前、無ければ今いるフォルダの `todo.db` です。
 

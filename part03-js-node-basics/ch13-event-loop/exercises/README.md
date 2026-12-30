@@ -437,6 +437,9 @@ $ UV_THREADPOOL_SIZE=8 node pool-starve.mjs 4
 
 「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
 
+**関数の形**: `countPrimesInWorker(from, to)` は **Promise**（`await` すると素数の数）を返します（問題2と同じ。`new Promise((resolve, reject) => { … })` の中で Worker を起動し、`'message'` で `resolve`、`'error'` と、0 でない終了コードの `'exit'` で `reject`）。サーバの `http.createServer(async (req, res) => { … })` の中で `await` します。
+
+
 [report-server.mjs](report-server.mjs) は、`/report?n=数` で n 以下の素数の数を計算して返すサーバです。計算をメインのスレッドでしているので、計算の間は `/health`（監視の仕組みが数秒ごとに呼ぶ）にも応えられません。監視の仕組みは「サーバが死んだ」と判断して、再起動してしまうかもしれません。
 
 まず、問題を体験してください。

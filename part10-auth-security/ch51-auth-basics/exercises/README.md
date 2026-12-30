@@ -235,6 +235,22 @@ export function checkPassword(password: string, email: string, policy: Policy): 
 | `needsRehash(stored: string, current: Params = PARAMS): boolean` | 関数 | 保存してある文字が今の重さより軽ければ（読めなくても）`true` | する |
 | `verifyAndUpgrade(stored: string, password: string): Promise<{ ok: boolean; newHash: string \| null }>` | 関数 | パスワードを確かめ、`{ ok, newHash }` を返す（作り直しが要るときだけ `newHash` が入る） | する |
 
+**関数の形**:
+
+| 呼び方 | 返すもの | うまくいかないとき |
+| --- | --- | --- |
+| `needsRehash(stored, current)` | `true` か `false`（Promise ではない） | 投げない（読めなければ `true`） |
+| `await verifyAndUpgrade(stored, password)` | **Promise**（`await` すると `{ ok, newHash }`） | 投げない（違えば `{ ok: false, newHash: null }`） |
+
+**使うもの（思い出す）**:
+
+| 名前 | どこで | 何をするか |
+| --- | --- | --- |
+| `await hashPassword(password)` | `exercises/password.ts`（本文3.1節） | **Promise**（`await` すると PHC 文字列 `$argon2id$v=19$m=…`） |
+| `await verifyPassword(stored, password)` | `exercises/password.ts`（本文3.1節） | **Promise**（`await` すると `true` か `false`）。引数は「保存してあるハッシュ」が先 |
+| `/^\$argon2id\$v=19\$m=(\d+),t=(\d+),p=(\d+)\$/.exec(stored)` | 第11章 10節（正規表現の `exec` とグループ） | 合えば `[全体, m, t, p]`（どれも文字列。`Number(…)` で数に）、合わなければ `null`。問題2の `parsePhc` を使ってもよい |
+
+
 パスワードのハッシュの重さ（`m`・`t`）は、コンピュータが速くなるにつれて、上げていきます。でも、保存してあるハッシュは、元のパスワードが分からないので、作り直せません。そこで、**ログインに成功したとき**（パスワードが手元にある、ただ1つの時）に作り直します。
 
 [rehash.ts](rehash.ts) に、2つの関数を書いてください。
@@ -295,6 +311,9 @@ export async function verifyAndUpgrade(stored: string, password: string): Promis
 | 名前 | 種類 | 何をするか | export |
 | --- | --- | --- | --- |
 | `createBackoff({ free = 3, baseSeconds = 1, maxSeconds = 300, now = Date.now } = {})` | 関数 | `wait(key)`・`fail(key)`・`succeed(key)` を持つオブジェクトを返す | する |
+
+**関数の形**: `createBackoff(…)` は `{ wait, fail, succeed }` のオブジェクトを返します。3つとも **Promise ではありません**（数を数えて、時刻を比べるだけ）。`wait(key)` は数、`fail`・`succeed` は何も返しません。キーごとの数は、`createBackoff` の中の `Map`（キー → `{ 失敗の数, 次に試してよい時刻 }`）に置きます（クロージャ。第11章 3節）。
+
 
 本文6節の `createLoginLimiter` は、5回失敗すると、15分間すべて断りました。これでは、ほかの人が alice をわざと締め出せます（問題4の(5)）。ここでは、締め出す代わりに、**失敗が続くほど、次に試せるまでの時間を長くする**形を作ります。
 
@@ -463,6 +482,20 @@ export function statusFor(user: User, action: Action, task: Task | undefined): 2
 | `onError` | 関数 | `createAuthApp` の中で作る、エラーを 500 の JSON にするエラーのミドルウェア（`ErrorRequestHandler`） | しない（関数の中に書く） |
 
 「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
+
+**関数の形**: `createAuthApp()` は Express の `app` を返します（Promise ではない）。ルートの関数は `async (req, res) => { … }` にして、中で `await` します。`DUMMY_HASH` は、ファイルの一番上で `const DUMMY_HASH = await hashPassword('dev-only-dummy-password')` のように作ります（トップレベルの `await`。第14章）。
+
+**使うもの（思い出す）**:
+
+| 名前 | どこで | 何をするか |
+| --- | --- | --- |
+| `await hashPassword(password)` | `exercises/password.ts`（本文3.1節） | **Promise**（`await` すると PHC 文字列 `$argon2id$v=19$m=…`） |
+| `await verifyPassword(stored, password)` | `exercises/password.ts`（本文3.1節） | **Promise**（`await` すると `true` か `false`）。引数は「保存してあるハッシュ」が先 |
+| `checkPassword(password, email)` | `exercises/policy-sample.ts`（本文4.1節） | 決まりに合わない理由の文の配列（`string[]`。合えば `[]`）。Promise ではない |
+| `Schema.safeParse(req.body)` | 第38章 | `{ success, data }`。`success` が `false` なら 400 |
+
+確かめる順番: register は 400（形）→ 422（決まり）→ 409（登録済み）→ 201。password は 400（形）→ 401（今のパスワード。`authenticate` で）→ 422（決まり、または今と同じ）→ 204。
+
 
 本文5節の `auth-api.ts` を元に、[app.ts](app.ts) の `createAuthApp()` に3つのルートを書いてください。回数の制限（`limiter.ts`）は使わなくてかまいません。
 

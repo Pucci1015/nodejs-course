@@ -258,6 +258,9 @@ $ node --test prefer-role-query.test.ts
 | `getByTestIdOrRole('x')` | しない（名前が違う） | |
 | `screen.getByRole('button')` | しない | |
 
+**使うもの（思い出す）**（本文4.2節の表）: `create(context)` が返す `{ CallExpression(node) { … } }`（呼び出しのたびに呼ばれる。Promise ではない）、`node.callee.type`（`'Identifier'` なら `callee.name`、`'MemberExpression'` なら `callee.property`）、`context.report({ node, messageId, data })`。名前が合うかは、正規表現 `/^(?:get|query|find)(?:All)?ByTestId$/`（第11章 10節。`^`・`$` で全体が合うときだけ）で確かめられます。`callee.property` も `type` が `'Identifier'` か確かめてから `name` を読みます（`a['b']()` は別の形のため）。
+
+
 ヒント1（使うもの）: 本文 4.2節の `no-focused-tests`（`CallExpression(node)` と `node.callee`）、4.2節の後の表（`callee.type === 'Identifier'` なら `callee.name`）、`context.report({ node, messageId, data })`、正規表現 `/^(?:get|query|find)(?:All)?ByTestId$/`（`^`・`$` で、名前の全体が合うときだけ。第3部 第11章 10節）。
 
 ヒント2（手順）:
@@ -360,6 +363,20 @@ $ node --test ci-full.test.ts
 
 「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
 
+**関数の形**: どの関数も **Promise ではありません**（文字を組み立てるだけ）。
+
+**使うもの（思い出す）**:
+
+| 名前 | どこで | 何をするか |
+| --- | --- | --- |
+| `path.relative(cwd, filePath)` | 第3部 第15章 | `cwd` から数えた場所（`src/a.ts`） |
+| `.split(path.sep).join('/')` | 第3部 第15章 | Windows の区切り `\` でも `/` にそろえる |
+| `text.replaceAll('%', '%25')` | 第11章 | 全部を置き換える。`%` を**最初に**置き換える（後で足した `%` をもう一度変えないため） |
+| `m.ruleId ?? 'ESLint'` | 第11章 | `null` のときだけ右の値 |
+
+1行の形: `` `::${error か warning} file=${…},line=${m.line},col=${m.column},title=${…}::${文}` ``（`file` と `title` は `escapeProperty`、文は `escapeData`）。
+
+
 本文9節の「注釈の行」（`::error file=…,line=…,col=…,title=…::文`）を、ESLint の JSON の結果から作るコマンドを、[annotate.ts](annotate.ts) に書いてください。コマンドとして動かす部分（`import.meta.main` の所）と、JSON を確かめる Zod のスキーマは書いてあります。書くのは2つの関数です。
 
 | 関数 | 決まり |
@@ -450,6 +467,11 @@ export function toAnnotations(results: LintResult[], cwd: string): string[] {
 | --- | --- | --- |
 | `new Promise(関数)` の、その関数の中で**直接**呼んだ `setTimeout(…)` | `sleep`（`data: { ms }`。`ms` は2つ目の引数のソースの文字列。無ければ `'0'`） | `new Promise(…)` の部品（`await new Promise…` なら 7 文字目から） |
 | `○○.waitForTimeout(…)`（Playwright） | `waitForTimeout` | 呼び出しの部品 |
+
+**使うもの（思い出す）**（本文4.2節の表）: `create(context)` が返す `{ CallExpression(node) { … } }`（呼び出しのたびに呼ばれる。Promise ではない）、`node.callee.type`（`'Identifier'` なら `callee.name`、`'MemberExpression'` なら `callee.property`）、`context.report({ node, messageId, data })`。ほかに、本文4.2節の表の `NewExpression`（`node.callee`・`node.arguments`）、`context.sourceCode.getText(node)`、`context.sourceCode.getAncestors(node)`（外から順の配列）を使います。
+
+考え方の例: `setTimeout(…)` の呼び出しを見つけたら、`getAncestors` の中から**いちばん内側の**関数（`findLast` で、`ArrowFunctionExpression` か `FunctionExpression`）を探し、そのすぐ外側（配列で1つ前）が `new Promise(その関数)` かを確かめます。
+
 
 指摘しないもの:
 

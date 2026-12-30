@@ -38,6 +38,13 @@
 | --- | --- | --- | --- |
 | `splitPath(pathname)` | 関数 | パスを区切った配列を返す（`%xx` は戻す。`%xx` の形が壊れていれば `null`） | する |
 
+**関数の形**:
+
+| 呼び方 | 受け取るもの | 返すもの | うまくいかないとき |
+| --- | --- | --- | --- |
+| `splitPath(pathname)` | URL の `pathname`（`/` で始まる文字列。`%xx` のまま） | 文字列の配列（**Promise ではない**） | `%xx` が壊れていたら `null` を返す（例外は投げない） |
+
+
 [split-path.mjs](split-path.mjs) に、URL のパス（`pathname`）を `/` で分けて、それぞれの `%xx` を戻した配列を返す関数 `splitPath(pathname)` を作ってください。
 
 | 入力 | 返す値 |
@@ -94,6 +101,13 @@ export function splitPath(pathname) {
 | --- | --- | --- | --- |
 | `findRoute(routes, method, pathname)` | 関数 | 表からメソッドとパスに合うルートを探し、`{ status: 200, handler }`・`{ status: 405, allow }`・`{ status: 404 }` のどれかを返す | する |
 
+**関数の形**:
+
+| 呼び方 | 受け取るもの | 返すもの | うまくいかないとき |
+| --- | --- | --- | --- |
+| `findRoute(routes, method, pathname)` | `routes`: `{ method, path, handler }` の配列。`method`: `'GET'` などの大文字の文字列。`pathname`: パス | 下の表のオブジェクト（**Promise ではない**）。ハンドラは呼ばない | 投げない（404・405 も、オブジェクトで返す） |
+
+
 本文4節の `routes-table.mjs` の「表を引く」部分を、関数にします。[find-route.mjs](find-route.mjs) に `findRoute(routes, method, pathname)` を作ってください。`routes` は `{ method, path, handler }` の配列です（`path` はパラメータの無い、決まった文字列）。
 
 | 状況 | 返す値 |
@@ -146,6 +160,15 @@ export function findRoute(routes, method, pathname) {
 | `readPage(value)` | 関数 | `page` の文字を、1〜1000 の整数にする（無ければ 1、形が違えば `null`） | する |
 | `readSort(value)` | 関数 | `sort` の文字を、`'new'` か `'old'` にする（無ければ `'new'`、違えば `null`） | する |
 | `readListQuery(searchParams)` | 関数 | `URLSearchParams` から読み、`{ ok: true, page, sort }` か `{ ok: false, errors }` を返す | する |
+
+**関数の形**（どれも **Promise ではない**。投げない）:
+
+| 呼び方 | 受け取るもの | 返すもの |
+| --- | --- | --- |
+| `readPage(value)` | 文字列か `null` | 数（1〜1000）か `null` |
+| `readSort(value)` | 文字列か `null` | `'new'`・`'old'` か `null` |
+| `readListQuery(searchParams)` | `URLSearchParams` | `{ ok: true, page, sort }` か `{ ok: false, errors: 文字列の配列 }` |
+
 
 一覧の API の `?page=2&sort=old` を、確かめてから使うための関数を [read-query.mjs](read-query.mjs) に作ってください（本文9節の `parseQuery` の小さな版です）。
 
@@ -224,6 +247,15 @@ export function readListQuery(searchParams) {
 | `matchPath(pattern, pathname)` | 関数 | ひな形にある「よくある書き方」を直す。あてはまればパラメータのオブジェクトを、だめなら `null` を返す | する |
 | `comparePatterns(a, b)` | 関数 | どちらのパターンが「より具体的」かを返す（`sort` に渡すと、具体的なものが先に並ぶ） | する |
 
+**関数の形**（どれも **Promise ではない**）:
+
+| 呼び方 | 受け取るもの | 返すもの | うまくいかないとき |
+| --- | --- | --- | --- |
+| `parsePattern(pattern)` | パターンの文字列（`'/users/:id'`） | セグメントの配列（`/` だけなら `[]`） | 書き方が間違っていれば（文字列でないときも）`TypeError` を投げる。テストは文を確かめないので、文は自由 |
+| `matchPath(pattern, pathname)` | パターン（文字列か `parsePattern` の結果）、`pathname` | パラメータのオブジェクト（`Object.create(null)` で作ったもの）か `null` | 壊れた `%xx` なら `URIError` を投げる（`decodeURIComponent` が投げるものをそのまま） |
+| `comparePatterns(a, b)` | パターン2つ（文字列か `parsePattern` の結果） | 数。負なら `a` が先、正なら `b` が先、0 なら同じ | 投げない（文字列なら `parsePattern` が投げることはある） |
+
+
 [pattern.mjs](pattern.mjs) に3つの関数を作ってください。問題6の Router の部品です。
 
 **パターンの書き方**
@@ -242,10 +274,12 @@ export function readListQuery(searchParams) {
 - 静的なセグメントも、戻した値と比べる（`/café` のパターンは `/caf%C3%A9` にあてはまる）
 - パターンの `.` や `+` は、ただの文字
 - 空のセグメント（`/users//` など）には、`:名前` はあてはまらない
-- `/files/*` は `/files/` と `/files/a/b` にあてはまり、`/files` にはあてはまらない
+- `/files/*` は `/files/` と `/files/a/b` にあてはまり、`/files` にはあてはまらない。`*` の値は、残りのセグメントを1つずつ `decodeURIComponent` してから `/` でつないだもの（`/files/a/b` なら `'a/b'`、`/files/` なら `''`）
+- `pathname` が `'/'` なら、セグメントは0個として比べる（パターン `/` にだけあてはまる）
+- セグメントの数が違えば（`*` が無いとき）、`null`
 - パラメータの名前が `constructor` や `__proto__` でも、正しく値を入れられるようにする（ヒント: `Object.create(null)`）
 
-**`comparePatterns(a, b)`**: `sort` に渡すと、具体的なパターンが先に並ぶ比べ方。前のセグメントから比べて「静的 → `:名前` → `*`」の順。最後まで同じなら、セグメントの多い方が先。
+**`comparePatterns(a, b)`**: `sort` に渡すと、具体的なパターンが先に並ぶ比べ方。前のセグメントから比べて「静的 → `:名前` → `*`」の順（静的を 0、`:名前` を 1、`*` を 2 として、最初に違ったセグメントの差 `a の値 - b の値` を返す）。短い方の長さまで同じなら、セグメントの多い方が先（`b の長さ - a の長さ` を返す）。
 
 [pattern.mjs](pattern.mjs) の `matchPath` には、よく見る正規表現の書き方が入っています。いくつかのテストは通りますが、まちがいがあります。
 
@@ -314,19 +348,44 @@ export function comparePatterns(a, b) {
 | --- | --- | --- | --- |
 | `class Router` | クラス | ルートを登録し、`handle(req, res)` で合うハンドラを呼ぶクラス（`handle` を書く） | する |
 
+**関数の形**（クラスのメソッド）:
+
+| 呼び方 | 受け取るもの | 返すもの | うまくいかないとき |
+| --- | --- | --- | --- |
+| `router.add(method, pattern, handler)` | メソッド（小文字でもよい。大文字にして持つ）、パターン、`(req, res, params)` で呼ばれるハンドラ | `this`（`router.get(…).post(…)` とつなげるため） | パターンが間違っていれば `parsePattern` の `TypeError` |
+| `router.get(pattern, handler)` など | （もう書いてあります。`add` を呼ぶだけ） | `this` | 同じ |
+| `router.handle(req, res)` | `req`・`res` | **Promise**（`async` のアロー関数のフィールド。`await` すると `undefined`） | Promise が失敗する（reject）: 下の仕様の `HttpError(400・404・405)`、ハンドラの失敗 |
+
+模範解答は、同じ処理をまとめるために、クラスの中に次の2つも作っています（名前や分け方は自由です）。
+
+| 名前 | 種類 | 何をするか |
+| --- | --- | --- |
+| `#matchAll(pathname)` | プライベートのメソッド | パスがあてはまるルートを全部、`[route, params]` の配列で返す（具体的な順）。`URIError` は `HttpError(400)` にする。308 を調べるときにも使う |
+| `pick(m)` | `handle` の中のアロー関数 | あてはまったルートの中から、メソッドが `m` のものを探す |
+
+**使うもの（思い出す）**:
+
+| 名前 | どこで | 何をするか |
+| --- | --- | --- |
+| `parsePattern`・`matchPath`・`comparePatterns` | 問題5 | パターンを分ける・あてはめる（壊れた `%xx` は `URIError`）・具体さを比べる |
+| `HttpError(status, message, { headers })` | 第17章 問題5（`#ch17/app.mjs`） | 投げると、`createApp` がそのステータスと文の JSON を返す |
+| 配列の `sort((a, b) => …)` | 第11章7.2節 | 比べる関数が負なら `a` が先。値が同じものは元の順のまま（安定） |
+| `#名前` のフィールド・メソッド | 第11章5節 | クラスの外から見えないもの |
+
+
 [router.mjs](router.mjs) の `Router` の `handle` を完成させてください。`router.get('/users/:id', (req, res, params) => ...)` のように登録し、`createApp(router.handle)` でサーバにします。
 
 仕様:
 
-1. `req.url` が `/` で始まらなければ、`HttpError(400)` を投げる。`new URL('http://localhost' + req.url)` で読み、`req.pathname`（`pathname`）と `req.query`（`searchParams`）に入れる
-2. ルートは、**登録した順ではなく、具体的な順**（問題5の `comparePatterns`）に試す。同じ具体さなら登録順
+1. `req.url` が `/` で始まらなければ、`HttpError(400, 'リクエストの対象が正しくありません')` を投げる。`new URL('http://localhost' + req.url)` で読み、`req.pathname`（`pathname`）と `req.query`（`searchParams`）に入れる
+2. ルートは、**登録した順ではなく、具体的な順**（問題5の `comparePatterns`）に試す。同じ具体さなら登録順。そのために、**`add` も変えます**: 登録するときに `parsePattern(pattern)` で分けたもの（`segments`）もルートに入れ、入れるたびに `comparePatterns` で並べ直す
 3. メソッドが同じで、パスがあてはまるルートのうち、いちばん具体的なものを選び、`handler(req, res, params)` を `await` する。`req.params` にも `params` を入れる。ハンドラの失敗は、そのまま外に伝える（`createApp` が 500 にする）
 4. HEAD で、HEAD のルートが無ければ、GET のルートを使う
 5. パスがあてはまるルートはあるが、メソッドがどれとも違うときは `Allow` ヘッダを作る。あてはまったルートのメソッドに、GET があれば HEAD を、そして OPTIONS を足し、`GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS` の順に並べる
-   - OPTIONS なら、204 と `Allow` を返す
-   - それ以外は `HttpError(405, ..., { headers: { Allow } })` を投げる
-6. どのルートにもあてはまらないとき、最後の `/` を付けた（または取った）パスがどれかにあてはまるなら、**308** で `Location: そのパス + クエリ` を返す。ただし、`//` で始まる案内先は作らない。それも無ければ `HttpError(404)`
-7. 壊れた `%xx`（`URIError`）は `HttpError(400)`
+   - OPTIONS なら、204 と `Allow` を返す（本文なし）
+   - それ以外は `HttpError(405, 'このメソッドは使えません', { headers: { Allow } })` を投げる
+6. どのルートにもあてはまらないとき（メソッドは見ない）、最後の `/` を付けた（`/` で終わっていれば取った）パスがどれかにあてはまるなら、**308** で `Location: そのパス + クエリ（url.search）` と `Content-Length: 0` を返す（本文なし）。ただし、取った結果が空（`''`）になるときと、`//` で始まる案内先は作らない。それも無ければ `HttpError(404, 'ありません')`
+7. 壊れた `%xx`（`matchPath` が投げる `URIError`）は `HttpError(400, 'URL の %xx の形が正しくありません')`。`URIError` 以外の例外は、そのまま投げる
 
 ```sh
 $ node --test router.test.mjs
@@ -397,6 +456,24 @@ handle = async (req, res) => {
 
 「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
 
+**関数の形**:
+
+| 呼び方 | 受け取るもの | 返すもの | うまくいかないとき |
+| --- | --- | --- | --- |
+| `parseQuery(searchParams, schema, { strict })` | `URLSearchParams`、スキーマのオブジェクト、オプション（省略できる） | 読んだ値のオブジェクト（**Promise ではない**） | 間違いが1つでもあれば `QueryError` を投げる。スキーマの `type` が4つのどれでもなければ `` TypeError(`知らない type です: ${type}`) `` |
+| `convert(key, raw, rule)` | キーの名前、1つの値の文字列、そのキーの規則 | `{ value: 変換した値 }` か `{ error: 間違いの文 }` | 知らない `type` なら `TypeError` |
+| `fail(key, message)` | キー、文 | 何も返さない。`errors` に `{ key, message }` を足す | 投げない |
+
+**使うもの（思い出す）**:
+
+| 名前 | どこで | 何をするか |
+| --- | --- | --- |
+| `QueryError(errors)` | （もう書いてあります） | `new QueryError([{ key, message }, …])` で作る 400 の `HttpError`。`err.errors` に配列が入る |
+| `searchParams.getAll('tag')`・`searchParams.keys()` | 本文3.4節 | 同じ名前の値を全部、配列で（無ければ `[]`）・すべてのキー（同じキーは何回も出る） |
+| `Object.entries(schema)`・`Object.hasOwn(schema, key)` | 第11章 | `[キー, 規則]` の組を順に・そのキーがスキーマにあるか |
+| `Number.isSafeInteger(n)` | 第11章1節 | 正確に表せる整数か（`'99999999999999999999'` は false） |
+
+
 [query.mjs](query.mjs) の `parseQuery(searchParams, schema, { strict })` を作ってください。
 
 ```js
@@ -420,6 +497,10 @@ parseQuery(req.query, {
 | `multiple` | `true` なら `getAll` で全部読んで配列にする。`false` なら、2つ以上あれば間違い |
 
 - `?page=` のように値が空なのは「指定した」ことになる。`int` なら間違い
+- キーはスキーマの順に見る。`errors` も、その順に入る（`strict` の間違いは最後）
+- `int` は、形（`-?` と数字だけ）→ 安全な整数か → `min` → `max` の順に確かめ、最初の間違いだけを `errors` に入れる
+- `multiple: true` のキー: 値を1つずつ変換し、間違ったものは `errors` に入れて、正しいものだけを配列にする。値が0個なら、`required` なら間違い。`default` があればそれを、無ければ空の配列を入れる
+- `multiple` でないキー: 2つ以上なら間違い（そのキーは結果に入れない）。0個なら、`required` なら間違い、`default` があればそれを入れ、どちらでもなければ何も入れない。1つなら変換する
 - 間違いは**全部集めてから**、`QueryError`（400 の `HttpError`。もう書いてあります）で投げる。`err.errors` は `[{ key, message }]`
 - `strict: true` なら、スキーマに無いキーも間違いにする（`pgae=2` のような打ち間違いに気付ける）
 
@@ -438,6 +519,7 @@ parseQuery(req.query, {
 | 間違い | 文の例 |
 | --- | --- |
 | 整数の形でない | `page は整数で指定してください` |
+| 安全な整数でない | `page が大きすぎます` |
 | 範囲の外 | `page は 1 以上にしてください`・`page は 1000 以下にしてください` |
 | bool でない | `done は true か false で指定してください` |
 | enum に無い | `sort は new・old のどれかにしてください` |
@@ -517,6 +599,22 @@ export function parseQuery(searchParams, schema, { strict = false } = {}) {
 | `dispatch(i)` | 関数 | `compose` が返す関数の中で、`i` 番目のミドルウェアを呼ぶ。`next` として次の番号の `dispatch` を渡す | しない（関数の中に書く） |
 
 「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
+
+**関数の形**:
+
+| 呼び方 | 受け取るもの | 返すもの | うまくいかないとき |
+| --- | --- | --- | --- |
+| `compose(...middlewares)` | ミドルウェア（`(req, res, next) => …` の関数）をいくつでも | 1つの関数 `(req, res, last) => Promise`（**`compose` 自身は Promise ではない**） | 関数でないものがあれば、すぐに `TypeError('ミドルウェアは関数にしてください')` |
+| 返した関数 `(req, res, last)` | `req`・`res`、最後に呼ぶ関数（省略できる） | **Promise**（`await` すると `undefined`） | Promise が失敗する（reject）: ミドルウェアの失敗、`next()` の2回目 |
+| `dispatch(i)` | 番号 | **Promise**（`async function` にする） | 同じ |
+
+**使うもの（思い出す）**:
+
+| 名前 | どこで | 何をするか |
+| --- | --- | --- |
+| `async function` | 第12章4節 | 中で `throw` すると、返す Promise が失敗する。同期の例外も Promise の失敗にそろう |
+| クロージャ | 第11章3.2節 | `compose` が返した関数を呼ぶたびに、`called`（どこまで進んだか）を新しく作れば、同時に何回呼んでも混ざらない |
+
 
 本文10節のミドルウェアを、何個でもつなげる `compose(...middlewares)` を [compose.mjs](compose.mjs) に作ってください。
 
