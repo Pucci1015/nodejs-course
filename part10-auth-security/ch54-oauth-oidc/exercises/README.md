@@ -538,7 +538,7 @@ callback で確かめる順番: `state` が合わない（セッションに `oi
   - IdP とのやり取りや ID トークンの確かめが失敗したら 502
 - `GET /api/me`: ログインしていれば `{ sub, email, name }`、していなければ 401
 - `POST /auth/logout`: セッションを消して 204
-- `safeReturnTo(value)` も export する。`/` で始まり、`//` で始まらず、`` ` を含まない文字列ならそのまま、それ以外は  ``'/'`（第2部 第9章の `safeRedirectPath`）
+- `safeReturnTo(value)` も export する。`/` で始まり、`//` で始まらず、`\` を含まない文字列ならそのまま、それ以外は `'/'`（第2部 第9章の `safeRedirectPath`）
 
 ```sh
 $ node --test client-app.test.ts
