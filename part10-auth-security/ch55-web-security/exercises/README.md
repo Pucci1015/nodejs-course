@@ -187,7 +187,7 @@ export function fetchMetadataGuard(options: GuardOptions = {}) {
 [count-lines.ts](count-lines.ts) の `countLines(dir, name)` は、`dir` の中の `name` のファイルの行数を `wc -l` で数えます。今は `exec` で書いてあり、名前によっては動かなかったり、別のファイルを数えてしまったりします。直してください（直す前は 4 個のテストが失敗します）。
 
 - `' "` を含む名前、`$` を含む名前、`-` で始まる名前でも、そのファイルを数える（本文6.2節の `execFile` と `--`）
-- 名前が空、`/` か `\` を含む、`.` で始まる（隠しファイル、`..`）なら、数えずに例外を投げる（第4部 第19章のパストラバーサル）
+- 名前が空、`/` か `` ` を含む、 ``.` で始まる（隠しファイル、`..`）なら、数えずに例外を投げる（第4部 第19章のパストラバーサル）
 
 ```sh
 $ node --test count-lines.test.ts
@@ -302,6 +302,28 @@ if (task === undefined) return res.status(404).json({ detail: 'タスクがあ�
 
 「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
 
+**関数の形**:
+
+| 呼び方 | 返すもの | うまくいかないとき |
+| --- | --- | --- |
+| `await check(url, lookup)` | **Promise**（`await` すると `undefined`） | だめなら `OutboundError` で Promise が失敗する（reject） |
+| `await safeFetch(input, options)` | **Promise**（`await` すると `{ url, status, body }`） | 同じ（下の表の `reason`） |
+
+**使うもの（思い出す）**:
+
+| 名前 | どこで | 何をするか |
+| --- | --- | --- |
+| `await options.lookup(名前)` | テストが渡す偽物 | **Promise**（`await` すると IP アドレスの文字列の配列）。引けなければ失敗する |
+| `await fetchFn(url, { redirect: 'manual' })` | 第12章の `fetch` | **Promise**（`await` すると `Response`）。`redirect: 'manual'` なら 3xx をたどらずにそのまま返す |
+| `res.status`・`res.headers.get('location')`・`res.headers.get('content-length')` | 第12章 | 状態コードとヘッダ（無ければ `null`） |
+| `Buffer.from(await res.arrayBuffer())` | 第3部 第15章 | 本文をバイトで読む（**Promise**）。`.length` がバイト数、`.toString('utf8')` で文字に |
+| `new URL(location, 今の URL)` | 第2部 第9章 | 相対の `Location` を解決する |
+| `url.protocol`・`url.username`・`url.password`・`url.port`・`url.hostname` | 本文8.1節 | `https:` か、ユーザー名・パスワード・ポートが空か。IPv6 の `hostname` は `[::1]` のように角かっこ付きなので、外してから `lookup` に渡す |
+| `addresses.find(isBlocked)` | 第11章 | 中の網のアドレスが1つでもあれば、それを返す |
+
+確かめる順番（1回ごと）: `url`（形 → https → ユーザー名・パスワード → ポート）→ `dns` → `blocked` → `fetchFn` で取りに行く → 3xx で `Location` があれば、たどった回数が `maxRedirects` に届いていれば `too_many_redirects`、そうでなければ行き先でまた最初から → `too_large`（`Content-Length` → 読んだバイト数）→ 返す。
+
+
 [safe-fetch.ts](safe-fetch.ts) に、`safeFetch(input, options)` を書いてください。本文8.1節の `checkOutboundUrl` を広げ、確かめた URL を実際に取りに行きます。テストは、本物の DNS と fetch の代わりに、決めた答えを返す関数を渡します。`BlockList` と `isBlocked` は書いてあります。
 
 - `options.lookup(名前)` で IP アドレスの配列を引く（本文の `lookup(名前, { all: true })` の代わり）。`options.fetchFn` で取りに行く（既定は `fetch`）
@@ -381,6 +403,18 @@ for (let hops = 0; ; hops++) {
 | `createErrorHandler(options: ErrorHandlerOptions)` | 関数 | エラーを problem+json にして返すミドルウェアを返す（5xx はログに書き、`errorId` を付ける） | する |
 
 「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
+
+**関数の形**: `redact(text)` は文字を返します（Promise ではない）。`createErrorHandler(options)` は、引数が4つ `(err, req, res, next)` のミドルウェアを返します（Promise ではない）。`options.log(entry)` も Promise ではありません（呼ぶだけ）。
+
+**使うもの（思い出す）**:
+
+| 名前 | どこで | 何をするか |
+| --- | --- | --- |
+| `text.replace(/(…)…/g, '$1***')` | 第11章 10節 | 合った所を置き換える。`$1` は1つ目の `( )` に合った文字。例: `/(\/\/[^:/@\s]+:)[^@\s]+@/g` は `//ユーザー名:` を残してパスワードを消す。`/(Bearer\s+)[^\s"']+/gi` は `Bearer ` の後を消す |
+| `typeof err === 'object' && err !== null && 'status' in err` | 第36章 3節 | `unknown` の `err` から `status` を読むための絞り込み |
+| `err instanceof Error ? (err.stack ?? err.message) : String(err)` | 第11章 | ログに書く文（`stack` は「Error: メッセージ」と呼ばれた場所の行） |
+| `req.method`・`req.path` | 第5部 第23章 | メソッドと、クエリを除いたパス |
+
 
 [error-handler.ts](error-handler.ts) に、2つを書いてください。本文10.1節の `errors.ts` を広げたものです。
 
@@ -475,6 +509,24 @@ return (err: unknown, req: Request, res: Response, next: NextFunction) => {
 | `readStdin(): Promise<string>` | 関数 | 標準入力を最後まで読んで文字にする（コマンドとして動かすとき） | しない |
 
 「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
+
+**関数の形**: `summarize(report)` は Promise ではありません（形が違えば Zod のエラーを**投げる**。`Report.parse(report)`）。`exceeds(…)` は `true` か `false`。`readStdin()` は **Promise**（`await` すると標準入力の全部の文字）。コマンドの部分は `if (import.meta.main) { … }` の中に書き、トップレベルで `await readStdin()` します。
+
+**使うもの（思い出す）**:
+
+| 名前 | どこで | 何をするか |
+| --- | --- | --- |
+| `for await (const chunk of process.stdin) chunks.push(Buffer.from(chunk))`・`Buffer.concat(chunks).toString('utf8')` | 第3部 第16章 4節 | 標準入力を最後まで読む |
+| `parseArgs({ options: { level: { type: 'string', default: 'high' } } })` | 第3部 第16章 | `values.level` に `--level` の値 |
+| `JSON.parse(text)` | 第11章 | JSON でなければ投げる（`try` / `catch` で受けて終了コード 2） |
+| `process.exitCode = 1` | 第3部 第16章 | 終わったときの終了コード（`process.exit()` は使わない） |
+| `console.error('エラー:', 理由)` | 第3部 第16章 | 標準エラー出力に書く |
+| `SEVERITIES.indexOf(s)`・`SEVERITIES.slice(i)`・`.some(…)` | 第11章 | 重さの順番と、「その重さ以上」 |
+| `findings.sort((a, b) => rank(b.severity) - rank(a.severity) \|\| (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))` | 第11章 | 重い順、同じなら名前の順 |
+| `'moderate'.padEnd(8)` | 文字列のメソッド | 8 文字になるまで後ろに空白を足す（出力の1列目をそろえる） |
+
+1行の形（模範解答の出力と同じにする）: `` `${重さ.padEnd(8)} ${名前}${直接なら '（直接の依存）'}  → ${直し方}` ``。勧告の行は空白 9 個の後に `` `${題名} ${URL}` ``。最後の行は `` `合計 ${total} 件（moderate 8、high 1）。基準: ${level} 以上` ``（0 件の重さは書かない。1件も無ければかっこごと書かない）。`exceeds` なら `基準をこえています` も出して終了コード 1。
+
 
 [audit-gate.ts](audit-gate.ts) に、`npm audit --json` の結果を読んで、決めた重さ以上の勧告があれば終了コード 1 にするコマンドを作ってください（直す前は 5 個のテストが失敗します）。
 

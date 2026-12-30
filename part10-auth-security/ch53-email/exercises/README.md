@@ -257,6 +257,18 @@ export function parseReply(text: string): Reply | null {
 
 「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
 
+**関数の形**: `createTokenStore({ now })` が返すオブジェクトの5つのメソッドは、どれも **Promise ではありません**（メモリの `Map` を見るだけ）。
+
+| 呼び方 | 返すもの |
+| --- | --- |
+| `issue(userId, purpose, ttlMs)` | 作ったトークン（文字列）。`randomBytes(32).toString('base64url')` で作り、`Map` には `hashToken(token)` をキーにして `{ userId, purpose, expiresAt: now() + ttlMs, usedAt: null }` を入れる（本文4.1節と同じ） |
+| `check(token, purpose)`・`consume(token, purpose)` | userId（数）か `null` |
+| `revokeAll(userId)` | 何も返さない |
+| `purge()` | 消した数 |
+
+「使える」は、記録があり、使い道が同じで、`usedAt` が `null` で、`expiresAt` が `now()` より後のことです（`usable` で1か所にまとめる）。`Map` を回しながら `records.delete(キー)` してもかまいません（`for (const [hash, record] of records)`）。
+
+
 [token-store.ts](token-store.ts) に、本文4.1節の `createTokenStore` を広げたものを書いてください。`issue` と `consume` は本文と同じ動きで、次を足します。
 
 | 足すもの | すること |
@@ -330,9 +342,19 @@ purge(): number {
 | --- | --- | --- | --- |
 | `TRANSIENT_CODES` | 定数 | やり直してよい、接続の失敗の `code`（`ESOCKET`・`ETIMEDOUT`・`ECONNECTION`） | しない |
 | `isTransient(err: unknown): boolean` | 関数 | やり直せば届くかもしれない失敗なら `true` | する |
-| `sendWithRetry(` | 関数 | 送れたら何回目で送れたかを返す（やり直してもだめなら、最後のエラーを投げる） | する |
+| `sendWithRetry(send, mail, options): Promise<number>` | 関数 | 送れたら何回目で送れたかを返す（やり直してもだめなら、最後のエラーを投げる） | する |
 
 「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
+
+**関数の形**:
+
+| 呼び方 | 返すもの | うまくいかないとき |
+| --- | --- | --- |
+| `isTransient(err)` | `true` か `false`（Promise ではない） | 投げない |
+| `await sendWithRetry(send, mail, { retries = 3, baseDelayMs = 1000, sleep = realSleep } = {})` | **Promise**（`await` すると、何回目で送れたか） | やり直さない失敗か、`retries` 回やり直してもだめなら、最後のエラーで Promise が失敗する（reject） |
+
+`send(mail)` と `sleep(ms)` は、どちらも **Promise** を返す関数です（`await` して待つ）。`err` は `unknown` なので、`typeof err === 'object' && err !== null && 'permanent' in err && typeof err.permanent === 'boolean'` のように絞ってから読みます（第36章 3節）。
+
 
 [retry.ts](retry.ts) に、2つの関数を書いてください（本文3.3節）。
 
@@ -427,6 +449,11 @@ export async function sendWithRetry(send: (mail: Mail) => Promise<void>, mail: M
 
 「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
 
+**関数の形**: `createMailQueue(send, { onError })` は `{ enqueue, pending, idle }` を返します。`enqueue(mail)` は何も返さず、すぐ戻ります（Promise ではない）。`pending()` は数、`idle()` は **Promise**（`await` すると `undefined`）です。`send(mail)` は **Promise** を返し、失敗すると reject します（`try` / `catch` で受けて `onError(mail, err)` を呼び、次を送る）。
+
+作り方の例: 列は配列、送っているかは `running`（真偽値）、`idle()` で待っている人は `resolve` の配列に置き、列が空になって送り終えたら全部呼びます。`run()` は `async function` にして、`await` せずに呼び出します（`void run()`）。
+
+
 [mail-queue.ts](mail-queue.ts) に、`createMailQueue(send, { onError })` を書いてください。本文7節の `deliver` を、「1通ずつ順に送る列」にしたものです。
 
 | 返すもの | すること |
@@ -518,6 +545,22 @@ return {
 | `createResetApp({ mailer, baseUrl = 'http://127.0.0.1:9637', now = Date.now }: { mailer: Mailer; baseUrl?: string; now?: () => number })` | 関数 | 最後に `POST /api/password/forgot` と `POST /api/password/reset` を足す | する |
 
 「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
+
+**関数の形**: どちらのルートの関数も `async (req, res) => { … }` にしてかまいません。`createResetApp(…)` は `app` を返します（Promise ではない）。
+
+**使うもの（思い出す）**（どれもひな形の `createResetApp` の中にもうあります）:
+
+| 名前 | 何をするか |
+| --- | --- |
+| `users` | `Map<メールアドレス, User>`。`User` は `{ id, email, passwordHash, emailVerifiedAt }` |
+| `tokens.issue(userId, 'reset', ミリ秒)`・`tokens.consume(token, 'reset')` | 本文4.1節の保存場所（Promise ではない）。`consume` は userId か `null` |
+| `deliver(mail)` | メールを送り始めて、**待たずに**戻る（失敗はログに出すだけ。本文5.2節）。`await` しない |
+| `await hashPassword(password)` | **Promise**（`await` すると PHC 文字列） |
+| `now()` | 今の時刻（ミリ秒）。テストが時計を進める |
+| `Schema.safeParse(req.body)` | 第38章。`email` は `z.string().trim().toLowerCase()`、`newPassword` は `z.string().min(12).max(128)` |
+
+同じアドレスに最後に送った時刻は、`createResetApp` の中に `Map<メールアドレス, 時刻>` を作って覚えます。reset では、`await hashPassword(…)` を先に済ませてから `tokens.consume(…)` を呼びます（`consume` と保存の間に `await` を挟まないため）。
+
 
 [reset-app.ts](reset-app.ts) は、本文5.2節の `email-app.ts` と同じ前半（登録・確認・ログイン）を持つ `createResetApp` です。最後の `// ここを書く` に、本文6節の2つの API を足してください。
 

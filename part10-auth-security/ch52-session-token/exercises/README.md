@@ -185,6 +185,16 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 | --- | --- | --- | --- |
 | `requireAuth(findUser: (id: number) => User \| undefined): RequestHandler` | 関数 | ユーザーが見つかれば `res.locals.user` に入れて `next()`、見つからなければ（セッションを消して）401 を返すミドルウェアを返す | する |
 
+**関数の形**: `requireAuth(findUser)` はミドルウェア `(req, res, next) => void` を返します（Promise ではない）。`findUser(id)` も Promise ではありません（ユーザーか `undefined`）。
+
+**使うもの（思い出す）**:
+
+| 名前 | どこで | 何をするか |
+| --- | --- | --- |
+| `req.session.destroy((err) => { … })` | 本文2.1節 | セッションを消す。**Promise ではなく、終わるとコールバックが呼ばれる**。応答はコールバックの中で返す。`err` があれば `next(err)` |
+| `res.clearCookie('sid')` | 本文2.1節 | ブラウザの Cookie を消させる |
+
+
 [require-auth.ts](require-auth.ts) に、本文4.1節の `requireAuth` を広げた `requireAuth(findUser)` を書いてください。`findUser` は「id からユーザーを探す関数」で、見つからなければ `undefined` を返します。`requireAuth(findUser)` は、ミドルウェアを返します。
 
 - `req.session.userId` が無ければ、401 と `{ "detail": "ログインしてください" }`
@@ -418,6 +428,16 @@ export function verifyJwt(token: string, secret: string, options: VerifyOptions 
 | `checkTimes(times: Times, now: number, { idleMs, absoluteMs }: Limits): TimeState` | 関数 | `'ok'`・`'idle'`・`'absolute'` のどれかを返す | する |
 | `sessionTimeouts({ idleMs, absoluteMs, now = Date.now }: Limits & { now?: () => number }): RequestHandler` | 関数 | 時間を過ぎたセッションを消して 401 を返し、そうでなければ `lastSeenAt` を新しくするミドルウェアを返す | する |
 
+**関数の形**: `checkTimes(…)` は文字列を返します（Promise ではない）。`sessionTimeouts(…)` はミドルウェア `(req, res, next) => void` を返します。
+
+**使うもの（思い出す）**:
+
+| 名前 | どこで | 何をするか |
+| --- | --- | --- |
+| `req.session.destroy((err) => { … })` | 本文2.1節 | セッションを消す。**Promise ではなく、終わるとコールバックが呼ばれる**。応答はコールバックの中で返す。`err` があれば `next(err)` |
+| `res.clearCookie('sid')` | 本文2.1節 | ブラウザの Cookie を消させる |
+
+
 [timeout.ts](timeout.ts) に、本文4.2節の2つの時間でセッションを終わらせる部品を書いてください。ログインの処理が、`req.session.createdAt`・`req.session.lastSeenAt` にログインした時刻（ミリ秒）を入れている前提です。
 
 | 関数 | すること |
@@ -514,6 +534,20 @@ export function sessionTimeouts({ idleMs, absoluteMs, now = Date.now }: Limits &
 | `currentUser(req: express.Request)` | 関数 | `createApp` の中で、セッションの `userId` のユーザーを返す（いなければ `undefined`） | しない（関数の中に書く） |
 
 「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
+
+**関数の形**: `createApp()` は **Promise**（`await createApp()` で Express の `app`）を返します。最初の2人のパスワードのハッシュを `await hashPassword(…)` で作るため、`async function` にします（ひな形も `async`）。`destroySid`・`destroyAllOf` も **Promise**（`await` すると `undefined`）を返します。
+
+**使うもの（思い出す）**:
+
+| 名前 | どこで | 何をするか |
+| --- | --- | --- |
+| `await hashPassword(password)` | `exercises/password.ts`（本文3.1節） | **Promise**（`await` すると PHC 文字列 `$argon2id$v=19$m=…`） |
+| `await verifyPassword(stored, password)` | `exercises/password.ts`（本文3.1節） | **Promise**（`await` すると `true` か `false`）。引数は「保存してあるハッシュ」が先 |
+| `req.session.destroy((err) => { … })` | 本文2.1節 | セッションを消す。**Promise ではなく、終わるとコールバックが呼ばれる**。応答はコールバックの中で返す。`err` があれば `next(err)` |
+| `res.clearCookie('sid')` | 本文2.1節 | ブラウザの Cookie を消させる |
+| `req.session.regenerate((err) => { … })` | 本文2.1節 | 新しい ID のセッションに取り替える。コールバックの形。中で `req.session.userId = …` を入れ、`req.sessionID`（新しい ID）を覚える |
+| `store.destroy(sid, (err) => { … })` | 本文8.1節 | store から、その ID のセッションを消す。コールバックの形なので、`new Promise((resolve, reject) => …)` で包んで `await` できるようにする（第12章 3節） |
+
 
 [logout-all.ts](logout-all.ts) の `createApp()` に、次の API を書いてください。alice（`neko-to-inu-to-tori`）と bob（`inu-to-saru-to-kiji`）は、最初から登録されています。セッションの保存場所 `store` は、本文8.1節と同じく自分で作って渡してあります。
 

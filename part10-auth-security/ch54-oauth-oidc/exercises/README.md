@@ -244,6 +244,17 @@ export function pickKey(keys: readonly JsonWebKey[], header: JwtHeader): KeyObje
 
 「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
 
+**関数の形**: `verifyIdToken(…)` は **Promise ではありません**。`{ ok: true, claims }` か `{ ok: false, error }` を返し、投げません（読めないトークンでも `malformed` を返す）。鍵は引数の `keys` で受け取るので、`fetch` はしません。
+
+**使うもの（思い出す）**:
+
+| 名前 | どこで | 何をするか |
+| --- | --- | --- |
+| `createPublicKey({ key: jwk, format: 'jwk' })` | 本文4節・問題3 | JWKS の1つの鍵を `KeyObject` にする（Promise ではない） |
+| ``verify('sha256', Buffer.from(`ヘッダ.中身`), key, Buffer.from(署名, 'base64url'))`` | 本文4節（`node:crypto`） | RS256 の署名が合うかを `true`・`false` で返す（Promise ではない） |
+| `Math.floor(now / 1000)` | 本文4節 | `exp`・`iat` は秒なので、ミリ秒の `now` を秒にしてから比べる |
+
+
 [verify-id-token.ts](verify-id-token.ts) に、`verifyIdToken(idToken, keys, options)` を書いてください。本文4節の `verifyIdToken` を、例外ではなく、第52章 練習問題6 と同じように結果を値で返す形にします。上から順に確かめ、最初に見つかった理由を返します。
 
 | 順 | 確かめること | 失敗のとき |
@@ -321,6 +332,19 @@ return { ok: true, claims };
 | `form(v: string)` | 関数 | `exchangeCode` の中で、Basic 認証のために1つの値をフォームの形で符号にする（問題2の `formEncode` と同じ） | しない（関数の中に書く） |
 
 「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
+
+**関数の形**: `exchangeCode(params, fetchFn)` は **Promise**（`await` すると `TokenSet`）を返します。窓口が 2xx 以外を返したとき・ボディの形が違うときは、`OAuthError` で Promise が失敗します（reject）。
+
+**使うもの（思い出す）**:
+
+| 名前 | どこで | 何をするか |
+| --- | --- | --- |
+| `await fetchFn(url, { method: 'POST', headers, body })` | 本文3.3節（第12章の `fetch`） | **Promise**（`await` すると `Response`）。テストでは偽物が渡される |
+| `await res.json()` | 第12章 | **Promise**（`await` するとボディの値）。読めなければ失敗する（`.catch(() => null)` で受けてもよい） |
+| `res.ok` | 第12章 | 状態コードが 2xx なら `true` |
+| `new URLSearchParams({ … })` | 本文3.3節 | フォームの形のボディ（`body` にそのまま渡せる） |
+| `Schema.safeParse(値)` | 第38章 | 形を確かめる |
+
 
 [exchange.ts](exchange.ts) に、`exchangeCode(params, fetchFn)` を書いてください。本文3.3節の `exchange.ts` を、アプリから呼べる関数にしたものです。テストは、本物の `fetch` の代わりに、決めた応答を返す `fetchFn` を渡します。
 
@@ -400,6 +424,9 @@ return tokens.data;
 | `keyOf(provider: string, sub: string)` | 関数 | `createAccounts` の中で、IdP と `sub` の組を1つの文字のキーにする | しない（関数の中に書く） |
 
 「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
+
+**関数の形**: `createAccounts(…)` は `{ signIn }` を返します。`signIn(profile)` は **Promise ではありません**（メモリの `Map` を見るだけ）。結びつき（`keyOf(provider, sub)` → userId）は `createAccounts` の中の `Map` に、ユーザーは配列か `Map` に置きます。
+
 
 [link-account.ts](link-account.ts) の `createAccounts(initialUsers)` に、`signIn(profile)` を書いてください。本文6節の判断を関数にします。`profile` は IdP から来た `{ provider, sub, email, emailVerified }` です。
 
@@ -484,6 +511,22 @@ return { kind: 'created', userId: user.id };
 
 「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
 
+**関数の形**: `createClientApp(config)` は `app` を返します（Promise ではない）。`discover()` は **Promise**（`await` すると `{ meta, keys }`）を返します。1回だけ読むために、Promise そのものを変数に覚えておき（`discovered ??= (async () => { … })()`）、失敗したら変数を `undefined` に戻してから投げ直します。ルートの関数は `async (req, res) => { … }` にします。
+
+**使うもの（思い出す）**:
+
+| 名前 | どこで | 何をするか |
+| --- | --- | --- |
+| `await fetch(url, { signal: AbortSignal.timeout(5000) })`・`await res.json()` | 第12章 | どちらも **Promise**。設定・JWKS・トークンの窓口を読む |
+| `verifyIdToken(idToken, keys, { issuer, clientId, nonce })` | `exercises/id-token.ts`（本文4節） | 確かめた中身（`sub`・`email`・`name`）を返す。だめなら**投げる**（Promise ではない）。ここでは `try` / `catch` で 502 にする |
+| `randomBytes(32).toString('base64url')`・`createHash('sha256').update(verifier).digest('base64url')` | 本文3.1節 | `state`・`nonce`・`verifier` と、`code_challenge` を作る（ひな形の `random()`） |
+| `` `Basic ${Buffer.from(`${clientId}:${clientSecret}`).toString('base64')}` `` | 本文3.3節 | トークンの窓口に送る `Authorization` |
+| `req.session.regenerate((err) => { … })`・`req.session.destroy(() => { … })` | 第52章 2.1節 | セッションを作り直す・消す。**コールバックの形**（応答はコールバックの中で返す） |
+| `delete req.session.oidc` | 本文5節 | 戻りの URL を2回目に開いたら 400 になるように、読んだらすぐ消す |
+
+callback で確かめる順番: `state` が合わない（セッションに `oidc` が無いときも）→ 400、`error=access_denied` → 303 `/?login=denied`、ほかの `error` か `code` が無い → 400、IdP とのやり取り（`discover`・トークンの窓口・`verifyIdToken`）のどこかで失敗 → 502、成功 → `regenerate` して 303。
+
+
 [client-app.ts](client-app.ts) の `createClientApp(config)` を書いてください。本文5節の `oidc-client.ts` を、次のように広げたものです。`config` は `{ issuer, clientId, clientSecret, redirectUri }` で、テストは練習用の IdP を空いているポートで起動して、ブラウザの代わりに `fetch` でログインの流れを最後まで動かします。
 
 - IdP の URL は書かず、`${issuer}/.well-known/openid-configuration`（2節）から `authorization_endpoint`・`token_endpoint`・`jwks_uri` を読む。設定と JWKS は、最初に使うときに1回だけ読んで覚えておく
@@ -495,7 +538,7 @@ return { kind: 'created', userId: user.id };
   - IdP とのやり取りや ID トークンの確かめが失敗したら 502
 - `GET /api/me`: ログインしていれば `{ sub, email, name }`、していなければ 401
 - `POST /auth/logout`: セッションを消して 204
-- `safeReturnTo(value)` も export する。`/` で始まり、`//` で始まらず、`\` を含まない文字列ならそのまま、それ以外は `'/'`（第2部 第9章の `safeRedirectPath`）
+- `safeReturnTo(value)` も export する。`/` で始まり、`//` で始まらず、`` ` を含まない文字列ならそのまま、それ以外は  ``'/'`（第2部 第9章の `safeRedirectPath`）
 
 ```sh
 $ node --test client-app.test.ts
