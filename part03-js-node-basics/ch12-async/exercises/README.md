@@ -150,6 +150,15 @@ export async function totalPrice(ids, getPrice) {
 | `getPricesParallel(ids, getPrice)` | 関数 | 同時に問い合わせて、値段の配列を返す（1つでも失敗したら失敗） | する |
 | `getPricesSettled(ids, getPrice)` | 関数 | 同時に問い合わせて、成功と失敗の両方の結果をまとめて返す | する |
 
+**関数の形**: 3つとも `async function` にして、**Promise** を返します。引数の `getPrice(id)` も **Promise** を返す関数です（`await` すると値段の数。失敗する id では reject）。
+
+| 呼び方 | `await` すると | うまくいかないとき |
+| --- | --- | --- |
+| `getPricesSerial(ids, getPrice)` | 値段の配列（`ids` の順） | 1つでも失敗したら、そのエラーで失敗（reject）。そこで止まる |
+| `getPricesParallel(ids, getPrice)` | 値段の配列（`ids` の順） | 1つでも失敗したら、そのエラーで失敗（`Promise.all`） |
+| `getPricesSettled(ids, getPrice)` | `Promise.allSettled` の結果の配列 | 失敗しない |
+
+
 問題2の続きです。[prices.mjs](prices.mjs) に、値段をまとめて問い合わせる関数を3つ作ってください。引数はどれも `(ids, getPrice)` で、問題2と同じです。
 
 | 段階 | 関数 | 戻り値 | 失敗したとき | テスト |
@@ -550,6 +559,20 @@ export async function mapLimit(items, limit, fn, { signal } = {}) {
 | `main()` | 関数 | 引数を読み、全部を取ってきて結果を表示し、終了コードを決める | しない |
 
 「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
+
+**関数の形**: `fetchItem(…)` と `main()` は `async function` で **Promise** を返します（`fetchItem` は `await` すると `{ item, attempts }`。`item` は JSON か、404 なら `null`）。`describe(err)` は文字列を返します（Promise ではない。`err.name === 'TimeoutError'` なら `'時間切れ'`、`HttpError` なら `err.message`、ほかは `err.cause?.code ?? err.message`）。
+
+**使うもの（思い出す）**:
+
+| 呼び方 | どこで | 返すもの |
+| --- | --- | --- |
+| `await retry(fn, { retries, baseMs, timeoutMs, signal, shouldRetry, onRetry })` | 問題7 | **Promise**。`fn` は `({ attempt, signal }) => Promise` で、1回ごとに呼ばれる。中の `fetch` には、この `signal` を渡す（時間切れで切れる）。あきらめたら最後のエラーで失敗（reject） |
+| `shouldRetry(err, attempt)` | 問題7 | `true` ならやり直す。4xx の `HttpError` だけ `false` |
+| `onRetry({ attempt, delay, error })` | 問題7 | やり直す前に呼ばれる。ここで ``console.error(`再試行: …`)`` |
+| `await mapLimit(items, limit, fn, { signal })` | 問題8 | **Promise**（`await` すると、`fn(item)` の結果の配列。`items` の順）。どれかの `fn` が失敗すると全体が失敗するので、`fn` の中で失敗を結果に変える |
+| `promise.then(成功の関数, 失敗の関数)` | 本文3節 | 失敗の関数が値を返せば、失敗が成功（その値）に変わる |
+| `Object.assign(new Error(文, { cause: error }), { id })` | （新しい書き方） | `new Error(文, { cause })` は、元のエラーを `err.cause` に入れた新しいエラーを作る。`Object.assign` は、それに `id` の項目を足す（第11章） |
+
 
 [flaky-server.mjs](flaky-server.mjs) は、わざと調子の悪い API サーバ（`http://127.0.0.1:9121`）です。
 

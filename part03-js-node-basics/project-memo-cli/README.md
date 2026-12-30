@@ -67,6 +67,18 @@ $ npm test                                                  # 書く前は 22 �
 | ④ | `src/cli.mjs` | `run.list` | `memo list`（タグで絞る・件数・`--json`） | 2.3節の表の `list`、4.4節 | `node --test --test-name-pattern='list' test/cli.test.mjs` |
 | ⑤ | `src/cli.mjs` | `run.search` | `memo search`。見つからなければ終了コード 1 | 2.3節の表の `search`、4.5節 | `node --test --test-name-pattern='search' test/cli.test.mjs` |
 
+**関数の形**（5つとも `async` のメソッドで、**Promise** を返します。ひな形にも `async` が書いてあります）:
+
+| 呼び方 | `await` すると | うまくいかないとき |
+| --- | --- | --- |
+| ① `await store.ids()` | id の配列（並べ替え済み） | `ENOENT` なら `[]`。ほかのエラーは投げ直す |
+| ② `await store.resolve(input)` | 本当にある id | 見つからない・2つ以上に当てはまるときは `MemoError` を投げる（Promise が失敗する） |
+| ③ `await store.create({ title, tags, body })` | 作ったメモ（`store.read(id)` と同じ形） | `EEXIST` 以外のエラーは投げ直す。`-2`・`-3`…と試しても作れなければ `MemoError('新しいメモの名前を決められませんでした')` |
+| ④ `await run.list(args, { store, paint })` | 終了コード（`0`） | — |
+| ⑤ `await run.search(args, { store, paint })` | 終了コード（見つかれば `0`、無ければ `1`） | — |
+
+同じクラスの `await this.ids()`・`await this.read(id)`・`await store.list()`（どれも **Promise**）と、`createFileExclusive(file, data)`（**Promise**。もうあれば `err.code === 'EEXIST'` で失敗）を使います。`out(文)`・`info(文)`・`memoLine(memo, paint)`・`toJson(memo)` は Promise ではありません。
+
 ヒント1（使うもの）: ①は `fs.readdir(dir, { withFileTypes: true })`・`isFile()`・`endsWith`・`startsWith`・`slice(0, -3)`、エラーの `err.code === 'ENOENT'`（第15章3節）。②は `normalize('NFC')`・`find`・`filter`・`startsWith`。③は `createFileExclusive`（ひな形の `src/atomic.mjs`）と `err.code === 'EEXIST'`。④⑤は、同じファイルの `memoLine`・`toJson`・`out`・`info`（ひな形に書いてあります）と、`store.list()`。
 
 ヒント2（手順）: ④は「`store.list()` → タグで `filter` → `slice(0, args.limit)` → `--json` なら `JSON.stringify(…, null, 2)`、0件なら `info` で知らせる、それ以外は1行ずつ `out(memoLine(m, paint, w))`」。⑤は「小文字にした `args.query` を、タイトル・タグ・本文の各行で `includes` → 見つかったものを集める → ④と同じ形で出す → 見つかった数で `return 0` か `return 1`」。
