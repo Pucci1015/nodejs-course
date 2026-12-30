@@ -420,7 +420,7 @@ $ node --test views.test.mjs
 1. `layout`: 本文5節の `layout` に `<meta charset>`・`lang="ja"`・`題名 | タスク` を入れ、`flash` があるときだけ `` html`<p class="flash">${flash}</p>` ``（無ければ `null`）
 2. `taskList`: 0件なら `<p class="empty">`。そうでなければ、1件ずつ `` html`<li${attrs({ class: { task: true, done: t.done } })}><a href="/tasks/${t.id}">${t.title}</a></li>` ``
 3. `paginate`: `pages = Math.max(1, Math.ceil(total / perPage))`。`Number(page)` が整数でなければ 1、整数なら 1〜`pages` に収める。`start = (page - 1) * perPage` から `slice`
-4. `pagination`: `pages <= 1` なら空の `` html`` ``。`href(n)` を `baseUrl + queryString({ ...query, page: n })` で作り、1〜`pages` の番号を並べる（今のページだけ `<span aria-current="page">`）。前後のリンクは、あるときだけ
+4. `pagination`: `pages <= 1` なら、中身の無い `html` タグの結果（`html` の後ろに、中身の無いテンプレート文字列を付けて呼んだもの）を返す。`href(n)` を `baseUrl + queryString({ ...query, page: n })` で作り、1〜`pages` の番号を並べる（今のページだけ `<span aria-current="page">`）。前後のリンクは、あるときだけ
 
 ヒント3（骨組み）:
 
