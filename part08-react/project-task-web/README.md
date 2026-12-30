@@ -70,6 +70,23 @@ $ npx vitest run                                               # 書く前は 19
 | ② | `src/pages/TaskListPage.tsx` | `TaskListPage()` | 見出し「タスク一覧」、新しいタスクへのリンク、`FilterBar`、読み込み中・失敗（「もう一度読む」）・0件（「タスクはありません」）・`TaskItem` の並び、「もっと読む」 | 2.2節、3.3節、3.9節の段階2・3 | `npx vitest run -t '^一覧'`（8個） |
 | ③ | `src/pages/NewTaskPage.tsx` | `NewTaskPage()` | 見出し「新しいタスク」と、`TaskForm`（ボタン「作る」）。作れたら知らせて `/tasks/:id` へ移る。冪等キーは、この画面で1つ | 2.3節、3.9節の段階4 | `npx vitest run -t '^新しいタスク'`（3個） |
 
+**使うもの（思い出す）**（どれも、もうあるファイルにあります。3つの部品は、どれも **Promise ではない** ふつうのコンポーネントです）:
+
+| 名前 | どこ | 呼ぶと返すもの |
+| --- | --- | --- |
+| `const [filters, setFilters] = useFilters()` | `src/useFilters.ts` | URL の条件 `{ status, sort, q, … }` と、それを変える関数（`FilterBar` の `filters`・`onChange` にそのまま渡す） |
+| `const list = useTaskList(filters)` | `src/api/queries.ts` | `useInfiniteQuery` の戻り値。`list.data?.pages`（ページの配列。各ページの `items` がタスクの配列）、`list.isPending`・`list.isError`・`list.error`・`list.isFetching`、`list.refetch()`・`list.fetchNextPage()`（どちらも **Promise** を返すので、ボタンでは `() => void list.refetch()`）、`list.hasNextPage`・`list.isFetchingNextPage` |
+| `const toggle = useToggleDone()` | 同上 | `toggle.mutate(task, { onSuccess: (updated) => … })` で完了・未着手を切り替える。`toggle.isError`・`toggle.error` |
+| `const create = useCreateTask()` | 同上 | `await create.mutateAsync({ input, key })` は **Promise**（`await` すると作ったタスク。失敗すると `ApiError` で失敗し、`TaskForm` が項目の横に出す） |
+| `const announce = useAnnounce()` | `src/components/Announcer.tsx` | `announce('文')` で、画面の読み上げの場所に知らせる |
+| `const navigate = useNavigate()` | 第44章 | `await navigate('/tasks/7')`（Promise を返すので `await` するか `void` を付ける） |
+| `<TaskForm submitLabel="作る" onSubmit={async (input) => { … }} />` | `src/components/TaskForm.tsx` | `onSubmit` は **Promise** を返す関数にする。失敗したら `TaskForm` が知らせる |
+| `todayIn('Asia/Tokyo')`・`dueInfo(task.dueDate, today)` | `src/lib/dates.ts` | 今日の `'YYYY-MM-DD'`・`{ label, overdue }` か `null` |
+| `errorMessage(err)` | `src/lib/errors.ts` | エラーを、画面に出す文にする |
+| `(list.data?.pages ?? []).flatMap((p) => p.items).filter((t) => t.title.toLowerCase().includes(q))` | 第11章 | ページをつなぎ、題名で絞る（`q` は `filters.q.trim().toLowerCase()`） |
+
+②で知らせる文は、切り替えたら `「題名」を完了にしました` か `「題名」を未着手に戻しました`、③で作ったら `「題名」を作りました` です（2.2・2.3節）。切り替えが失敗したら、`toggle.error` の `errorMessage` を `<p role="alert">` で一覧の上に出します。
+
 ヒント1（使うもの）: JSX・props・`map` と `key`・出し分け（第41章）、`useState` の初めの値を関数で（第42章）、`useTaskList`・`useToggleDone`・`useCreateTask`（`src/api/queries.ts`。中身は第43章 3・4節と 3.3節）、`useFilters`（`src/useFilters.ts`）、`useAnnounce`（`src/components/Announcer.tsx`）、`useNavigate`・`Link`（第44章）、`PageTitle`（見出しの部品）、`dueInfo`・`todayIn`（`src/lib/dates.ts`）、`errorMessage`（`src/lib/errors.ts`）、`STATUS_LABELS`（`src/api/schemas.ts`）。
 
 ヒント2（手順）: ②は「`useFilters()` → `useTaskList(filters)` → 読み込んだページを `flatMap` でつなぎ、題名で `filter` → `list.isPending`・`list.isError`・0件・並び、の順に出し分け → `list.hasNextPage` なら「もっと読む」」。③は「`useCreateTask()` と `useState(() => crypto.randomUUID())` の冪等キー → `TaskForm` の `onSubmit` で `create.mutateAsync({ input, key })` → `announce(…)` → `navigate(…)`」。名前（「完了（題名）」など）は、テストが探す名前なので、2.1節の表のとおりに書きます。
