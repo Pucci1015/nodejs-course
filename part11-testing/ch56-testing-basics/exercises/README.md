@@ -229,6 +229,17 @@ test('@ より前が 3 文字なら調べる', () => {
 
 「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
 
+**確かめる関数の形**:
+
+| 呼び方 | 返すもの |
+| --- | --- |
+| `await sendDigest(users, { now, listTasks, send })` | **Promise**（`await` すると、送れなかった人の id の配列） |
+| `listTasks(userId)`（偽物を渡す） | **Promise**（`await` するとタスクの配列）。偽物は `t.mock.fn(async (userId: number) => …)` |
+| `send(to, count)`（偽物を渡す） | **Promise**（`await` すると `undefined`）。`to` はメールアドレス、`count` は数えた数。失敗させる偽物は `async` の中で `throw` する |
+
+**使うもの（思い出す）**（本文6.1節）: `send.mock.callCount()`（呼ばれた回数）、`send.mock.calls[0]?.arguments`（1回目の引数の配列。`['alice@example.com', 2]` と `assert.deepEqual` で比べる）。日付は「日本時間の今日」から数えるので、`now` は `new Date('2026-12-10T00:00:00Z')` のように決めて、期限を `'2026-12-13'`（3日後）・`'2026-12-14'`（4日後）のように置きます。
+
+
 [digest.ts](digest.ts) の `sendDigest(users, { now, listTasks, send })` は、人ごとにタスクを読み、決まりに合うタスクの数を、その人に1通だけ知らせます。
 
 - 数えるのは、終わっていない（`done` でない）、期限があり、期限まで **3日以内**のタスク。期限を**過ぎたものも数える**
@@ -284,6 +295,11 @@ test('失敗した人がいても、残りの人には送る', async (t) => {
 | `tick(ms: number)` | 関数 | `setup` の中で、`t.mock.timers.tick(ms)` を呼ぶ（短く書くため） | しない（関数の中に書く） |
 
 「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
+
+**確かめる関数の形**: `debounce(fn, ms)` も `debounced(…)`・`cancel()`・`flush()` も **Promise ではありません**（`setTimeout` を使うだけ）。テストは `async` でなくてかまいません。
+
+**使うもの（思い出す）**（本文5.3節）: `t.mock.timers.enable({ apis: ['setTimeout'] })` で `setTimeout` を偽物にし、`t.mock.timers.tick(ms)` で時間を進めます（その間に時刻が来たタイマーが、その場で動く）。`save` は `t.mock.fn()`、呼ばれた回数は `save.mock.callCount()`、引数は `save.mock.calls[0]?.arguments`。
+
 
 [debounce.ts](debounce.ts) の `debounce(fn, ms)` は、本文5.3節のものに2つのメソッドを足したものです。
 
@@ -401,6 +417,9 @@ test('quantity が 0 以下なら RangeError', () => {
 | `setup(limit = 2)` | 関数 | 偽物の時計 `clock`（`clock.now` を書き換えて時間を進める）と、それを使う `limiter` を返す。どのテストでも使うのでまとめる | しない |
 
 「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
+
+**確かめる関数の形**: `createLimiter(…)` は `{ hit }` を返します。`hit(key)` は **Promise ではありません**（`{ allowed, remaining, retryAfterMs }` をそのまま返す）。結果は `assert.deepEqual(limiter.hit('a'), { allowed: true, remaining: 1, retryAfterMs: 0 })` のように比べます。
+
 
 [limiter.ts](limiter.ts) の `createLimiter({ limit, windowMs, now })` は、第5部 第24章 5節の「固定の窓」の数え方を、関数だけにしたものです。`now` には「今」をミリ秒で返す関数を渡せます。
 

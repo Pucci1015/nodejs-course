@@ -75,6 +75,20 @@ $ npm run test:unit                                             # 書く前は 2
 
 **テストが本当に間違いを見つけるか**も、確かめます（第56章 8節のミュータントを、手で作る）。例えば②なら、`src/services/tasks.ts` の `if (doing >= maxDoing)` を、わざと `if (doing > maxDoing)` に変えて `npm run test:unit` を動かし、②が失敗することを見ます。見たら `git restore src/services/tasks.ts` で元に戻します（`git restore` は、コミットしていない変更を取り消すコマンド）。
 
+**確かめるものの形**（どれも **Promise** なので、テストは `async (t) => { … }` にして `await` します）:
+
+| 呼び方 | 返すもの | うまくいかないとき |
+| --- | --- | --- |
+| `await service.create({ title, dueDate })` | 作ったタスク | 決まりに外れると `ValidationError` で失敗（reject） |
+| `await service.update(id, changes, { expectedVersion })` | 変えた後のタスク | 作業中が多すぎれば `ConflictError`、無ければ `NotFoundError`、版が違えば `PreconditionFailedError` |
+| `await service.remove(id, { expectedVersion })` | `undefined` | `update` と同じ |
+| `await service.get(id)` | タスク | 無ければ `NotFoundError`（④の「もう読めない」は `await assert.rejects(service.get(id), NotFoundError)`） |
+| `await repo.insert(fields)`・`await repo.get(id)` | 作ったタスク・タスクか `null` | — |
+| `await repo.update(id, fields, { expectedVersion })` | 変えたタスクか、版が違えば `null` | — |
+| `await repo.remove(id, { expectedVersion })` | 消せたら `true`、版が違えば `false` | — |
+
+`setup` が返す `events` は、知らせの記録の文字列の配列です（`'task.created:1'` のように `種類:id`）。`assert.deepEqual(events, ['task.created:1'])` で確かめます。
+
 ヒント1（使うもの）: 同じファイルの `setup(seed, options)`（サービス・リポジトリ・知らせの記録 `events` を返す）・`aTask(overrides)`・`NOW`、`assert.equal`・`assert.deepEqual`・`assert.rejects(Promise, エラーのクラス)`（第56章 2節）。⑤は同じファイルの `makeRepo()` と、すぐ上のテスト（`insert` してから読む形）。
 
 ヒント2（手順）: どのテストも「準備（`setup` に `seed` を渡す）→ 動かす（サービスやリポジトリのメソッドを1つ呼ぶ）→ 確かめる（戻り値・`events`・リポジトリに残っているもの）」の3つです。②の「変わらない」は、断られた後に `repo.get(3)` で読み直して、`status` が `todo` のままかを確かめます。
