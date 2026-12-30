@@ -225,7 +225,19 @@ export function tasksPath({ statuses = [], sort = '-createdAt', dueBefore = null
 
 | 名前 | 種類 | 何をするか | export |
 | --- | --- | --- | --- |
-| `useTask(id: number \| null): TaskLoad` | 関数 | 読み込みの状態（`idle`・`loading`・`error`・`success`）を返す | する |
+| `useTask(id: number \| null): TaskLoad` | 関数 | 読み込みの状態（`idle`・`pending`・`error`・`success`）を返す | する |
+
+**関数の形**: `useTask(id)` はフック（**Promise ではない**）で、描くたびに今の状態のオブジェクトを返します（投げない）。`request(path, { signal })`（[api.ts](api.ts)）は **Promise**（`await` すると JSON の値。`unknown`）で、2xx でなければ `ApiError` で失敗します。
+
+**使うもの（思い出す）**:
+
+| 名前 | どこで | 何をするか |
+| --- | --- | --- |
+| `useEffect(() => { …; return () => controller.abort(); }, [id])` | 第42章 3節・本文2節 | `id` が変わるたびに読み、前の読み込みを止める |
+| `request(…).then((body) => TaskSchema.parse(body)).then(成功, 失敗)` | 第12章 3節 | Effect の関数は `async` にできないので、`.then` でつなぐ（中で `async` の関数を作って呼んでもよい） |
+| `controller.signal.aborted` | 第12章 8節 | 止めた読み込みの失敗（`AbortError`）は、state に入れない |
+| `useState<{ id: number; load: TaskLoad } \| null>(null)` | 第42章 | 結果を「どの id の結果か」と一緒に覚える。描くときに `result?.id === id` でなければ `{ status: 'pending' }` を返すと、id が変わった直後に前のタスクを出さない（Effect の中で `setState('pending')` しなくてよい） |
+
 
 [useTask.ts](useTask.ts) の `useTask(id)` を書いてください（本文2節）。TanStack Query を使わずに、`useEffect` で `GET /api/tasks/:id` を読むフックです。
 
@@ -298,6 +310,19 @@ export function useTask(id: number | null): TaskLoad {
 | `useTasks(status: Status \| 'all')` | 関数 | 状態で絞った一覧を読む `useQuery` | する |
 | `useCreateTask()` | 関数 | タスクを作り、一覧のキャッシュを古いことにする `useMutation` | する |
 
+**関数の形**: `useTasks`・`useCreateTask` はフックで、`useQuery`・`useMutation` の戻り値をそのまま返します（**Promise ではない**）。`queryFn`・`mutationFn` は **Promise** を返す関数（`async`）にし、中で `await request(…)` します。
+
+**使うもの（思い出す）**:
+
+| 名前 | どこで | 何をするか |
+| --- | --- | --- |
+| `useQuery({ queryKey, queryFn: async ({ signal }) => … })` | 本文3節 | `queryFn` の戻り値が `data` になる。`signal` を `request` に渡すと、要らなくなった読み込みを止められる |
+| `new URLSearchParams({ sort: 'dueDate', limit: '100' })`・`q.set('status', status)`・`` `/tasks?${q}` `` | 第2部 第10章 | クエリを組み立てる |
+| `PageSchema.parse(値).items` | 第38章 | 形を確かめる（違えば `ZodError` を投げ、`isError` になる） |
+| `useMutation({ mutationFn, onSuccess })`・`const queryClient = useQueryClient()`・`queryClient.invalidateQueries({ queryKey: taskKeys.all })` | 本文4.1節 | 作る・作ったら一覧を古いことにする |
+| `['tasks', 'list', status] as const` | 第36章 7節 | キーの配列の型を、そのまま固定する |
+
+
 [taskQueries.ts](taskQueries.ts) の `taskKeys`・`useTasks(status)`・`useCreateTask()` を書いてください（本文3・4.1節）。
 
 - `taskKeys.all` は `['tasks']`、`taskKeys.list(status)` は `['tasks', 'list', status]` です。
@@ -364,6 +389,20 @@ export function useCreateTask() {
 | `handleSubmit(e: FormEvent<HTMLFormElement>)` | 関数 | `TaskForm` の中で、送られたときに確かめて `onSubmit` を呼び、API の 422 を項目の横に出す | しない（関数の中に書く） |
 
 「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
+
+**関数の形**: `TaskForm` はコンポーネント（**Promise ではない**）。`onSubmit(値)` は **Promise** を返す関数で、失敗すると `ApiError` などで失敗します。`handleSubmit` は `async` の関数です。
+
+**使うもの（思い出す）**:
+
+| 名前 | どこで | 何をするか |
+| --- | --- | --- |
+| `e.preventDefault()` | 第39章 5節 | 送ってもページを読み直さない |
+| `TaskInputSchema.safeParse(values)`・`issue.path[0]`・`issue.message` | 第38章・本文5節 | 確かめる。項目の名前ごとに最初の文を `{ title: '…' }` の形に集める（`fe[名前] ??= 文`） |
+| `try { await onSubmit(r.data); …空に戻す } catch (error) { … } finally { setSending(false); }` | 第12章 5節 | 送る・失敗を受ける・どちらでもボタンを戻す |
+| `error instanceof ApiError && error.status === 422 && error.problem.errors` | 本文5節・[api.ts](api.ts) | 422 の `errors` の `pointer`（`'#/dueDate'`）から `#/` を外したものが項目の名前（`.replace(/^#\//, '')`） |
+| `errors['']` | — | フォーム全体の間違いを入れておく場所（名前は自由） |
+| `<input aria-invalid={errors.title !== undefined} />`・`{errors.title && <p role="alert">…</p>}` | 第41章・本文5節 | 間違いの印と文 |
+
 
 [TaskForm.tsx](TaskForm.tsx) の `TaskForm({ onSubmit, submitLabel })` を書いてください（本文5節）。どの API に送るかは、親が `onSubmit` で決めます（追加にも、編集にも使えるように）。
 
@@ -455,6 +494,18 @@ export function TaskForm({ onSubmit, submitLabel = '追加' }: Props): ReactNode
 | `useToggleDone(listKey: readonly unknown[])` | 関数 | `mutate(task)` で完了と未着手を切り替える `useMutation` | する |
 
 「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
+
+**関数の形**: `useToggleDone(listKey)` は `useMutation` の戻り値を返すフック（**Promise ではない**）。`mutationFn` は **Promise**（変えた後のタスク）を返し、412 などで失敗します。`flip` は Promise ではありません。
+
+**使うもの（思い出す）**（本文4.2節）:
+
+| 名前 | 何をするか |
+| --- | --- |
+| `onMutate: async (task) => { await queryClient.cancelQueries({ queryKey: listKey }); const previous = queryClient.getQueryData<Task[]>(listKey); queryClient.setQueryData<Task[]>(listKey, (tasks) => …); return { previous }; }` | 送る前に動く。読み込み中のものを止め、今の一覧を取っておき、キャッシュを書き換える。返したものが `context` になる |
+| `onError: (_error, _task, context) => { … setQueryData(listKey, context.previous) }` | 失敗したら、取っておいた一覧に戻す |
+| `onSettled: () => queryClient.invalidateQueries({ queryKey: ['tasks'] })` | 成功しても失敗しても、最後に読み直させる |
+| `tasks?.map((t) => (t.id === task.id ? flip(t) : t))` | 元の配列を変えずに、新しい配列を作る（第42章 問題3） |
+
 
 [useToggleDone.ts](useToggleDone.ts) の `useToggleDone(listKey)` を書いてください（本文4.2節）。`mutate(task)` で、タスクの完了と未着手を切り替える `useMutation` です。
 
