@@ -110,6 +110,11 @@ export async function main(argv: string[]): Promise<number> {
 
 「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
 
+**関数の形**: 4つとも **Promise ではない**（同期の関数）です。`loadConfig` は、間違いが1つでもあれば `new ConfigError(problems)`（`problems` は文の配列。ひな形のクラス）を投げます。間違いの文は、上の表の順（PORT → LOG_LEVEL → NODE_ENV → DATABASE_URL）に入れます。
+
+**使うもの（思い出す）**: `env[name]`（`string | undefined`）、`/^\d+$/.test(s)` と `Number(s)`（第11章 10節）、型ガード `text is LogLevel`（第36章 3節。`return text === 'debug' || …` で書ける）、`problems.push(…)`。`DATABASE_URL` の決まりは、`NODE_ENV` が正しく `production` と読めたときだけ確かめます。
+
+
 [config.ts](config.ts) の `loadConfig(env)` を書いてください（本文3節）。型と `ConfigError` は書いてあります。`env` には、ふだんは `process.env` を渡します（テストでは、ふつうのオブジェクトを渡します）。
 
 | 環境変数 | 設定の項目 | 無いとき | 正しい値 |
@@ -202,6 +207,11 @@ export function loadConfig(env: NodeJS.ProcessEnv): Config {
 | `createTaskRouter(repo: TaskRepo): express.Router` | 関数 | 3つのルートを登録した `express.Router()` を返す | する |
 
 「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
+
+**関数の形**: `createTaskRouter(repo)` は `express.Router()` を返します（Promise ではない）。ハンドラは `async (req, res) => …` にします。`repo` のメソッド（[task-repo.ts](task-repo.ts) の `TaskRepo`）は、どれも **Promise** を返します（`list` は `Promise<Task[]>`、`get` は `Promise<Task | null>`、`create` は `Promise<Task>`、`update` は `Promise<Task | null>`（無い・版が違う）、`remove` は `Promise<boolean>`）。使うときは `await` します。
+
+**使うもの（思い出す）**: `req.query.status`（型は `string | string[] | ParsedQs | …` なので、`isStatus` で絞る。2つ以上あると配列になり、`isStatus` が `false` になるので 400）、`/^[1-9]\d{0,8}$/.test(text)`（`01`・`0` を通さない）、`res.status(400).json({ error: '…' })` の後は `return` する、`res.status(204).end()`（第23章）。
+
 
 [routes.ts](routes.ts) の `createTaskRouter(repo)` に、3つのルートを書いてください（本文5節）。`repo` は [task-repo.ts](task-repo.ts) の `TaskRepo` です。テストは、このルータを `app.use('/api/tasks', …)` に付けて確かめます。`express.Router()` は、第5部 第24章で使ったものと同じです。
 
@@ -308,6 +318,11 @@ $ npx tsc
 
 「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
 
+**関数の形**: `createMemoryTaskRepo(now)` はオブジェクトを返します（Promise ではない）。メソッドは型 `TaskRepo` どおりに、どれも `async` にして **Promise** を返します（`async get(id) { … return null; }` と書けば、`Promise<Task | null>` になる）。投げるメソッドはありません。
+
+**使うもの（思い出す）**: `new Map<number, Task>()`（第11章 7.4節。入れた順に回るので、id の小さい順になる）、`let nextId = 1`（消しても戻さない）、`{ ...t }`（写し）、`patch.dueDate !== undefined`（`dueDate: null` を「消す」として扱うには、`undefined` と比べる）、`'YYYY-MM-DD'` の文字列は `<` で日付の順に比べられる（`dueDate` が `null` のものは `dueBefore` で外す）。
+
+
 [memory-repo.ts](memory-repo.ts) の `createMemoryTaskRepo(now)` を書いてください（本文4.1・4.2節）。戻り値は [task-repo.ts](task-repo.ts) の `TaskRepo` です。各メソッドの決まりは、`task-repo.ts` のコメントにも書いてあります。
 
 | メソッド | 動き |
@@ -375,6 +390,18 @@ async update(id, patch, options = {}) {
 | `type TaskRow` | 型 | `tasks` の表の1行の型（列の名前は snake_case） | する |
 | `toTask(row: TaskRow): Task` | 関数 | `TaskRow` を `Task` にする | する |
 | `createPgTaskRepo(db: Queryable): TaskRepo` | 関数 | `TaskRepo` のメソッドを、SQL で書いたオブジェクトを返す | する |
+
+**関数の形**: `toTask(row)` は **Promise ではない**。`createPgTaskRepo(db)` はオブジェクトを返し、メソッドは `TaskRepo` どおり `async` で **Promise** を返します。
+
+**使うもの（思い出す）**:
+
+| 名前 | どこで | 何をするか |
+| --- | --- | --- |
+| `const { rows, rowCount } = await db.query<TaskRow>(SQL, values)` | 本文4.3節・第6部 第32章 | `rows` は `TaskRow[]`。`rowCount` は `number \| null` なので、`(rowCount ?? 0) > 0` |
+| `const row = rows[0]` | 第35章（`noUncheckedIndexedAccess`） | `noUncheckedIndexedAccess` なので `TaskRow \| undefined`。`row === undefined ? null : toTask(row)` |
+| 条件の配列 `where: string[]` と値の配列 `values: unknown[]` に足していき、`` `$${values.length}` `` で番号を付ける | 第6部 第32章 8.2節 | `list`・`update` の SQL を組み立てる。条件があるときだけ `' WHERE ' + where.join(' AND ')` |
+| `row.created_at.toISOString()` | 第6部 第32章 4.2節 | `Date` を文字列に |
+
 
 [pg-repo.ts](pg-repo.ts) に、PostgreSQL の `tasks` の表を使うリポジトリを書いてください（本文4.3節）。テストは本物のデータベースを使わず、`Queryable`（`query` を持つもの）の偽物を渡して、**送った SQL の文字列と値**を確かめます。
 
@@ -521,13 +548,41 @@ export function valueOf(json: string): string | null {
 | `class HttpProblem` | クラス | problem+json で返すエラーのクラス（`status` と `errors` を持つ） | する |
 | `isStatus(value: unknown): value is Status` | 関数 | 値が `Status` のどれかか（`value is Status`） | しない |
 | `isPlainObject(value: unknown): value is Record<string, unknown>` | 関数 | 値がふつうのオブジェクトか（`value is Record<string, unknown>`） | しない |
-| `parseId(text: string): number \| null` | 関数 | パスの id を数にする（形が違えば 404 の `HttpProblem`） | しない |
+| `parseId(text: string): number` | 関数 | パスの id を数にする（形が違えば 404 の `HttpProblem` を投げる） | しない |
 | `parseFields(body: unknown, mode: 'create' \| 'patch'): TaskPatch` | 関数 | ボディの項目を確かめて `TaskPatch` を返す（`'create'` なら title が必須、`'patch'` なら1つ以上が必須。間違いは全部集めて 422） | しない |
 | `parseIfMatch(header: string \| undefined): number \| undefined` | 関数 | `If-Match: "3"` を 3 にする（無ければ `undefined`、形が違えば 412） | しない |
 | `etag(t: Task)` | 関数 | タスクの `ETag` の値（`"version"`）を返す | しない |
 | `createApp(repo: TaskRepo): express.Express` | 関数 | ルートとエラーのミドルウェアを登録した `app` を返す | する |
 
 「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
+
+**関数の形**（`createApp` のハンドラ以外は、どれも **Promise ではない**）:
+
+| 呼び方 | 返すもの | うまくいかないとき |
+| --- | --- | --- |
+| `new HttpProblem(status, detail, errors?)` | `Error` を継ぐクラス。`status`・`message`（= `detail`）・`errors`（`{ field, message }[]` か `undefined`）を持つ | — |
+| `parseId(text)` | 数（**`null` は返さない**） | 形が違えば `HttpProblem(404, 'タスクが見つかりません')` を投げる |
+| `parseFields(body, mode)` | `TaskPatch`（確かめた項目だけ。`title` は前後の空白を除いたもの） | オブジェクトでない・間違いがある・PATCH で項目が無いなら `HttpProblem(422, '入力が正しくありません', errors)` を投げる |
+| `parseIfMatch(header)` | 数か `undefined` | `"数"` の形でなければ `HttpProblem(412, …)` |
+| `etag(t)` | `'"4"'` の形の文字列 | — |
+| `createApp(repo)` | `app`。ハンドラは `async` | 投げたものは、最後のエラーのミドルウェアが problem+json にする |
+
+`repo` のメソッド（[task-repo.ts](task-repo.ts) の `TaskRepo`）は、どれも **Promise** を返します（`list` は `Promise<Task[]>`、`get` は `Promise<Task | null>`、`create` は `Promise<Task>`、`update` は `Promise<Task | null>`（無い・版が違う）、`remove` は `Promise<boolean>`）。使うときは `await` します。
+
+**使うもの（思い出す）**:
+
+| 名前 | どこで | 何をするか |
+| --- | --- | --- |
+| `class HttpProblem extends Error { readonly status: number; … constructor(…) { super(detail); … } }` | 第36章 8節 | 引数のプロパティ（`constructor(readonly status …)`）は型の除去で動かないので、フィールドを書いて代入する |
+| `typeof v === 'object' && v !== null && !Array.isArray(v)` | 第11章 | ふつうのオブジェクトか |
+| `Object.keys(body)` | 第11章 | 知らない項目を先に探す（`errors` の最初に入る）。続けて title → status → dueDate の順に確かめる |
+| `const problemHandler: ErrorRequestHandler = (err, _req, res, _next) => { … }`・`app.use(problemHandler)` | 本文5節・第24章 | エラーのミドルウェア（引数4つ）。最後に登録する |
+| `err instanceof SyntaxError && 'status' in err && err.status === 400` | 第25章 | `express.json()` が読めない JSON に投げるエラー → 400 |
+| `res.status(…).type('application/problem+json').json({ type: 'about:blank', title, status, detail, errors })` | 第25章 | `errors` は、あるときだけ入れる |
+| `app.use(() => { throw new HttpProblem(404, …) })` | 第24章 | どのルートにも合わないとき |
+
+PATCH の順番: `parseId` → `parseIfMatch` → `parseFields` → `repo.update`。`update` が `null` のときは、`repo.get(id)` で読み直して、無ければ 404、あれば 412 にします。`detail` の文は、`parseId` と `parseFields` のもの以外は自由です。
+
 
 [app.ts](app.ts) の `createApp(repo)` に、タスクの API を書いてください。`repo` は [task-repo.ts](task-repo.ts) の `TaskRepo` です。第5部 第25章の API の決まり（problem+json・ETag・If-Match）を、型を付けて書く問題です。
 
