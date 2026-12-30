@@ -37,6 +37,21 @@
 | --- | --- | --- | --- |
 | `requestId()` | 関数 | `req.id` を決めて `X-Request-Id` を付けるミドルウェア `(req, res, next) => …` を返す | する |
 
+**関数の形**:
+
+| 呼び方 | 受け取るもの | 返すもの | うまくいかないとき |
+| --- | --- | --- | --- |
+| `requestId()` | なし | ミドルウェア `(req, res, next) => { … }`（**Promise ではない**） | 投げない |
+
+**使うもの（思い出す）**:
+
+| 名前 | どこで | 何をするか |
+| --- | --- | --- |
+| `req.get('x-request-id')`・`res.set(名前, 値)` | 本文3節（第23章） | リクエストのヘッダを読む（無ければ `undefined`）・レスポンスのヘッダを付ける |
+| `/^[A-Za-z0-9-]{1,64}$/.test(s)` | 第11章10節 | 英数字と `-` だけの 1〜64 文字か |
+| `crypto.randomUUID()` | 第17章 | ランダムな ID（`import crypto from 'node:crypto'`） |
+
+
 ログとエラーを、どのリクエストのものか結び付けるために、リクエストごとに ID を付けます。ミドルウェアを返す関数 `requestId()` を、[request-id.mjs](request-id.mjs) に作ってください（本文5.1節の「設定を受け取って、ミドルウェアを返す関数」の形）。
 
 - `req.id` に ID を入れ、レスポンスの `X-Request-Id` ヘッダでも返す
@@ -92,6 +107,15 @@ export function requestId() {
 | --- | --- | --- | --- |
 | `requireJson(req, res, next)` | 関数 | JSON でなければ 415 の JSON を返し、JSON なら `next()` を呼ぶ | する |
 
+**関数の形**:
+
+| 呼び方 | 受け取るもの | 返すもの | うまくいかないとき |
+| --- | --- | --- | --- |
+| `requireJson(req, res, next)` | ミドルウェアの引数 | 何も返さない（**Promise ではない**）。415 を返すか `next()` を呼ぶ | 投げない |
+
+**使うもの（思い出す）**: `req.method`、`req.is('application/json')`（第23章 5節。JSON なら真）、`res.status(415).json(…)`、`return` で後ろへ進まない。
+
+
 ボディを送るリクエストに、JSON であることを求めるミドルウェア `requireJson(req, res, next)` を、[require-json.mjs](require-json.mjs) に作ってください。
 
 - メソッドが `POST`・`PUT`・`PATCH` で、Content-Type が JSON でなければ、415 と `{ "error": "unsupported_media_type", "message": "…" }` を返す。後ろのハンドラは動かさない
@@ -140,6 +164,15 @@ export function requireJson(req, res, next) {
 | 名前 | 種類 | 何をするか | export |
 | --- | --- | --- | --- |
 | `createTasksRouter(tasks)` | 関数 | タスクのルートを登録した `express.Router()` を返す | する |
+
+**関数の形**:
+
+| 呼び方 | 受け取るもの | 返すもの | うまくいかないとき |
+| --- | --- | --- | --- |
+| `createTasksRouter(tasks)` | `{ id, title, done }` の配列 | `express.Router()`（**Promise ではない**） | 投げない |
+
+**使うもの（思い出す）**: `express.Router()` と `router.get('/', …)`（本文7節。`app.use('/api/tasks', router)` で付けると、中のパスは `/api/tasks` から後ろ）、`req.query.done`（無ければ `undefined`、2つなら配列）、`req.params.id`（**文字列**。数の `id` と比べるときは `String(t.id) === req.params.id`）。
+
 
 タスクの配列を受け取り、`express.Router()` を返す関数 `createTasksRouter(tasks)` を、[tasks-router.mjs](tasks-router.mjs) に作ってください。テストは `app.use('/api/tasks', createTasksRouter(tasks))` で付けて確かめます。
 
@@ -221,9 +254,27 @@ export function createTasksRouter(tasks) {
 
 「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
 
+**関数の形**:
+
+| 呼び方 | 受け取るもの | 返すもの | うまくいかないとき |
+| --- | --- | --- | --- |
+| `rateLimit(options)` | 窓の長さ（ミリ秒）、上限、客を見分ける関数、今の時刻（ミリ秒）を返す関数 | ミドルウェア `middleware`（**Promise ではない**）。`middleware.size()` で、覚えている客の数を返す | `limit`・`windowMs` が正の整数でなければ `TypeError` を投げる |
+| `middleware(req, res, next)` | ミドルウェアの引数 | 何も返さない | 投げない |
+| `prune(t)` | 今の時刻 | 何も返さない。前に消してから `windowMs` たっていなければ、何もしない | 投げない |
+
+**使うもの（思い出す）**:
+
+| 名前 | どこで | 何をするか |
+| --- | --- | --- |
+| `Map`（客 → `{ count, resetAt }`）、`for (const [k, v] of map)` と `map.delete(k)` | 第11章7.4節 | 客ごとに、数と、窓が終わる時刻を覚える。見ている途中で消してよい |
+| `Math.ceil`・`Math.max` | 第11章 | 切り上げ・大きい方 |
+| `res.set(名前, String(数))` | 第23章 | ヘッダを付ける（値は文字列にする） |
+| 関数にプロパティを足す `middleware.size = () => …` | 第11章 | 関数もオブジェクトなので、プロパティを持てる |
+
+
 ログインの画面やパスワードの再設定のように、何度も試されると困る場所には、回数の制限をかけます。[rate-limit.mjs](rate-limit.mjs) に `rateLimit({ windowMs, limit, key, now })` を作ってください。
 
-- **固定の窓**で数える: 客（`key(req)` の値。既定は `req.ip`）の最初のリクエストから `windowMs` ミリ秒の間に、`limit` 回まで通す。窓が終わったら数え直す
+- **固定の窓**で数える: 客（`String(key(req) ?? 'unknown')`。既定は `req.ip`）の最初のリクエストから `windowMs` ミリ秒の間に、`limit` 回まで通す。窓が終わったら（窓の終わりの時刻が今と同じか前なら）数え直す
 - すべての応答に `RateLimit-Limit`（上限）、`RateLimit-Remaining`（残り。0 より小さくしない）、`RateLimit-Reset`（窓が終わるまでの秒数。切り上げ）を付ける
 - 上限を超えたら、次のミドルウェアへ進まずに 429 と JSON `{ "error": "too_many_requests", … }`、`Retry-After`（秒、切り上げ）
 - `OPTIONS` は数えない（CORS のプリフライトは、ブラウザが自動で送るため）
@@ -299,10 +350,27 @@ middleware.size = () => hits.size;
 
 | 名前 | 種類 | 何をするか | export |
 | --- | --- | --- | --- |
-| `redact(originalUrl)` | 関数 | URL のクエリの秘密の値（`token` など）を `***` に置き換える。ログに秘密を残さないため | しない |
+| `redact(originalUrl)` | 関数 | URL のクエリの秘密の値（`token` など）を `[redacted]` に置き換える。ログに秘密を残さないため | しない |
 | `accessLog({ write, now = () => performance.now() })` | 関数 | 応答が終わったら `write(entry)` を1回だけ呼ぶミドルウェアを返す | する |
 
 「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
+
+**関数の形**:
+
+| 呼び方 | 受け取るもの | 返すもの | うまくいかないとき |
+| --- | --- | --- | --- |
+| `accessLog({ write, now })` | 1行を受け取る関数、今の時刻（ミリ秒）を返す関数 | ミドルウェア（**Promise ではない**） | 投げない |
+| `redact(originalUrl)` | `req.originalUrl` | 秘密の値を `[redacted]` にした URL（クエリが無ければそのまま。ある場合は `URLSearchParams` で読み直して書くので、ほかの値の `%xx` の形が変わってもよい） | 投げない |
+
+**使うもの（思い出す）**:
+
+| 名前 | どこで | 何をするか |
+| --- | --- | --- |
+| `res.once('close', …)`・`res.writableFinished`・`res.statusCode` | 第17章 6節 | 応答が終わった（か切れた）ときに1回・最後まで送れたか・ステータス |
+| `res.write`・`res.end` を包む | 第22章 4.4節の `writeHead` と同じ形 | `const { write: origWrite, end: origEnd } = res; res.write = function (chunk, encoding, cb) { 数える; return origWrite.call(this, chunk, encoding, cb); }`。`end` も同じ。`chunk` が無い・関数（コールバック）のときは数えない |
+| `Buffer.isBuffer(x)`・`x.byteLength`・`Buffer.byteLength(文字列)` | 第15章 | Buffer か・Buffer のバイト数・文字列の UTF-8 のバイト数 |
+| `new URLSearchParams(s)`・`keys()`・`set(名前, 値)` | 第20章 | クエリを読む・名前の一覧・値を置き換える |
+
 
 [access-log.mjs](access-log.mjs) の `accessLog({ write, now })` を、応答が終わったら1回だけ `write(entry)` を呼ぶミドルウェアにしてください。今のひな形は、リクエストが来た時点で書いているので、ステータスがいつも 200 です。
 
@@ -389,6 +457,29 @@ export function accessLog({ write, now = () => performance.now() }) {
 
 「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
 
+**関数の形**:
+
+| 呼び方 | 受け取るもの | 返すもの | うまくいかないとき |
+| --- | --- | --- | --- |
+| `createMiniExpress()` | なし | `app`（関数 `(req, res) => …`。**Promise ではない**）。`app.use`・`app.get` などを持つ | 投げない |
+| `app.use([prefix,] fn, …)` | 文字列の `prefix`（省略すると `'/'`。最後の `/` は取る）、関数を1つ以上 | `app` | 関数が無い・関数でないものがあれば `TypeError` |
+| `app.get(path, fn, …)` など | `/` で始まるパス、関数を1つ以上 | `app` | パスが `/` で始まらない、関数が無い・関数でないなら `TypeError` |
+| `compileRoute(path)` | `'/users/:id'` | `{ re: /^\/users\/([^\/]+)$/, names: ['id'] }`。ふつうの文字の `.` などは、正規表現の記号としてでなく、文字として扱う（`replace(/[.*+?^${}()\|[\]\\]/g, '\\$&')`） | 投げない |
+| `matchesPrefix(prefix, pathname)` | `prefix`、パス | `true`・`false`（`prefix` が `'/'` ならいつも `true`） | 投げない |
+| `call(fn, err, nextFn)` | 動かす関数、エラー（無ければ `undefined`）、次へ進む関数 | 何も返さない。`err` が無ければ `fn(req, res, nextFn)`、あれば `fn(err, req, res, nextFn)`。戻り値が Promise なら、失敗したら `nextFn(エラー)`（`undefined` で失敗したら `new Error('reject')`） | 投げない（`throw` も `nextFn(e)` にする） |
+| `once(fn)`・`next(err)`・`done(err)` | 上の表のとおり | 何も返さない | 投げない |
+
+**使うもの（思い出す）**:
+
+| 名前 | どこで | 何をするか |
+| --- | --- | --- |
+| `fn.length` | 本文2節 | 関数の引数の数。4つならエラーハンドラ |
+| `new RegExp(文字列)`・`re.exec(s)` | 第11章10節 | 文字列から正規表現を作る・あてはまれば `[全体, グループ1, …]`、だめなら `null` |
+| `decodeURIComponent` | 第18章 | `%xx` を戻す。壊れていれば `URIError`（このときは `status: 400` のエラーで `next(err)`） |
+| `Object.fromEntries([[k, v], …])` | 第11章 | 組の配列からオブジェクト |
+| 第18章 問題8 の `compose` | 第4部 | 番号で「次」を数える考え方。ここでは `next` は Promise を返さない |
+
+
 Express の中心は、「登録した順に並んだミドルウェアの列」と、「次へ進む `next`」です。[mini-express.mjs](mini-express.mjs) の `createMiniExpress()` に、それを作ってください。第18章の `compose`（Koa 風）とは違い、Express の `next` は Promise を返しません。
 
 - `app` は `(req, res)` を受け取る関数で、`http.createServer(app)` に渡せる
@@ -399,7 +490,7 @@ Express の中心は、「登録した順に並んだミドルウェアの列」
 - `next(err)`（または、ハンドラの中の `throw`、async 関数の reject）の後は、**引数が4つの関数だけ**を順に動かす。エラーが無いときは、引数が4つの関数を飛ばす。エラーハンドラが `next()`（引数なし）を呼べば、ふつうの流れに戻る。ルートのハンドラはエラーを受け取らない
 - `next('route')` は、そのルートの残りのハンドラを飛ばして、次の層へ
 - 同じ `next` を2回呼んでも、次の層は1回しか動かない
-- 最後まで誰も応答しなければ 404 で `Cannot GET /パス`（クエリなし）。誰もエラーを受け止めなければ、`err.status` が 400〜599 ならそのステータス、それ以外は 500 で、本文は `Internal Server Error`（例外の文は見せない）。もう途中まで送っていたら `res.destroy()`
+- 応答の本文は `text/plain; charset=utf-8`。最後まで誰も応答せず、まだヘッダを送っていなければ 404 で `Cannot GET /パス`（クエリなし）。誰もエラーを受け止めなければ、`err.status` が 400〜599 ならそのステータス、それ以外は 500 で、本文は `Internal Server Error`（例外の文は見せない）。もう途中まで送っていたら `res.destroy()`
 
 | 段階 | 作るもの | 確かめるコマンド | 書く前の失敗 |
 | --- | --- | --- | --- |

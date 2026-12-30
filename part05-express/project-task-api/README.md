@@ -72,6 +72,28 @@ $ npm test                                                  # 書く前は 25 �
 | ④ | `router.patch('/:id', …)` | `parseId` → ③ → `UpdateBody.parse` → `service.update(id, body, { expectedVersion })` → `ETag` を付けて返す | 3.7節の段階4のヒント2の2 |
 | ⑤ | `router.delete('/:id', …)` | `parseId` → ③ → `service.remove(id, { expectedVersion })` → 204 | 同上 |
 
+**関数の形**（書く所で使うものと、書くものの形）:
+
+| 呼び方 | 受け取るもの | 返すもの | うまくいかないとき |
+| --- | --- | --- | --- |
+| ③ `await expectedVersion(req, id)` | `req`、数の id | **Promise**（`await` すると、今のタスクの `version` の数） | 失敗する（reject）: 無いタスクは `NotFoundError`（`service.get` が投げる → 404）、`If-Match` が無ければ `HttpProblem(428)`、違えば `HttpProblem(412, { headers: { ETag: 今の ETag } })` |
+| ①②④⑤ のハンドラ | `req`、`res` | **Promise**（`async` 関数。Express 5 は失敗を `problemHandler` に渡す） | 投げたもの（`HttpProblem`・`ZodError`・サービスのエラー）は、そのまま投げてよい |
+
+**使うもの（思い出す）**:
+
+| 名前 | どこで | 何をするか |
+| --- | --- | --- |
+| `parseId(req)` | 同じファイル | `req.params.id` を数にする。形が違えば `HttpProblem(404)` を投げる（Promise ではない） |
+| `CreateBody.parse(req.body)`・`UpdateBody.parse(req.body)` | 同じファイル（第25章） | 形を確かめた値を返す。違えば `ZodError` を投げ、`problemHandler` が 422 にする |
+| `etagOf(task)` | 同じファイル | `'"3"'` の形の ETag の文字列 |
+| `await service.create(body)`・`service.get(id)`・`service.update(id, body, { expectedVersion })`・`service.remove(id, { expectedVersion })` | `src/services/tasks.mjs`（第26章） | どれも **Promise**。作った・見つけた・変えた後のタスク（`remove` は `undefined`）。無いタスクは `NotFoundError`、決まりの違反は `ValidationError`・`ConflictError`、version が違えば `PreconditionFailedError` で失敗する |
+| `evaluatePreconditions({ method, ifMatch, ifNoneMatch, etag, exists: true, requireIfMatch })` | `src/lib/preconditions.mjs`（第25章 練習問題8） | `'proceed'`・`304`・`412`・`428` のどれかを返す（Promise ではない）。`ifMatch`・`ifNoneMatch` には `req.get('if-match')`・`req.get('if-none-match')`（無ければ `undefined`）をそのまま渡す。③は `requireIfMatch: true`、②は付けない |
+| `new HttpProblem(status, { detail, headers })` | `src/middleware/problem.mjs`（第25章） | 投げると、problem+json の応答になる。`detail` の文は自由 |
+| `` res.status(201).location(`${req.baseUrl}/${task.id}`).set('ETag', …).json(task) `` | 第23章 | `req.baseUrl` は `/api/tasks`。つなげて書ける |
+| `res.status(304).end()`・`res.sendStatus(204)` | 第23章 | 本文なしで返す |
+
+②の順番: タスクを読む（無ければ 404）→ `ETag` と `Cache-Control: no-cache` を先に付ける → `evaluatePreconditions` が `304` なら `res.status(304).end()`、`412` なら `HttpProblem(412)` を投げる → それ以外は `res.json(task)`。③は `service.get(id)` で今のタスクを読んでから比べます（無いタスクは、`If-Match` より先に 404）。
+
 段階ごとに確かめます（3.7節の表の段階2と段階4）。
 
 ```sh
