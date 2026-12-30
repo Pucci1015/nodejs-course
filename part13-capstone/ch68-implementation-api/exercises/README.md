@@ -25,6 +25,20 @@
 - 問題8のテストは、`~/dev/room-booking` の compose の PostgreSQL（127.0.0.1:5434）を使います。テストごとに新しいスキーマを作り、終わったら消します（[pg-test.ts](pg-test.ts)）。
 - [typecheck.ts](typecheck.ts) と [pg-test.ts](pg-test.ts) は、テストの部品です。どのテストも最後に、書いたファイルに `tsc` のエラーが無いことを確かめます。
 
+**[domain/](domain/) の関数**（どれも **Promise ではありません**。日付は日本の日付の文字列 `'YYYY-MM-DD'`、時刻は `Date`）:
+
+| 名前                                      | ファイル           | 何を返すか                                                                                                                                                                           |
+| ----------------------------------------- | ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `isDateString(s)`                         | `time.ts`          | `'YYYY-MM-DD'` の形で、本当にある日付なら `true`（`'2026-02-30'` は `false`）                                                                                                        |
+| `tokyoParts(at)`                          | `time.ts`          | その瞬間の、日本での `{ date: 'YYYY-MM-DD', minutes: 0 時からの分 }`                                                                                                                 |
+| `tokyoDateTime(date, minutes)`            | `time.ts`          | 日本での「`date` の 0 時から `minutes` 分」の瞬間（`Date`）                                                                                                                          |
+| `addDays(date, n)`                        | `time.ts`          | `n` 日後（負なら前）の `'YYYY-MM-DD'`                                                                                                                                                |
+| `dayRange(date)`                          | `time.ts`          | 日本での、その日の 0 時から翌日の 0 時まで `{ from, to }`（`to` は含まない）                                                                                                         |
+| `hhmm(minutes)`                           | `time.ts`          | 分を `'HH:MM'` に（`480` → `'08:00'`）                                                                                                                                               |
+| `RULES`                                   | `booking-rules.ts` | 決まりの数: `slotMinutes` 30・`openMinutes` 480（8:00）・`closeMinutes` 1260（21:00）・`minMinutes` 30・`maxMinutes` 180・`maxDaysAhead` 60・`maxUpcomingPerUser` 10・`titleMax` 100 |
+| `checkBookingTime(startsAt, endsAt, now)` | `booking-rules.ts` | 時刻の決まり（30 分の区切り・長さ・8:00〜21:00・過去でない・60 日先まで）に外れる理由 `{ field, message }` の配列（合えば `[]`）                                                     |
+| `canCancel(booking, actor, now)`          | `booking-rules.ts` | `'ok'`・`'forbidden'`（本人でも管理者でもない）・`'canceled'`・`'started'` のどれか（この順に確かめる）                                                                              |
+
 ---
 
 ## 基本
@@ -214,6 +228,19 @@ const issues = r.error.issues.flatMap((i): ParameterIssue[] =>
 
 「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
 
+**関数の形**: `createMemoryBookingRepo(rooms)` はオブジェクトを返します（Promise ではない）。6つのメソッドは、本物（PostgreSQL）と同じく、**どれも Promise** を返します（`async get(id) { … }` のように書く）。
+
+| メソッド                                              | `await` すると                                                                            |
+| ----------------------------------------------------- | ----------------------------------------------------------------------------------------- |
+| `get(id)`                                             | 予約の写し（取り消したものも）か、無ければ `null`                                         |
+| `listBetween(from, to)`                               | `[from, to)` と重なる、取り消していない予約の写しの配列（始まりの順、同じなら会議室の順） |
+| `listUpcomingOf(userId, now)`                         | その人の、取り消していない、`endsAt` が `now` より後の予約の写しの配列（始まりの順）      |
+| `countUpcomingOf(userId, now)`                        | 同じものの数                                                                              |
+| `insert({ roomId, userId, title, startsAt, endsAt })` | 振った id（数）。重なれば `ConflictError` で失敗（reject）                                |
+| `cancel(id, by)`                                      | 取り消せたら `true`、無い・もう取り消してあれば `false`（`canceledAt` に今の時刻）        |
+
+`roomName` は、引数の `rooms`（会議室の id → 名前）から `rooms.get(roomId) ?? ''` で入れます。2つの範囲 `[a, b)` と `[c, d)` が重なるのは `a < d && c < b` のときです。
+
 [memory-bookings.ts](memory-bookings.ts) に、本文の `createPgBookingRepo` と同じ形（同じ関数・同じ動き）のものを、配列で書いてください（本文 4.2節）。サービスの単体テストで、PostgreSQL の代わりに使えます（第11部 第57章の偽物のリポジトリ）。
 
 - `insert` の id は 1 から順。同じ会議室の、取り消していない予約と `[始まり, 終わり)` が重なれば `ConflictError`（接するだけならよい）
@@ -317,6 +344,19 @@ export function requireRole(...roles: Role[]): RequestHandler {
 | `src/routes/bookings.ts`          | `PATCH /api/bookings/:id`                                           | ルート         | `createBookingsRouter` の中に `router.patch('/:id', …)` で足す。`IdParam` と `UpdateBookingBody` で確かめて `rename` を呼ぶ | —                                |
 
 「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
+
+**使うもの（思い出す）**（どれも `~/dev/room-booking` にもうあります。本文の `cancel` が見本です）:
+
+| 名前                                               | ファイル                          | 何をするか                                                                        |
+| -------------------------------------------------- | --------------------------------- | --------------------------------------------------------------------------------- |
+| `NotFoundError`・`ForbiddenError`・`ConflictError` | `src/errors.ts`                   | サービスが投げると、ルートの外のエラーの処理が 404・403・409 にする               |
+| `await bookings.get(id)`                           | `src/repositories/pg-bookings.ts` | **Promise**（予約か `null`）                                                      |
+| `toBooking(record, actor)`                         | `src/services/bookings.ts`        | API の形の予約にする（Promise ではない）                                          |
+| `now()`                                            | `src/services/bookings.ts` の引数 | 今の時刻（`Date`）                                                                |
+| `await db.query(SQL, [値])` の `rowCount`          | 第6部 第32章                      | 変えた行の数。`UPDATE … WHERE id = $1 AND canceled_at IS NULL` で、0 なら `false` |
+| `z.strictObject({ title: Title })`                 | 第7部 第38章                      | 知らない項目があれば失敗する（`{}` も、`title` が無いので失敗）                   |
+
+`rename` で確かめる順番: 無い（404）→ 本人でない（403。管理者も）→ 取り消した・始まった（409）→ `updateTitle` が `false`（409）→ 変えた予約を返す。
 
 「会議の名前を間違えたので直したい」という声が出たとします。`~/dev/room-booking` に、予約の題名を変える `PATCH /api/bookings/:id` を足してください。仕様は、テスト [app-tests/edit-title.test.ts](app-tests/edit-title.test.ts) に書いてあります。
 
