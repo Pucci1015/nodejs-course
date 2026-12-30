@@ -970,7 +970,7 @@ export function createPgTaskRepo(db) {
 
 | 変わった所 | SQLite 版 | PostgreSQL 版 |
 | --- | --- | --- |
-| 値の印 | `?` | `$1`・`$2`…。`keys.map((_, i) => \`$${i + 1}\`)` で番号を付ける |
+| 値の印 | `?` | `$1`・`$2`…。`` keys.map((_, i) => `$${i + 1}`) `` で番号を付ける |
 | 呼び方 | `stmt.get(…)`（同期） | `await db.query(…)` |
 | 結果 | `get()` の行、`run()` の `changes` | `rows[0]`、`rowCount` |
 | 日時 | 文字列で入れて、文字列で出る | `timestamptz` は Date で出るので、`toISOString()` で文字列に |

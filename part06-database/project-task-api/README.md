@@ -71,6 +71,20 @@ $ npm test                                                    # 書く前は 30 
 | ④ | `update(id, fields, { expectedVersion } = {})` | `fields` の列だけを変える。`expectedVersion` があれば `AND version = $n` を付け、版が違えば何も変えない | 変えたタスク。変えられなければ `null`。エラーは `rethrow(err)` に渡す | 3.7節 段階1の表とヒント3の骨組み、3.3節 |
 | ⑤ | `remove(id, { expectedVersion } = {})` | ④と同じく、版が同じときだけ消す | 消せたら `true`（`result.rowCount > 0`） | 3.7節 段階1の表 |
 
+**関数の形**: 5つとも `async` のメソッドで、**Promise** を返します（`await` すると、上の表の「戻り値」）。①②③⑤は失敗しません（SQL が正しければ）。④だけは、題名がぶつかると Promise が失敗します（reject。`rethrow(err)` が `ConflictError` にして投げる）。
+
+**使うもの（思い出す）**:
+
+| 名前 | どこで | 何をするか |
+| --- | --- | --- |
+| `const { rows, rowCount } = await db.query(SQL, [値…])` | 第32章 4節 | `$1`・`$2` に順に値を入れる。`rows` は行の配列、`rowCount` は返った・変わった行の数 |
+| `toTask(rows[0])` | 同じファイル | 行をタスクにする。`rows[0]` が `undefined`（行が無い）なら `null` を返す |
+| `id IS DISTINCT FROM $2` | （新しい書き方） | `$2` が `null` でも正しく比べる `<>`。`id <> NULL` はいつも真にならないので、`exceptId` が `null` のときに1行も合わなくなる |
+| `count(*)::int AS n` と `rows[0].n` | 第32章 問題1 | 数を number で |
+| `column(k)` | 同じファイル | `dueDate` → `due_date`。知らない名前なら投げる |
+| `try { … } catch (err) { rethrow(err); }` | 同じファイル | 23505（同じ題名）を `ConflictError` にし、ほかはそのまま投げ直す |
+| `DELETE FROM tasks WHERE id = $1 AND version = $2` | 第30章 問題7 | ⑤も④と同じく、`expectedVersion` が `undefined` なら `AND version` を付けない |
+
 ①②③を先に書きます（タスクを作るときに、サービスが②で同じ題名を探すため）。書いたら確かめます。
 
 ```sh
