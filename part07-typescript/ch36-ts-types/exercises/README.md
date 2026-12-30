@@ -482,6 +482,27 @@ export function parseNewTask(input: { title?: string; dueDate?: string }): Resul
 | `type Emitter` | 型 | `on`・`off`・`emit` などのメソッドを持つエミッタの型 | する |
 | `createEmitter<Events>(): Emitter<Events>` | 関数 | エミッタを作って返す | する |
 
+**関数の形**（どれも **Promise ではない**。投げない）: 4つのメソッドは、イベントの名前 `name` を `K extends keyof Events`（`Events` のキーのどれか）にし、渡す値の型を `Events[K]` にします。
+
+| メソッド | 型 |
+| --- | --- |
+| `on` | `on<K extends keyof Events>(name: K, listener: Listener<Events[K]>): () => void` |
+| `once` | `on` と同じ形 |
+| `emit` | `emit<K extends keyof Events>(name: K, payload: Events[K]): number` |
+| `listenerCount` | `listenerCount(name: keyof Events): number` |
+
+`Listener<P>` は `(payload: P) => void` です。
+
+**使うもの（思い出す）**:
+
+| 名前 | どこで | 何をするか |
+| --- | --- | --- |
+| `keyof Events`・`Events[K]` | 本文4.1節 | キーの名前のユニオン・そのキーの値の型 |
+| `{ [K in keyof Events]?: { listener: Listener<Events[K]> }[] }` | 本文5.2節（マップ型） | 名前ごとの登録の一覧を入れておくオブジェクトの型。登録は `{ listener }` のオブジェクトに包むと、同じ関数を2回 `on` しても別々に外せる |
+| `registry[name] = [...list, entry]`・`.filter((e) => e !== entry)` | 第11章 | 足すとき・外すときに新しい配列を作る。`emit` は始めたときの配列を回すので、途中で変えられても困らない |
+| `const off = on(name, (payload) => { off(); listener(payload); })` | 第11章 3節 | `once` は `on` を使って書ける（そのため、模範解答は `on` を `createEmitter` の中の関数にしてから、返すオブジェクトに入れている） |
+
+
 第3部 第13章の `EventEmitter` は、イベントの名前も渡す値も、型が決まっていませんでした。[emitter.ts](emitter.ts) に、**イベントの名前と、渡す値の型を結び付けた**エミッタを書いてください。
 
 ```ts

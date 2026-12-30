@@ -131,6 +131,21 @@ export type NewTask = z.output<typeof NewTask>;
 
 「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
 
+**関数の形**: どちらも **Promise ではない**。`loadConfig` は、だめなら `new ConfigError(名前の配列)`（ひな形のクラス）を投げます。同じ名前は1回だけ入れます。
+
+**使うもの（思い出す）**:
+
+| 名前 | どこで | 何をするか |
+| --- | --- | --- |
+| `z.preprocess(blank, スキーマ)` | 本文6節 | 確かめる前に `blank` で値を変える（`''` → `undefined`） |
+| `z.string().regex(/^[0-9]{1,5}$/).transform(Number).pipe(z.number().min(1).max(65535)).default(9480)` | 本文6節・問題1 | 数字だけ → 数 → 範囲。無ければ 9480（`z.coerce` は `' 1'` も通すので使わない） |
+| `z.enum([…]).default('info')`・`z.string().optional()` | 本文2節 | どれか・無くてもよい |
+| `.refine((env) => env.NODE_ENV !== 'production' \|\| env.DATABASE_URL !== undefined, { path: ['DATABASE_URL'], error: '…' })` | 本文6節 | 2つの項目を見る決まり。`path` に書いた名前が `issue.path` になる。ほかの項目が全部通ったときだけ動く |
+| `.transform((env) => ({ port: env.PORT, … }))` | 本文2節 | 環境変数の名前を、設定の項目の名前にする。`z.infer<typeof Env>` は変えた後の形 |
+| `const r = Env.safeParse(env)`・`r.error.issues.map((i) => i.path.join('.'))` | 本文3節 | 投げずに確かめる・間違った場所の名前 |
+| `[...new Set(names)]` | 第11章 7.4節 | 同じ名前を1つに |
+
+
 [config.ts](config.ts) の `loadConfig(env)` を、Zod で書いてください（本文6節）。読む環境変数は、第37章の練習問題2と同じです（ポートの決まりの値だけ `9480` に変えました）。
 
 | 環境変数 | 設定の項目 | 無いとき | 正しい値 |
@@ -294,6 +309,18 @@ $ node predict.ts
 | `toProblem(error: z.ZodError, status: 400 \| 422): Problem` | 関数 | `ZodError` から、`errors[].pointer` を持つ problem+json の本文を作る | する |
 | `parseOrProblem<S extends z.ZodType>(schema: S, value: unknown, status: 400 \| 422 = 422): Result<z.output<S>, Problem>` | 関数 | スキーマで確かめ、通れば確かめた後の値、だめなら `Problem` の Result を返す（型は自分で書く） | する |
 
+**関数の形**: 3つとも **Promise ではない**（投げない）。
+
+**使うもの（思い出す）**:
+
+| 名前 | どこで | 何をするか |
+| --- | --- | --- |
+| `String(key).replaceAll('~', '~0').replaceAll('/', '~1')` | 第11章 | `path` の中には数（配列の番号）もあるので、`String` で文字にしてから変える |
+| `error.issues` と `issue.code`・`issue.path`・`issue.message` | 本文4節 | 1つずつの間違い |
+| `issue.code === 'unrecognized_keys'` と `issue.keys` | 第5部 第25章 問題6 | 知らない項目の間違いは、1つの issue に名前の配列 `keys` が入り、`path` はそのオブジェクトの場所。項目ごとに `[...issue.path, key]` で場所を作る |
+| `schema.safeParse(value)` と `result.data`・`result.error` | 本文3節 | 投げずに確かめる。`data` の型は `z.output<S>` |
+
+
 [problem.ts](problem.ts) に、3つの関数を書いてください（本文4節）。型は書いてあります（`parseOrProblem` だけは、引数と戻り値の型も自分で書きます）。
 
 | 関数 | 仕様 |
@@ -351,15 +378,31 @@ export function parseOrProblem<S extends z.ZodType>(schema: S, value: unknown, s
 
 **目的**: スキーマとハンドラを受け取り、確かめてからハンドラを呼ぶ Express のハンドラを作ります。ハンドラの中では、確かめた後の型が付いた値だけを使えます。
 
-**作るもの**: [route.ts](route.ts) に、次の3個を書きます。
+**作るもの**: [route.ts](route.ts) に、次の4個を書きます。
 
 | 名前 | 種類 | 何をするか | export |
 | --- | --- | --- | --- |
 | `type Schemas` | 型 | 確かめるもの（`params`・`query`・`body`。どれも省略できる）の型 | する |
+| `type Out<S, K extends keyof Schemas>` | 型 | `S` に `K`（`'params'` など）のスキーマがあれば、その出力の型、無ければ `undefined`。`Input<S>` の中で使う | しない |
 | `toErrors(error: z.ZodError): FieldError[]` | 関数 | `ZodError` を、`{ pointer, detail }` の配列にする | しない |
 | `route<S extends Schemas>(schemas: S, handler: (input: Input<S>, req: Request) => Promise<Reply>): RequestHandler` | 関数 | 確かめてから `handler` を呼び、その戻り値（`Reply`）で応答する Express のハンドラを返す | する |
 
 「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
+
+**関数の形**: `route(schemas, handler)` は Express のハンドラ `async (req, res) => …` を返します（`route` 自体は **Promise ではない**）。`handler` は **Promise**（`Promise<Reply>`）を返す関数なので、`await handler(input, req)` で `Reply` を受け取ります。`handler` が失敗したら、何もしなくても Express 5 がエラーのミドルウェアに渡します。
+
+**使うもの（思い出す）**:
+
+| 名前 | どこで | 何をするか |
+| --- | --- | --- |
+| `S extends { params: infer T extends z.ZodType } ? z.output<T> : undefined` | 本文5節（条件型と `infer`） | `S` に `params` があれば、そのスキーマの出力の型。`params`・`query`・`body` の3つで同じ形なので、模範解答は `type Out<S, K extends keyof Schemas>` という補助の型を1つ作って使い回している（`Out<S, 'params'>`） |
+| `schema.safeParse(req.params)`・`req.query`・`req.body` | 本文3節 | スキーマがあるものだけ、params → query → body の順に確かめる |
+| `` issue.path.map((p) => `/${String(p)}`).join('') `` | 問題5 | `pointer`（この問題では `~` の置き換えは要らない） |
+| `res.status(…).type('application/problem+json').json({ type: 'about:blank', title, status, detail, errors })` | 第5部 第25章 | `detail` の文は自由（模範解答は 404 で `見つかりません`、ほかで `入力が正しくありません`） |
+| `res.set(reply.headers)`・`res.end()`・`res.json(body)` | 第5部 第23章 | 応答 |
+
+確かめた値を `Input<S>` の形に入れるところは、TypeScript が型を追いきれないので、模範解答は `as Input<S>` を1か所だけ使っています。
+
 
 本文4節の `parse` は、ハンドラの中で1つずつ呼ぶ必要がありました。[route.ts](route.ts) に、スキーマとハンドラを受け取って、**確かめてからハンドラを呼ぶ** Express のハンドラを作る関数 `route` を書いてください。
 
@@ -434,7 +477,7 @@ export function route<S extends Schemas>(schemas: S, handler: (input: Input<S>, 
 
 **目的**: API の応答を Zod で確かめるクライアントを作ります。外の API から来るものも、型を信じずに確かめます。
 
-**作るもの**: [client.ts](client.ts) に、次の4個を書きます。
+**作るもの**: [client.ts](client.ts) に、次の5個を書きます。
 
 | 名前 | 種類 | 何をするか | export |
 | --- | --- | --- | --- |
@@ -442,8 +485,25 @@ export function route<S extends Schemas>(schemas: S, handler: (input: Input<S>, 
 | `createTaskClient(baseUrl: string, fetchFn: typeof fetch = fetch)` | 関数 | タスクの API を呼ぶメソッドを持つオブジェクトを返す（失敗は種類つきの `UpstreamError`） | する |
 | `send(path: string, init?: RequestInit): Promise<Response>` | 関数 | 送って応答を受け取る。つながらなければ `'network'` の `UpstreamError` | しない（関数の中に書く） |
 | `fail(res: Response): never` | 関数 | 思っていないステータスのときに、`'status'` の `UpstreamError` を投げる | しない（関数の中に書く） |
+| `read<S extends z.ZodType>(res: Response, schema: S): Promise<z.output<S>>` | 関数 | 応答の JSON を読んで `schema` で確かめる。読めない・形が違えば `'shape'` の `UpstreamError` | しない（関数の中に書く） |
 
 「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
+
+**関数の形**: `createTaskClient(…)` はオブジェクトを返します（Promise ではない）。3つのメソッドはどれも **Promise** を返し、うまくいかないときは Promise が失敗します（reject。`UpstreamError`）。`send` も **Promise**（`Response`）で、つながらなければ失敗します。`fail` は投げるだけの関数です（戻り値の型 `never`）。
+
+**使うもの（思い出す）**:
+
+| 名前 | どこで | 何をするか |
+| --- | --- | --- |
+| `z.number().int().positive()`・`z.iso.date().nullable()`・`z.iso.datetime()` | 本文2節 | 1 以上の整数・日付か `null`・ISO 8601 の日時（`'2026-11-11T09:00:00.000Z'` の形） |
+| `await fetchFn(url, init)` を `try`/`catch` で包む | 本文5節 | つながらないと投げる。`throw new UpstreamError('network', null, '…', { cause: err })` |
+| `res.status`・`res.ok` | 本文5節 | 状態コード・200〜299 か |
+| `await res.json()` を `try`/`catch` で包む | 本文5節 | JSON として読めなければ投げる → `'shape'` |
+| `schema.safeParse(body)` | 本文3節 | 形が違えば `'shape'`（`cause` に `result.error`） |
+| `z.array(Task)` | 本文2節 | タスクの配列のスキーマ |
+
+模範解答は、「JSON を読んで、スキーマで確かめる」を `read(res, schema)` という補助の関数（`async`。上の表に足しました）にまとめて、3つのメソッドで使っています。メッセージの文は自由です。
+
 
 [client.ts](client.ts) に、タスクの API を呼ぶクライアントを書いてください（本文5節）。
 
