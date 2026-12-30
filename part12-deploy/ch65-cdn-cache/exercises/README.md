@@ -494,6 +494,11 @@ export function createSpaApp(distDir: string): express.Express {
 
 「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
 
+**関数の形**: `get(key, load)` は **Promise**（`await` すると値）、`load()` も **Promise**（`await` すると `{ value, ttlMs, swrMs?, tags? }`）。`purgeKey`・`purgeTag`・`stats` は Promise ではありません。
+
+覚えておく形の例: `Map<key, { value, storedAt, ttlMs, swrMs, tags }>`（覚えたもの）、`Map<key, Promise<T>>`（読み込み中。終わったら `finally` で消す）、`Map<key, 世代の数>`（消すたびに 1 増やす。読み込みを始めたときの世代と、終わったときの世代が違えば覚えない）。「後ろで `load`」は、`startLoad(…)` を `await` せずに呼び、`.catch(() => {})` で失敗を捨てます。
+
+
 [tag-cache.ts](tag-cache.ts) に、`createTagCache<T>({ now })` を書いてください。CDN が本文 3・7節でしていたことを、アプリの中のメモリでします（データベースへの重い問い合わせの結果を覚える、など）。
 
 `get(key, load)` は、`key` の値を返します。`load()` は `{ value, ttlMs, swrMs?, tags? }` を返す関数です。

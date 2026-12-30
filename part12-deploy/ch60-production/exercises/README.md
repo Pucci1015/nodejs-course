@@ -255,6 +255,18 @@ export function clientIp({ remoteAddress, forwardedFor, trustedHops }: ClientIpI
 
 「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
 
+**関数の形**: `checks` は「名前 → 確かめる関数」のオブジェクトで、関数は **Promise** を返します（成功で解決、失敗なら reject。例: `{ db: () => pool.query('SELECT 1'), redis: () => redis.ping() }`）。`withTimeout(promise, ms)` も **Promise** を返します。`/readyz` のルートは `async (req, res) => { … }` にします。
+
+**使うもの（思い出す）**:
+
+| 名前 | どこで | 何をするか |
+| --- | --- | --- |
+| `Promise.race([promise, 時間切れで reject する Promise])` | 第3部 第12章 | 先に終わったほうになる。時間切れの側は `new Promise((_resolve, reject) => setTimeout(() => reject(new Error('…')), ms).unref())`（`unref` でプロセスを止めない。第3部 第13章） |
+| `await Promise.allSettled(配列)` | 第3部 第12章 | 全部が終わるまで待ち、`{ status: 'fulfilled' }` か `{ status: 'rejected' }` の配列（**同時に**動かす） |
+| `Object.keys(checks)` | 第11章 | 名前の配列（結果の `checks` を同じ名前で作る） |
+| `router.use((req, res, next) => { res.set('Cache-Control', 'no-store'); next(); })` | 第5部 第24章 | どちらの応答にもヘッダを付ける |
+
+
 [health.ts](health.ts) に、`createHealthRouter({ checks, timeoutMs, isStopping })` を書いてください。Express の `Router` を返します。本文 8.1節の `health.ts` を、確かめるものを複数にできるようにしたものです。
 
 | 頼み | 応答 |

@@ -257,6 +257,20 @@ export function nextDailyRun(now: Date, at: DailyAt): Date {
 | --- | --- | --- | --- |
 | `createPgJobs(pool: pg.Pool, schema: string): PgJobs` | 関数 | `setup`・`enqueue`・`claimNext`・`complete`・`fail`・`listDead` を持つオブジェクトを返す（`schema` の名前が正しくなければ投げる） | する |
 
+**関数の形**: `createPgJobs(pool, schema)` はオブジェクトを返します（Promise ではない。`schema` が正しくなければ、ここで投げる）。6つのメソッドは、どれも SQL を送るので **Promise** です（`async setup() { … }` のように書く）。
+
+| メソッド | `await` すると |
+| --- | --- |
+| `setup()` | `undefined` |
+| `enqueue(kind, payload, { maxAttempts })` | 仕事の `id`（文字列） |
+| `claimNext(lockSeconds)` | `{ id, kind, payload, attempts }` か、無ければ `undefined` |
+| `complete(id)` | `undefined` |
+| `fail(job, error, delayMs)` | `'retry'` か `'dead'` |
+| `listDead()` | `{ id, kind, attempts, lastError }` の配列 |
+
+SQL は `await pool.query(SQL, [値])` の `rows`（第6部 第32章）。`claimNext` は1つの文（`UPDATE … WHERE id = (SELECT … FOR UPDATE SKIP LOCKED LIMIT 1) RETURNING …`）なので、トランザクションは要りません（本文3.1節）。
+
+
 [pg-jobs.ts](pg-jobs.ts) に、`createPgJobs(pool, schema)` を書いてください。本文 3.1節の `pg-queue.ts` を、`schema` の中の `jobs` の表を使うように変え、失敗の扱いを足します（コピーしてから直すと楽です）。
 
 - `schema` が `/^[a-z_][a-z0-9_]*$/` に合わなければ、`schema` を含む文で例外（表の名前はプレースホルダにできないので、決まった形だけを SQL に埋め込む。第6部 第31章）
@@ -445,6 +459,9 @@ export async function runWorker<J>(deps: WorkerDeps<J>): Promise<WorkerStats> {
 | 名前 | 種類 | 何をするか | export |
 | --- | --- | --- | --- |
 | `sendDailyDigests(pool: pg.Pool, schema: string, mailer: Mailer, day: string): Promise<DigestResult>` | 関数 | 送った数・飛ばした数などの `DigestResult` を返す（`schema` の名前が正しくなければ投げる） | する |
+
+**関数の形**: `sendDailyDigests(…)` は **Promise**（`await` すると `{ sent, skipped, failed }`）。`mailer.send(mail)` も **Promise** で、送れなければ失敗します（reject）。1人ずつ `try { await mailer.send(…) } catch { … }` で受け、失敗した人の `digest_log` の行を消して、次の人へ進みます。
+
 
 [daily-digest.ts](daily-digest.ts) に、`sendDailyDigests(pool, schema, mailer, day)` を書いてください。成果物の毎朝のお知らせの中心です。表（`users`・`tasks`・`digest_log`）はテストが作ります。
 

@@ -76,6 +76,20 @@ $ node --test --test-name-pattern='^54\.' test/http/deploy.test.ts             #
 
 ①〜③は、1つのテストが「置く → 取り出す → 消す」を続けて確かめるので、3つとも書いてから動かします。
 
+**使うものの形**（ルートの関数は `async (req, res) => { … }`。断るときは `throw new HttpProblem(状態, { detail })` で投げる）:
+
+| 呼び方 | 返すもの |
+| --- | --- |
+| `await ownedTaskId(req)` | **Promise**（タスクの id）。ほかの人のタスクなら 404 で失敗する |
+| `fileNameOf(req)`・`attachmentId(req)`・`view(a)` | Promise ではない（名前・添付の id・応答の形 `{ …, url }`） |
+| `sniffFile(buffer)` | `{ type, ext }` か `undefined`（Promise ではない） |
+| `objectKey({ userId, fileName, id, now })` | キーの文字列（Promise ではない。`fileName` は `` `x${kind.ext}` `` のように、中身から決めた拡張子だけを使う） |
+| `const repo = attachmentsFor(req)` | その人の添付のリポジトリ。`await repo.count(taskId)`（数）・`await repo.insert({ id, taskId, objectKey, fileName, contentType, size })`（入れた添付）・`await repo.get(taskId, id)`（添付か `null`）・`await repo.remove(taskId, id)`（消した行のキーか `null`）。どれも **Promise** |
+| `await blobs.put(key, body, type)`・`await blobs.delete(key)`・`await blobs.signedGetUrl(key, { expiresIn, contentDisposition })` | どれも **Promise**（`signedGetUrl` は URL の文字列） |
+| `checks`（④） | 「名前 → `(signal) => Promise`」のオブジェクト。`await check(AbortSignal.timeout(2000))` が失敗か時間切れなら `fail` |
+
+①で `repo.insert` が失敗したら、`await blobs.delete(key).catch(…)` で置いたものを消してから、同じエラーを投げ直します。
+
 ヒント1（使うもの）: 同じファイルにある `ownedTaskId(req)`（ほかの人のタスクなら 404 を投げて、タスクの id を返す）・`fileNameOf(req)`・`attachmentId(req)`・`view(a)`・`HttpProblem(status, { detail })`、引数の `attachmentsFor(req)`（`count`・`insert`・`get`・`remove`）・`blobs`（`put`・`signedGetUrl`・`delete`）・`newId`・`now`・`logger`（第63章 5〜7節）。④は `AbortSignal.timeout`（第3部 第12章）と `Promise.all`、`Object.fromEntries`。
 
 ヒント2（手順）: ①は「タスクを確かめる → 名前 → ボディが空か → 種類 → 数 → キー → 置く → 行を入れる（`try`/`catch` で失敗したら消して投げ直す）→ 201」の順です。`Location` は `view(saved).url` の最後の `/content` を外したもの。④は、`checks` の `[名前, 関数]` ごとに `try` で `await check(AbortSignal.timeout(2000))` を呼び、`[名前, 'ok']` か `[名前, 'fail']` を返す配列を作ってから、`every` で全部 ok かを調べます。

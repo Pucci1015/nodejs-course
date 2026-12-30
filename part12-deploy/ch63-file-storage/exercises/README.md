@@ -223,6 +223,11 @@ const KINDS: { kind: FileKind; marks: [number, Buffer][] }[] = [
 
 「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
 
+**関数の形**: `presignGetUrl(input)` は URL の文字列を返します（**Promise ではない**。鍵を作って署名するだけで、どこにも頼まない）。`expiresIn` が正しくなければ投げます。
+
+**使うもの（思い出す）**（本文4.2節の `sign-by-hand.ts`）: `createHash('sha256').update(s).digest('hex')`、`createHmac('sha256', 鍵).update(s).digest()`（`Buffer`。次の段の鍵に使う）、`now.toISOString()` から `YYYYMMDDTHHMMSSZ` を作る（`-`・`:`・小数を取る）。
+
+
 [presign.ts](presign.ts) に、`presignGetUrl(input)` を書いてください。本文 4.2節の `sign-by-hand.ts` を、値を引数で受け取る関数にし、2つを足します。
 
 - `expiresIn` が 1〜604800 の整数でなければ、`expiresIn` を含む文で例外
@@ -278,6 +283,19 @@ const canonicalQuery = [...query]
 | --- | --- | --- | --- |
 | `createMemoryBlobStore(): BlobStore` | 関数 | `put`・`get`・`head`・`delete`・`list` を持つ `BlobStore` を返す（返すバイトは写す） | する |
 
+**関数の形**: `BlobStore` の5つのメソッドは、本物（S3）に合わせて、**どれも Promise** を返します（[../samples/blob-store.ts](../samples/blob-store.ts) の型。メモリの偽物でも `async put(…) { … }` と書く）。
+
+| メソッド | `await` すると |
+| --- | --- |
+| `put(key, body, contentType)` | `undefined`（同じキーなら上書き） |
+| `get(key)` | `{ body, contentType }` か、無ければ `undefined` |
+| `head(key)` | `{ size, contentType }` か `undefined` |
+| `delete(key)` | `undefined`（無くても失敗にしない） |
+| `list(prefix)` | `prefix` で始まるものの `{ key, size }` の配列（キーの順。`toSorted` か `sort`） |
+
+`put` で受け取った `Buffer` も、`get` で返す `Buffer` も、`Buffer.from(body)` で写します（後で呼び出した側が中身を書き換えても、覚えたものが変わらないように）。
+
+
 [memory-blob-store.ts](memory-blob-store.ts) に、`createMemoryBlobStore()` を書いてください。本文 7節の `BlobStore` を、`Map` で作ります。テストは、本文の契約テスト（[../samples/blob-contract.ts](../samples/blob-contract.ts)）をそのまま当てます。
 
 ```sh
@@ -325,6 +343,20 @@ export function createMemoryBlobStore(): BlobStore {
 | `onError` | 関数 | `createUploadRouter` の中で作る、大きすぎるボディ（`entity.too.large`）を 413 にするエラーのミドルウェア | しない（関数の中に書く） |
 
 「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
+
+**関数の形**: `createUploadRouter(options)` は `Router` を返します（Promise ではない）。ルートの関数は `async (req, res) => { … }` にして、`store` のメソッド（どれも **Promise**。問題6の表）を `await` します。
+
+**使うもの（思い出す）**:
+
+| 名前 | どこで | 何をするか |
+| --- | --- | --- |
+| `express.raw({ type: () => true, limit: maxBytes })` | 本文5.2節 | どんな種類のボディもバイトのまま `req.body`（`Buffer`）に読む。大きすぎると、`type` が `'entity.too.large'` のエラーで次のエラーのミドルウェアへ |
+| `Buffer.isBuffer(req.body)`・`req.body.length` | 第3部 第15章 | 読めたか・バイト数（空なら 0） |
+| `sniff(buffer)` | `../samples/sniff.ts`（本文5.2節） | `'image/png'` などか、知らない種類なら `undefined`（Promise ではない） |
+| `res.status(201).location(パス).json(値)` | 第5部 第23章 | `Location` ヘッダつきの応答 |
+| `res.set({ 名前: 値, … }).send(buffer)` | 第5部 第23章 | ヘッダを付けてバイトを返す |
+| `router.use(onError)` | 第5部 第24章 | 引数が4つの `(err, req, res, next)`。`err.type === 'entity.too.large'` なら 413、ほかは `next(err)` |
+
 
 [upload-router.ts](upload-router.ts) に、`createUploadRouter({ store, maxBytes, newId })` を書いてください。本文 5.2節の `upload-server.ts` を、`BlobStore` を使う Express のルーターにし、取り出しを「署名付き URL へ送る」から「アプリが中継する」に変えたものです。
 
