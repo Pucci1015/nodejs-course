@@ -62,7 +62,7 @@ ping();                                            // → ': ping\n\n'
 | 呼び出し | 戻り値 |
 | --- | --- |
 | `toSse({ data: { a: 1 } })` | `'data: {"a":1}\n\n'` |
-| `toSse({ data: 'a\nb' })` | `'data: "a\\nb"\n\n'`（`JSON.stringify` で、改行が `` ` と  ``n` の2文字になる） |
+| `toSse({ data: 'a\nb' })` | `'data: "a\\nb"\n\n'`（`JSON.stringify` で、改行が `\` と `n` の2文字になる） |
 | `toSse({ data: 1, id: 0 })` | `'data: 1\nid: 0\n\n'` |
 
 ```sh
