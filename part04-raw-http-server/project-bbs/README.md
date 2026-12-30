@@ -70,6 +70,34 @@ $ npm test                                             # 書く前は 17 個の�
 
 `node --test --test-name-pattern='…' test/bbs.test.mjs` の `--` は、「ここから後ろは `npm` ではなく、`node --test` に渡す」という意味です。
 
+**使うもの（思い出す）**: どれも、もう書いてあります。**Promise** のものは `await` します。
+
+| 名前 | どこにあるか | 呼び方と返すもの | うまくいかないとき |
+| --- | --- | --- | --- |
+| `readPostForm(req)` | `src/app.mjs` の上のほう | **Promise**（`await` すると、フォームの `URLSearchParams`。`form.get('name')` で読む。無ければ `null`） | CSRF トークンが合わなければ `HttpError(403)` で失敗する。大きすぎれば 413 |
+| `requireUser(req)` | 同じ | ログインしている人のオブジェクト `{ id, name, … }`（Promise ではない） | ログインしていなければ `HttpError(401)` を投げる |
+| `findThread(id)` | 同じ | URL の `:id`（文字列）からスレッド `{ id, title, posts, … }` を返す（Promise ではない） | 無ければ `HttpError(404)` を投げる |
+| `toId(s)` | 同じ | `'12'` → `12`。id の形でなければ `null`（Promise ではない） | 投げない |
+| `render(req, res, status, title, body)` | 同じ | ページを返す（何も返さない） | 投げない |
+| `csrfToken(req)` | 同じ | セッションの CSRF トークンの文字列（無ければ作る） | 投げない |
+| `redirect(res, location, 303)` | `src/lib/send.mjs`（第17章 問題6） | `Location` を付けて返す | 投げない |
+| `store.findUserByName(name)` | `src/store.mjs` | ユーザーか `null`（Promise ではない） | 投げない |
+| `store.getPost(id)` | 同じ | 投稿 `{ id, threadId, userId, body, deleted, … }` か `null`（Promise ではない。`id` は数） | 投げない |
+| `store.deletePost(id)` | 同じ | **Promise**（ファイルに書き終わると、投稿を返す） | 書けなければ失敗する |
+| `verifyPassword(user, password)` | `src/auth.mjs` | **Promise**（`await` すると `true`・`false`）。`user` が `null` でも同じだけ時間をかけて `false` | 投げない |
+| `validatePost({ body })` | `src/validate.mjs` | 間違いのオブジェクト（正しければ `{}`。間違いがあれば `{ body: '…' }`）。`Object.keys(errors).length > 0` で調べる | 投げない |
+| `normalizeNewlines(s)` | 同じ | `\r\n` を `\n` にした文字列 | 投げない |
+| `views.threadPage({ thread, user, csrf, values, errors })` | `src/views.mjs` | スレッドのページの中身（`render` の `body` に渡す） | 投げない |
+| `req.regenerateSession()`・`req.session` | 第22章 問題7（`withSession`） | ID を作り直す・セッションの中身のオブジェクト（`req.session.userId = user.id`・`req.session.flash = '…'`） | 投げない |
+| `HttpError(status, message)` | 第17章 問題5 | `throw new HttpError(403, '…')` で、そのステータスのエラーの画面になる | — |
+| `this.#data`・`this.#id('post')`・`this.#stamp()`・`this.#save()` | `src/store.mjs`（④で使う） | 全部のデータ `{ users, threads, posts, nextId }`・次の番号・今の時刻の文字列・**Promise**（ファイルに書く） | `#save` は書けなければ失敗する |
+
+①〜③の細かい決まり（4.3・4.4節の表にもあります）:
+
+- ①: 名前は前後の空白を取る。`store.findUserByName` で探し、`await verifyPassword(user, パスワード)` が `false` なら `req.session.flash = '名前かパスワードが違います'` にして `/login` へ 303。合えば `req.regenerateSession()` → `req.session.userId = user.id` → `req.session.flash = 'ログインしました'` → `/` へ 303
+- ②: 本文は `normalizeNewlines(form.get('body') ?? '')`。間違いがあれば `render(req, res, 422, thread.title, views.threadPage({ thread, user, csrf: csrfToken(req), values, errors }))`。成功したら `store.addPost({ threadId: thread.id, userId: user.id, body })` を `await` して、`/threads/スレッドの id#post-投稿の id` へ 303
+- ③: `await readPostForm(req)` → `requireUser(req)` → `toId(id)` と `store.getPost` で探し、無ければ `HttpError(404, 'その投稿はありません')`、`post.userId !== user.id` なら `HttpError(403, '自分の投稿だけを削除できます')`。消したら `req.session.flash = '投稿を削除しました'` にして `/threads/投稿の threadId` へ 303
+
 ヒント1（使うもの）: 同じファイルにある小さな道具（`readPostForm`・`requireUser`・`findThread`・`render`・`toId`）、`store` のメソッド（`findUserByName`・`getPost`・`deletePost`）、`auth.mjs` の `verifyPassword`、`validate.mjs` の `validatePost`・`normalizeNewlines`、第22章の `req.regenerateSession()`。④は `this.#data`・`this.#id('post')`・`this.#stamp()`・`this.#save()`（`addThread` で使っているもの）。
 
 ヒント2（手順）: ②は「`readPostForm` → `requireUser` → `findThread` → 本文をそろえて `validatePost` → 間違いがあれば 422 で `views.threadPage` を返す → `store.addPost` → 303」。④は「スレッドを探す（無ければ `return null`）→ 投稿のオブジェクトを作って `posts` に `push` → `thread.updatedAt` を同じ時刻に → `await this.#save()` → 投稿を返す」。

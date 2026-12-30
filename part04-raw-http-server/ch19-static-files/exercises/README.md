@@ -38,6 +38,13 @@
 | --- | --- | --- | --- |
 | `contentTypeOf(file)` | 関数 | 拡張子から `Content-Type` の値を返す（知らない拡張子は `application/octet-stream`） | する |
 
+**関数の形**:
+
+| 呼び方 | 受け取るもの | 返すもの | うまくいかないとき |
+| --- | --- | --- | --- |
+| `contentTypeOf(file)` | ファイルの名前かパスの文字列 | Content-Type の文字列（**Promise ではない**） | 投げない |
+
+
 [content-type.mjs](content-type.mjs) に、ファイルの名前（パスでもよい）から Content-Type を返す関数 `contentTypeOf(file)` を作ってください。
 
 | 拡張子 | Content-Type |
@@ -98,6 +105,14 @@ export function contentTypeOf(file) {
 | `isInside(root, target)` | 関数 | `target` が `root` の中を指すかを返す | する |
 | `isHidden(pathname)` | 関数 | パスのどこかに `.` で始まる名前があるかを返す | する |
 
+**関数の形**（どちらも **Promise ではない**。ファイルがあるかは調べない。投げない）:
+
+| 呼び方 | 受け取るもの | 返すもの |
+| --- | --- | --- |
+| `isInside(root, target)` | フォルダのパス、ファイルのパス（相対パスでもよい。`path.resolve` で絶対パスにしてから比べる） | `true`・`false` |
+| `isHidden(pathname)` | URL のパス | `true`・`false` |
+
+
 [inside-check.mjs](inside-check.mjs) に、2つの関数を作ってください。
 
 - **`isInside(root, target)`**: `target`（ファイルのパス）が、`root`（公開するフォルダ）の中か、`root` そのものなら `true`、外なら `false`。`..` を含むパスは、計算した後の場所で決める。`/srv/site/public-backup/a` は `/srv/site/public` の中ではない
@@ -146,6 +161,15 @@ export function isHidden(pathname) {
 | `isNotModified(ifNoneMatch, etag)` | 関数 | `If-None-Match` の中に、この ETag と（弱い比較で）同じものがあるかを返す | する |
 
 「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
+
+**関数の形**（どれも **Promise ではない**。投げない）:
+
+| 呼び方 | 受け取るもの | 返すもの |
+| --- | --- | --- |
+| `weakEtag(stat)` | `{ size, mtimeMs }` を持つオブジェクト | `W/"…"` の文字列 |
+| `isNotModified(ifNoneMatch, etag)` | ヘッダの値（文字列・`undefined`・`null`）、ETag | `true`・`false` |
+| `strip(tag)` | ETag の文字列 | `W/` を取った文字列（`W/` が無ければそのまま） |
+
 
 [etag.mjs](etag.mjs) に、2つの関数を作ってください（本文6.2節）。
 
@@ -221,6 +245,23 @@ export function isNotModified(ifNoneMatch, etag) {
 | `safePath(root, urlPath)` | 関数 | URL のパスを、`root` の中のファイルのパスにする（形が違う・外を指す・隠しファイルなら、400・403・404 の `HttpError` を投げる） | する |
 | `resolveFile(root, urlPath, { index = 'index.html' } = {})` | 関数 | パスから実際に返すファイルを決め、`{ path }` か `{ redirect }` を返す（無い・シンボリックリンクで外へ出るものは 404・403 の `HttpError`） | する |
 
+**関数の形**:
+
+| 呼び方 | 受け取るもの | 返すもの | うまくいかないとき |
+| --- | --- | --- | --- |
+| `safePath(root, urlPath)` | 公開するフォルダのパス、URL のパス | ファイルの絶対パスの文字列（**Promise ではない**。ファイルがあるかは調べない） | 下の表の `HttpError` を投げる |
+| `resolveFile(root, urlPath, { index })` | 同じ + オプション | **Promise**（`await` すると `{ path }` か `{ redirect }`） | Promise が失敗する（reject）: `safePath` の `HttpError`、下の 404・403。それ以外の `fs` のエラーは、そのまま |
+
+**使うもの（思い出す）**:
+
+| 名前 | どこで | 何をするか |
+| --- | --- | --- |
+| `HttpError(status, message)` | 第17章 問題5（`#ch17/app.mjs`） | 投げると、`createApp` がそのステータスの JSON を返す |
+| 問題2の `isInside` の考え方 | 問題2 | `path.relative(root, full)` が `..`・`../…`・絶対パスなら外 |
+| `fs.stat(p)`・`stat.isDirectory()`・`stat.isFile()`・`fs.realpath(p)` | 本文4節の表 | 調べる（無ければ `err.code` が `ENOENT` などで失敗）・フォルダか・ファイルか・シンボリックリンクをたどった本当のパス。どれも Promise |
+| `try { … } catch (err) { if (err instanceof HttpError) throw err; … }` | 第12章5節 | 自分で投げた `HttpError` は、そのまま外へ出す |
+
+
 [safe-path.mjs](safe-path.mjs) に、2つの関数を作ってください。
 
 **`safePath(root, urlPath)`**: `urlPath` は URL の `pathname` の形（`/` で始まり、`%xx` のまま）。公開するフォルダ `root` の中の、ファイルの絶対パスを返す。
@@ -229,7 +270,9 @@ export function isNotModified(ifNoneMatch, etag) {
 | --- | --- |
 | `/` で始まらない、壊れた `%xx`、NUL 文字、`\` | `HttpError(400)` |
 | 戻してつないだ結果が `root` の外（`path.relative` で確かめる） | `HttpError(403)` |
-| 途中に空のセグメント（`//`）がある。`.` で始まるセグメントがある | `HttpError(404)` |
+| 途中に空のセグメント（`//`）がある（最後の `/` はフォルダの印なのでよい）。`.` で始まるセグメントがある（`..` も） | `HttpError(404)` |
+
+上から順に確かめ、最初にあてはまったものを投げます（`/../x` は、外を指すので 403。`/a/../.env` は中を指すが `.` で始まるセグメントがあるので 404）。文は自由ですが、模範解答は `パスは / で始めてください`・`URL の %xx の形が正しくありません`・`パスに使えない文字があります`・`このフォルダの外は開けません`・`ありません` です。
 
 `%xx` を戻すのは1回だけです。
 
@@ -238,7 +281,7 @@ export function isNotModified(ifNoneMatch, etag) {
 - ファイルなら `{ path: たどった先の本当のパス }`。ファイルでもフォルダでもないもの（名前付きパイプなど。`stat.isFile()` が `false`）は `HttpError(404)`
 - フォルダで、`urlPath` が `/` で終わっていなければ `{ redirect: urlPath + '/' }`
 - フォルダで `/` で終わっていれば、中の `index` のファイル。無ければ `HttpError(404)`
-- 無い（`ENOENT`）、途中がファイル（`ENOTDIR`、`/index.html/x`）、名前が長すぎる（`ENAMETOOLONG`）は `HttpError(404)`。読む許可が無い（`EACCES`）は `HttpError(403)`
+- 無い（`ENOENT`）、途中がファイル（`ENOTDIR`、`/index.html/x`）、名前が長すぎる（`ENAMETOOLONG`）は `HttpError(404)`。読む許可が無い（`EACCES`）は `HttpError(403)`。ほかのエラーは、そのまま投げる
 - `fs.realpath` でシンボリックリンクをたどった先が、`root`（これも `realpath` したもの）の外なら `HttpError(403)`
 
 ```sh
@@ -318,6 +361,15 @@ export async function resolveFile(root, urlPath, { index = 'index.html' } = {}) 
 | `serveStatic(root, { mount = '', index = 'index.html', cacheControl = 'no-cache' } = {})` | 関数 | ファイルを返すハンドラ `(req, res) => Promise` を作って返す | する |
 
 「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
+
+**関数の形**:
+
+| 呼び方 | 受け取るもの | 返すもの | うまくいかないとき |
+| --- | --- | --- | --- |
+| `serveStatic(root, options)` | 公開するフォルダ、下の表のオプション | ハンドラ（`async (req, res) => { … }`）。**`serveStatic` 自身は Promise ではない** | 投げない |
+| 返したハンドラ `(req, res)` | `req`・`res` | **Promise**（`await` すると `undefined`） | Promise が失敗する（reject）: 405・404 などの `HttpError`、流すときのエラー |
+| `notModified(req, etag, mtime)` | `req`、ETag、更新時刻（`Date`） | `true`・`false`（Promise ではない） | 投げない |
+
 
 前の問題で作ったものを、`import` して使います（[static.mjs](static.mjs) の先頭に、もう書いてあります）。**問題3と問題5を先に解いてください。**
 
@@ -469,6 +521,13 @@ export function serveStatic(root, { mount = '', index = 'index.html', cacheContr
 | 名前 | 種類 | 何をするか | export |
 | --- | --- | --- | --- |
 | `parseRange(header, size)` | 関数 | `bytes=…` を読み、`{ start, end }`・`'unsatisfiable'`（416 にする）・`null`（無視する）のどれかを返す | する |
+
+**関数の形**:
+
+| 呼び方 | 受け取るもの | 返すもの | うまくいかないとき |
+| --- | --- | --- | --- |
+| `parseRange(header, size)` | `Range` ヘッダの値（文字列か `undefined`）、ファイルの大きさ（バイト） | `{ start, end }`・`'unsatisfiable'`・`null` のどれか（**Promise ではない**） | 投げない |
+
 
 [range.mjs](range.mjs) の `parseRange(header, size)` を作ってください。`size` はファイルのバイト数です。
 
@@ -658,11 +717,19 @@ $ MODULE=./static-range.mjs node --test static.test.mjs   # 問題6の動きが�
 
 「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
 
+**関数の形**:
+
+| 呼び方 | 受け取るもの | 返すもの | うまくいかないとき |
+| --- | --- | --- | --- |
+| `negotiateEncoding(header, available)` | `Accept-Encoding` の値（文字列か `undefined`）、使える方式の配列 | 方式の名前か `'identity'` か `null`（**Promise ではない**） | 投げない |
+| `parse(header)` | ヘッダの値 | `Map`（名前 → q の数）。同じ名前が2回あれば後のもの。名前が空の項目と、`q` の形が正しくない項目は入れない | 投げない |
+
+
 [encoding.mjs](encoding.mjs) の `negotiateEncoding(header, available = ['br', 'gzip'])` を作ってください。`available` は、サーバが使える圧縮を、好きな順に並べたものです。
 
 - 返すのは `available` のどれか、`'identity'`（圧縮しない）、または `null`（どれも受け付けてもらえない。406 を返してよい）
 - `Accept-Encoding` が無い・空なら `'identity'`
-- 項目は `,` で区切られ、`名前;q=数` の形。`q` は 0〜1 で小数点以下3桁まで、無ければ 1。形の正しくない項目は無視する。名前は大文字と小文字を区別しない
+- 項目は `,` で区切られ、`名前;q=数` の形（前後の空白は無視）。`q` は 0〜1 で小数点以下3桁まで（`0`・`0.5`・`0.123`・`1`・`1.000` は正しい。`2`・`0.1234`・`abc`・空は正しくない）、無ければ 1。形の正しくない項目は無視する。名前と `q` は大文字と小文字を区別しない
 - `q=0` は「いらない」。`*` は「書いていないもの全部」
 - `available` の中で、`q` がいちばん大きく、0 より大きいものを選ぶ。同じなら `available` で前にあるもの
 - 選べるものが無ければ、`identity` が受け付けてもらえるなら `'identity'`。`identity` は、`identity;q=0` か、`identity` を書かずに `*;q=0` と書かれたときだけ断られている

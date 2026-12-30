@@ -38,6 +38,14 @@
 | `escapeHtml(value)` | 関数 | `&` `<` `>` `"` `'` を `&amp;` などに置き換えた文字を返す | する |
 | `textToHtml(text)` | 関数 | エスケープしてから、改行を `<br>` にした文字を返す | する |
 
+**関数の形**（どちらも **Promise ではない**。投げない）:
+
+| 呼び方 | 受け取るもの | 返すもの |
+| --- | --- | --- |
+| `escapeHtml(value)` | 何でも（数・`null`・`undefined` も） | エスケープした文字列（ふつうの文字列。`SafeHtml` ではない） |
+| `textToHtml(text)` | 文字列 | エスケープして、改行を `<br>\n` にした文字列 |
+
+
 [escape-html.mjs](escape-html.mjs) に、2つの関数を作ってください（本文3節）。
 
 - **`escapeHtml(value)`**: `&`・`<`・`>`・`"`・`'` を、`&amp;`・`&lt;`・`&gt;`・`&quot;`・`&#39;` にする
@@ -88,6 +96,20 @@ export function textToHtml(text) {
 | `commentItem(comment)` | 関数 | コメント1件の `<li>` を `SafeHtml` で返す | する |
 | `commentList(comments)` | 関数 | コメントの一覧の `<ul>` を `SafeHtml` で返す（0件なら `<p class="empty">コメントはありません</p>`） | する |
 
+**関数の形**（どちらも **Promise ではない**。投げない）:
+
+| 呼び方 | 受け取るもの | 返すもの |
+| --- | --- | --- |
+| `commentItem(comment)` | `{ name, text, starred }` | `SafeHtml` |
+| `commentList(comments)` | コメントの配列 | `SafeHtml` |
+
+**使うもの（思い出す）**:
+
+| 名前 | どこで | 何をするか |
+| --- | --- | --- |
+| `` html`…${値}…` `` | 本文4・5節（`../samples/mini-html.mjs`。ファイルの先頭で、もう import してあります） | `${}` の中の値をエスケープしてつなぎ、`SafeHtml` を返す。値が `SafeHtml`（`html` タグの結果）ならそのまま、配列なら1つずつ同じように入れてつなぐ、`null`・`undefined`・`false` なら何も入れない |
+
+
 [comment-list.mjs](comment-list.mjs) に、2つの関数を作ってください。どちらも `html` タグで書き、結果は `SafeHtml` にします（本文4・5節）。
 
 - **`commentItem({ name, text, starred })`**: 1件分
@@ -137,6 +159,19 @@ export function commentList(comments) {
 | 名前 | 種類 | 何をするか | export |
 | --- | --- | --- | --- |
 | `selectBox(name, options, selected)` | 関数 | `<select>` と `<option>` の `SafeHtml` を返す | する |
+
+**関数の形**:
+
+| 呼び方 | 受け取るもの | 返すもの | うまくいかないとき |
+| --- | --- | --- | --- |
+| `selectBox(name, options, selected)` | 欄の名前、`{ value, label }` の配列、選ばれている値 | `SafeHtml`（**Promise ではない**） | 投げない |
+
+**使うもの（思い出す）**:
+
+| 名前 | どこで | 何をするか |
+| --- | --- | --- |
+| `` html`…${値}…` `` | 本文4・5節（`../samples/mini-html.mjs`。ファイルの先頭で、もう import してあります） | `${}` の中の値をエスケープしてつなぎ、`SafeHtml` を返す。値が `SafeHtml`（`html` タグの結果）ならそのまま、配列なら1つずつ同じように入れてつなぐ、`null`・`undefined`・`false` なら何も入れない |
+
 
 並べ替えの欄のような `<select>` を作る関数 `selectBox(name, options, selected)` を [select-box.mjs](select-box.mjs) に作ってください。結果は `SafeHtml` にします。
 
@@ -218,6 +253,26 @@ export function selectBox(name, options, selected) {
 
 「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
 
+**関数の形**（どれも **Promise ではない**）:
+
+| 呼び方 | 受け取るもの | 返すもの | うまくいかないとき |
+| --- | --- | --- | --- |
+| `attrs(obj)` | `{ 属性名: 値 }` のオブジェクト | `SafeHtml`（何も書かなければ空の `SafeHtml`） | 属性名が正しくなければ `TypeError` |
+| `classValue(v)` | `class` の値（文字列・配列・オブジェクト） | 文字列（配列は空でない値を `' '` でつなぐ。オブジェクトは値が真のキーを `' '` でつなぐ。ほかはそのまま） | 投げない |
+| `safeUrl(url)` | URL（文字列でなければ `String(url)` で文字にする） | 文字列（元の文字か `'#'`）。`SafeHtml` ではない（`html` タグに入れると、さらにエスケープされる） | 投げない |
+| `jsonForScript(value)` | 何でも | `SafeHtml` | 投げない |
+| `queryString(params)` | オブジェクト | 文字列（`'?…'` か `''`） | 投げない |
+
+**使うもの（思い出す）**:
+
+| 名前 | どこで | 何をするか |
+| --- | --- | --- |
+| `SafeHtml`・`escapeHtml` | 本文4節（`../samples/mini-html.mjs`。もう import してあります） | `new SafeHtml(文字列)` で「エスケープ済み」の印を付ける・5つの文字をエスケープする |
+| 正規表現の `test`・`exec` と `^`・`[…]`・`*` | 第11章10節 | 属性名の形を確かめる（例: `/^[A-Za-z_:][-A-Za-z0-9_:.]*$/`）・先頭の scheme を取り出す（`/^([a-zA-Z][a-zA-Z0-9+.-]*):/`） |
+| `new URLSearchParams()`・`append`・`toString()` | 本文2.2節（第20章） | 空白を `+`、`&` を `%26` などにして、`a=1&b=2` の形にする |
+| `文字.charCodeAt(0).toString(16).padStart(4, '0')` | 第11章 | 文字の番号を4桁の16進数にする（`<` → `003c`） |
+
+
 本文3.3節の表の、「要素の中身」以外の場所に値を入れる道具を、[html-helpers.mjs](html-helpers.mjs) に作ってください。
 
 **`attrs(obj)`**: 属性をまとめて書く。`` html`<input${attrs({ name: 'q', value: q, required: true })}>` `` のように使う。結果は `SafeHtml`。
@@ -225,14 +280,15 @@ export function selectBox(name, options, selected) {
 - 値は引用符で囲み、エスケープする。`0` や空文字も書く
 - `true` は名前だけ（`required`）、`false`・`null`・`undefined` は書かない
 - `class` だけは、配列（`['task', null, 'done']` → `task done`）と、オブジェクト（`{ task: true, done: false }` → `task`）も受け取る。空になったら書かない
-- 名前に、属性名として使えない文字（空白、`"`、`>`、`=` など）があるときや、空の名前は `TypeError`
+- 名前に、属性名として使えない文字（空白、`"`、`>`、`=` など）があるときや、空の名前は `TypeError`。属性名は「英字・`_`・`:` で始まり、英数字と `-` `_` `:` `.` が続くもの」とする
+- 書く順は、`obj` のキーの順
 
 **`safeUrl(url)`**: `href` などに入れてよい URL だけを通す。
 
 - `http:`・`https:`・`mailto:` と、scheme の無い相対 URL（`/a`、`./a`、`?page=2`、`#top`、`tasks/1`、空文字）はそのまま返す
 - それ以外の scheme（`ftp:`、`data:`、`file:` など）は `'#'` を返す。大文字（`HTTPS:`）でも同じ
-- ブラウザは、URL の前の空白・制御文字と、途中のタブ・改行を取り除いてから読みます。同じようにしてから scheme を見ること（取り除いた後の文字を返すのではなく、通すなら元の文字を返す）
-- `/search?q=a:b` のように、`/` や `?` より後に `:` があるだけなら scheme ではない
+- ブラウザは、URL の前の空白・制御文字（`\u0000`〜`\u0020`）と、途中のタブ・改行（`\t`・`\n`・`\r`）を取り除いてから読みます。同じようにしてから scheme を見ること（取り除いた後の文字を返すのではなく、通すなら元の文字を返す）
+- `/search?q=a:b` のように、`/` や `?` より後に `:` があるだけなら scheme ではない。scheme は「先頭が英字で、英数字と `+` `-` `.` が続き、`:` で終わるもの」とする
 
 **`jsonForScript(value)`**: `<script>` の中に入れる JSON（本文7節）。`<`・`>`・`&`・U+2028・U+2029 を `\u003c` のような形にする。結果は `SafeHtml`（`html` タグに入れても、もう一度エスケープされない）。`undefined` は `null` にする。
 
@@ -313,14 +369,32 @@ export function jsonForScript(value) {
 | `paginate(all, { page = 1, perPage = 10 } = {})` | 関数 | 配列から、そのページの分と、ページの情報（`{ items, page, pages, total, hasPrev, hasNext }`）を返す | する |
 | `pagination({ page, pages, baseUrl, query = {} })` | 関数 | 「前へ」・番号・「次へ」のリンクの `<nav>` を返す | する |
 
+**関数の形**（どれも **Promise ではない**。投げない）:
+
+| 呼び方 | 受け取るもの | 返すもの |
+| --- | --- | --- |
+| `layout({ title, body, flash })` | 題名（文字）、中身（`SafeHtml`）、知らせ（文字か `null`） | `SafeHtml` |
+| `taskList(tasks)` | `{ id, title, done }` の配列 | `SafeHtml` |
+| `paginate(all, { page, perPage })` | 配列、ページ（数か文字列）、1ページの件数 | ふつうのオブジェクト（下の表） |
+| `pagination({ page, pages, baseUrl, query })` | 今のページ（数）、ページの数、`'/tasks'` のような URL、残す条件のオブジェクト | `SafeHtml`（1ページだけなら空） |
+
+**使うもの（思い出す）**:
+
+| 名前 | どこで | 何をするか |
+| --- | --- | --- |
+| `html` タグ | 本文4・5節（もう import してあります） | 値をエスケープしてつなぐ。`SafeHtml` と配列はそのまま入り、`null` は何も出さない |
+| `attrs`・`queryString` | 問題5（`./html-helpers.mjs`。ファイルの先頭に `import { attrs, queryString } from './html-helpers.mjs';` を足す） | `attrs({ class: { task: true, done: t.done } })` で ` class="task done"`・`queryString({ ...query, page: 2 })` で `?…&page=2` |
+| `Number(x)`・`Number.isInteger(n)`・`Math.ceil`・`Math.min`・`Math.max`・`slice` | 第11章 | 数にする・整数か・切り上げ・小さい方・大きい方・配列の一部 |
+
+
 タスクの一覧のページを作るつもりで、[views.mjs](views.mjs) に4つの関数を作ってください。どれも `html` タグを使って書き直します（いまは文字列をつないでいて、ページ分けもずれています）。
 
 | 関数 | 返すもの |
 | --- | --- |
 | `layout({ title, body, flash })` | ページ全体。`<html lang="ja">`、`<meta charset="utf-8">`、`<title>題名 \| タスク</title>`。`flash`（「保存しました」のような知らせ）は、あるときだけ `<p class="flash">` で出す |
 | `taskList(tasks)` | `<ul class="tasks">` と、1件ずつ `<li class="task">`（完了なら `class="task done"`）と題名のリンク `/tasks/id`。0件なら `<p class="empty">タスクはありません</p>` |
-| `paginate(all, { page, perPage })` | `{ items, page, pages, total, hasPrev, hasNext }`。`page` は 1 から。数でない・範囲の外の `page` は、いちばん近いページにする。`'2'` のような文字列も受け取る（クエリから来るので）。`pages` は 0件でも 1 |
-| `pagination({ page, pages, baseUrl, query })` | `<nav class="pagination">`。前のページ（`rel="prev"`、「前へ」）、ページの番号（今のページは `<span aria-current="page">`）、次のページ（`rel="next"`、「次へ」）。`query` の条件はリンクに残す。1ページだけなら空 |
+| `paginate(all, { page, perPage })` | `{ items, page, pages, total, hasPrev, hasNext }`。`page` は 1 から。`Number(page)` が整数でなければ 1 ページ目、範囲の外なら端のページ（1 より小さければ 1、`pages` より大きければ `pages`）にする。`'2'` のような文字列も受け取る（クエリから来るので）。`pages` は 0件でも 1 |
+| `pagination({ page, pages, baseUrl, query })` | `<nav class="pagination">`。前のページ（`rel="prev"`、「前へ」）、ページの番号（今のページは `<span aria-current="page">`）、次のページ（`rel="next"`、「次へ」）。`query` の条件はリンクに残す（リンクは `baseUrl + queryString({ ...query, page: 番号 })`）。1ページ目に「前へ」、最後のページに「次へ」は出さない。1ページだけなら空 |
 
 `attrs`・`queryString`（問題5）を使うと楽です。
 
@@ -398,6 +472,39 @@ export function pagination({ page, pages, baseUrl, query = {} }) {
 
 「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
 
+**関数の形**:
+
+| 呼び方 | 受け取るもの | 返すもの | うまくいかないとき |
+| --- | --- | --- | --- |
+| `compile(source)` | テンプレートの文字列 | **関数** `(data = {}) => 文字列`（**Promise ではない**） | 書き方の誤りは、`compile` を呼んだときに `TemplateError` を投げる。返した関数は投げない |
+| `tokenize(source)` | （できています） | トークンの配列。`{ type: 'text', value, line }`・`{ type: 'output', expr, line }`（`{{ }}` の中身）・`{ type: 'tag', expr, line }`（`{% %}` の中身）。コメントはトークンにならない | 閉じていない `{{` などは `TemplateError` |
+| `parsePath(expr, line)` | `'user.name'`、行番号 | `['user', 'name']` | 名前の形でなければ `TemplateError` |
+| `parseOutput(token)` | output のトークン | 木の節 `{ type: 'output', path, filters, line }` | 知らないフィルタ・名前でないもの |
+| `parse(tokens)` | トークンの配列 | 木（下の「木の形」） | 下の誤りの表 |
+| `lookup(scopes, path)` | データの配列（外側から内側の順。for の中では `{ 変数名: 値, loop }` が後ろに足される）、`['t', 'title']` | 値か `undefined` | 投げない |
+| `truthy(v)` | 何でも | `true`・`false` | 投げない |
+| `renderNodes(nodes, scopes)` | 節の配列、データの配列 | 文字列 | 投げない |
+
+**木の形**（模範解答の形。自由に変えてかまいません）:
+
+| 節 | 形 |
+| --- | --- |
+| 根 | `{ type: 'root', children: [] }` |
+| 文字 | `{ type: 'text', value }` |
+| 値 | `{ type: 'output', path: ['t', 'title'], filters: ['upper'], line }` |
+| if | `{ type: 'if', path, children: [], elseChildren: [], line }`（`else` の後の節は `elseChildren` へ） |
+| for | `{ type: 'for', name: 't', path, children: [], elseChildren: [], line }` |
+
+**使うもの（思い出す）**:
+
+| 名前 | どこで | 何をするか |
+| --- | --- | --- |
+| `escapeHtml` | 本文3節（もう import してあります） | 5つの文字をエスケープ |
+| 配列をスタックに使う（`push`・`pop`・`stack[stack.length - 1]`） | 第11章7節 | 開いた `if`・`for` を積み、`endif`・`endfor` で外す。最後に根だけが残っていなければ「閉じていない」 |
+| `Object.hasOwn(Object(value), key)` | 第11章 | 自分のキーか（`Object(…)` は、文字列などもオブジェクトにして調べられるようにする） |
+| `{ ...a, [name]: v }`・`[...scopes, 新しいもの]` | 第11章6節 | 計算した名前のキー・配列に足した新しい配列 |
+
+
 Jinja2 のごく一部を、[template.mjs](template.mjs) の `compile(source)` に作ってください。`compile` はテンプレートの文字を受け取り、「データを受け取って文字列を返す関数」を返します。
 
 ```js
@@ -413,6 +520,11 @@ render({ title: '一覧', tasks: [{ title: 'A & B' }] });   // '<h1>一覧</h1><
 | `{% for x in 名前 %}…{% else %}…{% endfor %}` | `else` は配列が空のとき。中では `loop.index`（1から）・`loop.first`・`loop.last` が使える。内側の名前が、外側の同じ名前より優先 |
 | `{# … #}` | コメント。何も出さない |
 
+- `{{ }}` の中は `|` で区切る。最初が名前、残りがフィルタ（前後の空白は取る）。フィルタは左から順に使う。`upper` は `null`・`undefined` ならそのまま、ほかは `String(v).toUpperCase()`。`length` は `null`・`undefined` なら `0`、`length` を持つもの（文字列・配列）はその値、ほかのオブジェクトはキーの数。`raw` は値を変えず、どこに書いても「エスケープしない」印
+- タグは空白で区切った語で決める: `if 名前`（2語）、`for 変数 in 名前`（4語。変数は英数字と `_` の名前で、`loop` は使えない）、`else`・`endif`・`endfor`（1語）。それ以外は「知らないタグ」
+- `else` は、開いている `if`・`for` の中に1回だけ書ける（外や2回目は `TemplateError('else の場所がおかしいです')`）
+- `for` の名前の値が配列でなければ、空の配列と同じ（`else` を出す）
+- 名前は、内側の `for` の変数から順に探し、無ければ外側、最後にデータを探す
 - 名前は、データの**自分のキー**（`Object.hasOwn`）だけをたどる。`{{ constructor }}` や `{{ user.toString }}` は何も出さない
 - 書き方の誤り（閉じていない `{{`、対応しない `endif`・`endfor`、閉じていない `if`・`for`、知らないタグ・フィルタ、名前でないもの）は、`compile` の時点で `TemplateError` を投げる。`line` に行番号を入れる（閉じていないブロックは、開いた行）
 - テンプレートの文字を `eval` や `new Function` で動かさない（本文6節）
@@ -444,6 +556,8 @@ $ node --test template.test.mjs
 | 知らないタグ | `1 行目: 知らないタグです: {% while x %}` |
 | 対応しない `endif` | `2 行目: endif に対応する if がありません` |
 | 閉じていない `for` | `1 行目: for が閉じていません（endfor が無い）` |
+| `for` の変数名が正しくない・`loop` | `1 行目: for の変数名に使えません: loop` |
+| `else` の場所 | `1 行目: else の場所がおかしいです` |
 
 ヒント1（使うもの）: 本文6節（分ける → 木にする → たどる）、`tokenize` の結果（`{ type: 'text' | 'output' | 'tag', value | expr, line }` の配列）、配列をスタックとして使う `push`・`pop`、`split(/\s+/)`、`Object.hasOwn`、関数の中で自分を呼ぶ（再帰）。
 
