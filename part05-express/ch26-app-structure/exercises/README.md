@@ -39,6 +39,16 @@
 | `readPort(text)` | 関数 | `PORT` を確かめ、`{ ok: true, value }`（無ければ 3000）か `{ ok: false, error }` を返す | する |
 | `readLogLevel(text)` | 関数 | `LOG_LEVEL` を確かめ、`{ ok: true, value }`（無ければ `'info'`）か `{ ok: false, error }` を返す | する |
 
+**関数の形**（どちらも **Promise ではない**。投げない）:
+
+| 呼び方 | 受け取るもの | 返すもの |
+| --- | --- | --- |
+| `readPort(text)` | `process.env.PORT` の値（文字列か `undefined`） | `{ ok: true, value: 数 }` か `{ ok: false, error: 文 }` |
+| `readLogLevel(text)` | `process.env.LOG_LEVEL` の値 | `{ ok: true, value: 文字列 }` か `{ ok: false, error: 文 }` |
+
+**使うもの（思い出す）**: 正規表現 `/^[0-9]{1,5}$/`（数字だけ 1〜5 けた）と `Number`、配列の `includes`。`''`（空）は「無い」ではなく、間違いとして扱います（`undefined` のときだけ既定の値）。
+
+
 環境変数の値（文字列か `undefined`）を確かめる2つの関数を、[env-values.mjs](env-values.mjs) に作ってください（本文5.2節）。どちらも `{ ok: true, value }` か `{ ok: false, error: 説明 }` を返します。
 
 - **`readPort(text)`**: 無ければ `3000`。`0`〜`65535` の整数の形（数字だけ、5 けたまで）なら数。それ以外は `ok: false`
@@ -98,6 +108,15 @@ export function readLogLevel(text) {
 | --- | --- | --- | --- |
 | `createHealthRouter({ isReady })` | 関数 | 2つのルートを登録した `express.Router()` を返す | する |
 
+**関数の形**:
+
+| 呼び方 | 受け取るもの | 返すもの | うまくいかないとき |
+| --- | --- | --- | --- |
+| `createHealthRouter({ isReady })` | `true`・`false` を返す関数（Promise ではない） | `express.Router()`（**Promise ではない**） | 投げない |
+
+**使うもの（思い出す）**: `express.Router()` と `router.get`（第24章 7節）、`res.set('Cache-Control', 'no-store')`、`res.status(503).json(…)`。
+
+
 [health.mjs](health.mjs) の `createHealthRouter({ isReady })` に、2つのルートを作ってください（本文7節）。テストは `app.use(createHealthRouter(…))` で付けて確かめます。
 
 | リクエスト | 返すもの |
@@ -152,6 +171,15 @@ export function createHealthRouter({ isReady }) {
 | 名前 | 種類 | 何をするか | export |
 | --- | --- | --- | --- |
 | `maskQuery(url, names = ['token', 'password'])` | 関数 | `names` のクエリの値を隠した URL を返す（クエリが無ければそのまま） | する |
+
+**関数の形**:
+
+| 呼び方 | 受け取るもの | 返すもの | うまくいかないとき |
+| --- | --- | --- | --- |
+| `maskQuery(url, names)` | `/reset?token=…` の形の文字列、隠す名前の配列（省略できる） | 文字列（**Promise ではない**） | 投げない |
+
+**使うもの（思い出す）**: `url.indexOf('?')`（無ければ `-1`）と `slice`、`new URLSearchParams(クエリ)` を `for (const [name, value] of params)` で順に見て、新しい `URLSearchParams` に `append` する（第20章。`set` を使うと、同じ名前が1つにまとまってしまう）、テンプレート文字列の中の `${params}`。
+
 
 ログに URL を書くとき、クエリに入った秘密（パスワードの再設定の `token` など）を隠す関数 `maskQuery(url, names)` を、[mask-url.mjs](mask-url.mjs) に作ってください（本文6.3節）。
 
@@ -240,6 +268,27 @@ export function maskQuery(url, names = ['token', 'password']) {
 
 「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
 
+**関数の形**:
+
+| 呼び方 | 受け取るもの | 返すもの | うまくいかないとき |
+| --- | --- | --- | --- |
+| `loadConfig(env)` | `{ 名前: 文字列 }` のオブジェクト（既定 `process.env`） | 凍らせた設定のオブジェクト（**Promise ではない**） | 間違いがあれば `ConfigError` を投げる（`new ConfigError([{ name, message }, …])`。もう書いてあります） |
+| `int(min, max)` | 最小・最大 | zod のスキーマ（文字列 → 数） | — |
+| `isOrigin(s)` | 文字列 | `true`・`false`（投げない） | — |
+
+**使うもの（思い出す）**:
+
+| 名前 | どこで | 何をするか |
+| --- | --- | --- |
+| `z.object({…}).safeParse(値)`・`error.issues`・`issue.path[0]` | 第25章 5節 | 確かめる・間違いの配列・どの名前か。ここでは表に無い名前（`PATH` など）を気にしないので `strictObject` ではなく `z.object` |
+| `z.string().regex(…).transform(Number).pipe(z.number().min(…).max(…))` | 第25章 問題6 | 数字だけの文字列を数にして、範囲を確かめる |
+| `.optional()`・`.default(値)` | 第25章 5節 | 無くてよい・無ければ既定。`LOG_LEVEL` は `optional` にして、`NODE_ENV` を見てから既定を決める |
+| `.refine(関数, 文)` | 本文5.2節 | 関数が `false` を返したら間違い |
+| `new URL(s).origin`・`u.protocol` | 第9章 | `'http://localhost:5173'` の形。`origin === s` なら、パスや最後の `/` が無い。`new URL` は形が違うと投げるので `try`/`catch` |
+| `Object.fromEntries(Object.entries(env).filter(…))` | 第11章 | 空の値を取り除いたオブジェクトを作る |
+| `Object.freeze(o)` | 本文5.2節 | 後から書き換えられないようにする |
+
+
 [config.mjs](config.mjs) の `loadConfig(env)` は、`Number(env.PORT) || 3000` のような「とりあえず動く」書き方です。間違った値を黙って既定の値にしてしまうので、zod で確かめる形に直してください。
 
 | 環境変数 | 形 | 既定 | 返す名前 |
@@ -254,6 +303,7 @@ export function maskQuery(url, names = ['token', 'password']) {
 | `SHUTDOWN_TIMEOUT_MS` | 0〜60000 の整数 | 10000 | `shutdownTimeoutMs` |
 
 - 空の文字列（`.env` に `PORT=` と書いたとき）は、書かなかったのと同じにする。表に無い名前（`PATH` など）は気にしない
+- `SESSION_SECRET` が無いことの確かめ（`production` で必須）は、ほかの確かめが全部通った後に足す（ほかに間違いがあるときは、`issues` に入れなくてよい）
 - 間違いは、すべて集めてから `ConfigError` を投げる。`issues` は `[{ name, message }]`。**エラーの文と `issues` に、値そのものを書かない**
 - 返す設定は `Object.freeze` して、後から書き換えられないようにする（`corsOrigins` の配列も）
 
@@ -354,6 +404,31 @@ export function loadConfig(env = process.env) {
 
 「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
 
+**関数の形**（サービスのメソッドは、どれも **Promise** を返す。`repo` のメソッドも **Promise** なので `await` する）:
+
+| 呼び方 | 受け取るもの | 返すもの（`await` すると） | うまくいかないとき（Promise が失敗する） |
+| --- | --- | --- | --- |
+| `createTaskService({ … })` | `repo`、`clock`、`maxDoing`、`timeZone` | サービスのオブジェクト（**`createTaskService` 自身は Promise ではない**） | 投げない |
+| `service.list({ status })` | 絞る `status`（省略できる） | タスクの配列（`id` の順） | 投げない |
+| `service.get(id)` | 数の id | タスク | `NotFoundError` |
+| `service.create({ title, dueDate })` | 題名、締め切り（省略・`null` でよい） | 作ったタスク（`repo.insert` の戻り値） | `ValidationError`・`ConflictError` |
+| `service.update(id, changes)` | id、変えるもの | 変えた後のタスク（何も変わらなければ、今のタスク） | `NotFoundError`・`ValidationError`・`ConflictError` |
+| `service.remove(id)` | id | `undefined` | `NotFoundError` |
+| `checkTitle`・`checkDueDate` | 値 | 前後の空白を取った題名・締め切りか `null`（**Promise ではない**） | `ValidationError` を投げる |
+| `checkUniqueTitle(title, exceptId)`・`mustGet(id)` | 題名と除く id・id | `undefined`・タスク（**Promise**。中で `repo.list()`・`repo.get()` を `await` するため） | `ConflictError`・`NotFoundError` |
+
+**使うもの（思い出す）**:
+
+| 名前 | どこで | 何をするか（呼び方と返すもの） |
+| --- | --- | --- |
+| `repo.list()`・`repo.get(id)` | `memory-task-repo.mjs`（完成しています） | **Promise**: 全部のタスクの配列（コピー）・タスクか `null` |
+| `repo.insert(fields)`・`repo.update(id, fields)`・`repo.remove(id)` | 同じ | **Promise**: `id` を付けたタスク・`fields` を上書きした後のタスク・`undefined` |
+| `new NotFoundError(文)`・`new ConflictError(文)`・`new ValidationError(文, field)` | `errors.mjs`（完成しています） | 投げるエラー |
+| `new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(date)` | 本文3節 | その時刻の、`timeZone` での日付を `'2026-11-05'` の形で |
+| 文字列の大小 `'2026-11-04' < '2026-11-05'` | 第11章 | `YYYY-MM-DD` の形なら、文字列で比べると日付の前後になる |
+| `Object.hasOwn(changes, 'title')` | 第11章 | 「その項目を送ってきたか」（値が `null` でも `true`） |
+
+
 [task-service.mjs](task-service.mjs) の `createTaskService({ repo, clock, maxDoing, timeZone })` に、タスクの決まりを書いてください。`repo` は [memory-task-repo.mjs](memory-task-repo.mjs)（`list`・`get`・`insert`・`update`・`remove`）、`clock` は「今の時刻の `Date` を返す関数」です。サービスは HTTP を知らないので、エラーは [errors.mjs](errors.mjs) の `NotFoundError`・`ConflictError`・`ValidationError` で投げます。
 
 - `create({ title, dueDate })`: `title` は前後の空白を取って 1〜100 文字。`dueDate` は `YYYY-MM-DD` か `null` で、「今日」より前はだめ。**今日は `timeZone`（既定は `Asia/Tokyo`）の日付**。終わっていない（`done` でない）タスクと同じ題名はだめ。`createdAt`・`updatedAt` は `clock()`、`completedAt` は `null`、`version` は 1
@@ -361,7 +436,11 @@ export function loadConfig(env = process.env) {
   - 変えたら `updatedAt` を `clock()` にし、`version` を 1 増やす。何も変わらなければ、そのまま返す
   - `status` は `todo`・`doing`・`done`。`done` にしたら `completedAt` に `clock()`、`done` から戻したら `null`
   - `doing` は同時に `maxDoing` 個（既定 3）まで
-  - `done` のタスクは、`status` を戻すとき以外は変えられない（`ConflictError`）
+  - `done` のタスクは、`status` を戻すとき以外は変えられない（`ConflictError`）。`title`・`dueDate` を送ってきて、`status` を `done` 以外に変えるのでなければ、ほかを確かめる前に投げる
+  - `title` は、値が変わるときだけ「同じ題名」を確かめる（自分自身は除く）
+  - `done` から戻すときも、「同じ題名の、終わっていないタスク」が無いか確かめる（終わっている間に、同じ題名のタスクが作られていることがある）
+  - `doing` の数は、変える前の数で数える（`status` が既に `doing` のタスクを `doing` にするのは「変わらない」）
+  - 返すのは `repo.update(id, { 変えた項目, updatedAt, version })` の戻り値
   - `dueDate` は、値が変わるときだけ確かめる（締め切りを過ぎたタスクでも、題名は変えられるように）
 - `get`・`update`・`remove` で無いものは `NotFoundError`。`list({ status })` は絞り込んで `id` の順
 
@@ -466,6 +545,22 @@ export function createTaskService({ repo, clock, maxDoing = 3, timeZone = 'Asia/
 | `redactUrl(originalUrl)` | 関数 | クエリの秘密の値を `[redacted]` にした URL を返す | する |
 | `requestLogger({ logger, now = () => performance.now(), genId = () => crypto.randomUUID() })` | 関数 | `req.id`・`req.log` を付け、応答の後に1行書くミドルウェアを返す | する |
 
+**関数の形**:
+
+| 呼び方 | 受け取るもの | 返すもの | うまくいかないとき |
+| --- | --- | --- | --- |
+| `requestLogger({ logger, now, genId })` | pino のロガー、今の時刻（ミリ秒）、ID を作る関数 | ミドルウェア（**Promise ではない**） | `logger` に `child` が無ければ `TypeError` を投げる |
+| `redactUrl(originalUrl)` | `req.originalUrl` | 文字列（Promise ではない） | 投げない |
+
+**使うもの（思い出す）**:
+
+| 名前 | どこで | 何をするか |
+| --- | --- | --- |
+| `logger.child({ reqId })` | 本文6節 | いつも `reqId` を付けて書く、子のロガー。`req.log.info(項目のオブジェクト, 文)` のように書く（`warn`・`error` も同じ形） |
+| `res.once('close', …)`・`res.writableFinished` | 第24章 問題6 | 終わったときに1回・最後まで送れたか |
+| 第24章 問題6 の `redact` | 第24章 | 同じ考え方。`URLSearchParams` は `[` `]` を `%5B` `%5D` にするので、最後に `replaceAll('%5Bredacted%5D', '[redacted]')` で戻す |
+
+
 [request-logger.mjs](request-logger.mjs) の `requestLogger({ logger, now, genId })` を、[logging-demo.mjs](../samples/logging-demo.mjs) と同じ考え方で完成させてください。`logger` は pino のロガー（`child` を持つもの）です。テストでは、書いたものを覚えるだけの偽物を渡します。
 
 - `X-Request-Id` が `[A-Za-z0-9._-]` の 1〜64 文字なら、それを `req.id` にする。無いか形が違えば `genId()`。応答の `X-Request-Id` にも入れる
@@ -553,6 +648,28 @@ export function requestLogger({ logger, now = () => performance.now(), genId = (
 | `mapDomainErrors()` | 関数 | `NotFoundError` → 404、`ConflictError` → 409、`ValidationError` → 422 に読み替えるエラーのミドルウェアを返す | する |
 
 「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
+
+**関数の形**:
+
+| 呼び方 | 受け取るもの | 返すもの | うまくいかないとき |
+| --- | --- | --- | --- |
+| `createTasksRouter({ service })` | 問題6のサービス（メソッドは **Promise** を返す） | `express.Router()`（**Promise ではない**） | 投げない |
+| ルートのハンドラ | `req`・`res` | `async` にして `await service.…` する | 投げたエラー（`HttpProblem`・`ZodError`・サービスのエラー）は、Express がエラーのミドルウェアに届ける |
+| `mapDomainErrors()` | なし | エラーのミドルウェア `(err, req, res, next)` | 投げない（`next(new HttpProblem(…))` か `next(err)`） |
+| `parseId(req)` | `req` | 数（Promise ではない） | 形が違えば `HttpProblem(404)` を投げる |
+| `requireJson(req, res, next)` | ミドルウェアの引数 | 何も返さない | 投げない（`next(new HttpProblem(415, …))`） |
+
+**使うもの（思い出す）**:
+
+| 名前 | どこで | 何をするか |
+| --- | --- | --- |
+| `HttpProblem(status, { detail, errors })` | 第25章 問題5（`../../lib/problem.mjs`） | 投げると、アプリの最後の `problemHandler` が problem+json にする |
+| `Schema.parse(req.body)` | 第25章 5節 | 合わなければ `ZodError` を投げる。`problemHandler` が 422 にする（ボディの形の間違いは、これに任せてよい） |
+| `Schema.safeParse(req.query)` | 第25章 5節 | クエリの間違いは、自分で `HttpProblem(400, { errors: [{ parameter, detail }] })` にする（知らない名前は `issue.keys[0]`） |
+| `z.strictObject`・`z.string().nullable().optional()`・`z.enum` | 第25章 5節 | 知らない項目を断る・文字列か `null`、無くてもよい・決まった値 |
+| `NotFoundError`・`ConflictError`・`ValidationError`（`err.field`） | 問題6（`./errors.mjs`） | サービスのエラー。`field` が無い `ValidationError` は、`pointer` を付けずに `{ detail }` だけ |
+| `req.baseUrl` | 第24章 7節 | `app.use('/api/tasks', router)` なら `'/api/tasks'` |
+
 
 [tasks-routes.mjs](tasks-routes.mjs) に、問題6のサービスを HTTP につなぐルートを書いてください。テストは、本物のサービスの代わりに「呼ばれ方を覚える偽物」を渡すので、ルートの層だけを確かめられます。
 

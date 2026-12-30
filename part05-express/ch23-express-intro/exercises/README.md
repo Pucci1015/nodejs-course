@@ -38,6 +38,14 @@
 | `parseId(text)` | 関数 | 正の整数の形の文字なら数を、そうでなければ `null` を返す | する |
 | `toArray(value)` | 関数 | クエリの値を、いつも配列にする（無ければ `[]`、1つなら `[値]`） | する |
 
+**関数の形**（どちらも **Promise ではない**。投げない）:
+
+| 呼び方 | 受け取るもの | 返すもの |
+| --- | --- | --- |
+| `parseId(text)` | `req.params.id` の値（文字列。`undefined` などが来てもよい） | 数か `null` |
+| `toArray(value)` | `req.query.tag` の値（`undefined`・文字列・文字列の配列） | 配列 |
+
+
 `req.params` と `req.query` の値は、いつも文字列（クエリは文字列の配列のこともある）です（本文3節）。使える形にする2つの関数を、[params.mjs](params.mjs) に作ってください。
 
 - **`parseId(text)`**: `'42'` のような「正の整数の形」なら数（`42`）にする。それ以外は `null`
@@ -94,6 +102,24 @@ export function toArray(value) {
 | 名前 | 種類 | 何をするか | export |
 | --- | --- | --- | --- |
 | `createGreetApp()` | 関数 | ルートを登録した `app` を返す（`listen` は呼ばない） | する |
+
+**関数の形**:
+
+| 呼び方 | 受け取るもの | 返すもの | うまくいかないとき |
+| --- | --- | --- | --- |
+| `createGreetApp()` | なし | Express の `app`（**Promise ではない**） | 投げない |
+
+**使うもの（思い出す）**:
+
+| 名前 | どこで | 何をするか |
+| --- | --- | --- |
+| `express()`・`app.disable('x-powered-by')` | 本文2・4節 | アプリを作る・`X-Powered-By` を付けない |
+| `app.get(パス, (req, res) => …)`・`app.post(パス, ミドルウェア, ハンドラ)` | 本文3節 | ルートを登録する。間にミドルウェアを挟める |
+| `req.query.name` | 本文3.2節 | クエリの値。無ければ `undefined`、2つあれば**配列**（`typeof name !== 'string'` で、両方を断れる） |
+| `express.json()`・`req.body` | 本文5節 | JSON のボディを読んで `req.body` に入れる。Content-Type が JSON でなければ**何もしない**（`req.body` は `undefined`） |
+| `req.is('application/json')` | 本文5節 | Content-Type が JSON か（違えば `false`） |
+| `res.status(400).json(値)`・`return res…` | 本文4節 | ステータスを決めて JSON を返す。`return` を付けて、後ろの処理に進まない |
+
 
 [greet-app.mjs](greet-app.mjs) の `createGreetApp()` に、次のルートを作ってください。`app.listen` は呼ばず、`app` を返します（テストが起動します）。
 
@@ -161,12 +187,28 @@ export function createGreetApp() {
 | `notFound(req, res)` | 関数 | どのルートにも合わなかったときに、404 の JSON を返すミドルウェア | する |
 | `errorHandler(err, req, res, next)` | 関数 | エラーを受け取り、JSON の応答にするミドルウェア（応答を送り始めていたら `next(err)` に任せる） | する |
 
+**関数の形**（どちらも **Promise ではない**。何も返さず、`res` に返事を書く）:
+
+| 呼び方 | 受け取るもの | うまくいかないとき |
+| --- | --- | --- |
+| `notFound(req, res)` | `req`・`res` | 投げない |
+| `errorHandler(err, req, res, next)` | エラー、`req`・`res`、`next`（**引数が4つ**のものを、Express はエラーハンドラだと見分ける。`next` を使わなくても書く） | 投げない |
+
+**使うもの（思い出す）**:
+
+| 名前 | どこで | 何をするか |
+| --- | --- | --- |
+| `req.method`・`req.path` | 本文3節 | メソッド・クエリを除いたパス |
+| `res.headersSent` | 第17章5節 | もうヘッダを送ったか |
+| `値 ?? 値2 ?? 500` | 第11章 | 左から順に、`null`・`undefined` でない最初のもの |
+
+
 本文8節の2つのミドルウェアを、関数にして [error-handlers.mjs](error-handlers.mjs) に作ってください。テストが小さなアプリに組み込んで確かめます。
 
 - **`notFound(req, res)`**: 404 と `{ "error": "not_found", "message": "GET /nothing はありません" }`（メソッドとパス。クエリは入れない）
 - **`errorHandler(err, req, res, next)`**:
   - ステータスは `err.status` か `err.statusCode`。無ければ 500
-  - 500 番台なら `{ "error": "internal", "message": "サーバのエラーです" }` を返し、`console.error(err)` でサーバのログに書く（例外の文は客に見せない）
+  - 500 番台なら `console.error(err)` でサーバのログに書き（`res.headersSent` のときも、先に書く）、`{ "error": "internal", "message": "サーバのエラーです" }` を返す（例外の文は客に見せない）
   - 400 番台なら `{ "error": "error", "message": err.message }`
   - 途中まで送ってしまった後（`res.headersSent`）なら `next(err)` で Express に任せる
 
@@ -243,6 +285,32 @@ export function errorHandler(err, req, res, next) {
 
 「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
 
+**関数の形**:
+
+| 呼び方 | 受け取るもの | 返すもの | うまくいかないとき |
+| --- | --- | --- | --- |
+| `createTasksApp({ store })` | `createTaskStore()` が作ったもの | Express の `app`（**Promise ではない**） | 投げない |
+| `new ApiError(status, error, message)` | ステータス、エラーの種類（`'bad_request'` など）、客に見せる文 | `Error` の仲間。`err.status`・`err.error`・`err.message` を持つ | — |
+| `parseId(text)` | `req.params.id` | 数（1〜9 桁。それより長いものは 400 にしてよい） | 形が違えば `ApiError(400, 'bad_request', …)` を投げる |
+| `checkTitle(title)` | 何でも | 間違いの文か `null`（投げない） | — |
+| `requireObject(body)` | `req.body` | 何も返さない | オブジェクトでなければ `ApiError(422, 'validation', …)` を投げる |
+| `requireJson(req, res, next)` | ミドルウェアの引数 | 何も返さない。JSON なら `next()`、違えば `next(new ApiError(415, 'unsupported_media_type', …))` | 投げない |
+
+**使うもの（思い出す）**:
+
+| 名前 | どこで | 何をするか（呼び方と返すもの） |
+| --- | --- | --- |
+| `store.list({ done })`・`store.list()` | `tasks-store.mjs`（完成しています） | タスクの配列（`done` が `true`・`false` なら絞る）。どれも **Promise ではない** |
+| `store.get(id)` | 同じ | タスクか `null` |
+| `store.create({ title })` | 同じ | 作ったタスク（`id` が付く） |
+| `store.update(id, { title?, done? })` | 同じ | 変えた後のタスクか、無ければ `null` |
+| `store.remove(id)` | 同じ | 消せれば `true`、無ければ `false` |
+| 問題1の `parseId`、問題3の `notFound`・`errorHandler` | 問題1・3 | 同じ考え方。この問題では、エラーの種類を変えて書き直す |
+| ルートの中の `throw` | 本文8節 | Express 5 は、ルートの中で投げたエラー（async の失敗も）を、エラーハンドラに届ける |
+| Express が付けるエラーの `err.status` | 本文5・8節 | `express.json()` の壊れた JSON は 400、大きすぎれば 413、壊れた `%xx` のパスは 400。`err.expose` が `true` なら、`err.message` は客に見せてよい |
+| `res.status(201).location(パス).json(値)`・`res.sendStatus(204)` | 本文4節 | `Location` を付けて返す・本文なしで返す |
+
+
 [tasks-app.mjs](tasks-app.mjs) の `createTasksApp({ store })` に、次の API を作ってください。データは引数の `store`（[tasks-store.mjs](tasks-store.mjs) の `createTaskStore()` が作るもの）に保存します。アプリの中で `createTaskStore()` を呼ばないでください（テストのたびに、新しい `store` を渡せるようにするため。第26章で「依存を外から渡す」理由として詳しく扱います）。
 
 | リクエスト | 成功 | 失敗 |
@@ -254,6 +322,8 @@ export function errorHandler(err, req, res, next) {
 | `DELETE /api/tasks/:id` | 204（本文なし） | 無ければ 404 |
 | それ以外 | — | 404 |
 
+- エラーハンドラ（引数4つ）は、`ApiError` ならそのステータスと種類で返す。Express・`express.json()` が付けた `err.status`（か `err.statusCode`）が 400 番台なら、413 は `payload_too_large`、ほかは `bad_request`。それ以外は 500 の `internal`
+- `PATCH` は、`id` の形 → ボディがオブジェクトか → 知らない項目 → `title` → `done` の順に確かめ、最後に `store.update` で探す（無ければ 404）。`{}` なら何も変えずに 200
 - エラーはすべて JSON の `{ "error": 種類, "message": 説明 }` で返す。種類は `bad_request`（400）、`not_found`（404）、`unsupported_media_type`（415）、`validation`（422）、`payload_too_large`（413）、`internal`（500）
 - ボディは 100kb まで（`express.json()` の既定）。超えたら 413
 - ルートの中で予想していない例外が起きたら 500。本文には例外の文を入れず、`console.error` に書く
@@ -332,6 +402,21 @@ app.use((err, req, res, next) => {
 | 名前 | 種類 | 何をするか | export |
 | --- | --- | --- | --- |
 | `resource(app, path, handlers)` | 関数 | `{ get, post, … }` のハンドラを `path` に登録し、ほかのメソッドには 405 と `Allow` を返す（OPTIONS は 204） | する |
+
+**関数の形**:
+
+| 呼び方 | 受け取るもの | 返すもの | うまくいかないとき |
+| --- | --- | --- | --- |
+| `resource(app, path, handlers)` | `app` か `express.Router()`、パス、`{ get, post, … }`（値は関数か関数の配列） | `app.route(path)` の結果（**Promise ではない**） | 名前が知らない・関数でない（空の配列も）・1つも無い、なら `TypeError` を投げる（文は自由） |
+
+**使うもの（思い出す）**:
+
+| 名前 | どこで | 何をするか |
+| --- | --- | --- |
+| `app.route(path)`・`route.get(h)`・`route.all(h)` | 本文3.3節 | 同じパスにメソッドごとのハンドラを付ける。`route.all` は、それまでに答えなかった、残り全部のメソッドを受ける。HEAD は、`get` があれば `get` が先に答える |
+| `res.set('Allow', …)`・`res.sendStatus(204)` | 本文4節 | ヘッダを付ける・本文なしで返す |
+| 第18章 問題6 の Allow の作り方 | 第4部 | メソッドを `Set` に入れ、GET があれば HEAD、いつも OPTIONS を足して、決まった順に並べる |
+
 
 Express は、パスにあてはまるルートがあってもメソッドが違えば 404 を返します（本文 3.3 節）。第18章の Router のように 405 を返す部品 `resource(app, path, handlers)` を、[resource.mjs](resource.mjs) に作ってください。
 
@@ -432,13 +517,32 @@ $ STRICT=1 node compare-routers.mjs
 
 「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
 
+**関数の形**:
+
+| 呼び方 | 受け取るもの | 返すもの | うまくいかないとき |
+| --- | --- | --- | --- |
+| `createEngine({ readFile })` | ファイルを読む関数（`readFile(file, 'utf8')` で **Promise**、`await` すると文字列） | ビューエンジンの関数（**`createEngine` 自身は Promise ではない**） | 投げない |
+| 返した関数 `(filePath, options, callback)` | テンプレートの絶対パス、`res.render` に渡した値と Express が混ぜた値、終わったら呼ぶ関数 | **async** でよい。成功なら `callback(null, HTML の文字列)`、失敗なら `callback(err)` を、どちらか1回だけ呼ぶ | 投げない（失敗は `callback(err)` で渡す） |
+| `load(file, useCache)` | パス、覚えるか | **Promise**（`await` すると、`compile` が返した関数） | Promise が失敗する: 読めない、`TemplateError` |
+| `compileFile(file)` | パス | **Promise**（同じ） | 同じ |
+
+**使うもの（思い出す）**:
+
+| 名前 | どこで | 何をするか |
+| --- | --- | --- |
+| `compile(source)` | 第21章 問題7（`../../lib/template.mjs`。もう import してあります） | テンプレートの文字から「データを受け取って文字を返す関数」を作る。誤りは `TemplateError`（`err.message` を書き換えてから投げ直せる） |
+| `options.cache` | 本文7節 | `view cache` が有効なら `true` |
+| `Map` に **Promise** を入れて覚える | 第12章 | 読み終わる前に2回目が来ても、同じ Promise を `await` するので、読むのは1回。失敗したら `p.catch(() => cache.delete(file))` で消す |
+| `path.dirname`・`path.resolve`・`path.relative`・`path.basename` | 第15章・第19章 | フォルダ・絶対パス・外を指すか（`..` で始まる・絶対パス・`''`）・ファイル名 |
+
+
 本文 7節の [../samples/view-engine-demo.mjs](../samples/view-engine-demo.mjs) は、リクエストのたびにファイルを読んで `compile` していました。これを、[engine.mjs](engine.mjs) の `createEngine({ readFile })` が返すビューエンジンとして、次のことができるようにしてください。
 
 - `app.set('view cache', true)` のとき（Express は `NODE_ENV=production` で自動的にそうする）、同じファイルは1回だけ読んで `compile` し、次からは覚えたものを使う。同時に3つのリクエストが来ても、読むのは1回
 - `view cache` が無効なら、毎回読む（開発中は、テンプレートを書き換えるとすぐ反映されてほしい）
-- Express が値に混ぜてくる `settings`（`app.set` の値すべて）・`_locals`・`cache` は、テンプレートから見えないようにする
-- 値の `layout` に `'base.html'` のようなファイル名があれば、ページを作った後、それを `body` としてレイアウトに入れる。レイアウトは `{{ body | raw }}` と書いて入れる。レイアウトは、テンプレートと同じフォルダの中のファイルだけ（外を指したらエラー）
-- `compile` の書き方の誤り（`TemplateError`）は、メッセージの先頭にファイル名を付けて、`callback(err)` で Express に渡す。誤りのあるファイルはキャッシュに残さない（直せば、次のリクエストから使える）
+- Express が値に混ぜてくる `settings`（`app.set` の値すべて）・`_locals`・`cache` と、`layout` は、テンプレートから見えないようにする（残りの値だけを新しいオブジェクトに入れて渡す）
+- 値の `layout` に `'base.html'` のようなファイル名があれば、ページを作った後、それを `body` としてレイアウトに入れる（レイアウトには、同じ値に `body` を足したものを渡す。レイアウトも、ページと同じようにキャッシュする）。レイアウトは `{{ body | raw }}` と書いて入れる。レイアウトは、テンプレートと同じフォルダの中のファイルだけ（外を指したらエラー）
+- `compile` の書き方の誤り（`TemplateError`）は、メッセージの先頭に `ファイル名: `（`path.basename`）を付けて、`callback(err)` で Express に渡す。誤りのあるファイルはキャッシュに残さない（直せば、次のリクエストから使える）
 - `readFile` は、テストで数えるために差し替えられるようにしてある。必ずこれを使って読む
 
 | 段階 | 作るもの | 確かめるコマンド | 書く前の失敗 |

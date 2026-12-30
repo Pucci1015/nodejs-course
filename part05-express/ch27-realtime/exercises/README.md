@@ -38,6 +38,14 @@
 | `toSse({ event, data, id })` | 関数 | `event:`・`id:`・`data:` の行と、最後の空行を持つ文字を返す | する |
 | `ping()` | 関数 | 接続を保つためのコメントの行（`': ping\n\n'`）を返す | する |
 
+**関数の形**（どちらも **Promise ではない**。投げない）:
+
+| 呼び方 | 受け取るもの | 返すもの |
+| --- | --- | --- |
+| `toSse({ event, data, id })` | 種類（省略できる）、JSON にする値、id（省略できる） | 文字列 |
+| `ping()` | なし | `': ping\n\n'` |
+
+
 SSE で1つのイベントを送るときの文字列を作る関数を、[sse-text.mjs](sse-text.mjs) に作ってください（本文3.1節）。
 
 ```js
@@ -54,7 +62,7 @@ ping();                                            // → ': ping\n\n'
 | 呼び出し | 戻り値 |
 | --- | --- |
 | `toSse({ data: { a: 1 } })` | `'data: {"a":1}\n\n'` |
-| `toSse({ data: 'a\nb' })` | `'data: "a\\nb"\n\n'`（`JSON.stringify` で、改行が `\` と `n` の2文字になる） |
+| `toSse({ data: 'a\nb' })` | `'data: "a\\nb"\n\n'`（`JSON.stringify` で、改行が `` ` と  ``n` の2文字になる） |
 | `toSse({ data: 1, id: 0 })` | `'data: 1\nid: 0\n\n'` |
 
 ```sh
@@ -98,6 +106,18 @@ export function ping() {
 | 名前 | 種類 | 何をするか | export |
 | --- | --- | --- | --- |
 | `createWaiters()` | 関数 | 待つ人を足す（外す関数を返す）・全員を起こす・人数を数えるメソッドを持つオブジェクトを返す | する |
+
+**関数の形**（どれも **Promise ではない**。投げない）:
+
+| 呼び方 | 受け取るもの | 返すもの |
+| --- | --- | --- |
+| `createWaiters()` | なし | `{ add, notifyAll, size }` を持つオブジェクト |
+| `w.add(fn)` | 起こすときに呼ぶ関数 | 外す関数 `() => …` |
+| `w.notifyAll(value)` | 渡す値 | `undefined` |
+| `w.size()` | なし | 数 |
+
+**使うもの（思い出す）**: `Set` の `add`・`delete`（無いものを消しても何も起きない）・`clear`・`size`（第11章7.4節）、`[...set]` で今の中身の写しを作ってから回す（回している途中に足されたものを呼ばないため）、クロージャ（第11章3節）。
+
 
 ロングポーリングで「新しいものが来たら、待っている全員を起こす」ための一覧を、[waiters.mjs](waiters.mjs) の `createWaiters()` に作ってください（本文2.2節）。
 
@@ -172,12 +192,22 @@ export function createWaiters() {
 | `isAllowedOrigin(origin, allowed)` | 関数 | `origin` が許可の一覧にちょうどあるかを返す | する |
 | `parseChatMessage(raw)` | 関数 | 届いた文字を確かめ、`{ ok: true, … }` か `{ ok: false, error }` を返す | する |
 
+**関数の形**（どちらも **Promise ではない**。投げない）:
+
+| 呼び方 | 受け取るもの | 返すもの |
+| --- | --- | --- |
+| `isAllowedOrigin(origin, allowed)` | `Origin` ヘッダの値（文字列か `undefined`）、文字列の配列 | `true`・`false` |
+| `parseChatMessage(raw)` | 文字列か `Buffer`（`String(raw)` で文字にしてから読む） | `{ ok: true, value }` か `{ ok: false, error }` |
+
+**使うもの（思い出す）**: `JSON.parse` を `try`/`catch` で包む（壊れていれば投げる。第12章5節）、`typeof x !== 'object' || x === null`（`null` も `typeof` は `'object'`）、`includes`、`trim`・`length`（文字の数は `.length` で数えてよい）。
+
+
 [chat-message.mjs](chat-message.mjs) に、2つの関数を作ってください（本文4.4・4.5節）。
 
 - **`isAllowedOrigin(origin, allowed)`**: `origin` が、配列 `allowed` のどれかと**完全に同じ**なら `true`。`undefined` や、似ているだけのもの（大文字にしたもの、後ろに何か付いたもの）は `false`
 - **`parseChatMessage(raw)`**: 届いたもの（文字列か `Buffer`）を確かめ、`{ ok: true, value: { type: 'chat', text } }` か `{ ok: false, error: 説明 }` を返す
   - JSON でなければ `ok: false`（**例外を投げない**）
-  - `type` が `'chat'` で、`text` が文字列。`text` は前後の空白を取って 1〜500 文字
+  - JSON の値が `null` やオブジェクトでないときも `ok: false`。`type` が `'chat'` で、`text` が文字列。`text` は前後の空白を取って 1〜500 文字
   - `value` には、空白を取った `text` を入れる
 
 | 呼び出し | 戻り値 |
@@ -267,6 +297,26 @@ export function parseChatMessage(raw) {
 | `line(l)` | 関数 | `createEventStreamParser` の中で、1行を読んで、今のイベントに足す（空行ならイベントを送る、`:` で始まればコメント） | しない（関数の中に書く） |
 
 「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
+
+**関数の形**:
+
+| 呼び方 | 受け取るもの | 返すもの | うまくいかないとき |
+| --- | --- | --- | --- |
+| `formatEvent({ … })` | 書く項目（どれも省略できる） | 文字列（**Promise ではない**） | 上の決まりに合わなければ `TypeError` を投げる |
+| `createEventStreamParser(onEvent, { onRetry })` | イベントがそろうたびに呼ぶ関数、`retry` が来たら呼ぶ関数（省略できる） | `{ push(chunk), end() }` を持つ読み手（Promise ではない） | 投げない |
+| `parser.push(chunk)`・`parser.end()` | 届いた文字列・なし | `undefined` | 投げない |
+| `line(l)` | 改行を除いた1行 | `undefined` | 投げない |
+
+**使うもの（思い出す）**:
+
+| 名前 | どこで | 何をするか |
+| --- | --- | --- |
+| まだ行にならない文字をためる `buffer` | 第15章（Stream の行の分け方） | `buffer += chunk` して、改行が見つかるたびに1行を取り出す。残りは次の `push` まで取っておく |
+| `/\r\n\|\n\|\r/.exec(buffer)` | 第11章10節 | 最初の改行の場所（`m.index`）と、その改行（`m[0]`） |
+| `s.charCodeAt(0) === 0xfeff` | 第11章 | 先頭が BOM か |
+| `s.split(/\r\n\|\n\|\r/)` | 第11章10節 | `data` を、改行ごとの行に分ける（書く側） |
+| `onRetry?.(ms)` | 第11章 | `onRetry` があるときだけ呼ぶ |
+
 
 [sse-format.mjs](sse-format.mjs) の3つの関数を、SSE の仕様（HTML Living Standard の「Server-sent events」）どおりにしてください。
 
@@ -408,12 +458,32 @@ export function createEventStreamParser(onEvent, { onRetry } = {}) {
 | `createEventHub({ bufferSize = 100 } = {})` | 関数 | 配る・聞く（外す関数を返す）・最近のイベントを覚えるメソッドを持つハブを返す | する |
 | `sseRoute(hub, { heartbeatMs = 15_000, retryMs = 3_000 } = {})` | 関数 | ハブのイベントを SSE で送り続けるルートのハンドラを返す（`Last-Event-ID` と心拍に対応） | する |
 
+**関数の形**:
+
+| 呼び方 | 受け取るもの | 返すもの | うまくいかないとき |
+| --- | --- | --- | --- |
+| `createEventHub({ bufferSize })` | 覚える数 | `{ publish, subscribe, size, buffered }` を持つハブ（**Promise ではない**） | `bufferSize` が 1 以上の整数でなければ `RangeError` |
+| `hub.publish(type, data)` | 種類、データ | 付けた id の文字列 | 投げない |
+| `hub.subscribe(lastEventId, listener)` | 最後に受け取った id（文字列か `undefined`）、`({ id, type, data }) => …` | やめる関数 | 投げない（送り直すものは、`subscribe` の中で、すぐに `listener` に渡す） |
+| `sseRoute(hub, { heartbeatMs, retryMs })` | ハブ、心拍とやり直しのミリ秒 | ハンドラ `(req, res) => …`（応答を終えずに書き続ける。Promise ではない） | 投げない |
+
+**使うもの（思い出す）**:
+
+| 名前 | どこで | 何をするか |
+| --- | --- | --- |
+| `formatEvent({ id, event, data, retry, comment })` | 問題5（`./sse-format.mjs`。もう import してあります） | 1つのイベントの文字列 |
+| `res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-cache', Connection: 'keep-alive' })`・`res.write(文字)` | 本文3.1節 | ヘッダを送り、`end` せずに書き続ける |
+| `req.get('last-event-id') ?? req.query.lastEventId` | 本文3.3節 | ヘッダか、クエリ（どちらも文字列でなければ `undefined` として渡す） |
+| `setInterval`・`clearInterval`・`req.on('close', …)` | 第13章・本文3.4節 | 心拍・止める・客が切ったとき |
+| `buffer.push(e)`・`buffer.shift()` | 第11章 | 後ろに足す・いちばん古いものを捨てる |
+
+
 [event-hub.mjs](event-hub.mjs) の `createEventHub({ bufferSize })` と `sseRoute(hub, { heartbeatMs, retryMs })` を完成させてください。成果物では、タスクが作られたり変わったりしたときに、これで画面に知らせます。
 
 **`createEventHub`**
 
-- `publish(type, data)`: id（`'1'`・`'2'`・… の文字列）を付けて、受け取っている全員に `{ id, type, data }` を配る。`data` が文字列でなければ JSON にする。最後の `bufferSize` 個（既定 100）を覚えておく
-- `subscribe(lastEventId, listener)`: 受け取り始め、やめる関数を返す。`lastEventId` があれば、覚えている中の、それより後のものを先に `listener` に渡す。送り直せない（覚えている一番古いものより前、今より後、数でない）ときは、`{ id: 今の id, type: 'reset', data: '' }` を1つ渡す（画面は全部を読み直す）
+- `publish(type, data)`: id（`'1'`・`'2'`・… の文字列。付けた id を返す）を付けて、受け取っている全員に `{ id, type, data }` を配る。`data` が文字列でなければ JSON にする。最後の `bufferSize` 個（既定 100）を覚えておく
+- `subscribe(lastEventId, listener)`: 受け取り始め、やめる関数を返す。`lastEventId` があれば、覚えている中の、それより後のものを先に `listener` に渡す。送り直せない（覚えている一番古いものの1つ前より前、今より後、数字だけの文字列でない）ときは、`{ id: 今の id, type: 'reset', data: '' }` を1つ渡す（画面は全部を読み直す）
 - `size()` は受け取っている数、`buffered()` は覚えている数
 
 **`sseRoute`**
@@ -516,6 +586,25 @@ export function sseRoute(hub, { heartbeatMs = 15_000, retryMs = 3_000 } = {}) {
 | `decodeFrame(buf, { maxPayload = 1024 * 1024 } = {})` | 関数 | バイト列から1つのフレームを読む（足りなければ `null`、大きすぎれば `RangeError`） | する |
 
 「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
+
+**関数の形**（どれも **Promise ではない**）:
+
+| 呼び方 | 受け取るもの | 返すもの | うまくいかないとき |
+| --- | --- | --- | --- |
+| `checkHandshake(req, { … })` | `req`（`req.method`・`req.headers` を見る）、オプション | `{ ok: true, headers }` か `{ ok: false, status, headers?, reason }`（`reason` の文は自由） | 投げない |
+| `encodeFrame(opcode, payload, { mask })` | 種類の数（1: 文字、2: バイナリ、8: 閉じる、9: ping、10: pong）、`Buffer`、4 バイトの `Buffer`（省略できる） | `Buffer`。1バイト目は `0x80 \| opcode`（いつも FIN を立てる） | 投げない |
+| `decodeFrame(buf, { maxPayload })` | 届いたバイト列 | `{ fin, opcode, payload, size }` か `null`（mask があれば外した `payload`） | 長すぎれば `RangeError` |
+| `hasToken(value, token)` | ヘッダの値（`undefined` でもよい）、言葉 | `true`・`false` | 投げない |
+
+**使うもの（思い出す）**:
+
+| 名前 | どこで | 何をするか |
+| --- | --- | --- |
+| `computeAccept(key)` | 本文4.1節（ひな形にあります） | `Sec-WebSocket-Accept` の値 |
+| `/^[A-Za-z0-9+/]{22}==$/` と `Buffer.from(key, 'base64').length === 16` | 第11章10節・第15章 | 鍵の形と、16 バイトか |
+| `Buffer.alloc(n)`・`buf[i]`・`writeUInt16BE`・`readUInt16BE`・`writeBigUInt64BE`・`readBigUInt64BE`・`BigInt(n)`・`buf.subarray` | 本文4.2節・第15章 | バイト列を作る・読む。8 バイトの長さは `BigInt` で読み、`maxPayload` と比べてから `Number` にする |
+| `x ^ y`・`x & 0x80`・`x & 0x7f`・`x \| 0x80` | 本文4.2節 | XOR・ビットを見る・立てる |
+
 
 [ws-protocol.mjs](ws-protocol.mjs) を、RFC 6455 どおりにしてください。ふだんは ws ライブラリがすることですが、一度自分で書くと、ライブラリの設定（`maxPayload` など）の意味が分かります。
 
@@ -705,11 +794,31 @@ const timer = setInterval(() => {
 | `createWaiter()` | 関数 | 新しいものが来るまで待つ人たちを覚えておき、来たら全員を起こすオブジェクトを返す（待つのをやめたら一覧から外す） | する |
 | `longPollRoute({ list, waiter, timeoutMs = 25_000 })` | 関数 | `?since=` より新しいものを返す。無ければ待ち、時間切れなら 204、客が切れたら何もしない | する |
 
+**関数の形**:
+
+| 呼び方 | 受け取るもの | 返すもの | うまくいかないとき |
+| --- | --- | --- | --- |
+| `createWaiter()` | なし | `{ wait, notifyAll, waiting }` を持つオブジェクト（**Promise ではない**） | 投げない |
+| `waiter.wait({ timeoutMs, signal })` | 待つミリ秒、`AbortSignal`（省略できる） | **Promise**（`await` すると `'notified'`・`'timeout'`・`'aborted'`。失敗はしない） | 投げない |
+| `waiter.notifyAll()`・`waiter.waiting()` | なし | `undefined`・待っている数 | 投げない |
+| `longPollRoute({ list, waiter, timeoutMs })` | 「`since` より後のもの」の配列を返す関数、`createWaiter()` の戻り値、待つミリ秒 | ハンドラ `async (req, res) => …` | 投げない |
+
+**使うもの（思い出す）**:
+
+| 名前 | どこで | 何をするか |
+| --- | --- | --- |
+| `new Promise((resolve) => { … })` | 第12章3.3節 | イベントやタイマーを待って `resolve(結果)` する Promise を作る。どの終わり方でも、1つの `done(why)` で片付けてから `resolve` すると、片付け忘れが無い |
+| `signal.aborted`・`signal.addEventListener('abort', fn, { once: true })`・`removeEventListener` | 第12章8節 | もう止められたか・止められたら呼ぶ・外す |
+| `new AbortController()`・`ac.abort()`・`res.once('close', …)`・`res.off('close', …)` | 第12章8節・第17章 | 客が切ったら止める・待ち終わったら listener を外す |
+| `Set` | 第11章7.4節 | 待っている人の記録（EventEmitter の listener と違って、数が多くても警告が出ない） |
+| `res.sendStatus(204)`・`items.at(-1)?.id ?? since` | 第23章・第11章 | 本文なしの 204・最後の id（無ければ `since`） |
+
+
 [long-poll.mjs](long-poll.mjs) は、サンプルの [polling-demo.mjs](../samples/polling-demo.mjs) と同じ考え方の「待つ」部分（`createWaiter`）と、そのルート（`longPollRoute`）です。ふつうに動きますが、待つのをやめるときの片付けがありません。
 
 - `wait({ timeoutMs, signal })` は `'notified'`（`notifyAll` で起こされた）・`'timeout'`・`'aborted'`（`signal` で止められた。始める前に止まっていたら、すぐ）のどれかで終わる。どの終わり方でも、タイマー・`signal` の listener・待っている人の記録を全部片付ける
 - 1000 人が待っても、警告（`MaxListenersExceededWarning`）を出さない
-- `longPollRoute({ list, waiter, timeoutMs })` は `GET /events?since=N`。`since` は 0 以上の整数（それ以外は 400）。新しいものがあればすぐに 200、無ければ待つ。時間内に来なければ 204。客が先に切ったら、待つのをやめる
+- `longPollRoute({ list, waiter, timeoutMs })` は `GET /events?since=N`。`since` は 0 以上の整数の、数字だけの文字列（1〜15 けた。無ければ 0。それ以外は 400）。新しいものがあればすぐに 200、無ければ待つ。時間内に来なければ 204。客が先に切ったら、待つのをやめる（何も返さない）。起こされたら、もう一度 `list(since)` を読んで返す
 - 200 の本文は `{ items, last }`（`last` は `items` の最後の `id`）。`list(since)` は「`since` より後のもの」の配列を返す関数で、テストが渡します
 
 | 場面 | `wait` の結果 | 終わった後の `waiting()` |
