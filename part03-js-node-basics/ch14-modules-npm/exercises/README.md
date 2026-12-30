@@ -250,6 +250,9 @@ $ node cycle-cjs/main.cjs
 
 「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
 
+**関数の形**: `canEncode`・`toUtf8`・`toSjis` は Promise ではありません（`iconv.decode`・`iconv.encode` は、その場で結果を返す）。`toSjis` は表せない文字があれば `Error` を**投げ**ます。`main()` は `async function` で、`await fs.readFile(…)`・`await fs.mkdir(…, { recursive: true })`・`await fs.writeFile(…)`（どれも **Promise**。`node:fs/promises`）を使い、ファイルの最後で `await main()` します。
+
+
 Windows の Excel は、CSV を **Shift_JIS**（正確には CP932。本文7.3節）で読み書きします。Mac は UTF-8 です。そのまま渡すと文字化けするので、2つの文字コードを行き来する CLI `convert.mjs` を作ります。使う関数は、すべて本文7.3節で試したものです。
 
 この問題は3つに分かれています。**5-1 調べる → 5-2 書く → 5-3 npm ci** の順に進めてください。

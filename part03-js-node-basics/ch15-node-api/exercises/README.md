@@ -800,6 +800,9 @@ export async function summarizeLogFile(file, { top = 3 } = {}) {
 
 「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
 
+**関数の形**: `createLimiter(limit)` は関数 `limit(fn)` を返します（Promise ではない）。`limit(fn)` は **Promise** を返し、同時に動いているものが `limit` 個より少なくなったら `fn()`（Promise を返す関数）を呼び、その結果で解決・失敗します。例: `const entries = await limit(() => fs.readdir(dir, { withFileTypes: true }))`。`dirSize`・`walk` は `async function`（**Promise**）、`formatBytes` は文字列を返します（Promise ではない）。
+
+
 `du` は、フォルダが使っている大きさを表示する Mac のコマンドです（disk usage の略）。`~/dev` の中で、どのプロジェクトの `node_modules` が大きいのかを知りたくなることがあります。[dir-size.mjs](dir-size.mjs) に、2つの関数を作ってください。
 
 **関数 `formatBytes(bytes)`**（先にこちらを作ると、肩ならしになります）

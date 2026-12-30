@@ -520,6 +520,17 @@ export function parseCli(argv) {
 | `parseAnswer(text, defaultAnswer = false)` | 関数 | 答えの文字を `true`（はい）・`false`（いいえ）・`null`（分からない）にする | する |
 | `confirm(message, { input = process.stdin, output = process.stderr, assumeYes = false, defaultAnswer = false, maxTries = 3 } = {})` | 関数 | 質問を表示して答えを待ち、はいなら `true` を返す | する |
 
+**使うもの（思い出す）**（本文4.1節の `ask.mjs`）:
+
+| 呼び方 | 返すもの |
+| --- | --- |
+| `createInterface({ input, output, terminal: Boolean(input.isTTY && output.isTTY) })`（`node:readline/promises`） | 1行ずつ読む `rl`（Promise ではない） |
+| `await rl.question(質問の文, { signal })` | **Promise**（`await` すると打たれた1行）。`signal` で止めると `name` が `'AbortError'` のエラーで失敗する |
+| `rl.once('close', …)` | 入力が終わった（Ctrl+D・パイプの終わり）ときに呼ばれる。ここで `AbortController` の `abort()` を呼ぶと、待っている `question` が止まる |
+| `rl.once('SIGINT', …)` | 端末で Ctrl+C が押されたとき（terminal モードだけ） |
+| `rl.close()` | `rl` を閉じる（`input` そのものは閉じない）。`try { … } finally { rl.close(); }` で、必ず閉じる |
+
+
 メモを消す前に確かめる関数を、[confirm.mjs](confirm.mjs) に作ります。5つの段階に分けてあります。
 
 **6-1 `parseAnswer(text, defaultAnswer = false)`**: 打たれた答えの文字を、`true`（はい）・`false`（いいえ）・`null`（分からない）にします。前後の空白を `trim()` で取り、`toLowerCase()` で小文字にしてから比べます。
