@@ -28,6 +28,8 @@
 
 **作るもの**: `~/dev/ch08/file-hash.mjs`（関数は作らず、上から順に書くプログラム）
 
+**使うものの形**: `fs.readFile(ファイル)`（`node:fs/promises`）は **Promise** を返します（`await` すると中身のバイト列 `Buffer`）。`createHash('sha256').update(data).digest('hex')` は Promise ではありません（その場で16進数の文字列を返す）。
+
 本文2.1節の `hash.mjs` は、文字列のハッシュを計算しました。**ファイルの中身**のハッシュを計算する `file-hash.mjs` を作ってください。`shasum -a 256` と同じ形で表示します。
 
 ```sh

@@ -312,6 +312,8 @@ const server = net.createServer((socket) => {
 
 **作るもの**: `~/dev/ch05/dns-check.mjs`（関数は作らず、上から順に書くプログラム）
 
+**使うものの形**: `node:dns/promises` の `dns.lookup(名前)`（`await` すると `{ address, family }`）・`dns.resolve4(名前)`・`dns.resolve6(名前)`（`await` すると IP アドレスの文字列の配列）は、どれも **Promise** を返します。見つからないと、`err.code` が `ENOTFOUND` などのエラーで失敗します（reject）。`await` は `try` / `catch` の中に書きます（本文5.4節）。
+
 本文5.4節の `lookup.mjs` を元に、`dns-check.mjs` を作ってください。`node dns-check.mjs 名前` で、次の4行を表示します。
 
 ```

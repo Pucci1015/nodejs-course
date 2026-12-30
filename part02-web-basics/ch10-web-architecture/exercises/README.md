@@ -156,6 +156,8 @@ if (text === null || ?) {
 
 「export しない」の関数は、模範解答が同じ処理をまとめるために作った補助の関数です。名前や分け方は自由で、まとめずに書いてもかまいません（テストは使いません）。
 
+**使うものの形**: ブラウザの `fetch(URL, { method: 'DELETE' })` は **Promise** を返します（`await` すると応答）。ブラウザ側の `render()` も `async function` なので **Promise** を返します（`await render()` で、作り直し終わるまで待つ）。
+
 本文で書いた `mini-spa.mjs` をコピーして `mini-spa-v2.mjs` を作ります。
 
 ```sh
